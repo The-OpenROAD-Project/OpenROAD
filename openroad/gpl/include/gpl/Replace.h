@@ -62,7 +62,7 @@ using Clusters = std::vector<Cluster>;
 struct PlaceIteration
 {
   int iteration = 0;
-  // Unscaled overflow, averaged over the regions.
+  // Overflow, averaged over the regions.
   float overflow = 0;
   // Total HPWL of the nets, in DBU.
   int64_t hpwl = 0;
@@ -99,7 +99,7 @@ struct PlaceResult
   // runs out stops at the iteration limit, one past the trace, and one that
   // diverges in the gradient step stops before recording that iteration.
   int final_iteration = 0;
-  // Unscaled overflow of the final placement, averaged over the regions.
+  // Overflow of the final placement, averaged over the regions.
   // After a revert to a snapshot this is the overflow of the restored
   // placement, not that of the last iteration in the trace.
   float overflow = 0;
@@ -164,8 +164,6 @@ struct PlaceOptions
   int initialPlacePerturbationSeed = 1;
   float initialPlacePerturbationDist = -1.0f;
 
-  float routabilityCheckOverflow = 0.3;
-  float routabilitySnapshotOverflow = 0.6;
   float routabilityMaxDensity = 0.99;
   float routabilityTargetRcMetric = 1.01;
   float routabilityInflationRatioCoef = 2;
@@ -177,19 +175,15 @@ struct PlaceOptions
   // grows the design, and past some point the density penalty is handed more
   // area than the floorplan can absorb.
   float routabilityMaxInflationTotal = 0.30;
-  // Wirelength weight applied to the nets that put the most wire into the
-  // congested tiles, and the share of those nets that gets weighted. A net
-  // deposits demand in proportion to its own length, so pulling the worst
-  // offenders shorter takes demand out of the region they cross - unlike
-  // inflating cells, which adds wirelength everywhere.
-  //
-  // Off by default at 1.0. The weight multiplies onto the timing weight, so a
-  // net can be pulled for congestion and criticality at once, and shortening a
-  // net packs its cells tighter into the region that was already congested.
-  // Measured on the flow tests it costs setup slack and clock skew without
-  // buying congestion back, so it stays opt-in until it earns its default.
-  float routabilityNetWeightMax = 1.0;
-  float routabilityCongestedNetsPercentage = 1.0;
+  // Descending overflow thresholds: inflation step i fires once the overflow
+  // falls to threshold i, adding up to routabilityMaxInflationStep of the
+  // original movable area.
+  std::vector<float> routabilityInflationOverflows{0.18f,
+                                                   0.15f,
+                                                   0.13f,
+                                                   0.115f,
+                                                   0.105f};
+  float routabilityMaxInflationStep = 0.06f;
 
   // routability RC metric coefficients
   float routabilityRcK1 = 1.0;
@@ -263,6 +257,14 @@ class Replace
                 const std::string& images_path);
 
  private:
+  // Builds pbc_ and pbVec_ (top level first, then one per group) if they do
+  // not exist yet. Returns whether any instance is placeable.
+  bool initPlacerBase(const PlaceOptions& options,
+                      bool check_density,
+                      bool skip_nets_and_pins);
+  // Errors if pbc_ was built without nets and pins (by
+  // getUniformTargetDensity) and not reset before placement.
+  void checkPlacerBaseHasNets() const;
   bool initNesterovPlace(const PlaceOptions& options,
                          int threads,
                          bool check_density);

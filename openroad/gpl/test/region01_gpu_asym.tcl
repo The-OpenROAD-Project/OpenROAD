@@ -16,6 +16,15 @@
 # against the CPU reference within tolerance (the GPU Poisson FFT diverges
 # ~1e-4 from the CPU Ooura FFT, so an exact DEF diff is not used).
 source helpers.tcl
+source gpu_cpu_compare.tcl
+
+# The parent run compares CPU and GPU placements in child processes. Child
+# runs (GPL_CHILD set) place the design below.
+if { ![info exists ::env(GPL_CHILD)] } {
+  check_gpu_matches_cpu [info script]
+  exit_summary
+  exit 0
+}
 set test_name region01
 read_liberty sky130hd/sky130_fd_sc_hd__tt_025C_1v80.lib
 read_lef sky130hd/sky130_fd_sc_hd__nom.tlef
@@ -151,14 +160,4 @@ foreach net [$block getNets] {
 }
 puts "region01_gpu_asym total hpwl: $total_hpwl"
 
-# CPU reference HPWL (measured with ENABLE_GPU=0 on this different-size-domain
-# design). The GPU multi-region placement must land within 3% of it. Measured:
-# CPU 18.75M; fixed GPU 18.80M (+0.28%, the GPU/CPU FFT divergence). Pre-fix,
-# the differing per-region bin counts made this an out-of-bounds device access.
-# 3% comfortably covers the FFT divergence while catching gross corruption.
-set ref_hpwl 18746115
-set rel_err [expr abs($total_hpwl - $ref_hpwl) / double($ref_hpwl)]
-puts "region01_gpu_asym hpwl rel_err vs CPU reference: $rel_err"
-check "region01_gpu_asym multi-region HPWL within 3% of CPU reference" \
-  {expr {$rel_err < 0.03}} 1
 exit_summary

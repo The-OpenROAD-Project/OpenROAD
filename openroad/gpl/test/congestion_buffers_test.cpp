@@ -26,6 +26,11 @@
 namespace gpl {
 namespace {
 
+// Wide enough to congest the tiles under the synthetic demand nets. RUDY
+// widens a net narrower than one wire to the wire width, so a wire much wider
+// than these nets spreads their demand out instead of concentrating it.
+constexpr int kCongestedWireWidth = 13000;
+
 int64_t cellArea(const GCell* cell)
 {
   return static_cast<int64_t>(cell->dx()) * cell->dy();
@@ -75,11 +80,13 @@ TEST(TileGridTest, DefaultRudyRebuildHandlesGrowthClearAndShrink)
   TileGrid grid;
   grid.setLogger(&logger);
   const PlaceOptions options;
-  for (const auto count : {odb::Point(2, 3),
-                           odb::Point(40, 30),
-                           odb::Point(0, 0),
-                           odb::Point(1, 2),
-                           odb::Point(3, 1)}) {
+  for (const auto count : {
+           odb::Point(2, 3),
+           odb::Point(40, 30),
+           odb::Point(0, 0),
+           odb::Point(1, 2),
+           odb::Point(3, 1),
+       }) {
     grid.setLx(-70);
     grid.setLy(-90);
     grid.setTileSize(7, 11);
@@ -158,7 +165,7 @@ class CongestionBuffersTest : public tst::IntegratedFixture
     }
     grt_.setMinRoutingLayer(2);
     grt_.setMaxRoutingLayer(6);
-    grt_.getRudy()->setWireWidth(1000000);
+    grt_.getRudy()->setWireWidth(kCongestedWireWidth);
     makeRouteBase();
   }
 
@@ -272,7 +279,8 @@ class CongestionBuffersTest : public tst::IntegratedFixture
     EXPECT_TRUE(std::isfinite(nb_->getTargetDensity()));
     for (const auto& handle : nb_->getGCells()) {
       const double effective_area = static_cast<double>(handle->dDx())
-                                    * handle->dDy() * handle->getDensityScale();
+                                    * handle->dDy()
+                                    * handle->getSmoothingScale();
       EXPECT_NEAR(effective_area, cellArea(handle), cellArea(handle) * 0.01);
     }
     nb_->checkConsistency();
@@ -321,7 +329,7 @@ TEST_F(CongestionBuffersTest, RefreshesRudyAndPreservesExistingInflation)
   EXPECT_EQ(cellFor(existing_inst)->dy(), existing_height);
   EXPECT_EQ(liveInflationArea(), existing_inflation + added);
   EXPECT_EQ(rb_->getTotalInflation(), 0);
-  EXPECT_EQ(rb_->getRevertCount(), 0);
+  EXPECT_EQ(rb_->getStepCount(), 0);
   EXPECT_LE(static_cast<double>(cellArea(cellFor(hot))) / hot_area,
             options_.routabilityMaxInflationRatio);
   EXPECT_EQ(rb_->inflateNewCells(), 0) << "do not compound the same insertion";
@@ -427,6 +435,7 @@ TEST_F(CongestionBuffersTest, BurstOfInsertionsCannotOverdrawBudget)
   makeRouteBase();
   constexpr int kBuffers = 64;
   std::vector<odb::dbInst*> buffers;
+  buffers.reserve(kBuffers);
   for (int i = 0; i < kBuffers; ++i) {
     buffers.push_back(insertBuffer(("burst_" + std::to_string(i)).c_str()));
   }
@@ -514,14 +523,15 @@ TEST_F(MovableMacroBuffersTest, InflationUsesDensityScaledMacroArea)
   addDemand();
   auto* buffer = insertBuffer("near_macro");
   const int64_t area = cellArea(cellFor(buffer));
-  const int64_t macro_area = nb_->getPb()->macroInstsArea();
+  const int64_t macro_area = nb_->getPb()->largeInstsArea();
   ASSERT_GT(macro_area, 0);
   ASSERT_TRUE(cellFor(macro_)->isMacroInstance());
   const int64_t occupied_standard_area
       = nb_->getStdInstArea() + area + nb_->getTotalFillerArea();
   const int64_t available_area = nb_->getWhiteSpaceArea() - macro_area;
+  const int64_t headroom = area / 4;
   options_.routabilityMaxDensity
-      = static_cast<double>(occupied_standard_area + area / 4) / available_area;
+      = static_cast<double>(occupied_standard_area + headroom) / available_area;
   makeRouteBase();
   const int64_t added = rb_->inflateNewCells();
   ASSERT_GT(added, 0) << "full macro area must not consume density headroom";
@@ -601,6 +611,7 @@ TEST_F(DisjointRegionBuffersTest, DensityLimitsAndAccountingAreRegionLocal)
   options_.routabilityMaxDensity = 0.77f;
   makeRouteBase();
   std::vector<odb::dbInst*> dense_buffers;
+  dense_buffers.reserve(60);
   for (int i = 0; i < 60; ++i) {
     dense_buffers.push_back(insertBuffer(
         ("dense_" + std::to_string(i)).c_str(), 15000, groups_[0]));
@@ -802,7 +813,7 @@ class MacroOnlyDensityTest : public CongestionBuffersTest
 TEST_F(MacroOnlyDensityTest,
        RetainedCreationInOtherRegionPreservesMacroOnlyDensity)
 {
-  ASSERT_EQ(nb_->getWhiteSpaceArea(), nb_->getPb()->macroInstsArea());
+  ASSERT_EQ(nb_->getWhiteSpaceArea(), nb_->getPb()->largeInstsArea());
   ASSERT_EQ(nb_->getStdInstArea(), 0);
   ASSERT_EQ(nb_->getTotalFillerArea(), 0);
   ASSERT_EQ(nb_->getFillerCnt(), 0);
@@ -844,7 +855,7 @@ TEST_F(MacroOnlyDensityTest,
 
 TEST_F(MacroOnlyDensityTest, ZeroAvailableAreaWithRetainedCellRejectsDensity)
 {
-  ASSERT_EQ(nb_->getWhiteSpaceArea(), nb_->getPb()->macroInstsArea());
+  ASSERT_EQ(nb_->getWhiteSpaceArea(), nb_->getPb()->largeInstsArea());
   auto* buffer = insertBuffer("no_space_for_retained_cell", 1000, groups_[0]);
   ASSERT_NE(cellFor(buffer), nullptr);
   ASSERT_GT(cellArea(cellFor(buffer)), 0);
@@ -864,8 +875,8 @@ TEST_F(OverfullMacroDensityTest, NegativeAvailableAreaRejectsDensity)
 {
   // This real geometry exceeds 100% by less than the initializer's 0.1%
   // tolerance, so construction with check_density enabled must accept it.
-  ASSERT_GT(nb_->getPb()->macroInstsArea(), nb_->getWhiteSpaceArea());
-  ASSERT_LT(static_cast<double>(nb_->getPb()->macroInstsArea())
+  ASSERT_GT(nb_->getPb()->largeInstsArea(), nb_->getWhiteSpaceArea());
+  ASSERT_LT(static_cast<double>(nb_->getPb()->largeInstsArea())
                 / nb_->getWhiteSpaceArea(),
             1.001);
   ASSERT_EQ(nb_->getStdInstArea(), 0);

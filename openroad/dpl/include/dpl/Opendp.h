@@ -129,6 +129,7 @@ class Opendp
   void reportLegalizationStats() const;
   void reportLegalizationSummary(double runtime);
 
+  void setThreadCount(int threads) { num_threads_ = threads; }
   void setPaddingGlobal(int left, int right);
   void setPadding(odb::dbMaster* master, int left, int right);
   void setPadding(odb::dbInst* inst, int left, int right);
@@ -218,6 +219,8 @@ class Opendp
 
   friend class OpendpTest_IsPlaced_Test;
   friend class CheckPlacementTest_LegalCellPosRebuildsReleasedGridOnce_Test;
+  friend class CheckPlacementTest_DiamondSearchOutOfFenceRespectsMaxDisp_Test;
+  friend class CheckPlacementTest_DiamondSearchOrderingAndTieBreaking_Test;
   friend class Graphics;
   friend class CellPlaceOrderLess;
   void findDisplacementStats();
@@ -226,9 +229,15 @@ class Opendp
   void saveViolations(const std::vector<Node*>& failures,
                       odb::dbMarkerCategory* category,
                       const std::string& violation_type = "") const;
-  void importDb(bool fixed_only = false);
+  enum class ImportMode
+  {
+    kFixedOnly,
+    kAllCells,
+    kAllCellsWithConnectivity,
+  };
+  void importDb(ImportMode mode = ImportMode::kAllCells);
   void importClear();
-  void createNetwork(bool fixed_only);
+  void createNetwork(ImportMode mode);
   void createArchitecture();
   void setUpPlacementGroups();
   void adjustNodesOrient();
@@ -244,6 +253,19 @@ class Opendp
 
   std::string printBgBox(const boost::geometry::model::box<bgPoint>& queryBox);
   void diamondDPL();
+  // A box of the window-supply check whose cells need more sites than are
+  // within reach of it.
+  struct WindowShortfall
+  {
+    int bx;
+    int by;
+    int64_t demand;
+    int64_t supply;
+  };
+  void checkWindowSupply(bool fatal);
+  void reportWindowShortfalls(std::vector<WindowShortfall>& shortfalls,
+                              int64_t total_boxes,
+                              bool fatal);
   DbuPt nearestPt(const Node* cell, const DbuRect& rect) const;
   int distToRect(const Node* cell, const odb::Rect& rect) const;
   static bool checkOverlap(const odb::Rect& cell, const odb::Rect& box);
@@ -375,6 +397,7 @@ class Opendp
   std::shared_ptr<Padding> padding_;
   std::unique_ptr<PlacementDRC> drc_engine_;
   Journal* journal_ = nullptr;
+  int num_threads_ = 1;
 
   // DPL-wide displacement budget set via detailedPlacement() and honored
   // by every DPL pass (diamond search, and negotiation).

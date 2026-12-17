@@ -2,6 +2,9 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <string>
+#include <tuple>
+#include <vector>
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
@@ -17,6 +20,7 @@
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Parasitics.hh"
+#include "sta/ParasiticsClass.hh"
 #include "sta/Scene.hh"
 #include "sta/SdcClass.hh"
 #include "sta/Search.hh"
@@ -25,6 +29,7 @@
 #include "tst/IntegratedFixture.h"
 
 namespace est {
+namespace {
 
 class TestEstimateParasitics : public tst::IntegratedFixture
 {
@@ -142,6 +147,39 @@ class TestEstimateParasitics : public tst::IntegratedFixture
         = sta_->scenes().front()->parasitics(sta::MinMax::max());
     return par->findPiElmore(drvr, sta::RiseFall::rise(), sta::MinMax::max())
            != nullptr;
+  }
+
+  std::vector<sta::Net*> setupPlacedBufferChain(const int count = 48)
+  {
+    readVerilogAndSetup("TestEstimateParasitics.v");
+    odb::dbMaster* buf = db_->findMaster("BUF_X1");
+    odb::dbNet* prev = block_->findNet("d");
+    std::vector<sta::Net*> nets;
+    for (int i = 0; i < count; ++i) {
+      const std::string idx = std::to_string(i);
+      auto* inst = odb::dbInst::create(block_, buf, ("par_buf_" + idx).c_str());
+      auto* out = odb::dbNet::create(block_, ("par_net_" + idx).c_str());
+      inst->findITerm("A")->connect(prev);
+      inst->findITerm("Z")->connect(out);
+      if (i > 0) {
+        nets.push_back(db_network_->dbToSta(prev));
+      }
+      prev = out;
+    }
+    placeDesign();
+    sta::Scene* scene = sta_->scenes().front();
+    ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+    ep_.setVWireSignalRC(nullptr, scene, 2.0e3, 1.5e-10);
+    return nets;
+  }
+
+  void updateNets(const std::vector<sta::Net*>& nets, const int threads)
+  {
+    sta_->setThreadCount(threads);
+    for (sta::Net* net : nets) {
+      ep_.parasiticsInvalid(net);
+    }
+    ep_.updateParasitics();
   }
 };
 
@@ -615,13 +653,14 @@ TEST_F(TestEstimateParasitics, GuideRestoreUndoEcoUpdatesParasitics)
     EXPECT_TRUE(ep_.hasParasiticsInvalid());
 
     // Re-extract parasitics from the restored guides and verify STA Elmore
-    // delay matches the pre-ECO route rather than staying at elmore_rerouted.
+    // delay is the pre-ECO route's: the restored route is the same route,
+    // split into the same segments, so the estimate must not move.
     ep_.updateParasitics();
     EXPECT_FALSE(ep_.hasParasiticsInvalid());
 
     const float elmore_restored = getElmore();
     EXPECT_GT(elmore_restored, elmore_rerouted * 2.0f);
-    EXPECT_NEAR(elmore_restored, elmore_orig, elmore_orig * 0.10f);
+    EXPECT_FLOAT_EQ(elmore_restored, elmore_orig);
   }
 }
 
@@ -691,4 +730,136 @@ TEST_F(TestEstimateParasitics, MakeWireParasiticLayerRc)
   EXPECT_NEAR(clk_res, exp_clk_res, exp_clk_res * 1e-6);
 }
 
+// Verifies parallel updateParasitics() matches single-threaded PiElmore values.
+TEST_F(TestEstimateParasitics, ParallelUpdateParasiticsMatchesSingleThreaded)
+{
+  const auto nets = setupPlacedBufferChain();
+  sta::Parasitics* par = sta_->scenes().front()->parasitics(sta::MinMax::max());
+  ep_.setParasiticsSrc(ParasiticsSrc::kPlacement);
+  ep_.setIncrementalParasiticsEnabled(true);
+  auto run = [&](const int threads) {
+    par->deleteParasitics();
+    updateNets(nets, threads);
+    std::vector<std::tuple<float, float, float>> pi_vals;
+    for (sta::Net* net : nets) {
+      const sta::Pin* drvr = *db_network_->drivers(net)->begin();
+      sta::Parasitic* pi
+          = par->findPiElmore(drvr, sta::RiseFall::rise(), sta::MinMax::max());
+      EXPECT_NE(pi, nullptr);
+      std::tuple<float, float, float> v{0.0f, 0.0f, 0.0f};
+      par->piModel(pi, std::get<0>(v), std::get<1>(v), std::get<2>(v));
+      pi_vals.push_back(v);
+    }
+    return pi_vals;
+  };
+  EXPECT_EQ(run(1), run(4));
+  ep_.setIncrementalParasiticsEnabled(false);
+}
+
+// A driver-only net must keep the same prima network serially and in parallel.
+TEST_F(TestEstimateParasitics, DriverOnlyNetSerialMatchesParallelPrima)
+{
+  const auto nets = setupPlacedBufferChain();
+  sta::Parasitics* par = sta_->scenes().front()->parasitics(sta::MinMax::max());
+  sta_->setArcDelayCalc("prima");
+  sta_->setThreadCount(1);
+  ep_.estimateWireParasitics();
+  ep_.setIncrementalParasiticsEnabled(true);
+  const sta::Pin* drvr
+      = db_network_->dbToSta(block_->findInst("par_buf_10")->findITerm("Z"));
+  block_->findInst("par_buf_11")->findITerm("A")->disconnect();
+  ASSERT_NE(par->findParasiticNetwork(drvr), nullptr);
+  updateNets(nets, 1);
+  const bool serial = par->findParasiticNetwork(drvr) != nullptr;
+  updateNets(nets, 4);
+  const bool parallel = par->findParasiticNetwork(drvr) != nullptr;
+  EXPECT_EQ(serial, parallel);
+  ep_.setIncrementalParasiticsEnabled(false);
+}
+
+TEST_F(TestEstimateParasitics, ClearLayersReplacesAndPreservesFallback)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  placeDesign();
+  sta_->setArcDelayCalc("prima");
+  ep_.setParasiticsSrc(ParasiticsSrc::kPlacement);
+
+  odb::dbTech* tech = block_->getTech();
+  odb::dbTechLayer* m1 = tech->findLayer("metal1");
+  odb::dbTechLayer* m2 = tech->findLayer("metal2");
+  odb::dbTechLayer* m3 = tech->findLayer("metal3");
+  odb::dbTechLayer* m4 = tech->findLayer("metal4");
+  ASSERT_NE(m1, nullptr);
+  ASSERT_NE(m2, nullptr);
+  ASSERT_NE(m3, nullptr);
+  ASSERT_NE(m4, nullptr);
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setLayerRC(m1, scene, 1.0e3, 1.0e-10);
+  ep_.setLayerRC(tech->findLayer("via1"), scene, 10.0, 0.0);
+  ep_.setLayerRC(tech->findLayer("via2"), scene, 100.0, 0.0);
+  ep_.setLayerRC(tech->findLayer("via3"), scene, 1000.0, 0.0);
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setHWireClkRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 1.0e3, 1.0e-10);
+
+  odb::dbNet* sig_db_net = block_->findNet("q0");
+  odb::dbNet* clk_db_net = block_->findNet("q1");
+  ASSERT_NE(sig_db_net, nullptr);
+  ASSERT_NE(clk_db_net, nullptr);
+  clk_db_net->setSigType(odb::dbSigType::CLOCK);
+  sta::Net* sig_net = db_network_->dbToSta(sig_db_net);
+  sta::Net* clk_net = db_network_->dbToSta(clk_db_net);
+  sta::Pin* sig_pin = findTopPin("q0");
+  sta::Pin* clk_pin = findTopPin("q1");
+
+  auto pin_via_res = [&](sta::Net* net, const sta::Pin* pin) {
+    ep_.estimateWireParasitics();
+    sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+    const sta::Parasitic* network = par->findParasiticNetwork(net);
+    EXPECT_NE(network, nullptr);
+    const sta::ParasiticNode* pin_node = par->findParasiticNode(network, pin);
+    EXPECT_NE(pin_node, nullptr);
+    for (const sta::ParasiticResistor* res : par->resistors(network)) {
+      if (par->node1(res) == pin_node || par->node2(res) == pin_node) {
+        return static_cast<double>(par->value(res));
+      }
+    }
+    return -1.0;
+  };
+
+  ep_.clearSignalLayers(nullptr);
+  ep_.clearClkLayers(nullptr);
+  ep_.clearSignalLayers(tech);
+  ep_.clearClkLayers(tech);
+
+  ep_.addSignalLayer(nullptr, m2);
+  ep_.addClkLayer(nullptr, m2);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 10.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 10.0);
+
+  ep_.clearSignalLayers(nullptr);
+  ep_.addSignalLayer(nullptr, m4);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 1110.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 10.0);
+
+  ep_.clearClkLayers(nullptr);
+  ep_.addClkLayer(nullptr, m3);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 1110.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 110.0);
+
+  ep_.addSignalLayer(tech, m2);
+  ep_.addClkLayer(tech, m2);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 10.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 10.0);
+  ep_.clearSignalLayers(tech);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 1110.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 10.0);
+  ep_.clearClkLayers(tech);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 1110.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 110.0);
+}
+
+}  // namespace
 }  // namespace est

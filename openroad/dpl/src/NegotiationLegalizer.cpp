@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <map>
 #include <utility>
@@ -17,6 +18,7 @@
 #include "graphics/DplObserver.h"
 #include "infrastructure/Grid.h"
 #include "infrastructure/Objects.h"
+#include "infrastructure/Padding.h"
 #include "infrastructure/architecture.h"
 #include "infrastructure/network.h"
 #include "odb/db.h"
@@ -152,17 +154,9 @@ void NegotiationLegalizer::legalize()
              1,
              "NegotiationLegalizer: skipping Abacus pass.");
   // Grid usage was already populated by initialSnap().
-  // Sync all movable cells to the DPL Grid so PlacementDRC neighbour
-  // lookups see the correct placement state.
-  syncAllCellsToDplGrid();
-  for (int i = 0; i < static_cast<int>(cells_.size()); ++i) {
-    if (!cells_[i].fixed) {
-      cells_[i].legal = isCellLegal(i);
-      if (!cells_[i].legal) {
-        illegal.push_back(i);
-      }
-    }
-  }
+  // Sync all movable cells to the DPL Grid, initialize dirty-tile tracking,
+  // and collect initial illegal cells.
+  initDirtyLegality(illegal);
   debugPrint(
       logger_, utl::DPL, "negotiation", 1, "{} illegal cells", illegal.size());
 
@@ -196,22 +190,24 @@ void NegotiationLegalizer::legalize()
   // is correctly painted so subsequent DRC checks (numViolations, etc.)
   // see the true placement state.
   syncAllCellsToDplGrid();
+  reportRecovery();
 
   debugPause("Pause after negotiation pass");
 
-  const double avgDisp = avgDisplacement();
-  const int maxDisp = maxDisplacement();
-  const int nViol = numViolations();
-
-  debugPrint(
-      logger_,
-      utl::DPL,
-      "negotiation",
-      1,
-      "NegotiationLegalizer: done. AvgDisp={:.2f} MaxDisp={} Violations={}.",
-      avgDisp,
-      maxDisp,
-      nViol);
+  if (logger_->debugCheck(utl::DPL, "negotiation", 1)) {
+    const double avgDisp = avgDisplacement();
+    const int maxDisp = maxDisplacement();
+    const int nViol = numViolations();
+    debugPrint(
+        logger_,
+        utl::DPL,
+        "negotiation",
+        1,
+        "NegotiationLegalizer: done. AvgDisp={:.2f} MaxDisp={} Violations={}.",
+        avgDisp,
+        maxDisp,
+        nViol);
+  }
 
   const Grid* dplGrid = dpl_grid_;
   for (const auto& cell : cells_) {
@@ -827,31 +823,58 @@ void NegotiationLegalizer::syncAllCellsToDplGrid()
   if (!dpl_grid_ || !network_) {
     return;
   }
-  // Clear all movable cells from the DPL Grid first, then repaint at
-  // their current positions.  Fixed cells were already painted during
-  // Grid::setFixedGridCells() and should not be touched.
-  for (const NegCell& neg_cell : cells_) {
-    if (neg_cell.fixed || neg_cell.db_inst == nullptr) {
-      continue;
+  const int num_cells = static_cast<int>(cells_.size());
+  const int threads = effectiveThreads();
+  if (threads <= 1 || num_cells < 4096 || grid_h_ < 16) {
+    // Clear all movable cells from the DPL Grid first, then repaint at
+    // their current positions.  Fixed cells were already painted during
+    // Grid::setFixedGridCells() and should not be touched.
+    for (const NegCell& neg_cell : cells_) {
+      if (neg_cell.fixed || neg_cell.db_inst == nullptr) {
+        continue;
+      }
+      Node* node = neg_cell.node;
+      if (node == nullptr) {
+        continue;
+      }
+      // Update Node position then erase whatever was previously painted.
+      node->setLeft(DbuX(neg_cell.x * site_width_));
+      node->setBottom(DbuY(dpl_grid_->gridYToDbu(GridY{neg_cell.y}).v));
+      dpl_grid_->erasePixel(node);
     }
-    Node* node = neg_cell.node;
-    if (node == nullptr) {
-      continue;
+    for (const NegCell& neg_cell : cells_) {
+      if (neg_cell.fixed || neg_cell.db_inst == nullptr) {
+        continue;
+      }
+      Node* node = neg_cell.node;
+      if (node == nullptr) {
+        continue;
+      }
+      // Set orientation to match the row, same as syncCellToDplGrid.
+      odb::dbSite* site = neg_cell.db_inst->getMaster()->getSite();
+      if (site != nullptr) {
+        auto orient = dpl_grid_->getSiteOrientation(
+            GridX{neg_cell.x}, GridY{neg_cell.y}, site);
+        if (orient.has_value()) {
+          node->setOrient(orient.value());
+        }
+      }
+      dpl_grid_->paintPixel(node, GridX{neg_cell.x}, GridY{neg_cell.y});
     }
-    // Update Node position then erase whatever was previously painted.
-    node->setLeft(DbuX(neg_cell.x * site_width_));
-    node->setBottom(DbuY(dpl_grid_->gridYToDbu(GridY{neg_cell.y}).v));
-    dpl_grid_->erasePixel(node);
+    dpl_grid_->setFixedGridCells(*network_);
+    return;
   }
-  for (const NegCell& neg_cell : cells_) {
-    if (neg_cell.fixed || neg_cell.db_inst == nullptr) {
+
+#pragma omp parallel for num_threads(threads) schedule(static)
+  for (int i = 0; i < num_cells; ++i) {
+    const NegCell& neg_cell = cells_[i];
+    if (neg_cell.fixed || neg_cell.db_inst == nullptr
+        || neg_cell.node == nullptr) {
       continue;
     }
     Node* node = neg_cell.node;
-    if (node == nullptr) {
-      continue;
-    }
-    // Set orientation to match the row, same as syncCellToDplGrid.
+    node->setLeft(DbuX(neg_cell.x * site_width_));
+    node->setBottom(DbuY(row_y_dbu_[neg_cell.y]));
     odb::dbSite* site = neg_cell.db_inst->getMaster()->getSite();
     if (site != nullptr) {
       auto orient = dpl_grid_->getSiteOrientation(
@@ -860,15 +883,74 @@ void NegotiationLegalizer::syncAllCellsToDplGrid()
         node->setOrient(orient.value());
       }
     }
-    dpl_grid_->paintPixel(node, GridX{neg_cell.x}, GridY{neg_cell.y});
   }
-  // Re-paint fixed cells last so they always win over any movable cell that
-  // may have been placed at an overlapping initial position.  Without this,
-  // a movable cell painted on top of an endcap overwrites pixel->cell, and
-  // the subsequent erasePixel call clears the endcap from the grid, making
-  // checkOneSiteGap blind to it.  setFixedGridCells() paints every site a
-  // fixed cell overlaps (plus padding), matching checkPlacement even for
-  // fixed cells that are not aligned to the site grid.
+
+  const Padding* padding = drc_engine_ ? drc_engine_->getPadding() : nullptr;
+  const bool has_padding = padding != nullptr && padding->havePadding();
+  if (has_padding) {
+    dpl_grid_->ensurePaddingReservations();
+  } else {
+    dpl_grid_->clearPaddingReservations();
+  }
+
+  // Partition rows into disjoint bands so each thread clears and repaints its
+  // band in cells_ index order without races.
+  const int num_bands = std::min(threads, grid_h_);
+#pragma omp parallel for num_threads(num_bands) schedule(static, 1)
+  for (int b = 0; b < num_bands; ++b) {
+    const int y_lo = (b * grid_h_) / num_bands;
+    const int y_hi = ((b + 1) * grid_h_) / num_bands;
+    for (int gy = y_lo; gy < y_hi; ++gy) {
+      for (int gx = 0; gx < grid_w_; ++gx) {
+        if (Pixel* p = dpl_grid_->gridPixel(GridX{gx}, GridY{gy})) {
+          if (p->cell != nullptr && p->cell->getType() == Node::CELL
+              && !p->cell->isFixed()) {
+            p->cell = nullptr;
+            p->util = 0.0f;
+          }
+          if (has_padding) {
+            const Node* pr = dpl_grid_->paddingReservedBy(p);
+            if (pr != nullptr && pr->getType() == Node::CELL
+                && !pr->isFixed()) {
+              dpl_grid_->setPaddingReservedBy(p, nullptr);
+            }
+          }
+        }
+      }
+    }
+    const int64_t band_y_lo_dbu = row_y_dbu_[y_lo];
+    for (int i = 0; i < num_cells; ++i) {
+      const NegCell& neg_cell = cells_[i];
+      if (neg_cell.fixed || neg_cell.db_inst == nullptr
+          || neg_cell.node == nullptr || neg_cell.y >= y_hi) {
+        continue;
+      }
+      const int64_t cell_top_dbu = static_cast<int64_t>(row_y_dbu_[neg_cell.y])
+                                   + neg_cell.node->getHeight().v;
+      if (cell_top_dbu <= band_y_lo_dbu) {
+        continue;
+      }
+      Node* node = neg_cell.node;
+      const GridRect body = dpl_grid_->gridCovering(node);
+      const GridRect padded = dpl_grid_->gridCoveringPadded(node);
+      const int ry0 = std::max(y_lo, padded.ylo.v);
+      const int ry1 = std::min(y_hi, padded.yhi.v);
+      const int rx0 = std::max(0, padded.xlo.v);
+      const int rx1 = std::min(grid_w_, padded.xhi.v);
+      for (int gy = ry0; gy < ry1; ++gy) {
+        for (int gx = rx0; gx < rx1; ++gx) {
+          if (Pixel* p = dpl_grid_->gridPixel(GridX{gx}, GridY{gy})) {
+            if (gx >= body.xlo.v && gx < body.xhi.v) {
+              p->cell = node;
+              p->util = 1.0f;
+            } else if (has_padding) {
+              dpl_grid_->setPaddingReservedBy(p, node);
+            }
+          }
+        }
+      }
+    }
+  }
   dpl_grid_->setFixedGridCells(*network_);
 }
 
@@ -919,6 +1001,55 @@ bool NegotiationLegalizer::isValidRow(int rowIdx,
   return true;
 }
 
+bool NegotiationLegalizer::isHardWall(int row, int cell_height) const
+{
+  if (row < 0 || row + cell_height > grid_h_) {
+    return true;
+  }
+  for (int dy = 0; dy < cell_height; ++dy) {
+    if (!row_has_sites_[row + dy]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool NegotiationLegalizer::isRowUsable(int row, const RowProbe& probe) const
+{
+  if (isHardWall(row, probe.cell_height)) {
+    return false;
+  }
+  if (probe.multi_row
+      && !site_finder_.checkRowPowerCompatible(probe.node, GridY{row})) {
+    return false;
+  }
+  if (probe.site == nullptr) {
+    for (int x = probe.probe_lo; x <= probe.probe_hi; ++x) {
+      if (gridAt(x, row).capacity > 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+  for (const Grid::RowSiteSpan& span : dpl_grid_->getRowSiteSpans(GridY{row})) {
+    if (span.x_lo > probe.probe_hi) {
+      break;
+    }
+    if (span.site != probe.site
+        || !LegalSiteFinder::checkMasterSym(probe.master_sym, span.orient)) {
+      continue;
+    }
+    const int lo = std::max(probe.probe_lo, span.x_lo);
+    const int hi = std::min(probe.probe_hi, span.x_hi - 1);
+    for (int x = lo; x <= hi; ++x) {
+      if (gridAt(x, row).capacity > 0) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 std::vector<int> NegotiationLegalizer::verticalWindowRows(const NegCell& cell,
                                                           int seed_y,
                                                           int x_lo,
@@ -926,36 +1057,23 @@ std::vector<int> NegotiationLegalizer::verticalWindowRows(const NegCell& cell,
                                                           int count_per_side,
                                                           int max_scan) const
 {
-  // A "wall" in the Y direction is off-core: the die edge, or a band of rows
-  // with no placement sites at all (e.g. a full-width macro/blockage row).
-  auto hardWall = [&](int r) {
-    if (r < 0 || r + cell.height > grid_h_) {
-      return true;
-    }
-    for (int dy = 0; dy < cell.height; ++dy) {
-      if (!row_has_sites_[r + dy]) {
-        return true;
-      }
-    }
-    return false;
-  };
-
   // A row counts toward the quota only when it can host the cell somewhere
   // inside the horizontal span: probing a single column would declare rows
   // beside a macro usable (or dead) based on one pixel.
-  const int probe_lo = std::max(0, x_lo);
-  const int probe_hi = std::min(grid_w_ - cell.width, x_hi);
-  auto rowUsable = [&](int r) {
-    if (r < 0 || r + cell.height > grid_h_) {
-      return false;
+  RowProbe probe;
+  probe.probe_lo = std::max(0, x_lo);
+  probe.probe_hi = std::min(grid_w_ - cell.width, x_hi);
+  probe.cell_height = cell.height;
+  if (cell.db_inst != nullptr && dpl_grid_ && network_ != nullptr) {
+    odb::dbMaster* dbMaster = cell.db_inst->getMaster();
+    probe.site = dbMaster->getSite();
+    if (probe.site != nullptr) {
+      probe.master_sym = DetailedOrient::getMasterSymmetry(dbMaster);
     }
-    for (int x = probe_lo; x <= probe_hi; ++x) {
-      if (gridAt(x, r).capacity > 0 && isValidRow(r, cell, x)) {
-        return true;
-      }
-    }
-    return false;
-  };
+    probe.node = cell.node;
+    probe.multi_row
+        = probe.node != nullptr && probe.node->getMaster()->isMultiRow();
+  }
 
   // Each side walks outward collecting usable rows against its own quota
   // (`count_per_side`) and distance cap (`max_scan`). A side closes when it
@@ -1000,12 +1118,12 @@ std::vector<int> NegotiationLegalizer::verticalWindowRows(const NegCell& cell,
       return;
     }
     if (self.step >= self.cap
-        || hardWall(seed_y + self.dir * (self.step + 1))) {
+        || isHardWall(seed_y + self.dir * (self.step + 1), cell.height)) {
       close(self, other);
       return;
     }
     const int r = seed_y + self.dir * ++self.step;
-    if (rowUsable(r)) {
+    if (isRowUsable(r, probe)) {
       self.found.push_back(r);
       --self.quota;
     }
@@ -1018,7 +1136,7 @@ std::vector<int> NegotiationLegalizer::verticalWindowRows(const NegCell& cell,
 
   std::vector<int> rows;
   rows.reserve(below.found.size() + above.found.size() + 1);
-  if (rowUsable(seed_y)) {
+  if (isRowUsable(seed_y, probe)) {
     rows.push_back(seed_y);
   }
   rows.insert(rows.end(), below.found.begin(), below.found.end());
@@ -1054,6 +1172,15 @@ bool NegotiationLegalizer::isCellLegal(int cell_idx) const
     return false;
   }
 
+  for (int dy = 0; dy < cell.height; ++dy) {
+    for (int gx = cell.x; gx < cell.x + cell.width; ++gx) {
+      const NegPixel& g = gridAt(gx, cell.y + dy);
+      if (g.capacity == 0 || g.overuse() > 0) {
+        return false;
+      }
+    }
+  }
+
   // Check placement DRCs (edge spacing, blocked layers, padding, one-site
   // gaps, and fixed supply vias) using the DPL Grid.
   if (drc_engine_ && network_) {
@@ -1066,15 +1193,6 @@ bool NegotiationLegalizer::isCellLegal(int cell_idx) const
   } else {
     logger_->report("DRC objects not available!");
     return false;
-  }
-
-  for (int dy = 0; dy < cell.height; ++dy) {
-    for (int gx = cell.x; gx < cell.x + cell.width; ++gx) {
-      const NegPixel& g = gridAt(gx, cell.y + dy);
-      if (g.capacity == 0 || g.overuse() > 0) {
-        return false;
-      }
-    }
   }
   return true;
 }
@@ -1107,10 +1225,154 @@ int NegotiationLegalizer::maxDisplacement() const
   return mx;
 }
 
+void NegotiationLegalizer::initDirtyLegality(std::vector<int>& illegal)
+{
+  syncAllCellsToDplGrid();
+  dirty_tiles_w_ = grid_w_ / kDirtyTileSize + 1;
+  dirty_tile_gen_.assign(
+      static_cast<size_t>(dirty_tiles_w_) * (grid_h_ / kDirtyTileSize + 1), 0);
+  dirty_gen_ = 1;
+
+  int max_left_pad = 0;
+  int max_right_pad = 0;
+  const Padding* padding = drc_engine_ ? drc_engine_->getPadding() : nullptr;
+  const bool check_padding = padding != nullptr && padding->havePadding();
+
+  const int num_cells = static_cast<int>(cells_.size());
+  if (check_padding) {
+    for (int i = 0; i < num_cells; ++i) {
+      if (const Node* node = cells_[i].node) {
+        max_left_pad = std::max(max_left_pad, padding->padLeft(node).v);
+        max_right_pad = std::max(max_right_pad, padding->padRight(node).v);
+      }
+    }
+  }
+  const int threads = effectiveThreads();
+  const bool parallel = threads > 1 && num_cells >= 1024;
+  if (parallel && drc_engine_ != nullptr) {
+    drc_engine_->setDeferSupplyWarnings(true);
+  }
+#pragma omp parallel for num_threads(threads) if (parallel) schedule(guided, 64)
+  for (int i = 0; i < num_cells; ++i) {
+    if (!cells_[i].fixed) {
+      cells_[i].legal = isCellLegal(i);
+      cells_[i].legal_gen = dirty_gen_;
+    }
+  }
+  if (parallel && drc_engine_ != nullptr) {
+    drc_engine_->setDeferSupplyWarnings(false);
+  }
+  for (int i = 0; i < num_cells; ++i) {
+    if (!cells_[i].fixed && !cells_[i].legal) {
+      illegal.push_back(i);
+    }
+  }
+
+  const int pad_halo = std::max(kMinGapHalo, max_left_pad + max_right_pad + 1);
+  const int spc = drc_engine_ ? drc_engine_->getMaxSpacing() : 0;
+  drc_halo_x_ = pad_halo + (spc > 0 ? spc / site_width_ + 3 : 0);
+  drc_halo_dbu_y_ = spc > 0 ? spc + 1 : 0;
+}
+
+void NegotiationLegalizer::markFootprintDirty(const int cell_idx,
+                                              const int x,
+                                              const int y)
+{
+  const NegCell& c = cells_[cell_idx];
+  const Grid* g = dpl_grid_;
+  const int y0 = drc_halo_dbu_y_ > 0
+                     ? g->gridSnapDownY(DbuY{row_y_dbu_[y] - drc_halo_dbu_y_}).v
+                     : y;
+  const int y1
+      = drc_halo_dbu_y_ > 0
+            ? g->gridEndY(DbuY{row_y_dbu_[y + c.height] + drc_halo_dbu_y_}).v
+            : y + c.height;
+  // Symmetric [x - drc_halo_x_, x + c.width - 1 + drc_halo_x_] bounds around
+  // the cell's inclusive [x, x + c.width - 1] site span.
+  const int tx_hi
+      = std::min(grid_w_ - 1, x + c.width - 1 + drc_halo_x_) / kDirtyTileSize;
+  const int ty_hi = std::min(grid_h_ - 1, y1 + 2) / kDirtyTileSize;
+  for (int ty = std::max(0, y0 - 2) / kDirtyTileSize; ty <= ty_hi; ++ty) {
+    for (int tx = std::max(0, x - drc_halo_x_) / kDirtyTileSize; tx <= tx_hi;
+         ++tx) {
+      dirty_tile_gen_[ty * dirty_tiles_w_ + tx] = dirty_gen_;
+    }
+  }
+}
+
+bool NegotiationLegalizer::isCellDirty(const int cell_idx) const
+{
+  const NegCell& c = cells_[cell_idx];
+  if (c.legal_gen == 0) {
+    return true;
+  }
+  const int tx_hi
+      = std::clamp(c.x + c.width - 1, 0, grid_w_ - 1) / kDirtyTileSize;
+  const int ty_hi
+      = std::clamp(c.y + c.height - 1, 0, grid_h_ - 1) / kDirtyTileSize;
+  for (int ty = std::clamp(c.y, 0, grid_h_ - 1) / kDirtyTileSize; ty <= ty_hi;
+       ++ty) {
+    for (int tx = std::clamp(c.x, 0, grid_w_ - 1) / kDirtyTileSize; tx <= tx_hi;
+         ++tx) {
+      if (dirty_tile_gen_[ty * dirty_tiles_w_ + tx] >= c.legal_gen) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+void NegotiationLegalizer::resyncAndRefreshLegality()
+{
+  syncAllCellsToDplGrid();
+  refreshDirtyCellLegality();
+}
+
+void NegotiationLegalizer::refreshDirtyCellLegality()
+{
+  const uint32_t gen = ++dirty_gen_;
+  const int num_cells = static_cast<int>(cells_.size());
+  const int threads = effectiveThreads();
+  const bool parallel = threads > 1 && num_cells >= 1024;
+  if (parallel && drc_engine_ != nullptr) {
+    drc_engine_->setDeferSupplyWarnings(true);
+  }
+#pragma omp parallel for num_threads(threads) if (parallel) schedule(guided, 64)
+  for (int i = 0; i < num_cells; ++i) {
+    if (!cells_[i].fixed && isCellDirty(i)) {
+      cells_[i].legal = isCellLegal(i);
+      cells_[i].legal_gen = gen;
+    }
+  }
+  if (parallel && drc_engine_ != nullptr) {
+    drc_engine_->setDeferSupplyWarnings(false);
+  }
+  if (logger_->debugCheck(utl::DPL, "negotiation_check", 1)) {
+    for (int i = 0; std::cmp_less(i, cells_.size()); ++i) {
+      if (cells_[i].fixed) {
+        continue;
+      }
+      const bool actual = isCellLegal(i);
+      if (cells_[i].legal != actual) {
+        logger_->error(
+            utl::DPL,
+            704,
+            "Dirty-tile legality cache mismatch for cell {} at ({}, {}): "
+            "cached={}, actual={}.",
+            cells_[i].db_inst ? cells_[i].db_inst->getName() : "<unknown>",
+            cells_[i].x,
+            cells_[i].y,
+            cells_[i].legal,
+            actual);
+      }
+    }
+  }
+}
+
 int NegotiationLegalizer::numViolations() const
 {
   int count = 0;
-  for (int i = 0; i < static_cast<int>(cells_.size()); ++i) {
+  for (int i = 0; std::cmp_less(i, cells_.size()); ++i) {
     if (!cells_[i].fixed && !isCellLegal(i)) {
       ++count;
     }
@@ -1169,11 +1431,25 @@ std::vector<Node*> NegotiationLegalizer::getIllegalNodes() const
   if (!network_) {
     return illegal;
   }
-  for (int i = 0; i < static_cast<int>(cells_.size()); ++i) {
-    if (!cells_[i].fixed && !isCellLegal(i)) {
-      if (Node* node = cells_[i].node) {
-        illegal.push_back(node);
-      }
+  const int num_cells = static_cast<int>(cells_.size());
+  const int threads = effectiveThreads();
+  const bool parallel = threads > 1 && num_cells >= 1024;
+  std::vector<uint8_t> is_illegal(num_cells, 0);
+  if (parallel && drc_engine_ != nullptr) {
+    drc_engine_->setDeferSupplyWarnings(true);
+  }
+#pragma omp parallel for num_threads(threads) if (parallel) schedule(guided, 64)
+  for (int i = 0; i < num_cells; ++i) {
+    if (!cells_[i].fixed && cells_[i].node != nullptr && !isCellLegal(i)) {
+      is_illegal[i] = 1;
+    }
+  }
+  if (parallel && drc_engine_ != nullptr) {
+    drc_engine_->setDeferSupplyWarnings(false);
+  }
+  for (int i = 0; i < num_cells; ++i) {
+    if (is_illegal[i] != 0) {
+      illegal.push_back(cells_[i].node);
     }
   }
   return illegal;

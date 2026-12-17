@@ -20,6 +20,7 @@ class dbBTerm;
 class dbGroup;
 class dbITerm;
 class dbInst;
+class dbMTerm;
 class dbNet;
 class dbObject;
 
@@ -129,6 +130,7 @@ class Pin
  public:
   Pin();
   Pin(odb::dbITerm* iTerm);
+  Pin(odb::dbITerm* iTerm, const odb::Point& offset);
   Pin(odb::dbBTerm* bTerm, utl::Logger* logger, bool placeIosMode = false);
   ~Pin();
 
@@ -172,7 +174,13 @@ class Pin
 
   void updateCoordi(odb::dbITerm* iTerm);
 
+  // Offset of the pin's bbox center from the instance center for an
+  // instance of mterm's master placed with orient.
+  static odb::Point computeOffset(odb::dbMTerm* mterm, int orient);
+
  private:
+  void updateCoordi(odb::dbITerm* iTerm, const odb::Point& offset);
+
   odb::dbObject* term_ = nullptr;
   Instance* inst_ = nullptr;
   Net* net_ = nullptr;
@@ -289,6 +297,7 @@ struct PlacerBaseVars
   const bool placeIosMode;
   const bool disablePinDensityAdjust;
   const bool macroAreaInDenominator;
+  bool skipNetsAndPins = false;
 };
 
 // Class includes everything from PlacerBase that is not region specific
@@ -321,11 +330,10 @@ class PlacerBaseCommon
   int getPadRight() const { return pbVars_.padRight; }
   bool isSkipIoMode() const { return pbVars_.skipIoMode; }
   bool macroAreaInDenominator() const { return pbVars_.macroAreaInDenominator; }
+  bool isSkipNetsAndPins() const { return pbVars_.skipNetsAndPins; }
 
   int64_t getHpwl() const;
   void printInfo() const;
-
-  int64_t getMacroInstsArea() const { return macroInstsArea_; }
 
   odb::dbDatabase* db() const { return db_; }
 
@@ -356,8 +364,6 @@ class PlacerBaseCommon
 
   int siteSizeX_ = 0;
   int siteSizeY_ = 0;
-
-  int64_t macroInstsArea_ = 0;
 
   void init();
   void reset();
@@ -401,8 +407,19 @@ class PlacerBase
 
   int64_t placeInstsArea() const { return placeInstsArea_; }
   int64_t nonPlaceInstsArea() const { return nonPlaceInstsArea_; }
-  int64_t macroInstsArea() const;
-  int64_t stdInstsArea() const { return stdInstsArea_; }
+  int64_t largeInstsArea() const;
+  int64_t stdInstsArea() const { return std_insts_area_; }
+
+  struct UniformTargetDensityResult
+  {
+    int64_t white_space_area = 0;
+    float target_density = 0.0f;
+    int64_t nesterov_insts_area = 0;
+    float uniform_target_density = 0.0f;
+  };
+  UniformTargetDensityResult computeUniformTargetDensity(
+      bool use_uniform_target_density,
+      float target_density) const;
 
   odb::dbDatabase* db() const { return db_; }
   odb::dbGroup* getGroup() const { return group_; }
@@ -432,11 +449,11 @@ class PlacerBase
   int64_t placeInstsArea_ = 0;
   int64_t nonPlaceInstsArea_ = 0;
 
-  // macroInstsArea_ + stdInstsArea_ = placeInstsArea_;
-  // macroInstsArea_ should be separated
+  // large_insts_area_ + std_insts_area_ = placeInstsArea_;
+  // large_insts_area_ should be separated
   // because of target_density tuning
-  int64_t macroInstsArea_ = 0;
-  int64_t stdInstsArea_ = 0;
+  int64_t large_insts_area_ = 0;
+  int64_t std_insts_area_ = 0;
 
   std::shared_ptr<PlacerBaseCommon> pbCommon_;
   odb::dbGroup* group_ = nullptr;

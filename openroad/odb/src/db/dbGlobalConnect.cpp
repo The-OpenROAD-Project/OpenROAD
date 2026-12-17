@@ -267,7 +267,7 @@ odb::PtrMap<dbMaster, odb::PtrSet<dbMTerm>> _dbGlobalConnect::getMTermMapping()
       odb::PtrSet<dbMTerm> mterms = getMTermMapping(master, pin_regex);
 
       if (!mterms.empty()) {
-        mapping[master] = mterms;
+        mapping[master] = std::move(mterms);
       }
     }
   }

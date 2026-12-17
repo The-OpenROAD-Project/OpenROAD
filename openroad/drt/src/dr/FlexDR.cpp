@@ -44,9 +44,6 @@
 #include "dr/AbstractDRGraphics.h"
 #include "dr/FlexDR_conn.h"
 #include "drt/TritonRoute.h"
-#include "dst/BalancerJobDescription.h"
-#include "dst/Distributed.h"
-#include "dst/JobMessage.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "frProfileTask.h"
@@ -55,6 +52,9 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "omp.h"
+#include "openroad/dst/BalancerJobDescription.h"
+#include "openroad/dst/Distributed.h"
+#include "openroad/dst/JobMessage.h"
 #include "serialization.h"
 #include "utl/Logger.h"
 #include "utl/Progress.h"
@@ -148,7 +148,6 @@ std::string FlexDRWorker::reloadedMain()
   if (!skipRouting_) {
     route_queue();
   }
-  setGCWorker(nullptr);
   cleanup();
   std::string workerStr;
   serializeWorker(this, workerStr);
@@ -166,7 +165,7 @@ void FlexDRWorker::writeUpdates(const std::string& file_name)
         update.setPathSeg(*pathSeg);
         update.setIndexInOwner(guide->getIndexInOwner());
         update.setNet(net.get());
-        updates.back().push_back(update);
+        updates.back().push_back(std::move(update));
       }
     }
     for (const auto& shape : net->getShapes()) {
@@ -175,7 +174,7 @@ void FlexDRWorker::writeUpdates(const std::string& file_name)
       update.setPathSeg(*pathSeg);
       update.setNet(net.get());
       update.setUpdateType(drUpdate::ADD_SHAPE);
-      updates.back().push_back(update);
+      updates.back().push_back(std::move(update));
     }
     for (const auto& shape : net->getVias()) {
       drUpdate update;
@@ -183,7 +182,7 @@ void FlexDRWorker::writeUpdates(const std::string& file_name)
       update.setVia(*via);
       update.setNet(net.get());
       update.setUpdateType(drUpdate::ADD_SHAPE);
-      updates.back().push_back(update);
+      updates.back().push_back(std::move(update));
     }
     for (const auto& shape : net->getPatchWires()) {
       drUpdate update;
@@ -191,14 +190,14 @@ void FlexDRWorker::writeUpdates(const std::string& file_name)
       update.setPatchWire(*patch);
       update.setNet(net.get());
       update.setUpdateType(drUpdate::ADD_SHAPE);
-      updates.back().push_back(update);
+      updates.back().push_back(std::move(update));
     }
   }
   for (const auto& marker : getDesign()->getTopBlock()->getMarkers()) {
     drUpdate update;
     update.setMarker(*marker);
     update.setUpdateType(drUpdate::ADD_SHAPE);
-    updates.back().push_back(update);
+    updates.back().push_back(std::move(update));
   }
   std::ofstream file(file_name.c_str());
   frOArchive ar(file);
@@ -643,8 +642,12 @@ void printIterationProgress(utl::Logger* logger,
                             const int num_markers,
                             const int max_perc = 90)
 {
-  int progress
-      = (++iter_prog.cnt_done_workers * 100) / iter_prog.total_num_workers;
+  ++iter_prog.cnt_done_workers;
+  // An iteration that created no workers is complete.
+  int progress = 100;
+  if (iter_prog.total_num_workers > 0) {
+    progress = (iter_prog.cnt_done_workers * 100) / iter_prog.total_num_workers;
+  }
   progress = (progress / 10) * 10;  // clip it to multiples of 10%
   if (progress > iter_prog.last_reported_perc && progress <= max_perc) {
     iter_prog.last_reported_perc = progress;
@@ -2026,6 +2029,9 @@ void FlexDR::fixMaxSpacing()
     }
   }
   router_->updateDirtyPAData();
+  // The secondary vias, and the vias pin access just chose, can reach farther
+  // than the vias the margins counted.
+  parser.initSafeDists();
   // merge intersecting regions
   std::sort(lonely_vias_regions.begin(),
             lonely_vias_regions.end(),
@@ -2067,7 +2073,9 @@ void FlexDR::fixMaxSpacing()
     worker->main(getDesign());
 #pragma omp critical
     {
-      worker->end(getDesign());
+      // The next iteration runs the optimization flow whether or not this
+      // worker wrote back a result.
+      std::ignore = worker->end(getDesign());
     }
   }
   flow_state_machine_->setFixingMaxSpacing(true);

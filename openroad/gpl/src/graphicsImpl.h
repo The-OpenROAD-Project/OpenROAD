@@ -65,8 +65,7 @@ class GraphicsImpl : public gpl::AbstractGraphics,
 
   void addIter(int iter, double overflow) override;
   void addTimingDrivenIter(int iter) override;
-  void addRoutabilitySnapshot(int iter) override;
-  void addRoutabilityIter(int iter, bool revert) override;
+  void addRoutabilityIter(int iter) override;
 
   void mbffMapping(const LineSegs& segs) override;
   void mbffFlopClusters(const std::vector<odb::dbInst*>& ffs) override;

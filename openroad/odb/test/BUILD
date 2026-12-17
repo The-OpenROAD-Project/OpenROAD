@@ -5,6 +5,7 @@ load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2025, The OpenROAD Authors
 
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
 load("//test:regression.bzl", "doc_check_test", "regression_test")
 
 package(features = ["layering_check"])
@@ -155,6 +156,7 @@ COMPULSORY_TESTS = [
     "abstract_origin",
     "abstract_polygon",
     "abstract_polygon_no_overlap",
+    "abstract_lef_detailed",
     "all_pins_placed1",
     "all_pins_placed2",
     "bterm_hier_create",
@@ -223,6 +225,8 @@ COMPULSORY_TESTS = [
     "write_3dbx",
     "write_def58",
     "write_def58_gzip",
+    "write_def_mask",
+    "write_def_rect_mask",
     "write_lef_and_def",
     "write_lef_obs_spacing",
     "write_lef_polygon",
@@ -329,12 +333,15 @@ filegroup(
         "data/ndr.def",
         "data/parser_test.def",
         "data/path_assertions.3dbx",
+        "data/rect_mask.def",
         "data/rounding.def",
         "data/row_no_step.def",
         "data/sky130_fd_sc_hd__inv_1.gds",
         "data/sky130hd_multi_patterned.def",
         "data/virtual_route.def",
         "data/virtual_route_invalid.def",
+        "data/write_def_mask.def",
+        "data/write_def_mask.lef",
         "dump_netlists.tcl",
         "dump_netlists_withfill.tcl",
         "fake_macros.def",
@@ -446,13 +453,19 @@ man_tcl_check_test(
     module = "odb",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "odb_readme_msgs_check",
     data = [
         "//openroad/odb:doc_files",
         "//openroad/odb:messages_txt",
     ],
     visibility = ["//visibility:public"],
+)
+
+doc_check_test(
+    name = "odb_messages_txt_check",
+    check_log = False,
+    data = ["//openroad/odb:messages_txt"],
 )
 
 test_suite(
@@ -474,6 +487,7 @@ test_suite(
         "//openroad/odb/test/cpp:TestGuide",
         "//openroad/odb/test/cpp:TestJournal",
         "//openroad/odb/test/cpp:TestLef58Properties",
+        "//openroad/odb/test/cpp:TestLefDefUnusedCallbacks",
         "//openroad/odb/test/cpp:TestLefIn",
         "//openroad/odb/test/cpp:TestMaster",
         "//openroad/odb/test/cpp:TestModule",

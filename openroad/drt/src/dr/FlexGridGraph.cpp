@@ -10,11 +10,14 @@
 #include <iostream>
 #include <iterator>
 #include <map>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "db/obj/frTrackPattern.h"
 #include "db/tech/frViaDef.h"
 #include "dr/FlexDR.h"
+#include "dr/FlexMazeTypes.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "odb/dbTypes.h"
@@ -53,6 +56,52 @@ void initCoords(const frLayerCoordTrackPatternMap& map,
   }
 }
 
+// Returns the index range of the coordinates in [lo, hi], widened by one index
+// on each side where there is one. Both ends are included.
+static std::pair<frMIdx, frMIdx> nodeIndexRange(const frVector<frCoord>& coords,
+                                                const frCoord lo,
+                                                const frCoord hi)
+{
+  const frMIdx first = std::ranges::lower_bound(coords, lo) - coords.begin();
+  const frMIdx last = std::ranges::upper_bound(coords, hi) - coords.begin() - 1;
+  return {std::max(first - 1, 0),
+          std::min(last + 1, static_cast<frMIdx>(coords.size()) - 1)};
+}
+
+bool FlexGridGraph::clipToNodes(frMIdx& x1,
+                                frMIdx& y1,
+                                frMIdx& x2,
+                                frMIdx& y2) const
+{
+  x1 = std::max(x1, node_x_lo_);
+  y1 = std::max(y1, node_y_lo_);
+  x2 = std::min(x2, node_x_hi_);
+  y2 = std::min(y2, node_y_hi_);
+  return x1 <= x2 && y1 <= y2;
+}
+
+void FlexGridGraph::getNodeIdxBox(
+    FlexMazeIdx& mIdx1,
+    FlexMazeIdx& mIdx2,
+    const odb::Rect& box,
+    const getIdxBox_EnclosureType enclosureOption) const
+{
+  getIdxBox(mIdx1, mIdx2, box, enclosureOption);
+  frMIdx x1 = mIdx1.x();
+  frMIdx y1 = mIdx1.y();
+  frMIdx x2 = mIdx2.x();
+  frMIdx y2 = mIdx2.y();
+  clipToNodes(x1, y1, x2, y2);
+  mIdx1.set(x1, y1, mIdx1.z());
+  mIdx2.set(x2, y2, mIdx2.z());
+}
+
+void FlexGridGraph::getNodeRange(FlexMazeIdx& mIdx1, FlexMazeIdx& mIdx2) const
+{
+  mIdx1.set(node_x_lo_, node_y_lo_, mIdx1.z());
+  mIdx2.set(node_x_hi_, node_y_hi_, mIdx2.z());
+}
+
 bool FlexGridGraph::isAccessPointLocation(frLayerNum layer_num,
                                           frCoord x_coord,
                                           frCoord y_coord) const
@@ -67,6 +116,7 @@ bool FlexGridGraph::isAccessPointLocation(frLayerNum layer_num,
 void FlexGridGraph::initGrids(const frLayerCoordTrackPatternMap& xMap,
                               const frLayerCoordTrackPatternMap& yMap,
                               const frLayerDirMap& zMap,
+                              const odb::Rect& routeBBox,
                               bool followGuide)
 {
   // initialize coord vectors
@@ -85,27 +135,22 @@ void FlexGridGraph::initGrids(const frLayerCoordTrackPatternMap& xMap,
     zHeights_.push_back(zHeight);
     layerRouteDirections_.push_back(v);
   }
+  // Nodes get state in the route box and one index beyond it on each side.
+  std::tie(node_x_lo_, node_x_hi_)
+      = nodeIndexRange(xCoords_, routeBBox.xMin(), routeBBox.xMax());
+  std::tie(node_y_lo_, node_y_hi_)
+      = nodeIndexRange(yCoords_, routeBBox.yMin(), routeBBox.yMax());
   // initialize all grids
-  frMIdx xDim, yDim, zDim;
-  getDim(xDim, yDim, zDim);
-  const int capacity = xDim * yDim * zDim;
+  const frMIdx zDim = zCoords_.size();
+  const int capacity
+      = (node_x_hi_ - node_x_lo_ + 1) * (node_y_hi_ - node_y_lo_ + 1) * zDim;
 
   nodes_.clear();
   nodes_.resize(capacity, Node());
-  // new
-  prevDirs_.clear();
-  srcs_.clear();
-  dsts_.clear();
-
-  prevDirs_.resize(static_cast<std::size_t>(capacity) * 3, false);
-  srcs_.resize(capacity, false);
-  dsts_.resize(capacity, false);
-  guides_.clear();
-  if (followGuide) {
-    guides_.resize(capacity, false);
-  } else {
-    guides_.resize(capacity, true);
-  }
+  dirtyPrevDirs_.clear();
+  dirtySrcs_.clear();
+  dirtyDsts_.clear();
+  defaultGuide_ = !followGuide;
 }
 
 bool FlexGridGraph::outOfDieVia(frMIdx x,
@@ -236,13 +281,13 @@ void FlexGridGraph::initEdges(const frDesign* design,
     const auto& xLayer2Map = xMap.at(layerNum + 2);
     const auto& xNonPrefLayerMap = xMap.at(nonPrefLayerNum);
     if (dir == dbTechLayerDir::HORIZONTAL) {
-      for (frMIdx yIdx = 0; yIdx < yCoords_.size(); yIdx++) {
+      for (frMIdx yIdx = node_y_lo_; yIdx <= node_y_hi_; yIdx++) {
         auto yCoord = yCoords_[yIdx];
         auto yIt = yLayerMap.find(yCoord);
         if (yIt == yLayerMap.end()) {
           continue;
         }
-        for (frMIdx xIdx = 0; xIdx < xCoords_.size(); xIdx++) {
+        for (frMIdx xIdx = node_x_lo_; xIdx <= node_x_hi_; xIdx++) {
           // add cost to out-of-die edge
           bool isOutOfDieVia = outOfDieVia(xIdx, yIdx, zIdx, dieBox_);
           // add edge for preferred direction
@@ -282,13 +327,13 @@ void FlexGridGraph::initEdges(const frDesign* design,
       // get non pref track layer --> use upper layer pref dir track if
       // possible
       if (router_cfg_->USENONPREFTRACKS && !layer->isUnidirectional()) {
-        for (frMIdx xIdx = 0; xIdx < xCoords_.size(); xIdx++) {
+        for (frMIdx xIdx = node_x_lo_; xIdx <= node_x_hi_; xIdx++) {
           auto xCoord = xCoords_[xIdx];
           auto xIt3 = xNonPrefLayerMap.find(xCoord);
           if (xIt3 == xNonPrefLayerMap.end()) {
             continue;
           }
-          for (frMIdx yIdx = 0; yIdx < yCoords_.size(); yIdx++) {
+          for (frMIdx yIdx = node_y_lo_; yIdx <= node_y_hi_; yIdx++) {
             // add edge for non-preferred direction
             // vertical non-pref track
             if (layerNum >= router_cfg_->BOTTOM_ROUTING_LAYER
@@ -301,13 +346,13 @@ void FlexGridGraph::initEdges(const frDesign* design,
         }
       }
     } else if (dir == dbTechLayerDir::VERTICAL) {
-      for (frMIdx xIdx = 0; xIdx < xCoords_.size(); xIdx++) {
+      for (frMIdx xIdx = node_x_lo_; xIdx <= node_x_hi_; xIdx++) {
         auto xCoord = xCoords_[xIdx];
         auto xIt = xLayerMap.find(xCoord);
         if (xIt == xLayerMap.end()) {
           continue;
         }
-        for (frMIdx yIdx = 0; yIdx < yCoords_.size(); yIdx++) {
+        for (frMIdx yIdx = node_y_lo_; yIdx <= node_y_hi_; yIdx++) {
           // add cost to out-of-die edge
           bool isOutOfDieVia = outOfDieVia(xIdx, yIdx, zIdx, dieBox_);
           // add edge for preferred direction
@@ -348,13 +393,13 @@ void FlexGridGraph::initEdges(const frDesign* design,
       // get non pref track layer --> use upper layer pref dir track if
       // possible
       if (router_cfg_->USENONPREFTRACKS && !layer->isUnidirectional()) {
-        for (frMIdx yIdx = 0; yIdx < yCoords_.size(); yIdx++) {
+        for (frMIdx yIdx = node_y_lo_; yIdx <= node_y_hi_; yIdx++) {
           auto yCoord = yCoords_[yIdx];
           auto yIt3 = yNonPrefLayerMap.find(yCoord);
           if (yIt3 == yNonPrefLayerMap.end()) {
             continue;
           }
-          for (frMIdx xIdx = 0; xIdx < xCoords_.size(); xIdx++) {
+          for (frMIdx xIdx = node_x_lo_; xIdx <= node_x_hi_; xIdx++) {
             // add edge for non-preferred direction
             // vertical non-pref track
             if (layerNum >= router_cfg_->BOTTOM_ROUTING_LAYER
@@ -456,7 +501,7 @@ void FlexGridGraph::init(const frDesign* design,
   zMap.reserve(layerCount);
 
   initTracks(design, xMap, yMap, zMap, extBBox);
-  initGrids(xMap, yMap, zMap, followGuide);  // buildGridGraph
+  initGrids(xMap, yMap, zMap, routeBBox, followGuide);  // buildGridGraph
   initEdges(
       design, xMap, yMap, zMap, routeBBox, initDR);  // add edges and edgeCost
   ap_locs_.clear();
@@ -489,9 +534,10 @@ void FlexGridGraph::initTracks(
     }
     dbTechLayerDir currPrefRouteDir = layer->getDir();
     for (auto& tp : design->getTopBlock()->getTrackPatterns(currLayerNum)) {
-      // allow wrongway if global variable and design rule allow
+      // Load only preferred-direction tracks when wrong-way routing uses
+      // adjacent layers (USENONPREFTRACKS) or is forbidden (unidirectional).
       bool flag
-          = (router_cfg_->USENONPREFTRACKS && !layer->isUnidirectional())
+          = (router_cfg_->USENONPREFTRACKS || layer->isUnidirectional())
                 ? (tp->isHorizontal()
                    && currPrefRouteDir == dbTechLayerDir::VERTICAL)
                       || (!tp->isHorizontal()
@@ -533,17 +579,26 @@ void FlexGridGraph::resetStatus()
 
 void FlexGridGraph::resetSrc()
 {
-  srcs_.assign(srcs_.size(), false);
+  for (const frMIdx idx : dirtySrcs_) {
+    nodes_[idx].isSrc = 0;
+  }
+  dirtySrcs_.clear();
 }
 
 void FlexGridGraph::resetDst()
 {
-  dsts_.assign(dsts_.size(), false);
+  for (const frMIdx idx : dirtyDsts_) {
+    nodes_[idx].isDst = 0;
+  }
+  dirtyDsts_.clear();
 }
 
 void FlexGridGraph::resetPrevNodeDir()
 {
-  prevDirs_.assign(prevDirs_.size(), false);
+  for (const frMIdx idx : dirtyPrevDirs_) {
+    nodes_[idx].prevDir = 0;
+  }
+  dirtyPrevDirs_.clear();
 }
 
 // print the grid graph with edge and vertex for debug purpose

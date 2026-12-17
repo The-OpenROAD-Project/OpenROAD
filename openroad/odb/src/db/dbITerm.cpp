@@ -77,11 +77,10 @@ bool _dbITerm::operator==(const _dbITerm& rhs) const
     return false;
   }
 
-  if (aps_ != rhs.aps_) {
-    return false;
-  }
-
-  return true;
+  static const ApsMap kNoAps;
+  const ApsMap& lhs_aps = aps() ? *aps() : kNoAps;
+  const ApsMap& rhs_aps = rhs.aps() ? *rhs.aps() : kNoAps;
+  return lhs_aps == rhs_aps;
 }
 
 bool _dbITerm::operator<(const _dbITerm& rhs) const
@@ -121,6 +120,50 @@ void _dbITerm::resolveMTerm()
 _dbMTerm* _dbITerm::getMTerm() const
 {
   return mterm_;
+}
+
+const _dbITerm::ApsMap* _dbITerm::aps() const
+{
+  if (aps_idx_ == 0) {
+    return nullptr;
+  }
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  return &block->iterm_aps_[aps_idx_ - 1];
+}
+
+_dbITerm::ApsMap* _dbITerm::aps()
+{
+  if (aps_idx_ == 0) {
+    return nullptr;
+  }
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  return &block->iterm_aps_[aps_idx_ - 1];
+}
+
+_dbITerm::ApsMap& _dbITerm::makeAps()
+{
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  if (aps_idx_ == 0) {
+    if (block->iterm_aps_free_.empty()) {
+      block->iterm_aps_.emplace_back();
+      aps_idx_ = block->iterm_aps_.size();
+    } else {
+      aps_idx_ = block->iterm_aps_free_.back() + 1;
+      block->iterm_aps_free_.pop_back();
+    }
+  }
+  return block->iterm_aps_[aps_idx_ - 1];
+}
+
+void _dbITerm::clearAps()
+{
+  if (aps_idx_ == 0) {
+    return;
+  }
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  block->iterm_aps_[aps_idx_ - 1] = ApsMap();
+  block->iterm_aps_free_.push_back(aps_idx_ - 1);
+  aps_idx_ = 0;
 }
 
 _dbInst* _dbITerm::getInst() const
@@ -288,6 +331,11 @@ with it. To assure that, use dbNetwork::connectPin
 
 void dbITerm::connect(dbNet* db_net, dbModNet* db_mod_net)
 {
+  if (db_net && db_mod_net) {
+    if (dbNet* old_net = getNet(); old_net && old_net != db_net) {
+      disconnectDbNet();
+    }
+  }
   connect(db_mod_net);
   connect(db_net);
 }
@@ -394,6 +442,10 @@ dbModNet* dbITerm::getModNet() const
 
 void dbITerm::connect(dbModNet* net)
 {
+  if (net == nullptr) {
+    return;
+  }
+
   _dbITerm* iterm = impl(this);
   _dbModNet* _mod_net = impl(net);
   _dbBlock* block = static_cast<_dbBlock*>(iterm->getOwner());
@@ -403,6 +455,14 @@ void dbITerm::connect(dbModNet* net)
     return;
   }
 
+  if (inst->flags_.dont_touch) {
+    inst->getLogger()->error(
+        utl::ODB,
+        397,
+        "Attempt to connect iterm of dont_touch instance {}",
+        inst->name_);
+  }
+
   // If already connected, disconnect just the modnet (so we don't
   // accidentally blow away prior flat net connections)
 
@@ -410,14 +470,8 @@ void dbITerm::connect(dbModNet* net)
     disconnectDbModNet();
   }
 
-  iterm->mnet_ = _mod_net->getId();
-
-  if (inst->flags_.dont_touch) {
-    inst->getLogger()->error(
-        utl::ODB,
-        397,
-        "Attempt to connect iterm of dont_touch instance {}",
-        inst->name_);
+  for (auto callback : block->callbacks_) {
+    callback->inDbITermPreConnectModNet(this, net);
   }
 
   debugPrint(iterm->getImpl()->getLogger(),
@@ -436,6 +490,8 @@ void dbITerm::connect(dbModNet* net)
                             _mod_net->getId());
   }
 
+  iterm->mnet_ = _mod_net->getId();
+
   if (_mod_net->iterms_ != 0) {
     _dbITerm* head = block->iterm_tbl_->getPtr(_mod_net->iterms_);
     iterm->next_modnet_iterm_ = _mod_net->iterms_;
@@ -446,6 +502,10 @@ void dbITerm::connect(dbModNet* net)
   }
   iterm->prev_modnet_iterm_ = 0;
   _mod_net->iterms_ = iterm->getOID();
+
+  for (auto callback : block->callbacks_) {
+    callback->inDbITermPostConnectModNet(this);
+  }
 }
 
 // disconnect both modnet and flat net from an iterm
@@ -500,8 +560,15 @@ void dbITerm::disconnect()
                             mod_net_impl ? mod_net_impl->getOID() : 0U);
   }
 
-  for (auto callback : block->callbacks_) {
-    callback->inDbITermPreDisconnect(this);
+  if (net) {
+    for (auto callback : block->callbacks_) {
+      callback->inDbITermPreDisconnect(this);
+    }
+  }
+  if (mod_net_impl) {
+    for (auto callback : block->callbacks_) {
+      callback->inDbITermPreDisconnectModNet(this);
+    }
   }
 
   uint32_t id = iterm->getOID();
@@ -546,7 +613,12 @@ void dbITerm::disconnect()
         prev->next_modnet_iterm_ = iterm->next_modnet_iterm_;
       }
     }
+    iterm->next_modnet_iterm_ = 0;
+    iterm->prev_modnet_iterm_ = 0;
     iterm->mnet_ = 0;
+    for (auto callback : block->callbacks_) {
+      callback->inDbITermPostDisconnectModNet(this, mod_net);
+    }
   }
 }
 
@@ -638,6 +710,10 @@ void dbITerm::disconnectDbModNet()
   if (iterm->mnet_ != 0) {
     _dbModNet* mod_net = block->modnet_tbl_->getPtr(iterm->mnet_);
 
+    for (auto callback : block->callbacks_) {
+      callback->inDbITermPreDisconnectModNet(this);
+    }
+
     debugPrint(iterm->getImpl()->getLogger(),
                utl::ODB,
                "DB_EDIT",
@@ -675,6 +751,11 @@ void dbITerm::disconnectDbModNet()
     iterm->next_modnet_iterm_ = 0;
     iterm->prev_modnet_iterm_ = 0;
     iterm->mnet_ = 0;
+
+    for (auto callback : block->callbacks_) {
+      callback->inDbITermPostDisconnectModNet(
+          this, reinterpret_cast<dbModNet*>(mod_net));
+    }
   }
 }
 
@@ -797,14 +878,25 @@ void dbITerm::setAccessPoint(dbMPin* pin, dbAccessPoint* ap)
 {
   _dbITerm* iterm = impl(this);
   if (ap != nullptr) {
-    iterm->aps_[pin->getImpl()->getOID()] = ap->getImpl()->getOID();
+    iterm->makeAps()[pin->getImpl()->getOID()] = ap->getImpl()->getOID();
     _dbAccessPoint* _ap = impl(ap);
     auto& iterms = _ap->iterms_;
     auto pos = std::ranges::lower_bound(
         iterms, iterm->getOID(), {}, &dbId<_dbITerm>::id);
     iterms.insert(pos, iterm->getOID());
-  } else {
-    iterm->aps_[pin->getImpl()->getOID()] = dbId<_dbAccessPoint>();
+  } else if (_dbITerm::ApsMap* iterm_aps = iterm->aps()) {
+    // An iterm without a map has no access point for any pin already.
+    // Drop the old access point's back-reference, as clearPrefAccessPoints()
+    // does.
+    auto it = iterm_aps->find(pin->getImpl()->getOID());
+    if (it != iterm_aps->end()) {
+      _dbBlock* block = static_cast<_dbBlock*>(iterm->getOwner());
+      std::erase(block->ap_tbl_->getPtr(it->second)->iterms_, iterm->getOID());
+      iterm_aps->erase(it);
+    }
+    if (iterm_aps->empty()) {
+      iterm->clearAps();
+    }
   }
 
   _dbBlock* block = static_cast<_dbBlock*>(iterm->getOwner());
@@ -837,9 +929,11 @@ std::vector<dbAccessPoint*> dbITerm::getPrefAccessPoints() const
   const _dbITerm* iterm = impl(this);
   std::vector<std::pair<dbId<_dbMPin>, dbId<_dbAccessPoint>>> sorted_aps;
 
-  for (auto& [pin_id, ap_id] : iterm->aps_) {
-    if (ap_id.isValid()) {
-      sorted_aps.emplace_back(pin_id, ap_id);
+  if (const _dbITerm::ApsMap* iterm_aps = iterm->aps()) {
+    for (auto& [pin_id, ap_id] : *iterm_aps) {
+      if (ap_id.isValid()) {
+        sorted_aps.emplace_back(pin_id, ap_id);
+      }
     }
   }
   // sort to maintain iterator stability, and backwards compatibility with
@@ -865,14 +959,15 @@ void dbITerm::clearPrefAccessPoints()
   _dbITerm* iterm = impl(this);
   _dbBlock* block = static_cast<_dbBlock*>(iterm->getOwner());
   // Remove this iterm from each AP's back-reference list before clearing.
-  for (auto& [pin_id, ap_id] : iterm->aps_) {
-    if (ap_id.isValid()) {
-      auto* ap = block->ap_tbl_->getPtr(ap_id);
-      auto& iterms = ap->iterms_;
-      std::erase(iterms, iterm->getOID());
+  if (const _dbITerm::ApsMap* iterm_aps = iterm->aps()) {
+    for (const auto& [pin_id, ap_id] : *iterm_aps) {
+      if (ap_id.isValid()) {
+        auto* ap = block->ap_tbl_->getPtr(ap_id);
+        std::erase(ap->iterms_, iterm->getOID());
+      }
     }
   }
-  iterm->aps_.clear();
+  iterm->clearAps();
 }
 
 std::vector<std::pair<dbTechLayer*, Rect>> dbITerm::getGeometries() const
@@ -896,7 +991,9 @@ void _dbITerm::collectMemInfo(MemInfo& info) const
   info.cnt++;
   info.size += sizeof(*this);
 
-  info.children["aps"].add(aps_);
+  if (const ApsMap* iterm_aps = aps()) {
+    info.children["aps"].add(*iterm_aps);
+  }
 }
 
 }  // namespace odb

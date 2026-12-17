@@ -1,18 +1,29 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <ctime>
+#include <optional>
+#include <regex>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "db_sta/dbSta.hh"
 #include "grt/GlobalRouter.h"
 #include "grt/Rudy.h"
 #include "gtest/gtest.h"
+#include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/defin.h"
+#include "odb/geom.h"
 #include "tst/IntegratedFixture.h"
+#include "utl/Logger.h"
 
 namespace grt {
 namespace {
@@ -41,6 +52,26 @@ class GlobalRouterTest : public tst::IntegratedFixture
 
     grt_.setMinRoutingLayer(2);
     grt_.setMaxRoutingLayer(10);
+  }
+
+  // Net with a placed top-level pin centered on each of a and b.
+  odb::dbNet* makeTwoPinNet(const std::string& name,
+                            const odb::Point& a,
+                            const odb::Point& b)
+  {
+    odb::dbTechLayer* metal3 = db_->getTech()->findLayer("metal3");
+    odb::dbNet* net = odb::dbNet::create(block_, name.c_str());
+    for (const odb::Point& p : {a, b}) {
+      const std::string pin_name
+          = name + "_" + std::to_string(p.x()) + "_" + std::to_string(p.y());
+      odb::dbBTerm* bterm = odb::dbBTerm::create(net, pin_name.c_str());
+      EXPECT_NE(bterm, nullptr);
+      odb::dbBPin* bpin = odb::dbBPin::create(bterm);
+      odb::dbBox::create(
+          bpin, metal3, p.x() - 100, p.y() - 100, p.x() + 100, p.y() + 100);
+      bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    }
+    return net;
   }
 };
 
@@ -114,6 +145,427 @@ TEST_F(GlobalRouterTest, RudySkipsUnplacedPinsWhenPinPlacementCheckDisabled)
 
   // Full global routing still enforces pin placement checks.
   EXPECT_THROW(grt_.globalRoute(), std::runtime_error);
+}
+
+// RUDY demand a two-pin net should deposit in one tile: the net needs
+// hpwl * wire_width of wire area, spread uniformly over its terminal bounding
+// box, and the tile gets the share of that box it covers, relative to the
+// tile's own area. The share is an area ratio for a box with area, and a
+// length ratio for a box that is a line (terminals aligned on x or y).
+float expectedDemand(const odb::Rect& net_box,
+                     const odb::Rect& tile,
+                     const int wire_width)
+{
+  if (!net_box.overlaps(tile)) {
+    return 0;
+  }
+  const odb::Rect inside = net_box.intersect(tile);
+  const float hpwl = net_box.dx() + net_box.dy();
+  const float share = net_box.area() > 0
+                          ? static_cast<float>(inside.area()) / net_box.area()
+                          : (inside.dx() + inside.dy()) / hpwl;
+  return hpwl * wire_width * share / tile.area() * 100;
+}
+
+TEST_F(GlobalRouterTest, RudyDepositsWireAreaPerTile)
+{
+  constexpr int kWireWidth = 100;
+  grt::Rudy* rudy = grt_.getRudy();
+  rudy->setWireWidth(kWireWidth);
+  const auto [grid_x, grid_y] = rudy->getGridSize();
+  ASSERT_GE(grid_x, 8);
+  ASSERT_GE(grid_y, 8);
+
+  // Tile centers, so a line net lies strictly inside the tiles it crosses.
+  auto center = [&](int x, int y) {
+    const odb::Rect tile = rudy->getTile(x, y).getRect();
+    return odb::Point(tile.xCenter(), tile.yCenter());
+  };
+
+  // Interior tiles only: the last row and column absorb the die remainder, so
+  // every tile the nets touch has the same area as tile (0, 0).
+  const struct
+  {
+    const char* name;
+    odb::Point a;
+    odb::Point b;
+  } cases[] = {
+      {.name = "horizontal_line", .a = center(1, 2), .b = center(6, 2)},
+      {.name = "vertical_line", .a = center(3, 1), .b = center(3, 6)},
+      {.name = "rectangle", .a = center(1, 1), .b = center(5, 4)},
+  };
+  const float tile_area = rudy->getTile(0, 0).getRect().area();
+  for (const auto& [name, a, b] : cases) {
+    SCOPED_TRACE(name);
+    odb::dbNet* net = makeTwoPinNet(name, a, b);
+    const odb::Rect net_box = net->getTermBBox();
+    odb::PtrSet<odb::dbNet> selection{net};
+    rudy->calculateRudy(&selection);
+
+    float total = 0;
+    int touched = 0;
+    for (int x = 0; x < grid_x; x++) {
+      for (int y = 0; y < grid_y; y++) {
+        const odb::Rect tile = rudy->getTile(x, y).getRect();
+        const float demand = rudy->getTile(x, y).getDemand();
+        EXPECT_FLOAT_EQ(demand, expectedDemand(net_box, tile, kWireWidth))
+            << "tile (" << x << ", " << y << ")";
+        total += demand;
+        touched += demand > 0;
+      }
+    }
+    // The net spans several tiles, and its wire area adds up to the whole
+    // hpwl * wire_width whether the box is a line or a rectangle.
+    EXPECT_GT(touched, 1);
+    const float hpwl = net_box.dx() + net_box.dy();
+    EXPECT_NEAR(total, hpwl * kWireWidth / tile_area * 100, total * 1e-5);
+  }
+}
+
+TEST_F(GlobalRouterTest, RudyLineNetIsTheLimitOfAThinRectangle)
+{
+  grt::Rudy* rudy = grt_.getRudy();
+
+  // Total RUDY demand of a two-pin net from (20000, 50000) to
+  // (180000, 50000 + dy).
+  auto total_demand = [&](const std::string& name, int dy) {
+    odb::PtrSet<odb::dbNet> selection{
+        makeTwoPinNet(name, {20000, 50000}, {180000, 50000 + dy}),
+    };
+    rudy->calculateRudy(&selection);
+    const auto [grid_x, grid_y] = rudy->getGridSize();
+    float demand = 0;
+    for (int x = 0; x < grid_x; x++) {
+      for (int y = 0; y < grid_y; y++) {
+        demand += rudy->getTile(x, y).getDemand();
+      }
+    }
+    return demand;
+  };
+
+  const float aligned = total_demand("aligned", 0);
+  const float almost_aligned = total_demand("almost_aligned", 1);
+  EXPECT_GT(aligned, 0);
+  // A 1 DBU tall box over a 160000 DBU run is the line up to 1/160000.
+  EXPECT_NEAR(aligned, almost_aligned, almost_aligned * 1e-4);
+}
+
+TEST_F(GlobalRouterTest, RudyLineNetOnTileBoundaryGoesToOneTile)
+{
+  grt::Rudy* rudy = grt_.getRudy();
+  const auto [grid_x, grid_y] = rudy->getGridSize();
+  ASSERT_GE(grid_x, 8);
+  ASSERT_GE(grid_y, 8);
+
+  // Per-tile demand of a single two-pin net.
+  auto demand_map = [&](const std::string& name, odb::Point a, odb::Point b) {
+    odb::PtrSet<odb::dbNet> selection{makeTwoPinNet(name, a, b)};
+    rudy->calculateRudy(&selection);
+    const auto [cnt_x, cnt_y] = rudy->getGridSize();
+    std::vector<float> demand;
+    for (int x = 0; x < cnt_x; x++) {
+      for (int y = 0; y < cnt_y; y++) {
+        demand.push_back(rudy->getTile(x, y).getDemand());
+      }
+    }
+    return demand;
+  };
+
+  // As in Grid::getPositionOnGrid, a tile boundary belongs to the tile above
+  // or to the right. So a line on a boundary must deposit exactly what it does
+  // 1 DBU into that tile.
+  const odb::Rect lo = rudy->getTile(1, 1).getRect();
+  const odb::Rect hi = rudy->getTile(6, 6).getRect();
+  const struct
+  {
+    const char* name;
+    odb::Point a;
+    odb::Point b;
+    int dx;  // Shift into the tile that owns the boundary.
+    int dy;
+  } cases[] = {
+      {
+          .name = "row_boundary",
+          .a = {lo.xCenter(), lo.yMax()},
+          .b = {hi.xCenter(), lo.yMax()},
+          .dx = 0,
+          .dy = 1,
+      },
+      {
+          .name = "column_boundary",
+          .a = {lo.xMax(), lo.yCenter()},
+          .b = {lo.xMax(), hi.yCenter()},
+          .dx = 1,
+          .dy = 0,
+      },
+  };
+  for (const auto& [name, a, b, dx, dy] : cases) {
+    SCOPED_TRACE(name);
+    const std::vector<float> on_boundary = demand_map(name, a, b);
+    const std::vector<float> inside = demand_map(std::string(name) + "_inside",
+                                                 {a.x() + dx, a.y() + dy},
+                                                 {b.x() + dx, b.y() + dy});
+    EXPECT_EQ(on_boundary, inside);
+  }
+}
+
+TEST_F(GlobalRouterTest, RudyGridCoversADieNotAtTheOrigin)
+{
+  // Grow the die down/left so the design stays inside it.
+  const odb::Rect gcd_die = block_->getDieArea();
+  const odb::Rect die(-20000, -20000, gcd_die.xMax(), gcd_die.yMax());
+  block_->setDieArea(die);
+
+  grt::Rudy* rudy = grt_.getRudy();
+  const auto [grid_x, grid_y] = rudy->getGridSize();
+  ASSERT_GT(grid_x, 0);
+  ASSERT_GT(grid_y, 0);
+
+  // The tiles cover the die exactly: the last column/row ends on its edge.
+  EXPECT_EQ(rudy->getTile(0, 0).getRect().ll(), die.ll());
+  EXPECT_EQ(rudy->getTile(grid_x - 1, grid_y - 1).getRect().ur(), die.ur());
+}
+
+TEST_F(GlobalRouterTest, RudyNetsOnTheDieRemainderAndEdgeKeepTheirWire)
+{
+  constexpr int kWireWidth = 100;
+  grt::Rudy* rudy = grt_.getRudy();
+  rudy->setWireWidth(kWireWidth);
+  const auto [grid_x, grid_y] = rudy->getGridSize();
+  ASSERT_GE(grid_x, 8);
+  ASSERT_GE(grid_y, 8);
+
+  // The die does not divide into whole tiles: the last column/row also covers
+  // the remainder strip [strip_x, die.xMax()) / [strip_y, die.yMax()).
+  const odb::Rect die = block_->getDieArea();
+  const int strip_x = die.xMin() + grid_x * rudy->getTileSize();
+  const int strip_y = die.yMin() + grid_y * rudy->getTileSize();
+  ASSERT_GT(die.xMax() - strip_x, kWireWidth);
+  ASSERT_GT(die.yMax() - strip_y, kWireWidth);
+  const int mid_x = (strip_x + die.xMax()) / 2;
+  const int mid_y = (strip_y + die.yMax()) / 2;
+  const odb::Rect tile = rudy->getTile(1, 1).getRect();
+  const int lo_x = tile.xCenter();
+  const int lo_y = tile.yCenter();
+
+  const struct
+  {
+    const char* name;
+    odb::Point a;
+    odb::Point b;
+  } cases[] = {
+      // The net box starts in the remainder strip, past the last whole tile.
+      {
+          .name = "line_in_right_strip",
+          .a = {mid_x, lo_y},
+          .b = {mid_x, mid_y},
+      },
+      {
+          .name = "line_in_top_strip",
+          .a = {lo_x, mid_y},
+          .b = {mid_x, mid_y},
+      },
+      {
+          .name = "rect_in_right_strip",
+          .a = {strip_x + 10, lo_y},
+          .b = {mid_x, mid_y},
+      },
+      // The line, grown wire_width up/right, sticks out of the die.
+      {
+          .name = "line_on_right_edge",
+          .a = {die.xMax(), lo_y},
+          .b = {die.xMax(), mid_y},
+      },
+      {
+          .name = "line_on_top_edge",
+          .a = {lo_x, die.yMax()},
+          .b = {mid_x, die.yMax()},
+      },
+      {
+          .name = "line_near_right_edge",
+          .a = {die.xMax() - kWireWidth / 2, lo_y},
+          .b = {die.xMax() - kWireWidth / 2, mid_y},
+      },
+  };
+  for (const auto& [name, a, b] : cases) {
+    SCOPED_TRACE(name);
+    odb::dbNet* net = makeTwoPinNet(name, a, b);
+    const odb::Rect net_box = net->getTermBBox();
+    odb::PtrSet<odb::dbNet> selection{net};
+    rudy->calculateRudy(&selection);
+
+    // Demand is relative to each tile's own area, and the last column/row is
+    // wider, so add up wire area rather than demand.
+    float wire_area = 0;
+    for (int x = 0; x < grid_x; x++) {
+      for (int y = 0; y < grid_y; y++) {
+        const grt::Rudy::Tile& t = rudy->getTile(x, y);
+        wire_area += t.getDemand() / 100 * t.getRect().area();
+      }
+    }
+    const float hpwl = net_box.dx() + net_box.dy();
+    EXPECT_NEAR(wire_area, hpwl * kWireWidth, hpwl * kWireWidth * 1e-4);
+  }
+}
+
+TEST_F(GlobalRouterTest, RudyParallelMatchesExactDepositModel)
+{
+  grt::Rudy* rudy = grt_.getRudy();
+  const auto [nx, ny] = rudy->getGridSize();
+  const auto num_tiles
+      = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
+  const odb::Rect die = block_->getDieArea();
+  rudy->setWireWidth(100);
+  odb::PtrSet<odb::dbNet> sub{
+      makeTwoPinNet("par_hline", {20000, 50000}, {180000, 50000}),
+      makeTwoPinNet("par_edge", {die.xMax(), 20000}, {die.xMax(), 80000}),
+  };
+  bool has_partial_ends = false;
+  std::vector<std::pair<odb::dbNet*, float>> ref_net;
+  auto verify = [&](std::optional<odb::PtrSet<odb::dbNet>*> sel, auto&& nets) {
+    std::vector<float> ref(num_tiles, 0.0f);
+    for (odb::dbNet* net : nets) {
+      auto nr = net->getSigType().isSupply() ? odb::Rect() : net->getTermBBox();
+      const float hpwl = nr.dx() + nr.dy();
+      if (nr.isInverted() || hpwl == 0) {
+        continue;
+      }
+      nr.set_xhi(std::max(nr.xMax(), nr.xMin() + 100));
+      nr.set_yhi(std::max(nr.yMax(), nr.yMin() + 100));
+      nr.moveDelta(std::min(0, die.xMax() - nr.xMax()),
+                   std::min(0, die.yMax() - nr.yMax()));
+      const float nc = (hpwl * 100) / nr.area();
+      float sum = 0;
+      for (int x = 0; x < nx; ++x) {
+        unsigned mask = 0;
+        for (int y = 0; y < ny; ++y) {
+          if (const auto tb = rudy->getTile(x, y).getRect(); nr.overlaps(tb)) {
+            const auto ia = nr.intersect(tb).area();
+            const float d = nc * (static_cast<float>(ia) / tb.area()) * 100;
+            ref[x * ny + y] += d;
+            sum += d;
+            if (nr.xMin() <= tb.xMin() && nr.xMax() >= tb.xMax()) {
+              if (ia == tb.area()) {
+                mask |= 1U;
+              } else {
+                mask |= (mask & 1U) != 0U ? 4U : 2U;
+              }
+            }
+          }
+        }
+        has_partial_ends = has_partial_ends || (mask == 7U);
+      }
+      if (!sel && sum > 0) {
+        ref_net.emplace_back(net, sum);
+      }
+    }
+    for (int threads : {1, 8}) {
+      grt_.setNumThreads(threads);
+      rudy->calculateRudy(sel);
+      for (int i = 0; i < nx * ny; ++i) {
+        EXPECT_EQ(rudy->getTile(i / ny, i % ny).getDemand(), ref[i]);
+      }
+    }
+  };
+  verify(std::nullopt, block_->getNets());
+  EXPECT_TRUE(has_partial_ends);
+  std::vector<std::pair<odb::dbNet*, float>> net_demand;
+  for (odb::dbNet* net : block_->getNets()) {
+    if (net->getSigType().isSupply()) {
+      continue;
+    }
+    float sum = 0;
+    for (int x = 0; x < nx; ++x) {
+      for (int y = 0; y < ny; ++y) {
+        sum += rudy->getNetDemandInTile(net->getTermBBox(), x, y);
+      }
+    }
+    if (sum > 0) {
+      net_demand.emplace_back(net, sum);
+    }
+  }
+  EXPECT_EQ(net_demand, ref_net);
+  verify(&sub, sub);
+}
+
+TEST_F(GlobalRouterTest, CugrImplicitMazeRouteAndCommitDeltaPreserveDemand)
+{
+  grt_.setUseCUGR(true);
+  grt_.setAllowCongestion(true);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(4);
+  grt_.addLayerAdjustment(2, 0.85f);
+  grt_.addLayerAdjustment(3, 0.85f);
+  grt_.addLayerAdjustment(4, 0.85f);
+  logger_.setDebugLevel(utl::GRT, "verify_demand", 1);
+
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/true));
+  const auto initial_routes = grt_.getRoutes();
+  ASSERT_FALSE(initial_routes.empty());
+
+  grt_.startIncremental();
+  int moved_insts = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getPlacementStatus() == odb::dbPlacementStatus::PLACED) {
+      int x = 0;
+      int y = 0;
+      inst->getLocation(x, y);
+      inst->setLocation(x + 8000, y + 6000);
+      if (++moved_insts == 12) {
+        break;
+      }
+    }
+  }
+  ASSERT_GT(moved_insts, 0);
+  logger_.redirectStringBegin();
+  EXPECT_NO_THROW(grt_.endIncremental(/*save_guides=*/true));
+  const std::string demand_log = logger_.redirectStringEnd();
+  constexpr const char* kExpectedDemandLine
+      = "[DEBUG GRT-verify_demand] demand round-trip [incremental]: "
+        "max_diff=0 mismatched_edges=0 max_residual_base=0 leaked_edges=0";
+  int verified_lines = 0;
+  std::istringstream stream(demand_log);
+  std::string line;
+  while (std::getline(stream, line)) {
+    if (line.find("[DEBUG GRT-verify_demand]") != std::string::npos) {
+      EXPECT_EQ(line, kExpectedDemandLine);
+      ++verified_lines;
+    }
+  }
+  EXPECT_GT(verified_lines, 0) << demand_log;
+  EXPECT_FALSE(grt_.getRoutes().empty());
+}
+
+TEST_F(GlobalRouterTest, GlobalRouteVerboseLogsCpuTime)
+{
+  grt_.setVerbose(false);
+  logger_.redirectStringBegin();
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/false));
+  const std::string quiet_log = logger_.redirectStringEnd();
+  EXPECT_EQ(quiet_log.find("GRT-0303"), std::string::npos);
+
+  grt_.setVerbose(true);
+  const std::clock_t before = std::clock();
+  logger_.redirectStringBegin();
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/false));
+  const std::string verbose_log = logger_.redirectStringEnd();
+  const std::clock_t after = std::clock();
+
+  const std::regex pattern(
+      R"(\[INFO GRT-0303\] Global routing runtime = \d{2,}:\d{2}:\d{2}, )"
+      R"(cpu time = (\d{2,}):(\d{2}):(\d{2}))");
+  std::smatch match;
+  ASSERT_TRUE(std::regex_search(verbose_log, match, pattern)) << verbose_log;
+  const int64_t logged_cpu = (std::stoll(match[1]) * 3600)
+                             + (std::stoll(match[2]) * 60)
+                             + std::stoll(match[3]);
+  EXPECT_GE(logged_cpu, 0);
+  if (before != static_cast<std::clock_t>(-1)
+      && after != static_cast<std::clock_t>(-1) && after >= before) {
+    const int64_t max_cpu
+        = static_cast<int64_t>((after - before) / CLOCKS_PER_SEC) + 1;
+    EXPECT_LE(logged_cpu, max_cpu);
+  }
 }
 
 }  // namespace

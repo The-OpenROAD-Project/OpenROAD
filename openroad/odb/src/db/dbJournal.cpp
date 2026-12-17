@@ -2033,6 +2033,7 @@ void dbJournal::undo_deleteObject()
       bool is_congested;
       bool is_jumper_;
       bool is_connect_to_term_;
+      bool is_from_detailed_route_;
       log_.pop(net_id);
       log_.pop(x_min);
       log_.pop(y_min);
@@ -2043,6 +2044,7 @@ void dbJournal::undo_deleteObject()
       log_.pop(is_congested);
       log_.pop(is_jumper_);
       log_.pop(is_connect_to_term_);
+      log_.pop(is_from_detailed_route_);
       auto net = dbNet::getNet(block_, net_id);
       auto layer = dbTechLayer::getTechLayer(block_->getTech(), layer_id);
       auto via_layer
@@ -2051,6 +2053,7 @@ void dbJournal::undo_deleteObject()
           net, layer, via_layer, {x_min, y_min, x_max, y_max}, is_congested);
       guide->setIsJumper(is_jumper_);
       guide->setIsConnectedToTerm(is_connect_to_term_);
+      guide->setIsFromDetailedRoute(is_from_detailed_route_);
       debugPrint(logger_,
                  utl::ODB,
                  "DB_ECO",
@@ -2486,9 +2489,11 @@ dbJournal::InstAccessPoints dbJournal::getAccessPoints(dbInst* inst)
     const _dbITerm* iterm = block->iterm_tbl_->getPtr(iterm_id);
     std::vector<std::pair<uint32_t, uint32_t>>& iterm_aps
         = aps.iterm_aps.emplace_back();
-    for (const auto& [pin_id, ap_id] : iterm->aps_) {
-      if (ap_id.isValid()) {
-        iterm_aps.emplace_back(pin_id.id(), ap_id.id());
+    if (const _dbITerm::ApsMap* iterm_ap_map = iterm->aps()) {
+      for (const auto& [pin_id, ap_id] : *iterm_ap_map) {
+        if (ap_id.isValid()) {
+          iterm_aps.emplace_back(pin_id.id(), ap_id.id());
+        }
       }
     }
   }
@@ -2576,7 +2581,7 @@ void dbJournal::popAccessPoints(dbInst* inst, const bool restore)
   for (const SavedAccessPoint& ap : saved) {
     _dbITerm* iterm
         = block->iterm_tbl_->getPtr(inst_impl->iterms_[ap.iterm_idx]);
-    iterm->aps_[dbId<_dbMPin>(ap.pin_id)] = dbId<_dbAccessPoint>(ap.ap_id);
+    iterm->makeAps()[dbId<_dbMPin>(ap.pin_id)] = dbId<_dbAccessPoint>(ap.ap_id);
     auto& ap_iterms = block->ap_tbl_->getPtr(ap.ap_id)->iterms_;
     auto pos = std::ranges::lower_bound(
         ap_iterms, iterm->getOID(), {}, &dbId<_dbITerm>::id);
