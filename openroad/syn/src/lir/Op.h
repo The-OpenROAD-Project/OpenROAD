@@ -6,12 +6,13 @@
 // Nand/Nor/Xnor reductions, Ne, Gt, Ge, Le, logical ops, unary plus, Bwmux).
 //  - Control fanins come first: Mux = [sel, when_one, when_zero]. Concat,
 //    packed alternatives and truth tables are LSB-first.
-//  - The signed flag is the operation's signedness (isSignSensitive: Cast,
-//    Lt, Div/Mod, Mul, Pow, Shr), or the declared signedness on Pi and the
-//    state halves. No other op has it (hasSignedFlag).
-//  - Operands of bitwise, Add/Sub/Neg, Div/Mod and the muxes have the result
-//    width (extension is an explicit Cast); Mul and Pow operands keep their
-//    widths; Eq/Lt operands have equal widths and a 1-bit result. Shift
+//  - Signedness is encoded in the op itself (kZext/kSext, kLshr/kAshr,
+//    kUlt/kSlt, kUdiv/kSdiv, kUmod/kSmod, kUmul/kSmul, kUpow/kSpow).
+//  - Operands of bitwise, Add/Sub/Neg, Udiv/Sdiv/Umod/Smod and the muxes have
+//    the result width (extension is an explicit kZext/kSext); Umul/Smul and
+//    Upow/Spow operands keep their native widths and produce the low W bits
+//    (W = object width, mod 2^W) of the exact unsigned/two's-complement
+//    result; Eq/Ult/Slt operands have equal widths and a 1-bit result. Shift
 //    amounts are unsigned.
 //  - x holds both unknowns and RTL output don't-cares ('x); input wildcards
 //    (casez, casex, ==?) lower to masked comparisons at import. Passes treat
@@ -20,7 +21,7 @@
 //    below a fixed value.
 //  - kInst has width 0 and every output is a kFan; kCell and kRegOut are
 //    output 0 (Q) themselves, other outputs kFans. A kFan's fanin 0 is its
-//    owner (fanOwner()); its data is the child port, Liberty pin or
+//    owner (fanOwner()); its data is the child port, cell pin or
 //    RegOutput it carries (fanOutput()).
 //  - State pairs (kRegOut/kRegIn, kLoopOut/kLoopIn) link through stateIn()
 //    and stateOut(), not fanins; the input halves are never read.
@@ -32,87 +33,99 @@
 
 namespace syn::lir {
 
+// Unless noted below, width is the result bit-width (> 0) and data is 0.
 enum class Op : uint8_t
 {
   // Structure.
-  kPi,         // module input; data = port index
+  kPi,         // module input; 0 fanins, data = port index
   kPo,         // module output; fanin[0] = driver, data = port index
-  kConst,      // data = ConstId (3-state: 0, 1, x; hash-consed)
-  kUndriven,   // no defined driver: an unconnected net; opaque,
-               // never optimized through
-  kBuf,        // identity; fanin[0]
-  kSlice,      // fanin[0][data +: width]
-  kConcat,     // LSB-first: fanin[0] supplies the low bits
-  kReplicate,  // fanin[0] repeated data times
-  kCast,       // resize fanin[0] to width; signed flag selects sign extension
-  kInst,       // instance of another module; width 0, data = ModId
-  kFan,        // extra output of a multi-output owner; fanin[0] = owner,
-               // data = output index / register output
+  kConst,      // 3-state constant (0, 1, x); 0 fanins, inline or pooled ConstId
+  kUndriven,   // unconnected net; 0 fanins, opaque (never refined)
+  kBuf,        // identity; fanin[0] = driver
+  kSlice,      // bit slice fanin[0][lsb +: width]; data = lsb
+  kConcat,     // LSB-first concatenation (>= 2 fanins); width = sum of fanins
+  kReplicate,  // repeats fanin[0] count times; data = count (> 0)
+  kZext,       // zero-extension of fanin[0]; width > width(fanin[0])
+  kSext,       // sign-extension of fanin[0]; width > width(fanin[0])
+  kInst,       // child module instance; width = 0, fanins = child PIs,
+               // data = ModId
+  kFan,        // secondary output of an owner; fanin[0] = owner,
+               // data = port index, cell pin, or RegOutput
 
-  // State. Each state element is an (Out, In) pair; Out has no fanins,
-  // which breaks every cycle.
+  // State. Each state element is an (Out, In) pair; Out has 0 fanins,
+  // breaking cycles.
   kRegOut,  // register output (Q); data = RegClassId
-  kRegIn,   // register input; fanins in RegPinType order per its RegClass,
-            // data = the kRegOut
-  // A loop pair is a stateless wire cut in two to break a combinational
-  // cycle. ModuleBuilder cuts every cycle with one.
-  kLoopOut,   // data = 0
-  kLoopIn,    // fanin[0] = driver (same width), data = the kLoopOut
-  kMemOut,    // reserved, not implemented yet
-  kMemIn,     // reserved, not implemented yet
-  kMemRead,   // reserved, not implemented yet
-  kMemWrite,  // reserved, not implemented yet
+  kRegIn,   // register input (sink); fanins in RegPinType or cell pin order,
+            // data = kRegOut
+  // Stateless wire cut breaking a combinational cycle (inserted by
+  // ModuleBuilder).
+  kLoopOut,  // loop output; 0 fanins
+  kLoopIn,   // loop input (sink); fanin[0] = driver (same width),
+             // data = kLoopOut
+  // Reserved for memories (not implemented).
+  kMemOut,
+  kMemIn,
+  kMemRead,
+  kMemWrite,
 
-  // Bitwise and selection.
+  // Bitwise (all fanins have the result width; kAnd/kOr/kXor take >= 2).
   kNot,
   kAnd,
   kOr,
   kXor,
-  kMux,  // [sel(1), when_one, when_zero]
-  // [one_hot_sel(n), packed alternatives(n*W), default(W)]: the selected
-  // alternative; an all-zero select gives the default; two or more select
-  // bits set give x (gate generators: the OR of the selected alternatives).
+
+  // Selection.
+  kMux,  // 2-to-1 mux; fanins = [sel(1), when_one, when_zero]
+  // Priority/one-hot mux; fanins = [sel(n), alts(n*width), default(width)].
+  // All-0 select gives default; multi-hot gives x (gate generators: OR of
+  // selected alternatives).
   kPmux,
-  kBmux,  // [binary_sel(s), packed alternatives((1<<s)*W)]
-  // [binary_sel(s), a(W)] -> (W << s) bits, slot i = (sel == i) ? a : 0
+  kBmux,  // binary mux; fanins = [sel(s), alts((1<<s)*width)]
+  // Demultiplexer; fanins = [sel(s), a], width = width(a) << s,
+  // slot i = (sel == i) ? a : 0.
   kDemux,
 
-  // Arithmetic.
-  kNeg,
-  kAdd,
-  kSub,
-  kMul,
-  // Truncating; divide by zero gives x (gate generators: all ones).
-  kDiv,
-  // Sign of the dividend; modulo by zero gives x (gate generators: the
-  // dividend).
-  kMod,
-  // [base(Wb), exp(We)] -> the low W bits of base ** exp (two's complement
-  // when signed). exp == 0 gives 1; a negative exp gives 0 for |base| > 1,
-  // 1 for base 1, +-1 by the parity of exp for base -1, and x for base 0
-  // (gate generators: 0).
-  kPow,
+  // Arithmetic. Fanins have the result width except kUmul/kSmul and
+  // kUpow/kSpow, which keep native operand widths and return the low `width`
+  // bits (mod 2^width).
+  kNeg,   // two's-complement negation
+  kAdd,   // addition
+  kSub,   // subtraction
+  kUmul,  // unsigned multiplication
+  kSmul,  // signed multiplication
+  // Truncating division; divide by 0 gives x (gate generators: all ones).
+  kUdiv,  // unsigned division
+  kSdiv,  // signed division
+  // Modulo (sign of dividend); modulo by 0 gives x (gate generators: dividend).
+  kUmod,  // unsigned modulo
+  kSmod,  // signed modulo
+  // Power base ** exp (fanins = [base, exp]). exp == 0 gives 1; for kSpow,
+  // exp < 0 gives 0 for |base| > 1, 1 for base 1, +-1 by exp parity for
+  // base -1, and x for base 0 (gate generators: 0).
+  kUpow,  // unsigned power
+  kSpow,  // signed power
 
-  // Comparison.
-  kEq,
-  kLt,
+  // Comparison (equal-width operands, width = 1).
+  kEq,   // equality (a == b)
+  kUlt,  // unsigned less-than (a < b)
+  kSlt,  // signed less-than (a < b)
 
-  // Shifts: [a, amount]; the amount is unsigned.
-  kShl,
-  kShr,  // logical, or arithmetic when signed
-  // Right shift padding with x (variable part-select): bit i is a[i + s] if
-  // i + s < W, else x. Any x bit in the amount gives all x. The gate
-  // generators give 0 for the x bits.
+  // Shifts (fanins = [a, amount], width = width(a); amount is unsigned).
+  kShl,   // left shift (zero fill)
+  kLshr,  // logical right shift (zero fill)
+  kAshr,  // arithmetic right shift (sign-bit fill)
+  // Right shift with x fill (variable part-select); any x in amount gives
+  // all x (gate generators: 0 fill).
   kShiftx,
 
-  // Reductions (1-bit result).
+  // Reductions (1 fanin, width = 1).
   kReduceAnd,
   kReduceOr,
   kReduceXor,
 
-  // Mapped.
-  kLut,   // 1-bit; fanin[0] = I0; data = ConstId of the truth table
-  kCell,  // Liberty cell; data = LibCellId, output 0 on the owner
+  // Mapped (width = 1, all fanins 1-bit).
+  kLut,   // lookup table; fanin[0] = I0, data = truth-table ConstId
+  kCell,  // Mapped cell (output 0 on owner); data = LibCellId
 
   // Tri-state.
   kTribuf,   // [en(1), a(W)] -> a when en = 1, z when en = 0, x when en = x
@@ -155,35 +168,31 @@ constexpr bool isLoopPair(Op op)
 }
 
 // Ops that only move bits: every result bit is a bit of a fanin or a
-// constant 0 (zero-extending Cast). See Wiring.h.
+// constant 0 (kZext). See Wiring.h.
 constexpr bool isWiring(Op op)
 {
   return op == Op::kBuf || op == Op::kSlice || op == Op::kConcat
-         || op == Op::kReplicate || op == Op::kCast;
+         || op == Op::kReplicate || op == Op::kZext || op == Op::kSext;
 }
 
-// Kinds whose function depends on the signed flag.
-constexpr bool isSignSensitive(Op op)
-{
-  return op == Op::kCast || op == Op::kLt || op == Op::kDiv || op == Op::kMod
-         || op == Op::kMul || op == Op::kShr || op == Op::kPow;
-}
-
-// Kinds that may carry the signed flag: the sign-sensitive ones, plus Pi
-// and the state halves, where it records the declared signedness (for
-// export only).
-constexpr bool hasSignedFlag(Op op)
-{
-  return isSignSensitive(op) || op == Op::kPi || isStateOut(op)
-         || isStateIn(op);
-}
-
-// The signed flag as a builder argument, so call sites name it.
+// Signedness argument for value-resizing utilities and signed/unsigned helpers.
 enum class Signedness : uint8_t
 {
   kUnsigned,
   kSigned,
 };
+
+// Ops with signed / arithmetic semantics (sign-extending or two's complement).
+constexpr bool isSignedOp(Op op)
+{
+  return op == Op::kSext || op == Op::kSlt || op == Op::kSdiv || op == Op::kSmod
+         || op == Op::kSmul || op == Op::kAshr || op == Op::kSpow;
+}
+
+constexpr Signedness signednessOf(Op op)
+{
+  return isSignedOp(op) ? Signedness::kSigned : Signedness::kUnsigned;
+}
 
 // Kinds whose enum value is reserved but which no code may create yet.
 constexpr bool isReserved(Op op)

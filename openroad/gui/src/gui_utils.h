@@ -8,6 +8,7 @@
 #include <QWidget>
 
 #include "gui/gui.h"
+#include "web/core.h"
 
 namespace utl {
 class Logger;

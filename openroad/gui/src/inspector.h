@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "gui/gui.h"
+#include "web/core.h"
 
 namespace gui {
 class SelectedItemModel;

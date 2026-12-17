@@ -1492,9 +1492,26 @@ void Resizer::bufferOutput(const sta::Pin* top_pin,
 
 float Resizer::driveResistance(const sta::Pin* drvr_pin) const
 {
+  return driveResistance(drvr_pin, nullptr);
+}
+
+float Resizer::driveResistance(const sta::Pin* drvr_pin,
+                               const sta::Scene* scene) const
+{
+  // Map a linked liberty port to the scene's port; the linked port stands in
+  // when there is no scene or no scene port.
+  auto scene_port
+      = [&](const sta::LibertyPort* port) -> const sta::LibertyPort* {
+    if (scene) {
+      if (const sta::LibertyPort* port1 = port->scenePort(scene, max_)) {
+        return port1;
+      }
+    }
+    return port;
+  };
   if (network_->isTopLevelPort(drvr_pin)) {
-    sta::InputDrive* drive
-        = sta_->cmdMode()->sdc()->findInputDrive(network_->port(drvr_pin));
+    const sta::Sdc* sdc = scene ? scene->sdc() : sta_->cmdMode()->sdc();
+    sta::InputDrive* drive = sdc->findInputDrive(network_->port(drvr_pin));
     if (drive) {
       float max_res = 0;
       for (auto min_max : sta::MinMax::range()) {
@@ -1505,7 +1522,7 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin) const
           const sta::LibertyPort* to_port;
           drive->driveCell(rf, min_max, cell, from_port, from_slews, to_port);
           if (to_port) {
-            max_res = max(max_res, to_port->driveResistance());
+            max_res = max(max_res, scene_port(to_port)->driveResistance());
           } else {
             float res;
             bool exists;
@@ -1528,7 +1545,9 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin) const
             [&](sta::Edge* edge, sta::Vertex*) {
               if (!edge->role()->isWire()) {
                 for (sta::TimingArc* arc : edge->timingArcSet()->arcs()) {
-                  max_res = std::max(max_res, arc->driveResistance());
+                  const sta::TimingArc* scene_arc
+                      = scene ? arc->sceneArc(scene->libertyIndex(max_)) : arc;
+                  max_res = std::max(max_res, scene_arc->driveResistance());
                 }
               }
             });
@@ -1538,7 +1557,7 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin) const
       }
     }
     if (sta::LibertyPort* drvr_port = network_->libertyPort(drvr_pin)) {
-      return drvr_port->driveResistance();
+      return scene_port(drvr_port)->driveResistance();
     }
   }
   return 0.0;
@@ -1546,8 +1565,19 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin) const
 
 float Resizer::bufferDriveResistance(const sta::LibertyCell* buffer) const
 {
+  return bufferDriveResistance(buffer, nullptr);
+}
+
+float Resizer::bufferDriveResistance(const sta::LibertyCell* buffer,
+                                     const sta::Scene* scene) const
+{
   sta::LibertyPort *input, *output;
   buffer->bufferPorts(input, output);
+  if (scene) {
+    if (const sta::LibertyPort* scene_output = output->scenePort(scene, max_)) {
+      return scene_output->driveResistance();
+    }
+  }
   return output->driveResistance();
 }
 
@@ -2603,10 +2633,6 @@ static size_t getCommonLength(const std::string& string1,
 }
 
 // Get VT swappable cells including the source cell itself
-// Use cache to store equivalent cell list as follows:
-// BUF_X1_RVT  : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
-// BUF_X1_LVT  : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
-// BUF_X1_SLVT : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
 // If there are multiple cells in a VT category,
 // keep only one cell that most closely matches the source cell name
 sta::LibertyCellSeq Resizer::getVTEquivCells(sta::LibertyCell* source_cell)
@@ -2749,21 +2775,11 @@ sta::LibertyCellSeq Resizer::getVTEquivCells(sta::LibertyCell* source_cell)
         return leak1.value_or(0.0) < leak2.value_or(0.0);
       });
 
-  // Map all equivalent cells to the same list
-  // BUF_X1_RVT  : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
-  // BUF_X1_LVT  : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
-  // BUF_X1_SLVT : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
-  vt_equiv_cells_cache_[source_cell] = std::move(vt_equiv_cells);
-  const sta::LibertyCellSeq& vt_equiv_cells_new
-      = vt_equiv_cells_cache_[source_cell];
-  // The list of a dont_use source cell holds that cell, so it is not shared:
-  // the other cells must not move to a dont_use cell.
-  if (!dontUse(source_cell)) {
-    for (sta::LibertyCell* equiv_cell : vt_equiv_cells_new) {
-      vt_equiv_cells_cache_[equiv_cell] = vt_equiv_cells_new;
-    }
-  }
-  return vt_equiv_cells_cache_[source_cell];
+  // Ties break by source_cell's name prefix, and only source_cell is kept in
+  // its own VT. Do not share this cache entry with other cells.
+  auto [it, _]
+      = vt_equiv_cells_cache_.emplace(source_cell, std::move(vt_equiv_cells));
+  return it->second;
 }
 
 void Resizer::checkLibertyForAllCorners()
@@ -5539,9 +5555,36 @@ void Resizer::repairDesign(double max_wire_length,
     opendp_->initMacrosAndGrid();
   }
   utl::SetAndRestore set_reroute(repair_design_->reroute_, reroute);
+  // Fanout repair splits loads by location, and an unplaced netlist has
+  // every pin at one point, so its nets over their fanout limit are
+  // repaired by gain buffering and sizing instead, without locations.
+  const bool unplaced = buffer_gain == 0.0 && isUnplacedNetlist();
+  if (unplaced) {
+    logger_->info(RSZ,
+                  171,
+                  "No logic standard cell is placed; repairing nets over "
+                  "their fanout limit by gain.");
+  }
+  utl::SetAndRestore set_fanout_only(repair_design_->fanout_violations_only_,
+                                     unplaced);
+  const bool pre_placement = buffer_gain != 0.0 || unplaced;
   repair_design_->repairDesign(
-      max_wire_length, slew_margin, cap_margin, buffer_gain, verbose);
+      max_wire_length, slew_margin, cap_margin, pre_placement, verbose);
   logger_->info(RSZ, 504, "Runtime: {:.2f}s", timer.elapsed());
+}
+
+bool Resizer::isUnplacedNetlist() const
+{
+  bool has_logic_std_cell = false;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getMaster()->getType() == odb::dbMasterType::CORE) {
+      if (inst->isPlaced()) {
+        return false;
+      }
+      has_logic_std_cell = true;
+    }
+  }
+  return has_logic_std_cell;
 }
 
 int Resizer::repairDesignBufferCount() const

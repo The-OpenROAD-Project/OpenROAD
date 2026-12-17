@@ -130,7 +130,13 @@ TEST_F(HeatMapTest, PolygonDieDropsBinsOutsideTheDie)
   const int side = 100 * dbu_;
   const int half = side / 2;
   block_->setDieArea(odb::Polygon(std::vector<odb::Point>{
-      {0, 0}, {0, side}, {half, side}, {half, half}, {side, half}, {side, 0}}));
+      {0, 0},
+      {0, side},
+      {half, side},
+      {half, half},
+      {side, half},
+      {side, 0},
+  }));
 
   const odb::Rect missing_quadrant(half, half, side, side);
   const BinCounts counts = countBins(missing_quadrant);
@@ -149,13 +155,13 @@ class OptionHeatMap : public HeatMapDataSource
     addBooleanSetting(
         "Doubled",
         "Doubled:",
-        [this]() { return doubled_; },
+        [this] { return doubled_; },
         [this](bool value) { doubled_ = value; });
     addMultipleChoiceSetting(
         "Value",
         "Value:",
-        []() { return std::vector<std::string>{"1", "3"}; },
-        [this]() { return value_; },
+        [] { return std::vector<std::string>{"1", "3"}; },
+        [this] { return value_; },
         [this](const std::string& value) { value_ = value; });
   }
 
@@ -308,9 +314,11 @@ class PowerDensityTest : public tst::Nangate45Fixture
   {
     RecordingPowerDensity heat_map(sta_.get(), getLogger());
     heat_map.setChip(chip_);
-    heat_map.setSettings({{"Internal", internal},
-                          {"Leakage", leakage},
-                          {"Switching", switching}});
+    heat_map.setSettings({
+        {"Internal", internal},
+        {"Leakage", leakage},
+        {"Switching", switching},
+    });
     heat_map.ensureMap();
     return heat_map.total;
   }
