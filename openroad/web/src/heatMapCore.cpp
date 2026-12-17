@@ -1518,7 +1518,7 @@ class HeatMapRenderer : public Renderer
     odb::dbChip* chip = datasource_.getChip();
     odb::dbBlock* block = datasource_.getBlock();
     const bool new_design
-        = shown_chip_ != nullptr
+        = shown_
           && (shown_chip_ != chip || shown_block_ != block
               || (shown_block_ != nullptr && !shown_block_watcher_.hasOwner()));
     if (first_paint_ || new_design) {
@@ -1566,6 +1566,7 @@ class HeatMapRenderer : public Renderer
  private:
   void watchShown(odb::dbChip* chip, odb::dbBlock* block)
   {
+    shown_ = true;
     shown_chip_ = chip;
     shown_block_ = block;
     shown_block_watcher_.removeOwner();
@@ -1576,8 +1577,9 @@ class HeatMapRenderer : public Renderer
 
   HeatMapDataSource& datasource_;
   bool first_paint_;
-  // The chip and block the map was last shown on; the watcher loses its
-  // owner when the block is destroyed.
+  // The chip and block the map was last shown on, a null chip included; the
+  // watcher loses its owner when the block is destroyed.
+  bool shown_ = false;
   odb::dbChip* shown_chip_ = nullptr;
   odb::dbBlock* shown_block_ = nullptr;
   odb::dbBlockCallBackObj shown_block_watcher_;

@@ -16,6 +16,7 @@
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "shape_collector.h"
 #include "tcl.h"
 #include "third-party/lodepng/lodepng.h"
 #include "tst/nangate45_fixture.h"
@@ -334,6 +335,31 @@ TEST_F(ImageRenderersTest, ASharedHeatMapIsShownAgainOnANewBlock)
   EXPECT_EQ(heat_map.shows, 2);
   EXPECT_EQ(heat_map.hides, 1);
   EXPECT_EQ(heat_map.populates, 2) << "the old block's map is not reused";
+}
+
+// A heat map shown before it has a chip, as Qt paints a 3DBlox design before
+// MainWindow::setBlock, is shown again once it is given one.
+TEST_F(ImageRenderersTest, AHeatMapShownWithoutAChipIsShownAgainOnOne)
+{
+  CountingHeatMap heat_map(getLogger(), "Late");
+  Gui* gui = Gui::get();
+  gui->registerHeatMap(&heat_map);
+  gui->setRendererControl("Heat Maps/Late", true);
+  Renderer* renderer = nullptr;
+  for (Renderer* candidate : gui->renderers()) {
+    if (gui->getHeatMapOf(candidate) == &heat_map) {
+      renderer = candidate;
+    }
+  }
+  ASSERT_NE(renderer, nullptr);
+  ShapeCollector painter;
+  renderer->drawObjects(painter);
+  heat_map.setChip(chip_);
+  renderer->drawObjects(painter);
+  gui->setRendererControl("Heat Maps/Late", false);
+  gui->unregisterHeatMap(&heat_map);
+  EXPECT_EQ(heat_map.shows, 2) << "not shown again on the chip";
+  EXPECT_EQ(heat_map.hides, 1);
 }
 
 // A map that fails to populate is tried once per image, so its warning (such
