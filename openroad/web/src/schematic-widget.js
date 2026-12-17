@@ -746,7 +746,7 @@ export class SchematicWidget {
 
     _nodeBit(top, node) {
         if (!top || !node) return null;
-        let bits = null;
+        let bits;
         if (node.inst) {
             const cell = top.cells && top.cells[node.inst];
             const pin = this._localPinName(node);
