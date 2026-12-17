@@ -4,9 +4,12 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
+#include <queue>
 #include <set>
 #include <span>
 #include <string>
@@ -112,7 +115,7 @@ class MinHeap3D
     entries_.push_back({0, idx});
   }
 
-  void insert(int idx, int dist)
+  [[gnu::always_inline]] void insert(int idx, int dist)
   {
     const int i = entries_.size();
     entries_.push_back({dist, idx});
@@ -215,6 +218,28 @@ struct PendingGraphUpdate
   FrNet* net = nullptr;
 };
 
+// Bounds the 2D grid edges a net may touch in mazeRouteNet3D so callers can
+// detect net overlap and roll back if the search leaves the box.
+struct Maze3DNetEnvelope
+{
+  int x1 = 0;
+  int x2 = -1;
+  int y1 = 0;
+  int y2 = -1;
+  bool active = false;
+};
+
+// Orders nets with overlapping envelopes on a coarse 64x64 grid so future
+// parallel windowed 3D maze routing keeps serial order between conflicts.
+struct Maze3DDag
+{
+  std::vector<std::atomic<int>> in_degree;
+  std::priority_queue<int, std::vector<int>, std::greater<int>> ready;
+  std::vector<int> adj_head;
+  std::vector<int> adj_targets;
+  std::vector<Maze3DNetEnvelope> envelopes;
+};
+
 // Via costs depend only on layer and resistance awareness, so one pass
 // reuses these tables and the reference wire resistance for every net.
 struct Maze3DViaCosts
@@ -252,6 +277,14 @@ struct Maze3DScratch
   MinHeap3D src_heap;
   // Optional buffer deferring 2D graph updates for deterministic replay.
   std::vector<PendingGraphUpdate>* pending_updates = nullptr;
+  // When set, abort before a search leaves guard_* so the caller can roll back
+  // and keep edge updates inside this net's envelope.
+  bool check_guard_env = false;
+  bool envelope_escaped = false;
+  int guard_x1 = 0;
+  int guard_x2 = -1;
+  int guard_y1 = 0;
+  int guard_y2 = -1;
 
   bool inRegion(int x, int y) const
   {
@@ -755,6 +788,17 @@ class FastRouteCore
                            int to_y,
                            bool is_via);
   void mazeRouteMSMDOrder3D(int expand, int ripupTHlb, int ripupTHub);
+  Maze3DNetEnvelope computeMaze3DNetEnvelope(const StTree& tree,
+                                             int expand,
+                                             int ripupTHlb,
+                                             int ripupTHub) const;
+  Maze3DDag buildMaze3DDag(const std::vector<int>& active,
+                           int w_start,
+                           int w_len,
+                           int expand,
+                           int ripupTHlb,
+                           int ripupTHub) const;
+  void rollbackMaze3DUpdates(std::span<const PendingGraphUpdate> updates);
   Maze3DViaCosts computeMaze3DViaCosts();
   bool mazeRouteNet3D(int netID,
                       int expand,
