@@ -80,9 +80,6 @@ py_test(
 # //openroad/web, so the dev-only lint repos stay out of //:openroad's packages.
 eslint_bin.eslint_binary(
     name = "eslint",
-    # The aspect runs eslint from the bin root; find each file's config from
-    # the file instead, as ESLint 10 does.
-    env = {"ESLINT_FLAGS": "v10_config_lookup_from_file"},
     visibility = ["//visibility:public"],
 )
 
@@ -194,6 +191,13 @@ js_test(
     name = "context_menu_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-context-menu.js",
+    no_copy_to_bin = JS_FILES,
+)
+
+js_test(
+    name = "zoom_gesture_test",
+    data = DOM_TEST_DATA,
+    entry_point = "js/test-zoom-gesture.js",
     no_copy_to_bin = JS_FILES,
 )
 
@@ -597,6 +601,7 @@ cc_test(
         "//openroad/utl",
         "//openroad/web",
         "@boost.asio",
+        "@boost.beast",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -611,6 +616,7 @@ cc_test(
     deps = [
         "//openroad/odb/src/db",
         "//openroad/tst:nangate45_fixture",
+        "//openroad/tst:physical_builder",
         "//openroad/web",
         "//openroad/web:color",
         "//openroad/web:core",

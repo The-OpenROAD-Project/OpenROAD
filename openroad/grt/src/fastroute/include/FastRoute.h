@@ -3,10 +3,14 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
+#include <queue>
 #include <set>
 #include <span>
 #include <string>
@@ -112,17 +116,17 @@ class MinHeap3D
     entries_.push_back({0, idx});
   }
 
-  void insert(int idx, int dist)
+  [[gnu::always_inline]] void insert(int idx, uint64_t key)
   {
     const int i = entries_.size();
-    entries_.push_back({dist, idx});
+    entries_.push_back({key, idx});
     siftUp(i);
   }
 
-  void decreaseKey(int idx, int dist)
+  void decreaseKey(int idx, uint64_t key)
   {
     const int i = pos_.data()[idx];
-    entries_.data()[i].dist = dist;
+    entries_.data()[i].key = key;
     siftUp(i);
   }
 
@@ -139,7 +143,7 @@ class MinHeap3D
  private:
   struct Entry
   {
-    int dist;
+    uint64_t key;
     int idx;
   };
 
@@ -152,7 +156,7 @@ class MinHeap3D
     Entry* const entries = entries_.data();
     int* const pos = pos_.data();
     const Entry tmp = entries[i];
-    while (i > 0 && entries[parentIndex(i)].dist > tmp.dist) {
+    while (i > 0 && entries[parentIndex(i)].key > tmp.key) {
       const int parent = parentIndex(i);
       entries[i] = entries[parent];
       pos[entries[i].idx] = i;
@@ -176,14 +180,14 @@ class MinHeap3D
       const int r = rightIndex(i);
 
       int smallest;
-      if (l < heap_size && entries[l].dist < tmp.dist) {
+      if (l < heap_size && entries[l].key < tmp.key) {
         smallest = l;
-        if (r < heap_size && entries[r].dist < entries[l].dist) {
+        if (r < heap_size && entries[r].key < entries[l].key) {
           smallest = r;
         }
       } else {
         smallest = i;
-        if (r < heap_size && entries[r].dist < tmp.dist) {
+        if (r < heap_size && entries[r].key < tmp.key) {
           smallest = r;
         }
       }
@@ -203,6 +207,66 @@ class MinHeap3D
   std::vector<int> pos_;
 };
 
+// Admissible, consistent 3D A* heuristic for FastRoute 3D maze routing.
+// Precomputes per-net wire/via lower bounds and per-edge destination 3D bbox
+// so the hot relaxation loop evaluates f = g + h in O(1) with zero allocations.
+class Maze3DHeuristic
+{
+ public:
+  Maze3DHeuristic() = default;
+  explicit Maze3DHeuristic(const int big_int) : big_int_(big_int) {}
+
+  void setBigInt(const int big_int) { big_int_ = big_int; }
+
+  void initForNet(int min_layer,
+                  int max_layer,
+                  std::span<const odb::dbTechLayerDir> layer_directions,
+                  std::span<const int> wire_step_cost,
+                  std::span<const int> up_via_cost,
+                  std::span<const int> down_via_cost);
+
+  void setDestBounds(const odb::Rect& dest_xy, int dest_llo, int dest_lhi);
+
+  void initForEdge(std::span<const int> dest_indices,
+                   int region_x1,
+                   int region_y1,
+                   int reg_w,
+                   int reg_hv);
+
+  int64_t heuristic(const int l, const int x, const int y) const
+  {
+    const int64_t dx = x < dest_xlo_   ? static_cast<int64_t>(dest_xlo_) - x
+                       : x > dest_xhi_ ? static_cast<int64_t>(x) - dest_xhi_
+                                       : 0;
+    const int64_t dy = y < dest_ylo_   ? static_cast<int64_t>(dest_ylo_) - y
+                       : y > dest_yhi_ ? static_cast<int64_t>(y) - dest_yhi_
+                                       : 0;
+    return std::min(via_h_[l] + dx * min_h_cost_ + dy * min_v_cost_,
+                    static_cast<int64_t>(big_int_));
+  }
+
+  // Packed heap key: f = g + h, ties broken by smaller h. Clamping h to
+  // big_int_ keeps f < 2 * big_int_ < UINT32_MAX for every valid g < big_int_.
+  uint64_t key(const int g, const int l, const int x, const int y) const
+  {
+    const int64_t h = heuristic(l, x, y);
+    const int64_t f = static_cast<int64_t>(g) + h;
+    return (static_cast<uint64_t>(f) << 32) | static_cast<uint64_t>(h);
+  }
+
+ private:
+  int big_int_ = 0;
+  int min_h_cost_ = 0;
+  int min_v_cost_ = 0;
+  int dest_xlo_ = 0;
+  int dest_xhi_ = 0;
+  int dest_ylo_ = 0;
+  int dest_yhi_ = 0;
+  std::vector<int64_t> up_via_pref_;
+  std::vector<int64_t> down_via_pref_;
+  std::vector<int64_t> via_h_;
+};
+
 // Deferred 2D congestion update (plus 3D layer/delta) for 3D maze replay.
 struct PendingGraphUpdate
 {
@@ -215,14 +279,36 @@ struct PendingGraphUpdate
   FrNet* net = nullptr;
 };
 
+// Bounds the 2D grid edges a net may touch in mazeRouteNet3D so callers can
+// detect net overlap and roll back if the search leaves the box.
+struct Maze3DNetEnvelope
+{
+  int x1 = 0;
+  int x2 = -1;
+  int y1 = 0;
+  int y2 = -1;
+  bool active = false;
+};
+
+// Orders nets with overlapping envelopes on a coarse 64x64 grid so future
+// parallel windowed 3D maze routing keeps serial order between conflicts.
+struct Maze3DDag
+{
+  std::vector<std::atomic<int>> in_degree;
+  std::priority_queue<int, std::vector<int>, std::greater<int>> ready;
+  std::vector<int> adj_head;
+  std::vector<int> adj_targets;
+  std::vector<Maze3DNetEnvelope> envelopes;
+};
+
 // Via costs depend only on layer and resistance awareness, so one pass
 // reuses these tables and the reference wire resistance for every net.
 struct Maze3DViaCosts
 {
-  std::vector<float> down_default;
-  std::vector<float> up_default;
-  std::vector<float> down_res_aware;
-  std::vector<float> up_res_aware;
+  std::vector<int> down_default;
+  std::vector<int> up_default;
+  std::vector<int> down_res_aware;
+  std::vector<int> up_res_aware;
   double default_wire_res = 0.0;
 };
 
@@ -247,11 +333,20 @@ struct Maze3DScratch
   std::vector<parent3D> pr;
   std::vector<uint8_t> pop_heap2;
   std::vector<bool> visited;
-  std::vector<float> wire_step_cost;
+  std::vector<int> wire_step_cost;
   std::unordered_map<uint32_t, int> coord_dedup_map;
   MinHeap3D src_heap;
+  Maze3DHeuristic heuristic;
   // Optional buffer deferring 2D graph updates for deterministic replay.
   std::vector<PendingGraphUpdate>* pending_updates = nullptr;
+  // When set, abort before a search leaves guard_* so the caller can roll back
+  // and keep edge updates inside this net's envelope.
+  bool check_guard_env = false;
+  bool envelope_escaped = false;
+  int guard_x1 = 0;
+  int guard_x2 = -1;
+  int guard_y1 = 0;
+  int guard_y2 = -1;
 
   bool inRegion(int x, int y) const
   {
@@ -746,15 +841,26 @@ class FastRouteCore
   void reInitTree(int netID);
 
   // maze3D functions
-  float getMazeRouteCost3D(int net_id,
-                           int from_layer,
-                           int to_layer,
-                           int from_x,
-                           int from_y,
-                           int to_x,
-                           int to_y,
-                           bool is_via);
+  int getMazeRouteCost3D(int net_id,
+                         int from_layer,
+                         int to_layer,
+                         int from_x,
+                         int from_y,
+                         int to_x,
+                         int to_y,
+                         bool is_via);
   void mazeRouteMSMDOrder3D(int expand, int ripupTHlb, int ripupTHub);
+  Maze3DNetEnvelope computeMaze3DNetEnvelope(const StTree& tree,
+                                             int expand,
+                                             int ripupTHlb,
+                                             int ripupTHub) const;
+  Maze3DDag buildMaze3DDag(const std::vector<int>& active,
+                           int w_start,
+                           int w_len,
+                           int expand,
+                           int ripupTHlb,
+                           int ripupTHub) const;
+  void rollbackMaze3DUpdates(std::span<const PendingGraphUpdate> updates);
   Maze3DViaCosts computeMaze3DViaCosts();
   bool mazeRouteNet3D(int netID,
                       int expand,

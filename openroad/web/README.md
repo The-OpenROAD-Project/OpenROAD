@@ -760,6 +760,9 @@ A saved report inlines a second bundle, `//openroad/web:report_bundle`, built fr
 browser bundle. `package.json` drops its command-line dependencies through
 `pnpm.overrides`, and `esbuild.config.mjs` hands it `elkjs`'s browser build.
 
+Bazel's ESLint formatter loads Chalk from ESLint's dependencies.
+ESLint 10 dropped Chalk, so `pnpm.packageExtensions` keeps Chalk 4 available to the formatter.
+
 To add or upgrade a library:
 
 ```sh

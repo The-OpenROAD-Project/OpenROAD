@@ -33,6 +33,7 @@
 #include "tile_generator.h"
 #include "timing_report.h"
 #include "tst/nangate45_fixture.h"
+#include "tst/physical_builder.h"
 #include "web/heatMap.h"
 
 namespace web {
@@ -382,6 +383,18 @@ class TileGeneratorTest : public tst::Nangate45Fixture
   // would otherwise frame the whole die and render those shapes sub-pixel.
   // Call after placing content and before makeTileGen().
   void fitDieToContent() { block_->setDieArea(block_->getBBox()->getBox()); }
+
+  // A metal1 power stripe on net VDD in block_.
+  void addM1Stripe(const int x0, const int y0, const int x1, const int y1)
+  {
+    odb::dbTechLayer* m1 = getDb()->getTech()->findLayer("metal1");
+    ASSERT_NE(m1, nullptr);
+    odb::dbNet* vdd = odb::dbNet::create(block_, "VDD");
+    vdd->setSigType(odb::dbSigType::POWER);
+    odb::dbSWire* swire = odb::dbSWire::create(vdd, odb::dbWireType::ROUTED);
+    odb::dbSBox::create(
+        swire, m1, x0, y0, x1, y1, odb::dbWireShapeType::STRIPE);
+  }
 
   // Decode a PNG byte vector into raw RGBA pixels.
   std::vector<unsigned char> decodePng(
@@ -2976,18 +2989,6 @@ class SideBySideDiesTest : public TileGeneratorTest
         tile_gen_->generateTile(layer, 0, 0, 0, vis), width, height);
   }
 
-  // A metal1 power stripe in the block both dies instantiate.
-  void addM1Stripe(const int x0, const int y0, const int x1, const int y1)
-  {
-    odb::dbTechLayer* m1 = getDb()->getTech()->findLayer("metal1");
-    ASSERT_NE(m1, nullptr);
-    odb::dbNet* vdd = odb::dbNet::create(block_, "VDD");
-    vdd->setSigType(odb::dbSigType::POWER);
-    odb::dbSWire* swire = odb::dbSWire::create(vdd, odb::dbWireType::ROUTED);
-    odb::dbSBox::create(
-        swire, m1, x0, y0, x1, y1, odb::dbWireShapeType::STRIPE);
-  }
-
   // The tile column in the gap between the dies.
   int splitPx(const unsigned width) const
   {
@@ -4048,6 +4049,31 @@ TEST_F(TileGeneratorTest, OverlayTileFallsBackToDprWhenUnspecified)
     EXPECT_EQ(w, static_cast<unsigned>(std::lround(kTileSize * dpr)))
         << "dpr " << dpr;
   }
+}
+
+// A net ID kept from before `clear` names no net: the cleared block has no net
+// table pages until a net is created.
+TEST_F(TileGeneratorTest, RouteGuidesSkipNetsOfAClearedBlock)
+{
+  odb::dbNet* net = odb::dbNet::create(block_, "guided");
+  tst::addGuide(net,
+                getDb()->getTech()->findLayer("metal1"),
+                odb::Rect(10000, 10000, 90000, 90000));
+  const std::set<uint32_t> route_guides = {net->getId()};
+  makeTileGen();
+  const auto overlay = [&] {
+    unsigned w = 0;
+    unsigned h = 0;
+    return decodePng(
+        tile_gen_->generateOverlayTile(0, 0, 0, {}, {}, {}, {}, &route_guides),
+        w,
+        h);
+  };
+  ASSERT_TRUE(hasNonTransparentPixel(overlay())) << "the guide is drawn";
+
+  block_->clear();
+  block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
+  EXPECT_FALSE(hasNonTransparentPixel(overlay()));
 }
 
 // Heat-map tiles sit over the layer tiles like overlays do, and were the last
@@ -5790,31 +5816,42 @@ TEST_F(TileGeneratorTest, DebugDefaultOff)
 // Focus net filtering tests
 //------------------------------------------------------------------------------
 
-TEST_F(TileGeneratorTest, FocusNetEmptySetSameAsNull)
+// A non-null focus always filters: an empty set draws no net, like a focus on a
+// net without shapes.  Covers wires, special wires, and special vias.
+TEST_F(TileGeneratorTest, FocusNetEmptySetHidesEveryNet)
 {
-  placeInst("BUF_X16", "buf1", 0, 0);
+  // Small enough that no shape is under a pixel at z=0.
+  block_->setDieArea(odb::Rect(0, 0, 2000, 2000));
+  odb::dbTech* tech = getDb()->getTech();
+  addM1Stripe(0, 0, 2000, 200);
+  odb::dbNet* vss = odb::dbNet::create(block_, "VSS");
+  vss->setSigType(odb::dbSigType::GROUND);
+  odb::dbSBox::create(odb::dbSWire::create(vss, odb::dbWireType::ROUTED),
+                      tech->findVia("via1_0"),
+                      1000,
+                      1000,
+                      odb::dbWireShapeType::STRIPE);
+  tst::RoutePath(odb::dbNet::create(block_, "sig"))
+      .on(tech->findLayer("metal1"), {0, 1800})
+      .to({2000, 1800})
+      .build();
+  const odb::dbNet* idle = odb::dbNet::create(block_, "idle");
   makeTileGen();
+  tile_gen_->eagerInit();
 
-  // Empty focus_net_ids should behave the same as nullptr (all nets visible).
-  std::set<uint32_t> empty_set;
-  auto png = tile_gen_->generateTile("metal1",
-                                     0,
-                                     0,
-                                     0,
-                                     TileVisibility(),
-                                     {},
-                                     {},
-                                     {},
-                                     {},
-                                     nullptr,
-                                     nullptr,
-                                     &empty_set);
-  ASSERT_FALSE(png.empty());
-
-  unsigned w = 0, h = 0;
-  auto pixels = decodePng(png, w, h);
-  EXPECT_EQ(w, 256u);
-  EXPECT_EQ(h, 256u);
+  const TileVisibility vis;
+  const std::set<uint32_t> none;
+  const std::set<uint32_t> only_idle{idle->getId()};
+  for (const char* layer : {"metal1", "via1"}) {
+    SCOPED_TRACE(layer);
+    const auto tile = [&](const std::set<uint32_t>* focus) {
+      return tile_gen_->generateTile(
+          layer, 0, 0, 0, vis, {}, {}, {}, {}, nullptr, nullptr, focus);
+    };
+    const auto focused_elsewhere = tile(&only_idle);
+    ASSERT_NE(tile(nullptr), focused_elsewhere) << "nets are drawn unfocused";
+    EXPECT_EQ(tile(&none), focused_elsewhere);
+  }
 }
 
 TEST_F(TileGeneratorTest, FocusNetNonMatchingIdProducesValidTile)
