@@ -101,10 +101,12 @@ test_suite(
         ":browser_launcher_test",
         ":field_solver_handler_test",
         ":gif_test",
+        ":gui_dispatch_test",
         ":heat_map_test",
         ":interconnect3d_test",
         ":request_handler_test",
         ":save_display_controls_test",
+        ":save_image_test",
         ":script_view_test",
         ":session_lifetime_test",
         ":tile_generator_test",
@@ -615,6 +617,7 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/tst:nangate45_fixture",
         "//openroad/tst:physical_builder",
+        "//openroad/utl",
         "//openroad/web",
         "//openroad/web:color",
         "//openroad/web:core",
@@ -639,6 +642,21 @@ cc_test(
         "//openroad/web:core",
         "//third-party/lodepng",
         "@boost.json",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "gui_dispatch_test",
+    srcs = ["cpp/TestGuiDispatch.cpp"],
+    data = [
+        "//test:nangate45_data",
+    ],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/tst:nangate45_fixture",
+        "//openroad/web:core",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
