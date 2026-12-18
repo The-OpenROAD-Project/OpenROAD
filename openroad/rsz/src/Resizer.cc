@@ -17,7 +17,6 @@
 #include <limits>
 #include <map>
 #include <memory>
-#include <numeric>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -104,7 +103,6 @@
 #include "sta/Units.hh"
 #include "stt/SteinerTreeBuilder.h"
 #include "utl/Logger.h"
-#include "utl/ThreadPool.h"
 #include "utl/algorithms.h"
 #include "utl/histogram.h"
 #include "utl/scope.h"
@@ -364,79 +362,6 @@ void Resizer::reportPlacementDensity(const odb::Rect& region)
 
 ////////////////////////////////////////////////////////////////
 
-namespace {
-constexpr size_t kMinParallelLoadVertices = 4096;
-constexpr size_t kLoadChunkSize = 2048;
-
-struct LoadVertexKey
-{
-  sta::Vertex* vertex = nullptr;
-  std::string path_name;
-  size_t orig_index = 0;
-  bool operator<(const LoadVertexKey& o) const
-  {
-    return std::tie(path_name, orig_index)
-           < std::tie(o.path_name, o.orig_index);
-  }
-};
-
-void sortLargeLoadBucket(std::vector<LoadVertexKey>& entries,
-                         std::vector<LoadVertexKey>& scratch,
-                         const size_t begin,
-                         const size_t end,
-                         utl::ThreadPool* pool,
-                         const size_t num_threads)
-{
-  const size_t count = end - begin;
-  const size_t num_chunks = std::min(
-      num_threads * 2, (count + kLoadChunkSize - 1) / kLoadChunkSize);
-  std::vector<size_t> bounds(num_chunks + 1);
-  for (size_t c = 0; c <= num_chunks; ++c) {
-    bounds[c] = begin + (count * c) / num_chunks;
-  }
-  std::vector<size_t> ids(num_chunks);
-  std::iota(ids.begin(), ids.end(), size_t{0});
-  pool->parallelFor(ids, [&](const size_t c) {
-    std::sort(entries.begin() + bounds[c], entries.begin() + bounds[c + 1]);
-  });
-
-  std::vector<LoadVertexKey>* src = &entries;
-  std::vector<LoadVertexKey>* dst = &scratch;
-  while (bounds.size() > 2) {
-    const size_t n = bounds.size() - 1;
-    ids.resize(n / 2);
-    std::iota(ids.begin(), ids.end(), size_t{0});
-    pool->parallelFor(ids, [&](const size_t r) {
-      auto it = [&](size_t idx) {
-        return std::make_move_iterator(src->begin() + idx);
-      };
-      std::merge(it(bounds[2 * r]),
-                 it(bounds[2 * r + 1]),
-                 it(bounds[2 * r + 1]),
-                 it(bounds[2 * r + 2]),
-                 dst->begin() + bounds[2 * r]);
-    });
-    if (n % 2 == 1) {
-      std::move(src->begin() + bounds[n - 1],
-                src->begin() + end,
-                dst->begin() + bounds[n - 1]);
-    }
-    std::vector<size_t> next_bounds;
-    for (size_t r = 0; r < n; r += 2) {
-      next_bounds.push_back(bounds[r]);
-    }
-    next_bounds.push_back(end);
-    bounds = std::move(next_bounds);
-    std::swap(src, dst);
-  }
-  if (src != &entries) {
-    std::move(
-        src->begin() + begin, src->begin() + end, entries.begin() + begin);
-  }
-}
-
-}  // namespace
-
 sta::VertexSeq Resizer::orderedLoadPinVertices()
 {
   sta::VertexSeq loads;
@@ -469,67 +394,12 @@ sta::VertexSeq Resizer::orderedLoadPinVertices()
     offsets[b] += offsets[b - 1];
   }
 
-  std::vector<LoadVertexKey> entries(count);
-  std::vector<size_t> write_pos = offsets;
-  for (size_t i = 0; i < count; ++i) {
-    const size_t pos
-        = write_pos[static_cast<size_t>(loads[i]->level() - min_level)]++;
-    entries[pos].vertex = loads[i];
-    entries[pos].orig_index = i;
+  sta::VertexSeq ordered(count);
+  for (sta::Vertex* vertex : loads) {
+    ordered[offsets[static_cast<size_t>(vertex->level() - min_level)]++]
+        = vertex;
   }
-
-  const size_t num_threads
-      = count >= kMinParallelLoadVertices && sta_->threadCount() > 1
-            ? sta_->threadCount()
-            : size_t{1};
-  auto sort_bucket = [&](const size_t b) {
-    std::sort(entries.begin() + offsets[b], entries.begin() + offsets[b + 1]);
-  };
-  if (num_threads <= 1) {
-    for (LoadVertexKey& e : entries) {
-      e.path_name = network_->pathName(e.vertex->pin());
-    }
-    for (size_t b = 0; b < num_buckets; ++b) {
-      sort_bucket(b);
-    }
-  } else {
-    utl::ThreadPool pool(num_threads);
-    const size_t name_chunks = (count + kLoadChunkSize - 1) / kLoadChunkSize;
-    std::vector<size_t> ids(name_chunks);
-    std::iota(ids.begin(), ids.end(), size_t{0});
-    pool.parallelFor(ids, [&](const size_t c) {
-      const size_t begin = c * kLoadChunkSize;
-      const size_t end = std::min(begin + kLoadChunkSize, count);
-      for (size_t i = begin; i < end; ++i) {
-        entries[i].path_name = network_->pathName(entries[i].vertex->pin());
-      }
-    });
-    std::vector<size_t> small;
-    std::vector<size_t> large;
-    for (size_t b = 0; b < num_buckets; ++b) {
-      const size_t bsz = offsets[b + 1] - offsets[b];
-      if (bsz > kLoadChunkSize * 2) {
-        large.push_back(b);
-      } else if (bsz > 1) {
-        small.push_back(b);
-      }
-    }
-    if (!small.empty()) {
-      pool.parallelFor(small, sort_bucket);
-    }
-    if (!large.empty()) {
-      std::vector<LoadVertexKey> scratch(count);
-      for (const size_t b : large) {
-        sortLargeLoadBucket(
-            entries, scratch, offsets[b], offsets[b + 1], &pool, num_threads);
-      }
-    }
-  }
-
-  for (size_t i = 0; i < count; ++i) {
-    loads[i] = entries[i].vertex;
-  }
-  return loads;
+  return ordered;
 }
 
 ////////////////////////////////////////////////////////////////
