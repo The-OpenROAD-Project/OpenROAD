@@ -36,7 +36,7 @@ Clang-Tidy CI fails on any clang-tidy finding in the lines the PR changes; revie
 **Jenkins** first runs `bazel-build-tests`; only if it succeeds do
 `bazel-ci` and the flow steps run, in parallel. `bazel-docs`, `bazel-nogui`,
 and the Docker builds run alongside. Each step leaves a log named after it
-(see CI Artifacts). The build and test steps pass `--config=ci` (adds
+(see CI Artifacts). The build and test steps pass `--config=ci` (adds `--lockfile_mode=error`,
 `--config=opt`, `--remote_download_minimal`, `--disk_cache=`, and
 `--remote_upload_local_results=true`; uploads need a credential or Jenkins'
 internal Buildbarn endpoints) and `--//:platform=gui` (the local default is
@@ -54,10 +54,15 @@ locally, or keep `--config=opt` to hit CI's cached Linux results; keep
 | `bazel-nogui` | `bazelisk build --//:platform=cli //:openroad` |
 
 - `bazel-ci` checks C++, Python, Tcl, Bazel, and YAML formatting, lints
-  Tcl, Bazel, and web files, checks the web npm lock against `package.json`
-  (`//openroad/web/test:npm_lock_test`), and tests the generated web bundles
-  (`//openroad/web/test:bundle_test`). Run `bazelisk test //:lint_test` for
-  the lint checks, or `bazelisk test //openroad/web/test:npm_lock_test //openroad/web/test:bundle_test`
+  Tcl, Bazel, and web files, checks `.ok` files for `Differences found `
+  (`//:ok_files_test`), checks generated ODB files
+  (`//openroad/odb/src/codeGenerator:odb_generated_test`), checks the web npm
+  lock against `package.json` (`//openroad/web/test:npm_lock_test`), and tests
+  the generated web bundles (`//openroad/web/test:bundle_test`). Run
+  `bazelisk test //:lint_test` for the lint and `.ok` checks,
+  `bazelisk test //openroad/odb/src/codeGenerator:odb_generated_test` for ODB
+  generation, or
+  `bazelisk test //openroad/web/test:npm_lock_test //openroad/web/test:bundle_test`
   for the web checks.
 - Flow tests are tagged `manual`, so `...` skips them; name them
   explicitly. Each checks `test/<design>_<platform>.metrics_limits`.

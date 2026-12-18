@@ -25,6 +25,7 @@ package(
 )
 
 exports_files([
+    ".clang-format",
     ".clang-tidy",
     "BUILD.bazel",
     "LICENSE",
@@ -929,6 +930,28 @@ sh_binary(
 
 # --- Umbrella targets ------------------------------------------------------
 
+# --- .ok file difference-marker check -------------------------------------
+
+# buildifier: disable=native-sh-test
+sh_test(
+    name = "ok_files_test",
+    size = "small",
+    srcs = ["//bazel:ok_files_test.sh"],
+    args = [
+        "$(rootpath @git)",
+    ],
+    data = [
+        "MODULE.bazel",
+        "//bazel:git_ls_files.sh",
+        "@git",
+    ],
+    tags = [
+        "external",
+        "local",
+    ],
+    visibility = ["//visibility:public"],
+)
+
 test_suite(
     name = "lint_test",
     tests = [
@@ -939,6 +962,7 @@ test_suite(
         ":fmt_yaml_test",
         ":lint_bzl_test",
         ":lint_tcl_test",
+        ":ok_files_test",
         "//openroad/web/test:eslint_test",
     ],
     visibility = ["//visibility:public"],
