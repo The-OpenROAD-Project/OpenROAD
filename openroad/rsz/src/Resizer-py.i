@@ -33,11 +33,11 @@ using namespace rsz;
 %ignore rsz::Resizer::parseMove;
 %ignore rsz::Resizer::parseMoveSequence;
 
-%ignore rsz::Resizer::repairSetup(double, double, int, int, int, bool, bool,
-                                  const std::vector<rsz::MoveType>&,
-                                  const char*, const char*,
-                                  bool, bool, bool, bool, bool, bool, bool, bool, bool,
-                                  rsz::RepairEffort, int, const char*);
+%ignore rsz::Resizer::repairSetup;
+%rename("%s") rsz::Resizer::repairSetup(const sta::Pin*);
+%ignore rsz::Resizer::RepairHoldOptions;
+%ignore rsz::Resizer::repairHold(const RepairHoldOptions&);
+%ignore rsz::Resizer::findHoldBuffers;
 
 %ignore rsz::Resizer::computeNewDelaysSlews;
 %ignore rsz::Resizer::estimateSlewsAfterBufferRemoval;
@@ -59,6 +59,7 @@ using namespace rsz;
 
 %include "rsz/Resizer.hh"
 
+%rename("%s") rsz::Resizer::repairSetup;
 %extend rsz::Resizer {
   void removeBuffers() { $self->removeBuffers({}); }
 

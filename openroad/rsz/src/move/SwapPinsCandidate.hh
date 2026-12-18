@@ -4,61 +4,74 @@
 #pragma once
 
 #include <memory>
+#include <vector>
 
-#include "MoveCandidate.hh"
-#include "OptimizerTypes.hh"
+#include "engine/OptimizerTypes.hh"
+#include "move/MoveCandidate.hh"
+#include "move/MoveScorer.hh"
 #include "rsz/Resizer.hh"
 
 namespace sta {
-class Instance;
 class LibertyPort;
 class Pin;
 }  // namespace sta
 
 namespace rsz {
 
-// Candidate that swaps two functionally equivalent input pins on one gate.
-//
-// When a cell has symmetric input arcs (determined by Boolean functional
-// equivalence), moving the critical-path signal to a faster arc can reduce
-// delay without changing the netlist topology.  estimate() compares the
-// pre-computed current_delay and swap_delay; apply() rewires the two input
-// nets via Resizer::swapPins.
+// The arc delays the main thread measured on one target gate: through the
+// input the critical path enters and through each equivalent input.  With the
+// side model, each equivalent input also holds its pin and that pin's slack.
+struct SwapPinsInput
+{
+  // Equivalent gate input with its measured delay and side-path slack.
+  struct Equivalent
+  {
+    sta::LibertyPort* port{nullptr};
+    float delay{0.0f};
+    const sta::Pin* pin{nullptr};
+    float slack{0.0f};
+  };
+
+  sta::LibertyPort* input_port{nullptr};
+  float input_delay{0.0f};
+  std::vector<Equivalent> equivalents;
+};
+
+// Domain-neutral MT-safe pin-swap proposal: exchanges the nets on two
+// functionally equivalent input ports.  Objective scoring lives in policy/.
 class SwapPinsCandidate : public MoveCandidate
 {
  public:
-  // === Delay comparison data ===============================================
-  // Pre-computed delay pair.  current_delay is the arc delay through the
-  // existing input pin; swap_delay is the delay through the alternative
-  // symmetric pin.  The score is the positive difference (improvement).
-  struct DelayState
-  {
-    float current_delay{0.0f};
-    float swap_delay{0.0f};
-  };
-
   // === Construction =========================================================
   SwapPinsCandidate(Resizer& resizer,
                     const Target& target,
-                    sta::Instance* drvr,
-                    sta::LibertyPort* drvr_port,
-                    sta::LibertyPort* input_port,
-                    sta::LibertyPort* swap_port,
-                    float current_delay,
-                    float swap_delay);
+                    std::shared_ptr<const SwapPinsInput> input,
+                    const SwapPinsInput::Equivalent& swap);
 
   // === MoveCandidate API ====================================================
-  Estimate estimate() override;
+  Estimate accept(const MoveScorer& scorer) const override
+  {
+    return scorer.score(*this);
+  }
   MoveResult apply() override;
   MoveType type() const override { return MoveType::kSwapPins; }
+  MoveImpact impact() const override;
+  std::vector<const sta::Pin*> guardedSidePins() const override
+  {
+    if (swap_.pin == nullptr) {
+      return {};
+    }
+    return {swap_.pin};
+  }
+
+  const SwapPinsInput& input() const { return *input_; }
+  const SwapPinsInput::Equivalent& swap() const { return swap_; }
 
  private:
   // === Candidate state ======================================================
-  sta::Instance* drvr_{nullptr};
-  sta::LibertyPort* drvr_port_{nullptr};
-  sta::LibertyPort* input_port_{nullptr};
-  sta::LibertyPort* swap_port_{nullptr};
-  DelayState delay_state_;
+  std::shared_ptr<const SwapPinsInput> input_;
+  // The equivalent input the critical signal moves to.
+  SwapPinsInput::Equivalent swap_;
 };
 
 }  // namespace rsz
