@@ -338,6 +338,18 @@ class ResizerTestPeer
   {
     return collector.scan_thread_pool_;
   }
+  static size_t groupWorstPathCount(const RepairTargetCollector& collector)
+  {
+    return collector.group_worst_paths_.size();
+  }
+  static std::string& pathGroup(Resizer& resizer)
+  {
+    return resizer.path_group_;
+  }
+  static RepairTargetCollector& targetCollector(SetupParallelEvalPolicy& policy)
+  {
+    return *policy.target_collector_;
+  }
 
   // === BottleneckAnalysis ===================================================
   // The vertex deficit and accumulated downstream endpoint deficits.

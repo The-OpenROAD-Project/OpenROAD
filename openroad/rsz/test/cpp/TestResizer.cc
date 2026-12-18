@@ -2864,4 +2864,64 @@ TEST_F(TestResizerUnplaced, NetlistWithoutStdCellsIsNotUnplaced)
   EXPECT_FALSE(resizer_.isUnplacedNetlist());
 }
 
+TEST_F(TestResizer, OrderedLoadPinVerticesSortsByLevelInVertexOrder)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  odb::dbMaster* buf_x1 = db_->findMaster("BUF_X1");
+  ASSERT_NE(buf_x1, nullptr);
+
+  odb::dbNet* in_net = odb::dbNet::create(block_, "in");
+  odb::dbBTerm::create(in_net, "in")->setIoType(odb::dbIoType::INPUT);
+
+  // Interleave two levels and non-monotonic names to confirm counting sort
+  // orders by level and preserves VertexIterator order within each level.
+  odb::dbNet* stage1_out = odb::dbNet::create(block_, "n_s1");
+  odb::dbInst* s1_b = odb::dbInst::create(block_, buf_x1, "u_s1_b");
+  s1_b->findITerm("A")->connect(in_net);
+  s1_b->findITerm("Z")->connect(stage1_out);
+
+  odb::dbInst* s2_a = odb::dbInst::create(block_, buf_x1, "u_s2_a");
+  s2_a->findITerm("A")->connect(stage1_out);
+  s2_a->findITerm("Z")->connect(odb::dbNet::create(block_, "n_s2"));
+
+  odb::dbInst* s1_a = odb::dbInst::create(block_, buf_x1, "u_s1_a");
+  s1_a->findITerm("A")->connect(in_net);
+  s1_a->findITerm("Z")->connect(odb::dbNet::create(block_, "n_s1_a"));
+
+  odb::dbInst* s1_c = odb::dbInst::create(block_, buf_x1, "u_s1_c");
+  s1_c->findITerm("A")->connect(in_net);
+  s1_c->findITerm("Z")->connect(odb::dbNet::create(block_, "n_s1_c"));
+
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+  sta_->ensureGraph();
+  sta_->ensureLevelized();
+  resizer_.initBlock();
+
+  const std::unordered_set<const sta::Vertex*> target_loads{
+      sta_->graph()->pinLoadVertex(db_network_->dbToSta(s1_b->findITerm("A"))),
+      sta_->graph()->pinLoadVertex(db_network_->dbToSta(s2_a->findITerm("A"))),
+      sta_->graph()->pinLoadVertex(db_network_->dbToSta(s1_a->findITerm("A"))),
+      sta_->graph()->pinLoadVertex(db_network_->dbToSta(s1_c->findITerm("A"))),
+  };
+  sta::VertexSeq expected;
+  sta::VertexIterator vertex_iter(sta_->graph());
+  while (vertex_iter.hasNext()) {
+    sta::Vertex* vertex = vertex_iter.next();
+    if (target_loads.contains(vertex)) {
+      expected.emplace_back(vertex);
+    }
+  }
+  std::ranges::stable_sort(
+      expected, {}, [](const sta::Vertex* v) { return v->level(); });
+
+  const sta::VertexSeq loads = resizer_.orderedLoadPinVertices();
+  ASSERT_EQ(loads.size(), 4u);
+  EXPECT_EQ(loads, expected);
+  EXPECT_EQ(loads[0]->level(), loads[2]->level());
+  EXPECT_LT(loads[2]->level(), loads[3]->level());
+}
+
 }  // namespace rsz

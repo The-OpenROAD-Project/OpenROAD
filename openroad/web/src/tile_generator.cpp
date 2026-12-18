@@ -6055,7 +6055,7 @@ std::vector<unsigned char> TileGenerator::renderTileBuffer(
             if (!vis.isNetVisible(net)) {
               continue;
             }
-            if (focus_net_ids && !focus_net_ids->empty()
+            if (focus_net_ids != nullptr
                 && !focus_net_ids->contains(net->getId())) {
               continue;
             }
@@ -6079,7 +6079,7 @@ std::vector<unsigned char> TileGenerator::renderTileBuffer(
             if (!vis.isNetVisible(snet)) {
               continue;
             }
-            if (focus_net_ids && !focus_net_ids->empty()
+            if (focus_net_ids != nullptr
                 && !focus_net_ids->contains(snet->getId())) {
               continue;
             }
@@ -6110,7 +6110,7 @@ std::vector<unsigned char> TileGenerator::renderTileBuffer(
             if (!vis.isNetVisible(via_net)) {
               continue;
             }
-            if (focus_net_ids && !focus_net_ids->empty()
+            if (focus_net_ids != nullptr
                 && !focus_net_ids->contains(via_net->getId())) {
               continue;
             }
@@ -6157,7 +6157,7 @@ std::vector<unsigned char> TileGenerator::renderTileBuffer(
               if (!vis.isNetVisible(via_net)) {
                 continue;
               }
-              if (focus_net_ids && !focus_net_ids->empty()
+              if (focus_net_ids != nullptr
                   && !focus_net_ids->contains(via_net->getId())) {
                 continue;
               }
@@ -8648,7 +8648,7 @@ void TileGenerator::drawRouteGuides(std::vector<unsigned char>& image,
   const int dim = bufferDim(image);
 
   for (const uint32_t net_id : net_ids) {
-    odb::dbNet* net = odb::dbNet::getNet(block, net_id);
+    odb::dbNet* net = odb::dbNet::getValidNet(block, net_id);
     if (!net) {
       continue;
     }
