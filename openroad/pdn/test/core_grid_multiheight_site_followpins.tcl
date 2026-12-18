@@ -17,15 +17,10 @@ source "helpers.tcl"
 
 read_lef Nangate45/Nangate45_tech.lef
 read_lef core_grid_multiheight_site_followpins.lef
-read_def core_grid_multiheight_site_followpins.in.def
+read_def core_grid_multiheight_site_followpins.def
 
 set m3 [[ord::get_db_tech] findLayer metal3]
 $m3 setRightWayOnGridOnly 1
-make_tracks metal3 -y_offset 0.02 -y_pitch 0.10
-
-add_global_connection -net VDD -pin_pattern {^VDD$} -power
-add_global_connection -net VSS -pin_pattern {^VSS$} -ground
-global_connect
 
 set_voltage_domain -power VDD -ground VSS
 

@@ -645,11 +645,16 @@ std::map<int, bool> scanSiteMasters(const std::vector<odb::dbMaster*>& masters,
   return best;
 }
 
-SiteSupplyRailSpec findSiteSupplyRails(odb::dbDatabase* db,
-                                       odb::dbSite* site,
-                                       odb::dbTechLayer* target_layer,
-                                       int rail_width)
+SiteSupplyRailSpec findSiteSupplyRails(
+    odb::dbDatabase* db,
+    odb::dbSite* site,
+    odb::dbTechLayer* target_layer,
+    int rail_width,
+    const odb::PtrMap<odb::dbTechLayer, int>& followpin_widths)
 {
+  // Multi-row macros can declare a single-height site (e.g., 2x-height cells
+  // on unithd in sky130hd), so require an exact height match to avoid mapping
+  // multi-row pin offsets onto a single-height row.
   const uint32_t site_h = site->getHeight();
   std::vector<odb::dbMaster*> masters;
   for (auto* lib : db->getLibs()) {
@@ -674,7 +679,10 @@ SiteSupplyRailSpec findSiteSupplyRails(odb::dbDatabase* db,
         || layer->isBackside() != backside) {
       continue;
     }
-    if (auto rails = scanSiteMasters(masters, layer, rail_width);
+    const auto width_it = followpin_widths.find(layer);
+    const int layer_width
+        = (width_it != followpin_widths.end()) ? width_it->second : rail_width;
+    if (auto rails = scanSiteMasters(masters, layer, layer_width);
         !rails.empty()) {
       return {.rails = std::move(rails), .from_target_layer = false};
     }
@@ -819,6 +827,13 @@ std::vector<FollowPins::RowRails> FollowPins::collectRowRails() const
     tech_layer.populateGrid(block, getDirection());
   }
 
+  odb::PtrMap<odb::dbTechLayer, int> followpin_widths;
+  for (const auto& strap : getGrid()->getStraps()) {
+    if (strap->type() == GridComponent::kFollowpin) {
+      followpin_widths.try_emplace(strap->getLayer(), strap->getWidth());
+    }
+  }
+
   std::vector<RowRails> result;
   odb::PtrMap<odb::dbSite, SiteSupplyRailSpec> site_specs;
   for (auto* row : selectFollowPinRows(getDomain()->getRows())) {
@@ -828,7 +843,8 @@ std::vector<FollowPins::RowRails> FollowPins::collectRowRails() const
     }
     auto [it, inserted] = site_specs.try_emplace(site);
     if (inserted) {
-      it->second = findSiteSupplyRails(db, site, layer, width);
+      it->second
+          = findSiteSupplyRails(db, site, layer, width, followpin_widths);
     }
     const int site_height = site->getHeight();
     // A row a whole number of standard cell rows tall has a rail at each of
