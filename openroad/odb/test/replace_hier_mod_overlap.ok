@@ -1,0 +1,20 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[WARNING ORD-0011] Hierarchical flow (-hier) is currently in development and may cause multiple issues. Do not use in production environments.
+### replace_hier_module outer/mid Outer
+[WARNING ODB-0571] Instance outer/mid cannot be replaced with module Outer because the instance is inside that module.
+No differences found.
+### replace_hier_module outer/mid/inner Mid
+[WARNING ODB-0571] Instance outer/mid/inner cannot be replaced with module Mid because the instance is inside that module.
+No differences found.
+### replace_hier_module outer/mid/inner Outer
+[WARNING ODB-0571] Instance outer/mid/inner cannot be replaced with module Outer because the instance is inside that module.
+No differences found.
+### replace_hier_module outer Mid
+[WARNING ODB-0572] Instance outer cannot be replaced with module Mid because that module is inside the instance.
+No differences found.
+### replace_hier_module outer Inner
+[WARNING ODB-0572] Instance outer cannot be replaced with module Inner because that module is inside the instance.
+No differences found.
+### replace_hier_module outer/mid Inner
+[WARNING ODB-0572] Instance outer/mid cannot be replaced with module Inner because that module is inside the instance.
+No differences found.
