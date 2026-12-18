@@ -465,9 +465,12 @@ class GuidePathFinder
       const std::vector<frBlockObject*>& pins,
       const std::vector<std::vector<odb::Point3D>>& pin_to_gcell) const;
   /**
-   * @brief Does a bfs search from the given node idx.
+   * @brief Marks in visited_ the nodes reachable from the seed nodes.
+   *
+   * A pin seed expands to every guide it touches. A pin reached during the
+   * search is passed through only if it is a feedthrough pin.
    */
-  void bfs(int node_idx);
+  void bfs(const std::vector<int>& seeds);
   /**
    * @brief Clips guide endpoints that are going nowhere
    */
@@ -489,6 +492,8 @@ class GuidePathFinder
   int node_count_{0};
   bool allow_warnings_{false};
   std::vector<std::vector<int>> adj_list_;
+  // per pin: the guides it touches, whether or not it is a feedthrough
+  std::vector<std::vector<int>> pin_guides_;
   std::vector<bool> visited_;
   std::vector<bool> is_on_path_;
   std::vector<int> prev_idx_;

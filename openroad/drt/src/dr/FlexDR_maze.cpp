@@ -2509,17 +2509,21 @@ void FlexDRWorker::routeNet_postAstarUpdate(
     drPin* srcPin)
 {
   // The source pin's access points on ports other than the one the first
-  // path leaves from stop being sources.
+  // path leaves from stop being sources. connComps also holds the cells of
+  // the path just found, which are never source pin access points.
   if (isFirstConn && router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH && !path.empty()) {
     const std::set<FlexMazeIdx> strong
         = routeNet_strongApMazeIdx(srcPin, path.back());
-    std::erase_if(connComps, [&](const FlexMazeIdx& mi) {
-      if (strong.contains(mi)) {
-        return false;
+    std::set<FlexMazeIdx> weak;
+    for (const auto& ap : srcPin->getAccessPatterns()) {
+      const FlexMazeIdx mi = ap->getMazeIdx();
+      if (!strong.contains(mi)) {
+        weak.insert(mi);
+        gridGraph_.resetSrc(mi);
       }
-      gridGraph_.resetSrc(mi);
-      return true;
-    });
+    }
+    std::erase_if(connComps,
+                  [&](const FlexMazeIdx& mi) { return weak.contains(mi); });
   }
   // first point is dst
   std::set<FlexMazeIdx> localConnComps;

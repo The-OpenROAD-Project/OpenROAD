@@ -1772,6 +1772,7 @@ GuidePathFinder::commitPathToGuides(
 void GuidePathFinder::constructAdjList()
 {
   adj_list_.resize(getNodeCount());
+  pin_guides_.resize(getPinCount());
   for (const auto& [pt, indices] : node_map_) {
     const frLayerNum layer_num = pt.z();
     for (auto it1 = indices.begin(); it1 != indices.end(); it1++) {
@@ -1797,6 +1798,7 @@ void GuidePathFinder::constructAdjList()
           // one pin, one gcell
           auto guide_idx = std::min(idx1, idx2);
           auto pin_idx = std::max(idx1, idx2);
+          pin_guides_[getTruePinIdx(pin_idx)].push_back(guide_idx);
           if (isFeedThroughPin(pin_idx)) {
             adj_list_[pin_idx].push_back(guide_idx);
             adj_list_[guide_idx].push_back(pin_idx);
@@ -1915,21 +1917,32 @@ bool GuidePathFinder::traverseGraph()
   return success;
 }
 
-void GuidePathFinder::bfs(int node_idx)
+void GuidePathFinder::bfs(const std::vector<int>& seeds)
 {
-  visited_.clear();
-  visited_.resize(getNodeCount(), false);
-  std::queue<Wavefront> queue;
-  queue.push({node_idx, -1, 0});
+  visited_.assign(getNodeCount(), false);
+  std::queue<int> queue;
+  auto visit = [&](const int idx) {
+    if (!visited_[idx]) {
+      visited_[idx] = true;
+      queue.push(idx);
+    }
+  };
+  for (const int seed : seeds) {
+    visited_[seed] = true;
+    const auto& neighbors
+        = isPinIdx(seed) ? pin_guides_[getTruePinIdx(seed)] : adj_list_[seed];
+    for (const int neighbor_idx : neighbors) {
+      visit(neighbor_idx);
+    }
+  }
   while (!queue.empty()) {
-    auto curr_wavefront = queue.front();
+    const int node_idx = queue.front();
     queue.pop();
-    visited_[curr_wavefront.node_idx] = true;
-    for (auto neighbor_idx : adj_list_[curr_wavefront.node_idx]) {
-      if (!visited_[neighbor_idx]) {
-        queue.push(
-            {neighbor_idx, curr_wavefront.node_idx, curr_wavefront.cost + 1});
-      }
+    if (isPinIdx(node_idx) && !isFeedThroughPin(node_idx)) {
+      continue;
+    }
+    for (const int neighbor_idx : adj_list_[node_idx]) {
+      visit(neighbor_idx);
     }
   }
 }
@@ -1952,9 +1965,21 @@ void GuidePathFinder::connectDisconnectedComponents(
     }
     return indices;
   };
-  bfs(getGuideCount());
+  // The connected part grows from the guides and feedthrough pins already on
+  // the path. A pin that is not a feedthrough is not a seed, as its other
+  // ports may touch guides the path cannot reach.
+  std::vector<int> seeds;
+  for (int i = 0; i < getNodeCount(); i++) {
+    if (is_on_path_[i] && (!isPinIdx(i) || isFeedThroughPin(i))) {
+      seeds.push_back(i);
+    }
+  }
+  if (seeds.empty()) {
+    seeds.push_back(getGuideCount());
+  }
+  bfs(seeds);
   const auto component1 = getVisitedIndices();
-  bfs(unvisited_pin_idx);
+  bfs({unvisited_pin_idx});
   const auto component2 = getVisitedIndices();
   BridgeGuide best_bridge;
 
