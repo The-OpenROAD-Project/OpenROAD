@@ -6,6 +6,7 @@
 
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "db_sta/dbNetwork.hh"
 #include "gtest/gtest.h"
@@ -369,6 +370,70 @@ TEST_F(TestSwapMasterFixture, ComplexSwap)
   ASSERT_NE(new_master_unconnected_in, nullptr);
   EXPECT_EQ(new_master_unconnected_in->getModNet(),
             nullptr);  // Was not connected internally
+}
+
+// A module with ports A and Z and one leaf cell, instantiated as
+// inst_name in parent.
+static dbModInst* makeNested(dbBlock* block,
+                             dbModule* parent,
+                             const char* module_name,
+                             const char* inst_name,
+                             dbMaster* cell)
+{
+  dbModule* module = dbModule::create(block, module_name);
+  dbModBTerm::create(module, "A")->setIoType(dbIoType::INPUT);
+  dbModBTerm::create(module, "Z")->setIoType(dbIoType::OUTPUT);
+  dbModInst* mod_inst = dbModInst::create(parent, module, inst_name);
+  dbModITerm::create(mod_inst, "A", module->findModBTerm("A"));
+  dbModITerm::create(mod_inst, "Z", module->findModBTerm("Z"));
+  const std::string cell_name = mod_inst->getHierarchicalName() + "/cell";
+  dbInst::create(block, cell, cell_name.c_str(), false, module);
+  return mod_inst;
+}
+
+// Each mod inst with its master and each leaf cell with its module.
+static std::vector<std::string> hierarchy(dbBlock* block)
+{
+  std::vector<std::string> lines;
+  for (dbModInst* mod_inst : block->getModInsts()) {
+    lines.push_back(mod_inst->getHierarchicalName() + " "
+                    + mod_inst->getMaster()->getName());
+  }
+  for (dbInst* inst : block->getInsts()) {
+    lines.push_back(inst->getName() + " " + inst->getModule()->getName());
+  }
+  return lines;
+}
+
+// replace_hier_module refuses a module that contains the instance (ODB-0571)
+// or that the instance contains (ODB-0572): the first would have to contain
+// a copy of itself, and the second is deleted with the old module before it
+// is copied.
+TEST_F(TestSwapMasterFixture, RefusesOverlappingModule)
+{
+  dbMaster* buf = lib_->findMaster("BUF_X1");
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  // top > outer (Outer) > mid (Mid) > inner (Inner)
+  dbModInst* outer
+      = makeNested(block_, block_->getTopModule(), "Outer", "outer", buf);
+  dbModInst* mid = makeNested(block_, outer->getMaster(), "Mid", "mid", inv);
+  dbModInst* inner
+      = makeNested(block_, mid->getMaster(), "Inner", "inner", inv);
+  dbModule* outer_module = outer->getMaster();
+  dbModule* mid_module = mid->getMaster();
+  dbModule* inner_module = inner->getMaster();
+  const std::vector<std::string> before = hierarchy(block_);
+
+  // The new module contains the instance.
+  EXPECT_EQ(mid->swapMaster(outer_module), nullptr);
+  EXPECT_EQ(inner->swapMaster(mid_module), nullptr);
+  EXPECT_EQ(inner->swapMaster(outer_module), nullptr);
+  // The instance contains the new module.
+  EXPECT_EQ(outer->swapMaster(mid_module), nullptr);
+  EXPECT_EQ(outer->swapMaster(inner_module), nullptr);
+  EXPECT_EQ(mid->swapMaster(inner_module), nullptr);
+
+  EXPECT_EQ(hierarchy(block_), before);
 }
 
 }  // namespace

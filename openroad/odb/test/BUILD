@@ -211,7 +211,6 @@ COMPULSORY_TESTS = [
     "replace_hier_mod5",
     "replace_hier_mod6",
     "replace_hier_mod7",
-    "replace_hier_mod_overlap",
     "replace_hier_mod_report_checks",
     "rounding",
     "row_no_step",
