@@ -2421,6 +2421,7 @@ int macroBeyond(const Region& outline,
 struct InstancePinRect
 {
   odb::dbITerm* iterm;
+  odb::dbMPin* mpin;
   odb::dbTechLayer* layer;
   odb::Rect rect;
 };
@@ -2430,7 +2431,8 @@ std::vector<InstancePinRect> getPinRects(odb::dbITerm* iterm,
 {
   std::vector<InstancePinRect> pins;
 
-  const auto add = [&pins, iterm, &transform](odb::dbTechLayer* layer,
+  const auto add = [&pins, iterm, &transform](odb::dbMPin* mpin,
+                                              odb::dbTechLayer* layer,
                                               const odb::Rect& rect,
                                               const odb::dbTransform& local) {
     if (layer == nullptr || layer->getType() != odb::dbTechLayerType::ROUTING) {
@@ -2439,7 +2441,8 @@ std::vector<InstancePinRect> getPinRects(odb::dbITerm* iterm,
     odb::Rect placed = rect;
     local.apply(placed);
     transform.apply(placed);
-    pins.push_back({iterm, layer, placed});
+    pins.push_back(
+        {.iterm = iterm, .mpin = mpin, .layer = layer, .rect = placed});
   };
 
   for (auto* mpin : iterm->getMTerm()->getMPins()) {
@@ -2454,17 +2457,20 @@ std::vector<InstancePinRect> getPinRects(odb::dbITerm* iterm,
           }
           const odb::dbTransform via_transform(box->getViaXY());
           for (auto* via_box : via->getBoxes()) {
-            add(via_box->getTechLayer(), via_box->getBox(), via_transform);
+            add(mpin,
+                via_box->getTechLayer(),
+                via_box->getBox(),
+                via_transform);
           }
           continue;
         }
         const odb::dbTransform via_transform(box->getViaXY());
         for (auto* via_box : tech_via->getBoxes()) {
-          add(via_box->getTechLayer(), via_box->getBox(), via_transform);
+          add(mpin, via_box->getTechLayer(), via_box->getBox(), via_transform);
         }
         continue;
       }
-      add(box->getTechLayer(), box->getBox(), odb::dbTransform());
+      add(mpin, box->getTechLayer(), box->getBox(), odb::dbTransform());
     }
   }
 
@@ -2670,6 +2676,43 @@ void MacroEdgeConnectionStraps::connectUnreachedPins(
           }
         };
 
+  // The grids built before this one publish their straps as obstructions but
+  // not their vias, and a stacked via leaves metal on every layer between the
+  // two it connects.  A strap over another net's stack would short to it.
+  const auto crosses_other_via
+      = [&global_shapes](const MacroEdgeConnectionStraps& strap) {
+          for (const auto& [layer, shapes] : strap.getShapes()) {
+            for (const auto& shape : shapes) {
+              const odb::Rect& obs = shape->getObstruction();
+              for (const auto& [other_layer, others] : global_shapes) {
+                for (auto it = others.qbegin(bgi::intersects(obs));
+                     it != others.qend();
+                     it++) {
+                  for (const ViaPtr& via : (*it)->getVias()) {
+                    if (via->getNet() != shape->getNet()
+                        && via->containsIntermediateLayer(layer)
+                        && via->getArea().overlaps(obs)) {
+                      debugPrint(strap.getLogger(),
+                                 utl::PDN,
+                                 "MacroEdge",
+                                 2,
+                                 "{} cannot reach {} across the {} via at {}",
+                                 strap.getName(),
+                                 strap.target_->getReportText(),
+                                 via->getDisplayText(),
+                                 Shape::getRectText(
+                                     via->getArea(),
+                                     strap.getBlock()->getDbUnitsPerMicron()));
+                      return true;
+                    }
+                  }
+                }
+              }
+            }
+          }
+          return false;
+        };
+
   // The macro's own metal, built once for every pin of it.
   // getDetailedInstanceObstructions attributes the metal coincident with a pin
   // to that pin's net, so a pin being grown does not block itself.
@@ -2694,7 +2737,8 @@ void MacroEdgeConnectionStraps::connectUnreachedPins(
       continue;
     }
 
-    for (const auto& pin : getPinRects(iterm, transform)) {
+    const std::vector<InstancePinRect> pins = getPinRects(iterm, transform);
+    for (const auto& pin : pins) {
       // The connect rules are the whole of what this pin may reach: a pin on
       // a layer with no rule out of it is not this grid's to connect.
       const odb::PtrSet<odb::dbTechLayer> connectable
@@ -2703,35 +2747,49 @@ void MacroEdgeConnectionStraps::connectUnreachedPins(
         continue;
       }
 
-      bool reached = std::ranges::any_of(vias, [&](const ViaPtr& via) {
-        if (via->getNet() != net) {
-          return false;
+      // The rectangles of one port are one piece of metal, so a connection to
+      // any of them is a connection to this one as well.
+      bool reached = false;
+      for (const auto& port_rect : pins) {
+        if (reached) {
+          break;
         }
-        if (via->getLowerLayer() != pin.layer
-            && via->getUpperLayer() != pin.layer) {
-          return false;
+        if (port_rect.mpin != pin.mpin) {
+          continue;
         }
-        return via->getArea().overlaps(pin.rect);
-      });
-      // A strap of the grid's own that lands on the pin is a connection too,
-      // made by the metal touching rather than by a via.  A macro grid with
-      // straps on the layer its pins are on routinely makes one, and growing
-      // a second way out of a pin that already has one would only draw a wire
-      // for the strap already there to cut back off.
-      if (!reached) {
-        search_layer_pair(pin.layer, [&](const Shape::ShapeTree& shapes) {
-          if (reached) {
-            return;
+        reached = std::ranges::any_of(vias, [&](const ViaPtr& via) {
+          if (via->getNet() != net) {
+            return false;
           }
-          reached = shapes.qbegin(
-                        bgi::intersects(pin.rect)
-                        && bgi::satisfies([net, &pin](const ShapePtr& other) {
-                             return other->getNet() == net
-                                    && !isMacroEdgeConnection(other.get())
-                                    && other->getRect().overlaps(pin.rect);
-                           }))
-                    != shapes.qend();
+          if (via->getLowerLayer() != port_rect.layer
+              && via->getUpperLayer() != port_rect.layer) {
+            return false;
+          }
+          return via->getArea().overlaps(port_rect.rect);
         });
+        // A strap of the grid's own that lands on the pin is a connection too,
+        // made by the metal touching rather than by a via.  A macro grid with
+        // straps on the layer its pins are on routinely makes one, and growing
+        // a second way out of a pin that already has one would only draw a
+        // wire for the strap already there to cut back off.
+        if (!reached) {
+          search_layer_pair(
+              port_rect.layer, [&](const Shape::ShapeTree& shapes) {
+                if (reached) {
+                  return;
+                }
+                reached = shapes.qbegin(
+                              bgi::intersects(port_rect.rect)
+                              && bgi::satisfies([net, &port_rect](
+                                                    const ShapePtr& other) {
+                                   return other->getNet() == net
+                                          && !isMacroEdgeConnection(other.get())
+                                          && other->getRect().overlaps(
+                                              port_rect.rect);
+                                 }))
+                          != shapes.qend();
+              });
+        }
       }
       if (reached) {
         debugPrint(grid->getLogger(),
@@ -2839,10 +2897,12 @@ void MacroEdgeConnectionStraps::connectUnreachedPins(
         // are the ones that matter and they are passed through.
         Shape::ShapeTreeMap built;
         strap_ptr->make(built, obstructions);
-        if (!strap_ptr->isConnected()) {
+        if (!strap_ptr->isConnected() || crosses_other_via(*strap_ptr)) {
           // Nothing survived.  Where the pin is out at both ends there is a
           // second candidate to fall back on; otherwise this pin has no way
-          // out and is left alone.
+          // out and is left alone.  A strap that would short to another net's
+          // via is withdrawn the same way.
+          strap_ptr->removeObstructions(obstructions);
           grid->removeStrap(strap_ptr);
           continue;
         }
