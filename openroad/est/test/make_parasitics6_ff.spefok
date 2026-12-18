@@ -38,6 +38,30 @@ out O
 7 in1:3 in1:0 0.875338
 *END
 
+*D_NET clk 27.2946
+*CONN
+*P clk I
+*I c1:A I *D BUF_X1
+*I c2:A I *D BUF_X1
+*I c3:A I *D BUF_X1
+*CAP
+1 clk:0 1.62129
+2 clk:1 2.4052
+3 clk:2 9.6208
+4 clk:3 7.2156
+5 clk:4 6.43169
+*RES
+1 clk:0 clk:0 1e-06
+2 clk clk:0 1e-06
+3 clk:1 clk:4 0.4344
+4 c1:A clk:1 1e-06
+5 clk:2 clk:4 0.4344
+6 c2:A clk:2 1e-06
+7 clk:3 clk:2 1.3032
+8 c3:A clk:3 1e-06
+9 clk:4 clk:0 0.292818
+*END
+
 *D_NET out 22.6329
 *CONN
 *P out O
@@ -50,6 +74,48 @@ out O
 2 out out:0 1e-06
 3 r3:Q out:1 1e-06
 4 out:1 out:1 1e-06
+*END
+
+*D_NET clk1 0.06013
+*CONN
+*I r1:CK I *D DFF_X1
+*I c1:Z O *D BUF_X1
+*CAP
+1 clk1:0 0.030065
+2 clk1:1 0.030065
+*RES
+1 clk1:0 clk1:0 1e-06
+2 c1:Z clk1:0 1e-06
+3 clk1:1 clk1:0 0.00543
+4 r1:CK clk1:1 1e-06
+*END
+
+*D_NET clk2 0.06013
+*CONN
+*I r2:CK I *D DFF_X1
+*I c2:Z O *D BUF_X1
+*CAP
+1 clk2:0 0.030065
+2 clk2:1 0.030065
+*RES
+1 clk2:0 clk2:0 1e-06
+2 c2:Z clk2:0 1e-06
+3 clk2:1 clk2:0 0.00543
+4 r2:CK clk2:1 1e-06
+*END
+
+*D_NET clk3 0.06013
+*CONN
+*I r3:CK I *D DFF_X1
+*I c3:Z O *D BUF_X1
+*CAP
+1 clk3:0 0.030065
+2 clk3:1 0.030065
+*RES
+1 clk3:0 clk3:0 1e-06
+2 c3:Z clk3:0 1e-06
+3 clk3:1 clk3:0 0.00543
+4 r3:CK clk3:1 1e-06
 *END
 
 *D_NET r1q 9.76174

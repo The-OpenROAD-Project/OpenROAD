@@ -843,6 +843,8 @@ class TileGenerator
       const std::vector<FlightLine>& flight_lines = {},
       const std::map<uint32_t, Color>* module_colors = nullptr,
       const std::map<uint32_t, Color>* group_colors = nullptr,
+      // nullptr: no focus; otherwise only these nets, so an empty set hides
+      // them all.
       const std::set<uint32_t>* focus_net_ids = nullptr,
       const std::set<uint32_t>* route_guide_net_ids = nullptr,
       double dpr = 1.0,

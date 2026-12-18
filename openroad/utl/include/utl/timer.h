@@ -45,11 +45,11 @@ class DebugScopedTimer : public Timer
   ~DebugScopedTimer() override;
 
  private:
-  utl::Logger* logger_;
+  utl::Logger* logger_ = nullptr;
   std::string msg_;
-  ToolId tool_;
-  const char* group_;
-  int level_;
+  ToolId tool_ = UKN;
+  const char* group_ = nullptr;
+  int level_ = 0;
   double* aggregate_ = nullptr;
 };
 

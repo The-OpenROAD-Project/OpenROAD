@@ -134,6 +134,7 @@ COMPULSORY_TESTS = [
     "macros_grid_through",
     "macros_grid_through_without_middle",
     "macros_narrow_channel",
+    "macros_narrow_channel_capped",
     "macros_narrow_channel_jog",
     "macros_narrow_channel_large_spacing",
     "macros_narrow_channel_overlap",

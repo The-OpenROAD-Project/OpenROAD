@@ -39,6 +39,7 @@ std::vector<std::string> names(const fsv::Stack& stack,
                                const std::vector<Layer>& layers)
 {
   std::vector<std::string> out;
+  out.reserve(layers.size());
   for (const Layer layer : layers) {
     out.push_back(stack.name(layer));
   }
