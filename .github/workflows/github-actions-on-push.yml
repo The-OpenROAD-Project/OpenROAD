@@ -8,7 +8,7 @@ on:
 
 jobs:
   Security-Scan:
-    if: github.event.repository.private == false
+    if: github.event.repository.visibility == 'public'
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && 'self-hosted-ubuntu-26.04' || 'ubuntu-26.04' }}
     steps:
       - name: Check out repository code
