@@ -1612,6 +1612,10 @@ std::vector<std::vector<odb::Point3D>> GuidePathFinder::getPinToGCellList(
     if (!visited_[i]) {
       continue;
     }
+    if (isGuideIdx(i) && isGuideIdx(prev_idx_[i])) {
+      addStrongPortGCells(prev_idx_[i], i, pin_to_gcell);
+      continue;
+    }
     int pin_idx, guide_idx;
     if (isPinIdx(i) && isGuideIdx(prev_idx_[i])) {
       pin_idx = i;
@@ -1639,6 +1643,25 @@ std::vector<std::vector<odb::Point3D>> GuidePathFinder::getPinToGCellList(
     }
   }
   return pin_to_gcell;
+}
+
+void GuidePathFinder::addStrongPortGCells(
+    const int from_guide,
+    const int to_guide,
+    std::vector<std::vector<odb::Point3D>>& pin_to_gcell) const
+{
+  const auto it = strong_port_edges_.find({from_guide, to_guide});
+  if (it == strong_port_edges_.end()) {
+    return;
+  }
+  for (const StrongPortEdge& edge : it->second) {
+    auto& gcells = pin_to_gcell[edge.pin_idx];
+    for (const odb::Point3D& gcell : {edge.from_gcell, edge.to_gcell}) {
+      if (std::ranges::find(gcells, gcell) == gcells.end()) {
+        gcells.push_back(gcell);
+      }
+    }
+  }
 }
 
 std::vector<std::pair<frBlockObject*, odb::Point>> GuidePathFinder::getGRPins(
@@ -1811,7 +1834,7 @@ void GuidePathFinder::constructAdjList()
   adj_list_.resize(getNodeCount());
   pin_guides_.resize(getPinCount());
   // per multi-port pin: the guides touching it and the ports at each touch
-  std::map<int, std::vector<std::pair<int, std::set<int>>>> port_touches;
+  std::map<int, std::vector<PortTouch>> port_touches;
   for (const auto& [pt, indices] : node_map_) {
     const frLayerNum layer_num = pt.z();
     for (auto it1 = indices.begin(); it1 != indices.end(); it1++) {
@@ -1843,8 +1866,9 @@ void GuidePathFinder::constructAdjList()
             const auto& port_gcells = pin_port_gcells_[true_pin_idx];
             const auto ports_it = port_gcells.find(pt);
             if (ports_it != port_gcells.end()) {
-              port_touches[true_pin_idx].emplace_back(guide_idx,
-                                                      ports_it->second);
+              port_touches[true_pin_idx].push_back({.guide_idx = guide_idx,
+                                                    .gcell = pt,
+                                                    .ports = ports_it->second});
             }
           }
           if (isFeedThroughPin(pin_idx)) {
@@ -1877,22 +1901,29 @@ void GuidePathFinder::constructAdjList()
 }
 
 void GuidePathFinder::addStrongPortEdges(
-    const std::map<int, std::vector<std::pair<int, std::set<int>>>>&
-        port_touches)
+    const std::map<int, std::vector<PortTouch>>& port_touches)
 {
   for (const auto& [pin_idx, touches] : port_touches) {
     for (auto it1 = touches.begin(); it1 != touches.end(); ++it1) {
       for (auto it2 = std::next(it1); it2 != touches.end(); ++it2) {
-        const auto& [guide1, ports1] = *it1;
-        const auto& [guide2, ports2] = *it2;
-        if (guide1 == guide2
-            || std::ranges::none_of(ports1, [&](const int port) {
-                 return ports2.contains(port);
+        const PortTouch& touch1 = *it1;
+        const PortTouch& touch2 = *it2;
+        if (touch1.guide_idx == touch2.guide_idx
+            || std::ranges::none_of(touch1.ports, [&](const int port) {
+                 return touch2.ports.contains(port);
                })) {
           continue;
         }
-        adj_list_[guide1].push_back(guide2);
-        adj_list_[guide2].push_back(guide1);
+        adj_list_[touch1.guide_idx].push_back(touch2.guide_idx);
+        adj_list_[touch2.guide_idx].push_back(touch1.guide_idx);
+        strong_port_edges_[{touch1.guide_idx, touch2.guide_idx}].push_back(
+            {.pin_idx = pin_idx,
+             .from_gcell = touch1.gcell,
+             .to_gcell = touch2.gcell});
+        strong_port_edges_[{touch2.guide_idx, touch1.guide_idx}].push_back(
+            {.pin_idx = pin_idx,
+             .from_gcell = touch2.gcell,
+             .to_gcell = touch1.gcell});
       }
     }
   }

@@ -337,6 +337,22 @@ class GuidePathFinder
       const frBlockObjectMap<std::set<odb::Point3D>>& pin_gcell_map);
 
  private:
+  // A guide touching a multi-port pin at a gcell where the given ports have
+  // access points.
+  struct PortTouch
+  {
+    int guide_idx;
+    odb::Point3D gcell;
+    std::set<int> ports;
+  };
+  // The pin of a same-port edge between two guides and the gcells where the
+  // edge's first and second guide touch it.
+  struct StrongPortEdge
+  {
+    int pin_idx;
+    odb::Point3D from_gcell;
+    odb::Point3D to_gcell;
+  };
   struct Wavefront
   {
     int node_idx;
@@ -410,8 +426,7 @@ class GuidePathFinder
    * ports that have access points where it touches.
    */
   void addStrongPortEdges(
-      const std::map<int, std::vector<std::pair<int, std::set<int>>>>&
-          port_touches);
+      const std::map<int, std::vector<PortTouch>>& port_touches);
   /**
    * @brief Checks if a path may pass through the given pin node.
    *
@@ -452,6 +467,14 @@ class GuidePathFinder
       const std::vector<frRect>& rects,
       const frBlockObjectMap<std::set<odb::Point3D>>& pin_gcell_map,
       const std::vector<frBlockObject*>& pins) const;
+  /**
+   * @brief Places pins at both gcells of the same-port edges from one guide to
+   * another, as a path along such an edge passes through the pin there.
+   */
+  void addStrongPortGCells(
+      int from_guide,
+      int to_guide,
+      std::vector<std::vector<odb::Point3D>>& pin_to_gcell) const;
   /**
    * @brief Updates the node map with pins and guides.
    *
@@ -516,6 +539,8 @@ class GuidePathFinder
   std::vector<bool> multi_port_pins_;
   // per multi-port pin: the ports with access points in each gcell
   std::vector<std::map<odb::Point3D, std::set<int>>> pin_port_gcells_;
+  // per (from guide, to guide) same-port edge: the pins it passes through
+  std::map<std::pair<int, int>, std::vector<StrongPortEdge>> strong_port_edges_;
   frBlockObjectMap<std::set<odb::Point3D>> pin_gcell_map_;
   std::vector<frRect> rects_;
 };
