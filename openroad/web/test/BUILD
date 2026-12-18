@@ -193,6 +193,13 @@ js_test(
 )
 
 js_test(
+    name = "zoom_gesture_test",
+    data = DOM_TEST_DATA,
+    entry_point = "js/test-zoom-gesture.js",
+    no_copy_to_bin = JS_FILES,
+)
+
+js_test(
     name = "search_nav_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-search-nav.js",
@@ -607,6 +614,7 @@ cc_test(
     deps = [
         "//openroad/odb/src/db",
         "//openroad/tst:nangate45_fixture",
+        "//openroad/tst:physical_builder",
         "//openroad/web",
         "//openroad/web:color",
         "//openroad/web:core",

@@ -615,6 +615,8 @@ class WebSocketSession : public std::enable_shared_from_this<WebSocketSession>,
  public:
   void inDbInstDestroy(odb::dbInst*) override { invalidateSelection(); }
   void inDbNetDestroy(odb::dbNet*) override { invalidateSelection(); }
+  // Rebuilds the block in place without a destroy callback per object.
+  void inDbBlockClearBefore(odb::dbBlock*) override { invalidateSelection(); }
   void inDbITermDestroy(odb::dbITerm*) override { invalidateSelection(); }
   void inDbBTermDestroy(odb::dbBTerm*) override { invalidateSelection(); }
   void inDbBlockageDestroy(odb::dbBlockage*) override { invalidateSelection(); }
