@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <memory>
@@ -28,6 +29,8 @@
 #include "ScanPin.hh"
 #include "ScanReplace.hh"
 #include "ScanStitch.hh"
+#include "ScanValidate.hh"
+#include "ScanValidateTypes.hh"
 #include "boost/property_tree/json_parser.hpp"
 #include "boost/property_tree/ptree.hpp"
 #include "db_sta/dbSta.hh"
@@ -914,6 +917,57 @@ void Dft::reportChainMetrics() const
                 total_hpwl,
                 total_mst,
                 total_pairwise);
+}
+
+ScanValidateResult Dft::scanValidate(const ScanValidateConfig& config)
+{
+  validate::ScanValidate validator(db_, sta_, logger_);
+  const validate::ChainVerificationSummary summary
+      = validator.validate(config.shift_constraints_path);
+
+  ScanValidateResult result;
+  if (summary.total_chains == 0) {
+    last_scan_report_.clear();
+    logger_->warn(utl::DFT,
+                  50,
+                  "No scan chains found. Run execute_dft_plan or read a DEF "
+                  "with SCANCHAINS first.");
+    return result;
+  }
+
+  result.total_chains = summary.total_chains;
+  result.verified_chains = summary.verified_chains;
+  result.failed_chains = summary.failed_chains;
+
+  last_scan_report_ = validator.formatReport(summary);
+
+  if (!config.report_path.empty()) {
+    scanReport(config.report_path);
+  }
+
+  logger_->info(
+      utl::DFT,
+      51,
+      "Scan validation complete: {}/{} chain(s) verified ({} failed).",
+      result.verified_chains,
+      result.total_chains,
+      result.failed_chains);
+  return result;
+}
+
+void Dft::scanReport(const std::string& report_path) const
+{
+  if (!last_scan_report_.empty()) {
+    logger_->report("{}", last_scan_report_);
+  }
+  if (!report_path.empty()) {
+    std::ofstream out(report_path);
+    if (!out.good()) {
+      logger_->error(
+          utl::DFT, 52, "Cannot write scan report to '{}'.", report_path);
+    }
+    out << last_scan_report_;
+  }
 }
 
 }  // namespace dft
