@@ -46,6 +46,7 @@ COMPULSORY_TESTS = [
     "via_above_grid",
     "via_access_layer",
     "weak_port_feedthrough",
+    "weak_port_strong_path",
 ]
 
 PASSFAIL_TESTS = [

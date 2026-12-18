@@ -400,11 +400,25 @@ class GuidePathFinder
    */
   int getTruePinIdx(const int idx) const { return idx - guide_count_; }
   /**
+   * @brief Connects the guides that touch a multi-port pin on the same port.
+   *
+   * The shapes of one port are strongly connected, so a path may pass through
+   * a port from one guide to another, though not through the pin node, which
+   * would also join different ports.
+   *
+   * @param port_touches Per multi-port pin: each guide touching it, with the
+   * ports that have access points where it touches.
+   */
+  void addStrongPortEdges(
+      const std::map<int, std::vector<std::pair<int, std::set<int>>>>&
+          port_touches);
+  /**
    * @brief Checks if a path may pass through the given pin node.
    *
    * A pin with access points on more than one of its ports is never passed
    * through, even when feedthrough is forced: its ports are only weakly
-   * connected, so a path may end at it but not continue from it.
+   * connected, so a path may end at it but not continue from it. Paths
+   * through one of its ports use the edges of addStrongPortEdges.
    *
    * @param idx The node index of the pin.
    * @return True if paths may pass through the pin.
@@ -500,6 +514,8 @@ class GuidePathFinder
   std::vector<frBlockObject*> pins_;
   // per pin: has access points on more than one weakly connected port
   std::vector<bool> multi_port_pins_;
+  // per multi-port pin: the ports with access points in each gcell
+  std::vector<std::map<odb::Point3D, std::set<int>>> pin_port_gcells_;
   frBlockObjectMap<std::set<odb::Point3D>> pin_gcell_map_;
   std::vector<frRect> rects_;
 };

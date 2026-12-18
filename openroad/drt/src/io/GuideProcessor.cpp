@@ -79,6 +79,39 @@ std::string getPinName(const frBlockObject* pin)
 }
 
 /**
+ * @brief Maps each gcell (index and layer) holding an access point of the pin
+ * to the ports whose access points it holds.
+ * @note Assumes pin's typeId() is either frcBTerm or frcInstTerm
+ */
+std::map<odb::Point3D, std::set<int>> getPortGCells(const frDesign* design,
+                                                    const frBlockObject* pin)
+{
+  std::map<odb::Point3D, std::set<int>> port_gcells;
+  if (pin->typeId() != frcInstTerm) {
+    return port_gcells;
+  }
+  const auto iterm = static_cast<const frInstTerm*>(pin);
+  const odb::dbTransform transform = iterm->getInst()->getNoRotationTransform();
+  const int pin_access_idx = iterm->getInst()->getPinAccessIdx();
+  const auto& mpins = iterm->getTerm()->getPins();
+  for (int port = 0; port < std::ssize(mpins); port++) {
+    const auto& mpin = mpins[port];
+    if (!mpin->hasPinAccess()) {
+      continue;
+    }
+    for (const auto& ap :
+         mpin->getPinAccess(pin_access_idx)->getAccessPoints()) {
+      odb::Point ap_loc = ap->getPoint();
+      transform.apply(ap_loc);
+      for (const auto& idx : design->getTopBlock()->getGCellIndices(ap_loc)) {
+        port_gcells[odb::Point3D(idx, ap->getLayerNum())].insert(port);
+      }
+    }
+  }
+  return port_gcells;
+}
+
+/**
  * @brief Checks if the pin has access points on more than one of its ports.
  * @note Assumes pin's typeId() is either frcBTerm or frcInstTerm
  */
@@ -1529,8 +1562,12 @@ GuidePathFinder::GuidePathFinder(
       rects_(rects)
 {
   multi_port_pins_.reserve(pins.size());
-  for (const frBlockObject* pin : pins) {
-    multi_port_pins_.push_back(hasMultiPortAccess(pin));
+  pin_port_gcells_.resize(pins.size());
+  for (int i = 0; i < std::ssize(pins); i++) {
+    multi_port_pins_.push_back(hasMultiPortAccess(pins[i]));
+    if (multi_port_pins_[i]) {
+      pin_port_gcells_[i] = getPortGCells(design, pins[i]);
+    }
   }
   buildNodeMap(rects, pin_gcell_map);
   constructAdjList();
@@ -1773,6 +1810,8 @@ void GuidePathFinder::constructAdjList()
 {
   adj_list_.resize(getNodeCount());
   pin_guides_.resize(getPinCount());
+  // per multi-port pin: the guides touching it and the ports at each touch
+  std::map<int, std::vector<std::pair<int, std::set<int>>>> port_touches;
   for (const auto& [pt, indices] : node_map_) {
     const frLayerNum layer_num = pt.z();
     for (auto it1 = indices.begin(); it1 != indices.end(); it1++) {
@@ -1798,7 +1837,16 @@ void GuidePathFinder::constructAdjList()
           // one pin, one gcell
           auto guide_idx = std::min(idx1, idx2);
           auto pin_idx = std::max(idx1, idx2);
-          pin_guides_[getTruePinIdx(pin_idx)].push_back(guide_idx);
+          const int true_pin_idx = getTruePinIdx(pin_idx);
+          pin_guides_[true_pin_idx].push_back(guide_idx);
+          if (multi_port_pins_[true_pin_idx]) {
+            const auto& port_gcells = pin_port_gcells_[true_pin_idx];
+            const auto ports_it = port_gcells.find(pt);
+            if (ports_it != port_gcells.end()) {
+              port_touches[true_pin_idx].emplace_back(guide_idx,
+                                                      ports_it->second);
+            }
+          }
           if (isFeedThroughPin(pin_idx)) {
             adj_list_[pin_idx].push_back(guide_idx);
             adj_list_[guide_idx].push_back(pin_idx);
@@ -1822,6 +1870,29 @@ void GuidePathFinder::constructAdjList()
             adj_list_[neighbor_idx].push_back(idx1);
           }
         }
+      }
+    }
+  }
+  addStrongPortEdges(port_touches);
+}
+
+void GuidePathFinder::addStrongPortEdges(
+    const std::map<int, std::vector<std::pair<int, std::set<int>>>>&
+        port_touches)
+{
+  for (const auto& [pin_idx, touches] : port_touches) {
+    for (auto it1 = touches.begin(); it1 != touches.end(); ++it1) {
+      for (auto it2 = std::next(it1); it2 != touches.end(); ++it2) {
+        const auto& [guide1, ports1] = *it1;
+        const auto& [guide2, ports2] = *it2;
+        if (guide1 == guide2
+            || std::ranges::none_of(ports1, [&](const int port) {
+                 return ports2.contains(port);
+               })) {
+          continue;
+        }
+        adj_list_[guide1].push_back(guide2);
+        adj_list_[guide2].push_back(guide1);
       }
     }
   }
