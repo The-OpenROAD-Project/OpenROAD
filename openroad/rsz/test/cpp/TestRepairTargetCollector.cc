@@ -322,9 +322,9 @@ TEST_F(TestResizerMt, CollectorPathGroupTargetCacheClearAndFallback)
     ASSERT_EQ(ResizerTestPeer::groupWorstPathCount(collector),
               static_cast<size_t>(cap_count));
 
-    // Another findPathEnds() destroys prior PathEnd objects. Cached Path
-    // pointers point to paths owned by the graph, so they must stay valid
-    // and match a fresh query.
+    // Another grouped scan creates and destroys temporary PathEnd objects, but
+    // cached Path pointers refer to paths owned by the timing graph and must
+    // stay valid and match a fresh query.
     EXPECT_LE(collector.totalNegativeSlack(), 0.0f);
 
     const std::function<bool(sta::Pin*)> valid = [this](sta::Pin* pin) {
