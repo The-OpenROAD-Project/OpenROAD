@@ -71,9 +71,6 @@ ImageOverlays buildImageOverlays(ScriptView::Frame frame)
           const std::set<Renderer*>& renderers = gui->renderers();
           for (odb::dbTechLayer* layer : layers) {
             for (Renderer* renderer : renderers) {
-              if (gui->isHeatMapRenderer(renderer)) {
-                continue;
-              }
               painter.saveState();
               renderer->drawLayer(layer, painter);
               painter.restoreState();
