@@ -138,6 +138,11 @@ class FollowPins : public Straps
   FollowPins(Grid* grid, odb::dbTechLayer* layer, int width);
 
   void makeShapes(const Shape::ShapeTreeMap& other_shapes) override;
+  void clearShapes() override
+  {
+    GridComponent::clearShapes();
+    max_boundary_overhang_.reset();
+  }
 
   Type type() const override { return GridComponent::kFollowpin; }
 

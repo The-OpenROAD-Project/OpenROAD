@@ -1,14 +1,18 @@
 # Verify followpin generation on a multi-height multi-site floorplan combining:
-# 1. A tall site (tall_site, 2.8um) whose standard cell defines an asymmetric
-#    interior VDD rail (+1.6um), a shifted bottom VSS pin (-0.14um center,
-#    overhanging the row/core boundary by 0.225um > width/2), and a flipped
-#    companion row (ROW_1, FS).
+# 1. A tall site (tall_site, 2.8um) with placed TALL_CELL instances (u0 in
+#    ROW_0 N and u1 in ROW_1 FS) whose metal1 supply pins sit at an asymmetric
+#    interior VDD rail (+1.70um, not the 1.40um midpoint — completely missed by
+#    uniform-pitch row-edge rails), a top VSS rail on the shared row edge
+#    (+2.80um), and a shifted bottom VSS rail (-0.06um center, straddling y=0
+#    while overhanging the core boundary by 0.20um > width/2).
 # 2. A fully covered taller companion row (quad_site, 5.6um) listed first in
-#    DEF order, which must not duplicate or displace the tall_site rails.
+#    DEF order, which must not inject duplicate or misplaced rails through
+#    u0/u1.
 # 3. A non-overlapping site with no cell master (plain_site, 1.4um), which must
-#    still receive unsnapped rails on its row edges.
-# 4. Secondary followpin rails on a RIGHTWAYONGRIDONLY layer (metal3) whose
-#    cross-layer pin offsets snap onto routing tracks.
+#    still receive row-edge rails.
+# 4. Both primary followpins on the pin layer (metal1, exact on cell pins) and
+#    secondary followpins on a RIGHTWAYONGRIDONLY layer (metal3, snapped onto
+#    routing tracks over the cell pins).
 source "helpers.tcl"
 
 read_lef Nangate45/Nangate45_tech.lef
@@ -17,16 +21,19 @@ read_def core_grid_multiheight_site_followpins.in.def
 
 set m3 [[ord::get_db_tech] findLayer metal3]
 $m3 setRightWayOnGridOnly 1
-make_tracks metal3 -y_offset 0.02 -y_pitch 0.20
+make_tracks metal3 -y_offset 0.02 -y_pitch 0.10
 
 add_global_connection -net VDD -pin_pattern {^VDD$} -power
 add_global_connection -net VSS -pin_pattern {^VSS$} -ground
+global_connect
 
 set_voltage_domain -power VDD -ground VSS
 
 define_pdn_grid -name "Core"
+add_pdn_stripe -layer metal1 -width 0.28 -followpins
 add_pdn_stripe -layer metal3 -width 0.28 -followpins
 add_pdn_stripe -layer metal4 -width 0.48 -pitch 5.0 -offset 2.5
+add_pdn_connect -layers {metal1 metal3} -split_cuts {metal2 5.0}
 add_pdn_connect -layers {metal3 metal4}
 
 pdngen

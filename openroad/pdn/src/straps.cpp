@@ -573,10 +573,10 @@ struct SiteSupplyRailSpec
 };
 
 // Extract full-width supply rail y-offsets (relative to the cell's bottom
-// placement edge) and polarity (true = power) from a core master.  Power
-// switches and multi-rail cells carry narrower internal supply pins that do
-// not abut across the row, so only pins spanning the full placement width are
-// treated as followpin rails.  When a pin on the followpin layer encloses a
+// placement edge) and polarity (true = power) on filter_layer from a core
+// master.  Power switches and multi-rail cells carry narrower internal supply
+// pins that do not abut across the row, so only pins spanning the full
+// placement width are treated as followpin rails.  When a pin encloses a
 // rail_width strap centered on the bottom or top placement edge (as in
 // asymmetric pins widened inward), keep the rail on that row boundary;
 // otherwise center the rail on the pin rectangle.
@@ -598,27 +598,22 @@ std::map<int, bool> extractMasterSupplyRails(odb::dbMaster* master,
     const bool is_power = mterm->getSigType() == odb::dbSigType::POWER;
     for (auto* mpin : mterm->getMPins()) {
       for (auto* box : mpin->getGeometry()) {
-        auto* layer = box->getTechLayer();
-        if (layer == nullptr
-            || layer->getType() != odb::dbTechLayerType::ROUTING
-            || (filter_layer != nullptr && layer != filter_layer)) {
+        if (box->getTechLayer() != filter_layer) {
           continue;
         }
         const odb::Rect r = box->getBox();
         if (r.xMin() > pb.xMin() || r.xMax() < pb.xMax() || r.dx() <= r.dy()) {
           continue;
         }
-        int y_off
-            = TechLayer::snapToManufacturingGrid(layer->getTech(), r.yCenter())
-              - pb.yMin();
-        if (filter_layer != nullptr) {
-          if (r.yMin() <= pb.yMin() - lo_half
-              && pb.yMin() + hi_half <= r.yMax()) {
-            y_off = 0;
-          } else if (r.yMin() <= pb.yMax() - lo_half
-                     && pb.yMax() + hi_half <= r.yMax()) {
-            y_off = pb.dy();
-          }
+        int y_off = TechLayer::snapToManufacturingGrid(filter_layer->getTech(),
+                                                       r.yCenter())
+                    - pb.yMin();
+        if (r.yMin() <= pb.yMin() - lo_half
+            && pb.yMin() + hi_half <= r.yMax()) {
+          y_off = 0;
+        } else if (r.yMin() <= pb.yMax() - lo_half
+                   && pb.yMax() + hi_half <= r.yMax()) {
+          y_off = pb.dy();
         }
         rails_by_y[y_off] = is_power;
         has_power |= is_power;
@@ -632,27 +627,19 @@ std::map<int, bool> extractMasterSupplyRails(odb::dbMaster* master,
 // Pick the qualifying site-height core master with the fewest rails (and
 // lexicographically smallest offsets on ties) so library iteration order never
 // changes rail placement and multi-rail specialty cells do not add extra rails.
-std::map<int, bool> scanSiteMasters(odb::dbDatabase* db,
-                                    odb::dbSite* site,
-                                    odb::dbTechLayer* filter,
+std::map<int, bool> scanSiteMasters(const std::vector<odb::dbMaster*>& masters,
+                                    odb::dbTechLayer* filter_layer,
                                     int rail_width)
 {
-  const uint32_t site_h = site->getHeight();
   std::map<int, bool> best;
-  for (auto* lib : db->getLibs()) {
-    for (auto* master : lib->getMasters()) {
-      if (!master->isCore() || master->getSite() != site
-          || master->getHeight() != site_h) {
-        continue;
-      }
-      auto rails = extractMasterSupplyRails(master, filter, rail_width);
-      if (rails.empty()) {
-        continue;
-      }
-      if (best.empty() || rails.size() < best.size()
-          || (rails.size() == best.size() && rails < best)) {
-        best = std::move(rails);
-      }
+  for (auto* master : masters) {
+    auto rails = extractMasterSupplyRails(master, filter_layer, rail_width);
+    if (rails.empty()) {
+      continue;
+    }
+    if (best.empty() || rails.size() < best.size()
+        || (rails.size() == best.size() && rails < best)) {
+      best = std::move(rails);
     }
   }
   return best;
@@ -663,14 +650,36 @@ SiteSupplyRailSpec findSiteSupplyRails(odb::dbDatabase* db,
                                        odb::dbTechLayer* target_layer,
                                        int rail_width)
 {
-  if (auto rails = scanSiteMasters(db, site, target_layer, rail_width);
+  const uint32_t site_h = site->getHeight();
+  std::vector<odb::dbMaster*> masters;
+  for (auto* lib : db->getLibs()) {
+    for (auto* master : lib->getMasters()) {
+      if (master->isCore() && master->getSite() == site
+          && master->getHeight() == site_h) {
+        masters.push_back(master);
+      }
+    }
+  }
+  if (masters.empty()) {
+    return {};
+  }
+  if (auto rails = scanSiteMasters(masters, target_layer, rail_width);
       !rails.empty()) {
     return {.rails = std::move(rails), .from_target_layer = true};
   }
-  return {
-      .rails = scanSiteMasters(db, site, nullptr, rail_width),
-      .from_target_layer = false,
-  };
+  const bool backside = target_layer->isBackside();
+  for (auto* layer : target_layer->getTech()->getLayers()) {
+    if (layer == target_layer
+        || layer->getType() != odb::dbTechLayerType::ROUTING
+        || layer->isBackside() != backside) {
+      continue;
+    }
+    if (auto rails = scanSiteMasters(masters, layer, rail_width);
+        !rails.empty()) {
+      return {.rails = std::move(rails), .from_target_layer = false};
+    }
+  }
+  return {};
 }
 
 // Drop multi-height companion rows whose footprint is completely covered by
@@ -888,7 +897,6 @@ void FollowPins::makeShapes(const Shape::ShapeTreeMap& other_shapes)
              "Follow pin start of make shapes on layer {}",
              getLayer()->getName());
   clearShapes();
-  max_boundary_overhang_.reset();
 
   const int width = getWidth();
 

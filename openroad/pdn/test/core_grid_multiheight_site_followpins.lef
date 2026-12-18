@@ -34,7 +34,7 @@ MACRO TALL_CELL
     USE POWER ;
     PORT
       LAYER metal1 ;
-        RECT 0.00 1.515 0.76 1.685 ;
+        RECT 0.00 1.56 0.76 1.84 ;
     END
   END VDD
   PIN VSS
@@ -42,8 +42,8 @@ MACRO TALL_CELL
     USE GROUND ;
     PORT
       LAYER metal1 ;
-        RECT 0.00 -0.225 0.76 -0.055 ;
-        RECT 0.00 2.715 0.76 2.885 ;
+        RECT 0.00 -0.20 0.76 0.08 ;
+        RECT 0.00 2.66 0.76 2.94 ;
     END
   END VSS
 END TALL_CELL
