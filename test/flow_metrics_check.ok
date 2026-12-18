@@ -1,0 +1,8 @@
+clean: pass
+intermediates moved: pass
+setup past its limit: DRT::worst_slack_max -0.30 <= -0.20
+antenna violation the limits accepted: DRT::ANT::errors   1 > 0 (sign-off invariant)
+hold violation the limits accepted: DRT::worst_slack_min -0.05 < 0 (sign-off invariant)
+max slew violated: DRT::max_slew_slack  -1% < 0 (sign-off invariant)
+named exception within its limit: pass
+named exception past its limit: DRT::ANT::errors   2 >   1
