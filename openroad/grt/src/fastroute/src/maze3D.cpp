@@ -1006,6 +1006,7 @@ int FastRouteCore::runMaze3DParallel(const std::vector<int>& active,
   std::vector<std::vector<PendingGraphUpdate>> thread_pending(workers);
   utl::ThreadPool pool(workers - 1);
   std::vector<utl::ThreadPoolFuture<void>> futures;
+  futures.reserve(workers - 1);
   int total_recovered = 0;
   last_maze3d_rollbacks_ = 0;
 
