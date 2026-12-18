@@ -248,16 +248,20 @@ sta::LibertyCell* MoveCandidate::resizedBufferCell(
 void MoveCandidate::resizeNewBuffer(sta::Pin* buffer_output,
                                     sta::LibertyCell* sited) const
 {
+  sta::dbNetwork* network = resizer_.dbNetwork();
+  sta::Instance* buffer = network->instance(buffer_output);
+  odb::dbInst* db_buffer = network->staToDb(buffer);
+  const odb::Point sited_at = db_buffer->getLocation();
   static_cast<void>(resizer_.resizeToTargetSlew(buffer_output));
   if (!resizer_.pnrAware()) {
     return;
   }
   // The estimate sited for may fall short of the load the buffer really sees.
-  sta::dbNetwork* network = resizer_.dbNetwork();
-  sta::Instance* buffer = network->instance(buffer_output);
-  if (network->staToDb(buffer)->getMaster()->getWidth()
+  if (db_buffer->getMaster()->getWidth()
       > network->staToDb(sited)->getWidth()) {
     resizer_.replaceCell(buffer, sited);
+    // Legalizing the wider cell may have pushed it off its site.
+    db_buffer->setLocation(sited_at.x(), sited_at.y());
   }
 }
 

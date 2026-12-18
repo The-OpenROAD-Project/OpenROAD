@@ -209,6 +209,7 @@ TESTS = [
     "repair_setup_pnr_aware_sizeup",
     "repair_setup_pnr_aware_sizeup_blocked",
     "repair_setup_pnr_aware_split",
+    "repair_setup_pnr_aware_split_macro",
     "repair_setup_pnr_aware_split_parallel_full",
     "repair_setup_pnr_aware_split_room",
     "repair_timing_pnr_aware_option",
