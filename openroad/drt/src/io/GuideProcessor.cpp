@@ -77,6 +77,27 @@ std::string getPinName(const frBlockObject* pin)
   }
   return static_cast<const frInstTerm*>(pin)->getName();
 }
+
+/**
+ * @brief Checks if the pin has access points on more than one of its ports.
+ * @note Assumes pin's typeId() is either frcBTerm or frcInstTerm
+ */
+bool hasMultiPortAccess(const frBlockObject* pin)
+{
+  if (pin->typeId() != frcInstTerm) {
+    return false;
+  }
+  const auto iterm = static_cast<const frInstTerm*>(pin);
+  const int pin_access_idx = iterm->getInst()->getPinAccessIdx();
+  int ports_with_aps = 0;
+  for (const auto& mpin : iterm->getTerm()->getPins()) {
+    if (mpin->hasPinAccess()
+        && mpin->getPinAccess(pin_access_idx)->getNumAccessPoints() > 0) {
+      ports_with_aps++;
+    }
+  }
+  return ports_with_aps > 1;
+}
 /**
  * Returns the preferred access point for required pin.
  *
@@ -1507,6 +1528,10 @@ GuidePathFinder::GuidePathFinder(
       pin_gcell_map_(pin_gcell_map),
       rects_(rects)
 {
+  multi_port_pins_.reserve(pins.size());
+  for (const frBlockObject* pin : pins) {
+    multi_port_pins_.push_back(hasMultiPortAccess(pin));
+  }
   buildNodeMap(rects, pin_gcell_map);
   constructAdjList();
   is_on_path_.resize(getNodeCount(), false);
@@ -1772,7 +1797,7 @@ void GuidePathFinder::constructAdjList()
           // one pin, one gcell
           auto guide_idx = std::min(idx1, idx2);
           auto pin_idx = std::max(idx1, idx2);
-          if (router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH || isForceFeedThrough()) {
+          if (isFeedThroughPin(pin_idx)) {
             adj_list_[pin_idx].push_back(guide_idx);
             adj_list_[guide_idx].push_back(pin_idx);
           } else {
@@ -1811,6 +1836,10 @@ GuidePathFinder::getInitSearchQueue()
     // push every visited node into pq
     for (int i = 0; i < getNodeCount(); i++) {
       if (is_on_path_[i]) {
+        if (isPinIdx(i) && multi_port_pins_[getTruePinIdx(i)]) {
+          // a path may end at the pin but not continue from it
+          continue;
+        }
         if (router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH && isPinIdx(i)) {
           // TODO: set cost to 0
           queue.push({i, prev_idx_[i], 2});
@@ -1824,6 +1853,12 @@ GuidePathFinder::getInitSearchQueue()
     }
   }
   return queue;
+}
+
+bool GuidePathFinder::isFeedThroughPin(const int idx) const
+{
+  return (router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH || isForceFeedThrough())
+         && !multi_port_pins_[getTruePinIdx(idx)];
 }
 
 bool GuidePathFinder::traverseGraph()

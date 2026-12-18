@@ -2360,7 +2360,8 @@ void FlexDRWorker::routeNet_setSrc(
     std::vector<FlexMazeIdx>& connComps,
     FlexMazeIdx& ccMazeIdx1,
     FlexMazeIdx& ccMazeIdx2,
-    odb::Point& centerPt)
+    odb::Point& centerPt,
+    drPin*& srcPin)
 {
   frMIdx xDim, yDim, zDim;
   gridGraph_.getDim(xDim, yDim, zDim);
@@ -2410,6 +2411,7 @@ void FlexDRWorker::routeNet_setSrc(
   }
 
   unConnPins.erase(currPin);
+  srcPin = currPin;
   // first pin selection algorithm ends here
   for (auto& ap : currPin->getAccessPatterns()) {
     mi = ap->getMazeIdx();
@@ -2503,8 +2505,22 @@ void FlexDRWorker::routeNet_postAstarUpdate(
     std::vector<FlexMazeIdx>& connComps,
     frOrderedIdSet<drPin*>& unConnPins,
     std::map<FlexMazeIdx, frOrderedIdSet<drPin*>>& mazeIdx2unConnPins,
-    bool isFirstConn)
+    bool isFirstConn,
+    drPin* srcPin)
 {
+  // The source pin's access points on ports other than the one the first
+  // path leaves from stop being sources.
+  if (isFirstConn && router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH && !path.empty()) {
+    const std::set<FlexMazeIdx> strong
+        = routeNet_strongApMazeIdx(srcPin, path.back());
+    std::erase_if(connComps, [&](const FlexMazeIdx& mi) {
+      if (strong.contains(mi)) {
+        return false;
+      }
+      gridGraph_.resetSrc(mi);
+      return true;
+    });
+  }
   // first point is dst
   std::set<FlexMazeIdx> localConnComps;
   if (!path.empty()) {
@@ -2515,6 +2531,10 @@ void FlexDRWorker::routeNet_postAstarUpdate(
     }
     for (auto pin : tmpPins) {
       unConnPins.erase(pin);
+      std::set<FlexMazeIdx> strong;
+      if (router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH) {
+        strong = routeNet_strongApMazeIdx(pin, mi);
+      }
       for (auto& ap : pin->getAccessPatterns()) {
         FlexMazeIdx mi = ap->getMazeIdx();
         auto it = mazeIdx2unConnPins.find(mi);
@@ -2530,7 +2550,7 @@ void FlexDRWorker::routeNet_postAstarUpdate(
           mazeIdx2unConnPins.erase(it);
           gridGraph_.resetDst(mi);
         }
-        if (router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH) {
+        if (router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH && strong.contains(mi)) {
           localConnComps.insert(mi);
           gridGraph_.setSrc(mi);
         }
@@ -2595,6 +2615,25 @@ void FlexDRWorker::routeNet_postAstarUpdate(
       }
     }
   }
+}
+
+std::set<FlexMazeIdx> FlexDRWorker::routeNet_strongApMazeIdx(
+    drPin* pin,
+    const FlexMazeIdx& mi)
+{
+  std::set<int> ports;
+  for (auto& ap : pin->getAccessPatterns()) {
+    if (ap->getMazeIdx() == mi) {
+      ports.insert(ap->getPortIdx());
+    }
+  }
+  std::set<FlexMazeIdx> strong;
+  for (auto& ap : pin->getAccessPatterns()) {
+    if (ports.contains(ap->getPortIdx())) {
+      strong.insert(ap->getMazeIdx());
+    }
+  }
+  return strong;
 }
 
 void FlexDRWorker::routeNet_postAstarWritePath(
@@ -3322,12 +3361,14 @@ bool FlexDRWorker::routeNet(drNet* net, std::vector<FlexMazeIdx>& paths)
   FlexMazeIdx ccMazeIdx1, ccMazeIdx2;  // connComps ll, ur flexmazeidx
   odb::Point centerPt;
   std::vector<FlexMazeIdx> connComps;
+  drPin* srcPin = nullptr;
   routeNet_setSrc(unConnPins,
                   mazeIdx2unConnPins,
                   connComps,
                   ccMazeIdx1,
                   ccMazeIdx2,
-                  centerPt);
+                  centerPt,
+                  srcPin);
 
   std::vector<FlexMazeIdx> path;  // astar must return with >= 1 idx
   bool isFirstConn = true;
@@ -3346,7 +3387,7 @@ bool FlexDRWorker::routeNet(drNet* net, std::vector<FlexMazeIdx>& paths)
                           mazeIdx2TaperBox,
                           route_with_jumpers)) {
       routeNet_postAstarUpdate(
-          path, connComps, unConnPins, mazeIdx2unConnPins, isFirstConn);
+          path, connComps, unConnPins, mazeIdx2unConnPins, isFirstConn, srcPin);
       routeNet_postAstarWritePath(
           net, path, realPinAPMazeIdx, mazeIdx2TaperBox, apMazeIdx);
       routeNet_postAstarPatchMinAreaVio(net, path, areaMap);

@@ -45,6 +45,7 @@ COMPULSORY_TESTS = [
     "top_level_term_no_tech_via",
     "via_above_grid",
     "via_access_layer",
+    "weak_port_feedthrough",
 ]
 
 PASSFAIL_TESTS = [

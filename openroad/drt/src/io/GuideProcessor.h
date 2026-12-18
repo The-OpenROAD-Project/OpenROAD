@@ -400,6 +400,17 @@ class GuidePathFinder
    */
   int getTruePinIdx(const int idx) const { return idx - guide_count_; }
   /**
+   * @brief Checks if a path may pass through the given pin node.
+   *
+   * A pin with access points on more than one of its ports is never passed
+   * through, even when feedthrough is forced: its ports are only weakly
+   * connected, so a path may end at it but not continue from it.
+   *
+   * @param idx The node index of the pin.
+   * @return True if paths may pass through the pin.
+   */
+  bool isFeedThroughPin(int idx) const;
+  /**
    * @brief Initializes the search queue with nodes for traversal.
    *
    * This function creates the initial priority queue for the graph traversal,
@@ -482,6 +493,8 @@ class GuidePathFinder
   std::vector<bool> is_on_path_;
   std::vector<int> prev_idx_;
   std::vector<frBlockObject*> pins_;
+  // per pin: has access points on more than one weakly connected port
+  std::vector<bool> multi_port_pins_;
   frBlockObjectMap<std::set<odb::Point3D>> pin_gcell_map_;
   std::vector<frRect> rects_;
 };
