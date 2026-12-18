@@ -202,6 +202,57 @@ describe('HierarchyBrowser module mode is unchanged', () => {
     });
 });
 
+// The Qt order, in one centered line: the arrow first, so it stays in the
+// depth's column whether or not the row has a checkbox.
+describe('HierarchyBrowser tree cell', () => {
+    const cellClasses = (row) => [...row.querySelector('td .hierarchy-cell')
+        .children].map(el => el.className);
+
+    it('puts the arrow before the checkbox, swatch and name', async () => {
+        const withLeaf = {
+            nodes: [
+                ...MODULE_TREE.nodes,
+                {
+                    id: 2, parent_id: 0, inst_name: 'Leaf instances',
+                    node_kind: LEAF_GROUP, insts: 5,
+                },
+            ],
+        };
+        const { browser } = makeBrowser(withLeaf);
+        await browser.update();
+        const rows = [...browser._table.querySelectorAll('tbody tr')];
+        const byName = (name) => rows.find(
+            r => r.querySelector('.hierarchy-name').textContent === name);
+
+        assert.deepEqual(cellClasses(byName('aes')), [
+            'hierarchy-arrow', 'hierarchy-module-cb',
+            'hierarchy-color-swatch', 'hierarchy-name cell-text',
+        ]);
+        assert.deepEqual(cellClasses(byName('Leaf instances')),
+                         ['hierarchy-arrow', 'hierarchy-name cell-text']);
+    });
+});
+
+describe('HierarchyBrowser empty table', () => {
+    // A load the tab started on its own must not ask for Update meanwhile.
+    it('says a load is under way, and asks for Update after a failure',
+       async () => {
+        const { browser } = makeBrowser(MODULE_TREE);
+        let fail;
+        browser._app.websocketManager.request =
+            () => new Promise((_, reject) => { fail = reject; });
+        const emptyText = () =>
+            browser._table.querySelector('tbody td').textContent;
+        assert.equal(emptyText(), 'Click "Update" to load hierarchy');
+
+        const loading = browser.update();
+        assert.equal(emptyText(), 'Loading hierarchy...');
+        fail(new Error('busy'));
+        await loading;
+        assert.equal(emptyText(), 'Click "Update" to load hierarchy');
+    });
+});
+
 describe('HierarchyBrowser columns', () => {
     it('keeps a dragged column width when the tree is loaded again', async () => {
         const { browser } = makeBrowser(NAME_GROUPED);

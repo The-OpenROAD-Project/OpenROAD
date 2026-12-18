@@ -212,9 +212,16 @@ export function buildChartCsv(kind, data) {
 }
 
 export class ChartsWidget {
-    constructor(app, redrawAllLayers) {
+    // `container` is the layout's; its 'show' loads the selected chart the
+    // first time the tab is on screen.
+    constructor(app, redrawAllLayers, container = null) {
         this._app = app;
         this._redrawAllLayers = redrawAllLayers;
+        // A histogram has been drawn; ensureLoaded() has nothing left to do.
+        this._loaded = false;
+        this._loading = false;
+        // The latest update() owns the Update button until it ends.
+        this._updateGeneration = 0;
         // Histogram kind: 'setup'|'hold' (endpoint slack), 'fanout', 'netlength'.
         this._currentTab = 'setup';
         this._histogramData = null;
@@ -234,6 +241,21 @@ export class ChartsWidget {
         this._activeDebugChart = -1;  // -1 = show the selected histogram
 
         this._build();
+        container?.on('show', () => this.ensureLoaded());
+        // Static mode has the data cached already, so it loads up front.
+        if (isStaticMode(this._app)) {
+            this.ensureLoaded();
+        }
+    }
+
+    // Load the selected chart once, after the socket opens (the layout shows
+    // its first tab before that).  A failed load is retried on the next show.
+    ensureLoaded() {
+        if (this._loaded || this._loading) return;
+        this._loading = true;
+        this._app.websocketManager.readyPromise
+            .then(() => this.update())
+            .finally(() => { this._loading = false; });
     }
 
     // ---- DOM construction ----
@@ -325,10 +347,6 @@ export class ChartsWidget {
         this._ctx = this._canvas.getContext('2d');
         this._rebuildSelect();
         this._bindEvents();
-
-        if (isStaticMode(this._app)) {
-            setTimeout(() => this.update(), 0);
-        }
     }
 
     _bindEvents() {
@@ -400,9 +418,12 @@ export class ChartsWidget {
     }
 
     async update() {
+        const generation = ++this._updateGeneration;
+        const stale = () => generation !== this._updateGeneration;
         this._updateBtn.disabled = true;
         this._updateBtn.textContent = 'Loading...';
         this._statusLabel.textContent = '';
+        this._syncView();
         try {
             // Surface any engine-provided line charts on-demand (not only
             // during the placement debugger pause).  The generic charts are
@@ -411,6 +432,10 @@ export class ChartsWidget {
                 if (this._currentTab === 'setup'
                     || this._currentTab === 'hold') {
                     await this._fetchFilters();
+                    // A newer update has the chart picked meanwhile.
+                    if (stale()) {
+                        return;
+                    }
                 }
                 await Promise.all(
                     [this._fetchHistogram(), this._fetchGenericCharts()]);
@@ -418,10 +443,16 @@ export class ChartsWidget {
                 await this._fetchGenericCharts();
             }
         } catch (err) {
-            this._statusLabel.textContent = 'Error: ' + err.message;
+            if (!stale()) {
+                this._statusLabel.textContent = 'Error: ' + err.message;
+            }
+        }
+        if (stale()) {
+            return;
         }
         this._updateBtn.disabled = false;
         this._updateBtn.textContent = 'Update';
+        this._syncView();
     }
 
     async _fetchFilters() {
@@ -494,6 +525,7 @@ export class ChartsWidget {
             if (stale()) {
                 return;
             }
+            this._loaded = true;
             this._histogramData = data;
             this._drawnHistogram = { tab: requestedTab, filters };
             this._syncView();
@@ -578,9 +610,15 @@ export class ChartsWidget {
             ctx.font = '14px ' + tc.fontSans;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            const msg = isStaticMode(this._app)
-                ? 'No histogram data available'
-                : 'Click "Update" to load histogram';
+            let msg = 'Click "Update" to load histogram';
+            if (isStaticMode(this._app)) {
+                msg = 'No histogram data available';
+            } else if (this._updateBtn.disabled) {
+                // A load is in flight, possibly the one started by a show.
+                msg = 'Loading histogram...';
+            } else if (this._loaded) {
+                msg = 'No histogram data available';
+            }
             ctx.fillText(msg, w / 2, h / 2);
             return;
         }

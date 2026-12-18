@@ -709,7 +709,7 @@ Qt GUI's "Unconstrained" checkbox in `TimingControlsDialog`.
       "required":  1.0,    "arrival": 1.5,
       "slack":    -0.5,    "skew":    0.0,
       "path_delay": 0.9,   "logic_depth": 4, "fanout": 12,
-      "start_pin":  "ff1/CK", "end_pin": "ff2/D",
+      "start_pin":  "ff1/Q",  "end_pin": "ff2/D",
       "data_nodes":    [{"pin": "...", "inst": "...", "fanout": 1, "rise": true,  "clk": false, "time": 0.0, "delay": 0.0, "slew": 0.0, "load": 0.0}, ...],
       "capture_nodes": [{...}]
     },

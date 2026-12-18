@@ -4,7 +4,9 @@
 import './setup-dom.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { TimingWidget, detailRows, fmtTime } from '../../src/timing-widget.js';
+import {
+    TimingWidget, detailRows, fmtTime, reportChecksFromStartToEnd,
+} from '../../src/timing-widget.js';
 import { beginSelection } from '../../src/ui-utils.js';
 
 // jsdom does not implement scrollIntoView; stub it so _selectPathRow runs.
@@ -921,5 +923,115 @@ describe('TimingWidget Expand clock', () => {
         assert.equal(pins()[3], 'r1/CLK');
         const clkRow = widget._detailTable.querySelectorAll('tbody tr')[3];
         assert.equal(clkRow.children[3].textContent, summaryTime);
+    });
+});
+
+// Qt's "From Start to End" path command, with the hold side asking for the
+// min path, which report_checks would otherwise report as setup.
+describe('reportChecksFromStartToEnd', () => {
+    const path = { start_pin: 'ff1/Q', end_pin: 'ff2/D' };
+
+    it('writes the Qt command for a setup path', () => {
+        assert.equal(reportChecksFromStartToEnd(path),
+                     'report_checks -from "ff1/Q" -to "ff2/D"');
+    });
+
+    it('asks for the min path on the hold side', () => {
+        assert.equal(reportChecksFromStartToEnd(path, { hold: true }),
+                     'report_checks -from "ff1/Q" -to "ff2/D" -path_delay min');
+    });
+
+    // Without it report_checks finds no path for an unconstrained one.
+    it('asks for unconstrained paths when the table lists them', () => {
+        assert.equal(
+            reportChecksFromStartToEnd(path,
+                                       { hold: true, unconstrained: true }),
+            'report_checks -from "ff1/Q" -to "ff2/D" -path_delay min'
+                + ' -unconstrained');
+    });
+
+    it('quotes names Tcl would substitute', () => {
+        assert.equal(
+            reportChecksFromStartToEnd(
+                { start_pin: 'r[0]/Q', end_pin: 'out$1' }),
+            'report_checks -from "r\\[0\\]/Q" -to "out\\$1"');
+    });
+});
+
+describe('TimingWidget path context menu', () => {
+    function setup(tab, reportOptions = {}) {
+        const app = createMockApp();
+        const menus = [];
+        const calls = [];
+        app.contextMenu = {
+            showItems(items, x, y) { menus.push({ items, x, y }); },
+        };
+        app.focusComponent = (type, opts) => calls.push(['focus', type, opts]);
+        app.setTclCommand = (text) => calls.push(['set', text]);
+        const widget = new TimingWidget(app, () => {});
+        const show = () => widget.showPaths(
+            tab, [makePath(-0.1, 'ff2/D', { start_pin: 'ff1/Q' })],
+            reportOptions);
+        const row = () => widget._pathTable.querySelector('tbody tr');
+        return { app, widget, show, row, menus, calls };
+    }
+
+    function rightClick(row) {
+        const e = new window.MouseEvent('contextmenu', {
+            bubbles: true, cancelable: true, clientX: 11, clientY: 22,
+        });
+        row.dispatchEvent(e);
+        return e;
+    }
+
+    it('writes From Start to End into the Tcl console', () => {
+        const { widget, show, row, menus, calls } = setup('setup');
+        show();
+        const e = rightClick(row());
+        assert.ok(e.defaultPrevented, 'the browser menu stays closed');
+        assert.equal(menus.length, 1);
+        assert.deepEqual(menus[0].items.map(i => i.label),
+                         ['From Start to End']);
+        assert.deepEqual([menus[0].x, menus[0].y], [11, 22]);
+
+        menus[0].items[0].action();
+        assert.deepEqual(calls, [
+            ['focus', 'TclConsole', { reveal: true }],
+            ['set', 'report_checks -from "ff1/Q" -to "ff2/D"'],
+        ]);
+        assert.equal(widget._selectedPathIndex, -1,
+                     'a right-click leaves the selection alone');
+    });
+
+    it('asks for the min path from the hold tab', () => {
+        const { show, row, menus, calls } = setup('hold');
+        show();
+        rightClick(row());
+        menus[0].items[0].action();
+        assert.deepEqual(calls[1], [
+            'set', 'report_checks -from "ff1/Q" -to "ff2/D" -path_delay min',
+        ]);
+    });
+
+    it('asks for unconstrained paths when the table was made with them',
+       () => {
+        const { show, row, menus, calls } =
+            setup('setup', { unconstrained: true });
+        show();
+        rightClick(row());
+        menus[0].items[0].action();
+        assert.deepEqual(calls[1], [
+            'set', 'report_checks -from "ff1/Q" -to "ff2/D" -unconstrained',
+        ]);
+    });
+
+    // A saved report has no Tcl console to write into.
+    it('has no menu in a saved report', () => {
+        const { app, show, row, menus } = setup('setup');
+        app.websocketManager.isStaticMode = true;
+        show();
+        const e = rightClick(row());
+        assert.equal(menus.length, 0);
+        assert.equal(e.defaultPrevented, false);
     });
 });
