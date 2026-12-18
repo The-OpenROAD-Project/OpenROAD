@@ -1,0 +1,63 @@
+VERSION 5.8 ;
+BUSBITCHARS "[]" ;
+DIVIDERCHAR "/" ;
+MACRO split_port_macro
+  CLASS BLOCK ;
+  ORIGIN 0 0 ;
+  SIZE 10 BY 10 ;
+  PIN VDD
+    DIRECTION INOUT ;
+    USE POWER ;
+    PORT
+      LAYER metal3 ;
+        RECT 0 2.0 3.0 3.6 ;
+        RECT 3.0 3.0 10 3.6 ;
+    END
+  END VDD
+  PIN VSS
+    DIRECTION INOUT ;
+    USE GROUND ;
+    PORT
+      LAYER metal3 ;
+        RECT 0 5.8 10 6.4 ;
+    END
+  END VSS
+  OBS
+    LAYER metal1 ;
+      RECT 0 0 10 10 ;
+    LAYER metal2 ;
+      RECT 0 0 10 10 ;
+  END
+END split_port_macro
+MACRO single_port_macro
+  CLASS BLOCK ;
+  ORIGIN 0 0 ;
+  SIZE 10 BY 10 ;
+  PIN VDD
+    DIRECTION INOUT ;
+    USE POWER ;
+    PORT
+      LAYER metal3 ;
+        RECT 3.0 3.0 10 3.6 ;
+    END
+    PORT
+      LAYER metal3 ;
+        RECT 7.0 7.7 10 8.1 ;
+    END
+  END VDD
+  PIN VSS
+    DIRECTION INOUT ;
+    USE GROUND ;
+    PORT
+      LAYER metal3 ;
+        RECT 0 5.8 10 6.4 ;
+    END
+  END VSS
+  OBS
+    LAYER metal1 ;
+      RECT 0 0 10 10 ;
+    LAYER metal2 ;
+      RECT 0 0 10 10 ;
+  END
+END single_port_macro
+END LIBRARY

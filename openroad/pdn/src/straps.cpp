@@ -2670,6 +2670,43 @@ void MacroEdgeConnectionStraps::connectUnreachedPins(
           }
         };
 
+  // The grids built before this one publish their straps as obstructions but
+  // not their vias, and a stacked via leaves metal on every layer between the
+  // two it connects.  A strap over another net's stack would short to it.
+  const auto crosses_other_via
+      = [&global_shapes](const MacroEdgeConnectionStraps& strap) {
+          for (const auto& [layer, shapes] : strap.getShapes()) {
+            for (const auto& shape : shapes) {
+              const odb::Rect& obs = shape->getObstruction();
+              for (const auto& [other_layer, others] : global_shapes) {
+                for (auto it = others.qbegin(bgi::intersects(obs));
+                     it != others.qend();
+                     it++) {
+                  for (const ViaPtr& via : (*it)->getVias()) {
+                    if (via->getNet() != shape->getNet()
+                        && via->containsIntermediateLayer(layer)
+                        && via->getArea().overlaps(obs)) {
+                      debugPrint(strap.getLogger(),
+                                 utl::PDN,
+                                 "MacroEdge",
+                                 2,
+                                 "{} cannot reach {} across the {} via at {}",
+                                 strap.getName(),
+                                 strap.target_->getReportText(),
+                                 via->getDisplayText(),
+                                 Shape::getRectText(
+                                     via->getArea(),
+                                     strap.getBlock()->getDbUnitsPerMicron()));
+                      return true;
+                    }
+                  }
+                }
+              }
+            }
+          }
+          return false;
+        };
+
   // The macro's own metal, built once for every pin of it.
   // getDetailedInstanceObstructions attributes the metal coincident with a pin
   // to that pin's net, so a pin being grown does not block itself.
@@ -2839,10 +2876,12 @@ void MacroEdgeConnectionStraps::connectUnreachedPins(
         // are the ones that matter and they are passed through.
         Shape::ShapeTreeMap built;
         strap_ptr->make(built, obstructions);
-        if (!strap_ptr->isConnected()) {
+        if (!strap_ptr->isConnected() || crosses_other_via(*strap_ptr)) {
           // Nothing survived.  Where the pin is out at both ends there is a
           // second candidate to fall back on; otherwise this pin has no way
-          // out and is left alone.
+          // out and is left alone.  A strap that would short to another net's
+          // via is withdrawn the same way.
+          strap_ptr->removeObstructions(obstructions);
           grid->removeStrap(strap_ptr);
           continue;
         }
