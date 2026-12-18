@@ -1866,9 +1866,11 @@ void GuidePathFinder::constructAdjList()
             const auto& port_gcells = pin_port_gcells_[true_pin_idx];
             const auto ports_it = port_gcells.find(pt);
             if (ports_it != port_gcells.end()) {
-              port_touches[true_pin_idx].push_back({.guide_idx = guide_idx,
-                                                    .gcell = pt,
-                                                    .ports = ports_it->second});
+              port_touches[true_pin_idx].push_back({
+                  .guide_idx = guide_idx,
+                  .gcell = pt,
+                  .ports = ports_it->second,
+              });
             }
           }
           if (isFeedThroughPin(pin_idx)) {
@@ -1916,14 +1918,16 @@ void GuidePathFinder::addStrongPortEdges(
         }
         adj_list_[touch1.guide_idx].push_back(touch2.guide_idx);
         adj_list_[touch2.guide_idx].push_back(touch1.guide_idx);
-        strong_port_edges_[{touch1.guide_idx, touch2.guide_idx}].push_back(
-            {.pin_idx = pin_idx,
-             .from_gcell = touch1.gcell,
-             .to_gcell = touch2.gcell});
-        strong_port_edges_[{touch2.guide_idx, touch1.guide_idx}].push_back(
-            {.pin_idx = pin_idx,
-             .from_gcell = touch2.gcell,
-             .to_gcell = touch1.gcell});
+        strong_port_edges_[{touch1.guide_idx, touch2.guide_idx}].push_back({
+            .pin_idx = pin_idx,
+            .from_gcell = touch1.gcell,
+            .to_gcell = touch2.gcell,
+        });
+        strong_port_edges_[{touch2.guide_idx, touch1.guide_idx}].push_back({
+            .pin_idx = pin_idx,
+            .from_gcell = touch2.gcell,
+            .to_gcell = touch1.gcell,
+        });
       }
     }
   }
