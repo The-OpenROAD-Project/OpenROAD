@@ -925,8 +925,6 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
   }
 
   // Reroute one net at a time against all others, committing each in turn.
-  GridGraphView<CostT> wire_cost_view;
-  grid_graph_->extractWireCostView(wire_cost_view);
   // Debug verify_view: compare the updated view with a full extraction.
   const bool verify_view = logger_->debugCheck(GRT, "verify_view", 1);
   GridGraphView<CostT> full_view;
@@ -959,7 +957,8 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     GRNet::SavedRoute old_route = net->saveRoute();
     // Overflow change of the transaction, measured on the touched edges.
     double delta = grid_graph_->removeTreeUsageWithDelta(*net);
-    grid_graph_->updateWireCostView(wire_cost_view, *net);
+    const GridGraphView<CostT>& wire_cost_view
+        = grid_graph_->defaultWireCostView();
     // Checked where the maze reads the view, after every refresh so far.
     if (verify_view) {
       grid_graph_->extractWireCostView(full_view);
@@ -1015,7 +1014,6 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     }
     if (!keep) {
       grid_graph_->removeTreeUsage(*net);
-      grid_graph_->updateWireCostView(wire_cost_view, *net);
       net->restoreRoute(std::move(old_route));
       grid_graph_->addTreeUsage(*net);
       rejected++;
@@ -1024,7 +1022,6 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
       accepted.push_back(net_index);
       markReliefIndexDirty(net_index);
     }
-    grid_graph_->updateWireCostView(wire_cost_view, *net);
     grid.step();
   }
   debugPrint(logger_,
