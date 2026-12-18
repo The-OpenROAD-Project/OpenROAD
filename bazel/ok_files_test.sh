@@ -17,7 +17,9 @@ WORKSPACE="$(dirname "$(readlink MODULE.bazel)")"
 cd "$WORKSPACE"
 
 list="$(mktemp "${TEST_TMPDIR:-/tmp}/ok-files.XXXXXX")"
-trap 'rm -f "$list"' EXIT
+matched="$(mktemp "${TEST_TMPDIR:-/tmp}/ok-files-matched.XXXXXX")"
+rm -f "$matched"
+trap 'rm -f "$list" "$matched"' EXIT
 
 "${GIT_LS_FILES}" "${GIT}" -z -- '*.ok' > "$list"
 if [ ! -s "$list" ]; then
@@ -27,16 +29,23 @@ fi
 
 # Run grep in batches via xargs; invert exit 0/1 so matches fail and errors propagate.
 if ! xargs -0 bash -c '
+    matched="$1"
+    shift
     rc=0
-    grep -n -- "Differences found " "$@" || rc=$?
+    grep -Hn -- "Differences found " "$@" || rc=$?
     if [ "$rc" -eq 0 ]; then
+        : > "$matched"
         exit 1
     fi
     if [ "$rc" -eq 1 ]; then
         exit 0
     fi
     exit "$rc"
-' _ < "$list"; then
-    echo "Found 'Differences found ' in one or more tracked .ok files." >&2
+' _ "$matched" < "$list"; then
+    if [ -e "$matched" ]; then
+        echo "Found '\''Differences found '\'' in one or more tracked .ok files." >&2
+    else
+        echo "Failed while scanning tracked .ok files." >&2
+    fi
     exit 1
 fi

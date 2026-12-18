@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, The OpenROAD Authors
 
-"""Verify committed ODB sources match //openroad/odb/src/codeGenerator:gen."""
+"""Verify committed ODB sources match ODBGenerator output."""
 
 from __future__ import annotations
 
@@ -17,16 +17,23 @@ from pathlib import Path
 
 from gen import ODBGenerator, make_environment
 
-CODEGEN_DIR = Path(__file__).resolve().parent
+# Keep the runfiles path without resolving symlinks so local runs read only
+# declared Bazel data dependencies, matching Linux RBE execution.
+CODEGEN_DIR = Path(os.path.abspath(__file__)).parent
 ODB_DIR = CODEGEN_DIR.parent.parent
 REPO_ROOT = ODB_DIR.parent.parent
 
 
-def _resolve_clang_format(arg: str) -> str:
-    path = Path(arg)
-    if path.is_absolute():
-        return str(path)
-    return str(path.resolve())
+def _copy_dir_writable(src_dir: Path, dst_dir: Path) -> None:
+    """Copy regular files from src_dir into a writable dst_dir tree."""
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for entry in src_dir.iterdir():
+        target = dst_dir / entry.name
+        if entry.is_dir():
+            _copy_dir_writable(entry, target)
+        elif entry.is_file():
+            # Use copyfile so read-only Buildbarn CAS inputs stay writable.
+            shutil.copyfile(entry, target)
 
 
 class OdbGeneratedTest(unittest.TestCase):
@@ -46,15 +53,15 @@ class OdbGeneratedTest(unittest.TestCase):
             dir=os.environ.get("TEST_TMPDIR"),
         ) as tmp:
             tmp_root = Path(tmp)
-            shutil.copy2(clang_format_cfg, tmp_root / ".clang-format")
+            shutil.copyfile(clang_format_cfg, tmp_root / ".clang-format")
 
             tmp_odb = tmp_root / "openroad" / "odb"
             tmp_include = tmp_odb / "include" / "odb"
             tmp_src = tmp_odb / "src" / "db"
             tmp_codegen = tmp_odb / "src" / "codeGenerator"
 
-            shutil.copytree(orig_include, tmp_include)
-            shutil.copytree(orig_src, tmp_src)
+            _copy_dir_writable(orig_include, tmp_include)
+            _copy_dir_writable(orig_src, tmp_src)
             (tmp_codegen / "generated").mkdir(parents=True)
 
             # Match gen.py: load_schema resolves classes_dir relative to
@@ -89,10 +96,17 @@ class OdbGeneratedTest(unittest.TestCase):
                 for name in sorted(gen_names - orig_names):
                     diffs.append(f"Missing committed generated file: {rel_dir}/{name}")
 
+                for name in sorted(orig_names - gen_names):
+                    diffs.append(
+                        f"File removed during ODB generation: {rel_dir}/{name}"
+                    )
+
                 for name in sorted(orig_names & gen_names):
-                    orig_text = (orig_dir / name).read_text(encoding="utf-8")
-                    gen_text = (gen_dir / name).read_text(encoding="utf-8")
-                    if orig_text != gen_text:
+                    orig_bytes = (orig_dir / name).read_bytes()
+                    gen_bytes = (gen_dir / name).read_bytes()
+                    if orig_bytes != gen_bytes:
+                        orig_text = orig_bytes.decode("utf-8", errors="replace")
+                        gen_text = gen_bytes.decode("utf-8", errors="replace")
                         diff_lines = list(
                             difflib.unified_diff(
                                 orig_text.splitlines(keepends=True),
@@ -101,7 +115,13 @@ class OdbGeneratedTest(unittest.TestCase):
                                 tofile=f"b/{rel_dir}/{name}",
                             )
                         )
-                        diffs.append("".join(diff_lines))
+                        if diff_lines:
+                            diffs.append("".join(diff_lines))
+                        else:
+                            diffs.append(
+                                f"Byte-level difference (e.g. line endings): "
+                                f"{rel_dir}/{name}"
+                            )
 
             if diffs:
                 self.fail(
@@ -115,7 +135,7 @@ if __name__ == "__main__":
     remaining = [sys.argv[0]]
     for arg in sys.argv[1:]:
         if arg.startswith("--clang-format="):
-            OdbGeneratedTest.clang_format = _resolve_clang_format(arg.split("=", 1)[1])
+            OdbGeneratedTest.clang_format = os.path.abspath(arg.split("=", 1)[1])
         else:
             remaining.append(arg)
     unittest.main(argv=remaining)

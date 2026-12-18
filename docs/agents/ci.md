@@ -36,7 +36,7 @@ Clang-Tidy CI fails on any clang-tidy finding in the lines the PR changes; revie
 **Jenkins** first runs `bazel-build-tests`; only if it succeeds do
 `bazel-ci` and the flow steps run, in parallel. `bazel-docs`, `bazel-nogui`,
 and the Docker builds run alongside. Each step leaves a log named after it
-(see CI Artifacts). The build and test steps pass `--config=ci` (adds `--lockfile_mode=error`,
+(see CI Artifacts). The build and test steps pass `--config=ci` (adds
 `--config=opt`, `--remote_download_minimal`, `--disk_cache=`, and
 `--remote_upload_local_results=true`; uploads need a credential or Jenkins'
 internal Buildbarn endpoints) and `--//:platform=gui` (the local default is

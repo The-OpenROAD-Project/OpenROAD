@@ -928,8 +928,6 @@ sh_binary(
     visibility = ["//visibility:public"],
 )
 
-# --- Umbrella targets ------------------------------------------------------
-
 # --- .ok file difference-marker check -------------------------------------
 
 # buildifier: disable=native-sh-test
@@ -951,6 +949,8 @@ sh_test(
     ],
     visibility = ["//visibility:public"],
 )
+
+# --- Umbrella targets ------------------------------------------------------
 
 test_suite(
     name = "lint_test",

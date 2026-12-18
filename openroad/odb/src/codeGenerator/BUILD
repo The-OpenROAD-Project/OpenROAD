@@ -3,19 +3,21 @@
 
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 
+_GEN_SRCS = [
+    "field_types.py",
+    "gen.py",
+    "helper.py",
+    "parser.py",
+    "schema_models.py",
+]
+
 # Regenerate the ODB sources in the source tree:
 #   bazelisk run //openroad/odb/src/codeGenerator:gen
 # It reads the schema and templates from the source tree, and formats the
 # output with the clang-format that //:fmt_cc_test uses.
 py_binary(
     name = "gen",
-    srcs = [
-        "field_types.py",
-        "gen.py",
-        "helper.py",
-        "parser.py",
-        "schema_models.py",
-    ],
+    srcs = _GEN_SRCS,
     args = ["--clang-format=$(rootpath //bazel:clang-format)"],
     data = ["//bazel:clang-format"],
     imports = ["."],
@@ -24,14 +26,8 @@ py_binary(
 
 py_test(
     name = "odb_generated_test",
-    srcs = [
-        "field_types.py",
-        "gen.py",
-        "helper.py",
-        "odb_generated_test.py",
-        "parser.py",
-        "schema_models.py",
-    ],
+    size = "small",
+    srcs = _GEN_SRCS + ["odb_generated_test.py"],
     args = ["--clang-format=$(rootpath //bazel:clang-format)"],
     data = [
         "schema.json",

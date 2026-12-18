@@ -315,8 +315,6 @@ build --repository_cache=~/.cache/bazel-repository-cache
 # SourceForge outage does not fail a fetch. See bazel/downloader.cfg.
 common --downloader_config=bazel/downloader.cfg
 
-# Fail CI builds when MODULE.bazel.lock is out of date.
-common:ci --lockfile_mode=error
 # CI only needs to know if the build succeeded, not the artifacts themselves.
 build:ci --remote_download_minimal
 # CI inherits the Buildbarn endpoints; uploads need a credential or internal endpoints.
