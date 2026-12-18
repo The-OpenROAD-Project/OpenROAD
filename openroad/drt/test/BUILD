@@ -231,6 +231,7 @@ cc_test(
     ],
     deps = [
         "//openroad/drt:base_types",
+        "//openroad/drt:db",
         "//openroad/drt:drt_impl",
         "//openroad/odb/src/db",
         "//openroad/utl",
