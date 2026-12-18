@@ -78,6 +78,7 @@ TESTS = [
     "rebuffer_size_driver_side_load_retime",
     "rebuffer_pnr_aware_grt",
     "rebuffer_pnr_aware_region",
+    "rebuffer_pnr_aware_top_sliver",
     "recover_power_verbose",
     "remove_buffers_hier1",
     "remove_buffers1",

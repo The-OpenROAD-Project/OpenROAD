@@ -20,7 +20,7 @@ proc starve_bands { band_um layers { adjustment 0.9 } } {
 
   set block [ord::get_db_block]
   set core [$block getCoreArea]
-  set dbu [$block getDefUnits]
+  set dbu [$block getDbUnitsPerMicron]
   set band [expr { $band_um * $dbu }]
 
   set index 0
@@ -124,7 +124,7 @@ proc report_core_congestion { } {
 # whether it is on a row origin and the site grid.
 proc report_insertions { before } {
   set block [ord::get_db_block]
-  set dbu [$block getDefUnits]
+  set dbu [$block getDbUnitsPerMicron]
   set site_width [[[lindex [$block getRows] 0] getSite] getWidth]
   set row_origins {}
   foreach row [$block getRows] {
@@ -305,7 +305,7 @@ proc snapshot_masters { } {
 # its GCell. An upsized instance must not have moved.
 proc report_resizes { masters } {
   set block [ord::get_db_block]
-  set dbu [$block getDefUnits]
+  set dbu [$block getDbUnitsPerMicron]
   set resized 0
   set moved 0
   foreach name [lsort -dictionary [dict keys $masters]] {
@@ -338,7 +338,7 @@ proc report_resizes { masters } {
 # that a GCell has room, not that the exact footprint is free.
 proc report_insertion_legality { before } {
   set block [ord::get_db_block]
-  set dbu [$block getDefUnits]
+  set dbu [$block getDbUnitsPerMicron]
   set site_width [[[lindex [$block getRows] 0] getSite] getWidth]
   set row_origins {}
   foreach row [$block getRows] {

@@ -778,9 +778,7 @@ std::optional<BufferSiteFinder::Candidate> BufferSiteFinder::emptiestGCell(
     // A cell snaps to a row origin and a site, so a sliver of the GCell
     // between two rows or two sites holds none and would put it in the
     // neighbor.
-    if (!is_home
-        && !holds(candidate.region,
-                  alignIn(candidate.region, desired, master))) {
+    if (!holds(candidate.region, alignIn(candidate.region, desired, master))) {
       continue;
     }
     if (!best || better(candidate, *best)) {

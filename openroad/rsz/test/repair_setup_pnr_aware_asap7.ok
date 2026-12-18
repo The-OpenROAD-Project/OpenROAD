@@ -25,7 +25,7 @@ worst slack max -171.56
 [INFO RSZ-0045] Inserted 1 buffers, 1 to split loads.
 [WARNING RSZ-0062] Unable to repair all setup violations.
 worst slack max -114.67
-split                        BUFx2_ASAP7_75t_R        at  25.488  14.040  overlaps dpath.a_reg.out\[14\]$_DFFE_PP_
+split                        BUFx2_ASAP7_75t_R        at   6.372   3.510  overlaps dpath.a_reg.out\[14\]$_DFFE_PP_
 added 1 cells: 0 off a row origin, 0 off the site grid, 1 overlapping an existing cell, 0 sharing an origin with another new cell
   split         1 cells, 1 not in empty space
 [INFO DPL-0006] Core area: 43.39 um^2
