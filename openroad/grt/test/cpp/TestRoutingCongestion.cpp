@@ -741,5 +741,112 @@ TEST_F(RoutingCongestionCugrTest,
   }
 }
 
+TEST_F(RoutingCongestionCugrTest, ParallelCongestedNetScanMatchesSerial)
+{
+  grt_.setAdjustment(0.95f);
+
+  grt_.setNumThreads(1);
+  runGlobalRoute();
+  const auto serial_routes = grt_.getRoutes();
+  const std::vector<RoutingCongestion::GCell> serial_map = coreMap();
+  ASSERT_NE(block_->findMarkerCategory("Global route"), nullptr);
+
+  grt_.setNumThreads(4);
+  runGlobalRoute();
+  const auto parallel_routes = grt_.getRoutes();
+  const std::vector<RoutingCongestion::GCell> parallel_map = coreMap();
+
+  EXPECT_EQ(serial_routes, parallel_routes);
+  ASSERT_EQ(serial_map.size(), parallel_map.size());
+  for (size_t i = 0; i < serial_map.size(); i++) {
+    EXPECT_FLOAT_EQ(serial_map[i].congestion, parallel_map[i].congestion)
+        << "gcell " << i;
+  }
+}
+
+TEST_F(RoutingCongestionCugrTest, LazyRrrLogisticCacheMatchesDirectEvaluation)
+{
+  logger_.setDebugLevel(utl::GRT, "verify_view", 1);
+  logger_.setDebugLevel(utl::GRT, "verify_demand", 1);
+  logger_.setDebugLevel(utl::GRT, "verify_logistic", 1);
+
+  grt_.setAdjustment(0.95f);
+  grt_.setCongestionIterations(6);
+  grt_.setVerbose(true);
+
+  int verify_view_lines = 0;
+  int verify_demand_lines = 0;
+  int verify_logistic_lines = 0;
+  int cached_rrr_checks = 0;
+  int extra_iters = 0;
+  auto check_log = [&](const std::string& log) {
+    std::istringstream stream(log);
+    std::string line;
+    while (std::getline(stream, line)) {
+      if (line.find("Start extra iteration") != std::string::npos) {
+        extra_iters++;
+      } else if (line.find("[DEBUG GRT-verify_view]") != std::string::npos) {
+        verify_view_lines++;
+        EXPECT_NE(line.find("0 view cells differ from a full extraction "
+                            "(max drift 0)."),
+                  std::string::npos)
+            << line;
+      } else if (line.find("[DEBUG GRT-verify_demand]") != std::string::npos) {
+        verify_demand_lines++;
+        EXPECT_EQ(line,
+                  "[DEBUG GRT-verify_demand] demand round-trip [incremental]: "
+                  "max_diff=0 mismatched_edges=0 max_residual_base=0 "
+                  "leaked_edges=0");
+      } else if (line.find("[DEBUG GRT-verify_logistic]")
+                 != std::string::npos) {
+        verify_logistic_lines++;
+        EXPECT_NE(line.find("default_mismatches=0"), std::string::npos) << line;
+        EXPECT_NE(line.find("rrr_mismatches=0"), std::string::npos) << line;
+        if (line.find("mult=1 ") == std::string::npos
+            && line.find("cached=0 ") == std::string::npos) {
+          cached_rrr_checks++;
+        }
+      }
+    }
+  };
+
+  logger_.redirectStringBegin();
+  runGlobalRoute();
+  check_log(logger_.redirectStringEnd());
+
+  EXPECT_GE(extra_iters, 2);
+  EXPECT_GT(verify_view_lines, 0);
+  EXPECT_GT(verify_logistic_lines, 0);
+  EXPECT_GE(cached_rrr_checks, 2);
+
+  odb::dbInst* inst = mostConnectedInst();
+  ASSERT_NE(inst, nullptr);
+  const odb::Point dest = controlRegion().center();
+  const int prev_cached = cached_rrr_checks;
+  logger_.redirectStringBegin();
+  {
+    IncrementalGRoute incr(&grt_, block_);
+    inst->setLocation(dest.x(), dest.y());
+    incr.updateRoutes(/*save_guides=*/false);
+  }
+  {
+    IncrementalGRoute incr(&grt_, block_);
+    EXPECT_GT(pileQuadrantOntoAPoint(), 0);
+    incr.updateRoutes(/*save_guides=*/false);
+  }
+  check_log(logger_.redirectStringEnd());
+  EXPECT_GE(verify_demand_lines, 2);
+  EXPECT_GT(cached_rrr_checks, prev_cached);
+
+  const std::vector<RoutingCongestion::GCell> patched = coreMap();
+  congestion_->invalidate();
+  const std::vector<RoutingCongestion::GCell> rebuilt = coreMap();
+  ASSERT_EQ(patched.size(), rebuilt.size());
+  for (size_t i = 0; i < patched.size(); i++) {
+    EXPECT_FLOAT_EQ(patched[i].congestion, rebuilt[i].congestion)
+        << "gcell " << i;
+  }
+}
+
 }  // namespace
 }  // namespace grt
