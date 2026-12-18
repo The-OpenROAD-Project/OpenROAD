@@ -1,6 +1,9 @@
 // replace_hier_module on modules with child module instances.
 // outer (Outer) holds mid (Mid), which holds inner (Inner).
 // outer2 (OuterB) holds ft (Feed), a feedthrough, and sub (Sub).
+// OuterC is instantiated nowhere: it is linked into a child block as an
+// alternative, as arithmetic modules are, with its child c (CChild).  Both
+// OuterC and CChild have a net named w.
 module top (clk);
  input clk;
 
@@ -60,4 +63,21 @@ module Sub (A, Z);
  wire w;
  INV_X1 s1 (.A(A), .ZN(w));
  INV_X2 s2 (.A(w), .ZN(Z));
+endmodule
+
+(* implements_operator = "OuterC" *)
+module OuterC (A, Z);
+ input A;
+ output Z;
+ wire w;
+ INV_X1 c0 (.A(A), .ZN(w));
+ CChild c (.A(w), .Z(Z));
+endmodule
+
+module CChild (A, Z);
+ input A;
+ output Z;
+ wire w;
+ BUF_X1 c1 (.A(A), .Z(w));
+ INV_X1 c2 (.A(w), .ZN(Z));
 endmodule

@@ -210,7 +210,6 @@ COMPULSORY_TESTS = [
     "replace_hier_mod4",
     "replace_hier_mod5",
     "replace_hier_mod6",
-    "replace_hier_mod7",
     "replace_hier_mod_report_checks",
     "rounding",
     "row_no_step",
@@ -425,9 +424,6 @@ filegroup(
             ],
             "replace_hier_mod4": [
                 "gcd_abstract_lef.lefok",
-            ],
-            "replace_hier_mod7": [
-                "replace_hier_mod7_alt.v",
             ],
             "write_cdl": [
                 "write_cdl_escaped.cdl",

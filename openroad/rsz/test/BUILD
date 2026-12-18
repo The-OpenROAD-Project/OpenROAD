@@ -292,7 +292,6 @@ TESTS = [
     "replace_arith_modules1",
     "replace_arith_modules2",
     "replace_arith_modules3",
-    "replace_arith_modules_nested",
     "report_buffers_asap7",
     "report_buffers_asap7_augmented",
     "report_buffers_gf180",
@@ -631,6 +630,26 @@ cc_test(
     ] + glob(["cpp/TestBufferRemoval3*.v"]),
     deps = [
         "//openroad/dbSta",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestSwapArithNested",
+    srcs = ["cpp/TestSwapArithNested.cc"],
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "cpp/TestSwapArithNested.v",
+    ],
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",

@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, The OpenROAD Authors
+
+#include "ReplaceHierFixture.h"
+#include "gtest/gtest.h"
+#include "odb/db.h"
+
+namespace odb {
+namespace {
+
+using ReplaceHierModule = ReplaceHierFixture;
+
+// The new module's child module instances are copied, the old module's are
+// deleted, and a port reaching a cell only through a child's feedthrough is
+// connected.  Timing is up to date across the swap.
+TEST_F(ReplaceHierModule, CopiesChildModuleInstances)
+{
+  load("replace_hier_children.v");
+  ASSERT_GT(slack("r2/D"), 0);
+
+  dbModInst* outer = block_->findModInst("outer");
+  ASSERT_NE(outer->swapMaster(block_->findModule("OuterB")), nullptr);
+
+  EXPECT_EQ(block_->findModInst("outer/mid"), nullptr);
+  EXPECT_FALSE(ownsModule("Mid"));
+  EXPECT_FALSE(ownsModule("Inner"));
+  EXPECT_EQ(block_->findInst("outer/b1"), nullptr);
+  EXPECT_NE(block_->findModInst("outer/ft"), nullptr);
+  EXPECT_NE(block_->findModInst("outer/sub"), nullptr);
+
+  EXPECT_EQ(netOf("outer/b2/A"), "r1q");
+  EXPECT_EQ(netOf("outer/b2/Z"), "outer/x");
+  EXPECT_EQ(netOf("outer/sub/s1/A"), "outer/x");
+  EXPECT_EQ(netOf("outer/sub/s1/ZN"), "outer/sub/w");
+  EXPECT_EQ(netOf("outer/sub/s2/ZN"), "oz");
+
+  // outer is now a copy of outer2.
+  EXPECT_FLOAT_EQ(slack("r2/D"), slack("r3/D"));
+}
+
+// An alternative linked into a child block, with a child of its own, is
+// copied with net names relative to it: its w and its child's w stay apart.
+TEST_F(ReplaceHierModule, CopiesAlternativeWithChildren)
+{
+  load("replace_hier_children.v");
+  dbModule* outer_c = block_->findModule("OuterC");
+  ASSERT_NE(outer_c, nullptr);
+  ASSERT_NE(outer_c->getOwner(), block_);
+
+  dbModInst* outer2 = block_->findModInst("outer2");
+  ASSERT_NE(outer2->swapMaster(outer_c), nullptr);
+
+  EXPECT_FALSE(ownsModule("Feed"));
+  EXPECT_FALSE(ownsModule("Sub"));
+  EXPECT_NE(block_->findModInst("outer2/c"), nullptr);
+
+  EXPECT_EQ(netOf("outer2/c0/A"), "r1q");
+  EXPECT_EQ(netOf("outer2/c0/ZN"), "outer2/w");
+  EXPECT_EQ(netOf("outer2/c/c1/A"), "outer2/w");
+  EXPECT_EQ(netOf("outer2/c/c1/Z"), "outer2/c/w");
+  EXPECT_EQ(netOf("outer2/c/c2/A"), "outer2/c/w");
+  EXPECT_EQ(netOf("outer2/c/c2/ZN"), "o2z");
+  EXPECT_GT(slack("r3/D"), 0);
+}
+
+}  // namespace
+}  // namespace odb
