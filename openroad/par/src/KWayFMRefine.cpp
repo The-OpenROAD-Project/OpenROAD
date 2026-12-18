@@ -57,7 +57,7 @@ float KWayFMRefine::Pass(
     // the maxinum size of each bucket is hgraph->GetNumVertices()
     auto bucket = std::make_shared<PriorityQueue>(
         hgraph->GetNumVertices(), total_corking_passes_, hgraph);
-    buckets.push_back(bucket);
+    buckets.push_back(std::move(bucket));
   }
   // identify all the boundary vertices
   // fixed vertices will not be identified as boundary vertices
@@ -245,7 +245,7 @@ std::shared_ptr<VertexGain> KWayFMRefine::PickMoveKWay(
                                    upper_block_balance,
                                    lower_block_balance)) {
       to_pid = i;
-      candidate = ele;
+      candidate = std::move(ele);
     }
     // record part for solving corking effect
     if (gain > best_gain) {

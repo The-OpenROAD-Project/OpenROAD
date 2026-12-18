@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2023-2025, The OpenROAD Authors
 
-#include <unistd.h>
-
 #include <memory>
 #include <vector>
 
@@ -13,9 +11,10 @@
 #include "odb/dbWireGraph.h"
 #include "odb/lefin.h"
 #include "tst/fixture.h"
-#include "utl/Logger.h"
 
 namespace odb {
+namespace {
+
 class OdbMultiPatternedTest : public tst::Fixture
 {
  protected:
@@ -98,8 +97,9 @@ TEST_F(OdbMultiPatternedTest, CanColorColoredLayer)
   EXPECT_EQ(decoder.next(), dbWireDecoder::OpCode::POINT);
   EXPECT_FALSE(decoder.getColor().has_value());
   EXPECT_EQ(decoder.next(), dbWireDecoder::OpCode::POINT);
-  EXPECT_TRUE(decoder.getColor().has_value());
-  EXPECT_EQ(decoder.getColor().value(), /*mask_color=*/1);
+  const auto color = decoder.getColor();
+  ASSERT_TRUE(color.has_value());
+  EXPECT_EQ(*color, /*mask_color=*/1);
 }
 
 TEST_F(OdbMultiPatternedTest, WireColorIsClearedOnNewPath)
@@ -141,15 +141,17 @@ TEST_F(OdbMultiPatternedTest, WireColorIsClearedOnNewPath)
   EXPECT_EQ(decoder.next(), dbWireDecoder::OpCode::POINT);
   EXPECT_FALSE(decoder.getColor().has_value());
   EXPECT_EQ(decoder.next(), dbWireDecoder::OpCode::POINT);
-  EXPECT_TRUE(decoder.getColor().has_value());
-  EXPECT_EQ(decoder.getColor().value(), /*mask_color=*/1);
+  const auto color1 = decoder.getColor();
+  ASSERT_TRUE(color1.has_value());
+  EXPECT_EQ(*color1, /*mask_color=*/1);
   EXPECT_EQ(decoder.next(), dbWireDecoder::OpCode::TECH_VIA);
   EXPECT_EQ(decoder.next(), dbWireDecoder::OpCode::JUNCTION);
   EXPECT_EQ(decoder.next(), dbWireDecoder::OpCode::POINT);
   EXPECT_FALSE(decoder.getColor().has_value());
   EXPECT_EQ(decoder.next(), dbWireDecoder::OpCode::POINT);
-  EXPECT_TRUE(decoder.getColor().has_value());
-  EXPECT_EQ(decoder.getColor().value(), /*mask_color=*/2);
+  const auto color2 = decoder.getColor();
+  ASSERT_TRUE(color2.has_value());
+  EXPECT_EQ(*color2, /*mask_color=*/2);
 }
 
 TEST_F(OdbMultiPatternedTest, WireColorClearedOnNextPoint)
@@ -175,8 +177,9 @@ TEST_F(OdbMultiPatternedTest, WireColorClearedOnNextPoint)
   EXPECT_EQ(decoder.next(), dbWireDecoder::OpCode::POINT);
   EXPECT_FALSE(decoder.getColor().has_value());
   EXPECT_EQ(decoder.next(), dbWireDecoder::OpCode::POINT);
-  EXPECT_TRUE(decoder.getColor().has_value());
-  EXPECT_EQ(decoder.getColor().value(), /*mask_color=*/1);
+  const auto color = decoder.getColor();
+  ASSERT_TRUE(color.has_value());
+  EXPECT_EQ(*color, /*mask_color=*/1);
   EXPECT_EQ(decoder.next(), dbWireDecoder::OpCode::POINT);
   EXPECT_FALSE(decoder.getColor().has_value());
 }
@@ -265,4 +268,5 @@ TEST_F(OdbMultiPatternedTest, WireGraphKeepsVariableExtensionChange)
   EXPECT_EQ(get_boxes(), before);
 }
 
+}  // namespace
 }  // namespace odb

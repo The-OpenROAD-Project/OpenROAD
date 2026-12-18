@@ -181,6 +181,7 @@ class GlobalRouter
     skip_large_fanout_ = skip_large_fanout;
   };
   void setNumThreads(int num_threads);
+  int getNumThreads() const { return num_threads_; }
 
   void setInfiniteCapacity(bool infinite_capacity);
 
@@ -451,6 +452,14 @@ class GlobalRouter
   void initRoutingGrid(int min_routing_layer, int max_routing_layer);
   std::vector<Net*> initCUGR(int min_routing_layer, int max_routing_layer);
   void initEngineWithExistingRouting();
+  // Some nets have guides and others have none: the nets haveDbGuides()
+  // checks are neither all guided nor all unguided.
+  bool isPartiallyGuided() const;
+  // -start_incremental on a partially guided design: the guided nets keep
+  // their guides and the resources they use, the others are routed around
+  // them in endIncremental().
+  void startIncrementalPartial();
+  void resetIncrementalPartial();
   void makeFastrouteNet(Net* net);
   bool pinPositionsChanged(Net* net);
   bool newPinOnGrid(Net* net, std::multiset<RoutePt>& last_pos);
@@ -575,6 +584,8 @@ class GlobalRouter
   void checkPinPlacement();
 
   // incremental funcions
+  void attachDbCallback(odb::dbBlock* block);
+  void detachDbCallback();
   std::vector<Net*> updateDirtyRoutes(bool save_guides = false,
                                       bool update_pin_access = true);
   std::vector<Net*> updateDirtyRoutesCugr(bool save_guides);
@@ -720,7 +731,14 @@ class GlobalRouter
 
   // incremental grt
   GRouteDbCbk* grouter_cbk_;
+  int cbk_ref_count_{0};
+  int incremental_depth_{0};
   bool is_incremental_;
+  // The bracket was opened on a design where only some nets had guides.
+  bool incremental_partial_{false};
+  // Nets without guides (or with guides that miss a pin) that the partial
+  // bracket routes in endIncremental().
+  odb::PtrSet<odb::dbNet> partial_unrouted_nets_;
 
   friend class IncrementalGRoute;
   friend class GRouteDbCbk;
@@ -781,7 +799,6 @@ class IncrementalGRoute
 
  private:
   GlobalRouter* groute_;
-  GRouteDbCbk db_cbk_;
 };
 
 }  // namespace grt

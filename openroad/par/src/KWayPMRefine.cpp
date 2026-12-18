@@ -63,7 +63,7 @@ float KWayPMRefine::Pass(
     // the maxinum size of each bucket is hgraph->GetNumVertices()
     auto bucket = std::make_shared<PriorityQueue>(
         hgraph->GetNumVertices(), total_corking_passes_, hgraph);
-    buckets.push_back(bucket);
+    buckets.push_back(std::move(bucket));
   }
   for (const auto& partition_pair : maximum_matches) {
     // after performing FM, the corresponding buckets will be cleared

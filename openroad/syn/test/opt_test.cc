@@ -2,6 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <sstream>
 #include <vector>
@@ -15,7 +16,6 @@
 #include "syn/ir/Graph.h"
 #include "syn/ir/Instance.h"
 #include "syn/ir/Net.h"
-#include "syn/ir/TritModel.h"
 
 // ABC (pulled in transitively via //openroad/syn/src/ir → TritModel) ships its
 // own main() that wins over gtest_main. Provide our own to force the gtest
@@ -190,7 +190,7 @@ TEST(OptTest, AdcEqualSummandsBreaksCarryChain)
   const uint32_t width = 8;
   const uint32_t stage = 4;
 
-  auto build = [&]() {
+  auto build = [&] {
     auto g = std::make_unique<Graph>();
     Bundle a = g->add<Input>("a", width);
     Bundle b = g->add<Input>("b", width);
@@ -214,7 +214,7 @@ TEST(OptTest, AdcEqualSummandsBreaksCarryChain)
       widths.push_back(adc->a().width());
     }
   });
-  std::sort(widths.begin(), widths.end());
+  std::ranges::sort(widths);
   EXPECT_EQ(widths, (std::vector<uint32_t>{width - stage - 1, stage}));
 
   EXPECT_TRUE(equivalenceCheck(
@@ -229,7 +229,7 @@ TEST(OptTest, AdcCarryInEqualsSummand)
   // and the remaining adder shrinks by one bit.
   const uint32_t width = 8;
 
-  auto build = [&]() {
+  auto build = [&] {
     auto g = std::make_unique<Graph>();
     Bundle a = g->add<Input>("a", width);
     Bundle b = g->add<Input>("b", width);

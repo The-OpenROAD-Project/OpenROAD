@@ -3,13 +3,11 @@
 
 // WA wirelength gradient backends + dispatch. Mirrors hpwl.cpp.
 //
-// CpuWirelengthGradientBackend wraps the existing OMP loops in
+// CpuWirelengthGradientBackend wraps the Kokkos host loops in
 // NesterovBaseCommon. GpuWirelengthGradientBackend (a 5-kernel Kokkos
 // pipeline) is added on ENABLE_GPU. makeWirelengthGradientBackend() picks
 // per-process at run time via gpl::gpuEnabled().
 
-#include <algorithm>
-#include <cassert>
 #include <cstddef>
 #include <memory>
 #include <vector>
@@ -23,14 +21,15 @@
 #include "gpu/deviceState.h"
 #include "gpu/gpuRuntime.h"
 #include "gpu/gpuWirelengthGradientBackend.h"
+#include "kokkosRuntime.h"
 #endif
 
 namespace gpl {
 
 namespace {
 
-// CPU backend: thin wrapper around the existing nbc methods. The OMP loops
-// live in NesterovBaseCommon::updateWireLengthForceWA_native.
+// CPU backend: thin wrapper around the existing nbc methods. The Kokkos host
+// loops live in NesterovBaseCommon::updateWireLengthForceWA_native.
 class CpuWirelengthGradientBackend : public WirelengthGradientBackend
 {
  public:
@@ -46,18 +45,8 @@ class CpuWirelengthGradientBackend : public WirelengthGradientBackend
   void getCellGradients(const std::vector<GCellHandle>& gCells,
                         std::vector<FloatPoint>& out) override
   {
-    assert(out.size() == gCells.size());
-    const int threads = std::max(1, static_cast<int>(nbc_->getNumThreads()));
-#pragma omp parallel for num_threads(threads) if (threads > 1) schedule(static)
-    for (std::size_t i = 0; i < gCells.size(); ++i) {
-      if (!gCells[i].isNesterovBaseCommon()) {
-        out[i] = FloatPoint();
-        continue;
-      }
-      const GCell* gCell = gCells[i];
-      out[i] = nbc_->getWireLengthGradientWA(
-          gCell, last_wl_coef_x_, last_wl_coef_y_);
-    }
+    nbc_->getWireLengthGradientsWA(
+        gCells, out, last_wl_coef_x_, last_wl_coef_y_);
   }
 
   FloatPoint getCellGradient(const GCell* gCell) override
@@ -66,7 +55,7 @@ class CpuWirelengthGradientBackend : public WirelengthGradientBackend
         gCell, last_wl_coef_x_, last_wl_coef_y_);
   }
 
-  const char* name() const override { return "CPU (OpenMP)"; }
+  const char* name() const override { return "CPU (Kokkos)"; }
 
  private:
   NesterovBaseCommon* nbc_;

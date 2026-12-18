@@ -2,62 +2,27 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
 load("//bazel/gpu:copts.bzl", "CUDA_COPTS")
 load("//bazel/gpu:defs.bzl", "GPU_ENV_OFF", "GPU_ONLY")
+load("//bazel/kokkos:defs.bzl", "kokkos_backend_tests")
 load("//test:regression.bzl", "doc_check_test", "regression_test")
 
 package(features = ["layering_check"])
 
 TESTS = [
-    "clust01",
-    "clust02",
-    "clust03",
-    "convergence01",
     "density_macro_area_in_denominator",
-    "mbff_activity",
-    "mbff_hier",
-    "mbff_orig_name",
-    "mbff_sdc",
-    "mbff_clock_power_off",
-    "mbff_clock_power_on",
-    "simple01-rd",
-    "simple01-td",
-    "simple01-td-net-percentage",
-    "simple01-td-tune",
-    "simple01-td-repair",
-    "simple01-td-restart",
-    "simple01-td-scan-net",
-    "simple01-vcts",
-    "simple01-vcts-clamp",
-    "simple01-vcts-noclk",
-    "simple01-vcts-userlat",
-    "simple02-rd",
-    "simple03-rd",
-    "simple04-rd",
 ]
 
 PASSFAIL_TESTS = [
+    "cluster_flops01",
     "congestion_inflation_default",
+    "custom_net_weights",
     "options01",
+    "timing_options01",
     "place_ios_rd",
     "place_ios_td",
-]
-
-# Longer-running regression tests. These are
-# tagged "manual" so they are excluded from the default `bazel test //...`
-# wildcard and must be requested explicitly, e.g. via the :large_tests suite.
-LARGE_TESTS = [
-    "macro01",
-    "macro02",
-    "macro03",
-    "medium01",
-    "medium02",
-    "medium03",
-    "medium04",
-    "medium05",
-    "medium06",
-    "large01",
-    "large02",
+    "thread_count01",
 ]
 
 # GPU-only PASSFAIL regressions, pinned to the GPU code path (ENABLE_GPU=1).
@@ -65,6 +30,15 @@ GPU_TESTS = [
     "region01_gpu",
     "region01_gpu_asym",
 ]
+
+# ENABLE_GPU=0 on a --config=gpu build with CUDA hidden. Each <name>-gpu-off.tcl
+# must stop with GPL-0339 (a GPU build needs a CUDA device even with
+# ENABLE_GPU=0) rather than a raw Kokkos/CUDA error. Maps each test to the
+# Tcl scripts it sources, which :test_resources excludes.
+GPU_OFF_TESTS = {
+    "gcd": [],
+    "mbff_clock_power_on": [],
+}
 
 ALL_TESTS = TESTS + PASSFAIL_TESTS
 
@@ -96,7 +70,10 @@ filegroup(
         ["**/*"],
         exclude = [
             test + "." + ext
-            for test in ALL_TESTS + LARGE_TESTS + GPU_TESTS
+            for test in ALL_TESTS + GPU_TESTS + [
+                t + "-gpu-off"
+                for t in GPU_OFF_TESTS
+            ] + ["omp_thread_limit01"]
             for ext in [
                 "tcl",
                 "py",
@@ -113,18 +90,49 @@ filegroup(
 ) for test_name in ALL_TESTS]
 
 [regression_test(
-    name = test_name,
-    size = "enormous",
-    data = [":test_resources"],
-    tags = ["manual"],
-) for test_name in LARGE_TESTS]
+    name = test_name + "-gpu-off",
+    data = [":test_resources"] + sourced_scripts,
+    env = {
+        "CUDA_VISIBLE_DEVICES": "",
+        "ENABLE_GPU": "0",
+    },
+    expected_exit_code = 1,
+    target_compatible_with = GPU_ONLY,
+) for test_name, sourced_scripts in GPU_OFF_TESTS.items()]
 
-# Convenience suite to run all long-running tests explicitly:
-#   bazel test //openroad/gpl/test:large_tests
-test_suite(
-    name = "large_tests",
-    tags = ["manual"],
-    tests = [":" + test_name + "-tcl_test" for test_name in LARGE_TESTS],
+# OpenMP capped below the requested placement thread count: the script asks
+# for two threads, OMP_THREAD_LIMIT allows one. Keeps the GPU_ENV_OFF pin.
+regression_test(
+    name = "omp_thread_limit01",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+    env = GPU_ENV_OFF | {"OMP_THREAD_LIMIT": "1"},
+)
+
+# Re-run Kokkos-heavy regressions with the non-default host backends
+# (--//bazel/kokkos:backend=serial|threads). The default build only covers
+# openmp. Results must be bit-identical across backends, so the same golden
+# files are used. Covers Nesterov placement and its determinism across thread
+# counts (nesterov_place_test, place_result_test, timing_driven_test, and
+# thread_count01) and MBFF clustering (mbff_test and cluster_flops01). The
+# Threads pool size is fixed by the first placement in a process, so
+# nesterov_place_test's thread-count check runs single-threaded there;
+# thread_count01 starts a fresh process with eight.
+kokkos_backend_tests(
+    tags = ["kokkos_backend"],
+    tests = [
+        ":mbff_test",
+        ":nesterov_place_test",
+        ":place_result_test",
+        ":timing_driven_test",
+    ] + [
+        ":" + test_name + "-tcl_test"
+        for test_name in [
+            "cluster_flops01",
+            "thread_count01",
+        ]
+    ],
 )
 
 # ENABLE_GPU=1 overrides the GPU_ENV_OFF default that regression_test()
@@ -140,11 +148,7 @@ test_suite(
 ) for test_name in GPU_TESTS]
 
 PY_TESTS = [
-    "convergence01",
-    "simple01-td",
-    "simple01-td-net-percentage",
-    "simple01-td-tune",
-    "simple01-td-repair",
+    "python_bindings",
 ]
 
 [
@@ -243,12 +247,24 @@ cc_test(
     name = "mbff_test",
     srcs = ["mbff_test.cpp"],
     data = [
+        "2BitTrayH2/asap7sc7p5t_DFFHQNV2X.lef",
+        "2BitTrayH2/asap7sc7p5t_DFFHQNV2X_LVT_TT_nldm_FAKE.lib",
+        "4BitTrayH2W2/asap7sc7p5t_DFFHQNH2V2X.lef",
+        "4BitTrayH2W2/asap7sc7p5t_DFFHQNH2V2X_LVT_TT_nldm_FAKE.lib",
+        "4BitTrayH4/asap7sc7p5t_DFFHQNV4X.lef",
+        "4BitTrayH4/asap7sc7p5t_DFFHQNV4X_LVT_TT_nldm_FAKE.lib",
+        "SingleBit/asap7sc7p5t_28_L_1x_220121a.lef",
+        "SingleBit/asap7sc7p5t_SEQ_LVT_TT_nldm_220123.lib",
+        "asap7/asap7_tech_1x_201209.lef",
         "library/test/test0.lef",
         "library/test/test0.lib",
+        "mbff_hier.v",
+        "mbff_orig_name.v",
     ],
     env = GPU_ENV_OFF,
     deps = [
         "//openroad/ant",
+        "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/dbSta:dbReadVerilog",
         "//openroad/dpl",
@@ -257,10 +273,48 @@ cc_test(
         "//openroad/grt",
         "//openroad/odb/src/db",
         "//openroad/rsz",
+        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/tst",
+        "//openroad/tst:loaded_design",
         "//openroad/utl",
         "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "routability_driven_test",
+    srcs = ["routability_driven_test.cpp"],
+    data = ["gcd.def"],
+    env = GPU_ENV_OFF,
+    deps = [
+        "//openroad/gpl",
+        "//openroad/grt",
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:integrated_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "timing_driven_test",
+    srcs = ["timing_driven_test.cpp"],
+    data = ["simple01-td.def"],
+    env = GPU_ENV_OFF,
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/est",
+        "//openroad/gpl",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -362,7 +416,7 @@ cc_test(
     ],
     data = [
         "gcd.def",
-        "simple01-td-repair.def",
+        "simple01-td.def",
     ],
     env = GPU_ENV_OFF,
     deps = [
@@ -394,6 +448,20 @@ cc_test(
     ],
 )
 
+cc_library(
+    name = "nesterov_place_fixture",
+    testonly = True,
+    srcs = ["nesterov_place_fixture.cpp"],
+    hdrs = ["nesterov_place_fixture.h"],
+    deps = [
+        "//openroad/gpl",
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/defin",
+        "//openroad/tst",
+        "@googletest//:gtest",
+    ],
+)
+
 cc_test(
     name = "nesterov_place_test",
     srcs = ["nesterov_place_test.cpp"],
@@ -418,10 +486,49 @@ cc_test(
     ],
     env = GPU_ENV_OFF,
     deps = [
+        ":nesterov_place_fixture",
         "//openroad/gpl",
         "//openroad/odb/src/db",
-        "//openroad/odb/src/defin",
-        "//openroad/tst",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Manual: under 2 minutes on 8 threads over 4 shards.
+cc_test(
+    name = "large_design_test",
+    size = "enormous",
+    srcs = ["large_design_test.cpp"],
+    data = [
+        "RocketTile_macro.lef",
+        "bp_be_top_macro.lef",
+        "bp_fe_top_macro.lef",
+        "large01.def",
+        "large02.def",
+        "macro01.def",
+        "macro02.def",
+        "macro03.def",
+        "medium01.def",
+        "medium02.def",
+        "medium03.def",
+        "medium04.def",
+        "medium05.def",
+        "medium06.def",
+        "medium07.def",
+        "nangate45.lef",
+        "swerv_wrapper_macro.lef",
+        "//test:nangate45_data",
+    ],
+    env = GPU_ENV_OFF,
+    shard_count = 4,
+    tags = [
+        "cpu:8",
+        "manual",
+    ],
+    deps = [
+        ":nesterov_place_fixture",
+        "//openroad/gpl",
+        "//openroad/odb/src/db",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -477,7 +584,7 @@ man_tcl_check_test(
     module = "gpl",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "gpl_readme_msgs_check",
     data = [
         "//openroad/gpl:doc_files",

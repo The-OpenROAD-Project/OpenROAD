@@ -36,6 +36,7 @@
 #include "sta/Delay.hh"
 #include "sta/NetworkClass.hh"
 #include "staGuiInterface.h"
+#include "web/core.h"
 
 namespace sta {
 class dbSta;

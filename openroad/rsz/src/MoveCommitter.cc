@@ -618,13 +618,17 @@ void MoveCommitter::rejectPendingMoves()
   logCommittedTotals();
 }
 
+bool MoveCommitter::isRevertibleCellMove(const MoveType type)
+{
+  return type == MoveType::kSizeUp || type == MoveType::kVtSwap;
+}
+
 bool MoveCommitter::rejectPendingCellMove(const MoveResult& result,
                                           const sta::Pin* driver_pin)
 {
   if (!result.accepted || result.move_count != 1
       || result.touched_instances.size() != 1
-      || (result.type != MoveType::kSizeUp && result.type != MoveType::kVtSwap)
-      || pending_move_results_.empty()) {
+      || !isRevertibleCellMove(result.type) || pending_move_results_.empty()) {
     return false;
   }
 

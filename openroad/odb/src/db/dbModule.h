@@ -89,7 +89,6 @@ class _dbModule : public _dbObject
   // User Code Begin Fields
   // custom iterator for traversing ports
   // fast access
-  std::unordered_map<std::string, dbId<_dbInst>> dbinst_hash_;
   std::unordered_map<std::string, dbId<_dbModInst>> modinst_hash_;
   std::unordered_map<std::string, dbId<_dbModBTerm>> modbterm_hash_;
   std::unordered_map<std::string, dbId<_dbModNet>> modnet_hash_;
