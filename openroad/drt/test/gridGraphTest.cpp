@@ -573,4 +573,58 @@ TEST_F(Fixture, FlatMarkerHistoryStridedPlanarAndViaSet)
   EXPECT_EQ(via_set.tombstoneCount(), 0);
 }
 
+TEST_F(Fixture, PlanarRangeMatchesGetIdxForNoneDirection)
+{
+  auto* tech = design->getTech();
+  addLayer(tech, "v1", odb::dbTechLayerType::CUT);
+  addLayer(
+      tech, "m2", odb::dbTechLayerType::ROUTING, odb::dbTechLayerDir::VERTICAL);
+  addLayer(tech, "v2", odb::dbTechLayerType::CUT);
+  addLayer(
+      tech, "m3", odb::dbTechLayerType::ROUTING, odb::dbTechLayerDir::NONE);
+  router_cfg->BOTTOM_ROUTING_LAYER = 2;
+  router_cfg->TOP_ROUTING_LAYER = 6;
+
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(false, 200, 4, 200, 2));
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(true, 200, 4, 200, 4));
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(false, 200, 4, 200, 6));
+
+  const odb::Rect ext_box(0, 0, 1000, 1000);
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  worker.setRouteBox(ext_box);
+  worker.setExtBox(ext_box);
+  FlexGridGraph graph(tech, logger.get(), &worker, router_cfg.get());
+  frLayerCoordTrackPatternMap x_map;
+  frLayerCoordTrackPatternMap y_map;
+  graph.init(design.get(), ext_box, ext_box, x_map, y_map, true, false);
+  ASSERT_EQ(graph.getZDir(2), odb::dbTechLayerDir::NONE);
+
+  auto planar_cost = [&](frMIdx x, frMIdx y, frMIdx z) {
+    return x > 0 ? graph.getMarkerCostAdj(x - 1, y, z, frDirEnum::E)
+                 : graph.getMarkerCostAdj(x + 1, y, z, frDirEnum::W);
+  };
+
+  // Top layer z=2 has direction NONE, so getIdx uses column-major layout.
+  // Marking along Y at x=3 (the right edge) would step past nodes_ with the
+  // wrong stride.
+  std::vector<frMIdx> newly_marked;
+  graph.addMarkerCostPlanarRangeY(3, 1, 3, 2, newly_marked);
+  EXPECT_EQ(newly_marked.size(), 3);
+  EXPECT_EQ(planar_cost(3, 0, 2), 0);
+  EXPECT_EQ(planar_cost(3, 1, 2), 10);
+  EXPECT_EQ(planar_cost(3, 2, 2), 10);
+  EXPECT_EQ(planar_cost(3, 3, 2), 10);
+
+  graph.addMarkerCostPlanarRangeX(0, 3, 1, 2, newly_marked);
+  EXPECT_EQ(newly_marked.size(), 6);
+  EXPECT_EQ(planar_cost(0, 1, 2), 10);
+  EXPECT_EQ(planar_cost(1, 1, 2), 10);
+  EXPECT_EQ(planar_cost(2, 1, 2), 10);
+  EXPECT_EQ(planar_cost(3, 1, 2), 20);
+}
+
 }  // namespace drt

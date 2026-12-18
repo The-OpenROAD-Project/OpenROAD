@@ -662,9 +662,9 @@ class FlexGridGraph
     if (lo > hi) {
       return;
     }
-    const frMIdx step = (getZDir(z) == odb::dbTechLayerDir::VERTICAL)
-                            ? 1
-                            : (node_x_hi_ - node_x_lo_ + 1);
+    const frMIdx step = (getZDir(z) == odb::dbTechLayerDir::HORIZONTAL)
+                            ? (node_x_hi_ - node_x_lo_ + 1)
+                            : 1;
     addMarkerCostPlanarStrided(
         getIdx(x, lo, z), step, hi - lo + 1, newly_marked);
   }
