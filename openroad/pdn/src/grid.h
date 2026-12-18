@@ -304,9 +304,9 @@ class CoreGrid : public Grid
   Region getDomainRegion() const override;
   Region getDomainBoundaryRegion() const override;
 
-  // the widest followpin rail on this grid, which overhangs the core by half
-  // its width at the top and bottom rows
-  int getFollowPinWidth() const;
+  // the largest overhang of any followpin rail past the core boundary, at least
+  // half the widest rail width
+  int getFollowPinOverhang() const;
 
   // finds all pad instances and adds connection straps to grid
   void setupDirectConnect(
