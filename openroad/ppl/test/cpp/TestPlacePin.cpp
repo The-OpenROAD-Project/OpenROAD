@@ -196,6 +196,31 @@ TEST_F(PlacePinTest, EnforcesMinWidthExceedingWidth)
   io_placer.runHungarianMatching(/*minimize_displacement=*/false);
   EXPECT_EQ(p1->getBBox().minDXDY(), 160);
   EXPECT_EQ(p2->getBBox().minDXDY(), 160);
+
+  // User length 100 meets classic AREA 15000 (160 x 100 = 16000) but violates
+  // MINWIDTH 160 -> PPL-0034.
+  layer_->setArea(15000);
+  m2->setArea(15000);
+  IOPlacer short_len_placer(db_.get(), &logger_);
+  short_len_placer.addVerLayer(layer_);
+  short_len_placer.addHorLayer(m2);
+  short_len_placer.getParameters()->setVerticalLength(100);
+  short_len_placer.getParameters()->setHorizontalLength(100);
+  EXPECT_THROW(
+      short_len_placer.runHungarianMatching(/*minimize_displacement=*/false),
+      std::exception);
+
+  // Odd MINWIDTH (125) on mfg_grid 5 snaps half_width to 65 (on-grid edges).
+  tech->setManufacturingGrid(5);
+  layer_->setMinWidth(125);
+  m2->setMinWidth(125);
+  IOPlacer grid_placer(db_.get(), &logger_);
+  grid_placer.addVerLayer(layer_);
+  grid_placer.addHorLayer(m2);
+  grid_placer.runHungarianMatching(/*minimize_displacement=*/false);
+  EXPECT_EQ(p1->getBBox().minDXDY(), 130);
+  EXPECT_EQ(p1->getBBox().xMin() % 5, 0);
+  EXPECT_EQ(p1->getBBox().yMin() % 5, 0);
 }
 
 TEST_F(PlacePinTest, SizesPinForLef58AreaWithoutStandardArea)
@@ -387,6 +412,53 @@ TEST_F(PlacePinTest, HandlesPinAreaExceedingInt32)
   io_placer.runHungarianMatching(/*minimize_displacement=*/false);
   EXPECT_EQ(p1->getBBox().minDXDY(), 50000);
   EXPECT_EQ(p1->getBBox().maxDXDY(), 50000);
+}
+
+TEST_F(PlacePinTest, PrefersNarrowestMatchingRectWidthRule)
+{
+  // Narrowest matching RECTWIDTH rule (100 -> 50000) overrides wider RECTWIDTH
+  // (200 -> 150000) and general LEF58_AREA (200000) for both sizing and check.
+  layer_->setArea(0);
+  odb::dbTechLayerAreaRule* general = odb::dbTechLayerAreaRule::create(layer_);
+  general->setArea(200000);
+  odb::dbTechLayerAreaRule* wide = odb::dbTechLayerAreaRule::create(layer_);
+  wide->setArea(150000);
+  wide->setRectWidth(200);
+  odb::dbTechLayerAreaRule* narrow = odb::dbTechLayerAreaRule::create(layer_);
+  narrow->setArea(50000);
+  narrow->setRectWidth(100);
+  track_grid_->addGridPatternX(200, 99, 200);
+
+  odb::dbBTerm* auto_pin = placePin("p_rw_auto", 2000);
+  EXPECT_EQ(auto_pin->getBBox().dx(), 100);
+  EXPECT_EQ(auto_pin->getBBox().dy(), 500);
+
+  odb::dbTech* tech = layer_->getTech();
+  odb::dbTechLayer* m2
+      = odb::dbTechLayer::create(tech, "M2", odb::dbTechLayerType::ROUTING);
+  m2->setDirection(odb::dbTechLayerDir::HORIZONTAL);
+  m2->setWidth(100);
+  m2->setMinWidth(100);
+  m2->setSpacing(100);
+  m2->setPitch(200);
+  m2->setArea(0);
+  odb::dbTechLayerAreaRule* m2_gen = odb::dbTechLayerAreaRule::create(m2);
+  m2_gen->setArea(200000);
+  odb::dbTechLayerAreaRule* m2_narrow = odb::dbTechLayerAreaRule::create(m2);
+  m2_narrow->setArea(50000);
+  m2_narrow->setRectWidth(100);
+  odb::dbTrackGrid* m2_grid = odb::dbTrackGrid::create(block_, m2);
+  m2_grid->addGridPatternY(200, 99, 200);
+
+  IOPlacer io_placer(db_.get(), &logger_);
+  odb::dbBTerm* user_pin = makeBTerm(block_, "p_rw_user");
+  io_placer.addVerLayer(layer_);
+  io_placer.addHorLayer(m2);
+  io_placer.getParameters()->setVerticalLength(500);
+  io_placer.getParameters()->setHorizontalLength(500);
+  io_placer.runHungarianMatching(/*minimize_displacement=*/false);
+  EXPECT_EQ(user_pin->getBBox().minDXDY(), 100);
+  EXPECT_EQ(user_pin->getBBox().maxDXDY(), 500);
 }
 
 }  // namespace
