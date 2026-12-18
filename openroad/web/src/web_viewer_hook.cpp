@@ -79,6 +79,9 @@ bool SessionRegistry::waitForClient(int timeout_seconds,
 
 void SessionRegistry::notifyClientWaiters()
 {
+  // A waiter between its predicate check and its wait would miss an unlocked
+  // notify.
+  const std::scoped_lock lock(mutex_);
   client_cv_.notify_all();
 }
 
