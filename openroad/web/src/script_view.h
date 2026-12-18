@@ -55,6 +55,8 @@ class ScriptView : public GuiBackend
   // RendererControls, under its own lock.
   bool checkRendererControl(const std::string& path) override;
   void setRendererControl(const std::string& path, bool value) override;
+  bool isDrawingImage() override;
+  bool checkSharedRendererControl(const std::string& path) override;
 
   // The selection and highlight groups, by MainWindow's rules.
   void setSelected(const Selected& selection) override;

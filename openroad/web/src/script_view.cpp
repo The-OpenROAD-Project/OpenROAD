@@ -277,6 +277,16 @@ bool ScriptView::checkRendererControl(const std::string& path)
   if (image_renderer_controls != nullptr) {
     return image_renderer_controls->check(path);
   }
+  return checkSharedRendererControl(path);
+}
+
+bool ScriptView::isDrawingImage()
+{
+  return image_renderer_controls != nullptr;
+}
+
+bool ScriptView::checkSharedRendererControl(const std::string& path)
+{
   seedRendererControls(renderer_controls_);
   return renderer_controls_.check(path);
 }

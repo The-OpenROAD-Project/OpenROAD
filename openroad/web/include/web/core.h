@@ -1142,6 +1142,15 @@ class GuiBackend
   {
     return checkDisplayControlVisible(path);
   }
+  // Whether a saved image is being drawn on this thread, its options
+  // answering checkRendererControl meanwhile.
+  virtual bool isDrawingImage() { return false; }
+  // A renderer's control as the shared controls have it, whatever image is
+  // being drawn on this thread.
+  virtual bool checkSharedRendererControl(const std::string& path)
+  {
+    return checkRendererControl(path);
+  }
   virtual void setRendererControl(const std::string& path, bool value)
   {
     setDisplayControlVisible(path, value);
@@ -1288,6 +1297,10 @@ class Gui
   // store the web viewer shares.
   bool checkRendererControl(const std::string& path);
   void setRendererControl(const std::string& path, bool value);
+  // While a saved image is drawn on this thread, checkRendererControl answers
+  // by its options: whether one is, and what the shared controls say.
+  bool isDrawingImage();
+  bool checkSharedRendererControl(const std::string& path);
 
   // Used to save and restore the display controls, useful for batch operations
   void saveDisplayControls();
@@ -1441,8 +1454,6 @@ class Gui
   void unregisterHeatMap(HeatMapDataSource* heatmap);
   // Whether `renderer` is the one registerHeatMap made for a heat map.
   bool isHeatMapRenderer(const Renderer* renderer) const;
-  // The heat map `renderer` draws, or null when it is no heat map's.
-  HeatMapDataSource* getHeatMapOf(const Renderer* renderer) const;
   const std::set<HeatMapDataSource*>& getHeatMaps();
   HeatMapDataSource* getHeatMap(const std::string& name);
 

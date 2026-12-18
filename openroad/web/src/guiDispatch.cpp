@@ -574,6 +574,22 @@ bool Gui::checkRendererControl(const std::string& path)
   return true;
 }
 
+bool Gui::isDrawingImage()
+{
+  if (auto* target = viewTarget()) {
+    return target->isDrawingImage();
+  }
+  return false;
+}
+
+bool Gui::checkSharedRendererControl(const std::string& path)
+{
+  if (auto* target = viewTarget()) {
+    return target->checkSharedRendererControl(path);
+  }
+  return true;
+}
+
 void Gui::setRendererControl(const std::string& path, const bool value)
 {
   if (auto* target = viewTarget()) {
@@ -1185,16 +1201,6 @@ bool Gui::isHeatMapRenderer(const Renderer* renderer) const
   return std::ranges::any_of(
       heat_map_renderers_,
       [renderer](const auto& entry) { return entry.second.get() == renderer; });
-}
-
-HeatMapDataSource* Gui::getHeatMapOf(const Renderer* renderer) const
-{
-  for (const auto& [heat_map, heat_map_renderer] : heat_map_renderers_) {
-    if (heat_map_renderer.get() == renderer) {
-      return heat_map;
-    }
-  }
-  return nullptr;
 }
 
 void Gui::setChartFactory(ChartFactory factory)

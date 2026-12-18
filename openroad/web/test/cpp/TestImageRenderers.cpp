@@ -270,7 +270,8 @@ TEST_F(ImageRenderersTest, AnImagesHeatMapLeavesTheSharedStateAlone)
 
 // The shared controls' heat map is shown, kept and reused from image to
 // image; an image of another heat map, which turns it off in the image's
-// copy, neither hides it nor releases its map.
+// copy, neither hides it nor releases its map, and an image that turns it off
+// does not draw it.
 TEST_F(ImageRenderersTest, AnotherHeatMapsImageLeavesTheSharedOneShown)
 {
   CountingHeatMap shared(getLogger(), "Shared");
@@ -279,14 +280,18 @@ TEST_F(ImageRenderersTest, AnotherHeatMapsImageLeavesTheSharedOneShown)
   other.setChip(chip_);
   Gui::get()->registerHeatMap(&shared);
   Gui::get()->registerHeatMap(&other);
+  const std::vector<unsigned char> plain = image();
   Gui::get()->setRendererControl("Heat Maps/Shared", true);
   const std::vector<unsigned char> first = image();
   image({{"Heat Maps/Other", true}});
+  const std::vector<unsigned char> off = image({{"Heat Maps/Shared", false}});
   const std::vector<unsigned char> again = image();
   Gui::get()->setRendererControl("Heat Maps/Shared", false);
   Gui::get()->unregisterHeatMap(&other);
   Gui::get()->unregisterHeatMap(&shared);
   EXPECT_EQ(again, first);
+  EXPECT_NE(first, plain);
+  EXPECT_EQ(off, plain) << "drawn in an image that turns it off";
   EXPECT_EQ(shared.shows, 1);
   EXPECT_EQ(shared.hides, 0);
   EXPECT_EQ(shared.populates, 1) << "the shown map is reused";
@@ -347,7 +352,8 @@ TEST_F(ImageRenderersTest, AHeatMapShownWithoutAChipIsShownAgainOnOne)
   gui->setRendererControl("Heat Maps/Late", true);
   Renderer* renderer = nullptr;
   for (Renderer* candidate : gui->renderers()) {
-    if (gui->getHeatMapOf(candidate) == &heat_map) {
+    if (gui->isHeatMapRenderer(candidate)
+        && candidate->getDisplayControls().contains("Late")) {
       renderer = candidate;
     }
   }

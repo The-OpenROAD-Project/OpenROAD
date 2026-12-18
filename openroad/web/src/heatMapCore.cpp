@@ -1502,9 +1502,66 @@ class HeatMapRenderer : public Renderer
 
   const char* getDisplayControlGroupName() override { return kHeatMapGroup; }
 
+  // In a saved image, the map the shared controls show is painted as a
+  // browser's paint would, so its show/hide state and the callbacks that keep
+  // it current follow those controls, and it is reused from image to image.
+  // One only the image turns on is built for the image alone
+  // (drawMapForImage), leaving that state as it was.
   void drawObjects(Painter& painter) override
   {
-    if (!checkDisplayControl(datasource_.getName())) {
+    Gui* gui = Gui::get();
+    if (!gui->isDrawingImage()) {
+      drawShared(painter);
+      return;
+    }
+    const std::string path = displayControlPath(datasource_.getName());
+    const bool in_image = gui->checkRendererControl(path);
+    if (gui->checkSharedRendererControl(path)) {
+      if (in_image) {
+        drawShared(painter);
+      }
+      return;
+    }
+    // Off in the shared controls: hides it if it was shown, draws nothing.
+    drawShared(painter);
+    if (in_image) {
+      datasource_.drawMapForImage(painter);
+    }
+  }
+
+  std::string getSettingsGroupName() override
+  {
+    return kGroupnamePrefix + datasource_.getSettingsGroupName();
+  }
+
+  Settings getSettings() override
+  {
+    Settings settings = Renderer::getSettings();
+    for (const auto& [name, value] : datasource_.getSettings()) {
+      settings[kDatasourcePrefix + name] = value;
+    }
+    return settings;
+  }
+
+  void setSettings(const Settings& settings) override
+  {
+    Renderer::setSettings(settings);
+    Settings data_settings;
+    for (const auto& [name, value] : settings) {
+      if (name.starts_with(kDatasourcePrefix)) {
+        data_settings[name.substr(strlen(kDatasourcePrefix))] = value;
+      }
+    }
+    datasource_.restoreSettings(data_settings);
+  }
+
+ private:
+  // As the shared controls say: shows or hides the map, and paints it if
+  // shown.
+  void drawShared(Painter& painter)
+  {
+    if (!Gui::get()->checkSharedRendererControl(
+            displayControlPath(datasource_.getName()))) {
       if (!first_paint_) {
         first_paint_ = true;
         datasource_.onHide();
@@ -1537,33 +1594,6 @@ class HeatMapRenderer : public Renderer
     datasource_.drawMap(painter);
   }
 
-  std::string getSettingsGroupName() override
-  {
-    return kGroupnamePrefix + datasource_.getSettingsGroupName();
-  }
-
-  Settings getSettings() override
-  {
-    Settings settings = Renderer::getSettings();
-    for (const auto& [name, value] : datasource_.getSettings()) {
-      settings[kDatasourcePrefix + name] = value;
-    }
-    return settings;
-  }
-
-  void setSettings(const Settings& settings) override
-  {
-    Renderer::setSettings(settings);
-    Settings data_settings;
-    for (const auto& [name, value] : settings) {
-      if (name.starts_with(kDatasourcePrefix)) {
-        data_settings[name.substr(strlen(kDatasourcePrefix))] = value;
-      }
-    }
-    datasource_.restoreSettings(data_settings);
-  }
-
- private:
   void watchShown(odb::dbChip* chip, odb::dbBlock* block)
   {
     shown_ = true;

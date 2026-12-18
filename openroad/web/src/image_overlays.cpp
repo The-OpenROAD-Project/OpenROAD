@@ -5,51 +5,16 @@
 
 #include <algorithm>
 #include <set>
-#include <string>
 #include <utility>
 #include <vector>
 
 #include "dbDescriptors.h"
 #include "odb/db.h"
-#include "renderer_controls.h"
 #include "script_view.h"
 #include "tile_generator.h"
 #include "web/core.h"
-#include "web/heatMap.h"
 
 namespace web {
-
-namespace {
-
-// A heat map in a saved image.  The shared controls' heat map is painted as a
-// Qt paint would, under the shared controls, so its show/hide state and the
-// callbacks that keep its map current follow those controls, and its map is
-// reused from image to image.  One only the image turns on is built for the
-// image alone (drawMapForImage), leaving that state as it was.
-void drawHeatMap(Renderer& renderer,
-                 HeatMapDataSource& heat_map,
-                 const RendererControls& controls,
-                 Painter& painter)
-{
-  const std::string path
-      = std::string(kHeatMapGroup) + "/" + heat_map.getName();
-  const bool in_image = controls.check(path);
-  const ScriptView::ImageRendererControls shared(nullptr);
-  const bool in_shared = Gui::get()->checkRendererControl(path);
-  if (in_shared) {
-    if (in_image) {
-      renderer.drawObjects(painter);
-    }
-    return;
-  }
-  // Off in the shared controls: hides it if it was shown, draws nothing.
-  renderer.drawObjects(painter);
-  if (in_image) {
-    heat_map.drawMapForImage(painter);
-  }
-}
-
-}  // namespace
 
 ImageOverlays buildImageOverlays(ScriptView::Frame frame)
 {
@@ -78,11 +43,7 @@ ImageOverlays buildImageOverlays(ScriptView::Frame frame)
           }
           for (Renderer* renderer : renderers) {
             painter.saveState();
-            if (HeatMapDataSource* heat_map = gui->getHeatMapOf(renderer)) {
-              drawHeatMap(*renderer, *heat_map, *controls, painter);
-            } else {
-              renderer->drawObjects(painter);
-            }
+            renderer->drawObjects(painter);
             painter.restoreState();
           }
         });
