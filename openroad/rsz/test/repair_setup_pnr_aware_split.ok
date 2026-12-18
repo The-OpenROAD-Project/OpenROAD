@@ -1,0 +1,78 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: gcd
+[INFO ODB-0130]     Created 54 pins.
+[INFO ODB-0131]     Created 571 components and 2554 component-terminals.
+[INFO ODB-0132]     Created 5 special nets and 1142 connections.
+[INFO ODB-0133]     Created 528 nets and 1412 connections.
+[WARNING DPL-0037] Use remove_fillers before detailed placement.
+[INFO DPL-0006] Core area: 6398.36 um^2
+[INFO DPL-0007] Movable instances area: 669.79 um^2
+[INFO DPL-0008] Fixed instances area within core: 30.32 um^2
+[INFO DPL-0009] Utilization: 10.9%
+[INFO DPL-0005] Diamond search max displacement: +/- 500 sites horizontally, +/- 100 rows vertically.
+[INFO DPL-1102] Legalizing using negotiation legalizer.
+[INFO DPL-1103] Negotiation base search window: +/-20 sites horizontally, +/-5 rows vertically 
+	Automatic search window extension enabled.
+	Search window extendable up to the max displacement cap of +/-500 sites, +/-100 rows near walls.
+[INFO DPL-1104] NegotiationLegalizer DRC penalty: 5.
+[INFO DPL-0392] Negotiation cell height distribution (1 unique row-count(s)):
+[INFO DPL-0393]   height 1 row(s): 571 cells
+          |      Total |  Illegal |  Illegal
+Iteration | Violations |    Cells |    Sites
+---------------------------------------------
+        0 |         10 |         4 |         6
+        1 |          0 |         0 |         0
+Negotiation phase 1 converged at iteration 1.
+Detailed Placement Analysis
+---------------------------------
+legalizer            negotiation
+total moves                 432
+total displacement        496.4 u
+average displacement        0.9 u
+max displacement            3.5 u
+original HPWL            6355.6 u
+legalized HPWL           6484.5 u
+delta HPWL                    2 %
+
+pack_core: added 19285 taps, core now 91% full
+starved 7 of 14 bands
+core congestion: mean 0.45 over 784 gcells
+worst slack max -0.27
+[INFO RSZ-0100] Repair move sequence: SplitLoadMove 
+[INFO RSZ-0094] Found 32 endpoints with setup violations.
+[INFO RSZ-0099] Repairing 32 out of 32 (100.00%) violating endpoints...
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.275 |       -7.3 |     32 | _869_/D
+[DEBUG RSZ-pnr_aware] the design is legalized
+[DEBUG RSZ-pnr_aware] routing congestion considered: the design is globally routed
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _248_ at (59.28, 32.20), congestion 0.25, density 0.85
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _248_ at (59.28, 32.20), congestion 0.25, density 0.85
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.40, density 0.84
+      45* |       0 |       0 |        1 |      0 |     0 |    +0.0% |   -0.275 |       -7.5 |     32 | _869_/D
+    final |       0 |       0 |        1 |      0 |     0 |    +0.0% |   -0.275 |       -7.5 |     32 | _869_/D
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0045] Inserted 1 buffers, 1 to split loads.
+[WARNING RSZ-0062] Unable to repair all setup violations.
+worst slack max -0.27
+pnr_aware siting: 13 sited, 0 kept as costed, 13 moved, 0 declined; displacement mean 11597 max 15045 dbu
+pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.539 over 13 new cells (0 at the floor, 0 at the cap, 0 with no loads), 0.000 over 0 upsizes (0 at the floor, 0 at the cap)
+pnr_aware stacked sites: 11 moved within their GCell, 2 left stacked with the GCell full
+pnr_aware upsizes: 0 accepted, 0 declined for congestion, 0 declined for room
+split      net _355_      at   38.76   54.60  congestion 0.40  clear
+added 1 cells: mean congestion 0.40, 0 in a starved band, 0 at or above 0.50, 0 illegal
+  split         1 cells, mean congestion 0.40
+worst slack max -0.30
+split    BUF_X1   clear
+split buffers: 1, 0 overlapping a cell

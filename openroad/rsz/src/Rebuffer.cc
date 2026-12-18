@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "BufferSiteFinder.hh"
 #include "BufferedNet.hh"
 #include "RebufferPlannerPool.hh"
 #include "RepairSetupProfiler.hh"
@@ -1741,7 +1742,14 @@ BnetPtr Rebuffer::bufferAt(const BnetPtr& head,
                            const int layer,
                            BufferSize& size)
 {
-  const BnetPtr wire_head = addWire(head, location, layer);
+  // Site the buffer before building the wire, so the wire and its RC estimate
+  // end where the buffer will be.
+  const std::optional<odb::Point> site
+      = adjustBufferLocation(location, size.cell, head);
+  if (!site) {
+    return nullptr;
+  }
+  const BnetPtr wire_head = addWire(head, *site, layer);
   if (!bufferSizeCanDriveLoad(size, wire_head, 0)) {
     return nullptr;
   }
@@ -1749,7 +1757,7 @@ BnetPtr Rebuffer::bufferAt(const BnetPtr& head,
   const FixedDelay buffer_delay
       = bufferDelay(size.cell, wire_head->slackTransition(), wire_head->cap());
   BnetPtr buffer = make_shared<BufferedNet>(BnetType::buffer,
-                                            location,
+                                            *site,
                                             size.cell,
                                             wire_head,
                                             corner_,
@@ -1879,11 +1887,20 @@ std::vector<Rebuffer::RankedOption> Rebuffer::bufferForTimingTopK(
                   if (step_wl >= remaining_wl) {
                     break;
                   }
-                  stepped = bufferAt(
+                  BnetPtr next = bufferAt(
                       stepped,
                       stepToward(stepped->location(), target_location, step_wl),
                       layer,
                       size);
+                  // Snapping must not push the chain away from the target, or
+                  // the walk would never reach it.
+                  if (next
+                      && odb::Point::manhattanDistance(target_location,
+                                                       next->location())
+                             >= remaining_wl) {
+                    break;
+                  }
+                  stepped = std::move(next);
                   if (!stepped) {
                     break;
                   }
@@ -2058,6 +2075,19 @@ void Rebuffer::warnPathTraceFailed(const sta::Pin* load_pin)
 
 void Rebuffer::warnNoDesignRuleSolution()
 {
+  if (pnrDeclinesCandidates()) {
+    // Under -pnr_aware, candidates declined for want of a site are expected, so
+    // they are not warned about per net.
+    debugPrint(logger_,
+               RSZ,
+               "rebuffer",
+               1,
+               "Skipping buffering because no valid buffering solution "
+               "satisfying the design rules can be found for net connected "
+               "to pin {}.",
+               network_->name(pin_));
+    return;
+  }
   if (countWorkerWarning(2009)) {
     return;
   }
@@ -2071,6 +2101,18 @@ void Rebuffer::warnNoDesignRuleSolution()
 
 void Rebuffer::warnNoViableBuffering(const sta::Pin* drvr_pin, const int rounds)
 {
+  if (pnrDeclinesCandidates()) {
+    // As above: -pnr_aware refused every site.
+    debugPrint(logger_,
+               RSZ,
+               "rebuffer",
+               1,
+               "cannot find a viable buffering solution on pin {} after "
+               "{} rounds of buffering (no solution meets design rules)",
+               network_->name(drvr_pin),
+               rounds);
+    return;
+  }
   if (countWorkerWarning(2021)) {
     return;
   }
@@ -2814,6 +2856,8 @@ bool Rebuffer::insertBufferOptions(
   // capacitance
   BufferedNetSeq new_opts;
   new_opts.reserve(opts.size() * 2);
+  // Buffer options sited away from their segment, added to `opts` below.
+  std::vector<const BufferedNet*> moved_opts;
   auto opts_iter = opts.begin();
 
   auto pass_through = [&](float threshold_cap) {
@@ -2859,12 +2903,19 @@ bool Rebuffer::insertBufferOptions(
 
     BnetPtr load_opt;
     FixedDelay load_opt_buffer_delay = FixedDelay::ZERO;
+    // The search below moves these onto a candidate that may yet be dropped
+    // for want of a site, so keep what the last emitted option set them to.
+    const FixedDelay emitted_slack = best_slack;
+    const float emitted_area = best_area;
     auto it = (new_opts.empty() && opts_iter == opts.end()
                && opts_iter > opts.begin())
                   ? (opts_iter - 1)
                   : opts_iter;
     for (; it != opts.end(); it++) {
       BnetPtr& opt = *it;
+      if (std::ranges::find(moved_opts, opt.get()) != moved_opts.end()) {
+        continue;
+      }
 
       if ((area_oriented
                ? (opt->slack() - buffer_size.intrinsic_delay >= slack_threshold
@@ -2887,16 +2938,86 @@ bool Rebuffer::insertBufferOptions(
     }
 
     if (load_opt) {
+      // Only offer a buffer where one can go; a declined candidate is not an
+      // option for this buffer size.
+      std::optional<odb::Point> buffer_loc;
+      if (area_oriented && exemplar != nullptr
+          && exemplar->type() == BnetType::buffer) {
+        // Area recovery keeps the placement the timing pass settled: searching
+        // again would answer differently and put the envelope out of reach.
+        buffer_loc = exemplar->location();
+      } else {
+        buffer_loc
+            = adjustBufferLocation(load_opt->location(), buffer_cell, load_opt);
+      }
+      if (!buffer_loc) {
+        best_slack = emitted_slack;
+        best_area = emitted_area;
+        continue;
+      }
+
+      // The option meets its parent at `join`. A buffer sited elsewhere drives
+      // the option's load straight from its site and is wired back to `join`,
+      // as a long-wire chain is.
+      const odb::Point join = load_opt->location();
+      const bool moved = *buffer_loc != join;
+      BnetPtr driven = load_opt;
+      int layer = BufferedNet::null_layer;
+      if (moved) {
+        BnetPtr below = load_opt;
+        if (load_opt->type() == BnetType::wire) {
+          layer = load_opt->layer();
+          below = load_opt->ref();
+        }
+        driven = addWire(below, *buffer_loc, layer, level);
+        if (!bufferSizeCanDriveLoad(buffer_size, driven)) {
+          best_slack = emitted_slack;
+          best_area = emitted_area;
+          continue;
+        }
+        load_opt_buffer_delay = bufferDelay(
+            buffer_cell, driven->slackTransition(), driven->cap());
+      }
+
       BnetPtr z = make_shared<BufferedNet>(BnetType::buffer,
-                                           load_opt->location(),
+                                           *buffer_loc,
                                            buffer_cell,
-                                           load_opt,
+                                           driven,
                                            corner_,
                                            resizer_,
                                            estimate_parasitics_);
-      z->setSlack(best_slack);
-      z->setSlackTransition(load_opt->slackTransition());
+      z->setSlack(driven->slack() - load_opt_buffer_delay);
+      z->setSlackTransition(driven->slackTransition());
       z->setDelay(load_opt_buffer_delay);
+
+      if (moved) {
+        z = addWire(z, join, layer, level);
+        debugPrint(logger_,
+                   RSZ,
+                   "rebuffer",
+                   3,
+                   "{:{}s}buffer {} sited away, load {} delay {}: {}",
+                   "",
+                   level,
+                   buffer_cell->name(),
+                   units_->capacitanceUnit()->asString(driven->cap()),
+                   delayAsString(load_opt_buffer_delay.toSeconds(), this),
+                   z->to_string(resizer_));
+        // The wire back puts it past this size's input cap: it joins the
+        // options yet to pass in cap order, to be kept or dropped as they
+        // are, but is not buffered again.
+        const auto passed = opts_iter - opts.begin();
+        const auto at
+            = std::find_if(opts_iter, opts.end(), [&z](const BnetPtr& opt) {
+                return opt->cap() > z->cap();
+              });
+        moved_opts.push_back(z.get());
+        opts.insert(at, std::move(z));
+        opts_iter = opts.begin() + passed;
+        best_slack = emitted_slack;
+        best_area = emitted_area;
+        continue;
+      }
 
       if (!assured_satisfied && z->fitsEnvelope(assured_envelope)) {
         assured_satisfied = true;
@@ -2910,7 +3031,7 @@ bool Rebuffer::insertBufferOptions(
                  "",
                  level,
                  buffer_cell->name(),
-                 units_->capacitanceUnit()->asString(load_opt->cap()),
+                 units_->capacitanceUnit()->asString(driven->cap()),
                  delayAsString(load_opt_buffer_delay.toSeconds(), this),
                  z->to_string(resizer_));
       new_opts.push_back(std::move(z));
@@ -3052,6 +3173,10 @@ void Rebuffer::initForPlanning(sta::Scene* corner, const bool worker)
   init(/*find_max_wire_length=*/!worker);
   owned_delay_calc_.reset(worker ? arc_delay_calc_->copy() : nullptr);
   initOnCorner(corner);
+
+  // Build the siting state here, on the main thread, before the worker planners
+  // site buffers from their own threads and race to build it.
+  resizer_->bufferSiteFinder().prepareForPlanning();
 }
 
 float Rebuffer::findBufferLoadLimitImpliedByDriverSlew(sta::LibertyCell* cell)
@@ -3767,6 +3892,21 @@ int Rebuffer::exportBufferTree(const BufferedNetPtr& choice,
         // In this rebuffer logic, target loads can be on different dbNets.
         // So we pass 'true' to 'loads_on_diff_nets' argument.
         odb::Point buffer_loc = node->location();
+        // The GCell this buffer was sited in, measured as the tree is built.
+        std::optional<BufferSiteFinder::Site> sited;
+        if (resizer_->pnrAware()) {
+          // The sites were chosen before any of this tree's buffers existed,
+          // so two can share one. freeSiteInRegion() moves this one to a free
+          // site inside its GCell, which the density grid now shows with the
+          // earlier ones in it. When none is free the planned point stands and
+          // insertBufferPostProcess() legalizes the overlap: the tree is
+          // chosen, so the buffer cannot be skipped.
+          BufferSiteFinder& finder = resizer_->bufferSiteFinder();
+          sited = finder.siteAt(buffer_loc);
+          sited->location = finder.freeSiteInRegion(
+              *sited, db_network_->staToDb(buffer_cell));
+          buffer_loc = sited->location;
+        }
         odb::dbInst* buf_inst = db_network_->staToDb(
             resizer_->insertBufferBeforeLoads(net,
                                               &child_loads,
@@ -3802,6 +3942,30 @@ int Rebuffer::exportBufferTree(const BufferedNetPtr& choice,
                      buf_inst->getName(),
                      buffer_cell->name(),
                      child_loads.size());
+
+          // Level 1: one line per buffer a materialized tree inserts (a later
+          // move may still remove it), with its GCell's congestion and
+          // density. `(unsited)` marks buffers inserted with -pnr_aware off.
+          const bool as_sited = sited.has_value();
+          debugPrint(
+              logger_,
+              RSZ,
+              "pnr_aware",
+              1,
+              "insert {} {} rebuffering net {} at ({}, {}), "
+              "congestion {:.2f}, density {:.2f}{}",
+              buf_inst->getName(),
+              buffer_cell->name(),
+              network_->pathName(net),
+              units_->distanceUnit()->asString(
+                  resizer_->dbuToMeters(buffer_loc.x()), 2),
+              units_->distanceUnit()->asString(
+                  resizer_->dbuToMeters(buffer_loc.y()), 2),
+              as_sited ? sited->congestion
+                       : resizer_->bufferSiteFinder().congestion(buffer_loc),
+              as_sited ? sited->density
+                       : resizer_->bufferSiteFinder().gcellDensity(buffer_loc),
+              as_sited ? "" : " (unsited)");
 
           // Print each load pin's full hierarchical name
           if (logger_->debugCheck(RSZ, "rebuffer", 3)) {
@@ -3892,6 +4056,10 @@ void Rebuffer::setPin(sta::Pin* drvr_pin)
   pin_ = drvr_pin;
   drvr_port_ = network_->libertyPort(drvr_pin);
   drvr_load_high_water_mark_ = 0;
+  siting_drvr_loc_.reset();
+  if (drvr_pin != nullptr) {
+    siting_drvr_loc_ = db_network_->location(drvr_pin);
+  }
   // The gate-delay memo serves the planning of one driver.
   buffer_delay_cache_.clear();
 
@@ -4190,6 +4358,8 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
           warm_input_drivers(job.drvr_pin);
         }
       }
+      // The previous batch's commits may have made the siting grids stale.
+      resizer_->bufferSiteFinder().prepareForPlanning();
       const std::vector<int> slots(std::min(pool_threads, jobs.size()));
       worker_pool.parallelFor(slots, [&](int) {
         const RebufferPlannerPool::Lease lease(planners);
@@ -4340,6 +4510,18 @@ void Rebuffer::planDriver(DriverPlan& job,
     for (int i = 0; i < 3 && timing_tree; i++) {
       timing_tree = bufferForTiming(timing_tree);
       if (!timing_tree) {
+        if (pnrDeclinesCandidates()) {
+          debugPrint(logger_,
+                     RSZ,
+                     "rebuffer",
+                     1,
+                     "cannot find a viable buffering solution on pin {} "
+                     "after {} rounds of buffering (no solution meets "
+                     "design rules)",
+                     network_->name(drvr_pin),
+                     i + 1);
+          break;
+        }
         if (countWorkerWarning(2005)) {
           break;
         }
@@ -4999,6 +5181,75 @@ int Rebuffer::rebufferPin(const sta::Pin* drvr_pin,
   debugPrint(logger_, RSZ, "rebuffer", 2, "-------------------------------");
 
   return inserted_count;
+}
+
+////////////////////////////////////////////////////////////////
+// PNR-aware rebuffering
+
+bool Rebuffer::pnrDeclinesCandidates() const
+{
+  // Under -pnr_aware a pin can be left unbuffered because every site was
+  // refused. That is expected, so the RSZ-2005/2009/2021 warnings go to the
+  // debug log instead; BufferSiteFinder::Stats counts these as `no_site`.
+  return resizer_->pnrAware();
+}
+
+std::optional<odb::Point> Rebuffer::adjustBufferLocation(
+    const odb::Point& desired,
+    sta::LibertyCell* buffer_cell,
+    const BufferedNetPtr& driven)
+{
+  if (!resizer_->pnrAware()) {
+    return desired;
+  }
+  odb::dbMaster* master = db_network_->staToDb(buffer_cell);
+  if (master == nullptr) {
+    return desired;
+  }
+
+  // Nothing when no GCell near it inside the box is at or under the congestion
+  // ceiling with room for the buffer: the candidate is dropped.
+  const std::optional<BufferSiteFinder::Site> site
+      = resizer_->bufferSiteFinder().siteInBox(
+          desired, master, driverLoadBoxes(driven));
+  if (!site) {
+    return std::nullopt;
+  }
+  return site->location;
+}
+
+std::optional<BufferSiteFinder::DriverLoadBoxes> Rebuffer::driverLoadBoxes(
+    const BufferedNetPtr& driven) const
+{
+  if (!siting_drvr_loc_ || driven == nullptr) {
+    return std::nullopt;
+  }
+  std::vector<odb::Point> pins;
+  // Down to the loads, stopping at buffers: a buffer's input stands where it
+  // does.
+  std::vector<const BufferedNet*> stack{driven.get()};
+  while (!stack.empty()) {
+    const BufferedNet* node = stack.back();
+    stack.pop_back();
+    if (node == nullptr) {
+      continue;
+    }
+    switch (node->type()) {
+      case BufferedNetType::load:
+      case BufferedNetType::buffer:
+        pins.push_back(node->location());
+        break;
+      case BufferedNetType::junction:
+        stack.push_back(node->ref2().get());
+        stack.push_back(node->ref().get());
+        break;
+      case BufferedNetType::wire:
+      case BufferedNetType::via:
+        stack.push_back(node->ref().get());
+        break;
+    }
+  }
+  return BufferSiteFinder::driverLoadBoxes(*siting_drvr_loc_, pins);
 }
 
 void Rebuffer::rebufferNet(const sta::Pin* drvr_pin)

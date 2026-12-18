@@ -4,9 +4,12 @@
 #include "CloneCandidate.hh"
 
 #include <memory>
+#include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
+#include "BufferSiteFinder.hh"
 #include "MoveCandidate.hh"
 #include "OptimizerTypes.hh"
 #include "db_sta/dbNetwork.hh"
@@ -133,8 +136,24 @@ bool CloneCandidate::rewireCloneTopology()
 
 MoveResult CloneCandidate::applyClone()
 {
+  // Sited like a buffer on the net whose loads the clone takes over: declined
+  // when -pnr_aware finds no GCell.
+  const std::optional<BufferSiteFinder::Site> site
+      = siteNewCell(drvr_pin_,
+                    clone_loc_,
+                    clone_cell_,
+                    sta::PinSeq(moved_loads_.begin(), moved_loads_.end()));
+  if (!site) {
+    debugPrint(resizer_.logger(),
+               RSZ,
+               "clone_move",
+               2,
+               "REJECT CloneMove {}: no site for the clone",
+               resizer_.network()->pathName(drvr_pin_));
+    return rejectedMove();
+  }
   clone_inst_
-      = resizer_.makeInstance(clone_cell_, "clone", parent_, clone_loc_);
+      = resizer_.makeInstance(clone_cell_, "clone", parent_, site->location);
   if (clone_inst_ == nullptr) {
     return rejectedMove();
   }
@@ -151,6 +170,10 @@ MoveResult CloneCandidate::applyClone()
   if (!rewireCloneTopology()) {
     return rejectedMove();
   }
+  reportSitedCell(
+      clone_inst_,
+      "cloning " + std::string(resizer_.network()->pathName(drvr_inst_)),
+      *site);
 
   return {
       .accepted = true,

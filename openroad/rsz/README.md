@@ -258,6 +258,7 @@ repair_timing
     [-max_utilization util]
     [-max_buffer_percent buffer_percent]
     [-match_cell_footprint]
+    [-pnr_aware]
     [-verbose]
 ```
 
@@ -296,6 +297,7 @@ repair_timing
 | `-max_iterations` | Defines the maximum number of iterations executed when repairing setup and hold violations. The default is `-1`, which disables the limit of iterations. |
 | `-max_buffer_percent` | Specify a maximum number of buffers to insert to repair hold violations as a percentage of the number of instances in the design. The default value is `20`, and the allowed values are integers `[0, 100]`. |
 | `-match_cell_footprint` | Obey the Liberty cell footprint when swapping gates. |
+| `-pnr_aware` | Enable placement- and routing-aware optimization once the design is legalized and globally routed. The moves that add cells (buffer, split and clone) choose where the cell goes, and upsizes are checked, against the routing congestion of the GCells involved and whether the placement has room. A new cell goes to the emptiest GCell, by placement density, among the one the timing solution asked for and those within three GCells of it, its own winning a tie. A GCell qualifies when its congestion is at most the mean congestion over the box spanning the cell's driver and all its loads, held between 50% and 95%, when it has room for the cell (its density plus the cell's own footprint is at most 100%), and, unless it is the cell's own, when it reaches into the box between the driver and its nearest load. The move is declined when no GCell qualifies. The cell is then placed on a free site of the chosen GCell. An upsize is declined when the instance's GCell is more congested than the mean between the instance and its loads (held between 50% and 95%), or when the GCells within one ring of it have no room for the extra footprint; an upsized instance is never moved. Density is counted per GCell over the area standard cells can use, from the instance and blocked areas `report_placement_density` reports. Before global routing the request is ignored with a warning. Off by default. `rsz::report_pnr_siting` summarizes the decisions, `set_debug_level RSZ pnr_aware 1` prints one line per added cell, and level 2 one per upsize decision. |
 | `-verbose` | Enable verbose logging of the repair progress. |
 
 Use `-path_group` to focus optimization on one class of paths, where a path

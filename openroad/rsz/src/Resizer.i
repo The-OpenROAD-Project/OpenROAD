@@ -408,6 +408,32 @@ resolve_path_group(const char* path_group)
 }
 
 void
+set_pnr_aware(bool pnr_aware)
+{
+  ensureLinked();
+  Resizer *resizer = getResizer();
+  resizer->setPnrAware(pnr_aware);
+}
+
+// Forget what the siting has done so far, so that a report covers one command.
+void
+reset_pnr_stats()
+{
+  ensureLinked();
+  getResizer()->resetPnrStats();
+}
+
+// What the siting decided: candidates sited, kept where they were costed, moved
+// and declined, how far the moved ones went, the congestion ceilings, and the
+// upsizes it allowed or refused.
+void
+report_pnr_siting()
+{
+  ensureLinked();
+  getResizer()->reportPnrSiting();
+}
+
+void
 repair_setup_pin_cmd(Pin *end_pin)
 {
   ensureLinked();

@@ -80,6 +80,7 @@ using BufferedNetPtr = std::shared_ptr<BufferedNet>;
 using PinPtr = const sta::Pin*;
 using PinVector = std::vector<PinPtr>;
 
+class BufferSiteFinder;
 class RecoverPower;
 class RepairDesign;
 class RepairHold;
@@ -301,6 +302,37 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   // Validates a -path_group name, defining the matching OpenSTA group_path
   // if the SDC has none.  Returns "" to repair every group.
   std::string resolvePathGroup(const char* path_group);
+
+  // Placement- and routing-aware optimization, requested with -pnr_aware on
+  // repair_timing: transforms that add cells choose where to put them from
+  // routing congestion and placement density, against the ceilings in
+  // BufferSiteFinder. Off by default.
+
+  // Request per command; pnrAware() reports whether the request is actually
+  // in effect, which also requires a placed, legalized and globally routed
+  // design. Either way the request releases the placement density grid a
+  // previous one left behind.
+  void setPnrAware(bool pnr_aware);
+  bool pnrAware() const;
+
+  // What the buffer siting decided: sited, kept where costed, moved and
+  // declined, how far the moved ones went, and the congestion ceilings.
+  void reportPnrSiting() const;
+  // Forget it, so a report covers one command.
+  void resetPnrStats();
+
+  // Whether grt::RoutingCongestion is called at all: only once the design is
+  // legalized and globally routed. Before that the only congestion is a RUDY
+  // estimate that is costly to keep current.
+  bool congestionAware() const;
+  // Whether every core instance is on a row origin and the site grid, as after
+  // detailed placement. Resolved once per command, before it inserts anything.
+  bool designLegalized() const;
+  // Whether the global router has routes for the design. Resolved once per
+  // command.
+  bool globallyRouted() const;
+
+  BufferSiteFinder& bufferSiteFinder() const { return *buffer_site_finder_; }
   const GlobalSizingConfig& globalSizingConfig() const
   {
     return global_sizing_config_;
@@ -663,6 +695,9 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
 
   ////////////////////////////////////////////////////////////////
   void initBlock();
+  // Whether the block has rows and every core instance is placed. Until then a
+  // -pnr_aware request is ignored.
+  bool designPlaced() const;
   void journalBeginTest();
   void journalRestoreTest();
   void eliminateDeadLogic(bool clean_nets);
@@ -1228,6 +1263,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   std::unique_ptr<RepairHold> repair_hold_;
   std::unique_ptr<ConcreteSwapArithModules> swap_arith_modules_;
   std::unique_ptr<Rebuffer> rebuffer_;
+  std::unique_ptr<BufferSiteFinder> buffer_site_finder_;
 
   // Layer RC per wire length indexed by layer->getNumber(), corner->index
   sta::LibertyCellSet dont_use_;
@@ -1340,6 +1376,15 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   bool sizing_keep_site_ = false;
   bool sizing_keep_vt_ = false;
   bool disable_buffer_pruning_ = false;
+
+  // Placement- and routing-aware optimization; see pnrAware().
+  // `pnr_aware_usable_` memoizes whether the design is placed, legalized and
+  // globally routed, and is reset by setPnrAware().
+  bool pnr_aware_ = false;
+  mutable std::optional<bool> pnr_aware_usable_;
+  // Memoized designLegalized() and globallyRouted(), reset by setPnrAware().
+  mutable std::optional<bool> design_legalized_;
+  mutable std::optional<bool> globally_routed_;
 
   // Global sizing config consumed by GlobalSizingPolicy. Populated by
   // initBlock() from `set_global_sizing_config` dbProperties; in-struct

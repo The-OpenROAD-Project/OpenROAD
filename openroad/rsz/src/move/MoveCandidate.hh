@@ -5,10 +5,13 @@
 
 #include <algorithm>
 #include <optional>
+#include <string>
 #include <type_traits>
 #include <vector>
 
+#include "BufferSiteFinder.hh"
 #include "OptimizerTypes.hh"
+#include "odb/geom.h"
 #include "rsz/Resizer.hh"
 
 namespace rsz {
@@ -21,6 +24,14 @@ void appendUnique(std::vector<T>& values, const std::type_identity_t<T> value)
     values.push_back(value);
   }
 }
+
+// The boxes -pnr_aware judges a cell between `drvr_pin` and `loads` by; see
+// BufferSiteFinder::driverLoadBoxes().  Nothing with -pnr_aware off, or
+// without a load.
+std::optional<BufferSiteFinder::DriverLoadBoxes> pnrDriverLoadBoxes(
+    Resizer& resizer,
+    const sta::Pin* drvr_pin,
+    const sta::PinSeq& loads);
 
 // === Move candidate interface ==============================================
 
@@ -85,6 +96,46 @@ class MoveCandidate
   // gain) and rejects it once the gain is gone.
   void chargeCellSwapSideCosts(const DelayEstimate& delay_est,
                                Estimate& estimate) const;
+
+  // Where -pnr_aware puts a cell this move adds between `drvr_pin` and
+  // `loads`, near `desired`; see BufferSiteFinder::siteNewCell(). Nothing when
+  // no site qualifies and the move should be declined.
+  std::optional<BufferSiteFinder::Site> siteNewCell(
+      const sta::Pin* drvr_pin,
+      const odb::Point& desired,
+      sta::LibertyCell* cell,
+      const sta::PinSeq& loads) const;
+  // One -pnr_aware level-1 line for a cell placed with siteNewCell(): `why` it
+  // was added, where it stands, and the numbers its site was judged on.
+  void reportSitedCell(sta::Instance* inst,
+                       const std::string& why,
+                       const BufferSiteFinder::Site& site) const;
+  // Whether -pnr_aware lets `inst` become `cell` where it stands; see
+  // BufferSiteFinder::upsizeFits().
+  bool upsizeFits(sta::Instance* inst, sta::LibertyCell* cell) const;
+
+  // siteNewCell() for a `buffer_cell` buffer that is resized afterwards, as
+  // resizeNewBuffer() does: with -pnr_aware it is sited for the cell it is
+  // expected to end as, found from `loads` and `drvr_loc`, unless its GCell has
+  // no free site for that cell and has one for `buffer_cell`. `sited` is the
+  // cell the site was made for.
+  std::optional<BufferSiteFinder::Site> siteResizedBuffer(
+      const sta::Pin* drvr_pin,
+      const odb::Point& drvr_loc,
+      sta::LibertyCell* buffer_cell,
+      sta::LibertyCell* resized,
+      const sta::PinSeq& loads,
+      sta::LibertyCell*& sited) const;
+  // The cell resizeToTargetSlew() should give a `buffer_cell` buffer that
+  // drives `loads` from `drvr_loc`, estimated before it exists from their pin
+  // capacitance and the wire to them.
+  sta::LibertyCell* resizedBufferCell(sta::LibertyCell* buffer_cell,
+                                      const odb::Point& drvr_loc,
+                                      const sta::PinSeq& loads) const;
+  // Resizes the new buffer that drives `buffer_output` to the target slew of
+  // its load. With -pnr_aware it takes no cell wider than `sited`, which
+  // siteResizedBuffer() made room for.
+  void resizeNewBuffer(sta::Pin* buffer_output, sta::LibertyCell* sited) const;
 
   // === Candidate identity ===================================================
   Resizer& resizer_;
