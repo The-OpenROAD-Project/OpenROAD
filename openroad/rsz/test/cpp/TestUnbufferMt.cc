@@ -5,6 +5,7 @@
 // prepareInputs() estimates, the candidate generate() offers, and the buffer
 // apply() removes.
 
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <vector>
@@ -21,8 +22,12 @@
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "rsz/Resizer.hh"
+#include "sta/Delay.hh"
+#include "sta/MinMax.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
+#include "sta/Sdc.hh"
+#include "sta/Transition.hh"
 
 namespace rsz {
 namespace {
