@@ -3,8 +3,33 @@
 
 // VtSwapMt, SizeUpMt and SwapPinsMt moves.
 
+#include <algorithm>
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
+
 #include "TestResizerMtFixture.hh"
+#include "engine/OptimizationPolicyConfig.hh"
+#include "engine/OptimizerTypes.hh"
+#include "gtest/gtest.h"
+#include "model/DelayModel.hh"
 #include "model/TimingContract.hh"
+#include "move/CellSwap.hh"
+#include "move/SwapPinsCandidate.hh"
+#include "policy/setup/SetupPolicy.hh"
+#include "policy/setup/SetupScorer.hh"
+#include "rsz/Resizer.hh"
+#include "sta/Delay.hh"
+#include "sta/Fuzzy.hh"
+#include "sta/Graph.hh"
+#include "sta/Liberty.hh"
+#include "sta/MinMax.hh"
+#include "sta/Mode.hh"
+#include "sta/NetworkClass.hh"
+#include "sta/Scene.hh"
+#include "sta/Sdc.hh"
+#include "sta/Transition.hh"
 
 namespace rsz {
 
@@ -21,7 +46,10 @@ TEST_F(TestResizerMt, SwapPinsMtCandidateChargesDisplacedSignal)
   ASSERT_TRUE(a1 != nullptr && a2 != nullptr && zn != nullptr);
   const std::shared_ptr<const SwapPinsInput> input
       = std::make_shared<const SwapPinsInput>(SwapPinsInput{
-          .input_port = a1, .input_delay = 50e-12f, .equivalents = {}});
+          .input_port = a1,
+          .input_delay = 50e-12f,
+          .equivalents = {},
+      });
 
   const OptimizationPolicyConfig policy_config;
   const SetupScorer scorer(policy_config);
@@ -50,6 +78,7 @@ TEST_F(TestResizerMt, SwapPinsMtCandidateChargesDisplacedSignal)
   const Estimate safe_estimate = safe.accept(scorer);
   EXPECT_TRUE(safe_estimate.legal);
   EXPECT_FLOAT_EQ(safe_estimate.score, 10e-12f);
+  ASSERT_TRUE(safe_estimate.side_loss.has_value());
   EXPECT_FLOAT_EQ(*safe_estimate.side_loss, 0.0f);
 
   // A negative-slack victim pays the full gain back, so the swap is rejected.
@@ -60,6 +89,7 @@ TEST_F(TestResizerMt, SwapPinsMtCandidateChargesDisplacedSignal)
       {.port = a2, .delay = 40e-12f, .pin = victim, .slack = -5e-12f});
   const Estimate wash_estimate = wash.accept(scorer);
   EXPECT_FALSE(wash_estimate.legal);
+  ASSERT_TRUE(wash_estimate.side_loss.has_value());
   EXPECT_FLOAT_EQ(*wash_estimate.side_loss, 10e-12f);
   EXPECT_EQ(wash_estimate.reason, std::string("side_loss_non_improving"));
 
@@ -264,7 +294,7 @@ TEST_F(TestResizerMt, InputCapBudgetsMatchMaxCapCheck)
     return cap;
   };
   // Every replacement gets the same answer from both checks.
-  const auto expect_same_answers = [&]() {
+  const auto expect_same_answers = [&] {
     const std::vector<Resizer::InputCapBudget> budgets
         = resizer_.inputCapBudgets(inst);
     std::vector<bool> fits;
@@ -407,6 +437,121 @@ TEST_F(TestResizerMt, TimingContractEndpointHelpersFindFloorAndTnsViolations)
   for (sta::Vertex* v : tns_broken) {
     EXPECT_EQ(graph->pinLoadVertex(v->pin()), v);
   }
+}
+
+TEST_F(TestResizerMtSequential, CellSwapImpactSkipsIdealRegisterClockNet)
+{
+  prepareFlipFlop("DFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta_->setOutputDelay(db_network_->findPin("out0"),
+                       sta::RiseFallBoth::riseFall(),
+                       sdc->findClock("clk"),
+                       sta::RiseFall::rise(),
+                       nullptr,
+                       false,
+                       false,
+                       sta::MinMaxAll::all(),
+                       false,
+                       1e-9,
+                       sdc);
+  ep_.estimateWireParasitics();
+  resizer_.runRepairSetupPreamble();
+  sta_->updateTiming(true);
+
+  sta::Network* network = sta_->network();
+  sta::Instance* seq_inst = network->findInstance("dq_seq");
+  sta::LibertyCell* dff_x2 = network->findLibertyCell("DFF_X2");
+  const sta::Net* clk_net = network->net(network->findPin("dq_seq/CK"));
+  const sta::Net* data_net = network->net(network->findPin("dq_seq/D"));
+  const sta::Net* q_net = network->net(network->findPin("dq_seq/Q"));
+  ASSERT_NE(seq_inst, nullptr);
+  ASSERT_NE(dff_x2, nullptr);
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_NE(data_net, nullptr);
+  ASSERT_NE(q_net, nullptr);
+
+  const auto contains_net = [](const MoveImpact& impact, const sta::Net* net) {
+    return std::ranges::find(impact.timing_effect_nets, net)
+           != impact.timing_effect_nets.end();
+  };
+
+  // Ideal clock on CK in every mode is omitted from timing_effect_nets so
+  // independent register swaps sharing an ideal clock net can commit in the
+  // same batch.
+  Target ideal_target = makeTarget("out0", "dq_seq", "Q");
+  CellSwapCandidate ideal_candidate(resizer_,
+                                    ideal_target,
+                                    seq_inst,
+                                    dff_x2,
+                                    MoveType::kSizeUp,
+                                    /*cost_divisor=*/1.0f);
+  const MoveImpact ideal_impact = ideal_candidate.impact();
+  EXPECT_TRUE(ideal_impact.complete);
+  EXPECT_FALSE(contains_net(ideal_impact, clk_net));
+  EXPECT_TRUE(contains_net(ideal_impact, data_net));
+  EXPECT_TRUE(contains_net(ideal_impact, q_net));
+
+  // While alt_mode also keeps CK ideal (with its clock network built),
+  // clk_net is still omitted from timing_effect_nets.
+  sta::Mode* alt_mode = sta_->makeMode("alt_prop");
+  ASSERT_NE(alt_mode, nullptr);
+  sta::PinSet alt_clk_pins(network);
+  alt_clk_pins.insert(network->findPin("clk"));
+  sta_->makeClock("clk",
+                  alt_clk_pins,
+                  /*add_to_pins=*/false,
+                  1e-9f,
+                  {0.0f, 0.5e-9f},
+                  "",
+                  alt_mode);
+  sta_->ensureClkNetwork(alt_mode);
+  CellSwapCandidate both_ideal_candidate(resizer_,
+                                         ideal_target,
+                                         seq_inst,
+                                         dff_x2,
+                                         MoveType::kSizeUp,
+                                         /*cost_divisor=*/1.0f);
+  const MoveImpact both_ideal_impact = both_ideal_candidate.impact();
+  EXPECT_TRUE(both_ideal_impact.complete);
+  EXPECT_FALSE(contains_net(both_ideal_impact, clk_net));
+  EXPECT_TRUE(contains_net(both_ideal_impact, data_net));
+  EXPECT_TRUE(contains_net(both_ideal_impact, q_net));
+
+  // If alt_mode marks CK propagated while target_.mode() keeps it ideal,
+  // the clock net must remain in timing_effect_nets because a cell swap
+  // changes clock-pin capacitance globally across all modes.
+  sta_->setPropagatedClock(alt_mode->sdc()->findClock("clk"), alt_mode);
+  sta_->ensureClkNetwork(alt_mode);
+  CellSwapCandidate mixed_candidate(resizer_,
+                                    ideal_target,
+                                    seq_inst,
+                                    dff_x2,
+                                    MoveType::kSizeUp,
+                                    /*cost_divisor=*/1.0f);
+  const MoveImpact mixed_impact = mixed_candidate.impact();
+  EXPECT_TRUE(mixed_impact.complete);
+  EXPECT_TRUE(contains_net(mixed_impact, clk_net));
+  EXPECT_TRUE(contains_net(mixed_impact, data_net));
+  EXPECT_TRUE(contains_net(mixed_impact, q_net));
+
+  // Propagated clock on CK changes real clock network capacitance and stays in
+  // timing_effect_nets.
+  sta_->setPropagatedClock(sdc->findClock("clk"), sta_->cmdMode());
+  sta_->updateTiming(true);
+  Target prop_target = makeTarget("out0", "dq_seq", "Q");
+  CellSwapCandidate prop_candidate(resizer_,
+                                   prop_target,
+                                   seq_inst,
+                                   dff_x2,
+                                   MoveType::kSizeUp,
+                                   /*cost_divisor=*/1.0f);
+  const MoveImpact prop_impact = prop_candidate.impact();
+  EXPECT_TRUE(prop_impact.complete);
+  EXPECT_TRUE(contains_net(prop_impact, clk_net));
+  EXPECT_TRUE(contains_net(prop_impact, data_net));
+  EXPECT_TRUE(contains_net(prop_impact, q_net));
 }
 
 }  // namespace rsz

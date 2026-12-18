@@ -12,6 +12,7 @@
 #include "move/MoveCandidate.hh"
 #include "move/MoveGenerator.hh"
 #include "move/RebufferPlannerPool.hh"
+#include "rsz/Resizer.hh"
 
 namespace rsz {
 

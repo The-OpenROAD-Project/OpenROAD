@@ -12,6 +12,36 @@ package(
 )
 
 cc_test(
+    name = "bit_range_test",
+    srcs = ["TestBitRange.cc"],
+    deps = [
+        "//openroad/syn/src/lir",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "tri_types_test",
+    srcs = ["TestTriTypes.cc"],
+    deps = [
+        "//openroad/syn/src/lir",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "hierarchical_names_test",
+    srcs = ["TestHierarchicalNames.cc"],
+    deps = [
+        "//openroad/syn/src/lir",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "ids_test",
     srcs = ["TestIds.cc"],
     deps = [
@@ -155,6 +185,19 @@ cc_test(
         "//openroad/utl",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "fanout_index_test",
+    srcs = ["TestFanoutIndex.cc"],
+    deps = [
+        ":lir_test_utils",
+        ":test_liberty",
+        "//openroad/syn/src/lir",
         "@abseil-cpp//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

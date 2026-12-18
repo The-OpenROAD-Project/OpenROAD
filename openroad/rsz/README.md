@@ -144,6 +144,14 @@ When neither the liberty libraries nor the SDC constrain fanout,
 `repair_design` uses a default limit of 50 load pins to build a buffer tree
 for high-fanout nets. Use `set_max_fanout` to constrain fanout explicitly.
 
+When the design has logic standard cells and none of them is placed, as in a
+netlist straight from synthesis, fanout repair by location cannot split the
+loads of a net, whose pins are all at one point. Placed well taps and other
+non-logic cells do not count. `repair_design` then runs its `-pre_placement`
+round on the nets over their fanout limit only: it buffers them by gain and
+sizes their drivers, and leaves the buffers it inserts unplaced. A design with
+any placed logic standard cell is repaired as before.
+
 ```tcl
 repair_design 
     [-max_wire_length max_length]
@@ -267,7 +275,7 @@ repair_timing
 | `-libraries` | Deprecated. The passed value is ignored. |
 | `-allow_setup_violations` | While repairing hold violations, buffers are not inserted that will cause setup violations unless `-allow_setup_violations` is specified. |
 | `-sequence` | Specify a particular order of setup timing optimization moves. The default is "unbuffer vt_swap sizeup swap buffer clone split". Obeys skip flags also. |
-| `-phases` | Specify a particular order of timing optimization phases. For setup repair, the default is "LEGACY LAST_GASP CRIT_VT_SWAP"; the experimental `PARALLEL_EVAL` policy is described in [PARALLEL_EVAL Policy](#parallel_eval-policy). `CAPTURE_VT_SWAP` VT-swaps registers whose only failing setup checks are at their data inputs, to the VT with the shorter setup time. `PARALLEL_EVAL` VT-swaps the capture flip-flops of its violating data-input setup checks itself, including multi-bit and statetable flip-flops, so it needs no `CAPTURE_VT_SWAP` after it for them. It does not swap capture latches or registers whose only violations are recovery checks; list `CAPTURE_VT_SWAP` after it for those. For hold repair (`-hold`), valid phases are `LEGACY` (default) and `PARALLEL_EVAL` (unified parallel evaluation competing bufferless higher-VT/downsizing slowdown and shared hold delay buffering; pass `-skip_buffering` for bufferless slowdown only). When neither `-setup` nor `-hold` is given (or both are given), including `PARALLEL_EVAL` in `-phases` enables `PARALLEL_EVAL` for both setup and hold repair. |
+| `-phases` | Specify a particular order of timing optimization phases. For setup repair, the default is "LEGACY LAST_GASP CRIT_VT_SWAP"; the experimental `PARALLEL_EVAL` policy is described in [PARALLEL_EVAL Policy](#parallel_eval-policy). `CAPTURE_VT_SWAP` VT-swaps capture registers with failing data-input setup checks to the VT that shortens setup without worsening output setup timing. `PARALLEL_EVAL` VT-swaps the capture flip-flops of its violating data-input setup checks itself, including multi-bit and statetable flip-flops, so it needs no `CAPTURE_VT_SWAP` after it for them. It does not swap capture latches or registers whose only violations are recovery checks; list `CAPTURE_VT_SWAP` after it for those. For hold repair (`-hold`), valid phases are `LEGACY` (default) and `PARALLEL_EVAL` (unified parallel evaluation competing bufferless higher-VT/downsizing slowdown and shared hold delay buffering; pass `-skip_buffering` for bufferless slowdown only). When neither `-setup` nor `-hold` is given (or both are given), including `PARALLEL_EVAL` in `-phases` enables `PARALLEL_EVAL` for both setup and hold repair. |
 | `-path_group` | Restrict setup and hold repair to one path group: `reg2reg`, `in2reg`, `reg2out`, `in2out`, `gated_clock`, or a group the SDC defines with `group_path`. Any other name warns and repairs every path group, which is the default. A built-in group that the SDC has no `group_path` for is created, so timing reports group paths the same way `repair_timing` optimizes them. |
 | `-skip_pin_swap` | Flag to skip pin swap. The default is to perform pin swap transform during setup fixing. |
 | `-skip_gate_cloning` | Flag to skip gate cloning. The default is to perform gate cloning transform during setup fixing. |
@@ -314,9 +322,12 @@ endpoints are not classified as the built-in groups' are. Repair moves can
 change an endpoint's paths outside the group, which can get worse; an
 unrestricted `repair_timing` afterwards repairs those.
 
-Group membership comes from OpenSTA, so a `-path_group` run costs one path
-query per violating endpoint per pass. On a design with a few hundred
-violating endpoints this is roughly 15% on top of an unrestricted run.
+Group membership is evaluated by scanning endpoints directly with OpenSTA's
+`VisitPathEnds` rather than running per-endpoint `findPathEnds` queries,
+pruning non-violating endpoints in O(1) from cached vertex slacks (in scalar
+mode) and parallelizing large scans across `set_thread_count` workers. Under
+`PARALLEL_EVAL`, endpoint worst paths are cached across the batch and WNS/TNS
+are collected in one pass, keeping runtime close to an unrestricted run.
 
 The startpoint TNS column only reflects the start side of the group, since a
 startpoint's worst path can leave the group.

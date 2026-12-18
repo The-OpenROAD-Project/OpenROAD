@@ -6,15 +6,18 @@
 
 #include <fcntl.h>
 #include <netinet/in.h>
-#include <poll.h>
+#include <sys/poll.h>
 #include <sys/socket.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <initializer_list>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -26,6 +29,14 @@
 #include "boost/asio/ip/address.hpp"
 #include "boost/asio/ip/tcp.hpp"
 #include "boost/asio/write.hpp"
+#include "boost/beast/core/buffers_to_string.hpp"
+#include "boost/beast/core/error.hpp"
+#include "boost/beast/core/flat_buffer.hpp"
+#include "boost/beast/core/stream_traits.hpp"
+#include "boost/beast/http/field.hpp"
+#include "boost/beast/websocket/rfc6455.hpp"
+#include "boost/beast/websocket/stream.hpp"
+#include "boost/beast/websocket/stream_base.hpp"
 #include "clock_tree_report.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
@@ -42,6 +53,8 @@ namespace web {
 namespace {
 
 namespace net = boost::asio;
+namespace beast = boost::beast;
+namespace websocket = beast::websocket;
 using Tcp = net::ip::tcp;
 
 constexpr const char* kToken = "0123456789abcdef0123456789abcdef";
@@ -745,6 +758,247 @@ TEST_F(SmallCapFixture, WebSocketHoldsItsPlaceUntilTheClientLeaves)
 
   websocket.close();
   EXPECT_EQ(statusOnceThereIsRoom(), 200);
+}
+
+// The browser's side of the viewer protocol: JSON requests out; frames back of
+// a big-endian id (0 for pushes), a type byte, 3 reserved bytes, the payload.
+class ViewerClient
+{
+ public:
+  explicit ViewerClient(const uint16_t port) : ws_(ioc_)
+  {
+    const std::string host = "localhost:" + std::to_string(port);
+    beast::get_lowest_layer(ws_).connect(
+        {net::ip::address_v4::loopback(), port});
+    ws_.set_option(websocket::stream_base::decorator(
+        [origin = "http://" + host](websocket::request_type& req) {
+          req.set(beast::http::field::origin, origin);
+        }));
+    ws_.handshake(host, withToken("/ws"));
+  }
+
+  // The payload answering a request made of `fields`, a JSON object's
+  // members other than the id.
+  std::string request(const std::string& fields)
+  {
+    const uint32_t id = ++last_id_;
+    ws_.write(
+        net::buffer(R"({"id":)" + std::to_string(id) + "," + fields + "}"));
+    while (std::optional<Frame> frame = read()) {
+      if (frame->id == id) {
+        EXPECT_NE(frame->type, WebSocketResponse::kError)
+            << fields << ": " << frame->payload;
+        return frame->payload;
+      }
+      pushes_.push_back(std::move(frame->payload));
+    }
+    ADD_FAILURE() << "no answer to " << fields;
+    return {};
+  }
+
+  // False when no push containing `text` has come, nor comes within 5 s.
+  bool waitForPush(const std::string_view text)
+  {
+    const auto has_text = [text](const std::string& payload) {
+      return payload.find(text) != std::string::npos;
+    };
+    if (std::ranges::any_of(pushes_, has_text)) {
+      return true;
+    }
+    while (std::optional<Frame> frame = read()) {
+      pushes_.push_back(std::move(frame->payload));
+      if (has_text(pushes_.back())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+ private:
+  struct Frame
+  {
+    uint32_t id;
+    uint8_t type;
+    std::string payload;
+  };
+
+  // Nothing when no frame arrives within 5 s.
+  std::optional<Frame> read()
+  {
+    beast::flat_buffer buffer;
+    std::optional<beast::error_code> result;
+    ws_.async_read(buffer, [&result](const beast::error_code ec, std::size_t) {
+      result = ec;
+    });
+    ioc_.restart();
+    ioc_.run_for(std::chrono::seconds(5));
+    if (!result) {
+      beast::get_lowest_layer(ws_).cancel();
+      ioc_.restart();
+      ioc_.run();
+      return std::nullopt;
+    }
+    const std::string data = beast::buffers_to_string(buffer.data());
+    if (*result || data.size() < 8) {
+      return std::nullopt;
+    }
+    uint32_t id_be = 0;
+    std::memcpy(&id_be, data.data(), sizeof(id_be));
+    return Frame{
+        .id = ntohl(id_be),
+        .type = static_cast<uint8_t>(data[4]),
+        .payload = data.substr(8),
+    };
+  }
+
+  net::io_context ioc_;
+  websocket::stream<Tcp::socket> ws_;
+  uint32_t last_id_ = 0;
+  std::vector<std::string> pushes_;
+};
+
+// Net "a" with a route guide over most of the die.
+class GuidedNetFixture : public ListenerFixture
+{
+ protected:
+  void buildDesign(odb::dbDatabase* db) override
+  {
+    odb::dbTech* tech = tst::makeTech(db);
+    metal1_ = tst::makeLayerStack(tech, 1).metal(1);
+    block_ = tst::makeBlock(db, tech, dieArea());
+    addGuidedNet("a");
+  }
+
+  // The test's client is closed by now; a session left running is a thread
+  // leak under TSan.
+  void TearDown() override
+  {
+    EXPECT_TRUE(waitForSessionsGone(std::chrono::seconds(5)));
+    ListenerFixture::TearDown();
+  }
+
+  odb::dbNet* addGuidedNet(const char* name)
+  {
+    odb::dbNet* net = odb::dbNet::create(block_, name);
+    tst::addGuide(net, metal1_, odb::Rect(10000, 10000, 90000, 90000));
+    return net;
+  }
+
+  // Destroys net "a" and creates "b", which takes its ID.
+  void replaceAWithB()
+  {
+    const ClosedGate gate(tcl_eval_->script_gate);
+    odb::dbNet* a = block_->findNet("a");
+    const uint32_t id = a->getId();
+    odb::dbNet::destroy(a);
+    EXPECT_EQ(addGuidedNet("b")->getId(), id);
+  }
+
+  // Shows net "a" through each of `types` (by default both the route guides
+  // and the focus), and returns the overlay tile with neither.
+  std::string showNetA(ViewerClient& client,
+                       const std::initializer_list<const char*> types
+                       = {"set_route_guides", "set_focus_nets"})
+  {
+    EXPECT_TRUE(client.waitForPush(R"("type":"refresh")"));
+    std::string blank = client.request(kOverlay);
+    for (const char* type : types) {
+      EXPECT_NE(client
+                    .request(R"("type":")" + std::string(type)
+                             + R"(","action":"add","net_name":"a")")
+                    .find(R"("count":1)"),
+                std::string::npos)
+          << type;
+    }
+    EXPECT_NE(client.request(kOverlay), blank) << "the guide is drawn";
+    return blank;
+  }
+
+  static odb::Rect dieArea() { return {0, 0, 100000, 100000}; }
+  static constexpr const char* kOverlay
+      = R"("type":"overlay_tile","z":0,"x":0,"y":0,"focused_nets_guides":true)";
+
+  odb::dbBlock* block_ = nullptr;
+  odb::dbTechLayer* metal1_ = nullptr;
+};
+
+// A net created after "a" is destroyed takes its ID; it is not "a".
+TEST_F(GuidedNetFixture, RouteGuidesDoNotFollowAReusedId)
+{
+  ViewerClient client(port());
+  const std::string blank = showNetA(client);
+  replaceAWithB();
+  EXPECT_EQ(client.request(kOverlay), blank);
+}
+
+// An undo recreates a destroyed net under its old name, here with a new ID;
+// the route guides and the focus each find it again.
+TEST_F(GuidedNetFixture, RouteGuidesFollowARecreatedNet)
+{
+  ViewerClient guides(port());
+  ViewerClient focus(port());
+  const std::string blank = showNetA(guides, {"set_route_guides"});
+  showNetA(focus, {"set_focus_nets"});
+  {
+    const ClosedGate gate(tcl_eval_->script_gate);
+    odb::dbNet* a = block_->findNet("a");
+    const uint32_t old_id = a->getId();
+    odb::dbNet::destroy(a);
+    EXPECT_EQ(odb::dbNet::create(block_, "filler")->getId(), old_id);
+    EXPECT_NE(addGuidedNet("a")->getId(), old_id);
+  }
+  EXPECT_NE(guides.request(kOverlay), blank);
+  EXPECT_NE(focus.request(kOverlay), blank);
+}
+
+// `clear` rebuilds the block in place, with no destroy callback per object.
+TEST_F(GuidedNetFixture, ClearedBlockInvalidatesTheSelection)
+{
+  ViewerClient client(port());
+  const std::string blank = showNetA(client);
+  const uint32_t id = block_->findNet("a")->getId();
+  {
+    const ClosedGate gate(tcl_eval_->script_gate);
+    block_->clear();
+    block_->setDieArea(dieArea());
+  }
+  EXPECT_EQ(client.request(kOverlay), blank) << "with no net left";
+  {
+    const ClosedGate gate(tcl_eval_->script_gate);
+    EXPECT_EQ(addGuidedNet("b")->getId(), id);
+  }
+  EXPECT_EQ(client.request(kOverlay), blank);
+  EXPECT_TRUE(client.waitForPush("selection_invalidated"));
+}
+
+// A chip with no block yet: a session that connects now watches no block.
+class LateBlockFixture : public GuidedNetFixture
+{
+ protected:
+  void buildDesign(odb::dbDatabase* db) override
+  {
+    odb::dbTech* tech = tst::makeTech(db);
+    metal1_ = tst::makeLayerStack(tech, 1).metal(1);
+    odb::dbChip::create(db, tech);
+  }
+};
+
+TEST_F(LateBlockFixture, RouteGuidesOfABlockCreatedAfterConnecting)
+{
+  ViewerClient client(port());
+  // The init thread is done: it has seen the chip without a block.
+  ASSERT_TRUE(client.waitForPush(R"("type":"refresh")"));
+  {
+    const ClosedGate gate(tcl_eval_->script_gate);
+    block_ = odb::dbBlock::create(db_->getChip(), "top");
+    block_->setDieArea(dieArea());
+    addGuidedNet("a");
+    // The chiplet cache misses a block added to a chip it has already seen.
+    generator_->eagerInit();
+  }
+  const std::string blank = showNetA(client);
+  replaceAWithB();
+  EXPECT_EQ(client.request(kOverlay), blank);
 }
 
 }  // namespace

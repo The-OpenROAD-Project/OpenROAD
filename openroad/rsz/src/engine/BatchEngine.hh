@@ -15,6 +15,7 @@
 #include "engine/BatchState.hh"
 #include "engine/OptimizationContext.hh"
 #include "engine/OptimizationPolicy.hh"
+#include "engine/OptimizationPolicyConfig.hh"
 #include "engine/OptimizerTypes.hh"
 #include "engine/profile/RepairSetupProfiler.hh"
 #include "rsz/Resizer.hh"

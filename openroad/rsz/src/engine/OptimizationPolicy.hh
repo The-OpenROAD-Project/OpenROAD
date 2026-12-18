@@ -8,6 +8,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "engine/OptimizationPolicyConfig.hh"
 #include "engine/OptimizerTypes.hh"
 #include "engine/ProgressReporter.hh"
 #include "model/DelayModel.hh"

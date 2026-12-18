@@ -3,7 +3,8 @@ load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2025, The OpenROAD Authors
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -58,6 +59,7 @@ COMPULSORY_TESTS = [
     "skip_nets",
     "twice",
     "useful_skew",
+    "useful_skew_clock_gate",
     "virtual_clock_latency",
 ]
 
@@ -303,6 +305,7 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -321,6 +324,7 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -339,6 +343,7 @@ cc_test(
         "//openroad/odb/src/defin",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -349,7 +354,7 @@ man_tcl_check_test(
     module = "cts",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "cts_readme_msgs_check",
     data = [
         "//openroad/cts:doc_files",

@@ -13,6 +13,7 @@
 #include "engine/OptimizerTypes.hh"
 #include "move/MoveGenerator.hh"
 #include "move/legacy/UnbufferCandidate.hh"
+#include "odb/geom.h"
 #include "rsz/Resizer.hh"
 #include "sta/Graph.hh"
 #include "sta/GraphDelayCalc.hh"

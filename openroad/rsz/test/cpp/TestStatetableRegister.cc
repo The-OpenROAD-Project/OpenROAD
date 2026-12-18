@@ -4,11 +4,31 @@
 // Statetable-modelled registers (e.g. MBFF libraries without ff/ff_bank
 // groups) and the SequentialModel.
 
+#include <algorithm>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+
 #include "TestResizerMtFixture.hh"
-// The fixture header must come first; see its comment.
+#include "engine/OptimizerTypes.hh"
+#include "gtest/gtest.h"
+#include "model/DelayModel.hh"
+#include "model/SequentialModel.hh"
+#include "odb/db.h"
+#include "sta/Graph.hh"
+#include "sta/Liberty.hh"
+#include "sta/LibertyClass.hh"
+#include "sta/MinMax.hh"
+#include "sta/NetworkClass.hh"
+#include "sta/Sdc.hh"
 #include "sta/Sequential.hh"
+#include "sta/TimingArc.hh"
+#include "sta/TimingRole.hh"
+#include "sta/Transition.hh"
 
 namespace rsz {
+namespace {
 
 // TestResizerMtSequential plus statetable_dff.lib: STDFF_X1/STDFF_X2,
 // STDFFR_X1 and STDLH_X1 are Nangate45 DFF_X1/DFF_X2/DFFR_X1/DLH_X1 with the
@@ -50,18 +70,22 @@ class TestResizerMtStatetable : public TestResizerMtSequential
   }
 };
 
+}  // namespace
+
 TEST_F(TestResizerMtStatetable, RegisterCellReadsStatetables)
 {
   // Statetable registers have no ff/ff_bank groups, so sequentials() is empty,
   // yet the arc-based classifier recognizes them as registers.
-  for (const char* name : {"STDFF_X1",
-                           "STDFF_X2",
-                           "STDFFR_X1",
-                           "MB2STDFF_X1",
-                           "MB2STDFFBUS_X1",
-                           "STDFFHL_X1",
-                           "STDFFHL_X2",
-                           "STSDFFHL_X1"}) {
+  for (const char* name : {
+           "STDFF_X1",
+           "STDFF_X2",
+           "STDFFR_X1",
+           "MB2STDFF_X1",
+           "MB2STDFFBUS_X1",
+           "STDFFHL_X1",
+           "STDFFHL_X2",
+           "STSDFFHL_X1",
+       }) {
     const sta::LibertyCell* reg = cell(name);
     ASSERT_NE(reg, nullptr) << name;
     ASSERT_NE(reg->statetable(), nullptr) << name;

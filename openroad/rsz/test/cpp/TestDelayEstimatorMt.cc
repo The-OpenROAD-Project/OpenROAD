@@ -5,13 +5,44 @@
 // transition.
 
 #include <algorithm>
-#include <array>
+#include <cstddef>
 #include <limits>
+#include <memory>
+#include <optional>
 #include <stdexcept>
+#include <thread>
+#include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include "TestResizerMtFixture.hh"
-// The fixture header must come first; see its comment.
+#include "engine/OptimizationContext.hh"
+#include "engine/OptimizationPolicy.hh"
+#include "engine/OptimizationPolicyConfig.hh"
+#include "engine/OptimizerTypes.hh"
+#include "gtest/gtest.h"
+#include "model/DelayModel.hh"
+#include "model/SequentialModel.hh"
+#include "move/CellSwap.hh"
+#include "move/MoveGenerator.hh"
+#include "odb/db.h"
+#include "odb/dbTypes.h"
+#include "policy/setup/SetupPolicy.hh"
+#include "rsz/Resizer.hh"
+#include "sta/Delay.hh"
+#include "sta/Graph.hh"
+#include "sta/Liberty.hh"
+#include "sta/LibertyClass.hh"
+#include "sta/MinMax.hh"
+#include "sta/NetworkClass.hh"
+#include "sta/Path.hh"
+#include "sta/PathExpanded.hh"
 #include "sta/PocvMode.hh"
+#include "sta/Sdc.hh"
+#include "sta/SdcClass.hh"
+#include "sta/TimingArc.hh"
+#include "sta/TimingRole.hh"
+#include "sta/Transition.hh"
 
 namespace rsz {
 
@@ -34,8 +65,10 @@ TEST_F(TestResizerMt, FaninSideLoadsChargeSiblingSlackLoss)
   const sta::Pin* load1_pin = db_network_->findPin(load1, "A");
   const sta::Pin* load2_pin = db_network_->findPin(load2, "A");
   const std::unordered_set<const sta::Pin*> critical_pins{load2_pin};
-  const FaninSideLoadOptions options{.critical_load_pins = &critical_pins,
-                                     .off_path_weight = 0.25f};
+  const FaninSideLoadOptions options{
+      .critical_load_pins = &critical_pins,
+      .off_path_weight = 0.25f,
+  };
   std::optional<EstimatorContext> context = DelayModel::buildContext(
       resizer_, target, 1, &fail_reason, false, false, nullptr, &options);
   ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
@@ -118,6 +151,58 @@ TEST_F(TestResizerMt, FaninSideLoadsChargeSiblingSlackLoss)
   for (const SideLoad& side : unweighted->fanin_side_nets.front().loads) {
     EXPECT_FLOAT_EQ(side.weight, 1.0f);
   }
+}
+
+TEST_F(TestResizerMt, FaninSideLoadsCapHighFanoutLoss)
+{
+  // A fanin net's siblings all see the same driver slowdown.  Up to the fanout
+  // cap the charge is their summed slack loss; beyond it the charge is capped
+  // at the cap times the worst single load, so a high-fanout sibling net cannot
+  // dominate the penalty by load count.  The cap is kSideLoadFanoutCap (4).
+  prepareUniqueViolatingEndpoint();
+  const Target target = makeTarget("out0", "load0", "Z");
+
+  FailReason fail_reason = FailReason::kNone;
+  const FaninSideLoadOptions all_critical{};
+  std::optional<EstimatorContext> context = DelayModel::buildContext(
+      resizer_, target, 1, &fail_reason, false, false, nullptr, &all_critical);
+  ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
+  ASSERT_EQ(context->fanin_side_nets.size(), 1u);
+
+  // Take the sibling at negative slack; all_critical gives it full weight.
+  FaninSideNet& net = context->fanin_side_nets.front();
+  std::optional<SideLoad> negative;
+  for (const SideLoad& side : net.loads) {
+    if (side.slack < 0.0f) {
+      negative = side;
+      break;
+    }
+  }
+  ASSERT_TRUE(negative.has_value());
+  EXPECT_FLOAT_EQ(negative->weight, 1.0f);
+
+  sta::LibertyCell* bigger = sta_->network()->findLibertyCell("BUF_X32");
+  ASSERT_NE(bigger, nullptr);
+
+  // One negative sibling charges one load's slack drop.
+  net.loads.assign(1, *negative);
+  const DelayEstimate one = DelayModel::estimate(*context, bigger);
+  EXPECT_EQ(one.side_paths_evaluated, 1);
+  EXPECT_GT(one.side_loss, 0.0f);
+
+  // Two identical siblings are under the cap, so the charge is their full sum.
+  net.loads.assign(2, *negative);
+  const DelayEstimate two = DelayModel::estimate(*context, bigger);
+  EXPECT_EQ(two.side_paths_evaluated, 2);
+  EXPECT_FLOAT_EQ(two.side_loss, 2.0f * one.side_loss);
+
+  // Sixteen identical siblings are above the cap, so the charge is capped at
+  // the cap (4) times the worst load, not their full sum, so fanout cannot
+  // dominate.
+  net.loads.assign(16, *negative);
+  const DelayEstimate many = DelayModel::estimate(*context, bigger);
+  EXPECT_EQ(many.side_paths_evaluated, 16);
+  EXPECT_FLOAT_EQ(many.side_loss, 4.0f * one.side_loss);
 }
 
 TEST_F(TestResizerMt, FaninSideLoadsCoverEveryTargetInput)
@@ -329,6 +414,7 @@ TEST_F(TestResizerMtSequential, LatchContextBuildAndEstimatePreserveLiveTiming)
   const std::optional<EstimatorContext> context
       = DelayModel::buildContext(resizer_, target, 1, nullptr, false, true);
   ASSERT_TRUE(context.has_value());
+  // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
   const EstimatorContext captured = *context;
   sta::LibertyCell* candidate = db_network_->findLibertyCell("DLH_X2");
   const DelayEstimate first = DelayModel::estimate(*context, candidate);
@@ -388,9 +474,10 @@ TEST_F(TestResizerMtSequential, FlipFlopSwapScoresItsWorstSetupSlack)
 
   std::vector<SequentialModel::Result> parallel_results(4);
   std::vector<std::thread> workers;
-  for (size_t index = 0; index < parallel_results.size(); ++index) {
-    workers.emplace_back([&, index] {
-      parallel_results[index] = estimator->estimate(candidate);
+  workers.reserve(parallel_results.size());
+  for (SequentialModel::Result& result : parallel_results) {
+    workers.emplace_back([&estimator, candidate, &result] {
+      result = estimator->estimate(candidate);
     });
   }
   for (std::thread& worker : workers) {
@@ -481,7 +568,7 @@ TEST_F(TestResizerMtSequential, CaptureCellGainIsItsSetupSlackChange)
   EXPECT_FALSE(makeCaptureCellTarget("out0").has_value());
 
   const std::shared_ptr<const SequentialModel> estimator
-      = SequentialModel::prepare(resizer_, *target, SideSlackRules{}, nullptr);
+      = SequentialModel::prepare(resizer_, *target, SideSlackRules(), nullptr);
   ASSERT_NE(estimator, nullptr);
   EXPECT_EQ(estimator->kind(), FlipFlopKind::kCaptureCell);
   sta::LibertyCell* current = db_network_->findLibertyCell("DFF_X1");
@@ -571,7 +658,7 @@ TEST_F(TestResizerMtSequential, CaptureCellScoresItsFeedbackPathOnce)
   sta::LibertyCell* candidate = db_network_->findLibertyCell("DFF_X2");
   candidate->findLibertyPort("CK")->setCapacitance(3e-15f);
   const SequentialModel::Result swap
-      = SequentialModel::prepare(resizer_, *target, SideSlackRules{}, nullptr)
+      = SequentialModel::prepare(resizer_, *target, SideSlackRules(), nullptr)
             ->estimate(candidate);
   ASSERT_TRUE(swap.legal) << swap.reason;
 
@@ -640,8 +727,10 @@ TEST_F(TestResizerMtSequential, CaptureCellKeepsItsInputNetLoadsAboveTheFloor)
   const FaninSideLoadOptions every_load;
   const auto estimate = [&](const float floor,
                             const FaninSideLoadOptions* fanin_side_loads) {
-    const SideSlackRules rules{.side_slack_floor = floor,
-                               .side_floor_margin = 0.0f};
+    const SideSlackRules rules{
+        .side_slack_floor = floor,
+        .side_floor_margin = 0.0f,
+    };
     return SequentialModel::prepare(resizer_, *target, rules, fanin_side_loads)
         ->estimate(candidate);
   };
@@ -682,7 +771,7 @@ TEST_F(TestResizerMtSequential, FlipFlopSidePinsLeaveOutTheTargetsOwnPin)
   const FaninSideLoadOptions every_load;
   const auto side_pins = [&](const Target& target) {
     return SequentialModel::prepare(
-               resizer_, target, SideSlackRules{}, &every_load)
+               resizer_, target, SideSlackRules(), &every_load)
         ->sidePins();
   };
   const auto has_pin = [&](const std::vector<const sta::Pin*>& pins,
@@ -701,6 +790,8 @@ TEST_F(TestResizerMtSequential, FlipFlopSidePinsLeaveOutTheTargetsOwnPin)
   EXPECT_TRUE(has_pin(launch_pins, "load2/A"));
   EXPECT_FALSE(has_pin(launch_pins, "dq_seq/Q"));
 }
+
+namespace {
 
 // TestResizerMtSequential plus the 2-bit flip-flop MBFF_X1 and its faster-VT
 // MBFF_X1_L of repair_setup_parallel_eval_mbff.lib.
@@ -723,6 +814,8 @@ class TestResizerMtBankCapture : public TestResizerMtSequential
     }
   }
 };
+
+}  // namespace
 
 TEST_F(TestResizerMtBankCapture, BankSwapKeepsItsInputNetLoadsAboveTheFloor)
 {
@@ -764,8 +857,10 @@ TEST_F(TestResizerMtBankCapture, BankSwapKeepsItsInputNetLoadsAboveTheFloor)
   };
 
   // A loose floor: the loads only gate legality, so the swap scores alike.
-  const SideSlackRules loose{.side_slack_floor = -1.0f,
-                             .side_floor_margin = 1.0f};
+  const SideSlackRules loose{
+      .side_slack_floor = -1.0f,
+      .side_floor_margin = 1.0f,
+  };
   const SequentialModel::Result plain = estimate(loose, nullptr);
   const SequentialModel::Result checked = estimate(loose, &every_load);
   ASSERT_TRUE(plain.legal) << plain.reason;
@@ -774,13 +869,94 @@ TEST_F(TestResizerMtBankCapture, BankSwapKeepsItsInputNetLoadsAboveTheFloor)
   EXPECT_FLOAT_EQ(checked.gain, plain.gain);
 
   // No load may fall below the worst slack, so the slower n1 is illegal.
-  const SideSlackRules floor_at_worst{.side_slack_floor = worst_slack,
-                                      .side_floor_margin = 0.0f};
+  const SideSlackRules floor_at_worst{
+      .side_slack_floor = worst_slack,
+      .side_floor_margin = 0.0f,
+  };
   EXPECT_TRUE(estimate(floor_at_worst, nullptr).legal);
   const SequentialModel::Result floored = estimate(floor_at_worst, &every_load);
   EXPECT_FALSE(floored.legal);
   EXPECT_EQ(floored.reason,
             failReasonName(FailReason::kSideSlackFloorViolation));
+}
+
+TEST_F(TestResizerMtBankCapture,
+       CaptureVtSwapRejectsSlowerOutputOnViolatingBank)
+{
+  // MBFF_X1 -> MBFF_X1_L shortens D0 setup by 20 ps but slows Q1 clk->Q by
+  // 40 ps.  CAPTURE_VT_SWAP must reject the swap while Q1 violates setup, and
+  // accept it once Q1 has enough positive slack to absorb the 40 ps delay.
+  // VT categories are discovered from buffer masters; attach the MBFF implant
+  // layers to two buffers as repair_setup_parallel_eval_mbff.tcl does.
+  odb::dbTech* tech = db_->getTech();
+  odb::dbBox::create(
+      db_->findMaster("BUF_X1"), tech->findLayer("MBFF_SVT"), 0, 0, 100, 100);
+  odb::dbBox::create(
+      db_->findMaster("BUF_X2"), tech->findLayer("MBFF_LVT"), 0, 0, 100, 100);
+  odb::dbInst* bank
+      = odb::dbInst::create(block_, db_->findMaster("MBFF_X1"), "bank");
+  ASSERT_NE(bank, nullptr);
+  odb::dbNet* q1_net = odb::dbNet::create(block_, "bank_q1_out");
+  odb::dbBTerm* q1_port = odb::dbBTerm::create(q1_net, "bank_q1_out");
+  q1_port->setIoType(odb::dbIoType::OUTPUT);
+  bank->findITerm("D0")->connect(block_->findNet("n1"));
+  bank->findITerm("CK")->connect(block_->findNet("clk"));
+  bank->findITerm("Q1")->connect(q1_net);
+
+  prepareUniqueViolatingEndpoint();
+  ASSERT_FALSE(HasFatalFailure());
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+  setDataInputDelay(0.95e-9, sta::MinMaxAll::all());
+
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  auto set_q1_output_delay = [&](const float delay) {
+    sta_->setOutputDelay(db_network_->findPin("bank_q1_out"),
+                         sta::RiseFallBoth::riseFall(),
+                         sdc->findClock("clk"),
+                         sta::RiseFall::rise(),
+                         nullptr,
+                         false,
+                         false,
+                         sta::MinMaxAll::max(),
+                         false,
+                         delay,
+                         sdc);
+  };
+
+  set_q1_output_delay(1.05e-9f);
+  resizer_.updateParasiticsAndTiming();
+
+  auto run_capture_vt_swap = [&] {
+    resizer_.repairSetup(/*setup_margin=*/0.0,
+                         /*repair_tns_end_percent=*/1.0,
+                         /*max_passes=*/100,
+                         /*max_iterations=*/100,
+                         /*max_repairs_per_pass=*/1,
+                         /*match_cell_footprint=*/false,
+                         /*verbose=*/false,
+                         /*sequence=*/{},
+                         /*phases=*/"CAPTURE_VT_SWAP",
+                         /*path_group=*/"",
+                         /*skip_pin_swap=*/false,
+                         /*skip_gate_cloning=*/false,
+                         /*skip_size_down_fanout=*/false,
+                         /*skip_buffering=*/false,
+                         /*skip_buffer_removal=*/false,
+                         /*skip_buffer_to_inverters=*/false,
+                         /*skip_last_gasp=*/false,
+                         /*skip_vt_swap=*/false,
+                         /*skip_crit_vt_swap=*/false);
+  };
+  run_capture_vt_swap();
+  EXPECT_EQ(bank->getMaster()->getName(), "MBFF_X1");
+
+  // Once Q1 has ample positive slack, CAPTURE_VT_SWAP swaps the bank to
+  // shorten D0's violating setup check.
+  set_q1_output_delay(0.0f);
+  resizer_.updateParasiticsAndTiming();
+  run_capture_vt_swap();
+  EXPECT_EQ(bank->getMaster()->getName(), "MBFF_X1_L");
 }
 
 TEST_F(TestResizerMtBankCapture,
@@ -878,11 +1054,10 @@ TEST_F(TestResizerMtSequential, CaptureCellTargetsComeOncePerConstrainedCell)
       db_network_->findPin(d_slack < si_slack ? "dq_seq/D" : "dq_seq/SI"));
 }
 
-TEST_F(TestResizerMtSequential, ParallelEvalPreparesCaptureCellsForOpenSlots)
+TEST_F(TestResizerMtSequential, ParallelEvalAlwaysPreparesCaptureCells)
 {
-  // One violating endpoint, the flip-flop's data input.  A path-driver move
-  // fills a one-move batch, so its cell is not even prepared; a larger batch
-  // has a slot for the cell's move.
+  // One violating endpoint, the flip-flop's data input.  Capture cells are
+  // prepared even when path-driver moves alone can fill the batch cap.
   prepareFlipFlop("DFF_X1");
   ASSERT_FALSE(HasFatalFailure());
   ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
@@ -899,8 +1074,8 @@ TEST_F(TestResizerMtSequential, ParallelEvalPreparesCaptureCellsForOpenSlots)
   // Each result is {prepared capture cells, selected capture-cell moves}.
   const std::pair<int, int> full
       = ResizerTestPeer::evaluateCaptureCells(policy, 1);
-  EXPECT_EQ(full.first, 0);
-  EXPECT_EQ(full.second, 0);
+  EXPECT_EQ(full.first, 1);
+  EXPECT_LE(full.second, 1);
   const std::pair<int, int> roomy
       = ResizerTestPeer::evaluateCaptureCells(policy, 64);
   EXPECT_EQ(roomy.first, 1);
@@ -1217,7 +1392,8 @@ TEST_F(TestResizerMt, MinAnalysisModeChargeMovedLoadsAndDualRfSign)
   // Under MinMax::min(), negative delay_delta (speedup) reduces hold slack and
   // charges side_loss; positive delay_delta (slowdown) improves hold slack.
   const std::vector<SideLoad> moved{
-      {.pin = target.driver_pin, .slack = -5e-12f, .weight = 1.0f}};
+      {.pin = target.driver_pin, .slack = -5e-12f, .weight = 1.0f},
+  };
   DelayEstimate speedup_est{.legal = true, .arrival_impr = 1e-12f};
   DelayModel::chargeMovedLoads(*context, moved, -2e-12f, speedup_est);
   EXPECT_TRUE(speedup_est.legal);

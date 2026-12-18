@@ -5,9 +5,28 @@
 // prepareInputs() estimates, the candidate generate() offers, and the buffer
 // apply() removes.
 
+#include <cstddef>
+#include <memory>
+#include <vector>
+
 #include "TestResizerMtFixture.hh"
+#include "engine/MoveCommitter.hh"
+#include "engine/OptimizationPolicyConfig.hh"
+#include "engine/OptimizerTypes.hh"
+#include "gtest/gtest.h"
+#include "model/DelayModel.hh"
+#include "move/MoveCandidate.hh"
+#include "move/RebufferGenerator.hh"
+#include "move/UnbufferCandidate.hh"
+#include "move/UnbufferGenerator.hh"
+#include "odb/db.h"
+#include "policy/setup/SetupScorer.hh"
+#include "rsz/Resizer.hh"
+#include "sta/Network.hh"
+#include "sta/NetworkClass.hh"
 
 namespace rsz {
+namespace {
 
 // The fixture's path_pre0 -> path_pre1 chain: path_pre1 is a BUF_X16 that
 // drives one NAND2 input, so its removal saves most of its own delay.
@@ -42,6 +61,8 @@ class TestUnbufferMt : public TestResizerMt
   const OptimizerRunConfig run_config_;
   const OptimizationPolicyConfig policy_config_;
 };
+
+}  // namespace
 
 TEST_F(TestUnbufferMt, IsApplicableTakesABufferWithADrivingStage)
 {

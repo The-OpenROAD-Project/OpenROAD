@@ -40,8 +40,8 @@ struct BatchCandidate
   // Slack of the endpoint this target sits on; the reserve ranks on it.
   float endpoint_slack{0.0f};
   // A swap of the endpoint's own cell gains that endpoint alone, while a
-  // path-driver move gains every endpoint behind its driver: in score order
-  // it takes only the slots the path-driver moves leave.
+  // path-driver move gains every endpoint behind its driver.  Both compete by
+  // priority score; the score floor anchors on the path-driver moves.
   bool is_capture_cell{false};
   MoveImpact impact;
 };
@@ -115,8 +115,8 @@ class BatchSelector
                         int reserve,
                         Admission& admission,
                         const AdmissionGuard& admission_guard) const;
-  // Takes the other candidates in score order, the path-driver moves before
-  // the capture-cell moves, up to the cap and the score floor.
+  // Takes the other candidates in priority-score order up to the cap and the
+  // score floor, which anchors on the best path-driver move when one exists.
   void fillByScore(std::vector<const BatchCandidate*> ranked,
                    int batch_cap,
                    Admission& admission,

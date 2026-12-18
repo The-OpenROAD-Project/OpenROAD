@@ -3,6 +3,8 @@
 
 #include "engine/OptimizationPolicyConfig.hh"
 
+#include "rsz/Resizer.hh"
+
 namespace rsz {
 
 OptimizationPolicyConfig OptimizationPolicyConfig::forParallelEval(

@@ -7,11 +7,13 @@
 // -skip_buffering, buffer-restricted libraries, #8075 clock output exclusion,
 // and phase validation.
 
-#include <cmath>
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <map>
+#include <memory>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 #include "TestHoldHelpers.hh"
 #include "TestResizerMtFixture.hh"
@@ -24,7 +26,7 @@
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
-#include "sta/Network.hh"
+#include "sta/NetworkClass.hh"
 #include "sta/Sdc.hh"
 #include "sta/SdcClass.hh"
 #include "sta/Transition.hh"
@@ -157,7 +159,6 @@ TEST(TestHoldPolicyDeterminism,
   class LocalFixture : public TestHoldPolicy
   {
    public:
-    void TestBody() override {}
     RunSnapshot runWithThreads(const int threads)
     {
       SetUp();
@@ -184,6 +185,9 @@ TEST(TestHoldPolicyDeterminism,
       TearDown();
       return snap;
     }
+
+   private:
+    void TestBody() override {}
   };
 
   LocalFixture f1;

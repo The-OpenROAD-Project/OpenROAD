@@ -542,6 +542,10 @@ struct Target
   sta::Pin* resolvedPin(const Resizer& resizer) const;
   sta::Instance* inst(const Resizer& resizer) const;
   sta::Vertex* vertex(const Resizer& resizer) const;
+  // The vertex a move on this target is meant to repair: the setup check at
+  // the violating D pin of a capture cell, or the arrival at the driver
+  // output otherwise.
+  sta::Vertex* repairVertex(const Resizer& resizer) const;
   const sta::Scene* activeScene(const Resizer& resizer) const;
   const sta::Mode* mode(const Resizer& resizer) const;
   const sta::MinMax* minMax(const Resizer& resizer) const;

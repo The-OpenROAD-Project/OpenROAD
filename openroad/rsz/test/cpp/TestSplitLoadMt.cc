@@ -4,9 +4,30 @@
 // SplitLoadMt: the split prepareInputs() chooses, the candidate generate()
 // wraps around it, and the loads apply() moves.
 
+#include <algorithm>
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <vector>
+
 #include "TestResizerMtFixture.hh"
+#include "engine/MoveCommitter.hh"
+#include "engine/OptimizationPolicyConfig.hh"
+#include "engine/OptimizerTypes.hh"
+#include "gtest/gtest.h"
+#include "model/DelayModel.hh"
+#include "move/MoveCandidate.hh"
+#include "move/SplitLoadCandidate.hh"
+#include "move/SplitLoadGenerator.hh"
+#include "odb/db.h"
+#include "sta/MinMax.hh"
+#include "sta/Network.hh"
+#include "sta/NetworkClass.hh"
+#include "sta/Sdc.hh"
+#include "sta/Transition.hh"
 
 namespace rsz {
+namespace {
 
 // One driver with twelve buffer loads and a top-level port on its net.
 class TestSplitLoadMt : public TestResizerMt
@@ -33,7 +54,7 @@ class TestSplitLoadMt : public TestResizerMt
     sta::Sdc* sdc = sta_->cmdMode()->sdc();
     for (int i = 0; i < kLoadCount; ++i) {
       const std::string port = "out" + std::to_string(i);
-      sta_->setOutputDelay(db_network_->findPin(port.c_str()),
+      sta_->setOutputDelay(db_network_->findPin(port),
                            sta::RiseFallBoth::riseFall(),
                            sdc->findClock("clk"),
                            sta::RiseFall::rise(),
@@ -70,6 +91,8 @@ class TestSplitLoadMt : public TestResizerMt
   static constexpr int kLoadCount = 12;
   static constexpr int kFanoutCount = kLoadCount + 1;
 };
+
+}  // namespace
 
 TEST_F(TestSplitLoadMt, PrepareInputsSplitsOffTheLessCriticalHalf)
 {

@@ -3,6 +3,7 @@
 
 #include "move/MoveGenerator.hh"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <tuple>

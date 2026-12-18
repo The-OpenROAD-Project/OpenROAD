@@ -5,7 +5,7 @@
 // HoldBufferGenerator, HoldBufferCandidate, and HoldSetupGuard.
 
 #include <algorithm>
-#include <limits>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
@@ -21,18 +21,17 @@
 #include "move/CellSwap.hh"
 #include "move/HoldBufferCandidate.hh"
 #include "move/HoldBufferGenerator.hh"
+#include "move/MoveGenerator.hh"
 #include "odb/db.h"
 #include "odb/geom.h"
 #include "policy/hold/HoldScorer.hh"
 #include "policy/hold/HoldSetupGuard.hh"
 #include "policy/hold/HoldSlowdownStrategy.hh"
 #include "rsz/Resizer.hh"
-#include "sta/Delay.hh"
 #include "sta/Graph.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
-#include "sta/Network.hh"
 #include "sta/Sdc.hh"
 #include "sta/SdcClass.hh"
 #include "sta/Transition.hh"
@@ -433,14 +432,18 @@ TEST_F(TestHoldMoves,
     }
     const sta::Pin* sib_pin = db_network_->findPin("load1/A");
     in->fanout_pins = {
-        {.pin = in->loads[0].pin,
-         .loc = buf_load_loc,
-         .hold_slack = -80e-12f,
-         .setup_headroom = 5.0e-9f},
-        {.pin = sib_pin,
-         .loc = sib_loc,
-         .hold_slack = 1.0e-9f,
-         .setup_headroom = 1.0e-14f},
+        {
+            .pin = in->loads[0].pin,
+            .loc = buf_load_loc,
+            .hold_slack = -80e-12f,
+            .setup_headroom = 5.0e-9f,
+        },
+        {
+            .pin = sib_pin,
+            .loc = sib_loc,
+            .hold_slack = 1.0e-9f,
+            .setup_headroom = 1.0e-14f,
+        },
     };
     return in;
   };
@@ -498,14 +501,18 @@ TEST_F(TestHoldMoves, UnbufferedSiblingHoldSpeedupGuardedBySideSlackFloor)
   }
   const sta::Pin* sib_pin = db_network_->findPin("load1/A");
   in->fanout_pins = {
-      {.pin = in->loads[0].pin,
-       .loc = in->loads[0].loc,
-       .hold_slack = -80e-12f,
-       .setup_headroom = 5.0e-9f},
-      {.pin = sib_pin,
-       .loc = in->drvr_loc,
-       .hold_slack = -5e-12f,
-       .setup_headroom = 5.0e-9f},
+      {
+          .pin = in->loads[0].pin,
+          .loc = in->loads[0].loc,
+          .hold_slack = -80e-12f,
+          .setup_headroom = 5.0e-9f,
+      },
+      {
+          .pin = sib_pin,
+          .loc = in->drvr_loc,
+          .hold_slack = -5e-12f,
+          .setup_headroom = 5.0e-9f,
+      },
   };
 
   HoldSlowdownCache empty_cache;

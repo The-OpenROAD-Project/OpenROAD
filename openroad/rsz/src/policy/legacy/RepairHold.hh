@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <unordered_set>
 
 #include "db_sta/dbNetwork.hh"
@@ -49,6 +50,14 @@ class RepairHold : public sta::dbStaState
                   int max_passes);
   int holdBufferCount() const { return inserted_buffer_count_; }
   void setHoldBufferCount(const int count) { inserted_buffer_count_ = count; }
+  // Iterations between rows of the -verbose progress table for a design
+  // with endpoint_count timing endpoints. A row's worst hold slack can
+  // read every endpoint's slack (OpenSTA's worst slack queue is rebuilt
+  // from all endpoints once the endpoints it kept are repaired, as hold
+  // repair does in worst-first order), so the rows are spaced to read
+  // about 100 endpoints an iteration: every 10 below 2,000 endpoints,
+  // endpoint_count / 100 in tens above, at most every 1,000.
+  static int printInterval(size_t endpoint_count);
   sta::LibertyCell* reportHoldBuffer();
   sta::LibertyCell* findHoldBuffers(sta::LibertyCellSeq& hold_buffers,
                                     bool error_if_none = true);
@@ -152,7 +161,11 @@ class RepairHold : public sta::dbStaState
   const int fall_index_ = sta::RiseFall::fallIndex();
 
   static constexpr float hold_slack_limit_ratio_max_ = 0.2;
-  static constexpr int print_interval_ = 10;
+  // Iterations between rows of the -verbose progress table; see
+  // printInterval().
+  int print_interval_ = min_print_interval_;
+  static constexpr int min_print_interval_ = 10;
+  static constexpr int max_print_interval_ = 1000;
 };
 
 }  // namespace rsz

@@ -1,11 +1,13 @@
-load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm_web//openroad/web:eslint/package_json.bzl", eslint_bin = "bin")
 
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2026, The OpenROAD Authors
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_test")
 load("//test:regression.bzl", "regression_test")
+load("//tools/lint:linters.bzl", "eslint_test")
 
 package(features = ["layering_check"])
 
@@ -70,6 +72,26 @@ py_test(
         "//openroad/web:bundle/app.min.js",
         "//openroad/web:bundle/index.html",
         "//openroad/web:bundle/report.min.js",
+    ],
+)
+
+# The ESLint run by //tools/lint:linters.bzl%eslint.  Declared here, not in
+# //openroad/web, so the dev-only lint repos stay out of //:openroad's packages.
+eslint_bin.eslint_binary(
+    name = "eslint",
+    visibility = ["//visibility:public"],
+)
+
+js_library(
+    name = "js_tests",
+    srcs = glob(["js/*.js"]),
+)
+
+eslint_test(
+    name = "eslint_test",
+    srcs = [
+        ":js_tests",
+        "//openroad/web:app_js",
     ],
 )
 
@@ -167,6 +189,13 @@ js_test(
     name = "context_menu_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-context-menu.js",
+    no_copy_to_bin = JS_FILES,
+)
+
+js_test(
+    name = "zoom_gesture_test",
+    data = DOM_TEST_DATA,
+    entry_point = "js/test-zoom-gesture.js",
     no_copy_to_bin = JS_FILES,
 )
 
@@ -547,9 +576,11 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
+        "//openroad/tst:db_fixture",
         "//openroad/tst:nangate45_fixture",
         "//openroad/utl",
         "//openroad/web",
+        "//openroad/web:color",
         "//openroad/web:core",
         "@boost.asio",
         "@boost.beast",
@@ -568,6 +599,7 @@ cc_test(
         "//openroad/utl",
         "//openroad/web",
         "@boost.asio",
+        "@boost.beast",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -582,6 +614,7 @@ cc_test(
     deps = [
         "//openroad/odb/src/db",
         "//openroad/tst:nangate45_fixture",
+        "//openroad/tst:physical_builder",
         "//openroad/web",
         "//openroad/web:color",
         "//openroad/web:core",
@@ -655,6 +688,7 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
+        "//openroad/tst:db_fixture",
         "//openroad/tst:nangate45_fixture",
         "//openroad/web",
         "//openroad/web:color",
@@ -696,6 +730,7 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
+        "//openroad/tst:db_fixture",
         "//openroad/tst:nangate45_fixture",
         "//openroad/web",
         "//openroad/web:core",

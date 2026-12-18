@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "sta/Delay.hh"
@@ -16,7 +17,6 @@ namespace sta {
 class MinMax;
 class Network;
 class Path;
-class PathEnd;
 class Pin;
 class RiseFall;
 class Sdc;
@@ -26,7 +26,8 @@ class Vertex;
 
 namespace utl {
 class Logger;
-}
+class ThreadPool;
+}  // namespace utl
 
 namespace rsz {
 
@@ -133,13 +134,38 @@ class PathGroupFilter
   };
   using GroupPaths = std::vector<GroupEndpointPath>;
 
-  // Every endpoint below `slack_max` in the selected group, worst first, from
-  // one OpenSTA query. Far cheaper than asking endpoint by endpoint: each
-  // point query re-tests paths against the group_path exception, which names
-  // every register pin in the design. Empty when no group is selected.
+  // One endpoint's vertex, worst slack, and graph-owned path within the
+  // selected group. The graph owns the paths, and pointers stay valid until
+  // timing or netlist edits.
+  struct GroupEndpointEnd
+  {
+    sta::Vertex* vertex;
+    const sta::Pin* pin;
+    sta::Slack slack;
+    sta::Path* path;
+  };
+
+  // Every endpoint at or below `slack_max` in the selected group, worst first,
+  // carrying each endpoint's vertex and graph-owned worst path in the group.
+  // Runs on `pool` when non-null with worker threads and the endpoint count is
+  // at least `min_parallel_endpoints`; otherwise runs on the caller thread.
+  // Empty when no group is selected.
+  std::vector<GroupEndpointEnd> groupEndpointEnds(const sta::MinMax* min_max,
+                                                  sta::Slack slack_max,
+                                                  size_t max_endpoints = 0,
+                                                  utl::ThreadPool* pool
+                                                  = nullptr,
+                                                  size_t min_parallel_endpoints
+                                                  = 0) const;
+
+  // Every endpoint at or below `slack_max` in the selected group, worst first,
+  // from one bulk scan.  Uses `pool` and `min_parallel_endpoints` like
+  // groupEndpointEnds().  Empty when no group is selected.
   GroupSlacks groupEndpointSlacks(const sta::MinMax* min_max,
                                   sta::Slack slack_max,
-                                  size_t max_endpoints = 0) const;
+                                  size_t max_endpoints = 0,
+                                  utl::ThreadPool* pool = nullptr,
+                                  size_t min_parallel_endpoints = 0) const;
   // Same single-query group scan, also returning each endpoint's graph-owned
   // worst path in the selected group.  When `end_rf` or `to_pins` is non-null,
   // restricts the query to matching endpoints/transitions while keeping OpenSTA
@@ -164,17 +190,20 @@ class PathGroupFilter
   // the design as it stands.  Scanning a list of endpoints collected earlier
   // in the run would go stale the moment a repair pushes some other endpoint
   // of the group negative.
-  std::optional<GroupWorst> groupWorst(const sta::MinMax* min_max) const;
+  std::optional<GroupWorst> groupWorst(const sta::MinMax* min_max,
+                                       utl::ThreadPool* pool = nullptr,
+                                       size_t min_parallel_endpoints = 0) const;
 
   // True when `startpoint` can launch a path in the selected group.  Only the
   // start side is checked; endpointInGroup() enforces the end side.
   bool startpointInGroup(sta::Vertex* startpoint) const;
 
  private:
-  // Worst path end at `endpoint` within the group, nullptr when none.  Shared
+  // Worst path end at `endpoint` within the group, nullopt when none.  Shared
   // by groupSlack() and findWorstSlackPath() so both answer from one query.
-  sta::PathEnd* worstGroupEnd(sta::Vertex* endpoint,
-                              const sta::MinMax* min_max) const;
+  std::optional<GroupEndpointEnd> worstGroupEnd(
+      sta::Vertex* endpoint,
+      const sta::MinMax* min_max) const;
   bool isPrimaryInput(const sta::Pin* pin) const;
   bool isPrimaryOutput(const sta::Pin* pin) const;
   bool isGatedClockEnable(const sta::Vertex* vertex) const;

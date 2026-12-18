@@ -4,11 +4,47 @@
 // PARALLEL_EVAL policy: presets, batch control, stop rules, selection
 // and cone weights.
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <functional>
 #include <limits>
+#include <memory>
+#include <optional>
+#include <stdexcept>
 #include <utility>
+#include <vector>
 
+#include "Rebuffer.hh"
 #include "TestResizerMtFixture.hh"
+#include "engine/BatchSelector.hh"
+#include "engine/BatchState.hh"
+#include "engine/BottleneckAnalysis.hh"
+#include "engine/MoveCommitter.hh"
+#include "engine/OptimizationContext.hh"
+#include "engine/OptimizationPolicyConfig.hh"
+#include "engine/OptimizerTypes.hh"
+#include "gtest/gtest.h"
+#include "model/DelayModel.hh"
+#include "model/SequentialModel.hh"
+#include "move/CellSwap.hh"
+#include "move/MoveCandidate.hh"
+#include "move/RebufferGenerator.hh"
+#include "move/UnbufferCandidate.hh"
+#include "odb/db.h"
+#include "odb/geom.h"
+#include "policy/setup/SetupPolicy.hh"
+#include "policy/setup/SetupScorer.hh"
+#include "rsz/Resizer.hh"
+#include "sta/Delay.hh"
 #include "sta/ExceptionPath.hh"
+#include "sta/Graph.hh"
+#include "sta/Liberty.hh"
+#include "sta/MinMax.hh"
+#include "sta/NetworkClass.hh"
+#include "sta/Sdc.hh"
+#include "sta/SdcClass.hh"
 #include "sta/Transition.hh"
 
 namespace rsz {
@@ -28,13 +64,16 @@ TEST_F(TestResizerMt,
     config.setup_slack_margin = 1.0;
     SetupPolicy policy(resizer_, committer, setup_context, config);
     ASSERT_TRUE(policy.start());
-    std::vector<Target> targets{makeTarget("out0", "target", "Z"),
-                                makeTarget("path_out", "path_pre0", "Z"),
-                                makeTarget("path_out", "path_target", "ZN")};
+    std::vector<Target> targets{
+        makeTarget("out0", "target", "Z"),
+        makeTarget("path_out", "path_pre0", "Z"),
+        makeTarget("path_out", "path_target", "ZN"),
+    };
     ResizerTestPeer::prewarmTargets(policy, targets);
     ResizerTestPeer::prepareTargets(policy, targets);
 
     std::vector<Target*> scored;
+    scored.reserve(targets.size());
     for (Target& target : targets) {
       scored.push_back(&target);
     }
@@ -91,11 +130,14 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyWeightsCandidateScores)
   config.setup_slack_margin = 1.0;
   SetupPolicy policy(resizer_, committer, setup_context, config);
   ASSERT_TRUE(policy.start());
-  std::vector<Target> targets{makeTarget("out0", "target", "Z"),
-                              makeTarget("path_out", "path_target", "ZN")};
+  std::vector<Target> targets{
+      makeTarget("out0", "target", "Z"),
+      makeTarget("path_out", "path_target", "ZN"),
+  };
   ResizerTestPeer::prewarmTargets(policy, targets);
   ResizerTestPeer::prepareTargets(policy, targets);
   std::vector<Target*> scored;
+  scored.reserve(targets.size());
   for (Target& target : targets) {
     scored.push_back(&target);
   }
@@ -199,10 +241,12 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyDefaultSequenceIsFiltered)
   OptimizerRunConfig config;
   SetupPolicy policy(resizer_, committer, setup_context, config);
   ASSERT_TRUE(policy.start());
-  const std::vector<MoveType> without_vt_swap{MoveType::kUnbuffer,
-                                              MoveType::kSizeUp,
-                                              MoveType::kBuffer,
-                                              MoveType::kSplitLoad};
+  const std::vector<MoveType> without_vt_swap{
+      MoveType::kUnbuffer,
+      MoveType::kSizeUp,
+      MoveType::kBuffer,
+      MoveType::kSplitLoad,
+  };
   EXPECT_EQ(ResizerTestPeer::moveSequence(policy), without_vt_swap);
 
   OptimizerRunConfig requested;
@@ -218,8 +262,10 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyDefaultSequenceIsFiltered)
   skipped.skip_buffering = true;
   SetupPolicy filtered(resizer_, committer, setup_context, skipped);
   ASSERT_TRUE(filtered.start());
-  const std::vector<MoveType> unbuffer_and_size_up{MoveType::kUnbuffer,
-                                                   MoveType::kSizeUp};
+  const std::vector<MoveType> unbuffer_and_size_up{
+      MoveType::kUnbuffer,
+      MoveType::kSizeUp,
+  };
   EXPECT_EQ(ResizerTestPeer::moveSequence(filtered), unbuffer_and_size_up);
 }
 
@@ -252,8 +298,6 @@ std::vector<MoveType> generatorTypes(const SetupPolicy& policy)
   return types;
 }
 
-}  // namespace
-
 class TestResizerMtBank : public TestResizerMt
 {
  protected:
@@ -268,6 +312,8 @@ class TestResizerMtBank : public TestResizerMt
     readVerilogAndSetup("TestResizerMt_DelayEstimator.v", true, false);
   }
 };
+
+}  // namespace
 
 TEST_F(TestResizerMtBank, WnsTailExemptsOnlyBankSwapBatchesFromTnsLimit)
 {
@@ -356,10 +402,12 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyWnsTailHonorsSequenceAndSkips)
   SetupPolicy default_policy(resizer_, committer, setup_context, base);
   ASSERT_TRUE(default_policy.start());
   ASSERT_TRUE(ResizerTestPeer::startWnsTail(default_policy, "test"));
-  const std::vector<MoveType> default_tail{MoveType::kUnbuffer,
-                                           MoveType::kSizeUp,
-                                           MoveType::kSwapPins,
-                                           MoveType::kSizeDownFanout};
+  const std::vector<MoveType> default_tail{
+      MoveType::kUnbuffer,
+      MoveType::kSizeUp,
+      MoveType::kSwapPins,
+      MoveType::kSizeDownFanout,
+  };
   EXPECT_EQ(generatorTypes(default_policy), default_tail);
 
   // The -skip_* options keep each of them out.
@@ -625,13 +673,15 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyEffortPresets)
       = [](const RepairEffort effort) {
           const ParallelEvalPolicyConfig tuned
               = OptimizationPolicyConfig::forParallelEval(effort).parallel_eval;
-          return StopKnobs{tuned.stall_max_batches,
-                           tuned.progress_tns_pct,
-                           tuned.progress_wns_period_pct,
-                           tuned.wns_tail_endpoints,
-                           tuned.wns_tail_max_endpoints,
-                           tuned.wns_tail_work_pct,
-                           tuned.wns_tail_min_work};
+          return StopKnobs{
+              .stall_max_batches = tuned.stall_max_batches,
+              .progress_tns_pct = tuned.progress_tns_pct,
+              .progress_wns_period_pct = tuned.progress_wns_period_pct,
+              .endpoints = tuned.wns_tail_endpoints,
+              .max_endpoints = tuned.wns_tail_max_endpoints,
+              .work_pct = tuned.wns_tail_work_pct,
+              .min_work = tuned.wns_tail_min_work,
+          };
         };
 
   // The preset values are tuning, so only their shape is checked: high is
@@ -1081,7 +1131,8 @@ TEST_F(TestResizerMt, ParallelEvalKeptInstancesSkipDeletedOnes)
   ASSERT_NE(deleted_db_inst, nullptr);
   const std::vector<InstanceRecord> records{
       {.inst = db_network_->dbToSta(kept_db_inst), .name = "target"},
-      {.inst = db_network_->dbToSta(deleted_db_inst), .name = "deleted_probe"}};
+      {.inst = db_network_->dbToSta(deleted_db_inst), .name = "deleted_probe"},
+  };
 
   // The next instance may take the address of the deleted one.
   odb::dbInst::destroy(deleted_db_inst);
@@ -1215,8 +1266,10 @@ TEST_F(TestResizerMt, BottleneckAnalysisWeighsTheViolatingCone)
   // The driver on out0's worst path sits in the cone, so its rank grows by
   // 1 + bottleneck_scale * severity_ratio^bottleneck_exponent,
   // with severity_ratio in (0, 1].
-  const BatchPriorityConfig priority{.bottleneck_scale = 2.0f,
-                                     .bottleneck_exponent = 2.0f};
+  const BatchPriorityConfig priority{
+      .bottleneck_scale = 2.0f,
+      .bottleneck_exponent = 2.0f,
+  };
   const Target target = makeTarget("out0", "target", "Z");
   const float driver = analysis.bottleneckPriorityScore(
       1.0f, target.vertex(resizer_), priority);
@@ -1259,8 +1312,10 @@ TEST_F(TestResizerMt, BottleneckAnalysisWeighsTheNewestVertex)
   }
   BottleneckAnalysis analysis(sta_.get(), sta::MinMax::max());
   analysis.analyze(endpoints, 1.0f, 1024, 1024);
-  const BatchPriorityConfig priority{.bottleneck_scale = 2.0f,
-                                     .bottleneck_exponent = 2.0f};
+  const BatchPriorityConfig priority{
+      .bottleneck_scale = 2.0f,
+      .bottleneck_exponent = 2.0f,
+  };
   EXPECT_GT(analysis.bottleneckPriorityScore(1.0f, newest, priority), 1.0f);
 }
 
@@ -1302,6 +1357,54 @@ TEST_F(TestResizerMtSequential, BottleneckAnalysisSkipsPresetClearArcs)
   EXPECT_GT(q_deficits->endpoint_deficit_sum, 0.0f);
   EXPECT_FLOAT_EQ(reset_deficits->endpoint_deficit_sum,
                   reset_deficits->slack_deficit);
+}
+
+// A capture-cell target repairs the setup check at its D pin, not the launch
+// cone behind Q: repairVertex() resolves D so BottleneckAnalysis boosts it
+// even when Q is outside the violating cone.
+TEST_F(TestResizerMtSequential,
+       BottleneckPriorityWeightsCaptureTargetByEndpointPin)
+{
+  prepareFlipFlop("DFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+
+  sta::Pin* d_pin = db_network_->findPin("dq_seq/D");
+  sta::Pin* q_pin = db_network_->findPin("dq_seq/Q");
+  ASSERT_NE(d_pin, nullptr);
+  ASSERT_NE(q_pin, nullptr);
+
+  sta::Graph* graph = sta_->graph();
+  sta::Vertex* d_vertex = graph->pinLoadVertex(d_pin);
+  sta::Vertex* q_vertex = graph->pinDrvrVertex(q_pin);
+  ASSERT_NE(d_vertex, nullptr);
+  ASSERT_NE(q_vertex, nullptr);
+
+  const float d_slack
+      = sta::delayAsFloat(sta_->slack(d_vertex, sta::MinMax::max()));
+  ASSERT_TRUE(std::isfinite(d_slack));
+  const std::vector<BottleneckAnalysis::EndpointSlack> endpoints{
+      {d_pin, d_slack},
+  };
+  BottleneckAnalysis analysis(sta_.get(), sta::MinMax::max());
+  analysis.analyze(endpoints, d_slack + 10e-12f, 1024, 1024);
+
+  Target capture_target;
+  capture_target.views = kCaptureCellView;
+  capture_target.endpoint_pin = d_pin;
+  capture_target.driver_pin = q_pin;
+  EXPECT_EQ(capture_target.vertex(resizer_), q_vertex);
+  EXPECT_EQ(capture_target.repairVertex(resizer_), d_vertex);
+
+  const BatchPriorityConfig priority{
+      .bottleneck_scale = 2.0f,
+      .bottleneck_exponent = 2.0f,
+  };
+  EXPECT_FLOAT_EQ(analysis.bottleneckPriorityScore(
+                      1.0f, capture_target.vertex(resizer_), priority),
+                  1.0f);
+  EXPECT_GT(analysis.bottleneckPriorityScore(
+                1.0f, capture_target.repairVertex(resizer_), priority),
+            1.0f);
 }
 
 // -max_iterations ends the run in the WNS tail as well.
@@ -1407,22 +1510,30 @@ TEST(TestBatchSelector, BatchSelectorDefersForwardDependency)
 
   std::vector<BatchCandidate> candidates;
   candidates.reserve(4);
-  candidates.push_back({.evaluation_index = 0,
-                        .local_score = 10.0f,
-                        .priority_score = 10.0f,
-                        .impact = std::move(impact0)});
-  candidates.push_back({.evaluation_index = 1,
-                        .local_score = 9.0f,
-                        .priority_score = 9.0f,
-                        .impact = std::move(impact1)});
-  candidates.push_back({.evaluation_index = 2,
-                        .local_score = 8.0f,
-                        .priority_score = 8.0f,
-                        .impact = std::move(impact2)});
-  candidates.push_back({.evaluation_index = 3,
-                        .local_score = 7.0f,
-                        .priority_score = 7.0f,
-                        .impact = std::move(impact3)});
+  candidates.push_back({
+      .evaluation_index = 0,
+      .local_score = 10.0f,
+      .priority_score = 10.0f,
+      .impact = std::move(impact0),
+  });
+  candidates.push_back({
+      .evaluation_index = 1,
+      .local_score = 9.0f,
+      .priority_score = 9.0f,
+      .impact = std::move(impact1),
+  });
+  candidates.push_back({
+      .evaluation_index = 2,
+      .local_score = 8.0f,
+      .priority_score = 8.0f,
+      .impact = std::move(impact2),
+  });
+  candidates.push_back({
+      .evaluation_index = 3,
+      .local_score = 7.0f,
+      .priority_score = 7.0f,
+      .impact = std::move(impact3),
+  });
 
   const BatchSelector selector({});
   const BatchSelection selection = selector.select(candidates, 64, false);
@@ -1438,14 +1549,20 @@ TEST(TestBatchSelector, BatchSelectorAlwaysRejectsHardConflicts)
   MoveImpact impact;
   impact.complete = true;
   impact.write_nets = {net};
-  std::vector<BatchCandidate> candidates{{.evaluation_index = 0,
-                                          .local_score = 2.0f,
-                                          .priority_score = 2.0f,
-                                          .impact = impact},
-                                         {.evaluation_index = 1,
-                                          .local_score = 1.0f,
-                                          .priority_score = 1.0f,
-                                          .impact = impact}};
+  std::vector<BatchCandidate> candidates{
+      {
+          .evaluation_index = 0,
+          .local_score = 2.0f,
+          .priority_score = 2.0f,
+          .impact = impact,
+      },
+      {
+          .evaluation_index = 1,
+          .local_score = 1.0f,
+          .priority_score = 1.0f,
+          .impact = impact,
+      },
+  };
 
   BatchSelector selector({});
   const BatchSelection selection = selector.select(candidates, 64, false);
@@ -1472,14 +1589,20 @@ TEST(TestBatchSelector, BatchSelectorRejectsSameDriverInstance)
   impact2.complete = true;
   impact2.write_instances = {driver};
   impact2.write_nets = {net2};
-  std::vector<BatchCandidate> candidates{{.evaluation_index = 0,
-                                          .local_score = 2.0f,
-                                          .priority_score = 2.0f,
-                                          .impact = impact1},
-                                         {.evaluation_index = 1,
-                                          .local_score = 1.0f,
-                                          .priority_score = 1.0f,
-                                          .impact = impact2}};
+  std::vector<BatchCandidate> candidates{
+      {
+          .evaluation_index = 0,
+          .local_score = 2.0f,
+          .priority_score = 2.0f,
+          .impact = impact1,
+      },
+      {
+          .evaluation_index = 1,
+          .local_score = 1.0f,
+          .priority_score = 1.0f,
+          .impact = impact2,
+      },
+  };
 
   BatchSelector selector({});
   const BatchSelection selection = selector.select(candidates, 64, false);
@@ -1495,18 +1618,26 @@ TEST(TestBatchSelector, BatchSelectorSupportsBatchCap)
 {
   MoveImpact impact;
   impact.complete = true;
-  std::vector<BatchCandidate> candidates{{.evaluation_index = 0,
-                                          .local_score = 3.0f,
-                                          .priority_score = 3.0f,
-                                          .impact = impact},
-                                         {.evaluation_index = 1,
-                                          .local_score = 2.0f,
-                                          .priority_score = 2.0f,
-                                          .impact = impact},
-                                         {.evaluation_index = 2,
-                                          .local_score = 1.0f,
-                                          .priority_score = 1.0f,
-                                          .impact = impact}};
+  std::vector<BatchCandidate> candidates{
+      {
+          .evaluation_index = 0,
+          .local_score = 3.0f,
+          .priority_score = 3.0f,
+          .impact = impact,
+      },
+      {
+          .evaluation_index = 1,
+          .local_score = 2.0f,
+          .priority_score = 2.0f,
+          .impact = impact,
+      },
+      {
+          .evaluation_index = 2,
+          .local_score = 1.0f,
+          .priority_score = 1.0f,
+          .impact = impact,
+      },
+  };
 
   BatchSelector selector({});
   const BatchSelection selection = selector.select(candidates, 2, false);
@@ -1520,11 +1651,10 @@ TEST(TestBatchSelector, BatchSelectorSupportsBatchCap)
             (std::vector<size_t>{0, 1, 2}));
 }
 
-TEST(TestBatchSelector, BatchSelectorFillsCaptureCellsAfterPathDrivers)
+TEST(TestBatchSelector, BatchSelectorScoresCaptureCellsWithPathDrivers)
 {
-  // Four capture-cell moves outscore four path-driver moves, but each gains
-  // its own endpoint alone, so the score order takes them last.  The worst
-  // endpoint is a capture cell's.
+  // Four capture-cell moves outscore four path-driver moves and compete
+  // directly by priority score.  The worst endpoint is a capture cell's.
   std::vector<BatchCandidate> candidates;
   candidates.reserve(8);
   for (size_t index = 0; index < 8; ++index) {
@@ -1533,32 +1663,34 @@ TEST(TestBatchSelector, BatchSelectorFillsCaptureCellsAfterPathDrivers)
     const bool capture_cell = index < 4;
     const float score
         = (capture_cell ? 100.0f : 50.0f) - static_cast<float>(index % 4);
-    candidates.push_back({.evaluation_index = index,
-                          .local_score = score,
-                          .priority_score = score,
-                          .endpoint_slack = index == 3 ? -10e-9f : -1e-9f,
-                          .is_capture_cell = capture_cell,
-                          .impact = std::move(impact)});
+    candidates.push_back({
+        .evaluation_index = index,
+        .local_score = score,
+        .priority_score = score,
+        .endpoint_slack = index == 3 ? -10e-9f : -1e-9f,
+        .is_capture_cell = capture_cell,
+        .impact = std::move(impact),
+    });
   }
 
   BatchSelector selector({.wns_reserve_pct = 25});
-  const BatchSelection drivers = selector.select(candidates, 4, false);
-  EXPECT_EQ(drivers.evaluation_indices, (std::vector<size_t>{4, 5, 6, 7}));
-  EXPECT_EQ(drivers.stats.capture_cells, 0);
+  const BatchSelection top_four = selector.select(candidates, 4, false);
+  EXPECT_EQ(top_four.evaluation_indices, (std::vector<size_t>{0, 1, 2, 3}));
+  EXPECT_EQ(top_four.stats.capture_cells, 4);
 
-  // Slots the path-driver moves leave go to the capture cells by score.
+  // Remaining slots go to path-driver moves by score.
   const BatchSelection roomy = selector.select(candidates, 6, false);
-  EXPECT_EQ(roomy.evaluation_indices, (std::vector<size_t>{4, 5, 6, 7, 0, 1}));
-  EXPECT_EQ(roomy.stats.capture_cells, 2);
+  EXPECT_EQ(roomy.evaluation_indices, (std::vector<size_t>{0, 1, 2, 3, 4, 5}));
+  EXPECT_EQ(roomy.stats.capture_cells, 4);
 
-  // The worst-endpoint reserve takes any move.
+  // The worst-endpoint reserve still takes the worst endpoint first.
   const BatchSelection reserved = selector.select(candidates, 4, true);
   EXPECT_EQ(reserved.stats.wns_reserved, 1);
-  EXPECT_EQ(reserved.stats.capture_cells, 1);
-  EXPECT_EQ(reserved.evaluation_indices, (std::vector<size_t>{3, 4, 5, 6}));
+  EXPECT_EQ(reserved.stats.capture_cells, 4);
+  EXPECT_EQ(reserved.evaluation_indices, (std::vector<size_t>{0, 1, 2, 3}));
 
-  // The score floor comes from the best path-driver move: a floor at 60% of
-  // the best capture-cell score would cut every path-driver move after the
+  // The score floor still comes from the best path-driver move: a floor at 60%
+  // of the best capture-cell score would cut every path-driver move after the
   // first.
   BatchSelector floored({.score_floor_start = 1, .min_score_ratio = 0.6f});
   const BatchSelection all = floored.select(candidates, 8, false);
@@ -1575,11 +1707,13 @@ TEST(TestBatchSelector, BatchSelectorReservesSlotsForTheWorstPath)
   for (size_t index = 0; index < 20; ++index) {
     MoveImpact impact;
     impact.complete = true;
-    candidates.push_back({.evaluation_index = index,
-                          .local_score = 100.0f - static_cast<float>(index),
-                          .priority_score = 100.0f - static_cast<float>(index),
-                          .endpoint_slack = -1e-9f * (1.0f + index),
-                          .impact = std::move(impact)});
+    candidates.push_back({
+        .evaluation_index = index,
+        .local_score = 100.0f - static_cast<float>(index),
+        .priority_score = 100.0f - static_cast<float>(index),
+        .endpoint_slack = -1e-9f * (1.0f + index),
+        .impact = std::move(impact),
+    });
   }
 
   BatchSelector selector({.wns_reserve_pct = 25});
@@ -1630,12 +1764,13 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyReservesInsideTheSetupMargin)
   for (size_t index = 0; index < 20; ++index) {
     MoveImpact impact;
     impact.complete = true;
-    candidates.push_back(
-        {.evaluation_index = index,
-         .local_score = 100.0f - static_cast<float>(index),
-         .priority_score = 100.0f - static_cast<float>(index),
-         .endpoint_slack = 10e-12f - 0.1e-12f * static_cast<float>(index),
-         .impact = std::move(impact)});
+    candidates.push_back({
+        .evaluation_index = index,
+        .local_score = 100.0f - static_cast<float>(index),
+        .priority_score = 100.0f - static_cast<float>(index),
+        .endpoint_slack = 10e-12f - 0.1e-12f * static_cast<float>(index),
+        .impact = std::move(impact),
+    });
   }
 
   // selectBatch() turns the reserve on when WNS stalls: the worst endpoint
@@ -1654,10 +1789,12 @@ TEST(TestBatchSelector, BatchSelectorStopsAtScoreTail)
     MoveImpact impact;
     impact.complete = true;
     const float score = index < 16 ? 100.0f - static_cast<float>(index) : 10.0f;
-    candidates.push_back({.evaluation_index = index,
-                          .local_score = score,
-                          .priority_score = score,
-                          .impact = std::move(impact)});
+    candidates.push_back({
+        .evaluation_index = index,
+        .local_score = score,
+        .priority_score = score,
+        .impact = std::move(impact),
+    });
   }
 
   BatchSelector selector({.score_floor_start = 16, .min_score_ratio = 0.25f});
@@ -1682,22 +1819,32 @@ TEST(TestBatchSelector, BatchSelectorRanksByPriorityAndKeepsLocalScoreTail)
 {
   MoveImpact impact;
   impact.complete = true;
-  const std::vector<BatchCandidate> candidates{{.evaluation_index = 0,
-                                                .local_score = 100.0f,
-                                                .priority_score = 100.0f,
-                                                .impact = impact},
-                                               {.evaluation_index = 1,
-                                                .local_score = 90.0f,
-                                                .priority_score = 200.0f,
-                                                .impact = impact},
-                                               {.evaluation_index = 2,
-                                                .local_score = 10.0f,
-                                                .priority_score = 190.0f,
-                                                .impact = impact},
-                                               {.evaluation_index = 3,
-                                                .local_score = 80.0f,
-                                                .priority_score = 180.0f,
-                                                .impact = impact}};
+  const std::vector<BatchCandidate> candidates{
+      {
+          .evaluation_index = 0,
+          .local_score = 100.0f,
+          .priority_score = 100.0f,
+          .impact = impact,
+      },
+      {
+          .evaluation_index = 1,
+          .local_score = 90.0f,
+          .priority_score = 200.0f,
+          .impact = impact,
+      },
+      {
+          .evaluation_index = 2,
+          .local_score = 10.0f,
+          .priority_score = 190.0f,
+          .impact = impact,
+      },
+      {
+          .evaluation_index = 3,
+          .local_score = 80.0f,
+          .priority_score = 180.0f,
+          .impact = impact,
+      },
+  };
 
   const BatchSelector selector(
       {.score_floor_start = 1, .min_score_ratio = 0.25f});

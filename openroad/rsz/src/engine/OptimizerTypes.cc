@@ -445,6 +445,18 @@ sta::Vertex* Target::vertex(const Resizer& resizer) const
                                : nullptr;
 }
 
+sta::Vertex* Target::repairVertex(const Resizer& resizer) const
+{
+  // A capture-cell swap repairs the setup check at its constrained input,
+  // not the arrival at the output that driver_pin names.
+  if (canBeCaptureCell()) {
+    return endpoint_pin != nullptr
+               ? resizer.graph()->pinLoadVertex(endpoint_pin)
+               : nullptr;
+  }
+  return vertex(resizer);
+}
+
 const sta::Scene* Target::activeScene(const Resizer& resizer) const
 {
   if (scene != nullptr) {
