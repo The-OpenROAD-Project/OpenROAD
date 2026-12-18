@@ -21,6 +21,7 @@
 #include "infrastructure/Coordinates.h"
 #include "infrastructure/architecture.h"
 #include "infrastructure/detailed_segment.h"
+#include "infrastructure/network.h"
 #include "odb/db.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
@@ -55,13 +56,19 @@ static bool checkMasterSymmetry(Architecture* arch, const Node* nd, int rowId)
 DetailedMgr::DetailedMgr(Architecture* arch,
                          Network* network,
                          Grid* grid,
-                         PlacementDRC* drc_engine)
+                         PlacementDRC* drc_engine,
+                         utl::Logger* logger)
     : arch_(arch),
       network_(network),
       grid_(grid),
       drc_engine_(drc_engine),
-      journal_(grid, this)
+      journal_(grid, this),
+      logger_(logger)
 {
+  if (!network_->hasConnectivity()) {
+    logger_->error(
+        DPL, 403, "DetailedMgr requires network connectivity to be imported.");
+  }
   singleRowHeight_ = arch_->getRow(0)->getHeight();
   numSingleHeightRows_ = arch_->getNumRows();
 
@@ -3090,9 +3097,21 @@ void DetailedMgr::paintInGrid(Node* node)
   const auto grid_y = grid_->gridSnapDownY(node);
   odb::dbSite* site = node->getSite();
 
-  const auto orientation
-      = grid_->getSiteOrientation(grid_x, grid_y, site).value();
+  const auto orientation = grid_->getSiteOrientation(grid_x, grid_y, site);
+  if (!orientation) {
+    const odb::Rect core = grid_->getCore();
+    logger_->error(DPL,
+                   406,
+                   "Cell {} ({}) at dbu ({}, {}) is not on a row of its site "
+                   "{}. Legalize it with detailed_placement, and make rows "
+                   "of that site if it has none.",
+                   node->name(),
+                   node->getDbMaster()->getName(),
+                   core.xMin() + node->getLeft().v,
+                   core.yMin() + node->getBottom().v,
+                   site ? site->getName() : "<none>");
+  }
   grid_->paintPixel(node, grid_x, grid_y);
-  node->adjustCurrOrient(orientation);
+  node->adjustCurrOrient(*orientation);
 }
 }  // namespace dpl

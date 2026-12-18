@@ -635,7 +635,9 @@ void WebServer::serve(int port,
                                        logger_,
                                        viewer_hook_.get(),
                                        max_in_flight,
-                                       auth);
+                                       auth,
+                                       ConnectionLimits(),
+                                       field_solver_);
     shutdown_listener_ = std::move(handle.shutdown);
 
     // Point the browser at something it can actually reach.  The launch uses
@@ -869,15 +871,7 @@ void WebServer::stop()
     }
     web::Gui::get()->setChartFactory({});
   }
-  if (log_sink_) {
-    logger_->removeSink(log_sink_);
-    log_sink_.reset();
-  }
 
-  if (shutdown_listener_) {
-    shutdown_listener_();
-    shutdown_listener_ = {};
-  }
   // Cancel the periodic log drain so its handler stops re-arming.  The
   // cancel is posted onto the timer's strand so it runs serialized with
   // scheduleLogDrain — calling cancel() directly from the caller thread
@@ -889,6 +883,12 @@ void WebServer::stop()
     net::post(timer->get_executor(), [timer] { timer->cancel(); });
   }
   stopAndJoinIoThreads();
+  // The acceptor and its retry timer belong to the io threads, so they close
+  // only after the join.
+  if (shutdown_listener_) {
+    shutdown_listener_();
+    shutdown_listener_ = {};
+  }
   // Reset only after threads are joined so no handler can dereference
   // the timer mid-shutdown.
   log_drain_timer_.reset();

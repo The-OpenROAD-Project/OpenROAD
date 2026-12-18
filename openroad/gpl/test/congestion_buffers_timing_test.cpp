@@ -26,7 +26,6 @@
 #include "openroad/gpl/src/timingBase.h"
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
-#include "sta/Network.hh"
 #include "tst/IntegratedFixture.h"
 
 namespace gpl {
@@ -48,8 +47,8 @@ class TimingRepairIntegrationTest : public tst::IntegratedFixture
 
   void SetUp() override
   {
-    block_ = readDef(
-        getFilePath("_main/openroad/gpl/test/simple01-td-repair.def"), {lib_});
+    block_ = readDef(getFilePath("_main/openroad/gpl/test/simple01-td.def"),
+                     {lib_});
     ASSERT_NE(block_, nullptr);
     int index = 0;
     const auto core = block_->getCoreArea();
@@ -158,17 +157,6 @@ class TimingRepairIntegrationTest : public tst::IntegratedFixture
   }
 
   bool routabilityNeeded() const { return np_->is_routability_need_; }
-  void setRoutabilitySnapshotSaved(bool saved)
-  {
-    np_->is_routability_snapshot_saved_ = saved;
-  }
-  void setRoutabilityNeeded(bool needed) { np_->is_routability_need_ = needed; }
-  // How doNesterovPlace() classifies an iteration at this overflow.
-  bool isRoutabilityIteration(float overflow)
-  {
-    np_->average_overflow_unscaled_ = overflow;
-    return np_->isRoutabilityGplIter();
-  }
 
   int64_t inflateCellForTest(GCell* cell,
                              float ratio,
@@ -228,7 +216,7 @@ class TimingRepairIntegrationTest : public tst::IntegratedFixture
         }
       }
       const int64_t available
-          = nb->getWhiteSpaceArea() - nb->getPb()->macroInstsArea();
+          = nb->getWhiteSpaceArea() - nb->getPb()->largeInstsArea();
       const float expected
           = static_cast<float>(standard_area + nb->getTotalFillerArea())
             / static_cast<float>(available);
@@ -241,45 +229,20 @@ class TimingRepairIntegrationTest : public tst::IntegratedFixture
     }
   }
 
-  void runOrdinaryPass(int wire_width, float overflow = 0.2f)
+  void runOrdinaryPass(int wire_width, float overflow = 0.18f)
   {
-    // Supply settled motion to the real controller, then execute its ordinary
-    // congestion checks. Completion is not set by hand in this fixture.
+    // Execute the real monotone routability controller at the given overflow.
+    // Completion is not set by hand in this fixture.
     grt_.getRudy()->setWireWidth(wire_width);
-    np_->average_overflow_unscaled_ = overflow;
-    for (const auto& nb : nb_vec_) {
-      nb->peak_coordi_distance_ = 1.0f;
-      nb->coordiDistance_ = 0.0f;
-    }
-    float current_a = 1.0f;
-    const bool capture_snapshot
-        = !np_->is_routability_snapshot_saved_
-          && np_->npVars_.routability_driven_mode
-          && overflow <= np_->npVars_.routability_snapshot_overflow;
-    const float current_wl_x = np_->wireLengthCoefX_;
-    const float current_wl_y = np_->wireLengthCoefY_;
-    np_->routabilitySnapshot(0, current_a, "", ordinary_iterations_, 0);
-    if (capture_snapshot) {
-      ASSERT_TRUE(np_->is_routability_snapshot_saved_);
-      EXPECT_FLOAT_EQ(np_->route_snapshot_wl_coef_x_, current_wl_x);
-      EXPECT_FLOAT_EQ(np_->route_snapshot_wl_coef_y_, current_wl_y);
-      EXPECT_FLOAT_EQ(np_->route_snapshot_a_, current_a);
-      ASSERT_TRUE(std::isfinite(current_wl_x));
-      ASSERT_TRUE(std::isfinite(current_wl_y));
-      ASSERT_GT(current_wl_x, 0.0f);
-      ASSERT_GT(current_wl_y, 0.0f);
-    }
-    ASSERT_TRUE(np_->isPlacementSettled());
-    const int previous_iterations = ordinary_iterations_;
-    np_->runRoutability(0, 0, "", ordinary_iterations_, current_a);
-    if (ordinary_iterations_ > previous_iterations
-        && (routabilityNeeded()
-            || rb_->getRudyAverage() >= rb_->rbVars_.targetRC)) {
-      ASSERT_TRUE(np_->is_routability_snapshot_saved_);
-      EXPECT_FLOAT_EQ(np_->wireLengthCoefX_, np_->route_snapshot_wl_coef_x_);
-      EXPECT_FLOAT_EQ(np_->wireLengthCoefY_, np_->route_snapshot_wl_coef_y_);
-      EXPECT_FLOAT_EQ(current_a, np_->route_snapshot_a_);
-      EXPECT_GT(current_a, 0.0f);
+    np_->average_overflow_ = overflow;
+    float current_a = 2.0f;
+    const int previous_steps = rb_->getStepCount();
+    const bool inflated = np_->runRoutability(ordinary_step_iter_, current_a);
+    ordinary_iterations_ = rb_->getStepCount();
+    if (inflated) {
+      EXPECT_GT(ordinary_iterations_, previous_steps);
+      EXPECT_FLOAT_EQ(current_a, 1.0f);
+      ordinary_step_iter_ += NesterovPlace::kRoutabilityCooldown;
     }
   }
 
@@ -290,7 +253,7 @@ class TimingRepairIntegrationTest : public tst::IntegratedFixture
       ASSERT_GT(rb_->getTotalInflation(), 0);
       ASSERT_TRUE(np_->is_routability_need_);
     }
-    runOrdinaryPass(1);
+    runOrdinaryPass(1, 0.105f);
     ASSERT_FALSE(np_->is_routability_need_);
     ASSERT_GT(ordinary_iterations_, 0);
     grt_.getRudy()->setWireWidth(kCongestedWireWidth);
@@ -308,17 +271,12 @@ class TimingRepairIntegrationTest : public tst::IntegratedFixture
     return nullptr;
   }
 
-  void runTiming(float overflow, bool routability_iteration = false)
+  void runTiming(float overflow)
   {
-    np_->average_overflow_unscaled_ = overflow;
+    np_->average_overflow_ = overflow;
     int virtual_cts = 0;
-    np_->runTimingDriven(0,
-                         "",
-                         0,
-                         timing_iterations_,
-                         delta_area_,
-                         routability_iteration,
-                         virtual_cts);
+    np_->runTimingDriven(
+        0, "", 0, timing_iterations_, delta_area_, virtual_cts);
   }
 
   // Simulates divergence baselines recorded before a repair grew the netlist.
@@ -326,7 +284,7 @@ class TimingRepairIntegrationTest : public tst::IntegratedFixture
   // checkDivergence() fires against them until they are reset.
   void setPreRepairDivergenceBaselines(NesterovBase& nb)
   {
-    nb.prev_reported_overflow_unscaled_ = nb.minSumOverflow_ = 1e-3f;
+    nb.prev_reported_overflow_ = nb.minSumOverflow_ = 1e-3f;
     nb.prev_reported_hpwl_ = 1;
     nb.hpwlWithMinSumOverflow_ = 1;
   }
@@ -353,8 +311,7 @@ class TimingRepairIntegrationTest : public tst::IntegratedFixture
 
     float max_grad = 0.0f;
     for (const FloatPoint& grad : nb.curSLPSumGrads_) {
-      max_grad
-          = std::max(max_grad, std::max(std::fabs(grad.x), std::fabs(grad.y)));
+      max_grad = std::max({max_grad, std::fabs(grad.x), std::fabs(grad.y)});
     }
     ASSERT_GT(max_grad, 0.0f);
 
@@ -389,7 +346,7 @@ class TimingRepairIntegrationTest : public tst::IntegratedFixture
         EXPECT_GT(static_cast<int64_t>(cell->dx()) * cell->dy(),
                   cell->insts().front()->getArea());
         const double density_area = static_cast<double>(cell->dDx())
-                                    * cell->dDy() * cell->getDensityScale();
+                                    * cell->dDy() * cell->getSmoothingScale();
         EXPECT_NEAR(density_area,
                     static_cast<double>(cell->dx()) * cell->dy(),
                     density_area * 0.01);
@@ -431,8 +388,11 @@ class TimingRepairIntegrationTest : public tst::IntegratedFixture
   std::unique_ptr<NesterovPlace> np_;
   int timing_iterations_ = 0;
   int ordinary_iterations_ = 0;
+  int ordinary_step_iter_ = 0;
   int64_t delta_area_ = 0;
 };
+
+namespace {
 
 TEST_F(TimingRepairIntegrationTest,
        RetainedRepairInflatesConnectedNewBuffersBeforeStateInitialization)
@@ -456,7 +416,6 @@ TEST_P(TimingRepairRoutabilityPhaseTest,
   const int phase = GetParam();
   if (phase == 0) {
     options_.keepResizeBelowOverflow = 0.95f;
-    options_.routabilityCheckOverflow = 0.3f;
   }
   makePlacer();
   if (phase == 0) {
@@ -573,10 +532,12 @@ TEST_F(TimingRepairIntegrationTest,
                std::round(1000 * std::sqrt(static_cast<double>(threshold))))
            / 2);
   ASSERT_NE(legacy_width, double_width);
-  for (const float ratio : {std::nextafter(threshold, 1.0f),
-                            threshold,
-                            std::nextafter(threshold, 2.0f),
-                            1.33f}) {
+  for (const float ratio : {
+           std::nextafter(threshold, 1.0f),
+           threshold,
+           std::nextafter(threshold, 2.0f),
+           1.33f,
+       }) {
     for (const auto& [width, height] :
          {std::pair{1000, 800}, std::pair{10, 10}, std::pair{101, 79}}) {
       cell->setAllLocations(0, 0, width, height);
@@ -661,7 +622,7 @@ TEST_F(MacroOnlyTimingRepairIntegrationTest,
   makePlacer(false, true, groups_, true);
   const auto& macro_region = nb_vec_[1];
   ASSERT_EQ(macro_region->getWhiteSpaceArea(),
-            macro_region->getPb()->macroInstsArea());
+            macro_region->getPb()->largeInstsArea());
   ASSERT_EQ(macro_region->getStdInstArea(), 0);
   ASSERT_EQ(macro_region->getTotalFillerArea(), 0);
   ASSERT_EQ(macro_region->getFillerCnt(), 0);
@@ -728,7 +689,7 @@ class MixedMacroTimingRepairIntegrationTest : public TimingRepairIntegrationTest
     ASSERT_NE(macro_cell, nullptr);
     ASSERT_TRUE(macro_cell->isMacroInstance());
     ASSERT_GT(nb->getStdInstArea(), 0);
-    const int64_t macro_area = nb->getPb()->macroInstsArea();
+    const int64_t macro_area = nb->getPb()->largeInstsArea();
     const int64_t whitespace = nb->getWhiteSpaceArea();
     ASSERT_GT(macro_area, 0);
     ASSERT_GT(whitespace, macro_area);
@@ -779,7 +740,7 @@ class MixedMacroTimingRepairIntegrationTest : public TimingRepairIntegrationTest
               static_cast<int64_t>(macro_dx) * macro_dy);
     const double density_area = static_cast<double>(macro_cell->dDx())
                                 * macro_cell->dDy()
-                                * macro_cell->getDensityScale();
+                                * macro_cell->getSmoothingScale();
     EXPECT_TRUE(std::isfinite(density_area));
     EXPECT_NEAR(density_area,
                 static_cast<double>(macro_dx) * macro_dy,
@@ -857,33 +818,6 @@ TEST_F(MixedMacroTimingRepairIntegrationTest,
 }
 
 TEST_F(MixedMacroTimingRepairIntegrationTest,
-       ActiveRoutabilityIterationSkipsMacroDensityAndRepair)
-{
-  makePlacer();
-  const auto& nb = nb_vec_.front();
-  const float density = nb->getTargetDensity();
-  const int64_t movable_area = nb->getMovableArea();
-  auto* macro_cell = liveCellFor(macro_);
-  ASSERT_NE(macro_cell, nullptr);
-  const int macro_dx = macro_cell->dx();
-  const int macro_dy = macro_cell->dy();
-  runTiming(0.2f, true);
-  EXPECT_EQ(timing_iterations_, 0);
-  EXPECT_EQ(block_->getInsts().size(), initial_names_.size());
-  EXPECT_TRUE(std::isfinite(nb->getTargetDensity()));
-  EXPECT_FLOAT_EQ(nb->getTargetDensity(), density);
-  EXPECT_EQ(nb->getMovableArea(), movable_area);
-  for (const auto& bin : nb->getBins()) {
-    EXPECT_FLOAT_EQ(bin.getTargetDensity(), density);
-  }
-  macro_cell = liveCellFor(macro_);
-  ASSERT_NE(macro_cell, nullptr);
-  EXPECT_EQ(macro_cell->dx(), macro_dx);
-  EXPECT_EQ(macro_cell->dy(), macro_dy);
-  EXPECT_EQ(rb_->getTotalTilesCount(), 0);
-}
-
-TEST_F(MixedMacroTimingRepairIntegrationTest,
        CompletedRepairUsesLiveMacroDensity)
 {
   makePlacer();
@@ -956,23 +890,6 @@ TEST_F(TimingRepairIntegrationTest, TimingDisabledSkipsRepairAndInflation)
   EXPECT_EQ(rb_->getTotalTilesCount(), 0);
 }
 
-TEST_F(TimingRepairIntegrationTest,
-       ActiveRoutabilityIterationDefersTimingRepair)
-{
-  makePlacer();
-  runTiming(0.2f, true);
-  EXPECT_EQ(timing_iterations_, 0);
-  EXPECT_EQ(block_->getInsts().size(), initial_names_.size());
-  EXPECT_EQ(rb_->getTotalTilesCount(), 0);
-
-  setRoutabilitySnapshotSaved(true);  // is_routability_need_ is true
-  runTiming(0.1f, isRoutabilityIteration(0.1f));
-  EXPECT_EQ(timing_iterations_, 0);
-  setRoutabilityNeeded(false);
-  runTiming(0.1f, isRoutabilityIteration(0.1f));
-  EXPECT_EQ(timing_iterations_, 1);
-}
-
 TEST_F(TimingRepairIntegrationTest, BeforeFirstRoutabilityPassDefersInflation)
 {
   makePlacer();
@@ -1017,37 +934,59 @@ TEST_F(TimingRepairIntegrationTest,
 TEST_F(TimingRepairIntegrationTest,
        RetainsOrdinaryBudgetAfterPhysicalResizeAndDeletion)
 {
+  auto* layer = db_->getTech()->findRoutingLayer(3);
+  std::vector<odb::dbInst*> probes;
+  for (int i = 0; i < 2; ++i) {
+    const std::string name = "budget_probe_" + std::to_string(i);
+    auto* probe
+        = odb::dbInst::create(block_, lib_->findMaster("BUF_X4"), name.c_str());
+    const int coord = 36000 + i * 10000;
+    probe->setLocation(coord, coord);
+    probe->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    for (const char* pin_name : {"A", "Z"}) {
+      const std::string net_name = name + "_" + pin_name;
+      auto* net = odb::dbNet::create(block_, net_name.c_str());
+      auto* iterm = probe->findITerm(pin_name);
+      iterm->connect(net);
+      auto* term = odb::dbBTerm::create(net, net_name.c_str());
+      term->setIoType(pin_name[0] == 'A' ? odb::dbIoType::INPUT
+                                         : odb::dbIoType::OUTPUT);
+      auto* pin = odb::dbBPin::create(term);
+      pin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+      int x = 0;
+      int y = 0;
+      ASSERT_TRUE(iterm->getAvgXY(&x, &y));
+      odb::dbBox::create(pin, layer, x + 2000, y + 2000, x + 2100, y + 2100);
+    }
+    initial_names_.insert(name);
+    probes.push_back(probe);
+  }
   makePlacer();
   completeRoutability(true);
   const int64_t historical_charge = rb_->getTotalInflation();
   const int64_t live_before = nb_vec_[0]->getInflationArea();
   ASSERT_GT(historical_charge, 0);
   ASSERT_EQ(live_before, historical_charge);
-  auto* driver = block_->findInst("fanout_driver");
-  ASSERT_NE(liveCellFor(driver), nullptr);
-  ASSERT_GT(liveCellFor(driver)->getInflationArea(), 0);
+  odb::dbInst* resized = probes[0];
+  odb::dbInst* deleted = probes[1];
+  ASSERT_GT(liveCellFor(resized)->getInflationArea(), 0);
+  ASSERT_GT(liveCellFor(deleted)->getInflationArea(), 0);
   ASSERT_FALSE(ep_.isIncrementalParasiticsEnabled());
-  ASSERT_FALSE(ep_.hasParasiticsInvalid());
   ASSERT_FALSE(grt_.haveRoutes());
+  // Refresh placement parasitics dirtied by inflateInDescent()'s DB sync
+  // before entering the incremental guard, which requires clean parasitics.
+  ep_.estimateParasitics(est::ParasiticsSrc::kPlacement);
+  ASSERT_FALSE(ep_.hasParasiticsInvalid());
   // Model retained resizer edits in the same placement-parasitics transaction
   // as findResizeSlacks(), before entering another timing-driven iteration.
   ep_.setParasiticsSrc(est::ParasiticsSrc::kPlacement);
   {
     est::IncrementalParasiticsGuard guard(&ep_);
     ep_.estimateParasitics(est::ParasiticsSrc::kPlacement);
-    ASSERT_TRUE(driver->swapMaster(lib_->findMaster("BUF_X32")));
+    ASSERT_TRUE(resized->swapMaster(lib_->findMaster("BUF_X8")));
     nbc_->fixPointers();
-    EXPECT_EQ(liveCellFor(driver)->getInflationArea(), 0);
+    EXPECT_EQ(liveCellFor(resized)->getInflationArea(), 0);
     EXPECT_TRUE(ep_.hasParasiticsInvalid());
-    odb::dbInst* deleted = nullptr;
-    for (const auto* cell : nbc_->getGCells()) {
-      if (cell->isStdInstance() && cell->getInflationArea() > 0
-          && cell->getName().starts_with("sink_")) {
-        deleted = cell->insts().front()->dbInst();
-        break;
-      }
-    }
-    ASSERT_NE(deleted, nullptr);
     odb::dbInst::destroy(deleted);
     nbc_->fixPointers();
     EXPECT_TRUE(ep_.hasParasiticsInvalid());
@@ -1074,13 +1013,13 @@ TEST_F(TimingRepairIntegrationTest,
 }
 
 TEST_F(TimingRepairIntegrationTest,
-       CompletedMinRcSearchCannotRestoreAfterRetainedDownsize)
+       CompletedRoutabilityDoesNotModifyCellsAfterRetainedDownsize)
 {
   // The protected geometry probe must not be a load on req_val: protecting
   // that load would prevent the real repair from buffering its high fanout.
   auto* driver = odb::dbInst::create(
-      block_, lib_->findMaster("BUF_X32"), "downsize_probe");
-  driver->setLocation(16000, 16000);
+      block_, lib_->findMaster("BUF_X4"), "downsize_probe");
+  driver->setLocation(40000, 40000);
   driver->setPlacementStatus(odb::dbPlacementStatus::PLACED);
   auto* layer = db_->getTech()->findRoutingLayer(3);
   for (const char* pin_name : {"A", "Z"}) {
@@ -1096,7 +1035,7 @@ TEST_F(TimingRepairIntegrationTest,
     int x = 0;
     int y = 0;
     ASSERT_TRUE(iterm->getAvgXY(&x, &y));
-    odb::dbBox::create(pin, layer, x, y, x + 1, y + 1);
+    odb::dbBox::create(pin, layer, x + 2000, y + 2000, x + 2100, y + 2100);
     ASSERT_EQ(net->getITermCount(), 1);
   }
   initial_names_.insert(driver->getName());
@@ -1111,30 +1050,21 @@ TEST_F(TimingRepairIntegrationTest,
   ASSERT_TRUE(routabilityNeeded());
   const int saved_dx = liveCellFor(driver)->dx();
   const int saved_dy = liveCellFor(driver)->dy();
-  // A genuine RC improvement saves the already-inflated dimensions in the
-  // production min-RC snapshot before the next ordinary inflation pass.
-  runOrdinaryPass(kCongestedWireWidth / 2);
-  ASSERT_TRUE(rb_->isMinRc());
-  ASSERT_TRUE(routabilityNeeded());
-  ASSERT_GT(static_cast<int64_t>(liveCellFor(driver)->dx())
-                * liveCellFor(driver)->dy(),
-            static_cast<int64_t>(saved_dx) * saved_dy);
-  // Finish through a genuine min-RC revert, before this extension is eligible.
-  ordinary_iterations_ = 50;
-  runOrdinaryPass(kCongestedWireWidth);
-  ASSERT_FALSE(rb_->isMinRc());
+  // Finish the monotone schedule at the last overflow level.
+  runOrdinaryPass(1, 0.105f);
+  grt_.getRudy()->setWireWidth(kCongestedWireWidth);
   ASSERT_FALSE(routabilityNeeded());
   ASSERT_EQ(liveCellFor(driver)->dx(), saved_dx);
   ASSERT_EQ(liveCellFor(driver)->dy(), saved_dy);
   const int completed_iterations = ordinary_iterations_;
-  const int completed_reverts = rb_->getRevertCount();
+  const int completed_steps = rb_->getStepCount();
   const int64_t historical_charge = rb_->getTotalInflation();
   ASSERT_FALSE(ep_.isIncrementalParasiticsEnabled());
   ASSERT_FALSE(grt_.haveRoutes());
-  // Publish the restored coordinates as runTimingDriven() does. This fixture
-  // steered the ordinary controller outside a timing transaction, so refresh
-  // the dirty placement through the estimate_parasitics -placement API before
-  // entering another incremental guard, which requires clean parasitics.
+  // Publish the coordinates as runTimingDriven() does. This fixture steered
+  // the controller outside a timing transaction, so refresh the dirty
+  // placement through the estimate_parasitics -placement API before entering
+  // another incremental guard, which requires clean parasitics.
   np_->updateDb();
   ASSERT_TRUE(ep_.hasParasiticsInvalid());
   ep_.estimateParasitics(est::ParasiticsSrc::kPlacement);
@@ -1162,11 +1092,11 @@ TEST_F(TimingRepairIntegrationTest,
   nb_vec_[0]->updateGCellState();
   nb_vec_[0]->updateTimingDrivenDensity();
   checkDensityAccounting();
-  // An attempted ordinary pass after completion cannot restore the old
-  // master's inflated snapshot or its obsolete target density.
-  runOrdinaryPass(kCongestedWireWidth);
+  // An attempted routability call after completion is a no-op and leaves the
+  // downsized cell and target density untouched.
+  runOrdinaryPass(kCongestedWireWidth, 0.105f);
   EXPECT_EQ(ordinary_iterations_, completed_iterations);
-  EXPECT_EQ(rb_->getRevertCount(), completed_reverts);
+  EXPECT_EQ(rb_->getStepCount(), completed_steps);
   cell = liveCellFor(driver);
   ASSERT_NE(cell, nullptr);
   EXPECT_EQ(cell->dx(), physical_dx);
@@ -1195,9 +1125,9 @@ TEST_F(TimingRepairIntegrationTest,
   const int buffer_dy = buffer_cell->dy();
   const int64_t fillers = nb_vec_[0]->getTotalFillerArea();
   for (int attempt = 0; attempt < 3; ++attempt) {
-    runOrdinaryPass(kCongestedWireWidth);
+    runOrdinaryPass(kCongestedWireWidth, 0.105f);
     EXPECT_EQ(ordinary_iterations_, completed_iterations);
-    EXPECT_EQ(rb_->getRevertCount(), completed_reverts);
+    EXPECT_EQ(rb_->getStepCount(), completed_steps);
     buffer_cell = liveCellFor(buffer);
     ASSERT_NE(buffer_cell, nullptr);
     EXPECT_EQ(buffer_cell->dx(), buffer_dx);
@@ -1362,4 +1292,5 @@ TEST_F(TimingRepairIntegrationTest,
   }
 }
 
+}  // namespace
 }  // namespace gpl

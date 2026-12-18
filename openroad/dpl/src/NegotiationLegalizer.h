@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -120,6 +121,7 @@ struct NegotiationOptions
   // Suppresses the configuration and per-iteration progress output.  Warnings
   // (stalls, non-convergence) are always reported.
   bool quiet{false};
+  int num_threads{1};
 
   // Debug-observer pauses: every debug_interval iterations from debug_start
   // when iterative_debug is set, and per cell when deep_iterative_debug is.
@@ -223,6 +225,10 @@ class NegotiationLegalizer
   // so DRC checks see every overlapping cell on the DPL grid; prefer calling
   // resyncAndRefreshLegality().
   void refreshDirtyCellLegality();
+  [[nodiscard]] int effectiveThreads() const
+  {
+    return std::max(1, options_.num_threads);
+  }
   // Full DPL grid re-sync followed by dirty-cell legality refresh.
   void resyncAndRefreshLegality();
 
@@ -280,11 +286,46 @@ class NegotiationLegalizer
   [[nodiscard]] std::vector<int> collectIllegalCells(
       const std::vector<int>& cells) const;
   void diamondRecovery(const std::vector<int>& activeCells);
+  // Why a cell was left to the diamond search, for DPL-0706.  Kept per cell
+  // across diamond recoveries, so a cell handed over twice counts once.
+  struct RecoveryNote
+  {
+    enum class Result
+    {
+      kAlreadyLegal,  // legal by the time the diamond search reached it
+      kPlaced,
+      kNoSite,
+    };
+    Result last{Result::kAlreadyLegal};  // the last diamond search's result
+    // "in <hierarchy>" or "on <instance>" of the fixed instance it started
+    // on; empty if none.
+    std::string over_fixed;
+    bool no_gap{false};          // no empty gap of its size in its windows
+    bool outside_window{false};  // placed outside the negotiation windows
+    int dx{0};                   // sites from its initial position
+    int dy{0};                   // rows from its initial position
+  };
+  void noteOverFixed(const std::vector<int>& activeCells);
+  // DPL-0706: one report for all diamond recoveries.  Reads final legality,
+  // so call it after the DPL grid is re-synced.
+  void reportRecovery() const;
 
   // Constraint helpers
+  struct RowProbe
+  {
+    int probe_lo{0};
+    int probe_hi{0};
+    int cell_height{0};
+    odb::dbSite* site{nullptr};
+    unsigned master_sym{0};
+    Node* node{nullptr};
+    bool multi_row{false};
+  };
   [[nodiscard]] bool isValidRow(int rowIdx,
                                 const NegCell& cell,
                                 int gridX) const;
+  [[nodiscard]] bool isHardWall(int row, int cell_height) const;
+  [[nodiscard]] bool isRowUsable(int row, const RowProbe& probe) const;
   // Collect up to `count_per_side` rows on each side of `seed_y`
   // that can host the cell somewhere in [x_lo, x_hi]. A side
   // stops after `max_scan` steps or at an off-core wall; quota it could not
@@ -314,6 +355,11 @@ class NegotiationLegalizer
   [[nodiscard]] SearchWindow buildSearchWindow(const NegCell& cell,
                                                int anchor_x,
                                                int anchor_y) const;
+  // Is there an empty gap of the cell's size in `window` around anchor_x?
+  // The cell's own pixels count as empty.
+  [[nodiscard]] bool hasGap(const NegCell& cell,
+                            const SearchWindow& window,
+                            int anchor_x) const;
 
   // Asymmetric X search bounds around base_x on row target_y. When a macro or
   // the core boundary cuts one side of the symmetric [-site_window,
@@ -428,6 +474,7 @@ class NegotiationLegalizer
   int phase1_iterations_{0};
   int phase2_iterations_{0};
   int diamond_recoveries_{0};
+  std::map<int, RecoveryNote> recovery_notes_;  // by cell index
   Finish finish_{Finish::kNotRun};
 
   // Stuck-cell tallies for the current runNegotiation call. Reset at the

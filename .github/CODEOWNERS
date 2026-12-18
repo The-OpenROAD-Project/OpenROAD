@@ -15,6 +15,7 @@
 /openroad/dbSta/     @The-OpenROAD-Project/openroad-dbsta
 /openroad/dft/       @The-OpenROAD-Project/openroad-dft
 /openroad/dpl/       @The-OpenROAD-Project/openroad-dpl
+/openroad/drc/       @The-OpenROAD-Project/openroad-drt
 /openroad/drt/       @The-OpenROAD-Project/openroad-drt
 /openroad/dst/       @The-OpenROAD-Project/openroad-dst
 /openroad/est/       @The-OpenROAD-Project/openroad-est

@@ -25,6 +25,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <unordered_set>
@@ -38,6 +39,7 @@
 #include "MoveCandidate.hh"
 #include "MoveCommitter.hh"
 #include "MoveGenerator.hh"
+#include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
 #include "Rebuffer.hh"
 #include "RebufferMtCandidate.hh"
@@ -161,7 +163,7 @@ class ResizerTestPeer
     policy.batch_candidates_ = moves;
     const SetupParallelEvalPolicy::SalvagePlan plan = policy.planSalvage(
         policy.checkpoint_wns_, policy.checkpoint_wns_ + wns_gain);
-    return {plan.bank_split, plan.reverts};
+    return {plan.revert_event == "batch_salvage_bank_split", plan.reverts};
   }
   // Rebuilds the moves as SizeUpMt and VtSwapMt: a one-VT library leaves the
   // VT swap out, and with it the endpoints' own cells.
@@ -335,6 +337,18 @@ class ResizerTestPeer
   static utl::ThreadPool* scanThreadPool(const RepairTargetCollector& collector)
   {
     return collector.scan_thread_pool_;
+  }
+  static size_t groupWorstPathCount(const RepairTargetCollector& collector)
+  {
+    return collector.group_worst_paths_.size();
+  }
+  static std::string& pathGroup(Resizer& resizer)
+  {
+    return resizer.path_group_;
+  }
+  static RepairTargetCollector& targetCollector(SetupParallelEvalPolicy& policy)
+  {
+    return *policy.target_collector_;
   }
 
   // === BottleneckAnalysis ===================================================
