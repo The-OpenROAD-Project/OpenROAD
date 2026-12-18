@@ -2441,7 +2441,8 @@ std::vector<InstancePinRect> getPinRects(odb::dbITerm* iterm,
     odb::Rect placed = rect;
     local.apply(placed);
     transform.apply(placed);
-    pins.push_back({iterm, mpin, layer, placed});
+    pins.push_back(
+        {.iterm = iterm, .mpin = mpin, .layer = layer, .rect = placed});
   };
 
   for (auto* mpin : iterm->getMTerm()->getMPins()) {
