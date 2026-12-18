@@ -1423,6 +1423,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   friend class RecoverPower;
   friend class RepairDesign;
   friend class RepairDesignTestPeer;
+  friend class ResizerTestPeer;
   friend class RepairHold;
   friend class SwapArithModules;
   friend class ConcreteSwapArithModules;

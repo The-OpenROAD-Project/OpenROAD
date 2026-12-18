@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <optional>
 #include <string>
@@ -86,12 +87,14 @@ void Gui::gifAddFrame(std::optional<int> key,
       logger_->error(utl::WEB, 102, "No design loaded.");
     }
 
-    // The same rect Gui::saveImage falls back to, so a GIF frame and a
-    // save_image of one state cover the same area.
-    save_region = block->getBBox()->getBox();
+    // The top block's die and bbox, by Gui::saveImage's rule: a block with
+    // nothing in it reports an empty bbox at the origin, which is left out.
+    // Unlike Gui::saveImage, this does not walk the chip hierarchy.
+    const odb::Rect bbox = block->getBBox()->getBox();
     const odb::Rect die = block->getDieArea();
-    if (die.area() > 0) {
-      save_region.merge(die);
+    save_region = die.area() > 0 ? die : bbox;
+    if (bbox.area() > 0) {
+      save_region.merge(bbox);
     }
     const double bloat_by = 0.05;  // 5%
     const int bloat = std::min(save_region.dx(), save_region.dy()) * bloat_by;
@@ -159,11 +162,18 @@ void Gui::gifAddFrame(std::optional<int> key,
     }
   }
 
-  GifWriteFrame(gif->writer.get(),
-                frame.data(),
-                gif->width,
-                gif->height,
-                delay.value_or(kDefaultGifDelay));
+  // gif.h ignores write errors, so ask the stream.
+  if (!GifWriteFrame(gif->writer.get(),
+                     frame.data(),
+                     gif->width,
+                     gif->height,
+                     delay.value_or(kDefaultGifDelay))
+      || std::ferror(gif->writer->f) != 0) {
+    const std::string filename = gif->filename;
+    GifEnd(gif->writer.get());
+    gifs_[*key] = nullptr;
+    logger_->error(utl::WEB, 146, "Failed to write a frame to {}.", filename);
+  }
 }
 
 void Gui::gifEnd(std::optional<int> key)
@@ -186,8 +196,15 @@ void Gui::gifEnd(std::optional<int> key)
     return;
   }
 
-  GifEnd(gif->writer.get());
+  // Flush first: GifEnd discards what fclose reports.
+  const bool written
+      = std::fflush(gif->writer->f) == 0 && std::ferror(gif->writer->f) == 0;
+  const bool closed = GifEnd(gif->writer.get());
+  const std::string filename = gif->filename;
   gifs_[*key] = nullptr;
+  if (!written || !closed) {
+    logger_->error(utl::WEB, 147, "Failed to finish writing {}.", filename);
+  }
 }
 
 }  // namespace web

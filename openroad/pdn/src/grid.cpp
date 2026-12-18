@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -19,11 +20,13 @@
 #include "boost/geometry/geometry.hpp"
 #include "connect.h"
 #include "domain.h"
+#include "grid_component.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbShape.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "odb/geom_boost.h"
 #include "odb/isotropy.h"
 #include "power_cells.h"
@@ -68,6 +71,40 @@ bool isPhysicalOnlyStdCell(odb::dbMaster* master)
 bool skipRowCell(odb::dbInst* inst)
 {
   return !inst->isFixed() || !isPhysicalOnlyStdCell(inst->getMaster());
+}
+
+// Replaces each shape with its replacement and updates obstructions to match,
+// so later repairs, which may see the grid's own shapes only through
+// obstructions, see the new shapes and not the old ones. A replacement can
+// merge with the shapes of its component that it overlaps, so the obstructions
+// of all the component's shapes it overlaps are swapped.
+void replaceShapes(std::map<ShapePtr, std::unique_ptr<Shape>>& replacements,
+                   Shape::ObstructionTreeMap& obstructions)
+{
+  for (auto& [old_shape, new_shape] : replacements) {
+    GridComponent* component = old_shape->getGridComponent();
+    odb::dbTechLayer* layer = old_shape->getLayer();
+    const odb::Rect area = new_shape->getRect();
+    const auto overlapping_shapes = [component, layer, &area] {
+      std::vector<ShapePtr> overlapping;
+      const Shape::ShapeTreeMap& shapes = component->getShapes();
+      const auto it = shapes.find(layer);
+      if (it != shapes.end()) {
+        it->second.query(bgi::intersects(area),
+                         std::back_inserter(overlapping));
+      }
+      return overlapping;
+    };
+
+    Shape::ObstructionTree& layer_obstructions = obstructions[layer];
+    for (const ShapePtr& shape : overlapping_shapes()) {
+      layer_obstructions.remove(shape);
+    }
+    component->replaceShape(old_shape.get(), std::move(new_shape));
+    for (const ShapePtr& shape : overlapping_shapes()) {
+      layer_obstructions.insert(shape);
+    }
+  }
 }
 
 }  // namespace
@@ -448,7 +485,9 @@ bool Grid::repairVias(const Shape::ShapeTreeMap& global_shapes,
     return !shape->belongsTo(this);
   };
 
-  std::map<Shape*, std::unique_ptr<Shape>> replace_shapes;
+  // keyed by the shared pointer so an old shape stays alive until it is
+  // replaced, even after a merge has removed it from its component
+  std::map<ShapePtr, std::unique_ptr<Shape>> replace_shapes;
   for (const auto& via : vias_) {
     // ensure shapes belong to something
     const auto& lower_shape = via->getLowerShape();
@@ -470,7 +509,7 @@ bool Grid::repairVias(const Shape::ShapeTreeMap& global_shapes,
 
     if (lower_belongs_to_grid && lower_shape->isModifiable()) {
       Shape* extend_test = lower_shape.get();
-      auto find_replace = replace_shapes.find(extend_test);
+      auto find_replace = replace_shapes.find(lower_shape);
       if (find_replace != replace_shapes.end()) {
         extend_test = find_replace->second.get();
       }
@@ -481,12 +520,12 @@ bool Grid::repairVias(const Shape::ShapeTreeMap& global_shapes,
                                   lower_shape.get(),
                                   obs_filter);
       if (new_lower != nullptr) {
-        replace_shapes[lower_shape.get()] = std::move(new_lower);
+        replace_shapes[lower_shape] = std::move(new_lower);
       }
     }
     if (upper_belongs_to_grid && upper_shape->isModifiable()) {
       Shape* extend_test = upper_shape.get();
-      auto find_replace = replace_shapes.find(extend_test);
+      auto find_replace = replace_shapes.find(upper_shape);
       if (find_replace != replace_shapes.end()) {
         extend_test = find_replace->second.get();
       }
@@ -497,15 +536,12 @@ bool Grid::repairVias(const Shape::ShapeTreeMap& global_shapes,
                                   upper_shape.get(),
                                   obs_filter);
       if (new_upper != nullptr) {
-        replace_shapes[upper_shape.get()] = std::move(new_upper);
+        replace_shapes[upper_shape] = std::move(new_upper);
       }
     }
   }
 
-  for (auto& [old_shape, new_shape] : replace_shapes) {
-    auto* component = old_shape->getGridComponent();
-    component->replaceShape(old_shape, std::move(new_shape));
-  }
+  replaceShapes(replace_shapes, obstructions);
 
   debugPrint(getLogger(),
              utl::PDN,
