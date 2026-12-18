@@ -863,8 +863,23 @@ void Gui::syncHeatMapChips()
 
   // Console and headless sessions do not receive MainWindow::setBlock().
   auto* chip = db_->getChip();
+  odb::dbBlock* block = chip != nullptr ? chip->getBlock() : nullptr;
+  const bool block_changed
+      = block != synced_block_
+        || (synced_block_ != nullptr && !synced_block_watcher_.hasOwner());
+  // The first sync cannot tell the maps' chip from a new one at its address
+  // (a Qt window sets their chip without syncing), so it rebuilds them all.
+  const bool new_block = block_changed || !heat_maps_synced_;
+  if (new_block) {
+    heat_maps_synced_ = true;
+    synced_block_ = block;
+    synced_block_watcher_.removeOwner();
+    if (block != nullptr) {
+      synced_block_watcher_.addOwner(block);
+    }
+  }
   for (auto* heat_map : heat_maps_) {
-    if (heat_map->getChip() != chip) {
+    if (new_block || heat_map->getChip() != chip) {
       heat_map->setChip(chip);
       heat_map->destroyMap();
     }
@@ -1171,6 +1186,16 @@ bool Gui::isHeatMapRenderer(const Renderer* renderer) const
   return std::ranges::any_of(
       heat_map_renderers_,
       [renderer](const auto& entry) { return entry.second.get() == renderer; });
+}
+
+HeatMapDataSource* Gui::getHeatMapOf(const Renderer* renderer) const
+{
+  for (const auto& [heat_map, heat_map_renderer] : heat_map_renderers_) {
+    if (heat_map_renderer.get() == renderer) {
+      return heat_map;
+    }
+  }
+  return nullptr;
 }
 
 void Gui::setChartFactory(ChartFactory factory)

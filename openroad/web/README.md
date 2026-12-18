@@ -197,9 +197,16 @@ pixels; larger requests are clamped automatically.
 
 With no Qt window open, `-web` draws what the `gui::set_display_controls`
 calls have chosen, with the same paths and defaults as the Qt display controls,
-and over it the DRC markers of `gui::select_marker_category` and the selection
-and highlight groups from `select`, as the Qt GUI does. That is how one script,
-such as ORFS's `save_images.tcl`, can save the same views with either renderer.
+and over it the registered renderers (the heat maps among them: each
+renderer's `drawLayer` for every visible layer, then its `drawObjects`), the
+DRC markers of `gui::select_marker_category`, then the selection and highlight
+groups from `select`, as the Qt GUI does. That is how one script, such as
+ORFS's `save_images.tcl`, can save the same views with either renderer.
+Unlike the Qt GUI, which draws a renderer's `drawLayer` with its layer, `-web`
+draws every `drawLayer` over all the layers' shapes, and it calls `drawLayer`
+only for the layers of the top block and its child blocks, not for those of
+3DBlox chiplets. With a Qt window open, Qt draws the renderers, and `-web`
+draws none of them.
 
 The image is opaque: it is painted on the `Misc/Background` color a script has
 set, else on the Background color of the browser that last synced its display
@@ -214,6 +221,12 @@ boolean (`true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off`); any other value is
 an error. The key is either one of the visibility fields below or a display
 control path such as `Nets/Power` or `Instances/*`, matched the way
 `gui::set_display_controls` matches it. Any other key is an error.
+A path may name a renderer's control, such as
+`{{Heat Maps/Placement Density} true}`; as with
+`gui::set_display_controls`, turning one heat map on turns the others off,
+and the shared controls are left as they were. A heat map that only the
+image turns on is built for that image from the current design. With a Qt
+window open, renderer controls are ignored with a warning (WEB-0135).
 
 | Key | Default | Description |
 | --- | ------- | ----------- |

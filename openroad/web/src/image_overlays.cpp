@@ -4,19 +4,92 @@
 #include "image_overlays.h"
 
 #include <algorithm>
+#include <set>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "dbDescriptors.h"
 #include "odb/db.h"
+#include "renderer_controls.h"
 #include "script_view.h"
 #include "tile_generator.h"
 #include "web/core.h"
+#include "web/heatMap.h"
 
 namespace web {
+
+namespace {
+
+// A heat map in a saved image.  The shared controls' heat map is painted as a
+// Qt paint would, under the shared controls, so its show/hide state and the
+// callbacks that keep its map current follow those controls, and its map is
+// reused from image to image.  One only the image turns on is built for the
+// image alone (drawMapForImage), leaving that state as it was.
+void drawHeatMap(Renderer& renderer,
+                 HeatMapDataSource& heat_map,
+                 const RendererControls& controls,
+                 Painter& painter)
+{
+  const std::string path
+      = std::string(kHeatMapGroup) + "/" + heat_map.getName();
+  const bool in_image = controls.check(path);
+  const ScriptView::ImageRendererControls shared(nullptr);
+  const bool in_shared = Gui::get()->checkRendererControl(path);
+  if (in_shared) {
+    if (in_image) {
+      renderer.drawObjects(painter);
+    }
+    return;
+  }
+  // Off in the shared controls: hides it if it was shown, draws nothing.
+  renderer.drawObjects(painter);
+  if (in_image) {
+    heat_map.drawMapForImage(painter);
+  }
+}
+
+}  // namespace
 
 ImageOverlays buildImageOverlays(ScriptView::Frame frame)
 {
   ImageOverlays overlays;
+
+  // RenderThread::draw: the renderers' drawLayer for each visible layer, then
+  // their drawObjects, under the selection, each judging its own controls by
+  // the image's options.  Unlike Qt, every drawLayer lands above all the
+  // layers' shapes.  With a Qt window open, Qt draws them instead.
+  if (frame.draw_renderers) {
+    overlays.passes.emplace_back(
+        [controls = std::move(frame.renderer_controls),
+         layers = std::move(frame.renderer_layers)](Painter& painter) {
+          const ScriptView::ImageRendererControls scope(controls.get());
+          Gui* gui = Gui::get();
+          // A console session gets no MainWindow::setBlock: bring the heat maps
+          // onto the design loaded since.
+          gui->getHeatMaps();
+          const std::set<Renderer*>& renderers = gui->renderers();
+          for (odb::dbTechLayer* layer : layers) {
+            for (Renderer* renderer : renderers) {
+              if (gui->isHeatMapRenderer(renderer)) {
+                continue;
+              }
+              painter.saveState();
+              renderer->drawLayer(layer, painter);
+              painter.restoreState();
+            }
+          }
+          for (Renderer* renderer : renderers) {
+            painter.saveState();
+            if (HeatMapDataSource* heat_map = gui->getHeatMapOf(renderer)) {
+              drawHeatMap(*renderer, *heat_map, *controls, painter);
+            } else {
+              renderer->drawObjects(painter);
+            }
+            painter.restoreState();
+          }
+        });
+  }
 
   // DRCRenderer::drawObjects, which Qt draws among the renderers, before the
   // selection.

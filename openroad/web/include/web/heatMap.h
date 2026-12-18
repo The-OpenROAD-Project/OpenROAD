@@ -174,6 +174,9 @@ class HeatMapDataSource
   void update() { destroyMap(); }
   void ensureMap();
   void destroyMap();
+  // Marks the map to be built again on its next use, without the redraw
+  // destroyMap() sends: safe from inside a paint.
+  void markMapStale() { destroy_map_ = true; }
   const Map& getMap() const { return map_; }
   MapView getMapView(const odb::Rect& bounds);
   std::vector<MapColor> getVisibleMap(const odb::Rect& bounds,
@@ -182,6 +185,16 @@ class HeatMapDataSource
   bool isPopulated() const { return populated_; }
 
   bool hasData() const;
+
+  // Paints the map over `painter`'s bounds, with its numbers and legend if
+  // they are on, building it first if it is not built.
+  void drawMap(Painter& painter);
+  // Paints the map into one saved image without the show/hide state a
+  // renderer keeps (onShow/onHide): built afresh for this image and marked
+  // stale after, both without the redraw destroyMap() sends, so no callbacks
+  // are added and the browsers are not told to redraw.  For a map nobody
+  // shows: one that is shown keeps itself current and is drawn as it is.
+  void drawMapForImage(Painter& painter);
 
   std::vector<std::pair<int, double>> getLegendValues() const;
   Painter::Color getColor(double value) const;

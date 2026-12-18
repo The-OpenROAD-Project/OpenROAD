@@ -29,6 +29,7 @@
 #include "heatMapRenderer.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
+#include "odb/dbBlockCallBackObj.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
@@ -1441,6 +1442,49 @@ void registerBuiltinHeatMapSources(sta::dbSta* sta, utl::Logger* logger)
   }
 }
 
+void HeatMapDataSource::drawMap(Painter& painter)
+{
+  for (const auto& map_point :
+       getVisibleMap(painter.getBounds(), painter.getPixelsPerDBU())) {
+    painter.setPen(map_point.color, true);
+    painter.setBrush(map_point.color);
+    painter.drawRect(map_point.rect);
+
+    if (getShowNumbers()) {
+      const int x = map_point.rect.xCenter();
+      const int y = map_point.rect.yCenter();
+      const Painter::Anchor text_anchor = Painter::Anchor::kCenter;
+      const double text_rect_margin = 0.8;
+
+      const std::string text = formatValue(map_point.value, false);
+      const odb::Rect text_bound
+          = painter.stringBoundaries(x, y, text_anchor, text);
+      if (text_bound.dx() < text_rect_margin * map_point.rect.dx()
+          && text_bound.dy() < text_rect_margin * map_point.rect.dy()) {
+        painter.setPen(Painter::kWhite, true);
+        painter.drawString(x, y, text_anchor, text);
+      }
+    }
+  }
+
+  if (getShowLegend()) {
+    std::vector<std::pair<int, std::string>> legend;
+    for (const auto& [color_index, color_value] : getLegendValues()) {
+      legend.emplace_back(color_index, formatValue(color_value, true));
+    }
+    getColorGenerator().drawLegend(painter, legend);
+  }
+}
+
+void HeatMapDataSource::drawMapForImage(Painter& painter)
+{
+  setIssueRedraw(false);
+  destroyMap();
+  drawMap(painter);
+  destroyMap();
+  setIssueRedraw(true);
+}
+
 // Internal: reachable only through makeHeatMapRenderer below.
 namespace {
 
@@ -1468,45 +1512,29 @@ class HeatMapRenderer : public Renderer
       return;
     }
 
-    if (first_paint_) {
+    // A design read since it was last shown is shown again, so the map's
+    // callbacks move to the new block.  The new chip or block can sit at the
+    // old one's address, so a destroyed block is told by its watcher.
+    odb::dbChip* chip = datasource_.getChip();
+    odb::dbBlock* block = datasource_.getBlock();
+    const bool new_design
+        = shown_
+          && (shown_chip_ != chip || shown_block_ != block
+              || (shown_block_ != nullptr && !shown_block_watcher_.hasOwner()));
+    if (first_paint_ || new_design) {
+      if (!first_paint_) {
+        datasource_.onHide();
+      }
       first_paint_ = false;
+      watchShown(chip, block);
+      if (new_design) {
+        datasource_.markMapStale();
+      }
       datasource_.ensureMap();
       datasource_.onShow();
     }
 
-    for (const auto& map_point : datasource_.getVisibleMap(
-             painter.getBounds(), painter.getPixelsPerDBU())) {
-      painter.setPen(map_point.color, true);
-      painter.setBrush(map_point.color);
-      painter.drawRect(map_point.rect);
-
-      if (datasource_.getShowNumbers()) {
-        const int x = map_point.rect.xCenter();
-        const int y = map_point.rect.yCenter();
-        const Painter::Anchor text_anchor = Painter::Anchor::kCenter;
-        const double text_rect_margin = 0.8;
-
-        const std::string text
-            = datasource_.formatValue(map_point.value, false);
-        const odb::Rect text_bound
-            = painter.stringBoundaries(x, y, text_anchor, text);
-        if (text_bound.dx() < text_rect_margin * map_point.rect.dx()
-            && text_bound.dy() < text_rect_margin * map_point.rect.dy()) {
-          painter.setPen(Painter::kWhite, true);
-          painter.drawString(x, y, text_anchor, text);
-        }
-      }
-    }
-
-    if (datasource_.getShowLegend()) {
-      std::vector<std::pair<int, std::string>> legend;
-      for (const auto& [color_index, color_value] :
-           datasource_.getLegendValues()) {
-        legend.emplace_back(color_index,
-                            datasource_.formatValue(color_value, true));
-      }
-      datasource_.getColorGenerator().drawLegend(painter, legend);
-    }
+    datasource_.drawMap(painter);
   }
 
   std::string getSettingsGroupName() override
@@ -1536,8 +1564,25 @@ class HeatMapRenderer : public Renderer
   }
 
  private:
+  void watchShown(odb::dbChip* chip, odb::dbBlock* block)
+  {
+    shown_ = true;
+    shown_chip_ = chip;
+    shown_block_ = block;
+    shown_block_watcher_.removeOwner();
+    if (block != nullptr) {
+      shown_block_watcher_.addOwner(block);
+    }
+  }
+
   HeatMapDataSource& datasource_;
   bool first_paint_;
+  // The chip and block the map was last shown on, a null chip included; the
+  // watcher loses its owner when the block is destroyed.
+  bool shown_ = false;
+  odb::dbChip* shown_chip_ = nullptr;
+  odb::dbBlock* shown_block_ = nullptr;
+  odb::dbBlockCallBackObj shown_block_watcher_;
 
   static constexpr char kDatasourcePrefix[] = "data#";
   static constexpr char kGroupnamePrefix[] = "HeatMap#";
