@@ -5,6 +5,7 @@
 // https://developers.google.com/open-source/licenses/bsd
 
 #include <cstdio>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -405,10 +406,10 @@ static std::vector<std::string> hierarchy(dbBlock* block)
   return lines;
 }
 
-// replace_hier_module refuses a module that contains the instance (ODB-0571)
-// or that the instance contains (ODB-0572): the first would have to contain
-// a copy of itself, and the second is deleted with the old module before it
-// is copied.
+// replace_hier_module refuses, with an error, a module that contains the
+// instance (ODB-0571) or that the instance contains (ODB-0572): the first
+// would have to contain a copy of itself, and the second is deleted with the
+// old module before it is copied.  The design is left unchanged.
 TEST_F(TestSwapMasterFixture, RefusesOverlappingModule)
 {
   dbMaster* buf = lib_->findMaster("BUF_X1");
@@ -425,13 +426,13 @@ TEST_F(TestSwapMasterFixture, RefusesOverlappingModule)
   const std::vector<std::string> before = hierarchy(block_);
 
   // The new module contains the instance.
-  EXPECT_EQ(mid->swapMaster(outer_module), nullptr);
-  EXPECT_EQ(inner->swapMaster(mid_module), nullptr);
-  EXPECT_EQ(inner->swapMaster(outer_module), nullptr);
+  EXPECT_THROW(mid->swapMaster(outer_module), std::runtime_error);
+  EXPECT_THROW(inner->swapMaster(mid_module), std::runtime_error);
+  EXPECT_THROW(inner->swapMaster(outer_module), std::runtime_error);
   // The instance contains the new module.
-  EXPECT_EQ(outer->swapMaster(mid_module), nullptr);
-  EXPECT_EQ(outer->swapMaster(inner_module), nullptr);
-  EXPECT_EQ(mid->swapMaster(inner_module), nullptr);
+  EXPECT_THROW(outer->swapMaster(mid_module), std::runtime_error);
+  EXPECT_THROW(outer->swapMaster(inner_module), std::runtime_error);
+  EXPECT_THROW(mid->swapMaster(inner_module), std::runtime_error);
 
   EXPECT_EQ(hierarchy(block_), before);
 }

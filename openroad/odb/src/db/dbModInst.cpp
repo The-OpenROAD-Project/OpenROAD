@@ -576,23 +576,21 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
   }
   // The new module would have to contain a copy of itself.
   if (isWithin(getParent(), module)) {
-    logger->warn(utl::ODB,
-                 571,
-                 "Instance {} cannot be replaced with module {} because the "
-                 "instance is inside that module.",
-                 getHierarchicalName(),
-                 module->getName());
-    return nullptr;
+    logger->error(utl::ODB,
+                  571,
+                  "Instance {} cannot be replaced with module {} because the "
+                  "instance is inside that module.",
+                  getHierarchicalName(),
+                  module->getName());
   }
   // The new module is destroyed with the old one before it is copied.
   if (isWithin(module, old_module)) {
-    logger->warn(utl::ODB,
-                 572,
-                 "Instance {} cannot be replaced with module {} because that "
-                 "module is inside the instance.",
-                 getHierarchicalName(),
-                 module->getName());
-    return nullptr;
+    logger->error(utl::ODB,
+                  572,
+                  "Instance {} cannot be replaced with module {} because that "
+                  "module is inside the instance.",
+                  getHierarchicalName(),
+                  module->getName());
   }
 
   // Write out the design before replacement for debugging
