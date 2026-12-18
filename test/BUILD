@@ -160,6 +160,7 @@ PASSFAIL_TESTS = [
 
 COMPULSORY_TESTS = [
     "error1",
+    "flow_metrics_check",
     "get_core_die_areas",
     "ord_tclsh_completion",
     "place_inst",
