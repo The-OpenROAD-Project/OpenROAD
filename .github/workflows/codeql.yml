@@ -13,7 +13,7 @@ permissions:
 jobs:
   analyze:
     name: Analyze ${{ matrix.language }}
-    if: github.repository_owner != 'The-OpenROAD-Project-private'
+    if: github.event.repository.private == false
     runs-on: ubuntu-26.04
     permissions:
       actions: read

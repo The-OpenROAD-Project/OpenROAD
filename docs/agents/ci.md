@@ -53,9 +53,10 @@ locally, or keep `--config=opt` to hit CI's cached Linux results; keep
 | `bazel-docs` | `bazelisk build //docs:man_pages` |
 | `bazel-nogui` | `bazelisk build --//:platform=cli //:openroad` |
 
-- `bazel-ci` checks C++, Python, Tcl, Bazel, and YAML formatting and lints
-  Tcl and Bazel files. Run `bazelisk test //:lint_test` to run these checks
-  locally.
+- `bazel-ci` checks C++, Python, Tcl, Bazel, and YAML formatting, lints
+  Tcl, Bazel, and web files, and verifies web npm lock and bundle sync
+  (`//openroad/web/test:npm_lock_test`, `//openroad/web/test:bundle_test`).
+  Run `bazelisk test //:lint_test` to run the lint checks locally.
 - Flow tests are tagged `manual`, so `...` skips them; name them
   explicitly. Each checks `test/<design>_<platform>.metrics_limits`.
 - Jenkins also builds the Docker image on seven Linux distros and
@@ -71,8 +72,8 @@ locally, or keep `--config=opt` to hit CI's cached Linux results; keep
 
 **GitHub Actions:**
 - Clang-Tidy on the PR diff (see above).
-- `MODULE.bazel.lock` is up to date, generated ODB and web-bundle files
-  are in sync, and no `.ok` file contains `Differences found`.
+- `MODULE.bazel.lock` is up to date, generated ODB files are in sync, and
+  no `.ok` file contains `Differences found`.
 - macOS Bazel build.
 
 ## Running clang-tidy Locally via Bazel
