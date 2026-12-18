@@ -886,7 +886,8 @@ class FlexPA
                   const std::set<std::pair<int, int>>& used_access_points,
                   const std::set<std::pair<int, int>>& viol_access_points,
                   int max_access_point_size,
-                  bool allow_planar = false);
+                  bool allow_planar,
+                  bool lower_bound);
 
   /**
    * @brief Extracts the access patterns given the graph nodes composing the
@@ -1038,7 +1039,8 @@ class FlexPA
    */
   int getEdgeCost(FlexDPNode* prev_node,
                   FlexDPNode* curr_node,
-                  const std::vector<frInst*>& insts);
+                  const std::vector<frInst*>& insts,
+                  bool lower_bound);
 
   /**
    * @brief Auxilary to determine DRVs.
@@ -1058,6 +1060,7 @@ class FlexPA
 
   friend class ViaInPinTest;
   friend class RoutingCallBack;
+  friend class GetEdgeCostLowerBoundTest;
 };
 
 class FlexPinAccessPattern

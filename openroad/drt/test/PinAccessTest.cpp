@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <ostream>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,6 +15,7 @@
 #include "db/obj/frAccess.h"
 #include "db/obj/frInst.h"
 #include "db/obj/frInstTerm.h"
+#include "db/obj/frMPin.h"
 #include "dr/AbstractDRGraphics.h"
 #include "drt/TritonRoute.h"
 #include "frDesign.h"
@@ -1018,4 +1020,102 @@ TEST(RelaxDPNodeTest, DetectsOverPruningFromInadmissibleBound)
 }
 
 }  // namespace
+
+class GetEdgeCostLowerBoundTest : public ::testing::Test
+{
+ protected:
+  int accCost(FlexDPNode* prev,
+              FlexDPNode* curr,
+              const std::vector<std::pair<frMPin*, frInstTerm*>>& pins,
+              std::vector<int>& vio_edges,
+              const std::set<std::pair<int, int>>& used,
+              const std::set<std::pair<int, int>>& viol,
+              const int max_ap_size,
+              const bool lower_bound)
+  {
+    return pa_.getEdgeCost(nullptr,
+                           prev,
+                           curr,
+                           pins,
+                           vio_edges,
+                           used,
+                           viol,
+                           max_ap_size,
+                           /*allow_planar=*/false,
+                           lower_bound);
+  }
+
+  int rowCost(FlexDPNode* prev, FlexDPNode* curr, const bool lower_bound)
+  {
+    const std::vector<frInst*> insts;
+    return pa_.getEdgeCost(prev, curr, insts, lower_bound);
+  }
+
+  int flatIdx(const int p1, const int p2, const int c2, const int dim)
+  {
+    return pa_.getFlatEdgeIdx(p1, p2, c2, dim);
+  }
+
+  FlexPA pa_{nullptr, nullptr, nullptr, nullptr};
+};
+
+TEST_F(GetEdgeCostLowerBoundTest, AccessPatternSkipsUncachedDrcAndClamps)
+{
+  const std::vector<std::pair<frMPin*, frInstTerm*>> pins(2,
+                                                          {nullptr, nullptr});
+  std::vector<int> vio_edges(16, -1);
+  FlexDPNode prev;
+  prev.setIdx({0, 1});
+  prev.setNodeCost(12);
+  FlexDPNode curr;
+  curr.setIdx({1, 0});
+  curr.setNodeCost(30);
+  const int idx = flatIdx(0, 1, 0, 2);
+
+  EXPECT_EQ(accCost(&prev, &curr, pins, vio_edges, {}, {}, 2, true), 42);
+  EXPECT_EQ(vio_edges[idx], -1);
+
+  EXPECT_EQ(accCost(&prev, &curr, pins, vio_edges, {{0, 1}}, {}, 2, true),
+            std::min(kRepeatedApCost, kViolationCost));
+  EXPECT_EQ(vio_edges[idx], -1);
+
+  EXPECT_EQ(accCost(&prev, &curr, pins, vio_edges, {}, {{1, 0}}, 2, true),
+            kViolationCost);
+
+  vio_edges[idx] = 1;
+  EXPECT_EQ(accCost(&prev, &curr, pins, vio_edges, {}, {}, 2, true),
+            kViolationCost);
+
+  vio_edges[idx] = 0;
+  prev.setNodeCost(kViolationCost);
+  curr.setNodeCost(5);
+  EXPECT_EQ(accCost(&prev, &curr, pins, vio_edges, {}, {}, 2, true),
+            kViolationCost);
+  EXPECT_EQ(accCost(&prev, &curr, pins, vio_edges, {}, {}, 2, false),
+            kViolationCost + 5);
+
+  FlexDPNode source;
+  source.setAsSource();
+  EXPECT_EQ(accCost(&source, &curr, pins, vio_edges, {}, {}, 2, true), 0);
+}
+
+TEST_F(GetEdgeCostLowerBoundTest, RowPatternSkipsDrcAndClamps)
+{
+  FlexDPNode prev;
+  prev.setIdx({0, 0});
+  prev.setNodeCost(7);
+  FlexDPNode curr;
+  curr.setIdx({1, 0});
+  curr.setNodeCost(9);
+  EXPECT_EQ(rowCost(&prev, &curr, true), 16);
+
+  prev.setNodeCost(kViolationCost);
+  curr.setNodeCost(3);
+  EXPECT_EQ(rowCost(&prev, &curr, true), kViolationCost);
+
+  FlexDPNode sink;
+  sink.setAsSink();
+  EXPECT_EQ(rowCost(&prev, &sink, true), 0);
+}
+
 }  // namespace drt
