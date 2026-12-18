@@ -954,12 +954,16 @@ void RepairTargetCollector::refreshGroupSlacks()
   }
   const PathGroupFilter path_group_filter(resizer_);
   const std::vector<PathGroupFilter::GroupEndpointEnd> ends
-      = path_group_filter.groupEndpointEnds(max_, slack_margin_);
+      = path_group_filter.groupEndpointEnds(max_,
+                                            slack_margin_,
+                                            /*max_endpoints=*/0,
+                                            scan_thread_pool_,
+                                            min_parallel_scan_endpoints_);
   group_slacks_.reserve(ends.size());
   if (cache_group_worst_paths_) {
     group_worst_paths_.reserve(ends.size());
   }
-  // findPathEnds' slack_max is inclusive; repair counts an endpoint only
+  // groupEndpointEnds' slack_max is inclusive; repair counts an endpoint only
   // when it is strictly below the margin, so drop the ones sitting on it.
   for (const PathGroupFilter::GroupEndpointEnd& end : ends) {
     if (sta::fuzzyLess(end.slack, slack_margin_)) {
@@ -1297,7 +1301,8 @@ void RepairTargetCollector::worstSlack(sta::Slack& worst_slack,
     return;
   }
   const std::optional<PathGroupFilter::GroupWorst> worst
-      = PathGroupFilter(resizer_).groupWorst(max_);
+      = PathGroupFilter(resizer_).groupWorst(
+          max_, scan_thread_pool_, min_parallel_scan_endpoints_);
   worst_slack = worst.has_value() ? worst->slack : sta::Slack(sta::INF);
   worst_vertex
       = worst.has_value() ? graph_->pinLoadVertex(worst->endpoint) : nullptr;
@@ -1312,10 +1317,53 @@ sta::Slack RepairTargetCollector::totalNegativeSlack() const
   // init() and never reads a stale cache.
   sta::Slack tns = 0.0;
   for (const auto& [endpoint_pin, slack] :
-       PathGroupFilter(resizer_).groupEndpointSlacks(max_, 0.0)) {
+       PathGroupFilter(resizer_).groupEndpointSlacks(
+           max_,
+           0.0,
+           /*max_endpoints=*/0,
+           scan_thread_pool_,
+           min_parallel_scan_endpoints_)) {
     tns = sta::delayAsFloat(tns) + sta::delayAsFloat(slack);
   }
   return tns;
+}
+
+void RepairTargetCollector::worstAndTotalNegativeSlack(
+    sta::Slack& worst_slack,
+    sta::Vertex*& worst_vertex,
+    sta::Slack& tns) const
+{
+  if (!restrictedToPathGroup()) {
+    sta_->worstSlack(max_, worst_slack, worst_vertex);
+    tns = sta_->totalNegativeSlack(max_);
+    return;
+  }
+  const PathGroupFilter path_group_filter(resizer_);
+  const PathGroupFilter::GroupSlacks slacks
+      = path_group_filter.groupEndpointSlacks(max_,
+                                              0.0,
+                                              /*max_endpoints=*/0,
+                                              scan_thread_pool_,
+                                              min_parallel_scan_endpoints_);
+  if (slacks.empty()) {
+    const std::vector<PathGroupFilter::GroupEndpointEnd> worst
+        = path_group_filter.groupEndpointEnds(max_,
+                                              sta::INF,
+                                              /*max_endpoints=*/1,
+                                              scan_thread_pool_,
+                                              min_parallel_scan_endpoints_);
+    worst_slack = !worst.empty() ? worst.front().slack : sta::Slack(sta::INF);
+    worst_vertex = !worst.empty() ? worst.front().vertex : nullptr;
+    tns = sta::Slack(0.0f);
+    return;
+  }
+  worst_slack = slacks.front().second;
+  worst_vertex = graph_->pinLoadVertex(slacks.front().first);
+  sta::Slack total = 0.0;
+  for (const auto& [endpoint_pin, slack] : slacks) {
+    total = sta::delayAsFloat(total) + sta::delayAsFloat(slack);
+  }
+  tns = total;
 }
 
 void RepairTargetCollector::collectExpandedPathDriverTargets(
