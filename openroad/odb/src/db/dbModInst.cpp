@@ -28,6 +28,7 @@
 #include "dbTable.h"
 #include "odb/db.h"
 // User Code Begin Includes
+#include <cstddef>
 #include <cstdint>
 
 #include "dbCommon.h"
@@ -542,7 +543,7 @@ static bool isWithin(const dbModule* module, const dbModule* ancestor)
 }
 
 // Swap one hierarchical module with another one.
-// New module is not allowed to have multiple levels of hierarchy for now.
+// Either module may have child module instances; they are copied along.
 // Newly instantiated modules are uniquified.
 dbModInst* dbModInst::swapMaster(dbModule* module)
 {
@@ -722,8 +723,23 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
   debugRDPrint1("Copied to child block and deleted old module {} ",
                 old_module->getName());
 
-  // 9. Delete the old dbModule
+  // 9. Delete the old dbModule and the modules below it, parents first
+  // - Deleting a module deletes its child mod insts, which a child module
+  //   must have lost before it can be deleted.
+  // - A module has at most one mod inst, so no module is collected twice.
+  std::vector<dbModule*> old_child_modules;
+  for (dbModInst* child : old_module->getModInsts()) {
+    old_child_modules.push_back(child->getMaster());
+  }
+  for (size_t i = 0; i < old_child_modules.size(); ++i) {
+    for (dbModInst* child : old_child_modules[i]->getModInsts()) {
+      old_child_modules.push_back(child->getMaster());
+    }
+  }
   dbModule::destroy(old_module);
+  for (dbModule* child : old_child_modules) {
+    dbModule::destroy(child);
+  }
 
   // 10. Remove dangling internal nets of the old module
   // - Note that internal nets of old module belongs to parent block.
@@ -746,6 +762,8 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
   }
 
   // 12. Connect nets crossing the hierarchical boundary
+  // - Through the mod nets of child modules, to every iterm a port reaches,
+  //   also back up out of a child, e.g., through a feedthrough.
   debugRDPrint1("Connecting nets that span module boundary");
   for (const auto& [bterm_name, flat_net] : modbterm_name_flat_net_map) {
     debugRDPrint1("  map_entry[modBTermName '{}'] = flat net '{}'",
@@ -770,33 +788,40 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
       continue;
     }
 
-    // Connect flat net to new mod net iterms
-    // Copy to a vector because disconnect/connect can change the dbSet
+    // Connect flat net to the iterms of new mod net and of the mod nets of
+    // child modules it reaches, each with the mod net it connects through.
+    // Copied to a vector because disconnect/connect can change the dbSet
     // while iterating.
-    dbSet<dbITerm> new_iterm_set = new_mod_net->getITerms();
-    if (new_iterm_set.empty()) {
+    std::vector<std::pair<dbITerm*, dbModNet*>> new_iterms;
+    for (dbModNet* mod_net :
+         _dbModule::connectedModNets(new_mod_net, new_module_copy)) {
+      for (dbITerm* iterm : mod_net->getITerms()) {
+        new_iterms.emplace_back(iterm, mod_net);
+      }
+    }
+    if (new_iterms.empty()) {
       debugRDPrint1("    new modnet '{}' has no iterms",
                     new_mod_net->getName());
       continue;
     }
 
-    std::vector<dbITerm*> new_iterms(new_iterm_set.begin(),
-                                     new_iterm_set.end());
-    for (dbITerm* new_iterm : new_iterms) {
-      // Disconnect the old connection
-      // - e.g., the new_iterm on the new module might be connected to new
+    // All are disconnected before any is connected: an iterm still on a mod
+    // net is reached through the hierarchy when another iterm connects, and
+    // timing would get a second wire edge to it when it is connected itself.
+    for (const auto& [new_iterm, mod_net] : new_iterms) {
+      // e.g., the new_iterm on the new module might be connected to a new
       // modnet that is created when the new module is cloned.
       new_iterm->disconnect();  // Disconnect both flat/hier nets on new_iterm
       debugRDPrint1("    disconnected all conns from iterm {}",
                     new_iterm->getName());
-
-      // Connect the flat and hier nets
-      new_iterm->connect(flat_net, new_mod_net);
+    }
+    for (const auto& [new_iterm, mod_net] : new_iterms) {
+      new_iterm->connect(flat_net, mod_net);
       debugRDPrint1(
           "    connected iterm '{}' to flat net '{}' and hier net '{}'",
           new_iterm->getName(),
           flat_net->getName(),
-          new_mod_net->getName());
+          mod_net->getName());
     }
   }
 

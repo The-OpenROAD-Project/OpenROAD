@@ -1,0 +1,39 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[WARNING ORD-0011] Hierarchical flow (-hier) is currently in development and may cause multiple issues. Do not use in production environments.
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+r2/D (DFF_X1)                           0.01    0.11   -0.10 (VIOLATED)
+
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+r3/D (DFF_X1)                           0.01    0.17   -0.16 (VIOLATED)
+
+replace_arith_modules -path_count 10 -target setup -slack_threshold 0.0
+[INFO RSZ-0151] Starting arithmetic module replacement to optimize 'setup' target
+[INFO RSZ-0152] Analyzing 10 critical paths with slack < 0.00
+[INFO RSZ-0153] Identified 2 violating endpoints
+[INFO RSZ-0154] Identified 2 critical arithmetic instances
+[INFO ODB-0496] swapMaster sanity check passed (0 failures)
+[INFO RSZ-0160] 1 arithmetic instances have swapped to improve 'setup' target
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+r2/D (DFF_X1)                           0.02    0.12   -0.10 (VIOLATED)
+
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+r3/D (DFF_X1)                           0.01    0.13   -0.12 (VIOLATED)
+
+module ALU_8_KOGGE_STONE of m/a
+module MACC_8_BASE of m

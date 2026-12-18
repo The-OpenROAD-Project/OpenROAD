@@ -259,7 +259,28 @@ bool ConcreteSwapArithModules::doSwapInstances(odb::PtrSet<dbModInst>& insts,
   int swapped_count = 0;
   odb::PtrSet<dbModInst> swappedInsts;
 
+  // Swapping an instance deletes the instances inside it, so an instance
+  // inside another one of the set is left to that one's swap.
+  std::vector<dbModInst*> outermost_insts;
   for (dbModInst* inst : insts) {
+    bool nested = false;
+    for (dbModInst* ancestor = inst->getParent()->getModInst();
+         ancestor != nullptr;
+         ancestor = ancestor->getParent()->getModInst()) {
+      if (insts.contains(ancestor)) {
+        nested = true;
+        break;
+      }
+    }
+    if (nested) {
+      debugRAPrint1("Skip inst {}: it is inside another arithmetic instance",
+                    inst->getHierarchicalName());
+    } else {
+      outermost_insts.push_back(inst);
+    }
+  }
+
+  for (dbModInst* inst : outermost_insts) {
     dbModule* old_master = inst->getMaster();
     if (!old_master) {
       logger_->warn(

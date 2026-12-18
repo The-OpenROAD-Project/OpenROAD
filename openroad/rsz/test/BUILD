@@ -292,6 +292,7 @@ TESTS = [
     "replace_arith_modules1",
     "replace_arith_modules2",
     "replace_arith_modules3",
+    "replace_arith_modules_nested",
     "report_buffers_asap7",
     "report_buffers_asap7_augmented",
     "report_buffers_gf180",
