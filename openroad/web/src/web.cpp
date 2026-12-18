@@ -1065,6 +1065,7 @@ WebSocketSession::~WebSocketSession()
   if (!state_.active_heatmap.empty()) {
     auto active = state_.heatmaps.find(state_.active_heatmap);
     if (active != state_.heatmaps.end()) {
+      const std::scoped_lock source_lock(active->second->useMutex());
       active->second->onHide();
     }
   }
