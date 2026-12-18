@@ -528,6 +528,8 @@ void GlobalRouter::attachDbCallback(odb::dbBlock* block)
   if (grouter_cbk_ != nullptr && !grouter_cbk_->hasOwner()) {
     // A previously owned block was destroyed while a callback reference was
     // still open (e.g. read_db after an unclosed startIncremental()).
+    delete grouter_cbk_;
+    grouter_cbk_ = nullptr;
     cbk_ref_count_ = 0;
     incremental_depth_ = 0;
   }
