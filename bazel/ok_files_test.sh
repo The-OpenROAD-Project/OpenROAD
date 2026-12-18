@@ -43,7 +43,7 @@ if ! xargs -0 bash -c '
     exit "$rc"
 ' _ "$matched" < "$list"; then
     if [ -e "$matched" ]; then
-        echo "Found '\''Differences found '\'' in one or more tracked .ok files." >&2
+        echo "Found 'Differences found ' in one or more tracked .ok files." >&2
     else
         echo "Failed while scanning tracked .ok files." >&2
     fi
