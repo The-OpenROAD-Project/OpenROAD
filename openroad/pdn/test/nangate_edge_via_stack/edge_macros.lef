@@ -13,6 +13,11 @@ MACRO split_port_macro
         RECT 0 2.0 3.0 3.6 ;
         RECT 3.0 3.0 10 3.6 ;
     END
+    PORT
+      LAYER metal3 ;
+        RECT 0 7.1 3.0 8.7 ;
+        RECT 3.0 7.7 10 8.1 ;
+    END
   END VDD
   PIN VSS
     DIRECTION INOUT ;

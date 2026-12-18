@@ -1,22 +1,28 @@
-# A supply port drawn as two touching rectangles, one of which can only be
-# grown across another net's via stack.
+# Supply ports drawn as two touching rectangles, one crossed by a strap and
+# one not.
 #
 # The grid is the one in macro_edge_connect_via_stack: core metal1 follow-pins
 # connected to metal4 straps in VSS/VDD pairs at x = 2.76 and 3.80, and again
 # at x = 22.76 and 23.80, and a macro grid connecting the metal3 pins to
-# metal4.  split_port_macro is placed at (3 15.5), and its VDD port is two
-# rectangles:
+# metal4.  split_port_macro is placed at (3 15.5) and has two VDD ports, each
+# drawn as two rectangles:
 #
 #   (3 17.5)-(6 19.1)     crossed by the VDD strap at x = 3.80, so a via
-#                         connects it.
-#   (6 18.5)-(13 19.1)    touching the first and running to the east wall.
-#                         Nothing crosses it.  Growing it east to the VDD strap
-#                         at x = 23.80 would pass over the VSS strap where the
-#                         VSS rail at y = 18.8 has its metal1->metal4 stack,
-#                         and short to that stack's metal3.
+#   (6 18.5)-(13 19.1)    connects the first.  The second runs to the east
+#                         wall and nothing crosses it.  Growing it east to the
+#                         VDD strap at x = 23.80 would pass over the VSS strap
+#                         where the VSS rail at y = 18.8 has its
+#                         metal1->metal4 stack, and short to that stack's
+#                         metal3.
+#   (3 22.6)-(6 24.2)     the same, except that the way east from the second
+#   (6 23.2)-(13 23.6)    rectangle is clear: it passes over the VSS strap
+#                         between that strap's stacks, as the pin that connects
+#                         in macro_edge_connect_via_stack does.
 #
-# The port is connected by the via on its first rectangle, so the golden holds
-# no metal3 stripe and both nets pass check_power_grid.
+# The rectangles of a port are one piece of metal, so the via on the first
+# rectangle of each port connects the whole port and nothing is grown out of
+# the second.  The golden holds no metal3 stripe, and both nets pass
+# check_power_grid.
 source "helpers.tcl"
 
 read_lef Nangate45/Nangate45.lef
