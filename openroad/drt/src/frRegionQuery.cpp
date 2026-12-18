@@ -648,7 +648,7 @@ void frRegionQuery::queryDRObj(const odb::Rect& box,
 
 void frRegionQuery::queryDRObjFiltered(
     const odb::Rect& box,
-    const FlatNetPtrSet& nets,
+    const NetPtrSet& nets,
     std::vector<frBlockObject*>& result) const
 {
   auto filter = [&](const auto& kv) {

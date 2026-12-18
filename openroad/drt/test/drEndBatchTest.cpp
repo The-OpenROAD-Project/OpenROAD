@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -96,36 +95,6 @@ class EndBatchTest : public Fixture
   }
 };
 
-TEST_F(EndBatchTest, FlatNetPtrSetFiltersAccurately)
-{
-  setupMetalLayer();
-  frRegionQuery::FlatNetPtrSet empty_set;
-  EXPECT_FALSE(empty_set.contains(nullptr));
-
-  std::vector<frNet*> included;
-  std::vector<frNet*> excluded;
-  for (int i = 0; i < 80; ++i) {
-    included.push_back(makeNet(("inc_" + std::to_string(i)).c_str()));
-    excluded.push_back(makeNet(("exc_" + std::to_string(i)).c_str()));
-  }
-  EXPECT_FALSE(empty_set.contains(included.front()));
-
-  frRegionQuery::FlatNetPtrSet set;
-  set.init(included.size());
-  for (frNet* n : included) {
-    set.insert(n);
-    set.insert(n);
-  }
-  set.insert(nullptr);
-  EXPECT_FALSE(set.contains(nullptr));
-  for (frNet* n : included) {
-    EXPECT_TRUE(set.contains(n));
-  }
-  for (frNet* n : excluded) {
-    EXPECT_FALSE(set.contains(n));
-  }
-}
-
 TEST_F(EndBatchTest, QueryDRObjFilteredMatchesUnfilteredOrder)
 {
   setupMetalLayer();
@@ -138,8 +107,8 @@ TEST_F(EndBatchTest, QueryDRObjFilteredMatchesUnfilteredOrder)
   makePathseg(n0, 2, {100, 400}, {400, 400}, 100);
   initRegionQuery();
 
-  frRegionQuery::FlatNetPtrSet filter;
-  filter.init(2);
+  frRegionQuery::NetPtrSet filter;
+  filter.reserve(2);
   filter.insert(n0);
   filter.insert(n2);
 

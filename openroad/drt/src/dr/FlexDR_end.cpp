@@ -735,10 +735,8 @@ void FlexDRWorker::prepareEnd(EndPrepData& prep)
     return;
   }
   endGetModNets(prep.mod_nets, /*mark_fr_nets=*/false);
-  prep.net_filter.init(prep.mod_nets.size());
-  for (frNet* fr_net : prep.mod_nets) {
-    prep.net_filter.insert(fr_net);
-  }
+  prep.net_filter.reserve(prep.mod_nets.size());
+  prep.net_filter.insert(prep.mod_nets.begin(), prep.mod_nets.end());
   prep.has_ext_fig_updates = false;
   size_t total_figs = 0;
   for (auto& net : nets_) {

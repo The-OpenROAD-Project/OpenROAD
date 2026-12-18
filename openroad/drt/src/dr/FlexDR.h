@@ -502,7 +502,7 @@ class FlexDRWorker
     bool active{false};
     bool has_ext_fig_updates{false};
     frOrderedIdSet<frNet*> mod_nets;
-    frRegionQuery::FlatNetPtrSet net_filter;
+    frRegionQuery::NetPtrSet net_filter;
     std::vector<StagedAdd> staged_adds;
   };
 
