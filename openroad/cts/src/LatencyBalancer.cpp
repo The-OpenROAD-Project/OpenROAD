@@ -186,7 +186,11 @@ int64_t LatencyBalancer::computeWireLumpedDelay(
 
 void LatencyBalancer::findLeafBuilders(TreeBuilder* builder)
 {
-  if (builder->isLeafTree()) {
+  // A leaf register tree is balanced as one sink at its sinks' average
+  // arrival. A macro tree never is: averaged, a macro clocked late would be
+  // paid for by one clocked early, so the graph descends to each macro and
+  // balances it on its own clock pin arrival and insertion delay.
+  if (builder->isLeafTree() && builder->getTreeType() != TreeType::MacroTree) {
     std::string topBufferName = builder->getTopBufferName();
     inst2builder_[topBufferName] = builder;
   }
@@ -245,12 +249,24 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
           if (!outTerm || !outTerm->getNet()) {
             continue;
           }
+          // Another SDC clock is balanced as a tree of its own.
+          if (isClockSource(outTerm)) {
+            continue;
+          }
         }
         int sinkId = graph_.size();
         std::string sinkName = sinkInst->getName();
         GraphNode sinkNode = GraphNode(sinkId, sinkName, sinkIterm);
         graph_.push_back(std::move(sinkNode));
         graph_[driverId].childrenIds.push_back(sinkId);
+
+        // No delay buffers go on a net CTS must not change.
+        if (!sink
+            && options_->isFrozenClockNet(
+                sinkInst->getFirstOutput()->getNet())) {
+          graph_[sinkId].arrival = frozenNetArrival(clkInputNet, sinkIterm);
+          continue;
+        }
 
         if (!useful_skew_
             && inst2builder_.find(sinkName) != inst2builder_.end()) {
@@ -990,6 +1006,37 @@ bool LatencyBalancer::propagateClock(odb::dbITerm* input)
   }
 
   return false;
+}
+
+bool LatencyBalancer::isClockSource(odb::dbITerm* pin) const
+{
+  const sta::Pin* staPin = network_->dbToSta(pin);
+  return std::ranges::any_of(openSta_->modes(), [staPin](sta::Mode* mode) {
+    return mode->sdc()->isLeafPinClock(staPin);
+  });
+}
+
+std::optional<float> LatencyBalancer::frozenNetArrival(odb::dbNet* topNet,
+                                                       odb::dbITerm* input)
+{
+  debugPrint(logger_,
+             CTS,
+             "insertion delay",
+             2,
+             "{}: output net is not changed, balanced as one sink",
+             input->getInst()->getName());
+  if (useful_skew_) {
+    return 0.0f;
+  }
+  float sumArrivals = 0.0;
+  unsigned numSinks = 0;
+  computeSinkArrivalRecur(topNet, input, sumArrivals, numSinks);
+  if (numSinks == 0) {
+    return std::nullopt;
+  }
+  const float aveArrival = sumArrivals / numSinks;
+  worseDelay_ = std::max(worseDelay_, aveArrival);
+  return aveArrival;
 }
 
 bool LatencyBalancer::isSink(odb::dbITerm* iterm)

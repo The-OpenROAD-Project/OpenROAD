@@ -91,6 +91,8 @@
 [INFO CTS-0102]  Path depth 2 - 2
 [INFO CTS-0207]  Dummy loads inserted 15
 [INFO CTS-0033] Balancing latency for clock clk
+[DEBUG CTS-insertion delay] at node clkbuf_1_0__f_clk
+[DEBUG CTS-insertion delay] at node clkbuf_0_clk
 [DEBUG CTS-insertion delay] at node clk
 [DEBUG CTS-insertion delay] new delay buffer delaybuf_0_clk inserted at (81190 170213)
 [DEBUG CTS-insertion delay] new delay buffer delaybuf_1_clk inserted at (62380 140566)

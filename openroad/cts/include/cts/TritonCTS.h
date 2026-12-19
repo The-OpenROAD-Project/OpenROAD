@@ -271,7 +271,6 @@ class TritonCTS
   void markClockGateSinks(Clock& clockNet);
   std::vector<sta::LibertyCell*> clockGateCells(odb::dbInst* gate);
   bool isClockGateSink(odb::dbITerm* gateClockPin);
-  bool isFrozenClockNet(odb::dbNet* net);
   bool isClockSource(odb::dbITerm* pin);
   void splitClockGatesToClusters(odb::dbNet* clkNet,
                                  std::set<odb::Point>& occupiedPositions,

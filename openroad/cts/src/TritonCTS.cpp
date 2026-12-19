@@ -400,7 +400,7 @@ std::vector<std::vector<odb::dbITerm*>> TritonCTS::predictSinkClusters(
   // sink is a leaf net of its own, and the gate a sink of its parent tree.
   odb::PtrSet<odb::dbNet> gateNets;
   for (odb::dbNet* net : nets) {
-    if (!options_->getSinkClustering() || isFrozenClockNet(net)) {
+    if (!options_->getSinkClustering() || options_->isFrozenClockNet(net)) {
       continue;
     }
     for (odb::dbITerm* iterm : net->getITerms()) {
@@ -1683,8 +1683,15 @@ TreeBuilder* TritonCTS::initClockTreeForMacrosAndRegs(
     options_->setNumSinks(totalSinks);
     incrementNumClocks();
     clockNet.setNetObj(firstNet);
-    return addBuilder(
+    TreeBuilder* builder = addBuilder(
         options_, clockNet, clkInputNet, parentBuilder, logger_, db_);
+    // A net with macros and no registers, such as a gated clock that drives
+    // only macros, is clustered and balanced as a macro tree.
+    if (options_->insertionDelayEnabled() && registerSinks.empty()
+        && !macroSinks.empty()) {
+      builder->setTreeType(TreeType::MacroTree);
+    }
+    return builder;
   }
 
   checkDontTouchSinks(firstNet, clockNet);
@@ -2617,7 +2624,7 @@ TritonCTS::ClockPins TritonCTS::registerClockPins(odb::dbITerm* gateClockPin)
   odb::dbNet* net = out ? out->getNet() : nullptr;
   if (port == nullptr || !port->isClockGateClock() || net == nullptr
       || !net->getBTerms().empty() || clockRootNets_.contains(net)
-      || isFrozenClockNet(net) || isClockSource(out)) {
+      || options_->isFrozenClockNet(net) || isClockSource(out)) {
     return {};
   }
   ClockPins clockPins;
@@ -2705,13 +2712,6 @@ bool TritonCTS::isClockGateSink(odb::dbITerm* gateClockPin)
   return fitsSinkCluster(*options_, clockPins.size(), bbox);
 }
 
-bool TritonCTS::isFrozenClockNet(odb::dbNet* net)
-{
-  const std::vector<odb::dbNet*> skipNets = options_->getSkipNets();
-  return net->isDoNotTouch() || net->isSpecial()
-         || std::ranges::find(skipNets, net) != skipNets.end();
-}
-
 // Like initOneClockTree, stops at a pin that an SDC clock is defined on.
 bool TritonCTS::isClockSource(odb::dbITerm* pin)
 {
@@ -2726,7 +2726,8 @@ void TritonCTS::splitClockGatesToClusters(
     std::set<odb::Point>& occupiedPositions,
     std::unordered_set<odb::dbNet*>& visitedNets)
 {
-  if (!visitedNets.insert(clkNet).second || isFrozenClockNet(clkNet)) {
+  if (!visitedNets.insert(clkNet).second
+      || options_->isFrozenClockNet(clkNet)) {
     return;
   }
   const auto nonSinkLoads = [this, clkNet] {

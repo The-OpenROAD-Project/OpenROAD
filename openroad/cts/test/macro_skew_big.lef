@@ -1,0 +1,11 @@
+VERSION 5.8 ;
+BUSBITCHARS "[]" ;
+DIVIDERCHAR "/" ;
+
+MACRO macro_skew_big
+  CLASS BLOCK ;
+  ORIGIN 0 0 ;
+  SIZE 120 BY 120 ;
+END macro_skew_big
+
+END LIBRARY
