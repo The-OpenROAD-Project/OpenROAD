@@ -6743,9 +6743,30 @@ void TileGenerator::drawHeatMap(std::vector<unsigned char>& image_buffer,
       1,
       static_cast<int>(std::lround(kHeatmapFontHeightCss * frame.px_per_css)));
   const auto heatmap_font = fontAtlasGetFont(heatmap_font_px);
+  const int text_height = getTextHeight(heatmap_font);
   const Color text_color{.r = 255, .g = 255, .b = 255, .a = 255};
 
-  for (const auto& map_point : source.getVisibleMap(dbu_tile, scale)) {
+  // Requests and other tiles can rebuild the map or change its settings, so
+  // the bins and their labels are read under the source's lock.
+  std::vector<web::HeatMapDataSource::MapColor> visible;
+  std::vector<std::string> labels;
+  {
+    const std::scoped_lock lock(source.useMutex());
+    visible = source.getVisibleMap(dbu_tile, scale);
+    if (source.getShowNumbers()) {
+      for (size_t i = 0; i < visible.size(); ++i) {
+        const auto& map_point = visible[i];
+        if (map_point.has_value && map_point.rect.overlaps(dbu_tile)
+            && text_height < kTextRectMargin * map_point.rect.dy() * scale) {
+          labels.resize(visible.size());
+          labels[i] = source.formatValue(map_point.value, false);
+        }
+      }
+    }
+  }
+
+  for (size_t i = 0; i < visible.size(); ++i) {
+    const auto& map_point = visible[i];
     if (!map_point.rect.overlaps(dbu_tile)) {
       continue;
     }
@@ -6766,17 +6787,15 @@ void TileGenerator::drawHeatMap(std::vector<unsigned char>& image_buffer,
       }
     }
 
-    if (!source.getShowNumbers() || !map_point.has_value) {
+    // A bin without a label has no value or is too short for a line of text.
+    if (labels.empty() || labels[i].empty()) {
       continue;
     }
 
-    const std::string text = source.formatValue(map_point.value, false);
+    const std::string& text = labels[i];
     const int text_width = getTextWidth(text, heatmap_font);
-    const int text_height = getTextHeight(heatmap_font);
     const double rect_width = map_point.rect.dx() * scale;
-    const double rect_height = map_point.rect.dy() * scale;
-    if (text_width >= kTextRectMargin * rect_width
-        || text_height >= kTextRectMargin * rect_height) {
+    if (text_width >= kTextRectMargin * rect_width) {
       continue;
     }
 

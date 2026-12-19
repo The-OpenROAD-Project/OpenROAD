@@ -1942,6 +1942,7 @@ static boost::json::object serializeHeatMapOption(
 static boost::json::object serializeHeatMap(web::HeatMapDataSource& source,
                                             const bool active)
 {
+  const std::scoped_lock lock(source.useMutex());
   if (active) {
     source.ensureMap();
   }
@@ -7038,6 +7039,7 @@ WebSocketResponse TileHandler::handleSetActiveHeatMap(
     if (!state.active_heatmap.empty()) {
       auto current = state.heatmaps.find(state.active_heatmap);
       if (current != state.heatmaps.end()) {
+        const std::scoped_lock source_lock(current->second->useMutex());
         current->second->onHide();
       }
     }
@@ -7055,6 +7057,7 @@ WebSocketResponse TileHandler::handleSetActiveHeatMap(
 
     const std::string json = buildHeatMapsPayloadLocked(state);
     if (shown != nullptr) {
+      const std::scoped_lock source_lock(shown->useMutex());
       shown->onShow();
     }
     resp.payload.assign(json.begin(), json.end());
@@ -7082,6 +7085,7 @@ WebSocketResponse TileHandler::handleSetHeatMap(const WebSocketRequest& req,
     }
 
     auto& source = *source_itr->second;
+    std::unique_lock<std::mutex> source_lock(source.useMutex());
     if (option == "rebuild") {
       source.destroyMap();
       source.ensureMap();
@@ -7112,6 +7116,8 @@ WebSocketResponse TileHandler::handleSetHeatMap(const WebSocketRequest& req,
       }
       source.setSettings(settings);
     }
+    // The payload takes each source's lock again.
+    source_lock.unlock();
 
     const std::string json = buildHeatMapsPayloadLocked(state);
     resp.payload.assign(json.begin(), json.end());
