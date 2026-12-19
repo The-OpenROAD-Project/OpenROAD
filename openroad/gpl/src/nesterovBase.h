@@ -515,6 +515,7 @@ class GPin
   bool hasMaxExpSumY() const { return hasMaxExpSumY_; }
   bool hasMinExpSumX() const { return hasMinExpSumX_; }
   bool hasMinExpSumY() const { return hasMinExpSumY_; }
+  bool isMovableIo() const;
 
   void setCenterLocation(int cx, int cy);
   void updateLocation(const GCell* gCell);
@@ -968,6 +969,33 @@ class NesterovBaseCommon
 
   void invalidatePinGradients() { pin_grads_valid_ = false; }
 
+  void setIoHomotopyNets(std::vector<const GNet*> nets)
+  {
+    io_homotopy_nets_ = std::move(nets);
+    ++io_homotopy_nets_version_;
+    invalidatePinGradients();
+  }
+  const std::vector<const GNet*>& getIoHomotopyNets() const
+  {
+    return io_homotopy_nets_;
+  }
+  uint64_t ioHomotopyNetsVersion() const { return io_homotopy_nets_version_; }
+
+  void registerIoHomotopyRegions(const std::vector<odb::dbGroup*>& groups);
+  bool setRegionIoHomotopyAlpha(size_t region_idx,
+                                float alpha,
+                                bool invalidate = true);
+  void resetIoHomotopyAlphas();
+  float netIoHomotopyAlpha(const GNet* gNet) const;
+
+  // Incrementally recomputes pin_grads_ only for dirty_nets when pin_grads_ is
+  // already valid at (wlCoeffX, wlCoeffY). Returns false if a full WA update
+  // is required instead.
+  bool updateIoNetPinGradientsWA(float wlCoeffX,
+                                 float wlCoeffY,
+                                 const std::vector<const GNet*>& dirty_nets);
+  FloatPoint getCachedWireLengthGradientWA(const GCell* gCell) const;
+
   bool needPinGradientsUpdate(float wlCoeffX, float wlCoeffY) const
   {
     return !pin_grads_valid_ || pin_grads_.size() != gPinStor_.size()
@@ -1136,6 +1164,16 @@ class NesterovBaseCommon
   void updateVirtualClockLeafNetForceWA(float wlCoeffX, float wlCoeffY);
   std::vector<VirtualClockLeafNet> virtual_clock_leaf_nets_;
   std::vector<FloatPoint> virtual_clock_leaf_net_grads_;
+
+  // Continuous IO boundary homotopy: blends W_int (alpha=0) to W_full (alpha=1)
+  // per region on the small subset of nets that contain movable IO pins.
+  void applyIoHomotopyGradients(float wlCoeffX, float wlCoeffY);
+  std::vector<float> region_io_homotopy_alphas_;
+  std::unordered_map<odb::dbGroup*, size_t> group_to_region_idx_;
+  std::optional<size_t> top_level_region_idx_;
+  bool any_io_homotopy_active_ = false;
+  uint64_t io_homotopy_nets_version_ = 0;
+  std::vector<const GNet*> io_homotopy_nets_;
 };
 
 // Stores instances belonging to a specific power domain
@@ -1311,6 +1349,12 @@ class NesterovBase
   void nbUpdatePrevGradient(float wlCoeffX, float wlCoeffY);
   void nbUpdateCurGradient(float wlCoeffX, float wlCoeffY);
   void nbUpdateNextGradient(float wlCoeffX, float wlCoeffY);
+  void refreshIoCellCurGradients(const std::vector<const GNet*>& dirty_nets);
+
+  void setRegionIndex(size_t idx) { region_idx_ = idx; }
+  void initIoHomotopyAlpha(float target_overflow);
+  void updateIoHomotopyAlpha(float target_overflow);
+  float getIoHomotopyAlpha() const { return io_homotopy_alpha_; }
 
   void updateInitialPrevSLPCoordi();
 
@@ -1319,7 +1363,8 @@ class NesterovBase
                       const std::vector<FloatPoint>& curSLPCoordi_,
                       const std::vector<FloatPoint>& curSLPSumGrads_);
 
-  void updateNextIter(int iter);
+  void rotateIter(int iter);
+  void finishNextIter(int iter);
   float getOverflowDenominator(int iter) const;
   void setTrueReprintIterHeader() { reprint_iter_header_ = true; }
   float getPhiCoef(float scaledDiffHpwl) const;
@@ -1328,7 +1373,9 @@ class NesterovBase
   float getStoredCoordiDistance() const { return coordiDistance_; }
   float getStoredGradDistance() const { return gradDistance_; }
 
-  bool checkConvergence(int gpl_iter_count, RouteBase* rb);
+  bool checkConvergence(int gpl_iter_count,
+                        RouteBase* rb,
+                        IoPinBase* io = nullptr);
   void resetConverged() { isConverged_ = false; }
 
   bool checkDivergence();
@@ -1568,6 +1615,13 @@ class NesterovBase
   void initFillerGCells();
 
   std::unique_ptr<IoPinBase> io_;
+  bool io_snapshot_saved_ = false;
+  size_t region_idx_ = 0;
+  float io_homotopy_alpha_ = 1.0f;
+  float snapshot_io_homotopy_alpha_ = 1.0f;
+  std::vector<size_t> io_cell_indices_;
+  uint64_t io_cell_indices_version_ = 0;
+  bool io_cell_indices_dirty_ = true;
 };
 
 inline std::vector<Bin>& NesterovBase::getBins()
