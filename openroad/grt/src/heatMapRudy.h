@@ -48,6 +48,9 @@ class RUDYDataSource : public web::GlobalRoutingDataSource,
                       double intersection_area,
                       double rect_area) override;
 
+  // Hidden, it stops following the block's edits.
+  bool destroyMapOnNotVisible() const override { return true; }
+
  private:
   grt::GlobalRouter* grouter_;
   odb::dbDatabase* db_;
