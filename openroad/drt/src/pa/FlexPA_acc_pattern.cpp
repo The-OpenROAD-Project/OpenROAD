@@ -26,6 +26,7 @@
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
 #include "gc/FlexGC.h"
+#include "makeGCOptions.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
 #include "omp.h"
@@ -395,7 +396,8 @@ bool FlexPA::genPatternsGC(
     return true;
   }
 
-  FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
+  FlexGCWorker design_rule_checker(
+      getTech(), logger_, makeGCOptions(*router_cfg_));
   design_rule_checker.setIgnoreMinArea();
   design_rule_checker.setIgnoreRectMinStep();
   design_rule_checker.setIgnoreLongSideEOL();
