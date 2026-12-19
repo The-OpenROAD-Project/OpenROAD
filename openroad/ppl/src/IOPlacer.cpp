@@ -3674,17 +3674,19 @@ void IOPlacer::initCore(const std::set<int>& hor_layer_idxs,
   for (int hor_layer_idx : hor_layer_idxs) {
     odb::dbTechLayer* hor_layer = getTech()->findRoutingLayer(hor_layer_idx);
     odb::dbTrackGrid* hor_track_grid = getBlock()->findTrackGrid(hor_layer);
-    const int track_patterns_count = hor_track_grid->getNumGridPatternsY();
+    const std::vector<odb::dbTrackGrid::Pattern> patterns
+        = hor_track_grid->getGridPatterns(odb::dbTechLayerDir::HORIZONTAL);
 
-    std::vector<int> init_track_y(track_patterns_count, 0);
-    std::vector<int> num_track_y(track_patterns_count, 0);
-    std::vector<int> min_spacing_y(track_patterns_count, 0);
+    std::vector<int> init_track_y;
+    std::vector<int> num_track_y;
+    std::vector<int> min_spacing_y;
     int min_area_y;
     int min_width_y;
 
-    for (int i = 0; i < hor_track_grid->getNumGridPatternsY(); i++) {
-      hor_track_grid->getGridPatternY(
-          i, init_track_y[i], num_track_y[i], min_spacing_y[i]);
+    for (const odb::dbTrackGrid::Pattern& pattern : patterns) {
+      init_track_y.push_back(pattern.origin);
+      num_track_y.push_back(pattern.line_count);
+      min_spacing_y.push_back(pattern.step);
     }
 
     min_area_y = hor_layer->getArea();
@@ -3700,17 +3702,19 @@ void IOPlacer::initCore(const std::set<int>& hor_layer_idxs,
   for (int ver_layer_idx : ver_layer_idxs) {
     odb::dbTechLayer* ver_layer = getTech()->findRoutingLayer(ver_layer_idx);
     odb::dbTrackGrid* ver_track_grid = getBlock()->findTrackGrid(ver_layer);
-    const int track_patterns_count = ver_track_grid->getNumGridPatternsX();
+    const std::vector<odb::dbTrackGrid::Pattern> patterns
+        = ver_track_grid->getGridPatterns(odb::dbTechLayerDir::VERTICAL);
 
-    std::vector<int> init_track_x(track_patterns_count, 0);
-    std::vector<int> num_track_x(track_patterns_count, 0);
-    std::vector<int> min_spacing_x(track_patterns_count, 0);
+    std::vector<int> init_track_x;
+    std::vector<int> num_track_x;
+    std::vector<int> min_spacing_x;
     int min_area_x;
     int min_width_x;
 
-    for (int i = 0; i < ver_track_grid->getNumGridPatternsX(); i++) {
-      ver_track_grid->getGridPatternX(
-          i, init_track_x[i], num_track_x[i], min_spacing_x[i]);
+    for (const odb::dbTrackGrid::Pattern& pattern : patterns) {
+      init_track_x.push_back(pattern.origin);
+      num_track_x.push_back(pattern.line_count);
+      min_spacing_x.push_back(pattern.step);
     }
 
     min_area_x = ver_layer->getArea();
