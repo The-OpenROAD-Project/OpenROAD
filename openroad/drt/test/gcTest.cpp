@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -1700,16 +1701,14 @@ TEST_F(GCFixture, metal_width_via_map)
   frViaDef* vd_bar = makeViaDef("V2_BAR", 3, {0, 0}, {100, 100});
   frViaDef* vd_large = makeViaDef("V2_LARGE", 3, {0, 0}, {200, 200});
 
-  auto db_layer = db_tech->findLayer("v2");
-  auto dbRule = odb::dbMetalWidthViaMap::create(db_tech);
-  dbRule->setAboveLayerWidthLow(300);
-  dbRule->setAboveLayerWidthHigh(300);
-  dbRule->setBelowLayerWidthLow(300);
-  dbRule->setBelowLayerWidthHigh(300);
-  dbRule->setCutLayer(db_layer);
-  dbRule->setViaName("V2_LARGE");
-
-  makeMetalWidthViaMap(3, dbRule);
+  makeMetalWidthViaMap(3,
+                       {
+                           .via_name = "V2_LARGE",
+                           .above_width_low = 300,
+                           .above_width_high = 300,
+                           .below_width_low = 300,
+                           .below_width_high = 300,
+                       });
 
   frNet* n1 = makeNet("n1");
   makePathseg(n1, 2, {0, 150}, {1000, 150}, 300);
@@ -1869,14 +1868,14 @@ TEST_F(GCFixture, cut_keepoutzone)
   frViaDef* vd_bar = makeViaDef("V2_BAR", 3, {0, 0}, {200, 150});
   makeCutClass(3, "Vx", 150, 200);
 
-  auto db_layer = db_tech->findLayer("v2");
-  auto dbRule = odb::dbTechLayerKeepOutZoneRule::create(db_layer);
-  dbRule->setFirstCutClass("Vx");
-  dbRule->setEndSideExtension(51);
-  dbRule->setEndForwardExtension(51);
-  dbRule->setSideSideExtension(51);
-  dbRule->setSideForwardExtension(51);
-  makeKeepOutZoneRule(3, dbRule);
+  makeKeepOutZoneRule(3,
+                      {
+                          .first_cut_class_idx = 0,
+                          .end_side_extension = 51,
+                          .end_forward_extension = 51,
+                          .side_side_extension = 51,
+                          .side_forward_extension = 51,
+                      });
 
   frNet* n1 = makeNet("n1");
   makeVia(vd_bar, n1, {0, 0});
@@ -1892,6 +1891,39 @@ TEST_F(GCFixture, cut_keepoutzone)
              odb::Rect(150, 150, 200, 200));
 }
 
+// The second cut class of the rule limits which neighbors count.
+TEST_F(GCFixture, cut_keepoutzone_second_cut_class)
+{
+  addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
+  addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
+  frViaDef* vd_bar = makeViaDef("V2_BAR", 3, {0, 0}, {200, 150});
+  frViaDef* vd_square = makeViaDef("V2_SQUARE", 3, {0, 0}, {100, 100});
+  makeCutClass(3, "Vx", 150, 200);
+  makeCutClass(3, "Vs", 100, 100);
+  makeKeepOutZoneRule(3,
+                      {
+                          .first_cut_class_idx = 0,
+                          .second_cut_class_idx = 1,
+                          .end_side_extension = 51,
+                          .end_forward_extension = 51,
+                          .side_side_extension = 51,
+                          .side_forward_extension = 51,
+                      });
+
+  frNet* n1 = makeNet("n1");
+  makeVia(vd_bar, n1, {400, 0});
+  makeVia(vd_bar, n1, {550, 200});
+  makeVia(vd_square, n1, {250, 0});
+  runGC();
+
+  auto& markers = worker.getMarkers();
+  ASSERT_EQ(markers.size(), 1);
+  testMarker(markers[0].get(),
+             3,
+             frConstraintTypeEnum::frcLef58KeepOutZoneConstraint,
+             odb::Rect(350, 0, 400, 100));
+}
+
 using RouteWrongDirectionSpcFixture
     = FixtureWithParam<std::tuple<int, bool, bool, int, int>>;
 TEST_P(RouteWrongDirectionSpcFixture, route_wrong_direction_spc)
@@ -1900,17 +1932,14 @@ TEST_P(RouteWrongDirectionSpcFixture, route_wrong_direction_spc)
   // Setup
   auto db_layer = db_tech->findLayer("m1");
   db_layer->setDirection(odb::dbTechLayerDir::VERTICAL);
-  auto dbRule = odb::dbTechLayerWrongDirSpacingRule::create(db_layer);
-  dbRule->setWrongdirSpace(spacing);
-  if (noneolValid) {
-    dbRule->setNoneolValid(noneolValid);
-    dbRule->setNoneolWidth(noneolWidth);
-  }
-  if (prlLength != 0) {
-    dbRule->setPrlLength(prlLength);
-  }
-
-  makeLef58WrongDirSpcConstraint(2, dbRule);
+  makeLef58WrongDirSpcConstraint(
+      2,
+      {
+          .spacing = spacing,
+          .noneol_width
+          = noneolValid ? std::optional(noneolWidth) : std::nullopt,
+          .prl_length = prlLength,
+      });
 
   frNet* n1 = makeNet("n1");
   frNet* n2 = makeNet("n2");
@@ -1949,14 +1978,12 @@ INSTANTIATE_TEST_SUITE_P(
 TEST_F(GCFixture, twowires_forbidden_spc)
 {
   // Setup
-  auto db_layer = db_tech->findLayer("m1");
-  auto rule = odb::dbTechLayerTwoWiresForbiddenSpcRule::create(db_layer);
-  rule->setMinSpacing(0);
-  rule->setMaxSpacing(300);
-  rule->setMinSpanLength(0);
-  rule->setMaxSpanLength(500);
-  rule->setPrl(0);
-  makeLef58TwoWiresForbiddenSpc(2, rule);
+  makeLef58TwoWiresForbiddenSpc(2,
+                                {
+                                    .min_spacing = 0,
+                                    .max_spacing = 300,
+                                    .max_span_length = 500,
+                                });
   frNet* n1 = makeNet("n1");
   makePathseg(n1, 2, {0, 50}, {500, 50});
   makePathseg(n1, 2, {0, 200}, {500, 200});
@@ -1970,13 +1997,14 @@ TEST_F(GCFixture, twowires_forbidden_spc)
 TEST_F(GCFixture, forbidden_spc)
 {
   // Setup
-  auto db_layer = db_tech->findLayer("m1");
-  auto rule = odb::dbTechLayerForbiddenSpacingRule::create(db_layer);
-  rule->setForbiddenSpacing({550, 800});
-  rule->setPrl(1);
-  rule->setWidth(300);
-  rule->setTwoEdges(300);
-  makeLef58ForbiddenSpc(2, rule);
+  makeLef58ForbiddenSpc(2,
+                        {
+                            .min_spacing = 550,
+                            .max_spacing = 800,
+                            .width = 300,
+                            .prl = 1,
+                            .two_edges_within = 300,
+                        });
   frNet* n1 = makeNet("n1");
   makePathseg(n1, 2, {0, 50}, {500, 50});
   makePathseg(n1, 2, {0, 700}, {500, 700});
@@ -2028,16 +2056,16 @@ struct EnclosureCandidateFixture
   {
     const bool above = std::get<0>(GetParam());
     auto* layer = design->getTech()->getLayer(3);
-    auto* rule = odb::dbTechLayerCutEnclosureRule::create(layer->getDbLayer());
-    rule->setAbove(above);
-    rule->setBelow(!above);
-    rule->setMinWidth(width);
-    rule->setFirstOverhang(first);
-    rule->setSecondOverhang(second);
-    rule->setType(end_side ? odb::dbTechLayerCutEnclosureRule::ENDSIDE
-                           : odb::dbTechLayerCutEnclosureRule::DEFAULT);
-    auto con = std::make_unique<frLef58EnclosureConstraint>(rule);
-    con->setCutClassIdx(0);
+    auto con = std::make_unique<frLef58EnclosureConstraint>(
+        frLef58EnclosureConstraint::Values{
+            .cut_class_idx = 0,
+            .above_only = above,
+            .below_only = !above,
+            .end_side = end_side,
+            .min_width = width,
+            .first_overhang = first,
+            .second_overhang = second,
+        });
     auto* result = con.get();
     layer->addLef58EnclosureConstraint(result);
     design->getTech()->addUConstraint(std::move(con));
@@ -2231,11 +2259,8 @@ TEST_F(GCFixture, metal_width_via_map_cut_class)
   addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
   addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
   frViaDef* vd = makeViaDef("V2_BAR", 3, {0, 0}, {100, 100});
-  auto* rule = odb::dbMetalWidthViaMap::create(db_tech);
-  rule->setCutLayer(db_tech->findLayer("v2"));
-  rule->setViaName("CUTCLASS_SINGLE");
-  rule->setViaCutClass(true);
-  makeMetalWidthViaMap(3, rule);
+  makeMetalWidthViaMap(
+      3, {.via_name = "CUTCLASS_SINGLE", .via_is_cut_class = true});
   frNet* n1 = makeNet("n1");
   makeVia(vd, n1, {100, 0});
   runGC();

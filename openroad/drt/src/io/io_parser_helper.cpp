@@ -344,6 +344,22 @@ void io::Parser::initSecondaryVias()
 
 // initialize secondLayerNum for rules that apply, reset the samenet rule if
 // corresponding diffnet rule does not exist
+void io::Parser::initMetalWidthViaCutBoxes()
+{
+  const auto& name2via = getTech()->name2via_;
+  for (const auto& layer : getTech()->getLayers()) {
+    for (const auto con : layer->getMetalWidthViaConstraints()) {
+      if (con->isViaCutClass()) {
+        continue;
+      }
+      const auto it = name2via.find(con->getViaName());
+      if (it != name2via.end()) {
+        con->setRequiredCutBox(frVia(it->second).getCutBBox());
+      }
+    }
+  }
+}
+
 void io::Parser::initConstraintLayerIdx()
 {
   for (auto layerNum = getTech()->getBottomLayerNum();
@@ -679,9 +695,8 @@ void io::Parser::convertLef58MinCutConstraints()
       continue;
     }
     for (auto con : layer->getLef58MinimumcutConstraints()) {
-      auto dbRule = con->getODBRule();
-      int num_cuts = dbRule->getNumCuts();
-      if (dbRule->isPerCutClass()) {
+      int num_cuts = con->getNumCuts();
+      if (con->isPerCutClass()) {
         const frViaDef* viaDefBelow = nullptr;
         if (lNum > bottomLayerNum) {
           viaDefBelow = getTech()->getLayer(lNum - 1)->getDefaultViaDef();
@@ -691,14 +706,14 @@ void io::Parser::convertLef58MinCutConstraints()
           viaDefAbove = getTech()->getLayer(lNum + 1)->getDefaultViaDef();
         }
         bool found = false;
-        for (const auto& [cutclass, numcuts] : dbRule->getCutClassCutsMap()) {
-          if (viaDefBelow && !dbRule->isFromAbove()
+        for (const auto& [cutclass, numcuts] : con->getCutClassNumCuts()) {
+          if (viaDefBelow && !con->isFromAbove()
               && viaDefBelow->getCutClass()->getName() == cutclass) {
             found = true;
             num_cuts = numcuts;
             break;
           }
-          if (viaDefAbove && !dbRule->isFromBelow()
+          if (viaDefAbove && !con->isFromBelow()
               && viaDefAbove->getCutClass()->getName() == cutclass) {
             found = true;
             num_cuts = numcuts;
@@ -718,17 +733,17 @@ void io::Parser::convertLef58MinCutConstraints()
           = std::make_unique<frMinimumcutConstraint>();
       auto rptr = static_cast<frMinimumcutConstraint*>(uCon.get());
       rptr->setNumCuts(num_cuts);
-      if (dbRule->isLengthValid()) {
-        rptr->setLength(dbRule->getLength(), dbRule->getLengthWithinDist());
+      if (const auto length = con->getLength()) {
+        rptr->setLength(*length, con->getLengthWithin());
       }
-      rptr->setWidth(dbRule->getWidth());
-      if (dbRule->isWithinCutDistValid()) {
-        rptr->setWithin(dbRule->getWithinCutDist());
+      rptr->setWidth(con->getWidth());
+      if (const auto within = con->getWithin()) {
+        rptr->setWithin(*within);
       }
-      if (dbRule->isFromAbove()) {
+      if (con->isFromAbove()) {
         rptr->setConnection(frMinimumcutConnectionEnum::FROMABOVE);
       }
-      if (dbRule->isFromBelow()) {
+      if (con->isFromBelow()) {
         rptr->setConnection(frMinimumcutConnectionEnum::FROMBELOW);
       }
       getTech()->addUConstraint(std::move(uCon));
@@ -1030,7 +1045,7 @@ Reach metalRuleReach(frLayer* layer)
     reach.add(std::max(out, side), "LEF58 end of line");
   }
   for (const auto con : layer->getLef58SpacingWrongDirConstraints()) {
-    reach.add(con->getODBRule()->getWrongdirSpace(), "wrong direction");
+    reach.add(con->getSpacing(), "wrong direction");
   }
   for (const auto con : layer->getLef58CornerSpacingConstraints()) {
     reach.add(con->findMax(), "corner spacing");
@@ -1050,13 +1065,12 @@ Reach metalRuleReach(frLayer* layer)
               "width table orthogonal");
   }
   for (const auto con : layer->getTwoWiresForbiddenSpacingConstraints()) {
-    reach.add(con->getODBRule()->getMaxSpacing(), "two wires forbidden");
+    reach.add(con->getMaxSpacing(), "two wires forbidden");
   }
   // The rule checks a wire against one up to the maximum spacing away, and
   // needs a wire within the two-edges distance beyond the far side of it.
   for (const auto con : layer->getForbiddenSpacingConstraints()) {
-    reach.add(con->getMaxSpc() + con->getODBRule()->getWidth()
-                  + con->getTwoEdgesWithin(),
+    reach.add(con->getMaxSpc() + con->getWidth() + con->getTwoEdgesWithin(),
               "forbidden spacing");
   }
   if (layer->hasSpacingTableInfluence()) {
@@ -1143,14 +1157,11 @@ Reach cutRuleReach(frLayer* layer, const frCoord cut_size)
     reach.add(maxCutTableSpacing(con), "cut spacing table");
   }
   for (const auto con : layer->getKeepOutZoneConstraints()) {
-    const auto rule = con->getODBRule();
     reach.add(std::max({
-                  rule->getSideExtension(),
-                  rule->getForwardExtension(),
-                  rule->getEndSideExtension(),
-                  rule->getEndForwardExtension(),
-                  rule->getSideSideExtension(),
-                  rule->getSideForwardExtension(),
+                  con->getEndSideExtension(),
+                  con->getEndForwardExtension(),
+                  con->getSideSideExtension(),
+                  con->getSideForwardExtension(),
               }),
               "keep out zone");
   }
@@ -1250,10 +1261,10 @@ frCoord minAreaLength(frLayer* layer)
     min_area = con->getMinArea();
   }
   for (const auto con : layer->getLef58AreaConstraints()) {
-    min_area = std::max(min_area, con->getODBRule()->getArea());
+    min_area = std::max(min_area, con->getArea());
   }
   for (const auto con : layer->getLef58AreaConstraintsRectWidth()) {
-    min_area = std::max(min_area, con->getODBRule()->getArea());
+    min_area = std::max(min_area, con->getArea());
   }
   const int64_t min_width = std::max<frCoord>(layer->getMinWidth(), 1);
   return static_cast<frCoord>((min_area + min_width - 1) / min_width);
@@ -1366,6 +1377,7 @@ void io::Parser::postProcess()
     initDefaultVias_GF14(router_cfg_->DBPROCESSNODE);
   }
   initCutLayerWidth();
+  initMetalWidthViaCutBoxes();
   initConstraintLayerIdx();
   getTech()->printDefaultVias(logger_, router_cfg_);
   instAnalysis();
