@@ -158,6 +158,30 @@ For each macro, the halo used is resolved by this priority:
 block_macro_channels
 ```
 
+### Check Macro Placement
+
+Checks macro and floorplan feasibility without running clustering, placement, or modifying OpenDB.
+
+```tcl
+check_macro_placement
+    [-min_channel_size {width [height]}]
+    [-fence_lx fence_lx]
+    [-fence_ly fence_ly]
+    [-fence_ux fence_ux]
+    [-fence_uy fence_uy]
+    [-target_util target_util]
+    [-pin_aware_channels]
+```
+
+#### Options
+
+| Switch Name | Description |
+| ----- | ----- |
+| `-min_channel_size` | Minimum channel width and height between macros (microns), given as `{width}` or `{width height}`. If `height` is omitted, it defaults to `width`. The default value is `0.0` for both. |
+| `-fence_lx`, `-fence_ly`, `-fence_ux`, `-fence_uy` | Defines the global fence bounding box coordinates. The default values are the core area coordinates. |
+| `-target_util` | Specifies the target utilization. The allowed values are floats and the default value is `0.25`. |
+| `-pin_aware_channels` | Trim channels based on pin location of macros, instead of using full/uniform channels. Requires `-min_channel_size` to also be set. |
+
 ## Example scripts
 
 Example of a script demonstrating how to run `mpl` on a sample design of `bp_fe_top` as follows:
