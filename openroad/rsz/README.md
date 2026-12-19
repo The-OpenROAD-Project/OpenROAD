@@ -144,6 +144,14 @@ When neither the liberty libraries nor the SDC constrain fanout,
 `repair_design` uses a default limit of 50 load pins to build a buffer tree
 for high-fanout nets. Use `set_max_fanout` to constrain fanout explicitly.
 
+When the design has logic standard cells and none of them is placed, as in a
+netlist straight from synthesis, fanout repair by location cannot split the
+loads of a net, whose pins are all at one point. Placed well taps and other
+non-logic cells do not count. `repair_design` then runs its `-pre_placement`
+round on the nets over their fanout limit only: it buffers them by gain and
+sizes their drivers, and leaves the buffers it inserts unplaced. A design with
+any placed logic standard cell is repaired as before.
+
 ```tcl
 repair_design 
     [-max_wire_length max_length]
@@ -314,9 +322,12 @@ endpoints are not classified as the built-in groups' are. Repair moves can
 change an endpoint's paths outside the group, which can get worse; an
 unrestricted `repair_timing` afterwards repairs those.
 
-Group membership comes from OpenSTA, so a `-path_group` run costs one path
-query per violating endpoint per pass. On a design with a few hundred
-violating endpoints this is roughly 15% on top of an unrestricted run.
+Group membership is evaluated by scanning endpoints directly with OpenSTA's
+`VisitPathEnds` rather than running per-endpoint `findPathEnds` queries,
+pruning non-violating endpoints in O(1) from cached vertex slacks (in scalar
+mode) and parallelizing large scans across `set_thread_count` workers. Under
+`PARALLEL_EVAL`, endpoint worst paths are cached across the batch and WNS/TNS
+are collected in one pass, keeping runtime close to an unrestricted run.
 
 The startpoint TNS column only reflects the start side of the group, since a
 startpoint's worst path can leave the group.

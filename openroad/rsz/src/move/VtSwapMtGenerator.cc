@@ -4,6 +4,7 @@
 #include "VtSwapMtGenerator.hh"
 
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <optional>
 #include <utility>
