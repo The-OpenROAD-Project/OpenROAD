@@ -203,6 +203,8 @@ class TritonRoute : public PinAccessService
   std::unique_ptr<FlexDR> dr_;  // kept for single stepping
   stt::SteinerTreeBuilder* stt_builder_{nullptr};
   int num_drvs_{-1};
+  // detailed_route calls so far in this session.
+  int num_dr_runs_{0};
   dst::Distributed* dist_{nullptr};
   bool distributed_{false};
   std::string dist_ip_;
