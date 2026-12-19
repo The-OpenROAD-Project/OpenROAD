@@ -845,6 +845,16 @@ bool dbITerm::getAvgXY(int* x, int* y) const
       yy += rect.yMin() + rect.yMax();
       nn += 2;
     }
+    for (dbPolygon* poly : mpin->getPolygonGeometry()) {
+      if (!poly->getGeometry().empty()) {
+        continue;
+      }
+      Rect rect = poly->getPolygon().getEnclosingRect();
+      transform.apply(rect);
+      xx += rect.xMin() + rect.xMax();
+      yy += rect.yMin() + rect.yMax();
+      nn += 2;
+    }
   }
   if (!nn) {
     getImpl()->getLogger()->warn(

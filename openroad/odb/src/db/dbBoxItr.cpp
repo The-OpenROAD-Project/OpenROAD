@@ -208,7 +208,7 @@ uint32_t dbBoxItr<page_size>::begin(dbObject* parent) const
         while (pbox != nullptr && pbox->boxes_ == 0) {
           // move to next pbox
           pid = pbox->next_pbox_;
-          pbox = pbox_tbl_->getPtr(pid);
+          pbox = pid != 0 ? pbox_tbl_->getPtr(pid) : nullptr;
         }
         if (pbox != nullptr) {
           return pbox->boxes_;
@@ -225,7 +225,7 @@ uint32_t dbBoxItr<page_size>::begin(dbObject* parent) const
         while (pbox != nullptr && pbox->boxes_ == 0) {
           // move to next pbox
           pid = pbox->next_pbox_;
-          pbox = pbox_tbl_->getPtr(pid);
+          pbox = pid != 0 ? pbox_tbl_->getPtr(pid) : nullptr;
         }
         if (pbox != nullptr) {
           return pbox->boxes_;
@@ -284,7 +284,7 @@ uint32_t dbBoxItr<page_size>::next(uint32_t id, dbObject* /* parent */) const
       while (pbox != nullptr && pbox->boxes_ == 0) {
         // move to next pbox
         pid = pbox->next_pbox_;
-        pbox = pbox_tbl_->getPtr(pid);
+        pbox = pid != 0 ? pbox_tbl_->getPtr(pid) : nullptr;
       }
       if (pbox != nullptr) {
         return pbox->boxes_;

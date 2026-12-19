@@ -12,6 +12,7 @@
 #include "dbTable.h"
 #include "odb/db.h"
 // User Code Begin Includes
+#include <cstddef>
 #include <vector>
 
 #include "dbBoxItr.h"
@@ -209,11 +210,26 @@ dbPolygon* dbPolygon::create(dbMPin* pin,
 
 Polygon _dbPolygon::checkPolygon(const std::vector<Point>& polygon)
 {
-  if (polygon.size() < 4) {
+  if (polygon.size() < 3) {
     return {};
   }
 
-  return polygon;
+  const Polygon poly(polygon);
+  const std::vector<Point> pts = poly.getPoints();
+  if (pts.size() < 4) {
+    return {};
+  }
+
+  int64_t double_area = 0;
+  for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
+    double_area += static_cast<int64_t>(pts[i].x()) * pts[i + 1].y()
+                   - static_cast<int64_t>(pts[i + 1].x()) * pts[i].y();
+  }
+  if (double_area == 0) {
+    return {};
+  }
+
+  return poly;
 }
 
 void _dbPolygon::decompose()

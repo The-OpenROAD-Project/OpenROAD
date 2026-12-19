@@ -10,6 +10,7 @@
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
 #include "odb/isotropy.h"
+#include "odb/poly_decomp.h"
 
 namespace odb {
 namespace {
@@ -608,6 +609,29 @@ TEST(geom, test_boost_merge_polygons_polygons)
               testing::IsSupersetOf(corners(polys_from_rects[0])));
 
   EXPECT_TRUE(geom::mergePolygons(std::vector<Polygon>{}).empty());
+}
+
+TEST(geom, test_decompose_three_vertex_polygon_is_empty)
+{
+  const std::vector<Point> vertices{
+      Point(2000, 8000),
+      Point(8000, 2000),
+      Point(2000, 2000),
+  };
+  for (std::size_t offset = 0; offset < vertices.size(); ++offset) {
+    std::vector<Point> open_ring;
+    open_ring.reserve(vertices.size());
+    for (std::size_t i = 0; i < vertices.size(); ++i) {
+      open_ring.push_back(vertices[(i + offset) % vertices.size()]);
+    }
+    std::vector<Rect> rects;
+    decompose_polygon(open_ring, rects);
+    EXPECT_TRUE(rects.empty()) << "offset=" << offset;
+
+    const Polygon closed_poly(open_ring);
+    decompose_polygon(closed_poly.getPoints(), rects);
+    EXPECT_TRUE(rects.empty()) << "closed offset=" << offset;
+  }
 }
 
 }  // namespace

@@ -27,6 +27,27 @@ using boost::polygon::operators::operator|=;
 
 namespace {
 
+bool isRectilinear(const odb::Polygon& polygon)
+{
+  const std::vector<odb::Point>& points = polygon.getPoints();
+  if (points.size() < 4) {
+    return false;
+  }
+  const std::size_t num_vertices
+      = (points.front() == points.back()) ? points.size() - 1 : points.size();
+  if (num_vertices < 4) {
+    return false;
+  }
+  for (std::size_t i = 0; i < num_vertices; ++i) {
+    const odb::Point& a = points[i];
+    const odb::Point& b = points[(i + 1) % num_vertices];
+    if (a.x() != b.x() && a.y() != b.y()) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // Sign of the cross product of the two segments meeting at b.  Positive is a
 // left turn, which for a counter-clockwise contour is a convex corner.
 int turn(const odb::Point& a, const odb::Point& b, const odb::Point& c)
@@ -385,6 +406,9 @@ Region getInstanceOutline(odb::dbInst* inst)
       continue;
     }
     odb::Polygon polygon = obstruction->getPolygon();
+    if (!isRectilinear(polygon)) {
+      return Region(inst->getBBox()->getBox());
+    }
     transform.apply(polygon);
     shapes.push_back(polygon);
   }
