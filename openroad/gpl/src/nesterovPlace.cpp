@@ -1297,6 +1297,15 @@ PlaceResult NesterovPlace::doNesterovPlace(int start_iter)
     // coeff is (a_k - 1) / ( a_(k+1) ) in paper.
     const float coeff = (prevA - 1.0) / curA;
 
+    // A region that settled on its iterate without stopping there (its
+    // convergence held for a routability step, or resumed by this call)
+    // steps from the iterate, on the gradients evaluated there.
+    if (std::ranges::any_of(nbVec_, [](const auto& nb) {
+          return nb->hasStaleCurGradients();
+        })) {
+      refreshCurGradients();
+    }
+
     doBackTracking(coeff);
 
     // Adjust Phi dynamically for larger designs
@@ -1460,14 +1469,19 @@ void NesterovPlace::updateNextIter(int iter)
   // update and move nothing, so the last region that does update measures
   // the HPWL of the whole placement after this iteration.
   std::optional<int64_t> updated_hpwl;
+  // The average follows one series, the look-ahead's overflow, where the
+  // descent measures every iteration: the overflow of the placement the bins
+  // hold. Only convergence reads getSumOverflow(), which is the iterate's
+  // once settleOnIterate() has measured it.
   for (auto& nb : nbVec_) {
     const bool updates = !nb->isConverged();
     nb->updateNextIter(iter);
+    nb->settleOnIterate(iter);
     if (updates) {
       updated_hpwl = nb->getIterHpwl();
     }
     total_sum_overflow_binormal_ += nb->getSumOverflowBinormal();
-    total_sum_overflow_ += nb->getSumOverflow();
+    total_sum_overflow_ += nb->getLookAheadOverflow();
   }
 
   average_overflow_binormal_ = total_sum_overflow_binormal_ / nbVec_.size();

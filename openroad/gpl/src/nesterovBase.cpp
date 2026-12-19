@@ -3377,6 +3377,8 @@ void NesterovBase::initDensity1()
   sum_overflow_ = static_cast<float>(getOverflowArea())
                   / static_cast<float>(getNesterovInstsArea());
 
+  iterate_overflow_.reset();
+
   rebuildNbDeviceCtx();
 }
 
@@ -3511,6 +3513,8 @@ float NesterovBase::initDensity2(float wlCoeffX, float wlCoeffY)
   sum_overflow_ = static_cast<float>(getOverflowArea())
                   / static_cast<float>(getNesterovInstsArea());
 
+  iterate_overflow_.reset();
+
   stepLength_ = getStepLength(
       prevSLPCoordi_, prevSLPSumGrads_, curSLPCoordi_, curSLPSumGrads_);
 
@@ -3576,6 +3580,10 @@ void NesterovBase::updateGradients(std::vector<FloatPoint>& sumGrads,
 {
   if (isConverged_) {
     return;
+  }
+
+  if (&sumGrads == &curSLPSumGrads_) {
+    cur_gradients_stale_ = false;
   }
 
   wireLengthGradSum_ = 0;
@@ -3845,6 +3853,7 @@ void NesterovBase::updateNextIter(const int iter)
 
   sum_overflow_binormal_ = getOverflowAreaBinormal() / overflowDenominator;
   sum_overflow_ = getOverflowArea() / overflowDenominator;
+  iterate_overflow_.reset();
 
   int64_t hpwl = nbc_->getHpwl();
 
@@ -4074,12 +4083,57 @@ void NesterovBase::saveSnapshot()
   }
 }
 
+void NesterovBase::settleOnIterate(const int iter)
+{
+  if (isConverged_ || sum_overflow_ > npVars_->targetOverflow) {
+    return;
+  }
+  pullSlpFromDevice();
+
+  updateGCellDensityCenterLocation(curCoordi_);
+  const float denominator = getOverflowDenominator(iter);
+  iterate_overflow_ = getOverflowArea() / denominator;
+  if (*iterate_overflow_ > npVars_->targetOverflow) {
+    // Not converged: the next step starts from the look-ahead.
+    updateGCellDensityCenterLocation(curSLPCoordi_);
+    // The device copy of this region's coordinates is the look-ahead
+    // already; mark it fresh again, so that no host sync overwrites the
+    // other regions' device-resident coordinates with stale host ones.
+    commitCoordsToDeviceState(SlpSlot::Cur);
+    return;
+  }
+
+  curSLPCoordi_ = curCoordi_;
+  // The gradients are still the look-ahead's. A step taken from here, when
+  // convergence is held or a later call resumes the region, evaluates them
+  // at the iterate first.
+  cur_gradients_stale_ = true;
+  // The look-ahead is now the iterate.
+  sum_overflow_binormal_ = getOverflowAreaBinormal() / denominator;
+  sum_overflow_ = *iterate_overflow_;
+
+#ifdef ENABLE_GPU
+  // Before the HPWL is measured: a host sync of the device coordinates would
+  // overwrite the other regions' device-resident coordinates.
+  if (nb_device_ctx_) {
+    nb_device_ctx_->syncCoordsToDevice(curSLPCoordi_,
+                                       prevSLPCoordi_,
+                                       curCoordi_,
+                                       curSLPSumGrads_,
+                                       prevSLPSumGrads_);
+    commitCoordsToDeviceState(SlpSlot::Cur);
+    host_coords_fresh_ = true;
+  }
+#endif
+  prev_hpwl_ = nbc_->getHpwl();
+}
+
 bool NesterovBase::checkConvergence(int gpl_iter_count, RouteBase* rb)
 {
   if (isConverged_) {
     return true;
   }
-  if (sum_overflow_ <= npVars_->targetOverflow) {
+  if (getSumOverflow() <= npVars_->targetOverflow) {
     const bool has_group = pb_->getGroup();
     const std::string group_name = has_group ? pb_->getGroup()->getName() : "";
     const int final_iter = gpl_iter_count;
@@ -4087,7 +4141,7 @@ bool NesterovBase::checkConvergence(int gpl_iter_count, RouteBase* rb)
 
     log_->report("{:9d} | {:8.4f} | {:13.6e} | {:>8} | {:9.2e} | {:>5}",
                  final_iter,
-                 sum_overflow_,
+                 getSumOverflow(),
                  block->dbuToMicrons(nbc_->getHpwl()),
                  "",  // No % delta
                  densityPenalty_,
@@ -4192,6 +4246,8 @@ bool NesterovBase::checkConvergence(int gpl_iter_count, RouteBase* rb)
 
 bool NesterovBase::checkDivergence()
 {
+  // Divergence is judged on the look-ahead's overflow, the series
+  // minSumOverflow_ and prev_reported_overflow_ record.
   if (sum_overflow_ < 0.2f && sum_overflow_ - minSumOverflow_ >= 0.02f
       && hpwlWithMinSumOverflow_ * 1.2f < prev_hpwl_) {
     isDiverged_ = true;
@@ -4242,6 +4298,7 @@ void NesterovBase::revertToSnapshot()
   curCoordi_ = snapshotCoordi_;
   curSLPCoordi_ = snapshotSLPCoordi_;
   curSLPSumGrads_ = snapshotSLPSumGrads_;
+  cur_gradients_stale_ = false;
   densityPenalty_ = snapshotDensityPenalty_;
   stepLength_ = snapshotStepLength_;
   if (io_) {
