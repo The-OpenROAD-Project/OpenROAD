@@ -584,7 +584,7 @@ hermetic OpenROAD binary. The `kokkos` module writes its configuration headers
 ### Notes
 
 - The runtime gate is the `ENABLE_GPU` environment variable, read by
-  `gpl::gpuEnabled()`. It defaults to on when the GPU code is compiled in, so
+  `utl::gpuEnabled()`. It defaults to on when the GPU code is compiled in, so
   every regression test pins `ENABLE_GPU=0` on a GPU build to stay on its CPU
   golden logs (`test/regression.bzl`); the GPU-only tests
   (`region01_gpu`, `region01_gpu_asym`, `fft_gpu_test`, `wl_gpu_test`) pin it

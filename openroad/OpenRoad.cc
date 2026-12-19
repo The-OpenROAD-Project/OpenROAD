@@ -87,6 +87,7 @@
 #include "tclDecls.h"
 #include "upf/MakeUpf.h"
 #include "utl/ExceptionMaskGuard.h"
+#include "utl/GpuRuntime.h"
 #include "utl/Logger.h"
 #include "utl/MakeLogger.h"
 #include "utl/Progress.h"
@@ -716,6 +717,7 @@ void OpenRoad::setThreadCount(int threads, bool print_info)
   }
 
   // place limits on tools with threads
+  utl::setKokkosNumThreads(threads_);
   sta_->setThreadCount(threads_);
   if (global_router_ != nullptr) {
     global_router_->setNumThreads(threads_);

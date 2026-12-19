@@ -5,21 +5,19 @@
 
 #include <Kokkos_Core.hpp>  // NOLINT(misc-include-cleaner): umbrella header
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <initializer_list>
 #include <memory>
-#include <mutex>
 #include <stdexcept>
-#include <string>
 #include <utility>
 #include <vector>
 
 #include "KokkosPrimalDualKernels.hh"
 #include "PrimalDualGraph.hh"
+#include "utl/GpuRuntime.h"
+#include "utl/KokkosRuntime.h"
 
 namespace rsz {
 
@@ -30,45 +28,6 @@ using CpuExecSpace
 #ifdef ENABLE_GPU
 using GpuExecSpace = Kokkos::DefaultExecutionSpace;
 #endif
-
-bool isGpuEnvEnabled()
-{
-  static const bool enabled = [] {
-    const char* env = std::getenv("ENABLE_GPU");
-    if (env == nullptr) {
-      return true;
-    }
-    std::string value(env);
-    for (char& c : value) {
-      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return !(value.empty() || value == "0" || value == "off" || value == "false"
-             || value == "no");
-  }();
-  return enabled;
-}
-
-void ensureKokkosInitialized()
-{
-  static std::once_flag once;
-  std::call_once(once, [] {
-    if (Kokkos::is_finalized()) {  // NOLINT(misc-include-cleaner)
-      throw std::runtime_error("Kokkos has already been finalized");
-    }
-    if (Kokkos::is_initialized()) {  // NOLINT(misc-include-cleaner)
-      return;
-    }
-    Kokkos::InitializationSettings settings;  // NOLINT(misc-include-cleaner)
-    settings.set_disable_warnings(true);
-    Kokkos::initialize(settings);  // NOLINT(misc-include-cleaner)
-    std::atexit([] {
-      if (Kokkos::is_initialized()       // NOLINT(misc-include-cleaner)
-          && !Kokkos::is_finalized()) {  // NOLINT(misc-include-cleaner)
-        Kokkos::finalize();              // NOLINT(misc-include-cleaner)
-      }
-    });
-  });
-}
 
 void validateDiscreteK(const PrimalDualGraphData& host,
                        const std::vector<int32_t>& k_idx)
@@ -496,7 +455,7 @@ PrimalDualSolver::PrimalDualSolver(
   if (backend == PrimalDualBackend::kGpu) {
     impl_->use_gpu = true;
   } else if (backend == PrimalDualBackend::kAuto) {
-    impl_->use_gpu = isGpuEnvEnabled();
+    impl_->use_gpu = utl::gpuEnabled();
   } else {
     impl_->use_gpu = false;
   }
@@ -518,12 +477,12 @@ bool PrimalDualSolver::gpuCompiledIn()
 
 bool PrimalDualSolver::gpuRuntimeEnabled()
 {
-  return gpuCompiledIn() && isGpuEnvEnabled();
+  return gpuCompiledIn() && utl::gpuEnabled();
 }
 
 void PrimalDualSolver::load(const PrimalDualGraphData& host)
 {
-  ensureKokkosInitialized();
+  utl::ensureKokkosInitialized();
   impl_->host = host;
   impl_->loaded = false;
 #ifdef ENABLE_GPU

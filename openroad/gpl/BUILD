@@ -70,8 +70,6 @@ cc_library(
         "src/gpu/gpuFftBackend.h",
         "src/gpu/gpuHpwlBackend.cpp",
         "src/gpu/gpuHpwlBackend.h",
-        "src/gpu/gpuRuntime.cpp",
-        "src/gpu/gpuRuntime.h",
         "src/gpu/gpuWirelengthGradientBackend.cpp",
         "src/gpu/gpuWirelengthGradientBackend.h",
         "src/gpu/kokkosUtil.h",
@@ -126,6 +124,7 @@ cc_library(
         #":gpl_impl",  # Needed, but causes cyclic dependencies.
         "//openroad/odb/src/db",
         "//openroad/utl",
+        "//openroad/utl:kokkos_runtime",
         "@boost.random",
         "@boost.unordered",
         "@kokkos",
@@ -154,7 +153,6 @@ cc_library(
         "src/gpu/deviceState.h",
         "src/gpu/gpuDensityGradientBackend.h",
         "src/gpu/gpuHpwlBackend.h",
-        "src/gpu/gpuRuntime.h",
         "src/gpu/gpuWirelengthGradientBackend.h",
         "src/gpu/nesterovDeviceContext.h",
         "src/gpu/regionDensityField.h",
@@ -199,6 +197,7 @@ cc_library(
         "//openroad/rsz",
         "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "//openroad/utl:kokkos_runtime",
         "//third-party/core-math",
         "@abseil-cpp//absl/container:inlined_vector",
         "@boost.polygon",
@@ -251,7 +250,6 @@ cc_library(
             # nesterovBase.cpp) under #ifdef ENABLE_GPU.
             "src/gpu/gpuDensityGradientBackend.h",
             "src/gpu/gpuHpwlBackend.h",
-            "src/gpu/gpuRuntime.h",
             "src/gpu/gpuWirelengthGradientBackend.h",
         ],
         "//conditions:default": [
@@ -313,6 +311,7 @@ cc_library(
         "//openroad/rsz",
         "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "//openroad/utl:kokkos_runtime",
         "//third-party/core-math",
         "@abseil-cpp//absl/container:inlined_vector",
         "@boost.polygon",

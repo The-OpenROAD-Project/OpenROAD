@@ -13,14 +13,13 @@
 #include "densityOp.h"
 #include "deviceState.h"
 #include "deviceState_kokkos.h"
-#include "gpuRuntime.h"
-#include "kokkosRuntime.h"
 #include "nesterovBase.h"
 #include "nesterovDeviceState.h"
 #include "nesterovOp.h"
 #include "poissonSolver.h"
 #include "regionDensityField.h"
 #include "regionDensityField_kokkos.h"
+#include "utl/KokkosRuntime.h"
 
 namespace gpl {
 
@@ -77,7 +76,7 @@ NesterovDeviceContext::NesterovDeviceContext(
     const BinGrid& bg)
     : kokkos_(new KokkosNesterovState(), &deleteKokkosNesterovState)
 {
-  ensureKokkosInitialized();
+  utl::ensureKokkosInitialized();
 
   num_cells_ = static_cast<int>(nb_gcells.size());
   scratch_x_.resize(num_cells_);
