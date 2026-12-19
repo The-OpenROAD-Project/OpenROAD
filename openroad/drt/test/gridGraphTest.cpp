@@ -3,6 +3,7 @@
 
 #include <map>
 #include <memory>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -25,6 +26,7 @@
 #include "gtest/gtest.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "rp/FlexRP.h"
 
 namespace drt {
 
@@ -140,6 +142,8 @@ class InterLayerCutSpacingTest : public Fixture
     for (frLayerNum l = 0; l <= tech->getTopLayerNum(); ++l) {
       tech->getLayer(l)->getInterLayerCutSpacingConstraintRef(false).assign(
           tech->getTopLayerNum() + 1, nullptr);
+      tech->getLayer(l)->getInterLayerCutSpacingConstraintRef(true).assign(
+          tech->getTopLayerNum() + 1, nullptr);
     }
     addInterLayerCutSpacing(7, 5, 200);
     addInterLayerCutSpacing(5, 3, 200);
@@ -183,6 +187,53 @@ class InterLayerCutSpacingTest : public Fixture
 
   void initWorker(FlexDRWorker& worker) { worker.init(design.get()); }
 };
+
+namespace {
+
+class DirectionalMinimumCutTest
+    : public InterLayerCutSpacingTest,
+      public ::testing::WithParamInterface<
+          std::tuple<frMinimumcutConnectionEnum, bool>>
+{
+};
+
+TEST_P(DirectionalMinimumCutTest, ChecksBothViaOrders)
+{
+  auto* tech = design->getTech();
+  const auto [connection, per_class] = GetParam();
+  const bool from_below = connection == frMinimumcutConnectionEnum::FROMBELOW;
+  makeMinimumCut(4, 80, 80, 400, connection);
+  auto* rule = tech->getLayer(4)->getMinimumcutConstraints().front();
+  rule->setNumCuts(2);
+  if (per_class) {
+    const frLayerNum cut_layer = from_below ? 3 : 5;
+    makeCutClass(cut_layer, "VA", 100, 100);
+    rule->setCutClass(tech->getLayer(cut_layer), 0, tech->getVias());
+  }
+
+  FlexRP prep(design.get(), logger.get(), router_cfg.get());
+  prep.main();
+
+  // The 100-wide pads are 300 apart, within the 400 minimum-cut distance.
+  constexpr int m2_index = 1;
+  constexpr bool down = true;
+  constexpr bool up = false;
+  EXPECT_TRUE(tech->isVia2ViaForbiddenLen(m2_index, down, up, true, 400));
+  EXPECT_TRUE(tech->isVia2ViaForbiddenLen(m2_index, up, down, true, 400));
+  const bool other_side = from_below ? up : down;
+  EXPECT_FALSE(
+      tech->isVia2ViaForbiddenLen(m2_index, other_side, other_side, true, 400));
+  EXPECT_FALSE(tech->isVia2ViaForbiddenLen(m2_index, down, up, true, 600));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    MinimumCut,
+    DirectionalMinimumCutTest,
+    testing::Combine(testing::Values(frMinimumcutConnectionEnum::FROMBELOW,
+                                     frMinimumcutConnectionEnum::FROMABOVE),
+                     testing::Bool()));
+
+}  // namespace
 
 TEST_F(InterLayerCutSpacingTest,
        TopRoutingLayerTrimGuardsUpperCutAndKeepsLowerCost)

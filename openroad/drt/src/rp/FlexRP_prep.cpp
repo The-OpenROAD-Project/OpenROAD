@@ -1288,21 +1288,8 @@ void FlexRP::prep_via2viaForbiddenLen_minimumCut(
     // check via2cut to via1metal
     // no length OR metal1 shape satisfies --> check via2
     if ((!con->hasLength() || (con->hasLength() && length1 > con->getLength()))
-        && width1 > con->getWidth()) {
-      bool checkVia2 = false;
-      if (!con->hasConnection()) {
-        checkVia2 = true;
-      } else if (con->getConnection() == frMinimumcutConnectionEnum::FROMABOVE
-                 && isVia2Above) {
-        checkVia2 = true;
-      } else if (con->getConnection() == frMinimumcutConnectionEnum::FROMBELOW
-                 && !isVia2Above) {
-        checkVia2 = true;
-      }
-
-      if (!checkVia2) {
-        continue;
-      }
+        && width1 > con->getWidth() && con->appliesFrom(isVia2Above)
+        && con->isViolatedBy(viaDef2)) {
       if (isH) {
         minReqDist
             = std::max(minReqDist,
@@ -1321,21 +1308,8 @@ void FlexRP::prep_via2viaForbiddenLen_minimumCut(
     minReqDist = INT_MIN;
     // check via1cut to via2metal
     if ((!con->hasLength() || (con->hasLength() && length2 > con->getLength()))
-        && width2 > con->getWidth()) {
-      bool checkVia1 = false;
-      if (!con->hasConnection()) {
-        checkVia1 = true;
-      } else if (con->getConnection() == frMinimumcutConnectionEnum::FROMABOVE
-                 && isVia1Above) {
-        checkVia1 = true;
-      } else if (con->getConnection() == frMinimumcutConnectionEnum::FROMBELOW
-                 && !isVia1Above) {
-        checkVia1 = true;
-      }
-
-      if (!checkVia1) {
-        continue;
-      }
+        && width2 > con->getWidth() && con->appliesFrom(isVia1Above)
+        && con->isViolatedBy(viaDef1)) {
       if (isH) {
         minReqDist
             = std::max(minReqDist,
