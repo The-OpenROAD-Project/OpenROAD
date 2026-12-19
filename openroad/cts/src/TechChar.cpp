@@ -544,7 +544,8 @@ void TechChar::initCharacterization()
   for (const std::string& master_name : masterVector) {
     odb::dbMaster* buf = db_->findMaster(master_name.c_str());
     sta::Cell* masterCell = db_network_->dbToSta(buf);
-    sta::LibertyCell* libertyCell = db_network_->libertyCell(masterCell);
+    sta::LibertyCell* libertyCell
+        = sceneLibertyCell(db_network_->libertyCell(masterCell));
     sta::LibertyPort *input, *output;
     libertyCell->bufferPorts(input, output);
     // collect slews and caps from NLDM table axis from all buffers in list
@@ -632,7 +633,8 @@ void TechChar::initCharacterization()
   float maxCap = 0.0;
   if (options_->getMaxCharSlew() == 0 || options_->getMaxCharCap() == 0) {
     sta::Cell* masterCell = db_network_->dbToSta(charBuf_);
-    sta::LibertyCell* libertyCell = db_network_->libertyCell(masterCell);
+    sta::LibertyCell* libertyCell
+        = sceneLibertyCell(db_network_->libertyCell(masterCell));
     bool maxSlewExist = false;
     bool maxCapExist = false;
 
@@ -663,13 +665,12 @@ void TechChar::initCharacterization()
         logger_->error(
             CTS, 108, "No max capacitance found for cell {}.", bufMasterName);
       }
-      options_->setMaxCharSlew(maxSlew);
-      options_->setMaxCharCap(maxCap);
     }
   } else {
     maxSlew = options_->getMaxCharSlew();
     maxCap = options_->getMaxCharCap();
   }
+  charMaxSlew_ = maxSlew;
 
   if (!axisSlews.empty()) {
     axisSlews.push_back(maxSlew);
@@ -1025,7 +1026,8 @@ std::string TechChar::initCharBuffer(const std::vector<std::string>& buffers)
     bool maxCapExist = false;
     odb::dbMaster* buf = db_->findMaster(master_name.c_str());
     sta::Cell* masterCell = db_network_->dbToSta(buf);
-    sta::LibertyCell* libertyCell = db_network_->libertyCell(masterCell);
+    sta::LibertyCell* libertyCell
+        = sceneLibertyCell(db_network_->libertyCell(masterCell));
     sta::LibertyPort *input, *output;
     libertyCell->bufferPorts(input, output);
     output->capacitanceLimit(sta::MinMax::max(), maxCap, maxCapExist);
@@ -1056,7 +1058,8 @@ void TechChar::initSinkBufferInputCap()
   odb::dbMaster* sinkMaster
       = db_->findMaster(options_->getSinkBuffer().c_str());
   sta::Cell* sinkCell = db_network_->dbToSta(sinkMaster);
-  sta::LibertyCell* libertySinkCell = db_network_->libertyCell(sinkCell);
+  sta::LibertyCell* libertySinkCell
+      = sceneLibertyCell(db_network_->libertyCell(sinkCell));
   if (!libertySinkCell) {
     logger_->error(
         CTS, 76, "No Liberty cell found for {}.", options_->getSinkBuffer());
@@ -1070,7 +1073,8 @@ float TechChar::getMaxCapLimit(const std::string& buf)
 {
   odb::dbMaster* master = db_->findMaster(buf.c_str());
   sta::Cell* masterCell = db_network_->dbToSta(master);
-  sta::LibertyCell* libCell = db_network_->libertyCell(masterCell);
+  sta::LibertyCell* libCell
+      = sceneLibertyCell(db_network_->libertyCell(masterCell));
   sta::LibertyPort *in, *out;
   libCell->bufferPorts(in, out);
   float maxCap = 0.0;
@@ -1089,7 +1093,8 @@ float TechChar::getDrvrResistance(const std::string& buf)
   if (!masterCell) {
     return 0.0f;
   }
-  sta::LibertyCell* libCell = db_network_->libertyCell(masterCell);
+  sta::LibertyCell* libCell
+      = sceneLibertyCell(db_network_->libertyCell(masterCell));
   if (!libCell) {
     return 0.0f;
   }
@@ -1108,7 +1113,8 @@ float TechChar::getinternalDelay(const std::string& buf)
   if (!masterCell) {
     return 0.0f;
   }
-  sta::LibertyCell* libCell = db_network_->libertyCell(masterCell);
+  sta::LibertyCell* libCell
+      = sceneLibertyCell(db_network_->libertyCell(masterCell));
   if (!libCell) {
     return 0.0f;
   }
@@ -1389,6 +1395,20 @@ TechChar::SolutionData TechChar::createPattern(odb::dbBlock* topoBlock,
   return topology;
 }
 
+sta::LibertyCell* TechChar::sceneLibertyCell(sta::LibertyCell* lib_cell) const
+{
+  if (lib_cell == nullptr) {
+    return nullptr;
+  }
+  if (const sta::Scene* cmd_scene = openSta_->cmdScene()) {
+    if (sta::LibertyCell* scene_cell
+        = lib_cell->sceneCell(cmd_scene, sta::MinMax::max())) {
+      return scene_cell;
+    }
+  }
+  return lib_cell;
+}
+
 void TechChar::createStaInstance(odb::dbBlock* block)
 {
   // Creates a new OpenSTA instance that is used only for the
@@ -1406,9 +1426,14 @@ void TechChar::createStaInstance(odb::dbBlock* block)
   for (const sta::Scene* scene : openSta_->scenes()) {
     openStaChar_->makeScene(scene->name(), "default", {}, {}, "", "");
   }
-  // makeScene leaves the last scene as the command scene; characterize
-  // with the first one as before.
-  openStaChar_->setCmdScene(openStaChar_->scenes().front());
+  sta::Scene* char_scene = nullptr;
+  if (const sta::Scene* cmd_scene = openSta_->cmdScene()) {
+    char_scene = openStaChar_->findScene(cmd_scene->name());
+  }
+  if (char_scene == nullptr) {
+    char_scene = openStaChar_->scenes().front();
+  }
+  openStaChar_->setCmdScene(char_scene);
 
   // Gets the corner and other analysis attributes from the new instance.
   charCorner_ = openStaChar_->cmdScene();
@@ -1516,8 +1541,8 @@ TechChar::ResultData TechChar::computeTopologyResults(
     // For buffered solutions, add the cap of the input of the first buffer
     // with the capacitance of the left-most net.
     float length = std::stod(solution.topologyDescriptor[0]);
-    sta::LibertyCell* firstInstLiberty = db_network_->libertyCell(
-        db_network_->dbToSta(solution.instVector[0]));
+    sta::LibertyCell* firstInstLiberty = sceneLibertyCell(
+        db_network_->libertyCell(db_network_->dbToSta(solution.instVector[0])));
     sta::LibertyPort* firstPinLiberty
         = firstInstLiberty->findLibertyPort(charBufIn_->getName().c_str());
     float firstPinCap = firstPinLiberty->capacitance();
@@ -1806,7 +1831,7 @@ std::vector<TechChar::ResultData> TechChar::characterizationPostProcess()
 
   std::vector<ResultData> convertedSolutions;
   for (ResultData solution : selectedSolutions) {
-    if (solution.pinSlew <= options_->getMaxCharSlew()) {
+    if (solution.pinSlew <= charMaxSlew_) {
       ResultData convertedResult;
       // Processing and normalizing of output slew.
       convertedResult.pinSlew = normalizeCharResults(
