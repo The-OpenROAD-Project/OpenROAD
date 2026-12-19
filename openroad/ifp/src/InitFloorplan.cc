@@ -82,18 +82,31 @@ void validateCoreSpacing(odb::dbBlock* block,
       "core_space_right (um) ", block->dbuToMicrons(core_space_right), 35);
 }
 
-// Returns the {bottom, top} power rail nets of a master, if it has any.
-std::optional<std::pair<odb::dbSigType, odb::dbSigType>> inferMasterRails(
-    odb::dbMaster* master)
+struct MasterRails
 {
-  int min_y = std::numeric_limits<int>::max();
-  int max_y = std::numeric_limits<int>::min();
   std::optional<odb::dbSigType> bot;
   std::optional<odb::dbSigType> top;
+};
+
+// Returns the {bottom, top} power rail nets of a master from routing PG shapes
+// touching its placement boundary edges.
+MasterRails inferMasterRails(odb::dbMaster* master)
+{
+  odb::Rect bbox;
+  master->getPlacementBoundary(bbox);
+  const int y_bot = bbox.yMin();
+  const int y_top = bbox.yMax();
+
+  bool top_vdd = false;
+  bool top_vss = false;
+  bool bot_vdd = false;
+  bool bot_vss = false;
 
   for (odb::dbMTerm* mterm : master->getMTerms()) {
     const odb::dbSigType st = mterm->getSigType();
-    if (st != odb::dbSigType::POWER && st != odb::dbSigType::GROUND) {
+    const bool is_pwr = (st == odb::dbSigType::POWER);
+    const bool is_gnd = (st == odb::dbSigType::GROUND);
+    if (!is_pwr && !is_gnd) {
       continue;
     }
 
@@ -104,23 +117,33 @@ std::optional<std::pair<odb::dbSigType, odb::dbSigType>> inferMasterRails(
             || layer->getType() != odb::dbTechLayerType::ROUTING) {
           continue;
         }
-        const int y = box->getBox().yCenter();
-        if (y < min_y) {
-          min_y = y;
-          bot = st;
+        const odb::Rect rect = box->getBox();
+        if (rect.yMin() <= y_top && rect.yMax() >= y_top) {
+          if (is_pwr) {
+            top_vdd = true;
+          } else {
+            top_vss = true;
+          }
         }
-        if (y > max_y) {
-          max_y = y;
-          top = st;
+        if (rect.yMin() <= y_bot && rect.yMax() >= y_bot) {
+          if (is_pwr) {
+            bot_vdd = true;
+          } else {
+            bot_vss = true;
+          }
         }
       }
     }
   }
 
-  if (!bot.has_value() || !top.has_value()) {
-    return std::nullopt;
+  MasterRails rails;
+  if (bot_vdd != bot_vss) {
+    rails.bot = bot_vdd ? odb::dbSigType::POWER : odb::dbSigType::GROUND;
   }
-  return std::pair{*bot, *top};
+  if (top_vdd != top_vss) {
+    rails.top = top_vdd ? odb::dbSigType::POWER : odb::dbSigType::GROUND;
+  }
+  return rails;
 }
 }  // namespace
 
@@ -764,7 +787,7 @@ odb::PtrSet<odb::dbSite> InitFloorplan::findPowerOffsetSites(
     const SitesByName& sites_by_name,
     const odb::PtrSet<odb::dbSite>& flipped_sites) const
 {
-  odb::PtrMap<dbSite, std::pair<odb::dbSigType, odb::dbSigType>> site_rails;
+  odb::PtrMap<dbSite, MasterRails> site_rails;
   odb::PtrSet<dbSite> warned_sites;
   for (dbLib* lib : block_->getDb()->getLibs()) {
     for (dbMaster* master : lib->getMasters()) {
@@ -778,19 +801,41 @@ odb::PtrSet<odb::dbSite> InitFloorplan::findPowerOffsetSites(
           || master->getHeight() != site->getHeight()) {
         continue;
       }
-      const auto rails = inferMasterRails(master);
-      if (!rails.has_value()) {
+      const MasterRails rails = inferMasterRails(master);
+      if (!rails.bot.has_value() && !rails.top.has_value()) {
         continue;
       }
-      auto [it, inserted] = site_rails.emplace(site, *rails);
-      if (!inserted && it->second != *rails && !warned_sites.contains(site)) {
-        warned_sites.insert(site);
-        logger_->warn(IFP,
-                      67,
-                      "CORE masters on site {} disagree on power rails "
-                      "(using bottom {}).",
-                      site->getName(),
-                      it->second.first.getString());
+      auto [it, inserted] = site_rails.emplace(site, rails);
+      if (!inserted) {
+        MasterRails& acc = it->second;
+        const bool bot_conflict = acc.bot.has_value() && rails.bot.has_value()
+                                  && *acc.bot != *rails.bot;
+        const bool top_conflict = acc.top.has_value() && rails.top.has_value()
+                                  && *acc.top != *rails.top;
+        if (bot_conflict || top_conflict) {
+          if (!warned_sites.contains(site)) {
+            warned_sites.insert(site);
+            const char* edge = bot_conflict ? "bottom" : "top";
+            const std::optional<odb::dbSigType> kept
+                = bot_conflict ? acc.bot : acc.top;
+            if (kept.has_value()) {
+              logger_->warn(IFP,
+                            67,
+                            "CORE masters on site {} disagree on power rails "
+                            "(using {} {}).",
+                            site->getName(),
+                            edge,
+                            kept->getString());
+            }
+          }
+        } else {
+          if (!acc.bot.has_value() && rails.bot.has_value()) {
+            acc.bot = rails.bot;
+          }
+          if (!acc.top.has_value() && rails.top.has_value()) {
+            acc.top = rails.top;
+          }
+        }
       }
     }
   }
@@ -800,15 +845,16 @@ odb::PtrSet<odb::dbSite> InitFloorplan::findPowerOffsetSites(
   if (base_it == site_rails.end()) {
     return offset_sites;
   }
+  const auto& [base_bot, base_top] = base_it->second;
+  if (!base_bot.has_value() || !base_top.has_value()
+      || *base_bot == *base_top) {
+    return offset_sites;
+  }
 
   // With -flip_sites, row 0 is FS and the master's top rail sits at
-  // core.yMin(), i.e. the opposite net of its bottom rail.
-  odb::dbSigType ref_row0_bot = base_it->second.first;
-  if (flipped_sites.contains(base_site)) {
-    ref_row0_bot = (ref_row0_bot == odb::dbSigType::POWER)
-                       ? odb::dbSigType::GROUND
-                       : odb::dbSigType::POWER;
-  }
+  // core.yMin().
+  const odb::dbSigType ref_row0_bot
+      = flipped_sites.contains(base_site) ? *base_top : *base_bot;
   const uint32_t ref_height = base_site->getHeight();
 
   for (const auto& [name, site] : sites_by_name) {
@@ -821,8 +867,8 @@ odb::PtrSet<odb::dbSite> InitFloorplan::findPowerOffsetSites(
     if (it == site_rails.end()) {
       continue;
     }
-    const auto [bot, top] = it->second;
-    if (bot != top) {
+    const auto& [bot, top] = it->second;
+    if (bot.has_value() && top.has_value() && *bot != *top) {
       // Edges 2k rows apart must carry the same net on an alternating grid;
       // such a site cannot be aligned by an offset.
       logger_->warn(IFP,
@@ -833,7 +879,8 @@ odb::PtrSet<odb::dbSite> InitFloorplan::findPowerOffsetSites(
                     base_site->getName());
       continue;
     }
-    if (bot != ref_row0_bot) {
+    const std::optional<odb::dbSigType> site_rail = bot ? bot : top;
+    if (site_rail.has_value() && *site_rail != ref_row0_bot) {
       offset_sites.insert(site);
       logger_->info(IFP,
                     66,

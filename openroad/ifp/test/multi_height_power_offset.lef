@@ -8,6 +8,24 @@ SITE DoubleExtSite
   SIZE 0.19 BY 2.8 ;
 END DoubleExtSite
 
+SITE DoubleNoBotSite
+  SYMMETRY X Y ;
+  CLASS CORE ;
+  SIZE 0.19 BY 2.8 ;
+END DoubleNoBotSite
+
+SITE DoubleTopVddOnlySite
+  SYMMETRY X Y ;
+  CLASS CORE ;
+  SIZE 0.19 BY 2.8 ;
+END DoubleTopVddOnlySite
+
+SITE DoubleConflictSite
+  SYMMETRY X Y ;
+  CLASS CORE ;
+  SIZE 0.19 BY 2.8 ;
+END DoubleConflictSite
+
 MACRO DBL_VDD_BOTH
   CLASS CORE ;
   ORIGIN 0 0 ;
@@ -63,5 +81,134 @@ MACRO DBL_ON_BASE_SITE
     END
   END VSS
 END DBL_ON_BASE_SITE
+
+# Partial-rail 2H cell paired with DBL_VDD_BOTH on DoubleExtSite; must merge
+# without IFP-0067 disagreement.
+MACRO DBL_EXT_PARTIAL
+  CLASS CORE ;
+  ORIGIN 0 0 ;
+  SIZE 0.76 BY 2.8 ;
+  SYMMETRY X Y ;
+  SITE DoubleExtSite ;
+  PIN VDD
+    DIRECTION INOUT ;
+    USE POWER ;
+    SHAPE ABUTMENT ;
+    PORT
+      LAYER metal1 ;
+        RECT 0 2.715 0.76 2.885 ;
+    END
+  END VDD
+  PIN VSS
+    DIRECTION INOUT ;
+    USE GROUND ;
+    SHAPE ABUTMENT ;
+    PORT
+      LAYER metal1 ;
+        RECT 0 1.315 0.76 1.485 ;
+    END
+  END VSS
+END DBL_EXT_PARTIAL
+
+# 2H cell with top VDD, middle VSS, and no bottom rail pin.
+MACRO DBL_TOP_VDD_MID_VSS
+  CLASS CORE ;
+  ORIGIN 0 0 ;
+  SIZE 0.76 BY 2.8 ;
+  SYMMETRY X Y ;
+  SITE DoubleNoBotSite ;
+  PIN VDD
+    DIRECTION INOUT ;
+    USE POWER ;
+    SHAPE ABUTMENT ;
+    PORT
+      LAYER metal1 ;
+        RECT 0 2.715 0.76 2.885 ;
+    END
+  END VDD
+  PIN VSS
+    DIRECTION INOUT ;
+    USE GROUND ;
+    SHAPE ABUTMENT ;
+    PORT
+      LAYER metal1 ;
+        RECT 0 1.315 0.76 1.485 ;
+    END
+  END VSS
+END DBL_TOP_VDD_MID_VSS
+
+# Single-supply 2H cell with only a top VDD pin.
+MACRO DBL_VDD_ONLY
+  CLASS CORE ;
+  ORIGIN 0 0 ;
+  SIZE 0.76 BY 2.8 ;
+  SYMMETRY X Y ;
+  SITE DoubleTopVddOnlySite ;
+  PIN VDD
+    DIRECTION INOUT ;
+    USE POWER ;
+    SHAPE ABUTMENT ;
+    PORT
+      LAYER metal1 ;
+        RECT 0 2.715 0.76 2.885 ;
+    END
+  END VDD
+END DBL_VDD_ONLY
+
+# Single-supply 1H cell on the base site; must not corrupt base_site or
+# trigger IFP-0067.
+MACRO SINGLE_VDD_ONLY
+  CLASS CORE ;
+  ORIGIN 0 0 ;
+  SIZE 0.57 BY 1.4 ;
+  SYMMETRY X Y ;
+  SITE FreePDK45_38x28_10R_NP_162NW_34O ;
+  PIN VDD
+    DIRECTION INOUT ;
+    USE POWER ;
+    SHAPE ABUTMENT ;
+    PORT
+      LAYER metal1 ;
+        RECT 0 1.315 0.57 1.485 ;
+    END
+  END VDD
+END SINGLE_VDD_ONLY
+
+# Conflicting 2H masters (top-VDD only vs VSS-both): must emit IFP-0067
+# without merging the conflicting bottom rail into a bogus IFP-0068.
+MACRO DBL_CONFLICT_TOP_VDD
+  CLASS CORE ;
+  ORIGIN 0 0 ;
+  SIZE 0.76 BY 2.8 ;
+  SYMMETRY X Y ;
+  SITE DoubleConflictSite ;
+  PIN VDD
+    DIRECTION INOUT ;
+    USE POWER ;
+    SHAPE ABUTMENT ;
+    PORT
+      LAYER metal1 ;
+        RECT 0 2.715 0.76 2.885 ;
+    END
+  END VDD
+END DBL_CONFLICT_TOP_VDD
+
+MACRO DBL_CONFLICT_VSS_BOTH
+  CLASS CORE ;
+  ORIGIN 0 0 ;
+  SIZE 0.76 BY 2.8 ;
+  SYMMETRY X Y ;
+  SITE DoubleConflictSite ;
+  PIN VSS
+    DIRECTION INOUT ;
+    USE GROUND ;
+    SHAPE ABUTMENT ;
+    PORT
+      LAYER metal1 ;
+        RECT 0 -0.085 0.76 0.085 ;
+        RECT 0 2.715 0.76 2.885 ;
+    END
+  END VSS
+END DBL_CONFLICT_VSS_BOTH
 
 END LIBRARY

@@ -7,7 +7,7 @@ link_design top
 initialize_floorplan -die_area "0 0 20 14" \
   -core_area "0 0 20 14" \
   -site FreePDK45_38x28_10R_NP_162NW_34O \
-  -additional_sites DoubleExtSite
+  -additional_sites {DoubleExtSite DoubleNoBotSite DoubleTopVddOnlySite DoubleConflictSite}
 
 set def_file [make_result_file multi_height_power_offset.def]
 write_def $def_file
