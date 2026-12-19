@@ -277,6 +277,95 @@ TEST_F(LefInRounding, ThreeVertexLefPolygonsPreserved)
   EXPECT_EQ(mixed_mpin->getBBox(), Rect(0, 0, 2100, 500));
 }
 
+TEST_F(LefInRounding, ThreeVertexPinGetAvgXY)
+{
+  const std::string path = testing::TempDir() + "/three_vertex_pin.lef";
+  std::ofstream lef(path);
+  lef << "VERSION 5.8 ;\n"
+      << "UNITS\n  DATABASE MICRONS 1000 ;\nEND UNITS\n"
+      << "LAYER met1\n  TYPE ROUTING ;\n  DIRECTION HORIZONTAL ;\n"
+      << "  PITCH 0.28 ;\n  WIDTH 0.14 ;\nEND met1\n"
+      << "MACRO tri_pin\n"
+      << "  CLASS BLOCK ;\n"
+      << "  SIZE 10 BY 10 ;\n"
+      << "  PIN P1\n"
+      << "    DIRECTION INPUT ;\n"
+      << "    USE SIGNAL ;\n"
+      << "    PORT\n"
+      << "      LAYER met1 ;\n"
+      << "        POLYGON 2 8 8 2 2 2 ;\n"
+      << "    END\n"
+      << "  END P1\n"
+      << "END tri_pin\n"
+      << "END LIBRARY\n";
+  lef.close();
+
+  lefin reader(db_.get(), &logger_, /*ignore_non_routing_layers=*/false);
+  dbLib* lib = reader.createTechAndLib("tech", "lib", path.c_str());
+  ASSERT_NE(lib, nullptr);
+
+  dbMaster* master = lib->findMaster("tri_pin");
+  ASSERT_NE(master, nullptr);
+  dbChip* chip = dbChip::create(db_.get(), lib->getTech());
+  ASSERT_NE(chip, nullptr);
+  dbBlock* block = dbBlock::create(chip, "top");
+  ASSERT_NE(block, nullptr);
+  dbInst* inst = dbInst::create(block, master, "u0");
+  ASSERT_NE(inst, nullptr);
+  inst->setLocation(10000, 20000);
+  inst->setPlacementStatus(dbPlacementStatus::PLACED);
+
+  dbITerm* iterm = inst->findITerm("P1");
+  ASSERT_NE(iterm, nullptr);
+  EXPECT_EQ(iterm->getBBox(), Rect(12000, 22000, 18000, 28000));
+  int x = 0;
+  int y = 0;
+  EXPECT_TRUE(iterm->getAvgXY(&x, &y));
+  EXPECT_EQ(x, 15000);
+  EXPECT_EQ(y, 25000);
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+
+  inst->setOrient(dbOrientType::MY);
+  inst->setLocation(10000, 20000);
+  EXPECT_TRUE(iterm->getAvgXY(&x, &y));
+  EXPECT_EQ(x, iterm->getBBox().xCenter());
+  EXPECT_EQ(y, iterm->getBBox().yCenter());
+
+  // Mixed rectilinear (decomposed) and 3-vertex (undecomposed) pin polygons:
+  // decomposed rect center is (500, 500), triangle bbox center is (3000, 3000).
+  dbTechLayer* met1 = lib->getTech()->findLayer("met1");
+  dbMaster* mixed = dbMaster::create(lib, "mixed_pin");
+  ASSERT_NE(mixed, nullptr);
+  mixed->setWidth(4000);
+  mixed->setHeight(4000);
+  dbMTerm* pm = dbMTerm::create(mixed, "PM", dbIoType::INPUT);
+  ASSERT_NE(pm, nullptr);
+  dbMPin* mpin = dbMPin::create(pm);
+  ASSERT_NE(mpin, nullptr);
+  ASSERT_NE(
+      dbPolygon::create(
+          mpin,
+          met1,
+          {Point(0, 0), Point(1000, 0), Point(1000, 1000), Point(0, 1000)}),
+      nullptr);
+  ASSERT_NE(dbPolygon::create(
+                mpin,
+                met1,
+                {Point(2000, 2000), Point(4000, 2000), Point(2000, 4000)}),
+            nullptr);
+  mixed->setFrozen();
+
+  dbInst* mixed_inst = dbInst::create(block, mixed, "u1");
+  ASSERT_NE(mixed_inst, nullptr);
+  mixed_inst->setLocation(0, 0);
+  mixed_inst->setPlacementStatus(dbPlacementStatus::PLACED);
+  dbITerm* mixed_iterm = mixed_inst->findITerm("PM");
+  ASSERT_NE(mixed_iterm, nullptr);
+  EXPECT_TRUE(mixed_iterm->getAvgXY(&x, &y));
+  EXPECT_EQ(x, 1750);
+  EXPECT_EQ(y, 1750);
+}
+
 class LefInComment : public tst::DbFixture
 {
 };

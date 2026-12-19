@@ -593,17 +593,22 @@ IRNetwork::generatePolygonsFromITerms(std::vector<TerminalNode*>& terminals,
     // layer matters here, so skip the polygon/transform work.
     bool has_front_pin = false;
     bool has_back_pin = false;
+    const auto record_pin_side = [&](odb::dbTechLayer* layer) {
+      if (layer == nullptr) {
+        return;
+      }
+      if (layer->isBackside()) {
+        has_back_pin = true;
+      } else {
+        has_front_pin = true;
+      }
+    };
     for (auto* mpin : iterm->getMTerm()->getMPins()) {
-      for (auto* geom : mpin->getGeometry()) {
-        odb::dbTechLayer* layer = geom->getTechLayer();
-        if (layer == nullptr) {
-          continue;
-        }
-        if (layer->isBackside()) {
-          has_back_pin = true;
-        } else {
-          has_front_pin = true;
-        }
+      for (auto* geom : mpin->getGeometry(false)) {
+        record_pin_side(geom->getTechLayer());
+      }
+      for (auto* poly : mpin->getPolygonGeometry()) {
+        record_pin_side(poly->getTechLayer());
       }
     }
 
@@ -617,8 +622,11 @@ IRNetwork::generatePolygonsFromITerms(std::vector<TerminalNode*>& terminals,
     const bool primary_is_back = base_layer == back_base;
     const bool is_bridge = inst->getMaster()->isBacksideBridge();
 
-    int x, y;
-    iterm->getAvgXY(&x, &y);
+    int x = 0;
+    int y = 0;
+    if (!iterm->getAvgXY(&x, &y)) {
+      continue;
+    }
     auto base_node
         = std::make_unique<ITermNode>(iterm, odb::Point(x, y), base_layer);
 
