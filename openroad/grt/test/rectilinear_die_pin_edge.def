@@ -1,0 +1,26 @@
+VERSION 5.8 ;
+DIVIDERCHAR "/" ;
+BUSBITCHARS "[]" ;
+DESIGN rectilinear_die_pin_edge ;
+UNITS DISTANCE MICRONS 2000 ;
+DIEAREA ( 0 0 ) ( 200000 0 ) ( 200000 60000 ) ( 60000 60000 ) ( 60000 200000 ) ( 0 200000 ) ;
+COMPONENTS 2 ;
+- buf1 BUF_X1 + PLACED ( 20000 160000 ) N ;
+- buf2 BUF_X1 + PLACED ( 160000 20000 ) N ;
+END COMPONENTS
+# in1 lies on the die's inner east edge and in2 on its inner north edge.
+PINS 2 ;
+- in1 + NET net1 + DIRECTION INPUT + USE SIGNAL
+  + LAYER metal2 ( -70 -500 ) ( 70 500 )
+  + LAYER metal3 ( -500 -70 ) ( 500 70 )
+  + PLACED ( 59500 160000 ) N ;
+- in2 + NET net2 + DIRECTION INPUT + USE SIGNAL
+  + LAYER metal2 ( -70 -500 ) ( 70 500 )
+  + LAYER metal3 ( -500 -70 ) ( 500 70 )
+  + PLACED ( 160000 59500 ) N ;
+END PINS
+NETS 2 ;
+- net1 ( PIN in1 ) ( buf1 A ) + USE SIGNAL ;
+- net2 ( PIN in2 ) ( buf2 A ) + USE SIGNAL ;
+END NETS
+END DESIGN
