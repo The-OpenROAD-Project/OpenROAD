@@ -31,7 +31,9 @@ def _fake_broken(path):
     )
 
 def _fake_dir(path, realpath, children):
-    def _readdir():
+    def _readdir(watch = "auto"):
+        if watch != "no":
+            fail("expected readdir(watch = \"no\"), got watch = %r" % watch)
         return children
 
     return struct(
@@ -222,8 +224,8 @@ def _ancestor_root_cycle_test_impl(ctx):
     env = unittest.begin(ctx)
     rctx, symlinks = _fake_rctx()
 
-    def _must_not_readdir():
-        fail("should not descend into ancestor '/'")
+    def _must_not_readdir(watch = "auto"):
+        fail("should not descend into ancestor '/' (watch = %r)" % watch)
 
     slash = struct(
         basename = "root_link",

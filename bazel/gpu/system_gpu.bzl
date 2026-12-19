@@ -149,7 +149,7 @@ def symlink_dir_without_cycles(rctx, src_dir, dest):
             node = nodes[idx]
             ancestors = node["ancestors"]
             entries = node["entries"]
-            for entry in node["src"].readdir():
+            for entry in node["src"].readdir(watch = "no"):
                 if entry.is_dir:
                     entry_real = str(entry.realpath)
                     if _is_cyclic_dir(entry_real, ancestors):
