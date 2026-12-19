@@ -6,6 +6,8 @@
 #include <qchar.h>
 #include <qstackedbarseries.h>
 
+#include <QChart>
+#include <QChartView>
 #include <QComboBox>
 #include <QDockWidget>
 #include <QLabel>
