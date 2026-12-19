@@ -490,9 +490,11 @@ cc_test(
     data = [":test_resources"],
     deps = [
         "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
         "//openroad/grt",
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
+        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "//openroad/utl",
         "@googletest//:gtest",

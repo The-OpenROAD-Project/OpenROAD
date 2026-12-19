@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "grt/GlobalRouter.h"
 #include "grt/Rudy.h"
@@ -24,6 +25,9 @@
 #include "odb/dbTypes.h"
 #include "odb/defin.h"
 #include "odb/geom.h"
+#include "sta/NetworkClass.hh"
+#include "sta/SdcClass.hh"
+#include "sta/Units.hh"
 #include "tst/IntegratedFixture.h"
 #include "utl/Logger.h"
 
@@ -671,6 +675,116 @@ TEST_F(GlobalRouterTest, GlobalRouteVerboseLogsCpuTime)
   }
 }
 
+TEST_F(GlobalRouterTest, CugrIncrementalRefreshesCriticalityOncePerRound)
+{
+  odb::dbBTerm* clk_bterm = block_->findBTerm("clk");
+  ASSERT_NE(clk_bterm, nullptr);
+  auto set_clock_period = [&](const double period_user) {
+    sta::PinSet pins(db_network_);
+    pins.insert(db_network_->dbToSta(clk_bterm));
+    const double period = sta_->units()->timeUnit()->userToSta(period_user);
+    sta::FloatSeq waveform;
+    waveform.push_back(0.0);
+    waveform.push_back(period / 2.0);
+    sta_->makeClock(
+        "core_clock", pins, false, period, waveform, "", sta_->cmdMode());
+  };
+  set_clock_period(0.45);
+
+  grt_.setUseCUGR(true);
+  grt_.setAllowCongestion(true);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(4);
+  grt_.addLayerAdjustment(2, 0.85f);
+  grt_.addLayerAdjustment(3, 0.85f);
+  grt_.addLayerAdjustment(4, 0.85f);
+  logger_.setDebugLevel(utl::GRT, "cugr_crit", 1);
+  logger_.setDebugLevel(utl::GRT, "verify_view", 1);
+  logger_.setDebugLevel(utl::GRT, "verify_demand", 1);
+
+  struct PassCounts
+  {
+    int full_crit = 0;
+    int incr_crit = 0;
+    int view_checks = 0;
+    double last_worst_slack = 0.0;
+  };
+  auto capture_pass = [&](const auto& fn, const char* label) {
+    logger_.redirectStringBegin();
+    EXPECT_NO_THROW(fn()) << label;
+    const std::string log = logger_.redirectStringEnd();
+    PassCounts counts;
+    std::istringstream stream(log);
+    std::string line;
+    while (std::getline(stream, line)) {
+      if (line.find("[DEBUG GRT-cugr_crit]") != std::string::npos) {
+        if (line.find("incremental=true") != std::string::npos) {
+          ++counts.incr_crit;
+        } else if (line.find("incremental=false") != std::string::npos) {
+          ++counts.full_crit;
+        }
+        const size_t pos = line.find("worst_slack=");
+        if (pos != std::string::npos) {
+          counts.last_worst_slack = std::stod(line.substr(pos + 12));
+        }
+      } else if (line.find("[DEBUG GRT-verify_view]") != std::string::npos) {
+        EXPECT_NE(line.find("0 view cells differ from a full extraction "
+                            "(max drift 0)."),
+                  std::string::npos)
+            << line;
+        ++counts.view_checks;
+      } else if (line.find("[DEBUG GRT-verify_demand]") != std::string::npos) {
+        EXPECT_NE(line.find("max_diff=0 mismatched_edges=0 "
+                            "max_residual_base=0 leaked_edges=0"),
+                  std::string::npos)
+            << line;
+      }
+    }
+    return counts;
+  };
+
+  const PassCounts full = capture_pass(
+      [&] { grt_.globalRoute(/*save_guides=*/true); }, "full route");
+  EXPECT_GE(full.full_crit, 2);
+  EXPECT_EQ(full.incr_crit, 0);
+  EXPECT_GT(full.view_checks, 0);
+
+  auto move_placed_insts = [&](const int dx, const int dy) {
+    int moved = 0;
+    for (odb::dbInst* inst : block_->getInsts()) {
+      if (inst->getPlacementStatus() == odb::dbPlacementStatus::PLACED) {
+        int x = 0;
+        int y = 0;
+        inst->getLocation(x, y);
+        inst->setLocation(x + dx, y + dy);
+        if (++moved == 12) {
+          break;
+        }
+      }
+    }
+    return moved;
+  };
+
+  grt_.startIncremental();
+  ASSERT_GT(move_placed_insts(8000, 6000), 0);
+  const PassCounts round1 = capture_pass(
+      [&] { grt_.endIncremental(/*save_guides=*/true); }, "incr round 1");
+  EXPECT_EQ(round1.full_crit, 0);
+  EXPECT_EQ(round1.incr_crit, 1);
+  EXPECT_GT(round1.view_checks, 0);
+
+  // Tightening the clock between rounds must still refresh slacks on entry.
+  set_clock_period(0.2);
+  grt_.startIncremental();
+  ASSERT_GT(move_placed_insts(-4000, -3000), 0);
+  const PassCounts round2 = capture_pass(
+      [&] { grt_.endIncremental(/*save_guides=*/true); }, "incr round 2");
+  EXPECT_EQ(round2.full_crit, 0);
+  EXPECT_EQ(round2.incr_crit, 1);
+  EXPECT_GT(round2.view_checks, 0);
+  EXPECT_LT(round2.last_worst_slack, round1.last_worst_slack);
+}
+
 class RegionAdjustmentCase : public tst::IntegratedFixture
 {
  public:
@@ -859,6 +973,130 @@ TEST(RegionAdjustmentTest, EdgeTilesFollowLayerDirectionAndRespectCap)
   const int mid_cap = layered->freeCap("metal2", 3, 3);
   EXPECT_EQ(layered->freeCap("metal2", 2, 3), mid_cap);
   EXPECT_EQ(layered->freeCap("metal2", 4, 3), mid_cap);
+}
+
+TEST_F(GlobalRouterTest, CugrPersistentWireCostViewMatchesFullExtraction)
+{
+  grt_.setUseCUGR(true);
+  grt_.setAllowCongestion(true);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(4);
+  grt_.addLayerAdjustment(2, 0.85f);
+  grt_.addLayerAdjustment(3, 0.85f);
+  grt_.addLayerAdjustment(4, 0.85f);
+  logger_.setDebugLevel(utl::GRT, "verify_view", 1);
+  logger_.setDebugLevel(utl::GRT, "wire_cost_view", 1);
+
+  struct ViewStats
+  {
+    int rebuilds = 0;
+    int refreshes = 0;
+    int view_checks = 0;
+    int demand_checks = 0;
+  };
+  auto capture_pass = [&](const auto& fn, const char* label) {
+    logger_.redirectStringBegin();
+    EXPECT_NO_THROW(fn()) << label;
+    const std::string log = logger_.redirectStringEnd();
+    ViewStats stats;
+    std::istringstream stream(log);
+    std::string line;
+    while (std::getline(stream, line)) {
+      if (line.find("[DEBUG GRT-wire_cost_view] rebuilt view for multiplier ")
+          != std::string::npos) {
+        ++stats.rebuilds;
+      } else if (line.find("[DEBUG GRT-wire_cost_view] refreshed ")
+                 != std::string::npos) {
+        ++stats.refreshes;
+      } else if (line.find("[DEBUG GRT-verify_view]") != std::string::npos) {
+        EXPECT_NE(line.find("0 view cells differ from a full extraction "
+                            "(max drift 0)."),
+                  std::string::npos)
+            << label << ": " << line;
+        ++stats.view_checks;
+      } else if (line.find("[DEBUG GRT-verify_demand]") != std::string::npos) {
+        EXPECT_NE(line.find("max_diff=0 mismatched_edges=0 "
+                            "max_residual_base=0 leaked_edges=0"),
+                  std::string::npos)
+            << label << ": " << line;
+        ++stats.demand_checks;
+      }
+    }
+    return stats;
+  };
+
+  const ViewStats full = capture_pass(
+      [&] { grt_.globalRoute(/*save_guides=*/true); }, "full route");
+  EXPECT_EQ(full.rebuilds, 6);
+  EXPECT_GT(full.refreshes, 0);
+  EXPECT_GT(full.view_checks, 0);
+
+  auto move_placed_insts = [&](const int dx, const int dy) {
+    int moved = 0;
+    for (odb::dbInst* inst : block_->getInsts()) {
+      if (inst->getPlacementStatus() == odb::dbPlacementStatus::PLACED) {
+        int x = 0;
+        int y = 0;
+        inst->getLocation(x, y);
+        inst->setLocation(x + dx, y + dy);
+        if (++moved == 12) {
+          break;
+        }
+      }
+    }
+    return moved;
+  };
+
+  // Round 1 keeps the persistent view from full routing without rebuilding.
+  grt_.startIncremental();
+  ASSERT_GT(move_placed_insts(8000, 6000), 0);
+  const ViewStats round1 = capture_pass(
+      [&] { grt_.endIncremental(/*save_guides=*/true); }, "incr round 1");
+  EXPECT_EQ(round1.rebuilds, 0);
+  EXPECT_GT(round1.refreshes, 0);
+  EXPECT_GT(round1.view_checks, 0);
+
+  // Round 2 adds and moves nets while reusing the same persistent view.
+  grt_.startIncremental();
+  std::vector<odb::dbNet*> extra_nets;
+  for (int i = 0; i < 3; ++i) {
+    const int offset = i * 4000;
+    odb::dbNet* net = makeTwoPinNet("extra_wcv_" + std::to_string(i),
+                                    odb::Point(10000 + offset, 10000),
+                                    odb::Point(60000 - offset, 60000));
+    ASSERT_NE(net, nullptr);
+    extra_nets.push_back(net);
+  }
+  ASSERT_GT(move_placed_insts(-4000, 3000), 0);
+  const ViewStats round2 = capture_pass(
+      [&] { grt_.endIncremental(/*save_guides=*/true); }, "incr round 2");
+  EXPECT_EQ(round2.rebuilds, 0);
+  EXPECT_GT(round2.refreshes, 0);
+  EXPECT_GT(round2.view_checks, 0);
+
+  // Round 3 deletes nets and runs verify_demand (which calls restoreDemand()).
+  logger_.setDebugLevel(utl::GRT, "verify_demand", 1);
+  grt_.startIncremental();
+  for (odb::dbNet* net : extra_nets) {
+    odb::dbNet::destroy(net);
+  }
+  ASSERT_GT(move_placed_insts(-4000, -9000), 0);
+  const ViewStats round3 = capture_pass(
+      [&] { grt_.endIncremental(/*save_guides=*/true); }, "incr round 3");
+  EXPECT_EQ(round3.rebuilds, 0);
+  EXPECT_GT(round3.view_checks, 0);
+  EXPECT_GT(round3.demand_checks, 0);
+
+  // Round 4 must rebuild after restoreDemand() invalidated the cache.
+  logger_.setDebugLevel(utl::GRT, "verify_demand", 0);
+  grt_.startIncremental();
+  ASSERT_GT(move_placed_insts(6000, 4000), 0);
+  const ViewStats round4 = capture_pass(
+      [&] { grt_.endIncremental(/*save_guides=*/true); }, "incr round 4");
+  EXPECT_GE(round4.rebuilds, 1);
+  EXPECT_LE(round4.rebuilds, 6);
+  EXPECT_GT(round4.refreshes, 0);
+  EXPECT_GT(round4.view_checks, 0);
 }
 
 }  // namespace
