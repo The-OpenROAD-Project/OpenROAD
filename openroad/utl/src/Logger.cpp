@@ -51,13 +51,9 @@ Logger::Logger(const char* log_filename, const char* metrics_filename)
 
   metrics_policies_ = MetricsPolicy::makeDefaultPolicies();
 
-  for (auto& counters : message_counters_) {
-    for (auto& counter : counters) {
-      counter = 0;
-    }
-  }
-
-  for (auto& levels : message_levels_) {
+  // Value-initialized: every counter is 0 and no message is suppressed.
+  message_tables_ = std::make_unique<MessageTables>();
+  for (auto& levels : message_tables_->levels) {
     for (auto& level : levels) {
       level.store(spdlog::level::off, std::memory_order_relaxed);
     }
@@ -69,6 +65,9 @@ Logger::Logger(const char* log_filename, const char* metrics_filename)
 Logger::~Logger()
 {
   finalizeMetrics();
+  // The metrics server thread logs through this logger, so stop it before
+  // any member is destroyed.
+  prometheus_metrics_.reset();
 }
 
 void Logger::addMetricsSink(const char* metrics_filename)
@@ -189,13 +188,13 @@ void Logger::addWarningMetrics()
   int warning_type_cnt = 0;
   for (int i = 0; i < ToolId::SIZE; ++i) {
     for (int j = 0; j <= max_message_id; ++j) {
-      if (message_counters_[i][j] > 0
-          && message_levels_[i][j] == spdlog::level::warn) {
+      const int count = message_tables_->counters[i][j];
+      if (count > 0 && message_tables_->levels[i][j] == spdlog::level::warn) {
         warning_type_cnt++;
         log_metric(
             // NOLINTNEXTLINE(misc-include-cleaner)
             fmt::format("flow__warnings__count:{}-{:04}", tool_names_[i], j),
-            std::to_string(message_counters_[i][j]));
+            std::to_string(count));
       }
     }
   }
@@ -223,14 +222,23 @@ void Logger::finalizeMetrics()
   flushMetrics();
 }
 
-void Logger::suppressMessage(ToolId tool, int id)
+void Logger::suppressMessage(const ToolId tool, const int id)
 {
-  message_counters_[tool][id] = max_message_print + 1;
+  checkMessageId(id);
+  message_tables_->suppressed[tool][id] = true;
 }
 
-void Logger::unsuppressMessage(ToolId tool, int id)
+void Logger::unsuppressMessage(const ToolId tool, const int id)
 {
-  message_counters_[tool][id] = 0;
+  checkMessageId(id);
+  message_tables_->suppressed[tool][id] = false;
+}
+
+void Logger::checkMessageId(const int id)
+{
+  if (id < 0 || id > max_message_id) {
+    this->error(UTL, 206, "Message ID {} is outside 0-{}.", id, max_message_id);
+  }
 }
 
 void Logger::redirectFileBegin(const std::string& filename)

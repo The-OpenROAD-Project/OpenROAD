@@ -155,14 +155,13 @@
 	"DRT::max_fanout_slack": "100.0",
 	"DRT::max_capacitance_slack": "81.90498258385462",
 	"DRT::clock_period": "310.000000",
-	"flow__warnings__count": 21,
+	"flow__warnings__count": 11,
 	"flow__errors__count": 0,
 	"flow__warnings__count:GPL-0302": 2,
 	"flow__warnings__count:GRT-0246": 1,
 	"flow__warnings__count:RCX-0514": 1,
 	"flow__warnings__count:RSZ-0062": 2,
 	"flow__warnings__count:STA-0441": 1,
-	"flow__warnings__count:STA-1212": 1001,
 	"flow__warnings__count:STA-2403": 4,
-	"flow__warnings__type_count": 7
+	"flow__warnings__type_count": 6
 }
