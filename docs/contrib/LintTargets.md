@@ -70,6 +70,7 @@ the two umbrella targets.
 | `//:tidy_py` | `sh_binary` | Runs `black` (auto-format) |
 | `//:fmt_cc_test` | `sh_test` | Runs `clang-format --dry-run --Werror` (formatting) |
 | `//:tidy_cc` | `sh_binary` | Runs `clang-format -i` (auto-format) |
+| `//:ok_files_test` | `sh_test` | Fails if any tracked `.ok` file contains `Differences found ` |
 
 ## Configuration
 
@@ -138,8 +139,11 @@ The Jenkins `bazel-ci` step runs every `//:lint_test` member as part of
 request check. The same step runs the Bazel documentation checks and
 `//:dup_id_test`.
 
-The ODB generator check in `github-actions-are-odb-files-generated.yml` runs
-`//openroad/odb/src/codeGenerator:gen`, which uses the same clang-format.
+The ODB generator check in `//openroad/odb/src/codeGenerator:odb_generated_test`
+imports `ODBGenerator` from `openroad/odb/src/codeGenerator/gen.py` and checks a
+temporary copy using the same pinned `clang-format` as
+`//openroad/odb/src/codeGenerator:gen` and
+`github-actions-are-odb-files-generated.yml`.
 
 C++ clang-tidy is provided via a separate Bazel aspect (`--config=lint`)
 rather than the `//:lint_test` umbrella. Aspects participate in Bazel's

@@ -101,6 +101,7 @@ exports_files(
         "fix_lint.sh",
         "git_ls_files.sh",
         "install.sh",
+        "ok_files_test.sh",
         "py_fmt_test.sh",
         "python_extension.lds",
         "py_tidy.sh",
