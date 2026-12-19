@@ -56,14 +56,6 @@ namespace drt {
 namespace gtl = boost::polygon;
 
 const int beginDebugIter = std::numeric_limits<int>::max();
-static frSquaredDistance pt2boxDistSquare(const odb::Point& pt,
-                                          const odb::Rect& box)
-
-{
-  frCoord dx = std::max({box.xMin() - pt.x(), pt.x() - box.xMax(), 0});
-  frCoord dy = std::max({box.yMin() - pt.y(), pt.y() - box.yMax(), 0});
-  return (frSquaredDistance) dx * dx + (frSquaredDistance) dy * dy;
-}
 
 // prlx = -dx, prly = -dy
 // dx > 0 : disjoint in x; dx = 0 : touching in x; dx < 0 : overlap in x
@@ -368,19 +360,26 @@ void FlexDRWorker::modMinSpacingCostPlanarHelper(const odb::Rect& box,
                    box.yMax() - width2 / 2);
     gridGraph_.getIdxBox(mPinLL, mPinUR, sBox);
   }
-  odb::Point pt, pt1, pt2, pt3, pt4;
   frSquaredDistance distSquare = 0;
   for (int i = mIdx1.x(); i <= mIdx2.x(); i++) {
+    const frCoord x = gridGraph_.xCoord(i);
+    const frCoord xLo = x - halfwidth2;
+    const frCoord xHi = x + halfwidth2;
+    const frCoord dxLo = std::max({box.xMin() - xLo, xLo - box.xMax(), 0});
+    const frCoord dxHi = std::max({box.xMin() - xHi, xHi - box.xMax(), 0});
+    const frCoord dx = std::min(dxLo, dxHi);
+    const frSquaredDistance dxSquare = static_cast<frSquaredDistance>(dx) * dx;
+    if (dxSquare >= bloatDistSquare) {
+      continue;
+    }
     for (int j = mIdx1.y(); j <= mIdx2.y(); j++) {
-      gridGraph_.getPoint(pt, i, j);
-      pt1 = {pt.x() + halfwidth2, pt.y() - halfwidth2};
-      pt2 = {pt.x() + halfwidth2, pt.y() + halfwidth2};
-      pt3 = {pt.x() - halfwidth2, pt.y() - halfwidth2};
-      pt4 = {pt.x() - halfwidth2, pt.y() + halfwidth2};
-      distSquare
-          = std::min(pt2boxDistSquare(pt1, box), pt2boxDistSquare(pt2, box));
-      distSquare = std::min(pt2boxDistSquare(pt3, box), distSquare);
-      distSquare = std::min(pt2boxDistSquare(pt4, box), distSquare);
+      const frCoord y = gridGraph_.yCoord(j);
+      const frCoord yLo = y - halfwidth2;
+      const frCoord yHi = y + halfwidth2;
+      const frCoord dyLo = std::max({box.yMin() - yLo, yLo - box.yMax(), 0});
+      const frCoord dyHi = std::max({box.yMin() - yHi, yHi - box.yMax(), 0});
+      const frCoord dy = std::min(dyLo, dyHi);
+      distSquare = dxSquare + static_cast<frSquaredDistance>(dy) * dy;
       if (distSquare < bloatDistSquare) {
         switch (type) {
           case subRouteShape:
@@ -599,8 +598,13 @@ void FlexDRWorker::modMinimumcutCostVia(const odb::Rect& box,
               box.yMax() + dist + (0 - viaBox.yMin()) - 1);
       gridGraph_.getNodeIdxBox(mIdx1, mIdx2, bx);
 
+      const frMIdx checkZ
+          = (type == resetFixedShape || type == setFixedShape) ? z : zIdx;
       for (int i = mIdx1.x(); i <= mIdx2.x(); i++) {
         for (int j = mIdx1.y(); j <= mIdx2.y(); j++) {
+          if (!gridGraph_.hasEdge(i, j, checkZ, frDirEnum::U)) {
+            continue;
+          }
           gridGraph_.getPoint(pt, i, j);
           odb::dbTransform xform(pt);
           tmpBx = viaBox;
@@ -805,8 +809,14 @@ void FlexDRWorker::modMinSpacingCostViaHelper(const odb::Rect& box,
   frCoord dx, dy;
   frVia sVia;
   frMIdx zIdx = isUpperVia ? z : z - 1;
+  bool has_cached_req = false;
+  frCoord cached_prl = 0;
+  frCoord cached_reqDist = 0;
   for (int i = mIdx1.x(); i <= mIdx2.x(); i++) {
     for (int j = mIdx1.y(); j <= mIdx2.y(); j++) {
+      if (!gridGraph_.hasEdge(i, j, zIdx, frDirEnum::U)) {
+        continue;
+      }
       gridGraph_.getPoint(pt, i, j);
       odb::dbTransform xform(pt);
       tmpBx = viaBox;
@@ -840,11 +850,14 @@ void FlexDRWorker::modMinSpacingCostViaHelper(const odb::Rect& box,
           }
         }
       }
-      bool use_min_spacing
-          = isBlockage && router_cfg_->USEMINSPACING_OBS && !isFatVia;
-      frCoord reqDist = getTech()->getLayer(lNum)->getMinSpacingValue(
-          width1, width2, prl, use_min_spacing);
-      reqDist = std::max(reqDist, minSpacing);
+      if (!has_cached_req || prl != cached_prl) {
+        cached_reqDist = std::max(getTech()->getLayer(lNum)->getMinSpacingValue(
+                                      width1, width2, prl, use_min_spacing),
+                                  minSpacing);
+        cached_prl = prl;
+        has_cached_req = true;
+      }
+      frCoord reqDist = cached_reqDist;
       if (distSquare < (frSquaredDistance) reqDist * reqDist) {
         switch (type) {
           case subRouteShape:
@@ -958,6 +971,9 @@ void FlexDRWorker::modEolSpacingCost_helper(const odb::Rect& testbox,
           default:;
         }
       } else if (eolType == 1) {
+        if (!gridGraph_.hasEdge(i, j, z - 1, frDirEnum::U)) {
+          continue;
+        }
         frMIdx idx = gridGraph_.getIdx(i, j, z - 1);
         if (gridGraph_.isSVia(idx)) {
           gridGraph_.getPoint(pt, i, j);
@@ -985,6 +1001,9 @@ void FlexDRWorker::modEolSpacingCost_helper(const odb::Rect& testbox,
           default:;
         }
       } else if (eolType == 2) {
+        if (!gridGraph_.hasEdge(i, j, z, frDirEnum::U)) {
+          continue;
+        }
         frMIdx idx = gridGraph_.getIdx(i, j, z);
         if (gridGraph_.isSVia(idx)) {
           gridGraph_.getPoint(pt, i, j);
@@ -1235,13 +1254,14 @@ void FlexDRWorker::modAdjCutSpacingCost_fixedObj(const frDesign* design,
   bool hasViol;
   for (int i = mIdx1.x(); i <= mIdx2.x(); i++) {
     for (int j = mIdx1.y(); j <= mIdx2.y(); j++) {
-      if (i == avoidI && j == avoidJ) {
+      if ((i == avoidI && j == avoidJ)
+          || !gridGraph_.hasEdge(i, j, z, frDirEnum::U)) {
         continue;
       }
+      gridGraph_.getPoint(pt, i, j);
+      odb::dbTransform xform(pt);
       for (auto& uFig : via.getViaDef()->getCutFigs()) {
         auto obj = static_cast<frRect*>(uFig.get());
-        gridGraph_.getPoint(pt, i, j);
-        odb::dbTransform xform(pt);
         odb::Rect tmpBx = obj->getBBox();
         xform.apply(tmpBx);
         tmpBxCenter = {(tmpBx.xMin() + tmpBx.xMax()) / 2,
@@ -1430,10 +1450,13 @@ void FlexDRWorker::modInterLayerCutSpacingCost(const odb::Rect& box,
   bool hasViol = false;
   for (int i = mIdx1.x(); i <= mIdx2.x(); i++) {
     for (int j = mIdx1.y(); j <= mIdx2.y(); j++) {
+      if (!gridGraph_.hasEdge(i, j, z2, frDirEnum::U)) {
+        continue;
+      }
+      gridGraph_.getPoint(pt, i, j);
+      odb::dbTransform xform(pt);
       for (auto& uFig : via.getViaDef()->getCutFigs()) {
         auto obj = static_cast<frRect*>(uFig.get());
-        gridGraph_.getPoint(pt, i, j);
-        odb::dbTransform xform(pt);
         odb::Rect tmpBx = obj->getBBox();
         xform.apply(tmpBx);
         tmpBxCenter = {(tmpBx.xMin() + tmpBx.xMax()) / 2,

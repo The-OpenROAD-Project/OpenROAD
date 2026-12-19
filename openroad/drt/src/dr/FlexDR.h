@@ -1204,5 +1204,6 @@ class FlexDRWorker
   void serialize(Archive& ar, unsigned int version);
   friend class boost::serialization::access;
   friend class InterLayerCutSpacingTest;
+  friend class MazeSpacingCostTest;
 };
 }  // namespace drt
