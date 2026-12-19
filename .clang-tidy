@@ -37,6 +37,7 @@ Checks: >
   -bugprone-branch-clone,
   -bugprone-easily-swappable-parameters,
   -bugprone-exception-escape,
+  -bugprone-implicit-widening-of-multiplication-result,
   -bugprone-macro-parentheses,
   -bugprone-move-forwarding-reference,
   -bugprone-narrowing-conversions,
@@ -68,7 +69,7 @@ CheckOptions:
     value:           '.*/QtCore/.*;.*/QtGui/.*;.*/QtWidgets/.*;.*/spdlog/fmt/bundled/.*;boost/.*;.*/tclDecls\.h;.*/bits/.*;.*/Kokkos_[^/]*\.hpp'
   - key:             bugprone-signed-bitwise.IgnorePositiveIntegerLiterals
     value:           true
-  
+
 # All modules but sta
 # Exclude build as there is too much noise from swig generated code
 HeaderFilterRegex: "(?!build/.*)/(ant|cgt|cts|cut|dbSta|dft|dpl|drc|drt|dst|est|exa|fin|fsv|gpl|grt|gui|ifp|mpl|odb|ord|pad|par|pdn|pex|ppl|psm|rcx|ram|rmp|rsz|stt|syn|tap|tst|upf|utl|web|wmk)/.*"
