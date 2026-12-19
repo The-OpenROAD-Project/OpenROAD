@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "boost/unordered/unordered_flat_set.hpp"
 #include "db/obj/frBlockObject.h"
 #include "frBaseTypes.h"
 #include "odb/geom.h"
@@ -33,6 +34,8 @@ class frRegionQuery
  public:
   template <typename T>
   using Objects = std::vector<rq_box_value_t<T*>>;
+
+  using NetPtrSet = boost::unordered::unordered_flat_set<const frNet*>;
 
   frRegionQuery(frDesign* design,
                 utl::Logger* logger,
@@ -77,6 +80,10 @@ class frRegionQuery
                   std::vector<frBlockObject*>& result) const;
   void queryDRObj(const odb::Rect& box,
                   std::vector<frBlockObject*>& result) const;
+  void queryDRObjFiltered(const odb::Rect& box,
+                          const NetPtrSet& nets,
+                          std::vector<frBlockObject*>& result) const;
+  frCoord getEndRemovePad() const;
   void queryMarker(const odb::Rect& box,
                    frLayerNum layerNum,
                    std::vector<frMarker*>& result) const;

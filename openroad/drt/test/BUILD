@@ -194,6 +194,7 @@ test_suite(
 cc_test(
     name = "gc_unittest",
     srcs = [
+        "drEndBatchTest.cpp",
         "fixture.cpp",
         "fixture.h",
         "gcTest.cpp",
