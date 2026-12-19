@@ -343,7 +343,13 @@ bool IRSolver::checkOpen()
 
     node->setVisited(true);
 
-    for (const auto* conn : connections_map.at(node)) {
+    // a shape with nothing else on it has a node without connections
+    const auto find_connections = connections_map.find(node);
+    if (find_connections == connections_map.end()) {
+      continue;
+    }
+
+    for (const auto* conn : find_connections->second) {
       Node* next = conn->getOtherNode(node);
       if (next->isVisited()) {
         // already been here, so we do not need to add it to the queue

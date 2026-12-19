@@ -1,0 +1,12 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: isolated_strap
+[INFO ODB-0131]     Created 1 components and 4 component-terminals.
+[INFO ODB-0132]     Created 2 special nets and 1 connections.
+[WARNING PSM-0038] Unconnected shape on net VDD at (0.000um, 2.715um) - (0.040um, 2.885um), layer: metal1.
+[WARNING PSM-0038] Unconnected shape on net VDD at (0.040um, 2.375um) - (0.110um, 2.885um), layer: metal1.
+[WARNING PSM-0038] Unconnected shape on net VDD at (0.110um, 2.715um) - (3.800um, 2.885um), layer: metal1.
+[WARNING PSM-0039] Unconnected instance u1/VDD at location (0.133um, 2.715um).
+[ERROR PSM-0069] Check connectivity failed on VDD.
+PSM-0069
+[INFO PSM-0040] All shapes on net VSS are connected.
+1
