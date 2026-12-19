@@ -12,6 +12,7 @@ python_wrap_cc(name = "python_foo", srcs=["exception.i"],...)
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load(
     "//bazel:swig_common.bzl",
+    "get_local_includes",
     "get_transitive_includes",
     "get_transitive_options",
     "get_transitive_srcs",
@@ -65,12 +66,6 @@ def _python_wrap_cc_impl(ctx):
     py_outfile_name = ctx.attr.module + ".py"
     py_output_file = ctx.actions.declare_file(py_outfile_name)
 
-    include_root_directory = ""
-    if ctx.label.workspace_root:
-        include_root_directory = ctx.label.workspace_root + "/"
-    if ctx.label.package:
-        include_root_directory += ctx.label.package + "/"
-
     src_inputs = get_transitive_srcs(
         PythonSwigInfo,
         ctx.files.srcs + ctx.files.root_swig_src,
@@ -78,7 +73,7 @@ def _python_wrap_cc_impl(ctx):
     )
     includes_paths = get_transitive_includes(
         PythonSwigInfo,
-        ["{}{}".format(include_root_directory, include) for include in ctx.attr.swig_includes],
+        get_local_includes(ctx),
         ctx.attr.deps,
     )
     swig_options = get_transitive_options(PythonSwigInfo, ctx.attr.swig_options, ctx.attr.deps)

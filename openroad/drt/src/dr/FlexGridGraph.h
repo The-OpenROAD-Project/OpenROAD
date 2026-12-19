@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <bitset>
 #include <cstdint>
 #include <cstring>
@@ -13,6 +14,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -87,6 +89,12 @@ class FlexGridGraph
     return nodes_[getIdx(x, y, z)].hasSpecialVia;
   }
   bool isSVia(frMIdx idx) const { return nodes_[idx].hasSpecialVia; }
+  // True when a via edge leaves the node upward: via costs are read only at
+  // such nodes.
+  bool hasUpEdge(frMIdx idx) const
+  {
+    return (nodes_[idx].adjEdgeMask & kEdgeU) != 0;
+  }
   // unsafe access, no check
   bool hasGridCostE(frMIdx x, frMIdx y, frMIdx z) const
   {
@@ -245,22 +253,12 @@ class FlexGridGraph
   int getLayerCount() { return zCoords_.size(); }
   bool hasEdge(frMIdx x, frMIdx y, frMIdx z, frDirEnum dir) const
   {
-    correct(x, y, z, dir);
-    if (isValid(x, y, z)) {
-      const Node& node = nodes_[getIdx(x, y, z)];
-      switch (dir) {
-        case frDirEnum::E:
-          return node.hasEastEdge;
-        case frDirEnum::N:
-          return node.hasNorthEdge;
-        case frDirEnum::U:
-          return node.hasUpEdge;
-        default:
-          return false;
-      }
-    } else {
+    if (dir == frDirEnum::UNKNOWN || !isValid(x, y, z)) {
       return false;
     }
+    return (nodes_[getIdx(x, y, z)].adjEdgeMask
+            & (uint8_t{1} << (static_cast<int>(dir) - 1)))
+           != 0;
   }
   bool hasGridCost(frMIdx x, frMIdx y, frMIdx z, frDirEnum dir) const
   {
@@ -469,19 +467,27 @@ class FlexGridGraph
       sol = false;
     } else {
       correct(x, y, z, dir);
-      if (isValid(x, y, z, dir)) {
+      if (isValid(x, y, z, dir) && marking_lines_) {
+        markLineStored(x, y, z);
+        reverse(x, y, z, dir);
+        markLineStored(x, y, z);
+        sol = true;
+      } else if (isValid(x, y, z, dir)) {
         Node& node = nodes_[getIdx(x, y, z)];
         switch (dir) {
           case frDirEnum::E:
-            node.hasEastEdge = true;
+            node.adjEdgeMask |= kEdgeE;
+            nodes_[getIdx(x + 1, y, z)].adjEdgeMask |= kEdgeW;
             sol = true;
             break;
           case frDirEnum::N:
-            node.hasNorthEdge = true;
+            node.adjEdgeMask |= kEdgeN;
+            nodes_[getIdx(x, y + 1, z)].adjEdgeMask |= kEdgeS;
             sol = true;
             break;
           case frDirEnum::U:
-            node.hasUpEdge = true;
+            node.adjEdgeMask |= kEdgeU;
+            nodes_[getIdx(x, y, z + 1)].adjEdgeMask |= kEdgeD;
             sol = true;
             break;
           default:;
@@ -500,15 +506,18 @@ class FlexGridGraph
       Node& node = nodes_[getIdx(x, y, z)];
       switch (dir) {
         case frDirEnum::E:
-          node.hasEastEdge = false;
+          node.adjEdgeMask &= ~kEdgeE;
+          nodes_[getIdx(x + 1, y, z)].adjEdgeMask &= ~kEdgeW;
           sol = true;
           break;
         case frDirEnum::N:
-          node.hasNorthEdge = false;
+          node.adjEdgeMask &= ~kEdgeN;
+          nodes_[getIdx(x, y + 1, z)].adjEdgeMask &= ~kEdgeS;
           sol = true;
           break;
         case frDirEnum::U:
-          node.hasUpEdge = false;
+          node.adjEdgeMask &= ~kEdgeU;
+          nodes_[getIdx(x, y, z + 1)].adjEdgeMask &= ~kEdgeD;
           sol = true;
           break;
         default:;
@@ -792,17 +801,25 @@ class FlexGridGraph
   }
 
   // unsafe access, no idx check
-  void setSrc(frMIdx x, frMIdx y, frMIdx z) { srcs_[getIdx(x, y, z)] = true; }
-  void setSrc(const FlexMazeIdx& mi)
+  void setSrc(frMIdx x, frMIdx y, frMIdx z)
   {
-    srcs_[getIdx(mi.x(), mi.y(), mi.z())] = true;
+    const frMIdx idx = getIdx(x, y, z);
+    if (!nodes_[idx].isSrc) {
+      nodes_[idx].isSrc = 1;
+      dirtySrcs_.push_back(idx);
+    }
   }
+  void setSrc(const FlexMazeIdx& mi) { setSrc(mi.x(), mi.y(), mi.z()); }
   // unsafe access, no idx check
-  void setDst(frMIdx x, frMIdx y, frMIdx z) { dsts_[getIdx(x, y, z)] = true; }
-  void setDst(const FlexMazeIdx& mi)
+  void setDst(frMIdx x, frMIdx y, frMIdx z)
   {
-    dsts_[getIdx(mi.x(), mi.y(), mi.z())] = true;
+    const frMIdx idx = getIdx(x, y, z);
+    if (!nodes_[idx].isDst) {
+      nodes_[idx].isDst = 1;
+      dirtyDsts_.push_back(idx);
+    }
   }
+  void setDst(const FlexMazeIdx& mi) { setDst(mi.x(), mi.y(), mi.z()); }
   // unsafe access
   void setSVia(frMIdx x, frMIdx y, frMIdx z)
   {
@@ -856,33 +873,42 @@ class FlexGridGraph
   }
   void setGridCostE(frMIdx x, frMIdx y, frMIdx z)
   {
+    if (marking_lines_) {
+      return;
+    }
     nodes_[getIdx(x, y, z)].hasGridCostEast = true;
   }
   void setGridCostN(frMIdx x, frMIdx y, frMIdx z)
   {
+    if (marking_lines_) {
+      return;
+    }
     nodes_[getIdx(x, y, z)].hasGridCostNorth = true;
   }
   void setGridCostU(frMIdx x, frMIdx y, frMIdx z)
   {
+    if (marking_lines_) {
+      return;
+    }
     nodes_[getIdx(x, y, z)].hasGridCostUp = true;
   }
   // unsafe access, no idx check
   void resetSrc(frMIdx x, frMIdx y, frMIdx z)
   {
-    srcs_[getIdx(x, y, z)] = false;
+    nodes_[getIdx(x, y, z)].isSrc = 0;
   }
   void resetSrc(const FlexMazeIdx& mi)
   {
-    srcs_[getIdx(mi.x(), mi.y(), mi.z())] = false;
+    nodes_[getIdx(mi.x(), mi.y(), mi.z())].isSrc = 0;
   }
   // unsafe access, no idx check
   void resetDst(frMIdx x, frMIdx y, frMIdx z)
   {
-    dsts_[getIdx(x, y, z)] = false;
+    nodes_[getIdx(x, y, z)].isDst = 0;
   }
   void resetDst(const FlexMazeIdx& mi)
   {
-    dsts_[getIdx(mi.x(), mi.y(), mi.z())] = false;
+    nodes_[getIdx(mi.x(), mi.y(), mi.z())].isDst = 0;
   }
   void resetGridCost(frMIdx x, frMIdx y, frMIdx z, frDirEnum dir)
   {
@@ -926,8 +952,7 @@ class FlexGridGraph
   bool hasGuide(frMIdx x, frMIdx y, frMIdx z, frDirEnum dir) const
   {
     reverse(x, y, z, dir);
-    auto idx = getIdx(x, y, z);
-    return guides_[idx];
+    return nodeHasGuide(nodes_[getIdx(x, y, z)]);
   }
   // must be safe access because idx1 and idx2 may be invalid
   void setGuide(frMIdx x1, frMIdx y1, frMIdx x2, frMIdx y2, frMIdx z)
@@ -935,19 +960,24 @@ class FlexGridGraph
     if (!clipToNodes(x1, y1, x2, y2)) {
       return;
     }
+    const uint8_t val = defaultGuide_ ? 0 : 1;
     switch (getZDir(z).getValue()) {
       case odb::dbTechLayerDir::HORIZONTAL:
         for (int i = y1; i <= y2; i++) {
-          auto idx1 = getIdx(x1, i, z);
-          auto idx2 = getIdx(x2, i, z);
-          std::fill(guides_.begin() + idx1, guides_.begin() + idx2 + 1, 1);
+          const frMIdx idx1 = getIdx(x1, i, z);
+          const frMIdx idx2 = getIdx(x2, i, z);
+          for (frMIdx idx = idx1; idx <= idx2; ++idx) {
+            nodes_[idx].guideDiffersFromDefault = val;
+          }
         }
         break;
       case odb::dbTechLayerDir::VERTICAL:
         for (int i = x1; i <= x2; i++) {
-          auto idx1 = getIdx(i, y1, z);
-          auto idx2 = getIdx(i, y2, z);
-          std::fill(guides_.begin() + idx1, guides_.begin() + idx2 + 1, 1);
+          const frMIdx idx1 = getIdx(i, y1, z);
+          const frMIdx idx2 = getIdx(i, y2, z);
+          for (frMIdx idx = idx1; idx <= idx2; ++idx) {
+            nodes_[idx].guideDiffersFromDefault = val;
+          }
         }
         break;
       case odb::dbTechLayerDir::NONE:
@@ -960,19 +990,24 @@ class FlexGridGraph
     if (!clipToNodes(x1, y1, x2, y2)) {
       return;
     }
+    const uint8_t val = defaultGuide_ ? 1 : 0;
     switch (getZDir(z).getValue()) {
       case odb::dbTechLayerDir::HORIZONTAL:
         for (int i = y1; i <= y2; i++) {
-          auto idx1 = getIdx(x1, i, z);
-          auto idx2 = getIdx(x2, i, z);
-          std::fill(guides_.begin() + idx1, guides_.begin() + idx2 + 1, 0);
+          const frMIdx idx1 = getIdx(x1, i, z);
+          const frMIdx idx2 = getIdx(x2, i, z);
+          for (frMIdx idx = idx1; idx <= idx2; ++idx) {
+            nodes_[idx].guideDiffersFromDefault = val;
+          }
         }
         break;
       case odb::dbTechLayerDir::VERTICAL:
         for (int i = x1; i <= x2; i++) {
-          auto idx1 = getIdx(i, y1, z);
-          auto idx2 = getIdx(i, y2, z);
-          std::fill(guides_.begin() + idx1, guides_.begin() + idx2 + 1, 0);
+          const frMIdx idx1 = getIdx(i, y1, z);
+          const frMIdx idx2 = getIdx(i, y2, z);
+          for (frMIdx idx = idx1; idx <= idx2; ++idx) {
+            nodes_[idx].guideDiffersFromDefault = val;
+          }
         }
         break;
       case odb::dbTechLayerDir::NONE:
@@ -1031,23 +1066,6 @@ class FlexGridGraph
                   bool route_with_jumpers) const;
   bool useNDRCosts(const FlexWavefrontGrid& p) const;
 
-  // The ordinary cost functions and their routing-watermark variants.  The
-  // ordinary ones are the router's original 32-bit arithmetic, untouched;
-  // the watermark ones accumulate in 64 bits and saturate, since an inflated
-  // wrong-way edge can exceed what a 32-bit path can hold.
-  template <bool kWatermark>
-  frCost getNextPathCostImpl(const FlexWavefrontGrid& currGrid,
-                             const frDirEnum& dir,
-                             bool route_with_jumpers) const;
-  template <bool kWatermark>
-  frCost getCostsImpl(frMIdx gridX,
-                      frMIdx gridY,
-                      frMIdx gridZ,
-                      frDirEnum dir,
-                      frLayer* layer,
-                      bool considerNDR,
-                      bool route_with_jumpers) const;
-
   frNonDefaultRule* getNDR() const { return ndr_; }
   const frBox3D* getDstTaperBox() const { return dstTaperBox_; }
   // functions
@@ -1090,14 +1108,17 @@ class FlexGridGraph
   {
     nodes_.clear();
     nodes_.shrink_to_fit();
-    prevDirs_.clear();
-    prevDirs_.shrink_to_fit();
-    srcs_.clear();
-    srcs_.shrink_to_fit();
-    dsts_.clear();
-    dsts_.shrink_to_fit();
-    guides_.clear();
-    guides_.shrink_to_fit();
+    line_base_.clear();
+    line_base_.shrink_to_fit();
+    line_start_.clear();
+    line_start_.shrink_to_fit();
+    dirtyPrevDirs_.clear();
+    dirtyPrevDirs_.shrink_to_fit();
+    dirtySrcs_.clear();
+    dirtySrcs_.shrink_to_fit();
+    dirtyDsts_.clear();
+    dirtyDsts_.shrink_to_fit();
+    defaultGuide_ = false;
     node_x_lo_ = 0;
     node_x_hi_ = -1;
     node_y_lo_ = 0;
@@ -1123,25 +1144,25 @@ class FlexGridGraph
     Node& n = nodes_[getIdx(x, y, z)];
     std::cout << "\nNode ( " << x << " " << y << " " << z << " ) (idx) / "
               << " ( " << xCoords_[x] << " " << yCoords_[y] << " ) (coords)\n";
-    std::cout << "hasEastEdge " << n.hasEastEdge << "\n";
-    std::cout << "hasNorthEdge " << n.hasNorthEdge << "\n";
-    std::cout << "hasUpEdge " << n.hasUpEdge << "\n";
-    std::cout << "isBlockedEast " << n.isBlockedEast << "\n";
-    std::cout << "isBlockedNorth " << n.isBlockedNorth << "\n";
-    std::cout << "isBlockedUp " << n.isBlockedUp << "\n";
-    std::cout << "hasSpecialVia " << n.hasSpecialVia << "\n";
-    std::cout << "overrideShapeCostVia " << n.overrideShapeCostVia << "\n";
-    std::cout << "hasGridCostEast " << n.hasGridCostEast << "\n";
-    std::cout << "hasGridCostNorth " << n.hasGridCostNorth << "\n";
-    std::cout << "hasGridCostUp " << n.hasGridCostUp << "\n";
-    std::cout << "routeShapeCostPlanar " << n.routeShapeCostPlanar << "\n";
-    std::cout << "routeShapeCostVia " << n.routeShapeCostVia << "\n";
-    std::cout << "markerCostPlanar " << n.markerCostPlanar << "\n";
-    std::cout << "markerCostVia " << n.markerCostVia << "\n";
-    std::cout << "fixedShapeCostVia " << n.fixedShapeCostVia << "\n";
-    std::cout << "fixedShapeCostPlanarHorz " << n.fixedShapeCostPlanarHorz
+    std::cout << "hasEastEdge " << ((n.adjEdgeMask & kEdgeE) != 0) << "\n";
+    std::cout << "hasNorthEdge " << ((n.adjEdgeMask & kEdgeN) != 0) << "\n";
+    std::cout << "hasUpEdge " << ((n.adjEdgeMask & kEdgeU) != 0) << "\n";
+    std::cout << "isBlockedEast " << +n.isBlockedEast << "\n";
+    std::cout << "isBlockedNorth " << +n.isBlockedNorth << "\n";
+    std::cout << "isBlockedUp " << +n.isBlockedUp << "\n";
+    std::cout << "hasSpecialVia " << +n.hasSpecialVia << "\n";
+    std::cout << "overrideShapeCostVia " << +n.overrideShapeCostVia << "\n";
+    std::cout << "hasGridCostEast " << +n.hasGridCostEast << "\n";
+    std::cout << "hasGridCostNorth " << +n.hasGridCostNorth << "\n";
+    std::cout << "hasGridCostUp " << +n.hasGridCostUp << "\n";
+    std::cout << "routeShapeCostPlanar " << +n.routeShapeCostPlanar << "\n";
+    std::cout << "routeShapeCostVia " << +n.routeShapeCostVia << "\n";
+    std::cout << "markerCostPlanar " << +n.markerCostPlanar << "\n";
+    std::cout << "markerCostVia " << +n.markerCostVia << "\n";
+    std::cout << "fixedShapeCostVia " << +n.fixedShapeCostVia << "\n";
+    std::cout << "fixedShapeCostPlanarHorz " << +n.fixedShapeCostPlanarHorz
               << "\n";
-    std::cout << "fixedShapeCostPlanarVert " << n.fixedShapeCostPlanarVert
+    std::cout << "fixedShapeCostPlanarVert " << +n.fixedShapeCostPlanarVert
               << "\n";
   }
 
@@ -1162,68 +1183,90 @@ class FlexGridGraph
 
 #ifdef DEBUG_DRT_UNDERFLOW
   static constexpr int cost_bits = 16;
+  using CostByte = uint16_t;
+  // Unstored lines share one spare line, which pools their cost counts, so
+  // the underflow checks need every line stored.
+  static constexpr bool kStoreAllLines = true;
 #else
   static constexpr int cost_bits = 8;
+  using CostByte = uint8_t;
+  static constexpr bool kStoreAllLines = false;
 #endif
+  static constexpr uint8_t kEdgeD = 1u << (static_cast<int>(frDirEnum::D) - 1);
+  static constexpr uint8_t kEdgeS = 1u << (static_cast<int>(frDirEnum::S) - 1);
+  static constexpr uint8_t kEdgeW = 1u << (static_cast<int>(frDirEnum::W) - 1);
+  static constexpr uint8_t kEdgeE = 1u << (static_cast<int>(frDirEnum::E) - 1);
+  static constexpr uint8_t kEdgeN = 1u << (static_cast<int>(frDirEnum::N) - 1);
+  static constexpr uint8_t kEdgeU = 1u << (static_cast<int>(frDirEnum::U) - 1);
 
   struct Node
   {
     Node() { std::memset(this, 0, sizeof(Node)); }
-    // Byte 0
-    frUInt4 hasEastEdge : 1;
-    frUInt4 hasNorthEdge : 1;
-    frUInt4 hasUpEdge : 1;
-    frUInt4 isBlockedEast : 1;
-    frUInt4 isBlockedNorth : 1;
-    frUInt4 isBlockedUp : 1;
-    frUInt4 unused1 : 1;
-    frUInt4 unused2 : 1;
-    // Byte 1
-    frUInt4 hasSpecialVia : 1;
-    frUInt4 overrideShapeCostVia : 1;
-    frUInt4 hasGridCostEast : 1;
-    frUInt4 hasGridCostNorth : 1;
-    frUInt4 hasGridCostUp : 1;
-    frUInt4 hasApCostEast : 1;
-    frUInt4 hasApCostNorth : 1;
-    frUInt4 hasApCostUp : 1;
-    // Byte 2
-    frUInt4 routeShapeCostPlanar : cost_bits;
-    // Byte 3
-    frUInt4 routeShapeCostVia : cost_bits;
-    // Byte4
-    frUInt4 markerCostPlanar : cost_bits;
-    // Byte5
-    frUInt4 markerCostVia : cost_bits;
-    // Byte6
-    frUInt4 fixedShapeCostVia : cost_bits;
-    // Byte7
-    frUInt4 fixedShapeCostPlanarHorz : cost_bits;
-    // Byte8
-    frUInt4 fixedShapeCostPlanarVert : cost_bits;
-    // Byte9
-    frUInt4 routeShapeCostPlanarNDR : cost_bits;
-    // Byte10
-    frUInt4 routeShapeCostViaNDR : cost_bits;
-    // Byte 11
-    frUInt4 fixedShapeCostViaNDR : cost_bits;
-    // Byte 12
-    frUInt4 fixedShapeCostPlanarHorzNDR : cost_bits;
-    // Byte 13
-    frUInt4 fixedShapeCostPlanarVertNDR : cost_bits;
+    // Bytes 0..2: flags, A* prevDir, and guide bit (7 bits unused)
+    uint8_t isBlockedEast : 1;
+    uint8_t isBlockedNorth : 1;
+    uint8_t isBlockedUp : 1;
+    uint8_t isSrc : 1;
+    uint8_t isDst : 1;
+    uint8_t hasSpecialVia : 1;
+    uint8_t overrideShapeCostVia : 1;
+    uint8_t hasGridCostEast : 1;
+    uint8_t hasGridCostNorth : 1;
+    uint8_t hasGridCostUp : 1;
+    uint8_t hasApCostEast : 1;
+    uint8_t hasApCostNorth : 1;
+    uint8_t hasApCostUp : 1;
+    uint8_t prevDir : 3;
+    // XORed with defaultGuide_ so zero-initialized nodes match the default
+    // without a pass over nodes_. 0 means no guide when followGuide is
+    // true, or in guide when false. Read via nodeHasGuide().
+    uint8_t guideDiffersFromDefault : 1;
+    // Exactly two collinear planar edges and no via edge.
+    uint8_t isPassThrough : 1;
+    uint8_t unused : 6;
+    // Byte 3: 6-bit mask of incident edges (D, S, W, E, N, U)
+    uint8_t adjEdgeMask;
+    // Bytes 4..15
+    CostByte routeShapeCostPlanar;
+    CostByte routeShapeCostVia;
+    CostByte markerCostPlanar;
+    CostByte markerCostVia;
+    CostByte fixedShapeCostVia;
+    CostByte fixedShapeCostPlanarHorz;
+    CostByte fixedShapeCostPlanarVert;
+    CostByte routeShapeCostPlanarNDR;
+    CostByte routeShapeCostViaNDR;
+    CostByte fixedShapeCostViaNDR;
+    CostByte fixedShapeCostPlanarHorzNDR;
+    CostByte fixedShapeCostPlanarVertNDR;
   };
 #ifndef DEBUG_DRT_UNDERFLOW
   static_assert(sizeof(Node) == 16);
 #endif
+  bool nodeHasGuide(const Node& node) const
+  {
+    return static_cast<bool>(node.guideDiffersFromDefault) ^ defaultGuide_;
+  }
   // The per-node arrays hold the nodes of the route box and one more on each
   // side in x and y, which is as far as a read from a route-box node reaches.
   // The coordinate vectors span the ext box, so maze indices outside this range
   // name a location that has no node.
   frVector<Node> nodes_;
-  std::vector<bool> prevDirs_;
-  std::vector<bool> srcs_;
-  std::vector<bool> dsts_;
-  std::vector<bool> guides_;
+  // The nodes of a layer lie on lines along its preferred direction: rows on a
+  // horizontal layer and columns on a vertical one. Only lines that have an
+  // edge store state, unless kStoreAllLines. line_start_[line_base_[z] + line]
+  // is the index of the line's first node. Every unstored line shares the spare
+  // line at spare_line_start_, whose state is never read for a node with an
+  // edge.
+  std::vector<frMIdx> line_base_;
+  std::vector<frMIdx> line_start_;
+  frMIdx spare_line_start_ = 0;
+  // While true, addEdge only records the lines its edge touches.
+  bool marking_lines_ = false;
+  bool defaultGuide_ = false;
+  std::vector<frMIdx> dirtyPrevDirs_;
+  std::vector<frMIdx> dirtySrcs_;
+  std::vector<frMIdx> dirtyDsts_;
   // The x and y index range of the nodes, both ends included.
   frMIdx node_x_lo_ = 0;
   frMIdx node_x_hi_ = -1;
@@ -1261,56 +1304,51 @@ class FlexGridGraph
   // unsafe access, no idx check
   void setPrevAstarNodeDir(frMIdx x, frMIdx y, frMIdx z, frDirEnum dir)
   {
-    auto baseIdx = static_cast<std::size_t>(getIdx(x, y, z)) * 3;
-    prevDirs_[baseIdx] = ((uint16_t) dir >> 2) & 1;
-    prevDirs_[baseIdx + 1] = ((uint16_t) dir >> 1) & 1;
-    prevDirs_[baseIdx + 2] = ((uint16_t) dir) & 1;
+    const frMIdx idx = getIdx(x, y, z);
+    if (nodes_[idx].prevDir == 0 && dir != frDirEnum::UNKNOWN) {
+      dirtyPrevDirs_.push_back(idx);
+    }
+    nodes_[idx].prevDir = static_cast<uint8_t>(dir);
   }
 
   // unsafe access, no check
   frDirEnum getPrevAstarNodeDir(const FlexMazeIdx& idx) const
   {
-    auto baseIdx
-        = static_cast<std::size_t>(getIdx(idx.x(), idx.y(), idx.z())) * 3;
-    return (frDirEnum) (((uint16_t) (prevDirs_[baseIdx]) << 2)
-                        + ((uint16_t) (prevDirs_[baseIdx + 1]) << 1)
-                        + ((uint16_t) (prevDirs_[baseIdx + 2]) << 0));
+    return static_cast<frDirEnum>(
+        nodes_[getIdx(idx.x(), idx.y(), idx.z())].prevDir);
   }
 
   // unsafe access, no check
   bool isSrc(frMIdx x, frMIdx y, frMIdx z) const
   {
-    return srcs_[getIdx(x, y, z)];
+    return nodes_[getIdx(x, y, z)].isSrc != 0;
   }
   // unsafe access, no check
   bool isDst(frMIdx x, frMIdx y, frMIdx z) const
   {
-    return dsts_[getIdx(x, y, z)];
+    return nodes_[getIdx(x, y, z)].isDst != 0;
   }
   bool isDst(frMIdx x, frMIdx y, frMIdx z, frDirEnum dir) const
   {
     getNextGrid(x, y, z, dir);
-    bool b = dsts_[getIdx(x, y, z)];
-    getPrevGrid(x, y, z, dir);
-    return b;
+    return nodes_[getIdx(x, y, z)].isDst != 0;
   }
 
   // internal getters
   // unsafe access, the node must exist (see isValid)
+  // Nodes on lines without stored state share the nodes of the spare line.
   frMIdx getIdx(frMIdx xIdx, frMIdx yIdx, frMIdx zIdx) const
   {
-    const frMIdx xSize = node_x_hi_ - node_x_lo_ + 1;
-    const frMIdx ySize = node_y_hi_ - node_y_lo_ + 1;
     const frMIdx x = xIdx - node_x_lo_;
     const frMIdx y = yIdx - node_y_lo_;
-
-    const frMIdx zDirModifier
-        = (getZDir(zIdx) == odb::dbTechLayerDir::HORIZONTAL) ? (x + y * xSize)
-                                                             : (y + x * ySize);
-    const frMIdx partialCoordinates = zIdx * xSize * ySize;
-
-    return zDirModifier + partialCoordinates;
+    const bool horz = getZDir(zIdx) == odb::dbTechLayerDir::HORIZONTAL;
+    return line_start_[line_base_[zIdx] + (horz ? y : x)] + (horz ? x : y);
   }
+  // Records that the line through (x, y, z) along the layer's preferred
+  // direction needs stored state.
+  void markLineStored(frMIdx x, frMIdx y, frMIdx z);
+  // Sets line_base_ and clears line_start_ for the current node range.
+  void initLineTables();
   // Narrows an x and y index range to the nodes that have state. Returns false
   // when none are left.
   bool clipToNodes(frMIdx& x1, frMIdx& y1, frMIdx& x2, frMIdx& y2) const;
@@ -1367,6 +1405,28 @@ class FlexGridGraph
     z += (dir == frDirEnum::U) - (dir == frDirEnum::D);
     dir = oppositeDir(dir);
   }
+  // True when a search step ends at the node: every node but a pass-through
+  // node that is neither a source nor a destination.
+  static bool isSearchStop(const Node& node)
+  {
+    return !node.isPassThrough || node.isSrc || node.isDst;
+  }
+  bool isSearchStop(frMIdx x, frMIdx y, frMIdx z) const
+  {
+    return isSearchStop(nodes_[getIdx(x, y, z)]);
+  }
+  // A search step moves one edge in z, or in x or y on to the next search
+  // stop, crossing any pass-through nodes on the way.
+  void getNextSearchGrid(frMIdx& gridX,
+                         frMIdx& gridY,
+                         frMIdx& gridZ,
+                         frDirEnum dir) const;
+  void getPrevSearchGrid(frMIdx& gridX,
+                         frMIdx& gridY,
+                         frMIdx& gridZ,
+                         frDirEnum dir) const;
+  // Sets isPassThrough on every node from its edges.
+  void initPassThrough();
   frMIdx getLowerBoundIndex(const frVector<frCoord>& tracks, frCoord v) const;
   frMIdx getUpperBoundIndex(const frVector<frCoord>& tracks, frCoord v) const;
 
@@ -1400,20 +1460,78 @@ class FlexGridGraph
   void initGrids(const frLayerCoordTrackPatternMap& xMap,
                  const frLayerCoordTrackPatternMap& yMap,
                  const frLayerDirMap& zMap,
+                 const odb::Rect& routeBBox);
+  // Finds the lines that can have an edge, then allocates the per-node arrays
+  // for those lines.
+  void initNodes(const frDesign* design,
+                 const frLayerCoordTrackPatternMap& xMap,
+                 const frLayerCoordTrackPatternMap& yMap,
+                 const frLayerDirMap& zMap,
                  const odb::Rect& routeBBox,
+                 bool initDR,
                  bool followGuide);
+  // Marks every line that initEdges can give an edge, other than the edges
+  // of special access points.
+  void markStoredLines(const frLayerCoordTrackPatternMap& xMap,
+                       const frLayerCoordTrackPatternMap& yMap,
+                       const frLayerDirMap& zMap);
+  // Adds via edges over each special access point, and jogs to nearby tracks
+  // where a layer has no track at the point.
+  void initSpecialAccessEdges(const frDesign* design,
+                              frLayerCoordTrackPatternMap& xMap,
+                              frLayerCoordTrackPatternMap& yMap,
+                              const odb::Rect& bbox,
+                              bool initDR);
   void initEdges(const frDesign* design,
                  frLayerCoordTrackPatternMap& xMap,
                  frLayerCoordTrackPatternMap& yMap,
                  const frLayerDirMap& zMap,
                  const odb::Rect& bbox,
                  bool initDR);
-  frCost getEstCost(const FlexMazeIdx& src,
+  // next is the node a step in dir reaches, and edgeLength the length of the
+  // step's last edge.
+  frCost getEstCost(const FlexMazeIdx& next,
                     const FlexMazeIdx& dstMazeIdx1,
                     const FlexMazeIdx& dstMazeIdx2,
-                    const frDirEnum& dir) const;
+                    const frDirEnum& dir,
+                    frCoord edgeLength) const;
   frCost getNextPathCost(const FlexWavefrontGrid& currGrid,
+                         const Node& currNode,
+                         const Node& nextNode,
                          const frDirEnum& dir,
+                         const FlexMazeIdx& stop,
+                         frCoord edgeLength,
+                         frLayer* layer,
+                         bool route_with_jumpers) const;
+  // nextNode is the node one edge from currGrid, and stop the node the step
+  // ends on.
+  template <bool kWatermark>
+  frCost getNextPathCostImpl(const FlexWavefrontGrid& currGrid,
+                             const Node& currNode,
+                             const Node& nextNode,
+                             const frDirEnum& dir,
+                             const FlexMazeIdx& stop,
+                             frCoord edgeLength,
+                             frLayer* layer,
+                             bool route_with_jumpers) const;
+  // Adds the costs of the planar edges from the node one edge past currGrid
+  // in dir up to stop, as if each were its own step.
+  template <bool kWatermark>
+  void addPassThroughCosts(
+      std::conditional_t<kWatermark, uint64_t, frCost>& pathCost,
+      const FlexWavefrontGrid& currGrid,
+      frDirEnum dir,
+      const FlexMazeIdx& stop,
+      frLayer* layer,
+      bool route_with_jumpers) const;
+  template <bool kWatermark>
+  frCost getNodeEdgeCost(const Node& currNode,
+                         const Node& nextNode,
+                         frDirEnum dir,
+                         frMIdx gridZ,
+                         frCoord edgeLength,
+                         frLayer* layer,
+                         bool considerNDR,
                          bool route_with_jumpers) const;
   frDirEnum getLastDir(const std::bitset<WAVEFRONTBITSIZE>& buffer) const;
   void traceBackPath(const FlexWavefrontGrid& currGrid,
@@ -1425,6 +1543,7 @@ class FlexGridGraph
   // instead of queuing it when it would be the next one popped.
   std::optional<FlexWavefrontGrid> expandWavefront(
       FlexWavefrontGrid& currGrid,
+      frMIdx currNodeIdx,
       const FlexMazeIdx& dstMazeIdx1,
       const FlexMazeIdx& dstMazeIdx2,
       const odb::Point& centerPt,
@@ -1432,12 +1551,20 @@ class FlexGridGraph
   // Returns the node to process next and removes it from where it came:
   // the bypassing successor if there is one, otherwise the queue top.
   FlexWavefrontGrid takeNext(std::optional<FlexWavefrontGrid>& bypass);
-  bool isExpandable(const FlexWavefrontGrid& currGrid, frDirEnum dir) const;
   FlexMazeIdx getTailIdx(const FlexMazeIdx& currIdx,
                          const FlexWavefrontGrid& currGrid) const;
   // Returns the successor of currGrid in direction dir, or nothing when the
   // back-trace tail it would commit is already claimed by another path.
+  // nextNode is the node one edge away, (gridX, gridY, gridZ) the node the
+  // step ends on, and edgeLength the length of the step's first edge.
   std::optional<FlexWavefrontGrid> expand(FlexWavefrontGrid& currGrid,
+                                          const Node& currNode,
+                                          const Node& nextNode,
+                                          frMIdx gridX,
+                                          frMIdx gridY,
+                                          frMIdx gridZ,
+                                          frCoord edgeLength,
+                                          frLayer* layer,
                                           const frDirEnum& dir,
                                           const FlexMazeIdx& dstMazeIdx1,
                                           const FlexMazeIdx& dstMazeIdx2,

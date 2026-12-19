@@ -99,6 +99,7 @@ FlexGCWorker::Impl::Impl(frTechObject* techIn,
       maxLayerNum_(std::numeric_limits<frLayerNum>::max()),
       ignoreDB_(false),
       ignoreMinArea_(false),
+      ignoreRectMinStep_(false),
       ignoreLongSideEOL_(false),
       ignoreCornerSpacing_(false),
       surgicalFixEnabled_(false)
@@ -319,6 +320,11 @@ void FlexGCWorker::setIgnoreDB()
 void FlexGCWorker::setIgnoreMinArea()
 {
   impl_->ignoreMinArea_ = true;
+}
+
+void FlexGCWorker::setIgnoreRectMinStep()
+{
+  impl_->ignoreRectMinStep_ = true;
 }
 
 void FlexGCWorker::setIgnoreCornerSpacing()

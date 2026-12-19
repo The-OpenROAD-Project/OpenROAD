@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <map>
 #include <memory>
 #include <utility>
 #include <vector>
 
+#include "db/drObj/drAccessPattern.h"
+#include "db/drObj/drPin.h"
+#include "db/infra/frBox.h"
 #include "db/obj/frBlock.h"
 #include "db/obj/frBoundary.h"
 #include "db/obj/frMarker.h"
@@ -326,6 +330,119 @@ TEST_F(Fixture, MainCleanupReleasesGCWorker)
   EXPECT_EQ(worker.getGCWorker(), nullptr);
   EXPECT_TRUE(worker.end(design.get()));
   EXPECT_TRUE(design->getTopBlock()->getMarkers().empty());
+}
+
+TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
+{
+  router_cfg->BOTTOM_ROUTING_LAYER = 2;
+  router_cfg->TOP_ROUTING_LAYER = 2;
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(false, 100, 1, 100, 2));
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  const odb::Rect box(0, 0, 600, 300);
+  worker.setRouteBox(box);
+  worker.setExtBox(box);
+
+  for (const bool follow_guide : {true, false}) {
+    FlexGridGraph graph(
+        design->getTech(), logger.get(), &worker, router_cfg.get());
+    frLayerCoordTrackPatternMap x, y;
+    x[2][100] = nullptr;
+    x[2][200] = nullptr;
+    x[2][300] = nullptr;
+    x[2][400] = nullptr;
+    x[2][500] = nullptr;
+    y[2][100] = nullptr;
+    y[2][200] = nullptr;
+    // Layer 2's wrong-way edges follow the tracks of the layer two below.
+    x[0][200] = nullptr;
+    x[0][300] = nullptr;
+    x[0][400] = nullptr;
+    graph.init(design.get(), box, box, x, y, true, follow_guide);
+
+    FlexMazeIdx a, b, far;
+    graph.getMazeIdx(a, {100, 100}, 2);
+    graph.getMazeIdx(b, {200, 100}, 2);
+    graph.getMazeIdx(far, {500, 100}, 2);
+    EXPECT_TRUE(graph.hasEdge(a.x(), a.y(), a.z(), frDirEnum::E));
+    EXPECT_TRUE(graph.hasEdge(b.x(), b.y(), b.z(), frDirEnum::W));
+    EXPECT_EQ(graph.hasGuide(a.x(), a.y(), a.z(), frDirEnum::E), !follow_guide);
+    if (follow_guide) {
+      graph.setGuide(a.x(), a.y(), b.x(), b.y(), a.z());
+      EXPECT_TRUE(graph.hasGuide(a.x(), a.y(), a.z(), frDirEnum::E));
+      graph.resetGuide(a.x(), a.y(), b.x(), b.y(), a.z());
+      EXPECT_FALSE(graph.hasGuide(a.x(), a.y(), a.z(), frDirEnum::E));
+    }
+
+    // Search 4 hops along y = 100. The wrong-way edges to y = 200 make every
+    // node on the way a search stop, so tailDir commits Node::prevDir. Their
+    // y = 200 ends are sources that are never queued, so the search skips
+    // them without costing a turn, which needs via tables this tech lacks.
+    EXPECT_TRUE(graph.hasEdge(b.x(), b.y(), b.z(), frDirEnum::N));
+    auto set_turn_stops = [&graph, &a] {
+      for (const frCoord x_coord : {200, 300, 400}) {
+        FlexMazeIdx upper;
+        graph.getMazeIdx(upper, {x_coord, 200}, a.z());
+        graph.setSrc(upper);
+      }
+    };
+    auto make_pin = [](const FlexMazeIdx& dst) {
+      drPin pin;
+      auto ap = std::make_unique<drAccessPattern>();
+      ap->setMazeIdx(dst);
+      pin.addAccessPattern(std::move(ap));
+      return pin;
+    };
+    drPin dst_far = make_pin(far);
+    std::vector<FlexMazeIdx> conn_comps = {a};
+    std::vector<FlexMazeIdx> path;
+    FlexMazeIdx cc1 = a;
+    FlexMazeIdx cc2 = a;
+    std::map<FlexMazeIdx, frBox3D*> taper_boxes;
+    set_turn_stops();
+    graph.setSrc(a);
+    graph.setDst(far);
+    EXPECT_TRUE(graph.search(
+        conn_comps, &dst_far, path, cc1, cc2, {300, 100}, taper_boxes, false));
+    ASSERT_EQ(path.size(), 2);
+    EXPECT_EQ(path.front(), far);
+    EXPECT_EQ(path.back(), a);
+
+    // Clearing only src/dst leaves prevDir set and blocks the reverse search.
+    graph.resetSrc();
+    graph.resetDst();
+    drPin dst_a = make_pin(a);
+    path.clear();
+    conn_comps = {far};
+    cc1 = far;
+    cc2 = far;
+    set_turn_stops();
+    graph.setSrc(far);
+    graph.setDst(a);
+    EXPECT_FALSE(graph.search(
+        conn_comps, &dst_a, path, cc1, cc2, {300, 100}, taper_boxes, false));
+
+    // resetStatus() clears prevDir via dirtyPrevDirs_ so reverse search works.
+    graph.resetStatus();
+    path.clear();
+    conn_comps = {far};
+    cc1 = far;
+    cc2 = far;
+    set_turn_stops();
+    graph.setSrc(far);
+    graph.setDst(a);
+    EXPECT_TRUE(graph.search(
+        conn_comps, &dst_a, path, cc1, cc2, {300, 100}, taper_boxes, false));
+    ASSERT_EQ(path.size(), 2);
+    EXPECT_EQ(path.front(), a);
+    EXPECT_EQ(path.back(), far);
+
+    // Removing an edge must clear both endpoints in adjEdgeMask.
+    EXPECT_TRUE(graph.removeEdge(a.x(), a.y(), a.z(), frDirEnum::E));
+    EXPECT_FALSE(graph.hasEdge(a.x(), a.y(), a.z(), frDirEnum::E));
+    EXPECT_FALSE(graph.hasEdge(b.x(), b.y(), b.z(), frDirEnum::W));
+  }
 }
 
 }  // namespace drt

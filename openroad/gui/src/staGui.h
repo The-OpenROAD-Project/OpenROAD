@@ -33,6 +33,7 @@
 #include "sta/SdcClass.hh"
 #include "sta/Sta.hh"
 #include "staGuiInterface.h"
+#include "web/core.h"
 
 namespace sta {
 class dbSta;

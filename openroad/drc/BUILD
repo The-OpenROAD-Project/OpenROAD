@@ -45,6 +45,26 @@ cc_library(
     ],
 )
 
+# Full-design DRC built on the engine: tiles the design into GC workers,
+# collects their markers, and reports them to odb and to a file.
+cc_library(
+    name = "check",
+    srcs = ["src/gc/DRCCheck.cpp"],
+    hdrs = ["src/gc/DRCCheck.h"],
+    copts = ["-fopenmp"],
+    includes = ["src"],
+    visibility = ["//openroad/drt:__subpackages__"],
+    deps = [
+        ":engine",
+        "//openroad/drt:base_types",
+        "//openroad/drt:db",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "@boost.geometry",
+        "@openmp",
+    ],
+)
+
 # The engine logs under the DRT tool ID, so drt's messages.txt lists its
 # messages.
 message_srcs(visibility = ["//openroad/drt:__pkg__"])
