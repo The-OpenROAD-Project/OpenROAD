@@ -65,6 +65,8 @@ COMPULSORY_TESTS = [
 
 PASSFAIL_TESTS = [
     "colocated_registers",
+    "combinational_clock_loop",
+    "combinational_clock_loop_subtree",
     "dangling_clock_inverter",
     "dont_touch_sink",
     "dont_touch_skipped_net",
@@ -174,6 +176,10 @@ filegroup(
                 "ihp-sg13g2/sg13g2_tech.lef",
                 "ihp-sg13g2/sg13g2_stdcell.lef",
                 "check_max_fanout3.def",
+            ],
+            "combinational_clock_loop_subtree": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
             ],
             "dont_touch_sink": [
                 "16sinks.def",
