@@ -124,11 +124,27 @@ remove_buffers
 
 ### Balance Row Usage
 
-Command description pending.
+The `balance_row_usage` command balances cell utilization across hybrid row
+heights (multiple single-row base sites). It models per-base-site usable row
+supply (accounting for blockages, macros, and hard halos) and demand (including
+multi-row cells and fixed standard cells) on local bins, and surgically swaps
+movable single-row combinational cells out of locally overloaded base sites
+into underloaded base sites. Candidates are ranked by area efficiency, leakage,
+and—when timing constraints are loaded—setup slack, hold slack, cumulative
+fanin capacitance, and output/fanin slew and capacitance limits.
 
 ```tcl
 balance_row_usage
+    [-target_utilization util]
+    [-verbose]
 ```
+
+#### Options
+
+| Switch Name | Description |
+| ----- | ----- |
+| `-target_utilization` | Per-site local bin utilization threshold (percentage in `(0, 100]`) above which cells are swapped to another base site with headroom. The default value is `85`. |
+| `-verbose` | Print per-site bin utilization summaries before and after balancing. |
 
 ### Repair Design
 
