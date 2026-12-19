@@ -478,14 +478,25 @@ void FlexGCWorker::Impl::initNet_pins_polygon(gcNet* net)
 {
   int numLayers = getTech()->getLayers().size();
   // init pin from polygons
-  std::vector<gtl::polygon_90_set_data<frCoord>> layerPolys(numLayers);
   std::vector<gtl::polygon_90_with_holes_data<frCoord>> polys;
   for (int i = 0; i < numLayers; i++) {
+    const auto& routePolys = net->getPolygons(i, false);
+    const auto& fixedPolys = net->getPolygons(i, true);
+    if (routePolys.empty() && fixedPolys.empty()) {
+      continue;
+    }
     polys.clear();
-    using gtl::operators::operator+=;
-    layerPolys[i] += net->getPolygons(i, false);
-    layerPolys[i] += net->getPolygons(i, true);
-    layerPolys[i].get(polys);
+    if (routePolys.empty()) {
+      fixedPolys.get(polys);
+    } else if (fixedPolys.empty()) {
+      routePolys.get(polys);
+    } else {
+      gtl::polygon_90_set_data<frCoord> layerPoly;
+      using gtl::operators::operator+=;
+      layerPoly += routePolys;
+      layerPoly += fixedPolys;
+      layerPoly.get(polys);
+    }
     for (auto& poly : polys) {
       net->addPin(poly, i);
     }
@@ -503,64 +514,59 @@ void FlexGCWorker::Impl::initNet_pins_polygon(gcNet* net)
 
 void FlexGCWorker::Impl::initNet_pins_polygonEdges_getFixedPolygonEdges(
     gcNet* net,
-    std::vector<std::set<std::pair<odb::Point, odb::Point>>>& fixedPolygonEdges)
+    frLayerNum i,
+    std::set<std::pair<odb::Point, odb::Point>>& fixedPolygonEdges)
 {
-  int numLayers = getTech()->getLayers().size();
   std::vector<gtl::polygon_90_with_holes_data<frCoord>> polys;
   odb::Point bp, ep, firstPt;
   // get fixed polygon edges from polygons
-  for (int i = 0; i < numLayers; i++) {
-    polys.clear();
-    net->getPolygons(i, true).get(polys);
-    for (auto& poly : polys) {
+  net->getPolygons(i, true).get(polys);
+  for (auto& poly : polys) {
+    // skip the first pt
+    auto outerIt = poly.begin();
+    bp = {(*outerIt).x(), (*outerIt).y()};
+    firstPt = {(*outerIt).x(), (*outerIt).y()};
+    outerIt++;
+    // loop from second to last pt (n-1) edges
+    for (; outerIt != poly.end(); outerIt++) {
+      ep = {(*outerIt).x(), (*outerIt).y()};
+      fixedPolygonEdges.insert(std::make_pair(bp, ep));
+      bp = ep;
+    }
+    // insert last edge
+    fixedPolygonEdges.insert(std::make_pair(bp, firstPt));
+    for (auto holeIt = poly.begin_holes(); holeIt != poly.end_holes();
+         holeIt++) {
+      auto& hole_poly = *holeIt;
       // skip the first pt
-      auto outerIt = poly.begin();
-      bp = {(*outerIt).x(), (*outerIt).y()};
-      firstPt = {(*outerIt).x(), (*outerIt).y()};
-      outerIt++;
+      auto innerIt = hole_poly.begin();
+      bp = {(*innerIt).x(), (*innerIt).y()};
+      firstPt = {(*innerIt).x(), (*innerIt).y()};
+      innerIt++;
       // loop from second to last pt (n-1) edges
-      for (; outerIt != poly.end(); outerIt++) {
-        ep = {(*outerIt).x(), (*outerIt).y()};
-        fixedPolygonEdges[i].insert(std::make_pair(bp, ep));
+      for (; innerIt != hole_poly.end(); innerIt++) {
+        ep = {(*innerIt).x(), (*innerIt).y()};
+        fixedPolygonEdges.insert(std::make_pair(bp, ep));
         bp = ep;
       }
       // insert last edge
-      fixedPolygonEdges[i].insert(std::make_pair(bp, firstPt));
-      for (auto holeIt = poly.begin_holes(); holeIt != poly.end_holes();
-           holeIt++) {
-        auto& hole_poly = *holeIt;
-        // skip the first pt
-        auto innerIt = hole_poly.begin();
-        bp = {(*innerIt).x(), (*innerIt).y()};
-        firstPt = {(*innerIt).x(), (*innerIt).y()};
-        innerIt++;
-        // loop from second to last pt (n-1) edges
-        for (; innerIt != hole_poly.end(); innerIt++) {
-          ep = {(*innerIt).x(), (*innerIt).y()};
-          fixedPolygonEdges[i].insert(std::make_pair(bp, ep));
-          bp = ep;
-        }
-        // insert last edge
-        fixedPolygonEdges[i].insert(std::make_pair(bp, firstPt));
-      }
+      fixedPolygonEdges.insert(std::make_pair(bp, firstPt));
     }
   }
   // for rectangles input --> non-merge scenario
-  for (int i = 0; i < numLayers; i++) {
-    for (auto& rect : net->getRectangles(i, true)) {
-      fixedPolygonEdges[i].insert(
-          std::make_pair(odb::Point(gtl::xl(rect), gtl::yl(rect)),
-                         odb::Point(gtl::xh(rect), gtl::yl(rect))));
-      fixedPolygonEdges[i].insert(
-          std::make_pair(odb::Point(gtl::xh(rect), gtl::yl(rect)),
-                         odb::Point(gtl::xh(rect), gtl::yh(rect))));
-      fixedPolygonEdges[i].insert(
-          std::make_pair(odb::Point(gtl::xh(rect), gtl::yh(rect)),
-                         odb::Point(gtl::xl(rect), gtl::yh(rect))));
-      fixedPolygonEdges[i].insert(
-          std::make_pair(odb::Point(gtl::xl(rect), gtl::yh(rect)),
-                         odb::Point(gtl::xl(rect), gtl::yl(rect))));
-    }
+  for (auto& rect : net->getRectangles(i, true)) {
+    fixedPolygonEdges.insert(
+        std::make_pair(odb::Point(gtl::xl(rect), gtl::yl(rect)),
+                       odb::Point(gtl::xh(rect), gtl::yl(rect))));
+    fixedPolygonEdges.insert(
+        std::make_pair(odb::Point(gtl::xh(rect), gtl::yl(rect)),
+                       odb::Point(gtl::xh(rect), gtl::yh(rect))));
+    fixedPolygonEdges.insert(
+        std::make_pair(odb::Point(gtl::xh(rect), gtl::yh(rect)),
+                       odb::Point(gtl::xl(rect), gtl::yh(rect))));
+    fixedPolygonEdges.insert(
+        std::make_pair(odb::Point(gtl::xl(rect), gtl::yh(rect)),
+                       odb::Point(gtl::xl(rect), gtl::yl(rect))));
   }
 }
 
@@ -569,8 +575,8 @@ void FlexGCWorker::Impl::initNet_pins_polygonEdges_helper_outer(
     gcPin* pin,
     gcPolygon* poly,
     frLayerNum i,
-    const std::vector<std::set<std::pair<odb::Point, odb::Point>>>&
-        fixedPolygonEdges)
+    const std::set<std::pair<odb::Point, odb::Point>>* fixedPolygonEdges,
+    bool fixedOnly)
 {
   odb::Point bp, ep, firstPt;
   gtl::point_data<frCoord> bp1, ep1, firstPt1;
@@ -592,16 +598,9 @@ void FlexGCWorker::Impl::initNet_pins_polygonEdges_helper_outer(
     edge->addToNet(net);
     // edge->setPoints(bp, ep);
     edge->setSegment(bp1, ep1);
-    if (fixedPolygonEdges[i].find(std::make_pair(bp, ep))
-        != fixedPolygonEdges[i].end()) {
-      // fixed edge
-      edge->setFixed(true);
-      // cntFixed++;
-    } else {
-      // route edge;
-      edge->setFixed(false);
-      // cntRoute++;
-    }
+    const bool is_fixed
+        = fixedPolygonEdges ? fixedPolygonEdges->contains({bp, ep}) : fixedOnly;
+    edge->setFixed(is_fixed);
     if (!tmpEdges.empty()) {
       edge->setPrevEdge(tmpEdges.back().get());
       tmpEdges.back()->setNextEdge(edge.get());
@@ -618,16 +617,10 @@ void FlexGCWorker::Impl::initNet_pins_polygonEdges_helper_outer(
   edge->addToNet(net);
   // edge->setPoints(bp, firstPt);
   edge->setSegment(bp1, firstPt1);
-  if (fixedPolygonEdges[i].find(std::make_pair(bp, firstPt))
-      != fixedPolygonEdges[i].end()) {
-    // fixed edge
-    edge->setFixed(true);
-    // cntFixed++;
-  } else {
-    // route edge;
-    edge->setFixed(false);
-    // cntRoute++;
-  }
+  const bool is_last_fixed = fixedPolygonEdges
+                                 ? fixedPolygonEdges->contains({bp, firstPt})
+                                 : fixedOnly;
+  edge->setFixed(is_last_fixed);
   edge->setPrevEdge(tmpEdges.back().get());
   tmpEdges.back()->setNextEdge(edge.get());
   // set first edge
@@ -644,8 +637,8 @@ void FlexGCWorker::Impl::initNet_pins_polygonEdges_helper_inner(
     gcPin* pin,
     const gtl::polygon_90_data<frCoord>& hole_poly,
     frLayerNum i,
-    const std::vector<std::set<std::pair<odb::Point, odb::Point>>>&
-        fixedPolygonEdges)
+    const std::set<std::pair<odb::Point, odb::Point>>* fixedPolygonEdges,
+    bool fixedOnly)
 {
   odb::Point bp, ep, firstPt;
   gtl::point_data<frCoord> bp1, ep1, firstPt1;
@@ -667,16 +660,9 @@ void FlexGCWorker::Impl::initNet_pins_polygonEdges_helper_inner(
     edge->addToNet(net);
     // edge->setPoints(bp, ep);
     edge->setSegment(bp1, ep1);
-    if (fixedPolygonEdges[i].find(std::make_pair(bp, ep))
-        != fixedPolygonEdges[i].end()) {
-      // fixed edge
-      edge->setFixed(true);
-      // cntFixed++;
-    } else {
-      // route edge;
-      edge->setFixed(false);
-      // cntRoute++;
-    }
+    const bool is_fixed
+        = fixedPolygonEdges ? fixedPolygonEdges->contains({bp, ep}) : fixedOnly;
+    edge->setFixed(is_fixed);
     if (!tmpEdges.empty()) {
       edge->setPrevEdge(tmpEdges.back().get());
       tmpEdges.back()->setNextEdge(edge.get());
@@ -693,16 +679,10 @@ void FlexGCWorker::Impl::initNet_pins_polygonEdges_helper_inner(
   // edge->setPoints(bp, firstPt);
   edge->setSegment(bp1, firstPt1);
   // last edge
-  if (fixedPolygonEdges[i].find(std::make_pair(bp, firstPt))
-      != fixedPolygonEdges[i].end()) {
-    // fixed edge
-    edge->setFixed(true);
-    // cntFixed++;
-  } else {
-    // route edge;
-    edge->setFixed(false);
-    // cntRoute++;
-  }
+  const bool is_last_fixed = fixedPolygonEdges
+                                 ? fixedPolygonEdges->contains({bp, firstPt})
+                                 : fixedOnly;
+  edge->setFixed(is_last_fixed);
   edge->setPrevEdge(tmpEdges.back().get());
   tmpEdges.back()->setNextEdge(edge.get());
   // set first edge
@@ -717,23 +697,34 @@ void FlexGCWorker::Impl::initNet_pins_polygonEdges_helper_inner(
 void FlexGCWorker::Impl::initNet_pins_polygonEdges(gcNet* net)
 {
   int numLayers = getTech()->getLayers().size();
-  std::vector<std::set<std::pair<odb::Point, odb::Point>>> fixedPolygonEdges(
-      numLayers);
-  // get all fixed polygon edges
-  initNet_pins_polygonEdges_getFixedPolygonEdges(net, fixedPolygonEdges);
-
+  std::set<std::pair<odb::Point, odb::Point>> fixedPolygonEdges;
   // loop through all merged polygons and build mark edges
   for (int i = 0; i < numLayers; i++) {
+    if (net->getPins(i).empty()) {
+      continue;
+    }
+    const bool has_route = !net->getPolygons(i, false).empty()
+                           || !net->getRectangles(i, false).empty();
+    const bool has_fixed = !net->getPolygons(i, true).empty()
+                           || !net->getRectangles(i, true).empty();
+    const std::set<std::pair<odb::Point, odb::Point>>* fixed_edges_ptr
+        = nullptr;
+    if (has_route && has_fixed) {
+      fixedPolygonEdges.clear();
+      initNet_pins_polygonEdges_getFixedPolygonEdges(net, i, fixedPolygonEdges);
+      fixed_edges_ptr = &fixedPolygonEdges;
+    }
+    const bool fixed_only = !has_route;
     for (auto& pin : net->getPins(i)) {
       auto poly = pin->getPolygon();
       initNet_pins_polygonEdges_helper_outer(
-          net, pin.get(), poly, i, fixedPolygonEdges);
+          net, pin.get(), poly, i, fixed_edges_ptr, fixed_only);
       // pending
       for (auto holeIt = poly->begin_holes(); holeIt != poly->end_holes();
            holeIt++) {
         auto& hole_poly = *holeIt;
         initNet_pins_polygonEdges_helper_inner(
-            net, pin.get(), hole_poly, i, fixedPolygonEdges);
+            net, pin.get(), hole_poly, i, fixed_edges_ptr, fixed_only);
       }
     }
   }
@@ -826,7 +817,9 @@ void FlexGCWorker::Impl::initNet_pins_polygonCorners_helper(
       }
       if (getTech()->getLayer(layerNum)->getType()
           == odb::dbTechLayerType::CUT) {
-        if (currCorner->getType() == frCornerTypeEnum::CONVEX) {
+        if (net->getRectangles(layerNum, false).empty()) {
+          currCorner->setFixed(true);
+        } else if (currCorner->getType() == frCornerTypeEnum::CONVEX) {
           currCorner->setFixed(false);
           for (auto& rect : net->getRectangles(true)[layerNum]) {
             if (isCornerOverlap(currCorner, rect)) {
@@ -846,6 +839,10 @@ void FlexGCWorker::Impl::initNet_pins_polygonCorners_helper(
           }
         }
 
+      } else if (net->getPolygons(layerNum, false).empty()) {
+        currCorner->setFixed(true);
+      } else if (net->getPolygons(layerNum, true).empty()) {
+        currCorner->setFixed(false);
       } else {
         auto it = fixed_corner_cache.find(layerNum);
         if (it == fixed_corner_cache.end()) {
@@ -890,25 +887,21 @@ void FlexGCWorker::Impl::initNet_pins_polygonCorners(gcNet* net)
 
 void FlexGCWorker::Impl::initNet_pins_maxRectangles_getFixedMaxRectangles(
     gcNet* net,
-    std::vector<std::set<std::pair<odb::Point, odb::Point>>>&
-        fixedMaxRectangles)
+    frLayerNum i,
+    std::set<std::pair<odb::Point, odb::Point>>& fixedMaxRectangles)
 {
-  int numLayers = getTech()->getLayers().size();
   std::vector<gtl::rectangle_data<frCoord>> rects;
-  for (int i = 0; i < numLayers; i++) {
-    rects.clear();
-    gtl::get_max_rectangles(rects, net->getPolygons(i, true));
-    for (auto& rect : rects) {
-      fixedMaxRectangles[i].insert(
-          std::make_pair(odb::Point(gtl::xl(rect), gtl::yl(rect)),
-                         odb::Point(gtl::xh(rect), gtl::yh(rect))));
-    }
-    // for rectangles input --> non-merge scenario
-    for (auto& rect : net->getRectangles(i, true)) {
-      fixedMaxRectangles[i].insert(
-          std::make_pair(odb::Point(gtl::xl(rect), gtl::yl(rect)),
-                         odb::Point(gtl::xh(rect), gtl::yh(rect))));
-    }
+  gtl::get_max_rectangles(rects, net->getPolygons(i, true));
+  for (auto& rect : rects) {
+    fixedMaxRectangles.insert(
+        std::make_pair(odb::Point(gtl::xl(rect), gtl::yl(rect)),
+                       odb::Point(gtl::xh(rect), gtl::yh(rect))));
+  }
+  // for rectangles input --> non-merge scenario
+  for (auto& rect : net->getRectangles(i, true)) {
+    fixedMaxRectangles.insert(
+        std::make_pair(odb::Point(gtl::xl(rect), gtl::yl(rect)),
+                       odb::Point(gtl::xh(rect), gtl::yh(rect))));
   }
 }
 
@@ -917,18 +910,20 @@ void FlexGCWorker::Impl::initNet_pins_maxRectangles_helper(
     gcPin* pin,
     const gtl::rectangle_data<frCoord>& rect,
     frLayerNum i,
-    const std::vector<std::set<std::pair<odb::Point, odb::Point>>>&
-        fixedMaxRectangles)
+    const std::set<std::pair<odb::Point, odb::Point>>* fixedMaxRectangles,
+    bool fixedOnly)
 {
   auto rectangle = std::make_unique<gcRect>();
   rectangle->setRect(rect);
   rectangle->setLayerNum(i);
   rectangle->addToPin(pin);
   rectangle->addToNet(net);
-  if (fixedMaxRectangles[i].find(
-          std::make_pair(odb::Point(gtl::xl(rect), gtl::yl(rect)),
-                         odb::Point(gtl::xh(rect), gtl::yh(rect))))
-      != fixedMaxRectangles[i].end()) {
+  const bool is_fixed = fixedMaxRectangles
+                            ? fixedMaxRectangles->contains(
+                                  {odb::Point(gtl::xl(rect), gtl::yl(rect)),
+                                   odb::Point(gtl::xh(rect), gtl::yh(rect))})
+                            : fixedOnly;
+  if (is_fixed) {
     // fixed max rectangles
     rectangle->setFixed(true);
     // cntFixed++;
@@ -956,20 +951,32 @@ void FlexGCWorker::Impl::initNet_pins_maxRectangles_helper(
 void FlexGCWorker::Impl::initNet_pins_maxRectangles(gcNet* net)
 {
   int numLayers = getTech()->getLayers().size();
-  std::vector<std::set<std::pair<odb::Point, odb::Point>>> fixedMaxRectangles(
-      numLayers);
-  // get all fixed max rectangles
-  initNet_pins_maxRectangles_getFixedMaxRectangles(net, fixedMaxRectangles);
-
+  std::set<std::pair<odb::Point, odb::Point>> fixedMaxRectangles;
   // gen all max rectangles
   std::vector<gtl::rectangle_data<frCoord>> rects;
   for (int i = 0; i < numLayers; i++) {
+    if (net->getPins(i).empty()) {
+      continue;
+    }
+    const bool has_route = !net->getPolygons(i, false).empty()
+                           || !net->getRectangles(i, false).empty();
+    const bool has_fixed = !net->getPolygons(i, true).empty()
+                           || !net->getRectangles(i, true).empty();
+    const std::set<std::pair<odb::Point, odb::Point>>* fixed_rects_ptr
+        = nullptr;
+    if (has_route && has_fixed) {
+      fixedMaxRectangles.clear();
+      initNet_pins_maxRectangles_getFixedMaxRectangles(
+          net, i, fixedMaxRectangles);
+      fixed_rects_ptr = &fixedMaxRectangles;
+    }
+    const bool fixed_only = !has_route;
     for (auto& pin : net->getPins(i)) {
       rects.clear();
       gtl::get_max_rectangles(rects, *(pin->getPolygon()));
       for (auto& rect : rects) {
         initNet_pins_maxRectangles_helper(
-            net, pin.get(), rect, i, fixedMaxRectangles);
+            net, pin.get(), rect, i, fixed_rects_ptr, fixed_only);
       }
     }
   }
