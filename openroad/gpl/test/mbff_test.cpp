@@ -27,6 +27,7 @@
 #include "grt/GlobalRouter.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/geom.h"
 #include "openroad/gpl/src/graphicsNone.h"
 #include "power/Power.hh"
 #include "rsz/Resizer.hh"

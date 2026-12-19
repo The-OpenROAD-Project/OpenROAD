@@ -20,6 +20,7 @@
 #include <string>
 #include <typeinfo>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "boost/algorithm/string/predicate.hpp"
