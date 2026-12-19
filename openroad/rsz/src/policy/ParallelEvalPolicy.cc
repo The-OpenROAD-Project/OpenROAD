@@ -9,7 +9,9 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -24,6 +26,7 @@
 #include "ParallelEvalState.hh"
 #include "RepairSetupContext.hh"
 #include "RepairSetupProfiler.hh"
+#include "SequentialTimingEstimator.hh"
 #include "db_sta/dbNetwork.hh"
 #include "est/EstimateParasitics.h"
 #include "odb/db.h"
@@ -114,6 +117,7 @@ void ParallelEvalPolicy::resetBatchState()
   batch_instances_.clear();
   batch_candidates_.clear();
   batch_swaps_.clear();
+  deferred_pending_nets_ = 0;
   work_.reset(graph_->vertexCount());
   tabu_.reset(resizer_.dbNetwork());
 }
@@ -491,7 +495,7 @@ std::optional<ParallelEvalPolicy::SwapRecord> ParallelEvalPolicy::recordSwap(
     return std::nullopt;
   }
 
-  const sta::LibertyCell* cell = network_->libertyCell(inst);
+  sta::LibertyCell* cell = network_->libertyCell(inst);
   odb::dbInst* physical = resizer_.dbNetwork()->staToDb(inst);
   if (resizer_.block()->getDb()->findMaster(cell->name().c_str())
       != physical->getMaster()) {
@@ -528,6 +532,20 @@ int ParallelEvalPolicy::commitBatch(
     };
 
     std::optional<SwapRecord> swap = recordSwap(candidate, inst);
+    const bool defer_limits
+        = swap.has_value() && batch_journal_open_
+          && target.sequential_timing_estimator != nullptr
+          && !RepairSetupProfiler::analysis()
+          && resizer_.estimateParasitics()->isIncrementalParasiticsEnabled();
+    struct DeferGuard
+    {
+      MoveCandidate& candidate;
+      ~DeferGuard() { candidate.setDeferLimitCheck(false); }
+    };
+    if (defer_limits) {
+      candidate.setDeferLimitCheck(true);
+    }
+    const DeferGuard defer_guard{candidate};
     const MoveResult result = committer_.commit(candidate);
     if (!result.accepted) {
       continue;
@@ -539,6 +557,7 @@ int ParallelEvalPolicy::commitBatch(
         && result.touched_instances.size() == 1
         && result.touched_instances.front() == inst) {
       swap->result = result;
+      swap->deferred_limit_check = defer_limits;
       batch_swaps_.push_back(std::move(*swap));
     }
 
@@ -549,12 +568,60 @@ int ParallelEvalPolicy::commitBatch(
     ++tentative_moves_;
   }
 
+  verifyDeferredFlipFlopLimits(batch_moves);
   return batch_moves;
+}
+
+void ParallelEvalPolicy::verifyDeferredFlipFlopLimits(int& batch_moves)
+{
+  const bool any_deferred = std::ranges::any_of(
+      batch_swaps_,
+      [](const SwapRecord& swap) { return swap.deferred_limit_check; });
+  if (!any_deferred) {
+    return;
+  }
+
+  est::EstimateParasitics* parasitics = resizer_.estimateParasitics();
+  bool any_reverted = false;
+  while (true) {
+    if (parasitics->pendingNetCount() > 0) {
+      deferred_pending_nets_ += parasitics->pendingNetCount();
+      const ProfileScope scope("incremental_rc");
+      parasitics->updateParasitics();
+    }
+    MoveCandidate* violator = nullptr;
+    for (const SwapRecord& swap : std::views::reverse(batch_swaps_)) {
+      if (swap.reverted || !swap.deferred_limit_check) {
+        continue;
+      }
+      if (!resizer_.swappedInputPinsKeepMaxCap(
+              swap.inst,
+              swap.before_cell,
+              swap.candidate->target().mode(resizer_))
+          || !SequentialTimingEstimator::swappedCellKeepsOutputLimits(
+              resizer_, swap.inst, swap.before_cell)) {
+        violator = swap.candidate;
+        // Revert one violator at a time in reverse commit order so dropping a
+        // later swap on a shared net preserves an earlier legal swap.
+        break;
+      }
+    }
+    if (violator == nullptr) {
+      break;
+    }
+    revertInPlace({violator}, batch_moves, "limit_recheck");
+    any_reverted = true;
+  }
+
+  if (any_reverted && batch_moves == 0) {
+    updateTiming();
+  }
 }
 
 void ParallelEvalPolicy::noteTimingUpdate()
 {
-  work_.addTimingUpdate(resizer_.estimateParasitics()->pendingNetCount());
+  work_.addTimingUpdate(resizer_.estimateParasitics()->pendingNetCount()
+                        + std::exchange(deferred_pending_nets_, 0));
 }
 
 void ParallelEvalPolicy::updateTiming()
@@ -725,7 +792,8 @@ bool ParallelEvalPolicy::salvageMissedBatch(
 }
 
 bool ParallelEvalPolicy::revertInPlace(const std::vector<MoveCandidate*>& moves,
-                                       int& batch_moves)
+                                       int& batch_moves,
+                                       const char* reason)
 {
   std::vector<SwapRecord*> swaps;
   swaps.reserve(moves.size());
@@ -764,7 +832,7 @@ bool ParallelEvalPolicy::revertInPlace(const std::vector<MoveCandidate*>& moves,
           utl::RSZ, 2038, "PARALLEL_EVAL salvage lost its pending cell move");
     }
 
-    RepairSetupProfiler::endRevert("salvage");
+    RepairSetupProfiler::endRevert(reason);
     swap->reverted = true;
     // The batch keeps the other moves, as a re-commit without this one would:
     // a later undo or speculation of the batch must not count this move.  The
@@ -781,7 +849,10 @@ bool ParallelEvalPolicy::revertInPlace(const std::vector<MoveCandidate*>& moves,
   batch_moves -= reverted;
   committed_moves_ -= reverted;
   tentative_moves_ -= reverted;
-  RepairSetupProfiler::event("batch_salvage_in_place_reverts", reverted);
+  RepairSetupProfiler::event(std::string_view(reason) == "salvage"
+                                 ? "batch_salvage_in_place_reverts"
+                                 : "batch_limit_recheck_in_place_reverts",
+                             reverted);
 
   return true;
 }

@@ -1073,6 +1073,11 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                                   const sta::LibertyCell* replacement,
                                   const sta::Mode* mode = nullptr,
                                   bool estimate_wires = false);
+  // Requires inst to be swapped from before_cell and wire parasitics to be
+  // current.
+  bool swappedInputPinsKeepMaxCap(sta::Instance* inst,
+                                  const sta::LibertyCell* before_cell,
+                                  const sta::Mode* mode = nullptr);
   // An input pin whose fanin max-cap check a cell swap skips: a register
   // clock pin of an ideal clock, or a scan-enable/scan-in pin.
   bool skipsFaninMaxCap(const sta::Pin* pin, const sta::Mode* mode);
@@ -1080,6 +1085,12 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   // limit is violated, and no bound without a limit.
   float maxCapIncrease(const sta::Pin* drvr_pin);
   bool checkMaxCapOK(const sta::Pin* drvr_pin, float cap_delta);
+  bool inputPinsKeepMaxCap(sta::Instance* inst,
+                           const sta::LibertyCell* before_cell,
+                           const sta::LibertyCell* after_cell,
+                           const sta::Mode* mode,
+                           bool estimate_wires,
+                           bool already_applied);
 
   // Cached fanin max-cap headroom for one input pin of a candidate cell.
   struct InputCapBudget
