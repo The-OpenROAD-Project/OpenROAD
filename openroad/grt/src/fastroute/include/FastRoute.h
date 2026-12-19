@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -311,6 +312,49 @@ struct Maze3DViaCosts
   std::vector<int> down_res_aware;
   std::vector<int> up_res_aware;
   double default_wire_res = 0.0;
+};
+
+// Reusable scratch buffers for 2D maze routing, sized to the active edge's
+// local routing region [region_x1, region_x2] x [region_y1, region_y2].
+struct Maze2DScratch
+{
+  int region_x1 = 0;
+  int region_x2 = 0;
+  int region_y1 = 0;
+  int region_y2 = 0;
+  int region_width = 0;
+  int region_height = 0;
+  size_t region_area = 0;
+  double big_int = 1e9;
+  std::vector<double> d1;
+  std::vector<int> corr_edge;
+  std::vector<int16_t> parent_x1;
+  std::vector<int16_t> parent_y1;
+  std::vector<int16_t> parent_x3;
+  std::vector<int16_t> parent_y3;
+  std::vector<uint8_t> hv;
+  std::vector<uint8_t> hyper_v;
+  std::vector<uint8_t> hyper_h;
+  std::vector<uint8_t> pop_heap2;
+  std::vector<double*> src_heap;
+  std::vector<size_t> dest_heap;
+  std::vector<bool> visited;
+  std::vector<int> queue;
+
+  bool inRegion(int x, int y) const
+  {
+    return x >= region_x1 && x <= region_x2 && y >= region_y1 && y <= region_y2;
+  }
+
+  size_t localIndex(int y, int x) const
+  {
+    assert(inRegion(x, y));
+    return static_cast<size_t>(y - region_y1)
+               * static_cast<size_t>(region_width)
+           + static_cast<size_t>(x - region_x1);
+  }
+
+  void resetRegion(int x1, int x2, int y1, int y2);
 };
 
 // Reusable scratch buffers for 3D maze routing, sized to the active edge's
@@ -799,16 +843,7 @@ class FastRouteCore
                    std::vector<std::pair<int16_t, int16_t>>& blocked_positions,
                    std::vector<GPoint3D>& new_route);
   void convertToMazerouteNet(int netID);
-  void setupHeap(int netID,
-                 int edgeID,
-                 std::vector<double*>& src_heap,
-                 std::vector<double*>& dest_heap,
-                 multi_array<double, 2>& d1,
-                 multi_array<double, 2>& d2,
-                 int regionX1,
-                 int regionX2,
-                 int regionY1,
-                 int regionY2);
+  void setupHeap(int netID, int edgeID, Maze2DScratch& scratch);
   int copyGrids(const std::vector<TreeNode>& treenodes,
                 int n1,
                 int n2,
@@ -1276,15 +1311,6 @@ class FastRouteCore
   bool overflow_3d_valid_ = false;
   OverflowAccumulator h_overflow_3d_;
   OverflowAccumulator v_overflow_3d_;
-  multi_array<int, 2> corr_edge_;
-  multi_array<int16_t, 2> parent_x1_;
-  multi_array<int16_t, 2> parent_y1_;
-  multi_array<int16_t, 2> parent_x3_;
-  multi_array<int16_t, 2> parent_y3_;
-  multi_array<bool, 2> hv_;
-  multi_array<bool, 2> hyper_v_;
-  multi_array<bool, 2> hyper_h_;
-  multi_array<bool, 2> in_region_;
 
   std::vector<StTree> sttrees_;  // the Steiner trees
   std::vector<StTree> sttrees_bk_;
@@ -1302,15 +1328,6 @@ class FastRouteCore
       horizontal_blocked_intervals_;
 
   std::vector<int> net_ids_;
-
-  // Maze 2D variables
-  std::vector<bool> pop_heap2_2D_;
-  std::vector<double*> src_heap_2D_;
-  std::vector<double*> dest_heap_2D_;
-  multi_array<double, 2> d1_2D_;
-  multi_array<double, 2> d2_2D_;
-  std::vector<bool> visited_2D_;
-  std::vector<int> queue_2D_;
 
   // Maze 3D scratch buffers (bundled so worker-local instances can be created
   // for parallel 3D maze routing).
