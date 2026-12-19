@@ -1098,6 +1098,9 @@ static boost::json::object serializeProperty(
     boost::json::array children;
     children.reserve(sel_set->size());
     for (const auto& sel : *sel_set) {
+      if (!sel) {
+        continue;
+      }
       boost::json::object child;
       int id = storeSelectable(selectables, sel);
       child["name"] = sel.getName();

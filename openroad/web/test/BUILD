@@ -99,6 +99,7 @@ test_suite(
     name = "cpp_tests",
     tests = [
         ":browser_launcher_test",
+        ":descriptors_test",
         ":field_solver_handler_test",
         ":gif_test",
         ":gui_dispatch_test",
@@ -458,6 +459,27 @@ cc_test(
         "//openroad/web",
         "//openroad/web:core",
         "@boost.json",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "descriptors_test",
+    srcs = ["cpp/TestDescriptors.cpp"],
+    data = [
+        "//test:nangate45_data",
+    ],
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:nangate45_fixture",
+        "//openroad/tst:physical_builder",
+        "//openroad/web",
+        "//openroad/web:core",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
