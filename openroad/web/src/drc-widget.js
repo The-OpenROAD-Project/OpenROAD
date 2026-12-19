@@ -4,7 +4,7 @@
 // DRC viewer widget — category selector, violation tree, load/highlight.
 // Matches the capabilities of the Qt GUI DRCWidget.
 
-import { titleOnHost, zoomToBBox } from './ui-utils.js';
+import { joinServerPath, titleOnHost, zoomToBBox } from './ui-utils.js';
 
 export class DrcWidget {
     constructor(app, redrawAllLayers, refreshOverlay) {
@@ -14,7 +14,12 @@ export class DrcWidget {
         this._categories = [];
         this._activeCategory = '';
         this._markerTree = null;  // server response for current category
+        this._rowsByMarker = new WeakMap();
         this._expandedNodes = new Set();
+        this._noneChosen = false;      // the user picked "(none)"
+        this._serverCategory = '';     // the category the server last confirmed
+        this._queuedLoad = null;       // the drc_markers request to send next
+        this._inFlightCategory = null; // the category of the one in flight
 
         this._build();
         this._app.websocketManager.readyPromise.then(() => this.refresh());
@@ -52,8 +57,7 @@ export class DrcWidget {
 
     _bindEvents() {
         this._categorySelect.addEventListener('change', () => {
-            this._activeCategory = this._categorySelect.value;
-            this._loadMarkers();
+            this.selectCategory(this._categorySelect.value);
         });
 
         this._loadBtn.addEventListener('click', () => {
@@ -72,14 +76,20 @@ export class DrcWidget {
             });
     }
 
+    // Reloads after a Tcl command or a marker change. Markers keep the
+    // visibility the user gave them.
     refresh() {
         this._loadCategories().then(() => {
-            // Auto-select first category if none is active
-            if (!this._activeCategory && this._categories.length > 0) {
+            // Auto-select the first category until the user chooses "(none)".
+            if (!this._activeCategory && !this._noneChosen
+                && this._categories.length > 0) {
                 this._activeCategory = this._categories[0].name;
                 this._categorySelect.value = this._activeCategory;
             }
-            if (this._activeCategory) {
+            // A category that is gone, even while it loads or waits to be sent,
+            // or a "(none)" the server refused, must still reach the server.
+            if (this._activeCategory || this._serverCategory
+                || this._inFlightCategory || this._queuedLoad?.category) {
                 this._loadMarkers();
             }
         });
@@ -113,32 +123,84 @@ export class DrcWidget {
         }
     }
 
-    _loadMarkers() {
-        if (!this._activeCategory) {
+    // `resetVisibility` starts every marker of the category hidden; it is set
+    // only when the user picks the category.
+    _loadMarkers({ resetVisibility = false } = {}) {
+        const category = this._activeCategory;
+        if (!category) {
             this._markerTree = null;
             this._treeContainer.innerHTML = '';
             this._infoBar.textContent = '';
-            this._refreshOverlay();
-            return;
+            this._update3DHighlights();
+        } else {
+            this._treeContainer.innerHTML = '<div class="drc-loading">Loading...</div>';
         }
 
-        this._treeContainer.innerHTML = '<div class="drc-loading">Loading...</div>';
+        const queued = this._queuedLoad;
+        this._queuedLoad = {
+            category,
+            resetVisibility: resetVisibility
+                || (queued?.category === category && queued.resetVisibility),
+        };
+        if (this._inFlightCategory === null) {
+            this._sendQueuedLoad();
+        }
+    }
 
-        this._app.websocketManager.request({
-            type: 'drc_markers',
-            category: this._activeCategory
-        }).then(data => {
-            this._markerTree = data;
-            this._renderTree();
+    // Sends one drc_markers request at a time: the server runs a session's
+    // requests in parallel, so a later one could finish first.
+    _sendQueuedLoad() {
+        const load = this._queuedLoad;
+        this._queuedLoad = null;
+        this._inFlightCategory = load ? load.category : null;
+        if (!load) return;
+
+        // An empty category tells the server to stop drawing the last one.
+        const msg = { type: 'drc_markers', category: load.category };
+        if (load.category && load.resetVisibility) {
+            msg.reset_visibility = true;
+        }
+        const superseded = () =>
+            this._queuedLoad !== null || load.category !== this._activeCategory;
+        this._app.websocketManager.request(msg).then(data => {
+            this._serverCategory = load.category;
+            if (superseded()) return;
+            if (load.category) {
+                this._markerTree = data;
+                this._indexMarkers();
+                this._renderTree();
+                this._update3DHighlights();
+            }
             this._refreshOverlay();
         }).catch(err => {
+            console.error('Failed to load DRC markers:', err);
+            if (superseded() || !load.category) return;
             this._treeContainer.innerHTML = '';
             const errDiv = document.createElement('div');
             errDiv.className = 'drc-error';
             errDiv.textContent = `Error: ${err}`;
             this._treeContainer.appendChild(errDiv);
-            console.error('Failed to load DRC markers:', err);
-        });
+        }).finally(() => this._sendQueuedLoad());
+    }
+
+    // Gives each marker the path of the category that holds it and a key that
+    // tells it apart, since marker ids restart in every category.
+    _indexMarkers() {
+        const tree = this._markerTree;
+        if (!tree || tree.error) return;
+
+        const walk = (category, path) => {
+            // The key is JSON.stringify([...path, marker.id]).
+            const prefix = JSON.stringify(path).slice(0, -1);
+            for (const marker of category.markers || []) {
+                marker.path = path;
+                marker.key = `${prefix},${marker.id}]`;
+            }
+            for (const sub of category.subcategories || []) {
+                walk(sub, [...path, sub.name]);
+            }
+        };
+        walk(tree, [tree.name || this._activeCategory]);
     }
 
     _renderTree() {
@@ -175,7 +237,7 @@ export class DrcWidget {
                 name: rootName || 'Markers',
                 count: directMarkers.length,
                 markers: directMarkers,
-            }, []));
+            }, [], { directOnly: true }));
         }
         for (const sub of subcats) {
             tree.appendChild(this._buildCategoryNode(sub, [rootName]));
@@ -187,7 +249,7 @@ export class DrcWidget {
     // `parentPath` is the chain of category names from the top-level category
     // down to this node's parent. Names are unique only among siblings, so the
     // full path is what addresses a category on the server.
-    _buildCategoryNode(category, parentPath = []) {
+    _buildCategoryNode(category, parentPath = [], { directOnly = false } = {}) {
         const path = [...parentPath, category.name];
 
         const node = document.createElement('div');
@@ -211,7 +273,8 @@ export class DrcWidget {
         checkbox.className = 'drc-visibility-check';
         checkbox.addEventListener('change', (e) => {
             e.stopPropagation();
-            this._toggleCategoryVisibility(category, checkbox.checked, path);
+            this._toggleCategoryVisibility(category, checkbox.checked, path,
+                                           directOnly);
         });
         header.appendChild(checkbox);
 
@@ -266,7 +329,7 @@ export class DrcWidget {
     _buildMarkerNode(marker) {
         const row = document.createElement('div');
         row.className = 'drc-marker-row';
-        row.dataset.markerId = marker.id;
+        this._rowsByMarker.set(marker, row);
         if (!marker.visited) {
             row.classList.add('drc-unvisited');
         }
@@ -278,7 +341,7 @@ export class DrcWidget {
         checkbox.addEventListener('change', (e) => {
             e.stopPropagation();
             marker.visible = checkbox.checked;
-            this._updateMarker(marker.id, 'visible', checkbox.checked);
+            this._updateMarker(marker, 'visible', checkbox.checked);
         });
         row.appendChild(checkbox);
 
@@ -315,17 +378,18 @@ export class DrcWidget {
         return row;
     }
 
-    highlightMarkerById(markerId, openInspector = false) {
-        const marker = this._findMarkerById(markerId);
+    // `key` is the marker's `key`, as the 3D view hands it back.
+    highlightMarkerByKey(key, openInspector = false) {
+        const marker = this._findMarkerByKey(key);
         if (marker) this._highlightMarker(marker, openInspector);
     }
 
-    _findMarkerById(markerId) {
+    _findMarkerByKey(key) {
         const walk = (node) => {
             if (!node) return null;
             if (node.markers) {
                 for (const m of node.markers) {
-                    if (m.id === markerId) return m;
+                    if (m.key === key) return m;
                 }
             }
             if (node.subcategories) {
@@ -342,13 +406,13 @@ export class DrcWidget {
     _highlightMarker(marker, openInspector = false) {
         this._app.websocketManager.request({
             type: 'drc_highlight',
+            path: marker.path,
             marker_id: marker.id,
             open_inspector: openInspector,
         }).then(data => {
             if (data.ok && data.bbox) {
                 marker.visited = true;
-                const row = this._treeContainer.querySelector(
-                    `.drc-marker-row[data-marker-id="${marker.id}"]`);
+                const row = this._rowsByMarker.get(marker);
                 if (row) row.classList.remove('drc-unvisited');
 
                 this._zoomToBBox(data.bbox);
@@ -392,10 +456,11 @@ export class DrcWidget {
                    0);
     }
 
-    _updateMarker(markerId, field, value) {
+    _updateMarker(marker, field, value) {
         this._app.websocketManager.request({
             type: 'drc_update_marker',
-            marker_id: markerId,
+            path: marker.path,
+            marker_id: marker.id,
             field: field,
             value: !!value
         }).then(() => {
@@ -471,7 +536,7 @@ export class DrcWidget {
         if (!node) return out;
         if (node.markers) {
             for (const m of node.markers) {
-                out.set(m.id, m.visible);
+                out.set(m, m.visible);
             }
         }
         if (node.subcategories) {
@@ -480,22 +545,6 @@ export class DrcWidget {
             }
         }
         return out;
-    }
-
-    _restoreMarkerVisibility(node, snapshot) {
-        if (!node) return;
-        if (node.markers) {
-            for (const m of node.markers) {
-                if (snapshot.has(m.id)) {
-                    m.visible = snapshot.get(m.id);
-                }
-            }
-        }
-        if (node.subcategories) {
-            for (const sub of node.subcategories) {
-                this._restoreMarkerVisibility(sub, snapshot);
-            }
-        }
     }
 
     _allMarkersVisible(category) {
@@ -512,7 +561,7 @@ export class DrcWidget {
         return true;
     }
 
-    _toggleCategoryVisibility(category, visible, path) {
+    _toggleCategoryVisibility(category, visible, path, directOnly = false) {
         const snapshot = this._snapshotMarkerVisibility(category);
         this._setMarkersVisible(category, visible);
         this._renderTree();
@@ -521,7 +570,8 @@ export class DrcWidget {
             type: 'drc_update_category_visibility',
             category: category.name,
             path: path || [category.name],
-            visible: !!visible
+            visible: !!visible,
+            direct_only: directOnly,
         }).then(() => {
             this._refreshOverlay();
             this._update3DHighlights();
@@ -530,27 +580,26 @@ export class DrcWidget {
             }
         }).catch(err => {
             console.error('Failed to update category visibility:', err);
-            this._restoreMarkerVisibility(category, snapshot);
+            for (const [marker, wasVisible] of snapshot) {
+                marker.visible = wasVisible;
+            }
             this._renderTree();
         });
     }
 
     _showLoadDialog() {
         const dialog = new DrcFileDialog(this._app, (category) => {
-            this._activeCategory = category;
-            this._loadCategories().then(() => {
-                this._categorySelect.value = this._activeCategory;
-                this._loadMarkers();
-            });
+            this._loadCategories().then(() => this.selectCategory(category));
         });
         dialog.open();
     }
 
-    // Called externally to select a specific category (e.g. from inspector)
+    // Picks a category as the user does: its markers start hidden.
     selectCategory(name) {
         this._activeCategory = name;
+        this._noneChosen = name === '';
         this._categorySelect.value = name;
-        this._loadMarkers();
+        this._loadMarkers({ resetVisibility: true });
     }
 }
 
@@ -687,19 +736,19 @@ class DrcFileDialog {
             name.textContent = entry.name;
             row.appendChild(name);
 
+            const entryPath = joinServerPath(this._currentPath, entry.name);
             if (entry.is_dir) {
-                this._listen(row, 'click',
-                    () => this._navigate(this._currentPath + '/' + entry.name));
+                this._listen(row, 'click', () => this._navigate(entryPath));
             } else {
                 this._listen(row, 'click', () => {
                     const prev = this._fileList.querySelector('.fb-selected');
                     if (prev) prev.classList.remove('fb-selected');
                     row.classList.add('fb-selected');
-                    this._pathInput.value = this._currentPath + '/' + entry.name;
+                    this._pathInput.value = entryPath;
                     this._updateOkState();
                 });
                 this._listen(row, 'dblclick', () => {
-                    this._pathInput.value = this._currentPath + '/' + entry.name;
+                    this._pathInput.value = entryPath;
                     this._updateOkState();
                     this._submit();
                 });
