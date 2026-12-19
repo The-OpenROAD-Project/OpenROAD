@@ -27,12 +27,8 @@ def join_files(file_list):
     combined_bytes = bytearray()
 
     for file_name in file_list:
-        try:
-            with open(file_name, "rb") as f:
-                content = f.read()
-                combined_bytes.extend(content)
-        except Exception as e:
-            print(f"Error reading {file_name}: {e}")
+        with open(file_name, "rb") as f:
+            combined_bytes.extend(f.read())
 
     return bytes(combined_bytes)
 
