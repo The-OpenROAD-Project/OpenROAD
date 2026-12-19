@@ -141,6 +141,9 @@ class TechChar
 
   void create();
 
+  // Sets up the length unit and clock wire RC without characterizing the LUT.
+  void createGeometryOnly();
+
   void report() const;
   void reportSegment(unsigned key) const;
   void reportSegments(uint8_t length, uint8_t load, uint8_t outputSlew) const;
