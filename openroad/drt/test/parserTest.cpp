@@ -4,11 +4,16 @@
 #include <memory>
 #include <utility>
 
+#include "db/obj/frBlock.h"
 #include "db/obj/frShape.h"
 #include "db/obj/frVia.h"
+#include "db/tech/frConstraint.h"
+#include "db/tech/frLayer.h"
+#include "db/tech/frTechObject.h"
 #include "drt-global.h"
 #include "fixture.h"
 #include "frBaseTypes.h"
+#include "frDesign.h"
 #include "gtest/gtest.h"
 #include "io/io.h"
 #include "odb/db.h"
@@ -244,6 +249,54 @@ TEST_F(NdrSafeDistTest, ViaOnANetSetsTheOverhang)
   EXPECT_GE(router_cfg->getDrcDist(kM2), 300);
   EXPECT_GE(router_cfg->getDrcDist(kV2), 300);
   EXPECT_GE(router_cfg->getDrcDist(kM3), 300);
+}
+
+TEST_F(Fixture, MinStep58CopiesSecondAdjacentLength)
+{
+  odb::dbDatabase* db = db_tech->getDb();
+  odb::dbBlock* block
+      = odb::dbBlock::create(odb::dbChip::create(db, db_tech), "top");
+  block->setMinRoutingLayer(1);
+  block->setMaxRoutingLayer(1);
+  db_tech->setManufacturingGrid(10);
+  odb::dbTechLayer* m1 = db_tech->findLayer("m1");
+  ASSERT_NE(m1, nullptr);
+  m1->setWidth(100);
+  m1->setMinWidth(100);
+  auto* rule = odb::dbTechLayerMinStepRule::create(m1);
+  rule->setMinStepLength(180);
+  rule->setMinAdjLength1(220);
+  rule->setMinAdjLength1Valid(true);
+  rule->setMinAdjLength2(40);
+  rule->setMinAdjLength2Valid(true);
+  auto* rule_no_adj2 = odb::dbTechLayerMinStepRule::create(m1);
+  rule_no_adj2->setMinStepLength(180);
+  rule_no_adj2->setMinAdjLength1(220);
+  rule_no_adj2->setMinAdjLength1Valid(true);
+  rule_no_adj2->setMinAdjLength2(40);
+  rule_no_adj2->setMinAdjLength2Valid(false);
+
+  frDesign parsed_design(logger.get(), router_cfg.get());
+  parsed_design.setTopBlock(std::make_unique<frBlock>("top"));
+  io::Parser parser(db, &parsed_design, logger.get(), router_cfg.get());
+  parser.readTechAndLibs(db);
+
+  frLayer* fr_m1 = parsed_design.getTech()->getLayer("m1");
+  ASSERT_NE(fr_m1, nullptr);
+  ASSERT_EQ(fr_m1->getLef58MinStepConstraints().size(), 2);
+  bool saw_adj2 = false;
+  bool saw_no_adj2 = false;
+  for (const auto* con : fr_m1->getLef58MinStepConstraints()) {
+    if (con->hasMinAdjacentLength2()) {
+      EXPECT_EQ(con->getMinAdjacentLength2(), 40);
+      saw_adj2 = true;
+    } else {
+      EXPECT_EQ(con->getMinAdjacentLength2(), -1);
+      saw_no_adj2 = true;
+    }
+  }
+  EXPECT_TRUE(saw_adj2);
+  EXPECT_TRUE(saw_no_adj2);
 }
 
 }  // namespace
