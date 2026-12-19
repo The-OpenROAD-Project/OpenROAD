@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -2167,6 +2168,17 @@ class frLef58AreaConstraint : public frConstraint
   frLef58AreaConstraint(odb::dbTechLayerAreaRule* dbRule) : db_rule_(dbRule) {}
   // getter
   odb::dbTechLayerAreaRule* getODBRule() const { return db_rule_; }
+  int64_t getMinArea() const { return db_rule_->getArea(); }
+  bool isUnconditional() const { return isUnconditional(db_rule_); }
+  static bool isUnconditional(const odb::dbTechLayerAreaRule* rule)
+  {
+    return !rule->isExceptRectangle() && rule->getRectWidth() == 0
+           && rule->getExceptMinWidth() == 0 && rule->getExceptEdgeLength() == 0
+           && rule->getExceptEdgeLengths() == std::pair<int, int>{0, 0}
+           && rule->getExceptMinSize() == std::pair<int, int>{0, 0}
+           && rule->getExceptStep() == std::pair<int, int>{0, 0}
+           && rule->getOverlap() == 0 && rule->getTrimLayer() == nullptr;
+  }
 
   // others
   frConstraintTypeEnum typeId() const override
