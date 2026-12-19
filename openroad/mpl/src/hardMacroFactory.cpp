@@ -128,8 +128,7 @@ HardMacro::Halo HardMacroFactory::buildPinAwareHalo(odb::dbInst* inst,
         // corner) the pin's layer direction is used to choose between
         // candidates
         if (isEquidistantDifferentDirections(candidate, second_candidate)) {
-          auto direction
-              = (mpin->getGeometry().begin())->getTechLayer()->getDirection();
+          auto direction = getPinLayer(mpin)->getDirection();
           if (direction == odb::dbTechLayerDir::VERTICAL) {
             closest = isVertical(candidate.second) ? second_candidate.second
                                                    : candidate.second;

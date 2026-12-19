@@ -92,7 +92,6 @@ class Snapper
 
   LayerDataList computeLayerDataList(
       const odb::dbTechLayerDir& target_direction);
-  odb::dbTechLayer* getPinLayer(odb::dbMPin* pin);
   static GridPattern getTrackGridPattern(
       odb::dbTrackGrid* track_grid,
       int pattern_idx,
