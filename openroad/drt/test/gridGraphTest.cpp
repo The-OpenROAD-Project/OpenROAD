@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <cstddef>
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <queue>
 #include <utility>
 #include <vector>
 
@@ -19,6 +22,7 @@
 #include "dr/FlexDR.h"
 #include "dr/FlexGridGraph.h"
 #include "dr/FlexMazeTypes.h"
+#include "dr/FlexWavefront.h"
 #include "fixture.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
@@ -424,6 +428,82 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
     EXPECT_FALSE(graph.hasEdge(a.x(), a.y(), a.z(), frDirEnum::E));
     EXPECT_FALSE(graph.hasEdge(b.x(), b.y(), b.z(), frDirEnum::W));
   }
+}
+
+TEST(FlexWavefrontTest, MatchesStdPriorityQueueAndReplaceTop)
+{
+  auto make_grid = [](int x,
+                      int y,
+                      int z,
+                      frCoord dist,
+                      frCost path_cost,
+                      frCost cost,
+                      uint8_t buf,
+                      bool prev_up,
+                      frCoord tlen) {
+    return FlexWavefrontGrid(
+        x, y, z, x * 10, y * 10, prev_up, tlen, dist, path_cost, cost, buf);
+  };
+
+  std::vector<FlexWavefrontGrid> items;
+  items.reserve(160);
+  // Cover normal costs, ties on cost+dist, extreme zIdx (<0, 61, 62, 63, 100),
+  // and pathCost ties differing only in low 6 bits.
+  const std::vector<int> zs = {-2, -1, 0, 1, 15, 61, 62, 63, 100};
+  const std::vector<frCoord> dists = {-50, 0, 10, 10, 200};
+  const std::vector<frCost> costs = {0, 100, 100, 250, 5000};
+  const std::vector<frCost> paths = {0, 1, 63, 64, 65, 1024};
+  for (size_t i = 0; i < 160; ++i) {
+    items.push_back(make_grid(static_cast<int>((i * 7) % 11),
+                              static_cast<int>((i * 13) % 9),
+                              zs[i % zs.size()],
+                              dists[(i / 3) % dists.size()],
+                              paths[(i / 5) % paths.size()],
+                              costs[(i / 7) % costs.size()],
+                              static_cast<uint8_t>(i & 0x3Fu),
+                              (i & 1u) != 0,
+                              static_cast<frCoord>((i * 3) % 5)));
+  }
+
+  FlexWavefront wf;
+  std::priority_queue<FlexWavefrontGrid> ref;
+  for (size_t i = 0; i < items.size(); ++i) {
+    if (i > 0 && (i % 5 == 0) && !wf.empty()) {
+      const bool wf_outranks = wf.outranksTop(items[i]);
+      const bool ref_outranks = ref.top() < items[i];
+      EXPECT_EQ(wf_outranks, ref_outranks) << "mismatch at i=" << i;
+      if (!wf_outranks) {
+        const FlexWavefrontGrid got = wf.replaceTop(items[i]);
+        const FlexWavefrontGrid exp = ref.top();
+        ref.pop();
+        ref.push(items[i]);
+        EXPECT_EQ(got.getCost(), exp.getCost());
+        EXPECT_EQ(got.getPathCost(), exp.getPathCost());
+        EXPECT_EQ(got.x(), exp.x());
+        EXPECT_EQ(got.y(), exp.y());
+        EXPECT_EQ(got.z(), exp.z());
+        EXPECT_EQ(got.getBackTraceBuffer(), exp.getBackTraceBuffer());
+        continue;
+      }
+    }
+    wf.push(items[i]);
+    ref.push(items[i]);
+  }
+  ASSERT_EQ(wf.size(), ref.size());
+  while (!ref.empty()) {
+    const FlexWavefrontGrid got = wf.popTop();
+    const FlexWavefrontGrid exp = ref.top();
+    ref.pop();
+    EXPECT_EQ(got.getCost(), exp.getCost());
+    EXPECT_EQ(got.getPathCost(), exp.getPathCost());
+    EXPECT_EQ(got.x(), exp.x());
+    EXPECT_EQ(got.y(), exp.y());
+    EXPECT_EQ(got.z(), exp.z());
+    EXPECT_EQ(got.isPrevViaUp(), exp.isPrevViaUp());
+    EXPECT_EQ(got.getTLength(), exp.getTLength());
+    EXPECT_EQ(got.getBackTraceBuffer(), exp.getBackTraceBuffer());
+  }
+  EXPECT_TRUE(wf.empty());
 }
 
 }  // namespace drt
