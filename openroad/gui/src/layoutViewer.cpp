@@ -54,6 +54,7 @@
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "options.h"
 #include "painter.h"
 #include "renderThread.h"
 #include "ruler.h"

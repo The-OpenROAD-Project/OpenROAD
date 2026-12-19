@@ -22,7 +22,9 @@
 #include <utility>
 #include <vector>
 
+#include "OptimizerTypes.hh"
 #include "RepairSetupMoveSampler.hh"
+#include "RepairSetupMoveSnapshot.hh"
 #include "RepairSetupProfiler.hh"
 #include "rsz/Resizer.hh"
 #include "utl/Logger.h"

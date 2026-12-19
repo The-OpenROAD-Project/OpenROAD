@@ -18,7 +18,9 @@
 
 #include "DataType.h"
 #include "FastRoute.h"
+#include "Overflow.h"
 #include "odb/db.h"
+#include "utl/Logger.h"
 
 namespace grt {
 

@@ -41,6 +41,7 @@
 #include "MoveGenerator.hh"
 #include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
+#include "ParallelEvalState.hh"
 #include "Rebuffer.hh"
 #include "RebufferMtCandidate.hh"
 #include "RebufferMtGenerator.hh"
