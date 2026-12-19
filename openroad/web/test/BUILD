@@ -60,6 +60,7 @@ py_test(
     data = [
         "//openroad/web:package.json",
         "//openroad/web:pnpm-lock.yaml",
+        "//openroad/web:pnpm-workspace.yaml",
     ],
     deps = ["@openroad-pip//pyyaml"],
 )
