@@ -28,6 +28,7 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "rp/FlexRP.h"
 
 using odb::dbTechLayerType;
 
@@ -1180,6 +1181,149 @@ TEST_P(EolBasicFixture, eol_basic)
 }
 
 INSTANTIATE_TEST_SUITE_P(EolBasicSuite, EolBasicFixture, testing::Bool());
+
+using EolExactWidthParam = std::tuple<bool, frUInt4, bool>;
+using EolExactWidthFixture = FixtureWithParam<EolExactWidthParam>;
+
+TEST_P(EolExactWidthFixture, eol_exact_width_boundaries)
+{
+  const auto [exact_width, wire_width, expect_violation] = GetParam();
+  auto* con = makeLef58SpacingEolConstraint(2);
+  con->setEol(200, 200, exact_width);
+
+  frNet* n1 = makeNet("n1");
+  makePathseg(n1, 2, {500, 0}, {500, 500}, wire_width);
+  makePathseg(n1, 2, {0, 700}, {1000, 700}, 100);
+
+  runGC();
+
+  const auto& markers = worker.getMarkers();
+  if (!expect_violation) {
+    EXPECT_TRUE(markers.empty());
+    return;
+  }
+  ASSERT_EQ(markers.size(), 1);
+  const frCoord half = static_cast<frCoord>(wire_width / 2);
+  testMarker(markers[0].get(),
+             2,
+             frConstraintTypeEnum::frcLef58SpacingEndOfLineConstraint,
+             odb::Rect(500 - half, 500, 500 + half, 650));
+}
+
+INSTANTIATE_TEST_SUITE_P(EolExactWidthSuite,
+                         EolExactWidthFixture,
+                         testing::Values(std::make_tuple(true, 180, false),
+                                         std::make_tuple(true, 200, true),
+                                         std::make_tuple(true, 220, false),
+                                         std::make_tuple(false, 180, true),
+                                         std::make_tuple(false, 200, false),
+                                         std::make_tuple(false, 220, false)));
+
+using EolExactWidthTargetNetFixture = FixtureWithParam<frUInt4>;
+
+TEST_P(EolExactWidthTargetNetFixture, eol_exact_width_target_net)
+{
+  const frUInt4 wire_width = GetParam();
+  auto* con = makeLef58SpacingEolConstraint(2);
+  con->setEol(200, 200, true);
+
+  frNet* n1 = makeNet("n1");
+  frNet* n2 = makeNet("n2");
+  makePathseg(n1, 2, {500, 0}, {500, 500}, wire_width);
+  makePathseg(n2, 2, {0, 850}, {1000, 850}, 400);
+
+  initRegionQuery();
+  const odb::Rect work(0, 0, 2000, 2000);
+  worker.setExtBox(work);
+  worker.setDrcBox(work);
+  worker.init(design.get());
+
+  ASSERT_TRUE(worker.setTargetNet(n2));
+  worker.main();
+  EXPECT_EQ(worker.getMarkers().size(), wire_width == 200 ? 1u : 0u);
+
+  ASSERT_TRUE(worker.setTargetNet(n1));
+  worker.main();
+  EXPECT_EQ(worker.getMarkers().size(), wire_width == 200 ? 1u : 0u);
+}
+
+INSTANTIATE_TEST_SUITE_P(EolExactWidthTargetNetSuite,
+                         EolExactWidthTargetNetFixture,
+                         testing::Values(180, 200, 220));
+
+TEST_F(GCFixture, flexrp_eol_exact_width_default_and_ndr)
+{
+  auto* con_non_exact = makeLef58SpacingEolConstraint(2, 200, 200, 50);
+  con_non_exact->setEol(200, 200, false);
+  auto* con_140 = makeLef58SpacingEolConstraint(2, 300, 140, 120);
+  con_140->setEol(300, 140, true);
+  auto* con_220 = makeLef58SpacingEolConstraint(2, 400, 220, 180);
+  con_220->setEol(400, 220, true);
+
+  auto add_ndr = [&](const char* name, frCoord width) {
+    auto ndr = std::make_unique<frNonDefaultRule>();
+    ndr->setName(name);
+    ndr->setWidth(width, 0);
+    auto* ptr = ndr.get();
+    design->getTech()->addNDR(std::move(ndr));
+    return ptr;
+  };
+  frNonDefaultRule* ndr_140 = add_ndr("w140", 140);
+  frNonDefaultRule* ndr_200 = add_ndr("w200", 200);
+  frNonDefaultRule* ndr_220 = add_ndr("w220", 220);
+
+  FlexRP rp(design.get(), logger.get(), router_cfg.get());
+  rp.main();
+
+  const auto def_con
+      = design->getTech()->getLayer(2)->getDrEolSpacingConstraint();
+  EXPECT_EQ(def_con.eolWidth, 199);
+  EXPECT_EQ(def_con.eolSpace, 200);
+  EXPECT_EQ(def_con.eolWithin, 50);
+
+  const auto c140 = ndr_140->getDrEolSpacingConstraint(0);
+  EXPECT_EQ(c140.eolWidth, 140);
+  EXPECT_EQ(c140.eolSpace, 300);
+  EXPECT_EQ(c140.eolWithin, 120);
+
+  const auto c200 = ndr_200->getDrEolSpacingConstraint(0);
+  EXPECT_EQ(c200.eolWidth, 200);
+  EXPECT_EQ(c200.eolSpace, 0);
+  EXPECT_EQ(c200.eolWithin, 0);
+
+  const auto c220 = ndr_220->getDrEolSpacingConstraint(0);
+  EXPECT_EQ(c220.eolWidth, 220);
+  EXPECT_EQ(c220.eolSpace, 400);
+  EXPECT_EQ(c220.eolWithin, 180);
+}
+
+TEST_F(GCFixture, flexrp_eol_exact_width_nonexact_plus_one_no_collision)
+{
+  auto* con_non_exact = makeLef58SpacingEolConstraint(2, 200, 161, 50);
+  con_non_exact->setEol(200, 161, false);
+  auto* con_160 = makeLef58SpacingEolConstraint(2, 350, 160, 140);
+  con_160->setEol(350, 160, true);
+
+  auto ndr = std::make_unique<frNonDefaultRule>();
+  ndr->setName("w160");
+  ndr->setWidth(160, 0);
+  auto* ndr_160 = ndr.get();
+  design->getTech()->addNDR(std::move(ndr));
+
+  FlexRP rp(design.get(), logger.get(), router_cfg.get());
+  rp.main();
+
+  const auto def_con
+      = design->getTech()->getLayer(2)->getDrEolSpacingConstraint();
+  EXPECT_EQ(def_con.eolWidth, 160);
+  EXPECT_EQ(def_con.eolSpace, 200);
+  EXPECT_EQ(def_con.eolWithin, 50);
+
+  const auto c160 = ndr_160->getDrEolSpacingConstraint(0);
+  EXPECT_EQ(c160.eolWidth, 160);
+  EXPECT_EQ(c160.eolSpace, 350);
+  EXPECT_EQ(c160.eolWithin, 140);
+}
 
 // Check for a basic end-of-line (EOL) spacing violation.
 TEST_F(GCFixture, eol_endtoend)
