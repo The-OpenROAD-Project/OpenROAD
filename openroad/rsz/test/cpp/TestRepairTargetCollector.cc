@@ -20,6 +20,7 @@
 #include "db_sta/dbSta.hh"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "sta/Clock.hh"
 #include "sta/Delay.hh"
 #include "sta/Fuzzy.hh"
@@ -321,9 +322,9 @@ TEST_F(TestResizerMt, CollectorPathGroupTargetCacheClearAndFallback)
     ASSERT_EQ(ResizerTestPeer::groupWorstPathCount(collector),
               static_cast<size_t>(cap_count));
 
-    // Another findPathEnds() destroys prior PathEnd objects. Cached Path
-    // pointers point to paths owned by the graph, so they must stay valid
-    // and match a fresh query.
+    // Another grouped scan creates and destroys temporary PathEnd objects, but
+    // cached Path pointers refer to paths owned by the timing graph and must
+    // stay valid and match a fresh query.
     EXPECT_LE(collector.totalNegativeSlack(), 0.0f);
 
     const std::function<bool(sta::Pin*)> valid = [this](sta::Pin* pin) {
@@ -468,6 +469,130 @@ TEST_F(TestResizerMt, SetupLegacyPolicyLeavesGroupWorstPathsEmpty)
   setup_context.target_collector.refreshGroupSlacks();
   EXPECT_EQ(
       ResizerTestPeer::groupWorstPathCount(setup_context.target_collector), 0u);
+}
+
+TEST_F(TestResizerMtSequential, CollectorPathGroupParallelScanMatchesSerialScan)
+{
+  prepareFlipFlop("DFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+
+  odb::dbMaster* dff_master = db_->findMaster("DFF_X1");
+  odb::dbMaster* buf_master = db_->findMaster("BUF_X1");
+  ASSERT_NE(dff_master, nullptr);
+  ASSERT_NE(buf_master, nullptr);
+
+  odb::dbInst* mid = odb::dbInst::create(block_, buf_master, "rg_mid");
+  odb::dbInst* cap = odb::dbInst::create(block_, dff_master, "dq_cap");
+  odb::dbNet* mid_out = odb::dbNet::create(block_, "rg_mid_out");
+  odb::dbNet* cap_q = odb::dbNet::create(block_, "dq_cap_q");
+  mid->findITerm("A")->connect(block_->findNet("dq_q"));
+  mid->findITerm("Z")->connect(mid_out);
+  cap->findITerm("D")->connect(mid_out);
+  cap->findITerm("CK")->connect(block_->findNet("dq_clock"));
+  cap->findITerm("Q")->connect(cap_q);
+  mid->setLocation(12000, 1000);
+  mid->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  cap->setLocation(14000, 1000);
+  cap->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+
+  ep_.estimateWireParasitics();
+  resizer_.runRepairSetupPreamble();
+  ASSERT_EQ(resizer_.resolvePathGroup("reg2reg"), "reg2reg");
+
+  utl::SetAndRestore<std::string> group_guard(
+      ResizerTestPeer::pathGroup(resizer_), "reg2reg");
+
+  RepairTargetCollector serial(&resizer_);
+  serial.setRecordCritPathLoadPins(true);
+  serial.init(1.0f);
+  ASSERT_FALSE(serial.getViolatingEndpoints().empty());
+  ASSERT_FALSE(serial.critPathLoadPins().empty());
+
+  utl::ThreadPool scan_pool(3);
+  RepairTargetCollector parallel(&resizer_);
+  parallel.setRecordCritPathLoadPins(true);
+  parallel.setScanThreadPool(&scan_pool, 0);
+  parallel.init(1.0f);
+
+  ASSERT_EQ(parallel.getViolatingEndpoints().size(),
+            serial.getViolatingEndpoints().size());
+  for (size_t i = 0; i < serial.getViolatingEndpoints().size(); ++i) {
+    EXPECT_EQ(parallel.getViolatingEndpoints()[i].first,
+              serial.getViolatingEndpoints()[i].first);
+    EXPECT_FLOAT_EQ(parallel.getViolatingEndpoints()[i].second,
+                    serial.getViolatingEndpoints()[i].second);
+  }
+  EXPECT_EQ(parallel.critPathLoadPins(), serial.critPathLoadPins());
+  EXPECT_TRUE(
+      parallel.critPathLoadPins().contains(db_network_->findPin("dq_cap/D")));
+  EXPECT_FALSE(
+      parallel.critPathLoadPins().contains(db_network_->findPin("path_out")));
+
+  // Target collection matches serial collection without diverging.
+  const std::function<bool(sta::Pin*)> valid_pin = [this](sta::Pin* pin) {
+    return resizer_.isEditableLogicStdCell(resizer_.network()->instance(pin));
+  };
+  const std::function<bool(sta::Instance*)> valid_cell
+      = [this](sta::Instance* inst) {
+          return resizer_.isEditableLogicStdCell(inst);
+        };
+  std::unordered_set<sta::Pin*> serial_visited;
+  std::unordered_set<sta::Pin*> parallel_visited;
+  const std::vector<Target> serial_targets
+      = serial.collectCritPathDriverPinTargets(
+          valid_pin, 0, serial.getViolatingEndpoints().size(), serial_visited);
+  const std::vector<Target> parallel_targets
+      = parallel.collectCritPathDriverPinTargets(
+          valid_pin,
+          0,
+          parallel.getViolatingEndpoints().size(),
+          parallel_visited);
+  ASSERT_FALSE(parallel_targets.empty());
+  EXPECT_EQ(parallel_targets.size(), serial_targets.size());
+  EXPECT_EQ(parallel
+                .collectCaptureCellTargets(
+                    valid_cell, parallel.getViolatingEndpoints().size())
+                .size(),
+            serial
+                .collectCaptureCellTargets(
+                    valid_cell, serial.getViolatingEndpoints().size())
+                .size());
+
+  // worstAndTotalNegativeSlack must agree with worstSlack + totalNegativeSlack
+  // on both the violation-free fallback path and the violating path.
+  auto check_qor = [&](const bool expect_violating) {
+    sta::Slack wns_sep = 0.0f;
+    sta::Vertex* worst_sep = nullptr;
+    parallel.worstSlack(wns_sep, worst_sep);
+    const sta::Slack tns_sep = parallel.totalNegativeSlack();
+    sta::Slack wns_comb = 0.0f;
+    sta::Vertex* worst_comb = nullptr;
+    sta::Slack tns_comb = 0.0f;
+    parallel.worstAndTotalNegativeSlack(wns_comb, worst_comb, tns_comb);
+    EXPECT_NE(worst_comb, nullptr);
+    if (worst_comb != nullptr) {
+      EXPECT_EQ(worst_comb->pin(), db_network_->findPin("dq_cap/D"));
+    }
+    EXPECT_FLOAT_EQ(wns_comb, wns_sep);
+    EXPECT_EQ(worst_comb, worst_sep);
+    EXPECT_FLOAT_EQ(tns_comb, tns_sep);
+    if (expect_violating) {
+      EXPECT_LT(wns_comb, 0.0f);
+      EXPECT_LT(tns_comb, 0.0f);
+    } else {
+      EXPECT_GT(wns_comb, 0.0f);
+      EXPECT_FLOAT_EQ(tns_comb, 0.0f);
+    }
+    return wns_comb;
+  };
+  const sta::Slack clean_wns = check_qor(/*expect_violating=*/false);
+
+  sta::Clock* clk = sta_->cmdMode()->sdc()->findClock("clk");
+  ASSERT_NE(clk, nullptr);
+  sta_->setClockUncertainty(
+      clk, sta::MinMaxAll::max(), sta::delayAsFloat(clean_wns) + 0.1e-9f);
+  sta_->updateTiming(true);
+  check_qor(/*expect_violating=*/true);
 }
 
 }  // namespace rsz

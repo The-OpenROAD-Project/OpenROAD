@@ -39,6 +39,7 @@
 
 #include "lefiDebug.hpp"
 #include "lefiKRDefs.hpp"
+#include "lefiMisc.hpp"
 #include "lefrCallBacks.hpp"
 #include "lefrData.hpp"
 #include "lefrSettings.hpp"

@@ -1346,11 +1346,12 @@ void FlexDRWorker::initNet_term_helper(const frDesign* design,
   dNet->addFrNetTerm(term);
   auto dPin = std::make_unique<drPin>();
   dPin->setFrTerm(term);
-  int pinIdx = 0;
   const int pinAccessIdx = (inst) ? inst->getPinAccessIdx() : 0;
   bool hasApAboveTopLayer = false;
   bool hasApInRoutingLayers = false;
-  for (auto& pin : trueTerm->getPins()) {
+  const auto& pins = trueTerm->getPins();
+  for (int pinIdx = 0; pinIdx < std::ssize(pins); pinIdx++) {
+    const auto& pin = pins[pinIdx];
     frAccessPoint* prefAp = nullptr;
     if (inst) {
       prefAp = (static_cast<frInstTerm*>(term)->getAccessPoints())[pinIdx];
@@ -1372,6 +1373,9 @@ void FlexDRWorker::initNet_term_helper(const frDesign* design,
       auto dAp = std::make_unique<drAccessPattern>();
       dAp->setPoint(bp);
       dAp->setBeginLayerNum(bNum);
+      if (inst) {
+        dAp->setPortIdx(pinIdx);
+      }
       if (ap.get() == prefAp) {
         dAp->setPinCost(0);
       } else {
@@ -1400,7 +1404,6 @@ void FlexDRWorker::initNet_term_helper(const frDesign* design,
         dPin->addAccessPattern(std::move(dAp));
       }
     }
-    pinIdx++;
   }
 
   if (dPin->getAccessPatterns().empty()) {

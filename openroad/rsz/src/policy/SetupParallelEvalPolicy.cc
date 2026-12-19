@@ -675,8 +675,9 @@ SetupParallelEvalPolicy::BatchQor SetupParallelEvalPolicy::measureQor() const
   const ProfileScope profile("qor_collection");
   sta::Slack wns = 0.0;
   sta::Vertex* worst_vertex = nullptr;
-  target_collector_->worstSlack(wns, worst_vertex);
-  return {.wns = wns, .tns = target_collector_->totalNegativeSlack()};
+  sta::Slack tns = 0.0;
+  target_collector_->worstAndTotalNegativeSlack(wns, worst_vertex, tns);
+  return {.wns = wns, .tns = tns};
 }
 
 bool SetupParallelEvalPolicy::batchImprovesCheckpoint(
@@ -930,8 +931,12 @@ std::vector<MoveCandidate*> SetupParallelEvalPolicy::findBatchCulprits(
     for (const MoveCandidate* candidate : batchCandidates()) {
       slack_max = std::max(slack_max, candidate->target().slack);
     }
-    const PathGroupFilter::GroupSlacks slacks
-        = path_group.groupEndpointSlacks(max_, slack_max);
+    const PathGroupFilter::GroupSlacks slacks = path_group.groupEndpointSlacks(
+        max_,
+        slack_max,
+        /*max_endpoints=*/0,
+        thread_pool_.get(),
+        RepairTargetCollector::kMinParallelScanEndpoints);
     group_slacks.insert(slacks.begin(), slacks.end());
   }
   const auto endpoint_slack = [&](const sta::Pin* pin, sta::Vertex* vertex) {

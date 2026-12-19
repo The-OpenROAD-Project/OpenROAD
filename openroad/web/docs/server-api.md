@@ -46,7 +46,8 @@ WebSocket carries a small binary framing with JSON or PNG payloads.
   is handed over on the browser's command line, a ticket is readable by
   other users of that machine until it is redeemed.
 - `GET /download/image` answers 404 when no design is loaded, 400 for a
-  malformed `bbox`, and 500 when the render fails.
+  malformed `bbox` (not four integers, empty, or wider than an int), and 500
+  when the render fails.
 - Every HTTP response, refusals included, carries `X-Frame-Options: DENY`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and this
   `Content-Security-Policy`:

@@ -355,6 +355,11 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
     x[2][400] = nullptr;
     x[2][500] = nullptr;
     y[2][100] = nullptr;
+    y[2][200] = nullptr;
+    // Layer 2's wrong-way edges follow the tracks of the layer two below.
+    x[0][200] = nullptr;
+    x[0][300] = nullptr;
+    x[0][400] = nullptr;
     graph.init(design.get(), box, box, x, y, true, follow_guide);
 
     FlexMazeIdx a, b, far;
@@ -371,7 +376,18 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
       EXPECT_FALSE(graph.hasGuide(a.x(), a.y(), a.z(), frDirEnum::E));
     }
 
-    // Search 4 hops along a single y track so tailDir commits Node::prevDir.
+    // Search 4 hops along y = 100. The wrong-way edges to y = 200 make every
+    // node on the way a search stop, so tailDir commits Node::prevDir. Their
+    // y = 200 ends are sources that are never queued, so the search skips
+    // them without costing a turn, which needs via tables this tech lacks.
+    EXPECT_TRUE(graph.hasEdge(b.x(), b.y(), b.z(), frDirEnum::N));
+    auto set_turn_stops = [&graph, &a] {
+      for (const frCoord x_coord : {200, 300, 400}) {
+        FlexMazeIdx upper;
+        graph.getMazeIdx(upper, {x_coord, 200}, a.z());
+        graph.setSrc(upper);
+      }
+    };
     auto make_pin = [](const FlexMazeIdx& dst) {
       drPin pin;
       auto ap = std::make_unique<drAccessPattern>();
@@ -385,6 +401,7 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
     FlexMazeIdx cc1 = a;
     FlexMazeIdx cc2 = a;
     std::map<FlexMazeIdx, frBox3D*> taper_boxes;
+    set_turn_stops();
     graph.setSrc(a);
     graph.setDst(far);
     EXPECT_TRUE(graph.search(
@@ -401,6 +418,7 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
     conn_comps = {far};
     cc1 = far;
     cc2 = far;
+    set_turn_stops();
     graph.setSrc(far);
     graph.setDst(a);
     EXPECT_FALSE(graph.search(
@@ -412,6 +430,7 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
     conn_comps = {far};
     cc1 = far;
     cc2 = far;
+    set_turn_stops();
     graph.setSrc(far);
     graph.setDst(a);
     EXPECT_TRUE(graph.search(
@@ -625,6 +644,93 @@ TEST_F(Fixture, PlanarRangeMatchesGetIdxForNoneDirection)
   EXPECT_EQ(planar_cost(1, 1, 2), 10);
   EXPECT_EQ(planar_cost(2, 1, 2), 10);
   EXPECT_EQ(planar_cost(3, 1, 2), 20);
+}
+
+TEST_F(Fixture, PlanarRangeAndViaLookupOnSparseLines)
+{
+  auto* tech = design->getTech();
+  addLayer(tech, "v1", odb::dbTechLayerType::CUT);
+  addLayer(
+      tech, "m2", odb::dbTechLayerType::ROUTING, odb::dbTechLayerDir::VERTICAL);
+  addLayer(tech, "v2", odb::dbTechLayerType::CUT);
+  addLayer(tech,
+           "m3",
+           odb::dbTechLayerType::ROUTING,
+           odb::dbTechLayerDir::HORIZONTAL);
+  addLayer(tech, "v3", odb::dbTechLayerType::CUT);
+  addLayer(
+      tech, "m4", odb::dbTechLayerType::ROUTING, odb::dbTechLayerDir::VERTICAL);
+  router_cfg->BOTTOM_ROUTING_LAYER = 2;
+  router_cfg->TOP_ROUTING_LAYER = 8;
+
+  tech->getLayer(2)->setUnidirectional(true);
+  tech->getLayer(4)->setUnidirectional(true);
+
+  // m1 stores only y=0,3 (coords 200,800) and m2 stores only x=0,3, while m3
+  // and m4 populate all four x and y coordinates so lines 1 and 2 are unstored.
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(false, 200, 2, 600, 2));
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(true, 200, 2, 600, 4));
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(false, 200, 4, 200, 6));
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(true, 200, 4, 200, 8));
+
+  const odb::Rect ext_box(0, 0, 1000, 1000);
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  worker.setRouteBox(ext_box);
+  worker.setExtBox(ext_box);
+  FlexGridGraph graph(tech, logger.get(), &worker, router_cfg.get());
+  frLayerCoordTrackPatternMap x_map;
+  frLayerCoordTrackPatternMap y_map;
+  graph.init(design.get(), ext_box, ext_box, x_map, y_map, true, false);
+
+  auto planar_cost = [&](frMIdx x, frMIdx y, frMIdx z) {
+    return x > 0 ? graph.getMarkerCostAdj(x - 1, y, z, frDirEnum::E)
+                 : graph.getMarkerCostAdj(x + 1, y, z, frDirEnum::W);
+  };
+
+  // Cross-line RangeY on sparse horizontal layer m1 (z=0): only stored rows
+  // y=0 and y=3 must be marked without corrupting m2.
+  std::vector<frMIdx> newly_marked;
+  graph.addMarkerCostPlanarRangeY(1, 0, 3, 0, newly_marked);
+#ifndef DEBUG_DRT_UNDERFLOW
+  EXPECT_EQ(newly_marked.size(), 2);
+#endif
+  EXPECT_EQ(planar_cost(1, 0, 0), 10);
+  EXPECT_EQ(planar_cost(1, 3, 0), 10);
+  EXPECT_EQ(planar_cost(0, 1, 1), 0);
+  EXPECT_EQ(planar_cost(3, 1, 1), 0);
+
+  // Cross-line RangeX on sparse vertical layer m2 (z=1): only stored cols
+  // x=0 and x=3 must be marked without corrupting m3.
+  graph.addMarkerCostPlanarRangeX(0, 3, 2, 1, newly_marked);
+#ifndef DEBUG_DRT_UNDERFLOW
+  EXPECT_EQ(newly_marked.size(), 4);
+#endif
+  EXPECT_EQ(planar_cost(0, 2, 1), 10);
+  EXPECT_EQ(planar_cost(3, 2, 1), 10);
+  EXPECT_EQ(planar_cost(2, 0, 2), 0);
+  EXPECT_EQ(planar_cost(2, 1, 2), 0);
+
+  // Along-line RangeX and point mark on an unstored row on m1 must be no-ops.
+  graph.addMarkerCostPlanarRangeX(0, 3, 1, 0, newly_marked);
+  graph.addMarkerCostPlanarTrack(1, 1, 0, newly_marked);
+#ifndef DEBUG_DRT_UNDERFLOW
+  EXPECT_EQ(newly_marked.size(), 4);
+#endif
+
+  // getValidIdx must reject unstored lines so distinct unstored vias do not
+  // alias on the shared spare line.
+  frMIdx v_idx = -1;
+#ifndef DEBUG_DRT_UNDERFLOW
+  EXPECT_FALSE(graph.getValidIdx(1, 1, 0, v_idx));
+  EXPECT_FALSE(graph.getValidIdx(1, 2, 1, v_idx));
+#endif
+  EXPECT_TRUE(graph.getValidIdx(1, 0, 0, v_idx));
+  EXPECT_TRUE(graph.getValidIdx(0, 2, 1, v_idx));
 }
 
 }  // namespace drt

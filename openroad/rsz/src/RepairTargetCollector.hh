@@ -224,6 +224,9 @@ class RepairTargetCollector
   sta::Slack endpointSlack(sta::Vertex* endpoint) const;
   void worstSlack(sta::Slack& worst_slack, sta::Vertex*& worst_vertex) const;
   sta::Slack totalNegativeSlack() const;
+  void worstAndTotalNegativeSlack(sta::Slack& worst_slack,
+                                  sta::Vertex*& worst_vertex,
+                                  sta::Slack& tns) const;
 
   std::vector<Target> collectPathDriverTargets(sta::Path* path,
                                                sta::Slack path_slack) const;
