@@ -783,10 +783,16 @@ void LatencyBalancer::balanceLatencies(int nodeId)
   int srcX, srcY;
   if (node->inputTerm == nullptr) {
     odb::dbNet* rootNet = root_->getTopInputNet();
-    odb::dbBTerm* clkInput = rootNet->get1stBTerm();
-    odb::Rect clkInputBBox = clkInput->getBBox();
-    srcX = clkInputBBox.xCenter();
-    srcY = clkInputBBox.yCenter();
+    if (odb::dbBTerm* clkInput = rootNet->get1stBTerm()) {
+      odb::Rect clkInputBBox = clkInput->getBBox();
+      srcX = clkInputBBox.xCenter();
+      srcY = clkInputBBox.yCenter();
+    } else {
+      for (int child : node->childrenIds) {
+        balanceLatencies(child);
+      }
+      return;
+    }
   } else {
     node->inputTerm->getAvgXY(&srcX, &srcY);
   }
