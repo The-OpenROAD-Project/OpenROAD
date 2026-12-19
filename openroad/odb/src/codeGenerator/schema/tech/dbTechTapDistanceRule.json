@@ -1,0 +1,37 @@
+{
+  "name": "dbTechTapDistanceRule",
+  "type": "dbObject",
+  "fields": [
+    {
+      "type": "bit",
+      "name": "default_distance_valid"
+    },
+    {
+      "type": "std::string",
+      "name": "name_"
+    },
+    {
+      "type": "int",
+      "name": "default_distance_",
+      "default": 0
+    },
+    {
+      "type": "dbVector<dbId<_dbTechLayer>>",
+      "name": "layers_",
+      "flags": [
+        "private"
+      ]
+    },
+    {
+      "type": "dbVector<int>",
+      "name": "layer_distances_",
+      "flags": [
+        "private"
+      ]
+    }
+  ],
+  "cpp_includes": [
+    "dbTech.h",
+    "dbTechLayer.h"
+  ]
+}

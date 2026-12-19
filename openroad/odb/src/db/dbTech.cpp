@@ -27,6 +27,8 @@
 #include "dbTechLayerRule.h"
 #include "dbTechNonDefaultRule.h"
 #include "dbTechSameNetRule.h"
+#include "dbTechTapDistance.h"
+#include "dbTechTapDistanceRule.h"
 #include "dbTechVia.h"
 #include "dbTechViaGenerateRule.h"
 #include "dbTechViaLayerRule.h"
@@ -181,6 +183,14 @@ bool _dbTech::operator==(const _dbTech& rhs) const
     return false;
   }
 
+  if (*tap_distance_rule_tbl_ != *rhs.tap_distance_rule_tbl_) {
+    return false;
+  }
+
+  if (*tap_distance_tbl_ != *rhs.tap_distance_tbl_) {
+    return false;
+  }
+
   if (*name_cache_ != *rhs.name_cache_) {
     return false;
   }
@@ -255,6 +265,12 @@ _dbTech::_dbTech(_dbDatabase* db)
   cell_edge_spacing_tbl_ = new dbTable<_dbCellEdgeSpacing>(
       db, this, &_dbTech::getObjectTable, dbCellEdgeSpacingObj);
 
+  tap_distance_rule_tbl_ = new dbTable<_dbTechTapDistanceRule>(
+      db, this, &_dbTech::getObjectTable, dbTechTapDistanceRuleObj);
+
+  tap_distance_tbl_ = new dbTable<_dbTechTapDistance>(
+      db, this, &_dbTech::getObjectTable, dbTechTapDistanceObj);
+
   via_hash_.setTable(via_tbl_);
 
   name_cache_ = new _dbNameCache(db, this, &_dbTech::getObjectTable);
@@ -282,6 +298,8 @@ _dbTech::~_dbTech()
   delete prop_tbl_;
   delete metal_width_via_map_tbl_;
   delete cell_edge_spacing_tbl_;
+  delete tap_distance_rule_tbl_;
+  delete tap_distance_tbl_;
   delete name_cache_;
   delete layer_itr_;
   delete box_itr_;
@@ -321,6 +339,8 @@ dbOStream& operator<<(dbOStream& stream, const _dbTech& tech)
   stream << NamedTable("metal_width_via_map_tbl",
                        tech.metal_width_via_map_tbl_);
   stream << NamedTable("cell_edge_spacing_tbl_", tech.cell_edge_spacing_tbl_);
+  stream << NamedTable("tap_distance_rule_tbl_", tech.tap_distance_rule_tbl_);
+  stream << NamedTable("tap_distance_tbl_", tech.tap_distance_tbl_);
   stream << *tech.name_cache_;
   stream << tech.via_hash_;
   return stream;
@@ -371,6 +391,10 @@ dbIStream& operator>>(dbIStream& stream, _dbTech& tech)
   stream >> *tech.metal_width_via_map_tbl_;
   if (tech.getDatabase()->isSchema(kSchemaCellEdgeSpcTbl)) {
     stream >> *tech.cell_edge_spacing_tbl_;
+  }
+  if (tech.getDatabase()->isSchema(kSchemaLef58FloorplanRules)) {
+    stream >> *tech.tap_distance_rule_tbl_;
+    stream >> *tech.tap_distance_tbl_;
   }
   stream >> *tech.name_cache_;
   stream >> tech.via_hash_;
@@ -447,6 +471,10 @@ dbObjectTable* _dbTech::getObjectTable(dbObjectType type)
       return metal_width_via_map_tbl_;
     case dbCellEdgeSpacingObj:
       return cell_edge_spacing_tbl_;
+    case dbTechTapDistanceRuleObj:
+      return tap_distance_rule_tbl_;
+    case dbTechTapDistanceObj:
+      return tap_distance_tbl_;
     default:
       break;  // WAll
   }
@@ -816,6 +844,39 @@ dbSet<dbCellEdgeSpacing> dbTech::getCellEdgeSpacingTable() const
   return dbSet<dbCellEdgeSpacing>(tech, tech->cell_edge_spacing_tbl_);
 }
 
+dbSet<dbTechTapDistanceRule> dbTech::getTapDistanceRules() const
+{
+  const _dbTech* tech = impl(this);
+  return dbSet<dbTechTapDistanceRule>(tech, tech->tap_distance_rule_tbl_);
+}
+
+dbTechTapDistanceRule* dbTech::findTapDistanceRule(
+    const std::string& name) const
+{
+  for (dbTechTapDistanceRule* r : getTapDistanceRules()) {
+    if (r->getName() == name) {
+      return r;
+    }
+  }
+  return nullptr;
+}
+
+dbSet<dbTechTapDistance> dbTech::getTapDistances() const
+{
+  const _dbTech* tech = impl(this);
+  return dbSet<dbTechTapDistance>(tech, tech->tap_distance_tbl_);
+}
+
+dbTechTapDistance* dbTech::findTapDistance(const std::string& tap_type) const
+{
+  for (dbTechTapDistance* td : getTapDistances()) {
+    if (td->getTapType() == tap_type) {
+      return td;
+    }
+  }
+  return nullptr;
+}
+
 dbTechViaRule* dbTech::findViaRule(const char* name) const
 {
   for (dbTechViaRule* rule : getViaRules()) {
@@ -942,6 +1003,8 @@ void _dbTech::collectMemInfo(MemInfo& info) const
   metal_width_via_map_tbl_->collectMemInfo(
       info.children["metal_width_via_map"]);
   cell_edge_spacing_tbl_->collectMemInfo(info.children["cell_edge_spacing"]);
+  tap_distance_rule_tbl_->collectMemInfo(info.children["tap_distance_rule"]);
+  tap_distance_tbl_->collectMemInfo(info.children["tap_distance"]);
 
   name_cache_->collectMemInfo(info.children["name_cache"]);
 }

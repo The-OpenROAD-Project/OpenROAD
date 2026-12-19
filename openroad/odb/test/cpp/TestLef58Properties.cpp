@@ -1,6 +1,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <string>
@@ -15,6 +16,7 @@
 #include "odb/lefin.h"
 #include "odb/lefout.h"
 #include "tst/fixture.h"
+#include "utl/Logger.h"
 
 namespace odb {
 
@@ -1293,6 +1295,351 @@ TEST_F(Fixture, TestLef58CoreEdgeLength)
     EXPECT_EQ(r->getMinLength(), 2.5 * 1000);
     EXPECT_EQ(r->getMaxLength(), 45.0 * 1000);
   }
+}
+
+// Runs check on the database of lib as loaded, on a copy read back from an
+// .odb file and on a copy read back from the LEF that lefout writes.
+static void checkWithRoundTrips(dbLib* lib,
+                                utl::Logger* logger,
+                                const std::string& name,
+                                const std::function<void(dbDatabase*)>& check)
+{
+  dbDatabase* db = lib->getDb();
+  check(db);
+
+  std::filesystem::create_directory("results");
+  const std::string odb_path = "results/" + name + ".odb";
+  {
+    std::ofstream out(odb_path, std::ios::binary);
+    ASSERT_TRUE(out.is_open());
+    db->write(out);
+  }
+  {
+    dbDatabase* db2 = dbDatabase::create();
+    db2->setLogger(logger);
+    std::ifstream in(odb_path, std::ios::binary);
+    ASSERT_TRUE(in.is_open());
+    db2->read(in);
+    check(db2);
+    dbDatabase::destroy(db2);
+  }
+
+  const std::string lef_path = "results/" + name + ".lef";
+  {
+    std::ofstream out(lef_path);
+    ASSERT_TRUE(out.is_open());
+    lefout writer(logger, out);
+    writer.writeTechAndLib(lib);
+  }
+  {
+    dbDatabase* db3 = dbDatabase::create();
+    db3->setLogger(logger);
+    lefin reader(db3, logger, false);
+    ASSERT_NE(reader.createTechAndLib("tech", "roundtrip", lef_path.c_str()),
+              nullptr);
+    check(db3);
+    dbDatabase::destroy(db3);
+  }
+}
+
+TEST_F(Fixture, TestLef58ClassTapWallTapType)
+{
+  dbLib* lib = loadTechAndLib("tech",
+                              "lef58_floorplan_rules.lef",
+                              kPrefix + "data/lef58_floorplan_rules.lef"s);
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+
+  checkWithRoundTrips(
+      lib, &logger_, "TestLef58ClassTapWallTapType", [](dbDatabase* db) {
+        dbMaster* tap = db->findMaster("WELLTAP_NW");
+        ASSERT_NE(tap, nullptr);
+        EXPECT_EQ(tap->getType(), dbMasterType::CORE_WELLTAP);
+        EXPECT_FALSE(tap->isTapWall());
+        EXPECT_EQ(tap->getTapType(), "TAPTYPE_NW");
+
+        dbMaster* wall = db->findMaster("WALL_FILL");
+        ASSERT_NE(wall, nullptr);
+        EXPECT_EQ(wall->getType(), dbMasterType::CORE_WELLTAP);
+        EXPECT_TRUE(wall->isTapWall());
+        EXPECT_TRUE(wall->getTapType().empty());
+
+        dbMaster* endcap = db->findMaster("ENDCAP_BOTTOM_TAP");
+        ASSERT_NE(endcap, nullptr);
+        EXPECT_EQ(endcap->getType(), dbMasterType::ENDCAP_LEF58_BOTTOMEDGE);
+        EXPECT_TRUE(endcap->isTapWall());
+        EXPECT_EQ(endcap->getTapType(), "TAPTYPE_ENDCAP_BOTTOM");
+      });
+
+  // Malformed statements (including missing separator after TAPTYPE) leave
+  // the master unchanged, and CRLF line endings do not pollute TAPTYPE.
+  const std::string extra_lef = "results/TestLef58ClassExtra.lef";
+  std::ofstream(extra_lef, std::ios::binary)
+      << "VERSION 5.8 ;\r\n"
+      << "PROPERTYDEFINITIONS\r\n"
+      << "  MACRO LEF58_CLASS STRING ;\r\n"
+      << "END PROPERTYDEFINITIONS\r\n"
+      << "MACRO BAD_TAP\r\n"
+      << "  CLASS CORE ;\r\n"
+      << "  PROPERTY LEF58_CLASS \"CLASS CORE WELLTAP TAPWALL BOGUS ;\" ;\r\n"
+      << "END BAD_TAP\r\n"
+      << "MACRO BAD_TAP_CONCAT\r\n"
+      << "  CLASS CORE ;\r\n"
+      << "  PROPERTY LEF58_CLASS \"CLASS CORE WELLTAP TAPTYPEFOO ;\" ;\r\n"
+      << "END BAD_TAP_CONCAT\r\n"
+      << "MACRO CRLF_TAP\r\n"
+      << "  CLASS CORE ;\r\n"
+      << "  PROPERTY LEF58_CLASS \"CLASS CORE WELLTAP TAPTYPE TAP_CRLF\r\n;\" "
+         ";\r\n"
+      << "END CRLF_TAP\r\n"
+      << "END LIBRARY\r\n";
+  const int warns_before = logger_.getWarningCount();
+  lefin reader(db_.get(), &logger_, false);
+  EXPECT_TRUE(reader.updateLib(lib, extra_lef.c_str()));
+  EXPECT_EQ(logger_.getWarningCount(), warns_before + 2);
+  for (const char* name : {"BAD_TAP", "BAD_TAP_CONCAT"}) {
+    dbMaster* bad = db_->findMaster(name);
+    ASSERT_NE(bad, nullptr);
+    EXPECT_EQ(bad->getType(), dbMasterType::CORE);
+    EXPECT_FALSE(bad->isTapWall());
+    EXPECT_TRUE(bad->getTapType().empty());
+  }
+  dbMaster* crlf = db_->findMaster("CRLF_TAP");
+  ASSERT_NE(crlf, nullptr);
+  EXPECT_EQ(crlf->getType(), dbMasterType::CORE_WELLTAP);
+  EXPECT_EQ(crlf->getTapType(), "TAP_CRLF");
+}
+
+TEST_F(Fixture, TestLef58TapCenterOffset)
+{
+  dbLib* lib = loadTechAndLib("tech",
+                              "lef58_floorplan_rules.lef",
+                              kPrefix + "data/lef58_floorplan_rules.lef"s);
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+
+  checkWithRoundTrips(
+      lib, &logger_, "TestLef58TapCenterOffset", [](dbDatabase* db) {
+        dbMaster* tap = db->findMaster("WELLTAP_NW");
+        ASSERT_NE(tap, nullptr);
+        ASSERT_EQ(tap->getTapCenterOffsets().size(), 4);
+        // {left, right} of half rows 1 to 4
+        const std::pair<int, int> expected[]
+            = {{-100, 200}, {50, 300}, {0, 150}, {-50, 20}};
+        for (int half_row = 1; half_row <= 4; ++half_row) {
+          dbMasterTapCenterOffset* offset = tap->findTapCenterOffset(half_row);
+          ASSERT_NE(offset, nullptr);
+          EXPECT_TRUE(offset->isLeftValid());
+          EXPECT_TRUE(offset->isRightValid());
+          EXPECT_EQ(offset->getLeftOffset(), expected[half_row - 1].first);
+          EXPECT_EQ(offset->getRightOffset(), expected[half_row - 1].second);
+        }
+
+        dbMaster* wall = db->findMaster("WALL_FILL");
+        ASSERT_NE(wall, nullptr);
+        EXPECT_TRUE(wall->getTapCenterOffsets().empty());
+      });
+
+  // Duplicate side or a failing second sub-rule creates no offsets.
+  const std::string bad_lef = "results/TestLef58TapCenterOffsetBad.lef";
+  std::ofstream(bad_lef) << R"(VERSION 5.8 ;
+PROPERTYDEFINITIONS
+  MACRO LEF58_TAPCENTEROFFSET STRING ;
+END PROPERTYDEFINITIONS
+MACRO BAD_OFFSET
+  CLASS CORE ;
+  PROPERTY LEF58_TAPCENTEROFFSET
+    "TAPCENTEROFFSET HALFROW 1 LEFT 0.01 HALFROW 1 LEFT 0.02 ;" ;
+END BAD_OFFSET
+MACRO BAD_OFFSET_MULTI
+  CLASS CORE ;
+  PROPERTY LEF58_TAPCENTEROFFSET
+    "TAPCENTEROFFSET HALFROW 1 LEFT 0.01 ; TAPCENTEROFFSET HALFROW 0 LEFT 0.02 ;" ;
+END BAD_OFFSET_MULTI
+END LIBRARY
+)";
+  const int warns_before = logger_.getWarningCount();
+  lefin reader(db_.get(), &logger_, false);
+  EXPECT_TRUE(reader.updateLib(lib, bad_lef.c_str()));
+  EXPECT_EQ(logger_.getWarningCount(), warns_before + 2);
+  for (const char* name : {"BAD_OFFSET", "BAD_OFFSET_MULTI"}) {
+    dbMaster* bad = db_->findMaster(name);
+    ASSERT_NE(bad, nullptr);
+    EXPECT_TRUE(bad->getTapCenterOffsets().empty());
+  }
+}
+
+TEST_F(Fixture, TestLef58TapDistanceRule)
+{
+  dbLib* lib = loadTechAndLib("tech",
+                              "lef58_floorplan_rules.lef",
+                              kPrefix + "data/lef58_floorplan_rules.lef"s);
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+
+  checkWithRoundTrips(
+      lib, &logger_, "TestLef58TapDistanceRule", [](dbDatabase* db) {
+        dbTech* tech = db->getTech();
+        ASSERT_EQ(tech->getTapDistanceRules().size(), 1);
+        dbTechTapDistanceRule* rule = tech->findTapDistanceRule("TAP_RULE");
+        ASSERT_NE(rule, nullptr);
+        EXPECT_TRUE(rule->isDefaultDistanceValid());
+        EXPECT_EQ(rule->getDefaultDistance(), 50000);
+
+        dbTechLayer* layer_a = tech->findLayer("WELLDIST_A");
+        dbTechLayer* layer_b = tech->findLayer("WELLDIST_B");
+        ASSERT_NE(layer_a, nullptr);
+        ASSERT_NE(layer_b, nullptr);
+        const auto layer_dists = rule->getLayerDistances();
+        ASSERT_EQ(layer_dists.size(), 2);
+        EXPECT_EQ(layer_dists[0].first, layer_a);
+        EXPECT_EQ(layer_dists[0].second, 5000);
+        EXPECT_EQ(layer_dists[1].first, layer_b);
+        EXPECT_EQ(layer_dists[1].second, 12500);
+
+        // A layer without a LAYER clause gets the DEFAULT distance.
+        int dist = 0;
+        EXPECT_TRUE(rule->findLayerDistance(layer_b, dist));
+        EXPECT_EQ(dist, 12500);
+        EXPECT_TRUE(rule->findLayerDistance(tech->findLayer("M1"), dist));
+        EXPECT_EQ(dist, 50000);
+      });
+
+  // Undefined layers and negative distances are rejected cleanly.
+  const std::string bad_lef = "results/TestLef58TapDistanceRuleBad.lef";
+  std::ofstream(bad_lef) << R"(VERSION 5.8 ;
+UNITS
+  DATABASE MICRONS 1000 ;
+END UNITS
+PROPERTYDEFINITIONS
+  LIBRARY LEF58_TAPDISTANCERULE STRING "
+    TAPDISTANCERULE BAD_RULE DEFAULT 50 LAYER NO_SUCH_LAYER 5 ;
+    TAPDISTANCERULE NEG_RULE DEFAULT -5 ;
+  " ;
+END PROPERTYDEFINITIONS
+END LIBRARY
+)";
+  dbDatabase* bad_db = dbDatabase::create();
+  bad_db->setLogger(&logger_);
+  const int warns_before = logger_.getWarningCount();
+  lefin reader(bad_db, &logger_, false);
+  ASSERT_NE(reader.createTech("tech_bad", bad_lef.c_str()), nullptr);
+  EXPECT_EQ(logger_.getWarningCount(), warns_before + 2);
+  EXPECT_TRUE(bad_db->getTech()->getTapDistanceRules().empty());
+  dbDatabase::destroy(bad_db);
+}
+
+TEST_F(Fixture, TestLef58TapDistance)
+{
+  dbLib* lib = loadTechAndLib("tech",
+                              "lef58_floorplan_rules.lef",
+                              kPrefix + "data/lef58_floorplan_rules.lef"s);
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+
+  checkWithRoundTrips(
+      lib, &logger_, "TestLef58TapDistance", [](dbDatabase* db) {
+        dbTech* tech = db->getTech();
+        ASSERT_EQ(tech->getTapDistances().size(), 2);
+
+        dbTechTapDistance* tap = tech->findTapDistance("TAPTYPE_NW");
+        ASSERT_NE(tap, nullptr);
+        ASSERT_EQ(tap->getEntryCount(), 8);
+        int idx = tap->findEntryIndex(1, dbTechTapDistance::LEFT);
+        ASSERT_GE(idx, 0);
+        EXPECT_TRUE(tap->isRule(idx));
+        EXPECT_EQ(tap->getRuleName(idx), "TAP_RULE");
+        EXPECT_EQ(tap->getTapDistanceRule(idx),
+                  tech->findTapDistanceRule("TAP_RULE"));
+        idx = tap->findEntryIndex(2, dbTechTapDistance::RIGHT);
+        ASSERT_GE(idx, 0);
+        EXPECT_FALSE(tap->isRule(idx));
+        EXPECT_EQ(tap->getDistance(idx), 0);
+
+        // The -1 and -2 keywords stay as they are; a distance is scaled to DBU.
+        dbTechTapDistance* endcap
+            = tech->findTapDistance("TAPTYPE_ENDCAP_BOTTOM");
+        ASSERT_NE(endcap, nullptr);
+        ASSERT_EQ(endcap->getEntryCount(), 8);
+        idx = endcap->findEntryIndex(1, dbTechTapDistance::RIGHT);
+        ASSERT_GE(idx, 0);
+        EXPECT_EQ(endcap->getDistance(idx), dbTechTapDistance::kIsolated);
+        idx = endcap->findEntryIndex(2, dbTechTapDistance::LEFT);
+        ASSERT_GE(idx, 0);
+        EXPECT_EQ(endcap->getDistance(idx), dbTechTapDistance::kBoundaryEnd);
+        idx = endcap->findEntryIndex(4, dbTechTapDistance::RIGHT);
+        ASSERT_GE(idx, 0);
+        EXPECT_FALSE(endcap->isRule(idx));
+        EXPECT_EQ(endcap->getDistance(idx), 12500);
+      });
+
+  // A second statement for a known TAPTYPE is ignored; a negative value other
+  // than -1 and -2 is rejected with a warning.
+  const std::string bad_lef = "results/TestLef58TapDistanceBad.lef";
+  std::ofstream(bad_lef) << R"(VERSION 5.8 ;
+PROPERTYDEFINITIONS
+  LIBRARY LEF58_TAPDISTANCE STRING "
+    TAPDISTANCE HALFROW 1 LEFT -2 HALFROW 1 RIGHT 0 TAPTYPE TAPTYPE_NW ;
+    TAPDISTANCE HALFROW 1 LEFT -3 HALFROW 1 RIGHT 0 TAPTYPE TAPTYPE_BAD ;
+  " ;
+END PROPERTYDEFINITIONS
+END LIBRARY
+)";
+  const int warns_before = logger_.getWarningCount();
+  lefin reader(db_.get(), &logger_, false);
+  EXPECT_TRUE(reader.updateLib(lib, bad_lef.c_str()));
+  EXPECT_EQ(logger_.getWarningCount(), warns_before + 1);
+  dbTech* tech = db_->getTech();
+  EXPECT_EQ(tech->getTapDistances().size(), 2);
+  EXPECT_EQ(tech->findTapDistance("TAPTYPE_NW")->getEntryCount(), 8);
+  EXPECT_EQ(tech->findTapDistance("TAPTYPE_BAD"), nullptr);
+}
+
+TEST_F(Fixture, TestLef58TapRulesBeforeUnits)
+{
+  const std::string lef_path = "results/TestLef58TapRulesBeforeUnits.lef";
+  std::ofstream(lef_path) << R"(VERSION 5.8 ;
+PROPERTYDEFINITIONS
+  LAYER LEF58_TYPE STRING ;
+  LIBRARY LEF58_TAPDISTANCERULE STRING "
+    TAPDISTANCERULE TAP_RULE DEFAULT 50 LAYER WELLDIST_A 5 ;
+  " ;
+  LIBRARY LEF58_TAPDISTANCE STRING "
+    TAPDISTANCE
+      HALFROW 1 LEFT TAPDISTANCERULE TAP_RULE
+      HALFROW 1 RIGHT 12.5
+      TAPTYPE TAPTYPE_NW ;
+  " ;
+END PROPERTYDEFINITIONS
+UNITS
+  DATABASE MICRONS 2000 ;
+END UNITS
+LAYER WELLDIST_A
+  TYPE MASTERSLICE ;
+  PROPERTY LEF58_TYPE "TYPE WELLDISTANCE ;" ;
+END WELLDIST_A
+END LIBRARY
+)";
+
+  dbDatabase* db = dbDatabase::create();
+  db->setLogger(&logger_);
+  const int warns_before = logger_.getWarningCount();
+  lefin reader(db, &logger_, false);
+  dbTech* tech = reader.createTech("tech_2000", lef_path.c_str());
+  ASSERT_NE(tech, nullptr);
+  EXPECT_EQ(logger_.getWarningCount(), warns_before);
+  EXPECT_EQ(tech->getDbUnitsPerMicron(), 2000);
+
+  dbTechTapDistanceRule* rule = tech->findTapDistanceRule("TAP_RULE");
+  ASSERT_NE(rule, nullptr);
+  EXPECT_EQ(rule->getDefaultDistance(), 100000);
+  int dist = 0;
+  EXPECT_TRUE(rule->findLayerDistance(tech->findLayer("WELLDIST_A"), dist));
+  EXPECT_EQ(dist, 10000);
+
+  dbTechTapDistance* td = tech->findTapDistance("TAPTYPE_NW");
+  ASSERT_NE(td, nullptr);
+  const int idx = td->findEntryIndex(1, dbTechTapDistance::RIGHT);
+  ASSERT_GE(idx, 0);
+  EXPECT_FALSE(td->isRule(idx));
+  EXPECT_EQ(td->getDistance(idx), 25000);
+  dbDatabase::destroy(db);
 }
 
 }  // namespace odb

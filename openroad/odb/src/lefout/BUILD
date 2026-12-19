@@ -20,6 +20,7 @@ cc_library(
         "//openroad/odb/src/db",
         "//openroad/utl",
         "@boost.polygon",
+        "@fmt",
         "@spdlog",
     ],
 )

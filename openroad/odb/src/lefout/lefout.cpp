@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "boost/polygon/polygon.hpp"
+#include "fmt/ostream.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbObject.h"
@@ -29,6 +30,31 @@
 #include "utl/scope.h"
 
 namespace odb {
+
+namespace {
+
+bool isLef58EndCapType(const dbMasterType& type)
+{
+  switch (type.getValue()) {
+    case dbMasterType::ENDCAP_LEF58_BOTTOMEDGE:
+    case dbMasterType::ENDCAP_LEF58_TOPEDGE:
+    case dbMasterType::ENDCAP_LEF58_RIGHTEDGE:
+    case dbMasterType::ENDCAP_LEF58_LEFTEDGE:
+    case dbMasterType::ENDCAP_LEF58_RIGHTBOTTOMEDGE:
+    case dbMasterType::ENDCAP_LEF58_LEFTBOTTOMEDGE:
+    case dbMasterType::ENDCAP_LEF58_RIGHTTOPEDGE:
+    case dbMasterType::ENDCAP_LEF58_LEFTTOPEDGE:
+    case dbMasterType::ENDCAP_LEF58_RIGHTBOTTOMCORNER:
+    case dbMasterType::ENDCAP_LEF58_LEFTBOTTOMCORNER:
+    case dbMasterType::ENDCAP_LEF58_RIGHTTOPCORNER:
+    case dbMasterType::ENDCAP_LEF58_LEFTTOPCORNER:
+      return true;
+    default:
+      return false;
+  }
+}
+
+}  // namespace
 
 int lefout::determineBloat(dbTechLayer* layer) const
 {
@@ -761,6 +787,8 @@ void lefout::writeTechBody(std::ostream& out, dbTech* tech)
 
   writeViaMap(out, tech, false);
   writeViaMap(out, tech, true);
+  writeTapDistanceRules(out, tech);
+  writeTapDistances(out, tech);
 
   // VIA's not using generate rule and not default
   dbSet<dbTechVia> vias = tech->getVias();
@@ -879,6 +907,54 @@ void lefout::writeViaMap(std::ostream& out,
   fmt::print(out, "   ;\n");
   fmt::print(out, " \" ;\n");
   fmt::print(out, "END PROPERTYDEFINITIONS\n");
+}
+
+void lefout::writeTapDistanceRules(std::ostream& out, dbTech* tech)
+{
+  auto rules = tech->getTapDistanceRules();
+  if (rules.empty()) {
+    return;
+  }
+  fmt::print(out, "PROPERTYDEFINITIONS\n");
+  fmt::print(out, " LIBRARY LEF58_TAPDISTANCERULE STRING\n  \"");
+  for (dbTechTapDistanceRule* rule : rules) {
+    fmt::print(out, "\n   TAPDISTANCERULE {}", rule->getName());
+    if (rule->isDefaultDistanceValid()) {
+      fmt::print(out, " DEFAULT {:.11g}", lefdist(rule->getDefaultDistance()));
+    }
+    for (const auto& [layer, dist] : rule->getLayerDistances()) {
+      fmt::print(out, " LAYER {} {:.11g}", layer->getName(), lefdist(dist));
+    }
+    fmt::print(out, " ;");
+  }
+  fmt::print(out, "\n  \" ;\nEND PROPERTYDEFINITIONS\n");
+}
+
+void lefout::writeTapDistances(std::ostream& out, dbTech* tech)
+{
+  auto tds = tech->getTapDistances();
+  if (tds.empty()) {
+    return;
+  }
+  fmt::print(out, "PROPERTYDEFINITIONS\n");
+  fmt::print(out, " LIBRARY LEF58_TAPDISTANCE STRING\n  \"");
+  for (dbTechTapDistance* td : tds) {
+    fmt::print(out, "\n   TAPDISTANCE");
+    for (size_t i = 0; i < td->getEntryCount(); ++i) {
+      const char* side_str
+          = (td->getSide(i) == dbTechTapDistance::LEFT) ? "LEFT" : "RIGHT";
+      fmt::print(out, " HALFROW {} {}", td->getHalfRow(i), side_str);
+      if (td->isRule(i)) {
+        fmt::print(out, " TAPDISTANCERULE {}", td->getRuleName(i));
+      } else if (td->getDistance(i) < 0) {
+        fmt::print(out, " {}", td->getDistance(i));
+      } else {
+        fmt::print(out, " {:.11g}", lefdist(td->getDistance(i)));
+      }
+    }
+    fmt::print(out, " TAPTYPE {} ;", td->getTapType());
+  }
+  fmt::print(out, "\n  \" ;\nEND PROPERTYDEFINITIONS\n");
 }
 
 void lefout::writeNonDefaultRule(std::ostream& out,
@@ -1763,7 +1839,43 @@ void lefout::writeMaster(std::ostream& out, dbMaster* master)
     fmt::print(out, "\nMACRO {}\n", name.c_str());
   }
 
-  fmt::print(out, "    CLASS {} ;\n", master->getType().getString());
+  const dbMasterType master_type = master->getType();
+  if (isLef58EndCapType(master_type)) {
+    fmt::print(out, "    CLASS CORE ;\n");
+  } else {
+    fmt::print(out, "    CLASS {} ;\n", master_type.getString());
+  }
+  if (isLef58EndCapType(master_type) || master->isTapWall()
+      || !master->getTapType().empty()) {
+    fmt::print(
+        out, "    PROPERTY LEF58_CLASS \"CLASS {}", master_type.getString());
+    if (master->isTapWall()) {
+      fmt::print(out, " TAPWALL");
+    }
+    if (!master->getTapType().empty()) {
+      fmt::print(out, " TAPTYPE {}", master->getTapType());
+    }
+    fmt::print(out, " ;\" ;\n");
+  }
+  auto tap_offsets = master->getTapCenterOffsets();
+  if (!tap_offsets.empty()) {
+    fmt::print(out, "    PROPERTY LEF58_TAPCENTEROFFSET \"TAPCENTEROFFSET");
+    for (dbMasterTapCenterOffset* off : tap_offsets) {
+      if (off->isLeftValid()) {
+        fmt::print(out,
+                   " HALFROW {} LEFT {:.11g}",
+                   off->getHalfRow(),
+                   lefdist(off->getLeftOffset()));
+      }
+      if (off->isRightValid()) {
+        fmt::print(out,
+                   " HALFROW {} RIGHT {:.11g}",
+                   off->getHalfRow(),
+                   lefdist(off->getRightOffset()));
+      }
+    }
+    fmt::print(out, " ;\" ;\n");
+  }
 
   const odb::Point origin = master->getOrigin();
 
@@ -1956,7 +2068,7 @@ void lefout::writePropertyDefinition(std::ostream& out, dbProperty* prop)
 inline void lefout::writeObjectPropertyDefinitions(
     std::ostream& out,
     dbObject* obj,
-    std::unordered_map<std::string, int16_t>& propertiesMap)
+    std::unordered_map<std::string, uint16_t>& propertiesMap)
 {
   int bitNumber;
   switch (obj->getObjectType()) {
@@ -1998,7 +2110,7 @@ inline void lefout::writeObjectPropertyDefinitions(
 
 void lefout::writePropertyDefinitions(std::ostream& out, dbLib* lib)
 {
-  std::unordered_map<std::string, int16_t> propertiesMap;
+  std::unordered_map<std::string, uint16_t> propertiesMap;
   dbTech* tech = lib->getTech();
 
   fmt::print(out, "{}", "\nPROPERTYDEFINITIONS\n");
@@ -2013,6 +2125,17 @@ void lefout::writePropertyDefinitions(std::ostream& out, dbLib* lib)
 
   // writing property definitions of objectType MACRO
   for (dbMaster* master : lib->getMasters()) {
+    if ((isLef58EndCapType(master->getType()) || master->isTapWall()
+         || !master->getTapType().empty())
+        && !(propertiesMap["LEF58_CLASS"] & (1U << 2))) {
+      propertiesMap["LEF58_CLASS"] |= (1U << 2);
+      fmt::print(out, "    MACRO LEF58_CLASS STRING ;\n");
+    }
+    if (!master->getTapCenterOffsets().empty()
+        && !(propertiesMap["LEF58_TAPCENTEROFFSET"] & (1U << 2))) {
+      propertiesMap["LEF58_TAPCENTEROFFSET"] |= (1U << 2);
+      fmt::print(out, "    MACRO LEF58_TAPCENTEROFFSET STRING ;\n");
+    }
     writeObjectPropertyDefinitions(out, master, propertiesMap);
     for (dbMTerm* term : master->getMTerms()) {
       for (dbMPin* pin : term->getMPins()) {

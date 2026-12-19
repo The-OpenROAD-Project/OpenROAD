@@ -50,7 +50,10 @@ namespace odb {
 inline constexpr uint32_t kSchemaMajor = 0;  // Not used...
 inline constexpr uint32_t kSchemaInitial = 57;
 
-inline constexpr uint32_t kSchemaMinor = 144;  // Current revision number
+inline constexpr uint32_t kSchemaMinor = 145;  // Current revision number
+
+// Revision where LEF58 floorplanning rules were added
+inline constexpr uint32_t kSchemaLef58FloorplanRules = 145;
 
 // Revision where is_from_detailed_route_ flag was added to dbGuide
 inline constexpr uint32_t kSchemaGuideFromDetailedRoute = 144;
