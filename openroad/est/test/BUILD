@@ -7,6 +7,7 @@ package(features = ["layering_check"])
 
 TESTS = [
     "estimate_parasitic_net_no_estimate",
+    "estimate_parasitic_net_src_no_estimate",
     "make_parasitics1",
     "make_parasitics2",
     "make_parasitics3",
