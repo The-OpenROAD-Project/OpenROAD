@@ -12,6 +12,7 @@
 #include <optional>
 #include <ranges>
 #include <set>
+#include <sstream>
 #include <stack>
 #include <string>
 #include <utility>

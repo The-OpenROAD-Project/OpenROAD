@@ -241,6 +241,7 @@ OPENROAD_MAIN_DEPS = [
     "//openroad/sta:opensta_lib",
     "//openroad/utl",
     "//openroad/web",
+    "//openroad/web:core",
     "@abseil-cpp//absl/base:no_destructor",
     "@tcl_lang//:tcl",
 ] + select({

@@ -761,10 +761,10 @@ TEST_F(TestEstimateParasitics, ParallelUpdateParasiticsMatchesSingleThreaded)
 TEST_F(TestEstimateParasitics, DriverOnlyNetSerialMatchesParallelPrima)
 {
   const auto nets = setupPlacedBufferChain();
-  sta::Parasitics* par = sta_->scenes().front()->parasitics(sta::MinMax::max());
   sta_->setArcDelayCalc("prima");
   sta_->setThreadCount(1);
   ep_.estimateWireParasitics();
+  sta::Parasitics* par = sta_->scenes().front()->parasitics(sta::MinMax::max());
   ep_.setIncrementalParasiticsEnabled(true);
   const sta::Pin* drvr
       = db_network_->dbToSta(block_->findInst("par_buf_10")->findITerm("Z"));
@@ -1065,6 +1065,65 @@ TEST_F(TestEstimateParasitics, IdealClocksSkipHighFanout)
   ASSERT_NE(d_net, nullptr);
   EXPECT_FALSE(hasPi(clk_net));
   EXPECT_TRUE(hasPi(d_net));
+}
+
+TEST_F(TestEstimateParasitics, HasValidWireParasiticMatchesEnsureNoOp)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  placeDesign();
+  sta::Net* net = flatNet(findTopPin("q0"));
+  ASSERT_NE(net, nullptr);
+  const sta::Pin* drvr = *db_network_->drivers(net)->begin();
+
+  // Before estimation, parasitics are absent.
+  EXPECT_FALSE(ep_.hasValidWireParasitic(drvr, net));
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 2.0e3, 1.5e-10);
+  ep_.estimateParasitics(ParasiticsSrc::kPlacement);
+  ep_.setIncrementalParasiticsEnabled(true);
+  EXPECT_TRUE(ep_.hasValidWireParasitic(drvr, net));
+  EXPECT_FALSE(ep_.ensureWireParasitic(drvr, net));
+
+  // Clearing reduced parasitics keeps the container non-null without pi-Elmore.
+  sta_->scenes().front()->parasitics(sta::MinMax::max())->deleteParasitics();
+  EXPECT_FALSE(ep_.hasValidWireParasitic(drvr, net));
+  EXPECT_TRUE(ep_.ensureWireParasitic(drvr, net));
+  EXPECT_TRUE(ep_.hasValidWireParasitic(drvr, net));
+
+  // Observer-estimated nets still need ensureWireParasitic() to clear tracking.
+  ep_.parasiticsInvalid(net);
+  ep_.updateParasiticsForObserver();
+  EXPECT_FALSE(ep_.hasValidWireParasitic(drvr, net));
+  EXPECT_FALSE(ep_.ensureWireParasitic(drvr, net));
+  EXPECT_TRUE(ep_.hasValidWireParasitic(drvr, net));
+
+  // Invalidated nets are re-estimated by ensureWireParasitic().
+  ep_.parasiticsInvalid(net);
+  EXPECT_FALSE(ep_.hasValidWireParasitic(drvr, net));
+  EXPECT_TRUE(ep_.ensureWireParasitic(drvr, net));
+  EXPECT_TRUE(ep_.hasValidWireParasitic(drvr, net));
+  ep_.setIncrementalParasiticsEnabled(false);
+
+  // Deferred ideal clock nets keep their old pi-Elmore until flushed.
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+  sta::Pin* clk_pin = findTopPin("clk");
+  sta::Net* clk_net = flatNet(clk_pin);
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_TRUE(hasPi(clk_net));
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    ep_.parasiticsInvalid(clk_net);
+    guard.update();
+    ASSERT_TRUE(hasPi(clk_net));
+    EXPECT_FALSE(ep_.hasValidWireParasitic(clk_pin, clk_net));
+    EXPECT_TRUE(ep_.ensureWireParasitic(clk_pin, clk_net));
+    EXPECT_TRUE(ep_.hasValidWireParasitic(clk_pin, clk_net));
+  }
 }
 
 TEST_F(TestEstimateParasitics,

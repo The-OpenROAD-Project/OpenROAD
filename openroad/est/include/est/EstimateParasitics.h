@@ -243,6 +243,10 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   // Returns true if the net's wire parasitics were estimated or updated.
   bool ensureWireParasitic(const sta::Pin* drvr_pin);
   bool ensureWireParasitic(const sta::Pin* drvr_pin, const sta::Net* net);
+  // Pure check that returns true when drvr_pin has valid wire parasitics
+  // and ensureWireParasitic(drvr_pin, net) would do nothing.
+  bool hasValidWireParasitic(const sta::Pin* drvr_pin,
+                             const sta::Net* net) const;
   void highlightSteiner(const sta::Pin* drvr);
 
   sta::dbNetwork* getDbNetwork() { return db_network_; }
