@@ -1338,6 +1338,21 @@ void lefinReader::macroBegin(const char* name)
   master_modified_ = false;
 }
 
+// Returns the site named by a macro's SITE statements, or nullptr if none.
+// The parser stores "SITE name x y orient ..." as a site pattern, not as a
+// site name. A master holds one site, so a plain SITE name wins, else the
+// first pattern's site is used.
+static const char* macroSiteName(const LefParser::lefiMacro* macro)
+{
+  if (macro->hasSiteName()) {
+    return macro->siteName();
+  }
+  if (macro->hasSitePattern()) {
+    return macro->sitePattern(0)->name();
+  }
+  return nullptr;
+}
+
 void lefinReader::macro(LefParser::lefiMacro* macro)
 {
   if (master_ == nullptr) {
@@ -1404,15 +1419,16 @@ void lefinReader::macro(LefParser::lefiMacro* macro)
     master_->setOrigin(x, y);
   }
 
-  if (macro->hasSiteName()) {
-    dbSite* site = findSite(macro->siteName());
+  const char* site_name = macroSiteName(macro);
+  if (site_name != nullptr) {
+    dbSite* site = findSite(site_name);
 
     if (site == nullptr) {
       logger_->warn(utl::ODB,
                     186,
                     "macro {} references unknown site {}",
                     macro->name(),
-                    macro->siteName());
+                    site_name);
     } else {
       master_->setSite(site);
     }
