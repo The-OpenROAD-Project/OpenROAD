@@ -73,13 +73,13 @@ void validateCoreSpacing(odb::dbBlock* block,
 {
   utl::Validator v(logger, IFP);
   v.check_non_negative(
-      "core_space_bottom (um) ", block->dbuToMicrons(core_space_bottom), 32);
+      "core_space_bottom (um) ", block->dbuToMicrons(core_space_bottom), 108);
   v.check_non_negative(
-      "core_space_top (um) ", block->dbuToMicrons(core_space_top), 33);
+      "core_space_top (um) ", block->dbuToMicrons(core_space_top), 109);
   v.check_non_negative(
-      "core_space_left (um) ", block->dbuToMicrons(core_space_left), 34);
+      "core_space_left (um) ", block->dbuToMicrons(core_space_left), 110);
   v.check_non_negative(
-      "core_space_right (um) ", block->dbuToMicrons(core_space_right), 35);
+      "core_space_right (um) ", block->dbuToMicrons(core_space_right), 111);
 }
 
 // Returns the {bottom, top} power rail nets of a master, if it has any.
@@ -200,7 +200,7 @@ void InitFloorplan::makeDieUtilization(double utilization,
 {
   utl::Validator v(logger_, IFP);
   v.check_non_negative("utilization", utilization, 12);
-  v.check_positive("aspect_ratio", aspect_ratio, 36);
+  v.check_positive("aspect_ratio", aspect_ratio, 112);
   validateCoreSpacing(block_,
                       logger_,
                       core_space_bottom,
