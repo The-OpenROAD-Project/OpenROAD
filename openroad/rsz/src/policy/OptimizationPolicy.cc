@@ -103,7 +103,7 @@ bool OptimizationPolicy::start()
   // Start every phase with the progress table's area cache invalid. The
   // cache is keyed on MoveCommitter::netlistEdits(), which only counts
   // edits made through the committer; GlobalSizingPolicy replaces cells
-  // directly (applyPresize/applyDecisions), so a GLOBAL_SIZING phase
+  // directly (applyDecisions), so a GLOBAL_SIZING phase
   // between two legacy-derived phases would otherwise leave the later
   // phase printing the pre-sizing area. One area walk per phase.
   setup_context_.progress_area_at_edit = -1;
