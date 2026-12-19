@@ -44,6 +44,9 @@ class drAccessPattern : public drBlockObject
   bool prevAccessViaDef(const frDirEnum& dir = frDirEnum::U);
   bool isOnTrack(bool isX) const { return (isX) ? onTrackX_ : onTrackY_; }
   frUInt4 getPinCost() const { return pinCost_; }
+  // Index of the LEF port (frMPin) of the term this access point is on, or -1
+  // when it is not on an instance pin port.
+  int getPortIdx() const { return portIdx_; }
   // setters
   void setPoint(const odb::Point& bpIn) { beginPoint_ = bpIn; }
   void setBeginLayerNum(frLayerNum in) { beginLayerNum_ = in; }
@@ -70,6 +73,7 @@ class drAccessPattern : public drBlockObject
     }
   }
   void setPinCost(frUInt4 in) { pinCost_ = in; }
+  void setPortIdx(int in) { portIdx_ = in; }
 
   // others
   frBlockObjectEnum typeId() const override { return drcAccessPattern; }
@@ -88,6 +92,7 @@ class drAccessPattern : public drBlockObject
   bool onTrackX_{true};  // initialized in initMazeIdx_ap
   bool onTrackY_{true};  // initialized in initMazeIdx_ap
   frUInt4 pinCost_{0};   // is preferred ap
+  int portIdx_{-1};
 
   template <class Archive>
   void serialize(Archive& ar, unsigned int version);
