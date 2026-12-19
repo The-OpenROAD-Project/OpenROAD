@@ -20,6 +20,8 @@ class TestSnapper : public MplTest
   void SetUp() override
   {
     MplTest::SetUp();
+    db_->getChip()->getBlock()->setCoreArea(
+        odb::Rect(0, 0, die_width_, die_height_));
     snapper_ = std::make_unique<Snapper>(&logger_);
   }
 
@@ -747,6 +749,172 @@ TEST_F(TestSnapper, SiteGridAvoidsBlockage)
 
   // The nearest site, 9900, overlaps the blockage that ends at 10000
   EXPECT_EQ(macro->getOrigin().x(), 10000);
+}
+
+// A macro whose pin is aligned to one horizontal layer of 36-pitch tracks.
+odb::dbInst* createTrackSnappedMacro(odb::dbDatabase* db,
+                                     const char* name,
+                                     const int die_height)
+{
+  odb::dbBlock* block = db->getChip()->getBlock();
+  odb::dbMaster* macro_master = db->findMaster("macro_master");
+  if (macro_master == nullptr) {
+    odb::dbTechLayer* horizontal_layer = odb::dbTechLayer::create(
+        db->getTech(), "H1", odb::dbTechLayerType::DEFAULT);
+    horizontal_layer->setDirection(odb::dbTechLayerDir::HORIZONTAL);
+    odb::dbTrackGrid* track = odb::dbTrackGrid::create(block, horizontal_layer);
+    track->addGridPatternY(0, die_height / 36, 36);
+
+    macro_master = odb::dbMaster::create(db->findLib("lib"), "macro_master");
+    macro_master->setHeight(10000);
+    macro_master->setWidth(10000);
+    macro_master->setType(odb::dbMasterType::BLOCK);
+    odb::dbMTerm* mterm = odb::dbMTerm::create(
+        macro_master, "pin", odb::dbIoType::INPUT, odb::dbSigType::SIGNAL);
+    odb::dbMPin* mpin = odb::dbMPin::create(mterm);
+    // Pin center 25 above the origin
+    odb::dbBox::create(mpin, horizontal_layer, 0, 0, 20, 50);
+    macro_master->setFrozen();
+  }
+  return odb::dbInst::create(block, macro_master, name);
+}
+
+// A macro that abuts the top edge of the core, as the Pusher leaves it,
+// stays inside the core when its pin is snapped to the tracks
+TEST_F(TestSnapper, TrackGridKeepsMacroInCore)
+{
+  db_->getTech()->setManufacturingGrid(1);
+  odb::dbBlock* block = db_->getChip()->getBlock();
+
+  odb::dbInst* macro = createTrackSnappedMacro(db_.get(), "macro", die_height_);
+  macro->setOrigin(1000, die_height_ - 10000);
+  snapper_->setMacro(macro);
+  snapper_->snapMacro();
+
+  // The pin center, 490025, lies between the tracks at 489996 and 490032.
+  // Only the lower one keeps the macro inside the core.
+  EXPECT_TRUE(block->getCoreArea().contains(macro->getBBox()->getBox()))
+      << "macro at " << macro->getBBox()->getBox() << ", core "
+      << block->getCoreArea();
+  EXPECT_EQ(macro->getOrigin().y(), 489971);
+}
+
+// Same as TrackGridKeepsMacroInCore for a vertically flipped (MX) macro,
+// whose origin lies on its top edge rather than its bottom edge
+TEST_F(TestSnapper, TrackGridKeepsFlippedMacroInCore)
+{
+  db_->getTech()->setManufacturingGrid(1);
+  odb::dbBlock* block = db_->getChip()->getBlock();
+  // Leave tracks above core top so lower_bound picks one that would push
+  // the flipped macro outside the core.
+  block->setCoreArea(odb::Rect(0, 0, die_width_, 490000));
+
+  odb::dbInst* macro = createTrackSnappedMacro(db_.get(), "macro", die_height_);
+  macro->setOrient(odb::dbOrientType::MX);
+  macro->setLocation(1000, 480000);
+  snapper_->setMacro(macro);
+  snapper_->snapMacro();
+
+  // Origin is at y = 490000 and pin center is at 490000 - 25 = 489975,
+  // between tracks 489960 and 489996. Track 489996 would put origin at 490021
+  // (past core top 490000); only 489960 keeps the macro in core.
+  EXPECT_TRUE(block->getCoreArea().contains(macro->getBBox()->getBox()))
+      << "macro at " << macro->getBBox()->getBox() << ", core "
+      << block->getCoreArea();
+  EXPECT_EQ(macro->getOrigin().y(), 489985);
+}
+
+// A macro that abuts a placed macro above it stays off it when its pin is
+// snapped to the tracks
+TEST_F(TestSnapper, TrackGridAvoidsOverlap)
+{
+  db_->getTech()->setManufacturingGrid(1);
+
+  odb::dbInst* placed
+      = createTrackSnappedMacro(db_.get(), "placed", die_height_);
+  placed->setOrigin(1000, 11000);
+  placed->setPlacementStatus(odb::dbPlacementStatus::LOCKED);
+
+  odb::dbInst* macro = createTrackSnappedMacro(db_.get(), "macro", die_height_);
+  macro->setOrigin(1000, 1000);
+  snapper_->setMacro(macro);
+  snapper_->snapMacro();
+
+  // The pin center, 1025, lies between the tracks at 1008 and 1044. Only
+  // the lower one keeps the macro off the placed macro that starts at 11000.
+  const odb::Rect box = macro->getBBox()->getBox();
+  const odb::Rect placed_box = placed->getBBox()->getBox();
+  EXPECT_FALSE(box.overlaps(placed_box))
+      << "macro at " << box << " overlaps the placed macro at " << placed_box;
+  EXPECT_EQ(macro->getOrigin().y(), 983);
+}
+
+// A macro that abuts a hard placement blockage above it stays off it when its
+// pin is snapped to the tracks
+TEST_F(TestSnapper, TrackGridAvoidsBlockage)
+{
+  db_->getTech()->setManufacturingGrid(1);
+  odb::dbBlock* block = db_->getChip()->getBlock();
+  odb::dbBlockage::create(block, 1000, 11000, 11000, 21000);
+
+  odb::dbInst* macro = createTrackSnappedMacro(db_.get(), "macro", die_height_);
+  macro->setOrigin(1000, 1000);
+  snapper_->setMacro(macro);
+  snapper_->snapMacro();
+
+  EXPECT_EQ(macro->getOrigin().y(), 983);
+}
+
+// When no track position keeps the macro legal, the snapper keeps it at its
+// legal origin instead of moving it into an obstacle
+TEST_F(TestSnapper, TrackGridNoLegalTrackKeepsOrigin)
+{
+  db_->getTech()->setManufacturingGrid(1);
+  odb::dbBlock* block = db_->getChip()->getBlock();
+  odb::dbBlockage::create(block, 1000, 0, 11000, 1000);
+  odb::dbBlockage::create(block, 1000, 11000, 11000, 21000);
+
+  odb::dbInst* macro = createTrackSnappedMacro(db_.get(), "macro", die_height_);
+  macro->setOrigin(1000, 1000);
+  snapper_->setMacro(macro);
+
+  testing::internal::CaptureStdout();
+  snapper_->snapMacro();
+  const std::string output = testing::internal::GetCapturedStdout();
+
+  EXPECT_EQ(macro->getOrigin().y(), 1000);
+  EXPECT_NE(output.find("MPL-0002"), std::string::npos);
+}
+
+// A pinless macro at the top core edge rounds inward when the nearest
+// manufacturing grid point would push it outside the core
+TEST_F(TestSnapper, ManufacturingGridKeepsMacroInCore)
+{
+  db_->getTech()->setManufacturingGrid(10);
+  odb::dbBlock* block = db_->getChip()->getBlock();
+  block->setCoreArea(odb::Rect(0, 0, die_width_, 20006));
+
+  odb::dbMaster* macro_master
+      = odb::dbMaster::create(db_->findLib("lib"), "macro_master");
+  macro_master->setHeight(10000);
+  macro_master->setWidth(10000);
+  macro_master->setType(odb::dbMasterType::BLOCK);
+  macro_master->setFrozen();
+
+  odb::dbInst* macro = odb::dbInst::create(block, macro_master, "macro");
+  macro->setOrigin(1000, 10006);
+  snapper_->setMacro(macro);
+  snapper_->snapMacro();
+
+  EXPECT_TRUE(block->getCoreArea().contains(macro->getBBox()->getBox()));
+  EXPECT_EQ(macro->getOrigin().y(), 10000);
+
+  // Starting outside the legal range clamps into it before snapping to grid.
+  macro->setOrigin(1000, 10050);
+  snapper_->snapMacro();
+
+  EXPECT_TRUE(block->getCoreArea().contains(macro->getBBox()->getBox()));
+  EXPECT_EQ(macro->getOrigin().y(), 10000);
 }
 
 TEST_F(TestSnapper, SiteGridWithoutCoreRows)
