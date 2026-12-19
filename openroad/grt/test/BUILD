@@ -429,6 +429,17 @@ cc_test(
 )
 
 cc_test(
+    name = "TestMaze2DScratch",
+    size = "small",
+    srcs = ["cpp/TestMaze2DScratch.cpp"],
+    deps = [
+        "//openroad/grt:fastroute",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestMaze3D",
     size = "small",
     srcs = ["cpp/TestMaze3D.cpp"],

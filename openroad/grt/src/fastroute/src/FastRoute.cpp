@@ -169,22 +169,9 @@ void FastRouteCore::clear()
   h_edges_3D_.resize(boost::extents[0][0][0]);
   v_edges_3D_.resize(boost::extents[0][0][0]);
 
-  parent_x1_.resize(boost::extents[0][0]);
-  parent_y1_.resize(boost::extents[0][0]);
-  parent_x3_.resize(boost::extents[0][0]);
-  parent_y3_.resize(boost::extents[0][0]);
-
   xcor_.clear();
   ycor_.clear();
   dcor_.clear();
-
-  hv_.resize(boost::extents[0][0]);
-  hyper_v_.resize(boost::extents[0][0]);
-  hyper_h_.resize(boost::extents[0][0]);
-  corr_edge_.resize(boost::extents[0][0]);
-
-  in_region_.resize(boost::extents[0][0]);
-  pop_heap2_2D_.clear();
 
   v_capacity_3D_.clear();
   h_capacity_3D_.clear();
@@ -341,13 +328,6 @@ void FastRouteCore::setGridsAndLayers(int x, int y, int nLayers)
     last_row_h_capacity_3D_[i] = 0;
   }
 
-  hv_.resize(boost::extents[y_range_][x_range_]);
-  hyper_v_.resize(boost::extents[y_range_][x_range_]);
-  hyper_h_.resize(boost::extents[y_range_][x_range_]);
-  corr_edge_.resize(boost::extents[y_range_][x_range_]);
-
-  in_region_.resize(boost::extents[y_range_][x_range_]);
-
   cost_hvh_.resize(x_range_);  // Horizontal first Z
   cost_vhv_.resize(y_range_);  // Vertical first Z
   cost_h_.resize(y_range_);    // Horizontal segment cost
@@ -358,18 +338,6 @@ void FastRouteCore::setGridsAndLayers(int x, int y, int nLayers)
   cost_hvh_test_.resize(x_range_);  // Horizontal first Z
   cost_v_test_.resize(x_range_);    // Vertical segment cost
   cost_tb_test_.resize(x_range_);   // Top and bottom boundary cost
-
-  // maze2D variables
-  int64 total_size = static_cast<int64>(y_grid_) * x_range_;
-  pop_heap2_2D_.resize(total_size, false);
-
-  // The heaps hold the search frontier only: setupHeap() clears them and
-  // they grow as the maze needs, rather than to a GCell each up front.
-  src_heap_2D_.clear();
-  dest_heap_2D_.clear();
-
-  d1_2D_.resize(boost::extents[y_range_][x_range_]);
-  d2_2D_.resize(boost::extents[y_range_][x_range_]);
 
   // maze3D variables (scratch buffers are sized per-edge to the local routing
   // region inside mazeRouteMSMDOrder3D).
@@ -1329,11 +1297,6 @@ bool FastRouteCore::hasAvailableResources(int x1,
 void FastRouteCore::initAuxVar()
 {
   tree_order_cong_.clear();
-
-  parent_x1_.resize(boost::extents[y_grid_][x_grid_]);
-  parent_y1_.resize(boost::extents[y_grid_][x_grid_]);
-  parent_x3_.resize(boost::extents[y_grid_][x_grid_]);
-  parent_y3_.resize(boost::extents[y_grid_][x_grid_]);
 }
 
 std::vector<int> FastRouteCore::getMazeRouteNetOrder(const bool ordering,

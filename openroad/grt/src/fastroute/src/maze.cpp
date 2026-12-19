@@ -2,6 +2,7 @@
 // Copyright (c) 2018-2025, The OpenROAD Authors
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -26,6 +27,41 @@ namespace grt {
 
 using utl::GRT;
 using utl::Timer;
+
+void Maze2DScratch::resetRegion(const int x1,
+                                const int x2,
+                                const int y1,
+                                const int y2)
+{
+  region_x1 = x1;
+  region_x2 = x2;
+  region_y1 = y1;
+  region_y2 = y2;
+  region_width = x2 >= x1 ? (x2 - x1 + 1) : 0;
+  region_height = y2 >= y1 ? (y2 - y1 + 1) : 0;
+  region_area
+      = static_cast<size_t>(region_width) * static_cast<size_t>(region_height);
+  if (d1.size() < region_area) {
+    d1.resize(region_area);
+    corr_edge.resize(region_area);
+    parent_x1.resize(region_area);
+    parent_y1.resize(region_area);
+    parent_x3.resize(region_area);
+    parent_y3.resize(region_area);
+    hv.resize(region_area);
+    hyper_v.resize(region_area);
+    hyper_h.resize(region_area);
+    pop_heap2.resize(region_area, 0);
+  }
+  if (region_area > 0) {
+    std::fill_n(d1.data(), region_area, big_int);
+    std::fill_n(hyper_v.data(), region_area, uint8_t{0});
+    std::fill_n(hyper_h.data(), region_area, uint8_t{0});
+    std::fill_n(pop_heap2.data(), region_area, uint8_t{0});
+  }
+  src_heap.clear();
+  dest_heap.clear();
+}
 
 static int parent_index(int i)
 {
@@ -469,30 +505,14 @@ static void removeMin(std::vector<double*>& array)
 }
 
 // ripup a tree edge according to its ripup type and Z-route it
-// put all the nodes in the subtree t1 and t2 into src_heap and dest_heap
-// netID     - the ID for the net
-// edgeID    - the ID for the tree edge to route
-// d1        - the distance of any grid from the source subtree t1
-// d2        - the distance of any grid from the destination subtree t2
-// src_heap  - the heap storing the addresses for d1
-// dest_heap - the heap storing the addresses for d2
+// put all the nodes in the subtree t1 and t2 into scratch.src_heap and
+// scratch.dest_heap
+// netID  - the ID for the net
+// edgeID - the ID for the tree edge to route
 void FastRouteCore::setupHeap(const int netID,
                               const int edgeID,
-                              std::vector<double*>& src_heap,
-                              std::vector<double*>& dest_heap,
-                              multi_array<double, 2>& d1,
-                              multi_array<double, 2>& d2,
-                              const int regionX1,
-                              const int regionX2,
-                              const int regionY1,
-                              const int regionY2)
+                              Maze2DScratch& scratch)
 {
-  for (int i = regionY1; i <= regionY2; i++) {
-    for (int j = regionX1; j <= regionX2; j++) {
-      in_region_[i][j] = true;
-    }
-  }
-
   const auto& treeedges = sttrees_[netID].edges;
   const auto& treenodes = sttrees_[netID].nodes;
   const int num_terminals = sttrees_[netID].num_terminals;
@@ -504,22 +524,27 @@ void FastRouteCore::setupHeap(const int netID,
   const int x2 = treenodes[n2].x;
   const int y2 = treenodes[n2].y;
 
+  double* const d1_base = scratch.d1.data();
+  int* const corr_edge_base = scratch.corr_edge.data();
+  std::vector<double*>& src_heap = scratch.src_heap;
+  std::vector<size_t>& dest_heap = scratch.dest_heap;
+
   src_heap.clear();
   dest_heap.clear();
 
   if (num_terminals == 2)  // 2-pin net
   {
-    d1[y1][x1] = 0;
-    src_heap.push_back(&d1[y1][x1]);
-    d2[y2][x2] = 0;
-    dest_heap.push_back(&d2[y2][x2]);
+    const size_t idx1 = scratch.localIndex(y1, x1);
+    d1_base[idx1] = 0;
+    src_heap.push_back(&d1_base[idx1]);
+    dest_heap.push_back(scratch.localIndex(y2, x2));
   } else {  // net with more than 2 pins
     const int numNodes = sttrees_[netID].num_nodes();
 
-    visited_2D_.assign(numNodes, false);
-    queue_2D_.resize(numNodes);
-    auto& visited = visited_2D_;
-    auto& queue = queue_2D_;
+    scratch.visited.assign(numNodes, false);
+    scratch.queue.resize(numNodes);
+    auto& visited = scratch.visited;
+    auto& queue = scratch.queue;
 
     // find all the grids on tree edges in subtree t1 (connecting to n1) and put
     // them into src_heap
@@ -527,8 +552,9 @@ void FastRouteCore::setupHeap(const int netID,
     int queuetail = 0;
 
     // add n1 into src_heap
-    d1[y1][x1] = 0;
-    src_heap.push_back(&d1[y1][x1]);
+    const size_t idx1 = scratch.localIndex(y1, x1);
+    d1_base[idx1] = 0;
+    src_heap.push_back(&d1_base[idx1]);
     visited[n1] = true;
 
     // add n1 into the queue
@@ -559,12 +585,11 @@ void FastRouteCore::setupHeap(const int netID,
         if (treeedges[edge].route.routelen > 0) {  // not a degraded edge
           // put nbr into src_heap if in enlarged region
           const TreeNode& nbr_node = treenodes[nbr];
-          if (in_region_[nbr_node.y][nbr_node.x]) {
-            const int nbrX = nbr_node.x;
-            const int nbrY = nbr_node.y;
-            d1[nbrY][nbrX] = 0;
-            src_heap.push_back(&d1[nbrY][nbrX]);
-            corr_edge_[nbrY][nbrX] = edge;
+          if (scratch.inRegion(nbr_node.x, nbr_node.y)) {
+            const size_t idx = scratch.localIndex(nbr_node.y, nbr_node.x);
+            d1_base[idx] = 0;
+            src_heap.push_back(&d1_base[idx]);
+            corr_edge_base[idx] = edge;
           }
           const Route* route = &(treeedges[edge].route);
           if (route->type != RouteType::MazeRoute) {
@@ -576,10 +601,11 @@ void FastRouteCore::setupHeap(const int netID,
             const int x_grid = route->grids[j].x;
             const int y_grid = route->grids[j].y;
 
-            if (in_region_[y_grid][x_grid]) {
-              d1[y_grid][x_grid] = 0;
-              src_heap.push_back(&d1[y_grid][x_grid]);
-              corr_edge_[y_grid][x_grid] = edge;
+            if (scratch.inRegion(x_grid, y_grid)) {
+              const size_t idx = scratch.localIndex(y_grid, x_grid);
+              d1_base[idx] = 0;
+              src_heap.push_back(&d1_base[idx]);
+              corr_edge_base[idx] = edge;
             }
           }
         }  // if not a degraded edge (len>0)
@@ -597,8 +623,7 @@ void FastRouteCore::setupHeap(const int netID,
     queuetail = 0;
 
     // add n2 into dest_heap
-    d2[y2][x2] = 0;
-    dest_heap.push_back(&d2[y2][x2]);
+    dest_heap.push_back(scratch.localIndex(y2, x2));
     visited[n2] = true;
 
     // add n2 into the queue
@@ -629,12 +654,10 @@ void FastRouteCore::setupHeap(const int netID,
         if (treeedges[edge].route.routelen > 0) {  // not a degraded edge
           // put nbr into dest_heap
           const TreeNode& nbr_node = treenodes[nbr];
-          if (in_region_[nbr_node.y][nbr_node.x]) {
-            const int nbrX = nbr_node.x;
-            const int nbrY = nbr_node.y;
-            d2[nbrY][nbrX] = 0;
-            dest_heap.push_back(&d2[nbrY][nbrX]);
-            corr_edge_[nbrY][nbrX] = edge;
+          if (scratch.inRegion(nbr_node.x, nbr_node.y)) {
+            const size_t idx = scratch.localIndex(nbr_node.y, nbr_node.x);
+            dest_heap.push_back(idx);
+            corr_edge_base[idx] = edge;
           }
 
           const Route* route = &(treeedges[edge].route);
@@ -646,10 +669,10 @@ void FastRouteCore::setupHeap(const int netID,
           for (int j = 1; j < route->routelen; j++) {
             const int x_grid = route->grids[j].x;
             const int y_grid = route->grids[j].y;
-            if (in_region_[y_grid][x_grid]) {
-              d2[y_grid][x_grid] = 0;
-              dest_heap.push_back(&d2[y_grid][x_grid]);
-              corr_edge_[y_grid][x_grid] = edge;
+            if (scratch.inRegion(x_grid, y_grid)) {
+              const size_t idx = scratch.localIndex(y_grid, x_grid);
+              dest_heap.push_back(idx);
+              corr_edge_base[idx] = edge;
             }
           }
         }  // if the edge is not degraded (len>0)
@@ -660,12 +683,6 @@ void FastRouteCore::setupHeap(const int netID,
       }  // loop i (3 neigbors for cur node)
     }  // while queue is not empty
   }  // net with more than two pins
-
-  for (int i = regionY1; i <= regionY2; i++) {
-    for (int j = regionX1; j <= regionX2; j++) {
-      in_region_[i][j] = false;
-    }
-  }
 }
 
 int FastRouteCore::copyGrids(const std::vector<TreeNode>& treenodes,
@@ -1233,16 +1250,8 @@ void FastRouteCore::mazeRouteMSMDSequential(const int iter,
     StNetOrder();
   }
 
-  auto& src_heap = src_heap_2D_;
-  auto& dest_heap = dest_heap_2D_;
-  auto& d1 = d1_2D_;
-  auto& d2 = d2_2D_;
-  auto& pop_heap2 = pop_heap2_2D_;
-
-  src_heap.clear();
-  dest_heap.clear();
-  // in_region_ and pop_heap2 are all false here: each edge clears the cells it
-  // sets, so a call costs what its nets need rather than a scan of the grid.
+  Maze2DScratch scratch;
+  scratch.big_int = BIG_INT;
 
   /**
    * @brief Updates the cost of an adjacent grid if the new cost is lower,
@@ -1255,33 +1264,35 @@ void FastRouteCore::mazeRouteMSMDSequential(const int iter,
                             const int adj_y,
                             double cost,
                             const int net_id) {
-    double adj_cost = d1[adj_y][adj_x];
+    double* const d1_base = scratch.d1.data();
+    const size_t adj_idx = scratch.localIndex(adj_y, adj_x);
+    const double adj_cost = d1_base[adj_idx];
     if (adj_cost <= cost) {
       return;
     }
 
-    d1[adj_y][adj_x] = cost;
+    d1_base[adj_idx] = cost;
 
     if (cur_x != adj_x) {
-      parent_x3_[adj_y][adj_x] = cur_x;
-      parent_y3_[adj_y][adj_x] = cur_y;
-      hv_[adj_y][adj_x] = false;
+      scratch.parent_x3[adj_idx] = static_cast<int16_t>(cur_x);
+      scratch.parent_y3[adj_idx] = static_cast<int16_t>(cur_y);
+      scratch.hv[adj_idx] = 0;
     } else {
-      parent_x1_[adj_y][adj_x] = cur_x;
-      parent_y1_[adj_y][adj_x] = cur_y;
-      hv_[adj_y][adj_x] = true;
+      scratch.parent_x1[adj_idx] = static_cast<int16_t>(cur_x);
+      scratch.parent_y1[adj_idx] = static_cast<int16_t>(cur_y);
+      scratch.hv[adj_idx] = 1;
     }
 
     if (adj_cost >= BIG_INT) {  // neighbor has not been put into src_heap
-      src_heap.push_back(&d1[adj_y][adj_x]);
-      updateHeap(src_heap, src_heap.size() - 1);
+      scratch.src_heap.push_back(&d1_base[adj_idx]);
+      updateHeap(scratch.src_heap, scratch.src_heap.size() - 1);
     } else if (adj_cost > cost) {  // neighbor has been put into src_heap
                                    // but needs update
-      double* dtmp = &d1[adj_y][adj_x];
-      const auto it = std::ranges::find(src_heap, dtmp);
-      if (it != src_heap.end()) {
-        const int pos = it - src_heap.begin();
-        updateHeap(src_heap, pos);
+      double* const dtmp = &d1_base[adj_idx];
+      const auto it = std::ranges::find(scratch.src_heap, dtmp);
+      if (it != scratch.src_heap.end()) {
+        const int pos = it - scratch.src_heap.begin();
+        updateHeap(scratch.src_heap, pos);
       } else {
         logger_->error(
             GRT,
@@ -1305,7 +1316,9 @@ void FastRouteCore::mazeRouteMSMDSequential(const int iter,
                            const bool maybe_hyper,
                            const int net_id) {
     const bool is_horizontal = d_x != 0;
-    auto& hyper = is_horizontal ? hyper_h_ : hyper_v_;
+    uint8_t* const hyper_base
+        = is_horizontal ? scratch.hyper_h.data() : scratch.hyper_v.data();
+    const double* const d1_base = scratch.d1.data();
 
     const int p1_x = cur_x - (d_x == -1);
     const int p1_y = cur_y - (d_y == -1);
@@ -1324,11 +1337,12 @@ void FastRouteCore::mazeRouteMSMDSequential(const int iter,
               net, p1_x, p1_y, direction, (graph2d_.*usage_red)(p1_x, p1_y)))
           + L * (graph2d_.*last_usage)(p1_x, p1_y);
 
-    double cost1 = getCost(pos1, is_horizontal, cost_params);
+    const double cost1 = getCost(pos1, is_horizontal, cost_params);
 
-    double tmp = d1[cur_y][cur_x] + cost1;
+    const size_t cur_idx = scratch.localIndex(cur_y, cur_x);
+    double tmp = d1_base[cur_idx] + cost1;
 
-    if (add_via && d1[cur_y][cur_x] != 0) {
+    if (add_via && d1_base[cur_idx] != 0) {
       tmp += via;
 
       if (maybe_hyper) {
@@ -1340,11 +1354,12 @@ void FastRouteCore::mazeRouteMSMDSequential(const int iter,
                              (graph2d_.*usage_red)(p2_x, p2_y)))
                          + L * (graph2d_.*last_usage)(p2_x, p2_y);
 
-        double cost2 = getCost(pos2, is_horizontal, cost_params);
+        const double cost2 = getCost(pos2, is_horizontal, cost_params);
 
-        const int tmp_cost = d1[cur_y - d_y][cur_x - d_x] + cost2;
-        if (tmp_cost < d1[cur_y][cur_x] + via) {
-          hyper[cur_y][cur_x] = true;
+        const int tmp_cost
+            = d1_base[scratch.localIndex(cur_y - d_y, cur_x - d_x)] + cost2;
+        if (tmp_cost < d1_base[cur_idx] + via) {
+          hyper_base[cur_idx] = 1;
         }
       }
     }
@@ -1417,53 +1432,47 @@ void FastRouteCore::mazeRouteMSMDSequential(const int iter,
       const int regionY1 = std::max(ymin - enlarge_ + decrease, 0);
       const int regionY2 = std::min(ymax + enlarge_ - decrease, y_grid_ - 1);
 
-      // initialize d1[][] and d2[][] as BIG_INT
-      for (int i = regionY1; i <= regionY2; i++) {
-        for (int j = regionX1; j <= regionX2; j++) {
-          d1[i][j] = BIG_INT;
-          d2[i][j] = BIG_INT;
-          hyper_h_[i][j] = false;
-          hyper_v_[i][j] = false;
-        }
-      }
+      // Reinitialize local-region scratch buffers for this edge.
+      scratch.resetRegion(regionX1, regionX2, regionY1, regionY2);
+      const size_t reg_w = static_cast<size_t>(scratch.region_width);
+      double* const d1_base = scratch.d1.data();
+      const int* const corr_edge_base = scratch.corr_edge.data();
+      const int16_t* const parent_x1_base = scratch.parent_x1.data();
+      const int16_t* const parent_y1_base = scratch.parent_y1.data();
+      const int16_t* const parent_x3_base = scratch.parent_x3.data();
+      const int16_t* const parent_y3_base = scratch.parent_y3.data();
+      const uint8_t* const hv_base = scratch.hv.data();
+      const uint8_t* const hyper_v_base = scratch.hyper_v.data();
+      const uint8_t* const hyper_h_base = scratch.hyper_h.data();
+      uint8_t* const pop_heap2_base = scratch.pop_heap2.data();
 
-      // setup src_heap, dest_heap and initialize d1[][] and d2[][] for all the
+      // setup src_heap, dest_heap and initialize d1 for all the
       // grids on the two subtrees
-      setupHeap(netID,
-                edgeID,
-                src_heap,
-                dest_heap,
-                d1,
-                d2,
-                regionX1,
-                regionX2,
-                regionY1,
-                regionY2);
+      setupHeap(netID, edgeID, scratch);
 
       // while loop to find shortest path
-      int ind1 = (src_heap[0] - &d1[0][0]);
-      for (auto& dest : dest_heap) {
-        pop_heap2[dest - &d2[0][0]] = true;
+      assert(!scratch.src_heap.empty());
+      size_t ind1 = static_cast<size_t>(scratch.src_heap[0] - d1_base);
+      for (const size_t dest_idx : scratch.dest_heap) {
+        pop_heap2_base[dest_idx] = 1;
       }
 
       // stop when the grid position been popped out from both src_heap and
       // dest_heap
-      while (!pop_heap2[ind1]) {
+      while (!pop_heap2_base[ind1]) {
         // relax all the adjacent grids within the enlarged region for
         // source subtree
-        const int curX = ind1 % x_range_;
-        const int curY = ind1 / x_range_;
+        const int curX = regionX1 + static_cast<int>(ind1 % reg_w);
+        const int curY = regionY1 + static_cast<int>(ind1 / reg_w);
 
         int preX = curX;
         int preY = curY;
-        if (d1[curY][curX] != 0) {
-          preX = hv_[curY][curX] ? parent_x1_[curY][curX]
-                                 : parent_x3_[curY][curX];
-          preY = hv_[curY][curX] ? parent_y1_[curY][curX]
-                                 : parent_y3_[curY][curX];
+        if (d1_base[ind1] != 0) {
+          preX = hv_base[ind1] ? parent_x1_base[ind1] : parent_x3_base[ind1];
+          preY = hv_base[ind1] ? parent_y1_base[ind1] : parent_y3_base[ind1];
         }
 
-        removeMin(src_heap);
+        removeMin(scratch.src_heap);
 
         if (curX > regionX1) {  // left
           relaxAdjacent(
@@ -1483,31 +1492,33 @@ void FastRouteCore::mazeRouteMSMDSequential(const int iter,
         }
 
         // update ind1 for next loop
-        ind1 = (src_heap[0] - &d1[0][0]);
+        assert(!scratch.src_heap.empty());
+        ind1 = static_cast<size_t>(scratch.src_heap[0] - d1_base);
 
       }  // while loop
 
-      for (auto& dest : dest_heap) {
-        pop_heap2[dest - &d2[0][0]] = false;
+      for (const size_t dest_idx : scratch.dest_heap) {
+        pop_heap2_base[dest_idx] = 0;
       }
 
-      const int16_t crossX = ind1 % x_range_;
-      const int16_t crossY = ind1 / x_range_;
+      const int16_t crossX = static_cast<int16_t>(regionX1 + ind1 % reg_w);
+      const int16_t crossY = static_cast<int16_t>(regionY1 + ind1 / reg_w);
 
       int cnt = 0;
       int16_t curX = crossX;
       int16_t curY = crossY;
       std::vector<GPoint3D> tmp_grids;
-      while (d1[curY][curX] != 0)  // loop until reach subtree1
+      while (d1_base[scratch.localIndex(curY, curX)]
+             != 0)  // loop until reach subtree1
       {
         bool hypered = false;
         if (cnt != 0) {
-          if (curX != tmpX && hyper_h_[curY][curX]) {
+          if (curX != tmpX && hyper_h_base[scratch.localIndex(curY, curX)]) {
             curX = 2 * curX - tmpX;
             hypered = true;
           }
 
-          if (curY != tmpY && hyper_v_[curY][curX]) {
+          if (curY != tmpY && hyper_v_base[scratch.localIndex(curY, curX)]) {
             curY = 2 * curY - tmpY;
             hypered = true;
           }
@@ -1515,10 +1526,11 @@ void FastRouteCore::mazeRouteMSMDSequential(const int iter,
         tmpX = curX;
         tmpY = curY;
         if (!hypered) {
-          if (hv_[tmpY][tmpX]) {
-            curY = parent_y1_[tmpY][tmpX];
+          const size_t tmp_idx = scratch.localIndex(tmpY, tmpX);
+          if (hv_base[tmp_idx]) {
+            curY = parent_y1_base[tmp_idx];
           } else {
-            curX = parent_x3_[tmpY][tmpX];
+            curX = parent_x3_base[tmp_idx];
           }
         }
         tmp_grids.push_back({curX, curY, -1});
@@ -1553,8 +1565,9 @@ void FastRouteCore::mazeRouteMSMDSequential(const int iter,
       // otherwise, no change to subtree1
       {
         // find the endpoints of the edge E1 is on
-        const int endpt1 = treeedges[corr_edge_[E1y][E1x]].n1;
-        const int endpt2 = treeedges[corr_edge_[E1y][E1x]].n2;
+        const int edge_e1 = corr_edge_base[scratch.localIndex(E1y, E1x)];
+        const int endpt1 = treeedges[edge_e1].n1;
+        const int endpt2 = treeedges[edge_e1].n2;
 
         // find A1, A2 and edge_n1A1, edge_n1A2
         int A1, A2;
@@ -1615,7 +1628,7 @@ void FastRouteCore::mazeRouteMSMDSequential(const int iter,
         {
           const int C1 = endpt1;
           const int C2 = endpt2;
-          const int edge_C1C2 = corr_edge_[E1y][E1x];
+          const int edge_C1C2 = corr_edge_base[scratch.localIndex(E1y, E1x)];
 
           // update route for edge (n1, C1), (n1, C2) and (A1, A2)
           bool route_ok = updateRouteType2(netID,
@@ -1710,8 +1723,9 @@ void FastRouteCore::mazeRouteMSMDSequential(const int iter,
       // otherwise, no change to subtree2
       {
         // find the endpoints of the edge E1 is on
-        const int endpt1 = treeedges[corr_edge_[E2y][E2x]].n1;
-        const int endpt2 = treeedges[corr_edge_[E2y][E2x]].n2;
+        const int edge_e2 = corr_edge_base[scratch.localIndex(E2y, E2x)];
+        const int endpt1 = treeedges[edge_e2].n1;
+        const int endpt2 = treeedges[edge_e2].n2;
 
         // find B1, B2
         int B1, B2;
@@ -1773,7 +1787,7 @@ void FastRouteCore::mazeRouteMSMDSequential(const int iter,
         {
           const int D1 = endpt1;
           const int D2 = endpt2;
-          const int edge_D1D2 = corr_edge_[E2y][E2x];
+          const int edge_D1D2 = corr_edge_base[scratch.localIndex(E2y, E2x)];
 
           // update route for edge (n2, D1), (n2, D2) and (B1, B2)
           bool route_ok = updateRouteType2(netID,
