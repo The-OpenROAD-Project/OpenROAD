@@ -71,6 +71,7 @@ PASSFAIL_TESTS = [
     "dont_touch_timing_buffer",
     "hier_dummy_load",
     "multi_output_clock_root",
+    "multi_scene_char",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -240,6 +241,11 @@ filegroup(
             "multi_output_clock_root": [
                 "array_tile_ins_delay.lef",
                 "array_tile_ins_delay.lib",
+            ],
+            "multi_scene_char": [
+                "16sinks.def",
+                "Nangate45/Nangate45_fast.lib",
+                "Nangate45/Nangate45_slow.lib",
             ],
             "no_clocks": [
                 "no_clock.def",

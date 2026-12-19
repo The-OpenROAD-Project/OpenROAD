@@ -2533,7 +2533,7 @@ TEST_F(TileHandlerTest, FocusedNetsGuidesTogglesGuides)
   odb::dbNet* net = makeNetWithGuide(block_, lib_, getDb());
   {
     std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-    state_.focus_net_ids.insert(net->getId());  // net is focused
+    state_.focus_net_names.insert(net->getName());  // net is focused
   }
   gen_->eagerInit();
 
@@ -2570,7 +2570,7 @@ TEST_F(TileHandlerTest, PerNetGuidesIgnoreGlobalToggle)
   odb::dbNet* net = makeNetWithGuide(block_, lib_, getDb());
   {
     std::scoped_lock<std::mutex> lock(state_.route_guides_mutex);
-    state_.route_guide_net_ids.insert(net->getId());  // explicit per-net
+    state_.route_guide_net_names.insert(net->getName());  // explicit per-net
   }
   gen_->eagerInit();
 
@@ -2590,6 +2590,42 @@ TEST_F(TileHandlerTest, PerNetGuidesIgnoreGlobalToggle)
   const auto out = handler_->handleOverlayTile(req, state_).payload;
   EXPECT_NE(out, blank)
       << "per-net route guides must render regardless of the global toggle";
+}
+
+// The client still holds a focus whose nets are all gone, so the tiles keep
+// filtering: no net is drawn, not even one that took a gone net's ID.
+TEST_F(TileHandlerTest, FocusOnAVanishedNetHidesEveryNet)
+{
+  odb::dbNet::create(block_, "idle");
+  odb::dbNet* gone = odb::dbNet::create(block_, "gone");
+  const uint32_t gone_id = gone->getId();
+  odb::dbNet::destroy(gone);
+  odb::dbNet* b = odb::dbNet::create(block_, "b");
+  ASSERT_EQ(b->getId(), gone_id);
+  b->setSpecial();
+  b->setSigType(odb::dbSigType::POWER);
+  odb::dbSWire* swire = odb::dbSWire::create(b, odb::dbWireType::ROUTED);
+  odb::dbSBox::create(swire,
+                      getDb()->getTech()->findLayer("metal1"),
+                      10000,
+                      10000,
+                      90000,
+                      20000,
+                      odb::dbWireShapeType::STRIPE);
+  gen_->eagerInit();
+
+  const auto tile = [&](const std::set<std::string>& focus) {
+    SessionState state;
+    state.focus_net_names = focus;
+    WebSocketRequest req;
+    req.id = 35;
+    req.type = WebSocketRequest::kTile;
+    req.json = parseObj(R"({"layer":"metal1","z":0,"x":0,"y":0})");
+    return handler_->handleTile(req, state).payload;
+  };
+  const auto focused_elsewhere = tile({"idle"});
+  ASSERT_NE(tile({}), focused_elsewhere) << "the strap is drawn with no focus";
+  EXPECT_EQ(tile({"gone"}), focused_elsewhere);
 }
 
 TEST_F(TileHandlerTest, HighlightSelectedTogglesSelectionHighlight)
@@ -4236,7 +4272,7 @@ TEST_F(SelectHandlerTest, FocusNetAddValid)
   EXPECT_NE(json.find("\"count\":1"), std::string::npos);
 
   std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-  EXPECT_EQ(state_.focus_net_ids.size(), 1u);
+  EXPECT_EQ(state_.focus_net_names.size(), 1u);
 }
 
 TEST_F(SelectHandlerTest, FocusNetAddInvalidNetReturnsZeroCount)
@@ -4253,7 +4289,7 @@ TEST_F(SelectHandlerTest, FocusNetAddInvalidNetReturnsZeroCount)
   EXPECT_NE(json.find("\"count\":0"), std::string::npos);
 
   std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-  EXPECT_TRUE(state_.focus_net_ids.empty());
+  EXPECT_TRUE(state_.focus_net_names.empty());
 }
 
 TEST_F(SelectHandlerTest, FocusNetRemove)
@@ -4263,7 +4299,7 @@ TEST_F(SelectHandlerTest, FocusNetRemove)
   // Add first
   {
     std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-    state_.focus_net_ids.insert(net->getId());
+    state_.focus_net_names.insert(net->getName());
   }
 
   WebSocketRequest req;
@@ -4278,7 +4314,44 @@ TEST_F(SelectHandlerTest, FocusNetRemove)
   EXPECT_NE(json.find("\"count\":0"), std::string::npos);
 
   std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-  EXPECT_TRUE(state_.focus_net_ids.empty());
+  EXPECT_TRUE(state_.focus_net_names.empty());
+}
+
+// The client can still drop a focus on a net that has been destroyed.
+TEST_F(SelectHandlerTest, FocusNetRemovesANetThatNoLongerExists)
+{
+  odb::dbNet* net = odb::dbNet::create(block_, "data");
+  WebSocketRequest req;
+  req.id = 22;
+  req.type = WebSocketRequest::kSetFocusNets;
+  req.json = parseObj(R"({"action":"add","net_name":"data"})");
+  EXPECT_NE(payloadStr(handler_->handleSetFocusNets(req, state_))
+                .find(R"("count":1)"),
+            std::string::npos);
+
+  odb::dbNet::destroy(net);
+  req.json = parseObj(R"({"action":"remove","net_name":"data"})");
+  EXPECT_NE(payloadStr(handler_->handleSetFocusNets(req, state_))
+                .find(R"("count":0)"),
+            std::string::npos);
+}
+
+// A name cut short by a NUL finds a net, but is not that net's name.
+TEST_F(SelectHandlerTest, RouteGuidesTakeOnlyAnExactNetName)
+{
+  odb::dbNet::create(block_, "clk");
+  WebSocketRequest req;
+  req.id = 22;
+  req.type = WebSocketRequest::kSetRouteGuides;
+  req.json = parseObj(R"({"action":"add","net_name":"clk\u0000x"})");
+  EXPECT_NE(payloadStr(handler_->handleSetRouteGuides(req, state_))
+                .find(R"("count":0)"),
+            std::string::npos);
+
+  req.json = parseObj(R"({"action":"add","net_name":"clk"})");
+  EXPECT_NE(payloadStr(handler_->handleSetRouteGuides(req, state_))
+                .find(R"("count":1)"),
+            std::string::npos);
 }
 
 TEST_F(SelectHandlerTest, FocusNetClear)
@@ -4288,8 +4361,8 @@ TEST_F(SelectHandlerTest, FocusNetClear)
 
   {
     std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-    state_.focus_net_ids.insert(n1->getId());
-    state_.focus_net_ids.insert(n2->getId());
+    state_.focus_net_names.insert(n1->getName());
+    state_.focus_net_names.insert(n2->getName());
   }
 
   WebSocketRequest req;
@@ -4304,7 +4377,7 @@ TEST_F(SelectHandlerTest, FocusNetClear)
   EXPECT_NE(json.find("\"count\":0"), std::string::npos);
 
   std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-  EXPECT_TRUE(state_.focus_net_ids.empty());
+  EXPECT_TRUE(state_.focus_net_names.empty());
 }
 
 TEST_F(SelectHandlerTest, FocusNetAddMultiple)
@@ -4328,7 +4401,7 @@ TEST_F(SelectHandlerTest, FocusNetAddMultiple)
   EXPECT_NE(json.find("\"count\":2"), std::string::npos);
 
   std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-  EXPECT_EQ(state_.focus_net_ids.size(), 2u);
+  EXPECT_EQ(state_.focus_net_names.size(), 2u);
 }
 
 TEST_F(SelectHandlerTest, FocusNetAddDuplicateNoop)
@@ -4353,7 +4426,7 @@ TEST_F(SelectHandlerTest, TileHandlerSnapshotsFocusNets)
   odb::dbNet* net = odb::dbNet::create(block_, "focused_net");
   {
     std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-    state_.focus_net_ids.insert(net->getId());
+    state_.focus_net_names.insert(net->getName());
   }
 
   auto tile_handler = std::make_unique<TileHandler>(gen_);
