@@ -23,8 +23,53 @@ namespace grt {
 
 using CapacityT = double;
 class GRNet;
+
 template <typename Type>
-class GridGraphView;
+class GridGraphView : public std::vector<std::vector<std::vector<Type>>>
+{
+ public:
+  bool check(const PointT& u, const PointT& v) const
+  {
+    static_assert(std::is_same_v<Type, bool>, "Template argument must be bool");
+    assert(u.x() == v.x() || u.y() == v.y());
+    if (u.y() == v.y()) {
+      const auto [l, h] = std::minmax({u.x(), v.x()});
+      for (int x = l; x < h; x++) {
+        if ((*this)[MetalLayer::H][x][u.y()]) {
+          return true;
+        }
+      }
+    } else {
+      const auto [l, h] = std::minmax({u.y(), v.y()});
+      for (int y = l; y < h; y++) {
+        if ((*this)[MetalLayer::V][u.x()][y]) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  Type sum(const PointT& u, const PointT& v) const
+  {
+    static_assert(std::is_integral_v<Type> || std::is_floating_point_v<Type>,
+                  "Template argument must be integral or floating point");
+    assert(u.x() == v.x() || u.y() == v.y());
+    Type res = 0;
+    if (u.y() == v.y()) {
+      const auto [l, h] = std::minmax({u.x(), v.x()});
+      for (int x = l; x < h; x++) {
+        res += (*this)[MetalLayer::H][x][u.y()];
+      }
+    } else {
+      const auto [l, h] = std::minmax({u.y(), v.y()});
+      for (int y = l; y < h; y++) {
+        res += (*this)[MetalLayer::V][u.x()][y];
+      }
+    }
+    return res;
+  }
+};
 
 struct AccessPoint
 {
@@ -55,6 +100,9 @@ struct GraphEdge
 
   CapacityT capacity{0};
   CapacityT demand{0};
+  // Always holds the multiplier 1.0 logistic (1.0 when capacity < 1) so
+  // queries at multiplier 1.0 never call exp().
+  double logistic_val{1.0};
 };
 
 class GridGraph
@@ -89,9 +137,11 @@ class GridGraph
   }
   BoxT getCellBox(PointT point) const;
   BoxT rangeSearchCells(const BoxT& box) const;
-  GraphEdge getEdge(const int layer_index, const int x, const int y) const
+  const GraphEdge& getEdge(const int layer_index,
+                           const int x,
+                           const int y) const
   {
-    return graph_edges_[layer_index][x][y];
+    return graph_edges_[edgeSlot(layer_index, x, y)];
   }
 
   CapacityT getInitialEdgeCapacity(int layer_index, int x, int y) const
@@ -143,6 +193,9 @@ class GridGraph
    * @param net_factor  Per-net, per-layer demand multiplier.
    *                    Default 1.0 = no NDR.
    *
+   * Must be called serially when `getCostMultiplier() != 1.0` because it
+   * populates a mutable logistic cache.
+   *
    * @returns Wire cost in the same units as the maze's cost view.
    */
   CostT getWireCost(int layer_index,
@@ -158,6 +211,8 @@ class GridGraph
 
   // Congestion cost of the pad a via stack spanning [low, high] at `loc`
   // puts on `layer`'s flanking edges (see forEachStackFlankEdgeImpl).
+  // Must be called serially when `getCostMultiplier() != 1.0` because
+  // `getWireCost` populates a mutable logistic cache.
   CostT getStackPadCost(int layer,
                         int low,
                         int high,
@@ -203,10 +258,12 @@ class GridGraph
    * in `congestionCost`, shared by `getWireCost` and the wire-cost views.
    * Used by CUGR's iterative RRR loop to raise the congestion cost between
    * iterations. The default value 1.0 leaves the cost surface unchanged.
+   * While the multiplier is not 1.0, `getWireCost` and `getStackPadCost`
+   * populate a mutable cache and must be called serially.
    *
    * @param m New multiplier value. Must be > 0.
    */
-  void setCostMultiplier(double m) { cost_multiplier_ = m; }
+  void setCostMultiplier(double m);
   double getCostMultiplier() const { return cost_multiplier_; }
 
   // Misc
@@ -250,8 +307,12 @@ class GridGraph
                        const std::vector<double>& net_costs = {},
                        bool adopted = false);
 
-  // Overflow the net's removal alone would relieve, pin-access pads excluded.
-  double reliefScore(const GRNet& net, double threshold) const;
+  // Returns true if and only if removing the net relieves an edge above
+  // threshold outside pin access. Callers reuse stack as scratch to avoid
+  // allocations.
+  bool hasRelief(const GRNet& net,
+                 double threshold,
+                 std::vector<const GRTreeNode*>& stack) const;
   // The (layer, x, y) edges the net's tree occupies, each once and sorted.
   void collectTreeEdges(const GRNet& net,
                         std::vector<std::array<int, 3>>& edges) const;
@@ -259,6 +320,11 @@ class GridGraph
   CapacityT edgeOverflow(const std::array<int, 3>& edge) const;
   // Overflow on the given edges under the current demand.
   double sumOverflow(const std::vector<std::array<int, 3>>& edges) const;
+  // True if any edge charged by net's routing tree at or above
+  // min_routing_layer has stamp in edge_stamp, indexed by edgeFlatIndex.
+  bool treeUsesStampedEdge(const GRNet& net,
+                           const std::vector<int>& edge_stamp,
+                           int stamp) const;
   // Overflowed (layer, x, y) edges with their overflow, sorted by edge.
   std::vector<std::pair<std::array<int, 3>, CapacityT>> overflowedEdges() const;
 
@@ -334,8 +400,10 @@ class GridGraph
    */
   void extractWireCostView(GridGraphView<CostT>& view,
                            const std::vector<double>& net_costs) const;
-  // Refreshes `view` on the 2D edges the net's tree charges (commitTree).
-  void updateWireCostView(GridGraphView<CostT>& view, const GRNet& net) const;
+  // Returns the persistent NDR-blind 2D wire-cost view for the current
+  // cost_multiplier_, building a slot lazily on first use and refreshing only
+  // cells whose demand changed since that slot's last call.
+  const GridGraphView<CostT>& defaultWireCostView();
 
   // For visualization
   void write(const std::string& heatmap_file = "heatmap.txt") const;
@@ -356,6 +424,12 @@ class GridGraph
   };
   WireCostViewContext makeWireCostViewContext(
       const std::vector<double>& net_costs) const;
+  // Record a 2D wire-cost cell to refresh on the next defaultWireCostView().
+  void markWireCostCell(int layer_index, int x, int y);
+  size_t wireCostCellIndex(int direction, int x, int y) const
+  {
+    return (static_cast<size_t>(direction) * x_size_ + x) * y_size_ + y;
+  }
   // Cost of one 2D edge, shared by the full and incremental extraction.
   CostT wireCostViewCell(const WireCostViewContext& context,
                          int direction,
@@ -487,16 +561,6 @@ class GridGraph
                              bool adopted,
                              const std::vector<double>& net_costs,
                              F&& fn) const;
-  // A pin gcell and its top pin-access layer; vias above it are climbs.
-  struct PinAccessTop
-  {
-    std::pair<int, int> gcell;
-    int top;
-  };
-  // The net's pin-access tops, one per pin gcell, sorted by gcell.
-  std::vector<PinAccessTop> pinAccessTops(const GRNet& net) const;
-  // The top at gcell `loc` in pinAccessTops' result, or -1 off the pins.
-  static int pinAccessTop(const std::vector<PinAccessTop>& tops, PointT loc);
 
   utl::Logger* logger_;
   const std::vector<std::vector<int>> gridlines_;
@@ -519,10 +583,51 @@ class GridGraph
   std::vector<CostT> unit_length_short_costs_;
   // The NDR-blind context of the shared 2D view; fixed once the grid exists.
   WireCostViewContext default_view_context_;
+  // One cached NDR-blind 2D wire-cost view for a single cost_multiplier_.
+  static constexpr int kMaxCachedWireCostViews = 8;
+  struct CachedWireCostView
+  {
+    double cost_multiplier = 0.0;
+    GridGraphView<CostT> view;
+    std::vector<std::array<int, 3>> dirty_cells;
+  };
+  // Lazily populated per-multiplier views (up to 8 slots, indexed by the bit
+  // positions in wire_cost_dirty_mask_ and active_wire_cost_mask_).
+  std::vector<CachedWireCostView> wire_cost_views_;
+  std::vector<uint8_t> wire_cost_dirty_mask_;
+  uint8_t active_wire_cost_mask_ = 0;
+  int next_wire_cost_evict_slot_ = 0;
 
-  // gridEdges[l][x][y] stores the edge {(l, x, y), (l, x+1, y)} or {(l, x, y),
-  // (l, x, y+1)} depending on the routing direction of the layer
-  std::vector<std::vector<std::vector<GraphEdge>>> graph_edges_;
+  size_t edgeSlot(const int layer, const int x, const int y) const
+  {
+    const size_t base
+        = static_cast<size_t>(layer) * static_cast<size_t>(x_size_) * y_size_;
+    if (layer_directions_[layer] == MetalLayer::H) {
+      return base + static_cast<size_t>(y) * x_size_ + x;
+    }
+    return base + static_cast<size_t>(x) * y_size_ + y;
+  }
+  GraphEdge& edgeRef(const int layer, const int x, const int y)
+  {
+    return graph_edges_[edgeSlot(layer, x, y)];
+  }
+  double computeEdgeLogistic(int layer_index,
+                             const GraphEdge& edge,
+                             double multiplier) const;
+  void refreshEdgeLogistic(int layer_index, GraphEdge& edge) const;
+  void refreshAllEdgeLogistics();
+  // Must run serially. Lazily caches logistics when `cost_multiplier_ != 1.0`.
+  double rrrEdgeLogistic(int layer_index,
+                         size_t slot,
+                         const GraphEdge& edge) const;
+  // Advances the generation counter to invalidate the cache in constant time.
+  void invalidateRrrLogistics();
+  // Verifies cached default and RRR logistics match direct evaluation.
+  void verifyLogisticCache() const;
+
+  // Flat storage keeps consecutive edges along a layer's preferred routing
+  // direction (x for horizontal, y for vertical) contiguous in memory.
+  std::vector<GraphEdge> graph_edges_;
   // Per-layer initial track count keyed by perpendicular index
   // (row for H layers, column for V layers). Used to recover the
   // pre-blockage / pre-adjustment capacity of each edge.
@@ -548,6 +653,11 @@ class GridGraph
   const Constants constants_;
   // RRR slope multiplier. 1.0 leaves the cost surface unchanged.
   double cost_multiplier_ = 1.0;
+  // Allocated lazily and stamped by generation for cost_multiplier_ != 1.0
+  // on the serial RRR path only. GraphEdge::logistic_val stays at 1.0.
+  mutable std::vector<double> rrr_logistic_val_;
+  mutable std::vector<uint32_t> rrr_logistic_gen_;
+  mutable uint32_t rrr_logistic_current_gen_ = 0;
   // Per-layer free-track scale for the congestion logistic: pitch over the
   // reference pitch, so a free track counts by its share of the layer; see
   // scaledResource.
@@ -563,53 +673,6 @@ class GridGraph
   // Converts a delay (s) to cost: delay_weight over the RC delay of one gcell
   // of reference-layer wire driving another; 0 when there is no RC data.
   double delay_norm_ = 0.0;
-};
-
-template <typename Type>
-class GridGraphView : public std::vector<std::vector<std::vector<Type>>>
-{
- public:
-  bool check(const PointT& u, const PointT& v) const
-  {
-    static_assert(std::is_same_v<Type, bool>, "Template argument must be bool");
-    assert(u.x() == v.x() || u.y() == v.y());
-    if (u.y() == v.y()) {
-      const auto [l, h] = std::minmax({u.x(), v.x()});
-      for (int x = l; x < h; x++) {
-        if ((*this)[MetalLayer::H][x][u.y()]) {
-          return true;
-        }
-      }
-    } else {
-      const auto [l, h] = std::minmax({u.y(), v.y()});
-      for (int y = l; y < h; y++) {
-        if ((*this)[MetalLayer::V][u.x()][y]) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  Type sum(const PointT& u, const PointT& v) const
-  {
-    static_assert(std::is_integral_v<Type> || std::is_floating_point_v<Type>,
-                  "Template argument must be integral or floating point");
-    assert(u.x() == v.x() || u.y() == v.y());
-    Type res = 0;
-    if (u.y() == v.y()) {
-      const auto [l, h] = std::minmax({u.x(), v.x()});
-      for (int x = l; x < h; x++) {
-        res += (*this)[MetalLayer::H][x][u.y()];
-      }
-    } else {
-      const auto [l, h] = std::minmax({u.y(), v.y()});
-      for (int y = l; y < h; y++) {
-        res += (*this)[MetalLayer::V][u.x()][y];
-      }
-    }
-    return res;
-  }
 };
 
 }  // namespace grt

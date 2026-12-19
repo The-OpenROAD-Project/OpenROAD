@@ -39,6 +39,7 @@
 #include "MoveCandidate.hh"
 #include "MoveCommitter.hh"
 #include "MoveGenerator.hh"
+#include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
 #include "Rebuffer.hh"
 #include "RebufferMtCandidate.hh"
@@ -63,6 +64,7 @@
 #include "est/EstimateParasitics.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "policy/OptimizationPolicy.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/Fuzzy.hh"
@@ -336,6 +338,18 @@ class ResizerTestPeer
   static utl::ThreadPool* scanThreadPool(const RepairTargetCollector& collector)
   {
     return collector.scan_thread_pool_;
+  }
+  static size_t groupWorstPathCount(const RepairTargetCollector& collector)
+  {
+    return collector.group_worst_paths_.size();
+  }
+  static std::string& pathGroup(Resizer& resizer)
+  {
+    return resizer.path_group_;
+  }
+  static RepairTargetCollector& targetCollector(SetupParallelEvalPolicy& policy)
+  {
+    return *policy.target_collector_;
   }
 
   // === BottleneckAnalysis ===================================================
