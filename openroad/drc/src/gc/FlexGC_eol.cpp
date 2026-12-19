@@ -332,7 +332,6 @@ bool FlexGCWorker::Impl::checkMetalEndOfLine_eol_hasParallelEdge_oneDir(
   std::vector<std::pair<segment_t, gcSegment*>> results;
   auto& workerRegionQuery = getWorkerRegionQuery();
   workerRegionQuery.queryPolygonEdge(queryBox, edge->getLayerNum(), results);
-  gtl::polygon_90_set_data<frCoord> tmpPoly;
   for (auto& [boostSeg, ptr] : results) {
     // skip if non oppo-dir parallel edge
     if (isSegLow) {
@@ -354,18 +353,11 @@ bool FlexGCWorker::Impl::checkMetalEndOfLine_eol_hasParallelEdge_oneDir(
     // check whether parallel edge is route or not
     sol = true;
     if (!hasRoute && !ptr->isFixed()) {
-      tmpPoly.clear();
-      // checkMetalEndOfLine_eol_hasParallelEdge_oneDir_getParallelEdgeRect(ptr,
-      // triggerRect);
-      //  tmpPoly is the intersection of queryRect and minimum paralleledge rect
-      using boost::polygon::operators::operator+=;
-      using boost::polygon::operators::operator&=;
-      tmpPoly += queryRect;
-      tmpPoly &= triggerRect;
-      auto& polys = ptr->getNet()->getPolygons(layerNum, false);
-      // tmpPoly should have route shapes in order to be considered route
-      tmpPoly &= polys;
-      if (!gtl::empty(tmpPoly)) {
+      // The overlap of queryRect and the minimum parallel edge rect must have
+      // route shapes for the parallel edge to count as route.
+      gtl::rectangle_data<frCoord> overlap = queryRect;
+      gtl::intersect(overlap, triggerRect, false);
+      if (ptr->getNet()->hasRouteOverlap(layerNum, overlap)) {
         hasRoute = true;
         break;
       }
@@ -644,7 +636,6 @@ void FlexGCWorker::Impl::checkMetalEndOfLine_eol_hasEol_check(
     bool hasRoute)
 {
   auto layerNum = edge->getLayerNum();
-  gtl::polygon_90_set_data<frCoord> tmpPoly;
   gtl::rectangle_data<frCoord> triggerRect;
   if (ptr->getPin() == edge->getPin()) {
     return;
@@ -669,16 +660,11 @@ void FlexGCWorker::Impl::checkMetalEndOfLine_eol_hasEol_check(
   }
   // skip if no route shapes
   if (!hasRoute && !ptr->isFixed()) {
-    tmpPoly.clear();
-    // tmpPoly is the intersection of queryRect and minimum paralleledge rect
-    using boost::polygon::operators::operator+=;
-    using boost::polygon::operators::operator&=;
-    tmpPoly += queryRect;
-    tmpPoly &= triggerRect;
-    auto& polys = ptr->getNet()->getPolygons(layerNum, false);
-    // tmpPoly should have route shapes in order to be considered route
-    tmpPoly &= polys;
-    if (!gtl::empty(tmpPoly)) {
+    // The overlap of queryRect and the minimum parallel edge rect must have
+    // route shapes for the edge to count as route.
+    gtl::rectangle_data<frCoord> overlap = queryRect;
+    gtl::intersect(overlap, triggerRect, false);
+    if (ptr->getNet()->hasRouteOverlap(layerNum, overlap)) {
       hasRoute = true;
     }
   }
@@ -754,18 +740,12 @@ bool FlexGCWorker::Impl::qualifiesAsEol(gcSegment* edge,
   // check if current eol edge has route shapes
   hasRoute = false;
   if (!edge->isFixed()) {
-    gtl::polygon_90_set_data<frCoord> tmpPoly;
     gtl::rectangle_data<frCoord> triggerRect;
     checkMetalEndOfLine_eol_hasParallelEdge_oneDir_getParallelEdgeRect(
         edge, triggerRect);
-    // tmpPoly is the intersection of queryRect and minimum paralleledge rect
-    using boost::polygon::operators::operator+=;
-    using boost::polygon::operators::operator&=;
-    tmpPoly += triggerRect;
-    auto& polys = edge->getNet()->getPolygons(layerNum, false);
-    // tmpPoly should have route shapes in order to be considered route
-    tmpPoly &= polys;
-    if (!gtl::empty(tmpPoly)) {
+    // The minimum parallel edge rect must have route shapes for the edge to
+    // count as route.
+    if (edge->getNet()->hasRouteOverlap(layerNum, triggerRect)) {
       hasRoute = true;
     }
   }

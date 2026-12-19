@@ -145,6 +145,18 @@ add_signal_layer_cmd(odb::dbTech *tech,
   estimate_parasitics->addSignalLayer(tech, layer);
 }
 
+void
+clear_clk_layers_cmd(odb::dbTech *tech)
+{
+  getEstimateParasitics()->clearClkLayers(tech);
+}
+
+void
+clear_signal_layers_cmd(odb::dbTech *tech)
+{
+  getEstimateParasitics()->clearSignalLayers(tech);
+}
+
 double
 layer_resistance(odb::dbTechLayer *layer,
                  const Scene *corner)

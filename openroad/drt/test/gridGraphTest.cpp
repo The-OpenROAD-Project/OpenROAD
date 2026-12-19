@@ -358,6 +358,11 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
     x[2][400] = nullptr;
     x[2][500] = nullptr;
     y[2][100] = nullptr;
+    y[2][200] = nullptr;
+    // Layer 2's wrong-way edges follow the tracks of the layer two below.
+    x[0][200] = nullptr;
+    x[0][300] = nullptr;
+    x[0][400] = nullptr;
     graph.init(design.get(), box, box, x, y, true, follow_guide);
 
     FlexMazeIdx a, b, far;
@@ -374,7 +379,18 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
       EXPECT_FALSE(graph.hasGuide(a.x(), a.y(), a.z(), frDirEnum::E));
     }
 
-    // Search 4 hops along a single y track so tailDir commits Node::prevDir.
+    // Search 4 hops along y = 100. The wrong-way edges to y = 200 make every
+    // node on the way a search stop, so tailDir commits Node::prevDir. Their
+    // y = 200 ends are sources that are never queued, so the search skips
+    // them without costing a turn, which needs via tables this tech lacks.
+    EXPECT_TRUE(graph.hasEdge(b.x(), b.y(), b.z(), frDirEnum::N));
+    auto set_turn_stops = [&graph, &a] {
+      for (const frCoord x_coord : {200, 300, 400}) {
+        FlexMazeIdx upper;
+        graph.getMazeIdx(upper, {x_coord, 200}, a.z());
+        graph.setSrc(upper);
+      }
+    };
     auto make_pin = [](const FlexMazeIdx& dst) {
       drPin pin;
       auto ap = std::make_unique<drAccessPattern>();
@@ -388,6 +404,7 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
     FlexMazeIdx cc1 = a;
     FlexMazeIdx cc2 = a;
     std::map<FlexMazeIdx, frBox3D*> taper_boxes;
+    set_turn_stops();
     graph.setSrc(a);
     graph.setDst(far);
     EXPECT_TRUE(graph.search(
@@ -404,6 +421,7 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
     conn_comps = {far};
     cc1 = far;
     cc2 = far;
+    set_turn_stops();
     graph.setSrc(far);
     graph.setDst(a);
     EXPECT_FALSE(graph.search(
@@ -415,6 +433,7 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
     conn_comps = {far};
     cc1 = far;
     cc2 = far;
+    set_turn_stops();
     graph.setSrc(far);
     graph.setDst(a);
     EXPECT_TRUE(graph.search(

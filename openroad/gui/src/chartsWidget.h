@@ -26,6 +26,7 @@
 #include "sta/SdcClass.hh"
 #include "staGuiInterface.h"
 #include "utl/histogram.h"
+#include "web/core.h"
 
 namespace sta {
 class Pin;

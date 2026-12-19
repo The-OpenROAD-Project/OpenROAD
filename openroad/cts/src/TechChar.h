@@ -263,6 +263,7 @@ class TechChar
   // Characterization attributes
 
   void initCharacterization();
+  sta::LibertyCell* sceneLibertyCell(sta::LibertyCell* lib_cell) const;
   bool isClkDlyCell(const std::string& cellName);
   void createDelayBufList();
   void finalizeRootSinkBuffers();
@@ -342,6 +343,7 @@ class TechChar
   double capPerDBU_;  // farads/dbu
   float charSlewStepSize_ = 0.0;
   float charCapStepSize_ = 0.0;
+  float charMaxSlew_ = 0.0;
   std::vector<std::string> masterNames_;
   std::vector<float> wirelengthsToTest_;
   std::vector<float> loadsToTest_;

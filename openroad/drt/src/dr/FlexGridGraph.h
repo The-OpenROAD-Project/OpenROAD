@@ -14,6 +14,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -88,6 +89,12 @@ class FlexGridGraph
     return nodes_[getIdx(x, y, z)].hasSpecialVia;
   }
   bool isSVia(frMIdx idx) const { return nodes_[idx].hasSpecialVia; }
+  // True when a via edge leaves the node upward: via costs are read only at
+  // such nodes.
+  bool hasUpEdge(frMIdx idx) const
+  {
+    return (nodes_[idx].adjEdgeMask & kEdgeU) != 0;
+  }
   // unsafe access, no check
   bool hasGridCostE(frMIdx x, frMIdx y, frMIdx z) const
   {
@@ -460,7 +467,12 @@ class FlexGridGraph
       sol = false;
     } else {
       correct(x, y, z, dir);
-      if (isValid(x, y, z, dir)) {
+      if (isValid(x, y, z, dir) && marking_lines_) {
+        markLineStored(x, y, z);
+        reverse(x, y, z, dir);
+        markLineStored(x, y, z);
+        sol = true;
+      } else if (isValid(x, y, z, dir)) {
         Node& node = nodes_[getIdx(x, y, z)];
         switch (dir) {
           case frDirEnum::E:
@@ -861,14 +873,23 @@ class FlexGridGraph
   }
   void setGridCostE(frMIdx x, frMIdx y, frMIdx z)
   {
+    if (marking_lines_) {
+      return;
+    }
     nodes_[getIdx(x, y, z)].hasGridCostEast = true;
   }
   void setGridCostN(frMIdx x, frMIdx y, frMIdx z)
   {
+    if (marking_lines_) {
+      return;
+    }
     nodes_[getIdx(x, y, z)].hasGridCostNorth = true;
   }
   void setGridCostU(frMIdx x, frMIdx y, frMIdx z)
   {
+    if (marking_lines_) {
+      return;
+    }
     nodes_[getIdx(x, y, z)].hasGridCostUp = true;
   }
   // unsafe access, no idx check
@@ -1087,6 +1108,10 @@ class FlexGridGraph
   {
     nodes_.clear();
     nodes_.shrink_to_fit();
+    line_base_.clear();
+    line_base_.shrink_to_fit();
+    line_start_.clear();
+    line_start_.shrink_to_fit();
     dirtyPrevDirs_.clear();
     dirtyPrevDirs_.shrink_to_fit();
     dirtySrcs_.clear();
@@ -1159,9 +1184,13 @@ class FlexGridGraph
 #ifdef DEBUG_DRT_UNDERFLOW
   static constexpr int cost_bits = 16;
   using CostByte = uint16_t;
+  // Unstored lines share one spare line, which pools their cost counts, so
+  // the underflow checks need every line stored.
+  static constexpr bool kStoreAllLines = true;
 #else
   static constexpr int cost_bits = 8;
   using CostByte = uint8_t;
+  static constexpr bool kStoreAllLines = false;
 #endif
   static constexpr uint8_t kEdgeD = 1u << (static_cast<int>(frDirEnum::D) - 1);
   static constexpr uint8_t kEdgeS = 1u << (static_cast<int>(frDirEnum::S) - 1);
@@ -1192,7 +1221,9 @@ class FlexGridGraph
     // without a pass over nodes_. 0 means no guide when followGuide is
     // true, or in guide when false. Read via nodeHasGuide().
     uint8_t guideDiffersFromDefault : 1;
-    uint8_t unused : 7;
+    // Exactly two collinear planar edges and no via edge.
+    uint8_t isPassThrough : 1;
+    uint8_t unused : 6;
     // Byte 3: 6-bit mask of incident edges (D, S, W, E, N, U)
     uint8_t adjEdgeMask;
     // Bytes 4..15
@@ -1221,6 +1252,17 @@ class FlexGridGraph
   // The coordinate vectors span the ext box, so maze indices outside this range
   // name a location that has no node.
   frVector<Node> nodes_;
+  // The nodes of a layer lie on lines along its preferred direction: rows on a
+  // horizontal layer and columns on a vertical one. Only lines that have an
+  // edge store state, unless kStoreAllLines. line_start_[line_base_[z] + line]
+  // is the index of the line's first node. Every unstored line shares the spare
+  // line at spare_line_start_, whose state is never read for a node with an
+  // edge.
+  std::vector<frMIdx> line_base_;
+  std::vector<frMIdx> line_start_;
+  frMIdx spare_line_start_ = 0;
+  // While true, addEdge only records the lines its edge touches.
+  bool marking_lines_ = false;
   bool defaultGuide_ = false;
   std::vector<frMIdx> dirtyPrevDirs_;
   std::vector<frMIdx> dirtySrcs_;
@@ -1294,20 +1336,19 @@ class FlexGridGraph
 
   // internal getters
   // unsafe access, the node must exist (see isValid)
+  // Nodes on lines without stored state share the nodes of the spare line.
   frMIdx getIdx(frMIdx xIdx, frMIdx yIdx, frMIdx zIdx) const
   {
-    const frMIdx xSize = node_x_hi_ - node_x_lo_ + 1;
-    const frMIdx ySize = node_y_hi_ - node_y_lo_ + 1;
     const frMIdx x = xIdx - node_x_lo_;
     const frMIdx y = yIdx - node_y_lo_;
-
-    const frMIdx zDirModifier
-        = (getZDir(zIdx) == odb::dbTechLayerDir::HORIZONTAL) ? (x + y * xSize)
-                                                             : (y + x * ySize);
-    const frMIdx partialCoordinates = zIdx * xSize * ySize;
-
-    return zDirModifier + partialCoordinates;
+    const bool horz = getZDir(zIdx) == odb::dbTechLayerDir::HORIZONTAL;
+    return line_start_[line_base_[zIdx] + (horz ? y : x)] + (horz ? x : y);
   }
+  // Records that the line through (x, y, z) along the layer's preferred
+  // direction needs stored state.
+  void markLineStored(frMIdx x, frMIdx y, frMIdx z);
+  // Sets line_base_ and clears line_start_ for the current node range.
+  void initLineTables();
   // Narrows an x and y index range to the nodes that have state. Returns false
   // when none are left.
   bool clipToNodes(frMIdx& x1, frMIdx& y1, frMIdx& x2, frMIdx& y2) const;
@@ -1364,6 +1405,28 @@ class FlexGridGraph
     z += (dir == frDirEnum::U) - (dir == frDirEnum::D);
     dir = oppositeDir(dir);
   }
+  // True when a search step ends at the node: every node but a pass-through
+  // node that is neither a source nor a destination.
+  static bool isSearchStop(const Node& node)
+  {
+    return !node.isPassThrough || node.isSrc || node.isDst;
+  }
+  bool isSearchStop(frMIdx x, frMIdx y, frMIdx z) const
+  {
+    return isSearchStop(nodes_[getIdx(x, y, z)]);
+  }
+  // A search step moves one edge in z, or in x or y on to the next search
+  // stop, crossing any pass-through nodes on the way.
+  void getNextSearchGrid(frMIdx& gridX,
+                         frMIdx& gridY,
+                         frMIdx& gridZ,
+                         frDirEnum dir) const;
+  void getPrevSearchGrid(frMIdx& gridX,
+                         frMIdx& gridY,
+                         frMIdx& gridZ,
+                         frDirEnum dir) const;
+  // Sets isPassThrough on every node from its edges.
+  void initPassThrough();
   frMIdx getLowerBoundIndex(const frVector<frCoord>& tracks, frCoord v) const;
   frMIdx getUpperBoundIndex(const frVector<frCoord>& tracks, frCoord v) const;
 
@@ -1397,8 +1460,28 @@ class FlexGridGraph
   void initGrids(const frLayerCoordTrackPatternMap& xMap,
                  const frLayerCoordTrackPatternMap& yMap,
                  const frLayerDirMap& zMap,
+                 const odb::Rect& routeBBox);
+  // Finds the lines that can have an edge, then allocates the per-node arrays
+  // for those lines.
+  void initNodes(const frDesign* design,
+                 const frLayerCoordTrackPatternMap& xMap,
+                 const frLayerCoordTrackPatternMap& yMap,
+                 const frLayerDirMap& zMap,
                  const odb::Rect& routeBBox,
+                 bool initDR,
                  bool followGuide);
+  // Marks every line that initEdges can give an edge, other than the edges
+  // of special access points.
+  void markStoredLines(const frLayerCoordTrackPatternMap& xMap,
+                       const frLayerCoordTrackPatternMap& yMap,
+                       const frLayerDirMap& zMap);
+  // Adds via edges over each special access point, and jogs to nearby tracks
+  // where a layer has no track at the point.
+  void initSpecialAccessEdges(const frDesign* design,
+                              frLayerCoordTrackPatternMap& xMap,
+                              frLayerCoordTrackPatternMap& yMap,
+                              const odb::Rect& bbox,
+                              bool initDR);
   void initEdges(const frDesign* design,
                  frLayerCoordTrackPatternMap& xMap,
                  frLayerCoordTrackPatternMap& yMap,
@@ -1420,6 +1503,8 @@ class FlexGridGraph
     bool checkUpperVia = false;
     frCost forbiddenMult = 0;
   };
+  // (nextX, nextY, nextZ) is the node a step in dir reaches, and edgeLength the
+  // length of the step's last edge.
   frCost getEstCost(frMIdx nextX,
                     frMIdx nextY,
                     frMIdx nextZ,
@@ -1430,17 +1515,31 @@ class FlexGridGraph
                          const Node& currNode,
                          const Node& nextNode,
                          const frDirEnum& dir,
+                         const FlexMazeIdx& stop,
                          frCoord edgeLength,
                          frLayer* layer,
                          bool route_with_jumpers) const;
+  // nextNode is the node one edge from currGrid, and stop the node the step
+  // ends on.
   template <bool kWatermark>
   frCost getNextPathCostImpl(const FlexWavefrontGrid& currGrid,
                              const Node& currNode,
                              const Node& nextNode,
                              const frDirEnum& dir,
+                             const FlexMazeIdx& stop,
                              frCoord edgeLength,
                              frLayer* layer,
                              bool route_with_jumpers) const;
+  // Adds the costs of the planar edges from the node one edge past currGrid
+  // in dir up to stop, as if each were its own step.
+  template <bool kWatermark>
+  void addPassThroughCosts(
+      std::conditional_t<kWatermark, uint64_t, frCost>& pathCost,
+      const FlexWavefrontGrid& currGrid,
+      frDirEnum dir,
+      const FlexMazeIdx& stop,
+      frLayer* layer,
+      bool route_with_jumpers) const;
   template <bool kWatermark>
   frCost getNodeEdgeCost(const Node& currNode,
                          const Node& nextNode,
@@ -1465,6 +1564,8 @@ class FlexGridGraph
                        bool route_with_jumpers,
                        FlexWavefrontGrid& nextOut);
   // Returns the successor of currGrid in direction dir.
+  // nextNode is the node one edge away, (gridX, gridY, gridZ) the node the
+  // step ends on, and edgeLength the length of the step's first edge.
   FlexWavefrontGrid expand(const FlexWavefrontGrid& currGrid,
                            const Node& currNode,
                            const Node& nextNode,

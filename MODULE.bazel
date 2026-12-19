@@ -165,10 +165,19 @@ single_version_override(
 
 bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
 bazel_dep(name = "libdeflate", version = "1.26")
-bazel_dep(name = "openmp", version = "21.1.5.bcr.2")
+bazel_dep(name = "openmp", version = "21.1.5.bcr.4")
 bazel_dep(name = "kokkos", version = "5.2.2")
 bazel_dep(name = "kokkos_fft", version = "2.0.0")
 bazel_dep(name = "or-tools", version = "9.15")
+
+# scip reaches the build transitively (or-tools -> scip), which asks for
+# 9.2.3. scip@9.2.3's BUILD overlay calls the native cc_library rule, which
+# Bazel 9 removed, so loading the package fails. 9.2.3.bcr.1 keeps the same
+# 9.2.3 source but its overlay loads cc_library from @rules_cc. This is a
+# direct bazel_dep so the pin propagates to downstream consumers via MVS; the
+# single_version_override below adds a patch, and applies only in the root
+# module.
+bazel_dep(name = "scip", version = "9.2.3.bcr.1")
 
 # spdlog < 1.16.0.bcr.2's BUILD.bazel calls the native cc_test rule, which
 # Bazel 9 removed; loading the package fails. 1.16.0.bcr.2+ loads cc_test

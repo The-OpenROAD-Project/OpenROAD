@@ -2,9 +2,13 @@
 // Copyright (c) 2026-2026, The OpenROAD Authors
 
 #include <cmath>
+#include <cstddef>
 #include <map>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include "OptimizerTypes.hh"

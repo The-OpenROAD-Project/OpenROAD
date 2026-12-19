@@ -100,6 +100,7 @@ void drAccessPattern::serialize(Archive& ar, const unsigned int version)
   (ar) & onTrackX_;
   (ar) & onTrackY_;
   (ar) & pinCost_;
+  ar & portIdx_;
   // vU_ and vD_ are initialized at init and never used in end.(No Need to
   // serialize)
 }
