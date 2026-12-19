@@ -302,6 +302,8 @@ cc_test(
     data = ["cpp/clock_gate_sinks.v"],
     deps = [
         "//openroad/cts:cts_impl",
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",

@@ -108,6 +108,7 @@ void TritonCTS::runTritonCts()
     if (options_->getRepairClockNets()) {
       repairClockNets();
     }
+    repairClockGateEnableNets();
     balanceMacroRegisterLatencies();
   }
 
@@ -128,6 +129,7 @@ void TritonCTS::runTritonCts()
   delayBufIndex_ = 0;
   clockGateSinks_.clear();
   clockRootNets_.clear();
+  clockGateEnableNets_.clear();
   options_->setMaxWl(0);
   options_->removeOwner();
   logger_->info(CTS, 500, "Runtime: {:.2f}s", timer.elapsed());
@@ -1380,8 +1382,12 @@ void TritonCTS::findLongEdges(
     }
 
     // Resolve location collision and finalize placement.
+    const odb::Point oldLoc = clone->getLocation();
     resolveLocationCollision(
         clone, {sinksBbox.xCenter(), sinksBbox.yCenter()}, occupiedPositions);
+    if (clone->getLocation() != oldLoc) {
+      recordClockGateEnableNets(clone);
+    }
   }
   debugPrint(
       logger_, CTS, "clock gate cloning", 1, "Created {} clones", nClones);
@@ -1408,6 +1414,7 @@ void TritonCTS::connectClone(odb::dbInst* original,
       iterm->connect(outputNet);
     }
   }
+  recordClockGateEnableNets(original);
 }
 
 void TritonCTS::moveSinkToClone(odb::dbITerm* sink,
@@ -1507,6 +1514,7 @@ void TritonCTS::populateTritonCTS()
 
   std::unordered_set<odb::dbNet*> clkGateCloneVisitedNets;
   clockRootNets_ = allClkNets;
+  clockGateEnableNets_.clear();
   for (const auto& [clockNets, clkName] : clockNetsInfo) {
     for (odb::dbNet* net : clockNets) {
       if (net != nullptr) {
@@ -2085,6 +2093,7 @@ void TritonCTS::writeClockNetsToDb(TreeBuilder* builder,
     if (!inputPinFound || !outputPinFound) {
       // Net not fully connected. Removing it.
       disconnectAllPinsFromNet(clkSubNet);
+      clockGateEnableNets_.erase(clkSubNet);
       odb::dbNet::destroy(clkSubNet);
       // Drop the dangling reference, odb may hand this slot to another net.
       subNet.setNetObj(nullptr);
@@ -2488,12 +2497,14 @@ void TritonCTS::checkUpstreamConnections(odb::dbNet* net)
     odb::dbITerm* firstITerm = net->get1stITerm();
     if (firstITerm == nullptr) {
       disconnectAllPinsFromNet(net);
+      clockGateEnableNets_.erase(net);
       odb::dbNet::destroy(net);
       break;
     }
     odb::dbInst* bufferInst = firstITerm->getInst();
     odb::dbITerm* driverInputPin = getFirstInput(bufferInst);
     disconnectAllPinsFromNet(net);
+    clockGateEnableNets_.erase(net);
     odb::dbNet::destroy(net);
     net = driverInputPin->getNet();
     ++numFixedNets_;
@@ -2754,6 +2765,31 @@ void TritonCTS::splitClockGatesToClusters(
   }
 }
 
+void TritonCTS::recordClockGateEnableNets(odb::dbInst* gate)
+{
+  sta::LibertyCell* cell
+      = network_->libertyCell(network_->dbToSta(gate->getMaster()));
+  for (odb::dbITerm* iterm : gate->getITerms()) {
+    odb::dbNet* net = iterm->getNet();
+    if (!iterm->isInputSignal() || !net
+        || net->getSigType() != odb::dbSigType::SIGNAL || net->isDoNotTouch()
+        || staClockNets_.contains(net) || clockRootNets_.contains(net)) {
+      continue;
+    }
+    if (cell != nullptr) {
+      sta::LibertyPort* port
+          = cell->findLibertyPort(iterm->getMTerm()->getConstName());
+      if (port != nullptr && port->isClockGateClock()) {
+        continue;
+      }
+    }
+    // Defer STA clock-driver filtering to repairClockGateEnableNets() /
+    // RepairDesign::repairNets() so cloning loops do not trigger repeated
+    // ClkNetwork rebuilds.
+    clockGateEnableNets_.insert(net);
+  }
+}
+
 // The gate keeps the part nearest to it, moving to its center when out of
 // reach, and a clone at the center of each other part drives that part.
 void TritonCTS::splitClockGateToClusters(
@@ -2792,6 +2828,7 @@ void TritonCTS::splitClockGateToClusters(
   reach.merge(gatePos);
   if (!fitsSinkCluster(*options_, kept.end - kept.begin, reach)) {
     resolveLocationCollision(gate, kept.box.center(), occupiedPositions);
+    recordClockGateEnableNets(gate);
   }
   if (parts.size() < 2) {
     return;
@@ -3383,6 +3420,47 @@ void TritonCTS::repairClockNets()
   }
 }
 
+void TritonCTS::repairClockGateEnableNets()
+{
+  if (clockGateEnableNets_.empty()) {
+    return;
+  }
+  sta::NetSeq nets;
+  nets.reserve(clockGateEnableNets_.size());
+  for (odb::dbNet* db_net : clockGateEnableNets_) {
+    if (db_net->getSigType() != odb::dbSigType::SIGNAL || db_net->isDoNotTouch()
+        || visitedClockNets_.contains(db_net) || staClockNets_.contains(db_net)
+        || clockRootNets_.contains(db_net)) {
+      continue;
+    }
+    sta::Net* sta_net = network_->dbToSta(db_net);
+    sta::PinSet* drivers = network_->drivers(sta_net);
+    if (drivers == nullptr || drivers->empty()) {
+      continue;
+    }
+    const bool skip_net
+        = std::ranges::all_of(*drivers, [this](const sta::Pin* drvr_pin) {
+            return std::ranges::any_of(
+                openSta_->modes(), [this, drvr_pin](const sta::Mode* mode) {
+                  return openSta_->isClock(drvr_pin, mode)
+                         || openSta_->isConstant(drvr_pin, mode);
+                });
+          });
+    if (skip_net) {
+      continue;
+    }
+    nets.push_back(sta_net);
+  }
+  if (nets.empty()) {
+    return;
+  }
+  logger_->info(
+      CTS, 234, "Repairing {} clock gate enable net(s).", nets.size());
+  const double max_wire_length = std::max(
+      0.0, resizer_->findMaxWireLength(/* don't issue error */ false));
+  resizer_->repairNets(nets, max_wire_length, 0.0, 0.0);
+}
+
 int TritonCTS::runLatencyBalancers(double capPerDBU,
                                    double resPerDBU,
                                    bool useful_skew)
@@ -3411,21 +3489,25 @@ int TritonCTS::runLatencyBalancers(double capPerDBU,
   return totalDelayBuff;
 }
 
-double TritonCTS::getMaxDelayBufferDelay(double extra_out_cap)
+TritonCTS::DelayBufferRange TritonCTS::getDelayBufferDelayRange(
+    double extra_out_cap)
 {
-  double max_delay = 0.0;
+  DelayBufferRange range;
   for (const std::string& buffer : options_->getDlyBufferList()) {
     if (db_->findMaster(buffer.c_str()) == nullptr) {
       continue;  // liberty-only cell, cannot be instantiated
     }
     const double delay
         = techChar_->computeBufferDelay(buffer, buffer, extra_out_cap);
-    if (delay <= 0.0) {
-      continue;  // skip cells with no usable delay
+    if (std::llround(delay * 1e12) <= 0) {
+      continue;  // skip cells with no usable delay (matches LatencyBalancer)
     }
-    max_delay = std::max(max_delay, delay);
+    range.min_delay
+        = (range.usable_count == 0) ? delay : std::min(range.min_delay, delay);
+    range.max_delay = std::max(range.max_delay, delay);
+    ++range.usable_count;
   }
-  return max_delay;
+  return range;
 }
 
 // Balance macro cell latencies with register latencies.
@@ -3455,15 +3537,20 @@ void TritonCTS::balanceMacroRegisterLatencies()
 
   if (useful_skew) {
     // Calculate useful skew for all registers on RSZ
-    const double max_buf_delay = getMaxDelayBufferDelay(0.0);
-    if (max_buf_delay <= 0.0) {
+    const DelayBufferRange buf_range = getDelayBufferDelayRange(0.0);
+    if (buf_range.usable_count == 0) {
       logger_->warn(CTS, 300, "No usable delay buffer; skipping useful skew.");
     } else {
       rsz::Resizer::SkewBudgetOptions budget_opts;
       budget_opts.one_sided = true;
       budget_opts.paths_per_endpoint = 200;
-      budget_opts.quantum = 0;
-      budget_opts.max_skew = 8.0f * max_buf_delay;
+      // Only snap LP targets to a fixed quantum when CTS has a single usable
+      // delay buffer. With multiple buffers, computeNumberOfDelayBuffers mixes
+      // them via DP, so snapping to multiples of min_delay can worsen error.
+      budget_opts.quantum = (buf_range.usable_count == 1)
+                                ? static_cast<float>(buf_range.min_delay)
+                                : 0.0f;
+      budget_opts.max_skew = 8.0f * buf_range.max_delay;
       resizer_->computeSkewBudget(budget_opts);
 
       // Pass 2: realize the useful-skew schedule.

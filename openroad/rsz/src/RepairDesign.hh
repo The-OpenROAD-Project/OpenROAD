@@ -74,6 +74,10 @@ class RepairDesign : sta::dbStaState
                  double max_wire_length,
                  double slew_margin,
                  double cap_margin);
+  void repairNets(const sta::NetSeq& nets,
+                  double max_wire_length,
+                  double slew_margin,
+                  double cap_margin);
   void repairClkNets(double max_wire_length);
   void repairClkInverters();
   void reportViolationCounters(bool invalidate_driver_vertices,

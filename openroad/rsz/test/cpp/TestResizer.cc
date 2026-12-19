@@ -2604,6 +2604,85 @@ TEST_F(TestResizer, RepairDesignRecomputesAllDriversOnMultiDriverNet)
   EXPECT_EQ(delay_after_rd, delay_fresh);
 }
 
+TEST_F(TestResizer, RepairNetsRepairsOnlySelectedNonDontTouchNets)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "repair_nets_top");
+  block_->setDefUnits(2000);
+  auto um = [this](double m) { return block_->micronsToDbu(m); };
+  block_->setDieArea(odb::Rect(0, 0, um(1000), um(200)));
+  block_->setCoreArea(odb::Rect(um(5), um(5), um(995), um(195)));
+
+  odb::dbMaster* buf = db_->findMaster("BUF_X1");
+  ASSERT_NE(buf, nullptr);
+
+  auto make_long_net = [&](const char* name, double y_um) {
+    odb::dbNet* in_net
+        = odb::dbNet::create(block_, (std::string(name) + "_in").c_str());
+    odb::dbBTerm* in_bt
+        = odb::dbBTerm::create(in_net, in_net->getName().c_str());
+    in_bt->setIoType(odb::dbIoType::INPUT);
+    odb::dbBPin* in_bp = odb::dbBPin::create(in_bt);
+    in_bp->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    odb::dbBox::create(in_bp,
+                       db_->getTech()->findLayer("metal5"),
+                       um(5),
+                       um(y_um),
+                       um(6),
+                       um(y_um + 1));
+
+    odb::dbInst* drv = odb::dbInst::create(
+        block_, buf, (std::string(name) + "_drv").c_str());
+    drv->setLocation(um(10), um(y_um));
+    drv->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    drv->findITerm("A")->connect(in_net);
+
+    odb::dbInst* load = odb::dbInst::create(
+        block_, buf, (std::string(name) + "_load").c_str());
+    load->setLocation(um(900), um(y_um));
+    load->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+
+    odb::dbNet* long_net = odb::dbNet::create(block_, name);
+    drv->findITerm("Z")->connect(long_net);
+    load->findITerm("A")->connect(long_net);
+    return std::make_pair(long_net, load);
+  };
+
+  auto [net_repair, load_repair] = make_long_net("net_repair", 20);
+  auto [net_untouched, load_untouched] = make_long_net("net_untouched", 60);
+  auto [net_dt, load_dt] = make_long_net("net_dt", 100);
+  auto [net_clk, load_clk] = make_long_net("net_clk", 140);
+  auto [net_const, load_const] = make_long_net("net_const", 180);
+  net_dt->setDoNotTouch(true);
+
+  sta_->postReadDef(block_);
+  makeClock("clk", findTopPin("net_clk_in"));
+  sta_->setCaseAnalysis(
+      findTopPin("net_const_in"), sta::LogicValue::zero, sta_->cmdMode());
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 3.574e6, 8.081e-11);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 3.574e6, 8.081e-11);
+  sta_->ensureGraph();
+  sta_->ensureLevelized();
+  resizer_.initBlock();
+  ep_.estimateWireParasitics();
+
+  const sta::NetSeq target_nets = {
+      db_network_->dbToSta(net_repair),
+      db_network_->dbToSta(net_dt),
+      db_network_->dbToSta(net_clk),
+      db_network_->dbToSta(net_const),
+  };
+  resizer_.repairNets(target_nets, /*max_wire_length=*/100e-6, 0.0, 0.0);
+
+  // Selected signal net is buffered; unselected, dont_touch, clock, and
+  // constant nets remain unmodified.
+  EXPECT_NE(load_repair->findITerm("A")->getNet(), net_repair);
+  EXPECT_EQ(load_untouched->findITerm("A")->getNet(), net_untouched);
+  EXPECT_EQ(load_dt->findITerm("A")->getNet(), net_dt);
+  EXPECT_EQ(load_clk->findITerm("A")->getNet(), net_clk);
+  EXPECT_EQ(load_const->findITerm("A")->getNet(), net_const);
+}
+
 namespace {
 
 // repair_design on a synthesized netlist before placement: the broadcast net

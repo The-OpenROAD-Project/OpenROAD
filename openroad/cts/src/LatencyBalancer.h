@@ -116,11 +116,10 @@ class LatencyBalancer
                    const std::vector<odb::dbITerm*>& sinks,
                    const std::vector<std::string>& dlyBuffers,
                    double loadPinsHwpl);
-  std::vector<std::string> computeNumberOfDelayBuffers(
-      int64_t delayNeeded,
-      int srcX,
-      int srcY,
-      const std::vector<odb::dbITerm*>& sinks);
+  DPResult computeNumberOfDelayBuffers(int64_t delayNeeded,
+                                       int srcX,
+                                       int srcY,
+                                       const std::vector<odb::dbITerm*>& sinks);
   // DFS search throw the tree graph to insert delay buffers. At each node,
   // evaluate the delay of the its children, if the children need delay buffers
   // and need different ammount of delay buffers, isert this difference, to the
@@ -132,6 +131,7 @@ class LatencyBalancer
       const std::vector<std::string>& buffersMaster,
       const std::vector<odb::dbITerm*>& sinksInput);
   bool propagateClock(odb::dbITerm* input);
+  bool isClockSource(odb::dbITerm* pin) const;
   bool isSink(odb::dbITerm* iterm);
 
   void showGraph();

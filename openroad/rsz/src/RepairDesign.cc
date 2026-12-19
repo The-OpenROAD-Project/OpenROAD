@@ -727,6 +727,88 @@ void RepairDesign::repairNet(sta::Net* net,
                           repaired_net_count);
 }
 
+void RepairDesign::repairNets(const sta::NetSeq& nets,
+                              double max_wire_length,
+                              double slew_margin,
+                              double cap_margin)
+{
+  if (nets.empty()) {
+    return;
+  }
+  init();
+  slew_margin_ = slew_margin;
+  cap_margin_ = cap_margin;
+
+  sta_->findDelays();
+
+  int slew_violations = 0;
+  int cap_violations = 0;
+  int fanout_violations = 0;
+  int length_violations = 0;
+  int repaired_net_count = 0;
+  inserted_buffer_count_ = 0;
+  resize_count_ = 0;
+  rerouted_nets_ = 0;
+  resizer_->resized_multi_output_insts_.clear();
+
+  sta_->checkSlewsPreamble();
+  sta_->checkCapacitancesPreamble(sta_->scenes());
+  sta_->checkFanoutPreamble();
+
+  {
+    est::IncrementalParasiticsGuard guard(estimate_parasitics_);
+    int max_length = resizer_->metersToDbu(max_wire_length);
+    for (const sta::Net* net : nets) {
+      if (net == nullptr) {
+        continue;
+      }
+      sta::PinSet* drivers = network_->drivers(net);
+      if (drivers == nullptr || drivers->empty()) {
+        continue;
+      }
+      const sta::PinSet drivers_copy = *drivers;
+      for (const sta::Pin* drvr_pin : drivers_copy) {
+        bool skip_pin = false;
+        for (const sta::Mode* mode : sta_->modes()) {
+          if (sta_->isClock(drvr_pin, mode)
+              || sta_->isConstant(drvr_pin, mode)) {
+            skip_pin = true;
+            break;
+          }
+        }
+        if (skip_pin) {
+          continue;
+        }
+        sta::Vertex* drvr = graph_->pinDrvrVertex(drvr_pin);
+        if (drvr == nullptr) {
+          continue;
+        }
+        repairDriver(drvr,
+                     /*check_slew=*/true,
+                     /*check_cap=*/true,
+                     /*check_fanout=*/true,
+                     max_length,
+                     /*resize_drvr=*/true,
+                     nullptr,
+                     repaired_net_count,
+                     slew_violations,
+                     cap_violations,
+                     fanout_violations,
+                     length_violations);
+      }
+    }
+  }
+
+  db_network_->removeUnusedPortsAndPinsOnModuleInstances();
+
+  reportViolationCounters(true,
+                          slew_violations,
+                          cap_violations,
+                          fanout_violations,
+                          length_violations,
+                          repaired_net_count);
+}
+
 bool RepairDesign::getLargestSizeCin(const sta::Pin* drvr_pin, float& cin)
 {
   sta::Instance* inst = network_->instance(drvr_pin);
