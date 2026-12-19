@@ -4,10 +4,23 @@
 #include "CtsOptions.h"
 
 #include <algorithm>
+#include <string>
 
 #include "odb/db.h"
+#include "utl/Logger.h"
 
 namespace cts {
+
+static std::string toString(const CtsOptions::SinkClusteringMethod method)
+{
+  switch (method) {
+    case CtsOptions::SinkClusteringMethod::CURVE:
+      return "curve";
+    case CtsOptions::SinkClusteringMethod::COVER:
+      return "cover";
+  }
+  return "";
+}
 
 CtsOptions::MasterType CtsOptions::getType(odb::dbInst* inst) const
 {
@@ -31,6 +44,26 @@ void CtsOptions::limitSinkClusteringSizes(unsigned limit)
     new_size = std::min(new_size, sinkClustersSize_);
   }
   setSinkClusteringSize(new_size);
+}
+
+std::string CtsOptions::getSinkClusteringMethodName() const
+{
+  return toString(sinkClusteringMethod_);
+}
+
+void CtsOptions::setSinkClusteringMethod(const std::string& name)
+{
+  for (const SinkClusteringMethod method :
+       {SinkClusteringMethod::CURVE, SinkClusteringMethod::COVER}) {
+    if (name == toString(method)) {
+      setSinkClusteringMethod(method);
+      return;
+    }
+  }
+  logger_->error(utl::CTS,
+                 234,
+                 "Unknown sink clustering method {}. Use curve or cover.",
+                 name);
 }
 
 void CtsOptions::recordBuffer(odb::dbMaster* master, MasterType type)

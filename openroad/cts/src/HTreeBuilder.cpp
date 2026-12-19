@@ -150,6 +150,15 @@ void HTreeBuilder::preSinkClustering(
     return;
   }
 
+  if (type_ != TreeType::MacroTree
+      && options_->getSinkClusteringMethod()
+             != CtsOptions::SinkClusteringMethod::CURVE) {
+    logger_->info(CTS,
+                  236,
+                  "Sink clustering method: {}.",
+                  options_->getSinkClusteringMethodName());
+  }
+
   std::string size_log, diameter_log;
   size_log = diameter_log = "";
   if (!maxDiameterSet) {

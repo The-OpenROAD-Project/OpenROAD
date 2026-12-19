@@ -16,6 +16,7 @@ cc_library(
     name = "cts_impl",
     srcs = [
         "src/Clock.cpp",
+        "src/ClusterCover.cpp",
         "src/Clustering.cpp",
         "src/CtsOptions.cpp",
         "src/HTreeBuilder.cpp",
@@ -28,6 +29,7 @@ cc_library(
     hdrs = [
         "include/cts/TritonCTS.h",
         "src/Clock.h",
+        "src/ClusterCover.h",
         "src/Clustering.h",
         "src/CtsObserver.h",
         "src/CtsOptions.h",
@@ -53,6 +55,7 @@ cc_library(
         "//openroad/stt",
         "//openroad/utl",
         "@boost.container_hash",
+        "@boost.geometry",
         "@boost.polygon",
         "@boost.unordered",
         "@coin-or-lemon//:lemon",

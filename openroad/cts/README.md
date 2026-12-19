@@ -53,6 +53,7 @@ clock_tree_synthesis
     [-clustering_unbalance_ratio]
     [-sink_clustering_size cluster_size]
     [-sink_clustering_max_diameter max_diameter]
+    [-sink_clustering_method method]
     [-macro_clustering_size cluster_size]
     [-macro_clustering_max_diameter max_diameter]
     [-sink_clustering_enable]
@@ -86,6 +87,7 @@ clock_tree_synthesis
 | `-sink_clustering_enable` | Enables pre-clustering of sinks to create one level of sub-tree before building H-tree. Each cluster is driven by buffer which becomes end point of H-tree structure. |
 | `-sink_clustering_size` | Specifies the maximum number of sinks per cluster for the register tree. The allowed values are integers `[0, MAX_INT]`. If this is not specified, the size is not used as a hard limit; instead clusters are grown subject to a capacitance limit (the sink buffer input capacitance times an internal factor of 10), and the resulting maximum cluster size is selected automatically. The auto-selected value can be any positive integer and is data dependent (it is not restricted to a fixed set of values such as 10/20/30); it is bounded above by an internal cap (default 30, or the sink buffer max fanout when that is smaller). |
 | `-sink_clustering_max_diameter` | Specifies maximum diameter (in microns) of sink cluster for the register tree. The allowed values are integers `[0, MAX_INT]`. If this is not specified, the diameter is not used as a hard limit; clusters are grown subject to the same capacitance limit and the resulting maximum cluster diameter is selected automatically. The auto-selected value is data dependent and is not restricted to a fixed set of values such as 50/100/200. |
+| `-sink_clustering_method` | Specifies the method used to cluster the sinks of the register tree. `curve` orders the sinks along a space-filling curve and cuts the curve into clusters. `cover` builds the clusters directly from the sink locations, starting from the lower-left corner, and usually needs fewer leaf clock buffers. Both methods follow the same cluster size, diameter, and capacitance limits. The macro tree always uses `curve`. The default value is `curve`. |
 | `-macro_clustering_size` | Specifies the maximum number of sinks per cluster for the macro tree. The default value is `4`, and the allowed values are integers `[0, MAX_INT]`. |
 | `-macro_clustering_max_diameter` | Specifies maximum diameter (in microns) of sink cluster for the macro tree. The default value is `50`, and the allowed values are integers `[0, MAX_INT]`. |
 | `-balance_levels` | Attempt to keep a similar number of levels in the clock tree across non-register cells (e.g., clock-gate or inverter). The default value is `False`, and the allowed values are bool. |
@@ -154,6 +156,7 @@ set_cts_config
     [-sink_buffer_max_cap_derate derate_value]
     [-sink_clustering_levels levels]
     [-sink_clustering_max_diameter max_diameter]
+    [-sink_clustering_method method]
     [-sink_clustering_size cluster_size]
     [-skip_nets <list_of_clk_nets_to_skip>]
     [-tree_buf <buf>]
@@ -181,6 +184,7 @@ set_cts_config
 | `-sink_buffer_max_cap_derate` | Use this option to control automatic buffer selection. To favor strong(weak) drive strength buffers use a small(large) value.  The default value is `0.01`, meaning that buffers are selected by derating max cap limit by 0.01. The value of 1.0 means no derating of max cap limit.  |
 | `-sink_clustering_levels` | ... |
 | `-sink_clustering_max_diameter` | Specifies maximum diameter (in microns) of sink cluster for the register tree. The allowed values are integers `[0, MAX_INT]`. If this is not specified, the diameter is not used as a hard limit; clusters are grown subject to the same capacitance limit and the resulting maximum cluster diameter is selected automatically. The auto-selected value is data dependent and is not restricted to a fixed set of values such as 50/100/200. |
+| `-sink_clustering_method` | Specifies the method used to cluster the sinks of the register tree. `curve` orders the sinks along a space-filling curve and cuts the curve into clusters. `cover` builds the clusters directly from the sink locations, starting from the lower-left corner, and usually needs fewer leaf clock buffers. Both methods follow the same cluster size, diameter, and capacitance limits. The macro tree always uses `curve`. The default value is `curve`. |
 | `-sink_clustering_size` | Specifies the maximum number of sinks per cluster for the register tree. The allowed values are integers `[0, MAX_INT]`. If this is not specified, the size is not used as a hard limit; instead clusters are grown subject to a capacitance limit (the sink buffer input capacitance times an internal factor of 10), and the resulting maximum cluster size is selected automatically. The auto-selected value can be any positive integer and is data dependent (it is not restricted to a fixed set of values such as 10/20/30); it is bounded above by an internal cap (default 30, or the sink buffer max fanout when that is smaller). |
 | `-sink_clustering_levels` | ... |
 | `-skip_nets` | Tcl list containing the clock nets to be skipped (e.g. `{net1, net2}`). If the net is a root clock net, the whole clock is skipped, otherwise only the subnet specified is skipped. |
@@ -217,6 +221,7 @@ reset_cts_config
     [-sink_buffer_max_cap_derate]
     [-sink_clustering_levels]
     [-sink_clustering_max_diameter]
+    [-sink_clustering_method]
     [-sink_clustering_size]
     [-skip_nets]
     [-tree_buf]

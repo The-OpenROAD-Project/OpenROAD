@@ -71,6 +71,9 @@ class SinkClustering
       int& single_cluster_count,
       int& solved_cluster_count);
   bool findBestMatching(unsigned groupSize);
+  // Clusters the points with ClusterCover, which unlike the curve takes them in
+  // their real proportions: all distances stay in wire segment units.
+  bool findCover(unsigned groupSize, float maxDiameter);
   void writePlotFile(unsigned groupSize);
 
   double computeTheta(double x, double y) const;
@@ -98,6 +101,7 @@ class SinkClustering
   const CtsOptions* options_;
   utl::Logger* logger_;
   const TechChar* techChar_;
+  const CtsOptions::SinkClusteringMethod method_;
   std::vector<Point<double>> points_;
   std::vector<float> pointsCap_;
   // Per-point sink insertion delay, precomputed once (same values as

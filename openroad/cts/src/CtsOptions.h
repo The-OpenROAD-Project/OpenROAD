@@ -36,6 +36,15 @@ class CtsOptions : public odb::dbBlockCallBackObj
     FULL
   };
 
+  // How the sinks of a register tree are grouped under leaf buffers.
+  enum class SinkClusteringMethod
+  {
+    // Cuts a space-filling curve through the sinks into clusters.
+    CURVE,
+    // Grows clusters in the plane, starting from the lower left corner.
+    COVER
+  };
+
   enum class MasterType
   {
     DUMMY,
@@ -236,6 +245,20 @@ class CtsOptions : public odb::dbBlockCallBackObj
   }
   bool isSinkClusteringSizeSet() const { return sinkClustersSizeSet_; }
   void limitSinkClusteringSizes(unsigned limit);
+  SinkClusteringMethod getSinkClusteringMethod() const
+  {
+    return sinkClusteringMethod_;
+  }
+  std::string getSinkClusteringMethodName() const;
+  void setSinkClusteringMethod(SinkClusteringMethod method)
+  {
+    sinkClusteringMethod_ = method;
+  }
+  void setSinkClusteringMethod(const std::string& name);
+  void resetSinkClusteringMethod()
+  {
+    sinkClusteringMethod_ = SinkClusteringMethod::CURVE;
+  }
   unsigned getSinkClusteringLevels() const { return sinkClusteringLevels_; }
   void setSinkClusteringLevels(unsigned levels)
   {
@@ -388,6 +411,7 @@ class CtsOptions : public odb::dbBlockCallBackObj
   bool maxDiameterSet_ = false;
   unsigned sinkClustersSize_ = 30;
   bool sinkClustersSizeSet_ = false;
+  SinkClusteringMethod sinkClusteringMethod_ = SinkClusteringMethod::CURVE;
   double macroMaxDiameter_ = 50;
   bool macroMaxDiameterSet_ = false;
   unsigned macroSinkClustersSize_ = 4;

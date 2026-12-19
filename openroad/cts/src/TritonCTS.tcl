@@ -53,6 +53,7 @@ sta::define_cmd_args "set_cts_config" {[-apply_ndr strategy] \
                                        [-sink_buffer_max_cap_derate] \
                                        [-sink_clustering_levels levels] \
                                        [-sink_clustering_max_diameter] \
+                                       [-sink_clustering_method method] \
                                        [-sink_clustering_size] \
 				       [-skip_nets] \
                                        [-tree_buf buf] \
@@ -66,7 +67,8 @@ proc set_cts_config { args } {
            -clustering_unbalance_ratio -delay_buffer_derate -distance_between_buffers \
            -library -macro_clustering_max_diameter -macro_clustering_size \
            -num_static_layers -sink_buffer_max_cap_derate -sink_clustering_levels -root_buf \
-           -sink_clustering_max_diameter -sink_clustering_size -skip_nets -tree_buf -wire_unit} \
+           -sink_clustering_max_diameter -sink_clustering_method -sink_clustering_size \
+           -skip_nets -tree_buf -wire_unit} \
     flags {}
 
   sta::check_argc_eq0 "set_cts_config" $args
@@ -156,6 +158,9 @@ proc set_cts_config { args } {
     set distance $keys(-sink_clustering_max_diameter)
     cts::set_clustering_diameter $distance
   }
+  if { [info exists keys(-sink_clustering_method)] } {
+    cts::set_sink_clustering_method $keys(-sink_clustering_method)
+  }
   if { [info exists keys(-sink_clustering_size)] } {
     set size $keys(-sink_clustering_size)
     cts::set_sink_clustering_size $size
@@ -215,6 +220,7 @@ proc report_cts_config { args } {
   set sink_buffer_max_cap_derate [cts::get_sink_buffer_max_cap_derate]
   set sink_clustering_levels [cts::get_sink_clustering_levels]
   set sink_max_diameter [cts::get_sink_clustering_max_diameter]
+  set sink_clustering_method [cts::get_sink_clustering_method]
   set sink_cluster_size [cts::get_sink_clustering_size]
   set skip_nets_list [cts::get_skip_nets]
   if { $skip_nets_list eq "" } {
@@ -254,6 +260,7 @@ proc report_cts_config { args } {
   puts "-sink_buffer_max_cap_derate:         $sink_buffer_max_cap_derate"
   puts "-sink_clustering_levels:             $sink_clustering_levels"
   puts "-sink_clustering_max_diameter:       $sink_max_diameter"
+  puts "-sink_clustering_method:             $sink_clustering_method"
   puts "-sink_clustering_size:               $sink_cluster_size"
   puts "-skip_nets:                          $skip_nets_list"
   puts "-tree_buf:                           $tree_buffer"
@@ -278,6 +285,7 @@ sta::define_cmd_args "reset_cts_config" {[-apply_ndr] \
                                          [-sink_buffer_max_cap_derate] \
                                          [-sink_clustering_levels] \
                                          [-sink_clustering_max_diameter] \
+                                         [-sink_clustering_method] \
                                          [-sink_clustering_size] \
 					 [-skip_nets] \
                                          [-tree_buf] \
@@ -292,7 +300,8 @@ proc reset_cts_config { args } {
            -clustering_unbalance_ratio -delay_buffer_derate -distance_between_buffers \
            -library -macro_clustering_max_diameter -macro_clustering_size \
            -num_static_layers -root_buf -sink_buffer_max_cap_derate -sink_clustering_levels \
-           -sink_clustering_max_diameter -sink_clustering_size -skip_nets -tree_buf -wire_unit}
+           -sink_clustering_max_diameter -sink_clustering_method -sink_clustering_size \
+           -skip_nets -tree_buf -wire_unit}
 
   set reset_all [expr { [array size flags] == 0 }]
 
@@ -362,6 +371,10 @@ proc reset_cts_config { args } {
     cts::reset_clustering_diameter
     utl::info CTS 225 "Sink clustering max diameter has been removed."
   }
+  if { $reset_all || [info exists flags(-sink_clustering_method)] } {
+    cts::reset_sink_clustering_method
+    utl::info CTS 235 "Sink clustering method has been reset to curve."
+  }
   if { $reset_all || [info exists flags(-sink_clustering_size)] } {
     cts::reset_sink_clustering_size
     utl::info CTS 226 "Sink clustering size has been removed."
@@ -391,6 +404,7 @@ sta::define_cmd_args "clock_tree_synthesis" {[-wire_unit unit]
                                              [-clustering_unbalance_ratio] \
                                              [-sink_clustering_size] \
                                              [-sink_clustering_max_diameter] \
+                                             [-sink_clustering_method method] \
                                              [-macro_clustering_size] \
                                              [-macro_clustering_max_diameter] \
                                              [-sink_clustering_enable] \
@@ -417,6 +431,7 @@ proc clock_tree_synthesis { args } {
           -distance_between_buffers -branching_point_buffers_distance \
           -clustering_exponent \
           -clustering_unbalance_ratio -sink_clustering_max_diameter \
+          -sink_clustering_method \
           -macro_clustering_size -macro_clustering_max_diameter \
           -sink_clustering_levels -tree_buf \
           -apply_ndr \
@@ -448,6 +463,10 @@ proc clock_tree_synthesis { args } {
   if { [info exists keys(-sink_clustering_max_diameter)] } {
     set distance $keys(-sink_clustering_max_diameter)
     cts::set_clustering_diameter $distance
+  }
+
+  if { [info exists keys(-sink_clustering_method)] } {
+    cts::set_sink_clustering_method $keys(-sink_clustering_method)
   }
 
   if { [info exists keys(-macro_clustering_size)] } {

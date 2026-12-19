@@ -368,6 +368,7 @@ bool TritonCTS::setupSinkClustering(ClusteringContext& ctx)
   if (options_->isMaxDiameterSet()) {
     options.setMaxDiameter(options_->getMaxDiameter());
   }
+  options.setSinkClusteringMethod(options_->getSinkClusteringMethod());
   options.setMaxCharSlew(options_->getMaxCharSlew());
   options.setMaxCharCap(options_->getMaxCharCap());
   options.setSinkBufferInputCap(options_->getSinkBufferInputCap());
