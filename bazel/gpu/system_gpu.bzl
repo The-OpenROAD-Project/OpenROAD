@@ -101,6 +101,94 @@ def _write_stub(rctx, reason):
         _STUB_BUILD.format(reason = reason, message = repr(message)),
     )
 
+_MAX_SYMLINK_WALK_DEPTH = 128
+
+def _is_same_or_ancestor(target, dir_path):
+    return target == dir_path or dir_path.startswith(target.rstrip("/") + "/")
+
+def _is_cyclic_dir(target_real, ancestors):
+    for anc in ancestors:
+        if _is_same_or_ancestor(target_real, anc):
+            return True
+    return False
+
+def symlink_dir_without_cycles(rctx, src_dir, dest):
+    """Symlink `src_dir` at `dest`, skipping cyclic or broken symlinks.
+
+    Some CUDA packagings (e.g. Nix's merged CUDA 13 or symlinkJoin of split
+    packages) leave self-referential directory symlinks such as
+    `include/cccl -> .` directly under `include/`, inside a symlinked package
+    directory, or in nested subdirectories. Symlinking any tree containing a
+    cycle verbatim makes Bazel's recursive `glob` follow the cycle until ELOOP.
+
+    Walks subdirectories iteratively while tracking realpath ancestors along
+    each path, materializing only directories along paths that contain a
+    skipped entry and keeping a single symlink for every cycle-free subtree.
+
+    Args:
+        rctx: Repository context providing `symlink(target, link_path)`.
+        src_dir: Source directory `path` to expose.
+        dest: Repository-relative destination path string.
+    """
+    nodes = [{
+        "ancestors": [str(src_dir.realpath)],
+        "dest": dest,
+        "entries": [],
+        "has_skipped": False,
+        "parent": -1,
+        "src": src_dir,
+    }]
+    frontier = [0]
+
+    # Starlark forbids recursion and `while` loops; bound by tree depth.
+    for _ in range(_MAX_SYMLINK_WALK_DEPTH):
+        if not frontier:
+            break
+        next_frontier = []
+        for idx in frontier:
+            node = nodes[idx]
+            ancestors = node["ancestors"]
+            entries = node["entries"]
+            for entry in node["src"].readdir():
+                if entry.is_dir:
+                    entry_real = str(entry.realpath)
+                    if _is_cyclic_dir(entry_real, ancestors):
+                        node["has_skipped"] = True
+                        continue
+                    child_idx = len(nodes)
+                    nodes.append({
+                        "ancestors": ancestors + [entry_real],
+                        "dest": node["dest"] + "/" + entry.basename,
+                        "entries": [],
+                        "has_skipped": False,
+                        "parent": idx,
+                        "src": entry,
+                    })
+                    entries.append((entry, child_idx))
+                    next_frontier.append(child_idx)
+                elif not entry.exists:
+                    # Skip dangling or self-looping (ELOOP) symlinks.
+                    node["has_skipped"] = True
+                else:
+                    entries.append((entry, None))
+        frontier = next_frontier
+
+    # Propagate bottom-up; BFS order guarantees parent < child.
+    for idx in range(len(nodes) - 1, 0, -1):
+        if nodes[idx]["has_skipped"]:
+            nodes[nodes[idx]["parent"]]["has_skipped"] = True
+
+    if not nodes[0]["has_skipped"]:
+        rctx.symlink(src_dir, dest)
+        return
+
+    for node in nodes:
+        if not node["has_skipped"]:
+            continue
+        for entry, child_idx in node["entries"]:
+            if child_idx == None or not nodes[child_idx]["has_skipped"]:
+                rctx.symlink(entry, node["dest"] + "/" + entry.basename)
+
 def _cuda_local_repository_impl(rctx):
     env_value = rctx.getenv("OPENROAD_CUDA_PATH")
     explicit = env_value != None
@@ -118,8 +206,13 @@ def _cuda_local_repository_impl(rctx):
         _write_stub(rctx, problem)
     else:
         for entry in ["include", "lib", "lib64", "bin", "nvvm", "version.json"]:
-            if rctx.path(root + "/" + entry).exists:
-                rctx.symlink(root + "/" + entry, entry)
+            src = rctx.path(root + "/" + entry)
+            if not src.exists:
+                continue
+            if entry in ("include", "nvvm") and src.is_dir:
+                symlink_dir_without_cycles(rctx, src, entry)
+            else:
+                rctx.symlink(src, entry)
         libdir = "lib64" if rctx.path(root + "/lib64").exists else "lib"
         rctx.file(
             "BUILD.bazel",
