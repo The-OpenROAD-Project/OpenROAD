@@ -726,6 +726,79 @@ TEST_F(CheckPlacementTest, LegalCellPosAfterFixedOnlyCheckLeavesMacro)
   EXPECT_FALSE(buf->getBBox()->getBox().overlaps(macro_box));
 }
 
+TEST_F(CheckPlacementTest, DoubleHeightCellPowerRailsRequireBoundaryTouch)
+{
+  // Model a 2H boundary/well-tap cell with a top VDD pin (y=height), a middle
+  // VSS pin (y=height/2), and no bottom PG pin at y=0, plus a single-supply 2H
+  // cell with only a top VDD pin. getMasterPwrs() must leave bot_pwr as
+  // Power_UNK and still derive top_pwr = Power_VDD in both cases.
+  constexpr int k2h = 2 * kRowHeight;
+  odb::dbTechLayer* m1 = db_->getTech()->findLayer("metal1");
+  ASSERT_NE(m1, nullptr);
+
+  auto make_2h_master = [&](const char* name, const bool with_middle_vss) {
+    odb::dbMaster* master = odb::dbMaster::create(lib_, name);
+    master->setType(odb::dbMasterType::CORE);
+    master->setSite(site_);
+    master->setWidth(2 * kSiteWidth);
+    master->setHeight(k2h);
+    odb::dbMPin* vdd_pin = odb::dbMPin::create(odb::dbMTerm::create(
+        master, "VDD", odb::dbIoType::INOUT, odb::dbSigType::POWER));
+    odb::dbBox::create(
+        vdd_pin, m1, 0, k2h - 100, master->getWidth(), k2h + 100);
+    if (with_middle_vss) {
+      odb::dbMPin* vss_pin = odb::dbMPin::create(odb::dbMTerm::create(
+          master, "VSS", odb::dbIoType::INOUT, odb::dbSigType::GROUND));
+      odb::dbBox::create(vss_pin,
+                         m1,
+                         0,
+                         kRowHeight - 100,
+                         master->getWidth(),
+                         kRowHeight + 100);
+    }
+    master->setFrozen();
+    return master;
+  };
+
+  make_2h_master("Boundary2HNoBotPin", /*with_middle_vss=*/true);
+  make_2h_master("Boundary2HTopVddOnly", /*with_middle_vss=*/false);
+
+  // Single-row CORE cell anchors inferR0RowPower (Nangate45 R0: bot=VSS,
+  // top=VDD).
+  makeCell("BUF_X1", "buf", {kCoreX, kCoreY}, odb::dbPlacementStatus::PLACED);
+
+  // Spanning row 0 (MX: bot=VDD) .. row 1 (R0: top=VDD) -> (VDD, VDD) matches
+  // (bot=UNK, top=VDD).
+  odb::dbInst* mid_vss = makeCell("Boundary2HNoBotPin",
+                                  "tap2h_mid",
+                                  {kCoreX + 4 * kSiteWidth, kCoreY},
+                                  odb::dbPlacementStatus::PLACED);
+  mid_vss->setOrient(odb::dbOrientType::MX);
+  mid_vss->setLocation(kCoreX + 4 * kSiteWidth, kCoreY);
+
+  odb::dbInst* vdd_only = makeCell("Boundary2HTopVddOnly",
+                                   "tap2h_vdd",
+                                   {kCoreX + 8 * kSiteWidth, kCoreY},
+                                   odb::dbPlacementStatus::PLACED);
+  vdd_only->setOrient(odb::dbOrientType::MX);
+  vdd_only->setLocation(kCoreX + 8 * kSiteWidth, kCoreY);
+  EXPECT_EQ(runCheck(), "");
+
+  // Spanning row 1 (R0: bot=VSS) .. row 2 (MX: top=VSS) -> (VSS, VSS) fails
+  // top=VDD in either orientation.
+  mid_vss->setOrient(odb::dbOrientType::R0);
+  mid_vss->setLocation(kCoreX + 4 * kSiteWidth, kCoreY + kRowHeight);
+  EXPECT_EQ(runCheck(), "DPL-0033");
+  EXPECT_EQ(failureCount("In_rows_failures"), 1);
+
+  mid_vss->setOrient(odb::dbOrientType::MX);
+  mid_vss->setLocation(kCoreX + 4 * kSiteWidth, kCoreY);
+  vdd_only->setOrient(odb::dbOrientType::R0);
+  vdd_only->setLocation(kCoreX + 8 * kSiteWidth, kCoreY + kRowHeight);
+  EXPECT_EQ(runCheck(), "DPL-0033");
+  EXPECT_EQ(failureCount("In_rows_failures"), 1);
+}
+
 }  // namespace
 
 TEST_F(CheckPlacementTest, DiamondSearchOutOfFenceRespectsMaxDisp)

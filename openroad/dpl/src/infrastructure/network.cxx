@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <limits>
 #include <map>
 #include <memory>
 #include <utility>
@@ -242,13 +241,15 @@ odb::Rect getBoundarySegment(const odb::Rect& bbox,
 
 std::pair<int, int> getMasterPwrs(odb::dbMaster* master)
 {
-  int max_pwr = std::numeric_limits<int>::min();
-  int min_pwr = std::numeric_limits<int>::max();
-  int max_gnd = std::numeric_limits<int>::min();
-  int min_gnd = std::numeric_limits<int>::max();
+  odb::Rect bbox;
+  master->getPlacementBoundary(bbox);
+  const int y_bot = bbox.yMin();
+  const int y_top = bbox.yMax();
 
-  bool has_pwr = false;
-  bool has_gnd = false;
+  bool top_vdd = false;
+  bool top_vss = false;
+  bool bot_vdd = false;
+  bool bot_vss = false;
 
   for (odb::dbMTerm* mterm : master->getMTerms()) {
     const odb::dbSigType st = mterm->getSigType();
@@ -268,16 +269,20 @@ std::pair<int, int> getMasterPwrs(odb::dbMaster* master)
           continue;
         }
 
-        const int y = box->getBox().yCenter();
-
-        if (is_pwr) {
-          has_pwr = true;
-          min_pwr = std::min(min_pwr, y);
-          max_pwr = std::max(max_pwr, y);
-        } else {
-          has_gnd = true;
-          min_gnd = std::min(min_gnd, y);
-          max_gnd = std::max(max_gnd, y);
+        const odb::Rect rect = box->getBox();
+        if (rect.yMin() <= y_top && rect.yMax() >= y_top) {
+          if (is_pwr) {
+            top_vdd = true;
+          } else {
+            top_vss = true;
+          }
+        }
+        if (rect.yMin() <= y_bot && rect.yMax() >= y_bot) {
+          if (is_pwr) {
+            bot_vdd = true;
+          } else {
+            bot_vss = true;
+          }
         }
       }
     }
@@ -286,11 +291,13 @@ std::pair<int, int> getMasterPwrs(odb::dbMaster* master)
   int top_pwr = Architecture::Row::Power_UNK;
   int bot_pwr = Architecture::Row::Power_UNK;
 
-  if (has_pwr && has_gnd) {
-    top_pwr = (max_pwr > max_gnd) ? Architecture::Row::Power_VDD
-                                  : Architecture::Row::Power_VSS;
-    bot_pwr = (min_pwr < min_gnd) ? Architecture::Row::Power_VDD
-                                  : Architecture::Row::Power_VSS;
+  if (top_vdd != top_vss) {
+    top_pwr
+        = top_vdd ? Architecture::Row::Power_VDD : Architecture::Row::Power_VSS;
+  }
+  if (bot_vdd != bot_vss) {
+    bot_pwr
+        = bot_vdd ? Architecture::Row::Power_VDD : Architecture::Row::Power_VSS;
   }
   return {top_pwr, bot_pwr};
 }
