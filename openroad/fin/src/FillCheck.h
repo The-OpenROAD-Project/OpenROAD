@@ -74,6 +74,13 @@ class FillGrid
   std::vector<FillWindow> windows_;
 };
 
+void warnUncharacterizedWindows(odb::dbBlock* block,
+                                odb::dbTechLayer* layer,
+                                const FillGrid& grid,
+                                const char* command,
+                                int num_threads,
+                                utl::Logger* logger);
+
 struct FillDensitySummary
 {
   double minimum = 0.0;

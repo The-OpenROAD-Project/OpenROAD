@@ -368,6 +368,39 @@ Polygon90Set collectLayerMetal(odb::dbBlock* block, odb::dbTechLayer* layer)
   return metal;
 }
 
+void warnUncharacterizedWindows(odb::dbBlock* block,
+                                odb::dbTechLayer* layer,
+                                const FillGrid& grid,
+                                const char* command,
+                                const int num_threads,
+                                utl::Logger* logger)
+{
+  std::vector<Rectangle> rectangles;
+  collectLayerObstructions(block, layer).get_rectangles(rectangles);
+  if (rectangles.empty()) {
+    return;
+  }
+  const auto densities
+      = grid.windowDensities(grid.metalAreas(rectangles, num_threads));
+  const auto affected = std::count_if(
+      densities.begin(), densities.end(), [](const double value) {
+        return value > 0;
+      });
+  if (affected != 0) {
+    logger->warn(utl::FIN,
+                 42,
+                 "{}: layer {} has {} of {} windows intersecting LEF OBS with "
+                 "unknown internal metal density. OBS remain placement "
+                 "exclusions and are not measured metal. Reported densities "
+                 "and LP targets use known geometry only and are lower bounds; "
+                 "density limits cannot be verified for affected windows.",
+                 command,
+                 layer->getConstName(),
+                 affected,
+                 densities.size());
+  }
+}
+
 namespace {
 std::vector<odb::dbTechLayer*> densityLayers(
     odb::dbTech* tech,
@@ -433,6 +466,12 @@ void checkDiscreteDensity(odb::dbDatabase* db,
                       odb::Point(config.tile_size, config.tile_size));
   const auto layers = densityLayers(db->getTech(), options.layers, logger);
   for (auto* layer : layers) {
+    warnUncharacterizedWindows(block,
+                               layer,
+                               grid,
+                               "discrete_density_check",
+                               options.num_threads,
+                               logger);
     auto metal = collectLayerMetal(block, layer);
     std::vector<Rectangle> rectangles;
     metal.get_rectangles(rectangles);
@@ -672,6 +711,20 @@ void checkContinuousDensity(odb::dbDatabase* db,
                        logger);
   const auto layers = densityLayers(db->getTech(), options.layers, logger);
   for (auto* layer : layers) {
+    Polygon90Set unknown = collectLayerObstructions(block, layer);
+    Polygon90Set region;
+    region.insert(makeRect(area.xMin(), area.yMin(), area.xMax(), area.yMax()));
+    unknown = unknown & region;
+    if (!unknown.empty()) {
+      logger->warn(utl::FIN,
+                   43,
+                   "continuous_density_check: layer {} has LEF OBS within the "
+                   "check area. Window positions intersecting OBS have unknown "
+                   "internal metal density. OBS are not measured metal; "
+                   "reported extrema use known geometry only and are lower "
+                   "bounds on the true extrema.",
+                   layer->getConstName());
+    }
     const auto result = analyzeContinuousDensity(
         collectLayerMetal(block, layer), area, window_size);
     logger->info(utl::FIN,

@@ -181,14 +181,8 @@ LayerCandidates prepareLayer(odb::dbBlock* block,
   metal.get_rectangles(rectangles);
   LayerCandidates result;
   result.problem.metal_areas = grid.metalAreas(rectangles, num_threads);
-  Polygon90Set blocked = metal;
-  for (auto* obstruction : block->getObstructions()) {
-    const auto* box = obstruction->getBBox();
-    if (obstruction->isFillObstruction() && box->getTechLayer() == layer) {
-      blocked.insert(
-          makeRect(box->xMin(), box->yMin(), box->xMax(), box->yMax()));
-    }
-  }
+  Polygon90Set blocked = collectNonFillShapes(block, layer);
+  blocked += metal;
   blocked = blocked + config.space_to_non_fill;
   rectangles.clear();
   blocked.get_rectangles(rectangles);
@@ -609,6 +603,8 @@ void LPFill::fillLayer(odb::dbBlock* block,
         layer->getConstName());
   }
   const auto start = Clock::now();
+  warnUncharacterizedWindows(
+      block, layer, grid, "lp_fill", options.num_threads, logger_);
   auto candidates
       = prepareLayer(block, layer, grid, config.non_opc, options.num_threads);
   const auto prepared = Clock::now();

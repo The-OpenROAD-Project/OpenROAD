@@ -47,7 +47,9 @@ void validateFillShapes(const FillShapesConfig& config);
 Polygon90 makeRect(int x_lo, int y_lo, int x_hi, int y_hi);
 Polygon90Set collectNonFillShapes(odb::dbBlock* block,
                                   odb::dbTechLayer* layer,
-                                  bool include_fill_obstructions = true);
+                                  bool include_obstructions = true);
+Polygon90Set collectLayerObstructions(odb::dbBlock* block,
+                                      odb::dbTechLayer* layer);
 std::pair<int, int> getSpacing(odb::dbTechLayer* layer,
                                const FillShapesConfig& config);
 void pruneFillArea(Polygon90Set& area,

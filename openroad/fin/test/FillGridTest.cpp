@@ -550,6 +550,26 @@ class DiscreteDensityCheckTest : public ::testing::Test
     return ::testing::internal::GetCapturedStdout();
   }
 
+  odb::dbInst* addAbstractMacro()
+  {
+    auto* lib
+        = odb::dbLib::create(db_.get(), "abstract_lib", db_->getTech(), ',');
+    auto* master = odb::dbMaster::create(lib, "abstract_macro");
+    master->setType(odb::dbMasterType::BLOCK);
+    master->setWidth(20000);
+    master->setHeight(20000);
+    odb::dbBox::create(master, layer_, 0, 0, 20000, 20000);
+    auto* term = odb::dbMTerm::create(
+        master, "P", odb::dbIoType::INOUT, odb::dbSigType::SIGNAL);
+    auto* pin = odb::dbMPin::create(term);
+    odb::dbBox::create(pin, layer_, 0, 0, 1000, 1000);
+    master->setFrozen();
+    auto* inst = odb::dbInst::create(block_, master, "macro");
+    inst->setOrigin(40000, 40000);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    return inst;
+  }
+
   std::unique_ptr<odb::dbDatabase, decltype(&odb::dbDatabase::destroy)> db_{
       nullptr,
       &odb::dbDatabase::destroy};
@@ -558,6 +578,120 @@ class DiscreteDensityCheckTest : public ::testing::Test
   utl::Logger logger_;
   DiscreteDensityCheckOptions options_;
 };
+
+TEST_F(DiscreteDensityCheckTest, MasterObstructionsAreNotMeasuredMetal)
+{
+  auto* inst = addAbstractMacro();
+  auto* rotated = odb::dbInst::create(block_, inst->getMaster(), "rotated");
+  rotated->setOrient(odb::dbOrientType::R90);
+  rotated->setOrigin(90000, 40000);
+  rotated->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  const auto metal = collectLayerMetal(block_, layer_);
+  EXPECT_DOUBLE_EQ(boost::polygon::area(metal), 602000000);
+  const auto blocked = collectNonFillShapes(block_, layer_);
+  EXPECT_DOUBLE_EQ(boost::polygon::area(blocked), 800000000);
+  EXPECT_DOUBLE_EQ(
+      boost::polygon::area(collectLayerObstructions(block_, layer_)),
+      800000000);
+  const auto interior = analyzeContinuousDensity(
+      metal, odb::Rect(45000, 45000, 50000, 50000), 5000);
+  EXPECT_DOUBLE_EQ(interior.min_density, 0);
+  EXPECT_DOUBLE_EQ(interior.max_density, 0);
+  const auto pin = analyzeContinuousDensity(
+      metal, odb::Rect(89000, 40000, 90000, 41000), 1000);
+  EXPECT_DOUBLE_EQ(pin.min_density, 1);
+  EXPECT_DOUBLE_EQ(pin.max_density, 1);
+}
+
+TEST_F(DiscreteDensityCheckTest, DensityChecksFlagUncharacterizedWindows)
+{
+  addAbstractMacro();
+  options_.layers = {"M2"};
+  options_.window_size = 10;
+  options_.resolution = 2;
+  options_.area = {40, 40, 60, 60};
+  const auto discrete = checkLog();
+  EXPECT_NE(discrete.find("FIN-0042"), std::string::npos);
+  EXPECT_NE(discrete.find("9 of 9 windows"), std::string::npos);
+  EXPECT_NE(discrete.find("lower bounds"), std::string::npos);
+  EXPECT_NE(discrete.find("max=1.0000%"), std::string::npos);
+  EXPECT_NE(discrete.find("below_minimum=9"), std::string::npos);
+  ContinuousDensityCheckOptions continuous;
+  continuous.window_size = 10;
+  continuous.area = options_.area;
+  continuous.layers = {"M2"};
+  ::testing::internal::CaptureStdout();
+  checkContinuousDensity(db_.get(), &logger_, continuous);
+  const auto log = ::testing::internal::GetCapturedStdout();
+  EXPECT_NE(log.find("FIN-0043"), std::string::npos);
+  EXPECT_NE(log.find("lower bounds on the true extrema"), std::string::npos);
+  EXPECT_NE(log.find("max=1.0000%"), std::string::npos);
+  EXPECT_EQ(block_->getFills().size(), 2);
+
+  options_.area = {70, 70, 90, 90};
+  EXPECT_EQ(checkLog().find("FIN-0042"), std::string::npos);
+  continuous.area = options_.area;
+  ::testing::internal::CaptureStdout();
+  checkContinuousDensity(db_.get(), &logger_, continuous);
+  EXPECT_EQ(::testing::internal::GetCapturedStdout().find("FIN-0043"),
+            std::string::npos);
+}
+
+TEST_F(DiscreteDensityCheckTest, BothFillCommandsPreserveMacroExclusions)
+{
+  addAbstractMacro();
+  const auto path = writeGridRules();
+  std::vector<odb::dbFill*> original;
+  for (auto* fill : block_->getFills()) {
+    original.push_back(fill);
+  }
+  const odb::Rect area(40000, 40000, 80000, 80000);
+  for (const bool use_lp : {false, true}) {
+    SCOPED_TRACE(use_lp);
+    Finale finale(db_.get(), &logger_);
+    ::testing::internal::CaptureStdout();
+    if (use_lp) {
+      LPFillOptions options;
+      options.rules_file = path;
+      options.area = {40, 40, 80, 80};
+      options.window_size = 20;
+      options.resolution = 2;
+      options.min_density = 0.1;
+      options.max_density = 0.7;
+      finale.lpFill(options);
+    } else {
+      finale.densityFill(path.c_str(), area);
+    }
+    const auto log = ::testing::internal::GetCapturedStdout();
+    if (use_lp) {
+      EXPECT_NE(log.find("lp_fill: layer M2 has 4 of 9 windows"),
+                std::string::npos);
+      EXPECT_NE(log.find("FIN-0042"), std::string::npos);
+    }
+    std::vector<odb::dbFill*> added;
+    Polygon90Set metal;
+    for (auto* fill : block_->getFills()) {
+      if (std::find(original.begin(), original.end(), fill) != original.end()) {
+        continue;
+      }
+      odb::Rect bounds;
+      fill->getRect(bounds);
+      EXPECT_TRUE(area.contains(bounds));
+      metal.insert(
+          makeRect(bounds.xMin(), bounds.yMin(), bounds.xMax(), bounds.yMax()));
+      added.push_back(fill);
+    }
+    EXPECT_FALSE(added.empty());
+    Polygon90Set keepout;
+    keepout.insert(Rectangle(39899, 39899, 60101, 60101));
+    const Polygon90Set overlap = metal & keepout;
+    EXPECT_DOUBLE_EQ(boost::polygon::area(overlap), 0);
+    for (auto* fill : added) {
+      odb::dbFill::destroy(fill);
+    }
+  }
+  std::filesystem::remove(path);
+}
 
 TEST_F(DiscreteDensityCheckTest, SharedGeometryIncludesAllTopLevelPinBoxes)
 {

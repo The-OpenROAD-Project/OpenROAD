@@ -99,7 +99,7 @@ static void insertShape(const dbShape& shape,
 
 Polygon90Set collectNonFillShapes(dbBlock* block,
                                   dbTechLayer* layer,
-                                  const bool include_fill_obstructions)
+                                  const bool include_obstructions)
 {
   Polygon90Set non_fill;
   dbShape shape;
@@ -140,7 +140,9 @@ Polygon90Set collectNonFillShapes(dbBlock* block,
 
   dbInstShapeItr insts(false);
   for (auto inst : block->getInsts()) {
-    for (insts.begin(inst, dbInstShapeItr::ALL); insts.next(shape);) {
+    const auto type
+        = include_obstructions ? dbInstShapeItr::ALL : dbInstShapeItr::PINS;
+    for (insts.begin(inst, type); insts.next(shape);) {
       insertShape(shape, non_fill, layer);
     }
   }
@@ -157,7 +159,7 @@ Polygon90Set collectNonFillShapes(dbBlock* block,
   }
   for (auto obstruction : block->getObstructions()) {
     auto* box = obstruction->getBBox();
-    if (include_fill_obstructions && obstruction->isFillObstruction()
+    if (include_obstructions && obstruction->isFillObstruction()
         && box->getTechLayer() == layer) {
       non_fill.insert(
           makeRect(box->xMin(), box->yMin(), box->xMax(), box->yMax()));
@@ -165,6 +167,20 @@ Polygon90Set collectNonFillShapes(dbBlock* block,
   }
 
   return non_fill;
+}
+
+Polygon90Set collectLayerObstructions(dbBlock* block, dbTechLayer* layer)
+{
+  Polygon90Set obstructions;
+  dbInstShapeItr shapes(false);
+  dbShape shape;
+  for (auto* inst : block->getInsts()) {
+    for (shapes.begin(inst, dbInstShapeItr::OBSTRUCTIONS);
+         shapes.next(shape);) {
+      insertShape(shape, obstructions, layer);
+    }
+  }
+  return obstructions;
 }
 
 std::pair<int, int> getSpacing(dbTechLayer* layer, const FillShapesConfig& cfg)

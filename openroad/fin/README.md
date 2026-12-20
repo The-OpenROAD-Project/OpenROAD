@@ -150,6 +150,13 @@ die. For die-wide checks, pass `-area [ord::get_die_area]`. The same option is
 available for `lp_fill`, so fill insertion and checking can use the same area.
 Density is the metal area divided by the window area.
 
+LEF `OBS` are placement exclusions, not physical metal, and are excluded from
+density calculations. `lp_fill` and both checks warn when windows overlap
+these regions because internal metal density is unavailable. For affected
+windows, reported densities and LP targets use known geometry only; density
+values are lower bounds, and compliance with the full density limits cannot
+be verified. Continuous extrema are also lower bounds on the true extrema.
+
 - **Discrete:** Check windows at fixed steps of one tile (`w/r`) in X and Y.
 - **Continuous:** Find the minimum and maximum density over all window positions,
   including positions between discrete steps.
@@ -318,30 +325,35 @@ Density metrics use resolution 4, 50 µm windows for TPU/JPEG and 25 µm
 windows for AES, and density limits of 20–70%. All runs use the core area,
 including terminal edge windows (25 checked positions per design).
 
+All 25 M2 windows in each design intersect LEF OBS. The density tables use
+known geometry only, so density minima, maxima, and means are lower bounds.
+Ranges and violation counts refer to this known geometry; full density
+compliance cannot be verified without internal metal data.
+
 **Pre-fill density**
 
 All three methods use the same initial layout for each design.
 
 | Design | Minimum (%) | Maximum (%) | Mean (%) | Range (pp) | Below minimum |
 | ----- | -----: | -----: | -----: | -----: | -----: |
-| TPU | 15.9543 | 16.5655 | 16.2813 | 0.6112 | 25 |
-| AES | 13.7480 | 15.7111 | 14.6921 | 1.9632 | 25 |
-| JPEG | 15.7881 | 16.9996 | 16.5647 | 1.2115 | 25 |
+| TPU | 14.9719 | 15.4710 | 15.2378 | 0.4991 | 25 |
+| AES | 13.2676 | 15.1280 | 14.0752 | 1.8604 | 25 |
+| JPEG | 13.9304 | 15.2822 | 14.7124 | 1.3518 | 25 |
 
 
 **Post-fill density**
 
 | Design | Method | Minimum (%) | Maximum (%) | Mean (%) | Range (pp) | Below minimum |
 | ----- | ----- | -----: | -----: | -----: | -----: | -----: |
-| TPU | [Density Fill](test/tpu_asap7_density_fill.tcl) | 38.3783 | 38.5028 | 38.4273 | 0.1245 | 0 |
-| TPU | [Min-Fill](test/tpu_asap7_lp_fill_min_fill.tcl) | 20.0003 | 22.0413 | 20.8580 | 2.0410 | 0 |
-| TPU | [Min-Var](test/tpu_asap7_lp_fill_min_var.tcl) | 38.3091 | 38.4377 | 38.3737 | 0.1286 | 0 |
-| AES | [Density Fill](test/aes_cipher_top_asap7_density_fill.tcl) | 40.4238 | 42.6628 | 40.9611 | 2.2390 | 0 |
-| AES | [Min-Fill](test/aes_cipher_top_asap7_lp_fill_min_fill.tcl) | 20.0000 | 21.4645 | 20.6547 | 1.4645 | 0 |
-| AES | [Min-Var](test/aes_cipher_top_asap7_lp_fill_min_var.tcl) | 40.2633 | 42.5224 | 40.8577 | 2.2590 | 0 |
-| JPEG | [Density Fill](test/jpeg_encoder_asap7_density_fill.tcl) | 38.4552 | 38.8619 | 38.6258 | 0.4067 | 0 |
-| JPEG | [Min-Fill](test/jpeg_encoder_asap7_lp_fill_min_fill.tcl) | 20.0003 | 21.7014 | 20.8063 | 1.7010 | 0 |
-| JPEG | [Min-Var](test/jpeg_encoder_asap7_lp_fill_min_var.tcl) | 38.4101 | 38.7719 | 38.5513 | 0.3618 | 0 |
+| TPU | [Density Fill](test/tpu_asap7_density_fill.tcl) | 37.2742 | 37.5204 | 37.3839 | 0.2461 | 0 |
+| TPU | [Min-Fill](test/tpu_asap7_lp_fill_min_fill.tcl) | 20.0000 | 22.5457 | 21.0326 | 2.5457 | 0 |
+| TPU | [Min-Var](test/tpu_asap7_lp_fill_min_var.tcl) | 37.2051 | 37.4553 | 37.3303 | 0.2502 | 0 |
+| AES | [Density Fill](test/aes_cipher_top_asap7_density_fill.tcl) | 39.7221 | 42.2050 | 40.3443 | 2.4828 | 0 |
+| AES | [Min-Fill](test/aes_cipher_top_asap7_lp_fill_min_fill.tcl) | 20.0008 | 21.7649 | 20.7955 | 1.7640 | 0 |
+| AES | [Min-Var](test/aes_cipher_top_asap7_lp_fill_min_var.tcl) | 39.5581 | 42.0646 | 40.2408 | 2.5065 | 0 |
+| JPEG | [Density Fill](test/jpeg_encoder_asap7_density_fill.tcl) | 36.3968 | 37.1127 | 36.7735 | 0.7159 | 0 |
+| JPEG | [Min-Fill](test/jpeg_encoder_asap7_lp_fill_min_fill.tcl) | 20.0000 | 20.9807 | 20.4584 | 0.9807 | 0 |
+| JPEG | [Min-Var](test/jpeg_encoder_asap7_lp_fill_min_var.tcl) | 36.3523 | 37.0229 | 36.6990 | 0.6706 | 0 |
 
 Range is `maximum - minimum`, in percentage points.
 
@@ -356,15 +368,15 @@ Range is `maximum - minimum`, in percentage points.
 
 | Design | Method | Fill count | Fill area (µm²) | Mean LP solve (s) | Mean runtime (s) |
 | ----- | ----- | -----: | -----: | -----: | -----: |
-| TPU | Density Fill | 455,444 | 1,760.7776 | — | 11.510 |
-| TPU | Min-Fill | 39,612 | 162.1680 | 0.110 | 3.177 |
-| TPU | Min-Var | 455,315 | 1,755.0512 | 0.161 | 3.275 |
-| AES | Density Fill | 127,923 | 607.7712 | — | 2.765 |
-| AES | Min-Fill | 16,522 | 73.9504 | 0.103 | 0.961 |
-| AES | Min-Var | 128,315 | 603.8000 | 0.184 | 0.994 |
-| JPEG | Density Fill | 504,345 | 1,965.2400 | — | 12.128 |
-| JPEG | Min-Fill | 43,847 | 179.4416 | 0.103 | 3.100 |
-| JPEG | Min-Var | 504,535 | 1,959.3808 | 0.214 | 3.223 |
+| TPU | Density Fill | 455,444 | 1,760.7776 | — | 19.649 |
+| TPU | Min-Fill | 51,943 | 216.3520 | 0.352 | 10.655 |
+| TPU | Min-Var | 455,315 | 1,755.0512 | 0.890 | 14.827 |
+| AES | Density Fill | 127,923 | 607.7712 | — | 4.611 |
+| AES | Min-Fill | 18,788 | 83.9792 | 0.632 | 2.971 |
+| AES | Min-Var | 128,315 | 603.8000 | 0.401 | 2.946 |
+| JPEG | Density Fill | 504,345 | 1,965.2400 | — | 27.740 |
+| JPEG | Min-Fill | 74,513 | 288.1136 | 0.471 | 9.413 |
+| JPEG | Min-Var | 504,535 | 1,959.3808 | 0.427 | 9.919 |
 
 Runtime measures the fill command only, excluding LEF/DEF loading, result
 DEF writing, and subsequent density checks. Each configuration is executed
