@@ -446,8 +446,9 @@ npm_web = use_extension("@aspect_rules_js//npm:extensions.bzl", "npm")
 npm_web.npm_translate_lock(
     name = "npm_web",
     npmrc = "//openroad/web:.npmrc",
-    # Only the lock is read; //openroad/web/test:npm_lock_test keeps it in step
-    # with openroad/web/package.json.
+    # rules_js installs from the lock and reads workspace settings from
+    # pnpm-workspace.yaml; //openroad/web/test:npm_lock_test keeps the lock
+    # in step with openroad/web/package.json and openroad/web/pnpm-workspace.yaml.
     pnpm_lock = "//openroad/web:pnpm-lock.yaml",
 )
 

@@ -1,16 +1,14 @@
 onlyBuiltDependencies: []
-
 overrides:
-  'netlistsvg>@types/clone': '-'
-  'netlistsvg>@types/json5': '-'
-  'netlistsvg>@types/lodash': '-'
-  'netlistsvg>ajv': '-'
-  'netlistsvg>ajv-errors': '-'
-  'netlistsvg>fs-extra': '-'
-  'netlistsvg>json5': '-'
-  'netlistsvg>yargs': '-'
-
+  netlistsvg>@types/clone: '-'
+  netlistsvg>@types/json5: '-'
+  netlistsvg>@types/lodash: '-'
+  netlistsvg>ajv: '-'
+  netlistsvg>ajv-errors: '-'
+  netlistsvg>fs-extra: '-'
+  netlistsvg>json5: '-'
+  netlistsvg>yargs: '-'
 packageExtensions:
-  'eslint@10':
+  eslint@10:
     dependencies:
-      chalk: '4.1.2'
+      chalk: 4.1.2

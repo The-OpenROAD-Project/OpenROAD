@@ -1,9 +1,7 @@
 {
   "private": true,
   "type": "module",
-  "pnpm": {
-    "onlyBuiltDependencies": []
-  },
+  "packageManager": "pnpm@10.34.6",
   "devDependencies": {
     "jsdom": "^31.0.1"
   }

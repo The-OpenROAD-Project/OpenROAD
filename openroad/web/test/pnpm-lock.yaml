@@ -12,8 +12,6 @@ importers:
         specifier: ^31.0.1
         version: 31.0.1
 
-  visual: {}
-
 packages:
 
   '@exodus/bytes@1.16.0':
