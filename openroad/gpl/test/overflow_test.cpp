@@ -14,6 +14,10 @@
 // Where fixed instances overlap, the plain overflow counts their union once.
 // The binormal overflow adds up each instance's overlap but caps the sum at
 // 1.1 x the union.
+//
+// The same setup checks how gpl spreads movable cells that start stacked on
+// one spot: over a grid of slots one cell apart, centered on the stack and
+// kept inside the core.
 
 #include <algorithm>
 #include <cstddef>
@@ -21,6 +25,7 @@
 #include <memory>
 #include <ostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gpl/Replace.h"
@@ -233,6 +238,40 @@ class OverflowTest : public ::testing::TestWithParam<Origin>
     return excess / movable_area;
   }
 
+  // The density boxes of the movable cells relative to the core origin,
+  // sorted by lower-left corner.
+  std::vector<odb::Rect> densityBoxes() const
+  {
+    std::vector<odb::Rect> boxes;
+    for (const GCellHandle& handle : nb_->getGCells()) {
+      const GCell* gcell = handle;
+      if (gcell->isInstance()) {
+        boxes.emplace_back(gcell->dLx() - GetParam().x,
+                           gcell->dLy() - GetParam().y,
+                           gcell->dUx() - GetParam().x,
+                           gcell->dUy() - GetParam().y);
+      }
+    }
+    std::ranges::sort(boxes, {}, [](const odb::Rect& r) {
+      return std::pair(r.yMin(), r.xMin());
+    });
+    return boxes;
+  }
+
+  // The boxes of a cols x rows grid of cells with lower-left corners at
+  // xs x ys, in densityBoxes() order.
+  static std::vector<odb::Rect> gridBoxes(const std::vector<int>& xs,
+                                          const std::vector<int>& ys)
+  {
+    std::vector<odb::Rect> boxes;
+    for (const int y : ys) {
+      for (const int x : xs) {
+        boxes.emplace_back(x, y, x + kCellSize, y + kCellSize);
+      }
+    }
+    return boxes;
+  }
+
   utl::Logger logger_;
   utl::UniquePtrWithDeleter<odb::dbDatabase> db_;
   odb::dbBlock* block_ = nullptr;
@@ -320,6 +359,40 @@ TEST_P(OverflowTest, OverlappingFixedInstancesShareCapacity)
   const NesterovBase& nb = place(cells);
   EXPECT_NEAR(nb.getSumOverflow(), plain, kTolerance);
   EXPECT_NEAR(nb.getSumOverflowBinormal(), binormal, kTolerance);
+}
+
+// Four cells stacked mid-core spread to a 2x2 grid of slots one cell apart,
+// centered on the stack's center at (10000, 10000).
+TEST_P(OverflowTest, StackSpreadsAroundItsCenter)
+{
+  place(std::vector<Cell>(4, Cell{.lx = 6000, .ly = 6000}))
+      .spreadStackedGCells();
+  EXPECT_EQ(densityBoxes(), gridBoxes({2000, 10000}, {2000, 10000}));
+}
+
+// Near the core's upper corner the grid shifts down and left to fit.
+TEST_P(OverflowTest, StackAtUpperCornerShiftsInside)
+{
+  place(std::vector<Cell>(4, Cell{.lx = 12000, .ly = 12000}))
+      .spreadStackedGCells();
+  EXPECT_EQ(densityBoxes(), gridBoxes({4000, 12000}, {4000, 12000}));
+}
+
+// Near the core's lower corner the grid shifts up and right to fit.
+TEST_P(OverflowTest, StackAtLowerCornerShiftsInside)
+{
+  place(std::vector<Cell>(4, Cell{.lx = 0, .ly = 0})).spreadStackedGCells();
+  EXPECT_EQ(densityBoxes(), gridBoxes({0, 8000}, {0, 8000}));
+}
+
+// Nine 8000-wide cells don't fit three abreast in the 20000 core, so the
+// slots close up to 20000 / 3 apart and the outer cells, which would stick
+// out by 667, are pulled back inside the core.
+TEST_P(OverflowTest, OversizedStackSqueezesInside)
+{
+  place(std::vector<Cell>(9, Cell{.lx = 6000, .ly = 6000}))
+      .spreadStackedGCells();
+  EXPECT_EQ(densityBoxes(), gridBoxes({0, 6000, 12000}, {0, 6000, 12000}));
 }
 
 INSTANTIATE_TEST_SUITE_P(CoreOrigins,
