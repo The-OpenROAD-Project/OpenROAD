@@ -363,6 +363,11 @@ application in a tcl function.
 
 ### Debug Messages
 
+<!--
+If you change this section, check the internal debug-messages section and update it if needed:
+https://github.com/The-OpenROAD-Project-private/internal-documentation/blob/master/development/debugging.md#debug-messages
+-->
+
 Debug messages have a different programming model. As they are most
 often *not* issued the concern is to avoid slowing down normal
 execution. For this reason such messages are issued by using the
@@ -386,6 +391,11 @@ Debug messages are enabled with the tcl command:
 `set_debug_level <tool> <group> <level>`
 
 #### List debug calls
+
+<!--
+If you change this section, check the internal debug-messages section and update it if needed:
+https://github.com/The-OpenROAD-Project-private/internal-documentation/blob/master/development/debugging.md#debug-messages
+-->
 
 Run this command in a tool's source directory (`openroad/<tool>/src`) to list `debugPrint` calls with a literal group name.
 The output gives the file, line, and group name.

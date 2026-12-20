@@ -179,6 +179,11 @@ Completing the flow allows autotuners to collect final metrics and extract actio
 
 ## Test
 
+<!--
+If you change this section, check the internal run-tests section and update it if needed:
+https://github.com/The-OpenROAD-Project-private/internal-documentation/blob/master/development/testing.md#run-tests
+-->
+
 Each "tool" has a `/test` directory with its tests. Tests are registered
 in `openroad/<tool>/test/BUILD` and run with Bazel (see
 [Adding a Tool, Source File or Test in Bazel](#adding-a-tool-source-file-or-test-in-bazel)).
@@ -210,6 +215,11 @@ read_liberty Nangate45/Nangate45_typ.lib
 ```
 
 ### Create a minimal Tcl test
+
+<!--
+If you change this section, check the internal add-a-regression-test section and update it if needed:
+https://github.com/The-OpenROAD-Project-private/internal-documentation/blob/master/development/testing.md#add-a-regression-test
+-->
 
 Before writing a golden-file Tcl test, check `docs/agents/testing-strategy.md`.
 New tests default to C++ unit tests (`cc_test`), with thin `PASSFAIL_TESTS`
@@ -267,6 +277,11 @@ Use those steps only when they are part of the behavior under test.
    as described in the next section.
 
 ### Update golden files
+
+<!--
+If you change this section, check the internal update-golden-files section and update it if needed:
+https://github.com/The-OpenROAD-Project-private/internal-documentation/blob/master/development/testing.md#update-golden-files
+-->
 
 The log golden file `<name>.ok` holds the full output of the test.
 The DEF golden file `<name>.defok` holds the DEF that the test writes.
@@ -350,6 +365,11 @@ bazelisk test --test_output=errors //openroad/<tool>/test:<name>-py_test
 
 ### Update flow metrics and limits
 
+<!--
+If you change this section, check the internal update-flow-metrics section and update it if needed:
+https://github.com/The-OpenROAD-Project-private/internal-documentation/blob/master/development/testing.md#update-flow-metrics
+-->
+
 The flow tests in the top-level `test` directory, such as
 `aes_sky130hd` and `gcd_nangate45`, run a whole flow inside OpenROAD.
 They are long-running and have no golden log.
@@ -419,6 +439,11 @@ The Bazel binary is `bazel-bin/openroad/openroad`.
 
 ## Debug with gdb
 
+<!--
+If you change this section, check the internal debug-with-gdb section and update it if needed:
+https://github.com/The-OpenROAD-Project-private/internal-documentation/blob/master/development/debugging.md#debug-with-gdb
+-->
+
 Build with debug information from the repository root, matching the failing
 target's build configuration (for example, GPU build flags for GPU tests):
 
@@ -467,6 +492,11 @@ that is missing from a `BUILD` file does not run in CI. Copy a nearby target
 and keep visibility minimal.
 
 ### Add a test
+
+<!--
+If you change this section, check the internal add-a-regression-test section and update it if needed:
+https://github.com/The-OpenROAD-Project-private/internal-documentation/blob/master/development/testing.md#add-a-regression-test
+-->
 
 Each tool lists its Tcl and Python tests by name in `openroad/<tool>/test/BUILD`.
 Most modules keep them in a `COMPULSORY_TESTS` list (some use `TESTS`), and

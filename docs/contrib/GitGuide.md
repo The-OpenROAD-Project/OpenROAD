@@ -78,6 +78,11 @@ message. Do note the `-s` option is needed for developer signoff.
 git commit -s -m "your commit message goes here"
 ```
 
+<!--
+If you change this commit-title convention, check the internal workflow-in-the-private-organization section and update it if needed:
+https://github.com/The-OpenROAD-Project-private/internal-documentation/blob/master/onboarding/README.md#workflow-in-the-private-organization
+-->
+
 Start the commit title with the name of the tool or area that you change, a colon, and a short summary.
 For example, a change in the global placer has the title `gpl: summary of the change`.
 For a part of a tool, add the part after a slash (`grt/cugr: summary`).
