@@ -349,7 +349,8 @@ Snapper::LayerDataList Snapper::computeLayerDataList(
     for (odb::dbMPin* mpin : iterm->getMTerm()->getMPins()) {
       odb::dbTechLayer* layer = getPinLayer(mpin);
 
-      if (layer->getDirection() != target_direction) {
+      // A pin without geometry has no layer to snap to.
+      if (layer == nullptr || layer->getDirection() != target_direction) {
         continue;
       }
 

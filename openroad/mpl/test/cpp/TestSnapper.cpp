@@ -120,6 +120,49 @@ TEST_F(TestSnapper, SingleLayer)
   EXPECT_EQ(macro->getOrigin().y(), 1523);
 }
 
+// A pin without geometry is skipped; the macro is aligned by its other pin
+TEST_F(TestSnapper, PinWithoutGeometry)
+{
+  db_->getTech()->setManufacturingGrid(1);
+
+  const int track_pitch = 36;
+  odb::dbTechLayer* horizontal_layer = odb::dbTechLayer::create(
+      db_->getTech(), "H1", odb::dbTechLayerType::DEFAULT);
+  horizontal_layer->setDirection(odb::dbTechLayerDir::HORIZONTAL);
+  odb::dbTrackGrid* track
+      = odb::dbTrackGrid::create(db_->getChip()->getBlock(), horizontal_layer);
+  track->addGridPatternY(0, die_height_ / track_pitch, track_pitch);
+
+  odb::dbMaster* macro_master
+      = odb::dbMaster::create(db_->findLib("lib"), "macro_master");
+  macro_master->setHeight(10000);
+  macro_master->setWidth(10000);
+  macro_master->setType(odb::dbMasterType::BLOCK);
+
+  // E.g. a LEF port whose only via is undefined
+  odb::dbMTerm* empty_mterm = odb::dbMTerm::create(
+      macro_master, "empty", odb::dbIoType::INPUT, odb::dbSigType::SIGNAL);
+  odb::dbMPin::create(empty_mterm);
+
+  odb::dbMTerm* mterm = odb::dbMTerm::create(
+      macro_master, "pin", odb::dbIoType::INPUT, odb::dbSigType::SIGNAL);
+  odb::dbMPin* mpin = odb::dbMPin::create(mterm);
+  odb::dbBox::create(mpin, horizontal_layer, 0, 0, 20, 50);
+
+  macro_master->setFrozen();
+
+  odb::dbInst* macro
+      = odb::dbInst::create(db_->getChip()->getBlock(), macro_master, "macro");
+  macro->setOrigin(1500, 1500);
+
+  snapper_->setMacro(macro);
+  snapper_->snapMacro();
+
+  EXPECT_EQ(macro->getOrigin().x(), 1500);
+  // Same alignment as SingleLayer: 1523 + 25 (pin center) is on a track
+  EXPECT_EQ(macro->getOrigin().y(), 1523);
+}
+
 // A clock pin is aligned like a signal pin; a supply pin is not aligned
 TEST_F(TestSnapper, ClockPin)
 {
