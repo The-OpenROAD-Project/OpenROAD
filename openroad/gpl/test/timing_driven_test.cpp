@@ -18,7 +18,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <numeric>
 #include <regex>
 #include <string>
 #include <vector>
@@ -533,6 +532,7 @@ TEST_F(TimingDrivenTest, VirtualCtsLatencyFollowsTreeDistance)
   const double cx = sum_x / locations.size();
   const double cy = sum_y / locations.size();
   std::vector<double> from_centroid;
+  from_centroid.reserve(locations.size());
   for (const odb::Point& p : locations) {
     from_centroid.push_back(std::abs(p.x() - cx) + std::abs(p.y() - cy));
   }

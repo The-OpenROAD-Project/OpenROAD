@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -1065,12 +1066,18 @@ TEST_P(ClockPowerWeightTest, SetsTheTraySize)
 // repeated coordinates inside each group.  Flop idx / per_group is the group.
 std::vector<Flop> threeGroups(const int per_group)
 {
-  const Point corners[] = {{0.0f, 0.0f}, {1000.0f, 0.0f}, {0.0f, 1000.0f}};
+  const Point corners[] = {
+      {.x = 0.0f, .y = 0.0f},
+      {.x = 1000.0f, .y = 0.0f},
+      {.x = 0.0f, .y = 1000.0f},
+  };
   std::vector<Flop> flops;
-  for (int g = 0; g < 3; ++g) {
+  for (const Point& corner : corners) {
     for (int i = 0; i < per_group; ++i) {
-      const Point pt{.x = corners[g].x + static_cast<float>((i * 7) % 5),
-                     .y = corners[g].y + static_cast<float>((i * 3) % 4)};
+      const Point pt{
+          .x = corner.x + static_cast<float>((i * 7) % 5),
+          .y = corner.y + static_cast<float>((i * 3) % 4),
+      };
       flops.push_back(
           Flop{.pt = pt, .idx = static_cast<int>(flops.size()), .prob = 0.0f});
     }
@@ -1105,16 +1112,22 @@ TEST_F(MBFFTestFixture, KSilhouetteMatchesDefinition)
   std::mt19937 rng(7);  // NOLINT(bugprone-random-generator-seed)
   std::uniform_int_distribution<int> coord(0, 9);
   std::vector<std::vector<Flop>> clusters(4);
-  const std::vector<Point> centers
-      = {{5.0f, 5.0f}, {20.0f, 6.0f}, {6.0f, 25.0f}, {30.0f, 30.0f}};
+  const std::vector<Point> centers = {
+      {.x = 5.0f, .y = 5.0f},
+      {.x = 20.0f, .y = 6.0f},
+      {.x = 6.0f, .y = 25.0f},
+      {.x = 30.0f, .y = 30.0f},
+  };
   const int sizes[] = {7, 9, 6, 1};
   int idx = 0;
   for (int c = 0; c < 4; ++c) {
     for (int i = 0; i < sizes[c]; ++i) {
       // Coordinates repeat within a cluster: 0 to 9 around its center, and
       // stay positive, as placement coordinates are.
-      const Point pt{.x = centers[c].x - 4.5f + coord(rng),
-                     .y = centers[c].y - 4.5f + coord(rng)};
+      const Point pt{
+          .x = centers[c].x - 4.5f + coord(rng),
+          .y = centers[c].y - 4.5f + coord(rng),
+      };
       clusters[c].push_back(Flop{.pt = pt, .idx = idx++, .prob = 0.0f});
     }
   }

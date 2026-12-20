@@ -30,7 +30,7 @@ namespace {
 enum class Kind
 {
   kCosine,
-  kSine
+  kSine,
 };
 
 // The transform of `a` by the definitions in fftsg.cpp:
@@ -214,8 +214,13 @@ std::vector<Case2d> cases2d()
     int n1;
     int n2;
   };
-  const Shape shapes[]
-      = {{2048, 4}, {4, 2048}, {512, 2}, {16, 1024}, {128, 64}};
+  const Shape shapes[] = {
+      {.n1 = 2048, .n2 = 4},
+      {.n1 = 4, .n2 = 2048},
+      {.n1 = 512, .n2 = 2},
+      {.n1 = 16, .n2 = 1024},
+      {.n1 = 128, .n2 = 64},
+  };
   struct Function
   {
     std::string name;
@@ -223,24 +228,41 @@ std::vector<Case2d> cases2d()
     Kind kind1;
     Kind kind2;
   };
-  const Function functions[]
-      = {{"Ddct2d", ddct2d, Kind::kCosine, Kind::kCosine},
-         {"Ddsct2d", ddsct2d, Kind::kSine, Kind::kCosine},
-         {"Ddcst2d", ddcst2d, Kind::kCosine, Kind::kSine}};
+  const Function functions[] = {
+      {
+          .name = "Ddct2d",
+          .transform = ddct2d,
+          .kind1 = Kind::kCosine,
+          .kind2 = Kind::kCosine,
+      },
+      {
+          .name = "Ddsct2d",
+          .transform = ddsct2d,
+          .kind1 = Kind::kSine,
+          .kind2 = Kind::kCosine,
+      },
+      {
+          .name = "Ddcst2d",
+          .transform = ddcst2d,
+          .kind1 = Kind::kCosine,
+          .kind2 = Kind::kSine,
+      },
+  };
 
   std::vector<Case2d> cases;
   for (const Function& f : functions) {
     for (const int isgn : {-1, 1}) {
       for (const Shape& s : shapes) {
-        cases.push_back({f.name + (isgn < 0 ? "" : "Inverse")
-                             + std::to_string(s.n1) + "x"
-                             + std::to_string(s.n2),
-                         f.transform,
-                         f.kind1,
-                         f.kind2,
-                         isgn,
-                         s.n1,
-                         s.n2});
+        cases.push_back({
+            .name = f.name + (isgn < 0 ? "" : "Inverse") + std::to_string(s.n1)
+                    + "x" + std::to_string(s.n2),
+            .transform = f.transform,
+            .kind1 = f.kind1,
+            .kind2 = f.kind2,
+            .isgn = isgn,
+            .n1 = s.n1,
+            .n2 = s.n2,
+        });
       }
     }
   }

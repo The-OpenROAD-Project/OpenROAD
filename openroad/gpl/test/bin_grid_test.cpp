@@ -17,6 +17,7 @@
 // mean cell or 1/1024 of the core side, whichever is bigger.
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <numeric>
