@@ -28,8 +28,13 @@ void Finale::setDebug()
 
 void Finale::densityFill(const char* rules_filename, const odb::Rect& fill_area)
 {
-  DensityFill filler(db_, logger_, debug_);
-  filler.fill(rules_filename, fill_area);
+  try {
+    DensityFill filler(db_, logger_, debug_);
+    filler.fill(rules_filename, fill_area);
+  } catch (const std::invalid_argument& error) {
+    logger_->error(
+        utl::FIN, 41, "Invalid density_fill input: {}", error.what());
+  }
 }
 
 void Finale::lpFill(const LPFillOptions& options)

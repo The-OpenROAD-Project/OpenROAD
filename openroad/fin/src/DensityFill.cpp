@@ -218,13 +218,21 @@ void DensityFill::fill(const char* cfg_filename, const odb::Rect& fill_area)
   dbChip* chip = db_->getChip();
   dbBlock* block = chip->getBlock();
 
+  for (auto& [unused, config] : layers_) {
+    config.non_opc.pattern_origin = fill_area.ll();
+    validateFillShapes(config.non_opc);
+    if (config.has_opc) {
+      config.opc.pattern_origin = fill_area.ll();
+      validateFillShapes(config.opc);
+    }
+  }
+
   for (dbTechLayer* layer : tech->getLayers()) {
     auto it = layers_.find(layer);
     if (it == layers_.end()) {
       logger_->warn(FIN, 10, "Skipping layer {}.", layer->getConstName());
       continue;
     }
-    it->second.non_opc.pattern_origin = fill_area.ll();
     fillLayer(block, layer, fill_area);
   }
 }

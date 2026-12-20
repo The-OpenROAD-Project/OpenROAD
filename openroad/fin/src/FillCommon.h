@@ -25,6 +25,7 @@ struct FillShapesConfig
   bool stagger = false;
   odb::Point stagger_offset{0, 0};
   odb::Point pattern_origin{0, 0};
+  int manufacturing_grid = 1;
 };
 
 struct FillLayerConfig
@@ -42,6 +43,7 @@ using FillLayerConfigs = odb::PtrMap<odb::dbTechLayer, FillLayerConfig>;
 FillLayerConfigs loadFillRules(const char* filename,
                                odb::dbTech* tech,
                                utl::Logger* logger);
+void validateFillShapes(const FillShapesConfig& config);
 Polygon90 makeRect(int x_lo, int y_lo, int x_hi, int y_hi);
 Polygon90Set collectNonFillShapes(odb::dbBlock* block,
                                   odb::dbTechLayer* layer,

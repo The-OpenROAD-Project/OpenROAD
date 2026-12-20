@@ -203,6 +203,51 @@ int64_t ceilDivide(const int64_t value, const int64_t divisor)
   return -floorDivide(-value, divisor);
 }
 
+void validatePatternGrid(const int width,
+                         const int height,
+                         const int space_x,
+                         const int space_y,
+                         const FillShapesConfig& config)
+{
+  const int grid = config.manufacturing_grid;
+  if (width <= 0 || height <= 0 || space_x < 0 || space_y < 0 || grid <= 0) {
+    throw std::invalid_argument(
+        "Fill pattern requires positive sizes/grid and nonnegative spacing.");
+  }
+  if (width % grid != 0 || height % grid != 0) {
+    throw std::invalid_argument(
+        "Fill dimensions (" + std::to_string(width) + ", "
+        + std::to_string(height)
+        + " DBU) must be multiples of the manufacturing grid ("
+        + std::to_string(grid) + " DBU).");
+  }
+  if ((int64_t{width} + space_x) % grid != 0
+      || (int64_t{height} + space_y) % grid != 0) {
+    throw std::invalid_argument(
+        "Fill pitches must be multiples of the manufacturing grid ("
+        + std::to_string(grid) + " DBU).");
+  }
+  if (config.pattern_origin.x() % grid != 0
+      || config.pattern_origin.y() % grid != 0) {
+    throw std::invalid_argument(
+        "Fill pattern origin must lie on the manufacturing grid ("
+        + std::to_string(grid) + " DBU).");
+  }
+  if (config.stagger) {
+    const int x = config.stagger_offset.x();
+    const int y = config.stagger_offset.y();
+    if (x < 0 || y < 0 || (x == 0 && y == 0) || (x != 0 && y != 0)) {
+      throw std::invalid_argument(
+          "stagger ON requires a positive offset on exactly one axis.");
+    }
+    if (x % grid != 0 || y % grid != 0) {
+      throw std::invalid_argument(
+          "Active stagger_offset must be a multiple of the manufacturing grid ("
+          + std::to_string(grid) + " DBU).");
+    }
+  }
+}
+
 std::vector<Rectangle> staggerSites(const Rectangle& bounds,
                                     const int width,
                                     const int height,
@@ -239,6 +284,17 @@ std::vector<Rectangle> staggerSites(const Rectangle& bounds,
 
 }  // namespace
 
+void validateFillShapes(const FillShapesConfig& config)
+{
+  for (const auto& [width, height] : config.shapes) {
+    validatePatternGrid(width,
+                        height,
+                        config.space_to_fill,
+                        std::max(config.space_to_fill, config.space_line_end),
+                        config);
+  }
+}
+
 Polygon90Set makeFillPattern(const Rectangle& bounds,
                              const int width,
                              const int height,
@@ -246,25 +302,17 @@ Polygon90Set makeFillPattern(const Rectangle& bounds,
                              const int space_y,
                              const FillShapesConfig& config)
 {
-  if (width <= 0 || height <= 0 || space_x < 0 || space_y < 0) {
-    throw std::invalid_argument(
-        "Fill pattern requires positive sizes and nonnegative spacing.");
-  }
-  if (config.stagger && config.stagger_offset.x() != 0
-      && config.stagger_offset.y() != 0) {
-    throw std::invalid_argument(
-        "stagger_offset must select only one axis: [x, 0] or [0, y].");
-  }
+  validatePatternGrid(width, height, space_x, space_y, config);
   const int64_t pitch_x = int64_t{width} + space_x;
   const int64_t pitch_y = int64_t{height} + space_y;
   Polygon90Set result;
   if (!config.stagger) {
-    for (int64_t x = xl(bounds); x < xh(bounds); x += pitch_x) {
-      for (int64_t y = yl(bounds); y < yh(bounds); y += pitch_y) {
-        if (x + width <= std::numeric_limits<int>::max()
-            && y + height <= std::numeric_limits<int>::max()) {
-          result.insert(Rectangle(x, y, x + width, y + height));
-        }
+    const int grid = config.manufacturing_grid;
+    const int64_t first_x = ceilDivide(xl(bounds), grid) * grid;
+    const int64_t first_y = ceilDivide(yl(bounds), grid) * grid;
+    for (int64_t x = first_x; x + width <= xh(bounds); x += pitch_x) {
+      for (int64_t y = first_y; y + height <= yh(bounds); y += pitch_y) {
+        result.insert(Rectangle(x, y, x + width, y + height));
       }
     }
     return result;
@@ -279,17 +327,21 @@ Polygon90Set makeFillPattern(const Rectangle& bounds,
 namespace {
 int readDistance(const pt::ptree& tree, const char* key, const int dbu)
 {
-  const double value = tree.get<double>(key) * dbu;
-  if (!std::isfinite(value) || value < 0
+  const double raw = tree.get<double>(key) * dbu;
+  const double value = std::round(raw);
+  if (!std::isfinite(raw) || raw < 0 || !std::isfinite(value)
       || value > std::numeric_limits<int>::max()) {
     throw std::invalid_argument(std::string("Invalid fill rule: ") + key);
   }
   return static_cast<int>(value);
 }
 
-FillShapesConfig readShapes(const pt::ptree& tree, const int dbu)
+FillShapesConfig readShapes(const pt::ptree& tree,
+                            const int dbu,
+                            const int manufacturing_grid)
 {
   FillShapesConfig config;
+  config.manufacturing_grid = manufacturing_grid;
   config.space_to_fill = readDistance(tree, "space_to_fill", dbu);
   config.space_to_non_fill = readDistance(tree, "space_to_non_fill", dbu);
   if (tree.get_child_optional("space_line_end")) {
@@ -369,20 +421,24 @@ void readStagger(const pt::ptree& tree, const int dbu, FillShapesConfig& config)
   config.stagger_offset = odb::Point(values[0], values[1]);
 }
 
-FillLayerConfig readLayer(const pt::ptree& tree, const int dbu)
+FillLayerConfig readLayer(const pt::ptree& tree,
+                          const int dbu,
+                          const int manufacturing_grid)
 {
   FillLayerConfig config;
   config.space_to_outline = readDistance(tree, "space_to_outline", dbu);
   const auto& non_opc = tree.get_child("non-opc");
-  config.non_opc = readShapes(non_opc, dbu);
+  config.non_opc = readShapes(non_opc, dbu, manufacturing_grid);
   config.non_opc.space_line_end = 0;
   readStagger(non_opc, dbu, config.non_opc);
+  validateFillShapes(config.non_opc);
   config.num_masks = non_opc.get_child("datatype").size();
   const auto opc = tree.get_child_optional("opc");
   config.has_opc = opc.has_value();
   if (opc) {
-    config.opc = readShapes(*opc, dbu);
+    config.opc = readShapes(*opc, dbu, manufacturing_grid);
     config.opc_halo = readDistance(*opc, "halo", dbu);
+    validateFillShapes(config.opc);
   }
   return config;
 }
@@ -438,8 +494,9 @@ FillLayerConfigs loadFillRules(const char* filename,
     pt::read_json(filename, tree);
     FillLayerConfigs result;
     const int dbu = tech->getDbUnitsPerMicron();
+    const int grid = std::max(tech->getManufacturingGrid(), 1);
     for (const auto& [unused, layer] : tree.get_child("layers")) {
-      const FillLayerConfig config = readLayer(layer, dbu);
+      const FillLayerConfig config = readLayer(layer, dbu, grid);
       const auto names = layer.get_child_optional("names");
       if (names) {
         for (const auto& [unused_name, name] : *names) {

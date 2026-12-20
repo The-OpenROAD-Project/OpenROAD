@@ -248,6 +248,13 @@ The opc section is optional depending on your process. The staggered option for 
 
 The width/height lists are effectively parallel arrays of shapes to try in left to right order (generally larger to smaller).
 
+Rule distances are rounded to the nearest database unit (DBU). The resulting
+widths, heights, fill pitches, fill-area origins, and active stagger offsets
+must align with the technology manufacturing grid. If no grid is specified,
+one DBU is used. Candidate origins derived from obstacle boundaries are rounded
+inward to the grid so that fill stays within the available area.
+
+
 The layer grouping is for convenience. For example in some technologies many layers have similar rules so it is convenient to have a Mx, Cx group.
 
 The configuration format originated in KLayout; `stagger` and `stagger_offset`
@@ -261,7 +268,7 @@ as the default. Specify `stagger_offset` as two finite, nonnegative distances
 **in microns**. Use only positive offsets on
 the active axis and zero on the other: `[x, 0]` for X stagger or `[0, y]` for
 Y stagger, where `x > 0` and `y > 0`. `"ON"` requires `stagger_offset` with
-an active offset of at least one DBU after rounding. `[0, 0]` is allowed only
+an active offset of at least one manufacturing grid unit after rounding. `[0, 0]` is allowed only
 when `stagger` is `"OFF"`.
 Nonzero offsets on both axes are rejected even when `stagger` is `"OFF"`.
 Staggering is supported only in the `non-opc` section; it is not supported

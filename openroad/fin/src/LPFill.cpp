@@ -582,6 +582,7 @@ void LPFill::fill(const LPFillOptions& options)
       if (it != layers.end()) {
         auto config = it->second;
         config.non_opc.pattern_origin = area.ll();
+        validateFillShapes(config.non_opc);
         fillLayer(block, layer, grid, config, options, created);
       }
     }

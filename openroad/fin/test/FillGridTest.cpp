@@ -33,6 +33,116 @@ void expectErrorId(Function&& function, const char* expected)
   }
 }
 
+std::string writeGridRules(const char* width = "1.005",
+                           const char* spacing = "0.3",
+                           const char* offset = "[0.205,0]",
+                           const char* mode = "ON")
+{
+  const auto path = ::testing::TempDir() + "fin_manufacturing_grid_rules.json";
+  std::ofstream output(path);
+  output
+      << R"({"layers":{"M2":{"name":"M2","space_to_outline":0,)"
+         R"("non-opc":{"datatype":0,"space_to_non_fill":0.101,"height":[0.505],"width":[)"
+      << width << R"(],"space_to_fill":)" << spacing << R"(,"stagger":")"
+      << mode << R"(","stagger_offset":)" << offset << "}}}}";
+  return path;
+}
+
+void expectGridRectangles(const std::vector<Rectangle>& rectangles,
+                          const odb::Rect& bounds,
+                          const int width,
+                          const int height,
+                          const int spacing,
+                          const int grid)
+{
+  ASSERT_FALSE(rectangles.empty());
+  for (const auto& rectangle : rectangles) {
+    EXPECT_EQ(xh(rectangle) - xl(rectangle), width);
+    EXPECT_EQ(yh(rectangle) - yl(rectangle), height);
+    EXPECT_TRUE(bounds.contains(
+        odb::Rect(xl(rectangle), yl(rectangle), xh(rectangle), yh(rectangle))));
+    for (const int coordinate :
+         {xl(rectangle), yl(rectangle), xh(rectangle), yh(rectangle)}) {
+      EXPECT_EQ(coordinate % grid, 0);
+    }
+  }
+  for (size_t i = 0; i < rectangles.size(); ++i) {
+    for (size_t j = i + 1; j < rectangles.size(); ++j) {
+      const auto& a = rectangles[i];
+      const auto& b = rectangles[j];
+      const int dx = std::max(xl(a) - xh(b), xl(b) - xh(a));
+      const int dy = std::max(yl(a) - yh(b), yl(b) - yh(a));
+      EXPECT_TRUE(dx >= spacing || dy >= spacing);
+    }
+  }
+}
+
+TEST(FillPatternGridTest, StaggeredRectanglesFollowBothAxesOnGrid)
+{
+  const odb::Rect bounds(-100, -100, 4000, 4000);
+  for (const bool stagger_x : {true, false}) {
+    SCOPED_TRACE(stagger_x);
+    FillShapesConfig config;
+    config.manufacturing_grid = 5;
+    config.pattern_origin = odb::Point(-10, -15);
+    config.stagger = true;
+    config.stagger_offset = stagger_x ? odb::Point(205, 0) : odb::Point(0, 205);
+    std::vector<Rectangle> rectangles;
+    makeFillPattern(
+        Rectangle(-100, -100, 4000, 4000), 1005, 505, 300, 300, config)
+        .get_rectangles(rectangles);
+    expectGridRectangles(rectangles, bounds, 1005, 505, 300, 5);
+    const Rectangle origin(-10, -15, 995, 490);
+    EXPECT_NE(std::find(rectangles.begin(), rectangles.end(), origin),
+              rectangles.end());
+    const Rectangle shifted = stagger_x ? Rectangle(195, 790, 1200, 1295)
+                                        : Rectangle(1295, 190, 2300, 695);
+    EXPECT_NE(std::find(rectangles.begin(), rectangles.end(), shifted),
+              rectangles.end());
+  }
+}
+
+TEST(FillPatternGridTest, AlignsUnstaggeredCandidatesInsideOffGridBounds)
+{
+  FillShapesConfig config;
+  config.manufacturing_grid = 5;
+  std::vector<Rectangle> rectangles;
+  makeFillPattern(
+      Rectangle(-123, -117, 4003, 3002), 1005, 505, 300, 300, config)
+      .get_rectangles(rectangles);
+  expectGridRectangles(
+      rectangles, odb::Rect(-123, -117, 4003, 3002), 1005, 505, 300, 5);
+  EXPECT_NE(std::find(rectangles.begin(),
+                      rectangles.end(),
+                      Rectangle(-120, -115, 885, 390)),
+            rectangles.end());
+}
+
+TEST(FillPatternGridTest, RejectsOffGridPatternInputs)
+{
+  FillShapesConfig config;
+  config.manufacturing_grid = 5;
+  const Rectangle bounds(0, 0, 4000, 4000);
+  EXPECT_THROW(makeFillPattern(bounds, 1004, 505, 300, 300, config),
+               std::invalid_argument);
+  EXPECT_THROW(makeFillPattern(bounds, 1005, 505, 301, 300, config),
+               std::invalid_argument);
+  EXPECT_THROW(makeFillPattern(bounds, 1005, 505, 300, 301, config),
+               std::invalid_argument);
+  for (const odb::Point origin : {odb::Point(1, 0), odb::Point(0, -1)}) {
+    config.pattern_origin = origin;
+    EXPECT_THROW(makeFillPattern(bounds, 1005, 505, 300, 300, config),
+                 std::invalid_argument);
+  }
+  config.pattern_origin = odb::Point(0, 0);
+  config.stagger = true;
+  for (const odb::Point offset : {odb::Point(1, 0), odb::Point(0, 1)}) {
+    config.stagger_offset = offset;
+    EXPECT_THROW(makeFillPattern(bounds, 1005, 505, 300, 300, config),
+                 std::invalid_argument);
+  }
+}
+
 TEST(FillLPBoundsTest, RelaxesWindowMinimumToTileDensityUpperBounds)
 {
   const FillLPProblem problem{
@@ -835,6 +945,119 @@ TEST_F(DiscreteDensityCheckTest, PublicCommandsReportNumberedInputErrors)
   EXPECT_EQ(block_->getFills().size(), 2);
 }
 
+TEST_F(DiscreteDensityCheckTest, FillRulesRoundDimensionsAndValidateGrid)
+{
+  auto path = writeGridRules();
+  auto config = loadFillRules(path.c_str(), db_->getTech(), &logger_)
+                    .at(layer_)
+                    .non_opc;
+  ASSERT_EQ(config.shapes.size(), 1);
+  EXPECT_EQ(config.shapes[0], std::make_pair(1005, 505));
+  EXPECT_EQ(config.manufacturing_grid, 5);
+  EXPECT_EQ(config.stagger_offset, odb::Point(205, 0));
+
+  for (const auto& invalid :
+       {std::vector<const char*>{"1.004", "0.3", "[0.205,0]"},
+        std::vector<const char*>{"1.005", "0.301", "[0.205,0]"},
+        std::vector<const char*>{"1.005", "0.3", "[0.001,0]"},
+        std::vector<const char*>{"1.005", "0.3", "[0,0.001]"}}) {
+    path = writeGridRules(invalid[0], invalid[1], invalid[2]);
+    expectErrorId(
+        [&] { loadFillRules(path.c_str(), db_->getTech(), &logger_); },
+        "FIN-0039");
+  }
+  path = writeGridRules("1.005", "0.3", "[0.001,0]", "OFF");
+  EXPECT_NO_THROW(loadFillRules(path.c_str(), db_->getTech(), &logger_));
+  db_->getTech()->setManufacturingGrid(0);
+  path = writeGridRules("1.004", "0.301", "[0.001,0]");
+  config = loadFillRules(path.c_str(), db_->getTech(), &logger_)
+               .at(layer_)
+               .non_opc;
+  EXPECT_EQ(config.manufacturing_grid, 1);
+  EXPECT_EQ(config.shapes[0].first, 1004);
+  EXPECT_EQ(config.stagger_offset, odb::Point(1, 0));
+  std::filesystem::remove(path);
+}
+
+TEST_F(DiscreteDensityCheckTest,
+       BothStaggerAxesProduceOnGridFillForBothCommands)
+{
+  layer_->setDirection(odb::dbTechLayerDir::HORIZONTAL);
+  auto* net = odb::dbNet::create(block_, "off_grid_pin_net");
+  auto* term = odb::dbBTerm::create(net, "off_grid_pin");
+  auto* pin = odb::dbBPin::create(term);
+  odb::dbBox::create(pin, layer_, 46001, 47002, 48004, 49003);
+  std::vector<odb::dbFill*> original;
+  for (auto* fill : block_->getFills()) {
+    original.push_back(fill);
+  }
+  const odb::Rect area(40000, 40000, 60000, 60000);
+  for (const auto* offset : {"[0.205,0]", "[0,0.205]"}) {
+    const auto path = writeGridRules("1.005", "0.3", offset);
+    for (const bool use_lp : {false, true}) {
+      SCOPED_TRACE(std::string(offset) + (use_lp ? " LP" : " density"));
+      Finale finale(db_.get(), &logger_);
+      if (use_lp) {
+        LPFillOptions options;
+        options.rules_file = path;
+        options.area = {40, 40, 60, 60};
+        options.window_size = 10;
+        options.resolution = 2;
+        options.min_density = 0.2;
+        options.max_density = 0.7;
+        options.num_threads = 2;
+        finale.lpFill(options);
+      } else {
+        finale.densityFill(path.c_str(), area);
+      }
+      std::vector<odb::dbFill*> added;
+      std::vector<Rectangle> rectangles;
+      Polygon90Set metal;
+      for (auto* fill : block_->getFills()) {
+        if (std::find(original.begin(), original.end(), fill)
+            != original.end()) {
+          continue;
+        }
+        odb::Rect bounds;
+        fill->getRect(bounds);
+        added.push_back(fill);
+        rectangles.emplace_back(
+            bounds.xMin(), bounds.yMin(), bounds.xMax(), bounds.yMax());
+        metal.insert(rectangles.back());
+      }
+      expectGridRectangles(rectangles, area, 1005, 505, 300, 5);
+      Polygon90Set keepout;
+      keepout.insert(Rectangle(45900, 46901, 48105, 49104));
+      const Polygon90Set overlap = metal & keepout;
+      EXPECT_DOUBLE_EQ(boost::polygon::area(overlap), 0);
+      for (auto* fill : added) {
+        odb::dbFill::destroy(fill);
+      }
+    }
+    std::filesystem::remove(path);
+  }
+}
+
+TEST_F(DiscreteDensityCheckTest, RejectsOffGridOriginsBeforeInsertion)
+{
+  const auto path = writeGridRules();
+  Finale finale(db_.get(), &logger_);
+  expectErrorId(
+      [&] {
+        finale.densityFill(path.c_str(), odb::Rect(40001, 40000, 60000, 60000));
+      },
+      "FIN-0041");
+  EXPECT_EQ(block_->getFills().size(), 2);
+  LPFillOptions options;
+  options.rules_file = path;
+  options.area = {40.001, 40, 60, 60};
+  options.window_size = 10;
+  options.resolution = 2;
+  expectErrorId([&] { finale.lpFill(options); }, "FIN-0036");
+  EXPECT_EQ(block_->getFills().size(), 2);
+  std::filesystem::remove(path);
+}
+
 TEST_F(DiscreteDensityCheckTest, FillRulesValidateStaggerOffsets)
 {
   const auto path = ::testing::TempDir() + "fin_stagger_rules.json";
@@ -856,13 +1079,14 @@ TEST_F(DiscreteDensityCheckTest, FillRulesValidateStaggerOffsets)
           "FIN-0039");
     }
     for (const auto* offset :
-         {"[0.5,0]", "[0,0.5]", "[0.001,0]", "[0,0.001]"}) {
+         {"[0.5,0]", "[0,0.5]", "[0.005,0]", "[0,0.005]"}) {
       SCOPED_TRACE(std::string(mode) + " " + offset);
       write_rules(mode, offset);
       EXPECT_NO_THROW(loadFillRules(path.c_str(), db_->getTech(), &logger_));
     }
   }
-  for (const auto* offset : {"[0,0]", "[0.0001,0]", "[0,0.0001]"}) {
+  for (const auto* offset :
+       {"[0,0]", "[0.0001,0]", "[0,0.0001]", "[0.001,0]", "[0,0.001]"}) {
     write_rules("ON", offset);
     expectErrorId(
         [&] { loadFillRules(path.c_str(), db_->getTech(), &logger_); },
