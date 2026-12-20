@@ -1,4 +1,4 @@
-onlyBuiltDependencies: []
+allowBuilds: {}
 overrides:
   netlistsvg>@types/clone: '-'
   netlistsvg>@types/json5: '-'

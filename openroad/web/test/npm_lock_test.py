@@ -23,6 +23,14 @@ def _fix_cmd(project_dir):
     )
 
 
+def _load_pnpm_lock(path):
+    # pnpm 12 prepends a separate YAML document for packageManagerDependencies
+    # before the project lockfile document.
+    with open(path, encoding="utf-8") as f:
+        docs = [doc for doc in yaml.safe_load_all(f) if doc]
+    return docs
+
+
 def _split_pkg_spec(spec):
     # Split "pkg@ver" or "@scope/pkg@ver" into (name, version_prefix).
     idx = spec.rfind("@")
@@ -92,14 +100,13 @@ class LockMatchesManifest(unittest.TestCase):
                 os.path.join(project_dir, "pnpm-workspace.yaml"), encoding="utf-8"
             ) as f:
                 workspace = yaml.safe_load(f) or {}
-            with open(
-                os.path.join(project_dir, "pnpm-lock.yaml"), encoding="utf-8"
-            ) as f:
-                lock = yaml.safe_load(f)
-            self.projects[project_dir] = (manifest, workspace, lock)
+            docs = _load_pnpm_lock(os.path.join(project_dir, "pnpm-lock.yaml"))
+            lock = docs[-1]
+            pm_doc = docs[0] if len(docs) > 1 else None
+            self.projects[project_dir] = (manifest, workspace, lock, pm_doc)
 
     def test_no_pnpm_section_in_package_json(self):
-        for project_dir, (manifest, _, _) in self.projects.items():
+        for project_dir, (manifest, _, _, _) in self.projects.items():
             with self.subTest(project=project_dir):
                 self.assertNotIn(
                     "pnpm",
@@ -111,7 +118,7 @@ class LockMatchesManifest(unittest.TestCase):
     def test_package_manager_consistent(self):
         managers = {
             project_dir: manifest.get("packageManager")
-            for project_dir, (manifest, _, _) in self.projects.items()
+            for project_dir, (manifest, _, _, _) in self.projects.items()
         }
         for project_dir, manager in managers.items():
             with self.subTest(project=project_dir):
@@ -124,9 +131,25 @@ class LockMatchesManifest(unittest.TestCase):
             1,
             f"keep packageManager identical across web packages: {managers}",
         )
+        for project_dir, (manifest, _, _, pm_doc) in self.projects.items():
+            if pm_doc is None:
+                continue
+            with self.subTest(project=project_dir):
+                want_ver = manifest["packageManager"].split("@", 1)[1].split("+", 1)[0]
+                pm_deps = (
+                    pm_doc.get("importers", {})
+                    .get(".", {})
+                    .get("packageManagerDependencies", {})
+                )
+                locked_ver = (pm_deps.get("pnpm") or {}).get("version")
+                self.assertEqual(
+                    locked_ver,
+                    want_ver,
+                    f"regenerate the lock: {_fix_cmd(project_dir)}",
+                )
 
     def test_specifiers(self):
-        for project_dir, (manifest, _, lock) in self.projects.items():
+        for project_dir, (manifest, _, lock, _) in self.projects.items():
             with self.subTest(project=project_dir):
                 wanted = {
                     **manifest.get("dependencies", {}),
@@ -143,7 +166,7 @@ class LockMatchesManifest(unittest.TestCase):
                 )
 
     def test_overrides(self):
-        for project_dir, (_, workspace, lock) in self.projects.items():
+        for project_dir, (_, workspace, lock, _) in self.projects.items():
             with self.subTest(project=project_dir):
                 wanted = workspace.get("overrides") or {}
                 locked = lock.get("overrides") or {}
@@ -152,7 +175,7 @@ class LockMatchesManifest(unittest.TestCase):
                 )
 
     def test_package_extensions(self):
-        for project_dir, (_, workspace, lock) in self.projects.items():
+        for project_dir, (_, workspace, lock, _) in self.projects.items():
             with self.subTest(project=project_dir):
                 _check_package_extensions(self, project_dir, workspace, lock)
 
