@@ -1,5 +1,11 @@
 name: Release Packages
 on:
+  pull_request:
+    branches:
+      - master
+    paths:
+      - .github/workflows/github-actions-release-packages.yml
+      - packaging/release/**
   workflow_call:
     inputs:
       tag:
@@ -28,8 +34,8 @@ on:
         type: boolean
         default: false
 concurrency:
-  group: release-packages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('release-packages-pr-{0}', github.event.pull_request.number) || 'release-packages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -38,6 +44,7 @@ jobs:
     if: >-
       github.repository == 'The-OpenROAD-Project/OpenROAD'
       || github.event_name == 'workflow_dispatch'
+      || github.event_name == 'pull_request'
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && 'self-hosted-ubuntu-26.04' || 'ubuntu-26.04' }}
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -51,9 +58,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: >-
-            ${{ github.event_name == 'workflow_call' && inputs.tag != ''
-                && inputs.tag
-                || (github.event_name == 'workflow_dispatch' && inputs.ref || 'master')
+            ${{ (github.event_name == 'workflow_call' && inputs.tag != '' && inputs.tag)
+                || (github.event_name == 'workflow_dispatch' && inputs.ref != '' &&
+            inputs.ref)
+                || (github.event_name == 'schedule' && 'master')
+                || github.ref
             }}
           fetch-depth: 0
           submodules: recursive
@@ -75,6 +84,9 @@ jobs:
           elif [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
             IS_PRERELEASE="${INPUT_PRERELEASE:-true}"
             DRY_RUN="${INPUT_DRY_RUN:-false}"
+          elif [[ "${EVENT_NAME}" == "pull_request" ]]; then
+            IS_PRERELEASE="true"
+            DRY_RUN="true"
           else
             IS_PRERELEASE="true"
             DRY_RUN="false"
@@ -181,6 +193,9 @@ jobs:
               -v "$PWD/dist:/dist:ro" \
               -v "$PWD/packaging/release:/pkg:ro" \
               "${image}" sh /pkg/smoke.sh deb cli
+            if [[ "${image}" != "ubuntu:24.04" ]]; then
+              docker rmi "${image}" >/dev/null 2>&1 || true
+            fi
             echo "::endgroup::"
           done
       - name: Smoke-test .rpm CLI packages
@@ -196,15 +211,18 @@ jobs:
               -v "$PWD/dist:/dist:ro" \
               -v "$PWD/packaging/release:/pkg:ro" \
               "${image}" sh /pkg/smoke.sh rpm cli
+            docker rmi "${image}" >/dev/null 2>&1 || true
             echo "::endgroup::"
           done
       - name: Smoke-test .deb headless GUI on Ubuntu 24.04
         if: steps.version.outputs.skip != 'true'
-        run: >-
-          docker run --rm
-          -v "$PWD/dist:/dist:ro"
-          -v "$PWD/packaging/release:/pkg:ro"
-          ubuntu:24.04 sh /pkg/smoke.sh deb gui
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD/dist:/dist:ro" \
+            -v "$PWD/packaging/release:/pkg:ro" \
+            ubuntu:24.04 sh /pkg/smoke.sh deb gui
+          docker rmi ubuntu:24.04 >/dev/null 2>&1 || true
       - name: Upload release artifacts
         if: steps.version.outputs.skip != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -218,6 +236,7 @@ jobs:
     needs: build
     if: >-
       github.repository == 'The-OpenROAD-Project/OpenROAD'
+      && github.event_name != 'pull_request'
       && needs.build.outputs.should_publish == 'true'
     runs-on: ubuntu-26.04
     permissions:
