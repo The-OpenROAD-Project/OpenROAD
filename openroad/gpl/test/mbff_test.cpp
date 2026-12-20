@@ -1061,5 +1061,135 @@ TEST_P(ClockPowerWeightTest, SetsTheTraySize)
   }
 }
 
+// Three tight groups of `per_group` flops around far-apart corners, with
+// repeated coordinates inside each group.  Flop idx / per_group is the group.
+std::vector<Flop> threeGroups(const int per_group)
+{
+  const Point corners[] = {{0.0f, 0.0f}, {1000.0f, 0.0f}, {0.0f, 1000.0f}};
+  std::vector<Flop> flops;
+  for (int g = 0; g < 3; ++g) {
+    for (int i = 0; i < per_group; ++i) {
+      const Point pt{.x = corners[g].x + static_cast<float>((i * 7) % 5),
+                     .y = corners[g].y + static_cast<float>((i * 3) % 4)};
+      flops.push_back(
+          Flop{.pt = pt, .idx = static_cast<int>(flops.size()), .prob = 0.0f});
+    }
+  }
+  return flops;
+}
+
+// The groups of the flops in each cluster, which must all be one group.
+std::set<int> clusterGroups(const std::vector<std::vector<Flop>>& clusters,
+                            const int per_group)
+{
+  std::set<int> groups;
+  for (const std::vector<Flop>& cluster : clusters) {
+    std::set<int> in_cluster;
+    for (const Flop& flop : cluster) {
+      in_cluster.insert(flop.idx / per_group);
+    }
+    EXPECT_EQ(in_cluster.size(), 1);
+    EXPECT_EQ(cluster.size(), per_group);
+    groups.insert(in_cluster.begin(), in_cluster.end());
+  }
+  return groups;
+}
+
+// GetKSilh's prefix-sum silhouette matches the definition summed directly:
+// for each flop in a cluster of two or more, a is its mean distance to the
+// other flops in its cluster and b its distance to the nearest other center,
+// and it scores (b - a) / max(a, b); a lone flop scores -1.  The score is the
+// mean over all flops.
+TEST_F(MBFFTestFixture, KSilhouetteMatchesDefinition)
+{
+  std::mt19937 rng(7);  // NOLINT(bugprone-random-generator-seed)
+  std::uniform_int_distribution<int> coord(0, 9);
+  std::vector<std::vector<Flop>> clusters(4);
+  const std::vector<Point> centers
+      = {{5.0f, 5.0f}, {20.0f, 6.0f}, {6.0f, 25.0f}, {30.0f, 30.0f}};
+  const int sizes[] = {7, 9, 6, 1};
+  int idx = 0;
+  for (int c = 0; c < 4; ++c) {
+    for (int i = 0; i < sizes[c]; ++i) {
+      // Coordinates repeat within a cluster: 0 to 9 around its center, and
+      // stay positive, as placement coordinates are.
+      const Point pt{.x = centers[c].x - 4.5f + coord(rng),
+                     .y = centers[c].y - 4.5f + coord(rng)};
+      clusters[c].push_back(Flop{.pt = pt, .idx = idx++, .prob = 0.0f});
+    }
+  }
+
+  const auto dist = [](const Point& a, const Point& b) {
+    return std::abs(a.x - b.x) + std::abs(a.y - b.y);
+  };
+  double total = 0;
+  int count = 0;
+  for (std::size_t c = 0; c < clusters.size(); ++c) {
+    const std::vector<Flop>& cluster = clusters[c];
+    count += cluster.size();
+    if (cluster.size() < 2) {
+      total -= 1;
+      continue;
+    }
+    for (const Flop& flop : cluster) {
+      double a = 0;
+      for (const Flop& other : cluster) {
+        a += dist(flop.pt, other.pt);
+      }
+      a /= cluster.size() - 1;
+      double b = std::numeric_limits<double>::max();
+      for (std::size_t k = 0; k < centers.size(); ++k) {
+        if (k != c) {
+          b = std::min<double>(b, dist(flop.pt, centers[k]));
+        }
+      }
+      total += (b - a) / std::max(a, b);
+    }
+  }
+
+  EXPECT_NEAR(MBFFTestPeer::GetKSilh(mbff_.get(), clusters, centers),
+              total / count,
+              1e-5);
+}
+
+// Three far-apart groups split into one cluster each, centered on the
+// group's mean.
+TEST_F(MBFFTestFixture, KMeansSeparatesFarApartGroups)
+{
+  constexpr int kPerGroup = 6;
+  const std::vector<Flop> flops = threeGroups(kPerGroup);
+  const std::vector<int> rand_nums = {5, 123456789, 987654321, 42, 31337};
+  std::vector<std::vector<Flop>> clusters;
+  MBFFTestPeer::KMeans(mbff_.get(), flops, /*knn=*/3, clusters, rand_nums);
+
+  ASSERT_EQ(clusters.size(), 3);
+  for (std::vector<Flop>& cluster : clusters) {
+    const Point center = cluster.back().pt;
+    cluster.pop_back();
+    float sum_x = 0;
+    float sum_y = 0;
+    for (const Flop& flop : cluster) {
+      sum_x += flop.pt.x;
+      sum_y += flop.pt.y;
+    }
+    EXPECT_FLOAT_EQ(center.x, sum_x / cluster.size());
+    EXPECT_FLOAT_EQ(center.y, sum_y / cluster.size());
+  }
+  EXPECT_EQ(clusterGroups(clusters, kPerGroup), (std::set<int>{0, 1, 2}));
+}
+
+// Decomposing three far-apart groups of 8 into sets of at most 8 flops gives
+// back the groups: the silhouette picks 3 clusters, and no two fit together.
+TEST_F(MBFFTestFixture, KMeansDecompSplitsFarApartGroups)
+{
+  constexpr int kPerGroup = 8;
+  std::vector<std::vector<Flop>> pointsets;
+  MBFFTestPeer::KMeansDecomp(
+      mbff_.get(), threeGroups(kPerGroup), /*max_sz=*/kPerGroup, pointsets);
+
+  ASSERT_EQ(pointsets.size(), 3);
+  EXPECT_EQ(clusterGroups(pointsets, kPerGroup), (std::set<int>{0, 1, 2}));
+}
+
 }  // namespace
 }  // namespace gpl
