@@ -367,6 +367,7 @@ cc_test(
     srcs = ["placer_base_test.cpp"],
     env = GPU_ENV_OFF,
     deps = [
+        ":gpl_design_builder",
         "//openroad/gpl:gpl_impl",
         "//openroad/odb/src/db",
         "//openroad/tst:db_fixture",
