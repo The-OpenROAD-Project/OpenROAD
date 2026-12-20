@@ -1,46 +1,44 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, The OpenROAD Authors
-"""Bump Bazel Python requirement pins past a cooldown and recompile lockfiles.
+"""Update Bazel Python requirement pins past a cooldown and recompile lockfiles.
 
-Dependabot treats bazel/requirements_lock_3_13.txt as a flat requirements file
-because its filename and Bazel compile header differ from requirements.in, so
-it upgrades constrained transitive pins directly and breaks Bazel tests.
-
-This script replaces Dependabot for /bazel:
-1. Scans pinned packages in bazel/requirements.in and bazel/requirements_black.in
-   against PyPI JSON metadata, keeping only stable releases uploaded at least
-   --cooldown-days ago and skipping pins annotated with `# deps-bump: hold`.
-2. By default, applies routine caret-compatible upgrades (same major for >=1.0,
-   same minor for 0.x) and reports newer major releases for manual review.
-3. Recompiles //bazel:requirements.update and //bazel:requirements_black.update
-   with pip's `--uploaded-prior-to` cutoff so transitive pins obey the same
-   cooldown, then runs `bazelisk mod deps --lockfile_mode=update`.
+Workflow for each requirements pair (`bazel/requirements.in` and
+`bazel/requirements_black.in`):
+1. Temporarily loosen unheld `name==version` pins to caret ranges (or `>=` with
+   `--allow-major`), leaving pins annotated with `# deps-bump: hold` pinned.
+2. Run `//bazel:requirements*.update -- --upgrade --pip-args=--uploaded-prior-to=<cutoff>`
+   so pip's backtracking resolver selects the newest compatible direct and
+   transitive versions past the cooldown.
+3. Write the resolved direct versions back as exact `==` pins.
+4. Run `//bazel:requirements*.update` once more without `--upgrade` or
+   `--uploaded-prior-to` so every locked version gets its complete hash set for
+   `//bazel:requirements*.test`.
+5. Run `bazel mod deps --lockfile_mode=update`.
 """
 
 from __future__ import annotations
 
 import argparse
+from collections.abc import Sequence
 from dataclasses import dataclass
 import datetime as dt
-import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
-import urllib.request
 
 DEFAULT_COOLDOWN_DAYS = 7
-PYPI_JSON_URL = "https://pypi.org/pypi/{name}/json"
 
 PIN_RE = re.compile(
     r"^(?P<prefix>\s*)(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)==(?P<version>[^\s#\\]+)(?P<suffix>.*)$"
 )
 HOLD_RE = re.compile(
-    r"#\s*deps-bump:\s*hold(?:\s*\((?P<reason>[^)]*)\)|\s*:\s*(?P<reason2>.+))?\s*$"
+    r"#\s*deps-bump:\s*hold(?:\s*(?:\((?P<paren>[^)]*)\)|:?\s*(?P<rest>.*)))?$"
 )
-STABLE_VERSION_RE = re.compile(r"^\d+(?:\.\d+)*$")
+SIMPLE_VERSION_RE = re.compile(r"^\d+(?:\.\d+)*$")
 
 REQUIREMENT_PAIRS = (
     (
@@ -55,6 +53,14 @@ REQUIREMENT_PAIRS = (
     ),
 )
 
+MANAGED_FILES = (
+    "bazel/requirements.in",
+    "bazel/requirements_lock_3_13.txt",
+    "bazel/requirements_black.in",
+    "bazel/requirements_black_lock_3_13.txt",
+    "MODULE.bazel.lock",
+)
+
 
 @dataclass(frozen=True)
 class Pin:
@@ -63,14 +69,6 @@ class Pin:
     version: str
     held: bool = False
     hold_reason: str = ""
-
-
-@dataclass(frozen=True)
-class BumpPlan:
-    bumped: list[tuple[str, str, str]]
-    held: list[tuple[str, str, str]]
-    skipped_majors: list[tuple[str, str, str]]
-    skipped_conflicts: list[tuple[str, str, str]] = ()
 
 
 @dataclass(frozen=True)
@@ -84,100 +82,20 @@ class LockDiff:
         return not (self.added or self.updated or self.removed)
 
 
-def parse_version(text: str) -> tuple[int, ...] | None:
-    """Return a comparable integer tuple for stable PEP 440 final versions."""
-    if not STABLE_VERSION_RE.fullmatch(text):
-        return None
-    return tuple(int(part) for part in text.split("."))
+@dataclass(frozen=True)
+class CommandResult:
+    returncode: int
+    output: str = ""
 
 
-def _pad_version(ver: tuple[int, ...], width: int) -> tuple[int, ...]:
-    return ver + (0,) * (width - len(ver))
+def normalize_name(name: str) -> str:
+    """PEP 503 package name normalization."""
+    return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def _compare_versions(a: tuple[int, ...], b: tuple[int, ...]) -> int:
-    width = max(len(a), len(b))
-    pa = _pad_version(a, width)
-    pb = _pad_version(b, width)
-    return (pa > pb) - (pa < pb)
-
-
-def is_routine_upgrade(current: tuple[int, ...], candidate: tuple[int, ...]) -> bool:
-    """Caret semantics: same major for >=1.0, same minor for 0.x."""
-    if _compare_versions(candidate, current) <= 0:
-        return False
-    cur = _pad_version(current, 2)
-    cand = _pad_version(candidate, 2)
-    if cur[0] == 0:
-        return cand[0] == 0 and cand[1] == cur[1]
-    return cand[0] == cur[0]
-
-
-def _parse_iso_utc(raw: str) -> dt.datetime | None:
-    if not raw:
-        return None
-    text = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
-    try:
-        parsed = dt.datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=dt.timezone.utc)
-    return parsed.astimezone(dt.timezone.utc)
-
-
-def release_upload_time(files: list[dict]) -> dt.datetime | None:
-    """Return earliest non-yanked upload timestamp for a PyPI release."""
-    timestamps: list[dt.datetime] = []
-    for entry in files:
-        if entry.get("yanked"):
-            continue
-        raw = entry.get("upload_time_iso_8601") or ""
-        ts = _parse_iso_utc(raw)
-        if ts is not None:
-            timestamps.append(ts)
-    return min(timestamps) if timestamps else None
-
-
-def select_upgrade(
-    current_version: str,
-    releases: dict[str, list[dict]],
-    cutoff: dt.datetime,
-    *,
-    allow_major: bool = False,
-) -> tuple[str | None, str | None]:
-    """Select the newest eligible version past cutoff.
-
-    Returns (selected_version, skipped_major_version).
-    """
-    current_tuple = parse_version(current_version)
-    if current_tuple is None:
-        return None, None
-
-    eligible: list[tuple[tuple[int, ...], str]] = []
-    for ver_str, files in releases.items():
-        ver_tuple = parse_version(ver_str)
-        if ver_tuple is None or _compare_versions(ver_tuple, current_tuple) <= 0:
-            continue
-        uploaded = release_upload_time(files)
-        if uploaded is None or uploaded > cutoff:
-            continue
-        eligible.append((ver_tuple, ver_str))
-
-    if not eligible:
-        return None, None
-
-    eligible.sort(key=lambda item: _pad_version(item[0], 4))
-    if allow_major:
-        return eligible[-1][1], None
-
-    routine = [item for item in eligible if is_routine_upgrade(current_tuple, item[0])]
-    major = [
-        item for item in eligible if not is_routine_upgrade(current_tuple, item[0])
-    ]
-    selected = routine[-1][1] if routine else None
-    skipped_major = major[-1][1] if major else None
-    return selected, skipped_major
+def _extract_hold_reason(match: re.Match[str]) -> str:
+    reason = (match.group("paren") or match.group("rest") or "").strip()
+    return reason or "held"
 
 
 def parse_requirements_in(text: str) -> list[Pin]:
@@ -192,10 +110,7 @@ def parse_requirements_in(text: str) -> list[Pin]:
         if stripped.startswith("#"):
             hold_match = HOLD_RE.search(stripped)
             if hold_match:
-                reason = (
-                    hold_match.group("reason") or hold_match.group("reason2") or ""
-                ).strip()
-                pending_hold = reason or "held"
+                pending_hold = _extract_hold_reason(hold_match)
             continue
         pin_match = PIN_RE.match(line)
         if not pin_match:
@@ -203,11 +118,9 @@ def parse_requirements_in(text: str) -> list[Pin]:
             continue
         inline_hold = HOLD_RE.search(pin_match.group("suffix"))
         held = pending_hold is not None or inline_hold is not None
-        reason = pending_hold or ""
-        if inline_hold and not reason:
-            reason = (
-                inline_hold.group("reason") or inline_hold.group("reason2") or "held"
-            ).strip()
+        reason = pending_hold or (
+            _extract_hold_reason(inline_hold) if inline_hold else ""
+        )
         pins.append(
             Pin(
                 line_index=idx,
@@ -221,64 +134,88 @@ def parse_requirements_in(text: str) -> list[Pin]:
     return pins
 
 
-def fetch_pypi_releases(name: str) -> dict[str, list[dict]]:
-    url = PYPI_JSON_URL.format(name=name)
-    req = urllib.request.Request(
-        url, headers={"User-Agent": "openroad-bazel-python-deps-bump"}
-    )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
-    return payload.get("releases", {})
+def caret_specifier(version: str, *, allow_major: bool = False) -> str | None:
+    """Return pip range specifier for a simple numeric version, or None."""
+    if not SIMPLE_VERSION_RE.fullmatch(version):
+        return None
+    if allow_major:
+        return f">={version}"
+    parts = [int(p) for p in version.split(".")]
+    if len(parts) == 1:
+        parts.append(0)
+    if parts[0] == 0:
+        return f">={version},<0.{parts[1] + 1}"
+    return f">={version},<{parts[0] + 1}"
 
 
-def bump_requirements_text(
-    text: str,
-    cutoff: dt.datetime,
-    *,
-    fetcher=fetch_pypi_releases,
-    allow_major: bool = False,
-) -> tuple[str, BumpPlan]:
-    """Compute and apply eligible bumps to a requirements.in file's text."""
+def loosen_requirements_text(
+    text: str, *, allow_major: bool = False
+) -> tuple[str, list[Pin], list[tuple[str, str, str]], list[str]]:
+    """Loosen unheld direct pins to caret ranges for pip-compile resolution.
+
+    Returns (loosened_text, pins, held_list, warnings).
+    """
     trailing_newline = text.endswith("\n")
     lines = text.splitlines()
     pins = parse_requirements_in(text)
-
-    bumped: list[tuple[str, str, str]] = []
     held: list[tuple[str, str, str]] = []
-    skipped_majors: list[tuple[str, str, str]] = []
+    warnings: list[str] = []
 
     for pin in pins:
         if pin.held:
             held.append((pin.name, pin.version, pin.hold_reason))
             continue
-        releases = fetcher(pin.name)
-        selected, skipped = select_upgrade(
-            pin.version, releases, cutoff, allow_major=allow_major
-        )
-        if skipped is not None:
-            skipped_majors.append((pin.name, pin.version, skipped))
-        if selected is not None:
-            match = PIN_RE.match(lines[pin.line_index])
-            assert match is not None
-            lines[pin.line_index] = (
-                f"{match.group('prefix')}{pin.name}=={selected}{match.group('suffix')}"
+        spec = caret_specifier(pin.version, allow_major=allow_major)
+        if spec is None:
+            warnings.append(
+                f"Keeping non-simple version pin {pin.name}=={pin.version} unchanged."
             )
-            bumped.append((pin.name, pin.version, selected))
+            continue
+        match = PIN_RE.match(lines[pin.line_index])
+        assert match is not None
+        lines[pin.line_index] = (
+            f"{match.group('prefix')}{pin.name}{spec}{match.group('suffix')}"
+        )
 
-    updated = "\n".join(lines) + ("\n" if trailing_newline else "")
-    return updated, BumpPlan(bumped=bumped, held=held, skipped_majors=skipped_majors)
+    loosened = "\n".join(lines) + ("\n" if trailing_newline else "")
+    return loosened, pins, held, warnings
 
 
 def parse_lockfile(text: str) -> dict[str, str]:
-    """Extract normalized package -> version pairs from a pip-compile lockfile."""
+    """Extract PEP 503 normalized package -> version pairs from a lockfile."""
     pkgs: dict[str, str] = {}
     for line in text.splitlines():
         if not line or line[0].isspace() or line.startswith("#"):
             continue
         match = PIN_RE.match(line)
         if match:
-            pkgs[match.group("name").lower()] = match.group("version")
+            pkgs[normalize_name(match.group("name"))] = match.group("version")
     return pkgs
+
+
+def repin_requirements_text(
+    orig_text: str, locked_versions: dict[str, str]
+) -> tuple[str, list[tuple[str, str, str]]]:
+    """Write resolved lockfile versions back as exact `==` pins."""
+    trailing_newline = orig_text.endswith("\n")
+    lines = orig_text.splitlines()
+    bumped: list[tuple[str, str, str]] = []
+
+    for pin in parse_requirements_in(orig_text):
+        if pin.held:
+            continue
+        resolved = locked_versions.get(normalize_name(pin.name))
+        if resolved is None or resolved == pin.version:
+            continue
+        match = PIN_RE.match(lines[pin.line_index])
+        assert match is not None
+        lines[pin.line_index] = (
+            f"{match.group('prefix')}{pin.name}=={resolved}{match.group('suffix')}"
+        )
+        bumped.append((pin.name, pin.version, resolved))
+
+    updated = "\n".join(lines) + ("\n" if trailing_newline else "")
+    return updated, bumped
 
 
 def diff_lockfiles(before: str, after: str) -> LockDiff:
@@ -292,57 +229,27 @@ def diff_lockfiles(before: str, after: str) -> LockDiff:
     return LockDiff(added=added, updated=updated, removed=removed)
 
 
-def apply_pin_updates(text: str, updates: dict[str, str]) -> str:
-    """Apply explicit {package_name: new_version} pin updates preserving formatting."""
-    trailing_newline = text.endswith("\n")
-    lines = text.splitlines()
-    for pin in parse_requirements_in(text):
-        new_ver = updates.get(pin.name)
-        if new_ver is None:
-            continue
-        match = PIN_RE.match(lines[pin.line_index])
-        assert match is not None
-        lines[pin.line_index] = (
-            f"{match.group('prefix')}{pin.name}=={new_ver}{match.group('suffix')}"
+def is_cutoff_miss_for_existing_pin(output: str, pins: list[Pin]) -> bool:
+    """True when pip-compile failed because a current pin is newer than cutoff."""
+    matching_lines = [
+        line
+        for line in output.splitlines()
+        if "no matching distribution found" in line.lower()
+    ]
+    if not matching_lines:
+        return False
+    haystack = "\n".join(matching_lines)
+    for pin in pins:
+        names = "|".join(
+            sorted({re.escape(pin.name), re.escape(normalize_name(pin.name))})
         )
-    return "\n".join(lines) + ("\n" if trailing_newline else "")
-
-
-def resolve_compatible_bumps(
-    orig_text: str,
-    candidate_bumps: list[tuple[str, str, str]],
-    can_compile,
-) -> tuple[str, list[tuple[str, str, str]], list[tuple[str, str, str]]]:
-    """Filter candidate direct bumps against a lock compiler check.
-
-    Fast path tests all bumps together. When combined resolution fails, falls
-    back to testing each bump incrementally against the accepted set so
-    constraint-incompatible upgrades (for example extensions requiring a newer
-    pinned major) do not block compatible updates.
-    """
-    if not candidate_bumps:
-        return orig_text, [], []
-
-    all_updates = {name: new_v for name, _old_v, new_v in candidate_bumps}
-    combined_text = apply_pin_updates(orig_text, all_updates)
-    if can_compile(combined_text):
-        return combined_text, list(candidate_bumps), []
-
-    accepted_updates: dict[str, str] = {}
-    accepted: list[tuple[str, str, str]] = []
-    conflicts: list[tuple[str, str, str]] = []
-    for name, old_v, new_v in candidate_bumps:
-        trial_updates = dict(accepted_updates)
-        trial_updates[name] = new_v
-        trial_text = apply_pin_updates(orig_text, trial_updates)
-        if can_compile(trial_text):
-            accepted_updates[name] = new_v
-            accepted.append((name, old_v, new_v))
-        else:
-            conflicts.append((name, old_v, new_v))
-
-    final_text = apply_pin_updates(orig_text, accepted_updates)
-    return final_text, accepted, conflicts
+        pattern = re.compile(
+            rf"(?<![A-Za-z0-9._-])(?:{names})[^\s]*(?:==|>=){re.escape(pin.version)}(?![A-Za-z0-9._-])",
+            re.IGNORECASE,
+        )
+        if pattern.search(haystack):
+            return True
+    return False
 
 
 def format_pr_body(
@@ -350,9 +257,8 @@ def format_pr_body(
     cutoff: dt.datetime,
     direct_bumps: list[tuple[str, str, str, str]],
     lock_diffs: dict[str, LockDiff],
-    skipped_majors: list[tuple[str, str, str]],
     held: list[tuple[str, str, str]],
-    skipped_conflicts: list[tuple[str, str, str]] = (),
+    skipped_files: Sequence[tuple[str, str]] = (),
 ) -> str:
     cutoff_str = cutoff.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     lines = [
@@ -394,30 +300,17 @@ def format_pr_body(
             lines.append(f"| `{name}` | removed `{old_v}` |")
         lines.append("")
 
-    if skipped_majors:
+    if skipped_files:
         lines.extend(
             [
-                "### Major updates skipped (manual review)",
+                "### Skipped requirement files",
                 "",
-                "| Package | Current | Latest past cooldown |",
-                "| --- | --- | --- |",
+                "| File | Reason |",
+                "| --- | --- |",
             ]
         )
-        for name, old_v, new_v in skipped_majors:
-            lines.append(f"| `{name}` | `{old_v}` | `{new_v}` |")
-        lines.append("")
-
-    if skipped_conflicts:
-        lines.extend(
-            [
-                "### Updates skipped due to dependency constraints",
-                "",
-                "| Package | Current | Candidate |",
-                "| --- | --- | --- |",
-            ]
-        )
-        for name, old_v, new_v in skipped_conflicts:
-            lines.append(f"| `{name}` | `{old_v}` | `{new_v}` |")
+        for path, reason in skipped_files:
+            lines.append(f"| `{path}` | {reason} |")
         lines.append("")
 
     if held:
@@ -436,24 +329,127 @@ def format_pr_body(
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _write_github_output(values: dict[str, str]) -> None:
-    out_path = os.environ.get("GITHUB_OUTPUT")
-    if not out_path:
-        return
-    with open(out_path, "a", encoding="utf-8") as fh:
-        for key, val in values.items():
-            fh.write(f"{key}={val}\n")
+def default_bazel_binary() -> str:
+    return shutil.which("bazel") or shutil.which("bazelisk") or "bazel"
 
 
-def _run_compile(bazel: str, target: str, pip_args: str, *, dry_run: bool) -> bool:
-    cmd = [bazel, "run", target, "--", "--upgrade", f"--pip-args={pip_args}"]
-    if dry_run:
-        cmd.append("--dry-run")
-    res = subprocess.run(cmd, check=False)
-    return res.returncode == 0
+def resolve_repo_root() -> Path:
+    ws = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    return Path(ws) if ws else Path.cwd()
 
 
-def main(argv: list[str] | None = None) -> int:
+def _run_subprocess(cmd: list[str], cwd: Path) -> CommandResult:
+    res = subprocess.run(
+        cmd,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
+    )
+    if res.stdout:
+        sys.stderr.write(res.stdout)
+    return CommandResult(returncode=res.returncode, output=res.stdout or "")
+
+
+def update_all(
+    repo_root: Path,
+    *,
+    cutoff: dt.datetime,
+    bazel: str,
+    allow_major: bool = False,
+    dry_run: bool = False,
+    runner=_run_subprocess,
+) -> str:
+    """Update all requirement pairs atomically and return the Markdown PR body."""
+    cutoff_iso = cutoff.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    pip_args = f"--uploaded-prior-to={cutoff_iso}"
+
+    snapshots: dict[Path, str] = {}
+    for rel in MANAGED_FILES:
+        path = repo_root / rel
+        if path.exists():
+            snapshots[path] = path.read_text(encoding="utf-8")
+
+    direct_bumps: list[tuple[str, str, str, str]] = []
+    lock_diffs: dict[str, LockDiff] = {}
+    held: list[tuple[str, str, str]] = []
+    skipped_files: list[tuple[str, str]] = []
+
+    try:
+        for in_rel, lock_rel, target in REQUIREMENT_PAIRS:
+            in_path = repo_root / in_rel
+            lock_path = repo_root / lock_rel
+            orig_in = in_path.read_text(encoding="utf-8")
+            before_lock = lock_path.read_text(encoding="utf-8")
+
+            loosened, pins, file_held, warnings = loosen_requirements_text(
+                orig_in, allow_major=allow_major
+            )
+            held.extend(file_held)
+            for msg in warnings:
+                sys.stderr.write(f"WARNING: {msg}\n")
+
+            if dry_run:
+                continue
+
+            in_path.write_text(loosened, encoding="utf-8")
+            pass1 = runner(
+                [bazel, "run", target, "--", "--upgrade", f"--pip-args={pip_args}"],
+                repo_root,
+            )
+            if pass1.returncode != 0:
+                in_path.write_text(orig_in, encoding="utf-8")
+                lock_path.write_text(before_lock, encoding="utf-8")
+                if is_cutoff_miss_for_existing_pin(pass1.output, pins):
+                    reason = f"an existing pin was uploaded after cutoff `{cutoff_iso}`"
+                    sys.stderr.write(f"WARNING: skipping {in_rel}: {reason}\n")
+                    skipped_files.append((in_rel, reason))
+                    continue
+                raise RuntimeError(
+                    f"{target} cooldown compile failed (exit {pass1.returncode})"
+                )
+
+            resolved_lock = lock_path.read_text(encoding="utf-8")
+            repinned, bumped = repin_requirements_text(
+                orig_in, parse_lockfile(resolved_lock)
+            )
+            in_path.write_text(repinned, encoding="utf-8")
+
+            # Refresh without --upgrade or --uploaded-prior-to so every chosen
+            # version carries its complete hash set for //bazel:requirements*.test.
+            pass2 = runner([bazel, "run", target], repo_root)
+            if pass2.returncode != 0:
+                raise RuntimeError(
+                    f"{target} hash refresh failed (exit {pass2.returncode})"
+                )
+
+            after_lock = lock_path.read_text(encoding="utf-8")
+            lock_diffs[lock_rel] = diff_lockfiles(before_lock, after_lock)
+            for name, old_v, new_v in bumped:
+                direct_bumps.append((in_rel, name, old_v, new_v))
+
+        if not dry_run:
+            mod_res = runner(
+                [bazel, "mod", "deps", "--lockfile_mode=update"], repo_root
+            )
+            if mod_res.returncode != 0:
+                raise RuntimeError(f"bazel mod deps failed (exit {mod_res.returncode})")
+    except Exception:
+        for path, content in snapshots.items():
+            path.write_text(content, encoding="utf-8")
+        raise
+
+    return format_pr_body(
+        cutoff=cutoff,
+        direct_bumps=direct_bumps,
+        lock_diffs=lock_diffs,
+        held=held,
+        skipped_files=skipped_files,
+    )
+
+
+def main(argv: list[str] | None = None, *, runner=_run_subprocess) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--cooldown-days",
@@ -464,22 +460,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--allow-major",
         action="store_true",
-        help="Also apply major version bumps past the cooldown.",
+        help="Also allow major version updates past the cooldown.",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Print planned direct bumps without editing files or running Bazel.",
-    )
-    parser.add_argument(
-        "--skip-compile",
-        action="store_true",
-        help="Update .in files only without running Bazel lockfile updates.",
+        help="Validate requirement files and print summary without modifying files.",
     )
     parser.add_argument(
         "--bazel",
-        default="bazelisk",
-        help="Bazel executable to run (default: bazelisk).",
+        default=default_bazel_binary(),
+        help="Bazel executable to invoke (default: bazel, falling back to bazelisk).",
     )
     parser.add_argument(
         "--body-out",
@@ -488,82 +479,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    repo_root = Path.cwd()
+    repo_root = resolve_repo_root()
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=args.cooldown_days)
-    cutoff_iso = cutoff.strftime("%Y-%m-%dT%H:%M:%SZ")
-    pip_args = f"--uploaded-prior-to={cutoff_iso}"
-
-    direct_bumps: list[tuple[str, str, str, str]] = []
-    skipped_majors: list[tuple[str, str, str]] = []
-    skipped_conflicts: list[tuple[str, str, str]] = []
-    held: list[tuple[str, str, str]] = []
-    lock_diffs: dict[str, LockDiff] = {}
-
-    for in_rel, lock_rel, target in REQUIREMENT_PAIRS:
-        in_path = repo_root / in_rel
-        lock_path = repo_root / lock_rel
-        before_lock = lock_path.read_text(encoding="utf-8")
-        orig_text = in_path.read_text(encoding="utf-8")
-        new_text, plan = bump_requirements_text(
-            orig_text, cutoff, allow_major=args.allow_major
-        )
-        skipped_majors.extend(plan.skipped_majors)
-        held.extend(plan.held)
-
-        if args.dry_run:
-            for name, old_v, new_v in plan.bumped:
-                direct_bumps.append((in_rel, name, old_v, new_v))
-            continue
-
-        if args.skip_compile:
-            if new_text != orig_text:
-                in_path.write_text(new_text, encoding="utf-8")
-            for name, old_v, new_v in plan.bumped:
-                direct_bumps.append((in_rel, name, old_v, new_v))
-            continue
-
-        def try_compile(candidate_text: str) -> bool:
-            in_path.write_text(candidate_text, encoding="utf-8")
-            return _run_compile(args.bazel, target, pip_args, dry_run=True)
-
-        final_text, accepted, conflicts = resolve_compatible_bumps(
-            orig_text, plan.bumped, try_compile
-        )
-        in_path.write_text(final_text, encoding="utf-8")
-        for name, old_v, new_v in accepted:
-            direct_bumps.append((in_rel, name, old_v, new_v))
-        skipped_conflicts.extend(conflicts)
-
-        if not _run_compile(args.bazel, target, pip_args, dry_run=False):
-            in_path.write_text(orig_text, encoding="utf-8")
-            raise RuntimeError(f"Failed to compile {target}")
-
-        after_lock = lock_path.read_text(encoding="utf-8")
-        lock_diffs[lock_rel] = diff_lockfiles(before_lock, after_lock)
-
-    if not args.dry_run and not args.skip_compile:
-        subprocess.run(
-            [args.bazel, "mod", "deps", "--lockfile_mode=update"],
-            check=True,
-        )
-
-    body = format_pr_body(
+    body = update_all(
+        repo_root,
         cutoff=cutoff,
-        direct_bumps=direct_bumps,
-        lock_diffs=lock_diffs,
-        skipped_majors=skipped_majors,
-        held=held,
-        skipped_conflicts=skipped_conflicts,
+        bazel=args.bazel,
+        allow_major=args.allow_major,
+        dry_run=args.dry_run,
+        runner=runner,
     )
     if args.body_out:
         args.body_out.parent.mkdir(parents=True, exist_ok=True)
         args.body_out.write_text(body, encoding="utf-8")
     else:
         sys.stdout.write(body)
-
-    changed = bool(direct_bumps) or any(not d.is_empty for d in lock_diffs.values())
-    title = "build(deps): update Bazel Python requirements lockfiles"
-    _write_github_output({"changed": "true" if changed else "false", "title": title})
     return 0
 
 

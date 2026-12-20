@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       allow_major:
-        description: Include major version updates past the 7-day cooldown
+        description: Allow major version updates past the 7-day cooldown
         type: boolean
         default: false
   schedule:
@@ -13,29 +13,32 @@ concurrency:
   group: bazel-python-deps-bump-${{ github.ref }}
   cancel-in-progress: false
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 jobs:
   bump:
-    name: Update Bazel Python lockfiles
+    name: Resolve and verify Bazel Python lockfiles
     if: github.event_name != 'schedule' || github.repository == 'The-OpenROAD-Project/OpenROAD'
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && 'self-hosted-ubuntu-26.04' || 'ubuntu-26.04' }}
     timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - name: Set up Bazel
         uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab  # 0.19.2
         with:
           bazelisk-version: 1.x
           bazelisk-cache: true
       - name: Update Bazel Python requirements and lockfiles
-        id: bump
         env:
           ALLOW_MAJOR: ${{ inputs.allow_major == true && 'true' || 'false' }}
         run: |
           set -euo pipefail
-          args=(--cooldown-days=7 --body-out="$RUNNER_TEMP/bazel-python-deps-body.md")
+          mkdir -p "$RUNNER_TEMP/deps-bump"
+          args=(--bazel=bazel --cooldown-days=7 --body-out="$RUNNER_TEMP/deps-bump/pr-body.md")
           if [[ "$ALLOW_MAJOR" == "true" ]]; then
             args+=(--allow-major)
           fi
@@ -46,32 +49,83 @@ jobs:
             //bazel:requirements.test \
             //bazel:requirements_black.test \
             //bazel:bump_python_requirements_test \
+            //:lint_test \
             //docs:sphinx_build_test \
-            //:fmt_tcl_test \
-            //:lint_tcl_test
-      - name: Mint GitHub App token
-        id: app_token
-        continue-on-error: true
-        if: github.ref == 'refs/heads/master' && vars.APP_CLIENT_ID != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # ratchet:actions/create-github-app-token@v2
+            //docs:man_pages_build_test
+      - name: Export lockfile patch
+        run: |
+          set -euo pipefail
+          git --literal-pathspecs diff --binary --no-color --no-ext-diff --no-textconv HEAD -- \
+            bazel/requirements.in \
+            bazel/requirements_lock_3_13.txt \
+            bazel/requirements_black.in \
+            bazel/requirements_black_lock_3_13.txt \
+            MODULE.bazel.lock > "$RUNNER_TEMP/deps-bump/deps-bump.patch"
+      - name: Upload patch and PR body
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          client-id: ${{ vars.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-pull-requests: write
+          name: bazel-python-deps-bump
+          path: ${{ runner.temp }}/deps-bump
+          retention-days: 1
+  open-pr:
+    name: Open Bazel Python lockfiles PR
+    needs: bump
+    if: github.ref == 'refs/heads/master'
+    runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && 'self-hosted-ubuntu-26.04' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download patch and PR body
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: bazel-python-deps-bump
+          path: ${{ runner.temp }}/deps-bump
+      - name: Validate and apply patch
+        run: |
+          set -euo pipefail
+          patch="$RUNNER_TEMP/deps-bump/deps-bump.patch"
+          if [[ ! -s "$patch" ]]; then
+            echo "No lockfile changes to apply."
+            exit 0
+          fi
+          git apply --check "$patch"
+          git apply "$patch"
+          while IFS= read -r -d '' entry; do
+            status="${entry:0:2}"
+            path="${entry:3}"
+            if [[ "$status" != " M" ]]; then
+              echo "::error::Refusing unexpected git status '$status' on '$path'."
+              exit 1
+            fi
+            case "$path" in
+              bazel/requirements.in|bazel/requirements_lock_3_13.txt|bazel/requirements_black.in|bazel/requirements_black_lock_3_13.txt|MODULE.bazel.lock) ;;
+              *)
+                echo "::error::Refusing patch outside allowed lockfile paths: $path"
+                exit 1
+                ;;
+            esac
+          done < <(git status --porcelain=v1 -z)
 
       # Runs with or without changes on master so a stale bot PR closes once
-      # master catches up. Dispatches on other branches stay dry runs.
+      # master catches up. Uses github.token, matching
+      # github-actions-update-grammar-railroad-diagrams.yml.
       - name: Open or update pull request
-        if: github.ref == 'refs/heads/master'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1  # v8.1.3
         with:
-          token: ${{ secrets.OPENROAD_CI_GITHUB_TOKEN || steps.app_token.outputs.token || github.token }}
+          token: ${{ github.token }}
           branch: chore/bazel-python-deps-bump
           base: master
-          title: ${{ steps.bump.outputs.title || 'build(deps): update Bazel Python requirements lockfiles' }}
-          body-path: ${{ runner.temp }}/bazel-python-deps-body.md
-          commit-message: ${{ steps.bump.outputs.title || 'build(deps): update Bazel Python requirements lockfiles' }}
+          title: >-
+            build(deps): update Bazel Python requirements lockfiles
+          body-path: ${{ runner.temp }}/deps-bump/pr-body.md
+          commit-message: >-
+            build(deps): update Bazel Python requirements lockfiles
           signoff: true
           delete-branch: true
           labels: automated

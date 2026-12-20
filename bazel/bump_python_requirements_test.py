@@ -3,168 +3,222 @@
 """Unit tests for bazel/bump_python_requirements.py."""
 
 import datetime as dt
+import os
+from pathlib import Path
+import tempfile
 import unittest
 
 import bump_python_requirements as bpr
 
-NOW = dt.datetime(2026, 12, 19, 12, 0, 0, tzinfo=dt.timezone.utc)
-CUTOFF = NOW - dt.timedelta(days=7)
+CUTOFF = dt.datetime(2026, 12, 12, 12, 0, 0, tzinfo=dt.timezone.utc)
 
 
-def _release_files(upload_iso, yanked=False):
-    return [{"upload_time_iso_8601": upload_iso, "yanked": yanked}]
-
-
-class SelectUpgradeTest(unittest.TestCase):
-    def test_enforces_cooldown_and_skips_prereleases_and_yanked(self):
-        releases = {
-            "1.2.0": _release_files("2026-11-01T00:00:00Z"),
-            "1.3.0": _release_files("2026-12-01T00:00:00Z"),
-            "1.3.1": _release_files("2026-12-05T00:00:00Z", yanked=True),
-            "1.4.0rc1": _release_files("2026-12-02T00:00:00Z"),
-            "1.4.0": _release_files("2026-12-16T00:00:00Z"),
-        }
-        selected, skipped_major = bpr.select_upgrade("1.2.0", releases, CUTOFF)
-        self.assertEqual(selected, "1.3.0")
-        self.assertIsNone(skipped_major)
-
-    def test_routine_mode_stays_within_major_and_reports_skipped_major(self):
-        releases = {
-            "5.3.0": _release_files("2025-01-01T00:00:00Z"),
-            "5.3.1": _release_files("2026-10-01T00:00:00Z"),
-            "9.2.0": _release_files("2026-12-01T00:00:00Z"),
-        }
-        selected, skipped_major = bpr.select_upgrade("5.3.0", releases, CUTOFF)
-        self.assertEqual(selected, "5.3.1")
-        self.assertEqual(skipped_major, "9.2.0")
-
-    def test_zero_major_uses_caret_minor_bound(self):
-        releases = {
-            "0.9.0": _release_files("2026-06-01T00:00:00Z"),
-            "0.9.2": _release_files("2026-11-01T00:00:00Z"),
-            "0.10.0": _release_files("2026-12-01T00:00:00Z"),
-        }
-        selected, skipped_major = bpr.select_upgrade("0.9.0", releases, CUTOFF)
-        self.assertEqual(selected, "0.9.2")
-        self.assertEqual(skipped_major, "0.10.0")
-
-    def test_allow_major_picks_major_release_past_cooldown(self):
-        releases = {
-            "5.3.0": _release_files("2025-01-01T00:00:00Z"),
-            "9.2.0": _release_files("2026-12-01T00:00:00Z"),
-        }
-        selected, skipped_major = bpr.select_upgrade(
-            "5.3.0", releases, CUTOFF, allow_major=True
-        )
-        self.assertEqual(selected, "9.2.0")
-        self.assertIsNone(skipped_major)
-
-
-class ParseAndApplyTest(unittest.TestCase):
-    def test_respects_hold_comments_and_preserves_formatting(self):
+class LoosenAndRepinTest(unittest.TestCase):
+    def test_loosens_caret_bounds_and_respects_all_hold_forms(self):
         text = (
-            "# Header comment\n"
-            "\n"
+            "# Header\n"
             "numpy==2.5.5\n"
+            "tclint==0.9.0  # inline note\n"
             "# deps-bump: hold (keep aligned with MODULE.bazel pandoc)\n"
             "pypandoc-binary==1.17\n"
-            "tclint==0.9.0  # inline comment\n"
+            "# deps-bump: hold until sphinx 8 lands\n"
+            "sphinx==5.3.0\n"
+            "roman==5.2  # deps-bump: hold: pinned\n"
+            "weird==1!2.0.post1\n"
         )
-        pins = bpr.parse_requirements_in(text)
-        self.assertEqual([p.name for p in pins], ["numpy", "pypandoc-binary", "tclint"])
-        self.assertFalse(pins[0].held)
-        self.assertTrue(pins[1].held)
-        self.assertIn("MODULE.bazel pandoc", pins[1].hold_reason)
-        self.assertFalse(pins[2].held)
-
-        fake_pypi = {
-            "numpy": {
-                "2.5.5": _release_files("2026-10-01T00:00:00Z"),
-                "2.6.0": _release_files("2026-12-01T00:00:00Z"),
-            },
-            "pypandoc-binary": {
-                "1.17": _release_files("2026-10-01T00:00:00Z"),
-                "1.18": _release_files("2026-12-01T00:00:00Z"),
-            },
-            "tclint": {
-                "0.9.0": _release_files("2026-10-01T00:00:00Z"),
-                "0.10.0": _release_files("2026-12-01T00:00:00Z"),
-            },
-        }
-        updated_text, plan = bpr.bump_requirements_text(
-            text, CUTOFF, fetcher=lambda name: fake_pypi[name]
-        )
+        loosened, pins, held, warnings = bpr.loosen_requirements_text(text)
         expected = (
-            "# Header comment\n"
-            "\n"
-            "numpy==2.6.0\n"
+            "# Header\n"
+            "numpy>=2.5.5,<3\n"
+            "tclint>=0.9.0,<0.10  # inline note\n"
             "# deps-bump: hold (keep aligned with MODULE.bazel pandoc)\n"
             "pypandoc-binary==1.17\n"
-            "tclint==0.9.0  # inline comment\n"
+            "# deps-bump: hold until sphinx 8 lands\n"
+            "sphinx==5.3.0\n"
+            "roman==5.2  # deps-bump: hold: pinned\n"
+            "weird==1!2.0.post1\n"
         )
-        self.assertEqual(updated_text, expected)
-        self.assertEqual(plan.bumped, [("numpy", "2.5.5", "2.6.0")])
+        self.assertEqual(loosened, expected)
+        self.assertEqual(len(pins), 6)
         self.assertEqual(
-            plan.held,
-            [("pypandoc-binary", "1.17", "keep aligned with MODULE.bazel pandoc")],
+            held,
+            [
+                ("pypandoc-binary", "1.17", "keep aligned with MODULE.bazel pandoc"),
+                ("sphinx", "5.3.0", "until sphinx 8 lands"),
+                ("roman", "5.2", "pinned"),
+            ],
         )
-        self.assertEqual(plan.skipped_majors, [("tclint", "0.9.0", "0.10.0")])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("weird==1!2.0.post1", warnings[0])
+
+    def test_allow_major_drops_upper_bound(self):
+        loosened, _, _, _ = bpr.loosen_requirements_text(
+            "sphinx==5.3.0\ntclint==0.9.0\n", allow_major=True
+        )
+        self.assertEqual(loosened, "sphinx>=5.3.0\ntclint>=0.9.0\n")
+
+    def test_repin_normalizes_pep503_names_and_preserves_formatting(self):
+        orig = (
+            "# Comment\n"
+            "my_pkg.name==1.0.0  # trailing\n"
+            "# deps-bump: hold (fixed)\n"
+            "held-pkg==2.0.0\n"
+        )
+        locked = bpr.parse_lockfile(
+            "My-Pkg-Name==1.2.3 \\\n    --hash=sha256:aaa\n"
+            "held-pkg==9.9.9 \\\n    --hash=sha256:bbb\n"
+        )
+        updated, bumped = bpr.repin_requirements_text(orig, locked)
+        self.assertEqual(
+            updated,
+            (
+                "# Comment\n"
+                "my_pkg.name==1.2.3  # trailing\n"
+                "# deps-bump: hold (fixed)\n"
+                "held-pkg==2.0.0\n"
+            ),
+        )
+        self.assertEqual(bumped, [("my_pkg.name", "1.0.0", "1.2.3")])
 
 
-class LockDiffAndBodyTest(unittest.TestCase):
-    def test_diffs_lockfile_and_formats_pr_body(self):
-        before = (
-            "# autogenerated\n"
-            "idna==3.21 \\\n"
-            "    --hash=sha256:aaa\n"
-            "oldpkg==1.0.0 \\\n"
-            "    --hash=sha256:bbb\n"
+class LockDiffAndUpdateAllTest(unittest.TestCase):
+    def _make_repo(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "bazel").mkdir()
+        (root / "bazel" / "requirements.in").write_text(
+            "roman==5.2\n"
+            "# deps-bump: hold (keep aligned with MODULE.bazel pandoc)\n"
+            "pypandoc-binary==1.17\n",
+            encoding="utf-8",
         )
-        after = (
-            "# autogenerated\n"
-            "idna==3.22 \\\n"
-            "    --hash=sha256:ccc\n"
-            "newpkg==2.0.0 \\\n"
-            "    --hash=sha256:ddd\n"
+        (root / "bazel" / "requirements_lock_3_13.txt").write_text(
+            "roman==5.2 \\\n    --hash=sha256:old\n"
+            "pypandoc-binary==1.17 \\\n    --hash=sha256:p\n",
+            encoding="utf-8",
         )
-        diff = bpr.diff_lockfiles(before, after)
-        self.assertEqual(diff.updated, [("idna", "3.21", "3.22")])
-        self.assertEqual(diff.added, [("newpkg", "2.0.0")])
-        self.assertEqual(diff.removed, [("oldpkg", "1.0.0")])
+        (root / "bazel" / "requirements_black.in").write_text(
+            "black==26.12.0\n", encoding="utf-8"
+        )
+        (root / "bazel" / "requirements_black_lock_3_13.txt").write_text(
+            "black==26.12.0 \\\n    --hash=sha256:b1\n", encoding="utf-8"
+        )
+        (root / "MODULE.bazel.lock").write_text('{"lock": 1}\n', encoding="utf-8")
+        return root
 
-        body = bpr.format_pr_body(
-            cutoff=CUTOFF,
-            direct_bumps=[("bazel/requirements.in", "numpy", "2.5.5", "2.6.0")],
-            lock_diffs={"bazel/requirements_lock_3_13.txt": diff},
-            skipped_majors=[("sphinx", "5.3.0", "9.2.0")],
-            held=[("pypandoc-binary", "1.17", "keep aligned with MODULE.bazel pandoc")],
-            skipped_conflicts=[("sphinx-tabs", "3.4.7", "3.5.0")],
+    def test_update_all_runs_two_pass_compile_and_mod_deps(self):
+        root = self._make_repo()
+        calls = []
+
+        def fake_runner(cmd, cwd):
+            self.assertEqual(cwd, root)
+            calls.append(cmd)
+            if "//bazel:requirements.update" in cmd and "--upgrade" in cmd:
+                self.assertIn(
+                    "roman>=5.2,<6", (root / "bazel/requirements.in").read_text()
+                )
+                (root / "bazel/requirements_lock_3_13.txt").write_text(
+                    "roman==5.3 \\\n    --hash=sha256:partial\n"
+                    "pypandoc-binary==1.17 \\\n    --hash=sha256:p\n",
+                    encoding="utf-8",
+                )
+            elif "//bazel:requirements.update" in cmd:
+                self.assertIn(
+                    "roman==5.3", (root / "bazel/requirements.in").read_text()
+                )
+                (root / "bazel/requirements_lock_3_13.txt").write_text(
+                    "roman==5.3 \\\n    --hash=sha256:full1 \\\n    --hash=sha256:full2\n"
+                    "pypandoc-binary==1.17 \\\n    --hash=sha256:p\n",
+                    encoding="utf-8",
+                )
+            elif cmd[:3] == ["bazel", "mod", "deps"]:
+                (root / "MODULE.bazel.lock").write_text(
+                    '{"lock": 2}\n', encoding="utf-8"
+                )
+            return bpr.CommandResult(0)
+
+        body = bpr.update_all(root, cutoff=CUTOFF, bazel="bazel", runner=fake_runner)
+        self.assertEqual(len(calls), 5)
+        self.assertIn("--pip-args=--uploaded-prior-to=2026-12-12T12:00:00Z", calls[0])
+        self.assertEqual(calls[1], ["bazel", "run", "//bazel:requirements.update"])
+        self.assertEqual(calls[4], ["bazel", "mod", "deps", "--lockfile_mode=update"])
+        self.assertIn("roman==5.3", (root / "bazel/requirements.in").read_text())
+        self.assertIn(
+            "sha256:full2", (root / "bazel/requirements_lock_3_13.txt").read_text()
         )
-        self.assertIn("2026-12-12T12:00:00Z", body)
-        self.assertIn("numpy", body)
-        self.assertIn("idna", body)
-        self.assertIn("sphinx", body)
-        self.assertIn("sphinx-tabs", body)
+        self.assertIn("| `bazel/requirements.in` | `roman` | `5.2` | `5.3` |", body)
         self.assertIn("pypandoc-binary", body)
 
+    def test_skips_file_when_existing_pin_is_newer_than_cutoff(self):
+        root = self._make_repo()
 
-class ResolveCompatibleBumpsTest(unittest.TestCase):
-    def test_falls_back_to_compatible_subset_when_combined_compile_fails(self):
-        orig = "sphinx==5.3.0\nsphinx-tabs==3.4.7\nroman==5.2\n"
-        candidates = [
-            ("sphinx-tabs", "3.4.7", "3.5.0"),
-            ("roman", "5.2", "5.3"),
-        ]
+        def fake_runner(cmd, cwd):
+            if "//bazel:requirements_black.update" in cmd and "--upgrade" in cmd:
+                return bpr.CommandResult(
+                    2,
+                    "ERROR: No matching distribution found for black<27,>=26.12.0",
+                )
+            return bpr.CommandResult(0)
 
-        def fake_compile(text):
-            return "sphinx-tabs==3.5.0" not in text
-
-        final_text, accepted, conflicts = bpr.resolve_compatible_bumps(
-            orig, candidates, fake_compile
+        body = bpr.update_all(root, cutoff=CUTOFF, bazel="bazel", runner=fake_runner)
+        self.assertEqual(
+            (root / "bazel/requirements_black.in").read_text(), "black==26.12.0\n"
         )
-        self.assertEqual(final_text, "sphinx==5.3.0\nsphinx-tabs==3.4.7\nroman==5.3\n")
-        self.assertEqual(accepted, [("roman", "5.2", "5.3")])
-        self.assertEqual(conflicts, [("sphinx-tabs", "3.4.7", "3.5.0")])
+        self.assertIn("Skipped requirement files", body)
+        self.assertIn("bazel/requirements_black.in", body)
+        self.assertTrue(
+            bpr.is_cutoff_miss_for_existing_pin(
+                "ERROR: No matching distribution found for pypandoc-binary==1.17",
+                [bpr.Pin(0, "pypandoc_binary", "1.17", held=True)],
+            )
+        )
+        self.assertFalse(
+            bpr.is_cutoff_miss_for_existing_pin(
+                "ERROR: No matching distribution found for black<27,>=26.12.0.1",
+                [bpr.Pin(0, "black", "26.12.0")],
+            )
+        )
+
+    def test_restores_all_managed_files_on_infra_failure(self):
+        root = self._make_repo()
+        orig_req = (root / "bazel/requirements.in").read_text()
+        orig_lock = (root / "bazel/requirements_lock_3_13.txt").read_text()
+
+        def fake_runner(cmd, cwd):
+            if "//bazel:requirements.update" in cmd and "--upgrade" in cmd:
+                (root / "bazel/requirements_lock_3_13.txt").write_text(
+                    "roman==5.3 \\\n    --hash=sha256:new\n"
+                    "pypandoc-binary==1.17 \\\n    --hash=sha256:p\n",
+                    encoding="utf-8",
+                )
+                return bpr.CommandResult(0)
+            if "//bazel:requirements_black.update" in cmd:
+                return bpr.CommandResult(36, "Transient Bazel infra failure")
+            return bpr.CommandResult(0)
+
+        with self.assertRaisesRegex(RuntimeError, "exit 36"):
+            bpr.update_all(root, cutoff=CUTOFF, bazel="bazel", runner=fake_runner)
+
+        self.assertEqual((root / "bazel/requirements.in").read_text(), orig_req)
+        self.assertEqual(
+            (root / "bazel/requirements_lock_3_13.txt").read_text(), orig_lock
+        )
+
+    def test_main_uses_build_workspace_directory_on_dry_run(self):
+        root = self._make_repo()
+        body_out = root / "out" / "body.md"
+        old_ws = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+        os.environ["BUILD_WORKSPACE_DIRECTORY"] = str(root)
+        try:
+            rc = bpr.main(["--dry-run", "--body-out", str(body_out)])
+        finally:
+            if old_ws is None:
+                os.environ.pop("BUILD_WORKSPACE_DIRECTORY", None)
+            else:
+                os.environ["BUILD_WORKSPACE_DIRECTORY"] = old_ws
+        self.assertEqual(rc, 0)
+        self.assertIn("pypandoc-binary", body_out.read_text())
 
 
 if __name__ == "__main__":
