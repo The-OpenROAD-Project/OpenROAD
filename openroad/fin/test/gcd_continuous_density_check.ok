@@ -24,7 +24,7 @@ after_fill
 [INFO ODB-0134] Finished DEF file: gcd_lp_min_fill.defok
 [WARNING FIN-0043] continuous_density_check: layer met1 has LEF OBS within the check area. Window positions intersecting OBS have unknown internal metal density. OBS are not measured metal; reported extrema use known geometry only and are lower bounds on the true extrema.
 [INFO FIN-0034] Continuous density: layer=met1, min=17.2800%, max=32.7018%, range=15.4218 pp.
-[INFO FIN-0034] Continuous density: layer=met2, min=7.5309%, max=18.1629%, range=10.6320 pp.
+[INFO FIN-0034] Continuous density: layer=met2, min=7.5309%, max=18.1701%, range=10.6392 pp.
 [INFO FIN-0034] Continuous density: layer=met3, min=8.6444%, max=16.0230%, range=7.3786 pp.
 [INFO FIN-0034] Continuous density: layer=met4, min=9.2826%, max=15.5566%, range=6.2741 pp.
 [INFO FIN-0034] Continuous density: layer=met5, min=8.4640%, max=17.4800%, range=9.0160 pp.

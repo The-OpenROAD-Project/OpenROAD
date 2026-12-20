@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,7 @@ struct FillLPProblem
   std::vector<double> metal_areas;
   std::vector<double> capacities;
   std::vector<FillWindow> windows;
+  odb::Point fill_spacing{0, 0};
 };
 
 struct RelaxedWindowMinimum
@@ -47,11 +49,15 @@ void validateLPFillOptions(const LPFillOptions& options);
 FillLPSolution solveFillLP(const FillLPProblem& problem,
                            const LPFillOptions& options);
 
+using FillCandidateGenerator = std::function<std::vector<
+    Rectangle>(size_t, const std::vector<Rectangle>&, double, double)>;
+
 std::vector<std::vector<Rectangle>> selectLPFillCandidates(
     const FillLPProblem& problem,
     const std::vector<std::vector<Rectangle>>& candidates,
     const std::vector<double>& targets,
-    const LPFillOptions& options);
+    const LPFillOptions& options,
+    const FillCandidateGenerator& alternatives = {});
 
 class LPFill
 {

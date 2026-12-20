@@ -370,10 +370,19 @@ TEST(LPFillSelectionTest, ChecksEveryOverlappingWindowAndTriesSmallerShapes)
   LPFillOptions options;
   options.min_density = 0.05;
   options.max_density = 0.06;
-  const auto selected
-      = selectLPFillCandidates(problem, candidates, {0, 0, 0}, options);
+  bool generated = false;
+  const auto selected = selectLPFillCandidates(
+      problem,
+      candidates,
+      {0, 0, 0},
+      options,
+      [&](size_t, const auto&, double, double) {
+        generated = true;
+        return std::vector<Rectangle>{Rectangle(4, 0, 5, 1)};
+      });
   ASSERT_EQ(selected[1].size(), 1);
   EXPECT_DOUBLE_EQ(rectangleArea(selected[1][0]), 2);
+  EXPECT_FALSE(generated);
 }
 
 TEST(LPFillSelectionTest, RespectsTileMaximumWhenRepairIsImpossible)
@@ -397,9 +406,40 @@ TEST(LPFillSelectionTest, DoesNotIncreaseAnExistingWindowMaximumViolation)
   options.min_density = 0.6;
   options.max_density = 0.7;
   options.min_tile_density = 0.9;
-  const auto selected
-      = selectLPFillCandidates(problem, candidates, {0}, options);
+  bool generated = false;
+  const auto selected = selectLPFillCandidates(
+      problem,
+      candidates,
+      {0},
+      options,
+      [&](size_t, const auto&, double, double) {
+        generated = true;
+        return std::vector<Rectangle>{Rectangle(0, 0, 1, 1)};
+      });
   EXPECT_TRUE(selected[0].empty());
+  EXPECT_FALSE(generated);
+}
+
+TEST(LPFillSelectionTest, AlternativeRepairChecksSelectedShapeSpacing)
+{
+  FillLPProblem problem{{100}, {0}, {20}, {{odb::Rect(), {0}}}};
+  problem.fill_spacing = odb::Point(1, 1);
+  LPFillOptions options;
+  options.min_density = options.min_tile_density = 0.20;
+  options.max_density = options.max_tile_density = 0.40;
+  const auto selected = selectLPFillCandidates(
+      problem,
+      {{Rectangle(0, 0, 4, 4)}},
+      {16},
+      options,
+      [](size_t, const auto&, double, double) {
+        return std::vector<Rectangle>{Rectangle(1, 1, 3, 3),
+                                      Rectangle(4, 0, 6, 2),
+                                      Rectangle(0, 4, 2, 6),
+                                      Rectangle(5, 0, 7, 2)};
+      });
+  ASSERT_EQ(selected[0].size(), 2);
+  EXPECT_EQ(selected[0][1], Rectangle(5, 0, 7, 2));
 }
 
 TEST(FillGridTest, ResolutionIsPreservedWhenWindowIsCloseToCoreSize)
@@ -689,6 +729,189 @@ TEST_F(DiscreteDensityCheckTest, BothFillCommandsPreserveMacroExclusions)
     for (auto* fill : added) {
       odb::dbFill::destroy(fill);
     }
+  }
+  std::filesystem::remove(path);
+}
+
+TEST_F(DiscreteDensityCheckTest, RejectedLargeCandidateAllowsSmallerAlternative)
+{
+  FillShapesConfig config;
+  config.shapes = {{4000, 4000}, {2000, 2000}};
+  config.space_to_fill = 1000;
+  config.manufacturing_grid = 5;
+  Polygon90Set area;
+  area.insert(Rectangle(0, 0, 5000, 5000));
+  const auto candidates = makeFillCandidates(area, layer_, config);
+  ASSERT_EQ(candidates.size(), 1);
+  EXPECT_DOUBLE_EQ(rectangleArea(candidates[0]), 16000000);
+  const auto alternatives
+      = makeFillAlternatives(area, layer_, config, {}, 16000000, 16000000);
+  ASSERT_EQ(alternatives.size(), 5);
+  EXPECT_NE(std::find(alternatives.begin(),
+                      alternatives.end(),
+                      Rectangle(0, 0, 4000, 4000)),
+            alternatives.end());
+  EXPECT_NE(std::find(alternatives.begin(),
+                      alternatives.end(),
+                      Rectangle(0, 0, 2000, 2000)),
+            alternatives.end());
+  FillLPProblem problem{
+      {25000000}, {0}, {16000000}, {{odb::Rect(0, 0, 5000, 5000), {0}}}};
+  problem.fill_spacing = odb::Point(1000, 1000);
+  LPFillOptions options;
+  options.rules_file = "unused.json";
+  options.min_density = options.min_tile_density = 0.15;
+  options.max_density = options.max_tile_density = 0.20;
+  const auto solution = solveFillLP(problem, options);
+  ASSERT_TRUE(solution.solved) << solution.status;
+  EXPECT_NEAR(solution.fill_areas[0], 3750000, 1e-6);
+  const auto selected = selectLPFillCandidates(
+      problem,
+      {candidates},
+      solution.fill_areas,
+      options,
+      [&](size_t,
+          const auto& placed,
+          const double required,
+          const double maximum) {
+        return makeFillAlternatives(
+            area, layer_, config, placed, required, maximum);
+      });
+  ASSERT_EQ(selected[0].size(), 1);
+  EXPECT_DOUBLE_EQ(rectangleArea(selected[0][0]) / 25000000, 0.16);
+}
+
+TEST_F(DiscreteDensityCheckTest, AlternativeCanCoverDeficitWithBoundedOvershoot)
+{
+  FillShapesConfig config;
+  config.shapes = {{4000, 4000}, {2000, 600}, {1000, 1000}};
+  config.space_to_fill = 100;
+  config.manufacturing_grid = 5;
+  Polygon90Set area;
+  area.insert(Rectangle(500, 500, 4500, 4500));
+  FillLPProblem problem{{25000000}, {0}, {16000000}, {{odb::Rect(), {0}}}};
+  problem.fill_spacing = odb::Point(100, 100);
+  LPFillOptions options;
+  options.min_density = options.min_tile_density = 1.01 / 25;
+  options.max_density = options.max_tile_density = 1.5 / 25;
+  int generations = 0;
+  const auto selected = selectLPFillCandidates(
+      problem,
+      {makeFillCandidates(area, layer_, config)},
+      {1010000},
+      options,
+      [&](size_t,
+          const auto& placed,
+          const double required,
+          const double maximum) {
+        ++generations;
+        return makeFillAlternatives(
+            area, layer_, config, placed, required, maximum);
+      });
+  ASSERT_EQ(selected[0].size(), 1);
+  EXPECT_EQ(generations, 1);
+  EXPECT_DOUBLE_EQ(rectangleArea(selected[0][0]), 1200000);
+}
+
+TEST_F(DiscreteDensityCheckTest, AlternativesRespectShrinkingDensityHeadroom)
+{
+  FillShapesConfig config;
+  config.shapes = {{4000, 4000}, {2000, 2000}, {1000, 1000}};
+  config.space_to_fill = 1000;
+  config.manufacturing_grid = 5;
+  Polygon90Set area;
+  area.insert(Rectangle(0, 0, 9000, 9000));
+  const auto candidates = makeFillCandidates(area, layer_, config);
+  double capacity = 0;
+  for (const auto& rectangle : candidates) {
+    capacity += rectangleArea(rectangle);
+  }
+  FillLPProblem problem{{81000000}, {0}, {capacity}, {{odb::Rect(), {0}}}};
+  problem.fill_spacing = odb::Point(1000, 1000);
+  LPFillOptions options;
+  options.min_density = options.min_tile_density = 6.0 / 81;
+  options.max_density = options.max_tile_density = 7.0 / 81;
+  int generations = 0;
+  const auto selected = selectLPFillCandidates(
+      problem,
+      {candidates},
+      {6000000},
+      options,
+      [&](size_t,
+          const auto& placed,
+          const double required,
+          const double maximum) {
+        ++generations;
+        return makeFillAlternatives(
+            area, layer_, config, placed, required, maximum);
+      });
+  EXPECT_GE(generations, 1);
+  ASSERT_EQ(selected[0].size(), 3);
+  EXPECT_DOUBLE_EQ(rectangleArea(selected[0][0]), 4000000);
+  for (size_t i = 0; i < selected[0].size(); ++i) {
+    const auto& a = selected[0][i];
+    for (size_t j = i + 1; j < selected[0].size(); ++j) {
+      const auto& b = selected[0][j];
+      EXPECT_TRUE(xl(a) - xh(b) >= 1000 || xl(b) - xh(a) >= 1000
+                  || yl(a) - yh(b) >= 1000 || yl(b) - yh(a) >= 1000);
+    }
+  }
+  double placed = 0;
+  for (const auto& rectangle : selected[0]) {
+    placed += rectangleArea(rectangle);
+  }
+  EXPECT_DOUBLE_EQ(placed, 6000000);
+}
+
+TEST_F(DiscreteDensityCheckTest,
+       LPInsertsSmallerFillWhenLargerSizeExceedsMaximum)
+{
+  const auto path = ::testing::TempDir() + "fin_smaller_alternative_rules.json";
+  {
+    std::ofstream output(path);
+    output
+        << R"({"layers":{"M2":{"name":"M2","space_to_outline":0,)"
+           R"("non-opc":{"datatype":0,"space_to_fill":1,"space_to_non_fill":0,)"
+           R"("width":[4,2],"height":[4,2]}}}})";
+  }
+  LPFillOptions options;
+  options.rules_file = path;
+  options.area = {40, 40, 60, 60};
+  options.window_size = 10;
+  options.resolution = 2;
+  options.min_density = options.min_tile_density = 0.15;
+  options.max_density = options.max_tile_density = 0.20;
+  const odb::Rect region(40000, 40000, 60000, 60000);
+  const FillGrid grid(region, odb::Point(10000, 10000), odb::Point(5000, 5000));
+  for (const auto* solver : {"glop", "pdlp"}) {
+    SCOPED_TRACE(solver);
+    options.solver = solver;
+    Finale finale(db_.get(), &logger_);
+    finale.lpFill(options);
+    std::vector<odb::dbFill*> added;
+    std::vector<Rectangle> rectangles;
+    for (auto* fill : block_->getFills()) {
+      odb::Rect bounds;
+      fill->getRect(bounds);
+      if (region.contains(bounds)) {
+        added.push_back(fill);
+        rectangles.emplace_back(
+            bounds.xMin(), bounds.yMin(), bounds.xMax(), bounds.yMax());
+      }
+    }
+    ASSERT_EQ(added.size(), 16);
+    expectGridRectangles(rectangles, region, 2000, 2000, 1000, 5);
+    const auto tile_areas = grid.metalAreas(rectangles, 2);
+    for (const double metal : tile_areas) {
+      EXPECT_DOUBLE_EQ(metal / 25000000, 0.16);
+    }
+    for (const double density : grid.windowDensities(tile_areas)) {
+      EXPECT_DOUBLE_EQ(density, 0.16);
+    }
+    for (auto* fill : added) {
+      odb::dbFill::destroy(fill);
+    }
+    EXPECT_EQ(block_->getFills().size(), 2);
   }
   std::filesystem::remove(path);
 }

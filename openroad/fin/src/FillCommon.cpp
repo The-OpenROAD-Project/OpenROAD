@@ -570,6 +570,52 @@ std::vector<Rectangle> makeFillCandidates(const Polygon90Set& area,
   return candidates;
 }
 
+std::vector<Rectangle> makeFillAlternatives(
+    const Polygon90Set& area,
+    dbTechLayer* layer,
+    const FillShapesConfig& config,
+    const std::vector<Rectangle>& selected,
+    const double required_area,
+    const double maximum_area)
+{
+  auto alternatives = config;
+  std::erase_if(alternatives.shapes, [maximum_area](const auto& shape) {
+    return static_cast<double>(shape.first) * shape.second > maximum_area;
+  });
+  if (alternatives.shapes.empty()) {
+    return {};
+  }
+  std::stable_sort(
+      alternatives.shapes.begin(),
+      alternatives.shapes.end(),
+      [required_area](const auto& a, const auto& b) {
+        const double area_a = static_cast<double>(a.first) * a.second;
+        const double area_b = static_cast<double>(b.first) * b.second;
+        const bool covers_a = area_a >= required_area;
+        const bool covers_b = area_b >= required_area;
+        if (covers_a != covers_b) {
+          return covers_a;
+        }
+        return covers_a ? area_a < area_b : area_a > area_b;
+      });
+  // Only selected shapes reserve space when generating a fallback packing.
+  Polygon90Set occupied;
+  for (const auto& rectangle : selected) {
+    occupied.insert(rectangle);
+  }
+  const auto [space_x, space_y] = getSpacing(layer, config);
+  bloat(occupied, space_x, space_x, space_y, space_y);
+  const Polygon90Set available = area - occupied;
+  std::vector<Rectangle> candidates;
+  for (const auto& shape : alternatives.shapes) {
+    auto single_size = config;
+    single_size.shapes = {shape};
+    const auto packing = makeFillCandidates(available, layer, single_size);
+    candidates.insert(candidates.end(), packing.begin(), packing.end());
+  }
+  return candidates;
+}
+
 double rectangleArea(const Rectangle& rectangle)
 {
   return (static_cast<double>(xh(rectangle)) - xl(rectangle))

@@ -168,6 +168,7 @@ struct LayerCandidates
 {
   FillLPProblem problem;
   std::vector<std::vector<Rectangle>> candidates;
+  std::vector<Polygon90Set> available;
 };
 
 LayerCandidates prepareLayer(odb::dbBlock* block,
@@ -189,10 +190,12 @@ LayerCandidates prepareLayer(odb::dbBlock* block,
   auto obstacles = grid.partition(rectangles);
   const size_t count = grid.tiles().size();
   result.candidates.resize(count);
+  result.available.resize(count);
   result.problem.capacities.resize(count);
   result.problem.tile_areas.resize(count);
   result.problem.windows = grid.windows();
   const auto [space_x, space_y] = getSpacing(layer, config);
+  result.problem.fill_spacing = odb::Point(space_x, space_y);
   const int64_t manufacturing_grid
       = std::max(block->getDb()->getTech()->getManufacturingGrid(), 1);
   // The two grid-rounded half margins provide the inter-tile fill spacing.
@@ -214,8 +217,34 @@ LayerCandidates prepareLayer(odb::dbBlock* block,
       result.problem.capacities[i] += rectangleArea(candidate);
     }
     result.problem.tile_areas[i] = static_cast<double>(tile.area());
+    result.available[i] = std::move(area);
   });
   return result;
+}
+
+std::vector<std::vector<Rectangle>> selectLayerCandidates(
+    const LayerCandidates& candidates,
+    odb::dbTechLayer* layer,
+    const FillShapesConfig& config,
+    const std::vector<double>& targets,
+    const LPFillOptions& options)
+{
+  return selectLPFillCandidates(candidates.problem,
+                                candidates.candidates,
+                                targets,
+                                options,
+                                [&](const size_t tile,
+                                    const std::vector<Rectangle>& placed,
+                                    const double required,
+                                    const double maximum) {
+                                  return makeFillAlternatives(
+                                      candidates.available[tile],
+                                      layer,
+                                      config,
+                                      placed,
+                                      required,
+                                      maximum);
+                                });
 }
 
 struct PlacedLayer
@@ -363,13 +392,119 @@ void reportLayerFill(utl::Logger* logger,
                statistics.placement_seconds);
 }
 
+struct WindowFillBounds
+{
+  std::vector<std::vector<size_t>> by_tile;
+  std::vector<double> metal;
+  std::vector<double> minimum;
+  std::vector<double> maximum;
+};
+
+WindowFillBounds makeWindowFillBounds(const FillLPProblem& problem,
+                                      const std::vector<double>& placed,
+                                      const LPFillOptions& options)
+{
+  WindowFillBounds result;
+  result.by_tile.resize(placed.size());
+  for (size_t w = 0; w < problem.windows.size(); ++w) {
+    double area = 0.0;
+    double original = 0.0;
+    double metal = 0.0;
+    for (const size_t tile : problem.windows[w].tiles) {
+      result.by_tile[tile].push_back(w);
+      area += problem.tile_areas[tile];
+      original += problem.metal_areas[tile];
+      metal += problem.metal_areas[tile] + placed[tile];
+    }
+    result.metal.push_back(metal);
+    result.minimum.push_back(options.min_density * area);
+    result.maximum.push_back(std::max(original, options.max_density * area));
+  }
+  return result;
+}
+
+bool respectsFillSpacing(const Rectangle& candidate,
+                         const std::vector<Rectangle>& selected,
+                         const odb::Point& spacing)
+{
+  return std::all_of(selected.begin(), selected.end(), [&](const auto& shape) {
+    return int64_t{xl(candidate)} - xh(shape) >= spacing.x()
+           || int64_t{xl(shape)} - xh(candidate) >= spacing.x()
+           || int64_t{yl(candidate)} - yh(shape) >= spacing.y()
+           || int64_t{yl(shape)} - yh(candidate) >= spacing.y();
+  });
+}
+
+void repairAlternativeCandidates(const FillLPProblem& problem,
+                                 const FillCandidateGenerator& generate,
+                                 const LPFillOptions& options,
+                                 WindowFillBounds& windows,
+                                 std::vector<std::vector<Rectangle>>& selected,
+                                 std::vector<double>& placed)
+{
+  for (const bool tile_only : {true, false}) {
+    for (size_t tile = 0; tile < selected.size(); ++tile) {
+      if (problem.capacities[tile] == 0) {
+        continue;
+      }
+      const auto required = [&] {
+        double deficit
+            = tile_only ? options.min_tile_density * problem.tile_areas[tile]
+                              - problem.metal_areas[tile] - placed[tile]
+                        : 0.0;
+        if (!tile_only) {
+          for (const size_t w : windows.by_tile[tile]) {
+            deficit = std::max(deficit, windows.minimum[w] - windows.metal[w]);
+          }
+        }
+        return std::max(deficit, 0.0);
+      };
+      const auto available = [&] {
+        double slack
+            = std::max(problem.metal_areas[tile],
+                       options.max_tile_density * problem.tile_areas[tile])
+              - problem.metal_areas[tile] - placed[tile];
+        for (const size_t w : windows.by_tile[tile]) {
+          slack = std::min(slack, windows.maximum[w] - windows.metal[w]);
+        }
+        return slack;
+      };
+      while (required() > 0 && available() > 0) {
+        const auto candidates
+            = generate(tile, selected[tile], required(), available());
+        bool added = false;
+        for (const auto& candidate : candidates) {
+          if (required() <= 0) {
+            break;
+          }
+          const double area = rectangleArea(candidate);
+          if (area <= 0 || area > available()
+              || !respectsFillSpacing(
+                  candidate, selected[tile], problem.fill_spacing)) {
+            continue;
+          }
+          selected[tile].push_back(candidate);
+          placed[tile] += area;
+          for (const size_t w : windows.by_tile[tile]) {
+            windows.metal[w] += area;
+          }
+          added = true;
+        }
+        if (!added) {
+          break;
+        }
+      }
+    }
+  }
+}
 }  // namespace
 
 std::vector<std::vector<Rectangle>> selectLPFillCandidates(
     const FillLPProblem& problem,
     const std::vector<std::vector<Rectangle>>& candidates,
     const std::vector<double>& targets,
-    const LPFillOptions& options)
+    const LPFillOptions& options,
+    const FillCandidateGenerator& alternatives)
 {
   const size_t count = candidates.size();
   std::vector<std::vector<Rectangle>> selected(count);
@@ -386,22 +521,11 @@ std::vector<std::vector<Rectangle>> selectLPFillCandidates(
       }
     }
   });
-  std::vector<std::vector<size_t>> tile_windows(count);
-  std::vector<double> window_metal(problem.windows.size(), 0.0);
-  std::vector<double> window_min(problem.windows.size(), 0.0);
-  std::vector<double> window_max(problem.windows.size(), 0.0);
-  for (size_t w = 0; w < problem.windows.size(); ++w) {
-    double area = 0.0;
-    double original = 0.0;
-    for (const size_t tile : problem.windows[w].tiles) {
-      tile_windows[tile].push_back(w);
-      area += problem.tile_areas[tile];
-      original += problem.metal_areas[tile];
-      window_metal[w] += problem.metal_areas[tile] + placed[tile];
-    }
-    window_min[w] = options.min_density * area;
-    window_max[w] = std::max(original, options.max_density * area);
-  }
+  auto windows = makeWindowFillBounds(problem, placed, options);
+  const auto& tile_windows = windows.by_tile;
+  auto& window_metal = windows.metal;
+  const auto& window_min = windows.minimum;
+  const auto& window_max = windows.maximum;
   // Repair tile minima first so window repair accounts for those additions.
   for (const bool tile_only : {true, false}) {
     for (size_t tile = 0; tile < count; ++tile) {
@@ -441,6 +565,10 @@ std::vector<std::vector<Rectangle>> selectLPFillCandidates(
         return true;
       });
     }
+  }
+  if (alternatives) {
+    repairAlternativeCandidates(
+        problem, alternatives, options, windows, selected, placed);
   }
   return selected;
 }
@@ -618,8 +746,8 @@ void LPFill::fillLayer(odb::dbBlock* block,
                    layer->getConstName(),
                    solution.status);
   }
-  const auto selected = selectLPFillCandidates(
-      candidates.problem, candidates.candidates, solution.fill_areas, options);
+  const auto selected = selectLayerCandidates(
+      candidates, layer, config.non_opc, solution.fill_areas, options);
   const auto placed = insertLayerFills(block,
                                        layer,
                                        selected,
