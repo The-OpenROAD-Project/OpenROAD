@@ -60,13 +60,13 @@
 #include "utl/mem_stats.h"
 #include "utl/scope.h"
 
+using ::std::abs;
+using ::std::max;
+using ::std::min;
+
+using ::utl::RSZ;
+
 namespace rsz {
-
-using std::abs;
-using std::max;
-using std::min;
-
-using utl::RSZ;
 
 namespace {
 
