@@ -11,9 +11,9 @@ Workflow for each requirements pair (`bazel/requirements.in` and
    so pip's backtracking resolver selects the newest compatible direct and
    transitive versions past the cooldown.
 3. Write the resolved direct versions back as exact `==` pins.
-4. Run `//bazel:requirements*.update` once more without `--upgrade` or
-   `--uploaded-prior-to` so every locked version gets its complete hash set for
-   `//bazel:requirements*.test`.
+4. Run `//bazel:requirements*.update -- --no-reuse-hashes` without `--upgrade`
+   or `--uploaded-prior-to` so every locked version fetches its complete hash
+   set for `//bazel:requirements*.test`.
 5. Run `bazel mod deps --lockfile_mode=update`.
 """
 
@@ -341,9 +341,6 @@ def format_pr_body(
             lines.append(f"| `{name}` | `{ver}` | {reason} |")
         lines.append("")
 
-    lines.append(
-        "This PR is opened with `github.token`. Close and reopen it if you want to trigger `pull_request` GitHub Actions workflows."
-    )
     return "\n".join(lines).rstrip() + "\n"
 
 
