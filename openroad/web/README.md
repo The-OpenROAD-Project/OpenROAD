@@ -752,8 +752,11 @@ ESLint 10 dropped Chalk, so `packageExtensions` in `pnpm-workspace.yaml` keeps
 Chalk 4 available to the formatter.
 
 Both Bazel (`MODULE.bazel`) and Dependabot read the pinned pnpm version from
-`"packageManager"` in `package.json`. Keep that version on a release present in
-`aspect_rules_js`'s integrity table (or include a `+sha512.<hex>` suffix).
+`"packageManager"` in `package.json` (kept in sync with
+`openroad/web/test/package.json`). Keep that version on a release listed in
+`aspect_rules_js`'s `versions.bzl` (including `@pnpm/exe.*` binaries for pnpm
+12+). pnpm 12 writes a two-document `pnpm-lock.yaml` whose leading document
+locks `packageManagerDependencies`.
 
 To add or upgrade a library:
 
