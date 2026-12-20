@@ -56,6 +56,8 @@ ARG numThreads=NotSet
 # --build-arg orVersion=2026-09-10. The build context has no .git directory,
 # so the Bazel stamp cannot find the version by itself.
 ARG orVersion=""
+# Extra flags forwarded to etc/Build.sh, for example --build-arg orBuildArgs=-no-lto.
+ARG orBuildArgs=""
 
 RUN <<EOF
 set -e
@@ -115,9 +117,14 @@ RUN --mount=type=cache,target=/home/user/.cache/bazel-disk-cache,uid=9000,gid=90
     --mount=type=secret,id=bazelrc,target=/OpenROAD/user.bazelrc,uid=9000,gid=9000,mode=0400,required=false \
     <<'EOF'
 set -e
+# Disable pathname expansion while splitting orBuildArgs into Build.sh flags.
+# Place orBuildArgs before fixed Docker paths so -prefix and -dir always win.
+set -f
+# shellcheck disable=SC2086
 OPENROAD_VERSION="$orVersion" \
-    bash ./etc/Build.sh -prefix=/OpenROAD/install -threads="$numThreads" \
-        -dir=/OpenROAD/build
+    bash ./etc/Build.sh $orBuildArgs \
+        -prefix=/OpenROAD/install -threads="$numThreads" -dir=/OpenROAD/build
+set +f
 test -x /OpenROAD/install/bin/openroad
 # Stop the server before removing the output base that holds its log.
 bazelisk shutdown 2>/dev/null || bazel shutdown 2>/dev/null || true

@@ -50,7 +50,9 @@ This means that all developer builds will **read from** the public remote cache 
 
 The Remote Asset API endpoint only serves archives that are already cached; it never fetches a URL for an anonymous caller. `--experimental_remote_downloader_local_fallback` makes Bazel download from the original host on a miss.
 
-CI builds Linux with `--config=ci`, which includes `--config=opt` (`-O3` and ThinLTO). Cached action results are keyed by the full action, so add `--config=opt` to a local Linux build to hit CI's Action Cache entries; a default build (`-c opt`, without `--config=opt`) compiles with different flags and misses.
+`--config=ci` configures cache plumbing only and uses the default `-c opt` non-LTO compile flags, so local Linux builds match CI's non-LTO Action Cache entries when other action inputs match.
+Adding `--config=opt` enables `-O3` and ThinLTO (unstamped), while `--config=release` also enables `--stamp` (writing the OpenSTA commit into `StaConfig.hh` in a git checkout).
+Both use separate Action Cache entries from default non-LTO builds.
 
 #### Disabling the Remote Cache
 
@@ -84,7 +86,7 @@ The Jenkins pipeline uses a specific configuration for its builds. This is prima
 * All CI builds use the `--config=ci` profile.
 * The `ci` config enables **read/write** access to the remote cache, populating it with the latest artifacts for **all branches**.
 * Jenkins writes through its internal Buildbarn endpoints; the public endpoints in `.bazelrc` stay read-only.
-* It also disables the local disk cache for CI builds to ensure clean builds.
+* It clears `--disk_cache=` in `.bazelrc` so CI starts without a home-directory disk cache. Jenkins pipelines can still pass a node-local `--disk_cache` flag on the command line when configured.
 
 Here are the relevant settings from `.bazelrc`:
 
@@ -92,7 +94,6 @@ Here are the relevant settings from `.bazelrc`:
 build:ci --remote_download_minimal
 build:ci --remote_upload_local_results=true
 build:ci --disk_cache=
-build:ci --config=opt
 ```
 
 ---

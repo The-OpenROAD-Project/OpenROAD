@@ -810,7 +810,7 @@ To test a PR with the GUI on gcd, build the PR and run ORFS with it:
 ```
     $ git fetch origin pull/7856/head
     $ git checkout FETCH_HEAD
-    $ bazelisk build //:openroad
+    $ bazelisk build --//:platform=gui //:openroad
     $ OPENROAD_EXE=$(pwd)/bazel-bin/openroad/openroad make --dir ~/OpenROAD-flow-scripts/flow/ DESIGN_CONFIG=designs/asap7/gcd/config.mk
     $ OPENROAD_EXE=$(pwd)/bazel-bin/openroad/openroad make --dir ~/OpenROAD-flow-scripts/flow/ DESIGN_CONFIG=designs/asap7/gcd/config.mk gui_final
 ```
