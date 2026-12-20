@@ -27,6 +27,7 @@ class gcNet : public gcBlockObject
   gcNet(const int numLayers)
       : fixedPolygons_(numLayers),
         routePolygons_(numLayers),
+        routePolygonBoxes_(numLayers),
         fixedRectangles_(numLayers),
         routeRectangles_(numLayers),
         pins_(numLayers),
@@ -46,6 +47,9 @@ class gcNet : public gcBlockObject
       fixedPolygons_[layerNum] += rect;
     } else {
       routePolygons_[layerNum] += rect;
+      if (box.dx() > 0 && box.dy() > 0) {
+        routePolygonBoxes_[layerNum].push_back(box);
+      }
     }
   }
   void addRectangle(const odb::Rect& box,
@@ -83,6 +87,8 @@ class gcNet : public gcBlockObject
     auto size = routePolygons_.size();
     routePolygons_.clear();
     routePolygons_.resize(size);
+    routePolygonBoxes_.clear();
+    routePolygonBoxes_.resize(size);
     routeRectangles_.clear();
     routeRectangles_.resize(size);
     taperedRects_.clear();
@@ -111,6 +117,22 @@ class gcNet : public gcBlockObject
       return fixedPolygons_[layerNum];
     }
     return routePolygons_[layerNum];
+  }
+  // True when the route polygons on the layer overlap the rect with positive
+  // area, the same as a non-empty intersection with getPolygons(layerNum).
+  bool hasRouteOverlap(frLayerNum layerNum,
+                       const gtl::rectangle_data<frCoord>& rect) const
+  {
+    if (gtl::xl(rect) >= gtl::xh(rect) || gtl::yl(rect) >= gtl::yh(rect)) {
+      return false;
+    }
+    for (const odb::Rect& box : routePolygonBoxes_[layerNum]) {
+      if (box.xMin() < gtl::xh(rect) && gtl::xl(rect) < box.xMax()
+          && box.yMin() < gtl::yh(rect) && gtl::yl(rect) < box.yMax()) {
+        return true;
+      }
+    }
+    return false;
   }
   const std::vector<std::vector<gtl::rectangle_data<frCoord>>>& getRectangles(
       bool isFixed = false) const
@@ -258,6 +280,8 @@ class gcNet : public gcBlockObject
       fixedPolygons_;  // only routing layer
   std::vector<gtl::polygon_90_set_data<frCoord>>
       routePolygons_;  // only routing layer
+  // The boxes added to routePolygons_, kept for fast overlap tests.
+  std::vector<std::vector<odb::Rect>> routePolygonBoxes_;
   std::vector<std::vector<gtl::rectangle_data<frCoord>>>
       fixedRectangles_;  // only cut layer
   std::vector<std::vector<gtl::rectangle_data<frCoord>>>
