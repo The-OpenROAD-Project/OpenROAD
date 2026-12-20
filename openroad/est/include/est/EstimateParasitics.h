@@ -27,6 +27,7 @@
 #include "grt/GlobalRouter.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "sta/ArcDelayCalc.hh"
 #include "sta/Hash.hh"
 #include "sta/MinMax.hh"
 #include "sta/NetworkClass.hh"
