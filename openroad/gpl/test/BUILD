@@ -322,6 +322,7 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/est",
         "//openroad/gpl",
+        "//openroad/gpl:gpl_impl",
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
