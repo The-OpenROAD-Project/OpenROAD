@@ -1,0 +1,62 @@
+%define _binary_payload w2T0.xzdio
+%define debug_package %{nil}
+%global __os_install_post %{nil}
+%global _build_id_links none
+
+Name:           openroad
+Version:        @VERSION@
+Release:        @RELEASE@
+Summary:        OpenROAD RTL-to-GDSII digital physical design tool
+
+License:        GPL-3.0-only
+URL:            https://theopenroadproject.org
+Vendor:         The OpenROAD Project
+
+AutoReqProv:    no
+Requires:       glibc >= 2.28
+Requires:       libX11
+Requires:       libX11-xcb
+Requires:       libSM
+Requires:       libICE
+Requires:       libxcb
+Requires:       xcb-util-cursor
+Requires:       xcb-util-wm
+Requires:       xcb-util-image
+Requires:       xcb-util-keysyms
+Requires:       xcb-util-renderutil
+Requires:       xcb-util
+Requires:       dbus-libs
+Requires:       fontconfig
+Requires:       libxkbcommon
+Requires:       libxkbcommon-x11
+
+%description
+OpenROAD is an open-source, integrated RTL-to-GDSII physical design
+application for digital integrated circuits. This package provides the
+OpenROAD binary with Qt GUI support, manual pages, and desktop entry.
+
+%install
+rm -rf %{buildroot}
+mkdir -p %{buildroot}
+cp -a @PAYLOAD_DIR@/usr %{buildroot}/usr
+install -d -m 0755 %{buildroot}/usr/share/licenses/openroad
+install -m 0644 %{buildroot}/usr/share/doc/openroad/copyright %{buildroot}/usr/share/licenses/openroad/copyright
+install -m 0644 %{buildroot}/usr/share/doc/openroad/LICENSE.GPL-3.0 %{buildroot}/usr/share/licenses/openroad/LICENSE.GPL-3.0
+install -m 0644 %{buildroot}/usr/share/doc/openroad/LICENSE.BSD-3-Clause %{buildroot}/usr/share/licenses/openroad/LICENSE.BSD-3-Clause
+install -m 0644 %{buildroot}/usr/share/doc/openroad/THIRD-PARTY-NOTICES %{buildroot}/usr/share/licenses/openroad/THIRD-PARTY-NOTICES
+
+%files
+%defattr(-,root,root,-)
+/usr/bin/openroad
+/usr/share/applications/openroad.desktop
+/usr/share/openroad
+%doc /usr/share/doc/openroad
+%dir /usr/share/licenses/openroad
+%license /usr/share/licenses/openroad/copyright
+%license /usr/share/licenses/openroad/LICENSE.GPL-3.0
+%license /usr/share/licenses/openroad/LICENSE.BSD-3-Clause
+%license /usr/share/licenses/openroad/THIRD-PARTY-NOTICES
+
+%changelog
+* @CHANGELOG_DATE@ The OpenROAD Project <openroad@openroad.tools> - @VERSION@-@RELEASE@
+- Release @FULL_VERSION@

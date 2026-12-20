@@ -1,0 +1,112 @@
+Third-Party Notices for OpenROAD @VERSION@
+========================================================================
+
+Source repository: @SOURCE_URL@
+
+This binary distribution of OpenROAD is distributed as a combined work
+under GPL-3.0-only because it statically links OpenSTA (GPL-3.0-or-later)
+and Qt Charts (GPL-3.0-only). Full license texts are installed alongside
+this file in:
+
+  - /usr/share/doc/openroad/LICENSE.GPL-3.0
+  - /usr/share/doc/openroad/LICENSE.BSD-3-Clause
+  - /usr/share/doc/openroad/copyright
+
+OpenROAD includes or statically links the following third-party software:
+
+------------------------------------------------------------------------
+OpenSTA (openroad/sta/*)
+License: GPL-3.0-or-later
+Website: https://github.com/The-OpenROAD-Project/OpenSTA
+Copyright (c) Parallax Software, Inc.
+
+------------------------------------------------------------------------
+Qt Charts
+License: GPL-3.0-only
+Website: https://www.qt.io/
+Copyright (c) The Qt Company Ltd.
+
+------------------------------------------------------------------------
+Qt Base (Qt 6)
+License: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
+Website: https://www.qt.io/
+Copyright (c) The Qt Company Ltd.
+
+------------------------------------------------------------------------
+FreeType
+License: FTL OR GPL-2.0-or-later
+Website: https://freetype.org/
+Portions of this software are copyright (c) The FreeType Project
+(www.freetype.org). All rights reserved.
+
+------------------------------------------------------------------------
+GLib
+License: LGPL-2.1-or-later
+Website: https://gitlab.gnome.org/GNOME/glib
+Copyright (c) The GLib Authors.
+
+------------------------------------------------------------------------
+Eigen
+License: MPL-2.0
+Website: https://eigen.tuxfamily.org/
+Copyright (c) Eigen contributors.
+
+------------------------------------------------------------------------
+bliss
+License: LGPL-3.0-only
+Website: https://users.aalto.fi/~tjunttil/bliss/
+Copyright (c) Tommi Junttila and Petteri Kaski.
+
+------------------------------------------------------------------------
+Google OR-Tools
+License: Apache-2.0
+Website: https://developers.google.com/optimization
+Copyright (c) Google LLC.
+
+------------------------------------------------------------------------
+SCIP Optimization Suite
+License: Apache-2.0
+Website: https://www.scipopt.org/
+Copyright (c) Zuse Institute Berlin (ZIB).
+
+------------------------------------------------------------------------
+ABC
+License: MIT-like (UC Berkeley)
+Website: https://github.com/berkeley-abc/abc
+Copyright (c) The Regents of the University of California.
+
+------------------------------------------------------------------------
+yosys-slang (sv-elab)
+License: MIT / ISC
+Website: https://github.com/povik/yosys-slang
+Copyright (c) yosys-slang and slang contributors.
+
+------------------------------------------------------------------------
+linenoise (third-party/linenoise)
+License: BSD-2-Clause
+Website: https://github.com/antirez/linenoise
+Copyright (c) Salvatore Sanfilippo and Pieter Noordhuis.
+
+------------------------------------------------------------------------
+LodePNG (third-party/lodepng)
+License: Zlib
+Website: https://lodev.org/lodepng/
+Copyright (c) Lode Vandevenne.
+
+------------------------------------------------------------------------
+stb_truetype (third-party/stb_truetype)
+License: MIT OR Unlicense
+Website: https://github.com/nothings/stb
+Copyright (c) Sean Barrett.
+
+------------------------------------------------------------------------
+gif-h (third-party/gif-h)
+License: Unlicense
+Website: https://github.com/charlietangora/gif-h
+Copyright (c) Charlie Tangora.
+
+------------------------------------------------------------------------
+CORE-MATH (third-party/core-math)
+License: MIT
+Website: https://core-math.gitlabpages.inria.fr/
+Copyright (c) INRIA and CORE-MATH contributors.

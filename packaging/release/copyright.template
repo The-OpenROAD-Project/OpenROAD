@@ -1,0 +1,45 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: OpenROAD
+Upstream-Contact: The OpenROAD Project <openroad@openroad.tools>
+Source: @SOURCE_URL@
+
+Files: *
+Copyright: 2018-2026 The OpenROAD Authors
+License: BSD-3-Clause
+ OpenROAD source code is licensed under the BSD-3-Clause license.
+ The full text is installed at /usr/share/doc/openroad/LICENSE.BSD-3-Clause.
+
+Files: openroad/sta/*
+Copyright: Parallax Software, Inc.
+License: GPL-3.0-or-later
+ OpenSTA is statically linked into the OpenROAD binary under the GNU
+ General Public License, version 3 or later.
+ The full text is installed at /usr/share/doc/openroad/LICENSE.GPL-3.0.
+
+Files: usr/bin/openroad
+Copyright: 2018-2026 The OpenROAD Authors and third-party contributors
+License: GPL-3.0-only
+ Combined binary work notice (OpenROAD @VERSION@):
+ .
+ Although OpenROAD's own source code is licensed under BSD-3-Clause, this
+ binary distribution statically links OpenSTA (GPL-3.0-or-later) and Qt
+ Charts (GPL-3.0-only), together with Qt Base and other third-party
+ libraries listed in /usr/share/doc/openroad/THIRD-PARTY-NOTICES.
+ Consequently, the combined binary work is distributed under GPL-3.0-only.
+ .
+ The complete text of the GNU General Public License version 3 is
+ installed at /usr/share/doc/openroad/LICENSE.GPL-3.0.
+ .
+ Written Offer of Corresponding Source (GPL-3.0 Section 6(d)):
+ .
+ In accordance with Section 6(d) of the GNU General Public License
+ version 3, the Corresponding Source for this binary build of OpenROAD
+ @VERSION@ -- including the OpenROAD repository, the openroad/sta/*
+ submodule revision, build scripts, and Bazel dependency metadata -- is
+ publicly available at no charge from:
+ .
+   @SOURCE_URL@
+ .
+ This offer is valid for at least three years from the date of
+ distribution and for as long as the project offers support for this
+ release.
