@@ -128,7 +128,7 @@ for expected_file in \
   /usr/share/licenses/openroad/LICENSE.Tcl \
   /usr/share/licenses/openroad/LICENSE.ABC \
   /usr/share/licenses/openroad/LICENSE.HarfBuzz \
-  /usr/share/licenses/openroad/LICENSE.libwebp \
+  /usr/share/licenses/openroad/LICENSE.webp \
   /usr/share/licenses/openroad/LICENSE.CUDD \
   /usr/share/licenses/openroad/LICENSE.yosys-slang \
   /usr/share/licenses/openroad/LICENSE.DejaVu-Bitstream-Vera \

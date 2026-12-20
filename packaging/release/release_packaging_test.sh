@@ -35,7 +35,7 @@ for f in \
   LICENSE.MPL-2.0 \
   LICENSE.Tcl \
   LICENSE.Unicode-3.0 \
-  LICENSE.libwebp \
+  LICENSE.webp \
   LICENSE.yosys-slang \
   common.sh \
   copyright.template \
@@ -167,7 +167,7 @@ for expected in \
   usr/share/licenses/openroad/LICENSE.Tcl \
   usr/share/licenses/openroad/LICENSE.ABC \
   usr/share/licenses/openroad/LICENSE.HarfBuzz \
-  usr/share/licenses/openroad/LICENSE.libwebp \
+  usr/share/licenses/openroad/LICENSE.webp \
   usr/share/licenses/openroad/LICENSE.CUDD \
   usr/share/licenses/openroad/LICENSE.yosys-slang \
   usr/share/licenses/openroad/LICENSE.DejaVu-Bitstream-Vera \

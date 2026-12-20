@@ -76,7 +76,7 @@ for required_file in \
   "${SCRIPT_DIR}/LICENSE.Tcl" \
   "${SCRIPT_DIR}/LICENSE.ABC" \
   "${SCRIPT_DIR}/LICENSE.HarfBuzz" \
-  "${SCRIPT_DIR}/LICENSE.libwebp" \
+  "${SCRIPT_DIR}/LICENSE.webp" \
   "${SCRIPT_DIR}/LICENSE.CUDD" \
   "${SCRIPT_DIR}/LICENSE.yosys-slang" \
   "${SCRIPT_DIR}/copyright.template" \
@@ -152,7 +152,7 @@ install -m 0644 "${SCRIPT_DIR}/LICENSE.Unicode-3.0" "${LICENSE_DIR}/LICENSE.Unic
 install -m 0644 "${SCRIPT_DIR}/LICENSE.Tcl" "${LICENSE_DIR}/LICENSE.Tcl"
 install -m 0644 "${SCRIPT_DIR}/LICENSE.ABC" "${LICENSE_DIR}/LICENSE.ABC"
 install -m 0644 "${SCRIPT_DIR}/LICENSE.HarfBuzz" "${LICENSE_DIR}/LICENSE.HarfBuzz"
-install -m 0644 "${SCRIPT_DIR}/LICENSE.libwebp" "${LICENSE_DIR}/LICENSE.libwebp"
+install -m 0644 "${SCRIPT_DIR}/LICENSE.webp" "${LICENSE_DIR}/LICENSE.webp"
 install -m 0644 "${SCRIPT_DIR}/LICENSE.CUDD" "${LICENSE_DIR}/LICENSE.CUDD"
 install -m 0644 "${SCRIPT_DIR}/LICENSE.yosys-slang" "${LICENSE_DIR}/LICENSE.yosys-slang"
 install -m 0644 "${DEJAVU_LICENSE_SRC}" "${LICENSE_DIR}/LICENSE.DejaVu-Bitstream-Vera"

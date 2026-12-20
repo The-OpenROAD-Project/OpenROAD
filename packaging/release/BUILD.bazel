@@ -16,7 +16,7 @@ sh_test(
         "LICENSE.MPL-2.0",
         "LICENSE.Tcl",
         "LICENSE.Unicode-3.0",
-        "LICENSE.libwebp",
+        "LICENSE.webp",
         "LICENSE.yosys-slang",
         "common.sh",
         "copyright.template",
