@@ -90,6 +90,8 @@ jobs:
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
+          # shellcheck source=packaging/release/common.sh
+          . packaging/release/common.sh
           IS_QUARTERLY="false"
           if [[ -n "${INPUT_TAG}" ]]; then
             IS_QUARTERLY="true"
@@ -112,7 +114,7 @@ jobs:
           TARGET_SHA="$(git rev-parse HEAD)"
           if [[ "${IS_QUARTERLY}" == "true" ]]; then
             VERSION="${INPUT_TAG}"
-            if [[ ! "${VERSION}" =~ ^[0-9]{2}Q[1-4]$ ]]; then
+            if ! validate_quarterly_tag "${VERSION}"; then
               echo "ERROR: Quarterly tag '${VERSION}' must match YYQ[1-4] (for example 26Q4)." >&2
               exit 1
             fi
@@ -122,18 +124,18 @@ jobs:
               exit 1
             fi
           else
-            if ! VERSION="$(git describe --tags --match '[0-9][0-9]Q[0-9]' 2>/dev/null)"; then
-              echo "ERROR: No quarterly ancestor tag matching '[0-9][0-9]Q[0-9]' (for example 26Q4) was found in git history." >&2
+            if ! VERSION="$(git describe --tags --match '[0-9][0-9]Q[1-4]' 2>/dev/null)"; then
+              echo "ERROR: No quarterly ancestor tag matching '[0-9][0-9]Q[1-4]' (for example 26Q4) was found in git history." >&2
               exit 1
             fi
           fi
-          if [[ ! "${VERSION}" =~ ^[0-9][A-Za-z0-9.+~-]*$ ]]; then
+          if ! validate_release_version "${VERSION}"; then
             echo "ERROR: Computed version '${VERSION}' is invalid." >&2
             exit 1
           fi
           SKIP="false"
           if [[ "${DRY_RUN}" != "true" && "${IS_QUARTERLY}" != "true" && ( "${EVENT_NAME}" == "schedule" || "${IS_PRERELEASE}" == "true" ) ]]; then
-            if [[ "${VERSION}" =~ ^[0-9]{2}Q[1-4]$ ]]; then
+            if validate_quarterly_tag "${VERSION}"; then
               echo "HEAD is at bare quarterly tag '${VERSION}'; skipping non-quarterly pre-release build."
               SKIP="true"
             fi
@@ -416,7 +418,7 @@ jobs:
           set -euo pipefail
           RELEASES_OUT="$(
             gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-              --jq '.[] | select(.prerelease == true and (.tag_name | test("^[0-9]{2}Q[0-9]-[0-9]+-g[0-9a-f]+$"))) | "\(.created_at)\t\(.tag_name)"'
+              --jq '.[] | select(.prerelease == true and (.tag_name | test("^[0-9]{2}Q[1-4]-[0-9]+-g[0-9a-f]+$"))) | "\(.created_at)\t\(.tag_name)"'
           )"
           if [[ -z "${RELEASES_OUT}" ]]; then
             exit 0

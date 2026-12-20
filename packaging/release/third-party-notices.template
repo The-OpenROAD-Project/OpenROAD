@@ -17,6 +17,10 @@ this file in /usr/share/licenses/openroad/:
   - /usr/share/licenses/openroad/LICENSE.Unicode-3.0
   - /usr/share/licenses/openroad/LICENSE.Tcl
   - /usr/share/licenses/openroad/LICENSE.ABC
+  - /usr/share/licenses/openroad/LICENSE.HarfBuzz
+  - /usr/share/licenses/openroad/LICENSE.libwebp
+  - /usr/share/licenses/openroad/LICENSE.CUDD
+  - /usr/share/licenses/openroad/LICENSE.yosys-slang
   - /usr/share/licenses/openroad/LICENSE.DejaVu-Bitstream-Vera
   - /usr/share/licenses/openroad/LICENSE.linenoise
   - /usr/share/licenses/openroad/LICENSE.munkres
@@ -54,16 +58,16 @@ Portions of this software are copyright (c) The FreeType Project
 (www.freetype.org). All rights reserved.
 
 ------------------------------------------------------------------------
-HarfBuzz
-License: MIT (see LICENSE.MIT)
+HarfBuzz (11.0.1)
+License: Old MIT (see LICENSE.HarfBuzz)
 Website: https://harfbuzz.github.io/
 Copyright (c) HarfBuzz contributors.
 
 ------------------------------------------------------------------------
-libwebp (Qt qwebp imageformat plugin)
-License: BSD-3-Clause (see LICENSE.BSD-3-Clause)
+libwebp (1.6.0, Qt qwebp imageformat plugin)
+License: BSD-3-Clause (see LICENSE.libwebp)
 Website: https://chromium.googlesource.com/webm/libwebp
-Copyright (c) Google Inc.
+Copyright (c) 2010 Google Inc.
 
 ------------------------------------------------------------------------
 GLib
@@ -123,10 +127,10 @@ Upstream Source: https://gitlab.com/libeigen/eigen/-/tree/3.4.0
 Copyright (c) Eigen contributors.
 
 ------------------------------------------------------------------------
-CUDD
-License: BSD-3-Clause (see LICENSE.BSD-3-Clause)
-Website: https://github.com/ivmai/cudd
-Copyright (c) Regents of the University of Colorado.
+CUDD (3.0.0)
+License: BSD-3-Clause (see LICENSE.CUDD)
+Website: https://github.com/cuddorg/cudd
+Copyright (c) 1995-2004 Regents of the University of Colorado.
 
 ------------------------------------------------------------------------
 ABC (v0.64)
@@ -135,10 +139,10 @@ Pinned Source: https://github.com/YosysHQ/abc/archive/refs/tags/v0.64.tar.gz
 Copyright (c) The Regents of the University of California.
 
 ------------------------------------------------------------------------
-yosys-slang (sv-elab)
-License: MIT / ISC (see LICENSE.MIT)
-Website: https://github.com/povik/yosys-slang
-Copyright (c) yosys-slang and slang contributors.
+yosys-slang (sv-elab 2026-11-24)
+License: ISC / MIT (see LICENSE.yosys-slang and LICENSE.MIT)
+Website: https://github.com/povik/sv-elab
+Copyright (c) Martin Poviser and slang contributors.
 
 ------------------------------------------------------------------------
 Tcl (9.0.4)
@@ -179,10 +183,10 @@ Website: https://zlib.net/
 Copyright (c) Jean-loup Gailly and Mark Adler.
 
 ------------------------------------------------------------------------
-libdeflate
+libdeflate (1.26)
 License: MIT (see LICENSE.MIT)
 Website: https://github.com/ebiggers/libdeflate
-Copyright (c) Eric Biggers.
+Copyright (c) 2016 Eric Biggers; 2024 Google LLC.
 
 ------------------------------------------------------------------------
 LLVM libc++ and OpenMP Runtime

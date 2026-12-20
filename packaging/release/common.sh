@@ -22,6 +22,17 @@ validate_release_version() {
   esac
 }
 
+validate_quarterly_tag() {
+  case "${1:-}" in
+    [0-9][0-9]Q[1-4])
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
 read_dist_version() {
   _dist_dir="$1"
   if [ ! -f "${_dist_dir}/VERSION" ]; then
@@ -57,14 +68,18 @@ resolve_rpm_payload_dir() {
   (cd "${_stage_root}/payload" && pwd)
 }
 
+escape_sed_replacement() {
+  printf '%s' "$1" | sed -e 's/[\&|]/\\&/g'
+}
+
 render_rpm_spec() {
   _template="$1"
   _out_spec="$2"
-  _rpm_version="$3"
-  _rpm_release="$4"
-  _full_version="$5"
-  _payload_dir="$6"
-  _changelog_date="$7"
+  _rpm_version="$(escape_sed_replacement "$3")"
+  _rpm_release="$(escape_sed_replacement "$4")"
+  _full_version="$(escape_sed_replacement "$5")"
+  _payload_dir="$(escape_sed_replacement "$6")"
+  _changelog_date="$(escape_sed_replacement "$7")"
 
   sed \
     -e "s|@VERSION@|${_rpm_version}|g" \

@@ -34,10 +34,11 @@ License: GPL-3.0-only
  .
  In accordance with Section 6(d) of the GNU General Public License
  version 3, the OpenROAD source tree for version @VERSION@ -- including
- the openroad/sta submodule pointer, build scripts, and exact pinned
- upstream source URLs and integrity hashes in MODULE.bazel and
- MODULE.bazel.lock for third-party dependencies hosted by their upstream
- projects -- is available for public access at no charge from the same
- network server hosting this release:
+ the openroad/sta submodule pointer, build scripts, and Bazel Central
+ Registry module metadata pins in MODULE.bazel and MODULE.bazel.lock
+ (which reference the upstream archive URLs and integrity hashes for
+ external dependencies hosted by their upstream projects) -- is
+ available for public access at no charge from the same network server
+ hosting this release:
  .
    @SOURCE_URL@

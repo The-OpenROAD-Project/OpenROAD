@@ -11,8 +11,8 @@ trap 'chmod -R u+w "${WORKDIR}" 2>/dev/null || true; rm -rf "${WORKDIR}"' EXIT
 # shellcheck source=packaging/release/common.sh
 . "${RUNFILES_ROOT}/packaging/release/common.sh"
 
-# Create a self-contained mini repo layout so stage-payload.sh and
-# package-tarball.sh run hermetically without touching the source workspace.
+# Create a self-contained mini repo layout so stage-payload.sh and the package
+# scripts run hermetically without touching the source workspace.
 REPO="${WORKDIR}/repo"
 mkdir -p \
   "${REPO}/packaging/release" \
@@ -29,10 +29,14 @@ mkdir -p \
 for f in \
   LICENSE.ABC \
   LICENSE.Apache-2.0 \
+  LICENSE.CUDD \
+  LICENSE.HarfBuzz \
   LICENSE.MIT \
   LICENSE.MPL-2.0 \
   LICENSE.Tcl \
   LICENSE.Unicode-3.0 \
+  LICENSE.libwebp \
+  LICENSE.yosys-slang \
   common.sh \
   copyright.template \
   deb-control.template \
@@ -83,7 +87,7 @@ printf 'openroad manual page\n' > "${REPO}/stub/man/cat/cat1/openroad.1"
 printf '<html>openroad</html>\n' > "${REPO}/stub/man/html/openroad.html"
 printf 'Web third-party licenses\n' > "${REPO}/stub/THIRD_PARTY_LICENSES.txt"
 
-# 1. Helper unit checks (version normalization/validation, RPM split, XCB parser).
+# 1. Helper unit checks (version normalization/validation, quarterly tag, RPM split).
 [[ "$(normalize_release_version "v26Q4-42-gabcdef0")" == "26Q4-42-gabcdef0" ]]
 validate_release_version "26Q4"
 validate_release_version "26Q4-42-gabcdef0"
@@ -91,6 +95,16 @@ if validate_release_version "not-a-version" || validate_release_version ""; then
   echo "FAIL: validate_release_version accepted invalid input" >&2
   exit 1
 fi
+
+for good_q in 26Q1 26Q2 26Q3 26Q4; do
+  validate_quarterly_tag "${good_q}"
+done
+for bad_q in "" 26Q0 26Q5 v26Q4 26Q4-1-gabcdef 2026Q4; do
+  if validate_quarterly_tag "${bad_q}"; then
+    echo "FAIL: validate_quarterly_tag accepted invalid tag '${bad_q}'" >&2
+    exit 1
+  fi
+done
 
 for tc in "26Q4:26Q4:1" "26Q4-1234-gabcdef0:26Q4:1234.gabcdef0"; do
   IFS=':' read -r full want_v want_r <<< "${tc}"
@@ -152,6 +166,10 @@ for expected in \
   usr/share/licenses/openroad/LICENSE.Unicode-3.0 \
   usr/share/licenses/openroad/LICENSE.Tcl \
   usr/share/licenses/openroad/LICENSE.ABC \
+  usr/share/licenses/openroad/LICENSE.HarfBuzz \
+  usr/share/licenses/openroad/LICENSE.libwebp \
+  usr/share/licenses/openroad/LICENSE.CUDD \
+  usr/share/licenses/openroad/LICENSE.yosys-slang \
   usr/share/licenses/openroad/LICENSE.DejaVu-Bitstream-Vera \
   usr/share/licenses/openroad/LICENSE.linenoise \
   usr/share/licenses/openroad/LICENSE.munkres \
@@ -176,6 +194,7 @@ for rendered in \
   grep -q 'https://github.com/The-OpenROAD-Project/OpenROAD/tree/abcdef0' "${rendered}"
 done
 grep -q 'Alexei Sibidanov' "${REPO}/pkg/payload/usr/share/licenses/openroad/THIRD-PARTY-NOTICES"
+grep -q 'Google LLC' "${REPO}/pkg/payload/usr/share/licenses/openroad/THIRD-PARTY-NOTICES"
 grep -q 'Users are entirely responsible, to the exclusion of the author' "${REPO}/pkg/payload/usr/share/licenses/openroad/THIRD-PARTY-NOTICES"
 
 # 4. Tarball packaging produces expected archive containing shared payload.
@@ -186,6 +205,7 @@ TAR_LISTING="$(tar -tzf "${TAR_FILE}")"
 grep -q 'usr/bin/openroad' <<< "${TAR_LISTING}"
 grep -q 'usr/share/licenses/openroad/LICENSE.GPL-3.0' <<< "${TAR_LISTING}"
 grep -q 'usr/share/licenses/openroad/LICENSE.Unicode-3.0' <<< "${TAR_LISTING}"
+grep -q 'usr/share/licenses/openroad/LICENSE.HarfBuzz' <<< "${TAR_LISTING}"
 
 # 5. Direct parse_xcb_runtime_deps check against deb-control.template.
 grep -q 'libc6 (>= 2.28)' "${REPO}/packaging/release/deb-control.template"
@@ -196,7 +216,7 @@ if grep -qx 'libc6' <<< "${XCB_PKGS}"; then
   exit 1
 fi
 
-# 6. Relative STAGE_ROOT canonicalization and direct render_rpm_spec check.
+# 6. Relative STAGE_ROOT canonicalization and sed metacharacter escaping in render_rpm_spec.
 REL_PAYLOAD="$(cd "${REPO}" && resolve_rpm_payload_dir "pkg")"
 [[ "${REL_PAYLOAD}" == /* ]]
 [[ "${REL_PAYLOAD}" == "${REPO}/pkg/payload" ]]
@@ -217,9 +237,71 @@ fi
 grep -qF "cp -a \"${REL_PAYLOAD}\"/usr %{buildroot}/usr" "${SPEC_OUT}"
 grep -q '^%license /usr/share/licenses/openroad/\*$' "${SPEC_OUT}"
 
-# 7. Exercise package-rpm.sh with a relative STAGE_ROOT and stub rpmbuild/rpm/chown.
+SPEC_AMP="${WORKDIR}/openroad-amp.spec"
+AMP_PAYLOAD="/tmp/a&b|c/payload"
+render_rpm_spec \
+  "${REPO}/packaging/release/rpm-spec.template" \
+  "${SPEC_AMP}" \
+  "26Q4" \
+  "42.gabcdef0" \
+  "26Q4-42-gabcdef0" \
+  "${AMP_PAYLOAD}" \
+  "Sun Dec 20 2026"
+grep -qF "cp -a \"${AMP_PAYLOAD}\"/usr %{buildroot}/usr" "${SPEC_AMP}"
+
+# 7. Exercise package-deb.sh with stub dpkg-deb (and portable md5sum fallback on macOS).
 STUB_BIN="${WORKDIR}/stub-bin"
 mkdir -p "${STUB_BIN}"
+if ! command -v md5sum >/dev/null 2>&1; then
+  cat > "${STUB_BIN}/md5sum" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+for f in "$@"; do
+  printf '%s  %s\n' "$(md5 -q "$f")" "$f"
+done
+EOF
+  chmod +x "${STUB_BIN}/md5sum"
+fi
+
+cat > "${STUB_BIN}/dpkg-deb" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+case "${1:-}" in
+  --build)
+    stage_dir="${4}"
+    out_deb="${5}"
+    grep -q '^Version: 26Q4-42-gabcdef0$' "${stage_dir}/DEBIAN/control"
+    grep -q '^Installed-Size: [0-9]\+$' "${stage_dir}/DEBIAN/control"
+    grep -q 'libc6 (>= 2.28)' "${stage_dir}/DEBIAN/control"
+    if grep -qE '@(VERSION|INSTALLED_SIZE)@' "${stage_dir}/DEBIAN/control"; then
+      echo "FAIL: unexpanded placeholder in DEBIAN/control" >&2
+      exit 1
+    fi
+    grep -q '  usr/bin/openroad$' "${stage_dir}/DEBIAN/md5sums"
+    grep -q '  usr/share/licenses/openroad/LICENSE.GPL-3.0$' "${stage_dir}/DEBIAN/md5sums"
+    gzip -dc "${stage_dir}/usr/share/doc/openroad/changelog.Debian.gz" \
+      | grep -q '^openroad (26Q4-42-gabcdef0) '
+    printf 'stub-deb\n' > "${out_deb}"
+    ;;
+  --info|--contents)
+    echo "openroad-deb-stub"
+    ;;
+  *)
+    echo "Unexpected dpkg-deb invocation: $*" >&2
+    exit 1
+    ;;
+esac
+EOF
+chmod +x "${STUB_BIN}/dpkg-deb"
+
+(
+  cd "${REPO}"
+  PATH="${STUB_BIN}:${PATH}" STAGE_ROOT="pkg" DIST_DIR="dist" \
+    bash "${REPO}/packaging/release/package-deb.sh"
+)
+[[ -f "${REPO}/dist/openroad_26Q4-42-gabcdef0_amd64.deb" ]]
+
+# 8. Exercise package-rpm.sh with a relative STAGE_ROOT and stub rpmbuild/rpm/chown.
 cat > "${STUB_BIN}/rpmbuild" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -260,16 +342,5 @@ chmod +x "${STUB_BIN}/rpmbuild" "${STUB_BIN}/rpm" "${STUB_BIN}/chown"
     bash "${REPO}/packaging/release/package-rpm.sh"
 )
 [[ -f "${REPO}/dist/openroad-26Q4-42.gabcdef0.x86_64.rpm" ]]
-
-# 8. Quarterly tag regex validation (F20).
-for good_q in 26Q1 26Q2 26Q3 26Q4; do
-  [[ "${good_q}" =~ ^[0-9]{2}Q[1-4]$ ]]
-done
-for bad_q in 26Q0 26Q5 v26Q4 26Q4-1-gabcdef; do
-  if [[ "${bad_q}" =~ ^[0-9]{2}Q[1-4]$ ]]; then
-    echo "FAIL: quarterly tag regex accepted invalid tag '${bad_q}'" >&2
-    exit 1
-  fi
-done
 
 echo "PASS: release_packaging_test"
