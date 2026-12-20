@@ -202,12 +202,13 @@ class OverflowTest : public ::testing::TestWithParam<Origin>
     kBinormal,  // getSumOverflowBinormal
   };
 
-  // The overflow definition, computed independently of gpl.
+  // The overflow definition, computed independently of gpl, at a target
+  // density.
   static double expectedOverflow(const std::vector<Cell>& cells,
-                                 const Measure measure = Measure::kPlain)
+                                 const Measure measure = Measure::kPlain,
+                                 const double density = kTargetDensity)
   {
-    const double capacity
-        = kTargetDensity * static_cast<double>(kBinSize) * kBinSize;
+    const double capacity = density * static_cast<double>(kBinSize) * kBinSize;
     double excess = 0;
     for (int bx = 0; bx < kBins; ++bx) {
       for (int by = 0; by < kBins; ++by) {
@@ -225,7 +226,7 @@ class OverflowTest : public ::testing::TestWithParam<Origin>
         const double fixed = measure == Measure::kPlain
                                  ? fixed_union
                                  : std::min(fixed_sum, 1.1 * fixed_union);
-        used += fixed * kTargetDensity;
+        used += fixed * density;
         excess += std::max(0.0, used - capacity);
       }
     }
@@ -236,6 +237,22 @@ class OverflowTest : public ::testing::TestWithParam<Origin>
       }
     }
     return excess / movable_area;
+  }
+
+  void expectEstimatedDensityGivesOverflow(const std::vector<Cell>& cells)
+  {
+    NesterovBase& nb = place(cells);
+    const double uniform = nb.getUniformTargetDensity();
+    const double at_uniform = expectedOverflow(cells, Measure::kPlain, uniform);
+    const double requested
+        = (at_uniform + expectedOverflow(cells, Measure::kPlain, 1.0)) / 2;
+    ASSERT_GT(at_uniform, requested + 0.01);
+
+    const float density = nb.estimateTargetDensity(requested);
+    EXPECT_GT(density, uniform);
+    EXPECT_LT(density, 1.0f);
+    EXPECT_NEAR(
+        expectedOverflow(cells, Measure::kPlain, density), requested, 1e-4);
   }
 
   // The density boxes of the movable cells relative to the core origin,
@@ -359,6 +376,26 @@ TEST_P(OverflowTest, OverlappingFixedInstancesShareCapacity)
   const NesterovBase& nb = place(cells);
   EXPECT_NEAR(nb.getSumOverflow(), plain, kTolerance);
   EXPECT_NEAR(nb.getSumOverflowBinormal(), binormal, kTolerance);
+}
+
+// estimateTargetDensity searches for the target density at which the
+// overflow comes to a given value.  Asked for an overflow halfway between
+// the overflows at the uniform density and at density 1, it returns a density
+// that gives that overflow.
+TEST_P(OverflowTest, EstimatedDensityGivesRequestedOverflowForStack)
+{
+  expectEstimatedDensityGivesOverflow(
+      std::vector<Cell>(4, Cell{.lx = 1000, .ly = 1000}));
+}
+
+TEST_P(OverflowTest, EstimatedDensityGivesRequestedOverflowOverFixed)
+{
+  expectEstimatedDensityGivesOverflow({
+      {.lx = 1000, .ly = 2000, .fixed = true},
+      {.lx = 3000, .ly = 4000, .fixed = true},
+      {.lx = 1000, .ly = 2000},
+      {.lx = 1000, .ly = 2000},
+  });
 }
 
 // Four cells stacked mid-core spread to a 2x2 grid of slots one cell apart,
