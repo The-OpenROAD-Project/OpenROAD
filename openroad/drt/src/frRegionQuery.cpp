@@ -6,13 +6,16 @@
 #include <algorithm>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include "boost/geometry/geometry.hpp"
 #include "boost/polygon/polygon.hpp"
+#include "boost/unordered/unordered_flat_map.hpp"
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frBlockage.h"
+#include "db/obj/frFig.h"
 #include "db/obj/frInstBlockage.h"
 #include "db/obj/frShape.h"
 #include "db/obj/frVia.h"
@@ -79,7 +82,13 @@ struct frRegionQuery::Impl
   // only for dr objs, via only in via layer
   RTreesByLayer<frBlockObject*> drObjs;
   RTreesByLayer<frMarker*> markers;  // use init()
-  frCoord end_remove_pad{0};
+  struct NetPadEntry
+  {
+    frCoord max_pad{0};
+    std::vector<frCoord> pads;
+  };
+  boost::unordered::unordered_flat_map<const frNet*, NetPadEntry>
+      end_remove_pads;
 
   static frCoord boxPointPad(const odb::Rect& box, const odb::Point& pt)
   {
@@ -92,26 +101,48 @@ struct frRegionQuery::Impl
     });
   }
 
-  void recordPad(const odb::Rect& box, const frShape* shape)
+  static frCoord calcObjPad(const odb::Rect& box, const frBlockObject* obj)
   {
-    if (shape->typeId() == frcPatchWire) {
-      end_remove_pad = std::max(
-          end_remove_pad,
-          boxPointPad(box,
-                      static_cast<const frPatchWire*>(shape)->getOrigin()));
-    } else if (shape->typeId() == frcPathSeg) {
-      const auto* ps = static_cast<const frPathSeg*>(shape);
-      if (ps->isApPathSeg()) {
-        end_remove_pad
-            = std::max(end_remove_pad, boxPointPad(box, ps->getApLoc()));
-      }
+    const auto anchor = getOwnershipAnchor(obj);
+    if (!anchor) {
+      return 0;
     }
+    return boxPointPad(box, *anchor);
   }
 
-  void recordPad(const odb::Rect& box, const frVia* via)
+  void addPad(const odb::Rect& box, const frConnFig* obj)
   {
-    end_remove_pad
-        = std::max(end_remove_pad, boxPointPad(box, via->getOrigin()));
+    const frCoord pad = calcObjPad(box, obj);
+    if (pad <= 0 || !obj->hasNet()) {
+      return;
+    }
+    auto& entry = end_remove_pads[obj->getNet()];
+    entry.pads.push_back(pad);
+    entry.max_pad = std::max(entry.max_pad, pad);
+  }
+
+  void removePad(const odb::Rect& box, const frConnFig* obj)
+  {
+    const frCoord pad = calcObjPad(box, obj);
+    if (pad <= 0 || !obj->hasNet()) {
+      return;
+    }
+    auto it = end_remove_pads.find(obj->getNet());
+    if (it == end_remove_pads.end()) {
+      return;
+    }
+    auto& pads = it->second.pads;
+    auto pad_it = std::ranges::find(pads, pad);
+    if (pad_it == pads.end()) {
+      return;
+    }
+    *pad_it = pads.back();
+    pads.pop_back();
+    if (pads.empty()) {
+      end_remove_pads.erase(it);
+    } else if (pad == it->second.max_pad) {
+      it->second.max_pad = *std::ranges::max_element(pads);
+    }
   }
 
   Impl() = default;
@@ -172,7 +203,7 @@ void frRegionQuery::addDRObj(frShape* shape)
   if (shape->typeId() == frcPathSeg || shape->typeId() == frcRect
       || shape->typeId() == frcPatchWire) {
     odb::Rect frb = shape->getBBox();
-    impl_->recordPad(frb, shape);
+    impl_->addPad(frb, shape);
     impl_->drObjs.at(shape->getLayerNum()).insert(std::make_pair(frb, shape));
   } else {
     impl_->logger->error(DRT, 6, "Unsupported region query add.");
@@ -191,7 +222,7 @@ void frRegionQuery::Impl::addDRObj(frShape* shape,
   if (shape->typeId() == frcPathSeg || shape->typeId() == frcRect
       || shape->typeId() == frcPatchWire) {
     odb::Rect frb = shape->getBBox();
-    recordPad(frb, shape);
+    addPad(frb, shape);
     allShapes.at(shape->getLayerNum()).emplace_back(frb, shape);
   } else {
     logger->error(DRT, 7, "Unsupported region query add.");
@@ -203,7 +234,11 @@ void frRegionQuery::removeDRObj(frShape* shape)
   if (shape->typeId() == frcPathSeg || shape->typeId() == frcRect
       || shape->typeId() == frcPatchWire) {
     odb::Rect frb = shape->getBBox();
-    impl_->drObjs.at(shape->getLayerNum()).remove(std::make_pair(frb, shape));
+    if (impl_->drObjs.at(shape->getLayerNum())
+            .remove(std::make_pair(frb, shape))
+        > 0) {
+      impl_->removePad(frb, shape);
+    }
   } else {
     impl_->logger->error(DRT, 31, "Unsupported region query add.");
   }
@@ -415,7 +450,7 @@ void frRegionQuery::Impl::add(frVia* via,
 void frRegionQuery::addDRObj(frVia* via)
 {
   odb::Rect frb = via->getBBox();
-  impl_->recordPad(frb, via);
+  impl_->addPad(frb, via);
   impl_->drObjs.at(via->getViaDef()->getCutLayerNum())
       .insert(std::make_pair(frb, via));
 }
@@ -424,15 +459,18 @@ void frRegionQuery::Impl::addDRObj(frVia* via,
                                    ObjectsByLayer<frBlockObject>& allShapes)
 {
   odb::Rect frb = via->getBBox();
-  recordPad(frb, via);
+  addPad(frb, via);
   allShapes.at(via->getViaDef()->getCutLayerNum()).emplace_back(frb, via);
 }
 
 void frRegionQuery::removeDRObj(frVia* via)
 {
   odb::Rect frb = via->getBBox();
-  impl_->drObjs.at(via->getViaDef()->getCutLayerNum())
-      .remove(std::make_pair(frb, via));
+  if (impl_->drObjs.at(via->getViaDef()->getCutLayerNum())
+          .remove(std::make_pair(frb, via))
+      > 0) {
+    impl_->removePad(frb, via);
+  }
 }
 
 void frRegionQuery::Impl::add(frInstTerm* instTerm,
@@ -680,9 +718,19 @@ void frRegionQuery::queryDRObjFiltered(
   }
 }
 
-frCoord frRegionQuery::getEndRemovePad() const
+frCoord frRegionQuery::getEndRemovePad(const NetPtrSet& nets) const
 {
-  return impl_->end_remove_pad;
+  if (impl_->end_remove_pads.empty()) {
+    return 0;
+  }
+  frCoord pad = 0;
+  for (const frNet* net : nets) {
+    if (auto it = impl_->end_remove_pads.find(net);
+        it != impl_->end_remove_pads.end()) {
+      pad = std::max(pad, it->second.max_pad);
+    }
+  }
+  return pad;
 }
 
 void frRegionQuery::queryMarker(const odb::Rect& box,
@@ -918,7 +966,7 @@ void frRegionQuery::initDRObj()
 void frRegionQuery::Impl::initDRObj()
 {
   const frLayerNum numLayers = design->getTech()->getLayers().size();
-  end_remove_pad = 0;
+  end_remove_pads.clear();
   drObjs.clear();
   drObjs.shrink_to_fit();
   drObjs.resize(numLayers);

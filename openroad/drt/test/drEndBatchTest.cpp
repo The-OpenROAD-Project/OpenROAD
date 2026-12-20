@@ -3,15 +3,20 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include "db/drObj/drNet.h"
 #include "db/drObj/drShape.h"
+#include "db/drObj/drVia.h"
 #include "db/infra/frSegStyle.h"
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frNet.h"
 #include "db/obj/frShape.h"
+#include "db/obj/frVia.h"
+#include "db/tech/frViaDef.h"
+#include "distributed/drUpdate.h"
 #include "dr/FlexDR.h"
 #include "fixture.h"
 #include "frBaseTypes.h"
@@ -93,6 +98,31 @@ class EndBatchTest : public Fixture
     style.setEndStyle(frcTruncateEndStyle, 0);
     worker.nets_.front()->updateExtFigStyle(pt, style);
   }
+
+  static void enableDistributed(FlexDRWorker& worker)
+  {
+    worker.dist_on_ = true;
+  }
+
+  static void addViaAndPatchToFirstNet(FlexDRWorker& worker,
+                                       const frViaDef* via_def,
+                                       const odb::Point& via_origin,
+                                       const odb::Point& pwire_origin)
+  {
+    drNet* dr_net = worker.nets_.front().get();
+    auto u_via = std::make_unique<drVia>(via_def);
+    u_via->setOrigin(via_origin);
+    u_via->setBottomConnected(true);
+    u_via->setTopConnected(false);
+    dr_net->addRoute(std::move(u_via));
+
+    auto u_pw = std::make_unique<drPatchWire>();
+    u_pw->setOrigin(pwire_origin);
+    u_pw->setOffsetBox({-20, -20, 20, 20});
+    u_pw->setLayerNum(2);
+    dr_net->addRoute(std::move(u_pw));
+    dr_net->setBestRouteConnFigs();
+  }
 };
 
 TEST_F(EndBatchTest, QueryDRObjFilteredMatchesUnfilteredOrder)
@@ -155,7 +185,10 @@ TEST_F(EndBatchTest, EndWorkersBatchMatchesSerialOnCrossingAndOffsetPatch)
   frBlockObject* untouched_ps = n_untouched->getShapes().front().get();
 
   initRegionQuery();
-  ASSERT_GE(design->getRegionQuery()->getEndRemovePad(), 500);
+  frRegionQuery::NetPtrSet patch_set{n_patch};
+  frRegionQuery::NetPtrSet cross_set{n_cross};
+  ASSERT_GE(design->getRegionQuery()->getEndRemovePad(patch_set), 500);
+  EXPECT_EQ(design->getRegionQuery()->getEndRemovePad(cross_set), 0);
 
   FlexDRViaData via_data;
   std::vector<std::unique_ptr<FlexDRWorker>> batch;
@@ -186,6 +219,7 @@ TEST_F(EndBatchTest, EndWorkersBatchMatchesSerialOnCrossingAndOffsetPatch)
 
   // Offset patchWire must have been removed by w2 and replaced with pathSeg.
   EXPECT_TRUE(n_patch->getPatchWires().empty());
+  EXPECT_EQ(design->getRegionQuery()->getEndRemovePad(patch_set), 0);
   ASSERT_EQ(n_patch->getShapes().size(), 1);
 
   // Untouched net must remain intact in both frNet and regionQuery.
@@ -211,7 +245,7 @@ TEST_F(EndBatchTest, EndWorkersBatchMatchesSerialOnCrossingAndOffsetPatch)
             cross_rq.end());
 }
 
-TEST_F(EndBatchTest, EndWorkersBatchSkipsInactiveAndFallsBackOnExtFigUpdates)
+TEST_F(EndBatchTest, EndWorkersBatchSkipsInactiveAndUpdatesExtFigs)
 {
   setupMetalLayer();
   frNet* n_skip = makeNet("skip_net");
@@ -253,8 +287,8 @@ TEST_F(EndBatchTest, EndWorkersBatchSkipsInactiveAndFallsBackOnExtFigUpdates)
       static_cast<frPathSeg*>(n_skip->getShapes().front().get())->getPoints(),
       std::make_pair(odb::Point(100, 100), odb::Point(300, 100)));
 
-  // Ext-fig-update worker fell back to exact endAddNets, replaced its route
-  // segment, and updated the external segment's style.
+  // Worker with ext-fig updates replaced its route segment and updated the
+  // external segment style through the staged path.
   ASSERT_EQ(n_ext->getShapes().size(), 2);
   bool saw_routed = false;
   bool saw_ext_updated = false;
@@ -274,17 +308,30 @@ TEST_F(EndBatchTest, EndWorkersBatchSkipsInactiveAndFallsBackOnExtFigUpdates)
   EXPECT_TRUE(saw_ext_updated);
 }
 
-TEST_F(EndBatchTest, GetEndQueryBoxClipsBloatedRouteBoxToExtBox)
+TEST_F(EndBatchTest, GetEndQueryBoxClipsAndIsolatesPerNetLivePad)
 {
   setupMetalLayer();
   frNet* n_patch = makeNet("clip_patch_net");
-  auto u_pw = std::make_unique<frPatchWire>();
-  u_pw->setOrigin({200, 200});
-  u_pw->setOffsetBox({500, -50, 600, 50});
-  u_pw->setLayerNum(2);
-  n_patch->addPatchWire(std::move(u_pw));
+  frNet* n_other = makeNet("other_net");
+  auto u_pw1 = std::make_unique<frPatchWire>();
+  u_pw1->setOrigin({200, 200});
+  u_pw1->setOffsetBox({500, -50, 600, 50});
+  u_pw1->setLayerNum(2);
+  frPatchWire* pw1 = u_pw1.get();
+  n_patch->addPatchWire(std::move(u_pw1));
+
+  auto u_pw2 = std::make_unique<frPatchWire>();
+  u_pw2->setOrigin({200, 200});
+  u_pw2->setOffsetBox({200, -50, 300, 50});
+  u_pw2->setLayerNum(2);
+  frPatchWire* pw2 = u_pw2.get();
+  n_patch->addPatchWire(std::move(u_pw2));
+
   initRegionQuery();
-  ASSERT_GE(design->getRegionQuery()->getEndRemovePad(), 500);
+  frRegionQuery::NetPtrSet patch_set{n_patch};
+  frRegionQuery::NetPtrSet other_set{n_other};
+  ASSERT_EQ(design->getRegionQuery()->getEndRemovePad(patch_set), 500);
+  EXPECT_EQ(design->getRegionQuery()->getEndRemovePad(other_set), 0);
 
   FlexDRViaData via_data;
   auto worker = makeModifiedWorker(via_data,
@@ -294,7 +341,125 @@ TEST_F(EndBatchTest, GetEndQueryBoxClipsBloatedRouteBoxToExtBox)
                                    {150, 200},
                                    {250, 200});
   // Bloated routeBox [-400,-400..800,800] must clip to extBox [0,0..400,400].
-  EXPECT_EQ(worker->getEndQueryBox(design.get()), odb::Rect(0, 0, 400, 400));
+  EXPECT_EQ(worker->getEndQueryBox(design.get(), patch_set),
+            odb::Rect(0, 0, 400, 400));
+  EXPECT_EQ(worker->getEndQueryBox(design.get(), other_set),
+            odb::Rect(100, 100, 300, 300));
+
+  design->getRegionQuery()->removeDRObj(pw1);
+  EXPECT_EQ(design->getRegionQuery()->getEndRemovePad(patch_set), 200);
+  design->getRegionQuery()->removeDRObj(pw2);
+  EXPECT_EQ(design->getRegionQuery()->getEndRemovePad(patch_set), 0);
+}
+
+TEST_F(EndBatchTest, GetOwnershipAnchorCoversAnchoredTypes)
+{
+  setupMetalLayer();
+  frNet* net = makeNet("anchor_net");
+  frViaDef* via_def = makeViaDef("via0", 1, {-50, -50}, {50, 50});
+
+  frVia fr_via(via_def, {10, 20});
+  EXPECT_EQ(getOwnershipAnchor(&fr_via), std::optional<odb::Point>({10, 20}));
+
+  frPatchWire fr_pw;
+  fr_pw.setOrigin({30, 40});
+  EXPECT_EQ(getOwnershipAnchor(&fr_pw), std::optional<odb::Point>({30, 40}));
+
+  frPathSeg fr_ps;
+  EXPECT_EQ(getOwnershipAnchor(&fr_ps), std::nullopt);
+  fr_ps.setApPathSeg({50, 60});
+  EXPECT_EQ(getOwnershipAnchor(&fr_ps), std::optional<odb::Point>({50, 60}));
+
+  drVia dr_via(via_def);
+  dr_via.setOrigin({70, 80});
+  EXPECT_EQ(getOwnershipAnchor(&dr_via), std::optional<odb::Point>({70, 80}));
+
+  drPatchWire dr_pw;
+  dr_pw.setOrigin({90, 100});
+  EXPECT_EQ(getOwnershipAnchor(&dr_pw), std::optional<odb::Point>({90, 100}));
+
+  drPathSeg dr_ps;
+  EXPECT_EQ(getOwnershipAnchor(&dr_ps), std::nullopt);
+  dr_ps.setApPathSeg({110, 120});
+  EXPECT_EQ(getOwnershipAnchor(&dr_ps), std::optional<odb::Point>({110, 120}));
+
+  EXPECT_EQ(getOwnershipAnchor(net), std::nullopt);
+}
+
+TEST_F(EndBatchTest, DistributedStagedCommitRecordsUpdatesAndDirectEndWorks)
+{
+  setupMetalLayer();
+  frViaDef* via_def = makeViaDef("via0", 1, {-50, -50}, {50, 50});
+  frNet* n_dist = makeNet("dist_net");
+  frNet* n_direct = makeNet("direct_net");
+  makePathseg(n_dist, 2, {100, 100}, {300, 100}, 100);
+  makePathseg(n_direct, 2, {500, 100}, {700, 100}, 100);
+  initRegionQuery();
+
+  FlexDRViaData via_data;
+  auto w_dist = makeModifiedWorker(via_data,
+                                   n_dist,
+                                   {0, 0, 400, 400},
+                                   {-1000, -1000, 1400, 1400},
+                                   {120, 200},
+                                   {280, 200});
+  enableDistributed(*w_dist);
+  addViaAndPatchToFirstNet(*w_dist, via_def, {200, 200}, {240, 200});
+
+  std::vector<std::unique_ptr<FlexDRWorker>> batch;
+  batch.push_back(std::move(w_dist));
+  FlexDR dr(nullptr, design.get(), logger.get(), nullptr, router_cfg.get());
+  runEndWorkersBatch(dr, batch);
+  EXPECT_EQ(getNumWorkUnits(dr), 1);
+
+  ASSERT_EQ(n_dist->getShapes().size(), 1);
+  ASSERT_EQ(n_dist->getVias().size(), 1);
+  ASSERT_EQ(n_dist->getPatchWires().size(), 1);
+
+  int remove_count = 0;
+  int add_ps_count = 0;
+  int add_via_count = 0;
+  int add_pw_count = 0;
+  for (const auto& bucket : design->getUpdates()) {
+    for (const auto& upd : bucket) {
+      if (upd.getType() == drUpdate::REMOVE_FROM_NET) {
+        ++remove_count;
+      } else if (upd.getType() == drUpdate::ADD_SHAPE) {
+        if (upd.getObjTypeId() == frcPathSeg) {
+          ++add_ps_count;
+        } else if (upd.getObjTypeId() == frcVia) {
+          ++add_via_count;
+        } else if (upd.getObjTypeId() == frcPatchWire) {
+          ++add_pw_count;
+        }
+      }
+    }
+  }
+  EXPECT_EQ(remove_count, 1);
+  EXPECT_EQ(add_ps_count, 1);
+  EXPECT_EQ(add_via_count, 1);
+  EXPECT_EQ(add_pw_count, 1);
+
+  auto w_direct = makeModifiedWorker(via_data,
+                                     n_direct,
+                                     {400, 0, 800, 400},
+                                     {-600, -1000, 1800, 1400},
+                                     {520, 250},
+                                     {680, 250});
+  EXPECT_TRUE(w_direct->end(design.get()));
+  ASSERT_EQ(n_direct->getShapes().size(), 1);
+  EXPECT_EQ(
+      static_cast<frPathSeg*>(n_direct->getShapes().front().get())->getPoints(),
+      std::make_pair(odb::Point(520, 250), odb::Point(680, 250)));
+
+  auto w_inactive = makeModifiedWorker(via_data,
+                                       n_direct,
+                                       {400, 0, 800, 400},
+                                       {-600, -1000, 1800, 1400},
+                                       {520, 300},
+                                       {680, 300});
+  markSkippedAndCongested(*w_inactive);
+  EXPECT_FALSE(w_inactive->end(design.get()));
 }
 
 }  // namespace drt

@@ -83,7 +83,7 @@ class frRegionQuery
   void queryDRObjFiltered(const odb::Rect& box,
                           const NetPtrSet& nets,
                           std::vector<frBlockObject*>& result) const;
-  frCoord getEndRemovePad() const;
+  frCoord getEndRemovePad(const NetPtrSet& nets) const;
   void queryMarker(const odb::Rect& box,
                    frLayerNum layerNum,
                    std::vector<frMarker*>& result) const;
