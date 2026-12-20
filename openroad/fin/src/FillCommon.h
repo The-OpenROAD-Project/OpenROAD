@@ -50,6 +50,7 @@ Polygon90Set collectNonFillShapes(odb::dbBlock* block,
                                   bool include_obstructions = true);
 Polygon90Set collectLayerObstructions(odb::dbBlock* block,
                                       odb::dbTechLayer* layer);
+Polygon90Set collectFillShapes(odb::dbBlock* block, odb::dbTechLayer* layer);
 std::pair<int, int> getSpacing(odb::dbTechLayer* layer,
                                const FillShapesConfig& config);
 void pruneFillArea(Polygon90Set& area,

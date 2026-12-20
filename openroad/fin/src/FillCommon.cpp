@@ -184,6 +184,22 @@ Polygon90Set collectLayerObstructions(dbBlock* block, dbTechLayer* layer)
   return obstructions;
 }
 
+Polygon90Set collectFillShapes(dbBlock* block, dbTechLayer* layer)
+{
+  Polygon90Set fills;
+  for (auto* fill : block->getFills()) {
+    if (fill->getTechLayer() == layer) {
+      odb::Rect rectangle;
+      fill->getRect(rectangle);
+      fills.insert(makeRect(rectangle.xMin(),
+                            rectangle.yMin(),
+                            rectangle.xMax(),
+                            rectangle.yMax()));
+    }
+  }
+  return fills;
+}
+
 std::pair<int, int> getSpacing(dbTechLayer* layer, const FillShapesConfig& cfg)
 {
   const bool is_horiz = layer->getDirection() == dbTechLayerDir::HORIZONTAL;

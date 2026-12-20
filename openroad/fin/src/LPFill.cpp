@@ -182,9 +182,12 @@ LayerCandidates prepareLayer(odb::dbBlock* block,
   metal.get_rectangles(rectangles);
   LayerCandidates result;
   result.problem.metal_areas = grid.metalAreas(rectangles, num_threads);
+  const auto [space_x, space_y] = getSpacing(layer, config);
   Polygon90Set blocked = collectNonFillShapes(block, layer);
-  blocked += metal;
   blocked = blocked + config.space_to_non_fill;
+  auto existing_fill = collectFillShapes(block, layer);
+  bloat(existing_fill, space_x, space_x, space_y, space_y);
+  blocked += existing_fill;
   rectangles.clear();
   blocked.get_rectangles(rectangles);
   auto obstacles = grid.partition(rectangles);
@@ -194,7 +197,6 @@ LayerCandidates prepareLayer(odb::dbBlock* block,
   result.problem.capacities.resize(count);
   result.problem.tile_areas.resize(count);
   result.problem.windows = grid.windows();
-  const auto [space_x, space_y] = getSpacing(layer, config);
   result.problem.fill_spacing = odb::Point(space_x, space_y);
   const int64_t manufacturing_grid
       = std::max(block->getDb()->getTech()->getManufacturingGrid(), 1);

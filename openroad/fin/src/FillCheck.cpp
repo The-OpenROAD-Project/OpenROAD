@@ -409,14 +409,7 @@ DensityGridConfig makeDensityGridConfig(odb::dbTech* tech,
 Polygon90Set collectLayerMetal(odb::dbBlock* block, odb::dbTechLayer* layer)
 {
   Polygon90Set metal = collectNonFillShapes(block, layer, false);
-  for (auto* fill : block->getFills()) {
-    if (fill->getTechLayer() == layer) {
-      odb::Rect rect;
-      fill->getRect(rect);
-      metal.insert(
-          makeRect(rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax()));
-    }
-  }
+  metal += collectFillShapes(block, layer);
   return metal;
 }
 

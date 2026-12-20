@@ -992,6 +992,117 @@ TEST_F(DiscreteDensityCheckTest, BothFillCommandsRespectTopLevelPinSpacing)
   std::filesystem::remove(path);
 }
 
+TEST_F(DiscreteDensityCheckTest, LPUsesSeparateExistingFillAndNonFillClearances)
+{
+  const odb::Rect region(40000, 40000, 60000, 60000);
+  const odb::Rect existing_bounds(45000, 45000, 47000, 47000);
+  const odb::Rect pin_bounds(54000, 45000, 56000, 47000);
+  auto* existing = odb::dbFill::create(block_,
+                                       false,
+                                       0,
+                                       layer_,
+                                       existing_bounds.xMin(),
+                                       existing_bounds.yMin(),
+                                       existing_bounds.xMax(),
+                                       existing_bounds.yMax());
+  auto* net = odb::dbNet::create(block_, "clearance_net");
+  auto* term = odb::dbBTerm::create(net, "clearance_pin");
+  auto* pin = odb::dbBPin::create(term);
+  odb::dbBox::create(pin, layer_, pin_bounds);
+  std::vector<odb::dbFill*> original;
+  for (auto* fill : block_->getFills()) {
+    original.push_back(fill);
+  }
+  const auto gap = [](const odb::Rect& a, const odb::Rect& b) {
+    return std::max({a.xMin() - b.xMax(),
+                     b.xMin() - a.xMax(),
+                     a.yMin() - b.yMax(),
+                     b.yMin() - a.yMax()});
+  };
+  const auto path = ::testing::TempDir() + "fin_existing_fill_clearance.json";
+  for (const auto& [fill_spacing, non_fill_spacing] :
+       {std::pair{300, 3000}, std::pair{3000, 300}}) {
+    SCOPED_TRACE("fill=" + std::to_string(fill_spacing)
+                 + ", non-fill=" + std::to_string(non_fill_spacing));
+    {
+      std::ofstream output(path);
+      output
+          << R"({"layers":{"M2":{"name":"M2","space_to_outline":0,)"
+             R"("non-opc":{"datatype":0,"width":[1],"height":[1],"space_to_fill":)"
+          << fill_spacing / 1000.0 << R"(,"space_to_non_fill":)"
+          << non_fill_spacing / 1000.0 << "}}}}";
+    }
+    for (const auto* solver : {"glop", "pdlp"}) {
+      SCOPED_TRACE(solver);
+      LPFillOptions options;
+      options.rules_file = path;
+      options.solver = solver;
+      options.area = {40, 40, 60, 60};
+      options.window_size = 10;
+      options.resolution = 2;
+      options.min_density = 0;
+      options.max_density = 1;
+      options.min_tile_density = 1;
+      Finale finale(db_.get(), &logger_);
+      finale.lpFill(options);
+      std::vector<odb::dbFill*> added;
+      std::vector<Rectangle> rectangles;
+      int nearest_fill = std::numeric_limits<int>::max();
+      int nearest_pin = std::numeric_limits<int>::max();
+      for (auto* fill : block_->getFills()) {
+        if (std::find(original.begin(), original.end(), fill)
+            != original.end()) {
+          continue;
+        }
+        odb::Rect bounds;
+        fill->getRect(bounds);
+        const int fill_gap = gap(bounds, existing_bounds);
+        const int pin_gap = gap(bounds, pin_bounds);
+        EXPECT_GE(fill_gap, fill_spacing);
+        EXPECT_GE(pin_gap, non_fill_spacing);
+        nearest_fill = std::min(nearest_fill, fill_gap);
+        nearest_pin = std::min(nearest_pin, pin_gap);
+        rectangles.emplace_back(
+            bounds.xMin(), bounds.yMin(), bounds.xMax(), bounds.yMax());
+        added.push_back(fill);
+      }
+      expectGridRectangles(rectangles, region, 1000, 1000, fill_spacing, 5);
+      if (fill_spacing < non_fill_spacing) {
+        EXPECT_LT(nearest_fill, non_fill_spacing);
+      } else {
+        EXPECT_LT(nearest_pin, fill_spacing);
+      }
+      odb::Rect retained;
+      existing->getRect(retained);
+      EXPECT_EQ(retained, existing_bounds);
+      for (auto* fill : added) {
+        odb::dbFill::destroy(fill);
+      }
+      EXPECT_EQ(block_->getFills().size(), original.size());
+    }
+  }
+  std::filesystem::remove(path);
+}
+
+TEST_F(DiscreteDensityCheckTest, FillAndNonFillOverlapIsNotDoubleCounted)
+{
+  auto* net = odb::dbNet::create(block_, "overlapping_metal_net");
+  auto* term = odb::dbBTerm::create(net, "overlapping_metal_pin");
+  auto* pin = odb::dbBPin::create(term);
+  odb::dbBox::create(pin, layer_, 15000, 10000, 25000, 20000);
+  EXPECT_DOUBLE_EQ(boost::polygon::area(collectFillShapes(block_, layer_)),
+                   600000000);
+  EXPECT_DOUBLE_EQ(
+      boost::polygon::area(collectNonFillShapes(block_, layer_, false)),
+      100000000);
+  EXPECT_DOUBLE_EQ(boost::polygon::area(collectLayerMetal(block_, layer_)),
+                   600000000);
+  EXPECT_TRUE(
+      collectFillShapes(block_, db_->getTech()->findLayer("M3")).empty());
+  options_.layers = {"M2"};
+  EXPECT_NE(checkLog().find("max=24.0000%"), std::string::npos);
+}
+
 TEST_F(DiscreteDensityCheckTest, LogsUnionDensityAndDoesNotModifyFills)
 {
   options_.layers = {"M2", "M2"};
