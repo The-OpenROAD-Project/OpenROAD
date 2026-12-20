@@ -446,8 +446,9 @@ npm_web = use_extension("@aspect_rules_js//npm:extensions.bzl", "npm")
 npm_web.npm_translate_lock(
     name = "npm_web",
     npmrc = "//openroad/web:.npmrc",
-    # Only the lock is read; //openroad/web/test:npm_lock_test keeps it in step
-    # with openroad/web/package.json.
+    # rules_js installs from the lock and reads workspace settings from
+    # pnpm-workspace.yaml; //openroad/web/test:npm_lock_test keeps the lock
+    # in step with openroad/web/package.json and openroad/web/pnpm-workspace.yaml.
     pnpm_lock = "//openroad/web:pnpm-lock.yaml",
 )
 
@@ -459,13 +460,15 @@ npm_web.npm_exclude_package_contents(
 )
 use_repo(npm_web, "npm_web")
 
-# Regenerate //openroad/web:pnpm-lock.yaml after editing //openroad/web:package.json:
+# Regenerate //openroad/web:pnpm-lock.yaml after editing //openroad/web:package.json
+# or //openroad/web:pnpm-workspace.yaml:
 #   bazelisk run -- @pnpm//:pnpm --dir $PWD/openroad/web install --lockfile-only
 pnpm = use_extension(
     "@aspect_rules_js//npm:extensions.bzl",
     "pnpm",
     dev_dependency = True,
 )
+pnpm.pnpm(pnpm_version_from = "//openroad/web:package.json")
 use_repo(pnpm, "pnpm")
 
 npm = use_extension(
