@@ -159,7 +159,8 @@ Polygon90Set collectNonFillShapes(dbBlock* block,
   }
   for (auto obstruction : block->getObstructions()) {
     auto* box = obstruction->getBBox();
-    if (include_obstructions && obstruction->isFillObstruction()
+    if (include_obstructions
+        && (obstruction->isFillObstruction() || obstruction->isSystemReserved())
         && box->getTechLayer() == layer) {
       non_fill.insert(
           makeRect(box->xMin(), box->yMin(), box->xMax(), box->yMax()));

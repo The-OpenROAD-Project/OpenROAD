@@ -268,13 +268,68 @@ void checkWindowPositions(const odb::Rect& area,
                   positions_y);
   }
 }
+
+void validateFillRegion(odb::dbBlock* block, const odb::Rect& area)
+{
+  if (area.xMin() >= area.xMax() || area.yMin() >= area.yMax()) {
+    throw std::invalid_argument(
+        "The selected area must have positive dimensions.");
+  }
+  const auto points = block->getDieAreaPolygon().getPoints();
+  if (points.size() < 4) {
+    throw std::invalid_argument("A nonempty die polygon is required.");
+  }
+  std::vector<Polygon90::point_type> boundary;
+  for (size_t i = 0; i < points.size(); ++i) {
+    const auto& point = points[i];
+    const auto& next = points[(i + 1) % points.size()];
+    if (point.x() != next.x() && point.y() != next.y()) {
+      throw std::invalid_argument(
+          "Density checks and lp_fill require an orthogonal die polygon.");
+    }
+    boundary.emplace_back(point.x(), point.y());
+  }
+  Polygon90 die;
+  die.set(boundary.begin(), boundary.end());
+  Polygon90Set outside;
+  outside.insert(makeRect(area.xMin(), area.yMin(), area.xMax(), area.yMax()));
+  outside -= die;
+  if (!outside.empty()) {
+    throw std::invalid_argument(
+        "The selected area must be completely contained within the die "
+        "polygon; "
+        "its bounding rectangle can include regions outside the die.");
+  }
+  for (auto* obstruction : block->getObstructions()) {
+    if (obstruction->isSystemReserved()
+        && area.overlaps(obstruction->getBBox()->getBox())) {
+      throw std::invalid_argument(
+          "The selected area overlaps a system-reserved floorplan cutout.");
+    }
+  }
+  for (auto* blockage : block->getBlockages()) {
+    if (blockage->isSystemReserved()
+        && area.overlaps(blockage->getBBox()->getBox())) {
+      throw std::invalid_argument(
+          "The selected area overlaps a system-reserved floorplan cutout.");
+    }
+  }
+}
 }  // namespace
 
 odb::Rect resolveFillArea(odb::dbBlock* block,
                           const std::vector<double>& coordinates)
 {
   if (coordinates.empty()) {
-    return block->getCoreArea();
+    const auto core = block->getCoreAreaPolygon();
+    if (!core.isRect()) {
+      throw std::invalid_argument(
+          "The default core must be a nonempty rectangle. For a polygonal "
+          "core, specify a rectangular -area entirely inside the die polygon.");
+    }
+    const auto area = core.getEnclosingRect();
+    validateFillRegion(block, area);
+    return area;
   }
   if (coordinates.size() != 4) {
     throw std::invalid_argument(
@@ -297,10 +352,7 @@ odb::Rect resolveFillArea(odb::dbBlock* block,
         "rounding.");
   }
   const odb::Rect area(values[0], values[1], values[2], values[3]);
-  if (!block->getDieArea().contains(area)) {
-    throw std::invalid_argument(
-        "The -area argument must be contained within the die area.");
-  }
+  validateFillRegion(block, area);
   return area;
 }
 

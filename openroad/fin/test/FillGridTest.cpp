@@ -954,6 +954,133 @@ TEST_F(DiscreteDensityCheckTest, RejectsInvalidExplicitAreas)
   }
 }
 
+TEST_F(DiscreteDensityCheckTest, PolygonContainmentRejectsCutoutsAndCrossings)
+{
+  std::vector<odb::Point> points{{0, 0},
+                                 {40000, 0},
+                                 {40000, 20000},
+                                 {20000, 20000},
+                                 {20000, 40000},
+                                 {0, 40000}};
+  for (const bool reverse : {false, true}) {
+    SCOPED_TRACE(reverse);
+    if (reverse) {
+      std::reverse(points.begin(), points.end());
+    }
+    block_->setDieArea(odb::Polygon(points));
+    block_->setCoreArea(odb::Polygon(points));
+    for (const auto& area : std::vector<std::vector<double>>{
+             {25, 25, 35, 35}, {15, 15, 25, 25}, {0, 0, 40, 40}}) {
+      EXPECT_THROW(resolveFillArea(block_, area), std::invalid_argument);
+    }
+    EXPECT_THROW(resolveFillArea(block_, {}), std::invalid_argument);
+    EXPECT_EQ(resolveFillArea(block_, {0, 0, 40, 20}),
+              odb::Rect(0, 0, 40000, 20000));
+    EXPECT_EQ(resolveFillArea(block_, {0, 0, 20, 40}),
+              odb::Rect(0, 0, 20000, 40000));
+    block_->setCoreArea(odb::Rect(0, 0, 20000, 40000));
+    EXPECT_EQ(resolveFillArea(block_, {}), block_->getCoreArea());
+    block_->setCoreArea(odb::Rect(0, 0, 40000, 40000));
+    EXPECT_THROW(resolveFillArea(block_, {}), std::invalid_argument);
+  }
+
+  // All four corners are inside the U, but the rectangle crosses its notch.
+  block_->setDieArea(odb::Polygon(std::vector<odb::Point>{{0, 0},
+                                                          {40000, 0},
+                                                          {40000, 40000},
+                                                          {30000, 40000},
+                                                          {30000, 10000},
+                                                          {10000, 10000},
+                                                          {10000, 40000},
+                                                          {0, 40000}}));
+  EXPECT_THROW(resolveFillArea(block_, {5, 20, 35, 30}), std::invalid_argument);
+  EXPECT_EQ(resolveFillArea(block_, {0, 0, 40, 10}),
+            odb::Rect(0, 0, 40000, 10000));
+}
+
+TEST_F(DiscreteDensityCheckTest, PolygonalCoreRequiresExplicitRectangle)
+{
+  block_->setCoreArea(odb::Polygon(std::vector<odb::Point>{{0, 0},
+                                                           {40000, 0},
+                                                           {40000, 20000},
+                                                           {20000, 20000},
+                                                           {20000, 40000},
+                                                           {0, 40000}}));
+  EXPECT_THROW(resolveFillArea(block_, {}), std::invalid_argument);
+  EXPECT_EQ(resolveFillArea(block_, {0, 0, 40, 20}),
+            odb::Rect(0, 0, 40000, 20000));
+}
+
+TEST_F(DiscreteDensityCheckTest, SystemCutoutsAreExcludedAndNotMeasured)
+{
+  auto* obstruction = odb::dbObstruction::create(
+      block_, layer_, odb::Rect(50000, 50000, 60000, 60000));
+  obstruction->setIsSystemReserved(true);
+  EXPECT_FALSE(obstruction->isFillObstruction());
+  EXPECT_THROW(resolveFillArea(block_, {40, 40, 70, 70}),
+               std::invalid_argument);
+  EXPECT_DOUBLE_EQ(boost::polygon::area(collectNonFillShapes(block_, layer_)),
+                   100000000);
+  EXPECT_DOUBLE_EQ(boost::polygon::area(collectLayerMetal(block_, layer_)),
+                   600000000);
+  EXPECT_EQ(resolveFillArea(block_, {40, 40, 50, 50}),
+            odb::Rect(40000, 40000, 50000, 50000));
+  obstruction->setIsSystemReserved(false);
+  auto* blockage
+      = odb::dbBlockage::create(block_, odb::Rect(50000, 50000, 60000, 60000));
+  blockage->setIsSystemReserved(true);
+  EXPECT_THROW(resolveFillArea(block_, {40, 40, 70, 70}),
+               std::invalid_argument);
+}
+
+TEST_F(DiscreteDensityCheckTest, PolygonAreasAreValidatedBeforeBothChecksAndLP)
+{
+  const odb::Polygon die(std::vector<odb::Point>{{0, 0},
+                                                 {40000, 0},
+                                                 {40000, 20000},
+                                                 {20000, 20000},
+                                                 {20000, 40000},
+                                                 {0, 40000}});
+  block_->setDieArea(die);
+  block_->setCoreArea(die);
+  const auto path = writeGridRules();
+  Finale finale(db_.get(), &logger_);
+  LPFillOptions lp;
+  lp.rules_file = path;
+  lp.window_size = 10;
+  lp.resolution = 2;
+  options_.window_size = 10;
+  options_.resolution = 2;
+  options_.layers = {"M2"};
+  ContinuousDensityCheckOptions continuous;
+  continuous.window_size = 10;
+  continuous.layers = {"M2"};
+  for (const auto& area : std::vector<std::vector<double>>{
+           {}, {25, 25, 35, 35}, {15, 15, 35, 35}, {0, 0, 40, 40}}) {
+    lp.area = options_.area = continuous.area = area;
+    expectErrorId([&] { finale.lpFill(lp); }, "FIN-0036");
+    expectErrorId([&] { finale.discreteDensityCheck(options_); }, "FIN-0037");
+    expectErrorId([&] { finale.continuousDensityCheck(continuous); },
+                  "FIN-0038");
+    EXPECT_EQ(block_->getFills().size(), 2);
+  }
+  lp.area = options_.area = continuous.area = {0, 20, 20, 40};
+  finale.discreteDensityCheck(options_);
+  finale.continuousDensityCheck(continuous);
+  EXPECT_EQ(block_->getFills().size(), 2);
+  finale.lpFill(lp);
+  EXPECT_GT(block_->getFills().size(), 2);
+  const odb::Rect selected(0, 20000, 20000, 40000);
+  for (auto* fill : block_->getFills()) {
+    odb::Rect bounds;
+    fill->getRect(bounds);
+    if (bounds.yMax() > 20000) {
+      EXPECT_TRUE(selected.contains(bounds));
+    }
+  }
+  std::filesystem::remove(path);
+}
+
 TEST_F(DiscreteDensityCheckTest, UsesManufacturingGridWindowAdjustment)
 {
   options_.layers = {"M3"};
