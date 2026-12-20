@@ -8,19 +8,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 cd "${REPO_ROOT}"
 
+# shellcheck source=packaging/release/common.sh
+. "${SCRIPT_DIR}/common.sh"
+
 STAGE_ROOT="${STAGE_ROOT:-pkg}"
 DIST_DIR="${DIST_DIR:-dist}"
 
-if [[ ! -f "${DIST_DIR}/VERSION" ]]; then
-  echo "ERROR: ${DIST_DIR}/VERSION not found. Run packaging/release/stage-payload.sh first." >&2
-  exit 1
-fi
-
-VERSION="$(tr -d '[:space:]' < "${DIST_DIR}/VERSION")"
-if [[ ! "${VERSION}" =~ ^[0-9][A-Za-z0-9.+~-]*$ ]]; then
-  echo "ERROR: Invalid version '${VERSION}' in ${DIST_DIR}/VERSION." >&2
-  exit 1
-fi
+VERSION="$(read_dist_version "${DIST_DIR}")"
 
 PAYLOAD_USR="${STAGE_ROOT}/payload/usr"
 if [[ ! -d "${PAYLOAD_USR}" ]]; then

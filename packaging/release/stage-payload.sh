@@ -8,13 +8,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 cd "${REPO_ROOT}"
 
+# shellcheck source=packaging/release/common.sh
+. "${SCRIPT_DIR}/common.sh"
+
 if [[ -z "${RELEASE_VERSION:-}" ]]; then
   echo "ERROR: RELEASE_VERSION must be set." >&2
   exit 1
 fi
 
-VERSION="${RELEASE_VERSION#v}"
-if [[ ! "${VERSION}" =~ ^[0-9][A-Za-z0-9.+~-]*$ ]]; then
+VERSION="$(normalize_release_version "${RELEASE_VERSION}")"
+if ! validate_release_version "${VERSION}"; then
   echo "ERROR: Invalid RELEASE_VERSION '${RELEASE_VERSION}' (normalized: '${VERSION}')." >&2
   exit 1
 fi
@@ -68,6 +71,10 @@ for required_file in \
   "${DEF_LEF_LICENSE_SRC}" \
   "${SCRIPT_DIR}/LICENSE.Apache-2.0" \
   "${SCRIPT_DIR}/LICENSE.MIT" \
+  "${SCRIPT_DIR}/LICENSE.MPL-2.0" \
+  "${SCRIPT_DIR}/LICENSE.Unicode-3.0" \
+  "${SCRIPT_DIR}/LICENSE.Tcl" \
+  "${SCRIPT_DIR}/LICENSE.ABC" \
   "${SCRIPT_DIR}/copyright.template" \
   "${SCRIPT_DIR}/third-party-notices.template"; do
   if [[ ! -f "${required_file}" ]]; then
@@ -136,6 +143,10 @@ install -m 0644 "${GPL_LICENSE_SRC}" "${LICENSE_DIR}/LICENSE.GPL-3.0"
 install -m 0644 "${BSD_LICENSE_SRC}" "${LICENSE_DIR}/LICENSE.BSD-3-Clause"
 install -m 0644 "${SCRIPT_DIR}/LICENSE.Apache-2.0" "${LICENSE_DIR}/LICENSE.Apache-2.0"
 install -m 0644 "${SCRIPT_DIR}/LICENSE.MIT" "${LICENSE_DIR}/LICENSE.MIT"
+install -m 0644 "${SCRIPT_DIR}/LICENSE.MPL-2.0" "${LICENSE_DIR}/LICENSE.MPL-2.0"
+install -m 0644 "${SCRIPT_DIR}/LICENSE.Unicode-3.0" "${LICENSE_DIR}/LICENSE.Unicode-3.0"
+install -m 0644 "${SCRIPT_DIR}/LICENSE.Tcl" "${LICENSE_DIR}/LICENSE.Tcl"
+install -m 0644 "${SCRIPT_DIR}/LICENSE.ABC" "${LICENSE_DIR}/LICENSE.ABC"
 install -m 0644 "${DEJAVU_LICENSE_SRC}" "${LICENSE_DIR}/LICENSE.DejaVu-Bitstream-Vera"
 install -m 0644 "${LINENOISE_LICENSE_SRC}" "${LICENSE_DIR}/LICENSE.linenoise"
 install -m 0644 "${MUNKRES_LICENSE_SRC}" "${LICENSE_DIR}/LICENSE.munkres"

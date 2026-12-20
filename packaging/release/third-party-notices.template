@@ -13,6 +13,10 @@ this file in /usr/share/licenses/openroad/:
   - /usr/share/licenses/openroad/LICENSE.BSD-3-Clause
   - /usr/share/licenses/openroad/LICENSE.Apache-2.0
   - /usr/share/licenses/openroad/LICENSE.MIT
+  - /usr/share/licenses/openroad/LICENSE.MPL-2.0
+  - /usr/share/licenses/openroad/LICENSE.Unicode-3.0
+  - /usr/share/licenses/openroad/LICENSE.Tcl
+  - /usr/share/licenses/openroad/LICENSE.ABC
   - /usr/share/licenses/openroad/LICENSE.DejaVu-Bitstream-Vera
   - /usr/share/licenses/openroad/LICENSE.linenoise
   - /usr/share/licenses/openroad/LICENSE.munkres
@@ -68,10 +72,10 @@ Website: https://gitlab.gnome.org/GNOME/glib
 Copyright (c) The GLib Authors.
 
 ------------------------------------------------------------------------
-ICU (International Components for Unicode)
-License: Unicode-3.0
+ICU (International Components for Unicode, 76.1)
+License: Unicode-3.0 (see LICENSE.Unicode-3.0)
 Website: https://icu.unicode.org/
-Copyright (c) Unicode, Inc. and others.
+Copyright (c) 2016-2024 Unicode, Inc. and others.
 
 ------------------------------------------------------------------------
 TCMalloc
@@ -111,9 +115,11 @@ Copyright (c) Egervary Jeno Kombinatorikus Optimalizalasi Kutatocsoport
 (EGRES).
 
 ------------------------------------------------------------------------
-Eigen
-License: MPL-2.0
+Eigen (3.4.0)
+License: MPL-2.0 (see LICENSE.MPL-2.0)
 Website: https://eigen.tuxfamily.org/
+Pinned Source: https://github.com/eigen-mirror/eigen/archive/refs/tags/3.4.0.zip
+Upstream Source: https://gitlab.com/libeigen/eigen/-/tree/3.4.0
 Copyright (c) Eigen contributors.
 
 ------------------------------------------------------------------------
@@ -123,9 +129,9 @@ Website: https://github.com/ivmai/cudd
 Copyright (c) Regents of the University of Colorado.
 
 ------------------------------------------------------------------------
-ABC
-License: MIT-like (UC Berkeley)
-Website: https://github.com/berkeley-abc/abc
+ABC (v0.64)
+License: MIT-like UC Berkeley (see LICENSE.ABC)
+Pinned Source: https://github.com/YosysHQ/abc/archive/refs/tags/v0.64.tar.gz
 Copyright (c) The Regents of the University of California.
 
 ------------------------------------------------------------------------
@@ -135,11 +141,12 @@ Website: https://github.com/povik/yosys-slang
 Copyright (c) yosys-slang and slang contributors.
 
 ------------------------------------------------------------------------
-Tcl
-License: Tcl/Tk License (BSD-style)
+Tcl (9.0.4)
+License: Tcl/Tk License (see LICENSE.Tcl)
 Website: https://www.tcl-lang.org/
 Copyright (c) The Regents of the University of California, Sun
-Microsystems, Inc., Scriptics Corporation, and other parties.
+Microsystems, Inc., Scriptics Corporation, ActiveState Corporation, and
+other parties.
 
 ------------------------------------------------------------------------
 Boost C++ Libraries
@@ -212,16 +219,23 @@ Copyright (c) 2014 Markus Buehren; 2016 mcximing.
 
 ------------------------------------------------------------------------
 CUGR 2.0 (openroad/grt/src/cugr)
-License: CU-SD License (adapted from BSD)
-Copyright (c) 2023 by The Chinese University of Hong Kong. All rights
-reserved.
-Redistribution of any code, with or without modification, is permitted
-provided that redistributions of source code retain the copyright notice,
-conditions, and disclaimer; redistributions in binary form reproduce the
-copyright notice, conditions, and disclaimer in the documentation and/or
-other materials provided with the distribution; and neither the name nor
-trademark of the copyright holder or author is used to endorse or promote
-products derived from this software without prior written permission.
+READ THIS LICENSE AGREEMENT CAREFULLY BEFORE USING THIS PRODUCT. BY USING THIS PRODUCT YOU INDICATE YOUR ACCEPTANCE OF THE TERMS OF THE FOLLOWING AGREEMENT. THESE TERMS APPLY TO YOU AND ANY SUBSEQUENT LICENSEE OF THIS PRODUCT.
+
+License Agreement for CUGR 2.0
+
+Copyright (c) 2023 by The Chinese University of Hong Kong
+
+All rights reserved
+
+CU-SD LICENSE (adapted from the original BSD license) Redistribution of the any code, with or without modification, are permitted provided that the conditions below are met.
+
+Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+Neither the name nor trademark of the copyright holder or the author may be used to endorse or promote products derived from this software without specific prior written permission.
+
+Users are entirely responsible, to the exclusion of the author, for compliance with (a) regulations set by owners or administrators of employed equipment, (b) licensing terms of any other software, and (c) local, national, and international regulations regarding use, including those regarding import, export, and use of encryption software.
 
 ------------------------------------------------------------------------
 linenoise (third-party/linenoise)
@@ -251,4 +265,4 @@ Copyright (c) Charlie Tangora.
 CORE-MATH (third-party/core-math)
 License: MIT (see LICENSE.MIT)
 Website: https://core-math.gitlabpages.inria.fr/
-Copyright (c) INRIA and CORE-MATH contributors.
+Copyright (c) 2022-2025 Alexei Sibidanov; CORE-MATH project (INRIA).

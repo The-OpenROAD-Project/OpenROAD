@@ -8,34 +8,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 cd "${REPO_ROOT}"
 
+# shellcheck source=packaging/release/common.sh
+. "${SCRIPT_DIR}/common.sh"
+
 STAGE_ROOT="${STAGE_ROOT:-${REPO_ROOT}/pkg}"
 DIST_DIR="${DIST_DIR:-${REPO_ROOT}/dist}"
 
-if [[ ! -f "${DIST_DIR}/VERSION" ]]; then
-  echo "ERROR: ${DIST_DIR}/VERSION not found. Run packaging/release/stage-payload.sh first." >&2
-  exit 1
-fi
-
-VERSION="$(tr -d '[:space:]' < "${DIST_DIR}/VERSION")"
-if [[ ! "${VERSION}" =~ ^[0-9][A-Za-z0-9.+~-]*$ ]]; then
-  echo "ERROR: Invalid version '${VERSION}' in ${DIST_DIR}/VERSION." >&2
-  exit 1
-fi
-
-PAYLOAD_DIR="${STAGE_ROOT}/payload"
-if [[ ! -d "${PAYLOAD_DIR}/usr" ]]; then
-  echo "ERROR: Staged payload tree ${PAYLOAD_DIR}/usr not found. Run packaging/release/stage-payload.sh first." >&2
-  exit 1
-fi
-
-if [[ "${VERSION}" == *-* ]]; then
-  RPM_VERSION="${VERSION%%-*}"
-  RPM_RELEASE="${VERSION#*-}"
-  RPM_RELEASE="${RPM_RELEASE//-/.}"
-else
-  RPM_VERSION="${VERSION}"
-  RPM_RELEASE="1"
-fi
+VERSION="$(read_dist_version "${DIST_DIR}")"
+PAYLOAD_DIR="$(resolve_rpm_payload_dir "${STAGE_ROOT}")"
+read -r RPM_VERSION RPM_RELEASE < <(split_rpm_version "${VERSION}")
 
 if ! command -v rpmbuild >/dev/null 2>&1; then
   dnf -y --setopt=install_weak_deps=False install rpm-build
@@ -51,13 +32,14 @@ mkdir -p "${TOPDIR}/BUILD" "${TOPDIR}/BUILDROOT" "${TOPDIR}/RPMS" \
 CHANGELOG_DATE="$(LC_ALL=C date -u '+%a %b %d %Y')"
 SPEC="${TOPDIR}/SPECS/openroad.spec"
 
-sed \
-  -e "s|@VERSION@|${RPM_VERSION}|g" \
-  -e "s|@RELEASE@|${RPM_RELEASE}|g" \
-  -e "s|@FULL_VERSION@|${VERSION}|g" \
-  -e "s|@PAYLOAD_DIR@|${PAYLOAD_DIR}|g" \
-  -e "s|@CHANGELOG_DATE@|${CHANGELOG_DATE}|g" \
-  "${SCRIPT_DIR}/rpm-spec.template" > "${SPEC}"
+render_rpm_spec \
+  "${SCRIPT_DIR}/rpm-spec.template" \
+  "${SPEC}" \
+  "${RPM_VERSION}" \
+  "${RPM_RELEASE}" \
+  "${VERSION}" \
+  "${PAYLOAD_DIR}" \
+  "${CHANGELOG_DATE}"
 
 rpmbuild --define "_topdir ${TOPDIR}" -bb "${SPEC}"
 

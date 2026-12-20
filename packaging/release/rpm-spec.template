@@ -38,7 +38,7 @@ OpenROAD binary with Qt GUI support, manual pages, and desktop entry.
 %install
 rm -rf %{buildroot}
 mkdir -p %{buildroot}
-cp -a @PAYLOAD_DIR@/usr %{buildroot}/usr
+cp -a "@PAYLOAD_DIR@"/usr %{buildroot}/usr
 
 %files
 %defattr(-,root,root,-)

@@ -4,6 +4,10 @@
 
 set -eu
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=packaging/release/common.sh
+. "${SCRIPT_DIR}/common.sh"
+
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
   echo "Usage: $0 <deb|rpm|tar> [cli|gui]" >&2
   exit 2
@@ -28,12 +32,7 @@ case "${MODE}" in
     ;;
 esac
 
-if [ ! -f /dist/VERSION ]; then
-  echo "ERROR: /dist/VERSION not found." >&2
-  exit 1
-fi
-
-EXPECTED_VERSION="$(tr -d '[:space:]' < /dist/VERSION)"
+EXPECTED_VERSION="$(read_dist_version /dist)"
 
 if [ "${PKG_TYPE}" = "deb" ]; then
   export DEBIAN_FRONTEND=noninteractive
@@ -95,14 +94,7 @@ else
     exit 1
   fi
 
-  XCB_PKGS="$(awk -F': ' '/^Depends:/ {
-    n = split($2, pkgs, /,[[:space:]]*/)
-    for (i = 1; i <= n; i++) {
-      gsub(/[[:space:]]*\([^)]*\)/, "", pkgs[i])
-      gsub(/^[[:space:]]+|[[:space:]]+$/, "", pkgs[i])
-      if (pkgs[i] != "" && pkgs[i] != "libc6") print pkgs[i]
-    }
-  }' /pkg/deb-control.template)"
+  XCB_PKGS="$(parse_xcb_runtime_deps "${SCRIPT_DIR}/deb-control.template")"
 
   apt-get update -qq
   if [ "${MODE}" = "gui" ]; then
@@ -131,6 +123,10 @@ for expected_file in \
   /usr/share/licenses/openroad/LICENSE.BSD-3-Clause \
   /usr/share/licenses/openroad/LICENSE.Apache-2.0 \
   /usr/share/licenses/openroad/LICENSE.MIT \
+  /usr/share/licenses/openroad/LICENSE.MPL-2.0 \
+  /usr/share/licenses/openroad/LICENSE.Unicode-3.0 \
+  /usr/share/licenses/openroad/LICENSE.Tcl \
+  /usr/share/licenses/openroad/LICENSE.ABC \
   /usr/share/licenses/openroad/LICENSE.DejaVu-Bitstream-Vera \
   /usr/share/licenses/openroad/LICENSE.linenoise \
   /usr/share/licenses/openroad/LICENSE.munkres \
