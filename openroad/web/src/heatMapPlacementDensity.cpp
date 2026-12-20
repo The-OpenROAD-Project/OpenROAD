@@ -4,6 +4,7 @@
 #include "heatMapPlacementDensity.h"
 
 #include <cstdint>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
@@ -13,6 +14,7 @@
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "web/core.h"
 #include "web/heatMap.h"
 
 namespace web {

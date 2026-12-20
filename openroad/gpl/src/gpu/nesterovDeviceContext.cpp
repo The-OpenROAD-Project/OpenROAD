@@ -14,6 +14,7 @@
 #include "deviceState.h"
 #include "deviceState_kokkos.h"
 #include "gpuRuntime.h"
+#include "kokkosRuntime.h"
 #include "nesterovBase.h"
 #include "nesterovDeviceState.h"
 #include "nesterovOp.h"

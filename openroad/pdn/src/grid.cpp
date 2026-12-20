@@ -29,6 +29,7 @@
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
 #include "odb/isotropy.h"
+#include "polygon.h"
 #include "power_cells.h"
 #include "rings.h"
 #include "shape.h"
