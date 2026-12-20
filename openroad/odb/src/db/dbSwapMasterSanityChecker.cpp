@@ -88,7 +88,7 @@ void dbSwapMasterSanityChecker::checkChildren()
 {
   for (dbModInst* child : new_master_->getModInsts()) {
     dbModInst* src_child = src_module_->findModInst(child->getName());
-    if (src_child == nullptr || child->getMaster() == nullptr) {
+    if (src_child == nullptr) {
       error("{}: child ModInst '{}' has no source ModInst of that name",
             masterContext(),
             child->getName());

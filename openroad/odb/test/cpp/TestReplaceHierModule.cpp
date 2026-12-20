@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <stdexcept>
+
 #include "ReplaceHierFixture.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
@@ -36,6 +38,22 @@ TEST_F(ReplaceHierModule, CopiesChildModuleInstances)
 
   // outer is now a copy of outer2.
   EXPECT_FLOAT_EQ(slack("r2/D"), slack("r3/D"));
+}
+
+// The backup of a module with children holds only its own cells, so
+// swapping it back in is refused instead of dropping the children.
+TEST_F(ReplaceHierModule, RefusesBackupWithoutChildren)
+{
+  load("replace_hier_children.v");
+  dbModInst* outer
+      = block_->findModInst("outer")->swapMaster(block_->findModule("OuterB"));
+  ASSERT_NE(outer, nullptr);
+
+  dbModule* backup = block_->findModule("Outer");
+  ASSERT_NE(backup, nullptr);
+  ASSERT_NE(backup->getOwner(), block_);
+  EXPECT_THROW(outer->swapMaster(backup), std::runtime_error);
+  EXPECT_EQ(block_->findModInst("outer"), outer);
 }
 
 // An alternative linked into a child block, with a child of its own, is

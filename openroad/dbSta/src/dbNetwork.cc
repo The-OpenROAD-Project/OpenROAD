@@ -3864,20 +3864,8 @@ void dbNetwork::disconnectModNetPinBefore(const Pin* pin)
   if (mod_net == nullptr) {
     return;
   }
-  odb::PtrSet<odb::dbModNet> visited{mod_net};
-  std::vector<odb::dbModNet*> worklist{mod_net};
-  while (!worklist.empty()) {
-    odb::dbModNet* modnet = worklist.back();
-    worklist.pop_back();
+  for (odb::dbModNet* modnet : mod_net->getConnectedModNets()) {
     removeDriverFromCache(dbToSta(modnet));
-    for (const auto& next_modnets :
-         {modnet->getNextModNetsInFanin(), modnet->getNextModNetsInFanout()}) {
-      for (odb::dbModNet* next : next_modnets) {
-        if (visited.insert(next).second) {
-          worklist.push_back(next);
-        }
-      }
-    }
   }
 }
 

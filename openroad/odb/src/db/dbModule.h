@@ -35,7 +35,6 @@ class dbInst;
 class dbModBTerm;
 class dbModInst;
 class dbModITerm;
-class dbModNet;
 class dbModule;
 // User Code End Classes
 
@@ -93,15 +92,12 @@ class _dbModule : public _dbObject
                                    dbModule* new_module,
                                    dbModInst* new_mod_inst);
 
-  // The mod nets connected to mod_net through mod iterms and mod bterms,
-  // mod_net first, inside root: mod_net's module or one above it.  Both
-  // down into child module instances and back up out of them, e.g.,
-  // through a feedthrough, but not up out of root.
-  static std::vector<dbModNet*> connectedModNets(dbModNet* mod_net,
-                                                 const dbModule* root);
-
-  // Copy module to child block for future use
+  // Copy module to child block for future use.  Its child module instances
+  // are not copied: a backup of a module that has them is marked with
+  // kChildrenDroppedProperty, and dbModInst::swapMaster refuses it.
   static bool copyToChildBlock(dbModule* module);
+  static constexpr const char* kChildrenDroppedProperty
+      = "replace_hier_children_dropped";
   // User Code End Methods
 
   char* name_;

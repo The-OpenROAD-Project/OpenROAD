@@ -757,38 +757,6 @@ void _dbModule::copyModuleChildren(dbModule* old_module,
   }
 }
 
-std::vector<dbModNet*> _dbModule::connectedModNets(dbModNet* mod_net,
-                                                   const dbModule* root)
-{
-  std::vector<dbModNet*> mod_nets{mod_net};
-  odb::PtrSet<dbModNet> visited{mod_net};
-  auto visit = [&](dbModNet* found) {
-    if (found && visited.insert(found).second) {
-      mod_nets.push_back(found);
-    }
-  };
-  // visit() appends to mod_nets while it is walked: a worklist, so no
-  // iterator over it.
-  size_t next = 0;
-  while (next < mod_nets.size()) {
-    dbModNet* current = mod_nets[next++];
-    for (dbModITerm* mod_iterm : current->getModITerms()) {
-      if (dbModBTerm* child_bterm = mod_iterm->getChildModBTerm()) {
-        visit(child_bterm->getModNet());
-      }
-    }
-    if (current->getParent() == root) {
-      continue;
-    }
-    for (dbModBTerm* mod_bterm : current->getModBTerms()) {
-      if (dbModITerm* parent_iterm = mod_bterm->getParentModITerm()) {
-        visit(parent_iterm->getModNet());
-      }
-    }
-  }
-  return mod_nets;
-}
-
 // A bus with N members have N+1 modbterms.  The first one is the "bus port"
 // sentinel.   The sentinel has reference to the member size, direction and
 // list of member modbterms.
@@ -971,7 +939,7 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
     }
     auto [it, inserted] = port_mod_nets.try_emplace(mod_net, false);
     if (inserted) {
-      for (dbModNet* connected : connectedModNets(mod_net, old_module)) {
+      for (dbModNet* connected : mod_net->getConnectedModNets(old_module)) {
         if (connected->getParent() == old_module
             && connected->getFirstParentModNet() != nullptr) {
           it->second = true;
@@ -1007,13 +975,13 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
                    utl::ODB,
                    "replace_design",
                    1,
-                   "Created module instance '{}' with master '{}'",
+                   "Created instance '{}' with master '{}'",
                    new_inst->getName(),
                    old_inst->getMaster()->getName());
       } else {
         logger->error(utl::ODB,
                       13,
-                      "Module instance '{}' with master '{}' cannot be created",
+                      "Instance '{}' with master '{}' cannot be created",
                       new_inst_name,
                       old_inst->getMaster()->getName());
       }
@@ -1149,7 +1117,8 @@ void _dbModule::copyModuleModNets(dbModule* old_module,
              "copyModuleModNets: modBT_map has {} ports, it_map has {} iterms",
              mod_bt_map.size(),
              it_map.size());
-  // Make boundary port connections.
+  // Copy each mod net and connect it to the copied ports, iterms, and mod
+  // iterms.
   for (dbModNet* old_net : old_module->getModNets()) {
     dbModNet* new_net = dbModNet::create(new_module, old_net->getConstName());
     if (new_net) {
@@ -1331,6 +1300,16 @@ bool _dbModule::copyToChildBlock(dbModule* module)
     ITMap it_map;
     copyModuleInsts({{module, new_module}}, nullptr, it_map);
     copyModuleModNets(module, new_module, mod_bt_map, it_map, nullptr);
+    if (!module->getModInsts().empty()) {
+      debugPrint(logger,
+                 utl::ODB,
+                 "replace_design",
+                 1,
+                 "Backup of {} lacks its {} child module instances",
+                 block_name,
+                 module->getModInsts().size());
+      dbBoolProperty::create(new_module, kChildrenDroppedProperty, true);
+    }
   }
   return true;
 }

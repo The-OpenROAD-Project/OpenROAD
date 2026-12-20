@@ -583,6 +583,15 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
                   getHierarchicalName(),
                   module->getName());
   }
+  // Swapping in a backup that lacks its children would drop them.
+  if (dbBoolProperty::find(module, _dbModule::kChildrenDroppedProperty)) {
+    logger->error(utl::ODB,
+                  579,
+                  "Instance {} cannot be replaced with module {} because that "
+                  "module is a backup without its child module instances.",
+                  getHierarchicalName(),
+                  module->getName());
+  }
   // The new module is destroyed with the old one before it is copied.
   if (isWithin(module, old_module)) {
     logger->error(utl::ODB,
@@ -718,8 +727,7 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
 
   // 8. Backup old dbModule to child block
   _dbModule::copyToChildBlock(old_module);
-  debugRDPrint1("Copied to child block and deleted old module {} ",
-                old_module->getName());
+  debugRDPrint1("Copied old module {} to a child block", old_module->getName());
 
   // 9. Delete the old dbModule and the modules below it, parents first
   // - Deleting a module deletes its child mod insts, which a child module
@@ -792,7 +800,7 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
     // while iterating.
     std::vector<std::pair<dbITerm*, dbModNet*>> new_iterms;
     for (dbModNet* mod_net :
-         _dbModule::connectedModNets(new_mod_net, new_module_copy)) {
+         new_mod_net->getConnectedModNets(new_module_copy)) {
       for (dbITerm* iterm : mod_net->getITerms()) {
         new_iterms.emplace_back(iterm, mod_net);
       }

@@ -22,6 +22,7 @@
 #include "odb/db.h"
 // User Code Begin Includes
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -834,6 +835,37 @@ std::vector<dbModNet*> dbModNet::getNextModNetsInFanout() const
   }
 
   return next_modnets;
+}
+
+std::vector<dbModNet*> dbModNet::getConnectedModNets(const dbModule* root) const
+{
+  dbModNet* self = const_cast<dbModNet*>(this);
+  std::vector<dbModNet*> mod_nets{self};
+  odb::PtrSet<dbModNet> visited{self};
+  auto visit = [&](dbModNet* found) {
+    if (found && visited.insert(found).second) {
+      mod_nets.push_back(found);
+    }
+  };
+  // visit() appends to mod_nets while it is walked: a worklist, so no
+  // iterator over it.
+  for (size_t next = 0; next < mod_nets.size(); ++next) {
+    const dbModNet* current = mod_nets[next];
+    for (dbModITerm* mod_iterm : current->getModITerms()) {
+      if (dbModBTerm* child_bterm = mod_iterm->getChildModBTerm()) {
+        visit(child_bterm->getModNet());
+      }
+    }
+    if (current->getParent() == root) {
+      continue;
+    }
+    for (dbModBTerm* mod_bterm : current->getModBTerms()) {
+      if (dbModITerm* parent_iterm = mod_bterm->getParentModITerm()) {
+        visit(parent_iterm->getModNet());
+      }
+    }
+  }
+  return mod_nets;
 }
 
 dbModNet* dbModNet::getFirstParentModNet() const
