@@ -11,6 +11,7 @@
 #include "Netlist.h"
 #include "geo.h"
 #include "odb/db.h"
+#include "odb/dbObject.h"
 #include "odb/pinGeometry.h"
 
 namespace grt {

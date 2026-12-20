@@ -4,6 +4,7 @@
 #pragma once
 
 #include "RepairTargetCollector.hh"
+#include "sta/Delay.hh"
 
 namespace rsz {
 
