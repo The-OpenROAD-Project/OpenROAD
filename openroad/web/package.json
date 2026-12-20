@@ -2,7 +2,7 @@
   "name": "openroad-web",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@10.34.6",
+  "packageManager": "pnpm@12.8.2",
   "description": "Browser libraries for the web viewer, bundled by esbuild into the assets embedded in the OpenROAD binary (issue #11065).",
   "dependencies": {
     "golden-layout": "2.6.0",

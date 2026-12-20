@@ -23,6 +23,14 @@ def _fix_cmd(project_dir):
     )
 
 
+def _load_pnpm_lock(path):
+    # Preserve raw documents (including None for a trailing '---') so an empty
+    # trailing document fails here rather than silently yielding an empty lock
+    # in rules_js's yq parser.
+    with open(path, encoding="utf-8") as f:
+        return list(yaml.safe_load_all(f))
+
+
 def _split_pkg_spec(spec):
     # Split "pkg@ver" or "@scope/pkg@ver" into (name, version_prefix).
     idx = spec.rfind("@")
@@ -40,6 +48,68 @@ def _snapshot_matches(snapshot_key, pkg_name, ver_spec):
     if not ver_spec:
         return True
     return snap_ver == ver_spec or snap_ver.startswith(f"{ver_spec}.")
+
+
+def _check_package_manager_lock(case, project_dir, manifest, docs):
+    fix = _fix_cmd(project_dir)
+    manager = manifest.get("packageManager") or ""
+    case.assertTrue(
+        manager.startswith("pnpm@"),
+        f"pin packageManager in {project_dir}/package.json",
+    )
+    want_ver = manager.split("@", 1)[1].split("+", 1)[0]
+    major_str = want_ver.split(".", 1)[0]
+    case.assertTrue(
+        major_str.isdigit(),
+        f"invalid packageManager version {manager!r} in {project_dir}/package.json",
+    )
+    major = int(major_str)
+
+    case.assertTrue(docs, f"empty lockfile in {project_dir}: {fix}")
+    project_doc = docs[-1]
+    case.assertIsInstance(
+        project_doc,
+        dict,
+        f"final YAML document in {project_dir}/pnpm-lock.yaml must be a mapping: {fix}",
+    )
+    case.assertIn(
+        "lockfileVersion",
+        project_doc,
+        f"missing lockfileVersion in {project_dir}/pnpm-lock.yaml: {fix}",
+    )
+
+    if major >= 12:
+        case.assertEqual(
+            len(docs),
+            2,
+            f"expected 2 YAML documents in pnpm {major} lockfile for {project_dir}: {fix}",
+        )
+        pm_doc = docs[0]
+        case.assertIsInstance(
+            pm_doc,
+            dict,
+            f"leading packageManager document in {project_dir}/pnpm-lock.yaml must be a mapping: {fix}",
+        )
+        importers = pm_doc.get("importers") or {}
+        root_importer = importers.get(".") or {}
+        pm_deps = root_importer.get("packageManagerDependencies") or {}
+        pnpm_entry = pm_deps.get("pnpm") or {}
+        case.assertEqual(
+            pnpm_entry.get("version"),
+            want_ver,
+            f"locked packageManagerDependencies.pnpm.version drift in {project_dir}: {fix}",
+        )
+        case.assertEqual(
+            pnpm_entry.get("specifier"),
+            want_ver,
+            f"locked packageManagerDependencies.pnpm.specifier drift in {project_dir}: {fix}",
+        )
+    else:
+        case.assertEqual(
+            len(docs),
+            1,
+            f"expected 1 YAML document in pnpm {major} lockfile for {project_dir}: {fix}",
+        )
 
 
 def _check_package_extensions(case, project_dir, workspace, lock):
@@ -92,14 +162,12 @@ class LockMatchesManifest(unittest.TestCase):
                 os.path.join(project_dir, "pnpm-workspace.yaml"), encoding="utf-8"
             ) as f:
                 workspace = yaml.safe_load(f) or {}
-            with open(
-                os.path.join(project_dir, "pnpm-lock.yaml"), encoding="utf-8"
-            ) as f:
-                lock = yaml.safe_load(f)
-            self.projects[project_dir] = (manifest, workspace, lock)
+            docs = _load_pnpm_lock(os.path.join(project_dir, "pnpm-lock.yaml"))
+            lock = docs[-1] if docs and isinstance(docs[-1], dict) else {}
+            self.projects[project_dir] = (manifest, workspace, lock, docs)
 
     def test_no_pnpm_section_in_package_json(self):
-        for project_dir, (manifest, _, _) in self.projects.items():
+        for project_dir, (manifest, _, _, _) in self.projects.items():
             with self.subTest(project=project_dir):
                 self.assertNotIn(
                     "pnpm",
@@ -111,22 +179,19 @@ class LockMatchesManifest(unittest.TestCase):
     def test_package_manager_consistent(self):
         managers = {
             project_dir: manifest.get("packageManager")
-            for project_dir, (manifest, _, _) in self.projects.items()
+            for project_dir, (manifest, _, _, _) in self.projects.items()
         }
-        for project_dir, manager in managers.items():
-            with self.subTest(project=project_dir):
-                self.assertTrue(
-                    manager and manager.startswith("pnpm@"),
-                    f"pin packageManager in {project_dir}/package.json",
-                )
         self.assertEqual(
             len(set(managers.values())),
             1,
             f"keep packageManager identical across web packages: {managers}",
         )
+        for project_dir, (manifest, _, _, docs) in self.projects.items():
+            with self.subTest(project=project_dir):
+                _check_package_manager_lock(self, project_dir, manifest, docs)
 
     def test_specifiers(self):
-        for project_dir, (manifest, _, lock) in self.projects.items():
+        for project_dir, (manifest, _, lock, _) in self.projects.items():
             with self.subTest(project=project_dir):
                 wanted = {
                     **manifest.get("dependencies", {}),
@@ -143,7 +208,7 @@ class LockMatchesManifest(unittest.TestCase):
                 )
 
     def test_overrides(self):
-        for project_dir, (_, workspace, lock) in self.projects.items():
+        for project_dir, (_, workspace, lock, _) in self.projects.items():
             with self.subTest(project=project_dir):
                 wanted = workspace.get("overrides") or {}
                 locked = lock.get("overrides") or {}
@@ -152,9 +217,56 @@ class LockMatchesManifest(unittest.TestCase):
                 )
 
     def test_package_extensions(self):
-        for project_dir, (_, workspace, lock) in self.projects.items():
+        for project_dir, (_, workspace, lock, _) in self.projects.items():
             with self.subTest(project=project_dir):
                 _check_package_extensions(self, project_dir, workspace, lock)
+
+
+class PackageManagerLockValidationTest(unittest.TestCase):
+    def _sample(self):
+        manifest = {"packageManager": "pnpm@12.8.2"}
+        pm_doc = {
+            "lockfileVersion": "9.0",
+            "importers": {
+                ".": {
+                    "packageManagerDependencies": {
+                        "pnpm": {"specifier": "12.8.2", "version": "12.8.2"}
+                    }
+                }
+            },
+        }
+        project_doc = {"lockfileVersion": "9.0", "importers": {".": {}}}
+        return manifest, [pm_doc, project_doc]
+
+    def test_accepts_valid_pnpm12_lock_with_or_without_hash(self):
+        manifest, docs = self._sample()
+        _check_package_manager_lock(self, "openroad/web", manifest, docs)
+        manifest["packageManager"] = "pnpm@12.8.2+sha512.deadbeef"
+        _check_package_manager_lock(self, "openroad/web", manifest, docs)
+
+    def test_rejects_missing_package_manager_doc_on_pnpm12(self):
+        manifest, docs = self._sample()
+        with self.assertRaises(AssertionError):
+            _check_package_manager_lock(self, "openroad/web", manifest, [docs[1]])
+
+    def test_rejects_version_mismatch(self):
+        manifest, docs = self._sample()
+        docs[0]["importers"]["."]["packageManagerDependencies"]["pnpm"][
+            "version"
+        ] = "12.8.1"
+        with self.assertRaises(AssertionError):
+            _check_package_manager_lock(self, "openroad/web", manifest, docs)
+
+    def test_rejects_trailing_empty_document(self):
+        manifest, docs = self._sample()
+        with self.assertRaises(AssertionError):
+            _check_package_manager_lock(self, "openroad/web", manifest, [*docs, None])
+
+    def test_rejects_null_importers_mapping(self):
+        manifest, docs = self._sample()
+        docs[0]["importers"] = None
+        with self.assertRaises(AssertionError):
+            _check_package_manager_lock(self, "openroad/web", manifest, docs)
 
 
 class PackageExtensionsValidationTest(unittest.TestCase):
