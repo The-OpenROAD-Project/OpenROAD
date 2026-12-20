@@ -174,19 +174,34 @@ jobs:
           OPENROAD_VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          # --config=release sets --stamp and includes --config=opt once,
-          # matching CI's Buildbarn remote cache keys. Building
-          # --//:platform=gui //:openroad reuses CI's ThinLTO cache for
-          # openroad_unstamped.
+          # Split the build into two invocations so C++ and ThinLTO actions hit
+          # Jenkins CI's Buildbarn remote cache: --config=release sets --stamp,
+          # which writes STABLE_STA_GIT_SHA1 into include/sta/StaConfig.hh
+          # (CI populates Buildbarn with --nostamp / STA_GIT_SHA1="unknown").
+          # Only //docs:man_pages needs --config=release for stamped footer
+          # dates; bazel/stamped_binary.bzl still stamps OPENROAD_VERSION into
+          # //:openroad on every in-repo build without --stamp.
           set -x
           bazel build \
             --config=release \
             --disk_cache= \
             --remote_download_outputs=toplevel \
+            //docs:man_pages
+          if [[ -e "${RUNNER_TEMP}/release-man" ]]; then
+            chmod -R u+w "${RUNNER_TEMP}/release-man"
+            rm -rf "${RUNNER_TEMP}/release-man"
+          fi
+          mkdir -p "${RUNNER_TEMP}/release-man"
+          command cp -rL bazel-bin/docs/cat "${RUNNER_TEMP}/release-man/cat"
+          command cp -rL bazel-bin/docs/html "${RUNNER_TEMP}/release-man/html"
+          chmod -R u+w "${RUNNER_TEMP}/release-man"
+          bazel build \
+            --config=opt \
+            --disk_cache= \
+            --remote_download_outputs=toplevel \
             --//:platform=gui \
             //:openroad \
             //openroad/gui:desktop_entry \
-            //docs:man_pages \
             //openroad/web:third_party_licenses
       - name: Ensure runtime XCB libraries for version check
         if: steps.version.outputs.skip != 'true'
@@ -204,6 +219,8 @@ jobs:
         if: steps.version.outputs.skip != 'true'
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          MAN_CAT_SRC: ${{ runner.temp }}/release-man/cat
+          MAN_HTML_SRC: ${{ runner.temp }}/release-man/html
         run: bash packaging/release/stage-payload.sh
       - name: Build .deb package
         if: steps.version.outputs.skip != 'true'
