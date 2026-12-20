@@ -39,23 +39,16 @@ OpenROAD binary with Qt GUI support, manual pages, and desktop entry.
 rm -rf %{buildroot}
 mkdir -p %{buildroot}
 cp -a @PAYLOAD_DIR@/usr %{buildroot}/usr
-install -d -m 0755 %{buildroot}/usr/share/licenses/openroad
-install -m 0644 %{buildroot}/usr/share/doc/openroad/copyright %{buildroot}/usr/share/licenses/openroad/copyright
-install -m 0644 %{buildroot}/usr/share/doc/openroad/LICENSE.GPL-3.0 %{buildroot}/usr/share/licenses/openroad/LICENSE.GPL-3.0
-install -m 0644 %{buildroot}/usr/share/doc/openroad/LICENSE.BSD-3-Clause %{buildroot}/usr/share/licenses/openroad/LICENSE.BSD-3-Clause
-install -m 0644 %{buildroot}/usr/share/doc/openroad/THIRD-PARTY-NOTICES %{buildroot}/usr/share/licenses/openroad/THIRD-PARTY-NOTICES
 
 %files
 %defattr(-,root,root,-)
 /usr/bin/openroad
 /usr/share/applications/openroad.desktop
 /usr/share/openroad
-%doc /usr/share/doc/openroad
+%dir /usr/share/doc/openroad
+%doc /usr/share/doc/openroad/copyright
 %dir /usr/share/licenses/openroad
-%license /usr/share/licenses/openroad/copyright
-%license /usr/share/licenses/openroad/LICENSE.GPL-3.0
-%license /usr/share/licenses/openroad/LICENSE.BSD-3-Clause
-%license /usr/share/licenses/openroad/THIRD-PARTY-NOTICES
+%license /usr/share/licenses/openroad/*
 
 %changelog
 * @CHANGELOG_DATE@ The OpenROAD Project <openroad@openroad.tools> - @VERSION@-@RELEASE@

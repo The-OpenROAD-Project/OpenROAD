@@ -5,7 +5,7 @@
 set -eu
 
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
-  echo "Usage: $0 <deb|rpm> [cli|gui]" >&2
+  echo "Usage: $0 <deb|rpm|tar> [cli|gui]" >&2
   exit 2
 fi
 
@@ -13,9 +13,9 @@ PKG_TYPE="$1"
 MODE="${2:-cli}"
 
 case "${PKG_TYPE}" in
-  deb|rpm) ;;
+  deb|rpm|tar) ;;
   *)
-    echo "ERROR: Unsupported package type '${PKG_TYPE}' (expected 'deb' or 'rpm')." >&2
+    echo "ERROR: Unsupported package type '${PKG_TYPE}' (expected 'deb', 'rpm', or 'tar')." >&2
     exit 2
     ;;
 esac
@@ -55,7 +55,7 @@ if [ "${PKG_TYPE}" = "deb" ]; then
   else
     apt-get install -y -qq "${DEB_FILE}"
   fi
-else
+elif [ "${PKG_TYPE}" = "rpm" ]; then
   # shellcheck disable=SC1091
   . /etc/os-release
   case "${VERSION_ID:-}" in
@@ -81,6 +81,39 @@ else
   else
     dnf -y install "${RPM_FILE}"
   fi
+else
+  export DEBIAN_FRONTEND=noninteractive
+  TAR_FILE=""
+  for f in /dist/openroad-*-linux-x86_64.tar.gz; do
+    if [ -f "$f" ]; then
+      TAR_FILE="$f"
+      break
+    fi
+  done
+  if [ -z "${TAR_FILE}" ]; then
+    echo "ERROR: No .tar.gz archive found in /dist." >&2
+    exit 1
+  fi
+
+  XCB_PKGS="$(awk -F': ' '/^Depends:/ {
+    n = split($2, pkgs, /,[[:space:]]*/)
+    for (i = 1; i <= n; i++) {
+      gsub(/[[:space:]]*\([^)]*\)/, "", pkgs[i])
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", pkgs[i])
+      if (pkgs[i] != "" && pkgs[i] != "libc6") print pkgs[i]
+    }
+  }' /pkg/deb-control.template)"
+
+  apt-get update -qq
+  if [ "${MODE}" = "gui" ]; then
+    # shellcheck disable=SC2086
+    apt-get install -y -qq --no-install-recommends ${XCB_PKGS} xvfb xauth
+  else
+    # shellcheck disable=SC2086
+    apt-get install -y -qq --no-install-recommends ${XCB_PKGS}
+  fi
+
+  tar --no-overwrite-dir -xzf "${TAR_FILE}" -C /
 fi
 
 ACTUAL_VERSION="$(openroad -version | awk 'NR == 1 { gsub(/[[:space:]]+/, ""); print }')"
@@ -93,19 +126,50 @@ echo "Verified openroad -version: ${ACTUAL_VERSION}"
 for expected_file in \
   /usr/share/applications/openroad.desktop \
   /usr/share/openroad/gui/icon.png \
-  /usr/share/doc/openroad/copyright \
-  /usr/share/doc/openroad/LICENSE.GPL-3.0 \
-  /usr/share/doc/openroad/LICENSE.BSD-3-Clause \
-  /usr/share/doc/openroad/THIRD-PARTY-NOTICES; do
+  /usr/share/licenses/openroad/copyright \
+  /usr/share/licenses/openroad/LICENSE.GPL-3.0 \
+  /usr/share/licenses/openroad/LICENSE.BSD-3-Clause \
+  /usr/share/licenses/openroad/LICENSE.Apache-2.0 \
+  /usr/share/licenses/openroad/LICENSE.MIT \
+  /usr/share/licenses/openroad/LICENSE.DejaVu-Bitstream-Vera \
+  /usr/share/licenses/openroad/LICENSE.linenoise \
+  /usr/share/licenses/openroad/LICENSE.munkres \
+  /usr/share/licenses/openroad/LICENSE.gif-h \
+  /usr/share/licenses/openroad/LICENSE.google-icons \
+  /usr/share/licenses/openroad/LICENSE.def-lef \
+  /usr/share/licenses/openroad/THIRD-PARTY-NOTICES \
+  /usr/share/licenses/openroad/THIRD-PARTY-LICENSES-WEB.txt; do
   if [ ! -f "${expected_file}" ]; then
     echo "ERROR: Expected file missing after install: ${expected_file}" >&2
     exit 1
   fi
 done
 
+if [ "${PKG_TYPE}" = "deb" ] || [ "${PKG_TYPE}" = "tar" ]; then
+  if [ ! -f /usr/share/doc/openroad/copyright ]; then
+    echo "ERROR: Expected Debian copyright file missing: /usr/share/doc/openroad/copyright" >&2
+    exit 1
+  fi
+fi
+
 if [ ! -d /usr/share/openroad/man/cat ]; then
   echo "ERROR: Expected directory missing after install: /usr/share/openroad/man/cat" >&2
   exit 1
+fi
+
+if [ "${MODE}" = "cli" ]; then
+  CLI_TCL="/tmp/openroad-cli-smoke.tcl"
+  cat > "${CLI_TCL}" <<'EOF'
+set ver [string trim [ord::openroad_version]]
+if { $ver ne $::env(EXPECTED_VERSION) } {
+  puts stderr "ERROR: ord::openroad_version returned '$ver', expected '$::env(EXPECTED_VERSION)'"
+  exit 1
+}
+man -no_pager openroad
+EOF
+  EXPECTED_VERSION="${EXPECTED_VERSION}" openroad -no_init -no_splash -exit "${CLI_TCL}" >/dev/null
+  rm -f "${CLI_TCL}"
+  echo "Verified CLI Tcl version and man page lookup."
 fi
 
 if [ "${MODE}" = "gui" ]; then

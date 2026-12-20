@@ -8,19 +8,23 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 cd "${REPO_ROOT}"
 
-if [[ ! -f dist/VERSION ]]; then
-  echo "ERROR: dist/VERSION not found. Run packaging/release/package-deb.sh first." >&2
+STAGE_ROOT="${STAGE_ROOT:-${REPO_ROOT}/pkg}"
+DIST_DIR="${DIST_DIR:-${REPO_ROOT}/dist}"
+
+if [[ ! -f "${DIST_DIR}/VERSION" ]]; then
+  echo "ERROR: ${DIST_DIR}/VERSION not found. Run packaging/release/stage-payload.sh first." >&2
   exit 1
 fi
 
-VERSION="$(tr -d '[:space:]' < dist/VERSION)"
+VERSION="$(tr -d '[:space:]' < "${DIST_DIR}/VERSION")"
 if [[ ! "${VERSION}" =~ ^[0-9][A-Za-z0-9.+~-]*$ ]]; then
-  echo "ERROR: Invalid version '${VERSION}' in dist/VERSION." >&2
+  echo "ERROR: Invalid version '${VERSION}' in ${DIST_DIR}/VERSION." >&2
   exit 1
 fi
 
-if [[ ! -d pkg/payload/usr ]]; then
-  echo "ERROR: Staged payload tree pkg/payload/usr not found." >&2
+PAYLOAD_DIR="${STAGE_ROOT}/payload"
+if [[ ! -d "${PAYLOAD_DIR}/usr" ]]; then
+  echo "ERROR: Staged payload tree ${PAYLOAD_DIR}/usr not found. Run packaging/release/stage-payload.sh first." >&2
   exit 1
 fi
 
@@ -37,8 +41,10 @@ if ! command -v rpmbuild >/dev/null 2>&1; then
   dnf -y --setopt=install_weak_deps=False install rpm-build
 fi
 
-TOPDIR="${REPO_ROOT}/pkg/rpmbuild"
-rm -rf "${TOPDIR}"
+TMPDIR_RPM="$(mktemp -d)"
+trap 'rm -rf "${TMPDIR_RPM}"' EXIT
+
+TOPDIR="${TMPDIR_RPM}/rpmbuild"
 mkdir -p "${TOPDIR}/BUILD" "${TOPDIR}/BUILDROOT" "${TOPDIR}/RPMS" \
   "${TOPDIR}/SOURCES" "${TOPDIR}/SPECS" "${TOPDIR}/SRPMS"
 
@@ -49,7 +55,7 @@ sed \
   -e "s|@VERSION@|${RPM_VERSION}|g" \
   -e "s|@RELEASE@|${RPM_RELEASE}|g" \
   -e "s|@FULL_VERSION@|${VERSION}|g" \
-  -e "s|@PAYLOAD_DIR@|${REPO_ROOT}/pkg/payload|g" \
+  -e "s|@PAYLOAD_DIR@|${PAYLOAD_DIR}|g" \
   -e "s|@CHANGELOG_DATE@|${CHANGELOG_DATE}|g" \
   "${SCRIPT_DIR}/rpm-spec.template" > "${SPEC}"
 
@@ -62,11 +68,14 @@ if [[ ${#rpms[@]} -eq 0 ]]; then
   exit 1
 fi
 
-mkdir -p dist
-command cp -f "${rpms[@]}" dist/
-chmod -R a+rwX dist "${TOPDIR}"
-
-for rpm_file in dist/openroad-*.rpm; do
-  rpm -qip "${rpm_file}"
-  rpm -qlp "${rpm_file}" | awk 'NR <= 20'
+mkdir -p "${DIST_DIR}"
+rm -f "${DIST_DIR}"/openroad-*.x86_64.rpm
+for rpm_src in "${rpms[@]}"; do
+  rpm_base="$(basename "${rpm_src}")"
+  rpm_dest="${DIST_DIR}/${rpm_base}"
+  command cp -f "${rpm_src}" "${rpm_dest}"
+  chown --reference="${DIST_DIR}" "${rpm_dest}"
+  chmod 0644 "${rpm_dest}"
+  rpm -qip "${rpm_dest}"
+  rpm -qlp "${rpm_dest}" | awk 'NR <= 20'
 done

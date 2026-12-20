@@ -8,25 +8,35 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 cd "${REPO_ROOT}"
 
-if [[ ! -f dist/VERSION ]]; then
-  echo "ERROR: dist/VERSION not found. Run packaging/release/package-deb.sh first." >&2
+STAGE_ROOT="${STAGE_ROOT:-pkg}"
+DIST_DIR="${DIST_DIR:-dist}"
+
+if [[ ! -f "${DIST_DIR}/VERSION" ]]; then
+  echo "ERROR: ${DIST_DIR}/VERSION not found. Run packaging/release/stage-payload.sh first." >&2
   exit 1
 fi
 
-VERSION="$(tr -d '[:space:]' < dist/VERSION)"
+VERSION="$(tr -d '[:space:]' < "${DIST_DIR}/VERSION")"
 if [[ ! "${VERSION}" =~ ^[0-9][A-Za-z0-9.+~-]*$ ]]; then
-  echo "ERROR: Invalid version '${VERSION}' in dist/VERSION." >&2
+  echo "ERROR: Invalid version '${VERSION}' in ${DIST_DIR}/VERSION." >&2
   exit 1
 fi
 
-if [[ ! -d pkg/payload/usr ]]; then
-  echo "ERROR: Staged payload tree pkg/payload/usr not found." >&2
+PAYLOAD_DIR="${STAGE_ROOT}/payload"
+if [[ ! -d "${PAYLOAD_DIR}/usr" ]]; then
+  echo "ERROR: Staged payload tree ${PAYLOAD_DIR}/usr not found. Run packaging/release/stage-payload.sh first." >&2
   exit 1
 fi
 
-mkdir -p dist
-TAR_OUT="dist/openroad-${VERSION}-linux-x86_64.tar.gz"
-tar --owner=0 --group=0 --numeric-owner -C pkg/payload -czf "${TAR_OUT}" usr
+mkdir -p "${DIST_DIR}"
+rm -f "${DIST_DIR}"/openroad-*-linux-x86_64.tar.gz
+TAR_OUT="${DIST_DIR}/openroad-${VERSION}-linux-x86_64.tar.gz"
+
+if tar --version 2>/dev/null | grep -qi 'gnu'; then
+  tar --owner=0 --group=0 --numeric-owner -C "${PAYLOAD_DIR}" -czf "${TAR_OUT}" usr
+else
+  tar --uid 0 --gid 0 --numeric-owner -C "${PAYLOAD_DIR}" -czf "${TAR_OUT}" usr
+fi
 
 ls -lh "${TAR_OUT}"
 tar -tzf "${TAR_OUT}" | awk 'NR <= 20'

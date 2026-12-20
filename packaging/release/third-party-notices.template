@@ -6,29 +6,39 @@ Source repository: @SOURCE_URL@
 This binary distribution of OpenROAD is distributed as a combined work
 under GPL-3.0-only because it statically links OpenSTA (GPL-3.0-or-later)
 and Qt Charts (GPL-3.0-only). Full license texts are installed alongside
-this file in:
+this file in /usr/share/licenses/openroad/:
 
-  - /usr/share/doc/openroad/LICENSE.GPL-3.0
-  - /usr/share/doc/openroad/LICENSE.BSD-3-Clause
-  - /usr/share/doc/openroad/copyright
+  - /usr/share/licenses/openroad/copyright
+  - /usr/share/licenses/openroad/LICENSE.GPL-3.0
+  - /usr/share/licenses/openroad/LICENSE.BSD-3-Clause
+  - /usr/share/licenses/openroad/LICENSE.Apache-2.0
+  - /usr/share/licenses/openroad/LICENSE.MIT
+  - /usr/share/licenses/openroad/LICENSE.DejaVu-Bitstream-Vera
+  - /usr/share/licenses/openroad/LICENSE.linenoise
+  - /usr/share/licenses/openroad/LICENSE.munkres
+  - /usr/share/licenses/openroad/LICENSE.gif-h
+  - /usr/share/licenses/openroad/LICENSE.google-icons
+  - /usr/share/licenses/openroad/LICENSE.def-lef
+  - /usr/share/licenses/openroad/THIRD-PARTY-LICENSES-WEB.txt
 
-OpenROAD includes or statically links the following third-party software:
+OpenROAD includes, embeds, or statically links the following third-party
+software:
 
 ------------------------------------------------------------------------
 OpenSTA (openroad/sta/*)
-License: GPL-3.0-or-later
+License: GPL-3.0-or-later (see LICENSE.GPL-3.0)
 Website: https://github.com/The-OpenROAD-Project/OpenSTA
 Copyright (c) Parallax Software, Inc.
 
 ------------------------------------------------------------------------
 Qt Charts
-License: GPL-3.0-only
+License: GPL-3.0-only (see LICENSE.GPL-3.0)
 Website: https://www.qt.io/
 Copyright (c) The Qt Company Ltd.
 
 ------------------------------------------------------------------------
 Qt Base (Qt 6)
-License: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
+License: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only (see LICENSE.GPL-3.0)
 Website: https://www.qt.io/
 Copyright (c) The Qt Company Ltd.
 
@@ -40,16 +50,52 @@ Portions of this software are copyright (c) The FreeType Project
 (www.freetype.org). All rights reserved.
 
 ------------------------------------------------------------------------
+HarfBuzz
+License: MIT (see LICENSE.MIT)
+Website: https://harfbuzz.github.io/
+Copyright (c) HarfBuzz contributors.
+
+------------------------------------------------------------------------
+libwebp (Qt qwebp imageformat plugin)
+License: BSD-3-Clause (see LICENSE.BSD-3-Clause)
+Website: https://chromium.googlesource.com/webm/libwebp
+Copyright (c) Google Inc.
+
+------------------------------------------------------------------------
 GLib
 License: LGPL-2.1-or-later
 Website: https://gitlab.gnome.org/GNOME/glib
 Copyright (c) The GLib Authors.
 
 ------------------------------------------------------------------------
-Eigen
-License: MPL-2.0
-Website: https://eigen.tuxfamily.org/
-Copyright (c) Eigen contributors.
+ICU (International Components for Unicode)
+License: Unicode-3.0
+Website: https://icu.unicode.org/
+Copyright (c) Unicode, Inc. and others.
+
+------------------------------------------------------------------------
+TCMalloc
+License: Apache-2.0 (see LICENSE.Apache-2.0)
+Website: https://github.com/google/tcmalloc
+Copyright (c) Google LLC.
+
+------------------------------------------------------------------------
+Abseil C++
+License: Apache-2.0 (see LICENSE.Apache-2.0)
+Website: https://abseil.io/
+Copyright (c) The Abseil Authors.
+
+------------------------------------------------------------------------
+Google OR-Tools
+License: Apache-2.0 (see LICENSE.Apache-2.0)
+Website: https://developers.google.com/optimization
+Copyright (c) Google LLC.
+
+------------------------------------------------------------------------
+SCIP Optimization Suite
+License: Apache-2.0 (see LICENSE.Apache-2.0)
+Website: https://www.scipopt.org/
+Copyright (c) Zuse Institute Berlin (ZIB).
 
 ------------------------------------------------------------------------
 bliss
@@ -58,16 +104,23 @@ Website: https://users.aalto.fi/~tjunttil/bliss/
 Copyright (c) Tommi Junttila and Petteri Kaski.
 
 ------------------------------------------------------------------------
-Google OR-Tools
-License: Apache-2.0
-Website: https://developers.google.com/optimization
-Copyright (c) Google LLC.
+COIN-OR LEMON
+License: BSL-1.0
+Website: https://lemon.cs.elte.hu/
+Copyright (c) Egervary Jeno Kombinatorikus Optimalizalasi Kutatocsoport
+(EGRES).
 
 ------------------------------------------------------------------------
-SCIP Optimization Suite
-License: Apache-2.0
-Website: https://www.scipopt.org/
-Copyright (c) Zuse Institute Berlin (ZIB).
+Eigen
+License: MPL-2.0
+Website: https://eigen.tuxfamily.org/
+Copyright (c) Eigen contributors.
+
+------------------------------------------------------------------------
+CUDD
+License: BSD-3-Clause (see LICENSE.BSD-3-Clause)
+Website: https://github.com/ivmai/cudd
+Copyright (c) Regents of the University of Colorado.
 
 ------------------------------------------------------------------------
 ABC
@@ -77,15 +130,104 @@ Copyright (c) The Regents of the University of California.
 
 ------------------------------------------------------------------------
 yosys-slang (sv-elab)
-License: MIT / ISC
+License: MIT / ISC (see LICENSE.MIT)
 Website: https://github.com/povik/yosys-slang
 Copyright (c) yosys-slang and slang contributors.
 
 ------------------------------------------------------------------------
+Tcl
+License: Tcl/Tk License (BSD-style)
+Website: https://www.tcl-lang.org/
+Copyright (c) The Regents of the University of California, Sun
+Microsystems, Inc., Scriptics Corporation, and other parties.
+
+------------------------------------------------------------------------
+Boost C++ Libraries
+License: BSL-1.0
+Website: https://www.boost.org/
+Copyright (c) Boost contributors.
+
+------------------------------------------------------------------------
+fmt
+License: MIT (see LICENSE.MIT)
+Website: https://fmt.dev/
+Copyright (c) Victor Zverovich.
+
+------------------------------------------------------------------------
+spdlog
+License: MIT (see LICENSE.MIT)
+Website: https://github.com/gabime/spdlog
+Copyright (c) Gabi Melman.
+
+------------------------------------------------------------------------
+yaml-cpp
+License: MIT (see LICENSE.MIT)
+Website: https://github.com/jbeder/yaml-cpp
+Copyright (c) Jesse Beder.
+
+------------------------------------------------------------------------
+zlib
+License: Zlib
+Website: https://zlib.net/
+Copyright (c) Jean-loup Gailly and Mark Adler.
+
+------------------------------------------------------------------------
+libdeflate
+License: MIT (see LICENSE.MIT)
+Website: https://github.com/ebiggers/libdeflate
+Copyright (c) Eric Biggers.
+
+------------------------------------------------------------------------
+LLVM libc++ and OpenMP Runtime
+License: Apache-2.0 WITH LLVM-exception (see LICENSE.Apache-2.0)
+Website: https://llvm.org/
+Copyright (c) LLVM Project contributors.
+
+------------------------------------------------------------------------
+Google Material Icons (openroad/gui/resources/google_icons)
+License: Apache-2.0 (see LICENSE.google-icons and LICENSE.Apache-2.0)
+Copyright (c) 2021 Google, Inc.
+
+------------------------------------------------------------------------
+DejaVu Sans Fonts (openroad/web/fonts)
+License: Bitstream Vera Fonts License (see LICENSE.DejaVu-Bitstream-Vera)
+Website: https://dejavu-fonts.github.io/
+Copyright (c) 2003 Bitstream, Inc.
+
+------------------------------------------------------------------------
+OpenROAD Web Viewer Bundled Packages (//openroad/web:third_party_licenses)
+Full per-package license texts for the embedded browser bundle
+(golden-layout, leaflet, lit, netlistsvg, three, and dependencies) are
+installed in /usr/share/licenses/openroad/THIRD-PARTY-LICENSES-WEB.txt.
+
+------------------------------------------------------------------------
+Si2 / Cadence DEF and LEF Parsers (openroad/odb/src/def, openroad/odb/src/lef)
+License: Apache-2.0 (see LICENSE.def-lef and LICENSE.Apache-2.0)
+Copyright (c) 2012-2017 Cadence Design Systems.
+
+------------------------------------------------------------------------
+Munkres Assignment Algorithm (openroad/ppl/src/munkres)
+License: BSD-2-Clause (see LICENSE.munkres)
+Copyright (c) 2014 Markus Buehren; 2016 mcximing.
+
+------------------------------------------------------------------------
+CUGR 2.0 (openroad/grt/src/cugr)
+License: CU-SD License (adapted from BSD)
+Copyright (c) 2023 by The Chinese University of Hong Kong. All rights
+reserved.
+Redistribution of any code, with or without modification, is permitted
+provided that redistributions of source code retain the copyright notice,
+conditions, and disclaimer; redistributions in binary form reproduce the
+copyright notice, conditions, and disclaimer in the documentation and/or
+other materials provided with the distribution; and neither the name nor
+trademark of the copyright holder or author is used to endorse or promote
+products derived from this software without prior written permission.
+
+------------------------------------------------------------------------
 linenoise (third-party/linenoise)
-License: BSD-2-Clause
+License: BSD-2-Clause (see LICENSE.linenoise)
 Website: https://github.com/antirez/linenoise
-Copyright (c) Salvatore Sanfilippo and Pieter Noordhuis.
+Copyright (c) 2010-2023 Salvatore Sanfilippo; 2010-2013 Pieter Noordhuis.
 
 ------------------------------------------------------------------------
 LodePNG (third-party/lodepng)
@@ -95,18 +237,18 @@ Copyright (c) Lode Vandevenne.
 
 ------------------------------------------------------------------------
 stb_truetype (third-party/stb_truetype)
-License: MIT OR Unlicense
+License: MIT OR Unlicense (see LICENSE.MIT)
 Website: https://github.com/nothings/stb
 Copyright (c) Sean Barrett.
 
 ------------------------------------------------------------------------
 gif-h (third-party/gif-h)
-License: Unlicense
+License: Unlicense (see LICENSE.gif-h)
 Website: https://github.com/charlietangora/gif-h
 Copyright (c) Charlie Tangora.
 
 ------------------------------------------------------------------------
 CORE-MATH (third-party/core-math)
-License: MIT
+License: MIT (see LICENSE.MIT)
 Website: https://core-math.gitlabpages.inria.fr/
 Copyright (c) INRIA and CORE-MATH contributors.
