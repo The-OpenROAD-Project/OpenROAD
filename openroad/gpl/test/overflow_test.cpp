@@ -3,16 +3,23 @@
 
 // Checks bin overflow against a hand computation.
 //
-// The core is split into a 4x4 grid of bins.  A bin holding more cell area
-// than its capacity (target density x bin area) overflows by the excess.
-// Fixed instances take up capacity too: they count as non-placeable area
-// scaled by the target density.  The total overflow is the sum of the
+// The core is split into a 4x4 grid of bins.  Each case runs with the core
+// near the die origin and far from it, where bin indices computed from die
+// rather than core coordinates would land in the wrong bins.  A bin holding
+// more cell area than its capacity (target density x bin area) overflows by the
+// excess. Fixed instances take up capacity too: they count as non-placeable
+// area scaled by the target density.  The total overflow is the sum of the
 // per-bin excesses divided by the movable cell area.
+//
+// Where fixed instances overlap, the plain overflow counts their union once.
+// The binormal overflow adds up each instance's overlap but caps the sum at
+// 1.1 x the union.
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <ostream>
 #include <string>
 #include <vector>
 
@@ -30,7 +37,20 @@
 namespace gpl {
 namespace {
 
-class OverflowTest : public ::testing::Test
+// The core's lower-left corner.  Both are on the site and row grid, and the
+// far one is not a multiple of the bin size.
+struct Origin
+{
+  int x;
+  int y;
+};
+
+std::ostream& operator<<(std::ostream& os, const Origin& origin)
+{
+  return os << "core at (" << origin.x << ", " << origin.y << ")";
+}
+
+class OverflowTest : public ::testing::TestWithParam<Origin>
 {
  protected:
   static constexpr int kDbuPerMicron = 1000;
@@ -39,8 +59,6 @@ class OverflowTest : public ::testing::Test
   static constexpr int kRowSites = 100;
   static constexpr int kRows = 10;
   // The core is kRowSites * kSiteWidth by kRows * kRowHeight: 20000 square.
-  static constexpr int kCoreLx = kSiteWidth;
-  static constexpr int kCoreLy = kRowHeight;
   static constexpr int kBins = 4;
   static constexpr int kBinSize = 5000;
   // Cells wider than sqrt(2) bins keep their own size in the density
@@ -75,14 +93,17 @@ class OverflowTest : public ::testing::Test
 
     odb::dbChip* chip = odb::dbChip::create(db_.get(), tech);
     block_ = odb::dbBlock::create(chip, "top");
-    block_->setDieArea(odb::Rect(
-        0, 0, (kRowSites + 2) * kSiteWidth, (kRows + 2) * kRowHeight));
+    const Origin& origin = GetParam();
+    block_->setDieArea(odb::Rect(0,
+                                 0,
+                                 origin.x + (kRowSites + 1) * kSiteWidth,
+                                 origin.y + (kRows + 1) * kRowHeight));
     for (int row = 0; row < kRows; ++row) {
       odb::dbRow::create(block_,
                          ("row" + std::to_string(row)).c_str(),
                          site,
-                         kSiteWidth,
-                         (row + 1) * kRowHeight,
+                         origin.x,
+                         origin.y + row * kRowHeight,
                          odb::dbOrientType::R0,
                          odb::dbRowDir::HORIZONTAL,
                          kRowSites,
@@ -105,7 +126,7 @@ class OverflowTest : public ::testing::Test
     for (std::size_t i = 0; i < cells.size(); ++i) {
       odb::dbInst* inst = odb::dbInst::create(
           block_, master_, ("u_" + std::to_string(i)).c_str());
-      inst->setLocation(kCoreLx + cells[i].lx, kCoreLy + cells[i].ly);
+      inst->setLocation(GetParam().x + cells[i].lx, GetParam().y + cells[i].ly);
       inst->setPlacementStatus(cells[i].fixed ? odb::dbPlacementStatus::FIRM
                                               : odb::dbPlacementStatus::PLACED);
     }
@@ -146,8 +167,39 @@ class OverflowTest : public ::testing::Test
     return static_cast<int64_t>(ux - lx) * (uy - ly);
   }
 
+  // The area of the union of the fixed cells inside a bin, counted on a
+  // kGrain raster; the test cells sit on that raster.
+  static int64_t fixedUnion(const std::vector<Cell>& cells,
+                            int bin_x,
+                            int bin_y)
+  {
+    constexpr int kGrain = 1000;
+    int64_t area = 0;
+    for (int x = bin_x * kBinSize; x < (bin_x + 1) * kBinSize; x += kGrain) {
+      for (int y = bin_y * kBinSize; y < (bin_y + 1) * kBinSize; y += kGrain) {
+        const bool covered = std::ranges::any_of(cells, [&](const Cell& c) {
+          EXPECT_EQ(c.lx % kGrain, 0);
+          EXPECT_EQ(c.ly % kGrain, 0);
+          return c.fixed && c.lx <= x && x < c.lx + kCellSize && c.ly <= y
+                 && y < c.ly + kCellSize;
+        });
+        if (covered) {
+          area += static_cast<int64_t>(kGrain) * kGrain;
+        }
+      }
+    }
+    return area;
+  }
+
+  enum class Measure
+  {
+    kPlain,     // getSumOverflow
+    kBinormal,  // getSumOverflowBinormal
+  };
+
   // The overflow definition, computed independently of gpl.
-  static double expectedOverflow(const std::vector<Cell>& cells)
+  static double expectedOverflow(const std::vector<Cell>& cells,
+                                 const Measure measure = Measure::kPlain)
   {
     const double capacity
         = kTargetDensity * static_cast<double>(kBinSize) * kBinSize;
@@ -155,10 +207,20 @@ class OverflowTest : public ::testing::Test
     for (int bx = 0; bx < kBins; ++bx) {
       for (int by = 0; by < kBins; ++by) {
         double used = 0;
+        double fixed_sum = 0;
         for (const Cell& cell : cells) {
           const double area = overlap(cell, bx, by);
-          used += cell.fixed ? area * kTargetDensity : area;
+          if (cell.fixed) {
+            fixed_sum += area;
+          } else {
+            used += area;
+          }
         }
+        const double fixed_union = fixedUnion(cells, bx, by);
+        const double fixed = measure == Measure::kPlain
+                                 ? fixed_union
+                                 : std::min(fixed_sum, 1.1 * fixed_union);
+        used += fixed * kTargetDensity;
         excess += std::max(0.0, used - capacity);
       }
     }
@@ -184,7 +246,7 @@ class OverflowTest : public ::testing::Test
 
 // Each cell straddles a 2x2 block of bins and puts 4000 x 4000 = 16e6 in
 // each, under the 0.7 x 25e6 = 17.5e6 capacity.
-TEST_F(OverflowTest, SpreadCellsDoNotOverflow)
+TEST_P(OverflowTest, SpreadCellsDoNotOverflow)
 {
   const std::vector<Cell> cells{
       {.lx = 1000, .ly = 1000},
@@ -199,7 +261,7 @@ TEST_F(OverflowTest, SpreadCellsDoNotOverflow)
 
 // Four cells on the same spot put 64e6 in each of four bins: 46.5e6 over
 // capacity per bin, 186e6 in total, over 256e6 of cell area.
-TEST_F(OverflowTest, StackedCellsOverflow)
+TEST_P(OverflowTest, StackedCellsOverflow)
 {
   const std::vector<Cell> cells(4, Cell{.lx = 1000, .ly = 1000});
   ASSERT_NEAR(expectedOverflow(cells), 186.0 / 256.0, kTolerance);
@@ -213,7 +275,7 @@ TEST_F(OverflowTest, StackedCellsOverflow)
 // 17.5e6 of capacity, and overflows it by 7.5e6. It puts only 15e6 in each
 // edge bin and 9e6 in the diagonal bin, which stay under capacity: 7.5e6
 // over 64e6 of cell area.
-TEST_F(OverflowTest, PartialOverlapOverflowsOnlyFullBins)
+TEST_P(OverflowTest, PartialOverlapOverflowsOnlyFullBins)
 {
   const std::vector<Cell> cells{{.lx = 0, .ly = 0}};
   ASSERT_NEAR(expectedOverflow(cells), 7.5 / 64.0, kTolerance);
@@ -229,7 +291,7 @@ TEST_F(OverflowTest, PartialOverlapOverflowsOnlyFullBins)
 // 20e6 + 14e6 against 17.5e6 of capacity: 2 x (2.9e6 + 16.5e6) = 38.8e6 over
 // 64e6 of movable area.  gpl snaps fixed instances outward to the site grid,
 // so this one starts on a row boundary to keep its size.
-TEST_F(OverflowTest, FixedInstanceUsesCapacity)
+TEST_P(OverflowTest, FixedInstanceUsesCapacity)
 {
   const std::vector<Cell> cells{
       {.lx = 1000, .ly = 2000, .fixed = true},
@@ -241,6 +303,29 @@ TEST_F(OverflowTest, FixedInstanceUsesCapacity)
   EXPECT_NEAR(nb.getSumOverflowBinormal(), 38.8 / 64.0, kTolerance);
   EXPECT_NEAR(nb.getSumOverflow(), 38.8 / 64.0, kTolerance);
 }
+
+// Two fixed instances overlap under a movable one.  The plain overflow counts
+// the fixed area under both once; the binormal one counts it 1.1 times.
+TEST_P(OverflowTest, OverlappingFixedInstancesShareCapacity)
+{
+  const std::vector<Cell> cells{
+      {.lx = 1000, .ly = 2000, .fixed = true},
+      {.lx = 3000, .ly = 4000, .fixed = true},
+      {.lx = 1000, .ly = 2000},
+  };
+  const double plain = expectedOverflow(cells, Measure::kPlain);
+  const double binormal = expectedOverflow(cells, Measure::kBinormal);
+  ASSERT_GT(binormal, plain + 0.01);
+
+  const NesterovBase& nb = place(cells);
+  EXPECT_NEAR(nb.getSumOverflow(), plain, kTolerance);
+  EXPECT_NEAR(nb.getSumOverflowBinormal(), binormal, kTolerance);
+}
+
+INSTANTIATE_TEST_SUITE_P(CoreOrigins,
+                         OverflowTest,
+                         ::testing::Values(Origin{.x = 200, .y = 2000},
+                                           Origin{.x = 61800, .y = 46000}));
 
 }  // namespace
 }  // namespace gpl
