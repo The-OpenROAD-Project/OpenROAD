@@ -240,40 +240,33 @@ jobs:
             sha256sum openroad_*.deb openroad-*.x86_64.rpm openroad-*-linux-x86_64.tar.gz > SHA256SUMS
             cat SHA256SUMS
           )
-      - name: Smoke-test .deb CLI packages
+      - name: Smoke-test .deb packages (CLI + GUI)
         if: steps.version.outputs.skip != 'true'
         run: |
           set -euo pipefail
           for image in ubuntu:22.04 ubuntu:24.04 ubuntu:26.04 debian:12 debian:13; do
-            echo "::group::Smoke-test .deb CLI on ${image}"
+            echo "::group::Smoke-test .deb (CLI + GUI) on ${image}"
             docker run --rm \
               -v "$PWD/dist:/dist:ro" \
               -v "$PWD/packaging/release:/pkg:ro" \
-              "${image}" sh /pkg/smoke.sh deb cli
+              "${image}" sh /pkg/smoke.sh deb both
             if [[ "${RUNNER_ENVIRONMENT:-}" != "self-hosted" && "${image}" != "ubuntu:24.04" ]]; then
               docker rmi "${image}" >/dev/null 2>&1 || true
             fi
             echo "::endgroup::"
           done
-      - name: Smoke-test .tar.gz CLI on Ubuntu 24.04
-        if: steps.version.outputs.skip != 'true'
-        run: >-
-          docker run --rm
-          -v "$PWD/dist:/dist:ro"
-          -v "$PWD/packaging/release:/pkg:ro"
-          ubuntu:24.04 sh /pkg/smoke.sh tar cli
-      - name: Smoke-test .deb headless GUI on Ubuntu 24.04
+      - name: Smoke-test .tar.gz archive on Ubuntu 24.04 (CLI + GUI)
         if: steps.version.outputs.skip != 'true'
         run: |
           set -euo pipefail
           docker run --rm \
             -v "$PWD/dist:/dist:ro" \
             -v "$PWD/packaging/release:/pkg:ro" \
-            ubuntu:24.04 sh /pkg/smoke.sh deb gui
+            ubuntu:24.04 sh /pkg/smoke.sh tar both
           if [[ "${RUNNER_ENVIRONMENT:-}" != "self-hosted" ]]; then
             docker rmi ubuntu:24.04 >/dev/null 2>&1 || true
           fi
-      - name: Smoke-test .rpm CLI packages
+      - name: Smoke-test .rpm packages (CLI + GUI)
         if: steps.version.outputs.skip != 'true'
         run: |
           set -euo pipefail
@@ -281,27 +274,16 @@ jobs:
           # rockylinux/rockylinux:10 image and moved X11/xcb libraries out of
           # AppStream.
           for image in rockylinux:8 rockylinux:9; do
-            echo "::group::Smoke-test .rpm CLI on ${image}"
+            echo "::group::Smoke-test .rpm (CLI + GUI) on ${image}"
             docker run --rm \
               -v "$PWD/dist:/dist:ro" \
               -v "$PWD/packaging/release:/pkg:ro" \
-              "${image}" sh /pkg/smoke.sh rpm cli
-            if [[ "${RUNNER_ENVIRONMENT:-}" != "self-hosted" && "${image}" != "rockylinux:9" ]]; then
+              "${image}" sh /pkg/smoke.sh rpm both
+            if [[ "${RUNNER_ENVIRONMENT:-}" != "self-hosted" ]]; then
               docker rmi "${image}" >/dev/null 2>&1 || true
             fi
             echo "::endgroup::"
           done
-      - name: Smoke-test .rpm headless GUI on Rocky Linux 9
-        if: steps.version.outputs.skip != 'true'
-        run: |
-          set -euo pipefail
-          docker run --rm \
-            -v "$PWD/dist:/dist:ro" \
-            -v "$PWD/packaging/release:/pkg:ro" \
-            rockylinux:9 sh /pkg/smoke.sh rpm gui
-          if [[ "${RUNNER_ENVIRONMENT:-}" != "self-hosted" ]]; then
-            docker rmi rockylinux:9 >/dev/null 2>&1 || true
-          fi
       - name: Upload release artifacts
         if: steps.version.outputs.skip != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

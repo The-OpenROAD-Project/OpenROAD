@@ -25,6 +25,7 @@ sh_test(
         "package-rpm.sh",
         "package-tarball.sh",
         "rpm-spec.template",
+        "smoke.sh",
         "stage-payload.sh",
         "third-party-notices.template",
         "//:LICENSE",

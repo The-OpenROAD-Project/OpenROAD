@@ -44,6 +44,7 @@ for f in \
   package-rpm.sh \
   package-tarball.sh \
   rpm-spec.template \
+  smoke.sh \
   stage-payload.sh \
   third-party-notices.template; do
   command cp "${RUNFILES_ROOT}/packaging/release/${f}" "${REPO}/packaging/release/${f}"
@@ -342,5 +343,34 @@ chmod +x "${STUB_BIN}/rpmbuild" "${STUB_BIN}/rpm" "${STUB_BIN}/chown"
     bash "${REPO}/packaging/release/package-rpm.sh"
 )
 [[ -f "${REPO}/dist/openroad-26Q4-42.gabcdef0.x86_64.rpm" ]]
+
+# 9. Exercise smoke.sh argument and mode validation.
+SMOKE_SH="${REPO}/packaging/release/smoke.sh"
+check_smoke_exit() {
+  local want="$1"
+  shift
+  local rc=0
+  sh "${SMOKE_SH}" "$@" >/dev/null 2>&1 || rc=$?
+  if [[ "${rc}" -ne "${want}" ]]; then
+    echo "FAIL: smoke.sh '$*' exited ${rc}, expected ${want}" >&2
+    exit 1
+  fi
+}
+
+check_smoke_exit 2
+check_smoke_exit 2 deb cli extra
+check_smoke_exit 2 apk cli
+check_smoke_exit 2 deb invalid
+
+for mode in cli gui both; do
+  # Valid package type and mode pass argument validation (exit 1 on missing /dist/VERSION,
+  # never exit 2 for usage/mode error).
+  rc=0
+  sh "${SMOKE_SH}" deb "${mode}" >/dev/null 2>&1 || rc=$?
+  if [[ "${rc}" -eq 2 ]]; then
+    echo "FAIL: smoke.sh deb '${mode}' rejected valid mode with exit 2" >&2
+    exit 1
+  fi
+done
 
 echo "PASS: release_packaging_test"

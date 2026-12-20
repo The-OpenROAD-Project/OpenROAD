@@ -9,7 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/common.sh"
 
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
-  echo "Usage: $0 <deb|rpm|tar> [cli|gui]" >&2
+  echo "Usage: $0 <deb|rpm|tar> [cli|gui|both]" >&2
   exit 2
 fi
 
@@ -25,15 +25,17 @@ case "${PKG_TYPE}" in
 esac
 
 case "${MODE}" in
-  cli|gui) ;;
+  cli|gui|both) ;;
   *)
-    echo "ERROR: Unsupported mode '${MODE}' (expected 'cli' or 'gui')." >&2
+    echo "ERROR: Unsupported mode '${MODE}' (expected 'cli', 'gui', or 'both')." >&2
     exit 2
     ;;
 esac
 
 EXPECTED_VERSION="$(read_dist_version /dist)"
 
+# Phase 1: install only the OpenROAD package (no xvfb/xauth) so CLI checks
+# validate minimal runtime dependencies without GUI test helpers masking gaps.
 if [ "${PKG_TYPE}" = "deb" ]; then
   export DEBIAN_FRONTEND=noninteractive
   DEB_FILE=""
@@ -49,11 +51,7 @@ if [ "${PKG_TYPE}" = "deb" ]; then
   fi
 
   apt-get update -qq
-  if [ "${MODE}" = "gui" ]; then
-    apt-get install -y -qq "${DEB_FILE}" xvfb xauth
-  else
-    apt-get install -y -qq "${DEB_FILE}"
-  fi
+  apt-get install -y -qq "${DEB_FILE}"
 elif [ "${PKG_TYPE}" = "rpm" ]; then
   # shellcheck disable=SC1091
   . /etc/os-release
@@ -75,11 +73,7 @@ elif [ "${PKG_TYPE}" = "rpm" ]; then
     exit 1
   fi
 
-  if [ "${MODE}" = "gui" ]; then
-    dnf -y install "${RPM_FILE}" xorg-x11-server-Xvfb xorg-x11-xauth
-  else
-    dnf -y install "${RPM_FILE}"
-  fi
+  dnf -y install "${RPM_FILE}"
 else
   export DEBIAN_FRONTEND=noninteractive
   TAR_FILE=""
@@ -97,13 +91,8 @@ else
   XCB_PKGS="$(parse_xcb_runtime_deps "${SCRIPT_DIR}/deb-control.template")"
 
   apt-get update -qq
-  if [ "${MODE}" = "gui" ]; then
-    # shellcheck disable=SC2086
-    apt-get install -y -qq --no-install-recommends ${XCB_PKGS} xvfb xauth
-  else
-    # shellcheck disable=SC2086
-    apt-get install -y -qq --no-install-recommends ${XCB_PKGS}
-  fi
+  # shellcheck disable=SC2086
+  apt-get install -y -qq --no-install-recommends ${XCB_PKGS}
 
   tar --no-overwrite-dir -xzf "${TAR_FILE}" -C /
 fi
@@ -157,7 +146,7 @@ if [ ! -d /usr/share/openroad/man/cat ]; then
   exit 1
 fi
 
-if [ "${MODE}" = "cli" ]; then
+if [ "${MODE}" = "cli" ] || [ "${MODE}" = "both" ]; then
   CLI_TCL="/tmp/openroad-cli-smoke.tcl"
   cat > "${CLI_TCL}" <<'EOF'
 set ver [string trim [ord::openroad_version]]
@@ -172,7 +161,14 @@ EOF
   echo "Verified CLI Tcl version and man page lookup."
 fi
 
-if [ "${MODE}" = "gui" ]; then
+# Phase 2: install only headless Xvfb packages and verify Qt GUI startup.
+if [ "${MODE}" = "gui" ] || [ "${MODE}" = "both" ]; then
+  if [ "${PKG_TYPE}" = "rpm" ]; then
+    dnf -y install xorg-x11-server-Xvfb xorg-x11-xauth
+  else
+    apt-get install -y -qq xvfb xauth
+  fi
+
   rm -f /tmp/openroad-gui-smoke.marker
   timeout 120 xvfb-run -a openroad -gui -no_init -no_settings -exit /pkg/gui-smoke.tcl
   if [ ! -f /tmp/openroad-gui-smoke.marker ]; then
