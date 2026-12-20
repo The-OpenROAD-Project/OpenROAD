@@ -24,6 +24,8 @@ class LoosenAndRepinTest(unittest.TestCase):
             "# deps-bump: hold until sphinx 8 lands\n"
             "sphinx==5.3.0\n"
             "roman==5.2  # deps-bump: hold: pinned\n"
+            "# deps-bump: holder note (not a hold directive)\n"
+            "myst-parser==4.0.1\n"
             "weird==1!2.0.post1\n"
         )
         loosened, pins, held, warnings = bpr.loosen_requirements_text(text)
@@ -36,10 +38,12 @@ class LoosenAndRepinTest(unittest.TestCase):
             "# deps-bump: hold until sphinx 8 lands\n"
             "sphinx==5.3.0\n"
             "roman==5.2  # deps-bump: hold: pinned\n"
+            "# deps-bump: holder note (not a hold directive)\n"
+            "myst-parser>=4.0.1,<5\n"
             "weird==1!2.0.post1\n"
         )
         self.assertEqual(loosened, expected)
-        self.assertEqual(len(pins), 6)
+        self.assertEqual(len(pins), 7)
         self.assertEqual(
             held,
             [
@@ -141,7 +145,20 @@ class LockDiffAndUpdateAllTest(unittest.TestCase):
         body = bpr.update_all(root, cutoff=CUTOFF, bazel="bazel", runner=fake_runner)
         self.assertEqual(len(calls), 5)
         self.assertIn("--pip-args=--uploaded-prior-to=2026-12-12T12:00:00Z", calls[0])
-        self.assertEqual(calls[1], ["bazel", "run", "//bazel:requirements.update"])
+        self.assertEqual(
+            calls[1],
+            ["bazel", "run", "//bazel:requirements.update", "--", "--no-reuse-hashes"],
+        )
+        self.assertEqual(
+            calls[3],
+            [
+                "bazel",
+                "run",
+                "//bazel:requirements_black.update",
+                "--",
+                "--no-reuse-hashes",
+            ],
+        )
         self.assertEqual(calls[4], ["bazel", "mod", "deps", "--lockfile_mode=update"])
         self.assertIn("roman==5.3", (root / "bazel/requirements.in").read_text())
         self.assertIn(
@@ -150,18 +167,43 @@ class LockDiffAndUpdateAllTest(unittest.TestCase):
         self.assertIn("| `bazel/requirements.in` | `roman` | `5.2` | `5.3` |", body)
         self.assertIn("pypandoc-binary", body)
 
-    def test_skips_file_when_existing_pin_is_newer_than_cutoff(self):
+    def test_skips_file_only_when_probe_confirms_cutoff_miss(self):
         root = self._make_repo()
+        probe_calls = []
 
         def fake_runner(cmd, cwd):
-            if "//bazel:requirements_black.update" in cmd and "--upgrade" in cmd:
+            if (
+                "//bazel:requirements_black.update" in cmd
+                and "--upgrade" in cmd
+                and "--dry-run" not in cmd
+            ):
                 return bpr.CommandResult(
                     2,
                     "ERROR: No matching distribution found for black<27,>=26.12.0",
                 )
+            if "--dry-run" in cmd:
+                probe_calls.append(cmd)
+                self.assertEqual(
+                    (root / "bazel/requirements_black.in").read_text(),
+                    "black==26.12.0\n",
+                )
+                return bpr.CommandResult(0)
             return bpr.CommandResult(0)
 
         body = bpr.update_all(root, cutoff=CUTOFF, bazel="bazel", runner=fake_runner)
+        self.assertEqual(
+            probe_calls,
+            [
+                [
+                    "bazel",
+                    "run",
+                    "//bazel:requirements_black.update",
+                    "--",
+                    "--upgrade",
+                    "--dry-run",
+                ]
+            ],
+        )
         self.assertEqual(
             (root / "bazel/requirements_black.in").read_text(), "black==26.12.0\n"
         )
@@ -175,35 +217,81 @@ class LockDiffAndUpdateAllTest(unittest.TestCase):
         )
         self.assertFalse(
             bpr.is_cutoff_miss_for_existing_pin(
+                "ERROR: No matching distribution found for blacksmith==26.12.0",
+                [bpr.Pin(0, "black", "26.12.0")],
+            )
+        )
+        self.assertFalse(
+            bpr.is_cutoff_miss_for_existing_pin(
                 "ERROR: No matching distribution found for black<27,>=26.12.0.1",
                 [bpr.Pin(0, "black", "26.12.0")],
             )
         )
 
-    def test_restores_all_managed_files_on_infra_failure(self):
+    def test_outage_with_no_matching_distribution_raises(self):
+        root = self._make_repo()
+
+        def fake_runner(cmd, cwd):
+            if "//bazel:requirements_black.update" in cmd:
+                return bpr.CommandResult(
+                    2,
+                    "WARNING: Retrying (Retry(total=0)) after connection broken\n"
+                    "ERROR: No matching distribution found for black<27,>=26.12.0",
+                )
+            return bpr.CommandResult(0)
+
+        with self.assertRaisesRegex(RuntimeError, "cooldown compile failed"):
+            bpr.update_all(root, cutoff=CUTOFF, bazel="bazel", runner=fake_runner)
+
+        def fake_probe_fail(cmd, cwd):
+            if "//bazel:requirements_black.update" in cmd and "--dry-run" in cmd:
+                return bpr.CommandResult(2, "Index unavailable")
+            if "//bazel:requirements_black.update" in cmd and "--upgrade" in cmd:
+                return bpr.CommandResult(
+                    2,
+                    "ERROR: No matching distribution found for black<27,>=26.12.0",
+                )
+            return bpr.CommandResult(0)
+
+        with self.assertRaisesRegex(RuntimeError, "cooldown compile failed"):
+            bpr.update_all(root, cutoff=CUTOFF, bazel="bazel", runner=fake_probe_fail)
+
+    def test_restores_all_managed_files_on_mod_deps_failure_and_interrupt(self):
         root = self._make_repo()
         orig_req = (root / "bazel/requirements.in").read_text()
         orig_lock = (root / "bazel/requirements_lock_3_13.txt").read_text()
+        orig_mod = (root / "MODULE.bazel.lock").read_text()
 
-        def fake_runner(cmd, cwd):
+        def fake_mod_fail(cmd, cwd):
             if "//bazel:requirements.update" in cmd and "--upgrade" in cmd:
                 (root / "bazel/requirements_lock_3_13.txt").write_text(
                     "roman==5.3 \\\n    --hash=sha256:new\n"
                     "pypandoc-binary==1.17 \\\n    --hash=sha256:p\n",
                     encoding="utf-8",
                 )
-                return bpr.CommandResult(0)
-            if "//bazel:requirements_black.update" in cmd:
+            elif cmd[:3] == ["bazel", "mod", "deps"]:
+                (root / "MODULE.bazel.lock").write_text(
+                    '{"lock": "corrupt"}\n', encoding="utf-8"
+                )
                 return bpr.CommandResult(36, "Transient Bazel infra failure")
             return bpr.CommandResult(0)
 
         with self.assertRaisesRegex(RuntimeError, "exit 36"):
-            bpr.update_all(root, cutoff=CUTOFF, bazel="bazel", runner=fake_runner)
+            bpr.update_all(root, cutoff=CUTOFF, bazel="bazel", runner=fake_mod_fail)
 
         self.assertEqual((root / "bazel/requirements.in").read_text(), orig_req)
         self.assertEqual(
             (root / "bazel/requirements_lock_3_13.txt").read_text(), orig_lock
         )
+        self.assertEqual((root / "MODULE.bazel.lock").read_text(), orig_mod)
+
+        def fake_interrupt(cmd, cwd):
+            raise KeyboardInterrupt()
+
+        with self.assertRaises(KeyboardInterrupt):
+            bpr.update_all(root, cutoff=CUTOFF, bazel="bazel", runner=fake_interrupt)
+
+        self.assertEqual((root / "bazel/requirements.in").read_text(), orig_req)
 
     def test_main_uses_build_workspace_directory_on_dry_run(self):
         root = self._make_repo()

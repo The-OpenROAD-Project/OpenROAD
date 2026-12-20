@@ -22,6 +22,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      incomplete: ${{ steps.bump.outputs.incomplete }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -33,6 +35,7 @@ jobs:
           bazelisk-version: 1.x
           bazelisk-cache: true
       - name: Update Bazel Python requirements and lockfiles
+        id: bump
         env:
           ALLOW_MAJOR: ${{ inputs.allow_major == true && 'true' || 'false' }}
         run: |
@@ -43,6 +46,11 @@ jobs:
             args+=(--allow-major)
           fi
           python3 bazel/bump_python_requirements.py "${args[@]}"
+          if grep -qx '### Skipped requirement files' "$RUNNER_TEMP/deps-bump/pr-body.md"; then
+            echo 'incomplete=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'incomplete=false' >> "$GITHUB_OUTPUT"
+          fi
       - name: Verify lockfiles and Python tool tests
         run: |
           bazel test \
@@ -71,7 +79,7 @@ jobs:
     name: Open Bazel Python lockfiles PR
     needs: bump
     if: github.ref == 'refs/heads/master'
-    runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && 'self-hosted-ubuntu-26.04' || 'ubuntu-26.04' }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write
@@ -87,20 +95,31 @@ jobs:
           name: bazel-python-deps-bump
           path: ${{ runner.temp }}/deps-bump
       - name: Validate and apply patch
+        id: apply
         run: |
           set -euo pipefail
           patch="$RUNNER_TEMP/deps-bump/deps-bump.patch"
+          body="$RUNNER_TEMP/deps-bump/pr-body.md"
+          if [[ ! -f "$patch" || -L "$patch" ]]; then
+            echo '::error::The artifact must contain a regular deps-bump.patch file.'
+            exit 1
+          fi
+          if [[ ! -f "$body" || -L "$body" ]]; then
+            echo '::error::The artifact must contain a regular pr-body.md file.'
+            exit 1
+          fi
           if [[ ! -s "$patch" ]]; then
-            echo "No lockfile changes to apply."
+            echo 'has_changes=false' >> "$GITHUB_OUTPUT"
+            echo 'No lockfile changes to apply.'
             exit 0
           fi
-          git apply --check "$patch"
-          git apply "$patch"
-          while IFS= read -r -d '' entry; do
-            status="${entry:0:2}"
-            path="${entry:3}"
-            if [[ "$status" != " M" ]]; then
-              echo "::error::Refusing unexpected git status '$status' on '$path'."
+          git apply --index "$patch"
+          staged="$RUNNER_TEMP/deps-bump-staged"
+          git diff --cached --raw --no-color --no-renames -z > "$staged"
+          while IFS= read -r -d '' metadata && IFS= read -r -d '' path; do
+            read -r old_mode new_mode _ _ status <<< "$metadata"
+            if [[ "$status" != M || "$old_mode" != ':100644' || "$new_mode" != 100644 ]]; then
+              echo "::error::Refusing a patch that changes file type, mode, or status on '$path'."
               exit 1
             fi
             case "$path" in
@@ -110,12 +129,17 @@ jobs:
                 exit 1
                 ;;
             esac
-          done < <(git status --porcelain=v1 -z)
+          done < "$staged"
+          git reset --quiet HEAD
+          echo 'has_changes=true' >> "$GITHUB_OUTPUT"
 
-      # Runs with or without changes on master so a stale bot PR closes once
-      # master catches up. Uses github.token, matching
-      # github-actions-update-grammar-railroad-diagrams.yml.
+      # Runs with or without changes on master when resolution was complete so a
+      # stale bot PR closes once master catches up, while an incomplete run
+      # (skipped due to a recent pin) preserves any open bot PR. Uses
+      # github.token, matching github-actions-update-grammar-railroad-diagrams.yml.
       - name: Open or update pull request
+        if: steps.apply.outputs.has_changes == 'true' || needs.bump.outputs.incomplete
+          != 'true'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1  # v8.1.3
         with:
           token: ${{ github.token }}
@@ -126,6 +150,10 @@ jobs:
           body-path: ${{ runner.temp }}/deps-bump/pr-body.md
           commit-message: >-
             build(deps): update Bazel Python requirements lockfiles
+          author: >-
+            github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          committer: >-
+            github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           signoff: true
           delete-branch: true
           labels: automated

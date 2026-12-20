@@ -36,7 +36,7 @@ PIN_RE = re.compile(
     r"^(?P<prefix>\s*)(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)==(?P<version>[^\s#\\]+)(?P<suffix>.*)$"
 )
 HOLD_RE = re.compile(
-    r"#\s*deps-bump:\s*hold(?:\s*(?:\((?P<paren>[^)]*)\)|:?\s*(?P<rest>.*)))?$"
+    r"#\s*deps-bump:\s*hold\b(?:\s*(?:\((?P<paren>[^)]*)\)|:?\s*(?P<rest>.*)))?$"
 )
 SIMPLE_VERSION_RE = re.compile(r"^\d+(?:\.\d+)*$")
 
@@ -229,8 +229,23 @@ def diff_lockfiles(before: str, after: str) -> LockDiff:
     return LockDiff(added=added, updated=updated, removed=removed)
 
 
+NETWORK_ERROR_MARKERS = (
+    "could not fetch url",
+    "connection broken",
+    "connectionerror",
+    "max retries exceeded",
+    "name or service not known",
+    "temporary failure in name resolution",
+    "sslerror",
+    "retrying (",
+)
+
+
 def is_cutoff_miss_for_existing_pin(output: str, pins: list[Pin]) -> bool:
-    """True when pip-compile failed because a current pin is newer than cutoff."""
+    """True when pip-compile failed on a current pin without index/network errors."""
+    lower = output.lower()
+    if any(marker in lower for marker in NETWORK_ERROR_MARKERS):
+        return False
     matching_lines = [
         line
         for line in output.splitlines()
@@ -244,7 +259,7 @@ def is_cutoff_miss_for_existing_pin(output: str, pins: list[Pin]) -> bool:
             sorted({re.escape(pin.name), re.escape(normalize_name(pin.name))})
         )
         pattern = re.compile(
-            rf"(?<![A-Za-z0-9._-])(?:{names})[^\s]*(?:==|>=){re.escape(pin.version)}(?![A-Za-z0-9._-])",
+            rf"(?<![A-Za-z0-9._-])(?:{names})(?=[=<>!~])[^\s]*(?:==|>=){re.escape(pin.version)}(?![A-Za-z0-9._-])",
             re.IGNORECASE,
         )
         if pattern.search(haystack):
@@ -326,6 +341,9 @@ def format_pr_body(
             lines.append(f"| `{name}` | `{ver}` | {reason} |")
         lines.append("")
 
+    lines.append(
+        "This PR is opened with `github.token`. Close and reopen it if you want to trigger `pull_request` GitHub Actions workflows."
+    )
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -376,6 +394,7 @@ def update_all(
     held: list[tuple[str, str, str]] = []
     skipped_files: list[tuple[str, str]] = []
 
+    completed = False
     try:
         for in_rel, lock_rel, target in REQUIREMENT_PAIRS:
             in_path = repo_root / in_rel
@@ -402,10 +421,19 @@ def update_all(
                 in_path.write_text(orig_in, encoding="utf-8")
                 lock_path.write_text(before_lock, encoding="utf-8")
                 if is_cutoff_miss_for_existing_pin(pass1.output, pins):
-                    reason = f"an existing pin was uploaded after cutoff `{cutoff_iso}`"
-                    sys.stderr.write(f"WARNING: skipping {in_rel}: {reason}\n")
-                    skipped_files.append((in_rel, reason))
-                    continue
+                    # Verify against PyPI without --uploaded-prior-to so an index
+                    # outage is never misclassified as a cooldown skip.
+                    probe = runner(
+                        [bazel, "run", target, "--", "--upgrade", "--dry-run"],
+                        repo_root,
+                    )
+                    if probe.returncode == 0:
+                        reason = (
+                            f"an existing pin was uploaded after cutoff `{cutoff_iso}`"
+                        )
+                        sys.stderr.write(f"WARNING: skipping {in_rel}: {reason}\n")
+                        skipped_files.append((in_rel, reason))
+                        continue
                 raise RuntimeError(
                     f"{target} cooldown compile failed (exit {pass1.returncode})"
                 )
@@ -416,9 +444,11 @@ def update_all(
             )
             in_path.write_text(repinned, encoding="utf-8")
 
-            # Refresh without --upgrade or --uploaded-prior-to so every chosen
-            # version carries its complete hash set for //bazel:requirements*.test.
-            pass2 = runner([bazel, "run", target], repo_root)
+            # Refresh without --upgrade or --uploaded-prior-to and with
+            # --no-reuse-hashes so every chosen version fetches its complete
+            # hash set across all platforms instead of reusing Pass 1's filtered
+            # hashes.
+            pass2 = runner([bazel, "run", target, "--", "--no-reuse-hashes"], repo_root)
             if pass2.returncode != 0:
                 raise RuntimeError(
                     f"{target} hash refresh failed (exit {pass2.returncode})"
@@ -435,10 +465,11 @@ def update_all(
             )
             if mod_res.returncode != 0:
                 raise RuntimeError(f"bazel mod deps failed (exit {mod_res.returncode})")
-    except Exception:
-        for path, content in snapshots.items():
-            path.write_text(content, encoding="utf-8")
-        raise
+        completed = True
+    finally:
+        if not completed:
+            for path, content in snapshots.items():
+                path.write_text(content, encoding="utf-8")
 
     return format_pr_body(
         cutoff=cutoff,
