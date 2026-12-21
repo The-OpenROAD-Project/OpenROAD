@@ -22,6 +22,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <regex>
 #include <set>
 #include <string>
@@ -60,6 +61,7 @@
 #include "sta/ParasiticsClass.hh"
 #include "sta/Path.hh"
 #include "sta/PortDirection.hh"
+#include "sta/PowerClass.hh"
 #include "sta/Property.hh"
 #include "sta/ReportTcl.hh"
 #include "sta/Sdc.hh"
@@ -510,13 +512,68 @@ float dbSta::slack(const odb::dbNet* db_net, const MinMax* min_max)
 
 void dbSta::copyUserActivity(odb::dbITerm* from, odb::dbITerm* to)
 {
-  const Pin* from_pin = db_network_->dbToSta(from);
-  if (power()->hasUserActivity(from_pin)) {
-    const PwrActivity& activity = power()->userActivity(from_pin);
-    power()->setUserActivity(db_network_->dbToSta(to),
-                             activity.density(),
-                             activity.duty(),
-                             activity.origin());
+  copyUserActivity(db_network_->dbToSta(from), db_network_->dbToSta(to));
+}
+
+void dbSta::copyUserActivity(const Pin* from, const Pin* to, bool overwrite)
+{
+  const std::optional<PwrActivity> activity
+      = overwrite ? userActivity(from) : explicitUserActivity(from);
+  if (!activity.has_value()
+      || (!overwrite && explicitUserActivity(to).has_value())) {
+    return;
+  }
+  power()->setUserActivity(
+      to, activity->density(), activity->duty(), activity->origin());
+}
+
+void dbSta::swapUserActivity(const Pin* pin1, const Pin* pin2)
+{
+  const std::optional<PwrActivity> act1 = explicitUserActivity(pin1);
+  const std::optional<PwrActivity> act2 = explicitUserActivity(pin2);
+  if (!act1.has_value() && !act2.has_value()) {
+    return;
+  }
+  if (act2.has_value()) {
+    power()->setUserActivity(
+        pin1, act2->density(), act2->duty(), act2->origin());
+  } else {
+    power()->unsetUserActivity(pin1);
+  }
+  if (act1.has_value()) {
+    power()->setUserActivity(
+        pin2, act1->density(), act1->duty(), act1->origin());
+  } else {
+    power()->unsetUserActivity(pin2);
+  }
+}
+
+std::optional<PwrActivity> dbSta::userActivity(const Pin* pin)
+{
+  if (power()->hasUserActivity(pin)) {
+    return power()->userActivity(pin);
+  }
+  return std::nullopt;
+}
+
+std::optional<PwrActivity> dbSta::explicitUserActivity(const Pin* pin)
+{
+  std::optional<PwrActivity> activity = userActivity(pin);
+#ifdef STA_OPENROAD_FORK
+  // Only the OpenROAD fork caches ActivitySim results.
+  if (activity.has_value()
+      && activity->origin() == PwrActivityOrigin::simulation) {
+    return std::nullopt;
+  }
+#endif
+  return activity;
+}
+
+void dbSta::setUserActivity(const Pin* pin, const PwrActivity& activity)
+{
+  if (pin != nullptr) {
+    power()->setUserActivity(
+        pin, activity.density(), activity.duty(), activity.origin());
   }
 }
 

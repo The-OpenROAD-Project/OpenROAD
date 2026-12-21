@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -23,6 +24,7 @@
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
+#include "sta/PowerClass.hh"
 #include "sta/Sta.hh"
 #include "utl/Logger.h"
 
@@ -163,9 +165,23 @@ class dbSta : public Sta, public odb::dbDatabaseObserver
 
   float slack(const odb::dbNet* net, const MinMax* min_max);
 
-  // Copy the user/SAIF/VCD activity annotated on from to to, for netlist
-  // edits that replace a pin with an equivalent one.
+  // Copy the activity annotated on from to to, for netlist edits that
+  // replace a pin with an equivalent one.
+  // - overwrite true: any annotation on from, including a cached
+  //   ActivitySim entry, replaces the one on to.
+  // - overwrite false: only explicit (user/SAIF/VCD) activity is copied,
+  //   and only onto a pin without explicit activity. Cached ActivitySim
+  //   entries are not copied.
   void copyUserActivity(odb::dbITerm* from, odb::dbITerm* to);
+  void copyUserActivity(const Pin* from, const Pin* to, bool overwrite = true);
+  // Swap explicit (non-simulation) user activity annotations between two pins
+  // (e.g. pin swap).
+  void swapUserActivity(const Pin* pin1, const Pin* pin2);
+  // Activity annotated on pin, including a cached ActivitySim entry, or
+  // nullopt when pin has none.
+  std::optional<PwrActivity> userActivity(const Pin* pin);
+  // Set the activity annotated on pin.
+  void setUserActivity(const Pin* pin, const PwrActivity& activity);
 
   // Move the SDC constraints on a replaced iterm or instance to the one
   // that replaces it. Call before the replaced one is destroyed.
@@ -255,6 +271,9 @@ class dbSta : public Sta, public odb::dbDatabaseObserver
   void invalidateLevelizedDrvrVertices();
 
  private:
+  // User activity of pin unless it is a cached ActivitySim entry.
+  std::optional<PwrActivity> explicitUserActivity(const Pin* pin);
+
   void makeReport() override;
   void makeNetwork() override;
   void makeSdcNetwork() override;
