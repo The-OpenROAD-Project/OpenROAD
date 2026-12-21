@@ -34,6 +34,20 @@ class SwapArithNested : public tst::IntegratedFixture
         = sta_->graph()->pinLoadVertex(db_network_->dbToSta(iterm));
     return sta_->slack(vertex, sta::MinMax::max());
   }
+
+  // Each instantiated module with its instance, sorted.
+  std::vector<std::string> instantiated()
+  {
+    std::vector<std::string> result;
+    for (odb::dbModule* module : block_->getModules()) {
+      if (odb::dbModInst* mod_inst = module->getModInst()) {
+        result.push_back(std::string(module->getName()) + " "
+                         + mod_inst->getHierarchicalName());
+      }
+    }
+    std::ranges::sort(result);
+    return result;
+  }
 };
 
 // A MACC instance with an ALU instance inside it, each on a critical path,
@@ -49,18 +63,26 @@ TEST_F(SwapArithNested, SwapsOnlyOutermostInstance)
   // Every endpoint below this slack is critical.
   resizer_.swapArithModules(10, "setup", 1.0);
 
-  // Each instantiated module with its instance: m and the ALU m's new
-  // module brought.
-  std::vector<std::string> instantiated;
-  for (odb::dbModule* module : block_->getModules()) {
-    if (odb::dbModInst* mod_inst = module->getModInst()) {
-      instantiated.push_back(std::string(module->getName()) + " "
-                             + mod_inst->getHierarchicalName());
-    }
-  }
-  std::ranges::sort(instantiated);
+  // m and the ALU m's new module brought.
   EXPECT_EQ(
-      instantiated,
+      instantiated(),
+      (std::vector<std::string>{"ALU_8_KOGGE_STONE m/a", "MACC_8_BASE m"}));
+  EXPECT_GT(slack("r3/D"), r3_before);
+}
+
+// The MACC is already at its target and is not swapped, so the ALU inside
+// it is swapped on its own.
+TEST_F(SwapArithNested, SwapsInnerInstanceOfKeptInstance)
+{
+  readVerilogAndSetup("TestSwapArithNestedBase.v");
+  logger_.setDebugLevel(utl::ODB, "replace_design_check_sanity", 1);
+
+  const float r3_before = slack("r3/D");
+
+  resizer_.swapArithModules(10, "setup", 1.0);
+
+  EXPECT_EQ(
+      instantiated(),
       (std::vector<std::string>{"ALU_8_KOGGE_STONE m/a", "MACC_8_BASE m"}));
   EXPECT_GT(slack("r3/D"), r3_before);
 }

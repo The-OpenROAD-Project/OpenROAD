@@ -486,6 +486,7 @@ cc_test(
     srcs = ["TestReplaceHierModule.cpp"],
     data = [
         "replace_hier_children.v",
+        "replace_hier_feedthrough.v",
         "//openroad/odb/test:regression_resources",
     ],
     deps = [

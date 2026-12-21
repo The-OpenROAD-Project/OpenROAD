@@ -56,6 +56,17 @@ TEST_F(ReplaceHierModule, RefusesBackupWithoutChildren)
   EXPECT_EQ(block_->findModInst("outer"), outer);
 }
 
+// PairB connects its ports A and Y to each other through a feedthrough,
+// while they are on different nets outside pair.  Connecting q1/A to both
+// nets is refused.
+TEST_F(ReplaceHierModule, RefusesPortsJoinedInsideOnDifferentNets)
+{
+  load("replace_hier_feedthrough.v");
+  dbModInst* pair = block_->findModInst("pair");
+  EXPECT_THROW(pair->swapMaster(block_->findModule("PairB")),
+               std::runtime_error);
+}
+
 // An alternative linked into a child block, with a child of its own, is
 // copied with net names relative to it: its w and its child's w stay apart.
 TEST_F(ReplaceHierModule, CopiesAlternativeWithChildren)

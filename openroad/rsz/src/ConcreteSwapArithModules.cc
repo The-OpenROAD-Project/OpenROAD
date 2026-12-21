@@ -265,9 +265,10 @@ bool ConcreteSwapArithModules::doSwapInstances(odb::PtrSet<dbModInst>& insts,
   std::vector<std::pair<dbModInst*, std::vector<dbModInst*>>> ordered;
   for (dbModInst* inst : insts) {
     std::vector<dbModInst*> ancestors;
-    for (dbModInst* a = inst->getParent()->getModInst(); a != nullptr;
-         a = a->getParent()->getModInst()) {
-      ancestors.push_back(a);
+    for (dbModInst* ancestor = inst->getParent()->getModInst();
+         ancestor != nullptr;
+         ancestor = ancestor->getParent()->getModInst()) {
+      ancestors.push_back(ancestor);
     }
     ordered.emplace_back(inst, std::move(ancestors));
   }
@@ -276,8 +277,9 @@ bool ConcreteSwapArithModules::doSwapInstances(odb::PtrSet<dbModInst>& insts,
   odb::PtrSet<dbModInst> replaced;
 
   for (const auto& [inst, ancestors] : ordered) {
-    if (std::ranges::any_of(
-            ancestors, [&](dbModInst* a) { return replaced.contains(a); })) {
+    if (std::ranges::any_of(ancestors, [&](dbModInst* ancestor) {
+          return replaced.contains(ancestor);
+        })) {
       continue;
     }
     dbModule* old_master = inst->getMaster();

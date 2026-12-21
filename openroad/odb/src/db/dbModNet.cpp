@@ -849,8 +849,9 @@ std::vector<dbModNet*> dbModNet::getConnectedModNets(const dbModule* root) const
   };
   // visit() appends to mod_nets while it is walked: a worklist, so no
   // iterator over it.
-  for (size_t next = 0; next < mod_nets.size(); ++next) {
-    const dbModNet* current = mod_nets[next];
+  size_t next = 0;
+  while (next < mod_nets.size()) {
+    const dbModNet* current = mod_nets[next++];
     for (dbModITerm* mod_iterm : current->getModITerms()) {
       if (dbModBTerm* child_bterm = mod_iterm->getChildModBTerm()) {
         visit(child_bterm->getModNet());

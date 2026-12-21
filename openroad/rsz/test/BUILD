@@ -646,6 +646,7 @@ cc_test(
         "Nangate45/Nangate45.lef",
         "Nangate45/Nangate45_typ.lib",
         "cpp/TestSwapArithNested.v",
+        "cpp/TestSwapArithNestedBase.v",
     ],
     deps = [
         "//openroad/dbSta",
