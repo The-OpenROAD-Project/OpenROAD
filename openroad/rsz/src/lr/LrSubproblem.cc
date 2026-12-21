@@ -512,15 +512,34 @@ bool LrSubproblem::candidateDrcOkSnapshot(const GateSnapshot& snap,
     bool cap_exists = false;
     cand_port->capacitanceLimit(max_, max_cap, cap_exists);
     if (cap_exists && max_cap > 0.0f && o.load_cap > max_cap) {
-      return false;
+      float cur_max_cap = 0.0f;
+      bool cur_cap_exists = false;
+      o.port->capacitanceLimit(max_, cur_max_cap, cur_cap_exists);
+      const bool already_violating
+          = cur_cap_exists && cur_max_cap > 0.0f && o.load_cap > cur_max_cap;
+      if (!already_violating || max_cap < cur_max_cap) {
+        return false;
+      }
     }
     float max_slew = 0.0f;
     bool slew_exists = false;
     sta_->findSlewLimit(cand_port, snap.scene, max_, max_slew, slew_exists);
-    if (slew_exists
-        && o.slew_factor * cand_port->driveResistance() * o.load_cap
-               > max_slew) {
-      return false;
+    if (slew_exists) {
+      const float cand_drive = cand_port->driveResistance();
+      if (o.slew_factor * cand_drive * o.load_cap > max_slew) {
+        float cur_max_slew = 0.0f;
+        bool cur_slew_exists = false;
+        sta_->findSlewLimit(
+            o.port, snap.scene, max_, cur_max_slew, cur_slew_exists);
+        const float cur_drive = o.port->driveResistance();
+        const bool already_violating
+            = cur_slew_exists
+              && o.slew_factor * cur_drive * o.load_cap > cur_max_slew;
+        if (!already_violating || cand_drive > cur_drive
+            || max_slew < cur_max_slew) {
+          return false;
+        }
+      }
     }
   }
 

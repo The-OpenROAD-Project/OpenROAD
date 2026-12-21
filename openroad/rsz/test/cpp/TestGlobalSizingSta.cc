@@ -605,5 +605,65 @@ TEST_F(GlobalSizingStaTest, RegisterSnapshotSkipsIdealClockMaxCapBudget)
       sub.snapshot(db_network_->dbToSta(latch_db_inst), in, latch_snap));
 }
 
+TEST_F(GlobalSizingStaTest, AlreadyViolatingOutputCanStepUpWithoutDeadlock)
+{
+  resizer_.initBlock();
+  sta::Instance* u_nand = inst("u_nand");
+  sta::LibertyCell* x1 = db_network_->findLibertyCell("NAND2_X1");
+  sta::LibertyCell* x2 = db_network_->findLibertyCell("NAND2_X2");
+  ASSERT_TRUE(resizer_.replaceCell(u_nand, x1));
+  sta_->findRequireds();
+  sta_->checkCapacitancesPreamble(sta_->scenes());
+  sta_->checkSlewsPreamble();
+
+  LrState state;
+  state.sta = sta_.get();
+  state.network = db_network_;
+  state.graph = sta_->graph();
+  state.allocate();
+  std::ranges::fill(state.lambda, 1e3f);
+
+  LrSubproblem sub(&resizer_);
+  const std::vector<float> slacks(sta_->graph()->vertexCount(), 0.0f);
+  const LrSubproblem::SnapshotInputs in{
+      .lambda = state.lambda.data(),
+      .lambda_size = static_cast<int>(state.lambda.size()),
+      .vertex_slack = slacks.data(),
+      .vertex_slack_size = static_cast<int>(slacks.size()),
+  };
+  float x2_max_cap = 0.0f;
+  bool x2_cap_exists = false;
+  x2->findLibertyPort("ZN")->capacitanceLimit(
+      sta::MinMax::max(), x2_max_cap, x2_cap_exists);
+  ASSERT_TRUE(x2_cap_exists);
+  const auto setViolatingLoad = [&](LrSubproblem::GateSnapshot& s) {
+    ASSERT_EQ(s.outputs.size(), 1);
+    s.upstream.clear();
+    s.outputs[0].load_cap = x2_max_cap * 2.0f;
+    s.outputs[0].d_cur = sta::delayAsFloat(resizer_.gateDelay(
+        s.outputs[0].port, s.outputs[0].load_cap, s.scene, sta::MinMax::max()));
+    s.outputs[0].slew_factor = 1e6f;
+  };
+
+  // Despite still violating both max_cap and max_slew, NAND2_X1 -> NAND2_X2
+  // strictly improves max_cap and drive resistance, so it must not deadlock.
+  LrSubproblem::GateSnapshot snap_x1;
+  ASSERT_TRUE(sub.snapshot(u_nand, in, snap_x1));
+  setViolatingLoad(snap_x1);
+  const LrSubproblem::GateDecision d_up
+      = sub.evaluateSnapshot(snap_x1, 1e6f, sta_->arcDelayCalc());
+  EXPECT_EQ(d_up.best_cell, x2);
+
+  // Conversely, a pre-violating NAND2_X2 must not downsize to NAND2_X1
+  // (worsening max_cap and drive resistance) even under pure power pressure.
+  ASSERT_TRUE(resizer_.replaceCell(u_nand, x2));
+  LrSubproblem::GateSnapshot snap_x2;
+  ASSERT_TRUE(sub.snapshot(u_nand, in, snap_x2));
+  setViolatingLoad(snap_x2);
+  const LrSubproblem::GateDecision d_down
+      = sub.evaluateSnapshot(snap_x2, 0.0f, sta_->arcDelayCalc());
+  EXPECT_NE(d_down.best_cell, x1);
+}
+
 }  // namespace
 }  // namespace rsz
