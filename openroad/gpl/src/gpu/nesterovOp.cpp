@@ -11,6 +11,7 @@
 #include <cmath>
 
 #include "deviceState_kokkos.h"
+#include "nesterovDeviceContext.h"
 #include "nesterovDeviceState.h"
 
 namespace gpl {

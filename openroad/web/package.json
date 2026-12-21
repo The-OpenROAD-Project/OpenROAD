@@ -2,6 +2,7 @@
   "name": "openroad-web",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.8.2",
   "description": "Browser libraries for the web viewer, bundled by esbuild into the assets embedded in the OpenROAD binary (issue #11065).",
   "dependencies": {
     "golden-layout": "2.6.0",
@@ -11,21 +12,8 @@
     "three": "0.187.0"
   },
   "devDependencies": {
-    "@eslint/js": "9.39.5",
-    "eslint": "9.39.5",
-    "globals": "17.13.0"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [],
-    "overrides": {
-      "netlistsvg>@types/clone": "-",
-      "netlistsvg>@types/json5": "-",
-      "netlistsvg>@types/lodash": "-",
-      "netlistsvg>ajv": "-",
-      "netlistsvg>ajv-errors": "-",
-      "netlistsvg>fs-extra": "-",
-      "netlistsvg>json5": "-",
-      "netlistsvg>yargs": "-"
-    }
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "globals": "17.15.0"
   }
 }

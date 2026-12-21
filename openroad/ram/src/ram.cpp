@@ -7,6 +7,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <functional>
@@ -4064,7 +4065,7 @@ static std::vector<std::pair<std::string, std::string>> verilogPorts(
 
 void RamGen::splitPeriphery()
 {
-  std::set<uint> periphery;  // by id: odb objects have no order
+  std::set<uint32_t> periphery;  // by id: odb objects have no order
   for (dbInst* inst : periphery_insts_) {
     periphery.insert(inst->getId());
   }
@@ -4185,7 +4186,7 @@ void RamGen::splitPeriphery()
     t->setSigType(odb::dbSigType::SIGNAL);
   }
   // the pin placer constrains what is left of the pin lists
-  std::set<uint> gone;  // by id: odb objects have no order
+  std::set<uint32_t> gone;  // by id: odb objects have no order
   for (dbBTerm* t : dropped) {
     gone.insert(t->getId());
   }

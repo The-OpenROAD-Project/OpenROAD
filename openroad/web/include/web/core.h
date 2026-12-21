@@ -6,6 +6,7 @@
 #include <any>
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <cstring>
 #include <functional>
 #include <initializer_list>
