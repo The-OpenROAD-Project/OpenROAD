@@ -861,6 +861,41 @@ class FastRouteCore
                            int expand,
                            int ripupTHlb,
                            int ripupTHub) const;
+  static constexpr int kMaze3DWindowSize = 8192;
+  // Each parallel call invalidates 3D overflow totals and forces a full
+  // rebuild, so small incremental repair calls stay serial below this count.
+  static constexpr int kMinParallelMaze3DNets = 512;
+  static constexpr size_t kMaxRetainedScratchCells = 65536;
+  struct Maze3DParallelContext;
+  void initMaze3DScratch(Maze3DScratch& scratch) const;
+  bool shouldSkipMaze3DNet(const FrNet* net) const;
+  bool tryMazeRoute3DParallel(int endIND,
+                              int expand,
+                              int ripupTHlb,
+                              int ripupTHub,
+                              int max_reroute_iter,
+                              const Maze3DViaCosts& via_costs,
+                              int& recovered_nets);
+  void rollbackMaze3DWindow(const std::vector<int>& active,
+                            int w_start,
+                            int w_len,
+                            const Maze3DParallelContext& ctx,
+                            std::vector<StTree>& saved_trees,
+                            const std::vector<uint8_t>& net_started);
+  int runMaze3DWindow(const std::vector<int>& active,
+                      int w_start,
+                      int w_len,
+                      Maze3DParallelContext& ctx);
+  // Routes windows via a spatial dependency DAG and replays 2D updates in net
+  // order. Rolls back to serial on envelope escape and rethrows worker errors.
+  int runMaze3DParallel(const std::vector<int>& active,
+                        int expand,
+                        int ripupTHlb,
+                        int ripupTHub,
+                        int max_reroute_iter,
+                        const Maze3DViaCosts& via_costs,
+                        std::vector<Maze3DScratch>& scratches,
+                        int window_size = kMaze3DWindowSize);
   void rollbackMaze3DUpdates(std::span<const PendingGraphUpdate> updates);
   Maze3DViaCosts computeMaze3DViaCosts();
   bool mazeRouteNet3D(int netID,
@@ -1325,6 +1360,7 @@ class FastRouteCore
   bool snapshot_cleanup_active_ = false;
   bool has_non_soft_ndr_nets_ = false;
   int detour_penalty_;
+  int last_maze3d_rollbacks_ = 0;
 };
 
 extern const char* getNetName(odb::dbNet* db_net);

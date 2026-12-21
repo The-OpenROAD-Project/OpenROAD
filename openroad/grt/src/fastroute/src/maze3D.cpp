@@ -4,9 +4,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <limits>
+#include <mutex>
 #include <numeric>
 #include <span>
 #include <utility>
@@ -19,6 +22,7 @@
 #include "odb/geom.h"
 #include "sta/MinMax.hh"
 #include "utl/Logger.h"
+#include "utl/ThreadPool.h"
 
 namespace grt {
 
@@ -965,10 +969,398 @@ Maze3DViaCosts FastRouteCore::computeMaze3DViaCosts()
   return costs;
 }
 
+namespace {
+
+struct NetUpdateSpan
+{
+  int worker_id = 0;
+  size_t offset = 0;
+  size_t count = 0;
+};
+
+struct Maze3DSchedulerState
+{
+  std::mutex mutex;
+  std::condition_variable cv;
+  int done_nets = 0;
+  int waiters = 0;
+  std::atomic<bool> escaped{false};
+  std::atomic<int> total_recovered{0};
+};
+
+void resetScratchGuards(Maze3DScratch& scratch)
+{
+  scratch.check_guard_env = false;
+  scratch.envelope_escaped = false;
+  scratch.pending_updates = nullptr;
+}
+
+void trimOversizedScratch(Maze3DScratch& scratch, const size_t max_cells)
+{
+  if (scratch.d1.capacity() <= max_cells) {
+    return;
+  }
+  Maze3DScratch fresh;
+  fresh.num_layers = scratch.num_layers;
+  fresh.big_int = scratch.big_int;
+  fresh.wire_step_cost = std::move(scratch.wire_step_cost);
+  fresh.pending_updates = scratch.pending_updates;
+  fresh.check_guard_env = scratch.check_guard_env;
+  fresh.envelope_escaped = scratch.envelope_escaped;
+  scratch = std::move(fresh);
+}
+
+void signalEscape(Maze3DSchedulerState& sched)
+{
+  sched.escaped.store(true, std::memory_order_release);
+  std::scoped_lock lock(sched.mutex);
+  sched.cv.notify_all();
+}
+
+template <typename RouteFn>
+void runMaze3DWorker(const int worker_id,
+                     const int num_active,
+                     Maze3DDag& dag,
+                     Maze3DSchedulerState& sched,
+                     Maze3DScratch& scratch,
+                     std::vector<PendingGraphUpdate>& my_buf,
+                     std::vector<NetUpdateSpan>& update_spans,
+                     const RouteFn& route_net)
+{
+  scratch.pending_updates = &my_buf;
+  scratch.check_guard_env = true;
+  int local_recovered = 0;
+  int done_idx = -1;
+  std::vector<int> local_ready;
+  try {
+    while (true) {
+      local_ready.clear();
+      if (done_idx >= 0 && !sched.escaped.load(std::memory_order_acquire)) {
+        for (int e = dag.adj_head[done_idx]; e < dag.adj_head[done_idx + 1];
+             e++) {
+          const int child = dag.adj_targets[e];
+          if (dag.in_degree[child].fetch_sub(1, std::memory_order_acq_rel)
+              == 1) {
+            local_ready.push_back(child);
+          }
+        }
+      }
+      int next_idx = -1;
+      {
+        std::unique_lock<std::mutex> lock(sched.mutex);
+        if (done_idx >= 0) {
+          sched.done_nets++;
+          const bool escaped = sched.escaped.load(std::memory_order_relaxed);
+          if (!escaped) {
+            for (const int child : local_ready) {
+              dag.ready.push(child);
+            }
+          }
+          if (sched.waiters > 0 && (sched.done_nets == num_active || escaped)) {
+            sched.cv.notify_all();
+          } else if (sched.waiters > 0 && !local_ready.empty()) {
+            const int wake = std::min<int>(sched.waiters, local_ready.size());
+            for (int w = 0; w < wake; w++) {
+              sched.cv.notify_one();
+            }
+          }
+        }
+        while (dag.ready.empty() && sched.done_nets < num_active
+               && !sched.escaped.load(std::memory_order_relaxed)) {
+          sched.waiters++;
+          sched.cv.wait(lock);
+          sched.waiters--;
+        }
+        if (sched.done_nets == num_active
+            || sched.escaped.load(std::memory_order_relaxed)) {
+          sched.cv.notify_all();
+          break;
+        }
+        next_idx = dag.ready.top();
+        dag.ready.pop();
+      }
+      done_idx = next_idx;
+      const size_t offset = my_buf.size();
+      scratch.envelope_escaped = false;
+      if (route_net(done_idx, scratch)) {
+        local_recovered++;
+      }
+      if (scratch.envelope_escaped) {
+        signalEscape(sched);
+        break;
+      }
+      update_spans[done_idx] = NetUpdateSpan{
+          .worker_id = worker_id,
+          .offset = offset,
+          .count = my_buf.size() - offset,
+      };
+    }
+  } catch (...) {
+    signalEscape(sched);
+    resetScratchGuards(scratch);
+    throw;
+  }
+  resetScratchGuards(scratch);
+  sched.total_recovered.fetch_add(local_recovered, std::memory_order_relaxed);
+}
+
+template <typename RunWorkerFn>
+std::exception_ptr dispatchMaze3DWorkers(
+    const int workers,
+    utl::ThreadPool& pool,
+    std::vector<utl::ThreadPoolFuture<void>>& futures,
+    Maze3DSchedulerState& sched,
+    const RunWorkerFn& run_worker)
+{
+  futures.clear();
+  std::exception_ptr first_exception;
+  try {
+    for (int t = 0; t < workers - 1; t++) {
+      futures.push_back(pool.submit([&, t] { run_worker(t); }));
+    }
+    run_worker(workers - 1);
+  } catch (...) {
+    signalEscape(sched);
+    first_exception = std::current_exception();
+  }
+  for (utl::ThreadPoolFuture<void>& future : futures) {
+    try {
+      future.get();
+    } catch (...) {
+      if (first_exception == nullptr) {
+        first_exception = std::current_exception();
+      }
+    }
+  }
+  return first_exception;
+}
+
+}  // namespace
+
+struct FastRouteCore::Maze3DParallelContext
+{
+  Maze3DParallelContext(const int expand_in,
+                        const int ripup_th_lb,
+                        const int ripup_th_ub,
+                        const int max_reroute_iter_in,
+                        const Maze3DViaCosts& via_costs_in,
+                        std::vector<Maze3DScratch>& scratches_in)
+      : expand(expand_in),
+        ripupTHlb(ripup_th_lb),
+        ripupTHub(ripup_th_ub),
+        max_reroute_iter(max_reroute_iter_in),
+        via_costs(via_costs_in),
+        scratches(scratches_in),
+        thread_pending(scratches_in.size()),
+        pool(scratches_in.size() - 1)
+  {
+    futures.reserve(scratches_in.size() - 1);
+  }
+
+  int expand;
+  int ripupTHlb;
+  int ripupTHub;
+  int max_reroute_iter;
+  const Maze3DViaCosts& via_costs;
+  std::vector<Maze3DScratch>& scratches;
+  std::vector<std::vector<PendingGraphUpdate>> thread_pending;
+  utl::ThreadPool pool;
+  std::vector<utl::ThreadPoolFuture<void>> futures;
+};
+
+void FastRouteCore::initMaze3DScratch(Maze3DScratch& scratch) const
+{
+  scratch.num_layers = num_layers_;
+  scratch.big_int = BIG_INT;
+  scratch.wire_step_cost.resize(num_layers_);
+}
+
+bool FastRouteCore::shouldSkipMaze3DNet(const FrNet* net) const
+{
+  if (!enable_resistance_aware_) {
+    return false;
+  }
+  // Skip unconstrained non-clock nets (also excluded from res-aware in
+  // updateSlacks) and, in initial GRT, nets with non-negative slack.
+  const bool is_unconstrained_net
+      = net->getSlack() == sta::INF && !net->isClock();
+  return is_unconstrained_net || (!is_incremental_grt_ && net->getSlack() >= 0);
+}
+
+void FastRouteCore::rollbackMaze3DWindow(
+    const std::vector<int>& active,
+    const int w_start,
+    const int w_len,
+    const Maze3DParallelContext& ctx,
+    std::vector<StTree>& saved_trees,
+    const std::vector<uint8_t>& net_started)
+{
+  for (const auto& buf : ctx.thread_pending) {
+    rollbackMaze3DUpdates(buf);
+  }
+  for (int i = 0; i < w_len; i++) {
+    if (net_started[i] != 0) {
+      sttrees_[active[w_start + i]] = std::move(saved_trees[i]);
+    }
+  }
+}
+
+int FastRouteCore::runMaze3DWindow(const std::vector<int>& active,
+                                   const int w_start,
+                                   const int w_len,
+                                   Maze3DParallelContext& ctx)
+{
+  const int workers = static_cast<int>(ctx.scratches.size());
+  Maze3DDag dag = buildMaze3DDag(
+      active, w_start, w_len, ctx.expand, ctx.ripupTHlb, ctx.ripupTHub);
+
+  for (auto& buf : ctx.thread_pending) {
+    buf.clear();
+  }
+  std::vector<NetUpdateSpan> update_spans(w_len);
+  std::vector<StTree> saved_trees(w_len);
+  std::vector<uint8_t> net_started(w_len, 0);
+  Maze3DSchedulerState sched;
+
+  auto route_net = [&](const int local_idx, Maze3DScratch& scratch) {
+    const Maze3DNetEnvelope& env = dag.envelopes[local_idx];
+    if (!env.active) {
+      return false;
+    }
+    const int net_id = active[w_start + local_idx];
+    saved_trees[local_idx] = sttrees_[net_id];
+    net_started[local_idx] = 1;
+    scratch.guard_x1 = env.x1;
+    scratch.guard_x2 = env.x2;
+    scratch.guard_y1 = env.y1;
+    scratch.guard_y2 = env.y2;
+    const bool recovered = mazeRouteNet3D(net_id,
+                                          ctx.expand,
+                                          ctx.ripupTHlb,
+                                          ctx.ripupTHub,
+                                          ctx.max_reroute_iter,
+                                          ctx.via_costs,
+                                          scratch);
+    trimOversizedScratch(scratch, kMaxRetainedScratchCells);
+    return recovered;
+  };
+
+  const std::exception_ptr first_exception = dispatchMaze3DWorkers(
+      workers, ctx.pool, ctx.futures, sched, [&](const int t) {
+        runMaze3DWorker(t,
+                        w_len,
+                        dag,
+                        sched,
+                        ctx.scratches[t],
+                        ctx.thread_pending[t],
+                        update_spans,
+                        route_net);
+      });
+  if (first_exception != nullptr) {
+    rollbackMaze3DWindow(active, w_start, w_len, ctx, saved_trees, net_started);
+    std::rethrow_exception(first_exception);
+  }
+
+  if (sched.escaped.load(std::memory_order_relaxed)) {
+    last_maze3d_rollbacks_++;
+    rollbackMaze3DWindow(active, w_start, w_len, ctx, saved_trees, net_started);
+    resetScratchGuards(ctx.scratches[0]);
+    int recovered = 0;
+    for (int i = 0; i < w_len; i++) {
+      if (mazeRouteNet3D(active[w_start + i],
+                         ctx.expand,
+                         ctx.ripupTHlb,
+                         ctx.ripupTHub,
+                         ctx.max_reroute_iter,
+                         ctx.via_costs,
+                         ctx.scratches[0])) {
+        recovered++;
+      }
+    }
+    return recovered;
+  }
+
+  for (int i = 0; i < w_len; i++) {
+    const NetUpdateSpan& span = update_spans[i];
+    if (span.count > 0) {
+      applyPendingGraphUpdates(std::span<const PendingGraphUpdate>(
+                                   ctx.thread_pending[span.worker_id])
+                                   .subspan(span.offset, span.count));
+    }
+  }
+  return sched.total_recovered.load(std::memory_order_relaxed);
+}
+
+int FastRouteCore::runMaze3DParallel(const std::vector<int>& active,
+                                     const int expand,
+                                     const int ripupTHlb,
+                                     const int ripupTHub,
+                                     const int max_reroute_iter,
+                                     const Maze3DViaCosts& via_costs,
+                                     std::vector<Maze3DScratch>& scratches,
+                                     const int window_size)
+{
+  const int num_active = static_cast<int>(active.size());
+  const int step = std::max(1, window_size);
+  Maze3DParallelContext ctx(
+      expand, ripupTHlb, ripupTHub, max_reroute_iter, via_costs, scratches);
+  int total_recovered = 0;
+  last_maze3d_rollbacks_ = 0;
+
+  for (int w_start = 0; w_start < num_active; w_start += step) {
+    const int w_len = std::min(step, num_active - w_start);
+    total_recovered += runMaze3DWindow(active, w_start, w_len, ctx);
+  }
+
+  return total_recovered;
+}
+
+bool FastRouteCore::tryMazeRoute3DParallel(const int endIND,
+                                           const int expand,
+                                           const int ripupTHlb,
+                                           const int ripupTHub,
+                                           const int max_reroute_iter,
+                                           const Maze3DViaCosts& via_costs,
+                                           int& recovered_nets)
+{
+  if (debug_->isOn() || debug_->net != nullptr
+      || maze_3d_scratch_.pending_updates != nullptr || num_threads_ <= 1
+      || endIND < kMinParallelMaze3DNets) {
+    return false;
+  }
+  std::vector<int> active;
+  active.reserve(endIND);
+  for (int orderIndex = 0; orderIndex < endIND; orderIndex++) {
+    const int netID = tree_order_pv_[orderIndex].treeIndex;
+    if (!shouldSkipMaze3DNet(nets_[netID])) {
+      active.push_back(netID);
+    }
+  }
+  if (static_cast<int>(active.size()) < kMinParallelMaze3DNets) {
+    return false;
+  }
+  invalidateOverflow3D();
+  const int workers
+      = std::min<int>(num_threads_, static_cast<int>(active.size()));
+  std::vector<Maze3DScratch> scratches(workers);
+  for (Maze3DScratch& scratch : scratches) {
+    initMaze3DScratch(scratch);
+  }
+  recovered_nets = runMaze3DParallel(active,
+                                     expand,
+                                     ripupTHlb,
+                                     ripupTHub,
+                                     max_reroute_iter,
+                                     via_costs,
+                                     scratches);
+  return true;
+}
+
 void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                                          int ripupTHlb,
                                          int ripupTHub)
 {
+  last_maze3d_rollbacks_ = 0;
   const int kLowDetourPenalty = 5;
   const int kHighDetourPenalty = 15;
 
@@ -1002,42 +1394,41 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
       = enable_resistance_aware_
         && nets_[tree_order_pv_[endIND - 1].treeIndex]->isResAware();
 
-  Maze3DScratch& scratch = maze_3d_scratch_;
-  scratch.num_layers = num_layers_;
-  scratch.big_int = BIG_INT;
-  scratch.wire_step_cost.resize(num_layers_);
+  if (!tryMazeRoute3DParallel(endIND,
+                              expand,
+                              ripupTHlb,
+                              ripupTHub,
+                              max_reroute_iter,
+                              via_costs,
+                              recovered_nets)) {
+    Maze3DScratch& scratch = maze_3d_scratch_;
+    initMaze3DScratch(scratch);
 
-  for (int orderIndex = 0; orderIndex < endIND; orderIndex++) {
-    const int netID = tree_order_pv_[orderIndex].treeIndex;
-    FrNet* net = nets_[netID];
+    for (int orderIndex = 0; orderIndex < endIND; orderIndex++) {
+      const int netID = tree_order_pv_[orderIndex].treeIndex;
+      FrNet* net = nets_[netID];
 
-    // Debug mode Tree 3D during maze
-    if (debug_->isOn() && debug_->tree3D && net->getDbNet() == debug_->net) {
-      logger_->report("Tree 3D during maze route 3D");
-      StTreeVisualization(sttrees_[netID], net, true);
-    }
+      // Debug mode Tree 3D during maze
+      if (debug_->isOn() && debug_->tree3D && net->getDbNet() == debug_->net) {
+        logger_->report("Tree 3D during maze route 3D");
+        StTreeVisualization(sttrees_[netID], net, true);
+      }
 
-    if (enable_resistance_aware_) {
-      // Skip unconstrained non-clock nets (also excluded from res-aware in
-      // updateSlacks) and, in initial GRT, nets with non-negative slack.
-      const bool is_unconstrained_net
-          = net->getSlack() == sta::INF && !net->isClock();
-      if (is_unconstrained_net
-          || (!is_incremental_grt_ && net->getSlack() >= 0)) {
+      if (shouldSkipMaze3DNet(net)) {
         continue;
       }
-    }
 
-    if (mazeRouteNet3D(netID,
-                       expand,
-                       ripupTHlb,
-                       ripupTHub,
-                       max_reroute_iter,
-                       via_costs,
-                       scratch)) {
-      recovered_nets++;
-    }
-  }  // nets loop
+      if (mazeRouteNet3D(netID,
+                         expand,
+                         ripupTHlb,
+                         ripupTHub,
+                         max_reroute_iter,
+                         via_costs,
+                         scratch)) {
+        recovered_nets++;
+      }
+    }  // nets loop
+  }
 
   if (recovered_nets > 0) {
     logger_->warn(GRT,
