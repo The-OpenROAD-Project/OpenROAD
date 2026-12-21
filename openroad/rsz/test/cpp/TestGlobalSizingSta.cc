@@ -665,5 +665,59 @@ TEST_F(GlobalSizingStaTest, AlreadyViolatingOutputCanStepUpWithoutDeadlock)
   EXPECT_NE(d_down.best_cell, x1);
 }
 
+TEST_F(GlobalSizingStaTest, PositiveSetupMarginShiftsSlacksAndTns)
+{
+  resizer_.initBlock();
+  sta_->findRequireds();
+  const float raw_wns = sta::delayAsFloat(sta_->worstSlack(sta::MinMax::max()));
+  ASSERT_GT(raw_wns, 0.0f);
+
+  // Pick a setup_slack_margin above raw_wns so 0 < raw_wns < margin.
+  const float margin = raw_wns + 50e-12f;
+  LrState state;
+  state.resizer = &resizer_;
+  state.sta = sta_.get();
+  state.network = db_network_;
+  state.graph = sta_->graph();
+  state.logger = &logger_;
+  state.max = sta::MinMax::max();
+  state.setup_slack_margin = margin;
+  state.allocate();
+
+  // Margin-adjusted TNS must be strictly negative even though raw TNS is 0.
+  EXPECT_FLOAT_EQ(
+      sta::delayAsFloat(sta_->totalNegativeSlack(sta::MinMax::max())), 0.0f);
+  EXPECT_LT(state.effectiveTns(), 0.0f);
+
+  // Arc slack on the register data path must also be shifted negative by
+  // setup_slack_margin so dual updates grow multipliers rather than decaying.
+  sta::Vertex* zn
+      = state.graph->pinDrvrVertex(db_network_->findPin(inst("u_nand"), "ZN"));
+  float worst_arc_slack = sta::INF;
+  sta::VertexInEdgeIterator it(zn, state.graph);
+  while (it.hasNext()) {
+    sta::Edge* e = it.next();
+    const float slack = state.arcSlack(e, e->from(state.graph), zn);
+    worst_arc_slack = std::min(worst_arc_slack, slack);
+  }
+  EXPECT_LT(worst_arc_slack, 0.0f);
+
+  // BestTracker must reject a worse-effective-TNS state even when raw TNS == 0.
+  BestTracker tracker;
+  sta::LibertyCell* x1 = db_network_->findLibertyCell("NAND2_X1");
+  sta::LibertyCell* x2 = db_network_->findLibertyCell("NAND2_X2");
+  ASSERT_TRUE(resizer_.replaceCell(inst("u_nand"), x2));
+  const float eff_tns_pre = state.effectiveTns();
+  tracker.consider(
+      state, -1, {.wns = raw_wns, .tns = eff_tns_pre, .power = 2.0f});
+  ASSERT_TRUE(resizer_.replaceCell(inst("u_nand"), x1));
+  tracker.consider(
+      state,
+      0,
+      {.wns = raw_wns - 10e-12f, .tns = eff_tns_pre - 10e-12f, .power = 1.0f});
+  EXPECT_TRUE(tracker.restore(state));
+  EXPECT_EQ(db_network_->libertyCell(inst("u_nand")), x2);
+}
+
 }  // namespace
 }  // namespace rsz

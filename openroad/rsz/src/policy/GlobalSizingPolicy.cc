@@ -215,7 +215,7 @@ void GlobalSizingPolicy::iterate()
                         /*iter=*/-1,
                         {
                             .wns = wns_pre,
-                            .tns = tns_pre,
+                            .tns = state.effectiveTns(),
                             .leakage = static_cast<float>(pre.total_leakage),
                             .power = static_cast<float>(pre.total_power),
                             .area = static_cast<float>(pre.total_area),
@@ -276,7 +276,7 @@ void GlobalSizingPolicy::iterate()
         = computeDesignSnap(state, sweep_engine, /*include_power=*/true);
     const IterMetrics metrics{
         .wns = wns1,
-        .tns = sta::delayAsFloat(sta_->totalNegativeSlack(max_)),
+        .tns = state.effectiveTns(),
         .leakage = static_cast<float>(last_iter_snap.total_leakage),
         .power = static_cast<float>(last_iter_snap.total_power),
         .area = static_cast<float>(last_iter_snap.total_area),

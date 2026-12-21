@@ -159,9 +159,14 @@ struct LrState
                                       sta::Vertex* from_v,
                                       sta::Vertex* to_v) const;
 
-  // Worst of q_to - a_from - d over the edge's (arc, transition) pairs
-  // (Sharma et al., TCAD 2020, Sec. IV-C-2). sta::INF when unconstrained.
+  // Worst of (q_to - setup_slack_margin) - a_from - d over the edge's
+  // (arc, transition) pairs (Sharma et al., TCAD 2020, Sec. IV-C-2).
+  // sta::INF when unconstrained.
   float arcSlack(sta::Edge* edge, sta::Vertex* from_v, sta::Vertex* to_v) const;
+
+  // Total negative slack relative to setup_slack_margin (worst across scenes).
+  // Matches sta->totalNegativeSlack(max) when setup_slack_margin == 0.
+  float effectiveTns() const;
 };
 
 EdgeCarryStats carryMultipliers(std::vector<EdgeEnds> live_ends,

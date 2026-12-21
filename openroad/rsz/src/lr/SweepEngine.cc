@@ -245,7 +245,9 @@ std::vector<float> captureVertexSlacks(const LrState& state)
     if (id >= slacks.size()) {
       slacks.resize(id + 1, 0.0f);
     }
-    slacks[id] = sta::delayAsFloat(state.sta->slack(v, state.max));
+    const float slack = sta::delayAsFloat(state.sta->slack(v, state.max));
+    slacks[id]
+        = sta::fuzzyInf(slack) ? slack : slack - state.setup_slack_margin;
   }
   return slacks;
 }
@@ -413,11 +415,12 @@ SweepEngine::Stats SweepEngine::sweep(LrState& state,
                                       const bool power_phase)
 {
   const std::vector<float> vertex_slack = captureVertexSlacks(state);
-  const float wns = sta::delayAsFloat(state.sta->worstSlack(state.max));
+  const float eff_wns = sta::delayAsFloat(state.sta->worstSlack(state.max))
+                        - state.setup_slack_margin;
   // Local-negative-slack veto tolerance (Flach et al., TCAD 2014, Eq. 14).
   const float gamma
       = state.T > 0.0f
-            ? 1.0f + kGammaLocalSlack * (-std::min(0.0f, wns) / state.T)
+            ? 1.0f + kGammaLocalSlack * (-std::min(0.0f, eff_wns) / state.T)
             : 1.0f;
   const GlobalSizingConfig& cfg = *state.config;
   const LrSubproblem::SnapshotInputs in{

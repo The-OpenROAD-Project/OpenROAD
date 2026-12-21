@@ -263,11 +263,12 @@ void seedStateAdaptive(LrState& state)
           if (sta::fuzzyInf(a_k) || sta::fuzzyInf(r_k)) {
             continue;
           }
-          const float s = r_k - a_k;
+          const float r_eff = r_k - state.setup_slack_margin;
+          const float s = r_eff - a_k;
           if (s < worst_slack) {
             worst_slack = s;
             worst_a = a_k;
-            worst_r = r_k;
+            worst_r = r_eff;
           }
         }
         if (sta::fuzzyInf(worst_slack)) {

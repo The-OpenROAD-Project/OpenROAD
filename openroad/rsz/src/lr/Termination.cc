@@ -59,12 +59,13 @@ const char* toString(const StopReason reason)
 StopReason thresholdBatteryStop(const ThresholdBatteryInputs& in)
 {
   switch (in.phase) {
-    case BatteryPhase::kTiming:
-      if (in.T > 0.0f && in.wns >= in.setup_slack_margin) {
+    case BatteryPhase::kTiming: {
+      const float eff_wns = in.wns - in.setup_slack_margin;
+      if (in.T > 0.0f && eff_wns >= 0.0f) {
         if (std::abs(in.tns) < kTnsTargetFrac * in.T) {
           return StopReason::kTnsTarget;
         }
-        if (std::abs(std::min(0.0f, in.wns)) < kWnsTargetFrac * in.T) {
+        if (std::abs(std::min(0.0f, eff_wns)) < kWnsTargetFrac * in.T) {
           return StopReason::kWnsTarget;
         }
       }
@@ -74,6 +75,7 @@ StopReason thresholdBatteryStop(const ThresholdBatteryInputs& in)
         return StopReason::kTnsStall;
       }
       return StopReason::kNone;
+    }
     case BatteryPhase::kPower:
       if (in.tns < in.tns_at_handover) {
         return StopReason::kTnsDegraded;

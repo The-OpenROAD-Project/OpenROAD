@@ -257,10 +257,37 @@ float LrState::arcSlack(sta::Edge* edge,
           }
           const float d
               = sta::delayAsFloat(graph->arcDelay(edge, arc, dcalc_ap));
-          worst = std::min(worst, q_to - a_from - d);
+          worst = std::min(worst, q_to - setup_slack_margin - a_from - d);
         }
       });
   return worst;
+}
+
+float LrState::effectiveTns() const
+{
+  if (setup_slack_margin == 0.0f) {
+    return sta::delayAsFloat(sta->totalNegativeSlack(max));
+  }
+  const sta::VertexSet& endpoints = sta->endpoints();
+  double worst_tns = 0.0;
+  forEachSceneQuery(
+      *this,
+      [&](const sta::SceneSeq& scenes, const sta::DcalcAPIndex /*dcalc_ap*/) {
+        double scene_tns = 0.0;
+        for (sta::Vertex* ep : endpoints) {
+          const float slack = sta::delayAsFloat(
+              sta->slack(ep, sta::RiseFallBoth::riseFall(), scenes, max));
+          if (!sta::fuzzyInf(slack)) {
+            const double shifted = static_cast<double>(slack)
+                                   - static_cast<double>(setup_slack_margin);
+            if (shifted < 0.0) {
+              scene_tns += shifted;
+            }
+          }
+        }
+        worst_tns = std::min(worst_tns, scene_tns);
+      });
+  return static_cast<float>(worst_tns);
 }
 
 EdgeCarryStats carryMultipliers(std::vector<EdgeEnds> live_ends,
