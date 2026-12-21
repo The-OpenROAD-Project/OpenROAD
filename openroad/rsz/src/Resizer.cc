@@ -7561,6 +7561,34 @@ sta::Instance* Resizer::makeInstance(sta::LibertyCell* cell,
   return inst;
 }
 
+namespace {
+
+// A buffer output carries the same signal as the driver of its input net.
+// An inverter output has the opposite duty, so it is left to propagation.
+void copyDriverActivityToBuffer(sta::dbNetwork* db_network,
+                                sta::dbSta* sta,
+                                dbInst* buffer_inst)
+{
+  sta::Instance* buffer = db_network->dbToSta(buffer_inst);
+  sta::LibertyCell* lib_cell = db_network->libertyCell(buffer);
+  if (lib_cell == nullptr || !lib_cell->isBuffer()) {
+    return;
+  }
+  sta::LibertyPort* input_port = nullptr;
+  sta::LibertyPort* output_port = nullptr;
+  lib_cell->bufferPorts(input_port, output_port);
+  sta::Pin* input_pin = db_network->findPin(buffer, input_port);
+  odb::dbNet* input_db_net = db_network->flatNet(input_pin);
+  if (input_db_net == nullptr) {
+    return;
+  }
+  if (sta::Pin* drvr = singleDriver(db_network, input_db_net)) {
+    sta->copyUserActivity(drvr, db_network->findPin(buffer, output_port));
+  }
+}
+
+}  // namespace
+
 void Resizer::insertBufferPostProcess(dbInst* buffer_inst)
 {
   if (buffer_inst->isPlaced()) {
@@ -7585,6 +7613,8 @@ void Resizer::insertBufferPostProcess(dbInst* buffer_inst)
 
   // Increment the inserted buffer count
   inserted_buffer_count_++;
+
+  copyDriverActivityToBuffer(db_network_, sta_, buffer_inst);
 }
 
 void Resizer::setLocation(dbInst* db_inst, const odb::Point& pt)

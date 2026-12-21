@@ -841,6 +841,57 @@ TEST_F(TestResizer, BufferRemovalRollbackRestoresActivity)
   EXPECT_FALSE(sta_->userActivity(b1_out).has_value());
 }
 
+TEST_F(TestResizer, InsertedBufferCarriesDriverActivity)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
+  odb::dbNet* in = odb::dbNet::create(block_, "in");
+  odb::dbBTerm::create(in, "in")->setIoType(odb::dbIoType::INPUT);
+  odb::dbNet* drvr_net = odb::dbNet::create(block_, "drvr_net");
+  odb::dbInst* drvr = makePlacedBuf("drvr", "BUF_X1", 0, 0, in, drvr_net);
+  for (const char* name : {"out0", "out1"}) {
+    odb::dbNet* out = odb::dbNet::create(block_, name);
+    odb::dbBTerm::create(out, name)->setIoType(odb::dbIoType::OUTPUT);
+    makePlacedBuf((std::string("load_") + name).c_str(),
+                  "BUF_X1",
+                  20000,
+                  0,
+                  drvr_net,
+                  out);
+  }
+
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+  resizer_.initBlock();
+
+  sta_->setUserActivity(
+      db_network_->dbToSta(drvr->findITerm("Z")),
+      sta::PwrActivity(1.5e8f, 0.25f, sta::PwrActivityOrigin::saif));
+  sta::Network* network = sta_->network();
+
+  // A buffer drives the driver's signal, so its output takes its activity.
+  sta::Instance* buffer = resizer_.insertBufferBeforeLoad(
+      db_network_->dbToSta(block_->findITerm("load_out0/A")),
+      network->findLibertyCell("BUF_X1"));
+  ASSERT_NE(buffer, nullptr);
+  const auto buffer_activity
+      = sta_->userActivity(network->findPin(buffer, "Z"));
+  ASSERT_TRUE(buffer_activity.has_value());
+  EXPECT_EQ(buffer_activity->origin(), sta::PwrActivityOrigin::saif);
+  EXPECT_FLOAT_EQ(buffer_activity->density(), 1.5e8f);
+  EXPECT_FLOAT_EQ(buffer_activity->duty(), 0.25f);
+
+  // An inverter output has the opposite duty and gets no copy.
+  sta::Instance* inverter = resizer_.insertBufferBeforeLoad(
+      db_network_->dbToSta(block_->findITerm("load_out1/A")),
+      network->findLibertyCell("INV_X1"));
+  ASSERT_NE(inverter, nullptr);
+  EXPECT_FALSE(
+      sta_->userActivity(network->findPin(inverter, "ZN")).has_value());
+}
+
 TEST_F(TestResizer, WeakerCellFirstOrdersHigherDriveResistanceFirst)
 {
   const sta::LibertyCell* weaker_cell
