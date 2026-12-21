@@ -362,33 +362,6 @@ void Resizer::reportPlacementDensity(const odb::Rect& region)
 
 ////////////////////////////////////////////////////////////////
 
-class VertexLevelLess
-{
- public:
-  VertexLevelLess(const sta::Network* network);
-  bool operator()(const sta::Vertex* vertex1, const sta::Vertex* vertex2) const;
-
- protected:
-  const sta::Network* network_;
-};
-
-VertexLevelLess::VertexLevelLess(const sta::Network* network)
-    : network_(network)
-{
-}
-
-bool VertexLevelLess::operator()(const sta::Vertex* vertex1,
-                                 const sta::Vertex* vertex2) const
-{
-  sta::Level level1 = vertex1->level();
-  sta::Level level2 = vertex2->level();
-  return (level1 < level2)
-         || (level1 == level2
-             // Break ties for stable results.
-             && network_->pathName(vertex1->pin())
-                    < network_->pathName(vertex2->pin()));
-}
-
 sta::VertexSeq Resizer::orderedLoadPinVertices()
 {
   sta::VertexSeq loads;
@@ -396,13 +369,37 @@ sta::VertexSeq Resizer::orderedLoadPinVertices()
   while (vertex_iter.hasNext()) {
     sta::Vertex* vertex = vertex_iter.next();
     const sta::PortDirection* dir = network_->direction(vertex->pin());
-    bool top_level = network_->isTopLevelPort(vertex->pin());
+    const bool top_level = network_->isTopLevelPort(vertex->pin());
     if (!top_level && dir->isAnyInput()) {
       loads.emplace_back(vertex);
     }
   }
-  sort(loads, VertexLevelLess(network_));
-  return loads;
+  const size_t count = loads.size();
+  if (count <= 1) {
+    return loads;
+  }
+
+  sta::Level min_level = loads[0]->level();
+  sta::Level max_level = min_level;
+  for (const sta::Vertex* vertex : loads) {
+    min_level = std::min(min_level, vertex->level());
+    max_level = std::max(max_level, vertex->level());
+  }
+  const size_t num_buckets = static_cast<size_t>(max_level - min_level) + 1;
+  std::vector<size_t> offsets(num_buckets + 1, 0);
+  for (const sta::Vertex* vertex : loads) {
+    ++offsets[static_cast<size_t>(vertex->level() - min_level) + 1];
+  }
+  for (size_t b = 1; b <= num_buckets; ++b) {
+    offsets[b] += offsets[b - 1];
+  }
+
+  sta::VertexSeq ordered(count);
+  for (sta::Vertex* vertex : loads) {
+    ordered[offsets[static_cast<size_t>(vertex->level() - min_level)]++]
+        = vertex;
+  }
+  return ordered;
 }
 
 ////////////////////////////////////////////////////////////////
@@ -9122,11 +9119,34 @@ bool Resizer::replacementPreservesMaxCap(sta::Instance* inst,
     return false;
   }
 
-  sta::LibertyCell* current_cell = network_->libertyCell(inst);
+  const sta::LibertyCell* current_cell = network_->libertyCell(inst);
   if (current_cell == nullptr) {
     return true;
   }
 
+  return inputPinsKeepMaxCap(
+      inst, current_cell, replacement, mode, estimate_wires, false);
+}
+
+bool Resizer::swappedInputPinsKeepMaxCap(sta::Instance* inst,
+                                         const sta::LibertyCell* before_cell,
+                                         const sta::Mode* mode)
+{
+  const sta::LibertyCell* after_cell = network_->libertyCell(inst);
+  if (before_cell == nullptr || after_cell == nullptr) {
+    return true;
+  }
+
+  return inputPinsKeepMaxCap(inst, before_cell, after_cell, mode, false, true);
+}
+
+bool Resizer::inputPinsKeepMaxCap(sta::Instance* inst,
+                                  const sta::LibertyCell* before_cell,
+                                  const sta::LibertyCell* after_cell,
+                                  const sta::Mode* mode,
+                                  const bool estimate_wires,
+                                  const bool already_applied)
+{
   // Reject replacements that overload any fanin net of the swapped instance.
   std::unique_ptr<sta::InstancePinIterator> pin_iter(
       network_->pinIterator(inst));
@@ -9145,9 +9165,8 @@ bool Resizer::replacementPreservesMaxCap(sta::Instance* inst,
       continue;
     }
 
-    const float old_cap
-        = inputPinCapacitance(network_, pin, current_cell, max_);
-    const float new_cap = inputPinCapacitance(network_, pin, replacement, max_);
+    const float old_cap = inputPinCapacitance(network_, pin, before_cell, max_);
+    const float new_cap = inputPinCapacitance(network_, pin, after_cell, max_);
     const float cap_delta = new_cap - old_cap;
     if (cap_delta <= 0.0f) {
       continue;
@@ -9157,7 +9176,24 @@ bool Resizer::replacementPreservesMaxCap(sta::Instance* inst,
       if (estimate_wires) {
         estimate_parasitics_->ensureWireParasitic(driver_pin);
       }
-      if (!checkMaxCapOK(driver_pin, cap_delta)) {
+      if (already_applied) {
+        float cap = 0.0f;
+        float max_cap = 0.0f;
+        float cap_slack = 0.0f;
+        const sta::Scene* corner = nullptr;
+        const sta::RiseFall* tr = nullptr;
+        sta_->checkCapacitance(driver_pin,
+                               sta_->scenes(),
+                               max_,
+                               cap,
+                               max_cap,
+                               cap_slack,
+                               tr,
+                               corner);
+        if (max_cap > 0.0f && corner != nullptr && cap_slack < 0.0f) {
+          return false;
+        }
+      } else if (!checkMaxCapOK(driver_pin, cap_delta)) {
         return false;
       }
     }

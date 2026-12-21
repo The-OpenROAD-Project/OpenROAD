@@ -515,14 +515,13 @@ odb::Point Pin::computeOffset(odb::dbMTerm* mterm, const int orient)
 
 void Pin::updateCoordi(odb::dbITerm* iTerm, const odb::Point& offset)
 {
-  odb::dbInst* inst = iTerm->getInst();
-  odb::dbMaster* master = inst->getMaster();
-  const int instCenterX = master->getWidth() / 2;
-  const int instCenterY = master->getHeight() / 2;
+  // The offset is from the placed instance's center, which for a 90-degree
+  // rotation is not xMin + master width / 2.
+  const Rect inst_bbox = iTerm->getInst()->getBBox()->getBox();
   offsetCx_ = offset.x();
   offsetCy_ = offset.y();
-  cx_ = inst->getBBox()->xMin() + instCenterX + offsetCx_;
-  cy_ = inst->getBBox()->yMin() + instCenterY + offsetCy_;
+  cx_ = inst_bbox.xCenter() + offsetCx_;
+  cy_ = inst_bbox.yCenter() + offsetCy_;
 }
 
 //

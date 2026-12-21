@@ -44,6 +44,7 @@
 #include "sta/Liberty.hh"
 #include "sta/LibertyClass.hh"
 #include "sta/MinMax.hh"
+#include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Parasitics.hh"
 #include "sta/ParasiticsClass.hh"
@@ -1073,6 +1074,11 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                                   const sta::LibertyCell* replacement,
                                   const sta::Mode* mode = nullptr,
                                   bool estimate_wires = false);
+  // Requires inst to be swapped from before_cell and wire parasitics to be
+  // current.
+  bool swappedInputPinsKeepMaxCap(sta::Instance* inst,
+                                  const sta::LibertyCell* before_cell,
+                                  const sta::Mode* mode = nullptr);
   // An input pin whose fanin max-cap check a cell swap skips: a register
   // clock pin of an ideal clock, or a scan-enable/scan-in pin.
   bool skipsFaninMaxCap(const sta::Pin* pin, const sta::Mode* mode);
@@ -1205,6 +1211,12 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   int rejectedLegacyMoveCount() const;
 
  protected:
+  bool inputPinsKeepMaxCap(sta::Instance* inst,
+                           const sta::LibertyCell* before_cell,
+                           const sta::LibertyCell* after_cell,
+                           const sta::Mode* mode,
+                           bool estimate_wires,
+                           bool already_applied);
   ////////////////////////////////////////////////////////////////
   // API for logic resynthesis
   sta::VertexSet findFaninFanouts(sta::VertexSet& ends);
@@ -1378,6 +1390,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   friend class RecoverPower;
   friend class RepairDesign;
   friend class RepairDesignTestPeer;
+  friend class ResizerTestPeer;
   friend class RepairHold;
   friend class SwapArithModules;
   friend class ConcreteSwapArithModules;
