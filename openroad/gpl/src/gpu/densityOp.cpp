@@ -15,6 +15,7 @@
 #include <algorithm>
 
 #include "deviceState_kokkos.h"
+#include "nesterovDeviceContext.h"
 #include "nesterovDeviceState.h"
 #include "poissonSolver.h"
 #include "regionDensityField_kokkos.h"

@@ -35,6 +35,8 @@
 
 #include "lefiDebug.hpp"
 #include "lefiKRDefs.hpp"
+#include "lefiMisc.hpp"
+#include "lefiVia.hpp"
 #include "lefrCallBacks.hpp"
 #include "lefrData.hpp"
 #include "lex.h"

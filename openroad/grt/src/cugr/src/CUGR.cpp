@@ -445,14 +445,14 @@ void CUGR::init(const int min_routing_layer,
   }
 }
 
-void CUGR::updateCriticalNets(const std::vector<int>& net_indices)
+void CUGR::updateCriticalNets()
 {
-  updateNetSlacks(net_indices);
-  updateCriticality();
-  // Incremental routing keeps the plain slack-then-size order.
-  if (!incremental_routing_) {
-    demoteNonCriticalNets();
+  if (incremental_routing_) {
+    return;
   }
+  updateNetSlacks();
+  updateCriticality();
+  demoteNonCriticalNets();
 }
 
 void CUGR::refreshNetSlacks(const std::vector<int>& net_indices)
@@ -485,13 +485,8 @@ void CUGR::updateAllNetSlacks()
   }
 }
 
-void CUGR::updateNetSlacks(const std::vector<int>& net_indices)
+void CUGR::updateNetSlacks()
 {
-  if (incremental_routing_) {
-    // Only refresh the rerouted nets; skip the global parasitics re-estimate.
-    refreshNetSlacks(net_indices);
-    return;
-  }
   if (auto* estimator = service_registry_->find<est::ParasiticsService>()) {
     // Nothing else reads or writes parasitics or delays during route(), so
     // the estimates may run in parallel.
@@ -655,6 +650,13 @@ void CUGR::updateCriticality()
       net->setPinCaps(std::move(caps));
     }
   }
+  debugPrint(logger_,
+             GRT,
+             "cugr_crit",
+             1,
+             "updated criticality (incremental={}, worst_slack={:.6g}).",
+             incremental_routing_,
+             worst_slack);
 }
 
 void CUGR::initLayerRC()
@@ -839,7 +841,7 @@ void CUGR::patternRouteCritical(std::vector<int>& net_indices)
   }
 
   // Time the first routes; their criticalities set the delay cost.
-  updateCriticalNets(net_indices);
+  updateCriticalNets();
 
   std::vector<int> critical_nets;
   for (const int net_index : net_indices) {
@@ -880,7 +882,7 @@ void CUGR::patternRouteWithDetours(std::vector<int>& net_indices)
   }
 
   if (hasTiming()) {
-    updateCriticalNets(net_indices);
+    updateCriticalNets();
   }
 
   // (2d) direction -> x -> y -> has overflow?
@@ -919,14 +921,11 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     return 0.0;
   }
 
-  // The relief's passes skip the slack refresh, which would re-time each one.
-  if (hasTiming() && options.refresh_critical) {
-    updateCriticalNets(net_indices);
+  if (hasTiming()) {
+    updateCriticalNets();
   }
 
   // Reroute one net at a time against all others, committing each in turn.
-  GridGraphView<CostT> wire_cost_view;
-  grid_graph_->extractWireCostView(wire_cost_view);
   // Debug verify_view: compare the updated view with a full extraction.
   const bool verify_view = logger_->debugCheck(GRT, "verify_view", 1);
   GridGraphView<CostT> full_view;
@@ -959,7 +958,8 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     GRNet::SavedRoute old_route = net->saveRoute();
     // Overflow change of the transaction, measured on the touched edges.
     double delta = grid_graph_->removeTreeUsageWithDelta(*net);
-    grid_graph_->updateWireCostView(wire_cost_view, *net);
+    const GridGraphView<CostT>& wire_cost_view
+        = grid_graph_->defaultWireCostView();
     // Checked where the maze reads the view, after every refresh so far.
     if (verify_view) {
       grid_graph_->extractWireCostView(full_view);
@@ -1015,7 +1015,6 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     }
     if (!keep) {
       grid_graph_->removeTreeUsage(*net);
-      grid_graph_->updateWireCostView(wire_cost_view, *net);
       net->restoreRoute(std::move(old_route));
       grid_graph_->addTreeUsage(*net);
       rejected++;
@@ -1024,7 +1023,6 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
       accepted.push_back(net_index);
       markReliefIndexDirty(net_index);
     }
-    grid_graph_->updateWireCostView(wire_cost_view, *net);
     grid.step();
   }
   debugPrint(logger_,
@@ -1562,7 +1560,7 @@ std::vector<int> CUGR::relieveIncrementalOverflow()
   RerouteOptions options{
       .relief_max_length = std::vector<double>(
           gr_nets_.size(), std::numeric_limits<double>::infinity()),
-      .refresh_critical = false};
+  };
   // Each added net's tree before the relief; a rolled-back reroute keeps it.
   std::vector<std::pair<int, std::shared_ptr<GRTreeNode>>> added_trees;
   std::vector<int> net_indices;

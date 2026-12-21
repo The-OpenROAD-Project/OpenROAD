@@ -58,8 +58,12 @@ py_test(
     name = "npm_lock_test",
     srcs = ["npm_lock_test.py"],
     data = [
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
         "//openroad/web:package.json",
         "//openroad/web:pnpm-lock.yaml",
+        "//openroad/web:pnpm-workspace.yaml",
     ],
     deps = ["@openroad-pip//pyyaml"],
 )
