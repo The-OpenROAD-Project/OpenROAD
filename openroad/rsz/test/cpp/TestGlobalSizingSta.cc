@@ -263,6 +263,8 @@ TEST_F(GlobalSizingStaTest, PowerPhaseFilterSkipsHigherPowerCandidates)
 
   sta::Instance* buf = inst("u_buf");
   sta::LibertyCell* clkbuf_x3 = db_network_->findLibertyCell("CLKBUF_X3");
+  const std::vector<LrSubproblem::Candidate> clkbuf_cands
+      = {{.cell = clkbuf_x3, .leakage = subproblem.leakageOrArea(clkbuf_x3)}};
   const auto eval_clkbuf = [&](bool filter) {
     in.power_phase_filter = filter;
     LrSubproblem::GateSnapshot snap;
@@ -270,8 +272,7 @@ TEST_F(GlobalSizingStaTest, PowerPhaseFilterSkipsHigherPowerCandidates)
     snap.upstream.clear();
     snap.outputs[0].load_cap = 30e-15f;
     snap.outputs[0].slew_factor = 0.0f;
-    snap.candidates
-        = {{.cell = clkbuf_x3, .leakage = *resizer_.cellLeakage(clkbuf_x3)}};
+    snap.candidates = &clkbuf_cands;
     return subproblem.evaluateSnapshot(snap, 1e6f, sta_->arcDelayCalc())
         .best_cell;
   };

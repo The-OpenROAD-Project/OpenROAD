@@ -335,15 +335,23 @@ bool LrSubproblem::snapshot(sta::Instance* inst,
     return false;
   }
 
+  const float cur_leakage = leakageOrArea(cur_cell);
+  const std::vector<Candidate>& cands
+      = cachedNeighbors(cur_cell, cur_leakage, resizer_->isFixed(inst));
+  if (cands.empty()) {
+    return false;
+  }
+
   const sta::Scene* scene = sta_->cmdScene();
   snap.inst = inst;
   snap.cur_cell = cur_cell;
+  snap.cur_leakage = cur_leakage;
   snap.scene = scene;
   snap.gamma = in.gamma;
   snap.outputs.clear();
   snap.upstream.clear();
   snap.inputs.clear();
-  snap.candidates.clear();
+  snap.candidates = &cands;
   snap.objective_power = in.objective_power;
   snap.power_inputs.pins.clear();
   snap.power_phase_filter = in.power_phase_filter;
@@ -375,10 +383,6 @@ bool LrSubproblem::snapshot(sta::Instance* inst,
     }
   }
   snap.local_slack_orig = orig;
-
-  snap.cur_leakage = leakageOrArea(cur_cell);
-  snap.candidates
-      = cachedNeighbors(cur_cell, snap.cur_leakage, resizer_->isFixed(inst));
 
   if (in.objective_power != nullptr) {
     snap.power_inputs
@@ -564,24 +568,26 @@ LrSubproblem::GateDecision LrSubproblem::evaluateSnapshot(
   result.best_cost = result.baseline_cost;
   float best_leak = snap.cur_leakage;
 
-  for (const Candidate& cand : snap.candidates) {
-    const float cand_power = snapshotPower(snap, cand.cell, cand.leakage);
-    if (snap.power_phase_filter && cand_power > cur_power) {
-      continue;
-    }
-    if (!candidateDrcOkSnapshot(snap, cand.cell)) {
-      continue;
-    }
-    const float cost = evaluateCell(snap,
-                                    cand.cell,
-                                    cand_power,
-                                    timing_weight,
-                                    arc_delay_calc,
-                                    /*check_veto=*/true);
-    if (cost < result.best_cost) {
-      result.best_cost = cost;
-      result.best_cell = cand.cell;
-      best_leak = cand.leakage;
+  if (snap.candidates != nullptr) {
+    for (const Candidate& cand : *snap.candidates) {
+      const float cand_power = snapshotPower(snap, cand.cell, cand.leakage);
+      if (snap.power_phase_filter && cand_power > cur_power) {
+        continue;
+      }
+      if (!candidateDrcOkSnapshot(snap, cand.cell)) {
+        continue;
+      }
+      const float cost = evaluateCell(snap,
+                                      cand.cell,
+                                      cand_power,
+                                      timing_weight,
+                                      arc_delay_calc,
+                                      /*check_veto=*/true);
+      if (cost < result.best_cost) {
+        result.best_cost = cost;
+        result.best_cell = cand.cell;
+        best_leak = cand.leakage;
+      }
     }
   }
 

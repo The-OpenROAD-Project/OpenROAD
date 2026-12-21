@@ -111,8 +111,9 @@ class LrSubproblem : public sta::dbStaState
     std::vector<OutputCtx> outputs;
     std::vector<UpstreamCtx> upstream;
     std::vector<Resizer::InputCapBudget> inputs;
-    std::vector<Candidate>
-        candidates;  // +-1 size-step neighbors (excludes cur)
+    // Non-owning pointer into neighbor_cache_/vt_neighbor_cache_ (+-1 size-step
+    // neighbors, excludes cur); stable across unordered_map::emplace.
+    const std::vector<Candidate>* candidates = nullptr;
     const ObjectivePower* objective_power = nullptr;
     GatePowerInputs power_inputs;
     bool power_phase_filter = false;
