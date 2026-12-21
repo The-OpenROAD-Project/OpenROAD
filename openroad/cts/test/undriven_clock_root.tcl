@@ -42,21 +42,38 @@ place_inst $g2 2 20 $dbu
 [$g2 findITerm "Z"] connect $clkg2
 
 set dff [$db findMaster "DFF_X1"]
-for { set c 0 } { $c < 8 } { incr c } {
+set buf [$db findMaster "BUF_X1"]
+for { set c 0 } { $c < 4 } { incr c } {
   set yy [expr { 2 + $c * 6 }]
   set r1 [odb::dbInst_create $block $dff "r1_$c"]
   set r2 [odb::dbInst_create $block $dff "r2_$c"]
+  set r3 [odb::dbInst_create $block $dff "r3_$c"]
   place_inst $r1 10 $yy $dbu
-  place_inst $r2 100 $yy $dbu
-  [$r1 findITerm "CK"] connect $clkg
-  [$r2 findITerm "CK"] connect $clkg
-  set net [odb::dbNet_create $block "d_$c"]
-  [$r1 findITerm "Q"] connect $net
+  place_inst $r2 185 $yy $dbu
+  place_inst $r3 192 $yy $dbu
+  foreach r [list $r1 $r2 $r3] {
+    [$r findITerm "CK"] connect $clkg
+  }
+  set prev [$r1 findITerm "Q"]
+  for { set i 0 } { $i < 16 } { incr i } {
+    set b [odb::dbInst_create $block $buf "u_${c}_$i"]
+    place_inst $b [expr { 20 + $i * 10 }] $yy $dbu
+    set net [odb::dbNet_create $block "s1_${c}_$i"]
+    $prev connect $net
+    [$b findITerm "A"] connect $net
+    set prev [$b findITerm "Z"]
+  }
+  set net [odb::dbNet_create $block "s1l_$c"]
+  $prev connect $net
   [$r2 findITerm "D"] connect $net
+
+  set net [odb::dbNet_create $block "s2_$c"]
+  [$r2 findITerm "Q"] connect $net
+  [$r3 findITerm "D"] connect $net
 }
 for { set c 0 } { $c < 4 } { incr c } {
   set r [odb::dbInst_create $block $dff "rb_$c"]
-  place_inst $r [expr { 120 + $c * 10 }] 20 $dbu
+  place_inst $r [expr { 120 + $c * 10 }] 40 $dbu
   [$r findITerm "CK"] connect $clkg2
   set net [odb::dbNet_create $block "db_$c"]
   [$r findITerm "Q"] connect $net
@@ -72,7 +89,7 @@ ord::design_created
 initialize_floorplan -die_area { 0 0 200 132 } -core_area { 0 0 200 132 } -site $site
 source $tracks_file
 source Nangate45/Nangate45.rc
-create_clock -name clk -period 1.0 [list [get_pins G/A] [get_pins G2/A]]
+create_clock -name clk -period 0.30 [list [get_pins G/A] [get_pins G2/A]]
 set_wire_rc -signal -layer $wire_rc_layer
 set_wire_rc -clock -layer $wire_rc_layer_clk
 estimate_parasitics -placement
@@ -85,14 +102,29 @@ tee -quiet -variable cts_log {
   clock_tree_synthesis -sink_clustering_enable -useful_skew
 }
 
+set classic_bufs 0
+regexp {CTS-0036\]\s+inserted (\d+) delay buffers} $cts_log _ classic_bufs
+set uskew_bufs 0
+regexp {CTS-0545\] inserted (\d+) delay buffers for applying useful skew} \
+  $cts_log _ uskew_bufs
+
+set clkg_net [$block findNet clkg]
+set clkg_driver [[$clkg_net getFirstOutput] getName]
+set clkg_delaybuf_inputs 0
+foreach it [$clkg_net getITerms] {
+  if { [$it getIoType] eq "INPUT" && [string match "delaybuf_*" [[$it getInst] getName]] } {
+    incr clkg_delaybuf_inputs
+  }
+}
+
 set clk_pins [lsort [lmap it [[$block findNet clk] getITerms] { $it getName }]]
 
-check "classic latency balancing ran on undriven root" \
-  { regexp {CTS-0033} $cts_log } 1
-check "useful-skew latency balancing ran on undriven root" \
-  { regexp {CTS-0544} $cts_log } 1
-check "driven subtree received delay buffer for macro-register balancing" \
-  { expr { [llength [get_cells -quiet delaybuf_*]] > 0 } } 1
+check "classic latency balancing inserted delay buffers on driven subtree" \
+  { expr { [regexp {CTS-0033} $cts_log] && $classic_bufs > 0 } } 1
+check "useful-skew latency balancing inserted delay buffers on driven subtree" \
+  { expr { [regexp {CTS-0544} $cts_log] && $uskew_bufs > 0 } } 1
+check "delay buffer input sits on clkg driven by G/Z" \
+  { expr { $clkg_driver eq "G/Z" && $clkg_delaybuf_inputs > 0 } } 1
 check "undriven root net keeps its original load pins without floating buffers" \
   { expr { $clk_pins eq {G/A G2/A} } } 1
 
