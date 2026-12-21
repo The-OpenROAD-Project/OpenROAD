@@ -19,6 +19,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
@@ -293,11 +294,13 @@ std::vector<Rgba> opaqueColorsByCount(const std::vector<unsigned char>& rgba)
     }
   }
   std::vector<std::pair<size_t, Rgba>> by_count;
+  by_count.reserve(counts.size());
   for (const auto& [color, count] : counts) {
     by_count.emplace_back(count, color);
   }
   std::ranges::sort(by_count, std::greater{});
   std::vector<Rgba> colors;
+  colors.reserve(by_count.size());
   for (const auto& [count, color] : by_count) {
     colors.push_back(color);
   }
@@ -7870,7 +7873,7 @@ TEST_F(TileGeneratorTest, HeatMapClosesAnEdgeAgainstASliverBin)
   // second bin closes against the sliver.
   EXPECT_EQ(colorRuns(row, colors[1]), std::vector<int>({1, 1, 1}));
   // The sliver after that last edge stays a fill.
-  const auto last_edge = std::find(row.rbegin(), row.rend(), colors[1]);
+  const auto last_edge = std::ranges::find(std::views::reverse(row), colors[1]);
   ASSERT_NE(last_edge, row.rbegin());
   EXPECT_EQ(*std::prev(last_edge), colors[0]);
 }
