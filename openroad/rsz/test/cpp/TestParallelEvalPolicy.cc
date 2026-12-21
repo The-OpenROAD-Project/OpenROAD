@@ -1190,6 +1190,61 @@ TEST_F(TestResizerMt, RebufferMtDropsTreeWithDontTouchLoadBehindBuffer)
   EXPECT_EQ(std::ranges::count(buffered_after, load_pin), 0);
 }
 
+// In placement-parasitics mode, EstimateParasitics::makeSteinerTree() returns
+// nullptr whenever any flat pin on the driver net is unplaced.  Both
+// BufferGenerator and RebufferMtGenerator must reject such targets in
+// isApplicable() instead of calling makeBufferedNet() and warning RSZ-0075.
+TEST_F(TestResizerMt, BufferGeneratorsRejectUnplacedNetInPlacementMode)
+{
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+  ep_.estimateWireParasitics();
+  resizer_.runRepairSetupPreamble();
+
+  MoveCommitter committer(resizer_);
+  committer.init();
+  OptimizerRunConfig run_config;
+  const OptimizationPolicyConfig legacy_config;
+  const OptimizationPolicyConfig pe_config
+      = OptimizationPolicyConfig::forParallelEval(RepairEffort::kHigh);
+  BufferGenerator legacy_generator(
+      makeGeneratorContext(resizer_, committer, run_config, legacy_config));
+  RebufferMtGenerator pe_generator(
+      makeGeneratorContext(resizer_, committer, run_config, pe_config));
+
+  Target target = makeTarget("out0", "target", "Z");
+  target.fanout = 3;
+  target.estimator_context = DelayEstimator::buildContext(resizer_, target, 0);
+
+  // 1. All instances unplaced (pre-place netlist).
+  for (odb::dbInst* inst : block_->getInsts()) {
+    inst->setPlacementStatus(odb::dbPlacementStatus::NONE);
+  }
+  EXPECT_FALSE(legacy_generator.isApplicable(target));
+  EXPECT_FALSE(pe_generator.isApplicable(target));
+
+  // 2. Driver placed, but a load on the same flat net is still unplaced.
+  odb::dbNet* db_net = db_network_->findFlatDbNet(target.driver_pin);
+  ASSERT_NE(db_net, nullptr);
+  odb::dbInst* driver_inst = db_network_->staToDb(target.inst(resizer_));
+  ASSERT_NE(driver_inst, nullptr);
+  driver_inst->setLocation(1000, 1000);
+  driver_inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  EXPECT_FALSE(legacy_generator.isApplicable(target));
+  EXPECT_FALSE(pe_generator.isApplicable(target));
+
+  // 3. Once every pin on the net is placed, both generators accept the target.
+  int x = 1000;
+  for (odb::dbITerm* iterm : db_net->getITerms()) {
+    odb::dbInst* inst = iterm->getInst();
+    inst->setLocation(x, 1000);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    x += 200000;
+  }
+  EXPECT_TRUE(legacy_generator.isApplicable(target));
+  EXPECT_TRUE(pe_generator.isApplicable(target));
+}
+
 TEST_F(TestResizerMt, BottleneckAnalysisWeighsTheViolatingCone)
 {
   resizer_.runRepairSetupPreamble();
