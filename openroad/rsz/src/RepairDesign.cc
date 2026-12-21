@@ -1320,12 +1320,70 @@ void RepairDesign::collectForwardDirtyDrivers(
     if (!bitwise_changed) {
       continue;
     }
-    // Forward pass findDelays() runs per level, so loads that are not drivers
-    // already updated single driver fanouts if annotated or past delayEqual.
-    const bool propagated
-        = !load_vertex->isDriver(network_)
-          && (delay_changed || annotations_to_clean_up.contains(load_vertex));
+    // Because forward findDelays() runs by level, loads that are neither
+    // drivers nor bidirectional already updated their single-driver fanouts
+    // when annotated or past delayEqual. That does not hold if an incoming
+    // wire edge is loop-disabled or skipped by DcalcPred.
+    const bool annotated = annotations_to_clean_up.contains(load_vertex);
+    const sta::Pin* load_pin = load_vertex->pin();
     const sta::Level load_level = load_vertex->level();
+    bool propagated = !load_vertex->isDriver(network_)
+                      && !network_->direction(load_pin)->isBidirect()
+                      && (delay_changed || annotated);
+    if (propagated) {
+      const sta::Net* load_net = network_->net(load_pin);
+      const bool load_pg
+          = load_net != nullptr
+            && (network_->isPower(load_net) || network_->isGround(load_net));
+      bool load_enabled = false;
+      if (!load_pg) {
+        for (const sta::Mode* mode : sta_->modes()) {
+          if (!mode->sdc()->isDisabledConstraint(load_pin)
+              && !sta_->isConstant(load_pin, mode)) {
+            load_enabled = true;
+            break;
+          }
+        }
+      }
+      propagated = load_enabled;
+    }
+    if (propagated) {
+      sta::VertexInEdgeIterator in_iter(load_vertex, graph_);
+      while (in_iter.hasNext()) {
+        const sta::Edge* in_edge = in_iter.next();
+        if (!in_edge->isWire()) {
+          continue;
+        }
+        const sta::Vertex* drvr_v = in_edge->from(graph_);
+        if (in_edge->isDisabledLoop() || drvr_v->level() >= load_level) {
+          propagated = false;
+          break;
+        }
+        if (!annotated) {
+          const sta::Pin* drvr_pin = drvr_v->pin();
+          const sta::Net* drvr_net = network_->net(drvr_pin);
+          const bool drvr_pg = drvr_net != nullptr
+                               && (network_->isPower(drvr_net)
+                                   || network_->isGround(drvr_net));
+          bool wire_enabled = false;
+          if (!drvr_pg) {
+            for (const sta::Mode* mode : sta_->modes()) {
+              const sta::Sdc* sdc = mode->sdc();
+              if (!sdc->isDisabledConstraint(drvr_pin)
+                  && !sta_->isConstant(drvr_pin, mode)
+                  && !sdc->isDisabledConstraint(in_edge)) {
+                wire_enabled = true;
+                break;
+              }
+            }
+          }
+          if (!wire_enabled) {
+            propagated = false;
+            break;
+          }
+        }
+      }
+    }
     sta::VertexOutEdgeIterator edge_iter(load_vertex, graph_);
     while (edge_iter.hasNext()) {
       const sta::Edge* edge = edge_iter.next();

@@ -51,6 +51,7 @@
 #include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Path.hh"
+#include "sta/PortDirection.hh"
 #include "sta/Scene.hh"
 #include "sta/Sdc.hh"
 #include "sta/SdcClass.hh"
@@ -3049,7 +3050,8 @@ TEST_F(TestResizer, CollectForwardDirtyDriversGuards)
   lat->findITerm("Q")->connect(out_l);
   auto md = buildTwoDriverNet(in, in, out_m, 1000, 1000, 10000, 0);
 
-  // Add a minimal bidir cell to cover isBidirectDriver() and driver-pin loads.
+  // This minimal cell tests isBidirectDriver() and bidirectional load pins.
+  // It also covers non-bidirectional driver pins used as internal loads.
   odb::dbLib* bidir_db_lib
       = odb::dbLib::create(db_.get(), "bidir_guard_lib", db_->getTech(), '/');
   odb::dbMaster* bidir_m = odb::dbMaster::create(bidir_db_lib, "BIDIR_GUARD");
@@ -3065,6 +3067,8 @@ TEST_F(TestResizer, CollectForwardDirtyDriversGuards)
   add_mterm("A", odb::dbIoType::INPUT);
   add_mterm("P", odb::dbIoType::INOUT);
   add_mterm("Z", odb::dbIoType::OUTPUT);
+  add_mterm("T", odb::dbIoType::OUTPUT);
+  add_mterm("Q", odb::dbIoType::OUTPUT);
   bidir_m->setFrozen();
   db_network_->readLefAfter(bidir_db_lib);
   const std::string lib_path = testing::TempDir() + "/bidir_guard.lib";
@@ -3089,18 +3093,36 @@ TEST_F(TestResizer, CollectForwardDirtyDriversGuards)
            "        rise_transition(scalar) { values(\"0.05\"); }\n"
            "        fall_transition(scalar) { values(\"0.05\"); } }\n"
            "    }\n"
+           "    pin(T) { direction : internal;\n"
+           "      timing() { related_pin : \"A\";\n"
+           "        cell_rise(scalar) { values(\"0.1\"); }\n"
+           "        cell_fall(scalar) { values(\"0.1\"); }\n"
+           "        rise_transition(scalar) { values(\"0.05\"); }\n"
+           "        fall_transition(scalar) { values(\"0.05\"); } }\n"
+           "    }\n"
+           "    pin(Q) { direction : output;\n"
+           "      timing() { related_pin : \"T\";\n"
+           "        cell_rise(scalar) { values(\"0.1\"); }\n"
+           "        cell_fall(scalar) { values(\"0.1\"); }\n"
+           "        rise_transition(scalar) { values(\"0.05\"); }\n"
+           "        fall_transition(scalar) { values(\"0.05\"); } }\n"
+           "    }\n"
            "  }\n"
            "}\n";
   }
   ASSERT_NE(sta_->readLiberty(lib_path, /*infer_latches=*/false), nullptr);
   auto* pad_net = make_port("pad_io", odb::dbIoType::OUTPUT);
   auto* pad_out = make_port("pad_out", odb::dbIoType::OUTPUT);
+  auto* tri_net = make_port("tri_io", odb::dbIoType::OUTPUT);
+  auto* tri_out = make_port("tri_out", odb::dbIoType::OUTPUT);
   odb::dbInst* pad = odb::dbInst::create(block_, bidir_m, "p1");
   pad->setLocation(1000, 10000);
   pad->setPlacementStatus(odb::dbPlacementStatus::PLACED);
   pad->findITerm("A")->connect(in);
   pad->findITerm("P")->connect(pad_net);
   pad->findITerm("Z")->connect(pad_out);
+  pad->findITerm("T")->connect(tri_net);
+  pad->findITerm("Q")->connect(tri_out);
 
   initRepairDesignBlock({"in"}, 0.05f);
   sta_->findDelays();
@@ -3115,12 +3137,26 @@ TEST_F(TestResizer, CollectForwardDirtyDriversGuards)
   auto* d2_z = g->pinDrvrVertex(db_network_->dbToSta(md.d2->findITerm("Z")));
   auto* p_a = g->pinLoadVertex(db_network_->dbToSta(pad->findITerm("A")));
   auto* p_p_drv = g->pinDrvrVertex(db_network_->dbToSta(pad->findITerm("P")));
+  auto* p_p_load = g->pinLoadVertex(db_network_->dbToSta(pad->findITerm("P")));
+  auto* p_z = g->pinDrvrVertex(db_network_->dbToSta(pad->findITerm("Z")));
+  auto* p_t = g->pinLoadVertex(db_network_->dbToSta(pad->findITerm("T")));
+  auto* p_q = g->pinDrvrVertex(db_network_->dbToSta(pad->findITerm("Q")));
   ASSERT_NE(l_d, nullptr);
   ASSERT_NE(l_q, nullptr);
   ASSERT_NE(p_a, nullptr);
   ASSERT_NE(p_p_drv, nullptr);
+  ASSERT_NE(p_p_load, nullptr);
+  ASSERT_NE(p_z, nullptr);
+  ASSERT_NE(p_t, nullptr);
+  ASSERT_NE(p_q, nullptr);
   ASSERT_GT(l_q->level(), l_d->level());
   ASSERT_TRUE(p_p_drv->isBidirectDriver());
+  ASSERT_FALSE(p_p_load->isDriver(db_network_));
+  ASSERT_TRUE(db_network_->direction(p_p_load->pin())->isBidirect());
+  ASSERT_GT(p_z->level(), p_p_load->level());
+  ASSERT_TRUE(p_t->isDriver(db_network_));
+  ASSERT_FALSE(db_network_->direction(p_t->pin())->isBidirect());
+  ASSERT_GT(p_q->level(), p_t->level());
 
   auto run = [&](sta::Vertex* lv,
                  const float prev_delta,
@@ -3168,6 +3204,50 @@ TEST_F(TestResizer, CollectForwardDirtyDriversGuards)
   b_z->setLevel(orig_lvl);
   // Bidirect driver fanout is marked dirty even when propagated.
   EXPECT_TRUE(run(p_a, 1.0e-10f, false, false).contains(p_p_drv));
+  // The bidirectional load pin is marked dirty even when
+  // level(Z) > level(P_load).
+  EXPECT_TRUE(run(p_p_load, 1.0e-10f, false, false).contains(p_z));
+  // The non-bidirectional driver pin used as an internal load is marked dirty
+  // even when level(Q) > level(T).
+  EXPECT_TRUE(run(p_t, 1.0e-10f, false, false).contains(p_q));
+
+  // A disabled upstream driver or load pin, or a disabled or loop-disabled
+  // wire edge, must mark fanout drivers dirty.
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Edge* b_in_edge = nullptr;
+  {
+    sta::VertexInEdgeIterator in_iter(b_a, g);
+    while (in_iter.hasNext()) {
+      sta::Edge* edge = in_iter.next();
+      if (edge->isWire()) {
+        b_in_edge = edge;
+        break;
+      }
+    }
+  }
+  ASSERT_NE(b_in_edge, nullptr);
+  sta::Pin* in_drvr_pin = b_in_edge->from(g)->pin();
+
+  sta_->disable(in_drvr_pin, sdc);
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).contains(b_z));
+  sta_->removeDisable(in_drvr_pin, sdc);
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).empty());
+
+  sta_->disable(b_in_edge, sdc);
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).contains(b_z));
+  sta_->removeDisable(b_in_edge, sdc);
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).empty());
+
+  b_in_edge->setIsDisabledLoop(true);
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).contains(b_z));
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, true).contains(b_z));
+  b_in_edge->setIsDisabledLoop(false);
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).empty());
+
+  sta_->disable(b_a->pin(), sdc);
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).contains(b_z));
+  sta_->removeDisable(b_a->pin(), sdc);
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).empty());
 }
 
 }  // namespace rsz
