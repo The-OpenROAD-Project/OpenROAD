@@ -392,11 +392,6 @@ tcl_encode(
     namespace = "web",
 )
 
-filegroup(
-    name = "js_files",
-    srcs = glob(["src/*.js"]),
-)
-
 tcl_wrap_cc(
     name = "swig",
     srcs = [

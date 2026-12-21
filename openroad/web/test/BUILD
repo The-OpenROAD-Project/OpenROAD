@@ -72,13 +72,13 @@ py_test(
 py_test(
     name = "bundle_test",
     srcs = ["bundle_test.py"],
-    # The entries are read from the source tree.
     data = [
+        # The entries, from tsc's out/ as esbuild bundles them.
+        "//openroad/web:app_ts",
         "//openroad/web:bundle/THIRD_PARTY_LICENSES.txt",
         "//openroad/web:bundle/app.min.js",
         "//openroad/web:bundle/index.html",
         "//openroad/web:bundle/report.min.js",
-        "//openroad/web:js_files",
     ],
 )
 
