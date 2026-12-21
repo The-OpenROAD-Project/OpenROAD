@@ -6,10 +6,12 @@
 #include <optional>
 
 #include "BufferToInvertersCandidate.hh"
+#include "CloneCandidate.hh"
 #include "OptimizerTypes.hh"
 #include "TestResizerMtFixture.hh"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/geom.h"
 #include "sta/Liberty.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
@@ -75,6 +77,34 @@ TEST_F(TestMoveActivity, BufferToInvertersCarriesBufferOutputActivity)
   EXPECT_EQ(activity->origin(), sta::PwrActivityOrigin::saif);
   EXPECT_FLOAT_EQ(activity->density(), 1.5e8f);
   EXPECT_FLOAT_EQ(activity->duty(), 0.25f);
+}
+
+TEST_F(TestMoveActivity, CloneCopiesDriverActivity)
+{
+  const Target target = makeTarget("out0", "target", "Z");
+  sta::Pin* drvr_pin = db_network_->findPin("target/Z");
+  sta_->setUserActivity(
+      drvr_pin, sta::PwrActivity(2.0e8f, 0.40f, sta::PwrActivityOrigin::saif));
+
+  sta::LibertyCell* buf_cell = sta_->network()->findLibertyCell("BUF_X1");
+  CloneCandidate candidate(
+      resizer_,
+      target,
+      drvr_pin,
+      db_network_->dbToSta(block_->findInst("target")),
+      db_network_->topInstance(),
+      buf_cell,
+      buf_cell,
+      odb::Point(7000, 1000),
+      {db_network_->findPin("load1/A"), db_network_->findPin("load2/A")});
+  ASSERT_TRUE(candidate.apply().accepted);
+
+  // The clone computes the same signal as the original driver.
+  const std::optional<sta::PwrActivity> activity = driverActivity("load1/A");
+  ASSERT_TRUE(activity.has_value());
+  EXPECT_EQ(activity->origin(), sta::PwrActivityOrigin::saif);
+  EXPECT_FLOAT_EQ(activity->density(), 2.0e8f);
+  EXPECT_FLOAT_EQ(activity->duty(), 0.40f);
 }
 
 }  // namespace rsz
