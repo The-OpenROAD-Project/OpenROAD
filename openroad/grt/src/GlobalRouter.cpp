@@ -1591,10 +1591,14 @@ void GlobalRouter::updateDirtyNets(std::vector<Net*>& dirty_nets)
     destroyNetWire(net);
     std::string pins_not_covered;
     const bool unrouted = partial_unrouted_nets_.erase(db_net) > 0;
+    const bool restore_requested
+        = net->restoreRouteFromGuides() && !net->isResAware();
+    const bool restored = restore_requested && loadRoutingFromDBGuides(db_net);
+    net->setRestoreRouteFromGuides(false);
     // compare new positions with last positions & add on vector
     if (net->isResAware()
-        || (!loadRoutingFromDBGuides(db_net)
-            && (unrouted
+        || (!restored
+            && (restore_requested || unrouted
                 || (pinPositionsChanged(net)
                     && (!net->isMergedNet()
                         || !netIsCovered(db_net, pins_not_covered)))))) {
@@ -8466,10 +8470,22 @@ void GRouteDbCbk::inDbInstSwapMasterBefore(odb::dbInst* inst,
 
 void GRouteDbCbk::inDbInstSwapMasterAfter(odb::dbInst* inst)
 {
-  const bool skip = (skip_swap_dirty_inst_ == inst);
+  const bool same_geom = (skip_swap_dirty_inst_ == inst);
   skip_swap_dirty_inst_ = nullptr;
-  if (!skip) {
-    instItermsDirty(inst);
+  for (odb::dbITerm* iterm : inst->getITerms()) {
+    odb::dbNet* db_net = iterm->getNet();
+    if (db_net == nullptr || db_net->isSpecial()) {
+      continue;
+    }
+    // A net with detailed wires already connects to the physical pin shapes;
+    // a same-geometry swap (e.g. VT swap) preserves those wires. Nets without
+    // detailed wires still rely on global routes whose pin grid locations may
+    // depend on preferred access points that swapMaster() clears, so they must
+    // stay dirty to keep global routes and guides in sync.
+    if (same_geom && db_net->getWire() != nullptr) {
+      continue;
+    }
+    grouter_->addDirtyNet(db_net);
   }
 }
 

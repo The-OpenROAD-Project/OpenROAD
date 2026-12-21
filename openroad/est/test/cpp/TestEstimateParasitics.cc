@@ -795,10 +795,28 @@ TEST_F(TestEstimateParasitics, SpefReadClearsSourceAndInvalidNets)
   load_iterm->connect(net);
   ASSERT_TRUE(ep_.hasParasiticsInvalid());
 
-  ep_.spefRead();
+  // Also defer an ideal clock net via IncrementalParasiticsGuard so spefRead()
+  // must clear deferred_ideal_clock_nets_ as well.
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+  sta::Pin* clk_pin = findTopPin("clk");
+  sta::Net* clk_net = flatNet(clk_pin);
+  ASSERT_NE(clk_net, nullptr);
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    ep_.parasiticsInvalid(clk_net);
+    guard.update();
+    ASSERT_FALSE(ep_.hasValidWireParasitic(clk_pin, clk_net));
+    ep_.spefRead();
+    EXPECT_TRUE(ep_.hasValidWireParasitic(clk_pin, clk_net));
+  }
   EXPECT_EQ(ep_.getParasiticsSrc(), ParasiticsSrc::kNone);
   EXPECT_FALSE(ep_.hasParasiticsInvalid());
   EXPECT_EQ(ep_.pendingNetCount(), 0);
+  EXPECT_TRUE(ep_.hasValidWireParasitic(clk_pin, clk_net));
   EXPECT_STREQ(ep_.parasiticsSource(), "spef");
   EXPECT_NO_THROW({ IncrementalParasiticsGuard guard(&ep_); });
 }

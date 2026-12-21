@@ -500,6 +500,7 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/dpl",
         "//openroad/grt",
+        "//openroad/grt:groute",
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/sta:opensta_lib",
