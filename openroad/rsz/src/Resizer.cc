@@ -5824,8 +5824,10 @@ void Resizer::cloneClkInverter(sta::Instance* inv)
           kDefaultNetBaseName,
           odb::dbNameUniquifyType::ALWAYS_WITH_UNDERSCORE);
       journalMakeBuffer(clone);
-      odb::dbNet* clone_out_net_db
-          = db_network_->flatNet(network_->findPin(clone, out_port));
+      sta::Pin* clone_out_pin = network_->findPin(clone, out_port);
+      // Each clone drives the signal the inverter drove.
+      sta_->copyUserActivity(out_pin, clone_out_pin);
+      odb::dbNet* clone_out_net_db = db_network_->flatNet(clone_out_pin);
       clone_out_net_db->setSigType(in_net_db->getSigType());
     }
 
