@@ -4252,12 +4252,12 @@ TEST_F(SelectHandlerTest, InspectSerializesValueList)
 // A set lists only its non-empty selections.
 TEST_F(SelectHandlerTest, InspectSkipsEmptySelectionsInASet)
 {
-  fake_current_.properties = {
-      {"Objects",
-       web::SelectionSet{web::Selected(), makeFakeSelected(&fake_previous_)}}};
+  const web::SelectionSet selections
+      = {web::Selected(), makeFakeSelected(&fake_previous_)};
+  fake_current_.properties = {{.name = "Objects", .value = selections}};
 
   {
-    std::lock_guard<std::mutex> lock(state_.selectables_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selectables_mutex);
     state_.selectables = {makeFakeSelected(&fake_current_)};
   }
 

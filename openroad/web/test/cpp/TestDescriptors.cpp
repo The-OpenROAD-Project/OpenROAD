@@ -88,18 +88,26 @@ class DescriptorsTest : public tst::Nangate45Fixture
     tst::InstOptions opts;
     opts.location = odb::Point(1000, 1000);
     opts.status = odb::dbPlacementStatus::PLACED;
-    opts.iterms = {{.net_name = "n0", .term_name = "A"},
-                   {.net_name = "n1", .term_name = "Z"}};
+    opts.iterms = {
+        {.net_name = "n0", .term_name = "A"},
+        {.net_name = "n1", .term_name = "Z"},
+    };
     makeInst(block_, buf, "b0", opts);
-    opts.iterms = {{.net_name = "n1", .term_name = "A"},
-                   {.net_name = "n2", .term_name = "Z"}};
+    opts.iterms = {
+        {.net_name = "n1", .term_name = "A"},
+        {.net_name = "n2", .term_name = "Z"},
+    };
     makeInst(block_, buf, "b1", opts);
-    opts.iterms = {{.net_name = "ck_in", .term_name = "A"},
-                   {.net_name = "clk", .term_name = "Z"}};
+    opts.iterms = {
+        {.net_name = "ck_in", .term_name = "A"},
+        {.net_name = "clk", .term_name = "Z"},
+    };
     makeInst(block_, buf, "ck", opts);
-    opts.iterms = {{.net_name = "clk", .term_name = "CK"},
-                   {.net_name = "n2", .term_name = "D"},
-                   {.net_name = "q", .term_name = "Q"}};
+    opts.iterms = {
+        {.net_name = "clk", .term_name = "CK"},
+        {.net_name = "n2", .term_name = "D"},
+        {.net_name = "q", .term_name = "Q"},
+    };
     makeInst(block_, dff, "ff", opts);
 
     sta_->postReadDef(block_);
