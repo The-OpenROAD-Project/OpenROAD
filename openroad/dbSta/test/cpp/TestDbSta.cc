@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstdio>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -959,6 +960,125 @@ endmodule
   odb::dbBTerm::destroy(bterm);
   EXPECT_FALSE(sta_->userActivity(pin).has_value());
   EXPECT_EQ(sta_->levelizedDrvrVertices().size(), drvr_count - 1);
+}
+
+TEST_F(TestDbSta, ActivityJournalRestoresChangedAndDeletedPins)
+{
+  const std::string verilog_path = testing::TempDir() + "/activity_journal.v";
+  {
+    std::ofstream v(verilog_path);
+    v << R"(
+module top (
+  input a,
+  input b,
+  output y,
+  output z
+);
+  BUF_X1 u0 (.A(a), .Z(y));
+  BUF_X1 u1 (.A(b), .Z(z));
+endmodule
+)";
+  }
+
+  block_ = tst::readVerilogAndLink(
+      verilog_path, "top", false, db_.get(), sta_.get(), &logger_, lib_);
+  ASSERT_NE(block_, nullptr);
+  auto pin = [this](const char* name) -> Pin* {
+    odb::dbITerm* iterm = block_->findITerm(name);
+    return iterm ? db_network_->dbToSta(iterm) : nullptr;
+  };
+  const PwrActivity saif(1.0e8f, 0.75f, PwrActivityOrigin::saif);
+  const PwrActivity user(2.0e8f, 0.25f, PwrActivityOrigin::user);
+  const PwrActivity changed(3.0e8f, 0.50f, PwrActivityOrigin::user);
+  sta_->setUserActivity(pin("u0/Z"), saif);
+  sta_->setUserActivity(pin("u1/Z"), user);
+
+  // Change u1/Z in the outer journal, delete u0 in a nested journal that
+  // commits into the outer one, then undo the outer journal.
+  odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
+  sta_->setUserActivity(pin("u1/Z"), changed);
+  odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
+  odb::dbInst* u0 = block_->findInst("u0");
+  ASSERT_NE(u0, nullptr);
+  for (odb::dbITerm* iterm : u0->getITerms()) {
+    iterm->disconnect();
+  }
+  odb::dbInst::destroy(u0);
+  odb::dbDatabase::commitEco(block_);
+  sta_->commitActivityJournal();
+  odb::dbDatabase::undoEco(block_);
+  sta_->restoreActivityJournal();
+
+  // undoEco recreates u0 with new pins; the journal puts its activity back.
+  ASSERT_NE(pin("u0/Z"), nullptr);
+  const std::optional<PwrActivity> u0_act = sta_->userActivity(pin("u0/Z"));
+  ASSERT_TRUE(u0_act.has_value());
+  EXPECT_EQ(u0_act->origin(), PwrActivityOrigin::saif);
+  EXPECT_FLOAT_EQ(u0_act->density(), 1.0e8f);
+  EXPECT_FLOAT_EQ(u0_act->duty(), 0.75f);
+  const std::optional<PwrActivity> u1_act = sta_->userActivity(pin("u1/Z"));
+  ASSERT_TRUE(u1_act.has_value());
+  EXPECT_EQ(u1_act->origin(), PwrActivityOrigin::user);
+  EXPECT_FLOAT_EQ(u1_act->density(), 2.0e8f);
+  EXPECT_FLOAT_EQ(u1_act->duty(), 0.25f);
+
+  // Activity set on an unannotated pin inside the journal is removed on undo.
+  odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
+  sta_->setUserActivity(pin("u1/A"), changed);
+  odb::dbDatabase::undoEco(block_);
+  sta_->restoreActivityJournal();
+  EXPECT_FALSE(sta_->userActivity(pin("u1/A")).has_value());
+}
+
+TEST_F(TestDbSta, ActivityJournalRestoresHierarchicalLeafPins)
+{
+  const std::string verilog_path
+      = testing::TempDir() + "/activity_journal_hier.v";
+  {
+    std::ofstream v(verilog_path);
+    v << R"(
+module child (
+  input a,
+  output y
+);
+  BUF_X1 u0 (.A(a), .Z(y));
+endmodule
+
+module top (
+  input a,
+  output y
+);
+  child c0 (.a(a), .y(y));
+endmodule
+)";
+  }
+
+  block_ = tst::readVerilogAndLink(
+      verilog_path, "top", true, db_.get(), sta_.get(), &logger_, lib_);
+  ASSERT_NE(block_, nullptr);
+  odb::dbModInst* c0 = block_->getTopModule()->findModInst("c0");
+  ASSERT_NE(c0, nullptr);
+  Pin* leaf_out = db_network_->dbToSta(block_->findITerm("c0/u0/Z"));
+  ASSERT_NE(leaf_out, nullptr);
+  sta_->setUserActivity(leaf_out,
+                        PwrActivity(1.0e8f, 0.75f, PwrActivityOrigin::saif));
+
+  // Destroying a hierarchical instance deletes the OpenSTA pins of its leaf
+  // instances; undoing it must bring their activity back.
+  odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
+  odb::dbModInst::destroy(c0);
+  odb::dbDatabase::undoEco(block_);
+  sta_->restoreActivityJournal();
+
+  const std::optional<PwrActivity> act
+      = sta_->userActivity(db_network_->dbToSta(block_->findITerm("c0/u0/Z")));
+  ASSERT_TRUE(act.has_value());
+  EXPECT_EQ(act->origin(), PwrActivityOrigin::saif);
+  EXPECT_FLOAT_EQ(act->duty(), 0.75f);
 }
 
 }  // namespace sta

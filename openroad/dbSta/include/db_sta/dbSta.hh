@@ -183,6 +183,17 @@ class dbSta : public Sta, public odb::dbDatabaseObserver
   // Set the activity annotated on pin.
   void setUserActivity(const Pin* pin, const PwrActivity& activity);
 
+  // Pin-level activity is not part of the odb ECO journal, and undoEco()
+  // recreates deleted instances with new pins. Mirror each beginEco(),
+  // commitEco() and undoEco() with these so explicit (non-simulation)
+  // activity changed or deleted inside the journal is put back on undo.
+  // Entries are keyed by instance and terminal name, so instances must not
+  // be renamed inside a journal.
+  void beginActivityJournal();
+  void commitActivityJournal();
+  // Call after odb::dbDatabase::undoEco().
+  void restoreActivityJournal();
+
   // Move the SDC constraints on a replaced iterm or instance to the one
   // that replaces it. Call before the replaced one is destroyed.
   using Sta::moveConstraints;
@@ -205,6 +216,8 @@ class dbSta : public Sta, public odb::dbDatabaseObserver
   void connectPin(Instance* inst, Port* port, Net* net) override;
   void connectPin(Instance* inst, LibertyPort* port, Net* net) override;
   void disconnectPin(Pin* pin) override;
+  void disconnectPinBefore(const Pin* pin) override;
+  void deletePinBefore(const Pin* pin) override;
   void connectModNetPinAfter(const Pin* pin);
   // Either the instance's cell or to_cell may lack a liberty cell.
   void replaceCellBefore(const Instance* inst,
@@ -274,6 +287,21 @@ class dbSta : public Sta, public odb::dbDatabaseObserver
   // User activity of pin unless it is a cached ActivitySim entry.
   std::optional<PwrActivity> explicitUserActivity(const Pin* pin);
 
+  struct ActivityJournalEntry
+  {
+    odb::dbBlock* block = nullptr;
+    // Empty for a block terminal.
+    std::string inst_name;
+    std::string term_name;
+    // Unset when the pin had no explicit activity.
+    std::optional<PwrActivity> activity;
+  };
+
+  // Record the explicit activity of pin before it changes. With
+  // annotated_only, a pin without explicit activity is not recorded, since a
+  // disconnected or deleted pin then needs no restore.
+  void journalUserActivity(const Pin* pin, bool annotated_only = false);
+
   void makeReport() override;
   void makeNetwork() override;
   void makeSdcNetwork() override;
@@ -297,6 +325,9 @@ class dbSta : public Sta, public odb::dbDatabaseObserver
 
   VertexSeq levelized_drvr_vertices_;
   bool drvr_vertices_level_valid_ = false;
+
+  // One level per open ECO journal.
+  std::vector<std::vector<ActivityJournalEntry>> activity_journal_;
 };
 
 }  // namespace sta
