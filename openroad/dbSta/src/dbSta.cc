@@ -1754,7 +1754,12 @@ void dbStaCbk::inDbBTermDestroy(odb::dbBTerm* bterm)
   if (decline3DicBoundaryEdit(bterm, "destruction")) {
     return;
   }
-  sta_->disconnectPin(network_->dbToSta(bterm));
+  Pin* pin = network_->dbToSta(bterm);
+  sta_->disconnectPin(pin);
+  sta_->deletePinBefore(pin);
+  // Sta::deletePinBefore calls Levelize::deleteVertexBefore directly, so
+  // invalidate the dbSta cache like inDbInstDestroy().
+  sta_->invalidateLevelizedDrvrVertices();
   // sta::NetworkEdit does not support port removal.
 }
 

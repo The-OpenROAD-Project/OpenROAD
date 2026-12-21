@@ -927,4 +927,38 @@ endmodule
 #endif
 }
 
+TEST_F(TestDbSta, BTermDestroyClearsUserActivity)
+{
+  const std::string verilog_path = testing::TempDir() + "/activity_bterm.v";
+  {
+    std::ofstream v(verilog_path);
+    v << R"(
+module top (
+  input a,
+  output y
+);
+  BUF_X1 u0 (.A(a), .Z(y));
+endmodule
+)";
+  }
+
+  block_ = tst::readVerilogAndLink(
+      verilog_path, "top", false, db_.get(), sta_.get(), &logger_, lib_);
+  ASSERT_NE(block_, nullptr);
+
+  // Destroying a dbBTerm deletes its OpenSTA pin, which drops its activity
+  // and its driver vertex from the cached driver list.
+  odb::dbBTerm* bterm = block_->findBTerm("a");
+  ASSERT_NE(bterm, nullptr);
+  Pin* pin = db_network_->dbToSta(bterm);
+  sta_->setUserActivity(pin,
+                        PwrActivity(2.0e8f, 0.50f, PwrActivityOrigin::saif));
+  ASSERT_TRUE(sta_->userActivity(pin).has_value());
+  sta_->ensureGraph();
+  const size_t drvr_count = sta_->levelizedDrvrVertices().size();
+  odb::dbBTerm::destroy(bterm);
+  EXPECT_FALSE(sta_->userActivity(pin).has_value());
+  EXPECT_EQ(sta_->levelizedDrvrVertices().size(), drvr_count - 1);
+}
+
 }  // namespace sta
