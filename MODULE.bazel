@@ -53,7 +53,7 @@ bazel_dep(name = "swig", version = "4.3.0.bcr.2")
 
 BOOST_VERSION = "1.89.0.bcr.2"
 
-BOOST_CONTEXT_VERSION = "1.89.0.bcr.3"
+BOOST_CONTEXT_VERSION = "1.90.0.bcr.2"
 
 # boost::icl's exclusive_less_than comparator violates strict weak ordering
 # (boostorg/icl#51); libc++'s std::map exposes it, leaving phantom intervals
@@ -148,21 +148,6 @@ single_version_override(
 )
 
 bazel_dep(name = "git", version = "2.54.0")
-
-# We enable the external_include_paths feature globally (see .bazelrc), which
-# demotes a repo's own -iquote entries to -isystem. git relies on -iquote
-# precedence for its quoted includes (builtin/get-tar-commit-id.c includes
-# git's own tar.h, which must shadow glibc's <tar.h>); the patch re-adds the
-# repo root as -iquote in GIT_COPTS so those includes keep precedence.
-single_version_override(
-    module_name = "git",
-    patch_strip = 1,
-    patches = [
-        "//bazel/git-patches:0001-iquote-own-headers-over-external_include_paths.patch",
-    ],
-    version = "2.54.0",
-)
-
 bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
 bazel_dep(name = "libdeflate", version = "1.26")
 bazel_dep(name = "openmp", version = "21.1.5.bcr.4")
@@ -223,14 +208,14 @@ git_override(
 ## without FHS paths (e.g. NixOS).
 ## Keep >= 0.8.14: earlier releases silently produce empty `bazel coverage`
 ## reports (hermeticbuild/hermetic-llvm#675), which --config=coverage needs.
-bazel_dep(name = "llvm", version = "0.8.24", dev_dependency = True)
+bazel_dep(name = "llvm", version = "0.8.28", dev_dependency = True)
 
 # --- Dev dependencies (not propagated to downstream consumers) ---
 
 bazel_dep(name = "aspect_rules_lint", version = "2.5.2", dev_dependency = True)
 bazel_dep(name = "bant", version = "0.3.5", dev_dependency = True)
 bazel_dep(name = "buildifier_prebuilt", version = "8.5.1.2", dev_dependency = True)
-bazel_dep(name = "rules_rust", version = "0.74.0", dev_dependency = True)
+bazel_dep(name = "rules_rust", version = "0.75.0", dev_dependency = True)
 bazel_dep(name = "sqlite3", version = "3.53.4", dev_dependency = True)
 
 # kepler-formal: the LEC engine the hierarchy conformance tests shell out to.
@@ -488,15 +473,15 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 
 # --- Mull mutation testing (opt-in, fetched lazily under --config=mull) ---
 #
-# Upstream LLVM 23.1.2 provides a plugin-capable clang plus LLVM/Clang headers
+# Upstream LLVM 23.1.8 provides a plugin-capable clang plus LLVM/Clang headers
 # and libclangTooling.a (hermetic-llvm's statically linked clang cannot dlopen
 # -fpass-plugin). Linking still uses @llvm//tools:ld.lld from hermetic-llvm.
 http_archive(
     name = "mull_llvm",
     build_file = "//bazel/mull:BUILD.llvm.bazel",
-    sha256 = "b5ed9675149cc837c282e9b6962c276c9fa62863d5b2f91537b60848552995b7",
-    strip_prefix = "LLVM-23.1.2-Linux-X64",
-    urls = ["https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.2/LLVM-23.1.2-Linux-X64.tar.xz"],
+    sha256 = "086f7f95f2273575072ad9adaabb5336eaa81ea3a9636543c08ef956de4e3d9e",
+    strip_prefix = "LLVM-23.1.8-Linux-X64",
+    urls = ["https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/LLVM-23.1.8-Linux-X64.tar.xz"],
 )
 
 http_archive(
