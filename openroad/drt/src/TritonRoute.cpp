@@ -1130,7 +1130,14 @@ void TritonRoute::pinAccess(const std::vector<odb::dbInst*>& target_insts)
     pa_->setDistributed(dist_ip_, dist_port_, shared_volume_, cloud_sz_);
     dist_pool_->join();
   }
-  pa_->main();
+  try {
+    pa_->main();
+  } catch (...) {
+    // A failed run leaves pin access partly built; incremental updates
+    // (e.g. global_route -end_incremental) must not see it.
+    pa_.reset();
+    throw;
+  }
   io::Writer writer(getDesign(), logger_);
   writer.updateDb(db_, router_cfg_.get(), true);
 }
