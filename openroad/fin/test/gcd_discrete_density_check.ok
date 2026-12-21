@@ -1,0 +1,31 @@
+[INFO ORD-0030] Using 1 thread(s).
+[INFO ODB-0227] LEF file: sky130hd/sky130hd.tlef, created 13 layers, 25 vias
+[INFO ODB-0227] LEF file: sky130hd/sky130_fd_sc_hd_merged.lef, created 437 library cells
+before_fill
+[INFO ODB-0127] Reading DEF file: gcd_prefill.def
+[INFO ODB-0128] Design: gcd
+[INFO ODB-0130]     Created 54 pins.
+[INFO ODB-0131]     Created 9109 components and 19386 component-terminals.
+[INFO ODB-0132]     Created 2 special nets and 18218 connections.
+[INFO ODB-0133]     Created 383 nets and 1168 connections.
+[INFO ODB-0134] Finished DEF file: gcd_prefill.def
+[WARNING FIN-0042] discrete_density_check: layer met1 has 75 of 324 windows intersecting LEF OBS with unknown internal metal density. OBS remain placement exclusions and are not measured metal. Reported densities and LP targets use known geometry only and are lower bounds; density limits cannot be verified for affected windows.
+[INFO FIN-0028] Discrete density: layer=met1, min=17.2800%, max=31.7258%, range=14.4458 pp, mean=19.7762%, windows=324, below_minimum=0, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met2, min=0.6154%, max=8.5876%, range=7.9722 pp, mean=1.7148%, windows=324, below_minimum=324, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met3, min=0.5631%, max=3.4789%, range=2.9158 pp, mean=0.8454%, windows=324, below_minimum=324, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met4, min=9.2826%, max=12.8000%, range=3.5174 pp, mean=11.8949%, windows=324, below_minimum=72, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met5, min=5.4112%, max=12.8000%, range=7.3888 pp, mean=11.3340%, windows=324, below_minimum=91, above_maximum=0.
+after_fill
+[INFO ODB-0127] Reading DEF file: gcd_lp_min_fill.defok
+[INFO ODB-0128] Design: gcd
+[INFO ODB-0130]     Created 54 pins.
+[INFO ODB-0131]     Created 9109 components and 19386 component-terminals.
+[INFO ODB-0132]     Created 2 special nets and 18218 connections.
+[INFO ODB-0133]     Created 383 nets and 1168 connections.
+[INFO ODB-0134] Finished DEF file: gcd_lp_min_fill.defok
+[WARNING FIN-0042] discrete_density_check: layer met1 has 75 of 324 windows intersecting LEF OBS with unknown internal metal density. OBS remain placement exclusions and are not measured metal. Reported densities and LP targets use known geometry only and are lower bounds; density limits cannot be verified for affected windows.
+[INFO FIN-0028] Discrete density: layer=met1, min=17.2800%, max=31.7258%, range=14.4458 pp, mean=19.7762%, windows=324, below_minimum=0, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met2, min=8.3300%, max=16.4283%, range=8.0983 pp, mean=12.2016%, windows=324, below_minimum=19, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met3, min=11.4169%, max=13.7531%, range=2.3363 pp, mean=12.5531%, windows=324, below_minimum=0, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met4, min=11.8893%, max=14.2546%, range=2.3653 pp, mean=12.9619%, windows=324, below_minimum=0, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met5, min=12.0026%, max=14.1200%, range=2.1174 pp, mean=12.9262%, windows=324, below_minimum=0, above_maximum=0.
