@@ -22,6 +22,7 @@
 #include "sta/GraphClass.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
+#include "sta/Mode.hh"
 #include "sta/Sta.hh"
 #include "utl/Logger.h"
 
@@ -166,6 +167,12 @@ class dbSta : public Sta, public odb::dbDatabaseObserver
   // edits that replace a pin with an equivalent one.
   void copyUserActivity(odb::dbITerm* from, odb::dbITerm* to);
 
+  // Move the SDC constraints on a replaced iterm or instance to the one
+  // that replaces it. Call before the replaced one is destroyed.
+  using Sta::moveConstraints;
+  void moveConstraints(odb::dbITerm* from, odb::dbITerm* to);
+  void moveConstraints(odb::dbInst* from, odb::dbInst* to);
+
   // From ord::OpenRoad::Observer
   void postReadLef(odb::dbTech* tech, odb::dbLib* library) override;
   void postReadDef(odb::dbBlock* block) override;
@@ -182,6 +189,11 @@ class dbSta : public Sta, public odb::dbDatabaseObserver
   void connectPin(Instance* inst, Port* port, Net* net) override;
   void connectPin(Instance* inst, LibertyPort* port, Net* net) override;
   void disconnectPin(Pin* pin) override;
+  void connectModNetPinAfter(const Pin* pin);
+  // Either the instance's cell or to_cell may lack a liberty cell.
+  void replaceCellBefore(const Instance* inst,
+                         const LibertyCell* to_cell) override;
+  void replaceCellAfter(const Instance* inst) override;
 
   void updateComponentsState() override;
   void registerStaState(dbStaState* state);

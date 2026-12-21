@@ -6,6 +6,13 @@
 import { dbuRectToBounds } from './coordinates.js';
 import { TILE_SIZE_CSS, TILE_SIZE_QUANTUM } from './tile-request.js';
 
+// `value` as text that is safe in markup, either as element content or inside
+// a quoted attribute value.
+export function escapeMarkup(value) {
+    return String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 // True when the app was bootstrapped from a saved/static report
 // (i.e. there is no live WebSocket backend).
 export function isStaticMode(app) {
@@ -386,7 +393,7 @@ export function attachGroupCollapse(header, arrow, children, collapsed) {
 // the smallest distance the database can express, so magnifying it further
 // shows nothing that was not already visible.  Returned as an integer because
 // the map rests on integer zoom levels (see buildMapOptions).
-// Must match kMaxTileZoom in request_handler.h: the server refuses a deeper
+// Must match kMaxTileZoom in tile_generator.h: the server refuses a deeper
 // tile, so asking for one would only trade blank tiles for error responses.
 export const MAX_TILE_ZOOM = 30;
 
@@ -632,6 +639,16 @@ export function computeScaleBar({ targetPx, pxPerDbu, dbuPerMicron, showDbu }) {
     return { barPx, label, segments };
 }
 
+// Quote text as one Tcl word that is read literally, with no substitution.
+export function tclQuote(text) {
+    return '"' + String(text).replace(/[\\[\]$"]/g, '\\$&') + '"';
+}
+
+// A server-side file dialog's title, naming the machine its files are on.
+export function titleOnHost(title, host) {
+    return host ? `${title} (on ${host})` : title;
+}
+
 // Run a Tcl script from a custom menu item / toolbar button: prefer the
 // console-aware app.runTclScript (echo + result in the console), falling back
 // to a bare tcl_eval request when it isn't wired (e.g. in unit tests).
@@ -700,7 +717,11 @@ export function textColumnWidths(table) {
     const headers = table.querySelectorAll('thead th');
     let fontPx = 12;
     try {
-        fontPx = parseFloat(getComputedStyle(table).fontSize) || 12;
+        // A detached table has no computed font size; use its own style,
+        // but only in px: parseFloat would read '1.2em' as 1.2 px.
+        const own = table.style.fontSize;
+        fontPx = parseFloat(getComputedStyle(table).fontSize)
+            || (own.endsWith('px') ? parseFloat(own) : 0) || 12;
     } catch (e) { /* no getComputedStyle: 12 px */ }
     const charPx = 0.6 * fontPx;
     const cellPx = (cell) => {

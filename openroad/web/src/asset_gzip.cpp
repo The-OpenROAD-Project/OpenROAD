@@ -12,6 +12,8 @@
 #include "zconf.h"
 #include "zlib.h"
 
+static_assert(ZLIB_VERNUM >= 0x1400, "zlib.h is not the bundled zlib");
+
 namespace web {
 
 std::string assetText(const EmbeddedAsset& asset)

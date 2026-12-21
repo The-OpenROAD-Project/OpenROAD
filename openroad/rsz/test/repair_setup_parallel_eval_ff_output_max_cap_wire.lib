@@ -1,0 +1,176 @@
+/* The MBFF library with larger D0 and D1 capacitances on MBFF_X1_L, so its
+   VT swap loads the drivers of its inputs more, and a 10 fF limit on its Q0.
+   Times in ns. */
+library (mbff) {
+  delay_model : table_lookup;
+  time_unit : "1ns";
+  capacitive_load_unit (1,pf);
+  voltage_unit : "1V";
+  current_unit : "1mA";
+  input_threshold_pct_rise : 50;
+  output_threshold_pct_rise : 50;
+  slew_lower_threshold_pct_rise : 20;
+  slew_upper_threshold_pct_rise : 80;
+  input_threshold_pct_fall : 50;
+  output_threshold_pct_fall : 50;
+  slew_lower_threshold_pct_fall : 20;
+  slew_upper_threshold_pct_fall : 80;
+  cell (MBFF_X1) {
+    area : 4.5;
+    cell_leakage_power : 1;
+    ff (IQ0, IQN0) { clocked_on : "CK"; next_state : "D0"; }
+    ff (IQ1, IQN1) { clocked_on : "CK"; next_state : "D1"; }
+    pin (CK) { direction : input; clock : true; capacitance : 0.001; }
+    pin (D0) {
+      direction : input;
+      capacitance : 0.001;
+      timing () {
+        related_pin : "CK"; timing_type : setup_rising;
+        rise_constraint (scalar) { values ("0.05"); }
+        fall_constraint (scalar) { values ("0.05"); }
+      }
+      timing () {
+        related_pin : "CK"; timing_type : hold_rising;
+        rise_constraint (scalar) { values ("0.01"); }
+        fall_constraint (scalar) { values ("0.01"); }
+      }
+    }
+    pin (D1) {
+      direction : input;
+      capacitance : 0.001;
+      timing () {
+        related_pin : "CK"; timing_type : setup_rising;
+        rise_constraint (scalar) { values ("0.02"); }
+        fall_constraint (scalar) { values ("0.02"); }
+      }
+      timing () {
+        related_pin : "CK"; timing_type : hold_rising;
+        rise_constraint (scalar) { values ("0.01"); }
+        fall_constraint (scalar) { values ("0.01"); }
+      }
+    }
+    pin (Q0) {
+      direction : output; function : "IQ0";
+      max_capacitance : 0.1;
+      timing () {
+        related_pin : "CK"; timing_type : rising_edge;
+        cell_rise (scalar) { values ("0.07"); }
+        cell_fall (scalar) { values ("0.07"); }
+        rise_transition (scalar) { values ("0.01"); }
+        fall_transition (scalar) { values ("0.01"); }
+      }
+    }
+    pin (QN0) {
+      direction : output; function : "IQN0";
+      max_capacitance : 0.1;
+      timing () {
+        related_pin : "CK"; timing_type : rising_edge;
+        cell_rise (scalar) { values ("0.07"); }
+        cell_fall (scalar) { values ("0.07"); }
+        rise_transition (scalar) { values ("0.01"); }
+        fall_transition (scalar) { values ("0.01"); }
+      }
+    }
+    pin (Q1) {
+      direction : output; function : "IQ1";
+      max_capacitance : 0.1;
+      timing () {
+        related_pin : "CK"; timing_type : rising_edge;
+        cell_rise (scalar) { values ("0.02"); }
+        cell_fall (scalar) { values ("0.02"); }
+        rise_transition (scalar) { values ("0.01"); }
+        fall_transition (scalar) { values ("0.01"); }
+      }
+    }
+    pin (QN1) {
+      direction : output; function : "IQN1";
+      max_capacitance : 0.1;
+      timing () {
+        related_pin : "CK"; timing_type : rising_edge;
+        cell_rise (scalar) { values ("0.02"); }
+        cell_fall (scalar) { values ("0.02"); }
+        rise_transition (scalar) { values ("0.01"); }
+        fall_transition (scalar) { values ("0.01"); }
+      }
+    }
+  }
+  cell (MBFF_X1_L) {
+    area : 4.5;
+    cell_leakage_power : 2;
+    ff (IQ0, IQN0) { clocked_on : "CK"; next_state : "D0"; }
+    ff (IQ1, IQN1) { clocked_on : "CK"; next_state : "D1"; }
+    pin (CK) { direction : input; clock : true; capacitance : 0.001; }
+    pin (D0) {
+      direction : input;
+      capacitance : 0.004;
+      timing () {
+        related_pin : "CK"; timing_type : setup_rising;
+        rise_constraint (scalar) { values ("0.03"); }
+        fall_constraint (scalar) { values ("0.03"); }
+      }
+      timing () {
+        related_pin : "CK"; timing_type : hold_rising;
+        rise_constraint (scalar) { values ("0.01"); }
+        fall_constraint (scalar) { values ("0.01"); }
+      }
+    }
+    pin (D1) {
+      direction : input;
+      capacitance : 0.006;
+      timing () {
+        related_pin : "CK"; timing_type : setup_rising;
+        rise_constraint (scalar) { values ("0.055"); }
+        fall_constraint (scalar) { values ("0.055"); }
+      }
+      timing () {
+        related_pin : "CK"; timing_type : hold_rising;
+        rise_constraint (scalar) { values ("0.05"); }
+        fall_constraint (scalar) { values ("0.05"); }
+      }
+    }
+    pin (Q0) {
+      direction : output; function : "IQ0";
+      max_capacitance : 0.010;
+      timing () {
+        related_pin : "CK"; timing_type : rising_edge;
+        cell_rise (scalar) { values ("0.05"); }
+        cell_fall (scalar) { values ("0.05"); }
+        rise_transition (scalar) { values ("0.01"); }
+        fall_transition (scalar) { values ("0.01"); }
+      }
+    }
+    pin (QN0) {
+      direction : output; function : "IQN0";
+      max_capacitance : 0.1;
+      timing () {
+        related_pin : "CK"; timing_type : rising_edge;
+        cell_rise (scalar) { values ("0.08"); }
+        cell_fall (scalar) { values ("0.08"); }
+        rise_transition (scalar) { values ("0.01"); }
+        fall_transition (scalar) { values ("0.01"); }
+      }
+    }
+    pin (Q1) {
+      direction : output; function : "IQ1";
+      max_capacitance : 0.1;
+      timing () {
+        related_pin : "CK"; timing_type : rising_edge;
+        cell_rise (scalar) { values ("0.06"); }
+        cell_fall (scalar) { values ("0.06"); }
+        rise_transition (scalar) { values ("0.01"); }
+        fall_transition (scalar) { values ("0.01"); }
+      }
+    }
+    pin (QN1) {
+      direction : output; function : "IQN1";
+      max_capacitance : 0.1;
+      timing () {
+        related_pin : "CK"; timing_type : rising_edge;
+        cell_rise (scalar) { values ("0.06"); }
+        cell_fall (scalar) { values ("0.06"); }
+        rise_transition (scalar) { values ("0.01"); }
+        fall_transition (scalar) { values ("0.01"); }
+      }
+    }
+  }
+}

@@ -127,16 +127,7 @@ write_db $cts_db
 
 set_propagated_clock [all_clocks]
 
-# Global routing is fast enough for the flow regressions.
-# It is NOT FAST ENOUGH FOR PRODUCTION USE.
-set repair_timing_use_grt_parasitics 0
-if { $repair_timing_use_grt_parasitics } {
-  # Global route for parasitics - no guide file requied
-  global_route -congestion_iterations 100
-  estimate_parasitics -global_routing
-} else {
-  estimate_parasitics -placement
-}
+estimate_parasitics -placement
 
 repair_timing -skip_gate_cloning
 
@@ -173,8 +164,23 @@ write_verilog $verilog_file
 pin_access
 
 set route_guide [make_result_file ${design}_${platform}.route_guide]
-global_route -guide_file $route_guide \
-  -congestion_iterations 100 -verbose
+global_route -congestion_iterations 100 -verbose
+
+################################################################
+# Repair design and timing on global routing parasitics
+
+estimate_parasitics -global_routing
+repair_design -slew_margin $slew_margin -cap_margin $cap_margin
+global_route -start_incremental
+detailed_placement
+global_route -end_incremental -congestion_iterations 100
+
+estimate_parasitics -global_routing
+repair_timing -skip_gate_cloning
+global_route -start_incremental
+detailed_placement
+global_route -end_incremental -congestion_iterations 100 \
+  -guide_file $route_guide
 
 set verilog_file [make_result_file ${design}_${platform}.v]
 write_verilog -remove_cells $filler_cells $verilog_file
@@ -213,19 +219,17 @@ write_def $routed_def
 ################################################################
 # Repair antennas post-DRT
 
-set repair_antennas_iters 0
+# A diode protects a gate only if it connects at or below the violating layer,
+# so it has to be close to the gate. All other cells are fixed here, and the
+# placement padding would block the gaps next to them.
+set_placement_padding -global -left 0 -right 0
+
 utl::set_metrics_stage "drt__repair_antennas__pre_repair__{}"
-while { [check_antennas] && $repair_antennas_iters < 5 } {
-  utl::set_metrics_stage "drt__repair_antennas__iter_${repair_antennas_iters}__{}"
-
-  repair_antennas
-
-  detailed_route -output_drc [make_result_file "${design}_${platform}_ant_fix_drc.rpt"] \
-    -output_maze [make_result_file "${design}_${platform}_ant_fix_maze.log"] \
-    -no_pin_access \
-    -verbose 0
-
-  incr repair_antennas_iters
+if { [check_antennas] } {
+  utl::set_metrics_stage "drt__repair_antennas__{}"
+  # repair_antennas reruns detailed_route, with the options of the last
+  # detailed_route call, after each iteration that inserts diodes.
+  repair_antennas -iterations 5
 }
 
 utl::set_metrics_stage "drt__{}"

@@ -2,6 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <cstddef>
 #include <map>
 #include <set>
 #include <string>
@@ -355,6 +356,18 @@ TEST_F(MinimizeDisplacement, MirroredPairsOnOppositeEdgesDoNotOverlap)
     EXPECT_TRUE(taken.insert({box.xCenter(), box.yCenter()}).second)
         << bterm->getName();
   }
+}
+
+TEST_F(MinimizeDisplacement, SkipsLayerWithNoValidSlots)
+{
+  odb::dbTechLayer* metal5 = db_->getTech()->findLayer("metal5");
+  odb::dbTrackGrid::destroy(block_->findTrackGrid(metal5));
+  const odb::Rect die = block_->getDieArea();
+  odb::dbTrackGrid::create(block_, metal5)
+      ->addGridPatternY(die.yMin(), 1, die.dy() * 2);
+  addLayers();
+  pin_placer_.addHorLayer(metal5);
+  EXPECT_NO_THROW(pin_placer_.runHungarianMatching());
 }
 
 }  // namespace

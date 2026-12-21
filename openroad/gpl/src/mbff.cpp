@@ -3,6 +3,7 @@
 
 #include "mbff.h"
 
+#include <Kokkos_Core.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -20,6 +21,7 @@
 #include "absl/container/inlined_vector.h"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "kokkosRuntime.h"
 #include "lemon/core.h"
 #include "lemon/list_graph.h"
 #include "lemon/network_simplex.h"
@@ -28,7 +30,6 @@
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
-#include "omp.h"
 #include "ortools/linear_solver/linear_solver.h"
 #include "ortools/sat/cp_model.h"
 #include "ortools/util/sorted_interval_list.h"
@@ -45,6 +46,7 @@
 #include "sta/LeakagePower.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
+#include "sta/Mode.hh"
 #include "sta/Path.hh"
 #include "sta/PathEnd.hh"
 #include "sta/PathExpanded.hh"
@@ -438,8 +440,9 @@ void MBFF::ModifyPinConnections(const std::vector<Flop>& flops,
     }
 
     // Classify each original iterm and record its tray-port mapping
-    // *before* disconnecting, then disconnect/reconnect and store the
-    // original pin name as a property on the tray instance.
+    // *before* disconnecting, then reconnect, move the constraints,
+    // disconnect and store the original pin name as a property on the
+    // tray instance.
     const std::string orig_inst_name(insts_[flops[i].idx]->getName());
     for (dbITerm* iterm : insts_[flops[i].idx]->getITerms()) {
       // Classify while the iterm is still connected.
@@ -457,8 +460,6 @@ void MBFF::ModifyPinConnections(const std::vector<Flop>& flops,
         reconnectIterm(tray_iterm, net, mod_net);
       };
       if (net || mod_net) {
-        iterm->disconnect();
-
         if (is_d) {
           reconnect(tray_inst[tray_idx]->findITerm(d_pin->name().c_str()));
         }
@@ -513,8 +514,10 @@ void MBFF::ModifyPinConnections(const std::vector<Flop>& flops,
         }
       }
       if (tray_iterm) {
-        // Keep the activity annotation of the flop pin on the tray pin.
+        // Keep the activity annotation and SDC constraints of the flop
+        // pin on the tray pin.
         sta_->copyUserActivity(iterm, tray_iterm);
+        sta_->moveConstraints(iterm, tray_iterm);
 
         const std::string val = orig_inst_name + "/" + orig_port_name;
         odb::dbStringProperty* prop
@@ -538,8 +541,22 @@ void MBFF::ModifyPinConnections(const std::vector<Flop>& flops,
           }
         }
       }
+
+      // Disconnect the flop pin after the move, so the disables on its wire
+      // edges move to the tray pin on the same net.
+      if (net || mod_net) {
+        iterm->disconnect();
+      }
     }
   }
+
+  std::vector<dbInst*> clustered_flops;
+  for (int i = 0; i < num_flops; i++) {
+    if (new_mapping[i].first != std::numeric_limits<int>::max()) {
+      clustered_flops.push_back(insts_[flops[i].idx]);
+    }
+  }
+  WarnDroppedConstraints(clustered_flops);
 
   // all FFs in flops have the same block clock
   std::vector<bool> isConnected(tray_inst.size());
@@ -555,6 +572,75 @@ void MBFF::ModifyPinConnections(const std::vector<Flop>& flops,
         isConnected[new_mapping[i].first] = true;
       }
       dbInst::destroy(insts_[flops[i].idx]);
+    }
+  }
+}
+
+void MBFF::WarnDroppedConstraints(const std::vector<dbInst*>& flops)
+{
+  if (flops.empty()) {
+    return;
+  }
+  // Each mode has its own SDC plus one per analysis corner.
+  std::vector<const sta::Sdc*> sdcs;
+  for (const sta::Mode* mode : sta_->modes()) {
+    sdcs.push_back(mode->sdc());
+#ifdef STA_OPENROAD_FORK
+    // Analysis corner overlay Sdcs exist only in the OpenROAD fork.
+    for (const auto& [corner, corner_sdc] : mode->cornerSdcs()) {
+      sdcs.push_back(corner_sdc);
+    }
+#endif
+  }
+  // Sdc::isConstrained only sees the first point of an exception, so
+  // collect the pins and instances named anywhere in an exception.
+  std::set<const sta::Pin*> exception_pins;
+  std::set<const sta::Instance*> exception_insts;
+  for (const sta::Sdc* sdc : sdcs) {
+    for (const sta::ExceptionPath* exception : sdc->exceptions()) {
+      sta::ExceptionPtIterator pt_iter(exception);
+      while (pt_iter.hasNext()) {
+        sta::ExceptionPt* pt = pt_iter.next();
+        if (pt->pins()) {
+          exception_pins.insert(pt->pins()->begin(), pt->pins()->end());
+        }
+        if (pt->instances()) {
+          exception_insts.insert(pt->instances()->begin(),
+                                 pt->instances()->end());
+        }
+      }
+    }
+  }
+  const auto is_constrained = [&](const auto* obj, const auto& exception_objs) {
+    if (exception_objs.contains(obj)) {
+      return true;
+    }
+    return std::ranges::any_of(
+        sdcs, [obj](const sta::Sdc* sdc) { return sdc->isConstrained(obj); });
+  };
+
+  for (dbInst* flop : flops) {
+    std::string dropped;
+    const auto add = [&dropped](const std::string& name) {
+      dropped += dropped.empty() ? name : ", " + name;
+    };
+    if (is_constrained(network_->dbToSta(flop), exception_insts)) {
+      add("instance");
+    }
+    for (dbITerm* iterm : flop->getITerms()) {
+      if (iterm->getSigType().isSupply()) {
+        continue;
+      }
+      if (is_constrained(network_->dbToSta(iterm), exception_pins)) {
+        add(iterm->getMTerm()->getName());
+      }
+    }
+    if (!dropped.empty()) {
+      log_->warn(GPL,
+                 336,
+                 "SDC constraints on {} of flop {} are dropped by clustering.",
+                 dropped,
+                 flop->getName());
     }
   }
 }
@@ -647,7 +733,8 @@ double MBFF::RunILP(const std::vector<Flop>& flops,
                     std::vector<std::pair<int, int>>& final_flop_to_slot,
                     const float alpha,
                     const float beta,
-                    const Mask& array_mask)
+                    const Mask& array_mask,
+                    std::map<int, int>& tray_sizes_used)
 {
   namespace sat = operations_research::sat;
   using operations_research::Domain;
@@ -844,8 +931,9 @@ double MBFF::RunILP(const std::vector<Flop>& flops,
       slots_used += mapped[index][tray_idx];
     }
 
-    // check that tray_used <= slots_used
-    cp_model.AddLessOrEqual(tray_used[i], slots_used);
+    // Require an active tray to use all of its slots.
+    const int num_slots = trays[i].slots.size();
+    cp_model.AddEquality(slots_used, num_slots * tray_used[i]);
   }
 
   // calculate the cost of each tray
@@ -854,10 +942,11 @@ double MBFF::RunILP(const std::vector<Flop>& flops,
   for (int i = 0; i < num_trays; i++) {
     int bit_idx = 0;
     for (int j = 0; j < num_sizes_; j++) {
-      if (best_master_[array_mask][j] != nullptr) {
-        if (GetBitCnt(j) == trays[i].slots.size()) {
-          bit_idx = j;
-        }
+      // Use .at() rather than operator[] so concurrent OpenMP threads cannot
+      // insert into shared maps.
+      if (best_master_.at(array_mask)[j] != nullptr
+          && GetBitCnt(j) == trays[i].slots.size()) {
+        bit_idx = j;
       }
     }
     if (GetBitCnt(bit_idx) == 1) {
@@ -928,7 +1017,7 @@ double MBFF::RunILP(const std::vector<Flop>& flops,
     }
 
     for (const auto& sizes : trays_used) {
-      tray_sizes_used_[sizes.second]++;
+      tray_sizes_used[sizes.second]++;
     }
 
     return ret;
@@ -945,8 +1034,10 @@ void MBFF::GetSlots(const Point& tray,
   const int idx = GetBitIdx(bit_cnt);
   const Point center = GetTrayCenter(array_mask, idx);
   for (int i = 0; i < bit_cnt; i++) {
-    slots.push_back({tray.x + slot_to_tray_x_[array_mask][idx][i] - center.x,
-                     tray.y + slot_to_tray_y_[array_mask][idx][i] - center.y});
+    slots.push_back(Point{
+        .x = tray.x + slot_to_tray_x_.at(array_mask)[idx][i] - center.x,
+        .y = tray.y + slot_to_tray_y_.at(array_mask)[idx][i] - center.y,
+    });
   }
 }
 
@@ -1204,7 +1295,7 @@ void MBFF::RunMultistart(
   std::vector<std::pair<int, int>> ind;
 
   for (int i = 1; i < num_sizes_; i++) {
-    if (best_master_[array_mask][i] != nullptr) {
+    if (best_master_.at(array_mask)[i] != nullptr) {
       for (int j = 0; j < 5; j++) {
         ind.emplace_back(i, j);
       }
@@ -1213,7 +1304,7 @@ void MBFF::RunMultistart(
   }
 
   for (int i = 1; i < num_sizes_; i++) {
-    if (best_master_[array_mask][i] != nullptr) {
+    if (best_master_.at(array_mask)[i] != nullptr) {
       for (int j = 0; j < 5; j++) {
         const int bit_cnt = GetBitCnt(i);
         const int num_trays = (num_flops + (GetBitCnt(i) - 1)) / GetBitCnt(i);
@@ -1249,7 +1340,7 @@ void MBFF::RunMultistart(
   }
 
   for (int i = 1; i < num_sizes_; i++) {
-    if (best_master_[array_mask][i] != nullptr) {
+    if (best_master_.at(array_mask)[i] != nullptr) {
       int opt_idx = 0;
       float opt_val = -1;
       for (int j = 0; j < 5; j++) {
@@ -1591,18 +1682,19 @@ void MBFF::KMeansDecomp(const std::vector<Flop>& flops,
     }
   }
 
-#pragma omp parallel for
-  for (int k = 2; k <= max_k; k++) {
-    std::vector<std::vector<Flop>> k_clust;
-    KMeans(flops, k, k_clust, rand_nums[k - 2]);
-    std::vector<Point> centers;
-    for (int i = 0; i < k; i++) {
-      centers.push_back(k_clust[i].back().pt);
-      k_clust[i].pop_back();
-    }
-    float cur_silh = GetKSilh(k_clust, centers);
-    all_silhs[k] = cur_silh;
-  }
+  const auto& space = kokkos_context_->space;
+  Kokkos::parallel_for(
+      "gpl::clusterSilhouettes", HostRange(space, 2, max_k + 1), [&](int k) {
+        std::vector<std::vector<Flop>> k_clust;
+        KMeans(flops, k, k_clust, rand_nums[k - 2]);
+        std::vector<Point> centers;
+        for (int i = 0; i < k; i++) {
+          centers.push_back(k_clust[i].back().pt);
+          k_clust[i].pop_back();
+        }
+        float cur_silh = GetKSilh(k_clust, centers);
+        all_silhs[k] = cur_silh;
+      });
 
   for (int i = 2; i <= max_k; i++) {
     if (all_silhs[i] > best_silh) {
@@ -1614,21 +1706,21 @@ void MBFF::KMeansDecomp(const std::vector<Flop>& flops,
   std::vector<std::vector<std::vector<Flop>>> tmp_clusters(multistart_);
   std::vector<float> tmp_costs(multistart_);
 
-#pragma omp parallel for
-  for (int i = 0; i < multistart_; i++) {
-    KMeans(flops, best_k, tmp_clusters[i], rand_nums[i + 7]);
+  Kokkos::parallel_for(
+      "gpl::clusterMultistart", HostRange(space, 0, multistart_), [&](int i) {
+        KMeans(flops, best_k, tmp_clusters[i], rand_nums[i + 7]);
 
-    /* cur_cost = sum of distances between flops and its
-    matching cluster's center */
-    float cur_cost = 0;
-    for (int j = 0; j < best_k; j++) {
-      for (size_t k = 0; k + 1 < tmp_clusters[i][j].size(); k++) {
-        cur_cost
-            += GetDist(tmp_clusters[i][j][k].pt, tmp_clusters[i][j].back().pt);
-      }
-    }
-    tmp_costs[i] = cur_cost;
-  }
+        /* cur_cost = sum of distances between flops and its
+        matching cluster's center */
+        float cur_cost = 0;
+        for (int j = 0; j < best_k; j++) {
+          for (size_t k = 0; k + 1 < tmp_clusters[i][j].size(); k++) {
+            cur_cost += GetDist(tmp_clusters[i][j][k].pt,
+                                tmp_clusters[i][j].back().pt);
+          }
+        }
+        tmp_costs[i] = cur_cost;
+      });
 
   float best_cost = std::numeric_limits<float>::max();
   std::vector<std::vector<Flop>> k_means_ret;
@@ -1738,103 +1830,119 @@ void MBFF::displayFlopClusters(const char* stage,
   }
 }
 
-float MBFF::RunClustering(const std::vector<Flop>& flops,
-                          const int mx_sz,
-                          const float alpha,
-                          const float beta,
-                          const Mask& array_mask)
+void MBFF::PreparePointsetTasks(const std::vector<Flop>& flops,
+                                const int mx_sz,
+                                const Mask& array_mask,
+                                ChunkWork& work,
+                                std::vector<PointsetTask*>& batch_tasks)
 {
+  work.array_mask = array_mask;
+  work.clock_period = clock_period_;
   std::vector<std::vector<Flop>> pointsets;
   KMeansDecomp(flops, mx_sz, pointsets);
 
   displayFlopClusters("Point sets", pointsets);
 
-  // all_start_trays[t][i][j]: start trays of size 2^i, multistart = j for
+  // task.start_trays[i][j]: start trays of size 2^i, multistart = j for
   // pointset[t]
   const int num_pointsets = pointsets.size();
-  std::vector<std::vector<std::vector<std::vector<Tray>>>> all_start_trays(
-      num_pointsets);
+  work.tasks.resize(num_pointsets);
   for (int t = 0; t < num_pointsets; t++) {
-    all_start_trays[t].resize(num_sizes_);
+    PointsetTask& task = work.tasks[t];
+    task.flops = std::move(pointsets[t]);
+    task.start_trays.resize(num_sizes_);
     for (int i = 1; i < num_sizes_; i++) {
       odb::dbMaster* master = best_master_[array_mask][i];
       if (master != nullptr) {
         const float aspect_ratio
             = master->getWidth() / static_cast<float>(master->getHeight());
         const int num_trays
-            = (pointsets[t].size() + (GetBitCnt(i) - 1)) / GetBitCnt(i);
-        all_start_trays[t][i].resize(5);
+            = (task.flops.size() + (GetBitCnt(i) - 1)) / GetBitCnt(i);
+        task.start_trays[i].resize(5);
         for (int j = 0; j < 5; j++) {
           // running in parallel ==> not reproducible
           GetStartTrays(
-              pointsets[t], num_trays, aspect_ratio, all_start_trays[t][i][j]);
+              task.flops, num_trays, aspect_ratio, task.start_trays[i][j]);
         }
+      }
+    }
+    batch_tasks.push_back(&task);
+  }
+}
+
+void MBFF::SolvePointsetTask(PointsetTask& task,
+                             const float alpha,
+                             const float beta,
+                             const Mask& array_mask,
+                             const std::vector<odb::dbMaster*>& masters)
+{
+  std::vector<std::vector<Tray>> cur_trays;
+  RunMultistart(cur_trays, task.flops, task.start_trays, array_mask);
+
+  // run capacitated k-means per tray size
+  const int num_flops = task.flops.size();
+  for (int i = 1; i < num_sizes_; i++) {
+    if (masters[i] != nullptr) {
+      const int bit_cnt = GetBitCnt(i);
+      const int num_trays = (num_flops + (GetBitCnt(i) - 1)) / GetBitCnt(i);
+
+      for (int j = 0; j < num_trays; j++) {
+        GetSlots(
+            cur_trays[i][j].pt, bit_cnt, cur_trays[i][j].slots, array_mask);
+      }
+
+      std::vector<std::pair<int, int>> cluster;
+      RunCapacitatedKMeans(
+          task.flops, cur_trays[i], GetBitCnt(i), 15, cluster, array_mask);
+      MinCostFlow(task.flops, cur_trays[i], GetBitCnt(i), cluster);
+      for (int j = 0; j < num_trays; j++) {
+        GetSlots(
+            cur_trays[i][j].pt, bit_cnt, cur_trays[i][j].slots, array_mask);
       }
     }
   }
-
-  float ans = 0;
-  std::vector<std::vector<std::pair<int, int>>> all_mappings(num_pointsets);
-  std::vector<std::vector<Tray>> all_final_trays(num_pointsets);
-
-#pragma omp parallel for num_threads(num_threads_)
-  for (int t = 0; t < num_pointsets; t++) {
-    std::vector<std::vector<Tray>> cur_trays;
-    RunMultistart(cur_trays, pointsets[t], all_start_trays[t], array_mask);
-
-    // run capacitated k-means per tray size
-    const int num_flops = pointsets[t].size();
-    for (int i = 1; i < num_sizes_; i++) {
-      if (best_master_[array_mask][i] != nullptr) {
-        const int bit_cnt = GetBitCnt(i);
-        const int num_trays = (num_flops + (GetBitCnt(i) - 1)) / GetBitCnt(i);
-
-        for (int j = 0; j < num_trays; j++) {
-          GetSlots(
-              cur_trays[i][j].pt, bit_cnt, cur_trays[i][j].slots, array_mask);
-        }
-
-        std::vector<std::pair<int, int>> cluster;
-        RunCapacitatedKMeans(
-            pointsets[t], cur_trays[i], GetBitCnt(i), 15, cluster, array_mask);
-        MinCostFlow(pointsets[t], cur_trays[i], GetBitCnt(i), cluster);
-        for (int j = 0; j < num_trays; j++) {
-          GetSlots(
-              cur_trays[i][j].pt, bit_cnt, cur_trays[i][j].slots, array_mask);
-        }
-      }
+  for (int i = 0; i < num_sizes_; i++) {
+    if (!i || masters[i] != nullptr) {
+      task.final_trays.insert(
+          task.final_trays.end(), cur_trays[i].begin(), cur_trays[i].end());
     }
-    for (int i = 0; i < num_sizes_; i++) {
-      if (!i || best_master_[array_mask][i] != nullptr) {
-        all_final_trays[t].insert(
-            all_final_trays[t].end(), cur_trays[i].begin(), cur_trays[i].end());
-      }
-    }
-    std::vector<std::pair<int, int>> mapping(num_flops);
-    const float cur_ans = RunILP(
-        pointsets[t], all_final_trays[t], mapping, alpha, beta, array_mask);
-    all_mappings[t] = std::move(mapping);
-    ans += cur_ans;
   }
+  task.mapping.resize(num_flops);
+  task.ilp_cost = RunILP(task.flops,
+                         task.final_trays,
+                         task.mapping,
+                         alpha,
+                         beta,
+                         array_mask,
+                         task.tray_sizes);
+}
 
-  for (int t = 0; t < num_pointsets; t++) {
+void MBFF::ApplyChunkResults(const ChunkWork& work, float& tot_ilp)
+{
+  clock_period_ = work.clock_period;
+  SelectBestTrays(work.array_mask, clockActivity());
+  for (const PointsetTask& task : work.tasks) {
+    tot_ilp += task.ilp_cost;
+    for (const auto& [sz, cnt] : task.tray_sizes) {
+      tray_sizes_used_[sz] += cnt;
+    }
     ModifyPinConnections(
-        pointsets[t], all_final_trays[t], all_mappings[t], array_mask);
+        task.flops, task.final_trays, task.mapping, work.array_mask);
   }
 
   if (graphics_ && graphics_->enabled()) {
     AbstractGraphics::LineSegs segs;
-    for (int t = 0; t < num_pointsets; t++) {
-      const int num_flops = pointsets[t].size();
+    for (const PointsetTask& task : work.tasks) {
+      const int num_flops = task.flops.size();
       for (int i = 0; i < num_flops; i++) {
-        const int tray_idx = all_mappings[t][i].first;
+        const int tray_idx = task.mapping[i].first;
         if (tray_idx == std::numeric_limits<int>::max()) {
           continue;
         }
-        const Point tray_pt = all_final_trays[t][tray_idx].pt;
+        const Point tray_pt = task.final_trays[tray_idx].pt;
         const odb::Point tray_pt_dbu(multiplier_ * tray_pt.x,
                                      multiplier_ * tray_pt.y);
-        const Point flop_pt = pointsets[t][i].pt;
+        const Point flop_pt = task.flops[i].pt;
         const odb::Point flop_pt_dbu(multiplier_ * flop_pt.x,
                                      multiplier_ * flop_pt.y);
         segs.emplace_back(flop_pt_dbu, tray_pt_dbu);
@@ -1843,8 +1951,6 @@ float MBFF::RunClustering(const std::vector<Flop>& flops,
 
     graphics_->mbffMapping(segs);
   }
-
-  return ans;
 }
 
 float MBFF::getLeakage(odb::dbMaster* master)
@@ -2161,7 +2267,6 @@ void MBFF::Run(const int mx_sz,
   }
   clock_power_weight_ = clock_power_weight;
   std::srand(1);
-  omp_set_num_threads(num_threads_);
 
   ReadFFs();
   ReadPaths();
@@ -2174,6 +2279,17 @@ void MBFF::Run(const int mx_sz,
   const int num_chunks = FFs.size();
   float tot_ilp = 0;
   bool any_found = false;
+
+  // Split clustering into three phases so chunks with identical configuration
+  // share one parallel loop instead of running small chunks sequentially.
+  // Per-batch member state (clock_period_, best_master_, single_bit_*, norm_*)
+  // is set once before each parallel loop; clock_period_ and best_master_ are
+  // restored per chunk when applying results in original chunk order.
+  using ConfigKey = std::tuple<Mask, float, float, float, float>;
+  std::map<ConfigKey, std::pair<dbMaster*, std::vector<PointsetTask*>>>
+      config_batches;
+  std::vector<ChunkWork> works;
+  works.reserve(num_chunks);
   for (int i = 0; i < num_chunks; i++) {
     dbInst* ff_inst = insts_[FFs[i].back().idx];
     const Mask array_mask = GetArrayMask(ff_inst, false);
@@ -2192,8 +2308,45 @@ void MBFF::Run(const int mx_sz,
     clock_period_ = clock_periods[i];
     SelectBestTrays(array_mask, clockActivity());
     SetVars(FFs[i]);
+
+    auto& batch = config_batches[{array_mask,
+                                  clock_period_,
+                                  single_bit_height_,
+                                  single_bit_width_,
+                                  single_bit_power_}];
+    batch.first = single_bit_master_;
+    PreparePointsetTasks(
+        FFs[i], mx_sz, array_mask, works.emplace_back(), batch.second);
+  }
+
+  for (const auto& [key, batch] : config_batches) {
+    const Mask& array_mask = std::get<0>(key);
+    clock_period_ = std::get<1>(key);
+    SelectBestTrays(array_mask, clockActivity());
+    single_bit_height_ = std::get<2>(key);
+    single_bit_width_ = std::get<3>(key);
+    single_bit_power_ = std::get<4>(key);
+    single_bit_master_ = batch.first;
+    const auto& masters = best_master_.at(array_mask);
     SetRatios(array_mask);
-    tot_ilp += RunClustering(FFs[i], mx_sz, alpha, beta, array_mask);
+
+    const auto& tasks = batch.second;
+    // Dynamic with chunk size 1: per-task cost is dominated by an ILP solve
+    // whose size varies widely between pointsets.
+    Kokkos::parallel_for("gpl::solvePointsetTasks",
+                         Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace,
+                                             Kokkos::IndexType<std::size_t>,
+                                             Kokkos::Schedule<Kokkos::Dynamic>>(
+                             kokkos_context_->space, 0, tasks.size())
+                             .set_chunk_size(1),
+                         [&](const std::size_t ti) {
+                           SolvePointsetTask(
+                               *tasks[ti], alpha, beta, array_mask, masters);
+                         });
+  }
+
+  for (const ChunkWork& work : works) {
+    ApplyChunkResults(work, tot_ilp);
   }
 
   // delete test_trays
@@ -2245,8 +2398,8 @@ Point MBFF::GetTrayCenter(const Mask& array_mask, const int idx)
   std::vector<float> all_x;
   std::vector<float> all_y;
   for (int i = 0; i < num_slots; i++) {
-    all_x.push_back(slot_to_tray_x_[array_mask][idx][i]);
-    all_y.push_back(slot_to_tray_y_[array_mask][idx][i]);
+    all_x.push_back(slot_to_tray_x_.at(array_mask)[idx][i]);
+    all_y.push_back(slot_to_tray_y_.at(array_mask)[idx][i]);
   }
   std::sort(all_x.begin(), all_x.end());
   std::sort(all_y.begin(), all_y.end());
@@ -2298,6 +2451,21 @@ bool MBFF::IsValidTray(dbInst* tray)
 
 void MBFF::ReadLibs()
 {
+  // Detailed placement can only place a tray on a row of its own site, so a
+  // tray whose site has no rows would be left unplaceable. A block without
+  // rows has nothing to check against.
+  odb::PtrSet<odb::dbSite> row_sites;
+  for (odb::dbRow* row : block_->getRows()) {
+    odb::dbSite* site = row->getSite();
+    row_sites.insert(site);
+    for (const auto& child : site->getRowPattern()) {
+      row_sites.insert(child.site);
+    }
+  }
+
+  int num_usable_trays = 0;
+  int num_skipped_trays = 0;
+  std::map<std::string, int> skipped_trays_by_site;
   test_idx_ = 0;
   for (odb::dbLib* lib : db_->getLibs()) {
     for (dbMaster* master : lib->getMasters()) {
@@ -2307,6 +2475,24 @@ void MBFF::ReadLibs()
       if (!IsValidTray(tmp_tray)) {
         dbInst::destroy(tmp_tray);
         --test_idx_;
+        continue;
+      }
+
+      odb::dbSite* site = master->getSite();
+      if (!row_sites.empty()
+          && (site == nullptr || !row_sites.contains(site))) {
+        const std::string site_name = site ? site->getName() : "<none>";
+        debugPrint(log_,
+                   GPL,
+                   "mbff",
+                   1,
+                   "Skipping tray {} on site {}",
+                   master->getName(),
+                   site_name);
+        ++skipped_trays_by_site[site_name];
+        dbInst::destroy(tmp_tray);
+        --test_idx_;
+        ++num_skipped_trays;
         continue;
       }
 
@@ -2396,6 +2582,7 @@ void MBFF::ReadLibs()
         }
       }
 
+      ++num_usable_trays;
       tray_candidates_[array_mask][idx].push_back(
           TrayCandidate{master,
                         cur_area,
@@ -2406,6 +2593,25 @@ void MBFF::ReadLibs()
                         std::move(slot_x),
                         std::move(slot_y)});
     }
+  }
+
+  for (const auto& [site_name, count] : skipped_trays_by_site) {
+    log_->warn(GPL,
+               337,
+               "Skipping {} tray masters on site {}, which has no rows.",
+               count,
+               site_name);
+  }
+  if (num_usable_trays == 0 && num_skipped_trays > 0) {
+    for (int i = 0; i < test_idx_; i++) {
+      const std::string tray_name = "test_tray_" + std::to_string(i);
+      dbInst::destroy(block_->findInst(tray_name.c_str()));
+    }
+    log_->error(GPL,
+                338,
+                "None of the {} tray masters has a site with rows. Add rows "
+                "for a tray site (e.g. make_rows -additional_sites).",
+                num_skipped_trays);
   }
 }
 
@@ -2557,7 +2763,8 @@ MBFF::MBFF(odb::dbDatabase* db,
       graphics_(std::move(graphics)),
       log_(log),
       resizer_(resizer),
-      num_threads_(threads),
+      kokkos_context_(
+          std::make_unique<KokkosContext>(hostExecutionSpace(log, threads))),
       multistart_(multistart),
       num_paths_(num_paths),
       multiplier_(block_->getDbUnitsPerMicron()),

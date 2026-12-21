@@ -1,0 +1,8 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: polygon_u
+[INFO ODB-0130]     Created 8 pins.
+[INFO ODB-0133]     Created 8 nets and 0 connections.
+[DEBUG PPL-place_pin] Scanning the PDN and obstructions for layer metal2 and pin size (0.070um, 0.070um).
+[INFO PPL-0070] Pin notch_floor placed at (29.73um, 14.96um) instead of (38.00um, 15.00um). Pin was snapped to a routing track, to the manufacturing grid or moved away from blocked region.
+[INFO PPL-0070] Pin notch_left placed at (29.55um, 14.96um) instead of (35.00um, 15.00um). Pin was snapped to a routing track, to the manufacturing grid or moved away from blocked region.
+pin to stripe violations: 0

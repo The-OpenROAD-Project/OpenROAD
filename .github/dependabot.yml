@@ -1,6 +1,7 @@
 version: 2
 
 # MODULE.bazel is not covered: Dependabot has no Bazel ecosystem.
+# workflows/pr-autofix.yml regenerates MODULE.bazel.lock after dependency updates.
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -18,9 +19,11 @@ updates:
         patterns:
           - "*"
 
+  # /bazel Python lockfiles are updated by workflows/bazel-python-deps-bump.yml
+  # using rules_python's //bazel:requirements*.update targets so transitive
+  # constraints and Bazel lock headers stay valid.
   - package-ecosystem: "pip"
     directories:
-      - "/bazel"
       - "/docs"
     schedule:
       interval: "daily"

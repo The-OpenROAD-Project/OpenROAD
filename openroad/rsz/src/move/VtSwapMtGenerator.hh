@@ -23,7 +23,8 @@ namespace rsz {
 //
 // prepareRequirements() asks for the estimator context and the flip-flop
 // input-side checks, and prepareInputs() captures the input-cap budgets, so
-// generate() runs on worker threads without live STA.
+// generate() runs on worker threads without live STA.  A capture-cell
+// target gets the same VT alternatives, scored by its sequential estimator.
 class VtSwapMtGenerator : public MoveGenerator
 {
  public:
@@ -43,6 +44,13 @@ class VtSwapMtGenerator : public MoveGenerator
   }
   std::vector<std::unique_ptr<MoveCandidate>> generate(
       const Target& target) override;
+
+ protected:
+  // A path driver, or the cell that owns a violating endpoint.
+  TargetViewMask requiredViews() const override
+  {
+    return kPathDriverView | kCaptureCellView;
+  }
 
  private:
   // === Candidate-cell selection ============================================

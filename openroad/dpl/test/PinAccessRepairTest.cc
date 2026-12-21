@@ -281,7 +281,7 @@ TEST_F(PinAccessRepairTest, RejectsInvalidOptions)
 TEST_F(PinAccessRepairTest, ReleasesGridPixels)
 {
   EXPECT_EQ(repair(), 0);
-  EXPECT_TRUE(dp_.grid_->pixelsReleased());
+  EXPECT_FALSE(dp_.grid_->hasPixels());
 }
 
 }  // namespace dpl

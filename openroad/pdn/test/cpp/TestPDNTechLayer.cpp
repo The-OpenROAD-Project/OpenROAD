@@ -2,11 +2,14 @@
 // Copyright (c) 2025, The OpenROAD Authors
 
 #include <optional>
+#include <stdexcept>
 #include <vector>
 
 #include "PdnTest.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "techlayer.h"
 #include "tst/physical_builder.h"
 
@@ -178,7 +181,7 @@ TEST_F(TestTechLayer, SnapToGridSelectsClosestGridLine)
       = makeMetal(tech(), "m1", odb::dbTechLayerDir::HORIZONTAL);
   odb::dbTrackGrid* tracks = odb::dbTrackGrid::create(block(), layer);
   // y tracks at 0, 100, 200, 300, 400.
-  tracks->addGridPatternY(/*origin=*/0, /*line_count=*/5, /*step=*/100);
+  tracks->addGridPatternY(/*origin_y=*/0, /*line_count=*/5, /*step=*/100);
   TechLayer tl(layer);
   tl.populateGrid(block());
   ASSERT_TRUE(tl.hasGrid());
@@ -276,6 +279,21 @@ TEST_F(TestTechLayer, SnapToGridIntervalRoundsToStep)
   tracks->addGridPatternY(0, 5, 100);
   TechLayer tl(layer);
   EXPECT_EQ(tl.snapToGridInterval(block(), 250), 200);
+}
+
+// Rounding up gives the smallest whole number of steps that covers the
+// distance, and leaves an exact multiple alone. Like rounding down, it never
+// gives less than one step.
+TEST_F(TestTechLayer, SnapToGridIntervalRoundsUpWhenRequested)
+{
+  odb::dbTechLayer* layer
+      = makeMetal(tech(), "m1", odb::dbTechLayerDir::HORIZONTAL);
+  odb::dbTrackGrid* tracks = odb::dbTrackGrid::create(block(), layer);
+  tracks->addGridPatternY(0, 5, 100);
+  TechLayer tl(layer);
+  EXPECT_EQ(tl.snapToGridInterval(block(), 250, /*round_up=*/true), 300);
+  EXPECT_EQ(tl.snapToGridInterval(block(), 200, /*round_up=*/true), 200);
+  EXPECT_EQ(tl.snapToGridInterval(block(), 0, /*round_up=*/true), 100);
 }
 
 // Vertical layer reads X track step.

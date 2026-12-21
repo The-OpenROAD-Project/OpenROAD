@@ -30,31 +30,15 @@ jobs:
         # runners do not. Install it explicitly so the workflow works on
         # both runner types. bazel-contrib/setup-bazel's default uses a
         # pre-installed bazelisk; passing bazelisk-version forces install.
-        uses: bazel-contrib/setup-bazel@104e3eea9447cdaa4b00d0fb46191a3985d26ab3  # 0.19.1
+        uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab  # 0.19.2
         with:
           bazelisk-version: 1.x
           bazelisk-cache: true
 
       - name: Run bazel clang-tidy
-        env:
-          BAZEL_CACHE_PASSWORD: ${{ secrets.BAZEL_CACHE_PASSWORD }}
         run: |
-          # Same auth pattern as github-actions-macos-bazel.yml: when the
-          # cache secret is present (push / dispatch / private repo PR),
-          # add authed gRPC + Remote Asset API on top of the .bazelrc anon
-          # HTTPS read-only cache. Fork PRs have no secret and just read
-          # the anon cache.
-          REMOTE_FLAGS=()
-          if [ -n "${BAZEL_CACHE_PASSWORD}" ]; then
-            TOKEN_B64=$(printf 'ci:%s' "${BAZEL_CACHE_PASSWORD}" | base64 | tr -d '\n')
-            echo "::add-mask::${TOKEN_B64}"
-            REMOTE_FLAGS=(
-              --remote_cache=grpcs://bazel.precisioninno.com:443
-              --experimental_remote_downloader=grpcs://bazel.precisioninno.com:443
-              --remote_upload_local_results=true
-              --remote_header="Authorization=Basic ${TOKEN_B64}"
-            )
-          fi
+          # The anonymous, read-only Buildbarn cache comes from .bazelrc; this
+          # job neither uploads nor uses a secret.
           # Note: do NOT use --config=ci here. That config sets
           # --remote_download_minimal and --config=opt (LTO), but we need
           # the .AspectRulesLintClangTidy.out files materialized locally
@@ -68,7 +52,6 @@ jobs:
           fi
           set -x
           bazel build \
-            "${REMOTE_FLAGS[@]}" \
             --config=lint \
             -- //openroad/... //third-party/... -//openroad/sta/...
 

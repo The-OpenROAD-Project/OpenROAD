@@ -2,8 +2,9 @@
 # Copyright (c) 2022-2025, The OpenROAD Authors
 
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("@rules_python//python:defs.bzl", "py_test")
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -339,12 +340,30 @@ cc_test(
 )
 
 cc_test(
+    name = "mpl_global_fence_unittest",
+    srcs = [
+        "cpp/MplTest.h",
+        "cpp/TestGlobalFence.cpp",
+    ],
+    deps = [
+        "//openroad/mpl",
+        "//openroad/odb/src/db",
+        "//openroad/tst",
+        "//openroad/tst:db_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "mpl_pusher_unittest",
     srcs = [
         "cpp/MplTest.h",
         "cpp/TestPusher.cpp",
     ],
     deps = [
+        "//openroad/mpl:model",
         "//openroad/mpl:pusher",
         "//openroad/odb/src/db",
         "//openroad/tst",
@@ -354,18 +373,29 @@ cc_test(
     ],
 )
 
-py_test(
-    name = "mpl_man_tcl_check",
-    srcs = ["mpl_man_tcl_check.py"],
-    data = ["//openroad/mpl:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
+cc_test(
+    name = "mpl_sa_core_penalties_unittest",
+    srcs = [
+        "cpp/MplTest.h",
+        "cpp/TestSACorePenalties.cpp",
     ],
-    deps = ["//docs/src/scripts:extract_utils"],
+    deps = [
+        "//openroad/mpl:model",
+        "//openroad/mpl:mpl_impl",
+        "//openroad/odb/src/db",
+        "//openroad/tst",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
-doc_check_test(
+man_tcl_check_test(
+    name = "mpl_man_tcl_check",
+    module = "mpl",
+)
+
+readme_msgs_check_test(
     name = "mpl_readme_msgs_check",
     data = [
         "//openroad/mpl:doc_files",

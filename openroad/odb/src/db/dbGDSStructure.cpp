@@ -15,11 +15,10 @@
 #include "dbGDSPath.h"
 #include "dbGDSSRef.h"
 #include "dbGDSText.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbTable.h"
 #include "odb/db.h"
 #include "odb/dbSet.h"
-#include "odb/dbTypes.h"
 // User Code Begin Includes
 #include "dbCommon.h"
 #include "odb/dbObject.h"
@@ -29,7 +28,6 @@ template class dbTable<_dbGDSStructure>;
 
 bool _dbGDSStructure::operator==(const _dbGDSStructure& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -56,7 +54,6 @@ bool _dbGDSStructure::operator==(const _dbGDSStructure& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbGDSStructure::operator<(const _dbGDSStructure& rhs) const
@@ -68,20 +65,17 @@ _dbGDSStructure::_dbGDSStructure(_dbDatabase* db)
 {
   name_ = nullptr;
   boundaries_ = new dbTable<_dbGDSBoundary>(
-      db,
-      this,
-      (GetObjTbl_t) &_dbGDSStructure::getObjectTable,
-      dbGDSBoundaryObj);
+      db, this, &_dbGDSStructure::getObjectTable, dbGDSBoundaryObj);
   boxes_ = new dbTable<_dbGDSBox>(
-      db, this, (GetObjTbl_t) &_dbGDSStructure::getObjectTable, dbGDSBoxObj);
+      db, this, &_dbGDSStructure::getObjectTable, dbGDSBoxObj);
   paths_ = new dbTable<_dbGDSPath>(
-      db, this, (GetObjTbl_t) &_dbGDSStructure::getObjectTable, dbGDSPathObj);
+      db, this, &_dbGDSStructure::getObjectTable, dbGDSPathObj);
   srefs_ = new dbTable<_dbGDSSRef>(
-      db, this, (GetObjTbl_t) &_dbGDSStructure::getObjectTable, dbGDSSRefObj);
+      db, this, &_dbGDSStructure::getObjectTable, dbGDSSRefObj);
   arefs_ = new dbTable<_dbGDSARef>(
-      db, this, (GetObjTbl_t) &_dbGDSStructure::getObjectTable, dbGDSARefObj);
+      db, this, &_dbGDSStructure::getObjectTable, dbGDSARefObj);
   texts_ = new dbTable<_dbGDSText>(
-      db, this, (GetObjTbl_t) &_dbGDSStructure::getObjectTable, dbGDSTextObj);
+      db, this, &_dbGDSStructure::getObjectTable, dbGDSTextObj);
 }
 
 dbIStream& operator>>(dbIStream& stream, _dbGDSStructure& obj)
@@ -130,7 +124,7 @@ dbObjectTable* _dbGDSStructure::getObjectTable(dbObjectType type)
   }
   return getTable()->getObjectTable(type);
 }
-void _dbGDSStructure::collectMemInfo(MemInfo& info)
+void _dbGDSStructure::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -150,7 +144,7 @@ void _dbGDSStructure::collectMemInfo(MemInfo& info)
 _dbGDSStructure::~_dbGDSStructure()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
   delete boundaries_;
   delete boxes_;
@@ -168,75 +162,81 @@ _dbGDSStructure::~_dbGDSStructure()
 
 const char* dbGDSStructure::getName() const
 {
-  _dbGDSStructure* obj = (_dbGDSStructure*) this;
+  const _dbGDSStructure* obj = reinterpret_cast<const _dbGDSStructure*>(this);
   return obj->name_;
 }
 
 dbSet<dbGDSBoundary> dbGDSStructure::getGDSBoundaries() const
 {
-  _dbGDSStructure* obj = (_dbGDSStructure*) this;
+  _dbGDSStructure* obj
+      = reinterpret_cast<_dbGDSStructure*>(const_cast<dbGDSStructure*>(this));
   return dbSet<dbGDSBoundary>(obj, obj->boundaries_);
 }
 
 dbSet<dbGDSBox> dbGDSStructure::getGDSBoxs() const
 {
-  _dbGDSStructure* obj = (_dbGDSStructure*) this;
+  _dbGDSStructure* obj
+      = reinterpret_cast<_dbGDSStructure*>(const_cast<dbGDSStructure*>(this));
   return dbSet<dbGDSBox>(obj, obj->boxes_);
 }
 
 dbSet<dbGDSPath> dbGDSStructure::getGDSPaths() const
 {
-  _dbGDSStructure* obj = (_dbGDSStructure*) this;
+  _dbGDSStructure* obj
+      = reinterpret_cast<_dbGDSStructure*>(const_cast<dbGDSStructure*>(this));
   return dbSet<dbGDSPath>(obj, obj->paths_);
 }
 
 dbSet<dbGDSSRef> dbGDSStructure::getGDSSRefs() const
 {
-  _dbGDSStructure* obj = (_dbGDSStructure*) this;
+  _dbGDSStructure* obj
+      = reinterpret_cast<_dbGDSStructure*>(const_cast<dbGDSStructure*>(this));
   return dbSet<dbGDSSRef>(obj, obj->srefs_);
 }
 
 dbSet<dbGDSARef> dbGDSStructure::getGDSARefs() const
 {
-  _dbGDSStructure* obj = (_dbGDSStructure*) this;
+  _dbGDSStructure* obj
+      = reinterpret_cast<_dbGDSStructure*>(const_cast<dbGDSStructure*>(this));
   return dbSet<dbGDSARef>(obj, obj->arefs_);
 }
 
 dbSet<dbGDSText> dbGDSStructure::getGDSTexts() const
 {
-  _dbGDSStructure* obj = (_dbGDSStructure*) this;
+  _dbGDSStructure* obj
+      = reinterpret_cast<_dbGDSStructure*>(const_cast<dbGDSStructure*>(this));
   return dbSet<dbGDSText>(obj, obj->texts_);
 }
 
 // User Code Begin dbGDSStructurePublicMethods
 
-dbGDSStructure* dbGDSStructure::create(dbGDSLib* lib_, const char* name_)
+dbGDSStructure* dbGDSStructure::create(dbGDSLib* lib, const char* name)
 {
-  if (lib_->findGDSStructure(name_)) {
+  if (lib->findGDSStructure(name)) {
     return nullptr;
   }
 
-  _dbGDSLib* lib = (_dbGDSLib*) lib_;
-  _dbGDSStructure* structure = lib->gdsstructure_tbl_->create();
-  structure->name_ = safe_strdup(name_);
+  _dbGDSLib* lib_impl = impl(lib);
+  _dbGDSStructure* structure = lib_impl->gdsstructure_tbl_->create();
+  structure->name_ = safe_strdup(name);
 
   // TODO: ID for structure
 
-  lib->gdsstructure_hash_.insert(structure);
-  return (dbGDSStructure*) structure;
+  lib_impl->gdsstructure_hash_.insert(structure);
+  return pub(structure);
 }
 
 void dbGDSStructure::destroy(dbGDSStructure* structure)
 {
-  _dbGDSStructure* str_impl = (_dbGDSStructure*) structure;
-  _dbGDSLib* lib = (_dbGDSLib*) structure->getGDSLib();
+  _dbGDSStructure* str_impl = impl(structure);
+  _dbGDSLib* lib = impl(structure->getGDSLib());
   lib->gdsstructure_hash_.remove(str_impl);
   lib->gdsstructure_tbl_->destroy(str_impl);
 }
 
-dbGDSLib* dbGDSStructure::getGDSLib()
+dbGDSLib* dbGDSStructure::getGDSLib() const
 {
-  return (dbGDSLib*) getImpl()->getOwner();
+  return static_cast<dbGDSLib*>(getImpl()->getOwner());
 }
 
 // User Code End dbGDSStructurePublicMethods

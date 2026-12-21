@@ -11,7 +11,7 @@ class DesignCallBack : public odb::dbBlockCallBackObj
 {
  public:
   DesignCallBack(TritonRoute* router) : router_(router) {}
-  void inDbBlockClear(odb::dbBlock*) override;
+  void inDbBlockClearBefore(odb::dbBlock*) override;
   void inDbInstCreate(odb::dbInst*) override;
   void inDbPreMoveInst(odb::dbInst* inst) override;
   void inDbPostMoveInst(odb::dbInst* inst) override;
@@ -24,6 +24,7 @@ class DesignCallBack : public odb::dbBlockCallBackObj
   void inDbITermPostConnect(odb::dbITerm* iterm) override;
 
  private:
+  void destroyInst(odb::dbInst* db_inst, bool save_pa);
   TritonRoute* router_;
 };
 }  // namespace drt

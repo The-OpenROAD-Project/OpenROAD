@@ -21,6 +21,7 @@
 #include "boost/asio/ip/tcp.hpp"
 #include "boost/asio/steady_timer.hpp"
 #include "odb/db.h"
+#include "odb/geom.h"
 #include "spdlog/common.h"
 #include "tcl.h"
 #include "utl/Logger.h"
@@ -33,6 +34,10 @@ namespace sta {
 class dbSta;
 }
 
+namespace fsv {
+class FieldSolver;
+}
+
 namespace spdlog::sinks {
 class sink;
 }
@@ -43,6 +48,7 @@ struct Color;
 class Search;
 
 class ClockTreeReport;
+class ScriptView;
 class TileGenerator;
 struct TclEvaluator;
 class TimingReport;
@@ -114,6 +120,11 @@ std::string localDisplaySocket(std::string_view display);
 // True when $BROWSER is VS Code's helpers/browser.sh, which opens a URL where
 // the editor runs.
 bool launchesThroughBrowserEnv(const BrowserEnv& env);
+
+// The argv that opens `url`: VS Code's $BROWSER helper when
+// launchesThroughBrowserEnv(), else open (macOS) or xdg-open.
+std::vector<std::string> browserLaunchCommand(const BrowserEnv& env,
+                                              const std::string& url);
 
 // Why serve() is not launching a browser, so the message can say it without
 // restating the policy.
@@ -240,8 +251,19 @@ inline constexpr const char* kBindAddressHint
 // port the listener bound to (useful when the caller passes port 0).
 struct ListenerHandle
 {
+  // Closes the acceptor.  Call only once the io_context's threads are stopped
+  // and joined: the acceptor belongs to them.
   std::function<void()> shutdown;
   uint16_t port;
+};
+
+// A connection that does not send a request, or read a response, in time is
+// dropped; past max_connections, new ones are closed on accept.
+struct ConnectionLimits
+{
+  std::chrono::milliseconds request_timeout{std::chrono::seconds(30)};
+  std::chrono::milliseconds write_timeout{std::chrono::seconds(60)};
+  int max_connections = 128;
 };
 
 // Factory that creates, starts, and returns a handle for a Listener.
@@ -256,7 +278,9 @@ ListenerHandle createAndRunListener(
     utl::Logger* logger,
     WebViewerHook* viewer_hook,
     int max_in_flight,
-    std::shared_ptr<SessionAuth> auth);
+    std::shared_ptr<SessionAuth> auth,
+    ConnectionLimits limits = {},
+    fsv::FieldSolver* field_solver = nullptr);
 
 // A layout web server.  serve() starts the server in background I/O
 // threads; waitForStop() blocks the calling thread until requestStop()
@@ -268,7 +292,8 @@ class WebServer
   WebServer(odb::dbDatabase* db,
             sta::dbSta* sta,
             utl::Logger* logger,
-            Tcl_Interp* interp);
+            Tcl_Interp* interp,
+            fsv::FieldSolver* field_solver = nullptr);
   ~WebServer();
 
   // Register the WebLogSink with the Logger so startup output is captured
@@ -442,6 +467,7 @@ class WebServer
   sta::dbSta* sta_ = nullptr;
   utl::Logger* logger_ = nullptr;
   Tcl_Interp* interp_ = nullptr;
+  fsv::FieldSolver* field_solver_ = nullptr;
   int num_threads_ = 0;
   std::shared_ptr<TclEvaluator> tcl_eval_;
 
@@ -460,6 +486,9 @@ class WebServer
 
   std::shared_ptr<TileGenerator> generator_;
   std::unique_ptr<WebViewerHook> viewer_hook_;
+  // What the gui:: commands act on with no Qt window; there whether or not
+  // the server runs.
+  std::unique_ptr<ScriptView> script_view_;
 
   // Open animated-GIF streams, indexed by the key returned from gifStart.
   // Kept as a vector (like gui's gifs_) so multiple GIFs can record at once;

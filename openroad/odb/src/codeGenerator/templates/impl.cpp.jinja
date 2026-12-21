@@ -7,7 +7,7 @@
   #include <{{include}}>
 {% endfor %}
 {% for include in klass.cpp_includes %}
-  #include "{{include}}"
+  #include "{{include}}"{{ "  // IWYU pragma: keep" if include.endswith(".hpp") or include.endswith("Itr.h") else "" }}
 {% endfor %}
 // User Code Begin Includes
 // User Code End Includes
@@ -18,7 +18,11 @@ namespace odb {
     
   bool _{{klass.name}}::operator==(const _{{klass.name}}& rhs) const
   {
-    // NOLINTBEGIN(readability-simplify-boolean-expr)
+    {% if klass.equal_fields | length == 1 %}
+    //User Code Begin ==
+    //User Code End ==
+    return {{klass.equal_fields[0].left}} == {{klass.equal_fields[0].right}};
+    {% else %}
     {% for eq in klass.equal_fields %}
     if ({{eq.left}} != {{eq.right}}) {
       return false;
@@ -28,14 +32,16 @@ namespace odb {
     //User Code Begin ==
     //User Code End ==
     return true;
-    // NOLINTEND(readability-simplify-boolean-expr)
+    {% endif %}
   }
 
   bool _{{klass.name}}::operator<(const _{{klass.name}}& rhs) const
   {
     {% if klass.less_fields | length == 1 %}
-    // NOLINTBEGIN(readability-simplify-boolean-expr)
-    {% endif %}
+    //User Code Begin <
+    //User Code End <
+    return {{klass.less_fields[0].left}} < {{klass.less_fields[0].right}};
+    {% else %}
     {% for less in klass.less_fields %}
     if ({{less.left}} >= {{less.right}}) {
       return false;
@@ -45,8 +51,6 @@ namespace odb {
     //User Code Begin <
     //User Code End <
     return true;
-    {% if klass.less_fields | length == 1 %}
-    // NOLINTEND(readability-simplify-boolean-expr)
     {% endif %}
   }
 
@@ -90,6 +94,10 @@ namespace odb {
   {% if klass.hasTables %}
   dbObjectTable* _{{klass.name}}::getObjectTable(dbObjectType type)
   {
+    {% if klass.fields | selectattr("table") | list | length == 1 %}
+    // A switch leaves room for user cases.
+    // NOLINTNEXTLINE(readability-trivial-switch)
+    {% endif %}
     switch (type) {
       {% for field in klass.fields %}
         {% if field.table %}
@@ -105,7 +113,7 @@ namespace odb {
     return getTable()->getObjectTable(type);
   }
   {% endif %}
-  void _{{klass.name}}::collectMemInfo(MemInfo& info)
+  void _{{klass.name}}::collectMemInfo(MemInfo& info) const
   {
     info.cnt++;
     info.size += sizeof(*this);
@@ -128,7 +136,7 @@ namespace odb {
       {% for field in klass.fields %}
         {% if field.kind.needs_free(field.name) %}
           if (name_) {
-            free((void*) name_);
+            free(name_);
           }
         {% endif %}
         {% if field.table %}
@@ -154,7 +162,7 @@ namespace odb {
       void {{klass.name}}::{{field.setterFunctionName}}( {% if field.isSetByRef %}const {{field.setterArgumentType}}&{% else %}{{field.setterArgumentType}}{% endif %} {{field.argument}} )
       {
     
-        _{{klass.name}}* obj = (_{{klass.name}}*)this;
+        _{{klass.name}}* obj = reinterpret_cast<_{{klass.name}}*>(this);
 
         obj->{{field.name}}={{field.kind.setter_assign_rhs(field.argument)}};
       }
@@ -165,22 +173,22 @@ namespace odb {
       {
       {% set getter_kind = field.kind.getter_kind() %}
       {% if getter_kind == 'dbset' %}
-          _{{klass.name}}* obj = (_{{klass.name}}*)this;
+          _{{klass.name}}* obj = reinterpret_cast<_{{klass.name}}*>(const_cast<{{klass.name}}*>(this));
           return dbSet<{{field.table_base_type}}>(obj, obj->{{field.name}});
       {% elif getter_kind == 'out_param' %}
-          _{{klass.name}}* obj = (_{{klass.name}}*)this;
+          const _{{klass.name}}* obj = reinterpret_cast<const _{{klass.name}}*>(this);
           tbl = obj->{{field.name}};
       {% elif getter_kind == 'hash_find' %}
-          _{{klass.name}}* obj = (_{{klass.name}}*)this;
-          return ({{field.getterReturnType}}) obj->{{field.name}}.find(name);
+          _{{klass.name}}* obj = reinterpret_cast<_{{klass.name}}*>(const_cast<{{klass.name}}*>(this));
+          return reinterpret_cast<{{field.getterReturnType}}>(obj->{{field.name}}.find(name));
       {% else %}
-          _{{klass.name}}* obj = (_{{klass.name}}*)this;
+          const _{{klass.name}}* obj = reinterpret_cast<const _{{klass.name}}*>(this);
           {% if getter_kind == 'ref_lookup' %}
             if(obj->{{field.name}} == 0) {
               return nullptr;
             }
-            _{{field.parent}}* par = (_{{field.parent}}*) obj->getOwner();
-            return ({{field.refType}}) par->{{field.refTable}}->getPtr(obj->{{field.name}});
+            _{{field.parent}}* par = static_cast<_{{field.parent}}*>(obj->getOwner());
+            return reinterpret_cast<{{field.refType}}>(par->{{field.refTable}}->getPtr(obj->{{field.name}}));
           {% else %}
             return obj->{{field.name}};
           {% endif %}
@@ -197,7 +205,7 @@ namespace odb {
         void {{klass.name}}::{{field.setterFunctionName}}( {{field.setterArgumentType}} {{field.argument}} )
         {
       
-          _{{klass.name}}* obj = (_{{klass.name}}*)this;
+          _{{klass.name}}* obj = reinterpret_cast<_{{klass.name}}*>(this);
       
           obj->{{_struct.in_class_name}}.{{field.name}}={{field.argument}};
       
@@ -207,7 +215,7 @@ namespace odb {
       {% if 'no-get' not in field.flags %}
         {{field.getterReturnType}} {{klass.name}}::{{field.getterFunctionName}}() const
         {
-          _{{klass.name}}* obj = (_{{klass.name}}*)this;
+          const _{{klass.name}}* obj = reinterpret_cast<const _{{klass.name}}*>(this);
           
           return obj->{{_struct.in_class_name}}.{{field.name}};
         }
@@ -221,16 +229,16 @@ namespace odb {
   {% if klass.gen_create %}
   {{klass.name}}* {{klass.name}}::create({{klass.factory_parent}}* parent)
   {
-    _{{klass.factory_parent}}* _parent = (_{{klass.factory_parent}}*) parent;
-    return ({{klass.name}}*) _parent->{{klass.factory_table}}->create();
+    _{{klass.factory_parent}}* _parent = reinterpret_cast<_{{klass.factory_parent}}*>(parent);
+    return reinterpret_cast<{{klass.name}}*>(_parent->{{klass.factory_table}}->create());
   }
   {% endif %}
   {% if klass.gen_destroy %}
   void {{klass.name}}::destroy({{klass.name}}* obj)
   {
-    _{{klass.factory_parent}}* _parent = (_{{klass.factory_parent}}*) obj->getImpl()->getOwner();
+    _{{klass.factory_parent}}* _parent = static_cast<_{{klass.factory_parent}}*>(obj->getImpl()->getOwner());
     dbProperty::destroyProperties(obj);
-    _parent->{{klass.factory_table}}->destroy((_{{klass.name}}*) obj);
+    _parent->{{klass.factory_table}}->destroy(reinterpret_cast<_{{klass.name}}*>(obj));
   }
   {% endif %}
   //User Code Begin {{klass.name}}PublicMethods

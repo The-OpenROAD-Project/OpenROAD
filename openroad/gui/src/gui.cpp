@@ -52,6 +52,7 @@
 #include "utl/Logger.h"
 #include "utl/decode.h"
 #include "utl/exception.h"
+#include "web/core.h"
 #include "web/descriptor_registry.h"
 
 extern int cmd_argc;
@@ -363,6 +364,11 @@ class QtGuiBackend : public GuiBackend
   void restoreDisplayControls() override
   {
     main_window->getControls()->restore();
+  }
+
+  std::vector<std::string> displayControlPaths() override
+  {
+    return main_window->getControls()->controlPaths();
   }
 
   void addFocusNet(odb::dbNet* net) override

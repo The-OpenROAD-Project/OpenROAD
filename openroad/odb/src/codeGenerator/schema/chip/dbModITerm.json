@@ -1,5 +1,6 @@
 {
     "name":"dbModITerm",
+    "cpp_sys_includes": ["fmt/format.h"],
     "needs_non_default_destructor" : "true",
     "assert_alignment_is_multiple_of": 8,
     "fields":[

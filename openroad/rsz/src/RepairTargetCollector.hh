@@ -11,6 +11,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -35,6 +36,8 @@ class ThreadPool;
 }
 
 namespace rsz {
+
+class ClockSourceInstances;
 
 using std::pair;
 using std::set;
@@ -177,6 +180,12 @@ class RepairTargetCollector
   // Re-run the one group query behind the WNS/TNS numbers. Cheap enough to
   // call per reported row, and keeps them live as repair edits the netlist.
   void refreshGroupSlacks();
+  // Drop cached path pointers for the path group before timing or netlist
+  // edits invalidate them.
+  void clearGroupWorstPaths();
+  // Off by default so legacy phases do not keep path pointers across edits.
+  // This setting takes effect during refreshGroupSlacks().
+  void setCacheGroupWorstPaths(bool cache);
   sta::Slack getPathSlackByIndex(const sta::Pin* endpoint_pin, int path_index);
   const vector<std::pair<const sta::Pin*, sta::Slack>>& getViolatingEndpoints()
       const
@@ -192,6 +201,9 @@ class RepairTargetCollector
   {
     record_crit_path_load_pins_ = record;
   }
+  // The instances that drive a clock or sit on a generated clock's source
+  // path, found on the first call after init().  Main thread only.
+  const ClockSourceInstances& clockSourceInstances() const;
 
   // Public startpoint collection for STARTPOINT_FANOUT Phase
   void collectViolatingStartpoints();
@@ -212,9 +224,20 @@ class RepairTargetCollector
   sta::Slack endpointSlack(sta::Vertex* endpoint) const;
   void worstSlack(sta::Slack& worst_slack, sta::Vertex*& worst_vertex) const;
   sta::Slack totalNegativeSlack() const;
+  void worstAndTotalNegativeSlack(sta::Slack& worst_slack,
+                                  sta::Vertex*& worst_vertex,
+                                  sta::Slack& tns) const;
 
   std::vector<Target> collectPathDriverTargets(sta::Path* path,
                                                sta::Slack path_slack) const;
+  // Whether endpoint_pin's cell can be a capture-cell target: a flip-flop
+  // or register bank, not a clock gate, whose Liberty setup check constrains
+  // the pin.
+  bool isCaptureCellPin(const sta::Pin* endpoint_pin) const;
+  // The capture-cell target of path's endpoint: the cell whose Liberty
+  // setup check constrains it.  Null for a port or an unconstrained input.
+  std::optional<Target> makeCaptureCellTarget(sta::Path* path,
+                                              sta::Slack path_slack) const;
   // The path-driver targets of the violating endpoints [begin, end) in
   // worst-slack-first order.  visited_pins dedups drivers across successive
   // chunks of one scan; the caller owns it.
@@ -223,6 +246,11 @@ class RepairTargetCollector
       size_t begin_endpoint,
       size_t end_endpoint,
       std::unordered_set<sta::Pin*>& visited_pins) const;
+  // The capture-cell targets of the violating endpoints [0, end) in
+  // worst-slack-first order, one per cell that is_valid_cell accepts.
+  std::vector<Target> collectCaptureCellTargets(
+      const std::function<bool(sta::Instance*)>& is_valid_cell,
+      size_t end_endpoint) const;
 
   // Startpoint iteration methods
   void setToStartpoint(int index);
@@ -334,6 +362,13 @@ class RepairTargetCollector
   // Endpoints violating within the selected path group, with their group
   // slack. Source of the group aware WNS/TNS; empty when unrestricted.
   PathGroupFilter::GroupSlacks group_slacks_;
+  // Graph-owned worst path pointer per violating endpoint in the selected
+  // group. Filled by refreshGroupSlacks() when enabled and cleared before
+  // netlist edits.
+  std::unordered_map<const sta::Vertex*, sta::Path*> group_worst_paths_;
+  bool cache_group_worst_paths_{false};
+
+  sta::Path* cachedWorstSlackPath(sta::Vertex* endpoint) const;
 
   // === Pin data maintenance =================================================
   void updatePinData(const sta::Pin* pin, pinData& pd);
@@ -421,6 +456,8 @@ class RepairTargetCollector
   // True makes the scan walk the worst path of every violating endpoint so
   // crit_path_load_pins_ covers endpoints beyond the current target chunk.
   bool record_crit_path_load_pins_{false};
+  // clockSourceInstances(); init() clears it.
+  mutable std::unique_ptr<ClockSourceInstances> clock_sources_;
 
   // === Endpoint iteration state ============================================
   // Endpoint pass tracking

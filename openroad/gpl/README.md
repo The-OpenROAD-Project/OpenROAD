@@ -52,22 +52,27 @@ activity, so that nets that toggle often are kept short and use less switching
 power. The activity is read from `read_saif`, `read_vcd` or
 `set_power_activity` if given, otherwise from the OpenSTA default propagation,
 in the same scene (`set_scene`) that `report_power` uses. The extra weight
-scales with activity. Clock nets are not weighted.
+scales with activity and covers both signal and clock nets. A signal net gets
+it directly. For a clock net, `gpl` predicts the sink clusters that
+`clock_tree_synthesis -sink_clustering_enable` would build at the current
+placement with the `set_cts_config` settings, and adds a virtual leaf net over
+each cluster, weighted by the activity of the clock. The leaf nets are
+predicted at each overflow of `-power_driven_clock_leaf_overflow`, and again
+right after each timing-driven iteration.
 
-When the routability-driven option is enabled, each of its iterations will 
-execute RUDY to provide an estimation of routing congestion. Congested tiles 
-will have the area of their logic cells inflated to reduce routing congestion. 
-The iterations will attempt to achieve the target RC (routing congestion) 
-by comparing it to the final RC at each iteration. If the algorithm takes too 
-long during routability-driven execution, consider raising the target RC value 
-(`-routability_target_rc_metric`) to alleviate the constraints. The final RC 
-value is calculated based on the weight coefficients. The algorithm will stop 
-if the RC is not decreasing for three consecutive iterations.
+When the routability-driven option is enabled, `gpl` measures routing
+congestion along a monotone schedule of falling overflow thresholds during the
+Nesterov descent, using RUDY by default (or FastRoute when
+`-routability_use_grt` is set). When the weighted congestion exceeds the target
+RC (`-routability_target_rc_metric`), standard cells in congested tiles are
+inflated in place—split across each hot tile's cells by the RUDY demand on
+their pins (or by cell area on the GRT path)—paid for by removing fillers,
+without snapshots or reverts.
 
 With timing-driven and routability-driven placement enabled, retained timing
 repairs also inflate new cells in congested areas after routability refinement
 finishes. This shares the inflation budget and removes fillers to pay for added
-area, without raising density or restarting routability.
+area, without raising density.
 
 Initial-placement arguments
 - They begin with `-initial_place`.
@@ -75,14 +80,14 @@ Initial-placement arguments
 
 Routability-driven arguments
 - They begin with `-routability`.
-- `-routability_target_rc_metric`, `-routability_snapshot_overflow`, `-routability_check_overflow`, `-routability_max_density`, `-routability_inflation_ratio_coef`, `-routability_max_inflation_ratio`, `-routability_min_congestion_for_inflation`, `-routability_rc_coefficients`
+- `-routability_use_grt`, `-routability_target_rc_metric`, `-routability_max_density`, `-routability_inflation_ratio_coef`, `-routability_max_inflation_ratio`, `-routability_min_congestion_for_inflation`, `-routability_max_inflation_total`, `-routability_inflation_overflow`, `-routability_max_inflation_step`, `-routability_rc_coefficients`
 
 Timing-driven arguments
 - They begin with `-timing_driven`.
 - `-timing_driven_net_reweight_overflow`, `-timing_driven_net_weight_max`, `-timing_driven_nets_percentage`, `keep_resize_below_overflow`, `-timing_driven_repair_timing`, `-timing_driven_repair_tns_end_percent`
 
 Power-driven arguments
-- `-power_driven_net_weight`
+- `-power_driven_net_weight`, `-power_driven_clock_leaf_overflow`
 
 ```tcl
 global_placement
@@ -107,11 +112,13 @@ global_placement
     [-initial_place_max_fanout initial_place_max_fanout]\
     [-routability_use_grt]\
     [-routability_target_rc_metric routability_target_rc_metric]\
-    [-routability_check_overflow routability_check_overflow]\
-    [-routability_snapshot_overflow routability_snapshot_overflow]\
     [-routability_max_density routability_max_density]\
     [-routability_inflation_ratio_coef routability_inflation_ratio_coef]\
     [-routability_max_inflation_ratio routability_max_inflation_ratio]\
+    [-routability_min_congestion_for_inflation routability_min_congestion_for_inflation]\
+    [-routability_max_inflation_total routability_max_inflation_total]\
+    [-routability_inflation_overflow routability_inflation_overflow]\
+    [-routability_max_inflation_step routability_max_inflation_step]\
     [-routability_rc_coefficients routability_rc_coefficients]\
     [-keep_resize_below_overflow keep_resize_below_overflow]\
     [-timing_driven_net_reweight_overflow timing_driven_net_reweight_overflow]\
@@ -120,6 +127,8 @@ global_placement
     [-timing_driven_repair_timing]\
     [-timing_driven_repair_tns_end_percent timing_driven_repair_tns_end_percent]\
     [-power_driven_net_weight power_driven_net_weight]\
+    [-power_driven_clock_leaf_overflow power_driven_clock_leaf_overflow]\
+    [-custom_net_weights custom_net_weights]\
     [-pad_left pad_left]\
     [-pad_right pad_right]\
     [-disable_revert_if_diverge]\
@@ -138,7 +147,7 @@ global_placement
 | `-timing_driven` | Enable timing-driven mode. See [link](#timing-driven-arguments) for timing-specific arguments. |
 | `-power_driven` | Enable power-driven mode. See [link](#power-driven-arguments) for power-specific arguments. |
 | `-routability_driven` | Enable routability-driven mode. See [link](#routability-driven-arguments) for routability-specific arguments. |
-| `-skip_initial_place` | Skip the initial placement (Biconjugate gradient stabilized, or BiCGSTAB solving) before Nesterov placement. Initial placement improves HPWL by ~5% on large designs. Equivalent to `-initial_place_max_iter 0`. | 
+| `-skip_initial_place` | Skip the initial placement (conjugate gradient solving) before Nesterov placement. Initial placement improves HPWL by ~5% on large designs. Equivalent to `-initial_place_max_iter 0`. | 
 | `-skip_nesterov_place` | Skip the nesterov placement. | 
 | `-force_center_initial_place` | Initiate instances at the center of the core (or region) before initial placement, even if they already have a valid ODB location. By default, the placer will use the existing ODB locations if available. |
 | `-incremental` | Enable the incremental global placement. Users would need to tune other parameters (e.g., `init_density_penalty`) with pre-placed solutions. | 
@@ -153,13 +162,14 @@ global_placement
 | `-pad_left` | Set left padding in terms of number of sites. The default value is `0`, and the allowed values are integers `[0, MAX_INT]` |
 | `-pad_right` | Set right padding in terms of number of sites. The default value is `0`, and the allowed values are integers `[0, MAX_INT]` |
 | `-skip_io` | Flag to ignore the IO ports when computing wirelength during placement. The default value is False, allowed values are boolean. |
-| `-place_ios` | Flag to co-optimize movable IO pins with cells in the same placement solve. Pins move along the die perimeter, or in 2D inside their region when `set_io_pin_constraint -region up:` puts them on a `define_pin_shape_pattern` grid. The pin layers and spacing come from `set_place_config`, which must set both the horizontal and the vertical layers. The pins are legalized with the pin placer at the end, so the separate `place_pins` step can be skipped. Not supported on a rectilinear die. Cannot be combined with `-incremental`, `-skip_io`, or `-skip_nesterov_place`. The default value is False, allowed values are boolean. |
+| `-place_ios` | Flag to co-optimize movable IO pins with cells in the same placement solve. Pins move along the die perimeter, or in 2D inside their region when `set_io_pin_constraint -region up:` puts them on a `define_pin_shape_pattern` grid. The pin layers and spacing come from `set_placer_config`, which must set both the horizontal and the vertical layers. The pins are legalized with the pin placer at the end, so the separate `place_pins` step can be skipped. Not supported on a rectilinear die. Cannot be combined with `-incremental`, `-skip_io`, or `-skip_nesterov_place`. The default value is False, allowed values are boolean. |
 | `-disable_revert_if_diverge` | Flag to make gpl store the placement state along iterations, if a divergence is detected, gpl reverts to the snapshot state. The default value is disabled. |
 | `-disable_pin_density_adjust` | Flag to disable instance pin density area adjustment. The pin density area adjustment is enabled by default. |
 | `-enable_routing_congestion` | Flag to run global routing after global placement, enabling the Routing Congestion Heatmap.|
 | `-virtual_cts` | Flag to build a lightweight virtual clock tree during global placement. Clock tree is used to compute clock network latency per clock sink to model clock skew during timing-driven placement. Virtual CTS runs before each timing-driven iteration. |
 | `-virtual_cts_max_skew_fraction` | Set max insertion delay as fraction of clock period. Valid range is [0, 1]; out-of-range values are clamped. Default is 0.10 (10%). |
 | `-random_seed` | Set random seed for placement perturbation. Perturbation shifts standard cells by random offsets drawn from a 2D circular Gaussian distribution at the start of global placement to explore layout variations. Default is `1`. |
+| `-custom_net_weights` | Multiply the wirelength weight of the given nets during Nesterov placement, as a Tcl list of net name and weight pairs, e.g. `{net1 2.0 net2 0.5}`. The weight stacks with the timing-driven and power-driven weights; nets not listed keep `1`. Allowed weights are positive floats. |
 | `-perturb_dist` | Set the perturbation distance (radius) in nanometers. Under a 2D circular Gaussian distribution, 99.5% of the cell perturbations will fall within this radius. If not provided (or <= 0), it defaults to 0.5 microns or one standard cell height (row height), whichever is smaller. |
 
 #### Initial-Placement Arguments
@@ -175,12 +185,13 @@ global_placement
 | ----- | ----- |
 | `-routability_use_grt` | Use this tag to execute routability using FastRoute from grt for routing congestion, which is more precise but has a high runtime cost. By default, routability mode uses RUDY, which is faster. |
 | `-routability_target_rc_metric` | Set target RC metric for routability mode. The algorithm will try to reach this RC value. The default value is `1.01`, and the allowed values are floats. |
-| `-routability_snapshot_overflow` | Set the overflow threshold for saving a snapshot during routability-driven placement. The default value is `0.6` and the allowed values are floats `[0, 1]`. |
-| `-routability_check_overflow` | Set overflow threshold for routability mode. The default value is `0.3`, and the allowed values are floats `[0, 1]`. |
 | `-routability_max_density` | Set density threshold for routability mode. The default value is `0.99`, and the allowed values are floats `[0, 1]`. |
 | `-routability_inflation_ratio_coef` | Set inflation ratio coefficient for routability mode. The default value is `2`, and the allowed values are floats. |
 | `-routability_max_inflation_ratio` | Set inflation ratio threshold for routability mode to prevent overly aggressive adjustments. The default value is `3`, and the allowed values are floats. |
 | `-routability_min_congestion_for_inflation` | Tiles with a congestion value below this value will not be inflated. The default value is `0.95`, and the allowed values are floats `[0, 1]`. |
+| `-routability_max_inflation_total` | Ceiling on the artificial area routability may add, as a fraction of the initial movable area. The default value is `0.30`, and the allowed values are positive floats. |
+| `-routability_inflation_overflow` | Overflow thresholds at which routability inflates cells. Inflation step i runs once the overflow falls to the i-th threshold. It comes in the form of a Tcl list in descending order. The default value is `{0.18 0.15 0.13 0.115 0.105}`, and the allowed values are floats `[0, 1]`. |
+| `-routability_max_inflation_step` | Maximum area one routability inflation step may add, as a fraction of the initial movable area. The default value is `0.06`, and the allowed values are positive floats. |
 | `-routability_rc_coefficients` | Set routability RC coefficients for calculating the averate routing congestion. They relate to the 0.5%, 1%, 2%, and 5% most congested tiles. It comes in the form of a Tcl List `{k1, k2, k3, k4}`. The default value for each coefficient is `{1.0, 1.0, 0.0, 0.0}` respectively, and the allowed values are floats. |
 
 #### Timing-Driven Arguments
@@ -198,11 +209,12 @@ global_placement
 
 | Switch Name | Description |
 | ----- | ----- |
-| `-power_driven_net_weight` | Set the extra net weight in power-driven mode for a net that toggles once per cycle of the fastest clock. A net gains this value times its toggles per cycle, capped at one toggle. The default value is `1`, and the allowed values are floats `>= 0`. |
+| `-power_driven_net_weight` | Set the extra net weight in power-driven mode for a net that toggles once per cycle of the fastest clock. A signal net gains this value times its toggles per cycle, capped at one toggle. A clock leaf net gains this value times the toggles per cycle of its clock, uncapped. The default value is `1`, and the allowed values are floats `>= 0`. |
+| `-power_driven_clock_leaf_overflow` | Set overflow thresholds for predicting the clock leaf nets in power-driven mode. Allowed value is a Tcl list of integers where each number is `[0, 100]`. Default values are [64, 20]. An empty list disables the clock leaf nets. |
 
 ### Placement Configuration
 
-The `set_place_config` command keeps placement settings in the design's block
+The `set_placer_config` command keeps placement settings in the design's block
 properties, so they persist when the design is written and read back. Each call
 changes only the options it is given. The options below set the slots where
 the IO pins are placed: `place_pins` uses them for any switch it is not given,
@@ -211,12 +223,13 @@ Regions and groups of pins are not part of these settings; define them with
 `exclude_io_pin_region` and `set_io_pin_constraint`.
 
 ```tcl
-set_place_config
+set_placer_config
     [-io_pin_hor_layers h_layers]
     [-io_pin_ver_layers v_layers]
     [-io_pin_corner_avoidance distance]
     [-io_pin_min_distance min_dist]
     [-io_pin_min_distance_in_tracks]
+    [-io_pin_layer_min_distance layer_min_dists]
 ```
 
 #### Options
@@ -227,19 +240,21 @@ set_place_config
 | `-io_pin_ver_layers` | The layers to create the metal shapes of pins placed in vertical tracks. It can be a single layer or a list of layer names. |
 | `-io_pin_corner_avoidance` | The distance (in microns) from each corner within which pin placement should be avoided. The default value is `1` micron or 15 tracks, whichever is smaller. |
 | `-io_pin_min_distance` | The minimum distance between pins on the die boundary. This distance can be in microns (default) or in number of tracks between each pin. The default value is the length of two routing tracks between each pin. |
-| `-io_pin_min_distance_in_tracks` | Flag that allows setting the min distance in number of tracks instead of microns. It requires `-io_pin_min_distance`. |
+| `-io_pin_min_distance_in_tracks` | Flag that allows setting the min distance in number of tracks instead of microns. It applies to the min distances given in the same call, and requires `-io_pin_min_distance` or `-io_pin_layer_min_distance`. |
+| `-io_pin_layer_min_distance` | A list of layer and distance pairs, such as `{M3 2 M5 2}`, that sets the minimum distance between pins on those layers. It replaces the saved list. Layers not in the list use `-io_pin_min_distance`. `place_pins -layer_min_distance` replaces the whole list for its own run. |
 
 ### Reset Placement Configuration
 
-The `reset_place_config` command removes the given settings, or all of them
+The `reset_placer_config` command removes the given settings, or all of them
 when no option is given.
 
 ```tcl
-reset_place_config
+reset_placer_config
     [-io_pin_hor_layers]
     [-io_pin_ver_layers]
     [-io_pin_corner_avoidance]
     [-io_pin_min_distance]
+    [-io_pin_layer_min_distance]
 ```
 
 #### Options
@@ -250,13 +265,16 @@ reset_place_config
 | `-io_pin_ver_layers` | Remove the vertical pin layers. |
 | `-io_pin_corner_avoidance` | Remove the corner avoidance distance. |
 | `-io_pin_min_distance` | Remove the minimum distance between pins, and whether it is in tracks. |
+| `-io_pin_layer_min_distance` | Remove the per-layer minimum distances between pins, and whether they are in tracks. |
 
 ### Report Placement Configuration
 
-The `report_place_config` command reports the current settings.
+The `report_placer_config` command reports the current settings. With a
+per-layer minimum distance, it also says what the other layers use, and names
+the layers that are not in the saved pin layers of their direction.
 
 ```tcl
-report_place_config
+report_placer_config
 ```
 
 ### Cluster Flops
@@ -325,7 +343,7 @@ global_placement_debug
 | `-images_path` | Path for saving generated images. |
 | `-draw_bins` | Activates visualization of placement bins, showcasing their density (indicated by the shade of white) and the direction of forces acting on them (depicted in red). The default setting is disabled. |
 | `-initial` | Pauses the debug process during the initial placement phase. The default setting is disabled. |
-| `-generate_images` | Generates a GIF animation showing the placement progression and a GIF composed of images right before each routability revert. Also saves snapshot images at the end of each routability and timing-driven iteration, including heatmaps. |
+| `-generate_images` | Generates a GIF animation showing the placement progression and saves snapshot images at the end of routability and timing-driven iterations, including heatmaps. |
 
 Example: `global_placement_debug -pause 100 -update 1 -initial -draw_bins -inst _614_`
 This command configures the debugger to pause every 100 iterations, with layout updates occurring every iteration. It enables initial placement stage visualization, bin drawing, and specifically highlights instance 614.

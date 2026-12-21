@@ -7,11 +7,11 @@
 #include <utility>
 #include <vector>
 
+#include "CoverMap.h"
+#include "Model.h"
 #include "fsv/Itf.h"
 #include "fsv/Stack.h"
 #include "gtest/gtest.h"
-#include "pex/CoverMap.h"
-#include "pex/Model.h"
 
 namespace pex {
 namespace {
@@ -31,10 +31,12 @@ Model sampleModel()
   Model model;
   for (const char* below : {"", "met1"}) {
     for (const char* above : {"", "met3", "met5"}) {
-      model.addLateral({"met2", below, above}, LateralTable({0.14}, {0.14}));
+      model.addLateral({.layer = "met2", .below = below, .above = above},
+                       LateralTable({0.14}, {0.14}));
     }
   }
-  model.addCrossing({"met2", "met3", ""}, CrossingTable({1}, {{0.5, 0.5}}));
+  model.addCrossing({.layer = "met2", .cover = "met3", .opposite = ""},
+                    CrossingTable({1}, {{.total = 0.5, .cross = 0.5}}));
   return model;
 }
 
@@ -65,14 +67,15 @@ TEST(CoverMap, InterpolatesBetweenTabulatedCovers)
   ASSERT_EQ(met4.size(), 2u);
   EXPECT_EQ(met4[0].key, "met3");
   EXPECT_EQ(met4[1].key, "met5");
-  const double d3 = map.distance(stack.layer("met3"));
-  const double d4 = map.distance(stack.layer("met4"));
-  const double d5 = map.distance(stack.layer("met5"));
-  const double t = std::log(d4 / d3) / std::log(d5 / d3);
-  EXPECT_NEAR(met4[1].weight, t, 1e-12);
+  const double distance_met3 = map.distance(stack.layer("met3"));
+  const double distance_met4 = map.distance(stack.layer("met4"));
+  const double distance_met5 = map.distance(stack.layer("met5"));
+  const double expected_weight = std::log(distance_met4 / distance_met3)
+                                 / std::log(distance_met5 / distance_met3);
+  EXPECT_NEAR(met4[1].weight, expected_weight, 1e-12);
   EXPECT_NEAR(met4[0].weight + met4[1].weight, 1, 1e-12);
-  EXPECT_GT(t, 0);
-  EXPECT_LT(t, 1);
+  EXPECT_GT(expected_weight, 0);
+  EXPECT_LT(expected_weight, 1);
   // Below met2 only met1 is tabulated: li1 and fieldpoly take it alone.
   const std::vector<CoverMap::Part> li1 = map.resolve(stack.layer("li1"));
   ASSERT_EQ(li1.size(), 1u);
@@ -109,27 +112,28 @@ TEST(CoverMap, CrossingTableOfTheNearestTabulatedCover)
 TEST(CoverMap, TouchingCoverStaysFinite)
 {
   fsv::Stack stack;
-  stack.addDielectric({"d", 0, 10, 4});
+  stack.addDielectric({.name = "d", .bottom = 0, .top = 10, .eps = 4});
   for (const auto& [name, bottom] :
        {std::pair{"m1", 1.0}, {"m2", 1.2}, {"m3", 1.5}, {"m4", 2.5}}) {
-    fsv::Stack::Conductor c;
-    c.name = name;
-    c.bottom = bottom;
-    c.top = bottom + 0.2;  // m2 sits on m1's top face
-    stack.addConductor(c);
+    fsv::Stack::Conductor conductor;
+    conductor.name = name;
+    conductor.bottom = bottom;
+    conductor.top = bottom + 0.2;  // m2 sits on m1's top face
+    stack.addConductor(conductor);
   }
   Model model;
   for (const char* above : {"", "m2", "m4"}) {
-    model.addLateral({"m1", "", above}, LateralTable({0.1}, {0.1}));
+    model.addLateral({.layer = "m1", .below = "", .above = above},
+                     LateralTable({0.1}, {0.1}));
   }
   const CoverMap map(stack, model, stack.layer("m1"));
   EXPECT_EQ(map.distance(stack.layer("m2")), 0);
   const std::vector<CoverMap::Part> parts = map.resolve(stack.layer("m3"));
   ASSERT_EQ(parts.size(), 2u);
-  for (const CoverMap::Part& p : parts) {
-    EXPECT_TRUE(std::isfinite(p.weight));
-    EXPECT_GE(p.weight, 0);
-    EXPECT_LE(p.weight, 1);
+  for (const CoverMap::Part& part : parts) {
+    EXPECT_TRUE(std::isfinite(part.weight));
+    EXPECT_GE(part.weight, 0);
+    EXPECT_LE(part.weight, 1);
   }
 }
 

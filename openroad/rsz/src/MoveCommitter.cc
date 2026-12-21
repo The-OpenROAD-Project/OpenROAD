@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <stack>
 #include <string>
 #include <unordered_set>
@@ -66,9 +67,6 @@ MoveCommitter::MoveCommitter(Resizer& resizer)
 void MoveCommitter::init()
 {
   pending_move_results_ = std::stack<std::vector<MoveResult>>{};
-  std::ranges::fill(summary_carried_by_type_, 0);
-  summary_carried_by_type_[typeIndex(MoveType::kSizeUpMatch)]
-      = persisted_summary_by_type_[typeIndex(MoveType::kSizeUpMatch)];
   std::ranges::fill(pending_by_type_, 0);
   std::ranges::fill(committed_by_type_, 0);
   for (size_t index = 0; index < pending_instances_by_type_.size(); ++index) {
@@ -364,12 +362,6 @@ void MoveCommitter::recordAcceptedResult(const MoveResult& result)
   ++netlist_edits_;
   for (sta::Instance* inst : result.touched_instances) {
     pending_instances_by_type_[index].insert(inst);
-    // Preserve legacy BaseMove semantics: once a move type touched an
-    // instance in this repair session, later guards still see it even if the
-    // journal branch is restored.
-    // FIXME: This should be removed after policies start using the nested
-    // journaling capability.
-    committed_instances_by_type_[index].insert(inst);
   }
 }
 
@@ -599,9 +591,6 @@ void MoveCommitter::acceptPendingMoves()
   resizer_.addAcceptedLegacyMoveCount(move_count);
 
   for (size_t index = 0; index < pending_by_type_.size(); ++index) {
-    if (index == typeIndex(MoveType::kSizeUpMatch)) {
-      persisted_summary_by_type_[index] += pending_by_type_[index];
-    }
     committed_by_type_[index] += pending_by_type_[index];
     pending_by_type_[index] = 0;
     committed_instances_by_type_[index].insert(
@@ -630,13 +619,17 @@ void MoveCommitter::rejectPendingMoves()
   logCommittedTotals();
 }
 
+bool MoveCommitter::isRevertibleCellMove(const MoveType type)
+{
+  return type == MoveType::kSizeUp || type == MoveType::kVtSwap;
+}
+
 bool MoveCommitter::rejectPendingCellMove(const MoveResult& result,
                                           const sta::Pin* driver_pin)
 {
   if (!result.accepted || result.move_count != 1
       || result.touched_instances.size() != 1
-      || (result.type != MoveType::kSizeUp && result.type != MoveType::kVtSwap)
-      || pending_move_results_.empty()) {
+      || !isRevertibleCellMove(result.type) || pending_move_results_.empty()) {
     return false;
   }
 
@@ -675,14 +668,13 @@ int MoveCommitter::committedMoves(const MoveType type) const
 int MoveCommitter::summaryCommittedMoves(const MoveType type) const
 {
   const size_t index = typeIndex(type);
-  return summary_carried_by_type_[index] + committed_by_type_[index];
+  return committed_by_type_[index];
 }
 
 int MoveCommitter::totalMoves(const MoveType type) const
 {
   const size_t index = typeIndex(type);
-  return summary_carried_by_type_[index] + committed_by_type_[index]
-         + pending_by_type_[index];
+  return committed_by_type_[index] + pending_by_type_[index];
 }
 
 bool MoveCommitter::hasPendingMoves(const MoveType type,

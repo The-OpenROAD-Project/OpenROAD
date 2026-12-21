@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #include "gseq.h"
@@ -1327,12 +1328,10 @@ uint32_t extRCModel::readRules_v2(Parser* parser,
   uint32_t diagDistCnt = 0;
 
   if (diag && strcmp(ouKey, "DIAGUNDER") == 0 && _diagModel == 2) {
-    parser->parseNextLine();
-    if (parser->isKeyword(0, "DIAG_WIDTH")) {
+    if (parser->parseNextLine() > 0 && parser->isKeyword(0, "DIAG_WIDTH")) {
       diagWidthCnt = parser->getInt(3);
     }
-    parser->parseNextLine();
-    if (parser->isKeyword(0, "DIAG_DIST")) {
+    if (parser->parseNextLine() > 0 && parser->isKeyword(0, "DIAG_DIST")) {
       diagDistCnt = parser->getInt(3);
     }
   }
@@ -1445,11 +1444,24 @@ uint32_t extDistWidthRCTable::readRulesUnder(Parser* parser,
 }
 uint32_t extRCModel::calcMinMaxRC(odb::dbTech* tech, const char* out_file)
 {
+  // Routing levels start at 1, so a model with data for any routing layer
+  // has _layerCnt >= 2.
+  if (_layerCnt < 2) {
+    logger_->error(utl::RCX,
+                   546,
+                   "Extraction model {} has no routing layer data.",
+                   _ruleFileName);
+  }
+
   dbSet<odb::dbTechLayer> layers = tech->getLayers();
   dbSet<odb::dbTechLayer>::iterator itr;
 
-  FILE* fp = openFile(out_file, "", "", "w");
+  FILE* fp = fopen(out_file, "w");
+  if (fp == nullptr) {
+    logger_->error(utl::RCX, 544, "Cannot open file {} for writing.", out_file);
+  }
   uint32_t cnt = 0;
+  const char* first_skipped_layer = nullptr;
   for (itr = layers.begin(); itr != layers.end(); ++itr) {
     odb::dbTechLayer* layer = *itr;
 
@@ -1457,9 +1469,17 @@ uint32_t extRCModel::calcMinMaxRC(odb::dbTech* tech, const char* out_file)
       continue;
     }
 
+    const int met = layer->getRoutingLevel();
+    // The model has tables for routing levels 1 to _layerCnt - 1 only.
+    if (std::cmp_greater_equal(met, _layerCnt)) {
+      if (first_skipped_layer == nullptr) {
+        first_skipped_layer = layer->getConstName();
+      }
+      continue;
+    }
+
     cnt++;
 
-    int met = layer->getRoutingLevel();
     int width = layer->getWidth();
     int dist = layer->getSpacing();
     if (dist == 0) {
@@ -1468,12 +1488,14 @@ uint32_t extRCModel::calcMinMaxRC(odb::dbTech* tech, const char* out_file)
 
     for (uint32_t jj = 0; jj < _modelCnt; jj++) {
       extMetRCTable* corner_model = _modelTable[jj];
+      extDistWidthRCTable* resTable = corner_model->_resOver[met];
       extDistWidthRCTable* rcTable = corner_model->_capOver[met];
+      if (resTable == nullptr || rcTable == nullptr) {
+        continue;
+      }
 
-      extDistRC* res_rc_min
-          = corner_model->_resOver[met]->getRes(0, width, 0, 0);
-      extDistRC* res_rc_max
-          = corner_model->_resOver[met]->getRes(0, width, dist, dist);
+      extDistRC* res_rc_min = resTable->getRes(0, width, 0, 0);
+      extDistRC* res_rc_max = resTable->getRes(0, width, dist, dist);
 
       extDistRC* rcMin = rcTable->getFringeRC(0, width);
 
@@ -1483,15 +1505,24 @@ uint32_t extRCModel::calcMinMaxRC(odb::dbTech* tech, const char* out_file)
       extDistRC* rcMax = nullptr;
       if (met == _layerCnt - 1) {  // over
         overMet = 0;
-        rcMax = corner_model->_capOver[met]->getFringeRC(underMet, width);
+        rcMax = rcTable->getFringeRC(underMet, width);
       } else if (met == 1) {  // over
         uint32_t n = overMet - met - 1;
-        rcMax = corner_model->_capUnder[met]->getRC(n, width, dist);
-      } else {
+        if (corner_model->_capUnder[met] != nullptr) {
+          rcMax = corner_model->_capUnder[met]->getRC(n, width, dist);
+        }
+      } else if (corner_model->_capOverUnder[met] != nullptr) {
         uint32_t maxOverUnderIndex = corner_model->_capOverUnder[met]->_metCnt;
-        uint32_t n = extRCModel::getMetIndexOverUnder(
+        const int n = extRCModel::getMetIndexOverUnder(
             met, underMet, overMet, _layerCnt, maxOverUnderIndex);
-        rcMax = corner_model->_capOverUnder[met]->getRC(n, width, dist);
+        if (n >= 0) {
+          rcMax = corner_model->_capOverUnder[met]->getRC(n, width, dist);
+        }
+      }
+      // No table or table entry for this layer, width, or over/under pair.
+      if (rcMin == nullptr || rcMax == nullptr || res_rc_min == nullptr
+          || res_rc_max == nullptr) {
+        continue;
       }
       // rcMin->printBound(stdout, "LO", layer->getConstName(), met, jj,
       // res_rc_min->getRes());
@@ -1504,6 +1535,14 @@ uint32_t extRCModel::calcMinMaxRC(odb::dbTech* tech, const char* out_file)
     }
   }
   fclose(fp);
+  if (first_skipped_layer != nullptr) {
+    logger_->warn(utl::RCX,
+                  545,
+                  "Extraction model has data for {} routing layers; skipped "
+                  "routing layers from {} up.",
+                  _layerCnt - 1,
+                  first_skipped_layer);
+  }
   return cnt;
 }
 void extDistRC::printBound(FILE* fp,

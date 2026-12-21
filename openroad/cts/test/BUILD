@@ -1,9 +1,10 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("@rules_python//python:defs.bzl", "py_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2025, The OpenROAD Authors
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -58,15 +59,19 @@ COMPULSORY_TESTS = [
     "skip_nets",
     "twice",
     "useful_skew",
+    "useful_skew_clock_gate",
     "virtual_clock_latency",
 ]
 
 PASSFAIL_TESTS = [
+    "colocated_registers",
     "dangling_clock_inverter",
     "dont_touch_sink",
     "dont_touch_skipped_net",
     "dont_touch_timing_buffer",
     "hier_dummy_load",
+    "multi_scene_char",
+    "undriven_clock_root",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -233,6 +238,11 @@ filegroup(
                 "sky130hs/sky130hs_std_cell.lef",
                 "sky130hs/sky130hs_tt.lib",
             ],
+            "multi_scene_char": [
+                "16sinks.def",
+                "Nangate45/Nangate45_fast.lib",
+                "Nangate45/Nangate45_slow.lib",
+            ],
             "no_clocks": [
                 "no_clock.def",
             ],
@@ -257,6 +267,10 @@ filegroup(
             ],
             "twice": [
                 "16sinks.def",
+            ],
+            "undriven_clock_root": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
             ],
             "useful_skew": [
                 "array_tile_ins_delay.lef",
@@ -302,6 +316,7 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -320,23 +335,37 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
 
-py_test(
-    name = "cts_man_tcl_check",
-    srcs = ["cts_man_tcl_check.py"],
-    data = ["//openroad/cts:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
+cc_test(
+    name = "TestPredictSinkClusters",
+    srcs = ["cpp/TestPredictSinkClusters.cc"],
+    data = ["check_buffers.def"],
+    deps = [
+        "//openroad/cts",
+        "//openroad/cts:cts_impl",
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/defin",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
-    deps = ["//docs/src/scripts:extract_utils"],
 )
 
-doc_check_test(
+man_tcl_check_test(
+    name = "cts_man_tcl_check",
+    module = "cts",
+)
+
+readme_msgs_check_test(
     name = "cts_readme_msgs_check",
     data = [
         "//openroad/cts:doc_files",

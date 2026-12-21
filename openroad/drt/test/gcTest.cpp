@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2020-2026, The OpenROAD Authors
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -8,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include "db/drObj/drNet.h"
+#include "db/drObj/drShape.h"
 #include "db/gcObj/gcNet.h"
 #include "db/obj/frMarker.h"
 #include "db/obj/frNet.h"
@@ -16,6 +19,7 @@
 #include "db/tech/frLayer.h"
 #include "db/tech/frLookupTbl.h"
 #include "db/tech/frViaDef.h"
+#include "dr/FlexDR.h"
 #include "fixture.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
@@ -28,6 +32,7 @@
 using odb::dbTechLayerType;
 
 namespace drt {
+namespace {
 
 // Fixture for GC tests
 struct GCFixture : public Fixture
@@ -200,9 +205,14 @@ TEST_P(GCViaContextFixture, imports_intersecting_figures)
   if (transpose) {
     local = odb::Rect(100, offset, 200, offset + 100);
   }
-  auto* figure = layer == 2   ? via->getLayer1Figs()[0].get()
-                 : layer == 3 ? via->getCutFigs()[0].get()
-                              : via->getLayer2Figs()[0].get();
+  frShape* figure = nullptr;
+  if (layer == 2) {
+    figure = via->getLayer1Figs()[0].get();
+  } else if (layer == 3) {
+    figure = via->getCutFigs()[0].get();
+  } else {
+    figure = via->getLayer2Figs()[0].get();
+  }
   static_cast<frRect*>(figure)->setBBox(local);
   auto outside = std::make_unique<frRect>();
   outside->setLayerNum(layer);
@@ -686,6 +696,7 @@ TEST_F(GCFixture, min_step)
 {
   // Setup
   makeMinStepConstraint(2);
+  EXPECT_TRUE(design->getTech()->hasMinStepConstraint());
 
   frNet* n1 = makeNet("n1");
 
@@ -705,6 +716,7 @@ TEST_F(GCFixture, min_step58_nobetweeneol)
   // Setup
   auto con = makeMinStep58Constraint(2);
   con->setEolWidth(200);
+  EXPECT_TRUE(design->getTech()->hasMinStepConstraint());
 
   frNet* n1 = makeNet("n1");
 
@@ -750,6 +762,76 @@ TEST_F(GCFixture, min_step58_minadjlength)
              2,
              frConstraintTypeEnum::frcLef58MinStepConstraint,
              odb::Rect(0, 50, 250, 70));
+}
+
+// Verify that LEF58_MINSTEP MINADJACENTLENGTH without EXCEPTRECTANGLE flags
+// a short 4-edge rectangle by default.
+TEST_F(GCFixture, min_step58_minadjlength_rect_enforced_by_default)
+{
+  auto con = makeMinStep58Constraint(2);
+  con->setMinStepLength(150);
+  con->setMinAdjacentLength(200);
+  con->setMaxEdges(1);
+
+  frNet* n_rect = makeNet("n_rect");
+  makePathseg(n_rect, 2, {100, 100}, {250, 100});
+
+  runGC();
+
+  auto& markers = worker.getMarkers();
+  ASSERT_FALSE(markers.empty());
+  for (const auto& marker : markers) {
+    EXPECT_EQ(marker->getConstraint()->typeId(),
+              frConstraintTypeEnum::frcLef58MinStepConstraint);
+    EXPECT_EQ(marker->getSrcs().count(n_rect), 1);
+  }
+}
+
+// Verify that setIgnoreRectMinStep() skips 4-edge rectangles for LEF58_MINSTEP
+// MINADJACENTLENGTH while still enforcing it on stepped (> 4-vertex) polygons.
+TEST_F(GCFixture, min_step58_minadjlength_ignore_rect)
+{
+  auto con = makeMinStep58Constraint(2);
+  con->setMinStepLength(150);
+  con->setMinAdjacentLength(200);
+  con->setMaxEdges(1);
+
+  // Pure 4-edge rectangle (150 x 100): violates without ignore, skipped with
+  // setIgnoreRectMinStep().
+  frNet* n_rect = makeNet("n_rect");
+  makePathseg(n_rect, 2, {100, 100}, {250, 100});
+
+  // Stepped polygon (> 4 vertices): must still be flagged with
+  // setIgnoreRectMinStep().
+  frNet* n_step = makeNet("n_step");
+  makePathseg(n_step, 2, {0, 500}, {500, 500});
+  makePathseg(n_step, 2, {200, 470}, {200, 570});
+
+  worker.setIgnoreRectMinStep();
+  runGC();
+
+  auto& markers = worker.getMarkers();
+  ASSERT_FALSE(markers.empty());
+  for (const auto& marker : markers) {
+    EXPECT_EQ(marker->getConstraint()->typeId(),
+              frConstraintTypeEnum::frcLef58MinStepConstraint);
+    EXPECT_EQ(marker->getSrcs().count(n_step), 1);
+    EXPECT_EQ(marker->getSrcs().count(n_rect), 0);
+  }
+}
+
+// Verify that setIgnoreRectMinStep() does not disable LEF 5.7 MINSTEP checks.
+TEST_F(GCFixture, min_step_enforced_with_ignore_rect)
+{
+  makeMinStepConstraint(2);
+  frNet* n1 = makeNet("n1");
+  makePathseg(n1, 2, {0, 0}, {200, 0});
+  makePathseg(n1, 2, {100, 20}, {200, 20});
+
+  worker.setIgnoreRectMinStep();
+  runGC();
+
+  EXPECT_EQ(worker.getMarkers().size(), 1);
 }
 
 // Check for a lef58 rect only violation.  The markers are
@@ -1717,6 +1799,68 @@ INSTANTIATE_TEST_SUITE_P(CutSpcAdjacentCutsSuite,
                          CutSpcAdjacentCutsFixture,
                          testing::Bool());
 
+TEST_F(GCFixture, cut_spc_adjacent_cuts_two_within_no_viol)
+{
+  // Setup
+  addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
+  addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
+  makeCutClass(3, "VA", 110, 110);
+
+  auto con = makeLef58CutSpacingConstraint_adjacentCut(3, 190, 3, 1, 190, 250);
+  EXPECT_TRUE(con->hasTwoCutWithin());
+  EXPECT_EQ(con->getCutWithin1(), 190);
+  EXPECT_EQ(con->getCutWithin2(), 250);
+
+  frNet* n1 = makeNet("n1");
+  frNet* n2 = makeNet("n2");
+  frNet* n3 = makeNet("n3");
+  frNet* n4 = makeNet("n4");
+  frViaDef* vd = makeViaDef("v", 3, {0, 0}, {110, 110});
+
+  makeVia(vd, n1, {1000, 1000});
+  makeVia(vd, n2, {1000, 820});
+  makeVia(vd, n3, {820, 1000});
+  makeVia(vd, n4, {1000, 1180});
+
+  runGC();
+
+  // All 3 neighbors at dist 180 are below within1 (190), so threshold of 3 is
+  // not met
+  auto& markers = worker.getMarkers();
+  EXPECT_EQ(markers.size(), 0);
+}
+
+TEST_F(GCFixture, cut_spc_adjacent_cuts_two_within_viol)
+{
+  // Setup
+  addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
+  addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
+  makeCutClass(3, "VA", 110, 110);
+
+  auto con = makeLef58CutSpacingConstraint_adjacentCut(3, 190, 3, 1, 150, 200);
+  EXPECT_TRUE(con->hasTwoCutWithin());
+  EXPECT_EQ(con->getCutWithin1(), 150);
+  EXPECT_EQ(con->getCutWithin2(), 200);
+
+  frNet* n1 = makeNet("n1");
+  frNet* n2 = makeNet("n2");
+  frNet* n3 = makeNet("n3");
+  frNet* n4 = makeNet("n4");
+  frViaDef* vd = makeViaDef("v", 3, {0, 0}, {110, 110});
+
+  makeVia(vd, n1, {1000, 1000});
+  // 3 neighbors at dist 180 (within [150, 200))
+  makeVia(vd, n2, {1000, 820});
+  makeVia(vd, n3, {820, 1000});
+  makeVia(vd, n4, {1000, 1180});
+
+  runGC();
+
+  // 3 neighbors in [150, 200) violate spacing of 190
+  auto& markers = worker.getMarkers();
+  EXPECT_EQ(markers.size(), 3);
+}
+
 TEST_F(GCFixture, cut_keepoutzone)
 {
   // Setup
@@ -1919,10 +2063,14 @@ struct EnclosureCandidateFixture
     for (int layer = 2; layer <= 4; ++layer) {
       auto shape = std::make_unique<frRect>();
       shape->setLayerNum(layer);
-      shape->setBBox(rectangle(layer == 3 ? cut
-                               : layer == (above ? 4 : 2)
-                                   ? plate
-                                   : odb::Rect(-250, -250, 250, 250)));
+      const int target_layer = above ? 4 : 2;
+      odb::Rect local_box(-250, -250, 250, 250);
+      if (layer == 3) {
+        local_box = cut;
+      } else if (layer == target_layer) {
+        local_box = plate;
+      }
+      shape->setBBox(rectangle(local_box));
       if (layer == 2) {
         via->addLayer1Fig(std::move(shape));
       } else if (layer == 3) {
@@ -2078,4 +2226,59 @@ INSTANTIATE_TEST_SUITE_P(ShortObsMinSpacingSuite,
                          ShortObsMinSpacingFixture,
                          testing::Bool());
 
+TEST_F(GCFixture, metal_width_via_map_cut_class)
+{
+  addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
+  addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
+  frViaDef* vd = makeViaDef("V2_BAR", 3, {0, 0}, {100, 100});
+  auto* rule = odb::dbMetalWidthViaMap::create(db_tech);
+  rule->setCutLayer(db_tech->findLayer("v2"));
+  rule->setViaName("CUTCLASS_SINGLE");
+  rule->setViaCutClass(true);
+  makeMetalWidthViaMap(3, rule);
+  frNet* n1 = makeNet("n1");
+  makeVia(vd, n1, {100, 0});
+  runGC();
+  EXPECT_TRUE(worker.getMarkers().empty());
+}
+
+TEST_F(Fixture, null_constraint_marker)
+{
+  initRegionQuery();
+  auto marker = std::make_unique<frMarker>();
+  marker->setBBox(odb::Rect(0, 0, 100, 100));
+  marker->setLayerNum(2);
+  design->getRegionQuery()->addMarker(marker.get());
+  design->getTopBlock()->addMarker(std::move(marker));
+  frDebugSettings debug;
+  FlexDRWorker dr(nullptr, design.get(), logger.get(), router_cfg.get());
+  dr.setDebugSettings(&debug);
+  dr.setDRIter(2);
+  dr.setDrcBox(odb::Rect(0, 0, 1000, 1000));
+  dr.main(design.get());
+  EXPECT_EQ(dr.getInitNumMarkers(), 1);
+}
+
+TEST_F(Fixture, boundary_merge_resets_ap_pathseg)
+{
+  frNet* n1 = makeNet("n1");
+  makePathseg(n1, 2, {0, 0}, {1500, 0});
+  auto* seg = static_cast<frPathSeg*>(n1->getShapes().front().get());
+  auto dps = std::make_unique<drPathSeg>(*seg);
+  dps->setPoints({0, 0}, {1000, 0});
+  dps->setApPathSeg({0, 0});
+  initRegionQuery();
+  FlexDRWorker w(nullptr, design.get(), logger.get(), router_cfg.get());
+  w.setRouteBox({0, -500, 1000, 500});
+  auto dnet = std::make_unique<drNet>(n1, router_cfg.get());
+  dnet->clear();
+  dnet->addRoute(std::move(dps));
+  dnet->setBestRouteConnFigs();
+  w.getNets().push_back(std::move(dnet));
+  w.end(design.get());
+  seg = static_cast<frPathSeg*>(n1->getShapes().front().get());
+  EXPECT_FALSE(seg->isApPathSeg());
+}
+
+}  // namespace
 }  // namespace drt

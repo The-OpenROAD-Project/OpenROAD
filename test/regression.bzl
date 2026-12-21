@@ -146,6 +146,27 @@ def _doc_check_test_impl(ctx):
     """Lightweight test rule for pure-Python doc checks (no OpenROAD binary)."""
     test_script = ctx.actions.declare_file(ctx.label.name + "_test.sh")
 
+    # Shared scripts are linked into the test's package in the runfiles tree,
+    # because the regression harness runs the test from the test file's
+    # directory and derives the test name from the test file's basename.
+    package_path = (ctx.label.repo_name or ctx.workspace_name) + "/" + ctx.label.package
+    root_symlinks = {
+        package_path + "/" + script.basename: script
+        for script in ctx.files.shared_scripts
+    }
+    if ctx.file.shared_test_file:
+        if ctx.file.test_file:
+            fail("Set only one of test_file and shared_test_file")
+        test_file_path = package_path + "/" + ctx.attr.test_name + ".py"
+        root_symlinks[test_file_path] = ctx.file.shared_test_file
+
+        # Runfiles root paths are relative to the parent of the workspace.
+        test_file_path = "../" + test_file_path
+        test_files = []
+    else:
+        test_file_path = ctx.file.test_file.short_path
+        test_files = [ctx.file.test_file]
+
     ctx.actions.write(
         output = test_script,
         content = """#!/usr/bin/env bash
@@ -161,7 +182,7 @@ exec "{bazel_test_sh}" "$@"
 """.format(
             bazel_test_sh = ctx.file.bazel_test_sh.short_path,
             TEST_NAME_BAZEL = ctx.attr.test_name,
-            TEST_FILE = ctx.file.test_file.short_path,
+            TEST_FILE = test_file_path,
             REGRESSION_TEST = ctx.file.regression_test.short_path,
             TEST_CHECK_LOG = "True" if ctx.attr.check_log else "False",
         ),
@@ -177,11 +198,11 @@ exec "{bazel_test_sh}" "$@"
     return DefaultInfo(
         executable = test_script,
         runfiles = ctx.runfiles(
-            files = [
-                ctx.file.test_file,
+            files = test_files + [
                 ctx.file.bazel_test_sh,
                 ctx.file.regression_test,
             ] + ctx.files.data,
+            root_symlinks = root_symlinks,
         ).merge_all(data_runfiles),
     )
 
@@ -202,6 +223,15 @@ doc_check_rule_test = rule(
         ),
         "regression_test": attr.label(
             doc = "The regression test script.",
+            allow_single_file = True,
+        ),
+        "shared_scripts": attr.label_list(
+            doc = "Scripts placed in the test's package, for the test file to import.",
+            allow_files = True,
+        ),
+        "shared_test_file": attr.label(
+            doc = "A shared .py file run as <test_name>.py from the test's " +
+                  "package, in place of test_file.",
             allow_single_file = True,
         ),
         "test_file": attr.label(
@@ -265,9 +295,10 @@ def doc_check_test(name, **kwargs):
         **kwargs
     )
 
-# Extensions find_messages.py scans for logger calls. Keep in sync with the
-# regex in etc/find_messages.py: an extension missing here means every message
-# in those files is missing from messages.txt, and so from its man3 page.
+# Extensions find_messages.py scans for logger calls. Keep in sync with
+# source_file_extensions in etc/find_messages.py: an extension missing here
+# means every message in those files is missing from messages.txt, and so from
+# its man3 page.
 _MESSAGE_SRC_EXTENSIONS = [
     "c",
     "cc",
@@ -276,6 +307,7 @@ _MESSAGE_SRC_EXTENSIONS = [
     "h",
     "hh",
     "i",
+    "inc",
     "ll",
     "tcl",
     "yy",
@@ -322,10 +354,17 @@ def messages_txt(name = "messages_txt", src_patterns = None, src_dir = "src", re
         visibility: Bazel visibility.
     """
     if src_patterns == None:
-        prefix = src_dir + ("/**/*." if recursive else "/*.")
+        if src_dir in ("", "."):
+            prefix = "**/*." if recursive else "*."
+        else:
+            prefix = src_dir + ("/**/*." if recursive else "/*.")
         src_patterns = [prefix + ext for ext in _MESSAGE_SRC_EXTENSIONS]
 
-    srcs = native.glob(src_patterns, allow_empty = True)
+    srcs = native.glob(
+        src_patterns,
+        exclude = ["test/**"] if src_dir in ("", ".") else [],
+        allow_empty = True,
+    )
     if extra_srcs:
         srcs = srcs + extra_srcs
 
@@ -354,6 +393,7 @@ def regression_test(
     Args:
         name: The base name of the test (without extension).
         **kwargs: Additional keyword arguments to pass to the regression_rule_test.
+            `openroad` picks the binary to run, //:openroad_unstamped by default.
     """
 
     # TODO: we should _not_ have the magic to figure out if tcl or py exists
@@ -372,6 +412,10 @@ def regression_test(
     size = _pop(kwargs, "size", "small")
     test_type = _pop(kwargs, "test_type", "")
     tags = _pop(kwargs, "tags", [])
+
+    # Keep the version stamp out of regression test inputs so a new commit
+    # does not invalidate the test cache.
+    openroad = _pop(kwargs, "openroad", "//:openroad_unstamped")
 
     # Default every regression test to the GPU_ENV_OFF pin: on a GPU build
     # (--config=gpu) the runtime gate defaults on, and any test that runs
@@ -400,7 +444,7 @@ def regression_test(
             test_type = effective_test_type,
             data = test_data,
             bazel_test_sh = "//test:bazel_test.sh",
-            openroad = "//:openroad",
+            openroad = openroad,
             regression_test = "//test:regression_test.sh",
             # top showed me 50-400mByte of usage, so "enormous" for
             # long running tests, but the OpenROAD tests are generally

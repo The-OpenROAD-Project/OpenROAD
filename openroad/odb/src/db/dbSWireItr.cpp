@@ -34,7 +34,7 @@ bool dbSWireItr::orderReversed() const
 
 void dbSWireItr::reverse(dbObject* parent)
 {
-  _dbNet* net = (_dbNet*) parent;
+  _dbNet* net = static_cast<_dbNet*>(parent);
   uint32_t id = net->swires_;
   uint32_t list = 0;
 
@@ -60,7 +60,7 @@ uint32_t dbSWireItr::size(dbObject* parent) const
   uint32_t cnt = 0;
 
   for (id = dbSWireItr::begin(parent); id != dbSWireItr::end(parent);
-       id = dbSWireItr::next(id)) {
+       id = dbSWireItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -69,7 +69,7 @@ uint32_t dbSWireItr::size(dbObject* parent) const
 
 uint32_t dbSWireItr::begin(dbObject* parent) const
 {
-  _dbNet* net = (_dbNet*) parent;
+  _dbNet* net = static_cast<_dbNet*>(parent);
   return net->swires_;
 }
 
@@ -78,13 +78,13 @@ uint32_t dbSWireItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbSWireItr::next(uint32_t id, ...) const
+uint32_t dbSWireItr::next(uint32_t id, dbObject* /* parent */) const
 {
   _dbSWire* swire = swire_tbl_->getPtr(id);
   return swire->next_swire_;
 }
 
-dbObject* dbSWireItr::getObject(uint32_t id, ...)
+dbObject* dbSWireItr::getObject(uint32_t id, dbObject* /* parent */)
 {
   return swire_tbl_->getPtr(id);
 }

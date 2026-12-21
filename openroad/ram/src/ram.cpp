@@ -7,6 +7,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <functional>
@@ -22,21 +23,32 @@
 #include <vector>
 
 #include "db_sta/dbNetwork.hh"
+#include "db_sta/dbSta.hh"
 #include "dpl/Opendp.h"
 #include "drt/TritonRoute.h"
+#include "fmt/format.h"
 #include "grt/GlobalRouter.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/isotropy.h"
-#include "ord/OpenRoad.hh"
 #include "pdn/PdnGen.hh"
 #include "ppl/IOPlacer.h"
 #include "ram/layout.h"
 #include "sta/ConcreteLibrary.hh"
 #include "sta/FuncExpr.hh"
 #include "sta/Liberty.hh"
+#include "sta/MinMax.hh"
+#include "sta/NetworkClass.hh"
+#include "sta/PathEnd.hh"
 #include "sta/PortDirection.hh"
+#include "sta/PowerClass.hh"
+#include "sta/Scene.hh"
+#include "sta/SdcClass.hh"
+#include "sta/SearchClass.hh"
 #include "sta/Sequential.hh"
+#include "sta/StringUtil.hh"
+#include "sta/Transition.hh"
+#include "sta/Units.hh"
 #include "utl/Logger.h"
 
 namespace ram {
@@ -55,6 +67,24 @@ using std::vector;
 
 ////////////////////////////////////////////////////////////////
 
+// Number of inputs if func is a pure AND of ports, otherwise 0.
+// Liberty stores A&B&C as nested 2-input and_ nodes.
+static int andInputCount(const sta::FuncExpr* func)
+{
+  if (!func) {
+    return 0;
+  }
+  if (func->op() == sta::FuncExpr::Op::port) {
+    return 1;
+  }
+  if (func->op() != sta::FuncExpr::Op::and_) {
+    return 0;
+  }
+  const int left = andInputCount(func->left());
+  const int right = andInputCount(func->right());
+  return (left > 0 && right > 0) ? left + right : 0;
+}
+
 RamGen::RamGen(sta::dbNetwork* network,
                odb::dbDatabase* db,
                utl::Logger* logger,
@@ -62,7 +92,8 @@ RamGen::RamGen(sta::dbNetwork* network,
                ppl::IOPlacer* io_placer,
                dpl::Opendp* opendp,
                grt::GlobalRouter* global_router,
-               drt::TritonRoute* detailed_router)
+               drt::TritonRoute* detailed_router,
+               sta::dbSta* sta)
 
     : network_(network),
       db_(db),
@@ -72,6 +103,7 @@ RamGen::RamGen(sta::dbNetwork* network,
       opendp_(opendp),
       global_router_(global_router),
       detailed_router_(detailed_router),
+      sta_(sta),
       ram_grid_(odb::horizontal)
 {
 }
@@ -315,6 +347,14 @@ RamGen::TreeEnd RamGen::planReadTree(const std::string& prefix,
 // read path is handled by the AOI mux in the buffer row, so all tristates in
 // a row can share the same row-select enable signal.
 
+// The bits a buffered copy of a word's write enable, its hold or a write
+// port's take selects: a group. A group's enable drives its bits' hold
+// muxes and the inverter making its hold, kDriveGroup + 1 pins; its hold
+// and each take, kDriveGroup. It is also the most pins a read select or
+// an address literal the array makes drives: more take a copy a group,
+// each from its own buffer or inverter.
+constexpr int kDriveGroup = 8;
+
 void RamGen::makeSlice(const int slice_idx,
                        const int mask_size,
                        const int row_idx,
@@ -387,17 +427,17 @@ void RamGen::makeSlice(const int slice_idx,
   auto we_net = shared ? word_write.we : makeNet(prefix, "we");
   auto sel_cell = std::make_unique<Cell>();
   periphery_cell_ = sel_cell.get();  // each word's select cell
-  // -write_style mux: the word's hold, where it is not written
-  dbNet* hold = shared ? word_write.hold : nullptr;
-  if (write_mux_ && !shared) {
-    hold = makeNet(prefix, "hold");
-    makeInst(sel_cell.get(),
-             prefix,
-             "hold_inv",
-             inv_cell_,
-             {{inv_ports_[{PortRoleType::DataIn, 0}], we_net},
-              {inv_ports_[{PortRoleType::DataOut, 0}], hold}});
-  }
+  // -write_style mux: the word's write enable and its complement, the
+  // hold, select every bit's hold mux. They are made per group of
+  // kDriveGroup bits in the bit loop, a buffer and an inverter a group, so
+  // no net drives a whole word: the word's enable drives a buffer a
+  // group.
+  dbNet* hold = nullptr;
+  dbNet* we_group = nullptr;
+  // more than one write port: each port's take, its data's select in
+  // every bit's data mux, reaches the bits a group of kDriveGroup at a
+  // time, a buffer a port a group
+  vector<dbNet*> take_group;
   // (sel0 & a) | (sel1 & b): an AO22, or the AOI22 and an inverter where
   // the library has no AO22
   auto ao22 = [&](Cell* cell,
@@ -507,8 +547,65 @@ void RamGen::makeSlice(const int slice_idx,
   }
 
   if (!shared) {
-    word_write = {we_net, hold, gclock_net, reset_off, take, select_b_nets};
+    word_write = {
+        .we = we_net,
+        .gclock = gclock_net,
+        .reset_off = reset_off,
+        .take = take,
+        .select_b = select_b_nets,
+    };
   }
+
+  // the bits one enable writes: the word with -bit_folds, else the slice
+  const int span = bit_folds_ > 1 ? word_bits_ : mask_size;
+  // an enable of one group drives no more than a group's pins already,
+  // and a buffer would only add a level
+  const bool one_group = span <= kDriveGroup;
+  // the group buffers an enable drives, numbered across the word's folds
+  // as they are built: each fold's groups after the earlier folds', the
+  // last, short fold's maybe fewer
+  const int fold_groups = (mask_size + kDriveGroup - 1) / kDriveGroup;
+  int span_groups = fold_groups;
+  if (bit_folds_ > 1) {
+    const int last_bits = word_bits_ - (bit_folds_ - 1) * mask_size;
+    span_groups = (bit_folds_ - 1) * fold_groups
+                  + (last_bits + kDriveGroup - 1) / kDriveGroup;
+  }
+  const int first_group = bit_folds_ > 1 ? slice_idx * fold_groups : 0;
+  auto make_buffer = [&](Cell* cell,
+                         const std::string& inst,
+                         dbNet* in,
+                         dbNet* out) {
+    makeInst(
+        cell,
+        prefix,
+        inst,
+        buffer_cell_,
+        {
+            {buffer_ports_[{.type = PortRoleType::DataIn, .index = 0}], in},
+            {buffer_ports_[{.type = PortRoleType::DataOut, .index = 0}], out},
+        });
+  };
+  // more than kDriveGroup groups: the enable or a take reaches the group
+  // buffers through a buffer per kDriveGroup of them, so it drives no
+  // more than kDriveGroup buffers either. The folds of a word share
+  // these; an unfolded slice has its own, from its own enable.
+  auto group_source
+      = [&](Cell* cell, dbNet* root, const int port, const int group) {
+          if (span_groups <= kDriveGroup) {
+            return root;
+          }
+          const int super = (first_group + group) / kDriveGroup;
+          const int slice = bit_folds_ > 1 ? 0 : slice_idx;
+          dbNet*& net = super_nets_[{row_idx, word_idx, slice, port, super}];
+          if (net == nullptr) {
+            const std::string what
+                = port < 0 ? "we" : fmt::format("take{}", port);
+            net = makeNet(prefix, fmt::format("{}_s{}", what, super));
+            make_buffer(cell, fmt::format("{}_sbuf{}", what, super), root, net);
+          }
+          return net;
+        };
 
   for (int local_bit = 0; local_bit < mask_size; ++local_bit) {
     if (start_bit_idx + local_bit >= word_bits_) {
@@ -547,6 +644,50 @@ void RamGen::makeSlice(const int slice_idx,
                             storage,
                             reset_bit,
                             reset_off);
+    // a group's enable and hold, and each port's take, in its first
+    // bit's cell; local bit 0 is never a pad, a fold is never empty
+    if (local_bit % kDriveGroup == 0) {
+      const int group = local_bit / kDriveGroup;
+      if (num_write > 1) {
+        if (one_group) {
+          take_group = take;
+        } else {
+          take_group.assign(num_write, nullptr);
+          for (int i = 0; i < num_write; ++i) {
+            take_group[i]
+                = makeNet(prefix, fmt::format("take{}_g{}", i, group));
+            make_buffer(bit_cell.get(),
+                        fmt::format("take_buf{}_g{}", i, group),
+                        group_source(bit_cell.get(), take[i], i, group),
+                        take_group[i]);
+          }
+        }
+      }
+      if (write_mux_) {
+        hold = makeNet(prefix, fmt::format("hold_g{}", group));
+        if (one_group) {
+          we_group = we_net;
+        } else {
+          we_group = makeNet(prefix, fmt::format("we_g{}", group));
+          make_buffer(bit_cell.get(),
+                      fmt::format("we_buf{}", group),
+                      group_source(bit_cell.get(), we_net, -1, group),
+                      we_group);
+        }
+        makeInst(
+            bit_cell.get(),
+            prefix,
+            fmt::format("hold_inv{}", group),
+            inv_cell_,
+            {
+                {
+                    inv_ports_[{.type = PortRoleType::DataIn, .index = 0}],
+                    we_group,
+                },
+                {inv_ports_[{.type = PortRoleType::DataOut, .index = 0}], hold},
+            });
+      }
+    }
     if (write_mux_) {
       // the word's own value back where it is not written: the flop's
       // output, through an inverter where that output is inverted
@@ -560,7 +701,7 @@ void RamGen::makeSlice(const int slice_idx,
                  {{inv_ports_[{PortRoleType::DataIn, 0}], storage},
                   {inv_ports_[{PortRoleType::DataOut, 0}], old}});
       }
-      ao22(bit_cell.get(), name, "hold_mux", we_net, d_data, hold, old, d);
+      ao22(bit_cell.get(), name, "hold_mux", we_group, d_data, hold, old, d);
     }
     if (and_or_read_) {
       for (const auto& node : tree_nodes_[{row_idx, word_idx, bit}]) {
@@ -583,9 +724,9 @@ void RamGen::makeSlice(const int slice_idx,
                    name,
                    fmt::format("dmux{}", w / 2),
                    aoi22_cell_,
-                   {{aoi22_in_a1_, take[w]},
+                   {{aoi22_in_a1_, take_group[w]},
                     {aoi22_in_a2_, data_input[w][local_bit]},
-                    {aoi22_in_b1_, take[w + 1]},
+                    {aoi22_in_b1_, take_group[w + 1]},
                     {aoi22_in_b2_, data_input[w + 1][local_bit]},
                     {aoi22_out_, out_b}});
           makeInst(bit_cell.get(),
@@ -599,9 +740,9 @@ void RamGen::makeSlice(const int slice_idx,
                    name,
                    fmt::format("dmux{}", w / 2),
                    ao22_cell_,
-                   {{ao22_in_[0], take[w]},
+                   {{ao22_in_[0], take_group[w]},
                     {ao22_in_[1], data_input[w][local_bit]},
-                    {ao22_in_[2], take[w + 1]},
+                    {ao22_in_[2], take_group[w + 1]},
                     {ao22_in_[3], data_input[w + 1][local_bit]},
                     {ao22_out_, out}});
         } else {
@@ -609,7 +750,10 @@ void RamGen::makeSlice(const int slice_idx,
                    name,
                    fmt::format("dmux{}", w / 2),
                    and2_cell_,
-                   {{and2_ports_[{PortRoleType::DataIn, 0}], take[w]},
+                   {{
+                        and2_ports_[{.type = PortRoleType::DataIn, .index = 0}],
+                        take_group[w],
+                    },
                     {and2_ports_[{PortRoleType::DataIn, 1}],
                      data_input[w][local_bit]},
                     {and2_ports_[{PortRoleType::DataOut, 0}], out}});
@@ -780,54 +924,184 @@ std::unique_ptr<Layout> RamGen::generateTapColumn(const int num_rows,
   return tapcell_layout;
 }
 
-void RamGen::makeDecoderColumn(
-    const std::string& prefix,
-    const int num_rows,
-    const std::vector<std::vector<dbNet*>>& addr_nets,
-    const std::vector<dbNet*>& decoder_output_nets)
+// The number of groups a predecode stage of width address bits splits into,
+// which is the input count of its ANDs.
+static int predecodeGroups(const int width, const int max_inputs)
+{
+  return std::clamp((width + 1) / 2, 2, max_inputs);
+}
+
+// Builds one-hot nets for values 0..count-1 of address bits [lo, lo+width).
+// The bits are split into groups that are decoded recursively (predecoders),
+// then each output ANDs together one line from every group.
+vector<dbNet*> RamGen::buildDecoder(const std::string& prefix,
+                                    const int lo,
+                                    const int width,
+                                    const int count,
+                                    const vector<dbNet*>& addr_nets,
+                                    const vector<dbNet*>& inv_addr_nets,
+                                    const vector<dbNet*>& out_nets,
+                                    vector<DecoderGate>& gates)
+{
+  if (width == 1) {
+    vector<dbNet*> lines = {inv_addr_nets[lo], addr_nets[lo]};
+    lines.resize(count);
+    return lines;
+  }
+
+  // the widest AND that findMasters found a cell for
+  const int max_inputs = and3_cell_ ? 3 : 2;
+
+  // the final stage is always AND2, best for area
+  const bool is_final = !out_nets.empty();
+  const int num_groups = is_final ? 2 : predecodeGroups(width, max_inputs);
+
+  vector<vector<dbNet*>> group_lines;
+  vector<unsigned> group_shift;
+  vector<unsigned> group_mask;
+  int bit = lo;
+  for (int g = 0; g < num_groups; ++g) {
+    const int size = width / num_groups + (g < width % num_groups ? 1 : 0);
+    const unsigned shift = static_cast<unsigned>(bit - lo);
+    const unsigned span = 1U << static_cast<unsigned>(size);
+    // only decode values some output actually uses (non-power-of-2 counts)
+    const unsigned used = (static_cast<unsigned>(count - 1) >> shift) + 1;
+    const int sub_count = static_cast<int>(std::min(span, used));
+    group_lines.push_back(buildDecoder(
+        prefix, bit, size, sub_count, addr_nets, inv_addr_nets, {}, gates));
+    group_shift.push_back(shift);
+    group_mask.push_back(span - 1);
+    bit += size;
+  }
+
+  vector<dbNet*> lines(count);
+  for (int value = 0; value < count; ++value) {
+    vector<dbNet*> inputs;
+    inputs.reserve(num_groups);
+    for (int g = 0; g < num_groups; ++g) {
+      const unsigned line
+          = (static_cast<unsigned>(value) >> group_shift[g]) & group_mask[g];
+      inputs.push_back(group_lines[g][line]);
+    }
+    // gate names get an and_ prefix so they never collide with net names
+    const std::string net_name
+        = is_final ? fmt::format("word{}", value)
+                   : fmt::format("pre_a{}_{}_{}", lo + width - 1, lo, value);
+    lines[value] = is_final ? out_nets[value] : makeNet(prefix, net_name);
+    gates.push_back({
+        .name = "and_" + net_name,
+        .inputs = inputs,
+        .output = lines[value],
+        .row = is_final ? value : -1,
+    });
+  }
+  return lines;
+}
+
+void RamGen::makeDecoderColumn(const std::string& prefix,
+                               const int num_rows,
+                               const vector<dbNet*>& addr_nets,
+                               const vector<dbNet*>& inv_addr_nets,
+                               const vector<dbNet*>& decoder_output_nets)
 {
   auto decoder_layout = std::make_unique<Layout>(odb::vertical);
   marking_periphery_ = true;
+  vector<std::unique_ptr<Cell>> row_cells(num_rows);
+  for (auto& cell : row_cells) {
+    cell = std::make_unique<Cell>();
+  }
 
-  const int layers = std::ceil(std::log2(num_rows)) - 1;
+  const int num_row_bits = addr_nets.size();
+  if (num_row_bits == 1) {
+    // 2-row RAM: the address bit drives each word line through a buffer
+    const vector<dbNet*> lines = {inv_addr_nets[0], addr_nets[0]};
+    for (int row = 0; row < num_rows; ++row) {
+      makeInst(
+          row_cells[row].get(),
+          prefix,
+          fmt::format("buf_word{}", row),
+          buffer_cell_,
+          {
+              {
+                  buffer_ports_[{.type = PortRoleType::DataIn, .index = 0}],
+                  lines[row],
+              },
+              {
+                  buffer_ports_[{.type = PortRoleType::DataOut, .index = 0}],
+                  decoder_output_nets[row],
+              },
+          });
+    }
+  } else {
+    vector<DecoderGate> gates;
+    buildDecoder(prefix,
+                 0,
+                 num_row_bits,
+                 num_rows,
+                 addr_nets,
+                 inv_addr_nets,
+                 decoder_output_nets,
+                 gates);
 
-  for (int word = 0; word < num_rows; ++word) {
-    auto word_cell = std::make_unique<Cell>();
-    dbNet* prev_net = decoder_output_nets[word];
-    if (layers == 0) {
-      // 2-word RAM: single address bit drives output net directly via buffer
-      makeInst(word_cell.get(),
-               prefix,
-               fmt::format("buf_word{}", word),
-               buffer_cell_,
-               {{buffer_ports_[{PortRoleType::DataIn, 0}], addr_nets[word][0]},
-                {buffer_ports_[{PortRoleType::DataOut, 0}], prev_net}});
-    } else {
-      for (int i = 0; i < layers; ++i) {
-        dbNet* input_net = nullptr;
-        if (i == layers - 1) {
-          input_net = addr_nets[word][i + 1];
-        } else {
-          input_net  // NOLINTNEXTLINE(misc-include-cleaner)
-              = makeNet(prefix, fmt::format("layer_in{}_word{}", i, word));
-        }
-        makeInst(word_cell.get(),
-                 prefix,
-                 fmt::format("and_layer{}_word{}", i, word),
-                 and2_cell_,
-                 {{and2_ports_[{PortRoleType::DataIn, 0}], addr_nets[word][i]},
-                  {and2_ports_[{PortRoleType::DataIn, 1}], input_net},
-                  {and2_ports_[{PortRoleType::DataOut, 0}], prev_net}});
-        prev_net = input_net;
+    // Final decoder gates placed at each row (follows one-hot decoding)
+    // Goes first such that final decoder gate is left most
+    vector<const DecoderGate*> predecode;
+    for (const DecoderGate& gate : gates) {
+      if (gate.row >= 0) {
+        makeAnd(row_cells[gate.row].get(),
+                prefix,
+                gate.name,
+                gate.inputs,
+                gate.output);
+      } else {
+        predecode.push_back(&gate);
       }
     }
-    decoder_layout->addCell(std::move(word_cell));
+
+    // Predecode gates, spread evenly
+    const int num_predecode = predecode.size();
+    for (int i = 0; i < num_predecode; ++i) {
+      const int row = i * num_rows / num_predecode;
+      makeAnd(row_cells[row].get(),
+              prefix,
+              predecode[i]->name,
+              predecode[i]->inputs,
+              predecode[i]->output);
+    }
+  }
+  // fold padding within the predecode placement loop
+  for (auto& cell : row_cells) {
+    decoder_layout->addCell(std::move(cell));
     for (int f = 1; f < bit_folds_; ++f) {
       decoder_layout->addCell(nullptr);  // the word's other folds
     }
   }
   marking_periphery_ = false;
   ram_grid_.addLayout(std::move(decoder_layout));
+}
+
+void RamGen::makeAnd(Cell* cell,
+                     const std::string& prefix,
+                     const std::string& name,
+                     const vector<dbNet*>& inputs,
+                     dbNet* output)
+{
+  dbMaster* master = and2_cell_;
+  std::map<PortRole, std::string>* ports = &and2_ports_;
+  if (inputs.size() == 3) {
+    master = and3_cell_;
+    ports = &and3_ports_;
+  }
+
+  vector<std::pair<std::string, dbNet*>> connections;
+  connections.reserve(inputs.size() + 1);
+  for (int i = 0; std::cmp_less(i, inputs.size()); ++i) {
+    connections.emplace_back(
+        (*ports)[{.type = PortRoleType::DataIn, .index = i}], inputs[i]);
+  }
+  connections.emplace_back(
+      (*ports)[{.type = PortRoleType::DataOut, .index = 0}], output);
+  makeInst(cell, prefix, name, master, connections);
 }
 
 void RamGen::makeBufferColumn(const std::string& prefix,
@@ -854,6 +1128,7 @@ void RamGen::makeBufferColumn(const std::string& prefix,
           {{buffer_ports_[{PortRoleType::DataIn, 0}],
             decoder_output_nets[word]},
            {buffer_ports_[{PortRoleType::DataOut, 0}], select_nets[word]}});
+      // a read select's other groups' buffers are in their bit cells
     }
     buffer_layout->addCell(std::move(buf_cell));
     for (int f = 1; f < bit_folds_; ++f) {
@@ -879,6 +1154,49 @@ void RamGen::makeWordDecoderColumn(
       const int word = row * words_per_row + k;
       if (literals[word].empty()) {
         continue;  // a banked read port's other banks
+      }
+      auto group = literal_cells_.find({prefix, word});
+      if (group != literal_cells_.end()) {
+        for (const LiteralCell& lit : group->second) {
+          if (lit.invert) {
+            makeInst(
+                row_cell.get(),
+                prefix,
+                lit.name,
+                inv_cell_,
+                {
+                    {
+                        inv_ports_[{.type = PortRoleType::DataIn, .index = 0}],
+                        lit.in,
+                    },
+                    {
+                        inv_ports_[{.type = PortRoleType::DataOut, .index = 0}],
+                        lit.out,
+                    },
+                });
+          } else {
+            makeInst(row_cell.get(),
+                     prefix,
+                     lit.name,
+                     buffer_cell_,
+                     {
+                         {
+                             buffer_ports_[{
+                                 .type = PortRoleType::DataIn,
+                                 .index = 0,
+                             }],
+                             lit.in,
+                         },
+                         {
+                             buffer_ports_[{
+                                 .type = PortRoleType::DataOut,
+                                 .index = 0,
+                             }],
+                             lit.out,
+                         },
+                     });
+          }
+        }
       }
       // a balanced AND2 tree over the word's address literals
       vector<dbNet*> level = literals[word];
@@ -964,8 +1282,13 @@ std::unique_ptr<Layout> RamGen::makeInverterColumn(
                   {addr_flop_q_, flop_out}});
       }
       // the inverter: the address (or the flop's) in, its complement out;
-      // from a flop holding the complement, the address out
+      // from a flop holding the complement, the address out; a port whose
+      // literals are made per group of words has none
       const bool from_complement = flop_out && addr_flop_inverted_;
+      if (grouped_literals_[p]) {
+        cell_inv_layout->addCell(std::move(inv_grid_cell));
+        continue;
+      }
       makeInst(inv_grid_cell.get(),
                fmt::format("decoder_p{}", p),
                fmt::format("inv_p{}_a{}", p, bit),
@@ -1517,7 +1840,7 @@ void RamGen::findResetPins()
   }
 }
 
-void RamGen::findMasters()
+void RamGen::findMasters(const int decoder_and_inputs)
 {
   inv_cell_ = findMaster(
       [](sta::LibertyPort* port) { return port->libertyCell()->isInverter(); },
@@ -1558,20 +1881,27 @@ void RamGen::findMasters()
     }
   }
 
-  and2_cell_ = findMaster(
-      [](sta::LibertyPort* port) {
-        if (!port->direction()->isOutput()) {
-          return false;
-        }
-        auto function = port->function();
-        return function && function->op() == sta::FuncExpr::Op::and_
-               && function->left()->op() == sta::FuncExpr::Op::port
-               && function->right()->op() == sta::FuncExpr::Op::port;
-      },
-      "and2",
-      /*required=*/true,
-      and2_cell_);
+  auto is_and = [](const int num_inputs) {
+    return [num_inputs](sta::LibertyPort* port) {
+      return port->direction()->isOutput()
+             && andInputCount(port->function()) == num_inputs;
+    };
+  };
+  and2_cell_ = findMaster(is_and(2), "and2", /*required=*/true, and2_cell_);
   and2_ports_ = buildPortMap(and2_cell_);
+
+  static_assert(max_and_inputs_ >= 2 && max_and_inputs_ <= 3,
+                "The decoder supports AND gates with 2 or 3 inputs");
+  // AND3 is looked up only when the decoder uses it; without one the
+  // predecoders fall back to AND2s
+  if (decoder_and_inputs >= 3) {
+    and3_cell_ = findMaster(is_and(3), "and3", /*required=*/false, and3_cell_);
+    if (and3_cell_) {
+      and3_ports_ = buildPortMap(and3_cell_);
+    }
+  } else {
+    and3_cell_ = nullptr;
+  }
 
   if (!use_latch_) {
     if (!storage_cell_) {
@@ -2455,11 +2785,16 @@ void RamGen::generate(const int mask_size,
   storage_nets_.clear();
   tree_nodes_.clear();
   word_write_.clear();
+  super_nets_.clear();
+  select_groups_.clear();
+  select_sources_.clear();
+  literal_cells_.clear();
   storage_cell_ = storage_cell;
   tristate_cell_ = tristate_cell;
   inv_cell_ = inv_cell;
   tapcell_ = tapcell;
   and2_cell_ = nullptr;
+  and3_cell_ = nullptr;
   clock_gate_cell_ = nullptr;
   buffer_cell_ = nullptr;
   aoi22_cell_ = nullptr;
@@ -2478,6 +2813,7 @@ void RamGen::generate(const int mask_size,
     const std::map<std::string, dbMaster**> roles
         = {{"inv", &inv_cell_},
            {"and2", &and2_cell_},
+           {"and3", &and3_cell_},
            {"buffer", &buffer_cell_},
            {"clock_gate", &clock_gate_cell_},
            {"aoi22", &aoi22_cell_},
@@ -2502,9 +2838,9 @@ void RamGen::generate(const int mask_size,
       if (slot == roles.end()) {
         logger_->error(RAM,
                        80,
-                       "-cells: no role {}; the roles are inv, and2, buffer, "
-                       "clock_gate, aoi22, ao22, or2, nand2, nor2, tie and "
-                       "addr_flop.",
+                       "-cells: no role {}; the roles are inv, and2, and3, "
+                       "buffer, clock_gate, aoi22, ao22, or2, nand2, nor2, "
+                       "tie, and addr_flop.",
                        role);
       }
       dbMaster* master = db_->findMaster(master_name.c_str());
@@ -2539,7 +2875,11 @@ void RamGen::generate(const int mask_size,
     storage_cell_ = nullptr;
   }
 
-  findMasters();
+  // the widest AND the row decoder's predecoders use: its widest stage is
+  // the larger half of the row bits (the word decoder uses AND2s only)
+  const int decoder_and_inputs
+      = banked_ ? 2 : predecodeGroups((num_row_bits + 1) / 2, max_and_inputs_);
+  findMasters(decoder_and_inputs);
 
   // -register_read_address 1: a plain positive-edge flop for the read addresses
   if (register_read_address_ > 0) {
@@ -2622,6 +2962,7 @@ void RamGen::generate(const int mask_size,
     const std::string block_name
         = periphery_verilog_ ? ram_name + "_core" : ram_name;
     block_ = odb::dbBlock::create(chip, block_name.c_str());
+    block_->setDefUnits(db_->getTech()->getDbUnitsPerMicron());
   }
 
   // One column per bit plus one select/control column per slice,
@@ -2673,6 +3014,7 @@ void RamGen::generate(const int mask_size,
           = makeBTerm(fmt::format("{}[{}]", we, slice), dbIoType::INPUT);
     }
   }
+  write_enable_ = write_enable;
 
   // When column_mux_ratio > 1:  word_sel_nets[word_idx] is high/active when
   // word_idx is the addressed word within a physical row. Derived from the
@@ -2695,11 +3037,14 @@ void RamGen::generate(const int mask_size,
 
   addr_inputs_.clear();
   addr_inputs_.resize(total_ports);
+  grouped_literals_.assign(total_ports, false);
   addr_true_.assign(total_ports, {});
   addr_flop_out_.assign(total_ports, {});
   vector<vector<dbNet*>> inv_addr_nets(total_ports);
-  // for column muxing, deocder input nets uses only the upper address bits
+  // for column muxing, the decoder only uses the upper address bits
   // (num_row_bits) to determine row
+  vector<vector<dbNet*>> row_addr_nets(total_ports);
+  vector<vector<dbNet*>> row_inv_addr_nets(total_ports);
   vector<vector<vector<dbNet*>>> decoder_input_nets(total_ports);
 
   vector<vector<dbNet*>> decoder_output_nets(total_ports);
@@ -2776,22 +3121,64 @@ void RamGen::generate(const int mask_size,
         }
       }
     }
-    if (!banked_) {
-      decoder_input_nets[p].assign(num_rows, vector<dbNet*>(num_row_bits));
-    }
-    for (int row = 0; row < num_rows && !banked_; ++row) {
-      int row_num = row;
-      // start at right most bit
-      for (int input = 0; input < num_row_bits; ++input) {
-        if (row_num % 2 == 0) {
-          // places inverted address for each input
-          decoder_input_nets[p][row][input]
-              = inv_addr_nets[p][num_word_bits + input];
-        } else {  // puts original input in invert nets
-          decoder_input_nets[p][row][input]
-              = addr_true_[p][num_word_bits + input];
+    // a port that decodes more than kDriveGroup words: its address
+    // literals a buffer and an inverter per group of words, so no literal
+    // drives more than a group's decoders (the column inverter drove
+    // half the words'). Not where a flop holds the address's complement.
+    const bool complement_flop = registered && addr_flop_inverted_;
+    if (banked_ && !complement_flop) {
+      vector<int> slots;
+      for (int slot = 0; std::cmp_less(slot, decoder_input_nets[p].size());
+           ++slot) {
+        if (!decoder_input_nets[p][slot].empty()) {
+          slots.push_back(slot);
         }
-        row_num /= 2;
+      }
+      if (static_cast<int>(slots.size()) > kDriveGroup) {
+        grouped_literals_[p] = true;
+        const std::string decoder = fmt::format("decoder_p{}", p);
+        for (size_t k = 0; k < slots.size(); ++k) {
+          const int g = static_cast<int>(k) / kDriveGroup;
+          const int first = slots[static_cast<size_t>(g) * kDriveGroup];
+          auto& literals = decoder_input_nets[p][slots[k]];
+          for (int input = 0; input < port_inputs; ++input) {
+            const bool high = literals[input] == addr_true_[p][input];
+            const std::string name = fmt::format(
+                "{}_p{}_a{}_g{}", high ? "buf" : "inv", p, input, g);
+            auto& cells = literal_cells_[{decoder, first}];
+            dbNet* out = nullptr;
+            for (const LiteralCell& lit : cells) {
+              if (lit.name == name) {
+                out = lit.out;
+                break;
+              }
+            }
+            if (out == nullptr) {
+              // the net named apart from its cell: Verilog has one namespace
+              out = makeNet(decoder, fmt::format("{}_y", name));
+              cells.push_back({
+                  .invert = !high,
+                  .in = addr_true_[p][input],
+                  .out = out,
+                  .name = name,
+              });
+            }
+            literals[input] = out;
+          }
+        }
+        // the column inverters' nets, now unused
+        for (int input = 0; input < port_inputs; ++input) {
+          dbNet::destroy(inv_addr_nets[p][input]);
+          inv_addr_nets[p][input] = nullptr;
+        }
+      }
+    }
+    if (!banked_) {
+      // the row address bits (those above the column mux bits) and their
+      // complements, from which the decoder builds each row's select
+      for (int i = num_word_bits; i < num_inputs; ++i) {
+        row_addr_nets[p].push_back(addr_true_[p][i]);
+        row_inv_addr_nets[p].push_back(inv_addr_nets[p][i]);
       }
     }
 
@@ -2815,11 +3202,39 @@ void RamGen::generate(const int mask_size,
     if (p >= rw_ports + w_ports) {
       read_select_nets[r_sel_idx++] = makeSelectNets(
           fmt::format("r_sel_p{}", p), num_selects, RamPortType::Read);
+      // AND-OR reads: a word's read select reaches the word's bits a
+      // group of kDriveGroup at a time, a buffer a group
+      if (and_or_read_ && banked_ && word_bits_ > kDriveGroup) {
+        const int groups = (word_bits_ + kDriveGroup - 1) / kDriveGroup;
+        for (int slot = 0; slot < num_selects; ++slot) {
+          dbNet* select = read_select_nets[r_sel_idx - 1][slot];
+          auto& copies = select_groups_[select];
+          copies.push_back(select);
+          select_sources_[select] = {
+              .prefix = fmt::format("sel_buf_r_p{}", p),
+              .word = slot,
+              .decoder_output = decoder_output_nets[p][slot],
+          };
+          for (int g = 1; g < groups; ++g) {
+            copies.push_back(makeNet(fmt::format("r_sel_p{}", p),
+                                     fmt::format("select_r{}_g{}", slot, g)));
+          }
+        }
+      }
     }
     // a banked read port selects only its bank's words
     if (port_bank >= 0) {
       for (int slot = 0; slot < num_selects; ++slot) {
         if (decoder_input_nets[p][slot].empty()) {
+          auto groups
+              = select_groups_.find(read_select_nets[r_sel_idx - 1][slot]);
+          if (groups != select_groups_.end()) {
+            for (size_t g = 1; g < groups->second.size(); ++g) {
+              dbNet::destroy(groups->second[g]);
+            }
+            select_groups_.erase(groups);
+            select_sources_.erase(read_select_nets[r_sel_idx - 1][slot]);
+          }
           dbNet::destroy(decoder_output_nets[p][slot]);
           dbNet::destroy(read_select_nets[r_sel_idx - 1][slot]);
           decoder_output_nets[p][slot] = nullptr;
@@ -2992,8 +3407,44 @@ void RamGen::generate(const int mask_size,
               = banked_ ? fmt::format("read_p{}_b{}", port, bit)
                         : fmt::format("read_w{}_p{}_b{}", w, port, bit);
           dbNet* out = word_q_nets[w][port][bit];
-          const TreeEnd root
-              = planReadTree(prefix, bit, terms, 0, n, flip ? nullptr : out);
+          // the bit's group's copy of each word's select
+          vector<Term> bit_terms = terms;
+          for (Term& term : bit_terms) {
+            auto groups = select_groups_.find(term.select);
+            if (groups != select_groups_.end()) {
+              term.select = groups->second[bit / kDriveGroup];
+            }
+          }
+          // a group's buffer, in its first bit's cell of each word
+          if (bit % kDriveGroup == 0 && bit > 0) {
+            const size_t g = bit / kDriveGroup;
+            for (const Term& term : terms) {
+              auto groups = select_groups_.find(term.select);
+              if (groups == select_groups_.end()) {
+                continue;
+              }
+              const SelectSource& source = select_sources_.at(term.select);
+              tree_nodes_[{term.row, term.word_idx, bit}].push_back({
+                  .master = buffer_cell_,
+                  .prefix = source.prefix,
+                  .name = fmt::format("sel_buf_{}_g{}", source.word, g),
+                  .conns = {
+                      {
+                          buffer_ports_[{.type = PortRoleType::DataIn,
+                                         .index = 0,}],
+                          source.decoder_output,
+                      },
+                      {
+                          buffer_ports_[{.type = PortRoleType::DataOut,
+                                         .index = 0,}],
+                          groups->second[g],
+                      },
+                  },
+              });
+            }
+          }
+          const TreeEnd root = planReadTree(
+              prefix, bit, bit_terms, 0, n, flip ? nullptr : out);
           if (flip) {
             const Term& at
                 = banked_ ? terms.back() : Term{num_rows - 1, w, nullptr};
@@ -3287,7 +3738,8 @@ void RamGen::generate(const int mask_size,
     } else {
       makeDecoderColumn(fmt::format("decoder_p{}", p),
                         num_rows,
-                        decoder_input_nets[p],
+                        row_addr_nets[p],
+                        row_inv_addr_nets[p],
                         decoder_output_nets[p]);
     }
   }
@@ -3612,7 +4064,7 @@ static std::vector<std::pair<std::string, std::string>> verilogPorts(
 
 void RamGen::splitPeriphery()
 {
-  std::set<uint> periphery;  // by id: odb objects have no order
+  std::set<uint32_t> periphery;  // by id: odb objects have no order
   for (dbInst* inst : periphery_insts_) {
     periphery.insert(inst->getId());
   }
@@ -3733,7 +4185,7 @@ void RamGen::splitPeriphery()
     t->setSigType(odb::dbSigType::SIGNAL);
   }
   // the pin placer constrains what is left of the pin lists
-  std::set<uint> gone;  // by id: odb objects have no order
+  std::set<uint32_t> gone;  // by id: odb objects have no order
   for (dbBTerm* t : dropped) {
     gone.insert(t->getId());
   }
@@ -3748,6 +4200,11 @@ void RamGen::splitPeriphery()
   for (auto& terms : q_outputs_) {
     forget(terms);
   }
+
+  for (auto& terms : write_enable_) {
+    forget(terms);
+  }
+
   for (dbBTerm* t : dropped) {
     odb::dbBTerm::destroy(t);
   }
@@ -4100,8 +4557,8 @@ void RamGen::writeBehavioralVerilog(const std::string& filename,
     }
   }
 
-  // -register_read_address 1: every read address registered, the reads from the
-  // registered ones (addr_r0 -> addr_r0_q)
+  // -register_read_address 1: every read address registered, the reads from
+  // the registered ones (addr_r0 -> addr_r0_q)
   if (register_read_address_ > 0) {
     std::string registers;
     auto registered = [&](const std::string& name, int width) {
@@ -4250,6 +4707,195 @@ endmodule
   vf << verilog_code;
   vf.close();
   logger_->info(RAM, 24, "Behavioral Verilog written for {}", module_name);
+}
+
+static bool isClockPin(const sta::Pin* pin, sta::dbNetwork* network)
+{
+  sta::LibertyPort* lp = network->libertyPort(pin);
+  if (!lp) {
+    return false;
+  }
+  return lp->isClock() || lp->isRegClk() || lp->isClockGateClock();
+}
+
+double RamGen::reportTiming()
+{
+  network_->setBlock(block_);
+  sta_->updateTiming(false);
+
+  sta::SceneSeq scenes = sta_->makeSceneSeq(sta_->cmdScene());
+  sta::StringSeq group_names;
+
+  // Include non clock primary inputs: D, address, write enable pins
+  auto collect_primary_inputs = [&]() -> sta::PinSet* {
+    auto* pins = new sta::PinSet(network_);
+    for (auto* bterm : data_inputs_) {
+      pins->insert(network_->dbToSta(bterm));
+    }
+    for (auto& port_addrs : addr_inputs_) {
+      for (auto* bterm : port_addrs) {
+        pins->insert(network_->dbToSta(bterm));
+      }
+    }
+    for (auto& port_enables : write_enable_) {
+      for (auto* bterm : port_enables) {
+        pins->insert(network_->dbToSta(bterm));
+      }
+    }
+    return pins;
+  };
+
+  auto collect_endpoints = [&]() -> sta::PinSet* {
+    auto* pins = new sta::PinSet(network_);
+    for (auto* inst : block_->getInsts()) {
+      for (auto* iterm : inst->getITerms()) {
+        auto* pin = network_->dbToSta(iterm);
+        if (!pin || isClockPin(pin, network_)) {
+          continue;
+        }
+        auto* lp = network_->libertyPort(pin);
+        if (lp && (lp->direction()->isAnyOutput() || lp->isClockGateEnable())) {
+          pins->insert(pin);
+        }
+      }
+    }
+    for (auto* bterm : block_->getBTerms()) {
+      auto* pin = network_->dbToSta(bterm);
+      if (pin && !isClockPin(pin, network_)
+          && network_->direction(pin)->isOutput()) {
+        pins->insert(pin);
+      }
+    }
+    return pins;
+  };
+
+  // Find worst unconstrained setup path delay/longest path
+  sta::ExceptionFrom* setup_from
+      = sta_->makeExceptionFrom(collect_primary_inputs(),
+                                nullptr,
+                                nullptr,
+                                sta::RiseFallBoth::riseFall(),
+                                sta_->cmdSdc());
+
+  sta::PathEndSeq setup_ends
+      = sta_->findPathEnds(setup_from,            /* from */
+                           nullptr,               /* thrus */
+                           nullptr,               /* to */
+                           true,                  /* unconstrained */
+                           scenes,                /* scenes */
+                           sta::MinMaxAll::max(), /* min_max */
+                           1,                     /* group_path_count */
+                           1,                     /* endpoint_path_count */
+                           false,                 /* unique_pins */
+                           false,                 /* unique_edges */
+                           -sta::INF,             /* slack_min */
+                           sta::INF,              /* slack_max */
+                           true,                  /* sort_by_slack */
+                           group_names,           /* group_names */
+                           true,                  /* setup */
+                           false,                 /* hold */
+                           false,                 /* recovery */
+                           false,                 /* removal */
+                           true,                  /* clk_gating_setup */
+                           false);                /* clk_gating_hold */
+
+  float setup_delay
+      = setup_ends.empty()
+            ? 0.0
+            : static_cast<float>(setup_ends[0]->dataArrivalTime(sta_));
+
+  // Find worst unconstrained hold path delay/shortest path
+  sta::ExceptionFrom* hold_from
+      = sta_->makeExceptionFrom(collect_primary_inputs(),
+                                nullptr,
+                                nullptr,
+                                sta::RiseFallBoth::riseFall(),
+                                sta_->cmdSdc());
+
+  sta::ExceptionTo* hold_to
+      = sta_->makeExceptionTo(collect_endpoints(),
+                              nullptr,
+                              nullptr,
+                              sta::RiseFallBoth::riseFall(),
+                              sta::RiseFallBoth::riseFall(),
+                              sta_->cmdSdc());
+
+  sta::PathEndSeq hold_ends
+      = sta_->findPathEnds(hold_from,             /* from */
+                           nullptr,               /* thrus */
+                           hold_to,               /* to */
+                           true,                  /* unconstrained */
+                           scenes,                /* scenes */
+                           sta::MinMaxAll::min(), /* min_max */
+                           1,                     /* group_path_count */
+                           1,                     /* endpoint_path_count */
+                           false,                 /* unique_pins */
+                           false,                 /* unique_edges */
+                           -sta::INF,             /* slack_min */
+                           sta::INF,              /* slack_max */
+                           true,                  /* sort_by_slack */
+                           group_names,           /* group_names */
+                           false,                 /* setup */
+                           true,                  /* hold */
+                           false,                 /* recovery */
+                           false,                 /* removal */
+                           false,                 /* clk_gating_setup */
+                           true);                 /* clk_gating_hold */
+
+  float hold_delay
+      = hold_ends.empty()
+            ? 0.0
+            : static_cast<float>(hold_ends[0]->dataArrivalTime(sta_));
+
+  sta::Unit* time_unit = sta_->units()->timeUnit();
+  logger_->info(RAM,
+                44,
+                "RAM maximum path delay: {} {}",
+                time_unit->asString(setup_delay),
+                time_unit->scaleAbbrevSuffix());
+  logger_->info(RAM,
+                45,
+                "RAM minimum path delay: {} {}",
+                time_unit->asString(hold_delay),
+                time_unit->scaleAbbrevSuffix());
+
+  if (setup_delay <= 0.0F) {
+    return 0.0;
+  }
+  logger_->info(RAM,
+                47,
+                "Using maximum path delay of {} {} as the clock period for "
+                "power estimation",
+                time_unit->asString(setup_delay),
+                time_unit->scaleAbbrevSuffix());
+  return time_unit->staToUser(setup_delay);
+}
+
+void RamGen::reportPower(const double clock_period, const int word_size)
+{
+  sta_->updateTiming(false);
+
+  sta::PowerResult total, sequential, combinational, clock, macro, pad;
+  sta_->power(
+      sta_->cmdScene(), total, sequential, combinational, clock, macro, pad);
+  sta::Unit* power_unit = sta_->units()->powerUnit();
+  logger_->info(RAM,
+                46,
+                "RAM estimated power at maximum frequency: {} {}",
+                power_unit->asString(total.total()),
+                power_unit->scaleAbbrevSuffix());
+
+  if (clock_period <= 0.0 || word_size <= 0) {
+    return;
+  }
+  const double period = sta_->units()->timeUnit()->userToSta(clock_period);
+  const double energy_per_bit = total.total() * period / word_size;
+  const sta::Unit energy_unit(1e-15F, "J", 3);
+  logger_->info(RAM,
+                48,
+                "RAM estimated energy efficiency: {} {}/bit",
+                energy_unit.asString(energy_per_bit),
+                energy_unit.scaleAbbrevSuffix());
 }
 
 }  // namespace ram

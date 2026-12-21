@@ -9,9 +9,11 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <optional>
 #include <ranges>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "db_sta/dbNetwork.hh"
@@ -71,13 +73,109 @@ void validateCoreSpacing(odb::dbBlock* block,
 {
   utl::Validator v(logger, IFP);
   v.check_non_negative(
-      "core_space_bottom (um) ", block->dbuToMicrons(core_space_bottom), 32);
+      "core_space_bottom (um) ", block->dbuToMicrons(core_space_bottom), 108);
   v.check_non_negative(
-      "core_space_top (um) ", block->dbuToMicrons(core_space_top), 33);
+      "core_space_top (um) ", block->dbuToMicrons(core_space_top), 109);
   v.check_non_negative(
-      "core_space_left (um) ", block->dbuToMicrons(core_space_left), 34);
+      "core_space_left (um) ", block->dbuToMicrons(core_space_left), 110);
   v.check_non_negative(
-      "core_space_right (um) ", block->dbuToMicrons(core_space_right), 35);
+      "core_space_right (um) ", block->dbuToMicrons(core_space_right), 111);
+}
+
+struct MasterRails
+{
+  std::optional<odb::dbSigType> bot;
+  std::optional<odb::dbSigType> top;
+};
+
+// Returns the {bottom, top} power rail nets of a master from routing PG shapes
+// touching its placement boundary edges.
+MasterRails inferMasterRails(odb::dbMaster* master)
+{
+  odb::Rect bbox;
+  master->getPlacementBoundary(bbox);
+  const int y_bot = bbox.yMin();
+  const int y_top = bbox.yMax();
+
+  bool top_vdd = false;
+  bool top_vss = false;
+  bool bot_vdd = false;
+  bool bot_vss = false;
+
+  for (odb::dbMTerm* mterm : master->getMTerms()) {
+    const odb::dbSigType st = mterm->getSigType();
+    const bool is_pwr = (st == odb::dbSigType::POWER);
+    const bool is_gnd = (st == odb::dbSigType::GROUND);
+    if (!is_pwr && !is_gnd) {
+      continue;
+    }
+
+    for (odb::dbMPin* mpin : mterm->getMPins()) {
+      for (odb::dbBox* box : mpin->getGeometry()) {
+        auto* layer = box->getTechLayer();
+        if (layer == nullptr
+            || layer->getType() != odb::dbTechLayerType::ROUTING) {
+          continue;
+        }
+        const odb::Rect rect = box->getBox();
+        if (rect.yMin() <= y_top && rect.yMax() >= y_top) {
+          if (is_pwr) {
+            top_vdd = true;
+          } else {
+            top_vss = true;
+          }
+        }
+        if (rect.yMin() <= y_bot && rect.yMax() >= y_bot) {
+          if (is_pwr) {
+            bot_vdd = true;
+          } else {
+            bot_vss = true;
+          }
+        }
+      }
+    }
+  }
+
+  MasterRails rails;
+  if (bot_vdd != bot_vss) {
+    rails.bot = bot_vdd ? odb::dbSigType::POWER : odb::dbSigType::GROUND;
+  }
+  if (top_vdd != top_vss) {
+    rails.top = top_vdd ? odb::dbSigType::POWER : odb::dbSigType::GROUND;
+  }
+  return rails;
+}
+
+struct RailConflict
+{
+  const char* edge;
+  odb::dbSigType kept;
+};
+
+std::optional<RailConflict> mergeMasterRails(MasterRails& merged,
+                                             const MasterRails& rails)
+{
+  if (merged.bot && rails.bot && *merged.bot != *rails.bot) {
+    return RailConflict{.edge = "bottom", .kept = *merged.bot};
+  }
+  if (merged.top && rails.top && *merged.top != *rails.top) {
+    return RailConflict{.edge = "top", .kept = *merged.top};
+  }
+  if (!merged.bot) {
+    merged.bot = rails.bot;
+  }
+  if (!merged.top) {
+    merged.top = rails.top;
+  }
+  return std::nullopt;
+}
+
+bool isEvenMultipleSite(const odb::dbSite* site, const odb::dbSite* base_site)
+{
+  const uint32_t ref_h = base_site->getHeight();
+  const uint32_t site_h = site->getHeight();
+  return site != base_site && site_h > ref_h && site_h % ref_h == 0
+         && (site_h / ref_h) % 2 == 0;
 }
 }  // namespace
 
@@ -157,7 +255,7 @@ void InitFloorplan::makeDieUtilization(double utilization,
 {
   utl::Validator v(logger_, IFP);
   v.check_non_negative("utilization", utilization, 12);
-  v.check_positive("aspect_ratio", aspect_ratio, 36);
+  v.check_positive("aspect_ratio", aspect_ratio, 112);
   validateCoreSpacing(block_,
                       logger_,
                       core_space_bottom,
@@ -714,6 +812,109 @@ void InitFloorplan::addUsedSites(
   }
 }
 
+// Returns sites whose rows must start one base_site row above core.yMin()
+// to keep their bottom power rail in phase with row 0 of base_site.
+odb::PtrSet<odb::dbSite> InitFloorplan::findPowerOffsetSites(
+    odb::dbSite* base_site,
+    const SitesByName& sites_by_name,
+    const odb::PtrSet<odb::dbSite>& flipped_sites) const
+{
+  odb::PtrMap<dbSite, MasterRails> site_rails;
+  odb::PtrSet<dbSite> warned_sites;
+  for (dbLib* lib : block_->getDb()->getLibs()) {
+    for (dbMaster* master : lib->getMasters()) {
+      if (master->getType() != odb::dbMasterType::CORE) {
+        continue;
+      }
+      // Only single-row masters define a site's rail phase; taller masters
+      // tagged with this site span several rows.
+      dbSite* site = master->getSite();
+      if (site == nullptr || !sites_by_name.contains(site->getName())
+          || master->getHeight() != site->getHeight()) {
+        continue;
+      }
+      const MasterRails rails = inferMasterRails(master);
+      if (!rails.bot.has_value() && !rails.top.has_value()) {
+        continue;
+      }
+      auto [it, inserted] = site_rails.emplace(site, rails);
+      if (!inserted) {
+        if (const auto conflict = mergeMasterRails(it->second, rails)) {
+          if (warned_sites.insert(site).second) {
+            logger_->warn(IFP,
+                          67,
+                          "CORE masters on site {} disagree on power rails "
+                          "(using {} {}).",
+                          site->getName(),
+                          conflict->edge,
+                          conflict->kept.getString());
+          }
+        }
+      }
+    }
+  }
+
+  odb::PtrSet<dbSite> offset_sites;
+  const auto base_it = site_rails.find(base_site);
+  const MasterRails base_rails
+      = (base_it != site_rails.end()) ? base_it->second : MasterRails{};
+  if (!base_rails.bot.has_value() || !base_rails.top.has_value()
+      || *base_rails.bot == *base_rails.top) {
+    for (const auto& [name, site] : sites_by_name) {
+      if (isEvenMultipleSite(site, base_site) && site_rails.contains(site)) {
+        logger_->warn(IFP,
+                      69,
+                      "Cannot determine power rails for base site {}; "
+                      "skipping multi-height row power-rail offset.",
+                      base_site->getName());
+        break;
+      }
+    }
+    return offset_sites;
+  }
+
+  // With -flip_sites, row 0 is FS and the master's top rail sits at
+  // core.yMin().
+  const odb::dbSigType ref_row0_bot
+      = flipped_sites.contains(base_site) ? *base_rails.top : *base_rails.bot;
+  const uint32_t ref_height = base_site->getHeight();
+
+  for (const auto& [name, site] : sites_by_name) {
+    if (!isEvenMultipleSite(site, base_site)) {
+      continue;
+    }
+    const auto it = site_rails.find(site);
+    if (it == site_rails.end()) {
+      continue;
+    }
+    const auto& [bot, top] = it->second;
+    if (bot.has_value() && top.has_value() && *bot != *top) {
+      // Edges 2k rows apart must carry the same net on an alternating grid;
+      // such a site cannot be aligned by an offset.
+      logger_->warn(IFP,
+                    68,
+                    "Site {} is an even multiple of site {} but its cells have "
+                    "different bottom and top power rails; rows not offset.",
+                    site->getName(),
+                    base_site->getName());
+      continue;
+    }
+    const std::optional<odb::dbSigType> site_rail = bot ? bot : top;
+    if (site_rail.has_value() && *site_rail != ref_row0_bot) {
+      offset_sites.insert(site);
+      logger_->info(IFP,
+                    66,
+                    "Offsetting rows for site {} by {:.3f}um to align power "
+                    "rails with site {}.",
+                    site->getName(),
+                    block_->dbuToMicrons(ref_height),
+                    base_site->getName());
+    }
+  }
+
+  return offset_sites;
+}
+
 // Create the rows for the core area
 void InitFloorplan::makeUniformRows(
     odb::dbSite* base_site,
@@ -726,13 +927,19 @@ void InitFloorplan::makeUniformRows(
   const int core_dy = core.dy();
   const uint32_t site_dx = base_site->getWidth();
   const int rows_x = core_dx / site_dx;
+  const odb::PtrSet<odb::dbSite> offset_sites
+      = findPowerOffsetSites(base_site, sites_by_name, flipped_sites);
+  const int ref_height = base_site->getHeight();
 
   auto make_rows = [&](dbSite* site) -> int {
     const uint32_t site_dy = site->getHeight();
-    const int rows_y = applyRowParity(core_dy / site_dy, row_parity);
+    const int y_offset = offset_sites.contains(site) ? ref_height : 0;
+    const int available_dy = std::max(0, core_dy - y_offset);
+    const int rows_y
+        = applyRowParity(available_dy / static_cast<int>(site_dy), row_parity);
     const bool flip = flipped_sites.contains(site);
 
-    int y = core.yMin();
+    int y = core.yMin() + y_offset;
     for (int row = 0; row < rows_y; row++) {
       dbOrientType orient = ((row + flip) % 2 == 0) ? dbOrientType::R0   // N
                                                     : dbOrientType::MX;  // FS
@@ -1202,6 +1409,9 @@ void InitFloorplan::makePolygonRowsScanline(
     const odb::Rect snapped_bbox(clx, cly, cux, cuy);
 
     // For each site type, create polygon-aware rows
+    const odb::PtrSet<odb::dbSite> offset_sites
+        = findPowerOffsetSites(base_site, sites_by_name, flipped_sites);
+    const int ref_height = base_site->getHeight();
     for (const auto& [name, site] : sites_by_name) {
       if (site->getHeight() % base_site->getHeight() != 0) {
         logger_->error(
@@ -1213,8 +1423,13 @@ void InitFloorplan::makePolygonRowsScanline(
             base_site->getName(),
             block_->dbuToMicrons(base_site->getHeight()));
       }
-      makeUniformRowsPolygon(
-          site, core_polygon, snapped_bbox, row_parity, flipped_sites);
+      const int y_offset = offset_sites.contains(site) ? ref_height : 0;
+      makeUniformRowsPolygon(site,
+                             core_polygon,
+                             snapped_bbox,
+                             row_parity,
+                             flipped_sites,
+                             y_offset);
     }
 
     updateVoltageDomain(clx, cly, cux, cuy, gap);
@@ -1300,17 +1515,20 @@ void InitFloorplan::makeUniformRowsPolygon(
     const odb::Polygon& core_polygon,
     const odb::Rect& core_bbox,
     RowParity row_parity,
-    const odb::PtrSet<odb::dbSite>& flipped_sites)
+    const odb::PtrSet<odb::dbSite>& flipped_sites,
+    const int y_offset)
 {
   const uint32_t site_dx = site->getWidth();
   const uint32_t site_dy = site->getHeight();
   const int core_dy = core_bbox.dy();
 
-  const int total_rows_y = applyRowParity(core_dy / site_dy, row_parity);
+  const int available_dy = std::max(0, core_dy - y_offset);
+  const int total_rows_y
+      = applyRowParity(available_dy / static_cast<int>(site_dy), row_parity);
   const bool flip = flipped_sites.contains(site);
 
   int rows_created = 0;
-  int y = core_bbox.yMin();
+  int y = core_bbox.yMin() + y_offset;
 
   // Create rows, clipping each one to the polygon
   for (int row_idx = 0; row_idx < total_rows_y; row_idx++) {

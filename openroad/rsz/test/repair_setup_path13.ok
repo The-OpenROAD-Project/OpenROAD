@@ -11,13 +11,13 @@
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.667 |      -10.4 |     21 | capture_9/D
-     401* |      12 |     114 |       26 |      1 |     5 |   +10.1% |   -0.454 |       -7.4 |     21 | capture_2/D
-    final |      12 |     114 |       26 |      1 |     5 |   +10.1% |   -0.454 |       -7.4 |     21 | capture_2/D
+     370* |      12 |     134 |       34 |      1 |     6 |   +11.9% |   -0.452 |       -7.6 |     21 | capture_9/D
+    final |      12 |     134 |       34 |      1 |     6 |   +11.9% |   -0.452 |       -7.6 |     21 | capture_9/D
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0059] Removed 12 buffers.
-[INFO RSZ-0040] Inserted 26 buffers.
-[INFO RSZ-0051] Resized 114 instances: 114 up, 0 up match, 0 down, 0 VT
-[INFO RSZ-0043] Swapped pins on 5 instances.
+[INFO RSZ-0040] Inserted 34 buffers.
+[INFO RSZ-0051] Resized 134 instances: 134 up, 0 up match, 0 down, 0 VT
+[INFO RSZ-0043] Swapped pins on 6 instances.
 [INFO RSZ-0049] Cloned 1 instances.
 [WARNING RSZ-0062] Unable to repair all setup violations.
 Startpoint: launch_142 (rising edge-triggered flip-flop clocked by core_clock)
@@ -48,7 +48,7 @@ Path Type: max
 
 
 Startpoint: launch_58 (rising edge-triggered flip-flop clocked by core_clock)
-Endpoint: capture_2 (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: capture_9 (rising edge-triggered flip-flop clocked by core_clock)
 Path Group: core_clock
 Path Type: max
 
@@ -89,27 +89,27 @@ Path Type: max
    0.0296    1.4881 ^ inst32/ZN (OAI21_X4)
    0.0246    1.5127 ^ inst33/Z (BUF_X4)
    0.0150    1.5277 v inst34/ZN (OAI21_X4)
-   0.0349    1.5626 ^ inst35/ZN (XNOR2_X2)
-   0.0499    1.6125 ^ inst36/Z (MUX2_X1)
-   0.0184    1.6309 v inst37/ZN (AOI21_X2)
-   0.0904    1.7214 ^ inst38/ZN (OAI33_X1)
-   0.0406    1.7620 ^ inst39/Z (BUF_X4)
-   0.0312    1.7931 ^ rebuffer6/Z (BUF_X8)
-   0.0217    1.8149 ^ clone3/Z (BUF_X16)
-   0.0191    1.8339 v inst40_neighbor7/ZN (OAI21_X4)
-   0.0057    1.8396 v capture_2/D (DFF_X1)
-             1.8396   data arrival time
+   0.0412    1.5689 v inst35/ZN (XNOR2_X2)
+   0.0703    1.6392 v inst36/Z (MUX2_X1)
+   0.0323    1.6715 ^ inst37/ZN (AOI21_X2)
+   0.0329    1.7043 v inst38/ZN (OAI33_X1)
+   0.0349    1.7392 v inst39/Z (BUF_X4)
+   0.0283    1.7676 v rebuffer5/Z (BUF_X8)
+   0.0241    1.7917 v inst40/Z (BUF_X16)
+   0.0447    1.8364 ^ inst40_neighbor0/ZN (OAI21_X4)
+   0.0078    1.8443 ^ capture_9/D (DFF_X1)
+             1.8443   data arrival time
 
    1.4300    1.4300   clock core_clock (rise edge)
    0.0000    1.4300   clock network delay (ideal)
    0.0000    1.4300   clock reconvergence pessimism
-             1.4300 ^ capture_2/CK (DFF_X1)
-  -0.0446    1.3854   library setup time
-             1.3854   data required time
+             1.4300 ^ capture_9/CK (DFF_X1)
+  -0.0378    1.3922   library setup time
+             1.3922   data required time
 -------------------------------------------------------------
-             1.3854   data required time
-            -1.8396   data arrival time
+             1.3922   data required time
+            -1.8443   data arrival time
 -------------------------------------------------------------
-            -0.4542   slack (VIOLATED)
+            -0.4520   slack (VIOLATED)
 
 

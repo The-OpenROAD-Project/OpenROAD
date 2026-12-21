@@ -301,6 +301,12 @@ bool Target::canBeInstance() const
   return (views & kInstanceView) != 0 && driver_pin != nullptr;
 }
 
+bool Target::canBeCaptureCell() const
+{
+  return (views & kCaptureCellView) != 0 && driver_pin != nullptr
+         && endpoint_pin != nullptr;
+}
+
 Target makePathDriverTarget(const sta::Path* endpoint_path,
                             const sta::PathExpanded& expanded,
                             const int path_index,
@@ -378,6 +384,18 @@ sta::Vertex* Target::vertex(const Resizer& resizer) const
   sta::Pin* target_pin = resolvedPin(resizer);
   return target_pin != nullptr ? resizer.graph()->pinDrvrVertex(target_pin)
                                : nullptr;
+}
+
+sta::Vertex* Target::repairVertex(const Resizer& resizer) const
+{
+  // A capture-cell swap repairs the setup check at its constrained input,
+  // not the arrival at the output that driver_pin names.
+  if (canBeCaptureCell()) {
+    return endpoint_pin != nullptr
+               ? resizer.graph()->pinLoadVertex(endpoint_pin)
+               : nullptr;
+  }
+  return vertex(resizer);
 }
 
 const sta::Scene* Target::activeScene(const Resizer& resizer) const

@@ -209,10 +209,256 @@ with the command shown below.
 read_liberty Nangate45/Nangate45_typ.lib
 ```
 
+### Create a minimal Tcl test
+
+Before writing a golden-file Tcl test, check `docs/agents/testing-strategy.md`.
+New tests default to C++ unit tests (`cc_test`), with thin `PASSFAIL_TESTS`
+for Tcl binding smoke tests and `unittest` `py_test` targets for Python
+binding smoke tests.
+Use a golden-file Tcl test only when the behavior spans tools or cannot be
+expressed with a C++ fixture such as `tst::DbFixture::readDef`.
+
+Keep a new Tcl test small.
+For a bug report, put the small design in a DEF file and read it with
+`read_def` after the LEF and Liberty files, so the test does not depend on
+floorplanning or placement.
+Use those steps only when they are part of the behavior under test.
+
+1. Reduce the design until it still shows the behavior.
+   Write it as `openroad/<tool>/test/<name>.def`.
+2. Write `openroad/<tool>/test/<name>.tcl`, starting with a one-line comment
+   explaining what it tests.
+   For example, `openroad/dpl/test/simple07.tcl` reads a LEF and a DEF, runs the
+   command, writes a DEF, and compares it with a golden file.
+   Its DEF stacks 10 cells (one of them fixed) on one location, so
+   `detailed_placement` must move the other 9, and the golden DEF records the
+   result.
+   This existing test shows the file layout of a golden-file test.
+   For a new check of one tool, such as this one, the testing strategy prefers
+   a C++ fixture (for example, `openroad/dpl/test/dpl_test.cc`).
+   This is the file with the opening comment added:
+
+   ```tcl
+   # Legalize cells that overlap at one location.
+   source "helpers.tcl"
+   read_lef Nangate45/Nangate45.lef
+   read_def simple07.def
+   detailed_placement
+   check_placement
+
+   set def_file [make_result_file simple07.def]
+   write_def $def_file
+   diff_files simple07.defok $def_file
+   ```
+
+   `make_result_file` puts the file in the results directory and adds `-tcl`
+   to its name, so `simple07.def` becomes `simple07-tcl.def`.
+   Make sure that the input DEF makes the command do work.
+   For example, `global_placement -incremental` skips a design whose cells are
+   all placed, so its test DEF must have unplaced cells.
+3. Create an empty `<name>.ok` and, if the test calls `diff_files` on a DEF,
+   an empty `<name>.defok`.
+   With these files, the first run reports a difference instead of a missing
+   file, and a `BUILD` file that lists golden files by name finds its declared
+   inputs.
+4. Register `<name>` in `openroad/<tool>/test/BUILD` (see "Add a test" under
+   "Adding a Tool, Source File or Test in Bazel" below).
+5. Run the registered test and review its output, then update the golden files
+   as described in the next section.
+
+### Update golden files
+
+The log golden file `<name>.ok` holds the full output of the test.
+The DEF golden file `<name>.defok` holds the DEF that the test writes.
+When a change gives a correct new result, review the difference, then replace
+the golden file.
+
+Most tool test directories have a `save_ok` link, and many have a `save_defok`
+link, pointing to `test/shared/save_ok.sh` and `test/shared/save_defok.sh`.
+(`openroad/grt/test` also provides `save_guideok` for `.guideok` files.)
+Run them in `openroad/<tool>/test` and pass test names without extension.
+In directories without a local link (for example, `openroad/syn/test` has
+neither link, and `openroad/cts/test` has `save_ok` but no `save_defok`), run
+`../../../test/shared/save_ok.sh <name>` or
+`../../../test/shared/save_defok.sh <name>` directly from `openroad/<tool>/test`.
+Each script runs `bazel test` for `//<package>:<name>-tcl_test` (falling back
+to `-py_test` if no Tcl output is found) and copies the result file from
+`bazel-testlogs` with writable `0644` permissions.
+The `bazel` command must be on `PATH`.
+The scripts run the test with the default build configuration.
+For a test that needs other flags (such as GPU flags), copy the results by
+hand, as shown below, and use the same flags for every run.
+If the test compares output files (such as a DEF) with golden files, copy each
+output of the `-tcl_test` target to the exact golden path that the test uses,
+then run the test again.
+Then copy the log of that run, `<name>-<lang>.log`, to `<name>.ok`, where
+`<lang>` is `tcl` or `py`.
+Only `-tcl_test` targets save output files; `-py_test` targets save only the
+log.
+The test is expected to fail while the golden file is old.
+
+When a test writes a DEF whose filename matches `<name>`, update its DEF golden
+file first, then its log golden file:
+
+``` shell
+cd openroad/<tool>/test
+./save_defok <name>
+./save_ok <name>
+```
+
+`save_ok` runs the test again, so the saved log records the comparison with the
+new DEF golden file.
+For a test that has no other golden file, run only `save_ok`.
+
+The save helpers assume the output filename matches the test stem
+(`<name>-tcl.<ext>` to `<name>.<dest_ext>`).
+When a test writes a differently named output (for example,
+`openroad/cts/test/simple_test.tcl` writes `simple_test_out-tcl.def` and
+compares it with `simple_test_out.defok`) or another golden type without a
+helper (such as `.vok`), copy each generated file from
+`bazel-testlogs/openroad/<tool>/test/<name>-tcl_test/test.outputs/results/`
+to the exact golden path in the test before refreshing `<name>.ok`.
+Bazel writes test outputs with read-only executable permissions (`0555`), so
+use `install -m 644` (or `rm -f`, `cp`, and `chmod 644`) instead of plain `cp`:
+
+``` shell
+install -m 644 \
+  ../../../bazel-testlogs/openroad/<tool>/test/<name>-<lang>_test/test.outputs/results/<result-file> \
+  <golden-file>
+```
+
+Some Bazel versions pack these files in `test.outputs/outputs.zip` instead;
+extract them with
+`unzip -p <outputs.zip> results/<result-file> > <golden-file>` and set mode
+`0644`.
+
+Check the result with `git diff` before you commit.
+For a new test, run `git add -N <golden-file>` first, because `git diff` does
+not show untracked files.
+`diff_files` reports the first difference in the files it compares.
+A log golden file can have trailing spaces.
+Keep them: the test compares the log byte for byte, so an editor or a hook that
+removes trailing spaces makes the test fail.
+The save scripts replace the complete golden files with the new output.
+Rerun every registered target that uses the updated golden file to confirm
+that it passes (both `-tcl_test` and `-py_test` if both exist):
+
+``` shell
+bazelisk test --test_output=errors //openroad/<tool>/test:<name>-tcl_test
+bazelisk test --test_output=errors //openroad/<tool>/test:<name>-py_test
+```
+
+### Update flow metrics and limits
+
+The flow tests in the top-level `test` directory, such as
+`aes_sky130hd` and `gcd_nangate45`, run a whole flow inside OpenROAD.
+They are long-running and have no golden log.
+Each one compares its result metrics against the thresholds in
+`test/<name>.metrics_limits`, and fails when a metric violates its threshold.
+The file `test/<name>.metrics` holds the saved result metrics.
+These tests are tagged `manual`, so name the target to run one (or use
+`//test:flow_tests` to run all of them):
+
+``` shell
+bazelisk test --test_output=errors //test:aes_sky130hd-tcl_test
+```
+
+When a change moves metrics on purpose, review the new results, refresh the
+saved metrics, and update only the limits that the change justifies:
+
+1. From the repository root, run the flow test with `--nocache_test_results`.
+   Without this option, Bazel can return a cached result (`(cached) PASSED`)
+   without running the flow.
+   Then create `test/results/` and copy the result metrics file with `0644`
+   permissions (Bazel writes `bazel-testlogs` files with mode `0555`, which
+   `save_flow_metrics` preserves):
+
+   ``` shell
+   bazelisk test --nocache_test_results --test_output=errors //test:aes_sky130hd-tcl_test
+   mkdir -p test/results
+   install -m 644 \
+     bazel-testlogs/test/aes_sky130hd-tcl_test/test.outputs/results/aes_sky130hd-tcl.metrics \
+     test/results/aes_sky130hd-tcl.metrics
+   ```
+
+   If your Bazel version packs outputs into `test.outputs/outputs.zip`, extract
+   the file with
+   `unzip -p bazel-testlogs/test/aes_sky130hd-tcl_test/test.outputs/outputs.zip results/aes_sky130hd-tcl.metrics > test/results/aes_sky130hd-tcl.metrics`
+   and set mode `0644`.
+2. Update `<name>.metrics` from the `test` directory:
+
+   ``` shell
+   cd test
+   ./save_flow_metrics aes_sky130hd
+   ```
+
+   `save_flow_metrics` needs `tclsh` on `PATH`.
+   Runtime metrics (for example, names that end in `_s` or `__runtime`) change
+   on every run, and the limits check does not use them.
+   Keep the regenerated file as it is.
+
+   If a threshold in `<name>.metrics_limits` also needs to change, either edit
+   that threshold directly or run `./save_flow_metrics_limits aes_sky130hd`
+   (which also needs the Tcl `json` package from Tcllib).
+   `save_flow_metrics_limits` regenerates every limit in the file from the
+   current run.
+   Most limits get a margin, but the DRC, antenna, and clock period limits are
+   set to the current values.
+   Check `git diff` and keep only the limit changes your change justifies.
+3. Rerun the named flow test to confirm it passes, review `git diff`, and
+   commit the updated files.
+
+Running `./save_flow_metrics` with no test name requires every flow test's
+`.metrics` file to be present in `test/results/`.
+The `test/results/` directory is ignored by git.
+
 ## Building
 
 Instructions for building are available [here](../user/Build.md).
 The Bazel binary is `bazel-bin/openroad/openroad`.
+
+## Debug with gdb
+
+Build with debug information from the repository root, matching the failing
+target's build configuration (for example, GPU build flags for GPU tests):
+
+``` shell
+bazelisk build -c dbg //:openroad
+```
+
+Start `gdb` from the test directory so the test can find its helper and input files:
+
+``` shell
+cd openroad/<tool>/test
+```
+
+Use the regression runner's single-thread setting and exit behavior, and set
+any environment variables the failing target sets (for example `ENABLE_GPU=1`
+for GPU tests, or `ENABLE_GPU=0` for CPU regressions on a GPU build):
+
+``` shell
+gdb --args ../../../bazel-out/k8-dbg/bin/openroad/openroad -no_init -no_splash -exit -threads 1 <name>.tcl
+```
+
+Use the path in `bazel-out/`, not `bazel-bin`.
+`bazel-bin` points to the configuration of the most recent Bazel command, and
+`bazelisk test` (also run by the save scripts) moves it away from the debug
+build.
+`k8-dbg` is the name on Linux x86-64; `ls ../../../bazel-out` shows the name on
+other hosts.
+
+The debug information has source paths relative to the repository root.
+To let `gdb` show the source from the test directory, run
+`directory ../../..` at the `gdb` prompt (or add `-ex 'directory ../../..'`
+before `--args`).
+
+On macOS, run `lldb --` with the same binary and arguments.
+To keep the OpenROAD Tcl prompt after the script, omit `-exit`.
+If the failure depends on a different thread count, set `-threads` to that count.
+A `set_thread_count` command in the test script overrides `-threads`.
+
+To run a `-c dbg` OpenROAD binary with ORFS, see the "Testing debug build of
+OpenROAD with ORFS" section in [the Bazel guide](../user/Bazel.md).
 
 ## Adding a Tool, Source File or Test in Bazel
 
@@ -450,18 +696,27 @@ results, so subsequent runs only have to operate on changed files. It uses the
 etc/run-clang-tidy.sh --filter='openroad/odb/'
 ```
 
-Use the existing Bazel LLVM formatter to match CI's clang-format 23.1.2, even when the system formatter has a different version.
-From the repository root, check its version:
+Format C/C++ files with the Bazel targets that CI runs.
+The system clang-format can have a different version and give a different result.
+To format all C/C++ files in place:
 
 ```shell
-bazelisk run @llvm//tools:clang-format -- --version
+bazelisk run //:tidy_cc
 ```
 
-Use absolute file paths because Bazel can change the working directory:
+To check them as the pull request check does:
 
 ```shell
-bazelisk run @llvm//tools:clang-format -- -i "$PWD/source_file.cpp"
+bazelisk test //:fmt_cc_test
 ```
+
+To format one file, use an absolute path, because Bazel can change the working directory:
+
+```shell
+bazelisk run //bazel:clang-format -- -i "$PWD/source_file.cpp"
+```
+
+See [LintTargets.md](LintTargets.md) for the other lint targets.
 
 ## Doxygen
 

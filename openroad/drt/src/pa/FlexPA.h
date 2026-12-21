@@ -3,10 +3,12 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <tuple>
@@ -29,12 +31,14 @@
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "odb/db.h"
+#include "odb/dbTransform.h"
+#include "odb/geom.h"
 #include "pa/FlexPA_unique.h"
-namespace gtl = boost::polygon;
 
 namespace odb {
 class dbDatabase;
-}
+class InstOutlines;
+}  // namespace odb
 
 namespace dst {
 class Distributed;
@@ -45,6 +49,7 @@ class access;
 }
 
 namespace drt {
+namespace gtl = boost::polygon;
 // not default via, upperWidth, lowerWidth, not align upper, upperArea,
 // lowerArea, not align lower
 using ViaRawPriorityTuple
@@ -105,6 +110,16 @@ class FlexPA
     Commit
   };
 
+  // One step of an instance's access pattern search: the candidates from
+  // which the pattern takes exactly one access point. A step is one pin
+  // (LEF port) of a term, or a whole term when one access point among its
+  // weakly connected ports is enough.
+  struct PatternStep
+  {
+    frInstTerm* inst_term = nullptr;
+    std::vector<std::pair<frMPin*, frAccessPoint*>> aps;
+  };
+
   FlexPA(frDesign* in,
          utl::Logger* logger,
          dst::Distributed* dist,
@@ -122,6 +137,10 @@ class FlexPA
   void addDirtyInst(frInst* inst);
   void addAvoidViaDef(const frViaDef* via_def);
   void removeDirtyInst(frInst* inst);
+  // Saves the access points inst uses before a master swap, so that
+  // updateDirtyInsts() keeps them when the new master has the same ones.
+  void saveSwappedInst(frInst* inst);
+  void clearSwappedInst(odb::dbInst* db_inst);
   void updateDirtyInsts();
   void removeFromInstsSet(frInst* inst);
   void addToInstsSet(frInst* inst);
@@ -172,6 +191,31 @@ class FlexPA
   frCollection<odb::dbInst*> target_insts_;
   frInstLocationSet insts_set_;
   frOrderedIdSet<frInst*> dirty_insts_;  // set of dirty instances
+  struct SavedAccessPoint
+  {
+    int id;
+    odb::Point point;
+    frLayerNum layer;
+    std::array<bool, 6> access;
+    const frViaDef* via_def;
+  };
+  struct SavedTerm
+  {
+    std::string name;
+    // Compared by identity only; never dereferenced.
+    const frNet* net;
+    // Per pin; nullopt if the pin had no access point.
+    std::vector<std::optional<SavedAccessPoint>> pins;
+  };
+  struct SavedInst
+  {
+    const frMaster* master;
+    odb::dbTransform transform;
+    bool has_ndr;
+    std::vector<SavedTerm> terms;
+  };
+  std::unordered_map<odb::dbInst*, SavedInst> swapped_insts_;
+  std::map<std::pair<int, int>, bool> same_master_geom_cache_;
   std::string remote_host_;
   uint16_t remote_port_ = -1;
   std::string shared_vol_;
@@ -179,11 +223,20 @@ class FlexPA
 
   // helper functions
   frDesign* getDesign() const { return design_; }
+  // Returns true if masters have identical dieBox, master type, blockages
+  // (including spacing/designRuleWidth), and pin figures in DRT's parsed model.
+  bool hasSameMasterGeometry(const frMaster* a, const frMaster* b);
+  // Restores a swapped inst's saved access points when the new master has
+  // matching geometry and identical access points at the saved PA transform;
+  // returns false to fall back to row pattern generation.
+  bool restoreSwappedInst(frInst* inst);
   frTechObject* getTech() const { return design_->getTech(); }
   void setDesign(frDesign* in)
   {
     design_ = in;
     unique_insts_.setDesign(in);
+    swapped_insts_.clear();
+    same_master_geom_cache_.clear();
   }
   void applyPatternsFile(const char* file_path);
   ViaRawPriorityTuple getViaRawPriority(const frViaDef* via_def) const;
@@ -764,12 +817,40 @@ class FlexPA
   void prepPattern();
 
   /**
+   * @brief Calls setEdgePrefAccessPoints for every pad and macro instance.
+   */
+  void prepEdgePrefAccessPoints();
+
+  /**
+   * @brief Prefers the access points closest to the cell edge each pin of a
+   * pad or macro instance lies on.
+   *
+   * @details Global routing connects these pins at the same edge (see
+   * odb/pinGeometry.h). A pin whose access points all lie farther from the
+   * edge than another pin of the same term gets no preferred access point.
+   *
+   * @param inst pad or macro instance
+   * @param outlines cache of instance outlines
+   */
+  void setEdgePrefAccessPoints(frInst* inst, odb::InstOutlines& outlines);
+
+  /**
    * @brief generates valid access patterns for the unique inst, considers both
    * x and y of prepPatternInstHelper.
+   *
+   * @details The ports of a term are only weakly connected, so a term needs
+   * one access point, not one per port. When no pattern gives every port an
+   * access point, the search is retried with one access point per term.
    *
    * @param unique_inst unique inst
    */
   void prepPatternInst(frInst* unique_inst);
+
+  /**
+   * @brief whether a term of the unique inst has access points on more than
+   * one of its pins (ports)
+   */
+  bool hasMultiPortTerm(frInst* unique_inst);
 
   /**
    * @brief generates valid access patterns for the unique inst
@@ -777,21 +858,29 @@ class FlexPA
    * @param unique_inst unique inst
    * @param use_x whether the x or y average coordinate of the access points of
    * a pin will be used for sorting it.
+   * @param allow_planar when true, access points with valid planar access do
+   * not require placing an up-via during pattern DRC checking.
+   * @param one_ap_per_term when true, a pattern has one access point per
+   * term instead of one per pin of the term.
    *
    * @returns the number of access patterns found.
    */
-  int prepPatternInstHelper(frInst* unique_inst, bool use_x);
+  int prepPatternInstHelper(frInst* unique_inst,
+                            bool use_x,
+                            bool allow_planar = false,
+                            bool one_ap_per_term = false);
 
   int genPatterns(frInst* unique_inst,
-                  const std::vector<std::pair<frMPin*, frInstTerm*>>& pins);
+                  const std::vector<PatternStep>& steps,
+                  bool allow_planar = false);
 
-  int genPatternsHelper(
-      frInst* unique_inst,
-      const std::vector<std::pair<frMPin*, frInstTerm*>>& pins,
-      std::set<std::vector<int>>& inst_access_patterns,
-      std::set<std::pair<int, int>>& used_access_points,
-      std::set<std::pair<int, int>>& viol_access_points,
-      int max_access_point_size);
+  int genPatternsHelper(frInst* unique_inst,
+                        const std::vector<PatternStep>& steps,
+                        std::set<std::vector<int>>& inst_access_patterns,
+                        std::set<std::pair<int, int>>& used_access_points,
+                        std::set<std::pair<int, int>>& viol_access_points,
+                        int max_access_point_size,
+                        bool allow_planar = false);
 
   /**
    * @brief Initializes the nodes' data structures that will be used to solve
@@ -799,7 +888,7 @@ class FlexPA
    */
   void genPatternsInit(
       std::vector<std::vector<std::unique_ptr<FlexDPNode>>>& nodes,
-      const std::vector<std::pair<frMPin*, frInstTerm*>>& pins,
+      const std::vector<PatternStep>& steps,
       std::set<std::vector<int>>& inst_access_patterns,
       std::set<std::pair<int, int>>& used_access_points,
       std::set<std::pair<int, int>>& viol_access_points);
@@ -810,7 +899,7 @@ class FlexPA
    */
   void genPatternsReset(
       std::vector<std::vector<std::unique_ptr<FlexDPNode>>>& nodes,
-      const std::vector<std::pair<frMPin*, frInstTerm*>>& pins);
+      const std::vector<PatternStep>& steps);
 
   /**
    * @brief Determines the value of all the paths of the DP problem
@@ -818,11 +907,12 @@ class FlexPA
   void genPatternsPerform(
       frInst* unique_inst,
       std::vector<std::vector<std::unique_ptr<FlexDPNode>>>& nodes,
-      const std::vector<std::pair<frMPin*, frInstTerm*>>& pins,
+      const std::vector<PatternStep>& steps,
       std::vector<int>& vio_edges,
       const std::set<std::pair<int, int>>& used_access_points,
       const std::set<std::pair<int, int>>& viol_access_points,
-      int max_access_point_size);
+      int max_access_point_size,
+      bool allow_planar = false);
 
   /**
    * @brief Determines the edge cost between two DP nodes
@@ -830,28 +920,29 @@ class FlexPA
   int getEdgeCost(frInst* unique_inst,
                   FlexDPNode* prev_node,
                   FlexDPNode* curr_node,
-                  const std::vector<std::pair<frMPin*, frInstTerm*>>& pins,
+                  const std::vector<PatternStep>& steps,
                   std::vector<int>& vio_edges,
                   const std::set<std::pair<int, int>>& used_access_points,
                   const std::set<std::pair<int, int>>& viol_access_points,
-                  int max_access_point_size);
+                  int max_access_point_size,
+                  bool allow_planar = false);
 
   /**
    * @brief Extracts the access patterns given the graph nodes composing the
    * access points relationship
    *
    * @param inst instance
-   * @param nodes {pin,access_point} nodes of the access pattern graph
-   * @param pins vector of pins of the unique instance
+   * @param nodes {step,access_point} nodes of the access pattern graph
+   * @param steps steps of the access pattern search
    * @param used_access_points a set of all used access points
    *
    * @returns a vector of ints representing the access pattern in the form:
-   * access_pattern[pin_idx] = access_point_idx of the pin
+   * access_pattern[step_idx] = index of the step's chosen access point
    */
   std::vector<int> extractAccessPatternFromNodes(
       frInst* inst,
       const std::vector<std::vector<std::unique_ptr<FlexDPNode>>>& nodes,
-      const std::vector<std::pair<frMPin*, frInstTerm*>>& pins,
+      const std::vector<PatternStep>& steps,
       std::set<std::pair<int, int>>& used_access_points);
 
   /**
@@ -860,26 +951,27 @@ class FlexPA
   bool genPatternsCommit(
       frInst* unique_inst,
       const std::vector<std::vector<std::unique_ptr<FlexDPNode>>>& nodes,
-      const std::vector<std::pair<frMPin*, frInstTerm*>>& pins,
+      const std::vector<PatternStep>& steps,
       bool& is_valid,
       std::set<std::vector<int>>& inst_access_patterns,
       std::set<std::pair<int, int>>& used_access_points,
       std::set<std::pair<int, int>>& viol_access_points,
-      int max_access_point_size);
+      int max_access_point_size,
+      bool allow_planar = false);
 
   /**
    * @brief Auxilary function for debugging
    */
   void genPatternsPrintDebug(
       std::vector<std::vector<std::unique_ptr<FlexDPNode>>>& nodes,
-      const std::vector<std::pair<frMPin*, frInstTerm*>>& pins);
+      const std::vector<PatternStep>& steps);
 
   /**
    * @brief Auxilary function for debugging
    */
   void genPatternsPrint(
       std::vector<std::vector<std::unique_ptr<FlexDPNode>>>& nodes,
-      const std::vector<std::pair<frMPin*, frInstTerm*>>& pins);
+      const std::vector<PatternStep>& steps);
 
   /**
    * @brief Converts a nested indexing system of edges to a flat one
@@ -1003,6 +1095,7 @@ class FlexPA
       std::vector<std::unique_ptr<frVia>>& vias,
       bool isPrev);
 
+  friend class ViaInPinTest;
   friend class RoutingCallBack;
 };
 

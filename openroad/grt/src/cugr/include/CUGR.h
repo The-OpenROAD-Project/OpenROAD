@@ -2,6 +2,7 @@
 
 #include <array>
 #include <csignal>
+#include <limits>
 #include <map>
 #include <memory>
 #include <set>
@@ -49,6 +50,7 @@ class GRNet;
 class GRTreeNode;
 class BoxT;
 class PointT;
+struct MazeRouteScratch;
 
 struct Constants
 {
@@ -70,12 +72,9 @@ struct Constants
 
   double maze_logistic_slope = 0.5;
 
-  // Min net length (routed-tree length, gcells) for res-aware; shorter nets
-  // are skipped.
-  int resistance_min_net_length = 3;
-
-  // Scales the res-aware resistance cost to CUGR's wire-cost magnitude.
-  double resistance_weight = 50.0;
+  // Scales a critical net's Elmore delay cost; 1 costs the RC delay of one
+  // gcell of reference-layer wire driving another.
+  double delay_weight = 3.0;
 
   double pin_patch_threshold = 20.0;
   int pin_patch_padding = 1;
@@ -132,30 +131,26 @@ class CUGR
   void getBTermsAccessPoints(
       odb::dbNet* net,
       odb::PtrMap<odb::dbBTerm, odb::Point3D>& access_points);
-  void setCriticalNetsPercentage(float percentage)
-  {
-    critical_nets_percentage_ = percentage;
-  }
-  float getCriticalNetsPercentage() const { return critical_nets_percentage_; }
-  void setResistanceAware(bool resistance_aware)
-  {
-    resistance_aware_ = resistance_aware;
-  }
   // Developer debug switch. Applied at the next init(); an existing grid
   // keeps its demand model.
   void setViaDemandEnabled(bool enabled)
   {
     constants_.via_demand_enabled = enabled;
   }
-  void setResAwareNetsPercentage(float percentage)
-  {
-    res_aware_percentage_ = percentage;
-  }
   void setCongestionIterations(int iterations)
   {
     congestion_iterations_ = iterations;
   }
+  void setSkipLargeFanoutNets(int skip_large_fanout)
+  {
+    skip_large_fanout_ = skip_large_fanout;
+  }
+  void setSelectedNets(const std::vector<odb::dbNet*>& nets)
+  {
+    selected_nets_ = odb::PtrSet<odb::dbNet>(nets.begin(), nets.end());
+  }
   void setVerbose(bool verbose) { verbose_ = verbose; }
+  void setNumThreads(int num_threads) { num_threads_ = num_threads; }
   void updateNet(odb::dbNet* net);
   void removeNet(odb::dbNet* net);
   // Transfer removed net tree ownership to preserved net without removing
@@ -204,15 +199,20 @@ class CUGR
  private:
   // True if (layer_0, tile_x, tile_y) indexes an existing grid edge.
   bool isEdgeInGrid(int layer_0, int tile_x, int tile_y) const;
-  // Refresh net slacks, re-mark the res-aware/critical set, and demote
-  // non-critical nets so the next stage routes critical nets first.
-  // `extend_res_aware` false keeps the resistance-aware set but refreshes the
-  // inputs of its score.
-  void updateCriticalNets(const std::vector<int>& net_indices,
-                          bool extend_res_aware = true);
+  // Refresh net slacks and criticalities, and demote non-critical nets so
+  // the next stage routes critical nets first. Incremental routing skips this
+  // because setInitialNetSlacks() refreshes once and later stages do not
+  // update parasitics.
+  void updateCriticalNets();
+  // Set each net's criticality from its slack relative to the worst slack;
+  // call before demotion overwrites the slacks.
+  void updateCriticality();
+  // Per-layer wire and via RC from the parasitics estimator, for the delay
+  // cost.
+  void initLayerRC();
   // Refresh every net's slack; runs the full parasitics estimate once per
   // route(), then re-estimates only the collected rerouted nets.
-  void updateNetSlacks(const std::vector<int>& net_indices);
+  void updateNetSlacks();
   // Collect nets a stage rerouted so the next slack sweep re-estimates
   // their parasitics; call after the stage's reroute loop.
   void collectReroutedNets(const std::vector<int>& net_indices);
@@ -224,12 +224,17 @@ class CUGR
   // Refresh the slack of the given nets from STA, without re-extracting
   // parasitics (incremental scope).
   void refreshNetSlacks(const std::vector<int>& net_indices);
-  // Slack value at the critical_nets_percentage_ percentile of the nets.
-  float criticalSlackThreshold() const;
-  // Push nets with slack above the threshold to the back of the default
-  // ordering by maxing their slack; res-aware nets are exempt.
-  void demoteNonCriticalNets(float slack_th);
+  // Set every net's slack from STA: one timing update for the sweep, then
+  // the slacks read from the timing graph in parallel.
+  void updateAllNetSlacks();
+  // Push nets with zero criticality to the back of the default ordering by
+  // maxing their slack, so they order by size alone.
+  void demoteNonCriticalNets();
   float getNetSlack(odb::dbNet* net);
+  // Criticality for a net incremental routing has not seen before: that of
+  // the net feeding its driver, looking through buffers and inverters that
+  // are new as well. Zero when the driver is any other cell.
+  float upstreamCriticality(odb::dbNet* db_net) const;
   void setInitialNetSlacks(const std::vector<int>& net_indices);
   // Builds a routing tree spanning the segments' gcells; nullptr if the
   // segments are malformed or disconnected.
@@ -268,9 +273,9 @@ class CUGR
                            double threshold = 1.0);
 
   void patternRoute(std::vector<int>& net_indices);
-  // Re-route the critical nets on real 3D-tree resistance, right after the
-  // neutral first PatternRoute.
-  void patternRouteResAware(std::vector<int>& net_indices);
+  // Re-route every net with negative slack once the first routes are timed,
+  // so the delay cost moves it to faster layers.
+  void patternRouteCritical(std::vector<int>& net_indices);
   void patternRouteWithDetours(std::vector<int>& net_indices);
   // How a rip-up and reroute pass treats its nets; the relief alters it.
   struct RerouteOptions
@@ -278,8 +283,6 @@ class CUGR
     // Per net index, finite for a relief neighbor: the longest planar route,
     // in gcells, its reroute may leave; it also must lower overflow.
     std::vector<double> relief_max_length;
-    // Refresh slacks and the critical set before a maze pass.
-    bool refresh_critical = true;
   };
   // iterativeRRR re-enters this stage, so the caller labels the debug dump.
   // Rolls back the reroutes its accept test rejects; returns the accepted
@@ -327,16 +330,24 @@ class CUGR
   // Routed nets outside the candidates that use an edge, near its gcell.
   std::vector<int> findNetsOnCongestedEdges(
       const std::vector<EdgeId>& edges,
+      const std::vector<char>& is_candidate);
+  // Marks a net's routing tree for tile index refresh before the next
+  // findNetsOnCongestedEdges() lookup.
+  void markReliefIndexDirty(int net_index);
+  // Builds or incrementally refreshes the coarse-tile relief index.
+  void refreshReliefIndex();
+  // Inserts one net's routing tree into the coarse-tile relief index.
+  void indexNetIntoReliefTiles(int net_index);
+  // Brute-force reference for findNetsOnCongestedEdges (debug self-check).
+  std::vector<int> findNetsOnCongestedEdgesBruteForce(
+      const std::vector<EdgeId>& edges,
       const std::vector<char>& is_candidate) const;
-  // res_aware_order selects the multi-factor res-aware ordering; false uses
-  // the default slack/bbox order.
-  void sortNetIndices(std::vector<int>& net_indices,
-                      bool res_aware_order) const;
+  // Worst slack first, then smallest bounding box.
+  void sortNetIndices(std::vector<int>& net_indices) const;
   // Order for passes that reroute one net at a time against all others:
   // non-critical nets largest first, then critical nets, worst slack last.
   void sortRerouteIndices(std::vector<int>& net_indices) const;
-  // sortNetIndices for res-aware or incremental routing, else
-  // sortRerouteIndices.
+  // sortNetIndices for incremental routing, else sortRerouteIndices.
   void sortForReroute(std::vector<int>& net_indices) const;
   void getGuides(const GRNet* net,
                  std::vector<std::pair<int, grt::BoxT>>& guides);
@@ -392,7 +403,8 @@ class CUGR
   void reportDebugNetSlack(const GRNet* net, CugrStage stage, int iteration);
   // Refresh parasitics as the next stage would, so the slack is current.
   void refreshParasiticsForDebug();
-  // True if a liberty library is loaded, i.e. slacks are meaningful.
+  // True if a liberty library is loaded and the SDC defines a clock, i.e.
+  // slacks are meaningful.
   bool hasTiming() const;
 
   std::unique_ptr<Design> design_;
@@ -415,9 +427,11 @@ class CUGR
   int area_of_pin_patches_ = 0;
   int area_of_wire_patches_ = 0;
 
-  float critical_nets_percentage_ = 10;
   int congestion_iterations_ = 5;
+  int skip_large_fanout_ = std::numeric_limits<int>::max();
+  odb::PtrSet<odb::dbNet> selected_nets_;
   bool verbose_ = true;
+  int num_threads_ = 1;
 
   // Suppresses the global parasitics re-estimate during incremental routing.
   bool incremental_routing_ = false;
@@ -430,29 +444,14 @@ class CUGR
   // Per-edge overflow at the last captureOverflowBaseline; relief ignores it.
   std::vector<std::pair<EdgeId, double>> overflow_baseline_;
 
-  bool resistance_aware_ = false;
-  // Per-run normalisers for getResAwareScore (default 1 => well-defined).
-  float worst_slack_ = 1.0f;
-  float worst_resistance_ = 1.0f;
-  int worst_fanout_ = 1;
-  int worst_net_length_ = 1;
-
-  // Percent of eligible candidate nets marked res-aware; set via
-  // -res_aware_nets_percentage (FastRoute default).
-  float res_aware_percentage_ = 15.0f;
-
-  // Select the res-aware net set (like FastRoute updateSlacks) and refresh the
-  // worst_* normalisers; no-op unless resistance_aware_.
-  // `extend_res_aware` false only refreshes resistance, length and the
-  // normalisers.
-  void markResAwareNets(const std::vector<int>& net_indices,
-                        bool extend_res_aware);
-
-  // FR-style ordering score (lower routes first): slack/resistance/fanout/
-  // length blend, each normalised by the per-run worst.
-  float getResAwareScore(const GRNet* net) const;
+  // Indexes routed net trees in 2x2 gcell tiles for findNetsOnCongestedEdges().
+  // Built lazily on the first overflow relief entry.
+  struct ReliefIndex;
+  std::unique_ptr<ReliefIndex> relief_index_;
 
   std::vector<int> nets_to_route_;
+  // Reusable sparse-graph and Dijkstra scratch buffers across mazeRoute calls.
+  std::unique_ptr<MazeRouteScratch> maze_scratch_;
 };
 
 }  // namespace grt

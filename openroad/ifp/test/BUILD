@@ -1,8 +1,9 @@
-load("@rules_python//python:defs.bzl", "py_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2025, The OpenROAD Authors
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -21,6 +22,7 @@ COMPULSORY_TESTS = [
     "init_floorplan10",
     "init_floorplan11",
     "init_floorplan12",
+    "init_floorplan_core_space",
     "init_floorplan_dbl_row",
     "init_floorplan_even_rows",
     "init_floorplan_flip_sites",
@@ -42,6 +44,8 @@ COMPULSORY_TESTS = [
     "make_tracks7",
     "multi_height1",
     "multi_height2",
+    "multi_height_power_offset",
+    "multi_height_power_offset_polygon",
     "placement_blockage1",
     "placement_blockage2",
     "tiecells",
@@ -91,6 +95,7 @@ filegroup(
         "asap7_data/asap7.lef",
         "helpers.tcl",
         "make_rows_no_rows.def",
+        "multi_height_power_offset.lef",
         "reg1.def",
         "reg1.v",
         "reg2.v",
@@ -138,18 +143,12 @@ filegroup(
     for test_name in ALL_TESTS
 ]
 
-py_test(
+man_tcl_check_test(
     name = "ifp_man_tcl_check",
-    srcs = ["ifp_man_tcl_check.py"],
-    data = ["//openroad/ifp:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
-    ],
-    deps = ["//docs/src/scripts:extract_utils"],
+    module = "ifp",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "ifp_readme_msgs_check",
     data = [
         "//openroad/ifp:doc_files",

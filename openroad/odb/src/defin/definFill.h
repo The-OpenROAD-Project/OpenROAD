@@ -16,8 +16,8 @@ class dbTechLayer;
 class definFill : public definBase
 {
   dbTechLayer* _cur_layer{nullptr};
-  uint32_t _mask_number;
-  bool _needs_opc;
+  uint32_t _mask_number{0};
+  bool _needs_opc{false};
 
  public:
   // Fill interface methods

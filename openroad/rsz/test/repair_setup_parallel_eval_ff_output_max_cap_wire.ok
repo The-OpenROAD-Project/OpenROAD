@@ -1,0 +1,26 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0227] LEF file: repair_setup_parallel_eval_mbff.lef, created 2 library cells
+[WARNING IFP-0028] Core area lower left (1.000, 1.000) snapped to (1.140, 1.400).
+[INFO IFP-0001] Added 12 rows of 620 site FreePDK45_38x28_10R_NP_162NW_34O.
+[INFO IFP-0100] Die BBox:  (  0.000  0.000 ) ( 120.000 20.000 ) um
+[INFO IFP-0101] Core BBox: (  1.140  1.400 ) ( 118.940 18.200 ) um
+[INFO IFP-0102] Core area:                         1979.040 um^2
+[INFO IFP-0103] Total instances area:                 9.044 um^2
+[INFO IFP-0104] Effective utilization:                0.005
+[INFO IFP-0105] Number of instances:                      2
+ff: MBFF_X1
+gg: MBFF_X1_L
+Net q
+ Pin capacitance: 6.00
+ Wire capacitance: 7.49
+ Total capacitance: 13.49
+ Number of drivers: 1
+ Number of loads: 1
+ Number of pins: 2
+
+Driver pins
+ ff/Q0 output (MBFF_X1) (4, 3)
+
+Load pins
+ gg/D1 input (MBFF_X1_L) 6.00 (104, 3)
+

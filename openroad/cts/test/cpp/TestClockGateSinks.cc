@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <algorithm>
 #include <cstdlib>
+#include <exception>
 #include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -15,8 +18,11 @@
 #include "sta/Sdc.hh"
 #include "sta/SdcClass.hh"
 #include "tst/IntegratedFixture.h"
+#include "tst/loaded_design.h"
 
 namespace cts {
+
+namespace {
 
 // clock_gate_sinks.v: 48 flops on clk, plus CLKGATE_X1 gates icg_close
 // (4 close flops), icg_spread (4 flops 100 um apart), icg_many (40 close
@@ -98,7 +104,7 @@ class ClockGateSinkTest : public tst::IntegratedFixture
 
   int um(double microns) const { return block_->micronsToDbu(microns); }
 
-  void place(const std::string& name, double x, double y)
+  void place(const std::string& name, int x, int y)
   {
     odb::dbInst* inst = block_->findInst(name.c_str());
     ASSERT_NE(inst, nullptr) << name;
@@ -283,6 +289,59 @@ TEST_F(ClockGateSinkClusteredTest, GateSinkSkipsLeafClustering)
   EXPECT_FALSE(clockDriver("icg_close", "CK").starts_with("clkbuf_leaf_"));
 }
 
+// 198 flops alone stay under the sink count that turns on sink clustering;
+// the gate sinks on clk push it over, as in CTS.
+TEST_F(ClockGateSinkVariantTest, PredictedLeafNetsMatchCts)
+{
+  std::set<std::vector<std::string>> predicted;
+  std::set<std::vector<std::string>> built;
+  const auto addFlops = [](auto& groups, const auto& iterms) {
+    std::vector<std::string> flops;
+    for (odb::dbITerm* iterm : iterms) {
+      if (isFlop(iterm)) {
+        flops.push_back(iterm->getInst()->getName());
+      }
+    }
+    if (!flops.empty()) {
+      std::ranges::sort(flops);
+      groups.insert(flops);
+    }
+  };
+
+  build(150, [&](TritonCTS& cts) {
+    // Off ff32's location, where CTS would merge the two sinks.
+    place("xff120", 21, 180);
+    std::vector<odb::dbNet*> nets;
+    for (const char* name : {
+             "clk",
+             "gck_close",
+             "gck_spread",
+             "gck_many",
+             "gck_one",
+             "gck_buf",
+             "bck",
+         }) {
+      nets.push_back(block_->findNet(name));
+    }
+    for (const std::vector<odb::dbITerm*>& cluster :
+         cts.predictSinkClusters(nets)) {
+      addFlops(predicted, cluster);
+    }
+  });
+
+  // Nets that a leaf buffer or a clock gate sink drives.
+  for (odb::dbNet* net : block_->getNets()) {
+    odb::dbITerm* out = net->getFirstOutput();
+    if (out != nullptr
+        && (out->getInst()->getName().starts_with("clkbuf_leaf_")
+            || out->getInst()->getMaster()->getName().starts_with("CLKGATE"))) {
+      addFlops(built, net->getITerms());
+    }
+  }
+  EXPECT_GT(predicted.size(), 8);
+  EXPECT_EQ(predicted, built);
+}
+
 // Gate cloning leaves a gate with one flop where it is.
 TEST_F(ClockGateSinkVariantTest, GateFarFromItsFlopMovesToIt)
 {
@@ -366,5 +425,7 @@ TEST_F(ClockGateSinkVariantTest, GateDrivingAClockRootKeepsItsTree)
   ASSERT_EQ(copies.size(), 1);
   EXPECT_FALSE(isSinkOfFlopTree(copies[0]));
 }
+
+}  // namespace
 
 }  // namespace cts

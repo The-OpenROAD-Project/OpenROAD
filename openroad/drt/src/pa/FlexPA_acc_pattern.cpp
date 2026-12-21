@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -22,14 +23,13 @@
 #include "db/obj/frVia.h"
 #include "distributed/PinAccessJobDescription.h"
 #include "distributed/frArchive.h"
-#include "dst/Distributed.h"
-#include "dst/JobMessage.h"
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
 #include "gc/FlexGC.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
 #include "omp.h"
+#include "openroad/dst/Distributed.h"
 #include "pa/AbstractPAGraphics.h"
 #include "pa/FlexPA.h"
 #include "serialization.h"
@@ -38,6 +38,16 @@
 namespace drt {
 
 using utl::ThreadException;
+
+namespace {
+
+bool needsUpVia(const frAccessPoint* ap, const bool allow_planar)
+{
+  return ap->hasAccess(frDirEnum::U)
+         && !(allow_planar && ap->hasPlanarAccess());
+}
+
+}  // namespace
 
 void FlexPA::buildInstsSet()
 {
@@ -84,26 +94,76 @@ void FlexPA::addToInstsSet(frInst* inst)
 
 void FlexPA::prepPatternInst(frInst* unique_inst)
 {
-  int num_valid_pattern = prepPatternInstHelper(unique_inst, true);
-
-  if (num_valid_pattern > 0) {
-    return;
+  // Try all-via access first; if no valid pattern exists, retry allowing
+  // planar-capable access points to escape without an up-via. An access point
+  // on every port of a term is preferred but not required, so the last
+  // retries take one access point per term.
+  for (const bool one_ap_per_term : {false, true}) {
+    if (one_ap_per_term && !hasMultiPortTerm(unique_inst)) {
+      break;
+    }
+    for (const bool allow_planar : {false, true}) {
+      if (prepPatternInstHelper(
+              unique_inst, true, allow_planar, one_ap_per_term)
+          != 0) {
+        return;
+      }
+      if (prepPatternInstHelper(
+              unique_inst, false, allow_planar, one_ap_per_term)
+          != 0) {
+        return;
+      }
+    }
   }
-  num_valid_pattern = prepPatternInstHelper(unique_inst, false);
 
-  if (num_valid_pattern == 0) {
-    logger_->warn(DRT,
-                  87,
-                  "No valid pattern for unique instance {}, master is {}.",
-                  unique_inst->getName(),
-                  unique_inst->getMaster()->getName());
+  logger_->warn(DRT,
+                87,
+                "No valid pattern for unique instance {}, master is {}.",
+                unique_inst->getName(),
+                unique_inst->getMaster()->getName());
+}
+
+bool FlexPA::hasMultiPortTerm(frInst* unique_inst)
+{
+  const int pin_access_idx = unique_inst->getPinAccessIdx();
+  for (auto& inst_term : unique_inst->getInstTerms()) {
+    if (isSkipInstTerm(inst_term.get())) {
+      continue;
+    }
+    int ports_with_aps = 0;
+    for (auto& pin : inst_term->getTerm()->getPins()) {
+      if (pin->getPinAccess(pin_access_idx)->getNumAccessPoints() > 0) {
+        ports_with_aps++;
+      }
+    }
+    if (ports_with_aps > 1) {
+      return true;
+    }
   }
+  return false;
 }
 
 // the input inst must be unique instance
-int FlexPA::prepPatternInstHelper(frInst* unique_inst, const bool use_x)
+int FlexPA::prepPatternInstHelper(frInst* unique_inst,
+                                  const bool use_x,
+                                  const bool allow_planar,
+                                  const bool one_ap_per_term)
 {
-  std::vector<std::pair<frCoord, std::pair<frMPin*, frInstTerm*>>> pins;
+  // Sorts steps by the average x or y of their access points.
+  std::vector<std::pair<frCoord, PatternStep>> sorted_steps;
+  auto add_step = [&](PatternStep&& step) {
+    if (step.aps.empty()) {
+      return;
+    }
+    double sum_coord = 0;
+    for (const auto& [pin, access_point] : step.aps) {
+      sum_coord += use_x ? access_point->getPoint().x()
+                         : access_point->getPoint().y();
+    }
+    const int coord = static_cast<int>(std::round(sum_coord / step.aps.size()));
+    sorted_steps.emplace_back(coord, std::move(step));
+  };
+
   // TODO: add assert in case input inst is not unique inst
   int pin_access_idx = unique_inst->getPinAccessIdx();
   for (auto& inst_term : unique_inst->getInstTerms()) {
@@ -111,22 +171,20 @@ int FlexPA::prepPatternInstHelper(frInst* unique_inst, const bool use_x)
       continue;
     }
     int n_aps = 0;
+    PatternStep term_step{.inst_term = inst_term.get(), .aps = {}};
     for (auto& pin : inst_term->getTerm()->getPins()) {
       // container of access points
-      auto pin_access = pin->getPinAccess(pin_access_idx);
-      int sum_x_coord = 0;
-      int sum_y_coord = 0;
-      int cnt = 0;
-      // get avg x coord for sort
-      for (auto& access_point : pin_access->getAccessPoints()) {
-        sum_x_coord += access_point->getPoint().x();
-        sum_y_coord += access_point->getPoint().y();
-        cnt++;
+      PatternStep pin_step{.inst_term = inst_term.get(), .aps = {}};
+      for (auto& access_point :
+           pin->getPinAccess(pin_access_idx)->getAccessPoints()) {
+        pin_step.aps.emplace_back(pin.get(), access_point.get());
       }
-      n_aps += cnt;
-      if (cnt != 0) {
-        const double coord = (use_x ? sum_x_coord : sum_y_coord) / (double) cnt;
-        pins.push_back({(int) std::round(coord), {pin.get(), inst_term.get()}});
+      n_aps += pin_step.aps.size();
+      if (one_ap_per_term) {
+        term_step.aps.insert(
+            term_step.aps.end(), pin_step.aps.begin(), pin_step.aps.end());
+      } else {
+        add_step(std::move(pin_step));
       }
     }
     if (n_aps == 0 && !inst_term->getTerm()->getPins().empty()) {
@@ -136,43 +194,41 @@ int FlexPA::prepPatternInstHelper(frInst* unique_inst, const bool use_x)
                      inst_term->getName(),
                      unique_inst->getMaster()->getName());
     }
+    add_step(std::move(term_step));
   }
-  std::sort(pins.begin(),
-            pins.end(),
-            [](const std::pair<frCoord, std::pair<frMPin*, frInstTerm*>>& lhs,
-               const std::pair<frCoord, std::pair<frMPin*, frInstTerm*>>& rhs) {
-              if (lhs.first != rhs.first) {
-                return lhs.first < rhs.first;
-              }
-              if (lhs.second.first->getId() != rhs.second.first->getId()) {
-                return lhs.second.first->getId() < rhs.second.first->getId();
-              }
-              return lhs.second.second->getId() < rhs.second.second->getId();
-            });
+  std::ranges::sort(sorted_steps, [](const auto& lhs, const auto& rhs) {
+    if (lhs.first != rhs.first) {
+      return lhs.first < rhs.first;
+    }
+    const frMPin* lhs_pin = lhs.second.aps.front().first;
+    const frMPin* rhs_pin = rhs.second.aps.front().first;
+    if (lhs_pin->getId() != rhs_pin->getId()) {
+      return lhs_pin->getId() < rhs_pin->getId();
+    }
+    return lhs.second.inst_term->getId() < rhs.second.inst_term->getId();
+  });
 
-  std::vector<std::pair<frMPin*, frInstTerm*>> pin_inst_term_pairs;
-  pin_inst_term_pairs.reserve(pins.size());
-  for (auto& [x, m] : pins) {
-    pin_inst_term_pairs.push_back(m);
+  std::vector<PatternStep> steps;
+  steps.reserve(sorted_steps.size());
+  for (auto& [coord, step] : sorted_steps) {
+    steps.push_back(std::move(step));
   }
 
-  return genPatterns(unique_inst, pin_inst_term_pairs);
+  return genPatterns(unique_inst, steps, allow_planar);
 }
 
-int FlexPA::genPatterns(
-    frInst* unique_inst,
-    const std::vector<std::pair<frMPin*, frInstTerm*>>& pins)
+int FlexPA::genPatterns(frInst* unique_inst,
+                        const std::vector<PatternStep>& steps,
+                        const bool allow_planar)
 {
-  if (pins.empty()) {
+  if (steps.empty()) {
     return -1;
   }
 
   int max_access_point_size = 0;
-  int pin_access_idx = pins[0].second->getInst()->getPinAccessIdx();
-  for (auto& [pin, inst_term] : pins) {
+  for (const PatternStep& step : steps) {
     max_access_point_size
-        = std::max(max_access_point_size,
-                   pin->getPinAccess(pin_access_idx)->getNumAccessPoints());
+        = std::max(max_access_point_size, static_cast<int>(step.aps.size()));
   }
   if (max_access_point_size == 0) {
     return 0;
@@ -185,66 +241,70 @@ int FlexPA::genPatterns(
   int num_valid_pattern = 0;
 
   num_valid_pattern += FlexPA::genPatternsHelper(unique_inst,
-                                                 pins,
+                                                 steps,
                                                  inst_access_patterns,
                                                  used_access_points,
                                                  viol_access_points,
-                                                 max_access_point_size);
+                                                 max_access_point_size,
+                                                 allow_planar);
   // try reverse order if no valid pattern
   if (num_valid_pattern == 0) {
-    auto reversed_pins = pins;
-    reverse(reversed_pins.begin(), reversed_pins.end());
+    auto reversed_steps = steps;
+    std::ranges::reverse(reversed_steps);
 
     num_valid_pattern += FlexPA::genPatternsHelper(unique_inst,
-                                                   reversed_pins,
+                                                   reversed_steps,
                                                    inst_access_patterns,
                                                    used_access_points,
                                                    viol_access_points,
-                                                   max_access_point_size);
+                                                   max_access_point_size,
+                                                   allow_planar);
   }
 
   return num_valid_pattern;
 }
 
-int FlexPA::genPatternsHelper(
-    frInst* unique_inst,
-    const std::vector<std::pair<frMPin*, frInstTerm*>>& pins,
-    std::set<std::vector<int>>& inst_access_patterns,
-    std::set<std::pair<int, int>>& used_access_points,
-    std::set<std::pair<int, int>>& viol_access_points,
-    const int max_access_point_size)
+int FlexPA::genPatternsHelper(frInst* unique_inst,
+                              const std::vector<PatternStep>& steps,
+                              std::set<std::vector<int>>& inst_access_patterns,
+                              std::set<std::pair<int, int>>& used_access_points,
+                              std::set<std::pair<int, int>>& viol_access_points,
+                              const int max_access_point_size,
+                              const bool allow_planar)
 {
-  int num_node = (pins.size() + 2) * max_access_point_size;
+  int num_node = (steps.size() + 2) * max_access_point_size;
   int num_edge = num_node * max_access_point_size;
   int num_valid_pattern = 0;
 
-  std::vector<std::vector<std::unique_ptr<FlexDPNode>>> nodes(pins.size() + 2);
+  std::vector<std::vector<std::unique_ptr<FlexDPNode>>> nodes(steps.size() + 2);
   std::vector<int> vio_edge(num_edge, -1);
 
   genPatternsInit(nodes,
-                  pins,
+                  steps,
                   inst_access_patterns,
                   used_access_points,
                   viol_access_points);
 
   for (int i = 0; i < router_cfg_->ACCESS_PATTERN_END_ITERATION_NUM; i++) {
-    genPatternsReset(nodes, pins);
+    genPatternsReset(nodes, steps);
     genPatternsPerform(unique_inst,
                        nodes,
-                       pins,
+                       steps,
                        vio_edge,
                        used_access_points,
                        viol_access_points,
-                       max_access_point_size);
+                       max_access_point_size,
+                       allow_planar);
     bool is_valid = false;
     if (genPatternsCommit(unique_inst,
                           nodes,
-                          pins,
+                          steps,
                           is_valid,
                           inst_access_patterns,
                           used_access_points,
                           viol_access_points,
-                          max_access_point_size)) {
+                          max_access_point_size,
+                          allow_planar)) {
       if (is_valid) {
         num_valid_pattern++;
       } else {
@@ -259,7 +319,7 @@ int FlexPA::genPatternsHelper(
 // init dp node array for valid access points
 void FlexPA::genPatternsInit(
     std::vector<std::vector<std::unique_ptr<FlexDPNode>>>& nodes,
-    const std::vector<std::pair<frMPin*, frInstTerm*>>& pins,
+    const std::vector<PatternStep>& steps,
     std::set<std::vector<int>>& inst_access_patterns,
     std::set<std::pair<int, int>>& used_access_points,
     std::set<std::pair<int, int>>& viol_access_points)
@@ -270,35 +330,32 @@ void FlexPA::genPatternsInit(
   viol_access_points.clear();
 
   // init virtual nodes
-  const int source_node_idx = pins.size() + 1;
+  const int source_node_idx = steps.size() + 1;
   nodes[source_node_idx] = std::vector<std::unique_ptr<FlexDPNode>>(1);
   nodes[source_node_idx][0] = std::make_unique<FlexDPNode>();
   FlexDPNode* source_node = nodes[source_node_idx][0].get();
   source_node->setNodeCost(0);
-  source_node->setIdx({pins.size() + 1, 0});
+  source_node->setIdx({steps.size() + 1, 0});
   source_node->setPathCost(0);
   source_node->setAsSource();
 
-  const int sink_node_idx = pins.size();
+  const int sink_node_idx = steps.size();
   nodes[sink_node_idx] = std::vector<std::unique_ptr<FlexDPNode>>(1);
   nodes[sink_node_idx][0] = std::make_unique<FlexDPNode>();
   FlexDPNode* sink_node = nodes[sink_node_idx][0].get();
   sink_node->setNodeCost(0);
-  sink_node->setIdx({pins.size(), 0});
+  sink_node->setIdx({steps.size(), 0});
   sink_node->setAsSink();
   // init pin nodes
   int pin_idx = 0;
   int ap_idx = 0;
-  int pin_access_idx = pins[0].second->getInst()->getPinAccessIdx();
-
-  for (auto& [pin, inst_term] : pins) {
+  for (const PatternStep& step : steps) {
     ap_idx = 0;
-    auto size = pin->getPinAccess(pin_access_idx)->getAccessPoints().size();
-    nodes[pin_idx] = std::vector<std::unique_ptr<FlexDPNode>>(size);
-    for (auto& ap : pin->getPinAccess(pin_access_idx)->getAccessPoints()) {
+    nodes[pin_idx] = std::vector<std::unique_ptr<FlexDPNode>>(step.aps.size());
+    for (const auto& candidate : step.aps) {
       nodes[pin_idx][ap_idx] = std::make_unique<FlexDPNode>();
       nodes[pin_idx][ap_idx]->setIdx({pin_idx, ap_idx});
-      nodes[pin_idx][ap_idx]->setNodeCost(ap->getCost());
+      nodes[pin_idx][ap_idx]->setNodeCost(candidate.second->getCost());
       ap_idx++;
     }
     pin_idx++;
@@ -307,7 +364,7 @@ void FlexPA::genPatternsInit(
 
 void FlexPA::genPatternsReset(
     std::vector<std::vector<std::unique_ptr<FlexDPNode>>>& nodes,
-    const std::vector<std::pair<frMPin*, frInstTerm*>>& pins)
+    const std::vector<PatternStep>& steps)
 {
   for (auto& pin_nodes : nodes) {
     for (auto& node : pin_nodes) {
@@ -316,11 +373,11 @@ void FlexPA::genPatternsReset(
     }
   }
 
-  FlexDPNode* source_node = nodes[pins.size() + 1][0].get();
+  FlexDPNode* source_node = nodes[steps.size() + 1][0].get();
   source_node->setNodeCost(0);
   source_node->setPathCost(0);
 
-  FlexDPNode* sink_node = nodes[pins.size()][0].get();
+  FlexDPNode* sink_node = nodes[steps.size()][0].get();
   sink_node->setNodeCost(0);
 }
 
@@ -340,6 +397,7 @@ bool FlexPA::genPatternsGC(
 
   FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
   design_rule_checker.setIgnoreMinArea();
+  design_rule_checker.setIgnoreRectMinStep();
   design_rule_checker.setIgnoreLongSideEOL();
   design_rule_checker.setIgnoreCornerSpacing();
 
@@ -387,14 +445,15 @@ bool FlexPA::genPatternsGC(
 void FlexPA::genPatternsPerform(
     frInst* unique_inst,
     std::vector<std::vector<std::unique_ptr<FlexDPNode>>>& nodes,
-    const std::vector<std::pair<frMPin*, frInstTerm*>>& pins,
+    const std::vector<PatternStep>& steps,
     std::vector<int>& vio_edges,
     const std::set<std::pair<int, int>>& used_access_points,
     const std::set<std::pair<int, int>>& viol_access_points,
-    const int max_access_point_size)
+    const int max_access_point_size,
+    const bool allow_planar)
 {
-  const int source_node_idx = pins.size() + 1;
-  for (int curr_pin_idx = 0; curr_pin_idx <= (int) pins.size();
+  const int source_node_idx = steps.size() + 1;
+  for (int curr_pin_idx = 0; curr_pin_idx <= std::ssize(steps);
        curr_pin_idx++) {
     for (int curr_acc_point_idx = 0;
          curr_acc_point_idx < (int) nodes[curr_pin_idx].size();
@@ -415,11 +474,12 @@ void FlexPA::genPatternsPerform(
         const int edge_cost = getEdgeCost(unique_inst,
                                           prev_node,
                                           curr_node,
-                                          pins,
+                                          steps,
                                           vio_edges,
                                           used_access_points,
                                           viol_access_points,
-                                          max_access_point_size);
+                                          max_access_point_size,
+                                          allow_planar);
         if (curr_node->getPathCost() == std::numeric_limits<int>::max()
             || curr_node->getPathCost()
                    > prev_node->getPathCost() + edge_cost) {
@@ -431,15 +491,15 @@ void FlexPA::genPatternsPerform(
   }
 }
 
-int FlexPA::getEdgeCost(
-    frInst* unique_inst,
-    FlexDPNode* prev_node,
-    FlexDPNode* curr_node,
-    const std::vector<std::pair<frMPin*, frInstTerm*>>& pins,
-    std::vector<int>& vio_edges,
-    const std::set<std::pair<int, int>>& used_access_points,
-    const std::set<std::pair<int, int>>& viol_access_points,
-    const int max_access_point_size)
+int FlexPA::getEdgeCost(frInst* unique_inst,
+                        FlexDPNode* prev_node,
+                        FlexDPNode* curr_node,
+                        const std::vector<PatternStep>& steps,
+                        std::vector<int>& vio_edges,
+                        const std::set<std::pair<int, int>>& used_access_points,
+                        const std::set<std::pair<int, int>>& viol_access_points,
+                        const int max_access_point_size,
+                        const bool allow_planar)
 {
   auto [prev_pin_idx, prev_acc_point_idx] = prev_node->getIdx();
   auto [curr_pin_idx, curr_acc_point_idx] = curr_node->getIdx();
@@ -475,13 +535,12 @@ int FlexPA::getEdgeCost(
     odb::dbTransform xform = unique_inst->getNoRotationTransform();
     // check DRC
     std::vector<std::pair<frConnFig*, frBlockObject*>> objs;
-    const auto& [pin_1, inst_term_1] = pins[prev_pin_idx];
+    frInstTerm* inst_term_1 = steps[prev_pin_idx].inst_term;
     const auto target_obj = inst_term_1->getInst();
-    const int pin_access_idx = target_obj->getPinAccessIdx();
-    const auto pa_1 = pin_1->getPinAccess(pin_access_idx);
-    const frAccessPoint* ap_1 = pa_1->getAccessPoint(prev_acc_point_idx);
+    const frAccessPoint* ap_1
+        = steps[prev_pin_idx].aps[prev_acc_point_idx].second;
     std::unique_ptr<frVia> via1;
-    if (ap_1->hasAccess(frDirEnum::U)) {
+    if (needsUpVia(ap_1, allow_planar)) {
       odb::Point pt1(ap_1->getPoint());
       xform.apply(pt1);
       via1 = std::make_unique<frVia>(ap_1->getViaDef(), pt1);
@@ -493,11 +552,11 @@ int FlexPA::getEdgeCost(
       }
     }
 
-    const auto& [pin_2, inst_term_2] = pins[curr_pin_idx];
-    const auto pa_2 = pin_2->getPinAccess(pin_access_idx);
-    const frAccessPoint* ap_2 = pa_2->getAccessPoint(curr_acc_point_idx);
+    frInstTerm* inst_term_2 = steps[curr_pin_idx].inst_term;
+    const frAccessPoint* ap_2
+        = steps[curr_pin_idx].aps[curr_acc_point_idx].second;
     std::unique_ptr<frVia> via2;
-    if (ap_2->hasAccess(frDirEnum::U)) {
+    if (needsUpVia(ap_2, allow_planar)) {
       odb::Point pt2(ap_2->getPoint());
       xform.apply(pt2);
       via2 = std::make_unique<frVia>(ap_2->getViaDef(), pt2);
@@ -520,12 +579,11 @@ int FlexPA::getEdgeCost(
       auto [prev_prev_pin_idx, prev_prev_acc_point_idx]
           = prev_prev_node->getIdx();
       if (!prev_prev_node->isSource()) {
-        const auto& [pin_3, inst_term_3] = pins[prev_prev_pin_idx];
-        const auto pa_3 = pin_3->getPinAccess(pin_access_idx);
+        frInstTerm* inst_term_3 = steps[prev_prev_pin_idx].inst_term;
         const frAccessPoint* ap_3
-            = pa_3->getAccessPoint(prev_prev_acc_point_idx);
+            = steps[prev_prev_pin_idx].aps[prev_prev_acc_point_idx].second;
         std::unique_ptr<frVia> via3;
-        if (ap_3->hasAccess(frDirEnum::U)) {
+        if (needsUpVia(ap_3, allow_planar)) {
           odb::Point pt3(ap_3->getPoint());
           xform.apply(pt3);
           via3 = std::make_unique<frVia>(ap_3->getViaDef(), pt3);
@@ -544,7 +602,7 @@ int FlexPA::getEdgeCost(
   }
 
   if ((prev_pin_idx == 0 && used_access_points.contains(prev_node->getIdx()))
-      || (curr_pin_idx == (int) pins.size() - 1
+      || (curr_pin_idx == std::ssize(steps) - 1
           && used_access_points.contains(curr_node->getIdx()))) {
     return kRepeatedApCost;
   }
@@ -557,13 +615,13 @@ int FlexPA::getEdgeCost(
 std::vector<int> FlexPA::extractAccessPatternFromNodes(
     frInst* inst,
     const std::vector<std::vector<std::unique_ptr<FlexDPNode>>>& nodes,
-    const std::vector<std::pair<frMPin*, frInstTerm*>>& pins,
+    const std::vector<PatternStep>& steps,
     std::set<std::pair<int, int>>& used_access_points)
 {
-  std::vector<int> access_pattern(pins.size(), -1);
+  std::vector<int> access_pattern(steps.size(), -1);
 
-  const FlexDPNode* source_node = nodes[pins.size() + 1][0].get();
-  const FlexDPNode* sink_node = nodes[pins.size()][0].get();
+  const FlexDPNode* source_node = nodes[steps.size() + 1][0].get();
+  const FlexDPNode* sink_node = nodes[steps.size()][0].get();
 
   FlexDPNode* curr_node = sink_node->getPrevNode();
 
@@ -588,15 +646,16 @@ std::vector<int> FlexPA::extractAccessPatternFromNodes(
 bool FlexPA::genPatternsCommit(
     frInst* unique_inst,
     const std::vector<std::vector<std::unique_ptr<FlexDPNode>>>& nodes,
-    const std::vector<std::pair<frMPin*, frInstTerm*>>& pins,
+    const std::vector<PatternStep>& steps,
     bool& is_valid,
     std::set<std::vector<int>>& inst_access_patterns,
     std::set<std::pair<int, int>>& used_access_points,
     std::set<std::pair<int, int>>& viol_access_points,
-    const int max_access_point_size)
+    const int max_access_point_size,
+    const bool allow_planar)
 {
   std::vector<int> access_pattern = extractAccessPatternFromNodes(
-      unique_inst, nodes, pins, used_access_points);
+      unique_inst, nodes, steps, used_access_points);
   // not a new access pattern
   if (inst_access_patterns.contains(access_pattern)) {
     return false;
@@ -610,18 +669,16 @@ bool FlexPA::genPatternsCommit(
   std::vector<std::pair<frConnFig*, frBlockObject*>> objs;
   std::vector<std::unique_ptr<frVia>> temp_vias;
   frInst* target_obj = nullptr;
-  for (int pin_idx = 0; pin_idx < (int) pins.size(); pin_idx++) {
+  for (int pin_idx = 0; pin_idx < std::ssize(steps); pin_idx++) {
     auto acc_point_idx = access_pattern[pin_idx];
-    auto& [pin, inst_term] = pins[pin_idx];
+    frInstTerm* inst_term = steps[pin_idx].inst_term;
+    const auto& [pin, access_point] = steps[pin_idx].aps[acc_point_idx];
     target_obj = unique_inst;
-    const int pin_access_idx = unique_inst->getPinAccessIdx();
-    const auto pa = pin->getPinAccess(pin_access_idx);
-    const auto access_point = pa->getAccessPoint(acc_point_idx);
     pin_to_access_point[pin] = access_point;
 
     // add objs
     std::unique_ptr<frVia> via;
-    if (access_point->hasAccess(frDirEnum::U)) {
+    if (needsUpVia(access_point, allow_planar)) {
       via = std::make_unique<frVia>(access_point->getViaDef());
       auto rvia = via.get();
       temp_vias.push_back(std::move(via));
@@ -682,12 +739,12 @@ bool FlexPA::genPatternsCommit(
     pin_access_pattern->updateCost();
     unique_inst_patterns_.at(unique_insts_.getUniqueClass(unique_inst))
         .push_back(std::move(pin_access_pattern));
-    // genPatternsPrint(nodes, pins);
+    // genPatternsPrint(nodes, steps);
     is_valid = true;
   } else {
-    for (int pin_idx = 0; pin_idx < (int) pins.size(); pin_idx++) {
+    for (int pin_idx = 0; pin_idx < std::ssize(steps); pin_idx++) {
       auto acc_pattern_idx = access_pattern[pin_idx];
-      auto inst_term = pins[pin_idx].second;
+      auto inst_term = steps[pin_idx].inst_term;
       frBlockObject* owner = inst_term;
       if (inst_term->hasNet()) {
         owner = inst_term->getNet();
@@ -704,14 +761,14 @@ bool FlexPA::genPatternsCommit(
 
 void FlexPA::genPatternsPrintDebug(
     std::vector<std::vector<std::unique_ptr<FlexDPNode>>>& nodes,
-    const std::vector<std::pair<frMPin*, frInstTerm*>>& pins)
+    const std::vector<PatternStep>& steps)
 {
-  FlexDPNode* sink_node = nodes[pins.size() + 1][0].get();
+  FlexDPNode* sink_node = nodes[steps.size() + 1][0].get();
   FlexDPNode* curr_node = sink_node;
-  int pin_cnt = pins.size();
+  int pin_cnt = steps.size();
 
   odb::dbTransform xform;
-  auto& [pin, inst_term] = pins[0];
+  frInstTerm* inst_term = steps[0].inst_term;
   if (inst_term) {
     frInst* unique_inst = inst_term->getInst();
     xform = unique_inst->getNoRotationTransform();
@@ -722,14 +779,11 @@ void FlexPA::genPatternsPrintDebug(
   double dbu = getDesign()->getTopBlock()->getDBUPerUU();
   while (curr_node->hasPrevNode()) {
     // non-virtual node
-    if (pin_cnt != (int) pins.size()) {
-      auto& [pin, inst_term] = pins[pin_cnt];
-      auto unique_inst = inst_term->getInst();
+    if (pin_cnt != std::ssize(steps)) {
+      frInstTerm* inst_term = steps[pin_cnt].inst_term;
       std::cout << " " << inst_term->getTerm()->getName();
-      const int pin_access_idx = unique_inst->getPinAccessIdx();
-      auto pa = pin->getPinAccess(pin_access_idx);
       auto [curr_pin_idx, curr_acc_point_idx] = curr_node->getIdx();
-      odb::Point pt(pa->getAccessPoint(curr_acc_point_idx)->getPoint());
+      odb::Point pt(steps[pin_cnt].aps[curr_acc_point_idx].second->getPoint());
       xform.apply(pt);
       std::cout << " (" << pt.x() / dbu << ", " << pt.y() / dbu << ")";
     }
@@ -745,25 +799,25 @@ void FlexPA::genPatternsPrintDebug(
 
 void FlexPA::genPatternsPrint(
     std::vector<std::vector<std::unique_ptr<FlexDPNode>>>& nodes,
-    const std::vector<std::pair<frMPin*, frInstTerm*>>& pins)
+    const std::vector<PatternStep>& steps)
 {
-  FlexDPNode* sink_node = nodes[pins.size() + 1][0].get();
+  FlexDPNode* sink_node = nodes[steps.size() + 1][0].get();
   FlexDPNode* curr_node = sink_node;
-  int pin_cnt = pins.size();
+  int pin_cnt = steps.size();
 
   std::cout << "new pattern\n";
 
   while (curr_node->hasPrevNode()) {
     // non-virtual node
-    if (pin_cnt != (int) pins.size()) {
-      auto& [pin, inst_term] = pins[pin_cnt];
+    if (pin_cnt != std::ssize(steps)) {
+      frInstTerm* inst_term = steps[pin_cnt].inst_term;
       auto unique_inst = inst_term->getInst();
-      const int pin_access_idx = unique_inst->getPinAccessIdx();
-      auto pa = pin->getPinAccess(pin_access_idx);
       auto [curr_pin_idx, curr_acc_point_idx] = curr_node->getIdx();
-      std::unique_ptr<frVia> via = std::make_unique<frVia>(
-          pa->getAccessPoint(curr_acc_point_idx)->getViaDef());
-      odb::Point pt(pa->getAccessPoint(curr_acc_point_idx)->getPoint());
+      const frAccessPoint* access_point
+          = steps[pin_cnt].aps[curr_acc_point_idx].second;
+      std::unique_ptr<frVia> via
+          = std::make_unique<frVia>(access_point->getViaDef());
+      odb::Point pt(access_point->getPoint());
       std::cout << " gccleanvia " << unique_inst->getMaster()->getName() << " "
                 << inst_term->getTerm()->getName() << " "
                 << via->getViaDef()->getName() << " " << pt.x() << " " << pt.y()

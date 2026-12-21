@@ -1,8 +1,9 @@
-load("@rules_python//python:defs.bzl", "py_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2025, The OpenROAD Authors
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -26,6 +27,7 @@ COMPULSORY_TESTS = [
     "cut_rows_min_step_top_left",
     "cut_rows_min_step_top_right",
     "cut_rows_min_width",
+    "cut_rows_narrow_gap_endcap",
     "cut_rows_short_core",
     "cut_rows_with_endcaps",
     "disallow_one_site_gaps",
@@ -170,6 +172,7 @@ filegroup(
             "cut_rows_min_step_bottom_right": ["cut_rows_min_step.def"],
             "cut_rows_min_step_top_left": ["cut_rows_min_step.def"],
             "cut_rows_min_step_top_right": ["cut_rows_min_step.def"],
+            "cut_rows_narrow_gap_endcap": [],
             "cut_rows_short_core": [],
             "disallow_one_site_gaps2": [
                 "disallow_one_site_gaps.def",
@@ -201,18 +204,12 @@ filegroup(
     for test_name in ALL_TESTS
 ]
 
-py_test(
+man_tcl_check_test(
     name = "tap_man_tcl_check",
-    srcs = ["tap_man_tcl_check.py"],
-    data = ["//openroad/tap:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
-    ],
-    deps = ["//docs/src/scripts:extract_utils"],
+    module = "tap",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "tap_readme_msgs_check",
     data = [
         "//openroad/tap:doc_files",

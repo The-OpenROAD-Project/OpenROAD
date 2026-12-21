@@ -1,6 +1,7 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("@rules_python//python:defs.bzl", "py_test")
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -59,18 +60,12 @@ cc_test(
     ],
 )
 
-py_test(
+man_tcl_check_test(
     name = "stt_man_tcl_check",
-    srcs = ["stt_man_tcl_check.py"],
-    data = ["//openroad/stt:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
-    ],
-    deps = ["//docs/src/scripts:extract_utils"],
+    module = "stt",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "stt_readme_msgs_check",
     data = [
         "//openroad/stt:doc_files",

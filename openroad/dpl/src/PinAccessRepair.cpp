@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "LegalSiteFinder.h"
 #include "dpl/Opendp.h"
 #include "drt/PinAccessService.h"
 #include "infrastructure/Grid.h"
@@ -97,7 +98,7 @@ class PinAccessRepair
     dp_.groupInitPixels2();
     dp_.groupInitPixels();
     dp_.groupAssignCellRegions();
-    dp_.setFixedGridCells();
+    dp_.grid_->setFixedGridCells(*dp_.network_);
     for (const auto& node : dp_.network_->getNodes()) {
       if (node->getType() == Node::CELL) {
         if (!node->isFixed()) {
@@ -161,13 +162,14 @@ class PinAccessRepair
            && (*site_orient == orient
                || (!orient.isRightAngleRotation()
                    && *site_orient == orient.flipY()))
-           && dp_.checkPixels(cell,
-                              gx,
-                              gy,
-                              gx + dp_.grid_->gridWidth(cell),
-                              dp_.grid_->gridEndY(dp_.grid_->gridYToDbu(gy)
-                                                  + cell->getHeight()),
-                              &orient);
+           && dp_.siteFinder().checkPixels(
+               cell,
+               gx,
+               gy,
+               gx + dp_.grid_->gridWidth(cell),
+               dp_.grid_->gridEndY(dp_.grid_->gridYToDbu(gy)
+                                   + cell->getHeight()),
+               &orient);
   }
 
   void search(Node* cell, std::vector<Move>& moves)

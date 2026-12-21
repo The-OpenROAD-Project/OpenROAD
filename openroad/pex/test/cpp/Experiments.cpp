@@ -35,13 +35,19 @@
 //   nets alone, merged, and with groups of signal wires added back.
 // - e19 lateral reach: neighbors at spacings in multiples of the distance
 //   to the nearest plane, against the wire alone.
+// - e20 end length: the ends' excess against the wire's length, alone and
+//   with neighbors that run past the ends, end with the wire, or sit on
+//   one side.
+// - e21 neighbor ends, only when named: a wire beside shapes whose ends
+//   lie along it, against the reference evaluator.
 // - model, only when named: build the model for --layers (or every
-//   conductor off the ground plane) into --model, timing each layer.
+//   conductor off the ground plane) into --model, timing each layer; with
+//   --coarse, on the small grids of the regressions' model.
 //
 // bazelisk run starts it in its runfiles, where the default files are:
 //   bazelisk run //openroad/pex/test:Experiments -- [--groups e1,e2,...]
 //       [--itf FILE] [--layer NAME] [--threads N] [--tol X] [--csv FILE]
-//       [--smoke]
+//       [--smoke] [--coarse]
 // and for e9 and e14 the design and the model, built and saved when the
 // file does not exist:
 //       [--lef FILE]... [--def FILE | --odb FILE] [--model FILE]
@@ -66,9 +72,12 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <fstream>
 #include <functional>
+#include <ios>
 #include <limits>
 #include <map>
 #include <memory>
@@ -82,6 +91,12 @@
 #include <utility>
 #include <vector>
 
+#include "CoverMap.h"
+#include "Evaluator.h"
+#include "Model.h"
+#include "ModelBuilder.h"
+#include "ModelJson.h"
+#include "Patterns.h"
 #include "fsv/Geometry.h"
 #include "fsv/Itf.h"
 #include "fsv/NetWindow.h"
@@ -89,37 +104,36 @@
 #include "fsv/Solver.h"
 #include "fsv/Stack.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "odb/defin.h"
 #include "odb/lefin.h"
-#include "pex/CoverMap.h"
-#include "pex/Evaluator.h"
-#include "pex/Model.h"
-#include "pex/ModelBuilder.h"
-#include "pex/ModelJson.h"
-#include "pex/Patterns.h"
+#include "pex/ExtractOptions.h"
 #include "utl/Logger.h"
 
 namespace {
 
 struct Options
 {
-  std::vector<std::string> groups{"e1",
-                                  "e2",
-                                  "e3",
-                                  "e4",
-                                  "e5",
-                                  "e6",
-                                  "e7",
-                                  "e8",
-                                  "e9",
-                                  "e11",
-                                  "e12",
-                                  "e13",
-                                  "e14",
-                                  "e15",
-                                  "e16",
-                                  "e17",
-                                  "e19"};
+  std::vector<std::string> groups{
+      "e1",
+      "e2",
+      "e3",
+      "e4",
+      "e5",
+      "e6",
+      "e7",
+      "e8",
+      "e9",
+      "e11",
+      "e12",
+      "e13",
+      "e14",
+      "e15",
+      "e16",
+      "e17",
+      "e19",
+      "e20",
+  };
   std::string itf = "openroad/fsv/test/sky130.itf";
   std::string layer = "met2";
   int threads = 1;
@@ -130,6 +144,8 @@ struct Options
   pex::EvaluatorOptions reference;
   double extent = 10;
   bool smoke = false;
+  // The model group's coarse grids: the small model of the regressions.
+  bool coarse = false;
   // e9
   std::vector<std::string> lefs{
       "openroad/pex/test/sky130hd/sky130hd.tlef",
@@ -166,7 +182,7 @@ std::vector<std::string> split(const std::string& list)
 
 Options parse(const int argc, char** argv)
 {
-  Options o;
+  Options options;
   bool lefs_given = false;
   for (int i = 1; i < argc; i++) {
     const std::string_view arg = argv[i];
@@ -177,77 +193,79 @@ Options parse(const int argc, char** argv)
       return argv[++i];
     };
     if (arg == "--groups") {
-      o.groups = split(value());
+      options.groups = split(value());
     } else if (arg == "--itf") {
-      o.itf = value();
+      options.itf = value();
     } else if (arg == "--layer") {
-      o.layer = value();
+      options.layer = value();
     } else if (arg == "--threads") {
-      o.threads = std::stoi(value());
+      options.threads = std::stoi(value());
     } else if (arg == "--tol") {
-      o.tol = std::stod(value());
+      options.tol = std::stod(value());
     } else if (arg == "--csv") {
-      o.csv = value();
+      options.csv = value();
     } else if (arg == "--truth") {
-      o.truth = value();
+      options.truth = value();
     } else if (arg == "--drop_below") {
-      o.drop_below = value();
+      options.drop_below = value();
     } else if (arg == "--diagonal_depth") {
-      o.reference.diagonal_depth = std::stoi(value());
+      options.reference.diagonal_depth = std::stoi(value());
     } else if (arg == "--extent") {
-      o.extent = std::stod(value());
+      options.extent = std::stod(value());
     } else if (arg == "--smoke") {
-      o.smoke = true;
+      options.smoke = true;
+    } else if (arg == "--coarse") {
+      options.coarse = true;
     } else if (arg == "--lef") {
       if (!lefs_given) {
-        o.lefs.clear();
+        options.lefs.clear();
         lefs_given = true;
       }
-      o.lefs.push_back(value());
+      options.lefs.push_back(value());
     } else if (arg == "--def") {
-      o.def = value();
+      options.def = value();
     } else if (arg == "--odb") {
-      o.odb = value();
+      options.odb = value();
     } else if (arg == "--model") {
-      o.model = value();
+      options.model = value();
     } else if (arg == "--nets") {
-      o.nets = split(value());
+      options.nets = split(value());
     } else if (arg == "--layers") {
-      o.layers = split(value());
+      options.layers = split(value());
     } else if (arg == "--cover_tol") {
-      o.cover_tol = std::stod(value());
+      options.cover_tol = std::stod(value());
     } else if (arg == "--sample") {
-      o.sample = std::stoi(value());
+      options.sample = std::stoi(value());
     } else if (arg == "--halo") {
-      o.halo = std::stod(value());
+      options.halo = std::stod(value());
     } else if (arg == "--margin") {
-      o.margin = std::stod(value());
+      options.margin = std::stod(value());
     } else if (arg == "--depth") {
-      o.depth = std::stoi(value());
+      options.depth = std::stoi(value());
     } else if (arg == "--model_tol") {
-      o.model_tol = std::stod(value());
+      options.model_tol = std::stod(value());
     } else if (arg == "--dump") {
-      o.dump = true;
+      options.dump = true;
     } else {
       throw std::invalid_argument("unknown argument " + std::string(arg));
     }
   }
-  if (o.smoke) {
-    o.tol = 0.05;
-    o.halo = 3;
-    o.margin = 1;
+  if (options.smoke) {
+    options.tol = 0.05;
+    options.halo = 3;
+    options.margin = 1;
   }
-  return o;
+  return options;
 }
 
 std::string join(const std::vector<std::string>& names, const char* sep = "+")
 {
   std::string out;
-  for (const std::string& n : names) {
+  for (const std::string& name : names) {
     if (!out.empty()) {
       out += sep;
     }
-    out += n;
+    out += name;
   }
   return out;
 }
@@ -262,10 +280,10 @@ std::vector<T> trim(std::vector<T> list, const bool smoke, const int keep = 1)
   return list;
 }
 
-std::string fmt(const double x)
+std::string fmt(const double value)
 {
   char buf[32];
-  std::snprintf(buf, sizeof buf, "%.6g", x);
+  std::snprintf(buf, sizeof buf, "%.6g", value);
   return buf;
 }
 
@@ -284,25 +302,25 @@ struct Row
 class Lab
 {
  public:
-  explicit Lab(const Options& o)
-      : o_(o),
-        stack_(readStack(o.itf)),
-        solver_({.threads = o.threads}),
-        layer_(layer(o.layer))
+  explicit Lab(const Options& options)
+      : options_(options),
+        stack_(readStack(options.itf)),
+        solver_({.threads = options.threads}),
+        layer_(layer(options.layer))
   {
     if (!layer_.valid()) {
       throw std::invalid_argument("the experiments need a layer (--layer)");
     }
-    for (const pex::Layer l : pex::layersBelow(stack_, layer_)) {
-      below_.push_back(stack_.name(l));
+    for (const pex::Layer below_layer : pex::layersBelow(stack_, layer_)) {
+      below_.push_back(stack_.name(below_layer));
     }
-    for (const pex::Layer l : pex::layersAbove(stack_, layer_)) {
-      above_.push_back(stack_.name(l));
+    for (const pex::Layer above_layer : pex::layersAbove(stack_, layer_)) {
+      above_.push_back(stack_.name(above_layer));
     }
-    if (!o.csv.empty()) {
-      csv_.open(o.csv);
+    if (!options.csv.empty()) {
+      csv_.open(options.csv);
       if (!csv_.good()) {
-        throw std::runtime_error("cannot write " + o.csv);
+        throw std::runtime_error("cannot write " + options.csv);
       }
       csv_ << "experiment,stack,layer,case,quantity,truth,sigma,model,error\n";
     }
@@ -313,8 +331,11 @@ class Lab
   {
     std::vector<fsv::ItfWarning> warnings;
     fsv::Stack stack = fsv::readItfFile(itf, &warnings);
-    for (const fsv::ItfWarning& w : warnings) {
-      std::printf("# %s line %d: %s\n", itf.c_str(), w.line, w.message.c_str());
+    for (const fsv::ItfWarning& warning : warnings) {
+      std::printf("# %s line %d: %s\n",
+                  itf.c_str(),
+                  warning.line,
+                  warning.message.c_str());
     }
     return stack;
   }
@@ -326,11 +347,11 @@ class Lab
     if (name.empty()) {
       return {};
     }
-    const pex::Layer l = stack_.layer(name);
-    if (!l.valid()) {
+    const pex::Layer handle = stack_.layer(name);
+    if (!handle.valid()) {
       throw std::invalid_argument("the stack has no layer " + name);
     }
-    return l;
+    return handle;
   }
   const fsv::Stack::Conductor& conductor(const std::string& name) const
   {
@@ -338,10 +359,10 @@ class Lab
   }
 
   const fsv::Stack& stack() const { return stack_; }
-  const Options& options() const { return o_; }
+  const Options& options() const { return options_; }
   pex::Layer layer() const { return layer_; }
-  double wmin() const { return stack_.conductor(layer_).min_width; }
-  double smin() const { return stack_.conductor(layer_).min_spacing; }
+  double minWidth() const { return stack_.conductor(layer_).min_width; }
+  double minSpacing() const { return stack_.conductor(layer_).min_spacing; }
   // The covering layers, nearest first.
   const std::vector<std::string>& below() const { return below_; }
   const std::vector<std::string>& above() const { return above_; }
@@ -377,8 +398,15 @@ class Lab
            const double sigma,
            const std::optional<double> model = std::nullopt)
   {
-    const Row r{experiment, name, quantity, truth, sigma, model};
-    rows_.push_back(r);
+    const Row measurement{
+        .experiment = experiment,
+        .name = name,
+        .quantity = quantity,
+        .truth = truth,
+        .sigma = sigma,
+        .model = model,
+    };
+    rows_.push_back(measurement);
     std::string error;
     if (model) {
       error = fmt(*model / truth - 1);
@@ -393,9 +421,10 @@ class Lab
                 error.c_str());
     std::fflush(stdout);
     if (csv_.is_open()) {
-      csv_ << experiment << ',' << stack_.technology() << ',' << o_.layer << ','
-           << name << ',' << quantity << ',' << fmt(truth) << ',' << fmt(sigma)
-           << ',' << (model ? fmt(*model) : "") << ',' << error << '\n';
+      csv_ << experiment << ',' << stack_.technology() << ',' << options_.layer
+           << ',' << name << ',' << quantity << ',' << fmt(truth) << ','
+           << fmt(sigma) << ',' << (model ? fmt(*model) : "") << ',' << error
+           << '\n';
       csv_.flush();
     }
   }
@@ -409,7 +438,7 @@ class Lab
     return options;
   }
 
-  Options o_;
+  Options options_;
   fsv::Stack stack_;
   fsv::Solver solver_;
   const pex::Layer layer_;
@@ -434,12 +463,12 @@ struct Context
 
 std::vector<Context> contexts(const Lab& lab, const bool all)
 {
-  std::vector<Context> out{{"", ""}};
+  std::vector<Context> out{{.below = "", .above = ""}};
   if (all) {
-    out.push_back({lab.nearestBelow(), ""});
-    out.push_back({"", lab.nearestAbove()});
+    out.push_back({.below = lab.nearestBelow(), .above = ""});
+    out.push_back({.below = "", .above = lab.nearestAbove()});
   }
-  out.push_back({lab.nearestBelow(), lab.nearestAbove()});
+  out.push_back({.below = lab.nearestBelow(), .above = lab.nearestAbove()});
   return out;
 }
 
@@ -458,17 +487,21 @@ PerLength perLength(Lab& lab,
                     const double width,
                     const double tol)
 {
-  pex::LateralPattern p;
-  p.layer = lab.layer();
-  p.width = width;
-  p.below = lab.layer(ctx.below);
-  p.above = lab.layer(ctx.above);
-  p.extent = lab.options().extent;
-  const pex::LateralPattern::Section s = p.build(lab.stack());
-  const fsv::CapRow row = lab.solve(s.geometry, s.wire, tol);
-  return {row.total(),
-          s.below != pex::kNullNetIndex ? row.coupling(s.below) : 0,
-          s.above != pex::kNullNetIndex ? row.coupling(s.above) : 0};
+  pex::LateralPattern pattern;
+  pattern.layer = lab.layer();
+  pattern.width = width;
+  pattern.below = lab.layer(ctx.below);
+  pattern.above = lab.layer(ctx.above);
+  pattern.extent = lab.options().extent;
+  const pex::LateralPattern::Section section = pattern.build(lab.stack());
+  const fsv::CapRow row = lab.solve(section.geometry, section.wire, tol);
+  return {
+      .total = row.total(),
+      .below
+      = section.below != pex::kNullNetIndex ? row.coupling(section.below) : 0,
+      .above
+      = section.above != pex::kNullNetIndex ? row.coupling(section.above) : 0,
+  };
 }
 
 // A 3D wire along y over [0, length], centered on x = 0, with the context's
@@ -496,10 +529,12 @@ Wire3D wire3D(const Lab& lab,
   pattern.extent = lab.options().extent;
   pattern.margin = margin;
   pex::EndPattern::Wire wire = pattern.build(lab.stack());
-  return {pex::PatternBuilder(lab.stack(), std::move(wire.geometry)),
-          wire.wire,
-          wire.below,
-          wire.above};
+  return {
+      .builder = pex::PatternBuilder(lab.stack(), std::move(wire.geometry)),
+      .wire = wire.wire,
+      .below = wire.below,
+      .above = wire.above,
+  };
 }
 
 // Per-length values of a wire in a context from the 2D pattern, with or
@@ -519,27 +554,30 @@ PerLength2 perLength2(Lab& lab,
                       const bool neighbors,
                       const double tol)
 {
-  const Options& o = lab.options();
-  pex::LateralPattern p;
-  p.layer = lab.layer();
-  p.width = lab.wmin();
-  p.left = p.right = neighbors ? lab.smin() : -1;
-  p.below = lab.layer(ctx.below);
-  p.above = lab.layer(ctx.above);
-  p.extent = o.extent;
-  const pex::LateralPattern::Section s = p.build(lab.stack());
-  const fsv::CapRow row = lab.solve(s.geometry, s.wire, tol);
-  PerLength2 c;
-  c.total = row.total();
-  c.below = s.below != pex::kNullNetIndex ? row.coupling(s.below) : 0;
-  c.above = s.above != pex::kNullNetIndex ? row.coupling(s.above) : 0;
-  c.left = s.left != pex::kNullNetIndex ? row.coupling(s.left) : 0;
-  return c;
+  const Options& options = lab.options();
+  pex::LateralPattern pattern;
+  pattern.layer = lab.layer();
+  pattern.width = lab.minWidth();
+  pattern.left = pattern.right = neighbors ? lab.minSpacing() : -1;
+  pattern.below = lab.layer(ctx.below);
+  pattern.above = lab.layer(ctx.above);
+  pattern.extent = options.extent;
+  const pex::LateralPattern::Section section = pattern.build(lab.stack());
+  const fsv::CapRow row = lab.solve(section.geometry, section.wire, tol);
+  PerLength2 per_length;
+  per_length.total = row.total();
+  per_length.below
+      = section.below != pex::kNullNetIndex ? row.coupling(section.below) : 0;
+  per_length.above
+      = section.above != pex::kNullNetIndex ? row.coupling(section.above) : 0;
+  per_length.left
+      = section.left != pex::kNullNetIndex ? row.coupling(section.left) : 0;
+  return per_length;
 }
 
 // Per-length values of a wire of minimum width along y under (or over) an
-// array of crossing wires of width `wc` at `pitch` on `cover`, from two
-// lengths, which cancels the ends. Optionally with neighbors at minimum
+// array of crossing wires of width `crossing_width` at `pitch` on `cover`, from
+// two lengths, which cancels the ends. Optionally with neighbors at minimum
 // spacing on both sides, and with a plane on the nearest layer on the
 // other side.
 struct Crossed
@@ -555,167 +593,198 @@ struct Crossed
 Crossed crossed(Lab& lab,
                 const std::string& cover,
                 const bool over,
-                const double wc,
+                const double crossing_width,
                 const double pitch,
                 const bool neighbors,
                 const std::string& other)
 {
-  const Options& o = lab.options();
+  const Options& options = lab.options();
   const std::vector<double> wanted
-      = o.smoke ? std::vector<double>{4, 8} : std::vector<double>{10, 30};
+      = options.smoke ? std::vector<double>{4, 8} : std::vector<double>{10, 30};
   // Whole pitches, differing by at least one.
-  const int n_short
+  const int pitches_short
       = std::max(1, static_cast<int>(std::lround(wanted[0] / pitch)));
-  const int n_long
-      = std::max(n_short + 1, static_cast<int>(std::lround(wanted[1] / pitch)));
+  const int pitches_long = std::max(
+      pitches_short + 1, static_cast<int>(std::lround(wanted[1] / pitch)));
   Crossed sum[2];
-  double len[2];
+  double length[2];
   for (int i = 0; i < 2; i++) {
     pex::CrossingPattern pattern;
     pattern.layer = lab.layer();
     pattern.cover = lab.layer(cover);
-    pattern.width = lab.wmin();
-    pattern.crossing_width = wc;
+    pattern.width = lab.minWidth();
+    pattern.crossing_width = crossing_width;
     pattern.pitch = pitch;
-    pattern.length = (i == 0 ? n_short : n_long) * pitch;
-    pattern.spacing = neighbors ? lab.smin() : -1;
+    pattern.length = (i == 0 ? pitches_short : pitches_long) * pitch;
+    pattern.spacing = neighbors ? lab.minSpacing() : -1;
     pattern.other = lab.layer(other);
-    pattern.extent = o.extent;
-    const pex::CrossingPattern::Array g = pattern.build(lab.stack());
-    const fsv::CapRow row = lab.solve(g.geometry, g.wire, o.tol);
+    pattern.extent = options.extent;
+    const pex::CrossingPattern::Array array = pattern.build(lab.stack());
+    const fsv::CapRow row = lab.solve(array.geometry, array.wire, options.tol);
     sum[i].total = row.total();
-    sum[i].cross = row.coupling(g.cross);
+    sum[i].cross = row.coupling(array.cross);
     sum[i].ground = -row.ground;
-    sum[i].left = g.left != pex::kNullNetIndex ? row.coupling(g.left) : 0;
-    sum[i].other = g.other != pex::kNullNetIndex ? row.coupling(g.other) : 0;
-    sum[i].sigma = row.sigma[g.wire];
-    len[i] = g.length;
+    sum[i].left
+        = array.left != pex::kNullNetIndex ? row.coupling(array.left) : 0;
+    sum[i].other
+        = array.other != pex::kNullNetIndex ? row.coupling(array.other) : 0;
+    sum[i].sigma = row.sigma[array.wire];
+    length[i] = array.length;
   }
-  const double dl = len[1] - len[0];
-  Crossed c;
-  c.total = (sum[1].total - sum[0].total) / dl;
-  c.cross = (sum[1].cross - sum[0].cross) / dl;
-  c.ground = (sum[1].ground - sum[0].ground) / dl;
-  c.left = (sum[1].left - sum[0].left) / dl;
-  c.other = (sum[1].other - sum[0].other) / dl;
-  c.sigma = std::hypot(sum[0].sigma, sum[1].sigma) / dl;
-  return c;
+  const double length_delta = length[1] - length[0];
+  Crossed per_length;
+  per_length.total = (sum[1].total - sum[0].total) / length_delta;
+  per_length.cross = (sum[1].cross - sum[0].cross) / length_delta;
+  per_length.ground = (sum[1].ground - sum[0].ground) / length_delta;
+  per_length.left = (sum[1].left - sum[0].left) / length_delta;
+  per_length.other = (sum[1].other - sum[0].other) / length_delta;
+  per_length.sigma = std::hypot(sum[0].sigma, sum[1].sigma) / length_delta;
+  return per_length;
 }
 
 // e2: a wire of minimum width under (or over) an array of crossing wires on
-// the nearest covering layer, at a coverage fraction f = width / pitch.
-// Two simplifications: the plane × coverage rule (f times the plane's
-// per-length value plus 1 - f times the open one), and a blend, where the
-// array's share g of the plane's effect is measured on the wire alone and
-// then applied to the wire with neighbors, with a plane on the other side,
-// and with both: a blend table per (layer, cover, wc, pitch) that stays
-// separate from the lateral table.
+// the nearest covering layer, at a coverage fraction `coverage` = width /
+// pitch. Two simplifications: the plane × coverage rule (`coverage` times the
+// plane's per-length value plus 1 - `coverage` times the open one), and a
+// blend, where the array's share (`share_total`, `share_cross`) of the plane's
+// effect is measured on the wire alone and then applied to the wire with
+// neighbors, with a plane on the other side, and with both: a blend table per
+// (layer, cover, `crossing_width`, pitch) that stays separate from the lateral
+// table.
 void crossing(Lab& lab)
 {
-  const Options& o = lab.options();
+  const Options& options = lab.options();
   for (const std::string& cover : {lab.nearestAbove(), lab.nearestBelow()}) {
     if (cover.empty()) {
       continue;
     }
     const bool over = cover == lab.nearestAbove();
     const std::string other = over ? lab.nearestBelow() : lab.nearestAbove();
-    const Context plane{over ? "" : cover, over ? cover : ""};
-    const Context with_other{over ? other : "", over ? "" : other};
-    const Context both{over ? other : cover, over ? cover : other};
-    const double cmin = lab.conductor(cover).min_width;
+    const Context plane{.below = over ? "" : cover, .above = over ? cover : ""};
+    const Context with_other{
+        .below = over ? other : "",
+        .above = over ? "" : other,
+    };
+    const Context both{
+        .below = over ? other : cover,
+        .above = over ? cover : other,
+    };
+    const double cover_min_width = lab.conductor(cover).min_width;
     // 2D values: [neighbors][other plane] for the open and the plane case.
     PerLength2 open[2][2];
     PerLength2 covered[2][2];
-    for (const int n : {0, 1}) {
-      for (const int p : {0, 1}) {
-        if (p == 1 && other.empty()) {
+    for (const int with_neighbors : {0, 1}) {
+      for (const int other_plane : {0, 1}) {
+        if (other_plane == 1 && other.empty()) {
           continue;
         }
-        open[n][p]
-            = perLength2(lab, p ? with_other : Context{"", ""}, n, o.tol / 3);
-        covered[n][p] = perLength2(lab, p ? both : plane, n, o.tol / 3);
+        open[with_neighbors][other_plane] = perLength2(
+            lab,
+            other_plane ? with_other : Context{.below = "", .above = ""},
+            with_neighbors,
+            options.tol / 3);
+        covered[with_neighbors][other_plane] = perLength2(
+            lab, other_plane ? both : plane, with_neighbors, options.tol / 3);
       }
     }
-    for (const double wf : trim(std::vector<double>{1, 2, 5}, o.smoke)) {
-      const double wc = wf * cmin;
-      for (const double f :
-           trim(std::vector<double>{0.1, 0.25, 0.5, 0.75}, o.smoke)) {
-        const double pitch = wc / f;
-        const Crossed base = crossed(lab, cover, over, wc, pitch, false, "");
+    for (const double width_factor :
+         trim(std::vector<double>{1, 2, 5}, options.smoke)) {
+      const double crossing_width = width_factor * cover_min_width;
+      for (const double coverage :
+           trim(std::vector<double>{0.1, 0.25, 0.5, 0.75}, options.smoke)) {
+        const double pitch = crossing_width / coverage;
+        const Crossed base
+            = crossed(lab, cover, over, crossing_width, pitch, false, "");
         const std::string name = (over ? "over " : "under ") + cover
-                                 + " wc=" + fmt(wf) + "wmin f=" + fmt(f);
-        const PerLength2& o00 = open[0][0];
-        const PerLength2& c00 = covered[0][0];
-        lab.row("e2",
-                name,
-                "total/len",
-                base.total,
-                base.sigma,
-                f * c00.total + (1 - f) * o00.total);
+                                 + " wc=" + fmt(width_factor)
+                                 + "wmin f=" + fmt(coverage);
+        const PerLength2& open_alone = open[0][0];
+        const PerLength2& covered_alone = covered[0][0];
+        lab.row(
+            "e2",
+            name,
+            "total/len",
+            base.total,
+            base.sigma,
+            coverage * covered_alone.total + (1 - coverage) * open_alone.total);
         lab.row("e2",
                 name,
                 "cross/len",
                 base.cross,
                 base.sigma,
-                f * c00.plane(over));
+                coverage * covered_alone.plane(over));
         lab.row("e2",
                 name,
                 "ground/len",
                 base.ground,
                 base.sigma,
-                f * (c00.total - c00.plane(over)) + (1 - f) * o00.total);
+                coverage * (covered_alone.total - covered_alone.plane(over))
+                    + (1 - coverage) * open_alone.total);
         // The array's share of the plane's effect, on the wire alone.
-        const double g_total
-            = (base.total - o00.total) / (c00.total - o00.total);
-        const double g_cross = base.cross / c00.plane(over);
+        const double share_total = (base.total - open_alone.total)
+                                   / (covered_alone.total - open_alone.total);
+        const double share_cross = base.cross / covered_alone.plane(over);
         lab.row("e2",
                 name,
                 "g_total",
-                g_total,
-                base.sigma / (c00.total - o00.total));
-        lab.row("e2", name, "g_cross", g_cross, base.sigma / c00.plane(over));
-        for (const int n : {1, 0}) {
-          for (const int p : {0, 1}) {
-            if (n == 0 && p == 0) {
+                share_total,
+                base.sigma / (covered_alone.total - open_alone.total));
+        lab.row("e2",
+                name,
+                "g_cross",
+                share_cross,
+                base.sigma / covered_alone.plane(over));
+        for (const int with_neighbors : {1, 0}) {
+          for (const int other_plane : {0, 1}) {
+            if (with_neighbors == 0 && other_plane == 0) {
               continue;
             }
-            if (p == 1 && other.empty()) {
+            if (other_plane == 1 && other.empty()) {
               continue;
             }
-            const Crossed c
-                = crossed(lab, cover, over, wc, pitch, n, p ? other : "");
-            const PerLength2& op = open[n][p];
-            const PerLength2& cp = covered[n][p];
-            const std::string variant
-                = name + (n ? " +neighbors" : "") + (p ? " +" + other : "");
+            const Crossed measured = crossed(lab,
+                                             cover,
+                                             over,
+                                             crossing_width,
+                                             pitch,
+                                             with_neighbors,
+                                             other_plane ? other : "");
+            const PerLength2& open_case = open[with_neighbors][other_plane];
+            const PerLength2& covered_case
+                = covered[with_neighbors][other_plane];
+            const std::string variant = name
+                                        + (with_neighbors ? " +neighbors" : "")
+                                        + (other_plane ? " +" + other : "");
             lab.row("e2",
                     variant,
                     "total/len",
-                    c.total,
-                    c.sigma,
-                    (1 - g_total) * op.total + g_total * cp.total);
+                    measured.total,
+                    measured.sigma,
+                    (1 - share_total) * open_case.total
+                        + share_total * covered_case.total);
             lab.row("e2",
                     variant,
                     "cross/len",
-                    c.cross,
-                    c.sigma,
-                    g_cross * cp.plane(over));
-            if (n) {
+                    measured.cross,
+                    measured.sigma,
+                    share_cross * covered_case.plane(over));
+            if (with_neighbors) {
               lab.row("e2",
                       variant,
                       "left/len",
-                      c.left,
-                      c.sigma,
-                      (1 - g_total) * op.left + g_total * cp.left);
+                      measured.left,
+                      measured.sigma,
+                      (1 - share_total) * open_case.left
+                          + share_total * covered_case.left);
             }
-            if (p) {
-              lab.row(
-                  "e2",
-                  variant,
-                  "other/len",
-                  c.other,
-                  c.sigma,
-                  (1 - g_total) * op.plane(!over) + g_total * cp.plane(!over));
+            if (other_plane) {
+              lab.row("e2",
+                      variant,
+                      "other/len",
+                      measured.other,
+                      measured.sigma,
+                      (1 - share_total) * open_case.plane(!over)
+                          + share_total * covered_case.plane(!over));
             }
           }
         }
@@ -729,54 +798,68 @@ void crossing(Lab& lab)
 // interacting. Then two line ends facing each other across a gap.
 void ends(Lab& lab)
 {
-  const Options& o = lab.options();
+  const Options& options = lab.options();
   const std::vector<double> lengths
-      = o.smoke ? std::vector<double>{0.5, 2}
-                : std::vector<double>{0.3, 0.5, 1, 2, 5, 10};
-  for (const Context& ctx : trim(contexts(lab, true), o.smoke)) {
-    for (const double wf : trim(std::vector<double>{1, 2, 5}, o.smoke)) {
-      const double w = wf * lab.wmin();
-      const PerLength c = perLength(lab, ctx, w, o.tol / 3);
+      = options.smoke ? std::vector<double>{0.5, 2}
+                      : std::vector<double>{0.3, 0.5, 1, 2, 5, 10};
+  for (const Context& ctx : trim(contexts(lab, true), options.smoke)) {
+    for (const double width_factor :
+         trim(std::vector<double>{1, 2, 5}, options.smoke)) {
+      const double width = width_factor * lab.minWidth();
+      const PerLength per_length = perLength(lab, ctx, width, options.tol / 3);
       for (const double length : lengths) {
-        Wire3D g = wire3D(lab, ctx, w, length, o.extent);
-        const fsv::CapRow row = lab.solve(g.builder.geometry(), g.wire, o.tol);
+        Wire3D layout = wire3D(lab, ctx, width, length, options.extent);
+        const fsv::CapRow row
+            = lab.solve(layout.builder.geometry(), layout.wire, options.tol);
         const std::string name
-            = ctx.name() + " w=" + fmt(wf) + "wmin L=" + fmt(length);
+            = ctx.name() + " w=" + fmt(width_factor) + "wmin L=" + fmt(length);
         lab.row("e3",
                 name,
                 "total",
                 row.total(),
-                row.sigma[g.wire],
-                c.total * length);
+                row.sigma[layout.wire],
+                per_length.total * length);
         lab.row("e3",
                 name,
                 "end_excess",
-                row.total() - c.total * length,
-                row.sigma[g.wire]);
+                row.total() - per_length.total * length,
+                row.sigma[layout.wire]);
       }
     }
   }
-  // Facing ends: wire a over [0, L], wire b over [L + gap, 2L + gap].
-  const double w = lab.wmin();
-  const double length = o.smoke ? 2 : 5;
-  const Context ctx{"", ""};
-  Wire3D alone = wire3D(lab, ctx, w, length, 0);
+  // Facing ends: wire a over [0, L], wire b (`facing_wire`) over [L + gap, 2L +
+  // gap].
+  const double width = lab.minWidth();
+  const double length = options.smoke ? 2 : 5;
+  const Context ctx{.below = "", .above = ""};
+  Wire3D alone = wire3D(lab, ctx, width, length, 0);
   const double single
-      = lab.solve(alone.builder.geometry(), alone.wire, o.tol).total();
-  for (const double gf : trim(std::vector<double>{1, 2, 5}, o.smoke)) {
-    const double gap = gf * lab.smin();
-    Wire3D g = wire3D(lab, ctx, w, length, 0);
-    const pex::NetIndex b = g.builder.net("b");
-    g.builder.add(
-        lab.layer(), b, -w / 2, length + gap, w / 2, 2 * length + gap);
-    const fsv::CapRow row = lab.solve(g.builder.geometry(), g.wire, o.tol);
-    const std::string name = "facing gap=" + fmt(gf) + "smin L=" + fmt(length);
-    lab.row("e3", name, "total", row.total(), row.sigma[g.wire], single);
-    lab.row("e3", name, "end_coupling", row.coupling(b), row.sigma[b]);
+      = lab.solve(alone.builder.geometry(), alone.wire, options.tol).total();
+  for (const double gap_factor :
+       trim(std::vector<double>{1, 2, 5}, options.smoke)) {
+    const double gap = gap_factor * lab.minSpacing();
+    Wire3D layout = wire3D(lab, ctx, width, length, 0);
+    const pex::NetIndex facing_wire = layout.builder.net("b");
+    layout.builder.add(lab.layer(),
+                       facing_wire,
+                       -width / 2,
+                       length + gap,
+                       width / 2,
+                       2 * length + gap);
+    const fsv::CapRow row
+        = lab.solve(layout.builder.geometry(), layout.wire, options.tol);
+    const std::string name
+        = "facing gap=" + fmt(gap_factor) + "smin L=" + fmt(length);
+    lab.row("e3", name, "total", row.total(), row.sigma[layout.wire], single);
+    lab.row("e3",
+            name,
+            "end_coupling",
+            row.coupling(facing_wire),
+            row.sigma[facing_wire]);
   }
 }
 
-// A cross section with k neighbors on each side of a minimum-width wire,
+// A cross section with `count` neighbors on each side of a minimum-width wire,
 // all at the same spacing, in a context.
 struct Neighbors
 {
@@ -788,88 +871,118 @@ struct Neighbors
 
 Neighbors neighbors(const Lab& lab,
                     const Context& ctx,
-                    const int k,
+                    const int count,
                     const double spacing,
                     const double neighbor_width)
 {
-  const Options& o = lab.options();
-  pex::SectionBuilder b(lab.stack());
-  Neighbors n;
-  const double half = lab.wmin() / 2;
-  n.wire = b.net("wire");
-  b.add(lab.layer(), n.wire, -half, half);
-  for (int i = 1; i <= k; i++) {
+  const Options& options = lab.options();
+  pex::SectionBuilder builder(lab.stack());
+  Neighbors section;
+  const double half = lab.minWidth() / 2;
+  section.wire = builder.net("wire");
+  builder.add(lab.layer(), section.wire, -half, half);
+  for (int i = 1; i <= count; i++) {
     const double edge = half + i * spacing + (i - 1) * neighbor_width;
-    n.left.push_back(b.net("l" + std::to_string(i)));
-    b.add(lab.layer(), n.left.back(), -edge - neighbor_width, -edge);
-    n.right.push_back(b.net("r" + std::to_string(i)));
-    b.add(lab.layer(), n.right.back(), edge, edge + neighbor_width);
+    section.left.push_back(builder.net("l" + std::to_string(i)));
+    builder.add(
+        lab.layer(), section.left.back(), -edge - neighbor_width, -edge);
+    section.right.push_back(builder.net("r" + std::to_string(i)));
+    builder.add(lab.layer(), section.right.back(), edge, edge + neighbor_width);
   }
   if (!ctx.below.empty()) {
-    b.add(lab.layer(ctx.below), b.net("below"), -o.extent, o.extent);
+    builder.add(lab.layer(ctx.below),
+                builder.net("below"),
+                -options.extent,
+                options.extent);
   }
   if (!ctx.above.empty()) {
-    b.add(lab.layer(ctx.above), b.net("above"), -o.extent, o.extent);
+    builder.add(lab.layer(ctx.above),
+                builder.net("above"),
+                -options.extent,
+                options.extent);
   }
-  n.geometry = std::move(b.geometry());
-  return n;
+  section.geometry = std::move(builder.geometry());
+  return section;
 }
 
 // e4: neighbors beyond the nearest, and the nearest neighbor's width.
 // The simplification keeps only the nearest neighbor at minimum width.
 void lateral(Lab& lab)
 {
-  const Options& o = lab.options();
-  for (const Context& ctx : trim(contexts(lab, false), o.smoke)) {
-    for (const double sf : trim(std::vector<double>{1, 2, 3}, o.smoke)) {
-      const double s = sf * lab.smin();
-      double total1 = 0;
-      double c1 = 0;
-      for (const int k : trim(std::vector<int>{1, 2, 3}, o.smoke, 2)) {
-        const Neighbors n = neighbors(lab, ctx, k, s, lab.wmin());
-        const fsv::CapRow row = lab.solve(n.geometry, n.wire, o.tol);
-        const std::string name
-            = ctx.name() + " s=" + fmt(sf) + "smin k=" + std::to_string(k);
-        if (k == 1) {
-          total1 = row.total();
-          c1 = row.coupling(n.left[0]);
-          lab.row("e4", name, "total", total1, row.sigma[n.wire]);
-          lab.row("e4", name, "c1", c1, row.sigma[n.left[0]]);
-        } else {
-          lab.row("e4", name, "total", row.total(), row.sigma[n.wire], total1);
+  const Options& options = lab.options();
+  for (const Context& ctx : trim(contexts(lab, false), options.smoke)) {
+    for (const double spacing_factor :
+         trim(std::vector<double>{1, 2, 3}, options.smoke)) {
+      const double spacing = spacing_factor * lab.minSpacing();
+      double total_nearest_only = 0;
+      double coupling_nearest_only = 0;
+      for (const int neighbor_count :
+           trim(std::vector<int>{1, 2, 3}, options.smoke, 2)) {
+        const Neighbors section
+            = neighbors(lab, ctx, neighbor_count, spacing, lab.minWidth());
+        const fsv::CapRow row
+            = lab.solve(section.geometry, section.wire, options.tol);
+        const std::string name = ctx.name() + " s=" + fmt(spacing_factor)
+                                 + "smin k=" + std::to_string(neighbor_count);
+        if (neighbor_count == 1) {
+          total_nearest_only = row.total();
+          coupling_nearest_only = row.coupling(section.left[0]);
+          lab.row(
+              "e4", name, "total", total_nearest_only, row.sigma[section.wire]);
           lab.row("e4",
                   name,
                   "c1",
-                  row.coupling(n.left[0]),
-                  row.sigma[n.left[0]],
-                  c1);
+                  coupling_nearest_only,
+                  row.sigma[section.left[0]]);
+        } else {
           lab.row("e4",
                   name,
-                  "c" + std::to_string(k),
-                  row.coupling(n.left[k - 1]),
-                  row.sigma[n.left[k - 1]]);
+                  "total",
+                  row.total(),
+                  row.sigma[section.wire],
+                  total_nearest_only);
+          lab.row("e4",
+                  name,
+                  "c1",
+                  row.coupling(section.left[0]),
+                  row.sigma[section.left[0]],
+                  coupling_nearest_only);
+          lab.row("e4",
+                  name,
+                  "c" + std::to_string(neighbor_count),
+                  row.coupling(section.left[neighbor_count - 1]),
+                  row.sigma[section.left[neighbor_count - 1]]);
         }
       }
     }
     double total_min = 0;
-    double c_min = 0;
-    for (const double wf : trim(std::vector<double>{1, 3, 10}, o.smoke, 2)) {
-      const Neighbors n = neighbors(lab, ctx, 1, lab.smin(), wf * lab.wmin());
-      const fsv::CapRow row = lab.solve(n.geometry, n.wire, o.tol);
-      const std::string name = ctx.name() + " s=1smin wn=" + fmt(wf) + "wmin";
-      if (wf == 1) {
+    double coupling_min = 0;
+    for (const double width_factor :
+         trim(std::vector<double>{1, 3, 10}, options.smoke, 2)) {
+      const Neighbors section = neighbors(
+          lab, ctx, 1, lab.minSpacing(), width_factor * lab.minWidth());
+      const fsv::CapRow row
+          = lab.solve(section.geometry, section.wire, options.tol);
+      const std::string name
+          = ctx.name() + " s=1smin wn=" + fmt(width_factor) + "wmin";
+      if (width_factor == 1) {
         total_min = row.total();
-        c_min = row.coupling(n.left[0]);
-        lab.row("e4", name, "total", total_min, row.sigma[n.wire]);
-        lab.row("e4", name, "c1", c_min, row.sigma[n.left[0]]);
+        coupling_min = row.coupling(section.left[0]);
+        lab.row("e4", name, "total", total_min, row.sigma[section.wire]);
+        lab.row("e4", name, "c1", coupling_min, row.sigma[section.left[0]]);
       } else {
-        lab.row("e4", name, "total", row.total(), row.sigma[n.wire], total_min);
+        lab.row("e4",
+                name,
+                "total",
+                row.total(),
+                row.sigma[section.wire],
+                total_min);
         lab.row("e4",
                 name,
                 "c1",
-                row.coupling(n.left[0]),
-                row.sigma[n.left[0]],
-                c_min);
+                row.coupling(section.left[0]),
+                row.sigma[section.left[0]],
+                coupling_min);
       }
     }
   }
@@ -880,46 +993,57 @@ void lateral(Lab& lab)
 // plane on each side.
 void vertical(Lab& lab)
 {
-  const Options& o = lab.options();
-  const std::vector<std::string> below = trim(lab.below(), o.smoke, 1);
-  const std::vector<std::string> above = trim(lab.above(), o.smoke, 1);
-  const int nb = std::min<int>(3, below.size());
-  const int na = std::min<int>(3, above.size());
+  const Options& options = lab.options();
+  const std::vector<std::string> below = trim(lab.below(), options.smoke, 1);
+  const std::vector<std::string> above = trim(lab.above(), options.smoke, 1);
+  const unsigned below_count = std::min<size_t>(3, below.size());
+  const unsigned above_count = std::min<size_t>(3, above.size());
   std::map<std::string, double> nearest_only;
-  auto run = [&](const std::vector<std::string>& b,
-                 const std::vector<std::string>& a) {
-    pex::SectionBuilder sb(lab.stack());
-    const pex::NetIndex wire = sb.net("wire");
-    sb.add(lab.layer(), wire, -lab.wmin() / 2, lab.wmin() / 2);
-    for (const std::string& layer : b) {
-      sb.add(lab.layer(layer), sb.net(layer), -o.extent, o.extent);
+  auto run = [&](const std::vector<std::string>& planes_below,
+                 const std::vector<std::string>& planes_above) {
+    pex::SectionBuilder builder(lab.stack());
+    const pex::NetIndex wire = builder.net("wire");
+    builder.add(lab.layer(), wire, -lab.minWidth() / 2, lab.minWidth() / 2);
+    for (const std::string& layer : planes_below) {
+      builder.add(lab.layer(layer),
+                  builder.net(layer),
+                  -options.extent,
+                  options.extent);
     }
-    for (const std::string& layer : a) {
-      sb.add(lab.layer(layer), sb.net(layer), -o.extent, o.extent);
+    for (const std::string& layer : planes_above) {
+      builder.add(lab.layer(layer),
+                  builder.net(layer),
+                  -options.extent,
+                  options.extent);
     }
-    const fsv::CapRow row = lab.solve(sb.geometry(), wire, o.tol);
+    const fsv::CapRow row = lab.solve(builder.geometry(), wire, options.tol);
     return std::pair{row.total(), row.sigma[wire]};
   };
-  for (int mb = 0; mb < (1 << nb); mb++) {
-    for (int ma = 0; ma < (1 << na); ma++) {
-      std::vector<std::string> b;
-      std::vector<std::string> a;
-      for (int i = 0; i < nb; i++) {
-        if (mb & (1 << i)) {
-          b.push_back(below[i]);
+  for (unsigned below_mask = 0; below_mask < (1U << below_count);
+       below_mask++) {
+    for (unsigned above_mask = 0; above_mask < (1U << above_count);
+         above_mask++) {
+      std::vector<std::string> present_below;
+      std::vector<std::string> present_above;
+      for (unsigned i = 0; i < below_count; i++) {
+        if (((below_mask >> i) & 1U) != 0) {
+          present_below.push_back(below[i]);
         }
       }
-      for (int i = 0; i < na; i++) {
-        if (ma & (1 << i)) {
-          a.push_back(above[i]);
+      for (unsigned i = 0; i < above_count; i++) {
+        if (((above_mask >> i) & 1U) != 0) {
+          present_above.push_back(above[i]);
         }
       }
-      const std::string key = (b.empty() ? "sub" : b.front()) + "/"
-                              + (a.empty() ? "open" : a.front());
-      const auto [total, sigma] = run(b, a);
-      const std::string name = (b.empty() ? "sub" : join(b)) + "/"
-                               + (a.empty() ? "open" : join(a));
-      const bool nearest = b.size() <= 1 && a.size() <= 1;
+      const std::string key
+          = (present_below.empty() ? "sub" : present_below.front()) + "/"
+            + (present_above.empty() ? "open" : present_above.front());
+      const auto [total, sigma] = run(present_below, present_above);
+      const std::string name
+          = (present_below.empty() ? "sub" : join(present_below)) + "/"
+            + (present_above.empty() ? "open" : join(present_above));
+      const bool nearest
+          = present_below.size() <= 1 && present_above.size() <= 1;
       if (nearest) {
         nearest_only[key] = total;
         lab.row("e5", name, "total", total, sigma);
@@ -934,21 +1058,21 @@ void vertical(Lab& lab)
 // alone and between the nearest covers.
 pex::Model buildTables(const Lab& lab)
 {
-  const Options& o = lab.options();
-  pex::BuildOptions b;
-  b.cover_tolerance = 0;  // the contexts below, by depth
-  if (o.smoke) {
-    b.width_factors = {1};
-    b.spacing_factors = {1, 3};
-    b.lateral_reach = b.lateral_reach_one_sided = 0;
+  const Options& options = lab.options();
+  pex::BuildOptions build_options;
+  build_options.cover_tolerance = 0;  // the contexts below, by depth
+  if (options.smoke) {
+    build_options.width_factors = {1};
+    build_options.spacing_factors = {1, 3};
+    build_options.lateral_reach = build_options.lateral_reach_one_sided = 0;
   }
-  b.below_depth = o.smoke ? 0 : 1;
-  b.above_depth = o.smoke ? 0 : 1;
-  b.tol = o.tol;
-  b.threads = o.threads;
-  b.extent = o.extent;
+  build_options.below_depth = options.smoke ? 0 : 1;
+  build_options.above_depth = options.smoke ? 0 : 1;
+  build_options.tol = options.tol;
+  build_options.threads = options.threads;
+  build_options.extent = options.extent;
   const auto start = std::chrono::steady_clock::now();
-  b.progress = [&](const int done, const int total) {
+  build_options.progress = [&](const int done, const int total) {
     if (done % 50 == 0 || done == total) {
       const double seconds = std::chrono::duration<double>(
                                  std::chrono::steady_clock::now() - start)
@@ -958,14 +1082,15 @@ pex::Model buildTables(const Lab& lab)
     }
   };
   pex::Model model;
-  pex::buildLateral(lab.stack(), lab.layer(), b, model);
+  pex::buildLateral(lab.stack(), lab.layer(), build_options, model);
   return model;
 }
 
-std::string spacingName(const pex::LateralTable& t, const int s)
+std::string spacingName(const pex::LateralTable& table, const int spacing_index)
 {
-  return s == static_cast<int>(t.spacings().size()) ? "open"
-                                                    : fmt(t.spacings()[s]);
+  return std::cmp_equal(spacing_index, table.spacings().size())
+             ? "open"
+             : fmt(table.spacings()[spacing_index]);
 }
 
 // e6: unequal spacings against the mix of the two symmetric cases: the
@@ -973,48 +1098,65 @@ std::string spacingName(const pex::LateralTable& t, const int s)
 void asymmetric(Lab& lab, const pex::Model& model)
 {
   const double tol = lab.options().tol;
-  for (const auto& [key, t] : model.laterals()) {
+  for (const auto& [key, table] : model.laterals()) {
     if (!key.below.empty() && key.above.empty()) {
       continue;  // the wire alone and between covers are enough
     }
     if (key.below.empty() != key.above.empty()) {
       continue;
     }
-    const Context ctx{key.below, key.above};
-    const int n = t.spacingCount();
-    for (int w = 0; w < t.widthCount(); w++) {
-      for (int l = 0; l < n; l++) {
+    const Context ctx{.below = key.below, .above = key.above};
+    const int spacing_count = table.spacingCount();
+    for (int width_index = 0; width_index < table.widthCount(); width_index++) {
+      for (int left_index = 0; left_index < spacing_count; left_index++) {
         {
           // The grid itself, for offline checks of the interpolation.
-          const pex::LateralCap& v = t.at(w, l, l);
-          const std::string name = ctx.name() + " w=" + fmt(t.widths()[w])
-                                   + " s=" + spacingName(t, l) + "/"
-                                   + spacingName(t, l);
-          const double total = v.total();
-          lab.row("e6", name, "ground", v.rest(), tol * total);
-          if (l < n - 1) {
-            lab.row("e6", name, "left", v.left, tol * total);
+          const pex::LateralCap& cap
+              = table.at(width_index, left_index, left_index);
+          const std::string name = ctx.name()
+                                   + " w=" + fmt(table.widths()[width_index])
+                                   + " s=" + spacingName(table, left_index)
+                                   + "/" + spacingName(table, left_index);
+          const double total = cap.total();
+          lab.row("e6", name, "ground", cap.rest(), tol * total);
+          if (left_index < spacing_count - 1) {
+            lab.row("e6", name, "left", cap.left, tol * total);
           }
         }
-        for (int r = l + 1; r < n; r++) {
-          const pex::LateralCap& truth = t.at(w, l, r);
-          const pex::LateralCap& ll = t.at(w, l, l);
-          const pex::LateralCap& rr = t.at(w, r, r);
+        for (int right_index = left_index + 1; right_index < spacing_count;
+             right_index++) {
+          const pex::LateralCap& truth
+              = table.at(width_index, left_index, right_index);
+          const pex::LateralCap& left_symmetric
+              = table.at(width_index, left_index, left_index);
+          const pex::LateralCap& right_symmetric
+              = table.at(width_index, right_index, right_index);
           const double total = truth.total();
-          const std::string name = ctx.name() + " w=" + fmt(t.widths()[w])
-                                   + " s=" + spacingName(t, l) + "/"
-                                   + spacingName(t, r);
+          const std::string name = ctx.name()
+                                   + " w=" + fmt(table.widths()[width_index])
+                                   + " s=" + spacingName(table, left_index)
+                                   + "/" + spacingName(table, right_index);
           lab.row("e6",
                   name,
                   "ground",
                   truth.rest(),
                   tol * total,
-                  (ll.rest() + rr.rest()) / 2);
-          if (l < n - 1) {
-            lab.row("e6", name, "left", truth.left, tol * total, ll.left);
+                  (left_symmetric.rest() + right_symmetric.rest()) / 2);
+          if (left_index < spacing_count - 1) {
+            lab.row("e6",
+                    name,
+                    "left",
+                    truth.left,
+                    tol * total,
+                    left_symmetric.left);
           }
-          if (r < n - 1) {
-            lab.row("e6", name, "right", truth.right, tol * total, rr.right);
+          if (right_index < spacing_count - 1) {
+            lab.row("e6",
+                    name,
+                    "right",
+                    truth.right,
+                    tol * total,
+                    right_symmetric.right);
           }
         }
       }
@@ -1027,65 +1169,84 @@ void asymmetric(Lab& lab, const pex::Model& model)
 // open.
 void interpolation(Lab& lab, const pex::Model& model)
 {
-  const Options& o = lab.options();
+  const Options& options = lab.options();
   struct Pair
   {
     double left;  // multiples of the minimum spacing; < 0 is open
     double right;
   };
   const std::vector<Pair> pairs
-      = o.smoke ? std::vector<Pair>{{1.12, 1.12}, {1.73, -1}}
-                : std::vector<Pair>{{1.12, 1.12},
-                                    {1.73, 1.73},
-                                    {2.45, 2.45},
-                                    {3.87, 3.87},
-                                    {7.07, 7.07},
-                                    {1.12, 3.87},
-                                    {1.73, -1},
-                                    {12, 12},
-                                    {15, -1}};
-  for (const auto& [key, t] : model.laterals()) {
+      = options.smoke ? std::vector<Pair>{{.left = 1.12, .right = 1.12},
+                                          {.left = 1.73, .right = -1},}
+                      : std::vector<Pair>{
+                            {.left = 1.12, .right = 1.12},
+                            {.left = 1.73, .right = 1.73},
+                            {.left = 2.45, .right = 2.45},
+                            {.left = 3.87, .right = 3.87},
+                            {.left = 7.07, .right = 7.07},
+                            {.left = 1.12, .right = 3.87},
+                            {.left = 1.73, .right = -1},
+                            {.left = 12, .right = 12},
+                            {.left = 15, .right = -1},
+                        };
+  for (const auto& [key, table] : model.laterals()) {
     if (key.below.empty() != key.above.empty()) {
       continue;
     }
-    const Context ctx{key.below, key.above};
+    const Context ctx{.below = key.below, .above = key.above};
     // 20 is past the grid: the table clamps it to its widest wire.
-    for (const double wf :
-         trim(std::vector<double>{1.22, 2.45, 7.07, 20}, o.smoke)) {
-      const double w = wf * lab.wmin();
-      for (const Pair& p : pairs) {
-        const double sl = p.left < 0 ? -1 : p.left * lab.smin();
-        const double sr = p.right < 0 ? -1 : p.right * lab.smin();
+    for (const double width_factor :
+         trim(std::vector<double>{1.22, 2.45, 7.07, 20}, options.smoke)) {
+      const double width = width_factor * lab.minWidth();
+      for (const Pair& pair : pairs) {
+        const double spacing_left
+            = pair.left < 0 ? -1 : pair.left * lab.minSpacing();
+        const double spacing_right
+            = pair.right < 0 ? -1 : pair.right * lab.minSpacing();
         pex::LateralPattern pattern;
         pattern.layer = lab.layer();
-        pattern.width = w;
-        pattern.left = sl;
-        pattern.right = sr;
+        pattern.width = width;
+        pattern.left = spacing_left;
+        pattern.right = spacing_right;
         pattern.below = lab.layer(key.below);
         pattern.above = lab.layer(key.above);
-        pattern.extent = o.extent;
-        const pex::LateralPattern::Section s = pattern.build(lab.stack());
-        const fsv::CapRow row = lab.solve(s.geometry, s.wire, o.tol);
-        const double left
-            = s.left != pex::kNullNetIndex ? row.coupling(s.left) : 0;
-        const double right
-            = s.right != pex::kNullNetIndex ? row.coupling(s.right) : 0;
-        const pex::LateralCap m = model.lateral(key, w, sl, sr);
+        pattern.extent = options.extent;
+        const pex::LateralPattern::Section section = pattern.build(lab.stack());
+        const fsv::CapRow row
+            = lab.solve(section.geometry, section.wire, options.tol);
+        const double left = section.left != pex::kNullNetIndex
+                                ? row.coupling(section.left)
+                                : 0;
+        const double right = section.right != pex::kNullNetIndex
+                                 ? row.coupling(section.right)
+                                 : 0;
+        const pex::LateralCap model_cap
+            = model.lateral(key, width, spacing_left, spacing_right);
         const std::string name
-            = ctx.name() + " w=" + fmt(wf)
-              + "wmin s=" + (p.left < 0 ? "open" : fmt(p.left)) + "/"
-              + (p.right < 0 ? "open" : fmt(p.right)) + "smin";
+            = ctx.name() + " w=" + fmt(width_factor)
+              + "wmin s=" + (pair.left < 0 ? "open" : fmt(pair.left)) + "/"
+              + (pair.right < 0 ? "open" : fmt(pair.right)) + "smin";
         lab.row("e7",
                 name,
                 "ground",
                 row.total() - left - right,
-                row.sigma[s.wire],
-                m.rest());
-        if (s.left != pex::kNullNetIndex) {
-          lab.row("e7", name, "left", left, row.sigma[s.left], m.left);
+                row.sigma[section.wire],
+                model_cap.rest());
+        if (section.left != pex::kNullNetIndex) {
+          lab.row("e7",
+                  name,
+                  "left",
+                  left,
+                  row.sigma[section.left],
+                  model_cap.left);
         }
-        if (s.right != pex::kNullNetIndex) {
-          lab.row("e7", name, "right", right, row.sigma[s.right], m.right);
+        if (section.right != pex::kNullNetIndex) {
+          lab.row("e7",
+                  name,
+                  "right",
+                  right,
+                  row.sigma[section.right],
+                  model_cap.right);
         }
       }
     }
@@ -1097,12 +1258,12 @@ void interpolation(Lab& lab, const pex::Model& model)
 // longer interact.
 double endExcess(Lab& lab, const Context& ctx, const double length)
 {
-  const Options& o = lab.options();
-  const double w = lab.wmin();
-  const PerLength c = perLength(lab, ctx, w, o.tol / 3);
-  Wire3D g = wire3D(lab, ctx, w, length, o.extent);
-  return lab.solve(g.builder.geometry(), g.wire, o.tol).total()
-         - c.total * length;
+  const Options& options = lab.options();
+  const double width = lab.minWidth();
+  const PerLength per_length = perLength(lab, ctx, width, options.tol / 3);
+  Wire3D layout = wire3D(lab, ctx, width, length, options.extent);
+  return lab.solve(layout.builder.geometry(), layout.wire, options.tol).total()
+         - per_length.total * length;
 }
 
 // e1: a wire of minimum width whose context changes along it: a neighbor
@@ -1111,63 +1272,71 @@ double endExcess(Lab& lab, const Context& ctx, const double length)
 // values and adds half the end excess of each end's context.
 void additivity(Lab& lab)
 {
-  const Options& o = lab.options();
+  const Options& options = lab.options();
   if (lab.nearestAbove().empty()) {
     return;
   }
-  const double w = lab.wmin();
-  const double s = lab.smin();
-  const double length = o.smoke ? 3 : 10;
-  const Context open{"", ""};
-  const Context covered{"", lab.nearestAbove()};
+  const double width = lab.minWidth();
+  const double spacing = lab.minSpacing();
+  const double length = options.smoke ? 3 : 10;
+  const Context open{.below = "", .above = ""};
+  const Context covered{.below = "", .above = lab.nearestAbove()};
   // Per-unit-length values of the three pieces.
-  pex::LateralPattern p;
-  p.layer = lab.layer();
-  p.width = w;
-  p.left = s;
-  p.extent = o.extent;
-  const pex::LateralPattern::Section beside = p.build(lab.stack());
+  pex::LateralPattern pattern;
+  pattern.layer = lab.layer();
+  pattern.width = width;
+  pattern.left = spacing;
+  pattern.extent = options.extent;
+  const pex::LateralPattern::Section beside = pattern.build(lab.stack());
   const fsv::CapRow beside_row
-      = lab.solve(beside.geometry, beside.wire, o.tol / 3);
-  const PerLength alone = perLength(lab, open, w, o.tol / 3);
-  const PerLength under = perLength(lab, covered, w, o.tol / 3);
-  const double e_open = endExcess(lab, open, length);
-  const double e_cover = endExcess(lab, covered, length);
+      = lab.solve(beside.geometry, beside.wire, options.tol / 3);
+  const PerLength alone = perLength(lab, open, width, options.tol / 3);
+  const PerLength under = perLength(lab, covered, width, options.tol / 3);
+  const double end_excess_open = endExcess(lab, open, length);
+  const double end_excess_cover = endExcess(lab, covered, length);
 
-  Wire3D g = wire3D(lab, open, w, length, 0);
-  const pex::NetIndex neighbor = g.builder.net("neighbor");
-  const double l1 = length / 3;
-  const double l2 = length / 2;
-  g.builder.add(lab.layer(), neighbor, -w / 2 - s - w, 0, -w / 2 - s, l1);
-  const pex::NetIndex cover = g.builder.net("cover");
-  g.builder.add(lab.layer(lab.nearestAbove()),
-                cover,
-                -o.extent,
-                l2,
-                o.extent,
-                length + o.extent);
-  const fsv::CapRow row = lab.solve(g.builder.geometry(), g.wire, o.tol);
-  const std::string name
-      = "neighbor 0-" + fmt(l1) + " cover " + fmt(l2) + "-" + fmt(length);
+  Wire3D layout = wire3D(lab, open, width, length, 0);
+  const pex::NetIndex neighbor = layout.builder.net("neighbor");
+  const double neighbor_end = length / 3;
+  const double cover_start = length / 2;
+  layout.builder.add(lab.layer(),
+                     neighbor,
+                     -width / 2 - spacing - width,
+                     0,
+                     -width / 2 - spacing,
+                     neighbor_end);
+  const pex::NetIndex cover = layout.builder.net("cover");
+  layout.builder.add(lab.layer(lab.nearestAbove()),
+                     cover,
+                     -options.extent,
+                     cover_start,
+                     options.extent,
+                     length + options.extent);
+  const fsv::CapRow row
+      = lab.solve(layout.builder.geometry(), layout.wire, options.tol);
+  const std::string name = "neighbor 0-" + fmt(neighbor_end) + " cover "
+                           + fmt(cover_start) + "-" + fmt(length);
   lab.row("e1",
           name,
           "total",
           row.total(),
-          row.sigma[g.wire],
-          beside_row.total() * l1 + alone.total * (l2 - l1)
-              + under.total * (length - l2) + e_open / 2 + e_cover / 2);
+          row.sigma[layout.wire],
+          beside_row.total() * neighbor_end
+              + alone.total * (cover_start - neighbor_end)
+              + under.total * (length - cover_start) + end_excess_open / 2
+              + end_excess_cover / 2);
   lab.row("e1",
           name,
           "neighbor",
           row.coupling(neighbor),
           row.sigma[neighbor],
-          beside_row.coupling(beside.left) * l1);
+          beside_row.coupling(beside.left) * neighbor_end);
   lab.row("e1",
           name,
           "cover",
           row.coupling(cover),
           row.sigma[cover],
-          under.above * (length - l2));
+          under.above * (length - cover_start));
 }
 
 // e8: what a via adds to a wire's total: a wire on the layer with a via
@@ -1177,46 +1346,49 @@ void additivity(Lab& lab)
 // model would miss.
 void vias(Lab& lab)
 {
-  const Options& o = lab.options();
+  const Options& options = lab.options();
   const std::string upper = lab.nearestAbove();
   if (upper.empty()) {
     return;
   }
   std::string cut;
-  for (const fsv::Stack::Via& v : lab.stack().vias()) {
-    if (v.lower == lab.layer() && v.upper == lab.layer(upper)) {
-      cut = v.name;
+  for (const fsv::Stack::Via& via : lab.stack().vias()) {
+    if (via.lower == lab.layer() && via.upper == lab.layer(upper)) {
+      cut = via.name;
     }
   }
   if (cut.empty()) {
-    std::printf("# e8: no via from %s to %s\n", o.layer.c_str(), upper.c_str());
+    std::printf(
+        "# e8: no via from %s to %s\n", options.layer.c_str(), upper.c_str());
     return;
   }
-  const double w = lab.wmin();
-  const double side = std::min(w, lab.conductor(upper).min_width);
-  const double length = o.smoke ? 1 : 2;
+  const double width = lab.minWidth();
+  const double side = std::min(width, lab.conductor(upper).min_width);
+  const double length = options.smoke ? 1 : 2;
   for (const std::string& where :
-       trim(std::vector<std::string>{"end", "middle"}, o.smoke)) {
+       trim(std::vector<std::string>{"end", "middle"}, options.smoke)) {
     const double y = where == "end" ? length - side : (length - side) / 2;
     double totals[2];
     double sigma = 0;
     for (const bool with_cut : {false, true}) {
-      Wire3D g = wire3D(lab, {"", ""}, w, length, 0);
-      g.builder.add(lab.layer(upper),
-                    g.wire,
-                    -0.5 - side / 2,
-                    y,
-                    0.5 + side / 2,
-                    y + side);
+      Wire3D layout = wire3D(lab, {.below = "", .above = ""}, width, length, 0);
+      layout.builder.add(lab.layer(upper),
+                         layout.wire,
+                         -0.5 - side / 2,
+                         y,
+                         0.5 + side / 2,
+                         y + side);
       if (with_cut) {
-        g.builder.add(lab.layer(cut), g.wire, -side / 2, y, side / 2, y + side);
+        layout.builder.add(
+            lab.layer(cut), layout.wire, -side / 2, y, side / 2, y + side);
       }
       const fsv::CapRow row
-          = lab.solve(g.builder.geometry(), g.wire, o.tol / 3);
+          = lab.solve(layout.builder.geometry(), layout.wire, options.tol / 3);
       totals[with_cut] = row.total();
-      sigma = std::hypot(sigma, row.sigma[g.wire]);
+      sigma = std::hypot(sigma, row.sigma[layout.wire]);
     }
-    const std::string name = cut + " at the " + where + " L=" + fmt(length);
+    std::string name = cut;
+    name.append(" at the ").append(where).append(" L=").append(fmt(length));
     lab.row("e8", name, "total", totals[1], sigma, totals[0]);
     lab.row("e8", name, "via_excess", totals[1] - totals[0], sigma);
   }
@@ -1231,45 +1403,47 @@ struct Design
   odb::dbBlock* block = nullptr;
 };
 
-Design readDesign(const Options& o, utl::Logger& logger)
+Design readDesign(const Options& options, utl::Logger& logger)
 {
-  Design d;
-  d.db.reset(odb::dbDatabase::create());
-  d.db->setLogger(&logger);
-  if (!o.odb.empty()) {
-    std::ifstream in(o.odb, std::ios::binary);
+  Design design;
+  design.db.reset(odb::dbDatabase::create());
+  design.db->setLogger(&logger);
+  if (!options.odb.empty()) {
+    std::ifstream in(options.odb, std::ios::binary);
     if (!in.good()) {
-      throw std::runtime_error("cannot read " + o.odb);
+      throw std::runtime_error("cannot read " + options.odb);
     }
-    d.db->read(in);
-    if (d.db->getChip() == nullptr || d.db->getChip()->getBlock() == nullptr) {
-      throw std::runtime_error(o.odb + " has no block");
+    design.db->read(in);
+    if (design.db->getChip() == nullptr
+        || design.db->getChip()->getBlock() == nullptr) {
+      throw std::runtime_error(options.odb + " has no block");
     }
-    d.block = d.db->getChip()->getBlock();
-    return d;
+    design.block = design.db->getChip()->getBlock();
+    return design;
   }
-  odb::lefin lef_reader(d.db.get(), &logger, false);
+  odb::lefin lef_reader(design.db.get(), &logger, false);
   std::vector<odb::dbLib*> libs;
   odb::dbTech* tech = nullptr;
-  for (size_t i = 0; i < o.lefs.size(); i++) {
+  for (size_t i = 0; i < options.lefs.size(); i++) {
     const std::string lib_name = "lib" + std::to_string(i);
-    odb::dbLib* lib = i == 0 ? lef_reader.createTechAndLib(
-                                   "tech", lib_name.c_str(), o.lefs[i].c_str())
-                             : lef_reader.createLib(
-                                   tech, lib_name.c_str(), o.lefs[i].c_str());
+    odb::dbLib* lib
+        = i == 0 ? lef_reader.createTechAndLib(
+                       "tech", lib_name.c_str(), options.lefs[i].c_str())
+                 : lef_reader.createLib(
+                       tech, lib_name.c_str(), options.lefs[i].c_str());
     if (lib == nullptr) {
-      throw std::runtime_error("cannot read " + o.lefs[i]);
+      throw std::runtime_error("cannot read " + options.lefs[i]);
     }
     tech = lib->getTech();
     libs.push_back(lib);
   }
-  odb::dbChip* chip = odb::dbChip::create(d.db.get(), tech);
-  odb::defin def_reader(d.db.get(), &logger);
-  if (!def_reader.readChip(libs, o.def.c_str(), chip)) {
-    throw std::runtime_error("cannot read " + o.def);
+  odb::dbChip* chip = odb::dbChip::create(design.db.get(), tech);
+  odb::defin def_reader(design.db.get(), &logger);
+  if (!def_reader.readChip(libs, options.def.c_str(), chip)) {
+    throw std::runtime_error("cannot read " + options.def);
   }
-  d.block = chip->getBlock();
-  return d;
+  design.block = chip->getBlock();
+  return design;
 }
 
 // The model for the given layers: read from --model when the file exists
@@ -1278,61 +1452,84 @@ Design readDesign(const Options& o, utl::Logger& logger)
 // resumes where it was. Each layer's solves and time are printed.
 pex::Model buildModel(const Lab& lab, const std::vector<std::string>& layers)
 {
-  const Options& o = lab.options();
-  pex::BuildOptions b;
-  b.below_depth = b.above_depth = o.depth;
-  b.cover_tolerance = o.cover_tol;
-  if (o.smoke) {
-    b.width_factors = {1};
-    b.spacing_factors = {1};
-    b.below_depth = b.above_depth = 0;
-    b.far_cover_factors = {};
-    b.cover_tolerance = 0;
-    b.end_length = 1;
-    b.crossing_spacing_factors = {1};
-    b.end_spacing_factors = {1};
-    b.facing_factors = {1};
-    b.diagonal_width_factors = {1};
-    b.diagonal_gap_factors = {0, 2};
-    b.diagonal_spacing_factors = {1};
-    b.diagonal_far_spacing_factors = {1};
-    b.diagonal_depth = 1;
-    b.lateral_reach = b.lateral_reach_one_sided = 0;
-    b.diagonal_reach = 0;
+  const Options& options = lab.options();
+  pex::BuildOptions build_options;
+  build_options.below_depth = build_options.above_depth = options.depth;
+  build_options.cover_tolerance = options.cover_tol;
+  if (options.smoke) {
+    build_options.width_factors = {1};
+    build_options.spacing_factors = {1};
+    build_options.below_depth = build_options.above_depth = 0;
+    build_options.far_cover_factors = {};
+    build_options.cover_tolerance = 0;
+    build_options.end_length = 1;
+    build_options.crossing_spacing_factors = {1};
+    build_options.end_spacing_factors = {1};
+    build_options.facing_factors = {1};
+    build_options.diagonal_width_factors = {1};
+    build_options.diagonal_gap_factors = {0, 2};
+    build_options.diagonal_spacing_factors = {1};
+    build_options.diagonal_far_spacing_factors = {1};
+    build_options.diagonal_depth = 1;
+    build_options.lateral_reach = build_options.lateral_reach_one_sided = 0;
+    build_options.diagonal_reach = 0;
   }
-  b.tol = o.model_tol > 0 ? o.model_tol : o.tol;
-  b.threads = o.threads;
-  b.extent = o.extent;
-  b.layers = layers;
+  if (options.coarse) {
+    build_options.width_factors = {1, 3};
+    build_options.spacing_factors = {1, 2, 5};
+    build_options.below_depth = build_options.above_depth = 1;
+    build_options.far_cover_factors = {};
+    build_options.cover_tolerance = 0;
+    build_options.crossing_width_factors = {1};
+    build_options.crossing_spacing_factors = {1};
+    build_options.coverages = {0.25, 0.75};
+    build_options.reach_factors = {0, 5};
+    build_options.end_spacing_factors = {1};
+    build_options.facing_factors = {1};
+    build_options.diagonal_width_factors = {1};
+    build_options.diagonal_gap_factors = {0, 1, 4};
+    build_options.diagonal_spacing_factors = {1};
+    build_options.diagonal_far_spacing_factors = {1};
+    build_options.diagonal_depth = 1;
+  }
+  build_options.tol = options.model_tol > 0 ? options.model_tol : options.tol;
+  build_options.threads = options.threads;
+  build_options.extent = options.extent;
+  build_options.layers = layers;
   const pex::ModelSource expected{
-      lab.stack().technology(), o.itf, pex::buildFingerprint(lab.stack(), b)};
+      .technology = lab.stack().technology(),
+      .file = options.itf,
+      .fingerprint = pex::buildFingerprint(lab.stack(), build_options),
+      .stack = pex::stackFingerprint(lab.stack()),
+  };
   pex::Model model;
-  if (!o.model.empty()) {
-    std::ifstream in(o.model);
+  if (!options.model.empty()) {
+    std::ifstream in(options.model);
     if (in.good()) {
       pex::ModelSource source;
       model = pex::readModel(in, &source);
       if (source.fingerprint != expected.fingerprint) {
         throw std::runtime_error(
-            o.model + " was built from " + source.file + " ("
+            options.model + " was built from " + source.file + " ("
             + source.technology
             + ") with other settings, or the stack has changed since "
               "(fingerprint "
             + source.fingerprint + ", these settings "
             + expected.fingerprint + "); delete it or name another file");
       }
-      std::printf("# reading the model from %s\n", o.model.c_str());
+      std::printf("# reading the model from %s\n", options.model.c_str());
     }
   }
   const auto start = std::chrono::steady_clock::now();
-  auto seconds_since = [](const auto t) {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - t)
+  auto seconds_since = [](const auto time_point) {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now()
+                                         - time_point)
         .count();
   };
   int all_solves = 0;
   for (const std::string& layer : layers) {
     int solves = 0;
-    b.progress = [&](int, int) { solves++; };
+    build_options.progress = [&](int, int) { solves++; };
     const auto layer_start = std::chrono::steady_clock::now();
     // The model read above matches these options (its fingerprint did), so
     // a layer it holds keeps its plan without probing again.
@@ -1341,8 +1538,9 @@ pex::Model buildModel(const Lab& lab, const std::vector<std::string>& layers)
     pex::buildLayer(
         lab.stack(),
         lab.layer(layer),
-        held ? *held : pex::planCovers(lab.stack(), lab.layer(layer), b),
-        b,
+        held ? *held
+             : pex::planCovers(lab.stack(), lab.layer(layer), build_options),
+        build_options,
         model);
     all_solves += solves;
     std::printf("# %s: %d solves, %.0f s; %d solves, %.0f s in all\n",
@@ -1352,12 +1550,296 @@ pex::Model buildModel(const Lab& lab, const std::vector<std::string>& layers)
                 all_solves,
                 seconds_since(start));
     std::fflush(stdout);
-    if (solves > 0 && !o.model.empty()) {
-      pex::writeModelFile(model, expected, o.model);
-      std::printf("# model written to %s\n", o.model.c_str());
+    if (solves > 0 && !options.model.empty()) {
+      pex::writeModelFile(model, expected, options.model);
+      std::printf("# model written to %s\n", options.model.c_str());
     }
   }
   return model;
+}
+
+// A shape of the wire's layer beside it, for e21.
+struct BesideShape
+{
+  BesideShape(const char* net,
+              const double x_lo,
+              const double x_hi,
+              const double y_lo,
+              const double y_hi)
+      : net(net), x_lo(x_lo), x_hi(x_hi), y_lo(y_lo), y_hi(y_hi)
+  {
+  }
+
+  const char* net;
+  double x_lo;
+  double x_hi;
+  double y_lo;
+  double y_hi;
+};
+
+struct BesideCase
+{
+  BesideCase(std::string name,
+             const double width,
+             std::vector<BesideShape> shapes)
+      : name(std::move(name)), width(width), shapes(std::move(shapes))
+  {
+  }
+
+  std::string name;
+  double width;  // of the wire
+  std::vector<BesideShape> shapes;
+};
+
+// The geometry without a net's boxes; the net keeps its index.
+fsv::Geometry without(const fsv::Geometry& geometry, const int net)
+{
+  fsv::Geometry result;
+  for (int net_index = 0; net_index < geometry.netCount(); net_index++) {
+    result.addNet(geometry.netName(net_index));
+    if (geometry.grounded(net_index)) {
+      result.setGrounded(net_index);
+    }
+  }
+  for (int box_index = 0; std::cmp_less(box_index, geometry.boxes().size());
+       box_index++) {
+    if (geometry.boxNet(box_index) != net) {
+      result.addBox(geometry.boxNet(box_index), geometry.boxes()[box_index]);
+    }
+  }
+  return result;
+}
+
+// e21's cases at one spacing: a wire along y over [0, 8] with a neighbor
+// `n` of minimum width on its left, and for some a second net `m` or
+// another shape of the wire's net, `wire`.
+std::vector<BesideCase> besideCases(const Lab& lab, const double spacing_factor)
+{
+  const double min_width = lab.minWidth();
+  const double spacing = spacing_factor * lab.minSpacing();
+  const double length = 8;
+  const double far = 2.9;
+  const std::string tag = "s=" + fmt(spacing_factor) + " ";
+  // The neighbor over [`y_lo`, `y_hi`], left of a wire `width` wide.
+  auto left = [&](const double width, const double y_lo, const double y_hi) {
+    const double x = (width / 2) + spacing;
+    return BesideShape{"n", -x - min_width, -x, y_lo, y_hi};
+  };
+  std::vector<BesideCase> cases;
+  // The neighbor's end against the wire's end at 8: running past it,
+  // ending with it, and ending short of it.
+  for (const double neighbor_end :
+       {10.9, 8.8, 8.4, 8.2, 8.1, 8.0, 7.9, 7.8, 7.6, 7.2, 6.4, 4.0}) {
+    cases.push_back({tag + "end=" + fmt(neighbor_end),
+                     min_width,
+                     {left(min_width, -far, neighbor_end)}});
+  }
+  // The neighbor wholly before the wire's start.
+  for (const double distance : {0.0, 0.1, 0.2, 0.4, 0.8}) {
+    cases.push_back({tag + "before=" + fmt(distance),
+                     min_width,
+                     {left(min_width, -far, -distance)}});
+  }
+  // A short neighbor at the wire's middle.
+  for (const double pad_length : {0.14, 0.28, 0.56, 1.12, 2.24}) {
+    cases.push_back(
+        {tag + "pad=" + fmt(pad_length),
+         min_width,
+         {left(min_width, 4 - (pad_length / 2), 4 + (pad_length / 2))}});
+  }
+  // A second neighbor facing the first one's end across a gap.
+  for (const double gap_factor : {1.0, 2.0, 4.0}) {
+    BesideShape facing
+        = left(min_width, 4 + (gap_factor * lab.minSpacing()), length + far);
+    facing.net = "m";
+    cases.push_back({tag + "gap=" + fmt(gap_factor),
+                     min_width,
+                     {left(min_width, -far, 4), facing}});
+  }
+  if (spacing_factor != 1.0) {
+    return cases;
+  }
+  const BesideShape to_middle = left(min_width, -far, 4);
+  const BesideShape all = left(min_width, -far, length + far);
+  // The neighbor turns away from the wire at 4.
+  cases.push_back(
+      {tag + "bend",
+       min_width,
+       {
+           to_middle,
+           {"n", to_middle.x_lo - 2, to_middle.x_hi, 4 - min_width, 4},
+       }});
+  // The neighbor comes from the side and turns to run 2 um along the wire:
+  // the shorter leg is the one beside the wire.
+  cases.push_back(
+      {tag + "turn",
+       min_width,
+       {
+           {"n", to_middle.x_lo - 4, to_middle.x_hi, 4 - min_width, 4},
+           left(min_width, 2, 4),
+       }});
+  // Another neighbor along the wire's other side.
+  const BesideShape other{"m",
+                          (min_width / 2) + spacing,
+                          (min_width / 2) + spacing + min_width,
+                          -far,
+                          length + far};
+  cases.push_back({tag + "other+all", min_width, {other, all}});
+  cases.push_back({tag + "other+end", min_width, {other, to_middle}});
+  // A wire three times as wide.
+  cases.push_back({tag + "wide+all",
+                   3 * min_width,
+                   {left(3 * min_width, -far, length + far)}});
+  cases.push_back(
+      {tag + "wide+end", 3 * min_width, {left(3 * min_width, -far, 4)}});
+  // A farther neighbor behind the one that ends.
+  const BesideShape behind{"m",
+                           to_middle.x_lo - spacing - min_width,
+                           to_middle.x_lo - spacing,
+                           -far,
+                           length + far};
+  cases.push_back({tag + "behind+all", min_width, {behind, all}});
+  cases.push_back({tag + "behind+end", min_width, {behind, to_middle}});
+  // The same with the wire's own net behind.
+  BesideShape own = behind;
+  own.net = "wire";
+  cases.push_back({tag + "own+all", min_width, {own, all}});
+  cases.push_back({tag + "own+end", min_width, {own, to_middle}});
+  // The neighbor in two boxes that face each other across a gap.
+  for (const double gap_factor : {1.0, 2.0}) {
+    cases.push_back(
+        {tag + "split=" + fmt(gap_factor),
+         min_width,
+         {
+             to_middle,
+             left(min_width, 4 + (gap_factor * lab.minSpacing()), length + far),
+         }});
+  }
+  return cases;
+}
+
+// e21: a wire beside shapes of its layer whose ends lie along it, in each
+// context, against the reference evaluator: the wire's couplings to the
+// shapes' nets, the neighbor's coupling to the wire estimated from the
+// neighbor (`from n`, the same value in the field solver), what the wire
+// adds to the neighbor's total (`n added`, with two more solves), and
+// what the shapes add to the wire's total over the wire alone. The
+// neighbor's end runs past the wire's end, ends with it or short of it,
+// or lies before the wire starts; a short neighbor; a second one facing
+// the end across a gap, of another net or its own; a neighbor that turns
+// away, or comes from the side and turns along the wire; and an end
+// with another neighbor on the wire's other side, with a wider wire, and
+// with a farther neighbor or the wire's own net behind it. The model is
+// for --layers (default: the layer and those next to it).
+void neighborEnds(Lab& lab)
+{
+  const Options& options = lab.options();
+  std::vector<std::string> layers = options.layers;
+  if (layers.empty()) {
+    for (const std::string& layer :
+         {lab.nearestBelow(), options.layer, lab.nearestAbove()}) {
+      if (!layer.empty() && lab.conductor(layer).bottom > 0) {
+        layers.push_back(layer);
+      }
+    }
+  }
+  const pex::Model model = buildModel(lab, layers);
+  for (const Context& ctx : trim(contexts(lab, true), options.smoke)) {
+    // The wire alone at each width, solved and estimated.
+    std::map<double, std::pair<double, double>> alone;
+    auto run = [&](const BesideCase& beside_case, const bool report) {
+      Wire3D layout = wire3D(lab, ctx, beside_case.width, 8, 3);
+      for (const BesideShape& shape : beside_case.shapes) {
+        layout.builder.add(lab.layer(),
+                           layout.builder.net(shape.net),
+                           shape.x_lo,
+                           shape.y_lo,
+                           shape.x_hi,
+                           shape.y_hi);
+      }
+      const fsv::CapRow row
+          = lab.solve(layout.builder.geometry(), layout.wire, options.tol);
+      const pex::NetEstimate est = pex::estimate(layout.builder.geometry(),
+                                                 lab.stack(),
+                                                 model,
+                                                 layout.wire,
+                                                 options.reference);
+      if (!report) {
+        alone[beside_case.width] = {row.total(), est.total()};
+        return;
+      }
+      const std::string name = ctx.name() + " " + beside_case.name;
+      const double sigma = row.sigma[layout.wire];
+      for (const char* net : {"n", "m"}) {
+        const pex::NetIndex index = layout.builder.net(net);
+        const auto it = est.couplings.find(index);
+        if (std::ranges::any_of(beside_case.shapes,
+                                [&](const BesideShape& shape) {
+                                  return std::string(shape.net) == net;
+                                })) {
+          lab.row("e21",
+                  name,
+                  std::string("to ") + net,
+                  row.coupling(index),
+                  sigma,
+                  it == est.couplings.end() ? 0.0 : it->second);
+        }
+      }
+      if (std::ranges::any_of(beside_case.shapes, [](const BesideShape& shape) {
+            return std::string(shape.net) == "n";
+          })) {
+        const pex::NetIndex neighbor = layout.builder.net("n");
+        const pex::NetEstimate back = pex::estimate(layout.builder.geometry(),
+                                                    lab.stack(),
+                                                    model,
+                                                    neighbor,
+                                                    options.reference);
+        const auto it = back.couplings.find(layout.wire);
+        lab.row("e21",
+                name,
+                "from n",
+                row.coupling(neighbor),
+                sigma,
+                it == back.couplings.end() ? 0.0 : it->second);
+        const fsv::Geometry bare
+            = without(layout.builder.geometry(), layout.wire);
+        const fsv::CapRow with
+            = lab.solve(layout.builder.geometry(), neighbor, options.tol);
+        const fsv::CapRow neighbor_alone
+            = lab.solve(bare, neighbor, options.tol);
+        lab.row(
+            "e21",
+            name,
+            "n added",
+            with.total() - neighbor_alone.total(),
+            std::hypot(with.sigma[neighbor], neighbor_alone.sigma[neighbor]),
+            back.total()
+                - pex::estimate(
+                      bare, lab.stack(), model, neighbor, options.reference)
+                      .total());
+      }
+      const auto& [solved, estimated] = alone.at(beside_case.width);
+      lab.row("e21",
+              name,
+              "added",
+              row.total() - solved,
+              sigma,
+              est.total() - estimated);
+    };
+    const double min_width = lab.minWidth();
+    run({"", min_width, {}}, false);
+    run({"", 3 * min_width, {}}, false);
+    for (const double spacing_factor :
+         trim(std::vector<double>{1, 2}, options.smoke)) {
+      std::vector<BesideCase> cases = besideCases(lab, spacing_factor);
+      if (options.smoke) {
+        cases.erase(cases.begin() + 3, cases.end());
+      }
+      for (const BesideCase& beside_case : cases) {
+        run(beside_case, true);
+      }
+    }
+  }
 }
 
 // e12: the far cover state. Past the context depth every cover shares one
@@ -1367,29 +1849,37 @@ pex::Model buildModel(const Lab& lab, const std::vector<std::string>& layers)
 // falls back to without the far state.
 void farCovers(Lab& lab)
 {
-  const Options& o = lab.options();
-  const double w = lab.wmin();
-  pex::BuildOptions b;
-  b.layers = o.layers;
-  b.below_depth = b.above_depth = o.depth;
-  b.cover_tolerance = 0;  // the ladder, which e12 measures
-  if (o.smoke) {
+  const Options& options = lab.options();
+  const double width = lab.minWidth();
+  pex::BuildOptions build_options;
+  build_options.layers = options.layers;
+  build_options.below_depth = build_options.above_depth = options.depth;
+  build_options.cover_tolerance = 0;  // the ladder, which e12 measures
+  if (options.smoke) {
     // Depth 1 and no far layers, so every layer past the nearest resolves
     // to it; one such layer per side keeps the run short.
-    b.below_depth = b.above_depth = 1;
-    b.far_cover_factors = {};
+    build_options.below_depth = build_options.above_depth = 1;
+    build_options.far_cover_factors = {};
   }
   // A model with the contexts the builder would pick, empty tables and
   // all, so the cover map resolves every other layer the way the
   // reference evaluator will.
   pex::Model model;
-  for (const pex::Layer below : pex::coversBelow(lab.stack(), lab.layer(), b)) {
+  for (const pex::Layer below :
+       pex::coversBelow(lab.stack(), lab.layer(), build_options)) {
     for (const pex::Layer above :
-         pex::coversAbove(lab.stack(), lab.layer(), b)) {
-      const std::string b_name = below.valid() ? lab.stack().name(below) : "";
-      const std::string a_name = above.valid() ? lab.stack().name(above) : "";
-      model.addLateral({lab.stack().name(lab.layer()), b_name, a_name},
-                       pex::LateralTable({w}, {lab.smin()}));
+         pex::coversAbove(lab.stack(), lab.layer(), build_options)) {
+      const std::string below_name
+          = below.valid() ? lab.stack().name(below) : "";
+      const std::string above_name
+          = above.valid() ? lab.stack().name(above) : "";
+      model.addLateral(
+          {
+              .layer = lab.stack().name(lab.layer()),
+              .below = below_name,
+              .above = above_name,
+          },
+          pex::LateralTable({width}, {lab.minSpacing()}));
     }
   }
   const pex::CoverMap map(lab.stack(), model, lab.layer());
@@ -1399,20 +1889,21 @@ void farCovers(Lab& lab)
     if (it != solved.end()) {
       return it->second;
     }
-    const Context ctx = above ? Context{"", cover} : Context{cover, ""};
-    return solved[cover] = perLength(lab, ctx, w, o.tol);
+    const Context ctx = above ? Context{.below = "", .above = cover}
+                              : Context{.below = cover, .above = ""};
+    return solved[cover] = perLength(lab, ctx, width, options.tol);
   };
   for (const bool above : {false, true}) {
     int measured = 0;
     for (const std::string& name : above ? lab.above() : lab.below()) {
-      if (o.smoke && measured > 0) {
+      if (options.smoke && measured > 0) {
         break;
       }
       const pex::Layer cover = lab.layer(name);
       if (lab.conductor(name).bottom <= 0
-          || (!o.layers.empty()
-              && std::find(o.layers.begin(), o.layers.end(), name)
-                     == o.layers.end())) {
+          || (!options.layers.empty()
+              && std::ranges::find(options.layers, name)
+                     == options.layers.end())) {
         continue;
       }
       const std::vector<pex::CoverMap::Part> parts = map.resolve(cover);
@@ -1421,18 +1912,18 @@ void farCovers(Lab& lab)
       }
       measured++;
       const PerLength truth = per_length(above, name);
-      PerLength mapped{0, 0, 0};
+      PerLength mapped{.total = 0, .below = 0, .above = 0};
       std::string how;
       for (const pex::CoverMap::Part& part : parts) {
-        const PerLength p = per_length(above, part.key);
-        mapped.total += part.weight * p.total;
-        mapped.below += part.weight * p.below;
-        mapped.above += part.weight * p.above;
+        const PerLength tabulated = per_length(above, part.key);
+        mapped.total += part.weight * tabulated.total;
+        mapped.below += part.weight * tabulated.below;
+        mapped.above += part.weight * tabulated.above;
         how += (how.empty() ? "" : "+") + part.key;
       }
       const PerLength open = per_length(above, "");
-      const std::string label
-          = std::string(above ? "over " : "under ") + name + " (" + how + ")";
+      std::string label = above ? "over " : "under ";
+      label.append(name).append(" (").append(how).push_back(')');
       lab.row("e12", label, "total", truth.total, 0, mapped.total);
       lab.row("e12", label + " open", "total", truth.total, 0, open.total);
       lab.row("e12",
@@ -1452,23 +1943,27 @@ void farCovers(Lab& lab)
 // wire: the total and the plane coupling.
 void probedCovers(Lab& lab)
 {
-  const Options& o = lab.options();
-  pex::BuildOptions b;
-  b.layers = o.layers;
-  b.below_depth = b.above_depth = o.depth;
-  b.cover_tolerance = o.cover_tol;
-  b.tol = o.tol;
-  b.threads = o.threads;
-  b.extent = o.extent;
-  const pex::CoverPlan plan = pex::planCovers(lab.stack(), lab.layer(), b);
+  const Options& options = lab.options();
+  pex::BuildOptions build_options;
+  build_options.layers = options.layers;
+  build_options.below_depth = build_options.above_depth = options.depth;
+  build_options.cover_tolerance = options.cover_tol;
+  build_options.tol = options.tol;
+  build_options.threads = options.threads;
+  build_options.extent = options.extent;
+  const pex::CoverPlan plan
+      = pex::planCovers(lab.stack(), lab.layer(), build_options);
   const std::string name = lab.stack().name(lab.layer());
   pex::Model model;
   for (const pex::Layer below : plan.below) {
     for (const pex::Layer above : plan.above) {
-      model.addLateral({name,
-                        below.valid() ? lab.stack().name(below) : "",
-                        above.valid() ? lab.stack().name(above) : ""},
-                       pex::LateralTable({lab.wmin()}, {lab.smin()}));
+      model.addLateral(
+          {
+              .layer = name,
+              .below = below.valid() ? lab.stack().name(below) : "",
+              .above = above.valid() ? lab.stack().name(above) : "",
+          },
+          pex::LateralTable({lab.minWidth()}, {lab.minSpacing()}));
     }
   }
   const pex::CoverMap map(lab.stack(), model, lab.layer());
@@ -1478,35 +1973,42 @@ void probedCovers(Lab& lab)
     double left;   // multiples of the minimum spacing; none when negative
     double right;
   };
-  std::vector<Variant> variants{{1.5, 1.25, 1.25}, {3, 2, 5}, {1, -1, 1.5}};
-  if (o.smoke) {
+  std::vector<Variant> variants{
+      {.width = 1.5, .left = 1.25, .right = 1.25},
+      {.width = 3, .left = 2, .right = 5},
+      {.width = 1, .left = -1, .right = 1.5},
+  };
+  if (options.smoke) {
     variants.resize(1);
   }
   // A wire with a plane on `cover` on one side and the other side's
   // nearest kept cover, or none.
-  auto solve = [&](const Variant& v,
+  auto solve = [&](const Variant& variant,
                    const bool above,
                    const pex::Layer cover,
                    const pex::Layer opposite) {
-    pex::LateralPattern p;
-    p.layer = lab.layer();
-    p.width = v.width * lab.wmin();
-    p.left = v.left < 0 ? -1 : v.left * lab.smin();
-    p.right = v.right < 0 ? -1 : v.right * lab.smin();
-    p.below = above ? opposite : cover;
-    p.above = above ? cover : opposite;
-    p.extent = o.extent;
-    const pex::LateralPattern::Section s = p.build(lab.stack());
-    const fsv::CapRow row = lab.solve(s.geometry, s.wire, o.tol);
-    return std::make_pair(row.total(), row.coupling(above ? s.above : s.below));
+    pex::LateralPattern pattern;
+    pattern.layer = lab.layer();
+    pattern.width = variant.width * lab.minWidth();
+    pattern.left = variant.left < 0 ? -1 : variant.left * lab.minSpacing();
+    pattern.right = variant.right < 0 ? -1 : variant.right * lab.minSpacing();
+    pattern.below = above ? opposite : cover;
+    pattern.above = above ? cover : opposite;
+    pattern.extent = options.extent;
+    const pex::LateralPattern::Section section = pattern.build(lab.stack());
+    const fsv::CapRow row
+        = lab.solve(section.geometry, section.wire, options.tol);
+    return std::make_pair(row.total(),
+                          row.coupling(above ? section.above : section.below));
   };
   for (const bool above : {false, true}) {
     const std::vector<pex::Layer>& kept = above ? plan.above : plan.below;
     const std::vector<pex::Layer>& others = above ? plan.below : plan.above;
     std::string kept_names;
-    for (const pex::Layer l : kept) {
-      if (l.valid()) {
-        kept_names += (kept_names.empty() ? "" : " ") + lab.stack().name(l);
+    for (const pex::Layer kept_layer : kept) {
+      if (kept_layer.valid()) {
+        kept_names
+            += (kept_names.empty() ? "" : " ") + lab.stack().name(kept_layer);
       }
     }
     std::printf(
@@ -1516,27 +2018,27 @@ void probedCovers(Lab& lab)
                 : pex::layersBelow(lab.stack(), lab.layer());
     for (const pex::Layer cover : candidates) {
       const std::string cover_name = lab.stack().name(cover);
-      if (std::find(kept.begin(), kept.end(), cover) != kept.end()
+      if (std::ranges::find(kept, cover) != kept.end()
           || lab.stack().conductor(cover).bottom <= 0
-          || (!o.layers.empty()
-              && std::find(o.layers.begin(), o.layers.end(), cover_name)
-                     == o.layers.end())) {
+          || (!options.layers.empty()
+              && std::ranges::find(options.layers, cover_name)
+                     == options.layers.end())) {
         continue;
       }
       const std::vector<pex::CoverMap::Part> parts = map.resolve(cover);
       for (const bool with_other : {false, true}) {
         const pex::Layer opposite
             = with_other && others.size() > 1 ? others[1] : pex::Layer();
-        for (const Variant& v : variants) {
-          const auto [total, plane] = solve(v, above, cover, opposite);
+        for (const Variant& variant : variants) {
+          const auto [total, plane] = solve(variant, above, cover, opposite);
           double mapped_total = 0;
           double mapped_plane = 0;
           std::string how;
           for (const pex::CoverMap::Part& part : parts) {
-            const auto [t, pl]
-                = solve(v, above, lab.stack().layer(part.key), opposite);
-            mapped_total += part.weight * t;
-            mapped_plane += part.weight * pl;
+            const auto [part_total, part_plane]
+                = solve(variant, above, lab.stack().layer(part.key), opposite);
+            mapped_total += part.weight * part_total;
+            mapped_plane += part.weight * part_plane;
             how += (how.empty() ? "" : "+") + part.key;
           }
           char label[160];
@@ -1546,9 +2048,9 @@ void probedCovers(Lab& lab)
                         above ? "over" : "under",
                         cover_name.c_str(),
                         how.c_str(),
-                        v.width,
-                        v.left,
-                        v.right,
+                        variant.width,
+                        variant.left,
+                        variant.right,
                         with_other ? " other" : "");
           lab.row("e13", label, "total", total, 0, mapped_total);
           lab.row("e13", label, "plane", plane, 0, mapped_plane);
@@ -1575,12 +2077,12 @@ pex::Model netsModel(const Lab& lab, const Design& design)
 // conductor off the ground plane, into --model, timing each layer.
 void modelOnly(Lab& lab)
 {
-  const Options& o = lab.options();
-  std::vector<std::string> layers = o.layers;
+  const Options& options = lab.options();
+  std::vector<std::string> layers = options.layers;
   if (layers.empty()) {
-    for (const fsv::Stack::Conductor& c : lab.stack().conductors()) {
-      if (c.bottom > 0) {
-        layers.push_back(c.name);
+    for (const fsv::Stack::Conductor& conductor : lab.stack().conductors()) {
+      if (conductor.bottom > 0) {
+        layers.push_back(conductor.name);
       }
     }
   }
@@ -1596,11 +2098,11 @@ void modelOnly(Lab& lab)
 
 // The nets e9 and e14 look at: --nets, or --sample routed nets evenly
 // spaced through the block.
-std::vector<odb::dbNet*> targetNets(const Options& o, odb::dbBlock* block)
+std::vector<odb::dbNet*> targetNets(const Options& options, odb::dbBlock* block)
 {
   std::vector<odb::dbNet*> targets;
-  if (!o.nets.empty()) {
-    for (const std::string& name : o.nets) {
+  if (!options.nets.empty()) {
+    for (const std::string& name : options.nets) {
       odb::dbNet* net = block->findNet(name.c_str());
       if (net == nullptr) {
         throw std::invalid_argument("net " + name + " is not in the design");
@@ -1615,10 +2117,9 @@ std::vector<odb::dbNet*> targetNets(const Options& o, odb::dbBlock* block)
       routed.push_back(net);
     }
   }
-  const int want = o.smoke ? 1 : o.sample;
+  const int want = options.smoke ? 1 : options.sample;
   const int step = std::max<int>(1, routed.size() / std::max(1, want));
-  for (size_t i = 0;
-       i < routed.size() && static_cast<int>(targets.size()) < want;
+  for (size_t i = 0; i < routed.size() && std::cmp_less(targets.size(), want);
        i += step) {
     targets.push_back(routed[i]);
   }
@@ -1627,30 +2128,39 @@ std::vector<odb::dbNet*> targetNets(const Options& o, odb::dbBlock* block)
 
 fsv::NetWindow netWindow(const Lab& lab, odb::dbBlock* block, odb::dbNet* net)
 {
-  const Options& o = lab.options();
+  const Options& options = lab.options();
   const fsv::LayerExtent extent = [&](const std::string_view layer) {
-    const fsv::Stack::ZExtent z
+    const fsv::Stack::ZExtent z_extent
         = pex::layerExtent(lab.stack(), lab.layer(std::string(layer)));
-    return std::make_pair(z.bottom, z.top);
+    return std::make_pair(z_extent.bottom, z_extent.top);
   };
-  return fsv::readNetWindow(block, {net}, extent, {o.halo, o.margin});
+  return fsv::readNetWindow(block,
+                            {net},
+                            extent,
+                            {
+                                .halo = options.halo,
+                                .margin = options.margin,
+                                .pins_as_context = true,
+                            });
 }
 
 // The pex::Source names, in order.
 constexpr std::array<const char*, static_cast<size_t>(pex::Source::kCount)>
-    kSourceNames{"lateral",
-                 "cover",
-                 "rest",
-                 "diagonal",
-                 "end_lateral",
-                 "end_facing",
-                 "end_cover",
-                 "end_rest"};
+    kSourceNames{
+        "lateral",
+        "cover",
+        "rest",
+        "diagonal",
+        "end_lateral",
+        "end_facing",
+        "end_cover",
+        "end_rest",
+};
 
 // An estimate's coupling to a net by source, as a comment.
-void printSourcesOf(const pex::NetEstimate& est, const pex::NetIndex n)
+void printSourcesOf(const pex::NetEstimate& est, const pex::NetIndex net)
 {
-  const auto parts = est.sources.find(n);
+  const auto parts = est.sources.find(net);
   if (parts == est.sources.end()) {
     return;
   }
@@ -1669,23 +2179,36 @@ void printSourcesOf(const pex::NetEstimate& est, const pex::NetIndex n)
 void compareNet(Lab& lab,
                 const std::string& experiment,
                 const std::string& name,
-                const fsv::Geometry& g,
+                const fsv::Geometry& geometry,
                 const pex::NetIndex target,
                 const pex::Model& model,
                 const bool couplings)
 {
-  const Options& o = lab.options();
-  const pex::NetEstimate est
-      = pex::estimate(g, lab.stack(), model, target, o.reference);
+  const Options& options = lab.options();
+  // The target's instance pins, context at its potential.
+  pex::NetIndex pins = pex::kNullNetIndex;
+  for (pex::NetIndex net = 0; net < geometry.netCount(); net++) {
+    if (geometry.netName(net) == fsv::pinsNetName(geometry.netName(target))) {
+      pins = net;
+    }
+  }
+  const pex::NetEstimate est = pex::estimate(geometry,
+                                             lab.stack(),
+                                             model,
+                                             target,
+                                             options.reference,
+                                             pex::kEstimateDbu,
+                                             pins);
   // The estimate's coupling to a net by source, as a comment.
-  auto printSources = [&](const pex::NetIndex n) { printSourcesOf(est, n); };
+  auto printSources
+      = [&](const pex::NetIndex net) { printSourcesOf(est, net); };
   // The net's ground and its couplings to signal nets, summed by source.
   {
     std::array<double, static_cast<size_t>(pex::Source::kCount)> coupled{};
     std::array<double, static_cast<size_t>(pex::Source::kCount)> grounded{};
-    for (const auto& [n, parts] : est.sources) {
+    for (const auto& [net, parts] : est.sources) {
       for (size_t k = 0; k < parts.size(); k++) {
-        (g.grounded(n) ? grounded : coupled)[k] += parts[k];
+        (geometry.grounded(net) ? grounded : coupled)[k] += parts[k];
       }
     }
     std::string line = "#     sums: ground piece " + fmt(est.ground_sources[0])
@@ -1699,7 +2222,7 @@ void compareNet(Lab& lab,
     }
     std::printf("%s %s\n", line.c_str(), name.c_str());
   }
-  if (!o.truth.empty()) {
+  if (!options.truth.empty()) {
     // The truth from an earlier run: (case, quantity) -> (truth, sigma).
     static const std::map<std::pair<std::string, std::string>,
                           std::pair<double, double>>
@@ -1707,37 +2230,45 @@ void compareNet(Lab& lab,
           std::map<std::pair<std::string, std::string>,
                    std::pair<double, double>>
               rows;
-          std::ifstream in(o.truth);
+          std::ifstream in(options.truth);
           if (!in) {
-            throw std::invalid_argument("cannot read " + o.truth);
+            throw std::invalid_argument("cannot read " + options.truth);
           }
           std::string line;
           std::getline(in, line);
           while (std::getline(in, line)) {
-            std::vector<std::string> f;
-            std::stringstream ss(line);
+            std::vector<std::string> fields;
+            std::stringstream line_stream(line);
             std::string cell;
-            while (std::getline(ss, cell, ',')) {
-              f.push_back(cell);
+            while (std::getline(line_stream, cell, ',')) {
+              fields.push_back(cell);
             }
-            if (f.size() >= 7) {
-              rows[{f[3], f[4]}] = {std::stod(f[5]), std::stod(f[6])};
+            if (fields.size() >= 7) {
+              rows[{fields[3], fields[4]}]
+                  = {std::stod(fields[5]), std::stod(fields[6])};
             }
           }
           return rows;
         }();
     double grounded = est.ground;
     double est_coupled = 0;
-    for (const auto& [n, e] : est.couplings) {
-      (g.grounded(n) ? grounded : est_coupled) += e;
+    for (const auto& [net, estimated] : est.couplings) {
+      (geometry.grounded(net) ? grounded : est_coupled) += estimated;
     }
     const std::pair<std::string, double> quantities[] = {
-        {"total", est.total()}, {"ground", grounded}, {"coupled", est_coupled}};
+        {"total", est.total()},
+        {"ground", grounded},
+        {"coupled", est_coupled},
+    };
     for (const auto& [quantity, value] : quantities) {
       const auto it = earlier.find({name, quantity});
       if (it == earlier.end()) {
-        throw std::invalid_argument(name + " " + quantity + " is not in "
-                                    + o.truth);
+        std::string msg = name;
+        msg.append(" ")
+            .append(quantity)
+            .append(" is not in ")
+            .append(options.truth);
+        throw std::invalid_argument(msg);
       }
       lab.row(experiment,
               name,
@@ -1746,19 +2277,20 @@ void compareNet(Lab& lab,
               it->second.second,
               value);
     }
-    for (pex::NetIndex n = 0; couplings && n < g.netCount(); n++) {
-      const auto it = earlier.find({name, "c:" + g.netName(n)});
-      if (n == target || g.grounded(n) || it == earlier.end()) {
+    for (pex::NetIndex net = 0; couplings && net < geometry.netCount(); net++) {
+      const auto it = earlier.find({name, "c:" + geometry.netName(net)});
+      if (net == target || net == pins || geometry.grounded(net)
+          || it == earlier.end()) {
         continue;
       }
-      const auto e = est.couplings.find(n);
+      const auto found = est.couplings.find(net);
       lab.row(experiment,
               name,
-              "c:" + g.netName(n),
+              "c:" + geometry.netName(net),
               it->second.first,
               it->second.second,
-              e == est.couplings.end() ? 0 : e->second);
-      printSources(n);
+              found == est.couplings.end() ? 0 : found->second);
+      printSources(net);
     }
     std::printf(
         "#   %s: %d wires, %d pieces, %d ends (%d via), %d vias; %d corners, "
@@ -1775,32 +2307,34 @@ void compareNet(Lab& lab,
         est.crosses);
     return;
   }
-  const fsv::CapRow row = lab.solve(g, target, o.tol);
-  lab.row(
-      experiment, name, "total", row.total(), row.sigma[target], est.total());
+  const fsv::CapRow row = lab.solve(geometry, target, options.tol);
+  // What couples to the pins is not the routing's.
+  const double total
+      = row.total() - (pins == pex::kNullNetIndex ? 0 : row.coupling(pins));
+  lab.row(experiment, name, "total", total, row.sigma[target], est.total());
   double grounded = est.ground;
   double est_coupled = 0;
   double coupled = 0;
-  for (pex::NetIndex n = 0; n < g.netCount(); n++) {
-    if (n == target) {
+  for (pex::NetIndex net = 0; net < geometry.netCount(); net++) {
+    if (net == target || net == pins) {
       continue;
     }
-    const auto it = est.couplings.find(n);
-    const double e = it == est.couplings.end() ? 0 : it->second;
-    if (g.grounded(n)) {
-      grounded += e;
+    const auto it = est.couplings.find(net);
+    const double estimated = it == est.couplings.end() ? 0 : it->second;
+    if (geometry.grounded(net)) {
+      grounded += estimated;
       continue;
     }
-    coupled += row.coupling(n);
-    est_coupled += e;
-    if (couplings && row.coupling(n) > 0.01 * row.total()) {
+    coupled += row.coupling(net);
+    est_coupled += estimated;
+    if (couplings && row.coupling(net) > 0.01 * total) {
       lab.row(experiment,
               name,
-              "c:" + g.netName(n),
-              row.coupling(n),
-              row.sigma[n],
-              e);
-      printSources(n);
+              "c:" + geometry.netName(net),
+              row.coupling(net),
+              row.sigma[net],
+              estimated);
+      printSources(net);
     }
   }
   lab.row(experiment, name, "ground", -row.ground, row.ground_sigma, grounded);
@@ -1825,49 +2359,52 @@ void compareNet(Lab& lab,
 // model applied to the same boxes.
 void nets(Lab& lab)
 {
-  const Options& o = lab.options();
+  const Options& options = lab.options();
   utl::Logger logger;
-  const Design design = readDesign(o, logger);
+  const Design design = readDesign(options, logger);
   const pex::Model model = netsModel(lab, design);
   // Below --drop_below, nothing is kept, of any net: the cells' pins and
   // the contacts to them.
   const double floor
-      = o.drop_below.empty()
+      = options.drop_below.empty()
             ? -std::numeric_limits<double>::infinity()
-            : pex::layerExtent(lab.stack(), lab.layer(o.drop_below)).bottom;
-  for (odb::dbNet* net : targetNets(o, design.block)) {
+            : pex::layerExtent(lab.stack(), lab.layer(options.drop_below))
+                  .bottom;
+  for (odb::dbNet* net : targetNets(options, design.block)) {
     const fsv::NetWindow window = netWindow(lab, design.block, net);
-    fsv::Geometry g;
+    fsv::Geometry geometry;
     pex::NetIndex target = window.targets.front();
     {
       const fsv::Geometry& all = window.geometry;
       std::vector<int> index(all.netCount(), -1);
-      for (int b = 0; b < static_cast<int>(all.boxes().size()); b++) {
-        const int n = all.boxNet(b);
-        if (all.boxes()[b].lo[2] < floor - 1e-9) {
+      for (int box_index = 0; std::cmp_less(box_index, all.boxes().size());
+           box_index++) {
+        const int box_net = all.boxNet(box_index);
+        if (all.boxes()[box_index].lo[2] < floor - 1e-9) {
           continue;
         }
-        if (index[n] < 0) {
-          index[n] = g.addNet(all.netName(n));
-          if (all.grounded(n)) {
-            g.setGrounded(index[n]);
+        if (index[box_net] < 0) {
+          index[box_net] = geometry.addNet(all.netName(box_net));
+          if (all.grounded(box_net)) {
+            geometry.setGrounded(index[box_net]);
           }
         }
-        g.addBox(index[n], all.boxes()[b]);
+        geometry.addBox(index[box_net], all.boxes()[box_index]);
       }
       if (all.window()) {
-        g.setWindow(*all.window());
+        geometry.setWindow(*all.window());
       }
       if (index[target] < 0) {
         continue;  // nothing of the net is left
       }
       target = index[target];
     }
-    if (o.dump) {
-      for (int b = 0; b < static_cast<int>(g.boxes().size()); b++) {
-        const fsv::Box& box = g.boxes()[b];
+    if (options.dump) {
+      for (int box_index = 0; std::cmp_less(box_index, geometry.boxes().size());
+           box_index++) {
+        const fsv::Box& box = geometry.boxes()[box_index];
         std::printf("#   box %-24s z %.3f-%.3f  x %.3f-%.3f  y %.3f-%.3f\n",
-                    g.netName(g.boxNet(b)).c_str(),
+                    geometry.netName(geometry.boxNet(box_index)).c_str(),
                     box.lo[2],
                     box.hi[2],
                     box.lo[0],
@@ -1876,7 +2413,7 @@ void nets(Lab& lab)
                     box.hi[1]);
       }
     }
-    compareNet(lab, "e9", net->getName(), g, target, model, true);
+    compareNet(lab, "e9", net->getName(), geometry, target, model, true);
   }
 }
 
@@ -1884,12 +2421,12 @@ void nets(Lab& lab)
 std::vector<pex::Layer> conductorsByHeight(const Lab& lab)
 {
   std::vector<pex::Layer> layers = lab.stack().conductorLayers();
-  std::stable_sort(layers.begin(),
-                   layers.end(),
-                   [&](const pex::Layer x, const pex::Layer y) {
-                     return pex::layerExtent(lab.stack(), x).bottom
-                            < pex::layerExtent(lab.stack(), y).bottom;
-                   });
+  std::ranges::stable_sort(layers,
+
+                           [&](const pex::Layer a, const pex::Layer b) {
+                             return pex::layerExtent(lab.stack(), a).bottom
+                                    < pex::layerExtent(lab.stack(), b).bottom;
+                           });
   return layers;
 }
 
@@ -1898,10 +2435,10 @@ std::vector<pex::Layer> conductorsByHeight(const Lab& lab)
 int conductorIndex(const Lab& lab, const fsv::Box& box)
 {
   const std::vector<pex::Layer> layers = conductorsByHeight(lab);
-  for (int i = 0; i < static_cast<int>(layers.size()); i++) {
-    const fsv::Stack::ZExtent e = pex::layerExtent(lab.stack(), layers[i]);
-    if (std::abs(e.bottom - box.lo[2]) < 1e-6
-        && std::abs(e.top - box.hi[2]) < 1e-6) {
+  for (int i = 0; std::cmp_less(i, layers.size()); i++) {
+    const fsv::Stack::ZExtent extent = pex::layerExtent(lab.stack(), layers[i]);
+    if (std::abs(extent.bottom - box.lo[2]) < 1e-6
+        && std::abs(extent.top - box.hi[2]) < 1e-6) {
       return i;
     }
   }
@@ -1914,58 +2451,60 @@ int conductorIndex(const Lab& lab, const fsv::Box& box)
 // error jumps holds the interaction the model gets wrong.
 void attribution(Lab& lab)
 {
-  const Options& o = lab.options();
+  const Options& options = lab.options();
   utl::Logger logger;
-  const Design design = readDesign(o, logger);
+  const Design design = readDesign(options, logger);
   const pex::Model model = netsModel(lab, design);
-  for (odb::dbNet* net : targetNets(o, design.block)) {
+  for (odb::dbNet* net : targetNets(options, design.block)) {
     const fsv::NetWindow window = netWindow(lab, design.block, net);
-    const fsv::Geometry& g = window.geometry;
+    const fsv::Geometry& geometry = window.geometry;
     const pex::NetIndex target = window.targets.front();
-    std::vector<int> layer(g.boxes().size());
+    std::vector<int> layer(geometry.boxes().size());
     std::set<int> own;
-    for (int b = 0; b < static_cast<int>(g.boxes().size()); b++) {
-      layer[b] = conductorIndex(lab, g.boxes()[b]);
-      if (g.boxNet(b) == target && layer[b] >= 0) {
-        own.insert(layer[b]);
+    for (int box_index = 0; std::cmp_less(box_index, geometry.boxes().size());
+         box_index++) {
+      layer[box_index] = conductorIndex(lab, geometry.boxes()[box_index]);
+      if (geometry.boxNet(box_index) == target && layer[box_index] >= 0) {
+        own.insert(layer[box_index]);
       }
     }
     // The shapes of other nets within `reach` layers of the net's own.
     auto filtered = [&](const int reach) {
-      fsv::Geometry f;
-      std::vector<int> index(g.netCount(), -1);
-      auto netOf = [&](const int n) {
-        if (index[n] < 0) {
-          index[n] = f.addNet(g.netName(n));
-          if (g.grounded(n)) {
-            f.setGrounded(index[n]);
+      fsv::Geometry result;
+      std::vector<int> index(geometry.netCount(), -1);
+      auto netOf = [&](const int original_net) {
+        if (index[original_net] < 0) {
+          index[original_net] = result.addNet(geometry.netName(original_net));
+          if (geometry.grounded(original_net)) {
+            result.setGrounded(index[original_net]);
           }
         }
-        return index[n];
+        return index[original_net];
       };
       netOf(target);
-      for (int b = 0; b < static_cast<int>(g.boxes().size()); b++) {
-        const int n = g.boxNet(b);
-        bool keep = n == target;
-        if (!keep && layer[b] >= 0 && reach >= 0) {
-          for (const int l : own) {
-            keep = keep || std::abs(layer[b] - l) <= reach;
+      for (int box_index = 0; std::cmp_less(box_index, geometry.boxes().size());
+           box_index++) {
+        const int box_net = geometry.boxNet(box_index);
+        bool keep = box_net == target;
+        if (!keep && layer[box_index] >= 0 && reach >= 0) {
+          for (const int own_layer : own) {
+            keep = keep || std::abs(layer[box_index] - own_layer) <= reach;
           }
         }
         if (keep) {
-          f.addBox(netOf(n), g.boxes()[b]);
+          result.addBox(netOf(box_net), geometry.boxes()[box_index]);
         }
       }
-      if (g.window()) {
-        f.setWindow(*g.window());
+      if (geometry.window()) {
+        result.setWindow(*geometry.window());
       }
-      return f;
+      return result;
     };
     const std::string name = net->getName();
     compareNet(lab, "e14", name + "/alone", filtered(-1), 0, model, false);
     compareNet(lab, "e14", name + "/layer", filtered(0), 0, model, false);
     compareNet(lab, "e14", name + "/next", filtered(1), 0, model, false);
-    compareNet(lab, "e14", name + "/all", g, target, model, false);
+    compareNet(lab, "e14", name + "/all", geometry, target, model, false);
   }
 }
 
@@ -1977,41 +2516,43 @@ void attribution(Lab& lab)
 // reading fragments as separate wires.
 void powerGrid(Lab& lab)
 {
-  const Options& o = lab.options();
+  const Options& options = lab.options();
   utl::Logger logger;
-  const Design design = readDesign(o, logger);
+  const Design design = readDesign(options, logger);
   const pex::Model model = netsModel(lab, design);
-  for (odb::dbNet* net : targetNets(o, design.block)) {
+  for (odb::dbNet* net : targetNets(options, design.block)) {
     const fsv::NetWindow window = netWindow(lab, design.block, net);
-    const fsv::Geometry& g = window.geometry;
+    const fsv::Geometry& geometry = window.geometry;
     const pex::NetIndex target = window.targets.front();
-    std::vector<bool> supply(g.netCount(), false);
-    for (int n = 0; n < g.netCount(); n++) {
-      odb::dbNet* found = design.block->findNet(g.netName(n).c_str());
-      supply[n] = found != nullptr && found->getSigType().isSupply();
+    std::vector<bool> supply(geometry.netCount(), false);
+    for (int net_index = 0; net_index < geometry.netCount(); net_index++) {
+      odb::dbNet* found
+          = design.block->findNet(geometry.netName(net_index).c_str());
+      supply[net_index] = found != nullptr && found->getSigType().isSupply();
     }
     auto build = [&](const bool merge) {
-      fsv::Geometry f;
-      std::vector<int> index(g.netCount(), -1);
-      auto netOf = [&](const int n) {
-        if (index[n] < 0) {
-          index[n] = f.addNet(g.netName(n));
-          if (g.grounded(n)) {
-            f.setGrounded(index[n]);
+      fsv::Geometry result;
+      std::vector<int> index(geometry.netCount(), -1);
+      auto netOf = [&](const int original_net) {
+        if (index[original_net] < 0) {
+          index[original_net] = result.addNet(geometry.netName(original_net));
+          if (geometry.grounded(original_net)) {
+            result.setGrounded(index[original_net]);
           }
         }
-        return index[n];
+        return index[original_net];
       };
       netOf(target);
       std::map<int, std::vector<fsv::Box>> boxes;
-      for (int b = 0; b < static_cast<int>(g.boxes().size()); b++) {
-        const int n = g.boxNet(b);
-        if (n == target || supply[n]) {
-          boxes[n].push_back(g.boxes()[b]);
+      for (int box_index = 0; std::cmp_less(box_index, geometry.boxes().size());
+           box_index++) {
+        const int box_net = geometry.boxNet(box_index);
+        if (box_net == target || supply[box_net]) {
+          boxes[box_net].push_back(geometry.boxes()[box_index]);
         }
       }
-      for (auto& [n, list] : boxes) {
-        if (merge && n != target) {
+      for (auto& [list_net, list] : boxes) {
+        if (merge && list_net != target) {
           // Join pairs on the same z that share a side's extent and
           // overlap or touch along the other axis, or where one holds the
           // other, until none is left.
@@ -2019,27 +2560,35 @@ void powerGrid(Lab& lab)
             joined = false;
             for (size_t i = 0; i < list.size() && !joined; i++) {
               for (size_t j = i + 1; j < list.size() && !joined; j++) {
-                fsv::Box& a = list[i];
-                const fsv::Box& c = list[j];
-                if (a.lo[2] != c.lo[2] || a.hi[2] != c.hi[2]) {
+                fsv::Box& kept_box = list[i];
+                const fsv::Box& joining_box = list[j];
+                if (kept_box.lo[2] != joining_box.lo[2]
+                    || kept_box.hi[2] != joining_box.hi[2]) {
                   continue;
                 }
                 bool inside = true;
                 bool holds = true;
                 for (int k = 0; k < 2; k++) {
-                  inside = inside && c.lo[k] >= a.lo[k] && c.hi[k] <= a.hi[k];
-                  holds = holds && a.lo[k] >= c.lo[k] && a.hi[k] <= c.hi[k];
+                  inside = inside && joining_box.lo[k] >= kept_box.lo[k]
+                           && joining_box.hi[k] <= kept_box.hi[k];
+                  holds = holds && kept_box.lo[k] >= joining_box.lo[k]
+                          && kept_box.hi[k] <= joining_box.hi[k];
                 }
                 bool along = false;
                 for (int k = 0; k < 2 && !along; k++) {
-                  const int q = 1 - k;
-                  along = a.lo[q] == c.lo[q] && a.hi[q] == c.hi[q]
-                          && c.lo[k] <= a.hi[k] && c.hi[k] >= a.lo[k];
+                  const int other_axis = 1 - k;
+                  along
+                      = kept_box.lo[other_axis] == joining_box.lo[other_axis]
+                        && kept_box.hi[other_axis] == joining_box.hi[other_axis]
+                        && joining_box.lo[k] <= kept_box.hi[k]
+                        && joining_box.hi[k] >= kept_box.lo[k];
                 }
                 if (inside || holds || along) {
                   for (int k = 0; k < 2; k++) {
-                    a.lo[k] = std::min(a.lo[k], c.lo[k]);
-                    a.hi[k] = std::max(a.hi[k], c.hi[k]);
+                    kept_box.lo[k]
+                        = std::min(kept_box.lo[k], joining_box.lo[k]);
+                    kept_box.hi[k]
+                        = std::max(kept_box.hi[k], joining_box.hi[k]);
                   }
                   list.erase(list.begin() + j);
                   joined = true;
@@ -2048,64 +2597,66 @@ void powerGrid(Lab& lab)
             }
           }
         }
-        for (const fsv::Box& b : list) {
-          f.addBox(netOf(n), b);
+        for (const fsv::Box& box : list) {
+          result.addBox(netOf(list_net), box);
         }
       }
-      if (g.window()) {
-        f.setWindow(*g.window());
+      if (geometry.window()) {
+        result.setWindow(*geometry.window());
       }
-      return f;
+      return result;
     };
     // The power and ground nets with the signal nets' boxes on the
     // conductors `keep` accepts (vias of signal nets left out).
-    std::vector<int> layer(g.boxes().size());
+    std::vector<int> layer(geometry.boxes().size());
     std::set<int> own;
     std::set<int> present;
-    for (int b = 0; b < static_cast<int>(g.boxes().size()); b++) {
-      layer[b] = conductorIndex(lab, g.boxes()[b]);
-      if (layer[b] >= 0) {
-        present.insert(layer[b]);
-        if (g.boxNet(b) == target) {
-          own.insert(layer[b]);
+    for (int box_index = 0; std::cmp_less(box_index, geometry.boxes().size());
+         box_index++) {
+      layer[box_index] = conductorIndex(lab, geometry.boxes()[box_index]);
+      if (layer[box_index] >= 0) {
+        present.insert(layer[box_index]);
+        if (geometry.boxNet(box_index) == target) {
+          own.insert(layer[box_index]);
         }
       }
     }
     auto withSignals = [&](const std::function<bool(int)>& keep) {
-      fsv::Geometry f;
-      std::vector<int> index(g.netCount(), -1);
-      auto netOf = [&](const int n) {
-        if (index[n] < 0) {
-          index[n] = f.addNet(g.netName(n));
-          if (g.grounded(n)) {
-            f.setGrounded(index[n]);
+      fsv::Geometry result;
+      std::vector<int> index(geometry.netCount(), -1);
+      auto netOf = [&](const int original_net) {
+        if (index[original_net] < 0) {
+          index[original_net] = result.addNet(geometry.netName(original_net));
+          if (geometry.grounded(original_net)) {
+            result.setGrounded(index[original_net]);
           }
         }
-        return index[n];
+        return index[original_net];
       };
       netOf(target);
-      for (int b = 0; b < static_cast<int>(g.boxes().size()); b++) {
-        const int n = g.boxNet(b);
-        if (n == target || supply[n] || g.grounded(n)
-            || (layer[b] >= 0 && keep(layer[b]))) {
-          f.addBox(netOf(n), g.boxes()[b]);
+      for (int box_index = 0; std::cmp_less(box_index, geometry.boxes().size());
+           box_index++) {
+        const int box_net = geometry.boxNet(box_index);
+        if (box_net == target || supply[box_net] || geometry.grounded(box_net)
+            || (layer[box_index] >= 0 && keep(layer[box_index]))) {
+          result.addBox(netOf(box_net), geometry.boxes()[box_index]);
         }
       }
-      if (g.window()) {
-        f.setWindow(*g.window());
+      if (geometry.window()) {
+        result.setWindow(*geometry.window());
       }
-      return f;
+      return result;
     };
-    auto near = [&](const int l, const int reach) {
-      for (const int k : own) {
-        if (std::abs(l - k) <= reach) {
+    auto near = [&](const int layer_index, const int reach) {
+      for (const int own_layer : own) {
+        if (std::abs(layer_index - own_layer) <= reach) {
           return true;
         }
       }
       return false;
     };
     const std::string name = net->getName();
-    compareNet(lab, "e18", name + "/all", g, target, model, true);
+    compareNet(lab, "e18", name + "/all", geometry, target, model, true);
     compareNet(lab, "e18", name + "/power", build(false), 0, model, true);
     compareNet(lab, "e18", name + "/merged", build(true), 0, model, true);
     // The signal wires added back a group at a time: on the net's own
@@ -2113,23 +2664,27 @@ void powerGrid(Lab& lab)
     compareNet(lab,
                "e18",
                name + "/own",
-               withSignals([&](const int l) { return near(l, 0); }),
+               withSignals(
+                   [&](const int layer_index) { return near(layer_index, 0); }),
                0,
                model,
                true);
     compareNet(lab,
                "e18",
                name + "/next",
-               withSignals([&](const int l) { return near(l, 1); }),
+               withSignals(
+                   [&](const int layer_index) { return near(layer_index, 1); }),
                0,
                model,
                true);
     const std::vector<pex::Layer> conductors = conductorsByHeight(lab);
-    for (const int l : present) {
+    for (const int layer_index : present) {
       compareNet(lab,
                  "e18",
-                 name + "/only_" + lab.stack().name(conductors[l]),
-                 withSignals([l](const int k) { return k == l; }),
+                 name + "/only_" + lab.stack().name(conductors[layer_index]),
+                 withSignals([layer_index](const int candidate) {
+                   return candidate == layer_index;
+                 }),
                  0,
                  model,
                  true);
@@ -2138,36 +2693,42 @@ void powerGrid(Lab& lab)
     // as one more), so the solver reports the coupling to the rails and to
     // each strap layer apart: in the full window and with power alone.
     auto split = [&](const bool signals) {
-      fsv::Geometry f;
+      fsv::Geometry result;
       std::map<std::pair<int, int>, int> index;
-      auto netOf = [&](const int n, const int l) {
-        const std::pair<int, int> key{n, supply[n] ? l : -2};
+      auto netOf = [&](const int original_net, const int layer_index) {
+        const std::pair<int, int> key{original_net,
+                                      supply[original_net] ? layer_index : -2};
         const auto it = index.find(key);
         if (it != index.end()) {
           return it->second;
         }
-        std::string label = g.netName(n);
-        if (supply[n]) {
-          label += l >= 0 ? "@" + lab.stack().name(conductors[l]) : "@via";
+        std::string label = geometry.netName(original_net);
+        if (supply[original_net]) {
+          label += layer_index >= 0
+                       ? "@" + lab.stack().name(conductors[layer_index])
+                       : "@via";
         }
-        const int k = f.addNet(label);
-        if (g.grounded(n)) {
-          f.setGrounded(k);
+        const int added_net = result.addNet(label);
+        if (geometry.grounded(original_net)) {
+          result.setGrounded(added_net);
         }
-        index[key] = k;
-        return k;
+        index[key] = added_net;
+        return added_net;
       };
       netOf(target, -2);
-      for (int b = 0; b < static_cast<int>(g.boxes().size()); b++) {
-        const int n = g.boxNet(b);
-        if (signals || n == target || supply[n] || g.grounded(n)) {
-          f.addBox(netOf(n, layer[b]), g.boxes()[b]);
+      for (int box_index = 0; std::cmp_less(box_index, geometry.boxes().size());
+           box_index++) {
+        const int box_net = geometry.boxNet(box_index);
+        if (signals || box_net == target || supply[box_net]
+            || geometry.grounded(box_net)) {
+          result.addBox(netOf(box_net, layer[box_index]),
+                        geometry.boxes()[box_index]);
         }
       }
-      if (g.window()) {
-        f.setWindow(*g.window());
+      if (geometry.window()) {
+        result.setWindow(*geometry.window());
       }
-      return f;
+      return result;
     };
     compareNet(lab, "e18", name + "/split", split(true), 0, model, true);
     compareNet(lab, "e18", name + "/power_split", split(false), 0, model, true);
@@ -2182,52 +2743,55 @@ void powerGrid(Lab& lab)
 // the total and of the ground.
 void lateralReach(Lab& lab)
 {
-  const Options& o = lab.options();
+  const Options& options = lab.options();
   const fsv::Stack& stack = lab.stack();
-  const fsv::Stack::ZExtent z = pex::layerExtent(stack, lab.layer());
-  auto usable = [&](const std::string& l) {
-    return !l.empty() && lab.conductor(l).bottom > 0 ? l : std::string();
+  const fsv::Stack::ZExtent z_extent = pex::layerExtent(stack, lab.layer());
+  auto usable = [&](const std::string& name) {
+    return !name.empty() && lab.conductor(name).bottom > 0 ? name
+                                                           : std::string();
   };
   const std::string lower = usable(lab.nearestBelow());
   const std::string upper = usable(lab.nearestAbove());
-  const double w = lab.wmin();
+  const double width = lab.minWidth();
   const std::vector<double> factors
-      = o.smoke ? std::vector<double>{1}
-                : std::vector<double>{0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8};
-  std::vector<Context> ctxs{{"", ""}};
+      = options.smoke ? std::vector<double>{1}
+                      : std::vector<double>{0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8};
+  std::vector<Context> ctxs{{.below = "", .above = ""}};
   if (!lower.empty()) {
-    ctxs.push_back({lower, ""});
+    ctxs.push_back({.below = lower, .above = ""});
   }
   if (!upper.empty()) {
-    ctxs.push_back({"", upper});
+    ctxs.push_back({.below = "", .above = upper});
   }
   if (!lower.empty() && !upper.empty()) {
-    ctxs.push_back({lower, upper});
+    ctxs.push_back({.below = lower, .above = upper});
   }
-  for (const Context& ctx : trim(ctxs, o.smoke)) {
-    double h = z.bottom;
+  for (const Context& ctx : trim(ctxs, options.smoke)) {
+    double plane_distance = z_extent.bottom;
     if (!ctx.below.empty()) {
-      h = z.bottom - pex::layerExtent(stack, lab.layer(ctx.below)).top;
+      plane_distance
+          = z_extent.bottom - pex::layerExtent(stack, lab.layer(ctx.below)).top;
     }
     if (!ctx.above.empty()) {
-      h = std::min(
-          h, pex::layerExtent(stack, lab.layer(ctx.above)).bottom - z.top);
+      plane_distance = std::min(
+          plane_distance,
+          pex::layerExtent(stack, lab.layer(ctx.above)).bottom - z_extent.top);
     }
-    auto solve = [&](const double s) {
+    auto solve = [&](const double spacing) {
       pex::LateralPattern pattern;
       pattern.layer = lab.layer();
-      pattern.width = w;
-      pattern.left = s;
-      pattern.right = s;
+      pattern.width = width;
+      pattern.left = spacing;
+      pattern.right = spacing;
       pattern.below = lab.layer(ctx.below);
       pattern.above = lab.layer(ctx.above);
-      pattern.extent = o.extent;
+      pattern.extent = options.extent;
       const pex::LateralPattern::Section sec = pattern.build(stack);
-      const fsv::CapRow row = lab.solve(sec.geometry, sec.wire, o.tol);
+      const fsv::CapRow row = lab.solve(sec.geometry, sec.wire, options.tol);
       double coupled = 0;
-      for (const pex::NetIndex k : {sec.left, sec.right}) {
-        if (k != pex::kNullNetIndex) {
-          coupled += row.coupling(k);
+      for (const pex::NetIndex neighbor : {sec.left, sec.right}) {
+        if (neighbor != pex::kNullNetIndex) {
+          coupled += row.coupling(neighbor);
         }
       }
       return std::tuple{row.total(), coupled, row.sigma[sec.wire]};
@@ -2235,21 +2799,112 @@ void lateralReach(Lab& lab)
     const double alone = std::get<0>(solve(-1));
     std::printf("# e19 %s: nearest plane %s µm, 10 smin = %s h\n",
                 ctx.name().c_str(),
-                fmt(h).c_str(),
-                fmt(10 * lab.smin() / h).c_str());
+                fmt(plane_distance).c_str(),
+                fmt(10 * lab.minSpacing() / plane_distance).c_str());
     std::vector<std::pair<std::string, double>> spacings;
-    for (const double f : factors) {
-      if (f * h >= lab.smin()) {
-        spacings.emplace_back(fmt(f) + "h", f * h);
+    for (const double factor : factors) {
+      if (factor * plane_distance >= lab.minSpacing()) {
+        spacings.emplace_back(fmt(factor) + "h", factor * plane_distance);
       }
     }
-    spacings.emplace_back("10smin", 10 * lab.smin());
-    for (const auto& [tag, s] : spacings) {
-      const auto [total, coupled, sigma] = solve(s);
-      const std::string name = ctx.name() + " s=" + tag + "=" + fmt(s / h)
-                               + "h=" + fmt(s / lab.smin()) + "smin";
+    spacings.emplace_back("10smin", 10 * lab.minSpacing());
+    for (const auto& [tag, spacing] : spacings) {
+      const auto [total, coupled, sigma] = solve(spacing);
+      const std::string name
+          = ctx.name() + " s=" + tag + "=" + fmt(spacing / plane_distance)
+            + "h=" + fmt(spacing / lab.minSpacing()) + "smin";
       lab.row("e19", name, "total", total, sigma, alone);
       lab.row("e19", name, "ground", total - coupled, sigma, alone);
+    }
+  }
+}
+
+// e20 end length: what a wire's two ends add over its per-length value, at
+// lengths from well under to well over the distance to the nearest plane,
+// in each context: alone, between neighbors at minimum spacing that run
+// past the ends, between neighbors that end where the wire does, and with
+// one neighbor running past. The builder measures the excess at one
+// length; this shows how far from settled it is there. The slope of the
+// two longest checks the 2D per-length value the excess is taken against.
+void endLength(Lab& lab)
+{
+  const Options& options = lab.options();
+  const fsv::Stack& stack = lab.stack();
+  const double width = lab.minWidth();
+  const double spacing = lab.minSpacing();
+  const std::vector<double> lengths
+      = options.smoke ? std::vector<double>{1, 4}
+                      : std::vector<double>{0.5, 1, 2, 3, 5, 10, 20, 40};
+  enum class Neighbors : std::uint8_t
+  {
+    kNone,
+    kPast,
+    kFlush,
+    kOneSide,
+  };
+  const std::vector<std::pair<Neighbors, std::string>> kinds{
+      {Neighbors::kNone, "alone"},
+      {Neighbors::kPast, "past"},
+      {Neighbors::kFlush, "flush"},
+      {Neighbors::kOneSide, "one side"},
+  };
+  for (const Context& ctx : trim(contexts(lab, true), options.smoke)) {
+    for (const auto& [kind, kind_name] : trim(kinds, options.smoke)) {
+      const bool left = kind != Neighbors::kNone;
+      const bool right = kind == Neighbors::kPast || kind == Neighbors::kFlush;
+      pex::LateralPattern section;
+      section.layer = lab.layer();
+      section.width = width;
+      section.left = left ? spacing : -1;
+      section.right = right ? spacing : -1;
+      section.below = lab.layer(ctx.below);
+      section.above = lab.layer(ctx.above);
+      section.extent = options.extent;
+      const pex::LateralPattern::Section sec = section.build(stack);
+      const double per_length
+          = lab.solve(sec.geometry, sec.wire, options.tol / 3).total();
+      std::vector<double> totals;
+      for (const double length : lengths) {
+        pex::EndPattern pattern;
+        pattern.layer = lab.layer();
+        pattern.width = width;
+        pattern.length = length;
+        pattern.below = lab.layer(ctx.below);
+        pattern.above = lab.layer(ctx.above);
+        pattern.extent = options.extent;
+        pattern.margin = options.extent;
+        const bool past
+            = kind == Neighbors::kPast || kind == Neighbors::kOneSide;
+        pattern.left_spacing = past ? spacing : -1;
+        pattern.right_spacing = kind == Neighbors::kPast ? spacing : -1;
+        pex::EndPattern::Wire wire = pattern.build(stack);
+        pex::PatternBuilder builder(stack, std::move(wire.geometry));
+        if (kind == Neighbors::kFlush) {
+          const double x = width / 2 + spacing;
+          builder.add(
+              lab.layer(), builder.net("left"), -x - width, 0, -x, length);
+          builder.add(
+              lab.layer(), builder.net("right"), x, 0, x + width, length);
+        }
+        const fsv::CapRow row
+            = lab.solve(builder.geometry(), wire.wire, options.tol);
+        totals.push_back(row.total());
+        lab.row("e20",
+                ctx.name() + " " + kind_name + " L=" + fmt(length),
+                "end_excess",
+                (row.total() - per_length * length) / 2,
+                row.sigma[wire.wire] / 2);
+      }
+      if (totals.size() >= 2) {
+        const size_t count = totals.size();
+        lab.row("e20",
+                ctx.name() + " " + kind_name,
+                "slope",
+                (totals[count - 1] - totals[count - 2])
+                    / (lengths[count - 1] - lengths[count - 2]),
+                0,
+                per_length);
+      }
     }
   }
 }
@@ -2259,9 +2914,9 @@ std::string viaBetween(const Lab& lab,
                        const std::string& lower,
                        const std::string& upper)
 {
-  for (const fsv::Stack::Via& v : lab.stack().vias()) {
-    if (v.lower == lab.layer(lower) && v.upper == lab.layer(upper)) {
-      return v.name;
+  for (const fsv::Stack::Via& via : lab.stack().vias()) {
+    if (via.lower == lab.layer(lower) && via.upper == lab.layer(upper)) {
+      return via.name;
     }
   }
   return "";
@@ -2274,79 +2929,102 @@ std::string viaBetween(const Lab& lab,
 // lengths: the total, the coupling to the neighbors and to the planes.
 void oneSided(Lab& lab)
 {
-  const Options& o = lab.options();
-  std::vector<std::string> layers = o.layers;
+  const Options& options = lab.options();
+  std::vector<std::string> layers = options.layers;
   if (layers.empty()) {
-    for (const std::string& l :
-         {lab.nearestBelow(), o.layer, lab.nearestAbove()}) {
-      if (!l.empty() && lab.conductor(l).bottom > 0) {
-        layers.push_back(l);
+    for (const std::string& layer :
+         {lab.nearestBelow(), options.layer, lab.nearestAbove()}) {
+      if (!layer.empty() && lab.conductor(layer).bottom > 0) {
+        layers.push_back(layer);
       }
     }
   }
   const pex::Model model = buildModel(lab, layers);
   const std::string far = lab.above().size() > 1 ? lab.above()[1] : "";
-  std::vector<Context> ctxs{{"", ""}, {"", far}};
+  std::vector<Context> ctxs{
+      {.below = "", .above = ""},
+      {.below = "", .above = far},
+  };
   if (!lab.nearestBelow().empty() && !lab.nearestAbove().empty()) {
-    ctxs.push_back({lab.nearestBelow(), lab.nearestAbove()});
+    ctxs.push_back({.below = lab.nearestBelow(), .above = lab.nearestAbove()});
   }
-  const double w = lab.wmin();
+  const double width = lab.minWidth();
   const double length = 4;
-  for (const Context& ctx : trim(ctxs, o.smoke)) {
-    const pex::LateralKey key{o.layer, ctx.below, ctx.above};
-    for (const double sf : trim(std::vector<double>{1, 2, 4}, o.smoke)) {
-      const double s = sf * lab.smin();
+  for (const Context& ctx : trim(ctxs, options.smoke)) {
+    const pex::LateralKey key{
+        .layer = options.layer,
+        .below = ctx.below,
+        .above = ctx.above,
+    };
+    for (const double spacing_factor :
+         trim(std::vector<double>{1, 2, 4}, options.smoke)) {
+      const double spacing = spacing_factor * lab.minSpacing();
       for (const bool both : {true, false}) {
-        pex::LateralPattern p;
-        p.layer = lab.layer();
-        p.width = w;
-        p.left = s;
-        p.right = both ? s : -1;
-        p.below = lab.layer(ctx.below);
-        p.above = lab.layer(ctx.above);
-        p.extent = o.extent;
-        const pex::LateralPattern::Section sec = p.build(lab.stack());
-        const fsv::CapRow r2 = lab.solve(sec.geometry, sec.wire, o.tol / 3);
-        auto c2 = [&](const pex::NetIndex k) {
-          return k == pex::kNullNetIndex ? 0.0 : r2.coupling(k);
+        pex::LateralPattern pattern;
+        pattern.layer = lab.layer();
+        pattern.width = width;
+        pattern.left = spacing;
+        pattern.right = both ? spacing : -1;
+        pattern.below = lab.layer(ctx.below);
+        pattern.above = lab.layer(ctx.above);
+        pattern.extent = options.extent;
+        const pex::LateralPattern::Section sec = pattern.build(lab.stack());
+        const fsv::CapRow section_row
+            = lab.solve(sec.geometry, sec.wire, options.tol / 3);
+        auto section_coupling = [&](const pex::NetIndex net) {
+          return net == pex::kNullNetIndex ? 0.0 : section_row.coupling(net);
         };
-        const double unit_lateral = c2(sec.left) + c2(sec.right);
-        const double unit_planes = c2(sec.below) + c2(sec.above);
-        Wire3D g = wire3D(lab, ctx, w, length, o.extent);
-        const pex::NetIndex nb = g.builder.net("neighbors");
-        const double x = (w / 2) + s;
-        const double nw = lab.wmin();
-        g.builder.add(
-            lab.layer(), nb, -x - nw, -o.extent, -x, length + o.extent);
+        const double unit_lateral
+            = section_coupling(sec.left) + section_coupling(sec.right);
+        const double unit_planes
+            = section_coupling(sec.below) + section_coupling(sec.above);
+        Wire3D layout = wire3D(lab, ctx, width, length, options.extent);
+        const pex::NetIndex neighbor_net = layout.builder.net("neighbors");
+        const double x = (width / 2) + spacing;
+        const double neighbor_width = lab.minWidth();
+        layout.builder.add(lab.layer(),
+                           neighbor_net,
+                           -x - neighbor_width,
+                           -options.extent,
+                           -x,
+                           length + options.extent);
         if (both) {
-          g.builder.add(
-              lab.layer(), nb, x, -o.extent, x + nw, length + o.extent);
+          layout.builder.add(lab.layer(),
+                             neighbor_net,
+                             x,
+                             -options.extent,
+                             x + neighbor_width,
+                             length + options.extent);
         }
-        const fsv::CapRow r3 = lab.solve(g.builder.geometry(), g.wire, o.tol);
-        auto c3 = [&](const pex::NetIndex k) {
-          return k == pex::kNullNetIndex ? 0.0 : r3.coupling(k);
+        const fsv::CapRow wire_row
+            = lab.solve(layout.builder.geometry(), layout.wire, options.tol);
+        auto wire_coupling = [&](const pex::NetIndex net) {
+          return net == pex::kNullNetIndex ? 0.0 : wire_row.coupling(net);
         };
-        const pex::EndCap e = model.end(key, w, s, both ? s : -1, -1);
-        const std::string name
-            = ctx.name() + " s=" + fmt(sf) + "smin " + (both ? "both" : "one");
+        const pex::EndCap end_cap
+            = model.end(key, width, spacing, both ? spacing : -1, -1);
+        const std::string name = ctx.name() + " s=" + fmt(spacing_factor)
+                                 + "smin " + (both ? "both" : "one");
         lab.row("e16",
                 name,
                 "end_total",
-                (r3.total() - (r2.total() * length)) / 2,
-                r3.sigma[g.wire] / 2,
-                e.total);
+                (wire_row.total() - (section_row.total() * length)) / 2,
+                wire_row.sigma[layout.wire] / 2,
+                end_cap.total);
         lab.row("e16",
                 name,
                 "end_lateral",
-                (c3(nb) - (unit_lateral * length)) / 2,
-                r3.sigma[g.wire] / 2,
-                e.left + e.right);
+                (wire_coupling(neighbor_net) - (unit_lateral * length)) / 2,
+                wire_row.sigma[layout.wire] / 2,
+                end_cap.left + end_cap.right);
         lab.row("e16",
                 name,
                 "end_planes",
-                (c3(g.below) + c3(g.above) - (unit_planes * length)) / 2,
-                r3.sigma[g.wire] / 2,
-                e.below + e.above);
+                (wire_coupling(layout.below) + wire_coupling(layout.above)
+                 - (unit_planes * length))
+                    / 2,
+                wire_row.sigma[layout.wire] / 2,
+                end_cap.below + end_cap.above);
       }
     }
   }
@@ -2367,27 +3045,29 @@ void oneSided(Lab& lab)
 // layer and those next to it).
 void junctions(Lab& lab)
 {
-  const Options& o = lab.options();
-  const std::string m = o.layer;
+  const Options& options = lab.options();
+  const std::string wire_layer = options.layer;
   const std::string lower = lab.nearestBelow();
   const std::string upper = lab.nearestAbove();
-  std::vector<std::string> layers = o.layers;
+  std::vector<std::string> layers = options.layers;
   if (layers.empty()) {
-    for (const std::string& l : {lower, m, upper}) {
-      if (!l.empty() && lab.conductor(l).bottom > 0) {
-        layers.push_back(l);
+    for (const std::string& layer : {lower, wire_layer, upper}) {
+      if (!layer.empty() && lab.conductor(layer).bottom > 0) {
+        layers.push_back(layer);
       }
     }
   }
   const pex::Model model = buildModel(lab, layers);
   const std::string far = lab.above().size() > 1 ? lab.above()[1] : "";
-  const std::string cut_up = upper.empty() ? "" : viaBetween(lab, m, upper);
-  const std::string cut_down = lower.empty() ? "" : viaBetween(lab, lower, m);
-  const double w = lab.wmin();
-  const double s = lab.smin();
+  const std::string cut_up
+      = upper.empty() ? "" : viaBetween(lab, wire_layer, upper);
+  const std::string cut_down
+      = lower.empty() ? "" : viaBetween(lab, lower, wire_layer);
+  const double width = lab.minWidth();
+  const double spacing = lab.minSpacing();
   const double length = 2;
   auto side = [&](const std::string& other) {
-    return std::min(w, lab.conductor(other).min_width);
+    return std::min(width, lab.conductor(other).min_width);
   };
   struct Case
   {
@@ -2397,108 +3077,165 @@ void junctions(Lab& lab)
     bool below = false;     // the net reaches -y, where dense has a neighbor
   };
   std::vector<Case> cases;
-  auto straight = [&](pex::PatternBuilder& b, const pex::NetIndex n) {
-    b.add(lab.layer(m), n, 0, 0, length, w);
+  auto straight = [&](pex::PatternBuilder& builder, const pex::NetIndex net) {
+    builder.add(lab.layer(wire_layer), net, 0, 0, length, width);
   };
-  cases.push_back({"straight", straight, true});
-  cases.push_back({"bend", [&](pex::PatternBuilder& b, const pex::NetIndex n) {
-                     straight(b, n);
-                     b.add(lab.layer(m), n, length - w, 0, length, length);
-                   }});
-  cases.push_back(
-      {"bend_flush", [&](pex::PatternBuilder& b, const pex::NetIndex n) {
-         straight(b, n);
-         b.add(lab.layer(m), n, length - w, w, length, length);
-       }});
-  cases.push_back(
-      {"tee", [&](pex::PatternBuilder& b, const pex::NetIndex n) {
-         straight(b, n);
-         b.add(lab.layer(m), n, (length - w) / 2, 0, (length + w) / 2, length);
-       }});
-  cases.push_back({"cross",
-                   [&](pex::PatternBuilder& b, const pex::NetIndex n) {
-                     straight(b, n);
-                     b.add(lab.layer(m),
-                           n,
-                           (length - w) / 2,
-                           (w - length) / 2,
-                           (length + w) / 2,
-                           (w + length) / 2);
-                   },
-                   false,
-                   true});
+  cases.push_back({.name = "straight", .add = straight, .straight = true});
+  cases.push_back({
+      .name = "bend",
+      .add =
+          [&](pex::PatternBuilder& builder, const pex::NetIndex net) {
+            straight(builder, net);
+            builder.add(
+                lab.layer(wire_layer), net, length - width, 0, length, length);
+          },
+  });
+  cases.push_back({
+      .name = "bend_flush",
+      .add =
+          [&](pex::PatternBuilder& builder, const pex::NetIndex net) {
+            straight(builder, net);
+            builder.add(lab.layer(wire_layer),
+                        net,
+                        length - width,
+                        width,
+                        length,
+                        length);
+          },
+  });
+  cases.push_back({
+      .name = "tee",
+      .add =
+          [&](pex::PatternBuilder& builder, const pex::NetIndex net) {
+            straight(builder, net);
+            builder.add(lab.layer(wire_layer),
+                        net,
+                        (length - width) / 2,
+                        0,
+                        (length + width) / 2,
+                        length);
+          },
+  });
+  cases.push_back({
+      .name = "cross",
+      .add =
+          [&](pex::PatternBuilder& builder, const pex::NetIndex net) {
+            straight(builder, net);
+            builder.add(lab.layer(wire_layer),
+                        net,
+                        (length - width) / 2,
+                        (width - length) / 2,
+                        (length + width) / 2,
+                        (width + length) / 2);
+          },
+      .straight = false,
+      .below = true,
+  });
   if (!cut_up.empty()) {
-    cases.push_back(
-        {"via_up", [&](pex::PatternBuilder& b, const pex::NetIndex n) {
-           straight(b, n);
-           const double c = side(upper);
-           const double wu = lab.conductor(upper).min_width;
-           const double y = (w - c) / 2;
-           b.add(lab.layer(cut_up), n, length - c, y, length, y + c);
-           b.add(lab.layer(upper),
-                 n,
-                 length - (c + wu) / 2,
-                 -length / 2,
-                 length - (c - wu) / 2,
-                 length / 2);
-         }});
+    cases.push_back({
+        .name = "via_up",
+        .add =
+            [&](pex::PatternBuilder& builder, const pex::NetIndex net) {
+              straight(builder, net);
+              const double cut_side = side(upper);
+              const double upper_width = lab.conductor(upper).min_width;
+              const double y = (width - cut_side) / 2;
+              builder.add(lab.layer(cut_up),
+                          net,
+                          length - cut_side,
+                          y,
+                          length,
+                          y + cut_side);
+              builder.add(lab.layer(upper),
+                          net,
+                          length - (cut_side + upper_width) / 2,
+                          -length / 2,
+                          length - (cut_side - upper_width) / 2,
+                          length / 2);
+            },
+    });
   }
   if (!cut_down.empty()) {
-    cases.push_back(
-        {"via_down", [&](pex::PatternBuilder& b, const pex::NetIndex n) {
-           straight(b, n);
-           const double c = side(lower);
-           const double wl = lab.conductor(lower).min_width;
-           const double y = (w - c) / 2;
-           b.add(lab.layer(cut_down), n, length - c, y, length, y + c);
-           b.add(lab.layer(lower),
-                 n,
-                 length - (c + wl) / 2,
-                 -length / 2,
-                 length - (c - wl) / 2,
-                 length / 2);
-         }});
+    cases.push_back({
+        .name = "via_down",
+        .add =
+            [&](pex::PatternBuilder& builder, const pex::NetIndex net) {
+              straight(builder, net);
+              const double cut_side = side(lower);
+              const double lower_width = lab.conductor(lower).min_width;
+              const double y = (width - cut_side) / 2;
+              builder.add(lab.layer(cut_down),
+                          net,
+                          length - cut_side,
+                          y,
+                          length,
+                          y + cut_side);
+              builder.add(lab.layer(lower),
+                          net,
+                          length - (cut_side + lower_width) / 2,
+                          -length / 2,
+                          length - (cut_side - lower_width) / 2,
+                          length / 2);
+            },
+    });
   }
   if (!cut_up.empty() && !cut_down.empty()) {
-    cases.push_back(
-        {"pad", [&](pex::PatternBuilder& b, const pex::NetIndex n) {
-           // From the layer below along x through a pad on the layer to the
-           // layer above along y.
-           const double c = std::max(side(lower), side(upper));
-           const double wl = lab.conductor(lower).min_width;
-           const double wu = lab.conductor(upper).min_width;
-           const double x = length;
-           const double y = (w - c) / 2;
-           b.add(lab.layer(lower), n, 0, (w - wl) / 2, x + c, (w + wl) / 2);
-           b.add(lab.layer(cut_down), n, x, y, x + c, y + c);
-           b.add(
-               lab.layer(m), n, x - 0.06, y - 0.03, x + c + 0.06, y + c + 0.03);
-           b.add(lab.layer(cut_up), n, x, y, x + c, y + c);
-           b.add(lab.layer(upper),
-                 n,
-                 x + (c - wu) / 2,
-                 -length / 2,
-                 x + (c + wu) / 2,
-                 length / 2);
-         }});
+    cases.push_back({
+        .name = "pad",
+        .add =
+            [&](pex::PatternBuilder& builder, const pex::NetIndex net) {
+              // From the layer below along x through a pad on the layer to the
+              // layer above along y.
+              const double cut_side = std::max(side(lower), side(upper));
+              const double lower_width = lab.conductor(lower).min_width;
+              const double upper_width = lab.conductor(upper).min_width;
+              const double x = length;
+              const double y = (width - cut_side) / 2;
+              builder.add(lab.layer(lower),
+                          net,
+                          0,
+                          (width - lower_width) / 2,
+                          x + cut_side,
+                          (width + lower_width) / 2);
+              builder.add(
+                  lab.layer(cut_down), net, x, y, x + cut_side, y + cut_side);
+              builder.add(lab.layer(wire_layer),
+                          net,
+                          x - 0.06,
+                          y - 0.03,
+                          x + cut_side + 0.06,
+                          y + cut_side + 0.03);
+              builder.add(
+                  lab.layer(cut_up), net, x, y, x + cut_side, y + cut_side);
+              builder.add(lab.layer(upper),
+                          net,
+                          x + (cut_side - upper_width) / 2,
+                          -length / 2,
+                          x + (cut_side + upper_width) / 2,
+                          length / 2);
+            },
+    });
   }
   // A wire of another net crossing the middle, from below and from above.
   for (const std::string& other : {lower, upper}) {
     if (other.empty()) {
       continue;
     }
-    cases.push_back({"crossed_" + other,
-                     [&, other](pex::PatternBuilder& b, const pex::NetIndex n) {
-                       straight(b, n);
-                       const double wc = lab.conductor(other).min_width;
-                       b.add(lab.layer(other),
-                             b.net("crossing"),
-                             (length - wc) / 2,
-                             -length,
-                             (length + wc) / 2,
-                             length);
-                     },
-                     true});
+    cases.push_back({
+        .name = "crossed_" + other,
+        .add =
+            [&, other](pex::PatternBuilder& builder, const pex::NetIndex net) {
+              straight(builder, net);
+              const double crossing_width = lab.conductor(other).min_width;
+              builder.add(lab.layer(other),
+                          builder.net("crossing"),
+                          (length - crossing_width) / 2,
+                          -length,
+                          (length + crossing_width) / 2,
+                          length);
+            },
+        .straight = true,
+    });
     // The crossing at the wire's end, of another net and of the wire's own
     // net, and the wire's own net crossing its middle.
     for (const bool own : {false, true}) {
@@ -2506,75 +3243,102 @@ void junctions(Lab& lab)
         if (!own && !at_end) {
           continue;  // crossed_ above
         }
-        cases.push_back({std::string(own ? "own" : "other")
-                             + (at_end ? "_end_" : "_mid_") + other,
-                         [&, other, own, at_end](pex::PatternBuilder& b,
-                                                 const pex::NetIndex n) {
-                           straight(b, n);
-                           const double wc = lab.conductor(other).min_width;
-                           const double x
-                               = at_end ? length - (wc / 2) : length / 2;
-                           b.add(lab.layer(other),
-                                 own ? n : b.net("crossing"),
-                                 x - (wc / 2),
-                                 -length,
-                                 x + (wc / 2),
-                                 length);
-                         },
-                         false});
+        cases.push_back({
+            .name = std::string(own ? "own" : "other")
+                    + (at_end ? "_end_" : "_mid_") + other,
+            .add =
+                [&, other, own, at_end](pex::PatternBuilder& builder,
+                                        const pex::NetIndex net) {
+                  straight(builder, net);
+                  const double crossing_width = lab.conductor(other).min_width;
+                  const double x
+                      = at_end ? length - (crossing_width / 2) : length / 2;
+                  builder.add(lab.layer(other),
+                              own ? net : builder.net("crossing"),
+                              x - (crossing_width / 2),
+                              -length,
+                              x + (crossing_width / 2),
+                              length);
+                },
+            .straight = false,
+        });
       }
     }
     // The own-net crossing's other wire as the target, the wire as
     // another net: the crossing then ends short of the target's fringe.
-    cases.push_back({"flip_mid_" + other,
-                     [&, other](pex::PatternBuilder& b, const pex::NetIndex n) {
-                       b.add(lab.layer(m), b.net("crossing"), 0, 0, length, w);
-                       const double wc = lab.conductor(other).min_width;
-                       const double x = length / 2;
-                       b.add(lab.layer(other),
-                             n,
-                             x - (wc / 2),
-                             -length,
-                             x + (wc / 2),
-                             length);
-                     },
-                     false});
+    cases.push_back({
+        .name = "flip_mid_" + other,
+        .add =
+            [&, other](pex::PatternBuilder& builder, const pex::NetIndex net) {
+              builder.add(lab.layer(wire_layer),
+                          builder.net("crossing"),
+                          0,
+                          0,
+                          length,
+                          width);
+              const double crossing_width = lab.conductor(other).min_width;
+              const double x = length / 2;
+              builder.add(lab.layer(other),
+                          net,
+                          x - (crossing_width / 2),
+                          -length,
+                          x + (crossing_width / 2),
+                          length);
+            },
+        .straight = false,
+    });
     // Three crossings of one net at four of their widths' pitch.
-    cases.push_back({"crossed3_" + other,
-                     [&, other](pex::PatternBuilder& b, const pex::NetIndex n) {
-                       straight(b, n);
-                       const double wc = lab.conductor(other).min_width;
-                       for (const int k : {-1, 0, 1}) {
-                         const double x = (length / 2) + (k * 4 * wc);
-                         b.add(lab.layer(other),
-                               b.net("crossing"),
-                               x - (wc / 2),
-                               -length,
-                               x + (wc / 2),
-                               length);
-                       }
-                     },
-                     true});
+    cases.push_back({
+        .name = "crossed3_" + other,
+        .add =
+            [&, other](pex::PatternBuilder& builder, const pex::NetIndex net) {
+              straight(builder, net);
+              const double crossing_width = lab.conductor(other).min_width;
+              for (const int step : {-1, 0, 1}) {
+                const double x = (length / 2) + (step * 4 * crossing_width);
+                builder.add(lab.layer(other),
+                            builder.net("crossing"),
+                            x - (crossing_width / 2),
+                            -length,
+                            x + (crossing_width / 2),
+                            length);
+              }
+            },
+        .straight = true,
+    });
   }
   // Short boxes at twice the minimum width, as a landing pad is.
-  for (const double l : {1.0, 2.0, 4.0, 8.0}) {
-    cases.push_back({"short_" + fmt(l) + "w",
-                     [&, l](pex::PatternBuilder& b, const pex::NetIndex n) {
-                       b.add(lab.layer(m), n, 0, 0, l * w, 2 * w);
-                     }});
+  for (const double length_factor : {1.0, 2.0, 4.0, 8.0}) {
+    cases.push_back({
+        .name = "short_" + fmt(length_factor) + "w",
+        .add =
+            [&, length_factor](pex::PatternBuilder& builder,
+                               const pex::NetIndex net) {
+              builder.add(lab.layer(wire_layer),
+                          net,
+                          0,
+                          0,
+                          length_factor * width,
+                          2 * width);
+            },
+    });
   }
-  for (const double f : {1.0, 2.0, 4.0}) {
-    cases.push_back({"facing_" + fmt(f) + "s",
-                     [&, f](pex::PatternBuilder& b, const pex::NetIndex n) {
-                       straight(b, n);
-                       b.add(lab.layer(m),
-                             b.net("facing"),
-                             length + f * s,
-                             0,
-                             2 * length + f * s,
-                             w);
-                     },
-                     true});
+  for (const double gap_factor : {1.0, 2.0, 4.0}) {
+    cases.push_back({
+        .name = "facing_" + fmt(gap_factor) + "s",
+        .add =
+            [&, gap_factor](pex::PatternBuilder& builder,
+                            const pex::NetIndex net) {
+              straight(builder, net);
+              builder.add(lab.layer(wire_layer),
+                          builder.net("facing"),
+                          length + gap_factor * spacing,
+                          0,
+                          2 * length + gap_factor * spacing,
+                          width);
+            },
+        .straight = true,
+    });
   }
   // A crossing of another net over the middle reaching past the wire's
   // sides by different amounts: ending at the -y edge (the dense context's
@@ -2585,65 +3349,75 @@ void junctions(Lab& lab)
       continue;
     }
     const double run = 10;
-    for (const auto& [tag, lo, hi] : {std::tuple{"reach_lo_", 0.0, run},
-                                      std::tuple{"reach_hi_", run, 0.0},
-                                      std::tuple{"reach_both_", run, run}}) {
-      cases.push_back(
-          {tag + other,
-           [&, other, lo, hi](pex::PatternBuilder& b, const pex::NetIndex n) {
-             straight(b, n);
-             const double wc = lab.conductor(other).min_width;
-             b.add(lab.layer(other),
-                   b.net("crossing"),
-                   (length - wc) / 2,
-                   -lo,
-                   (length + wc) / 2,
-                   w + hi);
-           },
-           true});
+    for (const auto& [tag, reach_lo, reach_hi] : {
+             std::tuple{"reach_lo_", 0.0, run},
+             std::tuple{"reach_hi_", run, 0.0},
+             std::tuple{"reach_both_", run, run},
+         }) {
+      cases.push_back({
+          .name = tag + other,
+          .add =
+              [&, other, reach_lo, reach_hi](pex::PatternBuilder& builder,
+                                             const pex::NetIndex net) {
+                straight(builder, net);
+                const double crossing_width = lab.conductor(other).min_width;
+                builder.add(lab.layer(other),
+                            builder.net("crossing"),
+                            (length - crossing_width) / 2,
+                            -reach_lo,
+                            (length + crossing_width) / 2,
+                            width + reach_hi);
+              },
+          .straight = true,
+      });
     }
   }
   for (const std::string context : {"open", "dense", "tight"}) {
-    for (const Case& c : trim(cases, o.smoke)) {
-      if ((context == "tight" && !c.straight)
-          || (context != "open" && c.below)) {
+    for (const Case& junction_case : trim(cases, options.smoke)) {
+      if ((context == "tight" && !junction_case.straight)
+          || (context != "open" && junction_case.below)) {
         continue;
       }
-      pex::PatternBuilder b(lab.stack());
-      const pex::NetIndex n = b.net("wire");
-      c.add(b, n);
+      pex::PatternBuilder builder(lab.stack());
+      const pex::NetIndex wire = builder.net("wire");
+      junction_case.add(builder, wire);
       if (context == "tight") {
-        b.add(lab.layer(m),
-              b.net("neighbor_up"),
-              -2,
-              w + s,
-              (2 * length) + 2,
-              (2 * w) + s);
+        builder.add(lab.layer(wire_layer),
+                    builder.net("neighbor_up"),
+                    -2,
+                    width + spacing,
+                    (2 * length) + 2,
+                    (2 * width) + spacing);
       }
       if (context != "open") {
-        b.add(lab.layer(m), b.net("neighbor"), -2, -s - w, 2 * length + 2, -s);
+        builder.add(lab.layer(wire_layer),
+                    builder.net("neighbor"),
+                    -2,
+                    -spacing - width,
+                    2 * length + 2,
+                    -spacing);
         if (!far.empty()) {
-          b.add(lab.layer(far),
-                b.net("plane"),
-                -2 - length,
-                -2 - length,
-                2 * length + 4,
-                length + 2);
+          builder.add(lab.layer(far),
+                      builder.net("plane"),
+                      -2 - length,
+                      -2 - length,
+                      2 * length + 4,
+                      length + 2);
         }
       }
-      const fsv::CapRow row = lab.solve(b.geometry(), n, o.tol);
-      const pex::NetEstimate est
-          = pex::estimate(b.geometry(), lab.stack(), model, n, o.reference);
-      const std::string name = c.name + " " + context;
-      lab.row("e15", name, "total", row.total(), row.sigma[n], est.total());
-      for (pex::NetIndex k = 0; k < b.geometry().netCount(); k++) {
-        if (k != n) {
-          const auto it = est.couplings.find(k);
+      const fsv::CapRow row = lab.solve(builder.geometry(), wire, options.tol);
+      const pex::NetEstimate est = pex::estimate(
+          builder.geometry(), lab.stack(), model, wire, options.reference);
+      const std::string name = junction_case.name + " " + context;
+      lab.row("e15", name, "total", row.total(), row.sigma[wire], est.total());
+      for (pex::NetIndex net = 0; net < builder.geometry().netCount(); net++) {
+        if (net != wire) {
+          const auto it = est.couplings.find(net);
           lab.row("e15",
                   name,
-                  "c:" + b.geometry().netName(k),
-                  row.coupling(k),
-                  row.sigma[k],
+                  "c:" + builder.geometry().netName(net),
+                  row.coupling(net),
+                  row.sigma[net],
                   it == est.couplings.end() ? 0 : it->second);
         }
       }
@@ -2664,10 +3438,10 @@ void junctions(Lab& lab)
           est.ground_sources[0],
           est.ground_sources[1],
           est.ground_sources[2]);
-      for (const auto& [k, src] : est.sources) {
-        std::printf("#     net %d by source:", static_cast<int>(k));
-        for (const double v : src) {
-          std::printf(" %.4f", v);
+      for (const auto& [net, src] : est.sources) {
+        std::printf("#     net %d by source:", static_cast<int>(net));
+        for (const double value : src) {
+          std::printf(" %.4f", value);
         }
         std::printf("\n");
       }
@@ -2686,32 +3460,33 @@ void junctions(Lab& lab)
 // the model is for --layers.
 void denseContext(Lab& lab)
 {
-  const Options& o = lab.options();
-  const std::string m = o.layer;
+  const Options& options = lab.options();
+  const std::string wire_layer = options.layer;
   const std::string below = lab.nearestBelow();
-  const std::string up1 = lab.nearestAbove();
-  const std::string up2 = lab.above().size() > 1 ? lab.above()[1] : "";
-  if (below.empty() || up1.empty() || up2.empty()) {
-    std::printf("# e17 needs a layer below and two above %s\n", m.c_str());
+  const std::string above = lab.nearestAbove();
+  const std::string two_above = lab.above().size() > 1 ? lab.above()[1] : "";
+  if (below.empty() || above.empty() || two_above.empty()) {
+    std::printf("# e17 needs a layer below and two above %s\n",
+                wire_layer.c_str());
     return;
   }
-  std::vector<std::string> layers = o.layers;
+  std::vector<std::string> layers = options.layers;
   if (layers.empty()) {
-    layers = {below, m, up1, up2};
+    layers = {below, wire_layer, above, two_above};
   }
   const pex::Model model = buildModel(lab, layers);
-  const double w = lab.wmin();
-  const double s = lab.smin();
+  const double width = lab.minWidth();
+  const double spacing = lab.minSpacing();
   const double length = 10;
   const double margin = 3;
-  const double rail_w = 3.5 * lab.conductor(below).min_width;
+  const double rail_width = 3.5 * lab.conductor(below).min_width;
   const double rail_pitch = 20 * lab.conductor(below).min_width;
-  const double strap_w = 5 * lab.conductor(up2).min_width;
-  const double strap_y = w + (25 * w);
-  const double cross_w = lab.conductor(up1).min_width;
-  const double cross_pitch = cross_w / 0.4;
-  const double y0 = -margin - s - w;
-  const double y1 = strap_y + strap_w + margin;
+  const double strap_width = 5 * lab.conductor(two_above).min_width;
+  const double strap_y = width + (25 * width);
+  const double cross_width = lab.conductor(above).min_width;
+  const double cross_pitch = cross_width / 0.4;
+  const double y_lo = -margin - spacing - width;
+  const double y_hi = strap_y + strap_width + margin;
   struct Parts
   {
     bool rails;
@@ -2723,88 +3498,172 @@ void denseContext(Lab& lab)
     double coverage = 0;
   };
   std::vector<std::pair<std::string, Parts>> cases{
-      {"rails", {true, false, false, false}},
-      {"strap", {false, true, false, false}},
-      {"crossings", {false, false, true, false}},
-      {"rails+strap", {true, true, false, false}},
-      {"rails+crossings", {true, false, true, false}},
-      {"strap+crossings", {false, true, true, false}},
-      {"rails+strap+crossings", {true, true, true, false}},
-      {"rails+strap neighbors", {true, true, false, true}},
-      {"all neighbors", {true, true, true, true}},
+      {
+          "rails",
+          {
+              .rails = true,
+              .strap = false,
+              .crossings = false,
+              .neighbors = false,
+          },
+      },
+      {
+          "strap",
+          {
+              .rails = false,
+              .strap = true,
+              .crossings = false,
+              .neighbors = false,
+          },
+      },
+      {
+          "crossings",
+          {
+              .rails = false,
+              .strap = false,
+              .crossings = true,
+              .neighbors = false,
+          },
+      },
+      {
+          "rails+strap",
+          {
+              .rails = true,
+              .strap = true,
+              .crossings = false,
+              .neighbors = false,
+          },
+      },
+      {
+          "rails+crossings",
+          {
+              .rails = true,
+              .strap = false,
+              .crossings = true,
+              .neighbors = false,
+          },
+      },
+      {
+          "strap+crossings",
+          {
+              .rails = false,
+              .strap = true,
+              .crossings = true,
+              .neighbors = false,
+          },
+      },
+      {
+          "rails+strap+crossings",
+          {.rails = true, .strap = true, .crossings = true, .neighbors = false},
+      },
+      {
+          "rails+strap neighbors",
+          {.rails = true, .strap = true, .crossings = false, .neighbors = true},
+      },
+      {
+          "all neighbors",
+          {.rails = true, .strap = true, .crossings = true, .neighbors = true},
+      },
   };
   // The strap with a plane below and with rails at other coverages: the
   // parallel-wire tables blend the plane's effect in by the cover's share.
-  for (const double f : {1.0, 0.75, 0.5, 0.25, 0.1}) {
-    cases.push_back(
-        {"rails@" + fmt(f) + "+strap", {true, true, false, false, f}});
+  for (const double coverage : {1.0, 0.75, 0.5, 0.25, 0.1}) {
+    cases.push_back({"rails@" + fmt(coverage) + "+strap",
+                     {
+                         .rails = true,
+                         .strap = true,
+                         .crossings = false,
+                         .neighbors = false,
+                         .coverage = coverage,
+                     }});
   }
-  for (const auto& [name, parts] : trim(cases, o.smoke)) {
-    pex::PatternBuilder b(lab.stack());
-    const pex::NetIndex n = b.net("wire");
-    b.add(lab.layer(m), n, 0, 0, length, w);
+  for (const auto& [name, parts] : trim(cases, options.smoke)) {
+    pex::PatternBuilder builder(lab.stack());
+    const pex::NetIndex wire = builder.net("wire");
+    builder.add(lab.layer(wire_layer), wire, 0, 0, length, width);
     if (parts.rails && parts.coverage >= 1) {
-      b.add(
-          lab.layer(below), b.net("rail_a"), -margin, y0, length + margin, y1);
+      builder.add(lab.layer(below),
+                  builder.net("rail_a"),
+                  -margin,
+                  y_lo,
+                  length + margin,
+                  y_hi);
     } else if (parts.rails) {
       const double pitch
-          = parts.coverage > 0 ? rail_w / parts.coverage : rail_pitch;
-      const pex::NetIndex nets[2] = {b.net("rail_a"), b.net("rail_b")};
-      int k = 0;
-      for (double x = -margin + (pitch / 2); x < length + margin;
-           x += pitch, k++) {
-        b.add(lab.layer(below), nets[k % 2], x, y0, x + rail_w, y1);
+          = parts.coverage > 0 ? rail_width / parts.coverage : rail_pitch;
+      const pex::NetIndex nets[2]
+          = {builder.net("rail_a"), builder.net("rail_b")};
+      for (int k = 0;; k++) {
+        const double x = -margin + (pitch / 2) + k * pitch;
+        if (x >= length + margin) {
+          break;
+        }
+        builder.add(
+            lab.layer(below), nets[k % 2], x, y_lo, x + rail_width, y_hi);
       }
     }
     if (parts.strap) {
-      b.add(lab.layer(up2),
-            b.net("strap"),
-            -margin,
-            strap_y,
-            length + margin,
-            strap_y + strap_w);
+      builder.add(lab.layer(two_above),
+                  builder.net("strap"),
+                  -margin,
+                  strap_y,
+                  length + margin,
+                  strap_y + strap_width);
     }
     if (parts.crossings) {
-      const pex::NetIndex nets[2] = {b.net("cross_a"), b.net("cross_b")};
-      int k = 0;
-      for (double x = -margin + (cross_pitch / 2); x < length + margin;
-           x += cross_pitch, k++) {
-        b.add(lab.layer(up1), nets[k % 2], x, y0, x + cross_w, y1);
+      const pex::NetIndex nets[2]
+          = {builder.net("cross_a"), builder.net("cross_b")};
+      for (int k = 0;; k++) {
+        const double x = -margin + (cross_pitch / 2) + k * cross_pitch;
+        if (x >= length + margin) {
+          break;
+        }
+        builder.add(
+            lab.layer(above), nets[k % 2], x, y_lo, x + cross_width, y_hi);
       }
     }
     if (parts.neighbors) {
-      b.add(lab.layer(m), b.net("left"), -margin, -s - w, length + margin, -s);
-      b.add(lab.layer(m),
-            b.net("right"),
-            -margin,
-            w + s,
-            length + margin,
-            w + s + w);
+      builder.add(lab.layer(wire_layer),
+                  builder.net("left"),
+                  -margin,
+                  -spacing - width,
+                  length + margin,
+                  -spacing);
+      builder.add(lab.layer(wire_layer),
+                  builder.net("right"),
+                  -margin,
+                  width + spacing,
+                  length + margin,
+                  width + spacing + width);
     }
-    const fsv::CapRow row = lab.solve(b.geometry(), n, o.tol);
-    const pex::NetEstimate est
-        = pex::estimate(b.geometry(), lab.stack(), model, n, o.reference);
+    const fsv::CapRow row = lab.solve(builder.geometry(), wire, options.tol);
+    const pex::NetEstimate est = pex::estimate(
+        builder.geometry(), lab.stack(), model, wire, options.reference);
     double coupled = 0;
-    for (pex::NetIndex k = 0; k < b.geometry().netCount(); k++) {
-      if (k != n) {
-        coupled += row.coupling(k);
+    for (pex::NetIndex net = 0; net < builder.geometry().netCount(); net++) {
+      if (net != wire) {
+        coupled += row.coupling(net);
       }
     }
-    lab.row("e17", name, "total", row.total(), row.sigma[n], est.total());
-    lab.row(
-        "e17", name, "ground", row.total() - coupled, row.sigma[n], est.ground);
-    for (pex::NetIndex k = 0; k < b.geometry().netCount(); k++) {
-      if (k == n) {
+    lab.row("e17", name, "total", row.total(), row.sigma[wire], est.total());
+    lab.row("e17",
+            name,
+            "ground",
+            row.total() - coupled,
+            row.sigma[wire],
+            est.ground);
+    for (pex::NetIndex net = 0; net < builder.geometry().netCount(); net++) {
+      if (net == wire) {
         continue;
       }
-      const auto it = est.couplings.find(k);
+      const auto it = est.couplings.find(net);
       lab.row("e17",
               name,
-              "c:" + b.geometry().netName(k),
-              row.coupling(k),
-              row.sigma[k],
+              "c:" + builder.geometry().netName(net),
+              row.coupling(net),
+              row.sigma[net],
               it == est.couplings.end() ? 0 : it->second);
-      printSourcesOf(est, k);
+      printSourcesOf(est, net);
     }
     std::printf("#   %s: ground piece %s parallel %s end %s\n",
                 name.c_str(),
@@ -2822,8 +3681,8 @@ void denseContext(Lab& lab)
 // is the wire's value without it.
 void diagonal(Lab& lab)
 {
-  const Options& o = lab.options();
-  const double w = lab.wmin();
+  const Options& options = lab.options();
+  const double width = lab.minWidth();
   std::vector<std::string> others;
   if (!lab.below().empty()) {
     others.push_back(lab.below()[0]);
@@ -2834,52 +3693,58 @@ void diagonal(Lab& lab)
   if (lab.below().size() > 1) {
     others.push_back(lab.below()[1]);
   }
-  for (const std::string& other : trim(others, o.smoke)) {
-    const double omin = lab.conductor(other).min_width;
+  for (const std::string& other : trim(others, options.smoke)) {
+    const double other_min_width = lab.conductor(other).min_width;
     // Alone, with neighbors on both sides, and with the far side open.
-    for (const int variant : trim(std::vector<int>{0, 1, 2}, o.smoke)) {
+    for (const int variant : trim(std::vector<int>{0, 1, 2}, options.smoke)) {
       const bool neighbors = variant > 0;
       pex::DiagonalPattern pattern;
       pattern.layer = lab.layer();
       pattern.other = lab.layer(other);
-      pattern.width = w;
-      pattern.spacing = neighbors ? lab.smin() : -1;
-      pattern.far_spacing = variant == 1 ? lab.smin() : -1;
+      pattern.width = width;
+      pattern.spacing = neighbors ? lab.minSpacing() : -1;
+      pattern.far_spacing = variant == 1 ? lab.minSpacing() : -1;
       // The wire without the diagonal one.
       const pex::DiagonalPattern::Section base = pattern.build(lab.stack());
       const fsv::CapRow base_row
-          = lab.solve(base.geometry, base.wire, o.tol / 3);
-      for (const double wf : trim(std::vector<double>{1, 3, 10}, o.smoke)) {
-        pattern.other_width = wf * omin;
+          = lab.solve(base.geometry, base.wire, options.tol / 3);
+      for (const double width_factor :
+           trim(std::vector<double>{1, 3, 10}, options.smoke)) {
+        pattern.other_width = width_factor * other_min_width;
         for (const double gap :
-             trim(std::vector<double>{-w / 2, 0, 0.1, 0.2, 0.5, 1, 2, 4},
-                  o.smoke,
+             trim(std::vector<double>{-width / 2, 0, 0.1, 0.2, 0.5, 1, 2, 4},
+                  options.smoke,
                   2)) {
           pattern.gap = gap;
-          const pex::DiagonalPattern::Section d = pattern.build(lab.stack());
-          const fsv::CapRow row = lab.solve(d.geometry, d.wire, o.tol);
-          const std::string name = other + " wd=" + fmt(wf)
-                                   + "wmin gap=" + fmt(gap)
-                                   + (variant == 1   ? " +neighbors"
-                                      : variant == 2 ? " +neighbor near only"
-                                                     : "");
+          const pex::DiagonalPattern::Section section
+              = pattern.build(lab.stack());
+          const fsv::CapRow row
+              = lab.solve(section.geometry, section.wire, options.tol);
+          const char* variant_suffix = "";
+          if (variant == 1) {
+            variant_suffix = " +neighbors";
+          } else if (variant == 2) {
+            variant_suffix = " +neighbor near only";
+          }
+          const std::string name = other + " wd=" + fmt(width_factor)
+                                   + "wmin gap=" + fmt(gap) + variant_suffix;
           lab.row("e11",
                   name,
                   "diag/len",
-                  row.coupling(d.diagonal),
-                  row.sigma[d.diagonal]);
+                  row.coupling(section.diagonal),
+                  row.sigma[section.diagonal]);
           lab.row("e11",
                   name,
                   "total/len",
                   row.total(),
-                  row.sigma[d.wire],
+                  row.sigma[section.wire],
                   base_row.total());
           if (neighbors) {
             lab.row("e11",
                     name,
                     "right/len",
-                    row.coupling(d.right),
-                    row.sigma[d.right],
+                    row.coupling(section.right),
+                    row.sigma[section.right],
                     base_row.coupling(base.right));
           }
         }
@@ -2888,9 +3753,9 @@ void diagonal(Lab& lab)
   }
 }
 
-bool wanted(const Options& o, const std::string& group)
+bool wanted(const Options& options, const std::string& group)
 {
-  return std::find(o.groups.begin(), o.groups.end(), group) != o.groups.end();
+  return std::ranges::find(options.groups, group) != options.groups.end();
 }
 
 }  // namespace
@@ -2898,13 +3763,13 @@ bool wanted(const Options& o, const std::string& group)
 int main(int argc, char** argv)
 {
   try {
-    const Options o = parse(argc, argv);
-    Lab lab(o);
+    const Options options = parse(argc, argv);
+    Lab lab(options);
     std::printf("# %s %s, tol %g, %d threads\n",
                 lab.stack().technology().c_str(),
-                o.layer.c_str(),
-                o.tol,
-                o.threads);
+                options.layer.c_str(),
+                options.tol,
+                options.threads);
     std::printf("%-4s %-40s %-12s %12s %10s %12s %10s\n",
                 "exp",
                 "case",
@@ -2913,68 +3778,74 @@ int main(int argc, char** argv)
                 "sigma",
                 "model",
                 "error");
-    if (wanted(o, "e1")) {
+    if (wanted(options, "e1")) {
       additivity(lab);
     }
-    if (wanted(o, "e2")) {
+    if (wanted(options, "e2")) {
       crossing(lab);
     }
-    if (wanted(o, "e3")) {
+    if (wanted(options, "e3")) {
       ends(lab);
     }
-    if (wanted(o, "e4")) {
+    if (wanted(options, "e4")) {
       lateral(lab);
     }
-    if (wanted(o, "e5")) {
+    if (wanted(options, "e5")) {
       vertical(lab);
     }
-    if (wanted(o, "e6") || wanted(o, "e7")) {
+    if (wanted(options, "e6") || wanted(options, "e7")) {
       const pex::Model model = buildTables(lab);
-      if (wanted(o, "e6")) {
+      if (wanted(options, "e6")) {
         asymmetric(lab, model);
       }
-      if (wanted(o, "e7")) {
+      if (wanted(options, "e7")) {
         interpolation(lab, model);
       }
     }
-    if (wanted(o, "e8")) {
+    if (wanted(options, "e8")) {
       vias(lab);
     }
-    if (wanted(o, "e9")) {
+    if (wanted(options, "e9")) {
       nets(lab);
     }
-    if (wanted(o, "e11")) {
+    if (wanted(options, "e11")) {
       diagonal(lab);
     }
-    if (wanted(o, "e12")) {
+    if (wanted(options, "e12")) {
       farCovers(lab);
     }
-    if (wanted(o, "e13")) {
+    if (wanted(options, "e13")) {
       probedCovers(lab);
     }
-    if (wanted(o, "e14")) {
+    if (wanted(options, "e14")) {
       attribution(lab);
     }
-    if (wanted(o, "e15")) {
+    if (wanted(options, "e15")) {
       junctions(lab);
     }
-    if (wanted(o, "e16")) {
+    if (wanted(options, "e16")) {
       oneSided(lab);
     }
-    if (wanted(o, "e17")) {
+    if (wanted(options, "e17")) {
       denseContext(lab);
     }
-    if (wanted(o, "e18")) {  // not among the default groups
+    if (wanted(options, "e18")) {  // not among the default groups
       powerGrid(lab);
     }
-    if (wanted(o, "e19")) {
+    if (wanted(options, "e19")) {
       lateralReach(lab);
     }
-    if (wanted(o, "model")) {  // not among the default groups
+    if (wanted(options, "e20")) {
+      endLength(lab);
+    }
+    if (wanted(options, "e21")) {  // not among the default groups
+      neighborEnds(lab);
+    }
+    if (wanted(options, "model")) {  // not among the default groups
       modelOnly(lab);
     }
-  } catch (const std::exception& e) {
-    std::fprintf(stderr, "error: %s\n", e.what());
+  } catch (const std::exception& error) {
+    std::fprintf(stderr, "error: %s\n", error.what());
     return 1;
   }
   return 0;

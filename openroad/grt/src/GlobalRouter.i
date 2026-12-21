@@ -155,6 +155,12 @@ set_snapshot_batched_width(int snapshot_batched_width)
   getGlobalRouter()->setSnapshotBatchedWidth(snapshot_batched_width);
 }
 
+void
+set_congestion_only(bool congestion_only)
+{
+  getGlobalRouter()->setCongestionOnly(congestion_only);
+}
+
 int
 get_snapshot_batched_width()
 {
@@ -249,10 +255,10 @@ route_layer_lengths(odb::dbNet* db_net)
 }
 
 int
-repair_antennas(odb::dbMTerm* diode_mterm, int iterations, float ratio_margin, bool jumper_only, bool diode_only)
+repair_antennas(odb::dbMTerm* diode_mterm, int iterations, float ratio_margin, bool jumper_only, bool diode_only, bool skip_detailed_route)
 {
   const int num_threads = ord::OpenRoad::openRoad()->getThreadCount();
-  return getGlobalRouter()->repairAntennas(diode_mterm, iterations, ratio_margin, jumper_only, diode_only, num_threads);
+  return getGlobalRouter()->repairAntennas(diode_mterm, iterations, ratio_margin, jumper_only, diode_only, num_threads, skip_detailed_route);
 }
 
 void
@@ -308,12 +314,12 @@ void set_global_route_debug_cmd(const odb::dbNet *net,
 
 void set_cugr_debug_cmd(odb::dbNet* net,
                         bool patternRoute,
-                        bool resAware,
+                        bool critical,
                         bool detours,
                         bool maze,
                         bool rrr)
 {
-  const CugrDebugStages stages{patternRoute, resAware, detours, maze, rrr};
+  const CugrDebugStages stages{patternRoute, critical, detours, maze, rrr};
   GlobalRouter* global_router = getGlobalRouter();
   // No stages requested disarms; only the drawing needs a GUI and a renderer.
   if (stages.any() && web::Gui::enabled()

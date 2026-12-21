@@ -15,6 +15,7 @@
 
 #include "absl/synchronization/mutex.h"
 #include "boost/asio/thread_pool.hpp"
+#include "drt/DetailedRouteService.h"
 #include "drt/PinAccessService.h"
 #include "odb/geom.h"
 
@@ -81,7 +82,7 @@ struct ParamStruct
   int num_threads = 1;
 };
 
-class TritonRoute : public PinAccessService
+class TritonRoute : public PinAccessService, public DetailedRouteService
 {
  public:
   TritonRoute(odb::dbDatabase* db,
@@ -97,6 +98,8 @@ class TritonRoute : public PinAccessService
                           const odb::Point& candidate_location) const override;
   std::vector<odb::dbInst*> findPinAccessFailures(
       const std::vector<odb::dbInst*>& instances) const override;
+  bool canReroute() const override;
+  void rerouteIncremental(int num_threads) override;
 
   void initGraphics(std::unique_ptr<AbstractGraphicsFactory> graphics_factory);
 
@@ -108,6 +111,8 @@ class TritonRoute : public PinAccessService
   }
 
   int main();
+  // Run detailed routing with params, kept for rerouteIncremental.
+  void detailedRoute(const ParamStruct& params);
   void endFR();
   void pinAccess(const std::vector<odb::dbInst*>& target_insts
                  = std::vector<odb::dbInst*>());
@@ -192,6 +197,9 @@ class TritonRoute : public PinAccessService
   void fixMaxSpacing(int num_threads);
   void deleteInstancePAData(frInst* inst, bool delete_inst = false);
   void addInstancePAData(frInst* inst);
+  // Save and clear cached pin-access data across master swaps.
+  void saveInstancePAData(frInst* inst);
+  void clearSwappedInstancePAData(odb::dbInst* db_inst);
   void addAvoidViaDefPA(const frViaDef* via_def);
   void updateDirtyPAData();
 
@@ -204,6 +212,10 @@ class TritonRoute : public PinAccessService
   utl::Logger* logger_{nullptr};
   utl::ServiceRegistry* service_registry_{nullptr};
   std::unique_ptr<FlexDR> dr_;  // kept for single stepping
+  // Parameters of the last detailed_route call.
+  std::optional<ParamStruct> detailed_route_params_;
+  // Whether the last detailed_route call ran in distributed mode.
+  bool detailed_route_distributed_{false};
   stt::SteinerTreeBuilder* stt_builder_{nullptr};
   int num_drvs_{-1};
   dst::Distributed* dist_{nullptr};
@@ -222,6 +234,8 @@ class TritonRoute : public PinAccessService
   std::unique_ptr<AbstractGraphicsFactory> graphics_factory_{nullptr};
 
   void initDesign();
+  // Runs pa_->main(); on failure clears pa_ and design_ and rethrows.
+  void runPinAccess();
   void initGraphics();
   void ta();
   void dr();
