@@ -63,10 +63,11 @@ TEST_F(SwapArithNested, SwapsOnlyOutermostInstance)
   // Every endpoint below this slack is critical.
   resizer_.swapArithModules(10, "setup", 1.0);
 
-  // m and the ALU m's new module brought.
+  // m and the ALU m's new module brought, which is not at its target, so
+  // swapping m/a too would make it ALU_8_KOGGE_STONE.
   EXPECT_EQ(
       instantiated(),
-      (std::vector<std::string>{"ALU_8_KOGGE_STONE m/a", "MACC_8_BASE m"}));
+      (std::vector<std::string>{"ALU_8_BRENT_KUNG m/a", "MACC_8_BASE m"}));
   EXPECT_GT(slack("r3/D"), r3_before);
 }
 

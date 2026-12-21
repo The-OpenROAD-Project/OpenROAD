@@ -35,6 +35,7 @@ int dbSwapMasterSanityChecker::run()
   error_count_ = 0;
 
   checkModule();
+  checkNoDanglingObjects();
 
   const int total = warn_count_ + error_count_;
   if (total == 0) {
@@ -77,7 +78,6 @@ void dbSwapMasterSanityChecker::checkModule()
   checkFlatNetConnectivity();
   checkInstanceHierarchy();
   checkHashTableIntegrity();
-  checkNoDanglingObjects();
   checkCombinationalLoops();
   checkChildren();
 }

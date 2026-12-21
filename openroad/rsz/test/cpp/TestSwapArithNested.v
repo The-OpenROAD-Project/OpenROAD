@@ -50,7 +50,7 @@ module MACC_8_BASE (A, Z1, Z2);
  wire w1;
  INV_X4 g1 (.A(A), .ZN(w1));
  INV_X4 g2 (.A(w1), .ZN(Z1));
- ALU_8_KOGGE_STONE a (.A(A), .Z(Z2));
+ ALU_8_BRENT_KUNG a (.A(A), .Z(Z2));
 endmodule
 
 (* implements_operator = "ALU_8" *)
@@ -61,4 +61,16 @@ module ALU_8_KOGGE_STONE (A, Z);
  wire w1;
  BUF_X4 b1 (.A(A), .Z(w1));
  BUF_X4 b2 (.A(w1), .Z(Z));
+endmodule
+
+(* implements_operator = "ALU_8" *)
+(* architecture = "BRENT_KUNG" *)
+module ALU_8_BRENT_KUNG (A, Z);
+ input A;
+ output Z;
+ wire w1;
+ wire w2;
+ BUF_X2 b1 (.A(A), .Z(w1));
+ BUF_X2 b2 (.A(w1), .Z(w2));
+ BUF_X2 b3 (.A(w2), .Z(Z));
 endmodule
