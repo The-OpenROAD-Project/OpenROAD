@@ -47,6 +47,7 @@
 #include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Path.hh"
+#include "sta/PowerClass.hh"
 #include "sta/Scene.hh"
 #include "sta/Sdc.hh"
 #include "sta/SdcClass.hh"
@@ -631,6 +632,41 @@ TEST_F(TestResizer, BufferRemovalWithDisconnectedOutputPreservesInputNet)
   ASSERT_TRUE(resizer_.removeBuffer(buffer, /*honor_dont_touch_fixed=*/false));
   EXPECT_EQ(block_->findInst("b2"), nullptr);
   EXPECT_TRUE(db_input->isDoNotTouch());
+}
+
+TEST_F(TestResizer, BufferRemovalRollbackRestoresActivity)
+{
+  readDefForTiming("remove_buffers3.def");
+  resizer_.initBlock();
+
+  odb::dbInst* db_b1 = block_->findInst("b1");
+  odb::dbInst* db_b2 = block_->findInst("b2");
+  ASSERT_NE(db_b1, nullptr);
+  ASSERT_NE(db_b2, nullptr);
+  sta::Pin* b1_out = db_network_->dbToSta(db_b1->findITerm("Z"));
+  sta_->setUserActivity(
+      db_network_->dbToSta(db_b2->findITerm("Z")),
+      sta::PwrActivity(1.5e8f, 0.25f, sta::PwrActivityOrigin::saif));
+
+  {
+    est::IncrementalParasiticsGuard guard(&ep_);
+    resizer_.journalBeginTest();
+    ASSERT_TRUE(resizer_.removeBuffer(db_network_->dbToSta(db_b2),
+                                      /*honor_dont_touch_fixed=*/false));
+    resizer_.journalRestoreTest();
+  }
+
+  // The rollback recreates b2 with new pins; its activity comes back, and
+  // driver b1/Z keeps no explicit activity.
+  db_b2 = block_->findInst("b2");
+  ASSERT_NE(db_b2, nullptr);
+  const auto restored
+      = sta_->userActivity(db_network_->dbToSta(db_b2->findITerm("Z")));
+  ASSERT_TRUE(restored.has_value());
+  EXPECT_EQ(restored->origin(), sta::PwrActivityOrigin::saif);
+  EXPECT_FLOAT_EQ(restored->density(), 1.5e8f);
+  EXPECT_FLOAT_EQ(restored->duty(), 0.25f);
+  EXPECT_FALSE(sta_->userActivity(b1_out).has_value());
 }
 
 TEST_F(TestResizer, WeakerCellFirstOrdersHigherDriveResistanceFirst)

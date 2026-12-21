@@ -7090,6 +7090,7 @@ void Resizer::journalBegin()
   const ProfileScope scope("journal");
   debugPrint(logger_, RSZ, "journal", 1, "journal begin");
   odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
   RepairSetupProfiler::journalBegin();
 }
 
@@ -7101,6 +7102,7 @@ void Resizer::journalEnd()
     updateIncrementalTiming(estimate_parasitics_, sta_);
   }
   odb::dbDatabase::commitEco(block_);
+  sta_->commitActivityJournal();
   RepairSetupProfiler::journalEnd(false);
 }
 
@@ -7128,6 +7130,7 @@ void Resizer::journalRestore()
     RepairSetupProfiler::event("journal_undo_begin",
                                {.count = std::nullopt, .trace = true});
     odb::dbDatabase::undoEco(block_);
+    sta_->restoreActivityJournal();
     RepairSetupProfiler::journalEnd(true);
     debugPrint(logger_,
                RSZ,
@@ -7141,6 +7144,7 @@ void Resizer::journalRestore()
   RepairSetupProfiler::event("journal_undo_begin",
                              {.count = std::nullopt, .trace = true});
   odb::dbDatabase::undoEco(block_);
+  sta_->restoreActivityJournal();
   RepairSetupProfiler::journalEnd(true);
   updateIncrementalTiming(estimate_parasitics_, sta_);
 
