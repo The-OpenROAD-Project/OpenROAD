@@ -39,6 +39,7 @@
 #include "engine/BottleneckAnalysis.hh"
 #include "engine/MoveCommitter.hh"
 #include "engine/OptimizationContext.hh"
+#include "engine/OptimizationPolicy.hh"
 #include "engine/OptimizerTypes.hh"
 #include "engine/profile/RepairSetupAnalysisTarget.hh"
 #include "engine/profile/RepairSetupMoveSampler.hh"

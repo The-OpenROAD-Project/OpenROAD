@@ -6,6 +6,7 @@
 #include <Kokkos_Core.hpp>
 
 #include "gpuRuntime.h"
+#include "kokkosRuntime.h"
 #include "nesterovBase.h"
 #include "regionDensityField_kokkos.h"
 

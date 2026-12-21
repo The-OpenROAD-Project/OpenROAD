@@ -34,6 +34,7 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
+#include "odb/isotropy.h"
 #include "ppl/Parameters.h"
 #include "utl/Logger.h"
 #include "utl/validation.h"

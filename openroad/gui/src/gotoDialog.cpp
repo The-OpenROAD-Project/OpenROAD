@@ -11,6 +11,7 @@
 #include "gui/gui.h"
 #include "layoutTabs.h"
 #include "layoutViewer.h"
+#include "web/core.h"
 
 namespace gui {
 GotoLocationDialog::GotoLocationDialog(QWidget* parent, LayoutTabs* viewers)

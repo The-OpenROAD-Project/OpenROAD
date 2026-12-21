@@ -45,6 +45,8 @@ COMPULSORY_TESTS = [
     "top_level_term_no_tech_via",
     "via_above_grid",
     "via_access_layer",
+    "weak_port_feedthrough",
+    "weak_port_strong_path",
 ]
 
 PASSFAIL_TESTS = [
@@ -204,6 +206,32 @@ cc_test(
     ],
     deps = [
         "//openroad/drc:engine",
+        "//openroad/drt:base_types",
+        "//openroad/drt:db",
+        "//openroad/drt:drt_impl",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+test_suite(
+    name = "io_test",
+    tests = [":io_unittest"],
+)
+
+cc_test(
+    name = "io_unittest",
+    srcs = [
+        "fixture.cpp",
+        "fixture.h",
+        "ioWriterTest.cpp",
+    ],
+    includes = [
+        "../src",
+    ],
+    deps = [
         "//openroad/drt:base_types",
         "//openroad/drt:db",
         "//openroad/drt:drt_impl",

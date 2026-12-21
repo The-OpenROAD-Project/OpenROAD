@@ -26,6 +26,7 @@ jinja2==3.1.6
 # is invoked as a separate process by the doc build and never linked, and no
 # OpenROAD artifact embeds it. See:
 #   https://github.com/The-OpenROAD-Project/OpenROAD/issues/11291
+# deps-bump: hold (keep aligned with MODULE.bazel pandoc)
 pypandoc-binary==1.17
 
 # Sphinx documentation build (replicates ReadTheDocs CI check)

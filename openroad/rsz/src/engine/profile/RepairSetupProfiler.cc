@@ -6,19 +6,25 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <iomanip>
+#include <map>
 #include <memory>
+#include <optional>
 #include <sstream>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "engine/OptimizerTypes.hh"
 #include "engine/profile/RepairSetupAnalysisReport.hh"
 #include "engine/profile/RepairSetupMoveSampler.hh"
 #include "est/EstimateParasitics.h"

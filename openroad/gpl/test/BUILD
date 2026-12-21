@@ -180,6 +180,17 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "fftsg_test",
+    srcs = ["fftsg_test.cc"],
+    linkstatic = True,  # TODO: remove once deps define all symbols
+    deps = [
+        "//openroad/gpl:gpl_impl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # GPU FFT backend unit test (plain C++ TU; the GPU code arrives through
 # //openroad/gpl's :gpl_kokkos dependency under --config=gpu).
 cc_test(
@@ -311,6 +322,7 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/est",
         "//openroad/gpl",
+        "//openroad/gpl:gpl_impl",
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
@@ -355,6 +367,7 @@ cc_test(
     srcs = ["placer_base_test.cpp"],
     env = GPU_ENV_OFF,
     deps = [
+        ":gpl_design_builder",
         "//openroad/gpl:gpl_impl",
         "//openroad/odb/src/db",
         "//openroad/tst:db_fixture",
@@ -429,6 +442,19 @@ cc_test(
         "//openroad/rsz",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "bin_grid_test",
+    srcs = ["bin_grid_test.cpp"],
+    env = GPU_ENV_OFF,
+    deps = [
+        "//openroad/gpl:gpl_impl",
+        "//openroad/odb/src/db",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

@@ -20,6 +20,7 @@
 #include "engine/OptimizationPolicyConfig.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
+#include "sta/Mode.hh"
 #include "sta/Transition.hh"
 
 namespace sta {

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "gpl/Replace.h"
+#include "gpl_design_builder.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
@@ -411,6 +412,66 @@ TEST_F(PinDensityAdjust, MovableMacroLeavesCellSizesUnchanged)
   placeMacro();
 
   EXPECT_EQ(placerSizes(cells), alone);
+}
+
+class PinGeometryTest : public tst::DbFixture
+{
+};
+
+// gpl's pin positions are the centers of the pins' shapes as odb places them,
+// in every orientation.
+TEST_F(PinGeometryTest, PinsMatchOdbInEveryOrientation)
+{
+  DesignBuilder builder(getDb());
+  const odb::Rect core = builder.core();
+  const odb::dbOrientType::Value orients[] = {
+      odb::dbOrientType::R0,
+      odb::dbOrientType::R90,
+      odb::dbOrientType::R180,
+      odb::dbOrientType::R270,
+      odb::dbOrientType::MY,
+      odb::dbOrientType::MX,
+      odb::dbOrientType::MXR90,
+      odb::dbOrientType::MYR90,
+  };
+  std::vector<odb::dbInst*> cells;
+  for (const odb::dbOrientType::Value orient : orients) {
+    const int i = static_cast<int>(cells.size());
+    odb::dbInst* inst = builder.addCell("c" + std::to_string(i));
+    inst->setOrient(orient);
+    inst->setLocation(core.xMin() + 1000 + 2200 * i,
+                      core.yMin() + 2000 * (i % 5));
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    cells.push_back(inst);
+  }
+  // A ring of two-pin nets, one net on every cell, and an IO.
+  for (std::size_t i = 0; i < cells.size(); ++i) {
+    const std::string net = "ring" + std::to_string(i);
+    builder.connect(cells[i], "E", net);
+    builder.connect(cells[(i + 1) % cells.size()], "W", net);
+    builder.connect(cells[i], "S", "bus");
+  }
+  builder.connect(
+      cells[0], "N", builder.addIo("in", DesignBuilder::Edge::kLeft, 0.3));
+
+  const PlaceOptions options;
+  const PlacerBaseVars vars(options);
+  const PlacerBaseCommon pbc(getDb(), vars, getLogger());
+
+  for (odb::dbInst* inst : cells) {
+    for (odb::dbITerm* iterm : inst->getITerms()) {
+      if (iterm->getNet() == nullptr) {
+        continue;
+      }
+      const Pin* pin = pbc.dbToPb(iterm);
+      ASSERT_NE(pin, nullptr) << iterm->getName();
+      const odb::Point expected = iterm->getBBox().center();
+      EXPECT_EQ(pin->cx(), expected.x())
+          << iterm->getName() << " in " << inst->getOrient().getString();
+      EXPECT_EQ(pin->cy(), expected.y())
+          << iterm->getName() << " in " << inst->getOrient().getString();
+    }
+  }
 }
 
 }  // namespace
