@@ -1,5 +1,6 @@
-# A pin_access that fails, with the error caught, must not leave partial
-# pin access data behind for global_route -end_incremental to update.
+# A pin_access or detailed_route that fails in pin access, with the error
+# caught, must not leave partial pin access data behind for
+# global_route -end_incremental to update.
 source "helpers.tcl"
 read_lef Nangate45/Nangate45.lef
 read_lef blocked_pin.lef
@@ -20,4 +21,11 @@ global_route
 
 global_route -start_incremental
 [$block findInst _762_] setLocation 60800 109200
+global_route -end_incremental
+
+catch { detailed_route -verbose 0 } err
+puts "detailed_route: $err"
+
+global_route -start_incremental
+[$block findInst _762_] setLocation 60420 109200
 global_route -end_incremental
