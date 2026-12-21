@@ -37,15 +37,34 @@ std::vector<int> findNodesWithIntersection(const GraphNodes& graph_nodes,
   using gtl::operators::operator+=;
   using gtl::operators::operator&;
 
-  // expand object by 1
+  GtlRect pol_bbox;
+  if (graph_nodes.empty() || !gtl::extents(pol_bbox, pol)) {
+    return {};
+  }
+  const int pxl = gtl::xl(pol_bbox);
+  const int pxh = gtl::xh(pol_bbox);
+  const int pyl = gtl::yl(pol_bbox);
+  const int pyh = gtl::yh(pol_bbox);
+
   PolygonSet obj;
-  obj += pol;
-  obj += 1;
-  Polygon& scaled_pol = obj[0];
+  bool scaled_ready = false;
   int index = 0;
   std::vector<int> ids;
   for (const auto& node : graph_nodes) {
-    if (gtl::area(node->pol & scaled_pol) > 0) {
+    // Because pol is bloated by 1 DBU, touching boxes still intersect with
+    // positive area; only strictly separated boxes can be rejected.
+    if (gtl::xh(node->bbox) < pxl || gtl::xl(node->bbox) > pxh
+        || gtl::yh(node->bbox) < pyl || gtl::yl(node->bbox) > pyh) {
+      index++;
+      continue;
+    }
+    if (!scaled_ready) {
+      // expand object by 1
+      obj += pol;
+      obj += 1;
+      scaled_ready = true;
+    }
+    if (!obj.empty() && gtl::area(node->pol & obj[0]) > 0) {
       ids.push_back(index);
     }
     index++;
