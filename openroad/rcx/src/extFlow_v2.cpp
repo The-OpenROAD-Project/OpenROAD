@@ -1444,6 +1444,15 @@ uint32_t extDistWidthRCTable::readRulesUnder(Parser* parser,
 }
 uint32_t extRCModel::calcMinMaxRC(odb::dbTech* tech, const char* out_file)
 {
+  // Routing levels start at 1, so a model with data for any routing layer
+  // has _layerCnt >= 2.
+  if (_layerCnt < 2) {
+    logger_->error(utl::RCX,
+                   546,
+                   "Extraction model {} has no routing layer data.",
+                   _ruleFileName);
+  }
+
   dbSet<odb::dbTechLayer> layers = tech->getLayers();
   dbSet<odb::dbTechLayer>::iterator itr;
 

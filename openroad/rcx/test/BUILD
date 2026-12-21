@@ -109,6 +109,7 @@ filegroup(
             ],
             "rc_estimate": [
                 "rc_estimate_40corners.rcx.model",
+                "rc_estimate_no_layers.rcx.model",
                 "rcx_v2/data/3corners.rcx.model",
             ],
             "rules_without_layer_data": ["gcd.def"],

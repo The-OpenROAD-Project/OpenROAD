@@ -1,0 +1,9 @@
+Extraction Rules for rcx
+
+Version 1.2
+
+DIAGMODEL ON
+
+DensityRate 1  0
+
+Corners 1 :  typ

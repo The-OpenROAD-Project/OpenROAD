@@ -25,6 +25,9 @@ catch { rcx::rc_estimate sky130hs/sky130hs.rcx_rules $prefix }
 # Model file with 40 process corners but data for 3.
 catch { rcx::rc_estimate rc_estimate_40corners.rcx.model $prefix }
 
+# Model file with process corners but no routing layer data.
+catch { rcx::rc_estimate rc_estimate_no_layers.rcx.model $prefix }
+
 # Output file that can't be created.
 catch { rcx::rc_estimate $model /nonexistent/rc_estimate }
 
