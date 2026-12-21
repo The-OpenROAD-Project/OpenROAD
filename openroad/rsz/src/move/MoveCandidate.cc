@@ -70,6 +70,11 @@ bool MoveCandidate::replacementKeepsLimits(sta::Instance* inst,
   const sta::LibertyCell* current_cell = resizer_.network()->libertyCell(inst);
   const bool flip_flop = target_.sequential_timing_estimator != nullptr
                          || SequentialModel::isFlipFlop(current_cell);
+  // commitBatch() verifies deferred flip-flops after one batched parasitics
+  // update so each swap does not force a wire update mid-batch.
+  if (flip_flop && defer_limit_check_) {
+    return true;
+  }
   if (!resizer_.replacementPreservesMaxCap(
           inst, replacement, target_.mode(resizer_), flip_flop)) {
     return false;

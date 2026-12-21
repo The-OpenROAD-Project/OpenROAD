@@ -76,6 +76,9 @@ class MoveCandidate
       const EstimatorContext& estimator_context);
   const Target& target() const { return target_; }
   bool isBankSwap() const;
+  // When enabled, the caller must verify deferred flip-flop limits after
+  // updating parasitics.
+  void setDeferLimitCheck(bool defer) { defer_limit_check_ = defer; }
 
  protected:
   MoveCandidate(Resizer& resizer, const Target& target);
@@ -97,6 +100,7 @@ class MoveCandidate
   // === Candidate identity ===================================================
   Resizer& resizer_;
   const Target& target_;  // From the active policy target vector.
+  bool defer_limit_check_{false};
 };
 
 }  // namespace rsz

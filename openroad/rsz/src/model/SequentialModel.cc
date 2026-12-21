@@ -1708,7 +1708,8 @@ EdgeValues ownLoadDelta(const FlipFlopSwap& swap,
 // scene does not keep them.
 std::vector<bool> keepsOutputLimits(
     const FlipFlopSwap& swap,
-    const std::vector<const sta::Pin*>& output_pins)
+    const std::vector<const sta::Pin*>& output_pins,
+    sta::LibertyCell* baseline_cell = nullptr)
 {
   Resizer& resizer = swap.resizer;
   sta::Network* network = resizer.network();
@@ -1723,12 +1724,26 @@ std::vector<bool> keepsOutputLimits(
         loads[rf->index()]
             = sta->graphDelayCalc()->loadCap(pin, rf, scene, max);
       }
-      if (port == nullptr || port->scenePort(scene, max) == nullptr
-          || network->net(pin) == nullptr) {
+      if (port == nullptr || network->net(pin) == nullptr) {
         continue;
       }
+      const sta::LibertyPort* current_port
+          = baseline_cell != nullptr
+                ? baseline_cell->findLibertyPort(port->name())
+                : port;
+      if (current_port == nullptr
+          || current_port->scenePort(scene, max) == nullptr) {
+        continue;
+      }
+      EdgeValues current_loads = loads;
+      if (baseline_cell != nullptr) {
+        const EdgeValues delta = ownLoadDelta(swap, pin, baseline_cell, scene);
+        for (size_t edge = 0; edge < current_loads.size(); ++edge) {
+          current_loads[edge] += delta[edge];
+        }
+      }
       const OutputLimitSlacks current
-          = outputLimitSlacks(swap, pin, port, loads, scene);
+          = outputLimitSlacks(swap, pin, current_port, current_loads, scene);
       for (size_t i = 0; i < swap.candidates.size(); ++i) {
         // A candidate that broke a limit at another output or scene stays out.
         if (!keeps[i]) {
@@ -1742,9 +1757,12 @@ std::vector<bool> keepsOutputLimits(
           keeps[i] = false;
           continue;
         }
-        EdgeValues candidate_loads = ownLoadDelta(swap, pin, candidate, scene);
-        for (size_t edge = 0; edge < candidate_loads.size(); ++edge) {
-          candidate_loads[edge] += loads[edge];
+        EdgeValues candidate_loads = loads;
+        if (baseline_cell == nullptr) {
+          const EdgeValues delta = ownLoadDelta(swap, pin, candidate, scene);
+          for (size_t edge = 0; edge < candidate_loads.size(); ++edge) {
+            candidate_loads[edge] += delta[edge];
+          }
         }
         const OutputLimitSlacks after = outputLimitSlacks(
             swap, pin, candidate_port, candidate_loads, scene);
@@ -2152,6 +2170,26 @@ bool SequentialModel::replacementKeepsOutputLimits(
       .candidates = candidates,
   };
   return keepsOutputLimits(swap, output_pins).front();
+}
+
+bool SequentialModel::swappedCellKeepsOutputLimits(
+    Resizer& resizer,
+    sta::Instance* inst,
+    sta::LibertyCell* before_cell)
+{
+  sta::LibertyCell* after_cell = resizer.network()->libertyCell(inst);
+  if (before_cell == nullptr || after_cell == nullptr) {
+    return true;
+  }
+  const std::vector<const sta::Pin*> output_pins
+      = timedOutputPins(resizer, inst);
+  const sta::LibertyCellSeq candidates{after_cell};
+  const FlipFlopSwap swap{
+      .resizer = resizer,
+      .inst = inst,
+      .candidates = candidates,
+  };
+  return keepsOutputLimits(swap, output_pins, before_cell).front();
 }
 
 std::optional<size_t> SequentialModel::candidateIndex(

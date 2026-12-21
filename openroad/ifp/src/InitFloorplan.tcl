@@ -113,22 +113,8 @@ proc make_rows_helper { key_array } {
   }
 
   if { [info exists keys(-core_space)] } {
-    set core_sp $keys(-core_space)
-    if { [llength $core_sp] == 1 } {
-      sta::check_positive_float "-core_space" $core_sp
-      set core_sp_bottom $core_sp
-      set core_sp_top $core_sp
-      set core_sp_left $core_sp
-      set core_sp_right $core_sp
-    } elseif { [llength $core_sp] == 4 } {
-      lassign $core_sp core_sp_bottom core_sp_top core_sp_left core_sp_right
-      sta::check_positive_float "-core_space" $core_sp_bottom
-      sta::check_positive_float "-core_space" $core_sp_top
-      sta::check_positive_float "-core_space" $core_sp_left
-      sta::check_positive_float "-core_space" $core_sp_right
-    } else {
-      utl::error IFP 58 "-core_space is either a list of 4 margins or one value for all margins."
-    }
+    lassign [ifp::parse_core_space $keys(-core_space)] \
+      core_sp_bottom core_sp_top core_sp_left core_sp_right
 
     ord::ensure_linked
 
@@ -292,6 +278,23 @@ proc parse_row_params { key_array_name } {
   return [list $site $additional_sites $flipped_sites $row_parity $gap]
 }
 
+# Returns the {bottom top left right} margins in microns of a -core_space value.
+proc parse_core_space { core_sp } {
+  # A braced or quoted value from a shell or Makefile variable is a single element.
+  if { [llength $core_sp] == 1 && [llength [lindex $core_sp 0]] > 1 } {
+    utl::error IFP 113 "-core_space value '$core_sp' has extra braces or quotes around the margins."
+  }
+  if { [llength $core_sp] == 1 } {
+    set core_sp [lrepeat 4 $core_sp]
+  } elseif { [llength $core_sp] != 4 } {
+    utl::error IFP 13 "-core_space is either a list of 4 margins or one value for all margins."
+  }
+  foreach margin $core_sp {
+    sta::check_positive_float "-core_space" $margin
+  }
+  return $core_sp
+}
+
 proc microns_to_mfg_grid { microns } {
   set tech [ord::get_db_tech]
   if { [$tech hasManufacturingGrid] } {
@@ -312,18 +315,8 @@ proc make_die_helper { key_array } {
       utl::error IFP 14 "-die_area cannot be used with -utilization."
     }
     if { [info exists keys(-core_space)] } {
-      set core_sp $keys(-core_space)
-      if { [llength $core_sp] == 1 } {
-        sta::check_positive_float "-core_space" $core_sp
-        set core_sp_bottom $core_sp
-        set core_sp_top $core_sp
-        set core_sp_left $core_sp
-        set core_sp_right $core_sp
-      } elseif { [llength $core_sp] == 4 } {
-        lassign $core_sp core_sp_bottom core_sp_top core_sp_left core_sp_right
-      } else {
-        utl::error IFP 13 "-core_space is either a list of 4 margins or one value for all margins."
-      }
+      lassign [ifp::parse_core_space $keys(-core_space)] \
+        core_sp_bottom core_sp_top core_sp_left core_sp_right
     } else {
       utl::error IFP 34 "no -core_space specified."
     }

@@ -153,6 +153,11 @@ class SequentialModel
   static bool replacementKeepsOutputLimits(Resizer& resizer,
                                            sta::Instance* inst,
                                            sta::LibertyCell* replacement);
+  // Requires current wire parasitics and compares against before_cell because
+  // inst already holds the new cell.
+  static bool swappedCellKeepsOutputLimits(Resizer& resizer,
+                                           sta::Instance* inst,
+                                           sta::LibertyCell* before_cell);
 
   // The pins whose slack a swap's estimate reads, other than the target's:
   // the cell's other constrained inputs and outputs and the other loads of
