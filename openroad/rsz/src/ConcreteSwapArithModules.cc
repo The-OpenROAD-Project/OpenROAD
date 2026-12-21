@@ -259,28 +259,27 @@ bool ConcreteSwapArithModules::doSwapInstances(odb::PtrSet<dbModInst>& insts,
   int swapped_count = 0;
   odb::PtrSet<dbModInst> swappedInsts;
 
-  // Swapping an instance deletes the instances inside it, so an instance
-  // inside another one of the set is left to that one's swap.
-  std::vector<dbModInst*> outermost_insts;
+  // Swapping an instance deletes the instances inside it, so instances are
+  // swapped outermost first and one inside a replaced instance is skipped.
+  // Ancestors are recorded before any swap: a skipped instance is deleted.
+  std::vector<std::pair<dbModInst*, std::vector<dbModInst*>>> ordered;
   for (dbModInst* inst : insts) {
-    bool nested = false;
-    for (dbModInst* ancestor = inst->getParent()->getModInst();
-         ancestor != nullptr;
-         ancestor = ancestor->getParent()->getModInst()) {
-      if (insts.contains(ancestor)) {
-        nested = true;
-        break;
-      }
+    std::vector<dbModInst*> ancestors;
+    for (dbModInst* a = inst->getParent()->getModInst(); a != nullptr;
+         a = a->getParent()->getModInst()) {
+      ancestors.push_back(a);
     }
-    if (nested) {
-      debugRAPrint1("Skip inst {}: it is inside another arithmetic instance",
-                    inst->getHierarchicalName());
-    } else {
-      outermost_insts.push_back(inst);
-    }
+    ordered.emplace_back(inst, std::move(ancestors));
   }
+  std::ranges::stable_sort(
+      ordered, {}, [](const auto& entry) { return entry.second.size(); });
+  odb::PtrSet<dbModInst> replaced;
 
-  for (dbModInst* inst : outermost_insts) {
+  for (const auto& [inst, ancestors] : ordered) {
+    if (std::ranges::any_of(
+            ancestors, [&](dbModInst* a) { return replaced.contains(a); })) {
+      continue;
+    }
     dbModule* old_master = inst->getMaster();
     if (!old_master) {
       logger_->warn(
@@ -313,6 +312,7 @@ bool ConcreteSwapArithModules::doSwapInstances(odb::PtrSet<dbModInst>& insts,
                     new_name);
       dbModInst* new_inst = inst->swapMaster(new_master);
       if (new_inst) {
+        replaced.insert(inst);
         swapped_count++;
         swappedInsts.insert(new_inst);
       }

@@ -21,6 +21,7 @@
 #include "dbTable.h"
 #include "odb/db.h"
 // User Code Begin Includes
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -930,24 +931,26 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
   };
 
   // Whether an old mod net reaches a port of old_module that is connected
-  // outside it, by way of child modules, once per mod net: each of its pins
-  // asks.
+  // outside it, by way of child modules.  Every mod net of a connected group
+  // has the same answer, so a group is walked once: each of its pins asks.
   odb::PtrMap<dbModNet, bool> port_mod_nets;
   auto reachesConnectedPort = [&](dbModNet* mod_net) {
     if (mod_net == nullptr) {
       return false;
     }
-    auto [it, inserted] = port_mod_nets.try_emplace(mod_net, false);
-    if (inserted) {
-      for (dbModNet* connected : mod_net->getConnectedModNets(old_module)) {
-        if (connected->getParent() == old_module
-            && connected->getFirstParentModNet() != nullptr) {
-          it->second = true;
-          break;
-        }
-      }
+    if (auto it = port_mod_nets.find(mod_net); it != port_mod_nets.end()) {
+      return it->second;
     }
-    return it->second;
+    const std::vector<dbModNet*> group
+        = mod_net->getConnectedModNets(old_module);
+    const bool reaches = std::ranges::any_of(group, [&](dbModNet* connected) {
+      return connected->getParent() == old_module
+             && connected->getFirstParentModNet() != nullptr;
+    });
+    for (dbModNet* connected : group) {
+      port_mod_nets[connected] = reaches;
+    }
+    return reaches;
   };
 
   for (const auto& [old_mod, new_mod] : module_map) {

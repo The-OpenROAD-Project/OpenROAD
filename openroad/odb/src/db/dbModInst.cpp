@@ -771,6 +771,7 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
   // - Through the mod nets of child modules, to every iterm a port reaches,
   //   also back up out of a child, e.g., through a feedthrough.
   debugRDPrint1("Connecting nets that span module boundary");
+  odb::PtrSet<dbITerm> connected_iterms;
   for (const auto& [bterm_name, flat_net] : modbterm_name_flat_net_map) {
     debugRDPrint1("  map_entry[modBTermName '{}'] = flat net '{}'",
                   bterm_name,
@@ -802,6 +803,20 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
     for (dbModNet* mod_net :
          new_mod_net->getConnectedModNets(new_module_copy)) {
       for (dbITerm* iterm : mod_net->getITerms()) {
+        // Known limitation: two ports connected to each other inside (a
+        // feedthrough) but on different nets outside.  The module is left
+        // half swapped.
+        // TODO: support it by merging the outside nets of such ports.
+        if (connected_iterms.contains(iterm) && iterm->getNet() != flat_net) {
+          logger->error(utl::ODB,
+                        580,
+                        "Module {} of instance {} connects port {} to "
+                        "another port on a different net, which is not "
+                        "supported. The design is left partially swapped.",
+                        module->getName(),
+                        new_mod_inst->getHierarchicalName(),
+                        bterm_name);
+        }
         new_iterms.emplace_back(iterm, mod_net);
       }
     }
@@ -823,6 +838,7 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
     }
     for (const auto& [new_iterm, mod_net] : new_iterms) {
       new_iterm->connect(flat_net, mod_net);
+      connected_iterms.insert(new_iterm);
       debugRDPrint1(
           "    connected iterm '{}' to flat net '{}' and hier net '{}'",
           new_iterm->getName(),
