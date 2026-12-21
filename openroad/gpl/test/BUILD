@@ -12,6 +12,9 @@ package(features = ["layering_check"])
 
 TESTS = [
     "density_macro_area_in_denominator",
+    "rectilinear_macro",
+    "rectilinear_macro_group",
+    "rectilinear_macro_halo",
 ]
 
 PASSFAIL_TESTS = [
