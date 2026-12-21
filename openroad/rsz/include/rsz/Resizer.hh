@@ -1085,12 +1085,6 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   // limit is violated, and no bound without a limit.
   float maxCapIncrease(const sta::Pin* drvr_pin);
   bool checkMaxCapOK(const sta::Pin* drvr_pin, float cap_delta);
-  bool inputPinsKeepMaxCap(sta::Instance* inst,
-                           const sta::LibertyCell* before_cell,
-                           const sta::LibertyCell* after_cell,
-                           const sta::Mode* mode,
-                           bool estimate_wires,
-                           bool already_applied);
 
   // Cached fanin max-cap headroom for one input pin of a candidate cell.
   struct InputCapBudget
@@ -1216,6 +1210,12 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   int rejectedLegacyMoveCount() const;
 
  protected:
+  bool inputPinsKeepMaxCap(sta::Instance* inst,
+                           const sta::LibertyCell* before_cell,
+                           const sta::LibertyCell* after_cell,
+                           const sta::Mode* mode,
+                           bool estimate_wires,
+                           bool already_applied);
   ////////////////////////////////////////////////////////////////
   // API for logic resynthesis
   sta::VertexSet findFaninFanouts(sta::VertexSet& ends);

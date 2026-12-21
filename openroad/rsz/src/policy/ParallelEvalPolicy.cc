@@ -8,10 +8,12 @@
 #include <cstddef>
 #include <iterator>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -35,6 +37,7 @@
 #include "sta/GraphClass.hh"
 #include "sta/Liberty.hh"
 #include "sta/Network.hh"
+#include "sta/NetworkClass.hh"
 #include "utl/Logger.h"
 #include "utl/ThreadPool.h"
 
@@ -574,24 +577,83 @@ int ParallelEvalPolicy::commitBatch(
 
 void ParallelEvalPolicy::verifyDeferredFlipFlopLimits(int& batch_moves)
 {
-  const bool any_deferred = std::ranges::any_of(
-      batch_swaps_,
-      [](const SwapRecord& swap) { return swap.deferred_limit_check; });
-  if (!any_deferred) {
+  std::vector<size_t> deferred_indices;
+  deferred_indices.reserve(batch_swaps_.size());
+  for (size_t i = 0; i < batch_swaps_.size(); ++i) {
+    if (batch_swaps_[i].deferred_limit_check) {
+      deferred_indices.push_back(i);
+    }
+  }
+  if (deferred_indices.empty()) {
     return;
   }
 
   est::EstimateParasitics* parasitics = resizer_.estimateParasitics();
+  const sta::dbNetwork* db_network = resizer_.dbNetwork();
+
+  // Swaps sharing an instance or non-supply flat net can interact, so each
+  // pass reverts at most one violator per component to keep reverse commit
+  // order.
+  std::vector<size_t> component(deferred_indices.size());
+  std::iota(component.begin(), component.end(), 0);
+  if (deferred_indices.size() > 1) {
+    const auto find_root = [&](size_t x) {
+      while (component[x] != x) {
+        component[x] = component[component[x]];
+        x = component[x];
+      }
+      return x;
+    };
+    const auto unite = [&](const size_t a, const size_t b) {
+      const size_t ra = find_root(a);
+      const size_t rb = find_root(b);
+      if (ra != rb) {
+        component[rb] = ra;
+      }
+    };
+    std::unordered_map<const sta::Instance*, size_t> inst_owner;
+    std::unordered_map<const odb::dbNet*, size_t> net_owner;
+    for (size_t k = 0; k < deferred_indices.size(); ++k) {
+      const sta::Instance* inst = batch_swaps_[deferred_indices[k]].inst;
+      if (const auto [it, inserted] = inst_owner.emplace(inst, k); !inserted) {
+        unite(it->second, k);
+      }
+      std::unique_ptr<sta::InstancePinIterator> pin_iter(
+          db_network->pinIterator(inst));
+      while (pin_iter->hasNext()) {
+        const odb::dbNet* db_net = db_network->findFlatDbNet(pin_iter->next());
+        if (db_net != nullptr && !db_net->getSigType().isSupply()) {
+          if (const auto [it, inserted] = net_owner.emplace(db_net, k);
+              !inserted) {
+            unite(it->second, k);
+          }
+        }
+      }
+    }
+    for (size_t k = 0; k < deferred_indices.size(); ++k) {
+      component[k] = find_root(k);
+    }
+  }
+
   bool any_reverted = false;
+  std::vector<char> blocked_component(deferred_indices.size(), 0);
+  std::vector<MoveCandidate*> violators;
   while (true) {
     if (parasitics->pendingNetCount() > 0) {
       deferred_pending_nets_ += parasitics->pendingNetCount();
       const ProfileScope scope("incremental_rc");
       parasitics->updateParasitics();
     }
-    MoveCandidate* violator = nullptr;
-    for (const SwapRecord& swap : std::views::reverse(batch_swaps_)) {
-      if (swap.reverted || !swap.deferred_limit_check) {
+    std::ranges::fill(blocked_component, 0);
+    violators.clear();
+    bool has_remaining_deferred = false;
+    for (size_t k = deferred_indices.size(); k-- > 0;) {
+      const SwapRecord& swap = batch_swaps_[deferred_indices[k]];
+      if (swap.reverted) {
+        continue;
+      }
+      if (blocked_component[component[k]] != 0) {
+        has_remaining_deferred = true;
         continue;
       }
       if (!resizer_.swappedInputPinsKeepMaxCap(
@@ -600,17 +662,20 @@ void ParallelEvalPolicy::verifyDeferredFlipFlopLimits(int& batch_moves)
               swap.candidate->target().mode(resizer_))
           || !SequentialTimingEstimator::swappedCellKeepsOutputLimits(
               resizer_, swap.inst, swap.before_cell)) {
-        violator = swap.candidate;
-        // Revert one violator at a time in reverse commit order so dropping a
-        // later swap on a shared net preserves an earlier legal swap.
-        break;
+        violators.push_back(swap.candidate);
+        blocked_component[component[k]] = 1;
+      } else {
+        has_remaining_deferred = true;
       }
     }
-    if (violator == nullptr) {
+    if (violators.empty()) {
       break;
     }
-    revertInPlace({violator}, batch_moves, "limit_recheck");
+    revertInPlace(violators, batch_moves, "limit_recheck");
     any_reverted = true;
+    if (!has_remaining_deferred) {
+      break;
+    }
   }
 
   if (any_reverted && batch_moves == 0) {
