@@ -12,3 +12,9 @@ initialize_floorplan -die_area "0 0 20 14" \
 set def_file [make_result_file multi_height_power_offset.def]
 write_def $def_file
 diff_files multi_height_power_offset.defok $def_file
+
+# Verify IFP-0069 when base site rails cannot be resolved alongside a 2H site.
+initialize_floorplan -die_area "0 0 20 14" \
+  -core_area "0 0 20 14" \
+  -site InsetBaseSite \
+  -additional_sites {DoubleExtSite}

@@ -26,6 +26,12 @@ SITE DoubleConflictSite
   SIZE 0.19 BY 2.8 ;
 END DoubleConflictSite
 
+SITE InsetBaseSite
+  SYMMETRY X Y ;
+  CLASS CORE ;
+  SIZE 0.19 BY 1.4 ;
+END InsetBaseSite
+
 MACRO DBL_VDD_BOTH
   CLASS CORE ;
   ORIGIN 0 0 ;
@@ -210,5 +216,33 @@ MACRO DBL_CONFLICT_VSS_BOTH
     END
   END VSS
 END DBL_CONFLICT_VSS_BOTH
+
+# 1H base site whose PG pins sit 0.05um inside the cell boundary: cannot resolve
+# base rails, so combining it with a 2H site must warn IFP-0069.
+MACRO SINGLE_INSET_PG
+  CLASS CORE ;
+  ORIGIN 0 0 ;
+  SIZE 0.57 BY 1.4 ;
+  SYMMETRY X Y ;
+  SITE InsetBaseSite ;
+  PIN VDD
+    DIRECTION INOUT ;
+    USE POWER ;
+    SHAPE ABUTMENT ;
+    PORT
+      LAYER metal1 ;
+        RECT 0 1.25 0.57 1.35 ;
+    END
+  END VDD
+  PIN VSS
+    DIRECTION INOUT ;
+    USE GROUND ;
+    SHAPE ABUTMENT ;
+    PORT
+      LAYER metal1 ;
+        RECT 0 0.05 0.57 0.15 ;
+    END
+  END VSS
+END SINGLE_INSET_PG
 
 END LIBRARY

@@ -145,6 +145,38 @@ MasterRails inferMasterRails(odb::dbMaster* master)
   }
   return rails;
 }
+
+struct RailConflict
+{
+  const char* edge;
+  odb::dbSigType kept;
+};
+
+std::optional<RailConflict> mergeMasterRails(MasterRails& merged,
+                                             const MasterRails& rails)
+{
+  if (merged.bot && rails.bot && *merged.bot != *rails.bot) {
+    return RailConflict{.edge = "bottom", .kept = *merged.bot};
+  }
+  if (merged.top && rails.top && *merged.top != *rails.top) {
+    return RailConflict{.edge = "top", .kept = *merged.top};
+  }
+  if (!merged.bot) {
+    merged.bot = rails.bot;
+  }
+  if (!merged.top) {
+    merged.top = rails.top;
+  }
+  return std::nullopt;
+}
+
+bool isEvenMultipleSite(const odb::dbSite* site, const odb::dbSite* base_site)
+{
+  const uint32_t ref_h = base_site->getHeight();
+  const uint32_t site_h = site->getHeight();
+  return site != base_site && site_h > ref_h && site_h % ref_h == 0
+         && (site_h / ref_h) % 2 == 0;
+}
 }  // namespace
 
 InitFloorplan::InitFloorplan(dbBlock* block,
@@ -807,33 +839,15 @@ odb::PtrSet<odb::dbSite> InitFloorplan::findPowerOffsetSites(
       }
       auto [it, inserted] = site_rails.emplace(site, rails);
       if (!inserted) {
-        MasterRails& acc = it->second;
-        const bool bot_conflict = acc.bot.has_value() && rails.bot.has_value()
-                                  && *acc.bot != *rails.bot;
-        const bool top_conflict = acc.top.has_value() && rails.top.has_value()
-                                  && *acc.top != *rails.top;
-        if (bot_conflict || top_conflict) {
-          if (!warned_sites.contains(site)) {
-            warned_sites.insert(site);
-            const char* edge = bot_conflict ? "bottom" : "top";
-            const std::optional<odb::dbSigType> kept
-                = bot_conflict ? acc.bot : acc.top;
-            if (kept.has_value()) {
-              logger_->warn(IFP,
-                            67,
-                            "CORE masters on site {} disagree on power rails "
-                            "(using {} {}).",
-                            site->getName(),
-                            edge,
-                            kept->getString());
-            }
-          }
-        } else {
-          if (!acc.bot.has_value() && rails.bot.has_value()) {
-            acc.bot = rails.bot;
-          }
-          if (!acc.top.has_value() && rails.top.has_value()) {
-            acc.top = rails.top;
+        if (const auto conflict = mergeMasterRails(it->second, rails)) {
+          if (warned_sites.insert(site).second) {
+            logger_->warn(IFP,
+                          67,
+                          "CORE masters on site {} disagree on power rails "
+                          "(using {} {}).",
+                          site->getName(),
+                          conflict->edge,
+                          conflict->kept.getString());
           }
         }
       }
@@ -842,25 +856,31 @@ odb::PtrSet<odb::dbSite> InitFloorplan::findPowerOffsetSites(
 
   odb::PtrSet<dbSite> offset_sites;
   const auto base_it = site_rails.find(base_site);
-  if (base_it == site_rails.end()) {
-    return offset_sites;
-  }
-  const auto& [base_bot, base_top] = base_it->second;
-  if (!base_bot.has_value() || !base_top.has_value()
-      || *base_bot == *base_top) {
+  const MasterRails base_rails
+      = (base_it != site_rails.end()) ? base_it->second : MasterRails{};
+  if (!base_rails.bot.has_value() || !base_rails.top.has_value()
+      || *base_rails.bot == *base_rails.top) {
+    for (const auto& [name, site] : sites_by_name) {
+      if (isEvenMultipleSite(site, base_site) && site_rails.contains(site)) {
+        logger_->warn(IFP,
+                      69,
+                      "Cannot determine power rails for base site {}; "
+                      "skipping multi-height row power-rail offset.",
+                      base_site->getName());
+        break;
+      }
+    }
     return offset_sites;
   }
 
   // With -flip_sites, row 0 is FS and the master's top rail sits at
   // core.yMin().
   const odb::dbSigType ref_row0_bot
-      = flipped_sites.contains(base_site) ? *base_top : *base_bot;
+      = flipped_sites.contains(base_site) ? *base_rails.top : *base_rails.bot;
   const uint32_t ref_height = base_site->getHeight();
 
   for (const auto& [name, site] : sites_by_name) {
-    const uint32_t site_h = site->getHeight();
-    if (site == base_site || site_h <= ref_height || site_h % ref_height != 0
-        || (site_h / ref_height) % 2 != 0) {
+    if (!isEvenMultipleSite(site, base_site)) {
       continue;
     }
     const auto it = site_rails.find(site);
