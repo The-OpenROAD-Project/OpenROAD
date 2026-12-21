@@ -39,11 +39,13 @@
 #include "lefiKRDefs.hpp"
 #include "lefiLayer.hpp"
 #include "lefiMacro.hpp"
+#include "lefiMisc.hpp"
 #include "lefiNonDefault.hpp"
 #include "lefiProp.hpp"
 #include "lefiUnits.hpp"
 #include "lefiUser.hpp"
 #include "lefiUtil.hpp"
+#include "lefiVia.hpp"
 #include "lefiViaRule.hpp"
 
 inline constexpr int MAX_LEF_MSGS = 4701;

@@ -29,7 +29,9 @@
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "odb/util.h"
+#include "openroad/gpl/src/clockBase.h"
 #include "sta/Clock.hh"
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
@@ -157,7 +159,11 @@ class TimingDrivenTest : public tst::IntegratedFixture
   {
     std::vector<CellState> result;
     for (odb::dbInst* inst : block_->getInsts()) {
-      result.push_back({inst, inst->getLocation(), inst->getPlacementStatus()});
+      result.push_back({
+          .inst = inst,
+          .location = inst->getLocation(),
+          .status = inst->getPlacementStatus(),
+      });
     }
     return result;
   }
@@ -190,7 +196,10 @@ class TimingDrivenTest : public tst::IntegratedFixture
     for (auto it = std::sregex_iterator(log.begin(), log.end(), re);
          it != std::sregex_iterator();
          ++it) {
-      result.push_back({std::stoi((*it)[1]), std::stof((*it)[2])});
+      result.push_back({
+          .iteration = std::stoi((*it)[1]),
+          .overflow = std::stof((*it)[2]),
+      });
     }
     return result;
   }
@@ -302,7 +311,10 @@ std::vector<NetWeight> firstReweight(const std::string& log)
   for (auto it = std::sregex_iterator(first.begin(), first.end(), re);
        it != std::sregex_iterator();
        ++it) {
-    result.push_back({std::stof((*it)[1]), std::stof((*it)[2])});
+    result.push_back({
+        .slack = std::stof((*it)[1]),
+        .weight = std::stof((*it)[2]),
+    });
   }
   return result;
 }
@@ -482,6 +494,74 @@ TEST_F(TimingDrivenTest, VirtualCtsClampsTheSkewFraction)
   // Unclamped, the doubled insertion delays move it by about 2 ns.
   EXPECT_NEAR(std::stof(m[1]), slack_at_one, 1e-12);
   EXPECT_EQ(result.stop, PlaceStop::kConverged);
+}
+
+// With the registers on a staircase that rises to the right, at steps that
+// widen in y, Manhattan distances add up along it, so the minimum spanning
+// tree virtual CTS builds is the chain through them in order.  A register's
+// distance through the tree to the root, the register nearest the centroid,
+// is then the Manhattan distance between them.  Each register gets that
+// distance over the largest one, times the skew fraction of the period, as
+// latency.
+TEST_F(TimingDrivenTest, VirtualCtsLatencyFollowsTreeDistance)
+{
+  constexpr float kPeriodNs = 2;
+  const sta::Clock* clk = makeClock(kPeriodNs);
+  std::vector<odb::dbITerm*> sinks;
+  for (odb::dbITerm* iterm : block_->findNet("clk")->getITerms()) {
+    sinks.push_back(iterm);
+  }
+  std::vector<odb::Point> locations;
+  for (std::size_t i = 0; i < sinks.size(); ++i) {
+    const int step = static_cast<int>(i);
+    const odb::Point location(1000 + 1500 * step,
+                              1000 + 40 * step * (step + 1) / 2);
+    sinks[i]->getInst()->setLocation(location.x(), location.y());
+    sinks[i]->getInst()->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    locations.push_back(location);
+  }
+  ASSERT_TRUE(block_->getDieArea().intersects(locations.back()));
+
+  // The root, which must be unique.
+  double sum_x = 0;
+  double sum_y = 0;
+  for (const odb::Point& p : locations) {
+    sum_x += p.x();
+    sum_y += p.y();
+  }
+  const double cx = sum_x / locations.size();
+  const double cy = sum_y / locations.size();
+  std::vector<double> from_centroid;
+  from_centroid.reserve(locations.size());
+  for (const odb::Point& p : locations) {
+    from_centroid.push_back(std::abs(p.x() - cx) + std::abs(p.y() - cy));
+  }
+  std::vector<double> sorted = from_centroid;
+  std::ranges::sort(sorted);
+  ASSERT_LT(sorted[0], sorted[1]);
+  const odb::Point root = locations[std::ranges::min_element(from_centroid)
+                                    - from_centroid.begin()];
+  const auto tree_dist = [&root](const odb::Point& p) {
+    return odb::Point::manhattanDistance(p, root);
+  };
+  int64_t max_dist = 0;
+  for (const odb::Point& p : locations) {
+    max_dist = std::max<int64_t>(max_dist, tree_dist(p));
+  }
+
+  ClockBase clock_base(sta_.get(), db_.get(), &logger_);
+  ASSERT_TRUE(clock_base.executeVirtualCts());
+
+  const double max_latency = clock_base.getMaxSkewFraction() * kPeriodNs * 1e-9;
+  for (std::size_t i = 0; i < sinks.size(); ++i) {
+    float latency = 0;
+    const sta::Pin* pin = db_network_->dbToSta(sinks[i]);
+    ASSERT_TRUE(hasLatency(clk, pin, &latency)) << db_network_->pathName(pin);
+    EXPECT_NEAR(latency,
+                max_latency * tree_dist(locations[i]) / max_dist,
+                1e-6 * max_latency)
+        << db_network_->pathName(pin);
+  }
 }
 
 // Without a clock, virtual CTS and net reweighting are skipped with warnings,

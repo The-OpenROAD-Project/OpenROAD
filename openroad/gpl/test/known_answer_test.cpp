@@ -207,7 +207,7 @@ void expectEvenlySpread(const std::vector<odb::dbInst*>& cells,
   constexpr int kTiles = 4;
   const int width = core.dx() / kTiles;
   const int height = core.dy() / kTiles;
-  std::vector<double> used(kTiles * kTiles);
+  std::vector<double> used(static_cast<std::size_t>(kTiles) * kTiles);
   for (odb::dbInst* inst : cells) {
     const odb::Rect box = inst->getBBox()->getBox();
     for (int tx = 0; tx < kTiles; ++tx) {
@@ -361,6 +361,7 @@ TEST_F(KnownAnswerTest, UnanchoredClusterUnderPlaceIos)
   DesignBuilder builder(db_.get());
   const std::vector<odb::dbInst*> chain = makeChain(builder, 11);
   std::vector<odb::dbInst*> loose;
+  loose.reserve(5);
   for (int i = 0; i < 5; ++i) {
     loose.push_back(builder.addCell("loose" + std::to_string(i)));
   }
@@ -397,6 +398,80 @@ TEST_F(KnownAnswerTest, UnanchoredClusterUnderPlaceIos)
   }
 }
 
+// The center of one of an instance's pins.
+odb::Point pinCenter(odb::dbInst* inst, const char* pin)
+{
+  return inst->findITerm(pin)->getBBox().center();
+}
+
+// Two chains of two movable cells between fixed cells: one joins E pins to
+// W pins left to right, the other N pins to S pins bottom to top.  The gap
+// between each chain's fixed ends fits its movable cells exactly, so the only
+// placement with zero wirelength puts every pair of joined pins on top of
+// each other.  Any positive-weighted quadratic model has that same minimum,
+// so initial placement must reach it, as long as it accounts for where each
+// pin sits on its cell.
+TEST_F(KnownAnswerTest, InitialPlaceLinesUpPinsOnFixedEnds)
+{
+  DesignBuilder builder(db_.get());
+  const odb::Rect core = builder.core();
+  const auto fixed = [&](const std::string& name, const int x, const int y) {
+    odb::dbInst* inst = builder.addCell(name);
+    inst->setLocation(core.xMin() + x, core.yMin() + y);
+    inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+    return inst;
+  };
+  const auto join = [&](odb::dbInst* from,
+                        const char* from_pin,
+                        odb::dbInst* to,
+                        const char* to_pin,
+                        const std::string& net) {
+    builder.connect(from, from_pin, net);
+    builder.connect(to, to_pin, net);
+  };
+
+  // A cell is 800 x 2000 with 100-wide pins at the middle of each side, so
+  // its W and E pins are 700 apart and its S and N pins 1900.
+  odb::dbInst* left = fixed("left", 2000, 8000);
+  odb::dbInst* right = fixed("right", 2000 + 3 * 700, 8000);
+  odb::dbInst* bottom = fixed("bottom", 14000, 2000);
+  odb::dbInst* top = fixed("top", 14000, 2000 + 3 * 1900);
+  odb::dbInst* h0 = builder.addCell("h0");
+  odb::dbInst* h1 = builder.addCell("h1");
+  odb::dbInst* v0 = builder.addCell("v0");
+  odb::dbInst* v1 = builder.addCell("v1");
+  join(left, "E", h0, "W", "h_a");
+  join(h0, "E", h1, "W", "h_b");
+  join(h1, "E", right, "W", "h_c");
+  join(bottom, "N", v0, "S", "v_a");
+  join(v0, "N", v1, "S", "v_b");
+  join(v1, "N", top, "S", "v_c");
+
+  Replace replace{
+      db_.get(), sta_.get(), nullptr, nullptr, nullptr, nullptr, &logger_};
+  replace.doInitialPlace(1, PlaceOptions{});
+
+  // The solve stops at a tolerance and positions round to DBU.
+  constexpr int kTolerance = 10;
+  const auto expect_joined =
+      [](odb::dbInst* a, const char* a_pin, odb::dbInst* b, const char* b_pin) {
+        const odb::Point pa = pinCenter(a, a_pin);
+        const odb::Point pb = pinCenter(b, b_pin);
+        EXPECT_NEAR(pa.x(), pb.x(), kTolerance)
+            << a->getName() << "/" << a_pin << " to " << b->getName() << "/"
+            << b_pin;
+        EXPECT_NEAR(pa.y(), pb.y(), kTolerance)
+            << a->getName() << "/" << a_pin << " to " << b->getName() << "/"
+            << b_pin;
+      };
+  expect_joined(left, "E", h0, "W");
+  expect_joined(h0, "E", h1, "W");
+  expect_joined(h1, "E", right, "W");
+  expect_joined(bottom, "N", v0, "S");
+  expect_joined(v0, "N", v1, "S");
+  expect_joined(v1, "N", top, "S");
+}
+
 // Cells on no nets have empty rows in the initial placement matrix. They
 // stay at the core center and do not disturb the solve for the chain.
 TEST_F(KnownAnswerTest, InitialPlaceKeepsCellsOnNoNets)
@@ -405,6 +480,7 @@ TEST_F(KnownAnswerTest, InitialPlaceKeepsCellsOnNoNets)
   const std::vector<odb::dbInst*> chain = makeChain(builder, 11);
   // makeUnconnected's names would collide with the chain's.
   std::vector<odb::dbInst*> unconnected;
+  unconnected.reserve(3);
   for (int i = 0; i < 3; ++i) {
     unconnected.push_back(builder.addCell("spare" + std::to_string(i)));
   }
@@ -423,6 +499,66 @@ TEST_F(KnownAnswerTest, InitialPlaceKeepsCellsOnNoNets)
     EXPECT_NEAR(center(inst).y(), builder.core().yCenter(), 1)
         << inst->getName();
   }
+}
+
+TEST_F(KnownAnswerTest, InitialPlaceLargeParallelDeterministic)
+{
+  constexpr int kGrid = 36;
+  constexpr int kDieSize = 44000;
+  DesignBuilder builder(db_.get(), /*cell_sites=*/1);
+  odb::dbSite* site = (*builder.block()->getRows().begin())->getSite();
+  while (!builder.block()->getRows().empty()) {
+    odb::dbRow::destroy(*builder.block()->getRows().begin());
+  }
+  builder.block()->setDieArea({0, 0, kDieSize, kDieSize});
+  for (int r = 0; r < 20; ++r) {
+    odb::dbRow::create(builder.block(),
+                       ("r" + std::to_string(r)).c_str(),
+                       site,
+                       2000,
+                       2000 + r * DesignBuilder::kRowHeight,
+                       odb::dbOrientType::R0,
+                       odb::dbRowDir::HORIZONTAL,
+                       200,
+                       DesignBuilder::kSiteWidth);
+  }
+  builder.block()->setCoreArea(builder.block()->computeCoreArea());
+  const auto lattice = makeLattice(builder, kGrid, kGrid);
+  auto run_initial = [&](const int threads, const int max_fanout = 200) {
+    for (const auto& col : lattice) {
+      for (odb::dbInst* inst : col) {
+        inst->setPlacementStatus(odb::dbPlacementStatus::UNPLACED);
+      }
+    }
+    Replace{db_.get(), sta_.get(), nullptr, nullptr, nullptr, nullptr, &logger_}
+        .doInitialPlace(threads,
+                        PlaceOptions{.initialPlaceMaxFanout = max_fanout});
+    std::vector<odb::Point> centers;
+    for (const auto& col : lattice) {
+      for (odb::dbInst* inst : col) {
+        centers.push_back(center(inst));
+      }
+    }
+    return centers;
+  };
+  const std::vector<odb::Point> p1 = run_initial(1);
+  ASSERT_EQ(run_initial(16), p1);
+  ASSERT_EQ(run_initial(64), p1);
+  ASSERT_EQ(run_initial(1, /*max_fanout=*/-1), p1);
+  std::vector<double> col_idx;
+  std::vector<double> row_idx;
+  std::vector<double> xs;
+  std::vector<double> ys;
+  for (std::size_t i = 0; i < kGrid; ++i) {
+    for (std::size_t j = 0; j < kGrid; ++j) {
+      col_idx.push_back(i);
+      row_idx.push_back(j);
+      xs.push_back(p1[i * kGrid + j].x());
+      ys.push_back(p1[i * kGrid + j].y());
+    }
+  }
+  EXPECT_GT(spearman(col_idx, xs), 0.95);
+  EXPECT_GT(spearman(row_idx, ys), 0.95);
 }
 
 }  // namespace

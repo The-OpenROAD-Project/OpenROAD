@@ -31,6 +31,7 @@
 
 #include "gui/gui.h"
 #include "gui_utils.h"
+#include "web/core.h"
 
 Q_DECLARE_METATYPE(web::Selected);
 Q_DECLARE_METATYPE(web::Descriptor::Editor);

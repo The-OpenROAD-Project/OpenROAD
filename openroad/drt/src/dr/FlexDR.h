@@ -32,6 +32,7 @@
 #include "db/tech/frTechObject.h"
 #include "db/tech/frViaDef.h"
 #include "dr/AbstractDRGraphics.h"
+#include "dr/DRWorkerGCContext.h"
 #include "dr/FlexGridGraph.h"
 #include "dr/FlexMazeTypes.h"
 #include "dr/FlexWavefront.h"
@@ -330,7 +331,8 @@ class FlexDRWorker
         workerMarkerCost_(router_cfg->MARKERCOST),
         historyMarkers_(std::vector<std::set<FlexMazeIdx>>(3)),
         gridGraph_(design->getTech(), logger, this, router_cfg),
-        rq_(this)
+        rq_(this),
+        gc_ctx_(this)
   {
   }
   // setters
@@ -358,6 +360,7 @@ class FlexDRWorker
   void setMazeEndIter(int in) { mazeEndIter_ = in; }
   void setRipupMode(RipUpMode in) { ripupMode_ = in; }
   void setFollowGuide(bool in) { followGuide_ = in; }
+  void setStopOnMarkerGrowth(bool in) { stopOnMarkerGrowth_ = in; }
   void setCost(frUInt4 drcCostIn,
                frUInt4 markerCostIn,
                frUInt4 workerFixedShapeCostIn,
@@ -579,6 +582,9 @@ class FlexDRWorker
       boundaryPin_;
   int pinCnt_{0};
   int initNumMarkers_{0};
+  // stop routing once the markers grow far past initNumMarkers_ (stubborn
+  // tiles only, see route_queue_markersGrew)
+  bool stopOnMarkerGrowth_{false};
   std::map<FlexMazeIdx, drAccessPattern*> apSVia_;
   std::set<FlexMazeIdx> planarHistoryMarkers_;
   std::set<FlexMazeIdx> viaHistoryMarkers_;
@@ -593,6 +599,9 @@ class FlexDRWorker
   FlexDRWorkerRegionQuery rq_;
   std::vector<frNonDefaultRule*> ndrs_;
 
+  // The checker's view of this worker; not serialized. Declared before
+  // gcWorker_ so it outlives it.
+  DRWorkerGCContext gc_ctx_;
   // persistent gc worker
   std::unique_ptr<FlexGCWorker> gcWorker_;
 
@@ -612,6 +621,13 @@ class FlexDRWorker
   // hellpers
   bool isRoutePatchWire(const frPatchWire* pwire) const;
   bool isRouteVia(const frVia* via) const;
+  template <typename T>
+  bool isRouteApPathSeg(const T* ps) const
+  {
+    return ps->isApPathSeg()
+           && (isInitDR() ? getRouteBox().overlaps(ps->getApLoc())
+                          : getRouteBox().intersects(ps->getApLoc()));
+  }
   // init
   void init(const frDesign* design);
   void initNets(const frDesign* design);
@@ -809,6 +825,7 @@ class FlexDRWorker
   // route_queue
   void route_queue();
   void route_queue_main(std::queue<RouteQueueEntry>& rerouteQueue);
+  bool route_queue_markersGrew(int num_routed);
   void addMinAreaPatches_poly(gcNet* drcNet, drNet* net);
   void cleanUnneededPatches_poly(gcNet* drcNet, drNet* net);
   void modEolCosts_poly(gcNet* net, ModCostType modType);
@@ -976,7 +993,8 @@ class FlexDRWorker
       std::vector<FlexMazeIdx>& connComps,
       FlexMazeIdx& ccMazeIdx1,
       FlexMazeIdx& ccMazeIdx2,
-      odb::Point& centerPt);
+      odb::Point& centerPt,
+      drPin*& srcPin);
   void mazePinInit();
   drPin* routeNet_getNextDst(
       FlexMazeIdx& ccMazeIdx1,
@@ -988,7 +1006,14 @@ class FlexDRWorker
       std::vector<FlexMazeIdx>& connComps,
       frOrderedIdSet<drPin*>& unConnPins,
       std::map<FlexMazeIdx, frOrderedIdSet<drPin*>>& mazeIdx2unConnPins,
-      bool isFirstConn);
+      bool isFirstConn,
+      drPin* srcPin);
+  // Maze indices of the access points of pin that are strongly connected to
+  // its access point at mi: those on a port that has an access point at mi.
+  // The ports of a pin are only weakly connected, so a route may pass through
+  // the shapes of one port but never from one port to another.
+  std::set<FlexMazeIdx> routeNet_strongApMazeIdx(drPin* pin,
+                                                 const FlexMazeIdx& mi);
   void routeNet_postAstarWritePath(
       drNet* net,
       std::vector<FlexMazeIdx>& points,
@@ -1178,5 +1203,6 @@ class FlexDRWorker
   template <class Archive>
   void serialize(Archive& ar, unsigned int version);
   friend class boost::serialization::access;
+  friend class InterLayerCutSpacingTest;
 };
 }  // namespace drt

@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
@@ -5089,6 +5090,20 @@ void DbMarkerDescriptor::visitAllObjects(
   for (auto* category : block->getMarkerCategories()) {
     for (odb::dbMarker* marker : category->getAllMarkers()) {
       func({marker, this});
+    }
+  }
+}
+
+void DbMarkerDescriptor::paintMarkers(odb::dbMarkerCategory* category,
+                                      Painter& painter) const
+{
+  Painter::Color brush = Painter::kWhite;
+  brush.a = 50;
+  painter.setPen(Painter::kWhite, true, 0);
+  painter.setBrush(brush, Painter::Brush::kDiagonal);
+  for (odb::dbMarker* marker : category->getAllMarkers()) {
+    if (marker->isVisible()) {
+      paintMarker(marker, painter);
     }
   }
 }

@@ -5,12 +5,14 @@
 #include <any>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <functional>
 #include <future>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -33,9 +35,12 @@
 #include "boost/json/object.hpp"
 #include "boost/json/parse.hpp"
 #include "boost/json/serialize.hpp"
+#include "color.h"
 #include "db_sta/dbNetwork.hh"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "request_handler.h"
 #include "shape_collector.h"
 #include "sta/FuncExpr.hh"
@@ -45,6 +50,7 @@
 #include "sta/Sequential.hh"
 #include "tile_generator.h"
 #include "timing_report.h"
+#include "tst/db_fixture.h"
 #include "tst/nangate45_fixture.h"
 #include "utl/Logger.h"
 #include "web/core.h"
@@ -459,8 +465,8 @@ class OptionHeatMap : public web::HeatMapDataSource
     addMultipleChoiceSetting(
         "Layer",
         "Layer:",
-        []() { return std::vector<std::string>{"metal1", "metal2"}; },
-        [this]() { return layer_; },
+        [] { return std::vector<std::string>{"metal1", "metal2"}; },
+        [this] { return layer_; },
         [this](const std::string& value) { layer_ = value; });
   }
 
@@ -659,7 +665,7 @@ class TileHandlerTest : public tst::Nangate45Fixture
   // can exercise a "Flywires only" flip against it.
   void primeInspected(const web::Selected& sel)
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.current_inspected = sel;
     state_.highlight_source = SessionState::HighlightSource::kInspected;
   }
@@ -1043,13 +1049,15 @@ TEST(ContentSecurityPolicy, NamesTheSameHostWebSocket)
 // space would end the directive and let the client add its own sources.
 TEST(ContentSecurityPolicy, UnspellableHostGetsSelfOnly)
 {
-  for (const char* host : {"",
-                           "[::1]:8080",
-                           "a; script-src *",
-                           "a b",
-                           "localhost:",
-                           "localhost:80a",
-                           ":8080"}) {
+  for (const char* host : {
+           "",
+           "[::1]:8080",
+           "a; script-src *",
+           "a b",
+           "localhost:",
+           "localhost:80a",
+           ":8080",
+       }) {
     const std::string policy = contentSecurityPolicy(host);
     EXPECT_NE(policy.find("connect-src 'self' data:;"), std::string::npos)
         << host << ": " << policy;
@@ -1428,12 +1436,14 @@ TEST(BrowserLaunchSkipReason, AlwaysBeatsEveryClause)
 TEST(BrowserSkipReasonText, EveryReasonReadsInsideTheMessage)
 {
   EXPECT_TRUE(browserSkipReasonText(LaunchSkip::kNone).empty());
-  for (const LaunchSkip reason : {LaunchSkip::kFlag,
-                                  LaunchSkip::kOptOut,
-                                  LaunchSkip::kSshSession,
-                                  LaunchSkip::kBatchJob,
-                                  LaunchSkip::kRemoteDisplay,
-                                  LaunchSkip::kNoDisplay}) {
+  for (const LaunchSkip reason : {
+           LaunchSkip::kFlag,
+           LaunchSkip::kOptOut,
+           LaunchSkip::kSshSession,
+           LaunchSkip::kBatchJob,
+           LaunchSkip::kRemoteDisplay,
+           LaunchSkip::kNoDisplay,
+       }) {
     EXPECT_FALSE(browserSkipReasonText(reason).empty());
   }
 }
@@ -1541,7 +1551,7 @@ TEST(GenerateAuthToken, IsHexAndUnpredictable)
 {
   const std::string token = generateAuthToken();
   EXPECT_EQ(token.size(), 32u);  // 128 bits
-  EXPECT_TRUE(std::all_of(token.begin(), token.end(), [](const char c) {
+  EXPECT_TRUE(std::ranges::all_of(token, [](const char c) {
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
   }));
   // Not proof of entropy, but a token minted from a clock-free source must
@@ -1707,11 +1717,13 @@ TEST_F(TileHandlerTest, HonoursTheClientReportedDpr)
   };
   // 256 * dpr, rounded — matching renderTileBuffer.
   const Case cases[] = {
-      {1.0, 256},
-      {1.25, 320},
-      {1.75, 448},  // was snapped to 1.5 (384 px) by the old ladder
-      {2.0, 512},
-      {2.5, 640},  // was snapped to 2.0 (512 px)
+      {.requested = 1.0, .expected_px = 256},
+      {.requested = 1.25, .expected_px = 320},
+      // 1.75 was snapped to 1.5 (384 px) by the old ladder.
+      {.requested = 1.75, .expected_px = 448},
+      {.requested = 2.0, .expected_px = 512},
+      // 2.5 was snapped to 2.0 (512 px).
+      {.requested = 2.5, .expected_px = 640},
   };
   for (const Case& c : cases) {
     WebSocketRequest req;
@@ -1747,7 +1759,10 @@ TEST_F(TileHandlerTest, ClampsDprIntoRange)
 {
   for (const auto& [requested, expected] :
        std::vector<std::pair<std::string, uint32_t>>{
-           {"0.5", 256}, {"-1", 256}, {"8", 768}}) {
+           {"0.5", 256},
+           {"-1", 256},
+           {"8", 768},
+       }) {
     WebSocketRequest req;
     req.id = 1;
     req.type = WebSocketRequest::kTile;
@@ -1935,7 +1950,7 @@ TEST_F(TileHandlerTest, BaseTileExcludesHighlights)
 {
   // Put a highlight rect in the state — base tiles should NOT include it.
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.highlight_rects.emplace_back(0, 0, 50000, 50000);
   }
 
@@ -1957,7 +1972,7 @@ TEST_F(TileHandlerTest, OverlayTileReturnsPng)
   // back as kEmpty (see OverlayTileWithNothingSelectedIsEmpty).  Give it a
   // highlight so there is an image to check the framing of.
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.highlight_rects.emplace_back(0, 0, 50000, 50000);
   }
   WebSocketRequest req;
@@ -1983,7 +1998,7 @@ TEST_F(TileHandlerTest, OverlayTileReturnsPng)
 TEST_F(TileHandlerTest, OverlayTileHonoursTheRequestedPixelCount)
 {
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.highlight_rects.emplace_back(0, 0, 50000, 50000);
   }
   for (const uint32_t px : {240u, 320u, 400u, 480u}) {
@@ -2003,7 +2018,7 @@ TEST_F(TileHandlerTest, OverlayTileClampsAndFallsBack)
   // Sizing is read off the returned PNG, so the overlay has to have something
   // to draw; with nothing highlighted it comes back empty and carries no image.
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.highlight_rects.emplace_back(0, 0, 50000, 50000);
   }
   const std::vector<std::pair<std::string, uint32_t>> cases = {
@@ -2027,7 +2042,7 @@ TEST_F(TileHandlerTest, OverlayTileUsesHighlightState)
 {
   // Put a highlight rect in the state
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.highlight_rects.emplace_back(0, 0, 50000, 50000);
   }
 
@@ -2060,7 +2075,7 @@ TEST_F(TileHandlerTest, FlywiresOnlySuppressesWireShapes)
   EXPECT_EQ(resp.type, WebSocketResponse::kPng);
 
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     EXPECT_FALSE(state_.highlight_lines.empty())
         << "flywires_only should produce driver->sink lines";
     for (const auto& r : state_.highlight_rects) {
@@ -2075,7 +2090,7 @@ TEST_F(TileHandlerTest, FlywiresOnlySuppressesWireShapes)
   resp = handler_->handleOverlayTile(req, state_);
   EXPECT_EQ(resp.type, WebSocketResponse::kPng);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     EXPECT_FALSE(state_.highlight_lines.empty())
         << "unrouted net keeps flywires with the toggle off (GUI parity)";
     bool has_wire_rect = false;
@@ -2119,13 +2134,13 @@ TEST_F(TileHandlerTest, UnroutedNetFlywiresAreNotCollectedTwice)
   WebSocketRequest req = overlayRequest(30, /*flywires_only=*/false);
   // A flip is what re-derives the highlight, so start from the other state.
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.flywires_only = true;
   }
   auto resp = handler_->handleOverlayTile(req, state_);
   EXPECT_EQ(resp.type, WebSocketResponse::kPng);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_EQ(state_.highlight_lines.size(), 1u)
       << "one driver x one sink is one flywire, not one per collector";
 }
@@ -2139,7 +2154,7 @@ TEST_F(TileHandlerTest, HighlightGroupsHonourFlywiresOnly)
 
   static FakeNetDescriptor net_descriptor;
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.highlight_groups[0].insert(
         net_descriptor.makeSelected(std::any(net)));
   }
@@ -2148,7 +2163,7 @@ TEST_F(TileHandlerTest, HighlightGroupsHonourFlywiresOnly)
   auto resp = handler_->handleOverlayTile(req, state_);
   EXPECT_EQ(resp.type, WebSocketResponse::kPng);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_FALSE(state_.highlight_group_lines.empty())
       << "the group member's flywires should be drawn in the group colour";
   for (const auto& colored : state_.highlight_group_rects) {
@@ -2171,7 +2186,7 @@ TEST_F(TileHandlerTest, GeometryChangeRebuildsHighlightGroupShapes)
 
   static LocalBBoxInstDescriptor inst_descriptor;
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.highlight_groups[0].insert(
         inst_descriptor.makeSelected(std::any(inst)));
   }
@@ -2182,7 +2197,7 @@ TEST_F(TileHandlerTest, GeometryChangeRebuildsHighlightGroupShapes)
             WebSocketResponse::kPng);
   odb::Rect before;
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     ASSERT_EQ(state_.highlight_group_rects.size(), 1u);
     before = state_.highlight_group_rects.front().rect;
   }
@@ -2196,7 +2211,7 @@ TEST_F(TileHandlerTest, GeometryChangeRebuildsHighlightGroupShapes)
   ASSERT_EQ(handler_->handleOverlayTile(req, state_).type,
             WebSocketResponse::kPng);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   ASSERT_EQ(state_.highlight_group_rects.size(), 1u);
   EXPECT_NE(state_.highlight_group_rects.front().rect, before)
       << "the group rectangle must follow the instance to its new placement";
@@ -2237,7 +2252,7 @@ TEST_F(TileHandlerTest, PolyDecompFlipRederivesHighlights)
   ASSERT_EQ(handler_->handleOverlayTile(req, state_).type,
             WebSocketResponse::kEmpty);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     EXPECT_TRUE(state_.highlight_rects.empty())
         << "an unchanged setting must not re-derive on every tile";
     EXPECT_FALSE(state_.poly_decomp);
@@ -2249,7 +2264,7 @@ TEST_F(TileHandlerTest, PolyDecompFlipRederivesHighlights)
   ASSERT_EQ(handler_->handleOverlayTile(req, state_).type,
             WebSocketResponse::kPng);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_FALSE(state_.highlight_rects.empty())
       << "the highlight shapes must be re-derived under the new setting";
   EXPECT_TRUE(state_.poly_decomp)
@@ -2265,7 +2280,7 @@ TEST_F(TileHandlerTest, PolyDecompFlipDoesNotResurrectClearedHighlights)
   {
     // An explicit "clear highlights" keeps the inspected object but leaves
     // the source at kNone.
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.current_inspected = net_descriptor.makeSelected(std::any(net));
   }
 
@@ -2274,7 +2289,7 @@ TEST_F(TileHandlerTest, PolyDecompFlipDoesNotResurrectClearedHighlights)
   ASSERT_EQ(handler_->handleOverlayTile(req, state_).type,
             WebSocketResponse::kEmpty);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.highlight_rects.empty())
       << "a toggle must not bring back highlights the user cleared";
 }
@@ -2286,7 +2301,7 @@ TEST_F(TileHandlerTest, FlywiresToggleDoesNotResurrectClearedHighlights)
 
   static FakeNetDescriptor net_descriptor;
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.current_inspected = net_descriptor.makeSelected(std::any(net));
     // Simulate an explicit "clear highlights" that kept the inspected
     // object (e.g. DRC clear): vectors empty, highlights inactive.
@@ -2297,7 +2312,7 @@ TEST_F(TileHandlerTest, FlywiresToggleDoesNotResurrectClearedHighlights)
   // Nothing was resurrected, so the overlay drew nothing and carries no image.
   EXPECT_EQ(resp.type, WebSocketResponse::kEmpty);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.highlight_lines.empty())
       << "toggle flip must not resurrect cleared highlights";
   EXPECT_TRUE(state_.highlight_rects.empty());
@@ -2326,7 +2341,7 @@ TEST_F(TileHandlerTest, NonNetPayloadWithIsNetDoesNotThrow)
   auto resp = handler_->handleOverlayTile(req, state_);
   EXPECT_EQ(resp.type, WebSocketResponse::kPng);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.highlight_lines.empty());
   EXPECT_FALSE(state_.highlight_rects.empty())
       << "non-dbNet payload should use the generic highlight path";
@@ -2351,7 +2366,7 @@ TEST_F(TileHandlerTest, FlywiresSkipSupplyNets)
   // A supply net gets no flywires, so the overlay drew nothing.
   EXPECT_EQ(resp.type, WebSocketResponse::kEmpty);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.highlight_lines.empty())
       << "supply nets must not get flywires (GUI parity)";
 }
@@ -2370,7 +2385,7 @@ TEST_F(TileHandlerTest, FlywiresFlipPreservesMultiSelection)
 
   static FakeNetDescriptor net_descriptor;
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     // As after two shift+clicks: both nets selected, the second one inspected.
     state_.selection_set.insert(net_descriptor.makeSelected(std::any(net_a)));
     state_.selection_set.insert(net_descriptor.makeSelected(std::any(net_b)));
@@ -2384,7 +2399,7 @@ TEST_F(TileHandlerTest, FlywiresFlipPreservesMultiSelection)
   ASSERT_EQ(handler_->handleOverlayTile(req, state_).type,
             WebSocketResponse::kPng);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     EXPECT_EQ(state_.highlight_lines.size(), 2u)
         << "both selected nets must keep their flywires across the flip";
   }
@@ -2393,7 +2408,7 @@ TEST_F(TileHandlerTest, FlywiresFlipPreservesMultiSelection)
   req = overlayRequest(26, /*flywires_only=*/false);
   ASSERT_EQ(handler_->handleOverlayTile(req, state_).type,
             WebSocketResponse::kPng);
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_EQ(state_.highlight_lines.size(), 2u)
       << "un-toggling must not narrow the selection either";
 }
@@ -2412,7 +2427,7 @@ TEST_F(TileHandlerTest, FlywiresFlipAfterLinkFollowKeepsSingleObject)
 
   static FakeNetDescriptor net_descriptor;
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.selection_set.insert(net_descriptor.makeSelected(std::any(net_a)));
     state_.selection_set.insert(net_descriptor.makeSelected(std::any(net_b)));
     state_.selection_itr = state_.selection_set.end();
@@ -2424,7 +2439,7 @@ TEST_F(TileHandlerTest, FlywiresFlipAfterLinkFollowKeepsSingleObject)
   ASSERT_EQ(handler_->handleOverlayTile(req, state_).type,
             WebSocketResponse::kPng);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_EQ(state_.highlight_lines.size(), 1u)
       << "the link target's highlight must not grow into the selection set";
 }
@@ -2451,7 +2466,7 @@ TEST_F(TileHandlerTest, FlywiresOnlyKeepsSpecialWireShapes)
   ASSERT_EQ(handler_->handleOverlayTile(req, state_).type,
             WebSocketResponse::kPng);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.highlight_lines.empty())
       << "a routed special net gets no flywires (GUI parity)";
   const auto& rects = state_.highlight_rects;
@@ -2482,7 +2497,7 @@ TEST_F(TileHandlerTest, FlywiresOnlySupplyNetKeepsShapes)
   ASSERT_EQ(handler_->handleOverlayTile(req, state_).type,
             WebSocketResponse::kPng);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.highlight_lines.empty())
       << "supply nets must not get flywires (GUI parity)";
   EXPECT_FALSE(state_.highlight_rects.empty())
@@ -2517,8 +2532,8 @@ TEST_F(TileHandlerTest, FocusedNetsGuidesTogglesGuides)
 {
   odb::dbNet* net = makeNetWithGuide(block_, lib_, getDb());
   {
-    std::lock_guard<std::mutex> lock(state_.focus_nets_mutex);
-    state_.focus_net_ids.insert(net->getId());  // net is focused
+    std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
+    state_.focus_net_names.insert(net->getName());  // net is focused
   }
   gen_->eagerInit();
 
@@ -2554,8 +2569,8 @@ TEST_F(TileHandlerTest, PerNetGuidesIgnoreGlobalToggle)
 {
   odb::dbNet* net = makeNetWithGuide(block_, lib_, getDb());
   {
-    std::lock_guard<std::mutex> lock(state_.route_guides_mutex);
-    state_.route_guide_net_ids.insert(net->getId());  // explicit per-net
+    std::scoped_lock<std::mutex> lock(state_.route_guides_mutex);
+    state_.route_guide_net_names.insert(net->getName());  // explicit per-net
   }
   gen_->eagerInit();
 
@@ -2577,6 +2592,42 @@ TEST_F(TileHandlerTest, PerNetGuidesIgnoreGlobalToggle)
       << "per-net route guides must render regardless of the global toggle";
 }
 
+// The client still holds a focus whose nets are all gone, so the tiles keep
+// filtering: no net is drawn, not even one that took a gone net's ID.
+TEST_F(TileHandlerTest, FocusOnAVanishedNetHidesEveryNet)
+{
+  odb::dbNet::create(block_, "idle");
+  odb::dbNet* gone = odb::dbNet::create(block_, "gone");
+  const uint32_t gone_id = gone->getId();
+  odb::dbNet::destroy(gone);
+  odb::dbNet* b = odb::dbNet::create(block_, "b");
+  ASSERT_EQ(b->getId(), gone_id);
+  b->setSpecial();
+  b->setSigType(odb::dbSigType::POWER);
+  odb::dbSWire* swire = odb::dbSWire::create(b, odb::dbWireType::ROUTED);
+  odb::dbSBox::create(swire,
+                      getDb()->getTech()->findLayer("metal1"),
+                      10000,
+                      10000,
+                      90000,
+                      20000,
+                      odb::dbWireShapeType::STRIPE);
+  gen_->eagerInit();
+
+  const auto tile = [&](const std::set<std::string>& focus) {
+    SessionState state;
+    state.focus_net_names = focus;
+    WebSocketRequest req;
+    req.id = 35;
+    req.type = WebSocketRequest::kTile;
+    req.json = parseObj(R"({"layer":"metal1","z":0,"x":0,"y":0})");
+    return handler_->handleTile(req, state).payload;
+  };
+  const auto focused_elsewhere = tile({"idle"});
+  ASSERT_NE(tile({}), focused_elsewhere) << "the strap is drawn with no focus";
+  EXPECT_EQ(tile({"gone"}), focused_elsewhere);
+}
+
 TEST_F(TileHandlerTest, HighlightSelectedTogglesSelectionHighlight)
 {
   // Anchor bounds with an instance, then put a selection highlight rect.
@@ -2585,7 +2636,7 @@ TEST_F(TileHandlerTest, HighlightSelectedTogglesSelectionHighlight)
   inst->setLocation(0, 0);
   inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.highlight_rects.emplace_back(10000, 10000, 90000, 90000);
   }
   gen_->eagerInit();
@@ -2634,7 +2685,7 @@ TEST_F(TileHandlerTest, HighlightSelectedAlsoGatesSelectionFlywires)
   const auto with_flywires
       = handler_->handleOverlayTile(fly_req, state_).payload;
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     ASSERT_FALSE(state_.highlight_lines.empty())
         << "precondition: flywires_only must produce driver->sink lines";
   }
@@ -2696,13 +2747,26 @@ TEST_F(TileHandlerTest, TileRejectsNonIntegerZoomInsteadOfThrowing)
     const char* json;
   };
   const Case cases[] = {
-      {"null zoom (a non-finite number after JSON.stringify)",
-       R"({"layer":"metal1","z":null,"x":0,"y":0})"},
-      {"fractional zoom", R"({"layer":"metal1","z":1.5,"x":0,"y":0})"},
-      {"null x", R"({"layer":"metal1","z":1,"x":null,"y":0})"},
-      {"zoom past the tile-grid ceiling",
-       R"({"layer":"metal1","z":60,"x":0,"y":0})"},
-      {"missing zoom", R"({"layer":"metal1","x":0,"y":0})"},
+      {
+          .what = "null zoom (a non-finite number after JSON.stringify)",
+          .json = R"({"layer":"metal1","z":null,"x":0,"y":0})",
+      },
+      {
+          .what = "fractional zoom",
+          .json = R"({"layer":"metal1","z":1.5,"x":0,"y":0})",
+      },
+      {
+          .what = "null x",
+          .json = R"({"layer":"metal1","z":1,"x":null,"y":0})",
+      },
+      {
+          .what = "zoom past the tile-grid ceiling",
+          .json = R"({"layer":"metal1","z":60,"x":0,"y":0})",
+      },
+      {
+          .what = "missing zoom",
+          .json = R"({"layer":"metal1","x":0,"y":0})",
+      },
   };
 
   uint32_t id = 700;
@@ -2727,9 +2791,11 @@ TEST_F(TileHandlerTest, TileStillServesOffGridCoordinates)
 {
   gen_->eagerInit();
 
-  for (const char* json : {R"({"layer":"metal1","z":0,"x":-1,"y":0})",
-                           R"({"layer":"metal1","z":0,"x":3,"y":7})",
-                           R"({"layer":"metal1","z":2,"x":9999,"y":0})"}) {
+  for (const char* json : {
+           R"({"layer":"metal1","z":0,"x":-1,"y":0})",
+           R"({"layer":"metal1","z":0,"x":3,"y":7})",
+           R"({"layer":"metal1","z":2,"x":9999,"y":0})",
+       }) {
     WebSocketRequest req;
     req.id = 710;
     req.type = WebSocketRequest::kTile;
@@ -2749,7 +2815,7 @@ TEST_F(TileHandlerTest, HoverNotGatedByHighlightSelected)
   inst->setLocation(0, 0);
   inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.hover_rects.emplace_back(10000, 10000, 90000, 90000);
   }
   gen_->eagerInit();
@@ -2847,7 +2913,7 @@ TEST_F(TileHandlerTest, HeatMapShowNumbersCanBeUpdated)
   auto set_resp = handler_->handleSetHeatMap(set_req, state_);
   EXPECT_EQ(set_resp.type, WebSocketResponse::kJson);
   {
-    std::lock_guard<std::mutex> lock(state_.heatmap_mutex);
+    std::scoped_lock<std::mutex> lock(state_.heatmap_mutex);
     ASSERT_TRUE(state_.heatmaps.count("Pin"));
     EXPECT_TRUE(state_.heatmaps.at("Pin")->getShowNumbers());
   }
@@ -2863,7 +2929,7 @@ TEST_F(TileHandlerTest, PlacementHeatMapGridDefaultsToGplBinSize)
   odb::dbIntProperty::create(block_, "gpl_bin_size_x", 4 * dbu);
   odb::dbIntProperty::create(block_, "gpl_bin_size_y", 5 * dbu);
 
-  std::lock_guard<std::mutex> lock(state_.heatmap_mutex);
+  std::scoped_lock<std::mutex> lock(state_.heatmap_mutex);
   auto& source = *state_.heatmaps.at("Placement");
   EXPECT_TRUE(source.canAdjustGrid());
   // A grid saved by an earlier session does not override the default.
@@ -2890,7 +2956,7 @@ TEST_F(TileHandlerTest, PlacementHeatMapDefaultGridIsBounded)
   odb::dbIntProperty::create(block_, "gpl_bin_size_x", 600);
   odb::dbIntProperty::create(block_, "gpl_bin_size_y", 600);
 
-  std::lock_guard<std::mutex> lock(state_.heatmap_mutex);
+  std::scoped_lock<std::mutex> lock(state_.heatmap_mutex);
   auto& source = *state_.heatmaps.at("Placement");
   source.ensureMap();
   const double expected = block_->dbuToMicrons(1200);
@@ -2926,7 +2992,7 @@ TEST_F(TileHandlerTest, HeatMapUseSelectedOnlyIsExposedAndSettable)
             WebSocketResponse::kJson);
 
   {
-    std::lock_guard<std::mutex> lock(state_.heatmap_mutex);
+    std::scoped_lock<std::mutex> lock(state_.heatmap_mutex);
     ASSERT_TRUE(state_.heatmaps.count("Pin"));
     EXPECT_TRUE(state_.heatmaps.at("Pin")->useSelectedOnly());
   }
@@ -2952,7 +3018,7 @@ TEST_F(TileHandlerTest, HeatMapIntSettingAcceptsFractional)
   auto set_resp = handler_->handleSetHeatMap(set_req, state_);
   EXPECT_EQ(set_resp.type, WebSocketResponse::kJson) << payloadStr(set_resp);
   {
-    std::lock_guard<std::mutex> lock(state_.heatmap_mutex);
+    std::scoped_lock<std::mutex> lock(state_.heatmap_mutex);
     ASSERT_TRUE(state_.heatmaps.count("Pin"));
     // 150.5 rounds to 151 (std::round half-away-from-zero).
     EXPECT_EQ(state_.heatmaps.at("Pin")->getColorAlpha(), 151);
@@ -2975,7 +3041,7 @@ TEST_F(TileHandlerTest, HeatMapDoubleSettingAcceptsInteger)
   auto set_resp = handler_->handleSetHeatMap(set_req, state_);
   EXPECT_EQ(set_resp.type, WebSocketResponse::kJson) << payloadStr(set_resp);
   {
-    std::lock_guard<std::mutex> lock(state_.heatmap_mutex);
+    std::scoped_lock<std::mutex> lock(state_.heatmap_mutex);
     ASSERT_TRUE(state_.heatmaps.count("Pin"));
     EXPECT_DOUBLE_EQ(state_.heatmaps.at("Pin")->getDisplayRangeMin(), 90.0);
   }
@@ -2987,7 +3053,7 @@ TEST_F(TileHandlerTest, HeatMapsMetadataIsLazyForInactiveSources)
   populate_calls = 0;
 
   web::registerHeatMapSource(
-      "Lazy Metadata Heat Map", "LazyMeta", "LazyMeta", []() {
+      "Lazy Metadata Heat Map", "LazyMeta", "LazyMeta", [] {
         return std::make_shared<LazyMetadataHeatMap>(processLogger(),
                                                      &populate_calls);
       });
@@ -3020,7 +3086,7 @@ TEST_F(TileHandlerTest, HeatMapOptionChangeRebuildsMap)
   source->setChip(chip_);
   {
     // Not registered: the registry outlives this fixture and its logger.
-    std::lock_guard<std::mutex> lock(state_.heatmap_mutex);
+    std::scoped_lock<std::mutex> lock(state_.heatmap_mutex);
     state_.heatmaps["Option"] = source;
   }
 
@@ -3418,14 +3484,18 @@ class SelectHandlerTest : public tst::Nangate45Fixture
     block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
     block_->setCoreArea(odb::Rect(0, 0, 100000, 100000));
     placeInst("BUF_X16", "buf1", 0, 0);
-    fake_current_ = {.name = "current",
-                     .type = "FakeCurrent",
-                     .bbox = {0, 0, 100, 100},
-                     .properties = {}};
-    fake_previous_ = {.name = "previous",
-                      .type = "FakePrevious",
-                      .bbox = {100, 100, 200, 200},
-                      .properties = {}};
+    fake_current_ = {
+        .name = "current",
+        .type = "FakeCurrent",
+        .bbox = {0, 0, 100, 100},
+        .properties = {},
+    };
+    fake_previous_ = {
+        .name = "previous",
+        .type = "FakePrevious",
+        .bbox = {100, 100, 200, 200},
+        .properties = {},
+    };
     gen_ = std::make_shared<TileGenerator>(
         getDb(), /*sta=*/nullptr, getLogger());
     tcl_eval_ = std::make_shared<TclEvaluator>(/*interp=*/nullptr, getLogger());
@@ -3666,7 +3736,7 @@ TEST_F(SelectHandlerTest, SelectWithConnectivityAddsSignalNets)
   EXPECT_EQ(root.at("connected_added").as_int64(), 2) << payloadStr(resp);
   EXPECT_EQ(root.at("selection_count").as_int64(), 3);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     EXPECT_EQ(state_.selection_set.size(), 3u);
   }
 }
@@ -3722,7 +3792,7 @@ TEST_F(SelectHandlerTest, InspectCollectsHighlightLines)
 {
   LineFakeDescriptor line_descriptor;
   {
-    std::lock_guard<std::mutex> lock(state_.selectables_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selectables_mutex);
     state_.selectables = {web::Selected(&fake_current_, &line_descriptor)};
   }
 
@@ -3734,7 +3804,7 @@ TEST_F(SelectHandlerTest, InspectCollectsHighlightLines)
   auto resp = handler_->handleInspect(req, state_);
   ASSERT_EQ(resp.type, WebSocketResponse::kJson) << payloadStr(resp);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     ASSERT_EQ(state_.highlight_lines.size(), 1u);
     EXPECT_EQ(state_.highlight_lines[0].p1, fake_current_.bbox.ll());
     EXPECT_EQ(state_.highlight_lines[0].p2, fake_current_.bbox.ur());
@@ -3763,7 +3833,7 @@ TEST_F(SelectHandlerTest, InspectInvalidIdReturnsError)
 TEST_F(SelectHandlerTest, InvalidInspectDoesNotPrimeHighlights)
 {
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.current_inspected = makeFakeSelected(&fake_current_);
     state_.highlight_source = SessionState::HighlightSource::kInspected;
   }
@@ -3775,7 +3845,7 @@ TEST_F(SelectHandlerTest, InvalidInspectDoesNotPrimeHighlights)
   ASSERT_EQ(handler_->handleInspect(req, state_).type,
             WebSocketResponse::kJson);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.highlight_rects.empty());
   EXPECT_EQ(state_.highlight_source, SessionState::HighlightSource::kNone)
       << "an empty selection must not leave the highlights primed";
@@ -3802,7 +3872,7 @@ TEST_F(SelectHandlerTest, HoverOverAHugeObjectSendsOneBox)
 {
   ManyShapesFakeDescriptor many(100000, /*lines=*/false);
   {
-    std::lock_guard<std::mutex> lock(state_.selectables_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selectables_mutex);
     state_.selectables = {web::Selected(&fake_current_, &many)};
   }
 
@@ -3826,7 +3896,7 @@ TEST_F(SelectHandlerTest, InspectOfAHugeObjectIsCoarsened)
 {
   ManyShapesFakeDescriptor many(100000, /*lines=*/false);
   {
-    std::lock_guard<std::mutex> lock(state_.selectables_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selectables_mutex);
     state_.selectables = {web::Selected(&fake_current_, &many)};
   }
 
@@ -3837,7 +3907,7 @@ TEST_F(SelectHandlerTest, InspectOfAHugeObjectIsCoarsened)
   ASSERT_EQ(handler_->handleInspect(req, state_).type,
             WebSocketResponse::kJson);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   ASSERT_EQ(state_.highlight_rects.size(), 1u);
   EXPECT_EQ(state_.highlight_rects[0], fake_current_.bbox);
 }
@@ -3847,7 +3917,7 @@ TEST_F(SelectHandlerTest, InspectOfAHugeLineObjectIsCoarsened)
 {
   ManyShapesFakeDescriptor many(100000, /*lines=*/true);
   {
-    std::lock_guard<std::mutex> lock(state_.selectables_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selectables_mutex);
     state_.selectables = {web::Selected(&fake_current_, &many)};
   }
 
@@ -3858,7 +3928,7 @@ TEST_F(SelectHandlerTest, InspectOfAHugeLineObjectIsCoarsened)
   ASSERT_EQ(handler_->handleInspect(req, state_).type,
             WebSocketResponse::kJson);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.highlight_lines.empty());
   ASSERT_EQ(state_.highlight_rects.size(), 1u);
   EXPECT_EQ(state_.highlight_rects[0], fake_current_.bbox);
@@ -3869,7 +3939,7 @@ TEST_F(SelectHandlerTest, InspectOfAHugeLineObjectIsCoarsened)
 TEST_F(SelectHandlerTest, SelectLayerConsumesAStaleSelection)
 {
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.highlight_groups[3].insert(makeFakeSelected(&fake_current_));
   }
   state_.selection_stale = true;
@@ -3882,7 +3952,7 @@ TEST_F(SelectHandlerTest, SelectLayerConsumesAStaleSelection)
             WebSocketResponse::kJson);
 
   EXPECT_FALSE(state_.selection_stale.load());
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.highlight_groups[3].empty());
 }
 
@@ -3891,7 +3961,7 @@ TEST_F(SelectHandlerTest, SelectLayerConsumesAStaleSelection)
 TEST_F(SelectHandlerTest, ContextActionDropsAStaleSelection)
 {
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.selection_set.insert(makeFakeSelected(&fake_current_));
   }
   state_.selection_stale = true;
@@ -3911,12 +3981,17 @@ TEST_F(SelectHandlerTest, SelectClearsTimingState)
 {
   // Populate timing state
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
-    state_.timing_rects.push_back(
-        {odb::Rect(0, 0, 1, 1), {.r = 255, .g = 0, .b = 0, .a = 255}, ""});
-    state_.timing_lines.push_back({odb::Point(0, 0),
-                                   odb::Point(1, 1),
-                                   {.r = 0, .g = 255, .b = 0, .a = 255}});
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
+    state_.timing_rects.push_back({
+        .rect = odb::Rect(0, 0, 1, 1),
+        .color = {.r = 255, .g = 0, .b = 0, .a = 255},
+        .layer = "",
+    });
+    state_.timing_lines.push_back({
+        .p1 = odb::Point(0, 0),
+        .p2 = odb::Point(1, 1),
+        .color = {.r = 0, .g = 255, .b = 0, .a = 255},
+    });
   }
 
   WebSocketRequest req;
@@ -3928,7 +4003,7 @@ TEST_F(SelectHandlerTest, SelectClearsTimingState)
   handler_->handleSelect(req, state_);
 
   // Timing state should be cleared after select
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.timing_rects.empty());
   EXPECT_TRUE(state_.timing_lines.empty());
 }
@@ -3936,7 +4011,7 @@ TEST_F(SelectHandlerTest, SelectClearsTimingState)
 TEST_F(SelectHandlerTest, SelectClearsInspectorHistoryWhenNothingIsPicked)
 {
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.current_inspected = makeFakeSelected(&fake_current_);
     state_.navigation_history.push_back(
         {.sel = makeFakeSelected(&fake_previous_), .xfm = {}});
@@ -3955,7 +4030,7 @@ TEST_F(SelectHandlerTest, SelectClearsInspectorHistoryWhenNothingIsPicked)
   EXPECT_NE(json.find("\"can_navigate_back\":0"), std::string::npos);
   EXPECT_NE(json.find("\"selected\":[]"), std::string::npos);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_FALSE(state_.current_inspected);
   EXPECT_TRUE(state_.navigation_history.empty());
 }
@@ -3968,11 +4043,11 @@ TEST_F(SelectHandlerTest, InspectBackRestoresPreviousObject)
   ASSERT_TRUE(block_selected);
 
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.current_inspected = initial_selected;
   }
   {
-    std::lock_guard<std::mutex> lock(state_.selectables_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selectables_mutex);
     state_.selectables = {block_selected};
   }
 
@@ -3987,7 +4062,7 @@ TEST_F(SelectHandlerTest, InspectBackRestoresPreviousObject)
             std::string::npos);
 
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     EXPECT_TRUE(state_.current_inspected);
     EXPECT_NE(state_.current_inspected, initial_selected);
     ASSERT_EQ(state_.navigation_history.size(), 1u);
@@ -4006,7 +4081,7 @@ TEST_F(SelectHandlerTest, InspectBackRestoresPreviousObject)
             std::string::npos);
 
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     EXPECT_EQ(state_.current_inspected, initial_selected);
     EXPECT_TRUE(state_.navigation_history.empty());
   }
@@ -4017,7 +4092,7 @@ TEST_F(SelectHandlerTest, InspectBackWithoutHistoryKeepsCurrentObject)
   const web::Selected initial_selected = makeFakeSelected(&fake_current_);
   ASSERT_TRUE(initial_selected);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.current_inspected = initial_selected;
   }
 
@@ -4033,7 +4108,7 @@ TEST_F(SelectHandlerTest, InspectBackWithoutHistoryKeepsCurrentObject)
             std::string::npos);
 
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     EXPECT_EQ(state_.current_inspected, initial_selected);
     EXPECT_TRUE(state_.navigation_history.empty());
   }
@@ -4045,7 +4120,7 @@ TEST_F(SelectHandlerTest, InspectRespectsDbuToggle)
   const web::Selected block_selected = makeFakeSelected(&fake_current_);
 
   {
-    std::lock_guard<std::mutex> lock(state_.selectables_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selectables_mutex);
     state_.selectables = {block_selected};
   }
 
@@ -4084,7 +4159,7 @@ TEST_F(SelectHandlerTest, InspectConvertsToMicronsWithoutABlock)
   fake_current_.bbox = odb::Rect(2000, 4000, 6000, 8000);
 
   {
-    std::lock_guard<std::mutex> lock(state_.selectables_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selectables_mutex);
     state_.selectables = {makeFakeSelected(&fake_current_)};
   }
 
@@ -4119,10 +4194,11 @@ TEST_F(SelectHandlerTest, InspectSerializesPropertyTable)
   table.setData(0, 1, "0.1 \xC2\xB5m");
   table.setData(1, 0, "0.1 \xC2\xB5m");
   table.setData(1, 1, "0.2 \xC2\xB5m");
-  fake_current_.properties = {{"Two width spacing rules", table}};
+  fake_current_.properties
+      = {{.name = "Two width spacing rules", .value = table}};
 
   {
-    std::lock_guard<std::mutex> lock(state_.selectables_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selectables_mutex);
     state_.selectables = {makeFakeSelected(&fake_current_)};
   }
 
@@ -4152,10 +4228,10 @@ TEST_F(SelectHandlerTest, InspectSerializesValueList)
 {
   const std::vector<std::any> widths
       = {std::string("0.018 \xC2\xB5m"), std::string("0.09 \xC2\xB5m")};
-  fake_current_.properties = {{"Width table", widths}};
+  fake_current_.properties = {{.name = "Width table", .value = widths}};
 
   {
-    std::lock_guard<std::mutex> lock(state_.selectables_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selectables_mutex);
     state_.selectables = {makeFakeSelected(&fake_current_)};
   }
 
@@ -4223,8 +4299,8 @@ TEST_F(SelectHandlerTest, FocusNetAddValid)
   EXPECT_NE(json.find("\"ok\":1"), std::string::npos);
   EXPECT_NE(json.find("\"count\":1"), std::string::npos);
 
-  std::lock_guard<std::mutex> lock(state_.focus_nets_mutex);
-  EXPECT_EQ(state_.focus_net_ids.size(), 1u);
+  std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
+  EXPECT_EQ(state_.focus_net_names.size(), 1u);
 }
 
 TEST_F(SelectHandlerTest, FocusNetAddInvalidNetReturnsZeroCount)
@@ -4240,8 +4316,8 @@ TEST_F(SelectHandlerTest, FocusNetAddInvalidNetReturnsZeroCount)
   std::string json = payloadStr(resp);
   EXPECT_NE(json.find("\"count\":0"), std::string::npos);
 
-  std::lock_guard<std::mutex> lock(state_.focus_nets_mutex);
-  EXPECT_TRUE(state_.focus_net_ids.empty());
+  std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
+  EXPECT_TRUE(state_.focus_net_names.empty());
 }
 
 TEST_F(SelectHandlerTest, FocusNetRemove)
@@ -4250,8 +4326,8 @@ TEST_F(SelectHandlerTest, FocusNetRemove)
 
   // Add first
   {
-    std::lock_guard<std::mutex> lock(state_.focus_nets_mutex);
-    state_.focus_net_ids.insert(net->getId());
+    std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
+    state_.focus_net_names.insert(net->getName());
   }
 
   WebSocketRequest req;
@@ -4265,8 +4341,45 @@ TEST_F(SelectHandlerTest, FocusNetRemove)
   std::string json = payloadStr(resp);
   EXPECT_NE(json.find("\"count\":0"), std::string::npos);
 
-  std::lock_guard<std::mutex> lock(state_.focus_nets_mutex);
-  EXPECT_TRUE(state_.focus_net_ids.empty());
+  std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
+  EXPECT_TRUE(state_.focus_net_names.empty());
+}
+
+// The client can still drop a focus on a net that has been destroyed.
+TEST_F(SelectHandlerTest, FocusNetRemovesANetThatNoLongerExists)
+{
+  odb::dbNet* net = odb::dbNet::create(block_, "data");
+  WebSocketRequest req;
+  req.id = 22;
+  req.type = WebSocketRequest::kSetFocusNets;
+  req.json = parseObj(R"({"action":"add","net_name":"data"})");
+  EXPECT_NE(payloadStr(handler_->handleSetFocusNets(req, state_))
+                .find(R"("count":1)"),
+            std::string::npos);
+
+  odb::dbNet::destroy(net);
+  req.json = parseObj(R"({"action":"remove","net_name":"data"})");
+  EXPECT_NE(payloadStr(handler_->handleSetFocusNets(req, state_))
+                .find(R"("count":0)"),
+            std::string::npos);
+}
+
+// A name cut short by a NUL finds a net, but is not that net's name.
+TEST_F(SelectHandlerTest, RouteGuidesTakeOnlyAnExactNetName)
+{
+  odb::dbNet::create(block_, "clk");
+  WebSocketRequest req;
+  req.id = 22;
+  req.type = WebSocketRequest::kSetRouteGuides;
+  req.json = parseObj(R"({"action":"add","net_name":"clk\u0000x"})");
+  EXPECT_NE(payloadStr(handler_->handleSetRouteGuides(req, state_))
+                .find(R"("count":0)"),
+            std::string::npos);
+
+  req.json = parseObj(R"({"action":"add","net_name":"clk"})");
+  EXPECT_NE(payloadStr(handler_->handleSetRouteGuides(req, state_))
+                .find(R"("count":1)"),
+            std::string::npos);
 }
 
 TEST_F(SelectHandlerTest, FocusNetClear)
@@ -4275,9 +4388,9 @@ TEST_F(SelectHandlerTest, FocusNetClear)
   odb::dbNet* n2 = odb::dbNet::create(block_, "net2");
 
   {
-    std::lock_guard<std::mutex> lock(state_.focus_nets_mutex);
-    state_.focus_net_ids.insert(n1->getId());
-    state_.focus_net_ids.insert(n2->getId());
+    std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
+    state_.focus_net_names.insert(n1->getName());
+    state_.focus_net_names.insert(n2->getName());
   }
 
   WebSocketRequest req;
@@ -4291,8 +4404,8 @@ TEST_F(SelectHandlerTest, FocusNetClear)
   std::string json = payloadStr(resp);
   EXPECT_NE(json.find("\"count\":0"), std::string::npos);
 
-  std::lock_guard<std::mutex> lock(state_.focus_nets_mutex);
-  EXPECT_TRUE(state_.focus_net_ids.empty());
+  std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
+  EXPECT_TRUE(state_.focus_net_names.empty());
 }
 
 TEST_F(SelectHandlerTest, FocusNetAddMultiple)
@@ -4315,8 +4428,8 @@ TEST_F(SelectHandlerTest, FocusNetAddMultiple)
   std::string json = payloadStr(resp);
   EXPECT_NE(json.find("\"count\":2"), std::string::npos);
 
-  std::lock_guard<std::mutex> lock(state_.focus_nets_mutex);
-  EXPECT_EQ(state_.focus_net_ids.size(), 2u);
+  std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
+  EXPECT_EQ(state_.focus_net_names.size(), 2u);
 }
 
 TEST_F(SelectHandlerTest, FocusNetAddDuplicateNoop)
@@ -4340,8 +4453,8 @@ TEST_F(SelectHandlerTest, TileHandlerSnapshotsFocusNets)
   // Verify that TileHandler passes focus net state through to tiles.
   odb::dbNet* net = odb::dbNet::create(block_, "focused_net");
   {
-    std::lock_guard<std::mutex> lock(state_.focus_nets_mutex);
-    state_.focus_net_ids.insert(net->getId());
+    std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
+    state_.focus_net_names.insert(net->getName());
   }
 
   auto tile_handler = std::make_unique<TileHandler>(gen_);
@@ -4370,7 +4483,7 @@ void populateSelectionSet(SessionState& st,
                           const web::Selected& b,
                           int itr_pos)
 {
-  std::lock_guard<std::mutex> lock(st.selection_mutex);
+  std::scoped_lock<std::mutex> lock(st.selection_mutex);
   st.selection_set.insert(a);
   st.selection_set.insert(b);
   st.selection_itr = st.selection_set.begin();
@@ -4401,7 +4514,7 @@ TEST_F(SelectHandlerTest, SelectEmptyAreaClearsSelectionSet)
 {
   // Pre-populate selection set
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.selection_set.insert(makeFakeSelected(&fake_current_));
     state_.selection_itr = state_.selection_set.begin();
   }
@@ -4418,7 +4531,7 @@ TEST_F(SelectHandlerTest, SelectEmptyAreaClearsSelectionSet)
   const std::string json = payloadStr(resp);
   EXPECT_NE(json.find("\"selection_count\":0"), std::string::npos);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.selection_set.empty());
 }
 
@@ -4439,7 +4552,7 @@ TEST_F(SelectHandlerTest, SelectNormalClickClearsPreviousSelectionSet)
 
   handler_->handleSelect(req, state_);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.selection_set.empty());
 }
 
@@ -4447,7 +4560,7 @@ TEST_F(SelectHandlerTest, SelectNormalClickClearsPreviousSelectionSet)
 TEST_F(SelectHandlerTest, AddToSelectionEmptyHitPreservesSet)
 {
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.selection_set.insert(makeFakeSelected(&fake_current_));
     state_.selection_itr = state_.selection_set.begin();
   }
@@ -4460,7 +4573,7 @@ TEST_F(SelectHandlerTest, AddToSelectionEmptyHitPreservesSet)
 
   handler_->handleSelect(req, state_);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_EQ(state_.selection_set.size(), 1u);
 }
 
@@ -4469,7 +4582,7 @@ TEST_F(SelectHandlerTest, SelectionSetDeduplicates)
 {
   const auto sel = makeFakeSelected(&fake_current_);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.selection_set.insert(sel);
     state_.selection_set.insert(sel);  // duplicate
   }
@@ -4494,7 +4607,7 @@ TEST_F(SelectHandlerTest, SelectNextCyclesForward)
   EXPECT_NE(json.find("\"selection_count\":2"), std::string::npos);
   EXPECT_NE(json.find("\"selection_index\":1"), std::string::npos);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   auto expected = std::next(state_.selection_set.begin());
   EXPECT_EQ(state_.selection_itr, expected);
 }
@@ -4514,7 +4627,7 @@ TEST_F(SelectHandlerTest, SelectNextWrapsAround)
   const std::string json = payloadStr(resp);
   EXPECT_NE(json.find("\"selection_index\":0"), std::string::npos);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_EQ(state_.selection_itr, state_.selection_set.begin());
 }
 
@@ -4533,7 +4646,7 @@ TEST_F(SelectHandlerTest, SelectPrevCyclesBackward)
   const std::string json = payloadStr(resp);
   EXPECT_NE(json.find("\"selection_index\":0"), std::string::npos);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_EQ(state_.selection_itr, state_.selection_set.begin());
 }
 
@@ -4552,7 +4665,7 @@ TEST_F(SelectHandlerTest, SelectPrevWrapsAround)
   const std::string json = payloadStr(resp);
   EXPECT_NE(json.find("\"selection_index\":1"), std::string::npos);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_EQ(state_.selection_itr, std::next(state_.selection_set.begin()));
 }
 
@@ -4577,7 +4690,7 @@ TEST_F(SelectHandlerTest, SelectNextClearsNavigationHistory)
                        makeFakeSelected(&fake_previous_),
                        0);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.navigation_history.push_back(
         {.sel = makeFakeSelected(&fake_previous_), .xfm = {}});
   }
@@ -4588,7 +4701,7 @@ TEST_F(SelectHandlerTest, SelectNextClearsNavigationHistory)
 
   handler_->handleSelectNext(req, state_);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.navigation_history.empty());
 }
 
@@ -4671,10 +4784,13 @@ TEST_F(SelectHandlerTest, SelectLayerReplacesPreviousSelection)
                        makeFakeSelected(&fake_previous_),
                        0);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.hover_rects.emplace_back(0, 0, 10, 10);
-    state_.timing_rects.push_back(
-        {odb::Rect(0, 0, 10, 10), {.r = 255, .g = 0, .b = 0, .a = 255}, ""});
+    state_.timing_rects.push_back({
+        .rect = odb::Rect(0, 0, 10, 10),
+        .color = {.r = 255, .g = 0, .b = 0, .a = 255},
+        .layer = "",
+    });
     state_.highlight_rects.emplace_back(0, 0, 10, 10);
     state_.navigation_history.push_back(
         {.sel = makeFakeSelected(&fake_previous_), .xfm = {}});
@@ -4688,7 +4804,7 @@ TEST_F(SelectHandlerTest, SelectLayerReplacesPreviousSelection)
   auto resp = handler_->handleSelectLayer(req, state_);
   ASSERT_EQ(resp.type, WebSocketResponse::kJson) << payloadStr(resp);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.hover_rects.empty());
   EXPECT_TRUE(state_.timing_rects.empty());
   EXPECT_TRUE(state_.navigation_history.empty());
@@ -4715,7 +4831,7 @@ TEST_F(SelectHandlerTest, SelectLayerErrorKeepsPreviousSelection)
   auto resp = handler_->handleSelectLayer(req, state_);
   ASSERT_EQ(resp.type, WebSocketResponse::kError);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_EQ(state_.selection_set.size(), 2u);
 }
 
@@ -4726,7 +4842,7 @@ TEST_F(SelectHandlerTest, InspectResponseIncludesSelectionMetadata)
                        makeFakeSelected(&fake_previous_),
                        0);
   {
-    std::lock_guard<std::mutex> lock(state_.selectables_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selectables_mutex);
     state_.selectables = {makeFakeSelected(&fake_previous_)};
   }
 
@@ -4748,7 +4864,7 @@ TEST_F(SelectHandlerTest, InspectBackResponseIncludesSelectionMetadata)
                        makeFakeSelected(&fake_previous_),
                        1);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.navigation_history.push_back(
         {.sel = makeFakeSelected(&fake_current_), .xfm = {}});
   }
@@ -4771,7 +4887,7 @@ TEST_F(SelectHandlerTest, SelectNextRestoresSelectionSetHighlights)
 
   const odb::Rect stale_rect(9999, 9999, 10000, 10000);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.highlight_rects = {stale_rect};
     state_.highlight_polys.clear();
   }
@@ -4781,7 +4897,7 @@ TEST_F(SelectHandlerTest, SelectNextRestoresSelectionSetHighlights)
   req.type = WebSocketRequest::kSelectNext;
   handler_->handleSelectNext(req, state_);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_EQ(state_.highlight_rects.size(), 2u);
   bool found_current = false;
   bool found_previous = false;
@@ -4851,7 +4967,7 @@ class FindHandlerTest : public tst::Nangate45Fixture
                     bool match_case = false)
   {
     {
-      std::lock_guard<std::mutex> lock(state_.selection_mutex);
+      std::scoped_lock<std::mutex> lock(state_.selection_mutex);
       state_.selection_set.clear();
       state_.selection_itr = state_.selection_set.end();
     }
@@ -4870,10 +4986,12 @@ class FindHandlerTest : public tst::Nangate45Fixture
   SessionState state_;
   WebSocketResponse last_resp_;
   FakeDescriptor fake_descriptor_;
-  FakeInspectable fake_preselected_{.name = "preselected",
-                                    .type = "FakePreselected",
-                                    .bbox = {0, 0, 10, 10},
-                                    .properties = {}};
+  FakeInspectable fake_preselected_{
+      .name = "preselected",
+      .type = "FakePreselected",
+      .bbox = {0, 0, 10, 10},
+      .properties = {},
+  };
 };
 
 TEST_F(FindHandlerTest, InstGlobExactAndNoMatch)
@@ -4922,7 +5040,7 @@ TEST_F(FindHandlerTest, FindAddsToTheExistingSelection)
 {
   placeInst("BUF_X16", "u_buf0", 0, 0);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.selection_set.insert(makeFakeSelected(&fake_preselected_));
   }
 
@@ -4932,7 +5050,7 @@ TEST_F(FindHandlerTest, FindAddsToTheExistingSelection)
   EXPECT_EQ(root.at("count").as_int64(), 1);
   // 2, not 1: the found instance joined the pre-existing selection.
   EXPECT_EQ(root.at("selection_count").as_int64(), 2);
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(
       state_.selection_set.contains(makeFakeSelected(&fake_preselected_)))
       << "the pre-existing selection must survive a find";
@@ -4944,7 +5062,7 @@ TEST_F(FindHandlerTest, FindDropsAStaleSelection)
 {
   placeInst("BUF_X16", "u_buf0", 0, 0);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.selection_set.insert(makeFakeSelected(&fake_preselected_));
   }
   state_.selection_stale = true;
@@ -4954,7 +5072,7 @@ TEST_F(FindHandlerTest, FindDropsAStaleSelection)
   const auto root = parseObj(payloadStr(last_resp_));
   EXPECT_EQ(root.at("selection_count").as_int64(), 1);
   EXPECT_FALSE(state_.selection_stale.load());
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_FALSE(
       state_.selection_set.contains(makeFakeSelected(&fake_preselected_)));
 }
@@ -4973,7 +5091,7 @@ class EditableFakeDescriptor : public FakeDescriptor
   {
     kAccept,
     kReject,
-    kThrow
+    kThrow,
   };
   EditMode edit_mode = EditMode::kAccept;
   mutable std::any last_value;
@@ -4984,11 +5102,13 @@ class EditableFakeDescriptor : public FakeDescriptor
   Properties getProperties(const std::any& object) const override
   {
     auto* fake = std::any_cast<FakeInspectable*>(object);
-    return {{"Name", fake->name},
-            {"Dont Touch", false},
-            {"Weight", 42},
-            {"Orientation", std::string("R0")},
-            {"Location", std::string("0")}};
+    return {
+        {.name = "Name", .value = fake->name},
+        {.name = "Dont Touch", .value = false},
+        {.name = "Weight", .value = 42},
+        {.name = "Orientation", .value = std::string("R0")},
+        {.name = "Location", .value = std::string("0")},
+    };
   }
 
   // Action test hooks: "Jump" selects jump_target, "Refresh" keeps the
@@ -5003,27 +5123,44 @@ class EditableFakeDescriptor : public FakeDescriptor
   Actions getActions(const std::any& object) const override
   {
     Actions actions;
-    actions.push_back({std::string(web::Descriptor::kDeselectAction),
-                       [this]() -> web::Selected {
-                         ++deselect_calls;
-                         return {};
-                       }});
-    actions.push_back({"Jump", [this]() -> web::Selected {
-                         return web::Selected(jump_target, this);
-                       }});
-    actions.push_back({"Refresh", [this, object]() -> web::Selected {
-                         return web::Selected(object, this);
-                       }});
-    actions.push_back({"Explode", []() -> web::Selected {
-                         throw std::runtime_error("action exploded");
-                       }});
-    actions.push_back({"Insert Buffer", []() -> web::Selected { return {}; }});
-    actions.push_back({"Delete", [this]() -> web::Selected {
-                         if (stale_flag != nullptr) {
-                           *stale_flag = true;
-                         }
-                         return {};
-                       }});
+    actions.push_back({
+        .name = std::string(web::Descriptor::kDeselectAction),
+        .callback = [this]() -> web::Selected {
+          ++deselect_calls;
+          return {};
+        },
+    });
+    actions.push_back({
+        .name = "Jump",
+        .callback = [this]() -> web::Selected {
+          return web::Selected(jump_target, this);
+        },
+    });
+    actions.push_back({
+        .name = "Refresh",
+        .callback = [this, object]() -> web::Selected {
+          return web::Selected(object, this);
+        },
+    });
+    actions.push_back({
+        .name = "Explode",
+        .callback = []() -> web::Selected {
+          throw std::runtime_error("action exploded");
+        },
+    });
+    actions.push_back({
+        .name = "Insert Buffer",
+        .callback = []() -> web::Selected { return {}; },
+    });
+    actions.push_back({
+        .name = "Delete",
+        .callback = [this]() -> web::Selected {
+          if (stale_flag != nullptr) {
+            *stale_flag = true;
+          }
+          return {};
+        },
+    });
     return actions;
   }
 
@@ -5045,7 +5182,11 @@ class EditableFakeDescriptor : public FakeDescriptor
     editors.emplace(
         "Orientation",
         makeEditor([this](const std::any& value) { return commit(value); },
-                   {{"R0", 0}, {"R90", 90}, {"R180", 180}}));
+                   {
+                       {.name = "R0", .value = 0},
+                       {.name = "R90", .value = 90},
+                       {.name = "R180", .value = 180},
+                   }));
     editors.emplace(
         "Location", makeEditor([this](const std::any& value) {
           return commit(value, [&] {
@@ -5085,7 +5226,7 @@ class SetPropertyTest : public SelectHandlerTest
         [this](const std::string& json) { broadcasts_.push_back(json); });
     editable_descriptor_.jump_target = &fake_previous_;
     editable_descriptor_.stale_flag = &state_.selection_stale;
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.current_inspected
         = web::Selected(&fake_current_, &editable_descriptor_);
   }
@@ -5258,7 +5399,7 @@ TEST_F(SetPropertyTest, UnknownPropertyOrNothingInspected)
             std::string::npos);
 
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.current_inspected = web::Selected();
   }
   root = setProperty(R"({"name":"Name","value":"x"})");
@@ -5344,7 +5485,7 @@ TEST_F(TriggerActionTest, ActionChangingSelectionUpdatesStateAndHistory)
   // The old object's reserved deselect callback ran.
   EXPECT_EQ(editable_descriptor_.deselect_calls, 1);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     EXPECT_TRUE(state_.current_inspected
                 == web::Selected(&fake_previous_, &editable_descriptor_));
     ASSERT_EQ(state_.navigation_history.size(), 1u);
@@ -5359,7 +5500,7 @@ TEST_F(TriggerActionTest, ActionKeepingSelectionRefreshesPayload)
   EXPECT_EQ(root.at("ok").as_int64(), 1);
   EXPECT_EQ(root.at("name").as_string(), "current");
   EXPECT_EQ(editable_descriptor_.deselect_calls, 0);
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.current_inspected
               == web::Selected(&fake_current_, &editable_descriptor_));
 }
@@ -5367,10 +5508,11 @@ TEST_F(TriggerActionTest, ActionKeepingSelectionRefreshesPayload)
 TEST_F(TriggerActionTest, DeleteClearsSelectionStateAndReportsDeleted)
 {
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
-    state_.navigation_history.push_back(
-        {.sel = web::Selected(&fake_previous_, &editable_descriptor_),
-         .xfm = {}});
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
+    state_.navigation_history.push_back({
+        .sel = web::Selected(&fake_previous_, &editable_descriptor_),
+        .xfm = {},
+    });
     state_.selection_set.insert(state_.current_inspected);
     state_.selection_itr = state_.selection_set.begin();
     state_.highlight_rects.push_back(fake_current_.bbox);
@@ -5383,7 +5525,7 @@ TEST_F(TriggerActionTest, DeleteClearsSelectionStateAndReportsDeleted)
   EXPECT_EQ(root.at("selection_count").as_int64(), 0);
   EXPECT_FALSE(root.if_contains("properties"));
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     EXPECT_FALSE(state_.current_inspected);
     EXPECT_TRUE(state_.navigation_history.empty());
     EXPECT_TRUE(state_.selection_set.empty());
@@ -5430,7 +5572,7 @@ TEST_F(TriggerActionTest, StaleSelectionIsDroppedBeforeUse)
   EXPECT_NE(std::string(root.at("error").as_string()).find("invalidated"),
             std::string::npos);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     EXPECT_FALSE(state_.current_inspected);
   }
 
@@ -5455,7 +5597,7 @@ class HighlightGroupTest : public SelectHandlerTest
   void SetUp() override
   {
     SelectHandlerTest::SetUp();
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.current_inspected = makeFakeSelected(&fake_current_);
   }
 
@@ -5484,7 +5626,7 @@ class HighlightGroupTest : public SelectHandlerTest
 
   size_t groupSize(int group)
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     return state_.highlight_groups[group].size();
   }
 };
@@ -5497,7 +5639,7 @@ TEST_F(HighlightGroupTest, HighlightAddsToGroupAndReportsIt)
   EXPECT_EQ(groupSize(4), 1u);
 
   // Overlay shapes carry group 4's palette color (kRed, alpha 100).
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   ASSERT_EQ(state_.highlight_group_rects.size(), 1u);
   const auto& cr = state_.highlight_group_rects[0];
   EXPECT_TRUE(cr.filled);
@@ -5514,13 +5656,13 @@ TEST_F(HighlightGroupTest, HighlightCollectsGroupFlightLines)
   // still appear in the overlay, tinted with the group color.
   LineFakeDescriptor line_descriptor;
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.current_inspected = web::Selected(&fake_current_, &line_descriptor);
   }
   auto root = send(WebSocketRequest::kHighlight, R"({"group":4})");
   EXPECT_EQ(root.at("ok").as_int64(), 1);
 
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.highlight_group_rects.empty());
   ASSERT_EQ(state_.highlight_group_lines.size(), 1u);
   const auto& line = state_.highlight_group_lines[0];
@@ -5548,7 +5690,7 @@ TEST_F(HighlightGroupTest, UnhighlightRemovesFromAnyGroup)
   EXPECT_EQ(root.at("ok").as_int64(), 1);
   EXPECT_EQ(root.at("highlight_group").as_int64(), -1);
   EXPECT_EQ(groupSize(3), 0u);
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.highlight_group_rects.empty());
 }
 
@@ -5568,7 +5710,7 @@ TEST_F(HighlightGroupTest, InvalidGroupIsRejected)
 TEST_F(HighlightGroupTest, HighlightWithNothingInspectedFails)
 {
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.current_inspected = web::Selected();
   }
   auto root = send(WebSocketRequest::kHighlight, R"({"group":0})");
@@ -5582,7 +5724,7 @@ TEST_F(HighlightGroupTest, ClearOneGroupOrAll)
   send(WebSocketRequest::kHighlight, R"({"group":2})");
   {
     // A second object in another group, inserted directly.
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.highlight_groups[5].insert(makeFakeSelected(&fake_previous_));
   }
 
@@ -5596,7 +5738,7 @@ TEST_F(HighlightGroupTest, ClearOneGroupOrAll)
   root = send(WebSocketRequest::kClearHighlights, R"({})");
   EXPECT_EQ(root.at("cleared").as_int64(), 1);
   EXPECT_EQ(groupSize(5), 0u);
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.highlight_group_rects.empty());
 }
 
@@ -5638,7 +5780,7 @@ TEST_F(HighlightGroupTest, StalenessClearsHighlightGroups)
   handler_->handleInspect(req, state_);
 
   EXPECT_EQ(groupSize(6), 0u);
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.highlight_group_rects.empty());
 }
 
@@ -5664,7 +5806,7 @@ class SelectionBrowserTest : public HighlightGroupTest
 TEST_F(SelectionBrowserTest, ListEmptyState)
 {
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.current_inspected = web::Selected();
   }
   auto root = listSelection();
@@ -5685,7 +5827,7 @@ TEST_F(SelectionBrowserTest, ListSelectionAndGroups)
     // populateSelectionSet points current_inspected at whichever object
     // sorts first (pointer order); pin it so the highlight is
     // deterministic.
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.current_inspected = makeFakeSelected(&fake_current_);
   }
   // fake_current_ into group 4 via the real handler.
@@ -5727,7 +5869,7 @@ TEST_F(SelectionBrowserTest, InspectSelectionRowByIndex)
   EXPECT_EQ(root.at("ok").as_int64(), 1);
   // Row 1 = second element in set order; verify state followed the payload.
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     EXPECT_EQ(std::string(root.at("name").as_string()),
               state_.current_inspected.getName());
     EXPECT_TRUE(state_.selection_itr != state_.selection_set.end());
@@ -5747,7 +5889,7 @@ TEST_F(SelectionBrowserTest, InspectGroupRowByIndex)
   send(WebSocketRequest::kHighlight, R"({"group":9})");
   {
     // Move inspection elsewhere so the row click has to switch it back.
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.current_inspected = makeFakeSelected(&fake_previous_);
   }
 
@@ -5784,7 +5926,7 @@ TEST_F(SelectionBrowserTest, DeselectRemovesRowAndRederivesHighlights)
   EXPECT_EQ(root.at("ok").as_int64(), 1);
   EXPECT_EQ(root.at("selection_count").as_int64(), 1);
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     EXPECT_EQ(state_.selection_set.size(), 1u);
     EXPECT_TRUE(state_.selection_itr != state_.selection_set.end());
     // Multi-highlight shapes re-derived from the remaining member.
@@ -6029,7 +6171,7 @@ TEST_F(DRCHandlerTest, UpdateMarkerVisible)
   EXPECT_FALSE(marker->isVisible());
 
   // DRC overlay should now be empty since the only marker is hidden
-  std::lock_guard<std::mutex> lock(state_.drc_mutex);
+  std::scoped_lock<std::mutex> lock(state_.drc_mutex);
   EXPECT_TRUE(state_.drc_rects.empty());
 }
 
@@ -6064,7 +6206,7 @@ TEST_F(DRCHandlerTest, HighlightMarker)
   EXPECT_TRUE(marker->isVisited());
 
   // Highlight rects should contain the marker bbox
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_EQ(state_.highlight_rects.size(), 1u);
 }
 
@@ -6073,12 +6215,14 @@ TEST_F(DRCHandlerTest, HighlightMarker)
 TEST_F(DRCHandlerTest, HighlightDropsAStaleSelection)
 {
   FakeDescriptor descriptor;
-  FakeInspectable stale{.name = "stale",
-                        .type = "FakeStale",
-                        .bbox = {0, 0, 10, 10},
-                        .properties = {}};
+  FakeInspectable stale{
+      .name = "stale",
+      .type = "FakeStale",
+      .bbox = {0, 0, 10, 10},
+      .properties = {},
+  };
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.current_inspected = web::Selected(&stale, &descriptor);
   }
   state_.selection_stale = true;
@@ -6090,7 +6234,7 @@ TEST_F(DRCHandlerTest, HighlightDropsAStaleSelection)
   handler_->handleDRCHighlight(req, state_);
 
   EXPECT_FALSE(state_.selection_stale.load());
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_FALSE(state_.current_inspected);
 }
 
@@ -6098,7 +6242,7 @@ TEST_F(DRCHandlerTest, HighlightClear)
 {
   // Put some existing highlights
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.highlight_rects.emplace_back(0, 0, 100, 100);
   }
 
@@ -6114,7 +6258,7 @@ TEST_F(DRCHandlerTest, HighlightClear)
   EXPECT_NE(json.find("\"ok\":0"), std::string::npos);
 
   // Highlights should be cleared
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.highlight_rects.empty());
 }
 
@@ -6132,7 +6276,7 @@ TEST_F(DRCHandlerTest, SelectCategoryStartsWithEmptyOverlay)
   for (odb::dbMarker* m : top->getAllMarkers()) {
     EXPECT_FALSE(m->isVisible());
   }
-  std::lock_guard<std::mutex> lock(state_.drc_mutex);
+  std::scoped_lock<std::mutex> lock(state_.drc_mutex);
   EXPECT_TRUE(state_.drc_rects.empty());
 }
 
@@ -6156,7 +6300,7 @@ TEST_F(DRCHandlerTest, SelectEmptyCategoryClearsOverlay)
     handler_->handleDRCMarkers(req, state_);
   }
 
-  std::lock_guard<std::mutex> lock(state_.drc_mutex);
+  std::scoped_lock<std::mutex> lock(state_.drc_mutex);
   EXPECT_TRUE(state_.drc_rects.empty());
   EXPECT_TRUE(state_.active_drc_category.empty());
 }
@@ -6175,7 +6319,7 @@ TEST_F(DRCHandlerTest, UpdateCategoryVisibilityBatch)
 
   // Overlay starts empty (all markers invisible by design).
   {
-    std::lock_guard<std::mutex> lock(state_.drc_mutex);
+    std::scoped_lock<std::mutex> lock(state_.drc_mutex);
     EXPECT_TRUE(state_.drc_rects.empty());
   }
   for (odb::dbMarker* m : top->getAllMarkers()) {
@@ -6204,7 +6348,7 @@ TEST_F(DRCHandlerTest, UpdateCategoryVisibilityBatch)
 
   // Overlay should hold all 3 rects
   {
-    std::lock_guard<std::mutex> lock(state_.drc_mutex);
+    std::scoped_lock<std::mutex> lock(state_.drc_mutex);
     EXPECT_EQ(state_.drc_rects.size(), 3u);
   }
 
@@ -6224,7 +6368,7 @@ TEST_F(DRCHandlerTest, UpdateCategoryVisibilityBatch)
   }
 
   {
-    std::lock_guard<std::mutex> lock(state_.drc_mutex);
+    std::scoped_lock<std::mutex> lock(state_.drc_mutex);
     EXPECT_TRUE(state_.drc_rects.empty());
   }
 }
@@ -6273,7 +6417,7 @@ TEST_F(DRCHandlerTest, UpdateCategoryVisibilityByPath)
     EXPECT_FALSE(m->isVisible());
   }
 
-  std::lock_guard<std::mutex> lock(state_.drc_mutex);
+  std::scoped_lock<std::mutex> lock(state_.drc_mutex);
   EXPECT_EQ(state_.drc_rects.size(), 2u);
 }
 
@@ -6356,14 +6500,60 @@ class SchematicHandlerTest : public tst::Nangate45Fixture
 
 TEST_F(SchematicHandlerTest, LeafGatesGetKindHint)
 {
-  makeGate("BUF_X1", "g_buf", {{"i", "A"}, {"o", "Z"}});
-  makeGate("INV_X1", "g_inv", {{"i", "A"}, {"o", "ZN"}});
-  makeGate("AND2_X1", "g_and", {{"a", "A1"}, {"b", "A2"}, {"o", "ZN"}});
-  makeGate("OR2_X1", "g_or", {{"a", "A1"}, {"b", "A2"}, {"o", "ZN"}});
-  makeGate("NAND2_X1", "g_nand", {{"a", "A1"}, {"b", "A2"}, {"o", "ZN"}});
-  makeGate("NOR2_X1", "g_nor", {{"a", "A1"}, {"b", "A2"}, {"o", "ZN"}});
-  makeGate("XOR2_X1", "g_xor", {{"a", "A"}, {"b", "B"}, {"o", "Z"}});
-  makeGate("XNOR2_X1", "g_xnor", {{"a", "A"}, {"b", "B"}, {"o", "ZN"}});
+  makeGate("BUF_X1",
+           "g_buf",
+           {
+               {.net_name = "i", .term_name = "A"},
+               {.net_name = "o", .term_name = "Z"},
+           });
+  makeGate("INV_X1",
+           "g_inv",
+           {
+               {.net_name = "i", .term_name = "A"},
+               {.net_name = "o", .term_name = "ZN"},
+           });
+  makeGate("AND2_X1",
+           "g_and",
+           {
+               {.net_name = "a", .term_name = "A1"},
+               {.net_name = "b", .term_name = "A2"},
+               {.net_name = "o", .term_name = "ZN"},
+           });
+  makeGate("OR2_X1",
+           "g_or",
+           {
+               {.net_name = "a", .term_name = "A1"},
+               {.net_name = "b", .term_name = "A2"},
+               {.net_name = "o", .term_name = "ZN"},
+           });
+  makeGate("NAND2_X1",
+           "g_nand",
+           {
+               {.net_name = "a", .term_name = "A1"},
+               {.net_name = "b", .term_name = "A2"},
+               {.net_name = "o", .term_name = "ZN"},
+           });
+  makeGate("NOR2_X1",
+           "g_nor",
+           {
+               {.net_name = "a", .term_name = "A1"},
+               {.net_name = "b", .term_name = "A2"},
+               {.net_name = "o", .term_name = "ZN"},
+           });
+  makeGate("XOR2_X1",
+           "g_xor",
+           {
+               {.net_name = "a", .term_name = "A"},
+               {.net_name = "b", .term_name = "B"},
+               {.net_name = "o", .term_name = "Z"},
+           });
+  makeGate("XNOR2_X1",
+           "g_xnor",
+           {
+               {.net_name = "a", .term_name = "A"},
+               {.net_name = "b", .term_name = "B"},
+               {.net_name = "o", .term_name = "ZN"},
+           });
 
   boost::json::object cells = fullCells();
 
@@ -6387,16 +6577,38 @@ TEST_F(SchematicHandlerTest, MultiInputGatesGetKindHint)
   // gate_terms are emitted (those are only for compound AOI/OAI).
   makeGate("NAND3_X1",
            "g_nand3",
-           {{"a", "A1"}, {"b", "A2"}, {"c", "A3"}, {"o", "ZN"}});
+           {
+               {.net_name = "a", .term_name = "A1"},
+               {.net_name = "b", .term_name = "A2"},
+               {.net_name = "c", .term_name = "A3"},
+               {.net_name = "o", .term_name = "ZN"},
+           });
   makeGate("NAND4_X1",
            "g_nand4",
-           {{"a", "A1"}, {"b", "A2"}, {"c", "A3"}, {"d", "A4"}, {"o", "ZN"}});
+           {
+               {.net_name = "a", .term_name = "A1"},
+               {.net_name = "b", .term_name = "A2"},
+               {.net_name = "c", .term_name = "A3"},
+               {.net_name = "d", .term_name = "A4"},
+               {.net_name = "o", .term_name = "ZN"},
+           });
   makeGate("AND3_X1",
            "g_and3",
-           {{"a", "A1"}, {"b", "A2"}, {"c", "A3"}, {"o", "ZN"}});
+           {
+               {.net_name = "a", .term_name = "A1"},
+               {.net_name = "b", .term_name = "A2"},
+               {.net_name = "c", .term_name = "A3"},
+               {.net_name = "o", .term_name = "ZN"},
+           });
   makeGate("NOR4_X1",
            "g_nor4",
-           {{"a", "A1"}, {"b", "A2"}, {"c", "A3"}, {"d", "A4"}, {"o", "ZN"}});
+           {
+               {.net_name = "a", .term_name = "A1"},
+               {.net_name = "b", .term_name = "A2"},
+               {.net_name = "c", .term_name = "A3"},
+               {.net_name = "d", .term_name = "A4"},
+               {.net_name = "o", .term_name = "ZN"},
+           });
 
   boost::json::object cells = fullCells();
   auto& nand3 = cells.at("g_nand3").as_object();
@@ -6415,7 +6627,13 @@ TEST_F(SchematicHandlerTest, MultiInputGatesGetKindHint)
 
 TEST_F(SchematicHandlerTest, GateKeepsMasterNameAndRealPins)
 {
-  makeGate("AND2_X1", "g_and", {{"a", "A1"}, {"b", "A2"}, {"o", "ZN"}});
+  makeGate("AND2_X1",
+           "g_and",
+           {
+               {.net_name = "a", .term_name = "A1"},
+               {.net_name = "b", .term_name = "A2"},
+               {.net_name = "o", .term_name = "ZN"},
+           });
 
   boost::json::object cells = fullCells();
   auto& cell = cells.at("g_and").as_object();
@@ -6436,26 +6654,49 @@ TEST_F(SchematicHandlerTest, GateKeepsMasterNameAndRealPins)
 
 TEST_F(SchematicHandlerTest, RegistersGetKindAndGatePorts)
 {
-  makeGate(
-      "DFF_X1", "g_dff", {{"d", "D"}, {"clk", "CK"}, {"q", "Q"}, {"qn", "QN"}});
-  makeGate(
-      "DFF_X1", "g_dff_dangling", {{"d2", "D"}, {"clk2", "CK"}, {"q2", "Q"}});
-  makeGate(
-      "DFFR_X1",
-      "g_dffr",
-      {{"d", "D"}, {"clk", "CK"}, {"rst", "RN"}, {"q", "Q"}, {"qn", "QN"}});
-  makeGate(
-      "DFFS_X1",
-      "g_dffs",
-      {{"d", "D"}, {"clk", "CK"}, {"set", "SN"}, {"q", "Q"}, {"qn", "QN"}});
+  makeGate("DFF_X1",
+           "g_dff",
+           {
+               {.net_name = "d", .term_name = "D"},
+               {.net_name = "clk", .term_name = "CK"},
+               {.net_name = "q", .term_name = "Q"},
+               {.net_name = "qn", .term_name = "QN"},
+           });
+  makeGate("DFF_X1",
+           "g_dff_dangling",
+           {
+               {.net_name = "d2", .term_name = "D"},
+               {.net_name = "clk2", .term_name = "CK"},
+               {.net_name = "q2", .term_name = "Q"},
+           });
+  makeGate("DFFR_X1",
+           "g_dffr",
+           {
+               {.net_name = "d", .term_name = "D"},
+               {.net_name = "clk", .term_name = "CK"},
+               {.net_name = "rst", .term_name = "RN"},
+               {.net_name = "q", .term_name = "Q"},
+               {.net_name = "qn", .term_name = "QN"},
+           });
+  makeGate("DFFS_X1",
+           "g_dffs",
+           {
+               {.net_name = "d", .term_name = "D"},
+               {.net_name = "clk", .term_name = "CK"},
+               {.net_name = "set", .term_name = "SN"},
+               {.net_name = "q", .term_name = "Q"},
+               {.net_name = "qn", .term_name = "QN"},
+           });
   makeGate("DFFRS_X1",
            "g_dffrs",
-           {{"d", "D"},
-            {"clk", "CK"},
-            {"rst", "RN"},
-            {"set", "SN"},
-            {"q", "Q"},
-            {"qn", "QN"}});
+           {
+               {.net_name = "d", .term_name = "D"},
+               {.net_name = "clk", .term_name = "CK"},
+               {.net_name = "rst", .term_name = "RN"},
+               {.net_name = "set", .term_name = "SN"},
+               {.net_name = "q", .term_name = "Q"},
+               {.net_name = "qn", .term_name = "QN"},
+           });
 
   boost::json::object cells = fullCells();
   auto check = [&](const char* inst, const char* kind, const char* control) {
@@ -6523,8 +6764,14 @@ TEST_F(SchematicHandlerTest, RegistersWithBidirectionalSignalsStayBoxes)
 
 TEST_F(SchematicHandlerTest, RegistersMatchInvertedStateExpressions)
 {
-  makeGate(
-      "DFF_X1", "g_dff", {{"d", "D"}, {"clk", "CK"}, {"q", "Q"}, {"qn", "QN"}});
+  makeGate("DFF_X1",
+           "g_dff",
+           {
+               {.net_name = "d", .term_name = "D"},
+               {.net_name = "clk", .term_name = "CK"},
+               {.net_name = "q", .term_name = "Q"},
+               {.net_name = "qn", .term_name = "QN"},
+           });
   sta::LibertyCell* liberty_cell
       = sta_->getDbNetwork()->libertyCell(block_->findInst("g_dff"));
   ASSERT_NE(liberty_cell, nullptr);
@@ -6589,8 +6836,14 @@ TEST_F(SchematicHandlerTest, InvertingOnlyRegisterOutputUsesQnPort)
 
 TEST_F(SchematicHandlerTest, RegistersWithCompoundStateOutputsStayBoxes)
 {
-  makeGate(
-      "DFF_X1", "g_dff", {{"d", "D"}, {"clk", "CK"}, {"q", "Q"}, {"qn", "QN"}});
+  makeGate("DFF_X1",
+           "g_dff",
+           {
+               {.net_name = "d", .term_name = "D"},
+               {.net_name = "clk", .term_name = "CK"},
+               {.net_name = "q", .term_name = "Q"},
+               {.net_name = "qn", .term_name = "QN"},
+           });
   sta::LibertyCell* liberty_cell
       = sta_->getDbNetwork()->libertyCell(block_->findInst("g_dff"));
   ASSERT_NE(liberty_cell, nullptr);
@@ -6611,8 +6864,18 @@ TEST_F(SchematicHandlerTest, RegistersWithCompoundStateOutputsStayBoxes)
 
 TEST_F(SchematicHandlerTest, SchematicPathUsesRequestedInstances)
 {
-  makeGate("BUF_X1", "g_buf", {{"i", "A"}, {"o", "Z"}});
-  makeGate("INV_X1", "g_inv", {{"i", "A"}, {"o", "ZN"}});
+  makeGate("BUF_X1",
+           "g_buf",
+           {
+               {.net_name = "i", .term_name = "A"},
+               {.net_name = "o", .term_name = "Z"},
+           });
+  makeGate("INV_X1",
+           "g_inv",
+           {
+               {.net_name = "i", .term_name = "A"},
+               {.net_name = "o", .term_name = "ZN"},
+           });
 
   WebSocketRequest req;
   req.id = 2;
@@ -6632,7 +6895,12 @@ TEST_F(SchematicHandlerTest, SupplyNetsStayOutOfConesAndPaths)
 {
   makeGate("INV_X1",
            "g_inv",
-           {{"in", "A"}, {"out", "ZN"}, {"VDD", "VDD"}, {"VSS", "VSS"}});
+           {
+               {.net_name = "in", .term_name = "A"},
+               {.net_name = "out", .term_name = "ZN"},
+               {.net_name = "VDD", .term_name = "VDD"},
+               {.net_name = "VSS", .term_name = "VSS"},
+           });
   makeBTerm(block_, "VDD");
   makeBTerm(block_, "VSS");
 
@@ -6645,8 +6913,10 @@ TEST_F(SchematicHandlerTest, SupplyNetsStayOutOfConesAndPaths)
   path.id = 2;
   path.type = WebSocketRequest::kSchematicPath;
   path.json = parseObj(R"({"inst_names":["g_inv"]})");
-  for (const WebSocketResponse& resp : {handler_->handleSchematicCone(cone),
-                                        handler_->handleSchematicPath(path)}) {
+  for (const WebSocketResponse& resp : {
+           handler_->handleSchematicCone(cone),
+           handler_->handleSchematicPath(path),
+       }) {
     ASSERT_EQ(resp.type, WebSocketResponse::kJson) << payloadStr(resp);
     const boost::json::object top = schematicTop(resp);
     const auto& nets = top.at("netnames").as_object();
@@ -6671,8 +6941,11 @@ class TimingHighlightHandlerTest : public SchematicHandlerTest
       tst::InstOptions options;
       options.status = odb::dbPlacementStatus::PLACED;
       options.location = odb::Point(1000, 10000 * (path + 1));
-      options.iterms
-          = {{input.c_str(), "D"}, {"clk", "CK"}, {net.c_str(), "Q"}};
+      options.iterms = {
+          {.net_name = input.c_str(), .term_name = "D"},
+          {.net_name = "clk", .term_name = "CK"},
+          {.net_name = net.c_str(), .term_name = "Q"},
+      };
       flops.push_back(makeInst(block_,
                                lib_->findMaster("DFF_X1"),
                                (prefix + "_launch").c_str(),
@@ -6683,7 +6956,10 @@ class TimingHighlightHandlerTest : public SchematicHandlerTest
       for (int buffer = 0; buffer < buffers; ++buffer) {
         const std::string output = prefix + "_" + std::to_string(buffer + 1);
         options.location = odb::Point(5000 * (buffer + 1), 10000 * (path + 1));
-        options.iterms = {{net.c_str(), "A"}, {output.c_str(), "Z"}};
+        options.iterms = {
+            {.net_name = net.c_str(), .term_name = "A"},
+            {.net_name = output.c_str(), .term_name = "Z"},
+        };
         makeInst(block_,
                  lib_->findMaster("BUF_X1"),
                  (prefix + "_buf" + std::to_string(buffer)).c_str(),
@@ -6692,8 +6968,11 @@ class TimingHighlightHandlerTest : public SchematicHandlerTest
       }
       const std::string output = prefix + "_out";
       options.location = odb::Point(5000 * (buffers + 1), 10000 * (path + 1));
-      options.iterms
-          = {{net.c_str(), "D"}, {"clk", "CK"}, {output.c_str(), "Q"}};
+      options.iterms = {
+          {.net_name = net.c_str(), .term_name = "D"},
+          {.net_name = "clk", .term_name = "CK"},
+          {.net_name = output.c_str(), .term_name = "Q"},
+      };
       flops.push_back(makeInst(block_,
                                lib_->findMaster("DFF_X1"),
                                (prefix + "_capture").c_str(),
@@ -6765,11 +7044,13 @@ TEST_F(TimingHighlightHandlerTest, HistogramWindowHighlightsTheReportedPath)
   WebSocketRequest req;
   req.id = 1;
   req.type = WebSocketRequest::kTimingReport;
-  req.json = {{"is_setup", true},
-              {"max_paths", 1},
-              {"slack_min", slack_min},
-              {"slack_max", slack_max},
-              {"unconstrained", false}};
+  req.json = {
+      {"is_setup", true},
+      {"max_paths", 1},
+      {"slack_min", slack_min},
+      {"slack_max", slack_max},
+      {"unconstrained", false},
+  };
   const auto report_response = timing_handler_->handleTimingReport(req);
   ASSERT_EQ(report_response.type, WebSocketResponse::kJson)
       << payloadStr(report_response);
@@ -6895,7 +7176,10 @@ class ChipletSchematicHandlerTest : public SchematicHandlerTest
     odb::dbMaster* buffer = lib_->findMaster("BUF_X1");
     ASSERT_NE(buffer, nullptr);
     tst::InstOptions options;
-    options.iterms = {{"in", "A"}, {"out", "Z"}};
+    options.iterms = {
+        {.net_name = "in", .term_name = "A"},
+        {.net_name = "out", .term_name = "Z"},
+    };
     makeInst(block_, buffer, "buf", options);
     makeBTerm(block_, "in");
     tst::BTermOptions output_options;
@@ -6912,9 +7196,18 @@ class ChipletSchematicHandlerTest : public SchematicHandlerTest
 
     // A flattened local name must not claim a request for the other die,
     // including when that die has no instance with the requested local name.
-    makeGate("INV_X1", "die1/buf", {{"decoy_in", "A"}, {"decoy_out", "ZN"}});
-    makeGate(
-        "INV_X1", "die1/missing", {{"decoy_in", "A"}, {"decoy_out", "ZN"}});
+    makeGate("INV_X1",
+             "die1/buf",
+             {
+                 {.net_name = "decoy_in", .term_name = "A"},
+                 {.net_name = "decoy_out", .term_name = "ZN"},
+             });
+    makeGate("INV_X1",
+             "die1/missing",
+             {
+                 {.net_name = "decoy_in", .term_name = "A"},
+                 {.net_name = "decoy_out", .term_name = "ZN"},
+             });
 
     odb::dbChip* root = odb::dbChip::create(
         getDb(), nullptr, "root", odb::dbChip::ChipType::HIER);
@@ -7170,7 +7463,7 @@ TEST_F(ChipletSchematicHandlerTest, InspectHighlightKeepsTheChipletTransform)
 
   const odb::Rect expected = otherBufferWorldRect();
   const auto expect_world_highlight = [&](const char* after) {
-    std::lock_guard<std::mutex> lock(state.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state.selection_mutex);
     ASSERT_EQ(state.highlight_rects.size(), 1) << after;
     EXPECT_EQ(state.highlight_rects.front(), expected) << after;
   };
@@ -7210,10 +7503,12 @@ TEST_F(ChipletSchematicHandlerTest, InspectorNavigationKeepsTheChipletTransform)
 {
   // Declared before `state`, whose selections point at them.
   FakeDescriptor link_descriptor;
-  FakeInspectable link_target{.name = "link",
-                              .type = "Fake",
-                              .bbox = {10, 20, 30, 40},
-                              .properties = {}};
+  FakeInspectable link_target{
+      .name = "link",
+      .type = "Fake",
+      .bbox = {10, 20, 30, 40},
+      .properties = {},
+  };
 
   SessionState state;
   WebSocketRequest req;
@@ -7225,7 +7520,7 @@ TEST_F(ChipletSchematicHandlerTest, InspectorNavigationKeepsTheChipletTransform)
 
   const odb::Rect expected = otherBufferWorldRect();
   const auto expect_highlight = [&](const odb::Rect& rect, const char* after) {
-    std::lock_guard<std::mutex> lock(state.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state.selection_mutex);
     ASSERT_EQ(state.highlight_rects.size(), 1) << after;
     EXPECT_EQ(state.highlight_rects.front(), rect) << after;
   };
@@ -7241,7 +7536,7 @@ TEST_F(ChipletSchematicHandlerTest, InspectorNavigationKeepsTheChipletTransform)
   EXPECT_EQ(responseBBox(inspect_resp), expected) << "a re-inspect";
 
   {
-    std::lock_guard<std::mutex> lock(state.selectables_mutex);
+    std::scoped_lock<std::mutex> lock(state.selectables_mutex);
     state.selectables = {web::Selected(&link_target, &link_descriptor)};
   }
   inspect.json = parseObj(R"({"select_id":0})");
@@ -7282,7 +7577,7 @@ TEST_F(ChipletSchematicHandlerTest,
   ASSERT_EQ(resp.type, WebSocketResponse::kJson) << payloadStr(resp);
 
   {
-    std::lock_guard<std::mutex> lock(state.selectables_mutex);
+    std::scoped_lock<std::mutex> lock(state.selectables_mutex);
     state.selectables
         = {web::DescriptorRegistry::instance()->makeSelected(neighbor)};
   }
@@ -7294,7 +7589,7 @@ TEST_F(ChipletSchematicHandlerTest,
   ASSERT_EQ(hover_resp.type, WebSocketResponse::kJson)
       << payloadStr(hover_resp);
   {
-    std::lock_guard<std::mutex> lock(state.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state.selection_mutex);
     ASSERT_EQ(state.hover_rects.size(), 1);
     EXPECT_EQ(state.hover_rects.front(), expected);
   }
@@ -7307,7 +7602,7 @@ TEST_F(ChipletSchematicHandlerTest,
   ASSERT_EQ(inspect_resp.type, WebSocketResponse::kJson)
       << payloadStr(inspect_resp);
   EXPECT_EQ(responseBBox(inspect_resp), expected);
-  std::lock_guard<std::mutex> lock(state.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state.selection_mutex);
   ASSERT_EQ(state.highlight_rects.size(), 1);
   EXPECT_EQ(state.highlight_rects.front(), expected);
 }
@@ -7341,7 +7636,7 @@ TEST_F(ChipletSchematicHandlerTest, LayoutClickRecordsTheChipletTransform)
   ASSERT_EQ(inspect_resp.type, WebSocketResponse::kJson)
       << payloadStr(inspect_resp);
   EXPECT_EQ(responseBBox(inspect_resp), expected);
-  std::lock_guard<std::mutex> lock(state.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state.selection_mutex);
   ASSERT_EQ(state.highlight_rects.size(), 1);
   EXPECT_EQ(state.highlight_rects.front(), expected);
 }
@@ -7374,14 +7669,36 @@ TEST_F(ChipletSchematicHandlerTest, InspectHighlightsTheNamedPlacementOfAChip)
 TEST_F(SchematicHandlerTest, AoiOaiGatesGetKindAndTerms)
 {
   // AOI/OAI cells classify as compound gates with first-level term sizes.
-  makeGate("AOI21_X1", "g_aoi21", {{"a", "A"}, {"b", "B1"}, {"c", "B2"}});
+  makeGate("AOI21_X1",
+           "g_aoi21",
+           {
+               {.net_name = "a", .term_name = "A"},
+               {.net_name = "b", .term_name = "B1"},
+               {.net_name = "c", .term_name = "B2"},
+           });
   makeGate("AOI22_X1",
            "g_aoi22",
-           {{"a", "A1"}, {"b", "A2"}, {"c", "B1"}, {"d", "B2"}});
-  makeGate("OAI21_X1", "g_oai21", {{"a", "A"}, {"b", "B1"}, {"c", "B2"}});
+           {
+               {.net_name = "a", .term_name = "A1"},
+               {.net_name = "b", .term_name = "A2"},
+               {.net_name = "c", .term_name = "B1"},
+               {.net_name = "d", .term_name = "B2"},
+           });
+  makeGate("OAI21_X1",
+           "g_oai21",
+           {
+               {.net_name = "a", .term_name = "A"},
+               {.net_name = "b", .term_name = "B1"},
+               {.net_name = "c", .term_name = "B2"},
+           });
   makeGate("AOI211_X1",
            "g_aoi211",
-           {{"a", "A"}, {"b", "B"}, {"c", "C1"}, {"d", "C2"}});
+           {
+               {.net_name = "a", .term_name = "A"},
+               {.net_name = "b", .term_name = "B"},
+               {.net_name = "c", .term_name = "C1"},
+               {.net_name = "d", .term_name = "C2"},
+           });
 
   boost::json::object cells = fullCells();
 
@@ -7396,8 +7713,8 @@ TEST_F(SchematicHandlerTest, AoiOaiGatesGetKindAndTerms)
         for (auto& t : terms) {
           got.push_back(static_cast<int>(t.as_array().size()));
         }
-        std::sort(got.begin(), got.end());
-        std::sort(want_sizes.begin(), want_sizes.end());
+        std::ranges::sort(got);
+        std::ranges::sort(want_sizes);
         EXPECT_EQ(got, want_sizes) << inst;
       };
 
@@ -7419,7 +7736,13 @@ TEST_F(SchematicHandlerTest, AoiOaiGatesGetKindAndTerms)
 
 TEST_F(SchematicHandlerTest, AoiGateKeepsMasterNameAndRealPins)
 {
-  makeGate("AOI21_X1", "g_aoi", {{"a", "A"}, {"b", "B1"}, {"c", "B2"}});
+  makeGate("AOI21_X1",
+           "g_aoi",
+           {
+               {.net_name = "a", .term_name = "A"},
+               {.net_name = "b", .term_name = "B1"},
+               {.net_name = "c", .term_name = "B2"},
+           });
 
   boost::json::object cells = fullCells();
   auto& cell = cells.at("g_aoi").as_object();
@@ -7440,7 +7763,12 @@ TEST_F(SchematicHandlerTest, NestedInversionStillClassifies)
   // box like a single-peel would.
   makeGate("AOI211_X4",
            "g_aoi211x4",
-           {{"a", "C1"}, {"b", "C2"}, {"c", "B"}, {"d", "A"}});
+           {
+               {.net_name = "a", .term_name = "C1"},
+               {.net_name = "b", .term_name = "C2"},
+               {.net_name = "c", .term_name = "B"},
+               {.net_name = "d", .term_name = "A"},
+           });
 
   boost::json::object cells = fullCells();
   auto& cell = cells.at("g_aoi211x4").as_object();
@@ -7450,7 +7778,7 @@ TEST_F(SchematicHandlerTest, NestedInversionStillClassifies)
   for (auto& t : cell.at("gate_terms").as_array()) {
     got.push_back(static_cast<int>(t.as_array().size()));
   }
-  std::sort(got.begin(), got.end());
+  std::ranges::sort(got);
   EXPECT_EQ(got, (std::vector<int>{1, 1, 2}));
 }
 
@@ -7500,7 +7828,13 @@ TEST_F(SchematicHandlerTest, MuxAndUnknownCellsHaveNoKindHint)
 {
   // A MUX is not an AOI/OAI (its terms contain an inverted select), so it stays
   // a plain box.
-  makeGate("MUX2_X1", "g_mux", {{"a", "A"}, {"b", "B"}, {"s", "S"}});
+  makeGate("MUX2_X1",
+           "g_mux",
+           {
+               {.net_name = "a", .term_name = "A"},
+               {.net_name = "b", .term_name = "B"},
+               {.net_name = "s", .term_name = "S"},
+           });
 
   boost::json::object cells = fullCells();
   auto& cell = cells.at("g_mux").as_object();
@@ -7543,7 +7877,7 @@ TEST_F(TileHandlerTest, CancelIdsArrayMarksAll)
   cancel.type = WebSocketRequest::kCancel;
   cancel.json = parseObj(R"({"cancel_ids":[5,6]})");
   handler_->handleCancel(cancel, state_);
-  std::lock_guard<std::mutex> lock(state_.cancelled_mutex);
+  std::scoped_lock<std::mutex> lock(state_.cancelled_mutex);
   EXPECT_EQ(state_.cancelled_ids.count(5), 1u);
   EXPECT_EQ(state_.cancelled_ids.count(6), 1u);
 }
@@ -7707,10 +8041,12 @@ TEST_F(CustomUiTest, ToggleButtonFieldsSerialized)
 TEST_F(CustomUiTest, UnloadableIconErrors)
 {
   WebViewerHook hook;
-  for (const char* icon : {"https://example.com/a.png",
-                           "http://example.com/a.png",
-                           "/a.png",
-                           "./a.png"}) {
+  for (const char* icon : {
+           "https://example.com/a.png",
+           "http://example.com/a.png",
+           "/a.png",
+           "./a.png",
+       }) {
     EXPECT_THROW(hook.addToolbarButton(
                      getLogger(), "", "A", "s", icon, "", false, "", false),
                  std::runtime_error)

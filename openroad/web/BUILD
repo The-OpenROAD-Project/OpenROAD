@@ -57,6 +57,16 @@ js_library(
     deps = _BUNDLED_PACKAGES,
 )
 
+# The lint config and the packages it imports, for //openroad/web/test:eslint_test.
+js_library(
+    name = "eslint_config",
+    srcs = ["eslint.config.mjs"],
+    deps = [
+        ":node_modules/@eslint/js",
+        ":node_modules/globals",
+    ],
+)
+
 # The stylesheets import Golden Layout's and Leaflet's CSS.
 js_library(
     name = "css",
@@ -364,6 +374,7 @@ exports_files(
         "esbuild.config.mjs",
         "package.json",
         "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
         "src/openroad_skin.svg",
     ],
     visibility = ["//openroad/web/test:__pkg__"],

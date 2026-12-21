@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2023-2025, The OpenROAD Authors
 
-#include <unistd.h>
-
 #include <sstream>
 #include <string>
 
@@ -12,7 +10,6 @@
 #include "odb/dbWireCodec.h"
 #include "odb/lefout.h"
 #include "tst/sky130_fixture.h"
-#include "utl/Logger.h"
 
 namespace odb {
 

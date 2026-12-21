@@ -42,6 +42,7 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "utl/Logger.h"
+#include "web/core.h"
 
 Q_DECLARE_METATYPE(odb::dbTechLayer*);
 Q_DECLARE_METATYPE(odb::dbSite*);
