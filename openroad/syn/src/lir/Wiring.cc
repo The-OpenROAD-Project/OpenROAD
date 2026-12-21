@@ -143,7 +143,7 @@ void appendSegmentRange(std::span<const WireSegment> segs,
   int64_t pos = 0;
   for (const WireSegment& seg : segs) {
     const int64_t end = pos + seg.bits();
-    if (end <= lo) {
+    if (end == pos || end <= lo) {
       pos = end;
       continue;
     }

@@ -515,6 +515,16 @@ TEST_F(WiringTest, AppendSegmentAndSegmentBitCoverAllMergeAndDecodeCases)
   EXPECT_THAT(sliceRange(segs, 2, 12),
               ElementsAre(seg(a, 2, 2), seg(a, 0, 4, 2), seg(a, 0, 2)));
   EXPECT_THAT(sliceRange(segs, 20, 4), ElementsAre(zero(4)));
+  // Zero-bit segments strictly inside [lsb, lsb + width) are skipped cleanly.
+  const std::array<WireSegment, 5> with_empty = {
+      seg(a, 0, 2),
+      WireSegment(),
+      seg(b, 0, 0),
+      seg(b, 0, 1, 0),
+      seg(b, 2, 2),
+  };
+  EXPECT_THAT(sliceRange(with_empty, 1, 2),
+              ElementsAre(seg(a, 1, 1), seg(b, 2, 1)));
 
   // Direct segmentBit() decoding across repeated, zero, and trailing segments.
   const std::array<WireSegment, 3> decode_segs
