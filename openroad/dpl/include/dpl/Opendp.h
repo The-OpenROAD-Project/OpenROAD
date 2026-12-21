@@ -287,10 +287,9 @@ class Opendp
   GridPt legalGridPt(const Node* cell, const DbuPt& pt) const;
   DbuPt legalPt(const Node* cell, bool padded) const;
   GridPt legalGridPt(const Node* cell, bool padded) const;
-  const Node* overlappingBlock(const Node* cell, const DbuPt& pt) const;
   DbuPt nearestBlockEdge(const Node* cell,
                          const DbuPt& legal_pt,
-                         const Node* block) const;
+                         const odb::Rect& block_bbox) const;
 
   bool moveHopeless(const Node* cell, GridX& grid_x, GridY& grid_y) const;
   void placeGroups();
