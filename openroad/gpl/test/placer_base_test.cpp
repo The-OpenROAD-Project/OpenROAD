@@ -414,6 +414,93 @@ TEST_F(PinDensityAdjust, MovableMacroLeavesCellSizesUnchanged)
   EXPECT_EQ(placerSizes(cells), alone);
 }
 
+// PlaceOptions::macroAreaInDenominator takes a macro that is not yet placed out
+// of the area the cells can use, as if it were fixed inside the core, instead
+// of counting it as movable area. The core is 100 x 10 sites, the cells cover
+// 200 of those sites, and the macro covers 350.
+class MacroAreaInDenominator : public PlacerBaseTest
+{
+ protected:
+  static constexpr int kMacroSites = 50;
+  static constexpr int kMacroRows = 7;
+  static constexpr float kTargetDensity = 0.5f;
+
+  void SetUp() override
+  {
+    PlacerBaseTest::SetUp();
+
+    // With the fixture's own cell, 100 cells of two sites each.
+    odb::dbMaster* cell = lib_->findMaster("core_cell");
+    for (int i = 1; i < 100; ++i) {
+      odb::dbInst::create(block_, cell, ("u_cell" + std::to_string(i)).c_str());
+    }
+
+    odb::dbMaster* master = odb::dbMaster::create(lib_, "macro");
+    master->setType(odb::dbMasterType::BLOCK);
+    master->setWidth(kMacroSites * kSiteWidth);
+    master->setHeight(kMacroRows * kRowHeight);
+    master->setFrozen();
+    macro_ = odb::dbInst::create(block_, master, "u_macro");
+  }
+
+  // Puts the macro's lower left corner on a site of the bottom row.
+  void placeMacro(const int site, const odb::dbPlacementStatus::Value status)
+  {
+    macro_->setLocation((site + 1) * kSiteWidth, kRowHeight);
+    macro_->setPlacementStatus(status);
+  }
+
+  float uniformDensity(const bool macro_area_in_denominator)
+  {
+    PlaceOptions options;
+    options.macroAreaInDenominator = macro_area_in_denominator;
+    const PlacerBaseVars vars(options);
+    auto pbc = std::make_shared<PlacerBaseCommon>(db_.get(), vars, &logger_);
+    const PlacerBase pb(
+        db_.get(), std::move(pbc), &logger_, /* check_density = */ false);
+    return pb
+        .computeUniformTargetDensity(/* use_uniform_target_density = */ false,
+                                     kTargetDensity)
+        .uniform_target_density;
+  }
+
+  odb::dbInst* macro_ = nullptr;
+};
+
+// Densities are rounded up to the next hundredth.
+TEST_F(MacroAreaInDenominator, UnplacedMacroLeavesTheAvailableArea)
+{
+  // 200 / (1000 - 350) = 0.308
+  EXPECT_FLOAT_EQ(uniformDensity(true), 0.31f);
+  // The macro counts at the target density: (200 + 0.5 * 350) / 1000 = 0.375
+  EXPECT_FLOAT_EQ(uniformDensity(false), 0.38f);
+}
+
+TEST_F(MacroAreaInDenominator, FixedMacroIsUnaffected)
+{
+  placeMacro(0, odb::dbPlacementStatus::FIRM);
+
+  // 200 / (1000 - 350) = 0.308
+  EXPECT_FLOAT_EQ(uniformDensity(true), 0.31f);
+  EXPECT_FLOAT_EQ(uniformDensity(false), 0.31f);
+}
+
+// The location of a macro that is still to be placed does not matter, so all
+// of its area counts. A fixed one takes up only what it overlaps.
+TEST_F(MacroAreaInDenominator, OnlyFixedMacroIsClippedToTheCore)
+{
+  // The right half of the macro is outside the core.
+  constexpr int kSite = kRowSites - kMacroSites / 2;
+
+  placeMacro(kSite, odb::dbPlacementStatus::PLACED);
+  // 200 / (1000 - 350) = 0.308
+  EXPECT_FLOAT_EQ(uniformDensity(true), 0.31f);
+
+  placeMacro(kSite, odb::dbPlacementStatus::FIRM);
+  // 200 / (1000 - 175) = 0.242
+  EXPECT_FLOAT_EQ(uniformDensity(true), 0.25f);
+}
+
 class PinGeometryTest : public tst::DbFixture
 {
 };
