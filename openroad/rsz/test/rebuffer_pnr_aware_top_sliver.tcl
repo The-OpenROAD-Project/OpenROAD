@@ -28,7 +28,7 @@ set_routing_layers -signal metal2-metal4
 # Starves the GCell rows from 1131.45 to 1140.0.
 set pnr::layers {metal2 metal3 metal4}
 foreach layer $pnr::layers {
-  set_global_routing_region_adjustment {0 1128.6 40 1140.0} \
+  set_global_routing_region_adjustment {0 1131.45 40 1139.99} \
     -layer $layer -adjustment 0.9
 }
 set pnr::starved [list [list [ord::microns_to_dbu 1131.45] \

@@ -35,28 +35,28 @@ legalized HPWL           6484.5 u
 delta HPWL                    2 %
 
 pack_core: added 18784 taps, core now 89% full
-starved 7 of 14 bands
-core congestion: mean 0.45 over 784 gcells
-worst slack max -0.27
+starved 7 GCell rows
+core congestion: mean 0.35 over 784 gcells
+worst slack max -0.28
 [INFO RSZ-0100] Repair move sequence: SizeUpMove 
 [INFO RSZ-0094] Found 32 endpoints with setup violations.
 [INFO RSZ-0099] Repairing 32 out of 32 (100.00%) violating endpoints...
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
-       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.275 |       -7.3 |     32 | _869_/D
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.276 |       -7.3 |     32 | _869_/D
 [DEBUG RSZ-pnr_aware] the design is legalized
 [DEBUG RSZ-pnr_aware] routing congestion considered: the design is globally routed
-       1* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.275 |       -7.3 |     32 | _869_/D
-      32* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.275 |       -7.3 |     32 | _869_/D
-    final |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.275 |       -7.3 |     32 | _869_/D
+       1* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.276 |       -7.3 |     32 | _869_/D
+      32* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.276 |       -7.3 |     32 | _869_/D
+    final |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.276 |       -7.3 |     32 | _869_/D
 ------------------------------------------------------------------------------------------------------------------------------
 [WARNING RSZ-0062] Unable to repair all setup violations.
-worst slack max -0.27
+worst slack max -0.28
 pnr_aware siting: 0 sited, 0 kept as costed, 0 moved, 0 declined; displacement mean 0 max 0 dbu
-pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.000 over 0 new cells (0 at the floor, 0 at the cap, 0 with no loads), 0.551 over 265 upsizes (119 at the floor, 6 at the cap)
+pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.000 over 0 new cells (0 at the floor, 0 at the cap, 0 with no loads), 0.534 over 266 upsizes (156 at the floor, 6 at the cap)
 pnr_aware stacked sites: 0 moved within their GCell, 0 left stacked with the GCell full
-pnr_aware upsizes: 0 accepted, 77 declined for congestion, 188 declined for room
+pnr_aware upsizes: 0 accepted, 76 declined for congestion, 190 declined for room
 added 0 cells: mean congestion 0.00, 0 in a starved band, 0 at or above 0.50, 0 illegal
 worst slack max -0.29
 resized 0 instances, 0 moved

@@ -1,5 +1,5 @@
 # Setup shared by the repair_setup_pnr_aware tests: gcd packed to 90% (or to
-# `pack_percent`, when set), with every other 6um band of the core starved of
+# `pack_percent`, when set), with one GCell row in four of the core starved of
 # routing resources. Sets `before` for report_after.
 source "pnr_aware_helpers.tcl"
 read_liberty Nangate45/Nangate45_typ.lib
@@ -21,7 +21,8 @@ set_wire_rc -layer metal3
 # Three layers: enough demand per layer for starving to read as congestion.
 set_routing_layers -signal metal2-metal4
 
-starve_bands 6 {metal2 metal3 metal4}
+# One row in four of the 2.85um GCells global_route makes here.
+starve_bands 1 4 2.85 {metal2 metal3 metal4}
 
 # The starved bands are meant to overflow.
 global_route -allow_congestion

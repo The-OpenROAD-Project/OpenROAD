@@ -35,44 +35,45 @@ legalized HPWL           6484.5 u
 delta HPWL                    2 %
 
 pack_core: added 19285 taps, core now 91% full
-starved 7 of 14 bands
-core congestion: mean 0.45 over 784 gcells
-worst slack max -0.27
+starved 7 GCell rows
+core congestion: mean 0.35 over 784 gcells
+worst slack max -0.28
 [INFO RSZ-0100] Repair move sequence: SplitLoadMove 
 [INFO RSZ-0094] Found 32 endpoints with setup violations.
 [INFO RSZ-0099] Repairing 32 out of 32 (100.00%) violating endpoints...
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
-       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.275 |       -7.3 |     32 | _869_/D
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.276 |       -7.3 |     32 | _869_/D
 [DEBUG RSZ-pnr_aware] the design is legalized
 [DEBUG RSZ-pnr_aware] routing congestion considered: the design is globally routed
-[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
-[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
-[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
-[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
-[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
-[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
-[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
-[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
-[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
-[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.40, density 0.84
-[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _248_ at (59.28, 32.20), congestion 0.25, density 0.85
-[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _248_ at (59.28, 32.20), congestion 0.25, density 0.85
-[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.40, density 0.84
-      45* |       0 |       0 |        1 |      0 |     0 |    +0.0% |   -0.275 |       -7.5 |     32 | _869_/D
-    final |       0 |       0 |        1 |      0 |     0 |    +0.0% |   -0.275 |       -7.5 |     32 | _869_/D
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.45, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.45, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.45, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.45, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.45, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.45, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.45, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.45, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.45, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _241_ at (38.76, 54.60), congestion 0.45, density 0.84
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _248_ at (59.28, 32.20), congestion 0.15, density 0.85
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _248_ at (59.28, 32.20), congestion 0.15, density 0.85
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _248_ at (59.28, 32.20), congestion 0.15, density 0.85
+[DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.45, density 0.84
+      46* |       0 |       0 |        1 |      0 |     0 |    +0.0% |   -0.276 |       -7.6 |     32 | _869_/D
+    final |       0 |       0 |        1 |      0 |     0 |    +0.0% |   -0.276 |       -7.6 |     32 | _869_/D
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0045] Inserted 1 buffers, 1 to split loads.
 [WARNING RSZ-0062] Unable to repair all setup violations.
-worst slack max -0.27
-pnr_aware siting: 13 sited, 0 kept as costed, 13 moved, 0 declined; displacement mean 11597 max 15045 dbu
-pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.539 over 13 new cells (0 at the floor, 0 at the cap, 0 with no loads), 0.000 over 0 upsizes (0 at the floor, 0 at the cap)
-pnr_aware stacked sites: 11 moved within their GCell, 2 left stacked with the GCell full
+worst slack max -0.28
+pnr_aware siting: 14 sited, 0 kept as costed, 14 moved, 0 declined; displacement mean 11843 max 15045 dbu
+pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.503 over 14 new cells (10 at the floor, 0 at the cap, 0 with no loads), 0.000 over 0 upsizes (0 at the floor, 0 at the cap)
+pnr_aware stacked sites: 11 moved within their GCell, 3 left stacked with the GCell full
 pnr_aware upsizes: 0 accepted, 0 declined for congestion, 0 declined for room
-split      net _355_      at   38.76   54.60  congestion 0.40  clear
-added 1 cells: mean congestion 0.40, 0 in a starved band, 0 at or above 0.50, 0 illegal
-  split         1 cells, mean congestion 0.40
-worst slack max -0.30
+split      net _355_      at   38.76   54.60  congestion 0.45  clear
+added 1 cells: mean congestion 0.45, 0 in a starved band, 0 at or above 0.50, 0 illegal
+  split         1 cells, mean congestion 0.45
+worst slack max -0.27
 split    BUF_X1   clear
 split buffers: 1, 0 overlapping a cell

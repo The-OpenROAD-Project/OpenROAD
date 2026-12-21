@@ -9,37 +9,48 @@ variable gcells ""
 variable gcell_x {}
 variable gcell_y {}
 variable tile 0
+variable band_tile 0
 }
 
-# Starve every other `band_um` tall band of the core of routing resources on
-# `layers`. Run before global_route.
-proc starve_bands { band_um layers { adjustment 0.9 } } {
+# Starve one GCell row in every `period` of the core of routing resources on
+# `layers`, starting `first` rows into the core, with GCells `gcell_um` tall.
+# Run before global_route. A band is a whole GCell row, since a region starves
+# every row it touches.
+proc starve_bands { first period gcell_um layers { adjustment 0.9 } } {
   variable pnr::starved
   set pnr::layers $layers
   set pnr::starved {}
 
   set block [ord::get_db_block]
   set core [$block getCoreArea]
+  set die [$block getDieArea]
   set dbu [$block getDbUnitsPerMicron]
-  set band [expr { $band_um * $dbu }]
+  set pnr::band_tile [expr { round($gcell_um * $dbu) }]
 
-  set index 0
-  for { set y [$core yMin] } { $y < [$core yMax] } { incr y $band } {
-    set y_hi [expr { min($y + $band, [$core yMax]) }]
-    if { $index % 2 == 0 } {
-      lappend pnr::starved [list $y $y_hi]
-      foreach layer $layers {
-        set_global_routing_region_adjustment \
-          [list [expr { double([$core xMin]) / $dbu }] \
-            [expr { double($y) / $dbu }] \
-            [expr { double([$core xMax]) / $dbu }] \
-            [expr { double($y_hi) / $dbu }]] \
-          -layer $layer -adjustment $adjustment
-      }
+  # GCell rows start at the die edge.
+  set rows_below [expr {
+    ([$core yMin] - [$die yMin] + $pnr::band_tile - 1)
+    / $pnr::band_tile + $first
+  }]
+  set count 0
+  for {
+    set y [expr { [$die yMin] + $rows_below * $pnr::band_tile }]
+  } { $y + $pnr::band_tile <= [$core yMax] } {
+    incr y [expr { $period * $pnr::band_tile }]
+  } {
+    set y_hi [expr { $y + $pnr::band_tile }]
+    lappend pnr::starved [list $y $y_hi]
+    foreach layer $layers {
+      set_global_routing_region_adjustment \
+        [list [expr { double([$core xMin]) / $dbu }] \
+          [expr { double($y) / $dbu }] \
+          [expr { double([$core xMax]) / $dbu }] \
+          [expr { double($y_hi - 1) / $dbu }]] \
+        -layer $layer -adjustment $adjustment
     }
-    incr index
+    incr count
   }
-  puts "starved [llength $pnr::starved] of $index bands"
+  puts "starved $count GCell rows"
 }
 
 # Read the GCell grid. Run after global_route.
@@ -49,6 +60,9 @@ proc congestion_init { } {
   set pnr::gcell_x [$gcells getGridX]
   set pnr::gcell_y [$gcells getGridY]
   set pnr::tile [expr { [lindex $pnr::gcell_x 1] - [lindex $pnr::gcell_x 0] }]
+  if { $pnr::band_tile != 0 && $pnr::band_tile != $pnr::tile } {
+    puts "starved bands assumed GCells $pnr::band_tile tall, not $pnr::tile"
+  }
 }
 
 proc gcell_index { lines coord } {

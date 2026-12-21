@@ -35,20 +35,20 @@ legalized HPWL           6484.5 u
 delta HPWL                    2 %
 
 pack_core: added 21422 taps, core now 100% full
-starved 7 of 14 bands
-core congestion: mean 0.45 over 784 gcells
-worst slack max -0.27
+starved 7 GCell rows
+core congestion: mean 0.35 over 784 gcells
+worst slack max -0.28
 [WARNING RSZ-2024] Experimental repair setup policy 'SetupParallelEvalPolicy' selected. Do not use this for production.
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
-       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.275 |       -7.3 |     32 | _869_/D
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.276 |       -7.3 |     32 | _869_/D
 [DEBUG RSZ-pnr_aware] the design is legalized
 [DEBUG RSZ-pnr_aware] routing congestion considered: the design is globally routed
-    final |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.275 |       -7.3 |     32 | _869_/D
+    final |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.276 |       -7.3 |     32 | _869_/D
 ------------------------------------------------------------------------------------------------------------------------------
 [WARNING RSZ-0062] Unable to repair all setup violations.
-worst slack max -0.27
+worst slack max -0.28
 pnr_aware siting: 0 sited, 0 kept as costed, 0 moved, 0 declined; displacement mean 0 max 0 dbu
 pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.000 over 0 new cells (0 at the floor, 0 at the cap, 0 with no loads), 0.000 over 0 upsizes (0 at the floor, 0 at the cap)
 pnr_aware stacked sites: 0 moved within their GCell, 0 left stacked with the GCell full

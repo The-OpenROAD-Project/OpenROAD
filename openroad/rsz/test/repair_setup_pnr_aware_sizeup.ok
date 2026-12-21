@@ -35,38 +35,38 @@ legalized HPWL           6484.5 u
 delta HPWL                    2 %
 
 pack_core: added 18784 taps, core now 89% full
-starved 7 of 14 bands
-core congestion: mean 0.45 over 784 gcells
-worst slack max -0.27
+starved 7 GCell rows
+core congestion: mean 0.35 over 784 gcells
+worst slack max -0.28
 [INFO RSZ-0100] Repair move sequence: SizeUpMove 
 [INFO RSZ-0094] Found 32 endpoints with setup violations.
 [INFO RSZ-0099] Repairing 32 out of 32 (100.00%) violating endpoints...
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
-       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.275 |       -7.3 |     32 | _869_/D
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.276 |       -7.3 |     32 | _869_/D
 [DEBUG RSZ-pnr_aware] the design is legalized
 [DEBUG RSZ-pnr_aware] routing congestion considered: the design is globally routed
-     234* |       0 |      12 |        0 |      0 |     0 |    +0.3% |   -0.231 |       -6.3 |     32 | _877_/D
-    final |       0 |      12 |        0 |      0 |     0 |    +0.3% |   -0.231 |       -6.3 |     32 | _877_/D
+     235* |       0 |      12 |        0 |      0 |     0 |    +0.3% |   -0.229 |       -6.3 |     32 | _877_/D
+    final |       0 |      12 |        0 |      0 |     0 |    +0.3% |   -0.229 |       -6.3 |     32 | _877_/D
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0051] Resized 12 instances: 12 up, 0 up match, 0 down, 0 VT
 [WARNING RSZ-0062] Unable to repair all setup violations.
 worst slack max -0.23
 pnr_aware siting: 0 sited, 0 kept as costed, 0 moved, 0 declined; displacement mean 0 max 0 dbu
-pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.000 over 0 new cells (0 at the floor, 0 at the cap, 0 with no loads), 0.573 over 759 upsizes (170 at the floor, 7 at the cap)
+pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.000 over 0 new cells (0 at the floor, 0 at the cap, 0 with no loads), 0.550 over 762 upsizes (256 at the floor, 7 at the cap)
 pnr_aware stacked sites: 0 moved within their GCell, 0 left stacked with the GCell full
-pnr_aware upsizes: 202 accepted, 470 declined for congestion, 87 declined for room
+pnr_aware upsizes: 203 accepted, 472 declined for congestion, 87 declined for room
 added 0 cells: mean congestion 0.00, 0 in a starved band, 0 at or above 0.50, 0 illegal
-worst slack max -0.22
-_484_                    XNOR2_X1   -> XNOR2_X2   at   36.67   67.20  congestion 0.19
-_485_                    INV_X1     -> INV_X2     at   37.62   64.40  congestion 0.65
+worst slack max -0.23
+_484_                    XNOR2_X1   -> XNOR2_X2   at   36.67   67.20  congestion 0.14
+_485_                    INV_X1     -> INV_X2     at   37.62   64.40  congestion 0.60
 _496_                    NOR3_X1    -> NOR3_X4    at   34.01   44.80  congestion 0.48
-_542_                    AOI21_X2   -> AOI21_X4   at   35.34   57.40  congestion 0.40
-_543_                    NOR2_X1    -> NOR2_X2    at   42.94   56.00  congestion 0.32
-_544_                    BUF_X2     -> BUF_X8     at   40.09   57.40  congestion 0.45
+_542_                    AOI21_X2   -> AOI21_X4   at   35.34   57.40  congestion 0.30
+_543_                    NOR2_X1    -> NOR2_X2    at   42.94   56.00  congestion 0.28
+_544_                    BUF_X2     -> BUF_X8     at   40.09   57.40  congestion 0.40
 _548_                    NAND2_X2   -> NAND2_X4   at   44.27   57.40  congestion 0.35
-_550_                    BUF_X8     -> BUF_X16    at   47.50   56.00  congestion 0.30
+_550_                    BUF_X8     -> BUF_X16    at   47.50   56.00  congestion 0.25
 _658_                    OAI211_X2  -> OAI211_X4  at   46.74   58.80  congestion 0.40
-_734_                    BUF_X1     -> BUF_X2     at   47.31   65.80  congestion 0.19
+_734_                    BUF_X1     -> BUF_X2     at   47.31   65.80  congestion 0.14
 resized 10 instances, 0 moved

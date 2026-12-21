@@ -35,23 +35,24 @@ legalized HPWL           6484.5 u
 delta HPWL                    2 %
 
 pack_core: added 18784 taps, core now 89% full
-starved 7 of 14 bands
-core congestion: mean 0.45 over 784 gcells
-worst slack max -0.27
+starved 7 GCell rows
+core congestion: mean 0.35 over 784 gcells
+worst slack max -0.28
 [INFO RSZ-0100] Repair move sequence: UnbufferMove SizeUpMove SwapPinsMove BufferMove CloneMove SplitLoadMove 
 [INFO RSZ-0094] Found 32 endpoints with setup violations.
 [INFO RSZ-0099] Repairing 32 out of 32 (100.00%) violating endpoints...
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
-       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.275 |       -7.3 |     32 | _869_/D
-     163* |      42 |      34 |       17 |      0 |     5 |    +0.1% |   -0.188 |       -5.4 |     32 | _872_/D
-    final |      42 |      36 |       17 |      0 |     5 |    +0.1% |   -0.188 |       -5.4 |     32 | _872_/D
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.276 |       -7.3 |     32 | _869_/D
+     152* |      50 |      34 |       13 |      1 |     6 |    +0.1% |   -0.176 |       -4.7 |     32 | _866_/D
+    final |      50 |      34 |       13 |      1 |     6 |    +0.1% |   -0.176 |       -4.7 |     32 | _866_/D
 ------------------------------------------------------------------------------------------------------------------------------
-[INFO RSZ-0059] Removed 42 buffers.
-[INFO RSZ-0045] Inserted 17 buffers, 2 to split loads.
-[INFO RSZ-0051] Resized 36 instances: 36 up, 0 up match, 0 down, 0 VT
-[INFO RSZ-0043] Swapped pins on 5 instances.
+[INFO RSZ-0059] Removed 50 buffers.
+[INFO RSZ-0045] Inserted 13 buffers, 1 to split loads.
+[INFO RSZ-0051] Resized 34 instances: 34 up, 0 up match, 0 down, 0 VT
+[INFO RSZ-0043] Swapped pins on 6 instances.
+[INFO RSZ-0049] Cloned 1 instances.
 [WARNING RSZ-0062] Unable to repair all setup violations.
 [INFO RSZ-0100] Repair move sequence: UnbufferMove SizeUpMove SwapPinsMove BufferMove CloneMove SplitLoadMove 
 [INFO RSZ-0094] Found 32 endpoints with setup violations.
@@ -59,13 +60,13 @@ worst slack max -0.27
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
-       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.188 |       -5.4 |     32 | _872_/D
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.176 |       -4.7 |     32 | _866_/D
 [WARNING RSZ-0172] -pnr_aware ignored: the design is not placed, legalized and globally routed. Placement- and routing-aware optimization applies after global routing.
-     155* |      14 |      41 |        7 |      0 |     2 |    +0.9% |   -0.144 |       -4.0 |     32 | _867_/D
-    final |      14 |      44 |        7 |      0 |     2 |    +0.9% |   -0.144 |       -4.0 |     32 | _867_/D
+     157* |       8 |      28 |        9 |      0 |     2 |    +0.4% |   -0.146 |       -3.8 |     32 | _866_/D
+    final |       8 |      28 |        9 |      0 |     2 |    +0.4% |   -0.146 |       -3.8 |     32 | _866_/D
 ------------------------------------------------------------------------------------------------------------------------------
-[INFO RSZ-0059] Removed 14 buffers.
-[INFO RSZ-0040] Inserted 7 buffers.
-[INFO RSZ-0051] Resized 44 instances: 44 up, 0 up match, 0 down, 0 VT
+[INFO RSZ-0059] Removed 8 buffers.
+[INFO RSZ-0040] Inserted 9 buffers.
+[INFO RSZ-0051] Resized 28 instances: 28 up, 0 up match, 0 down, 0 VT
 [INFO RSZ-0043] Swapped pins on 2 instances.
 [WARNING RSZ-0062] Unable to repair all setup violations.
