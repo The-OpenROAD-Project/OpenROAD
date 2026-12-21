@@ -1103,7 +1103,7 @@ int GlobalRouter::repairAntennas(odb::dbMTerm* diode_mterm,
     }
     if (detailed_router == nullptr) {
       logger_->warn(GRT,
-                    1256,
+                    1258,
                     "repair_antennas cannot rerun detailed routing in this "
                     "session. Run detailed_route after repair_antennas.");
     }
