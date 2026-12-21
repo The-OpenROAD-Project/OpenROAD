@@ -58,8 +58,12 @@ py_test(
     name = "npm_lock_test",
     srcs = ["npm_lock_test.py"],
     data = [
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
         "//openroad/web:package.json",
         "//openroad/web:pnpm-lock.yaml",
+        "//openroad/web:pnpm-workspace.yaml",
     ],
     deps = ["@openroad-pip//pyyaml"],
 )
@@ -99,12 +103,15 @@ test_suite(
     name = "cpp_tests",
     tests = [
         ":browser_launcher_test",
+        ":descriptors_test",
         ":field_solver_handler_test",
         ":gif_test",
+        ":gui_dispatch_test",
         ":heat_map_test",
         ":interconnect3d_test",
         ":request_handler_test",
         ":save_display_controls_test",
+        ":save_image_test",
         ":script_view_test",
         ":session_lifetime_test",
         ":tile_generator_test",
@@ -189,6 +196,13 @@ js_test(
     name = "context_menu_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-context-menu.js",
+    no_copy_to_bin = JS_FILES,
+)
+
+js_test(
+    name = "zoom_gesture_test",
+    data = DOM_TEST_DATA,
+    entry_point = "js/test-zoom-gesture.js",
     no_copy_to_bin = JS_FILES,
 )
 
@@ -455,6 +469,27 @@ cc_test(
 )
 
 cc_test(
+    name = "descriptors_test",
+    srcs = ["cpp/TestDescriptors.cpp"],
+    data = [
+        "//test:nangate45_data",
+    ],
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:nangate45_fixture",
+        "//openroad/tst:physical_builder",
+        "//openroad/web",
+        "//openroad/web:core",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "hierarchy_report_test",
     srcs = ["cpp/TestHierarchyReport.cpp"],
     data = [
@@ -592,6 +627,7 @@ cc_test(
         "//openroad/utl",
         "//openroad/web",
         "@boost.asio",
+        "@boost.beast",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -606,6 +642,8 @@ cc_test(
     deps = [
         "//openroad/odb/src/db",
         "//openroad/tst:nangate45_fixture",
+        "//openroad/tst:physical_builder",
+        "//openroad/utl",
         "//openroad/web",
         "//openroad/web:color",
         "//openroad/web:core",
@@ -630,6 +668,21 @@ cc_test(
         "//openroad/web:core",
         "//third-party/lodepng",
         "@boost.json",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "gui_dispatch_test",
+    srcs = ["cpp/TestGuiDispatch.cpp"],
+    data = [
+        "//test:nangate45_data",
+    ],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/tst:nangate45_fixture",
+        "//openroad/web:core",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

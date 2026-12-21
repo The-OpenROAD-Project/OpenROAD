@@ -9,6 +9,7 @@
 #include <memory>
 #include <set>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -33,6 +34,64 @@ namespace grt {
 class Maze3DTestPeer
 {
  public:
+  static constexpr int kWindowSize = FastRouteCore::kMaze3DWindowSize;
+  static constexpr int kMinParallelNets = FastRouteCore::kMinParallelMaze3DNets;
+  static constexpr size_t kMaxScratchCells
+      = FastRouteCore::kMaxRetainedScratchCells;
+
+  static int lastMaze3DRollbacks(const FastRouteCore& router)
+  {
+    return router.last_maze3d_rollbacks_;
+  }
+
+  static void setDebugNet(FastRouteCore& router, odb::dbNet* net)
+  {
+    router.debug_->net = net;
+  }
+
+  static int runParallelWithWindow(FastRouteCore& router,
+                                   const std::vector<int>& net_ids,
+                                   int workers,
+                                   int window_size
+                                   = FastRouteCore::kMaze3DWindowSize,
+                                   int expand = 3,
+                                   int ripup_ub = 10,
+                                   size_t* max_scratch_cap = nullptr)
+  {
+    router.getOverflow3D();
+    router.clearCongestionDirtyTiles();
+    router.invalidateOverflow3D();
+    const Maze3DViaCosts via_costs = router.computeMaze3DViaCosts();
+    std::vector<Maze3DScratch> scratches(workers);
+    for (Maze3DScratch& scratch : scratches) {
+      scratch.num_layers = router.num_layers_;
+      scratch.big_int = FastRouteCore::BIG_INT;
+      scratch.wire_step_cost.resize(router.num_layers_);
+    }
+    const int rec = router.runMaze3DParallel(net_ids,
+                                             expand,
+                                             /*ripupTHlb=*/0,
+                                             ripup_ub,
+                                             /*max_reroute_iter=*/0,
+                                             via_costs,
+                                             scratches,
+                                             window_size);
+    if (max_scratch_cap != nullptr) {
+      size_t cap = 0;
+      for (const Maze3DScratch& scratch : scratches) {
+        cap = std::max(cap, scratch.d1.capacity());
+      }
+      *max_scratch_cap = cap;
+    }
+    router.getOverflow3D();
+    return rec;
+  }
+
+  static int getOverflow3D(FastRouteCore& router)
+  {
+    return router.getOverflow3D();
+  }
+
   static void setViaCost(FastRouteCore& router, int cost)
   {
     router.via_cost_ = cost;
@@ -285,16 +344,21 @@ class Maze3DTest : public tst::Fixture
   static constexpr int kYGrid = 4;
   static constexpr int kNumLayers = 2;
 
-  void SetUp() override
+  void SetUp() override { setupGrid(kXGrid, kYGrid, kNumLayers); }
+
+  void setupGrid(int x_grid, int y_grid, int num_layers)
   {
     logger_.setDebugLevel(utl::GRT, "overflowcheck", 1);
     tech_ = odb::dbTech::create(db_.get(), "tech");
     auto* chip = odb::dbChip::create(db_.get(), tech_);
     block_ = odb::dbBlock::create(chip, "top");
-    initGrid(kXGrid, kYGrid);
+    initGrid(x_grid, y_grid, nullptr, num_layers);
   }
 
-  void initGrid(int x_grid, int y_grid, const char* sub_block = nullptr)
+  void initGrid(int x_grid,
+                int y_grid,
+                const char* sub_block = nullptr,
+                int num_layers = kNumLayers)
   {
     if (sub_block != nullptr) {
       block_ = odb::dbBlock::create(block_, sub_block);
@@ -302,23 +366,32 @@ class Maze3DTest : public tst::Fixture
     router_ = std::make_unique<FastRouteCore>(
         db_.get(), &logger_, &registry_, &stt_builder_, getSta());
     router_->setTileSize(100);
-    router_->setGridsAndLayers(x_grid, y_grid, kNumLayers);
-    router_->addLayerDirection(0, odb::dbTechLayerDir::HORIZONTAL);
-    router_->addLayerDirection(1, odb::dbTechLayerDir::VERTICAL);
+    router_->setGridsAndLayers(x_grid, y_grid, num_layers);
+    for (int l = 0; l < num_layers; l++) {
+      router_->addLayerDirection(l,
+                                 l % 2 == 0 ? odb::dbTechLayerDir::HORIZONTAL
+                                            : odb::dbTechLayerDir::VERTICAL);
+    }
     router_->initEdges();
     router_->initAuxVar();
     router_->setIncrementalGrt(true);
     Maze3DTestPeer::setViaCost(*router_, 1);
-    for (int y = 0; y < y_grid; y++) {
-      for (int x = 0; x < x_grid - 1; x++) {
-        router_->setEdgeCapacity(x, y, x + 1, y, 1, 10);
+    for (int l = 0; l < num_layers; l++) {
+      if (l % 2 == 0) {
+        for (int y = 0; y < y_grid; y++) {
+          for (int x = 0; x < x_grid - 1; x++) {
+            router_->setEdgeCapacity(x, y, x + 1, y, l + 1, 10);
+          }
+        }
+      } else {
+        for (int y = 0; y < y_grid - 1; y++) {
+          for (int x = 0; x < x_grid; x++) {
+            router_->setEdgeCapacity(x, y, x, y + 1, l + 1, 10);
+          }
+        }
       }
     }
-    for (int y = 0; y < y_grid - 1; y++) {
-      for (int x = 0; x < x_grid; x++) {
-        router_->setEdgeCapacity(x, y, x, y + 1, 2, 10);
-      }
-    }
+    num_layers_ = num_layers;
     skipped_net_ = addNet("skipped", {});
   }
 
@@ -342,8 +415,13 @@ class Maze3DTest : public tst::Fixture
                  const std::vector<RoutedEdge>& edges,
                  bool is_clock = false,
                  int8_t cost = 1,
-                 const std::vector<int8_t>& layer_costs = {})
+                 const std::vector<int8_t>& layer_costs = {},
+                 int min_layer = 0,
+                 int max_layer = -1)
   {
+    if (max_layer < 0) {
+      max_layer = num_layers_ - 1;
+    }
     auto* db_net = odb::dbNet::create(block_, name);
     auto* per_layer
         = layer_costs.empty()
@@ -354,8 +432,8 @@ class Maze3DTest : public tst::Fixture
                                  /*is_local=*/pins.empty(),
                                  /*driver_idx=*/0,
                                  cost,
-                                 /*min_layer=*/0,
-                                 /*max_layer=*/kNumLayers - 1,
+                                 min_layer,
+                                 max_layer,
                                  /*slack=*/0,
                                  per_layer);
     int net_id;
@@ -565,6 +643,7 @@ class Maze3DTest : public tst::Fixture
   utl::ServiceRegistry registry_{&logger_};
   stt::SteinerTreeBuilder stt_builder_{&logger_};
   std::unique_ptr<FastRouteCore> router_;
+  int num_layers_ = kNumLayers;
   int skipped_net_ = -1;
 };
 
@@ -1071,6 +1150,467 @@ TEST_F(Maze3DTest, DeferredUsageUpdatesMatchImmediate)
   }
 }
 
+TEST(MinHeap3DTest, OrdersPackedAStarKeysAndDecreaseKey)
+{
+  MinHeap3D heap;
+  heap.resize(8);
+
+  auto pack = [](uint32_t f, uint32_t h) {
+    return (static_cast<uint64_t>(f) << 32) | h;
+  };
+
+  heap.pushSeed(0);
+  heap.insert(1, pack(10, 5));
+  heap.insert(2, pack(10, 2));  // same f=10, smaller h=2 -> popped before 1
+  heap.insert(3, pack(12, 1));
+  heap.decreaseKey(3, pack(9, 4));  // smaller f=9 -> popped after seed
+
+  std::vector<int> order;
+  while (!heap.empty()) {
+    order.push_back(heap.topIdx());
+    heap.removeMin();
+  }
+  EXPECT_EQ(order, (std::vector<int>{0, 3, 2, 1}));
+}
+
+TEST(Maze3DHeuristicTest, IsAdmissibleAndConsistent)
+{
+  constexpr int kBigInt = 1'000'000'000;
+  const std::vector<odb::dbTechLayerDir> dirs{
+      odb::dbTechLayerDir::HORIZONTAL,
+      odb::dbTechLayerDir::VERTICAL,
+      odb::dbTechLayerDir::HORIZONTAL,
+      odb::dbTechLayerDir::VERTICAL,
+  };
+
+  struct Case
+  {
+    int min_layer;
+    int max_layer;
+    std::vector<int> wire_cost;
+    std::vector<int> up_via;
+    std::vector<int> down_via;
+    odb::Rect dest_xy;
+    int dest_llo;
+    int dest_lhi;
+  };
+
+  const std::vector<Case> cases{
+      // Uniform cost
+      {
+          .min_layer = 0,
+          .max_layer = 3,
+          .wire_cost = {1, 1, 1, 1},
+          .up_via = {1, 1, 1, 0},
+          .down_via = {0, 1, 1, 1},
+          .dest_xy = odb::Rect(2, 1, 3, 2),
+          .dest_llo = 1,
+          .dest_lhi = 2,
+      },
+      // Non-uniform resistance & asymmetric up/down via costs
+      {
+          .min_layer = 0,
+          .max_layer = 3,
+          .wire_cost = {11, 13, 2, 5},
+          .up_via = {3, 4, 2, 0},
+          .down_via = {0, 2, 5, 3},
+          .dest_xy = odb::Rect(1, 2, 2, 3),
+          .dest_llo = 0,
+          .dest_lhi = 1,
+      },
+      // Single-direction layer range (min_v_cost == BIG_INT)
+      {
+          .min_layer = 0,
+          .max_layer = 0,
+          .wire_cost = {1, 1, 1, 1},
+          .up_via = {1, 1, 1, 0},
+          .down_via = {0, 1, 1, 1},
+          .dest_xy = odb::Rect(2, 0, 2, 0),
+          .dest_llo = 0,
+          .dest_lhi = 0,
+      },
+      // Large resistance cost above 2^24 float precision
+      {
+          .min_layer = 0,
+          .max_layer = 3,
+          .wire_cost = {2, 33554432, 2, 2},
+          .up_via = {2, 2, 2, 0},
+          .down_via = {0, 2, 2, 2},
+          .dest_xy = odb::Rect(3, 3, 3, 3),
+          .dest_llo = 2,
+          .dest_lhi = 2,
+      },
+      // Inverted layer range (min_layer > max_layer: both min costs BIG_INT)
+      {
+          .min_layer = 2,
+          .max_layer = 1,
+          .wire_cost = {1, 1, 1, 1},
+          .up_via = {1, 1, 1, 0},
+          .down_via = {0, 1, 1, 1},
+          .dest_xy = odb::Rect(2, 2, 2, 2),
+          .dest_llo = 1,
+          .dest_lhi = 1,
+      },
+  };
+
+  Maze3DHeuristic heuristic(kBigInt);
+  constexpr int kGrid = 5;
+  for (const auto& tc : cases) {
+    heuristic.initForNet(
+        tc.min_layer, tc.max_layer, dirs, tc.wire_cost, tc.up_via, tc.down_via);
+    heuristic.setDestBounds(tc.dest_xy, tc.dest_llo, tc.dest_lhi);
+
+    auto check_edge
+        = [&](int l1, int x1, int y1, int l2, int x2, int y2, int cost) {
+            const int64_t h1 = heuristic.heuristic(l1, x1, y1);
+            const int64_t h2 = heuristic.heuristic(l2, x2, y2);
+            EXPECT_GE(h1, 0);
+            EXPECT_LE(h1 - h2, cost);
+            for (const int g : {0, 33554432}) {
+              if (static_cast<int64_t>(g) + cost < kBigInt) {
+                const uint64_t k1 = heuristic.key(g, l1, x1, y1);
+                const uint64_t k2 = heuristic.key(g + cost, l2, x2, y2);
+                EXPECT_GE(k2 >> 32, k1 >> 32);
+              }
+            }
+          };
+
+    for (int l = 0; l < 4; l++) {
+      for (int y = 0; y < kGrid; y++) {
+        for (int x = 0; x < kGrid; x++) {
+          if (x >= tc.dest_xy.xMin() && x <= tc.dest_xy.xMax()
+              && y >= tc.dest_xy.yMin() && y <= tc.dest_xy.yMax()
+              && l >= tc.dest_llo && l <= tc.dest_lhi) {
+            EXPECT_EQ(heuristic.heuristic(l, x, y), 0);
+          }
+          if (l >= tc.min_layer && l <= tc.max_layer) {
+            if (dirs[l] == odb::dbTechLayerDir::HORIZONTAL) {
+              if (x > 0) {
+                check_edge(l, x, y, l, x - 1, y, tc.wire_cost[l]);
+              }
+              if (x + 1 < kGrid) {
+                check_edge(l, x, y, l, x + 1, y, tc.wire_cost[l]);
+              }
+            } else {
+              if (y > 0) {
+                check_edge(l, x, y, l, x, y - 1, tc.wire_cost[l]);
+              }
+              if (y + 1 < kGrid) {
+                check_edge(l, x, y, l, x, y + 1, tc.wire_cost[l]);
+              }
+            }
+          }
+          if (l > 0) {
+            check_edge(l, x, y, l - 1, x, y, tc.down_via[l]);
+          }
+          if (l + 1 < 4) {
+            check_edge(l, x, y, l + 1, x, y, tc.up_via[l]);
+          }
+        }
+      }
+    }
+  }
+
+  // Empty dest_indices resets heuristic to zero everywhere.
+  heuristic.initForEdge({}, /*region_x1=*/0, /*region_y1=*/0, 4, 16);
+  EXPECT_EQ(heuristic.heuristic(0, 3, 3), 0);
+  EXPECT_EQ(heuristic.heuristic(3, -5, -5), 0);
+}
+
+TEST_F(Maze3DTest, AStarRoutesAroundBlockedDirectPath)
+{
+  // Direct edge (0,2)->(1,2)->(2,2) on layer 0 is blocked at (1,2)-(2,2).
+  // A* must detour cleanly via y=1 or y=3 with optimal cost (4 wire + 3 via).
+  const int net_id = addNet("obstacle_detour",
+                            {
+                                {.x = 0, .y = 2, .layer = 0},
+                                {.x = 0, .y = 2, .layer = 1},
+                                {.x = 0, .y = 1, .layer = 1},
+                                {.x = 0, .y = 0, .layer = 1},
+                                {.x = 0, .y = 0, .layer = 0},
+                                {.x = 1, .y = 0, .layer = 0},
+                                {.x = 2, .y = 0, .layer = 0},
+                                {.x = 2, .y = 0, .layer = 1},
+                                {.x = 2, .y = 1, .layer = 1},
+                                {.x = 2, .y = 2, .layer = 1},
+                                {.x = 2, .y = 2, .layer = 0},
+                            });
+  router_->addAdjustment(1, 2, 2, 2, 1, 0, true);
+
+  ASSERT_NO_THROW(route({net_id}));
+
+  const auto routed = tree(net_id);
+  const auto& grids = routed.edges[0].route.grids;
+  ASSERT_GE(grids.size(), 2u);
+  EXPECT_EQ(grids.front().x, 0);
+  EXPECT_EQ(grids.front().y, 2);
+  EXPECT_EQ(grids.back().x, 2);
+  EXPECT_EQ(grids.back().y, 2);
+  // Optimal detour around one blocked H edge takes 4 wire steps + 3 vias = 7
+  // transitions (8 grid points, reaching the destination via stack).
+  EXPECT_EQ(routed.edges[0].route.routelen, 7);
+  EXPECT_EQ(router_->totalOverflow(), 0);
+}
+
+TEST_F(Maze3DTest, AStarHandlesSingleDirectionLayerRange)
+{
+  // Net restricted to horizontal layer 0 only (min_v_cost stays BIG_INT).
+  const int net_id = addTreeNet(
+      "h_only",
+      {{.x = 0, .y = 1, .layer = 0}, {.x = 2, .y = 1, .layer = 0}},
+      {},
+      {
+          {
+              .n1 = 0,
+              .n2 = 1,
+              .grids = {
+                  {.x = 0, .y = 1, .layer = 0},
+                  {.x = 0, .y = 1, .layer = 1},
+                  {.x = 0, .y = 2, .layer = 1},
+                  {.x = 0, .y = 2, .layer = 0},
+                  {.x = 1, .y = 2, .layer = 0},
+                  {.x = 2, .y = 2, .layer = 0},
+                  {.x = 2, .y = 2, .layer = 1},
+                  {.x = 2, .y = 1, .layer = 1},
+                  {.x = 2, .y = 1, .layer = 0},
+              },
+          },
+      },
+      /*is_clock=*/false,
+      /*cost=*/1,
+      /*layer_costs=*/{},
+      /*min_layer=*/0,
+      /*max_layer=*/0);
+
+  ASSERT_NO_THROW(route({net_id}));
+
+  expectRoute(net_id,
+              {
+                  {.x = 0, .y = 1, .layer = 0},
+                  {.x = 1, .y = 1, .layer = 0},
+                  {.x = 2, .y = 1, .layer = 0},
+              });
+  EXPECT_EQ(router_->totalOverflow(), 0);
+}
+
+TEST_F(Maze3DTest, AStarSingleDirectionLargeDyDoesNotCorruptHeap)
+{
+  // Horizontal-only net (min_v_cost == BIG_INT) with dy == 5 and multiple
+  // source seeds. Clamping h to BIG_INT keeps f = g + h below UINT32_MAX so
+  // g-ordering holds and decreaseKey() is never called on a popped node.
+  initGrid(/*x_grid=*/9, /*y_grid=*/7, "h_only_large_dy", /*num_layers=*/2);
+
+  // Edge 0 connects (0,5,0) and (5,5,0) via y=6 so only its endpoints fall
+  // inside edge 1's [0..8] x [0..5] search region, creating two source seeds.
+  const std::vector<GPoint3D> edge0_grids{
+      {.x = 0, .y = 5, .layer = 0},
+      {.x = 0, .y = 5, .layer = 1},
+      {.x = 0, .y = 6, .layer = 1},
+      {.x = 0, .y = 6, .layer = 0},
+      {.x = 1, .y = 6, .layer = 0},
+      {.x = 2, .y = 6, .layer = 0},
+      {.x = 3, .y = 6, .layer = 0},
+      {.x = 4, .y = 6, .layer = 0},
+      {.x = 5, .y = 6, .layer = 0},
+      {.x = 5, .y = 6, .layer = 1},
+      {.x = 5, .y = 5, .layer = 1},
+      {.x = 5, .y = 5, .layer = 0},
+  };
+  const std::vector<GPoint3D> edge1_grids{
+      {.x = 0, .y = 5, .layer = 0},
+      {.x = 0, .y = 5, .layer = 1},
+      {.x = 0, .y = 4, .layer = 1},
+      {.x = 0, .y = 3, .layer = 1},
+      {.x = 0, .y = 2, .layer = 1},
+      {.x = 0, .y = 1, .layer = 1},
+      {.x = 0, .y = 0, .layer = 1},
+      {.x = 0, .y = 0, .layer = 0},
+      {.x = 1, .y = 0, .layer = 0},
+      {.x = 2, .y = 0, .layer = 0},
+      {.x = 3, .y = 0, .layer = 0},
+      {.x = 4, .y = 0, .layer = 0},
+      {.x = 5, .y = 0, .layer = 0},
+      {.x = 6, .y = 0, .layer = 0},
+      {.x = 7, .y = 0, .layer = 0},
+      {.x = 8, .y = 0, .layer = 0},
+  };
+  const int net_id = addTreeNet("h_only_dy5",
+                                {
+                                    {.x = 0, .y = 5, .layer = 0},
+                                    {.x = 5, .y = 5, .layer = 0},
+                                    {.x = 8, .y = 0, .layer = 0},
+                                },
+                                {},
+                                {
+                                    {.n1 = 0, .n2 = 2, .grids = edge1_grids},
+                                    {.n1 = 0, .n2 = 1, .grids = edge0_grids},
+                                },
+                                /*is_clock=*/false,
+                                /*cost=*/1,
+                                /*layer_costs=*/{},
+                                /*min_layer=*/0,
+                                /*max_layer=*/0);
+  // Force ripup of edge 0 (unroutable on H-only layer 0 -> heap_underflow).
+  router_->addAdjustment(0, 4, 0, 5, 2, 0, true);
+
+  ASSERT_NO_THROW(Maze3DTestPeer::route(
+      *router_, {net_id, skipped_net_}, /*expand=*/0, /*ripup_ub=*/20));
+
+  expectRoute(net_id, edge1_grids, /*edge_id=*/0);
+  expectRoute(net_id,
+              {
+                  {.x = 0, .y = 5, .layer = 0},
+                  {.x = 1, .y = 5, .layer = 0},
+                  {.x = 2, .y = 5, .layer = 0},
+                  {.x = 3, .y = 5, .layer = 0},
+                  {.x = 4, .y = 5, .layer = 0},
+                  {.x = 5, .y = 5, .layer = 0},
+              },
+              /*edge_id=*/1);
+}
+
+class MultiLayerMaze3DTest : public Maze3DTest
+{
+ protected:
+  void SetUp() override
+  {
+    setupGrid(/*x_grid=*/8, /*y_grid=*/4, /*num_layers=*/4);
+  }
+
+  void enableNonUniformResistance()
+  {
+    db_->setDbuPerMicron(1000);
+    auto add_metal
+        = [&](const char* name, odb::dbTechLayerDir dir, double res) {
+            auto* layer = odb::dbTechLayer::create(
+                tech_, name, odb::dbTechLayerType::ROUTING);
+            layer->setDirection(dir);
+            // tile_size = 100, width = 10 -> 10 squares per tile so M1 (100
+            // ohm/sq) has wire cost 11 while M3 (5 ohm/sq) has wire cost 2.
+            layer->setWidth(10);
+            layer->setResistance(res);
+          };
+    auto add_via = [&](const char* name, double res) {
+      auto* layer
+          = odb::dbTechLayer::create(tech_, name, odb::dbTechLayerType::CUT);
+      layer->setResistance(res);
+    };
+    // M1/M2 high resistance, M3/M4 much lower resistance so long H routes
+    // should climb to M3 (layer 2) instead of staying on M1 (layer 0).
+    add_metal("M1", odb::dbTechLayerDir::HORIZONTAL, 100.0);
+    add_via("V1", 10.0);
+    add_metal("M2", odb::dbTechLayerDir::VERTICAL, 100.0);
+    add_via("V2", 10.0);
+    add_metal("M3", odb::dbTechLayerDir::HORIZONTAL, 5.0);
+    add_via("V3", 10.0);
+    add_metal("M4", odb::dbTechLayerDir::VERTICAL, 5.0);
+    Maze3DTestPeer::initializeResistanceAware(*router_);
+    router_->setResistanceAware(true);
+  }
+};
+
+TEST_F(MultiLayerMaze3DTest, AStarPromotesLongNetToLowerResistanceUpperLayer)
+{
+  enableNonUniformResistance();
+  // Initial route stays on high-resistance M1 across x = 0..7.
+  std::vector<GPoint3D> m1_route;
+  for (int16_t x = 0; x <= 7; x++) {
+    m1_route.push_back({.x = x, .y = 1, .layer = 0});
+  }
+  const int net_id = addNet("res_promote", m1_route, /*is_clock=*/true);
+  FrNet* net = Maze3DTestPeer::getNet(*router_, net_id);
+  net->setSlack(-1.0f);
+  net->setIsResAware(true);
+
+  ASSERT_NO_THROW(Maze3DTestPeer::routeResistanceAware(*router_));
+
+  const auto routed = tree(net_id);
+  const auto& grids = routed.edges[0].route.grids;
+  bool used_m3 = false;
+  for (const auto& pt : grids) {
+    if (pt.layer == 2) {
+      used_m3 = true;
+      break;
+    }
+  }
+  EXPECT_TRUE(used_m3);
+  EXPECT_EQ(router_->totalOverflow(), 0);
+}
+
+TEST_F(MultiLayerMaze3DTest, AStarHandlesLargeResistanceCostAboveFloatPrecision)
+{
+  // Reproduces float precision loss at g >= 2^25 (33554432): M1 has wire step
+  // cost 5 (width 25), M3 has wire step cost 2 (width 100), M2 has wire step
+  // cost 33554432, and vias cost 2. With M4 vertical edges and y=0 horizontal
+  // edges blocked, every path crosses M2 (pushing g above 2^25) before moving
+  // across x=0..2 on y=1. Under exact integer accumulation, M3 (cost +10) beats
+  // M1 (cost +12); under float32 accumulation, 33554432+5 rounds twice to
+  // 33554440 and flips to the suboptimal M1 path.
+  initGrid(/*x_grid=*/3, /*y_grid=*/2, "large_res_cost", /*num_layers=*/4);
+  db_->setDbuPerMicron(1000);
+  auto add_metal
+      = [&](const char* name, odb::dbTechLayerDir dir, int width, double res) {
+          auto* layer = odb::dbTechLayer::create(
+              tech_, name, odb::dbTechLayerType::ROUTING);
+          layer->setDirection(dir);
+          layer->setWidth(width);
+          layer->setResistance(res);
+        };
+  auto add_via = [&](const char* name, double res) {
+    auto* layer
+        = odb::dbTechLayer::create(tech_, name, odb::dbTechLayerType::CUT);
+    layer->setResistance(res);
+  };
+  add_metal("M1", odb::dbTechLayerDir::HORIZONTAL, 25, 1.0);
+  add_via("V1", 1.0);
+  add_metal("M2", odb::dbTechLayerDir::VERTICAL, 100, 33554431.0);
+  add_via("V2", 1.0);
+  add_metal("M3", odb::dbTechLayerDir::HORIZONTAL, 100, 1.0);
+  add_via("V3", 1.0);
+  add_metal("M4", odb::dbTechLayerDir::VERTICAL, 100, 1.0);
+  Maze3DTestPeer::initializeResistanceAware(*router_);
+  router_->setResistanceAware(true);
+
+  // Block all M4 vertical edges and y=0 horizontal edges so the route must
+  // climb to M2 at x=0, cross y=0->1 (g >= 2^25), then choose M1 vs M3 on y=1.
+  for (int x = 0; x < 3; x++) {
+    router_->addAdjustment(x, 0, x, 1, 4, 0, true);
+  }
+  for (int x = 0; x < 2; x++) {
+    router_->addAdjustment(x, 0, x + 1, 0, 1, 0, true);
+    router_->addAdjustment(x, 0, x + 1, 0, 3, 0, true);
+  }
+
+  // Initial route uses the suboptimal M1 path along y=1; A* must switch to M3.
+  const int net_id = addNet("huge_m2_cost",
+                            {
+                                {.x = 0, .y = 0, .layer = 0},
+                                {.x = 0, .y = 0, .layer = 1},
+                                {.x = 0, .y = 1, .layer = 1},
+                                {.x = 0, .y = 1, .layer = 0},
+                                {.x = 1, .y = 1, .layer = 0},
+                                {.x = 2, .y = 1, .layer = 0},
+                            },
+                            /*is_clock=*/true);
+  FrNet* net = Maze3DTestPeer::getNet(*router_, net_id);
+  net->setSlack(-1.0f);
+  net->setIsResAware(true);
+
+  ASSERT_NO_THROW(Maze3DTestPeer::routeResistanceAware(*router_));
+
+  const auto routed = tree(net_id);
+  const auto& grids = routed.edges[0].route.grids;
+  ASSERT_GE(grids.size(), 2u);
+  EXPECT_EQ(grids.front().x, 0);
+  EXPECT_EQ(grids.front().y, 0);
+  EXPECT_EQ(grids.back().x, 2);
+  EXPECT_EQ(grids.back().y, 1);
+  const bool used_m3 = std::ranges::any_of(
+      grids, [](const GPoint3D& pt) { return pt.layer == 2; });
+  EXPECT_TRUE(used_m3);
+  EXPECT_EQ(router_->totalOverflow(), 0);
+}
+
 TEST_F(Maze3DTest, SetTreeNodesVariablesUsesCallerCoordMap)
 {
   const GPoint3D p0{.x = 0, .y = 0, .layer = 0};
@@ -1460,6 +2000,593 @@ TEST_F(Maze3DTest, BuildMaze3DDagDependenciesAndBoundaries)
   EXPECT_FALSE(zero_dag.envelopes[1].active);
   EXPECT_TRUE(zero_dag.adj_targets.empty());
   EXPECT_EQ(drain_ready(zero_dag), (std::vector<int>{0, 1}));
+}
+
+GPoint3D makeGridPt(const int x, const int y, const int layer)
+{
+  return {
+      .x = static_cast<int16_t>(x),
+      .y = static_cast<int16_t>(y),
+      .layer = static_cast<int16_t>(layer),
+  };
+}
+
+std::unique_ptr<FastRouteCore> makeParallelRouter(
+    odb::dbDatabase* db,
+    utl::Logger* logger,
+    utl::ServiceRegistry* registry,
+    stt::SteinerTreeBuilder* stt_builder,
+    const int grid,
+    const int threads)
+{
+  auto router = std::make_unique<FastRouteCore>(
+      db, logger, registry, stt_builder, nullptr);
+  router->setTileSize(100);
+  router->setGridsAndLayers(grid, grid, 2);
+  router->addLayerDirection(0, odb::dbTechLayerDir::HORIZONTAL);
+  router->addLayerDirection(1, odb::dbTechLayerDir::VERTICAL);
+  router->initEdges();
+  router->initAuxVar();
+  router->setIncrementalGrt(true);
+  router->setNumThreads(threads);
+  Maze3DTestPeer::setViaCost(*router, 1);
+  for (int y = 0; y < grid; y++) {
+    for (int x = 0; x < grid - 1; x++) {
+      router->setEdgeCapacity(x, y, x + 1, y, 1, 10);
+    }
+  }
+  for (int y = 0; y < grid - 1; y++) {
+    for (int x = 0; x < grid; x++) {
+      router->setEdgeCapacity(x, y, x, y + 1, 2, 10);
+    }
+  }
+  return router;
+}
+
+int addCustomNet(FastRouteCore& router,
+                 odb::dbBlock* block,
+                 const char* name,
+                 const std::vector<GPoint3D>& pins,
+                 const std::vector<GPoint3D>& pts,
+                 const std::vector<RoutedEdge>& edges)
+{
+  auto* db_net = odb::dbNet::create(block, name);
+  FrNet* fr_net = router.addNet(db_net, false, false, 0, 1, 0, 1, 0, nullptr);
+  int net_id = 0;
+  bool exists = false;
+  router.getNetId(db_net, net_id, exists);
+  for (const auto& pin : pins) {
+    fr_net->addPin(pin.x, pin.y, pin.layer);
+  }
+  StTree tree;
+  tree.num_terminals = static_cast<int>(pins.size());
+  for (size_t i = 0; i < pts.size(); i++) {
+    const int idx = static_cast<int>(i);
+    if (idx < tree.num_terminals) {
+      tree.node_to_pin_idx[idx] = idx;
+    }
+    TreeNode node{};
+    node.x = pts[i].x;
+    node.y = pts[i].y;
+    node.stackAlias = idx;
+    node.assigned = true;
+    std::ranges::fill(node.nbr, -1);
+    std::ranges::fill(node.edge, -1);
+    node.botL = pts[i].layer;
+    node.topL = pts[i].layer;
+    tree.nodes.push_back(node);
+  }
+  for (const auto& routed_edge : edges) {
+    const int edge_id = static_cast<int>(tree.edges.size());
+    TreeEdge edge;
+    edge.n1 = routed_edge.n1;
+    edge.n1a = routed_edge.n1;
+    edge.n2 = routed_edge.n2;
+    edge.n2a = routed_edge.n2;
+    edge.assigned = true;
+    edge.len
+        = std::abs(routed_edge.grids.front().x - routed_edge.grids.back().x)
+          + std::abs(routed_edge.grids.front().y - routed_edge.grids.back().y);
+    edge.route.type = RouteType::MazeRoute;
+    edge.route.grids = routed_edge.grids;
+    edge.route.routelen = static_cast<int>(routed_edge.grids.size()) - 1;
+    for (const int vertex_id : {edge.n1, edge.n2}) {
+      auto& node = tree.nodes[vertex_id];
+      const int layer = vertex_id == edge.n1 ? routed_edge.grids.front().layer
+                                             : routed_edge.grids.back().layer;
+      node.nbr[node.nbr_count] = vertex_id == edge.n1 ? edge.n2 : edge.n1;
+      node.edge[node.nbr_count++] = edge_id;
+      node.eID[node.conCNT] = edge_id;
+      node.heights[node.conCNT++] = layer;
+    }
+    for (int i = 0; i < edge.route.routelen; i++) {
+      const auto& pt_a = routed_edge.grids[i];
+      const auto& pt_b = routed_edge.grids[i + 1];
+      if (pt_a.layer == pt_b.layer) {
+        router.updateEdge2DAnd3DUsage(std::min(pt_a.x, pt_b.x),
+                                      std::min(pt_a.y, pt_b.y),
+                                      std::max(pt_a.x, pt_b.x),
+                                      std::max(pt_a.y, pt_b.y),
+                                      pt_a.layer + 1,
+                                      1,
+                                      db_net);
+      }
+    }
+    tree.edges.push_back(std::move(edge));
+  }
+  Maze3DTestPeer::setTree(router, net_id, std::move(tree));
+  return net_id;
+}
+
+int addTwoPinNet(FastRouteCore& router,
+                 odb::dbBlock* block,
+                 const char* name,
+                 const int x1,
+                 const int y1,
+                 const int x2,
+                 const int y2)
+{
+  std::vector<GPoint3D> g{makeGridPt(x1, y1, 0)};
+  for (int x = x1 + 1; x <= x2; x++) {
+    g.push_back(makeGridPt(x, y1, 0));
+  }
+  g.push_back(makeGridPt(x2, y1, 1));
+  for (int y = y1 + 1; y <= y2; y++) {
+    g.push_back(makeGridPt(x2, y, 1));
+  }
+  g.push_back(makeGridPt(x2, y2, 0));
+  return addCustomNet(router,
+                      block,
+                      name,
+                      {makeGridPt(x1, y1, 0), makeGridPt(x2, y2, 0)},
+                      {makeGridPt(x1, y1, 0), makeGridPt(x2, y2, 0)},
+                      {{.n1 = 0, .n2 = 1, .grids = g}});
+}
+
+struct ParallelRunResult
+{
+  std::vector<int> usage;
+  std::set<std::pair<int, int>> dirty;
+  int overflow = 0;
+  std::vector<std::vector<GPoint3D>> routes;
+  int rollbacks = 0;
+};
+
+void expectSameResult(const ParallelRunResult& got,
+                      const ParallelRunResult& want)
+{
+  EXPECT_EQ(got.usage, want.usage);
+  EXPECT_EQ(got.dirty, want.dirty);
+  EXPECT_EQ(got.overflow, want.overflow);
+  ASSERT_EQ(got.routes.size(), want.routes.size());
+  for (size_t i = 0; i < want.routes.size(); i++) {
+    ASSERT_EQ(got.routes[i].size(), want.routes[i].size());
+    for (size_t j = 0; j < want.routes[i].size(); j++) {
+      EXPECT_EQ(got.routes[i][j].x, want.routes[i][j].x);
+      EXPECT_EQ(got.routes[i][j].y, want.routes[i][j].y);
+      EXPECT_EQ(got.routes[i][j].layer, want.routes[i][j].layer);
+    }
+  }
+}
+
+TEST_F(Maze3DTest, ParallelMultiPinSteinerShiftMatchesSingleThread)
+{
+  auto run = [&](const int threads, const int window_size = 0) {
+    auto* block = odb::dbBlock::create(block_, "par_blk");
+    auto router = makeParallelRouter(
+        db_.get(), &logger_, &registry_, &stt_builder_, 16, threads);
+    std::vector<int> net_ids;
+    auto add_quad = [&](const char* name, const int ox, const int oy) {
+      const std::vector<GPoint3D> pins{
+          makeGridPt(ox, oy + 1, 0),
+          makeGridPt(ox + 2, oy, 0),
+          makeGridPt(ox + 2, oy + 2, 0),
+      };
+      const std::vector<GPoint3D> pts{
+          pins[0],
+          pins[1],
+          pins[2],
+          makeGridPt(ox + 1, oy + 1, 0),
+      };
+      const std::vector<RoutedEdge> edges{
+          {
+              .n1 = 0,
+              .n2 = 3,
+              .grids
+              = {makeGridPt(ox, oy + 1, 0), makeGridPt(ox + 1, oy + 1, 0)},
+          },
+          {
+              .n1 = 3,
+              .n2 = 1,
+              .grids = {
+                  makeGridPt(ox + 1, oy + 1, 0),
+                  makeGridPt(ox + 2, oy + 1, 0),
+                  makeGridPt(ox + 2, oy + 1, 1),
+                  makeGridPt(ox + 2, oy, 1),
+                  makeGridPt(ox + 2, oy, 0),
+              },
+          },
+          {
+              .n1 = 3,
+              .n2 = 2,
+              .grids = {
+                  makeGridPt(ox + 1, oy + 1, 0),
+                  makeGridPt(ox + 1, oy + 1, 1),
+                  makeGridPt(ox + 1, oy + 2, 1),
+                  makeGridPt(ox + 1, oy + 2, 0),
+                  makeGridPt(ox + 2, oy + 2, 0),
+              },
+          },
+      };
+      const int id = addCustomNet(*router, block, name, pins, pts, edges);
+      router->addAdjustment(ox + 1, oy + 1, ox + 2, oy + 1, 1, 0, true);
+      net_ids.push_back(id);
+    };
+    add_quad("q0", 0, 0);
+    add_quad("q1", 12, 0);
+    add_quad("q2", 0, 12);
+    add_quad("q3", 12, 12);
+    add_quad("q4", 6, 6);
+    add_quad("q5", 6, 6);
+    add_quad("q6", 0, 0);
+    add_quad("q7", 12, 12);
+    add_quad("skip0", 0, 6);
+    if (threads > 1) {
+      std::vector<int> active(net_ids.begin(), net_ids.begin() + 8);
+      Maze3DTestPeer::runParallelWithWindow(
+          *router,
+          active,
+          threads,
+          window_size > 0 ? window_size : Maze3DTestPeer::kWindowSize);
+    } else {
+      Maze3DTestPeer::route(*router, net_ids);
+    }
+    ParallelRunResult res;
+    for (int k = 0; k < 8; k++) {
+      for (const auto& edge :
+           Maze3DTestPeer::getTree(*router, net_ids[k]).edges) {
+        res.routes.push_back(edge.route.grids);
+      }
+    }
+    res.usage = Maze3DTestPeer::getUsage(*router);
+    res.dirty = Maze3DTestPeer::dirtyTiles(*router);
+    res.overflow = Maze3DTestPeer::getOverflow3D(*router);
+    res.rollbacks = Maze3DTestPeer::lastMaze3DRollbacks(*router);
+    odb::dbBlock::destroy(block);
+    return res;
+  };
+  const ParallelRunResult ref = run(1);
+  EXPECT_EQ(ref.rollbacks, 0);
+  for (const int threads : {3, 5, 7, 8, 16}) {
+    const ParallelRunResult got = run(threads);
+    EXPECT_EQ(got.rollbacks, 0);
+    expectSameResult(got, ref);
+  }
+  const ParallelRunResult multi_win = run(4, /*window_size=*/3);
+  EXPECT_EQ(multi_win.rollbacks, 0);
+  expectSameResult(multi_win, ref);
+}
+
+int addEscapingMultiNet(FastRouteCore& router, odb::dbBlock* block)
+{
+  const std::vector<GPoint3D> m_pins{
+      makeGridPt(10, 10, 0),
+      makeGridPt(10, 12, 0),
+      makeGridPt(11, 11, 0),
+  };
+  const std::vector<GPoint3D> m_pts{
+      m_pins[0],
+      m_pins[1],
+      m_pins[2],
+      makeGridPt(10, 11, 0),
+  };
+  const std::vector<RoutedEdge> m_edges{
+      {
+          .n1 = 0,
+          .n2 = 3,
+          .grids = {
+              makeGridPt(10, 10, 0),
+              makeGridPt(10, 10, 1),
+              makeGridPt(10, 11, 1),
+              makeGridPt(10, 11, 0),
+          },
+      },
+      {
+          .n1 = 3,
+          .n2 = 1,
+          .grids = {
+              makeGridPt(10, 11, 0),
+              makeGridPt(10, 11, 1),
+              makeGridPt(10, 12, 1),
+              makeGridPt(10, 12, 0),
+          },
+      },
+      {
+          .n1 = 3,
+          .n2 = 2,
+          .grids = {makeGridPt(10, 11, 0), makeGridPt(11, 11, 0)},
+      },
+  };
+  const int net_id
+      = addCustomNet(router, block, "multi", m_pins, m_pts, m_edges);
+  for (int x = 8; x <= 14; x++) {
+    router.addAdjustment(x, 10, x, 11, 2, 0, true);
+    router.addAdjustment(x, 11, x, 12, 2, 0, true);
+  }
+  return net_id;
+}
+
+TEST_F(Maze3DTest, ParallelEnvelopeEscapeRollbackMatchesSingleThread)
+{
+  auto run = [&](const int threads,
+                 const int window_size = 0,
+                 const bool multi_later = false) {
+    auto* block = odb::dbBlock::create(block_, "rollback_blk");
+    auto router = makeParallelRouter(
+        db_.get(), &logger_, &registry_, &stt_builder_, 24, threads);
+    const int n_multi = addEscapingMultiNet(*router, block);
+    const int far1 = addTwoPinNet(*router, block, "far1", 0, 0, 2, 2);
+    const int far2 = addTwoPinNet(*router, block, "far2", 18, 18, 21, 21);
+    const int far3 = addTwoPinNet(*router, block, "far3", 18, 0, 21, 2);
+    const int near = addTwoPinNet(*router, block, "near", 4, 10, 6, 12);
+    const int pad = addTwoPinNet(*router, block, "pad", 0, 18, 2, 20);
+    router->addAdjustment(0, 0, 1, 0, 1, 0, true);
+    router->addAdjustment(18, 18, 19, 18, 1, 0, true);
+    router->addAdjustment(18, 0, 19, 0, 1, 0, true);
+    const std::vector<int> net_ids
+        = multi_later ? std::vector<int>{far1, far2, far3, n_multi, near, pad}
+                      : std::vector<int>{n_multi, far1, far2, far3, near, pad};
+    if (threads > 1) {
+      std::vector<int> active(net_ids.begin(), net_ids.begin() + 5);
+      Maze3DTestPeer::runParallelWithWindow(
+          *router,
+          active,
+          threads,
+          window_size > 0 ? window_size : Maze3DTestPeer::kWindowSize);
+    } else {
+      Maze3DTestPeer::route(*router, net_ids);
+    }
+    ParallelRunResult res;
+    for (const int id : net_ids) {
+      for (const auto& edge : Maze3DTestPeer::getTree(*router, id).edges) {
+        res.routes.push_back(edge.route.grids);
+      }
+    }
+    res.usage = Maze3DTestPeer::getUsage(*router);
+    res.dirty = Maze3DTestPeer::dirtyTiles(*router);
+    res.overflow = Maze3DTestPeer::getOverflow3D(*router);
+    res.rollbacks = Maze3DTestPeer::lastMaze3DRollbacks(*router);
+    odb::dbBlock::destroy(block);
+    return res;
+  };
+  const ParallelRunResult ref = run(1);
+  EXPECT_EQ(ref.rollbacks, 0);
+  for (const int threads : {3, 5, 7, 8, 16}) {
+    const ParallelRunResult got = run(threads);
+    EXPECT_GE(got.rollbacks, 1);
+    expectSameResult(got, ref);
+  }
+  const ParallelRunResult multi_win = run(4, /*window_size=*/2);
+  EXPECT_EQ(multi_win.rollbacks, 1);
+  expectSameResult(multi_win, ref);
+
+  const ParallelRunResult ref_later
+      = run(1, /*window_size=*/0, /*multi_later=*/true);
+  for (const int window_size : {0, 2}) {
+    const ParallelRunResult got_later
+        = run(4, window_size, /*multi_later=*/true);
+    EXPECT_EQ(got_later.rollbacks, 1);
+    expectSameResult(got_later, ref_later);
+  }
+}
+
+TEST_F(Maze3DTest, ParallelDispatchGateAndGuards)
+{
+  auto make_batch = [&](FastRouteCore& router,
+                        odb::dbBlock* block,
+                        const int active_count,
+                        const bool with_escape) {
+    // mazeRouteMSMDOrder3D processes floor(N * 0.9) nets in non-res-aware mode.
+    const int total_count = ((active_count * 10) + 8) / 9;
+    std::vector<int> ids;
+    ids.reserve(total_count);
+    if (with_escape) {
+      ids.push_back(addEscapingMultiNet(router, block));
+    }
+    router.addAdjustment(0, 0, 1, 0, 1, 0, true);
+    for (int i = static_cast<int>(ids.size()); i < total_count; i++) {
+      const std::string name = "g" + std::to_string(i);
+      const int x = (i % 5) * 4;
+      const int y = ((i / 5) % 4) * 5;
+      ids.push_back(
+          addTwoPinNet(router, block, name.c_str(), x, y, x + 2, y + 1));
+    }
+    return ids;
+  };
+
+  constexpr int kMin = Maze3DTestPeer::kMinParallelNets;
+
+  // Below threshold (kMin - 1) stays serial even with an escaping net.
+  {
+    auto* block = odb::dbBlock::create(block_, "below_thresh_blk");
+    auto router = makeParallelRouter(
+        db_.get(), &logger_, &registry_, &stt_builder_, 24, 4);
+    const std::vector<int> ids = make_batch(*router, block, kMin - 1, true);
+    Maze3DTestPeer::route(*router, ids);
+    EXPECT_EQ(Maze3DTestPeer::lastMaze3DRollbacks(*router), 0);
+    odb::dbBlock::destroy(block);
+  }
+
+  // At threshold (kMin) without escape: parallel matches serial (incl.
+  // overflow).
+  {
+    auto run_det = [&](const int threads) {
+      auto* block = odb::dbBlock::create(block_, "at_thresh_det_blk");
+      auto router = makeParallelRouter(
+          db_.get(), &logger_, &registry_, &stt_builder_, 24, threads);
+      const std::vector<int> ids = make_batch(*router, block, kMin, false);
+      Maze3DTestPeer::route(*router, ids);
+      ParallelRunResult res;
+      res.usage = Maze3DTestPeer::getUsage(*router);
+      res.dirty = Maze3DTestPeer::dirtyTiles(*router);
+      res.overflow = Maze3DTestPeer::getOverflow3D(*router);
+      res.rollbacks = Maze3DTestPeer::lastMaze3DRollbacks(*router);
+      odb::dbBlock::destroy(block);
+      return res;
+    };
+    const ParallelRunResult ref = run_det(1);
+    const ParallelRunResult got = run_det(4);
+    EXPECT_EQ(got.rollbacks, 0);
+    expectSameResult(got, ref);
+  }
+
+  // At the dispatch threshold, an escaped window must still match serial
+  // routing while pending_updates and debug_->net stay on the serial path.
+  {
+    auto run_esc = [&](const int threads) {
+      auto* block = odb::dbBlock::create(block_, "at_thresh_esc_blk");
+      auto router = makeParallelRouter(
+          db_.get(), &logger_, &registry_, &stt_builder_, 24, threads);
+      const std::vector<int> ids = make_batch(*router, block, kMin, true);
+      Maze3DTestPeer::route(*router, ids);
+      ParallelRunResult res;
+      for (const int id : ids) {
+        for (const auto& edge : Maze3DTestPeer::getTree(*router, id).edges) {
+          res.routes.push_back(edge.route.grids);
+        }
+      }
+      res.usage = Maze3DTestPeer::getUsage(*router);
+      res.dirty = Maze3DTestPeer::dirtyTiles(*router);
+      res.overflow = Maze3DTestPeer::getOverflow3D(*router);
+      res.rollbacks = Maze3DTestPeer::lastMaze3DRollbacks(*router);
+      odb::dbBlock::destroy(block);
+      return res;
+    };
+    const ParallelRunResult ref = run_esc(1);
+    EXPECT_EQ(ref.rollbacks, 0);
+    for (const int threads : {2, 4, 8}) {
+      const ParallelRunResult got = run_esc(threads);
+      EXPECT_GE(got.rollbacks, 1);
+      expectSameResult(got, ref);
+    }
+  }
+  {
+    auto* block = odb::dbBlock::create(block_, "pending_guard_blk");
+    auto router = makeParallelRouter(
+        db_.get(), &logger_, &registry_, &stt_builder_, 24, 4);
+    const std::vector<int> ids = make_batch(*router, block, kMin, true);
+    std::vector<PendingGraphUpdate> pending;
+    Maze3DTestPeer::route(*router, ids, 3, 10, &pending);
+    EXPECT_FALSE(pending.empty());
+    EXPECT_EQ(Maze3DTestPeer::lastMaze3DRollbacks(*router), 0);
+    odb::dbBlock::destroy(block);
+  }
+  {
+    auto* block = odb::dbBlock::create(block_, "debug_guard_blk");
+    auto router = makeParallelRouter(
+        db_.get(), &logger_, &registry_, &stt_builder_, 24, 4);
+    const std::vector<int> ids = make_batch(*router, block, kMin, true);
+    Maze3DTestPeer::setDebugNet(*router, block->findNet("g1"));
+    Maze3DTestPeer::route(*router, ids);
+    EXPECT_EQ(Maze3DTestPeer::lastMaze3DRollbacks(*router), 0);
+    odb::dbBlock::destroy(block);
+  }
+}
+
+TEST_F(Maze3DTest, ParallelTrimsOversizedWorkerScratch)
+{
+  // 200x200x2 = 80,000 cells > kMaxRetainedScratchCells (65,536).
+  auto* block = odb::dbBlock::create(block_, "trim_scratch_blk");
+  auto router = makeParallelRouter(
+      db_.get(), &logger_, &registry_, &stt_builder_, 200, 2);
+  const int big0 = addTwoPinNet(*router, block, "big0", 0, 0, 199, 199);
+  const int small0 = addTwoPinNet(*router, block, "small0", 0, 0, 2, 2);
+  router->addAdjustment(0, 0, 1, 0, 1, 0, true);
+  size_t max_cap = 0;
+  Maze3DTestPeer::runParallelWithWindow(
+      *router,
+      {big0, small0},
+      /*workers=*/2,
+      /*window_size=*/Maze3DTestPeer::kWindowSize,
+      /*expand=*/1,
+      /*ripup_ub=*/500,
+      &max_cap);
+  EXPECT_LE(max_cap, Maze3DTestPeer::kMaxScratchCells);
+  odb::dbBlock::destroy(block);
+}
+
+TEST_F(Maze3DTest, ParallelWorkerExceptionRollsBackAndRethrows)
+{
+  auto* block = odb::dbBlock::create(block_, "exc_rollback_blk");
+  auto router = makeParallelRouter(
+      db_.get(), &logger_, &registry_, &stt_builder_, 24, 4);
+  const int ok0 = addTwoPinNet(*router, block, "ok0", 10, 10, 12, 11);
+  const int ok1 = addTwoPinNet(*router, block, "ok1", 0, 0, 2, 2);
+  const int ok2 = addTwoPinNet(*router, block, "ok2", 18, 0, 20, 2);
+  const int ok3 = addTwoPinNet(*router, block, "ok3", 18, 18, 20, 20);
+  const int ok4 = addTwoPinNet(*router, block, "ok4", 0, 18, 2, 20);
+  const int bad = addCustomNet(*router,
+                               block,
+                               "bad_diag",
+                               {makeGridPt(10, 10, 0), makeGridPt(12, 11, 0)},
+                               {makeGridPt(10, 10, 0), makeGridPt(12, 11, 0)},
+                               {
+                                   {
+                                       .n1 = 0,
+                                       .n2 = 1,
+                                       .grids = {
+                                           makeGridPt(10, 10, 0),
+                                           makeGridPt(11, 10, 0),
+                                           makeGridPt(12, 11, 0),
+                                       },
+                                   },
+                               });
+  router->addAdjustment(10, 10, 11, 10, 1, 0, true);
+  router->addAdjustment(0, 0, 1, 0, 1, 0, true);
+  router->addAdjustment(18, 0, 19, 0, 1, 0, true);
+  router->addAdjustment(18, 18, 19, 18, 1, 0, true);
+
+  const std::vector<int> ids{ok0, ok1, ok2, ok3, bad, ok4};
+  const std::vector<int> pre_usage = Maze3DTestPeer::getUsage(*router);
+  std::vector<StTree> pre_trees;
+  pre_trees.reserve(ids.size());
+  for (const int id : ids) {
+    pre_trees.push_back(Maze3DTestPeer::getTree(*router, id));
+  }
+
+  bool caught = false;
+  try {
+    Maze3DTestPeer::runParallelWithWindow(*router, ids, /*workers=*/4);
+  } catch (const std::runtime_error& err) {
+    caught = true;
+    EXPECT_NE(std::string(err.what()).find("GRT-0122"), std::string::npos);
+  }
+  EXPECT_TRUE(caught);
+  EXPECT_EQ(Maze3DTestPeer::getUsage(*router), pre_usage);
+  EXPECT_TRUE(Maze3DTestPeer::dirtyTiles(*router).empty());
+  for (size_t i = 0; i < ids.size(); i++) {
+    const StTree got = Maze3DTestPeer::getTree(*router, ids[i]);
+    ASSERT_EQ(got.nodes.size(), pre_trees[i].nodes.size());
+    for (size_t n = 0; n < pre_trees[i].nodes.size(); n++) {
+      EXPECT_EQ(got.nodes[n].conCNT, pre_trees[i].nodes[n].conCNT);
+      EXPECT_EQ(got.nodes[n].botL, pre_trees[i].nodes[n].botL);
+      EXPECT_EQ(got.nodes[n].topL, pre_trees[i].nodes[n].topL);
+    }
+    ASSERT_EQ(got.edges.size(), pre_trees[i].edges.size());
+    for (size_t e = 0; e < pre_trees[i].edges.size(); e++) {
+      ASSERT_EQ(got.edges[e].route.grids.size(),
+                pre_trees[i].edges[e].route.grids.size());
+      for (size_t g = 0; g < pre_trees[i].edges[e].route.grids.size(); g++) {
+        EXPECT_EQ(got.edges[e].route.grids[g].x,
+                  pre_trees[i].edges[e].route.grids[g].x);
+        EXPECT_EQ(got.edges[e].route.grids[g].y,
+                  pre_trees[i].edges[e].route.grids[g].y);
+        EXPECT_EQ(got.edges[e].route.grids[g].layer,
+                  pre_trees[i].edges[e].route.grids[g].layer);
+      }
+    }
+  }
+  odb::dbBlock::destroy(block);
 }
 
 }  // namespace

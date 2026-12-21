@@ -8,6 +8,7 @@
 #include <deque>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "OptimizerTypes.hh"
@@ -17,6 +18,7 @@
 #include "RepairSetupContext.hh"
 #include "SetupParallelEvalPolicy.hh"
 #include "VtBudget.hh"
+#include "move/MoveGenerator.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 

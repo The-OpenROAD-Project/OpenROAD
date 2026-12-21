@@ -128,6 +128,14 @@ int dbuPrecision(double dbu_per_micron);
 // before any LEF has been read.
 std::string dbuToMicronString(int dbu, double dbu_per_micron);
 
+// True when both sides of `rect` fit an int, so its dx() and dy() cannot
+// overflow.
+bool spanFitsInt(const odb::Rect& rect);
+
+// `name` with every character outside [A-Za-z0-9._-] replaced by '_', so it
+// can go into a file name or a header.
+std::string fileSafeName(std::string_view name);
+
 // Where one tile sits in DBU space, and how DBU map to its pixels.
 //
 // The tile grid step is maxDXDY / 2^z — a FRACTIONAL number of DBU — so a
@@ -845,6 +853,8 @@ class TileGenerator
       const std::vector<FlightLine>& flight_lines = {},
       const std::map<uint32_t, Color>* module_colors = nullptr,
       const std::map<uint32_t, Color>* group_colors = nullptr,
+      // nullptr: no focus; otherwise only these nets, so an empty set hides
+      // them all.
       const std::set<uint32_t>* focus_net_ids = nullptr,
       const std::set<uint32_t>* route_guide_net_ids = nullptr,
       double dpr = 1.0,
