@@ -24,17 +24,22 @@ using Polygon = gtl::polygon_90_data<int>;
 using PolygonSet = std::vector<Polygon>;
 using Point = gtl::polygon_traits<Polygon>::point_type;
 
+using Rect = gtl::rectangle_data<int>;
+
 struct GraphNode
 {
   int id;
   bool is_via;
+  bool has_bbox = false;
   Polygon pol;
+  Rect bbox;
   std::vector<int> low_adj;
   std::set<PinType, PinTypeCmp> gates;
   GraphNode() = default;
   GraphNode(int id, bool is_via, const Polygon& pol)
       : id(id), is_via(is_via), pol(pol)
   {
+    has_bbox = gtl::extents(bbox, this->pol);
   }
 };
 
