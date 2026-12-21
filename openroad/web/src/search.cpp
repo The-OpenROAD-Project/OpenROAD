@@ -578,7 +578,7 @@ std::shared_ptr<Search::BlockData>& Search::childData(odb::dbBlock* block)
 }
 
 std::optional<uint64_t> Search::beginBuild(const BlockData& data,
-                                           const IndexState& index,
+                                           IndexState& index,
                                            odb::dbBlock* block)
 {
   if (index.built) {
@@ -589,6 +589,7 @@ std::optional<uint64_t> Search::beginBuild(const BlockData& data,
   if (data.block != block) {
     return std::nullopt;
   }
+  index.built_from = block;
   return start;
 }
 
@@ -612,8 +613,8 @@ void Search::finishBuild(IndexState& index,
 }
 
 template <typename Build>
-std::shared_lock<std::shared_mutex> Search::lockBuilt(IndexState& index,
-                                                      const Build& build)
+std::optional<std::shared_lock<std::shared_mutex>>
+Search::lockBuilt(IndexState& index, odb::dbBlock* block, const Build& build)
 {
   for (;;) {
     const bool building = !index.built;
@@ -623,6 +624,10 @@ std::shared_lock<std::shared_mutex> Search::lockBuilt(IndexState& index,
     std::shared_lock lock(index.mutex);
     // Otherwise an edit cleared the index after the check: build it, once.
     if (building || index.built) {
+      // The trees are `built_from`'s, or empty.
+      if (index.built_from != block) {
+        return std::nullopt;
+      }
       return lock;
     }
   }
@@ -1149,7 +1154,10 @@ std::optional<odb::Rect> Search::shapeBounds(odb::dbBlock* block,
   const std::shared_ptr<BlockData> entry = getData(block);
   BlockData& data = *entry;
   const auto lock
-      = lockBuilt(data.shapes_index, [&] { updateShapes(block, data); });
+      = lockBuilt(data.shapes_index, block, [&] { updateShapes(block, data); });
+  if (!lock) {
+    return {};
+  }
 
   std::optional<odb::Rect> bounds;
   mergeLayerTreeBounds(data.box_shapes, layer, bounds);
@@ -1164,7 +1172,10 @@ std::optional<odb::Rect> Search::fillBounds(odb::dbBlock* block,
   const std::shared_ptr<BlockData> entry = getData(block);
   BlockData& data = *entry;
   const auto lock
-      = lockBuilt(data.fills_index, [&] { updateFills(block, data); });
+      = lockBuilt(data.fills_index, block, [&] { updateFills(block, data); });
+  if (!lock) {
+    return {};
+  }
 
   std::optional<odb::Rect> bounds;
   mergeLayerTreeBounds(data.fills, layer, bounds);
@@ -1176,8 +1187,11 @@ std::optional<odb::Rect> Search::obstructionBounds(odb::dbBlock* block,
 {
   const std::shared_ptr<BlockData> entry = getData(block);
   BlockData& data = *entry;
-  const auto lock = lockBuilt(data.obstructions_index,
-                              [&] { updateObstructions(block, data); });
+  const auto lock = lockBuilt(
+      data.obstructions_index, block, [&] { updateObstructions(block, data); });
+  if (!lock) {
+    return {};
+  }
 
   std::optional<odb::Rect> bounds;
   mergeLayerTreeBounds(data.obstructions, layer, bounds);
@@ -1190,7 +1204,10 @@ std::optional<odb::Rect> Search::snetViaBounds(odb::dbBlock* block,
   const std::shared_ptr<BlockData> entry = getData(block);
   BlockData& data = *entry;
   const auto lock
-      = lockBuilt(data.shapes_index, [&] { updateShapes(block, data); });
+      = lockBuilt(data.shapes_index, block, [&] { updateShapes(block, data); });
+  if (!lock) {
+    return {};
+  }
 
   std::optional<odb::Rect> bounds;
   mergeLayerTreeBounds(data.snet_via_shapes, layer, bounds);
@@ -1202,7 +1219,10 @@ std::optional<odb::Rect> Search::instBounds(odb::dbBlock* block)
   const std::shared_ptr<BlockData> entry = getData(block);
   BlockData& data = *entry;
   const auto lock
-      = lockBuilt(data.insts_index, [&] { updateInsts(block, data); });
+      = lockBuilt(data.insts_index, block, [&] { updateInsts(block, data); });
+  if (!lock) {
+    return {};
+  }
 
   std::optional<odb::Rect> bounds;
   mergeTreeBounds(data.insts, bounds);
@@ -1220,7 +1240,10 @@ Search::RoutingRange Search::searchBoxShapes(odb::dbBlock* block,
   const std::shared_ptr<BlockData> entry = getData(block);
   BlockData& data = *entry;
   const auto lock
-      = lockBuilt(data.shapes_index, [&] { updateShapes(block, data); });
+      = lockBuilt(data.shapes_index, block, [&] { updateShapes(block, data); });
+  if (!lock) {
+    return {};
+  }
 
   auto it = data.box_shapes.find(layer);
   if (it == data.box_shapes.end()) {
@@ -1258,7 +1281,10 @@ Search::SNetSBoxRange Search::searchSNetViaShapes(odb::dbBlock* block,
   const std::shared_ptr<BlockData> entry = getData(block);
   BlockData& data = *entry;
   const auto lock
-      = lockBuilt(data.shapes_index, [&] { updateShapes(block, data); });
+      = lockBuilt(data.shapes_index, block, [&] { updateShapes(block, data); });
+  if (!lock) {
+    return {};
+  }
 
   auto it = data.snet_via_shapes.find(layer);
   if (it == data.snet_via_shapes.end()) {
@@ -1296,7 +1322,10 @@ Search::SNetShapeRange Search::searchSNetShapes(odb::dbBlock* block,
   const std::shared_ptr<BlockData> entry = getData(block);
   BlockData& data = *entry;
   const auto lock
-      = lockBuilt(data.shapes_index, [&] { updateShapes(block, data); });
+      = lockBuilt(data.shapes_index, block, [&] { updateShapes(block, data); });
+  if (!lock) {
+    return {};
+  }
 
   auto it = data.snet_shapes.find(layer);
   if (it == data.snet_shapes.end()) {
@@ -1338,7 +1367,10 @@ Search::FillRange Search::searchFills(odb::dbBlock* block,
   const std::shared_ptr<BlockData> entry = getData(block);
   BlockData& data = *entry;
   const auto lock
-      = lockBuilt(data.fills_index, [&] { updateFills(block, data); });
+      = lockBuilt(data.fills_index, block, [&] { updateFills(block, data); });
+  if (!lock) {
+    return {};
+  }
 
   auto it = data.fills.find(layer);
   if (it == data.fills.end()) {
@@ -1375,7 +1407,10 @@ Search::InstRange Search::searchInsts(odb::dbBlock* block,
   const std::shared_ptr<BlockData> entry = getData(block);
   BlockData& data = *entry;
   const auto lock
-      = lockBuilt(data.insts_index, [&] { updateInsts(block, data); });
+      = lockBuilt(data.insts_index, block, [&] { updateInsts(block, data); });
+  if (!lock) {
+    return {};
+  }
 
   // Eagerly collect results so we don't hold a lazy iterator into the
   // R-tree — another thread may rebuild it (via ODB callbacks from the
@@ -1409,8 +1444,11 @@ Search::BlockageRange Search::searchBlockages(odb::dbBlock* block,
 {
   const std::shared_ptr<BlockData> entry = getData(block);
   BlockData& data = *entry;
-  const auto lock
-      = lockBuilt(data.blockages_index, [&] { updateBlockages(block, data); });
+  const auto lock = lockBuilt(
+      data.blockages_index, block, [&] { updateBlockages(block, data); });
+  if (!lock) {
+    return {};
+  }
 
   const odb::Rect query(x_lo, y_lo, x_hi, y_hi);
   BlockageRange results;
@@ -1443,8 +1481,11 @@ Search::ObstructionRange Search::searchObstructions(odb::dbBlock* block,
 {
   const std::shared_ptr<BlockData> entry = getData(block);
   BlockData& data = *entry;
-  const auto lock = lockBuilt(data.obstructions_index,
-                              [&] { updateObstructions(block, data); });
+  const auto lock = lockBuilt(
+      data.obstructions_index, block, [&] { updateObstructions(block, data); });
+  if (!lock) {
+    return {};
+  }
 
   auto it = data.obstructions.find(layer);
   if (it == data.obstructions.end()) {
@@ -1482,7 +1523,10 @@ Search::RowRange Search::searchRows(odb::dbBlock* block,
   const std::shared_ptr<BlockData> entry = getData(block);
   BlockData& data = *entry;
   const auto lock
-      = lockBuilt(data.rows_index, [&] { updateRows(block, data); });
+      = lockBuilt(data.rows_index, block, [&] { updateRows(block, data); });
+  if (!lock) {
+    return {};
+  }
 
   const odb::Rect query(x_lo, y_lo, x_hi, y_hi);
   RowRange results;

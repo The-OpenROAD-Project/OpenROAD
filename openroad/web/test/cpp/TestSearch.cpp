@@ -246,6 +246,55 @@ TEST_F(SearchTest, ATopChipSwapDuringARebuildLeavesTheNewTopClean)
   EXPECT_FALSE(search.shapeBounds(other, metal1()).has_value());
 }
 
+// A query that found the top entry before the top chip changed finds nothing
+// of the new top block, built there meanwhile.
+TEST_F(SearchTest, AQueryAcrossATopChipSwapReadsNoOtherBlock)
+{
+  placeBuffers(block_, 2);
+  odb::dbBlock* const other = makeChip("other", 3);
+
+  Search search(getLogger(), kThreads);
+  search.setTopChip(chip_);
+
+  std::atomic_bool stop{false};
+  std::thread swapper([&] {
+    do {
+      search.setTopChip(other->getChip());
+      search.searchInsts(other, 0, 0, kDieSize, kDieSize);
+      search.setTopChip(chip_);
+    } while (!stop);
+  });
+  int foreign = 0;
+  for (int i = 0; i < 4000; ++i) {
+    for (odb::dbInst* inst :
+         search.searchInsts(block_, 0, 0, kDieSize, kDieSize)) {
+      if (inst->getBlock() != block_) {
+        ++foreign;
+      }
+    }
+  }
+  stop = true;
+  swapper.join();
+
+  EXPECT_EQ(foreign, 0);
+}
+
+// A child block is on the top chip, so getData() hands it the top entry, whose
+// trees hold the top block: it finds nothing there.
+TEST_F(SearchTest, AChildBlockFindsNothingInTheTopEntry)
+{
+  placeBuffers(block_, 2);
+  odb::dbBlock* const child = odb::dbBlock::create(block_, "child");
+  ASSERT_EQ(child->getChip(), chip_);
+
+  Search search(getLogger(), kThreads);
+  search.setTopChip(chip_);
+  ASSERT_EQ(search.searchInsts(block_, 0, 0, kDieSize, kDieSize).size(), 2U);
+
+  EXPECT_TRUE(search.searchInsts(child, 0, 0, kDieSize, kDieSize).empty());
+  EXPECT_FALSE(search.instBounds(child).has_value());
+}
+
 // A box destroyed while the shapes are built is not served, though the build
 // had already read it.
 TEST_F(SearchTest, ADestroyDuringABuildIsNotServed)

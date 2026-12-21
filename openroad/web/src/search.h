@@ -395,6 +395,8 @@ class Search : public odb::dbBlockCallBackObj
     std::shared_mutex mutex;
     std::atomic_bool built{false};
     std::atomic_uint64_t edits{0};
+    // The block the trees were last built from, guarded by `mutex`.
+    odb::dbBlock* built_from = nullptr;
   };
 
   void addSNet(
@@ -419,9 +421,10 @@ class Search : public odb::dbBlockCallBackObj
   void updateRows(odb::dbBlock* block, BlockData& data);
 
   // Under `index`'s unique lock: the edit count a build of `data` from `block`
-  // starts at, or nullopt when it is built or `data` now holds another block.
+  // starts at, recording `block` in `index`, or nullopt when it is built or
+  // `data` now holds another block.
   static std::optional<uint64_t> beginBuild(const BlockData& data,
-                                            const IndexState& index,
+                                            IndexState& index,
                                             odb::dbBlock* block);
   // Releases `lock` with `index` built, or, if an edit landed since `start`,
   // emptied by `clear_trees` (the edit may have freed what was read) and the
@@ -431,10 +434,11 @@ class Search : public odb::dbBlockCallBackObj
                    std::unique_lock<std::shared_mutex>& lock,
                    const std::function<void()>& clear_trees);
   // `index` locked shared, built by `build` first when it is not.  An edit
-  // landing in that build leaves it empty for this query.
+  // landing in that build leaves it empty for this query.  Nullopt when the
+  // trees hold another block than `block`, which then finds nothing.
   template <typename Build>
-  std::shared_lock<std::shared_mutex> lockBuilt(IndexState& index,
-                                                const Build& build);
+  std::optional<std::shared_lock<std::shared_mutex>>
+  lockBuilt(IndexState& index, odb::dbBlock* block, const Build& build);
 
   void clear();
 
