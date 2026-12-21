@@ -13,7 +13,12 @@
 #    SITE plain_site.  The height check must ignore DOUBLE_PLAIN_CELL so
 #    ROW_PLAIN falls back to 1.4um row-edge rails rather than emitting a bogus
 #    rail a full row above ROW_PLAIN.
-# 4. Both primary followpins on the pin layer (metal1, exact on cell pins) and
+# 4. A distinct same-height site (alt_tall_site, 2.8um) with a 2-rail master
+#    (ALT_TALL_CELL, VSS at 0.0um and VDD at 2.8um).  The site check must ignore
+#    ALT_TALL_CELL when scanning tall_site so tall_site keeps TALL_CELL's 3-rail
+#    spec instead of picking the 2-rail ALT_TALL_CELL and losing the interior
+#    VDD rail.
+# 5. Both primary followpins on the pin layer (metal1, exact on cell pins) and
 #    secondary followpins on a RIGHTWAYONGRIDONLY layer (metal3, snapped onto
 #    routing tracks over the cell pins).
 source "helpers.tcl"
