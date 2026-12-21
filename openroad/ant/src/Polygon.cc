@@ -37,7 +37,7 @@ std::vector<int> findNodesWithIntersection(const GraphNodes& graph_nodes,
   using gtl::operators::operator+=;
   using gtl::operators::operator&;
 
-  Rect pol_bbox;
+  GtlRect pol_bbox;
   if (graph_nodes.empty() || !gtl::extents(pol_bbox, pol)) {
     return {};
   }
@@ -53,9 +53,8 @@ std::vector<int> findNodesWithIntersection(const GraphNodes& graph_nodes,
   for (const auto& node : graph_nodes) {
     // Because pol is bloated by 1 DBU, touching boxes still intersect with
     // positive area; only strictly separated boxes can be rejected.
-    if (node->has_bbox
-        && (gtl::xh(node->bbox) < pxl || gtl::xl(node->bbox) > pxh
-            || gtl::yh(node->bbox) < pyl || gtl::yl(node->bbox) > pyh)) {
+    if (gtl::xh(node->bbox) < pxl || gtl::xl(node->bbox) > pxh
+        || gtl::yh(node->bbox) < pyl || gtl::yl(node->bbox) > pyh) {
       index++;
       continue;
     }
