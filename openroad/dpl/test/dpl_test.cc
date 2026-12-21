@@ -667,11 +667,11 @@ TEST_F(IncrementalWindowSupplyTest, LegalCellsCountAsMovable)
   EXPECT_NE(error, "DPL-1107");
 }
 
-TEST_F(CheckPlacementTest, LegalCellPosAfterDetailedPlacementLeavesMacro)
+TEST_F(CheckPlacementTest, RoughLegalizeCellAfterDetailedPlacementLeavesMacro)
 {
   // detailed_placement frees its pixel grid on return. The resizer then
-  // calls legalCellPos for a cell it moved, without placing again, and the
-  // cell must still be moved off a macro, which legalCellPos finds in the
+  // calls roughLegalizeCell for a cell it moved, without placing again, and the
+  // cell must still be moved off a macro, which roughLegalizeCell finds in the
   // pixels.
   // The macro is away from the core's edges, so the cell has room beside it.
   odb::dbInst* macro = makeCell("BLOCK1",
@@ -693,17 +693,17 @@ TEST_F(CheckPlacementTest, LegalCellPosAfterDetailedPlacementLeavesMacro)
   buf->setLocation(kCoreX + 11 * kSiteWidth, kCoreY + kRowHeight);
   ASSERT_TRUE(buf->getBBox()->getBox().overlaps(macro_box));
 
-  dp_.legalCellPos(buf);
+  dp_.roughLegalizeCell(buf);
 
   EXPECT_FALSE(buf->getBBox()->getBox().overlaps(macro_box));
 }
 
-TEST_F(CheckPlacementTest, LegalCellPosAfterFixedOnlyCheckLeavesMacro)
+TEST_F(CheckPlacementTest, RoughLegalizeCellAfterFixedOnlyCheckLeavesMacro)
 {
   // A fixed-only check_placement clears the whole grid on return, rows and
   // pixels, along with the network it made without the movable cells. The
-  // resizer can still call legalCellPos for a cell it moved, and the cell
-  // must be moved off a macro, which legalCellPos finds in the pixels.
+  // resizer can still call roughLegalizeCell for a cell it moved, and the cell
+  // must be moved off a macro, which roughLegalizeCell finds in the pixels.
   odb::dbInst* macro = makeCell("BLOCK1",
                                 "macro",
                                 {kCoreX + 10 * kSiteWidth, kCoreY},
@@ -721,7 +721,7 @@ TEST_F(CheckPlacementTest, LegalCellPosAfterFixedOnlyCheckLeavesMacro)
   buf->setLocation(kCoreX + 11 * kSiteWidth, kCoreY + kRowHeight);
   ASSERT_TRUE(buf->getBBox()->getBox().overlaps(macro_box));
 
-  dp_.legalCellPos(buf);
+  dp_.roughLegalizeCell(buf);
 
   EXPECT_FALSE(buf->getBBox()->getBox().overlaps(macro_box));
 }
@@ -914,12 +914,12 @@ TEST_F(CheckPlacementTest, DiamondSearchOrderingAndTieBreaking)
   EXPECT_EQ(pt.y, GridY{2});
 }
 
-TEST_F(CheckPlacementTest, LegalCellPosWithoutGridLeavesMacro)
+TEST_F(CheckPlacementTest, RoughLegalizeCellWithoutGridLeavesMacro)
 {
   // No dpl command has run, so the grid was never made. The resizer calls
-  // legalCellPos for a buffer it inserted under global route parasitics,
-  // and the cell must be moved off a macro, which legalCellPos finds in the
-  // pixels.
+  // roughLegalizeCell for a buffer it inserted under global route parasitics,
+  // and the cell must be moved off a macro, which roughLegalizeCell finds in
+  // the pixels.
   odb::dbInst* macro = makeCell("BLOCK1",
                                 "macro",
                                 {kCoreX + 10 * kSiteWidth, kCoreY},
@@ -934,14 +934,14 @@ TEST_F(CheckPlacementTest, LegalCellPosWithoutGridLeavesMacro)
   const odb::Rect macro_box = macro->getBBox()->getBox();
   ASSERT_TRUE(buf->getBBox()->getBox().overlaps(macro_box));
 
-  dp_.legalCellPos(buf);
+  dp_.roughLegalizeCell(buf);
 
   EXPECT_FALSE(buf->getBBox()->getBox().overlaps(macro_box));
 }
 
-TEST_F(CheckPlacementTest, LegalCellPosRebuildsReleasedGridOnce)
+TEST_F(CheckPlacementTest, RoughLegalizeCellRebuildsReleasedGridOnce)
 {
-  // detailed_placement frees the pixels on return. The first legalCellPos
+  // detailed_placement frees the pixels on return. The first roughLegalizeCell
   // after it makes them again; the ones after that use them as they are.
   odb::dbInst* macro = makeCell("BLOCK1",
                                 "macro",
@@ -960,7 +960,7 @@ TEST_F(CheckPlacementTest, LegalCellPosRebuildsReleasedGridOnce)
 
   const odb::Rect macro_box = macro->getBBox()->getBox();
   buf->setLocation(kCoreX + 11 * kSiteWidth, kCoreY + kRowHeight);
-  dp_.legalCellPos(buf);
+  dp_.roughLegalizeCell(buf);
   EXPECT_FALSE(buf->getBBox()->getBox().overlaps(macro_box));
   ASSERT_TRUE(dp_.grid_->hasPixels());
 
@@ -971,7 +971,7 @@ TEST_F(CheckPlacementTest, LegalCellPosRebuildsReleasedGridOnce)
   pixel->util = 42.0;
 
   buf->setLocation(kCoreX + 12 * kSiteWidth, kCoreY + kRowHeight);
-  dp_.legalCellPos(buf);
+  dp_.roughLegalizeCell(buf);
   EXPECT_FALSE(buf->getBBox()->getBox().overlaps(macro_box));
   EXPECT_EQ(dp_.grid_->gridPixel(GridX{0}, GridY{0})->util, 42.0);
 }
@@ -1143,7 +1143,7 @@ TEST(DetailedMgrTest, RequiresConnectivity)
   }
 }
 
-TEST_F(CheckPlacementTest, LegalCellPosMovesOffAbuttingMacros)
+TEST_F(CheckPlacementTest, RoughLegalizeCellMovesOffAbuttingMacros)
 {
   odb::dbInst* macro1 = makeCell("BLOCK1",
                                  "macro1",
@@ -1169,14 +1169,14 @@ TEST_F(CheckPlacementTest, LegalCellPosMovesOffAbuttingMacros)
   ASSERT_NE(buf, nullptr);
   ASSERT_TRUE(buf->getBBox()->getBox().overlaps(macro1_box));
 
-  dp_.legalCellPos(buf);
+  dp_.roughLegalizeCell(buf);
 
   const odb::Rect moved_box = buf->getBBox()->getBox();
   EXPECT_FALSE(moved_box.overlaps(macro1_box));
   EXPECT_FALSE(moved_box.overlaps(macro2_box));
 }
 
-TEST_F(CheckPlacementTest, LegalCellPosMovesOffMisalignedMacro)
+TEST_F(CheckPlacementTest, RoughLegalizeCellMovesOffMisalignedMacro)
 {
   // Macro shifted by < half a site/row so naive rounding via legalPt would
   // snap back onto the macro's own covered pixels.
@@ -1196,12 +1196,12 @@ TEST_F(CheckPlacementTest, LegalCellPosMovesOffMisalignedMacro)
   ASSERT_NE(buf, nullptr);
   ASSERT_TRUE(buf->getBBox()->getBox().overlaps(macro_box));
 
-  dp_.legalCellPos(buf);
+  dp_.roughLegalizeCell(buf);
 
   EXPECT_FALSE(buf->getBBox()->getBox().overlaps(macro_box));
 }
 
-TEST_F(CheckPlacementTest, LegalCellPosMovesAroundLShapedAbuttingMacros)
+TEST_F(CheckPlacementTest, RoughLegalizeCellMovesAroundLShapedAbuttingMacros)
 {
   // macro1 along left core edge, macro2 abutting macro1 on the right and
   // spanning the bottom rows so escaping requires stepping around the corner.
@@ -1233,7 +1233,7 @@ TEST_F(CheckPlacementTest, LegalCellPosMovesAroundLShapedAbuttingMacros)
   ASSERT_NE(buf, nullptr);
   ASSERT_TRUE(buf->getBBox()->getBox().overlaps(macro1_box));
 
-  dp_.legalCellPos(buf);
+  dp_.roughLegalizeCell(buf);
 
   const odb::Rect moved_box = buf->getBBox()->getBox();
   EXPECT_FALSE(moved_box.overlaps(macro1_box));
@@ -1241,7 +1241,7 @@ TEST_F(CheckPlacementTest, LegalCellPosMovesAroundLShapedAbuttingMacros)
   EXPECT_FALSE(moved_box.overlaps(macro3_box));
 }
 
-TEST_F(CheckPlacementTest, LegalCellPosFromDieMarginMovesOffEdgeMacro)
+TEST_F(CheckPlacementTest, RoughLegalizeCellFromDieMarginMovesOffEdgeMacro)
 {
   // Macro on the core's bottom edge; the cell starts in the die margin
   // directly below it, so clamping it into the core lands it on the macro.
@@ -1259,7 +1259,7 @@ TEST_F(CheckPlacementTest, LegalCellPosFromDieMarginMovesOffEdgeMacro)
   ASSERT_NE(buf, nullptr);
   ASSERT_LE(buf->getBBox()->getBox().yMax(), kCoreY);
 
-  dp_.legalCellPos(buf);
+  dp_.roughLegalizeCell(buf);
 
   EXPECT_FALSE(buf->getBBox()->getBox().overlaps(macro_box));
 }

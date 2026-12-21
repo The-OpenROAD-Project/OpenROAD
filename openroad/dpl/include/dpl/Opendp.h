@@ -104,8 +104,8 @@ class Opendp
   Opendp(const Opendp&) = delete;
   Opendp& operator=(const Opendp&) = delete;
 
-  void legalCellPos(odb::dbInst* db_inst);  // call from rsz
-  void initMacrosAndGrid();                 // call from rsz
+  void roughLegalizeCell(odb::dbInst* db_inst);  // call from rsz
+  void initMacrosAndGrid();                      // call from rsz
 
   // legalize/report
   // max_displacment is in sites. use zero for defaults.
@@ -218,7 +218,8 @@ class Opendp
   using YCoordToGap = std::map<DbuY, std::vector<std::unique_ptr<GapInfo>>>;
 
   friend class OpendpTest_IsPlaced_Test;
-  friend class CheckPlacementTest_LegalCellPosRebuildsReleasedGridOnce_Test;
+  friend class
+      CheckPlacementTest_RoughLegalizeCellRebuildsReleasedGridOnce_Test;
   friend class CheckPlacementTest_DiamondSearchOutOfFenceRespectsMaxDisp_Test;
   friend class CheckPlacementTest_DiamondSearchOrderingAndTieBreaking_Test;
   friend class Graphics;

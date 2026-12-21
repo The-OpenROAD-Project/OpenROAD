@@ -3571,7 +3571,7 @@ bool Resizer::replaceCell(sta::Instance* inst,
 
     // Legalize the position of the instance in case it leaves the die
     if (shouldLegalize()) {
-      opendp_->legalCellPos(db_network_->staToDb(inst));
+      opendp_->roughLegalizeCell(db_network_->staToDb(inst));
     }
     return true;
   }
@@ -7570,7 +7570,7 @@ sta::Instance* Resizer::makeInstance(sta::LibertyCell* cell,
   setLocation(db_inst, loc);
   // Legalize the position of the instance in case it leaves the die
   if (shouldLegalize()) {
-    opendp_->legalCellPos(db_inst);
+    opendp_->roughLegalizeCell(db_inst);
   }
   designAreaIncr(area(db_inst->getMaster()));
   return inst;
@@ -7586,7 +7586,7 @@ void Resizer::insertBufferPostProcess(dbInst* buffer_inst)
 
     // Legalize the cell position for accurate parasitic estimation
     if (shouldLegalize()) {
-      opendp_->legalCellPos(buffer_inst);
+      opendp_->roughLegalizeCell(buffer_inst);
     }
   }
 

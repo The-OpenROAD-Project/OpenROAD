@@ -1324,7 +1324,7 @@ DbuPt Opendp::pointOffMacro(const Node& cell)
   return init;
 }
 
-void Opendp::legalCellPos(odb::dbInst* db_inst)
+void Opendp::roughLegalizeCell(odb::dbInst* db_inst)
 {
   if (db_inst->getPlacementStatus().isFixed()) {
     return;
