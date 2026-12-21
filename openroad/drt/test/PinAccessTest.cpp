@@ -925,5 +925,57 @@ TEST_F(MasterSwapPinAccessTest, DestroyAfterSwapClearsSavedState)
   EXPECT_GT(observer.count("u2"), 0);
 }
 
+// A is split into two weakly connected ports. Port A1 sits next to B, so vias
+// on both violate via1 spacing; a via on A2 instead lets both terms connect.
+TEST_F(MasterSwapPinAccessTest, MultiPortTermNeedsAccessOnOnePortOnly)
+{
+  odb::dbMaster* master = odb::dbMaster::create(lib_, "TWO_PORT");
+  master->setType(odb::dbMasterType::CORE);
+  master->setWidth(1520);
+  master->setHeight(2800);
+  odb::dbTechLayer* m1 = tech_->findLayer("metal1");
+  odb::dbMTerm* a_term = odb::dbMTerm::create(
+      master, "A", odb::dbIoType::INPUT, odb::dbSigType::SIGNAL);
+  odb::dbBox::create(odb::dbMPin::create(a_term), m1, 300, 1260, 440, 1400);
+  odb::dbBox::create(odb::dbMPin::create(a_term), m1, 1040, 800, 1180, 1800);
+  odb::dbMTerm* b_term = odb::dbMTerm::create(
+      master, "B", odb::dbIoType::INPUT, odb::dbSigType::SIGNAL);
+  odb::dbBox::create(odb::dbMPin::create(b_term), m1, 570, 1260, 710, 1400);
+  master->setFrozen();
+
+  odb::dbNet::create(block_, "a");
+  odb::dbNet::create(block_, "b");
+  makeInst(block_,
+           master,
+           "u3",
+           {
+               .location = odb::Point(9500, 2800),
+               .status = odb::dbPlacementStatus::PLACED,
+               .iterms = {
+                   {.net_name = "a", .term_name = "A"},
+                   {.net_name = "b", .term_name = "B"},
+               },
+           });
+
+  auto router = makeRouter();
+  frInst* inst = router->getDesign()->getTopBlock()->getInst("u3");
+  ASSERT_NE(inst, nullptr);
+  for (const auto& inst_term : inst->getInstTerms()) {
+    const auto& aps = inst_term->getAccessPoints();
+    if (inst_term->getTerm()->getName() == "A") {
+      ASSERT_EQ(aps.size(), 2);
+      // Only the far port A2 gets an access point.
+      const frAccessPoint* ap = aps[0] != nullptr ? aps[0] : aps[1];
+      EXPECT_TRUE(aps[0] == nullptr || aps[1] == nullptr);
+      ASSERT_NE(ap, nullptr);
+      EXPECT_GE(ap->getPoint().x(), 1040);
+      EXPECT_LE(ap->getPoint().x(), 1180);
+    } else if (inst_term->getTerm()->getName() == "B") {
+      ASSERT_EQ(aps.size(), 1);
+      EXPECT_NE(aps[0], nullptr);
+    }
+  }
+}
+
 }  // namespace
 }  // namespace drt

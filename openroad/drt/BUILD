@@ -217,6 +217,7 @@ cc_library(
         ":db",
         ":detailed_route_service",
         ":pin_access_service",
+        "//openroad/drc:check",
         "//openroad/drc:engine",
         "//openroad/dst",
         "//openroad/odb/src/db",

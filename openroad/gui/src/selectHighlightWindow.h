@@ -25,6 +25,7 @@
 
 #include "gui/gui.h"
 #include "ui_selectedWidget.h"
+#include "web/core.h"
 
 namespace gui {
 class SelectionModel : public QAbstractTableModel

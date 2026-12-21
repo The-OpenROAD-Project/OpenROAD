@@ -226,6 +226,8 @@ class TritonRoute : public PinAccessService, public DetailedRouteService
   std::unique_ptr<AbstractGraphicsFactory> graphics_factory_{nullptr};
 
   void initDesign();
+  // Runs pa_->main(); on failure clears pa_ and design_ and rethrows.
+  void runPinAccess();
   void initGraphics();
   void ta();
   void dr();

@@ -2,22 +2,127 @@
 // Copyright (c) 2018-2025, The OpenROAD Authors
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <numeric>
+#include <span>
 #include <utility>
 #include <vector>
 
 #include "DataType.h"
 #include "FastRoute.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "sta/MinMax.hh"
 #include "utl/Logger.h"
 
 namespace grt {
 
 using utl::GRT;
+
+void Maze3DHeuristic::initForNet(
+    const int min_layer,
+    const int max_layer,
+    const std::span<const odb::dbTechLayerDir> layer_directions,
+    const std::span<const int> wire_step_cost,
+    const std::span<const int> up_via_cost,
+    const std::span<const int> down_via_cost)
+{
+  const int num_layers = static_cast<int>(wire_step_cost.size());
+  min_h_cost_ = big_int_;
+  min_v_cost_ = big_int_;
+  const int lo_layer = std::max(0, min_layer);
+  const int hi_layer = std::min(num_layers - 1, max_layer);
+  for (int l = lo_layer; l <= hi_layer; l++) {
+    const int step_cost = std::clamp(wire_step_cost[l], 0, big_int_);
+    if (layer_directions[l] == odb::dbTechLayerDir::HORIZONTAL) {
+      min_h_cost_ = std::min(min_h_cost_, step_cost);
+    } else {
+      min_v_cost_ = std::min(min_v_cost_, step_cost);
+    }
+  }
+
+  up_via_pref_.assign(num_layers, 0);
+  down_via_pref_.assign(num_layers, 0);
+  via_h_.assign(num_layers, 0);
+  for (int l = 1; l < num_layers; l++) {
+    up_via_pref_[l]
+        = up_via_pref_[l - 1] + std::clamp(up_via_cost[l - 1], 0, big_int_);
+    down_via_pref_[l]
+        = down_via_pref_[l - 1] + std::clamp(down_via_cost[l], 0, big_int_);
+  }
+}
+
+void Maze3DHeuristic::setDestBounds(const odb::Rect& dest_xy,
+                                    const int dest_llo,
+                                    const int dest_lhi)
+{
+  dest_xlo_ = dest_xy.xMin();
+  dest_xhi_ = dest_xy.xMax();
+  dest_ylo_ = dest_xy.yMin();
+  dest_yhi_ = dest_xy.yMax();
+
+  const int num_layers = static_cast<int>(via_h_.size());
+  if (num_layers == 0) {
+    return;
+  }
+  const int llo = std::clamp(dest_llo, 0, num_layers - 1);
+  const int lhi = std::clamp(dest_lhi, 0, num_layers - 1);
+  if (llo > lhi) {
+    std::ranges::fill(via_h_, 0);
+    return;
+  }
+  for (int l = 0; l < num_layers; l++) {
+    if (l < llo) {
+      via_h_[l] = up_via_pref_[llo] - up_via_pref_[l];
+    } else if (l > lhi) {
+      via_h_[l] = down_via_pref_[l] - down_via_pref_[lhi];
+    } else {
+      via_h_[l] = 0;
+    }
+  }
+}
+
+void Maze3DHeuristic::initForEdge(const std::span<const int> dest_indices,
+                                  const int region_x1,
+                                  const int region_y1,
+                                  const int reg_w,
+                                  const int reg_hv)
+{
+  if (dest_indices.empty()) {
+    dest_xlo_ = std::numeric_limits<int>::min();
+    dest_xhi_ = std::numeric_limits<int>::max();
+    dest_ylo_ = std::numeric_limits<int>::min();
+    dest_yhi_ = std::numeric_limits<int>::max();
+    std::ranges::fill(via_h_, 0);
+    return;
+  }
+
+  int dest_xlo = std::numeric_limits<int>::max();
+  int dest_xhi = std::numeric_limits<int>::min();
+  int dest_ylo = std::numeric_limits<int>::max();
+  int dest_yhi = std::numeric_limits<int>::min();
+  int dest_llo = std::numeric_limits<int>::max();
+  int dest_lhi = std::numeric_limits<int>::min();
+  for (const int i : dest_indices) {
+    const int rem = i % reg_hv;
+    const int px = region_x1 + rem % reg_w;
+    const int py = region_y1 + rem / reg_w;
+    const int pl = i / reg_hv;
+    dest_xlo = std::min(dest_xlo, px);
+    dest_xhi = std::max(dest_xhi, px);
+    dest_ylo = std::min(dest_ylo, py);
+    dest_yhi = std::max(dest_yhi, py);
+    dest_llo = std::min(dest_llo, pl);
+    dest_lhi = std::max(dest_lhi, pl);
+  }
+  setDestBounds(
+      odb::Rect(dest_xlo, dest_ylo, dest_xhi, dest_yhi), dest_llo, dest_lhi);
+}
 
 void Maze3DScratch::resetRegion(const int x1,
                                 const int x2,
@@ -47,10 +152,21 @@ void Maze3DScratch::resetRegion(const int x1,
 
 namespace {
 
+int clampedViaCost(const int via_cost,
+                   const int via_resistance_cost,
+                   const int big_int)
+{
+  const int64_t total = static_cast<int64_t>(via_cost) + via_resistance_cost;
+  return static_cast<int>(std::clamp<int64_t>(total, 0, big_int));
+}
+
+[[gnu::always_inline]]
 inline void relaxNeighbor3D(const int nbr_idx,
+                            const int nbr_l,
+                            const int nbr_x,
+                            const int nbr_y,
                             const parent3D& parent,
-                            const float tmp,
-                            const int tmp_int,
+                            const int64_t tmp,
                             const int path_len,
                             const Direction dir,
                             const int big_int,
@@ -58,21 +174,26 @@ inline void relaxNeighbor3D(const int nbr_idx,
                             int* const path_len_base,
                             parent3D* const pr_base,
                             Direction* const directions_base,
-                            MinHeap3D& src_heap)
+                            MinHeap3D& src_heap,
+                            const Maze3DHeuristic& heuristic)
 {
+  if (tmp >= big_int) {
+    return;
+  }
+  const int tmp_int = static_cast<int>(tmp);
   const int prev = d1_base[nbr_idx];
   if (prev >= big_int) {
     d1_base[nbr_idx] = tmp_int;
     path_len_base[nbr_idx] = path_len;
     pr_base[nbr_idx] = parent;
     directions_base[nbr_idx] = dir;
-    src_heap.insert(nbr_idx, tmp_int);
-  } else if (prev > tmp) {
+    src_heap.insert(nbr_idx, heuristic.key(tmp_int, nbr_l, nbr_x, nbr_y));
+  } else if (prev > tmp_int) {
     d1_base[nbr_idx] = tmp_int;
     path_len_base[nbr_idx] = path_len;
     pr_base[nbr_idx] = parent;
     directions_base[nbr_idx] = dir;
-    src_heap.decreaseKey(nbr_idx, tmp_int);
+    src_heap.decreaseKey(nbr_idx, heuristic.key(tmp_int, nbr_l, nbr_x, nbr_y));
   }
 }
 
@@ -659,42 +780,167 @@ void FastRouteCore::updateRouteType23D(int netID,
 }
 
 // Resistance-aware cost calculation
-float FastRouteCore::getMazeRouteCost3D(const int net_id,
-                                        const int from_layer,
-                                        const int to_layer,
-                                        const int from_x,
-                                        const int from_y,
-                                        const int to_x,
-                                        const int to_y,
-                                        const bool is_via)
+int FastRouteCore::getMazeRouteCost3D(const int net_id,
+                                      const int from_layer,
+                                      const int to_layer,
+                                      const int from_x,
+                                      const int from_y,
+                                      const int to_x,
+                                      const int to_y,
+                                      const bool is_via)
 {
   FrNet* net = nets_[net_id];
-  float base_cost = 1.0;
 
   if (is_via) {
     // Via transition cost
-    base_cost = via_cost_;
-    const int via_resistance_cost = getViaCost(from_layer, to_layer);
-
-    return base_cost + via_resistance_cost;
+    return clampedViaCost(via_cost_, getViaCost(from_layer, to_layer), BIG_INT);
   }
 
   // Wire segment cost
-  const float length = abs(to_x - from_x) + abs(to_y - from_y);
-  const float wire_resistance_cost
-      = getWireCost(from_layer, length * tile_size_, net);
+  const int length = abs(to_x - from_x) + abs(to_y - from_y);
+  const int64_t total = 1
+                        + static_cast<int64_t>(
+                            getWireCost(from_layer, length * tile_size_, net));
+  return static_cast<int>(std::clamp<int64_t>(total, 0, BIG_INT));
+}
 
-  return base_cost + wire_resistance_cost;
+Maze3DNetEnvelope FastRouteCore::computeMaze3DNetEnvelope(
+    const StTree& tree,
+    const int expand,
+    const int ripupTHlb,
+    const int ripupTHub) const
+{
+  Maze3DNetEnvelope envelope;
+  if (x_grid_ <= 0 || y_grid_ <= 0) {
+    return envelope;
+  }
+  int max_expand = 0;
+  for (const TreeEdge& edge : tree.edges) {
+    if (edge.len > ripupTHlb && edge.len < ripupTHub) {
+      envelope.active = true;
+      max_expand = std::max(max_expand, std::min(expand, edge.route.routelen));
+    }
+  }
+  if (!envelope.active) {
+    return envelope;
+  }
+  int min_x = x_grid_;
+  int max_x = -1;
+  int min_y = y_grid_;
+  int max_y = -1;
+  for (const auto& node : tree.nodes) {
+    min_x = std::min<int>(min_x, node.x);
+    max_x = std::max<int>(max_x, node.x);
+    min_y = std::min<int>(min_y, node.y);
+    max_y = std::max<int>(max_y, node.y);
+  }
+  for (const auto& edge : tree.edges) {
+    for (const auto& pt : edge.route.grids) {
+      min_x = std::min<int>(min_x, pt.x);
+      max_x = std::max<int>(max_x, pt.x);
+      min_y = std::min<int>(min_y, pt.y);
+      max_y = std::max<int>(max_y, pt.y);
+    }
+  }
+  if (min_x > max_x) {
+    envelope.active = false;
+    return envelope;
+  }
+  // Two-pin nets on one edge use max_expand + 1. Other nets stay at expand + 1
+  // because multi-pin nets roll back for serial replay if they exceed the box.
+  const int64_t max_dim = std::max(x_grid_, y_grid_);
+  const int pad = static_cast<int>(std::min<int64_t>(
+      max_dim,
+      static_cast<int64_t>((tree.num_terminals == 2 && tree.edges.size() == 1)
+                               ? max_expand
+                               : expand)
+          + 1));
+  envelope.x1 = std::max(0, min_x - pad);
+  envelope.x2 = std::min(x_grid_ - 1, max_x + pad);
+  envelope.y1 = std::max(0, min_y - pad);
+  envelope.y2 = std::min(y_grid_ - 1, max_y + pad);
+  return envelope;
+}
+
+Maze3DDag FastRouteCore::buildMaze3DDag(const std::vector<int>& active,
+                                        const int w_start,
+                                        const int w_len,
+                                        const int expand,
+                                        const int ripupTHlb,
+                                        const int ripupTHub) const
+{
+  constexpr int kMaze3DCoarseGrid = 64;
+  constexpr int kEstimatedDagEdgesPerNet = 4;
+
+  Maze3DDag dag;
+  dag.in_degree = std::vector<std::atomic<int>>(w_len);
+  dag.adj_head.assign(w_len + 1, 0);
+  dag.envelopes.resize(w_len);
+  if (w_len == 0) {
+    return dag;
+  }
+
+  const int gx = std::clamp(x_grid_, 0, kMaze3DCoarseGrid);
+  const int gy = std::clamp(y_grid_, 0, kMaze3DCoarseGrid);
+  std::vector<int> last_owner(static_cast<size_t>(gx) * gy, -1);
+  std::vector<int> seen_stamp(w_len, -1);
+  std::vector<int> out_count(w_len, 0);
+  std::vector<std::pair<int, int>> raw_edges;
+  raw_edges.reserve(static_cast<size_t>(w_len) * kEstimatedDagEdgesPerNet);
+
+  for (int i = 0; i < w_len; i++) {
+    const Maze3DNetEnvelope env = computeMaze3DNetEnvelope(
+        sttrees_[active[w_start + i]], expand, ripupTHlb, ripupTHub);
+    dag.envelopes[i] = env;
+    int in_degree = 0;
+    if (env.active) {
+      const int cx1
+          = static_cast<int>(static_cast<int64_t>(env.x1) * gx / x_grid_);
+      const int cx2
+          = static_cast<int>(static_cast<int64_t>(env.x2) * gx / x_grid_);
+      const int cy1
+          = static_cast<int>(static_cast<int64_t>(env.y1) * gy / y_grid_);
+      const int cy2
+          = static_cast<int>(static_cast<int64_t>(env.y2) * gy / y_grid_);
+      for (int cy = cy1; cy <= cy2; cy++) {
+        const int row_base = cy * gx;
+        for (int cx = cx1; cx <= cx2; cx++) {
+          const int parent = last_owner[row_base + cx];
+          if (parent >= 0 && seen_stamp[parent] != i) {
+            seen_stamp[parent] = i;
+            raw_edges.emplace_back(parent, i);
+            in_degree++;
+            out_count[parent]++;
+          }
+          last_owner[row_base + cx] = i;
+        }
+      }
+    }
+    dag.in_degree[i].store(in_degree, std::memory_order_relaxed);
+    if (in_degree == 0) {
+      dag.ready.push(i);
+    }
+  }
+  for (int i = 0; i < w_len; i++) {
+    dag.adj_head[i + 1] = dag.adj_head[i] + out_count[i];
+  }
+  std::vector<int> adj_cursor(dag.adj_head.begin(),
+                              dag.adj_head.begin() + w_len);
+  dag.adj_targets.resize(raw_edges.size());
+  for (const auto& [parent, child] : raw_edges) {
+    dag.adj_targets[adj_cursor[parent]++] = child;
+  }
+  return dag;
 }
 
 Maze3DViaCosts FastRouteCore::computeMaze3DViaCosts()
 {
   Maze3DViaCosts costs;
-  costs.down_default.assign(num_layers_, static_cast<float>(via_cost_));
-  costs.up_default.assign(num_layers_, static_cast<float>(via_cost_));
+  costs.down_default.assign(num_layers_, via_cost_);
+  costs.up_default.assign(num_layers_, via_cost_);
   if (num_layers_ > 0) {
-    costs.down_default.front() = 0.0f;
-    costs.up_default.back() = 0.0f;
+    costs.down_default.front() = 0;
+    costs.up_default.back() = 0;
   }
   costs.down_res_aware = costs.down_default;
   costs.up_res_aware = costs.up_default;
@@ -704,11 +950,11 @@ Maze3DViaCosts FastRouteCore::computeMaze3DViaCosts()
     for (int l = 0; l < num_layers_; l++) {
       if (l > 0) {
         costs.down_res_aware[l]
-            = static_cast<float>(via_cost_) + getViaCost(l, l - 1);
+            = clampedViaCost(via_cost_, getViaCost(l, l - 1), BIG_INT);
       }
       if (l < num_layers_ - 1) {
         costs.up_res_aware[l]
-            = static_cast<float>(via_cost_) + getViaCost(l, l + 1);
+            = clampedViaCost(via_cost_, getViaCost(l, l + 1), BIG_INT);
       }
     }
     resistance_aware_ = saved_res_aware;
@@ -814,7 +1060,7 @@ bool FastRouteCore::mazeRouteNet3D(const int netID,
   const Edge3D* v_edges_base = v_edges_3D_.data();
   const int x_grid = x_grid_;
   const int layer_stride = grid_hv_;
-  std::vector<float>& wire_step_cost = scratch.wire_step_cost;
+  std::vector<int>& wire_step_cost = scratch.wire_step_cost;
 
   FrNet* net = nets_[netID];
   int8_t edge_cost = 0;
@@ -822,9 +1068,9 @@ bool FastRouteCore::mazeRouteNet3D(const int netID,
   // Enable resistance aware routing only if the net needs it
   const bool net_res_aware = enable_resistance_aware_ && net->isResAware();
 
-  const std::vector<float>& down_via_cost
+  const std::vector<int>& down_via_cost
       = net_res_aware ? via_costs.down_res_aware : via_costs.down_default;
-  const std::vector<float>& up_via_cost
+  const std::vector<int>& up_via_cost
       = net_res_aware ? via_costs.up_res_aware : via_costs.up_default;
   for (int l = 0; l < num_layers_; l++) {
     int wcost = 0;
@@ -833,7 +1079,8 @@ bool FastRouteCore::mazeRouteNet3D(const int netID,
                                     / via_costs.default_wire_res);
       wcost = static_cast<int>(std::min<double>(cost, BIG_INT));
     }
-    wire_step_cost[l] = 1.0f + wcost;
+    wire_step_cost[l] = static_cast<int>(
+        std::min<int64_t>(1 + static_cast<int64_t>(wcost), BIG_INT));
   }
 
   int enlarge = expand;
@@ -841,8 +1088,18 @@ bool FastRouteCore::mazeRouteNet3D(const int netID,
   auto& treeedges = sttrees_[netID].edges;
   auto& treenodes = sttrees_[netID].nodes;
   const int origEng = enlarge;
+  scratch.envelope_escaped = false;
   const int min_layer = net->getMinLayer();
   const int max_layer = net->getMaxLayer();
+
+  Maze3DHeuristic& heuristic = scratch.heuristic;
+  heuristic.setBigInt(BIG_INT);
+  heuristic.initForNet(min_layer,
+                       max_layer,
+                       layer_directions_,
+                       wire_step_cost,
+                       up_via_cost,
+                       down_via_cost);
 
   // First pass processes all edges; subsequent passes retry only the edges
   // whose content was overwritten by a node shift (updateRouteType1/2).
@@ -901,6 +1158,12 @@ bool FastRouteCore::mazeRouteNet3D(const int netID,
       const int regionX2 = std::min(x_grid - 1, xmax + enlarge);
       const int regionY1 = std::max(0, ymin - enlarge);
       const int regionY2 = std::min(y_grid_ - 1, ymax + enlarge);
+      if (scratch.check_guard_env
+          && (regionX1 < scratch.guard_x1 || regionX2 > scratch.guard_x2
+              || regionY1 < scratch.guard_y1 || regionY2 > scratch.guard_y2)) {
+        scratch.envelope_escaped = true;
+        return false;
+      }
 
       bool n1Shift = false;
       bool n2Shift = false;
@@ -927,6 +1190,8 @@ bool FastRouteCore::mazeRouteNet3D(const int netID,
       for (const int i : scratch.dest_heap) {
         pop_heap2_base[i] = 1;
       }
+      heuristic.initForEdge(
+          scratch.dest_heap, regionX1, regionY1, reg_w, reg_hv);
 
       // Track searches that cannot reach the destination subtree.
       bool heap_underflow = false;
@@ -959,10 +1224,10 @@ bool FastRouteCore::mazeRouteNet3D(const int netID,
 
         if (min_layer <= curL && curL <= max_layer) {
           const int new_len = cur_path_len + 1;
-          const float penalty
+          const int penalty
               = (new_len > original_len && net_res_aware) ? detour_penalty_ : 0;
-          const float tmp = cur_d1 + wire_step_cost[curL] + penalty;
-          const int tmp_int = static_cast<int>(tmp);
+          const int64_t tmp
+              = static_cast<int64_t>(cur_d1) + wire_step_cost[curL] + penalty;
 
           const bool horizontal
               = layer_directions_[curL] == odb::dbTechLayerDir::HORIZONTAL;
@@ -982,9 +1247,11 @@ bool FastRouteCore::mazeRouteNet3D(const int netID,
               && edges_base[g_idx - edge_step].usage + edge_cost
                      <= edges_base[g_idx - edge_step].cap) {
             relaxNeighbor3D(ind1 - idx_step,
+                            curL,
+                            horizontal ? curX - 1 : curX,
+                            horizontal ? curY : curY - 1,
                             parent_pt,
                             tmp,
-                            tmp_int,
                             new_len,
                             neg_dir,
                             BIG_INT,
@@ -992,14 +1259,17 @@ bool FastRouteCore::mazeRouteNet3D(const int netID,
                             path_len_base,
                             pr_base,
                             directions_base,
-                            scratch.src_heap);
+                            scratch.src_heap,
+                            heuristic);
           }
           if (coord < max_coord && cur_dir != neg_dir
               && edges_base[g_idx].usage + edge_cost <= edges_base[g_idx].cap) {
             relaxNeighbor3D(ind1 + idx_step,
+                            curL,
+                            horizontal ? curX + 1 : curX,
+                            horizontal ? curY : curY + 1,
                             parent_pt,
                             tmp,
-                            tmp_int,
                             new_len,
                             pos_dir,
                             BIG_INT,
@@ -1007,16 +1277,20 @@ bool FastRouteCore::mazeRouteNet3D(const int netID,
                             path_len_base,
                             pr_base,
                             directions_base,
-                            scratch.src_heap);
+                            scratch.src_heap,
+                            heuristic);
           }
         }
 
         if (curL > 0 && cur_dir != Direction::Up) {
-          const float tmp = cur_d1 + down_via_cost[curL];
+          const int64_t tmp
+              = static_cast<int64_t>(cur_d1) + down_via_cost[curL];
           relaxNeighbor3D(ind1 - reg_hv,
+                          curL - 1,
+                          curX,
+                          curY,
                           parent_pt,
                           tmp,
-                          static_cast<int>(tmp),
                           cur_path_len,
                           Direction::Down,
                           BIG_INT,
@@ -1024,15 +1298,18 @@ bool FastRouteCore::mazeRouteNet3D(const int netID,
                           path_len_base,
                           pr_base,
                           directions_base,
-                          scratch.src_heap);
+                          scratch.src_heap,
+                          heuristic);
         }
 
         if (curL < num_layers_ - 1 && cur_dir != Direction::Down) {
-          const float tmp = cur_d1 + up_via_cost[curL];
+          const int64_t tmp = static_cast<int64_t>(cur_d1) + up_via_cost[curL];
           relaxNeighbor3D(ind1 + reg_hv,
+                          curL + 1,
+                          curX,
+                          curY,
                           parent_pt,
                           tmp,
-                          static_cast<int>(tmp),
                           cur_path_len,
                           Direction::Up,
                           BIG_INT,
@@ -1040,7 +1317,8 @@ bool FastRouteCore::mazeRouteNet3D(const int netID,
                           path_len_base,
                           pr_base,
                           directions_base,
-                          scratch.src_heap);
+                          scratch.src_heap,
+                          heuristic);
         }
 
         if (scratch.src_heap.empty()) {

@@ -598,6 +598,8 @@ class GlobalRouter
   void checkPinPlacement();
 
   // incremental funcions
+  void attachDbCallback(odb::dbBlock* block);
+  void detachDbCallback();
   std::vector<Net*> updateDirtyRoutes(bool save_guides = false,
                                       bool update_pin_access = true);
   std::vector<Net*> updateDirtyRoutesCugr(bool save_guides);
@@ -742,6 +744,8 @@ class GlobalRouter
 
   // incremental grt
   GRouteDbCbk* grouter_cbk_;
+  int cbk_ref_count_{0};
+  int incremental_depth_{0};
   bool is_incremental_;
   // The bracket was opened on a design where only some nets had guides.
   bool incremental_partial_{false};
@@ -802,7 +806,6 @@ class IncrementalGRoute
 
  private:
   GlobalRouter* groute_;
-  GRouteDbCbk db_cbk_;
 };
 
 }  // namespace grt
