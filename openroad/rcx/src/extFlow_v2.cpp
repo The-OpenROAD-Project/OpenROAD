@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #include "gseq.h"
@@ -1461,7 +1462,7 @@ uint32_t extRCModel::calcMinMaxRC(odb::dbTech* tech, const char* out_file)
 
     const int met = layer->getRoutingLevel();
     // The model has tables for routing levels 1 to _layerCnt - 1 only.
-    if (met >= static_cast<int>(_layerCnt)) {
+    if (std::cmp_greater_equal(met, _layerCnt)) {
       if (first_skipped_layer == nullptr) {
         first_skipped_layer = layer->getConstName();
       }
