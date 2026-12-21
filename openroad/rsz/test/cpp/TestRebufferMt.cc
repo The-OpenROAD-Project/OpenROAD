@@ -25,8 +25,6 @@ constexpr int kBufXUm = 400;
 constexpr int kMinLoadXUm = 600;
 constexpr int kLoadSpanUm = 400;
 
-}  // namespace
-
 class RebufferDesign : public tst::IntegratedFixture
 {
  public:
@@ -63,7 +61,8 @@ class RebufferDesign : public tst::IntegratedFixture
                ("s1_" + std::to_string(i)).c_str(),
                {.location = {0, y1},
                 .status = odb::dbPlacementStatus::PLACED,
-                .iterms = {{in.c_str(), "A"}, {mid.c_str(), "ZN"}}});
+                .iterms = {{.net_name = in.c_str(), .term_name = "A"},
+                           {.net_name = mid.c_str(), .term_name = "ZN"},},});
       for (int s = 0; s < kStage2PerStage1; s++) {
         const int idx = (i * kStage2PerStage1) + s;
         const int y2 = idx * um;
@@ -74,13 +73,15 @@ class RebufferDesign : public tst::IntegratedFixture
                  ("s2_" + std::to_string(idx)).c_str(),
                  {.location = {kStage2XUm * um, y2},
                   .status = odb::dbPlacementStatus::PLACED,
-                  .iterms = {{mid.c_str(), "A"}, {out.c_str(), "ZN"}}});
+                  .iterms = {{.net_name = mid.c_str(), .term_name = "A"},
+                             {.net_name = out.c_str(), .term_name = "ZN"},},});
         makeInst(block_,
                  db_->findMaster("BUF_X1"),
                  ("b_" + std::to_string(idx)).c_str(),
                  {.location = {kBufXUm * um, y2},
                   .status = odb::dbPlacementStatus::PLACED,
-                  .iterms = {{out.c_str(), "A"}, {buf_out.c_str(), "Z"}}});
+                  .iterms = {{.net_name = out.c_str(), .term_name = "A"},
+                             {.net_name = buf_out.c_str(), .term_name = "Z"},},});
         for (int k = 0; k < kLoadsPerDriver; k++) {
           const std::string& load_net = (k < 2) ? out : buf_out;
           makeInst(
@@ -89,9 +90,10 @@ class RebufferDesign : public tst::IntegratedFixture
               (out + "_" + std::to_string(k)).c_str(),
               {.location
                = {(kMinLoadXUm + ((7 * idx) + (211 * k)) % kLoadSpanUm) * um,
-                  y2},
+                  y2,},
                .status = odb::dbPlacementStatus::PLACED,
-               .iterms = {{load_net.c_str(), "D"}, {"clk", "CK"}}});
+               .iterms = {{.net_name = load_net.c_str(), .term_name = "D"},
+                          {.net_name = "clk", .term_name = "CK"},},});
         }
       }
     }
@@ -122,6 +124,8 @@ class RebufferDesign : public tst::IntegratedFixture
  private:
   void TestBody() override {}
 };
+
+}  // namespace
 
 // Large multi-stage designs plan each timing level in parallel and match serial
 // output across shared-driver sizing, cross-level refresh, and buffer removal.

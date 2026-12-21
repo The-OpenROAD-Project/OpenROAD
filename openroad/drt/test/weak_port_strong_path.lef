@@ -1,0 +1,26 @@
+VERSION 5.8 ;
+BUSBITCHARS "[]" ;
+DIVIDERCHAR "/" ;
+
+MACRO TWO_PORT_BLOCK
+  CLASS BLOCK ;
+  ORIGIN 0 0 ;
+  SIZE 28.5 BY 8.4 ;
+  SYMMETRY X Y ;
+  PIN A
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    PORT
+      LAYER metal3 ;
+        RECT 0.15 1.33 7.19 1.47 ;
+      LAYER metal4 ;
+        RECT 7.05 1.33 7.19 7.0 ;
+    END
+    PORT
+      LAYER metal3 ;
+        RECT 12.15 1.33 12.45 1.47 ;
+    END
+  END A
+END TWO_PORT_BLOCK
+
+END LIBRARY

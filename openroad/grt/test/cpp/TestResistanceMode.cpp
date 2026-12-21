@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "DataType.h"
 #include "FastRoute.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
@@ -48,7 +49,7 @@ class ResistanceModeTestPeer
   static void checkViaSweepAndLut(FastRouteCore& r)
   {
     constexpr int kBig = FastRouteCore::BIG_INT;
-    std::mt19937 rng(20261207);
+    std::mt19937 rng(20261207);  // NOLINT(bugprone-random-generator-seed)
     auto check = [&](int w, std::vector<int64_t> gd) {
       const int n = static_cast<int>(gd.size());
       auto rd = gd;
@@ -78,7 +79,13 @@ class ResistanceModeTestPeer
         for (int k = 0; k < 400; ++k) {
           for (int64_t& x : d) {
             const int v = rng() % 50;
-            x = v < 15 ? kBig : (v < 20 ? 2LL * kBig : v - 20);
+            if (v < 15) {
+              x = kBig;
+            } else if (v < 20) {
+              x = 2LL * kBig;
+            } else {
+              x = v - 20;
+            }
           }
           check(w, d);
         }
@@ -106,6 +113,20 @@ class ResistanceModeTestPeer
   static float mazeVia(FastRouteCore& router, int net_id)
   {
     return router.getMazeRouteCost3D(net_id, 0, 1, 0, 0, 0, 0, true);
+  }
+
+  static float mazeViaLayer(FastRouteCore& router,
+                            int net_id,
+                            int from_layer,
+                            int to_layer)
+  {
+    return router.getMazeRouteCost3D(
+        net_id, from_layer, to_layer, 0, 0, 0, 0, true);
+  }
+
+  static Maze3DViaCosts viaCosts(FastRouteCore& router)
+  {
+    return router.computeMaze3DViaCosts();
   }
 
   static void setTree(FastRouteCore& router, int net_id, StTree tree)
@@ -237,7 +258,8 @@ class ResistanceModeTest : public tst::Fixture
     edge.len = edge.route.routelen = length;
     edge.route.type = RouteType::MazeRoute;
     for (int x = min_x; x <= min_x + length; x++) {
-      edge.route.grids.push_back({static_cast<int16_t>(x), 0, 0});
+      edge.route.grids.push_back(
+          {.x = static_cast<int16_t>(x), .y = 0, .layer = 0});
     }
     tree.edges.push_back(std::move(edge));
     ResistanceModeTestPeer::setTree(*router_, netId(net), std::move(tree));
@@ -429,6 +451,51 @@ TEST_F(ResistanceModeTest, MazeUsesSelectedAndUnselectedScopesOnReuse)
   EXPECT_TRUE(ResistanceModeTestPeer::active(*router_));
 }
 
+TEST_F(ResistanceModeTest, MazeViaCostsMatchGetMazeRouteCost3D)
+{
+  auto* net = addNet("selected", true);
+  const int id = netId(net);
+
+  router_->setResistanceAware(false);
+  const Maze3DViaCosts disabled = ResistanceModeTestPeer::viaCosts(*router_);
+  EXPECT_FALSE(ResistanceModeTestPeer::active(*router_));
+  EXPECT_DOUBLE_EQ(disabled.default_wire_res, 0.0);
+  ASSERT_EQ(disabled.down_default.size(), kNumLayers);
+  ASSERT_EQ(disabled.up_default.size(), kNumLayers);
+  EXPECT_FLOAT_EQ(disabled.down_default[0], 0.0f);
+  EXPECT_FLOAT_EQ(disabled.up_default[kNumLayers - 1], 0.0f);
+  for (int l = 0; l < kNumLayers; l++) {
+    if (l > 0) {
+      EXPECT_FLOAT_EQ(
+          disabled.down_default[l],
+          ResistanceModeTestPeer::mazeViaLayer(*router_, id, l, l - 1));
+    }
+    if (l < kNumLayers - 1) {
+      EXPECT_FLOAT_EQ(
+          disabled.up_default[l],
+          ResistanceModeTestPeer::mazeViaLayer(*router_, id, l, l + 1));
+    }
+  }
+
+  router_->setResistanceAware(true);
+  const Maze3DViaCosts enabled = ResistanceModeTestPeer::viaCosts(*router_);
+  EXPECT_FALSE(ResistanceModeTestPeer::active(*router_));
+  EXPECT_DOUBLE_EQ(enabled.default_wire_res, 10.0);
+  ResistanceModeTestPeer::leaveStaleScope(*router_);
+  for (int l = 0; l < kNumLayers; l++) {
+    if (l > 0) {
+      EXPECT_FLOAT_EQ(
+          enabled.down_res_aware[l],
+          ResistanceModeTestPeer::mazeViaLayer(*router_, id, l, l - 1));
+    }
+    if (l < kNumLayers - 1) {
+      EXPECT_FLOAT_EQ(
+          enabled.up_res_aware[l],
+          ResistanceModeTestPeer::mazeViaLayer(*router_, id, l, l + 1));
+    }
+  }
+}
+
 class ResistanceModeAssignmentTest : public ResistanceModeTest,
                                      public testing::WithParamInterface<bool>
 {
@@ -525,6 +592,77 @@ INSTANTIATE_TEST_SUITE_P(BothDirections,
 TEST_F(ResistanceModeTest, LayerAssignmentViaSweepAndLutExact)
 {
   ResistanceModeTestPeer::checkViaSweepAndLut(*router_);
+}
+
+TEST_F(ResistanceModeTest, AssignEdgeMinResultHandlesCostsAboveInt32Max)
+{
+  // Congest all horizontal layers across 3 steps so accumulated gridD costs
+  // reach 3 * BIG_INT (3e9 > INT32_MAX), where truncating min_result to int
+  // wraps negative and prevents selecting the lower-cost layer.
+  constexpr int kSteps = 3;
+  for (int layer = 1; layer <= kNumLayers; layer++) {
+    for (int x = 0; x < kSteps; x++) {
+      router_->setEdgeCapacity(x, 0, x + 1, 0, layer, 0);
+    }
+  }
+  auto run_case = [&](const char* name, int n1_bot, int n1_top, bool n2_asgn) {
+    auto* net = addNet(name, /*selected=*/false, kSteps);
+    StTree t = ResistanceModeTestPeer::tree(*router_, netId(net));
+    t.nodes[0].botL = n1_bot;
+    t.nodes[0].topL = n1_top;
+    t.nodes[1].assigned = n2_asgn;
+    t.nodes[1].botL = 0;
+    t.nodes[1].topL = kNumLayers - 1;
+    ResistanceModeTestPeer::setTree(*router_, netId(net), std::move(t));
+    ResistanceModeTestPeer::assign(*router_, netId(net), /*forward=*/true);
+    return ResistanceModeTestPeer::tree(*router_, netId(net))
+        .edges[0]
+        .route.grids.back()
+        .layer;
+  };
+  // Assigned n2 scans top->bot: layer 0 has cost 3e9 vs layer 2 cost 3e9+2.
+  EXPECT_EQ(run_case("overflow_assigned", 0, 1, true), 0);
+  // Unassigned n2 scans 0->top: layer 2 has cost 3e9 vs layer 0 cost 3e9+2.
+  EXPECT_EQ(run_case("overflow_unassigned", 1, 2, false), 2);
+}
+
+TEST_F(ResistanceModeTest, AssignEdgeBigIntSentinelAndReverseDirMask)
+{
+  // Congest all layers on segment 0 so 1-step costs hit BIG_INT exactly.
+  for (int layer = 1; layer <= kNumLayers; layer++) {
+    router_->setEdgeCapacity(0, 0, 1, 0, layer, 0);
+  }
+  auto run_step = [&](const char* name,
+                      bool forward,
+                      int start_bot,
+                      int start_top,
+                      bool end_asgn,
+                      int end_bot) {
+    auto* net = addNet(name, /*selected=*/false, /*length=*/1);
+    StTree t = ResistanceModeTestPeer::tree(*router_, netId(net));
+    const int src = forward ? 0 : 1;
+    const int dst = forward ? 1 : 0;
+    t.nodes[src].assigned = true;
+    t.nodes[src].botL = start_bot;
+    t.nodes[src].topL = start_top;
+    t.nodes[dst].assigned = end_asgn;
+    t.nodes[dst].botL = end_bot;
+    t.nodes[dst].topL = kNumLayers - 1;
+    ResistanceModeTestPeer::setTree(*router_, netId(net), std::move(t));
+    ResistanceModeTestPeer::assign(*router_, netId(net), forward);
+    return ResistanceModeTestPeer::tree(*router_, netId(net))
+        .edges[0]
+        .route.grids[0]
+        .layer;
+  };
+  // Forward 1-step congested: col_d = [BIG_INT, BIG_INT+1, BIG_INT].
+  // Assigned end in [1,2]: layer 2 costs BIG_INT vs layer 1 BIG_INT+1 (via 0).
+  EXPECT_EQ(run_step("sentinel_assigned", true, 0, 2, true, 1), 2);
+  // Unassigned end: layer 0 ties at BIG_INT and must not be overwritten.
+  EXPECT_EQ(run_step("sentinel_unassigned", true, 0, 2, false, 0), 0);
+  // Reverse 1-step congested H edge starting on vertical layer 1: segment 0's
+  // direction mask must penalize vertical layer 1 (2*BIG_INT) and pick H (0).
+  EXPECT_EQ(run_step("reverse_dir_mask", false, 1, 1, false, 0), 0);
 }
 
 }  // namespace

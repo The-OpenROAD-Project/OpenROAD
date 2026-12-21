@@ -19,6 +19,7 @@
 #include "Network.h"
 #include "fsv/BlockShapes.h"
 #include "fsv/Stack.h"
+#include "odb/geom.h"
 #include "pex/ExtractOptions.h"
 
 namespace odb {
@@ -74,34 +75,71 @@ BlockBoxes readBlockBoxes(odb::dbBlock* block,
                           const Evaluator& evaluator);
 
 // The candidates of each box from an index of the block's boxes on
-// conductor layers, through Evaluator::reach.
+// conductor layers, through Evaluator::gather.
 class BlockIndex
 {
  public:
-  // Builds the index on `threads` threads.
-  BlockIndex(const BlockBoxes& boxes, const Evaluator& evaluator, int threads);
+  // Reads the index for one thread, with the working space of its queries.
+  class Reader : public Surroundings
+  {
+   public:
+    explicit Reader(const BlockIndex& index) : index_(index) {}
 
-  // Evaluator::Candidates for `box`; `rects` and `ids` are scratch.
-  void candidates(int box,
-                  std::vector<odb::Rect>& rects,
-                  std::vector<int>& ids,
-                  std::vector<int>& out) const;
+    void overlapping(int layer,
+                     const odb::Rect& rect,
+                     std::vector<int>& out) override;
+    void beside(int layer,
+                const BesideQuery& query,
+                std::vector<int>& out) override;
+    void past(int layer,
+              const PastQuery& query,
+              std::vector<int>& out) override;
+
+   private:
+    // Appends the boxes of the index ids found to `out`.
+    void give(std::vector<int>& out) const;
+
+    const BlockIndex& index_;
+    Index::Scratch scratch_;
+    std::vector<int> ids_;
+  };
+
+  // Builds the index on `threads` threads, its layers held as `layout`
+  // says.
+  BlockIndex(const BlockBoxes& boxes,
+             const Evaluator& evaluator,
+             int threads,
+             Index::Layout layout = Index::Layout::kByLayer);
+
+  // Evaluator::Candidates for `box`.
+  void candidates(int box, Reader& reader, std::vector<int>& out) const;
 
  private:
   const BlockBoxes& boxes_;
   const Evaluator& evaluator_;
-  std::vector<int> indexed_;  // box by index id
+  std::vector<int> indexed_;  // box by index id, ascending
   Index index_;
 };
 
 // A net's parasitics before they are written: ground capacitance on each
 // node of its network and coupling by (own node, other net, other node),
 // in fF.
+// A coupling from a node of a net to node `other_node` of net `other`, in
+// fF.
+struct NetCoupling
+{
+  int node;
+  NetIndex other;
+  int other_node;
+  double value;
+};
+
 struct NetParasitics
 {
   Network network;
   std::vector<double> ground;
-  std::map<std::tuple<int, NetIndex, int>, double> couplings;
+  // Ascending by (node, other, other_node), each once.
+  std::vector<NetCoupling> couplings;
 };
 
 struct ExtractStats
@@ -139,9 +177,17 @@ class Extractor
   const std::vector<NetParasitics>& parasitics() const { return parasitics_; }
 
  private:
-  // Node pairs by net pair (low, high), each value a coupling in fF.
-  using Pairs = std::map<std::pair<NetIndex, NetIndex>,
-                         std::map<std::pair<int, int>, double>>;
+  // A coupling between net pair (low, high), from a node of each, in fF.
+  struct PairCoupling
+  {
+    NetIndex low;
+    NetIndex high;
+    int low_node;
+    int high_node;
+    double value;
+  };
+  // Ascending by (low, high, low_node, high_node), each once.
+  using Pairs = std::vector<PairCoupling>;
 
   // Throws std::invalid_argument naming the layers the nets in `work` have
   // boxes on that the model has no tables for.
@@ -155,6 +201,21 @@ class Extractor
   // Averages each coupling seen from both nets, and grounds the net pairs
   // below the thresholds; returns the pairs kept.
   Pairs combine(ExtractStats& stats);
+  // By lower net, the halves of the couplings the higher nets have to it.
+  std::vector<Pairs> couplingsFromHigher() const;
+  // Calls f with each node pair between net `own` and a higher net, in
+  // ascending order, as the sum of the halves the two nets see. `high` is
+  // couplingsFromHigher()'s for `own`, which is sorted; `from_low` is
+  // working space.
+  template <class F>
+  void forPairs(NetIndex own, Pairs& high, Pairs& from_low, F&& f) const;
+  // Keeps a net pair's node pairs, `group`, in `kept` when their sum
+  // passes a threshold against the nets' `totals`, and otherwise grounds
+  // them; clears the group.
+  void keepOrGround(Pairs& group,
+                    const std::vector<double>& totals,
+                    Pairs& kept,
+                    ExtractStats& stats);
   void commit(const Pairs& pairs) const;
 
   odb::dbBlock* block_;

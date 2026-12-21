@@ -12,8 +12,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -1097,6 +1099,9 @@ static boost::json::object serializeProperty(
     boost::json::array children;
     children.reserve(sel_set->size());
     for (const auto& sel : *sel_set) {
+      if (!sel) {
+        continue;
+      }
       boost::json::object child;
       int id = storeSelectable(selectables, sel);
       child["name"] = sel.getName();
@@ -2618,11 +2623,11 @@ WebSocketResponse SelectHandler::handleContextAction(
     };
     auto clearFocusNets = [&]() {
       std::lock_guard<std::mutex> flock(state.focus_nets_mutex);
-      state.focus_net_ids.clear();
+      state.focus_net_names.clear();
     };
     auto clearRouteGuides = [&]() {
       std::lock_guard<std::mutex> rlock(state.route_guides_mutex);
-      state.route_guide_net_ids.clear();
+      state.route_guide_net_names.clear();
     };
 
     int connected_count = 0;
@@ -3885,8 +3890,12 @@ WebSocketResponse SelectHandler::handleHover(const WebSocketRequest& req,
   return resp;
 }
 
-WebSocketResponse SelectHandler::handleSetFocusNets(const WebSocketRequest& req,
-                                                    SessionState& state)
+// Applies a set_focus_nets or set_route_guides request to `names`; "add" takes
+// only a net that exists.
+static WebSocketResponse updateNetNames(const WebSocketRequest& req,
+                                        const odb::dbBlock* block,
+                                        std::mutex& mutex,
+                                        std::set<std::string>& names)
 {
   WebSocketResponse resp;
   resp.id = req.id;
@@ -3895,23 +3904,21 @@ WebSocketResponse SelectHandler::handleSetFocusNets(const WebSocketRequest& req,
     const std::string action = std::string(req.json.at("action").as_string());
     const std::string net_name
         = std::string(req.json.at("net_name").as_string());
-    std::lock_guard<std::mutex> lock(state.focus_nets_mutex);
+    const std::scoped_lock lock(mutex);
     if (action == "clear") {
-      state.focus_net_ids.clear();
-    } else {
-      odb::dbBlock* block = gen_->getBlock();
-      odb::dbNet* net = block ? block->findNet(net_name.c_str()) : nullptr;
-      if (net) {
-        if (action == "add") {
-          state.focus_net_ids.insert(net->getId());
-        } else if (action == "remove") {
-          state.focus_net_ids.erase(net->getId());
-        }
+      names.clear();
+    } else if (action == "remove") {
+      names.erase(net_name);
+    } else if (action == "add" && block) {
+      // findNet reads up to the first NUL; keep only a net's exact name.
+      const odb::dbNet* net = block->findNet(net_name.c_str());
+      if (net && net->getName() == net_name) {
+        names.insert(net_name);
       }
     }
     boost::json::object root;
     root["ok"] = 1;
-    root["count"] = static_cast<int>(state.focus_net_ids.size());
+    root["count"] = static_cast<int>(names.size());
     writePayload(resp, root);
   } catch (const std::exception& e) {
     resp.type = WebSocketResponse::kError;
@@ -3919,6 +3926,13 @@ WebSocketResponse SelectHandler::handleSetFocusNets(const WebSocketRequest& req,
     resp.payload.assign(err.begin(), err.end());
   }
   return resp;
+}
+
+WebSocketResponse SelectHandler::handleSetFocusNets(const WebSocketRequest& req,
+                                                    SessionState& state)
+{
+  return updateNetNames(
+      req, gen_->getBlock(), state.focus_nets_mutex, state.focus_net_names);
 }
 
 WebSocketResponse SelectHandler::handleSelectFanoutBin(
@@ -4241,37 +4255,10 @@ WebSocketResponse SelectHandler::handleSetRouteGuides(
     const WebSocketRequest& req,
     SessionState& state)
 {
-  WebSocketResponse resp;
-  resp.id = req.id;
-  resp.type = WebSocketResponse::kJson;
-  try {
-    const std::string action = std::string(req.json.at("action").as_string());
-    const std::string net_name
-        = std::string(req.json.at("net_name").as_string());
-    std::lock_guard<std::mutex> lock(state.route_guides_mutex);
-    if (action == "clear") {
-      state.route_guide_net_ids.clear();
-    } else {
-      odb::dbBlock* block = gen_->getBlock();
-      odb::dbNet* net = block ? block->findNet(net_name.c_str()) : nullptr;
-      if (net) {
-        if (action == "add") {
-          state.route_guide_net_ids.insert(net->getId());
-        } else if (action == "remove") {
-          state.route_guide_net_ids.erase(net->getId());
-        }
-      }
-    }
-    boost::json::object root;
-    root["ok"] = 1;
-    root["count"] = static_cast<int>(state.route_guide_net_ids.size());
-    writePayload(resp, root);
-  } catch (const std::exception& e) {
-    resp.type = WebSocketResponse::kError;
-    const std::string err = std::string("server error: ") + e.what();
-    resp.payload.assign(err.begin(), err.end());
-  }
-  return resp;
+  return updateNetNames(req,
+                        gen_->getBlock(),
+                        state.route_guides_mutex,
+                        state.route_guide_net_names);
 }
 
 WebSocketResponse SelectHandler::handleSnap(const WebSocketRequest& req)
@@ -6197,6 +6184,22 @@ void TileHandler::syncHeatMapsLocked(SessionState& state)
   }
 }
 
+// The IDs of the named nets that exist now; names of destroyed nets drop out.
+static std::set<uint32_t> liveNetIds(const odb::dbBlock* block,
+                                     const std::set<std::string>& names)
+{
+  std::set<uint32_t> ids;
+  if (block == nullptr) {
+    return ids;
+  }
+  for (const std::string& name : names) {
+    if (odb::dbNet* net = block->findNet(name.c_str())) {
+      ids.insert(net->getId());
+    }
+  }
+  return ids;
+}
+
 WebSocketResponse TileHandler::handleTile(const WebSocketRequest& req,
                                           SessionState& state)
 {
@@ -6290,14 +6293,17 @@ WebSocketResponse TileHandler::handleTile(const WebSocketRequest& req,
       = (modules_layer && has_inst_colors) ? overlay_colors.get() : nullptr;
   const std::map<uint32_t, Color>* group_ptr
       = (clusters_layer && has_inst_colors) ? overlay_colors.get() : nullptr;
-  // Snapshot focus nets
-  std::set<uint32_t> focus_nets;
+  // Snapshot focus nets.  A focus whose nets are all gone still filters: it
+  // hides every net, as the client still lists the focus.
+  std::set<std::string> focus_names;
   {
     std::lock_guard<std::mutex> lock(state.focus_nets_mutex);
-    focus_nets = state.focus_net_ids;
+    focus_names = state.focus_net_names;
   }
+  const std::set<uint32_t> focus_nets
+      = liveNetIds(gen_->getBlock(), focus_names);
   const std::set<uint32_t>* focus_ptr
-      = focus_nets.empty() ? nullptr : &focus_nets;
+      = focus_names.empty() ? nullptr : &focus_nets;
 
   // Base tiles no longer carry highlights — those are rendered by the
   // overlay tile layer.  Pass empty vectors so renderTileBuffer skips
@@ -6610,16 +6616,18 @@ WebSocketResponse TileHandler::handleOverlayTile(const WebSocketRequest& req,
     // draws the guides of all focused nets at once.
     const bool focused_nets_guides
         = jsonOr(req.json, "focused_nets_guides", false);
-    std::set<uint32_t> route_guides;
+    std::set<std::string> route_guide_names;
     {
       std::lock_guard<std::mutex> lock(state.route_guides_mutex);
-      route_guides = state.route_guide_net_ids;
+      route_guide_names = state.route_guide_net_names;
     }
     if (focused_nets_guides) {
       std::lock_guard<std::mutex> lock(state.focus_nets_mutex);
-      route_guides.insert(state.focus_net_ids.begin(),
-                          state.focus_net_ids.end());
+      route_guide_names.insert(state.focus_net_names.begin(),
+                               state.focus_net_names.end());
     }
+    const std::set<uint32_t> route_guides
+        = liveNetIds(gen_->getBlock(), route_guide_names);
     const std::set<uint32_t>* route_guide_ptr
         = route_guides.empty() ? nullptr : &route_guides;
 
@@ -7200,8 +7208,19 @@ WebSocketResponse handleListDir(const WebSocketRequest& req)
 
   try {
     const std::string dir_str = std::string(req.json.at("path").as_string());
-    fs::path dir_path
-        = dir_str.empty() ? fs::current_path() : fs::path(dir_str);
+    fs::path dir_path;
+    if (dir_str.empty()) {
+      // Under `bazel run`, cwd is the binary's runfiles directory while
+      // BUILD_WORKING_DIRECTORY holds the user's actual working directory.
+      if (const char* bwd = std::getenv("BUILD_WORKING_DIRECTORY");
+          bwd != nullptr && *bwd != '\0' && fs::is_directory(bwd)) {
+        dir_path = fs::path(bwd);
+      } else {
+        dir_path = fs::current_path();
+      }
+    } else {
+      dir_path = fs::path(dir_str);
+    }
     dir_path = fs::canonical(dir_path);
 
     struct Entry

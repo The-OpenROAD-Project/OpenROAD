@@ -15,6 +15,7 @@
 #include "helpers/LirTestUtils.h"
 #include "helpers/TestLiberty.h"
 #include "helpers/WellFormedFixtures.h"
+#include "sta/PortDirection.hh"
 #include "syn/lir/ConstPool.h"
 #include "syn/lir/Design.h"
 #include "syn/lir/Ids.h"
@@ -60,7 +61,6 @@ using ::syn::lir::RegInit;
 using ::syn::lir::regPinBit;
 using ::syn::lir::RegPinMask;
 using ::syn::lir::RegPinType;
-using ::syn::lir::Signedness;
 using ::syn::lir::SourceLoc;
 using ::syn::lir::TableMode;
 
@@ -86,7 +86,8 @@ TEST_F(WellFormedTest, AcceptsEveryOpWhenWellFormed)
   const ObjId hi = b.add(Op::kSlice, 4, {a}, 4);
   b.addPo(pn(design_), b.add(Op::kConcat, 8, {hi, lo}));
   b.addPo(pn(design_), b.add(Op::kReplicate, 12, {lo}, 3));
-  b.addPo(pn(design_), b.add(Op::kCast, 16, {a}, 0, Signedness::kSigned));
+  b.addPo(pn(design_), b.add(Op::kSext, 16, {a}));
+  b.addPo(pn(design_), b.add(Op::kZext, 16, {a}));
   b.addPo(pn(design_), b.add(Op::kMux, 8, {s, a, c}));
   b.addPo(pn(design_),
           b.add(Op::kPmux, 8, {sel2, b.add(Op::kConcat, 16, {a, c}), a}));
@@ -95,12 +96,15 @@ TEST_F(WellFormedTest, AcceptsEveryOpWhenWellFormed)
   b.addPo(pn(design_), b.add(Op::kDemux, 32, {sel2, a}));
   b.addPo(pn(design_), b.add(Op::kAnd, 8, {a, c, a}));
   b.addPo(pn(design_), b.add(Op::kAdd, 8, {a, b.addConst(8, 1)}));
-  b.addPo(pn(design_), b.add(Op::kMul, 16, {a, lo}));
+  b.addPo(pn(design_), b.add(Op::kUmul, 16, {a, lo}));
+  b.addPo(pn(design_), b.add(Op::kSmul, 16, {a, lo}));
   // Pow keeps native operand widths, each may differ from the result's.
-  b.addPo(pn(design_), b.add(Op::kPow, 6, {a, sel2}, 0, Signedness::kSigned));
-  b.addPo(pn(design_), b.add(Op::kPow, 1, {lo, a}));
-  b.addPo(pn(design_), b.add(Op::kLt, 1, {a, c}, 0, Signedness::kSigned));
-  b.addPo(pn(design_), b.add(Op::kShr, 8, {a, sel2}));
+  b.addPo(pn(design_), b.add(Op::kSpow, 6, {a, sel2}));
+  b.addPo(pn(design_), b.add(Op::kUpow, 1, {lo, a}));
+  b.addPo(pn(design_), b.add(Op::kUlt, 1, {a, c}));
+  b.addPo(pn(design_), b.add(Op::kSlt, 1, {a, c}));
+  b.addPo(pn(design_), b.add(Op::kLshr, 8, {a, sel2}));
+  b.addPo(pn(design_), b.add(Op::kAshr, 8, {a, sel2}));
   b.addPo(pn(design_), b.add(Op::kReduceXor, 1, {a}));
   const ObjId s0 = b.add(Op::kSlice, 1, {a}, 0);
   b.addPo(pn(design_), b.add(Op::kLut, 1, {s0, s}, and2_table.rawIndex()));
@@ -223,20 +227,30 @@ TEST_F(WellFormedTest, ReportsWidthErrors)
       },
       {
           .build
-          = [](ModuleBuilder& b, ObjId a, ObjId) { b.add(Op::kPow, 8, {a}); },
-          .message = "(pow): has 1 fanins, expected 2",
+          = [](ModuleBuilder& b, ObjId a, ObjId) { b.add(Op::kUpow, 8, {a}); },
+          .message = "(upow): has 1 fanins, expected 2",
       },
       {
           .build = [](ModuleBuilder& b,
                       ObjId a,
-                      ObjId s) { b.add(Op::kPow, 8, {a, s, s}); },
-          .message = "(pow): has 3 fanins, expected 2",
+                      ObjId s) { b.add(Op::kSpow, 8, {a, s, s}); },
+          .message = "(spow): has 3 fanins, expected 2",
       },
       {
           .build = [](ModuleBuilder& b,
                       ObjId a,
-                      ObjId s) { b.add(Op::kPow, 0, {a, s}); },
-          .message = "(pow): width 0",
+                      ObjId s) { b.add(Op::kUpow, 0, {a, s}); },
+          .message = "(upow): width 0",
+      },
+      {
+          .build
+          = [](ModuleBuilder& b, ObjId a, ObjId) { b.add(Op::kZext, 8, {a}); },
+          .message = "extension width 8 must be greater than fanin width 8",
+      },
+      {
+          .build
+          = [](ModuleBuilder& b, ObjId a, ObjId) { b.add(Op::kSext, 4, {a}); },
+          .message = "extension width 4 must be greater than fanin width 8",
       },
   };
   for (const Case& c : cases) {
@@ -708,6 +722,43 @@ TEST_F(WellFormedCellTest, ChecksCombinationalCells)
     EXPECT_THAT(error(std::move(b)),
                 HasSubstr("cell output 2 is out of range for 'HA'"));
   }
+  // Tristate-output cell classifies as kBlackBox (even with 0 plain outputs);
+  // unknown-direction cell is rejected by checkSupported().
+  {
+    sta::LibertyCell* tri = lib_.cell("TRIBUF");
+    sta::LibertyPort* ta = lib_.port(tri, "A", sta::PortDirection::input());
+    sta::LibertyPort* tz = lib_.port(tri, "Z", sta::PortDirection::tristate());
+    TestLiberty::setFunction(tz, TestLiberty::andOf({ta}));
+    const LibCellId tri_id = design_.cells().intern(tri);
+    ModuleBuilder b;
+    b.add(Op::kCell, 1, {b.addPi(pn(design_), 1)}, tri_id.rawIndex());
+    EXPECT_THAT(error(std::move(b)),
+                HasSubstr("not a combinational or clock-gate cell"));
+  }
+  {
+    sta::LibertyCell* undir = lib_.combinational("UNDIR_BUF", {"A"}, {"Y"});
+    lib_.port(undir, "ANA", sta::PortDirection::unknown());
+    const LibCellId undir_id = design_.cells().intern(undir);
+    ModuleBuilder b;
+    b.add(Op::kCell, 1, {b.addPi(pn(design_), 1)}, undir_id.rawIndex());
+    EXPECT_THAT(error(std::move(b)), HasSubstr("pins without a direction"));
+  }
+  {
+    // Unknown-direction-only cell (0 outputs, kBlackBox): checkSupported()
+    // reports the unsupported pin rather than "has no outputs" or black box.
+    sta::LibertyCell* undir_only = lib_.cell("UNDIR_ONLY");
+    lib_.port(undir_only, "ANA", sta::PortDirection::unknown());
+    const LibCellId undir_only_id = design_.cells().intern(undir_only);
+    ModuleBuilder b;
+    b.add(Op::kCell, 1, {}, undir_only_id.rawIndex());
+    EXPECT_THAT(error(std::move(b)), HasSubstr("pins without a direction"));
+    EXPECT_THAT(error(registerModule(1,
+                                     RegClass::mapped(undir_only_id),
+                                     [](ModuleBuilder&, ObjId) {
+                                       return std::vector<ObjId>{};
+                                     })),
+                HasSubstr("pins without a direction"));
+  }
 }
 
 TEST_F(WellFormedCellTest, ChecksMappedRegisters)
@@ -754,6 +805,19 @@ TEST_F(WellFormedCellTest, ChecksMappedRegisters)
                                          b.addPi(pn(design_), 1)};
                                    })),
               HasSubstr("'TDFF' is a black_box cell, not a register"));
+  {
+    sta::LibertyCell* undir_dff = lib_.dff("UNDIR_DFF");
+    lib_.port(undir_dff, "ANA", sta::PortDirection::unknown());
+    const LibCellId undir_id = design_.cells().intern(undir_dff);
+    EXPECT_THAT(error(registerModule(1,
+                                     RegClass::mapped(undir_id),
+                                     [this](ModuleBuilder& b, ObjId) {
+                                       return std::vector<ObjId>{
+                                           b.addPi(pn(design_), 1),
+                                           b.addPi(pn(design_), 1)};
+                                     })),
+                HasSubstr("pins without a direction"));
+  }
   EXPECT_THAT(error(registerModule(1,
                                    RegClass::mapped(icg_id_),
                                    [this](ModuleBuilder& b, ObjId) {

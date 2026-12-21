@@ -32,6 +32,38 @@ namespace {
 // than these nets spreads their demand out instead of concentrating it.
 constexpr int kCongestedWireWidth = 13000;
 
+// With 150 ratios the shares are 0.75, 1.5, 3, and 7.5 ratios, which round up
+// to the top 1, 2, 3, and 8, whatever order the ratios come in.
+TEST(TopCongestionTest, AveragesTheRoundedUpTopShares)
+{
+  std::vector<double> ratios(150);
+  std::iota(ratios.begin(), ratios.end(), 1.0);
+  std::ranges::rotate(ratios, ratios.begin() + 61);
+  const TopCongestion top = averageTopCongestion(ratios);
+  EXPECT_EQ(top.top_half_percent, 150.0);
+  EXPECT_EQ(top.top_one_percent, 149.5);
+  EXPECT_EQ(top.top_two_percent, 149.0);
+  EXPECT_EQ(top.top_five_percent, 146.5);
+}
+
+TEST(TopCongestionTest, OneRatioIsEveryShare)
+{
+  const TopCongestion top = averageTopCongestion({0.75});
+  EXPECT_EQ(top.top_half_percent, 0.75);
+  EXPECT_EQ(top.top_one_percent, 0.75);
+  EXPECT_EQ(top.top_two_percent, 0.75);
+  EXPECT_EQ(top.top_five_percent, 0.75);
+}
+
+TEST(TopCongestionTest, NoRatiosIsZero)
+{
+  const TopCongestion top = averageTopCongestion({});
+  EXPECT_EQ(top.top_half_percent, 0.0);
+  EXPECT_EQ(top.top_one_percent, 0.0);
+  EXPECT_EQ(top.top_two_percent, 0.0);
+  EXPECT_EQ(top.top_five_percent, 0.0);
+}
+
 TEST(TileGridTest, RepeatedInitializationReplacesTilePointers)
 {
   utl::Logger logger;
@@ -183,7 +215,7 @@ class RouteBaseTest : public tst::IntegratedFixture
 
   static float weightedCongestion(std::vector<float> samples)
   {
-    std::sort(samples.begin(), samples.end(), std::greater<float>());
+    std::ranges::sort(samples, std::greater<float>());
     const auto half_percent
         = static_cast<size_t>(std::ceil(0.005 * samples.size()));
     const auto one_percent

@@ -71,8 +71,6 @@ class FakeCandidate : public MoveCandidate
   sta::Instance* touched_inst_;
 };
 
-}  // namespace
-
 class NestedJournalTest : public tst::IntegratedFixture
 {
  protected:
@@ -127,6 +125,8 @@ class NestedJournalTest : public tst::IntegratedFixture
   sta::Instance* inst_a_{nullptr};
   sta::Instance* inst_b_{nullptr};
 };
+
+}  // namespace
 
 // === Outermost journal - should commit/revert all pending moves ============
 
@@ -353,6 +353,42 @@ TEST_F(NestedJournalTest, MoveTrackerNestedCommitFinalizesAtOuterCommit)
   }
   EXPECT_EQ(committed, 2);
   EXPECT_EQ(rejected, 0);
+}
+
+TEST_F(NestedJournalTest, RejectPendingCellMoveMatchesIsRevertibleCellMove)
+{
+  const sta::Pin* pin = firstPin();
+  ASSERT_NE(pin, nullptr);
+
+  const MoveType all_types[] = {
+      MoveType::kBuffer,
+      MoveType::kClone,
+      MoveType::kSizeUp,
+      MoveType::kSizeUpMatch,
+      MoveType::kSizeDownFanout,
+      MoveType::kSwapPins,
+      MoveType::kVtSwap,
+      MoveType::kUnbuffer,
+      MoveType::kSplitLoad,
+      MoveType::kReroute,
+      MoveType::kBufferToInverters,
+  };
+
+  for (const MoveType type : all_types) {
+    const bool expected_revertible
+        = type == MoveType::kSizeUp || type == MoveType::kVtSwap;
+    EXPECT_EQ(MoveCommitter::isRevertibleCellMove(type), expected_revertible);
+
+    committer_->beginJournal();
+    auto cand = makeCandidate(type, inst_a_);
+    const MoveResult result = committer_->commit(*cand);
+    ASSERT_TRUE(result.accepted);
+    EXPECT_EQ(committer_->rejectPendingCellMove(result, pin),
+              expected_revertible);
+    EXPECT_EQ(committer_->pendingMoves(type), expected_revertible ? 0 : 1);
+    committer_->restoreJournal();
+    EXPECT_EQ(committer_->pendingMoves(type), 0);
+  }
 }
 
 }  // namespace rsz

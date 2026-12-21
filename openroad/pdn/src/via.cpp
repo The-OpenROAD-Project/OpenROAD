@@ -881,6 +881,8 @@ ViaReport DbArrayVia::getViaReport() const
 
 /////////////
 
+DbSplitCutVia::~DbSplitCutVia() = default;
+
 DbSplitCutVia::DbSplitCutVia(DbBaseVia* via,
                              int rows,
                              int row_pitch,
@@ -976,6 +978,8 @@ ViaReport DbSplitCutVia::getViaReport() const
 }
 
 /////////////
+
+DbGenerateStackedVia::~DbGenerateStackedVia() = default;
 
 DbGenerateStackedVia::DbGenerateStackedVia(
     std::vector<std::unique_ptr<DbVia>> vias,

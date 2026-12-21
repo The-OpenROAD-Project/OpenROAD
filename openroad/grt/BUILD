@@ -19,7 +19,7 @@ cc_library(
         "src/fastroute/include/DataType.h",
     ],
     includes = ["src/fastroute/include"],
-    visibility = ["//visibility:private"],
+    visibility = ["//openroad/grt:__subpackages__"],
     deps = [
         "//openroad/stt",
         "//openroad/utl",
@@ -54,15 +54,6 @@ cc_library(
     includes = [
         "include",
     ],
-)
-
-cc_library(
-    name = "pin_geometry",
-    srcs = ["src/PinGeometry.cpp"],
-    hdrs = ["src/PinGeometry.h"],
-    includes = ["src"],
-    visibility = ["//visibility:private"],
-    deps = ["//openroad/odb/src/db"],
 )
 
 cc_library(
@@ -102,6 +93,7 @@ cc_library(
         "@boost.container_hash",
         "@boost.icl",
         "@boost.multi_array",
+        "@openmp",
     ],
 )
 
@@ -133,6 +125,9 @@ cc_library(
     hdrs = [
         "src/cugr/include/CUGR.h",
     ],
+    copts = [
+        "-fopenmp",
+    ],
     includes = [
         "include",
         "src",
@@ -142,14 +137,15 @@ cc_library(
     deps = [
         ":abstract-cugr",
         ":groute",
-        ":pin_geometry",
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/est:parasitics_service",
         "//openroad/odb/src/db",
+        "//openroad/odb/src/pinGeometry",
         "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/utl",
+        "@openmp",
     ],
 )
 
@@ -192,14 +188,15 @@ cc_library(
         ":cugr",
         ":fastroute",
         ":groute",
-        ":pin_geometry",
         ":route_pt",
         "//openroad/ant",
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/dpl",
+        "//openroad/drt:detailed_route_service",
         "//openroad/drt:pin_access_service",
         "//openroad/odb/src/db",
+        "//openroad/odb/src/pinGeometry",
         "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/utl",

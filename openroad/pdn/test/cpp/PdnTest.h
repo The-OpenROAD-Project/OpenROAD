@@ -14,6 +14,7 @@
 #include "grid_component.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "shape.h"
 #include "tst/fixture.h"
 #include "tst/physical_builder.h"

@@ -14,6 +14,7 @@
 #include "endpoint_slack.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
@@ -22,6 +23,7 @@
 #include "sta/Transition.hh"
 #include "sta/Units.hh"
 #include "timing_report.h"
+#include "tst/db_fixture.h"
 #include "tst/nangate45_fixture.h"
 
 namespace web {
@@ -335,16 +337,27 @@ class SlackHistogramGroupsTest : public SlackHistogramTest
     ASSERT_NE(and2, nullptr);
 
     tst::InstOptions ff1;
-    ff1.iterms
-        = {{"clk", "CK"}, {"ff1_q", "Q"}, {"ff1_qn", "QN"}, {"ff1_qn", "D"}};
+    ff1.iterms = {
+        {.net_name = "clk", .term_name = "CK"},
+        {.net_name = "ff1_q", .term_name = "Q"},
+        {.net_name = "ff1_qn", .term_name = "QN"},
+        {.net_name = "ff1_qn", .term_name = "D"},
+    };
     makeInst(block_, dff, "ff1", ff1);
 
     tst::InstOptions ff2;
-    ff2.iterms = {{"clk", "CK"}, {"d2", "D"}};
+    ff2.iterms = {
+        {.net_name = "clk", .term_name = "CK"},
+        {.net_name = "d2", .term_name = "D"},
+    };
     makeInst(block_, dff, "ff2", ff2);
 
     tst::InstOptions a1;
-    a1.iterms = {{"ff1_q", "A1"}, {"in", "A2"}, {"d2", "ZN"}};
+    a1.iterms = {
+        {.net_name = "ff1_q", .term_name = "A1"},
+        {.net_name = "in", .term_name = "A2"},
+        {.net_name = "d2", .term_name = "ZN"},
+    };
     makeInst(block_, and2, "a1", a1);
 
     linkBlock();
@@ -517,11 +530,19 @@ class SlackHistogramClockModeTest : public SlackHistogramTest
     ASSERT_NE(dff, nullptr);
 
     tst::InstOptions ff1;
-    ff1.iterms = {{"clk_a", "CK"}, {"out", "Q"}, {"qn1", "QN"}, {"qn1", "D"}};
+    ff1.iterms = {
+        {.net_name = "clk_a", .term_name = "CK"},
+        {.net_name = "out", .term_name = "Q"},
+        {.net_name = "qn1", .term_name = "QN"},
+        {.net_name = "qn1", .term_name = "D"},
+    };
     makeInst(block_, dff, "ff1", ff1);
 
     tst::InstOptions ff2;
-    ff2.iterms = {{"clk_b", "CK"}, {"out", "D"}};
+    ff2.iterms = {
+        {.net_name = "clk_b", .term_name = "CK"},
+        {.net_name = "out", .term_name = "D"},
+    };
     makeInst(block_, dff, "ff2", ff2);
 
     linkBlock();

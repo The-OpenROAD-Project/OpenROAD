@@ -65,6 +65,17 @@ cc_test(
 )
 
 cc_test(
+    name = "TestCutRows",
+    srcs = ["TestCutRows.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestDbSet",
     srcs = ["TestDbSet.cpp"],
     deps = [
@@ -199,6 +210,17 @@ cc_test(
 )
 
 cc_test(
+    name = "TestLefDefUnusedCallbacks",
+    srcs = ["TestLefDefUnusedCallbacks.cpp"],
+    deps = [
+        "//openroad/odb/src/def",
+        "//openroad/odb/src/lef",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestLefIn",
     srcs = ["TestLefIn.cpp"],
     data = ["//test:nangate45_data"],
@@ -321,6 +343,19 @@ cc_test(
     deps = [
         "//openroad/odb/src/db",
         "//openroad/tst:db_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestPinGeometry",
+    srcs = ["TestPinGeometry.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/pinGeometry",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

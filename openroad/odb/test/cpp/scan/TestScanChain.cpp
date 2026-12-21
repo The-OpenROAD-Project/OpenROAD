@@ -226,7 +226,7 @@ TEST_F(TestScanChain, ResetDestroysScanInsts)
 {
   SetUpTmpPath("ResetDestroysScanInsts");
 
-  auto build_chain = [this]() {
+  auto build_chain = [this] {
     dbScanChain* scan_chain = dbScanChain::create(dft_);
     dbScanPartition* partition = dbScanPartition::create(scan_chain);
     partition->setName(kPartition1);
@@ -254,8 +254,7 @@ TEST_F(TestScanChain, ResetDestroysScanInsts)
 
   // The block owns the scan insts. If reset() destroyed them, a new chain
   // reuses their table slots instead of allocating new ones.
-  const uint32_t max_first_id
-      = *std::max_element(first_ids.begin(), first_ids.end());
+  const uint32_t max_first_id = *std::ranges::max_element(first_ids);
   for (const uint32_t id : build_chain()) {
     EXPECT_LE(id, max_first_id);
   }

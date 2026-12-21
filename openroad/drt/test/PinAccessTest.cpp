@@ -5,12 +5,14 @@
 #include <memory>
 #include <ostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "AbstractGraphicsFactory.h"
 #include "db/obj/frAccess.h"
 #include "db/obj/frInst.h"
 #include "db/obj/frInstTerm.h"
+#include "dr/AbstractDRGraphics.h"
 #include "drt/TritonRoute.h"
 #include "frDesign.h"
 #include "gtest/gtest.h"
@@ -19,6 +21,8 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "openroad/dst/Distributed.h"
+#include "pa/AbstractPAGraphics.h"
+#include "ta/AbstractTAGraphics.h"
 #include "tst/db_fixture.h"
 #include "utl/ServiceRegistry.h"
 
@@ -131,12 +135,18 @@ class BumpPinAccessTest : public tst::DbFixture,
 
   std::vector<odb::dbAccessPoint*> bumpAccessPoints(const PinAccessCase& test)
   {
-    odb::dbBTerm* pin
-        = makeBTerm(block_,
-                    "a",
-                    {.bpins = {{.layer_name = "metal2",
-                                .rect = odb::Rect(9800, 39800, 10200, 40200),
-                                .status = odb::dbPlacementStatus::FIRM}}});
+    odb::dbBTerm* pin = makeBTerm(
+        block_,
+        "a",
+        {
+            .bpins = {
+                {
+                    .layer_name = "metal2",
+                    .rect = odb::Rect(9800, 39800, 10200, 40200),
+                    .status = odb::dbPlacementStatus::FIRM,
+                },
+            },
+        });
     odb::dbMaster* master = nullptr;
     odb::dbInst* bump_inst = nullptr;
     odb::dbBTerm* bump_bterm = nullptr;
@@ -144,12 +154,15 @@ class BumpPinAccessTest : public tst::DbFixture,
       bump_bterm = makeBumpBTerm(test.pin_layer, pin->getNet());
     } else {
       master = makeBumpMaster(test.pin_layer);
-      bump_inst = makeInst(block_,
-                           master,
-                           "bump",
-                           {.location = odb::Point(kBumpX, kBumpY),
-                            .status = odb::dbPlacementStatus::FIRM,
-                            .iterms = {{.net_name = "a", .term_name = "PAD"}}});
+      bump_inst
+          = makeInst(block_,
+                     master,
+                     "bump",
+                     {
+                         .location = odb::Point(kBumpX, kBumpY),
+                         .status = odb::dbPlacementStatus::FIRM,
+                         .iterms = {{.net_name = "a", .term_name = "PAD"}},
+                     });
     }
     block_->setMinRoutingLayer(2);
     block_->setMaxRoutingLayer(test.max_routing_layer);
@@ -175,7 +188,7 @@ class BumpPinAccessTest : public tst::DbFixture,
     for (odb::dbMPin* mpin : master->findMTerm("PAD")->getMPins()) {
       const auto pin_access = mpin->getPinAccess();
       const int idx = bump_inst->getPinAccessIdx();
-      if (idx < 0 || idx >= static_cast<int>(pin_access.size())) {
+      if (idx < 0 || std::cmp_greater_equal(idx, pin_access.size())) {
         continue;
       }
       aps.insert(aps.end(), pin_access[idx].begin(), pin_access[idx].end());
@@ -216,18 +229,56 @@ TEST_P(BumpPinAccessTest, AccessFollowsLayerRoutability)
 }
 
 const PinAccessCase kCases[] = {
-    {"TopLayer", "metal10", 10, false, "metal10", true, false, true},
-    {"AboveTopRoutingLayer", "metal10", 9, true, "metal9", true, false, false},
-    {"FarAboveTopRoutingLayer",
-     "metal10",
-     8,
-     true,
-     "metal8",
-     true,
-     false,
-     false},
-    {"MiddleLayer", "metal6", 10, false, "metal6", true, true, true},
-    {"BottomLayer", "metal2", 10, false, "metal2", true, true, false},
+    {
+        .name = "TopLayer",
+        .pin_layer = "metal10",
+        .max_routing_layer = 10,
+        .as_bterm = false,
+        .ap_layer = "metal10",
+        .planar = true,
+        .up = false,
+        .down = true,
+    },
+    {
+        .name = "AboveTopRoutingLayer",
+        .pin_layer = "metal10",
+        .max_routing_layer = 9,
+        .as_bterm = true,
+        .ap_layer = "metal9",
+        .planar = true,
+        .up = false,
+        .down = false,
+    },
+    {
+        .name = "FarAboveTopRoutingLayer",
+        .pin_layer = "metal10",
+        .max_routing_layer = 8,
+        .as_bterm = true,
+        .ap_layer = "metal8",
+        .planar = true,
+        .up = false,
+        .down = false,
+    },
+    {
+        .name = "MiddleLayer",
+        .pin_layer = "metal6",
+        .max_routing_layer = 10,
+        .as_bterm = false,
+        .ap_layer = "metal6",
+        .planar = true,
+        .up = true,
+        .down = true,
+    },
+    {
+        .name = "BottomLayer",
+        .pin_layer = "metal2",
+        .max_routing_layer = 10,
+        .as_bterm = false,
+        .ap_layer = "metal2",
+        .planar = true,
+        .up = true,
+        .down = false,
+    },
 };
 
 INSTANTIATE_TEST_SUITE_P(LayerRoutability,
@@ -316,29 +367,49 @@ class MasterSwapPinAccessTest : public tst::DbFixture
     odb::dbNet::create(block_, "out");
     makeBTerm(block_,
               "in",
-              {.bpins = {{.layer_name = "metal2",
+              {
+                  .bpins = {
+                      {
+                          .layer_name = "metal2",
                           .rect = odb::Rect(0, 4000, 200, 4200),
-                          .status = odb::dbPlacementStatus::FIRM}}});
+                          .status = odb::dbPlacementStatus::FIRM,
+                      },
+                  },
+              });
     makeBTerm(block_,
               "out",
-              {.bpins = {{.layer_name = "metal2",
+              {
+                  .bpins = {
+                      {
+                          .layer_name = "metal2",
                           .rect = odb::Rect(19800, 4000, 20000, 4200),
-                          .status = odb::dbPlacementStatus::FIRM}}});
+                          .status = odb::dbPlacementStatus::FIRM,
+                      },
+                  },
+              });
 
     u1_ = makeInst(block_,
                    inv_lvt_,
                    "u1",
-                   {.location = odb::Point(3800, 2800),
-                    .status = odb::dbPlacementStatus::PLACED,
-                    .iterms = {{.net_name = "in", .term_name = "A"},
-                               {.net_name = "mid", .term_name = "Y"}}});
+                   {
+                       .location = odb::Point(3800, 2800),
+                       .status = odb::dbPlacementStatus::PLACED,
+                       .iterms = {
+                           {.net_name = "in", .term_name = "A"},
+                           {.net_name = "mid", .term_name = "Y"},
+                       },
+                   });
     u2_ = makeInst(block_,
                    inv_lvt_,
                    "u2",
-                   {.location = odb::Point(5320, 2800),
-                    .status = odb::dbPlacementStatus::PLACED,
-                    .iterms = {{.net_name = "mid", .term_name = "A"},
-                               {.net_name = "out", .term_name = "Y"}}});
+                   {
+                       .location = odb::Point(5320, 2800),
+                       .status = odb::dbPlacementStatus::PLACED,
+                       .iterms = {
+                           {.net_name = "mid", .term_name = "A"},
+                           {.net_name = "out", .term_name = "Y"},
+                       },
+                   });
   }
 
   odb::dbMaster* makeInvMaster(const char* name,
@@ -504,10 +575,14 @@ TEST_F(MasterSwapPinAccessTest, WiderMasterSwapFallsBackToRowPattern)
   makeInst(block_,
            inv_lvt_,
            "u0",
-           {.location = odb::Point(2280, 2800),
-            .status = odb::dbPlacementStatus::PLACED,
-            .iterms = {{.net_name = "in", .term_name = "A"},
-                       {.net_name = "mid", .term_name = "Y"}}});
+           {
+               .location = odb::Point(2280, 2800),
+               .status = odb::dbPlacementStatus::PLACED,
+               .iterms = {
+                   {.net_name = "in", .term_name = "A"},
+                   {.net_name = "mid", .term_name = "Y"},
+               },
+           });
   auto router = makeRouter();
   AccessPointObserver observer;
   observer.addOwner(block_);
@@ -682,10 +757,14 @@ TEST_F(MasterSwapPinAccessTest,
   makeInst(block_,
            inv_hvt_,
            "u_hvt",
-           {.location = odb::Point(9120, 2800),
-            .status = odb::dbPlacementStatus::PLACED,
-            .iterms = {{.net_name = "in", .term_name = "A"},
-                       {.net_name = "out", .term_name = "Y"}}});
+           {
+               .location = odb::Point(9120, 2800),
+               .status = odb::dbPlacementStatus::PLACED,
+               .iterms = {
+                   {.net_name = "in", .term_name = "A"},
+                   {.net_name = "out", .term_name = "Y"},
+               },
+           });
   auto router = makeRouter();
   const frAccessPoint* orig_y = firstAccessPoint(router.get(), "u1", "Y");
   ASSERT_NE(orig_y, nullptr);
@@ -754,12 +833,14 @@ class PolygonPinSwapTest : public MasterSwapPinAccessTest,
     odb::dbMPin* y_pin = *master->findMTerm("Y")->getMPins().begin();
     odb::dbPolygon::create(y_pin,
                            tech_->findLayer("metal1"),
-                           {{800, 1200},
-                            {1100, 1200},
-                            {1100, notch},
-                            {1400, notch},
-                            {1400, 1600},
-                            {800, 1600}});
+                           {
+                               {800, 1200},
+                               {1100, 1200},
+                               {1100, notch},
+                               {1400, notch},
+                               {1400, 1600},
+                               {800, 1600},
+                           });
     return master;
   }
 };
@@ -829,15 +910,71 @@ TEST_F(MasterSwapPinAccessTest, DestroyAfterSwapClearsSavedState)
   makeInst(block_,
            inv_hvt_,
            "u1_new",
-           {.location = odb::Point(3800, 2800),
-            .status = odb::dbPlacementStatus::PLACED,
-            .iterms = {{.net_name = "in", .term_name = "A"},
-                       {.net_name = "mid", .term_name = "Y"}}});
+           {
+               .location = odb::Point(3800, 2800),
+               .status = odb::dbPlacementStatus::PLACED,
+               .iterms = {
+                   {.net_name = "in", .term_name = "A"},
+                   {.net_name = "mid", .term_name = "Y"},
+               },
+           });
   router->updateDirtyPinAccess();
 
   EXPECT_EQ(router->getDesign()->getTopBlock()->getInst("u1"), nullptr);
   EXPECT_NE(firstAccessPoint(router.get(), "u1_new", "A"), nullptr);
   EXPECT_GT(observer.count("u2"), 0);
+}
+
+// A is split into two weakly connected ports. Port A1 sits next to B, so vias
+// on both violate via1 spacing; a via on A2 instead lets both terms connect.
+TEST_F(MasterSwapPinAccessTest, MultiPortTermNeedsAccessOnOnePortOnly)
+{
+  odb::dbMaster* master = odb::dbMaster::create(lib_, "TWO_PORT");
+  master->setType(odb::dbMasterType::CORE);
+  master->setWidth(1520);
+  master->setHeight(2800);
+  odb::dbTechLayer* m1 = tech_->findLayer("metal1");
+  odb::dbMTerm* a_term = odb::dbMTerm::create(
+      master, "A", odb::dbIoType::INPUT, odb::dbSigType::SIGNAL);
+  odb::dbBox::create(odb::dbMPin::create(a_term), m1, 300, 1260, 440, 1400);
+  odb::dbBox::create(odb::dbMPin::create(a_term), m1, 1040, 800, 1180, 1800);
+  odb::dbMTerm* b_term = odb::dbMTerm::create(
+      master, "B", odb::dbIoType::INPUT, odb::dbSigType::SIGNAL);
+  odb::dbBox::create(odb::dbMPin::create(b_term), m1, 570, 1260, 710, 1400);
+  master->setFrozen();
+
+  odb::dbNet::create(block_, "a");
+  odb::dbNet::create(block_, "b");
+  makeInst(block_,
+           master,
+           "u3",
+           {
+               .location = odb::Point(9500, 2800),
+               .status = odb::dbPlacementStatus::PLACED,
+               .iterms = {
+                   {.net_name = "a", .term_name = "A"},
+                   {.net_name = "b", .term_name = "B"},
+               },
+           });
+
+  auto router = makeRouter();
+  frInst* inst = router->getDesign()->getTopBlock()->getInst("u3");
+  ASSERT_NE(inst, nullptr);
+  for (const auto& inst_term : inst->getInstTerms()) {
+    const auto& aps = inst_term->getAccessPoints();
+    if (inst_term->getTerm()->getName() == "A") {
+      ASSERT_EQ(aps.size(), 2);
+      // Only the far port A2 gets an access point.
+      const frAccessPoint* ap = aps[0] != nullptr ? aps[0] : aps[1];
+      EXPECT_TRUE(aps[0] == nullptr || aps[1] == nullptr);
+      ASSERT_NE(ap, nullptr);
+      EXPECT_GE(ap->getPoint().x(), 1040);
+      EXPECT_LE(ap->getPoint().x(), 1180);
+    } else if (inst_term->getTerm()->getName() == "B") {
+      ASSERT_EQ(aps.size(), 1);
+      EXPECT_NE(aps[0], nullptr);
+    }
+  }
 }
 
 }  // namespace

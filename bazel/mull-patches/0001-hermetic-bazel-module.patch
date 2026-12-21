@@ -1,0 +1,101 @@
+diff --git a/BUILD b/BUILD
+index 1132c64..f71c719 100644
+--- a/BUILD
++++ b/BUILD
+@@ -1,29 +1,21 @@
+-load("@mull_pypi//:requirements.bzl", "requirement")
+-load("@rules_python//python:defs.bzl", "py_binary")
+-load("@rules_python//python:pip.bzl", "compile_pip_requirements")
+-load("//:mull_build.bzl", "mull_build")
+-load("//:mull_package.bzl", "mull_package")
++load("@rules_cc//cc:defs.bzl", "cc_library")
+ 
+ package(default_visibility = ["//visibility:public"])
+ 
+ exports_files(["MODULE.bazel"])
+ 
+-compile_pip_requirements(
+-    name = "requirements",
+-    src = "requirements.txt",
+-    requirements_darwin = "requirements_lock_macos.txt",
+-    requirements_linux = "requirements_lock_linux.txt",
+-    requirements_txt = "requirements_empty.txt",
++filegroup(
++    name = "libmull_srcs",
++    srcs = glob(["lib/**/*.cpp"]),
+ )
+ 
+-py_binary(
+-    name = "cloudsmith_runner",
+-    srcs = ["cloudsmith_runner.py"],
+-    deps = [
+-        requirement("cloudsmith_cli"),
+-    ],
++filegroup(
++    name = "ir_frontend_srcs",
++    srcs = glob(["tools/mull-ir-frontend/*.cpp"]),
+ )
+ 
+-mull_build(name = "unused")
+-
+-mull_package(name = "unused_2")
++cc_library(
++    name = "mull_headers",
++    hdrs = glob(["include/**/*.h"]),
++    includes = ["include"],
++)
+diff --git a/infrastructure/BUILD b/infrastructure/BUILD
+index b1f92c3..a6282c3 100644
+--- a/infrastructure/BUILD
++++ b/infrastructure/BUILD
+@@ -1,50 +1 @@
+-load("@mull_pypi//:requirements.bzl", "requirement")
+-load("@rules_python//python:defs.bzl", "py_binary")
+-load(":homebrew_config.bzl", "homebrew_config")
+-load(":mull_devcontainers.bzl", "mull_devcontainers")
+-load(":mull_github_workflows.bzl", "mull_github_workflows")
+-
+ exports_files(["version.env"])
+-
+-py_binary(
+-    name = "devcontainer_json_gen",
+-    srcs = ["devcontainer_json_gen.py"],
+-    deps = [
+-        requirement("pystache"),
+-    ],
+-)
+-
+-py_binary(
+-    name = "devcontainer_docker_gen",
+-    srcs = ["devcontainer_docker_gen.py"],
+-    deps = [
+-        requirement("pystache"),
+-    ],
+-)
+-
+-py_binary(
+-    name = "gh_workflow_gen",
+-    srcs = ["gh_workflow_gen.py"],
+-    deps = [
+-        requirement("pystache"),
+-    ],
+-)
+-
+-mull_devcontainers(
+-    name = "generate_devcontainer_files",
+-)
+-
+-mull_github_workflows(
+-    name = "generate_github_workflows",
+-)
+-
+-homebrew_config(
+-    name = "homebrew_config",
+-)
+-
+-py_binary(
+-    name = "generate-homebrew-formulas",
+-    srcs = ["generate_homebrew_formulas.py"],
+-    data = [":homebrew_config"],
+-    main = "generate_homebrew_formulas.py",
+-)
