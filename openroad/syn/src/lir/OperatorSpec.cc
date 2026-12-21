@@ -11,9 +11,9 @@
 
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
-#include "syn/lir/Checksum.h"
 #include "syn/lir/ConstPool.h"
 #include "syn/lir/Op.h"
+#include "syn/utils/Checksum.h"
 
 namespace syn::lir {
 
@@ -59,11 +59,11 @@ absl::Status checkOpSpec(const OpSpec& spec)
       }
       return absl::OkStatus();
     case OpSpecKind::kDatapath:
-      if (spec.op != Op::kAdd && spec.op != Op::kLt && spec.op != Op::kEq) {
+      if (spec.op != Op::kAdd && spec.op != Op::kSlt && spec.op != Op::kEq) {
         return absl::InvalidArgumentError(
             absl::StrCat("operator spec: datapath op ",
                          opName(spec.op),
-                         " is not add, lt or eq"));
+                         " is not add, slt or eq"));
       }
       if (spec.terms.empty()) {
         return absl::InvalidArgumentError(
@@ -90,7 +90,6 @@ uint64_t checksum(const OpSpec& spec, const ConstPool& consts)
   uint64_t hash
       = checksumCombine(kChecksumSeed, static_cast<uint64_t>(spec.kind));
   hash = checksumCombine(hash, static_cast<uint64_t>(spec.op));
-  hash = checksumCombine(hash, spec.is_signed ? 1 : 0);
   hash = checksumCombine(hash, static_cast<uint32_t>(spec.result_width));
   hash = checksumCombine(hash, spec.operands.size());
   for (const OpOperand& operand : spec.operands) {

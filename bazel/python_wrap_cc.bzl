@@ -12,6 +12,7 @@ python_wrap_cc(name = "python_foo", srcs=["exception.i"],...)
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load(
     "//bazel:swig_common.bzl",
+    "get_local_includes",
     "get_transitive_includes",
     "get_transitive_options",
     "get_transitive_srcs",
@@ -65,12 +66,6 @@ def _python_wrap_cc_impl(ctx):
     py_outfile_name = ctx.attr.module + ".py"
     py_output_file = ctx.actions.declare_file(py_outfile_name)
 
-    include_root_directory = ""
-    if ctx.label.workspace_root:
-        include_root_directory = ctx.label.workspace_root + "/"
-    if ctx.label.package:
-        include_root_directory += ctx.label.package + "/"
-
     src_inputs = get_transitive_srcs(
         PythonSwigInfo,
         ctx.files.srcs + ctx.files.root_swig_src,
@@ -78,7 +73,7 @@ def _python_wrap_cc_impl(ctx):
     )
     includes_paths = get_transitive_includes(
         PythonSwigInfo,
-        ["{}{}".format(include_root_directory, include) for include in ctx.attr.swig_includes],
+        get_local_includes(ctx),
         ctx.attr.deps,
     )
     swig_options = get_transitive_options(PythonSwigInfo, ctx.attr.swig_options, ctx.attr.deps)
@@ -177,25 +172,24 @@ def python_wrap_library(
         srcs = [],
         deps = [],
         includes = [],
-        wrapper = ":swig-py",
         local_defines = ["BAZEL=1"]):
     """Compiles a tool's SWIG Python wrapper for linking into //:_openroad.so.
 
     Every module's wrapper goes into that one library, so all of them share
     one copy of the C++ state; python/modules/_openroad_loader.py loads each
-    module's init function from it.
+    module's init function from it. The wrapper compiled is the package's
+    python_wrap_cc target, which must be named "swig-py".
 
     Args:
       name: The library name.
       srcs: Headers the wrapper includes, beyond the tool's libraries.
       deps: The tool's own libraries; the common dependencies are added.
       includes: Include directories the wrapper needs, relative to the package.
-      wrapper: The python_wrap_cc target to compile.
       local_defines: Defines for compiling the wrapper.
     """
     cc_library(
         name = name,
-        srcs = srcs + [wrapper],
+        srcs = srcs + [":swig-py"],
         includes = includes,
         local_defines = local_defines + [PYTHON_STABLE_API_DEFINE],
         visibility = ["//:__pkg__"],

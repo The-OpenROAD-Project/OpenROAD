@@ -3,6 +3,7 @@
 
 #include "MoveCandidate.hh"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -10,8 +11,11 @@
 #include "OptimizerTypes.hh"
 #include "SequentialTimingEstimator.hh"
 #include "db_sta/dbNetwork.hh"
+#include "db_sta/dbSta.hh"
 #include "rsz/Resizer.hh"
+#include "sta/ClkNetwork.hh"
 #include "sta/Liberty.hh"
+#include "sta/Mode.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
 
@@ -50,7 +54,12 @@ bool MoveCandidate::replacementKeepsLimits(sta::Instance* inst,
 {
   // A swap earlier in the batch drops the parasitics of a shared input net;
   // a flip-flop swap estimates them again before it reads the driver's load.
+  // commitBatch() verifies deferred flip-flops after one batched parasitics
+  // update so each swap does not force a wire update mid-batch.
   const bool flip_flop = target_.sequential_timing_estimator != nullptr;
+  if (flip_flop && defer_limit_check_) {
+    return true;
+  }
   if (!resizer_.replacementPreservesMaxCap(
           inst, replacement, target_.mode(resizer_), flip_flop)) {
     return false;
@@ -173,12 +182,21 @@ MoveImpact MoveCandidate::cellSwapImpact(sta::Instance* inst) const
   appendUnique(impact.timing_effect_instances, inst);
 
   // A new cell changes its input capacitances and output timing, so every
-  // net on its pins is in the effect cone.
+  // net on its pins is in the effect cone except a register clock net that is
+  // ideal in every mode.
   sta::Network* network = resizer_.network();
+  const auto& modes = resizer_.sta()->modes();
   std::unique_ptr<sta::InstancePinIterator> pin_iter(
       network->pinIterator(inst));
   while (pin_iter->hasNext()) {
-    appendPinNets(pin_iter->next(), impact.timing_effect_nets);
+    const sta::Pin* pin = pin_iter->next();
+    if (network->isRegClkPin(pin) && !modes.empty()
+        && std::ranges::all_of(modes, [pin](const sta::Mode* mode) {
+             return mode->clkNetwork()->isIdealClock(pin);
+           })) {
+      continue;
+    }
+    appendPinNets(pin, impact.timing_effect_nets);
   }
 
   return impact;

@@ -28,8 +28,6 @@ namespace {
 
 constexpr uint32_t kAndOrChain5 = 0xEEEAEAEA;
 
-}  // namespace
-
 class AcdTest : public tst::Fixture
 {
  protected:
@@ -61,9 +59,9 @@ class AcdTest : public tst::Fixture
   acd::SynthesisProblem makeAndOrChainProblem()
   {
     acd::TruthTable f({0, 1, 2, 3, 4}, 1);
-    const int nminterms = 1 << 5;
-    for (int m = 0; m < nminterms; m++) {
-      f.setValue(0, m, (kAndOrChain5 >> m) & 1);
+    constexpr uint32_t kNumMinterms = 1u << 5;
+    for (uint32_t m = 0; m < kNumMinterms; m++) {
+      f.setValue(0, static_cast<int>(m), ((kAndOrChain5 >> m) & 1u) != 0);
     }
 
     acd::SynthesisProblem problem(f);
@@ -88,7 +86,10 @@ class AcdTest : public tst::Fixture
   acd::GateNetwork synthesizeFor(const acd::SynthesisProblem& problem)
   {
     acd::GateNetwork net;
-    long long explores = 0;
+    if (!match_cache_.has_value()) {
+      ADD_FAILURE() << "match_cache_ was not initialized";
+      return net;
+    }
     const bool ok = acd::synthesize(problem,
                                     *match_cache_,
                                     dparams_,
@@ -96,7 +97,7 @@ class AcdTest : public tst::Fixture
                                     net,
                                     std::numeric_limits<double>::infinity(),
                                     /*allow_lateral=*/true,
-                                    &explores,
+                                    /*explore_calls=*/nullptr,
                                     /*effort=*/1e11f);
     EXPECT_TRUE(ok) << "synthesize failed to find any network";
     return net;
@@ -112,8 +113,8 @@ class AcdTest : public tst::Fixture
   {
     const acd::TruthTable tt = acd::evaluateFunction(net);
     uint32_t bits = 0;
-    for (int m = 0; m < (1 << 5); m++) {
-      if (tt.value(0, m)) {
+    for (uint32_t m = 0; m < (1u << 5); m++) {
+      if (tt.value(0, static_cast<int>(m))) {
         bits |= uint32_t{1} << m;
       }
     }
@@ -139,14 +140,14 @@ TEST_F(AcdTest, StructureReassociatesWithTiming)
   for (int v = 0; v < 5; v++) {
     setArrival(c_late, v, kEarly);
   }
-  setArrival(c_late, /*gc=*/4, kLate);
+  setArrival(c_late, /*var=*/4, kLate);  // gc
 
   // Context where group a arrives late: wants a near the output, i.e. a*(b*c).
   acd::SynthesisProblem a_late = makeAndOrChainProblem();
   for (int v = 0; v < 5; v++) {
     setArrival(a_late, v, kEarly);
   }
-  setArrival(a_late, /*ga=*/0, kLate);
+  setArrival(a_late, /*var=*/0, kLate);  // ga
 
   const acd::GateNetwork net_c_late = synthesizeFor(c_late);
   const acd::GateNetwork net_a_late = synthesizeFor(a_late);
@@ -170,5 +171,7 @@ TEST_F(AcdTest, StructureReassociatesWithTiming)
       << "with group a late, the a*(b*c) structure (a near the output) should "
          "win";
 }
+
+}  // namespace
 
 }  // namespace syn

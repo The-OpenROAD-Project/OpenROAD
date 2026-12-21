@@ -38,8 +38,7 @@ class ConstPool;
 // initializers (ObjRecord stays trivial): value-initialize with ObjFlags{}.
 struct ObjFlags
 {
-  bool is_signed : 1;  // the operation is signed (only if hasSignedFlag(op))
-  bool dead : 1;       // removed; reclaimed by compact()
+  bool dead : 1;  // removed; reclaimed by compact()
   // A kConst of at most kMaxInlineConstWidth bits, stored in the record:
   // `bits` in `data`, `x_mask` in `fanin_begin`. Small kConsts are always
   // inline.
@@ -51,7 +50,8 @@ struct ObjFlags
   // objects keep it until Editor::compact().
   bool has_loc : 1;
   // Reserved for persistent flags. False.
-  bool reserved : 1;
+  bool reserved0 : 1;
+  bool reserved1 : 1;
   // Scratch marks; prefer a pass-local vector. Only a pass that holds the
   // Editor exclusively may use them, and it must clear them before
   // returning. Not thread-safe.
@@ -101,17 +101,8 @@ class ObjRange
     Iterator() = default;
     explicit Iterator(ObjIndex value) : value_(value) {}
     ObjId operator*() const { return ObjId(value_); }
-    Iterator& operator++()
-    {
-      ++value_;
-      return *this;
-    }
-    Iterator operator++(int)
-    {
-      Iterator old = *this;
-      ++value_;
-      return old;
-    }
+    Iterator& operator++();
+    Iterator operator++(int);
     friend bool operator==(Iterator a, Iterator b) = default;
 
    private:
@@ -141,21 +132,10 @@ class IdRemap
   IdRemap& operator=(const IdRemap&) = delete;
 
   // Every id maps to itself (nothing changed).
-  static IdRemap identity()
-  {
-    IdRemap remap;
-    remap.identity_ = true;
-    return remap;
-  }
+  static IdRemap identity();
 
   bool isIdentity() const { return identity_; }
-  ObjId operator()(ObjId old_id) const
-  {
-    if (identity_) {
-      return old_id;
-    }
-    return old_id.value() < map_.size() ? map_[old_id.value()] : ObjId();
-  }
+  ObjId operator()(ObjId old_id) const;
 
  private:
   std::vector<ObjId> map_;
@@ -205,7 +185,7 @@ class Module
   bool isValid(ObjId id) const { return id.value() < objs_.size(); }
   bool isDead(ObjId id) const { return record(id).flags.dead; }
 
-  // Op, width, flags and signedness.
+  // Op, width and flags.
   const ObjRecord& record(ObjId id) const;
   Op op(ObjId id) const { return record(id).op; }
   int width(ObjId id) const { return record(id).width; }
@@ -213,8 +193,6 @@ class Module
   // checks and copies. ObjIndex wide; only a state input's link to its
   // output (an ObjId) can exceed 32 bits.
   ObjIndex data(ObjId id) const { return record(id).data; }
-  bool isSigned(ObjId id) const { return record(id).flags.is_signed; }
-  Signedness signedness(ObjId id) const;
   bool isInlineConst(ObjId id) const { return record(id).flags.inline_const; }
 
   // Fanins.
@@ -275,10 +253,20 @@ class Module
   bool takesNetName(ObjId id) const;
   // Attributes of object `id` (ObjAttributes.h); none for most objects.
   ObjAttributes objAttributes(ObjId id) const;
+  // True if `id` (and its paired kRegOut, for Op::kRegIn) permits
+  // restructuring its non-frozen fanins and non-master data.
+  bool canRestructure(ObjId id) const;
+  // True if `id` (or its paired state input, for Op::kRegOut / Op::kLoopOut)
+  // carries pinsFrozen() (reads at least one frozen_locked driver).
+  bool pinsFrozen(ObjId id) const;
   // True if some object (dead ones included) has attributes.
   bool hasObjAttributes() const { return !obj_attrs_.empty(); }
   // Number of objects that have attributes, dead ones included.
   int64_t numObjAttributes() const { return std::ssize(obj_attrs_); }
+  // True if `id` can carry net protection (keep_value / frozen) directly:
+  // surviving structural drivers (kPi, kRegOut, kCell, and kFan of
+  // kCell / kInst / mapped kRegOut) and Op::kBuf anchors.
+  bool driverCarriesNetProtection(ObjId id) const;
   // Source location of object `id`; invalid for most objects.
   SourceLoc objSourceLoc(ObjId id) const;
   // True if some object, possibly a dead one, has a source location.
@@ -343,9 +331,8 @@ class Module
 
   Module(const Module&) = default;
 
-  // Appends a record and its fanins. Clears flags.is_signed if `op` cannot
-  // carry it. A state output takes no fanins and starts unlinked. Returns
-  // an invalid id if the module or its fanin arena is full.
+  // Appends a record and its fanins. A state output takes no fanins and starts
+  // unlinked. Returns an invalid id if the module or its fanin arena is full.
   ObjId appendObject(Op op,
                      int width,
                      std::span<const ObjId> fanins,
@@ -411,15 +398,38 @@ class Module
 
 // Inline definitions.
 
+inline ObjRange::Iterator& ObjRange::Iterator::operator++()
+{
+  ++value_;
+  return *this;
+}
+
+inline ObjRange::Iterator ObjRange::Iterator::operator++(int)
+{
+  Iterator old = *this;
+  ++value_;
+  return old;
+}
+
+inline IdRemap IdRemap::identity()
+{
+  IdRemap remap;
+  remap.identity_ = true;
+  return remap;
+}
+
+inline ObjId IdRemap::operator()(ObjId old_id) const
+{
+  if (identity_) {
+    return old_id;
+  }
+  return old_id.value() < map_.size() ? map_[old_id.value()] : ObjId();
+}
+
 inline const ObjRecord& Module::record(ObjId id) const
 {
   assert(isValid(id));
   return objs_[id.value()];
-}
-
-inline Signedness Module::signedness(ObjId id) const
-{
-  return isSigned(id) ? Signedness::kSigned : Signedness::kUnsigned;
 }
 
 inline int Module::faninCount(ObjId id) const
@@ -543,6 +553,38 @@ inline NameId Module::objName(ObjId id) const
 inline ObjAttributes Module::objAttributes(ObjId id) const
 {
   return record(id).flags.has_attr ? findObjAttributes(id) : ObjAttributes();
+}
+
+inline bool Module::canRestructure(ObjId id) const
+{
+  assert(isValid(id));
+  if (!hasObjAttributes()) {
+    return true;
+  }
+  if (!objAttributes(id).canRestructure()) {
+    return false;
+  }
+  if (op(id) == Op::kRegIn) {
+    const ObjId reg_out = stateOut(id);
+    return !isValid(reg_out) || objAttributes(reg_out).canRestructure();
+  }
+  return true;
+}
+
+inline bool Module::pinsFrozen(ObjId id) const
+{
+  assert(isValid(id));
+  if (!hasObjAttributes()) {
+    return false;
+  }
+  if (objAttributes(id).pinsFrozen()) {
+    return true;
+  }
+  if (isStateOut(op(id))) {
+    const ObjId state_in = stateIn(id);
+    return isValid(state_in) && objAttributes(state_in).pinsFrozen();
+  }
+  return false;
 }
 
 inline SourceLoc Module::objSourceLoc(ObjId id) const

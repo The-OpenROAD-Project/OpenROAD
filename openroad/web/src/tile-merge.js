@@ -404,7 +404,7 @@ export async function renderMergedTile({
 
     try {
         await Promise.all(list.map(async (item, i) => {
-            let payload = null;
+            let payload;
             try {
                 payload = await request(item);
             } catch (e) {
@@ -414,7 +414,7 @@ export async function renderMergedTile({
                 return;
             }
             stats.arrived++;
-            let image = null;
+            let image;
             try {
                 image = await decode(payload);
             } catch (e) {

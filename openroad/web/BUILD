@@ -421,6 +421,7 @@ exports_files(
         "esbuild.config.mjs",
         "package.json",
         "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
         "src/openroad_skin.svg",
     ],
     visibility = ["//openroad/web/test:__pkg__"],

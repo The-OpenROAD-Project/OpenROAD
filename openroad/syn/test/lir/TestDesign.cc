@@ -20,6 +20,7 @@
 #include "syn/lir/Ids.h"
 #include "syn/lir/Module.h"
 #include "syn/lir/ModuleBuilder.h"
+#include "syn/lir/ModuleEditObserver.h"
 #include "syn/lir/NameInterner.h"
 #include "syn/lir/ObjAttributes.h"
 #include "syn/lir/Op.h"
@@ -37,13 +38,16 @@ using ::syn::lir::checkWellFormed;
 using ::syn::lir::ConstId;
 using ::syn::lir::Design;
 using ::syn::lir::FanoutIndex;
+using ::syn::lir::IdRemap;
 using ::syn::lir::LibCellId;
 using ::syn::lir::ModId;
 using ::syn::lir::Module;
 using ::syn::lir::ModuleAttributes;
 using ::syn::lir::ModuleBuilder;
+using ::syn::lir::ModuleEditObserver;
 using ::syn::lir::NameId;
 using ::syn::lir::NameInterner;
+using ::syn::lir::NameKind;
 using ::syn::lir::ObjAttributes;
 using ::syn::lir::ObjId;
 using ::syn::lir::Op;
@@ -716,6 +720,17 @@ TEST(DesignTest, LoggerAccessorAndOpenRoadLogCall)
 
   Design with_logger(kCheckWellFormed, &logger);
   EXPECT_EQ(with_logger.logger(), &logger);
+}
+
+TEST(ModuleEditObserverTest, DefaultCallbacksAreNoOps)
+{
+  ModuleEditObserver observer;
+  observer.onRename(ObjId(0), NameKind::kNet, NameId(1), NameId(2));
+  observer.onAliasDropped(ObjId(0), NameId(1), NameId(2));
+  observer.onReplace(ObjId(0), ObjId(1));
+  observer.onRemove(ObjId(0));
+  observer.onUngroup(ObjId(0), NameId(1));
+  observer.onRemap(IdRemap::identity());
 }
 
 // Object, module, and design checksums do not depend on the unordered pool

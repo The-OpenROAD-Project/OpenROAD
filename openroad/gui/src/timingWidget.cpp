@@ -32,6 +32,7 @@
 #include "sta/SdcClass.hh"
 #include "staGui.h"
 #include "staGuiInterface.h"
+#include "web/core.h"
 
 namespace gui {
 
