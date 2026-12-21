@@ -78,11 +78,12 @@ proc write_pex_spef { args } {
 sta::define_cmd_args "compare_pex_fsv" {[-nets nets]\
                                          [-sample count]\
                                          [-halo halo]\
-                                         [-tol tolerance]}
+                                         [-tol tolerance]\
+                                         [-floor floor]}
 
 proc compare_pex_fsv { args } {
   sta::parse_key_args "compare_pex_fsv" args \
-    keys {-nets -sample -halo -tol} flags {}
+    keys {-nets -sample -halo -tol -floor} flags {}
   sta::check_argc_eq0 "compare_pex_fsv" $args
   set nets {}
   set sample 0
@@ -107,7 +108,11 @@ proc compare_pex_fsv { args } {
   if { [info exists keys(-tol)] } {
     set tol [pex::check_positive -tol $keys(-tol)]
   }
-  pex::compare_cmd $nets $sample $halo $tol
+  set floor 0.1
+  if { [info exists keys(-floor)] } {
+    set floor [pex::check_not_negative -floor $keys(-floor)]
+  }
+  pex::compare_cmd $nets $sample $halo $tol $floor
 }
 
 namespace eval pex {

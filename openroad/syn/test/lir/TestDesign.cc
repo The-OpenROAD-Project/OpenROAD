@@ -16,9 +16,11 @@
 #include "helpers/TestLiberty.h"
 #include "sta/LibertyClass.hh"
 #include "syn/lir/Design.h"
+#include "syn/lir/FanoutIndex.h"
 #include "syn/lir/Ids.h"
 #include "syn/lir/Module.h"
 #include "syn/lir/ModuleBuilder.h"
+#include "syn/lir/ModuleEditObserver.h"
 #include "syn/lir/NameInterner.h"
 #include "syn/lir/ObjAttributes.h"
 #include "syn/lir/Op.h"
@@ -35,13 +37,17 @@ namespace {
 using ::syn::lir::checkWellFormed;
 using ::syn::lir::ConstId;
 using ::syn::lir::Design;
+using ::syn::lir::FanoutIndex;
+using ::syn::lir::IdRemap;
 using ::syn::lir::LibCellId;
 using ::syn::lir::ModId;
 using ::syn::lir::Module;
 using ::syn::lir::ModuleAttributes;
 using ::syn::lir::ModuleBuilder;
+using ::syn::lir::ModuleEditObserver;
 using ::syn::lir::NameId;
 using ::syn::lir::NameInterner;
+using ::syn::lir::NameKind;
 using ::syn::lir::ObjAttributes;
 using ::syn::lir::ObjId;
 using ::syn::lir::Op;
@@ -132,6 +138,30 @@ TEST(DesignTest, ReplaceModuleKeepsIdAndAddress)
 
   ModuleBuilder renamed(design.names().intern("other"));
   EXPECT_FALSE(design.replaceModule(id, *std::move(renamed).finish()).ok());
+}
+
+// Replacing the contents changes the revision even when the incoming module
+// carries the same one (1 after finish()) or an older one (a snapshot), so
+// that an index of the old contents is no longer current.
+TEST(DesignTest, ReplaceModuleAdvancesTheRevision)
+{
+  Design design(kCheckWellFormed);
+  Design::ExclusiveWriteScope write(design);
+  const absl::StatusOr<ModId> id
+      = design.addModule(buildInverter(design, "inv"));
+  ASSERT_TRUE(id.ok());
+  const Module snapshot = design.module(*id).clone();
+  const int64_t revision = design.module(*id).revision();
+  const FanoutIndex index(design.module(*id));
+
+  Module fresh = buildInverter(design, "inv");
+  ASSERT_EQ(fresh.revision(), revision);
+  ASSERT_TRUE(design.replaceModule(*id, std::move(fresh)).ok());
+  EXPECT_EQ(design.module(*id).revision(), revision + 1);
+  EXPECT_FALSE(index.isCurrent());
+
+  ASSERT_TRUE(design.replaceModule(*id, snapshot.clone()).ok());
+  EXPECT_EQ(design.module(*id).revision(), revision + 2);
 }
 
 // A removed slot stays removed: an anonymous replacement would pass the name
@@ -690,6 +720,17 @@ TEST(DesignTest, LoggerAccessorAndOpenRoadLogCall)
 
   Design with_logger(kCheckWellFormed, &logger);
   EXPECT_EQ(with_logger.logger(), &logger);
+}
+
+TEST(ModuleEditObserverTest, DefaultCallbacksAreNoOps)
+{
+  ModuleEditObserver observer;
+  observer.onRename(ObjId(0), NameKind::kNet, NameId(1), NameId(2));
+  observer.onAliasDropped(ObjId(0), NameId(1), NameId(2));
+  observer.onReplace(ObjId(0), ObjId(1));
+  observer.onRemove(ObjId(0));
+  observer.onUngroup(ObjId(0), NameId(1));
+  observer.onRemap(IdRemap::identity());
 }
 
 // Object, module, and design checksums do not depend on the unordered pool

@@ -3,7 +3,8 @@ load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2025, The OpenROAD Authors
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -106,6 +107,9 @@ COMPULSORY_TESTS = [
     "pdn_boundary_mirrored_pins",
     "pdn_boundary_pg_pins",
     "pdn_boundary_place_pin",
+    "pdn_boundary_place_pin_cache",
+    "pdn_boundary_place_pin_invalidate",
+    "pdn_boundary_place_pin_new_block",
     "pdn_boundary_place_pin_rules",
     "pdn_boundary_stripes",
     "pdn_boundary_stripes_length",
@@ -130,6 +134,7 @@ COMPULSORY_TESTS = [
     "place_pin_error2",
     "place_pin_error3",
     "place_pin_polygon_blocked",
+    "place_pin_polygon_cache",
     "place_pin_polygon_l",
     "place_pin_polygon_overlap",
     "place_pin_polygon_t",
@@ -229,6 +234,19 @@ cc_test(
 )
 
 cc_test(
+    name = "TestPlacePin",
+    size = "small",
+    srcs = ["cpp/TestPlacePin.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/ppl",
+        "//openroad/tst:db_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestSlotGrid",
     size = "small",
     srcs = ["cpp/TestSlotGrid.cpp"],
@@ -250,7 +268,7 @@ man_tcl_check_test(
     module = "ppl",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "ppl_readme_msgs_check",
     data = [
         "//openroad/ppl:doc_files",

@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <ios>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -282,7 +283,8 @@ void OpenRoad::init(Tcl_Interp* tcl_interp,
   example_ = new exa::Example(db_, logger_);
   field_solver_ = new fsv::FieldSolver(db_, logger_);
   pex_ = new pex::Pex(db_, logger_);
-  web_server_ = new web::WebServer(db_, sta_, logger_, tcl_interp);
+  web_server_
+      = new web::WebServer(db_, sta_, logger_, tcl_interp, field_solver_);
   watermark_
       = new wmk::Watermark(db_, sta_, opendp_, estimate_parasitics_, logger_);
 
@@ -717,6 +719,9 @@ void OpenRoad::setThreadCount(int threads, bool print_info)
   sta_->setThreadCount(threads_);
   if (global_router_ != nullptr) {
     global_router_->setNumThreads(threads_);
+  }
+  if (opendp_ != nullptr) {
+    opendp_->setThreadCount(threads_);
   }
   if (partitionMgr_ != nullptr) {
     partitionMgr_->setThreadCount(threads_);
