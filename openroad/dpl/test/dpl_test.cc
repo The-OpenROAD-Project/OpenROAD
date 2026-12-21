@@ -1241,6 +1241,29 @@ TEST_F(CheckPlacementTest, LegalCellPosMovesAroundLShapedAbuttingMacros)
   EXPECT_FALSE(moved_box.overlaps(macro3_box));
 }
 
+TEST_F(CheckPlacementTest, LegalCellPosFromDieMarginMovesOffEdgeMacro)
+{
+  // Macro on the core's bottom edge; the cell starts in the die margin
+  // directly below it, so clamping it into the core lands it on the macro.
+  odb::dbInst* macro = makeCell("BLOCK1",
+                                "macro",
+                                {kCoreX + 10 * kSiteWidth, kCoreY},
+                                odb::dbPlacementStatus::FIRM);
+  ASSERT_NE(macro, nullptr);
+  const odb::Rect macro_box = macro->getBBox()->getBox();
+
+  odb::dbInst* buf = makeCell("BUF_X1",
+                              "buf",
+                              {macro_box.xMin() + 2 * kSiteWidth, 0},
+                              odb::dbPlacementStatus::PLACED);
+  ASSERT_NE(buf, nullptr);
+  ASSERT_LE(buf->getBBox()->getBox().yMax(), kCoreY);
+
+  dp_.legalCellPos(buf);
+
+  EXPECT_FALSE(buf->getBBox()->getBox().overlaps(macro_box));
+}
+
 namespace {
 
 // Higher routing layers isolate supply-via checks from legacy pin blockages.

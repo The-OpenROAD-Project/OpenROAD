@@ -1315,8 +1315,9 @@ void Opendp::initMacrosAndGrid()
 
 DbuPt Opendp::pointOffMacro(const Node& cell)
 {
-  // Get cell position
-  const DbuPt init = initialLocation(&cell, false);
+  // Clamp into the core first: a cell in the die margin covers no pixels,
+  // so the macro it would be clamped onto would go unseen.
+  const DbuPt init = legalPt(&cell, initialLocation(&cell, false));
   if (const Node* block = overlappingBlock(&cell, init)) {
     return nearestBlockEdge(&cell, init, block);
   }
