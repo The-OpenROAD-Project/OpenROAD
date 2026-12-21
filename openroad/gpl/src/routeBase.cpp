@@ -10,8 +10,8 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <optional>
-#include <ranges>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -1487,32 +1487,11 @@ void RouteBase::updateRudyAverage(bool verbose)
     final_average_rc_ = 0.0;
     return;
   }
-  std::ranges::sort(edge_cong_array, std::greater<double>());
-
-  double avg005RC = 0;
-  double avg010RC = 0;
-  double avg020RC = 0;
-  double avg050RC = 0;
-
-  for (int i = 0; i < arraySize; ++i) {
-    if (i < 0.005 * arraySize) {
-      avg005RC += edge_cong_array[i];
-    }
-    if (i < 0.01 * arraySize) {
-      avg010RC += edge_cong_array[i];
-    }
-    if (i < 0.02 * arraySize) {
-      avg020RC += edge_cong_array[i];
-    }
-    if (i < 0.05 * arraySize) {
-      avg050RC += edge_cong_array[i];
-    }
-  }
-
-  avg005RC /= ceil(0.005 * arraySize);
-  avg010RC /= ceil(0.010 * arraySize);
-  avg020RC /= ceil(0.020 * arraySize);
-  avg050RC /= ceil(0.050 * arraySize);
+  const TopCongestion top = averageTopCongestion(std::move(edge_cong_array));
+  const double avg005RC = top.top_half_percent;
+  const double avg010RC = top.top_one_percent;
+  const double avg020RC = top.top_two_percent;
+  const double avg050RC = top.top_five_percent;
   final_average_rc_
       = (rbVars_.rcK1 * avg005RC + rbVars_.rcK2 * avg010RC
          + rbVars_.rcK3 * avg020RC + rbVars_.rcK4 * avg050RC)
@@ -1550,6 +1529,25 @@ void RouteBase::updateRudyAverage(bool verbose)
                "Routability iteration weighted routing congestion: {:.4f}",
                final_average_rc_);
   }
+}
+
+TopCongestion averageTopCongestion(std::vector<double> ratios)
+{
+  TopCongestion top;
+  if (ratios.empty()) {
+    return top;
+  }
+  std::ranges::sort(ratios, std::greater<double>());
+  const double count = ratios.size();
+  const auto top_mean = [&ratios, count](const double share) {
+    const auto n = static_cast<std::ptrdiff_t>(std::ceil(share * count));
+    return std::accumulate(ratios.begin(), ratios.begin() + n, 0.0) / n;
+  };
+  top.top_half_percent = top_mean(0.005);
+  top.top_one_percent = top_mean(0.01);
+  top.top_two_percent = top_mean(0.02);
+  top.top_five_percent = top_mean(0.05);
+  return top;
 }
 
 // extract RC values
@@ -1626,77 +1624,29 @@ float RouteBase::getGrtRC()
   debugPrint(
       log_, GPL, "routability", 1, "OverflowTileCnt2: {}", overflowTileCnt2);
 
-  int horArraySize = horEdgeCongArray.size();
-  int verArraySize = verEdgeCongArray.size();
-
-  std::ranges::sort(std::ranges::reverse_view(horEdgeCongArray));
-  std::ranges::sort(std::ranges::reverse_view(verEdgeCongArray));
-
-  double horAvg005RC = 0;
-  double horAvg010RC = 0;
-  double horAvg020RC = 0;
-  double horAvg050RC = 0;
-  for (int i = 0; i < horArraySize; ++i) {
-    if (i < 0.005 * horArraySize) {
-      horAvg005RC += horEdgeCongArray[i];
-    }
-    if (i < 0.01 * horArraySize) {
-      horAvg010RC += horEdgeCongArray[i];
-    }
-    if (i < 0.02 * horArraySize) {
-      horAvg020RC += horEdgeCongArray[i];
-    }
-    if (i < 0.05 * horArraySize) {
-      horAvg050RC += horEdgeCongArray[i];
-    }
-  }
-
-  horAvg005RC /= ceil(0.005 * horArraySize);
-  horAvg010RC /= ceil(0.010 * horArraySize);
-  horAvg020RC /= ceil(0.020 * horArraySize);
-  horAvg050RC /= ceil(0.050 * horArraySize);
-
-  double verAvg005RC = 0;
-  double verAvg010RC = 0;
-  double verAvg020RC = 0;
-  double verAvg050RC = 0;
-  for (int i = 0; i < verArraySize; ++i) {
-    if (i < 0.005 * verArraySize) {
-      verAvg005RC += verEdgeCongArray[i];
-    }
-    if (i < 0.01 * verArraySize) {
-      verAvg010RC += verEdgeCongArray[i];
-    }
-    if (i < 0.02 * verArraySize) {
-      verAvg020RC += verEdgeCongArray[i];
-    }
-    if (i < 0.05 * verArraySize) {
-      verAvg050RC += verEdgeCongArray[i];
-    }
-  }
-  verAvg005RC /= ceil(0.005 * verArraySize);
-  verAvg010RC /= ceil(0.010 * verArraySize);
-  verAvg020RC /= ceil(0.020 * verArraySize);
-  verAvg050RC /= ceil(0.050 * verArraySize);
+  const TopCongestion hor = averageTopCongestion(std::move(horEdgeCongArray));
+  const TopCongestion ver = averageTopCongestion(std::move(verEdgeCongArray));
+  const double avg005RC = std::fmax(hor.top_half_percent, ver.top_half_percent);
+  const double avg010RC = std::fmax(hor.top_one_percent, ver.top_one_percent);
+  const double avg020RC = std::fmax(hor.top_two_percent, ver.top_two_percent);
+  const double avg050RC = std::fmax(hor.top_five_percent, ver.top_five_percent);
 
   auto debug = [this](const char* msg, auto value) {
     debugPrint(log_, GPL, "routability", 1, msg, value);
   };
 
-  debug("0.5%RC: {:.4f}", std::fmax(horAvg005RC, verAvg005RC));
-  debug("1.0%RC: {:.4f}", std::fmax(horAvg010RC, verAvg010RC));
-  debug("2.0%RC: {:.4f}", std::fmax(horAvg020RC, verAvg020RC));
-  debug("5.0%RC: {:.4f}", std::fmax(horAvg050RC, verAvg050RC));
+  debug("0.5%RC: {:.4f}", avg005RC);
+  debug("1.0%RC: {:.4f}", avg010RC);
+  debug("2.0%RC: {:.4f}", avg020RC);
+  debug("5.0%RC: {:.4f}", avg050RC);
 
   debug("0.5rcK: {:.2f}", rbVars_.rcK1);
   debug("1.0rcK: {:.2f}", rbVars_.rcK2);
   debug("2.0rcK: {:.2f}", rbVars_.rcK3);
   debug("5.0rcK: {:.2f}", rbVars_.rcK4);
 
-  float finalRC = (rbVars_.rcK1 * std::fmax(horAvg005RC, verAvg005RC)
-                   + rbVars_.rcK2 * std::fmax(horAvg010RC, verAvg010RC)
-                   + rbVars_.rcK3 * std::fmax(horAvg020RC, verAvg020RC)
-                   + rbVars_.rcK4 * std::fmax(horAvg050RC, verAvg050RC))
+  float finalRC = (rbVars_.rcK1 * avg005RC + rbVars_.rcK2 * avg010RC
+                   + rbVars_.rcK3 * avg020RC + rbVars_.rcK4 * avg050RC)
                   / (rbVars_.rcK1 + rbVars_.rcK2 + rbVars_.rcK3 + rbVars_.rcK4);
 
   final_average_rc_ = finalRC;
