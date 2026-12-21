@@ -59,6 +59,7 @@ COMPULSORY_TESTS = [
     "skip_nets",
     "twice",
     "useful_skew",
+    "useful_skew_clock_gate",
     "virtual_clock_latency",
 ]
 
@@ -69,6 +70,7 @@ PASSFAIL_TESTS = [
     "dont_touch_skipped_net",
     "dont_touch_timing_buffer",
     "hier_dummy_load",
+    "multi_scene_char",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -235,6 +237,11 @@ filegroup(
                 "sky130hs/sky130hs_std_cell.lef",
                 "sky130hs/sky130hs_tt.lib",
             ],
+            "multi_scene_char": [
+                "16sinks.def",
+                "Nangate45/Nangate45_fast.lib",
+                "Nangate45/Nangate45_slow.lib",
+            ],
             "no_clocks": [
                 "no_clock.def",
             ],
@@ -304,6 +311,7 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -322,6 +330,7 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -340,6 +349,7 @@ cc_test(
         "//openroad/odb/src/defin",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

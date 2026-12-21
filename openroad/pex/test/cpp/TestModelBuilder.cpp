@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <cstddef>
 #include <limits>
 #include <optional>
 #include <sstream>
@@ -13,7 +14,6 @@
 #include "ModelBuilder.h"
 #include "ModelJson.h"
 #include "Patterns.h"
-#include "fsv/Geometry.h"
 #include "fsv/Itf.h"
 #include "fsv/Scene.h"
 #include "fsv/Solver.h"
@@ -53,6 +53,7 @@ std::vector<std::string> names(const std::vector<Layer>& layers,
                                const fsv::Stack& stack = sky130())
 {
   std::vector<std::string> out;
+  out.reserve(layers.size());
   for (const Layer layer : layers) {
     out.push_back(layer.valid() ? stack.name(layer) : "");
   }

@@ -88,6 +88,7 @@ cc_test(
         "//openroad/dbSta",
         "//openroad/odb/src/db",
         "//openroad/tst",
+        "//openroad/tst:db_fixture",
         "//openroad/tst:nangate45_fixture",
         "//openroad/upf",
         "@googletest//:gtest",

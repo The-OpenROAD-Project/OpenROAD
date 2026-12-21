@@ -165,8 +165,19 @@ single_version_override(
 
 bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
 bazel_dep(name = "libdeflate", version = "1.26")
-bazel_dep(name = "openmp", version = "21.1.5.bcr.2")
+bazel_dep(name = "openmp", version = "21.1.5.bcr.4")
+bazel_dep(name = "kokkos", version = "5.2.2")
+bazel_dep(name = "kokkos_fft", version = "2.0.0")
 bazel_dep(name = "or-tools", version = "9.15")
+
+# scip reaches the build transitively (or-tools -> scip), which asks for
+# 9.2.3. scip@9.2.3's BUILD overlay calls the native cc_library rule, which
+# Bazel 9 removed, so loading the package fails. 9.2.3.bcr.1 keeps the same
+# 9.2.3 source but its overlay loads cc_library from @rules_cc. This is a
+# direct bazel_dep so the pin propagates to downstream consumers via MVS; the
+# single_version_override below adds a patch, and applies only in the root
+# module.
+bazel_dep(name = "scip", version = "9.2.3.bcr.1")
 
 # spdlog < 1.16.0.bcr.2's BUILD.bazel calls the native cc_test rule, which
 # Bazel 9 removed; loading the package fails. 1.16.0.bcr.2+ loads cc_test
@@ -435,8 +446,9 @@ npm_web = use_extension("@aspect_rules_js//npm:extensions.bzl", "npm")
 npm_web.npm_translate_lock(
     name = "npm_web",
     npmrc = "//openroad/web:.npmrc",
-    # Only the lock is read; //openroad/web/test:npm_lock_test keeps it in step
-    # with openroad/web/package.json.
+    # rules_js installs from the lock and reads workspace settings from
+    # pnpm-workspace.yaml; //openroad/web/test:npm_lock_test keeps the lock
+    # in step with openroad/web/package.json and openroad/web/pnpm-workspace.yaml.
     pnpm_lock = "//openroad/web:pnpm-lock.yaml",
 )
 
@@ -448,13 +460,15 @@ npm_web.npm_exclude_package_contents(
 )
 use_repo(npm_web, "npm_web")
 
-# Regenerate //openroad/web:pnpm-lock.yaml after editing //openroad/web:package.json:
+# Regenerate //openroad/web:pnpm-lock.yaml after editing //openroad/web:package.json
+# or //openroad/web:pnpm-workspace.yaml:
 #   bazelisk run -- @pnpm//:pnpm --dir $PWD/openroad/web install --lockfile-only
 pnpm = use_extension(
     "@aspect_rules_js//npm:extensions.bzl",
     "pnpm",
     dev_dependency = True,
 )
+pnpm.pnpm(pnpm_version_from = "//openroad/web:package.json")
 use_repo(pnpm, "pnpm")
 
 npm = use_extension(
@@ -529,30 +543,9 @@ filegroup(
 
 # --- GPU build (opt-in) ---
 #
-# Kokkos and KokkosFFT are not available from BCR at these versions and do not
-# publish Bazel targets, so checksum-pinned archives use small BUILD overlays.
-# Remove these rules if supported upstream/BCR Bazel targets become available.
-# Bazel fetches the archives lazily: @kokkos provides a host-only CPU backend
-# (OpenMP/Serial) for CPU targets that opt in and a CUDA backend under
-# --config=gpu; @kokkos_fft is reached only under --config=gpu. The CUDA
-# toolkit remains system-provided and is wrapped separately.
-http_archive(
-    name = "kokkos",
-    build_file = "//bazel/gpu/kokkos:BUILD.kokkos.bazel",
-    sha256 = "d6557aaef39302282a15f9c770433d1fcdf4e961dfd6d9ed726b9d0d0f546b9f",
-    strip_prefix = "kokkos-5.2.2",
-    urls = ["https://github.com/kokkos/kokkos/releases/download/5.2.2/kokkos-5.2.2.tar.gz"],
-)
-
-http_archive(
-    name = "kokkos_fft",
-    build_file = "//bazel/gpu/kokkos:BUILD.kokkos_fft.bazel",
-    sha256 = "f2c1f7b848e68aa214f2dea7820c22e729564167a4d4010170b01c81ad3a0714",
-    strip_prefix = "kokkos-fft-2.0.0",
-    # KokkosFFT 2.0.0 has no release tarball asset, so use GitHub's generated
-    # tag archive; sha256 makes any server-side byte change fail loudly.
-    urls = ["https://github.com/kokkos/kokkos-fft/archive/refs/tags/v2.0.0.tar.gz"],
-)
+# Kokkos and KokkosFFT are registry modules (bazel_dep above); --config=gpu
+# switches Kokkos to its CUDA backend through --@kokkos//:* flags in .bazelrc.
+# The CUDA toolkit remains system-provided and is wrapped here.
 
 cuda_local_repository = use_repo_rule("//bazel/gpu:system_gpu.bzl", "cuda_local_repository")
 

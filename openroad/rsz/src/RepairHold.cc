@@ -4,6 +4,7 @@
 #include "RepairHold.hh"
 
 #include <algorithm>
+#include <cstddef>
 #include <limits>
 #include <optional>
 #include <string>
@@ -414,6 +415,7 @@ bool RepairHold::repairHold(sta::VertexSeq& ends,
   findHoldViolations(ends, hold_margin, worst_slack, hold_failures);
   inserted_buffer_count_ = 0;
   resize_count_ = 0;
+  print_interval_ = printInterval(search_->endpoints().size());
   if (!hold_failures.empty()) {
     logger_->info(RSZ,
                   46,
@@ -484,6 +486,13 @@ bool RepairHold::repairHold(sta::VertexSeq& ends,
                   inserted_buffer_count_);
 
   return repaired;
+}
+
+int RepairHold::printInterval(const size_t endpoint_count)
+{
+  const int interval = static_cast<int>(
+      std::min<size_t>(endpoint_count / 1000, max_print_interval_ / 10) * 10);
+  return std::clamp(interval, min_print_interval_, max_print_interval_);
 }
 
 sta::Slack RepairHold::holdSlack(sta::Vertex* end) const
