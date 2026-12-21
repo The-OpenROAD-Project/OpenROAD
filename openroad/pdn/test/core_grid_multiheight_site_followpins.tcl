@@ -8,8 +8,11 @@
 # 2. A fully covered taller companion row (quad_site, 5.6um) listed first in
 #    DEF order, which must not inject duplicate or misplaced rails through
 #    u0/u1.
-# 3. A non-overlapping site with no cell master (plain_site, 1.4um), which must
-#    still receive row-edge rails.
+# 3. A non-overlapping site with no site-height cell master (plain_site, 1.4um),
+#    plus a 2x-height macro (DOUBLE_PLAIN_CELL, 2.8um) that still declares
+#    SITE plain_site.  The height check must ignore DOUBLE_PLAIN_CELL so
+#    ROW_PLAIN falls back to 1.4um row-edge rails rather than emitting a bogus
+#    rail a full row above ROW_PLAIN.
 # 4. Both primary followpins on the pin layer (metal1, exact on cell pins) and
 #    secondary followpins on a RIGHTWAYONGRIDONLY layer (metal3, snapped onto
 #    routing tracks over the cell pins).
