@@ -17,6 +17,7 @@
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "shapes.h"
 
 namespace par {
 class PartitionMgr;

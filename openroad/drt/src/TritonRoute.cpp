@@ -356,7 +356,7 @@ void TritonRoute::resetDb(const char* file_name)
     logger_->error(
         DRT, 9954, "odb file {} is invalid: {}", file_name, f.what());
   }
-  design_ = std::make_unique<frDesign>(logger_, router_cfg_.get());
+  clearDesign();
   initDesign();
   if (!db_->getChip()->getBlock()->getAccessPoints().empty()) {
     initGuide();
@@ -367,7 +367,23 @@ void TritonRoute::resetDb(const char* file_name)
 
 void TritonRoute::clearDesign()
 {
+  // pa_ holds pointers into design_, so it must not outlive it.
+  pa_.reset();
   design_ = std::make_unique<frDesign>(logger_, router_cfg_.get());
+}
+
+void TritonRoute::runPinAccess()
+{
+  try {
+    pa_->main();
+  } catch (...) {
+    // A failed run leaves pin access and design_ partly built (access points
+    // freed or not yet reverted). Incremental updates (e.g. global_route
+    // -end_incremental) and later detailed_route runs must not see it, so
+    // drop both and let the next command reload from the db.
+    clearDesign();
+    throw;
+  }
 }
 
 static void deserializeUpdate(frDesign* design,
@@ -1063,7 +1079,7 @@ int TritonRoute::main()
     if (pa_thread) {
       pa_thread->join();
     }
-    pa_->main();
+    runPinAccess();
     /// bookmark
     if (distributed_ || debug_->debugDR || debug_->debugDumpDR) {
       io::Writer writer(getDesign(), logger_);
@@ -1130,7 +1146,7 @@ void TritonRoute::pinAccess(const std::vector<odb::dbInst*>& target_insts)
     pa_->setDistributed(dist_ip_, dist_port_, shared_volume_, cloud_sz_);
     dist_pool_->join();
   }
-  pa_->main();
+  runPinAccess();
   io::Writer writer(getDesign(), logger_);
   writer.updateDb(db_, router_cfg_.get(), true);
 }

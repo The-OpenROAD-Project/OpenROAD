@@ -20,11 +20,13 @@
 #include <string>
 #include <typeinfo>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "boost/algorithm/string/predicate.hpp"
 #include "heatMapRenderer.h"
 #include "odb/db.h"
+#include "odb/dbObject.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
 #include "utl/Logger.h"
