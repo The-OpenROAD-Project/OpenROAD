@@ -62,14 +62,6 @@ build -c opt
 # not --config=opt, and so misses -O3 and ThinLTO.
 build --force_pic
 
-# Link binaries and tests statically against our own libraries. With dynamic
-# linking, cc_tests link against each cc_library's shared object, and lld's
-# --no-allow-shlib-undefined then rejects libraries whose undefined symbols are
-# resolved only by the final binary: @tcl_lang's Tcl (dlopen and friends,
-# which live in libdl on the glibc 2.28 target and are not declared) and
-# libraries that call back into ord:: without depending on it.
-build --dynamic_mode=off
-
 # Settings for --config=opt build: -O3 plus ThinLTO via the toolchain's thin_lto
 # feature. Bazel splits the LTO work into per-object actions that run in parallel
 # and are cached individually, instead of one monolithic link that is redone
@@ -77,10 +69,11 @@ build --dynamic_mode=off
 # Test binaries do not need cross-module inlining: with the two extra lines they
 # link shared non-LTO native objects (one backend per object, shared by every test)
 # instead of each getting its own LTO index and shard set. The feature only applies
-# to statically linked tests (--dynamic_mode=off, set above for every build).
+# to statically linked tests, hence --dynamic_mode=off.
 build:opt --copt=-O3
 build:opt --features=thin_lto
 build:opt --features=thin_lto_linkstatic_tests_use_shared_nonlto_backends
+build:opt --dynamic_mode=off
 
 # Needed for floating point stability in FFT (fft_test will check this).
 # See also https://kristerw.github.io/2021/11/09/fp-contract/
