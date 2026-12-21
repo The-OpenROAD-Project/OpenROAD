@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <numbers>
 #include <random>
 #include <string>
@@ -78,15 +79,20 @@ std::vector<double> randomValues(const std::size_t size, const unsigned seed)
   return values;
 }
 
-// The largest difference, relative to the largest expected magnitude.
+// The largest difference, relative to the largest expected magnitude; infinite
+// if any result is not finite.
 double relativeError(const std::vector<double>& expected,
                      const std::vector<double>& actual)
 {
   double scale = 1.0;
   double error = 0.0;
   for (std::size_t i = 0; i < expected.size(); i++) {
+    const double difference = std::abs(expected[i] - actual[i]);
+    if (!std::isfinite(difference)) {
+      return std::numeric_limits<double>::infinity();
+    }
     scale = std::max(scale, std::abs(expected[i]));
-    error = std::max(error, std::abs(expected[i] - actual[i]));
+    error = std::max(error, difference);
   }
   return error / scale;
 }
