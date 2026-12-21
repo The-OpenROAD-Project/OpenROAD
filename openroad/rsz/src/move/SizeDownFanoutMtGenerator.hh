@@ -11,7 +11,9 @@
 #include "MoveCandidate.hh"
 #include "MoveGenerator.hh"
 #include "OptimizerTypes.hh"
+#include "rsz/Resizer.hh"
 #include "sta/Liberty.hh"
+#include "sta/LibertyClass.hh"
 
 namespace rsz {
 

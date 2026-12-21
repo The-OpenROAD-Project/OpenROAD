@@ -35,6 +35,7 @@
 #include <set>
 #include <string>
 
+#include "lefiDefs.hpp"
 #include "lefiKRDefs.hpp"
 #include "lefiPropType.hpp"
 #include "lefrReader.hpp"

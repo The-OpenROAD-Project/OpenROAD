@@ -44,6 +44,7 @@
 #include "sta/Liberty.hh"
 #include "sta/LibertyClass.hh"
 #include "sta/MinMax.hh"
+#include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Parasitics.hh"
 #include "sta/ParasiticsClass.hh"
@@ -1378,6 +1379,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   friend class RecoverPower;
   friend class RepairDesign;
   friend class RepairDesignTestPeer;
+  friend class ResizerTestPeer;
   friend class RepairHold;
   friend class SwapArithModules;
   friend class ConcreteSwapArithModules;

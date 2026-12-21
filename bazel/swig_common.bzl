@@ -9,6 +9,31 @@ tcl_wrap_cc. The depset-building logic, however, is provider-agnostic and
 lives here.
 """
 
+def get_local_includes(ctx):
+    """Returns the target's swig_includes as paths from the execroot.
+
+    swig_includes are relative to the target's package. In an external
+    repository the repository root is added as well, so that a .i file
+    can %import another by its path from the repository root, as it can
+    when this is the main repository, whose root is the execroot. The
+    includes go into the provider, so dependents get them too.
+
+    Args:
+      ctx: the rule context of a tcl_wrap_cc or python_wrap_cc target.
+
+    Returns:
+      A list of include directories, relative to the execroot.
+    """
+    include_root_directory = ""
+    if ctx.label.workspace_root:
+        include_root_directory = ctx.label.workspace_root + "/"
+    if ctx.label.package:
+        include_root_directory += ctx.label.package + "/"
+    includes = [include_root_directory + include for include in ctx.attr.swig_includes]
+    if ctx.label.workspace_root:
+        includes.append(ctx.label.workspace_root)
+    return includes
+
 def get_transitive_srcs(provider, srcs, deps):
     return depset(
         srcs,
