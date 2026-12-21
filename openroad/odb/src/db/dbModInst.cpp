@@ -542,6 +542,109 @@ static bool isWithin(const dbModule* module, const dbModule* ancestor)
   return false;
 }
 
+// The first port of module in port_nets that reaches each mod net, through
+// the mod nets of its children too: ports wired to each other inside module
+// share it.  Each group of connected mod nets is walked once.
+static odb::PtrMap<dbModNet, dbModBTerm*> portGroups(
+    dbModule* module,
+    const std::map<std::string, dbNet*>& port_nets)
+{
+  odb::PtrMap<dbModNet, dbModBTerm*> group_ports;
+  for (dbModBTerm* port : module->getModBTerms()) {
+    dbModNet* mod_net = port->getModNet();
+    if (!port_nets.contains(port->getName()) || mod_net == nullptr
+        || group_ports.contains(mod_net)) {
+      continue;
+    }
+    for (dbModNet* connected : mod_net->getConnectedModNets(module)) {
+      group_ports[connected] = port;
+    }
+  }
+  return group_ports;
+}
+
+// The first port of port's group in group_ports, or null.
+static dbModBTerm* groupPort(const odb::PtrMap<dbModNet, dbModBTerm*>& groups,
+                             dbModBTerm* port)
+{
+  const auto group = groups.find(port->getModNet());
+  return group == groups.end() ? nullptr : group->second;
+}
+
+// Errors if module wires the ports of inst differently than old_module does,
+// as far as their nets outside (port_nets) show.  new_module_copy, not used
+// yet, is destroyed first, so the design is unchanged.
+static void checkPortWiring(dbModInst* inst,
+                            dbModule* old_module,
+                            dbModule* module,
+                            const std::map<std::string, dbNet*>& port_nets,
+                            dbModule* new_module_copy,
+                            utl::Logger* logger)
+{
+  // Known limitation: ports that module connects to each other, e.g.,
+  // through a feedthrough, must be on one net outside; their nets are not
+  // merged.
+  // TODO: merge the nets, as buffer removal does.
+  const odb::PtrMap<dbModNet, dbModBTerm*> groups
+      = portGroups(module, port_nets);
+  for (dbModBTerm* port : module->getModBTerms()) {
+    const auto port_net = port_nets.find(port->getName());
+    dbModBTerm* first = groupPort(groups, port);
+    if (port_net == port_nets.end() || first == nullptr || first == port) {
+      continue;
+    }
+    dbNet* first_net = port_nets.at(first->getName());
+    if (first_net != port_net->second) {
+      dbModule::destroy(new_module_copy);
+      logger->error(utl::ODB,
+                    580,
+                    "Instance {} cannot be replaced with module {} because "
+                    "that module connects its ports {} and {}, which are on "
+                    "different nets {} and {}.",
+                    inst->getHierarchicalName(),
+                    module->getName(),
+                    first->getName(),
+                    port->getName(),
+                    first_net->getName(),
+                    port_net->second->getName());
+    }
+  }
+
+  // Known limitation: ports that old_module connects to each other are on
+  // one net outside.  Unless they are all inputs, module must connect them
+  // too, or that net would be driven from more than one of them.  Each port
+  // is compared with the first port of its group in old_module.
+  // TODO: split the net instead.
+  const odb::PtrMap<dbModNet, dbModBTerm*> old_groups
+      = portGroups(old_module, port_nets);
+  for (dbModBTerm* old_port : old_module->getModBTerms()) {
+    dbModBTerm* old_first = groupPort(old_groups, old_port);
+    if (!port_nets.contains(old_port->getName()) || old_first == nullptr
+        || old_first == old_port) {
+      continue;
+    }
+    dbModBTerm* first = module->findModBTerm(old_first->getName());
+    dbModBTerm* port = module->findModBTerm(old_port->getName());
+    const bool joined = groupPort(groups, first) != nullptr
+                        && groupPort(groups, first) == groupPort(groups, port);
+    const bool inputs = first->getIoType() == dbIoType::INPUT
+                        && port->getIoType() == dbIoType::INPUT;
+    if (!joined && !inputs) {
+      dbModule::destroy(new_module_copy);
+      logger->error(utl::ODB,
+                    581,
+                    "Instance {} cannot be replaced with module {} because "
+                    "its module {} connects ports {} and {}, which that "
+                    "module keeps apart.",
+                    inst->getHierarchicalName(),
+                    module->getName(),
+                    old_module->getName(),
+                    first->getName(),
+                    port->getName());
+    }
+  }
+}
+
 // Swap one hierarchical module with another one.
 // Either module may have child module instances; they are copied along.
 // Newly instantiated modules are uniquified.
@@ -700,6 +803,13 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
     }
   }
 
+  checkPortWiring(this,
+                  old_module,
+                  module,
+                  modbterm_name_flat_net_map,
+                  new_module_copy,
+                  logger);
+
   // 5. Delete current mod inst
   dbModInst::destroy(this);
 
@@ -771,7 +881,6 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
   // - Through the mod nets of child modules, to every iterm a port reaches,
   //   also back up out of a child, e.g., through a feedthrough.
   debugRDPrint1("Connecting nets that span module boundary");
-  odb::PtrSet<dbITerm> connected_iterms;
   for (const auto& [bterm_name, flat_net] : modbterm_name_flat_net_map) {
     debugRDPrint1("  map_entry[modBTermName '{}'] = flat net '{}'",
                   bterm_name,
@@ -803,20 +912,6 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
     for (dbModNet* mod_net :
          new_mod_net->getConnectedModNets(new_module_copy)) {
       for (dbITerm* iterm : mod_net->getITerms()) {
-        // Known limitation: two ports connected to each other inside (a
-        // feedthrough) but on different nets outside.  The module is left
-        // half swapped.
-        // TODO: support it by merging the outside nets of such ports.
-        if (connected_iterms.contains(iterm) && iterm->getNet() != flat_net) {
-          logger->error(utl::ODB,
-                        580,
-                        "Module {} of instance {} connects port {} to "
-                        "another port on a different net, which is not "
-                        "supported. The design is left partially swapped.",
-                        module->getName(),
-                        new_mod_inst->getHierarchicalName(),
-                        bterm_name);
-        }
         new_iterms.emplace_back(iterm, mod_net);
       }
     }
@@ -838,7 +933,6 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
     }
     for (const auto& [new_iterm, mod_net] : new_iterms) {
       new_iterm->connect(flat_net, mod_net);
-      connected_iterms.insert(new_iterm);
       debugRDPrint1(
           "    connected iterm '{}' to flat net '{}' and hier net '{}'",
           new_iterm->getName(),

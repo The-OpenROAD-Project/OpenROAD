@@ -56,15 +56,33 @@ TEST_F(ReplaceHierModule, RefusesBackupWithoutChildren)
   EXPECT_EQ(block_->findModInst("outer"), outer);
 }
 
-// PairB connects its ports A and Y to each other through a feedthrough,
-// while they are on different nets outside pair.  Connecting q1/A to both
-// nets is refused.
+// PairB and PairC connect their ports A and Y to each other through a
+// feedthrough, while they are on different nets outside pair.  The swap is
+// refused before the design is changed, also when no cell is on A (PairC).
 TEST_F(ReplaceHierModule, RefusesPortsJoinedInsideOnDifferentNets)
 {
   load("replace_hier_feedthrough.v");
   dbModInst* pair = block_->findModInst("pair");
   EXPECT_THROW(pair->swapMaster(block_->findModule("PairB")),
                std::runtime_error);
+  dbModule* pair_c = block_->findModule("PairC");
+  ASSERT_NE(pair_c, nullptr);
+  EXPECT_THROW(pair->swapMaster(pair_c), std::runtime_error);
+  EXPECT_EQ(block_->findModInst("pair"), pair);
+  EXPECT_EQ(netOf("pair/p1/Z"), "py");
+}
+
+// pair2 (PairB) connects A to Y, so they are on one net outside; Pair would
+// drive Y from p1 on that same net.  The swap is refused before the design
+// is changed.
+TEST_F(ReplaceHierModule, RefusesSplittingPortsJoinedInside)
+{
+  load("replace_hier_feedthrough.v");
+  dbModInst* pair2 = block_->findModInst("pair2");
+  EXPECT_THROW(pair2->swapMaster(block_->findModule("Pair")),
+               std::runtime_error);
+  EXPECT_EQ(block_->findModInst("pair2"), pair2);
+  EXPECT_EQ(netOf("pair2/q1/A"), netOf("r1/Q"));
 }
 
 // An alternative linked into a child block, with a child of its own, is

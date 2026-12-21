@@ -876,6 +876,49 @@ void _dbModule::copyModulePorts(dbModule* old_module,
              mod_bt_map.size());
 }
 
+// Whether every pin of net is in old_modules, once per net (internal_nets).
+static bool isInternal(dbNet* net,
+                       const odb::PtrSet<dbModule>& old_modules,
+                       odb::PtrMap<dbNet, bool>& internal_nets)
+{
+  auto [it, inserted] = internal_nets.try_emplace(net, false);
+  if (inserted) {
+    bool internal = net->getBTerms().empty();
+    for (dbITerm* net_iterm : net->getITerms()) {
+      if (!internal) {
+        break;
+      }
+      internal = old_modules.contains(net_iterm->getInst()->getModule());
+    }
+    it->second = internal;
+  }
+  return it->second;
+}
+
+// Whether mod_net reaches a port of old_module that is connected outside it,
+// by way of child modules.  Every mod net of a connected group has the same
+// answer, so a group is walked once (port_mod_nets).
+static bool reachesConnectedPort(dbModNet* mod_net,
+                                 dbModule* old_module,
+                                 odb::PtrMap<dbModNet, bool>& port_mod_nets)
+{
+  if (mod_net == nullptr) {
+    return false;
+  }
+  if (auto it = port_mod_nets.find(mod_net); it != port_mod_nets.end()) {
+    return it->second;
+  }
+  const std::vector<dbModNet*> group = mod_net->getConnectedModNets(old_module);
+  const bool reaches = std::ranges::any_of(group, [&](dbModNet* connected) {
+    return connected->getParent() == old_module
+           && connected->getFirstParentModNet() != nullptr;
+  });
+  for (dbModNet* connected : group) {
+    port_mod_nets[connected] = reaches;
+  }
+  return reaches;
+}
+
 void _dbModule::copyModuleInsts(const ModuleMap& module_map,
                                 dbModInst* new_mod_inst,
                                 ITMap& it_map)
@@ -908,50 +951,13 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
   std::map<std::string, dbNet*> new_net_name_map;
 
   // Modules of the old hierarchy, to tell internal nets from nets that
-  // leave it.
+  // leave it, and the answers for nets already asked: each pin asks.
   odb::PtrSet<dbModule> old_modules;
   for (const auto& [old_mod, new_mod] : module_map) {
     old_modules.insert(old_mod);
   }
-  // Whether an old net is internal, once per net: each of its pins asks.
   odb::PtrMap<dbNet, bool> internal_nets;
-  auto isInternal = [&](dbNet* net) {
-    auto [it, inserted] = internal_nets.try_emplace(net, false);
-    if (inserted) {
-      bool internal = net->getBTerms().empty();
-      for (dbITerm* net_iterm : net->getITerms()) {
-        if (!internal) {
-          break;
-        }
-        internal = old_modules.contains(net_iterm->getInst()->getModule());
-      }
-      it->second = internal;
-    }
-    return it->second;
-  };
-
-  // Whether an old mod net reaches a port of old_module that is connected
-  // outside it, by way of child modules.  Every mod net of a connected group
-  // has the same answer, so a group is walked once: each of its pins asks.
   odb::PtrMap<dbModNet, bool> port_mod_nets;
-  auto reachesConnectedPort = [&](dbModNet* mod_net) {
-    if (mod_net == nullptr) {
-      return false;
-    }
-    if (auto it = port_mod_nets.find(mod_net); it != port_mod_nets.end()) {
-      return it->second;
-    }
-    const std::vector<dbModNet*> group
-        = mod_net->getConnectedModNets(old_module);
-    const bool reaches = std::ranges::any_of(group, [&](dbModNet* connected) {
-      return connected->getParent() == old_module
-             && connected->getFirstParentModNet() != nullptr;
-    });
-    for (dbModNet* connected : group) {
-      port_mod_nets[connected] = reaches;
-    }
-    return reaches;
-  };
 
   for (const auto& [old_mod, new_mod] : module_map) {
     // Decide the instance name prefix.
@@ -1038,8 +1044,10 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
         //                                        module boundary.
         const std::string old_net_name = old_net->getName();
         dbModNet* old_mod_net = old_iterm->getModNet();
-        const bool has_parent_modnet = reachesConnectedPort(old_mod_net);
-        if (!isInternal(old_net) && has_parent_modnet) {
+        const bool has_parent_modnet
+            = reachesConnectedPort(old_mod_net, old_module, port_mod_nets);
+        if (!isInternal(old_net, old_modules, internal_nets)
+            && has_parent_modnet) {
           // Skip external net crossing module boundary.
           // It will be connected later.
           debugPrint(logger,

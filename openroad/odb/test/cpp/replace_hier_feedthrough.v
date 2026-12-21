@@ -1,5 +1,6 @@
 // pair (Pair) drives Y and Z from A with two cells, so its Y and A are on
-// different nets outside.  PairB connects Y to A through the feedthrough ft.
+// different nets outside.  PairB connects Y to A through the feedthrough ft,
+// and PairC, instantiated nowhere, does only that.
 module top (clk);
  input clk;
 
@@ -32,6 +33,14 @@ module PairB (A, Y, Z);
  output Z;
  Feed ft (.A(A), .Y(Y));
  BUF_X1 q1 (.A(A), .Z(Z));
+endmodule
+
+(* implements_operator = "PairC" *)
+module PairC (A, Y, Z);
+ input A;
+ output Y;
+ output Z;
+ Feed ft (.A(A), .Y(Y));
 endmodule
 
 module Feed (A, Y);

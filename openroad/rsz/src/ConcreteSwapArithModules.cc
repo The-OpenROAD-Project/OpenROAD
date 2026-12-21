@@ -8,6 +8,7 @@
 #include <cstring>
 #include <set>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -274,7 +275,9 @@ bool ConcreteSwapArithModules::doSwapInstances(odb::PtrSet<dbModInst>& insts,
   }
   std::ranges::stable_sort(
       ordered, {}, [](const auto& entry) { return entry.second.size(); });
-  odb::PtrSet<dbModInst> replaced;
+  // By address, not odb::PtrSet: its comparator reads the instances, and
+  // replaced ones are deleted.
+  std::unordered_set<dbModInst*> replaced;
 
   for (const auto& [inst, ancestors] : ordered) {
     if (std::ranges::any_of(ancestors, [&](dbModInst* ancestor) {
