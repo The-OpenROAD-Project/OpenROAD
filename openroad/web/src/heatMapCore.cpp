@@ -5,6 +5,7 @@
 #include <any>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <fstream>
 #include <functional>
 #include <iomanip>

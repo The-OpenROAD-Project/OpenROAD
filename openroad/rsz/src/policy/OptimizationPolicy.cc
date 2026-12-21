@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -15,6 +16,7 @@
 #include "CloneGenerator.hh"
 #include "DelayEstimator.hh"
 #include "MoveCommitter.hh"
+#include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
 #include "Rebuffer.hh"
 #include "RepairSetupContext.hh"

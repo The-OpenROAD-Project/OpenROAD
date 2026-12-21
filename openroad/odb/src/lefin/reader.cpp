@@ -8,6 +8,7 @@
 
 #include "boost/algorithm/string/predicate.hpp"
 #include "lefiDebug.hpp"
+#include "lefiDefs.hpp"
 #include "lefiUtil.hpp"
 #include "lefrReader.hpp"
 #include "lefzlib.hpp"
