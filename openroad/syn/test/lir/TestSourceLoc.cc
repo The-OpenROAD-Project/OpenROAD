@@ -3,11 +3,12 @@
 
 // Source locations (SourceLoc, Module.h): the value type, module-level and
 // sparse per-object storage, and Editor and ModuleBuilder handling
-// (placeholders, replace, remove, sweep, compact, rebuilds). Propagation
-// across the passes is tested with each pass.
+// (placeholders, replace, remove, sweep, compact, rebuilds).
 
-#include <string>
+#include <cstdint>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -18,6 +19,7 @@
 #include "syn/lir/Ids.h"
 #include "syn/lir/Module.h"
 #include "syn/lir/ModuleBuilder.h"
+#include "syn/lir/NameInterner.h"
 #include "syn/lir/Op.h"
 #include "syn/lir/RegClassPool.h"
 #include "syn/lir/RegPinTypes.h"
@@ -35,6 +37,7 @@ using ::syn::lir::ModId;
 using ::syn::lir::Module;
 using ::syn::lir::ModuleBuilder;
 using ::syn::lir::NameId;
+using ::syn::lir::NameInterner;
 using ::syn::lir::ObjId;
 using ::syn::lir::Op;
 using ::syn::lir::RegClass;
@@ -47,9 +50,9 @@ using ::syn::lir::SourceLoc;
 class SourceLocTest : public ::testing::Test
 {
  protected:
-  NameId name(const std::string& s) { return design_.names().intern(s); }
+  NameId name(std::string_view s) { return design_.names().intern(s); }
 
-  SourceLoc loc(const std::string& file, int line)
+  SourceLoc loc(std::string_view file, int line)
   {
     return SourceLoc(name(file), line);
   }
@@ -58,18 +61,6 @@ class SourceLocTest : public ::testing::Test
   {
     const absl::Status s = checkWellFormed(design_, design_.module(id));
     EXPECT_TRUE(s.ok()) << s;
-  }
-
-  ObjId find(ModId id, const std::string& n)
-  {
-    const Module& m = design_.module(id);
-    const NameId wanted = design_.names().find(n);
-    for (const ObjId obj : m.objects()) {
-      if (!m.isDead(obj) && wanted.isValid() && m.objName(obj) == wanted) {
-        return obj;
-      }
-    }
-    return ObjId();
   }
 
   static RegClassId flop(ModuleBuilder& b)
@@ -83,14 +74,14 @@ class SourceLocTest : public ::testing::Test
   Design::ExclusiveWriteScope write_{design_};
 };
 
-TEST_F(SourceLocTest, ValueTypeCanonicalizesInvalidFile)
+TEST_F(SourceLocTest, ValueTypeCanonicalizesInvalidFileAndChecksums)
 {
   const SourceLoc empty;
   EXPECT_FALSE(empty.isValid());
   EXPECT_EQ(empty.file(), NameId());
   EXPECT_EQ(empty.line(), 0);
 
-  // An invalid file id forces line = 0 so every invalid SourceLoc is equal.
+  // Invalid file id forces line = 0 so every invalid SourceLoc is equal.
   const SourceLoc bad_file(NameId(), 99);
   EXPECT_FALSE(bad_file.isValid());
   EXPECT_EQ(bad_file.line(), 0);
@@ -101,6 +92,29 @@ TEST_F(SourceLocTest, ValueTypeCanonicalizesInvalidFile)
   EXPECT_EQ(design_.names().name(valid.file()), "rtl/fox_alu.sv");
   EXPECT_EQ(valid.line(), 42);
   EXPECT_NE(valid, empty);
+
+  // Checksum is canonical across NameInterners and distinguishes line 0 from
+  // invalid.
+  NameInterner names_a;
+  NameInterner names_b;
+  names_a.setMode(lir::TableMode::kExclusiveWrite);
+  names_b.setMode(lir::TableMode::kExclusiveWrite);
+  names_b.intern("extra_file.sv");
+
+  const NameId f1_a = names_a.intern("rtl/alu.sv");
+  const NameId f1_b = names_b.intern("rtl/alu.sv");
+  const NameId f2_a = names_a.intern("rtl/other.sv");
+  ASSERT_NE(f1_a, f1_b);
+
+  EXPECT_EQ(SourceLoc().checksum(names_a), uint64_t{0});
+  const SourceLoc line0_a(f1_a, 0);
+  const SourceLoc line0_b(f1_b, 0);
+  EXPECT_NE(line0_a.checksum(names_a), uint64_t{0});
+  EXPECT_EQ(line0_a.checksum(names_a), line0_b.checksum(names_b));
+  EXPECT_EQ(SourceLoc(f1_a, 42).checksum(names_a),
+            SourceLoc(f1_b, 42).checksum(names_b));
+  EXPECT_NE(line0_a.checksum(names_a), SourceLoc(f1_a, 1).checksum(names_a));
+  EXPECT_NE(line0_a.checksum(names_a), SourceLoc(f2_a, 0).checksum(names_a));
 }
 
 TEST_F(SourceLocTest, BuilderSetsModuleObjectAndPlaceholderLocations)
@@ -111,17 +125,15 @@ TEST_F(SourceLocTest, BuilderSetsModuleObjectAndPlaceholderLocations)
 
   ModuleBuilder b(name("alu"));
   b.setModuleSourceLoc(mod_loc);
-  const RegClassId cls = flop(b);
   const ObjId clk = b.addPi(name("clk"), 1);
   const ObjId a = b.addPi(name("a"), 8);
-  const ObjId q = b.addRegisterOut(8, cls);
+  const ObjId q = b.addRegisterOut(8, flop(b));
   b.setObjSourceLoc(q, reg_loc);
 
   const ObjId ph = b.addPlaceholder(8);
   b.setObjSourceLoc(ph, ph_loc);
   const ObjId inv = b.add(Op::kNot, 8, {a});
   b.drivePlaceholder(ph, inv);
-
   b.addRegisterIn(q, {ph, clk});
   b.addPo(name("o"), q);
 
@@ -150,23 +162,19 @@ TEST_F(SourceLocTest, EditorSetsReplacesRemovesSweepsAndCompacts)
   ModuleBuilder b(name("m"));
   const ObjId a = b.addPi(name("a"), 4);
   const ObjId x = b.add(Op::kNot, 4, {a});
-  const ObjId y = b.add(Op::kNot, 4, {x});
-  const ObjId dead = b.add(Op::kNot, 4, {a});  // unused, has location
+  const ObjId dead = b.add(Op::kNot, 4, {a});
   b.setObjSourceLoc(x, loc1);
   b.setObjSourceLoc(dead, loc2);
-  b.addPo(name("o"), y);
+  b.addPo(name("o"), b.add(Op::kNot, 4, {x}));
   const ModId id = addModuleOrFail(design_, std::move(b));
   ASSERT_TRUE(id.isValid());
   Module& m = design_.module(id);
 
   Editor e(m);
-  // Replacing x with a new buffer transfers x's SourceLoc to the buffer.
-  const ObjId buf = e.add(Op::kBuf, 4, {a});
-  e.replace(x, buf);
-  EXPECT_EQ(m.objSourceLoc(buf), loc1);
+  const ObjId repl = e.add(Op::kAnd, 4, {a, a});
+  e.replace(x, repl);
+  EXPECT_EQ(m.objSourceLoc(repl), loc1);
 
-  // Sweeping removes `dead`. Dead objects (`dead`, and `x` after the replace)
-  // keep their locations until compact(), so a removal stays reversible.
   EXPECT_EQ(e.sweep(), 1);
   EXPECT_TRUE(m.isDead(dead));
   EXPECT_EQ(m.objSourceLoc(dead), loc2);
@@ -177,10 +185,10 @@ TEST_F(SourceLocTest, EditorSetsReplacesRemovesSweepsAndCompacts)
   const IdRemap remap = e.compact();
   ASSERT_TRUE(e.commit(design_).ok());
 
-  const ObjId moved_buf = remap(buf);
-  ASSERT_TRUE(moved_buf.isValid());
+  const ObjId moved_repl = remap(repl);
+  ASSERT_TRUE(moved_repl.isValid());
   EXPECT_EQ(m.sourceLoc(), loc3);
-  EXPECT_EQ(m.objSourceLoc(moved_buf), loc1);
+  EXPECT_EQ(m.objSourceLoc(moved_repl), loc1);
   EXPECT_EQ(m.numObjSourceLocs(), 1);
   expectWellFormed(id);
 }
@@ -193,24 +201,22 @@ TEST_F(SourceLocTest, RebuildAndCopyModulePreserveLocations)
 
   ModuleBuilder b(name("m"));
   b.setModuleSourceLoc(mod_loc);
-  const RegClassId cls = flop(b);
   const ObjId clk = b.addPi(name("clk"), 1);
   const ObjId a = b.addPi(name("a"), 4);
   b.setObjSourceLoc(a, pi_loc);
-  const ObjId q = b.addRegisterOut(4, cls);
+  const ObjId q = b.addRegisterOut(4, flop(b));
   b.setObjSourceLoc(q, reg_loc);
   b.addRegisterIn(q, {a, clk});
   b.addPo(name("o"), q);
   const ModId id = addModuleOrFail(design_, std::move(b));
   ASSERT_TRUE(id.isValid());
 
-  // Rebuild via ModuleBuilder(const Module&).
   const Module& src = design_.module(id);
   ModuleBuilder rebuild(src);
   const ObjId nq = rebuild.copy(q, {});
   rebuild.copy(src.stateIn(q), {rebuild.input(1), rebuild.input(0)});
   rebuild.copy(src.outputs()[0], {nq});
-  absl::StatusOr<IdRemap> remap = std::move(rebuild).install(design_, id);
+  const absl::StatusOr<IdRemap> remap = std::move(rebuild).install(design_, id);
   ASSERT_TRUE(remap.ok()) << remap.status();
 
   const Module& m = design_.module(id);
@@ -218,13 +224,79 @@ TEST_F(SourceLocTest, RebuildAndCopyModulePreserveLocations)
   EXPECT_EQ(m.objSourceLoc(m.inputs()[1]), pi_loc);
   EXPECT_EQ(m.objSourceLoc((*remap)(q)), reg_loc);
 
-  // Design::copyModule also preserves locations.
-  absl::StatusOr<ModId> copy_id = design_.copyModule(id, name("m_copy"));
+  const absl::StatusOr<ModId> copy_id = design_.copyModule(id, name("m_copy"));
   ASSERT_TRUE(copy_id.ok()) << copy_id.status();
   const Module& copy_m = design_.module(*copy_id);
   EXPECT_EQ(copy_m.sourceLoc(), mod_loc);
   EXPECT_EQ(copy_m.objSourceLoc((*remap)(q)), reg_loc);
   expectWellFormed(*copy_id);
+}
+
+TEST_F(SourceLocTest, ManyLocationsRebuildAndCompact)
+{
+  ModuleBuilder b(name("dense_locs"));
+  const ObjId a = b.addPi(name("a"), 1);
+  std::vector<ObjId> gates;
+  ObjId prev = a;
+  for (int i = 0; i < 64; ++i) {
+    prev = b.add(Op::kNot, 1, {prev});
+    b.setObjSourceLoc(prev, loc("rtl/dense.sv", i + 1));
+    gates.push_back(prev);
+  }
+  b.addPo(name("y"), prev);
+  const ModId id = addModuleOrFail(design_, std::move(b));
+  ASSERT_TRUE(id.isValid());
+  Module& m = design_.module(id);
+  ASSERT_EQ(m.numObjSourceLocs(), 64);
+
+  {
+    ModuleBuilder rebuild(m);
+    ObjId cur = rebuild.input(0);
+    std::vector<ObjId> rebuilt_gates;
+    for (const ObjId g : gates) {
+      cur = rebuild.copy(g, {cur});
+      rebuilt_gates.push_back(cur);
+    }
+    rebuild.copy(m.outputs()[0], {cur});
+    const absl::StatusOr<IdRemap> remap
+        = std::move(rebuild).install(design_, id);
+    ASSERT_TRUE(remap.ok()) << remap.status();
+    gates = std::move(rebuilt_gates);
+  }
+  for (int i = 0; i < 64; ++i) {
+    EXPECT_EQ(m.objSourceLoc(gates[i]), loc("rtl/dense.sv", i + 1));
+  }
+
+  // Clearing 63 locations and identity compact() leaves only the last entry.
+  {
+    Editor ed(m);
+    for (int i = 0; i < 63; ++i) {
+      ed.setObjSourceLoc(gates[i], SourceLoc());
+    }
+    EXPECT_TRUE(ed.compact().isIdentity());
+    ASSERT_TRUE(ed.commit(design_).ok());
+  }
+  EXPECT_EQ(m.numObjSourceLocs(), 1);
+  EXPECT_EQ(m.objSourceLoc(gates.back()), loc("rtl/dense.sv", 64));
+
+  // Non-identity compact() drops dead locations and remaps live ones cleanly.
+  ObjId remapped_last;
+  {
+    Editor ed(m);
+    ed.setObjSourceLoc(gates[0], loc("rtl/dead.sv", 99));
+    ed.setFanin(gates[1], 0, m.inputs()[0]);
+    EXPECT_EQ(ed.sweep(), 1);
+    const IdRemap remap = ed.compact();
+    EXPECT_FALSE(remap.isIdentity());
+    remapped_last = remap(gates.back());
+    ASSERT_TRUE(ed.commit(design_).ok());
+  }
+  ASSERT_TRUE(remapped_last.isValid());
+  EXPECT_NE(remapped_last, gates.back());
+  EXPECT_EQ(m.numObjSourceLocs(), 1);
+  EXPECT_EQ(m.objSourceLoc(remapped_last), loc("rtl/dense.sv", 64));
+  EXPECT_FALSE(m.objSourceLoc(gates.back()).isValid());
+  expectWellFormed(id);
 }
 
 }  // namespace

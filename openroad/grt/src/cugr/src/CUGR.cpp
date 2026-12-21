@@ -75,8 +75,22 @@ constexpr double kReliefTolerance = 1e-9;
 // Longest route a relief move may leave, relative to the net's route before
 // the relief.
 constexpr double kMaxReliefStretch = 1.25;
+// Coarse tile span (2x2 gcells per tile) for the relief spatial index.
+constexpr int kReliefTileSize = 2;
+// Minimum extra appended entries before rebuilding the relief spatial index.
+constexpr int kReliefRebuildSlack = 65536;
 
 namespace {
+
+// Advances a signed generation stamp, clearing the array on int overflow.
+int nextStamp(std::vector<int>& stamps, int& gen)
+{
+  if (gen == std::numeric_limits<int>::max()) {
+    std::ranges::fill(stamps, 0);
+    gen = 0;
+  }
+  return ++gen;
+}
 
 // Drive resistance (ohm) set on a top-level input port by set_driving_cell
 // or set_drive: the largest over transitions and min/max. Zero when unset.
@@ -333,6 +347,30 @@ void rerootAt(const std::shared_ptr<GRTreeNode>& tree,
 
 }  // namespace
 
+struct CUGR::ReliefIndex
+{
+  bool built = false;
+  int tiles_x = 0;
+  int tiles_y = 0;
+  // Entry counts used to trigger periodic full rebuilds after appends.
+  int initial_entries = 0;
+  int indexed_entries = 0;
+  // Per coarse-tile list of net indices whose tree touches that tile.
+  std::vector<std::vector<int>> tile_nets;
+  // Nets whose tree changed since the last refreshReliefIndex().
+  std::vector<int> dirty_nets;
+  std::vector<char> dirty_flag;
+  // Generation-stamped scratch arrays avoiding per-query full clears.
+  std::vector<int> edge_stamp;
+  int edge_stamp_gen = 0;
+  std::vector<int> tile_seen;
+  int tile_seen_gen = 0;
+  std::vector<int> net_seen;
+  int net_seen_gen = 0;
+  // Reusable DFS stack for indexing routing trees into coarse tiles.
+  std::vector<const GRTreeNode*> node_stack;
+};
+
 CUGR::CUGR(odb::dbDatabase* db,
            utl::Logger* log,
            utl::ServiceRegistry* service_registry,
@@ -357,9 +395,11 @@ void CUGR::clear()
   nets_to_route_.clear();
   incremental_candidates_.clear();
   overflow_baseline_.clear();
+  relief_index_.reset();
   incremental_routing_ = false;
   full_slack_update_done_ = false;
   parasitics_dirty_nets_.clear();
+  maze_scratch_.reset();
 }
 
 void CUGR::init(const int min_routing_layer,
@@ -405,14 +445,14 @@ void CUGR::init(const int min_routing_layer,
   }
 }
 
-void CUGR::updateCriticalNets(const std::vector<int>& net_indices)
+void CUGR::updateCriticalNets()
 {
-  updateNetSlacks(net_indices);
-  updateCriticality();
-  // Incremental routing keeps the plain slack-then-size order.
-  if (!incremental_routing_) {
-    demoteNonCriticalNets();
+  if (incremental_routing_) {
+    return;
   }
+  updateNetSlacks();
+  updateCriticality();
+  demoteNonCriticalNets();
 }
 
 void CUGR::refreshNetSlacks(const std::vector<int>& net_indices)
@@ -445,13 +485,8 @@ void CUGR::updateAllNetSlacks()
   }
 }
 
-void CUGR::updateNetSlacks(const std::vector<int>& net_indices)
+void CUGR::updateNetSlacks()
 {
-  if (incremental_routing_) {
-    // Only refresh the rerouted nets; skip the global parasitics re-estimate.
-    refreshNetSlacks(net_indices);
-    return;
-  }
   if (auto* estimator = service_registry_->find<est::ParasiticsService>()) {
     // Nothing else reads or writes parasitics or delays during route(), so
     // the estimates may run in parallel.
@@ -615,6 +650,13 @@ void CUGR::updateCriticality()
       net->setPinCaps(std::move(caps));
     }
   }
+  debugPrint(logger_,
+             GRT,
+             "cugr_crit",
+             1,
+             "updated criticality (incremental={}, worst_slack={:.6g}).",
+             incremental_routing_,
+             worst_slack);
 }
 
 void CUGR::initLayerRC()
@@ -719,25 +761,31 @@ void CUGR::updateCongestedNets(std::vector<int>& net_indices,
                                const double threshold)
 {
   net_indices.clear();
-  auto add_if_congested = [&](int index) {
-    const auto& net = gr_nets_[index];
-    if (net == nullptr || !net->getRoutingTree()) {
-      return;
-    }
-    if (grid_graph_->reliefScore(*net, threshold) > 0.0) {
-      net_indices.push_back(index);
-    }
-  };
   // Incremental scopes to the dirty nets; a global scan would pull in the rest.
-  if (incremental_routing_) {
-    for (const int index : incremental_candidates_) {
-      add_if_congested(index);
-    }
-  } else {
-    for (const auto& net : gr_nets_) {
-      if (net != nullptr) {
-        add_if_congested(net->getIndex());
+  const size_t count
+      = incremental_routing_ ? incremental_candidates_.size() : gr_nets_.size();
+  auto net_index = [&](const size_t i) {
+    return incremental_routing_ ? incremental_candidates_[i]
+                                : static_cast<int>(i);
+  };
+  constexpr size_t kMinParallelNets = 512;
+  std::vector<uint8_t> congested(count, 0);
+#pragma omp parallel num_threads( \
+        num_threads_) if (num_threads_ > 1 && count >= kMinParallelNets)
+  {
+    std::vector<const GRTreeNode*> stack;
+#pragma omp for schedule(guided, 64)
+    for (size_t i = 0; i < count; i++) {
+      const GRNet* net = gr_nets_[net_index(i)].get();
+      if (net != nullptr && net->getRoutingTree()
+          && grid_graph_->hasRelief(*net, threshold, stack)) {
+        congested[i] = 1;
       }
+    }
+  }
+  for (size_t i = 0; i < count; i++) {
+    if (congested[i]) {
+      net_indices.push_back(net_index(i));
     }
   }
   debugPrint(
@@ -778,6 +826,7 @@ void CUGR::patternRoute(std::vector<int>& net_indices)
     }
     grid_graph_->addTreeUsage(gr_nets_[net_index]->getRoutingTree(),
                               gr_nets_[net_index]->getNdrCosts());
+    markReliefIndexDirty(net_index);
   }
   debugNetTopology(CugrStage::patternRoute, 0);
 }
@@ -792,7 +841,7 @@ void CUGR::patternRouteCritical(std::vector<int>& net_indices)
   }
 
   // Time the first routes; their criticalities set the delay cost.
-  updateCriticalNets(net_indices);
+  updateCriticalNets();
 
   std::vector<int> critical_nets;
   for (const int net_index : net_indices) {
@@ -817,6 +866,7 @@ void CUGR::patternRouteCritical(std::vector<int>& net_indices)
     pattern_route.constructRoutingDAG();
     pattern_route.run();
     grid_graph_->addTreeUsage(net->getRoutingTree(), net->getNdrCosts());
+    markReliefIndexDirty(net_index);
   }
   collectReroutedNets(critical_nets);
   debugNetTopology(CugrStage::patternRouteCritical, 0);
@@ -832,7 +882,7 @@ void CUGR::patternRouteWithDetours(std::vector<int>& net_indices)
   }
 
   if (hasTiming()) {
-    updateCriticalNets(net_indices);
+    updateCriticalNets();
   }
 
   // (2d) direction -> x -> y -> has overflow?
@@ -856,6 +906,7 @@ void CUGR::patternRouteWithDetours(std::vector<int>& net_indices)
     pattern_route.constructDetours(congestion_view);
     pattern_route.run();
     grid_graph_->addTreeUsage(net->getRoutingTree(), net->getNdrCosts());
+    markReliefIndexDirty(net_index);
   }
   collectReroutedNets(net_indices);
   debugNetTopology(CugrStage::patternRouteWithDetours, 0);
@@ -870,14 +921,11 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     return 0.0;
   }
 
-  // The relief's passes skip the slack refresh, which would re-time each one.
-  if (hasTiming() && options.refresh_critical) {
-    updateCriticalNets(net_indices);
+  if (hasTiming()) {
+    updateCriticalNets();
   }
 
   // Reroute one net at a time against all others, committing each in turn.
-  GridGraphView<CostT> wire_cost_view;
-  grid_graph_->extractWireCostView(wire_cost_view);
   // Debug verify_view: compare the updated view with a full extraction.
   const bool verify_view = logger_->debugCheck(GRT, "verify_view", 1);
   GridGraphView<CostT> full_view;
@@ -895,8 +943,9 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
   accepted.reserve(net_indices.size());
   // Hoisted to reuse storage across NDR nets.
   GridGraphView<CostT> ndr_wire_cost_view;
-  // Edges of the tree being measured, reused across nets.
-  std::vector<std::array<int, 3>> touched_edges;
+  if (!maze_scratch_) {
+    maze_scratch_ = std::make_unique<MazeRouteScratch>();
+  }
   for (const int net_index : net_indices) {
     if (gr_nets_[net_index] == nullptr) {
       continue;
@@ -908,11 +957,9 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     // A rollback restores the route and the access points the maze re-selects.
     GRNet::SavedRoute old_route = net->saveRoute();
     // Overflow change of the transaction, measured on the touched edges.
-    grid_graph_->collectTreeEdges(*net, touched_edges);
-    double delta = -grid_graph_->sumOverflow(touched_edges);
-    grid_graph_->removeTreeUsage(*net);
-    delta += grid_graph_->sumOverflow(touched_edges);
-    grid_graph_->updateWireCostView(wire_cost_view, *net);
+    double delta = grid_graph_->removeTreeUsageWithDelta(*net);
+    const GridGraphView<CostT>& wire_cost_view
+        = grid_graph_->defaultWireCostView();
     // Checked where the maze reads the view, after every refresh so far.
     if (verify_view) {
       grid_graph_->extractWireCostView(full_view);
@@ -937,7 +984,7 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     }
     const GridGraphView<CostT>& view_for_net
         = net->hasNdr() ? ndr_wire_cost_view : wire_cost_view;
-    MazeRoute maze_route(net, grid_graph_.get(), logger_);
+    MazeRoute maze_route(net, grid_graph_.get(), logger_, maze_scratch_.get());
     maze_route.constructSparsifiedGraph(view_for_net, grid);
     maze_route.run();
     std::shared_ptr<SteinerTreeNode> tree = maze_route.getSteinerTree();
@@ -954,10 +1001,7 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     pattern_route.constructRoutingDAG();
     pattern_route.run();
 
-    grid_graph_->collectTreeEdges(*net, touched_edges);
-    delta -= grid_graph_->sumOverflow(touched_edges);
-    grid_graph_->addTreeUsage(*net);
-    delta += grid_graph_->sumOverflow(touched_edges);
+    delta += grid_graph_->addTreeUsageWithDelta(*net);
     // Relief neighbors move only if overflow drops and the route stays within
     // their length limit; others may move sideways.
     const double max_length = options.relief_max_length.empty()
@@ -971,15 +1015,14 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     }
     if (!keep) {
       grid_graph_->removeTreeUsage(*net);
-      grid_graph_->updateWireCostView(wire_cost_view, *net);
       net->restoreRoute(std::move(old_route));
       grid_graph_->addTreeUsage(*net);
       rejected++;
     } else {
       overflow_change += delta;
       accepted.push_back(net_index);
+      markReliefIndexDirty(net_index);
     }
-    grid_graph_->updateWireCostView(wire_cost_view, *net);
     grid.step();
   }
   debugPrint(logger_,
@@ -1517,7 +1560,7 @@ std::vector<int> CUGR::relieveIncrementalOverflow()
   RerouteOptions options{
       .relief_max_length = std::vector<double>(
           gr_nets_.size(), std::numeric_limits<double>::infinity()),
-      .refresh_critical = false};
+  };
   // Each added net's tree before the relief; a rolled-back reroute keeps it.
   std::vector<std::pair<int, std::shared_ptr<GRTreeNode>>> added_trees;
   std::vector<int> net_indices;
@@ -1609,11 +1652,119 @@ double CUGR::sumAddedOverflow(const std::vector<EdgeId>& edges) const
   return sum;
 }
 
-std::vector<int> CUGR::findNetsOnCongestedEdges(
+void CUGR::markReliefIndexDirty(const int net_index)
+{
+  if (!relief_index_ || !relief_index_->built) {
+    return;
+  }
+  if (!std::cmp_less(net_index, relief_index_->dirty_flag.size())) {
+    relief_index_->dirty_flag.resize(net_index + 1, 0);
+  }
+  if (!relief_index_->dirty_flag[net_index]) {
+    relief_index_->dirty_flag[net_index] = 1;
+    relief_index_->dirty_nets.push_back(net_index);
+  }
+}
+
+void CUGR::indexNetIntoReliefTiles(const int net_index)
+{
+  const GRNet* net = gr_nets_[net_index].get();
+  if (net == nullptr || net->getNumPins() < 2 || !net->getRoutingTree()) {
+    return;
+  }
+  ReliefIndex& idx = *relief_index_;
+  const int x_size = grid_graph_->getXSize();
+  const int y_size = grid_graph_->getYSize();
+  const int tiles_y = idx.tiles_y;
+  const int seen_gen = nextStamp(idx.tile_seen, idx.tile_seen_gen);
+  auto& stack = idx.node_stack;
+  stack.clear();
+  stack.push_back(net->getRoutingTree().get());
+  while (!stack.empty()) {
+    const GRTreeNode* node = stack.back();
+    stack.pop_back();
+    for (const auto& child : node->getChildren()) {
+      stack.push_back(child.get());
+      // Extend one gcell below min_x and min_y because via and wrong-way
+      // flanking edges can land at (x - 1, y) or (x, y - 1).
+      const int min_x = std::max(0, std::min(node->x(), child->x()) - 1);
+      const int max_x = std::min(x_size - 1, std::max(node->x(), child->x()));
+      const int min_y = std::max(0, std::min(node->y(), child->y()) - 1);
+      const int max_y = std::min(y_size - 1, std::max(node->y(), child->y()));
+      const int tx0 = min_x / kReliefTileSize;
+      const int tx1 = max_x / kReliefTileSize;
+      const int ty0 = min_y / kReliefTileSize;
+      const int ty1 = max_y / kReliefTileSize;
+      for (int tx = tx0; tx <= tx1; ++tx) {
+        const int row_base = tx * tiles_y;
+        for (int ty = ty0; ty <= ty1; ++ty) {
+          const int tid = row_base + ty;
+          if (idx.tile_seen[tid] == seen_gen) {
+            continue;
+          }
+          idx.tile_seen[tid] = seen_gen;
+          auto& bucket = idx.tile_nets[tid];
+          if (bucket.empty() || bucket.back() != net_index) {
+            bucket.push_back(net_index);
+            idx.indexed_entries++;
+          }
+        }
+      }
+    }
+  }
+}
+
+void CUGR::refreshReliefIndex()
+{
+  if (!relief_index_) {
+    relief_index_ = std::make_unique<ReliefIndex>();
+  }
+  ReliefIndex& idx = *relief_index_;
+  const bool need_rebuild
+      = !idx.built
+        || idx.indexed_entries > 2 * idx.initial_entries + kReliefRebuildSlack;
+  if (need_rebuild) {
+    const int x_size = grid_graph_->getXSize();
+    const int y_size = grid_graph_->getYSize();
+    idx.tiles_x = (x_size + kReliefTileSize - 1) / kReliefTileSize;
+    idx.tiles_y = (y_size + kReliefTileSize - 1) / kReliefTileSize;
+    const size_t num_tiles
+        = static_cast<size_t>(idx.tiles_x) * static_cast<size_t>(idx.tiles_y);
+    idx.tile_nets.assign(num_tiles, {});
+    idx.tile_seen.assign(num_tiles, 0);
+    idx.tile_seen_gen = 0;
+    idx.indexed_entries = 0;
+    const size_t num_edges = static_cast<size_t>(grid_graph_->getNumLayers())
+                             * static_cast<size_t>(x_size)
+                             * static_cast<size_t>(y_size);
+    if (idx.edge_stamp.size() != num_edges) {
+      idx.edge_stamp.assign(num_edges, 0);
+      idx.edge_stamp_gen = 0;
+    }
+    const int net_count = static_cast<int>(gr_nets_.size());
+    for (int i = 0; i < net_count; ++i) {
+      indexNetIntoReliefTiles(i);
+    }
+    idx.initial_entries = idx.indexed_entries;
+    idx.dirty_nets.clear();
+    idx.dirty_flag.assign(gr_nets_.size(), 0);
+    idx.built = true;
+    return;
+  }
+
+  for (const int net_index : idx.dirty_nets) {
+    idx.dirty_flag[net_index] = 0;
+    if (std::cmp_less(net_index, gr_nets_.size())) {
+      indexNetIntoReliefTiles(net_index);
+    }
+  }
+  idx.dirty_nets.clear();
+}
+
+std::vector<int> CUGR::findNetsOnCongestedEdgesBruteForce(
     const std::vector<EdgeId>& edges,
     const std::vector<char>& is_candidate) const
 {
-  // The congested gcells and their box, to skip nets far from all of them.
   std::vector<std::pair<int, int>> congested_gcells;
   BoxT window;
   for (const auto& [layer, x, y] : edges) {
@@ -1628,7 +1779,6 @@ std::vector<int> CUGR::findNetsOnCongestedEdges(
         || !net->getRoutingTree() || net->isStale()) {
       continue;
     }
-    // The pin box, grown by the margin, must reach a congested gcell.
     const BoxT& box = net->getBoundingBox();
     const BoxT grown(box.lx() - kReliefMargin,
                      box.ly() - kReliefMargin,
@@ -1640,13 +1790,101 @@ std::vector<int> CUGR::findNetsOnCongestedEdges(
            })) {
       continue;
     }
-    // Only the nets that use one of the congested edges.
     grid_graph_->collectTreeEdges(*net, tree_edges);
     if (std::ranges::any_of(tree_edges, [&](const EdgeId& edge) {
           return std::ranges::binary_search(edges, edge);
         })) {
       nets.push_back(net->getIndex());
     }
+  }
+  return nets;
+}
+
+std::vector<int> CUGR::findNetsOnCongestedEdges(
+    const std::vector<EdgeId>& edges,
+    const std::vector<char>& is_candidate)
+{
+  if (edges.empty()) {
+    return {};
+  }
+  refreshReliefIndex();
+  ReliefIndex& idx = *relief_index_;
+
+  const int edge_gen = nextStamp(idx.edge_stamp, idx.edge_stamp_gen);
+  const int tile_gen = nextStamp(idx.tile_seen, idx.tile_seen_gen);
+
+  // Stamp the congested edges and gather their unique gcells and coarse tiles.
+  std::vector<std::pair<int, int>> congested_gcells;
+  congested_gcells.reserve(edges.size());
+  std::vector<int> query_tiles;
+  BoxT window;
+  const int tiles_y = idx.tiles_y;
+  for (const auto& [layer, x, y] : edges) {
+    idx.edge_stamp[grid_graph_->edgeFlatIndex(layer, x, y)] = edge_gen;
+    congested_gcells.emplace_back(x, y);
+    window.update(PointT(x, y));
+    const int tid = (x / kReliefTileSize) * tiles_y + (y / kReliefTileSize);
+    if (idx.tile_seen[tid] != tile_gen) {
+      idx.tile_seen[tid] = tile_gen;
+      query_tiles.push_back(tid);
+    }
+  }
+  utl::sort_and_unique(congested_gcells);
+
+  if (idx.net_seen.size() < gr_nets_.size()) {
+    idx.net_seen.resize(gr_nets_.size(), 0);
+  }
+  const int net_gen = nextStamp(idx.net_seen, idx.net_seen_gen);
+
+  std::vector<int> nets;
+  for (const int tid : query_tiles) {
+    for (const int net_index : idx.tile_nets[tid]) {
+      if (idx.net_seen[net_index] == net_gen) {
+        continue;
+      }
+      idx.net_seen[net_index] = net_gen;
+      const GRNet* net = gr_nets_[net_index].get();
+      if (net == nullptr || is_candidate[net_index] || net->getNumPins() < 2
+          || !net->getRoutingTree() || net->isStale()) {
+        continue;
+      }
+      // The pin box, grown by the margin, must reach a congested gcell.
+      const BoxT& box = net->getBoundingBox();
+      const BoxT grown(box.lx() - kReliefMargin,
+                       box.ly() - kReliefMargin,
+                       box.hx() + kReliefMargin,
+                       box.hy() + kReliefMargin);
+      if (!grown.hasIntersectWith(window)
+          || std::ranges::none_of(congested_gcells, [&](const auto& gcell) {
+               return grown.contain(PointT(gcell.first, gcell.second));
+             })) {
+        continue;
+      }
+      if (grid_graph_->treeUsesStampedEdge(*net, idx.edge_stamp, edge_gen)) {
+        nets.push_back(net_index);
+      }
+    }
+  }
+  std::ranges::sort(nets);
+
+  if (logger_->debugCheck(GRT, "verify_relief_index", 1)) {
+    const std::vector<int> expected
+        = findNetsOnCongestedEdgesBruteForce(edges, is_candidate);
+    if (nets != expected) {
+      logger_->error(
+          GRT,
+          1256,
+          "Relief index mismatch: indexed found {} nets, brute-force found {}.",
+          nets.size(),
+          expected.size());
+    }
+    debugPrint(logger_,
+               GRT,
+               "verify_relief_index",
+               1,
+               "verified {} congested edges -> {} neighbor nets.",
+               edges.size(),
+               nets.size());
   }
   return nets;
 }
@@ -1976,7 +2214,7 @@ void CUGR::printStatistics() const
   }
 
   // Overflow is computed from edge.demand (which includes via-stub
-  // demand). This is the same metric used by GridGraph::reliefScore,
+  // demand). This is the same metric used by GridGraph::hasRelief,
   // updateCongestedNets, and extractCongestionView.
   CapacityT total_overflow = 0;
   CapacityT min_resource = std::numeric_limits<CapacityT>::max();
@@ -2607,6 +2845,7 @@ bool CUGR::restoreNetRoute(odb::dbNet* db_net, const GRoute& route)
   // detailed wires, where wrong-way and below-min pin-access spans are legal.
   new_net->setAdopted(true);
   grid_graph_->addTreeUsage(*new_net);
+  markReliefIndexDirty(new_net->getIndex());
   return true;
 }
 
@@ -3064,6 +3303,7 @@ bool CUGR::mergeNet(odb::dbNet* preserved_net,
   preserved_gr->setAdopted(preserved_gr->isAdopted()
                            || removed_gr->isAdopted());
   grid_graph_->addTreeUsage(*preserved_gr);
+  markReliefIndexDirty(preserved_gr->getIndex());
 
   merged_nets_.insert(removed_net);
   return true;

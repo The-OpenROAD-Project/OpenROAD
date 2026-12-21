@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
@@ -64,6 +65,8 @@ class NesterovDeviceContext;      // gpu/nesterovDeviceContext.h
 class IoPinBase;                  // ioPinBase.h
 enum class SlpSlot : int;         // gpu/nesterovDeviceContext.h
 enum class SumGradSlot : int;     // gpu/nesterovDeviceContext.h
+
+struct KokkosContext;
 
 class GCell
 {
@@ -326,6 +329,7 @@ class GNet
   int uy_ = 0;
 
   float timingWeight_ = 1;
+  // Set by global_placement -custom_net_weights.
   float customWeight_ = 1;
   float powerWeight_ = 0;
 
@@ -711,12 +715,11 @@ class BinGrid
   void setBinCnt(int binCntX, int binCntY);
   void setBinTargetDensity(float density);
   void updateBinsGCellDensityArea(const std::vector<GCellHandle>& cells,
-                                  int parallel_threads = 1);
+                                  const KokkosContext& kokkos_ctx);
   void scatterDensityAreaInPlace(const std::vector<GCellHandle>& cells,
-                                 int parallel_threads);
-  void setNumThreads(int num_threads) { num_threads_ = num_threads; }
+                                 const KokkosContext& kokkos_ctx);
 
-  void initBins();
+  void initBins(const KokkosContext& kokkos_ctx);
 
   // lx, ly, ux, uy will hold region area
   int lx() const { return lx_; }
@@ -760,6 +763,9 @@ class BinGrid
  private:
   std::vector<Bin> bins_;
   std::shared_ptr<PlacerBase> pb_;
+  // Per-bin overflow scratch buffers, reused across Nesterov iterations
+  std::vector<float> overflowAreas_;
+  std::vector<float> overflowAreasUnscaled_;
   utl::Logger* log_ = nullptr;
   int lx_ = 0;
   int ly_ = 0;
@@ -777,7 +783,6 @@ class BinGrid
   int64_t sum_overflow_area_binormal_ = 0;
   int64_t sum_overflow_area_ = 0;
   bool isSetBinCnt_ = false;
-  int num_threads_ = 1;
 };
 
 inline std::vector<Bin>& BinGrid::getBins()
@@ -1004,8 +1009,7 @@ class NesterovBaseCommon
   // Raw gCellStor_ accessor for DeviceState init (index correspondence).
   const std::vector<GCell>& getGCellStor() const { return gCellStor_; }
 
-  // Number of threads of execution
-  size_t getNumThreads() { return num_threads_; }
+  const KokkosContext& getKokkosContext() const { return *kokkos_context_; }
 
   GCell* getGCellByIndex(size_t i);
 
@@ -1106,7 +1110,7 @@ class NesterovBaseCommon
   std::deque<Net> pb_nets_stor_;
   std::deque<Pin> pb_pins_stor_;
 
-  int num_threads_;
+  std::unique_ptr<KokkosContext> kokkos_context_;
   // Device-resident state for GPU backends (pin coords + per-net/per-pin
   // buffers; HPWL, WL grad, density gather all read from this).
   // Constructed in the ctor body after gCellStor_ / gPinStor_ / gNetStor_
@@ -1294,7 +1298,6 @@ class NesterovBase
   void initDensity1();
   float initDensity2(float wlCoeffX, float wlCoeffY);
   void setNpVars(const NesterovPlaceVars* npVars) { npVars_ = npVars; }
-  void setIter(int iter) { iter_ = iter; }
   void setMaxPhiCoefChanged(bool maxPhiCoefChanged)
   {
     nbVars_.isMaxPhiCoefChanged = maxPhiCoefChanged;
@@ -1331,7 +1334,7 @@ class NesterovBase
 
   bool checkDivergence();
   void saveSnapshot();
-  bool revertToSnapshot();
+  void revertToSnapshot();
 
   // GPU device-resident density path: the hot loop no longer syncs coords
   // (or host GCell density centers) every iteration. Cold-path consumers
@@ -1344,10 +1347,8 @@ class NesterovBase
   // path keeps only on device. No-op on the CPU path.
   void pullSlpFromDevice();
 
-  void updateDensityCenterCur();
   void updateDensityCenterCurSLP();
   void updateDensityCenterPrevSLP();
-  void updateDensityCenterNextSLP();
 
   void nesterovUpdateCoordinates(float coeff);
   bool nesterovUpdateStepLength();
@@ -1472,7 +1473,6 @@ class NesterovBase
   int64_t whiteSpaceArea_ = 0;
   int64_t movableArea_ = 0;
   int64_t totalFillerArea_ = 0;
-  int64_t initial_filler_area_ = 0;
 
   int64_t std_insts_area_ = 0;
   int64_t macro_insts_area_ = 0;
@@ -1521,16 +1521,12 @@ class NesterovBase
   std::vector<FloatPoint> curCoordi_;
   std::vector<FloatPoint> nextCoordi_;
 
-  // save initial coordinates -- needed for RD
-  std::vector<FloatPoint> initCoordi_;
-
   // Snapshot data for divergence recovery, parallel vectors (allocated
   // lazily on saveSnapshot()).
   bool snapshot_saved_ = false;
   std::vector<FloatPoint> snapshotCoordi_;
   std::vector<FloatPoint> snapshotSLPCoordi_;
   std::vector<FloatPoint> snapshotSLPSumGrads_;
-  std::vector<FloatPoint> snapshotPrevSLPSumGrads_;
   float snapshotDensityPenalty_ = 0;
   float snapshotStepLength_ = 0;
 
@@ -1567,7 +1563,6 @@ class NesterovBase
 
   float minSumOverflow_ = 1e30;
   float hpwlWithMinSumOverflow_ = 1e30;
-  int iter_ = 0;
   bool isConverged_ = false;
   bool reprint_iter_header_ = false;
 
