@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "utl/Logger.h"
 
