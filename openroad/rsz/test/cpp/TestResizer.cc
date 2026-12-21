@@ -892,6 +892,63 @@ TEST_F(TestResizer, InsertedBufferCarriesDriverActivity)
       sta_->userActivity(network->findPin(inverter, "ZN")).has_value());
 }
 
+TEST_F(TestResizer, ClockInverterClonesCarryInverterActivity)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
+  auto make_port = [this](const char* name, odb::dbIoType type) {
+    odb::dbNet* net = odb::dbNet::create(block_, name);
+    odb::dbBTerm::create(net, name)->setIoType(type);
+    return net;
+  };
+  odb::dbNet* clk = make_port("clk", odb::dbIoType::INPUT);
+  odb::dbNet* d = make_port("d", odb::dbIoType::INPUT);
+  odb::dbNet* clk_n = odb::dbNet::create(block_, "clk_n");
+  odb::dbInst* inv
+      = odb::dbInst::create(block_, db_->findMaster("INV_X1"), "inv");
+  inv->findITerm("A")->connect(clk);
+  inv->findITerm("ZN")->connect(clk_n);
+  for (const char* name : {"q0", "q1"}) {
+    odb::dbNet* q = make_port(name, odb::dbIoType::OUTPUT);
+    odb::dbInst* ff = odb::dbInst::create(
+        block_, db_->findMaster("DFF_X1"), (std::string("ff_") + name).c_str());
+    ff->findITerm("D")->connect(d);
+    ff->findITerm("CK")->connect(clk_n);
+    ff->findITerm("Q")->connect(q);
+  }
+
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+  makeClock("clk", db_network_->dbToSta(block_->findBTerm("clk")));
+  resizer_.initBlock();
+  sta_->setUserActivity(
+      db_network_->dbToSta(inv->findITerm("ZN")),
+      sta::PwrActivity(1.0e9f, 0.40f, sta::PwrActivityOrigin::saif));
+
+  resizer_.repairClkInverters();
+
+  // Each register clock is now driven by a clone of the inverter, which
+  // drives the same signal the inverter drove.
+  ASSERT_EQ(block_->findInst("inv"), nullptr);
+  sta::Network* network = sta_->network();
+  for (const char* ck : {"ff_q0/CK", "ff_q1/CK"}) {
+    sta::PinSet* drivers = network->drivers(
+        network->net(db_network_->dbToSta(block_->findITerm(ck))));
+    ASSERT_NE(drivers, nullptr);
+    ASSERT_EQ(drivers->size(), 1u);
+    const sta::Pin* clone_out = *drivers->begin();
+    EXPECT_TRUE(
+        network->libertyCell(network->instance(clone_out))->isInverter());
+    const auto activity = sta_->userActivity(clone_out);
+    ASSERT_TRUE(activity.has_value()) << ck;
+    EXPECT_EQ(activity->origin(), sta::PwrActivityOrigin::saif);
+    EXPECT_FLOAT_EQ(activity->density(), 1.0e9f);
+    EXPECT_FLOAT_EQ(activity->duty(), 0.40f);
+  }
+}
+
 TEST_F(TestResizer, WeakerCellFirstOrdersHigherDriveResistanceFirst)
 {
   const sta::LibertyCell* weaker_cell
