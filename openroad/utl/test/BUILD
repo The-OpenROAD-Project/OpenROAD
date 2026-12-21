@@ -19,11 +19,17 @@ COMPULSORY_TESTS = [
     "test_error",
     "test_info",
     "test_metrics",
+    "test_suppress_critical",
     "test_suppress_message",
 ]
 
 EXCEPTION_TESTS = [
     "test_error_exception",
+]
+
+# Tests whose expected exit code is 1.
+EXIT_FAILURE_TESTS = EXCEPTION_TESTS + [
+    "test_suppress_critical",
 ]
 
 PASSFAIL_TESTS = [
@@ -73,7 +79,7 @@ filegroup(
         name = test_name,
         check_passfail = True if test_name in PASSFAIL_TESTS else False,
         data = [":" + test_name + "_resources"],
-        expected_exit_code = 1 if test_name in EXCEPTION_TESTS else 0,
+        expected_exit_code = 1 if test_name in EXIT_FAILURE_TESTS else 0,
         tags = [] if test_name in COMPULSORY_TESTS else ["manual"],
         visibility = ["//visibility:public"],
     )

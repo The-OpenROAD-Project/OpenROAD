@@ -234,7 +234,8 @@ class Logger
   bool hasPrometheusServerStartupFailed();
   uint16_t getPrometheusPort();
 
-  // A suppressed message is neither printed nor counted in the metrics.
+  // A suppressed message is not printed but still counts in the metrics.
+  // Suppressed occurrences count toward the print limit too.
   void suppressMessage(ToolId tool, int id);
   void unsuppressMessage(ToolId tool, int id);
 
@@ -289,16 +290,20 @@ class Logger
            const Args&... args)
   {
     assert(id >= 0 && id <= max_message_id);
-    if (message_tables_->suppressed[tool][id].load(std::memory_order_relaxed)) {
-      return;
-    }
     if (level == spdlog::level::warn) {
       warning_count_++;
     } else if (level == spdlog::level::err) {
       error_count_++;
     }
     message_tables_->levels[tool][id].store(level, std::memory_order_relaxed);
-    const int count = message_tables_->counters[tool][id]++;
+    const int count = message_tables_->counters[tool][id].fetch_add(
+        1, std::memory_order_relaxed);
+    // A critical message ends the run, so suppression does not hide it.
+    if (level != spdlog::level::critical
+        && message_tables_->suppressed[tool][id].load(
+            std::memory_order_relaxed)) {
+      return;
+    }
     if (count < max_message_print) {
       logger_->log(level,
                    FMT_RUNTIME("[{} {}-{:04d}] " + message

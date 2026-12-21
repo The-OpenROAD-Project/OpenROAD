@@ -74,10 +74,12 @@ TEST(Utl, WarningMetrics)
   EXPECT_EQ(metricValue(json, "flow__warnings__type_count"), "2");
 }
 
-TEST(Utl, SuppressedWarningsAreNotCounted)
+TEST(Utl, SuppressedWarningsAreCountedButNotPrinted)
 {
+  std::string printed;
   const std::string json = writeMetrics(
-      "test_metrics_suppressed_warnings.rpt", [](Logger& logger) {
+      "test_metrics_suppressed_warnings.rpt", [&printed](Logger& logger) {
+        logger.redirectStringBegin();
         for (int i = 0; i < 2; i++) {
           logger.warn(UTL, kWarningId, "Warning before suppression.");
         }
@@ -92,14 +94,19 @@ TEST(Utl, SuppressedWarningsAreNotCounted)
         for (int i = 0; i < 4; i++) {
           logger.warn(UTL, kOtherWarningId, "Always suppressed warning.");
         }
+        printed = logger.redirectStringEnd();
 
-        EXPECT_EQ(logger.getWarningCount(), 3);
+        EXPECT_EQ(logger.getWarningCount(), 12);
       });
 
-  EXPECT_EQ(metricValue(json, "flow__warnings__count"), "3");
-  EXPECT_EQ(metricValue(json, "flow__warnings__count:UTL-0030"), "3");
-  EXPECT_FALSE(metricValue(json, "flow__warnings__count:UTL-0031"));
-  EXPECT_EQ(metricValue(json, "flow__warnings__type_count"), "1");
+  EXPECT_EQ(printed,
+            "[WARNING UTL-0030] Warning before suppression.\n"
+            "[WARNING UTL-0030] Warning before suppression.\n"
+            "[WARNING UTL-0030] Warning after unsuppression.\n");
+  EXPECT_EQ(metricValue(json, "flow__warnings__count"), "12");
+  EXPECT_EQ(metricValue(json, "flow__warnings__count:UTL-0030"), "8");
+  EXPECT_EQ(metricValue(json, "flow__warnings__count:UTL-0031"), "4");
+  EXPECT_EQ(metricValue(json, "flow__warnings__type_count"), "2");
 }
 
 TEST(Utl, WarningsPastThePrintLimitAreCounted)
@@ -116,19 +123,23 @@ TEST(Utl, WarningsPastThePrintLimitAreCounted)
   EXPECT_EQ(metricValue(json, "flow__warnings__count:UTL-0030"), "1500");
 }
 
-TEST(Utl, SuppressedErrorsAreNotCounted)
+TEST(Utl, SuppressedErrorsAreCountedButNotPrinted)
 {
-  const std::string json
-      = writeMetrics("test_metrics_suppressed_errors.rpt", [](Logger& logger) {
-          logger.suppressMessage(UTL, kErrorId);
-          // A suppressed error still throws, so callers can catch it.
-          EXPECT_THROW(logger.error(UTL, kErrorId, "Suppressed error."),
-                       std::runtime_error);
-          EXPECT_THROW(logger.error(UTL, kOtherErrorId, "Reported error."),
-                       std::runtime_error);
-        });
+  std::string printed;
+  const std::string json = writeMetrics(
+      "test_metrics_suppressed_errors.rpt", [&printed](Logger& logger) {
+        logger.redirectStringBegin();
+        logger.suppressMessage(UTL, kErrorId);
+        // A suppressed error still throws, so callers can catch it.
+        EXPECT_THROW(logger.error(UTL, kErrorId, "Suppressed error."),
+                     std::runtime_error);
+        EXPECT_THROW(logger.error(UTL, kOtherErrorId, "Reported error."),
+                     std::runtime_error);
+        printed = logger.redirectStringEnd();
+      });
 
-  EXPECT_EQ(metricValue(json, "flow__errors__count"), "1");
+  EXPECT_EQ(printed, "[ERROR UTL-0033] Reported error.\n");
+  EXPECT_EQ(metricValue(json, "flow__errors__count"), "2");
 }
 
 TEST(Utl, SuppressOutOfRangeIdErrors)
