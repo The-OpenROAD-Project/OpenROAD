@@ -847,15 +847,17 @@ Maze3DNetEnvelope FastRouteCore::computeMaze3DNetEnvelope(
     envelope.active = false;
     return envelope;
   }
-  // Two-pin nets on one edge use max_expand + 1. Other nets stay at expand + 1
-  // because multi-pin nets roll back for serial replay if they exceed the box.
+  // Two-pin single-edge nets use exact max_expand; multi-pin nets cap the
+  // optimistic pad at max_expand + 4 + 1 so escapes roll back to replay.
+  const bool two_pin_single_edge
+      = tree.num_terminals == 2 && tree.edges.size() == 1;
   const int64_t max_dim = std::max(x_grid_, y_grid_);
-  const int pad = static_cast<int>(std::min<int64_t>(
-      max_dim,
-      static_cast<int64_t>((tree.num_terminals == 2 && tree.edges.size() == 1)
-                               ? max_expand
-                               : expand)
-          + 1));
+  const int64_t raw_pad
+      = two_pin_single_edge
+            ? static_cast<int64_t>(max_expand)
+            : std::min<int64_t>(expand, static_cast<int64_t>(max_expand) + 4)
+                  + 1;
+  const int pad = static_cast<int>(std::min<int64_t>(max_dim, raw_pad));
   envelope.x1 = std::max(0, min_x - pad);
   envelope.x2 = std::min(x_grid_ - 1, max_x + pad);
   envelope.y1 = std::max(0, min_y - pad);
@@ -982,7 +984,7 @@ struct Maze3DSchedulerState
   int done_nets = 0;
   int waiters = 0;
   std::atomic<bool> escaped{false};
-  std::atomic<int> total_recovered{0};
+  std::atomic<int> first_escaped{std::numeric_limits<int>::max()};
 };
 
 void resetScratchGuards(Maze3DScratch& scratch)
@@ -1021,11 +1023,12 @@ void runMaze3DWorker(const int worker_id,
                      Maze3DScratch& scratch,
                      std::vector<PendingGraphUpdate>& my_buf,
                      std::vector<NetUpdateSpan>& update_spans,
+                     std::vector<uint8_t>& net_completed,
+                     std::vector<uint8_t>& net_recovered,
                      const RouteFn& route_net)
 {
   scratch.pending_updates = &my_buf;
   scratch.check_guard_env = true;
-  int local_recovered = 0;
   int done_idx = -1;
   std::vector<int> local_ready;
   try {
@@ -1078,18 +1081,25 @@ void runMaze3DWorker(const int worker_id,
       done_idx = next_idx;
       const size_t offset = my_buf.size();
       scratch.envelope_escaped = false;
-      if (route_net(done_idx, scratch)) {
-        local_recovered++;
-      }
-      if (scratch.envelope_escaped) {
-        signalEscape(sched);
-        break;
-      }
+      const bool recovered = route_net(done_idx, scratch);
       update_spans[done_idx] = NetUpdateSpan{
           .worker_id = worker_id,
           .offset = offset,
           .count = my_buf.size() - offset,
       };
+      if (scratch.envelope_escaped) {
+        int prev = sched.first_escaped.load(std::memory_order_relaxed);
+        while (done_idx < prev
+               && !sched.first_escaped.compare_exchange_weak(
+                   prev, done_idx, std::memory_order_relaxed)) {
+        }
+        signalEscape(sched);
+        break;
+      }
+      if (recovered) {
+        net_recovered[done_idx] = 1;
+      }
+      net_completed[done_idx] = 1;
     }
   } catch (...) {
     signalEscape(sched);
@@ -1097,7 +1107,6 @@ void runMaze3DWorker(const int worker_id,
     throw;
   }
   resetScratchGuards(scratch);
-  sched.total_recovered.fetch_add(local_recovered, std::memory_order_relaxed);
 }
 
 template <typename RunWorkerFn>
@@ -1140,11 +1149,14 @@ struct FastRouteCore::Maze3DParallelContext
                         const int ripup_th_ub,
                         const int max_reroute_iter_in,
                         const Maze3DViaCosts& via_costs_in,
-                        std::vector<Maze3DScratch>& scratches_in)
+                        std::vector<Maze3DScratch>& scratches_in,
+                        const int window_size_in)
       : expand(expand_in),
         ripupTHlb(ripup_th_lb),
         ripupTHub(ripup_th_ub),
         max_reroute_iter(max_reroute_iter_in),
+        window_size(window_size_in),
+        cur_window_limit(window_size_in),
         via_costs(via_costs_in),
         scratches(scratches_in),
         thread_pending(scratches_in.size()),
@@ -1157,9 +1169,15 @@ struct FastRouteCore::Maze3DParallelContext
   int ripupTHlb;
   int ripupTHub;
   int max_reroute_iter;
+  int window_size;
+  int w_start = 0;
+  int cur_window_limit;
+  bool force_serial_single = false;
+  bool serial_after_window = false;
   const Maze3DViaCosts& via_costs;
   std::vector<Maze3DScratch>& scratches;
   std::vector<std::vector<PendingGraphUpdate>> thread_pending;
+  std::vector<NetUpdateSpan> update_spans;
   utl::ThreadPool pool;
   std::vector<utl::ThreadPoolFuture<void>> futures;
 };
@@ -1200,11 +1218,52 @@ void FastRouteCore::rollbackMaze3DWindow(
   }
 }
 
+void FastRouteCore::rollbackMaze3DFrom(const std::vector<int>& active,
+                                       const int w_start,
+                                       const int from_idx,
+                                       const int w_len,
+                                       const Maze3DParallelContext& ctx,
+                                       std::vector<StTree>& saved_trees,
+                                       const std::vector<uint8_t>& net_started)
+{
+  for (int i = w_len - 1; i >= from_idx; i--) {
+    if (net_started[i] != 0) {
+      const NetUpdateSpan& span = ctx.update_spans[i];
+      if (span.count > 0) {
+        rollbackMaze3DUpdates(std::span<const PendingGraphUpdate>(
+                                  ctx.thread_pending[span.worker_id])
+                                  .subspan(span.offset, span.count));
+      }
+      sttrees_[active[w_start + i]] = std::move(saved_trees[i]);
+    }
+  }
+}
+
+int FastRouteCore::commitMaze3DPrefix(const int count,
+                                      const Maze3DParallelContext& ctx,
+                                      const std::vector<uint8_t>& net_recovered)
+{
+  int recovered = 0;
+  for (int i = 0; i < count; i++) {
+    const NetUpdateSpan& span = ctx.update_spans[i];
+    if (span.count > 0) {
+      applyPendingGraphUpdates(std::span<const PendingGraphUpdate>(
+                                   ctx.thread_pending[span.worker_id])
+                                   .subspan(span.offset, span.count));
+    }
+    if (net_recovered[i] != 0) {
+      recovered++;
+    }
+  }
+  return recovered;
+}
+
 int FastRouteCore::runMaze3DWindow(const std::vector<int>& active,
-                                   const int w_start,
-                                   const int w_len,
                                    Maze3DParallelContext& ctx)
 {
+  const int w_start = ctx.w_start;
+  const int w_len = std::min(ctx.cur_window_limit,
+                             static_cast<int>(active.size()) - w_start);
   const int workers = static_cast<int>(ctx.scratches.size());
   Maze3DDag dag = buildMaze3DDag(
       active, w_start, w_len, ctx.expand, ctx.ripupTHlb, ctx.ripupTHub);
@@ -1212,9 +1271,11 @@ int FastRouteCore::runMaze3DWindow(const std::vector<int>& active,
   for (auto& buf : ctx.thread_pending) {
     buf.clear();
   }
-  std::vector<NetUpdateSpan> update_spans(w_len);
+  ctx.update_spans.assign(w_len, NetUpdateSpan{});
   std::vector<StTree> saved_trees(w_len);
   std::vector<uint8_t> net_started(w_len, 0);
+  std::vector<uint8_t> net_completed(w_len, 0);
+  std::vector<uint8_t> net_recovered(w_len, 0);
   Maze3DSchedulerState sched;
 
   auto route_net = [&](const int local_idx, Maze3DScratch& scratch) {
@@ -1248,7 +1309,9 @@ int FastRouteCore::runMaze3DWindow(const std::vector<int>& active,
                         sched,
                         ctx.scratches[t],
                         ctx.thread_pending[t],
-                        update_spans,
+                        ctx.update_spans,
+                        net_completed,
+                        net_recovered,
                         route_net);
       });
   if (first_exception != nullptr) {
@@ -1258,32 +1321,35 @@ int FastRouteCore::runMaze3DWindow(const std::vector<int>& active,
 
   if (sched.escaped.load(std::memory_order_relaxed)) {
     last_maze3d_rollbacks_++;
-    rollbackMaze3DWindow(active, w_start, w_len, ctx, saved_trees, net_started);
-    resetScratchGuards(ctx.scratches[0]);
-    int recovered = 0;
-    for (int i = 0; i < w_len; i++) {
-      if (mazeRouteNet3D(active[w_start + i],
-                         ctx.expand,
-                         ctx.ripupTHlb,
-                         ctx.ripupTHub,
-                         ctx.max_reroute_iter,
-                         ctx.via_costs,
-                         ctx.scratches[0])) {
-        recovered++;
-      }
+    const int esc
+        = std::min(w_len, sched.first_escaped.load(std::memory_order_relaxed));
+    int keep_prefix = 0;
+    while (keep_prefix < esc && net_completed[keep_prefix] != 0) {
+      keep_prefix++;
+    }
+    rollbackMaze3DFrom(
+        active, w_start, keep_prefix, w_len, ctx, saved_trees, net_started);
+    const int recovered = commitMaze3DPrefix(keep_prefix, ctx, net_recovered);
+    ctx.w_start += keep_prefix;
+    if (keep_prefix < esc) {
+      ctx.cur_window_limit = esc - keep_prefix;
+      ctx.serial_after_window = true;
+    } else {
+      ctx.force_serial_single = true;
+      ctx.serial_after_window = false;
+      ctx.cur_window_limit = ctx.window_size;
     }
     return recovered;
   }
 
-  for (int i = 0; i < w_len; i++) {
-    const NetUpdateSpan& span = update_spans[i];
-    if (span.count > 0) {
-      applyPendingGraphUpdates(std::span<const PendingGraphUpdate>(
-                                   ctx.thread_pending[span.worker_id])
-                                   .subspan(span.offset, span.count));
-    }
+  const int recovered = commitMaze3DPrefix(w_len, ctx, net_recovered);
+  ctx.w_start += w_len;
+  ctx.cur_window_limit = ctx.window_size;
+  if (ctx.serial_after_window) {
+    ctx.serial_after_window = false;
+    ctx.force_serial_single = true;
   }
-  return sched.total_recovered.load(std::memory_order_relaxed);
+  return recovered;
 }
 
 int FastRouteCore::runMaze3DParallel(const std::vector<int>& active,
@@ -1297,14 +1363,36 @@ int FastRouteCore::runMaze3DParallel(const std::vector<int>& active,
 {
   const int num_active = static_cast<int>(active.size());
   const int step = std::max(1, window_size);
-  Maze3DParallelContext ctx(
-      expand, ripupTHlb, ripupTHub, max_reroute_iter, via_costs, scratches);
+  Maze3DParallelContext ctx(expand,
+                            ripupTHlb,
+                            ripupTHub,
+                            max_reroute_iter,
+                            via_costs,
+                            scratches,
+                            step);
   int total_recovered = 0;
   last_maze3d_rollbacks_ = 0;
 
-  for (int w_start = 0; w_start < num_active; w_start += step) {
-    const int w_len = std::min(step, num_active - w_start);
-    total_recovered += runMaze3DWindow(active, w_start, w_len, ctx);
+  while (ctx.w_start < num_active) {
+    if (ctx.force_serial_single) {
+      ctx.force_serial_single = false;
+      ctx.serial_after_window = false;
+      ctx.cur_window_limit = step;
+      resetScratchGuards(ctx.scratches[0]);
+      if (mazeRouteNet3D(active[ctx.w_start],
+                         expand,
+                         ripupTHlb,
+                         ripupTHub,
+                         max_reroute_iter,
+                         via_costs,
+                         ctx.scratches[0])) {
+        total_recovered++;
+      }
+      trimOversizedScratch(ctx.scratches[0], kMaxRetainedScratchCells);
+      ctx.w_start++;
+      continue;
+    }
+    total_recovered += runMaze3DWindow(active, ctx);
   }
 
   return total_recovered;

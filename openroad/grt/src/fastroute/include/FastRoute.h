@@ -834,7 +834,7 @@ class FastRouteCore
                            int expand,
                            int ripupTHlb,
                            int ripupTHub) const;
-  static constexpr int kMaze3DWindowSize = 8192;
+  static constexpr int kMaze3DWindowSize = 16384;
   // Each parallel call invalidates 3D overflow totals and forces a full
   // rebuild, so small incremental repair calls stay serial below this count.
   static constexpr int kMinParallelMaze3DNets = 512;
@@ -855,12 +855,20 @@ class FastRouteCore
                             const Maze3DParallelContext& ctx,
                             std::vector<StTree>& saved_trees,
                             const std::vector<uint8_t>& net_started);
+  void rollbackMaze3DFrom(const std::vector<int>& active,
+                          int w_start,
+                          int from_idx,
+                          int w_len,
+                          const Maze3DParallelContext& ctx,
+                          std::vector<StTree>& saved_trees,
+                          const std::vector<uint8_t>& net_started);
+  int commitMaze3DPrefix(int count,
+                         const Maze3DParallelContext& ctx,
+                         const std::vector<uint8_t>& net_recovered);
   int runMaze3DWindow(const std::vector<int>& active,
-                      int w_start,
-                      int w_len,
                       Maze3DParallelContext& ctx);
   // Routes windows via a spatial dependency DAG and replays 2D updates in net
-  // order. Rolls back to serial on envelope escape and rethrows worker errors.
+  // order. Commits completed prefixes on escape and rethrows worker errors.
   int runMaze3DParallel(const std::vector<int>& active,
                         int expand,
                         int ripupTHlb,
