@@ -5,14 +5,18 @@
 
 #include <algorithm>
 #include <bitset>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <deque>
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <ostream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -21,6 +25,7 @@
 #include "CtsOptions.h"
 #include "db_sta/dbSta.hh"
 #include "est/EstimateParasitics.h"
+#include "fmt/format.h"
 #include "odb/db.h"
 #include "odb/dbSet.h"
 #include "rsz/Resizer.hh"
@@ -32,6 +37,7 @@
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
 #include "sta/PowerClass.hh"
+#include "sta/Scene.hh"
 #include "sta/Sdc.hh"
 #include "sta/Search.hh"
 #include "sta/SearchClass.hh"
@@ -47,6 +53,38 @@
 namespace cts {
 
 using utl::CTS;
+
+namespace {
+
+class TopoBlockGuard
+{
+ public:
+  TopoBlockGuard(std::unique_ptr<sta::dbSta>& sta,
+                 sta::Scene*& corner,
+                 odb::dbBlock* block)
+      : sta_(sta), corner_(corner), block_(block)
+  {
+  }
+  TopoBlockGuard(const TopoBlockGuard&) = delete;
+  TopoBlockGuard& operator=(const TopoBlockGuard&) = delete;
+  ~TopoBlockGuard()
+  {
+    corner_ = nullptr;
+    sta_.reset(nullptr);
+    if (block_ != nullptr) {
+      odb::dbBlock::destroy(block_);
+    }
+  }
+
+  odb::dbBlock* block() const { return block_; }
+
+ private:
+  std::unique_ptr<sta::dbSta>& sta_;
+  sta::Scene*& corner_;
+  odb::dbBlock* block_;
+};
+
+}  // namespace
 
 TechChar::TechChar(CtsOptions* options,
                    odb::dbDatabase* db,
@@ -507,7 +545,8 @@ void TechChar::initCharacterization()
   for (const std::string& master_name : masterVector) {
     odb::dbMaster* buf = db_->findMaster(master_name.c_str());
     sta::Cell* masterCell = db_network_->dbToSta(buf);
-    sta::LibertyCell* libertyCell = db_network_->libertyCell(masterCell);
+    sta::LibertyCell* libertyCell
+        = sceneLibertyCell(db_network_->libertyCell(masterCell));
     sta::LibertyPort *input, *output;
     libertyCell->bufferPorts(input, output);
     // collect slews and caps from NLDM table axis from all buffers in list
@@ -595,7 +634,8 @@ void TechChar::initCharacterization()
   float maxCap = 0.0;
   if (options_->getMaxCharSlew() == 0 || options_->getMaxCharCap() == 0) {
     sta::Cell* masterCell = db_network_->dbToSta(charBuf_);
-    sta::LibertyCell* libertyCell = db_network_->libertyCell(masterCell);
+    sta::LibertyCell* libertyCell
+        = sceneLibertyCell(db_network_->libertyCell(masterCell));
     bool maxSlewExist = false;
     bool maxCapExist = false;
 
@@ -626,13 +666,12 @@ void TechChar::initCharacterization()
         logger_->error(
             CTS, 108, "No max capacitance found for cell {}.", bufMasterName);
       }
-      options_->setMaxCharSlew(maxSlew);
-      options_->setMaxCharCap(maxCap);
     }
   } else {
     maxSlew = options_->getMaxCharSlew();
     maxCap = options_->getMaxCharCap();
   }
+  charMaxSlew_ = maxSlew;
 
   if (!axisSlews.empty()) {
     axisSlews.push_back(maxSlew);
@@ -988,7 +1027,8 @@ std::string TechChar::initCharBuffer(const std::vector<std::string>& buffers)
     bool maxCapExist = false;
     odb::dbMaster* buf = db_->findMaster(master_name.c_str());
     sta::Cell* masterCell = db_network_->dbToSta(buf);
-    sta::LibertyCell* libertyCell = db_network_->libertyCell(masterCell);
+    sta::LibertyCell* libertyCell
+        = sceneLibertyCell(db_network_->libertyCell(masterCell));
     sta::LibertyPort *input, *output;
     libertyCell->bufferPorts(input, output);
     output->capacitanceLimit(sta::MinMax::max(), maxCap, maxCapExist);
@@ -1019,7 +1059,8 @@ void TechChar::initSinkBufferInputCap()
   odb::dbMaster* sinkMaster
       = db_->findMaster(options_->getSinkBuffer().c_str());
   sta::Cell* sinkCell = db_network_->dbToSta(sinkMaster);
-  sta::LibertyCell* libertySinkCell = db_network_->libertyCell(sinkCell);
+  sta::LibertyCell* libertySinkCell
+      = sceneLibertyCell(db_network_->libertyCell(sinkCell));
   if (!libertySinkCell) {
     logger_->error(
         CTS, 76, "No Liberty cell found for {}.", options_->getSinkBuffer());
@@ -1033,7 +1074,8 @@ float TechChar::getMaxCapLimit(const std::string& buf)
 {
   odb::dbMaster* master = db_->findMaster(buf.c_str());
   sta::Cell* masterCell = db_network_->dbToSta(master);
-  sta::LibertyCell* libCell = db_network_->libertyCell(masterCell);
+  sta::LibertyCell* libCell
+      = sceneLibertyCell(db_network_->libertyCell(masterCell));
   sta::LibertyPort *in, *out;
   libCell->bufferPorts(in, out);
   float maxCap = 0.0;
@@ -1052,7 +1094,8 @@ float TechChar::getDrvrResistance(const std::string& buf)
   if (!masterCell) {
     return 0.0f;
   }
-  sta::LibertyCell* libCell = db_network_->libertyCell(masterCell);
+  sta::LibertyCell* libCell
+      = sceneLibertyCell(db_network_->libertyCell(masterCell));
   if (!libCell) {
     return 0.0f;
   }
@@ -1071,7 +1114,8 @@ float TechChar::getinternalDelay(const std::string& buf)
   if (!masterCell) {
     return 0.0f;
   }
-  sta::LibertyCell* libCell = db_network_->libertyCell(masterCell);
+  sta::LibertyCell* libCell
+      = sceneLibertyCell(db_network_->libertyCell(masterCell));
   if (!libCell) {
     return 0.0f;
   }
@@ -1243,225 +1287,223 @@ std::vector<float>::iterator TechChar::largestDiffIter(
   return largestIter;
 }
 
-std::vector<TechChar::SolutionData> TechChar::createPatterns(
-    unsigned setupWirelength)
+TechChar::SolutionData TechChar::createPattern(odb::dbBlock* topoBlock,
+                                               unsigned setupWirelength,
+                                               unsigned numberOfNodes,
+                                               unsigned solutionCounterInt)
 {
-  // Sets the number of nodes (wirelength/characterization unit) that a buffer
-  // can be placed and...
-  //...the number of topologies (combinations of buffers, considering only 1
-  // drive) that can exist.
-
-  const unsigned numberOfNodes
-      = setupWirelength / options_->getWireSegmentUnit();
-  const unsigned numberOfTopologies = 1 << numberOfNodes;
-  std::vector<SolutionData> topologiesVector;
-  odb::dbNet* net = nullptr;
-  // clang-format off
-  debugPrint(logger_, CTS, "tech char", 1, "*createPatterns for #nodes = {}"
-             " #topologies = {}", numberOfNodes, numberOfTopologies);
-  // clang-format on
-  // For each possible topology...
-  for (unsigned solutionCounterInt = 0; solutionCounterInt < numberOfTopologies;
-       solutionCounterInt++) {
-    debugPrint(
-        logger_, CTS, "tech char", 1, "**topology {}", solutionCounterInt + 1);
-    std::stringstream tmp;
-    tmp << "***IN ";
-    // Creates a bitset that represents the buffer locations.
-    const std::bitset<5> solutionCounter(solutionCounterInt);
-    int wireCounter = 0;
-    SolutionData topology;
-    // Creates the starting net.
-    const std::string netName = fmt::format("net_{}_{}_{}",
-                                            setupWirelength,
-                                            solutionCounter.to_string(),
-                                            wireCounter);
-    net = odb::dbNet::create(charBlock_, netName.c_str());
-    odb::dbWire::create(net);
-    net->setSigType(odb::dbSigType::SIGNAL);
-    // Creates the input port.
-    const std::string inPortName
-        = fmt::format("in_{}{}", setupWirelength, solutionCounter.to_string());
-    odb::dbBTerm* inPort = odb::dbBTerm::create(
-        net, inPortName.c_str());  // sig type is signal by default
-    inPort->setIoType(odb::dbIoType::INPUT);
-    odb::dbBPin* inPortPin = odb::dbBPin::create(inPort);
-    // Updates the topology with the new port.
-    topology.inPort = inPortPin;
-    // Iterating through possible buffers...
-    unsigned nodesWithoutBuf = 0;
-    bool isPureWire = true;
-    for (unsigned nodeIndex = 0; nodeIndex < numberOfNodes; nodeIndex++) {
-      if (solutionCounter[nodeIndex] == 0) {
-        // Not a buffer, only a wire segment.
-        nodesWithoutBuf++;
-        // clang-format off
-        debugPrint(logger_, CTS, "tech char", 2, "***wire at node : {}",
-                   nodeIndex, solutionCounterInt);
-        // clang-format on
-      } else {
-        // Buffer, need to create the instance and a new net.
-        nodesWithoutBuf++;
-        for (int i = 0; i < nodesWithoutBuf - 1; i++) {
-          tmp << "-- ";
-        }
-        tmp << "-> ";
-        // Creates a new buffer instance.
-        const std::string bufName = fmt::format("buf_{}_{}_{}",
-                                                setupWirelength,
-                                                solutionCounter.to_string(),
-                                                wireCounter);
-        // clang-format off
-        debugPrint(logger_, CTS, "tech char", 2, "***buffer {} at node : {}"
-                  , bufName, nodeIndex, solutionCounterInt);
-        // clang-format on
-        odb::dbInst* bufInstance
-            = odb::dbInst::create(charBlock_, charBuf_, bufName.c_str());
-        odb::dbITerm* bufInstanceInPin = bufInstance->getITerm(charBufIn_);
-        odb::dbITerm* bufInstanceOutPin = bufInstance->getITerm(charBufOut_);
-        bufInstanceInPin->connect(net);
-        // Updates the topology with the old net and number of nodes that
-        // didn't have buffers until now.
-        topology.netVector.push_back(net);
-        topology.nodesWithoutBufVector.push_back(nodesWithoutBuf);
-        // Creates a new net.
-        wireCounter++;
-        const std::string netName = fmt::format("net_{}_{}_{}",
-                                                setupWirelength,
-                                                solutionCounter.to_string(),
-                                                wireCounter);
-        net = odb::dbNet::create(charBlock_, netName.c_str());
-        odb::dbWire::create(net);
-        bufInstanceOutPin->connect(net);
-        net->setSigType(odb::dbSigType::SIGNAL);
-        // Updates the topology wih the new instance and the current topology
-        // (as a vector of strings).
-        topology.instVector.push_back(bufInstance);
-        topology.topologyDescriptor.push_back(
-            std::to_string(nodesWithoutBuf * options_->getWireSegmentUnit()));
-        topology.topologyDescriptor.push_back(charBuf_->getName());
-        nodesWithoutBuf = 0;
-        isPureWire = false;
+  debugPrint(
+      logger_, CTS, "tech char", 1, "**topology {}", solutionCounterInt + 1);
+  std::stringstream tmp;
+  tmp << "***IN ";
+  // Creates a bitset that represents the buffer locations.
+  const std::bitset<5> solutionCounter(solutionCounterInt);
+  int wireCounter = 0;
+  SolutionData topology;
+  // Creates the starting net.
+  const std::string netName = fmt::format("net_{}_{}_{}",
+                                          setupWirelength,
+                                          solutionCounter.to_string(),
+                                          wireCounter);
+  odb::dbNet* net = odb::dbNet::create(topoBlock, netName.c_str());
+  odb::dbWire::create(net);
+  net->setSigType(odb::dbSigType::SIGNAL);
+  // Creates the input port.
+  const std::string inPortName
+      = fmt::format("in_{}{}", setupWirelength, solutionCounter.to_string());
+  odb::dbBTerm* inPort = odb::dbBTerm::create(
+      net, inPortName.c_str());  // sig type is signal by default
+  inPort->setIoType(odb::dbIoType::INPUT);
+  odb::dbBPin* inPortPin = odb::dbBPin::create(inPort);
+  // Updates the topology with the new port.
+  topology.inPort = inPortPin;
+  // Iterating through possible buffers...
+  unsigned nodesWithoutBuf = 0;
+  bool isPureWire = true;
+  for (unsigned nodeIndex = 0; nodeIndex < numberOfNodes; nodeIndex++) {
+    if (solutionCounter[nodeIndex] == 0) {
+      // Not a buffer, only a wire segment.
+      nodesWithoutBuf++;
+      // clang-format off
+      debugPrint(logger_, CTS, "tech char", 2, "***wire at node : {}",
+                 nodeIndex, solutionCounterInt);
+      // clang-format on
+    } else {
+      // Buffer, need to create the instance and a new net.
+      nodesWithoutBuf++;
+      for (unsigned i = 0; i < nodesWithoutBuf - 1; i++) {
+        tmp << "-- ";
       }
-    }
-    // Finishing up the topology with the output port.
-    const std::string outPortName
-        = fmt::format("out_{}{}", setupWirelength, solutionCounter.to_string());
-    odb::dbBTerm* outPort = odb::dbBTerm::create(
-        net, outPortName.c_str());  // sig type is signal by default
-    outPort->setIoType(odb::dbIoType::OUTPUT);
-    odb::dbBPin* outPortPin = odb::dbBPin::create(outPort);
-    // Updates the topology with the output port, old new, possible instances
-    // and other attributes.
-    for (int i = 0; i < nodesWithoutBuf; i++) {
-      tmp << "-- ";
-    }
-    tmp << "OUT";
-    debugPrint(logger_, CTS, "tech char", 1, tmp.str());
-    topology.outPort = outPortPin;
-    topology.isPureWire = isPureWire;
-    topology.netVector.push_back(net);
-    topology.nodesWithoutBufVector.push_back(nodesWithoutBuf);
-    if (nodesWithoutBuf != 0) {
+      tmp << "-> ";
+      // Creates a new buffer instance.
+      const std::string bufName = fmt::format("buf_{}_{}_{}",
+                                              setupWirelength,
+                                              solutionCounter.to_string(),
+                                              wireCounter);
+      // clang-format off
+      debugPrint(logger_, CTS, "tech char", 2, "***buffer {} at node : {}"
+                , bufName, nodeIndex, solutionCounterInt);
+      // clang-format on
+      odb::dbInst* bufInstance
+          = odb::dbInst::create(topoBlock, charBuf_, bufName.c_str());
+      odb::dbITerm* bufInstanceInPin = bufInstance->getITerm(charBufIn_);
+      odb::dbITerm* bufInstanceOutPin = bufInstance->getITerm(charBufOut_);
+      bufInstanceInPin->connect(net);
+      // Updates the topology with the old net and number of nodes that
+      // didn't have buffers until now.
+      topology.netVector.push_back(net);
+      topology.nodesWithoutBufVector.push_back(nodesWithoutBuf);
+      // Creates a new net.
+      wireCounter++;
+      const std::string nextNetName = fmt::format("net_{}_{}_{}",
+                                                  setupWirelength,
+                                                  solutionCounter.to_string(),
+                                                  wireCounter);
+      net = odb::dbNet::create(topoBlock, nextNetName.c_str());
+      odb::dbWire::create(net);
+      bufInstanceOutPin->connect(net);
+      net->setSigType(odb::dbSigType::SIGNAL);
+      // Updates the topology with the new instance and the current topology
+      // (as a vector of strings).
+      topology.instVector.push_back(bufInstance);
       topology.topologyDescriptor.push_back(
           std::to_string(nodesWithoutBuf * options_->getWireSegmentUnit()));
+      topology.topologyDescriptor.push_back(charBuf_->getName());
+      nodesWithoutBuf = 0;
+      isPureWire = false;
     }
-    // Go to the next topology.
-    topologiesVector.push_back(topology);
   }
-  return topologiesVector;
+  // Finishing up the topology with the output port.
+  const std::string outPortName
+      = fmt::format("out_{}{}", setupWirelength, solutionCounter.to_string());
+  odb::dbBTerm* outPort = odb::dbBTerm::create(
+      net, outPortName.c_str());  // sig type is signal by default
+  outPort->setIoType(odb::dbIoType::OUTPUT);
+  odb::dbBPin* outPortPin = odb::dbBPin::create(outPort);
+  for (unsigned i = 0; i < nodesWithoutBuf; i++) {
+    tmp << "-- ";
+  }
+  tmp << "OUT";
+  debugPrint(logger_, CTS, "tech char", 1, tmp.str());
+  topology.outPort = outPortPin;
+  topology.isPureWire = isPureWire;
+  topology.netVector.push_back(net);
+  topology.nodesWithoutBufVector.push_back(nodesWithoutBuf);
+  if (nodesWithoutBuf != 0) {
+    topology.topologyDescriptor.push_back(
+        std::to_string(nodesWithoutBuf * options_->getWireSegmentUnit()));
+  }
+  return topology;
 }
 
-void TechChar::createStaInstance()
+sta::LibertyCell* TechChar::sceneLibertyCell(sta::LibertyCell* lib_cell) const
+{
+  if (lib_cell == nullptr) {
+    return nullptr;
+  }
+  if (const sta::Scene* cmd_scene = openSta_->cmdScene()) {
+    if (sta::LibertyCell* scene_cell
+        = lib_cell->sceneCell(cmd_scene, sta::MinMax::max())) {
+      return scene_cell;
+    }
+  }
+  return lib_cell;
+}
+
+void TechChar::createStaInstance(odb::dbBlock* block)
 {
   // Creates a new OpenSTA instance that is used only for the
-  // characterization. Creates the new instance based on the charcterization
+  // characterization. Creates the new instance based on the characterization
   // block.
-  openStaChar_ = openSta_->makeBlockSta(charBlock_);
+  openStaChar_ = openSta_->makeBlockSta(block);
 
   // Create the same scenes in the same order, this will make liberty indices
-  // line up and allow sharing the library between the two dbSta instances
+  // line up and allow sharing the library between the two dbSta instances.
+  // Because createStaInstance() runs once per (wirelength x topology),
+  // makeBlockSta() and makeScene() scale with topology and scene counts;
+  // this overhead is amortized by avoiding whole-block power/activity scans
+  // across all topologies on each sweep point, though worth noting for
+  // designs with very high scene counts.
   for (const sta::Scene* scene : openSta_->scenes()) {
     openStaChar_->makeScene(scene->name(), "default", {}, {}, "", "");
   }
-  // makeScene leaves the last scene as the command scene; characterize
-  // with the first one as before.
-  openStaChar_->setCmdScene(openStaChar_->scenes().front());
+  sta::Scene* char_scene = nullptr;
+  if (const sta::Scene* cmd_scene = openSta_->cmdScene()) {
+    char_scene = openStaChar_->findScene(cmd_scene->name());
+  }
+  if (char_scene == nullptr) {
+    char_scene = openStaChar_->scenes().front();
+  }
+  openStaChar_->setCmdScene(char_scene);
 
   // Gets the corner and other analysis attributes from the new instance.
   charCorner_ = openStaChar_->cmdScene();
 }
 
-void TechChar::setParasitics(
-    const std::vector<TechChar::SolutionData>& topologiesVector,
-    unsigned setupWirelength)
+void TechChar::setParasitics(const TechChar::SolutionData& solution)
 {
-  // For each topology...
-  for (const SolutionData& solution : topologiesVector) {
-    // For each net in the topolgy -> set the parasitics.
-    for (unsigned netIndex = 0; netIndex < solution.netVector.size();
-         ++netIndex) {
-      // Gets the ITerms (instance pins) and BTerms (other high-level pins)
-      // from the current net.
-      odb::dbNet* net = solution.netVector[netIndex];
-      const unsigned nodesWithoutBuf = solution.nodesWithoutBufVector[netIndex];
-      odb::dbBTerm* inBTerm = solution.inPort->getBTerm();
-      odb::dbBTerm* outBTerm = solution.outPort->getBTerm();
-      odb::dbSet<odb::dbBTerm> netBTerms = net->getBTerms();
-      odb::dbSet<odb::dbITerm> netITerms = net->getITerms();
-      sta::Pin* firstPin = nullptr;
-      sta::Pin* lastPin = nullptr;
-      // Gets the sta::Pin from the beginning and end of the net.
-      if (netBTerms.size() > 1) {  // Parasitics for a purewire segment.
-                                   // First and last pin are already available.
-        firstPin = db_network_->dbToSta(inBTerm);
-        lastPin = db_network_->dbToSta(outBTerm);
-      } else if (netBTerms.size()
-                 == 1) {  // Parasitics for the end/start of a net.
-                          // One Port and one instance pin.
-        odb::dbBTerm* netBTerm = net->get1stBTerm();
-        odb::dbITerm* netITerm = net->get1stITerm();
-        if (netBTerm == inBTerm) {
-          firstPin = db_network_->dbToSta(netBTerm);
-          lastPin = db_network_->dbToSta(netITerm);
-        } else {
-          firstPin = db_network_->dbToSta(netITerm);
-          lastPin = db_network_->dbToSta(netBTerm);
-        }
-      } else {  // Parasitics for a net that is between two buffers. Need to
-                // iterate over the net ITerms.
-        for (odb::dbITerm* iterm : netITerms) {
-          if (iterm != nullptr) {
-            if (iterm->getIoType() == odb::dbIoType::INPUT) {
-              lastPin = db_network_->dbToSta(iterm);
-            }
+  // For each net in the topology -> set the parasitics.
+  for (unsigned netIndex = 0; netIndex < solution.netVector.size();
+       ++netIndex) {
+    // Gets the ITerms (instance pins) and BTerms (other high-level pins)
+    // from the current net.
+    odb::dbNet* net = solution.netVector[netIndex];
+    const unsigned nodesWithoutBuf = solution.nodesWithoutBufVector[netIndex];
+    odb::dbBTerm* inBTerm = solution.inPort->getBTerm();
+    odb::dbBTerm* outBTerm = solution.outPort->getBTerm();
+    odb::dbSet<odb::dbBTerm> netBTerms = net->getBTerms();
+    odb::dbSet<odb::dbITerm> netITerms = net->getITerms();
+    sta::Pin* firstPin = nullptr;
+    sta::Pin* lastPin = nullptr;
+    // Gets the sta::Pin from the beginning and end of the net.
+    if (netBTerms.size() > 1) {  // Parasitics for a purewire segment.
+                                 // First and last pin are already available.
+      firstPin = db_network_->dbToSta(inBTerm);
+      lastPin = db_network_->dbToSta(outBTerm);
+    } else if (netBTerms.size() == 1) {  // Parasitics for the end/start of a
+                                         // net. One Port and one instance pin.
+      odb::dbBTerm* netBTerm = net->get1stBTerm();
+      odb::dbITerm* netITerm = net->get1stITerm();
+      if (netBTerm == inBTerm) {
+        firstPin = db_network_->dbToSta(netBTerm);
+        lastPin = db_network_->dbToSta(netITerm);
+      } else {
+        firstPin = db_network_->dbToSta(netITerm);
+        lastPin = db_network_->dbToSta(netBTerm);
+      }
+    } else {  // Parasitics for a net that is between two buffers. Need to
+              // iterate over the net ITerms.
+      for (odb::dbITerm* iterm : netITerms) {
+        if (iterm != nullptr) {
+          if (iterm->getIoType() == odb::dbIoType::INPUT) {
+            lastPin = db_network_->dbToSta(iterm);
+          }
 
-            if (iterm->getIoType() == odb::dbIoType::OUTPUT) {
-              firstPin = db_network_->dbToSta(iterm);
-            }
+          if (iterm->getIoType() == odb::dbIoType::OUTPUT) {
+            firstPin = db_network_->dbToSta(iterm);
+          }
 
-            if (firstPin != nullptr && lastPin != nullptr) {
-              break;
-            }
+          if (firstPin != nullptr && lastPin != nullptr) {
+            break;
           }
         }
       }
-      // Sets the Pi and Elmore information.
-      const unsigned charUnit = options_->getWireSegmentUnit();
-      const double wire_cap = nodesWithoutBuf * charUnit * capPerDBU_;
-      const double wire_res = nodesWithoutBuf * charUnit * resPerDBU_;
-      openStaChar_->makePiElmore(firstPin,
-                                 sta::RiseFall::rise(),
-                                 sta::MinMaxAll::all(),
-                                 wire_cap / 2,
-                                 wire_res,
-                                 wire_cap / 2);
-      openStaChar_->setElmore(firstPin,
-                              lastPin,
-                              sta::RiseFall::rise(),
-                              sta::MinMaxAll::all(),
-                              wire_res * wire_cap);
     }
+    // Sets the Pi and Elmore information.
+    const unsigned charUnit = options_->getWireSegmentUnit();
+    const double wire_cap = nodesWithoutBuf * charUnit * capPerDBU_;
+    const double wire_res = nodesWithoutBuf * charUnit * resPerDBU_;
+    openStaChar_->makePiElmore(firstPin,
+                               sta::RiseFall::rise(),
+                               sta::MinMaxAll::all(),
+                               wire_cap / 2,
+                               wire_res,
+                               wire_cap / 2);
+    openStaChar_->setElmore(firstPin,
+                            lastPin,
+                            sta::RiseFall::rise(),
+                            sta::MinMaxAll::all(),
+                            wire_res * wire_cap);
   }
 }
 
@@ -1500,8 +1542,8 @@ TechChar::ResultData TechChar::computeTopologyResults(
     // For buffered solutions, add the cap of the input of the first buffer
     // with the capacitance of the left-most net.
     float length = std::stod(solution.topologyDescriptor[0]);
-    sta::LibertyCell* firstInstLiberty = db_network_->libertyCell(
-        db_network_->dbToSta(solution.instVector[0]));
+    sta::LibertyCell* firstInstLiberty = sceneLibertyCell(
+        db_network_->libertyCell(db_network_->dbToSta(solution.instVector[0])));
     sta::LibertyPort* firstPinLiberty
         = firstInstLiberty->findLibertyPort(charBufIn_->getName().c_str());
     float firstPinCap = firstPinLiberty->capacitance();
@@ -1790,7 +1832,7 @@ std::vector<TechChar::ResultData> TechChar::characterizationPostProcess()
 
   std::vector<ResultData> convertedSolutions;
   for (ResultData solution : selectedSolutions) {
-    if (solution.pinSlew <= options_->getMaxCharSlew()) {
+    if (solution.pinSlew <= charMaxSlew_) {
       ResultData convertedResult;
       // Processing and normalizing of output slew.
       convertedResult.pinSlew = normalizeCharResults(
@@ -1915,21 +1957,54 @@ void TechChar::create()
     // Creates the topologies for the current wirelength.
     debugPrint(
         logger_, CTS, "tech char", 1, "Wirelength = {}", setupWirelength);
-    std::vector<SolutionData> topologiesVector
-        = createPatterns(setupWirelength);
-    // Creates an OpenSTA instance.
-    createStaInstance();
-    // Setup of the parasitics for each net.
-    setParasitics(topologiesVector, setupWirelength);
-    // For each topology...
-    sta::Graph* graph = openStaChar_->ensureGraph();
-    int topoIndex = 0;
-    for (SolutionData solution : topologiesVector) {
+    const unsigned numberOfNodes
+        = setupWirelength / options_->getWireSegmentUnit();
+    const unsigned numberOfTopologies = 1U << numberOfNodes;
+    // clang-format off
+    debugPrint(logger_, CTS, "tech char", 1, "*createPatterns for #nodes = {}"
+               " #topologies = {}", numberOfNodes, numberOfTopologies);
+    // clang-format on
+    // Characterize each topology lazily in its own scratchpad block and
+    // OpenSTA instance so at most one child block is ever live under
+    // charBlock_ and power/activity recomputation only visits this topology.
+    for (unsigned solutionCounterInt = 0;
+         solutionCounterInt < numberOfTopologies;
+         solutionCounterInt++) {
       // clang-format off
       debugPrint(logger_, CTS, "tech char", 1, "*genrate combinations for "
-                 "topology: {} of {}", topoIndex + 1, topologiesVector.size());
+                 "topology: {} of {}", solutionCounterInt + 1,
+                 numberOfTopologies);
       // clang-format on
-      topoIndex++;
+      const std::bitset<5> solutionCounter(solutionCounterInt);
+      const size_t numBufNodes = solutionCounter.count();
+      // clang-format off
+      debugPrint(logger_, CTS, "tech char", 1, "*# bufs = {}; "
+                 "# nodes with buf = {}",
+                 masterNames_.size(), numBufNodes);
+      // clang-format on
+      // For each possible buffer combination (different sizes).
+      unsigned buffersCombinations
+          = getBufferingCombo(masterNames_.size(), numBufNodes);
+
+      if (buffersCombinations == 0) {
+        continue;
+      }
+
+      const std::string topoBlockName = fmt::format(
+          "topo_{}_{}", setupWirelength, solutionCounter.to_string());
+      const TopoBlockGuard topoGuard(
+          openStaChar_,
+          charCorner_,
+          odb::dbBlock::create(charBlock_, topoBlockName.c_str()));
+      SolutionData solution = createPattern(topoGuard.block(),
+                                            setupWirelength,
+                                            numberOfNodes,
+                                            solutionCounterInt);
+
+      createStaInstance(topoGuard.block());
+      setParasitics(solution);
+      sta::Graph* graph = openStaChar_->ensureGraph();
+
       // Gets the input and output port (as terms, pins and vertices).
       odb::dbBTerm* inBTerm = solution.inPort->getBTerm();
       odb::dbBTerm* outBTerm = solution.outPort->getBTerm();
@@ -1962,19 +2037,6 @@ void TechChar::create()
                                  r1,
                                  c1,
                                  piExists);
-
-      // clang-format off
-      debugPrint(logger_, CTS, "tech char", 1, "*# bufs = {}; "
-                 "# nodes with buf = {}",
-                 masterNames_.size(), solution.instVector.size());
-      // clang-format on
-      // For each possible buffer combination (different sizes).
-      unsigned buffersCombinations
-          = getBufferingCombo(masterNames_.size(), solution.instVector.size());
-
-      if (buffersCombinations == 0) {
-        continue;
-      }
 
       do {
         // For each possible load.
@@ -2049,7 +2111,6 @@ void TechChar::create()
         buffersCombinations--;
       } while (buffersCombinations != 0);
     }
-    openStaChar_.reset(nullptr);
   }
   if (logger_->debugCheck(utl::CTS, "tech char", 1)) {
     logger_->info(

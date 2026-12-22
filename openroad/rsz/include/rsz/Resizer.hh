@@ -44,6 +44,7 @@
 #include "sta/Liberty.hh"
 #include "sta/LibertyClass.hh"
 #include "sta/MinMax.hh"
+#include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Parasitics.hh"
 #include "sta/ParasiticsClass.hh"
@@ -843,7 +844,13 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   void findLongWires(sta::VertexSeq& drvrs);
   int findMaxSteinerDist(sta::Vertex* drvr, const sta::Scene* corner);
   float driveResistance(const sta::Pin* drvr_pin) const;
+  // Drive resistance from the scene's liberty models. A null scene uses the
+  // linked liberty models, the same as driveResistance(drvr_pin).
+  float driveResistance(const sta::Pin* drvr_pin,
+                        const sta::Scene* scene) const;
   float bufferDriveResistance(const sta::LibertyCell* buffer) const;
+  float bufferDriveResistance(const sta::LibertyCell* buffer,
+                              const sta::Scene* scene) const;
   // Number of VT categories among the usable (non-dont_use) buffers.
   int vtCategoryCount();
   // True when a VT swap can apply to cell: more than one usable VT, or the
@@ -1165,6 +1172,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   bool okToBufferNet(const sta::Pin* driver_pin) const;
   // False for a net outside the placer's nets during findResizeSlacks.
   bool isPlacedNet(const odb::dbNet* net) const;
+  // True when the block has logic standard cells and none of them is placed,
+  // as in a netlist straight from synthesis. Placed well taps, tie cells,
+  // and other non-logic cells do not count.
+  bool isUnplacedNetlist() const;
   sta::LibertyCell* lowestDriveBufferCell() const;
   sta::LibertyCell* selectBetterRfDriveVtCell(sta::LibertyCell* curr_cell);
   bool checkAndMarkVTSwappable(sta::Instance* inst,
@@ -1368,6 +1379,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   friend class RecoverPower;
   friend class RepairDesign;
   friend class RepairDesignTestPeer;
+  friend class ResizerTestPeer;
   friend class RepairHold;
   friend class SwapArithModules;
   friend class ConcreteSwapArithModules;

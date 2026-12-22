@@ -168,7 +168,7 @@ std::optional<bool> orientFlipsY(const odb::dbOrientType& orient)
 
 }  // namespace
 
-void Opendp::importDb(const bool fixed_only)
+void Opendp::importDb(const ImportMode mode)
 {
   block_ = db_->getChip()->getBlock();
   core_ = block_->getCoreArea();
@@ -184,7 +184,7 @@ void Opendp::importDb(const bool fixed_only)
   importClear();
   grid_->examineRows(block_);
   initPlacementDRC();
-  createNetwork(fixed_only);
+  createNetwork(mode);
   createArchitecture();
   setUpPlacementGroups();
 
@@ -221,8 +221,11 @@ void Opendp::initPlacementDRC()
                                                !odb::hasOneSiteMaster(db_));
 }
 
-void Opendp::createNetwork(const bool fixed_only)
+void Opendp::createNetwork(const ImportMode mode)
 {
+  const bool fixed_only = (mode == ImportMode::kFixedOnly);
+  const bool import_connectivity
+      = (mode == ImportMode::kAllCellsWithConnectivity);
   odb::dbBlock* block = db_->getChip()->getBlock();
   network_->setCore(core_);
   const auto row_outer_shell_rects
@@ -319,18 +322,23 @@ void Opendp::createNetwork(const bool fixed_only)
             utl::DPL, 386, "BTerm {} has no shapes.", bterm->getName());
       }
 
-      network_->addNode(bterm);
+      if (import_connectivity) {
+        network_->addNode(bterm);
+      }
     }
 
-    auto nets = block->getNets();
-    for (odb::dbNet* net : nets) {
-      // Skip supply nets.
-      if (net->getSigType().isSupply()) {
-        continue;
+    if (import_connectivity) {
+      auto nets = block->getNets();
+      for (odb::dbNet* net : nets) {
+        // Skip supply nets.
+        if (net->getSigType().isSupply()) {
+          continue;
+        }
+        network_->addEdge(net);
       }
-      network_->addEdge(net);
     }
   }
+  network_->setHasConnectivity(import_connectivity);
 
   for (odb::dbBlockage* blockage : block->getBlockages()) {
     if (!blockage->isSoft()) {

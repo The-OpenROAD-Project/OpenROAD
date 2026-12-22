@@ -111,10 +111,12 @@ TEST_F(AntennaModelTest, DiffuseOnlyFactorsApplyToDiffusionOnly)
 {
   odb::dbTechLayer* m1 = tst::addRoutingLayer(tech_, "M1");
   tst::applyAntennaRule(m1,
-                        {.area_factor = 3,
-                         .area_factor_diffuse_only = true,
-                         .side_area_factor = 2,
-                         .side_area_factor_diffuse_only = true});
+                        {
+                            .area_factor = 3,
+                            .area_factor_diffuse_only = true,
+                            .side_area_factor = 2,
+                            .side_area_factor_diffuse_only = true,
+                        });
   const AntennaModel model = makeAntennaModel(m1, getLogger());
   EXPECT_DOUBLE_EQ(model.metal_factor, 1);
   EXPECT_DOUBLE_EQ(model.diff_metal_factor, 3);
@@ -127,10 +129,13 @@ TEST_F(AntennaModelTest, DiffuseOnlyFactorsApplyToDiffusionOnly)
 TEST_F(AntennaModelTest, DiffusionTerms)
 {
   odb::dbTechLayer* m1 = tst::addRoutingLayer(tech_, "M1");
-  tst::applyAntennaRule(m1,
-                        {.area_minus_diff = 0.5,
-                         .gate_plus_diff = 0.3,
-                         .gate_plus_diff_pwl = tst::Pwl{{0, 1}, {2, 4}}});
+  tst::applyAntennaRule(
+      m1,
+      {
+          .area_minus_diff = 0.5,
+          .gate_plus_diff = 0.3,
+          .gate_plus_diff_pwl = tst::Pwl{.indices = {0, 1}, .ratios = {2, 4}},
+      });
   const AntennaModel model = makeAntennaModel(m1, getLogger());
   EXPECT_DOUBLE_EQ(model.minus_diff_factor, 0.5);
   EXPECT_DOUBLE_EQ(model.plus_diff_factor, 0.3);
@@ -248,9 +253,11 @@ TEST_F(PinValueTest, ReadPinAntenna)
       "BLOCK",
       100,
       100,
-      {{.name = "A"},
-       {.name = "Y", .io_type = odb::dbIoType::OUTPUT, .gate_area = 0.5},
-       {.name = "Z", .diff_area = 0.5}});
+      {
+          {.name = "A"},
+          {.name = "Y", .io_type = odb::dbIoType::OUTPUT, .gate_area = 0.5},
+          {.name = "Z", .diff_area = 0.5},
+      });
   odb::dbTechLayer* m1 = stack_.metal(1);
   odb::dbTechLayer* v1 = stack_.cut(1);
   odb::dbMTerm* a = master->findMTerm("A");

@@ -2,6 +2,8 @@
 // Copyright (c) 2020-2025, The OpenROAD Authors
 
 %{
+#include <sstream>
+
 #include "ord/OpenRoad.hh"
 #include "gpl/Replace.h"
 #include "odb/db.h"
@@ -44,12 +46,6 @@ static gpl::PlaceOptions getOptions(
   });
   checkKey(keys, "-initial_place_max_iter", options.initialPlaceMaxIter);
   checkKey(keys, "-initial_place_max_fanout", options.initialPlaceMaxFanout);
-  checkKey(
-      keys, "-routability_check_overflow", options.routabilityCheckOverflow);
-  checkKey(
-      keys,
-      "-routability_snapshot_overflow",
-      options.routabilitySnapshotOverflow);
   checkKey(keys, "-routability_max_density", options.routabilityMaxDensity);
   checkKey(
       keys, "-routability_target_rc_metric", options.routabilityTargetRcMetric);
@@ -65,11 +61,12 @@ static gpl::PlaceOptions getOptions(
   checkKey(keys,
            "-routability_max_inflation_total",
            options.routabilityMaxInflationTotal);
-  checkKey(
-      keys, "-routability_net_weight_max", options.routabilityNetWeightMax);
   checkKey(keys,
-           "-routability_congested_nets_percentage",
-           options.routabilityCongestedNetsPercentage);
+           "-routability_inflation_overflow",
+           options.routabilityInflationOverflows);
+  checkKey(keys,
+           "-routability_max_inflation_step",
+           options.routabilityMaxInflationStep);
   checkKey(keys, "-pad_left", options.padLeft);
   checkKey(keys, "-pad_right", options.padRight);
   checkKey(keys,
@@ -109,6 +106,17 @@ static gpl::PlaceOptions getOptions(
       options.uniformTargetDensityMode = true;
     } else {
       options.density = std::stof(it->second);
+    }
+  }
+  // global_placement has already resolved the net names to dbNet ids.
+  if (auto it = keys.find("-custom_net_weights"); it != keys.end()) {
+    odb::dbBlock* block = ord::getOpenRoad()->getDb()->getChip()->getBlock();
+    std::istringstream stream(it->second);
+    int id;
+    float weight;
+    while (stream >> id >> weight) {
+      options.customNetWeights.emplace_back(odb::dbNet::getNet(block, id),
+                                            weight);
     }
   }
   if (auto it = keys.find("-bin_grid_count"); it != keys.end()) {

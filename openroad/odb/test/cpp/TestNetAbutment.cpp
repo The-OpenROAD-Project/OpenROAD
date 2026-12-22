@@ -31,17 +31,23 @@ class NetAbutmentTest : public tst::DbFixture
                                    name,
                                    2000,
                                    2000,
-                                   {{.name = "P",
-                                     .io_type = dbIoType::INOUT,
-                                     .layer = layer,
-                                     .rect = rect}},
+                                   {
+                                       {
+                                           .name = "P",
+                                           .io_type = dbIoType::INOUT,
+                                           .layer = layer,
+                                           .rect = rect,
+                                       },
+                                   },
                                    dbMasterType::BLOCK);
     return makeInst(block_,
                     master,
                     name,
-                    {.location = {10000, 10000},
-                     .status = dbPlacementStatus::PLACED,
-                     .iterms = {{"net", "P"}}});
+                    {
+                        .location = {10000, 10000},
+                        .status = dbPlacementStatus::PLACED,
+                        .iterms = {{.net_name = "net", .term_name = "P"}},
+                    });
   }
 
   tst::LayerStack layers_;

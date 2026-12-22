@@ -266,6 +266,7 @@ class TechChar
   // Characterization attributes
 
   void initCharacterization();
+  sta::LibertyCell* sceneLibertyCell(sta::LibertyCell* lib_cell) const;
   bool isClkDlyCell(const std::string& cellName);
   void createDelayBufList();
   void finalizeRootSinkBuffers();
@@ -281,10 +282,12 @@ class TechChar
   void reduceOrExpand(std::vector<float>& values, unsigned limit);
   std::vector<float>::iterator smallestDiffIter(std::vector<float>& values);
   std::vector<float>::iterator largestDiffIter(std::vector<float>& values);
-  std::vector<SolutionData> createPatterns(unsigned setupWirelength);
-  void createStaInstance();
-  void setParasitics(const std::vector<SolutionData>& topologiesVector,
-                     unsigned setupWirelength);
+  SolutionData createPattern(odb::dbBlock* topoBlock,
+                             unsigned setupWirelength,
+                             unsigned numberOfNodes,
+                             unsigned solutionCounterInt);
+  void createStaInstance(odb::dbBlock* block);
+  void setParasitics(const SolutionData& solution);
   ResultData computeTopologyResults(const SolutionData& solution,
                                     sta::Vertex* outPinVert,
                                     float load,
@@ -343,6 +346,7 @@ class TechChar
   double capPerDBU_;  // farads/dbu
   float charSlewStepSize_ = 0.0;
   float charCapStepSize_ = 0.0;
+  float charMaxSlew_ = 0.0;
   std::vector<std::string> masterNames_;
   std::vector<float> wirelengthsToTest_;
   std::vector<float> loadsToTest_;

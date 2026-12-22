@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numeric>
@@ -292,19 +293,35 @@ void cutRows(dbBlock* block,
   // fit endcaps and placed cells later.
   vector<Rect> narrow_regions;
   if (min_row_height > 0) {
-    // The narrow region detection is checked using the distance between
-    // blockages, and since a 2-height row stack can sit between blockages that
-    // are spaced from (2 * site_height) to (3 * site_height - 1), we add the
-    // height of a site minus 1 to the min_row_height.
-    const int min_region_height
-        = min_row_height + rows.begin()->getSite()->getHeight() - 1;
+    // A region is narrow if the rows lying entirely inside it stack up to
+    // less than min_row_height. Measuring the rows, not the distance between
+    // the blockages, keeps a stack of exactly min_row_height in a region
+    // aligned to the rows, and counts only the whole rows that fit in a
+    // region that is not.
+    vector<int> row_bottoms;
+    vector<int> row_tops;
+    for (dbRow* row : rows) {
+      const Rect row_bbox = row->getBBox();
+      row_bottoms.push_back(row_bbox.yMin());
+      row_tops.push_back(row_bbox.yMax());
+    }
+    std::ranges::sort(row_bottoms);
+    std::ranges::sort(row_tops);
+    auto stacked_rows_height = [&](const int y_min, const int y_max) {
+      const auto bottom = std::ranges::lower_bound(row_bottoms, y_min);
+      const auto top = std::ranges::upper_bound(row_tops, y_max);
+      if (bottom == row_bottoms.end() || top == row_tops.begin()) {
+        return 0;
+      }
+      return std::max(0, *std::prev(top) - *bottom);
+    };
     // Core top/bottom edges are added as
     // sentinel obstruction bands so slivers between a blockage and the
     // core boundary are captured by the same pair scan. A sentinel is only
     // ever paired with a real blockage: pairing the two sentinels with each
     // other measures the core height itself, which would mark the whole core
     // narrow - and so cut away every row - on a core shorter than
-    // min_region_height.
+    // min_row_height.
     const Rect core = block->getCoreArea();
     vector<Rect> bands = effective_blockages;
     const size_t blockage_count = bands.size();
@@ -321,7 +338,7 @@ void cutRows(dbBlock* block,
         if (below.yMax() >= above.yMin()) {
           continue;
         }
-        if (above.yMin() - below.yMax() >= min_region_height) {
+        if (stacked_rows_height(below.yMax(), above.yMin()) >= min_row_height) {
           continue;
         }
         const int xMin = std::max(below.xMin(), above.xMin());
