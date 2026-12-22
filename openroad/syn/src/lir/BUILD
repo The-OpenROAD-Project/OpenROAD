@@ -41,6 +41,7 @@ cc_library(
         "RegPinTypes.cc",
         "Traversal.cc",
         "WellFormed.cc",
+        "Wiring.cc",
     ],
     hdrs = [
         "BitRange.h",
@@ -67,6 +68,7 @@ cc_library(
         "Traversal.h",
         "TriTypes.h",
         "WellFormed.h",
+        "Wiring.h",
     ],
     # In `defines` so that every dependent sees the same ObjIndex.
     defines = select({
