@@ -19,8 +19,6 @@ class FlexWavefrontGrid
                 "FlexWavefrontGrid backTraceBuffer_ assumes <= 8 bits");
   static constexpr uint8_t kBufferMask
       = static_cast<uint8_t>((1u << WAVEFRONTBITSIZE) - 1u);
-  static constexpr uint8_t kBufferHighMask
-      = static_cast<uint8_t>(0b111u << (WAVEFRONTBITSIZE - DIRBITSIZE));
 
  public:
   FlexWavefrontGrid(int xIn,
@@ -100,15 +98,15 @@ class FlexWavefrontGrid
   }
   bool operator<(const FlexWavefrontGrid& b) const
   {
-    const uint64_t kA = primaryKey();
-    const uint64_t kB = b.primaryKey();
-    if (kA != kB) {
-      return kA > kB;
+    const uint64_t key = primaryKey();
+    const uint64_t otherKey = b.primaryKey();
+    if (key != otherKey) {
+      return key > otherKey;
     }
-    const uint32_t k2A = secondaryKey();
-    const uint32_t k2B = b.secondaryKey();
-    if (k2A != k2B) {
-      return k2A > k2B;
+    const uint32_t secondary = secondaryKey();
+    const uint32_t otherSecondary = b.secondaryKey();
+    if (secondary != otherSecondary) {
+      return secondary > otherSecondary;
     }
     return b.tieBreakBetter(*this);
   }
@@ -151,7 +149,6 @@ class FlexWavefrontGrid
   {
     return static_cast<frDirEnum>(flags_ & 0b111u);
   }
-  bool isBufferFull() const { return (flags_ & kBufferHighMask) != 0; }
   frDirEnum shiftAddBuffer(const frDirEnum& dir)
   {
     const uint32_t buf = flags_ & kBufferMask;
@@ -185,7 +182,9 @@ static_assert(sizeof(FlexWavefrontGrid) == 56);
 
 // 4-ary min-heap with 16-byte inline keys and FlexWavefrontGrid payloads in an
 // indexed free-list pool. The root sits at kRoot = 3 so every 4-child group
-// starts at a multiple of 4 ((idx - 2) << 2) and fits in a 64-byte cache line.
+// starts at a 4-element (64-byte) offset within heap_ ((idx - 2) << 2). Since
+// std::vector only guarantees 16-byte alignment, a group can span up to two
+// cache lines unless heap_.data() happens to be 64-byte aligned.
 class FlexWavefront
 {
  public:
@@ -326,19 +325,23 @@ class FlexWavefront
     HeapEntry* const heap = heap_.data();
     const size_t n = heap_.size();
     while (true) {
-      const size_t c0 = (idx - 2) << 2;
-      if (c0 >= n) {
+      const size_t firstChild = (idx - 2) << 2;
+      if (firstChild >= n) {
         break;
       }
-      size_t bestChild = c0;
-      if (c0 + 3 < n) [[likely]] {
-        const size_t m01 = better(heap[c0 + 1], heap[c0]) ? c0 + 1 : c0;
-        const size_t m23 = better(heap[c0 + 3], heap[c0 + 2]) ? c0 + 3 : c0 + 2;
-        bestChild = better(heap[m23], heap[m01]) ? m23 : m01;
+      size_t bestChild = firstChild;
+      if (firstChild + 3 < n) [[likely]] {
+        const size_t best01 = better(heap[firstChild + 1], heap[firstChild])
+                                  ? firstChild + 1
+                                  : firstChild;
+        const size_t best23 = better(heap[firstChild + 3], heap[firstChild + 2])
+                                  ? firstChild + 3
+                                  : firstChild + 2;
+        bestChild = better(heap[best23], heap[best01]) ? best23 : best01;
       } else {
-        for (size_t c = c0 + 1; c < n; ++c) {
-          if (better(heap[c], heap[bestChild])) {
-            bestChild = c;
+        for (size_t child = firstChild + 1; child < n; ++child) {
+          if (better(heap[child], heap[bestChild])) {
+            bestChild = child;
           }
         }
       }

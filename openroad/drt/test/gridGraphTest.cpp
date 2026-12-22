@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <queue>
+#include <random>
 #include <utility>
 #include <vector>
 
@@ -449,6 +450,34 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
   }
 }
 
+namespace {
+
+void expectWavefrontGridEq(const FlexWavefrontGrid& got,
+                           const FlexWavefrontGrid& exp)
+{
+  EXPECT_EQ(got.primaryKey(), exp.primaryKey());
+  EXPECT_EQ(got.secondaryKey(), exp.secondaryKey());
+  EXPECT_EQ(got.getCost(), exp.getCost());
+  EXPECT_EQ(got.getPathCost(), exp.getPathCost());
+  EXPECT_EQ(got.x(), exp.x());
+  EXPECT_EQ(got.y(), exp.y());
+  EXPECT_EQ(got.z(), exp.z());
+  EXPECT_EQ(got.isPrevViaUp(), exp.isPrevViaUp());
+  EXPECT_EQ(got.getTLength(), exp.getTLength());
+  EXPECT_EQ(got.getLastDir(), exp.getLastDir());
+  EXPECT_EQ(got.getBackTraceBuffer(), exp.getBackTraceBuffer());
+  frCoord got_vx = 0;
+  frCoord got_vy = 0;
+  frCoord exp_vx = 0;
+  frCoord exp_vy = 0;
+  got.getVLength(got_vx, got_vy);
+  exp.getVLength(exp_vx, exp_vy);
+  EXPECT_EQ(got_vx, exp_vx);
+  EXPECT_EQ(got_vy, exp_vy);
+}
+
+}  // namespace
+
 TEST(FlexWavefrontTest, MatchesStdPriorityQueueAndReplaceTop)
 {
   auto make_grid = [](int x,
@@ -496,12 +525,7 @@ TEST(FlexWavefrontTest, MatchesStdPriorityQueueAndReplaceTop)
         const FlexWavefrontGrid exp = ref.top();
         ref.pop();
         ref.push(items[i]);
-        EXPECT_EQ(got.getCost(), exp.getCost());
-        EXPECT_EQ(got.getPathCost(), exp.getPathCost());
-        EXPECT_EQ(got.x(), exp.x());
-        EXPECT_EQ(got.y(), exp.y());
-        EXPECT_EQ(got.z(), exp.z());
-        EXPECT_EQ(got.getBackTraceBuffer(), exp.getBackTraceBuffer());
+        expectWavefrontGridEq(got, exp);
         continue;
       }
     }
@@ -513,15 +537,141 @@ TEST(FlexWavefrontTest, MatchesStdPriorityQueueAndReplaceTop)
     const FlexWavefrontGrid got = wf.popTop();
     const FlexWavefrontGrid exp = ref.top();
     ref.pop();
-    EXPECT_EQ(got.getCost(), exp.getCost());
-    EXPECT_EQ(got.getPathCost(), exp.getPathCost());
-    EXPECT_EQ(got.x(), exp.x());
-    EXPECT_EQ(got.y(), exp.y());
-    EXPECT_EQ(got.z(), exp.z());
-    EXPECT_EQ(got.isPrevViaUp(), exp.isPrevViaUp());
-    EXPECT_EQ(got.getTLength(), exp.getTLength());
-    EXPECT_EQ(got.getBackTraceBuffer(), exp.getBackTraceBuffer());
+    expectWavefrontGridEq(got, exp);
   }
+  EXPECT_TRUE(wf.empty());
+}
+
+TEST(FlexWavefrontTest, RandomizedInterleavedOpsAndFullTies)
+{
+  std::mt19937 rng(0x5eed1234u);  // NOLINT(bugprone-random-generator-seed)
+  const std::vector<int> zs = {-2, -1, 0, 1, 15, 61, 62, 63, 100};
+  const std::vector<frCoord> dists = {-500, -1, 0, 10, 10, 200};
+  const std::vector<frCost> costs = {0, 100, 100, 100, 250, 5000};
+  const std::vector<frCost> paths = {0, 1, 63, 64, 65, 127, 1024};
+  const std::vector<frCoord> vlengths = {-20, 0, 15, 15, 90};
+  const std::vector<frCoord> tlengths = {0, 1, 4, 12};
+
+  auto rand_grid = [&] {
+    return FlexWavefrontGrid(static_cast<int>(rng() % 5),
+                             static_cast<int>(rng() % 5),
+                             zs[rng() % zs.size()],
+                             vlengths[rng() % vlengths.size()],
+                             vlengths[rng() % vlengths.size()],
+                             (rng() & 1u) != 0,
+                             tlengths[rng() % tlengths.size()],
+                             dists[rng() % dists.size()],
+                             paths[rng() % paths.size()],
+                             costs[rng() % costs.size()],
+                             static_cast<uint8_t>(rng() & 0x3Fu));
+  };
+
+  FlexWavefront wf;
+  for (int round = 0; round < 3; ++round) {
+    if (round > 0) {
+      wf.cleanup();
+    }
+    std::priority_queue<FlexWavefrontGrid> ref;
+    std::vector<FlexWavefrontGrid> recent;
+    recent.reserve(256);
+
+    auto pick_candidate = [&] {
+      const uint32_t kind = rng() % 10;
+      if (!ref.empty() && kind == 0) {
+        // Exact duplicate full tie against current queue top.
+        return ref.top();
+      }
+      if (!recent.empty() && kind == 1) {
+        // Exact duplicate full tie against a previously inserted entry.
+        return recent[rng() % recent.size()];
+      }
+      if (!recent.empty() && kind == 2) {
+        // Near-tie differing only in low-order payload fields.
+        const FlexWavefrontGrid& base = recent[rng() % recent.size()];
+        frCoord vx = 0;
+        frCoord vy = 0;
+        base.getVLength(vx, vy);
+        const uint32_t field = rng() % 4;
+        if (field == 0) {
+          vx = vlengths[rng() % vlengths.size()];
+        } else if (field == 1) {
+          vy = vlengths[rng() % vlengths.size()];
+        }
+        const bool prev_up
+            = (field == 2) ? !base.isPrevViaUp() : base.isPrevViaUp();
+        const uint8_t buf
+            = (field == 3) ? static_cast<uint8_t>(
+                                 (base.getBackTraceBuffer() ^ 0x15u) & 0x3Fu)
+                           : base.getBackTraceBuffer();
+        const frCoord dist = static_cast<frCoord>(
+            (base.primaryKey() & 0xFFFFFFFFu) ^ 0x80000000u);
+        return FlexWavefrontGrid(base.x(),
+                                 base.y(),
+                                 base.z(),
+                                 vx,
+                                 vy,
+                                 prev_up,
+                                 base.getTLength(),
+                                 dist,
+                                 base.getPathCost(),
+                                 base.getCost(),
+                                 buf);
+      }
+      return rand_grid();
+    };
+
+    for (int op = 0; op < 800; ++op) {
+      const uint32_t action = rng() % 100;
+      if (wf.empty() || action < 50) {
+        const FlexWavefrontGrid item = pick_candidate();
+        wf.push(item);
+        ref.push(item);
+        if (recent.size() < 256) {
+          recent.push_back(item);
+        } else {
+          recent[rng() % recent.size()] = item;
+        }
+      } else if (action < 75) {
+        expectWavefrontGridEq(wf.top(), ref.top());
+        const FlexWavefrontGrid got = wf.popTop();
+        const FlexWavefrontGrid exp = ref.top();
+        ref.pop();
+        expectWavefrontGridEq(got, exp);
+      } else if (action < 95) {
+        const FlexWavefrontGrid cand = pick_candidate();
+        const bool wf_outranks = wf.outranksTop(cand);
+        const bool ref_outranks = ref.top() < cand;
+        ASSERT_EQ(wf_outranks, ref_outranks)
+            << "round=" << round << " op=" << op;
+        if (!wf_outranks) {
+          const FlexWavefrontGrid got = wf.replaceTop(cand);
+          const FlexWavefrontGrid exp = ref.top();
+          ref.pop();
+          ref.push(cand);
+          expectWavefrontGridEq(got, exp);
+        } else {
+          wf.push(cand);
+          ref.push(cand);
+        }
+      } else {
+        expectWavefrontGridEq(wf.top(), ref.top());
+        wf.pop();
+        ref.pop();
+      }
+      ASSERT_EQ(wf.size(), ref.size());
+      ASSERT_EQ(wf.empty(), ref.empty());
+    }
+
+    while (!ref.empty()) {
+      expectWavefrontGridEq(wf.top(), ref.top());
+      const FlexWavefrontGrid got = wf.popTop();
+      const FlexWavefrontGrid exp = ref.top();
+      ref.pop();
+      expectWavefrontGridEq(got, exp);
+    }
+    EXPECT_TRUE(wf.empty());
+  }
+  wf.fit();
   EXPECT_TRUE(wf.empty());
 }
 

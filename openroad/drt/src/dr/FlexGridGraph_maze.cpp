@@ -390,8 +390,11 @@ frCost FlexGridGraph::getEstCost(frMIdx nextX,
       = std::max({estCtx.dstX1 - nextXCoord, nextXCoord - estCtx.dstX2, 0});
   const frCoord minCostY
       = std::max({estCtx.dstY1 - nextYCoord, nextYCoord - estCtx.dstY2, 0});
-  const frCoord minCostZ = std::max(
-      {estCtx.dstZHeight1 - nextZHeight, nextZHeight - estCtx.dstZHeight2, 0});
+  const frCoord minCostZ = std::max({
+      estCtx.dstZHeight1 - nextZHeight,
+      nextZHeight - estCtx.dstZHeight2,
+      0,
+  });
 
   // bend cost
   int bendCnt = 0;
@@ -1042,12 +1045,13 @@ bool FlexGridGraph::search(std::vector<FlexMazeIdx>& connComps,
     }
     wavefront_.push(currGrid);
   }
-  // The successor to process next when it bypasses the queue.
+  // Next wavefront entry returned directly by expandWavefront (either a
+  // bypassing successor or the previous queue top from replaceTop).
   FlexWavefrontGrid currGrid(0, 0, 0, 0, 0, false, 0, 0, 0, 0);
-  bool hasBypass = false;
+  bool hasNext = false;
   const Node* const nodes = nodes_.data();
-  while (hasBypass || !wavefront_.empty()) {
-    if (!hasBypass) {
+  while (hasNext || !wavefront_.empty()) {
+    if (!hasNext) {
       currGrid = wavefront_.popTop();
     }
     if (debug_) {
@@ -1056,7 +1060,7 @@ bool FlexGridGraph::search(std::vector<FlexMazeIdx>& connComps,
     const frMIdx currNodeIdx = getIdx(currGrid.x(), currGrid.y(), currGrid.z());
     const Node& currNode = nodes[currNodeIdx];
     if (currNode.prevDir != 0) {
-      hasBypass = false;
+      hasNext = false;
       continue;
     }
     if (graphics_) {
@@ -1073,7 +1077,7 @@ bool FlexGridGraph::search(std::vector<FlexMazeIdx>& connComps,
       return true;
     }
     // expand and update wavefront
-    hasBypass = expandWavefront(
+    hasNext = expandWavefront(
         currGrid, currNodeIdx, estCtx, centerPt, route_with_jumpers, currGrid);
   }
   return false;
