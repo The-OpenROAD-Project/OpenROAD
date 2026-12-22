@@ -26,7 +26,8 @@ namespace syn::lir {
 enum class OpSpecKind : uint8_t
 {
   kSingleOp,  // one L-IR op
-  kDatapath,  // a signed sum of products (extractDatapath; not created yet)
+  // Gated, shifted signed sum of products (extractDatapath; not created yet).
+  kDatapath,
 };
 
 struct OpOperand
@@ -51,43 +52,68 @@ inline bool isPort(const OpOperand& operand)
   return !operand.constant.isValid();
 }
 
-// One term of a datapath spec: +/- operands[a] (* operands[b]). Terms index
-// OpSpec::operands (at most 32767 operands); an operand may appear in several
-// terms, or twice in one (a square). Example: a*b - c is {0, 1}, {2, negate}.
+// One term of the exact datapath sum:
+//   S = sum_i (-1)^negate_i * e_i * 2^shift_i * A_i * B_i
+// A_i = operands[a], B_i = operands[b] (1 if b == kNone), extended per
+// OpOperand::is_signed. e_i = 1 if en == kNone, else operands[en] (or
+// !operands[en] when invert_en is set, sharing one select across 2-way
+// mutually exclusive terms). Operands (<= 32767) may be reused as a, b, or en;
+// every operand must appear at least once.
 struct DatapathTerm
 {
   static constexpr int16_t kNone = -1;
 
   int16_t a = kNone;
-  int16_t b = kNone;  // kNone: the term is operands[a] alone
-  bool negate = false;
+  int16_t b = kNone;       // kNone: operands[a] alone
+  int16_t en = kNone;      // kNone: unconditional; else 1-bit unsigned port
+  bool negate = false;     // subtract from S
+  bool invert_en = false;  // gate on !operands[en] (requires en != kNone)
+  // Non-negative; must be < result_lsb + result_width for kAdd and < mod_width
+  // for modular kEq (unbounded for kSlt and exact kEq).
+  int32_t shift = 0;
 
   bool operator==(const DatapathTerm&) const = default;
   template <typename H>
   friend H AbslHashValue(H h, const DatapathTerm& t)
   {
-    return H::combine(std::move(h), t.a, t.b, t.negate);
+    return H::combine(
+        std::move(h), t.a, t.b, t.en, t.negate, t.invert_en, t.shift);
   }
 };
+static_assert(sizeof(DatapathTerm) == 12,
+              "DatapathTerm must stay 12 bytes with no padding");
 
 struct OpSpec
 {
   OpSpecKind kind = OpSpecKind::kSingleOp;
-  // kSingleOp: the L-IR op, with its conventions (Op.h).
-  // kDatapath: what is done with the sum S of the terms, an exact integer
-  // (each operand extended by its is_signed, no overflow): kAdd = S
-  // truncated to result_width, kSlt = (S < 0), kEq = (S == 0).
+  // kSingleOp: L-IR op (Op.h); terms empty, result_lsb and mod_width 0.
+  // kDatapath (non-empty terms, all operands referenced):
+  //   kAdd: bits [result_lsb + result_width - 1 : result_lsb] of S
+  //         (floor(S / 2^result_lsb) mod 2^result_width).
+  //   kSlt: 1-bit (S < 0) on exact S.
+  //   kEq:  1-bit (S == 0), or (S mod 2^mod_width) == 0 if mod_width > 0.
   Op op = Op::kAdd;
-  int result_width = 0;
+  int result_width = 0;             // must be 1 for kDatapath kSlt and kEq
   std::vector<OpOperand> operands;  // kSingleOp: in fanin order
   std::vector<DatapathTerm> terms;  // kDatapath only
+  // kDatapath + kAdd only (0 otherwise); result_lsb + result_width <=
+  // INT32_MAX. Preserves OperatorImpl across dead-lower-bit pruning.
+  int32_t result_lsb = 0;
+  // kDatapath + kEq only (0 = exact S == 0; > 0 = modular zero-sum check).
+  int32_t mod_width = 0;
 
   bool operator==(const OpSpec&) const = default;
   template <typename H>
   friend H AbslHashValue(H h, const OpSpec& s)
   {
-    return H::combine(
-        std::move(h), s.kind, s.op, s.result_width, s.operands, s.terms);
+    return H::combine(std::move(h),
+                      s.kind,
+                      s.op,
+                      s.result_width,
+                      s.operands,
+                      s.terms,
+                      s.result_lsb,
+                      s.mod_width);
   }
 };
 
