@@ -8,6 +8,7 @@
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "drt/PinAccessService.h"
 #include "est/EstimateParasitics.h"
 #include "grt/GlobalRouter.h"
 #include "gtest/gtest.h"
@@ -27,6 +28,7 @@
 #include "sta/Transition.hh"
 #include "sta/Units.hh"
 #include "tst/IntegratedFixture.h"
+#include "utl/ServiceRegistry.h"
 
 namespace est {
 namespace {
@@ -818,7 +820,30 @@ TEST_F(TestEstimateParasitics, SpefReadClearsSourceAndInvalidNets)
   EXPECT_EQ(ep_.pendingNetCount(), 0);
   EXPECT_TRUE(ep_.hasValidWireParasitic(clk_pin, clk_net));
   EXPECT_STREQ(ep_.parasiticsSource(), "spef");
+
+  // IncrementalParasiticsGuard after spefRead() (no IncrementalGRoute) must
+  // still flush dirty pin access on exit so post-DRT swaps do not leave
+  // pin_access_idx_ == -1.
+  struct StubPinAccessService : public drt::PinAccessService
+  {
+    int updates = 0;
+    void updateDirtyPinAccess() override { ++updates; }
+  } stub_pa;
+  service_registry_.provide<drt::PinAccessService>(&stub_pa);
   EXPECT_NO_THROW({ IncrementalParasiticsGuard guard(&ep_); });
+  EXPECT_EQ(stub_pa.updates, 1);
+
+  // If spefRead() resets parasitics_src_ while an IncrementalParasiticsGuard
+  // owns an IncrementalGRoute, the guard destructor must still free it.
+  ep_.setParasiticsSrc(ParasiticsSrc::kDetailedRouting);
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    ASSERT_NE(ep_.getIncrementalGRT(), nullptr);
+    ep_.spefRead();
+  }
+  EXPECT_EQ(ep_.getIncrementalGRT(), nullptr);
+  EXPECT_EQ(stub_pa.updates, 2);
+  service_registry_.withdraw<drt::PinAccessService>(&stub_pa);
 }
 
 TEST_F(TestEstimateParasitics, ClearLayersReplacesAndPreservesFallback)

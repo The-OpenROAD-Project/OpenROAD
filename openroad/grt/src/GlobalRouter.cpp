@@ -8409,7 +8409,8 @@ bool mastersHaveSameRoutingGeometry(odb::dbMaster* old_master,
   if (old_master == nullptr || new_master == nullptr) {
     return false;
   }
-  if (old_master->getOrigin() != new_master->getOrigin()
+  if (old_master->getType() != new_master->getType()
+      || old_master->getOrigin() != new_master->getOrigin()
       || old_master->getWidth() != new_master->getWidth()
       || old_master->getHeight() != new_master->getHeight()
       || old_master->getMTermCount() != new_master->getMTermCount()) {

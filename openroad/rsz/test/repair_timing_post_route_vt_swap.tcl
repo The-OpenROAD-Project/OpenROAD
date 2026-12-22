@@ -85,6 +85,12 @@ check "WNS improved under spef" {
 check "design remains routed after spef vt_swap" {
   design_is_routed -verbose
 } 1
+# Swapped cells must have refreshed pin access so a subsequent
+# detailed_route -no_pin_access does not crash on pin_access_idx_ == -1.
+detailed_route -no_pin_access -verbose 0
+check "design remains routed after spef vt_swap and detailed_route -no_pin_access" {
+  design_is_routed -verbose
+} 1
 
 # Case 2: global_routing parasitics active (IncrementalGRoute) during post-DRT
 # vt_swap preserves all detailed wires.
