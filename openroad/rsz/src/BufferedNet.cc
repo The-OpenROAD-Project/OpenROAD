@@ -508,6 +508,41 @@ BufferedNetPtr Resizer::makeBufferedNet(const sta::Pin* drvr_pin,
   return nullptr;
 }
 
+bool Resizer::canMakeBufferedNet(const sta::Pin* drvr_pin) const
+{
+  switch (estimate_parasitics_->getParasiticsSrc()) {
+    case est::ParasiticsSrc::kPlacement:
+      break;
+    case est::ParasiticsSrc::kGlobalRouting:
+    case est::ParasiticsSrc::kDetailedRouting:
+      return true;
+    case est::ParasiticsSrc::kNone:
+      return false;
+  }
+
+  // Matches EstimateParasitics::makeSteinerTree(): the flat net needs at least
+  // two pins and every connected ITerm/BTerm must be placed.
+  odb::dbNet* db_net = db_network_->findFlatDbNet(drvr_pin);
+  if (db_net == nullptr) {
+    return false;
+  }
+
+  int pin_count = 0;
+  for (odb::dbITerm* iterm : db_net->getITerms()) {
+    ++pin_count;
+    if (!iterm->getInst()->getPlacementStatus().isPlaced()) {
+      return false;
+    }
+  }
+  for (odb::dbBTerm* bterm : db_net->getBTerms()) {
+    ++pin_count;
+    if (!bterm->getFirstPinPlacementStatus().isPlaced()) {
+      return false;
+    }
+  }
+  return pin_count >= 2;
+}
+
 using SteinerPtAdjacents = std::vector<std::vector<SteinerPt>>;
 using SteinerPtPinVisited
     = std::unordered_set<odb::Point, est::PointHash, est::PointEqual>;

@@ -1101,6 +1101,9 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                                 float* buffer_delay_saved_out = nullptr);
 
   // === Buffered-net construction ==========================================
+  // False when makeBufferedNet() is known to return nullptr: no parasitics
+  // source, or a net without a Steiner tree in placement mode.
+  bool canMakeBufferedNet(const sta::Pin* drvr_pin) const;
   BufferedNetPtr makeBufferedNet(const sta::Pin* drvr_pin,
                                  const sta::Scene* scene);
   BufferedNetPtr makeBufferedNetSteiner(const sta::Pin* drvr_pin,

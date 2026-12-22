@@ -1190,11 +1190,11 @@ TEST_F(TestResizerMt, RebufferMtDropsTreeWithDontTouchLoadBehindBuffer)
   EXPECT_EQ(std::ranges::count(buffered_after, load_pin), 0);
 }
 
-// In placement-parasitics mode, EstimateParasitics::makeSteinerTree() returns
-// nullptr whenever any flat pin on the driver net is unplaced.  Both
+// Resizer::makeBufferedNet() returns nullptr without a parasitics source, and
+// in placement mode whenever any flat pin on the driver net is unplaced.  Both
 // BufferGenerator and RebufferMtGenerator must reject such targets in
 // isApplicable() instead of calling makeBufferedNet() and warning RSZ-0075.
-TEST_F(TestResizerMt, BufferGeneratorsRejectUnplacedNetInPlacementMode)
+TEST_F(TestResizerMt, BufferGeneratorsRejectNetWithoutBufferedNet)
 {
   ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
   ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
@@ -1243,6 +1243,26 @@ TEST_F(TestResizerMt, BufferGeneratorsRejectUnplacedNetInPlacementMode)
   }
   EXPECT_TRUE(legacy_generator.isApplicable(target));
   EXPECT_TRUE(pe_generator.isApplicable(target));
+
+  // 4. An unplaced port rejects the net even when its instances are placed.
+  Target port_target = makeTarget("out0", "load0", "Z");
+  port_target.fanout = 1;
+  port_target.estimator_context
+      = DelayEstimator::buildContext(resizer_, port_target, 0);
+  EXPECT_FALSE(legacy_generator.isApplicable(port_target));
+  EXPECT_FALSE(pe_generator.isApplicable(port_target));
+
+  odb::dbBPin* bpin = odb::dbBPin::create(block_->findBTerm("out0"));
+  odb::dbBox::create(
+      bpin, db_->getTech()->findLayer("metal1"), 0, 0, 1000, 1000);
+  bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  EXPECT_TRUE(legacy_generator.isApplicable(port_target));
+  EXPECT_TRUE(pe_generator.isApplicable(port_target));
+
+  // 5. Without a parasitics source, even a fully placed net is rejected.
+  ep_.setParasiticsSrc(est::ParasiticsSrc::kNone);
+  EXPECT_FALSE(legacy_generator.isApplicable(target));
+  EXPECT_FALSE(pe_generator.isApplicable(target));
 }
 
 TEST_F(TestResizerMt, BottleneckAnalysisWeighsTheViolatingCone)

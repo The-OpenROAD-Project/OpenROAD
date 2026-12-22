@@ -186,12 +186,6 @@ class MoveGenerator
     return *target.input_cap_budgets;
   }
 
-  // === Shared placement guard for Steiner-based rebuffering =================
-  // Matches EstimateParasitics::makeSteinerTree(): in placement mode, Steiner
-  // tree construction returns nullptr unless the flat net has at least two
-  // pins and every connected ITerm/BTerm is placed.
-  bool canBuildBufferedNetForPlacement(const sta::Pin* driver_pin) const;
-
   // === Shared generator dependencies =======================================
   Resizer& resizer_;
   MoveCommitter& committer_;

@@ -8,13 +8,11 @@
 #include <tuple>
 
 #include "db_sta/dbNetwork.hh"
-#include "est/EstimateParasitics.h"
 #include "odb/db.h"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
-#include "sta/NetworkClass.hh"
 #include "sta/Transition.hh"
 
 namespace rsz {
@@ -101,42 +99,6 @@ bool MoveGenerator::weakerCellFirst(const sta::LibertyCell* lhs,
   return std::tie(lhs_drive_resistance, lhs_max_drive_resistance, lhs_intrinsic)
          > std::tie(
              rhs_drive_resistance, rhs_max_drive_resistance, rhs_intrinsic);
-}
-
-bool MoveGenerator::canBuildBufferedNetForPlacement(
-    const sta::Pin* driver_pin) const
-{
-  est::EstimateParasitics* estimate_parasitics = resizer_.estimateParasitics();
-  if (estimate_parasitics == nullptr
-      || estimate_parasitics->getParasiticsSrc()
-             != est::ParasiticsSrc::kPlacement) {
-    return true;
-  }
-
-  sta::dbNetwork* db_network = resizer_.dbNetwork();
-  if (!db_network->isPlaced(driver_pin)) {
-    return false;
-  }
-
-  odb::dbNet* db_net = db_network->findFlatDbNet(driver_pin);
-  if (db_net == nullptr) {
-    return false;
-  }
-
-  int pin_count = 0;
-  for (odb::dbITerm* iterm : db_net->getITerms()) {
-    ++pin_count;
-    if (!iterm->getInst()->getPlacementStatus().isPlaced()) {
-      return false;
-    }
-  }
-  for (odb::dbBTerm* bterm : db_net->getBTerms()) {
-    ++pin_count;
-    if (!bterm->getFirstPinPlacementStatus().isPlaced()) {
-      return false;
-    }
-  }
-  return pin_count >= 2;
 }
 
 }  // namespace rsz

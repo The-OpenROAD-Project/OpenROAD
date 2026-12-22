@@ -141,7 +141,7 @@ bool RebufferMtGenerator::isApplicable(const Target& target) const
          && target.fanout < kRebufferMaxFanout
          && resizer_.okToBufferNet(target.driver_pin)
          && target.estimator_context.has_value()
-         && canBuildBufferedNetForPlacement(target.driver_pin);
+         && resizer_.canMakeBufferedNet(target.driver_pin);
 }
 
 void RebufferMtGenerator::prepareInputs(Target& target) const
