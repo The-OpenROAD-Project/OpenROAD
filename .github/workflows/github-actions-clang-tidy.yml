@@ -1,4 +1,4 @@
-name: clang-tidy-bazel
+name: clang-tidy
 
 on:
   pull_request:
@@ -8,13 +8,13 @@ on:
 # Read-only by design: fork PRs get a read-only GITHUB_TOKEN regardless of
 # what this block requests, so this workflow only builds clang-tidy and
 # uploads the findings as an artifact. The companion workflow
-# `clang-tidy-bazel-post` runs on `workflow_run` in the base repo context
+# `clang-tidy-post` runs on `workflow_run` in the base repo context
 # with a writable token and posts the reviewdog comments.
 permissions:
   contents: read
 
 jobs:
-  Clang-Tidy-Bazel:
+  Clang-Tidy:
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && 'self-hosted-ubuntu-26.04' || 'ubuntu-26.04' }}
     steps:
       - name: Check out repository code
@@ -35,7 +35,7 @@ jobs:
           bazelisk-version: 1.x
           bazelisk-cache: true
 
-      - name: Run bazel clang-tidy
+      - name: Run clang-tidy
         run: |
           # The anonymous, read-only Buildbarn cache comes from .bazelrc; this
           # job neither uploads nor uses a secret.
@@ -81,7 +81,7 @@ jobs:
       - name: Upload clang-tidy artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: clang-tidy-bazel
+          name: clang-tidy
           path: |
             clang-tidy.txt
             pr-meta.txt

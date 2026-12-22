@@ -1,8 +1,8 @@
-name: clang-tidy-bazel-post
+name: clang-tidy-post
 
 # Runs in the base repository's context with a writable GITHUB_TOKEN, so it
 # can post reviewdog comments on PRs opened from forks (which the upstream
-# `clang-tidy-bazel` workflow cannot, since fork pull_request runs get a
+# `clang-tidy` workflow cannot, since fork pull_request runs get a
 # read-only token by GitHub's design).
 #
 # Security: this workflow MUST NOT execute untrusted PR code. It only reads
@@ -12,7 +12,7 @@ name: clang-tidy-bazel-post
 
 on:
   workflow_run:
-    workflows: ["clang-tidy-bazel"]
+    workflows: ["clang-tidy"]
     types:
       - completed
 
@@ -48,7 +48,7 @@ jobs:
       - name: Download clang-tidy artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          name: clang-tidy-bazel
+          name: clang-tidy
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
