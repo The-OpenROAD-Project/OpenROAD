@@ -8016,6 +8016,8 @@ bool Resizer::swapPins(sta::Instance* inst,
   sta_->disconnectPin(found_pin2);
   db_network_->connectPin(
       found_pin2, (sta::Net*) flat_net_pin1, (sta::Net*) mod_net_pin1, false);
+  // Swap any remaining explicit pin-level user activity to follow its signal.
+  sta_->swapUserActivity(found_pin1, found_pin2);
 
   if (!journal) {
     odb::dbDatabase::commitEco(block_);

@@ -770,6 +770,41 @@ TEST_F(TestResizer, BufferRemovalSkipsUnsafeTransfers)
                    .has_value());
 }
 
+TEST_F(TestResizer, SwapPinsSwapsExplicitUserActivity)
+{
+  readVerilogAndSetup("TestResizer_SwapPinsFeedthroughModNet_pre.v");
+
+  odb::dbInst* gate = block_->findInst("target");
+  ASSERT_NE(gate, nullptr);
+  sta::Instance* sta_gate = db_network_->dbToSta(gate);
+  sta::LibertyPort* port_a1 = findLibertyPort(sta_gate, "A1");
+  sta::LibertyPort* port_a2 = findLibertyPort(sta_gate, "A2");
+  ASSERT_NE(port_a1, nullptr);
+  ASSERT_NE(port_a2, nullptr);
+
+  sta::Pin* pin_a1 = db_network_->dbToSta(findITerm(gate, "A1"));
+  sta::Pin* pin_a2 = db_network_->dbToSta(findITerm(gate, "A2"));
+  sta_->setUserActivity(
+      pin_a1, sta::PwrActivity(3.0e8f, 0.40f, sta::PwrActivityOrigin::user));
+#ifdef STA_OPENROAD_FORK
+  // Only the OpenROAD fork caches ActivitySim results.
+  sta_->setUserActivity(
+      pin_a2,
+      sta::PwrActivity(1.0e8f, 0.60f, sta::PwrActivityOrigin::simulation));
+#endif
+
+  ASSERT_TRUE(resizer_.swapPins(sta_gate, port_a1, port_a2));
+
+  // Explicit pin-level user activity moves to the swapped pin, and a cached
+  // simulation entry on the peer pin is not moved onto pin_a1.
+  EXPECT_FALSE(sta_->userActivity(pin_a1).has_value());
+  const auto moved = sta_->userActivity(pin_a2);
+  ASSERT_TRUE(moved.has_value());
+  EXPECT_EQ(moved->origin(), sta::PwrActivityOrigin::user);
+  EXPECT_FLOAT_EQ(moved->density(), 3.0e8f);
+  EXPECT_FLOAT_EQ(moved->duty(), 0.40f);
+}
+
 TEST_F(TestResizer, BufferRemovalRollbackRestoresActivity)
 {
   readDefForTiming("remove_buffers3.def");
