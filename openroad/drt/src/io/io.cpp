@@ -1718,6 +1718,8 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
     con->setMaxEdges(rule->isMaxEdgesValid() ? rule->getMaxEdges() : -1);
     con->setMinAdjacentLength(
         rule->isMinAdjLength1Valid() ? rule->getMinAdjLength1() : -1);
+    con->setMinAdjacentLength2(
+        rule->isMinAdjLength2Valid() ? rule->getMinAdjLength2() : -1);
     con->setNoAdjEol(rule->isNoAdjacentEol() ? rule->getEolWidth() : -1);
     con->setEolWidth(rule->isNoBetweenEol() ? rule->getEolWidth() : -1);
     con->setExceptRectangle(rule->isExceptRectangle());
@@ -3633,7 +3635,7 @@ void io::Writer::updateDbConn(odb::dbBlock* block,
             } else if (segStyle.getEndStyle()
                        == frEndStyle(frcTruncateEndStyle)) {
               _wire_encoder.addPoint(end.x(), end.y(), 0, 0);
-            } else if (segStyle.getBeginStyle()
+            } else if (segStyle.getEndStyle()
                        == frEndStyle(frcVariableEndStyle)) {
               _wire_encoder.addPoint(end.x(), end.y(), segStyle.getEndExt(), 0);
             }

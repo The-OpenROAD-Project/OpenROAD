@@ -6,12 +6,14 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace odb {
 class dbBTerm;
 class dbDatabase;
 class dbInst;
+class dbNet;
 
 }  // namespace odb
 namespace sta {
@@ -135,6 +137,8 @@ struct PlaceOptions
   bool powerDrivenMode = false;
   float powerDrivenNetWeight = 1;
   std::vector<int> powerDrivenClockLeafOverflows{64, 20};
+  // User-given wirelength weight multipliers; nets not listed stay at 1.
+  std::vector<std::pair<odb::dbNet*, float>> customNetWeights{};
   float timingDrivenNetsPercentage = 10;
   float overflow = 0.1;
   int nesterovPlaceMaxIter = 5000;
@@ -257,6 +261,14 @@ class Replace
                 const std::string& images_path);
 
  private:
+  // Builds pbc_ and pbVec_ (top level first, then one per group) if they do
+  // not exist yet. Returns whether any instance is placeable.
+  bool initPlacerBase(const PlaceOptions& options,
+                      bool check_density,
+                      bool skip_nets_and_pins);
+  // Errors if pbc_ was built without nets and pins (by
+  // getUniformTargetDensity) and not reset before placement.
+  void checkPlacerBaseHasNets() const;
   bool initNesterovPlace(const PlaceOptions& options,
                          int threads,
                          bool check_density);
@@ -266,6 +278,9 @@ class Replace
   // The top-level (unfenced/full-die) region is always nbVec_[0].
   NesterovBase* getTopLevelNB() const;
   void initIoPinPlace();
+  // Set the custom weight of the GNets holding the listed nets.
+  void applyCustomNetWeights(
+      const std::vector<std::pair<odb::dbNet*, float>>& weights);
 
   odb::dbDatabase* db_ = nullptr;
   sta::dbSta* sta_ = nullptr;

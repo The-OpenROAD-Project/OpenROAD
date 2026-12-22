@@ -231,5 +231,68 @@ TEST_F(TestWriteReadDbHier, WriteReadOdbMultiBlocks)
   EXPECT_EQ(child_inst_2->getName(), "child_inst");
 }
 
+// Mod iterms of a mod inst in a child block must be found in that mod inst
+// after a read, not in the top block's mod inst with the same id.
+TEST_F(TestWriteReadDbHier, WriteReadOdbChildBlockModITerms)
+{
+  SetUpTmpPath("WriteReadOdbChildBlockModITerms");
+  db_->setHierarchy(true);
+
+  // Top block: one mod inst with one mod iterm.
+  dbModule* top_mod = dbModule::create(block_, "TOP_MOD");
+  ASSERT_TRUE(top_mod);
+  dbModBTerm* top_mod_x = dbModBTerm::create(top_mod, "X");
+  ASSERT_TRUE(top_mod_x);
+  dbModInst* top_mi
+      = dbModInst::create(block_->getTopModule(), top_mod, "top_mi");
+  ASSERT_TRUE(top_mi);
+  ASSERT_TRUE(dbModITerm::create(top_mi, "X", top_mod_x));
+
+  // Child block: a mod inst with the same id as top_mi and two mod iterms.
+  dbBlock* child_block = dbBlock::create(block_, "CHILD_BLOCK");
+  ASSERT_TRUE(child_block);
+  dbModule* parent_mod = dbModule::create(child_block, "PARENT");
+  ASSERT_TRUE(parent_mod);
+  dbModule* leaf_mod = dbModule::create(child_block, "LEAF");
+  ASSERT_TRUE(leaf_mod);
+  dbModBTerm* leaf_a = dbModBTerm::create(leaf_mod, "A");
+  ASSERT_TRUE(leaf_a);
+  dbModBTerm* leaf_b = dbModBTerm::create(leaf_mod, "B");
+  ASSERT_TRUE(leaf_b);
+  dbModInst* child_mi = dbModInst::create(parent_mod, leaf_mod, "child_mi");
+  ASSERT_TRUE(child_mi);
+  ASSERT_EQ(child_mi->getId(), top_mi->getId());
+  ASSERT_TRUE(dbModITerm::create(child_mi, "A", leaf_a));
+  ASSERT_TRUE(dbModITerm::create(child_mi, "B", leaf_b));
+
+  //--------------------------------------------------------------
+  // Write ODB and read back
+  //--------------------------------------------------------------
+  dbDatabase* db2 = writeReadDb();
+  dbBlock* top_block2 = db2->getChip()->getBlock();
+
+  dbModInst* top_mi2 = top_block2->findModInst("top_mi");
+  ASSERT_NE(top_mi2, nullptr);
+  dbModITerm* top_x2 = top_mi2->findModITerm("X");
+  ASSERT_NE(top_x2, nullptr);
+  EXPECT_EQ(top_x2->getParent(), top_mi2);
+  EXPECT_EQ(top_mi2->findModITerm("A"), nullptr);
+  EXPECT_EQ(top_mi2->findModITerm("B"), nullptr);
+
+  dbBlock* child_block2 = top_block2->findChild("CHILD_BLOCK");
+  ASSERT_NE(child_block2, nullptr);
+  dbModule* parent_mod2 = child_block2->findModule("PARENT");
+  ASSERT_NE(parent_mod2, nullptr);
+  dbModInst* child_mi2 = parent_mod2->findModInst("child_mi");
+  ASSERT_NE(child_mi2, nullptr);
+  for (const char* name : {"A", "B"}) {
+    dbModITerm* iterm = child_mi2->findModITerm(name);
+    ASSERT_NE(iterm, nullptr) << name;
+    EXPECT_STREQ(iterm->getName(), name);
+    EXPECT_EQ(iterm->getParent(), child_mi2);
+  }
+  EXPECT_EQ(child_mi2->findModITerm("X"), nullptr);
+}
+
 }  // namespace
 }  // namespace odb

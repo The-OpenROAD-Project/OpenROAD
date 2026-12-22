@@ -224,7 +224,6 @@ cc_library(
         "src/AbstractGraphics.cpp",
         "src/backendContext.h",
         "src/clockBase.cpp",
-        "src/clockBase.h",
         "src/densityGradientBackend.h",
         "src/fftsg.cpp",
         "src/fftsg2d.cpp",
@@ -273,6 +272,7 @@ cc_library(
     hdrs = [
         "include/gpl/Replace.h",
         "src/AbstractGraphics.h",
+        "src/clockBase.h",
         "src/fft.h",
         "src/fftBackend.h",
         "src/graphicsNone.h",

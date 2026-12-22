@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "odb/db.h"
+#include "odb/dbSet.h"
 #include "rcx/extRCap.h"
 #include "utl/Logger.h"
 

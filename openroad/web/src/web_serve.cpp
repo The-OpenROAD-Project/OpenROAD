@@ -45,6 +45,7 @@
 #include "boost/asio/steady_timer.hpp"
 #include "boost/asio/strand.hpp"
 #include "boost/system/error_code.hpp"
+#include "odb/db.h"
 // NOLINTNEXTLINE(misc-include-cleaner)
 #include "boost/beast/core.hpp"
 // NOLINTNEXTLINE(misc-include-cleaner)
@@ -871,15 +872,7 @@ void WebServer::stop()
     }
     web::Gui::get()->setChartFactory({});
   }
-  if (log_sink_) {
-    logger_->removeSink(log_sink_);
-    log_sink_.reset();
-  }
 
-  if (shutdown_listener_) {
-    shutdown_listener_();
-    shutdown_listener_ = {};
-  }
   // Cancel the periodic log drain so its handler stops re-arming.  The
   // cancel is posted onto the timer's strand so it runs serialized with
   // scheduleLogDrain — calling cancel() directly from the caller thread
@@ -891,6 +884,12 @@ void WebServer::stop()
     net::post(timer->get_executor(), [timer] { timer->cancel(); });
   }
   stopAndJoinIoThreads();
+  // The acceptor and its retry timer belong to the io threads, so they close
+  // only after the join.
+  if (shutdown_listener_) {
+    shutdown_listener_();
+    shutdown_listener_ = {};
+  }
   // Reset only after threads are joined so no handler can dereference
   // the timer mid-shutdown.
   log_drain_timer_.reset();
