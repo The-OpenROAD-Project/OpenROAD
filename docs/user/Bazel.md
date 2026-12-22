@@ -83,7 +83,8 @@ Keep the default for the local edit-rebuild loop.
 ### Coverage
 
 Use these steps to make an HTML coverage report for the C++ code.
-They need `lcov` and initialized submodules, and they are tested on Linux with lcov 2.0.
+They need initialized submodules and the `lcov` package, which also provides `genhtml`.
+They are tested on Linux with lcov 2.4 for `//openroad/utl/...`.
 Run all commands from the root of the checkout.
 
 1. Run the tests of one module with coverage, or use `//openroad/...` for the full tree:
@@ -117,8 +118,10 @@ Notes on the commands:
 - `--rc derive_function_end_line=0` is necessary because Bazel's LLVM coverage output has no function end lines.
   Without it, lcov derives them and can stop with an `inconsistent` error.
 
-The coverage config in `.bazelrc` leaves out OpenSTA, `openroad/drt/src/gr`, and `openroad/drt/src/db/grObj`.
-A report for one module counts only the code that the tests of that module reach.
+Only C++ unit tests (`cc_test`) add data to the report.
+Tcl and Python regression tests also run, but their test rule does not collect C++ coverage.
+A report for one module counts only the code that the unit tests of that module reach.
+The coverage config in `.bazelrc` leaves out OpenSTA.
 
 The coverage config sets per-test limits of 15, 60, 100, and 120 minutes for the short, moderate, long, and eternal timeout categories.
 The limits allow for the runtime cost of instrumentation and fit the Buildbarn action limit of 120 minutes.
