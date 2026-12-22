@@ -132,7 +132,6 @@ TEST_F(BufferingFlowTest, FullRebufferFollowsGlobalRoutes)
   logger_.redirectStringBegin();
   resizer_.fullyRebuffer(/*pin=*/nullptr);
   EXPECT_FALSE(logger_.redirectStringEnd().empty());
-  estimatePlacement();
   EXPECT_GT(tns(), tns_before);
   EXPECT_EQ(logicSignature(), before);
 }

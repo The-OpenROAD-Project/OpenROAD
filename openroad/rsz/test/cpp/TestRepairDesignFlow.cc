@@ -74,7 +74,8 @@ class RepairDesignFlowTest : public RszDesignFixture
     return longest * 1e6;
   }
 
-  // Number of signal drivers that break their slew or capacitance limit.
+  // Number of signal pins, drivers and loads, that break their slew limit or,
+  // for drivers, their capacitance limit.
   int electricalViolations()
   {
     sta_->checkSlewsPreamble();
@@ -82,7 +83,7 @@ class RepairDesignFlowTest : public RszDesignFixture
     int violations = 0;
     for (odb::dbITerm* iterm : block_->getITerms()) {
       const sta::Pin* iterm_pin = network_->dbToSta(iterm);
-      if (iterm->getNet() == nullptr || !iterm->isOutputSignal()) {
+      if (iterm->getNet() == nullptr || iterm->getSigType().isSupply()) {
         continue;
       }
       const sta::RiseFall* rf = nullptr;

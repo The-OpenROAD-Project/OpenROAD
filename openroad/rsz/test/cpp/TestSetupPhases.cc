@@ -411,7 +411,8 @@ TEST_F(SetupMoveTest, SizeDownFanoutReducesDriverLoad)
   loadFanoutLogic();
   const double area_before = resizer_.computeDesignArea();
   repairWith({MoveType::kSizeDownFanout});
-  EXPECT_LE(resizer_.computeDesignArea(), area_before);
+  EXPECT_GT(wns(), wns_before_);
+  EXPECT_LT(resizer_.computeDesignArea(), area_before);
 }
 
 TEST_F(SetupMoveTest, BufferInsertsBuffers)
@@ -482,6 +483,7 @@ TEST_F(SetupMoveTest, SwapPinsMovesLateInputToFastPin)
   estimatePlacement();
   const int insts_before = instCount();
   repairWith({MoveType::kSwapPins});
+  EXPECT_GT(wns(), wns_before_);
   EXPECT_EQ(instCount(), insts_before);
 }
 
@@ -490,7 +492,8 @@ TEST_F(SetupMoveTest, UnbufferRemovesChainBuffers)
   loadBufferChain();
   const int bufs_before = countMasters("BUF");
   repairWith({MoveType::kUnbuffer});
-  EXPECT_LE(countMasters("BUF"), bufs_before);
+  EXPECT_GT(wns(), wns_before_);
+  EXPECT_LT(countMasters("BUF"), bufs_before);
 }
 
 TEST_F(SetupMoveTest, CloneSplitsHighFanoutGate)
