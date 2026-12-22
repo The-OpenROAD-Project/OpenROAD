@@ -1094,8 +1094,8 @@ frCoord maxCutTableSpacing(const frLef58CutSpacingTableConstraint* con)
     }
   }
   // The table's classes may carry a side suffix, as in "VA/SIDE".
-  for (const auto& names : {rows, cols}) {
-    for (const auto& [name, idx] : names) {
+  for (const auto* names : {&rows, &cols}) {
+    for (const auto& [name, idx] : *names) {
       spc = std::max(
           spc, rule->getExactAlignedSpacing(name.substr(0, name.find('/'))));
     }

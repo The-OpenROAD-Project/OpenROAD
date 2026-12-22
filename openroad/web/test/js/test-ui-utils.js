@@ -7,10 +7,10 @@ import { applyArrowStep, boundsEqual, computeBoundsTransforms, computeScaleBar,
          cssColorToHex, escapeMarkup, fittedTileSizeCss, installWheelPanning,
          isValidHexColor, kArrowStepDefault, kZoomMargin, maxUsefulZoom,
          MAX_TILE_ZOOM, niceRoundParts, websocketUrlFrom, withBusyCursor }
-    from '../../src/ui-utils.js';
+    from '../../out/ui-utils.js';
 import { isDeviceExactTileSize, TILE_SIZE_CSS, TILE_SIZE_QUANTUM }
-    from '../../src/tile-request.js';
-import { tclQuote } from '../../src/ui-utils.js';
+    from '../../out/tile-request.js';
+import { tclQuote } from '../../out/ui-utils.js';
 
 // The 5% Qt margin applied to a rect's dimension, as computeBoundsTransforms
 // does before converting it.

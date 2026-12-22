@@ -1,6 +1,6 @@
 # Utilities
 
-The utility module contains the `man` command.
+The utility module (`utl`) provides Prometheus metrics export (`utl::startPrometheusEndpoint`), interactive manual pages (`man`), and output redirection (`tee`).
 
 ## Commands
 
@@ -13,45 +13,40 @@ The utility module contains the `man` command.
 
 OpenROAD includes a metrics endpoint server that can track internal tool metrics over time.
 
-![page](../../docs/images/grafana.png)
+![Grafana dashboard](../../docs/images/grafana.png)
 
-To use this feature you need to do the following start the prometheus and grafana collectors
+To use this feature, start the Prometheus and Grafana collectors as described in the [monitoring instructions](../../etc/monitoring/README.md):
 
-[Detailed instructions](../../etc/monitoring/README.md):
 ```shell
-$ cd etc/monitoring
-$ docker compose up -d
+cd etc/monitoring
+docker compose up -d
 ```
 
-This will start a grafana endpoint ready to collect from the OpenROAD application you would
-like to track. By default it's looking for an http server running on port 8080 on your localhost.
+This starts Prometheus configured in `etc/monitoring/prometheus/prometheus.yml` to scrape `host.docker.internal:8080`, with Grafana using Prometheus as its data source.
+Open Grafana at `http://localhost:3000` (username `admin`, password `grafana`), go to the Dashboards tab, and select `Services` and then `OpenROAD` to view the pre-made dashboard.
 
-To start the metrics endpoint in OpenROAD, run:
+Start the metrics endpoint in OpenROAD with the following syntax (for example, `utl::startPrometheusEndpoint 8080`):
+
 ```tcl
-utl::startPrometheusEndpoint 8080
+utl::startPrometheusEndpoint port
 ```
 
-This is all configurable in the docker compose file, and you should be able to access grafana by going to
-http://localhost:3000 username: admin, password: grafana. Go to the dashboard tab and click service,
-then OpenROAD to see the pre-made dashboard.
+#### Options
 
-## Man installation
-
-The `man` command can be installed optionally as part of the OpenROAD
-binary. For more instructions, please refer to [here](manREADME.md).
+| Switch Name | Description |
+| ----- | ----- |
+| `port` | TCP port for the Prometheus HTTP metrics endpoint (for example, `8080`). The type is `int` in the range `[0-65535]`; `0` lets the OS choose an ephemeral port. Required. |
 
 ### Man
 
-The `man` command in OpenROAD is similar in functionality to Unix
-(and Unix-like operating systems such as Linux) . It is used to 
-display the manual pages for various applications, tools and error 
-messages. These manual pages provide detailed information about how
-to use a particular command or function, along with its syntax and options.
+The `man` command in OpenROAD displays manual pages for the OpenROAD CLI, module commands, and logger messages.
+Each manual page documents a command or message ID along with its syntax and options.
 
-This can be used for a range of commands in different levels as follows:
-- Level 1: Top-level openroad command (e.g. `man openroad`)
-- Level 2: Individual module commands (e.g. `man clock_tree_synthesis`)
-- Level 3: Info, error, warning messages (e.g. `man CTS-0001`)
+The `man` command searches three manual levels:
+
+- Level 1: Top-level `openroad` command (for example, `man openroad`)
+- Level 2: Individual module commands (for example, `man clock_tree_synthesis`)
+- Level 3: Info, warning, and error messages (for example, `man CTS-0001`)
 
 ```tcl
 man
@@ -62,24 +57,15 @@ man
 
 #### Options
 
-| Switch Name | Description | 
+| Switch Name | Description |
 | ----- | ----- |
-| `name` | Name of the command/message to query. |
-| `-manpath` | Include optional path to man pages (e.g. ~/OpenROAD/docs/cat). |
-| `-no_pager` | This flag determines whether you wish to see all of the man output at once. Default value is `False`, which shows a buffered output. |
-
-## Example scripts
-
-You may run various commands or message IDs for man pages.
-```
-man openroad
-man clock_tree_synthesis
-man CTS-0005
-```
+| `name` | Name of the command or message ID to query. The type is `string`. Required. |
+| `-manpath` | Path to the directory that contains the `cat1`, `cat2`, and `cat3` folders (for example, `/path/to/OpenROAD/bazel-bin/docs/cat` for Bazel builds or `/path/to/OpenROAD/docs/cat` for Make builds). Use an absolute path or `$env(HOME)`; Tcl 9 does not expand `~`. The type is `string`. The default is `PREFIX/share/openroad/man/cat` for an installed binary, or `bazel-bin/docs/cat` under `bazelisk run`. If the given path does not contain `cat1`, `man` falls back to the default path. |
+| `-no_pager` | Print the entire manual page at once without interactive paging. By default, CLI sessions display 40 lines at a time and GUI sessions disable paging automatically. |
 
 ### tee
 
-Redirect a commands output to a file and standard out.
+Redirect a command's output to a file or Tcl variable and standard output.
 
 ```tcl
 tee (-file filename | -variable name)
@@ -90,30 +76,51 @@ tee (-file filename | -variable name)
 
 #### Options
 
-| Switch Name | Description | 
+| Switch Name | Description |
 | ----- | ----- |
-| `-file filename` | File to redirect output into. |
-| `-variable name` | Direct output into a variable. |
-| `-append` | Append to file. |
-| `-quiet` | Do not send output to standard out. |
-| `command` | Command to execute. |
+| `-file` | File path to write command output to. The type is `string`. One of `-file` or `-variable` is required. |
+| `-variable` | Tcl variable name to store command output in. The type is `string`. One of `-file` or `-variable` is required. |
+| `-append` | Append output to the target file or variable instead of overwriting it. |
+| `-quiet` | Do not send output to standard output. |
+| `command` | Tcl command block to execute. The type is `string`. Required. |
 
 ## Example scripts
 
+Start the Prometheus metrics endpoint:
+
+```tcl
+utl::startPrometheusEndpoint 8080
 ```
+
+Query CLI, command, and message manual pages:
+
+```tcl
+man openroad
+man clock_tree_synthesis
+man CTS-0001
+```
+
+Redirect command output with `tee`:
+
+```tcl
 tee -file output.rpt { report_design_area }
-tee -quiet -file output.rpt { report_floating_nets }
+tee -append -quiet -file output.rpt { report_floating_nets }
+tee -variable area_rpt { report_design_area }
 ```
+
+## Man installation
+
+Build man pages standalone with `bazelisk build //docs:man_pages`, or build and install them with OpenROAD using `bazelisk run //:install`.
+See the [Man pages guide](https://openroad.readthedocs.io/en/latest/user/ManPages.html) for usage examples and [docs/README.md](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/docs/README.md) for the full Bazel and Make documentation build instructions.
 
 ## Regression tests
 
-There are a set of regression tests in `./test`. For more information, refer to this [section](../../README.md#regression-tests). 
+There are a set of regression tests in `./test`.
+For more information, refer to this [section](../../README.md#regression-tests).
 
-For information regarding the Man page test framework, refer to this
-[link](../../docs/src/test/README.md).
+For information regarding the Man page test framework, refer to this [link](../../docs/src/test/README.md).
 
-You should also be aware of the [README](../../docs/contrib/ReadmeFormat.md) and [Tcl](../../docs/contrib/TclFormat.md) format enforced to ensure
-accurate parsing of man pages. 
+You should also be aware of the [README](../../docs/contrib/ReadmeFormat.md) and [Tcl](../../docs/contrib/TclFormat.md) format enforced to ensure accurate parsing of man pages.
 
 Simply run the following command:
 
@@ -128,7 +135,7 @@ bazelisk test //openroad/utl/...
 ## Authors
 
 MAN command is written by Jack Luar with guidance from members of the OpenROAD team,
-including: Cho Moon, Matt Liberty. 
+including: Cho Moon, Matt Liberty.
 
 ## License
 

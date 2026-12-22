@@ -6,6 +6,7 @@
 #include <random>
 #include <stdexcept>
 
+#include "DataType.h"
 #include "Graph2D.h"
 #include "gtest/gtest.h"
 #include "utl/Logger.h"
@@ -67,7 +68,7 @@ class Graph2DTestPeer
     MissingFlag,
     UntrackedValue,
     DuplicateEntry,
-    OutOfBounds
+    OutOfBounds,
   };
 
   static void corruptDirtyList(Graph2D& graph,
@@ -279,10 +280,10 @@ class Graph2DTest : public testing::Test
 
 TEST_F(Graph2DTest, ReconcilesAddUpdateAndIntervalMutations)
 {
-  graph_.addUsageH({0, 4}, 2, 2);
-  graph_.addUsageV(3, {0, 4}, 2);
-  graph_.updateUsageH({1, 3}, 2, &net_, -2);
-  graph_.updateUsageV(3, {1, 3}, &net_, -2);
+  graph_.addUsageH({.lo = 0, .hi = 4}, 2, 2);
+  graph_.addUsageV(3, {.lo = 0, .hi = 4}, 2);
+  graph_.updateUsageH({.lo = 1, .hi = 3}, 2, &net_, -2);
+  graph_.updateUsageV(3, {.lo = 1, .hi = 3}, &net_, -2);
   graph_.updateUsageH(4, 4, &net_, 1);
   graph_.updateUsageV(5, 3, &net_, 1);
   graph_.addUsageH(4, 4, -1);
@@ -324,8 +325,8 @@ TEST_F(Graph2DTest, PreservesWithinRunCongestionHistory)
 
 TEST_F(Graph2DTest, ReconcilesCanceledAndConvertedEstimates)
 {
-  graph_.updateEstUsageH({0, 3}, 1, &net_, 0.5);
-  graph_.updateEstUsageV(2, {0, 3}, &net_, 0.5);
+  graph_.updateEstUsageH({.lo = 0, .hi = 3}, 1, &net_, 0.5);
+  graph_.updateEstUsageV(2, {.lo = 0, .hi = 3}, &net_, 0.5);
   graph_.updateEstUsageH(1, 1, &net_, -0.5);
   graph_.updateEstUsageV(2, 1, &net_, -0.5);
   graph_.updateEstUsageH(2, 1, &net_, 0.5);
@@ -520,7 +521,7 @@ TEST_F(Graph2DTest, DeduplicatesAndReusesPendingListsAcrossManyRuns)
 
 TEST_F(Graph2DTest, RandomMutationsMatchLegacyRebuild)
 {
-  std::mt19937 random(1234);
+  std::mt19937 random(1234);  // NOLINT(bugprone-random-generator-seed)
   for (int run = 0; run < 200; run++) {
     for (int update = 0; update < 50; update++) {
       const int x = random() % (kXGrid - 1);
@@ -695,7 +696,7 @@ TEST_F(Graph2DTest, SparseResetsMatchFullGridAcrossRepeatedRuns)
 {
   Graph2D reference;
   reference.copyRoutingStateFrom(graph_, false);
-  std::mt19937 random(4567);
+  std::mt19937 random(4567);  // NOLINT(bugprone-random-generator-seed)
   for (int run = 0; run < 200; ++run) {
     SCOPED_TRACE(run);
     for (int update = 0; update < 20; ++update) {
@@ -741,7 +742,7 @@ TEST_F(Graph2DTest, HistoryUpdateMatchesFullGridScan)
 {
   Graph2D reference;
   reference.copyRoutingStateFrom(graph_, false);
-  std::mt19937 random(7890);
+  std::mt19937 random(7890);  // NOLINT(bugprone-random-generator-seed)
   int actual_adj = 0;
   int reference_adj = 0;
   for (int run = 0; run < 100; ++run) {
@@ -761,7 +762,10 @@ TEST_F(Graph2DTest, HistoryUpdateMatchesFullGridScan)
         const int x = random() % (kXGrid - 1);
         const int y = random() % (kYGrid - 1);
         const int usage = random() % 2 ? 1 : -1;
-        const int cap = random() % 4 == 0 ? (random() % 2 ? 1 : -1) : 0;
+        int cap = 0;
+        if (random() % 4 == 0) {
+          cap = random() % 2 ? 1 : -1;
+        }
         for (auto* graph : {&graph_, &reference}) {
           if (usage > 0 || graph->getUsageH(x, y) > 0) {
             graph->addUsageH(x, y, usage);
@@ -777,7 +781,10 @@ TEST_F(Graph2DTest, HistoryUpdateMatchesFullGridScan)
           }
         }
       }
-      const int up_type = iteration < 8 ? 1 : (iteration % 3 ? 2 : 3);
+      int up_type = 1;
+      if (iteration >= 8) {
+        up_type = iteration % 3 ? 2 : 3;
+      }
       if (iteration == 8) {
         graph_.InitLastUsage(2);
         Graph2DTestPeer::resetHistory(reference, 2);
@@ -863,11 +870,13 @@ TEST_F(Graph2DTest, DirtyListCheckDetectsCorruptionBeforeReset)
   int max_adj = 0;
   graph_.updateCongestionHistory(1, 20, false, max_adj);
   using Fault = Graph2DTestPeer::DirtyListFault;
-  for (const auto fault : {Fault::MissingEntry,
-                           Fault::MissingFlag,
-                           Fault::UntrackedValue,
-                           Fault::DuplicateEntry,
-                           Fault::OutOfBounds}) {
+  for (const auto fault : {
+           Fault::MissingEntry,
+           Fault::MissingFlag,
+           Fault::UntrackedValue,
+           Fault::DuplicateEntry,
+           Fault::OutOfBounds,
+       }) {
     SCOPED_TRACE(static_cast<int>(fault));
     for (const auto direction :
          {EdgeDirection::Horizontal, EdgeDirection::Vertical}) {

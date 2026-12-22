@@ -160,6 +160,21 @@ compile_pip_requirements(
     requirements_txt = "requirements_black_lock_3_13.txt",
 )
 
+py_binary(
+    name = "bump_python_requirements",
+    srcs = ["bump_python_requirements.py"],
+)
+
+py_test(
+    name = "bump_python_requirements_test",
+    size = "small",
+    srcs = [
+        "bump_python_requirements.py",
+        "bump_python_requirements_test.py",
+    ],
+    imports = ["."],
+)
+
 # Various tcl libraries that we want to embed into the binary.
 pkg_files(
     name = "tcl_core_files",

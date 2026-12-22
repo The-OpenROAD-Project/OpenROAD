@@ -189,9 +189,9 @@ struct CellMatch
 
 struct DelayEstimationParameters
 {
-  float nand_delay;
-  float fixed_slews[2];
-  const sta::Scene* corner;
+  float nand_delay = 0.0f;
+  float fixed_slews[2] = {0.0f, 0.0f};
+  const sta::Scene* corner = nullptr;
 };
 
 // Cell matches keyed by truth table.  Holding on to one across `synthesize`

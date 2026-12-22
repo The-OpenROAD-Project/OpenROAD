@@ -92,7 +92,6 @@
 #include <vector>
 
 #include "CoverMap.h"
-#include "Evaluator.h"
 #include "Model.h"
 #include "ModelBuilder.h"
 #include "ModelJson.h"
@@ -104,8 +103,11 @@
 #include "fsv/Solver.h"
 #include "fsv/Stack.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "odb/defin.h"
 #include "odb/lefin.h"
+#include "openroad/pex/src/Evaluator.h"
+#include "pex/ExtractOptions.h"
 #include "utl/Logger.h"
 
 namespace {
@@ -1385,7 +1387,8 @@ void vias(Lab& lab)
       totals[with_cut] = row.total();
       sigma = std::hypot(sigma, row.sigma[layout.wire]);
     }
-    const std::string name = cut + " at the " + where + " L=" + fmt(length);
+    std::string name = cut;
+    name.append(" at the ").append(where).append(" L=").append(fmt(length));
     lab.row("e8", name, "total", totals[1], sigma, totals[0]);
     lab.row("e8", name, "via_excess", totals[1] - totals[0], sigma);
   }
@@ -1919,8 +1922,8 @@ void farCovers(Lab& lab)
         how += (how.empty() ? "" : "+") + part.key;
       }
       const PerLength open = per_length(above, "");
-      const std::string label
-          = std::string(above ? "over " : "under ") + name + " (" + how + ")";
+      std::string label = above ? "over " : "under ";
+      label.append(name).append(" (").append(how).push_back(')');
       lab.row("e12", label, "total", truth.total, 0, mapped.total);
       lab.row("e12", label + " open", "total", truth.total, 0, open.total);
       lab.row("e12",
@@ -2260,8 +2263,12 @@ void compareNet(Lab& lab,
     for (const auto& [quantity, value] : quantities) {
       const auto it = earlier.find({name, quantity});
       if (it == earlier.end()) {
-        throw std::invalid_argument(name + " " + quantity + " is not in "
-                                    + options.truth);
+        std::string msg = name;
+        msg.append(" ")
+            .append(quantity)
+            .append(" is not in ")
+            .append(options.truth);
+        throw std::invalid_argument(msg);
       }
       lab.row(experiment,
               name,
@@ -3586,9 +3593,11 @@ void denseContext(Lab& lab)
           = parts.coverage > 0 ? rail_width / parts.coverage : rail_pitch;
       const pex::NetIndex nets[2]
           = {builder.net("rail_a"), builder.net("rail_b")};
-      int k = 0;
-      for (double x = -margin + (pitch / 2); x < length + margin;
-           x += pitch, k++) {
+      for (int k = 0;; k++) {
+        const double x = -margin + (pitch / 2) + k * pitch;
+        if (x >= length + margin) {
+          break;
+        }
         builder.add(
             lab.layer(below), nets[k % 2], x, y_lo, x + rail_width, y_hi);
       }
@@ -3604,9 +3613,11 @@ void denseContext(Lab& lab)
     if (parts.crossings) {
       const pex::NetIndex nets[2]
           = {builder.net("cross_a"), builder.net("cross_b")};
-      int k = 0;
-      for (double x = -margin + (cross_pitch / 2); x < length + margin;
-           x += cross_pitch, k++) {
+      for (int k = 0;; k++) {
+        const double x = -margin + (cross_pitch / 2) + k * cross_pitch;
+        if (x >= length + margin) {
+          break;
+        }
         builder.add(
             lab.layer(above), nets[k % 2], x, y_lo, x + cross_width, y_hi);
       }
@@ -3709,11 +3720,14 @@ void diagonal(Lab& lab)
               = pattern.build(lab.stack());
           const fsv::CapRow row
               = lab.solve(section.geometry, section.wire, options.tol);
+          const char* variant_suffix = "";
+          if (variant == 1) {
+            variant_suffix = " +neighbors";
+          } else if (variant == 2) {
+            variant_suffix = " +neighbor near only";
+          }
           const std::string name = other + " wd=" + fmt(width_factor)
-                                   + "wmin gap=" + fmt(gap)
-                                   + (variant == 1   ? " +neighbors"
-                                      : variant == 2 ? " +neighbor near only"
-                                                     : "");
+                                   + "wmin gap=" + fmt(gap) + variant_suffix;
           lab.row("e11",
                   name,
                   "diag/len",

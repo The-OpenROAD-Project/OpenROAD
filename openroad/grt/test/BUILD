@@ -86,6 +86,7 @@ TESTS = [
     "pin_access2",
     "pin_access2_cugr",
     "pin_access_fallback_cugr",
+    "pin_access_failed_incremental",
     "pin_edge",
     "pin_track_not_aligned",
     "pre_routed1",
@@ -99,6 +100,9 @@ TESTS = [
     "read_segments_error4",
     "read_segments_error5",
     "read_segments_error6",
+    "rectilinear_die_pin_edge",
+    "rectilinear_macro_pin_edge",
+    "rectilinear_macro_pin_edge_cugr",
     "region_adjustment",
     "remove_buffers1",
     "remove_buffers2",
@@ -126,11 +130,13 @@ TESTS = [
     "repair_antennas_only_diodes_cugr",
     "repair_antennas_only_jumpers",
     "repair_antennas_only_jumpers_cugr",
+    "repair_antennas_post_drt",
     "repair_antennas_post_drt_above_max_layer_cugr",
     "repair_antennas_post_drt_below_min_cugr",
     "repair_antennas_post_drt_cugr",
     "repair_antennas_post_drt_relief_cugr",
     "repair_antennas_post_drt_relief_ndr_cugr",
+    "repair_antennas_post_drt_reroute_cugr",
     "repair_antennas_allow_congestion",
     "repair_antennas_cugr",
     "repair_antennas_from_odb",
@@ -271,6 +277,13 @@ regression_test(
 )
 
 regression_test(
+    name = "route_around_cutout",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
     name = "incremental_partial",
     check_log = False,
     check_passfail = True,
@@ -339,6 +352,7 @@ cc_test(
     srcs = ["cpp/TestOverflow.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/odb/src/db",
         "//openroad/stt",
@@ -355,6 +369,7 @@ cc_test(
     srcs = ["cpp/TestGraph2D.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/utl",
         "@googletest//:gtest",
@@ -366,6 +381,22 @@ cc_test(
     name = "TestCongestionNets",
     size = "small",
     srcs = ["cpp/TestCongestionNets.cpp"],
+    deps = [
+        "//openroad/grt",
+        "//openroad/grt:fastroute",
+        "//openroad/odb/src/db",
+        "//openroad/stt",
+        "//openroad/tst:db_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestGCellUsage",
+    size = "small",
+    srcs = ["cpp/TestGCellUsage.cpp"],
     deps = [
         "//openroad/grt",
         "//openroad/grt:fastroute",
@@ -409,6 +440,7 @@ cc_test(
     srcs = ["cpp/TestMaze3D.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/grt:groute",
         "//openroad/odb/src/db",
@@ -427,6 +459,7 @@ cc_test(
     srcs = ["cpp/TestResistanceMode.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/odb/src/db",
         "//openroad/stt",
@@ -463,10 +496,13 @@ cc_test(
     data = [":test_resources"],
     deps = [
         "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
         "//openroad/grt",
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
+        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
+        "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

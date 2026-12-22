@@ -1,0 +1,104 @@
+VERSION 5.8 ;
+BUSBITCHARS "[]" ;
+DIVIDERCHAR "/" ;
+
+UNITS
+  DATABASE MICRONS 2000 ;
+END UNITS
+
+SITE tall_site
+  CLASS CORE ;
+  SYMMETRY Y ;
+  SIZE 0.19 BY 2.8 ;
+END tall_site
+
+SITE quad_site
+  CLASS CORE ;
+  SYMMETRY Y ;
+  SIZE 0.19 BY 5.6 ;
+END quad_site
+
+SITE plain_site
+  CLASS CORE ;
+  SYMMETRY Y ;
+  SIZE 0.19 BY 1.4 ;
+END plain_site
+
+SITE alt_tall_site
+  CLASS CORE ;
+  SYMMETRY Y ;
+  SIZE 0.19 BY 2.8 ;
+END alt_tall_site
+
+MACRO TALL_CELL
+  CLASS CORE ;
+  SIZE 0.76 BY 2.8 ;
+  SYMMETRY X Y ;
+  SITE tall_site ;
+  PIN VDD
+    DIRECTION INOUT ;
+    USE POWER ;
+    PORT
+      LAYER metal1 ;
+        RECT 0.00 1.56 0.76 1.84 ;
+    END
+  END VDD
+  PIN VSS
+    DIRECTION INOUT ;
+    USE GROUND ;
+    PORT
+      LAYER metal1 ;
+        RECT 0.00 -0.20 0.76 0.08 ;
+        RECT 0.00 2.66 0.76 2.94 ;
+    END
+  END VSS
+END TALL_CELL
+
+MACRO DOUBLE_PLAIN_CELL
+  CLASS CORE ;
+  SIZE 0.76 BY 2.8 ;
+  SYMMETRY X Y ;
+  SITE plain_site ;
+  PIN VDD
+    DIRECTION INOUT ;
+    USE POWER ;
+    PORT
+      LAYER metal1 ;
+        RECT 0.00 1.26 0.76 1.54 ;
+    END
+  END VDD
+  PIN VSS
+    DIRECTION INOUT ;
+    USE GROUND ;
+    PORT
+      LAYER metal1 ;
+        RECT 0.00 -0.14 0.76 0.14 ;
+        RECT 0.00 2.66 0.76 2.94 ;
+    END
+  END VSS
+END DOUBLE_PLAIN_CELL
+
+MACRO ALT_TALL_CELL
+  CLASS CORE ;
+  SIZE 0.76 BY 2.8 ;
+  SYMMETRY X Y ;
+  SITE alt_tall_site ;
+  PIN VDD
+    DIRECTION INOUT ;
+    USE POWER ;
+    PORT
+      LAYER metal1 ;
+        RECT 0.00 2.66 0.76 2.94 ;
+    END
+  END VDD
+  PIN VSS
+    DIRECTION INOUT ;
+    USE GROUND ;
+    PORT
+      LAYER metal1 ;
+        RECT 0.00 -0.14 0.76 0.14 ;
+    END
+  END VSS
+END ALT_TALL_CELL
+
+END LIBRARY

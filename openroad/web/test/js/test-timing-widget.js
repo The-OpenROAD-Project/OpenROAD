@@ -4,8 +4,8 @@
 import './setup-dom.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { TimingWidget, detailRows, fmtTime } from '../../src/timing-widget.js';
-import { beginSelection } from '../../src/ui-utils.js';
+import { TimingWidget, detailRows, fmtTime } from '../../out/timing-widget.js';
+import { beginSelection } from '../../out/ui-utils.js';
 
 // jsdom does not implement scrollIntoView; stub it so _selectPathRow runs.
 if (!window.HTMLElement.prototype.scrollIntoView) {

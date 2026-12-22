@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // WYSIWYG layout capture.  Composites the currently rendered Leaflet layers
 // (base tiles, the highlight/selection overlay, the active heatmap) plus the

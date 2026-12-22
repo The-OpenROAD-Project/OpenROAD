@@ -104,8 +104,8 @@ class Opendp
   Opendp(const Opendp&) = delete;
   Opendp& operator=(const Opendp&) = delete;
 
-  void legalCellPos(odb::dbInst* db_inst);  // call from rsz
-  void initMacrosAndGrid();                 // call from rsz
+  void roughLegalizeCell(odb::dbInst* db_inst);  // call from rsz
+  void initMacrosAndGrid();                      // call from rsz
 
   // legalize/report
   // max_displacment is in sites. use zero for defaults.
@@ -129,6 +129,7 @@ class Opendp
   void reportLegalizationStats() const;
   void reportLegalizationSummary(double runtime);
 
+  void setThreadCount(int threads) { num_threads_ = threads; }
   void setPaddingGlobal(int left, int right);
   void setPadding(odb::dbMaster* master, int left, int right);
   void setPadding(odb::dbInst* inst, int left, int right);
@@ -217,7 +218,8 @@ class Opendp
   using YCoordToGap = std::map<DbuY, std::vector<std::unique_ptr<GapInfo>>>;
 
   friend class OpendpTest_IsPlaced_Test;
-  friend class CheckPlacementTest_LegalCellPosRebuildsReleasedGridOnce_Test;
+  friend class
+      CheckPlacementTest_RoughLegalizeCellRebuildsReleasedGridOnce_Test;
   friend class CheckPlacementTest_DiamondSearchOutOfFenceRespectsMaxDisp_Test;
   friend class CheckPlacementTest_DiamondSearchOrderingAndTieBreaking_Test;
   friend class Graphics;
@@ -286,9 +288,10 @@ class Opendp
   GridPt legalGridPt(const Node* cell, const DbuPt& pt) const;
   DbuPt legalPt(const Node* cell, bool padded) const;
   GridPt legalGridPt(const Node* cell, bool padded) const;
+  const Node* overlappingBlock(const Node* cell, const DbuPt& pt) const;
   DbuPt nearestBlockEdge(const Node* cell,
                          const DbuPt& legal_pt,
-                         const odb::Rect& block_bbox) const;
+                         const Node* block) const;
 
   bool moveHopeless(const Node* cell, GridX& grid_x, GridY& grid_y) const;
   void placeGroups();
@@ -396,6 +399,7 @@ class Opendp
   std::shared_ptr<Padding> padding_;
   std::unique_ptr<PlacementDRC> drc_engine_;
   Journal* journal_ = nullptr;
+  int num_threads_ = 1;
 
   // DPL-wide displacement budget set via detailedPlacement() and honored
   // by every DPL pass (diamond search, and negotiation).

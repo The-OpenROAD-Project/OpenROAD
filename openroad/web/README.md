@@ -728,6 +728,14 @@ The viewer's JavaScript libraries come from npm, pinned in `package.json` and
 (`//openroad/web:app_bundle`), inlines the stylesheets into `index.html`, and embeds
 the result, so the browser only talks to the OpenROAD process.
 
+The sources go through `tsc` first (`//openroad/web:app_ts`, configured by
+`tsconfig.json`), which writes them to `out/` in the output tree: `.ts` modules
+are type-checked strictly and compiled, `.js` modules are copied, and esbuild
+bundles `out/`. The tests import the modules from there too. The `.js` modules
+are also type-checked loosely by `//openroad/web:checkjs`; a file that starts with
+`// @ts-nocheck` is skipped until it is converted
+([#11885](https://github.com/The-OpenROAD-Project/OpenROAD/issues/11885)).
+
 | Package | Used for |
 | --- | --- |
 | `leaflet` | the tiled layout view |
@@ -744,8 +752,19 @@ A saved report inlines a second bundle, `//openroad/web:report_bundle`, built fr
 `netlistsvg` and `three` reach the page.
 
 `netlistsvg` is bundled from its compiled sources rather than its prebuilt
-browser bundle. `package.json` drops its command-line dependencies through
-`pnpm.overrides`, and `esbuild.config.mjs` hands it `elkjs`'s browser build.
+browser bundle. `pnpm-workspace.yaml` drops its command-line dependencies
+through `overrides`, and `esbuild.config.mjs` hands it `elkjs`'s browser build.
+
+Bazel's ESLint formatter loads Chalk from ESLint's dependencies.
+ESLint 10 dropped Chalk, so `packageExtensions` in `pnpm-workspace.yaml` keeps
+Chalk 4 available to the formatter.
+
+Both Bazel (`MODULE.bazel`) and Dependabot read the pinned pnpm version from
+`"packageManager"` in `package.json` (kept in sync with
+`openroad/web/test/package.json`). Keep that version on a release listed in
+`aspect_rules_js`'s `versions.bzl` (including `@pnpm/exe.*` binaries for pnpm
+12+). pnpm 12 writes a two-document `pnpm-lock.yaml` whose leading document
+locks `packageManagerDependencies`.
 
 To add or upgrade a library:
 
