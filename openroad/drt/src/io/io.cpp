@@ -1718,6 +1718,8 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
     con->setMaxEdges(rule->isMaxEdgesValid() ? rule->getMaxEdges() : -1);
     con->setMinAdjacentLength(
         rule->isMinAdjLength1Valid() ? rule->getMinAdjLength1() : -1);
+    con->setMinAdjacentLength2(
+        rule->isMinAdjLength2Valid() ? rule->getMinAdjLength2() : -1);
     con->setNoAdjEol(rule->isNoAdjacentEol() ? rule->getEolWidth() : -1);
     con->setEolWidth(rule->isNoBetweenEol() ? rule->getEolWidth() : -1);
     con->setExceptRectangle(rule->isExceptRectangle());

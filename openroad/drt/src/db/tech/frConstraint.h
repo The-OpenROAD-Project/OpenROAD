@@ -183,6 +183,8 @@ class frLef58MinStepConstraint : public frConstraint
   int getMaxEdges() const { return maxEdges_; }
   bool hasMinAdjacentLength() const { return (minAdjLength_ != -1); }
   frCoord getMinAdjacentLength() const { return minAdjLength_; }
+  bool hasMinAdjacentLength2() const { return (minAdjLength2_ != -1); }
+  frCoord getMinAdjacentLength2() const { return minAdjLength2_; }
   bool hasEolWidth() const { return (eolWidth_ != -1); }
   frCoord getEolWidth() const { return eolWidth_; }
   frCoord getNoAdjEol() const { return noAdjEol_; }
@@ -192,6 +194,7 @@ class frLef58MinStepConstraint : public frConstraint
   void setMinStepLength(frCoord in) { minStepLength_ = in; }
   void setMaxEdges(int in) { maxEdges_ = in; }
   void setMinAdjacentLength(frCoord in) { minAdjLength_ = in; }
+  void setMinAdjacentLength2(frCoord in) { minAdjLength2_ = in; }
   void setEolWidth(frCoord in) { eolWidth_ = in; }
 
   frConstraintTypeEnum typeId() const override
