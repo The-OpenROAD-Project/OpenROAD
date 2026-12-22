@@ -41,9 +41,11 @@ foreach net_name {n1 n2 n3} {
   $decoder begin [[[ord::get_db_block] findNet $net_name] getWire]
   set cur_layer ""
   while { [set op [$decoder next]] != $::odb::dbWireDecoder_END_DECODE } {
-    if { $op == $::odb::dbWireDecoder_PATH
-         || $op == $::odb::dbWireDecoder_SHORT
-         || $op == $::odb::dbWireDecoder_VWIRE } {
+    if {
+      $op == $::odb::dbWireDecoder_PATH
+      || $op == $::odb::dbWireDecoder_SHORT
+      || $op == $::odb::dbWireDecoder_VWIRE
+    } {
       set cur_layer [[$decoder getLayer] getName]
     } elseif { $op == $::odb::dbWireDecoder_RECT && $cur_layer == "metal3" } {
       incr m3_rects
