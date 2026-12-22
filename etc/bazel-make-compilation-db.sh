@@ -36,10 +36,13 @@ SIMPLE_CPP_TARGET=//bazel:embed
 
 # Materialize hermetic LLVM C++ stdlib header directories (built via
 # copy_to_directory) so standalone clang-tidy/clangd can read them.
-TOOLCHAIN_TARGETS=("${SIMPLE_CPP_TARGET}")
+TOOLCHAIN_TARGETS=(
+  "${SIMPLE_CPP_TARGET}"
+  @llvm//runtimes/cxxstdlib:public_headers_directory
+  @llvm//runtimes/cxxstdlib:detail_headers_directory
+)
 if [ "$(uname -s)" = "Linux" ]; then
   TOOLCHAIN_TARGETS+=(
-    @llvm//runtimes/cxxstdlib:headers_include_search_directory
     @llvm//runtimes/cxxstdlib:abi_headers_include_search_directory
   )
 fi
@@ -57,9 +60,9 @@ fi
 "${BANT}" compile-flags | grep -Ev '^-I.*/external/git\+/?$' > "${TMP_COMPILEFLAGS}"
 
 # Append the hermetic C++ toolchain's system include flags (--sysroot,
-# -nostdlibinc, -isysroot, -isystem, and sanitizer -internal-isystem) from
-# aquery so standalone @llvm//tools:clang-tidy and clangd find libc++/glibc/SDK
-# headers without relying on host /usr/include.
+# -nostdlibinc, -isysroot, -isystem, -stdlib++-isystem, and -Xclang
+# -internal-{externc-,}isystem) from aquery so standalone @llvm//tools:clang-tidy
+# and clangd find libc++/glibc/SDK headers without relying on host /usr/include.
 "${BAZEL}" aquery ${BAZEL_OPTS} --include_artifacts=false \
   "mnemonic(\"CppCompile\", "${SIMPLE_CPP_TARGET}")" | awk -v sq="'" '
 function unquote(s) {
@@ -91,6 +94,9 @@ function emit_path(prefix, p,    rel, rp) {
       print rp
     }
   } else {
+    # Use the configuration-independent bazel-bin/ symlink rather than a
+    # config-specific bazel-out/<cfg>/bin/ path.
+    sub(/^bazel-out\/[^\/]+\/bin\//, "bazel-bin/", p)
     print prefix
     print p
   }
@@ -100,23 +106,35 @@ in_cmd {
   ended = ($0 ~ /\)$/)
   tok = unquote($0)
   if (state == "isystem") {
-    # Skip implicit cc_binary deps (rules_cc, bazel_tools); bant already emits them.
-    if (tok !~ /(^|\/)external\/(rules_cc\+|bazel_tools)(\/|$)/) {
+    # Skip implicit cc_binary/runtime deps (rules_cc, bazel_tools, llvm); bant already emits them.
+    if (tok !~ /(^|\/)external\/(rules_cc\+|bazel_tools|llvm\+)(\/|$)/) {
       emit_path("-isystem", tok)
     }
+    state = ""
+  } else if (state == "stdlibxx_isystem") {
+    emit_path("-stdlib++-isystem", tok)
     state = ""
   } else if (state == "isysroot") {
     emit_path("-isysroot", tok)
     state = ""
   } else if (state == "xclang1") {
-    state = (tok == "-internal-isystem") ? "xclang2" : ""
+    if (tok == "-internal-isystem" || tok == "-internal-externc-isystem") {
+      xclang_flag = tok
+      state = "xclang2"
+    } else {
+      state = ""
+    }
   } else if (state == "xclang2") {
     state = (tok == "-Xclang") ? "xclang3" : ""
   } else if (state == "xclang3") {
-    emit_path("-Xclang\n-internal-isystem\n-Xclang", tok)
+    emit_path("-Xclang\n" xclang_flag "\n-Xclang", tok)
     state = ""
   } else if (tok ~ /^--sysroot=/ || tok == "-nostdlibinc") {
     print tok
+  } else if (tok ~ /^-stdlib\+\+-isystem.+/) {
+    emit_path("-stdlib++-isystem", substr(tok, length("-stdlib++-isystem") + 1))
+  } else if (tok == "-stdlib++-isystem") {
+    state = "stdlibxx_isystem"
   } else if (tok == "-isystem") {
     state = "isystem"
   } else if (tok == "-isysroot") {
