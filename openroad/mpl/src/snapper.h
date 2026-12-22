@@ -5,11 +5,11 @@
 
 #include <map>
 #include <optional>
-#include <utility>
 #include <vector>
 
 #include "odb/PtrSetMap.h"
 #include "odb/geom.h"
+#include "shapes.h"
 
 namespace odb {
 class dbInst;
@@ -61,6 +61,12 @@ class Snapper
     int step{0};
   };
 
+  struct Result
+  {
+    std::optional<int> origin;
+    int aligned_pins{0};
+  };
+
   // ordered by TrackGrid layer number
   using LayerDataList = std::vector<LayerData>;
   using TrackGridToPinListMap
@@ -79,13 +85,11 @@ class Snapper
   SiteGrid findSiteGrid();
   int sitePitch(const odb::dbTechLayerDir& direction) const;
   std::vector<odb::Rect> findObstacles() const;
-  std::pair<int, int> computeLegalOriginRange(
-      const odb::dbTechLayerDir& direction) const;
-  std::pair<std::optional<int>, int> findBestOrigin(
-      const std::vector<int>& candidates,
-      const LayerDataList& layers_data_list,
-      const odb::dbTechLayerDir& direction,
-      bool require_pin_alignment);
+  Interval computeLegalOriginRange(const odb::dbTechLayerDir& direction) const;
+  Result findBestOrigin(const std::vector<int>& candidates,
+                        const LayerDataList& layers_data_list,
+                        const odb::dbTechLayerDir& direction,
+                        bool require_pin_alignment);
   const LayerDataList& layerDataList(
       const odb::dbTechLayerDir& direction) const;
   int getOrigin(const odb::dbTechLayerDir& direction) const;
