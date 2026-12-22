@@ -268,5 +268,30 @@ TEST_F(OdbMultiPatternedTest, WireGraphKeepsVariableExtensionChange)
   EXPECT_EQ(get_boxes(), before);
 }
 
+// The shape iterator gives a patch as a shape and says which one it is.
+TEST_F(OdbMultiPatternedTest, ShapeIteratorMarksPatches)
+{
+  dbTechLayer* met1 = lib_->getTech()->findLayer("met1");
+  dbNet* net = dbNet::create(block_, "net");
+  dbWire* wire = dbWire::create(net);
+  dbWireEncoder encoder;
+  encoder.begin(wire);
+  encoder.newPath(met1, dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addRect(-100, -200, 300, 400);
+  encoder.addPoint(10000, 0);
+  encoder.end();
+
+  dbWireShapeItr it;
+  dbShape shape;
+  it.begin(wire);
+  ASSERT_TRUE(it.next(shape));
+  EXPECT_TRUE(it.isPatch());
+  EXPECT_EQ(shape.getBox(), Rect(-100, -200, 300, 400));
+  ASSERT_TRUE(it.next(shape));
+  EXPECT_FALSE(it.isPatch());
+  EXPECT_FALSE(it.next(shape));
+}
+
 }  // namespace
 }  // namespace odb

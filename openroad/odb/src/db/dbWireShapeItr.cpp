@@ -40,6 +40,7 @@ dbWireShapeItr::dbWireShapeItr()
   point_cnt_ = 0;
   shape_id_ = 0;
   has_width_ = false;
+  is_patch_ = false;
 }
 
 inline unsigned char dbWireShapeItr::nextOp(int& value)
@@ -70,11 +71,13 @@ void dbWireShapeItr::begin(const dbWire* wire)
   dw_ = 0;
   point_cnt_ = 0;
   has_width_ = false;
+  is_patch_ = false;
 }
 
 bool dbWireShapeItr::next(dbShape& shape)
 {
   int operand;
+  is_patch_ = false;
 
 nextOpCode:
   shape_id_ = idx_;
@@ -327,6 +330,7 @@ nextOpCode:
                                prev_x_ + deltaX2,
                                prev_y_ + deltaY2,
                                layer_);
+      is_patch_ = true;
       return true;
     }
 
@@ -350,6 +354,11 @@ nextOpCode:
 int dbWireShapeItr::getShapeId()
 {
   return shape_id_;
+}
+
+bool dbWireShapeItr::isPatch() const
+{
+  return is_patch_;
 }
 
 }  // namespace odb

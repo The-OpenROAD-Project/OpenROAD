@@ -266,6 +266,9 @@ class dbWireShapeItr
   void begin(const dbWire* wire);
   bool next(dbShape& shape);
   int getShapeId();
+  // Whether the shape next() last gave is a patch: a rectangle of metal
+  // at a point of the wire, on no path segment.
+  bool isPatch() const;
 
   unsigned char nextOp(int& value);
   unsigned char peekOp();
@@ -284,6 +287,7 @@ class dbWireShapeItr
   int point_cnt_;
   int shape_id_;
   bool has_width_;
+  bool is_patch_;
 };
 
 ///////////////////////////////////////////////////////////////////////////////
