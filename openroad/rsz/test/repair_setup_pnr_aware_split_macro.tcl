@@ -1,5 +1,5 @@
-# repair_timing -setup -pnr_aware with a split buffer sited below a macro's
-# corner: dpl pushes the wider cell it is resized to off the macro.
+# repair_timing -setup -pnr_aware with a split buffer sited against a macro's
+# side: dpl pushes the wider cell it is resized to off the macro.
 set pack_percent 92
 source "pnr_aware_congestion_setup.tcl"
 
