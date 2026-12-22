@@ -6,10 +6,17 @@ cd "$(dirname $(readlink -f $0))/../"
 
 _help() {
     cat <<EOF
-usage: $0 static <TOKEN>
+usage: $0 dynamic [BAZEL_ARGS...]
+       $0 static <TOKEN>
        $0 upload <TOKEN> [VERSION]
        $0 test
 
+  dynamic [BAZEL_ARGS...]   Run the tests with line coverage and write an HTML
+                            report to coverage-output/index.html. BAZEL_ARGS
+                            are flags and targets for bazelisk coverage
+                            (default: //openroad/...). When tests fail, the
+                            report leaves out their data and the script exits
+                            with the exit code of Bazel. Needs lcov.
   static <TOKEN>            Capture a Coverity build of //:openroad with
                             Bazel and upload it. static-bazel is an alias.
                             COVERITY_CC selects the host clang that records
@@ -19,10 +26,66 @@ usage: $0 static <TOKEN>
   upload <TOKEN> [VERSION]  Upload an existing openroad.tgz capture.
   test                      Run the tests for this script.
 
-For line coverage, run: bazelisk coverage --config=coverage <targets>
-
 EOF
     exit "${1:-1}"
+}
+
+_render_line_coverage() {
+    local info=coverage-output/main_coverage.info
+    local output_path
+    # Chain the steps, because the caller checks the exit code and that turns
+    # off errexit in this function.
+    output_path=$(bazelisk info output_path) &&
+        mkdir -p coverage-output &&
+        cp "${output_path}/_coverage/_coverage_report.dat" "${info}" &&
+        # Bazel outputs are read-only, and lcov rewrites the copy in place.
+        chmod u+w "${info}" &&
+        # The sources of external dependencies are not in the workspace. The
+        # LLVM coverage data has no function end lines, and lcov 2 can stop
+        # with an "inconsistent" error when it derives them.
+        lcov --remove "${info}" 'external/*' '*/external/*' \
+            --output-file "${info}" \
+            --rc derive_function_end_line=0 --ignore-errors unused &&
+        genhtml "${info}" \
+            --output-directory coverage-output \
+            --rc derive_function_end_line=0 --ignore-errors source
+}
+
+# Do not print the arguments: a caller can pass a credential in a Bazel flag.
+_line_coverage() {
+    local tool
+    for tool in lcov genhtml; do
+        if ! command -v "${tool}" >/dev/null 2>&1; then
+            echo "${tool} is not on PATH. Install the lcov package." >&2
+            return 1
+        fi
+    done
+    if [[ $# -eq 0 ]]; then
+        set -- //openroad/...
+    fi
+
+    # Remove the previous report first, so that a failed run leaves none.
+    rm -rf coverage-output
+
+    local bazel_status=0
+    bazelisk coverage --config=coverage --test_output=errors "$@" || bazel_status=$?
+    # Bazel exits with 3 when the build passes and tests fail. After other
+    # errors, the combined report can be left over from an earlier run.
+    if [[ ${bazel_status} -ne 0 && ${bazel_status} -ne 3 ]]; then
+        return "${bazel_status}"
+    fi
+
+    local render_status=0
+    _render_line_coverage || render_status=$?
+    if [[ ${render_status} -ne 0 ]]; then
+        echo "The coverage report failed." >&2
+    else
+        echo "Coverage report: coverage-output/index.html"
+    fi
+    if [[ ${bazel_status} -ne 0 ]]; then
+        return "${bazel_status}"
+    fi
+    return "${render_status}"
 }
 
 _coverity_bazel() {
@@ -191,6 +254,10 @@ case "${target}" in
         ;;
     test )
         bazelisk test //etc:code_coverage_test //etc:coverity_bazel_rules_test
+        ;;
+    dynamic )
+        shift
+        _line_coverage "$@"
         ;;
     static | static-bazel )
         if [[ $# -ne 2 ]]; then

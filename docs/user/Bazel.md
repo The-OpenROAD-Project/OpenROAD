@@ -82,46 +82,21 @@ Keep the default for the local edit-rebuild loop.
 
 ### Coverage
 
-Use these steps to make an HTML coverage report for the C++ code.
-They need initialized submodules and the `lcov` package, which also provides `genhtml`.
-They are tested on Linux with lcov 2.4 for `//openroad/utl/...`.
-Run all commands from the root of the checkout.
+To make an HTML line coverage report, install the `lcov` package and run the script from the root of the checkout:
 
-1. Run the tests of one module with coverage, or use `//openroad/...` for the full tree:
+```shell
+./etc/CodeCoverage.sh dynamic //openroad/utl/...
+```
 
-   ```shell
-   bazelisk coverage --config=coverage --test_output=errors -- //openroad/utl/...
-   ```
-
-2. Render the report:
-
-   ```shell
-   mkdir -p coverage-output
-   cp "$(bazelisk info output_path)/_coverage/_coverage_report.dat" coverage-output/main_coverage.info
-   chmod u+w coverage-output/main_coverage.info
-
-   lcov --remove coverage-output/main_coverage.info 'external/*' '*/external/*' \
-     --output-file coverage-output/main_coverage.info \
-     --rc derive_function_end_line=0 --ignore-errors unused
-
-   genhtml coverage-output/main_coverage.info \
-     --output-directory coverage-output \
-     --rc derive_function_end_line=0 --ignore-errors source
-   ```
-
-3. Open `coverage-output/index.html` in a browser.
-
-Notes on the commands:
-
-- `chmod` is necessary because Bazel outputs are read-only, `cp` keeps that mode, and `lcov` rewrites the file in place.
-- `lcov --remove` drops external dependencies, because their sources are not in the workspace.
-- `--rc derive_function_end_line=0` is necessary because Bazel's LLVM coverage output has no function end lines.
-  Without it, lcov derives them and can stop with an `inconsistent` error.
+Open `coverage-output/index.html` to see the report.
+The script passes its arguments to `bazelisk coverage --config=coverage`, and it covers `//openroad/...` when you give none.
 
 Only C++ unit tests (`cc_test`) add data to the report.
 Tcl and Python regression tests also run, but their test rule does not collect C++ coverage.
-A report for one module counts only the code that the unit tests of that module reach.
 The coverage config in `.bazelrc` leaves out OpenSTA.
+
+When tests fail, the script still makes the report without their data, and it exits with the exit code of Bazel.
+On macOS, the `utl` tests `TestCFileUtils` and `utl_cfile_unittest` fail with or without coverage.
 
 The coverage config sets per-test limits of 15, 60, 100, and 120 minutes for the short, moderate, long, and eternal timeout categories.
 The limits allow for the runtime cost of instrumentation and fit the Buildbarn action limit of 120 minutes.
