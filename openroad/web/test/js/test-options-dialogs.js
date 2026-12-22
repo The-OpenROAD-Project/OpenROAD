@@ -6,9 +6,9 @@ import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { clampFontScale, kFontScaleDefault, kFontScaleMax, kFontScaleMin,
          showAppFontDialog, showArrowStepDialog }
-    from '../../src/options-dialogs.js';
+    from '../../out/options-dialogs.js';
 import { clampArrowStep, kArrowStepDefault, kArrowStepMax, kArrowStepMin }
-    from '../../src/ui-utils.js';
+    from '../../out/ui-utils.js';
 
 function makeApp(overrides = {}) {
     return {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // Canvas-based charts widget: slack (setup/hold), net fanout, net length (HPWL)
 // histograms plus engine-provided line charts (GPL/MPL/DPL/PAD), all selected

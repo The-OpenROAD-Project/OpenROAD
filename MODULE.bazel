@@ -287,6 +287,7 @@ archive_override(
 # JavaScript / web UI: //:openroad embeds the npm libraries esbuild bundles.
 bazel_dep(name = "aspect_rules_esbuild", version = "0.27.0")
 bazel_dep(name = "aspect_rules_js", version = "3.5.1")
+bazel_dep(name = "aspect_rules_ts", version = "3.10.1")
 bazel_dep(name = "rules_nodejs", version = "6.7.7")
 
 # --- Extensions ---
@@ -453,6 +454,13 @@ npm_web.npm_exclude_package_contents(
     presets = [],
 )
 use_repo(npm_web, "npm_web")
+
+# tsc for //openroad/web's ts_project targets, at the version
+# openroad/web/package.json pins.  Not a dev dependency: //:openroad's bundle
+# is built from //openroad/web:app_ts.
+typescript = use_extension("@aspect_rules_ts//ts:extensions.bzl", "typescript")
+typescript.deps(version_from = "//openroad/web:package.json")
+use_repo(typescript, "npm_typescript")
 
 # Regenerate //openroad/web:pnpm-lock.yaml after editing //openroad/web:package.json
 # or //openroad/web:pnpm-workspace.yaml:
