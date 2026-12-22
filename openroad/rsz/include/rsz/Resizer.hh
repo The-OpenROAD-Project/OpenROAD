@@ -33,7 +33,6 @@
 #include "odb/dbObject.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
-#include "rsz/GlobalSizingConfig.hh"
 #include "rsz/OdbCallBack.hh"
 #include "rsz/PlacementDensityGrid.hh"
 #include "sta/ArcDelayCalc.hh"
@@ -302,10 +301,6 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   // Validates a -path_group name, defining the matching OpenSTA group_path
   // if the SDC has none.  Returns "" to repair every group.
   std::string resolvePathGroup(const char* path_group);
-  const GlobalSizingConfig& globalSizingConfig() const
-  {
-    return global_sizing_config_;
-  }
   Rebuffer& rebuffer() const { return *rebuffer_; }
   bool isRegister(sta::Vertex* vertex);
 
@@ -1353,11 +1348,6 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   bool sizing_keep_vt_ = false;
   bool disable_buffer_pruning_ = false;
 
-  // Global sizing config consumed by GlobalSizingPolicy. Populated by
-  // initBlock() from `set_global_sizing_config` dbProperties; in-struct
-  // defaults apply when no property is present.
-  GlobalSizingConfig global_sizing_config_;
-
   // Clock buffer pattern configuration
   std::string clock_buffer_string_;
   std::string clock_buffer_footprint_;
@@ -1398,7 +1388,9 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   friend class OdbCallBack;
   friend class SetupLegacyBase;
   friend class RepairTargetCollector;
-  friend class LRSubproblem;
+  friend class GlobalSizingPolicy;
+  friend class LrSubproblem;
+  friend class SweepEngine;
   friend class DelayEstimatorReporter;
 };
 
