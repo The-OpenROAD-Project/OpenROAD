@@ -2187,6 +2187,13 @@ void IRSolver::solve(sta::Scene* corner,
 
   std::map<Node*, Connection::ConnectionSet> node_connections
       = getNodeConnectionMap(conductance);
+  // a shape with nothing else on it has a node without connections, which
+  // still needs a voltage
+  for (const auto& [layer, layer_nodes] : network_->getNodes()) {
+    for (const auto& node : layer_nodes) {
+      node_connections.try_emplace(node.get());
+    }
+  }
   Node::NodeSet all_nodes;
   for (const auto& [node, conns] : node_connections) {
     all_nodes.insert(node);
