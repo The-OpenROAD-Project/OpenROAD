@@ -19,9 +19,12 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <ranges>
 #include <regex>
 #include <set>
 #include <string>
@@ -60,6 +63,7 @@
 #include "sta/ParasiticsClass.hh"
 #include "sta/Path.hh"
 #include "sta/PortDirection.hh"
+#include "sta/PowerClass.hh"
 #include "sta/Property.hh"
 #include "sta/ReportTcl.hh"
 #include "sta/Sdc.hh"
@@ -510,14 +514,166 @@ float dbSta::slack(const odb::dbNet* db_net, const MinMax* min_max)
 
 void dbSta::copyUserActivity(odb::dbITerm* from, odb::dbITerm* to)
 {
-  const Pin* from_pin = db_network_->dbToSta(from);
-  if (power()->hasUserActivity(from_pin)) {
-    const PwrActivity& activity = power()->userActivity(from_pin);
-    power()->setUserActivity(db_network_->dbToSta(to),
-                             activity.density(),
-                             activity.duty(),
-                             activity.origin());
+  copyUserActivity(db_network_->dbToSta(from), db_network_->dbToSta(to));
+}
+
+void dbSta::copyUserActivity(const Pin* from, const Pin* to, bool overwrite)
+{
+  if (from == nullptr || to == nullptr) {
+    return;
   }
+  const std::optional<PwrActivity> activity
+      = overwrite ? userActivity(from) : explicitUserActivity(from);
+  if (!activity.has_value()
+      || (!overwrite && explicitUserActivity(to).has_value())) {
+    return;
+  }
+  journalUserActivity(to);
+  power()->setUserActivity(
+      to, activity->density(), activity->duty(), activity->origin());
+}
+
+void dbSta::swapUserActivity(const Pin* pin1, const Pin* pin2)
+{
+  if (pin1 == nullptr || pin2 == nullptr) {
+    return;
+  }
+  const std::optional<PwrActivity> act1 = explicitUserActivity(pin1);
+  const std::optional<PwrActivity> act2 = explicitUserActivity(pin2);
+  if (!act1.has_value() && !act2.has_value()) {
+    return;
+  }
+  journalUserActivity(pin1);
+  journalUserActivity(pin2);
+  if (act2.has_value()) {
+    power()->setUserActivity(
+        pin1, act2->density(), act2->duty(), act2->origin());
+  } else {
+    power()->unsetUserActivity(pin1);
+  }
+  if (act1.has_value()) {
+    power()->setUserActivity(
+        pin2, act1->density(), act1->duty(), act1->origin());
+  } else {
+    power()->unsetUserActivity(pin2);
+  }
+}
+
+std::optional<PwrActivity> dbSta::userActivity(const Pin* pin)
+{
+  if (power()->hasUserActivity(pin)) {
+    return power()->userActivity(pin);
+  }
+  return std::nullopt;
+}
+
+std::optional<PwrActivity> dbSta::explicitUserActivity(const Pin* pin)
+{
+  std::optional<PwrActivity> activity = userActivity(pin);
+#ifdef STA_OPENROAD_FORK
+  // Only the OpenROAD fork caches ActivitySim results.
+  if (activity.has_value()
+      && activity->origin() == PwrActivityOrigin::simulation) {
+    return std::nullopt;
+  }
+#endif
+  return activity;
+}
+
+void dbSta::setUserActivity(const Pin* pin, const PwrActivity& activity)
+{
+  if (pin != nullptr) {
+    journalUserActivity(pin);
+    power()->setUserActivity(
+        pin, activity.density(), activity.duty(), activity.origin());
+  }
+}
+
+void dbSta::beginActivityJournal()
+{
+  activity_journal_.emplace_back();
+}
+
+void dbSta::commitActivityJournal()
+{
+  if (activity_journal_.empty()) {
+    return;
+  }
+  std::vector<ActivityJournalEntry> entries
+      = std::move(activity_journal_.back());
+  activity_journal_.pop_back();
+  // Like odb::dbDatabase::commitEco(), a nested commit hands the entries to
+  // the parent journal so the parent can still undo them.
+  if (!activity_journal_.empty()) {
+    std::ranges::move(entries, std::back_inserter(activity_journal_.back()));
+  }
+}
+
+void dbSta::restoreActivityJournal()
+{
+  if (activity_journal_.empty()) {
+    return;
+  }
+  std::vector<ActivityJournalEntry> entries
+      = std::move(activity_journal_.back());
+  activity_journal_.pop_back();
+  // Replay newest first so each pin ends up with its oldest recorded value.
+  // Pins are found by name because undoEco() recreates deleted instances
+  // with new pins; pins of instances it removed are skipped.
+  for (const ActivityJournalEntry& entry : std::views::reverse(entries)) {
+    const Pin* pin = nullptr;
+    if (entry.inst_name.empty()) {
+      if (odb::dbBTerm* bterm
+          = entry.block->findBTerm(entry.term_name.c_str())) {
+        pin = db_network_->dbToSta(bterm);
+      }
+    } else if (odb::dbInst* inst
+               = entry.block->findInst(entry.inst_name.c_str())) {
+      if (odb::dbITerm* iterm = inst->findITerm(entry.term_name.c_str())) {
+        pin = db_network_->dbToSta(iterm);
+      }
+    }
+    if (pin == nullptr) {
+      continue;
+    }
+    if (entry.activity.has_value()) {
+      power()->setUserActivity(pin,
+                               entry.activity->density(),
+                               entry.activity->duty(),
+                               entry.activity->origin());
+    } else if (userActivity(pin).has_value()) {
+      // Also drops a simulation entry copied onto the pin in the journal.
+      power()->unsetUserActivity(pin);
+    }
+  }
+}
+
+void dbSta::journalUserActivity(const Pin* pin, const bool annotated_only)
+{
+  if (activity_journal_.empty()) {
+    return;
+  }
+  // Simulation entries are derived state; ActivitySim recomputes them.
+  const std::optional<PwrActivity> activity = explicitUserActivity(pin);
+  if (annotated_only && !activity.has_value()) {
+    return;
+  }
+  odb::dbITerm* iterm;
+  odb::dbBTerm* bterm;
+  odb::dbModITerm* moditerm;
+  db_network_->staToDb(pin, iterm, bterm, moditerm);
+  ActivityJournalEntry entry{.activity = activity};
+  if (iterm != nullptr) {
+    entry.block = iterm->getInst()->getBlock();
+    entry.inst_name = iterm->getInst()->getName();
+    entry.term_name = iterm->getMTerm()->getName();
+  } else if (bterm != nullptr) {
+    entry.block = bterm->getBlock();
+    entry.term_name = bterm->getName();
+  } else {
+    return;
+  }
+  activity_journal_.back().push_back(std::move(entry));
 }
 
 void dbSta::moveConstraints(odb::dbITerm* from, odb::dbITerm* to)
@@ -1307,6 +1463,21 @@ void dbSta::disconnectPin(Pin* pin)
   network->disconnectPin(pin);
 }
 
+void dbSta::disconnectPinBefore(const Pin* pin)
+{
+  // OpenSTA can drop the activity of a disconnected load, so record it first.
+  journalUserActivity(pin, /*annotated_only=*/true);
+  Sta::disconnectPinBefore(pin);
+}
+
+void dbSta::deletePinBefore(const Pin* pin)
+{
+  // Every pin deletion path ends here, including the leaf pins of a
+  // destroyed hierarchical instance, so journal before the activity goes.
+  journalUserActivity(pin, /*annotated_only=*/true);
+  Sta::deletePinBefore(pin);
+}
+
 void dbSta::connectModNetPinAfter(const Pin* pin)
 {
   if (pin == nullptr) {
@@ -1697,7 +1868,12 @@ void dbStaCbk::inDbBTermDestroy(odb::dbBTerm* bterm)
   if (decline3DicBoundaryEdit(bterm, "destruction")) {
     return;
   }
-  sta_->disconnectPin(network_->dbToSta(bterm));
+  Pin* pin = network_->dbToSta(bterm);
+  sta_->disconnectPin(pin);
+  sta_->deletePinBefore(pin);
+  // Sta::deletePinBefore calls Levelize::deleteVertexBefore directly, so
+  // invalidate the dbSta cache like inDbInstDestroy().
+  sta_->invalidateLevelizedDrvrVertices();
   // sta::NetworkEdit does not support port removal.
 }
 

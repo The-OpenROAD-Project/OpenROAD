@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -23,6 +25,7 @@
 #include "sta/Path.hh"
 #include "sta/PathEnd.hh"
 #include "sta/PatternMatch.hh"
+#include "sta/PowerClass.hh"
 #include "sta/Sdc.hh"
 #include "sta/SdcClass.hh"
 #include "sta/SearchClass.hh"
@@ -820,6 +823,283 @@ TEST_F(TestDbSta, DisconnectModNetPreservesFlatDriverCacheAndEvictsModNetCache)
   EXPECT_EQ(db_network_->drivers(db_network_->dbToSta(clk_net))->size(), 1);
   EXPECT_EQ(incoming_wire_edges(buf_in), 1);
   EXPECT_EQ(sta_->checkSanity(), 0);
+}
+
+TEST_F(TestDbSta, ActivityHelpers)
+{
+  const std::string verilog_path = testing::TempDir() + "/activity_dbsta.v";
+  {
+    std::ofstream v(verilog_path);
+    v << R"(
+module top (
+  input [1:0] bus_in,
+  input scalar_in,
+  output [2:0] out
+);
+  BUF_X1 u0 (.A(bus_in[0]), .Z(out[0]));
+  BUF_X1 u1 (.A(bus_in[1]), .Z(out[1]));
+  BUF_X1 u2 (.A(scalar_in), .Z(out[2]));
+endmodule
+)";
+  }
+
+  block_ = tst::readVerilogAndLink(
+      verilog_path, "top", false, db_.get(), sta_.get(), &logger_, lib_);
+  ASSERT_NE(block_, nullptr);
+
+  Pin* bus0 = db_network_->dbToSta(block_->findBTerm("bus_in[0]"));
+  Pin* bus1 = db_network_->dbToSta(block_->findBTerm("bus_in[1]"));
+  Pin* u0_out = db_network_->dbToSta(block_->findITerm("u0/Z"));
+  Pin* u1_out = db_network_->dbToSta(block_->findITerm("u1/Z"));
+  Pin* u2_out = db_network_->dbToSta(block_->findITerm("u2/Z"));
+  ASSERT_NE(bus0, nullptr);
+  ASSERT_NE(bus1, nullptr);
+  ASSERT_NE(u0_out, nullptr);
+  ASSERT_NE(u1_out, nullptr);
+  ASSERT_NE(u2_out, nullptr);
+  auto activity
+      = [this](const Pin* pin) { return sta_->userActivity(pin).value(); };
+
+  sta_->setUserActivity(bus0,
+                        PwrActivity(1.0e8f, 0.75f, PwrActivityOrigin::saif));
+  sta_->setUserActivity(u1_out,
+                        PwrActivity(1.5e8f, 0.35f, PwrActivityOrigin::user));
+
+  // copyUserActivity(overwrite=false) fills a pin without activity and
+  // keeps the explicit activity a pin already has.
+  sta_->copyUserActivity(u1_out, u0_out, /*overwrite=*/false);
+  ASSERT_TRUE(sta_->userActivity(u0_out).has_value());
+  EXPECT_EQ(activity(u0_out).origin(), PwrActivityOrigin::user);
+  EXPECT_NEAR(activity(u0_out).duty(), 0.35f, 1e-4f);
+  sta_->copyUserActivity(bus0, u0_out, /*overwrite=*/false);
+  EXPECT_EQ(activity(u0_out).origin(), PwrActivityOrigin::user);
+  EXPECT_NEAR(activity(u0_out).duty(), 0.35f, 1e-4f);
+
+  // The default copy overwrites explicit activity.
+  sta_->copyUserActivity(bus0, u1_out);
+  EXPECT_EQ(activity(u1_out).origin(), PwrActivityOrigin::saif);
+  EXPECT_NEAR(activity(u1_out).duty(), 0.75f, 1e-4f);
+
+  // The dbITerm copy used by mbff and scan_replace.
+  sta_->copyUserActivity(block_->findITerm("u0/Z"), block_->findITerm("u2/Z"));
+  ASSERT_TRUE(sta_->userActivity(u2_out).has_value());
+  EXPECT_EQ(activity(u2_out).origin(), PwrActivityOrigin::user);
+  EXPECT_NEAR(activity(u2_out).duty(), 0.35f, 1e-4f);
+
+  // Two explicit annotations trade places.
+  sta_->swapUserActivity(u1_out, u2_out);
+  EXPECT_EQ(activity(u1_out).origin(), PwrActivityOrigin::user);
+  EXPECT_NEAR(activity(u1_out).duty(), 0.35f, 1e-4f);
+  EXPECT_EQ(activity(u2_out).origin(), PwrActivityOrigin::saif);
+  EXPECT_NEAR(activity(u2_out).duty(), 0.75f, 1e-4f);
+
+  // Null pins are ignored: a swap keeps the other pin's activity, and a copy
+  // adds no null entry.
+  sta_->swapUserActivity(u1_out, nullptr);
+  ASSERT_TRUE(sta_->userActivity(u1_out).has_value());
+  EXPECT_EQ(activity(u1_out).origin(), PwrActivityOrigin::user);
+  sta_->copyUserActivity(u1_out, nullptr);
+  EXPECT_FALSE(sta_->userActivity(nullptr).has_value());
+
+  // Swapping with a pin without activity moves the annotation.
+  sta_->swapUserActivity(u0_out, bus1);
+  EXPECT_FALSE(sta_->userActivity(u0_out).has_value());
+  ASSERT_TRUE(sta_->userActivity(bus1).has_value());
+  EXPECT_EQ(activity(bus1).origin(), PwrActivityOrigin::user);
+
+#ifdef STA_OPENROAD_FORK
+  // Only the OpenROAD fork caches ActivitySim results.
+  Pin* scalar = db_network_->dbToSta(block_->findBTerm("scalar_in"));
+  ASSERT_NE(scalar, nullptr);
+  sta_->setUserActivity(
+      u0_out, PwrActivity(2.0e7f, 0.10f, PwrActivityOrigin::simulation));
+  sta_->setUserActivity(
+      u1_out, PwrActivity(9.0e7f, 0.90f, PwrActivityOrigin::simulation));
+
+  // copyUserActivity(overwrite=false) never copies a simulation entry, not
+  // even onto a port, and lets explicit activity replace one.
+  sta_->copyUserActivity(u1_out, scalar, /*overwrite=*/false);
+  EXPECT_FALSE(sta_->userActivity(scalar).has_value());
+  sta_->copyUserActivity(u1_out, u0_out, /*overwrite=*/false);
+  EXPECT_EQ(activity(u0_out).origin(), PwrActivityOrigin::simulation);
+  EXPECT_NEAR(activity(u0_out).duty(), 0.10f, 1e-4f);
+  sta_->copyUserActivity(u2_out, u0_out, /*overwrite=*/false);
+  EXPECT_EQ(activity(u0_out).origin(), PwrActivityOrigin::saif);
+  EXPECT_NEAR(activity(u0_out).duty(), 0.75f, 1e-4f);
+
+  // swapUserActivity moves the explicit annotation and does not move the
+  // simulation entry onto the other pin.
+  sta_->swapUserActivity(u0_out, u1_out);
+  EXPECT_FALSE(sta_->userActivity(u0_out).has_value());
+  EXPECT_EQ(activity(u1_out).origin(), PwrActivityOrigin::saif);
+  EXPECT_NEAR(activity(u1_out).duty(), 0.75f, 1e-4f);
+#endif
+}
+
+TEST_F(TestDbSta, BTermDestroyClearsUserActivity)
+{
+  const std::string verilog_path = testing::TempDir() + "/activity_bterm.v";
+  {
+    std::ofstream v(verilog_path);
+    v << R"(
+module top (
+  input a,
+  output y
+);
+  BUF_X1 u0 (.A(a), .Z(y));
+endmodule
+)";
+  }
+
+  block_ = tst::readVerilogAndLink(
+      verilog_path, "top", false, db_.get(), sta_.get(), &logger_, lib_);
+  ASSERT_NE(block_, nullptr);
+
+  // Destroying a dbBTerm deletes its OpenSTA pin, which drops its activity
+  // and its driver vertex from the cached driver list.
+  odb::dbBTerm* bterm = block_->findBTerm("a");
+  ASSERT_NE(bterm, nullptr);
+  Pin* pin = db_network_->dbToSta(bterm);
+  sta_->setUserActivity(pin,
+                        PwrActivity(2.0e8f, 0.50f, PwrActivityOrigin::saif));
+  ASSERT_TRUE(sta_->userActivity(pin).has_value());
+  sta_->ensureGraph();
+  const size_t drvr_count = sta_->levelizedDrvrVertices().size();
+  odb::dbBTerm::destroy(bterm);
+  EXPECT_FALSE(sta_->userActivity(pin).has_value());
+  EXPECT_EQ(sta_->levelizedDrvrVertices().size(), drvr_count - 1);
+}
+
+TEST_F(TestDbSta, ActivityJournalRestoresChangedAndDeletedPins)
+{
+  const std::string verilog_path = testing::TempDir() + "/activity_journal.v";
+  {
+    std::ofstream v(verilog_path);
+    v << R"(
+module top (
+  input a,
+  input b,
+  output y,
+  output z
+);
+  BUF_X1 u0 (.A(a), .Z(y));
+  BUF_X1 u1 (.A(b), .Z(z));
+endmodule
+)";
+  }
+
+  block_ = tst::readVerilogAndLink(
+      verilog_path, "top", false, db_.get(), sta_.get(), &logger_, lib_);
+  ASSERT_NE(block_, nullptr);
+  auto pin = [this](const char* name) -> Pin* {
+    odb::dbITerm* iterm = block_->findITerm(name);
+    return iterm ? db_network_->dbToSta(iterm) : nullptr;
+  };
+  const PwrActivity saif(1.0e8f, 0.75f, PwrActivityOrigin::saif);
+  const PwrActivity user(2.0e8f, 0.25f, PwrActivityOrigin::user);
+  const PwrActivity changed(3.0e8f, 0.50f, PwrActivityOrigin::user);
+  sta_->setUserActivity(pin("u0/Z"), saif);
+  sta_->setUserActivity(pin("u1/Z"), user);
+
+  // Change u1/Z in the outer journal, delete u0 in a nested journal that
+  // commits into the outer one, then undo the outer journal.
+  odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
+  sta_->setUserActivity(pin("u1/Z"), changed);
+  odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
+  odb::dbInst* u0 = block_->findInst("u0");
+  ASSERT_NE(u0, nullptr);
+  for (odb::dbITerm* iterm : u0->getITerms()) {
+    iterm->disconnect();
+  }
+  odb::dbInst::destroy(u0);
+  odb::dbDatabase::commitEco(block_);
+  sta_->commitActivityJournal();
+  odb::dbDatabase::undoEco(block_);
+  sta_->restoreActivityJournal();
+
+  // undoEco recreates u0 with new pins; the journal puts its activity back.
+  ASSERT_NE(pin("u0/Z"), nullptr);
+  const std::optional<PwrActivity> u0_act = sta_->userActivity(pin("u0/Z"));
+  ASSERT_TRUE(u0_act.has_value());
+  EXPECT_EQ(u0_act->origin(), PwrActivityOrigin::saif);
+  EXPECT_FLOAT_EQ(u0_act->density(), 1.0e8f);
+  EXPECT_FLOAT_EQ(u0_act->duty(), 0.75f);
+  const std::optional<PwrActivity> u1_act = sta_->userActivity(pin("u1/Z"));
+  ASSERT_TRUE(u1_act.has_value());
+  EXPECT_EQ(u1_act->origin(), PwrActivityOrigin::user);
+  EXPECT_FLOAT_EQ(u1_act->density(), 2.0e8f);
+  EXPECT_FLOAT_EQ(u1_act->duty(), 0.25f);
+
+  // Activity set on an unannotated pin inside the journal is removed on undo.
+  odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
+  sta_->setUserActivity(pin("u1/A"), changed);
+  odb::dbDatabase::undoEco(block_);
+  sta_->restoreActivityJournal();
+  EXPECT_FALSE(sta_->userActivity(pin("u1/A")).has_value());
+#ifdef STA_OPENROAD_FORK
+  // A simulation entry copied onto an unannotated pin inside the journal is
+  // removed on undo.
+  sta_->setUserActivity(
+      pin("u0/A"), PwrActivity(5.0e7f, 0.50f, PwrActivityOrigin::simulation));
+  odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
+  sta_->copyUserActivity(pin("u0/A"), pin("u1/A"));
+  ASSERT_TRUE(sta_->userActivity(pin("u1/A")).has_value());
+  odb::dbDatabase::undoEco(block_);
+  sta_->restoreActivityJournal();
+  EXPECT_FALSE(sta_->userActivity(pin("u1/A")).has_value());
+#endif
+}
+
+TEST_F(TestDbSta, ActivityJournalRestoresHierarchicalLeafPins)
+{
+  const std::string verilog_path
+      = testing::TempDir() + "/activity_journal_hier.v";
+  {
+    std::ofstream v(verilog_path);
+    v << R"(
+module child (
+  input a,
+  output y
+);
+  BUF_X1 u0 (.A(a), .Z(y));
+endmodule
+
+module top (
+  input a,
+  output y
+);
+  child c0 (.a(a), .y(y));
+endmodule
+)";
+  }
+
+  block_ = tst::readVerilogAndLink(
+      verilog_path, "top", true, db_.get(), sta_.get(), &logger_, lib_);
+  ASSERT_NE(block_, nullptr);
+  odb::dbModInst* c0 = block_->getTopModule()->findModInst("c0");
+  ASSERT_NE(c0, nullptr);
+  Pin* leaf_out = db_network_->dbToSta(block_->findITerm("c0/u0/Z"));
+  ASSERT_NE(leaf_out, nullptr);
+  sta_->setUserActivity(leaf_out,
+                        PwrActivity(1.0e8f, 0.75f, PwrActivityOrigin::saif));
+
+  // Destroying a hierarchical instance deletes the OpenSTA pins of its leaf
+  // instances; undoing it must bring their activity back.
+  odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
+  odb::dbModInst::destroy(c0);
+  odb::dbDatabase::undoEco(block_);
+  sta_->restoreActivityJournal();
+
+  const std::optional<PwrActivity> act
+      = sta_->userActivity(db_network_->dbToSta(block_->findITerm("c0/u0/Z")));
+  ASSERT_TRUE(act.has_value());
+  EXPECT_EQ(act->origin(), PwrActivityOrigin::saif);
+  EXPECT_FLOAT_EQ(act->duty(), 0.75f);
 }
 
 }  // namespace sta
