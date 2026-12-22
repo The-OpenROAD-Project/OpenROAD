@@ -799,6 +799,50 @@ TEST_F(CheckPlacementTest, DoubleHeightCellPowerRailsRequireBoundaryTouch)
   EXPECT_EQ(failureCount("In_rows_failures"), 1);
 }
 
+TEST_F(CheckPlacementTest, DoubleHeightCellPowerRailsIgnoreFullHeightStraps)
+{
+  // Model a 2H tap cell with VSS rails on both edges and full-height VDD and
+  // VSS straps.  Both supplies touch both edges, but the rails are VSS.
+  constexpr int k2h = 2 * kRowHeight;
+  odb::dbTechLayer* m1 = db_->getTech()->findLayer("metal1");
+  odb::dbTechLayer* m2 = db_->getTech()->findLayer("metal2");
+  ASSERT_NE(m1, nullptr);
+  ASSERT_NE(m2, nullptr);
+
+  odb::dbMaster* master = odb::dbMaster::create(lib_, "Tap2HStraps");
+  master->setType(odb::dbMasterType::CORE);
+  master->setSite(site_);
+  master->setWidth(4 * kSiteWidth);
+  master->setHeight(k2h);
+  odb::dbMPin* vdd_pin = odb::dbMPin::create(odb::dbMTerm::create(
+      master, "VDD", odb::dbIoType::INOUT, odb::dbSigType::POWER));
+  odb::dbBox::create(vdd_pin, m2, 0, 0, kSiteWidth, k2h);
+  odb::dbMPin* vss_pin = odb::dbMPin::create(odb::dbMTerm::create(
+      master, "VSS", odb::dbIoType::INOUT, odb::dbSigType::GROUND));
+  odb::dbBox::create(vss_pin, m2, 2 * kSiteWidth, 0, 3 * kSiteWidth, k2h);
+  odb::dbBox::create(vss_pin, m1, 0, -100, master->getWidth(), 100);
+  odb::dbBox::create(vss_pin, m1, 0, k2h - 100, master->getWidth(), k2h + 100);
+  master->setFrozen();
+
+  // Single-row CORE cell anchors inferR0RowPower (Nangate45 R0: bot=VSS,
+  // top=VDD).
+  makeCell("BUF_X1", "buf", {kCoreX, kCoreY}, odb::dbPlacementStatus::PLACED);
+
+  // Spanning row 1 (R0: bot=VSS) .. row 2 (MX: top=VSS) matches.
+  const int x = kCoreX + 4 * kSiteWidth;
+  odb::dbInst* tap = makeCell("Tap2HStraps",
+                              "tap2h",
+                              {x, kCoreY + kRowHeight},
+                              odb::dbPlacementStatus::PLACED);
+  EXPECT_EQ(runCheck(), "");
+
+  // Spanning row 0 (MX: bot=VDD) .. row 1 (R0: top=VDD) fails.
+  tap->setOrient(odb::dbOrientType::MX);
+  tap->setLocation(x, kCoreY);
+  EXPECT_EQ(runCheck(), "DPL-0033");
+  EXPECT_EQ(failureCount("In_rows_failures"), 1);
+}
+
 }  // namespace
 
 TEST_F(CheckPlacementTest, DiamondSearchOutOfFenceRespectsMaxDisp)
