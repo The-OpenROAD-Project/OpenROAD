@@ -776,14 +776,21 @@ void LatencyBalancer::balanceLatencies(int nodeId)
     return;
   }
 
+  odb::dbBTerm* const clkInput
+      = node->inputTerm ? nullptr : root_->getTopInputNet()->get1stBTerm();
+  if (node->inputTerm == nullptr && clkInput == nullptr) {
+    for (int child : node->childrenIds) {
+      balanceLatencies(child);
+    }
+    return;
+  }
+
   // If it is not a leaf node compute the amount of buffers needed for its
   // children
   std::vector<odb::dbITerm*> sinksInput;
   std::optional<int64_t> previousDlyNeeded;
   int srcX, srcY;
   if (node->inputTerm == nullptr) {
-    odb::dbNet* rootNet = root_->getTopInputNet();
-    odb::dbBTerm* clkInput = rootNet->get1stBTerm();
     odb::Rect clkInputBBox = clkInput->getBBox();
     srcX = clkInputBBox.xCenter();
     srcY = clkInputBBox.yCenter();
