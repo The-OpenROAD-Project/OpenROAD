@@ -1486,6 +1486,9 @@ bool TileVisibility::isSiteVisible(const std::string& site_name) const
 
 bool TileVisibility::isNetVisible(odb::dbNet* net) const
 {
+  if (net == nullptr) {
+    return true;
+  }
   switch (net->getSigType().getValue()) {
     case odb::dbSigType::SIGNAL:
       return net_signal;
@@ -1509,6 +1512,9 @@ bool TileVisibility::isNetVisible(odb::dbNet* net) const
 
 bool TileVisibility::isNetSelectable(odb::dbNet* net) const
 {
+  if (net == nullptr) {
+    return false;
+  }
   switch (net->getSigType().getValue()) {
     case odb::dbSigType::SIGNAL:
       return net_signal_selectable;
@@ -4561,8 +4567,8 @@ void TileGenerator::drawAccessPointsLayer(std::vector<unsigned char>& image,
   // keeps the list alive across a concurrent cache clear.
   const BpinApList bpin_aps = bpinAccessPoints(block);
   for (const BpinAp& ap : *bpin_aps) {
-    if (ap.net && !vis.isNetVisible(ap.net)) {
-      continue;  // null-safe net filter
+    if (!vis.isNetVisible(ap.net)) {
+      continue;
     }
     draw_ap(ap.point, ap.layer, ap.has_access);
   }
@@ -6057,8 +6063,9 @@ std::vector<unsigned char> TileGenerator::renderTileBuffer(
             if (!vis.isNetVisible(net)) {
               continue;
             }
+            // A pin with no net belongs to no focused net.
             if (focus_net_ids != nullptr
-                && !focus_net_ids->contains(net->getId())) {
+                && (net == nullptr || !focus_net_ids->contains(net->getId()))) {
               continue;
             }
             const odb::Rect& box = std::get<0>(shape);
