@@ -269,6 +269,9 @@ class dbWireShapeItr
 
   unsigned char nextOp(int& value);
   unsigned char peekOp();
+  // Half the wire width on the current layer: by the current path's
+  // non-default rule when it has one for the layer, else the layer's own.
+  int halfWidth() const;
 
   const _dbWire* wire_;
   dbTech* tech_;
@@ -283,6 +286,9 @@ class dbWireShapeItr
   int dw_;
   int point_cnt_;
   int shape_id_;
+  // The current path's non-default rule, if any; has_width_ says there
+  // is one.
+  dbTechNonDefaultRule* rule_;
   bool has_width_;
 };
 
