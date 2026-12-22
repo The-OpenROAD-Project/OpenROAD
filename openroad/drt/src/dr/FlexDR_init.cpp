@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -1381,10 +1382,10 @@ void FlexDRWorker::initNet_term_helper(const frDesign* design,
       }
       // set min area
       if (router_cfg_->ENABLE_BOUNDARY_MAR_FIX) {
-        auto minAreaConstraint = getTech()->getLayer(bNum)->getAreaConstraint();
-        if (minAreaConstraint) {
-          auto reqArea = minAreaConstraint->getMinArea();
-          dAp->setBeginArea(reqArea);
+        if (const int64_t reqArea = getTech()->getLayer(bNum)->getMinArea();
+            reqArea > 0) {
+          dAp->setBeginArea(static_cast<frCoord>(
+              std::min<int64_t>(reqArea, std::numeric_limits<frCoord>::max())));
         }
       }
       dAp->setValidAccess(ap->getAccess());
