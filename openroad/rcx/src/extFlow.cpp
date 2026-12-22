@@ -96,7 +96,7 @@ uint32_t extMain::getNetBbox(dbNet* net, Rect& maxRect)
   dbWireShapeItr shapes;
   dbShape s;
   for (shapes.begin(wire); shapes.next(s);) {
-    if (s.isVia()) {
+    if (s.isVia() || shapes.isPatch()) {
       continue;
     }
 
@@ -121,7 +121,7 @@ uint32_t extMain::getNetBbox(dbNet* net, Rect* maxRect[2])
   dbWireShapeItr shapes;
   dbShape s;
   for (shapes.begin(wire); shapes.next(s);) {
-    if (s.isVia()) {
+    if (s.isVia() || shapes.isPatch()) {
       continue;
     }
     cnt++;
@@ -143,7 +143,7 @@ void extMain::getNetShapes(dbNet* net,
   dbWireShapeItr shapes;
   dbShape s;
   for (shapes.begin(wire); shapes.next(s);) {
-    if (s.isVia()) {
+    if (s.isVia() || shapes.isPatch()) {
       continue;
     }
 
@@ -541,7 +541,7 @@ uint32_t extMain::signalWireCounter(uint32_t& maxWidth)
     dbWireShapeItr shapes;
     dbShape s;
     for (shapes.begin(wire); shapes.next(s);) {
-      if (s.isVia()) {
+      if (s.isVia() || shapes.isPatch()) {
         continue;
       }
 
@@ -623,7 +623,7 @@ uint32_t extMain::addNetShapesOnSearch(dbNet* net,
   for (shapes.begin(wire); shapes.next(s);) {
     int shapeId = shapes.getShapeId();
 
-    if (s.isVia()) {
+    if (s.isVia() || shapes.isPatch()) {
       continue;
     }
 
@@ -887,7 +887,7 @@ void extMain::addNetShapesGs(dbNet* net,
   dbWireShapeItr shapes;
   dbShape s;
   for (shapes.begin(wire); shapes.next(s);) {
-    if (s.isVia()) {
+    if (s.isVia() || shapes.isPatch()) {
       continue;
     }
 
