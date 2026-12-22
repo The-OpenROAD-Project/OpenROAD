@@ -10,7 +10,7 @@ drv_si_full/X                           0.13    0.14   -0.01 (VIOLATED)
 
 drv_clk_prop_full/X                     0.13    0.14   -0.01 (VIOLATED)
 
-[WARNING RSZ-2024] Experimental repair setup policy 'SetupParallelEvalPolicy' selected. Do not use this for production.
+[WARNING RSZ-2024] Experimental repair setup policy 'SetupPolicy' selected. Do not use this for production.
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------

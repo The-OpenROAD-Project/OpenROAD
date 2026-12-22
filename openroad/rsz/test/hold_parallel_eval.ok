@@ -1,0 +1,34 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: top
+[INFO ODB-0130]     Created 2 pins.
+[INFO ODB-0131]     Created 6 components and 34 component-terminals.
+[INFO ODB-0133]     Created 4 nets and 13 connections.
+[ERROR RSZ-3292] Unknown hold phase name 'WNS'. Valid hold phase names are: LEGACY, PARALLEL_EVAL
+Caught invalid hold phase: RSZ-3292
+[INFO RSZ-3285] Resized 1 instances for hold: 1 down, 0 VT.
+[WARNING RSZ-3287] Unable to repair all hold violations.
+SLOWDOWN u1=BUF_X1 inst_delta=0
+[INFO RSZ-3286] Inserted 1 hold buffers.
+[WARNING RSZ-3287] Unable to repair all hold violations.
+HOLD_PE inst_delta=1
+[WARNING RSZ-2024] Experimental repair setup policy 'SetupPolicy' selected. Do not use this for production.
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.119 |       -0.1 |      1 | rC/D
+    final |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.119 |       -0.1 |      1 | rC/D
+------------------------------------------------------------------------------------------------------------------------------
+[WARNING RSZ-0062] Unable to repair all setup violations.
+[WARNING RSZ-3287] Unable to repair all hold violations.
+[INFO RSZ-0046] Found 1 endpoints with hold violations.
+Iteration | Resized | Buffers | Cloned Gates |   Area   |   WNS   |   TNS   | Endpoint
+--------------------------------------------------------------------------------------
+        0 |       0 |       0 |            0 |    +0.0% |  -0.004 |  -0.004 | rB/D
+    final |       0 |       0 |            0 |    +0.0% |  -0.004 |  -0.004 | rB/D
+--------------------------------------------------------------------------------------
+[WARNING RSZ-0066] Unable to repair all hold violations.
+[WARNING RSZ-3244] -effort has no effect unless setup repair uses -phases PARALLEL_EVAL.
+[WARNING RSZ-3287] Unable to repair all hold violations.
+[WARNING RSZ-3246] -max_passes and -max_repairs_per_pass have no effect on the PARALLEL_EVAL policy.
+[WARNING RSZ-3287] Unable to repair all hold violations.
+PASS hold_parallel_eval

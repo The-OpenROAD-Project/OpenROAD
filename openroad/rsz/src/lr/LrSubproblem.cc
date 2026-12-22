@@ -15,9 +15,9 @@
 
 #include "LrState.hh"
 #include "ObjectivePower.hh"
-#include "SequentialTimingEstimator.hh"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "model/SequentialModel.hh"
 #include "odb/db.h"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
@@ -330,8 +330,7 @@ bool LrSubproblem::snapshot(sta::Instance* inst,
   // -size_registers because isDataArc() omits latch D->Q / EN->Q arcs.
   if (cur_cell == nullptr
       || (cur_cell->isSequential()
-          && (!in.size_registers
-              || !SequentialTimingEstimator::isFlipFlop(cur_cell)))) {
+          && (!in.size_registers || !SequentialModel::isFlipFlop(cur_cell)))) {
     return false;
   }
 

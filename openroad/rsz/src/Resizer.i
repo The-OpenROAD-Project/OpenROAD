@@ -432,15 +432,31 @@ repair_hold(double setup_margin,
             int max_iterations,
             bool match_cell_footprint,
             bool verbose,
-            const char* path_group)
+            const char* path_group,
+            const char* phases = "",
+            bool skip_vt_swap = false,
+            bool skip_buffering = false,
+            int profile_mode = 0,
+            const char* profile_dir = "")
 {
   ensureLinked();
   Resizer *resizer = getResizer();
-  return resizer->repairHold(setup_margin, hold_margin,
-                      allow_setup_violations,
-                      max_buffer_percent, max_passes,
-                      max_iterations, match_cell_footprint,
-                      verbose, path_group);
+  Resizer::RepairHoldOptions options;
+  options.setup_margin = setup_margin;
+  options.hold_margin = hold_margin;
+  options.allow_setup_violations = allow_setup_violations;
+  options.max_buffer_percent = max_buffer_percent;
+  options.max_passes = max_passes;
+  options.max_iterations = max_iterations;
+  options.match_cell_footprint = match_cell_footprint;
+  options.verbose = verbose;
+  options.path_group = path_group;
+  options.phases = phases;
+  options.skip_vt_swap = skip_vt_swap;
+  options.skip_buffering = skip_buffering;
+  options.profile_mode = profile_mode;
+  options.profile_dir = profile_dir;
+  return resizer->repairHold(options);
 }
 
 void

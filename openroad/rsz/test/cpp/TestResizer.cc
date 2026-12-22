@@ -13,26 +13,26 @@
 #include <utility>
 #include <vector>
 
-#include "MoveCommitter.hh"
-#include "OptimizationPolicyConfig.hh"
-#include "OptimizerTypes.hh"
 #include "Rebuffer.hh"
-#include "RepairDesign.hh"
-#include "RepairSetupContext.hh"
-#include "RepairTargetCollector.hh"
+#include "engine/MoveCommitter.hh"
+#include "engine/OptimizationContext.hh"
+#include "engine/OptimizationPolicyConfig.hh"
+#include "engine/OptimizerTypes.hh"
+#include "engine/TargetCollector.hh"
 #include "est/EstimateParasitics.h"
 #include "gtest/gtest.h"
-#include "move/BufferCandidate.hh"
 #include "move/MoveCandidate.hh"
 #include "move/MoveGenerator.hh"
-#include "move/SizeUpGenerator.hh"
-#include "move/VtSwapGenerator.hh"
+#include "move/legacy/BufferCandidate.hh"
+#include "move/legacy/SizeUpGenerator.hh"
+#include "move/legacy/VtSwapGenerator.hh"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/defin.h"
 #include "odb/geom.h"
-#include "policy/SetupLegacyBase.hh"
-#include "policy/SetupLegacyPolicy.hh"
+#include "policy/legacy/RepairDesign.hh"
+#include "policy/legacy/SetupLegacyBase.hh"
+#include "policy/legacy/SetupLegacyPolicy.hh"
 #include "rsz/PlacementDensityGrid.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Clock.hh"
@@ -135,12 +135,12 @@ class TestSetupLegacyPolicy : public SetupLegacyPolicy
   std::vector<bool> recorded_force_single_repair_;
 };
 
-class TestSizeUpGenerator : public SizeUpGenerator
+class TestSizeUpGenerator : public legacy::SizeUpGenerator
 {
  public:
+  using legacy::SizeUpGenerator::SizeUpGenerator;
+  using legacy::SizeUpGenerator::upsizeCell;
   using MoveGenerator::weakerCellFirst;
-  using SizeUpGenerator::SizeUpGenerator;
-  using SizeUpGenerator::upsizeCell;
 };
 class TestResizer : public tst::IntegratedFixture
 {
@@ -772,7 +772,7 @@ TEST_F(TestResizer, LatchThroughPathCollectsLatchDataFaninTargets)
 {
   setupTimeBorrowTiming("inferred_clock_gator_time_borrow.def", 0.98);
 
-  RepairTargetCollector collector(&resizer_);
+  TargetCollector collector(&resizer_);
   collector.init(0.0f);
 
   sta::Vertex* endpoint = loadVertex("gated_ff0/D");
@@ -804,7 +804,7 @@ TEST_F(TestResizer, ChainedLatchFaninTargets)
 {
   setupTimeBorrowTiming("latch_borrow_chain.def", 0.84);
 
-  RepairTargetCollector collector(&resizer_);
+  TargetCollector collector(&resizer_);
   collector.init(0.0f);
 
   sta::Vertex* endpoint = loadVertex("gated_ff0/D");
@@ -864,7 +864,7 @@ TEST_F(TestResizer, BufferMoveMarksInsertedBuffers)
   MoveResult result;
   sta::Pin* buffered_pin = nullptr;
   for (sta::Pin* driver_pin : driver_pins) {
-    BufferCandidate candidate(resizer_, target, driver_pin);
+    legacy::BufferCandidate candidate(resizer_, target, driver_pin);
     result = committer.commit(candidate);
     if (result.accepted) {
       buffered_pin = driver_pin;
@@ -939,13 +939,13 @@ TEST_F(TestResizer, RepairBudgetClampsToAtLeastOneWhenSlackImprovesPastMinViol)
                        sdc);
   sta_->updateTiming(true);
 
-  RepairTargetCollector collector(&resizer_);
+  TargetCollector collector(&resizer_);
   collector.init(0.0f);
   ASSERT_EQ(collector.getMaxEndpointCount(), 2);
   collector.setToEndpoint(0);
 
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   setup_context.min_viol = 0.067f;
   setup_context.max_viol = 0.256f;
   setup_context.max_repairs_per_pass = 10;
@@ -1030,7 +1030,7 @@ TEST_F(TestResizer, SetupLegacyPolicyResetsForceSingleRepairAfterImprovingPass)
   sta_->updateTiming(true);
 
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig run_config;
   run_config.setup_slack_margin = 0.0f;
   TestSetupLegacyPolicy policy(resizer_, committer, setup_context, run_config);
@@ -1106,7 +1106,7 @@ TEST_F(TestResizer, TerminateProgressIgnoresFixRateWhenTnsIsZero)
   };
 
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig run_config;
   run_config.setup_slack_margin = staTime(0.10f);
   TestSetupLegacyPolicy policy(resizer_, committer, setup_context, run_config);
@@ -1399,7 +1399,7 @@ TEST_F(TestResizer, SizeUpSelectsActiveTransitionSkewedCell)
   ASSERT_TRUE(resizer_.replaceCell(inst, d1_rvt));
   sta_->updateTiming(true);
 
-  RepairTargetCollector collector(&resizer_);
+  TargetCollector collector(&resizer_);
   collector.init(0.0f);
   sta::Vertex* endpoint = loadVertex("enable_latch/D");
   ASSERT_NE(endpoint, nullptr);
@@ -1419,7 +1419,7 @@ TEST_F(TestResizer, SizeUpSelectsActiveTransitionSkewedCell)
   }
   ASSERT_NE(buf0_target, nullptr);
 
-  SizeUpGenerator live_generator(context);
+  legacy::SizeUpGenerator live_generator(context);
   std::vector<std::unique_ptr<MoveCandidate>> candidates
       = live_generator.generate(*buf0_target);
   ASSERT_EQ(candidates.size(), 1u);
@@ -1550,7 +1550,7 @@ TEST_F(TestResizer, VtSwapAdvancesOnlyToNonWeakeningEquivCells)
       .run_config = run_config,
       .policy_config = policy_config,
   };
-  VtSwapGenerator vt_generator(context, &not_swappable);
+  legacy::VtSwapGenerator vt_generator(context, &not_swappable);
 
   sta::Pin* drvr_pin = db_network_->findPin("enable_buf0/Z");
   ASSERT_NE(drvr_pin, nullptr);
