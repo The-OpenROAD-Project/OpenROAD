@@ -33,7 +33,7 @@ async function loadTheme({ cookie, localStorageTheme, prefersDark } = {}) {
     // theme.js caches state on import, so we need a fresh import each time.
     // Use a cache-busting query parameter.
     const suffix = '?t=' + Date.now() + Math.random();
-    const mod = await import('../../src/theme.js' + suffix);
+    const mod = await import('../../out/theme.js' + suffix);
     return { dom, mod };
 }
 

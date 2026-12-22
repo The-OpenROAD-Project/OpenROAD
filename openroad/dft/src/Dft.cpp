@@ -32,6 +32,7 @@
 #include "boost/property_tree/ptree.hpp"
 #include "db_sta/dbSta.hh"
 #include "odb/db.h"
+#include "odb/dbSet.h"
 #include "odb/geom.h"
 #include "rsz/Resizer.hh"
 #include "utl/Logger.h"

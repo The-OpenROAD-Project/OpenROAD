@@ -1578,8 +1578,9 @@ float MBFF::GetKSilh(const std::vector<std::vector<Flop>>& clusters,
       all_x[j + 1] = (clusters[i][j].pt.x);
       all_y[j + 1] = (clusters[i][j].pt.y);
     }
-    std::sort(all_x.begin(), all_x.end());
-    std::sort(all_y.begin(), all_y.end());
+    // Index 0 is the zero the prefix sums start from; sort only the flops.
+    std::sort(all_x.begin() + 1, all_x.end());
+    std::sort(all_y.begin() + 1, all_y.end());
 
     std::vector<float> pref_x(cur_sz + 1, 0);
     std::vector<float> pref_y(cur_sz + 1, 0);
