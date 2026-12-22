@@ -19,16 +19,12 @@ cc_library(
     srcs = [
         "src/ClockGating.cpp",
         "src/ClockGatingImpl.h",
-        "src/MakeClockGating.cpp",
         "src/NetworkBuilder.cpp",
         "src/NetworkBuilder.h",
         "src/RandomBits.h",
-        ":swig",
-        ":tcl",
     ],
     hdrs = [
         "include/cgt/ClockGating.h",
-        "include/cgt/MakeClockGating.h",
     ],
     defines = [
         "ABC_NAMESPACE=abc",
@@ -37,7 +33,6 @@ cc_library(
         "include",
     ],
     deps = [
-        "//:ord",
         "//openroad/cut",
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
@@ -45,6 +40,27 @@ cc_library(
         "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "@abc",
+    ],
+)
+
+cc_library(
+    name = "ui",
+    srcs = [
+        "src/MakeClockGating.cpp",
+        ":swig",
+        ":tcl",
+    ],
+    hdrs = [
+        "include/cgt/MakeClockGating.h",
+    ],
+    includes = [
+        "include",
+    ],
+    deps = [
+        ":cgt",
+        "//:ord",
+        "//openroad/sta:opensta_lib",
+        "//openroad/utl",
         "@tcl_lang//:tcl",
     ],
 )

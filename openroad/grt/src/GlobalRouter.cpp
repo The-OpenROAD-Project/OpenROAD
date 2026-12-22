@@ -43,6 +43,7 @@
 #include "boost/polygon/polygon.hpp"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "drt/DetailedRouteService.h"
 #include "drt/PinAccessService.h"
 #include "grt/GRoute.h"
 #include "grt/PinGridLocation.h"
@@ -89,6 +90,7 @@ GlobalRouter::GlobalRouter(utl::Logger* logger,
       cugr_(nullptr),
       grid_origin_(0, 0),
       groute_renderer_(nullptr),
+      inst_outlines_(std::make_unique<odb::InstOutlines>()),
       grid_(new Grid),
       infinite_capacity_(false),
       adjustment_(0.0),
@@ -97,7 +99,6 @@ GlobalRouter::GlobalRouter(utl::Logger* logger,
       num_threads_(1),
       macro_extension_(0),
       initialized_(false),
-      total_diodes_count_(0),
       verbose_(false),
       seed_(0),
       caps_perturbation_percentage_(0),
@@ -159,6 +160,7 @@ void GlobalRouter::clear()
     delete net;
   }
   db_net_map_.clear();
+  inst_outlines_->clear();
   routing_tracks_.clear();
   routing_layers_.clear();
   grid_->clear();
@@ -1057,20 +1059,18 @@ void GlobalRouter::initEngineWithExistingRouting()
 }
 
 int GlobalRouter::repairAntennas(odb::dbMTerm* diode_mterm,
-                                 int iterations,
-                                 float ratio_margin,
-                                 bool jumper_only,
-                                 bool diode_only,
-                                 const int num_threads)
+                                 const int iterations,
+                                 const float ratio_margin,
+                                 const bool jumper_only,
+                                 const bool diode_only,
+                                 const int num_threads,
+                                 const bool skip_detailed_route)
 {
   if (jumper_only && diode_only) {
     logger_->error(
         GRT, 1254, "jumper_only and diode_only are mutually exclusive.");
   }
   ensureEngineSelected();
-  if (!initialized_ || haveDetailedRoutes()) {
-    initEngineWithExistingRouting();
-  }
   if (repair_antennas_ == nullptr) {
     repair_antennas_
         = new RepairAntennas(this, antenna_checker_, opendp_, db_, logger_);
@@ -1082,7 +1082,7 @@ int GlobalRouter::repairAntennas(odb::dbMTerm* diode_mterm,
     if (diode_mterm == nullptr) {
       diode_mterm = repair_antennas_->findDiodeMTerm();
       if (diode_mterm == nullptr) {
-        logger_->metric("antenna_diodes_count", total_diodes_count_);
+        logger_->metric("antenna_diodes_count", 0);
         logger_->warn(
             GRT, 246, "No diode with LEF class CORE ANTENNACELL found.");
         return 0;
@@ -1097,6 +1097,65 @@ int GlobalRouter::repairAntennas(odb::dbMTerm* diode_mterm,
     }
   }
 
+  drt::DetailedRouteService* detailed_router = nullptr;
+  if (!skip_detailed_route && haveDetailedRoutes()) {
+    detailed_router = service_registry_->find<drt::DetailedRouteService>();
+    if (detailed_router != nullptr && !detailed_router->canReroute()) {
+      detailed_router = nullptr;
+    }
+    if (detailed_router == nullptr) {
+      logger_->warn(GRT,
+                    1258,
+                    "repair_antennas cannot rerun detailed routing in this "
+                    "session. Run detailed_route after repair_antennas.");
+    }
+  }
+
+  int diodes_count = 0;
+  if (detailed_router == nullptr) {
+    diodes_count = repairAntennasPasses(diode_mterm,
+                                        iterations,
+                                        ratio_margin,
+                                        jumper_only,
+                                        diode_only,
+                                        num_threads);
+  } else {
+    // A pass leaves the repaired nets with guides only, so detailed routing
+    // must run before the next pass checks them on real wires.
+    for (int itr = 0; itr < iterations; itr++) {
+      logger_->info(GRT,
+                    1257,
+                    "Repairing antennas on detailed routing, iteration {}.",
+                    itr + 1);
+      const int diodes = repairAntennasPasses(diode_mterm,
+                                              /*iterations=*/1,
+                                              ratio_margin,
+                                              jumper_only,
+                                              diode_only,
+                                              num_threads);
+      if (diodes == 0) {
+        break;
+      }
+      diodes_count += diodes;
+      detailed_router->rerouteIncremental(num_threads);
+    }
+  }
+
+  logger_->metric("antenna_diodes_count", diodes_count);
+  return diodes_count;
+}
+
+int GlobalRouter::repairAntennasPasses(odb::dbMTerm* diode_mterm,
+                                       const int iterations,
+                                       const float ratio_margin,
+                                       const bool jumper_only,
+                                       const bool diode_only,
+                                       const int num_threads)
+{
+  if (!initialized_ || haveDetailedRoutes()) {
+    initEngineWithExistingRouting();
+  }
+  int diodes_count = 0;
   bool violations = true;
   int itr = 0;
   std::vector<odb::dbNet*> nets_to_repair;
@@ -1173,7 +1232,7 @@ int GlobalRouter::repairAntennas(odb::dbMTerm* diode_mterm,
     if (violations && !jumper_only) {
       IncrementalGRoute incr_groute(this, block_);
       repair_antennas_->repairAntennas(diode_mterm);
-      total_diodes_count_ += repair_antennas_->getDiodesCount();
+      diodes_count += repair_antennas_->getDiodesCount();
       logger_->info(
           GRT, 15, "Inserted {} diodes.", repair_antennas_->getDiodesCount());
       nets_to_repair.clear();
@@ -1195,8 +1254,7 @@ int GlobalRouter::repairAntennas(odb::dbMTerm* diode_mterm,
     itr++;
   }
 
-  logger_->metric("antenna_diodes_count", total_diodes_count_);
-  return total_diodes_count_;
+  return diodes_count;
 }
 
 NetRouteMap GlobalRouter::findRouting(std::vector<Net*>& nets,
@@ -3590,6 +3648,7 @@ void GlobalRouter::initGridAndNets()
     delete net;
   }
   db_net_map_.clear();
+  inst_outlines_->clear();
   if (getMaxRoutingLayer() == -1) {
     setMaxRoutingLayer(computeMaxRoutingLayer());
   }
@@ -6379,7 +6438,12 @@ void GlobalRouter::makeItermPins(Net* net,
                      getLayerName(max_routing_layer, db_));
     }
 
-    Pin pin(iterm, pin_pos, pin_layers, pin_boxes, connected_to_pad_or_macro);
+    Pin pin(iterm,
+            pin_pos,
+            pin_layers,
+            pin_boxes,
+            connected_to_pad_or_macro,
+            *inst_outlines_);
 
     net->addPin(pin);
   }

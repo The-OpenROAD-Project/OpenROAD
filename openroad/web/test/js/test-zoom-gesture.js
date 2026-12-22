@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { dom, waitForMicrotasks } from './setup-dom.js';
 import { classifyZoomGesture, installZoomGesture, placeZoomGestureLabel,
-         zoomGestureLabel } from '../../src/zoom-gesture.js';
+         zoomGestureLabel } from '../../out/zoom-gesture.js';
 
 describe('classifyZoomGesture', () => {
     const mode = (dx, dy) => classifyZoomGesture(dx, dy).mode;

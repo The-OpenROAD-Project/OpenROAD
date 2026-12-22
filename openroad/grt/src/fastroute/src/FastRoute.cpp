@@ -375,7 +375,6 @@ void FastRouteCore::setGridsAndLayers(int x, int y, int nLayers)
   // region inside mazeRouteMSMDOrder3D).
   grid_hv_ = x_grid_ * y_grid_;
   maze_3d_scratch_.num_layers = num_layers_;
-  maze_3d_scratch_.big_int = BIG_INT;
 }
 
 void FastRouteCore::addVCapacity(int16_t verticalCapacity, int layer)

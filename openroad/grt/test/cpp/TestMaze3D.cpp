@@ -9,6 +9,7 @@
 #include <memory>
 #include <set>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -33,6 +34,63 @@ namespace grt {
 class Maze3DTestPeer
 {
  public:
+  static constexpr int kWindowSize = FastRouteCore::kMaze3DWindowSize;
+  static constexpr int kMinParallelNets = FastRouteCore::kMinParallelMaze3DNets;
+  static constexpr size_t kMaxScratchCells
+      = FastRouteCore::kMaxRetainedScratchCells;
+
+  static int lastMaze3DRollbacks(const FastRouteCore& router)
+  {
+    return router.last_maze3d_rollbacks_;
+  }
+
+  static void setDebugNet(FastRouteCore& router, odb::dbNet* net)
+  {
+    router.debug_->net = net;
+  }
+
+  static int runParallelWithWindow(FastRouteCore& router,
+                                   const std::vector<int>& net_ids,
+                                   int workers,
+                                   int window_size
+                                   = FastRouteCore::kMaze3DWindowSize,
+                                   int expand = 3,
+                                   int ripup_ub = 10,
+                                   size_t* max_scratch_cap = nullptr)
+  {
+    router.getOverflow3D();
+    router.clearCongestionDirtyTiles();
+    router.invalidateOverflow3D();
+    const Maze3DViaCosts via_costs = router.computeMaze3DViaCosts();
+    std::vector<Maze3DScratch> scratches(workers);
+    for (Maze3DScratch& scratch : scratches) {
+      scratch.num_layers = router.num_layers_;
+      scratch.wire_step_cost.resize(router.num_layers_);
+    }
+    const int rec = router.runMaze3DParallel(net_ids,
+                                             expand,
+                                             /*ripupTHlb=*/0,
+                                             ripup_ub,
+                                             /*max_reroute_iter=*/0,
+                                             via_costs,
+                                             scratches,
+                                             window_size);
+    if (max_scratch_cap != nullptr) {
+      size_t cap = 0;
+      for (const Maze3DScratch& scratch : scratches) {
+        cap = std::max(cap, scratch.nodes.capacity());
+      }
+      *max_scratch_cap = cap;
+    }
+    router.getOverflow3D();
+    return rec;
+  }
+
+  static int getOverflow3D(FastRouteCore& router)
+  {
+    return router.getOverflow3D();
+  }
+
   static void setViaCost(FastRouteCore& router, int cost)
   {
     router.via_cost_ = cost;
@@ -151,10 +209,12 @@ class Maze3DTestPeer
   static SearchState getSearchState(const FastRouteCore& router)
   {
     const auto marked = [](bool value) { return value; };
+    const auto dest_marked
+        = [](const Maze3DNode& node) { return node.is_dest != 0; };
     return {
         .source_empty = router.maze_3d_scratch_.src_heap.empty(),
         .destination_marks_clear
-        = !std::ranges::any_of(router.maze_3d_scratch_.pop_heap2, marked),
+        = !std::ranges::any_of(router.maze_3d_scratch_.nodes, dest_marked),
         .region_clear = !std::any_of(
             router.in_region_.data(),
             router.in_region_.data() + router.in_region_.num_elements(),
@@ -248,7 +308,6 @@ class Maze3DTestPeer
     const Maze3DViaCosts via_costs = router.computeMaze3DViaCosts();
     Maze3DScratch scratch;
     scratch.num_layers = router.num_layers_;
-    scratch.big_int = FastRouteCore::BIG_INT;
     scratch.wire_step_cost.resize(router.num_layers_);
     scratch.pending_updates = &updates;
     scratch.check_guard_env = check_guard;
@@ -1094,24 +1153,74 @@ TEST_F(Maze3DTest, DeferredUsageUpdatesMatchImmediate)
 TEST(MinHeap3DTest, OrdersPackedAStarKeysAndDecreaseKey)
 {
   MinHeap3D heap;
-  heap.resize(8);
+  std::vector<Maze3DNode> nodes(8);
 
   auto pack = [](uint32_t f, uint32_t h) {
     return (static_cast<uint64_t>(f) << 32) | h;
   };
 
-  heap.pushSeed(0);
-  heap.insert(1, pack(10, 5));
-  heap.insert(2, pack(10, 2));  // same f=10, smaller h=2 -> popped before 1
-  heap.insert(3, pack(12, 1));
-  heap.decreaseKey(3, pack(9, 4));  // smaller f=9 -> popped after seed
+  heap.pushSeed(0, nodes.data());
+  heap.insert(1, pack(10, 5), nodes.data());
+  heap.insert(2, pack(10, 2), nodes.data());
+  heap.insert(3, pack(12, 1), nodes.data());
+  heap.decreaseKey(3, pack(9, 4), nodes.data());
 
   std::vector<int> order;
   while (!heap.empty()) {
     order.push_back(heap.topIdx());
-    heap.removeMin();
+    heap.removeMin(nodes.data());
   }
   EXPECT_EQ(order, (std::vector<int>{0, 3, 2, 1}));
+}
+
+TEST(MinHeap3DTest, GrowsDynamicallyAndMaintainsHeapPositions)
+{
+  MinHeap3D heap;
+  constexpr int kCount = 40;
+  std::vector<Maze3DNode> nodes(kCount);
+  heap.pushSeed(0, nodes.data());
+  for (int i = 1; i < kCount; i++) {
+    heap.insert(i, static_cast<uint64_t>(kCount - i) * 10, nodes.data());
+  }
+  heap.decreaseKey(1, 5, nodes.data());
+  heap.decreaseKey(2, 15, nodes.data());
+
+  EXPECT_EQ(heap.topIdx(), 0);
+  heap.removeMin(nodes.data());
+  EXPECT_EQ(heap.topIdx(), 1);
+  heap.removeMin(nodes.data());
+  heap.decreaseKey(39, 1, nodes.data());
+  heap.decreaseKey(3, 2, nodes.data());
+
+  std::vector<int> order;
+  while (!heap.empty()) {
+    order.push_back(heap.topIdx());
+    heap.removeMin(nodes.data());
+  }
+  ASSERT_EQ(order.size(), static_cast<size_t>(kCount - 2));
+  EXPECT_EQ(order[0], 39);
+  EXPECT_EQ(order[1], 3);
+  EXPECT_EQ(order[2], 2);
+  EXPECT_EQ(order.back(), 4);
+}
+
+TEST(Maze3DScratchTest, StampWraparoundClearsStaleNodes)
+{
+  Maze3DScratch scratch;
+  scratch.num_layers = 2;
+  scratch.resetRegion(0, 3, 0, 3);
+  EXPECT_EQ(scratch.cur_stamp, 1);
+  scratch.nodes[5].stamp = 1;
+  scratch.nodes[5].d1 = 7;
+
+  scratch.cur_stamp = std::numeric_limits<uint16_t>::max();
+  scratch.nodes[0].stamp = scratch.cur_stamp;
+  scratch.nodes[10].stamp = 1;
+  scratch.resetRegion(0, 1, 0, 1);
+  EXPECT_EQ(scratch.cur_stamp, 1);
+  for (const Maze3DNode& node : scratch.nodes) {
+    EXPECT_EQ(node.stamp, 0);
+  }
 }
 
 TEST(Maze3DHeuristicTest, IsAdmissibleAndConsistent)
@@ -1628,13 +1737,13 @@ TEST_F(Maze3DTest, ComputeMaze3DNetEnvelopeBoundsAndGuards)
       = Maze3DTestPeer::computeEnvelopeForTree(empty_router, stub, 1, 0, 10);
   ASSERT_TRUE(env_node.active);
   EXPECT_EQ(std::tuple(env_node.x1, env_node.x2, env_node.y1, env_node.y2),
-            std::tuple(5, 9, 7, 11));
+            std::tuple(6, 8, 8, 10));
 
-  // A 3-terminal tree with 1 edge uses expand + 1 rather than max_expand + 1.
+  // A 3-terminal tree with 1 edge uses min(expand, max_expand + 4) + 1.
   StTree three_term_one_edge = stub;
   three_term_one_edge.num_terminals = 3;
   const auto env_3t1e = Maze3DTestPeer::computeEnvelopeForTree(
-      empty_router, three_term_one_edge, 5, 0, 10);
+      empty_router, three_term_one_edge, 20, 0, 10);
   ASSERT_TRUE(env_3t1e.active);
   EXPECT_EQ(std::tuple(env_3t1e.x1, env_3t1e.x2, env_3t1e.y1, env_3t1e.y2),
             std::tuple(1, 13, 3, 15));
@@ -1654,12 +1763,12 @@ TEST_F(Maze3DTest, ComputeMaze3DNetEnvelopeBoundsAndGuards)
             std::tuple(0, -1, 0, -1));
   EXPECT_FALSE(
       Maze3DTestPeer::computeEnvelope(*router_, net_short, 5, 0, 1).active);
-  // 2-pin single-edge uses min(expand, routelen) + 1 = min(5, 1) + 1 = 2.
+  // 2-pin single-edge uses exact min(expand, routelen) = min(5, 1) = 1.
   const auto env_short
       = Maze3DTestPeer::computeEnvelope(*router_, net_short, 5, 0, 2);
   ASSERT_TRUE(env_short.active);
   EXPECT_EQ(std::tuple(env_short.x1, env_short.x2, env_short.y1, env_short.y2),
-            std::tuple(8, 13, 8, 12));
+            std::tuple(9, 12, 9, 11));
 
   // Detoured route expands the box to cover route.grids and clamps expand.
   const int net_detour = addNet("detour",
@@ -1677,15 +1786,15 @@ TEST_F(Maze3DTest, ComputeMaze3DNetEnvelopeBoundsAndGuards)
                                     {.x = 11, .y = 10, .layer = 1},
                                     {.x = 11, .y = 10, .layer = 0},
                                 });
-  // Grids span [9, 11] x [10, 12], routelen = 11, expand = 2 -> pad = 3.
+  // Grids span [9, 11] x [10, 12], routelen = 11, expand = 2 -> pad = 2.
   const auto env_detour
       = Maze3DTestPeer::computeEnvelope(*router_, net_detour, 2, 0, 10);
   ASSERT_TRUE(env_detour.active);
   EXPECT_EQ(
       std::tuple(env_detour.x1, env_detour.x2, env_detour.y1, env_detour.y2),
-      std::tuple(6, 14, 7, 15));
+      std::tuple(7, 13, 8, 14));
 
-  // Multi-pin (3 terminals) uses full expand + 1 = 6 even when routelen == 1.
+  // Multi-pin (3 terminals) caps pad at min(expand, max_expand + 4) + 1 = 6.
   const GPoint3D p0{.x = 10, .y = 10, .layer = 0};
   const GPoint3D p1{.x = 11, .y = 10, .layer = 0};
   const GPoint3D p2{.x = 10, .y = 11, .layer = 0};
@@ -1698,12 +1807,13 @@ TEST_F(Maze3DTest, ComputeMaze3DNetEnvelopeBoundsAndGuards)
                        RoutedEdge{.n1 = 0, .n2 = 2, .grids = {p0, p2}},
                    });
   const auto env_3pin
-      = Maze3DTestPeer::computeEnvelope(*router_, net_3pin, 5, 0, 10);
+      = Maze3DTestPeer::computeEnvelope(*router_, net_3pin, 20, 0, 10);
   ASSERT_TRUE(env_3pin.active);
   EXPECT_EQ(std::tuple(env_3pin.x1, env_3pin.x2, env_3pin.y1, env_3pin.y2),
             std::tuple(4, 17, 4, 17));
 
-  // 2-pin net with 2 edges (1 Steiner node) also uses expand + 1 = 6.
+  // 2-pin net with 2 edges (1 Steiner node) also uses min(expand, max_expand +
+  // 4) + 1 = 6.
   const int net_2pin2edge
       = addTreeNet("two_pin_two_edge",
                    {p1, p2},
@@ -1713,7 +1823,7 @@ TEST_F(Maze3DTest, ComputeMaze3DNetEnvelopeBoundsAndGuards)
                        RoutedEdge{.n1 = 2, .n2 = 1, .grids = {p0, p2}},
                    });
   const auto env_2pin2edge
-      = Maze3DTestPeer::computeEnvelope(*router_, net_2pin2edge, 5, 0, 10);
+      = Maze3DTestPeer::computeEnvelope(*router_, net_2pin2edge, 20, 0, 10);
   ASSERT_TRUE(env_2pin2edge.active);
   EXPECT_EQ(std::tuple(env_2pin2edge.x1,
                        env_2pin2edge.x2,
@@ -1721,9 +1831,12 @@ TEST_F(Maze3DTest, ComputeMaze3DNetEnvelopeBoundsAndGuards)
                        env_2pin2edge.y2),
             std::tuple(4, 17, 4, 17));
 
-  // INT_MAX expand clamps to [0, 19] x [0, 19] without signed overflow.
-  const auto env_max = Maze3DTestPeer::computeEnvelope(
-      *router_, net_3pin, std::numeric_limits<int>::max(), 0, 10);
+  // INT_MAX expand + INT_MAX routelen clamps to [0, 19] x [0, 19] without
+  // signed overflow.
+  StTree huge_route = three_term_one_edge;
+  huge_route.edges[0].route.routelen = std::numeric_limits<int>::max();
+  const auto env_max = Maze3DTestPeer::computeEnvelopeForTree(
+      empty_router, huge_route, std::numeric_limits<int>::max(), 0, 10);
   ASSERT_TRUE(env_max.active);
   EXPECT_EQ(std::tuple(env_max.x1, env_max.x2, env_max.y1, env_max.y2),
             std::tuple(0, 19, 0, 19));
@@ -1739,7 +1852,7 @@ TEST_F(Maze3DTest, ComputeMaze3DNetEnvelopeBoundsAndGuards)
       = Maze3DTestPeer::computeEnvelope(*router_, net_corner, 5, 0, 10);
   EXPECT_EQ(
       std::tuple(env_corner.x1, env_corner.x2, env_corner.y1, env_corner.y2),
-      std::tuple(0, 4, 0, 5));
+      std::tuple(0, 3, 0, 4));
 
   const int net_hi = addNet("hi_corner",
                             {
@@ -1750,7 +1863,7 @@ TEST_F(Maze3DTest, ComputeMaze3DNetEnvelopeBoundsAndGuards)
   const auto env_hi
       = Maze3DTestPeer::computeEnvelope(*router_, net_hi, 5, 0, 10);
   EXPECT_EQ(std::tuple(env_hi.x1, env_hi.x2, env_hi.y1, env_hi.y2),
-            std::tuple(15, 19, 14, 19));
+            std::tuple(16, 19, 15, 19));
 }
 
 TEST_F(Maze3DTest, MazeRouteNet3DGuardEscapeAndRollback)
@@ -1877,12 +1990,12 @@ TEST_F(Maze3DTest, BuildMaze3DDagDependenciesAndBoundaries)
   // 128x128 maps to 64x64 coarse cells (2x2 GCells per coarse cell).
   const int n0 = add_h_net("n0", 10, 14, 10);
   const int n1 = add_h_net("n1", 16, 20, 10);
-  const int n_far = add_h_net("n_far", 123, 125, 125);
+  const int n_far = add_h_net("n_far", 124, 126, 126);
   const int n_inactive = add_h_net("n_inactive", 10, 11, 10);
-  const int n3 = add_h_net("n3", 10, 18, 14);
+  const int n3 = add_h_net("n3", 10, 18, 12);
   const std::vector<int> active = {n0, n1, n_far, n_inactive, n3};
 
-  // expand=1 -> pad=2, ripup_lb=1 skips n_inactive (len=1).
+  // expand=1 -> pad=1 for 2-pin single-edge, ripup_lb=1 skips n_inactive.
   auto dag = Maze3DTestPeer::buildDag(*router_, active, 0, 5, 1, 1, 20);
   ASSERT_EQ(dag.in_degree.size(), 5U);
   EXPECT_FALSE(dag.envelopes[3].active);
@@ -1909,12 +2022,12 @@ TEST_F(Maze3DTest, BuildMaze3DDagDependenciesAndBoundaries)
   EXPECT_TRUE(slice.adj_targets.empty());
   EXPECT_EQ(drain_ready(slice), (std::vector<int>{0, 1}));
 
-  // X and Y coarse-bucket scaling boundaries (expand=0 -> pad=1).
+  // X and Y coarse-bucket scaling boundaries (expand=0 -> pad=0).
   // n_xa env.x2=40 and n_xb env.x1=41 share coarse bucket 20 despite
   // disjoint GCells, while n_xc env.x1=48 is in bucket 24.
-  const int n_xa = add_h_net("n_xa", 36, 39, 60);
-  const int n_xb = add_h_net("n_xb", 42, 45, 60);
-  const int n_xc = add_h_net("n_xc", 49, 52, 60);
+  const int n_xa = add_h_net("n_xa", 37, 40, 60);
+  const int n_xb = add_h_net("n_xb", 41, 44, 60);
+  const int n_xc = add_h_net("n_xc", 48, 51, 60);
   auto x_dag
       = Maze3DTestPeer::buildDag(*router_, {n_xa, n_xb, n_xc}, 0, 3, 0, 1, 20);
   EXPECT_EQ(sorted_children(x_dag, 0), (std::vector<int>{1}));
@@ -1923,14 +2036,14 @@ TEST_F(Maze3DTest, BuildMaze3DDagDependenciesAndBoundaries)
 
   // n_ya env.y2=40 and n_yb env.y1=41 share coarse row 20, while n_yc
   // env.y1=42 sits in coarse row 21.
-  const int n_ya = add_h_net("n_ya", 80, 83, 39);
-  const int n_yb = add_h_net("n_yb", 80, 83, 42);
-  const int n_yc = add_h_net("n_yc", 80, 83, 43);
+  const int n_ya = add_h_net("n_ya", 80, 83, 40);
+  const int n_yb = add_h_net("n_yb", 80, 83, 41);
+  const int n_yc = add_h_net("n_yc", 80, 83, 42);
   auto y_dag
       = Maze3DTestPeer::buildDag(*router_, {n_ya, n_yb, n_yc}, 0, 3, 0, 1, 20);
   EXPECT_EQ(sorted_children(y_dag, 0), (std::vector<int>{1}));
-  EXPECT_EQ(sorted_children(y_dag, 1), (std::vector<int>{2}));
-  EXPECT_EQ(drain_ready(y_dag), (std::vector<int>{0}));
+  EXPECT_TRUE(sorted_children(y_dag, 1).empty());
+  EXPECT_EQ(drain_ready(y_dag), (std::vector<int>{0, 2}));
 
   // Zero-dimension grid marks all envelopes inactive without dividing by zero.
   const auto [saved_x, saved_y] = Maze3DTestPeer::gridDims(*router_);
@@ -1941,6 +2054,677 @@ TEST_F(Maze3DTest, BuildMaze3DDagDependenciesAndBoundaries)
   EXPECT_FALSE(zero_dag.envelopes[1].active);
   EXPECT_TRUE(zero_dag.adj_targets.empty());
   EXPECT_EQ(drain_ready(zero_dag), (std::vector<int>{0, 1}));
+}
+
+GPoint3D makeGridPt(const int x, const int y, const int layer)
+{
+  return {
+      .x = static_cast<int16_t>(x),
+      .y = static_cast<int16_t>(y),
+      .layer = static_cast<int16_t>(layer),
+  };
+}
+
+std::unique_ptr<FastRouteCore> makeParallelRouter(
+    odb::dbDatabase* db,
+    utl::Logger* logger,
+    utl::ServiceRegistry* registry,
+    stt::SteinerTreeBuilder* stt_builder,
+    const int grid,
+    const int threads)
+{
+  auto router = std::make_unique<FastRouteCore>(
+      db, logger, registry, stt_builder, nullptr);
+  router->setTileSize(100);
+  router->setGridsAndLayers(grid, grid, 2);
+  router->addLayerDirection(0, odb::dbTechLayerDir::HORIZONTAL);
+  router->addLayerDirection(1, odb::dbTechLayerDir::VERTICAL);
+  router->initEdges();
+  router->initAuxVar();
+  router->setIncrementalGrt(true);
+  router->setNumThreads(threads);
+  Maze3DTestPeer::setViaCost(*router, 1);
+  for (int y = 0; y < grid; y++) {
+    for (int x = 0; x < grid - 1; x++) {
+      router->setEdgeCapacity(x, y, x + 1, y, 1, 10);
+    }
+  }
+  for (int y = 0; y < grid - 1; y++) {
+    for (int x = 0; x < grid; x++) {
+      router->setEdgeCapacity(x, y, x, y + 1, 2, 10);
+    }
+  }
+  return router;
+}
+
+int addCustomNet(FastRouteCore& router,
+                 odb::dbBlock* block,
+                 const char* name,
+                 const std::vector<GPoint3D>& pins,
+                 const std::vector<GPoint3D>& pts,
+                 const std::vector<RoutedEdge>& edges)
+{
+  auto* db_net = odb::dbNet::create(block, name);
+  FrNet* fr_net = router.addNet(db_net, false, false, 0, 1, 0, 1, 0, nullptr);
+  int net_id = 0;
+  bool exists = false;
+  router.getNetId(db_net, net_id, exists);
+  for (const auto& pin : pins) {
+    fr_net->addPin(pin.x, pin.y, pin.layer);
+  }
+  StTree tree;
+  tree.num_terminals = static_cast<int>(pins.size());
+  for (size_t i = 0; i < pts.size(); i++) {
+    const int idx = static_cast<int>(i);
+    if (idx < tree.num_terminals) {
+      tree.node_to_pin_idx[idx] = idx;
+    }
+    TreeNode node{};
+    node.x = pts[i].x;
+    node.y = pts[i].y;
+    node.stackAlias = idx;
+    node.assigned = true;
+    std::ranges::fill(node.nbr, -1);
+    std::ranges::fill(node.edge, -1);
+    node.botL = pts[i].layer;
+    node.topL = pts[i].layer;
+    tree.nodes.push_back(node);
+  }
+  for (const auto& routed_edge : edges) {
+    const int edge_id = static_cast<int>(tree.edges.size());
+    TreeEdge edge;
+    edge.n1 = routed_edge.n1;
+    edge.n1a = routed_edge.n1;
+    edge.n2 = routed_edge.n2;
+    edge.n2a = routed_edge.n2;
+    edge.assigned = true;
+    edge.len
+        = std::abs(routed_edge.grids.front().x - routed_edge.grids.back().x)
+          + std::abs(routed_edge.grids.front().y - routed_edge.grids.back().y);
+    edge.route.type = RouteType::MazeRoute;
+    edge.route.grids = routed_edge.grids;
+    edge.route.routelen = static_cast<int>(routed_edge.grids.size()) - 1;
+    for (const int vertex_id : {edge.n1, edge.n2}) {
+      auto& node = tree.nodes[vertex_id];
+      const int layer = vertex_id == edge.n1 ? routed_edge.grids.front().layer
+                                             : routed_edge.grids.back().layer;
+      node.nbr[node.nbr_count] = vertex_id == edge.n1 ? edge.n2 : edge.n1;
+      node.edge[node.nbr_count++] = edge_id;
+      node.eID[node.conCNT] = edge_id;
+      node.heights[node.conCNT++] = layer;
+    }
+    for (int i = 0; i < edge.route.routelen; i++) {
+      const auto& pt_a = routed_edge.grids[i];
+      const auto& pt_b = routed_edge.grids[i + 1];
+      if (pt_a.layer == pt_b.layer) {
+        router.updateEdge2DAnd3DUsage(std::min(pt_a.x, pt_b.x),
+                                      std::min(pt_a.y, pt_b.y),
+                                      std::max(pt_a.x, pt_b.x),
+                                      std::max(pt_a.y, pt_b.y),
+                                      pt_a.layer + 1,
+                                      1,
+                                      db_net);
+      }
+    }
+    tree.edges.push_back(std::move(edge));
+  }
+  Maze3DTestPeer::setTree(router, net_id, std::move(tree));
+  return net_id;
+}
+
+int addTwoPinNet(FastRouteCore& router,
+                 odb::dbBlock* block,
+                 const char* name,
+                 const int x1,
+                 const int y1,
+                 const int x2,
+                 const int y2)
+{
+  std::vector<GPoint3D> g{makeGridPt(x1, y1, 0)};
+  for (int x = x1 + 1; x <= x2; x++) {
+    g.push_back(makeGridPt(x, y1, 0));
+  }
+  g.push_back(makeGridPt(x2, y1, 1));
+  for (int y = y1 + 1; y <= y2; y++) {
+    g.push_back(makeGridPt(x2, y, 1));
+  }
+  g.push_back(makeGridPt(x2, y2, 0));
+  return addCustomNet(router,
+                      block,
+                      name,
+                      {makeGridPt(x1, y1, 0), makeGridPt(x2, y2, 0)},
+                      {makeGridPt(x1, y1, 0), makeGridPt(x2, y2, 0)},
+                      {{.n1 = 0, .n2 = 1, .grids = g}});
+}
+
+struct ParallelRunResult
+{
+  std::vector<int> usage;
+  std::set<std::pair<int, int>> dirty;
+  int overflow = 0;
+  std::vector<std::vector<GPoint3D>> routes;
+  int rollbacks = 0;
+};
+
+void expectSameResult(const ParallelRunResult& got,
+                      const ParallelRunResult& want)
+{
+  EXPECT_EQ(got.usage, want.usage);
+  EXPECT_EQ(got.dirty, want.dirty);
+  EXPECT_EQ(got.overflow, want.overflow);
+  ASSERT_EQ(got.routes.size(), want.routes.size());
+  for (size_t i = 0; i < want.routes.size(); i++) {
+    ASSERT_EQ(got.routes[i].size(), want.routes[i].size());
+    for (size_t j = 0; j < want.routes[i].size(); j++) {
+      EXPECT_EQ(got.routes[i][j].x, want.routes[i][j].x);
+      EXPECT_EQ(got.routes[i][j].y, want.routes[i][j].y);
+      EXPECT_EQ(got.routes[i][j].layer, want.routes[i][j].layer);
+    }
+  }
+}
+
+TEST_F(Maze3DTest, ParallelMultiPinSteinerShiftMatchesSingleThread)
+{
+  auto run = [&](const int threads, const int window_size = 0) {
+    auto* block = odb::dbBlock::create(block_, "par_blk");
+    auto router = makeParallelRouter(
+        db_.get(), &logger_, &registry_, &stt_builder_, 16, threads);
+    std::vector<int> net_ids;
+    auto add_quad = [&](const char* name, const int ox, const int oy) {
+      const std::vector<GPoint3D> pins{
+          makeGridPt(ox, oy + 1, 0),
+          makeGridPt(ox + 2, oy, 0),
+          makeGridPt(ox + 2, oy + 2, 0),
+      };
+      const std::vector<GPoint3D> pts{
+          pins[0],
+          pins[1],
+          pins[2],
+          makeGridPt(ox + 1, oy + 1, 0),
+      };
+      const std::vector<RoutedEdge> edges{
+          {
+              .n1 = 0,
+              .n2 = 3,
+              .grids
+              = {makeGridPt(ox, oy + 1, 0), makeGridPt(ox + 1, oy + 1, 0)},
+          },
+          {
+              .n1 = 3,
+              .n2 = 1,
+              .grids = {
+                  makeGridPt(ox + 1, oy + 1, 0),
+                  makeGridPt(ox + 2, oy + 1, 0),
+                  makeGridPt(ox + 2, oy + 1, 1),
+                  makeGridPt(ox + 2, oy, 1),
+                  makeGridPt(ox + 2, oy, 0),
+              },
+          },
+          {
+              .n1 = 3,
+              .n2 = 2,
+              .grids = {
+                  makeGridPt(ox + 1, oy + 1, 0),
+                  makeGridPt(ox + 1, oy + 1, 1),
+                  makeGridPt(ox + 1, oy + 2, 1),
+                  makeGridPt(ox + 1, oy + 2, 0),
+                  makeGridPt(ox + 2, oy + 2, 0),
+              },
+          },
+      };
+      const int id = addCustomNet(*router, block, name, pins, pts, edges);
+      router->addAdjustment(ox + 1, oy + 1, ox + 2, oy + 1, 1, 0, true);
+      net_ids.push_back(id);
+    };
+    add_quad("q0", 0, 0);
+    add_quad("q1", 12, 0);
+    add_quad("q2", 0, 12);
+    add_quad("q3", 12, 12);
+    add_quad("q4", 6, 6);
+    add_quad("q5", 6, 6);
+    add_quad("q6", 0, 0);
+    add_quad("q7", 12, 12);
+    add_quad("skip0", 0, 6);
+    if (threads > 1) {
+      std::vector<int> active(net_ids.begin(), net_ids.begin() + 8);
+      Maze3DTestPeer::runParallelWithWindow(
+          *router,
+          active,
+          threads,
+          window_size > 0 ? window_size : Maze3DTestPeer::kWindowSize);
+    } else {
+      Maze3DTestPeer::route(*router, net_ids);
+    }
+    ParallelRunResult res;
+    for (int k = 0; k < 8; k++) {
+      for (const auto& edge :
+           Maze3DTestPeer::getTree(*router, net_ids[k]).edges) {
+        res.routes.push_back(edge.route.grids);
+      }
+    }
+    res.usage = Maze3DTestPeer::getUsage(*router);
+    res.dirty = Maze3DTestPeer::dirtyTiles(*router);
+    res.overflow = Maze3DTestPeer::getOverflow3D(*router);
+    res.rollbacks = Maze3DTestPeer::lastMaze3DRollbacks(*router);
+    odb::dbBlock::destroy(block);
+    return res;
+  };
+  const ParallelRunResult ref = run(1);
+  EXPECT_EQ(ref.rollbacks, 0);
+  for (const int threads : {3, 5, 7, 8, 16}) {
+    const ParallelRunResult got = run(threads);
+    EXPECT_EQ(got.rollbacks, 0);
+    expectSameResult(got, ref);
+  }
+  const ParallelRunResult multi_win = run(4, /*window_size=*/3);
+  EXPECT_EQ(multi_win.rollbacks, 0);
+  expectSameResult(multi_win, ref);
+}
+
+int addEscapingMultiNetAt(FastRouteCore& router,
+                          odb::dbBlock* block,
+                          const char* name,
+                          const int dx,
+                          const int dy)
+{
+  const std::vector<GPoint3D> m_pins{
+      makeGridPt(10 + dx, 10 + dy, 0),
+      makeGridPt(10 + dx, 12 + dy, 0),
+      makeGridPt(11 + dx, 11 + dy, 0),
+  };
+  const std::vector<GPoint3D> m_pts{
+      m_pins[0],
+      m_pins[1],
+      m_pins[2],
+      makeGridPt(10 + dx, 11 + dy, 0),
+  };
+  const std::vector<RoutedEdge> m_edges{
+      {
+          .n1 = 0,
+          .n2 = 3,
+          .grids = {
+              makeGridPt(10 + dx, 10 + dy, 0),
+              makeGridPt(10 + dx, 10 + dy, 1),
+              makeGridPt(10 + dx, 11 + dy, 1),
+              makeGridPt(10 + dx, 11 + dy, 0),
+          },
+      },
+      {
+          .n1 = 3,
+          .n2 = 1,
+          .grids = {
+              makeGridPt(10 + dx, 11 + dy, 0),
+              makeGridPt(10 + dx, 11 + dy, 1),
+              makeGridPt(10 + dx, 12 + dy, 1),
+              makeGridPt(10 + dx, 12 + dy, 0),
+          },
+      },
+      {
+          .n1 = 3,
+          .n2 = 2,
+          .grids = {
+              makeGridPt(10 + dx, 11 + dy, 0),
+              makeGridPt(11 + dx, 11 + dy, 0),
+          },
+      },
+  };
+  const int net_id = addCustomNet(router, block, name, m_pins, m_pts, m_edges);
+  for (int x = 8 + dx; x <= 14 + dx; x++) {
+    router.addAdjustment(x, 10 + dy, x, 11 + dy, 2, 0, true);
+    router.addAdjustment(x, 11 + dy, x, 12 + dy, 2, 0, true);
+  }
+  return net_id;
+}
+
+int addEscapingMultiNet(FastRouteCore& router, odb::dbBlock* block)
+{
+  return addEscapingMultiNetAt(router, block, "multi", 0, 0);
+}
+
+TEST_F(Maze3DTest, ParallelEnvelopeEscapeRollbackMatchesSingleThread)
+{
+  auto run = [&](const int threads,
+                 const int window_size = 0,
+                 const bool multi_later = false) {
+    auto* block = odb::dbBlock::create(block_, "rollback_blk");
+    auto router = makeParallelRouter(
+        db_.get(), &logger_, &registry_, &stt_builder_, 24, threads);
+    const int n_multi = addEscapingMultiNet(*router, block);
+    const int far1 = addTwoPinNet(*router, block, "far1", 0, 0, 2, 2);
+    const int far2 = addTwoPinNet(*router, block, "far2", 18, 18, 21, 21);
+    const int far3 = addTwoPinNet(*router, block, "far3", 18, 0, 21, 2);
+    const int near = addTwoPinNet(*router, block, "near", 4, 10, 6, 12);
+    const int pad = addTwoPinNet(*router, block, "pad", 0, 18, 2, 20);
+    router->addAdjustment(0, 0, 1, 0, 1, 0, true);
+    router->addAdjustment(18, 18, 19, 18, 1, 0, true);
+    router->addAdjustment(18, 0, 19, 0, 1, 0, true);
+    const std::vector<int> net_ids
+        = multi_later ? std::vector<int>{far1, far2, far3, n_multi, near, pad}
+                      : std::vector<int>{n_multi, far1, far2, far3, near, pad};
+    if (threads > 1) {
+      std::vector<int> active(net_ids.begin(), net_ids.begin() + 5);
+      Maze3DTestPeer::runParallelWithWindow(
+          *router,
+          active,
+          threads,
+          window_size > 0 ? window_size : Maze3DTestPeer::kWindowSize);
+    } else {
+      Maze3DTestPeer::route(*router, net_ids);
+    }
+    ParallelRunResult res;
+    for (const int id : net_ids) {
+      for (const auto& edge : Maze3DTestPeer::getTree(*router, id).edges) {
+        res.routes.push_back(edge.route.grids);
+      }
+    }
+    res.usage = Maze3DTestPeer::getUsage(*router);
+    res.dirty = Maze3DTestPeer::dirtyTiles(*router);
+    res.overflow = Maze3DTestPeer::getOverflow3D(*router);
+    res.rollbacks = Maze3DTestPeer::lastMaze3DRollbacks(*router);
+    odb::dbBlock::destroy(block);
+    return res;
+  };
+  const ParallelRunResult ref = run(1);
+  EXPECT_EQ(ref.rollbacks, 0);
+  for (const int threads : {3, 5, 7, 8, 16}) {
+    const ParallelRunResult got = run(threads);
+    EXPECT_GE(got.rollbacks, 1);
+    expectSameResult(got, ref);
+  }
+  const ParallelRunResult multi_win = run(4, /*window_size=*/2);
+  EXPECT_EQ(multi_win.rollbacks, 1);
+  expectSameResult(multi_win, ref);
+
+  const ParallelRunResult ref_later
+      = run(1, /*window_size=*/0, /*multi_later=*/true);
+  for (const int window_size : {0, 2}) {
+    const ParallelRunResult got_later
+        = run(4, window_size, /*multi_later=*/true);
+    EXPECT_EQ(got_later.rollbacks, 1);
+    expectSameResult(got_later, ref_later);
+  }
+}
+
+TEST_F(Maze3DTest, ParallelDispatchGateAndGuards)
+{
+  auto make_batch = [&](FastRouteCore& router,
+                        odb::dbBlock* block,
+                        const int active_count,
+                        const bool with_escape) {
+    // mazeRouteMSMDOrder3D processes floor(N * 0.9) nets in non-res-aware mode.
+    const int total_count = ((active_count * 10) + 8) / 9;
+    std::vector<int> ids;
+    ids.reserve(total_count);
+    if (with_escape) {
+      ids.push_back(addEscapingMultiNet(router, block));
+    }
+    router.addAdjustment(0, 0, 1, 0, 1, 0, true);
+    for (int i = static_cast<int>(ids.size()); i < total_count; i++) {
+      const std::string name = "g" + std::to_string(i);
+      const int x = (i % 5) * 4;
+      const int y = ((i / 5) % 4) * 5;
+      ids.push_back(
+          addTwoPinNet(router, block, name.c_str(), x, y, x + 2, y + 1));
+    }
+    return ids;
+  };
+
+  constexpr int kMin = Maze3DTestPeer::kMinParallelNets;
+
+  // Below threshold (kMin - 1) stays serial even with an escaping net.
+  {
+    auto* block = odb::dbBlock::create(block_, "below_thresh_blk");
+    auto router = makeParallelRouter(
+        db_.get(), &logger_, &registry_, &stt_builder_, 24, 4);
+    const std::vector<int> ids = make_batch(*router, block, kMin - 1, true);
+    Maze3DTestPeer::route(*router, ids);
+    EXPECT_EQ(Maze3DTestPeer::lastMaze3DRollbacks(*router), 0);
+    odb::dbBlock::destroy(block);
+  }
+
+  // At threshold (kMin) without escape: parallel matches serial (incl.
+  // overflow).
+  {
+    auto run_det = [&](const int threads) {
+      auto* block = odb::dbBlock::create(block_, "at_thresh_det_blk");
+      auto router = makeParallelRouter(
+          db_.get(), &logger_, &registry_, &stt_builder_, 24, threads);
+      const std::vector<int> ids = make_batch(*router, block, kMin, false);
+      Maze3DTestPeer::route(*router, ids);
+      ParallelRunResult res;
+      res.usage = Maze3DTestPeer::getUsage(*router);
+      res.dirty = Maze3DTestPeer::dirtyTiles(*router);
+      res.overflow = Maze3DTestPeer::getOverflow3D(*router);
+      res.rollbacks = Maze3DTestPeer::lastMaze3DRollbacks(*router);
+      odb::dbBlock::destroy(block);
+      return res;
+    };
+    const ParallelRunResult ref = run_det(1);
+    const ParallelRunResult got = run_det(4);
+    EXPECT_EQ(got.rollbacks, 0);
+    expectSameResult(got, ref);
+  }
+
+  // At the dispatch threshold, an escaped window must still match serial
+  // routing while pending_updates and debug_->net stay on the serial path.
+  {
+    auto run_esc = [&](const int threads) {
+      auto* block = odb::dbBlock::create(block_, "at_thresh_esc_blk");
+      auto router = makeParallelRouter(
+          db_.get(), &logger_, &registry_, &stt_builder_, 24, threads);
+      const std::vector<int> ids = make_batch(*router, block, kMin, true);
+      Maze3DTestPeer::route(*router, ids);
+      ParallelRunResult res;
+      for (const int id : ids) {
+        for (const auto& edge : Maze3DTestPeer::getTree(*router, id).edges) {
+          res.routes.push_back(edge.route.grids);
+        }
+      }
+      res.usage = Maze3DTestPeer::getUsage(*router);
+      res.dirty = Maze3DTestPeer::dirtyTiles(*router);
+      res.overflow = Maze3DTestPeer::getOverflow3D(*router);
+      res.rollbacks = Maze3DTestPeer::lastMaze3DRollbacks(*router);
+      odb::dbBlock::destroy(block);
+      return res;
+    };
+    const ParallelRunResult ref = run_esc(1);
+    EXPECT_EQ(ref.rollbacks, 0);
+    for (const int threads : {2, 4, 8}) {
+      const ParallelRunResult got = run_esc(threads);
+      EXPECT_GE(got.rollbacks, 1);
+      expectSameResult(got, ref);
+    }
+  }
+  {
+    auto* block = odb::dbBlock::create(block_, "pending_guard_blk");
+    auto router = makeParallelRouter(
+        db_.get(), &logger_, &registry_, &stt_builder_, 24, 4);
+    const std::vector<int> ids = make_batch(*router, block, kMin, true);
+    std::vector<PendingGraphUpdate> pending;
+    Maze3DTestPeer::route(*router, ids, 3, 10, &pending);
+    EXPECT_FALSE(pending.empty());
+    EXPECT_EQ(Maze3DTestPeer::lastMaze3DRollbacks(*router), 0);
+    odb::dbBlock::destroy(block);
+  }
+  {
+    auto* block = odb::dbBlock::create(block_, "debug_guard_blk");
+    auto router = makeParallelRouter(
+        db_.get(), &logger_, &registry_, &stt_builder_, 24, 4);
+    const std::vector<int> ids = make_batch(*router, block, kMin, true);
+    Maze3DTestPeer::setDebugNet(*router, block->findNet("g1"));
+    Maze3DTestPeer::route(*router, ids);
+    EXPECT_EQ(Maze3DTestPeer::lastMaze3DRollbacks(*router), 0);
+    odb::dbBlock::destroy(block);
+  }
+}
+
+TEST_F(Maze3DTest, ParallelTrimsOversizedWorkerScratch)
+{
+  // 200x200x2 = 80,000 cells > kMaxRetainedScratchCells (65,536).
+  auto* block = odb::dbBlock::create(block_, "trim_scratch_blk");
+  auto router = makeParallelRouter(
+      db_.get(), &logger_, &registry_, &stt_builder_, 200, 2);
+  const int big0 = addTwoPinNet(*router, block, "big0", 0, 0, 199, 199);
+  const int small0 = addTwoPinNet(*router, block, "small0", 0, 0, 2, 2);
+  router->addAdjustment(0, 0, 1, 0, 1, 0, true);
+  size_t max_cap = 0;
+  Maze3DTestPeer::runParallelWithWindow(
+      *router,
+      {big0, small0},
+      /*workers=*/2,
+      /*window_size=*/Maze3DTestPeer::kWindowSize,
+      /*expand=*/1,
+      /*ripup_ub=*/500,
+      &max_cap);
+  EXPECT_LE(max_cap, Maze3DTestPeer::kMaxScratchCells);
+  odb::dbBlock::destroy(block);
+}
+
+TEST_F(Maze3DTest, ParallelWorkerExceptionRollsBackAndRethrows)
+{
+  auto* block = odb::dbBlock::create(block_, "exc_rollback_blk");
+  auto router = makeParallelRouter(
+      db_.get(), &logger_, &registry_, &stt_builder_, 24, 4);
+  const int ok0 = addTwoPinNet(*router, block, "ok0", 10, 10, 12, 11);
+  const int ok1 = addTwoPinNet(*router, block, "ok1", 0, 0, 2, 2);
+  const int ok2 = addTwoPinNet(*router, block, "ok2", 18, 0, 20, 2);
+  const int ok3 = addTwoPinNet(*router, block, "ok3", 18, 18, 20, 20);
+  const int ok4 = addTwoPinNet(*router, block, "ok4", 0, 18, 2, 20);
+  const int bad = addCustomNet(*router,
+                               block,
+                               "bad_diag",
+                               {makeGridPt(10, 10, 0), makeGridPt(12, 11, 0)},
+                               {makeGridPt(10, 10, 0), makeGridPt(12, 11, 0)},
+                               {
+                                   {
+                                       .n1 = 0,
+                                       .n2 = 1,
+                                       .grids = {
+                                           makeGridPt(10, 10, 0),
+                                           makeGridPt(11, 10, 0),
+                                           makeGridPt(12, 11, 0),
+                                       },
+                                   },
+                               });
+  router->addAdjustment(10, 10, 11, 10, 1, 0, true);
+  router->addAdjustment(0, 0, 1, 0, 1, 0, true);
+  router->addAdjustment(18, 0, 19, 0, 1, 0, true);
+  router->addAdjustment(18, 18, 19, 18, 1, 0, true);
+
+  const std::vector<int> ids{ok0, ok1, ok2, ok3, bad, ok4};
+  const std::vector<int> pre_usage = Maze3DTestPeer::getUsage(*router);
+  std::vector<StTree> pre_trees;
+  pre_trees.reserve(ids.size());
+  for (const int id : ids) {
+    pre_trees.push_back(Maze3DTestPeer::getTree(*router, id));
+  }
+
+  bool caught = false;
+  try {
+    Maze3DTestPeer::runParallelWithWindow(*router, ids, /*workers=*/4);
+  } catch (const std::runtime_error& err) {
+    caught = true;
+    EXPECT_NE(std::string(err.what()).find("GRT-0122"), std::string::npos);
+  }
+  EXPECT_TRUE(caught);
+  EXPECT_EQ(Maze3DTestPeer::getUsage(*router), pre_usage);
+  EXPECT_TRUE(Maze3DTestPeer::dirtyTiles(*router).empty());
+  for (size_t i = 0; i < ids.size(); i++) {
+    const StTree got = Maze3DTestPeer::getTree(*router, ids[i]);
+    ASSERT_EQ(got.nodes.size(), pre_trees[i].nodes.size());
+    for (size_t n = 0; n < pre_trees[i].nodes.size(); n++) {
+      EXPECT_EQ(got.nodes[n].conCNT, pre_trees[i].nodes[n].conCNT);
+      EXPECT_EQ(got.nodes[n].botL, pre_trees[i].nodes[n].botL);
+      EXPECT_EQ(got.nodes[n].topL, pre_trees[i].nodes[n].topL);
+    }
+    ASSERT_EQ(got.edges.size(), pre_trees[i].edges.size());
+    for (size_t e = 0; e < pre_trees[i].edges.size(); e++) {
+      ASSERT_EQ(got.edges[e].route.grids.size(),
+                pre_trees[i].edges[e].route.grids.size());
+      for (size_t g = 0; g < pre_trees[i].edges[e].route.grids.size(); g++) {
+        EXPECT_EQ(got.edges[e].route.grids[g].x,
+                  pre_trees[i].edges[e].route.grids[g].x);
+        EXPECT_EQ(got.edges[e].route.grids[g].y,
+                  pre_trees[i].edges[e].route.grids[g].y);
+        EXPECT_EQ(got.edges[e].route.grids[g].layer,
+                  pre_trees[i].edges[e].route.grids[g].layer);
+      }
+    }
+  }
+  odb::dbBlock::destroy(block);
+}
+
+TEST_F(Maze3DTest, ParallelPrefixRollbackAcrossMultipleEscapes)
+{
+  auto run = [&](const int threads) {
+    auto* block = odb::dbBlock::create(block_, "multi_esc_blk");
+    auto router = makeParallelRouter(
+        db_.get(), &logger_, &registry_, &stt_builder_, 48, threads);
+    // Prefix nets before first escaper, including a blocked net that recovers.
+    const int pre0 = addTwoPinNet(*router, block, "pre0", 0, 0, 2, 2);
+    const int pre_blk = addTwoPinNet(*router, block, "pre_blk", 45, 0, 47, 2);
+    router->addAdjustment(46, 2, 47, 2, 1, 0, true);
+    router->addAdjustment(47, 1, 47, 2, 2, 0, true);
+    router->addAdjustment(47, 2, 47, 3, 2, 0, true);
+    const int pre1 = addTwoPinNet(*router, block, "pre1", 0, 40, 2, 42);
+    const int esc0 = addEscapingMultiNetAt(*router, block, "esc0", 0, 0);
+    // Middle nets between the two escapers, overlapping esc0 and independent.
+    const int mid0 = addTwoPinNet(*router, block, "mid0", 4, 10, 6, 12);
+    const int mid1 = addTwoPinNet(*router, block, "mid1", 20, 40, 22, 42);
+    const int esc1 = addEscapingMultiNetAt(*router, block, "esc1", 22, 20);
+    // Trailing net after the second escaper, plus a blocked net that recovers.
+    const int post0 = addTwoPinNet(*router, block, "post0", 26, 30, 28, 32);
+    const int post_blk
+        = addTwoPinNet(*router, block, "post_blk", 45, 45, 47, 47);
+    router->addAdjustment(46, 47, 47, 47, 1, 0, true);
+    router->addAdjustment(47, 46, 47, 47, 2, 0, true);
+    const int pad = addTwoPinNet(*router, block, "pad", 20, 0, 22, 2);
+    router->addAdjustment(0, 0, 1, 0, 1, 0, true);
+    router->addAdjustment(0, 40, 1, 40, 1, 0, true);
+    router->addAdjustment(20, 40, 21, 40, 1, 0, true);
+
+    const std::vector<int> ids{
+        pre0,
+        pre_blk,
+        pre1,
+        esc0,
+        mid0,
+        mid1,
+        esc1,
+        post0,
+        post_blk,
+        pad,
+    };
+    int recovered = 0;
+    if (threads > 1) {
+      std::vector<int> active(ids.begin(), ids.begin() + 9);
+      recovered = Maze3DTestPeer::runParallelWithWindow(
+          *router, active, threads, /*window_size=*/64);
+    } else {
+      Maze3DTestPeer::route(*router, ids);
+    }
+    ParallelRunResult res;
+    for (const int id : ids) {
+      for (const auto& edge : Maze3DTestPeer::getTree(*router, id).edges) {
+        res.routes.push_back(edge.route.grids);
+      }
+    }
+    res.usage = Maze3DTestPeer::getUsage(*router);
+    res.dirty = Maze3DTestPeer::dirtyTiles(*router);
+    res.overflow = Maze3DTestPeer::getOverflow3D(*router);
+    res.rollbacks = Maze3DTestPeer::lastMaze3DRollbacks(*router);
+    odb::dbBlock::destroy(block);
+    return std::pair{res, recovered};
+  };
+
+  const auto [ref, unused_ref_rec] = run(1);
+  EXPECT_EQ(ref.rollbacks, 0);
+  for (const int threads : {2, 4, 8}) {
+    const auto [got, got_rec] = run(threads);
+    EXPECT_EQ(got.rollbacks, 2);
+    EXPECT_EQ(got_rec, 2);
+    expectSameResult(got, ref);
+  }
 }
 
 }  // namespace

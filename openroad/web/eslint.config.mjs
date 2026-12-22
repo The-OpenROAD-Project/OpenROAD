@@ -6,6 +6,7 @@
 
 import js from '@eslint/js';
 import globals from 'globals';
+import tseslint from 'typescript-eslint';
 
 export default [
     js.configs.recommended,
@@ -15,8 +16,19 @@ export default [
             'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none' }],
         },
     },
+    ...tseslint.configs.recommended.map((config) => ({
+        ...config,
+        files: ['src/**/*.ts'],
+    })),
     {
-        files: ['src/**/*.js'],
+        files: ['src/**/*.ts'],
+        rules: {
+            '@typescript-eslint/no-unused-vars':
+                ['error', { args: 'none', caughtErrors: 'none' }],
+        },
+    },
+    {
+        files: ['src/**/*.js', 'src/**/*.ts'],
         languageOptions: {
             globals: {
                 ...globals.browser,

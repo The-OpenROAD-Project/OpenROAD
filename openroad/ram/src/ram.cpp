@@ -31,7 +31,6 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/isotropy.h"
-#include "ord/OpenRoad.hh"
 #include "pdn/PdnGen.hh"
 #include "ppl/IOPlacer.h"
 #include "ram/layout.h"

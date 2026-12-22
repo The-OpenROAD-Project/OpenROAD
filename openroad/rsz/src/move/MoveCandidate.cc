@@ -63,7 +63,12 @@ bool MoveCandidate::replacementKeepsLimits(sta::Instance* inst,
 {
   // A swap earlier in the batch drops the parasitics of a shared input net;
   // a flip-flop swap estimates them again before it reads the driver's load.
+  // commitBatch() verifies deferred flip-flops after one batched parasitics
+  // update so each swap does not force a wire update mid-batch.
   const bool flip_flop = target_.sequential_timing_estimator != nullptr;
+  if (flip_flop && defer_limit_check_) {
+    return true;
+  }
   if (!resizer_.replacementPreservesMaxCap(
           inst, replacement, target_.mode(resizer_), flip_flop)) {
     return false;
