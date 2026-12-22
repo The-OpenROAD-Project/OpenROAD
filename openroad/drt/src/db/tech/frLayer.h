@@ -502,6 +502,8 @@ class frLayer
   }
   void setAreaConstraint(frAreaConstraint* in) { areaConstraint_ = in; }
   frAreaConstraint* getAreaConstraint() { return areaConstraint_; }
+  // Only unconditional minimum area rules apply here. Conditional LEF58_AREA
+  // rules like RECTWIDTH and EXCEPTRECTANGLE are deliberately ignored.
   int64_t getMinArea() const
   {
     int64_t min_area = areaConstraint_ ? areaConstraint_->getMinArea() : 0;

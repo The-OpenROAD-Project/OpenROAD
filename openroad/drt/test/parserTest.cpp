@@ -424,5 +424,23 @@ TEST_F(MaskedAreaFallbackTest, RectWidthDoesNotSuppressMaskedFallback)
   EXPECT_EQ(fr_m1->getLef58AreaConstraints()[0]->getODBRule()->getArea(), 5712);
 }
 
+TEST_F(MaskedAreaFallbackTest, ExceptRectangleDoesNotSuppressMaskedFallback)
+{
+  auto* exc_rect = odb::dbTechLayerAreaRule::create(m1_);
+  exc_rect->setArea(5000);
+  exc_rect->setExceptRectangle(true);
+  auto* mask1 = odb::dbTechLayerAreaRule::create(m1_);
+  mask1->setArea(4896);
+  mask1->setMask(1);
+  auto* mask2 = odb::dbTechLayerAreaRule::create(m1_);
+  mask2->setArea(5712);
+  mask2->setMask(2);
+
+  frLayer* fr_m1 = parseM1();
+  ASSERT_NE(fr_m1, nullptr);
+  ASSERT_EQ(fr_m1->getLef58AreaConstraints().size(), 2);
+  EXPECT_EQ(fr_m1->getMinArea(), 5712);
+}
+
 }  // namespace
 }  // namespace drt

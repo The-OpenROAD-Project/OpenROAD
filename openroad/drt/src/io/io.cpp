@@ -1810,7 +1810,16 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
     getTech()->addUConstraint(std::move(con));
   }
   if (masked_area_fallback != nullptr && !layer->hasArea()
-      && tmpLayer->getLef58AreaConstraints().empty()) {
+      && tmpLayer->getMinArea() == 0) {
+    const double dbu = getTech()->getDBUPerUU();
+    const double area_um2
+        = dbu > 0 ? masked_area_fallback->getArea() / (dbu * dbu) : 0.0;
+    logger_->info(DRT,
+                  631,
+                  "Layer {} has no unconditional unmasked area rule, using "
+                  "the largest masked LEF58_AREA ({:g} um^2) for all masks.",
+                  layer->getName(),
+                  area_um2);
     auto con = std::make_unique<frLef58AreaConstraint>(masked_area_fallback);
     tmpLayer->addLef58AreaConstraint(con.get());
     getTech()->addUConstraint(std::move(con));
