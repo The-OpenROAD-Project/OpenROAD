@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-import './setup-dom.js';
+import { waitForMicrotasks } from './setup-dom.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from '../../src/grid-layout.js';
 import { TimingWidget } from '../../src/timing-widget.js';
 import {
     ChartsWidget,
@@ -46,6 +47,7 @@ function createWidgetApp(responses = {}) {
     return {
         requests,
         websocketManager: {
+            readyPromise: Promise.resolve(),
             request(msg) {
                 requests.push(msg);
                 if (responses[msg.type]) {
@@ -748,5 +750,177 @@ describe('slackAxisTitle', () => {
         assert.equal(lines.length, 2);
         assert.equal(lines[0], 'Slack [ps], Clocks: c0 1000, c1 1000');
         assert.equal(lines[1], '… and 7 more clocks');
+    });
+});
+
+// The tab loads the selected chart the first time it is on screen, the way
+// the Hierarchy tab and Qt's browser do, instead of waiting for Update.
+describe('ChartsWidget loads on first show', () => {
+    function createShownWidget(app) {
+        installCanvasStubs();
+        const container = Object.assign(new EventEmitter(), {
+            element: document.createElement('div'),
+        });
+        const widget = new ChartsWidget(app, () => {}, container);
+        return { container, widget };
+    }
+
+    const count = (app, type) =>
+        app.requests.filter(m => m.type === type).length;
+
+    it('loads the selected chart once', async () => {
+        const app = createWidgetApp({
+            slack_histogram: { bins: [], total_endpoints: 0 },
+        });
+        const { container } = createShownWidget(app);
+        assert.equal(count(app, 'slack_histogram'), 0, 'not before a show');
+
+        container.fire('show');
+        await waitForMicrotasks();
+        assert.equal(count(app, 'chart_filters'), 1);
+        assert.equal(count(app, 'slack_histogram'), 1);
+
+        // The layout fires 'show' again whenever the tab is re-activated.
+        container.fire('show');
+        await waitForMicrotasks();
+        assert.equal(count(app, 'slack_histogram'), 1);
+    });
+
+    // A busy server (a startup script still running) answers with an error;
+    // the next show tries again rather than leaving the chart empty.
+    it('retries on the next show after a failed load', async () => {
+        const app = createWidgetApp();
+        let fail = true;
+        const request = app.websocketManager.request;
+        app.websocketManager.request = (msg) => {
+            if (fail && msg.type === 'slack_histogram') {
+                app.requests.push(msg);
+                return Promise.reject(new Error('busy'));
+            }
+            return request(msg);
+        };
+        const { container } = createShownWidget(app);
+
+        container.fire('show');
+        await waitForMicrotasks();
+        assert.equal(count(app, 'slack_histogram'), 1);
+
+        fail = false;
+        container.fire('show');
+        await waitForMicrotasks();
+        assert.equal(count(app, 'slack_histogram'), 2);
+
+        container.fire('show');
+        await waitForMicrotasks();
+        assert.equal(count(app, 'slack_histogram'), 2, 'loaded now');
+    });
+
+    it('says it is loading, then that there is no data', async () => {
+        const app = createWidgetApp();
+        let reply;
+        const request = app.websocketManager.request;
+        app.websocketManager.request = (msg) => (msg.type === 'slack_histogram'
+            ? new Promise(r => { reply = r; })
+            : request(msg));
+        const { container, widget } = createShownWidget(app);
+        const drawn = [];
+        widget._ctx.fillText = (text) => drawn.push(text);
+
+        container.fire('show');
+        await waitForMicrotasks();
+        assert.equal(drawn.at(-1), 'Loading histogram...');
+
+        reply({ bins: [], total_endpoints: 0 });
+        await waitForMicrotasks();
+        assert.equal(drawn.at(-1), 'No histogram data available');
+    });
+
+    // A chart picked while the show's load is out starts a second load; the
+    // first one ending must not hand the button back, or ask for Update.
+    it('keeps loading until the last update ends', async () => {
+        const app = createWidgetApp();
+        const replies = {};
+        const request = app.websocketManager.request;
+        app.websocketManager.request = (msg) => (msg.type.endsWith('_histogram')
+            ? new Promise(r => { replies[msg.type] = r; })
+            : request(msg));
+        const { container, widget } = createShownWidget(app);
+        const drawn = [];
+        widget._ctx.fillText = (text) => drawn.push(text);
+
+        container.fire('show');
+        await waitForMicrotasks();
+        widget._chartSelect.value = 'fanout';
+        widget._chartSelect.dispatchEvent(new window.Event('change'));
+        await waitForMicrotasks();
+
+        replies.slack_histogram({ bins: [], total_endpoints: 0 });
+        await waitForMicrotasks();
+        assert.equal(widget._updateBtn.disabled, true);
+        assert.equal(drawn.at(-1), 'Loading histogram...');
+
+        replies.fanout_histogram({ bins: [], total_nets: 0 });
+        await waitForMicrotasks();
+        assert.equal(widget._updateBtn.disabled, false);
+        assert.equal(drawn.at(-1), 'No histogram data available');
+    });
+
+    // The show's load is still waiting for the slack filters when another
+    // chart is picked: it stops there rather than ask for that chart again.
+    it('asks once for a chart picked during the filters', async () => {
+        const app = createWidgetApp();
+        let filters;
+        const request = app.websocketManager.request;
+        app.websocketManager.request = (msg) => {
+            if (msg.type !== 'chart_filters') {
+                return request(msg);
+            }
+            return new Promise(r => { filters = r; });
+        };
+        const { container, widget } = createShownWidget(app);
+
+        container.fire('show');
+        await waitForMicrotasks();
+        widget._chartSelect.value = 'fanout';
+        widget._chartSelect.dispatchEvent(new window.Event('change'));
+        await waitForMicrotasks();
+        assert.equal(count(app, 'fanout_histogram'), 1);
+
+        filters({ path_groups: [], clocks: [] });
+        await waitForMicrotasks();
+        assert.equal(count(app, 'fanout_histogram'), 1);
+        assert.equal(count(app, 'slack_histogram'), 0);
+    });
+
+    // A report's Charts tab can be the one shown at start: the show and the
+    // up-front static load are one load.
+    it('loads once in static mode when shown at start', async () => {
+        const app = createWidgetApp();
+        app.websocketManager.isStaticMode = true;
+        const { container } = createShownWidget(app);
+        container.fire('show');
+        await waitForMicrotasks();
+        assert.equal(count(app, 'slack_histogram'), 1);
+    });
+
+    it('waits for the socket before loading', async () => {
+        const app = createWidgetApp();
+        let open;
+        app.websocketManager.readyPromise = new Promise(r => { open = r; });
+        const { container } = createShownWidget(app);
+
+        container.fire('show');
+        await waitForMicrotasks();
+        assert.equal(app.requests.length, 0, 'nothing before the socket');
+
+        open();
+        await waitForMicrotasks();
+        assert.equal(count(app, 'slack_histogram'), 1);
+    });
+
+    it('loads nothing without a container to show it', async () => {
+        const { app } = createWidget();
+        await waitForMicrotasks();
+        assert.equal(app.requests.length, 0);
     });
 });

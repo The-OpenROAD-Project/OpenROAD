@@ -3,7 +3,7 @@
 
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { dom } from './setup-dom.js';
+import { dom, waitForMicrotasks } from './setup-dom.js';
 
 const {
     anyGroupOn, chipletLayerExceptions, layerRangeSet, nonSolidPatterns,
@@ -1094,6 +1094,127 @@ describe('renderer display controls', () => {
                   'heat maps must come before the Background footer');
         assert.equal(bgIdx, children.length - 1,
                      'Background closes the panel');
+    });
+
+    const HEATMAPS = {
+        active: 'RUDY',
+        heatmaps: [
+            { name: 'Pin', title: 'Pin Density' },
+            {
+                name: 'RUDY', title: 'Estimated Congestion (RUDY)',
+                display_min: 0, display_max: 100, display_range_increment: 1,
+                draw_below_min: true, draw_above_max: true,
+                log_scale: false, reverse_log: false,
+                can_adjust_grid: true, grid_x: 10, grid_y: 10, alpha: 150,
+                show_legend: false, supports_numbers: true,
+                show_numbers: false,
+                options: [
+                    { type: 'bool', name: 'Flag', label: 'Flag', value: true },
+                    { type: 'choice', name: 'Mode', label: 'Mode',
+                      value: 'a', choices: ['a', 'b'] },
+                ],
+                selection_filter_label: 'Only consider nets in selection',
+                use_selected_only: false,
+            },
+        ],
+    };
+
+    function renderHeatMaps() {
+        const { app, requests } = makeApp([]);
+        render(app, {});
+        app.renderHeatMapControls(HEATMAPS);
+        return { app, requests };
+    }
+
+    // Heat maps are rows like every other one in the panel: the name on the
+    // left and the checkbox in the Visible column, not a radio on the left.
+    it('lays the heat maps out as leaf rows', () => {
+        const { app } = renderHeatMaps();
+        const rows = [...app.displayControlsEl.querySelectorAll(
+            '.heatmap-list > .vis-leaf')];
+        assert.deepEqual(
+            rows.map(r => r.querySelector('.vis-name').textContent),
+            ['Pin Density', 'Estimated Congestion (RUDY)']);
+        for (const row of rows) {
+            const [arrow, name, cb, sel] = row.children;
+            assert.equal(row.children.length, 4);
+            assert.ok(arrow.classList.contains('vis-arrow'));
+            assert.ok(name.classList.contains('vis-name'));
+            assert.equal(cb.type, 'checkbox');
+            assert.ok(cb.classList.contains('vis-cb'));
+            assert.ok(sel.classList.contains('vis-sel-cb'));
+        }
+        assert.deepEqual(rows.map(r => r.querySelector('.vis-cb').checked),
+                         [false, true]);
+        assert.equal(
+            app.displayControlsEl.querySelector('input[type="radio"]'), null,
+            'no radios, and so no "Off" row');
+    });
+
+    // Exclusive, as in Qt: ticking one activates it, unticking the active
+    // one turns heat maps off.
+    it('activates a ticked heat map and clears an unticked one', () => {
+        const { app, requests } = renderHeatMaps();
+        const [pin, rudy] = app.displayControlsEl.querySelectorAll(
+            '.heatmap-list .vis-cb');
+        pin.checked = true;
+        pin.dispatchEvent(new dom.window.Event('change'));
+        rudy.checked = false;
+        rudy.dispatchEvent(new dom.window.Event('change'));
+        assert.deepEqual(
+            requests.filter(m => m.type === 'set_active_heatmap'),
+            [{ type: 'set_active_heatmap', name: 'Pin' },
+             { type: 'set_active_heatmap', name: '' }]);
+    });
+
+    it('unticks the others at once and goes back on a failed request',
+       async () => {
+        const { app } = renderHeatMaps();
+        app.heatMapData = HEATMAPS;
+        let fail;
+        app.websocketManager.request =
+            () => new Promise((_, reject) => { fail = reject; });
+        const ticked = () => [...app.displayControlsEl.querySelectorAll(
+            '.heatmap-list .vis-cb')].map(cb => cb.checked);
+
+        const [pin] = app.displayControlsEl.querySelectorAll(
+            '.heatmap-list .vis-cb');
+        pin.checked = true;
+        pin.dispatchEvent(new dom.window.Event('change'));
+        assert.deepEqual(ticked(), [true, false], 'while the request is out');
+
+        const consoleError = console.error;
+        console.error = () => {};
+        try {
+            fail(new Error('busy'));
+            await waitForMicrotasks();
+        } finally {
+            console.error = consoleError;
+        }
+        assert.deepEqual(ticked(), [false, true], 'the server\'s state');
+    });
+
+    // Every setting reads the same way: label on the left, control on the
+    // right, a checkbox in the Visible column.
+    it('puts each setting\'s label before its control', () => {
+        const { app } = renderHeatMaps();
+        const rows = [...app.displayControlsEl.querySelectorAll(
+            '.heatmap-setting')];
+        assert.ok(rows.length > 0);
+        for (const row of rows) {
+            const [label, control, sel] = row.children;
+            assert.ok(label.classList.contains('heatmap-setting-label'),
+                      row.textContent);
+            assert.ok(['INPUT', 'SELECT'].includes(control.tagName),
+                      row.textContent);
+            assert.ok(sel.classList.contains('vis-sel-cb'), row.textContent);
+            if (control.type === 'checkbox') {
+                assert.ok(control.classList.contains('vis-cb'),
+                          row.textContent);
+            }
+        }
+        assert.ok(rows.some(r => r.firstChild.textContent
+                                 === 'Only consider nets in selection'));
     });
 });
 

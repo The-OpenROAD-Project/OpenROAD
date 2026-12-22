@@ -105,6 +105,31 @@ import {
 import { buildMergedPanes } from './merged-tile-layer.js';
 import { tileSizeCss } from './tile-request.js';
 
+// A leaf row with a name and a Visible checkbox.
+function makeCheckLeaf(text, checked) {
+    const row = document.createElement('div');
+    row.className = 'vis-leaf';
+    // Hidden triangle, as the layer rows and VisTree leaves do:
+    // it is 14px of the name column, so without it these names sit
+    // left of every other leaf name in the panel.
+    const spacer = document.createElement('span');
+    spacer.className = 'vis-arrow';
+    spacer.style.visibility = 'hidden';
+    spacer.textContent = '▶';
+    row.appendChild(spacer);
+    const name = makeNameSpan(text);
+    row.appendChild(name);
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.className = 'vis-cb';
+    cb.title = 'Visible';
+    cb.setAttribute('aria-label', text);
+    cb.checked = checked;
+    row.appendChild(cb);
+    row.appendChild(makeSelSpacer());
+    return { row, name, cb };
+}
+
 // Populate display controls with layer checkboxes and visibility tree.
 export function populateDisplayControls(app, visibility, selectability,
                                          WebSocketTileLayer,
@@ -1687,26 +1712,10 @@ export function populateDisplayControls(app, visibility, selectability,
             }
 
             for (const control of rows) {
-                const row = document.createElement('div');
-                row.className = 'vis-leaf';
-                // Hidden triangle, as the layer rows and VisTree leaves do:
-                // it is 14px of the name column, so without it these names sit
-                // left of every other leaf name in the panel.
-                const spacer = document.createElement('span');
-                spacer.className = 'vis-arrow';
-                spacer.style.visibility = 'hidden';
-                spacer.textContent = '▶';
-                row.appendChild(spacer);
-                row.appendChild(makeNameSpan(control.name));
-                const cb = document.createElement('input');
-                cb.type = 'checkbox';
-                cb.className = 'vis-cb';
-                cb.title = 'Visible';
-                cb.checked = !!control.visible;
+                const { row, cb } = makeCheckLeaf(control.name,
+                                                  !!control.visible);
                 cb.addEventListener('change', () => setRendererControls(
                     [{ path: control.path, value: cb.checked }]));
-                row.appendChild(cb);
-                row.appendChild(makeSelSpacer());
                 parent.appendChild(row);
             }
         }
@@ -1795,38 +1804,39 @@ export function populateDisplayControls(app, visibility, selectability,
     // The Background row closes the panel, below every group.
     app.displayControlsEl.appendChild(bgRow);
 
-    function addCheckbox(parent, label, checked, onChange) {
-        const row = document.createElement('label');
-        row.className = 'heatmap-setting';
-        const input = document.createElement('input');
-        input.type = 'checkbox';
-        input.checked = checked;
-        input.addEventListener('change', () => onChange(input.checked));
-        row.appendChild(input);
-        row.appendChild(document.createTextNode(label));
-        parent.appendChild(row);
-    }
-
-    function addNumber(parent, label, value, step, onChange) {
+    // A heat map setting: its text on the left and its control in the
+    // Visible column, where every other row in the panel has its checkbox.
+    function addSettingRow(parent, label, control) {
         const row = document.createElement('label');
         row.className = 'heatmap-setting';
         const text = document.createElement('span');
+        text.className = 'heatmap-setting-label';
         text.textContent = label;
+        row.appendChild(text);
+        row.appendChild(control);
+        row.appendChild(makeSelSpacer());
+        parent.appendChild(row);
+    }
+
+    function addCheckbox(parent, label, checked, onChange) {
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.className = 'vis-cb';
+        input.checked = checked;
+        input.addEventListener('change', () => onChange(input.checked));
+        addSettingRow(parent, label, input);
+    }
+
+    function addNumber(parent, label, value, step, onChange) {
         const input = document.createElement('input');
         input.type = 'number';
         input.value = String(value);
         input.step = String(step || 1);
         input.addEventListener('change', () => onChange(parseFloat(input.value)));
-        row.appendChild(text);
-        row.appendChild(input);
-        parent.appendChild(row);
+        addSettingRow(parent, label, input);
     }
 
     function addSelect(parent, label, value, choices, onChange) {
-        const row = document.createElement('label');
-        row.className = 'heatmap-setting';
-        const text = document.createElement('span');
-        text.textContent = label;
         const select = document.createElement('select');
         for (const choice of choices) {
             const option = document.createElement('option');
@@ -1836,9 +1846,7 @@ export function populateDisplayControls(app, visibility, selectability,
             select.appendChild(option);
         }
         select.addEventListener('change', () => onChange(select.value));
-        row.appendChild(text);
-        row.appendChild(select);
-        parent.appendChild(row);
+        addSettingRow(parent, label, select);
     }
 
     function sendHeatMapUpdate(message) {
@@ -1846,7 +1854,13 @@ export function populateDisplayControls(app, visibility, selectability,
             if (app.updateHeatMaps) {
                 app.updateHeatMaps(data);
             }
-        }).catch(err => console.error('Heat map update failed', err));
+        }).catch(err => {
+            console.error('Heat map update failed', err);
+            // Put the controls back to the server's last state.
+            if (app.heatMapData) {
+                app.renderHeatMapControls(app.heatMapData);
+            }
+        });
     }
 
     function renderMapLegend(active) {
@@ -1902,35 +1916,26 @@ export function populateDisplayControls(app, visibility, selectability,
         list.className = 'heatmap-list';
         heatMapContainer.appendChild(list);
 
-        const noneLabel = document.createElement('label');
-        noneLabel.className = 'heatmap-setting';
-        const noneInput = document.createElement('input');
-        noneInput.type = 'radio';
-        noneInput.name = 'active-heatmap';
-        noneInput.checked = !data.active;
-        noneInput.addEventListener('change', () => {
-            sendHeatMapUpdate({ type: 'set_active_heatmap', name: '' });
-        });
-        noneLabel.appendChild(noneInput);
-        noneLabel.appendChild(document.createTextNode('Off'));
-        list.appendChild(noneLabel);
-
+        // Exclusive, as in Qt: ticking one replaces the active map, unticking
+        // it turns heat maps off.  The others untick at once, as radios would,
+        // and the reply re-renders this list.
         for (const heatMap of data.heatmaps || []) {
-            const label = document.createElement('label');
-            label.className = 'heatmap-setting';
-            const input = document.createElement('input');
-            input.type = 'radio';
-            input.name = 'active-heatmap';
-            input.checked = heatMap.name === data.active;
-            input.addEventListener('change', () => {
+            const { row, name, cb } = makeCheckLeaf(
+                heatMap.title, heatMap.name === data.active);
+            // The narrow panel cuts long names, as "Estimated Congestion (RUDY)".
+            name.title = heatMap.title;
+            cb.addEventListener('change', () => {
+                for (const other of list.querySelectorAll('input.vis-cb')) {
+                    if (other !== cb) {
+                        other.checked = false;
+                    }
+                }
                 sendHeatMapUpdate({
                     type: 'set_active_heatmap',
-                    name: heatMap.name,
+                    name: cb.checked ? heatMap.name : '',
                 });
             });
-            label.appendChild(input);
-            label.appendChild(document.createTextNode(heatMap.title));
-            list.appendChild(label);
+            list.appendChild(row);
         }
 
         const active = (data.heatmaps || []).find(h => h.name === data.active);
