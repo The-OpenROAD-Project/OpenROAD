@@ -17,6 +17,7 @@
 #include "fsv/Stack.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbShape.h"
 #include "odb/dbTypes.h"
 #include "odb/dbWireCodec.h"
 #include "odb/geom.h"
@@ -65,6 +66,19 @@ class NetworkTest : public tst::DbFixture
     }
     net_ = block_->findNet("n");
     wire_ = odb::dbWire::create(net_);
+  }
+
+  // The dbWire shape id of the wire's segment or patch with the box `box`.
+  int shapeId(const odb::Rect& box)
+  {
+    odb::dbWireShapeItr shapes;
+    odb::dbShape shape;
+    for (shapes.begin(wire_); shapes.next(shape);) {
+      if (!shape.isVia() && shape.getBox() == box) {
+        return shapes.getShapeId();
+      }
+    }
+    return -1;
   }
 
   odb::dbTech* tech_ = nullptr;
@@ -303,6 +317,54 @@ TEST_F(NetworkTest, Via)
       = (5 * kMet1PerUm + kViaCut) / network.resistors[0].resistance;
   EXPECT_NEAR(
       network.place(via, {5000, 0}).fraction, (before + after) / 2, 1e-12);
+}
+
+// A patch lies where its wire point does: on the point's node, or on the
+// resistor the point is inside of. One on a path of its own has no place
+// and makes no node.
+TEST_F(NetworkTest, Patches)
+{
+  makeNet(1);
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(met1_, odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addBTerm(bterm_);
+  encoder.addRect(-70, -70, 70, 70);
+  encoder.addPoint(5000, 0);
+  encoder.addRect(-100, -70, 100, 70);
+  encoder.addTechVia(tech_->findVia("M1M2_PR"));
+  encoder.addRect(-70, -200, 70, 200);
+  encoder.addPoint(5000, 5000);
+  encoder.addITerm(iterms_[0]);
+  encoder.newPath(met1_, odb::dbWireType::ROUTED);
+  encoder.addPoint(9000, 9000);
+  encoder.addRect(-50, -50, 50, 50);
+  encoder.end();
+  const int at_start = shapeId({-70, -70, 70, 70});
+  const int below_via = shapeId({4900, -70, 5100, 70});
+  const int above_via = shapeId({4930, -200, 5070, 200});
+  const int alone = shapeId({8950, 8950, 9050, 9050});
+  ASSERT_GE(at_start, 0);
+  ASSERT_GE(below_via, 0);
+  ASSERT_GE(above_via, 0);
+  ASSERT_GE(alone, 0);
+
+  const Network network = buildNetwork(net_, Resistance(stack_, tech_), 50);
+  ASSERT_EQ(network.nodes.size(), 2);
+  ASSERT_EQ(network.resistors.size(), 1);
+  const double resistance = network.resistors[0].resistance;
+  EXPECT_EQ(network.place(at_start, {0, 0}).resistor, -1);
+  EXPECT_EQ(network.place(at_start, {0, 0}).node,
+            network.bterms.at(bterm_->getId()));
+  EXPECT_EQ(network.place(below_via, {5000, 0}).resistor, 0);
+  EXPECT_NEAR(network.place(below_via, {5000, 0}).fraction,
+              5 * kMet1PerUm / resistance,
+              1e-12);
+  EXPECT_NEAR(network.place(above_via, {5000, 100}).fraction,
+              (5 * kMet1PerUm + kViaCut) / resistance,
+              1e-12);
+  EXPECT_THROW(network.place(alone, {9000, 9000}), std::out_of_range);
 }
 
 // A short starts a path at an earlier junction's node.
