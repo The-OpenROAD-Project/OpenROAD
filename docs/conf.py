@@ -58,6 +58,9 @@ myst_enable_extensions = [
 
 external_toc_path = "toc.yml"
 
+# Newer sphinx-llm versions do not build llms-full.txt by default.
+llms_txt_full_build = True
+
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ["_templates"]
 
