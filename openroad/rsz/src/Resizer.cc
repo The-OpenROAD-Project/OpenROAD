@@ -7565,8 +7565,10 @@ sta::Instance* Resizer::makeInstance(sta::LibertyCell* cell,
 
 namespace {
 
-// A buffer output carries the same signal as the driver of its input net.
-// An inverter output has the opposite duty, so it is left to propagation.
+// A buffer output carries the same signal as the driver of its input net, so
+// it gets the driver's explicit activity. A cached simulation entry is left to
+// propagation, which gives a buffer output its input's activity anyway, and an
+// inverter output has the opposite duty.
 void copyDriverActivityToBuffer(sta::dbNetwork* db_network,
                                 sta::dbSta* sta,
                                 dbInst* buffer_inst)
@@ -7585,7 +7587,8 @@ void copyDriverActivityToBuffer(sta::dbNetwork* db_network,
     return;
   }
   if (sta::Pin* drvr = singleDriver(db_network, input_db_net)) {
-    sta->copyUserActivity(drvr, db_network->findPin(buffer, output_port));
+    sta->copyUserActivity(
+        drvr, db_network->findPin(buffer, output_port), /*overwrite=*/false);
   }
 }
 

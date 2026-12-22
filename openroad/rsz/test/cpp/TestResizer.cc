@@ -890,6 +890,19 @@ TEST_F(TestResizer, InsertedBufferCarriesDriverActivity)
   ASSERT_NE(inverter, nullptr);
   EXPECT_FALSE(
       sta_->userActivity(network->findPin(inverter, "ZN")).has_value());
+
+#ifdef STA_OPENROAD_FORK
+  // A cached simulation entry on the driver is not copied; propagation gives
+  // the buffer output the driver's activity anyway.
+  sta_->setUserActivity(
+      db_network_->dbToSta(drvr->findITerm("Z")),
+      sta::PwrActivity(5.0e7f, 0.50f, sta::PwrActivityOrigin::simulation));
+  sta::Instance* sim_buffer = resizer_.insertBufferBeforeLoad(
+      network->findPin(inverter, "A"), network->findLibertyCell("BUF_X1"));
+  ASSERT_NE(sim_buffer, nullptr);
+  EXPECT_FALSE(
+      sta_->userActivity(network->findPin(sim_buffer, "Z")).has_value());
+#endif
 }
 
 TEST_F(TestResizer, ClockInverterClonesCarryInverterActivity)
