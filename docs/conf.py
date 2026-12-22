@@ -175,8 +175,10 @@ def map_repo_links(app, doctree):
     """
     repo_root = Path(app.srcdir).resolve().parent
     for node in doctree.findall(addnodes.pending_xref):
+        if node.get("refdomain") != "doc":
+            continue
         target = Path(node["reftarget"])
-        if node.get("refdomain") == "doc" and target.is_relative_to(repo_root):
+        if target.is_relative_to(repo_root):
             node["reftarget"] = f"main/{target.relative_to(repo_root).as_posix()}"
 
 
