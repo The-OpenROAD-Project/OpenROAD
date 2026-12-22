@@ -345,31 +345,26 @@ void Fixture::makeMinEnclosedAreaConstraint(frLayerNum layer_num)
   tech->addUConstraint(std::move(con));
 }
 
-odb::dbTechLayerAreaRule* Fixture::makeLef58AreaConstraint(
-    frLayerNum layer_num,
-    int64_t area,
-    int rect_width,
-    bool except_rectangle)
+void Fixture::makeLef58AreaConstraint(frLayerNum layer_num,
+                                      int64_t area,
+                                      int rect_width,
+                                      bool except_rectangle)
 {
   frTechObject* tech = design->getTech();
   frLayer* layer = tech->getLayer(layer_num);
-  odb::dbTechLayer* db_layer = db_tech->findLayer(layer->getName().c_str());
 
-  auto rule = odb::dbTechLayerAreaRule::create(db_layer);
-  rule->setArea(area);
+  auto con
+      = std::make_unique<frLef58AreaConstraint>(frLef58AreaConstraint::Values{
+          .area = area,
+          .rect_width = rect_width,
+          .except_rectangle = except_rectangle,
+      });
   if (rect_width > 0) {
-    rule->setRectWidth(rect_width);
-  }
-  rule->setExceptRectangle(except_rectangle);
-
-  auto con = std::make_unique<frLef58AreaConstraint>(rule);
-  if (rule->getRectWidth() > 0) {
     layer->addLef58AreaConstraintRectWidth(con.get());
   } else {
     layer->addLef58AreaConstraint(con.get());
   }
   tech->addUConstraint(std::move(con));
-  return rule;
 }
 
 void Fixture::makeSpacingEndOfLineConstraint(frLayerNum layer_num,
@@ -624,9 +619,9 @@ void Fixture::makeLef58CutSpcTbl(frLayerNum layer_num,
 
 void Fixture::makeLef58TwoWiresForbiddenSpc(
     frLayerNum layer_num,
-    odb::dbTechLayerTwoWiresForbiddenSpcRule* dbRule)
+    const frLef58TwoWiresForbiddenSpcConstraint::Values& values)
 {
-  auto con = std::make_unique<frLef58TwoWiresForbiddenSpcConstraint>(dbRule);
+  auto con = std::make_unique<frLef58TwoWiresForbiddenSpcConstraint>(values);
   auto layer = design->getTech()->getLayer(layer_num);
   layer->addTwoWiresForbiddenSpacingConstraint(con.get());
   design->getTech()->addUConstraint(std::move(con));
@@ -634,9 +629,9 @@ void Fixture::makeLef58TwoWiresForbiddenSpc(
 
 void Fixture::makeLef58ForbiddenSpc(
     frLayerNum layer_num,
-    odb::dbTechLayerForbiddenSpacingRule* dbRule)
+    const frLef58ForbiddenSpcConstraint::Values& values)
 {
-  auto con = std::make_unique<frLef58ForbiddenSpcConstraint>(dbRule);
+  auto con = std::make_unique<frLef58ForbiddenSpcConstraint>(values);
   auto layer = design->getTech()->getLayer(layer_num);
   layer->addForbiddenSpacingConstraint(con.get());
   design->getTech()->addUConstraint(std::move(con));
@@ -650,32 +645,38 @@ frLef58EnclosureConstraint* Fixture::makeLef58EnclosureConstrainut(
     frCoord secondOverhang)
 {
   auto layer = design->getTech()->getLayer(layer_num);
-  auto dbRule = odb::dbTechLayerCutEnclosureRule::create(layer->getDbLayer());
-  auto con = std::make_unique<frLef58EnclosureConstraint>(dbRule);
+  auto con = std::make_unique<frLef58EnclosureConstraint>(
+      frLef58EnclosureConstraint::Values{
+          .cut_class_idx = cut_class_idx,
+          .min_width = width,
+          .first_overhang = firstOverhang,
+          .second_overhang = secondOverhang,
+      });
   auto rptr = con.get();
-  rptr->setCutClassIdx(cut_class_idx);
-  dbRule->setMinWidth(width);
-  dbRule->setFirstOverhang(firstOverhang);
-  dbRule->setSecondOverhang(secondOverhang);
-  dbRule->setType(odb::dbTechLayerCutEnclosureRule::DEFAULT);
   layer->addLef58EnclosureConstraint(rptr);
   design->getTech()->addUConstraint(std::move(con));
   return rptr;
 }
 
-void Fixture::makeMetalWidthViaMap(frLayerNum layer_num,
-                                   odb::dbMetalWidthViaMap* dbRule)
+void Fixture::makeMetalWidthViaMap(
+    frLayerNum layer_num,
+    const frMetalWidthViaConstraint::Values& values)
 {
-  auto con = std::make_unique<frMetalWidthViaConstraint>(dbRule);
+  auto con = std::make_unique<frMetalWidthViaConstraint>(values);
+  if (!values.via_is_cut_class) {
+    const frVia required_via(design->getTech()->getVia(values.via_name));
+    con->setRequiredCutBox(required_via.getCutBBox());
+  }
   auto layer = design->getTech()->getLayer(layer_num);
   layer->addMetalWidthViaConstraint(con.get());
   design->getTech()->addUConstraint(std::move(con));
 }
 
-void Fixture::makeKeepOutZoneRule(frLayerNum layer_num,
-                                  odb::dbTechLayerKeepOutZoneRule* dbRule)
+void Fixture::makeKeepOutZoneRule(
+    frLayerNum layer_num,
+    const frLef58KeepOutZoneConstraint::Values& values)
 {
-  auto con = std::make_unique<frLef58KeepOutZoneConstraint>(dbRule);
+  auto con = std::make_unique<frLef58KeepOutZoneConstraint>(values);
   auto layer = design->getTech()->getLayer(layer_num);
   layer->addKeepOutZoneConstraint(con.get());
   design->getTech()->addUConstraint(std::move(con));
@@ -834,9 +835,9 @@ void Fixture::initRegionQuery()
 
 void Fixture::makeLef58WrongDirSpcConstraint(
     frLayerNum layer_num,
-    odb::dbTechLayerWrongDirSpacingRule* dbRule)
+    const frLef58SpacingWrongDirConstraint::Values& values)
 {
-  auto con = std::make_unique<frLef58SpacingWrongDirConstraint>(dbRule);
+  auto con = std::make_unique<frLef58SpacingWrongDirConstraint>(values);
   auto layer = design->getTech()->getLayer(layer_num);
   layer->addLef58SpacingWrongDirConstraint(con.get());
   design->getTech()->addUConstraint(std::move(con));

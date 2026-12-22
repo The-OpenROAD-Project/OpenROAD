@@ -79,11 +79,12 @@ class Fixture : public ::testing::Test
 
   void makeSimpleSpacingConstraint(frLayerNum layer_num, frCoord spacing_value);
 
+  // Takes the required via's cut size from the via named in values.
   void makeMetalWidthViaMap(frLayerNum layer_num,
-                            odb::dbMetalWidthViaMap* rule);
+                            const frMetalWidthViaConstraint::Values& values);
 
   void makeKeepOutZoneRule(frLayerNum layer_num,
-                           odb::dbTechLayerKeepOutZoneRule* dbRule);
+                           const frLef58KeepOutZoneConstraint::Values& values);
 
   void makeMinStepConstraint(frLayerNum layer_num);
 
@@ -93,11 +94,10 @@ class Fixture : public ::testing::Test
 
   void makeMinEnclosedAreaConstraint(frLayerNum layer_num);
 
-  odb::dbTechLayerAreaRule* makeLef58AreaConstraint(frLayerNum layer_num,
-                                                    int64_t area,
-                                                    int rect_width = -1,
-                                                    bool except_rectangle
-                                                    = false);
+  void makeLef58AreaConstraint(frLayerNum layer_num,
+                               int64_t area,
+                               int rect_width = 0,
+                               bool except_rectangle = false);
 
   void makeSpacingEndOfLineConstraint(frLayerNum layer_num,
                                       frCoord par_space = -1,
@@ -157,9 +157,10 @@ class Fixture : public ::testing::Test
                           odb::dbTechLayerCutSpacingTableDefRule* dbRule);
   void makeLef58TwoWiresForbiddenSpc(
       frLayerNum layer_num,
-      odb::dbTechLayerTwoWiresForbiddenSpcRule* dbRule);
-  void makeLef58ForbiddenSpc(frLayerNum layer_num,
-                             odb::dbTechLayerForbiddenSpacingRule* dbRule);
+      const frLef58TwoWiresForbiddenSpcConstraint::Values& values);
+  void makeLef58ForbiddenSpc(
+      frLayerNum layer_num,
+      const frLef58ForbiddenSpcConstraint::Values& values);
 
   frLef58EnclosureConstraint* makeLef58EnclosureConstrainut(
       frLayerNum layer_num,
@@ -241,7 +242,7 @@ class Fixture : public ::testing::Test
       frCoord within2 = 0);
   void makeLef58WrongDirSpcConstraint(
       frLayerNum layer_num,
-      odb::dbTechLayerWrongDirSpacingRule* dbRule);
+      const frLef58SpacingWrongDirConstraint::Values& values);
   void makeSpacingTableOrthConstraint(frLayerNum layer_num,
                                       frCoord within,
                                       frCoord spc);

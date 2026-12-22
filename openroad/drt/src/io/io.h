@@ -138,6 +138,9 @@ class Parser
   void getViaRawPriority(const frViaDef* viaDef, viaRawPriorityTuple& priority);
   void initDefaultVias_GF14(const std::string& node);
   void initCutLayerWidth();
+  // Stores the cut box of the via each metal width via rule requires. All vias
+  // must be loaded.
+  void initMetalWidthViaCutBoxes();
   void initConstraintLayerIdx();
 
   // instance analysis

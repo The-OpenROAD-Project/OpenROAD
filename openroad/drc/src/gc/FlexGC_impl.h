@@ -575,9 +575,9 @@ class FlexGCWorker::Impl
   void checkMetalShape_lef58Area(gcPin* pin, bool allow_patching);
   bool checkMetalShape_lef58Area_exceptRectangle(
       gcPolygon* poly,
-      odb::dbTechLayerAreaRule* db_rule);
+      const frLef58AreaConstraint* con);
   bool checkMetalShape_lef58Area_rectWidth(gcPolygon* poly,
-                                           odb::dbTechLayerAreaRule* db_rule);
+                                           const frLef58AreaConstraint* con);
   void checkMetalShape_addPatch(gcPin* pin, int min_area);
   // Edge of pin to extend by a patch adding gap_area: convex first, then one
   // whose patch the route box keeps, then one whose patch stays clear of other

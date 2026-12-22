@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -11,7 +12,6 @@
 #include "boost/polygon/polygon.hpp"
 #include "db/gcObj/gcShape.h"
 #include "db/obj/frMarker.h"
-#include "db/obj/frVia.h"
 #include "db/tech/frConstraint.h"
 #include "drt-global.h"
 #include "frBaseTypes.h"
@@ -459,33 +459,31 @@ void FlexGCWorker::Impl::checKeepOutZone_main(gcRect* rect,
   if (isSkipVia(rect, router_cfg_)) {
     return;
   }
-  auto dbRule = con->getODBRule();
   odb::Rect viaBox(
       gtl::xl(*rect), gtl::yl(*rect), gtl::xh(*rect), gtl::yh(*rect));
   odb::Rect sideQueryBox(viaBox), endQueryBox(viaBox);
-  auto viaCutClass = layer->getCutClass(rect->width(), rect->length());
-  if (viaCutClass == nullptr
-      || viaCutClass->getName() != dbRule->getFirstCutClass()) {
+  if (!con->isFirstCutClass(
+          layer->getCutClassIdx(rect->width(), rect->length()))) {
     return;
   }
 
   if (viaBox.dx() > viaBox.dy()) {
-    sideQueryBox = sideQueryBox.bloat(dbRule->getSideForwardExtension(),
+    sideQueryBox = sideQueryBox.bloat(con->getSideForwardExtension(),
                                       odb::Orientation2D::Horizontal);
-    sideQueryBox = sideQueryBox.bloat(dbRule->getSideSideExtension(),
+    sideQueryBox = sideQueryBox.bloat(con->getSideSideExtension(),
                                       odb::Orientation2D::Vertical);
-    endQueryBox = endQueryBox.bloat(dbRule->getEndForwardExtension(),
+    endQueryBox = endQueryBox.bloat(con->getEndForwardExtension(),
                                     odb::Orientation2D::Vertical);
-    endQueryBox = endQueryBox.bloat(dbRule->getEndSideExtension(),
+    endQueryBox = endQueryBox.bloat(con->getEndSideExtension(),
                                     odb::Orientation2D::Horizontal);
   } else if (viaBox.dx() < viaBox.dy()) {
-    sideQueryBox = sideQueryBox.bloat(dbRule->getSideForwardExtension(),
+    sideQueryBox = sideQueryBox.bloat(con->getSideForwardExtension(),
                                       odb::Orientation2D::Vertical);
-    sideQueryBox = sideQueryBox.bloat(dbRule->getSideSideExtension(),
+    sideQueryBox = sideQueryBox.bloat(con->getSideSideExtension(),
                                       odb::Orientation2D::Horizontal);
-    endQueryBox = endQueryBox.bloat(dbRule->getEndForwardExtension(),
+    endQueryBox = endQueryBox.bloat(con->getEndForwardExtension(),
                                     odb::Orientation2D::Horizontal);
-    endQueryBox = endQueryBox.bloat(dbRule->getEndSideExtension(),
+    endQueryBox = endQueryBox.bloat(con->getEndSideExtension(),
                                     odb::Orientation2D::Vertical);
   } else {
     // skip non-rectangular vias
@@ -515,10 +513,8 @@ void FlexGCWorker::Impl::checKeepOutZone_main(gcRect* rect,
     if (isSkipVia(ptr, router_cfg_)) {
       continue;
     }
-    auto via2CutClass = layer->getCutClass(ptr->width(), ptr->length());
-    if (!dbRule->getSecondCutClass().empty()
-        && (via2CutClass == nullptr
-            || dbRule->getSecondCutClass() != via2CutClass->getName())) {
+    if (!con->isSecondCutClass(
+            layer->getCutClassIdx(ptr->width(), ptr->length()))) {
       continue;
     }
     odb::Rect ptrBox(
@@ -556,50 +552,46 @@ void FlexGCWorker::Impl::checkMetalWidthViaTable_main(gcRect* rect)
   for (auto con : getTech()
                       ->getLayer(rect->getLayerNum())
                       ->getMetalWidthViaConstraints()) {
-    auto rule = con->getDbRule();
-    if (rule->isViaCutClass() || !getTech()->hasVia(rule->getViaName())) {
+    // A rule that names a cut class or an unknown via has no cut box.
+    const std::optional<odb::Rect>& required_cut = con->getRequiredCutBox();
+    if (!required_cut) {
       continue;
     }
-    auto required_viadef = getTech()->getVia(rule->getViaName());
-    frVia required_via(required_viadef);
-    if (rect->width() == required_via.getCutBBox().minDXDY()
-        && rect->length() == required_via.getCutBBox().maxDXDY()) {
+    if (rect->width() == required_cut->minDXDY()
+        && rect->length() == required_cut->maxDXDY()) {
       continue;
     }
-    auto checkEnclosure =
-        [this](gcRect* rect, odb::dbMetalWidthViaMap* rule, bool above) {
-          std::vector<rq_box_value_t<gcRect*>> results;
+    auto checkEnclosure = [this, con](gcRect* rect, bool above) {
+      std::vector<rq_box_value_t<gcRect*>> results;
 
-          auto& workerRegionQuery = getWorkerRegionQuery();
-          workerRegionQuery.queryMaxRectangle(
-              *rect, rect->getLayerNum() + ((above) ? 1 : -1), results);
-          gcRect* chosen_rect = nullptr;
-          for (auto& [box, obj] : results) {
-            if (!gtl::contains(*obj, *rect)) {
-              continue;
-            }
-            auto above_width = box.minDXDY();
-            if (above_width >= ((above) ? rule->getAboveLayerWidthLow()
-                                        : rule->getBelowLayerWidthLow())
-                && above_width <= ((above) ? rule->getAboveLayerWidthHigh()
-                                           : rule->getBelowLayerWidthHigh())) {
-              chosen_rect = obj;
-              if (!obj->isFixed()) {
-                break;
-              }
-            }
+      auto& workerRegionQuery = getWorkerRegionQuery();
+      workerRegionQuery.queryMaxRectangle(
+          *rect, rect->getLayerNum() + (above ? 1 : -1), results);
+      gcRect* chosen_rect = nullptr;
+      for (auto& [box, obj] : results) {
+        if (!gtl::contains(*obj, *rect)) {
+          continue;
+        }
+        auto above_width = box.minDXDY();
+        if (above ? con->isAboveWidth(above_width)
+                  : con->isBelowWidth(above_width)) {
+          chosen_rect = obj;
+          if (!obj->isFixed()) {
+            break;
           }
-          return chosen_rect;
-        };
+        }
+      }
+      return chosen_rect;
+    };
 
     // check above Metal Layer Width
-    gcRect* above_rect = checkEnclosure(rect, rule, true);
+    gcRect* above_rect = checkEnclosure(rect, true);
     if (above_rect == nullptr) {
       continue;
     }
 
     // check below Metal Layer Width
-    gcRect* below_rect = checkEnclosure(rect, rule, true);
+    gcRect* below_rect = checkEnclosure(rect, true);
     if (below_rect == nullptr) {
       continue;
     }

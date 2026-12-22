@@ -12,6 +12,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -1666,9 +1667,6 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
     getTech()->addUConstraint(std::move(con));
   }
   for (auto rule : layer->getTechLayerWrongDirSpacingRules()) {
-    std::unique_ptr<frConstraint> uCon
-        = std::make_unique<frLef58SpacingWrongDirConstraint>(rule);
-    auto rptr = static_cast<frLef58SpacingWrongDirConstraint*>(uCon.get());
     if (rule->isLengthValid()) {
       logger_->warn(
           DRT, 333, "Unsupported branch LENGTH in WrongDirSpacingRule.");
@@ -1681,8 +1679,16 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
                     "in WrongDirSpacingRule.");
       continue;
     }
-    getTech()->addUConstraint(std::move(uCon));
-    tmpLayer->addLef58SpacingWrongDirConstraint(rptr);
+    auto con = std::make_unique<frLef58SpacingWrongDirConstraint>(
+        frLef58SpacingWrongDirConstraint::Values{
+            .spacing = rule->getWrongdirSpace(),
+            .noneol_width = rule->isNoneolValid()
+                                ? std::optional(rule->getNoneolWidth())
+                                : std::nullopt,
+            .prl_length = rule->getPrlLength(),
+        });
+    tmpLayer->addLef58SpacingWrongDirConstraint(con.get());
+    getTech()->addUConstraint(std::move(con));
   }
   if (router_cfg_->unidirectional_layer_names_.find(layer->getName())
       != router_cfg_->unidirectional_layer_names_.end()) {
@@ -1793,7 +1799,13 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
                     layer->getName());
       continue;
     }
-    auto con = std::make_unique<frLef58AreaConstraint>(rule);
+    auto con
+        = std::make_unique<frLef58AreaConstraint>(frLef58AreaConstraint::Values{
+            .area = rule->getArea(),
+            .rect_width = rule->getRectWidth(),
+            .except_rectangle = rule->isExceptRectangle(),
+            .overlap = static_cast<int>(rule->getOverlap()),
+        });
     if (rule->getRectWidth() > 0) {
       tmpLayer->addLef58AreaConstraintRectWidth(con.get());
     } else {
@@ -1802,7 +1814,16 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
     getTech()->addUConstraint(std::move(con));
   }
   for (auto rule : layer->getTechLayerTwoWiresForbiddenSpcRules()) {
-    auto con = std::make_unique<frLef58TwoWiresForbiddenSpcConstraint>(rule);
+    auto con = std::make_unique<frLef58TwoWiresForbiddenSpcConstraint>(
+        frLef58TwoWiresForbiddenSpcConstraint::Values{
+            .min_spacing = rule->getMinSpacing(),
+            .max_spacing = rule->getMaxSpacing(),
+            .min_span_length = rule->getMinSpanLength(),
+            .max_span_length = rule->getMaxSpanLength(),
+            .min_exact_span_length = rule->isMinExactSpanLength(),
+            .max_exact_span_length = rule->isMaxExactSpanLength(),
+            .prl = rule->getPrl(),
+        });
     tmpLayer->addTwoWiresForbiddenSpacingConstraint(con.get());
     getTech()->addUConstraint(std::move(con));
   }
@@ -1839,7 +1860,15 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
                     layer->getName());
       continue;
     }
-    auto con = std::make_unique<frLef58ForbiddenSpcConstraint>(rule);
+    const auto [min_spacing, max_spacing] = rule->getForbiddenSpacing();
+    auto con = std::make_unique<frLef58ForbiddenSpcConstraint>(
+        frLef58ForbiddenSpcConstraint::Values{
+            .min_spacing = min_spacing,
+            .max_spacing = max_spacing,
+            .width = rule->getWidth(),
+            .prl = rule->getPrl(),
+            .two_edges_within = rule->getTwoEdges(),
+        });
     tmpLayer->addForbiddenSpacingConstraint(con.get());
     getTech()->addUConstraint(std::move(con));
   }
@@ -2259,11 +2288,22 @@ void io::Parser::setCutLayerProperties(odb::dbTechLayer* layer,
                     layer->getName());
       continue;
     }
-    std::unique_ptr<frConstraint> uCon
-        = std::make_unique<frLef58KeepOutZoneConstraint>(rule);
-    auto rptr = static_cast<frLef58KeepOutZoneConstraint*>(uCon.get());
-    getTech()->addUConstraint(std::move(uCon));
-    tmpLayer->addKeepOutZoneConstraint(rptr);
+    const std::string& second_cut_class = rule->getSecondCutClass();
+    auto con = std::make_unique<frLef58KeepOutZoneConstraint>(
+        frLef58KeepOutZoneConstraint::Values{
+            .first_cut_class_idx
+            = tmpLayer->getCutClassIdx(rule->getFirstCutClass()),
+            .second_cut_class_idx
+            = second_cut_class.empty()
+                  ? std::nullopt
+                  : std::optional(tmpLayer->getCutClassIdx(second_cut_class)),
+            .end_side_extension = rule->getEndSideExtension(),
+            .end_forward_extension = rule->getEndForwardExtension(),
+            .side_side_extension = rule->getSideSideExtension(),
+            .side_forward_extension = rule->getSideForwardExtension(),
+        });
+    tmpLayer->addKeepOutZoneConstraint(con.get());
+    getTech()->addUConstraint(std::move(con));
   }
   for (auto rule : layer->getTechLayerCutEnclosureRules()) {
     if (rule->getType() == odb::dbTechLayerCutEnclosureRule::EOL
@@ -2347,19 +2387,30 @@ void io::Parser::setCutLayerProperties(odb::dbTechLayer* layer,
                     layer->getName());
       continue;
     }
-    std::unique_ptr<frConstraint> uCon
-        = std::make_unique<frLef58EnclosureConstraint>(rule);
-    auto rptr = static_cast<frLef58EnclosureConstraint*>(uCon.get());
-    rptr->setCutClassIdx(
-        tmpLayer->getCutClassIdx(rule->getCutClass()->getName()));
-    if (rptr->getCutClassIdx() < 0) {
+    const int cut_class_idx
+        = tmpLayer->getCutClassIdx(rule->getCutClass()->getName());
+    if (cut_class_idx < 0) {
       logger_->error(DRT,
                      148,
                      "Invalid index for cut class {}.",
                      rule->getCutClass()->getName());
     }
-    getTech()->addUConstraint(std::move(uCon));
-    tmpLayer->addLef58EnclosureConstraint(rptr);
+    const auto type = rule->getType();
+    auto con = std::make_unique<frLef58EnclosureConstraint>(
+        frLef58EnclosureConstraint::Values{
+            .cut_class_idx = cut_class_idx,
+            .above_only = rule->isAbove(),
+            .below_only = rule->isBelow(),
+            .eol = type == odb::dbTechLayerCutEnclosureRule::EOL,
+            .end_side = type == odb::dbTechLayerCutEnclosureRule::ENDSIDE,
+            .min_width = rule->getMinWidth(),
+            .first_overhang = rule->getFirstOverhang(),
+            .second_overhang = rule->getSecondOverhang(),
+            .eol_only = rule->isEolOnly(),
+            .eol_width = rule->getEolWidth(),
+        });
+    tmpLayer->addLef58EnclosureConstraint(con.get());
+    getTech()->addUConstraint(std::move(con));
   }
   for (auto rule : layer->getTechLayerCutEnclosureTableDefRules()) {
     std::unique_ptr<frConstraint> uCon
@@ -2384,19 +2435,17 @@ void io::Parser::setCutLayerProperties(odb::dbTechLayer* layer,
                     layer->getName());
       continue;
     }
-    std::unique_ptr<frConstraint> u_con
-        = std::make_unique<frLef58MaxSpacingConstraint>(rule);
-    auto rptr = static_cast<frLef58MaxSpacingConstraint*>(u_con.get());
-    if (rule->hasCutClass()) {
-      auto cut_class_idx = tmpLayer->getCutClassIdx(rule->getCutClass());
-      if (cut_class_idx != -1) {
-        rptr->setCutClassIdx(cut_class_idx);
-      } else {
-        continue;
-      }
+    const int cut_class_idx = tmpLayer->getCutClassIdx(rule->getCutClass());
+    if (cut_class_idx == -1) {
+      continue;
     }
-    getTech()->addUConstraint(std::move(u_con));
-    tmpLayer->addLef58MaxSpacingConstraint(rptr);
+    auto con = std::make_unique<frLef58MaxSpacingConstraint>(
+        frLef58MaxSpacingConstraint::Values{
+            .max_spacing = rule->getMaxSpacing(),
+            .cut_class_idx = cut_class_idx,
+        });
+    tmpLayer->addLef58MaxSpacingConstraint(con.get());
+    getTech()->addUConstraint(std::move(con));
   }
 }
 
@@ -2739,11 +2788,23 @@ void io::Parser::addRoutingLayer(odb::dbTechLayer* layer)
                     layer->getName());
       continue;
     }
-    std::unique_ptr<frConstraint> uCon
-        = std::make_unique<frLef58MinimumcutConstraint>(rule);
-    auto rptr = static_cast<frLef58MinimumcutConstraint*>(uCon.get());
-    getTech()->addUConstraint(std::move(uCon));
-    tmpLayer->addLef58MinimumcutConstraint(rptr);
+    auto con = std::make_unique<frLef58MinimumcutConstraint>(
+        frLef58MinimumcutConstraint::Values{
+            .num_cuts = rule->getNumCuts(),
+            .cut_class_num_cuts = rule->getCutClassCutsMap(),
+            .per_cut_class = rule->isPerCutClass(),
+            .width = rule->getWidth(),
+            .within = rule->isWithinCutDistValid()
+                          ? std::optional(rule->getWithinCutDist())
+                          : std::nullopt,
+            .from_above = rule->isFromAbove(),
+            .from_below = rule->isFromBelow(),
+            .length = rule->isLengthValid() ? std::optional(rule->getLength())
+                                            : std::nullopt,
+            .length_within = rule->getLengthWithinDist(),
+        });
+    tmpLayer->addLef58MinimumcutConstraint(con.get());
+    getTech()->addUConstraint(std::move(con));
   }
 
   for (auto rule : layer->getTechLayerEolKeepOutRules()) {
@@ -2903,7 +2964,15 @@ void io::Parser::setLayers(odb::dbTech* db_tech)
     if (layer == nullptr) {
       continue;
     }
-    auto uCon = std::make_unique<frMetalWidthViaConstraint>(rule);
+    auto uCon = std::make_unique<frMetalWidthViaConstraint>(
+        frMetalWidthViaConstraint::Values{
+            .via_name = rule->getViaName(),
+            .via_is_cut_class = rule->isViaCutClass(),
+            .above_width_low = rule->getAboveLayerWidthLow(),
+            .above_width_high = rule->getAboveLayerWidthHigh(),
+            .below_width_low = rule->getBelowLayerWidthLow(),
+            .below_width_high = rule->getBelowLayerWidthHigh(),
+        });
     layer->addMetalWidthViaConstraint(uCon.get());
     getTech()->addUConstraint(std::move(uCon));
   }
