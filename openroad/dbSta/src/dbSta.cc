@@ -519,6 +519,9 @@ void dbSta::copyUserActivity(odb::dbITerm* from, odb::dbITerm* to)
 
 void dbSta::copyUserActivity(const Pin* from, const Pin* to, bool overwrite)
 {
+  if (from == nullptr || to == nullptr) {
+    return;
+  }
   const std::optional<PwrActivity> activity
       = overwrite ? userActivity(from) : explicitUserActivity(from);
   if (!activity.has_value()
@@ -532,6 +535,9 @@ void dbSta::copyUserActivity(const Pin* from, const Pin* to, bool overwrite)
 
 void dbSta::swapUserActivity(const Pin* pin1, const Pin* pin2)
 {
+  if (pin1 == nullptr || pin2 == nullptr) {
+    return;
+  }
   const std::optional<PwrActivity> act1 = explicitUserActivity(pin1);
   const std::optional<PwrActivity> act2 = explicitUserActivity(pin2);
   if (!act1.has_value() && !act2.has_value()) {
@@ -635,7 +641,8 @@ void dbSta::restoreActivityJournal()
                                entry.activity->density(),
                                entry.activity->duty(),
                                entry.activity->origin());
-    } else if (explicitUserActivity(pin).has_value()) {
+    } else if (userActivity(pin).has_value()) {
+      // Also drops a simulation entry copied onto the pin in the journal.
       power()->unsetUserActivity(pin);
     }
   }

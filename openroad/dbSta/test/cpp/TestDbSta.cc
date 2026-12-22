@@ -893,6 +893,14 @@ endmodule
   EXPECT_EQ(activity(u2_out).origin(), PwrActivityOrigin::saif);
   EXPECT_NEAR(activity(u2_out).duty(), 0.75f, 1e-4f);
 
+  // Null pins are ignored: a swap keeps the other pin's activity, and a copy
+  // adds no null entry.
+  sta_->swapUserActivity(u1_out, nullptr);
+  ASSERT_TRUE(sta_->userActivity(u1_out).has_value());
+  EXPECT_EQ(activity(u1_out).origin(), PwrActivityOrigin::user);
+  sta_->copyUserActivity(u1_out, nullptr);
+  EXPECT_FALSE(sta_->userActivity(nullptr).has_value());
+
   // Swapping with a pin without activity moves the annotation.
   sta_->swapUserActivity(u0_out, bus1);
   EXPECT_FALSE(sta_->userActivity(u0_out).has_value());
@@ -1031,6 +1039,19 @@ endmodule
   odb::dbDatabase::undoEco(block_);
   sta_->restoreActivityJournal();
   EXPECT_FALSE(sta_->userActivity(pin("u1/A")).has_value());
+#ifdef STA_OPENROAD_FORK
+  // A simulation entry copied onto an unannotated pin inside the journal is
+  // removed on undo.
+  sta_->setUserActivity(
+      pin("u0/A"), PwrActivity(5.0e7f, 0.50f, PwrActivityOrigin::simulation));
+  odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
+  sta_->copyUserActivity(pin("u0/A"), pin("u1/A"));
+  ASSERT_TRUE(sta_->userActivity(pin("u1/A")).has_value());
+  odb::dbDatabase::undoEco(block_);
+  sta_->restoreActivityJournal();
+  EXPECT_FALSE(sta_->userActivity(pin("u1/A")).has_value());
+#endif
 }
 
 TEST_F(TestDbSta, ActivityJournalRestoresHierarchicalLeafPins)
