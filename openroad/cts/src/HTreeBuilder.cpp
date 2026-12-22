@@ -74,13 +74,7 @@ bool HTreeBuilder::clusterSinks(
 
   if (sinks.size() <= min_clustering_sinks
       || !(options_->getSinkClustering())) {
-    if (!secondLevel) {
-      sinksClustered_ = false;
-    }
     return false;
-  }
-  if (!secondLevel) {
-    sinksClustered_ = true;
   }
 
   // The H-tree drives a clock gate sink directly in place of a leaf buffer.
@@ -1508,16 +1502,14 @@ void HTreeBuilder::applyModelBuffering()
     const double wireCap
         = capPerDbu * (xMax - xMin + yMax - yMin) * wireSegmentUnit_;
     double load = wireCap;
-    if (sinksClustered_) {
-      load += locs.size() * sinkBufCap;
-    } else {
-      for (const Point<double>& loc : locs) {
-        const auto sinks = mapLocationToSink_.find(loc);
-        size_t& numTaken = numTakenAt[loc];
-        if (sinks != mapLocationToSink_.end()
-            && numTaken < sinks->second.size()) {
-          load += sinks->second[numTaken++]->getInputCap();
-        }
+    for (const Point<double>& loc : locs) {
+      const auto sinks = mapLocationToSink_.find(loc);
+      size_t& numTaken = numTakenAt[loc];
+      if (sinks != mapLocationToSink_.end()
+          && numTaken < sinks->second.size()) {
+        // Leaf buffers have no input cap set yet.
+        const double cap = sinks->second[numTaken++]->getInputCap();
+        load += cap > 0.0 ? cap : sinkBufCap;
       }
     }
     loadSum += load;

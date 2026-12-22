@@ -410,8 +410,6 @@ class HTreeBuilder : public TreeBuilder
   // each other), and each of them must still be connected.
   std::map<Point<double>, std::vector<ClockInst*>> mapLocationToSink_;
   std::vector<std::pair<float, float>> topLevelSinksClustered_;
-  // True when preSinkClustering replaced the sinks with leaf buffers.
-  bool sinksClustered_ = false;
 
   int wireSegmentUnit_ = 0;
   unsigned minInputCap_ = 0;

@@ -155,6 +155,9 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
         = model_->wireDelay(stage_len, buf_in_cap, in_slew);
     delay = lead.delay;
     slew = lead.out_slew;
+    if (exceeds(slew, slew_limit, Limit::kSlew)) {
+      return plan;
+    }
 
     for (int stage = 0; stage < count; ++stage) {
       const bool last = (stage == count - 1);
@@ -396,6 +399,21 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
     }
     return !heaviest.feasible;
   };
+  // Limits on the root driving root_fanout copies of this level.
+  const auto fails_root = [&](Plan& plan, const double span) {
+    if (root_cell == nullptr) {
+      return false;
+    }
+    const bool load = recordExcess(plan,
+                                   root_fanout * plan.in_cap,
+                                   model_->maxLoad(root_cell),
+                                   Limit::kCapacitance);
+    const bool len = recordExcess(plan,
+                                  root_fanout * span,
+                                  model_->maxWireLength(root_cell),
+                                  Limit::kWireLength);
+    return (load || len) && !relaxed;
+  };
 
   const double unbuffered_slew = entry_slew(nullptr, 0);
   Plan unbuffered = evaluate(nullptr,
@@ -409,7 +427,8 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
   const double unbuffered_span = length_dbu + child_span_dbu;
   if (unbuffered.feasible
       && (exceeds_length(unbuffered, unbuffered_span, tightest_len)
-          || fails_heaviest(unbuffered, unbuffered_slew))) {
+          || fails_heaviest(unbuffered, unbuffered_slew)
+          || fails_root(unbuffered, unbuffered_span))) {
     unbuffered.feasible = false;
   }
   if (unbuffered.feasible) {
@@ -445,21 +464,23 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
         continue;
       }
       // Delay is convex in count; stop once it rises without clearly reducing
-      // the violation.
-      if (best_delay > 0.0 && plan.delay > best_delay
+      // the violation.  With tail placement in_cap still falls with count.
+      if (!tail && best_delay > 0.0 && plan.delay > best_delay
           && plan.violation > best_violation - violationSlack(best_violation)) {
         break;
       }
       // The last buffer also drives the unbuffered wire below.
+      const double span = tail ? (length_dbu / count) : 0.0;
       if (exceeds_length(plan, (length_dbu / count) + child_span_dbu, max_len)
-          || fails_heaviest(plan, slew)) {
+          || fails_heaviest(plan, slew) || fails_root(plan, span)) {
         continue;
       }
       best_delay = plan.delay;
       best_violation = plan.violation;
       Option option{.plan = plan, .in_cap = plan.in_cap};
       // Buffered: the parent sees a fixed pin cap, so in_cap_sigma stays 0.
-      option.span_dbu = 0.0;
+      // With tail placement the parent also drives the lead wire.
+      option.span_dbu = span;
       option.skew = sensitivity(plan, master, count, slew);
       options.push_back(option);
     }
@@ -501,7 +522,22 @@ void LevelBuffering::prune(std::vector<Option>& options)
 {
   removeDominated(options);
   if (options.size() > kMaxFrontier) {
-    std::ranges::sort(options, [](const Option& a, const Option& b) {
+    // Options near the smallest violation first, by delay; then the rest by
+    // violation.
+    double min_violation = options.front().violation;
+    for (const Option& option : options) {
+      min_violation = std::min(min_violation, option.violation);
+    }
+    const double near_limit = min_violation + violationSlack(min_violation);
+    std::ranges::sort(options, [&](const Option& a, const Option& b) {
+      const bool a_near = a.violation <= near_limit;
+      const bool b_near = b.violation <= near_limit;
+      if (a_near != b_near) {
+        return a_near;
+      }
+      if (!a_near && a.violation != b.violation) {
+        return a.violation < b.violation;
+      }
       return a.delay < b.delay;
     });
     options.resize(kMaxFrontier);
@@ -562,10 +598,9 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
             buffered.push_back(option);
           }
         }
-        // Keep unbuffered options only if no buffered one is feasible.
-        if (!buffered.empty()) {
-          frontier[k].swap(buffered);
-        }
+        // createClockSubNets() buffers every deepest segment, so an
+        // unbuffered option does not model the real tree.
+        frontier[k].swap(buffered);
         for (Option& option : frontier[k]) {
           option.delay = option.plan.delay;
           option.area = option.plan.area * branches[k];
