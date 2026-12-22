@@ -487,6 +487,76 @@ class OptionHeatMap : public web::HeatMapDataSource
   std::string layer_ = "metal1";
 };
 
+// One bin at 0 and the rest at 2 milli-units, so the legend has units; counts
+// its builds and hides, and can hold a tile inside getVisibleMap(), which reads
+// the grid size after ensureMap().
+class GatedHeatMap : public web::RealValueHeatMapDataSource
+{
+ public:
+  explicit GatedHeatMap(utl::Logger* logger)
+      : web::RealValueHeatMapDataSource(logger,
+                                        "W",
+                                        "Gated Heat Map",
+                                        "Gated",
+                                        "Gated")
+  {
+  }
+
+  // The next getGridXSize() call waits for `release`; the future returned is
+  // ready once that call is waiting.
+  std::future<void> holdNextGridRead(std::shared_future<void> release)
+  {
+    entered_ = std::promise<void>();
+    release_ = std::move(release);
+    held_ = true;
+    return entered_.get_future();
+  }
+
+  double getGridXSize() const override
+  {
+    if (held_.exchange(false)) {
+      entered_.set_value();
+      release_.wait();
+    }
+    return web::RealValueHeatMapDataSource::getGridXSize();
+  }
+
+  void onHide() override
+  {
+    ++hide_calls;
+    web::RealValueHeatMapDataSource::onHide();
+  }
+
+  std::atomic<int> populate_calls = 0;
+  std::atomic<int> hide_calls = 0;
+
+ protected:
+  bool populateMap() override
+  {
+    ++populate_calls;
+    addToMap(getBounds(), 2e-3);
+    addToMap(odb::Rect(1, 1, 2, 2), 0.0);
+    return true;
+  }
+
+  void combineMapData(bool,
+                      double& base,
+                      const double new_data,
+                      double,
+                      double,
+                      double) override
+  {
+    base = new_data;
+  }
+
+  bool destroyMapOnNotVisible() const override { return true; }
+
+ private:
+  mutable std::atomic<bool> held_ = false;
+  mutable std::promise<void> entered_;
+  std::shared_future<void> release_;
+};
+
 // Helper to extract payload as string.
 std::string payloadStr(const WebSocketResponse& resp)
 {
@@ -498,6 +568,49 @@ boost::json::object parseObj(std::string_view json)
 {
   return boost::json::parse(json).as_object();
 }
+
+// A tile of a GatedHeatMap rendering on its own thread, held inside
+// getVisibleMap() until release() or destruction.
+class HeldTile
+{
+ public:
+  HeldTile(TileHandler& handler, SessionState& state, GatedHeatMap& source)
+  {
+    entered_ = source.holdNextGridRead(release_.get_future().share());
+    request_.type = WebSocketRequest::kHeatmapTile;
+    request_.json = parseObj(R"({"name":"Gated","z":0,"x":0,"y":0})");
+    tile_ = std::async(std::launch::async, [this, &handler, &state] {
+      return handler.handleHeatMapTile(request_, state);
+    });
+  }
+
+  // Lets the tile go before tile_ joins its thread.
+  ~HeldTile()
+  {
+    if (tile_.valid()) {
+      release_.set_value();
+    }
+  }
+
+  // Whether the tile reached the hold.
+  bool held() const
+  {
+    return entered_.wait_for(std::chrono::seconds(10))
+           == std::future_status::ready;
+  }
+
+  WebSocketResponse release()
+  {
+    release_.set_value();
+    return tile_.get();
+  }
+
+ private:
+  std::promise<void> release_;
+  std::future<void> entered_;
+  WebSocketRequest request_;
+  std::future<WebSocketResponse> tile_;
+};
 
 //------------------------------------------------------------------------------
 // jsonOr<T> template tests (optional-field accessor)
@@ -694,6 +807,48 @@ class TileHandlerTest : public tst::Nangate45Fixture
                             ? R"({"z":0,"x":0,"y":0,"flywires_only":true})"
                             : R"({"z":0,"x":0,"y":0,"flywires_only":false})");
     return req;
+  }
+
+  // Adds a GatedHeatMap to the session and shows it, which builds its map.
+  std::shared_ptr<GatedHeatMap> showGatedHeatMap()
+  {
+    auto source = std::make_shared<GatedHeatMap>(getLogger());
+    source->setChip(chip_);
+    {
+      std::scoped_lock<std::mutex> lock(state_.heatmap_mutex);
+      state_.heatmaps["Gated"] = source;
+    }
+    WebSocketRequest show_req;
+    show_req.type = WebSocketRequest::kSetActiveHeatmap;
+    show_req.json = parseObj(R"({"name":"Gated"})");
+    EXPECT_EQ(handler_->handleSetActiveHeatMap(show_req, state_).type,
+              WebSocketResponse::kJson);
+    return source;
+  }
+
+  // Runs `request` while a tile of `source` is held inside getVisibleMap(),
+  // and checks that it waits for the tile: `calls` moves only once the tile
+  // is released.
+  void expectWaitsForAHeldTile(
+      GatedHeatMap& source,
+      const std::function<WebSocketResponse()>& request,
+      const std::atomic<int>& calls)
+  {
+    const int before = calls.load();
+    // Declared before `tile`, so it is destroyed after the tile lets the
+    // request go.
+    std::future<WebSocketResponse> waiting;
+    HeldTile tile(*handler_, state_, source);
+    ASSERT_TRUE(tile.held());
+
+    waiting = std::async(std::launch::async, request);
+    EXPECT_EQ(waiting.wait_for(std::chrono::milliseconds(200)),
+              std::future_status::timeout);
+    EXPECT_EQ(calls.load(), before) << "the request ran under the tile";
+
+    EXPECT_EQ(tile.release().type, WebSocketResponse::kPng);
+    EXPECT_EQ(waiting.get().type, WebSocketResponse::kJson);
+    EXPECT_EQ(calls.load(), before + 1);
   }
 
   std::shared_ptr<TileGenerator> gen_;
@@ -3112,6 +3267,101 @@ TEST_F(TileHandlerTest, HeatMapOptionChangeRebuildsMap)
   set_resp = handler_->handleSetHeatMap(set_req, state_);
   EXPECT_EQ(set_resp.type, WebSocketResponse::kJson) << payloadStr(set_resp);
   EXPECT_EQ(source->populate_calls, 2);
+}
+
+// A set_heatmap waits for a tile that is reading the same source, so the map
+// isn't rebuilt under the tile.
+TEST_F(TileHandlerTest, HeatMapSettingWaitsForATileReadingTheMap)
+{
+  const auto source = showGatedHeatMap();
+  EXPECT_EQ(source->populate_calls.load(), 1);
+
+  WebSocketRequest set_req;
+  set_req.type = WebSocketRequest::kSetHeatmap;
+  set_req.json = parseObj(R"({"name":"Gated","option":"rebuild"})");
+  expectWaitsForAHeldTile(
+      *source,
+      [&] { return handler_->handleSetHeatMap(set_req, state_); },
+      source->populate_calls);
+}
+
+// Hiding a heat map waits for a tile that is reading it.
+TEST_F(TileHandlerTest, HeatMapHideWaitsForATileReadingTheMap)
+{
+  const auto source = showGatedHeatMap();
+
+  WebSocketRequest hide_req;
+  hide_req.type = WebSocketRequest::kSetActiveHeatmap;
+  hide_req.json = parseObj(R"({"name":""})");
+  expectWaitsForAHeldTile(
+      *source,
+      [&] { return handler_->handleSetActiveHeatMap(hide_req, state_); },
+      source->hide_calls);
+}
+
+// Tiles, settings, showing and hiding, and invalidations from another thread
+// all use one source.  Under TSan this catches any access that skips its lock.
+TEST_F(TileHandlerTest, HeatMapTilesAndSettingsShareTheSource)
+{
+  const auto source = showGatedHeatMap();
+
+  constexpr int kRounds = 100;
+  std::atomic<int> errors = 0;
+  const auto count_error = [&errors](const WebSocketResponse& resp) {
+    if (resp.type == WebSocketResponse::kError) {
+      ++errors;
+    }
+  };
+
+  std::thread tiles([&] {
+    WebSocketRequest req;
+    req.type = WebSocketRequest::kHeatmapTile;
+    // The name is explicit: the source is hidden every other round.
+    req.json = parseObj(R"({"name":"Gated","z":1,"x":0,"y":0})");
+    for (int i = 0; i < kRounds; ++i) {
+      count_error(handler_->handleHeatMapTile(req, state_));
+    }
+  });
+  std::thread settings([&] {
+    const std::vector<std::string_view> changes = {
+        R"({"name":"Gated","option":"Alpha","value":120})",
+        R"({"name":"Gated","option":"DisplayMin","value":10})",
+        R"({"name":"Gated","option":"LogScale","value":true})",
+        R"({"name":"Gated","option":"ShowNumbers","value":true})",
+        R"({"name":"Gated","option":"GridX","value":5})",
+        R"({"name":"Gated","option":"rebuild"})",
+        R"({"name":"Gated","option":"Alpha","value":200})",
+        R"({"name":"Gated","option":"DisplayMin","value":0})",
+        R"({"name":"Gated","option":"LogScale","value":false})",
+        R"({"name":"Gated","option":"ShowNumbers","value":false})",
+        R"({"name":"Gated","option":"GridX","value":10})",
+    };
+    WebSocketRequest set_req;
+    set_req.type = WebSocketRequest::kSetHeatmap;
+    WebSocketRequest show_req;
+    show_req.type = WebSocketRequest::kSetActiveHeatmap;
+    for (int i = 0; i < kRounds; ++i) {
+      set_req.json = parseObj(changes[i % changes.size()]);
+      count_error(handler_->handleSetHeatMap(set_req, state_));
+      show_req.json
+          = parseObj(i % 2 == 0 ? R"({"name":""})" : R"({"name":"Gated"})");
+      count_error(handler_->handleSetActiveHeatMap(show_req, state_));
+    }
+  });
+  // As the global router or the IR drop solver do after a run, for as long as
+  // the other threads run.
+  std::atomic<bool> done = false;
+  std::thread invalidations([&] {
+    while (!done) {
+      source->update();
+      std::this_thread::yield();
+    }
+  });
+  tiles.join();
+  settings.join();
+  done = true;
+  invalidations.join();
+  EXPECT_EQ(errors.load(), 0);
 }
 
 //------------------------------------------------------------------------------
