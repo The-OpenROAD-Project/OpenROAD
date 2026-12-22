@@ -65,7 +65,6 @@ class Maze3DTestPeer
     std::vector<Maze3DScratch> scratches(workers);
     for (Maze3DScratch& scratch : scratches) {
       scratch.num_layers = router.num_layers_;
-      scratch.big_int = FastRouteCore::BIG_INT;
       scratch.wire_step_cost.resize(router.num_layers_);
     }
     const int rec = router.runMaze3DParallel(net_ids,
@@ -79,7 +78,7 @@ class Maze3DTestPeer
     if (max_scratch_cap != nullptr) {
       size_t cap = 0;
       for (const Maze3DScratch& scratch : scratches) {
-        cap = std::max(cap, scratch.d1.capacity());
+        cap = std::max(cap, scratch.nodes.capacity());
       }
       *max_scratch_cap = cap;
     }
@@ -210,10 +209,12 @@ class Maze3DTestPeer
   static SearchState getSearchState(const FastRouteCore& router)
   {
     const auto marked = [](bool value) { return value; };
+    const auto dest_marked
+        = [](const Maze3DNode& node) { return node.is_dest != 0; };
     return {
         .source_empty = router.maze_3d_scratch_.src_heap.empty(),
         .destination_marks_clear
-        = !std::ranges::any_of(router.maze_3d_scratch_.pop_heap2, marked),
+        = !std::ranges::any_of(router.maze_3d_scratch_.nodes, dest_marked),
         .region_clear = !std::any_of(
             router.in_region_.data(),
             router.in_region_.data() + router.in_region_.num_elements(),
@@ -307,7 +308,6 @@ class Maze3DTestPeer
     const Maze3DViaCosts via_costs = router.computeMaze3DViaCosts();
     Maze3DScratch scratch;
     scratch.num_layers = router.num_layers_;
-    scratch.big_int = FastRouteCore::BIG_INT;
     scratch.wire_step_cost.resize(router.num_layers_);
     scratch.pending_updates = &updates;
     scratch.check_guard_env = check_guard;
@@ -1153,24 +1153,74 @@ TEST_F(Maze3DTest, DeferredUsageUpdatesMatchImmediate)
 TEST(MinHeap3DTest, OrdersPackedAStarKeysAndDecreaseKey)
 {
   MinHeap3D heap;
-  heap.resize(8);
+  std::vector<Maze3DNode> nodes(8);
 
   auto pack = [](uint32_t f, uint32_t h) {
     return (static_cast<uint64_t>(f) << 32) | h;
   };
 
-  heap.pushSeed(0);
-  heap.insert(1, pack(10, 5));
-  heap.insert(2, pack(10, 2));  // same f=10, smaller h=2 -> popped before 1
-  heap.insert(3, pack(12, 1));
-  heap.decreaseKey(3, pack(9, 4));  // smaller f=9 -> popped after seed
+  heap.pushSeed(0, nodes.data());
+  heap.insert(1, pack(10, 5), nodes.data());
+  heap.insert(2, pack(10, 2), nodes.data());
+  heap.insert(3, pack(12, 1), nodes.data());
+  heap.decreaseKey(3, pack(9, 4), nodes.data());
 
   std::vector<int> order;
   while (!heap.empty()) {
     order.push_back(heap.topIdx());
-    heap.removeMin();
+    heap.removeMin(nodes.data());
   }
   EXPECT_EQ(order, (std::vector<int>{0, 3, 2, 1}));
+}
+
+TEST(MinHeap3DTest, GrowsDynamicallyAndMaintainsHeapPositions)
+{
+  MinHeap3D heap;
+  constexpr int kCount = 40;
+  std::vector<Maze3DNode> nodes(kCount);
+  heap.pushSeed(0, nodes.data());
+  for (int i = 1; i < kCount; i++) {
+    heap.insert(i, static_cast<uint64_t>(kCount - i) * 10, nodes.data());
+  }
+  heap.decreaseKey(1, 5, nodes.data());
+  heap.decreaseKey(2, 15, nodes.data());
+
+  EXPECT_EQ(heap.topIdx(), 0);
+  heap.removeMin(nodes.data());
+  EXPECT_EQ(heap.topIdx(), 1);
+  heap.removeMin(nodes.data());
+  heap.decreaseKey(39, 1, nodes.data());
+  heap.decreaseKey(3, 2, nodes.data());
+
+  std::vector<int> order;
+  while (!heap.empty()) {
+    order.push_back(heap.topIdx());
+    heap.removeMin(nodes.data());
+  }
+  ASSERT_EQ(order.size(), static_cast<size_t>(kCount - 2));
+  EXPECT_EQ(order[0], 39);
+  EXPECT_EQ(order[1], 3);
+  EXPECT_EQ(order[2], 2);
+  EXPECT_EQ(order.back(), 4);
+}
+
+TEST(Maze3DScratchTest, StampWraparoundClearsStaleNodes)
+{
+  Maze3DScratch scratch;
+  scratch.num_layers = 2;
+  scratch.resetRegion(0, 3, 0, 3);
+  EXPECT_EQ(scratch.cur_stamp, 1);
+  scratch.nodes[5].stamp = 1;
+  scratch.nodes[5].d1 = 7;
+
+  scratch.cur_stamp = std::numeric_limits<uint16_t>::max();
+  scratch.nodes[0].stamp = scratch.cur_stamp;
+  scratch.nodes[10].stamp = 1;
+  scratch.resetRegion(0, 1, 0, 1);
+  EXPECT_EQ(scratch.cur_stamp, 1);
+  for (const Maze3DNode& node : scratch.nodes) {
+    EXPECT_EQ(node.stamp, 0);
+  }
 }
 
 TEST(Maze3DHeuristicTest, IsAdmissibleAndConsistent)
