@@ -192,6 +192,10 @@ class HeatMapDataSource
 
   virtual void onShow();
   virtual void onHide();
+  // For each viewer that draws the map: the first show runs onShow, and the
+  // hide of the last one onHide.
+  void show();
+  void hide();
 
   void redraw();
   void setRedrawCallback(std::function<void()> callback);
@@ -290,6 +294,9 @@ class HeatMapDataSource
   std::function<void(HeatMapDataSource*)> unregister_callback_;
 
   absl::Mutex ensure_mutex_;
+
+  std::mutex viewers_mutex_;
+  int viewers_ = 0;
 };
 
 class RealValueHeatMapDataSource : public HeatMapDataSource
@@ -463,5 +470,10 @@ HeatMapSourceHandle findRegisteredHeatMapSource(const std::string& short_name);
 // The first registration of a short name wins for the process, so `sta` and
 // `logger` must outlive it.
 void registerBuiltinHeatMapSources(sta::dbSta* sta, utl::Logger* logger);
+
+// HeatMapRenderer's drawing of `source`: the bins (and values) over the
+// painter's bounds, and the legend apart, so a saved image can draw it last.
+void paintHeatMap(HeatMapDataSource& source, Painter& painter);
+void paintHeatMapLegend(HeatMapDataSource& source, Painter& painter);
 
 }  // namespace web

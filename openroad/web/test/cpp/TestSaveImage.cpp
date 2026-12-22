@@ -1898,5 +1898,187 @@ TEST_F(SaveImageViewTest, DrcMarkersAreDrawn)
   EXPECT_EQ(readBytes(save("markers_cleared")), readBytes(plain));
 }
 
+namespace {
+
+// Every bin the same value, so the map covers the whole design.
+class UniformHeatMap : public HeatMapDataSource
+{
+ public:
+  explicit UniformHeatMap(utl::Logger* logger,
+                          const std::string& name = "Uniform")
+      : HeatMapDataSource(logger, name, name)
+  {
+  }
+
+ protected:
+  bool populateMap() override
+  {
+    addToMap(getBounds(), 1.0);
+    return true;
+  }
+
+  void combineMapData(bool /* base_has_value */,
+                      double& base,
+                      double new_data,
+                      double /* data_area */,
+                      double /* intersection_area */,
+                      double /* rect_area */) override
+  {
+    base = new_data;
+  }
+};
+
+// No bins at all, so it draws nothing; its name sorts before "Uniform".
+class BlankHeatMap : public UniformHeatMap
+{
+ public:
+  explicit BlankHeatMap(utl::Logger* logger) : UniformHeatMap(logger, "Blank")
+  {
+  }
+
+ protected:
+  bool populateMap() override { return true; }
+};
+
+}  // namespace
+
+// The heat map whose control is on is drawn as HeatMapRenderer draws it, and
+// its legend once, in the image's top right corner.
+TEST_F(SaveImageViewTest, HeatMapAndLegendAreDrawn)
+{
+  UniformHeatMap heat_map(getLogger());
+  heat_map.setChip(chip_);
+  Gui* gui = Gui::get();
+  gui->registerHeatMap(&heat_map);
+
+  const std::string plain = save("no_heat_map");
+  gui->setDisplayControlsVisible("Heat Maps/Uniform", true);
+  const std::string shown = save("heat_map");
+  EXPECT_NE(readBytes(shown), readBytes(plain));
+
+  gui->setHeatMapSetting("Uniform", "ShowLegend", true);
+  unsigned w = 0, h = 0;
+  const auto without_legend = decodePngFile(shown, w, h);
+  const auto with_legend = decodePngFile(save("legend"), w, h);
+  int in_corner = 0;
+  int elsewhere = 0;
+  for (size_t i = 0; i + 3 < with_legend.size(); i += 4) {
+    const auto at = static_cast<std::ptrdiff_t>(i);
+    if (std::equal(with_legend.begin() + at,
+                   with_legend.begin() + at + 4,
+                   without_legend.begin() + at)) {
+      continue;
+    }
+    const int p = static_cast<int>(i / 4);
+    const int x = p % static_cast<int>(w);
+    const int y = p / static_cast<int>(w);
+    (x > static_cast<int>(w) / 2 && y < static_cast<int>(h) * 3 / 4 ? in_corner
+                                                                    : elsewhere)
+        += 1;
+  }
+  EXPECT_GT(in_corner, 0);
+  EXPECT_EQ(elsewhere, 0);
+
+  // A -display_option naming the control turns it on for that image.
+  gui->setDisplayControlsVisible("Heat Maps/Uniform", false);
+  getLogger()->redirectStringBegin();
+  const std::string via_option = save("option", {{"Heat Maps/Uniform", true}});
+  EXPECT_EQ(getLogger()->redirectStringEnd().find("WEB-0135"),
+            std::string::npos);
+  gui->setDisplayControlsVisible("Heat Maps/Uniform", true);
+  EXPECT_EQ(readBytes(via_option), readBytes(save("legend_again")));
+  gui->unregisterHeatMap(&heat_map);
+}
+
+// An image's option turns its map on over the one the controls show, as Qt's
+// exclusive heat map rows would.
+TEST_F(SaveImageViewTest, AnImagesHeatMapOptionWins)
+{
+  UniformHeatMap uniform(getLogger());
+  uniform.setChip(chip_);
+  BlankHeatMap blank(getLogger());
+  blank.setChip(chip_);
+  Gui* gui = Gui::get();
+  gui->registerHeatMap(&uniform);
+  gui->registerHeatMap(&blank);
+
+  gui->setDisplayControlsVisible("Heat Maps/Uniform", true);
+  const std::string uniform_shown = save("uniform_shown");
+  gui->setDisplayControlsVisible("Heat Maps/Blank", true);
+  const std::string blank_shown = save("blank_shown");
+  ASSERT_NE(readBytes(blank_shown), readBytes(uniform_shown));
+  EXPECT_EQ(readBytes(save("uniform_option", {{"Heat Maps/Uniform", true}})),
+            readBytes(uniform_shown));
+
+  gui->unregisterHeatMap(&blank);
+  gui->unregisterHeatMap(&uniform);
+}
+
+// The image draws the RUDY or routing congestion map it shows itself, so the
+// tiles' own layer for it does not draw it again.
+TEST_F(SaveImageViewTest, AShownCongestionMapIsDrawnOnce)
+{
+  auto* logger = getLogger();
+  registerHeatMapSource(
+      "Estimated Congestion (RUDY)", "RUDY", "RUDY", [logger] {
+        return std::make_shared<TestRUDYHeatMap>(logger);
+      });
+  registerHeatMapSource(
+      "Routing Congestion", "Routing", "RoutingCongestion", [logger] {
+        return std::make_shared<TestRoutingCongestionHeatMap>(logger);
+      });
+  TestRUDYHeatMap rudy(logger);
+  TestRoutingCongestionHeatMap routing(logger);
+  const std::vector<std::pair<HeatMapDataSource*, std::string>> cases
+      = {{&rudy, "rudy"}, {&routing, "routing_congestion"}};
+  Gui* gui = Gui::get();
+  for (const auto& [heat_map, flag] : cases) {
+    heat_map->setChip(chip_);
+    gui->registerHeatMap(heat_map);
+    const std::string control = "Heat Maps/" + heat_map->getName();
+    gui->setDisplayControlsVisible(control, true);
+    EXPECT_EQ(readBytes(save(flag + "_and_map", {{flag, true}})),
+              readBytes(save(flag + "_map")))
+        << heat_map->getName();
+    gui->setDisplayControlsVisible(control, false);
+    gui->unregisterHeatMap(heat_map);
+  }
+}
+
+// Counts the hides its viewers' calls lead to.
+class HidingHeatMap : public UniformHeatMap
+{
+ public:
+  using UniformHeatMap::UniformHeatMap;
+
+  void onHide() override
+  {
+    UniformHeatMap::onHide();
+    ++hides;
+  }
+
+  int hides = 0;
+};
+
+// The server ends each image and GIF frame, so a map only its options showed
+// is hidden after it.
+TEST_F(SaveImageViewTest, AnImagesHeatMapIsHiddenAfterIt)
+{
+  HidingHeatMap heat_map(getLogger());
+  heat_map.setChip(chip_);
+  Gui* gui = Gui::get();
+  gui->registerHeatMap(&heat_map);
+  const std::map<std::string, bool> option = {{"Heat Maps/Uniform", true}};
+
+  save("option_only", option);
+  EXPECT_EQ(heat_map.hides, 1);
+
+  const int key = server_.gifStart(tempPng("option_gif"));
+  server_.gifAddFrame(key, odb::Rect(0, 0, 0, 0), 256, 0, 5, option);
+  EXPECT_EQ(heat_map.hides, 2);
+  server_.gifEnd(key);
+  gui->unregisterHeatMap(&heat_map);
+}
+
 }  // namespace
 }  // namespace web
