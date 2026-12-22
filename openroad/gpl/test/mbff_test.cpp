@@ -1106,63 +1106,65 @@ std::set<int> clusterGroups(const std::vector<std::vector<Flop>>& clusters,
 // for each flop in a cluster of two or more, a is its mean distance to the
 // other flops in its cluster and b its distance to the nearest other center,
 // and it scores (b - a) / max(a, b); a lone flop scores -1.  The score is the
-// mean over all flops.
+// mean over all flops, wherever the flops are, negative coordinates included.
 TEST_F(MBFFTestFixture, KSilhouetteMatchesDefinition)
 {
-  std::mt19937 rng(7);  // NOLINT(bugprone-random-generator-seed)
-  std::uniform_int_distribution<int> coord(0, 9);
-  std::vector<std::vector<Flop>> clusters(4);
-  const std::vector<Point> centers = {
-      {.x = 5.0f, .y = 5.0f},
-      {.x = 20.0f, .y = 6.0f},
-      {.x = 6.0f, .y = 25.0f},
-      {.x = 30.0f, .y = 30.0f},
-  };
-  const int sizes[] = {7, 9, 6, 1};
-  int idx = 0;
-  for (int c = 0; c < 4; ++c) {
-    for (int i = 0; i < sizes[c]; ++i) {
-      // Coordinates repeat within a cluster: 0 to 9 around its center, and
-      // stay positive, as placement coordinates are.
-      const Point pt{
-          .x = centers[c].x - 4.5f + coord(rng),
-          .y = centers[c].y - 4.5f + coord(rng),
-      };
-      clusters[c].push_back(Flop{.pt = pt, .idx = idx++, .prob = 0.0f});
-    }
-  }
-
-  const auto dist = [](const Point& a, const Point& b) {
-    return std::abs(a.x - b.x) + std::abs(a.y - b.y);
-  };
-  double total = 0;
-  int count = 0;
-  for (std::size_t c = 0; c < clusters.size(); ++c) {
-    const std::vector<Flop>& cluster = clusters[c];
-    count += cluster.size();
-    if (cluster.size() < 2) {
-      total -= 1;
-      continue;
-    }
-    for (const Flop& flop : cluster) {
-      double a = 0;
-      for (const Flop& other : cluster) {
-        a += dist(flop.pt, other.pt);
+  for (const float offset : {0.0f, -50.0f}) {
+    SCOPED_TRACE(offset);
+    std::mt19937 rng(7);  // NOLINT(bugprone-random-generator-seed)
+    std::uniform_int_distribution<int> coord(0, 9);
+    std::vector<std::vector<Flop>> clusters(4);
+    const std::vector<Point> centers = {
+        {.x = 5.0f + offset, .y = 5.0f + offset},
+        {.x = 20.0f + offset, .y = 6.0f + offset},
+        {.x = 6.0f + offset, .y = 25.0f + offset},
+        {.x = 30.0f + offset, .y = 30.0f + offset},
+    };
+    const int sizes[] = {7, 9, 6, 1};
+    int idx = 0;
+    for (int c = 0; c < 4; ++c) {
+      for (int i = 0; i < sizes[c]; ++i) {
+        // Coordinates repeat within a cluster: 0 to 9 around its center.
+        const Point pt{
+            .x = centers[c].x - 4.5f + coord(rng),
+            .y = centers[c].y - 4.5f + coord(rng),
+        };
+        clusters[c].push_back(Flop{.pt = pt, .idx = idx++, .prob = 0.0f});
       }
-      a /= cluster.size() - 1;
-      double b = std::numeric_limits<double>::max();
-      for (std::size_t k = 0; k < centers.size(); ++k) {
-        if (k != c) {
-          b = std::min<double>(b, dist(flop.pt, centers[k]));
+    }
+
+    const auto dist = [](const Point& a, const Point& b) {
+      return std::abs(a.x - b.x) + std::abs(a.y - b.y);
+    };
+    double total = 0;
+    int count = 0;
+    for (std::size_t c = 0; c < clusters.size(); ++c) {
+      const std::vector<Flop>& cluster = clusters[c];
+      count += cluster.size();
+      if (cluster.size() < 2) {
+        total -= 1;
+        continue;
+      }
+      for (const Flop& flop : cluster) {
+        double a = 0;
+        for (const Flop& other : cluster) {
+          a += dist(flop.pt, other.pt);
         }
+        a /= cluster.size() - 1;
+        double b = std::numeric_limits<double>::max();
+        for (std::size_t k = 0; k < centers.size(); ++k) {
+          if (k != c) {
+            b = std::min<double>(b, dist(flop.pt, centers[k]));
+          }
+        }
+        total += (b - a) / std::max(a, b);
       }
-      total += (b - a) / std::max(a, b);
     }
-  }
 
-  EXPECT_NEAR(MBFFTestPeer::GetKSilh(mbff_.get(), clusters, centers),
-              total / count,
-              1e-5);
+    EXPECT_NEAR(MBFFTestPeer::GetKSilh(mbff_.get(), clusters, centers),
+                total / count,
+                1e-5);
+  }
 }
 
 // Three far-apart groups split into one cluster each, centered on the
