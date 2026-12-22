@@ -37,6 +37,7 @@ class Snapper
 
   void setMacro(odb::dbInst* inst) { inst_ = inst; }
   void setSnapToSiteGrid(bool snap_to_site_grid);
+  void setAllowOverlap(bool allow_overlap);
 
  private:
   struct LayerData
@@ -118,6 +119,7 @@ class Snapper
   LayerDataList horizontal_layers_;
 
   bool snap_to_site_grid_{false};
+  bool allow_overlap_{false};
   SiteGrid site_grid_;
   std::vector<odb::Rect> obstacles_;
 };

@@ -917,6 +917,29 @@ TEST_F(TestSnapper, ManufacturingGridKeepsMacroInCore)
   EXPECT_EQ(macro->getOrigin().y(), 10000);
 }
 
+// When allow_overlap is set, snapping ignores other placed macros instead of
+// pushing the macro off them
+TEST_F(TestSnapper, AllowOverlapIgnoresPlacedMacros)
+{
+  db_->getTech()->setManufacturingGrid(1);
+
+  odb::dbInst* placed
+      = createTrackSnappedMacro(db_.get(), "placed", die_height_);
+  placed->setOrigin(10000, 10000);
+  placed->setPlacementStatus(odb::dbPlacementStatus::LOCKED);
+
+  odb::dbInst* macro = createTrackSnappedMacro(db_.get(), "macro", die_height_);
+  macro->setOrigin(12000, 12000);
+  snapper_->setMacro(macro);
+  snapper_->setAllowOverlap(true);
+  snapper_->snapMacro();
+
+  // Stays near (12000, 12000) instead of being pushed past 20000;
+  // 12035 + 25 = 12060, a multiple of 36.
+  EXPECT_EQ(macro->getOrigin().x(), 12000);
+  EXPECT_EQ(macro->getOrigin().y(), 12035);
+}
+
 TEST_F(TestSnapper, SiteGridWithoutCoreRows)
 {
   odb::dbMaster* macro_master

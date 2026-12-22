@@ -357,6 +357,23 @@ cc_test(
 )
 
 cc_test(
+    name = "mpl_place_macro_unittest",
+    srcs = [
+        "cpp/MplTest.h",
+        "cpp/TestPlaceMacro.cpp",
+    ],
+    deps = [
+        "//openroad/mpl",
+        "//openroad/odb/src/db",
+        "//openroad/tst",
+        "//openroad/tst:db_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "mpl_pusher_unittest",
     srcs = [
         "cpp/MplTest.h",

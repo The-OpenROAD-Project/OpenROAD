@@ -73,6 +73,11 @@ void Snapper::setSnapToSiteGrid(const bool snap_to_site_grid)
   snap_to_site_grid_ = snap_to_site_grid;
 }
 
+void Snapper::setAllowOverlap(const bool allow_overlap)
+{
+  allow_overlap_ = allow_overlap;
+}
+
 void Snapper::snapToSites()
 {
   snapToSites(odb::dbTechLayerDir::VERTICAL);
@@ -285,9 +290,11 @@ std::vector<odb::Rect> Snapper::findObstacles() const
   std::vector<odb::Rect> obstacles;
   odb::dbBlock* block = inst_->getBlock();
 
-  for (odb::dbInst* inst : block->getInsts()) {
-    if (inst != inst_ && inst->isBlock() && inst->isPlaced()) {
-      obstacles.push_back(inst->getBBox()->getBox());
+  if (!allow_overlap_) {
+    for (odb::dbInst* inst : block->getInsts()) {
+      if (inst != inst_ && inst->isBlock() && inst->isPlaced()) {
+        obstacles.push_back(inst->getBBox()->getBox());
+      }
     }
   }
 
