@@ -3,6 +3,10 @@
 #   BAZEL      : the bazel binary to invoke (default: baselisk)
 #   BAZEL_OPTS : the preferred bazel options used
 set -eu
+set -o pipefail
+
+TMP_COMPILEFLAGS=compile_flags.txt.$$
+trap "rm -f ${TMP_COMPILEFLAGS}" EXIT
 
 # Which bazel and bant to use. If unset, defaults are used.
 BAZEL=${BAZEL:-bazelisk}
@@ -50,7 +54,7 @@ fi
 # but compile_flags.txt is perfectly sufficient and easier for tools to use as
 # these tools will require much less memory.
 # Drop external/git+ whose top-level `version` file shadows C++20's <version>.
-"${BANT}" compile-flags | grep -Ev '^-I.*/external/git\+/?$' > compile_flags.txt
+"${BANT}" compile-flags | grep -Ev '^-I.*/external/git\+/?$' > "${TMP_COMPILEFLAGS}"
 
 # Append the hermetic C++ toolchain's system include flags (--sysroot,
 # -nostdlibinc, -isysroot, -isystem, and sanitizer -internal-isystem) from
@@ -122,10 +126,10 @@ in_cmd {
   }
   if (ended) { in_cmd = 0; exit }
 }
-' >> compile_flags.txt
+' >> "${TMP_COMPILEFLAGS}"
 
 # Qt include files check for this
-echo '-fPIC' >> compile_flags.txt
+echo '-fPIC' >> "${TMP_COMPILEFLAGS}"
 
 # Python include bindings.
 for f in bazel-out/../../../external/*/include/python3.*/Python.h; do
@@ -135,11 +139,11 @@ for f in bazel-out/../../../external/*/include/python3.*/Python.h; do
     echo "-I$(realpath "${PY_INC}")"  # work around clangd bug
     break
   fi
-done >> compile_flags.txt
+done >> "${TMP_COMPILEFLAGS}"
 
 # Since we don't do per-file define extraction in compile_flag.txt,
 # to avoid polluting the global namespace, selectively add necessary ones here.
-cat >> compile_flags.txt <<EOF
+cat >> "${TMP_COMPILEFLAGS}" <<EOF
 -DABC_USE_STDINT_H=1
 -DABC_NAMESPACE=abc
 -DGPU=false
@@ -148,6 +152,9 @@ cat >> compile_flags.txt <<EOF
 -DSLANG_NO_YOSYS
 -DSLANG_MUX_LOWERING
 EOF
+
+# Looks like everything worked perfectly: rename.
+mv "${TMP_COMPILEFLAGS}" compile_flags.txt
 
 # If there are two styles of comp-dbs, tools might choose wrong one. Warn user.
 for f in compile_commands.json build/compile_commands.json ; do
