@@ -34,7 +34,9 @@ def main() -> int:
     try:
         # Copy docs directory and root README.md into temporary root
         # so conf.py setup(app) mutations do not affect workspace files.
-        shutil.copytree(DOCS_DIR, temp_docs_dir, symlinks=True)
+        # Copy the file contents: Sphinx resolves symlinks in link targets,
+        # so links between symlinked pages would leave the temporary root.
+        shutil.copytree(DOCS_DIR, temp_docs_dir)
 
         readme_src = os.path.join(os.path.dirname(DOCS_DIR), "README.md")
         if os.path.exists(readme_src):
