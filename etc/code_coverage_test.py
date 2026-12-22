@@ -368,6 +368,23 @@ esac
         self.assertEqual((self.report / "main_coverage.info").read_text(), expected)
         self.assertEqual((self.report / "index.html").read_text(), expected)
 
+    def test_passes_the_required_flags_to_lcov_and_genhtml(self):
+        result = self._run()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = "coverage-output/main_coverage.info"
+        self.assertEqual(
+            self._commands()[1:],
+            [
+                "bazelisk [info] [output_path]",
+                f"lcov [--remove] [{info}] [external/*] [*/external/*]"
+                f" [--output-file] [{info}]"
+                " [--rc] [derive_function_end_line=0] [--ignore-errors] [unused]",
+                f"genhtml [{info}] [--output-directory] [coverage-output]"
+                " [--rc] [derive_function_end_line=0] [--ignore-errors] [source]",
+            ],
+        )
+
     def test_forwards_the_arguments_unchanged_and_in_order(self):
         args = ["--config=ci", "--test_env=A=b c", "--", "//a/...", "-//a:b"]
         result = self._run(*args)
