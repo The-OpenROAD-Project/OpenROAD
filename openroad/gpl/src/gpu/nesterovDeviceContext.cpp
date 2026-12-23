@@ -136,7 +136,16 @@ NesterovDeviceContext::NesterovDeviceContext(
 
   for (int i = 0; i < num_cells_; ++i) {
     const GCell* gc = nb_gcells[i];
-    h_wl_precond[i] = gc->wireLengthPreconditioner();
+    // Plain sum of the cell's net weights: the device path has no curvature
+    // term, and it runs only without timing/routability reweighting, so the
+    // weights are fixed here.
+    float wl_precond = 0.0f;
+    for (const GPin* gpin : gc->gPins()) {
+      if (const GNet* gnet = gpin->getGNet()) {
+        wl_precond += gnet->getTotalWeight();
+      }
+    }
+    h_wl_precond[i] = wl_precond;
     h_area[i] = static_cast<float>(gc->dx()) * static_cast<float>(gc->dy());
     h_locked[i] = gc->isLocked() ? 1 : 0;
 

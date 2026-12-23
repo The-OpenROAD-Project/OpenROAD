@@ -18,6 +18,9 @@ namespace gpl {
 namespace {
 
 constexpr float kTolerance = 1e-5f;
+// No WA force update runs in these tests, so pins carry no exp sums and the
+// curvature term is 0: the preconditioner is the plain net weight sum.
+constexpr float kWlCoeff = 1e-3f;
 
 class WirelengthPreconditionerTest : public tst::DbFixture
 {
@@ -121,17 +124,19 @@ TEST_F(WirelengthPreconditionerTest, DefaultWeightsEqualPinCount)
   ASSERT_NE(g1, nullptr);
   ASSERT_NE(g2, nullptr);
 
-  EXPECT_EQ(nbc_->getWireLengthPreconditioner(g0).x, 2.0f);
-  EXPECT_EQ(nbc_->getWireLengthPreconditioner(g0).y, 2.0f);
-  EXPECT_EQ(nbc_->getWireLengthPreconditioner(g1).x, 3.0f);
-  EXPECT_EQ(nbc_->getWireLengthPreconditioner(g1).y, 3.0f);
-  EXPECT_EQ(nbc_->getWireLengthPreconditioner(g2).x, 2.0f);
-  EXPECT_EQ(nbc_->getWireLengthPreconditioner(g2).y, 2.0f);
+  EXPECT_EQ(nbc_->getWireLengthPreconditioner(g0, kWlCoeff, kWlCoeff).x, 2.0f);
+  EXPECT_EQ(nbc_->getWireLengthPreconditioner(g0, kWlCoeff, kWlCoeff).y, 2.0f);
+  EXPECT_EQ(nbc_->getWireLengthPreconditioner(g1, kWlCoeff, kWlCoeff).x, 3.0f);
+  EXPECT_EQ(nbc_->getWireLengthPreconditioner(g1, kWlCoeff, kWlCoeff).y, 3.0f);
+  EXPECT_EQ(nbc_->getWireLengthPreconditioner(g2, kWlCoeff, kWlCoeff).x, 2.0f);
+  EXPECT_EQ(nbc_->getWireLengthPreconditioner(g2, kWlCoeff, kWlCoeff).y, 2.0f);
 
   const GCell filler(/*cx=*/1000, /*cy=*/1000, /*dx=*/400, /*dy=*/2000);
   ASSERT_TRUE(filler.isFiller());
-  EXPECT_EQ(nbc_->getWireLengthPreconditioner(&filler).x, 0.0f);
-  EXPECT_EQ(nbc_->getWireLengthPreconditioner(&filler).y, 0.0f);
+  EXPECT_EQ(nbc_->getWireLengthPreconditioner(&filler, kWlCoeff, kWlCoeff).x,
+            0.0f);
+  EXPECT_EQ(nbc_->getWireLengthPreconditioner(&filler, kWlCoeff, kWlCoeff).y,
+            0.0f);
 }
 
 TEST_F(WirelengthPreconditionerTest, WeightedNetsSumTotalWeightAndFillerIsZero)
@@ -154,14 +159,15 @@ TEST_F(WirelengthPreconditionerTest, WeightedNetsSumTotalWeightAndFillerIsZero)
   gn2->setPowerWeight(1.0f);
   gn2->setCustomWeight(1.5f);
 
-  nbc_->refreshWireLengthPreconditioners();
-
   // u0: n0 (3.5) + n2 (7.5) = 11.0
   // u1: n0 (3.5) + n1 (2.0) + n2 (7.5) = 13.0
   // u2: n1 (2.0) + n2 (7.5) = 9.5
-  const FloatPoint p0 = nbc_->getWireLengthPreconditioner(nbc_->dbToNb(u0_));
-  const FloatPoint p1 = nbc_->getWireLengthPreconditioner(nbc_->dbToNb(u1_));
-  const FloatPoint p2 = nbc_->getWireLengthPreconditioner(nbc_->dbToNb(u2_));
+  const FloatPoint p0 = nbc_->getWireLengthPreconditioner(
+      nbc_->dbToNb(u0_), kWlCoeff, kWlCoeff);
+  const FloatPoint p1 = nbc_->getWireLengthPreconditioner(
+      nbc_->dbToNb(u1_), kWlCoeff, kWlCoeff);
+  const FloatPoint p2 = nbc_->getWireLengthPreconditioner(
+      nbc_->dbToNb(u2_), kWlCoeff, kWlCoeff);
   EXPECT_NEAR(p0.x, 11.0f, kTolerance);
   EXPECT_NEAR(p0.y, 11.0f, kTolerance);
   EXPECT_NEAR(p1.x, 13.0f, kTolerance);
@@ -179,7 +185,8 @@ TEST_F(WirelengthPreconditionerTest, WeightedNetsSumTotalWeightAndFillerIsZero)
   for (const GCellHandle& handle : nb.getGCells()) {
     if (handle->isFiller()) {
       ++filler_count;
-      const FloatPoint fp = nbc_->getWireLengthPreconditioner(handle);
+      const FloatPoint fp
+          = nbc_->getWireLengthPreconditioner(handle, kWlCoeff, kWlCoeff);
       EXPECT_EQ(fp.x, 0.0f);
       EXPECT_EQ(fp.y, 0.0f);
     }
@@ -187,22 +194,32 @@ TEST_F(WirelengthPreconditionerTest, WeightedNetsSumTotalWeightAndFillerIsZero)
   EXPECT_GT(filler_count, 0);
 }
 
-TEST_F(WirelengthPreconditionerTest, RefreshAfterWeightUpdates)
+// The preconditioner reads net weights on every call, so a reweighting needs
+// no refresh step.
+TEST_F(WirelengthPreconditionerTest, FollowsWeightUpdates)
 {
   GNet* gn0 = nbc_->dbToNb(n0_);
   GNet* gn1 = nbc_->dbToNb(n1_);
   GNet* gn2 = nbc_->dbToNb(n2_);
 
   gn0->setTimingWeight(5.0f);
-  nbc_->refreshWireLengthPreconditioners();
   EXPECT_NEAR(
-      nbc_->getWireLengthPreconditioner(nbc_->dbToNb(u0_)).x, 6.0f, kTolerance);
+      nbc_->getWireLengthPreconditioner(nbc_->dbToNb(u0_), kWlCoeff, kWlCoeff)
+          .x,
+      6.0f,
+      kTolerance);
   EXPECT_NEAR(
-      nbc_->getWireLengthPreconditioner(nbc_->dbToNb(u1_)).x, 7.0f, kTolerance);
+      nbc_->getWireLengthPreconditioner(nbc_->dbToNb(u1_), kWlCoeff, kWlCoeff)
+          .x,
+      7.0f,
+      kTolerance);
   EXPECT_NEAR(
-      nbc_->getWireLengthPreconditioner(nbc_->dbToNb(u2_)).x, 2.0f, kTolerance);
+      nbc_->getWireLengthPreconditioner(nbc_->dbToNb(u2_), kWlCoeff, kWlCoeff)
+          .x,
+      2.0f,
+      kTolerance);
 
-  // Update weights again and refresh through fixPointers().
+  // Update weights again; fixPointers() must keep the pin-net links intact.
   gn0->setTimingWeight(1.0f);
   gn1->setTimingWeight(2.5f);
   gn2->setCustomWeight(3.0f);
@@ -211,11 +228,20 @@ TEST_F(WirelengthPreconditionerTest, RefreshAfterWeightUpdates)
   // u1: n0 (1.0) + n1 (2.5) + n2 (3.0) = 6.5
   // u2: n1 (2.5) + n2 (3.0) = 5.5
   EXPECT_NEAR(
-      nbc_->getWireLengthPreconditioner(nbc_->dbToNb(u0_)).x, 4.0f, kTolerance);
+      nbc_->getWireLengthPreconditioner(nbc_->dbToNb(u0_), kWlCoeff, kWlCoeff)
+          .x,
+      4.0f,
+      kTolerance);
   EXPECT_NEAR(
-      nbc_->getWireLengthPreconditioner(nbc_->dbToNb(u1_)).x, 6.5f, kTolerance);
+      nbc_->getWireLengthPreconditioner(nbc_->dbToNb(u1_), kWlCoeff, kWlCoeff)
+          .x,
+      6.5f,
+      kTolerance);
   EXPECT_NEAR(
-      nbc_->getWireLengthPreconditioner(nbc_->dbToNb(u2_)).x, 5.5f, kTolerance);
+      nbc_->getWireLengthPreconditioner(nbc_->dbToNb(u2_), kWlCoeff, kWlCoeff)
+          .x,
+      5.5f,
+      kTolerance);
 }
 
 }  // namespace

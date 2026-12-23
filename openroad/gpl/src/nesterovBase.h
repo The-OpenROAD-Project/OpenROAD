@@ -141,9 +141,6 @@ class GCell
   float getGradientY() const { return gradientY_; }
   float getSmoothingScale() const { return smoothing_scale_; }
 
-  void setWireLengthPreconditioner(float precond) { wlPrecond_ = precond; }
-  float wireLengthPreconditioner() const { return wlPrecond_; }
-
   bool isInstance() const;
   bool isFiller() const;
   bool isMacroInstance() const;
@@ -169,7 +166,6 @@ class GCell
   float smoothing_scale_ = 0;
   float gradientX_ = 0;
   float gradientY_ = 0;
-  float wlPrecond_ = 0.0f;
 
   GCellChange change_ = GCellChange::kNone;
 };
@@ -967,6 +963,16 @@ class NesterovBaseCommon
                                 float wlCoeffX,
                                 float wlCoeffY);
 
+  // Dimensionless WA wirelength curvature of one pin, per axis: the second
+  // derivative of the net's WA wirelength with respect to the pin's own
+  // coordinate, divided by the WA coefficient. Uses the exp sums the last
+  // updateWireLengthForceWA left on the pin and its net. Large when the pin
+  // sits near the net's soft min/max (the cell is close to the point its net
+  // pulls it to), near 0 far from it, and negative for interior pins.
+  FloatPoint getWireLengthCurvaturePinWA(const GPin* gPin,
+                                         float wlCoeffX,
+                                         float wlCoeffY) const;
+
   void invalidatePinGradients() { pin_grads_valid_ = false; }
 
   bool needPinGradientsUpdate(float wlCoeffX, float wlCoeffY) const
@@ -991,9 +997,12 @@ class NesterovBaseCommon
                                      float wlCoeffX,
                                      float wlCoeffY) const;
 
-  // for preconditioner
-  FloatPoint getWireLengthPreconditioner(const GCell* gCell) const;
-  void refreshWireLengthPreconditioners();
+  // Wirelength preconditioner of a cell, per axis: the sum over its pins of
+  // net weight * (1 + h), with h from getWireLengthCurvaturePinWA. Uses the
+  // exp sums the last updateWireLengthForceWA left on the pins.
+  FloatPoint getWireLengthPreconditioner(const GCell* gCell,
+                                         float wlCoeffX,
+                                         float wlCoeffY) const;
 
   int64_t getHpwl();
 
@@ -1536,6 +1545,7 @@ class NesterovBase
                   size_t last_index);
   void swapAndPopParallelVectors(size_t remove_index, size_t last_index);
   void appendParallelVectors();
+
   // Point whichever storage owns nb_gcells_[nb_index] back at nb_index.
   void rebindHandleIndex(size_t nb_index);
 
