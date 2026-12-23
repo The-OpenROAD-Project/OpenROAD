@@ -116,6 +116,7 @@ class FlexWavefrontGrid
   frMIdx z() const { return zIdx_; }
   frCost getPathCost() const { return pathCost_; }
   frCost getCost() const { return cost_; }
+  frCoord getDist() const { return dist_; }
   uint8_t getBackTraceBuffer() const
   {
     return static_cast<uint8_t>(flags_ & kBufferMask);
@@ -132,19 +133,6 @@ class FlexWavefrontGrid
   frUInt4 getParentId() const { return parent_id_; }
   // setters
 
-  void resetLength()
-  {
-    vLengthX_ = 0;
-    vLengthY_ = 0;
-  }
-  void setPrevViaUp(bool in)
-  {
-    if (in) {
-      flags_ |= kPrevViaUpBit;
-    } else {
-      flags_ &= ~kPrevViaUpBit;
-    }
-  }
   frDirEnum getLastDir() const
   {
     return static_cast<frDirEnum>(flags_ & 0b111u);

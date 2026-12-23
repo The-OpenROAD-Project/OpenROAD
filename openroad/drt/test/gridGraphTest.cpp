@@ -7,6 +7,7 @@
 #include <memory>
 #include <queue>
 #include <random>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -458,6 +459,7 @@ void expectWavefrontGridEq(const FlexWavefrontGrid& got,
   EXPECT_EQ(got.primaryKey(), exp.primaryKey());
   EXPECT_EQ(got.secondaryKey(), exp.secondaryKey());
   EXPECT_EQ(got.getCost(), exp.getCost());
+  EXPECT_EQ(got.getDist(), exp.getDist());
   EXPECT_EQ(got.getPathCost(), exp.getPathCost());
   EXPECT_EQ(got.x(), exp.x());
   EXPECT_EQ(got.y(), exp.y());
@@ -475,6 +477,36 @@ void expectWavefrontGridEq(const FlexWavefrontGrid& got,
   EXPECT_EQ(got_vx, exp_vx);
   EXPECT_EQ(got_vy, exp_vy);
 }
+
+struct FieldwiseLess
+{
+  static auto rank(const FlexWavefrontGrid& grid)
+  {
+    frCoord length_x = 0;
+    frCoord length_y = 0;
+    grid.getVLength(length_x, length_y);
+    return std::make_tuple(-static_cast<int64_t>(grid.getCost()),
+                           -static_cast<int64_t>(grid.getDist()),
+                           grid.z(),
+                           grid.getPathCost(),
+                           -grid.x(),
+                           -grid.y(),
+                           -static_cast<int>(grid.getLastDir()),
+                           !grid.isPrevViaUp(),
+                           -static_cast<int64_t>(grid.getTLength()),
+                           -static_cast<int64_t>(length_x),
+                           -static_cast<int64_t>(length_y),
+                           -static_cast<int>(grid.getBackTraceBuffer()));
+  }
+  bool operator()(const FlexWavefrontGrid& a, const FlexWavefrontGrid& b) const
+  {
+    return rank(a) < rank(b);
+  }
+};
+
+using ReferenceQueue = std::priority_queue<FlexWavefrontGrid,
+                                           std::vector<FlexWavefrontGrid>,
+                                           FieldwiseLess>;
 
 }  // namespace
 
@@ -499,8 +531,9 @@ TEST(FlexWavefrontTest, MatchesStdPriorityQueueAndReplaceTop)
   // and pathCost ties differing only in low 6 bits.
   const std::vector<int> zs = {-2, -1, 0, 1, 15, 61, 62, 63, 100};
   const std::vector<frCoord> dists = {-50, 0, 10, 10, 200};
-  const std::vector<frCost> costs = {0, 100, 100, 250, 5000};
-  const std::vector<frCost> paths = {0, 1, 63, 64, 65, 1024};
+  const std::vector<frCost> costs
+      = {0, 100, 100, 250, 5000, 0x80000000u, 0xFFFFFFFFu};
+  const std::vector<frCost> paths = {0, 1, 63, 64, 65, 1024, 0xFFFFFFFFu};
   for (size_t i = 0; i < 160; ++i) {
     items.push_back(make_grid(static_cast<int>((i * 7) % 11),
                               static_cast<int>((i * 13) % 9),
@@ -514,11 +547,12 @@ TEST(FlexWavefrontTest, MatchesStdPriorityQueueAndReplaceTop)
   }
 
   FlexWavefront wf;
-  std::priority_queue<FlexWavefrontGrid> ref;
+  ReferenceQueue ref;
   for (size_t i = 0; i < items.size(); ++i) {
     if (i > 0 && (i % 5 == 0) && !wf.empty()) {
       const bool wf_outranks = wf.outranksTop(items[i]);
-      const bool ref_outranks = ref.top() < items[i];
+      const bool ref_outranks = FieldwiseLess{}(ref.top(), items[i]);
+      EXPECT_EQ(ref.top() < items[i], ref_outranks) << "mismatch at i=" << i;
       EXPECT_EQ(wf_outranks, ref_outranks) << "mismatch at i=" << i;
       if (!wf_outranks) {
         const FlexWavefrontGrid got = wf.replaceTop(items[i]);
@@ -547,8 +581,9 @@ TEST(FlexWavefrontTest, RandomizedInterleavedOpsAndFullTies)
   std::mt19937 rng(0x5eed1234u);  // NOLINT(bugprone-random-generator-seed)
   const std::vector<int> zs = {-2, -1, 0, 1, 15, 61, 62, 63, 100};
   const std::vector<frCoord> dists = {-500, -1, 0, 10, 10, 200};
-  const std::vector<frCost> costs = {0, 100, 100, 100, 250, 5000};
-  const std::vector<frCost> paths = {0, 1, 63, 64, 65, 127, 1024};
+  const std::vector<frCost> costs
+      = {0, 100, 100, 100, 250, 5000, 0x80000000u, 0xFFFFFFFFu};
+  const std::vector<frCost> paths = {0, 1, 63, 64, 65, 127, 1024, 0xFFFFFFFFu};
   const std::vector<frCoord> vlengths = {-20, 0, 15, 15, 90};
   const std::vector<frCoord> tlengths = {0, 1, 4, 12};
 
@@ -571,7 +606,7 @@ TEST(FlexWavefrontTest, RandomizedInterleavedOpsAndFullTies)
     if (round > 0) {
       wf.cleanup();
     }
-    std::priority_queue<FlexWavefrontGrid> ref;
+    ReferenceQueue ref;
     std::vector<FlexWavefrontGrid> recent;
     recent.reserve(256);
 
@@ -603,8 +638,6 @@ TEST(FlexWavefrontTest, RandomizedInterleavedOpsAndFullTies)
             = (field == 3) ? static_cast<uint8_t>(
                                  (base.getBackTraceBuffer() ^ 0x15u) & 0x3Fu)
                            : base.getBackTraceBuffer();
-        const frCoord dist = static_cast<frCoord>(
-            (base.primaryKey() & 0xFFFFFFFFu) ^ 0x80000000u);
         return FlexWavefrontGrid(base.x(),
                                  base.y(),
                                  base.z(),
@@ -612,7 +645,7 @@ TEST(FlexWavefrontTest, RandomizedInterleavedOpsAndFullTies)
                                  vy,
                                  prev_up,
                                  base.getTLength(),
-                                 dist,
+                                 base.getDist(),
                                  base.getPathCost(),
                                  base.getCost(),
                                  buf);
@@ -640,7 +673,9 @@ TEST(FlexWavefrontTest, RandomizedInterleavedOpsAndFullTies)
       } else if (action < 95) {
         const FlexWavefrontGrid cand = pick_candidate();
         const bool wf_outranks = wf.outranksTop(cand);
-        const bool ref_outranks = ref.top() < cand;
+        const bool ref_outranks = FieldwiseLess{}(ref.top(), cand);
+        ASSERT_EQ(ref.top() < cand, ref_outranks)
+            << "round=" << round << " op=" << op;
         ASSERT_EQ(wf_outranks, ref_outranks)
             << "round=" << round << " op=" << op;
         if (!wf_outranks) {
