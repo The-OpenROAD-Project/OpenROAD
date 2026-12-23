@@ -81,7 +81,11 @@ Any change affecting placement, routing, timing, or physical design:
 
 ### Priority 4: Architecture
 
-- OpenROAD is single-process, single-database
+- Tools share one process and one database: flag file-based communication
+  or forked processes between tools
+- One process can host several OpenROAD instances: flag mutable globals,
+  function-scope `static`, and `thread_local` state, which belongs in the
+  owning object. Constants are fine.
 - Watch for memory cost in heavily-instantiated classes (`dbITerm`, etc.)
 - Check ODB schema changes require a revision bump
 
@@ -92,7 +96,9 @@ Only flag:
 - Missing `const` qualifiers
 - C-style casts (should use C++ casts)
 - Missing braces on single-line statements
-- Functions exceeding 100 lines
+- New functions over ~100 lines, or existing ones the PR pushes past
+  that (unit tests are exempt). Don't flag functions that were already
+  longer.
 - Names the PR introduces that are terse (`o1`, `a0`, or `x0`/`x1`
   where `xlo`/`xhi` would say which end) or that don't match what the
   value holds. Don't flag names that were already there.
@@ -148,8 +154,6 @@ Modules: <list>
 **Group related issues** rather than listing each line separately.
 
 **Don't generate PR summaries** unless asked.
-
-**Do not flag** issues already handled by `clang-format` or `clang-tidy`.
 
 If the PR is clean, say so briefly: "LGTM -- correctness and testing
 look solid."
