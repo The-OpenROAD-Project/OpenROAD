@@ -18,6 +18,7 @@
 #include "db/tech/frViaRuleGenerate.h"
 #include "frBaseTypes.h"
 #include "odb/db.h"
+#include "odb/geom.h"
 #include "utl/Logger.h"
 
 namespace drt {
@@ -301,7 +302,21 @@ class frMinimumcutConstraint : public frConstraint
   bool hasLength() const { return !(length_ == -1); }
   frCoord getLength() const { return length_; }
   frCoord getDistance() const { return distance_; }
+  bool appliesFrom(bool above) const
+  {
+    return !hasConnection()
+           || connection_
+                  == (above ? frMinimumcutConnectionEnum::FROMABOVE
+                            : frMinimumcutConnectionEnum::FROMBELOW);
+  }
+  bool hasCutClass() const { return cutLayer_ != nullptr; }
+  bool matchesCut(frCoord width, frCoord length) const;
+  bool isViolatedBy(const frViaDef* via) const;
+  const odb::Rect& getCutClassViaBox() const { return cutClassViaBox_; }
   // setters
+  void setCutClass(const frLayer* layer,
+                   int index,
+                   const std::vector<std::unique_ptr<frViaDef>>& vias);
   void setNumCuts(int in) { numCuts_ = in; }
   void setWidth(frCoord in) { width_ = in; }
   void setWithin(frCoord in) { cutDistance_ = in; }
@@ -330,6 +345,9 @@ class frMinimumcutConstraint : public frConstraint
   }
 
  protected:
+  const frLayer* cutLayer_{nullptr};
+  int cutClassIdx_{-1};
+  odb::Rect cutClassViaBox_;
   int numCuts_{-1};
   frCoord width_{-1};
   frCoord cutDistance_{-1};

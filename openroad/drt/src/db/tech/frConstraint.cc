@@ -3,12 +3,59 @@
 
 #include "db/tech/frConstraint.h"
 
+#include <memory>
 #include <string>
+#include <vector>
 
+#include "db/obj/frShape.h"
 #include "db/tech/frLayer.h"
+#include "db/tech/frViaDef.h"
 #include "frBaseTypes.h"
 #include "utl/Logger.h"
 namespace drt {
+
+bool frMinimumcutConstraint::matchesCut(frCoord width, frCoord length) const
+{
+  return !hasCutClass()
+         || cutLayer_->getCutClassIdx(width, length) == cutClassIdx_;
+}
+
+bool frMinimumcutConstraint::isViolatedBy(const frViaDef* via) const
+{
+  if (!hasCutClass()) {
+    return via->getNumCut() < numCuts_;
+  }
+  if (via->getCutLayerNum() != cutLayer_->getLayerNum()) {
+    return false;
+  }
+  int count = 0;
+  for (const auto& cut : via->getCutFigs()) {
+    const auto box = cut->getBBox();
+    if (matchesCut(box.minDXDY(), box.maxDXDY())) {
+      ++count;
+      if (count >= numCuts_) {
+        return false;
+      }
+    }
+  }
+  return count > 0;
+}
+
+void frMinimumcutConstraint::setCutClass(
+    const frLayer* layer,
+    int index,
+    const std::vector<std::unique_ptr<frViaDef>>& vias)
+{
+  cutLayer_ = layer;
+  cutClassIdx_ = index;
+  // Access vias can have larger or offset cuts than the default via.
+  cutClassViaBox_.mergeInit();
+  for (const auto& via : vias) {
+    if (isViolatedBy(via.get())) {
+      cutClassViaBox_.merge(via->getCutShapeBox());
+    }
+  }
+}
 
 std::string frConstraint::getViolName() const
 {

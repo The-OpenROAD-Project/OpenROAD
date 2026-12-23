@@ -227,6 +227,12 @@ TEST_F(Fixture, test_default)
   EXPECT_EQ(minCutRule->getWidth(), 0.09 * distFactor);
   EXPECT_EQ(minCutRule->getArea(), 2.0 * areaFactor);
 
+  auto* classRule = odb::dbTechLayerMinCutRule::create(layer);
+  EXPECT_FALSE(classRule->isPerCutClass());
+  classRule->setCutsPerCutClass("VA", 2);
+  EXPECT_TRUE(classRule->isPerCutClass());
+  EXPECT_EQ(classRule->getCutClassCutsMap().at("VA"), 2);
+
   auto cutLayer = dbTech->findLayer("via1");
 
   auto cutRules = cutLayer->getTechLayerCutClassRules();

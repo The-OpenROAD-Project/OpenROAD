@@ -126,6 +126,11 @@ class Parser
 
   void createNDR(odb::dbTechNonDefaultRule* ndr);
   void convertLef58MinCutConstraints();
+  void addCutClassMinimumcutConstraints(
+      frLayer* layer,
+      const odb::dbTechLayerMinCutRule* dbRule,
+      frLayer* cutLayer,
+      frMinimumcutConnectionEnum connection);
 
   // postProcess functions
   void checkFig(frPinFig* uFig,
