@@ -159,10 +159,13 @@ public API.
 
 ### Minimal MODULE.bazel for a downstream project
 
-Replace `<commit-hash>` with the OpenROAD commit you want to use.
-Open [`test/downstream/MODULE.bazel`](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/test/downstream/MODULE.bazel) at that commit and copy the `qt-bazel` commit into `<qt-bazel-commit>`.
+See [`test/downstream/MODULE.bazel`](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/test/downstream/MODULE.bazel) for the complete downstream test example.
+The test uses a local checkout.
+To fetch OpenROAD from GitHub, replace `<commit-hash>` below with the OpenROAD commit you want to use.
+
 The Bazel Central Registry (BCR) does not include `qt-bazel`.
 Your project must repeat its `git_override` because Bazel applies overrides only in the root module.
+For `<qt-bazel-commit>`, copy the `qt-bazel` commit from OpenROAD's root `MODULE.bazel` at your chosen revision.
 
 ```starlark
 module(name = "my-project")
@@ -191,7 +194,8 @@ reproducible builds across developers and CI: statically linked LLVM
 binaries and a zero-sysroot cc_toolchain, so no host compiler, headers
 or libraries are involved.
 You can use any C++20 compiler.
-To use the same toolchain as OpenROAD, replace `<llvm-version>` with the `llvm` version from the same downstream module.
+We recommend the same toolchain as OpenROAD to avoid compiler-specific issues.
+Replace `<llvm-version>` with the `llvm` version from OpenROAD's root `MODULE.bazel` at your chosen revision.
 
 ```starlark
 bazel_dep(name = "llvm", version = "<llvm-version>")

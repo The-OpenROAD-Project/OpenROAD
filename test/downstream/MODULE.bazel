@@ -1,5 +1,6 @@
 # Mock downstream project to verify that OpenROAD's public API surface
 # and dev_dependency isolation work correctly for external consumers.
+# Keep the qt-bazel commit and llvm version in sync with ../../MODULE.bazel.
 module(name = "downstream-test")
 
 bazel_dep(name = "openroad")
