@@ -159,7 +159,7 @@ public API.
 
 ### Minimal MODULE.bazel for a downstream project
 
-See [`test/downstream/MODULE.bazel`](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/test/downstream/MODULE.bazel) for the complete downstream test example.
+See [`test/downstream/MODULE.bazel`](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/test/downstream/MODULE.bazel) for the downstream test example.
 The test uses a local checkout.
 To fetch OpenROAD from GitHub, replace `<commit-hash>` below with the OpenROAD commit you want to use.
 
@@ -194,6 +194,7 @@ reproducible builds across developers and CI: statically linked LLVM
 binaries and a zero-sysroot cc_toolchain, so no host compiler, headers
 or libraries are involved.
 You can use any C++20 compiler.
+Enable C++20 for target and host builds with the `--cxxopt` and `--host_cxxopt` settings in [`test/downstream/.bazelrc`](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/test/downstream/.bazelrc).
 We recommend the same toolchain as OpenROAD to avoid compiler-specific issues.
 Replace `<llvm-version>` with the `llvm` version from OpenROAD's root `MODULE.bazel` at your chosen revision.
 
