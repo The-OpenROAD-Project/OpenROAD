@@ -91,8 +91,7 @@ To make an HTML line coverage report, install the `lcov` package (version 2.0 or
 Open `coverage-output/index.html` to see the report.
 The script passes its arguments to `bazelisk coverage --config=coverage`, and it covers `//openroad/...` when you give none.
 
-Only C++ unit tests (`cc_test`) add data to the report.
-Tcl and Python regression tests also run, but their test rule does not collect C++ coverage.
+C++ unit tests (`cc_test`) and Tcl or Python regression tests (`regression_test`) both add data to the report.
 The coverage config in `.bazelrc` leaves out OpenSTA.
 
 When tests fail, the script still makes the report without their data, and it exits with the exit code of Bazel.
