@@ -4,6 +4,32 @@ set cap_margin 0
 set power_corner "default"
 # Scene names; each needs a liberty file in $liberty_files.
 set corners {}
+# 1 keeps the module hierarchy of the netlist (link_design -hier) and checks
+# the hierarchy consistency rules after each stage.
+set hierarchical 0
+# Stages after which check_axioms is known to fail in a hierarchical flow.
+# A stage listed here that passes is an error, so the list cannot go stale.
+set hier_check_expected_fail {}
+
+# Runs check_axioms in a hierarchical flow and compares the result with
+# hier_check_expected_fail.  Does nothing in a flat flow.
+proc check_hier_rules { stage } {
+  global hierarchical hier_check_expected_fail
+
+  if { !$hierarchical } {
+    return
+  }
+  set failed [catch { check_axioms } msg]
+  set expected [expr { [lsearch -exact $hier_check_expected_fail $stage] != -1 }]
+  if { $failed && !$expected } {
+    error "check_axioms failed after $stage: $msg"
+  }
+  if { !$failed && $expected } {
+    error "check_axioms passed after $stage, where it is expected to fail.\
+      Remove $stage from hier_check_expected_fail."
+  }
+  puts "check_axioms after $stage: [expr { $failed ? "failed as expected" : "passed" }]"
+}
 
 proc read_libraries { } {
   global tech_lef std_cell_lef extra_lef
