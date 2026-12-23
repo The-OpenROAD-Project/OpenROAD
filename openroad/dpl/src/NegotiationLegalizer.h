@@ -240,6 +240,8 @@ class NegotiationLegalizer
                       int iter,
                       bool updateHistory,
                       bool print_row);
+  int negotiationIterParallel(const std::vector<int>& activeCells, int iter);
+  bool tryMoveCellSerial(int cell_idx, int iter);
   void ripUp(int cell_idx);
   void place(int cell_idx, int x, int y);
   // Records inclusive site and row bounds where findBestLocation reads mutable
@@ -475,10 +477,13 @@ class NegotiationLegalizer
   //     (+ 1 DBU accounts for EXACT edge-spacing rules; markFootprintDirty
   //     adds +/- 2 rows to cover row-snapping boundaries).
   int dirty_tiles_w_{0};
+  int max_pad_{kMinGapHalo};
   int drc_halo_x_{kMinGapHalo};
   int drc_halo_dbu_y_{0};
   uint32_t dirty_gen_{1};
   std::vector<uint32_t> dirty_tile_gen_;
+  std::vector<uint32_t> commit_tile_stamp_;
+  uint32_t commit_stamp_{0};
 
   int current_iter_{0};  // updated at the start of each negotiationIter call
 
