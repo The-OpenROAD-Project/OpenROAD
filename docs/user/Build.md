@@ -292,7 +292,7 @@ Inside the container (running as `root`, so `sudo` is not needed), fetch the lat
 ```shell
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates
-VERSION=$(curl -fsSL "https://api.github.com/repos/The-OpenROAD-Project/OpenROAD/releases?per_page=1" | grep -m1 -oE '"tag_name": *"[^"]+"' | cut -d'"' -f4)
+VERSION=$(curl -fsSL "https://api.github.com/repos/The-OpenROAD-Project/OpenROAD/releases?per_page=1" | grep -oE '"tag_name": *"[^"]+"' | cut -d'"' -f4 | sed -n '1p')
 curl -fsSLO "https://github.com/The-OpenROAD-Project/OpenROAD/releases/download/${VERSION}/openroad_${VERSION}_amd64.deb"
 curl -fsSLO "https://github.com/The-OpenROAD-Project/OpenROAD/releases/download/${VERSION}/SHA256SUMS"
 sha256sum -c --ignore-missing SHA256SUMS
