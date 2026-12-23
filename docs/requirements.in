@@ -8,3 +8,5 @@ sphinx-copybutton
 sphinx-tabs
 sphinx-llm
 certifi>=2026.10.23
+# docutils before 0.23.1 has GHSA-c3cf-rq9c-2hg9 and GHSA-v94f-35v7-v735.
+docutils>=0.23.1
