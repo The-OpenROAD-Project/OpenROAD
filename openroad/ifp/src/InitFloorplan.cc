@@ -823,7 +823,7 @@ odb::PtrSet<odb::dbSite> InitFloorplan::findPowerOffsetSites(
   odb::PtrSet<dbSite> warned_sites;
   for (dbLib* lib : block_->getDb()->getLibs()) {
     for (dbMaster* master : lib->getMasters()) {
-      if (master->getType() != odb::dbMasterType::CORE) {
+      if (!master->getType().isCore()) {
         continue;
       }
       // Only single-row masters define a site's rail phase; taller masters
