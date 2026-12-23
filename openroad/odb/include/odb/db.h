@@ -2607,9 +2607,16 @@ class dbNet : public dbObject
   bool isInternalTo(const dbModule* module) const;
 
   ///
-  /// Check issues such as multiple drivers, no driver, or dangling net
+  /// Run every sanity check of this net: checkSanityDrivers(),
+  /// checkSanityModNetConsistency() and checkSanityNameCollision().
   ///
   void checkSanity() const;
+
+  ///
+  /// Check issues such as multiple drivers, no driver, or dangling net.
+  /// A legal netlist can have these.
+  ///
+  void checkSanityDrivers() const;
 
   ///
   /// Dump dbNet info for debugging
@@ -8938,7 +8945,18 @@ class dbModNet : public dbObject
   // This function traverses the terminals connected to this dbModNet
   // and returns the first dbNet it finds.
   dbNet* findRelatedNet() const;
+
+  ///
+  /// Run every sanity check of this net: checkSanityDrivers() and
+  /// checkSanityNameCollision().
+  ///
   void checkSanity() const;
+
+  ///
+  /// Check issues such as multiple drivers, no driver, or dangling net.
+  /// A legal netlist can have these.
+  ///
+  void checkSanityDrivers() const;
 
   ///
   /// Check if any flat net in this module scope has a base name matching

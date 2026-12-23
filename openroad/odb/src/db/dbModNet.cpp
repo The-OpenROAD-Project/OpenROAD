@@ -583,7 +583,7 @@ dbNet* dbModNet::findRelatedNet() const
   return nullptr;
 }
 
-void dbModNet::checkSanity() const
+void dbModNet::checkSanityDrivers() const
 {
   std::vector<std::string> drvr_info_list;
   dbUtil::findBTermDrivers(this, drvr_info_list);
@@ -592,6 +592,11 @@ void dbModNet::checkSanity() const
   dbUtil::findModITermDrivers(this, drvr_info_list);
 
   dbUtil::checkNetSanity(this, drvr_info_list);
+}
+
+void dbModNet::checkSanity() const
+{
+  checkSanityDrivers();
 
   // Check name collision with flat nets
   checkSanityNameCollision();

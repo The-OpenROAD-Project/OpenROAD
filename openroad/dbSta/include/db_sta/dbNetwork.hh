@@ -61,15 +61,22 @@ class dbNetwork : public ConcreteNetwork
   CellPortIterator* portIterator(const Cell* cell) const override;
 
   // Sanity checkers
+  // Checks the hierarchy consistency rules, for the whole design or for the
+  // nets around obj, and raises an error if any rule is violated.
+  // If none is, constructs that are legal but suspect (a net with no driver,
+  // several drivers or one connection; a module that is empty or never
+  // instantiated) are reported as warnings.  Returns the number of those.
   int checkAxioms(odb::dbObject* obj = nullptr) const;
   odb::dbNet* checkRelatedDbNet(const odb::dbModNet*) const;
   void checkSanityModBTerms() const;
   void checkSanityModITerms() const;
   void checkSanityModuleInsts() const;
+  void checkSanityEmptyModules() const;
   void checkSanityModInstTerms() const;
   void checkSanityUnusedModules() const;
   void checkSanityTermConnectivity() const;
   void checkSanityNetConnectivity(odb::dbObject* obj = nullptr) const;
+  void checkSanityNetLint(odb::dbObject* obj = nullptr) const;
   void checkSanityInstNames() const;
   void checkSanityNetNames() const;
   void checkSanityModNetNamesInModule(odb::dbModule* module) const;

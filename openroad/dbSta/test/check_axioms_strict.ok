@@ -1,0 +1,44 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[WARNING ORD-0011] Hierarchical flow (-hier) is currently in development and may cause multiple issues. Do not use in production environments.
+--- consistent design: lint is reported, nothing fails
+[WARNING ODB-0050] SanityCheck: dbNet 's1/nodrv' has no driver.
+[WARNING ODB-0051] SanityCheck: dbNet 's1/nodrv' is dangling. It has less than 2 connections (# of ITerms = 1, # of BTerms = 0).
+--- after a flat-only connection: error
+[WARNING ODB-0484] SanityCheck: dbNet 'w' has ITerms not present in its related dbModNets.
+[WARNING ODB-0485]   - ITerm: s1/b2/A
+--------------------------------------------------
+dbNet: w (id=3)
+  Parent Block: top (id=1)
+  SigType: SIGNAL
+  WireType: ROUTED
+  ITerms (3):
+    - s1/b2/A (SIGNAL, INPUT, id=5)
+    - u0/Z (SIGNAL, OUTPUT, id=10)
+    - s1/b1/A (SIGNAL, INPUT, id=1)
+  BTerms (0):
+--------------------------------------------------
+--------------------------------------------------
+dbModNet: w (id=1)
+  Parent Module: top (id=1)
+  Related dbNet: w (id=3)
+  ModITerms (1):
+    - s1/a (SIGNAL, INPUT, id=1)
+  ModBTerms (0):
+  ITerms (1):
+    - u0/Z (SIGNAL, OUTPUT, id=10)
+  BTerms (0):
+--------------------------------------------------
+--------------------------------------------------
+dbModNet: s1/a (id=3)
+  Parent Module: sub (id=2)
+  Related dbNet: w (id=3)
+  ModITerms (0):
+  ModBTerms (1):
+    - s1/a (SIGNAL, INPUT, id=1)
+  ITerms (1):
+    - s1/b1/A (SIGNAL, INPUT, id=1)
+  BTerms (0):
+--------------------------------------------------
+[ERROR ORD-2066] SanityCheck: the hierarchy consistency rules are violated (2 warnings).
+status 1
+ORD-2066

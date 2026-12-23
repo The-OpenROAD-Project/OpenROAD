@@ -2298,13 +2298,18 @@ void dbNet::setAutoTaper(bool enable)
   net->flags_.disable_auto_taper = enable ? 0 : 1;
 }
 
-void dbNet::checkSanity() const
+void dbNet::checkSanityDrivers() const
 {
-  // Check net itself
   std::vector<std::string> drvr_info_list;
   dbUtil::findBTermDrivers(this, drvr_info_list);
   dbUtil::findITermDrivers(this, drvr_info_list);
   dbUtil::checkNetSanity(this, drvr_info_list);
+}
+
+void dbNet::checkSanity() const
+{
+  // Check net itself
+  checkSanityDrivers();
 
   // Check the consistency with the related dbModNet
   checkSanityModNetConsistency();

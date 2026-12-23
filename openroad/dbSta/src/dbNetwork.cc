@@ -5431,26 +5431,45 @@ void dbNetwork::accumulateFlatLoadPinsOnNet(
 // Use this API to check if flat & hier connectivities are ok
 int dbNetwork::checkAxioms(odb::dbObject* obj) const
 {
-  int pre_warn_cnt = logger_->getWarningCount();
-
-  // Check with an object if provided
+  //
+  // 1. Consistency rules.  A warning from any of these is a defect.
+  //
+  const int pre_rule_cnt = logger_->getWarningCount();
   if (obj != nullptr) {
+    // Check with an object if provided
     checkSanityNetConnectivity(obj);
   } else {
     // Otherwise, check the whole design
     checkSanityModBTerms();
     checkSanityModITerms();
     checkSanityModInstTerms();
-    checkSanityUnusedModules();
     checkSanityTermConnectivity();
     checkSanityNetConnectivity();
     checkSanityInstNames();
     checkSanityNetNames();
     checkSanityModuleInsts();
   }
+  const int violation_count = logger_->getWarningCount() - pre_rule_cnt;
+  if (violation_count > 0) {
+    logger_->error(ORD,
+                   2066,
+                   "SanityCheck: the hierarchy consistency rules are violated "
+                   "({} warnings).",
+                   violation_count);
+  }
 
-  int post_warn_cnt = logger_->getWarningCount();
-  return post_warn_cnt - pre_warn_cnt;
+  //
+  // 2. Lint.  These report constructs that a legal netlist can have.
+  //
+  const int pre_lint_cnt = logger_->getWarningCount();
+  if (obj != nullptr) {
+    checkSanityNetLint(obj);
+  } else {
+    checkSanityUnusedModules();
+    checkSanityNetLint();
+    checkSanityEmptyModules();
+  }
+  return logger_->getWarningCount() - pre_lint_cnt;
 }
 
 // Given a net that may be hierarchical, find the corresponding flat net.
@@ -5584,9 +5603,8 @@ void sta::dbNetwork::checkSanityModITerms() const
   }
 }
 
-void dbNetwork::checkSanityModuleInsts() const
+void dbNetwork::checkSanityEmptyModules() const
 {
-  int inst_count = 0;
   for (odb::dbModule* module : block_->getModules()) {
     if (module->getModInsts().empty() && module->getInsts().empty()) {
       logger_->warn(ORD,
@@ -5594,6 +5612,13 @@ void dbNetwork::checkSanityModuleInsts() const
                     "SanityCheck: Module '{}' has no instances.",
                     module->getHierarchicalName());
     }
+  }
+}
+
+void dbNetwork::checkSanityModuleInsts() const
+{
+  int inst_count = 0;
+  for (odb::dbModule* module : block_->getModules()) {
     inst_count += module->getInsts().size();
   }
 
@@ -5760,73 +5785,80 @@ void dbNetwork::checkSanityTermConnectivity() const
   }
 }
 
-void dbNetwork::checkSanityNetConnectivity(odb::dbObject* obj) const
+// Collects the flat and hierarchical nets connected to obj.
+static void collectNetsOf(odb::dbObject* obj,
+                          odb::PtrSet<odb::dbNet>& nets_to_check,
+                          odb::PtrSet<odb::dbModNet>& mod_nets_to_check)
 {
-  //
-  // Check for a specific object if provided
-  //
-  if (obj != nullptr) {
-    // Collect relevant nets from the provided object
-    odb::PtrSet<odb::dbNet> nets_to_check;
-    odb::PtrSet<odb::dbModNet> mod_nets_to_check;
-
-    auto const obj_type = obj->getObjectType();
-    if (obj_type == odb::dbNetObj) {
-      nets_to_check.insert(static_cast<odb::dbNet*>(obj));
-    } else if (obj_type == odb::dbModNetObj) {
-      mod_nets_to_check.insert(static_cast<odb::dbModNet*>(obj));
-    } else if (obj_type == odb::dbInstObj) {
-      auto inst = static_cast<odb::dbInst*>(obj);
-      for (auto iterm : inst->getITerms()) {
-        if (iterm->getNet() != nullptr) {
-          nets_to_check.insert(iterm->getNet());
-        }
-        if (iterm->getModNet() != nullptr) {
-          mod_nets_to_check.insert(iterm->getModNet());
-        }
-      }
-    } else if (obj_type == odb::dbModInstObj) {
-      auto mod_inst = static_cast<odb::dbModInst*>(obj);
-      for (auto mod_iterm : mod_inst->getModITerms()) {
-        if (mod_iterm->getModNet() != nullptr) {
-          mod_nets_to_check.insert(mod_iterm->getModNet());
-        }
-      }
-    } else if (obj_type == odb::dbITermObj) {
-      auto iterm = static_cast<odb::dbITerm*>(obj);
+  auto const obj_type = obj->getObjectType();
+  if (obj_type == odb::dbNetObj) {
+    nets_to_check.insert(static_cast<odb::dbNet*>(obj));
+  } else if (obj_type == odb::dbModNetObj) {
+    mod_nets_to_check.insert(static_cast<odb::dbModNet*>(obj));
+  } else if (obj_type == odb::dbInstObj) {
+    auto inst = static_cast<odb::dbInst*>(obj);
+    for (auto iterm : inst->getITerms()) {
       if (iterm->getNet() != nullptr) {
         nets_to_check.insert(iterm->getNet());
       }
       if (iterm->getModNet() != nullptr) {
         mod_nets_to_check.insert(iterm->getModNet());
       }
-    } else if (obj_type == odb::dbBTermObj) {
-      auto bterm = static_cast<odb::dbBTerm*>(obj);
-      if (bterm->getNet() != nullptr) {
-        nets_to_check.insert(bterm->getNet());
-      }
-      if (bterm->getModNet() != nullptr) {
-        mod_nets_to_check.insert(bterm->getModNet());
-      }
-    } else if (obj_type == odb::dbModITermObj) {
-      auto mod_iterm = static_cast<odb::dbModITerm*>(obj);
+    }
+  } else if (obj_type == odb::dbModInstObj) {
+    auto mod_inst = static_cast<odb::dbModInst*>(obj);
+    for (auto mod_iterm : mod_inst->getModITerms()) {
       if (mod_iterm->getModNet() != nullptr) {
         mod_nets_to_check.insert(mod_iterm->getModNet());
       }
-    } else if (obj_type == odb::dbModBTermObj) {
-      auto mod_bterm = static_cast<odb::dbModBTerm*>(obj);
-      if (mod_bterm->getModNet() != nullptr) {
-        mod_nets_to_check.insert(mod_bterm->getModNet());
-      }
     }
+  } else if (obj_type == odb::dbITermObj) {
+    auto iterm = static_cast<odb::dbITerm*>(obj);
+    if (iterm->getNet() != nullptr) {
+      nets_to_check.insert(iterm->getNet());
+    }
+    if (iterm->getModNet() != nullptr) {
+      mod_nets_to_check.insert(iterm->getModNet());
+    }
+  } else if (obj_type == odb::dbBTermObj) {
+    auto bterm = static_cast<odb::dbBTerm*>(obj);
+    if (bterm->getNet() != nullptr) {
+      nets_to_check.insert(bterm->getNet());
+    }
+    if (bterm->getModNet() != nullptr) {
+      mod_nets_to_check.insert(bterm->getModNet());
+    }
+  } else if (obj_type == odb::dbModITermObj) {
+    auto mod_iterm = static_cast<odb::dbModITerm*>(obj);
+    if (mod_iterm->getModNet() != nullptr) {
+      mod_nets_to_check.insert(mod_iterm->getModNet());
+    }
+  } else if (obj_type == odb::dbModBTermObj) {
+    auto mod_bterm = static_cast<odb::dbModBTerm*>(obj);
+    if (mod_bterm->getModNet() != nullptr) {
+      mod_nets_to_check.insert(mod_bterm->getModNet());
+    }
+  }
+}
 
-    // Now run checks on the collected nets.
+// Checks that the flat and hierarchical views of each net agree.
+void dbNetwork::checkSanityNetConnectivity(odb::dbObject* obj) const
+{
+  //
+  // Check for a specific object if provided
+  //
+  if (obj != nullptr) {
+    odb::PtrSet<odb::dbNet> nets_to_check;
+    odb::PtrSet<odb::dbModNet> mod_nets_to_check;
+    collectNetsOf(obj, nets_to_check, mod_nets_to_check);
+
     for (odb::dbModNet* mod_net : mod_nets_to_check) {
       checkRelatedDbNet(mod_net);
     }
 
     for (odb::dbNet* net_db : nets_to_check) {
-      net_db->checkSanity();
+      net_db->checkSanityModNetConsistency();
+      net_db->checkSanityNameCollision();
     }
     return;
   }
@@ -5838,13 +5870,35 @@ void dbNetwork::checkSanityNetConnectivity(odb::dbObject* obj) const
   // Check for hier net and flat net connectivity
   dbSet<odb::dbModNet> mod_nets = block()->getModNets();
   for (odb::dbModNet* mod_net : mod_nets) {
-    mod_net->checkSanity();
+    mod_net->checkSanityNameCollision();
     checkRelatedDbNet(mod_net);
   }
 
   // Check for incomplete flat net connections
   for (odb::dbNet* net_db : block()->getNets()) {
-    net_db->checkSanity();
+    net_db->checkSanityModNetConsistency();
+    net_db->checkSanityNameCollision();
+  }
+}
+
+// Reports nets with no driver, several drivers or one connection.
+void dbNetwork::checkSanityNetLint(odb::dbObject* obj) const
+{
+  if (obj != nullptr) {
+    odb::PtrSet<odb::dbNet> nets_to_check;
+    odb::PtrSet<odb::dbModNet> mod_nets_to_check;
+    collectNetsOf(obj, nets_to_check, mod_nets_to_check);
+    for (odb::dbNet* net_db : nets_to_check) {
+      net_db->checkSanityDrivers();
+    }
+    return;
+  }
+
+  for (odb::dbModNet* mod_net : block()->getModNets()) {
+    mod_net->checkSanityDrivers();
+  }
+  for (odb::dbNet* net_db : block()->getNets()) {
+    net_db->checkSanityDrivers();
   }
 }
 
