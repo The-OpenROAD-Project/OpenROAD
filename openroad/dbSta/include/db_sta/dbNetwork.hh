@@ -67,6 +67,9 @@ class dbNetwork : public ConcreteNetwork
   // several drivers or one connection; a module that is empty or never
   // instantiated) are reported as warnings.  Returns the number of those.
   int checkAxioms(odb::dbObject* obj = nullptr) const;
+  // The consistency rule checks of checkAxioms alone.  Reports each violation
+  // as a warning and returns the number of warnings.  Raises no error.
+  int checkConsistencyRules(odb::dbObject* obj = nullptr) const;
   odb::dbNet* checkRelatedDbNet(const odb::dbModNet*) const;
   void checkSanityModBTerms() const;
   void checkSanityModITerms() const;

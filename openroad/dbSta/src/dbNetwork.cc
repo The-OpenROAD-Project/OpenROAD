@@ -5432,11 +5432,8 @@ void dbNetwork::accumulateFlatLoadPinsOnNet(
 }
 
 // Use this API to check if flat & hier connectivities are ok
-int dbNetwork::checkAxioms(odb::dbObject* obj) const
+int dbNetwork::checkConsistencyRules(odb::dbObject* obj) const
 {
-  //
-  // 1. Consistency rules.  A warning from any of these is a defect.
-  //
   const int pre_rule_cnt = logger_->getWarningCount();
   if (obj != nullptr) {
     // Check with an object if provided
@@ -5452,7 +5449,15 @@ int dbNetwork::checkAxioms(odb::dbObject* obj) const
     checkSanityNetNames();
     checkSanityModuleInsts();
   }
-  const int violation_count = logger_->getWarningCount() - pre_rule_cnt;
+  return logger_->getWarningCount() - pre_rule_cnt;
+}
+
+int dbNetwork::checkAxioms(odb::dbObject* obj) const
+{
+  //
+  // 1. Consistency rules.  A warning from any of these is a defect.
+  //
+  const int violation_count = checkConsistencyRules(obj);
   if (violation_count > 0) {
     logger_->error(ORD,
                    2066,
