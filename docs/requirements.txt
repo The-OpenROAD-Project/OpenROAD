@@ -28,9 +28,9 @@ beautifulsoup4==4.15.0 \
     --hash=sha256:288e3ca7d54b06f2ac191970bc275c1939cb46d450b255bf6718b04aa37ab4f7 \
     --hash=sha256:d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9
     # via pydata-sphinx-theme
-certifi==2026.10.23 \
-    --hash=sha256:a9895e6e2758b371e0545e321a3a8fd1fcfd9829ada8824a936dfb16aaaf36cd \
-    --hash=sha256:e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1
+certifi==2026.11.20 \
+    --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f \
+    --hash=sha256:af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e
     # via
     #   -r requirements.in
     #   requests
@@ -226,6 +226,7 @@ docutils==0.23.1 \
     #   myst-parser
     #   pydata-sphinx-theme
     #   sphinx
+    #   sphinx-llm
     #   sphinx-markdown-builder
     #   sphinx-tabs
 h11==0.16.0 \
@@ -256,6 +257,7 @@ markdown-it-py==4.3.0 \
     # via
     #   mdit-py-plugins
     #   myst-parser
+    #   sphinx-llm
 markupsafe==3.0.4 \
     --hash=sha256:007e1ffd9bf65bb6ee96df7b258fc632a4868dd5566037986c64781f35a36e98 \
     --hash=sha256:02fa4acbc6a3fc5c693c34d4dd8c1130b7fe99cc915181b0ddd6f72aeb296002 \
@@ -565,9 +567,9 @@ sphinx-external-toc==1.1.0 \
     --hash=sha256:26c390b8d85aa641366fed2d3674910ec6820f48b91027affef485a2655ad7d0 \
     --hash=sha256:f81833865006f6b4a9b2550a2474a6e3d7e7f2cb23ba23309260577ea65552f6
     # via -r requirements.in
-sphinx-llm==1.0.0 \
-    --hash=sha256:1cc8284343a0100caa3110010da5933cdad8da37d2b9dda0e2a7d503b8da6b1c \
-    --hash=sha256:8d45dbe5f9caffb4d78589c35d15fc8399dd41fc5b445ee4292ff83969754e75
+sphinx-llm==1.2.0 \
+    --hash=sha256:612c002bd50ec1468d54a7f8d2df14d65f4f13f6f2343fb84abb3a3b0b6b4e3c \
+    --hash=sha256:7e85f5fdd6d5754a66e9aea249f437f4e8ad991afe78f024145772a3f45d109e
     # via -r requirements.in
 sphinx-markdown-builder==0.6.11 \
     --hash=sha256:acfb94d6ee66c7a47da0ca0420578fa16f115812af25b8fd21755d5909aacf51 \
