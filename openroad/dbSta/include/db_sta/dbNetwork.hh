@@ -76,6 +76,7 @@ class dbNetwork : public ConcreteNetwork
   void checkSanityUnusedModules() const;
   void checkSanityTermConnectivity() const;
   void checkSanityNetConnectivity(odb::dbObject* obj = nullptr) const;
+  void checkSanityNameCollision(const odb::dbNet* net) const;
   void checkSanityNetLint(odb::dbObject* obj = nullptr) const;
   void checkSanityInstNames() const;
   void checkSanityNetNames() const;

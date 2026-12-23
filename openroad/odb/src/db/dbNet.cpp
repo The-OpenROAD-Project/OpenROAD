@@ -2623,11 +2623,11 @@ void dbNet::checkSanityModNetConsistency() const
   }
 }
 
-void dbNet::checkSanityNameCollision() const
+bool dbNet::hasNameCollision() const
 {
   dbBlock* block = getBlock();
   if (!block->getDb()->hasHierarchy()) {
-    return;
+    return false;
   }
 
   dbModule* module = findMainParentModule();
@@ -2637,7 +2637,7 @@ void dbNet::checkSanityNameCollision() const
   bool collides = module->getModNet(base_name) != nullptr
                   || module->findModBTerm(base_name) != nullptr;
   if (!collides) {
-    return;
+    return false;
   }
 
   // Check if this flat net is associated with the colliding ModNet
@@ -2648,7 +2648,7 @@ void dbNet::checkSanityNameCollision() const
   for (dbModNet* mn : related_modnets) {
     if (mn->getParent() == module
         && std::string_view{mn->getConstName()} == base_name) {
-      return;
+      return false;
     }
   }
 
@@ -2666,10 +2666,10 @@ void dbNet::checkSanityNameCollision() const
   if (matching_modnet) {
     dbNet* other = matching_modnet->findRelatedNet();
     if (other == this) {
-      return;
+      return false;
     }
     if (other == nullptr && has_connections(matching_modnet)) {
-      return;
+      return false;
     }
   } else {
     // Only ModBTerm matches -- check its ModNet
@@ -2679,23 +2679,32 @@ void dbNet::checkSanityNameCollision() const
       if (bt_modnet != nullptr) {
         dbNet* other = bt_modnet->findRelatedNet();
         if (other == this) {
-          return;
+          return false;
         }
         if (other == nullptr && has_connections(bt_modnet)) {
-          return;
+          return false;
         }
       }
     }
   }
 
+  return true;
+}
+
+void dbNet::checkSanityNameCollision() const
+{
+  if (!hasNameCollision()) {
+    return;
+  }
+  dbBlock* block = getBlock();
   utl::Logger* logger = getImpl()->getLogger();
   logger->error(utl::ODB,
                 493,
                 "SanityCheck: Flat net '{}' (base '{}') has a name collision "
                 "with ModNet/ModBTerm in module '{}'.",
                 getConstName(),
-                base_name,
-                module->getName());
+                block->getBaseName(getConstName()),
+                findMainParentModule()->getName());
 }
 
 void dbNet::dumpConnectivity(int level) const

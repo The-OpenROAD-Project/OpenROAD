@@ -36,3 +36,10 @@ puts "--- after a flat-only connection: error"
 set status [catch { check_axioms } msg]
 puts "status $status"
 puts $msg
+
+# Both violations at once.  Each is reported, and one error follows.
+set orphan [odb::dbModNet_create $sub "nodrv"]
+puts "--- with both violations: both are reported"
+set status [catch { check_axioms } msg]
+puts "status $status"
+puts $msg

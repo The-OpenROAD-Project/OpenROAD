@@ -5227,6 +5227,8 @@ class PinModDbNetConnection : public PinVisitor
   dbNet* dbnet_;
   utl::Logger* logger_ = nullptr;
   bool db_net_search_ = false;
+  // The inconsistency of the searched net is reported once.
+  bool reported_ = false;
   const Net* search_net_;
   const dbNetwork* db_network_;
 };
@@ -5281,7 +5283,8 @@ void PinModDbNetConnection::operator()(const Pin* pin)
           = (const_cast<dbNetwork*>(db_network_))
                 ->getOwningInstanceParent(const_cast<Pin*>(pin));
       (void) owning_instance;
-      if (dbnet_ != nullptr && dbnet_ != candidate_flat_net) {
+      if (dbnet_ != nullptr && dbnet_ != candidate_flat_net && !reported_) {
+        reported_ = true;
         // Dump net connectivity
         logger_->warn(ORD,
                       2031,
@@ -5298,7 +5301,7 @@ void PinModDbNetConnection::operator()(const Pin* pin)
                         candidate_flat_net->getName());
         candidate_flat_net->dump(true);
 
-        logger_->error(
+        logger_->warn(
             ORD,
             2030,
             "Flat net logical inconsistency, badly formed hierarchical "
@@ -5568,7 +5571,7 @@ void dbNetwork::checkSanityModBTerms() const
     for (odb::dbModBTerm* bterm : module->getModBTerms()) {
       const std::string bterm_name = bterm->getName();
       if (bterm_names.find(bterm_name) != bterm_names.end()) {
-        logger_->error(
+        logger_->warn(
             ORD,
             2036,
             "SanityCheck: Duplicate dbModBTerm name '{}' in module '{}'.",
@@ -5591,12 +5594,12 @@ void sta::dbNetwork::checkSanityModITerms() const
     for (odb::dbModITerm* iterm : mod_inst->getModITerms()) {
       const std::string iterm_name = iterm->getName();
       if (iterm_names.find(iterm_name) != iterm_names.end()) {
-        logger_->error(ORD,
-                       2037,
-                       "SanityCheck: Duplicate dbModITerm name '{}' in module "
-                       "instance '{}'.",
-                       iterm_name,
-                       mod_inst->getName());
+        logger_->warn(ORD,
+                      2037,
+                      "SanityCheck: Duplicate dbModITerm name '{}' in module "
+                      "instance '{}'.",
+                      iterm_name,
+                      mod_inst->getName());
       }
       iterm_names.insert(iterm_name);
     }
@@ -5624,13 +5627,13 @@ void dbNetwork::checkSanityModuleInsts() const
 
   // Check for # of instances in the block and in all modules.
   if (inst_count != block_->getInsts().size()) {
-    logger_->error(ORD,
-                   2048,
-                   "SanityCheck: Total instance count in block '{}' is {} but "
-                   "sum of instance counts in all module is {}.",
-                   block_->getName(),
-                   block_->getInsts().size(),
-                   inst_count);
+    logger_->warn(ORD,
+                  2048,
+                  "SanityCheck: Total instance count in block '{}' is {} but "
+                  "sum of instance counts in all module is {}.",
+                  block_->getName(),
+                  block_->getInsts().size(),
+                  inst_count);
   }
 }
 
@@ -5758,7 +5761,7 @@ void dbNetwork::checkSanityTermConnectivity() const
 {
   for (odb::dbBTerm* bterm : block_->getBTerms()) {
     if (bterm->getIoType() != dbIoType::INPUT && bterm->getNet() == nullptr) {
-      logger_->error(
+      logger_->warn(
           ORD,
           2040,
           "SanityCheck: non-input BTerm '{}' is not connected to any net.",
@@ -5774,12 +5777,12 @@ void dbNetwork::checkSanityTermConnectivity() const
 
       if (iterm->getIoType() != dbIoType::OUTPUT
           && iterm->getNet() == nullptr) {
-        logger_->error(ORD,
-                       2041,
-                       "SanityCheck: non-output ITerm '{}/{}' is not connected "
-                       "to any net.",
-                       inst->getName(),
-                       iterm->getMTerm()->getName());
+        logger_->warn(ORD,
+                      2041,
+                      "SanityCheck: non-output ITerm '{}/{}' is not connected "
+                      "to any net.",
+                      inst->getName(),
+                      iterm->getMTerm()->getName());
       }
     }
   }
@@ -5841,6 +5844,20 @@ static void collectNetsOf(odb::dbObject* obj,
   }
 }
 
+// Warns if the base name of a flat net is the name of a hierarchical net or
+// port of the same module that is not the same signal.
+void dbNetwork::checkSanityNameCollision(const odb::dbNet* net) const
+{
+  if (net->hasNameCollision()) {
+    logger_->warn(ORD,
+                  2067,
+                  "SanityCheck: Flat net '{}' has a name collision with a "
+                  "ModNet or ModBTerm in module '{}'.",
+                  net->getConstName(),
+                  net->findMainParentModule()->getName());
+  }
+}
+
 // Checks that the flat and hierarchical views of each net agree.
 void dbNetwork::checkSanityNetConnectivity(odb::dbObject* obj) const
 {
@@ -5858,7 +5875,7 @@ void dbNetwork::checkSanityNetConnectivity(odb::dbObject* obj) const
 
     for (odb::dbNet* net_db : nets_to_check) {
       net_db->checkSanityModNetConsistency();
-      net_db->checkSanityNameCollision();
+      checkSanityNameCollision(net_db);
     }
     return;
   }
@@ -5879,7 +5896,15 @@ void dbNetwork::checkSanityNetConnectivity(odb::dbObject* obj) const
   const bool flat_side_finds_collisions = db_->hasHierarchy();
   for (odb::dbModNet* mod_net : mod_nets) {
     if (!flat_side_finds_collisions) {
-      mod_net->checkSanityNameCollision();
+      if (odb::dbNet* flat_net = mod_net->findNameCollision()) {
+        logger_->warn(ORD,
+                      2069,
+                      "SanityCheck: ModNet '{}' in module '{}' has a name "
+                      "collision with flat net '{}'.",
+                      mod_net->getHierarchicalName(),
+                      mod_net->getParent()->getName(),
+                      flat_net->getConstName());
+      }
     }
     checkRelatedDbNet(mod_net);
   }
@@ -5887,7 +5912,7 @@ void dbNetwork::checkSanityNetConnectivity(odb::dbObject* obj) const
   // Check for incomplete flat net connections
   for (odb::dbNet* net_db : block()->getNets()) {
     net_db->checkSanityModNetConsistency();
-    net_db->checkSanityNameCollision();
+    checkSanityNameCollision(net_db);
   }
 }
 
@@ -5923,11 +5948,11 @@ void dbNetwork::checkSanityInstNames() const
   for (odb::dbInst* inst : block_->getInsts()) {
     const std::string inst_name = inst->getName();
     if (inst_names.find(inst_name) != inst_names.end()) {
-      logger_->error(ORD,
-                     2044,
-                     "SanityCheck: Duplicate instance name '{}' in block '{}'.",
-                     inst_name,
-                     block_->getName());
+      logger_->warn(ORD,
+                    2044,
+                    "SanityCheck: Duplicate instance name '{}' in block '{}'.",
+                    inst_name,
+                    block_->getName());
     }
     inst_names.insert(inst_name);
   }
@@ -5936,12 +5961,12 @@ void dbNetwork::checkSanityInstNames() const
   for (odb::dbModInst* mod_inst : block_->getModInsts()) {
     const std::string mod_inst_name = mod_inst->getHierarchicalName();
     if (inst_names.find(mod_inst_name) != inst_names.end()) {
-      logger_->error(ORD,
-                     2045,
-                     "SanityCheck: Duplicate module instance name '{}' in "
-                     "block '{}'.",
-                     mod_inst_name,
-                     block_->getName());
+      logger_->warn(ORD,
+                    2045,
+                    "SanityCheck: Duplicate module instance name '{}' in "
+                    "block '{}'.",
+                    mod_inst_name,
+                    block_->getName());
     }
     inst_names.insert(mod_inst_name);
   }
@@ -5958,11 +5983,11 @@ void dbNetwork::checkSanityNetNames() const
   for (odb::dbNet* net : block_->getNets()) {
     const std::string net_name = net->getName();
     if (net_names.find(net_name) != net_names.end()) {
-      logger_->error(ORD,
-                     2046,
-                     "SanityCheck: Duplicate net name '{}' in block '{}'.",
-                     net_name,
-                     block_->getName());
+      logger_->warn(ORD,
+                    2046,
+                    "SanityCheck: Duplicate net name '{}' in block '{}'.",
+                    net_name,
+                    block_->getName());
     }
     net_names.insert(net_name);
   }
@@ -6056,7 +6081,7 @@ void dbNetwork::checkSanityModNetNamesInModule(odb::dbModule* module) const
                     get_full_name(mod_net),
                     mod_net->getId(),
                     get_terminals_str(mod_net));
-      logger_->error(
+      logger_->warn(
           ORD,
           2047,
           "SanityCheck: Duplicate module net name '{}' in module '{}'.",

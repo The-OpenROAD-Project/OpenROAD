@@ -2634,8 +2634,14 @@ class dbNet : public dbObject
   ///
   /// Check if this flat net's base name collides with a ModNet or ModBTerm
   /// in its parent module scope without being associated with it.
+  /// Raises an error if it does.
   ///
   void checkSanityNameCollision() const;
+
+  ///
+  /// The test of checkSanityNameCollision(), without the error.
+  ///
+  bool hasNameCollision() const;
 
   ///
   /// Dump dbNet connectivity for debugging
@@ -8961,8 +8967,15 @@ class dbModNet : public dbObject
   ///
   /// Check if any flat net in this module scope has a base name matching
   /// this ModNet's name without being associated with it.
+  /// Raises an error if one does.
   ///
   void checkSanityNameCollision() const;
+
+  ///
+  /// The test of checkSanityNameCollision(), without the error.  Returns the
+  /// first flat net found that collides, or nullptr.
+  ///
+  dbNet* findNameCollision() const;
 
   ///
   /// Merge the terminals of the in_modnet with this modnet

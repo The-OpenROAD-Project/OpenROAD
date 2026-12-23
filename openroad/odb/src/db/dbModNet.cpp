@@ -602,7 +602,7 @@ void dbModNet::checkSanity() const
   checkSanityNameCollision();
 }
 
-void dbModNet::checkSanityNameCollision() const
+dbNet* dbModNet::findNameCollision() const
 {
   dbModule* module = getParent();
   dbBlock* block = module->getOwner();
@@ -650,17 +650,27 @@ void dbModNet::checkSanityNameCollision() const
                 || !getModITerms().empty() || !getModBTerms().empty())) {
           continue;
         }
-        utl::Logger* logger = getImpl()->getLogger();
-        logger->error(utl::ODB,
-                      494,
-                      "SanityCheck: ModNet '{}' in module '{}' has a name "
-                      "collision with flat net '{}'.",
-                      getHierarchicalName(),
-                      module->getName(),
-                      net->getConstName());
+        return net;
       }
     }
   }
+  return nullptr;
+}
+
+void dbModNet::checkSanityNameCollision() const
+{
+  dbNet* net = findNameCollision();
+  if (net == nullptr) {
+    return;
+  }
+  utl::Logger* logger = getImpl()->getLogger();
+  logger->error(utl::ODB,
+                494,
+                "SanityCheck: ModNet '{}' in module '{}' has a name "
+                "collision with flat net '{}'.",
+                getHierarchicalName(),
+                getParent()->getName(),
+                net->getConstName());
 }
 
 void dbModNet::mergeModNet(dbModNet* in_modnet)
