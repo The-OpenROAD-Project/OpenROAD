@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include <cmath>
+#include <cstdint>
 #include <string>
 
 #include "boost/json/array.hpp"
@@ -256,7 +256,7 @@ TEST(FieldSolverHandlerTest, SyncsUpdatedTclItfStack)
   fsv::FieldSolver field_solver(db, &logger);
   FieldSolverHandler handler(&field_solver, db);
 
-  auto getItf = [&]() {
+  auto getItf = [&] {
     WebSocketRequest req;
     req.id = 30;
     req.type = WebSocketRequest::kFsvGetItf;

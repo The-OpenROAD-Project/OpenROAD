@@ -8,18 +8,30 @@
 // f_out has no output delay, so f0 has no required time.  The Nangate45 LEFs
 // have no VT implant layers, so the fixture gives LVT and RVT masters them.
 
+#include <algorithm>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "PowerModel.hh"
 #include "SequentialTimingEstimator.hh"
 #include "TestResizerMtFixture.hh"
+#include "gtest/gtest.h"
+#include "odb/db.h"
 #include "rsz/Resizer.hh"
+#include "sta/Clock.hh"
+#include "sta/Delay.hh"
+#include "sta/Liberty.hh"
+#include "sta/MinMax.hh"
+#include "sta/NetworkClass.hh"
 #include "sta/PowerClass.hh"
+#include "sta/SdcClass.hh"
+#include "sta/Transition.hh"
 
 namespace rsz {
+namespace {
 
 class TestRepairPower : public TestResizerMt
 {
@@ -72,7 +84,7 @@ class TestRepairPower : public TestResizerMt
 
   sta::Pin* pin(const std::string& path) const
   {
-    sta::Pin* found = db_network_->findPin(path.c_str());
+    sta::Pin* found = db_network_->findPin(path);
     EXPECT_NE(found, nullptr) << path;
     return found;
   }
@@ -132,9 +144,9 @@ class TestRepairPower : public TestResizerMt
 
   void swap(const std::string& inst, const std::string& cell)
   {
-    sta::Instance* sta_inst = db_network_->findInstance(inst.c_str());
+    sta::Instance* sta_inst = db_network_->findInstance(inst);
     ASSERT_NE(sta_inst, nullptr) << inst;
-    sta::LibertyCell* lib_cell = db_network_->findLibertyCell(cell.c_str());
+    sta::LibertyCell* lib_cell = db_network_->findLibertyCell(cell);
     ASSERT_NE(lib_cell, nullptr) << cell;
     sta_->replaceCell(sta_inst, lib_cell);
   }
@@ -161,7 +173,7 @@ class TestRepairPower : public TestResizerMt
   {
     VtBudget budget{.cells = {}, .max_percent = percent};
     for (const std::string& cell : cells) {
-      budget.cells.push_back(db_network_->findLibertyCell(cell.c_str()));
+      budget.cells.push_back(db_network_->findLibertyCell(cell));
     }
     return budget;
   }
@@ -199,10 +211,12 @@ class TestRepairPower : public TestResizerMt
   Contract contract()
   {
     sta_->updateTiming(false);
-    return {.setup_ws = sta::delayAsFloat(sta_->worstSlack(sta::MinMax::max())),
-            .setup_tns
-            = sta::delayAsFloat(sta_->totalNegativeSlack(sta::MinMax::max())),
-            .hold_ws = sta::delayAsFloat(sta_->worstSlack(sta::MinMax::min()))};
+    return {
+        .setup_ws = sta::delayAsFloat(sta_->worstSlack(sta::MinMax::max())),
+        .setup_tns
+        = sta::delayAsFloat(sta_->totalNegativeSlack(sta::MinMax::max())),
+        .hold_ws = sta::delayAsFloat(sta_->worstSlack(sta::MinMax::min())),
+    };
   }
 
   // The strict contract against `start`: setup and hold WS no worse below
@@ -244,6 +258,8 @@ class TestRepairPower : public TestResizerMt
   }
 };
 
+}  // namespace
+
 // Every LVT cell has slack to spare, the one without a required time
 // included: all of them go to the typical VT and the total power drops.
 TEST_F(TestRepairPower, SwapsEveryCellWithRoom)
@@ -276,7 +292,7 @@ TEST_F(TestRepairPower, PowerModelGainIsTheInstancePowerDrop)
   sta::Instance* r0 = db_network_->findInstance("r0");
   model.prepare(r0);
   const float gain = model.gain(r0, db_network_->findLibertyCell("BUF_X1"));
-  const auto own_power = [&]() {
+  const auto own_power = [&] {
     totalPower();
     const sta::PowerResult power = sta_->power(r0, sta_->cmdScene());
     return power.internal() + power.leakage();
@@ -286,6 +302,101 @@ TEST_F(TestRepairPower, PowerModelGainIsTheInstancePowerDrop)
   const float drop = before - own_power();
   ASSERT_GT(drop, 0.0f);
   EXPECT_NEAR(gain, drop, 0.01f * drop);
+}
+
+// The gain also counts what the fanin nets save on smaller input pins.  It
+// holds for uneven input edges and for inputs of uneven activity.
+TEST_F(TestRepairPower, PowerModelGainCountsSizesAndInputPins)
+{
+  const auto set_slew
+      = [&](const char* port, const float rise, const float fall) {
+          for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+            sta_->setInputSlew(db_network_->port(pin(port)),
+                               rf->asRiseFallBoth(),
+                               sta::MinMaxAll::all(),
+                               rf == sta::RiseFall::rise() ? rise : fall,
+                               sta_->cmdMode()->sdc());
+          }
+        };
+  set_slew("r_in", 20e-12f, 150e-12f);
+  set_slew("s1", 150e-12f, 10e-12f);
+  set_slew("f_in", 10e-12f, 200e-12f);
+  // An inverter in place of f0 flips the edges.
+  odb::dbInst::destroy(block_->findInst("f0"));
+  odb::dbInst* inverter
+      = odb::dbInst::create(block_, db_->findMaster("INV_X1_L"), "f0");
+  inverter->findITerm("A")->connect(block_->findNet("f_in"));
+  inverter->findITerm("ZN")->connect(block_->findNet("f_out"));
+
+  struct Case
+  {
+    const char* inst;
+    const char* from;
+    const char* to;
+    float tolerance;
+  };
+  // STA weighs the conditional power tables of AND2 by their duty, the model
+  // evenly.
+  for (const Case& test : {
+           Case{
+               .inst = "r0",
+               .from = "BUF_X1_L",
+               .to = "BUF_X4",
+               .tolerance = 0.01f,
+           },
+           Case{
+               .inst = "p1",
+               .from = "AND2_X1_L",
+               .to = "AND2_X4",
+               .tolerance = 0.1f,
+           },
+           Case{
+               .inst = "f0",
+               .from = "INV_X1_L",
+               .to = "INV_X4",
+               .tolerance = 0.01f,
+           },
+       }) {
+    SCOPED_TRACE(test.inst);
+    ASSERT_EQ(master(test.inst), test.from);
+    sta::Instance* inst = db_network_->findInstance(test.inst);
+    sta::LibertyCell* from = db_network_->findLibertyCell(test.from);
+    sta::LibertyCell* to = db_network_->findLibertyCell(test.to);
+    ASSERT_NE(to, nullptr);
+    totalPower();
+    PowerModel model(resizer_);
+    model.init();
+    model.prepare(inst);
+    EXPECT_FLOAT_EQ(model.gain(inst, from), 0.0f);
+
+    // Half V^2 per transition of every input pin.
+    const float voltage = from->libertyLibrary()->nominalVoltage();
+    float expected = 0.0f;
+    std::unique_ptr<sta::InstancePinIterator> pins(
+        db_network_->pinIterator(inst));
+    while (pins->hasNext()) {
+      const sta::Pin* inst_pin = pins->next();
+      if (db_network_->isLoad(inst_pin)) {
+        const std::string& port = db_network_->libertyPort(inst_pin)->name();
+        expected += 0.5f * voltage * voltage
+                    * sta_->activity(inst_pin, sta_->cmdScene()).density()
+                    * (from->findLibertyPort(port)->capacitance()
+                       - to->findLibertyPort(port)->capacitance());
+      }
+    }
+    ASSERT_LT(expected, 0.0f);
+    const auto own_power = [&] {
+      totalPower();
+      const sta::PowerResult power = sta_->power(inst, sta_->cmdScene());
+      return power.internal() + power.leakage();
+    };
+    const float gain = model.gain(inst, to);
+    expected += own_power();
+    swap(test.inst, test.to);
+    expected -= own_power();
+    swap(test.inst, test.from);
+    EXPECT_NEAR(gain, expected, test.tolerance * std::abs(expected));
+  }
 }
 
 // A swap may spend at most half of its room: p0's swap costs more than half
@@ -381,7 +492,7 @@ TEST_F(TestRepairPower, KeepsSlewLimitsAndHoldMargin)
                      limit,
                      sta_->cmdMode()->sdc());
 
-  const auto slew_slacks = [&]() {
+  const auto slew_slacks = [&] {
     sta_->updateTiming(false);
     sta_->checkSlewsPreamble();
     std::map<std::string, float> slacks;
@@ -439,7 +550,7 @@ TEST_F(TestRepairPower, KeepsClockDataPathSlewLimit)
                      limit,
                      sta_->cmdMode()->sdc());
 
-  const auto slew_slacks = [&]() {
+  const auto slew_slacks = [&] {
     sta_->updateTiming(false);
     sta_->checkSlewsPreamble();
     std::map<std::string, float> slacks;
@@ -486,12 +597,16 @@ TEST_F(TestRepairPower, LeavesTheHighestVtAlone)
   EXPECT_EQ(masters(), start);
 }
 
+namespace {
+
 // Without a VT implant layer the library has a single VT: nothing to swap.
 class TestRepairPowerSingleVt : public TestRepairPower
 {
  protected:
   bool tagLvtMasters() const override { return false; }
 };
+
+}  // namespace
 
 TEST_F(TestRepairPowerSingleVt, LeavesEveryCell)
 {
@@ -671,7 +786,7 @@ TEST_F(TestRepairPower, DirectCppRepairPowerIgnoresPriorMaxArea)
 TEST_F(TestRepairPower, TieredTwoGroupVtBudgetEnforcesBothLimits)
 {
   timeTightChain(1e-12f);
-  const auto count_and2_lvt = [&]() {
+  const auto count_and2_lvt = [&] {
     int count = 0;
     for (const auto& [inst_name, cell_name] : masters()) {
       if (cell_name == "AND2_X1_L") {
@@ -690,6 +805,8 @@ TEST_F(TestRepairPower, TieredTwoGroupVtBudgetEnforcesBothLimits)
   EXPECT_LE(count_and2_lvt(), 2);
   EXPECT_LE(lvtCount(), 4);
 }
+
+namespace {
 
 // Sequential fixture exercising SequentialTimingEstimator floor threading on
 // LVT flip-flops under -vt_budget floor drops and positive -setup_margin.
@@ -735,7 +852,7 @@ class TestRepairPowerSeq : public TestResizerMt
 
   void setInputDelay(const std::string& port, const float delay)
   {
-    sta_->setInputDelay(db_network_->findPin(port.c_str()),
+    sta_->setInputDelay(db_network_->findPin(port),
                         sta::RiseFallBoth::riseFall(),
                         clock(),
                         sta::RiseFall::rise(),
@@ -750,7 +867,7 @@ class TestRepairPowerSeq : public TestResizerMt
 
   void setOutputDelay(const std::string& port, const float delay)
   {
-    sta_->setOutputDelay(db_network_->findPin(port.c_str()),
+    sta_->setOutputDelay(db_network_->findPin(port),
                          sta::RiseFallBoth::riseFall(),
                          clock(),
                          sta::RiseFall::rise(),
@@ -766,7 +883,7 @@ class TestRepairPowerSeq : public TestResizerMt
   float slack(const std::string& path)
   {
     sta_->updateTiming(false);
-    return sta::delayAsFloat(sta_->slack(db_network_->findPin(path.c_str()),
+    return sta::delayAsFloat(sta_->slack(db_network_->findPin(path),
                                          sta::RiseFallBoth::riseFall(),
                                          sta_->scenes(),
                                          sta::MinMax::max()));
@@ -777,6 +894,8 @@ class TestRepairPowerSeq : public TestResizerMt
     return block_->findInst(inst.c_str())->getMaster()->getName();
   }
 };
+
+}  // namespace
 
 // Under a -vt_budget floor drop, a flip-flop whose D-pin setup slack starts
 // negative must still be swappable once the active setup floor drops below it.

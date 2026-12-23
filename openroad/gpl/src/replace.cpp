@@ -5,10 +5,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "AbstractGraphics.h"
 #include "clockBase.h"
@@ -160,6 +163,7 @@ PlaceResult Replace::doIncrementalPlace(const int threads,
                                         const PlaceOptions& options)
 {
   checkHasCoreRows();
+  checkPlacerBaseHasNets();
   log_->info(GPL, 83, "Execute incremental mode global placement.");
   int placed_cnt = 0;
   int unplaced_cnt = 0;
@@ -287,6 +291,7 @@ void Replace::doInitialPlace(const int threads, const PlaceOptions& options)
 {
   checkHasCoreRows();
   checkPlaceIosSupported(options);
+  checkPlacerBaseHasNets();
   if (pbc_ == nullptr) {
     pbc_ = std::make_shared<PlacerBaseCommon>(db_, options, log_);
 
@@ -350,12 +355,40 @@ void Replace::initIoPinPlace()
   }
 }
 
-bool Replace::initNesterovPlace(const PlaceOptions& options,
-                                const int threads,
-                                bool check_density)
+void Replace::applyCustomNetWeights(
+    const std::vector<std::pair<odb::dbNet*, float>>& weights)
+{
+  // A net listed twice keeps its last weight.
+  std::unordered_map<odb::dbNet*, float> by_net;
+  for (const auto& [net, weight] : weights) {
+    by_net[net] = weight;
+  }
+  int weighted = 0;
+  for (GNet* gNet : nbc_->getGNets()) {
+    for (const Net* net : gNet->getPbNets()) {
+      if (auto it = by_net.find(net->getDbNet()); it != by_net.end()) {
+        gNet->setCustomWeight(it->second);
+        weighted++;
+      }
+    }
+  }
+  nbc_->refreshDeviceNetWeights();
+  // Nets gpl does not place (supply nets, single-pin nets) have no GNet.
+  log_->info(GPL,
+             438,
+             "Custom wirelength weights on {} of {} listed nets.",
+             weighted,
+             by_net.size());
+}
+
+bool Replace::initPlacerBase(const PlaceOptions& options,
+                             const bool check_density,
+                             const bool skip_nets_and_pins)
 {
   if (!pbc_) {
-    pbc_ = std::make_shared<PlacerBaseCommon>(db_, options, log_);
+    PlacerBaseVars pb_vars(options);
+    pb_vars.skipNetsAndPins = skip_nets_and_pins;
+    pbc_ = std::make_shared<PlacerBaseCommon>(db_, pb_vars, log_);
 
     pbVec_.push_back(
         std::make_shared<PlacerBase>(db_, pbc_, log_, check_density));
@@ -373,7 +406,25 @@ bool Replace::initNesterovPlace(const PlaceOptions& options,
     }
   }
 
-  if (total_placeable_insts_ == 0) {
+  return total_placeable_insts_ > 0;
+}
+
+void Replace::checkPlacerBaseHasNets() const
+{
+  if (pbc_ && pbc_->isSkipNetsAndPins()) {
+    log_->error(GPL,
+                172,
+                "Placer data was built without nets and pins; call reset "
+                "before placement.");
+  }
+}
+
+bool Replace::initNesterovPlace(const PlaceOptions& options,
+                                const int threads,
+                                bool check_density)
+{
+  checkPlacerBaseHasNets();
+  if (!initPlacerBase(options, check_density, false)) {
     log_->warn(GPL, 136, "No placeable instances - skipping placement.");
     return false;
   }
@@ -389,6 +440,9 @@ bool Replace::initNesterovPlace(const PlaceOptions& options,
     }
     if (options.placeIosMode) {
       initIoPinPlace();
+    }
+    if (!options.customNetWeights.empty()) {
+      applyCustomNetWeights(options.customNetWeights);
     }
   }
 
@@ -538,7 +592,7 @@ NesterovBase* Replace::getTopLevelNB() const
 }
 
 float Replace::getUniformTargetDensity(const PlaceOptions& options,
-                                       const int threads)
+                                       [[maybe_unused]] const int threads)
 {
   log_->info(GPL, 22, "Initialize gpl and calculate uniform density.");
   log_->redirectStringBegin();
@@ -547,8 +601,12 @@ float Replace::getUniformTargetDensity(const PlaceOptions& options,
   options_no_io.skipIo();  // in case bterms are not placed
 
   float density = 1.0f;
-  if (initNesterovPlace(options_no_io, threads, false)) {
-    density = getTopLevelNB()->getUniformTargetDensity();
+  if (initPlacerBase(options_no_io, false, true)) {
+    density
+        = pbVec_[0]
+              ->computeUniformTargetDensity(
+                  options_no_io.uniformTargetDensityMode, options_no_io.density)
+              .uniform_target_density;
   }
 
   log_->redirectStringEnd();  // discard output
@@ -621,13 +679,6 @@ void PlaceOptions::validate(utl::Logger* logger)
 
   val.check_positive(
       "routability_target_rc_metric", routabilityTargetRcMetric, 412);
-  val.check_range("routability_snapshot_overflow",
-                  routabilitySnapshotOverflow,
-                  0.0f,
-                  1.0f,
-                  413);
-  val.check_range(
-      "routability_check_overflow", routabilityCheckOverflow, 0.0f, 1.0f, 414);
   val.check_range(
       "routability_max_density", routabilityMaxDensity, 0.0f, 1.0f, 415);
   val.check_positive(
@@ -636,13 +687,6 @@ void PlaceOptions::validate(utl::Logger* logger)
       "routability_max_inflation_ratio", routabilityMaxInflationRatio, 417);
   val.check_positive(
       "routability_max_inflation_total", routabilityMaxInflationTotal, 426);
-  val.check_positive(
-      "routability_net_weight_max", routabilityNetWeightMax, 427);
-  val.check_range("routability_congested_nets_percentage",
-                  routabilityCongestedNetsPercentage,
-                  0.0f,
-                  100.0f,
-                  428);
   val.check_non_negative(
       "routability_rc_coefficients k1", routabilityRcK1, 418);
   val.check_non_negative(
@@ -660,6 +704,9 @@ void PlaceOptions::validate(utl::Logger* logger)
   val.check_non_negative("power_driven_net_weight", powerDrivenNetWeight, 429);
   for (const int overflow : powerDrivenClockLeafOverflows) {
     val.check_positive("power_driven_clock_leaf_overflow", overflow, 434);
+  }
+  for (const auto& [net, weight] : customNetWeights) {
+    val.check_positive("custom_net_weights", weight, 430);
   }
   val.check_range("timing_driven_nets_percentage",
                   timingDrivenNetsPercentage,

@@ -48,9 +48,11 @@ TEST(VerifyResult, LargeSamplesRetainSmallUpperTails)
 
 TEST(VerifyResult, InvalidCountsAreErrors)
 {
-  for (const VerifyResult result : {VerifyResult{.checked = -1, .held = 0},
-                                    VerifyResult{.checked = 1, .held = -1},
-                                    VerifyResult{.checked = 1, .held = 2}}) {
+  for (const VerifyResult result : {
+           VerifyResult{.checked = -1, .held = 0},
+           VerifyResult{.checked = 1, .held = -1},
+           VerifyResult{.checked = 1, .held = 2},
+       }) {
     EXPECT_THROW(result.pValue(), std::invalid_argument);
   }
 }

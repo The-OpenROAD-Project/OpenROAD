@@ -12,6 +12,36 @@ package(
 )
 
 cc_test(
+    name = "bit_range_test",
+    srcs = ["TestBitRange.cc"],
+    deps = [
+        "//openroad/syn/src/lir",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "tri_types_test",
+    srcs = ["TestTriTypes.cc"],
+    deps = [
+        "//openroad/syn/src/lir",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "hierarchical_names_test",
+    srcs = ["TestHierarchicalNames.cc"],
+    deps = [
+        "//openroad/syn/src/lir",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "ids_test",
     srcs = ["TestIds.cc"],
     deps = [
@@ -104,6 +134,17 @@ cc_library(
     hdrs = ["helpers/TestLiberty.h"],
     includes = ["."],
     deps = ["//openroad/sta:opensta_lib"],
+)
+
+cc_test(
+    name = "net_name_priority_test",
+    srcs = ["TestNetNamePriority.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 cc_test(
@@ -327,6 +368,19 @@ cc_test(
 cc_test(
     name = "operator_pool_test",
     srcs = ["TestOperatorPool.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "wiring_test",
+    srcs = ["TestWiring.cc"],
     deps = [
         ":lir_test_utils",
         "//openroad/syn/src/lir",

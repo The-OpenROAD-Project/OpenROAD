@@ -16,11 +16,13 @@ namespace syn {
 
 TEST(NpnTest, ClassifyK4)
 {
-  int K = 4;
+  constexpr int K = 4;
+  constexpr Truth6 kNumFunctions = Truth6{1}
+                                   << (1u << static_cast<unsigned>(K));
 
   std::set<Truth6> seen;
   int unique_classes = 0;
-  for (Truth6 f = 0; f < (1 << (1 << K)); f++) {
+  for (Truth6 f = 0; f < kNumFunctions; f++) {
     NPN map;
     Truth6 semiclass;
     semiclass = npnSemiclass(f, K, map);

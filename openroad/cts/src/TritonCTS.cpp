@@ -3389,7 +3389,11 @@ int TritonCTS::runLatencyBalancers(double capPerDBU,
 {
   int totalDelayBuff = 0;
   for (auto& builder : std::ranges::reverse_view(builders_)) {
-    if (builder->getParent() == nullptr && !builder->getChildren().empty()) {
+    // Classic balancing only matters between stacked trees. Useful skew also
+    // runs on a root tree without children (a flat tree, or one whose clock
+    // gates are sinks), since each register has its own delay target.
+    if (builder->getParent() == nullptr
+        && (useful_skew || !builder->getChildren().empty())) {
       est::IncrementalParasiticsGuard parasitics_guard(estimate_parasitics_);
       LatencyBalancer balancer = LatencyBalancer(builder.get(),
                                                  options_,

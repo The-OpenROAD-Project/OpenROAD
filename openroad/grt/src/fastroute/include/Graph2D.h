@@ -256,6 +256,13 @@ class Graph2D
     const auto old_capacity = edge.cap;
     const auto old_estimate = edge.est_usage;
     mutate(edge);
+    if (edge.usage > edge.cap && !edge.overflow_queued) {
+      const bool horizontal = direction == EdgeDirection::Horizontal;
+      const auto& edges = horizontal ? h_edges_ : v_edges_;
+      auto& queue = horizontal ? h_overflow_edges_ : v_overflow_edges_;
+      queue.push_back(static_cast<size_t>(&edge - edges.data()));
+      edge.overflow_queued = true;
+    }
     if (overflow_2d_valid_ && edge.in_used_grid) {
       auto& totals
           = direction == EdgeDirection::Horizontal ? h_overflow_ : v_overflow_;
@@ -345,6 +352,10 @@ class Graph2D
   // Linear edge indices remain queued until both history fields are reset.
   std::vector<size_t> h_dirty_history_edges_;
   std::vector<size_t> v_dirty_history_edges_;
+  // Linear indices of every edge whose usage exceeds its capacity, used or
+  // not. Entries that drop back stay until updateCongestionHistory prunes them.
+  std::vector<size_t> h_overflow_edges_;
+  std::vector<size_t> v_overflow_edges_;
   std::function<void(int, int, EdgeDirection, bool)> used_grid_changed_;
   std::function<void()> used_grids_reset_;
 };

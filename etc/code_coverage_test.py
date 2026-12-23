@@ -69,13 +69,6 @@ class CodeCoverageTest(unittest.TestCase):
         self.assertFalse(archive_exists)
         self.assertEqual(commands, "")
 
-    def test_removed_dynamic_target_is_rejected(self):
-        result, _, _, commands = self._run("dynamic")
-
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("invalid argument: dynamic", result.stderr)
-        self.assertEqual(commands, "")
-
     def test_static_fails_when_capture_percentage_is_missing(self):
         result, archive_exists, version, _ = self._run(
             "static", build_log="no summary\n"
@@ -284,6 +277,219 @@ esac
     def _write_executable(path, content):
         path.write_text(content)
         path.chmod(path.stat().st_mode | stat.S_IXUSR)
+
+
+class DynamicCoverageTest(unittest.TestCase):
+    """Runs `CodeCoverage.sh dynamic` with fake Bazel and lcov tools."""
+
+    COVERAGE = "bazelisk [coverage] [--config=coverage] [--test_output=errors]"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.repo = root / "repo"
+        self.report = self.repo / "coverage-output"
+        self.command_log = root / "commands.log"
+        self.bin = root / "bin"
+        self.bin.mkdir()
+        (self.repo / "etc").mkdir(parents=True)
+        self.script = self.repo / "etc" / "CodeCoverage.sh"
+        shutil.copy2(Path(__file__).with_name("CodeCoverage.sh"), self.script)
+
+        # An earlier run left this data. Bazel outputs are read-only.
+        combined = root / "bazel-out" / "_coverage" / "_coverage_report.dat"
+        combined.parent.mkdir(parents=True)
+        combined.write_text("SF:old.cpp\n")
+        combined.chmod(0o444)
+
+        # PATH holds only these tools, so an installed lcov cannot hide a
+        # missing one.
+        for name in (
+            "bash",
+            "cat",
+            "chmod",
+            "cp",
+            "dirname",
+            "env",
+            "mkdir",
+            "mktemp",
+            "readlink",
+            "rm",
+        ):
+            (self.bin / name).symlink_to(shutil.which(name))
+        log = """#!/usr/bin/env bash
+{ printf '%s' "${0##*/}"; printf ' [%s]' "$@"; echo; } >> "$COMMAND_LOG"
+"""
+        self._write_tool(
+            "bazelisk",
+            log + """case "$1" in
+    coverage)
+        if [[ "$*" != *--combined_report=none* ]]; then
+            echo "SF:openroad/utl/src/Logger.cpp" \
+                > "$BAZEL_OUTPUT_PATH/_coverage/_coverage_report.dat"
+        fi
+        exit "$BAZEL_EXIT"
+        ;;
+    info) echo "$BAZEL_OUTPUT_PATH" ;;
+esac
+""",
+        )
+        self._write_tool("lcov", log + 'echo "filtered" >> "$2"\n')
+        self._write_tool(
+            "genhtml",
+            log + """if [[ "$1" == */empty.info ]]; then
+    echo "genhtml: ERROR: (corrupt) unable to read trace file" >&2
+    exit 1
+fi
+cat "$1" > coverage-output/index.html
+""",
+        )
+        self.env = {
+            "PATH": str(self.bin),
+            "COMMAND_LOG": str(self.command_log),
+            "BAZEL_OUTPUT_PATH": str(root / "bazel-out"),
+        }
+
+    def _write_tool(self, name, content):
+        path = self.bin / name
+        path.write_text(content)
+        path.chmod(0o755)
+
+    def _run(self, *args, bazel_exit=0):
+        return subprocess.run(
+            [self.script, "dynamic", *args],
+            cwd=self.repo,
+            env={**self.env, "BAZEL_EXIT": str(bazel_exit)},
+            capture_output=True,
+            text=True,
+        )
+
+    def _commands(self):
+        if not self.command_log.exists():
+            return []
+        return self.command_log.read_text().splitlines()
+
+    def _write_old_report(self):
+        self.report.mkdir()
+        (self.report / "index.html").write_text("old")
+        (self.report / "old.html").write_text("old")
+
+    def test_renders_the_filtered_report(self):
+        result = self._run("//openroad/utl/...")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = "SF:openroad/utl/src/Logger.cpp\nfiltered\n"
+        self.assertEqual((self.report / "main_coverage.info").read_text(), expected)
+        self.assertEqual((self.report / "index.html").read_text(), expected)
+
+    def test_passes_the_required_flags_to_lcov_and_genhtml(self):
+        result = self._run()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = "coverage-output/main_coverage.info"
+        self.assertEqual(
+            self._commands()[1:],
+            [
+                "bazelisk [info] [output_path]",
+                f"{self.COVERAGE} [//openroad/...]",
+                f"lcov [--remove] [{info}] [external/*] [*/external/*]"
+                f" [--output-file] [{info}]"
+                " [--rc] [derive_function_end_line=0] [--ignore-errors] [unused]",
+                f"genhtml [{info}] [--output-directory] [coverage-output]"
+                " [--rc] [derive_function_end_line=0] [--ignore-errors] [source,category]",
+            ],
+        )
+
+    def test_forwards_the_arguments_unchanged_and_in_order(self):
+        args = ["--config=ci", "--test_env=A=b c", "--", "//a/...", "-//a:b"]
+        result = self._run(*args)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        forwarded = " ".join(f"[{arg}]" for arg in args)
+        self.assertIn(f"{self.COVERAGE} {forwarded}", self._commands())
+
+    def test_defaults_to_the_full_tree(self):
+        result = self._run()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"{self.COVERAGE} [//openroad/...]", self._commands())
+
+    def test_does_not_print_the_arguments(self):
+        for bazel_exit in (0, 1, 3):
+            with self.subTest(bazel_exit=bazel_exit):
+                result = self._run(
+                    "--remote_header=token=secret", bazel_exit=bazel_exit
+                )
+
+                self.assertNotIn("secret", result.stdout + result.stderr)
+
+    def test_failed_tests_keep_the_report_and_the_bazel_exit_code(self):
+        result = self._run(bazel_exit=3)
+
+        self.assertEqual(result.returncode, 3)
+        self.assertTrue((self.report / "index.html").is_file())
+
+    def test_other_bazel_errors_leave_no_report(self):
+        self._write_old_report()
+        result = self._run(bazel_exit=1)
+
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(self.report.exists())
+        self.assertEqual(self._commands()[-1], f"{self.COVERAGE} [//openroad/...]")
+
+    def test_does_not_render_the_data_of_an_earlier_run(self):
+        for bazel_exit, expected in ((0, 1), (3, 3)):
+            with self.subTest(bazel_exit=bazel_exit):
+                result = self._run("--combined_report=none", bazel_exit=bazel_exit)
+
+                self.assertEqual(result.returncode, expected)
+                self.assertIn("no combined coverage data", result.stderr)
+                self.assertFalse(self.report.exists())
+
+    def test_removes_files_of_an_earlier_report(self):
+        self._write_old_report()
+        result = self._run()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.report / "old.html").exists())
+
+    def test_render_failure_fails_the_run(self):
+        for tool in ("genhtml", "lcov"):
+            self._write_tool(tool, "#!/usr/bin/env bash\nexit 2\n")
+            for bazel_exit, expected in ((0, 2), (3, 3)):
+                with self.subTest(tool=tool, bazel_exit=bazel_exit):
+                    result = self._run(bazel_exit=bazel_exit)
+
+                    self.assertEqual(result.returncode, expected)
+                    self.assertIn("coverage report failed", result.stderr)
+
+    def test_old_genhtml_stops_before_the_tests_run(self):
+        self._write_old_report()
+        self._write_tool(
+            "genhtml",
+            "#!/usr/bin/env bash\n"
+            "echo 'ERROR: unknown argument for --ignore-errors: category' >&2\n"
+            "exit 2\n",
+        )
+        result = self._run()
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Install lcov 2.0 or later", result.stderr)
+        self.assertEqual(self._commands(), [])
+        self.assertTrue((self.report / "index.html").is_file())
+
+    def test_missing_lcov_stops_before_the_tests_run(self):
+        self._write_old_report()
+        for tool in ("genhtml", "lcov"):
+            with self.subTest(tool=tool):
+                (self.bin / tool).unlink()
+                result = self._run()
+
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"{tool} is not on PATH", result.stderr)
+                self.assertEqual(self._commands(), [])
+                self.assertTrue((self.report / "index.html").is_file())
 
 
 if __name__ == "__main__":

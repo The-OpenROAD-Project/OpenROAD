@@ -5,6 +5,7 @@
 #include "db_sta/dbSta.hh"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "sta/PortDirection.hh"
 #include "tst/fixture.h"
 

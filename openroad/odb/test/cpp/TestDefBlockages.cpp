@@ -93,7 +93,12 @@ END DESIGN
 
   dbBlock* block = readDef(path_.string());
   const std::map<int, bool> expected{
-      {100, true}, {300, true}, {500, false}, {700, true}, {900, false}};
+      {100, true},
+      {300, true},
+      {500, false},
+      {700, true},
+      {900, false},
+  };
   ASSERT_EQ(block->getObstructions().size(), expected.size());
   for (dbObstruction* obs : block->getObstructions()) {
     EXPECT_EQ(obs->isExceptPGNetsObstruction(),

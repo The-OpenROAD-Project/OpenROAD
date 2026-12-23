@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "absl/base/attributes.h"
 
@@ -46,6 +47,10 @@ constexpr uint64_t constLastWordMask(int width)
   const uint32_t rem = static_cast<uint32_t>(width % 64);
   return rem == 0 ? ~uint64_t{0} : (uint64_t{1} << rem) - 1;
 }
+
+// Packs LSB-first 3-state bits into ConstView's two-plane layout
+// (`constNumWords(bits.size())` bits words followed by as many x_mask words).
+std::vector<uint64_t> packConstWords(std::span<const LogicValue> bits);
 
 // kConst objects of at most this width hold their value in the object record
 // instead of the ConstPool (Module.h, ObjFlags::inline_const).

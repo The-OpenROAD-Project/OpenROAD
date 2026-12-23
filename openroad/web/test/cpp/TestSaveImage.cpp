@@ -63,6 +63,14 @@ class SaveImageTest : public tst::Nangate45Fixture
     tile_gen_->eagerInit();
   }
 
+  // Swaps the fixture's design for a chip holding an empty block `name`.
+  void replaceWithEmptyBlock(const char* name)
+  {
+    odb::dbChip::destroy(chip_);
+    chip_ = odb::dbChip::create(getDb(), getDb()->getTech());
+    block_ = odb::dbBlock::create(chip_, name);
+  }
+
   odb::dbInst* placeInst(const char* master_name,
                          const char* inst_name,
                          int x,
@@ -239,7 +247,8 @@ TEST_F(SaveImageTest, BackgroundFillsWhatTheTilesDoNotDraw)
 {
   const std::string path = tempPng("bg_blue");
   const Color blue{.r = 0x12, .g = 0x34, .b = 0x56, .a = 255};
-  tile_gen_->saveImage(path, odb::Rect(0, 0, 0, 0), 0, 0, {}, blue);
+  tile_gen_->saveImage(
+      path, odb::Rect(0, 0, 0, 0), 0, 0, TileVisibility(), blue);
 
   unsigned w = 0, h = 0;
   const auto pixels = decodePngFile(path, w, h);
@@ -267,13 +276,17 @@ TEST_F(SaveImageTest, BackgroundComesFromTheViewerState)
     Color want;
   };
   const Case cases[] = {
-      {"nostate", nullptr, kBlack},
-      {"color",
-       R"({"version":1,"entries":{"or_bg_color":"#123456"}})",
-       Color{.r = 0x12, .g = 0x34, .b = 0x56, .a = 255}},
-      {"garbage",
-       R"({"version":1,"entries":{"or_bg_color":"nonsense"}})",
-       kBlack},
+      {.label = "nostate", .state = nullptr, .want = kBlack},
+      {
+          .label = "color",
+          .state = R"({"version":1,"entries":{"or_bg_color":"#123456"}})",
+          .want = Color{.r = 0x12, .g = 0x34, .b = 0x56, .a = 255},
+      },
+      {
+          .label = "garbage",
+          .state = R"({"version":1,"entries":{"or_bg_color":"nonsense"}})",
+          .want = kBlack,
+      },
   };
 
   for (const Case& c : cases) {
@@ -405,7 +418,7 @@ TEST_F(SaveImageTest, BackgroundFillsUncoveredPixels)
   constexpr Color kMagenta{.r = 255, .g = 0, .b = 255, .a = 255};
   const std::string filled_path = tempPng("bg_filled");
   tile_gen_->saveImage(
-      filled_path, odb::Rect(0, 0, 0, 0), 256, 0, {}, kMagenta);
+      filled_path, odb::Rect(0, 0, 0, 0), 256, 0, TileVisibility(), kMagenta);
 
   unsigned default_w = 0, default_h = 0;
   const auto default_pixels = decodePngFile(default_path, default_w, default_h);
@@ -587,10 +600,7 @@ TEST_F(SaveImageTest, VisibilityPinsOff)
 
 TEST_F(SaveImageTest, EmptyDesign)
 {
-  // Create a fresh block with no instances.
-  odb::dbChip::destroy(chip_);
-  chip_ = odb::dbChip::create(getDb(), getDb()->getTech());
-  block_ = odb::dbBlock::create(chip_, "empty");
+  replaceWithEmptyBlock("empty");
   block_->setDefUnits(lib_->getTech()->getLefUnits());
   block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
   makeTileGen();
@@ -682,9 +692,7 @@ TEST_F(SaveImageTest, HairlineStrokesKeepTheirWidth)
 // the step between the two scales.
 TEST_F(SaveImageTest, DieOutlineSurvivesEveryWidth)
 {
-  odb::dbChip::destroy(chip_);
-  chip_ = odb::dbChip::create(getDb(), getDb()->getTech());
-  block_ = odb::dbBlock::create(chip_, "outline_only");
+  replaceWithEmptyBlock("outline_only");
   block_->setDefUnits(lib_->getTech()->getLefUnits());
   block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
   makeTileGen();
@@ -707,7 +715,7 @@ TEST_F(SaveImageTest, DieOutlineSurvivesEveryWidth)
     const size_t mid_row
         = static_cast<size_t>(expected_dimension / 2) * expected_dimension * 4;
     for (unsigned x = 0; x < expected_dimension; ++x) {
-      if (pixels[mid_row + x * 4 + 3] > 0) {
+      if (pixels[mid_row + static_cast<size_t>(x) * 4 + 3] > 0) {
         ++lit;
       }
     }
@@ -719,9 +727,7 @@ TEST_F(SaveImageTest, DieOutlineSurvivesEveryWidth)
 TEST_F(SaveImageTest, NothingToFrameRaisesAnError)
 {
   // Neither a die area nor a shape to fall back on.
-  odb::dbChip::destroy(chip_);
-  chip_ = odb::dbChip::create(getDb(), getDb()->getTech());
-  block_ = odb::dbBlock::create(chip_, "bare");
+  replaceWithEmptyBlock("bare");
   makeTileGen();
 
   EXPECT_ANY_THROW(
@@ -741,7 +747,7 @@ TEST_F(SaveImageTest, ThinRegionAtHighScaleIsClamped)
   int w = 0;
   int h = 0;
   const std::vector<unsigned char> rgba = tile_gen_->renderImageBuffer(
-      odb::Rect(0, 0, 1, 3000000), 0, 0, {}, {}, &w, &h);
+      odb::Rect(0, 0, 1, 3000000), 0, 0, TileVisibility(), Color(), &w, &h);
   EXPECT_GE(w, 1);
   EXPECT_LE(h, 16384);
   EXPECT_EQ(rgba.size(), static_cast<std::size_t>(w) * h * 4);
@@ -755,10 +761,14 @@ TEST_F(SaveImageTest, AreaBesideTheDesignIsBackground)
   // ends 1 DBU short of the tile grid.
   const odb::Rect grid = tile_gen_->getBounds();
   const std::vector<std::pair<std::string, odb::Rect>> areas = {
-      {"just left",
-       odb::Rect(grid.xMin() - 100001, 0, grid.xMin() - 1, 100000)},
-      {"just below",
-       odb::Rect(0, grid.yMin() - 100001, 100000, grid.yMin() - 1)},
+      {
+          "just left",
+          odb::Rect(grid.xMin() - 100001, 0, grid.xMin() - 1, 100000),
+      },
+      {
+          "just below",
+          odb::Rect(0, grid.yMin() - 100001, 100000, grid.yMin() - 1),
+      },
       {"left", odb::Rect(-400000, 0, -300000, 100000)},
       {"right", odb::Rect(400000, 0, 500000, 100000)},
       {"below", odb::Rect(0, -400000, 100000, -300000)},
@@ -834,8 +844,8 @@ TEST_F(SaveImageTest, HugeAreaBesideATinyDieIsBackground)
   auto render = [&](const odb::Rect& area) {
     int w = 0;
     int h = 0;
-    std::vector<unsigned char> rgba
-        = tile_gen_->renderImageBuffer(area, 0, 0, {}, kBg, &w, &h);
+    std::vector<unsigned char> rgba = tile_gen_->renderImageBuffer(
+        area, 0, 0, TileVisibility(), kBg, &w, &h);
     EXPECT_EQ(w, 1024);
     EXPECT_EQ(h, 1024);
     EXPECT_EQ(rgba.size(), static_cast<std::size_t>(w) * h * 4);
@@ -865,7 +875,7 @@ TEST_F(SaveImageTest, DeepZoomStaysOnTheTileGrid)
   int w = 0;
   int h = 0;
   const std::vector<unsigned char> rgba = tile_gen_->renderImageBuffer(
-      odb::Rect(-1, -1, 1, 1), 0, 0, {}, {}, &w, &h);
+      odb::Rect(-1, -1, 1, 1), 0, 0, TileVisibility(), Color(), &w, &h);
   EXPECT_EQ(w, 1024);
   EXPECT_EQ(h, 1024);
   EXPECT_TRUE(hasNonTransparentPixel(rgba)) << "the die outline is missing";
@@ -906,6 +916,60 @@ TEST_F(SaveImageTest, AreaAcrossTheDieEdgeKeepsItsContent)
   EXPECT_EQ(rgba[lower_left], kBg.r);
   EXPECT_EQ(rgba[lower_left + 1], kBg.g);
   EXPECT_EQ(rgba[lower_left + 2], kBg.b);
+}
+
+// Any pixel of add_label's "orange", give or take antialiasing.
+bool hasOrangePixel(const std::vector<unsigned char>& rgba)
+{
+  constexpr int kSlack = 20;
+  const Painter::Color& orange = Painter::kOrange;
+  for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) {
+    if (std::abs(rgba[i] - orange.r) <= kSlack
+        && std::abs(rgba[i + 1] - orange.g) <= kSlack
+        && std::abs(rgba[i + 2] - orange.b) <= kSlack) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// An empty block reports a (0,0,0,0) bbox, which Gui::saveImage leaves out;
+// save_image -web has to frame the same die.
+TEST_F(SaveImageTest, ZeroAreaFramesTheDieOfAnEmptyBlock)
+{
+  replaceWithEmptyBlock("bare");
+  block_->setDieArea(odb::Rect(10000, 10000, 20000, 20000));
+  makeTileGen();
+  EXPECT_EQ(tile_gen_->getFitBounds(), odb::Rect(10000, 10000, 20000, 20000));
+
+  int w = 0;
+  int h = 0;
+  tile_gen_->renderImageBuffer(
+      odb::Rect(), 0, /*dbu_per_pixel=*/100, TileVisibility(), kBg, &w, &h);
+  // The die plus 5% of its side on each edge, as Gui::saveImage frames it.
+  EXPECT_EQ(w, 110);
+  EXPECT_EQ(h, 110);
+
+  block_->setDieArea(odb::Rect(0, 0, 0, 0));
+  makeTileGen();
+  EXPECT_EQ(tile_gen_->getFitBounds(), odb::Rect());
+}
+
+// add_label takes the Qt gui's colors: "orange" is a name, not hex digits, and
+// a name nobody knows is an error rather than a silent white.
+TEST_F(SaveImageTest, LabelTakesTheQtColors)
+{
+  WebServer server(getDb(), /*sta=*/nullptr, getLogger(), /*interp=*/nullptr);
+  server.addLabel(50000, 50000, "WWW", "center", "orange", 64, "");
+  const std::string path = tempPng("orange_label");
+  server.saveImage(path, 0, 0, 0, 0, /*width_px=*/512, /*dbu_per_pixel=*/0, {});
+
+  unsigned w = 0;
+  unsigned h = 0;
+  EXPECT_TRUE(hasOrangePixel(decodePngFile(path, w, h)));
+
+  EXPECT_ANY_THROW(server.addLabel(0, 0, "x", "center", "nope", 0, ""));
+  EXPECT_NO_THROW(server.addLabel(0, 0, "y", "center", "", 0, ""));
 }
 
 TEST_F(SaveImageTest, UnwritablePathRaisesAnError)
@@ -1033,6 +1097,7 @@ std::vector<PaintLayer> rowsOf(const std::vector<std::string>& names,
                                const std::string& chiplet = "top")
 {
   std::vector<PaintLayer> rows;
+  rows.reserve(names.size());
   for (const std::string& name : names) {
     rows.push_back({.layer = name, .chiplet = chiplet});
   }
@@ -1042,6 +1107,7 @@ std::vector<PaintLayer> rowsOf(const std::vector<std::string>& names,
 std::vector<std::string> namesOf(const std::vector<PaintLayer>& order)
 {
   std::vector<std::string> names;
+  names.reserve(order.size());
   for (const PaintLayer& entry : order) {
     names.push_back(entry.layer);
   }
@@ -1072,17 +1138,19 @@ TEST_F(SaveImageTest, LayerCompositionOrderMatchesClientZIndex)
   // zIndex on screen: _instances 0, _pins 1, _mfg_grid 2, tech layers 3.., then
   // _inst_labels 999, _access_points 1000, _regions 1001, _gcell_grid 1002,
   // _rudy 1003, _routing_congestion 1004.
-  const std::vector<std::string> expected = {"_instances",
-                                             "_pins",
-                                             "_mfg_grid",
-                                             "metal1",
-                                             "metal2",
-                                             "_inst_labels",
-                                             "_access_points",
-                                             "_regions",
-                                             "_gcell_grid",
-                                             "_rudy",
-                                             "_routing_congestion"};
+  const std::vector<std::string> expected = {
+      "_instances",
+      "_pins",
+      "_mfg_grid",
+      "metal1",
+      "metal2",
+      "_inst_labels",
+      "_access_points",
+      "_regions",
+      "_gcell_grid",
+      "_rudy",
+      "_routing_congestion",
+  };
   EXPECT_EQ(namesOf(TileGenerator::saveImageLayerOrder(vis, tech_layers)),
             expected);
 }
@@ -1173,7 +1241,7 @@ TEST_F(SaveImageTest, RudyHeatmapRendersInSavedImage)
 {
   auto logger = getLogger();
   web::registerHeatMapSource(
-      "Estimated Congestion (RUDY)", "RUDY", "RUDY", [logger]() {
+      "Estimated Congestion (RUDY)", "RUDY", "RUDY", [logger] {
         return std::make_shared<TestRUDYHeatMap>(logger);
       });
 
@@ -1241,7 +1309,7 @@ TEST_F(SaveImageTest, RoutingCongestionHeatmapRendersInSavedImage)
 {
   auto logger = getLogger();
   web::registerHeatMapSource(
-      "Routing Congestion", "Routing", "RoutingCongestion", [logger]() {
+      "Routing Congestion", "Routing", "RoutingCongestion", [logger] {
         return std::make_shared<TestRoutingCongestionHeatMap>(logger);
       });
 
@@ -1313,6 +1381,7 @@ TEST_F(SaveImageTest, LayerCompositionOrderHonorsPerDieHiddenLayers)
 TEST_F(SaveImageTest, LayerCompositionOrderKeepsOverlaysAboveManyRows)
 {
   std::vector<std::string> names;
+  names.reserve(1200);
   for (int i = 0; i < 1200; ++i) {
     names.push_back("m" + std::to_string(i));
   }
@@ -1411,16 +1480,19 @@ TEST_F(SaveImageTest, DebugRendererObjectsPassCompositedOncePerTile)
 {
   int object_calls = 0;
   std::vector<std::string> layer_calls;
-  TileGenerator::setRendererHooks({.draw = [&](std::vector<unsigned char>&,
-                                               const TileFrame&,
-                                               bool,
-                                               odb::dbTechLayer* layer) {
-    if (layer != nullptr) {
-      layer_calls.emplace_back(layer->getName());
-    } else {
-      ++object_calls;
-    }
-  }});
+  TileGenerator::setRendererHooks({
+      .draw =
+          [&](std::vector<unsigned char>&,
+              const TileFrame&,
+              bool,
+              odb::dbTechLayer* layer) {
+            if (layer != nullptr) {
+              layer_calls.emplace_back(layer->getName());
+            } else {
+              ++object_calls;
+            }
+          },
+  });
 
   TileVisibility vis;
   vis.debug_renderers = true;
@@ -1438,11 +1510,12 @@ TEST_F(SaveImageTest, DebugRendererObjectsPassCompositedOncePerTile)
 TEST_F(SaveImageTest, DebugRendererPassIsSkippedWhenToggledOff)
 {
   int calls = 0;
-  TileGenerator::setRendererHooks(
-      {.draw = [&calls](std::vector<unsigned char>&,
-                        const TileFrame&,
-                        bool,
-                        odb::dbTechLayer*) { ++calls; }});
+  TileGenerator::setRendererHooks({
+      .draw = [&calls](std::vector<unsigned char>&,
+                       const TileFrame&,
+                       bool,
+                       odb::dbTechLayer*) { ++calls; },
+  });
 
   TileVisibility vis;  // debug_renderers defaults off
   tile_gen_->renderImagePng(odb::Rect(0, 0, 0, 0), 256, 0, vis);
@@ -1680,8 +1753,14 @@ TEST_F(SaveImageTest, LabelsBesideTheDesignAreDrawn)
   int w = 0;
   int h = 0;
   getLogger()->redirectStringBegin();
-  const auto rgba = tile_gen_->renderImageBuffer(
-      odb::Rect(400000, 0, 500000, 100000), 256, 0, {}, kBg, &w, &h);
+  const auto rgba
+      = tile_gen_->renderImageBuffer(odb::Rect(400000, 0, 500000, 100000),
+                                     256,
+                                     0,
+                                     TileVisibility(),
+                                     kBg,
+                                     &w,
+                                     &h);
   EXPECT_NE(getLogger()->redirectStringEnd().find("WEB-0144"),
             std::string::npos);
   EXPECT_FALSE(pixelsOf(rgba, w, Painter::Color(255, 255, 255)).empty())
@@ -1723,6 +1802,19 @@ TEST_F(SaveImageTest, OverlaysDoNotDependOnTheThreadCount)
                                                   &overlays);
   ASSERT_FALSE(one.empty());
   EXPECT_EQ(one, eight);
+}
+
+// A port left with no net, as disconnect_pin leaves it, draws as it did with
+// its net.
+TEST_F(SaveImageViewTest, UnconnectedPortIsDrawn)
+{
+  const std::string plain = readBytes(save("no_port"));
+  makeBTermAtEdge("open", "metal1", 0, 40000, 5000, 5000);
+  const std::string connected = readBytes(save("connected"));
+  ASSERT_NE(connected, plain);
+  odb::dbBTerm* const port = block_->findBTerm("open");
+  port->disconnect();
+  EXPECT_EQ(readBytes(save("open_port")), connected);
 }
 
 // select draws as Qt's drawSelected and drawHighlighted do: the selection in

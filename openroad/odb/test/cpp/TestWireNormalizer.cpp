@@ -4,11 +4,13 @@
 #include "gtest/gtest.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "odb/dbWireCodec.h"
 #include "odb/normalizeWireConnectivity.h"
 #include "tst/fixture.h"
 
 namespace odb {
+namespace {
 
 class TestWireNormalizer : public tst::Fixture
 {
@@ -36,20 +38,26 @@ class TestWireNormalizer : public tst::Fixture
   {
     InputBumpNet bump_net;
 
-    dbInst* bump = makeInst(block_,
-                            db_->findMaster("INV_X1"),
-                            "bump",
-                            {.location = {50000, 10000},
-                             .status = dbPlacementStatus::PLACED,
-                             .iterms = {{"net", "A"}}});
+    dbInst* bump
+        = makeInst(block_,
+                   db_->findMaster("INV_X1"),
+                   "bump",
+                   {
+                       .location = {50000, 10000},
+                       .status = dbPlacementStatus::PLACED,
+                       .iterms = {{.net_name = "net", .term_name = "A"}},
+                   });
 
     // Note that here we could use any type of logical cell.
-    dbInst* receiver = makeInst(block_,
-                                db_->findMaster("INV_X1"),
-                                "receiver",
-                                {.location = {10000, 10000},
-                                 .status = dbPlacementStatus::PLACED,
-                                 .iterms = {{"net", "A"}}});
+    dbInst* receiver
+        = makeInst(block_,
+                   db_->findMaster("INV_X1"),
+                   "receiver",
+                   {
+                       .location = {10000, 10000},
+                       .status = dbPlacementStatus::PLACED,
+                       .iterms = {{.net_name = "net", .term_name = "A"}},
+                   });
 
     // The bterm associated to the bump has no geometry.
     dbBTerm* bterm
@@ -78,15 +86,19 @@ class TestWireNormalizer : public tst::Fixture
     makeInst(block_,
              db_->findMaster("INV_X1"),
              "driver",
-             {.location = {10000, 10000},
-              .status = dbPlacementStatus::PLACED,
-              .iterms = {{"net", "ZN"}}});
+             {
+                 .location = {10000, 10000},
+                 .status = dbPlacementStatus::PLACED,
+                 .iterms = {{.net_name = "net", .term_name = "ZN"}},
+             });
     makeInst(block_,
              db_->findMaster("INV_X1"),
              "receiver",
-             {.location = {50000, 10000},
-              .status = dbPlacementStatus::PLACED,
-              .iterms = {{"net", "A"}}});
+             {
+                 .location = {50000, 10000},
+                 .status = dbPlacementStatus::PLACED,
+                 .iterms = {{.net_name = "net", .term_name = "A"}},
+             });
 
     net_ = block_->findNet("net");
   }
@@ -303,4 +315,5 @@ TEST_F(TestWireNormalizer, ReencodedWireIsNotNormalized)
   EXPECT_FALSE(wire_->hasNormalizedConnectivity());
 }
 
+}  // namespace
 }  // namespace odb

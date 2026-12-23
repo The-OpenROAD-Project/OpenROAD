@@ -48,6 +48,7 @@ struct MacroPlacerOptions
   int large_net_threshold{50};
 
   odb::Rect global_fence;
+  Channel min_channel;
 
   float area_weight{0.1f};
   float outline_weight{100.0f};
@@ -99,12 +100,12 @@ class MacroPlacer
               par::PartitionMgr* tritonpart);
   ~MacroPlacer();
 
-  bool run(int threads, const MacroPlacerOptions& options = {});
+  void run(int threads, const MacroPlacerOptions& options = {});
   void checkMacroPlacement(const MacroPlacerOptions& options = {},
                            std::optional<std::pair<int, int>> min_channel
                            = std::nullopt);
 
-  void blockMacroChannels();
+  void blockMacroChannels(const Channel& min_channel = {});
 
   void placeMacro(odb::dbInst* inst,
                   const float& x_origin,
@@ -116,7 +117,6 @@ class MacroPlacer
   std::vector<odb::dbInst*> findOverlappedMacros(odb::dbInst* macro);
 
   void addGuidanceRegion(odb::dbInst* macro, odb::Rect region);
-  void setMinChannelSize(int width, int height);
 
   void configureDebug(MacroPlacerDebugOptions options);
 
@@ -131,9 +131,6 @@ class MacroPlacer
   par::PartitionMgr* tritonpart_{};
 
   odb::PtrMap<odb::dbInst, odb::Rect> guidance_regions_;
-
-  // In DBU. Set by set_min_channel, so it outlives a single run.
-  Channel min_channel_;
 };
 
 }  // namespace mpl

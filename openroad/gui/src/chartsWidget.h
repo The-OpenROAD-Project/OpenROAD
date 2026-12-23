@@ -6,6 +6,8 @@
 #include <qchar.h>
 #include <qstackedbarseries.h>
 
+#include <QChart>
+#include <QChartView>
 #include <QComboBox>
 #include <QDockWidget>
 #include <QLabel>
@@ -26,6 +28,7 @@
 #include "sta/SdcClass.hh"
 #include "staGuiInterface.h"
 #include "utl/histogram.h"
+#include "web/core.h"
 
 namespace sta {
 class Pin;

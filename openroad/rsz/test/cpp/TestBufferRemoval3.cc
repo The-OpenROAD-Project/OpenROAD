@@ -1,21 +1,25 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2023-2025, The OpenROAD Authors
 
-#include <cstdio>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <memory>
 #include <string>
 
 #include "db_sta/dbSta.hh"
 #include "gtest/gtest.h"
+#include "odb/PtrSetMap.h"
 #include "odb/db.h"
+#include "odb/dbObject.h"
 #include "sta/NetworkClass.hh"
 #include "sta/VerilogWriter.hh"
 #include "tst/IntegratedFixture.h"
 #include "utl/Logger.h"
 
 namespace rsz {
+namespace {
+
 class BufRemTest3 : public tst::IntegratedFixture
 {
  protected:
@@ -31,6 +35,8 @@ class BufRemTest3 : public tst::IntegratedFixture
 
   bool debug_ = false;  // Set to true to generate debug output
 };
+
+}  // namespace
 
 TEST_F(BufRemTest3, RemoveBufferCase9)
 {

@@ -12,9 +12,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -194,14 +196,16 @@ TEST(TestScanOptimizer, AllCellsPreservedAfterOptimization)
 {
   utl::Logger logger;
   // 8 cells at scattered positions in the plane.
-  const std::vector<odb::Point> positions = {{100, 200},
-                                             {500, 100},
-                                             {300, 400},
-                                             {700, 50},
-                                             {50, 600},
-                                             {900, 300},
-                                             {200, 700},
-                                             {600, 500}};
+  const std::vector<odb::Point> positions = {
+      {100, 200},
+      {500, 100},
+      {300, 400},
+      {700, 50},
+      {50, 600},
+      {900, 300},
+      {200, 700},
+      {600, 500},
+  };
 
   std::unordered_set<std::string> expected_names;
   std::vector<std::unique_ptr<ScanCell>> cells;
@@ -227,7 +231,7 @@ std::vector<std::unique_ptr<ScanCell>> randomCells(const int n,
 {
   const int side = static_cast<int>(std::sqrt(n) * 10000);
   uint32_t r = 12345;
-  const auto next = [&]() {
+  const auto next = [&] {
     r = r * 1103515245u + 12345u;
     return static_cast<int>((r >> 1) % side);
   };
@@ -318,7 +322,7 @@ void expectLocalOptimum(const std::vector<odb::Point>& si,
         continue;
       }
       std::vector<int> reversed = span(i + 1, j);
-      std::reverse(reversed.begin(), reversed.end());
+      std::ranges::reverse(reversed);
       const int64_t gain
           = length(span(i, j + 1)) - length(concat({{i}, reversed, {j + 1}}));
       EXPECT_LE(gain, 0) << "2-Opt i=" << i << " j=" << j;
@@ -401,7 +405,6 @@ TEST(TestScanOptimizer, CellListedByManyKeepsCells)
 {
   utl::Logger logger;
   constexpr int kRing = 200;
-  constexpr double kPi = 3.14159265358979323846;
   const odb::Point center(1000000, 1000000);
   const int radius = 500000;
 
@@ -413,7 +416,7 @@ TEST(TestScanOptimizer, CellListedByManyKeepsCells)
       odb::Point(center.x() + 100, center.y()),
       &logger));
   for (int i = 0; i < kRing; i++) {
-    const double angle = 2 * kPi * i / kRing;
+    const double angle = 2 * std::numbers::pi * i / kRing;
     const odb::Point o(center.x() + static_cast<int>(radius * std::cos(angle)),
                        center.y() + static_cast<int>(radius * std::sin(angle)));
     cells.push_back(std::make_unique<PlacedScanCellMock>(
@@ -493,15 +496,18 @@ TEST(TestScanOptimizer, SourceAndSinkSetChainDirection)
 TEST(TestScanOptimizer, EndpointsNeverMoveIntoChain)
 {
   utl::Logger logger;
-  const std::vector<odb::Point> pts = {{0, 0},
-                                       {50, 50},
-                                       {10, 40},
-                                       {40, 10},
-                                       {20, 20},
-                                       {30, 30},
-                                       {5, 25},
-                                       {45, 35}};
+  const std::vector<odb::Point> pts = {
+      {0, 0},
+      {50, 50},
+      {10, 40},
+      {40, 10},
+      {20, 20},
+      {30, 30},
+      {5, 25},
+      {45, 35},
+  };
   std::vector<std::unique_ptr<ScanCell>> cells;
+  cells.reserve(pts.size());
   for (size_t i = 0; i < pts.size(); i++) {
     cells.push_back(std::make_unique<PlacedScanCellMock>(
         "c" + std::to_string(i), pts[i], pts[i], pts[i], &logger));
@@ -771,11 +777,12 @@ TEST(TestKMeans, ConvergesOnLargeInput)
   std::vector<ScanCell*> cells;
 
   // Deterministic pseudo-random positions via a simple LCG.
-  int rx = 12345, ry = 67890;
+  uint32_t rx = 12345, ry = 67890;
   for (int i = 0; i < N; i++) {
-    rx = (rx * 1103515245 + 12345) & 0x7fffffff;
-    ry = (ry * 1103515245 + 12345) & 0x7fffffff;
-    const odb::Point p(rx % 100000, ry % 100000);
+    rx = (rx * 1103515245u + 12345u) & 0x7fffffffu;
+    ry = (ry * 1103515245u + 12345u) & 0x7fffffffu;
+    const odb::Point p(static_cast<int>(rx % 100000),
+                       static_cast<int>(ry % 100000));
     owned.push_back(MakeCell("c" + std::to_string(i), p, &logger));
     cells.push_back(owned.back().get());
   }

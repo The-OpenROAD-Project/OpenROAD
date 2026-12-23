@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2025, The OpenROAD Authors
 
+#include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -11,7 +13,6 @@
 #include "PdnTest.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
-#include "techlayer.h"
 #include "tst/physical_builder.h"
 #include "via.h"
 
@@ -455,7 +456,12 @@ using TestPDNViaTech = PdnTest;
 // Convenience constraint with no fitting requirements.
 static ViaGenerator::Constraint loose()
 {
-  return {false, false, false, std::nullopt};
+  return {
+      .must_fit_x = false,
+      .must_fit_y = false,
+      .intersection_only = false,
+      .shared_width = std::nullopt,
+  };
 }
 
 // -------- TechViaGenerator --------
@@ -812,7 +818,12 @@ TEST_F(TestPDNViaTech,
   const ViaStack s = makeBasicViaStack();
 
   const odb::Rect tight(0, 0, 10, 10);
-  const ViaGenerator::Constraint must_fit{true, true, false, std::nullopt};
+  const ViaGenerator::Constraint must_fit{
+      .must_fit_x = true,
+      .must_fit_y = true,
+      .intersection_only = false,
+      .shared_width = std::nullopt,
+  };
   TechViaGenerator gen(getLogger(), s.via, tight, must_fit, tight, must_fit);
   // a 50x50 cut cannot fit in a 10x10 shape that must hold it, which the
   // setup check reports before any build
@@ -826,7 +837,12 @@ TEST_F(TestPDNViaTech, ViaGeneratorBuildWithIntersectionOnlyConstraint)
 
   const odb::Rect lower(0, 0, 1500, 500);
   const odb::Rect upper(500, 0, 2000, 1500);
-  const ViaGenerator::Constraint inter{false, false, true, std::nullopt};
+  const ViaGenerator::Constraint inter{
+      .must_fit_x = false,
+      .must_fit_y = false,
+      .intersection_only = true,
+      .shared_width = std::nullopt,
+  };
   TechViaGenerator gen(getLogger(), s.via, lower, inter, upper, inter);
   (void) gen.build(false, false);
   SUCCEED();
@@ -1099,10 +1115,10 @@ TEST_F(TestPDNViaTech, DbGenerateViaViaRectIncludesEnclosure)
                      /*columns=*/1,
                      /*cut_pitch_x=*/0,
                      /*cut_pitch_y=*/0,
-                     /*bot_enc_x=*/20,
-                     /*bot_enc_y=*/20,
-                     /*top_enc_x=*/40,
-                     /*top_enc_y=*/40,
+                     /*bottom_enclosure_x=*/20,
+                     /*bottom_enclosure_y=*/20,
+                     /*top_enclosure_x=*/40,
+                     /*top_enclosure_y=*/40,
                      s.bottom,
                      s.cut,
                      s.top);
@@ -1189,7 +1205,11 @@ TEST_F(TestPDNViaTech, DbArrayViaReportCountsEachViaOnce)
       block(), wire, odb::dbWireShapeType::STRIPE, 500, 500, {}, getLogger());
 
   const ViaReport expected{
-      {"CORE", 4}, {"END_ROW", 2}, {"END_COL", 2}, {"END_ROW_COL", 1}};
+      {"CORE", 4},
+      {"END_ROW", 2},
+      {"END_COL", 2},
+      {"END_ROW_COL", 1},
+  };
   EXPECT_EQ(array.getViaReport(), expected);
 }
 
@@ -1381,7 +1401,12 @@ TEST_F(TestPDNViaTech, DbGenerateStackedViaCanCacheOnlyIfEveryViaCan)
   const ViaStack s1 = makeBasicViaStack();
   const ViaStack s2 = addStackedLevel(s1);
   addCutEnclosureRule(s1.cut, 30, 30);
-  const ViaGenerator::Constraint fit_x{true, false, true, std::nullopt};
+  const ViaGenerator::Constraint fit_x{
+      .must_fit_x = true,
+      .must_fit_y = false,
+      .intersection_only = true,
+      .shared_width = std::nullopt,
+  };
   auto uncacheable
       = std::make_shared<GenerateViaGenerator>(getLogger(),
                                                s1.rule,
@@ -1871,7 +1896,12 @@ TEST_F(TestPDNViaTech, ViaGeneratorBuildOrCheckRejectsTooLargeOverhangRule)
     EXPECT_GE(enc->getY(), 1000);
   }
 
-  const ViaGenerator::Constraint must_fit{true, true, false, std::nullopt};
+  const ViaGenerator::Constraint must_fit{
+      .must_fit_x = true,
+      .must_fit_y = true,
+      .intersection_only = false,
+      .shared_width = std::nullopt,
+  };
   TechViaGenerator fits(getLogger(), s.via, tight, must_fit, tight, must_fit);
   EXPECT_FALSE(fits.build(false, false));
 }
@@ -2223,7 +2253,12 @@ TEST_F(TestPDNViaTech, ViaGeneratorMustFitXOnlyDrivesXAxisCheck)
 {
   const ViaStack s = makeBasicViaStack();
   const odb::Rect lower(0, 0, 200, 2000);
-  const ViaGenerator::Constraint must_fit_x{true, false, false, std::nullopt};
+  const ViaGenerator::Constraint must_fit_x{
+      .must_fit_x = true,
+      .must_fit_y = false,
+      .intersection_only = false,
+      .shared_width = std::nullopt,
+  };
   TechViaGenerator gen(getLogger(),
                        s.via,
                        lower,
@@ -2244,7 +2279,12 @@ TEST_F(TestPDNViaTech, ViaGeneratorMustFitXOverridesHorizontalBridging)
   const ViaStack s = makeBasicViaStack();
   // 40 < the 70-wide bottom enclosure -> the via overhangs both x sides.
   const odb::Rect lower(0, 0, 40, 2000);
-  const ViaGenerator::Constraint must_fit_x{true, false, false, std::nullopt};
+  const ViaGenerator::Constraint must_fit_x{
+      .must_fit_x = true,
+      .must_fit_y = false,
+      .intersection_only = false,
+      .shared_width = std::nullopt,
+  };
   TechViaGenerator gen(getLogger(),
                        s.via,
                        lower,
@@ -2259,7 +2299,12 @@ TEST_F(TestPDNViaTech, ViaGeneratorMustFitYOnlyDrivesYAxisCheck)
 {
   const ViaStack s = makeBasicViaStack();
   const odb::Rect lower(0, 0, 2000, 200);
-  const ViaGenerator::Constraint must_fit_y{false, true, false, std::nullopt};
+  const ViaGenerator::Constraint must_fit_y{
+      .must_fit_x = false,
+      .must_fit_y = true,
+      .intersection_only = false,
+      .shared_width = std::nullopt,
+  };
   TechViaGenerator gen(getLogger(),
                        s.via,
                        lower,
@@ -2278,7 +2323,12 @@ TEST_F(TestPDNViaTech, ViaGeneratorMustFitYOverridesVerticalBridging)
   const ViaStack s
       = makeBasicViaStack("", 50, 10, odb::dbTechLayerDir::VERTICAL);
   const odb::Rect lower(0, 0, 2000, 40);
-  const ViaGenerator::Constraint must_fit_y{false, true, false, std::nullopt};
+  const ViaGenerator::Constraint must_fit_y{
+      .must_fit_x = false,
+      .must_fit_y = true,
+      .intersection_only = false,
+      .shared_width = std::nullopt,
+  };
   TechViaGenerator gen(getLogger(),
                        s.via,
                        lower,
@@ -2669,7 +2719,7 @@ TEST_F(TestPDNViaTech, ViaGeneratorSplitCutArrayTakesShortCircuitBranch)
 
   const odb::Rect r(0, 0, 2000, 2000);
   TechViaGenerator gen(getLogger(), s.via, r, loose(), r, loose());
-  gen.setSplitCutArray(/*split_bot=*/true, /*split_top=*/true);
+  gen.setSplitCutArray(/*split_cuts_bot=*/true, /*split_cuts_top=*/true);
   EXPECT_TRUE(gen.build(false, false));
   EXPECT_TRUE(gen.isSplitCutArray());
 }
@@ -2685,8 +2735,8 @@ TEST_F(TestPDNViaTech, ViaGeneratorEnclosureRuleClassFilterMatches)
   auto* cls = addCutClassMatching(s, "VC", /*cut_dim=*/50);
   auto* enc_rule
       = addCutEnclosureRule(s.cut,
-                            /*first=*/5,
-                            /*second=*/5,
+                            /*first_overhang=*/5,
+                            /*second_overhang=*/5,
                             odb::dbTechLayerCutEnclosureRule::DEFAULT);
   enc_rule->setCutClass(cls);
 
@@ -2705,7 +2755,8 @@ TEST_F(TestPDNViaTech, ViaGeneratorEnclosureRuleClassFilterRejectsOther)
   // Add an unrelated class and attach a too-big enclosure rule to it.
   auto* other_cls = odb::dbTechLayerCutClassRule::create(s.cut, "OTHER");
   other_cls->setWidth(999);  // won't match the cut
-  auto* enc_rule = addCutEnclosureRule(s.cut, /*first=*/9999, /*second=*/9999);
+  auto* enc_rule = addCutEnclosureRule(
+      s.cut, /*first_overhang=*/9999, /*second_overhang=*/9999);
   enc_rule->setCutClass(other_cls);
 
   const odb::Rect r(0, 0, 2000, 2000);
@@ -2812,7 +2863,7 @@ TEST_F(TestPDNViaTech, ViaGeneratorUpdateCutSpacingMinDim1Max2)
 {
   ViaStack s = makeBasicViaStack();
   setCutLayerSpacing(s, /*spacing=*/30);  // pitch 80
-  addAdjacentCutsSpacingRule(s.cut, /*spacing=*/200, /*adj=*/2);
+  addAdjacentCutsSpacingRule(s.cut, /*cut_spacing=*/200, /*adjacent_cuts=*/2);
 
   const odb::Rect r(0, 0, 2000, 2000);
   TechViaGenerator gen(getLogger(), s.via, r, loose(), r, loose());
@@ -2830,7 +2881,7 @@ TEST_F(TestPDNViaTech, ViaGeneratorUpdateCutSpacingMinDim2Max2)
 {
   ViaStack s = makeBasicViaStack();
   setCutLayerSpacing(s, /*spacing=*/30);
-  addAdjacentCutsSpacingRule(s.cut, /*spacing=*/200, /*adj=*/2);
+  addAdjacentCutsSpacingRule(s.cut, /*cut_spacing=*/200, /*adjacent_cuts=*/2);
 
   const odb::Rect r(0, 0, 2000, 2000);
   TechViaGenerator gen(getLogger(), s.via, r, loose(), r, loose());
@@ -2848,7 +2899,7 @@ TEST_F(TestPDNViaTech, ViaGeneratorUpdateCutSpacingMinDim3)
 {
   ViaStack s = makeBasicViaStack();
   setCutLayerSpacing(s, /*spacing=*/30);
-  addAdjacentCutsSpacingRule(s.cut, /*spacing=*/200, /*adj=*/3);
+  addAdjacentCutsSpacingRule(s.cut, /*cut_spacing=*/200, /*adjacent_cuts=*/3);
 
   const odb::Rect r(0, 0, 2000, 2000);
   TechViaGenerator gen(getLogger(), s.via, r, loose(), r, loose());
@@ -2935,7 +2986,7 @@ TEST_F(TestPDNViaTech, ViaGeneratorEnclosureRuleHonorsMinWidth)
 {
   ViaStack s = makeBasicViaStack();
   odb::dbTechLayerCutEnclosureRule* rule
-      = addCutEnclosureRule(s.cut, /*first=*/5, /*second=*/5);
+      = addCutEnclosureRule(s.cut, /*first_overhang=*/5, /*second_overhang=*/5);
   rule->setMinWidth(10);
   rule->setWidthValid(true);
 
@@ -3120,7 +3171,7 @@ TEST_F(TestPDNViaTech, ViaGeneratorSplitCutArrayHonorsMaxRowsAndColumns)
 
   const odb::Rect r(0, 0, 2000, 2000);
   TechViaGenerator gen(getLogger(), s.via, r, loose(), r, loose());
-  gen.setSplitCutArray(/*split_bot=*/true, /*split_top=*/true);
+  gen.setSplitCutArray(/*split_cuts_bot=*/true, /*split_cuts_top=*/true);
   gen.setMaxRows(2);
   gen.setMaxColumns(3);
   ASSERT_TRUE(gen.build(false, false));
@@ -3191,7 +3242,12 @@ TEST_F(TestPDNViaTech, ViaGeneratorSharedWidthBringsWidthRulesIntoForce)
 
   const odb::Rect lower(0, 0, 2000, 100);
   const odb::Rect upper(0, 0, 100, 2000);
-  const ViaGenerator::Constraint shared{false, false, false, 200};
+  const ViaGenerator::Constraint shared{
+      .must_fit_x = false,
+      .must_fit_y = false,
+      .intersection_only = false,
+      .shared_width = 200,
+  };
 
   GenerateViaGenerator neither(
       getLogger(), s.rule, lower, loose(), upper, loose());
@@ -3288,7 +3344,12 @@ TEST_F(TestPDNViaTech, ViaGeneratorTakesEnclosureFromTheStrapPastTheOverlap)
 
   const odb::Rect strap(0, 0, 400, 2000);
   const odb::Rect narrow(160, 900, 240, 1100);
-  const ViaGenerator::Constraint fit_x{true, false, true, std::nullopt};
+  const ViaGenerator::Constraint fit_x{
+      .must_fit_x = true,
+      .must_fit_y = false,
+      .intersection_only = true,
+      .shared_width = std::nullopt,
+  };
 
   GenerateViaGenerator bottom(
       getLogger(), s.rule, strap, fit_x, narrow, loose());
@@ -3383,7 +3444,7 @@ TEST_F(TestPDNViaTech, ViaGeneratorGenerateSplitCutPath)
 
   const odb::Rect r(0, 0, 2000, 2000);
   TechViaGenerator gen(getLogger(), s.via, r, loose(), r, loose());
-  gen.setSplitCutArray(/*split_bot=*/true, /*split_top=*/false);
+  gen.setSplitCutArray(/*split_cuts_bot=*/true, /*split_cuts_top=*/false);
   if (!gen.build(false, false)) {
     GTEST_SKIP() << "split-cut build did not place a via";
   }
@@ -3489,12 +3550,19 @@ TEST_F(TestPDNViaTech, GeneratedOddDeficitDoesNotRoundToZero)
 {
   tech()->setManufacturingGrid(1);
   const ViaStack s = makeBasicViaStack("", 50, 0);
-  const ViaGenerator::Constraint fit{true, true, true, std::nullopt};
-  for (const auto& [size, expected] : {std::pair{48, -1},
-                                       std::pair{49, -1},
-                                       std::pair{50, 0},
-                                       std::pair{69, 9},
-                                       std::pair{70, 10}}) {
+  const ViaGenerator::Constraint fit{
+      .must_fit_x = true,
+      .must_fit_y = true,
+      .intersection_only = true,
+      .shared_width = std::nullopt,
+  };
+  for (const auto& [size, expected] : {
+           std::pair{48, -1},
+           std::pair{49, -1},
+           std::pair{50, 0},
+           std::pair{69, 9},
+           std::pair{70, 10},
+       }) {
     SCOPED_TRACE(size);
     const odb::Rect r(0, 0, size, size);
     TestableGenerateVia gen(getLogger(), s.rule, r, fit, r, fit);
@@ -3510,7 +3578,12 @@ TEST_F(TestPDNViaTech, GeneratedOddDeficitDoesNotRoundToZero)
 TEST_F(TestPDNViaTech, GeneratedBuildRejectsInsufficientDefaultEnclosure)
 {
   const ViaStack s = makeBasicViaStack("", 140, 20);
-  const ViaGenerator::Constraint fit{true, true, true, std::nullopt};
+  const ViaGenerator::Constraint fit{
+      .must_fit_x = true,
+      .must_fit_y = true,
+      .intersection_only = true,
+      .shared_width = std::nullopt,
+  };
   for (const int size : {20, 160, 180}) {
     SCOPED_TRACE(size);
     const odb::Rect r(0, 0, size, size);
@@ -3671,7 +3744,11 @@ class TestMostlyContains : public PdnTest
                                 bool intersection_only) const
   {
     const ViaGenerator::Constraint constraint{
-        false, false, intersection_only, std::nullopt};
+        .must_fit_x = false,
+        .must_fit_y = false,
+        .intersection_only = intersection_only,
+        .shared_width = std::nullopt,
+    };
     return gen_->callMostlyContains(
         fullShape(), intersection, small, constraint, layer);
   }
@@ -3787,7 +3864,12 @@ TEST_F(TestMostlyContains, NullLayerCannotBridge)
 // must_fit_x checks x only: a shape that spills in y is still accepted...
 TEST_F(TestMostlyContains, MustFitXChecksOnlyTheXAxis)
 {
-  const ViaGenerator::Constraint must_fit_x{true, false, false, std::nullopt};
+  const ViaGenerator::Constraint must_fit_x{
+      .must_fit_x = true,
+      .must_fit_y = false,
+      .intersection_only = false,
+      .shared_width = std::nullopt,
+  };
   EXPECT_TRUE(checkConstrained(odb::Rect(10, 10, 90, 90), nullptr, must_fit_x));
   EXPECT_TRUE(
       checkConstrained(odb::Rect(10, -10, 90, 110), nullptr, must_fit_x));
@@ -3805,7 +3887,12 @@ TEST_F(TestMostlyContains, MustFitXChecksOnlyTheXAxis)
 // reordered below the bridging tier.
 TEST_F(TestMostlyContains, MustFitXOverridesHorizontalBridging)
 {
-  const ViaGenerator::Constraint must_fit_x{true, false, false, std::nullopt};
+  const ViaGenerator::Constraint must_fit_x{
+      .must_fit_x = true,
+      .must_fit_y = false,
+      .intersection_only = false,
+      .shared_width = std::nullopt,
+  };
   const odb::Rect bridging(-10, 10, 110, 90);
   ASSERT_TRUE(check(bridging, horizontal_));  // tier 3 would accept
   EXPECT_FALSE(checkConstrained(bridging, horizontal_, must_fit_x));
@@ -3814,7 +3901,12 @@ TEST_F(TestMostlyContains, MustFitXOverridesHorizontalBridging)
 // must_fit_y is the mirror image on both counts.
 TEST_F(TestMostlyContains, MustFitYChecksOnlyTheYAxis)
 {
-  const ViaGenerator::Constraint must_fit_y{false, true, false, std::nullopt};
+  const ViaGenerator::Constraint must_fit_y{
+      .must_fit_x = false,
+      .must_fit_y = true,
+      .intersection_only = false,
+      .shared_width = std::nullopt,
+  };
   EXPECT_TRUE(checkConstrained(odb::Rect(10, 10, 90, 90), nullptr, must_fit_y));
   EXPECT_TRUE(
       checkConstrained(odb::Rect(-10, 10, 110, 90), nullptr, must_fit_y));
@@ -3822,7 +3914,12 @@ TEST_F(TestMostlyContains, MustFitYChecksOnlyTheYAxis)
 
 TEST_F(TestMostlyContains, MustFitYOverridesVerticalBridging)
 {
-  const ViaGenerator::Constraint must_fit_y{false, true, false, std::nullopt};
+  const ViaGenerator::Constraint must_fit_y{
+      .must_fit_x = false,
+      .must_fit_y = true,
+      .intersection_only = false,
+      .shared_width = std::nullopt,
+  };
   const odb::Rect bridging(10, -10, 90, 110);
   ASSERT_TRUE(check(bridging, vertical_));  // tier 3 would accept
   EXPECT_FALSE(checkConstrained(bridging, vertical_, must_fit_y));
@@ -3831,7 +3928,12 @@ TEST_F(TestMostlyContains, MustFitYOverridesVerticalBridging)
 // Both constraints together require containment on both axes.
 TEST_F(TestMostlyContains, MustFitBothRequiresBothAxes)
 {
-  const ViaGenerator::Constraint must_fit_both{true, true, false, std::nullopt};
+  const ViaGenerator::Constraint must_fit_both{
+      .must_fit_x = true,
+      .must_fit_y = true,
+      .intersection_only = false,
+      .shared_width = std::nullopt,
+  };
   EXPECT_TRUE(
       checkConstrained(odb::Rect(10, 10, 90, 90), horizontal_, must_fit_both));
   EXPECT_FALSE(checkConstrained(

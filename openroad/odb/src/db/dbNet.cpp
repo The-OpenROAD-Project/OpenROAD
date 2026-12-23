@@ -1344,25 +1344,18 @@ bool dbNet::isConnectedByAbutment() const
       return false;
     }
 
-    dbInst* inst = iterm->getInst();
-    if (inst->isPlaced()) {
-      const dbTransform transform = inst->getTransform();
-
-      for (dbMPin* mpin : mterm->getMPins()) {
-        for (dbBox* box : mpin->getGeometry()) {
-          dbTechLayer* tech_layer = box->getTechLayer();
-          if (tech_layer->getType() != dbTechLayerType::ROUTING) {
-            continue;
-          }
-          odb::Rect rect = box->getBox();
-          transform.apply(rect);
-          if (first_mterm) {
-            first_pin_boxes.emplace_back(tech_layer, rect);
-          } else {
-            for (const auto& [first_layer, first_pin_box] : first_pin_boxes) {
-              if (tech_layer == first_layer && rect.intersects(first_pin_box)) {
-                return true;
-              }
+    if (iterm->getInst()->isPlaced()) {
+      // getGeometries() expands pin vias into their per-layer shapes.
+      for (const auto& [tech_layer, rect] : iterm->getGeometries()) {
+        if (tech_layer->getType() != dbTechLayerType::ROUTING) {
+          continue;
+        }
+        if (first_mterm) {
+          first_pin_boxes.emplace_back(tech_layer, rect);
+        } else {
+          for (const auto& [first_layer, first_pin_box] : first_pin_boxes) {
+            if (tech_layer == first_layer && rect.intersects(first_pin_box)) {
+              return true;
             }
           }
         }

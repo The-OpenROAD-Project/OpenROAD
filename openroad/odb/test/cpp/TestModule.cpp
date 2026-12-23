@@ -86,7 +86,7 @@ void DbStrDebugHierarchy(dbBlock* block, std::stringstream& str_db)
     sprintf(tmp_str,
             "\tModule %s %s\n",
             (cur_obj == block->getTopModule()) ? "(Top Module)" : "",
-            (cur_obj)->getName());
+            cur_obj->getName());
     str_db << tmp_str;
     // in case of top level, care as the bterms double up as pins
     if (cur_obj == block->getTopModule()) {
@@ -111,10 +111,9 @@ void DbStrDebugHierarchy(dbBlock* block, std::stringstream& str_db)
           tmp_str,
           "\t\tPort %s Net %s (%d)\n",
           module_port->getName(),
-          (module_port->getModNet())
-              ? (module_port->getModNet()->getName().c_str())
-              : "No-modnet",
-          (module_port->getModNet()) ? module_port->getModNet()->getId() : -1);
+          module_port->getModNet() ? module_port->getModNet()->getName().c_str()
+                                   : "No-modnet",
+          module_port->getModNet() ? module_port->getModNet()->getId() : -1);
       str_db << tmp_str;
       sprintf(tmp_str,
               "\t\tPort parent %s\n\n",
@@ -147,7 +146,7 @@ void DbStrDebugHierarchy(dbBlock* block, std::stringstream& str_db)
                 miterm_pin->getName(),
                 miterm_pin->getId(),
                 miterm_pin->getModNet()
-                    ? (miterm_pin->getModNet()->getName().c_str())
+                    ? miterm_pin->getModNet()->getName().c_str()
                     : "No-net",
                 miterm_pin->getModNet() ? miterm_pin->getModNet()->getId() : 0);
         str_db << tmp_str;
@@ -1000,7 +999,7 @@ struct HierarchyFixture : public SimpleDbFixture
     for (const char* p = str.c_str(); p && *p != '\0'; p++) {
       signature += ((*p) * 5);
     }
-    (void) (signature);
+    (void) signature;
   }
 
   dbLib* lib;

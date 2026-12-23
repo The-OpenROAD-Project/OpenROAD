@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 #include <stdlib.h>  // NOLINT(modernize-deprecated-headers): for mkdtemp()
+#ifdef __APPLE__
 #include <unistd.h>  // macOS declares mkdtemp() here rather than in stdlib.h
+#endif
 
 #include <filesystem>
 #include <fstream>

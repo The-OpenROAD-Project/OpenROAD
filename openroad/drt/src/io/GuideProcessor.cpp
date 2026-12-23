@@ -77,6 +77,60 @@ std::string getPinName(const frBlockObject* pin)
   }
   return static_cast<const frInstTerm*>(pin)->getName();
 }
+
+/**
+ * @brief Maps each gcell (index and layer) holding an access point of the pin
+ * to the ports whose access points it holds.
+ * @note Assumes pin's typeId() is either frcBTerm or frcInstTerm
+ */
+std::map<odb::Point3D, std::set<int>> getPortGCells(const frDesign* design,
+                                                    const frBlockObject* pin)
+{
+  std::map<odb::Point3D, std::set<int>> port_gcells;
+  if (pin->typeId() != frcInstTerm) {
+    return port_gcells;
+  }
+  const auto iterm = static_cast<const frInstTerm*>(pin);
+  const odb::dbTransform transform = iterm->getInst()->getNoRotationTransform();
+  const int pin_access_idx = iterm->getInst()->getPinAccessIdx();
+  const auto& mpins = iterm->getTerm()->getPins();
+  for (int port = 0; port < std::ssize(mpins); port++) {
+    const auto& mpin = mpins[port];
+    if (!mpin->hasPinAccess()) {
+      continue;
+    }
+    for (const auto& ap :
+         mpin->getPinAccess(pin_access_idx)->getAccessPoints()) {
+      odb::Point ap_loc = ap->getPoint();
+      transform.apply(ap_loc);
+      for (const auto& idx : design->getTopBlock()->getGCellIndices(ap_loc)) {
+        port_gcells[odb::Point3D(idx, ap->getLayerNum())].insert(port);
+      }
+    }
+  }
+  return port_gcells;
+}
+
+/**
+ * @brief Checks if the pin has access points on more than one of its ports.
+ * @note Assumes pin's typeId() is either frcBTerm or frcInstTerm
+ */
+bool hasMultiPortAccess(const frBlockObject* pin)
+{
+  if (pin->typeId() != frcInstTerm) {
+    return false;
+  }
+  const auto iterm = static_cast<const frInstTerm*>(pin);
+  const int pin_access_idx = iterm->getInst()->getPinAccessIdx();
+  int ports_with_aps = 0;
+  for (const auto& mpin : iterm->getTerm()->getPins()) {
+    if (mpin->hasPinAccess()
+        && mpin->getPinAccess(pin_access_idx)->getNumAccessPoints() > 0) {
+      ports_with_aps++;
+    }
+  }
+  return ports_with_aps > 1;
+}
 /**
  * Returns the preferred access point for required pin.
  *
@@ -1507,6 +1561,14 @@ GuidePathFinder::GuidePathFinder(
       pin_gcell_map_(pin_gcell_map),
       rects_(rects)
 {
+  multi_port_pins_.reserve(pins.size());
+  pin_port_gcells_.resize(pins.size());
+  for (int i = 0; i < std::ssize(pins); i++) {
+    multi_port_pins_.push_back(hasMultiPortAccess(pins[i]));
+    if (multi_port_pins_[i]) {
+      pin_port_gcells_[i] = getPortGCells(design, pins[i]);
+    }
+  }
   buildNodeMap(rects, pin_gcell_map);
   constructAdjList();
   is_on_path_.resize(getNodeCount(), false);
@@ -1550,6 +1612,10 @@ std::vector<std::vector<odb::Point3D>> GuidePathFinder::getPinToGCellList(
     if (!visited_[i]) {
       continue;
     }
+    if (isGuideIdx(i) && isGuideIdx(prev_idx_[i])) {
+      addStrongPortGCells(prev_idx_[i], i, pin_to_gcell);
+      continue;
+    }
     int pin_idx, guide_idx;
     if (isPinIdx(i) && isGuideIdx(prev_idx_[i])) {
       pin_idx = i;
@@ -1577,6 +1643,25 @@ std::vector<std::vector<odb::Point3D>> GuidePathFinder::getPinToGCellList(
     }
   }
   return pin_to_gcell;
+}
+
+void GuidePathFinder::addStrongPortGCells(
+    const int from_guide,
+    const int to_guide,
+    std::vector<std::vector<odb::Point3D>>& pin_to_gcell) const
+{
+  const auto it = strong_port_edges_.find({from_guide, to_guide});
+  if (it == strong_port_edges_.end()) {
+    return;
+  }
+  for (const StrongPortEdge& edge : it->second) {
+    auto& gcells = pin_to_gcell[edge.pin_idx];
+    for (const odb::Point3D& gcell : {edge.from_gcell, edge.to_gcell}) {
+      if (std::ranges::find(gcells, gcell) == gcells.end()) {
+        gcells.push_back(gcell);
+      }
+    }
+  }
 }
 
 std::vector<std::pair<frBlockObject*, odb::Point>> GuidePathFinder::getGRPins(
@@ -1747,6 +1832,9 @@ GuidePathFinder::commitPathToGuides(
 void GuidePathFinder::constructAdjList()
 {
   adj_list_.resize(getNodeCount());
+  pin_guides_.resize(getPinCount());
+  // per multi-port pin: the guides touching it and the ports at each touch
+  std::map<int, std::vector<PortTouch>> port_touches;
   for (const auto& [pt, indices] : node_map_) {
     const frLayerNum layer_num = pt.z();
     for (auto it1 = indices.begin(); it1 != indices.end(); it1++) {
@@ -1772,7 +1860,20 @@ void GuidePathFinder::constructAdjList()
           // one pin, one gcell
           auto guide_idx = std::min(idx1, idx2);
           auto pin_idx = std::max(idx1, idx2);
-          if (router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH || isForceFeedThrough()) {
+          const int true_pin_idx = getTruePinIdx(pin_idx);
+          pin_guides_[true_pin_idx].push_back(guide_idx);
+          if (multi_port_pins_[true_pin_idx]) {
+            const auto& port_gcells = pin_port_gcells_[true_pin_idx];
+            const auto ports_it = port_gcells.find(pt);
+            if (ports_it != port_gcells.end()) {
+              port_touches[true_pin_idx].push_back({
+                  .guide_idx = guide_idx,
+                  .gcell = pt,
+                  .ports = ports_it->second,
+              });
+            }
+          }
+          if (isFeedThroughPin(pin_idx)) {
             adj_list_[pin_idx].push_back(guide_idx);
             adj_list_[guide_idx].push_back(pin_idx);
           } else {
@@ -1798,6 +1899,38 @@ void GuidePathFinder::constructAdjList()
       }
     }
   }
+  addStrongPortEdges(port_touches);
+}
+
+void GuidePathFinder::addStrongPortEdges(
+    const std::map<int, std::vector<PortTouch>>& port_touches)
+{
+  for (const auto& [pin_idx, touches] : port_touches) {
+    for (auto it1 = touches.begin(); it1 != touches.end(); ++it1) {
+      for (auto it2 = std::next(it1); it2 != touches.end(); ++it2) {
+        const PortTouch& touch1 = *it1;
+        const PortTouch& touch2 = *it2;
+        if (touch1.guide_idx == touch2.guide_idx
+            || std::ranges::none_of(touch1.ports, [&](const int port) {
+                 return touch2.ports.contains(port);
+               })) {
+          continue;
+        }
+        adj_list_[touch1.guide_idx].push_back(touch2.guide_idx);
+        adj_list_[touch2.guide_idx].push_back(touch1.guide_idx);
+        strong_port_edges_[{touch1.guide_idx, touch2.guide_idx}].push_back({
+            .pin_idx = pin_idx,
+            .from_gcell = touch1.gcell,
+            .to_gcell = touch2.gcell,
+        });
+        strong_port_edges_[{touch2.guide_idx, touch1.guide_idx}].push_back({
+            .pin_idx = pin_idx,
+            .from_gcell = touch2.gcell,
+            .to_gcell = touch1.gcell,
+        });
+      }
+    }
+  }
 }
 
 std::priority_queue<GuidePathFinder::Wavefront>
@@ -1811,6 +1944,10 @@ GuidePathFinder::getInitSearchQueue()
     // push every visited node into pq
     for (int i = 0; i < getNodeCount(); i++) {
       if (is_on_path_[i]) {
+        if (isPinIdx(i) && multi_port_pins_[getTruePinIdx(i)]) {
+          // a path may end at the pin but not continue from it
+          continue;
+        }
         if (router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH && isPinIdx(i)) {
           // TODO: set cost to 0
           queue.push({i, prev_idx_[i], 2});
@@ -1824,6 +1961,12 @@ GuidePathFinder::getInitSearchQueue()
     }
   }
   return queue;
+}
+
+bool GuidePathFinder::isFeedThroughPin(const int idx) const
+{
+  return (router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH || isForceFeedThrough())
+         && !multi_port_pins_[getTruePinIdx(idx)];
 }
 
 bool GuidePathFinder::traverseGraph()
@@ -1880,21 +2023,32 @@ bool GuidePathFinder::traverseGraph()
   return success;
 }
 
-void GuidePathFinder::bfs(int node_idx)
+void GuidePathFinder::bfs(const std::vector<int>& seeds)
 {
-  visited_.clear();
-  visited_.resize(getNodeCount(), false);
-  std::queue<Wavefront> queue;
-  queue.push({node_idx, -1, 0});
+  visited_.assign(getNodeCount(), false);
+  std::queue<int> queue;
+  auto visit = [&](const int idx) {
+    if (!visited_[idx]) {
+      visited_[idx] = true;
+      queue.push(idx);
+    }
+  };
+  for (const int seed : seeds) {
+    visited_[seed] = true;
+    const auto& neighbors
+        = isPinIdx(seed) ? pin_guides_[getTruePinIdx(seed)] : adj_list_[seed];
+    for (const int neighbor_idx : neighbors) {
+      visit(neighbor_idx);
+    }
+  }
   while (!queue.empty()) {
-    auto curr_wavefront = queue.front();
+    const int node_idx = queue.front();
     queue.pop();
-    visited_[curr_wavefront.node_idx] = true;
-    for (auto neighbor_idx : adj_list_[curr_wavefront.node_idx]) {
-      if (!visited_[neighbor_idx]) {
-        queue.push(
-            {neighbor_idx, curr_wavefront.node_idx, curr_wavefront.cost + 1});
-      }
+    if (isPinIdx(node_idx) && !isFeedThroughPin(node_idx)) {
+      continue;
+    }
+    for (const int neighbor_idx : adj_list_[node_idx]) {
+      visit(neighbor_idx);
     }
   }
 }
@@ -1917,9 +2071,21 @@ void GuidePathFinder::connectDisconnectedComponents(
     }
     return indices;
   };
-  bfs(getGuideCount());
+  // The connected part grows from the guides and feedthrough pins already on
+  // the path. A pin that is not a feedthrough is not a seed, as its other
+  // ports may touch guides the path cannot reach.
+  std::vector<int> seeds;
+  for (int i = 0; i < getNodeCount(); i++) {
+    if (is_on_path_[i] && (!isPinIdx(i) || isFeedThroughPin(i))) {
+      seeds.push_back(i);
+    }
+  }
+  if (seeds.empty()) {
+    seeds.push_back(getGuideCount());
+  }
+  bfs(seeds);
   const auto component1 = getVisitedIndices();
-  bfs(unvisited_pin_idx);
+  bfs({unvisited_pin_idx});
   const auto component2 = getVisitedIndices();
   BridgeGuide best_bridge;
 

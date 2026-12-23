@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <set>
 #include <string>
@@ -21,6 +22,7 @@
 #include "sta/SdcClass.hh"
 #include "sta/Units.hh"
 #include "timing_report.h"
+#include "tst/db_fixture.h"
 #include "tst/nangate45_fixture.h"
 
 namespace web {
@@ -91,7 +93,10 @@ class UnconstrainedTimingReportTest : public tst::Nangate45Fixture
     odb::dbMaster* buffer = lib_->findMaster("BUF_X1");
     ASSERT_NE(buffer, nullptr);
     tst::InstOptions options;
-    options.iterms = {{"in", "A"}, {"out", "Z"}};
+    options.iterms = {
+        {.net_name = "in", .term_name = "A"},
+        {.net_name = "out", .term_name = "Z"},
+    };
     makeInst(block_, buffer, "buffer", options);
     makeBTerm(block_, "in", {});
     tst::BTermOptions output_options;
@@ -154,7 +159,10 @@ TEST_F(UnconstrainedTimingReportTest, ChipletInstancesMatchTheirPinPrefixes)
       = odb::dbChip::create(getDb(), getDb()->getTech(), "other");
   odb::dbBlock* other_block = odb::dbBlock::create(other, "other_top");
   tst::InstOptions buffer_options;
-  buffer_options.iterms = {{"in", "A"}, {"out", "Z"}};
+  buffer_options.iterms = {
+      {.net_name = "in", .term_name = "A"},
+      {.net_name = "out", .term_name = "Z"},
+  };
   makeInst(other_block, lib_->findMaster("BUF_X1"), "buffer", buffer_options);
 
   // Clocked launch/capture flops give both chiplets real timing paths even
@@ -164,11 +172,18 @@ TEST_F(UnconstrainedTimingReportTest, ChipletInstancesMatchTheirPinPrefixes)
   std::vector<odb::dbInst*> flops;
   for (odb::dbBlock* block : {block_, other_block}) {
     tst::InstOptions launch_options;
-    launch_options.iterms = {{"launch_in", "D"}, {"clk", "CK"}, {"in", "Q"}};
+    launch_options.iterms = {
+        {.net_name = "launch_in", .term_name = "D"},
+        {.net_name = "clk", .term_name = "CK"},
+        {.net_name = "in", .term_name = "Q"},
+    };
     flops.push_back(makeInst(block, flop, "launch", launch_options));
     tst::InstOptions capture_options;
-    capture_options.iterms
-        = {{"out", "D"}, {"clk", "CK"}, {"capture_out", "Q"}};
+    capture_options.iterms = {
+        {.net_name = "out", .term_name = "D"},
+        {.net_name = "clk", .term_name = "CK"},
+        {.net_name = "capture_out", .term_name = "Q"},
+    };
     flops.push_back(makeInst(block, flop, "capture", capture_options));
   }
 
@@ -236,7 +251,10 @@ class TimingConeGraphTest : public tst::Nangate45Fixture
       tst::InstOptions opts;
       opts.location = odb::Point(1000 * (i + 1), 1000);
       opts.status = odb::dbPlacementStatus::PLACED;
-      opts.iterms = {{netName(i).c_str(), "A"}, {netName(i + 1).c_str(), "Z"}};
+      opts.iterms = {
+          {.net_name = netName(i).c_str(), .term_name = "A"},
+          {.net_name = netName(i + 1).c_str(), .term_name = "Z"},
+      };
       makeInst(block_, buf, instName(i).c_str(), opts);
     }
 
@@ -311,8 +329,8 @@ TEST_F(TimingConeGraphTest, ConeLevelsFormAnUnbrokenChain)
       ++sourceless;
     }
     std::vector<int> sorted = node.source_indices;
-    std::sort(sorted.begin(), sorted.end());
-    EXPECT_EQ(std::adjacent_find(sorted.begin(), sorted.end()), sorted.end())
+    std::ranges::sort(sorted);
+    EXPECT_EQ(std::ranges::adjacent_find(sorted), sorted.end())
         << "a source listed twice would draw two identical flight lines";
   }
   // A linear chain: every node but the far end is driven by exactly one other.

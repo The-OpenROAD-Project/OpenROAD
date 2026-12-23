@@ -963,6 +963,9 @@ class WellFormedChecker
               "LibCellId ", c.cell().rawIndex(), " is not in the table"));
     }
     const LibCellInfo& info = design_.cells().info(c.cell());
+    if (const absl::Status supported = info.checkSupported(); !supported.ok()) {
+      return fail(id, supported.message());
+    }
     if (info.kind() != LibCellKind::kRegister) {
       return fail(id,
                   absl::StrCat("mapped register cell '",
@@ -1169,7 +1172,10 @@ class WellFormedChecker
     }
     const LibCellInfo& info
         = design_.cells().info(LibCellId(static_cast<uint32_t>(cell_id)));
-    if (info.numOutputs() == 0) {
+    if (const absl::Status supported = info.checkSupported(); !supported.ok()) {
+      return fail(id, supported.message());
+    }
+    if (info.numOutputs() == 0 && info.numTriPins() == 0) {
       return fail(id, absl::StrCat("cell '", info.name(), "' has no outputs"));
     }
     if (info.kind() == LibCellKind::kRegister) {

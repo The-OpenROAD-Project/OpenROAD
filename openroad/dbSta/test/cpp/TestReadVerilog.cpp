@@ -23,8 +23,6 @@ odb::dbModITerm* findChildModITerm(odb::dbModule* module,
   return mod_inst->findModITerm(port_name);
 }
 
-}  // namespace
-
 class TestReadVerilog : public tst::IntegratedFixture
 {
  public:
@@ -34,6 +32,8 @@ class TestReadVerilog : public tst::IntegratedFixture
   {
   }
 };
+
+}  // namespace
 
 // A child feedthrough shares a physical dbNet across its boundary, while
 // the parent input and output still belong to distinct local module nets.

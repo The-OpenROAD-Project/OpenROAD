@@ -66,7 +66,8 @@ class DetailedMgr
   DetailedMgr(Architecture* arch,
               Network* network,
               Grid* grid,
-              PlacementDRC* drc_engine);
+              PlacementDRC* drc_engine,
+              utl::Logger* logger);
   virtual ~DetailedMgr();
 
   void cleanup();
@@ -74,7 +75,6 @@ class DetailedMgr
   Architecture* getArchitecture() const { return arch_; }
   Network* getNetwork() const { return network_; }
 
-  void setLogger(utl::Logger* logger) { logger_ = logger; }
   utl::Logger* getLogger() const { return logger_; }
 
   Grid* getGrid() const { return grid_; }
@@ -352,7 +352,7 @@ class DetailedMgr
   Journal journal_;
 
   // For output.
-  utl::Logger* logger_ = nullptr;
+  utl::Logger* logger_;
 
   // Info about rows.
   int numSingleHeightRows_;

@@ -31,8 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <functional>
-#include <limits>
+#include <exception>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
@@ -174,13 +173,15 @@ void solveAll(fsv::Solver& solver,
   for (const int net : targets) {
     const auto start = std::chrono::steady_clock::now();
     const fsv::CapRow row = solver.solve(scene, net, {});
-    rows.push_back({group,
-                    name,
-                    geometry.netName(net),
-                    seconds(start),
-                    row,
-                    boxes,
-                    scene.minDimension()});
+    rows.push_back({
+        group,
+        name,
+        geometry.netName(net),
+        seconds(start),
+        row,
+        boxes,
+        scene.minDimension(),
+    });
   }
 }
 
@@ -216,11 +217,13 @@ void runStructures(fsv::Solver& solver, std::vector<Row>& rows, double& tables)
     std::string structure;
     double length;  // > 0: a cross section extruded to a line
   };
-  const std::vector<Case> cases{{"crossing", 0},
-                                {"conformal_line_ends", 0},
-                                {"conformal_crossing", 0},
-                                {"etch_stop_pair", 10},
-                                {"conformal_pair", 10}};
+  const std::vector<Case> cases{
+      {.structure = "crossing", .length = 0},
+      {.structure = "conformal_line_ends", .length = 0},
+      {.structure = "conformal_crossing", .length = 0},
+      {.structure = "etch_stop_pair", .length = 10},
+      {.structure = "conformal_pair", .length = 10},
+  };
   for (const Case& c : cases) {
     const fsv::Structure s = fsv::readStructure(c.structure, c.length);
     const fsv::Scene scene(s.geometry, s.stack);
@@ -243,12 +246,14 @@ void runCrossSections(fsv::Solver& solver,
                       std::vector<Row>& rows,
                       double& tables)
 {
-  for (const char* name : {"etch_stop_pair",
-                           "three_wires",
-                           "conformal_pair",
-                           "nested_conformal",
-                           "merged_conformal",
-                           "sky130_met1_pair"}) {
+  for (const char* name : {
+           "etch_stop_pair",
+           "three_wires",
+           "conformal_pair",
+           "nested_conformal",
+           "merged_conformal",
+           "sky130_met1_pair",
+       }) {
     const fsv::Structure s = fsv::readStructure(name);
     const fsv::Geometry2D section = fsv::crossSection(s.geometry);
     const fsv::Scene2D scene(section, s.stack);
@@ -318,8 +323,8 @@ void runNets(const Options& o,
     if (net == nullptr) {
       throw std::invalid_argument("net " + name + " is not in the design");
     }
-    const fsv::NetWindow window
-        = fsv::readNetWindow(block, {net}, extent, {o.halo, o.margin});
+    const fsv::NetWindow window = fsv::readNetWindow(
+        block, {net}, extent, {.halo = o.halo, .margin = o.margin});
     const fsv::Scene scene(window.geometry, stack);
     tables += warmUp(solver, scene, window.targets);
     solveAll(solver,

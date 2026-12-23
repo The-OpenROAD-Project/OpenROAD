@@ -150,6 +150,7 @@ cc_test(
         "//openroad/pex:index",
         "//openroad/pex:model",
         "//openroad/pex:network",
+        "//openroad/pex:options",
         "//openroad/pex:surroundings",
         "//openroad/tst:db_fixture",
         "@googletest//:gtest",
@@ -172,6 +173,7 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/pex:extractor",
         "//openroad/pex:model",
+        "//openroad/pex:options",
         "//openroad/pex:spef_writer",
         "//openroad/tst:db_fixture",
         "@googletest//:gtest",
@@ -193,6 +195,7 @@ EXPERIMENT_DEPS = [
     "//openroad/pex:cover_map",
     "//openroad/pex:model",
     "//openroad/pex:model_builder",
+    "//openroad/pex:options",
     "//openroad/pex:patterns",
 ]
 

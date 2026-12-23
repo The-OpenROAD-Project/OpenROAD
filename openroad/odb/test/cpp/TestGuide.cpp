@@ -16,7 +16,7 @@ TEST_F(SimpleDbFixture, test_default)
   dbGuide::create(net, layer, layer, {0, 100, 100, 200}, false);
   net->getGuides().reverse();
   EXPECT_EQ(net->getGuides().size(), 2);
-  dbGuide* guide = (dbGuide*) *net->getGuides().begin();
+  dbGuide* guide = *net->getGuides().begin();
   EXPECT_EQ(guide->getNet(), net);
   EXPECT_EQ(guide->getLayer(), layer);
   EXPECT_EQ(guide->getBox(), Rect(0, 0, 100, 100));

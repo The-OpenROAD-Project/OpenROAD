@@ -693,7 +693,8 @@ void _dbModule::copy(dbModule* old_module,
 {
   // Copy module instances and create iterm map
   ITMap it_map;  // map old iterm to new iterm
-  copyModuleInsts(old_module, new_module, new_mod_inst, it_map);
+  const ModuleMap module_map{{old_module, new_module}};
+  copyModuleInsts(module_map, new_mod_inst, it_map);
 
   // TODO: handle hierarchical child instances
 
@@ -822,158 +823,182 @@ void _dbModule::copyModulePorts(dbModule* old_module,
              mod_bt_map.size());
 }
 
-void _dbModule::copyModuleInsts(dbModule* old_module,
-                                dbModule* new_module,
+void _dbModule::copyModuleInsts(const ModuleMap& module_map,
                                 dbModInst* new_mod_inst,
                                 ITMap& it_map)
 {
+  dbModule* old_module = module_map.front().first;
+  dbModule* new_module = module_map.front().second;
   dbBlock* block = new_module->getOwner();
   const char hier_delimiter = block->getHierarchyDelimiter();
   utl::Logger* logger = old_module->getImpl()->getLogger();
 
+  // Net names are kept relative to the root of the copied hierarchy, so a
+  // net named "u0/alu0/_013_" in old mod inst "u0" becomes "<new>/alu0/_013_".
+  // A module without a mod inst (uninstantiated, or whose mod inst was
+  // already destroyed) gives no prefix to strip; its nets keep their base
+  // name.
+  std::string old_prefix;
+  if (dbModInst* old_mod_inst = old_module->getModInst()) {
+    old_prefix = old_mod_inst->getHierarchicalName() + hier_delimiter;
+  }
+  std::string new_prefix;
+  if (new_mod_inst) {
+    new_prefix = new_mod_inst->getHierarchicalName() + hier_delimiter;
+  }
+
   // Create a net name map (key: new net name, value: new dbNet*).
   std::map<std::string, dbNet*> new_net_name_map;
 
-  // Add insts to new module
-  for (dbInst* old_inst : old_module->getInsts()) {
-    // Decide an instance name.
-    // - Note that new_mod_inst can be null when the corresponding dbModule is
-    //   not instantiated.
-    std::string new_inst_name;
-    if (new_mod_inst) {
-      new_inst_name = new_mod_inst->getHierarchicalName();
-      new_inst_name += hier_delimiter;
+  for (const auto& [old_mod, new_mod] : module_map) {
+    // Decide the instance name prefix.
+    // - Note that new_mod has no mod inst when the copy is into an
+    //   uninstantiated dbModule.
+    std::string new_inst_prefix;
+    if (dbModInst* mod_inst = new_mod->getModInst()) {
+      new_inst_prefix = mod_inst->getHierarchicalName() + hier_delimiter;
     }
 
-    new_inst_name += block->getBaseName(old_inst->getConstName());
+    // Add insts to new module
+    for (dbInst* old_inst : old_mod->getInsts()) {
+      std::string new_inst_name
+          = new_inst_prefix + block->getBaseName(old_inst->getConstName());
 
-    // Create an instance of the same master
-    dbInst* new_inst = dbInst::makeUniqueDbInst(new_module->getOwner(),
-                                                old_inst->getMaster(),
-                                                new_inst_name.c_str(),
-                                                /* phyical only */ false,
-                                                new_module);
-    if (new_inst) {
-      debugPrint(logger,
-                 utl::ODB,
-                 "replace_design",
-                 1,
-                 "Created module instance '{}' with master '{}'",
-                 new_inst->getName(),
-                 old_inst->getMaster()->getName());
-    } else {
-      logger->error(utl::ODB,
-                    13,
-                    "Module instance '{}' with master '{}' cannot be created",
-                    new_inst_name,
-                    old_inst->getMaster()->getName());
-    }
-
-    // Map old iterms to new iterms and connect iterms that are local to this
-    // module only.  Nets that connect to iterms of other modules will be
-    // done outside this API in dbModInst::swapMaster().
-    dbSet<dbITerm> old_iterms = old_inst->getITerms();
-    dbSet<dbITerm> new_iterms = new_inst->getITerms();
-    dbSet<dbITerm>::iterator iter1, iter2;
-    iter1 = old_iterms.begin();
-    iter2 = new_iterms.begin();
-    for (; iter1 != old_iterms.end() && iter2 != new_iterms.end();
-         ++iter1, ++iter2) {
-      dbITerm* old_iterm = *iter1;
-      dbITerm* new_iterm = *iter2;
-      it_map[old_iterm] = new_iterm;
-      debugPrint(logger,
-                 utl::ODB,
-                 "replace_design",
-                 1,
-                 "  old iterm {} maps to new iterm {}",
-                 old_iterm->getName(),
-                 new_iterm->getName());
-      dbNet* old_net = old_iterm->getNet();
-      if (old_net == nullptr) {
-        continue;
-      }
-
-      //
-      // Create a local net only if it connects to iterms inside this module
-      //
-      std::string new_net_name;
-      if (new_mod_inst) {
-        new_net_name = new_mod_inst->getHierarchicalName();
-        new_net_name += hier_delimiter;
-      }
-
-      // Check if the flat net is an internal net within old_module
-      // - If the old net is an internal net, a new net should be created.
-      // - If the old net is an external net, a new net will be created later
-      //   by boundary IO handling logic.
-      // - Note that if old modnet is connected to a dbModBTerm and its
-      //   corresponding dbModITerm is unconnected (has_parent_modnet == false),
-      //   a new net should be created.
-      // - If old_module is uninstantiated module, every net in the module is
-      //   an internal net.
-      //   e.g., No module instance.
-      //         net_name = "_001_"     <-- Internal net.
-      //
-      // - Otherwise, an internal net should have the hierarchy prefix
-      //   (= module instance hierarchical name).
-      //   e.g., modinst_name = "u0/alu0"
-      //         net_name = u0/alu0/_001_   <-- Internal net.
-      //         net_name = u0/_001_        <-- External net crossing module
-      //                                        boundary.
-      std::string old_net_name = old_net->getName();
-      dbModNet* old_mod_net = old_iterm->getModNet();
-      bool has_parent_modnet
-          = (old_mod_net && old_mod_net->getFirstParentModNet());
-      if (!old_net->isInternalTo(old_module) && has_parent_modnet) {
-        // Skip external net crossing module boundary.
-        // It will be connected later.
-        debugPrint(logger,
-                   utl::ODB,
-                   "replace_design",
-                   3,
-                   "    Skip: non-internal dbNet '{}' of old_module '{}'.\n",
-                   old_net_name,
-                   old_module->getHierarchicalName());
-        continue;
-      }
-
-      new_net_name += block->getBaseName(old_net_name.c_str());
-      auto it = new_net_name_map.find(new_net_name);
-      if (it != new_net_name_map.end()) {
-        // Connect to an existing local net
-        dbNet* new_net = (*it).second;
-        new_iterm->connect(new_net);
+      // Create an instance of the same master
+      dbInst* new_inst = dbInst::makeUniqueDbInst(block,
+                                                  old_inst->getMaster(),
+                                                  new_inst_name.c_str(),
+                                                  /* phyical only */ false,
+                                                  new_mod);
+      if (new_inst) {
         debugPrint(logger,
                    utl::ODB,
                    "replace_design",
                    1,
-                   "  connected iterm '{}' to existing local net '{}'",
-                   new_iterm->getName(),
-                   new_net->getName());
+                   "Created module instance '{}' with master '{}'",
+                   new_inst->getName(),
+                   old_inst->getMaster()->getName());
       } else {
-        // Create and connect to a new local net
-        assert(block->findNet(new_net_name.c_str()) == nullptr);
-        dbNet* new_net
-            = dbNet::create(new_module->getOwner(), new_net_name.c_str());
-        new_iterm->connect(new_net);
+        logger->error(utl::ODB,
+                      13,
+                      "Module instance '{}' with master '{}' cannot be created",
+                      new_inst_name,
+                      old_inst->getMaster()->getName());
+      }
+
+      // Map old iterms to new iterms and connect iterms that are local to
+      // this module only.  Nets that connect to iterms of other modules will
+      // be done outside this API in dbModInst::swapMaster().
+      dbSet<dbITerm> old_iterms = old_inst->getITerms();
+      dbSet<dbITerm> new_iterms = new_inst->getITerms();
+      dbSet<dbITerm>::iterator iter1, iter2;
+      iter1 = old_iterms.begin();
+      iter2 = new_iterms.begin();
+      for (; iter1 != old_iterms.end() && iter2 != new_iterms.end();
+           ++iter1, ++iter2) {
+        dbITerm* old_iterm = *iter1;
+        dbITerm* new_iterm = *iter2;
+        it_map[old_iterm] = new_iterm;
         debugPrint(logger,
                    utl::ODB,
                    "replace_design",
                    1,
-                   "  Connected iterm '{}' to new local net '{}'",
-                   new_iterm->getName(),
-                   new_net->getName());
+                   "  old iterm {} maps to new iterm {}",
+                   old_iterm->getName(),
+                   new_iterm->getName());
+        dbNet* old_net = old_iterm->getNet();
+        if (old_net == nullptr) {
+          continue;
+        }
 
-        // Insert it to the map
-        new_net_name_map[new_net_name] = new_net;
+        //
+        // Create a local net only if it connects to iterms inside this module
+        //
+
+        // Check if the flat net is an internal net within old_module
+        // - If the old net is an internal net, a new net should be created.
+        // - If the old net is an external net, a new net will be created
+        //   later by boundary IO handling logic.
+        // - Note that if old modnet is connected to a dbModBTerm and its
+        //   corresponding dbModITerm is unconnected
+        //   (has_parent_modnet == false), a new net should be created.
+        // - If old_module is uninstantiated module, every net in the module
+        //   is an internal net.
+        //   e.g., No module instance.
+        //         net_name = "_001_"     <-- Internal net.
+        //
+        // - Otherwise, an internal net should have the hierarchy prefix
+        //   (= module instance hierarchical name).
+        //   e.g., modinst_name = "u0/alu0"
+        //         net_name = u0/alu0/_001_   <-- Internal net.
+        //         net_name = u0/_001_        <-- External net crossing
+        //                                        module boundary.
+        const std::string old_net_name = old_net->getName();
+        dbModNet* old_mod_net = old_iterm->getModNet();
+        const bool has_parent_modnet
+            = (old_mod_net && old_mod_net->getFirstParentModNet());
+        if (!old_net->isInternalTo(old_module) && has_parent_modnet) {
+          // Skip external net crossing module boundary.
+          // It will be connected later.
+          debugPrint(logger,
+                     utl::ODB,
+                     "replace_design",
+                     3,
+                     "    Skip: non-internal dbNet '{}' of old_module '{}'.\n",
+                     old_net_name,
+                     old_module->getHierarchicalName());
+          continue;
+        }
+
+        std::string new_net_name = new_prefix;
+        if (!old_prefix.empty() && old_net_name.starts_with(old_prefix)) {
+          new_net_name += old_net_name.substr(old_prefix.size());
+        } else {
+          new_net_name += block->getBaseName(old_net_name.c_str());
+        }
+        auto it = new_net_name_map.find(new_net_name);
+        if (it != new_net_name_map.end()) {
+          // Connect to an existing local net
+          dbNet* new_net = (*it).second;
+          new_iterm->connect(new_net);
+          debugPrint(logger,
+                     utl::ODB,
+                     "replace_design",
+                     1,
+                     "  connected iterm '{}' to existing local net '{}'",
+                     new_iterm->getName(),
+                     new_net->getName());
+        } else {
+          // Create and connect to a new local net
+          dbNet* new_net = dbNet::create(block, new_net_name.c_str());
+          if (new_net == nullptr) {
+            logger->error(utl::ODB,
+                          573,
+                          "Net {} cannot be created for net {} of module {} "
+                          "because a net of that name exists.",
+                          new_net_name,
+                          old_net_name,
+                          old_module->getName());
+          }
+          new_iterm->connect(new_net);
+          debugPrint(logger,
+                     utl::ODB,
+                     "replace_design",
+                     1,
+                     "  Connected iterm '{}' to new local net '{}'",
+                     new_iterm->getName(),
+                     new_net->getName());
+
+          // Insert it to the map
+          new_net_name_map[new_net_name] = new_net;
+        }
       }
     }
-  }
 
-  if (new_module->getInsts().reversible()
-      && new_module->getInsts().orderReversed()) {
-    new_module->getInsts().reverse();
+    if (new_mod->getInsts().reversible()
+        && new_mod->getInsts().orderReversed()) {
+      new_mod->getInsts().reverse();
+    }
   }
 }
 
@@ -1146,7 +1171,7 @@ bool _dbModule::copyToChildBlock(dbModule* module)
     modBTMap mod_bt_map;
     _dbModule::copyModulePorts(module, new_module, mod_bt_map);
     ITMap it_map;
-    copyModuleInsts(module, new_module, nullptr, it_map);
+    copyModuleInsts({{module, new_module}}, nullptr, it_map);
     copyModuleModNets(module, new_module, mod_bt_map, it_map);
   }
   return true;

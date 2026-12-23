@@ -5,8 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
-#include <iomanip>
+#include <cstddef>
 #include <iostream>
 #include <memory>
 #include <random>
@@ -14,10 +13,20 @@
 
 #include "DmpCeffLambertWDelayCalc.hh"
 #include "db_sta/dbSta.hh"
-#include "sta/DelayCalc.hh"
+#include "sta/ArcDelayCalc.hh"
+#include "sta/Delay.hh"
+#include "sta/Liberty.hh"
+#include "sta/MinMax.hh"
+#include "sta/Parasitics.hh"
+#include "sta/ParasiticsClass.hh"
+#include "sta/Scene.hh"
+#include "sta/TimingArc.hh"
+#include "sta/Transition.hh"
 #include "tst/IntegratedFixture.h"
 
 namespace sta {
+
+namespace {
 
 class TestLambertW : public tst::IntegratedFixture
 {
@@ -28,6 +37,8 @@ class TestLambertW : public tst::IntegratedFixture
   {
   }
 };
+
+}  // namespace
 
 TEST_F(TestLambertW, ValidateRandomPImodels)
 {
@@ -61,7 +72,7 @@ TEST_F(TestLambertW, ValidateRandomPImodels)
   Parasitics* parasitics = scene->parasitics(min_max);
   ASSERT_NE(parasitics, nullptr);
 
-  std::mt19937 gen(42);
+  std::mt19937 gen(42);  // NOLINT(bugprone-random-generator-seed)
   std::uniform_real_distribution<float> dis_c2(1e-15f, 50e-15f);
   std::uniform_real_distribution<float> dis_rpi(10.0f, 500.0f);
   std::uniform_real_distribution<float> dis_c1(1e-15f, 50e-15f);
@@ -157,7 +168,7 @@ TEST_F(TestLambertW, ValidateRandomPImodels)
     parasitics->deleteDrvrReducedParasitics(drvr_pin);
   }
 
-  std::sort(rel_errors.begin(), rel_errors.end());
+  std::ranges::sort(rel_errors);
   float mean_err = 0.0f;
   for (float err : rel_errors) {
     mean_err += err;

@@ -16,6 +16,8 @@
 
 namespace syn {
 
+namespace {
+
 class SmTest : public tst::Fixture
 {
  protected:
@@ -195,6 +197,8 @@ TEST_F(SmTest, DffWithNegatedSetAndNegatedClk)
 %10:1 = not %5
 )");
 }
+
+}  // namespace
 
 }  // namespace syn
 

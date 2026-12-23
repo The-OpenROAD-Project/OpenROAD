@@ -15,6 +15,7 @@
 #include "helpers/LirTestUtils.h"
 #include "helpers/TestLiberty.h"
 #include "helpers/WellFormedFixtures.h"
+#include "sta/PortDirection.hh"
 #include "syn/lir/ConstPool.h"
 #include "syn/lir/Design.h"
 #include "syn/lir/Ids.h"
@@ -721,6 +722,43 @@ TEST_F(WellFormedCellTest, ChecksCombinationalCells)
     EXPECT_THAT(error(std::move(b)),
                 HasSubstr("cell output 2 is out of range for 'HA'"));
   }
+  // Tristate-output cell classifies as kBlackBox (even with 0 plain outputs);
+  // unknown-direction cell is rejected by checkSupported().
+  {
+    sta::LibertyCell* tri = lib_.cell("TRIBUF");
+    sta::LibertyPort* ta = lib_.port(tri, "A", sta::PortDirection::input());
+    sta::LibertyPort* tz = lib_.port(tri, "Z", sta::PortDirection::tristate());
+    TestLiberty::setFunction(tz, TestLiberty::andOf({ta}));
+    const LibCellId tri_id = design_.cells().intern(tri);
+    ModuleBuilder b;
+    b.add(Op::kCell, 1, {b.addPi(pn(design_), 1)}, tri_id.rawIndex());
+    EXPECT_THAT(error(std::move(b)),
+                HasSubstr("not a combinational or clock-gate cell"));
+  }
+  {
+    sta::LibertyCell* undir = lib_.combinational("UNDIR_BUF", {"A"}, {"Y"});
+    lib_.port(undir, "ANA", sta::PortDirection::unknown());
+    const LibCellId undir_id = design_.cells().intern(undir);
+    ModuleBuilder b;
+    b.add(Op::kCell, 1, {b.addPi(pn(design_), 1)}, undir_id.rawIndex());
+    EXPECT_THAT(error(std::move(b)), HasSubstr("pins without a direction"));
+  }
+  {
+    // Unknown-direction-only cell (0 outputs, kBlackBox): checkSupported()
+    // reports the unsupported pin rather than "has no outputs" or black box.
+    sta::LibertyCell* undir_only = lib_.cell("UNDIR_ONLY");
+    lib_.port(undir_only, "ANA", sta::PortDirection::unknown());
+    const LibCellId undir_only_id = design_.cells().intern(undir_only);
+    ModuleBuilder b;
+    b.add(Op::kCell, 1, {}, undir_only_id.rawIndex());
+    EXPECT_THAT(error(std::move(b)), HasSubstr("pins without a direction"));
+    EXPECT_THAT(error(registerModule(1,
+                                     RegClass::mapped(undir_only_id),
+                                     [](ModuleBuilder&, ObjId) {
+                                       return std::vector<ObjId>{};
+                                     })),
+                HasSubstr("pins without a direction"));
+  }
 }
 
 TEST_F(WellFormedCellTest, ChecksMappedRegisters)
@@ -767,6 +805,19 @@ TEST_F(WellFormedCellTest, ChecksMappedRegisters)
                                          b.addPi(pn(design_), 1)};
                                    })),
               HasSubstr("'TDFF' is a black_box cell, not a register"));
+  {
+    sta::LibertyCell* undir_dff = lib_.dff("UNDIR_DFF");
+    lib_.port(undir_dff, "ANA", sta::PortDirection::unknown());
+    const LibCellId undir_id = design_.cells().intern(undir_dff);
+    EXPECT_THAT(error(registerModule(1,
+                                     RegClass::mapped(undir_id),
+                                     [this](ModuleBuilder& b, ObjId) {
+                                       return std::vector<ObjId>{
+                                           b.addPi(pn(design_), 1),
+                                           b.addPi(pn(design_), 1)};
+                                     })),
+                HasSubstr("pins without a direction"));
+  }
   EXPECT_THAT(error(registerModule(1,
                                    RegClass::mapped(icg_id_),
                                    [this](ModuleBuilder& b, ObjId) {

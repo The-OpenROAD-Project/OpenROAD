@@ -56,6 +56,7 @@ cc_library(
         "@boost.polygon",
         "@boost.unordered",
         "@coin-or-lemon//:lemon",
+        "@fmt",
     ],
 )
 

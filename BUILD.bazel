@@ -13,7 +13,6 @@ load("//bazel:python_wrap_cc.bzl", "PYTHON_EXTENSION_LINKER_INPUTS", "PYTHON_EXT
 load("//bazel:stamped_binary.bzl", "stamped_binary")
 load("//bazel:tcl_encode_or.bzl", "tcl_encode")
 load("//bazel:tcl_wrap_cc.bzl", "tcl_wrap_cc")
-load("//bazel/gpu:archs.bzl", "CUDA_ARCHS")
 load("//test:regression.bzl", "messages_txt")
 
 package(
@@ -109,30 +108,12 @@ config_setting(
     visibility = ["//visibility:public"],
 )
 
-# CUDA code generation and the Kokkos configuration must use the same target.
-# "none" makes plain --config=gpu fail with an actionable message instead of
-# silently producing kernels for the wrong device.
-string_flag(
-    name = "cuda_arch",
-    build_setting_default = "none",
-    values = ["none"] + CUDA_ARCHS,
-    visibility = ["//visibility:public"],
-)
-
-[
-    config_setting(
-        name = "cuda_arch_" + arch,
-        flag_values = {":cuda_arch": arch},
-        visibility = ["//visibility:public"],
-    )
-    for arch in CUDA_ARCHS
-]
-
 OPENROAD_LIBRARY_DEPS = [
     "//bazel:openroad_version",
     "//openroad/ant",
     "//openroad/ant:ui",
     "//openroad/cgt",
+    "//openroad/cgt:ui",
     "//openroad/cts",
     "//openroad/cts:ui",
     "//openroad/dbSta",
@@ -152,6 +133,7 @@ OPENROAD_LIBRARY_DEPS = [
     "//openroad/exa",
     "//openroad/exa:ui",
     "//openroad/fin",
+    "//openroad/fin:ui",
     "//openroad/fsv:field_solver",
     "//openroad/fsv:ui",
     "//openroad/gpl",
@@ -171,14 +153,19 @@ OPENROAD_LIBRARY_DEPS = [
     "//openroad/odb/src/lefout",
     "//openroad/odb:ui",
     "//openroad/pad",
+    "//openroad/pad:ui",
     "//openroad/par",
     "//openroad/par:ui",
     "//openroad/pdn",
+    "//openroad/pdn:ui",
     "//openroad/pex",
     "//openroad/pex:ui",
     "//openroad/ppl",
+    "//openroad/ppl:ui",
     "//openroad/psm",
+    "//openroad/psm:ui",
     "//openroad/ram",
+    "//openroad/ram:ui",
     "//openroad/rcx",
     "//openroad/rcx:ui",
     "//openroad/rmp",
@@ -261,9 +248,21 @@ OPENROAD_MAIN_DEPS = [
     "//openroad/sta:opensta_lib",
     "//openroad/utl",
     "//openroad/web",
+    "//openroad/web:core",
     "@abseil-cpp//absl/base:no_destructor",
     "@tcl_lang//:tcl",
-]
+] + select({
+    ":profile_linux": [":profile_init"],
+    "//conditions:default": [],
+})
+
+# Gives the executable the _init() that VTune needs; see the source file.
+cc_library(
+    name = "profile_init",
+    srcs = ["openroad/ProfileInit.cc"],
+    target_compatible_with = ["@platforms//os:linux"],
+    alwayslink = True,
+)
 
 cc_library(
     name = "libcxx_abort",

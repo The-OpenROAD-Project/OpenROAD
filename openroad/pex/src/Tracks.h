@@ -45,12 +45,13 @@ class Tracks
          int pitch);
 
   odb::Orientation2D axis() const { return axis_; }
-  // The slot holding coordinate `c` across the tracks, or the first or
-  // last slot for one outside them all.
-  int slot(const int64_t c) const
+  // The index of the slot holding `coordinate` across the tracks, or of the
+  // first or last slot for one outside them all.
+  int slot(const int64_t coordinate) const
   {
-    const int64_t k = c < origin_ ? 0 : (c - origin_) / pitch_;
-    return static_cast<int>(std::min<int64_t>(k, slots_ - 1));
+    const int64_t slot_index
+        = coordinate < origin_ ? 0 : (coordinate - origin_) / pitch_;
+    return static_cast<int>(std::min<int64_t>(slot_index, slots_ - 1));
   }
   odb::Rect rect(const Item& item) const
   {
@@ -59,10 +60,10 @@ class Tracks
                : odb::Rect(item.across_lo, item.lo, item.across_hi, item.hi);
   }
 
-  // Calls f(item) for the boxes of slot `k` that touch [lo, hi] along the
-  // tracks, ascending by their low end.
+  // Calls f(item) for the boxes of the slot at `slot_index` that touch
+  // [lo, hi] along the tracks, ascending by their low end.
   template <class F>
-  void scan(int k, int lo, int hi, F&& f) const;
+  void scan(int slot_index, int lo, int hi, F&& f) const;
 
   // Calls f(item) once for each box that touches [lo, hi] along the tracks
   // and [across_lo, across_hi] across them.
@@ -74,26 +75,27 @@ class Tracks
   int pitch_;
   int64_t origin_ = 0;  // the first slot's low edge
   int slots_ = 1;
-  // Slot k holds items_[start_[k], start_[k + 1]), ascending by lo;
-  // reach_[i] is the greatest hi of its slot's items up to item i.
+  // The slot at index s holds items_[start_[s], start_[s + 1]), ascending
+  // by lo; reach_[i] is the greatest hi of its slot's items up to item i.
   std::vector<int> start_;
   std::vector<Item> items_;
   std::vector<int> reach_;
 };
 
 template <class F>
-void Tracks::scan(const int k, const int lo, const int hi, F&& f) const
+void Tracks::scan(const int slot_index, const int lo, const int hi, F&& f) const
 {
-  const int begin = start_[k];
-  const int end = start_[k + 1];
+  const int begin = start_[slot_index];
+  const int end = start_[slot_index + 1];
   if (begin == end) {
     return;
   }
   const int last = static_cast<int>(
-      std::upper_bound(items_.begin() + begin,
-                       items_.begin() + end,
-                       hi,
-                       [](const int x, const Item& i) { return x < i.lo; })
+      std::upper_bound(
+          items_.begin() + begin,
+          items_.begin() + end,
+          hi,
+          [](const int bound, const Item& item) { return bound < item.lo; })
       - items_.begin());
   const int first = static_cast<int>(
       std::lower_bound(reach_.begin() + begin, reach_.begin() + last, lo)
@@ -114,11 +116,11 @@ void Tracks::visit(const int lo,
 {
   const int from = slot(across_lo);
   const int to = slot(across_hi);
-  for (int k = from; k <= to; k++) {
-    scan(k, lo, hi, [&](const Item& item) {
+  for (int slot_index = from; slot_index <= to; slot_index++) {
+    scan(slot_index, lo, hi, [&](const Item& item) {
       // A box in several slots is given in the first of them visited.
       if (item.across_hi >= across_lo && item.across_lo <= across_hi
-          && k == std::max(from, slot(item.across_lo))) {
+          && slot_index == std::max(from, slot(item.across_lo))) {
         f(item);
       }
     });

@@ -28,6 +28,7 @@
 #include "ord/OpenRoad.hh"
 #include "ruler.h"
 #include "utl/Progress.h"
+#include "web/core.h"
 
 namespace odb {
 class dbDatabase;

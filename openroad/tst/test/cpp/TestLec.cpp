@@ -4,9 +4,10 @@
 // Covers tst::runLec's classification, including the two ways kepler-formal
 // reports a problem without a nonzero exit code.
 
+#include <stdlib.h>  // NOLINT(modernize-deprecated-headers): for setenv/unsetenv
+
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <vector>
 

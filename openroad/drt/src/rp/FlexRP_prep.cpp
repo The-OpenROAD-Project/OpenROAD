@@ -1176,9 +1176,9 @@ void FlexRP::prep_via2viaForbiddenLen_lef58CutSpcTbl(
                                  isSide2,
                                  odb::dbTechLayerCutSpacingTableDefRule::MAX);
         const frCoord edge_to_edge_spacing
-            = dbRule->getSpacing(cutClass1,
+            = dbRule->getSpacing(std::move(cutClass1),
                                  isSide1,
-                                 cutClass2,
+                                 std::move(cutClass2),
                                  isSide2,
                                  odb::dbTechLayerCutSpacingTableDefRule::MIN);
         const frCoord req_edge_to_edge_spacing

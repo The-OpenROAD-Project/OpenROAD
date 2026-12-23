@@ -191,16 +191,18 @@ TEST_F(LabelTest, HandlerAddThenList)
 TEST_F(LabelTest, AnchorNamesMatchTheQtGui)
 {
   std::vector<std::string> got = anchorNames();
-  std::sort(got.begin(), got.end());
-  const std::vector<std::string> want = {"bottom center",
-                                         "bottom left",
-                                         "bottom right",
-                                         "center",
-                                         "left center",
-                                         "right center",
-                                         "top center",
-                                         "top left",
-                                         "top right"};
+  std::ranges::sort(got);
+  const std::vector<std::string> want = {
+      "bottom center",
+      "bottom left",
+      "bottom right",
+      "center",
+      "left center",
+      "right center",
+      "top center",
+      "top left",
+      "top right",
+  };
   EXPECT_EQ(got, want);
   for (const std::string& name : anchorNames()) {
     EXPECT_TRUE(isValidAnchor(name)) << name;

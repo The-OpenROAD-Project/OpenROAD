@@ -300,6 +300,7 @@ class DbSplitCutVia : public DbVia
                 bool snap_bottom,
                 odb::dbTechLayer* top,
                 bool snap_top);
+  ~DbSplitCutVia() override;
 
   ViaLayerShape generate(odb::dbBlock* block,
                          odb::dbSWire* wire,
@@ -371,6 +372,7 @@ class DbGenerateStackedVia : public DbVia
   DbGenerateStackedVia(std::vector<std::unique_ptr<DbVia>> vias,
                        odb::dbTechLayer* bottom,
                        odb::dbBlock* block);
+  ~DbGenerateStackedVia() override;
 
   ViaLayerShape generate(odb::dbBlock* block,
                          odb::dbSWire* wire,

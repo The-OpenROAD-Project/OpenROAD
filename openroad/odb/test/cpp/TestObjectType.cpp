@@ -31,7 +31,7 @@ TEST_F(ObjectTypeFixture, HashRedirection)
   ss.write(reinterpret_cast<const char*>(&old_hash), sizeof(old_hash));
 
   // Cast dbDatabase* to _dbDatabase* for the internal stream constructor
-  dbIStream in((_dbDatabase*) db_.get(), ss);
+  dbIStream in(reinterpret_cast<_dbDatabase*>(db_.get()), ss);
   dbObjectType type1, type2;
 
   in >> type1;
@@ -45,7 +45,7 @@ TEST_F(ObjectTypeFixture, WriteHash)
 {
   std::stringstream ss;
   // Cast dbDatabase* to _dbDatabase* for the internal stream constructor
-  dbOStream out((_dbDatabase*) db_.get(), ss);
+  dbOStream out(reinterpret_cast<_dbDatabase*>(db_.get()), ss);
 
   out << dbGdsLibObj;
   out.flush();

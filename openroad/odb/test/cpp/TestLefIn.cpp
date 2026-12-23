@@ -2,6 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <fstream>
+#include <ios>
 #include <string>
 
 #include "gtest/gtest.h"

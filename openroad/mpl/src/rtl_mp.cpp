@@ -11,6 +11,7 @@
 
 #include "MplObserver.h"
 #include "feasibilityChecker.h"
+#include "fmt/format.h"
 #include "hardMacroFactory.h"
 #include "hier_rtlmp.h"
 #include "object.h"
@@ -74,7 +75,7 @@ MacroPlacer::MacroPlacer(odb::dbDatabase* db,
 
 MacroPlacer::~MacroPlacer() = default;
 
-bool MacroPlacer::run(int threads, const MacroPlacerOptions& options)
+void MacroPlacer::run(int threads, const MacroPlacerOptions& options)
 {
   utl::Timer timer;
 
@@ -84,7 +85,7 @@ bool MacroPlacer::run(int threads, const MacroPlacerOptions& options)
   if (runFeasibilityChecks(block,
                            logger_,
                            options,
-                           min_channel_,
+                           options.min_channel,
                            floorplan_shape,
                            hard_macros)) {
     HierRTLMP hier_rtlmp(block,
@@ -95,7 +96,6 @@ bool MacroPlacer::run(int threads, const MacroPlacerOptions& options)
     hier_rtlmp.run(threads,
                    options,
                    floorplan_shape,
-                   min_channel_,
                    guidance_regions_,
                    std::move(hard_macros));
   } else {
@@ -104,7 +104,6 @@ bool MacroPlacer::run(int threads, const MacroPlacerOptions& options)
   }
 
   logger_->info(MPL, 500, "Runtime: {:.2f}s", timer.elapsed());
-  return true;
 }
 
 void MacroPlacer::checkMacroPlacement(
@@ -115,7 +114,7 @@ void MacroPlacer::checkMacroPlacement(
   const Channel resolved_min_channel
       = min_channel.has_value()
             ? Channel(min_channel->first, min_channel->second)
-            : min_channel_;
+            : options.min_channel;
 
   odb::Rect floorplan_shape;
   InstToHardMap hard_macros;
@@ -178,19 +177,6 @@ void MacroPlacer::placeMacro(odb::dbInst* inst,
 
   inst->setLocation(x1, y1);
 
-  if (orientation.isRightAngleRotation()) {
-    logger_->warn(MPL,
-                  36,
-                  "Orientation {} specified for macro {} is a right angle "
-                  "rotation. Snapping is not possible.",
-                  orientation.getString(),
-                  inst->getName());
-  } else if (!exact) {
-    Snapper snapper(logger_, inst);
-    snapper.setSnapToSiteGrid(snap_to_site_grid);
-    snapper.snapMacro();
-  }
-
   if (!allow_overlap) {
     std::vector<odb::dbInst*> overlapped_macros = findOverlappedMacros(inst);
     if (!overlapped_macros.empty()) {
@@ -206,6 +192,20 @@ void MacroPlacer::placeMacro(odb::dbInst* inst,
                      inst->getName(),
                      overlapped_macros_names);
     }
+  }
+
+  if (orientation.isRightAngleRotation()) {
+    logger_->warn(MPL,
+                  36,
+                  "Orientation {} specified for macro {} is a right angle "
+                  "rotation. Snapping is not possible.",
+                  orientation.getString(),
+                  inst->getName());
+  } else if (!exact) {
+    Snapper snapper(logger_, inst);
+    snapper.setSnapToSiteGrid(snap_to_site_grid);
+    snapper.setAllowOverlap(allow_overlap);
+    snapper.snapMacro();
   }
 
   inst->setPlacementStatus(odb::dbPlacementStatus::LOCKED);
@@ -271,12 +271,7 @@ void MacroPlacer::addGuidanceRegion(odb::dbInst* macro, odb::Rect region)
   guidance_regions_[macro] = region;
 }
 
-void MacroPlacer::setMinChannelSize(int width, int height)
-{
-  min_channel_ = Channel(width, height);
-}
-
-void MacroPlacer::blockMacroChannels()
+void MacroPlacer::blockMacroChannels(const Channel& min_channel)
 {
   odb::dbBlock* block = db_->getChip()->getBlock();
 
@@ -296,9 +291,9 @@ void MacroPlacer::blockMacroChannels()
 
     if (inst->getHalo() != nullptr) {
       const HardMacro::Halo inst_halo(inst->getHalo());
-      halo = inst_halo.flooredToChannel(min_channel_);
+      halo = inst_halo.flooredToChannel(min_channel);
     } else {
-      halo = halo.flooredToChannel(min_channel_);
+      halo = halo.flooredToChannel(min_channel);
     }
 
     HardMacro hard_macro(inst, halo);

@@ -2,6 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 #include "Philox.h"
@@ -26,9 +27,9 @@ TEST(SpatialIndex, GroundOnly)
 TEST(SpatialIndex, EmptyHasNoOverlaps)
 {
   int found = 0;
-  SpatialIndex<3>({}).forEachOverlapping({{0, 0, 0}, {1, 1, 1}},
+  SpatialIndex<3>({}).forEachOverlapping({.lo = {0, 0, 0}, .hi = {1, 1, 1}},
                                          [&](int) { found++; });
-  SpatialIndex<2>({}).forEachOverlapping({{0, 0}, {1, 1}},
+  SpatialIndex<2>({}).forEachOverlapping({.lo = {0, 0}, .hi = {1, 1}},
                                          [&](int) { found++; });
   EXPECT_EQ(found, 0);
 }
@@ -50,9 +51,11 @@ TEST(SpatialIndex, MatchesBruteForce)
   const SpatialIndex<3> index(boxes);
   for (int q = 0; q < 20000; q++) {
     const double scale = q % 4 == 0 ? 400 : 24;
-    const Vec3 p{rng.uniform() * scale - scale / 4,
-                 rng.uniform() * scale - scale / 4,
-                 rng.uniform() * scale};
+    const Vec3 p{
+        rng.uniform() * scale - scale / 4,
+        rng.uniform() * scale - scale / 4,
+        rng.uniform() * scale,
+    };
     double best = p[2];
     for (const Box& b : boxes) {
       best = std::min(best, b.linfDistance(p));
@@ -72,17 +75,20 @@ TEST(SpatialIndex, LayeredWiresMatchBruteForce)
   std::vector<Box> boxes;
   for (int i = 0; i < 70; i++) {
     const double y = 0.2 * i;
-    boxes.push_back({{0, y, 0.5}, {14, y + 0.1, 0.6}});
+    boxes.push_back({.lo = {0, y, 0.5}, .hi = {14, y + 0.1, 0.6}});
   }
   for (int i = 0; i < 10; i++) {
     const double x = 1.4 * i;
-    boxes.push_back({{x, 0, 0.8}, {x + 0.1, 14, 0.9}});
+    boxes.push_back({.lo = {x, 0, 0.8}, .hi = {x + 0.1, 14, 0.9}});
   }
   const SpatialIndex<3> index(boxes);
   Philox rng(5, 0);
   for (int q = 0; q < 20000; q++) {
     const Vec3 p{
-        rng.uniform() * 16 - 1, rng.uniform() * 16 - 1, rng.uniform() * 1.5};
+        rng.uniform() * 16 - 1,
+        rng.uniform() * 16 - 1,
+        rng.uniform() * 1.5,
+    };
     double best = p[2];
     for (const Box& b : boxes) {
       best = std::min(best, b.linfDistance(p));
@@ -147,7 +153,7 @@ TEST(SpatialIndex, OverlapsMatchBruteForce)
     index.forEachOverlapping(query, [&](const int i) { found.push_back(i); });
     std::ranges::sort(found);
     std::vector<int> expected;
-    for (int i = 0; i < static_cast<int>(boxes.size()); i++) {
+    for (int i = 0; std::cmp_less(i, boxes.size()); i++) {
       if (query.linfGap(boxes[i]) == 0) {
         expected.push_back(i);
       }
@@ -160,12 +166,13 @@ TEST(SpatialIndex, OverlapsMatchBruteForce)
 TEST(SpatialIndex, OverlapQueryStops)
 {
   std::vector<Box> boxes;
+  boxes.reserve(100);
   for (int b = 0; b < 100; b++) {
-    boxes.push_back({{0.1 * b, 0, 0.5}, {0.1 * b + 0.05, 1, 1}});
+    boxes.push_back({.lo = {0.1 * b, 0, 0.5}, .hi = {0.1 * b + 0.05, 1, 1}});
   }
   const SpatialIndex<3> index(boxes);
   int visits = 0;
-  index.forEachOverlapping({{-1, -1, 0}, {20, 2, 2}}, [&](int) {
+  index.forEachOverlapping({.lo = {-1, -1, 0}, .hi = {20, 2, 2}}, [&](int) {
     visits++;
     return visits < 7;
   });

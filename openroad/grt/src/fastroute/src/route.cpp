@@ -870,6 +870,11 @@ void FastRouteCore::routeMonotonic(const int netID,
     return;
   }
 
+  if (d1.num_elements() == 0) {
+    d1.resize(boost::extents[y_range_][x_range_]);
+    d2.resize(boost::extents[y_range_][x_range_]);
+  }
+
   int xmin = std::max(x1 - enlarge, 0);
   int xmax = std::min(x_grid_ - 1, x2 + enlarge);
 
@@ -1064,8 +1069,10 @@ void FastRouteCore::routeMonotonicAll(const int threshold,
         = costheight_ / (exp((double) (h_capacity_ - i) * logis_cof) + 1) + 1;
   }
 
-  multi_array<double, 2> d1(boost::extents[y_range_][x_range_]);
-  multi_array<double, 2> d2(boost::extents[y_range_][x_range_]);
+  // Allocated by the first edge that is rerouted: an incremental run often
+  // reroutes none, and the arrays span the whole grid.
+  multi_array<double, 2> d1;
+  multi_array<double, 2> d2;
 
   for (const int netID : net_ids_) {
     const int numEdges = sttrees_[netID].num_edges();

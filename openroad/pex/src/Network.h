@@ -40,26 +40,27 @@ struct NetResistor
 };
 
 // Where a wire shape lies in the network: on a resistor between the
-// fractions t0 and t1 of its resistance from the source, the shape running
-// from `start` to `end` (its path points); or, when its resistor would
-// join a node to itself, on `node` alone (resistor -1).
+// fractions `start_fraction` and `end_fraction` of its resistance from the
+// source, the shape running from `start` to `end` (its path points); or,
+// when its resistor would join a node to itself, on `node` alone
+// (resistor -1).
 struct ShapePlace
 {
   int resistor = -1;
   int node = -1;
-  double t0 = 0;
-  double t1 = 0;
+  double start_fraction = 0;
+  double end_fraction = 0;
   odb::Point start;
   odb::Point end;
 };
 
-// A point of a shape in the network: on a resistor at the fraction t of
+// A point of a shape in the network: on a resistor at `fraction` of
 // its resistance from the source, or on a node (resistor -1).
 struct NetPlace
 {
   int resistor = -1;
   int node = -1;
-  double t = 0;
+  double fraction = 0;
 };
 
 struct Network

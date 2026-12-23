@@ -22,6 +22,7 @@
 #include "sta/GraphClass.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
+#include "sta/Mode.hh"
 #include "sta/Sta.hh"
 #include "utl/Logger.h"
 

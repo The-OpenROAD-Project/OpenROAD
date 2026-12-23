@@ -32,16 +32,13 @@ struct LateralCap
   double rest() const { return ground + below + above; }
 };
 
-// The context a lateral table describes: the piece's layer, the nearest
-// covering layer below it ("" for the substrate alone) and above it ("" for
-// none).
-// Where a value falls on a table's grid: value = (1 - t) * v[lo] + t *
+// Where a value falls on a table's grid: value = (1 - mix) * v[lo] + mix *
 // v[hi].
 struct Bracket
 {
   int lo;
   int hi;
-  double t;
+  double mix;
 };
 
 // A width and two spacings placed on a lateral table's grids, which every
@@ -55,6 +52,9 @@ struct LateralPoint
   Bracket right;
 };
 
+// The context a lateral table describes: the piece's layer, the nearest
+// covering layer below it ("" for the substrate alone) and above it ("" for
+// none).
 struct LateralKey
 {
   std::string layer;
@@ -144,9 +144,9 @@ struct CrossingReach
   std::vector<double> extents;
   std::vector<CrossingShare> values;
 
-  const CrossingShare& at(int p, int e) const
+  const CrossingShare& at(int past_index, int extent_index) const
   {
-    return values[(p * extents.size()) + e];
+    return values[(past_index * extents.size()) + extent_index];
   }
 };
 
@@ -179,13 +179,13 @@ class CrossingTable
   const CrossingReach& reach() const { return reach_; }
   void setReach(CrossingReach reach);
 
-  // The amount of the plane's effect a spacing column keeps over a gap d
-  // (µm, positive), gap × share: linear between the tabulated gaps (from 0
-  // at a gap of 0) and constant past the last. Its slope on each segment
-  // is the one-sided share there, held within [0, 1], so a table whose
-  // kept amount dips from one gap to the next (solver noise at a saturated
-  // gap) keeps the last amount instead of taking any away.
-  CrossingShare kept(int spacing, double d) const;
+  // The amount of the plane's effect a spacing column keeps over a gap
+  // `distance` (µm, positive), gap × share: linear between the tabulated
+  // gaps (from 0 at a gap of 0) and constant past the last. Its slope on
+  // each segment is the one-sided share there, held within [0, 1], so a
+  // table whose kept amount dips from one gap to the next (solver noise at
+  // a saturated gap) keeps the last amount instead of taking any away.
+  CrossingShare kept(int spacing, double distance) const;
 
  private:
   std::vector<double> gaps_;      // µm, ascending, all positive
@@ -424,20 +424,21 @@ class Model
   {
     return crossings_;
   }
-  // The amount of the plane's effect kept over a distance d from one
+  // The amount of the plane's effect kept over `distance` from one
   // crossing's edge with nothing on the other side, in µm of fully
-  // covered wire: the integral of the one-sided share. It is linear in d
-  // between the tabulated gaps, where it equals gap × share, and constant
-  // past the last. Throws std::out_of_range when the pair has no table.
+  // covered wire: the integral of the one-sided share. It is linear in
+  // `distance` between the tabulated gaps, where it equals gap × share, and
+  // constant past the last. Throws std::out_of_range when the pair has no
+  // table.
   // The wire's neighbors on the left and right (negative or past the last
   // tabulated spacing: none) each take half, from the spacing's column,
   // interpolated in its logarithm.
   CrossingShare crossingKept(const CrossingKey& key,
-                             double d,
+                             double distance,
                              double left = -1,
                              double right = -1) const;
   static CrossingShare crossingKept(const CrossingTable& table,
-                                    double d,
+                                    double distance,
                                     double left,
                                     double right);
   // The neighbor spacings placed on `table`'s columns once, for its kept
@@ -446,7 +447,7 @@ class Model
                                      double left,
                                      double right);
   static CrossingShare crossingKept(const CrossingTable& table,
-                                    double d,
+                                    double distance,
                                     const CrossingSides& sides);
   // The share over a gap between two crossings: 1 at a gap of 0, else the
   // kept amount over the gap, so it falls as 1 / gap past the last
@@ -455,13 +456,13 @@ class Model
                          double gap,
                          double left = -1,
                          double right = -1) const;
-  // The share one crossing keeps at a distance d from its edge with
-  // nothing on the other side: 1 under the crossing (d <= 0), the slope
-  // of the kept amount on the segment holding d otherwise, within [0, 1].
-  // The two-sided share over a gap is exactly the mean of the one-sided
-  // shares along it.
+  // The share one crossing keeps at `distance` from its edge with
+  // nothing on the other side: 1 under the crossing (`distance` <= 0), the
+  // slope of the kept amount on the segment holding `distance` otherwise,
+  // within [0, 1]. The two-sided share over a gap is exactly the mean of the
+  // one-sided shares along it.
   CrossingShare crossingOneSided(const CrossingKey& key,
-                                 double d,
+                                 double distance,
                                  double left = -1,
                                  double right = -1) const;
   // The part of a single crossing's effect on the wire over [from, to]

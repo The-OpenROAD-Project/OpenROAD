@@ -71,8 +71,6 @@ class FakeCandidate : public MoveCandidate
   sta::Instance* touched_inst_;
 };
 
-}  // namespace
-
 class NestedJournalTest : public tst::IntegratedFixture
 {
  protected:
@@ -127,6 +125,8 @@ class NestedJournalTest : public tst::IntegratedFixture
   sta::Instance* inst_a_{nullptr};
   sta::Instance* inst_b_{nullptr};
 };
+
+}  // namespace
 
 // === Outermost journal - should commit/revert all pending moves ============
 
@@ -360,17 +360,19 @@ TEST_F(NestedJournalTest, RejectPendingCellMoveMatchesIsRevertibleCellMove)
   const sta::Pin* pin = firstPin();
   ASSERT_NE(pin, nullptr);
 
-  const MoveType all_types[] = {MoveType::kBuffer,
-                                MoveType::kClone,
-                                MoveType::kSizeUp,
-                                MoveType::kSizeUpMatch,
-                                MoveType::kSizeDownFanout,
-                                MoveType::kSwapPins,
-                                MoveType::kVtSwap,
-                                MoveType::kUnbuffer,
-                                MoveType::kSplitLoad,
-                                MoveType::kReroute,
-                                MoveType::kBufferToInverters};
+  const MoveType all_types[] = {
+      MoveType::kBuffer,
+      MoveType::kClone,
+      MoveType::kSizeUp,
+      MoveType::kSizeUpMatch,
+      MoveType::kSizeDownFanout,
+      MoveType::kSwapPins,
+      MoveType::kVtSwap,
+      MoveType::kUnbuffer,
+      MoveType::kSplitLoad,
+      MoveType::kReroute,
+      MoveType::kBufferToInverters,
+  };
 
   for (const MoveType type : all_types) {
     const bool expected_revertible

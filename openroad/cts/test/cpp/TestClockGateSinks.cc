@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <exception>
 #include <functional>
 #include <set>
 #include <string>
@@ -17,8 +18,11 @@
 #include "sta/Sdc.hh"
 #include "sta/SdcClass.hh"
 #include "tst/IntegratedFixture.h"
+#include "tst/loaded_design.h"
 
 namespace cts {
+
+namespace {
 
 // clock_gate_sinks.v: 48 flops on clk, plus CLKGATE_X1 gates icg_close
 // (4 close flops), icg_spread (4 flops 100 um apart), icg_many (40 close
@@ -100,7 +104,7 @@ class ClockGateSinkTest : public tst::IntegratedFixture
 
   int um(double microns) const { return block_->micronsToDbu(microns); }
 
-  void place(const std::string& name, double x, double y)
+  void place(const std::string& name, int x, int y)
   {
     odb::dbInst* inst = block_->findInst(name.c_str());
     ASSERT_NE(inst, nullptr) << name;
@@ -308,13 +312,15 @@ TEST_F(ClockGateSinkVariantTest, PredictedLeafNetsMatchCts)
     // Off ff32's location, where CTS would merge the two sinks.
     place("xff120", 21, 180);
     std::vector<odb::dbNet*> nets;
-    for (const char* name : {"clk",
-                             "gck_close",
-                             "gck_spread",
-                             "gck_many",
-                             "gck_one",
-                             "gck_buf",
-                             "bck"}) {
+    for (const char* name : {
+             "clk",
+             "gck_close",
+             "gck_spread",
+             "gck_many",
+             "gck_one",
+             "gck_buf",
+             "bck",
+         }) {
       nets.push_back(block_->findNet(name));
     }
     for (const std::vector<odb::dbITerm*>& cluster :
@@ -419,5 +425,7 @@ TEST_F(ClockGateSinkVariantTest, GateDrivingAClockRootKeepsItsTree)
   ASSERT_EQ(copies.size(), 1);
   EXPECT_FALSE(isSinkOfFlopTree(copies[0]));
 }
+
+}  // namespace
 
 }  // namespace cts

@@ -1,6 +1,9 @@
 # Slew pre-checks use the load's corner, independent of corner definition order.
 # Columns: corners, tt limit, ss limit, corner whose limit must be rejected,
-# corner whose violation must be repaired.
+# corner whose violation must be repaired. When both corners violate, the
+# repair targets the worse one and estimates with that corner's liberty
+# models, whichever corner is linked first. An unachievable limit is
+# rejected even when the other corner violates more.
 source "helpers.tcl"
 set test_name repair_slew_corner
 set stream [open ${test_name}.lib r]
@@ -20,6 +23,12 @@ set cases {
   {tt ss} 0.001 1.5   tt  {}
   {tt ss} 0.04  0.001 ss  {}
   {ss tt} 0.24  0.26  {}  ss
+  {tt ss} 0.2   0.5   {}  ss
+  {ss tt} 0.2   0.5   {}  ss
+  {tt ss} 0.2   0.3   {}  ss
+  {ss tt} 0.2   0.3   {}  ss
+  {tt ss} 0.001 0.5   tt  {}
+  {ss tt} 0.001 0.5   tt  {}
 }
 
 if { ![info exists ::env(RSZ_SLEW_CORNER_CASE)] } {
@@ -60,6 +69,7 @@ read_def ${test_name}.def
 set_wire_rc -layer met2
 estimate_parasitics -placement
 
+set slew_before [get_property [get_pins u_macro/A] slew_max]
 set failed [catch { tee -quiet -variable log { repair_design } } message]
 if { $error_corner eq "" } {
   if { $failed } { puts $log }
@@ -71,7 +81,7 @@ if { $error_corner eq "" } {
   }
   if { $repaired_corner ne "" } {
     # The load slew annotation is per mode and shared by both corners, so
-    # it must not exceed the limit of the corner that does not violate.
+    # it must not exceed the limit of either corner.
     check "$corners repairs the $repaired_corner violation" {
       sta::max_slew_violation_count
     } 0
@@ -85,5 +95,10 @@ if { $error_corner eq "" } {
   check "error does not assume the limit came from SDC" {
     string match {*from SDC*} $log
   } 0
+  # The forward pass annotated the load slew before the error; it must not
+  # outlive repair_design.
+  check "error leaves no load slew annotation" {
+    get_property [get_pins u_macro/A] slew_max
+  } $slew_before
 }
 exit_summary

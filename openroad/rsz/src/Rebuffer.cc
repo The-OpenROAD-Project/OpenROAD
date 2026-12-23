@@ -9,6 +9,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -21,6 +22,7 @@
 #include <vector>
 
 #include "BufferedNet.hh"
+#include "OptimizerTypes.hh"
 #include "RebufferPlannerPool.hh"
 #include "RepairSetupProfiler.hh"
 #include "boost/functional/hash.hpp"
@@ -1358,7 +1360,8 @@ bool Rebuffer::loadSlewSatisfactory(sta::LibertyPort* driver,
   const float r_drvr = (driver == drvr_port_ && pin_ != nullptr)
                            ? resizer_->driveResistance(pin_)
                            : driver->driveResistance();
-  return r_drvr * bnet->cap() <= maxSlewMargined(bnet->maxLoadSlew());
+  return r_drvr * bnet->cap()
+         <= maxSlewMargined(std::min(bnet->maxLoadSlew(), net_clk_slew_limit_));
 }
 
 FixedDelay Rebuffer::slackAtDriverPin(const BufferedNetPtr& bnet)
@@ -1498,7 +1501,8 @@ bool Rebuffer::bufferSizeCanDriveLoad(const BufferSize& size,
       = size.driver_resistance * (bnet->cap() + segment_cap)
         + segment_cap * segment_res * resizer_->slew_shape_factor_ / 2;
 
-  bool load_slew_satisfied = load_slew <= maxSlewMargined(bnet->maxLoadSlew());
+  bool load_slew_satisfied = load_slew <= maxSlewMargined(std::min(
+                                 bnet->maxLoadSlew(), net_clk_slew_limit_));
   bool max_cap_satisfied = (bnet->cap() + segment_cap) <= size.margined_max_cap;
   return load_slew_satisfied && max_cap_satisfied;
 }
@@ -3906,11 +3910,16 @@ void Rebuffer::setPin(sta::Pin* drvr_pin)
     bool max_slew_exists = false;
     sta_->findSlewLimit(
         drvr_port_, corner_, sta::MinMax::max(), max_slew, max_slew_exists);
-    if (max_slew_exists) {
-      drvr_pin_max_slew_ = maxSlewMargined(max_slew);
-    } else {
-      drvr_pin_max_slew_ = sta::INF;
-    }
+    // Clamp the root driver pin's max slew (used by the driver-slew feasibility
+    // checks in slackWithDriverCell/evaluateOption) by the clock
+    // -data_path/-clock_path slew limit, as repair_design does.  Keep the raw
+    // clock limit too, applied to every buffering load-slew check so inserted
+    // buffers and intermediate nodes honor it (their pins are not yet in the
+    // timing graph, so findSlewLimit cannot see the clock limit for them).
+    net_clk_slew_limit_ = resizer_->clockSlewLimit(drvr_pin, corner_);
+    const float slew_limit
+        = std::min(max_slew_exists ? max_slew : sta::INF, net_clk_slew_limit_);
+    drvr_pin_max_slew_ = maxSlewMargined(slew_limit);
   }
 }
 
@@ -4321,9 +4330,9 @@ void Rebuffer::planDriver(DriverPlan& job,
   sta::Slack sta_slack
       = req_path ? (req_path->required() - req_path->arrival()) : sta::INF;
 
-  // The slack estimation error as observed on the original tree: we have both
-  // the full STA figure and our timing model estimate and we can compare
-  sta::Delay original_tree_slack_error = slack - sta_slack;
+  // Optimistic slack estimation error on the original tree: positive when our
+  // timing model is optimistic relative to full STA.
+  const float optimistic_slack_error = std::max(slack - sta_slack, 0.0f);
 
   BnetPtr timing_tree = job.unbuffered_tree;
 
@@ -4409,11 +4418,7 @@ void Rebuffer::planDriver(DriverPlan& job,
     sta::Delay relaxation = 0.0;
     if (!critical) {
       relaxation
-          = std::max<float>(
-                0.0f,
-                (timing_slack.toSeconds()
-                 - std::min(static_cast<float>(original_tree_slack_error),
-                            0.0f)))
+          = std::max(0.0f, timing_slack.toSeconds() - optimistic_slack_error)
                 / 4.0f
             + (clamped_gate_delay
                + criticalPathDelay(logger_, timing_tree).toSeconds())

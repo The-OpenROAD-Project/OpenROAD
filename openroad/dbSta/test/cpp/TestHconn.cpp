@@ -1,42 +1,37 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2023-2025, The OpenROAD Authors
 
-#include <unistd.h>
-
 #include <cstddef>
 #include <cstdio>
-#include <filesystem>
 #include <memory>
 #include <sstream>
 #include <string>
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
-#include "gmock/gmock.h"
+#include "fmt/format.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbSet.h"
 #include "odb/lefin.h"
-#include "sta/FuncExpr.hh"
 #include "sta/Liberty.hh"
 #include "sta/NetworkClass.hh"
-#include "sta/Search.hh"
-#include "sta/Sta.hh"
 #include "tst/fixture.h"
-#include "utl/Logger.h"
 #include "utl/deleter.h"
 
 namespace odb {
 
-static const std::string prefix("_main/openroad/dbSta/test/");
-static constexpr bool kDebugMsgs = false;
+namespace {
+
+constexpr const char* kPrefix = "_main/openroad/dbSta/test/";
+constexpr bool kDebugMsgs = false;
 
 /*
   Extract the hierarchical information in human readable format.
   Shows the dbNet and dbModNet view of the database.
 */
 
-static void DbStrDebugHierarchy(dbBlock* block, std::stringstream& str_db)
+void DbStrDebugHierarchy(dbBlock* block, std::stringstream& str_db)
 {
   str_db << fmt::format("Debug: Data base tables for block at {}:\n",
                         block->getName());
@@ -102,9 +97,9 @@ static void DbStrDebugHierarchy(dbBlock* block, std::stringstream& str_db)
       str_db << fmt::format(
           "\t\tPort {} Net {} ({})\n",
           module_port->getName(),
-          (module_port->getModNet()) ? (module_port->getModNet()->getName())
-                                     : "No-modnet",
-          (module_port->getModNet()) ? module_port->getModNet()->getId() : -1);
+          module_port->getModNet() ? module_port->getModNet()->getName()
+                                   : "No-modnet",
+          module_port->getModNet() ? module_port->getModNet()->getId() : -1);
       str_db << fmt::format("\t\tPort parent {}\n\n",
                             module_port->getParent()->getName());
     }
@@ -209,10 +204,11 @@ class TestHconn : public ::tst::Fixture
  protected:
   void SetUp() override
   {
+    using namespace std::string_literals;
     // this will be so much easier with read_def
-    library_ = readLiberty(prefix + "Nangate45/Nangate45_typ.lib");
+    library_ = readLiberty(kPrefix + "Nangate45/Nangate45_typ.lib"s);
     lib_ = loadTechAndLib(
-        "tech", "Nangate45", prefix + "Nangate45/Nangate45.lef");
+        "tech", "Nangate45", kPrefix + "Nangate45/Nangate45.lef"s);
 
     db_network_ = sta_->getDbNetwork();
     // turn on hierarchy
@@ -784,6 +780,8 @@ class TestHconn : public ::tst::Fixture
   dbITerm* inv4_3_op_;
   dbITerm* inv4_4_op_;
 };
+
+}  // namespace
 
 TEST_F(TestHconn, ConnectionMade)
 {

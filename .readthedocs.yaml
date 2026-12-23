@@ -15,7 +15,7 @@ build:
     - libasound2t64
     - graphviz
   tools:
-    python: "3.11"
+    python: "3.13"
     nodejs: "22"
   jobs:
     post_install:

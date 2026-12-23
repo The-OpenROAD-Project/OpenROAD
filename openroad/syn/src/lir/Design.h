@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -167,6 +168,16 @@ class Design
   utl::Logger* logger() const { return logger_; }
   void setLogger(utl::Logger* logger);
 
+  // Template register name.
+  // Used to derive inferred register instance names from Q net names
+  // (default kDefaultRegNameTemplate, "%s_reg%s"). Accepts non-empty printable
+  // ASCII templates with at most two "%s" placeholders and no whitespace or
+  // L-IR/Tcl metacharacters ('/', '\\', '[', ']', '{', '}'); returns
+  // InvalidArgument without mutating the current template on error. Call
+  // setRegNameTemplate() only while no other thread uses the design.
+  std::string_view regNameTemplate() const { return reg_name_template_; }
+  absl::Status setRegNameTemplate(std::string_view tmpl);
+
   // Memory and checksum.
   // Heap bytes of the modules and pools. No module may be edited meanwhile.
   size_t memoryBytes() const;
@@ -208,6 +219,7 @@ class Design
   ConstPool consts_;
   OperatorPool operators_;
   LibCellTable cells_;
+  std::string reg_name_template_;
   std::atomic<TableMode> modules_mode_{TableMode::kReadOnly};
   // Guards the module table in kConcurrentWrite mode.
   mutable absl::Mutex mutex_;

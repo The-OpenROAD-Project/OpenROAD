@@ -7,6 +7,8 @@
 // the published RFC 4231 test vectors.
 
 #include <array>
+#include <cctype>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>

@@ -41,7 +41,7 @@ enum class Op : uint8_t
   kPo,         // module output; fanin[0] = driver, data = port index
   kConst,      // 3-state constant (0, 1, x); 0 fanins, inline or pooled ConstId
   kUndriven,   // unconnected net; 0 fanins, opaque (never refined)
-  kBuf,        // identity; fanin[0] = driver
+  kBuf,        // opaque net anchor (keep_value/frozen); fanin[0] = driver
   kSlice,      // bit slice fanin[0][lsb +: width]; data = lsb
   kConcat,     // LSB-first concatenation (>= 2 fanins); width = sum of fanins
   kReplicate,  // repeats fanin[0] count times; data = count (> 0)
@@ -168,11 +168,30 @@ constexpr bool isLoopPair(Op op)
 }
 
 // Ops that only move bits: every result bit is a bit of a fanin or a
-// constant 0 (kZext). See Wiring.h.
+// constant 0 (kZext). Excludes opaque Op::kBuf. See Wiring.h.
 constexpr bool isWiring(Op op)
 {
-  return op == Op::kBuf || op == Op::kSlice || op == Op::kConcat
-         || op == Op::kReplicate || op == Op::kZext || op == Op::kSext;
+  return op == Op::kSlice || op == Op::kConcat || op == Op::kReplicate
+         || op == Op::kZext || op == Op::kSext;
+}
+
+// Instance ops eligible for instance names and instance attributes.
+constexpr bool isInstanceOp(Op op)
+{
+  return op == Op::kInst || op == Op::kCell || op == Op::kRegOut
+         || op == Op::kLut;
+}
+
+// Ops whose driver can carry net protection (keep_value / frozen) directly:
+// surviving structural drivers (kPi, kRegOut, kCell, kFan) and Op::kBuf
+// anchors. Excludes combinational/wiring ops, constants, kLut, and kLoopOut
+// (which only relays its driver's protection). For Op::kFan, call
+// Module::driverCarriesNetProtection(ObjId) to exclude generic register
+// QN/scan-out fans.
+constexpr bool driverCarriesNetProtection(Op op)
+{
+  return op == Op::kPi || op == Op::kRegOut || op == Op::kCell || op == Op::kFan
+         || op == Op::kBuf;
 }
 
 // Signedness argument for value-resizing utilities and signed/unsigned helpers.

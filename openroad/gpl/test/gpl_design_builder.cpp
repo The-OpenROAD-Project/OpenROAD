@@ -40,21 +40,33 @@ DesignBuilder::DesignBuilder(odb::dbDatabase* db, const int cell_sites)
       width,
       kRowHeight,
       {
-          {.name = "W",
-           .layer = layer_,
-           .rect = {0, mid_y - half, kPinSize, mid_y + half}},
-          {.name = "E",
-           .io_type = odb::dbIoType::OUTPUT,
-           .layer = layer_,
-           .rect = {width - kPinSize, mid_y - half, width, mid_y + half}},
-          {.name = "S",
-           .layer = layer_,
-           .rect = {mid_x - half, 0, mid_x + half, kPinSize}},
-          {.name = "N",
-           .io_type = odb::dbIoType::OUTPUT,
-           .layer = layer_,
-           .rect
-           = {mid_x - half, kRowHeight - kPinSize, mid_x + half, kRowHeight}},
+          {
+              .name = "W",
+              .layer = layer_,
+              .rect = {0, mid_y - half, kPinSize, mid_y + half},
+          },
+          {
+              .name = "E",
+              .io_type = odb::dbIoType::OUTPUT,
+              .layer = layer_,
+              .rect = {width - kPinSize, mid_y - half, width, mid_y + half},
+          },
+          {
+              .name = "S",
+              .layer = layer_,
+              .rect = {mid_x - half, 0, mid_x + half, kPinSize},
+          },
+          {
+              .name = "N",
+              .io_type = odb::dbIoType::OUTPUT,
+              .layer = layer_,
+              .rect = {
+                  mid_x - half,
+                  kRowHeight - kPinSize,
+                  mid_x + half,
+                  kRowHeight,
+              },
+          },
       });
   master_->setSite(site);
 
@@ -151,6 +163,7 @@ std::vector<odb::dbInst*> makeChain(DesignBuilder& builder, const int length)
     throw std::invalid_argument("A chain needs at least one cell");
   }
   std::vector<odb::dbInst*> cells;
+  cells.reserve(length);
   for (int i = 0; i < length; ++i) {
     cells.push_back(builder.addCell("c" + std::to_string(i)));
   }
@@ -185,12 +198,16 @@ std::vector<std::vector<odb::dbInst*>> latticeCells(DesignBuilder& builder,
     for (int j = 0; j < rows; ++j) {
       const std::string at = std::to_string(i) + "_" + std::to_string(j);
       if (i + 1 < cols) {
-        builder.connect(cells[i][j], "E", prefix + "_h_" + at);
-        builder.connect(cells[i + 1][j], "W", prefix + "_h_" + at);
+        std::string h_net = prefix;
+        h_net.append("_h_").append(at);
+        builder.connect(cells[i][j], "E", h_net);
+        builder.connect(cells[i + 1][j], "W", h_net);
       }
       if (j + 1 < rows) {
-        builder.connect(cells[i][j], "N", prefix + "_v_" + at);
-        builder.connect(cells[i][j + 1], "S", prefix + "_v_" + at);
+        std::string v_net = prefix;
+        v_net.append("_v_").append(at);
+        builder.connect(cells[i][j], "N", v_net);
+        builder.connect(cells[i][j + 1], "S", v_net);
       }
     }
   }
@@ -228,6 +245,7 @@ std::vector<odb::dbInst*> makeUnconnected(DesignBuilder& builder,
                                           const int count)
 {
   std::vector<odb::dbInst*> cells;
+  cells.reserve(count);
   for (int i = 0; i < count; ++i) {
     cells.push_back(builder.addCell("c" + std::to_string(i)));
   }

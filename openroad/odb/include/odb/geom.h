@@ -30,7 +30,7 @@ class Point final
  public:
   Point() = default;
   Point(const Point& p) = default;
-  Point(int x, int y);
+  constexpr Point(int x, int y) noexcept;
   ~Point() = default;
   Point& operator=(const Point& rhs) = default;
 
@@ -39,8 +39,8 @@ class Point final
 #endif
 
   int get(Orientation2D orient) const;
-  int getX() const { return x_; }
-  int getY() const { return y_; }
+  constexpr int getX() const noexcept { return x_; }
+  constexpr int getY() const noexcept { return y_; }
   void setX(int x) { x_ = x; }
   void setY(int y) { y_ = y; }
   void set(Orientation2D orient, int value);
@@ -51,8 +51,8 @@ class Point final
   void rotate180();
   void rotate270();
 
-  int x() const { return x_; }
-  int y() const { return y_; }
+  constexpr int x() const noexcept { return x_; }
+  constexpr int y() const noexcept { return y_; }
 
   // compute the square distance between two points
   static int64_t squaredDistance(Point p0, Point p1);
@@ -333,8 +333,8 @@ class Rect final
  public:
   Rect() = default;
   Rect(const Rect& other) = default;
-  Rect(Point p1, Point p2);
-  Rect(int x1, int y1, int x2, int y2);
+  constexpr Rect(Point p1, Point p2) noexcept;
+  constexpr Rect(int x1, int y1, int x2, int y2) noexcept;
 
   Rect& operator=(const Rect& r) = default;
 #ifndef SWIG
@@ -342,7 +342,7 @@ class Rect final
 #endif
 
   // Reinitialize the rectangle
-  void init(int x1, int y1, int x2, int y2);
+  constexpr void init(int x1, int y1, int x2, int y2) noexcept;
 
   // Reinitialize the rectangle without normalization
   void reset(int x1, int y1, int x2, int y2);
@@ -524,10 +524,8 @@ class Line final
 
 std::ostream& operator<<(std::ostream& os, const Rect& box);
 
-inline Point::Point(int x, int y)
+inline constexpr Point::Point(int x, int y) noexcept : x_(x), y_(y)
 {
-  x_ = x;
-  y_ = y;
 }
 
 inline int Point::get(Orientation2D orient) const
@@ -582,12 +580,15 @@ inline int64_t Point::manhattanDistance(Point p0, Point p1)
   return dx + dy;
 }
 
-inline Rect::Rect(const int x1, const int y1, const int x2, const int y2)
+inline constexpr Rect::Rect(const int x1,
+                            const int y1,
+                            const int x2,
+                            const int y2) noexcept
 {
   init(x1, y1, x2, y2);
 }
 
-inline Rect::Rect(const Point p1, const Point p2)
+inline constexpr Rect::Rect(const Point p1, const Point p2) noexcept
     : Rect(p1.getX(), p1.getY(), p2.getX(), p2.getY())
 {
 }
@@ -616,7 +617,7 @@ inline void Rect::reset(int x1, int y1, int x2, int y2)
   yhi_ = y2;
 }
 
-inline void Rect::init(int x1, int y1, int x2, int y2)
+inline constexpr void Rect::init(int x1, int y1, int x2, int y2) noexcept
 {
   std::tie(xlo_, xhi_) = std::minmax(x1, x2);
   std::tie(ylo_, yhi_) = std::minmax(y1, y2);

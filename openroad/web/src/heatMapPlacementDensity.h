@@ -8,6 +8,7 @@
 #include <string>
 
 #include "odb/dbBlockCallBackObj.h"
+#include "web/core.h"
 #include "web/heatMap.h"
 
 namespace web {

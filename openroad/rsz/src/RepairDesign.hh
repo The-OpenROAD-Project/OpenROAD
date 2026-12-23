@@ -94,6 +94,13 @@ class RepairDesign : sta::dbStaState
                             const sta::Pin* drvr_pin,
                             int max_fanout);
   void performEarlySizingRound(int& repaired_net_count);
+  bool hasFanoutViolation(const sta::Pin* drvr_pin);
+  // True when early sizing repairs the net of drvr_pin: a bufferable,
+  // non-clock, non-constant driver, and on an unplaced netlist one over its
+  // fanout limit.
+  bool isEarlySizingCandidate(const sta::Pin* drvr_pin);
+  // True when any driver in the design is an early sizing candidate.
+  bool hasEarlySizingCandidate();
 
   void checkDriverArcSlew(const sta::Scene* corner,
                           const sta::Instance* inst,
@@ -136,6 +143,9 @@ class RepairDesign : sta::dbStaState
                  int& length_violations,
                  bool delays_valid = false,
                  bool* parasitics_updated = nullptr);
+  void collectNetDrivers(const sta::Pin* pin,
+                         bool is_load,
+                         std::vector<const sta::Vertex*>& drvrs) const;
   void markRepairDirtyDrivers(
       const sta::Vertex* drvr,
       bool resized,
@@ -277,6 +287,8 @@ class RepairDesign : sta::dbStaState
   float net_clk_slew_limit_ = sta::INF;
 
   bool reroute_ = false;
+  // Early sizing repairs only nets that violate their fanout limit.
+  bool fanout_violations_only_ = false;
   int rerouted_nets_ = 0;
 
   int resize_count_ = 0;

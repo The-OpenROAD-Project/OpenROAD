@@ -5,8 +5,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <memory>
 #include <random>
 #include <set>
@@ -26,13 +28,17 @@
 #include "grt/GlobalRouter.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/geom.h"
 #include "openroad/gpl/src/graphicsNone.h"
 #include "power/Power.hh"
 #include "rsz/Resizer.hh"
 #include "sta/MinMax.hh"
+#include "sta/NetworkClass.hh"
 #include "sta/Parasitics.hh"
+#include "sta/ParasiticsClass.hh"
 #include "sta/PowerClass.hh"
 #include "sta/Scene.hh"
+#include "sta/SdcClass.hh"
 #include "sta/Transition.hh"
 #include "stt/SteinerTreeBuilder.h"
 #include "tst/fixture.h"
@@ -89,6 +95,8 @@ class MBFFTestPeer
   {
     uut->KMeansDecomp(flops, max_sz, pointsets);
   }
+
+  static const auto& TraySizes(const MBFF* m) { return m->tray_sizes_used_; }
 };
 
 namespace {
@@ -301,10 +309,10 @@ TEST_F(MBFFTestFixture,
   // = 2.4936e8), so KMeans++ samples past cum_sum = 2e8 and selects flop 3 at
   // (0, 10000).
   const std::vector<Flop> flops = {
-      Flop{Point{0.0f, 0.0f}, 0, 0.0f},
-      Flop{Point{10000.0f, 0.0f}, 1, 0.0f},
-      Flop{Point{10000.0f, 0.0f}, 2, 0.0f},
-      Flop{Point{0.0f, 10000.0f}, 3, 0.0f},
+      Flop{.pt = Point{.x = 0.0f, .y = 0.0f}, .idx = 0, .prob = 0.0f},
+      Flop{.pt = Point{.x = 10000.0f, .y = 0.0f}, .idx = 1, .prob = 0.0f},
+      Flop{.pt = Point{.x = 10000.0f, .y = 0.0f}, .idx = 2, .prob = 0.0f},
+      Flop{.pt = Point{.x = 0.0f, .y = 10000.0f}, .idx = 3, .prob = 0.0f},
   };
   const std::vector<int> rand_nums = {0, 25, 13456};
   std::vector<std::vector<Flop>> clusters;
@@ -321,10 +329,10 @@ TEST_F(MBFFTestFixture, KMeansHandlesNegativeRandNums)
   // (-2147483648) does not trigger std::abs(INT_MIN) UB and negative entries
   // preserve the lower 31 bits.
   const std::vector<Flop> flops = {
-      Flop{Point{0.0f, 0.0f}, 0, 0.0f},
-      Flop{Point{100.0f, 0.0f}, 1, 0.0f},
-      Flop{Point{100.0f, 0.0f}, 2, 0.0f},
-      Flop{Point{0.0f, 100.0f}, 3, 0.0f},
+      Flop{.pt = Point{.x = 0.0f, .y = 0.0f}, .idx = 0, .prob = 0.0f},
+      Flop{.pt = Point{.x = 100.0f, .y = 0.0f}, .idx = 1, .prob = 0.0f},
+      Flop{.pt = Point{.x = 100.0f, .y = 0.0f}, .idx = 2, .prob = 0.0f},
+      Flop{.pt = Point{.x = 0.0f, .y = 100.0f}, .idx = 3, .prob = 0.0f},
   };
   const std::vector<int> rand_nums
       = {std::numeric_limits<int>::min(), -2147483648 + 2500000};
@@ -348,9 +356,9 @@ TEST_F(MBFFTestFixture, KMeansHandlesKnnGreaterThanNumFlopsAndEmptyInput)
   // When knn > num_flops, KMeans must cap centers at actual_knn = num_flops
   // instead of spinning in while (chosen.size() < knn).
   const std::vector<Flop> small_flops = {
-      Flop{Point{0.0f, 0.0f}, 0, 0.0f},
-      Flop{Point{10.0f, 0.0f}, 1, 0.0f},
-      Flop{Point{20.0f, 0.0f}, 2, 0.0f},
+      Flop{.pt = Point{.x = 0.0f, .y = 0.0f}, .idx = 0, .prob = 0.0f},
+      Flop{.pt = Point{.x = 10.0f, .y = 0.0f}, .idx = 1, .prob = 0.0f},
+      Flop{.pt = Point{.x = 20.0f, .y = 0.0f}, .idx = 2, .prob = 0.0f},
   };
   MBFFTestPeer::KMeans(
       mbff_.get(), small_flops, /*knn=*/8, clusters, rand_nums);
@@ -358,11 +366,11 @@ TEST_F(MBFFTestFixture, KMeansHandlesKnnGreaterThanNumFlopsAndEmptyInput)
 
   // KMeansDecomp with num_flops < 8 and max_sz < num_flops must also succeed.
   const std::vector<Flop> five_flops = {
-      Flop{Point{0.0f, 0.0f}, 0, 0.0f},
-      Flop{Point{1.0f, 0.0f}, 1, 0.0f},
-      Flop{Point{100.0f, 0.0f}, 2, 0.0f},
-      Flop{Point{101.0f, 0.0f}, 3, 0.0f},
-      Flop{Point{200.0f, 0.0f}, 4, 0.0f},
+      Flop{.pt = Point{.x = 0.0f, .y = 0.0f}, .idx = 0, .prob = 0.0f},
+      Flop{.pt = Point{.x = 1.0f, .y = 0.0f}, .idx = 1, .prob = 0.0f},
+      Flop{.pt = Point{.x = 100.0f, .y = 0.0f}, .idx = 2, .prob = 0.0f},
+      Flop{.pt = Point{.x = 101.0f, .y = 0.0f}, .idx = 3, .prob = 0.0f},
+      Flop{.pt = Point{.x = 200.0f, .y = 0.0f}, .idx = 4, .prob = 0.0f},
   };
   std::vector<std::vector<Flop>> pointsets;
   MBFFTestPeer::KMeansDecomp(mbff_.get(), five_flops, /*max_sz=*/2, pointsets);
@@ -381,9 +389,9 @@ TEST_F(MBFFTestFixture,
   // Checking raw_scaled_sum in double before casting avoids float-to-integer
   // overflow UB even for extreme unnormalized coordinates.
   const std::vector<Flop> extreme_flops = {
-      Flop{Point{0.0f, 0.0f}, 0, 0.0f},
-      Flop{Point{1e10f, 0.0f}, 1, 0.0f},
-      Flop{Point{0.0f, 1e10f}, 2, 0.0f},
+      Flop{.pt = Point{.x = 0.0f, .y = 0.0f}, .idx = 0, .prob = 0.0f},
+      Flop{.pt = Point{.x = 1e10f, .y = 0.0f}, .idx = 1, .prob = 0.0f},
+      Flop{.pt = Point{.x = 0.0f, .y = 1e10f}, .idx = 2, .prob = 0.0f},
   };
   // Also test short and empty rand_nums vectors to verify wrap-around safety.
   std::vector<std::vector<Flop>> clusters;
@@ -406,12 +414,18 @@ TEST_F(MBFFTestFixture, GetKSilhHandlesColocatedFlopsWithoutNaN)
 {
   // Co-located flops across multiple clusters yield a_j == 0 and b_j == 0.
   const std::vector<std::vector<Flop>> clusters = {
-      {Flop{Point{10.0f, 10.0f}, 0, 0.0f}, Flop{Point{10.0f, 10.0f}, 1, 0.0f}},
-      {Flop{Point{10.0f, 10.0f}, 2, 0.0f}, Flop{Point{10.0f, 10.0f}, 3, 0.0f}},
+      {
+          Flop{.pt = Point{.x = 10.0f, .y = 10.0f}, .idx = 0, .prob = 0.0f},
+          Flop{.pt = Point{.x = 10.0f, .y = 10.0f}, .idx = 1, .prob = 0.0f},
+      },
+      {
+          Flop{.pt = Point{.x = 10.0f, .y = 10.0f}, .idx = 2, .prob = 0.0f},
+          Flop{.pt = Point{.x = 10.0f, .y = 10.0f}, .idx = 3, .prob = 0.0f},
+      },
   };
   const std::vector<Point> centers = {
-      Point{10.0f, 10.0f},
-      Point{10.0f, 10.0f},
+      Point{.x = 10.0f, .y = 10.0f},
+      Point{.x = 10.0f, .y = 10.0f},
   };
 
   const float silh = MBFFTestPeer::GetKSilh(mbff_.get(), clusters, centers);
@@ -423,11 +437,14 @@ TEST_F(MBFFTestFixture, GetKSilhHandlesColocatedFlopsWithoutNaN)
 TEST_F(MBFFTestFixture, GetSilhHandlesColocatedSlotsAndSingleTrayWithoutNaN)
 {
   const std::vector<Flop> flops = {
-      Flop{Point{5.0f, 5.0f}, 0, 0.0f},
-      Flop{Point{5.0f, 5.0f}, 1, 0.0f},
+      Flop{.pt = Point{.x = 5.0f, .y = 5.0f}, .idx = 0, .prob = 0.0f},
+      Flop{.pt = Point{.x = 5.0f, .y = 5.0f}, .idx = 1, .prob = 0.0f},
   };
   const Tray colocated_tray{
-      Point{5.0f, 5.0f}, {Point{5.0f, 5.0f}, Point{5.0f, 5.0f}}, {0, 1}};
+      .pt = Point{.x = 5.0f, .y = 5.0f},
+      .slots = {Point{.x = 5.0f, .y = 5.0f}, Point{.x = 5.0f, .y = 5.0f}},
+      .cand = {0, 1},
+  };
 
   // Case 1: Multiple trays with co-located slots (max_den == 0.0f).
   const std::vector<Tray> two_trays = {colocated_tray, colocated_tray};
@@ -440,7 +457,12 @@ TEST_F(MBFFTestFixture, GetSilhHandlesColocatedSlotsAndSingleTrayWithoutNaN)
 
   // Case 2: Single tray (num_trays == 1, min_num remains float::max()).
   const std::vector<Tray> single_tray = {
-      Tray{Point{0.0f, 0.0f}, {Point{0.0f, 0.0f}, Point{10.0f, 0.0f}}, {0, 1}}};
+      Tray{
+          .pt = Point{.x = 0.0f, .y = 0.0f},
+          .slots = {Point{.x = 0.0f, .y = 0.0f}, Point{.x = 10.0f, .y = 0.0f}},
+          .cand = {0, 1},
+      },
+  };
   const std::vector<std::pair<int, int>> single_tray_clusters
       = {{0, 1}, {0, 0}};
   const float silh_single_tray = MBFFTestPeer::GetSilh(
@@ -497,6 +519,62 @@ TEST_F(MBFFTestFixture, RunDoesNotProduceUnderfilledTrays)
   }
   EXPECT_EQ(two_bit_count, 1);
   EXPECT_EQ(single_bit_count, 1);
+}
+
+TEST_F(MBFFTestFixture, RunParallelMultiChunkDeterministicAndRaceFree)
+{
+  struct Env : MBFFTestFixture
+  {
+    auto RunCase(const int threads)
+    {
+      SetUp();
+      for (int c = 0; c < 2; ++c) {
+        odb::dbNet* clk = odb::dbNet::create(block_, c == 0 ? "clk0" : "clk1");
+        clk->setSigType(odb::dbSigType::CLOCK);
+        for (int i = 0; i < 8; ++i) {
+          odb::dbInst* ff = CreateTmpCell("ff_par", "test0", "DFF");
+          ff->setLocation(i * 1000, c * 4000);
+          ff->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+          ff->findITerm("CP")->connect(clk);
+          for (const char* pin : {"D", "Q", "SE", "SI"}) {
+            ff->findITerm(pin)->connect(odb::dbNet::create(
+                block_, absl::StrCat(pin, c, "_", i).c_str()));
+          }
+        }
+      }
+      sta_->postReadDef(block_);
+      MBFF mbff(getDb(),
+                getSta(),
+                logger_,
+                resizer_.get(),
+                threads,
+                20,
+                0,
+                false,
+                std::make_unique<GraphicsNone>());
+      mbff.Run(4, 40.0f, 0.0f, 1.0f);
+      std::map<std::string, std::string> state;
+      for (odb::dbInst* inst : block_->getInsts()) {
+        const odb::Point p = inst->getLocation();
+        std::string& d = state[inst->getName()];
+        d = absl::StrCat(inst->getMaster()->getName(), "@", p.x(), ",", p.y());
+        for (odb::dbITerm* it : inst->getITerms()) {
+          if (odb::dbNet* n = it->getNet()) {
+            d += absl::StrCat(
+                ";", it->getMTerm()->getName(), "=", n->getName());
+          }
+        }
+      }
+      return std::make_pair(MBFFTestPeer::TraySizes(&mbff), std::move(state));
+    }
+    void TestBody() override {}
+  };
+  const auto ref = Env().RunCase(1);
+  EXPECT_EQ(ref.first, (std::map<int, int>{{2, 8}}));
+  EXPECT_EQ(ref.second.size(), 8);
+  for (const int threads : {8, 16, 8}) {
+    EXPECT_EQ(Env().RunCase(threads), ref) << "threads=" << threads;
+  }
 }
 
 // cluster_flops on asap7 single-bit flops (DFFHQNx1: D, CLK, QN), run through
@@ -601,7 +679,7 @@ class ClusterFlopsTest : public MBFFToolsFixture
     clk->setSigType(odb::dbSigType::CLOCK);
     odb::dbBTerm::create(clk, "clk")->setIoType(odb::dbIoType::INPUT);
     odb::dbMaster* master = lib_->findMaster("DFFHQNx1_ASAP7_75t_L");
-    std::mt19937 rng(17);
+    std::mt19937 rng(17);  // NOLINT(bugprone-random-generator-seed)
     std::uniform_int_distribution<int> coord(0, um(100) - 1);
     for (int i = 0; i < count; ++i) {
       const std::string name = absl::StrCat("ff", i);
@@ -673,14 +751,16 @@ class ClusterFlopsTest : public MBFFToolsFixture
         odb::dbITerm* d = inst->findITerm("D");
         odb::dbITerm* qn = inst->findITerm("QN");
         odb::dbITerm* clk = inst->findITerm("CLK");
-        result.push_back({inst->getName(),
-                          d->getNet(),
-                          qn->getNet(),
-                          clk->getNet(),
-                          d->getModNet(),
-                          qn->getModNet(),
-                          clk->getModNet(),
-                          inst->getModule()});
+        result.push_back({
+            .name = inst->getName(),
+            .d = d->getNet(),
+            .qn = qn->getNet(),
+            .clk = clk->getNet(),
+            .d_mod = d->getModNet(),
+            .qn_mod = qn->getModNet(),
+            .clk_mod = clk->getModNet(),
+            .module = inst->getModule(),
+        });
       }
     }
     return result;
@@ -701,7 +781,7 @@ class ClusterFlopsTest : public MBFFToolsFixture
   {
     int count = 0;
     for (odb::dbITerm* iterm : tray->getITerms()) {
-      if (iterm->getMTerm()->getName().starts_with("D")) {
+      if (iterm->getMTerm()->getName().starts_with('D')) {
         ++count;
       }
     }
@@ -763,7 +843,7 @@ class ClusterFlopsTest : public MBFFToolsFixture
     int slots = 0;
     for (odb::dbInst* tray : trays()) {
       for (odb::dbITerm* iterm : tray->getITerms()) {
-        if (iterm->getMTerm()->getName().starts_with("D")) {
+        if (iterm->getMTerm()->getName().starts_with('D')) {
           EXPECT_NE(iterm->getNet(), nullptr)
               << tray->getName() << "/" << iterm->getMTerm()->getName();
         }
@@ -980,6 +1060,150 @@ TEST_P(ClockPowerWeightTest, SetsTheTraySize)
   for (odb::dbInst* tray : trays()) {
     EXPECT_EQ(bits(tray), tray_bits) << tray->getName();
   }
+}
+
+// Three tight groups of `per_group` flops around far-apart corners, with
+// repeated coordinates inside each group.  Flop idx / per_group is the group.
+std::vector<Flop> threeGroups(const int per_group)
+{
+  const Point corners[] = {
+      {.x = 0.0f, .y = 0.0f},
+      {.x = 1000.0f, .y = 0.0f},
+      {.x = 0.0f, .y = 1000.0f},
+  };
+  std::vector<Flop> flops;
+  for (const Point& corner : corners) {
+    for (int i = 0; i < per_group; ++i) {
+      const Point pt{
+          .x = corner.x + static_cast<float>((i * 7) % 5),
+          .y = corner.y + static_cast<float>((i * 3) % 4),
+      };
+      flops.push_back(
+          Flop{.pt = pt, .idx = static_cast<int>(flops.size()), .prob = 0.0f});
+    }
+  }
+  return flops;
+}
+
+// The groups of the flops in each cluster, which must all be one group.
+std::set<int> clusterGroups(const std::vector<std::vector<Flop>>& clusters,
+                            const int per_group)
+{
+  std::set<int> groups;
+  for (const std::vector<Flop>& cluster : clusters) {
+    std::set<int> in_cluster;
+    for (const Flop& flop : cluster) {
+      in_cluster.insert(flop.idx / per_group);
+    }
+    EXPECT_EQ(in_cluster.size(), 1);
+    EXPECT_EQ(cluster.size(), per_group);
+    groups.insert(in_cluster.begin(), in_cluster.end());
+  }
+  return groups;
+}
+
+// GetKSilh's prefix-sum silhouette matches the definition summed directly:
+// for each flop in a cluster of two or more, a is its mean distance to the
+// other flops in its cluster and b its distance to the nearest other center,
+// and it scores (b - a) / max(a, b); a lone flop scores -1.  The score is the
+// mean over all flops, wherever the flops are, negative coordinates included.
+TEST_F(MBFFTestFixture, KSilhouetteMatchesDefinition)
+{
+  for (const float offset : {0.0f, -50.0f}) {
+    SCOPED_TRACE(offset);
+    std::mt19937 rng(7);  // NOLINT(bugprone-random-generator-seed)
+    std::uniform_int_distribution<int> coord(0, 9);
+    std::vector<std::vector<Flop>> clusters(4);
+    const std::vector<Point> centers = {
+        {.x = 5.0f + offset, .y = 5.0f + offset},
+        {.x = 20.0f + offset, .y = 6.0f + offset},
+        {.x = 6.0f + offset, .y = 25.0f + offset},
+        {.x = 30.0f + offset, .y = 30.0f + offset},
+    };
+    const int sizes[] = {7, 9, 6, 1};
+    int idx = 0;
+    for (int c = 0; c < 4; ++c) {
+      for (int i = 0; i < sizes[c]; ++i) {
+        // Coordinates repeat within a cluster: 0 to 9 around its center.
+        const Point pt{
+            .x = centers[c].x - 4.5f + coord(rng),
+            .y = centers[c].y - 4.5f + coord(rng),
+        };
+        clusters[c].push_back(Flop{.pt = pt, .idx = idx++, .prob = 0.0f});
+      }
+    }
+
+    const auto dist = [](const Point& a, const Point& b) {
+      return std::abs(a.x - b.x) + std::abs(a.y - b.y);
+    };
+    double total = 0;
+    int count = 0;
+    for (std::size_t c = 0; c < clusters.size(); ++c) {
+      const std::vector<Flop>& cluster = clusters[c];
+      count += cluster.size();
+      if (cluster.size() < 2) {
+        total -= 1;
+        continue;
+      }
+      for (const Flop& flop : cluster) {
+        double a = 0;
+        for (const Flop& other : cluster) {
+          a += dist(flop.pt, other.pt);
+        }
+        a /= cluster.size() - 1;
+        double b = std::numeric_limits<double>::max();
+        for (std::size_t k = 0; k < centers.size(); ++k) {
+          if (k != c) {
+            b = std::min<double>(b, dist(flop.pt, centers[k]));
+          }
+        }
+        total += (b - a) / std::max(a, b);
+      }
+    }
+
+    EXPECT_NEAR(MBFFTestPeer::GetKSilh(mbff_.get(), clusters, centers),
+                total / count,
+                1e-5);
+  }
+}
+
+// Three far-apart groups split into one cluster each, centered on the
+// group's mean.
+TEST_F(MBFFTestFixture, KMeansSeparatesFarApartGroups)
+{
+  constexpr int kPerGroup = 6;
+  const std::vector<Flop> flops = threeGroups(kPerGroup);
+  const std::vector<int> rand_nums = {5, 123456789, 987654321, 42, 31337};
+  std::vector<std::vector<Flop>> clusters;
+  MBFFTestPeer::KMeans(mbff_.get(), flops, /*knn=*/3, clusters, rand_nums);
+
+  ASSERT_EQ(clusters.size(), 3);
+  for (std::vector<Flop>& cluster : clusters) {
+    const Point center = cluster.back().pt;
+    cluster.pop_back();
+    float sum_x = 0;
+    float sum_y = 0;
+    for (const Flop& flop : cluster) {
+      sum_x += flop.pt.x;
+      sum_y += flop.pt.y;
+    }
+    EXPECT_FLOAT_EQ(center.x, sum_x / cluster.size());
+    EXPECT_FLOAT_EQ(center.y, sum_y / cluster.size());
+  }
+  EXPECT_EQ(clusterGroups(clusters, kPerGroup), (std::set<int>{0, 1, 2}));
+}
+
+// Decomposing three far-apart groups of 8 into sets of at most 8 flops gives
+// back the groups: the silhouette picks 3 clusters, and no two fit together.
+TEST_F(MBFFTestFixture, KMeansDecompSplitsFarApartGroups)
+{
+  constexpr int kPerGroup = 8;
+  std::vector<std::vector<Flop>> pointsets;
+  MBFFTestPeer::KMeansDecomp(
+      mbff_.get(), threeGroups(kPerGroup), /*max_sz=*/kPerGroup, pointsets);
+
+  ASSERT_EQ(pointsets.size(), 3);
+  EXPECT_EQ(clusterGroups(pointsets, kPerGroup), (std::set<int>{0, 1, 2}));
 }
 
 }  // namespace

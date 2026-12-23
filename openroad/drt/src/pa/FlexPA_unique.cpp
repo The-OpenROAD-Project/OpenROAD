@@ -220,8 +220,11 @@ UniqueClassKey UniqueInsts::computeUniqueClassKey(frInst* inst) const
       stubborn_terms.insert(term->getTerm());
     }
   }
-  return UniqueClassKey(
-      inst->getMaster(), orient, offset, ndr_inst, stubborn_terms);
+  return UniqueClassKey(inst->getMaster(),
+                        orient,
+                        std::move(offset),
+                        ndr_inst,
+                        std::move(stubborn_terms));
 }
 
 UniqueClass* UniqueInsts::computeUniqueClass(frInst* inst)

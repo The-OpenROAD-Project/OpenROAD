@@ -5,14 +5,12 @@
 
 #include <any>
 #include <cassert>
-#include <cstdio>
 #include <functional>
 #include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
 
-#include "../gc/FlexGC.h"
 #include "db/drObj/drFig.h"
 #include "db/obj/frShape.h"
 #include "db/obj/frVia.h"
@@ -20,6 +18,7 @@
 #include "dr/FlexMazeTypes.h"
 #include "frBaseTypes.h"
 #include "frRegionQuery.h"
+#include "gc/FlexGC.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -430,11 +429,13 @@ void FlexDRGraphics::drawLayer(odb::dbTechLayer* layer, web::Painter& painter)
       drawMarker(box.xMin(), box.yMin(), box.xMax(), box.yMax(), painter);
     }
   }
-  painter.setPen(web::Painter::kYellow, /* cosmetic */ true);
-  for (auto& marker : worker_->getGCWorker()->getMarkers()) {
-    if (marker->getLayerNum() == layerNum) {
-      odb::Rect box = marker->getBBox();
-      drawMarker(box.xMin(), box.yMin(), box.xMax(), box.yMax(), painter);
+  if (auto* gc_worker = worker_->getGCWorker()) {
+    painter.setPen(web::Painter::kYellow, /* cosmetic */ true);
+    for (auto& marker : gc_worker->getMarkers()) {
+      if (marker->getLayerNum() == layerNum) {
+        odb::Rect box = marker->getBBox();
+        drawMarker(box.xMin(), box.yMin(), box.xMax(), box.yMax(), painter);
+      }
     }
   }
 }

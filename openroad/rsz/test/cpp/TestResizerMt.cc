@@ -4,17 +4,40 @@
 // Estimator basics, cell-swap candidates, thread pool and STA warm-up
 // concurrency.
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <iomanip>
+#include <ios>
+#include <memory>
+#include <optional>
+#include <sstream>
+#include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include "DelayEstimator.hh"
+#include "OptimizerTypes.hh"
+#include "RepairSetupProfiler.hh"
 #include "TestResizerMtFixture.hh"
+#include "VtSwapMtCandidate.hh"
+#include "db_sta/dbSta.hh"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "rsz/Resizer.hh"
+#include "sta/Delay.hh"
+#include "sta/Graph.hh"
 #include "sta/Liberty.hh"
+#include "sta/LibertyClass.hh"
 #include "sta/MinMax.hh"
+#include "sta/Network.hh"
+#include "sta/NetworkClass.hh"
 #include "sta/PowerClass.hh"
+#include "sta/Transition.hh"
+#include "utl/ThreadPool.h"
 
 namespace rsz {
 
@@ -593,8 +616,8 @@ TEST_F(TestResizerMt, ConcurrentCheckCapacitanceAfterWarmup)
 TEST(TestResizerMtThreadPool, ParallelForSupportsVoidTasks)
 {
   std::vector<int> items(8);
-  for (int index = 0; index < static_cast<int>(items.size()); ++index) {
-    items[index] = index;
+  for (size_t index = 0; index < items.size(); ++index) {
+    items[index] = static_cast<int>(index);
   }
 
   std::vector<int> visited(items.size(), 0);
@@ -628,8 +651,8 @@ TEST(TestResizerMtThreadPool,
   utl::ThreadPool thread_pool(4);
 
   std::vector<int> targets(8);
-  for (int index = 0; index < static_cast<int>(targets.size()); ++index) {
-    targets[index] = index;
+  for (size_t index = 0; index < targets.size(); ++index) {
+    targets[index] = static_cast<int>(index);
   }
 
   // Model a nested pattern: outer multi-target fanout, two generate
@@ -640,10 +663,10 @@ TEST(TestResizerMtThreadPool,
           return thread_pool.parallelMap(
               generators, [&thread_pool, target](const int& generator) {
                 std::vector<int> estimates(10);
-                for (int estimate_index = 0;
-                     estimate_index < static_cast<int>(estimates.size());
+                for (size_t estimate_index = 0;
+                     estimate_index < estimates.size();
                      ++estimate_index) {
-                  estimates[estimate_index] = estimate_index;
+                  estimates[estimate_index] = static_cast<int>(estimate_index);
                 }
 
                 return thread_pool.parallelMap(
@@ -676,7 +699,7 @@ TEST(TestResizerMtThreadPool,
 
 TEST(TestResizerMtThreadPool, FutureRemainsUsableAfterPoolDestruction)
 {
-  utl::ThreadPoolFuture<int> future = []() {
+  utl::ThreadPoolFuture<int> future = [] {
     utl::ThreadPool thread_pool(1);
     // NOLINTNEXTLINE(clang-analyzer-core.StackAddressEscape)
     return thread_pool.submit([]() -> int {

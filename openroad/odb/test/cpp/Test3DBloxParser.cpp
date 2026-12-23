@@ -13,7 +13,9 @@
 namespace odb {
 namespace {
 
-static const std::string prefix("_main/openroad/odb/test/");
+using std::string_literals::operator""s;
+
+constexpr char kPrefix[] = "_main/openroad/odb/test/";
 
 class DbvFixture : public tst::DbFixture
 {
@@ -22,7 +24,7 @@ class DbvFixture : public tst::DbFixture
   {
     dbTech::create(db_.get(), "tech");
     ThreeDBlox parser(&logger_, db_.get());
-    std::string path = getFilePath(prefix + "data/example.3dbx");
+    std::string path = getFilePath(kPrefix + "data/example.3dbx"s);
     parser.readDbx(path);
   }
 };
@@ -171,7 +173,7 @@ TEST_F(SimpleDbFixture, test_bump_map_reader)
   EXPECT_EQ(block->getInsts().size(), 0);
 
   ThreeDBlox parser(&logger_, db_.get());
-  std::string path = getFilePath(prefix + "data/example1.bmap");
+  std::string path = getFilePath(kPrefix + "data/example1.bmap"s);
   parser.readBMap(path);
 
   // Check bumps were created
@@ -235,7 +237,7 @@ TEST_F(SimpleDbFixture, test_bump_map_reader_rounding)
   EXPECT_EQ(block->getInsts().size(), 0);
 
   ThreeDBlox parser(&logger_, db_.get());
-  std::string path = getFilePath(prefix + "data/example4.bmap");
+  std::string path = getFilePath(kPrefix + "data/example4.bmap"s);
   parser.readBMap(path);
 
   // Check bumps were created
@@ -282,7 +284,7 @@ TEST_F(SimpleDbFixture, test_bump_map_reader_netsonly)
   EXPECT_EQ(block->getInsts().size(), 0);
 
   ThreeDBlox parser(&logger_, db_.get());
-  std::string path = getFilePath(prefix + "data/example2.bmap");
+  std::string path = getFilePath(kPrefix + "data/example2.bmap"s);
   parser.readBMap(path);
 
   // Check bumps were created
@@ -350,7 +352,7 @@ TEST_F(SimpleDbFixture, test_bump_map_reader_multiple_bterms)
   EXPECT_EQ(block->getInsts().size(), 0);
 
   ThreeDBlox parser(&logger_, db_.get());
-  std::string path = getFilePath(prefix + "data/example3.bmap");
+  std::string path = getFilePath(kPrefix + "data/example3.bmap"s);
   EXPECT_THROW(parser.readBMap(path), std::runtime_error);
 }
 
@@ -387,7 +389,7 @@ TEST_F(SimpleDbFixture, test_bump_map_reader_no_bterms)
   EXPECT_EQ(block->getInsts().size(), 0);
 
   ThreeDBlox parser(&logger_, db_.get());
-  std::string path = getFilePath(prefix + "data/example3.bmap");
+  std::string path = getFilePath(kPrefix + "data/example3.bmap"s);
   EXPECT_THROW(parser.readBMap(path), std::runtime_error);
 }
 
@@ -449,7 +451,7 @@ class PathAssertionFixture : public tst::DbFixture
 
 TEST_F(PathAssertionFixture, test_path_assertions_from_file)
 {
-  std::string path = getFilePath(prefix + "data/path_assertions.3dbx");
+  std::string path = getFilePath(kPrefix + "data/path_assertions.3dbx"s);
   parser_.readDbx(path);
 
   dbChip* chip = db_->findChip("TopDesign");
@@ -503,7 +505,7 @@ TEST_F(PathAssertionFixture, test_path_assertions_from_file)
 
 TEST_F(PathAssertionFixture, test_path_assertions_no_path_block)
 {
-  std::string path = getFilePath(prefix + "data/example.3dbx");
+  std::string path = getFilePath(kPrefix + "data/example.3dbx"s);
   parser_.readDbx(path);
 
   dbChip* chip = db_->findChip("TopDesign");

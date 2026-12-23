@@ -83,13 +83,9 @@ explicitly pass `-mode=check` to override the default `mode: fix` in that
 config, ensuring they remain read-only checks.
 
 Python formatting is controlled by the `[tool.black]` section of
-`pyproject.toml` at the repository root, which is also what the master
-auto-format step reads — the two see the same exclusions. The `black` version
-in `bazel/requirements_black.in` must match the black pin in
-`.github/workflows/github-actions-on-master-push.yml`; a mismatch lets
-`//:fix_lint` and the auto-format step disagree. Black has its own requirements
-file and pip hub because `tclint` pins `pathspec==0.11.2`, which black >= 26
-cannot use.
+`pyproject.toml` at the repository root. Black has its own requirements
+file (`bazel/requirements_black.in`) and pip hub because `tclint` pins
+`pathspec==0.11.2`, which black >= 26 cannot use.
 
 C/C++ formatting is controlled by the `.clang-format` files in the tree.
 `bazel/cc_ls_files.sh` lists the files it covers: submodules such as
@@ -142,14 +138,8 @@ The Jenkins `bazel-ci` step runs every `//:lint_test` member as part of
 request check. The same step runs the Bazel documentation checks and
 `//:dup_id_test`.
 
-The auto-format step of `github-actions-on-master-push.yml` runs `//:tidy_cc`.
 The ODB generator check in `github-actions-are-odb-files-generated.yml` runs
 `//openroad/odb/src/codeGenerator:gen`, which uses the same clang-format.
-
-The auto-format step has separate pins for `tclint`, `black`, and buildifier.
-A different formatter version can rewrite files that passed Jenkins.
-When updating a pin, check the corresponding version in `bazel/requirements.in`,
-`bazel/requirements_black.in`, or `MODULE.bazel`.
 
 C++ clang-tidy is provided via a separate Bazel aspect (`--config=lint`)
 rather than the `//:lint_test` umbrella. Aspects participate in Bazel's

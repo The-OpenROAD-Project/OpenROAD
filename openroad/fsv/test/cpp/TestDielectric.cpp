@@ -19,16 +19,40 @@ namespace {
 // planar stack whose interface the shells cross.
 Dielectric<3> twoWires()
 {
-  const std::vector<Stack::PlanarInterface> planar{{0.6, 2.7, 3.9},
-                                                   {1.2, 3.9, 1.0}};
+  const std::vector<Stack::PlanarInterface> planar{
+      {.z = 0.6, .eps_below = 2.7, .eps_above = 3.9},
+      {.z = 1.2, .eps_below = 3.9, .eps_above = 1.0},
+  };
   std::vector<Shell<3>> shells;
   int wire_index = 0;
   for (const double x0 : {0.0, 0.42}) {
-    const Box wire{{x0, 0, 0.5}, {x0 + 0.2, 3, 0.8}};
-    const Box inner{{x0 - 0.05, -0.05, 0.5}, {x0 + 0.25, 3.05, 0.84}};
-    const Box outer{{x0 - 0.12, -0.12, 0.5}, {x0 + 0.32, 3.12, 0.9}};
-    shells.push_back({inner, wire, 7.0, 0, wire_index, wire_index, 1});
-    shells.push_back({outer, inner, 4.5, 1, wire_index, wire_index, 2});
+    const Box wire{.lo = {x0, 0, 0.5}, .hi = {x0 + 0.2, 3, 0.8}};
+    const Box inner{
+        .lo = {x0 - 0.05, -0.05, 0.5},
+        .hi = {x0 + 0.25, 3.05, 0.84},
+    };
+    const Box outer{
+        .lo = {x0 - 0.12, -0.12, 0.5},
+        .hi = {x0 + 0.32, 3.12, 0.9},
+    };
+    shells.push_back({
+        .outer = inner,
+        .inner = wire,
+        .eps = 7.0,
+        .material = 0,
+        .box = wire_index,
+        .group = wire_index,
+        .depth = 1,
+    });
+    shells.push_back({
+        .outer = outer,
+        .inner = inner,
+        .eps = 4.5,
+        .material = 1,
+        .box = wire_index,
+        .group = wire_index,
+        .depth = 2,
+    });
     wire_index++;
   }
   return Dielectric<3>(2.7, planar, shells);
@@ -39,13 +63,26 @@ Dielectric<3> twoWires()
 // interface at the wires' bottom.
 Dielectric<3> sidewallOnly()
 {
-  const std::vector<Stack::PlanarInterface> planar{{0.5, 4.2, 3.9}};
+  const std::vector<Stack::PlanarInterface> planar{
+      {.z = 0.5, .eps_below = 4.2, .eps_above = 3.9},
+  };
   std::vector<Shell<3>> shells;
   int wire_index = 0;
   for (const double x0 : {0.0, 0.5}) {
-    const Box wire{{x0, 0, 0.5}, {x0 + 0.3, 0.14, 0.86}};
-    const Box shell{{x0 - 0.03, -0.03, 0.5}, {x0 + 0.33, 0.17, 0.86}};
-    shells.push_back({shell, wire, 3.5, 0, wire_index, wire_index, 1});
+    const Box wire{.lo = {x0, 0, 0.5}, .hi = {x0 + 0.3, 0.14, 0.86}};
+    const Box shell{
+        .lo = {x0 - 0.03, -0.03, 0.5},
+        .hi = {x0 + 0.33, 0.17, 0.86},
+    };
+    shells.push_back({
+        .outer = shell,
+        .inner = wire,
+        .eps = 3.5,
+        .material = 0,
+        .box = wire_index,
+        .group = wire_index,
+        .depth = 1,
+    });
     wire_index++;
   }
   return Dielectric<3>(4.2, planar, shells);
@@ -54,16 +91,34 @@ Dielectric<3> sidewallOnly()
 // The cross section of twoWires in the x-z plane.
 Dielectric<2> twoWires2D()
 {
-  const std::vector<Stack::PlanarInterface> planar{{0.6, 2.7, 3.9},
-                                                   {1.2, 3.9, 1.0}};
+  const std::vector<Stack::PlanarInterface> planar{
+      {.z = 0.6, .eps_below = 2.7, .eps_above = 3.9},
+      {.z = 1.2, .eps_below = 3.9, .eps_above = 1.0},
+  };
   std::vector<Shell<2>> shells;
   int wire_index = 0;
   for (const double x0 : {0.0, 0.42}) {
-    const Rect wire{{x0, 0.5}, {x0 + 0.2, 0.8}};
-    const Rect inner{{x0 - 0.05, 0.5}, {x0 + 0.25, 0.84}};
-    const Rect outer{{x0 - 0.12, 0.5}, {x0 + 0.32, 0.9}};
-    shells.push_back({inner, wire, 7.0, 0, wire_index, wire_index, 1});
-    shells.push_back({outer, inner, 4.5, 1, wire_index, wire_index, 2});
+    const Rect wire{.lo = {x0, 0.5}, .hi = {x0 + 0.2, 0.8}};
+    const Rect inner{.lo = {x0 - 0.05, 0.5}, .hi = {x0 + 0.25, 0.84}};
+    const Rect outer{.lo = {x0 - 0.12, 0.5}, .hi = {x0 + 0.32, 0.9}};
+    shells.push_back({
+        .outer = inner,
+        .inner = wire,
+        .eps = 7.0,
+        .material = 0,
+        .box = wire_index,
+        .group = wire_index,
+        .depth = 1,
+    });
+    shells.push_back({
+        .outer = outer,
+        .inner = inner,
+        .eps = 4.5,
+        .material = 1,
+        .box = wire_index,
+        .group = wire_index,
+        .depth = 2,
+    });
     wire_index++;
   }
   return Dielectric<2>(2.7, planar, shells);
@@ -88,7 +143,7 @@ template <int D>
 void checkCubes(const Dielectric<D>& d, const AlignedBox<D>& region)
 {
   const std::vector<AlignedBox<D>> wires = wiresOf(d);
-  std::mt19937_64 rng(7);
+  std::mt19937_64 rng(7);  // NOLINT(bugprone-random-generator-seed)
   std::uniform_real_distribution<double> unit(-1, 1);
   std::uniform_real_distribution<double> fraction(0, 1);
   int splits = 0;
@@ -148,17 +203,19 @@ void checkCubes(const Dielectric<D>& d, const AlignedBox<D>& region)
 // the layers' shells are different materials and do not overlap.
 Dielectric<3> wireGrid()
 {
-  const std::vector<Stack::PlanarInterface> planar{{0.6, 2.7, 3.9},
-                                                   {1.6, 3.9, 1.0}};
+  const std::vector<Stack::PlanarInterface> planar{
+      {.z = 0.6, .eps_below = 2.7, .eps_above = 3.9},
+      {.z = 1.6, .eps_below = 3.9, .eps_above = 1.0},
+  };
   std::vector<Shell<3>> shells;
   int box = 0;
   for (int layer = 0; layer < 2; layer++) {
     const double z0 = layer == 0 ? 0.5 : 1.1;
     for (int i = 0; i < 30; i++) {
       const double c = 0.3 * i;
-      Box wire{{-0.5, c, z0}, {9, c + 0.14, z0 + 0.2}};
+      Box wire{.lo = {-0.5, c, z0}, .hi = {9, c + 0.14, z0 + 0.2}};
       if (layer == 1) {
-        wire = {{c, -0.5, z0}, {c + 0.14, 9, z0 + 0.2}};
+        wire = {.lo = {c, -0.5, z0}, .hi = {c + 0.14, 9, z0 + 0.2}};
       }
       Box inner = wire;
       Box outer = wire;
@@ -170,8 +227,24 @@ Dielectric<3> wireGrid()
       }
       inner.hi[2] += 0.02;
       outer.hi[2] += 0.05;
-      shells.push_back({inner, wire, 7.0, 2 * layer, box, box, 1});
-      shells.push_back({outer, inner, 4.5, 2 * layer + 1, box, box, 2});
+      shells.push_back({
+          .outer = inner,
+          .inner = wire,
+          .eps = 7.0,
+          .material = 2 * layer,
+          .box = box,
+          .group = box,
+          .depth = 1,
+      });
+      shells.push_back({
+          .outer = outer,
+          .inner = inner,
+          .eps = 4.5,
+          .material = 2 * layer + 1,
+          .box = box,
+          .group = box,
+          .depth = 2,
+      });
       box++;
     }
   }
@@ -182,19 +255,37 @@ Dielectric<3> wireGrid()
 // layers, with two nested shells each.
 Dielectric<2> wireGrid2D()
 {
-  const std::vector<Stack::PlanarInterface> planar{{0.6, 2.7, 3.9},
-                                                   {1.6, 3.9, 1.0}};
+  const std::vector<Stack::PlanarInterface> planar{
+      {.z = 0.6, .eps_below = 2.7, .eps_above = 3.9},
+      {.z = 1.6, .eps_below = 3.9, .eps_above = 1.0},
+  };
   std::vector<Shell<2>> shells;
   int box = 0;
   for (int layer = 0; layer < 2; layer++) {
     const double z0 = layer == 0 ? 0.5 : 1.1;
     for (int i = 0; i < 30; i++) {
       const double x = 0.3 * i + 0.15 * layer;
-      const Rect wire{{x, z0}, {x + 0.14, z0 + 0.2}};
-      const Rect inner{{x - 0.02, z0}, {x + 0.16, z0 + 0.22}};
-      const Rect outer{{x - 0.09, z0}, {x + 0.23, z0 + 0.25}};
-      shells.push_back({inner, wire, 7.0, 2 * layer, box, box, 1});
-      shells.push_back({outer, inner, 4.5, 2 * layer + 1, box, box, 2});
+      const Rect wire{.lo = {x, z0}, .hi = {x + 0.14, z0 + 0.2}};
+      const Rect inner{.lo = {x - 0.02, z0}, .hi = {x + 0.16, z0 + 0.22}};
+      const Rect outer{.lo = {x - 0.09, z0}, .hi = {x + 0.23, z0 + 0.25}};
+      shells.push_back({
+          .outer = inner,
+          .inner = wire,
+          .eps = 7.0,
+          .material = 2 * layer,
+          .box = box,
+          .group = box,
+          .depth = 1,
+      });
+      shells.push_back({
+          .outer = outer,
+          .inner = inner,
+          .eps = 4.5,
+          .material = 2 * layer + 1,
+          .box = box,
+          .group = box,
+          .depth = 2,
+      });
       box++;
     }
   }
@@ -302,11 +393,23 @@ Dielectric<3> shellPile()
   std::vector<Shell<3>> shells;
   for (int i = 0; i < 100; i++) {
     const double c = 0.01 * i;
-    const Box wire{{c, c, 0.5}, {c + 0.2, c + 0.2, 0.7}};
-    const Box outer{{c - 0.5, c - 0.5, 0.5}, {c + 0.7, c + 0.7, 1.0}};
-    shells.push_back({outer, wire, 4.5, 0, i, i, 1});
+    const Box wire{.lo = {c, c, 0.5}, .hi = {c + 0.2, c + 0.2, 0.7}};
+    const Box outer{
+        .lo = {c - 0.5, c - 0.5, 0.5},
+        .hi = {c + 0.7, c + 0.7, 1.0},
+    };
+    shells.push_back({
+        .outer = outer,
+        .inner = wire,
+        .eps = 4.5,
+        .material = 0,
+        .box = i,
+        .group = i,
+        .depth = 1,
+    });
   }
-  return Dielectric<3>(2.7, {{0.8, 2.7, 3.9}}, shells);
+  return Dielectric<3>(
+      2.7, {{.z = 0.8, .eps_below = 2.7, .eps_above = 3.9}}, shells);
 }
 
 // Permittivities and cubes match a scan exactly at random points in
@@ -316,7 +419,7 @@ void checkAgainstScan(const Dielectric<D>& d,
                       const AlignedBox<D>& region,
                       const int min_splits)
 {
-  std::mt19937_64 rng(11);
+  std::mt19937_64 rng(11);  // NOLINT(bugprone-random-generator-seed)
   std::uniform_real_distribution<double> unit(0, 1);
   int splits = 0;
   for (int trial = 0; trial < 20000; trial++) {
@@ -346,20 +449,21 @@ void checkAgainstScan(const Dielectric<D>& d,
 // list.
 TEST(Dielectric, IndexMatchesScan)
 {
-  checkAgainstScan(wireGrid(), {{-1, -1, 0.3}, {10, 10, 1.8}}, 1000);
-  checkAgainstScan(shellPile(), {{-1, -1, 0.3}, {2, 2, 1.3}}, 100);
-  checkAgainstScan(wireGrid2D(), {{-1, 0.3}, {10, 1.8}}, 1000);
+  checkAgainstScan(
+      wireGrid(), {.lo = {-1, -1, 0.3}, .hi = {10, 10, 1.8}}, 1000);
+  checkAgainstScan(shellPile(), {.lo = {-1, -1, 0.3}, .hi = {2, 2, 1.3}}, 100);
+  checkAgainstScan(wireGrid2D(), {.lo = {-1, 0.3}, .hi = {10, 1.8}}, 1000);
 }
 
 TEST(Dielectric, CubeHoldsAtMostOnePlane)
 {
-  checkCubes(twoWires(), {{-0.3, -0.3, 0.3}, {1.0, 0.3, 1.3}});
-  checkCubes(sidewallOnly(), {{-0.2, -0.2, 0.3}, {1.0, 0.35, 1.1}});
+  checkCubes(twoWires(), {.lo = {-0.3, -0.3, 0.3}, .hi = {1.0, 0.3, 1.3}});
+  checkCubes(sidewallOnly(), {.lo = {-0.2, -0.2, 0.3}, .hi = {1.0, 0.35, 1.1}});
 }
 
 TEST(Dielectric, SquareHoldsAtMostOneLine)
 {
-  checkCubes(twoWires2D(), {{-0.3, 0.3}, {1.0, 1.3}});
+  checkCubes(twoWires2D(), {.lo = {-0.3, 0.3}, .hi = {1.0, 1.3}});
 }
 
 // In 2D the interfaces are lines normal to x (shell sides) or z.

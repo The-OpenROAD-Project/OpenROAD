@@ -31,17 +31,45 @@ class NetAbutmentTest : public tst::DbFixture
                                    name,
                                    2000,
                                    2000,
-                                   {{.name = "P",
-                                     .io_type = dbIoType::INOUT,
-                                     .layer = layer,
-                                     .rect = rect}},
+                                   {
+                                       {
+                                           .name = "P",
+                                           .io_type = dbIoType::INOUT,
+                                           .layer = layer,
+                                           .rect = rect,
+                                       },
+                                   },
                                    dbMasterType::BLOCK);
+    return placeOnNet(master, name);
+  }
+
+  // A block whose pin P has a single via as its only geometry.
+  dbInst* makeBlockViaPin(const char* name,
+                          dbTechVia* via,
+                          const Point& origin = {1000, 1000})
+  {
+    auto* master = tst::makeMaster(
+        lib_,
+        name,
+        2000,
+        2000,
+        {{.name = "P", .io_type = dbIoType::INOUT, .layer = nullptr}},
+        dbMasterType::BLOCK);
+    dbMPin* mpin = *master->findMTerm("P")->getMPins().begin();
+    dbBox::create(mpin, via, origin.x(), origin.y());
+    return placeOnNet(master, name);
+  }
+
+  dbInst* placeOnNet(dbMaster* master, const char* name)
+  {
     return makeInst(block_,
                     master,
                     name,
-                    {.location = {10000, 10000},
-                     .status = dbPlacementStatus::PLACED,
-                     .iterms = {{"net", "P"}}});
+                    {
+                        .location = {10000, 10000},
+                        .status = dbPlacementStatus::PLACED,
+                        .iterms = {{.net_name = "net", .term_name = "P"}},
+                    });
   }
 
   tst::LayerStack layers_;
@@ -122,6 +150,33 @@ TEST_F(NetAbutmentTest, OverlappingCutShapesDoNotConnect)
 {
   makeBlockPin("a", layers_.cut(2));
   makeBlockPin("b", layers_.cut(2));
+
+  EXPECT_FALSE(net_->isConnectedByAbutment());
+}
+
+TEST_F(NetAbutmentTest, OverlappingViaPinsAreConnected)
+{
+  makeBlockViaPin("a", layers_.via(2));
+  makeBlockViaPin("b", layers_.via(2));
+
+  EXPECT_TRUE(net_->isConnectedByAbutment());
+  EXPECT_TRUE(block_->designIsRouted(false));
+}
+
+TEST_F(NetAbutmentTest, ViaPinConnectsThroughItsEnclosureLayer)
+{
+  // via(2) has enclosures on M2 and M3; only M3 matches the other pin.
+  makeBlockViaPin("a", layers_.via(2));
+  makeBlockPin("b", layers_.metal(3));
+
+  EXPECT_TRUE(net_->isConnectedByAbutment());
+}
+
+TEST_F(NetAbutmentTest, SeparatedViaPinsAreNotConnected)
+{
+  makeBlockViaPin("a", layers_.via(2));
+  auto* b = makeBlockViaPin("b", layers_.via(2));
+  b->setLocation(25000, 10000);
 
   EXPECT_FALSE(net_->isConnectedByAbutment());
 }

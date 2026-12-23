@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 import { showFindDialog, showGotoDialog } from './search-nav.js';
 import { runTclScript, tclQuote, titleOnHost } from './ui-utils.js';

@@ -24,6 +24,7 @@
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -1139,27 +1140,27 @@ std::unique_ptr<Round> Search::recurse(TruthTable f,
   if (depth >= 1 && f.numOutputs() == 2) {
     TruthTable f0 = projectOutputs(f, {0});
     TruthTable f1 = projectOutputs(f, {1});
-    std::unique_ptr<Round> s0, s1;
     debugPrint(logger_, utl::SYN, "acd", 3, "{:{}s} splitting", "", depth * 2);
 
     static std::array output0 = {0};
-    if ((s0 = recurse(f0,
-                      output0,
-                      depth + 1,
-                      allow_lateral,
-                      budget
-                          - objective_.slack_cost_factor[1]
-                                * slackUpperBound(f.variables(), 1),
-                      prior_si))
-        != nullptr) {
+    std::unique_ptr<Round> s0
+        = recurse(std::move(f0),
+                  output0,
+                  depth + 1,
+                  allow_lateral,
+                  budget
+                      - objective_.slack_cost_factor[1]
+                            * slackUpperBound(f.variables(), 1),
+                  prior_si);
+    if (s0) {
       static std::array output1 = {1};
-      if ((s1 = recurse(f1,
-                        output1,
-                        depth + 1,
-                        allow_lateral,
-                        budget - s0->cost,
-                        prior_si))
-          != nullptr) {
+      std::unique_ptr<Round> s1 = recurse(std::move(f1),
+                                          output1,
+                                          depth + 1,
+                                          allow_lateral,
+                                          budget - s0->cost,
+                                          prior_si);
+      if (s1) {
         Round round;
         round.cost = s0->cost + s1->cost;
         round.split.push_back(std::move(s0));
@@ -1328,15 +1329,13 @@ std::unique_ptr<Round> Search::tryBoundChoice(const TruthTable& g,
                                             nshared,
                                             bound_to_code,
                                             dec);
-      std::unique_ptr<Round> sub;
-
-      if ((sub = recurse(upper,
-                         f_output_ids,
-                         depth + 1,
-                         /*allow_lateral=*/!lateral,
-                         budget - decoding_cost,
-                         prior_si))
-          == nullptr) {
+      std::unique_ptr<Round> sub = recurse(std::move(upper),
+                                           f_output_ids,
+                                           depth + 1,
+                                           /*allow_lateral=*/!lateral,
+                                           budget - decoding_cost,
+                                           prior_si);
+      if (!sub) {
         continue;
       }
 

@@ -16,7 +16,7 @@ TEST_F(SimpleDbFixture, test_default)
   dbNetTrack::create(net, layer, {0, 100, 100, 200});
   net->getTracks().reverse();
   EXPECT_EQ(net->getTracks().size(), 2);
-  dbNetTrack* track = (dbNetTrack*) *net->getTracks().begin();
+  dbNetTrack* track = *net->getTracks().begin();
   EXPECT_EQ(track->getNet(), net);
   EXPECT_EQ(track->getLayer(), layer);
   EXPECT_EQ(track->getBox(), Rect(0, 0, 100, 100));

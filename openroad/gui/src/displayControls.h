@@ -36,6 +36,7 @@
 #include "odb/db.h"
 #include "odb/dbBlockCallBackObj.h"
 #include "options.h"
+#include "web/core.h"
 
 namespace odb {
 class dbDatabase;

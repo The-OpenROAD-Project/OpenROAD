@@ -4,6 +4,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "PdnTest.h"
@@ -11,6 +12,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "pdn/PdnGen.hh"
 #include "polygon.h"
@@ -89,7 +91,7 @@ TEST_F(TestDomain, CoreConstructorStoresValuesAndDefaultName)
                   block(),
                   power_,
                   ground_,
-                  /*secondary=*/{},
+                  /*secondary_nets=*/{},
                   getLogger());
   EXPECT_EQ(d.getName(), "Core");
   EXPECT_EQ(d.getBlock(), block());
@@ -117,7 +119,7 @@ TEST_F(TestDomain, NamedConstructorStoresRegion)
                   block(),
                   power_,
                   ground_,
-                  /*secondary=*/{},
+                  /*secondary_nets=*/{},
                   region,
                   getLogger());
   EXPECT_EQ(d.getName(), "macroDom");
@@ -136,7 +138,7 @@ TEST_F(TestDomain, NamedConstructorThrowsOnEmptyRegion)
                              block(),
                              power_,
                              ground_,
-                             /*secondary=*/{},
+                             /*secondary_nets=*/{},
                              region,
                              getLogger()),
                std::runtime_error);
@@ -153,7 +155,7 @@ TEST_F(TestDomain, NamedConstructorThrowsOnMultiRectRegion)
                              block(),
                              power_,
                              ground_,
-                             /*secondary=*/{},
+                             /*secondary_nets=*/{},
                              region,
                              getLogger()),
                std::runtime_error);
@@ -642,7 +644,7 @@ TEST_F(TestDomain, GetRowsCoreDomainSkipsItselfInPdnGen)
 {
   // Register a core domain with the pdngen. getDomains() will then
   // include this very instance.
-  pdngen_->setCoreDomain(power_, /*switched=*/nullptr, ground_, {});
+  pdngen_->setCoreDomain(power_, /*switched_power=*/nullptr, ground_, {});
   VoltageDomain* core = pdngen_->getDomains().front();
   ASSERT_NE(core, nullptr);
 
@@ -720,7 +722,7 @@ TEST_F(TestDomain, GetRowsCoreDomainExcludesClaimedRows)
   odb::dbRegion* region = odb::dbRegion::create(block(), "claimsRegion");
   odb::dbBox::create(region, 0, 0, 1000, 1000);
   pdngen_->makeRegionVoltageDomain(
-      "claimsRegion", power_, /*sw=*/nullptr, ground_, {}, region);
+      "claimsRegion", power_, /*switched_power=*/nullptr, ground_, {}, region);
 
   VoltageDomain d(pdngen_.get(), block(), power_, ground_, {}, getLogger());
   const auto rows = d.getRows();
@@ -813,7 +815,7 @@ TEST_F(TestDomain, ResetGridsForwardsToEachGrid)
 // it here (no grids), so the cleanup pass removes it again.
 TEST_F(TestDomain, WriteToDbCreatesAndThenDropsAnUnusedBTerm)
 {
-  pdngen_->setCoreDomain(power_, /*switched=*/nullptr, ground_, {});
+  pdngen_->setCoreDomain(power_, /*switched_power=*/nullptr, ground_, {});
   ASSERT_EQ(power_->getBTermCount(), 0u);
 
   pdngen_->writeToDb(/*add_pins=*/true);
@@ -827,7 +829,7 @@ TEST_F(TestDomain, WriteToDbCreatesAndThenDropsAnUnusedBTerm)
 TEST_F(TestDomain, WriteToDbReusesAnExistingBTermOnTheNet)
 {
   odb::dbBTerm* existing = odb::dbBTerm::create(power_, "VDD");
-  pdngen_->setCoreDomain(power_, /*switched=*/nullptr, ground_, {});
+  pdngen_->setCoreDomain(power_, /*switched_power=*/nullptr, ground_, {});
 
   pdngen_->writeToDb(/*add_pins=*/true);
 
@@ -848,7 +850,7 @@ TEST_F(TestDomain, WriteToDbReconnectsADanglingBTerm)
   ASSERT_EQ(dangling->getNet(), nullptr);
   ASSERT_EQ(power_->getBTermCount(), 0u);
 
-  pdngen_->setCoreDomain(power_, /*switched=*/nullptr, ground_, {});
+  pdngen_->setCoreDomain(power_, /*switched_power=*/nullptr, ground_, {});
   pdngen_->writeToDb(/*add_pins=*/true);
 
   EXPECT_EQ(dangling->getNet(), power_);
@@ -860,7 +862,7 @@ TEST_F(TestDomain, WriteToDbErrorsOnBTermNameCollision)
 {
   odb::dbNet* foreign = odb::dbNet::create(block(), "FOO");
   odb::dbBTerm::create(foreign, "VDD");
-  pdngen_->setCoreDomain(power_, /*switched=*/nullptr, ground_, {});
+  pdngen_->setCoreDomain(power_, /*switched_power=*/nullptr, ground_, {});
 
   EXPECT_THROW(pdngen_->writeToDb(/*add_pins=*/true), std::runtime_error);
 }
@@ -868,7 +870,7 @@ TEST_F(TestDomain, WriteToDbErrorsOnBTermNameCollision)
 // Without add_pins the whole BTerm resolution is skipped.
 TEST_F(TestDomain, WriteToDbWithoutPinsCreatesNoBTerms)
 {
-  pdngen_->setCoreDomain(power_, /*switched=*/nullptr, ground_, {});
+  pdngen_->setCoreDomain(power_, /*switched_power=*/nullptr, ground_, {});
 
   pdngen_->writeToDb(/*add_pins=*/false);
 

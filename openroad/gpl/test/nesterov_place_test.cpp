@@ -444,8 +444,10 @@ class RegionTest : public NesterovPlaceTest
   {
     const odb::Rect core = block_->getCoreArea();
     const int width = static_cast<int>(core.dx() * width_fraction);
-    areas_ = {{core.xMin(), core.yMin(), core.xMin() + width, core.yMax()},
-              {core.xMax() - width, core.yMin(), core.xMax(), core.yMax()}};
+    areas_ = {
+        {core.xMin(), core.yMin(), core.xMin() + width, core.yMax()},
+        {core.xMax() - width, core.yMin(), core.xMax(), core.yMax()},
+    };
     for (const odb::Rect& area : areas_) {
       const std::string name = "region" + std::to_string(groups_.size());
       odb::dbRegion* region = odb::dbRegion::create(block_, name.c_str());

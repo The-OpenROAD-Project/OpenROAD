@@ -10,11 +10,10 @@
 //                                        profiling
 
 #include <chrono>
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <numbers>
+#include <string>
 
 #include "fsv/Geometry.h"
 #include "fsv/Scene.h"
@@ -38,24 +37,29 @@ int main(int argc, char** argv)
 
   fsv::Geometry geometry;
   const int net = geometry.addNet("cube");
-  geometry.addBox(net, {{-0.5, -0.5, height - 0.5}, {0.5, 0.5, height + 0.5}});
+  geometry.addBox(net,
+                  {
+                      .lo = {-0.5, -0.5, height - 0.5},
+                      .hi = {0.5, 0.5, height + 0.5},
+                  });
   const fsv::Scene scene(geometry);
   const double expected = kUnitCube * 4 * std::numbers::pi * kEps0
                           / (1 - kUnitCube / (2 * height));
 
   fsv::SolveOptions fixed_size;
-  fixed_size.min_walks = fixed_size.max_walks = int64_t{1} << 24;
+  fixed_size.min_walks = fixed_size.max_walks
+      = static_cast<int64_t>(uint64_t{1} << 24);
 
   // With a thread count argument, run only a fixed_size-size solve.
   if (argc > 1) {
-    fsv::SolverOptions options{.threads = std::atoi(argv[1])};
+    fsv::SolverOptions options{.threads = std::stoi(argv[1])};
     if (argc > 3) {
-      options.batch_size = std::atoi(argv[2]);
-      options.round_batches = std::atoi(argv[3]);
+      options.batch_size = std::stoi(argv[2]);
+      options.round_batches = std::stoi(argv[3]);
     }
     if (argc > 4) {
-      fixed_size.min_walks = fixed_size.max_walks = int64_t{1}
-                                                    << std::atoi(argv[4]);
+      fixed_size.min_walks = fixed_size.max_walks = static_cast<int64_t>(
+          uint64_t{1} << static_cast<unsigned>(std::stoi(argv[4])));
     }
     fsv::Solver solver(options);
     const auto start = std::chrono::steady_clock::now();

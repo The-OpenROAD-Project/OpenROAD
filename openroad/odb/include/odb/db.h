@@ -3944,6 +3944,13 @@ class dbSWire : public dbObject
 class dbTrackGrid : public dbObject
 {
  public:
+  struct Pattern
+  {
+    int origin{0};
+    int line_count{0};
+    int step{0};
+  };
+
   ///
   /// Get the layer for this track-grid.
   ///
@@ -4015,6 +4022,13 @@ class dbTrackGrid : public dbObject
                        int& step,
                        int& first_mask,
                        bool& samemask) const;
+
+  ///
+  /// Get the grid patterns of the tracks in a direction: the "X" grid
+  /// patterns for VERTICAL and the "Y" grid patterns for HORIZONTAL.
+  ///
+  std::vector<Pattern> getGridPatterns(const dbTechLayerDir& direction) const;
+
   ///
   /// Create an empty Track grid.
   /// Returns nullptr if a the grid for this layer already exists.

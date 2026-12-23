@@ -109,7 +109,7 @@ class frAccessPoint : public frBlockObject
   {
     return viaDefs_;
   }
-  void sortViaDefs(const std::map<const frViaDef*, int> cost_map)
+  void sortViaDefs(const std::map<const frViaDef*, int>& cost_map)
   {
     auto cmp = [&](const frViaDef* a, const frViaDef* b) {
       return cost_map.at(a) < cost_map.at(b);

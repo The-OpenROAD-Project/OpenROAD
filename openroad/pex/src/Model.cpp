@@ -5,8 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -36,18 +36,18 @@ void requireGrid(const char* name,
   }
 }
 
-void requireFinite(const char* name, const double v)
+void requireFinite(const char* name, const double value)
 {
-  if (!std::isfinite(v)) {
+  if (!std::isfinite(value)) {
     throw std::invalid_argument(std::string(name) + " value is not finite");
   }
 }
 
-void requireIndex(const char* name, const int i, const int count)
+void requireIndex(const char* name, const int index, const int count)
 {
-  if (i < 0 || i >= count) {
+  if (index < 0 || index >= count) {
     throw std::invalid_argument(std::string(name) + " index "
-                                + std::to_string(i) + " is off the grid");
+                                + std::to_string(index) + " is off the grid");
   }
 }
 
@@ -59,14 +59,14 @@ LateralTable::LateralTable(std::vector<double> widths,
 {
   requireGrid("lateral width", widths_, true);
   requireGrid("lateral spacing", spacings_, true);
-  const int n = spacingCount();
-  values_.assign(widths_.size() * n * n, LateralCap{});
+  const int spacing_count = spacingCount();
+  values_.assign(widths_.size() * spacing_count * spacing_count, LateralCap{});
 }
 
 int LateralTable::index(const int width, const int left, const int right) const
 {
-  const int n = spacingCount();
-  return (width * n + left) * n + right;
+  const int spacing_count = spacingCount();
+  return (width * spacing_count + left) * spacing_count + right;
 }
 
 void LateralTable::set(const int width,
@@ -77,14 +77,16 @@ void LateralTable::set(const int width,
   requireIndex("lateral width", width, widthCount());
   requireIndex("lateral left spacing", left, spacingCount());
   requireIndex("lateral right spacing", right, spacingCount());
-  for (const double v :
+  for (const double value :
        {cap.ground, cap.left, cap.right, cap.below, cap.above}) {
-    requireFinite("lateral", v);
+    requireFinite("lateral", value);
   }
   values_[index(width, left, right)] = cap;
   if (left != right) {
     LateralCap mirror = cap;
     std::swap(mirror.left, mirror.right);
+    // The mirror swaps the sides.
+    // NOLINTNEXTLINE(readability-suspicious-call-argument)
     values_[index(width, right, left)] = mirror;
   }
 }
@@ -106,47 +108,54 @@ CrossingTable::CrossingTable(std::vector<double> gaps,
         + std::to_string(gaps_.size()) + " gaps and "
         + std::to_string(spacingCount()) + " spacing columns");
   }
-  for (const CrossingShare& s : values_) {
-    requireFinite("crossing", s.total);
-    requireFinite("crossing", s.cross);
+  for (const CrossingShare& share : values_) {
+    requireFinite("crossing", share.total);
+    requireFinite("crossing", share.cross);
   }
-  for (int c = 0; c < spacingCount(); c++) {
-    double g0 = 0;
-    CrossingShare k0{.total = 0, .cross = 0};
+  for (int column = 0; column < spacingCount(); column++) {
+    double gap_lo = 0;
+    CrossingShare kept_lo{.total = 0, .cross = 0};
     CrossingShare sum{.total = 0, .cross = 0};
     for (size_t i = 0; i < gaps_.size(); i++) {
-      const double g1 = gaps_[i];
-      const CrossingShare& v = at(c, static_cast<int>(i));
-      const CrossingShare k1{.total = g1 * v.total, .cross = g1 * v.cross};
-      const CrossingShare rate{
-          .total = std::clamp((k1.total - k0.total) / (g1 - g0), 0.0, 1.0),
-          .cross = std::clamp((k1.cross - k0.cross) / (g1 - g0), 0.0, 1.0),
+      const double gap_hi = gaps_[i];
+      const CrossingShare& share = at(column, static_cast<int>(i));
+      const CrossingShare kept_hi{
+          .total = gap_hi * share.total,
+          .cross = gap_hi * share.cross,
       };
-      sum.total += rate.total * (g1 - g0);
-      sum.cross += rate.cross * (g1 - g0);
+      const CrossingShare rate{
+          .total = std::clamp(
+              (kept_hi.total - kept_lo.total) / (gap_hi - gap_lo), 0.0, 1.0),
+          .cross = std::clamp(
+              (kept_hi.cross - kept_lo.cross) / (gap_hi - gap_lo), 0.0, 1.0),
+      };
+      sum.total += rate.total * (gap_hi - gap_lo);
+      sum.cross += rate.cross * (gap_hi - gap_lo);
       rates_.push_back(rate);
       sums_.push_back(sum);
-      g0 = g1;
-      k0 = k1;
+      gap_lo = gap_hi;
+      kept_lo = kept_hi;
     }
   }
 }
 
-CrossingShare CrossingTable::kept(const int spacing, const double d) const
+CrossingShare CrossingTable::kept(const int spacing,
+                                  const double distance) const
 {
-  // The gaps at or below d count whole; the next one in part.
-  const size_t n = gaps_.size();
-  const size_t i = std::ranges::upper_bound(gaps_, d) - gaps_.begin();
-  const size_t base = spacing * n;
+  // The gaps at or below `distance` count whole; the next one in part.
+  const size_t gap_count = gaps_.size();
+  const size_t next_gap
+      = std::ranges::upper_bound(gaps_, distance) - gaps_.begin();
+  const size_t base = spacing * gap_count;
   CrossingShare sum{.total = 0, .cross = 0};
-  if (i > 0) {
-    sum = sums_[base + i - 1];
+  if (next_gap > 0) {
+    sum = sums_[base + next_gap - 1];
   }
-  const double g0 = i > 0 ? gaps_[i - 1] : 0;
-  if (i < n && g0 < d) {
-    const CrossingShare& rate = rates_[base + i];
-    sum.total += rate.total * (d - g0);
-    sum.cross += rate.cross * (d - g0);
+  const double gap_lo = next_gap > 0 ? gaps_[next_gap - 1] : 0;
+  if (next_gap < gap_count && gap_lo < distance) {
+    const CrossingShare& rate = rates_[base + next_gap];
+    sum.total += rate.total * (distance - gap_lo);
+    sum.cross += rate.cross * (distance - gap_lo);
   }
   return sum;
 }
@@ -168,9 +177,9 @@ void CrossingTable::setReach(CrossingReach reach)
         + " values for " + std::to_string(reach.past.size()) + " x "
         + std::to_string(reach.extents.size()));
   }
-  for (const CrossingShare& v : reach.values) {
-    requireFinite("crossing reach", v.total);
-    requireFinite("crossing reach", v.cross);
+  for (const CrossingShare& share : reach.values) {
+    requireFinite("crossing reach", share.total);
+    requireFinite("crossing reach", share.cross);
   }
   reach_ = std::move(reach);
 }
@@ -211,9 +220,9 @@ void DiagonalTable::set(const int width,
   requireIndex("diagonal gap", gap, gapCount());
   requireIndex("diagonal spacing", spacing, spacingCount());
   requireIndex("diagonal far spacing", far, farCount());
-  for (const double v :
+  for (const double value :
        {cap.coupling, cap.total_delta, cap.lateral_delta, cap.plane_delta}) {
-    requireFinite("diagonal", v);
+    requireFinite("diagonal", value);
   }
   values_[index(width, gap, spacing, far)] = cap;
 }
@@ -248,9 +257,9 @@ void EndTable::set(const int width,
   requireIndex("end width", width, static_cast<int>(widths_.size()));
   requireIndex("end spacing", spacing, spacingCount());
   requireIndex("end gap", gap, gapCount());
-  for (const double v :
+  for (const double part :
        {value.total, value.below, value.above, value.lateral, value.facing}) {
-    requireFinite("end", v);
+    requireFinite("end", part);
   }
   values_[index(width, spacing, gap)] = value;
 }
@@ -258,16 +267,22 @@ void EndTable::set(const int width,
 EndSides EndTable::sides(const int width, const int left, const int right) const
 {
   if (left == right) {
-    const EndValue& v = at(width, left, gapCount() - 1);
-    return {v.total, v.below, v.above, v.lateral / 2, v.lateral / 2};
+    const EndValue& value = at(width, left, gapCount() - 1);
+    return {
+        .total = value.total,
+        .below = value.below,
+        .above = value.above,
+        .left = value.lateral / 2,
+        .right = value.lateral / 2,
+    };
   }
   return sides_.at(sideIndex(width, left, right));
 }
 
 int EndTable::sideIndex(const int width, const int left, const int right) const
 {
-  const int ns = spacingCount();
-  return (((width * ns) + left) * ns) + right;
+  const int spacing_count = spacingCount();
+  return (((width * spacing_count) + left) * spacing_count) + right;
 }
 
 void EndTable::setSides(const int width,
@@ -281,24 +296,31 @@ void EndTable::setSides(const int width,
   if (left >= right) {
     throw std::invalid_argument("end sides need the left spacing first");
   }
-  for (const double v :
+  for (const double part :
        {value.total, value.below, value.above, value.left, value.right}) {
-    requireFinite("end", v);
+    requireFinite("end", part);
   }
   if (sides_.empty()) {
     sides_.resize(widths_.size() * spacingCount() * spacingCount());
   }
   sides_[sideIndex(width, left, right)] = value;
-  sides_[sideIndex(width, right, left)]
-      = {value.total, value.below, value.above, value.right, value.left};
+  // The mirror swaps the sides.
+  // NOLINTNEXTLINE(readability-suspicious-call-argument)
+  sides_[sideIndex(width, right, left)] = {
+      .total = value.total,
+      .below = value.below,
+      .above = value.above,
+      .left = value.right,
+      .right = value.left,
+  };
 }
 
 void EndTable::setCorners(const int width, const Corners& value)
 {
   requireIndex("end width", width, static_cast<int>(widths_.size()));
-  for (const CornerValue& c : {value.inner, value.outer}) {
-    for (const double v : {c.total, c.below, c.above}) {
-      requireFinite("corner", v);
+  for (const CornerValue& corner : {value.inner, value.outer}) {
+    for (const double part : {corner.total, corner.below, corner.above}) {
+      requireFinite("corner", part);
     }
   }
   if (corners_.empty()) {
@@ -320,54 +342,99 @@ const LateralTable* Model::lateral(const LateralKey& key) const
 
 namespace {
 
-// The grid interval around x, interpolating in the logarithm; x is clamped
-// to the grid.
-Bracket bracketLog(const std::vector<double>& grid, const double x)
+// The grid interval around `value`, interpolating in the logarithm; `value`
+// is clamped to the grid.
+Bracket bracketLog(const std::vector<double>& grid, const double value)
 {
   if (grid.empty()) {
     throw std::out_of_range("empty table grid");
   }
-  if (x <= grid.front() || grid.size() == 1) {
-    return {0, 0, 0};
+  if (value <= grid.front() || grid.size() == 1) {
+    return {.lo = 0, .hi = 0, .mix = 0};
   }
-  if (x >= grid.back()) {
+  if (value >= grid.back()) {
     const int last = static_cast<int>(grid.size()) - 1;
-    return {last, last, 0};
+    return {.lo = last, .hi = last, .mix = 0};
   }
-  const int hi = static_cast<int>(std::upper_bound(grid.begin(), grid.end(), x)
-                                  - grid.begin());
+  const int hi
+      = static_cast<int>(std::ranges::upper_bound(grid, value) - grid.begin());
   const int lo = hi - 1;
-  const double t = std::log(x / grid[lo]) / std::log(grid[hi] / grid[lo]);
-  return {lo, hi, t};
+  const double mix = std::log(value / grid[lo]) / std::log(grid[hi] / grid[lo]);
+  return {.lo = lo, .hi = hi, .mix = mix};
 }
 
-// The grid interval around x, interpolating linearly; x is clamped.
-Bracket bracketLinear(const std::vector<double>& grid, const double x)
+// The grid interval around `value`, interpolating linearly; `value` is
+// clamped.
+Bracket bracketLinear(const std::vector<double>& grid, const double value)
 {
   if (grid.empty()) {
     throw std::out_of_range("empty table grid");
   }
-  if (x <= grid.front() || grid.size() == 1) {
-    return {0, 0, 0};
+  if (value <= grid.front() || grid.size() == 1) {
+    return {.lo = 0, .hi = 0, .mix = 0};
   }
-  if (x >= grid.back()) {
+  if (value >= grid.back()) {
     const int last = static_cast<int>(grid.size()) - 1;
-    return {last, last, 0};
+    return {.lo = last, .hi = last, .mix = 0};
   }
-  const int hi = static_cast<int>(std::upper_bound(grid.begin(), grid.end(), x)
-                                  - grid.begin());
+  const int hi
+      = static_cast<int>(std::ranges::upper_bound(grid, value) - grid.begin());
   const int lo = hi - 1;
-  return {lo, hi, (x - grid[lo]) / (grid[hi] - grid[lo])};
+  return {
+      .lo = lo,
+      .hi = hi,
+      .mix = (value - grid[lo]) / (grid[hi] - grid[lo]),
+  };
+}
+
+// The value at `mix` of the way from `lo` to `hi`.
+double linear(const double lo, const double hi, const double mix)
+{
+  return (1 - mix) * lo + mix * hi;
+}
+
+// A coupling interpolates geometrically when both of its ends are positive.
+double couple(const double lo, const double hi, const double mix)
+{
+  if (mix == 0 || lo <= 0 || hi <= 0) {
+    return linear(lo, hi, mix);
+  }
+  return std::exp(linear(std::log(lo), std::log(hi), mix));
+}
+
+// The end at `mix` of the way from `lo` to `hi`, its couplings geometrically.
+EndValue mixValues(const EndValue& lo, const EndValue& hi, const double mix)
+{
+  return {
+      .total = linear(lo.total, hi.total, mix),
+      .below = linear(lo.below, hi.below, mix),
+      .above = linear(lo.above, hi.above, mix),
+      .lateral = couple(lo.lateral, hi.lateral, mix),
+      .facing = couple(lo.facing, hi.facing, mix),
+  };
+}
+
+// The different-sided end at `mix` of the way from `lo` to `hi`, its
+// couplings geometrically.
+EndSides mixSides(const EndSides& lo, const EndSides& hi, const double mix)
+{
+  return {
+      .total = linear(lo.total, hi.total, mix),
+      .below = linear(lo.below, hi.below, mix),
+      .above = linear(lo.above, hi.above, mix),
+      .left = couple(lo.left, hi.left, mix),
+      .right = couple(lo.right, hi.right, mix),
+  };
 }
 
 // A spacing beyond the grid, or negative, is no neighbor: the open column.
-Bracket bracketSpacing(const std::vector<double>& grid, const double s)
+Bracket bracketSpacing(const std::vector<double>& grid, const double spacing)
 {
-  if (s < 0 || grid.empty() || s > grid.back()) {
+  if (spacing < 0 || grid.empty() || spacing > grid.back()) {
     const int open = static_cast<int>(grid.size());
-    return {open, open, 0};
+    return {.lo = open, .hi = open, .mix = 0};
   }
-  return bracketLog(grid, s);
+  return bracketLog(grid, spacing);
 }
 
 }  // namespace
@@ -398,76 +465,77 @@ LateralPoint Model::lateralPoint(const LateralTable& table,
                                  const double left,
                                  const double right)
 {
-  LateralPoint p;
-  p.width = bracketLinear(table.widths(), width);
+  LateralPoint point;
+  point.width = bracketLinear(table.widths(), width);
   // Past the widest wire, the ground and the plane couplings grow with the
   // width along the last segment; the lateral couplings stay.
-  p.extended = p.width;
-  const int nw = static_cast<int>(table.widths().size());
-  if (nw >= 2 && width > table.widths().back()) {
-    const std::vector<double>& ws = table.widths();
-    p.extended = {
-        .lo = nw - 2,
-        .hi = nw - 1,
-        .t = (width - ws[nw - 2]) / (ws[nw - 1] - ws[nw - 2]),
+  point.extended = point.width;
+  const int width_count = static_cast<int>(table.widths().size());
+  if (width_count >= 2 && width > table.widths().back()) {
+    const std::vector<double>& widths = table.widths();
+    point.extended = {
+        .lo = width_count - 2,
+        .hi = width_count - 1,
+        .mix = (width - widths[width_count - 2])
+               / (widths[width_count - 1] - widths[width_count - 2]),
     };
   }
-  p.left = bracketSpacing(table.spacings(), left);
-  p.right = bracketSpacing(table.spacings(), right);
-  return p;
+  point.left = bracketSpacing(table.spacings(), left);
+  point.right = bracketSpacing(table.spacings(), right);
+  return point;
 }
 
-LateralCap Model::lateral(const LateralTable& lateral_table,
-                          const LateralPoint& point)
+LateralCap Model::lateral(const LateralTable& table, const LateralPoint& point)
 {
-  const LateralTable* table = &lateral_table;
-  const Bracket& w = point.width;
-  const Bracket& wx = point.extended;
-  const Bracket& l = point.left;
-  const Bracket& r = point.right;
-  // A coupling interpolates geometrically along its own side's spacing
-  // when both ends are positive.
-  auto couple = [](const double a, const double b, const double t) {
-    if (t == 0 || a <= 0 || b <= 0) {
-      return (1 - t) * a + t * b;
-    }
-    return std::exp((1 - t) * std::log(a) + t * std::log(b));
-  };
-  // Over the right spacing, then the left, then the width.
-  auto overRight = [&](const int wi, const int li) {
-    const LateralCap& a = table->at(wi, li, r.lo);
-    const LateralCap& b = table->at(wi, li, r.hi);
+  const Bracket& width_bracket = point.width;
+  const Bracket& extended_bracket = point.extended;
+  const Bracket& left_bracket = point.left;
+  const Bracket& right_bracket = point.right;
+  // Over the right spacing, then the left, then the width. A coupling
+  // interpolates geometrically along its own side's spacing.
+  auto overRight = [&](const int width_index, const int left_index) {
+    const LateralCap& cap_lo
+        = table.at(width_index, left_index, right_bracket.lo);
+    const LateralCap& cap_hi
+        = table.at(width_index, left_index, right_bracket.hi);
     LateralCap out;
-    out.ground = (1 - r.t) * a.ground + r.t * b.ground;
-    out.left = (1 - r.t) * a.left + r.t * b.left;
-    out.right = couple(a.right, b.right, r.t);
-    out.below = (1 - r.t) * a.below + r.t * b.below;
-    out.above = (1 - r.t) * a.above + r.t * b.above;
+    out.ground = linear(cap_lo.ground, cap_hi.ground, right_bracket.mix);
+    out.left = linear(cap_lo.left, cap_hi.left, right_bracket.mix);
+    out.right = couple(cap_lo.right, cap_hi.right, right_bracket.mix);
+    out.below = linear(cap_lo.below, cap_hi.below, right_bracket.mix);
+    out.above = linear(cap_lo.above, cap_hi.above, right_bracket.mix);
     return out;
   };
-  auto overLeft = [&](const int wi) {
-    const LateralCap a = overRight(wi, l.lo);
-    const LateralCap b = overRight(wi, l.hi);
+  auto overLeft = [&](const int width_index) {
+    const LateralCap cap_lo = overRight(width_index, left_bracket.lo);
+    const LateralCap cap_hi = overRight(width_index, left_bracket.hi);
     LateralCap out;
-    out.ground = (1 - l.t) * a.ground + l.t * b.ground;
-    out.left = couple(a.left, b.left, l.t);
-    out.right = (1 - l.t) * a.right + l.t * b.right;
-    out.below = (1 - l.t) * a.below + l.t * b.below;
-    out.above = (1 - l.t) * a.above + l.t * b.above;
+    out.ground = linear(cap_lo.ground, cap_hi.ground, left_bracket.mix);
+    out.left = couple(cap_lo.left, cap_hi.left, left_bracket.mix);
+    out.right = linear(cap_lo.right, cap_hi.right, left_bracket.mix);
+    out.below = linear(cap_lo.below, cap_hi.below, left_bracket.mix);
+    out.above = linear(cap_lo.above, cap_hi.above, left_bracket.mix);
     return out;
   };
-  const LateralCap a = overLeft(wx.lo);
-  const LateralCap b = overLeft(wx.hi);
+  const LateralCap extended_cap_lo = overLeft(extended_bracket.lo);
+  const LateralCap extended_cap_hi = overLeft(extended_bracket.hi);
   LateralCap out;
-  out.ground = (1 - wx.t) * a.ground + wx.t * b.ground;
-  out.below = (1 - wx.t) * a.below + wx.t * b.below;
-  out.above = (1 - wx.t) * a.above + wx.t * b.above;
+  out.ground = linear(
+      extended_cap_lo.ground, extended_cap_hi.ground, extended_bracket.mix);
+  out.below = linear(
+      extended_cap_lo.below, extended_cap_hi.below, extended_bracket.mix);
+  out.above = linear(
+      extended_cap_lo.above, extended_cap_hi.above, extended_bracket.mix);
   // Within the widths the two brackets are one.
-  const bool same = wx.lo == w.lo && wx.hi == w.hi && wx.t == w.t;
-  const LateralCap c = same ? a : overLeft(w.lo);
-  const LateralCap d = same ? b : overLeft(w.hi);
-  out.left = (1 - w.t) * c.left + w.t * d.left;
-  out.right = (1 - w.t) * c.right + w.t * d.right;
+  const bool same = extended_bracket.lo == width_bracket.lo
+                    && extended_bracket.hi == width_bracket.hi
+                    && extended_bracket.mix == width_bracket.mix;
+  const LateralCap width_cap_lo
+      = same ? extended_cap_lo : overLeft(width_bracket.lo);
+  const LateralCap width_cap_hi
+      = same ? extended_cap_hi : overLeft(width_bracket.hi);
+  out.left = linear(width_cap_lo.left, width_cap_hi.left, width_bracket.mix);
+  out.right = linear(width_cap_lo.right, width_cap_hi.right, width_bracket.mix);
   return out;
 }
 
@@ -502,34 +570,42 @@ const CrossingTable& requireCrossing(const Model& model, const CrossingKey& key)
 // taking any away.
 struct Segment
 {
-  double g0;  // the segment's gaps
-  double g1;
+  double gap_lo;  // the segment's gaps
+  double gap_hi;
   double rate;  // the one-sided share along it
 };
 
-// The segment holding d in a spacing's column, with d past the last gap on
-// a final segment of rate 0.
-Segment segmentAt(const CrossingTable& t,
+// The segment holding `distance` in a spacing's column, with `distance` past
+// the last gap on a final segment of rate 0.
+Segment segmentAt(const CrossingTable& table,
                   const int column,
-                  const double d,
+                  const double distance,
                   const bool cross)
 {
-  auto value = [&](const int i) {
-    const CrossingShare& v = t.at(column, i);
-    return cross ? v.cross : v.total;
+  auto value = [&](const int gap_index) {
+    const CrossingShare& share = table.at(column, gap_index);
+    return cross ? share.cross : share.total;
   };
-  double g0 = 0;
-  double k0 = 0;
-  for (size_t i = 0; i < t.gaps().size(); i++) {
-    const double g1 = t.gaps()[i];
-    const double k1 = g1 * value(static_cast<int>(i));
-    if (d <= g1) {
-      return {g0, g1, std::clamp((k1 - k0) / (g1 - g0), 0.0, 1.0)};
+  double gap_lo = 0;
+  double kept_lo = 0;
+  for (size_t i = 0; i < table.gaps().size(); i++) {
+    const double gap_hi = table.gaps()[i];
+    const double kept_hi = gap_hi * value(static_cast<int>(i));
+    if (distance <= gap_hi) {
+      return {
+          .gap_lo = gap_lo,
+          .gap_hi = gap_hi,
+          .rate = std::clamp((kept_hi - kept_lo) / (gap_hi - gap_lo), 0.0, 1.0),
+      };
     }
-    g0 = g1;
-    k0 = k1;
+    gap_lo = gap_hi;
+    kept_lo = kept_hi;
   }
-  return {g0, std::numeric_limits<double>::infinity(), 0};
+  return {
+      .gap_lo = gap_lo,
+      .gap_hi = std::numeric_limits<double>::infinity(),
+      .rate = 0,
+  };
 }
 
 // A per-column value over the two sides' spacings: each side half, from
@@ -537,61 +613,67 @@ Segment segmentAt(const CrossingTable& t,
 template <class F>
 CrossingShare overSides(const CrossingSides& sides, F&& column)
 {
-  auto side = [&](const Bracket& b) {
-    const CrossingShare lo = column(b.lo);
-    const CrossingShare hi = b.hi == b.lo ? lo : column(b.hi);
-    return CrossingShare{(1 - b.t) * lo.total + b.t * hi.total,
-                         (1 - b.t) * lo.cross + b.t * hi.cross};
+  auto side = [&](const Bracket& bracket) {
+    const CrossingShare lo = column(bracket.lo);
+    const CrossingShare hi = bracket.hi == bracket.lo ? lo : column(bracket.hi);
+    return CrossingShare{
+        .total = linear(lo.total, hi.total, bracket.mix),
+        .cross = linear(lo.cross, hi.cross, bracket.mix),
+    };
   };
-  const CrossingShare l = side(sides.left);
-  const CrossingShare r = sides.same ? l : side(sides.right);
-  return {(l.total + r.total) / 2, (l.cross + r.cross) / 2};
+  const CrossingShare left = side(sides.left);
+  const CrossingShare right = sides.same ? left : side(sides.right);
+  return {
+      .total = (left.total + right.total) / 2,
+      .cross = (left.cross + right.cross) / 2,
+  };
 }
 
 }  // namespace
 
 CrossingShare Model::crossingKept(const CrossingKey& key,
-                                  const double d,
+                                  const double distance,
                                   const double left,
                                   const double right) const
 {
-  return crossingKept(requireCrossing(*this, key), d, left, right);
+  return crossingKept(requireCrossing(*this, key), distance, left, right);
 }
 
-CrossingShare Model::crossingKept(const CrossingTable& t,
-                                  const double d,
+CrossingShare Model::crossingKept(const CrossingTable& table,
+                                  const double distance,
                                   const double left,
                                   const double right)
 {
-  if (d <= 0) {
-    return {0, 0};
+  if (distance <= 0) {
+    return {.total = 0, .cross = 0};
   }
-  return crossingKept(t, d, crossingSides(t, left, right));
+  return crossingKept(table, distance, crossingSides(table, left, right));
 }
 
 CrossingSides Model::crossingSides(const CrossingTable& table,
                                    const double left,
                                    const double right)
 {
-  const Bracket l = bracketSpacing(table.spacings(), left);
+  const Bracket left_bracket = bracketSpacing(table.spacings(), left);
   if (left == right) {
-    return {.left = l, .right = l, .same = true};
+    return {.left = left_bracket, .right = left_bracket, .same = true};
   }
   return {
-      .left = l,
+      .left = left_bracket,
       .right = bracketSpacing(table.spacings(), right),
       .same = false,
   };
 }
 
 CrossingShare Model::crossingKept(const CrossingTable& table,
-                                  const double d,
+                                  const double distance,
                                   const CrossingSides& sides)
 {
-  if (d <= 0) {
+  if (distance <= 0) {
     return {.total = 0, .cross = 0};
   }
-  return overSides(sides, [&](const int c) { return table.kept(c, d); });
+  return overSides(
+      sides, [&](const int column) { return table.kept(column, distance); });
 }
 
 CrossingShare Model::crossing(const CrossingKey& key,
@@ -601,24 +683,26 @@ CrossingShare Model::crossing(const CrossingKey& key,
 {
   if (gap <= 0) {
     requireCrossing(*this, key);
-    return {1, 1};
+    return {.total = 1, .cross = 1};
   }
-  const CrossingShare k = crossingKept(key, gap, left, right);
-  return {k.total / gap, k.cross / gap};
+  const CrossingShare kept = crossingKept(key, gap, left, right);
+  return {.total = kept.total / gap, .cross = kept.cross / gap};
 }
 
 CrossingShare Model::crossingOneSided(const CrossingKey& key,
-                                      const double d,
+                                      const double distance,
                                       const double left,
                                       const double right) const
 {
-  const CrossingTable& t = requireCrossing(*this, key);
-  if (d <= 0) {
-    return {1, 1};
+  const CrossingTable& table = requireCrossing(*this, key);
+  if (distance <= 0) {
+    return {.total = 1, .cross = 1};
   }
-  return overSides(crossingSides(t, left, right), [&](const int c) {
-    return CrossingShare{segmentAt(t, c, d, false).rate,
-                         segmentAt(t, c, d, true).rate};
+  return overSides(crossingSides(table, left, right), [&](const int column) {
+    return CrossingShare{
+        .total = segmentAt(table, column, distance, false).rate,
+        .cross = segmentAt(table, column, distance, true).rate,
+    };
   });
 }
 
@@ -631,13 +715,15 @@ CrossingShare Model::crossingReach(const CrossingKey& key,
                                    const double right) const
 {
   const CrossingTable& table = requireCrossing(*this, key);
-  const CrossingTable* t = &table;
-  if (!t->hasReach() && !key.opposite.empty()) {
-    if (const CrossingTable* plain = crossing({key.layer, key.cover, ""})) {
-      t = plain;
+  const CrossingTable* reach_table = &table;
+  if (!reach_table->hasReach() && !key.opposite.empty()) {
+    if (const CrossingTable* plain
+        = crossing({.layer = key.layer, .cover = key.cover, .opposite = ""})) {
+      reach_table = plain;
     }
   }
-  return crossingReach(table, *t, from, to, extent_a, extent_b, left, right);
+  return crossingReach(
+      table, *reach_table, from, to, extent_a, extent_b, left, right);
 }
 
 CrossingShare Model::crossingReach(const CrossingTable& table,
@@ -672,52 +758,69 @@ CrossingShare Model::crossingReachKept(const CrossingTable& reach,
                                        const CrossingShare& kept_to)
 {
   if (!reach.hasReach()) {
-    return {1, 1};
+    return {.total = 1, .cross = 1};
   }
-  const CrossingReach& r = reach.reach();
-  auto ratio = [&](const double d, const double e) {
-    if (e >= r.extents.back()) {
-      return CrossingShare{1, 1};
+  const CrossingReach& crossing_reach = reach.reach();
+  auto ratio = [&](const double distance, const double extent) {
+    if (extent >= crossing_reach.extents.back()) {
+      return CrossingShare{.total = 1, .cross = 1};
     }
-    const Bracket p = bracketLinear(r.past, d);
-    const Bracket x = bracketLinear(r.extents, std::max(0.0, e));
+    const Bracket past_bracket = bracketLinear(crossing_reach.past, distance);
+    const Bracket extent_bracket
+        = bracketLinear(crossing_reach.extents, std::max(0.0, extent));
     CrossingShare out;
-    for (const auto& [pi, pw] :
-         {std::pair{p.lo, 1 - p.t}, std::pair{p.hi, p.t}}) {
-      for (const auto& [xi, xw] :
-           {std::pair{x.lo, 1 - x.t}, std::pair{x.hi, x.t}}) {
-        out.total += pw * xw * r.at(pi, xi).total;
-        out.cross += pw * xw * r.at(pi, xi).cross;
+    for (const auto& [past_index, past_weight] : {
+             std::pair{past_bracket.lo, 1 - past_bracket.mix},
+             std::pair{past_bracket.hi, past_bracket.mix},
+         }) {
+      for (const auto& [extent_index, extent_weight] : {
+               std::pair{extent_bracket.lo, 1 - extent_bracket.mix},
+               std::pair{extent_bracket.hi, extent_bracket.mix},
+           }) {
+        out.total += past_weight * extent_weight
+                     * crossing_reach.at(past_index, extent_index).total;
+        out.cross += past_weight * extent_weight
+                     * crossing_reach.at(past_index, extent_index).cross;
       }
     }
     return out;
   };
-  auto both = [&](const double d) {
-    const CrossingShare a = ratio(d, extent_a);
-    const CrossingShare b = ratio(d, extent_b);
-    return CrossingShare{(a.total + b.total) / 2, (a.cross + b.cross) / 2};
+  auto both = [&](const double distance) {
+    const CrossingShare ratio_a = ratio(distance, extent_a);
+    const CrossingShare ratio_b = ratio(distance, extent_b);
+    return CrossingShare{
+        .total = (ratio_a.total + ratio_b.total) / 2,
+        .cross = (ratio_a.cross + ratio_b.cross) / 2,
+    };
   };
   const CrossingShare at_to = both(std::max(0.0, to));
   if (to <= 0) {
     return at_to;
   }
-  const double d0 = std::max(0.0, from);
-  const CrossingShare at_from = both(d0);
-  const CrossingShare& k0 = kept_from;
-  const CrossingShare& k1 = kept_to;
-  auto part = [&](const double kept0,
-                  const double kept1,
-                  const double ratio0,
-                  const double ratio1) {
-    const double g0 = (r.width + kept0) / 2;
-    const double g1 = (r.width + kept1) / 2;
-    if (g1 - g0 <= 1e-12) {
-      return ratio1;
+  const double clamped_from = std::max(0.0, from);
+  const CrossingShare at_from = both(clamped_from);
+  const CrossingShare& kept_at_from = kept_from;
+  const CrossingShare& kept_at_to = kept_to;
+  auto part = [&](const double kept_lo,
+                  const double kept_hi,
+                  const double ratio_lo,
+                  const double ratio_hi) {
+    const double effect_lo = (crossing_reach.width + kept_lo) / 2;
+    const double effect_hi = (crossing_reach.width + kept_hi) / 2;
+    if (effect_hi - effect_lo <= 1e-12) {
+      return ratio_hi;
     }
-    return std::clamp(((ratio1 * g1) - (ratio0 * g0)) / (g1 - g0), 0.0, 2.0);
+    return std::clamp(((ratio_hi * effect_hi) - (ratio_lo * effect_lo))
+                          / (effect_hi - effect_lo),
+                      0.0,
+                      2.0);
   };
-  return {part(k0.total, k1.total, at_from.total, at_to.total),
-          part(k0.cross, k1.cross, at_from.cross, at_to.cross)};
+  return {
+      .total
+      = part(kept_at_from.total, kept_at_to.total, at_from.total, at_to.total),
+      .cross
+      = part(kept_at_from.cross, kept_at_to.cross, at_from.cross, at_to.cross),
+  };
 }
 
 DiagonalTable& Model::addDiagonal(const DiagonalKey& key, DiagonalTable table)
@@ -737,12 +840,12 @@ DiagonalCap Model::diagonal(const DiagonalKey& key,
                             const double spacing,
                             const double far_spacing) const
 {
-  const DiagonalTable* t = diagonal(key);
-  if (t == nullptr) {
+  const DiagonalTable* table = diagonal(key);
+  if (table == nullptr) {
     throw std::out_of_range("no diagonal table for layer " + key.layer
                             + " beside " + key.other);
   }
-  return diagonal(*t, width, gap, spacing, far_spacing);
+  return diagonal(*table, width, gap, spacing, far_spacing);
 }
 
 DiagonalCap Model::diagonal(const DiagonalTable& table,
@@ -751,34 +854,43 @@ DiagonalCap Model::diagonal(const DiagonalTable& table,
                             const double spacing,
                             const double far_spacing)
 {
-  const DiagonalTable* t = &table;
   // Past the last gap the parallel wire adds nothing, so that what a
   // piece sees ends at a known distance (Evaluator::radius).
-  if (gap > t->gaps().back()) {
+  if (gap > table.gaps().back()) {
     return {};
   }
-  const Bracket w = bracketLog(t->widths(), width);
-  const Bracket g = bracketLinear(t->gaps(), gap);
-  const Bracket s = bracketSpacing(t->spacings(), spacing);
-  const Bracket f = bracketSpacing(t->farSpacings(), far_spacing);
+  const Bracket width_bracket = bracketLog(table.widths(), width);
+  const Bracket gap_bracket = bracketLinear(table.gaps(), gap);
+  const Bracket spacing_bracket = bracketSpacing(table.spacings(), spacing);
+  const Bracket far_bracket = bracketSpacing(table.farSpacings(), far_spacing);
   DiagonalCap out;
-  for (const auto& [wi, ww] :
-       {std::pair{w.lo, 1 - w.t}, std::pair{w.hi, w.t}}) {
-    for (const auto& [gi, gw] :
-         {std::pair{g.lo, 1 - g.t}, std::pair{g.hi, g.t}}) {
-      for (const auto& [si, sw] :
-           {std::pair{s.lo, 1 - s.t}, std::pair{s.hi, s.t}}) {
-        for (const auto& [fi, fw] :
-             {std::pair{f.lo, 1 - f.t}, std::pair{f.hi, f.t}}) {
-          const double weight = ww * gw * sw * fw;
+  for (const auto& [width_index, width_weight] : {
+           std::pair{width_bracket.lo, 1 - width_bracket.mix},
+           std::pair{width_bracket.hi, width_bracket.mix},
+       }) {
+    for (const auto& [gap_index, gap_weight] : {
+             std::pair{gap_bracket.lo, 1 - gap_bracket.mix},
+             std::pair{gap_bracket.hi, gap_bracket.mix},
+         }) {
+      for (const auto& [spacing_index, spacing_weight] : {
+               std::pair{spacing_bracket.lo, 1 - spacing_bracket.mix},
+               std::pair{spacing_bracket.hi, spacing_bracket.mix},
+           }) {
+        for (const auto& [far_index, far_weight] : {
+                 std::pair{far_bracket.lo, 1 - far_bracket.mix},
+                 std::pair{far_bracket.hi, far_bracket.mix},
+             }) {
+          const double weight
+              = width_weight * gap_weight * spacing_weight * far_weight;
           if (weight == 0) {
             continue;
           }
-          const DiagonalCap& v = t->at(wi, gi, si, fi);
-          out.coupling += weight * v.coupling;
-          out.total_delta += weight * v.total_delta;
-          out.lateral_delta += weight * v.lateral_delta;
-          out.plane_delta += weight * v.plane_delta;
+          const DiagonalCap& cap
+              = table.at(width_index, gap_index, spacing_index, far_index);
+          out.coupling += weight * cap.coupling;
+          out.total_delta += weight * cap.total_delta;
+          out.lateral_delta += weight * cap.lateral_delta;
+          out.plane_delta += weight * cap.plane_delta;
         }
       }
     }
@@ -799,29 +911,30 @@ const EndTable* Model::end(const LateralKey& key) const
 
 Corners Model::corners(const LateralKey& key, const double width) const
 {
-  const EndTable* t = end(key);
-  if (t == nullptr) {
+  const EndTable* table = end(key);
+  if (table == nullptr) {
     throw std::out_of_range("no end table for layer " + key.layer + " below "
                             + key.below + " above " + key.above);
   }
-  return corners(*t, width);
+  return corners(*table, width);
 }
 
 Corners Model::corners(const EndTable& table, const double width)
 {
-  const EndTable* t = &table;
-  if (!t->hasCorners()) {
+  if (!table.hasCorners()) {
     return {};
   }
-  const Bracket w = bracketLinear(t->widths(), width);
-  auto mix = [&](const CornerValue& a, const CornerValue& b) {
-    return CornerValue{(1 - w.t) * a.total + w.t * b.total,
-                       (1 - w.t) * a.below + w.t * b.below,
-                       (1 - w.t) * a.above + w.t * b.above};
+  const Bracket width_bracket = bracketLinear(table.widths(), width);
+  auto mix = [&](const CornerValue& corner_lo, const CornerValue& corner_hi) {
+    return CornerValue{
+        .total = linear(corner_lo.total, corner_hi.total, width_bracket.mix),
+        .below = linear(corner_lo.below, corner_hi.below, width_bracket.mix),
+        .above = linear(corner_lo.above, corner_hi.above, width_bracket.mix),
+    };
   };
-  const Corners& lo = t->corners(w.lo);
-  const Corners& hi = t->corners(w.hi);
-  return {mix(lo.inner, hi.inner), mix(lo.outer, hi.outer)};
+  const Corners& lo = table.corners(width_bracket.lo);
+  const Corners& hi = table.corners(width_bracket.hi);
+  return {.inner = mix(lo.inner, hi.inner), .outer = mix(lo.outer, hi.outer)};
 }
 
 EndCap Model::end(const LateralKey& key,
@@ -830,12 +943,12 @@ EndCap Model::end(const LateralKey& key,
                   const double right,
                   const double gap) const
 {
-  const EndTable* t = end(key);
-  if (t == nullptr) {
+  const EndTable* table = end(key);
+  if (table == nullptr) {
     throw std::out_of_range("no end table for layer " + key.layer + " below "
                             + key.below + " above " + key.above);
   }
-  return end(*t, width, left, right, gap);
+  return end(*table, width, left, right, gap);
 }
 
 EndCap Model::end(const EndTable& table,
@@ -844,89 +957,86 @@ EndCap Model::end(const EndTable& table,
                   const double right,
                   const double gap)
 {
-  const EndTable* t = &table;
-  const Bracket w = bracketLinear(t->widths(), width);
-  const Bracket g = bracketSpacing(t->gaps(), gap);
-  auto couple = [](const double a, const double b, const double u) {
-    if (u == 0 || a <= 0 || b <= 0) {
-      return (1 - u) * a + u * b;
-    }
-    return std::exp((1 - u) * std::log(a) + u * std::log(b));
-  };
-  auto mix = [&](const EndValue& a, const EndValue& b, const double u) {
-    return EndValue{(1 - u) * a.total + u * b.total,
-                    (1 - u) * a.below + u * b.below,
-                    (1 - u) * a.above + u * b.above,
-                    couple(a.lateral, b.lateral, u),
-                    couple(a.facing, b.facing, u)};
-  };
+  const Bracket width_bracket = bracketLinear(table.widths(), width);
+  const Bracket gap_bracket = bracketSpacing(table.gaps(), gap);
   // The end with a spacing on both sides: over the gap, the spacing, then
   // linearly over the width.
   auto both = [&](const double spacing, const Bracket& over) {
-    const Bracket s = bracketSpacing(t->spacings(), spacing);
-    auto overGap = [&](const int wi, const int si) {
-      return mix(t->at(wi, si, over.lo), t->at(wi, si, over.hi), over.t);
+    const Bracket spacing_bracket = bracketSpacing(table.spacings(), spacing);
+    auto overGap = [&](const int width_index, const int spacing_index) {
+      return mixValues(table.at(width_index, spacing_index, over.lo),
+                       table.at(width_index, spacing_index, over.hi),
+                       over.mix);
     };
-    auto overSpacing = [&](const int wi) {
-      return mix(overGap(wi, s.lo), overGap(wi, s.hi), s.t);
+    auto overSpacing = [&](const int width_index) {
+      return mixValues(overGap(width_index, spacing_bracket.lo),
+                       overGap(width_index, spacing_bracket.hi),
+                       spacing_bracket.mix);
     };
-    const EndValue a = overSpacing(w.lo);
-    const EndValue b = overSpacing(w.hi);
-    return EndValue{(1 - w.t) * a.total + w.t * b.total,
-                    (1 - w.t) * a.below + w.t * b.below,
-                    (1 - w.t) * a.above + w.t * b.above,
-                    (1 - w.t) * a.lateral + w.t * b.lateral,
-                    (1 - w.t) * a.facing + w.t * b.facing};
+    const EndValue value_lo = overSpacing(width_bracket.lo);
+    const EndValue value_hi = overSpacing(width_bracket.hi);
+    return EndValue{
+        .total = linear(value_lo.total, value_hi.total, width_bracket.mix),
+        .below = linear(value_lo.below, value_hi.below, width_bracket.mix),
+        .above = linear(value_lo.above, value_hi.above, width_bracket.mix),
+        .lateral
+        = linear(value_lo.lateral, value_hi.lateral, width_bracket.mix),
+        .facing = linear(value_lo.facing, value_hi.facing, width_bracket.mix),
+    };
   };
   // Each side takes half of the end with its spacing on both.
   auto halves = [&](const Bracket& over) {
-    const EndValue l = both(left, over);
-    const EndValue r = left == right ? l : both(right, over);
-    return EndCap{(l.total + r.total) / 2,
-                  (l.below + r.below) / 2,
-                  (l.above + r.above) / 2,
-                  l.lateral / 2,
-                  r.lateral / 2,
-                  (l.facing + r.facing) / 2};
+    const EndValue left_value = both(left, over);
+    const EndValue right_value = left == right ? left_value : both(right, over);
+    return EndCap{
+        .total = (left_value.total + right_value.total) / 2,
+        .below = (left_value.below + right_value.below) / 2,
+        .above = (left_value.above + right_value.above) / 2,
+        .left = left_value.lateral / 2,
+        .right = right_value.lateral / 2,
+        .facing = (left_value.facing + right_value.facing) / 2,
+    };
   };
-  const EndCap at_gap = halves(g);
-  if (!t->hasSides()) {
+  const EndCap at_gap = halves(gap_bracket);
+  if (!table.hasSides()) {
     return at_gap;
   }
   // The different-sided ends over both spacings, then the width.
-  const Bracket sl = bracketSpacing(t->spacings(), left);
-  const Bracket sr = bracketSpacing(t->spacings(), right);
-  auto mixSides = [&](const EndSides& a, const EndSides& b, const double u) {
-    return EndSides{(1 - u) * a.total + u * b.total,
-                    (1 - u) * a.below + u * b.below,
-                    (1 - u) * a.above + u * b.above,
-                    couple(a.left, b.left, u),
-                    couple(a.right, b.right, u)};
-  };
-  auto overSpacings = [&](const int wi) {
-    auto overRight = [&](const int li) {
-      return mixSides(t->sides(wi, li, sr.lo), t->sides(wi, li, sr.hi), sr.t);
+  const Bracket left_bracket = bracketSpacing(table.spacings(), left);
+  const Bracket right_bracket = bracketSpacing(table.spacings(), right);
+  auto overSpacings = [&](const int width_index) {
+    auto overRight = [&](const int left_index) {
+      return mixSides(table.sides(width_index, left_index, right_bracket.lo),
+                      table.sides(width_index, left_index, right_bracket.hi),
+                      right_bracket.mix);
     };
-    return mixSides(overRight(sl.lo), overRight(sl.hi), sl.t);
+    return mixSides(overRight(left_bracket.lo),
+                    overRight(left_bracket.hi),
+                    left_bracket.mix);
   };
-  const EndSides a = overSpacings(w.lo);
-  const EndSides b = overSpacings(w.hi);
-  const EndSides sides{(1 - w.t) * a.total + w.t * b.total,
-                       (1 - w.t) * a.below + w.t * b.below,
-                       (1 - w.t) * a.above + w.t * b.above,
-                       (1 - w.t) * a.left + w.t * b.left,
-                       (1 - w.t) * a.right + w.t * b.right};
+  const EndSides sides_lo = overSpacings(width_bracket.lo);
+  const EndSides sides_hi = overSpacings(width_bracket.hi);
+  const EndSides sides{
+      .total = linear(sides_lo.total, sides_hi.total, width_bracket.mix),
+      .below = linear(sides_lo.below, sides_hi.below, width_bracket.mix),
+      .above = linear(sides_lo.above, sides_hi.above, width_bracket.mix),
+      .left = linear(sides_lo.left, sides_hi.left, width_bracket.mix),
+      .right = linear(sides_lo.right, sides_hi.right, width_bracket.mix),
+  };
   // A facing wire adds what it adds to the like-sided ends.
-  const int open_gap = t->gapCount() - 1;
-  const EndCap none = g.lo == open_gap && g.hi == open_gap
-                          ? at_gap
-                          : halves(Bracket{open_gap, open_gap, 0});
-  return {sides.total + at_gap.total - none.total,
-          sides.below + at_gap.below - none.below,
-          sides.above + at_gap.above - none.above,
-          std::max(0.0, sides.left + at_gap.left - none.left),
-          std::max(0.0, sides.right + at_gap.right - none.right),
-          at_gap.facing};
+  const int open_gap = table.gapCount() - 1;
+  const EndCap none
+      = gap_bracket.lo == open_gap && gap_bracket.hi == open_gap
+            ? at_gap
+            : halves(Bracket{.lo = open_gap, .hi = open_gap, .mix = 0});
+  return {
+      .total = sides.total + at_gap.total - none.total,
+      .below = sides.below + at_gap.below - none.below,
+      .above = sides.above + at_gap.above - none.above,
+      .left = std::max(0.0, sides.left + at_gap.left - none.left),
+      .right = std::max(0.0, sides.right + at_gap.right - none.right),
+      .facing = at_gap.facing,
+  };
 }
 
 }  // namespace pex

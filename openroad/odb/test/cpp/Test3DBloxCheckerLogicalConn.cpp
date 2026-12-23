@@ -73,14 +73,6 @@ class CheckerLogicalConnFixture : public CheckerFixture
     return chip_bump;
   }
 
-  void check()
-  {
-    utl::Logger logger;
-    db_->constructUnfoldedModel();
-    ThreeDBlox three_dblox(&logger, db_.get());
-    three_dblox.check();
-  }
-
   dbLib* lib_;
   dbMaster* bump_master_;
 };

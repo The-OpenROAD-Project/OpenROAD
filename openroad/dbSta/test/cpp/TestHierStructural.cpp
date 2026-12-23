@@ -95,6 +95,8 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <istream>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <ostream>
@@ -238,7 +240,7 @@ std::vector<Token> tokenize(const std::string& src)
     }
     if (c == '/' && i + 1 < n && src[i + 1] == '*') {
       i += 2;
-      while (i + 1 < n && !(src[i] == '*' && src[i + 1] == '/')) {
+      while (i + 1 < n && (src[i] != '*' || src[i + 1] != '/')) {
         ++i;
       }
       i = std::min(n, i + 2);
@@ -262,7 +264,7 @@ std::vector<Token> tokenize(const std::string& src)
       }
       if (at < n && src[at] == '*') {
         i = at + 1;
-        while (i + 1 < n && !(src[i] == '*' && src[i + 1] == ')')) {
+        while (i + 1 < n && (src[i] != '*' || src[i + 1] != ')')) {
           ++i;
         }
         i = std::min(n, i + 2);
@@ -278,9 +280,11 @@ std::vector<Token> tokenize(const std::string& src)
       while (i < n && std::isspace(static_cast<unsigned char>(src[i])) == 0) {
         ++i;
       }
-      tokens.push_back({Token::Kind::kIdent,
-                        src.substr(begin, i - begin),
-                        /*escaped=*/true});
+      tokens.push_back({
+          .kind = Token::Kind::kIdent,
+          .text = src.substr(begin, i - begin),
+          .escaped = true,
+      });
       continue;
     }
     if (isIdentStart(c)) {
@@ -288,7 +292,10 @@ std::vector<Token> tokenize(const std::string& src)
       while (i < n && isIdentChar(src[i])) {
         ++i;
       }
-      tokens.push_back({Token::Kind::kIdent, src.substr(begin, i - begin)});
+      tokens.push_back({
+          .kind = Token::Kind::kIdent,
+          .text = src.substr(begin, i - begin),
+      });
       continue;
     }
     if (isAsciiDigit(c) || c == '\'') {
@@ -298,10 +305,13 @@ std::vector<Token> tokenize(const std::string& src)
              && (isAsciiAlnum(src[i]) || src[i] == '_' || src[i] == '\'')) {
         ++i;
       }
-      tokens.push_back({Token::Kind::kNumber, src.substr(begin, i - begin)});
+      tokens.push_back({
+          .kind = Token::Kind::kNumber,
+          .text = src.substr(begin, i - begin),
+      });
       continue;
     }
-    tokens.push_back({Token::Kind::kPunct, std::string(1, c)});
+    tokens.push_back({.kind = Token::Kind::kPunct, .text = std::string(1, c)});
     ++i;
   }
   return tokens;
@@ -344,7 +354,7 @@ std::string toString(const PortDecl& port)
   if (!port.range.empty()) {
     out += port.range;
   }
-  out += " ";
+  out += ' ';
   out += port.name;
   return out;
 }
@@ -395,26 +405,35 @@ const std::set<std::string>& dirKeywords()
 
 const std::set<std::string>& netKeywords()
 {
-  static const std::set<std::string> kSet{"wire",
-                                          "tri",
-                                          "tri0",
-                                          "tri1",
-                                          "triand",
-                                          "trior",
-                                          "trireg",
-                                          "wand",
-                                          "wor",
-                                          "reg",
-                                          "logic",
-                                          "supply0",
-                                          "supply1"};
+  static const std::set<std::string> kSet{
+      "wire",
+      "tri",
+      "tri0",
+      "tri1",
+      "triand",
+      "trior",
+      "trireg",
+      "wand",
+      "wor",
+      "reg",
+      "logic",
+      "supply0",
+      "supply1",
+  };
   return kSet;
 }
 
 const std::set<std::string>& declModifiers()
 {
   static const std::set<std::string> kSet{
-      "signed", "unsigned", "scalared", "vectored", "small", "medium", "large"};
+      "signed",
+      "unsigned",
+      "scalared",
+      "vectored",
+      "small",
+      "medium",
+      "large",
+  };
   return kSet;
 }
 
@@ -479,9 +498,9 @@ class Scanner
     if (token.kind != Token::Kind::kIdent || token.escaped) {
       return false;
     }
-    return dirKeywords().count(token.text) != 0
-           || netKeywords().count(token.text) != 0
-           || declModifiers().count(token.text) != 0;
+    return dirKeywords().contains(token.text)
+           || netKeywords().contains(token.text)
+           || declModifiers().contains(token.text);
   }
 
   void skipBalanced(char open, char close)
@@ -577,15 +596,15 @@ class Scanner
           continue;
         }
         if (isDeclKeyword()) {
-          if (dirKeywords().count(peek().text) != 0) {
+          if (dirKeywords().contains(peek().text)) {
             dir = peek().text;
           }
           // A new direction or net keyword starts a new declaration, so the
           // previous one's range stops applying: in
           // `(input [7:0] bus, input scalar)` only `bus` is a vector, while in
           // `(input [7:0] a, b)` both are.
-          if (dirKeywords().count(peek().text) != 0
-              || netKeywords().count(peek().text) != 0) {
+          if (dirKeywords().contains(peek().text)
+              || netKeywords().contains(peek().text)) {
             range.clear();
           }
           advance();
@@ -594,7 +613,8 @@ class Scanner
         if (isIdentToken()) {
           header_order.push_back(peek().text);
           if (!dir.empty() || !range.empty()) {
-            header_decls[peek().text] = PortDecl{peek().text, dir, range};
+            header_decls[peek().text]
+                = PortDecl{.name = peek().text, .dir = dir, .range = range};
           }
           advance();
           continue;
@@ -620,14 +640,15 @@ class Scanner
         module.ports.push_back(found->second);
       } else {
         auto in_header = header_decls.find(name);
-        module.ports.push_back(in_header != header_decls.end()
-                                   ? in_header->second
-                                   : PortDecl{name, "", ""});
+        module.ports.push_back(
+            in_header != header_decls.end()
+                ? in_header->second
+                : PortDecl{.name = name, .dir = "", .range = ""});
       }
       module.port_names.insert(name);
     }
     for (const std::string& name : port_decl_order) {
-      if (module.port_names.count(name) == 0) {
+      if (!module.port_names.contains(name)) {
         module.ports.push_back(port_decls[name]);
         module.port_names.insert(name);
       }
@@ -637,22 +658,18 @@ class Scanner
     // instance sharing a name with a declared object is illegal however legal
     // each half looks on its own.
     for (const InstBinding& inst : module.insts) {
-      if (module.port_names.count(inst.first) != 0
-          || std::any_of(
-              module.objects.begin(),
-              module.objects.end(),
-              [&](const Decl& decl) { return decl.name == inst.first; })) {
+      if (module.port_names.contains(inst.first)
+          || std::ranges::any_of(module.objects, [&](const Decl& decl) {
+               return decl.name == inst.first;
+             })) {
         module.inst_name_collisions.push_back(inst.first);
       }
     }
-    std::sort(module.inst_name_collisions.begin(),
-              module.inst_name_collisions.end());
-    module.inst_name_collisions.erase(
-        std::unique(module.inst_name_collisions.begin(),
-                    module.inst_name_collisions.end()),
-        module.inst_name_collisions.end());
+    std::ranges::sort(module.inst_name_collisions);
+    const auto dup = std::ranges::unique(module.inst_name_collisions);
+    module.inst_name_collisions.erase(dup.begin(), dup.end());
 
-    if (view.modules.count(module.name) != 0) {
+    if (view.modules.contains(module.name)) {
       view.duplicate_modules.push_back(module.name);
     }
     view.modules[module.name] = std::move(module);
@@ -700,9 +717,9 @@ class Scanner
     std::string last_keyword;
     bool is_net = false;
     while (isDeclKeyword()) {
-      if (dirKeywords().count(peek().text) != 0) {
+      if (dirKeywords().contains(peek().text)) {
         dir = peek().text;
-      } else if (netKeywords().count(peek().text) != 0) {
+      } else if (netKeywords().contains(peek().text)) {
         is_net = true;
       }
       last_keyword = peek().text;
@@ -753,22 +770,20 @@ class Scanner
           advance();
         }
       }
-      module.objects.insert(Decl{name, range});
+      module.objects.insert(Decl{.name = name, .range = range});
       ++names;
       if (!dir.empty()) {
         if (!seen_ports.insert(name).second) {
           module.duplicate_ports.push_back(name);
         }
-        if (port_decls.count(name) == 0) {
+        if (!port_decls.contains(name)) {
           port_decl_order.push_back(name);
         }
-        port_decls[name] = PortDecl{name, dir, range};
-      } else if (is_net) {
+        port_decls[name] = PortDecl{.name = name, .dir = dir, .range = range};
+      } else if (is_net && !seen_nets.insert(name).second) {
         // A port may legally be redeclared as a net; two net declarations of
         // the same name may not.
-        if (!seen_nets.insert(name).second) {
-          module.duplicate_nets.push_back(name);
-        }
+        module.duplicate_nets.push_back(name);
       }
     }
   }
@@ -882,7 +897,7 @@ void censusOf(const FileView& view,
   const auto found = view.modules.find(module_name);
   if (found != view.modules.end()) {
     for (const InstBinding& inst : found->second.insts) {
-      if (view.modules.count(inst.second) != 0) {
+      if (view.modules.contains(inst.second)) {
         censusOf(view, inst.second, census, on_stack, depth + 1);
       } else {
         ++census[inst.second];
@@ -1152,11 +1167,9 @@ std::vector<CorpusEntry> loadCorpus()
   if (corpus.empty()) {
     return corpusLoadError("corpus is empty");
   }
-  std::sort(corpus.begin(),
-            corpus.end(),
-            [](const CorpusEntry& a, const CorpusEntry& b) {
-              return a.name < b.name;
-            });
+  std::ranges::sort(corpus, [](const CorpusEntry& a, const CorpusEntry& b) {
+    return a.name < b.name;
+  });
   return corpus;
 }
 
@@ -1201,7 +1214,7 @@ std::string issuePrefix(const std::optional<std::string>& issue)
 // of leaving a typo to be silently dropped here.
 const std::vector<ExpectedFailure>& expectedFailures()
 {
-  static const std::vector<ExpectedFailure> all = []() {
+  static const std::vector<ExpectedFailure> all = [] {
     std::vector<ExpectedFailure> parsed;
     // A per-case target is handed its own rows in HIER_EXPECTED_FAIL, so it
     // depends on the netlist it runs and not on every other case's XFAIL
@@ -1227,13 +1240,14 @@ const std::vector<ExpectedFailure>& expectedFailures()
       if (f.size() < 4) {
         continue;
       }
-      parsed.push_back(
-          ExpectedFailure{f[0],
-                          f[1] == "hier" ? Path::kHier : Path::kFlat,
-                          f[2],
-                          f[3],
-                          f.size() > 4 ? f[4] : "",
-                          f.size() > 5 ? f[5] : f[0]});
+      parsed.push_back(ExpectedFailure{
+          .netlist = f[0],
+          .path = f[1] == "hier" ? Path::kHier : Path::kFlat,
+          .check = f[2],
+          .issue = f[3],
+          .symptom = f.size() > 4 ? f[4] : "",
+          .as_authored = f.size() > 5 ? f[5] : f[0],
+      });
     }
     return parsed;
   }();
@@ -1323,6 +1337,7 @@ std::vector<std::string> checkModuleSet(const FileView& in,
                                         const std::string& top)
 {
   std::vector<std::string> problems;
+  problems.reserve(out.duplicate_modules.size());
   for (const std::string& name : out.duplicate_modules) {
     problems.push_back("module '" + name
                        + "' is defined more than once in the output");
@@ -1336,7 +1351,7 @@ std::vector<std::string> checkModuleSet(const FileView& in,
                            + "'");
       }
     }
-    if (out.modules.count(top) == 0) {
+    if (!out.modules.contains(top)) {
       problems.push_back("flat output does not define the top module '" + top
                          + "'");
     }
@@ -1345,12 +1360,12 @@ std::vector<std::string> checkModuleSet(const FileView& in,
   std::vector<std::string> dropped;
   std::vector<std::string> added;
   for (const auto& [name, module] : in.modules) {
-    if (out.modules.count(name) == 0) {
+    if (!out.modules.contains(name)) {
       dropped.push_back(name);
     }
   }
   for (const auto& [name, module] : out.modules) {
-    if (in.modules.count(name) == 0) {
+    if (!in.modules.contains(name)) {
       added.push_back(name);
     }
   }
@@ -1404,7 +1419,7 @@ bool isSynthesizedPath(const std::string& name,
     for (std::size_t end = begin + 1; end <= name.size(); ++end) {
       const bool at_separator = end == name.size() || name[end] == '/';
       if (at_separator
-          && identifiers.count(name.substr(begin, end - begin)) != 0) {
+          && identifiers.contains(name.substr(begin, end - begin))) {
         reachable[std::min(name.size(), end + 1)] = true;
       }
     }
@@ -1428,19 +1443,19 @@ std::vector<std::string> checkDeclaredNets(
   for (const std::string& name : module_names) {
     const ModuleView& in_module = in.modules.at(name);
     const ModuleView& out_module = out.modules.at(name);
-    const bool paths_allowed = paths_allowed_in.count(name) != 0;
+    const bool paths_allowed = paths_allowed_in.contains(name);
     std::vector<Decl> dropped;
     std::vector<Decl> invented;
     for (const Decl& decl : in_module.objects) {
-      if (out_module.objects.count(decl) == 0) {
+      if (!out_module.objects.contains(decl)) {
         dropped.push_back(decl);
       }
     }
     for (const Decl& decl : out_module.objects) {
-      if (in_module.objects.count(decl) == 0
+      if (!in_module.objects.contains(decl)
           // Declaring a net the input left implicit is not a defect; only a
           // name the input never mentions at all is invented.
-          && in.identifiers.count(decl.name) == 0
+          && !in.identifiers.contains(decl.name)
           && !(paths_allowed && isSynthesizedPath(decl.name, in.identifiers))) {
         invented.push_back(decl);
       }
@@ -1470,16 +1485,9 @@ std::vector<std::string> checkInstances(
     const std::multiset<InstBinding>& out_insts = out.modules.at(name).insts;
     std::vector<InstBinding> dropped;
     std::vector<InstBinding> added;
-    std::set_difference(in_insts.begin(),
-                        in_insts.end(),
-                        out_insts.begin(),
-                        out_insts.end(),
-                        std::back_inserter(dropped));
-    std::set_difference(out_insts.begin(),
-                        out_insts.end(),
-                        in_insts.begin(),
-                        in_insts.end(),
-                        std::back_inserter(added));
+    std::ranges::set_difference(
+        in_insts, out_insts, std::back_inserter(dropped));
+    std::ranges::set_difference(out_insts, in_insts, std::back_inserter(added));
     auto format = [](const std::vector<InstBinding>& insts) {
       std::vector<std::string> items;
       items.reserve(insts.size());
@@ -1515,7 +1523,7 @@ class SourceResolver
   {
     for (const auto& [parent, module] : out_.modules) {
       for (const InstBinding& inst : module.insts) {
-        if (out_.modules.count(inst.second) != 0) {
+        if (out_.modules.contains(inst.second)) {
           sites_[inst.second].emplace_back(parent, inst.first);
         }
       }
@@ -1532,7 +1540,7 @@ class SourceResolver
     // an empty answer instead of running away. std::map nodes are stable, so
     // this reference survives the nested inserts below.
     std::set<std::string>& result = memo_[module_name];
-    if (module_name == top_ && in_.modules.count(top_) != 0) {
+    if (module_name == top_ && in_.modules.contains(top_)) {
       result.insert(top_);  // the top module is the one thing never cloned
     }
     const auto sites = sites_.find(module_name);
@@ -1548,7 +1556,7 @@ class SourceResolver
         }
         for (const InstBinding& in_inst : in_parent->second.insts) {
           if (in_inst.first == inst_name
-              && in_.modules.count(in_inst.second) != 0) {
+              && in_.modules.contains(in_inst.second)) {
             result.insert(in_inst.second);
           }
         }
@@ -1579,14 +1587,12 @@ bool decodesToClone(const std::string& emitted,
   if (emitted == base) {
     return true;
   }
-  if (emitted.size() <= base.size() + 1
-      || emitted.compare(0, base.size(), base) != 0
+  if (emitted.size() <= base.size() + 1 || !emitted.starts_with(base)
       || emitted[base.size()] != '_') {
     return false;
   }
   const std::string suffix = emitted.substr(base.size() + 1);
-  return std::all_of(
-      suffix.begin(), suffix.end(), [](char c) { return isAsciiDigit(c); });
+  return std::ranges::all_of(suffix, [](char c) { return isAsciiDigit(c); });
 }
 
 // Name identity: every module name in the emitted netlist must map back to the
@@ -1627,7 +1633,7 @@ std::vector<std::string> checkNameIdentity(const FileView& in,
   std::set<std::pair<std::string, std::string>> clone_pairs;
   for (const auto& [parent, module] : in.modules) {
     for (const InstBinding& inst : module.insts) {
-      if (in.modules.count(inst.second) != 0) {
+      if (in.modules.contains(inst.second)) {
         clone_pairs.emplace(inst.second, inst.first);
       }
     }
@@ -1643,7 +1649,7 @@ std::vector<std::string> checkNameIdentity(const FileView& in,
           + join(std::vector<std::string>(sources.begin(), sources.end())));
       continue;
     }
-    if (in.modules.count(name) != 0) {
+    if (in.modules.contains(name)) {
       // A name the input already defines must still be that module.
       if (sources.size() == 1 && *sources.begin() != name) {
         problems.push_back("emitted module '" + name
@@ -1658,8 +1664,12 @@ std::vector<std::string> checkNameIdentity(const FileView& in,
     std::set<std::string> decoded_sources;
     for (const auto& [module_name, inst_name] : clone_pairs) {
       if (decodesToClone(name, module_name, inst_name)) {
-        decodings.push_back("module '" + module_name + "' instantiated as '"
-                            + inst_name + "'");
+        std::string decoding = "module '";
+        decoding.append(module_name)
+            .append("' instantiated as '")
+            .append(inst_name)
+            .push_back('\'');
+        decodings.push_back(std::move(decoding));
         decoded_sources.insert(module_name);
       }
     }
@@ -1702,10 +1712,9 @@ std::vector<std::string> checkCellCensus(const FileView& in,
     masters.insert(master);
   }
   for (const std::string& master : masters) {
-    const int in_count
-        = in_census.count(master) != 0 ? in_census.at(master) : 0;
+    const int in_count = in_census.contains(master) ? in_census.at(master) : 0;
     const int out_count
-        = out_census.count(master) != 0 ? out_census.at(master) : 0;
+        = out_census.contains(master) ? out_census.at(master) : 0;
     if (in_count != out_count) {
       problems.push_back("elaborated instance count of '" + master
                          + "' changed: " + std::to_string(in_count) + " -> "
@@ -1728,12 +1737,12 @@ std::vector<std::string> checkAssigns(
     std::vector<std::string> dropped;
     std::vector<std::string> added;
     for (const std::string& lhs : in_module.assign_lhs) {
-      if (out_module.assign_lhs.count(lhs) == 0) {
+      if (!out_module.assign_lhs.contains(lhs)) {
         dropped.push_back(lhs);
       }
     }
     for (const std::string& lhs : out_module.assign_lhs) {
-      if (in_module.assign_lhs.count(lhs) == 0) {
+      if (!in_module.assign_lhs.contains(lhs)) {
         added.push_back(lhs);
       }
     }
@@ -1878,7 +1887,7 @@ void checkStructure(const CorpusEntry& entry, Path path)
   // the per-module aspects are compared for the top module alone.
   std::vector<std::string> common_modules;
   for (const auto& [name, module] : in_view.modules) {
-    if (out_view.modules.count(name) == 0) {
+    if (!out_view.modules.contains(name)) {
       continue;
     }
     if (path == Path::kFlat && name != entry.top) {
@@ -2000,7 +2009,7 @@ TEST(TestHierStructuralCorpus, IsLoaded)
   const std::string prefix = std::string(kStructuralSubdir) + "/";
   std::size_t structural_cases = 0;
   for (const CorpusEntry& entry : corpus()) {
-    if (entry.name.rfind(prefix, 0) == 0) {
+    if (entry.name.starts_with(prefix)) {
       ++structural_cases;
     }
   }
@@ -2025,8 +2034,9 @@ TEST(TestHierStructuralCorpus, ScannerUnderstandsEveryNetlist)
     EXPECT_TRUE(view.error.empty()) << entry.name << ": " << view.error;
     EXPECT_EQ(view.modules.count(entry.top), 1U)
         << entry.name << ": scanner did not find the top module '" << entry.top
-        << "'; it found: " << [&]() {
+        << "'; it found: " << [&] {
              std::vector<std::string> names;
+             names.reserve(view.modules.size());
              for (const auto& [name, module] : view.modules) {
                names.push_back(name);
              }

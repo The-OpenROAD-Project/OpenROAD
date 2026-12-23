@@ -2,10 +2,10 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <stdexcept>
-#include <vector>
 
 #include "CubePanels.h"
 #include "LayeredSquareGreens.h"
@@ -183,7 +183,7 @@ Field sineField(const double t, const double ratio)
   };
 }
 
-const std::vector<double> kRatios
+constexpr std::array<double, 7> kRatios
     = {1.0, 7.5 / 2.94, 2.94 / 7.5, 1 / 2.94, 10.0, 35.0, 1 / 35.0};
 
 TEST(LayeredSquareGreens, ProbabilitiesSumToOne)
