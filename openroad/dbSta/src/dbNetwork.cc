@@ -5869,8 +5869,18 @@ void dbNetwork::checkSanityNetConnectivity(odb::dbObject* obj) const
 
   // Check for hier net and flat net connectivity
   dbSet<odb::dbModNet> mod_nets = block()->getModNets();
+  // dbModNet::checkSanityNameCollision looks for a flat net of the same
+  // module with the same base name by visiting every pin of the module, which
+  // makes this loop quadratic.  The loop over flat nets below finds the same
+  // pairs: dbNet::checkSanityNameCollision looks up the hierarchical net with
+  // the flat net's base name in its module and applies the same test.  That
+  // function does nothing when the database is not marked hierarchical, so
+  // the check from the hierarchical net side is kept for that case.
+  const bool flat_side_finds_collisions = db_->hasHierarchy();
   for (odb::dbModNet* mod_net : mod_nets) {
-    mod_net->checkSanityNameCollision();
+    if (!flat_side_finds_collisions) {
+      mod_net->checkSanityNameCollision();
+    }
     checkRelatedDbNet(mod_net);
   }
 

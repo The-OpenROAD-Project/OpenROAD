@@ -3,6 +3,13 @@
 --- consistent design: lint is reported, nothing fails
 [WARNING ODB-0050] SanityCheck: dbNet 's1/nodrv' has no driver.
 [WARNING ODB-0051] SanityCheck: dbNet 's1/nodrv' is dangling. It has less than 2 connections (# of ITerms = 1, # of BTerms = 0).
+--- after adding a hierarchical net named like a flat net: error
+[ERROR ODB-0493] SanityCheck: Flat net 's1/nodrv' (base 'nodrv') has a name collision with ModNet/ModBTerm in module 'sub'.
+status 1
+ODB-0493
+--- after removing it: nothing fails
+[WARNING ODB-0050] SanityCheck: dbNet 's1/nodrv' has no driver.
+[WARNING ODB-0051] SanityCheck: dbNet 's1/nodrv' is dangling. It has less than 2 connections (# of ITerms = 1, # of BTerms = 0).
 --- after a flat-only connection: error
 [WARNING ODB-0484] SanityCheck: dbNet 'w' has ITerms not present in its related dbModNets.
 [WARNING ODB-0485]   - ITerm: s1/b2/A

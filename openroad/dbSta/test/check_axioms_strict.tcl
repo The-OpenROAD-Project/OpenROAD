@@ -10,10 +10,24 @@ link_design top -hier
 puts "--- consistent design: lint is reported, nothing fails"
 check_axioms
 
+# A hierarchical net with no connections that has the name of a flat net of
+# the same module.  The whole-design check finds it from the flat net.
+set block [ord::get_db_block]
+set sub [[$block findModInst "s1"] getMaster]
+set orphan [odb::dbModNet_create $sub "nodrv"]
+
+puts "--- after adding a hierarchical net named like a flat net: error"
+set status [catch { check_axioms } msg]
+puts "status $status"
+puts $msg
+odb::dbModNet_destroy $orphan
+
+puts "--- after removing it: nothing fails"
+check_axioms
+
 # Tie a pin inside s1 to the flat net only, the way a tool that is not
 # hierarchy-aware would.  The hierarchical net of that flat net in s1 does
 # not get the pin, so the two views disagree.
-set block [ord::get_db_block]
 set iterm [$block findITerm "s1/b2/A"]
 $iterm disconnect
 $iterm connect [$block findNet "w"]
