@@ -454,6 +454,17 @@ int NegotiationLegalizer::negotiationIter(std::vector<int>& activeCells,
 // ripUp / place and speculative parallel iteration
 // ===========================================================================
 
+int NegotiationLegalizer::cellEndY(const NegCell& cell, const int y) const
+{
+  int y_end = y + cell.height;
+  if (cell.node != nullptr && y >= 0 && y < grid_h_) {
+    y_end = std::max(
+        y_end,
+        dpl_grid_->gridEndY(DbuY{row_y_dbu_[y] + cell.node->getHeight().v}).v);
+  }
+  return std::min(grid_h_, y_end);
+}
+
 bool NegotiationLegalizer::tryMoveCellSerial(const int cell_idx, const int iter)
 {
   if (cells_[cell_idx].fixed
@@ -497,7 +508,7 @@ int NegotiationLegalizer::negotiationIterParallel(
     int x_min = cell.x;
     int x_max = cell.x + cell.width - 1;
     int y_min = cell.y;
-    int y_max = cell.y + cell.height - 1;
+    int y_max = cellEndY(cell, cell.y) - 1;
     if (rb != nullptr && rb->x_max >= rb->x_min) {
       x_min = std::min(x_min, rb->x_min);
       x_max = std::max(x_max, rb->x_max);
@@ -532,7 +543,7 @@ int NegotiationLegalizer::negotiationIterParallel(
     const int tx1
         = std::min(grid_w_ - 1, x + c.width - 1 + max_pad_) / kDirtyTileSize;
     const int ty0 = std::max(0, y) / kDirtyTileSize;
-    const int ty1 = std::min(grid_h_ - 1, y + c.height) / kDirtyTileSize;
+    const int ty1 = std::min(grid_h_ - 1, cellEndY(c, y)) / kDirtyTileSize;
     for (int ty = ty0; ty <= ty1; ++ty) {
       const int row_off = ty * dirty_tiles_w_;
       for (int tx = tx0; tx <= tx1; ++tx) {
@@ -591,6 +602,10 @@ int NegotiationLegalizer::negotiationIterParallel(
     }
 
     const int pthreads = std::min(threads, std::max(1, active / 2));
+    const bool defer_warnings = pthreads > 1 && drc_engine_ != nullptr;
+    if (defer_warnings) {
+      drc_engine_->setDeferSupplyWarnings(true);
+    }
 #pragma omp parallel for num_threads(pthreads) if (pthreads > 1) \
     schedule(guided, 4)
     for (int k = 0; k < len; ++k) {
@@ -607,6 +622,9 @@ int NegotiationLegalizer::negotiationIterParallel(
         std::tie(r.bx, r.by) = findBestLocation(idx, iter, &rb, true);
       }
       r.box = compute_read_box(c, r.skip ? nullptr : &rb);
+    }
+    if (defer_warnings) {
+      drc_engine_->setDeferSupplyWarnings(false);
     }
 
     if (++commit_stamp_ == 0) {
@@ -851,6 +869,7 @@ std::pair<int, int> NegotiationLegalizer::findBestLocation(
   // Starts minimal so the initial kInfCost incumbent never loses a tie.
   using ScanRank = std::tuple<int, int, int>;
   ScanRank best_rank{-1, -1, -1};
+  int max_target_y = -1;
 
   auto tryLocation = [&](int target_x, int target_y, const ScanRank& rank) {
     // Lower-bound prune: the displacement term plus the congestion floor
@@ -884,8 +903,7 @@ std::pair<int, int> NegotiationLegalizer::findBestLocation(
       read_bounds->x_max
           = std::max(read_bounds->x_max, target_x + cell.width - 1);
       read_bounds->y_min = std::min(read_bounds->y_min, target_y);
-      read_bounds->y_max
-          = std::max(read_bounds->y_max, target_y + cell.height - 1);
+      max_target_y = std::max(max_target_y, target_y);
     }
     double cost
         = negotiationCost(cell_idx, target_x, target_y, best_cost, ignore_self);
@@ -1005,6 +1023,11 @@ std::pair<int, int> NegotiationLegalizer::findBestLocation(
         tryLocation(cell.x + dx, target_y, {1, row_pos, dx});
       }
     }
+  }
+
+  if (read_bounds != nullptr && max_target_y >= 0) {
+    read_bounds->y_max
+        = std::max(read_bounds->y_max, cellEndY(cell, max_target_y) - 1);
   }
 
   if (!read_only && debug_observer_) {

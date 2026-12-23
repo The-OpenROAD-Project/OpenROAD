@@ -242,6 +242,7 @@ class NegotiationLegalizer
                       bool print_row);
   int negotiationIterParallel(const std::vector<int>& activeCells, int iter);
   bool tryMoveCellSerial(int cell_idx, int iter);
+  int cellEndY(const NegCell& cell, int y) const;
   void ripUp(int cell_idx);
   void place(int cell_idx, int x, int y);
   // Records inclusive site and row bounds where findBestLocation reads mutable
