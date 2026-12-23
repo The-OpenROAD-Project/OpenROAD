@@ -270,9 +270,8 @@ jobs:
         if: steps.version.outputs.skip != 'true'
         run: |
           set -euo pipefail
-          # EL8 and EL9 are smoke-tested here; Rocky 10 uses the separate
-          # rockylinux/rockylinux:10 image and moved X11/xcb libraries out of
-          # AppStream.
+          # EL8 and EL9 are smoke-tested here; EL10 drops Xvfb in favor of
+          # xwayland-run (xwfb-run), which smoke.sh does not yet invoke.
           for image in rockylinux:8 rockylinux:9; do
             echo "::group::Smoke-test .rpm (CLI + GUI) on ${image}"
             docker run --rm \
@@ -357,10 +356,10 @@ jobs:
           sudo apt-get install ./${DEB_BASENAME}
           \`\`\`
 
-          ### Rocky Linux / RHEL (x86_64)
+          ### Rocky Linux / RHEL 8, 9, and 10 (x86_64)
           \`\`\`sh
-          # On EL8 (Rocky Linux 8 / RHEL 8), enable EPEL first for xcb-util-cursor:
-          # sudo dnf install -y epel-release
+          # On EL8 (RHEL 8 / Rocky Linux 8), enable EPEL first for xcb-util-cursor
+          # (on Rocky Linux 8: sudo dnf install -y epel-release).
           sudo dnf install ./${RPM_BASENAME}
           \`\`\`
 
@@ -368,15 +367,17 @@ jobs:
           \`\`\`sh
           sudo tar --no-overwrite-dir -xzf ${TAR_BASENAME} -C /
           \`\`\`
-          The tarball requires runtime X11/XCB, D-Bus, Fontconfig, and xkbcommon libraries (installed automatically by the \`.deb\` and \`.rpm\` packages, or via \`./etc/DependencyInstaller.sh -bazel\`).
+          The tarball requires the 22 runtime X11/XCB, D-Bus, Fontconfig, and xkbcommon shared libraries (even for CLI commands such as \`openroad -version\`).
+          The \`.deb\` and \`.rpm\` packages install them automatically.
+          For the minimal runtime package list, see [Build with Prebuilt Binaries](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/docs/user/Build.md#build-with-prebuilt-binaries).
 
           ### Verify checksums
           \`\`\`sh
-          sha256sum -c SHA256SUMS
+          sha256sum -c --ignore-missing SHA256SUMS
           \`\`\`
 
           ## License
-          This binary distribution is licensed under **GPL-3.0-only** (OpenROAD BSD-3-Clause statically linked with OpenSTA GPL-3.0-or-later and Qt Charts GPL-3.0-only).
+          This binary distribution is licensed under **GPL-3.0-only** (OpenROAD BSD-3-Clause statically linked with OpenSTA GPL-3.0-or-later, GLPK GPL-3.0-or-later, and Qt Charts GPL-3.0-only).
           Corresponding source is available at ${SOURCE_URL}.
           EOF
           ASSETS=(
