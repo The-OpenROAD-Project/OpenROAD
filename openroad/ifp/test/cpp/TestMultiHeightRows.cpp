@@ -130,5 +130,86 @@ TEST_F(MultiHeightRowsTest, WelltapOnlySiteIsOffset)
   EXPECT_EQ(rowYs(tap_site), (std::set<int>{1000, 3000, 5000, 7000}));
 }
 
+// Row parity applies to the base rows only. With 8 base rows the offset 2H
+// site has room for 3 rows, and EVEN must not round that down to 2.
+TEST_F(MultiHeightRowsTest, EvenParityKeepsOddCount2HRows)
+{
+  odb::dbSite* site
+      = make2HSite("DBL_2H", odb::dbMasterType::CORE, odb::dbSigType::POWER);
+  const odb::Rect core(0, 0, 10 * kCellWidth, 8 * kRowHeight);
+  block_->setDieArea(core);
+
+  InitFloorplan ifp(block_, &logger_, nullptr);
+  ifp.makeRows(core, base_site_, {site}, RowParity::kEven);
+
+  EXPECT_EQ(rowYs(base_site_).size(), 8u);
+  EXPECT_EQ(rowYs(site), (std::set<int>{1000, 3000, 5000}));
+}
+
+TEST_F(MultiHeightRowsTest, EvenParityKeepsOddCount2HPolygonRows)
+{
+  odb::dbSite* site
+      = make2HSite("DBL_2H", odb::dbMasterType::CORE, odb::dbSigType::POWER);
+  const odb::Rect core(0, 0, 10 * kCellWidth, 8 * kRowHeight);
+  block_->setDieArea(core);
+
+  InitFloorplan ifp(block_, &logger_, nullptr);
+  ifp.makePolygonRows(odb::Polygon(core), base_site_, {site}, RowParity::kEven);
+
+  EXPECT_EQ(rowYs(base_site_).size(), 8u);
+  EXPECT_EQ(rowYs(site), (std::set<int>{1000, 3000, 5000}));
+}
+
+// Without the offset as well: with 6 base rows a 2H site that starts at
+// y = 0 has room for 3 rows, and EVEN must not round that down to 2.
+TEST_F(MultiHeightRowsTest, EvenParityKeepsOddCountUnshifted2HRows)
+{
+  odb::dbSite* site
+      = make2HSite("DBL_2H", odb::dbMasterType::CORE, odb::dbSigType::GROUND);
+  const odb::Rect core(0, 0, 10 * kCellWidth, 6 * kRowHeight);
+  block_->setDieArea(core);
+
+  InitFloorplan ifp(block_, &logger_, nullptr);
+  ifp.makeRows(core, base_site_, {site}, RowParity::kEven);
+
+  EXPECT_EQ(rowYs(base_site_).size(), 6u);
+  EXPECT_EQ(rowYs(site), (std::set<int>{0, 2000, 4000}));
+}
+
+// 2H rows must stay within the parity-rounded base rows, or the core top
+// moves onto the rail parity was asked to avoid. ODD keeps 9 of 10 base
+// rows (top at 9000), so 4 rows of 2H fit from y = 0, not 5.
+TEST_F(MultiHeightRowsTest, OddParity2HRowsStayWithinBaseRows)
+{
+  odb::dbSite* site
+      = make2HSite("DBL_2H", odb::dbMasterType::CORE, odb::dbSigType::GROUND);
+  const odb::Rect core(0, 0, 10 * kCellWidth, 10 * kRowHeight);
+  block_->setDieArea(core);
+
+  InitFloorplan ifp(block_, &logger_, nullptr);
+  ifp.makeRows(core, base_site_, {site}, RowParity::kOdd);
+
+  EXPECT_EQ(rowYs(base_site_).size(), 9u);
+  EXPECT_EQ(rowYs(site), (std::set<int>{0, 2000, 4000, 6000}));
+  EXPECT_EQ(block_->getCoreArea().yMax(), 9000);
+}
+
+// EVEN keeps 8 of 9 base rows (top at 8000), so the offset 2H site fits 3
+// rows, not 4.
+TEST_F(MultiHeightRowsTest, EvenParityOffset2HRowsStayWithinBaseRows)
+{
+  odb::dbSite* site
+      = make2HSite("DBL_2H", odb::dbMasterType::CORE, odb::dbSigType::POWER);
+  const odb::Rect core(0, 0, 10 * kCellWidth, 9 * kRowHeight);
+  block_->setDieArea(core);
+
+  InitFloorplan ifp(block_, &logger_, nullptr);
+  ifp.makeRows(core, base_site_, {site}, RowParity::kEven);
+
+  EXPECT_EQ(rowYs(base_site_).size(), 8u);
+  EXPECT_EQ(rowYs(site), (std::set<int>{1000, 3000, 5000}));
+  EXPECT_EQ(block_->getCoreArea().yMax(), 8000);
+}
+
 }  // namespace
 }  // namespace ifp
