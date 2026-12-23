@@ -1601,6 +1601,37 @@ int Rebuffer::annotateFailingSinks(const BnetPtr& node,
   return 0;
 }
 
+double Rebuffer::branchTnsLoss(const BnetPtr& node,
+                               const double base_offset,
+                               const double delta,
+                               const double downstream_delay)
+{
+  switch (node->type()) {
+    case BnetType::load: {
+      if (node->slackTransition() == nullptr
+          || node->slack() >= FixedDelay::INF) {
+        return 0.0;
+      }
+      const double sink_s
+          = node->slack().toSeconds() + base_offset - downstream_delay;
+      return std::max(0.0,
+                      std::min(0.0, sink_s) - std::min(0.0, sink_s + delta));
+    }
+    case BnetType::wire:
+    case BnetType::via:
+    case BnetType::buffer:
+      return branchTnsLoss(node->ref(),
+                           base_offset,
+                           delta,
+                           downstream_delay + node->delay().toSeconds());
+    case BnetType::junction:
+      return branchTnsLoss(node->ref(), base_offset, delta, downstream_delay)
+             + branchTnsLoss(
+                 node->ref2(), base_offset, delta, downstream_delay);
+  }
+  return 0.0;
+}
+
 bool Rebuffer::bufferSizeCanDriveLoad(const BufferSize& size,
                                       const BnetPtr& bnet,
                                       int extra_wire_length)
@@ -1902,6 +1933,8 @@ std::vector<Rebuffer::RankedOption> Rebuffer::bufferForTimingTopK(
     int max_plans)
 {
   const utl::SetAndRestore<bool> reset_skipped(guard_skipped_in_bft_, false);
+  const utl::SetAndRestore<double> reset_up_res(upstream_tree_res_, 0.0);
+  const utl::SetAndRestore<double> reset_up_self_d(upstream_tree_self_d_, 0.0);
   sta::LibertyPort* strong_driver;
   {
     sta::LibertyPort* dummy;
@@ -1922,20 +1955,8 @@ std::vector<Rebuffer::RankedOption> Rebuffer::bufferForTimingTopK(
             BnetPtr ref = stripWiresAndBuffersOnBnet(node->ref());
             odb::Point ref_location = ref->location();
             odb::Point target_location = node->location();
-
-            BnetSeq opts = recurse(ref);
-            BnetSeq wired_opts;
-            wired_opts.reserve(opts.size());
-
             const int segment_wl
                 = odb::Point::manhattanDistance(target_location, ref_location);
-
-            for (BnetPtr& opt : opts) {
-              BufferSize& strong_driver = buffer_sizes_.back();
-              if (bufferSizeCanDriveLoad(strong_driver, opt, segment_wl)) {
-                wired_opts.push_back(addWire(opt, target_location, layer));
-              }
-            }
 
             double wire_res, wire_cap;
             if (layer == BufferedNet::null_layer) {
@@ -1946,6 +1967,35 @@ std::vector<Rebuffer::RankedOption> Rebuffer::bufferForTimingTopK(
                   corner_,
                   wire_res,
                   wire_cap);
+            }
+
+            BnetSeq opts;
+            {
+              // Accumulate actual upstream tree resistance and Elmore
+              // self-delay along the root-to-node path so descendant options
+              // see a true upper bound on upstream resistance even on
+              // non-monotone Steiner trees.
+              const double seg_len_m = resizer_->dbuToMeters(segment_wl);
+              const double seg_res = seg_len_m * wire_res;
+              const double seg_cap = seg_len_m * wire_cap;
+              const double next_up_res = upstream_tree_res_ + seg_res;
+              const double next_up_self_d = upstream_tree_self_d_
+                                            + upstream_tree_res_ * seg_cap
+                                            + 0.5 * seg_res * seg_cap;
+              const utl::SetAndRestore<double> up_res(upstream_tree_res_,
+                                                      next_up_res);
+              const utl::SetAndRestore<double> up_self_d(upstream_tree_self_d_,
+                                                         next_up_self_d);
+              opts = recurse(ref);
+            }
+            BnetSeq wired_opts;
+            wired_opts.reserve(opts.size());
+
+            for (BnetPtr& opt : opts) {
+              BufferSize& strong_driver = buffer_sizes_.back();
+              if (bufferSizeCanDriveLoad(strong_driver, opt, segment_wl)) {
+                wired_opts.push_back(addWire(opt, target_location, layer));
+              }
             }
             for (auto& size : buffer_sizes_) {
               // Pick the best downstream choice
@@ -3032,43 +3082,53 @@ bool Rebuffer::insertBufferOptions(
 
         // In bulk fullyRebuffer(), avoid inserting a non-DRC branch shield
         // that degrades net TNS. Accounting for the upper-bound upstream
-        // load-reduction gain max_gain = r_up * (C_load - C_in) on both the
-        // n_sib_fail failing sibling sinks and the n_sub_fail buffered sinks
-        // (so the buffered branch only loses net_neg_loss after subtracting
-        // max_gain), skip when n_sib_fail * max_gain < n_sub_fail *
-        // net_neg_loss. Trunk repeaters (n_sub == plan_net_sinks_) and
-        // net-speedup buffers (max_gain >= buffer_delay, so net_neg_loss == 0)
-        // are automatically preserved with zero tunable constants.
+        // load-reduction gain max_gain = r_up * (C_load - C_in) (using the
+        // accumulated upstream tree path resistance) on both the n_sib_fail
+        // failing sibling sinks and each candidate sink in `opt`, skip when
+        // n_sib_fail * max_gain < branchTnsLoss(opt). Trunk repeaters
+        // (n_sub == plan_net_sinks_) and net-speedup buffers (max_gain >=
+        // buffer_delay, so net_neg_loss == 0) are automatically preserved with
+        // zero tunable constants.
         if (!area_oriented && in_fully_rebuffer_
             && opt->loadCount() < plan_net_sinks_) {
-          double r_up = plan_drvr_r_;
-          double upstream_wire_d = 0.0;
-          if (wire_sig_res_ > 0.0) {
-            const double dist_m = resizer_->dbuToMeters(
-                odb::Point::manhattanDistance(opt->location(), drvr_loc_));
-            const double r_wire = dist_m * wire_sig_res_;
-            r_up += r_wire;
-            upstream_wire_d
-                = r_wire * (opt->cap() + 0.5 * dist_m * wire_sig_cap_);
-          }
-          const double opt_s = opt->slack().toSeconds()
-                               + plan_drvr_corr_.toSeconds() - upstream_wire_d;
+          const double r_up = plan_drvr_r_ + upstream_tree_res_;
+          const double upstream_wire_d
+              = upstream_tree_self_d_ + upstream_tree_res_ * opt->cap();
+          const double base_offset
+              = plan_drvr_corr_.toSeconds() - upstream_wire_d;
+          const double opt_s = opt->slack().toSeconds() + base_offset;
           const double buf_d = buffer_delay.toSeconds();
           if (opt_s - buf_d < 0.0) {
             const double max_gain
                 = r_up * std::max(0.0f, opt->cap() - in->capacitance());
-            const double new_s = opt_s + max_gain - buf_d;
+            const double delta = max_gain - buf_d;
+            const double new_s = opt_s + delta;
             const double net_neg_loss
                 = std::max(0.0, std::min(0.0, opt_s) - std::min(0.0, new_s));
             if (r_up > 0.0 && net_neg_loss > 0.0) {
-              const int n_sub_fail = std::max(1, opt->failingSinkCount());
               const int n_sib_fail = std::max(
                   0, plan_net_failing_sinks_ - opt->failingSinkCount());
-              const size_t opt_idx = static_cast<size_t>(it - opts.begin());
-              if (n_sib_fail * max_gain < n_sub_fail * net_neg_loss
-                  && can_skip_option(opt, opt_idx, in)) {
-                guard_skipped_in_bft_ = true;
-                continue;
+              const double sib_gain = n_sib_fail * max_gain;
+              // Every sink in `opt` has slack >= opt_s, so
+              // opt->loadCount() * net_neg_loss upper-bounds the exact
+              // candidate branch TNS loss. Skip the leaf walk when even that
+              // upper bound cannot exceed sib_gain, or when n_sib_fail == 0 or
+              // single-load (where net_neg_loss is already exact).
+              bool degrades_tns = false;
+              if (n_sib_fail == 0) {
+                degrades_tns = true;
+              } else if (opt->loadCount() == 1) {
+                degrades_tns = sib_gain < net_neg_loss;
+              } else if (sib_gain < opt->loadCount() * net_neg_loss) {
+                degrades_tns
+                    = sib_gain < branchTnsLoss(opt, base_offset, delta);
+              }
+              if (degrades_tns) {
+                const size_t opt_idx = static_cast<size_t>(it - opts.begin());
+                if (can_skip_option(opt, opt_idx, in)) {
+                  guard_skipped_in_bft_ = true;
+                  continue;
+                }
               }
             }
           }
@@ -3235,11 +3295,6 @@ void Rebuffer::init(const bool find_max_wire_length)
 void Rebuffer::initOnCorner(sta::Scene* corner)
 {
   corner_ = corner;
-  wire_sig_res_ = 0.0;
-  wire_sig_cap_ = 0.0;
-  if (estimate_parasitics_ != nullptr) {
-    estimate_parasitics_->wireSignalRC(corner, wire_sig_res_, wire_sig_cap_);
-  }
   characterizeBuffers();
 }
 

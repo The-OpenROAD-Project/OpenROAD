@@ -481,6 +481,10 @@ class Rebuffer : public sta::dbStaState
   int annotateFailingSinks(const BufferedNetPtr& node,
                            FixedDelay drvr_corr,
                            FixedDelay upstream_delay = FixedDelay::ZERO);
+  static double branchTnsLoss(const BufferedNetPtr& node,
+                              double base_offset,
+                              double delta,
+                              double downstream_delay = 0.0);
 
   FixedDelay bufferDelay(sta::LibertyCell* cell,
                          const sta::RiseFallBoth* rf,
@@ -811,8 +815,8 @@ class Rebuffer : public sta::dbStaState
   // Bulk fullyRebuffer() state used to guard TNS-degrading branch shields.
   bool in_fully_rebuffer_ = false;
   bool guard_skipped_in_bft_ = false;
-  double wire_sig_res_ = 0.0;
-  double wire_sig_cap_ = 0.0;
+  double upstream_tree_res_ = 0.0;
+  double upstream_tree_self_d_ = 0.0;
   odb::Point drvr_loc_;
   int plan_net_sinks_ = 0;
   int plan_net_failing_sinks_ = 0;

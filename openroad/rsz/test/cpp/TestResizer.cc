@@ -9,10 +9,12 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include "BufferedNet.hh"
 #include "MoveCommitter.hh"
 #include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
@@ -86,6 +88,43 @@ class RebufferTestPeer
   {
     rebuffer.init();
     rebuffer.initOnCorner(scene);
+  }
+
+  static double branchTnsLoss(const BufferedNetPtr& node,
+                              const double base_offset,
+                              const double delta)
+  {
+    return Rebuffer::branchTnsLoss(node, base_offset, delta);
+  }
+
+  static BufferedNetPtr bufferForTimingInFullyRebuffer(Rebuffer& rebuffer,
+                                                       BufferedNetPtr tree,
+                                                       sta::Pin* drvr_pin,
+                                                       sta::Scene* scene)
+  {
+    rebuffer.init();
+    rebuffer.initOnCorner(scene);
+    rebuffer.setPin(drvr_pin);
+    rebuffer.drvr_loc_ = rebuffer.db_network_->location(drvr_pin);
+    sta::Vertex* drvr = rebuffer.graph_->pinDrvrVertex(drvr_pin);
+    rebuffer.annotateLoadSlacks(tree, drvr);
+    rebuffer.annotateTiming(tree);
+    rebuffer.plan_drvr_r_ = rebuffer.computePlanDriverResistance();
+    rebuffer.plan_drvr_corr_ = FixedDelay(
+        std::clamp<double>(std::get<1>(rebuffer.drvrPinTiming(tree)),
+                           -FixedDelay::INF.toSeconds(),
+                           FixedDelay::INF.toSeconds()),
+        rebuffer.resizer_);
+    rebuffer.plan_net_sinks_ = tree->loadCount();
+    rebuffer.plan_net_failing_sinks_
+        = rebuffer.annotateFailingSinks(tree, rebuffer.plan_drvr_corr_);
+    rebuffer.plan_net_fanout_ = tree->fanout();
+    const bool prev_in_fully_rebuffer = rebuffer.in_fully_rebuffer_;
+    rebuffer.in_fully_rebuffer_ = true;
+    auto ranked = rebuffer.bufferForTimingTopK(
+        tree, /*allow_topology_rewrite=*/false, /*max_plans=*/1);
+    rebuffer.in_fully_rebuffer_ = prev_in_fully_rebuffer;
+    return ranked.empty() ? nullptr : ranked.front().option;
   }
 };
 
@@ -3149,6 +3188,267 @@ TEST_F(TestResizer, FullyRebufferPreservesDrcRequiredBranchShield)
   const size_t init_insts = block_->getInsts().size();
   resizer_.fullyRebuffer(drvr_pin);
   EXPECT_GT(block_->getInsts().size(), init_insts);
+}
+
+// Verify branchTnsLoss() sums per-sink candidate slacks (including internal
+// node delays) rather than multiplying worst-sink loss by stale failing counts,
+// matching the [1, 50, 50, 50] ps mixed-slack case.
+TEST_F(TestResizer, FullyRebufferBranchTnsLossUsesCandidateSinkSlacks)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
+
+  odb::dbNet* clk_net = odb::dbNet::create(block_, "clk");
+  odb::dbBTerm::create(clk_net, "clk")->setIoType(odb::dbIoType::INPUT);
+  odb::dbNet* in_net = odb::dbNet::create(block_, "in");
+  odb::dbBTerm::create(in_net, "in")->setIoType(odb::dbIoType::INPUT);
+  odb::dbNet* drvr_net = odb::dbNet::create(block_, "drvr_net");
+
+  odb::dbMaster* dff_x1 = db_->findMaster("DFF_X1");
+  ASSERT_NE(dff_x1, nullptr);
+  odb::dbInst* drvr = odb::dbInst::create(block_, dff_x1, "launch_ff");
+  drvr->setLocation(0, 0);
+  drvr->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  drvr->findITerm("CK")->connect(clk_net);
+  drvr->findITerm("D")->connect(in_net);
+  drvr->findITerm("Q")->connect(drvr_net);
+
+  odb::dbMaster* buf_x4 = db_->findMaster("BUF_X4");
+  ASSERT_NE(buf_x4, nullptr);
+  std::vector<sta::Pin*> load_pins;
+  for (int i = 0; i < 4; ++i) {
+    const std::string out_name = "out_" + std::to_string(i);
+    odb::dbNet* out_net = odb::dbNet::create(block_, out_name.c_str());
+    odb::dbBTerm::create(out_net, out_name.c_str())
+        ->setIoType(odb::dbIoType::OUTPUT);
+    odb::dbInst* inst = odb::dbInst::create(
+        block_, buf_x4, ("load_" + std::to_string(i)).c_str());
+    inst->setLocation(6000, 6000);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    inst->findITerm("A")->connect(drvr_net);
+    inst->findITerm("Z")->connect(out_net);
+    load_pins.push_back(db_network_->dbToSta(inst->findITerm("A")));
+  }
+
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+  makeClock("clk", db_network_->dbToSta(block_->findBTerm("clk")));
+  resizer_.initBlock();
+
+  auto make_load = [&](sta::Pin* pin, const double slack_s) {
+    auto load = std::make_shared<BufferedNet>(BufferedNetType::load,
+                                              odb::Point(6000, 6000),
+                                              pin,
+                                              sta_->cmdScene(),
+                                              &resizer_);
+    load->setSlack(FixedDelay(slack_s, &resizer_));
+    load->setSlackTransition(sta::RiseFallBoth::riseFall());
+    load->setFailingSinkCount(1);  // Simulate stale original_tree count.
+    return load;
+  };
+  auto l0 = make_load(load_pins[0], 1e-12);
+  auto l1 = make_load(load_pins[1], 50e-12);
+  auto l2 = make_load(load_pins[2], 50e-12);
+  auto l3 = make_load(load_pins[3], 50e-12);
+  auto j01 = std::make_shared<BufferedNet>(
+      BufferedNetType::junction, odb::Point(6000, 6000), l0, l1, &resizer_);
+  auto j23 = std::make_shared<BufferedNet>(
+      BufferedNetType::junction, odb::Point(6000, 6000), l2, l3, &resizer_);
+  auto root = std::make_shared<BufferedNet>(
+      BufferedNetType::junction, odb::Point(6000, 6000), j01, j23, &resizer_);
+  // delta = max_gain (2 ps) - buf_d (6 ps) = -4 ps. Only l0 (+1 ps -> -3 ps)
+  // crosses zero; l1..l3 remain at +46 ps, so exact loss is 3 ps (not 4 * 3).
+  EXPECT_NEAR(RebufferTestPeer::branchTnsLoss(root, 0.0, -4e-12), 3e-12, 1e-13);
+
+  // An internal buffer node delaying the subtree by 2 ps shifts l0 to -1 ps
+  // (already failing, losing full 4 ps) while l1..l3 stay at +48 ps -> +44 ps.
+  auto delayed = std::make_shared<BufferedNet>(
+      BufferedNetType::buffer,
+      odb::Point(6000, 6000),
+      db_network_->libertyCell(db_network_->dbToSta(buf_x4)),
+      root,
+      sta_->cmdScene(),
+      &resizer_,
+      &ep_);
+  delayed->setDelay(FixedDelay(2e-12, &resizer_));
+  EXPECT_NEAR(
+      RebufferTestPeer::branchTnsLoss(delayed, 0.0, -4e-12), 4e-12, 1e-13);
+}
+
+// Verify the bulk TNS guard accumulates upstream resistance along the actual
+// tree path rather than driver-to-option Manhattan distance, preserving a
+// net-speedup repeater on a non-monotone detoured Steiner branch.
+TEST_F(TestResizer, FullyRebufferTracksUpstreamTreeResistanceOnDetouredPath)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 500000, 500000));
+
+  odb::dbNet* clk_net = odb::dbNet::create(block_, "clk");
+  odb::dbBTerm::create(clk_net, "clk")->setIoType(odb::dbIoType::INPUT);
+  odb::dbNet* in_net = odb::dbNet::create(block_, "in");
+  odb::dbBTerm::create(in_net, "in")->setIoType(odb::dbIoType::INPUT);
+  odb::dbNet* drvr_net = odb::dbNet::create(block_, "drvr_net");
+
+  odb::dbMaster* dff_x1 = db_->findMaster("DFF_X1");
+  ASSERT_NE(dff_x1, nullptr);
+  odb::dbInst* drvr = odb::dbInst::create(block_, dff_x1, "launch_ff");
+  drvr->setLocation(0, 0);
+  drvr->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  drvr->findITerm("CK")->connect(clk_net);
+  drvr->findITerm("D")->connect(in_net);
+  drvr->findITerm("Q")->connect(drvr_net);
+
+  auto make_load_inst = [&](const char* name,
+                            const char* master_name,
+                            const int x,
+                            const int y) -> sta::Pin* {
+    odb::dbMaster* master = db_->findMaster(master_name);
+    EXPECT_NE(master, nullptr);
+    const std::string out_name = std::string(name) + "_out";
+    odb::dbNet* out_net = odb::dbNet::create(block_, out_name.c_str());
+    odb::dbBTerm::create(out_net, out_name.c_str())
+        ->setIoType(odb::dbIoType::OUTPUT);
+    odb::dbInst* inst = odb::dbInst::create(block_, master, name);
+    inst->setLocation(x, y);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    inst->findITerm("A")->connect(drvr_net);
+    inst->findITerm("Z")->connect(out_net);
+    return db_network_->dbToSta(inst->findITerm("A"));
+  };
+
+  // Passing sibling loads so n_sib_fail == 0: any candidate buffer whose
+  // max_gain < buf_d is skipped by the TNS guard, while a net-speedup repeater
+  // (max_gain >= buf_d) must be preserved.
+  sta::Pin* far_sib_pin = make_load_inst("far_sib", "BUF_X1", 200000, 0);
+  sta::Pin* near_sib_pin = make_load_inst("near_sib", "BUF_X1", 2000, 0);
+  std::vector<sta::Pin*> detour_pins;
+  for (int i = 0; i < 4; ++i) {
+    detour_pins.push_back(make_load_inst(
+        ("detour_load_" + std::to_string(i)).c_str(), "BUF_X4", 2000, 0));
+  }
+
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+  makeClock("clk", db_network_->dbToSta(block_->findBTerm("clk")));
+  setInputDelay("in", "clk", 0.0f);
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Clock* clock = sdc->findClock("clk");
+  auto set_out_delay = [&](const char* port, const float delay_ns) {
+    sta_->setOutputDelay(findTopPin(port),
+                         sta::RiseFallBoth::riseFall(),
+                         clock,
+                         sta::RiseFall::rise(),
+                         nullptr,
+                         false,
+                         false,
+                         sta::MinMaxAll::all(),
+                         true,
+                         staTime(delay_ns),
+                         sdc);
+  };
+  // Passing siblings (loose output delay -> n_sib_fail == 0) and failing
+  // detoured cluster (tight output delay -> net_neg_loss > 0 unless
+  // max_gain >= buf_d).
+  set_out_delay("far_sib_out", 0.10f);
+  set_out_delay("near_sib_out", 0.10f);
+  for (int i = 0; i < 4; ++i) {
+    set_out_delay(("detour_load_" + std::to_string(i) + "_out").c_str(), 0.90f);
+  }
+  resizer_.initBlock();
+  odb::dbTech* tech = db_->getTech();
+  // Wire RC where 199 um tree path gives ~3 kOhm upstream resistance (making
+  // buffering the 4-load cluster a net speedup), while the 1 um driver-to-node
+  // Manhattan distance only gives ~15 Ohm (which would falsely underestimate
+  // r_up and cause the guard to reject the repeater).
+  ep_.setHWireSignalRC(tech, sta_->cmdScene(), 1.5e7, 1.0e-10);
+  ep_.setVWireSignalRC(tech, sta_->cmdScene(), 1.5e7, 1.0e-10);
+  ep_.estimateParasitics(est::ParasiticsSrc::kPlacement);
+  sta_->updateTiming(true);
+
+  // Build a non-monotone Steiner tree:
+  //   root (0,0) -> far_junc (200000,0) -> near_junc (2000,0) -> dcluster
+  // Manhattan distance from root to near_junc is 1 um, while tree length is
+  // 199 um (100 um east + 99 um back west).
+  auto make_bnet_load = [&](sta::Pin* pin, const odb::Point loc, double s) {
+    auto n = std::make_shared<BufferedNet>(
+        BufferedNetType::load, loc, pin, sta_->cmdScene(), &resizer_);
+    n->setSlack(FixedDelay(s, &resizer_));
+    n->setSlackTransition(sta::RiseFallBoth::riseFall());
+    return n;
+  };
+  auto far_sib = make_bnet_load(far_sib_pin, odb::Point(200000, 0), 500e-12);
+  auto near_sib = make_bnet_load(near_sib_pin, odb::Point(2000, 0), 500e-12);
+  auto d0 = make_bnet_load(detour_pins[0], odb::Point(2000, 0), -50e-12);
+  auto d1 = make_bnet_load(detour_pins[1], odb::Point(2000, 0), -50e-12);
+  auto d2 = make_bnet_load(detour_pins[2], odb::Point(2000, 0), -50e-12);
+  auto d3 = make_bnet_load(detour_pins[3], odb::Point(2000, 0), -50e-12);
+  auto dj01 = std::make_shared<BufferedNet>(
+      BufferedNetType::junction, odb::Point(2000, 0), d0, d1, &resizer_);
+  auto dj23 = std::make_shared<BufferedNet>(
+      BufferedNetType::junction, odb::Point(2000, 0), d2, d3, &resizer_);
+  auto dcluster = std::make_shared<BufferedNet>(
+      BufferedNetType::junction, odb::Point(2000, 0), dj01, dj23, &resizer_);
+  // Wire stub under near_junc so insertBufferOptions() runs at (2000, 0).
+  auto d_stub = std::make_shared<BufferedNet>(BufferedNetType::wire,
+                                              odb::Point(2000, 0),
+                                              BufferedNet::null_layer,
+                                              dcluster,
+                                              sta_->cmdScene(),
+                                              &resizer_,
+                                              &ep_);
+  auto near_junc = std::make_shared<BufferedNet>(BufferedNetType::junction,
+                                                 odb::Point(2000, 0),
+                                                 near_sib,
+                                                 d_stub,
+                                                 &resizer_);
+  // Detour leg from (200000, 0) back west to near_junc (2000, 0).
+  auto detour_leg = std::make_shared<BufferedNet>(BufferedNetType::wire,
+                                                  odb::Point(200000, 0),
+                                                  BufferedNet::null_layer,
+                                                  near_junc,
+                                                  sta_->cmdScene(),
+                                                  &resizer_,
+                                                  &ep_);
+  auto far_junc = std::make_shared<BufferedNet>(BufferedNetType::junction,
+                                                odb::Point(200000, 0),
+                                                far_sib,
+                                                detour_leg,
+                                                &resizer_);
+  // Trunk leg from driver (0, 0) east to far_junc (200000, 0).
+  auto root = std::make_shared<BufferedNet>(BufferedNetType::wire,
+                                            odb::Point(0, 0),
+                                            BufferedNet::null_layer,
+                                            far_junc,
+                                            sta_->cmdScene(),
+                                            &resizer_,
+                                            &ep_);
+
+  sta::Pin* drvr_pin = db_network_->dbToSta(drvr->findITerm("Q"));
+  BufferedNetPtr chosen = RebufferTestPeer::bufferForTimingInFullyRebuffer(
+      resizer_.rebuffer(), root, drvr_pin, sta_->cmdScene());
+  ASSERT_NE(chosen, nullptr);
+  std::function<bool(const BufferedNetPtr&)> has_buf_at_detour
+      = [&](const BufferedNetPtr& n) -> bool {
+    if (!n) {
+      return false;
+    }
+    if (n->type() == BufferedNetType::buffer
+        && n->location() == odb::Point(2000, 0)) {
+      return true;
+    }
+    if (n->type() == BufferedNetType::junction) {
+      return has_buf_at_detour(n->ref()) || has_buf_at_detour(n->ref2());
+    }
+    if (n->type() == BufferedNetType::load) {
+      return false;
+    }
+    return has_buf_at_detour(n->ref());
+  };
+  EXPECT_TRUE(has_buf_at_detour(chosen));
 }
 
 }  // namespace rsz
