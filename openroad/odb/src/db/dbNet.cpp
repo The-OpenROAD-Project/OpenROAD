@@ -2544,11 +2544,16 @@ void dbNet::checkSanityModNetConsistency() const
   }
 
   // 4. If found any inconsistency, report the difference.
+  // The sets are ordered by object id, so the comparison has to be by id too.
+  // The default comparison is by address, which gives a result that depends
+  // on where the objects are in memory.
 
   // 4.1. Compare ITerms
   boost::container::small_vector<dbITerm*, 16> iterms_in_flat_only;
-  std::ranges::set_difference(
-      flat_iterms, hier_iterms, std::back_inserter(iterms_in_flat_only));
+  std::ranges::set_difference(flat_iterms,
+                              hier_iterms,
+                              std::back_inserter(iterms_in_flat_only),
+                              ODBPtrLess{});
 
   if (!iterms_in_flat_only.empty()) {
     issued_warning = true;
@@ -2563,8 +2568,10 @@ void dbNet::checkSanityModNetConsistency() const
   }
 
   boost::container::small_vector<dbITerm*, 16> iterms_in_hier_only;
-  std::ranges::set_difference(
-      hier_iterms, flat_iterms, std::back_inserter(iterms_in_hier_only));
+  std::ranges::set_difference(hier_iterms,
+                              flat_iterms,
+                              std::back_inserter(iterms_in_hier_only),
+                              ODBPtrLess{});
 
   if (!iterms_in_hier_only.empty()) {
     issued_warning = true;
@@ -2583,8 +2590,10 @@ void dbNet::checkSanityModNetConsistency() const
 
   // 4.2. Compare BTerms
   boost::container::small_vector<dbBTerm*, 16> bterms_in_flat_only;
-  std::ranges::set_difference(
-      flat_bterms, hier_bterms, std::back_inserter(bterms_in_flat_only));
+  std::ranges::set_difference(flat_bterms,
+                              hier_bterms,
+                              std::back_inserter(bterms_in_flat_only),
+                              ODBPtrLess{});
 
   if (!bterms_in_flat_only.empty()) {
     issued_warning = true;
@@ -2599,8 +2608,10 @@ void dbNet::checkSanityModNetConsistency() const
   }
 
   boost::container::small_vector<dbBTerm*, 16> bterms_in_hier_only;
-  std::ranges::set_difference(
-      hier_bterms, flat_bterms, std::back_inserter(bterms_in_hier_only));
+  std::ranges::set_difference(hier_bterms,
+                              flat_bterms,
+                              std::back_inserter(bterms_in_hier_only),
+                              ODBPtrLess{});
 
   if (!bterms_in_hier_only.empty()) {
     issued_warning = true;
