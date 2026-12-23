@@ -4,7 +4,6 @@
 #include "mpl/rtl_mp.h"
 
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -44,25 +43,6 @@ odb::Rect computeFloorplanShape(odb::dbBlock* block,
   return core.intersect(fence);
 }
 
-bool runFeasibilityChecks(odb::dbBlock* block,
-                          utl::Logger* logger,
-                          const MacroPlacerOptions& options,
-                          const Channel& min_channel,
-                          odb::Rect& floorplan_shape,
-                          InstToHardMap& hard_macros)
-{
-  floorplan_shape = computeFloorplanShape(block, options.global_fence, logger);
-
-  HardMacroFactory factory(
-      block, logger, floorplan_shape, min_channel, options.pin_aware_channels);
-  hard_macros = factory.create();
-
-  FeasibilityChecker checker(
-      block, logger, hard_macros, floorplan_shape, options.target_util);
-  checker.run();
-  return checker.foundMacrosToPlace();
-}
-
 }  // namespace
 
 MacroPlacer::MacroPlacer(odb::dbDatabase* db,
@@ -79,15 +59,21 @@ void MacroPlacer::run(int threads, const MacroPlacerOptions& options)
 {
   utl::Timer timer;
 
-  odb::dbBlock* block = getDbBlock();
-  odb::Rect floorplan_shape;
-  InstToHardMap hard_macros;
-  if (runFeasibilityChecks(block,
+  odb::dbBlock* block = db_->getChip()->getBlock();
+  const odb::Rect floorplan_shape
+      = computeFloorplanShape(block, options.global_fence, logger_);
+  HardMacroFactory factory(block,
                            logger_,
-                           options,
-                           options.min_channel,
                            floorplan_shape,
-                           hard_macros)) {
+                           options.min_channel,
+                           options.pin_aware_channels);
+  InstToHardMap hard_macros = factory.create();
+  FeasibilityChecker checker(
+      block, logger_, hard_macros, floorplan_shape, options.target_util);
+
+  checker.run();
+
+  if (checker.foundMacrosToPlace()) {
     HierRTLMP hier_rtlmp(block,
                          logger_,
                          tritonpart_,
@@ -100,40 +86,31 @@ void MacroPlacer::run(int threads, const MacroPlacerOptions& options)
                    std::move(hard_macros));
   } else {
     logger_->info(
-        MPL, 13, "No unfixed macros found. Skipping macro placement.");
+        MPL, 13, "Could not find macros to place. Skipping macro placement.");
   }
 
   logger_->info(MPL, 500, "Runtime: {:.2f}s", timer.elapsed());
 }
 
-void MacroPlacer::checkMacroPlacement(
-    const MacroPlacerOptions& options,
-    std::optional<std::pair<int, int>> min_channel)
+void MacroPlacer::checkMacroPlacement(const MacroPlacerOptions& options) const
 {
-  odb::dbBlock* block = getDbBlock();
-  const Channel resolved_min_channel
-      = min_channel.has_value()
-            ? Channel(min_channel->first, min_channel->second)
-            : options.min_channel;
+  odb::dbBlock* block = db_->getChip()->getBlock();
+  const odb::Rect floorplan_shape
+      = computeFloorplanShape(block, options.global_fence, logger_);
+  const HardMacroFactory factory(block,
+                                 logger_,
+                                 floorplan_shape,
+                                 options.min_channel,
+                                 options.pin_aware_channels);
+  const InstToHardMap hard_macros = factory.create();
+  FeasibilityChecker checker(
+      block, logger_, hard_macros, floorplan_shape, options.target_util);
 
-  odb::Rect floorplan_shape;
-  InstToHardMap hard_macros;
-  runFeasibilityChecks(block,
-                       logger_,
-                       options,
-                       resolved_min_channel,
-                       floorplan_shape,
-                       hard_macros);
-}
+  checker.run();
 
-odb::dbBlock* MacroPlacer::getDbBlock() const
-{
-  odb::dbChip* chip = db_ ? db_->getChip() : nullptr;
-  odb::dbBlock* block = chip ? chip->getBlock() : nullptr;
-  if (block == nullptr) {
-    logger_->error(MPL, 85, "No block found for Macro Placement.");
+  if (!checker.foundMacrosToPlace()) {
+    logger_->info(MPL, 89, "Could not find macros to place.");
   }
-  return block;
 }
 
 void MacroPlacer::placeMacro(odb::dbInst* inst,

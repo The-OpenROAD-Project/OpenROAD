@@ -87,71 +87,45 @@ proc rtl_macro_placer { args } {
   }
 
   if { [info exists keys(-fence)] } {
-    if { [llength $keys(-fence)] != 4 } {
-      utl::error MPL 92 "-fence must be a list of 4 values."
-    }
-
-    foreach value $keys(-fence) {
-      sta::check_positive_float "-fence" $value
-    }
-
-    # C++ reads the values as plain numbers, so remove any quotes or braces around them.
-    set keys(-fence) [join $keys(-fence)]
+    set keys(-fence) [mpl::parse_fence $keys(-fence)]
   }
 
   mpl::place_macros [array get keys] [array get flags]
 }
 
 sta::define_cmd_args "check_macro_placement" { -min_channel_size min_channel_size \
-                                               -fence_lx fence_lx \
-                                               -fence_ly fence_ly \
-                                               -fence_ux fence_ux \
-                                               -fence_uy fence_uy \
+                                               -fence fence \
                                                -target_util target_util \
                                                -pin_aware_channels \
                                              }
 proc check_macro_placement { args } {
   sta::parse_key_args "check_macro_placement" args \
-    keys {-min_channel_size \
-          -fence_lx -fence_ly -fence_ux -fence_uy \
-          -target_util} \
+    keys {-min_channel_size -fence -target_util} \
     flags {-pin_aware_channels}
 
   sta::check_argc_eq0 "check_macro_placement" $args
+
+  if { [ord::get_db_block] == "NULL" } {
+    utl::error MPL 87 "Could not check macro placement. No block found."
+  }
 
   if { [info exists keys(-target_util)] } {
     sta::check_positive_float "-target_util" $keys(-target_util)
   }
 
-  set has_min_channel 0
-  set min_channel_width 0.0
-  set min_channel_height 0.0
   if { [info exists keys(-min_channel_size)] } {
-    set has_min_channel 1
-    lassign [mpl::parse_min_channel_size $keys(-min_channel_size)] \
-      min_channel_width min_channel_height
+    set keys(-min_channel_size) [mpl::parse_min_channel_size $keys(-min_channel_size)]
   }
 
   mpl::check_pin_aware_channels \
     [info exists flags(-pin_aware_channels)] \
-    $has_min_channel
+    [info exists keys(-min_channel_size)]
 
-  set keys(-fence) {}
-
-  foreach key {-fence_lx -fence_ly -fence_ux -fence_uy} {
-    if { [info exists keys($key)] } {
-      lappend keys(-fence) $keys($key)
-    } else {
-      lappend keys(-fence) 0.0
-    }
+  if { [info exists keys(-fence)] } {
+    set keys(-fence) [mpl::parse_fence $keys(-fence)]
   }
 
-  mpl::check_macro_placement_cmd \
-    [array get keys] \
-    [array get flags] \
-    $has_min_channel \
-    $min_channel_width \
-    $min_channel_height
+  mpl::check_macro_placement [array get keys] [array get flags]
 }
 
 sta::define_cmd_args "place_macro" {-macro_name macro_name \
@@ -284,13 +258,27 @@ proc parse_min_channel_size { min_channel_size } {
     lassign $min_channel_size width height
   }
 
-  return [list $width $height]
+  # C++ reads the values as plain numbers, so return them without the braces a list could add.
+  return "$width $height"
 }
 
 proc check_pin_aware_channels { has_pin_aware has_min_channel } {
   if { $has_pin_aware && !$has_min_channel } {
     utl::error MPL 79 "-pin_aware_channels requires -min_channel_size to be set."
   }
+}
+
+proc parse_fence { fence } {
+  if { [llength $fence] != 4 } {
+    utl::error MPL 92 "-fence must be a list of 4 values."
+  }
+
+  foreach value $fence {
+    sta::check_positive_float "-fence" $value
+  }
+
+  # C++ reads the values as plain numbers, so remove any quotes or braces around them.
+  return [join $fence]
 }
 
 proc parse_macro_name { cmd macro_name } {

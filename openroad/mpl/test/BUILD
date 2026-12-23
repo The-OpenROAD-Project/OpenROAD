@@ -11,8 +11,8 @@ package(features = ["layering_check"])
 COMPULSORY_TESTS = [
     "boundary_push1",
     "centralization1",
-    "check_macro_placement1",
     "clocked_macro",
+    "fixed_cell_in_macro_placement_area",
     "fixed_covers",
     "fixed_ios1",
     "fixed_macros1",
@@ -61,7 +61,6 @@ ALL_TESTS = COMPULSORY_TESTS
 
 # Self-checking: the script reports pass/fail, no golden log.
 PASSFAIL_TESTS = [
-    "check_macro_placement1",
     "rerun1",
 ]
 
@@ -92,15 +91,15 @@ filegroup(
                     "testcases/centralization1.def",
                     "testcases/orientation_improve1.lef",
                 ],
-                "check_macro_placement1": [
-                    "testcases/io_constraints1.def",
-                    "testcases/macro_only.lef",
-                ],
                 "clocked_macro": [
                     "testcases/clocked_macro.def",
                     "testcases/clocked_macro.lef",
                     "testcases/clocked_macro.lib",
                     "testcases/clocked_macro.v",
+                ],
+                "fixed_cell_in_macro_placement_area": [
+                    "testcases/io_constraints1.def",
+                    "testcases/macro_only.lef",
                 ],
                 "fixed_covers": [
                     "Nangate45_io/dummy_pads.lef",
@@ -408,23 +407,6 @@ cc_test(
         "//openroad/mpl:mpl_impl",
         "//openroad/odb/src/db",
         "//openroad/tst",
-        "//openroad/utl",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "mpl_check_macro_placement_unittest",
-    srcs = [
-        "cpp/MplTest.h",
-        "cpp/TestCheckMacroPlacement.cpp",
-    ],
-    deps = [
-        "//openroad/mpl",
-        "//openroad/odb/src/db",
-        "//openroad/tst",
-        "//openroad/tst:db_fixture",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

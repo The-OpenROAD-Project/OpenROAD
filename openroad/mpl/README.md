@@ -157,10 +157,7 @@ Checks macro and floorplan feasibility without running clustering, placement, or
 ```tcl
 check_macro_placement
     [-min_channel_size {width [height]}]
-    [-fence_lx fence_lx]
-    [-fence_ly fence_ly]
-    [-fence_ux fence_ux]
-    [-fence_uy fence_uy]
+    [-fence {lx ly ux uy}]
     [-target_util target_util]
     [-pin_aware_channels]
 ```
@@ -170,7 +167,7 @@ check_macro_placement
 | Switch Name | Description |
 | ----- | ----- |
 | `-min_channel_size` | Minimum channel width and height between macros (microns), given as `{width}` or `{width height}`. If `height` is omitted, it defaults to `width`. The default value is `0.0` for both. |
-| `-fence_lx`, `-fence_ly`, `-fence_ux`, `-fence_uy` | Defines the global fence bounding box coordinates. The default values are the core area coordinates. |
+| `-fence` | The lower left corner and upper right corner `{lx ly ux uy}` of the global fence in microns. The default is the core area. |
 | `-target_util` | Specifies the target utilization. The allowed values are floats and the default value is `0.25`. |
 | `-pin_aware_channels` | Trim channels based on pin location of macros, instead of using full/uniform channels. Requires `-min_channel_size` to also be set. |
 

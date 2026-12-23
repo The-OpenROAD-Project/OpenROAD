@@ -2,9 +2,7 @@
 // Copyright (c) 2021-2025, The OpenROAD Authors
 
 %{
-#include <optional>
 #include <tuple>
-#include <utility>
 
 #include "ord/OpenRoad.hh"
 #include "mpl/rtl_mp.h"
@@ -134,28 +132,14 @@ void place_macros(const StringToStringMap& keys,
   macro_placer->run(threads, options);
 }
 
-void check_macro_placement_cmd(const std::map<std::string, std::string>& keys,
-                               const std::map<std::string, std::string>& flags,
-                               const bool has_min_channel,
-                               const float min_channel_width,
-                               const float min_channel_height)
+void check_macro_placement(const StringToStringMap& keys,
+                           const StringToStringMap& flags)
 {
-  auto* macro_placer = getMacroPlacer();
-  auto* db = ord::OpenRoad::openRoad()->getDb();
-  auto* chip = db ? db->getChip() : nullptr;
-  auto* block = chip ? chip->getBlock() : nullptr;
-  if (block == nullptr) {
-    macro_placer->checkMacroPlacement();
-    return;
-  }
-
+  odb::dbDatabase* db = ord::OpenRoad::openRoad()->getDb();
+  odb::dbBlock* block = db->getChip()->getBlock();
   const mpl::MacroPlacerOptions options = getOptions(block, keys, flags);
-  std::optional<std::pair<int, int>> min_channel;
-  if (has_min_channel) {
-    min_channel = std::make_pair(block->micronsToDbu(min_channel_width),
-                                 block->micronsToDbu(min_channel_height));
-  }
-  macro_placer->checkMacroPlacement(options, min_channel);
+
+  getMacroPlacer()->checkMacroPlacement(options);
 }
 
 void set_debug(const StringToStringMap& keys,
