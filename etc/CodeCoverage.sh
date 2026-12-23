@@ -16,7 +16,7 @@ usage: $0 dynamic [BAZEL_ARGS...]
                             are flags and targets for bazelisk coverage
                             (default: //openroad/...). When tests fail, the
                             report leaves out their data and the script exits
-                            with the exit code of Bazel. Needs lcov 2.1
+                            with the exit code of Bazel. Needs lcov 2.0
                             or later.
   static <TOKEN>            Capture a Coverity build of //:openroad with
                             Bazel and upload it. static-bazel is an alias.
@@ -31,14 +31,29 @@ EOF
     exit "${1:-1}"
 }
 
+# Probe the feature, because some lcov packages print a wrong version. genhtml
+# also fails on an empty trace, so look for the error text.
+_genhtml_knows_category() {
+    local dir output
+    dir=$(mktemp -d)
+    echo "TN:" >"${dir}/empty.info"
+    output=$(genhtml "${dir}/empty.info" --output-directory "${dir}" \
+        --ignore-errors category 2>&1) || true
+    rm -rf "${dir}"
+    [[ "${output}" != *"unknown argument"* ]]
+}
+
 _render_line_coverage() {
+    local combined=$1
     local info=coverage-output/main_coverage.info
-    local output_path
+    if [[ ! -f "${combined}" ]]; then
+        echo "Bazel wrote no combined coverage data." >&2
+        return 1
+    fi
     # Chain the steps, because the caller checks the exit code and that turns
     # off errexit in this function.
-    output_path=$(bazelisk info output_path) &&
-        mkdir -p coverage-output &&
-        cp "${output_path}/_coverage/_coverage_report.dat" "${info}" &&
+    mkdir -p coverage-output &&
+        cp "${combined}" "${info}" &&
         # Bazel outputs are read-only, and lcov rewrites the copy in place.
         chmod u+w "${info}" &&
         # The sources of external dependencies are not in the workspace. The
@@ -64,23 +79,31 @@ _line_coverage() {
             return 1
         fi
     done
+    if ! _genhtml_knows_category; then
+        echo "genhtml is too old. Install lcov 2.0 or later." >&2
+        return 1
+    fi
     if [[ $# -eq 0 ]]; then
         set -- //openroad/...
     fi
 
-    # Remove the previous report first, so that a failed run leaves none.
+    # Remove the previous report and the data of Bazel first, so that a run
+    # that makes no new data cannot leave or render an old report.
     rm -rf coverage-output
+    local output_path
+    output_path=$(bazelisk info output_path) || return
+    local combined="${output_path}/_coverage/_coverage_report.dat"
+    rm -f "${combined}"
 
     local bazel_status=0
     bazelisk coverage --config=coverage --test_output=errors "$@" || bazel_status=$?
-    # Bazel exits with 3 when the build passes and tests fail. After other
-    # errors, the combined report can be left over from an earlier run.
+    # Bazel exits with 3 when the build passes and tests fail.
     if [[ ${bazel_status} -ne 0 && ${bazel_status} -ne 3 ]]; then
         return "${bazel_status}"
     fi
 
     local render_status=0
-    _render_line_coverage || render_status=$?
+    _render_line_coverage "${combined}" || render_status=$?
     if [[ ${render_status} -ne 0 ]]; then
         echo "The coverage report failed." >&2
     else

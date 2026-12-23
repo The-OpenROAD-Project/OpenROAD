@@ -82,7 +82,7 @@ Keep the default for the local edit-rebuild loop.
 
 ### Coverage
 
-To make an HTML line coverage report, install the `lcov` package (version 2.1 or later) and run the script from the root of the checkout:
+To make an HTML line coverage report, install the `lcov` package (version 2.0 or later) and run the script from the root of the checkout:
 
 ```shell
 ./etc/CodeCoverage.sh dynamic //openroad/utl/...
