@@ -1586,13 +1586,29 @@ class FlexGridGraph
                  const frLayerDirMap& zMap,
                  const odb::Rect& bbox,
                  bool initDR);
-  // next is the node a step in dir reaches, and edgeLength the length of the
-  // step's last edge.
-  frCost getEstCost(const FlexMazeIdx& next,
-                    const FlexMazeIdx& dstMazeIdx1,
-                    const FlexMazeIdx& dstMazeIdx2,
-                    const frDirEnum& dir,
-                    frCoord edgeLength) const;
+  struct EstCostContext
+  {
+    frCoord dstX1 = 0;
+    frCoord dstY1 = 0;
+    frCoord dstX2 = 0;
+    frCoord dstY2 = 0;
+    frCoord dstZHeight1 = 0;
+    frCoord dstZHeight2 = 0;
+    frMIdx forbiddenZ = -1;
+    bool forbiddenIsH = false;
+    frCoord forbiddenDstCoord = 0;
+    bool checkLowerVia = false;
+    bool checkUpperVia = false;
+    frCost forbiddenMult = 0;
+  };
+  // (nextX, nextY, nextZ) is the node a step in dir reaches, and edgeLength the
+  // length of the step's last edge.
+  frCost getEstCost(frMIdx nextX,
+                    frMIdx nextY,
+                    frMIdx nextZ,
+                    frDirEnum dir,
+                    frCoord edgeLength,
+                    const EstCostContext& estCtx) const;
   frCost getNextPathCost(const FlexWavefrontGrid& currGrid,
                          const Node& currNode,
                          const Node& nextNode,
@@ -1631,43 +1647,35 @@ class FlexGridGraph
                          frLayer* layer,
                          bool considerNDR,
                          bool route_with_jumpers) const;
-  frDirEnum getLastDir(const std::bitset<WAVEFRONTBITSIZE>& buffer) const;
+  frDirEnum getLastDir(uint8_t buffer) const;
   void traceBackPath(const FlexWavefrontGrid& currGrid,
                      std::vector<FlexMazeIdx>& path,
                      std::vector<FlexMazeIdx>& root,
                      FlexMazeIdx& ccMazeIdx1,
                      FlexMazeIdx& ccMazeIdx2) const;
-  // Expands currGrid and queues its successors. Returns the best successor
-  // instead of queuing it when it would be the next one popped.
-  std::optional<FlexWavefrontGrid> expandWavefront(
-      FlexWavefrontGrid& currGrid,
-      frMIdx currNodeIdx,
-      const FlexMazeIdx& dstMazeIdx1,
-      const FlexMazeIdx& dstMazeIdx2,
-      const odb::Point& centerPt,
-      bool route_with_jumpers);
-  // Returns the node to process next and removes it from where it came:
-  // the bypassing successor if there is one, otherwise the queue top.
-  FlexWavefrontGrid takeNext(std::optional<FlexWavefrontGrid>& bypass);
-  FlexMazeIdx getTailIdx(const FlexMazeIdx& currIdx,
-                         const FlexWavefrontGrid& currGrid) const;
-  // Returns the successor of currGrid in direction dir, or nothing when the
-  // back-trace tail it would commit is already claimed by another path.
+  // Expands currGrid and queues its successors. Returns true and writes nextOut
+  // when the best successor bypasses the queue or replaces the queue top.
+  bool expandWavefront(const FlexWavefrontGrid& currGrid,
+                       frMIdx currNodeIdx,
+                       const EstCostContext& estCtx,
+                       const odb::Point& centerPt,
+                       bool route_with_jumpers,
+                       FlexWavefrontGrid& nextOut);
+  // Returns the successor of currGrid in direction dir.
   // nextNode is the node one edge away, (gridX, gridY, gridZ) the node the
   // step ends on, and edgeLength the length of the step's first edge.
-  std::optional<FlexWavefrontGrid> expand(FlexWavefrontGrid& currGrid,
-                                          const Node& currNode,
-                                          const Node& nextNode,
-                                          frMIdx gridX,
-                                          frMIdx gridY,
-                                          frMIdx gridZ,
-                                          frCoord edgeLength,
-                                          frLayer* layer,
-                                          const frDirEnum& dir,
-                                          const FlexMazeIdx& dstMazeIdx1,
-                                          const FlexMazeIdx& dstMazeIdx2,
-                                          const odb::Point& centerPt,
-                                          bool route_with_jumpers);
+  FlexWavefrontGrid expand(const FlexWavefrontGrid& currGrid,
+                           const Node& currNode,
+                           const Node& nextNode,
+                           frMIdx gridX,
+                           frMIdx gridY,
+                           frMIdx gridZ,
+                           frCoord edgeLength,
+                           frLayer* layer,
+                           const frDirEnum& dir,
+                           const EstCostContext& estCtx,
+                           const odb::Point& centerPt,
+                           bool route_with_jumpers);
   bool hasAlignedUpDefTrack(
       frLayerNum layerNum,
       const std::map<frLayerNum, frTrackPattern*>& xSubMap,
