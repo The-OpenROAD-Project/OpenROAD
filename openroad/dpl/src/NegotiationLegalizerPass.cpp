@@ -808,15 +808,6 @@ std::pair<int, int> NegotiationLegalizer::findBestLocation(
   SearchWindow curr_window;
   if (displaced) {
     curr_window = buildSearchWindow(cell, cell.x, cell.y);
-    if (!read_only) {
-      debugPrint(logger_,
-                 utl::DPL,
-                 "negotiation",
-                 2,
-                 "Searching at current position for {} (searching from inital "
-                 "position found no better solution).",
-                 cell.db_inst->getName());
-    }
     for (int row_pos = 0; std::cmp_less(row_pos, curr_window.rows.size());
          ++row_pos) {
       const int target_y = curr_window.rows[row_pos];
