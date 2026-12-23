@@ -38,6 +38,7 @@ to work with the app and its submodule repos in an efficient way.
 Before committing C++ changes, run `bazelisk run //:tidy_cc` from the repository root.
 This formats all eligible C and C++ files in the repository using the rules in `.clang-format`.
 The target and CI use the same `clang-format` version pinned in `bazel/requirements.in`.
+You do not need a system installation of `clang-format`.
 
 Check the formatter version from the repository root.
 

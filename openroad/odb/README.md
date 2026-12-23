@@ -9,6 +9,9 @@ The original OpenDB data model was based on version 5.6 of the LEF (library) and
 OpenDB also has a binary format that saves and loads designs much faster than LEF and DEF.
 
 The Si2 parser releases are listed in `src/lef/README.md` and `src/def/README.md`.
+OpenDB supports a subset of the syntax these parsers accept.
+For example, the DEF parser accepts `MASK` on routing blockages, but the OpenDB reader reports it as unsupported.
+
 The DEF writer defaults to version 5.8.
 The LEF writer uses version 5.8 for abstract LEF and the technology's LEF version for library LEF.
 
