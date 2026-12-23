@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {
     buildTreeIndex, computeEffectiveColors, fmtArea, fmtInt, isHidden,
     serializeColorMap,
-} from '../../src/color-tree.js';
+} from '../../out/color-tree.js';
 
 // A ── B ── C  plus a sibling D of B, which is the shape that distinguishes
 // "nearest collapsed ancestor" from "highest collapsed ancestor".

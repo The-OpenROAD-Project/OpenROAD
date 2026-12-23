@@ -479,9 +479,10 @@ void FlexPA::updateDirtyInsts()
     }
   }
   exception.rethrow();
+  odb::InstOutlines outlines;
   for (frInst* inst : pattern_insts) {
     if (odb::isPadOrMacro(inst->getDBInst()->getMaster())) {
-      setEdgePrefAccessPoints(inst);
+      setEdgePrefAccessPoints(inst, outlines);
     }
   }
   dirty_insts_.clear();
@@ -641,16 +642,17 @@ void FlexPA::prepPattern()
 void FlexPA::prepEdgePrefAccessPoints()
 {
   ProfileTask profile("PA:edge");
+  odb::InstOutlines outlines;
   for (const auto& unique_class : unique_insts_.getUniqueClasses()) {
     for (frInst* inst : unique_class->getInsts()) {
       if (odb::isPadOrMacro(inst->getDBInst()->getMaster())) {
-        setEdgePrefAccessPoints(inst);
+        setEdgePrefAccessPoints(inst, outlines);
       }
     }
   }
 }
 
-void FlexPA::setEdgePrefAccessPoints(frInst* inst)
+void FlexPA::setEdgePrefAccessPoints(frInst* inst, odb::InstOutlines& outlines)
 {
   const odb::dbTransform xform = inst->getNoRotationTransform();
   const int pin_access_idx = inst->getPinAccessIdx();
@@ -667,7 +669,7 @@ void FlexPA::setEdgePrefAccessPoints(frInst* inst)
     }
     odb::dbITerm* db_iterm
         = inst->getDBInst()->findITerm(inst_term->getTerm()->getName().c_str());
-    const odb::PinEdge edge = odb::findITermEdge(db_iterm);
+    const odb::PinEdge edge = odb::findITermEdge(db_iterm, outlines);
     // Detailed routing skips access points above the top routing layer.
     auto routable_aps = [&](const frMPin* pin) {
       std::vector<frAccessPoint*> aps;

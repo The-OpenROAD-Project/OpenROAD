@@ -71,6 +71,8 @@ PASSFAIL_TESTS = [
     "hier_dummy_load",
     "htree_stop_no_improvement",
     "max_wl_two_sinks",
+    "multi_scene_char",
+    "undriven_clock_root",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -237,6 +239,11 @@ filegroup(
                 "sky130hs/sky130hs_std_cell.lef",
                 "sky130hs/sky130hs_tt.lib",
             ],
+            "multi_scene_char": [
+                "16sinks.def",
+                "Nangate45/Nangate45_fast.lib",
+                "Nangate45/Nangate45_slow.lib",
+            ],
             "no_clocks": [
                 "no_clock.def",
             ],
@@ -261,6 +268,10 @@ filegroup(
             ],
             "twice": [
                 "16sinks.def",
+            ],
+            "undriven_clock_root": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
             ],
             "useful_skew": [
                 "array_tile_ins_delay.lef",

@@ -92,7 +92,6 @@
 #include <vector>
 
 #include "CoverMap.h"
-#include "Evaluator.h"
 #include "Model.h"
 #include "ModelBuilder.h"
 #include "ModelJson.h"
@@ -107,6 +106,7 @@
 #include "odb/dbTypes.h"
 #include "odb/defin.h"
 #include "odb/lefin.h"
+#include "openroad/pex/src/Evaluator.h"
 #include "pex/ExtractOptions.h"
 #include "utl/Logger.h"
 

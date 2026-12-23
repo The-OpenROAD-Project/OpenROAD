@@ -12,7 +12,7 @@ globalThis.window = dom.window;
 globalThis.Event = dom.window.Event;
 globalThis.L = undefined;  // Leaflet not needed for these tests
 
-const { createInspectorPanel } = await import('../../src/inspector.js');
+const { createInspectorPanel } = await import('../../out/inspector.js');
 
 // Helper to build a minimal app object with mocked websocket.
 function makeApp() {
@@ -459,7 +459,7 @@ describe('Inspector focus nets', () => {
             assert.equal(valEl.textContent, 'buf1', 'old value restored');
 
             // Reset the 4s auto-hide timer so the test runner exits promptly.
-            const { showToast } = await import('../../src/ui-utils.js');
+            const { showToast } = await import('../../out/ui-utils.js');
             showToast('', 1);
         });
 

@@ -1,0 +1,193 @@
+name: Update Bazel Python requirements
+on:
+  workflow_dispatch:
+    inputs:
+      allow_major:
+        description: Allow major version updates past the 7-day cooldown
+        type: boolean
+        default: false
+  schedule:
+    # Wednesdays 06:00 UTC, offset from Dependabot batches.
+    - cron: 0 6 * * 3
+concurrency:
+  group: bazel-python-deps-bump-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  bump:
+    name: Resolve and verify Bazel Python lockfiles
+    if: github.event_name != 'schedule' || github.repository == 'The-OpenROAD-Project/OpenROAD'
+    runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && 'self-hosted-ubuntu-26.04' || 'ubuntu-26.04' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      incomplete: ${{ steps.bump.outputs.incomplete }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab  # 0.19.2
+        with:
+          bazelisk-version: 1.x
+          bazelisk-cache: true
+      - name: Update Bazel Python requirements and lockfiles
+        id: bump
+        env:
+          ALLOW_MAJOR: ${{ inputs.allow_major == true && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/deps-bump"
+          args=(--bazel=bazel --cooldown-days=7 --body-out="$RUNNER_TEMP/deps-bump/pr-body.md")
+          if [[ "$ALLOW_MAJOR" == "true" ]]; then
+            args+=(--allow-major)
+          fi
+          python3 bazel/bump_python_requirements.py "${args[@]}"
+          if grep -qx '### Skipped requirement files' "$RUNNER_TEMP/deps-bump/pr-body.md"; then
+            echo 'incomplete=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'incomplete=false' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Verify lockfiles and Python tool tests
+        run: |
+          bazel test \
+            //bazel:requirements.test \
+            //bazel:requirements_black.test \
+            //bazel:bump_python_requirements_test \
+            //:lint_test \
+            //docs:sphinx_build_test \
+            //docs:man_pages_build_test
+      - name: Export lockfile patch
+        run: |
+          set -euo pipefail
+          git --literal-pathspecs diff --binary --no-color --no-ext-diff --no-textconv HEAD -- \
+            bazel/requirements.in \
+            bazel/requirements_lock_3_13.txt \
+            bazel/requirements_black.in \
+            bazel/requirements_black_lock_3_13.txt \
+            MODULE.bazel.lock > "$RUNNER_TEMP/deps-bump/deps-bump.patch"
+      - name: Upload patch and PR body
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: bazel-python-deps-bump
+          path: ${{ runner.temp }}/deps-bump
+          retention-days: 1
+  open-pr:
+    name: Open Bazel Python lockfiles PR
+    needs: bump
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # A PR opened with github.token does not trigger pull_request workflows,
+      # which include required OpenROAD checks. Require the org deps-bump App
+      # credentials so every bot PR runs full CI, and skip cleanly if unset.
+      - name: Check app credentials
+        id: creds
+        env:
+          CLIENT_ID: ${{ vars.DEPS_BUMP_APP_CLIENT_ID }}
+          PRIVATE_KEY: ${{ secrets.DEPS_BUMP_APP_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$CLIENT_ID" || -z "$PRIVATE_KEY" ]]; then
+            echo '::warning::DEPS_BUMP_APP_CLIENT_ID or DEPS_BUMP_APP_PRIVATE_KEY is unset, so no pull request can be opened with checks; skipping.'
+            echo 'present=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'present=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check out repository
+        if: steps.creds.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download patch and PR body
+        if: steps.creds.outputs.present == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: bazel-python-deps-bump
+          path: ${{ runner.temp }}/deps-bump
+      - name: Validate and apply patch
+        id: apply
+        if: steps.creds.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          patch="$RUNNER_TEMP/deps-bump/deps-bump.patch"
+          body="$RUNNER_TEMP/deps-bump/pr-body.md"
+          if [[ ! -f "$patch" || -L "$patch" ]]; then
+            echo '::error::The artifact must contain a regular deps-bump.patch file.'
+            exit 1
+          fi
+          if [[ ! -f "$body" || -L "$body" ]]; then
+            echo '::error::The artifact must contain a regular pr-body.md file.'
+            exit 1
+          fi
+          if [[ ! -s "$patch" ]]; then
+            echo 'has_changes=false' >> "$GITHUB_OUTPUT"
+            echo 'No lockfile changes to apply.'
+            exit 0
+          fi
+          git apply --index "$patch"
+          staged="$RUNNER_TEMP/deps-bump-staged"
+          git diff --cached --raw --no-color --no-renames -z > "$staged"
+          while IFS= read -r -d '' metadata && IFS= read -r -d '' path; do
+            read -r old_mode new_mode _ _ status <<< "$metadata"
+            if [[ "$status" != M || "$old_mode" != ':100644' || "$new_mode" != 100644 ]]; then
+              echo "::error::Refusing a patch that changes file type, mode, or status on '$path'."
+              exit 1
+            fi
+            case "$path" in
+              bazel/requirements.in|bazel/requirements_lock_3_13.txt|bazel/requirements_black.in|bazel/requirements_black_lock_3_13.txt|MODULE.bazel.lock) ;;
+              *)
+                echo "::error::Refusing patch outside allowed lockfile paths: $path"
+                exit 1
+                ;;
+            esac
+          done < "$staged"
+          git reset --quiet HEAD
+          echo 'has_changes=true' >> "$GITHUB_OUTPUT"
+
+      # Mint the short-lived App token only after patch validation succeeds.
+      - name: Mint an installation token
+        id: token
+        if: steps.creds.outputs.present == 'true' && (steps.apply.outputs.has_changes
+          == 'true' || needs.bump.outputs.incomplete != 'true')
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.DEPS_BUMP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPS_BUMP_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # Runs with or without changes on master when resolution was complete so a
+      # stale bot PR closes once master catches up, while an incomplete run
+      # (skipped due to a recent pin) preserves any open bot PR.
+      - name: Open or update pull request
+        if: steps.creds.outputs.present == 'true' && (steps.apply.outputs.has_changes
+          == 'true' || needs.bump.outputs.incomplete != 'true')
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03  # v8.1.4
+        with:
+          token: ${{ steps.token.outputs.token }}
+          branch: chore/bazel-python-deps-bump
+          base: master
+          title: >-
+            build(deps): update Bazel Python requirements lockfiles
+          body-path: ${{ runner.temp }}/deps-bump/pr-body.md
+          commit-message: >-
+            build(deps): update Bazel Python requirements lockfiles
+          author: >-
+            github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          committer: >-
+            github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          signoff: true
+          delete-branch: true
+          labels: automated
+          add-paths: |-
+            bazel/requirements.in
+            bazel/requirements_lock_3_13.txt
+            bazel/requirements_black.in
+            bazel/requirements_black_lock_3_13.txt
+            MODULE.bazel.lock

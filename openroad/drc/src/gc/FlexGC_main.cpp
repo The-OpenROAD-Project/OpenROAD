@@ -1855,19 +1855,36 @@ void FlexGCWorker::Impl::checkMetalShape_lef58MinStep_minAdjLength(
     bool violating = false;
     auto nextEdge = startEdge->getNextEdge();
     auto prevEdge = startEdge->getPrevEdge();
-    if (gtl::length(*(nextEdge)) < con->getMinAdjacentLength()
-        || gtl::length(*(prevEdge)) < con->getMinAdjacentLength()) {
-      violating = true;
-    }
+    const frCoord nextLen = gtl::length(*nextEdge);
+    const frCoord prevLen = gtl::length(*prevEdge);
     if (con->getNoAdjEol() > -1) {
-      if (nextEdge->getLowCorner()->getType() == frCornerTypeEnum::CONVEX
-          && nextEdge->getHighCorner()->getType() == frCornerTypeEnum::CONVEX
-          && gtl::length(*(nextEdge)) < con->getNoAdjEol()) {
+      auto isEolEdge = [&](gcSegment* edge) {
+        return edge->getLowCorner()->getType() == frCornerTypeEnum::CONVEX
+               && edge->getHighCorner()->getType() == frCornerTypeEnum::CONVEX
+               && gtl::length(*edge) < con->getNoAdjEol();
+      };
+      if (isEolEdge(nextEdge)
+          && startEdge->getLowCorner()->getType() == frCornerTypeEnum::CONCAVE
+          && prevLen > con->getMinAdjacentLength()) {
         violating = true;
       }
-      if (prevEdge->getLowCorner()->getType() == frCornerTypeEnum::CONVEX
-          && prevEdge->getHighCorner()->getType() == frCornerTypeEnum::CONVEX
-          && gtl::length(*(prevEdge)) < con->getNoAdjEol()) {
+      if (isEolEdge(prevEdge)
+          && startEdge->getHighCorner()->getType() == frCornerTypeEnum::CONCAVE
+          && nextLen > con->getMinAdjacentLength()) {
+        violating = true;
+      }
+    } else if (con->hasMinAdjacentLength2()) {
+      const frCoord reqMax
+          = std::max(con->getMinAdjacentLength(), con->getMinAdjacentLength2());
+      const frCoord reqMin
+          = std::min(con->getMinAdjacentLength(), con->getMinAdjacentLength2());
+      if (std::max(prevLen, nextLen) < reqMax
+          || std::min(prevLen, nextLen) < reqMin) {
+        violating = true;
+      }
+    } else {
+      if (nextLen < con->getMinAdjacentLength()
+          || prevLen < con->getMinAdjacentLength()) {
         violating = true;
       }
     }
