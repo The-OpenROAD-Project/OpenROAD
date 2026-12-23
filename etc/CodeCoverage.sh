@@ -16,7 +16,8 @@ usage: $0 dynamic [BAZEL_ARGS...]
                             are flags and targets for bazelisk coverage
                             (default: //openroad/...). When tests fail, the
                             report leaves out their data and the script exits
-                            with the exit code of Bazel. Needs lcov.
+                            with the exit code of Bazel. Needs lcov 2.1
+                            or later.
   static <TOKEN>            Capture a Coverity build of //:openroad with
                             Bazel and upload it. static-bazel is an alias.
                             COVERITY_CC selects the host clang that records
@@ -46,9 +47,12 @@ _render_line_coverage() {
         lcov --remove "${info}" 'external/*' '*/external/*' \
             --output-file "${info}" \
             --rc derive_function_end_line=0 --ignore-errors unused &&
+        # The Q_OBJECT macro of Qt adds a tr() function whose start line can have
+        # no line record. genhtml 2.4 stops with a "category" error on such a
+        # line.
         genhtml "${info}" \
             --output-directory coverage-output \
-            --rc derive_function_end_line=0 --ignore-errors source
+            --rc derive_function_end_line=0 --ignore-errors source,category
 }
 
 # Do not print the arguments: a caller can pass a credential in a Bazel flag.

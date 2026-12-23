@@ -381,7 +381,7 @@ esac
                 f" [--output-file] [{info}]"
                 " [--rc] [derive_function_end_line=0] [--ignore-errors] [unused]",
                 f"genhtml [{info}] [--output-directory] [coverage-output]"
-                " [--rc] [derive_function_end_line=0] [--ignore-errors] [source]",
+                " [--rc] [derive_function_end_line=0] [--ignore-errors] [source,category]",
             ],
         )
 
