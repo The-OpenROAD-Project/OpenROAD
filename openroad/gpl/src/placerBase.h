@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "boost/unordered/unordered_flat_map.hpp"
+#include "odb/PtrSetMap.h"
 #include "odb/geom.h"
 
 namespace odb {
@@ -26,6 +27,7 @@ class dbObject;
 
 class dbPlacementStatus;
 class dbSigType;
+class dbSite;
 
 class dbBox;
 
@@ -325,6 +327,7 @@ class PlacerBaseCommon
 
   int siteSizeX() const { return siteSizeX_; }
   int siteSizeY() const { return siteSizeY_; }
+  bool hasCoreRowSite(odb::dbSite* site) const;
 
   int getPadLeft() const { return pbVars_.padLeft; }
   int getPadRight() const { return pbVars_.padRight; }
@@ -364,6 +367,7 @@ class PlacerBaseCommon
 
   int siteSizeX_ = 0;
   int siteSizeY_ = 0;
+  odb::PtrSet<odb::dbSite> core_row_sites_;
 
   void init();
   void reset();

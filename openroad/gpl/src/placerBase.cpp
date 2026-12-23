@@ -64,20 +64,29 @@ Instance::Instance(odb::dbInst* db_inst,
   inst_ = db_inst;
   copyDbLocation(pbc);
 
-  // Masters more than row_limit rows tall are treated as macros
-  constexpr int row_limit = 6;
+  // Masters more than kMacroRowLimit rows tall are treated as macros.
+  // Measure in the master's own CORE site when it has placement rows
+  // (including hybrid ROWPATTERN sites) and is taller than siteSizeY_, so
+  // multi-row standard cells stay standard cells.
+  constexpr int kMacroRowLimit = 6;
+  odb::dbMaster* master = db_inst->getMaster();
   dbBox* bbox = db_inst->getBBox();
+  odb::dbSite* site = master->getSite();
+  const int row_height = (site != nullptr && pbc->hasCoreRowSite(site))
+                             ? std::max(pbc->siteSizeY(), site->getHeight())
+                             : pbc->siteSizeY();
 
-  if (db_inst->getMaster()->getType().isBlock()) {
+  if (master->getType().isBlock()) {
     is_macro_ = true;
-  } else if (bbox->getDY() > row_limit * pbc->siteSizeY()) {
+  } else if (bbox->getDY()
+             > static_cast<int64_t>(kMacroRowLimit) * row_height) {
     is_macro_ = true;
     logger->warn(GPL,
                  134,
                  "Master {} is not marked as a BLOCK in LEF but is more "
                  "than {} rows tall.  It will be treated as a macro.",
-                 db_inst->getMaster()->getName(),
-                 row_limit);
+                 master->getName(),
+                 kMacroRowLimit);
   }
 }
 
@@ -831,6 +840,13 @@ void PlacerBaseCommon::init()
              "Core area:                  {:10.3f} um^2",
              block->dbuAreaToMicrons(die_.coreArea()));
 
+  for (dbRow* row : block->getRows()) {
+    odb::dbSite* site = row->getSite();
+    if (site->getClass() == odb::dbSiteClass::CORE) {
+      core_row_sites_.insert(site);
+    }
+  }
+
   // insts fill with real instances
   dbSet<dbInst> db_insts = block->getInsts();
   instStor_.reserve(db_insts.size());
@@ -1062,6 +1078,7 @@ void PlacerBaseCommon::reset()
   instMap_.clear();
   pinMap_.clear();
   netMap_.clear();
+  core_row_sites_.clear();
 }
 
 int64_t PlacerBaseCommon::getHpwl() const
@@ -1096,6 +1113,11 @@ Net* PlacerBaseCommon::dbToPb(odb::dbNet* net) const
 {
   auto netPtr = netMap_.find(net);
   return (netPtr == netMap_.end()) ? nullptr : netPtr->second;
+}
+
+bool PlacerBaseCommon::hasCoreRowSite(odb::dbSite* site) const
+{
+  return core_row_sites_.contains(site);
 }
 
 void PlacerBaseCommon::printInfo() const
@@ -1219,8 +1241,7 @@ void PlacerBase::init(bool check_density)
       placeInsts_.push_back(inst);
       int64_t instArea = inst->getArea();
       placeInstsArea_ += instArea;
-      // ePlace macros are defined as taller than 6 rows
-      if (inst->dy() > siteSizeY_ * 6) {
+      if (inst->isMacro()) {
         large_insts_area_ += instArea;
       } else {
         // smaller or equal height cells go into std_insts_area_
