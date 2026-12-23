@@ -99,7 +99,7 @@ proc rtl_macro_placer { args } {
     }
 
     # C++ reads the values as plain numbers, so remove any quotes or braces around them.
-    set keys(-fence) [list {*}$keys(-fence)]
+    set keys(-fence) [join $keys(-fence)]
   }
 
   mpl::place_macros [array get keys] [array get flags]
