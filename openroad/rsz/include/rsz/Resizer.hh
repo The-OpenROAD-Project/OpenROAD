@@ -1039,7 +1039,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   void deleteTieCellAndNet(const sta::Instance* tie_inst,
                            sta::LibertyPort* tie_port);
   const sta::Pin* findArithBoundaryPin(const sta::Pin* load_pin);
+  // loc_pin is the leaf pin that the new tie cell is placed next to.  It is
+  // load_pin unless load_pin is a hierarchical pin.
   sta::Instance* createNewTieCellForLoadPin(const sta::Pin* load_pin,
+                                            const sta::Pin* loc_pin,
                                             const char* new_inst_name,
                                             sta::Instance* parent,
                                             sta::LibertyPort* tie_port,
