@@ -159,6 +159,11 @@ public API.
 
 ### Minimal MODULE.bazel for a downstream project
 
+Replace `<commit-hash>` with the OpenROAD commit you want to use.
+Open [`test/downstream/MODULE.bazel`](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/test/downstream/MODULE.bazel) at that commit and copy the `qt-bazel` commit into `<qt-bazel-commit>`.
+The Bazel Central Registry (BCR) does not include `qt-bazel`.
+Your project must repeat its `git_override` because Bazel applies overrides only in the root module.
+
 ```starlark
 module(name = "my-project")
 
@@ -170,12 +175,10 @@ git_override(
     remote = "https://github.com/The-OpenROAD-Project/OpenROAD.git",
 )
 
-# qt-bazel is not in BCR; git_override is root-module-only,
-# so downstream consumers must repeat it.
 bazel_dep(name = "qt-bazel")
 git_override(
     module_name = "qt-bazel",
-    commit = "df022f4ebaa4130713692fffd2f519d49e9d0b97",
+    commit = "<qt-bazel-commit>",
     remote = "https://github.com/The-OpenROAD-Project/qt_bazel_prebuilts",
 )
 ```
@@ -186,15 +189,17 @@ OpenROAD uses [hermetic-llvm](https://github.com/hermeticbuild/hermetic-llvm)
 (BCR module `llvm`) internally to lock the compiler version and ensure
 reproducible builds across developers and CI: statically linked LLVM
 binaries and a zero-sysroot cc_toolchain, so no host compiler, headers
-or libraries are involved. Downstream consumers can use any
-C++20-capable compiler, but pinning the same toolchain is recommended
-to avoid compiler-specific issues:
+or libraries are involved.
+You can use any C++20 compiler.
+To use the same toolchain as OpenROAD, replace `<llvm-version>` with the `llvm` version from the same downstream module.
 
 ```starlark
-bazel_dep(name = "llvm", version = "0.8.14")
+bazel_dep(name = "llvm", version = "<llvm-version>")
 
 register_toolchains("@llvm//toolchain:all")
 ```
+
+If you build the Qt GUI on macOS with this toolchain, also copy the `osx` extension and its `osx.frameworks` list from the downstream module.
 
 ### Dev dependencies not leaked to consumers
 
