@@ -11,6 +11,7 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "shapes.h"
 
 namespace mpl {
 namespace {
@@ -83,9 +84,8 @@ TEST_F(TestBlockMacroChannels, MinChannelFloorsDefHalo)
 {
   odb::dbInst* instance = createFixedMacro("macro", macro_x_, macro_y_);
   instance->setHalo(5000, 5000, 5000, 5000, /*is_soft=*/false);
-  macro_placer_->setMinChannelSize(20000, 2000);
 
-  macro_placer_->blockMacroChannels();
+  macro_placer_->blockMacroChannels(Channel(20000, 2000));
 
   const std::vector<odb::Rect> blockages = getBlockages();
   ASSERT_EQ(blockages.size(), 1);
@@ -98,9 +98,8 @@ TEST_F(TestBlockMacroChannels, SoftDefHaloSkipped)
 {
   odb::dbInst* instance = createFixedMacro("macro", macro_x_, macro_y_);
   instance->setHalo(5000, 5000, 5000, 5000, /*is_soft=*/true);
-  macro_placer_->setMinChannelSize(20000, 20000);
 
-  macro_placer_->blockMacroChannels();
+  macro_placer_->blockMacroChannels(Channel(20000, 20000));
 
   EXPECT_TRUE(getBlockages().empty());
 }
@@ -109,9 +108,8 @@ TEST_F(TestBlockMacroChannels, SoftDefHaloSkipped)
 TEST_F(TestBlockMacroChannels, MinChannelOnly)
 {
   createFixedMacro("macro", macro_x_, macro_y_);
-  macro_placer_->setMinChannelSize(16000, 8000);
 
-  macro_placer_->blockMacroChannels();
+  macro_placer_->blockMacroChannels(Channel(16000, 8000));
 
   const std::vector<odb::Rect> blockages = getBlockages();
   ASSERT_EQ(blockages.size(), 1);

@@ -331,6 +331,7 @@ cc_test(
     ],
     deps = [
         "//openroad/mpl",
+        "//openroad/mpl:model",
         "//openroad/odb/src/db",
         "//openroad/tst",
         "//openroad/utl",
