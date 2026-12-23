@@ -281,7 +281,7 @@ Bazel is the supported build system.
 Install the dependencies, then build and install OpenROAD:
 
 ``` shell
-sudo ./etc/DependencyInstaller.sh -bazel
+sudo ./etc/DependencyInstaller.sh
 bazelisk run --//:platform=gui //:install
 ```
 

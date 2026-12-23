@@ -27,7 +27,7 @@ OpenROAD git submodules (cloned by the `--recursive` flag) are located in `openr
 
 ```{note}
 There are several methods for obtaining OpenROAD (in order of recommendation):
-prebuilt binaries, docker images, and building from source with Bazel.
+prebuilt binaries, Docker, and building from source with Bazel.
 ```
 
 ## Build and install with Bazel
@@ -82,7 +82,7 @@ It also installs the man pages into `share/openroad/man`.
 ### Build the CLI-only binary
 
 The default platform is `cli`, which does not build the GUI.
-Install the prerequisites with `-bazel -no-gui`, then run:
+Install the prerequisites with `-no-gui`, then run:
 
     bazelisk run --//:platform=cli //:install
 
@@ -188,31 +188,62 @@ The `DESTDIR` variable has no Bazel equivalent.
 
 Prebuilt Linux x86_64 binaries of OpenROAD are published on [GitHub Releases](https://github.com/The-OpenROAD-Project/OpenROAD/releases) as quarterly releases and daily pre-releases.
 Each release includes a `.deb` package, an `.rpm` package, a `.tar.gz` archive, and a `SHA256SUMS` file.
+For daily pre-releases, the `.deb` and `.tar.gz` filenames keep hyphens in the version (for example, `openroad_26Q4-4713-gc17e13f496_amd64.deb`), while the `.rpm` filename uses a dot between the commit count and `g<sha>` (for example, `openroad-26Q4-4713.gc17e13f496.x86_64.rpm`).
+Quarterly `.rpm` packages append `-1` as the release number (for example, `openroad-26Q4-1.x86_64.rpm`).
+
+Verify the download checksum with `SHA256SUMS` before installing (`--ignore-missing` lets you verify a single downloaded package):
+
+```shell
+sha256sum -c --ignore-missing SHA256SUMS
+```
 
 On Debian 12 and 13, and Ubuntu 22.04, 24.04, and 26.04, install the `.deb` package:
 
 ```shell
-sudo apt install ./openroad_<version>_amd64.deb
+sudo apt-get update
+sudo apt-get install ./openroad_<version>_amd64.deb
 ```
 
-On RHEL and Rocky Linux 8 and 9, install the `.rpm` package.
-On RHEL or Rocky Linux 8, enable EPEL first with `sudo dnf install -y epel-release`:
+On RHEL and Rocky Linux 8, 9, and 10, install the `.rpm` package.
+On RHEL or Rocky Linux 8, enable EPEL first so `xcb-util-cursor` is available (on Rocky Linux 8: `sudo dnf install -y epel-release`):
 
 ```shell
 sudo dnf install ./openroad-<rpm-version>.x86_64.rpm
 ```
 
-On other Linux x86_64 systems, extract the `.tar.gz` archive into `/`.
-This archive requires runtime X11/XCB, D-Bus, Fontconfig, and xkbcommon libraries on the host:
+On other Linux x86_64 systems, extract the `.tar.gz` archive into `~/.local` without `sudo` and add `$HOME/.local/bin` to `PATH`:
 
 ```shell
-sudo tar --no-overwrite-dir -xzf openroad-<version>-linux-x86_64.tar.gz -C /
+mkdir -p ~/.local
+tar --no-overwrite-dir --strip-components=1 -xzf openroad-<version>-linux-x86_64.tar.gz -C ~/.local
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Verify the download checksums with `SHA256SUMS` (pass `--ignore-missing` when downloading one package):
+Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.bashrc` or `~/.profile` to make `openroad` available in new shells without `sudo`.
+Even CLI commands such as `openroad -version` still require the 22 runtime X11/XCB, D-Bus, Fontconfig, and xkbcommon shared libraries on the host.
+If you use the `.tar.gz` archive instead of `.deb` or `.rpm`, install the minimal runtime packages for your distribution first.
+
+On Debian and Ubuntu:
 
 ```shell
-sha256sum -c SHA256SUMS
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends \
+  libx11-xcb1 libx11-6 libsm6 libice6 \
+  libxcb-cursor0 libxcb-icccm4 libxcb1 libxcb-image0 \
+  libxcb-keysyms1 libxcb-randr0 libxcb-render0 libxcb-render-util0 \
+  libxcb-shape0 libxcb-shm0 libxcb-sync1 libxcb-util1 \
+  libxcb-xfixes0 libxcb-xkb1 libdbus-1-3 libfontconfig1 \
+  libxkbcommon0 libxkbcommon-x11-0
+```
+
+On RHEL and Rocky Linux 8, 9, and 10 (enable EPEL first on RHEL or Rocky Linux 8, for example `sudo dnf install -y epel-release` on Rocky Linux 8):
+
+```shell
+sudo dnf install -y \
+  libX11-xcb libX11 libSM libICE \
+  xcb-util-cursor xcb-util-wm libxcb xcb-util-image \
+  xcb-util-keysyms xcb-util-renderutil xcb-util \
+  dbus-libs fontconfig libxkbcommon libxkbcommon-x11
 ```
 
 Check the installation:
@@ -220,6 +251,19 @@ Check the installation:
 ```shell
 openroad -version
 ```
+
+To run the GUI without a display (for example in a container or over SSH), use Qt's offscreen platform plugin with no extra packages.
+Pass a script file (or `/dev/null` for a quick check) because `-exit` only exits after sourcing a script:
+
+```shell
+QT_QPA_PLATFORM=offscreen openroad -gui -no_init -exit /dev/null
+```
+
+If you need a virtual X display instead, install the display wrapper for your OS (replace `/dev/null` with your `script.tcl`):
+
+- On Debian and Ubuntu, install `xvfb` and `xauth`, then run `xvfb-run -a openroad -gui -no_init -exit /dev/null`.
+- On RHEL and Rocky Linux 8 and 9, install `xorg-x11-server-Xvfb` and `xorg-x11-xauth`, then run `xvfb-run -a openroad -gui -no_init -exit /dev/null`.
+- On RHEL and Rocky Linux 10, install `xwayland-run` and `xorg-x11-server-Xwayland`, then run `xwfb-run -- openroad -gui -no_init -exit /dev/null`.
 
 ```{note}
 Older releases are on the
@@ -230,21 +274,30 @@ Older releases are on the
 
 ### Prerequisites
 
-- For this method you only need to install
-[Docker](https://docs.docker.com/engine/install) on your machine.
-- Ensure that you have sufficient memory allocated to the Virtual Machine (VM)
-as per our system [requirements](../index.md#system-requirements). Refer to
-this [Docker guide](https://docs.docker.com/config/containers/resource_constraints/) for setting CPU cores and memory limits.
+- Install [Docker](https://docs.docker.com/engine/install) on your machine.
+- Allocate enough CPU cores and memory to the Docker Virtual Machine (VM) for your design size.
+  See the [Docker resource constraints guide](https://docs.docker.com/engine/containers/resource_constraints/) for setting CPU cores and memory limits.
 
 ### Installation
 
-Use a Docker image of a supported OS and install OpenROAD in it
-with the prebuilt binaries.
-Start a container in interactive mode:
+Use a Docker image of a [supported OS](../index.md#supported-operating-systems) and install OpenROAD in it with the prebuilt binaries.
+Start a clean `ubuntu:26.04` container in interactive mode:
 
 ```shell
 docker run -it ubuntu:26.04
 ```
 
-Inside the container, download the `.deb`, `.rpm`, or `.tar.gz` package from [GitHub Releases](https://github.com/The-OpenROAD-Project/OpenROAD/releases).
-Then install it as described in [Build with Prebuilt Binaries](#build-with-prebuilt-binaries).
+Inside the container (running as `root`, so `sudo` is not needed), fetch the latest release tag from [GitHub Releases](https://github.com/The-OpenROAD-Project/OpenROAD/releases), download and verify the `.deb` package, and install it:
+
+```shell
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates
+VERSION=$(curl -fsSL "https://api.github.com/repos/The-OpenROAD-Project/OpenROAD/releases?per_page=1" | grep -oE '"tag_name": *"[^"]+"' | cut -d'"' -f4 | sed -n '1p')
+curl -fsSLO "https://github.com/The-OpenROAD-Project/OpenROAD/releases/download/${VERSION}/openroad_${VERSION}_amd64.deb"
+curl -fsSLO "https://github.com/The-OpenROAD-Project/OpenROAD/releases/download/${VERSION}/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS
+DEBIAN_FRONTEND=noninteractive apt-get install -y "./openroad_${VERSION}_amd64.deb"
+openroad -version
+```
+
+Set `VERSION=<tag>` instead to pin a specific release.
