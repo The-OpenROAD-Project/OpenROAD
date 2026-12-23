@@ -63,6 +63,21 @@ cc_library(
     ],
 )
 
+cc_library(
+    name = "min_cut_rule_test_headers",
+    testonly = True,
+    hdrs = [
+        "dbAttrTable.h",
+        "dbCore.h",
+        "dbTechLayerMinCutRule.h",
+    ],
+    visibility = ["//openroad/odb/test/cpp:__pkg__"],
+    deps = [
+        ":db",
+        "@boost.container",
+    ],
+)
+
 filegroup(
     name = "db_srcs",
     srcs = glob([

@@ -21,6 +21,7 @@
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
 #include "io/io.h"
+#include "odb/db.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "utl/Logger.h"
@@ -666,6 +667,61 @@ void io::Parser::initDefaultVias_GF14(const std::string& node)
   }
 }
 
+namespace {
+
+frMinimumcutConnectionEnum getMinimumcutConnection(
+    const odb::dbTechLayerMinCutRule* dbRule)
+{
+  if (dbRule->isFromAbove()) {
+    return frMinimumcutConnectionEnum::FROMABOVE;
+  }
+  if (dbRule->isFromBelow()) {
+    return frMinimumcutConnectionEnum::FROMBELOW;
+  }
+  return frMinimumcutConnectionEnum::UNKNOWN;
+}
+
+std::unique_ptr<frMinimumcutConstraint> makeMinimumcutConstraint(
+    const odb::dbTechLayerMinCutRule* dbRule,
+    int numCuts,
+    frMinimumcutConnectionEnum connection)
+{
+  auto con = std::make_unique<frMinimumcutConstraint>();
+  con->setNumCuts(numCuts);
+  con->setWidth(dbRule->getWidth());
+  con->setConnection(connection);
+  if (dbRule->isLengthValid()) {
+    con->setLength(dbRule->getLength(), dbRule->getLengthWithinDist());
+  }
+  if (dbRule->isWithinCutDistValid()) {
+    con->setWithin(dbRule->getWithinCutDist());
+  }
+  return con;
+}
+
+}  // namespace
+
+void io::Parser::addCutClassMinimumcutConstraints(
+    frLayer* layer,
+    const odb::dbTechLayerMinCutRule* dbRule,
+    frLayer* cutLayer,
+    frMinimumcutConnectionEnum connection)
+{
+  for (const auto& [name, numCuts] : dbRule->getCutClassCutsMap()) {
+    if (numCuts <= 1) {
+      continue;
+    }
+    const int index = cutLayer->getCutClassIdx(name);
+    if (index == -1) {
+      continue;
+    }
+    auto con = makeMinimumcutConstraint(dbRule, numCuts, connection);
+    con->setCutClass(cutLayer, index, getTech()->getVias());
+    layer->addMinimumcutConstraint(con.get());
+    getTech()->addUConstraint(std::move(con));
+  }
+}
+
 void io::Parser::convertLef58MinCutConstraints()
 {
   auto bottomLayerNum = getTech()->getBottomLayerNum();
@@ -680,59 +736,32 @@ void io::Parser::convertLef58MinCutConstraints()
     }
     for (auto con : layer->getLef58MinimumcutConstraints()) {
       auto dbRule = con->getODBRule();
-      int num_cuts = dbRule->getNumCuts();
-      if (dbRule->isPerCutClass()) {
-        const frViaDef* viaDefBelow = nullptr;
-        if (lNum > bottomLayerNum) {
-          viaDefBelow = getTech()->getLayer(lNum - 1)->getDefaultViaDef();
-        }
-        const frViaDef* viaDefAbove = nullptr;
-        if (lNum < topLayerNum) {
-          viaDefAbove = getTech()->getLayer(lNum + 1)->getDefaultViaDef();
-        }
-        bool found = false;
-        for (const auto& [cutclass, numcuts] : dbRule->getCutClassCutsMap()) {
-          if (viaDefBelow && !dbRule->isFromAbove()
-              && viaDefBelow->getCutClass()->getName() == cutclass) {
-            found = true;
-            num_cuts = numcuts;
-            break;
-          }
-          if (viaDefAbove && !dbRule->isFromBelow()
-              && viaDefAbove->getCutClass()->getName() == cutclass) {
-            found = true;
-            num_cuts = numcuts;
-            break;
-          }
-        }
-        if (!found) {
+      const auto connection = getMinimumcutConnection(dbRule);
+      if (!dbRule->isPerCutClass()) {
+        // Every via has at least one cut.
+        const int numCuts = dbRule->getNumCuts();
+        if (numCuts <= 1) {
           continue;
         }
-      }
-      // Every via has at least one cut, so a single-cut rule can't be violated.
-      if (num_cuts <= 1) {
+        auto constraint = makeMinimumcutConstraint(dbRule, numCuts, connection);
+        layer->addMinimumcutConstraint(constraint.get());
+        getTech()->addUConstraint(std::move(constraint));
         continue;
       }
-
-      std::unique_ptr<frConstraint> uCon
-          = std::make_unique<frMinimumcutConstraint>();
-      auto rptr = static_cast<frMinimumcutConstraint*>(uCon.get());
-      rptr->setNumCuts(num_cuts);
-      if (dbRule->isLengthValid()) {
-        rptr->setLength(dbRule->getLength(), dbRule->getLengthWithinDist());
+      if (connection != frMinimumcutConnectionEnum::FROMABOVE
+          && lNum > bottomLayerNum) {
+        addCutClassMinimumcutConstraints(layer,
+                                         dbRule,
+                                         getTech()->getLayer(lNum - 1),
+                                         frMinimumcutConnectionEnum::FROMBELOW);
       }
-      rptr->setWidth(dbRule->getWidth());
-      if (dbRule->isWithinCutDistValid()) {
-        rptr->setWithin(dbRule->getWithinCutDist());
+      if (connection != frMinimumcutConnectionEnum::FROMBELOW
+          && lNum < topLayerNum) {
+        addCutClassMinimumcutConstraints(layer,
+                                         dbRule,
+                                         getTech()->getLayer(lNum + 1),
+                                         frMinimumcutConnectionEnum::FROMABOVE);
       }
-      if (dbRule->isFromAbove()) {
-        rptr->setConnection(frMinimumcutConnectionEnum::FROMABOVE);
-      }
-      if (dbRule->isFromBelow()) {
-        rptr->setConnection(frMinimumcutConnectionEnum::FROMBELOW);
-      }
-      getTech()->addUConstraint(std::move(uCon));
-      layer->addMinimumcutConstraint(rptr);
     }
   }
 }

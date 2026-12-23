@@ -4,7 +4,8 @@
   "fields": [
     {
       "type": "bit",
-      "name": "per_cut_class"
+      "name": "unused_per_cut_class",
+      "flags": ["no-get", "no-set", "no-cmp"]
     },
     {
       "type": "int",

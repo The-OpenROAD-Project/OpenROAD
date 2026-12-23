@@ -240,6 +240,7 @@ cc_test(
     data = ["//openroad/odb/test:regression_resources"],
     deps = [
         "//openroad/odb/src/db",
+        "//openroad/odb/src/db:min_cut_rule_test_headers",
         "//openroad/odb/src/defin",
         "//openroad/odb/src/defout",
         "//openroad/odb/src/lefin",
