@@ -90,9 +90,11 @@ CellDeps computeCellDeps(const sta::LibertyCell* cell)
           for (int j = 0; j < port->size(); j++) {
             const sta::LibertyPort* bit = port;
             if (port->isBus()) {
+              // Value bit j is indexed from the least significant bit,
+              // which is the bus bit at toIndex().
               const int index = port->fromIndex() < port->toIndex()
-                                    ? port->fromIndex() + j
-                                    : port->fromIndex() - j;
+                                    ? port->toIndex() - j
+                                    : port->toIndex() + j;
               bit = port->findLibertyBusBit(index);
             }
             const auto i = static_cast<uint32_t>(bits.size());

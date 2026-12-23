@@ -1,0 +1,35 @@
+library(macro_bus_order_cells) {
+  delay_model : table_lookup;
+  time_unit : "1ns";
+  voltage_unit : "1V";
+  current_unit : "1mA";
+  capacitive_load_unit(1, pf);
+
+  /* Ascending [0:2] bus: bit 0 of a value is the rightmost index, 2. */
+  type (asc3) {
+    base_type : array;
+    data_type : bit;
+    bit_width : 3;
+    bit_from : 0;
+    bit_to : 2;
+    downto : false;
+  }
+
+  cell(asc_bus) {
+    area : 2;
+    pin(clk) {
+      direction : input;
+      capacitance : 0.001;
+      clock : true;
+    }
+    bus(a) {
+      bus_type : asc3;
+      direction : input;
+      capacitance : 0.001;
+    }
+    bus(y) {
+      bus_type : asc3;
+      direction : output;
+    }
+  }
+}
