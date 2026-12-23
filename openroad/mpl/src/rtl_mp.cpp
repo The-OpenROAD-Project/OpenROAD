@@ -108,7 +108,9 @@ void MacroPlacer::checkMacroPlacement(const MacroPlacerOptions& options) const
 
   checker.run();
 
-  if (!checker.foundMacrosToPlace()) {
+  if (checker.foundMacrosToPlace()) {
+    logger_->info(MPL, 88, "Macro placement should be feasible.");
+  } else {
     logger_->info(MPL, 89, "Could not find macros to place.");
   }
 }

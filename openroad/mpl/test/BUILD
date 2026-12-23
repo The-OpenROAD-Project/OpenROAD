@@ -12,6 +12,7 @@ COMPULSORY_TESTS = [
     "boundary_push1",
     "centralization1",
     "clocked_macro",
+    "fence_too_small",
     "fixed_cell_in_macro_placement_area",
     "fixed_covers",
     "fixed_ios1",
@@ -38,12 +39,14 @@ COMPULSORY_TESTS = [
     "keep_clustering_data2",
     "macro_only",
     "macros_without_pins1",
+    "min_channel_too_large",
     "mixed_ios1",
     "no_unfixed_macros",
     "no_unfixed_macros_and_fixed_cells",
     "orientation_improve1",
     "orientation_improve2",
     "orientation_improve3",
+    "pin_aware_channels_fit",
     "place_macro_already_placed_overlap",
     "place_macro_right_angle_rotation",
     "place_macro_snap_to_site_grid",
@@ -96,6 +99,10 @@ filegroup(
                     "testcases/clocked_macro.lef",
                     "testcases/clocked_macro.lib",
                     "testcases/clocked_macro.v",
+                ],
+                "fence_too_small": [
+                    "testcases/io_constraints1.def",
+                    "testcases/macro_only.lef",
                 ],
                 "fixed_cell_in_macro_placement_area": [
                     "testcases/io_constraints1.def",
@@ -222,6 +229,10 @@ filegroup(
                     "testcases/macros_without_pins1.def",
                     "testcases/orientation_improve1.lef",
                 ],
+                "min_channel_too_large": [
+                    "testcases/io_constraints1.def",
+                    "testcases/macro_only.lef",
+                ],
                 "mixed_ios1": [
                     "Nangate45/Nangate45_fast.lib",
                     "testcases/macro_only.lef",
@@ -249,6 +260,10 @@ filegroup(
                 "orientation_improve3": [
                     "testcases/orientation_improve1.def",
                     "testcases/orientation_improve1.lef",
+                ],
+                "pin_aware_channels_fit": [
+                    "testcases/io_constraints1.def",
+                    "testcases/macro_only.lef",
                 ],
                 "place_macro_already_placed_overlap": [
                     "testcases/place_macro_already_placed_overlap.def",
