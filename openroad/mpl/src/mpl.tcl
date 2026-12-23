@@ -10,8 +10,6 @@ sta::define_cmd_args "rtl_macro_placer" { -max_num_macro  max_num_macro \
                                           -coarsening_ratio coarsening_ratio \
                                           -large_net_threshold large_net_threshold \
                                           -min_channel_size min_channel_size \
-                                          -halo_width halo_width \
-                                          -halo_height halo_height \
                                           -fence_lx   fence_lx \
                                           -fence_ly   fence_ly \
                                           -fence_ux   fence_ux \
@@ -38,7 +36,6 @@ proc rtl_macro_placer { args } {
     keys {-max_num_macro -min_num_macro -max_num_inst -min_num_inst -tolerance \
          -max_num_level -coarsening_ratio -large_net_threshold \
          -min_channel_size \
-         -halo_width -halo_height \
          -fence_lx -fence_ly -fence_ux -fence_uy \
          -area_weight -outline_weight -wirelength_weight -guidance_weight -fence_weight \
          -boundary_weight -notch_weight \
@@ -60,43 +57,8 @@ proc rtl_macro_placer { args } {
     utl::error MPL 1 "No block found for Macro Placement."
   }
 
-  if { [info exists keys(-halo_width)] || [info exists keys(-halo_height)] } {
-    utl::warn MPL 74 "-halo_width/-halo_height are deprecated, use\
-                      -min_channel_size instead."
-    set halo_width 0.0
-    set halo_height 0.0
-
-    if { [info exists keys(-halo_width)] } {
-      set halo_width $keys(-halo_width)
-      set halo_height $halo_width
-    }
-
-    if { [info exists keys(-halo_height)] } {
-      set halo_height $keys(-halo_height)
-      if { ![info exists keys(-halo_width)] } {
-        set halo_width $halo_height
-      }
-    }
-
-    mpl::set_min_channel [expr { 2 * $halo_width }] [expr { 2 * $halo_height }]
-  }
-
   if { [info exists keys(-min_channel_size)] } {
-    set min_channel_size $keys(-min_channel_size)
-    set length [llength $min_channel_size]
-
-    if { $length != 1 && $length != 2 } {
-      utl::error MPL 80 "-min_channel_size must have 1 or 2 values."
-    }
-
-    if { $length == 1 } {
-      set min_channel_width [lindex $min_channel_size 0]
-      set min_channel_height $min_channel_width
-    } else {
-      lassign $min_channel_size min_channel_width min_channel_height
-    }
-
-    mpl::set_min_channel $min_channel_width $min_channel_height
+    set keys(-min_channel_size) [mpl::parse_min_channel_size $keys(-min_channel_size)]
   }
 
   if {
@@ -215,24 +177,10 @@ proc set_macro_guidance_region { args } {
   mpl::add_guidance_region $macro $x1 $y1 $x2 $y2
 }
 
-sta::define_cmd_args "set_macro_base_halo" { halo }
-proc set_macro_base_halo { args } {
-  utl::warn MPL 75 "set_macro_base_halo is deprecated, use\
-                  -min_channel_size instead."
-  sta::parse_key_args "set_macro_base_halo" args \
-    keys {} flags {}
-
-  lassign [mpl::parse_halo $args] left bottom right top
-  set width [expr { $left + $right }]
-  set height [expr { $bottom + $top }]
-
-  mpl::set_min_channel $width $height
-}
-
-sta::define_cmd_args "block_macro_channels" {}
+sta::define_cmd_args "block_macro_channels" { [-min_channel_size min_channel_size] }
 proc block_macro_channels { args } {
   sta::parse_key_args "block_macro_channels" args \
-    keys {} flags {}
+    keys {-min_channel_size} flags {}
 
   sta::check_argc_eq0 "block_macro_channels" $args
 
@@ -240,34 +188,35 @@ proc block_macro_channels { args } {
     utl::error MPL 77 "Could not block macro channels. No block found."
   }
 
-  mpl::block_macro_channels
+  set min_channel_size {0.0 0.0}
+
+  if { [info exists keys(-min_channel_size)] } {
+    set min_channel_size [mpl::parse_min_channel_size $keys(-min_channel_size)]
+  }
+
+  mpl::block_macro_channels {*}$min_channel_size
 }
 
 namespace eval mpl {
-proc parse_halo { halo } {
-  set length [llength $halo]
+proc parse_min_channel_size { min_channel_size } {
+  set length [llength $min_channel_size]
 
-  if { $length != 2 && $length != 4 } {
-    utl::error MPL 72 "Halo must have 2 or 4 values."
+  if { $length != 1 && $length != 2 } {
+    utl::error MPL 80 "-min_channel_size must have 1 or 2 values."
   }
 
-  if { $length == 2 } {
-    lassign $halo left bottom
-    set right $left
-    set top $bottom
+  foreach value $min_channel_size {
+    sta::check_positive_float "-min_channel_size" $value
   }
 
-  if { $length == 4 } {
-    lassign $halo left bottom right top
+  if { $length == 1 } {
+    set width [lindex $min_channel_size 0]
+    set height $width
+  } else {
+    lassign $min_channel_size width height
   }
 
-  foreach value [list $left $bottom $right $top] {
-    if { $value < 0 } {
-      utl::error MPL 73 "Halo values must be non-negative."
-    }
-  }
-
-  return [list $left $bottom $right $top]
+  return [list $width $height]
 }
 
 proc parse_macro_name { cmd macro_name } {

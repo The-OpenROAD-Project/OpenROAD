@@ -27,8 +27,6 @@ rtl_macro_placer
     [-coarsening_ratio coarsening_ratio]
     [-large_net_threshold large_net_threshold]
     [-min_channel_size {width [height]}]
-    [-halo_width halo_width]
-    [-halo_height halo_height]
     [-fence_lx fence_lx] 
     [-fence_ly fence_ly]
     [-fence_ux fence_ux]
@@ -61,7 +59,6 @@ rtl_macro_placer
 | `-coarsening_ratio` | The larger the coarsening_ratio, the faster the convergence process. The allowed values are floats, and the default value is `10.0`. |
 | `-large_net_threshold` | Ignore nets with many connections during clustering, such as global nets. The default value is `50`, and the allowed values are integers `[0, MAX_INT]`. |
 | `-min_channel_size` | Minimum channel width and height between macros (microns), given as `{width}` or `{width height}`. If `height` is omitted, it defaults to `width`. The default value is `0.0` for both. |
-| `-halo_width`, `-halo_height` | **Deprecated: use `-min_channel_size` instead.** Horizontal/vertical halo around macros (microns), applied uniformly on all sides. Equivalent to `-min_channel_size {2*halo_width 2*halo_height}`. |
 | `-fence_lx`, `-fence_ly`, `-fence_ux`, `-fence_uy` | Defines the global fence bounding box coordinates. The default values are the core area coordinates. |
 | `-target_util` | Specifies the target utilization. The allowed values are floats and the default value is `0.25`. |
 | `-min_ar` | Specifies the minimum aspect ratio $a$, or the ratio of its width to height of a `StandardCellCluster` from $[a, \frac{1}{a}]$. The allowed values are floats, and the default value is `0.33`. |
@@ -130,19 +127,6 @@ set_macro_guidance_region
 | `-region` | The lower left corner and upper right corner {lx ly ux uy} of the region in microns. |
 
 
-### Set Macro Base Halo
-**Deprecated: use odb::set_halo or -min_channel_size instead.**
-Command for setting the base halo around all macros. Per-macro halos set with `set_macro_halo` take precedence.
-
-```tcl
-set_macro_base_halo left bottom right top
-set_macro_base_halo width height
-```
-
-#### Arguments
-
-The left, bottom, right and top halo, or the width (sets both left and right) and height (sets both bottom and top), in microns.
-
 ### Block Macro Channels
 
 Creates soft placement blockages around all fixed macros in the design, based on their halos.
@@ -150,13 +134,19 @@ Macros with soft DEF halos are skipped, as other placement-aware tools already h
 
 For each macro, the halo used is resolved by this priority:
 
-1. The per-macro halo set with `set_macro_halo`, if defined.
-2. The DEF halo, floored by the base halo set with `set_macro_base_halo`.
-3. The base halo.
+1. The DEF halo, floored by half of `-min_channel_size` on each side.
+2. Half of `-min_channel_size` on each side.
 
 ```tcl
 block_macro_channels
+    [-min_channel_size {width [height]}]
 ```
+
+#### Options
+
+| Switch Name | Description |
+| ----- | ----- |
+| `-min_channel_size` | Minimum channel width and height between macros (microns), given as `{width}` or `{width height}`. If `height` is omitted, it defaults to `width`. The default value is `0.0` for both. |
 
 ## Example scripts
 
