@@ -198,6 +198,7 @@ cc_test(
         "fixture.cpp",
         "fixture.h",
         "gcTest.cpp",
+        "gridGraphNodeSplitTest.cpp",
         "gridGraphTest.cpp",
         "parserTest.cpp",
         "pathSegTest.cpp",

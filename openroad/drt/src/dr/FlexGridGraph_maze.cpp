@@ -743,44 +743,40 @@ frCost FlexGridGraph::getNodeEdgeCost(const Node& currNode,
     gridCost = edgeNode.hasGridCostEast != 0;
     apCost = edgeNode.hasApCostEast != 0;
     blockCost = edgeNode.isBlockedEast != 0;
-    drcCost = considerNDR ? (nextNode.routeShapeCostPlanar
-                             | nextNode.routeShapeCostPlanarNDR)
-                                != 0
-                          : nextNode.routeShapeCostPlanar != 0;
-    markerCost = nextNode.markerCostPlanar != 0;
-    shapeCost = considerNDR ? (nextNode.fixedShapeCostPlanarHorz
-                               | nextNode.fixedShapeCostPlanarHorzNDR)
-                                  != 0
-                            : nextNode.fixedShapeCostPlanarHorz != 0;
+    drcCost = nextNode.hasRouteShapePlanar != 0;
+    markerCost = nextNode.hasMarkerPlanar != 0;
+    shapeCost = nextNode.hasFixedShapePlanarHorz != 0;
+    if (considerNDR && nextNode.hasAnyNdr != 0) {
+      const NdrCounts& nc = ndrCountsFor(nextNode);
+      drcCost = drcCost || nc.routeShapePlanar != 0;
+      shapeCost = shapeCost || nc.fixedShapePlanarHorz != 0;
+    }
   } else if (dir == frDirEnum::N || dir == frDirEnum::S) {
     gridCost = edgeNode.hasGridCostNorth != 0;
     apCost = edgeNode.hasApCostNorth != 0;
     blockCost = edgeNode.isBlockedNorth != 0;
-    drcCost = considerNDR ? (nextNode.routeShapeCostPlanar
-                             | nextNode.routeShapeCostPlanarNDR)
-                                != 0
-                          : nextNode.routeShapeCostPlanar != 0;
-    markerCost = nextNode.markerCostPlanar != 0;
-    shapeCost = considerNDR ? (nextNode.fixedShapeCostPlanarVert
-                               | nextNode.fixedShapeCostPlanarVertNDR)
-                                  != 0
-                            : nextNode.fixedShapeCostPlanarVert != 0;
+    drcCost = nextNode.hasRouteShapePlanar != 0;
+    markerCost = nextNode.hasMarkerPlanar != 0;
+    shapeCost = nextNode.hasFixedShapePlanarVert != 0;
+    if (considerNDR && nextNode.hasAnyNdr != 0) {
+      const NdrCounts& nc = ndrCountsFor(nextNode);
+      drcCost = drcCost || nc.routeShapePlanar != 0;
+      shapeCost = shapeCost || nc.fixedShapePlanarVert != 0;
+    }
   } else {
     gridCost = edgeNode.hasGridCostUp != 0;
     apCost = edgeNode.hasApCostUp != 0;
     blockCost = edgeNode.isBlockedUp != 0;
-    drcCost = considerNDR
-                  ? (edgeNode.routeShapeCostVia | edgeNode.routeShapeCostViaNDR)
-                        != 0
-                  : edgeNode.routeShapeCostVia != 0;
-    markerCost = edgeNode.markerCostVia != 0;
-    if (edgeNode.overrideShapeCostVia) {
-      shapeCost = false;
-    } else if (considerNDR) {
-      shapeCost
-          = (edgeNode.fixedShapeCostVia | edgeNode.fixedShapeCostViaNDR) != 0;
-    } else {
-      shapeCost = edgeNode.fixedShapeCostVia != 0;
+    drcCost = edgeNode.hasRouteShapeVia != 0;
+    markerCost = edgeNode.hasMarkerVia != 0;
+    shapeCost = (edgeNode.overrideShapeCostVia == 0
+                 && edgeNode.hasFixedShapeVia != 0);
+    if (considerNDR && edgeNode.hasAnyNdr != 0) {
+      const NdrCounts& nc = ndrCountsFor(edgeNode);
+      drcCost = drcCost || nc.routeShapeVia != 0;
+      if (edgeNode.overrideShapeCostVia == 0) {
+        shapeCost = shapeCost || nc.fixedShapeVia != 0;
+      }
     }
   }
   const bool guideCost = nodeHasGuide(nextNode);
