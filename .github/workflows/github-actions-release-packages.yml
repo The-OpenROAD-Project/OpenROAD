@@ -365,9 +365,12 @@ jobs:
 
           ### Tarball (Linux x86_64)
           \`\`\`sh
-          sudo tar --no-overwrite-dir -xzf ${TAR_BASENAME} -C /
+          mkdir -p ~/.local
+          tar --no-overwrite-dir --strip-components=1 -xzf ${TAR_BASENAME} -C ~/.local
+          export PATH="\$HOME/.local/bin:\$PATH"
           \`\`\`
-          The tarball requires the 22 runtime X11/XCB, D-Bus, Fontconfig, and xkbcommon shared libraries (even for CLI commands such as \`openroad -version\`).
+          Add \`export PATH="\$HOME/.local/bin:\$PATH"\` to \`~/.bashrc\` or \`~/.profile\` to keep \`openroad\` on \`PATH\` in new shells without \`sudo\`.
+          The tarball still requires the 22 runtime X11/XCB, D-Bus, Fontconfig, and xkbcommon shared libraries on the host (even for CLI commands such as \`openroad -version\`).
           The \`.deb\` and \`.rpm\` packages install them automatically.
           For the minimal runtime package list, see [Build with Prebuilt Binaries](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/docs/user/Build.md#build-with-prebuilt-binaries).
 

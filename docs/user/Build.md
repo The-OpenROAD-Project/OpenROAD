@@ -211,13 +211,16 @@ On RHEL or Rocky Linux 8, enable EPEL first so `xcb-util-cursor` is available (o
 sudo dnf install ./openroad-<rpm-version>.x86_64.rpm
 ```
 
-On other Linux x86_64 systems, extract the `.tar.gz` archive into `/`.
-Even CLI commands such as `openroad -version` require the 22 runtime X11/XCB, D-Bus, Fontconfig, and xkbcommon shared libraries on the host:
+On other Linux x86_64 systems, extract the `.tar.gz` archive into `~/.local` without `sudo` and add `$HOME/.local/bin` to `PATH`:
 
 ```shell
-sudo tar --no-overwrite-dir -xzf openroad-<version>-linux-x86_64.tar.gz -C /
+mkdir -p ~/.local
+tar --no-overwrite-dir --strip-components=1 -xzf openroad-<version>-linux-x86_64.tar.gz -C ~/.local
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
+Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.bashrc` or `~/.profile` to make `openroad` available in new shells without `sudo`.
+Even CLI commands such as `openroad -version` still require the 22 runtime X11/XCB, D-Bus, Fontconfig, and xkbcommon shared libraries on the host.
 If you use the `.tar.gz` archive instead of `.deb` or `.rpm`, install the minimal runtime packages for your distribution first.
 
 On Debian and Ubuntu:
@@ -284,16 +287,17 @@ Start a clean `ubuntu:26.04` container in interactive mode:
 docker run -it ubuntu:26.04
 ```
 
-Inside the container (running as `root`, so `sudo` is not needed), set `VERSION` to a release tag from [GitHub Releases](https://github.com/The-OpenROAD-Project/OpenROAD/releases), download and verify the `.deb` package, and install it:
+Inside the container (running as `root`, so `sudo` is not needed), fetch the latest release tag from [GitHub Releases](https://github.com/The-OpenROAD-Project/OpenROAD/releases), download and verify the `.deb` package, and install it:
 
 ```shell
-VERSION=<release-tag>  # set from GitHub Releases (for example 26Q4 or a daily pre-release tag)
-
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates
+VERSION=$(curl -fsSL "https://api.github.com/repos/The-OpenROAD-Project/OpenROAD/releases?per_page=1" | grep -m1 -oE '"tag_name": *"[^"]+"' | cut -d'"' -f4)
 curl -fsSLO "https://github.com/The-OpenROAD-Project/OpenROAD/releases/download/${VERSION}/openroad_${VERSION}_amd64.deb"
 curl -fsSLO "https://github.com/The-OpenROAD-Project/OpenROAD/releases/download/${VERSION}/SHA256SUMS"
 sha256sum -c --ignore-missing SHA256SUMS
 DEBIAN_FRONTEND=noninteractive apt-get install -y "./openroad_${VERSION}_amd64.deb"
 openroad -version
 ```
+
+Set `VERSION=<tag>` instead to pin a specific release.
