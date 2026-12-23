@@ -759,8 +759,7 @@ void FlexDRWorker::modMinSpacingCostViaHelper(const odb::Rect& box,
   frCoord length2_mar = length2;
   frCoord patchLength = 0;
   if (!isFatVia) {
-    auto minAreaConstraint = getTech()->getLayer(lNum)->getAreaConstraint();
-    auto minArea = minAreaConstraint ? minAreaConstraint->getMinArea() : 0;
+    auto minArea = getTech()->getLayer(lNum)->getMinArea();
     patchLength = frCoord(ceil(1.0 * minArea / width
                                / getTech()->getManufacturingGrid()))
                   * frCoord(getTech()->getManufacturingGrid());
@@ -807,10 +806,14 @@ void FlexDRWorker::modMinSpacingCostViaHelper(const odb::Rect& box,
   frMIdx zIdx = isUpperVia ? z : z - 1;
   for (int i = mIdx1.x(); i <= mIdx2.x(); i++) {
     for (int j = mIdx1.y(); j <= mIdx2.y(); j++) {
+      const frMIdx idx = gridGraph_.getIdx(i, j, zIdx);
+      // A node without a via edge never has its via cost read.
+      if (!gridGraph_.hasUpEdge(idx)) {
+        continue;
+      }
       gridGraph_.getPoint(pt, i, j);
       odb::dbTransform xform(pt);
       tmpBx = viaBox;
-      frMIdx idx = gridGraph_.getIdx(i, j, zIdx);
       if (gridGraph_.isSVia(idx)) {
         auto sViaDef = apSVia_[FlexMazeIdx(i, j, zIdx)]->getAccessViaDef();
         sVia.setViaDef(sViaDef);
@@ -1955,11 +1958,74 @@ void FlexDRWorker::identifyCongestionLevel()
   }
 }
 
+// A stubborn-tiles worker is one of nine cost variants of its tile, and in DRC
+// ripup mode a worker that ends with more markers than it started with is not
+// written back (FlexDRWorker::end). So a variant whose markers have grown far
+// past its initial count stops routing instead of running on (#11992): every
+// kMarkerGrowthCheckPeriod routed nets it counts its markers and stops once
+// they exceed markerGrowthLimit(initial markers).
+namespace {
+
+constexpr int kMarkerGrowthCheckPeriod = 50;
+
+int markerGrowthLimit(const int init_markers)
+{
+  return 10 * init_markers + 20;
+}
+
+bool isMarkerGrowthCheck(const int num_routed)
+{
+  return num_routed > 0 && num_routed % kMarkerGrowthCheckPeriod == 0;
+}
+
+}  // namespace
+
+// Counts the worker's markers with a full check; no routing decision reads the
+// markers it leaves in gcWorker_.
+bool FlexDRWorker::route_queue_markersGrew(const int num_routed)
+{
+  gcWorker_->resetTargetNet();
+  gcWorker_->setEnableSurgicalFix(false);
+  gcWorker_->main();
+  const auto num_markers = std::ranges::count_if(
+      gcWorker_->getMarkers(),
+      [this](const auto& m) { return getDrcBox().intersects(m->getBBox()); });
+  const int limit = markerGrowthLimit(getInitNumMarkers());
+  debugPrint(logger_,
+             DRT,
+             "autotuner",
+             1,
+             "Worker ({} {}) ({} {}) drc cost {} marker cost {}: {} markers "
+             "after {} routed nets (limit {})",
+             getRouteBox().xMin(),
+             getRouteBox().yMin(),
+             getRouteBox().xMax(),
+             getRouteBox().yMax(),
+             workerDRCCost_,
+             workerMarkerCost_,
+             num_markers,
+             num_routed,
+             limit);
+  return num_markers > limit;
+}
+
 void FlexDRWorker::route_queue_main(std::queue<RouteQueueEntry>& rerouteQueue)
 {
   int gc_version = 1;
   std::map<frBlockObject*, std::pair<int, int>> obj_gc_version;
   auto& workerRegionQuery = getWorkerRegionQuery();
+  int num_routed = 0;
+  // The full check of route_queue_markersGrew runs only when its count can
+  // exceed the limit. A marker it counts either sat in the DRC box when routing
+  // started, unchanged since, or involves an object that changed: the last net
+  // routed among its objects. The check after that route found the marker, and
+  // a later check of the same object in obj_gc_version still finds it, since
+  // none of its objects has changed. So the markers at the start plus the
+  // latest marker count of every object in obj_gc_version bound the full count
+  // from above, except for a marker that a net's own check does not report:
+  // one between two other shapes that the net's wire only qualifies (an
+  // end-of-line PARALLELEDGE, a spacing-table INFLUENCE).
+  int marker_bound = getNumMarkers();
   while (!rerouteQueue.empty()) {
     auto& entry = rerouteQueue.front();
     frBlockObject* obj = entry.block;
@@ -2063,8 +2129,10 @@ void FlexDRWorker::route_queue_main(std::queue<RouteQueueEntry>& rerouteQueue)
           }
         }
         didCheck = true;
-        obj_gc_version[net->getFrNet()]
-            = {gc_version, gcWorker_->getMarkers().size()};
+        const int num_markers = gcWorker_->getMarkers().size();
+        auto& net_gc = obj_gc_version[net->getFrNet()];
+        marker_bound += num_markers - net_gc.second;
+        net_gc = {gc_version, num_markers};
 
       } else {
         logger_->error(DRT, 1006, "failed to setTargetNet");
@@ -2138,7 +2206,10 @@ void FlexDRWorker::route_queue_main(std::queue<RouteQueueEntry>& rerouteQueue)
             didCheck = true;
           }
         }
-        obj_gc_version[obj] = {gc_version, gcWorker_->getMarkers().size()};
+        const int num_markers = gcWorker_->getMarkers().size();
+        auto& obj_gc = obj_gc_version[obj];
+        marker_bound += num_markers - obj_gc.second;
+        obj_gc = {gc_version, num_markers};
       }
     }
     // end
@@ -2156,6 +2227,14 @@ void FlexDRWorker::route_queue_main(std::queue<RouteQueueEntry>& rerouteQueue)
       if (obj->typeId() == drcNet && doRoute) {
         auto net = static_cast<drNet*>(obj);
         graphics_->endNet(net);
+      }
+    }
+    if (didRoute) {
+      ++num_routed;
+      if (stopOnMarkerGrowth_ && isMarkerGrowthCheck(num_routed)
+          && marker_bound > markerGrowthLimit(getInitNumMarkers())
+          && route_queue_markersGrew(num_routed)) {
+        break;
       }
     }
   }
@@ -2243,8 +2322,7 @@ void FlexDRWorker::cleanUnneededPatches_poly(gcNet* drcNet, drNet* net)
     drPatchWire* patch = static_cast<drPatchWire*>(shape.get());
     gtl::point_data<frCoord> pt(patch->getOrigin().x(), patch->getOrigin().y());
     frLayerNum lNum = patch->getLayerNum();
-    frCoord minArea
-        = getTech()->getLayer(lNum)->getAreaConstraint()->getMinArea();
+    const int64_t minArea = getTech()->getLayer(lNum)->getMinArea();
     if (areaMap[lNum].empty()) {
       areaMap[lNum].assign(drcNet->getPins(lNum).size(), -1);
     }
@@ -2360,7 +2438,8 @@ void FlexDRWorker::routeNet_setSrc(
     std::vector<FlexMazeIdx>& connComps,
     FlexMazeIdx& ccMazeIdx1,
     FlexMazeIdx& ccMazeIdx2,
-    odb::Point& centerPt)
+    odb::Point& centerPt,
+    drPin*& srcPin)
 {
   frMIdx xDim, yDim, zDim;
   gridGraph_.getDim(xDim, yDim, zDim);
@@ -2410,6 +2489,7 @@ void FlexDRWorker::routeNet_setSrc(
   }
 
   unConnPins.erase(currPin);
+  srcPin = currPin;
   // first pin selection algorithm ends here
   for (auto& ap : currPin->getAccessPatterns()) {
     mi = ap->getMazeIdx();
@@ -2503,8 +2583,26 @@ void FlexDRWorker::routeNet_postAstarUpdate(
     std::vector<FlexMazeIdx>& connComps,
     frOrderedIdSet<drPin*>& unConnPins,
     std::map<FlexMazeIdx, frOrderedIdSet<drPin*>>& mazeIdx2unConnPins,
-    bool isFirstConn)
+    bool isFirstConn,
+    drPin* srcPin)
 {
+  // The source pin's access points on ports other than the one the first
+  // path leaves from stop being sources. connComps also holds the cells of
+  // the path just found, which are never source pin access points.
+  if (isFirstConn && router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH && !path.empty()) {
+    const std::set<FlexMazeIdx> strong
+        = routeNet_strongApMazeIdx(srcPin, path.back());
+    std::set<FlexMazeIdx> weak;
+    for (const auto& ap : srcPin->getAccessPatterns()) {
+      const FlexMazeIdx mi = ap->getMazeIdx();
+      if (!strong.contains(mi)) {
+        weak.insert(mi);
+        gridGraph_.resetSrc(mi);
+      }
+    }
+    std::erase_if(connComps,
+                  [&](const FlexMazeIdx& mi) { return weak.contains(mi); });
+  }
   // first point is dst
   std::set<FlexMazeIdx> localConnComps;
   if (!path.empty()) {
@@ -2515,6 +2613,10 @@ void FlexDRWorker::routeNet_postAstarUpdate(
     }
     for (auto pin : tmpPins) {
       unConnPins.erase(pin);
+      std::set<FlexMazeIdx> strong;
+      if (router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH) {
+        strong = routeNet_strongApMazeIdx(pin, mi);
+      }
       for (auto& ap : pin->getAccessPatterns()) {
         FlexMazeIdx mi = ap->getMazeIdx();
         auto it = mazeIdx2unConnPins.find(mi);
@@ -2530,7 +2632,7 @@ void FlexDRWorker::routeNet_postAstarUpdate(
           mazeIdx2unConnPins.erase(it);
           gridGraph_.resetDst(mi);
         }
-        if (router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH) {
+        if (router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH && strong.contains(mi)) {
           localConnComps.insert(mi);
           gridGraph_.setSrc(mi);
         }
@@ -2595,6 +2697,25 @@ void FlexDRWorker::routeNet_postAstarUpdate(
       }
     }
   }
+}
+
+std::set<FlexMazeIdx> FlexDRWorker::routeNet_strongApMazeIdx(
+    drPin* pin,
+    const FlexMazeIdx& mi)
+{
+  std::set<int> ports;
+  for (auto& ap : pin->getAccessPatterns()) {
+    if (ap->getMazeIdx() == mi) {
+      ports.insert(ap->getPortIdx());
+    }
+  }
+  std::set<FlexMazeIdx> strong;
+  for (auto& ap : pin->getAccessPatterns()) {
+    if (ports.contains(ap->getPortIdx())) {
+      strong.insert(ap->getMazeIdx());
+    }
+  }
+  return strong;
 }
 
 void FlexDRWorker::routeNet_postAstarWritePath(
@@ -3007,14 +3128,14 @@ void FlexDRWorker::processPathSeg(frMIdx startX,
   getWorkerRegionQuery().add(tmp.get());
   net->addRoute(std::move(tmp));
 
-  // quick drc cnt
+  // quick drc cnt: route shape cost on each step along the segment
   bool prevHasCost = false;
   int endI = segIsVertical ? endY : endX;
   for (int i = (segIsVertical ? startY : startX); i < endI; i++) {
     if ((segIsVertical
-         && gridGraph_.hasRouteShapeCostAdj(startX, i, z, frDirEnum::E))
+         && gridGraph_.hasRouteShapeCostAdj(startX, i, z, frDirEnum::N))
         || (!segIsVertical
-            && gridGraph_.hasRouteShapeCostAdj(i, startY, z, frDirEnum::N))) {
+            && gridGraph_.hasRouteShapeCostAdj(i, startY, z, frDirEnum::E))) {
       if (!prevHasCost) {
         net->addMarker();
         prevHasCost = true;
@@ -3322,12 +3443,14 @@ bool FlexDRWorker::routeNet(drNet* net, std::vector<FlexMazeIdx>& paths)
   FlexMazeIdx ccMazeIdx1, ccMazeIdx2;  // connComps ll, ur flexmazeidx
   odb::Point centerPt;
   std::vector<FlexMazeIdx> connComps;
+  drPin* srcPin = nullptr;
   routeNet_setSrc(unConnPins,
                   mazeIdx2unConnPins,
                   connComps,
                   ccMazeIdx1,
                   ccMazeIdx2,
-                  centerPt);
+                  centerPt,
+                  srcPin);
 
   std::vector<FlexMazeIdx> path;  // astar must return with >= 1 idx
   bool isFirstConn = true;
@@ -3346,7 +3469,7 @@ bool FlexDRWorker::routeNet(drNet* net, std::vector<FlexMazeIdx>& paths)
                           mazeIdx2TaperBox,
                           route_with_jumpers)) {
       routeNet_postAstarUpdate(
-          path, connComps, unConnPins, mazeIdx2unConnPins, isFirstConn);
+          path, connComps, unConnPins, mazeIdx2unConnPins, isFirstConn, srcPin);
       routeNet_postAstarWritePath(
           net, path, realPinAPMazeIdx, mazeIdx2TaperBox, apMazeIdx);
       routeNet_postAstarPatchMinAreaVio(net, path, areaMap);
@@ -3425,17 +3548,17 @@ void FlexDRWorker::routeNet_postAstarPatchMinAreaVio(
   points.push_back(path.back());
 
   auto layerNum = gridGraph_.getLayerNum(points.front().z());
-  auto minAreaConstraint = getTech()->getLayer(layerNum)->getAreaConstraint();
+  frArea reqArea = getTech()->getLayer(layerNum)->getMinArea();
 
   frArea currArea = 0;
   if (router_cfg_->ENABLE_BOUNDARY_MAR_FIX) {
     if (areaMap.find(points[0]) != areaMap.end()) {
       currArea = areaMap.find(points[0])->second;
     } else {
-      currArea = (minAreaConstraint) ? minAreaConstraint->getMinArea() : 0;
+      currArea = reqArea;
     }
   } else {
-    currArea = (minAreaConstraint) ? minAreaConstraint->getMinArea() : 0;
+    currArea = reqArea;
   }
   frCoord startViaHalfEncArea = 0, endViaHalfEncArea = 0;
   FlexMazeIdx currIdx = points[0], nextIdx;
@@ -3447,9 +3570,7 @@ void FlexDRWorker::routeNet_postAstarPatchMinAreaVio(
     // check minAreaViolation when change layer, or last segment
     if (nextIdx.z() != currIdx.z()) {
       layerNum = gridGraph_.getLayerNum(currIdx.z());
-      minAreaConstraint = getTech()->getLayer(layerNum)->getAreaConstraint();
-      frArea reqArea
-          = (minAreaConstraint) ? minAreaConstraint->getMinArea() : 0;
+      frArea reqArea = getTech()->getLayer(layerNum)->getMinArea();
       // add curr via enclosure
       frMIdx z = (nextIdx.z() < currIdx.z()) ? currIdx.z() - 1 : currIdx.z();
       bool isLayer1 = nextIdx.z() >= currIdx.z();
@@ -3503,9 +3624,7 @@ void FlexDRWorker::routeNet_postAstarPatchMinAreaVio(
     // add the wire area
     else {
       layerNum = gridGraph_.getLayerNum(currIdx.z());
-      minAreaConstraint = getTech()->getLayer(layerNum)->getAreaConstraint();
-      frArea reqArea
-          = (minAreaConstraint) ? minAreaConstraint->getMinArea() : 0;
+      frArea reqArea = getTech()->getLayer(layerNum)->getMinArea();
       auto pathWidth = getTech()->getLayer(layerNum)->getWidth();
       odb::Point begin_point, end_point;
       gridGraph_.getPoint(begin_point, currIdx.x(), currIdx.y());
@@ -3525,8 +3644,7 @@ void FlexDRWorker::routeNet_postAstarPatchMinAreaVio(
   // add boundary area for last segment
   if (router_cfg_->ENABLE_BOUNDARY_MAR_FIX) {
     layerNum = gridGraph_.getLayerNum(currIdx.z());
-    minAreaConstraint = getTech()->getLayer(layerNum)->getAreaConstraint();
-    frArea reqArea = (minAreaConstraint) ? minAreaConstraint->getMinArea() : 0;
+    frArea reqArea = getTech()->getLayer(layerNum)->getMinArea();
     if (currArea < reqArea && areaMap.find(currIdx) != areaMap.end()) {
       if (!prev_is_wire) {
         currArea /= 2;

@@ -25,6 +25,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -35,6 +36,8 @@
 #include <utility>
 #include <vector>
 
+#include "boost/asio/any_io_executor.hpp"
+#include "boost/asio/dispatch.hpp"
 #include "boost/asio/io_context.hpp"
 #include "boost/asio/ip/tcp.hpp"
 #include "boost/asio/steady_timer.hpp"
@@ -127,14 +130,7 @@ std::string sanitizeFilename(std::string name)
   if (name.size() > kMaxLen) {
     name.resize(kMaxLen);
   }
-  for (char& c : name) {
-    const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
-                    || (c >= '0' && c <= '9') || c == '.' || c == '_'
-                    || c == '-';
-    if (!ok) {
-      c = '_';
-    }
-  }
+  name = fileSafeName(name);
   if (name.empty()) {
     name = "layout.png";
   }
@@ -162,34 +158,29 @@ bool parseHexColor(std::string_view s, Color& out)
   return true;
 }
 
-// Parse "x0,y0,x1,y1" (DBU) into a Rect.  Returns false on malformed input.
+// Parse "x0,y0,x1,y1" (DBU) into a Rect.  Returns false on malformed input,
+// and on a rect that is empty or wider than odb::Rect's int dx()/dy().
 bool parseBbox(const std::string& s, odb::Rect& out)
 {
   const std::string_view sv(s);
+  if (std::ranges::count(sv, ',') != 3) {
+    return false;
+  }
   int v[4];
-  int idx = 0;
   std::size_t start = 0;
-  while (idx < 4) {
+  for (int& field : v) {
+    // The last field has no comma after it; substr stops at the end.
     const std::size_t comma = sv.find(',', start);
-    const std::string_view tok
-        = sv.substr(start,
-                    comma == std::string_view::npos ? std::string_view::npos
-                                                    : comma - start);
-    if (!parseIntExact(tok, v[idx++])) {
+    if (!parseIntExact(sv.substr(start, comma - start), field)) {
       return false;
-    }
-    if (comma == std::string_view::npos) {
-      break;
     }
     start = comma + 1;
   }
-  if (idx != 4) {
+  const odb::Rect rect(v[0], v[1], v[2], v[3]);  // normalizes the corners
+  if (!spanFitsInt(rect) || rect.dx() == 0 || rect.dy() == 0) {
     return false;
   }
-  out = odb::Rect(std::min(v[0], v[2]),
-                  std::min(v[1], v[3]),
-                  std::max(v[0], v[2]),
-                  std::max(v[1], v[3]));
+  out = rect;
   return true;
 }
 
@@ -479,8 +470,8 @@ class WebSocketSession : public std::enable_shared_from_this<WebSocketSession>,
   // Registration-based request dispatcher (replaces parse/dispatch switches)
   RequestDispatcher dispatcher_;
 
-  // One async_write at a time: the queue is only touched on the socket's
-  // executor, which is the connection's strand (see Listener::do_accept).
+  // The stream's executor is this connection's strand, which serializes the
+  // reads, the writes, and this queue; one async_write runs at a time.
   struct PendingWrite
   {
     std::vector<unsigned char> frame;
@@ -488,9 +479,11 @@ class WebSocketSession : public std::enable_shared_from_this<WebSocketSession>,
   };
   std::deque<PendingWrite> write_queue_;
   bool writing_ = false;
-  // Request handlers run here, off the connection's strand, so that one
-  // session's requests still run in parallel.
-  net::any_io_executor pool_;
+  // Set by a failed write; later frames are dropped as they arrive.
+  bool write_failed_ = false;
+
+  // Runs the posted request handlers, in parallel, off the strand.
+  net::any_io_executor handler_executor_;
 
   // Background search index initialization
   std::shared_ptr<TileGenerator> generator_;
@@ -510,7 +503,7 @@ class WebSocketSession : public std::enable_shared_from_this<WebSocketSession>,
 
  public:
   WebSocketSession(Tcp::socket&& socket,
-                   net::any_io_executor pool,
+                   net::any_io_executor handler_executor,
                    std::shared_ptr<TileGenerator> generator,
                    std::shared_ptr<TclEvaluator> tcl_eval,
                    std::shared_ptr<TimingReport> timing_report,
@@ -522,6 +515,7 @@ class WebSocketSession : public std::enable_shared_from_this<WebSocketSession>,
                    fsv::FieldSolver* field_solver = nullptr);
   ~WebSocketSession();
 
+  // Must run on the socket's strand, like every later operation.
   void run(http::request<http::string_body>&& req);
 
  private:
@@ -531,6 +525,12 @@ class WebSocketSession : public std::enable_shared_from_this<WebSocketSession>,
   void queue_response(const WebSocketResponse& resp,
                       std::function<void()> on_complete = {});
   void do_write();
+  // Closes the socket, leaves the registry, and completes every queued write,
+  // so no broadcastAndWait() fence waits on a dead stream.
+  void failWrites(beast::error_code ec);
+  // Stops the server pushes; a handler still running keeps the session alive,
+  // and it must not count as a client meanwhile.  Idempotent.
+  void unregisterSession();
 
   void inDbMarkerCategoryCreate(odb::dbMarkerCategory*) override
   {
@@ -604,6 +604,8 @@ class WebSocketSession : public std::enable_shared_from_this<WebSocketSession>,
  public:
   void inDbInstDestroy(odb::dbInst*) override { invalidateSelection(); }
   void inDbNetDestroy(odb::dbNet*) override { invalidateSelection(); }
+  // Rebuilds the block in place without a destroy callback per object.
+  void inDbBlockClearBefore(odb::dbBlock*) override { invalidateSelection(); }
   void inDbITermDestroy(odb::dbITerm*) override { invalidateSelection(); }
   void inDbBTermDestroy(odb::dbBTerm*) override { invalidateSelection(); }
   void inDbBlockageDestroy(odb::dbBlockage*) override { invalidateSelection(); }
@@ -771,7 +773,7 @@ void applyRendererControlExclusivity(RendererControls& controls,
 
 WebSocketSession::WebSocketSession(
     Tcp::socket&& socket,
-    net::any_io_executor pool,
+    net::any_io_executor handler_executor,
     // NOLINTBEGIN(performance-unnecessary-value-param)
     std::shared_ptr<TileGenerator> generator,
     std::shared_ptr<TclEvaluator> tcl_eval,
@@ -795,7 +797,7 @@ WebSocketSession::WebSocketSession(
       fsv_handler_(field_solver,
                    generator ? generator->getDb() : nullptr,
                    tcl_eval),
-      pool_(std::move(pool)),
+      handler_executor_(std::move(handler_executor)),
       generator_(std::move(generator)),
       tcl_eval_(std::move(tcl_eval)),
       viewer_hook_(viewer_hook),
@@ -1053,9 +1055,7 @@ WebSocketSession::~WebSocketSession()
       }
     }
   }
-  if (registry_ && viewer_token_ != 0) {
-    registry_->remove(viewer_token_);
-  }
+  unregisterSession();
   // The init thread may have dropped the last reference, and then this runs on
   // it, where a join would deadlock.
   joinUnlessSelf(init_thread_);
@@ -1063,6 +1063,7 @@ WebSocketSession::~WebSocketSession()
   if (!state_.active_heatmap.empty()) {
     auto active = state_.heatmaps.find(state_.active_heatmap);
     if (active != state_.heatmaps.end()) {
+      const std::scoped_lock source_lock(active->second->useMutex());
       active->second->onHide();
     }
   }
@@ -1296,6 +1297,7 @@ void WebSocketSession::on_read(beast::error_code ec)
                  "websocket read error: {}",
                  ec.message());
     }
+    unregisterSession();
     // The init thread or a posted handler can keep the session alive past its
     // connection, so give the descriptor and the place back now.
     beast::error_code ignored;
@@ -1317,7 +1319,7 @@ void WebSocketSession::on_read(beast::error_code ec)
     } else {
       auto handle = entry->handle;
       net::post(
-          pool_,
+          handler_executor_,
           [self = std::move(self),
            req = std::move(req),
            handle = std::move(handle)]() {
@@ -1385,6 +1387,13 @@ void WebSocketSession::queue_response(const WebSocketResponse& resp,
       [self = shared_from_this(),
        frame = std::move(frame),
        on_complete = std::move(on_complete)]() mutable {
+        if (self->write_failed_) {
+          // Nothing more reaches the client, but a fence must still clear.
+          if (on_complete) {
+            on_complete();
+          }
+          return;
+        }
         self->write_queue_.push_back(PendingWrite{
             .frame = std::move(frame), .on_complete = std::move(on_complete)});
         if (!self->writing_) {
@@ -1404,23 +1413,47 @@ void WebSocketSession::do_write()
   websocket_.async_write(
       net::buffer(write_queue_.front().frame),
       [self = shared_from_this()](beast::error_code ec, std::size_t) {
+        if (ec) {
+          self->failWrites(ec);
+          return;
+        }
         auto on_complete = std::move(self->write_queue_.front().on_complete);
         self->write_queue_.pop_front();
         if (on_complete) {
           on_complete();
         }
-        if (ec) {
-          debugPrint(self->logger_,
-                     utl::WEB,
-                     "websocket",
-                     1,
-                     "websocket write error: {}",
-                     ec.message());
-          self->writing_ = false;
-          return;
-        }
         self->do_write();
       });
+}
+
+void WebSocketSession::failWrites(const beast::error_code ec)
+{
+  debugPrint(logger_,
+             utl::WEB,
+             "websocket",
+             1,
+             "websocket write error: {}",
+             ec.message());
+  write_failed_ = true;
+  writing_ = false;
+  unregisterSession();
+  // Ends the pending read too, so the session goes and the client reconnects.
+  beast::get_lowest_layer(websocket_).close();
+  // Swapped out first: a callback may queue another frame.
+  std::deque<PendingWrite> dropped = std::exchange(write_queue_, {});
+  for (PendingWrite& write : dropped) {
+    if (write.on_complete) {
+      write.on_complete();
+    }
+  }
+}
+
+void WebSocketSession::unregisterSession()
+{
+  if (registry_ && viewer_token_ != 0) {
+    registry_->remove(viewer_token_);
+    viewer_token_ = 0;
+  }
 }
 
 //------------------------------------------------------------------------------
@@ -1570,7 +1603,8 @@ void HttpSession::do_close()
 class DetectSession : public std::enable_shared_from_this<DetectSession>
 {
   beast::tcp_stream stream_;
-  net::any_io_executor pool_;
+  // Handed on to the WebSocket session; see its handler_executor_.
+  net::any_io_executor handler_executor_;
   beast::flat_buffer buffer_;
   std::shared_ptr<TileGenerator> generator_;
   std::shared_ptr<TclEvaluator> tcl_eval_;
@@ -1587,7 +1621,7 @@ class DetectSession : public std::enable_shared_from_this<DetectSession>
 
  public:
   DetectSession(Tcp::socket&& socket,
-                net::any_io_executor pool,
+                net::any_io_executor handler_executor,
                 std::shared_ptr<TileGenerator> generator,
                 std::shared_ptr<TclEvaluator> tcl_eval,
                 std::shared_ptr<TimingReport> timing_report,
@@ -1603,13 +1637,14 @@ class DetectSession : public std::enable_shared_from_this<DetectSession>
   void run();
 
  private:
+  void do_read();
   void on_read(beast::error_code ec);
   // Answer and close, for a handshake refused before the upgrade.
   void reject(http::status status, std::string_view body);
 };
 
 DetectSession::DetectSession(Tcp::socket&& socket,
-                             net::any_io_executor pool,
+                             net::any_io_executor handler_executor,
                              std::shared_ptr<TileGenerator> generator,
                              std::shared_ptr<TclEvaluator> tcl_eval,
                              std::shared_ptr<TimingReport> timing_report,
@@ -1622,7 +1657,7 @@ DetectSession::DetectSession(Tcp::socket&& socket,
                              std::unique_ptr<ConnectionCount::Slot> slot,
                              fsv::FieldSolver* field_solver)
     : stream_(std::move(socket)),
-      pool_(std::move(pool)),
+      handler_executor_(std::move(handler_executor)),
       generator_(std::move(generator)),
       tcl_eval_(std::move(tcl_eval)),
       timing_report_(std::move(timing_report)),
@@ -1661,6 +1696,13 @@ void DetectSession::reject(const http::status status,
 }
 
 void DetectSession::run()
+{
+  // Start on the connection's strand, where every later operation runs.
+  net::dispatch(stream_.get_executor(),
+                [self = shared_from_this()] { self->do_read(); });
+}
+
+void DetectSession::do_read()
 {
   // The token is only checked once the request is in, so this also bounds a
   // client that never sends one.
@@ -1733,7 +1775,7 @@ void DetectSession::on_read(beast::error_code ec)
     // WebSocket upgrade - hand off to WebSocketSession
     auto websocket_session
         = std::make_shared<WebSocketSession>(stream_.release_socket(),
-                                             pool_,
+                                             handler_executor_,
                                              generator_,
                                              tcl_eval_,
                                              timing_report_,
@@ -1761,11 +1803,18 @@ void DetectSession::on_read(beast::error_code ec)
 // Listener - accepts incoming connections
 //------------------------------------------------------------------------------
 
+namespace {
+// Without a free descriptor (EMFILE, ENFILE), accept fails again at once.
+constexpr auto kAcceptRetryDelay = std::chrono::milliseconds(100);
+}  // namespace
+
 class Listener : public std::enable_shared_from_this<Listener>
 {
   net::io_context& ioc_;
   Tcp::acceptor acceptor_;
-  net::steady_timer accept_retry_;
+  net::steady_timer retry_timer_;
+  // Set while accepts fail, so the warning goes out once per episode.
+  bool accept_failing_ = false;
   std::shared_ptr<TileGenerator> generator_;
   std::shared_ptr<TclEvaluator> tcl_eval_;
   std::shared_ptr<TimingReport> timing_report_;
@@ -1800,11 +1849,13 @@ class Listener : public std::enable_shared_from_this<Listener>
   uint16_t port() const { return acceptor_.local_endpoint().port(); }
 
   // Close the acceptor so its destructor doesn't touch a dying
-  // io_context.  Called from WebServer::stop() before ioc_.reset().
+  // io_context.  Called after the io threads are joined: the acceptor and
+  // the retry timer belong to them.
   void close()
   {
     beast::error_code ec;
     acceptor_.close(ec);
+    retry_timer_.cancel();
   }
 
  private:
@@ -1826,7 +1877,7 @@ Listener::Listener(net::io_context& ioc,
                    fsv::FieldSolver* field_solver)
     : ioc_(ioc),
       acceptor_(ioc),
-      accept_retry_(ioc),
+      retry_timer_(ioc),
       generator_(std::move(generator)),
       tcl_eval_(std::move(tcl_eval)),
       timing_report_(std::move(timing_report)),
@@ -1869,8 +1920,8 @@ Listener::Listener(net::io_context& ioc,
 
 void Listener::do_accept()
 {
-  // A strand per connection: a stream's timer must not run alongside its
-  // reads and writes.
+  // Beast runs a stream's internal operations, and its timer, on the
+  // socket's executor, so each connection's socket gets its own strand.
   acceptor_.async_accept(
       net::make_strand(ioc_),
       [self = shared_from_this()](beast::error_code ec, Tcp::socket socket) {
@@ -1880,18 +1931,20 @@ void Listener::do_accept()
 
 void Listener::on_accept(beast::error_code ec, Tcp::socket socket)
 {
-  if (!ec) {
-    // Like the acceptor's: not inherited by a browser or a Tcl `exec`.
-    fcntl(socket.native_handle(), F_SETFD, FD_CLOEXEC);
-  }
   if (ec) {
     debugPrint(logger_, utl::WEB, "http", 1, "accept error: {}", ec.message());
     if (ec == net::error::operation_aborted || !acceptor_.is_open()) {
       return;
     }
-    // Out of descriptors, say: retrying at once would only spin.
-    accept_retry_.expires_after(std::chrono::milliseconds(100));
-    accept_retry_.async_wait(
+    if (!accept_failing_) {
+      accept_failing_ = true;
+      logger_->warn(utl::WEB,
+                    148,
+                    "Cannot accept connections ({}); retrying.",
+                    ec.message());
+    }
+    retry_timer_.expires_after(kAcceptRetryDelay);
+    retry_timer_.async_wait(
         [self = shared_from_this()](const beast::error_code& wait_ec) {
           if (!wait_ec && self->acceptor_.is_open()) {
             self->do_accept();
@@ -1899,6 +1952,9 @@ void Listener::on_accept(beast::error_code ec, Tcp::socket socket)
         });
     return;
   }
+  accept_failing_ = false;
+  // Like the acceptor's: not inherited by a browser or a Tcl `exec`.
+  fcntl(socket.native_handle(), F_SETFD, FD_CLOEXEC);
   if (auto slot = connections_->tryAcquire()) {
     // Route through DetectSession to handle both HTTP and WebSocket
     std::make_shared<DetectSession>(std::move(socket),
@@ -2557,55 +2613,6 @@ void WebServer::saveImage(const std::string& filename,
                         &image.overlays);
 }
 
-namespace {
-
-// Parse a color given as "#rgb", "#rrggbb", or a small set of names.
-// Defaults to opaque white on empty/unknown input.
-Color parseColorString(const std::string& s)
-{
-  Color c{.r = 255, .g = 255, .b = 255, .a = 255};
-  if (s.empty()) {
-    return c;
-  }
-  std::string lower;
-  lower.reserve(s.size());
-  for (char ch : s) {
-    lower.push_back(static_cast<char>(std::tolower(ch)));
-  }
-  static const std::map<std::string, Color> kNamed = {
-      {"white", {255, 255, 255, 255}},
-      {"black", {0, 0, 0, 255}},
-      {"red", {255, 0, 0, 255}},
-      {"green", {0, 255, 0, 255}},
-      {"blue", {0, 0, 255, 255}},
-      {"yellow", {255, 255, 0, 255}},
-      {"cyan", {0, 255, 255, 255}},
-      {"magenta", {255, 0, 255, 255}},
-  };
-  const auto it = kNamed.find(lower);
-  if (it != kNamed.end()) {
-    return it->second;
-  }
-  if (lower[0] == '#') {
-    lower.erase(0, 1);
-  }
-  auto hex = [](const std::string& h) {
-    return static_cast<unsigned char>(std::strtol(h.c_str(), nullptr, 16));
-  };
-  if (lower.size() == 6) {
-    c.r = hex(lower.substr(0, 2));
-    c.g = hex(lower.substr(2, 2));
-    c.b = hex(lower.substr(4, 2));
-  } else if (lower.size() == 3) {
-    c.r = hex(std::string(2, lower[0]));
-    c.g = hex(std::string(2, lower[1]));
-    c.b = hex(std::string(2, lower[2]));
-  }
-  return c;
-}
-
-}  // namespace
-
 // Push the current label set to every connected client.  Labels sit outside
 // ODB, so no design-change callback fires for them and a Tcl-driven edit
 // would otherwise leave every open browser showing the old set.  A no-op
@@ -2648,8 +2655,13 @@ std::string WebServer::addLabel(const int x,
                    anchor_name,
                    choices);
   }
+  // The Qt gui's colors (gui::add_label), so a script means the same color
+  // in either viewer; an unknown one is an error there as here.
+  const Color label_color
+      = color.empty() ? Color{.r = 255, .g = 255, .b = 255, .a = 255}
+                      : toTileColor(Painter::stringToColor(color, logger_));
   const std::string result = generator_->addLabel(
-      {x, y}, text, parseColorString(color), size, anchor_name, name);
+      {x, y}, text, label_color, size, anchor_name, name);
   if (result.empty()) {
     logger_->warn(utl::WEB, 57, "Label name '{}' already exists.", name);
   } else {

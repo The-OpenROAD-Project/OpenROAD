@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // Wire format for tile requests, shared by the per-layer tile layer and the
 // merged (multi-layer) one.

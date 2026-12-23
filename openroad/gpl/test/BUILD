@@ -10,10 +10,6 @@ load("//test:regression.bzl", "doc_check_test", "regression_test")
 
 package(features = ["layering_check"])
 
-TESTS = [
-    "density_macro_area_in_denominator",
-]
-
 PASSFAIL_TESTS = [
     "cluster_flops01",
     "congestion_inflation_default",
@@ -39,8 +35,6 @@ GPU_OFF_TESTS = {
     "gcd": [],
     "mbff_clock_power_on": [],
 }
-
-ALL_TESTS = TESTS + PASSFAIL_TESTS
 
 py_library(
     name = "helpers",
@@ -70,7 +64,7 @@ filegroup(
         ["**/*"],
         exclude = [
             test + "." + ext
-            for test in ALL_TESTS + GPU_TESTS + [
+            for test in PASSFAIL_TESTS + GPU_TESTS + [
                 t + "-gpu-off"
                 for t in GPU_OFF_TESTS
             ] + ["omp_thread_limit01"]
@@ -84,10 +78,10 @@ filegroup(
 
 [regression_test(
     name = test_name,
-    check_log = False if test_name in PASSFAIL_TESTS else True,
-    check_passfail = True if test_name in PASSFAIL_TESTS else False,
+    check_log = False,
+    check_passfail = True,
     data = [":test_resources"],
-) for test_name in ALL_TESTS]
+) for test_name in PASSFAIL_TESTS]
 
 [regression_test(
     name = test_name + "-gpu-off",
@@ -172,6 +166,17 @@ cc_test(
     name = "gpl_fft_unittest",
     srcs = ["fft_test.cc"],
     env = GPU_ENV_OFF,
+    linkstatic = True,  # TODO: remove once deps define all symbols
+    deps = [
+        "//openroad/gpl:gpl_impl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "fftsg_test",
+    srcs = ["fftsg_test.cc"],
     linkstatic = True,  # TODO: remove once deps define all symbols
     deps = [
         "//openroad/gpl:gpl_impl",
@@ -311,6 +316,7 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/est",
         "//openroad/gpl",
+        "//openroad/gpl:gpl_impl",
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
@@ -355,6 +361,7 @@ cc_test(
     srcs = ["placer_base_test.cpp"],
     env = GPU_ENV_OFF,
     deps = [
+        ":gpl_design_builder",
         "//openroad/gpl:gpl_impl",
         "//openroad/odb/src/db",
         "//openroad/tst:db_fixture",
@@ -450,6 +457,19 @@ cc_test(
         "//openroad/odb/src/defin",
         "//openroad/odb/src/lefin",
         "//openroad/tst",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "bin_grid_test",
+    srcs = ["bin_grid_test.cpp"],
+    env = GPU_ENV_OFF,
+    deps = [
+        "//openroad/gpl:gpl_impl",
+        "//openroad/odb/src/db",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

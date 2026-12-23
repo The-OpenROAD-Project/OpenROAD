@@ -8,8 +8,8 @@ import { dom } from './setup-dom.js';
 const {
     anyGroupOn, chipletLayerExceptions, layerRangeSet, nonSolidPatterns,
     populateDisplayControls,
-} = await import('../../src/display-controls.js');
-const { beginSelection } = await import('../../src/ui-utils.js');
+} = await import('../../out/display-controls.js');
+const { beginSelection } = await import('../../out/ui-utils.js');
 
 // 10 layers: Metal1, Via1, Metal2, Via2, ... Metal5, Via5
 const COUNT = 10;

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
     showGlobalConnectDialog,
     showInsertBufferDialog,
-} from '../../src/edit-dialogs.js';
+} from '../../out/edit-dialogs.js';
 
 function waitMicrotasks() {
     return new Promise(resolve => setTimeout(resolve, 0));

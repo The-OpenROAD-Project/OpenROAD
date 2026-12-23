@@ -322,9 +322,12 @@ endpoints are not classified as the built-in groups' are. Repair moves can
 change an endpoint's paths outside the group, which can get worse; an
 unrestricted `repair_timing` afterwards repairs those.
 
-Group membership comes from OpenSTA, so a `-path_group` run costs one path
-query per violating endpoint per pass. On a design with a few hundred
-violating endpoints this is roughly 15% on top of an unrestricted run.
+Group membership is evaluated by scanning endpoints directly with OpenSTA's
+`VisitPathEnds` rather than running per-endpoint `findPathEnds` queries,
+pruning non-violating endpoints in O(1) from cached vertex slacks (in scalar
+mode) and parallelizing large scans across `set_thread_count` workers. Under
+`PARALLEL_EVAL`, endpoint worst paths are cached across the batch and WNS/TNS
+are collected in one pass, keeping runtime close to an unrestricted run.
 
 The startpoint TNS column only reflects the start side of the group, since a
 startpoint's worst path can leave the group.
@@ -635,40 +638,27 @@ reset_opt_config
 ### Setting Global Sizing Configuration
 
 The `set_global_sizing_config` command configures the Lagrangian-Relaxation
-global sizing driver. These options only affect
-`repair_timing -phases GLOBAL_SIZING`; they have no effect on other phases.
-Values persist on the block as dbProperties.
-
-Typical use sets only `-presize_mode` and `-include_clock_network`; the
-remaining options are LR-algorithm tuning hyperparameters that most users
-should leave at their defaults.
+global gate sizing phase (`repair_timing -phases GLOBAL_SIZING`). Values
+persist on the block as dbProperties.
 
 ```tcl
 set_global_sizing_config
-    [-presize_mode mode]
-    [-include_clock_network boolean_value]
-    [-setup_slack_margin float_value]
     [-max_iterations int_value]
-    [-beta float_value]
-    [-mu_exponent float_value]
-    [-lambda_floor float_value]
     [-timing_bias float_value]
-    [-budget_safety_factor float_value]
+    [-power_objective objective]
+    [-size_registers boolean_value]
+    [-include_clock_network boolean_value]
 ```
 
 #### Options
 
 | Switch Name | Description |
 | ----- | ----- |
-| `-presize_mode` | Pre-LR initialization. One of `disabled` (default), `min_size_max_vt` (replace every editable instance with its smallest-leakage equivalent), or `max_size_min_vt` (replace every editable instance with its largest-leakage equivalent). |
-| `-include_clock_network` | If true, allow global sizing to size clock network instances. Default false (clock instances are excluded). |
-| `-setup_slack_margin` | WNS target for the LR convergence check. Default 0.0. |
-| `-max_iterations` | Maximum LR outer-loop iterations. Default 20. |
-| `-beta` | Step size α for the dual-subgradient update on λ. Default 0.6. |
-| `-mu_exponent` | Endpoint seed exponent for μ. Default 2.0. |
-| `-lambda_floor` | Floor on per-edge multipliers so unused arcs can re-enter. Default 1e-12. |
-| `-timing_bias` | Dimensionless balance between timing pressure and leakage cost. Default 64.0. |
-| `-budget_safety_factor` | Safety derate (≤ 1) on the per-gate distributed downsize budget. Default 1.0. |
+| `-max_iterations` | Maximum number of LR iterations. Default 20. |
+| `-timing_bias` | Dimensionless timing weight multiplier relative to power in the LR objective. Default 1.0. |
+| `-power_objective` | Power metric minimized by global sizing: `total` (default; leakage plus internal and input-pin switching power using OpenSTA switching activities) or `leakage` (static cell leakage). |
+| `-size_registers` | If true, allow global sizing to resize flip-flops (latches are excluded). Default false. |
+| `-include_clock_network` | If true, allow global sizing to resize cells driving clock nets. Default false. |
 
 ### Reporting Global Sizing Configuration
 
@@ -689,15 +679,11 @@ policy's built-in defaults.
 
 ```tcl
 reset_global_sizing_config
-    [-presize_mode]
-    [-include_clock_network]
-    [-setup_slack_margin]
     [-max_iterations]
-    [-beta]
-    [-mu_exponent]
-    [-lambda_floor]
     [-timing_bias]
-    [-budget_safety_factor]
+    [-power_objective]
+    [-size_registers]
+    [-include_clock_network]
 ```
 
 ### Finding Equivalent Cells

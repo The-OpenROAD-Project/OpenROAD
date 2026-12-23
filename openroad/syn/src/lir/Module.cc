@@ -163,17 +163,26 @@ ObjId Module::appendInlineConst(int width, uint32_t bits, uint32_t x_mask)
 
 size_t Module::memoryBytes() const
 {
+  const size_t empty_attr_buckets = decltype(obj_attrs_)().bucket_count();
+  const size_t attr_buckets = obj_attrs_.bucket_count();
+  const size_t attr_bytes
+      = attr_buckets > empty_attr_buckets
+            ? attr_buckets
+                  * (sizeof(std::pair<const ObjIndex, ObjAttributes>) + 1)
+            : 0;
+  const size_t empty_loc_buckets = decltype(obj_locs_)().bucket_count();
+  const size_t loc_buckets = obj_locs_.bucket_count();
+  const size_t loc_bytes
+      = loc_buckets > empty_loc_buckets
+            ? loc_buckets * (sizeof(std::pair<const ObjIndex, SourceLoc>) + 1)
+            : 0;
   return objs_.capacity() * sizeof(ObjRecord)
          + fanins_.capacity() * sizeof(ObjId)
          + inputs_.capacity() * sizeof(ObjId)
          + outputs_.capacity() * sizeof(ObjId)
          + input_names_.capacity() * sizeof(NameId)
          + output_names_.capacity() * sizeof(NameId)
-         + obj_names_.capacity() * sizeof(NameId)
-         + obj_attrs_.bucket_count()
-               * (sizeof(std::pair<const ObjIndex, ObjAttributes>) + 1)
-         + obj_locs_.bucket_count()
-               * (sizeof(std::pair<const ObjIndex, SourceLoc>) + 1)
+         + obj_names_.capacity() * sizeof(NameId) + attr_bytes + loc_bytes
          + reg_classes_.memoryBytes();
 }
 
@@ -191,7 +200,8 @@ bool Module::nameIsNetName(ObjId id) const
     case Op::kCell:
       return false;
     case Op::kRegOut:
-      return !regClass(id).isMapped();
+      return regClassId(id).rawIndex() >= reg_classes_.size()
+             || !regClass(id).isMapped();
     default:
       return true;
   }
@@ -208,6 +218,29 @@ bool Module::takesNetName(ObjId id) const
     default:
       return nameIsNetName(id);
   }
+}
+
+bool Module::driverCarriesNetProtection(ObjId id) const
+{
+  const Op obj_op = op(id);
+  if (!lir::driverCarriesNetProtection(obj_op)) {
+    return false;
+  }
+  if (obj_op != Op::kFan) {
+    return true;
+  }
+  if (faninCount(id) != 1) {
+    return false;
+  }
+  const ObjId owner = fanOwner(id);
+  if (!isValid(owner)) {
+    return false;
+  }
+  const Op owner_op = op(owner);
+  return owner_op == Op::kCell || owner_op == Op::kInst
+         || (owner_op == Op::kRegOut
+             && regClassId(owner).rawIndex() < reg_classes_.size()
+             && regClass(owner).isMapped());
 }
 
 uint64_t Module::objChecksum(const Design& design, ObjId id) const
