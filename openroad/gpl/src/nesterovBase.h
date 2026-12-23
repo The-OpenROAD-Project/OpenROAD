@@ -955,6 +955,21 @@ class NesterovBaseCommon
   void getAllWireLengthGradientsWA(const std::vector<GCellHandle>& gCells,
                                    std::vector<FloatPoint>& out);
 
+  // Bulk per-cell wirelength preconditioner, indexed parallel to `gCells`;
+  // `out` pre-sized by the caller. Dispatches through wl_grad_backend_, so
+  // it reads the state the last updateWireLengthForceWA left on whichever
+  // backend computed it. Defined in wirelengthGradient.cpp.
+  void getAllWireLengthPreconditioners(const std::vector<GCellHandle>& gCells,
+                                       std::vector<FloatPoint>& out);
+
+  // CPU body of getAllWireLengthPreconditioners: getWireLengthPreconditioner
+  // for each cell. Called by CpuWirelengthGradientBackend. Defined in
+  // nesterovBase.cpp.
+  void getWireLengthPreconditioners(const std::vector<GCellHandle>& gCells,
+                                    std::vector<FloatPoint>& out,
+                                    float wlCoeffX,
+                                    float wlCoeffY) const;
+
   // Bulk wirelength gradient routine that iterates and accumulates over pins.
   // Called by CpuWirelengthGradientBackend::getCellGradients. Defined in
   // nesterovBase.cpp.
@@ -1525,6 +1540,7 @@ class NesterovBase
   // Scratch buffers overwritten on every updateGradients() call.
   std::vector<FloatPoint> wireLengthGrads_;
   std::vector<FloatPoint> densityGrads_;
+  std::vector<FloatPoint> wireLengthPreconds_;
 
   // x_st and x0_st
   std::vector<FloatPoint> curCoordi_;

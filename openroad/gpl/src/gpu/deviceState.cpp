@@ -83,6 +83,8 @@ void DeviceState::buildTopology(const std::vector<GCell>& gCellStor,
   s.d_pin_a_neg_y = Kokkos::View<float*>("ds_pin_a_neg_y", num_pins_);
   s.d_pin_grad_x = Kokkos::View<float*>("ds_pin_grad_x", num_pins_);
   s.d_pin_grad_y = Kokkos::View<float*>("ds_pin_grad_y", num_pins_);
+  s.d_pin_wl_precond_x = Kokkos::View<float*>("ds_pin_wl_precond_x", num_pins_);
+  s.d_pin_wl_precond_y = Kokkos::View<float*>("ds_pin_wl_precond_y", num_pins_);
 
   s.d_net_lx = Kokkos::View<int*>("ds_net_lx", num_nets_);
   s.d_net_ly = Kokkos::View<int*>("ds_net_ly", num_nets_);
@@ -105,6 +107,12 @@ void DeviceState::buildTopology(const std::vector<GCell>& gCellStor,
   s.d_inst_wl_grad_y = Kokkos::View<float*>("ds_inst_wl_grad_y", num_insts_);
   s.h_inst_wl_grad_x = Kokkos::create_mirror_view(s.d_inst_wl_grad_x);
   s.h_inst_wl_grad_y = Kokkos::create_mirror_view(s.d_inst_wl_grad_y);
+  s.d_inst_wl_precond_x
+      = Kokkos::View<float*>("ds_inst_wl_precond_x", num_insts_);
+  s.d_inst_wl_precond_y
+      = Kokkos::View<float*>("ds_inst_wl_precond_y", num_insts_);
+  s.h_inst_wl_precond_x = Kokkos::create_mirror_view(s.d_inst_wl_precond_x);
+  s.h_inst_wl_precond_y = Kokkos::create_mirror_view(s.d_inst_wl_precond_y);
 
   // ---- Build host CSR + static pin attributes ----
   // I/O pins (BTerm) have no owning GCell, so they resolve to inst_id = -1

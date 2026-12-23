@@ -1835,6 +1835,22 @@ void NesterovBaseCommon::getWireLengthGradientsWA(
   }
 }
 
+void NesterovBaseCommon::getWireLengthPreconditioners(
+    const std::vector<GCellHandle>& gCells,
+    std::vector<FloatPoint>& out,
+    const float wlCoeffX,
+    const float wlCoeffY) const
+{
+  assert(out.size() == gCells.size());
+  const auto& kokkos_ctx = getKokkosContext();
+  Kokkos::parallel_for("gpl::wirelengthPreconditioners",
+                       HostRange(kokkos_ctx.space, 0, gCells.size()),
+                       [&](const std::size_t i) {
+                         out[i] = getWireLengthPreconditioner(
+                             gCells[i], wlCoeffX, wlCoeffY);
+                       });
+}
+
 FloatPoint NesterovBaseCommon::getWireLengthPreconditioner(
     const GCell* gCell,
     const float wlCoeffX,
@@ -3643,6 +3659,9 @@ void NesterovBase::updateGradients(std::vector<FloatPoint>& sumGrads,
   debugPrint(
       log_, GPL, "updateGrad", 1, "DensityPenalty: {:g}", densityPenalty_);
 
+  (void) wlCoeffX;
+  (void) wlCoeffY;
+
 #ifdef ENABLE_GPU
   if (nb_device_ctx_) {
     SumGradSlot target = SumGradSlot::Cur;
@@ -3696,6 +3715,10 @@ void NesterovBase::updateGradients(std::vector<FloatPoint>& sumGrads,
   // expected to have already run.
   nbc_->getAllWireLengthGradientsWA(nb_gcells_, wireLengthGrads);
   density_grad_backend_->getCellGradients(nb_gcells_, densityGrads);
+  // From the WL backend, not the host pins: with the GPU backend the host
+  // exp sums are stale.
+  wireLengthPreconds_.resize(nb_gcells_.size());
+  nbc_->getAllWireLengthPreconditioners(nb_gcells_, wireLengthPreconds_);
 
   // Two-phase: parallel per-cell compute, then deterministic serial reduce.
 
@@ -3712,8 +3735,7 @@ void NesterovBase::updateGradients(std::vector<FloatPoint>& sumGrads,
         sumGrads[i].y
             = wireLengthGrads[i].y + densityPenalty_ * densityGrads[i].y;
 
-        const FloatPoint wireLengthPreCondi
-            = nbc_->getWireLengthPreconditioner(gCell, wlCoeffX, wlCoeffY);
+        const FloatPoint& wireLengthPreCondi = wireLengthPreconds_[i];
         FloatPoint densityPrecondi = getDensityPreconditioner(gCell);
 
         FloatPoint sumPrecondi(

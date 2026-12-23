@@ -49,6 +49,13 @@ class CpuWirelengthGradientBackend : public WirelengthGradientBackend
         gCells, out, last_wl_coef_x_, last_wl_coef_y_);
   }
 
+  void getCellPreconditioners(const std::vector<GCellHandle>& gCells,
+                              std::vector<FloatPoint>& out) override
+  {
+    nbc_->getWireLengthPreconditioners(
+        gCells, out, last_wl_coef_x_, last_wl_coef_y_);
+  }
+
   FloatPoint getCellGradient(const GCell* gCell) override
   {
     return nbc_->getWireLengthGradientWA(
@@ -105,6 +112,13 @@ void NesterovBaseCommon::getAllWireLengthGradientsWA(
     std::vector<FloatPoint>& out)
 {
   wl_grad_backend_->getCellGradients(gCells, out);
+}
+
+void NesterovBaseCommon::getAllWireLengthPreconditioners(
+    const std::vector<GCellHandle>& gCells,
+    std::vector<FloatPoint>& out)
+{
+  wl_grad_backend_->getCellPreconditioners(gCells, out);
 }
 
 void NesterovBaseCommon::prepareDeviceWlGradients()

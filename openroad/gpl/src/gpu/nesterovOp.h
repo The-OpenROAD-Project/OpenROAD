@@ -15,9 +15,9 @@ struct KokkosDeviceState;
 namespace nestop {
 
 // K_gradCombine: updateGradients loop body replacement.
-// Reads d_wl_grad, d_density_grad. Writes one of the d_*_sum_grads slots
-// chosen by `target`. Returns wireLengthGradSum and densityGradSum via
-// parallel_reduce.
+// Reads d_wl_grad, d_density_grad, d_wl_precond_x/y. Writes one of the
+// d_*_sum_grads slots chosen by `target`. Returns wireLengthGradSum and
+// densityGradSum via parallel_reduce.
 void launchGradCombine(KokkosNesterovState& ns,
                        int n_cells,
                        float density_penalty,
@@ -52,8 +52,8 @@ void launchScatterToDeviceState(const KokkosNesterovState& ns,
                                 int n_cells,
                                 SlpSlot source);
 
-// K_scatterGradsToNB: copy inst WL/density grads from DeviceState's
-// d_inst_wl_grad/d_inst_density_grad to NB arrays. Fillers get 0 for WL.
+// K_scatterGradsToNB: copy inst WL grads and WL preconditioners from
+// DeviceState's d_inst_wl_grad/d_inst_wl_precond to NB arrays. Fillers get 0.
 void launchScatterGradsToNB(KokkosNesterovState& ns,
                             const KokkosDeviceState& ds,
                             int n_cells);

@@ -75,15 +75,16 @@ void GpuWirelengthGradientBackend::updateForce(float wlCoefX, float wlCoefY)
 
 void GpuWirelengthGradientBackend::prepareDeviceGradients()
 {
-  // K5 gather only — leaves the result in d_inst_wl_grad_* for the NB-level
+  // K5 gather only — leaves the result in d_inst_wl_grad_* and
+  // d_inst_wl_precond_* for the NB-level
   // device scatter (scatterWLGradsToNB). No D2H.
   KokkosDeviceState& ds = impl_->device_state->kokkos();
   wlop::launchGatherInstGrad(ds, impl_->device_state->numInsts());
 }
 
-// Pull device per-inst gradients into the host mirror. Idempotent for the
-// same updateForce call (cached via Impl::host_grad_valid) so single-cell
-// follow-up reads skip the K5 + copy.
+// Pull device per-inst gradients and preconditioners into the host mirror.
+// Idempotent for the same updateForce call (cached via Impl::host_grad_valid)
+// so single-cell follow-up reads skip the K5 + copy.
 void GpuWirelengthGradientBackend::materializeHostGrad()
 {
   Impl& s = *impl_;
@@ -96,6 +97,8 @@ void GpuWirelengthGradientBackend::materializeHostGrad()
   wlop::launchGatherInstGrad(ds, n_insts);
   Kokkos::deep_copy(ds.h_inst_wl_grad_x, ds.d_inst_wl_grad_x);
   Kokkos::deep_copy(ds.h_inst_wl_grad_y, ds.d_inst_wl_grad_y);
+  Kokkos::deep_copy(ds.h_inst_wl_precond_x, ds.d_inst_wl_precond_x);
+  Kokkos::deep_copy(ds.h_inst_wl_precond_y, ds.d_inst_wl_precond_y);
   s.host_grad_valid = true;
 }
 
@@ -113,6 +116,23 @@ void GpuWirelengthGradientBackend::getCellGradients(
       gCells,
       [&](std::size_t idx) {
         return FloatPoint(ds.h_inst_wl_grad_x(idx), ds.h_inst_wl_grad_y(idx));
+      },
+      [](const GCellHandle&) { return FloatPoint(0.0f, 0.0f); },
+      out);
+}
+
+void GpuWirelengthGradientBackend::getCellPreconditioners(
+    const std::vector<GCellHandle>& gCells,
+    std::vector<FloatPoint>& out)
+{
+  materializeHostGrad();
+  KokkosDeviceState& ds = impl_->device_state->kokkos();
+  // Same mapping as getCellGradients; fillers have no pins and get 0.
+  mapNbcGrads(
+      gCells,
+      [&](std::size_t idx) {
+        return FloatPoint(ds.h_inst_wl_precond_x(idx),
+                          ds.h_inst_wl_precond_y(idx));
       },
       [](const GCellHandle&) { return FloatPoint(0.0f, 0.0f); },
       out);
