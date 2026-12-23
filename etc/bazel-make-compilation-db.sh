@@ -101,9 +101,9 @@ function emit_path(prefix, p,    rel, rp) {
     print p
   }
 }
-/^[[:space:]]*Command Line:/ { in_cmd = 1; next }
+/^[[:space:]]*Command Line:/ { in_cmd = 1; next; }
 in_cmd {
-  ended = ($0 ~ /\)$/)
+  cmd_ended = ($0 ~ /\)$/)  # end of command with closing parenthesis
   tok = unquote($0)
   if (state == "isystem") {
     # Skip implicit cc_binary/runtime deps (rules_cc, bazel_tools, llvm); bant already emits them.
@@ -142,7 +142,7 @@ in_cmd {
   } else if (tok == "-Xclang") {
     state = "xclang1"
   }
-  if (ended) { in_cmd = 0; exit }
+  if (cmd_ended) { in_cmd = 0; }
 }
 ' >> "${TMP_COMPILEFLAGS}"
 
