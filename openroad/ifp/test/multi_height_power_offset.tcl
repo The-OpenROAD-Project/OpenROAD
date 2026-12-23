@@ -18,3 +18,9 @@ initialize_floorplan -die_area "0 0 20 14" \
   -core_area "0 0 20 14" \
   -site InsetBaseSite \
   -additional_sites {DoubleExtSite}
+
+# Verify full-height straps do not hide the VDD edge rails of a 2H site.
+initialize_floorplan -die_area "0 0 20 14" \
+  -core_area "0 0 20 14" \
+  -site FreePDK45_38x28_10R_NP_162NW_34O \
+  -additional_sites {DoubleStrapTapSite}

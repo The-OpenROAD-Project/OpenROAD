@@ -88,8 +88,9 @@ struct MasterRails
   std::optional<odb::dbSigType> top;
 };
 
-// Returns the {bottom, top} power rail nets of a master from routing PG shapes
-// touching its placement boundary edges.
+// Returns the {bottom, top} power rail nets of a master. For each edge the
+// supply with the outermost shape center is the candidate, so full-height
+// straps don't hide the rails; it is a rail only if it reaches that edge.
 MasterRails inferMasterRails(odb::dbMaster* master)
 {
   odb::Rect bbox;
@@ -97,10 +98,17 @@ MasterRails inferMasterRails(odb::dbMaster* master)
   const int y_bot = bbox.yMin();
   const int y_top = bbox.yMax();
 
-  bool top_vdd = false;
-  bool top_vss = false;
-  bool bot_vdd = false;
-  bool bot_vss = false;
+  // Range of the shapes' y-centers per supply.
+  int max_pwr = std::numeric_limits<int>::min();
+  int min_pwr = std::numeric_limits<int>::max();
+  int max_gnd = std::numeric_limits<int>::min();
+  int min_gnd = std::numeric_limits<int>::max();
+
+  // Full y-extent of the shapes per supply.
+  int pwr_hi = std::numeric_limits<int>::min();
+  int pwr_lo = std::numeric_limits<int>::max();
+  int gnd_hi = std::numeric_limits<int>::min();
+  int gnd_lo = std::numeric_limits<int>::max();
 
   for (odb::dbMTerm* mterm : master->getMTerms()) {
     const odb::dbSigType st = mterm->getSigType();
@@ -118,30 +126,30 @@ MasterRails inferMasterRails(odb::dbMaster* master)
           continue;
         }
         const odb::Rect rect = box->getBox();
-        if (rect.yMin() <= y_top && rect.yMax() >= y_top) {
-          if (is_pwr) {
-            top_vdd = true;
-          } else {
-            top_vss = true;
-          }
-        }
-        if (rect.yMin() <= y_bot && rect.yMax() >= y_bot) {
-          if (is_pwr) {
-            bot_vdd = true;
-          } else {
-            bot_vss = true;
-          }
+        const int y = rect.yCenter();
+        if (is_pwr) {
+          min_pwr = std::min(min_pwr, y);
+          max_pwr = std::max(max_pwr, y);
+          pwr_lo = std::min(pwr_lo, rect.yMin());
+          pwr_hi = std::max(pwr_hi, rect.yMax());
+        } else {
+          min_gnd = std::min(min_gnd, y);
+          max_gnd = std::max(max_gnd, y);
+          gnd_lo = std::min(gnd_lo, rect.yMin());
+          gnd_hi = std::max(gnd_hi, rect.yMax());
         }
       }
     }
   }
 
   MasterRails rails;
-  if (bot_vdd != bot_vss) {
-    rails.bot = bot_vdd ? odb::dbSigType::POWER : odb::dbSigType::GROUND;
+  const bool top_is_pwr = max_pwr > max_gnd;
+  const bool bot_is_pwr = min_pwr < min_gnd;
+  if ((top_is_pwr ? pwr_hi : gnd_hi) >= y_top) {
+    rails.top = top_is_pwr ? odb::dbSigType::POWER : odb::dbSigType::GROUND;
   }
-  if (top_vdd != top_vss) {
-    rails.top = top_vdd ? odb::dbSigType::POWER : odb::dbSigType::GROUND;
+  if ((bot_is_pwr ? pwr_lo : gnd_lo) <= y_bot) {
+    rails.bot = bot_is_pwr ? odb::dbSigType::POWER : odb::dbSigType::GROUND;
   }
   return rails;
 }
