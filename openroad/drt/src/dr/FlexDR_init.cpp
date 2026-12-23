@@ -2,10 +2,8 @@
 // Copyright (c) 2019-2025, The OpenROAD Authors
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -2327,8 +2325,7 @@ void FlexDRWorker::initMazeCost_marker_route_queue_addHistoryCost(
         frMIdx v_idx = 0;
         if (gridGraph_.getValidIdx(
                 objMIdx1.x(), objMIdx1.y(), objMIdx1.z(), v_idx)) {
-          if (viaHistory_.insert(v_idx)) {
-            gridGraph_.addMarkerCostViaByIdx(v_idx);
+          if (gridGraph_.addMarkerCostViaByIdx(v_idx, viaHistoryIdxs_)) {
             vioNets.insert(obj->getNet());
           }
         } else if (std::ranges::find(invalidViaHistoryMarkers_, objMIdx1)
@@ -2378,95 +2375,6 @@ void FlexDRWorker::initMazeCost_marker_route_queue(const frMarker& marker)
   initMazeCost_marker_route_queue_addHistoryCost(marker);
 }
 
-bool FlexDRWorker::ViaHistoryIndexSet::insert(frMIdx idx)
-{
-  auto hash_idx = [](frMIdx v) {
-    uint32_t x = static_cast<uint32_t>(v);
-    x ^= x >> 16;
-    x *= 0x7feb352dU;
-    x ^= x >> 15;
-    x *= 0x846ca68bU;
-    x ^= x >> 16;
-    return static_cast<size_t>(x);
-  };
-  if ((idxs_.size() + tombstones_ + 1) * 2 > table_.size()) {
-    const size_t new_cap
-        = std::max<size_t>(64, std::bit_ceil((idxs_.size() + 1) * 4));
-    table_.assign(new_cap, -1);
-    tombstones_ = 0;
-    const size_t mask = new_cap - 1;
-    for (const frMIdx existing : idxs_) {
-      size_t pos = hash_idx(existing) & mask;
-      while (table_[pos] != -1) {
-        pos = (pos + 1) & mask;
-      }
-      table_[pos] = existing;
-    }
-  }
-  const size_t mask = table_.size() - 1;
-  size_t first_tomb = table_.size();
-  for (size_t pos = hash_idx(idx) & mask;; pos = (pos + 1) & mask) {
-    const int32_t val = table_[pos];
-    if (val == idx) {
-      return false;
-    }
-    if (val == -1) {
-      const size_t dst = first_tomb < table_.size() ? first_tomb : pos;
-      if (table_[dst] == -2) {
-        --tombstones_;
-      }
-      table_[dst] = idx;
-      idxs_.push_back(idx);
-      return true;
-    }
-    if (val == -2 && first_tomb == table_.size()) {
-      first_tomb = pos;
-    }
-  }
-}
-
-void FlexDRWorker::ViaHistoryIndexSet::erase(frMIdx idx)
-{
-  if (table_.empty()) {
-    return;
-  }
-  uint32_t x = static_cast<uint32_t>(idx);
-  x ^= x >> 16;
-  x *= 0x7feb352dU;
-  x ^= x >> 15;
-  x *= 0x846ca68bU;
-  x ^= x >> 16;
-  const size_t mask = table_.size() - 1;
-  for (size_t pos = static_cast<size_t>(x) & mask;; pos = (pos + 1) & mask) {
-    const int32_t val = table_[pos];
-    if (val == idx) {
-      table_[pos] = -2;
-      ++tombstones_;
-      return;
-    }
-    if (val == -1) {
-      return;
-    }
-  }
-}
-
-void FlexDRWorker::ViaHistoryIndexSet::clearTombstonesIfEmpty()
-{
-  if (idxs_.empty() && tombstones_ > 0) {
-    std::ranges::fill(table_, -1);
-    tombstones_ = 0;
-  }
-}
-
-void FlexDRWorker::ViaHistoryIndexSet::cleanup()
-{
-  idxs_.clear();
-  idxs_.shrink_to_fit();
-  table_.clear();
-  table_.shrink_to_fit();
-  tombstones_ = 0;
-}
-
 void FlexDRWorker::route_queue_resetRipup()
 {
   for (auto& net : nets_) {
@@ -2485,18 +2393,15 @@ void FlexDRWorker::route_queue_markerCostDecay()
       ++i;
     }
   }
-  auto& via_idxs = viaHistory_.idxs();
-  for (size_t i = 0; i < via_idxs.size();) {
-    const frMIdx idx = via_idxs[i];
+  for (size_t i = 0; i < viaHistoryIdxs_.size();) {
+    const frMIdx idx = viaHistoryIdxs_[i];
     if (gridGraph_.decayMarkerCostViaByIdx(idx, workerMarkerDecay_)) {
-      viaHistory_.erase(idx);
-      via_idxs[i] = via_idxs.back();
-      via_idxs.pop_back();
+      viaHistoryIdxs_[i] = viaHistoryIdxs_.back();
+      viaHistoryIdxs_.pop_back();
     } else {
       ++i;
     }
   }
-  viaHistory_.clearTombstonesIfEmpty();
   invalidViaHistoryMarkers_.clear();
 }
 

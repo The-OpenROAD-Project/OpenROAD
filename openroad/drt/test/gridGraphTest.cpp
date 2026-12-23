@@ -545,51 +545,39 @@ TEST_F(Fixture, FlatMarkerHistoryStridedPlanarAndViaSet)
   EXPECT_EQ(newly_marked.size(), 1);
   EXPECT_EQ(planar_cost(1, 1, 0), 10);
 
-  // Via valid index lookup + add/decay by index.
+  // Via valid index lookup + add/decay by index with Node::inViaHistory dedup.
   frMIdx v_idx = -1;
   EXPECT_FALSE(graph.getValidIdx(-1, 0, 0, v_idx));
   EXPECT_FALSE(graph.getValidIdx(0, 0, 5, v_idx));
   ASSERT_TRUE(graph.getValidIdx(2, 2, 0, v_idx));
-  graph.addMarkerCostViaByIdx(v_idx);
+  std::vector<frMIdx> via_history;
+  EXPECT_TRUE(graph.addMarkerCostViaByIdx(v_idx, via_history));
+  EXPECT_EQ(via_history.size(), 1);
+  EXPECT_EQ(via_history[0], v_idx);
   EXPECT_EQ(via_cost(2, 2, 0), 10);
+  // Duplicate add while in via history must be a no-op.
+  EXPECT_FALSE(graph.addMarkerCostViaByIdx(v_idx, via_history));
+  EXPECT_EQ(via_history.size(), 1);
+  EXPECT_EQ(via_cost(2, 2, 0), 10);
+  // Partial decay keeps the node in via history.
   EXPECT_FALSE(graph.decayMarkerCostViaByIdx(v_idx, 0.5f));
   EXPECT_EQ(via_cost(2, 2, 0), 5);
+  EXPECT_FALSE(graph.addMarkerCostViaByIdx(v_idx, via_history));
+  EXPECT_EQ(via_cost(2, 2, 0), 5);
+  // Decaying to 0 clears inViaHistory so subsequent adds record it again.
   EXPECT_TRUE(graph.decayMarkerCostViaByIdx(v_idx, 0.0f));
   EXPECT_EQ(via_cost(2, 2, 0), 0);
-
-  // ViaHistoryIndexSet: insert/dedup, erase/tombstone reuse, rehash > 64,
-  // clearTombstonesIfEmpty, cleanup.
-  FlexDRWorker::ViaHistoryIndexSet via_set;
-  via_set.erase(42);  // empty table no-op
-  for (frMIdx i = 0; i < 80; ++i) {
-    EXPECT_TRUE(via_set.insert(i * 3));
-    EXPECT_FALSE(via_set.insert(i * 3));
-  }
-  EXPECT_EQ(via_set.idxs().size(), 80);
-  for (frMIdx i = 0; i < 40; ++i) {
-    via_set.erase(i * 3);
-  }
-  EXPECT_EQ(via_set.tombstoneCount(), 40);
-  via_set.idxs().erase(via_set.idxs().begin(), via_set.idxs().begin() + 40);
-  // Still-live keys behind tombstones must still be detected as duplicates.
-  for (frMIdx i = 40; i < 80; ++i) {
-    EXPECT_FALSE(via_set.insert(i * 3));
-  }
-  // Re-inserting erased keys reuses tombstones cleanly.
-  for (frMIdx i = 0; i < 40; ++i) {
-    EXPECT_TRUE(via_set.insert(i * 3));
-  }
-  EXPECT_EQ(via_set.idxs().size(), 80);
-  for (const frMIdx idx : via_set.idxs()) {
-    via_set.erase(idx);
-  }
-  via_set.idxs().clear();
-  via_set.clearTombstonesIfEmpty();
-  EXPECT_EQ(via_set.tombstoneCount(), 0);
-  EXPECT_TRUE(via_set.insert(999));
-  via_set.cleanup();
-  EXPECT_TRUE(via_set.idxs().empty());
-  EXPECT_EQ(via_set.tombstoneCount(), 0);
+  via_history.clear();
+  // Pre-existing via marker cost (e.g. from patch wires via addMarkerCost)
+  // must not suppress recording the node in via history.
+  graph.addMarkerCost(2, 2, 0, frDirEnum::U);
+  EXPECT_EQ(via_cost(2, 2, 0), 10);
+  EXPECT_TRUE(graph.addMarkerCostViaByIdx(v_idx, via_history));
+  EXPECT_EQ(via_history.size(), 1);
+  EXPECT_EQ(via_cost(2, 2, 0), 20);
+  EXPECT_FALSE(graph.addMarkerCostViaByIdx(v_idx, via_history));
+  EXPECT_TRUE(graph.decayMarkerCostViaByIdx(v_idx, 0.0f));
+  EXPECT_EQ(via_cost(2, 2, 0), 0);
 }
 
 TEST_F(Fixture, PlanarRangeMatchesGetIdxForNoneDirection)

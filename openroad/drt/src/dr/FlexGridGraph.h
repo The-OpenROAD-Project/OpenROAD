@@ -702,14 +702,6 @@ class FlexGridGraph
       }
     }
   }
-  void addMarkerCostPlanar(frMIdx x, frMIdx y, frMIdx z)
-  {
-    if (!isValid(x, y, z)) {
-      return;
-    }
-    auto& node = nodes_[getIdx(x, y, z)];
-    node.markerCostPlanar = addToByte(node.markerCostPlanar, 10);
-  }
   bool getValidIdx(frMIdx x, frMIdx y, frMIdx z, frMIdx& idx) const
   {
     if (!isValid(x, y, z)) {
@@ -722,10 +714,16 @@ class FlexGridGraph
     idx = candidate;
     return true;
   }
-  void addMarkerCostViaByIdx(frMIdx idx)
+  bool addMarkerCostViaByIdx(frMIdx idx, std::vector<frMIdx>& newly_marked)
   {
-    auto& node = nodes_[idx];
+    Node& node = nodes_[idx];
+    if (node.inViaHistory) {
+      return false;
+    }
+    node.inViaHistory = 1;
     node.markerCostVia = addToByte(node.markerCostVia, 10);
+    newly_marked.push_back(idx);
+    return true;
   }
   bool decayMarkerCostPlanarByIdx(frMIdx idx, float d)
   {
@@ -743,15 +741,11 @@ class FlexGridGraph
     currCost *= d;
     currCost = std::max(0, currCost);
     node.markerCostVia = currCost;
-    return (node.markerCostVia == 0);
-  }
-  void addMarkerCostVia(frMIdx x, frMIdx y, frMIdx z)
-  {
-    if (!isValid(x, y, z)) {
-      return;
+    if (node.markerCostVia == 0) {
+      node.inViaHistory = 0;
+      return true;
     }
-    auto& node = nodes_[getIdx(x, y, z)];
-    node.markerCostVia = addToByte(node.markerCostVia, 10);
+    return false;
   }
   void addMarkerCost(frMIdx x, frMIdx y, frMIdx z, frDirEnum dir)
   {
@@ -769,32 +763,6 @@ class FlexGridGraph
         default:;
       }
     }
-  }
-  bool decayMarkerCostPlanar(frMIdx x, frMIdx y, frMIdx z, float d)
-  {
-    if (!isValid(x, y, z)) {
-      return true;
-    }
-    auto idx = getIdx(x, y, z);
-    Node& node = nodes_[idx];
-    int currCost = node.markerCostPlanar;
-    currCost *= d;
-    currCost = std::max(0, currCost);
-    node.markerCostPlanar = currCost;
-    return (currCost == 0);
-  }
-  bool decayMarkerCostVia(frMIdx x, frMIdx y, frMIdx z, float d)
-  {
-    if (!isValid(x, y, z)) {
-      return true;
-    }
-    auto idx = getIdx(x, y, z);
-    Node& node = nodes_[idx];
-    int currCost = node.markerCostVia;
-    currCost *= d;
-    currCost = std::max(0, currCost);
-    node.markerCostVia = currCost;
-    return (currCost == 0);
   }
   bool decayMarkerCostPlanar(frMIdx x, frMIdx y, frMIdx z)
   {
@@ -1330,7 +1298,7 @@ class FlexGridGraph
   struct Node
   {
     Node() { std::memset(this, 0, sizeof(Node)); }
-    // Bytes 0..2: flags, A* prevDir, and guide bit (7 bits unused)
+    // Bytes 0..2: flags, A* prevDir, and guide bit (5 bits unused)
     uint8_t isBlockedEast : 1;
     uint8_t isBlockedNorth : 1;
     uint8_t isBlockedUp : 1;
@@ -1351,7 +1319,9 @@ class FlexGridGraph
     uint8_t guideDiffersFromDefault : 1;
     // Exactly two collinear planar edges and no via edge.
     uint8_t isPassThrough : 1;
-    uint8_t unused : 6;
+    // Node is currently tracked in FlexDRWorker::viaHistoryIdxs_.
+    uint8_t inViaHistory : 1;
+    uint8_t unused : 5;
     // Byte 3: 6-bit mask of incident edges (D, S, W, E, N, U)
     uint8_t adjEdgeMask;
     // Bytes 4..15

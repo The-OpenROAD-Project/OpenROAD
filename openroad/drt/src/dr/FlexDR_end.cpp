@@ -673,7 +673,8 @@ void FlexDRWorker::cleanup()
   apSVia_.clear();
   planarHistoryIdxs_.clear();
   planarHistoryIdxs_.shrink_to_fit();
-  viaHistory_.cleanup();
+  viaHistoryIdxs_.clear();
+  viaHistoryIdxs_.shrink_to_fit();
   invalidViaHistoryMarkers_.clear();
   invalidViaHistoryMarkers_.shrink_to_fit();
   historyMarkers_.clear();
