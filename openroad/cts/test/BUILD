@@ -71,6 +71,7 @@ PASSFAIL_TESTS = [
     "dont_touch_timing_buffer",
     "hier_dummy_load",
     "multi_scene_char",
+    "undriven_clock_root",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -266,6 +267,10 @@ filegroup(
             ],
             "twice": [
                 "16sinks.def",
+            ],
+            "undriven_clock_root": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
             ],
             "useful_skew": [
                 "array_tile_ins_delay.lef",

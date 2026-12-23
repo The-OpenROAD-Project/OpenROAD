@@ -9,6 +9,7 @@
 #include "object.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "shapes.h"
 
 namespace utl {
 class Logger;

@@ -11,6 +11,7 @@
 
 #include "odb/db.h"
 #include "odb/normalizeWireConnectivity.h"
+#include "utl/Logger.h"
 
 namespace rcx {
 

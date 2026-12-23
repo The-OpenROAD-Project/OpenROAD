@@ -131,7 +131,7 @@ flowchart TD
     L --> M
     M --> N[MoveCandidate]
     N --> O[MoveCommitter]
-    S --> O
+    S --> P[Resizer::replaceCell]
 ```
 
 `Optimizer` is the top-level driver for one `repair_setup` call. `GlobalSizingPolicy` is not target driven, so it skips the generator and candidate pipeline.
@@ -835,7 +835,7 @@ The default member initializers are the base values. `OptimizationPolicyConfig::
 | Configuration | `OptimizationPolicyConfig.*` |
 | Policy base | `policy/OptimizationPolicy.*`, `policy/ProgressReporter.*` |
 | Legacy policies | `policy/SetupLegacyBase.*`, `policy/SetupLegacyPolicy.*`, `policy/SetupWnsPolicy.*`, `policy/SetupTnsPolicy.*`, `policy/SetupDirectionalPolicy.*`, `policy/SetupLastGaspPolicy.*`, `policy/SetupCritVtSwapPolicy.*`, `policy/SetupReroutePolicy.*` |
-| Global sizing | `policy/GlobalSizingPolicy.*`, `LRSubproblem.*` |
+| Global sizing | `policy/GlobalSizingPolicy.*`, `lr/*` |
 | PARALLEL_EVAL | `policy/SetupParallelEvalPolicy.*`, `policy/ParallelEvalState.*`, `policy/BatchSelector.*`, `policy/BottleneckAnalysis.*` |
 | Moves | `move/MoveGenerator.*`, `move/MoveCandidate.*`, `move/<Move>Generator.*`, `move/<Move>Candidate.*` |
 | Commit and tracking | `MoveCommitter.*`, `MoveTracker.*` |

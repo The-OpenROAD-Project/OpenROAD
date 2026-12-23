@@ -1718,6 +1718,8 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
     con->setMaxEdges(rule->isMaxEdgesValid() ? rule->getMaxEdges() : -1);
     con->setMinAdjacentLength(
         rule->isMinAdjLength1Valid() ? rule->getMinAdjLength1() : -1);
+    con->setMinAdjacentLength2(
+        rule->isMinAdjLength2Valid() ? rule->getMinAdjLength2() : -1);
     con->setNoAdjEol(rule->isNoAdjacentEol() ? rule->getEolWidth() : -1);
     con->setEolWidth(rule->isNoBetweenEol() ? rule->getEolWidth() : -1);
     con->setExceptRectangle(rule->isExceptRectangle());
@@ -1740,6 +1742,7 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
     tmpLayer->addLef58EolExtConstraint(con.get());
     getTech()->addUConstraint(std::move(con));
   }
+  odb::dbTechLayerAreaRule* masked_area_fallback = nullptr;
   for (auto rule : layer->getTechLayerAreaRules()) {
     if (rule->getExceptMinWidth() != 0) {
       logger_->warn(
@@ -1777,18 +1780,23 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
                     layer->getName());
       continue;
     }
-    if (rule->getMask() != 0) {
-      logger_->warn(DRT,
-                    315,
-                    "Unsupported branch MASK in PROPERTY LEF58_AREA for "
-                    "layer {}, skipping rule.",
-                    layer->getName());
-      continue;
-    }
     if (rule->getTrimLayer() != nullptr) {
       logger_->warn(DRT,
                     316,
                     "Unsupported branch LAYER in PROPERTY LEF58_AREA for "
+                    "layer {}, skipping rule.",
+                    layer->getName());
+      continue;
+    }
+    if (rule->getMask() != 0) {
+      if (frLef58AreaConstraint::isUnconditional(rule)
+          && (!masked_area_fallback
+              || rule->getArea() > masked_area_fallback->getArea())) {
+        masked_area_fallback = rule;
+      }
+      logger_->warn(DRT,
+                    315,
+                    "Unsupported branch MASK in PROPERTY LEF58_AREA for "
                     "layer {}, skipping rule.",
                     layer->getName());
       continue;
@@ -1799,6 +1807,21 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
     } else {
       tmpLayer->addLef58AreaConstraint(con.get());
     }
+    getTech()->addUConstraint(std::move(con));
+  }
+  if (masked_area_fallback != nullptr && !layer->hasArea()
+      && tmpLayer->getMinArea() == 0) {
+    const double dbu = getTech()->getDBUPerUU();
+    const double area_um2
+        = dbu > 0 ? masked_area_fallback->getArea() / (dbu * dbu) : 0.0;
+    logger_->info(DRT,
+                  631,
+                  "Layer {} has no unconditional unmasked area rule, using "
+                  "the largest masked LEF58_AREA ({:g} um^2) for all masks.",
+                  layer->getName(),
+                  area_um2);
+    auto con = std::make_unique<frLef58AreaConstraint>(masked_area_fallback);
+    tmpLayer->addLef58AreaConstraint(con.get());
     getTech()->addUConstraint(std::move(con));
   }
   for (auto rule : layer->getTechLayerTwoWiresForbiddenSpcRules()) {

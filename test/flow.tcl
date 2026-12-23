@@ -32,9 +32,9 @@ if { $pre_placed_macros_file != "" } {
 # Macro Placement
 if { [have_macros] } {
   lassign $macro_place_halo halo_x halo_y
-  set_macro_base_halo $halo_x $halo_y
+  set min_channel_size [list [expr { 2 * $halo_x }] [expr { 2 * $halo_y }]]
   set report_dir [make_result_file ${design}_${platform}_rtlmp]
-  rtl_macro_placer -report_directory $report_dir
+  rtl_macro_placer -min_channel_size $min_channel_size -report_directory $report_dir
 }
 
 ################################################################
@@ -224,19 +224,12 @@ write_def $routed_def
 # placement padding would block the gaps next to them.
 set_placement_padding -global -left 0 -right 0
 
-set repair_antennas_iters 0
 utl::set_metrics_stage "drt__repair_antennas__pre_repair__{}"
-while { [check_antennas] && $repair_antennas_iters < 5 } {
-  utl::set_metrics_stage "drt__repair_antennas__iter_${repair_antennas_iters}__{}"
-
-  repair_antennas
-
-  detailed_route -output_drc [make_result_file "${design}_${platform}_ant_fix_drc.rpt"] \
-    -output_maze [make_result_file "${design}_${platform}_ant_fix_maze.log"] \
-    -no_pin_access \
-    -verbose 0
-
-  incr repair_antennas_iters
+if { [check_antennas] } {
+  utl::set_metrics_stage "drt__repair_antennas__{}"
+  # repair_antennas reruns detailed_route, with the options of the last
+  # detailed_route call, after each iteration that inserts diodes.
+  repair_antennas -iterations 5
 }
 
 utl::set_metrics_stage "drt__{}"

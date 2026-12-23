@@ -80,7 +80,6 @@ class HierRTLMP
   void run(int threads,
            const MacroPlacerOptions& options,
            const odb::Rect& floorplan_shape,
-           const Channel& min_channel,
            const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions,
            InstToHardMap hard_macros);
 
@@ -92,7 +91,6 @@ class HierRTLMP
   void configure(int threads,
                  const MacroPlacerOptions& options,
                  const odb::Rect& floorplan_shape,
-                 const Channel& min_channel,
                  const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions);
 
   struct PinAccessDepthLimits

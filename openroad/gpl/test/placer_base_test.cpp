@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "gpl/Replace.h"
+#include "gpl_design_builder.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
@@ -411,6 +412,153 @@ TEST_F(PinDensityAdjust, MovableMacroLeavesCellSizesUnchanged)
   placeMacro();
 
   EXPECT_EQ(placerSizes(cells), alone);
+}
+
+// PlaceOptions::macroAreaInDenominator takes a macro that is not yet placed out
+// of the area the cells can use, as if it were fixed inside the core, instead
+// of counting it as movable area. The core is 100 x 10 sites, the cells cover
+// 200 of those sites, and the macro covers 350.
+class MacroAreaInDenominator : public PlacerBaseTest
+{
+ protected:
+  static constexpr int kMacroSites = 50;
+  static constexpr int kMacroRows = 7;
+  static constexpr float kTargetDensity = 0.5f;
+
+  void SetUp() override
+  {
+    PlacerBaseTest::SetUp();
+
+    // With the fixture's own cell, 100 cells of two sites each.
+    odb::dbMaster* cell = lib_->findMaster("core_cell");
+    for (int i = 1; i < 100; ++i) {
+      odb::dbInst::create(block_, cell, ("u_cell" + std::to_string(i)).c_str());
+    }
+
+    odb::dbMaster* master = odb::dbMaster::create(lib_, "macro");
+    master->setType(odb::dbMasterType::BLOCK);
+    master->setWidth(kMacroSites * kSiteWidth);
+    master->setHeight(kMacroRows * kRowHeight);
+    master->setFrozen();
+    macro_ = odb::dbInst::create(block_, master, "u_macro");
+  }
+
+  // Puts the macro's lower left corner on a site of the bottom row.
+  void placeMacro(const int site, const odb::dbPlacementStatus::Value status)
+  {
+    macro_->setLocation((site + 1) * kSiteWidth, kRowHeight);
+    macro_->setPlacementStatus(status);
+  }
+
+  float uniformDensity(const bool macro_area_in_denominator)
+  {
+    PlaceOptions options;
+    options.macroAreaInDenominator = macro_area_in_denominator;
+    const PlacerBaseVars vars(options);
+    auto pbc = std::make_shared<PlacerBaseCommon>(db_.get(), vars, &logger_);
+    const PlacerBase pb(
+        db_.get(), std::move(pbc), &logger_, /* check_density = */ false);
+    return pb
+        .computeUniformTargetDensity(/* use_uniform_target_density = */ false,
+                                     kTargetDensity)
+        .uniform_target_density;
+  }
+
+  odb::dbInst* macro_ = nullptr;
+};
+
+// Densities are rounded up to the next hundredth.
+TEST_F(MacroAreaInDenominator, UnplacedMacroLeavesTheAvailableArea)
+{
+  // 200 / (1000 - 350) = 0.308
+  EXPECT_FLOAT_EQ(uniformDensity(true), 0.31f);
+  // The macro counts at the target density: (200 + 0.5 * 350) / 1000 = 0.375
+  EXPECT_FLOAT_EQ(uniformDensity(false), 0.38f);
+}
+
+TEST_F(MacroAreaInDenominator, FixedMacroIsUnaffected)
+{
+  placeMacro(0, odb::dbPlacementStatus::FIRM);
+
+  // 200 / (1000 - 350) = 0.308
+  EXPECT_FLOAT_EQ(uniformDensity(true), 0.31f);
+  EXPECT_FLOAT_EQ(uniformDensity(false), 0.31f);
+}
+
+// The location of a macro that is still to be placed does not matter, so all
+// of its area counts. A fixed one takes up only what it overlaps.
+TEST_F(MacroAreaInDenominator, OnlyFixedMacroIsClippedToTheCore)
+{
+  // The right half of the macro is outside the core.
+  constexpr int kSite = kRowSites - kMacroSites / 2;
+
+  placeMacro(kSite, odb::dbPlacementStatus::PLACED);
+  // 200 / (1000 - 350) = 0.308
+  EXPECT_FLOAT_EQ(uniformDensity(true), 0.31f);
+
+  placeMacro(kSite, odb::dbPlacementStatus::FIRM);
+  // 200 / (1000 - 175) = 0.242
+  EXPECT_FLOAT_EQ(uniformDensity(true), 0.25f);
+}
+
+class PinGeometryTest : public tst::DbFixture
+{
+};
+
+// gpl's pin positions are the centers of the pins' shapes as odb places them,
+// in every orientation.
+TEST_F(PinGeometryTest, PinsMatchOdbInEveryOrientation)
+{
+  DesignBuilder builder(getDb());
+  const odb::Rect core = builder.core();
+  const odb::dbOrientType::Value orients[] = {
+      odb::dbOrientType::R0,
+      odb::dbOrientType::R90,
+      odb::dbOrientType::R180,
+      odb::dbOrientType::R270,
+      odb::dbOrientType::MY,
+      odb::dbOrientType::MX,
+      odb::dbOrientType::MXR90,
+      odb::dbOrientType::MYR90,
+  };
+  std::vector<odb::dbInst*> cells;
+  for (const odb::dbOrientType::Value orient : orients) {
+    const int i = static_cast<int>(cells.size());
+    odb::dbInst* inst = builder.addCell("c" + std::to_string(i));
+    inst->setOrient(orient);
+    inst->setLocation(core.xMin() + 1000 + 2200 * i,
+                      core.yMin() + 2000 * (i % 5));
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    cells.push_back(inst);
+  }
+  // A ring of two-pin nets, one net on every cell, and an IO.
+  for (std::size_t i = 0; i < cells.size(); ++i) {
+    const std::string net = "ring" + std::to_string(i);
+    builder.connect(cells[i], "E", net);
+    builder.connect(cells[(i + 1) % cells.size()], "W", net);
+    builder.connect(cells[i], "S", "bus");
+  }
+  builder.connect(
+      cells[0], "N", builder.addIo("in", DesignBuilder::Edge::kLeft, 0.3));
+
+  const PlaceOptions options;
+  const PlacerBaseVars vars(options);
+  const PlacerBaseCommon pbc(getDb(), vars, getLogger());
+
+  for (odb::dbInst* inst : cells) {
+    for (odb::dbITerm* iterm : inst->getITerms()) {
+      if (iterm->getNet() == nullptr) {
+        continue;
+      }
+      const Pin* pin = pbc.dbToPb(iterm);
+      ASSERT_NE(pin, nullptr) << iterm->getName();
+      const odb::Point expected = iterm->getBBox().center();
+      EXPECT_EQ(pin->cx(), expected.x())
+          << iterm->getName() << " in " << inst->getOrient().getString();
+      EXPECT_EQ(pin->cy(), expected.y())
+          << iterm->getName() << " in " << inst->getOrient().getString();
+    }
+  }
 }
 
 }  // namespace

@@ -26,6 +26,7 @@
 #include "boost/algorithm/string/predicate.hpp"
 #include "heatMapRenderer.h"
 #include "odb/db.h"
+#include "odb/dbObject.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
 #include "utl/Logger.h"
@@ -149,12 +150,6 @@ void Gui::pause(int timeout)
 Selected Gui::makeSelected(const std::any& object)
 {
   return DescriptorRegistry::instance()->makeSelected(object);
-}
-
-void Gui::registerDescriptor(const std::type_info& type,
-                             const Descriptor* descriptor)
-{
-  DescriptorRegistry::instance()->registerDescriptor(type, descriptor);
 }
 
 const Descriptor* Gui::getDescriptor(const std::type_info& type) const

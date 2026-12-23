@@ -135,11 +135,9 @@ build --host_per_file_copt=.*external/.*@-w
 # --features sets the target config only. --host_features sets the exec config,
 # where our own sources also compile as tools that other actions run.
 # The feature also demotes a from-source dep's own -iquote entries to
-# -isystem. Tools that rely on -iquote precedence to shadow libc headers are
-# patched to restore it -- e.g. git's builtin/get-tar-commit-id.c includes
-# git's own tar.h, which must win over glibc's <tar.h>. See the git
-# single_version_override in MODULE.bazel (same class of fix as the
-# bison/sed/gawk/m4 -I-over-isystem overrides).
+# -isystem. Those still shadow libc headers (e.g. git's own tar.h over glibc's
+# <tar.h>): hermetic-llvm passes the libc roots with -internal-externc-isystem,
+# which Clang searches after every -isystem directory.
 build --features=external_include_paths
 build --host_features=external_include_paths
 
@@ -386,7 +384,7 @@ build:gpu --@kokkos//:device=cuda
 build:gpu --@kokkos//:cuda_constexpr
 build:gpu --@kokkos//:cuda_toolkit=//bazel/gpu/kokkos:kokkos_cuda_toolkit
 
-# Settings for --config=mull C++ mutation testing (Mull 0.39.1 + LLVM 23.1.2).
+# Settings for --config=mull C++ mutation testing (Mull 0.39.1 + LLVM 23.1.8).
 # Usage: bazelisk test --config=mull //openroad/syn/test/lir/...
 # The last --extra_toolchains entry has highest priority: mull_cc_toolchain
 # instruments target compiles (when //bazel/mull:enable=true), while
@@ -396,7 +394,12 @@ build:mull --extra_toolchains=@rust_toolchains//:all
 build:mull --extra_toolchains=//bazel/mull:mull_cc_toolchain_exec
 build:mull --extra_toolchains=//bazel/mull:mull_cc_toolchain
 build:mull --//bazel/mull:enable=true
-build:mull --@llvm//config:profile=true
+# Frontend (-fprofile-instr-generate) instrumentation and the profile runtime,
+# which mull-runner needs for its coverage run. The relative directory is where
+# a mutant run writes its .profraw: the test's working directory. mull-runner
+# sets LLVM_PROFILE_FILE for the coverage run, which takes precedence.
+build:mull --fdo_instrument=mull-profraw
+build:mull --@llvm//config:fdo_instrumentation=frontend
 build:mull --action_env=MULL_CONFIG=bazel/mull/mull.yml
 build:mull --strip=never
 test:mull --run_under=//bazel/mull:mull_runner_wrapper

@@ -186,6 +186,8 @@ class NegotiationLegalizer
   [[nodiscard]] std::vector<Node*> getIllegalNodes() const;
 
  private:
+  friend class CheckPlacementTest_FindBestLocationIgnoreSelfAndReadBounds_Test;
+
   // How runNegotiation terminated.  Phase 1 falling back to the diamond
   // search is not a terminal state: the run continues into phase 2.
   enum class Finish
@@ -240,12 +242,31 @@ class NegotiationLegalizer
                       bool print_row);
   void ripUp(int cell_idx);
   void place(int cell_idx, int x, int y);
+  // Records inclusive site and row bounds where findBestLocation reads mutable
+  // grid state for candidate footprints. Bounds are empty when x_max < x_min.
+  struct ReadBounds
+  {
+    int x_min{std::numeric_limits<int>::max()};
+    int x_max{-1};
+    int y_min{std::numeric_limits<int>::max()};
+    int y_max{-1};
+  };
+  // When ignore_self is true, cell_idx must remain on the grid because its
+  // current footprint is omitted from the usage increment.
+  // Passing read_bounds or ignore_self skips debug logs along with
+  // debug_observer_ and stuck_* state so speculative or parallel calls stay
+  // read-only.
   [[nodiscard]] std::pair<int, int> findBestLocation(int cell_idx,
-                                                     int iter = 0) const;
+                                                     int iter = 0,
+                                                     ReadBounds* read_bounds
+                                                     = nullptr,
+                                                     bool ignore_self
+                                                     = false) const;
   [[nodiscard]] double negotiationCost(int cell_idx,
                                        int x,
                                        int y,
-                                       double abort_bound) const;
+                                       double abort_bound,
+                                       bool ignore_self = false) const;
   [[nodiscard]] double targetCost(int cell_idx, int x, int y) const;
   [[nodiscard]] double targetCostFromDisp(int disp) const;
   // A row is several site widths tall (7.4x on nangate45), so adding raw row

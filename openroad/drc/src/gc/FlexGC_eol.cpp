@@ -625,6 +625,34 @@ bool FlexGCWorker::Impl::checkMetalEndOfLine_eol_hasEol_endToEndHelper(
   }
   return false;
 }
+
+bool FlexGCWorker::Impl::checkMetalEndOfLine_eol_isPairCandidate(
+    gcSegment* edge,
+    gcSegment* ptr,
+    const gtl::rectangle_data<frCoord>& queryRect)
+{
+  if (ptr->getPin() == edge->getPin()) {
+    return false;
+  }
+  if (edge->isFixed() && ptr->isFixed()) {
+    return false;
+  }
+  if (edge->getNet()->getMinSpacing() != -1
+      || ptr->getNet()->getMinSpacing() != -1) {
+    return false;
+  }
+  // skip if non oppo-dir edge
+  if (static_cast<int>(edge->getDir()) + static_cast<int>(ptr->getDir())
+      != OPPOSITEDIR) {
+    return false;
+  }
+  gtl::rectangle_data<frCoord> triggerRect;
+  checkMetalEndOfLine_eol_hasParallelEdge_oneDir_getParallelEdgeRect(
+      ptr, triggerRect);
+  // skip if no area
+  return gtl::intersects(queryRect, triggerRect, false);
+}
+
 void FlexGCWorker::Impl::checkMetalEndOfLine_eol_hasEol_check(
     gcSegment* edge,
     gcSegment* ptr,
@@ -635,31 +663,15 @@ void FlexGCWorker::Impl::checkMetalEndOfLine_eol_hasEol_check(
     frCoord endPrl,
     bool hasRoute)
 {
-  auto layerNum = edge->getLayerNum();
-  gtl::rectangle_data<frCoord> triggerRect;
-  if (ptr->getPin() == edge->getPin()) {
-    return;
-  }
-  if (edge->isFixed() && ptr->isFixed()) {
-    return;
-  }
-  if (edge->getNet()->getMinSpacing() != -1
-      || ptr->getNet()->getMinSpacing() != -1) {
-    return;
-  }
-
-  // skip if non oppo-dir edge
-  if ((int) edge->getDir() + (int) ptr->getDir() != OPPOSITEDIR) {
-    return;
-  }
-  checkMetalEndOfLine_eol_hasParallelEdge_oneDir_getParallelEdgeRect(
-      ptr, triggerRect);
-  // skip if no area
-  if (!gtl::intersects(queryRect, triggerRect, false)) {
+  if (!checkMetalEndOfLine_eol_isPairCandidate(edge, ptr, queryRect)) {
     return;
   }
   // skip if no route shapes
   if (!hasRoute && !ptr->isFixed()) {
+    const frLayerNum layerNum = edge->getLayerNum();
+    gtl::rectangle_data<frCoord> triggerRect;
+    checkMetalEndOfLine_eol_hasParallelEdge_oneDir_getParallelEdgeRect(
+        ptr, triggerRect);
     // The overlap of queryRect and the minimum parallel edge rect must have
     // route shapes for the edge to count as route.
     gtl::rectangle_data<frCoord> overlap = queryRect;
@@ -778,16 +790,23 @@ void FlexGCWorker::Impl::checkMetalEndOfLine_eol_TN(gcSegment* edge,
   auto& workerRegionQuery = getWorkerRegionQuery();
   workerRegionQuery.queryPolygonEdge(queryBox, edge->getLayerNum(), results);
   for (auto& [boostSeg, ptr] : results) {
+    if (!checkMetalEndOfLine_eol_isEolEdge(ptr, constraint)) {
+      continue;
+    }
+    // ptr is the candidate EOL segment; reject cheap mismatches before the
+    // parallel-edge queries in qualifiesAsEol.
+    checkMetalEndOfLine_eol_hasEol_getQueryBox(ptr,
+                                               constraint,
+                                               queryBox,
+                                               queryRect,
+                                               eolNonPrlSpacing,
+                                               endPrlSpacing,
+                                               endPrl);
+    if (!checkMetalEndOfLine_eol_isPairCandidate(ptr, edge, queryRect)) {
+      continue;
+    }
     bool hasRoute = false;
     if (qualifiesAsEol(ptr, constraint, hasRoute)) {
-      // ptr is the EOL segment
-      checkMetalEndOfLine_eol_hasEol_getQueryBox(ptr,
-                                                 constraint,
-                                                 queryBox,
-                                                 queryRect,
-                                                 eolNonPrlSpacing,
-                                                 endPrlSpacing,
-                                                 endPrl);
       checkMetalEndOfLine_eol_hasEol_check(ptr,
                                            edge,
                                            queryRect,
