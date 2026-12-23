@@ -32,6 +32,12 @@ SITE InsetBaseSite
   SIZE 0.19 BY 1.4 ;
 END InsetBaseSite
 
+SITE DoubleStrapTapSite
+  SYMMETRY X Y ;
+  CLASS CORE ;
+  SIZE 0.19 BY 2.8 ;
+END DoubleStrapTapSite
+
 MACRO DBL_VDD_BOTH
   CLASS CORE ;
   ORIGIN 0 0 ;
@@ -244,5 +250,36 @@ MACRO SINGLE_INSET_PG
     END
   END VSS
 END SINGLE_INSET_PG
+
+# 2H tap-style cell with VDD rails on both edges plus full-height VDD and VSS
+# straps: both supplies touch both edges, but the rails are VDD.
+MACRO DBL_STRAP_TAP_VDD
+  CLASS CORE ;
+  ORIGIN 0 0 ;
+  SIZE 0.76 BY 2.8 ;
+  SYMMETRY X Y ;
+  SITE DoubleStrapTapSite ;
+  PIN VDD
+    DIRECTION INOUT ;
+    USE POWER ;
+    SHAPE ABUTMENT ;
+    PORT
+      LAYER metal1 ;
+        RECT 0 -0.085 0.76 0.085 ;
+        RECT 0 2.715 0.76 2.885 ;
+      LAYER metal2 ;
+        RECT 0 0 0.14 2.8 ;
+    END
+  END VDD
+  PIN VSS
+    DIRECTION INOUT ;
+    USE GROUND ;
+    SHAPE ABUTMENT ;
+    PORT
+      LAYER metal2 ;
+        RECT 0.38 0 0.52 2.8 ;
+    END
+  END VSS
+END DBL_STRAP_TAP_VDD
 
 END LIBRARY
