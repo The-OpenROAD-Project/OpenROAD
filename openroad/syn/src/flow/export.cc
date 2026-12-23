@@ -211,9 +211,11 @@ void exportToOdb(Graph& g,
 
             std::string pin_name = port->name();
             if (port->isBus()) {
-              int bit = port->fromIndex() < port->toIndex()
-                            ? port->fromIndex() + j
-                            : port->fromIndex() - j;
+              // Value bit j is indexed from the least significant bit,
+              // which is the bus bit at toIndex().
+              const int bit = port->fromIndex() < port->toIndex()
+                                  ? port->toIndex() - j
+                                  : port->toIndex() + j;
               pin_name = port->findBusBit(bit)->name();
             }
             auto* mterm = master->findMTerm(pin_name.c_str());
@@ -245,9 +247,11 @@ void exportToOdb(Graph& g,
 
             std::string pin_name = port->name();
             if (port->isBus()) {
-              int bit = port->fromIndex() < port->toIndex()
-                            ? port->fromIndex() + j
-                            : port->fromIndex() - j;
+              // Value bit j is indexed from the least significant bit,
+              // which is the bus bit at toIndex().
+              const int bit = port->fromIndex() < port->toIndex()
+                                  ? port->toIndex() - j
+                                  : port->toIndex() + j;
               pin_name = port->findBusBit(bit)->name();
             }
             auto* mterm = master->findMTerm(pin_name.c_str());

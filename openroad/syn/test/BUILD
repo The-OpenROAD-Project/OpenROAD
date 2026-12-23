@@ -60,6 +60,21 @@ regression_test(
     ],
 )
 
+regression_test(
+    name = "macro_bus_order",
+    check_log = False,
+    check_passfail = True,
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "Nangate45/fakeram45_64x7.lef",
+        "Nangate45/fakeram45_64x7.lib",
+        "macro_bus_order.v",
+        "macro_bus_order_cells.lef",
+        "macro_bus_order_cells.lib",
+    ],
+)
+
 # No gtest_main on ir/graph/opt tests: ABC (via //openroad/syn/src/ir →
 # TritModel) ships its own main() that wins over gtest_main; each TU
 # defines its own.
