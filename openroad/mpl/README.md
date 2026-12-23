@@ -27,6 +27,7 @@ rtl_macro_placer
     [-coarsening_ratio coarsening_ratio]
     [-large_net_threshold large_net_threshold]
     [-min_channel_size {width [height]}]
+    [-fence {lx ly ux uy}]
     [-fence_lx fence_lx] 
     [-fence_ly fence_ly]
     [-fence_ux fence_ux]
@@ -59,7 +60,8 @@ rtl_macro_placer
 | `-coarsening_ratio` | The larger the coarsening_ratio, the faster the convergence process. The allowed values are floats, and the default value is `10.0`. |
 | `-large_net_threshold` | Ignore nets with many connections during clustering, such as global nets. The default value is `50`, and the allowed values are integers `[0, MAX_INT]`. |
 | `-min_channel_size` | Minimum channel width and height between macros (microns), given as `{width}` or `{width height}`. If `height` is omitted, it defaults to `width`. The default value is `0.0` for both. |
-| `-fence_lx`, `-fence_ly`, `-fence_ux`, `-fence_uy` | Defines the global fence bounding box coordinates. The default values are the core area coordinates. |
+| `-fence` | The lower left corner and upper right corner `{lx ly ux uy}` of the global fence in microns. The default is the core area. |
+| `-fence_lx`, `-fence_ly`, `-fence_ux`, `-fence_uy` | **Deprecated: use `-fence` instead.** The global fence coordinates given one per option (microns). Equivalent to `-fence {fence_lx fence_ly fence_ux fence_uy}`. |
 | `-target_util` | Specifies the target utilization. The allowed values are floats and the default value is `0.25`. |
 | `-min_ar` | Specifies the minimum aspect ratio $a$, or the ratio of its width to height of a `StandardCellCluster` from $[a, \frac{1}{a}]$. The allowed values are floats, and the default value is `0.33`. |
 | `-report_directory` | Directory for debug reports. Default value is `hier_rtlmp`, an empty string disables reporting. |

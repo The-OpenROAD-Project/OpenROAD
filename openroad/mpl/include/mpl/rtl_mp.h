@@ -98,7 +98,7 @@ class MacroPlacer
               par::PartitionMgr* tritonpart);
   ~MacroPlacer();
 
-  bool run(int threads, const MacroPlacerOptions& options = {});
+  void run(int threads, const MacroPlacerOptions& options = {});
 
   void blockMacroChannels(const Channel& min_channel = {});
 

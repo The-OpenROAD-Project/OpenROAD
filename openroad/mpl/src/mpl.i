@@ -47,10 +47,7 @@ static mpl::MacroPlacerOptions getOptions(
   checkKey(keys, "-large_net_threshold", options.large_net_threshold);
 
   float fence_lx = 0.0f, fence_ly = 0.0f, fence_ux = 0.0f, fence_uy = 0.0f;
-  checkKey(keys, "-fence_lx", fence_lx);
-  checkKey(keys, "-fence_ly", fence_ly);
-  checkKey(keys, "-fence_ux", fence_ux);
-  checkKey(keys, "-fence_uy", fence_uy);
+  checkKey(keys, "-fence", std::tie(fence_lx, fence_ly, fence_ux, fence_uy));
   options.global_fence = odb::Rect(block->micronsToDbu(fence_lx),
                                   block->micronsToDbu(fence_ly),
                                   block->micronsToDbu(fence_ux),
@@ -124,19 +121,19 @@ using ord::getMacroPlacer;
 
 namespace mpl {
 
-bool rtl_macro_placer_cmd(const StringToStringMap& keys,
-                          const StringToStringMap& flags) {
+void place_macros(const StringToStringMap& keys,
+                  const StringToStringMap& flags) {
   auto macro_placer = getMacroPlacer();
   auto block = ord::OpenRoad::openRoad()->getDb()->getChip()->getBlock();
   const int threads = ord::OpenRoad::openRoad()->getThreadCount();
 
   mpl::MacroPlacerOptions options = getOptions(block, keys, flags);
 
-  return macro_placer->run(threads, options);
+  macro_placer->run(threads, options);
 }
 
-void set_debug_cmd(const StringToStringMap& keys,
-                   const StringToStringMap& flags)
+void set_debug(const StringToStringMap& keys,
+               const StringToStringMap& flags)
 {
   auto macro_placer = getMacroPlacer();
   auto block = ord::OpenRoad::openRoad()->getDb()->getChip()->getBlock();

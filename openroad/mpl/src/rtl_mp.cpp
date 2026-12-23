@@ -55,7 +55,7 @@ MacroPlacer::MacroPlacer(odb::dbDatabase* db,
 
 MacroPlacer::~MacroPlacer() = default;
 
-bool MacroPlacer::run(int threads, const MacroPlacerOptions& options)
+void MacroPlacer::run(int threads, const MacroPlacerOptions& options)
 {
   utl::Timer timer;
 
@@ -91,7 +91,6 @@ bool MacroPlacer::run(int threads, const MacroPlacerOptions& options)
   }
 
   logger_->info(MPL, 500, "Runtime: {:.2f}s", timer.elapsed());
-  return true;
 }
 
 void MacroPlacer::placeMacro(odb::dbInst* inst,
