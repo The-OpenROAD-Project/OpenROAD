@@ -110,6 +110,7 @@ class IRNetwork
   {
     return bpin_nodes_;
   }
+  // Nodes in each enabled block pin shape, or the node the pin was merged into.
   Node::NodeSet getBPinShapeNodes() const;
 
   odb::dbTechLayer* getTopLayer() const;
