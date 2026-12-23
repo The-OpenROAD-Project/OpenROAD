@@ -19,6 +19,7 @@
 #include "sta/Clock.hh"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
+#include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Scene.hh"
@@ -163,6 +164,129 @@ TEST_F(RepairDesignFlowTest, RepairNetTouchesOneNet)
                      /*cap_margin=*/0.0);
   EXPECT_LE(longestNetUm(), 600);
   EXPECT_EQ(net("n1")->getITermCount(), 2);
+}
+
+// One BUF_X1 to BUF_X1 net, `dx_um` to the right and `dy_um` up.
+class RepairWireTest : public RepairDesignFlowTest
+{
+ protected:
+  static constexpr int kX = 100;
+  static constexpr int kY = 200;
+
+  void loadWire(const int dx_um, const int dy_um, const double res_scale = 1.0)
+  {
+    loadNangate45();
+    makeEmptyDesign(6000, 6000);
+    makePort("in", odb::dbIoType::INPUT, kX, kY);
+    makePort("out", odb::dbIoType::OUTPUT, kX + dx_um, kY + dy_um);
+    makeCell("u1", "BUF_X1", kX, kY, {{"A", "in"}, {"Z", "wire"}});
+    makeCell(
+        "u2", "BUF_X1", kX + dx_um, kY + dy_um, {{"A", "wire"}, {"Z", "out"}});
+    wire_res_ *= res_scale;
+    estimatePlacement();
+  }
+
+  double wireLengthUm()
+  {
+    return resizer_.maxLoadManhattenDistance(network_->dbToSta(net("wire")))
+           * 1e6;
+  }
+
+  // Repairs the net and returns the repeaters.
+  std::vector<odb::dbInst*> repairWire(const double max_length_um)
+  {
+    resizer_.repairNet(network_->dbToSta(net("wire")),
+                       max_length_um * 1e-6,
+                       /*slew_margin=*/0.0,
+                       /*cap_margin=*/0.0);
+    std::vector<odb::dbInst*> repeaters;
+    for (odb::dbInst* inst : block_->getInsts()) {
+      if (inst->getName() != "u1" && inst->getName() != "u2") {
+        repeaters.push_back(inst);
+      }
+    }
+    return repeaters;
+  }
+
+  double xUm(odb::dbInst* inst) const
+  {
+    return static_cast<double>(inst->getLocation().x())
+           / db_->getTech()->getDbUnitsPerMicron();
+  }
+
+  double yUm(odb::dbInst* inst) const
+  {
+    return static_cast<double>(inst->getLocation().y())
+           / db_->getTech()->getDbUnitsPerMicron();
+  }
+};
+
+// Only a wire above the length limit gets a repeater; zero means no limit.
+TEST_F(RepairWireTest, LengthLimitDecidesOnTheRepeater)
+{
+  loadWire(150, 50);
+  const double length = wireLengthUm();
+  EXPECT_TRUE(repairWire(0.0).empty());
+  EXPECT_TRUE(repairWire(length + 0.01).empty());
+  EXPECT_EQ(repairWire(length - 0.01).size(), 1);
+}
+
+// Half the wire is within the limit, so the repeater goes 5% short of the
+// middle, on the line between the pins.
+TEST_F(RepairWireTest, LengthRepeaterSplitsDiagonalWire)
+{
+  loadWire(150, 60);
+  const std::vector<odb::dbInst*> repeaters = repairWire(wireLengthUm() / 1.5);
+  ASSERT_EQ(repeaters.size(), 1);
+  EXPECT_NEAR(xUm(repeaters.front()), kX + 150 * 0.525, 3.0);
+  EXPECT_NEAR(yUm(repeaters.front()), kY + 60 * 0.525, 3.0);
+}
+
+// Repeaters against the slew limit follow the line between the pins.
+TEST_F(RepairWireTest, SlewRepeatersFollowDiagonalWire)
+{
+  loadWire(1000, 700, /*res_scale=*/5.0);
+  const LogicSignature before = logicSignature();
+  const std::vector<odb::dbInst*> repeaters = repairWire(0.0);
+  ASSERT_GT(repeaters.size(), 1);
+  for (odb::dbInst* repeater : repeaters) {
+    const double x_share = (xUm(repeater) - kX) / 1000;
+    const double y_share = (yUm(repeater) - kY) / 700;
+    EXPECT_GT(x_share, 0.0);
+    EXPECT_LT(x_share, 1.0);
+    EXPECT_NEAR(x_share, y_share, 0.01);
+  }
+  EXPECT_EQ(logicSignature(), before);
+  EXPECT_EQ(electricalViolations(), 0);
+}
+
+// On a wire of low resistance the capacitance limit of the driver decides,
+// and the last repeater takes 95% of the wire it may drive.
+TEST_F(RepairWireTest, CapRepeaterDrivesTheWireItMay)
+{
+  loadWire(900, 300, /*res_scale=*/0.001);
+  // Leave only BUF_X1, so that a larger driver cannot take the whole wire.
+  for (const char* cells :
+       {"BUF_X2", "BUF_X4", "BUF_X8", "BUF_X16", "BUF_X32", "CLKBUF"}) {
+    setDontUse(cells);
+  }
+  const sta::LibertyCell* buf = network_->findLibertyCell("BUF_X1");
+  const sta::LibertyPort* buf_out = buf->findLibertyPort("Z");
+  float max_cap = 0.0;
+  bool exists = false;
+  buf_out->capacitanceLimit(sta::MinMax::max(), max_cap, exists);
+  ASSERT_TRUE(exists);
+  const double length_um
+      = (max_cap - buf->findLibertyPort("A")->capacitance()) / wire_cap_ * 1e6;
+  ASSERT_LT(length_um, 1200);
+  const std::vector<odb::dbInst*> repeaters = repairWire(0.0);
+  ASSERT_FALSE(repeaters.empty());
+  double nearest = 1200;
+  for (odb::dbInst* repeater : repeaters) {
+    nearest = std::min(nearest,
+                       kX + 900 - xUm(repeater) + kY + 300 - yUm(repeater));
+  }
+  EXPECT_NEAR(nearest, 0.95 * length_um, 5.0);
 }
 
 TEST_F(RepairDesignFlowTest, ClockNetRepeatersStayOnClockNets)

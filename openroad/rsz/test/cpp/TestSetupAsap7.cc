@@ -267,6 +267,7 @@ TEST_F(SetupAsap7Test, ParallelEvalHandlesGeneratedClocks)
       .phases = "PARALLEL_EVAL",
       .sequence = {MoveType::kVtSwap, MoveType::kSizeUp},
   });
+  EXPECT_EQ(masterOf("div"), "DFFHQNx1_ASAP7_75t_R");
 }
 
 // === repair_power ==========================================================

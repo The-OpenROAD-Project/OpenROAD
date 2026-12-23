@@ -14,6 +14,7 @@
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "rsz/Resizer.hh"
 #include "tst/logger_checks.h"
 
@@ -444,6 +445,36 @@ TEST_F(SetupMoveTest, BufferToInvertersKeepsPolarity)
   EXPECT_GT(countMasters("INV"), 0);
   EXPECT_EQ(countMasters("INV") % 2, 0);
   EXPECT_GT(tns(), tns_before_);
+}
+
+// The inverters go to 1/3 and 2/3 of the way from the driver of the buffer to
+// the center of its loads, in both directions.
+TEST_F(SetupMoveTest, BufferToInvertersSpreadsBothInverters)
+{
+  loadNangate45();
+  makeEmptyDesign(5000, 5000);
+  makePort("clk", odb::dbIoType::INPUT);
+  makeCell(
+      "r1", "DFF_X1", 2000, 1800, {{"CK", "clk"}, {"D", "q2"}, {"Q", "n"}});
+  makeCell("u1", "BUF_X4", 2050, 1850, {{"A", "n"}, {"Z", "long"}});
+  makeCell(
+      "r2", "DFF_X1", 2600, 3000, {{"CK", "clk"}, {"D", "long"}, {"Q", "q2"}});
+  makeCell("r3", "DFF_X1", 3000, 3400, {{"CK", "clk"}, {"D", "long"}});
+  makeClock("clk", 0.5);
+  estimatePlacement();
+  repairWith({MoveType::kBufferToInverters});
+  ASSERT_EQ(countMasters("INV"), 2);
+  EXPECT_EQ(countMasters("BUF"), 0);
+
+  // The driver is near (2000, 1800) and the loads center near (2800, 3200).
+  const double dbu = db_->getTech()->getDbUnitsPerMicron();
+  const odb::Point first = block_->findInst("u1_inv1")->getLocation();
+  const odb::Point second = block_->findInst("u1_inv2")->getLocation();
+  constexpr double kToleranceUm = 10.0;
+  EXPECT_NEAR(first.x() / dbu, 2000 + 800 / 3.0, kToleranceUm);
+  EXPECT_NEAR(first.y() / dbu, 1800 + 1400 / 3.0, kToleranceUm);
+  EXPECT_NEAR(second.x() / dbu, 2000 + 2 * 800 / 3.0, kToleranceUm);
+  EXPECT_NEAR(second.y() / dbu, 1800 + 2 * 1400 / 3.0, kToleranceUm);
 }
 
 TEST_F(SetupMoveTest, BufferToInvertersCrossesHierarchy)

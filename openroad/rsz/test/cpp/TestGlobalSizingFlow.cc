@@ -4,17 +4,22 @@
 // repair_timing -setup -phases GLOBAL_SIZING on placed designs, with the
 // set_global_sizing_config options.
 
+#include <cstddef>
 #include <map>
 #include <stdexcept>
 #include <string>
 
 #include "RszDesignFixture.hh"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "utl/Logger.h"
 
 namespace rsz {
 namespace {
+
+using testing::HasSubstr;
+using testing::Not;
 
 class GlobalSizingFlowTest : public RszDesignFixture
 {
@@ -38,6 +43,16 @@ class GlobalSizingFlowTest : public RszDesignFixture
     makeClock("clk", 0.35);
     setOutputLoads(1.0);
     estimatePlacement();
+  }
+
+  // The number that follows `label` in a log.
+  static double numberAfter(const std::string& log, const std::string& label)
+  {
+    const size_t start = log.find(label);
+    EXPECT_NE(start, std::string::npos) << label;
+    return start == std::string::npos
+               ? 0.0
+               : std::stod(log.substr(start + label.size()));
   }
 
   CellUsage cellUsage(const std::string& text = "") const
@@ -83,14 +98,26 @@ TEST_F(GlobalSizingFlowTest, PowerObjectiveChangesTheResult)
   loadGcd(0.3);
   odb::dbStringProperty* objective
       = odb::dbStringProperty::create(block_, "gs_power_objective", "leakage");
+  const auto sizing_log = [this] {
+    logger_.redirectStringBegin();
+    repairSetup({.phases = "GLOBAL_SIZING"});
+    return logger_.redirectStringEnd();
+  };
   odb::dbDatabase::beginEco(block_);
-  repairSetup({.phases = "GLOBAL_SIZING"});
+  const std::string leakage_log = sizing_log();
   const CellUsage leakage_cells = cellUsage();
   odb::dbDatabase::undoEco(block_);
+  EXPECT_THAT(leakage_log, HasSubstr("power_objective=leakage"));
+  EXPECT_THAT(leakage_log, Not(HasSubstr("total_power")));
+
   objective->setValue("total");
   estimatePlacement();
-  repairSetup({.phases = "GLOBAL_SIZING"});
+  const std::string total_log = sizing_log();
   EXPECT_NE(cellUsage(), leakage_cells);
+  EXPECT_THAT(total_log, HasSubstr("power_objective=total"));
+  // The total power before sizing includes the leakage.
+  EXPECT_GT(numberAfter(total_log, "total_power "),
+            numberAfter(total_log, "; leakage "));
 }
 
 TEST_F(GlobalSizingFlowTest, RegistersAreSizedOnRequest)

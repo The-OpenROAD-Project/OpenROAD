@@ -5,12 +5,23 @@
 // move_tracker debug group turns on, and DelayEstimatorReporter, behind
 // report_delay_estimator_accuracy and its rebuffering variant.
 
+#include <algorithm>
+#include <cstddef>
+#include <iterator>
 #include <map>
+#include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "MoveCandidate.hh"
+#include "MoveCommitter.hh"
 #include "MoveTracker.hh"
+#include "OptimizerTypes.hh"
+#include "ProgressReporter.hh"
+#include "RepairSetupContext.hh"
 #include "RszDesignFixture.hh"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -57,6 +68,33 @@ class MoveTrackerTest : public RepairReportsTest
     report();
     return logger_.redirectStringEnd();
   }
+
+  // Checks the numbers in the table row that starts with `label`: `counts`,
+  // printed with one decimal, then `slacks_ns`, printed with three.
+  static void expectRow(const std::string& table,
+                        const std::string& label,
+                        const std::vector<double>& counts,
+                        const std::vector<double>& slacks_ns)
+  {
+    SCOPED_TRACE(label);
+    const size_t start = table.find(label + " ");
+    ASSERT_NE(start, std::string::npos) << table;
+    std::string row = table.substr(
+        start + label.size(), table.find('\n', start) - start - label.size());
+    std::ranges::replace(row, '|', ' ');
+    std::ranges::replace(row, '%', ' ');
+    std::istringstream stream(row);
+    const std::vector<double> numbers{std::istream_iterator<double>(stream),
+                                      std::istream_iterator<double>()};
+    ASSERT_EQ(numbers.size(), counts.size() + slacks_ns.size()) << row;
+    for (size_t i = 0; i < counts.size(); ++i) {
+      EXPECT_NEAR(numbers[i], counts[i], 0.051) << "column " << i;
+    }
+    for (size_t i = 0; i < slacks_ns.size(); ++i) {
+      EXPECT_NEAR(numbers[counts.size() + i], slacks_ns[i], 0.0011)
+          << "slack column " << i;
+    }
+  }
 };
 
 TEST_F(MoveTrackerTest, ChargesMovesToTheirEndpoint)
@@ -91,6 +129,79 @@ TEST_F(MoveTrackerTest, ChargesMovesToTheirEndpoint)
   EXPECT_EQ(tracker.getTotalAttempts(), 2);
   EXPECT_EQ(tracker.getTotalCommits(), 1);
   EXPECT_EQ(tracker.getTotalRejects(), 1);
+}
+
+// Uneven commit and reject counts tell every share of the reports apart, and
+// a tighter clock separates the slacks before and after the phase.
+TEST_F(MoveTrackerTest, SummariesShowRatesSharesAndSlacks)
+{
+  MoveTracker tracker(resizer_, /*report_enabled=*/true);
+  makeClock("clk", 0.2);
+  tracker.captureOriginalEndpointSlack();
+  makeClock("clk", 0.18);
+  tracker.capturePrePhaseSlack();
+  const auto move = [&](const char* type, const bool commit) {
+    tracker.trackMove(pin("u1/Z"), type, MoveStateType::ATTEMPT);
+    commit ? tracker.commitMoves() : tracker.rejectMoves();
+  };
+  tracker.setCurrentEndpoint(pin("r2/D"));
+  move("SizeUpMove", true);
+  move("SizeUpMove", true);
+  move("SizeUpMove", true);
+  move("BufferMove", false);
+  tracker.setCurrentEndpoint(pin("r3/D"));
+  move("SizeUpMove", true);
+  move("BufferMove", false);
+  makeClock("clk", 0.1);
+
+  // Slacks in ns: the clock loses 0.02 ns before and 0.08 ns in the phase.
+  const auto slacks = [](const double post) {
+    return std::vector<double>{post + 0.1, post + 0.08, post, -0.08};
+  };
+  const double r2_slack = slack("r2/D") * 1e9;
+  const double r3_slack = slack("r3/D") * 1e9;
+  ASSERT_LT(r2_slack + 0.1, 0.0);
+  ASSERT_LT(r3_slack + 0.1, 0.0);
+  const std::string endpoints
+      = textOf([&] { tracker.printEndpointSummary("Endpoints"); });
+  // Count and share of attempts, rejects and commits, then the commit rate.
+  expectRow(endpoints, "r2/D", {4, 66.7, 1, 50, 3, 75, 75}, slacks(r2_slack));
+  expectRow(endpoints, "r3/D", {2, 33.3, 1, 50, 1, 25, 50}, slacks(r3_slack));
+  expectRow(endpoints, "Total (shown)", {6, 100, 2, 100, 4, 100, 66.7}, {});
+  expectRow(
+      endpoints, "Maximum (WNS)", {}, slacks(std::min(r2_slack, r3_slack)));
+  const double tns = r2_slack + r3_slack;
+  expectRow(endpoints,
+            "Total (TNS)",
+            {},
+            {tns + 2 * 0.1, tns + 2 * 0.08, tns, -2 * 0.08});
+
+  const std::string moves = textOf([&] { tracker.printMoveSummary("Moves"); });
+  EXPECT_THAT(moves,
+              HasSubstr("Overall attempt_rate: 100.00% (6) reject_rate: "
+                        "33.33% (2) commit_rate: 66.67% (4)"));
+  EXPECT_THAT(moves,
+              HasSubstr("SizeUpMove attempt_rate: 66.67% (4) reject_rate: "
+                        "0.00% (0)  commit_rate: 66.67% (4)"));
+  EXPECT_THAT(moves,
+              HasSubstr("BufferMove attempt_rate: 33.33% (2) reject_rate: "
+                        "33.33% (2)  commit_rate: 0.00% (0)"));
+
+  // The totals add the next phase, here two more rejected moves.
+  move("BufferMove", false);
+  move("BufferMove", false);
+  const std::string more = textOf([&] { tracker.printMoveSummary("More"); });
+  const std::string total = more.substr(more.find("Total Summary"));
+  EXPECT_THAT(total, HasSubstr("Attempts: 8 Rejects: 4 Commits: 4"));
+  EXPECT_THAT(total,
+              HasSubstr("Overall attempt_rate: 100.00% (8) reject_rate: "
+                        "50.00% (4) commit_rate: 50.00% (4)"));
+  EXPECT_THAT(total,
+              HasSubstr("SizeUpMove attempt_rate: 50.00% (4) reject_rate: "
+                        "0.00% (0)  commit_rate: 50.00% (4)"));
+  EXPECT_THAT(total,
+              HasSubstr("BufferMove attempt_rate: 50.00% (4) reject_rate: "
+                        "50.00% (4)  commit_rate: 0.00% (0)"));
 }
 
 TEST_F(MoveTrackerTest, FinalReportsSortPinsByOutcome)
@@ -376,6 +487,139 @@ TEST_F(DelayEstimatorReporterTest, SizingReportRejectsBadArguments)
                                             "stage_window",
                                             1),
       std::runtime_error);
+}
+
+// === ProgressReporter ======================================================
+
+// An accepted move of the given type that leaves the netlist alone.
+class CountedCandidate : public MoveCandidate
+{
+ public:
+  CountedCandidate(Resizer& resizer, const MoveType type)
+      : MoveCandidate(resizer, Target{}), type_(type)
+  {
+  }
+  MoveResult apply() override
+  {
+    return {
+        .accepted = true,
+        .type = type_,
+        .move_count = 1,
+        .touched_instances = {},
+    };
+  }
+  MoveType type() const override { return type_; }
+
+ private:
+  const MoveType type_;
+};
+
+class ProgressReporterTest : public RepairReportsTest
+{
+ protected:
+  void SetUp() override
+  {
+    loadDesign("repair_setup1.def", 0.3);
+    context_ = std::make_unique<RepairSetupContext>(resizer_);
+    context_->target_collector.init(0.0f);
+    context_->target_collector.collectViolatingEndpoints();
+    reporter_
+        = std::make_unique<ProgressReporter>(resizer_, committer_, *context_);
+  }
+
+  std::string header(const bool show_startpoint_metrics)
+  {
+    logger_.redirectStringBegin();
+    reporter_->printHeader(show_startpoint_metrics);
+    return logger_.redirectStringEnd();
+  }
+
+  // The cells of a progress row without their padding.
+  std::vector<std::string> row()
+  {
+    logger_.redirectStringBegin();
+    reporter_->printRow("7",
+                        context_->target_collector,
+                        /*profile_point=*/nullptr,
+                        /*show_startpoint_metrics=*/false,
+                        /*worst_by_startpoint=*/false);
+    std::istringstream stream(logger_.redirectStringEnd());
+    std::vector<std::string> cells;
+    std::string cell;
+    while (std::getline(stream, cell, '|')) {
+      const size_t first = cell.find_first_not_of(" \n");
+      const size_t last = cell.find_last_not_of(" \n");
+      cells.push_back(first == std::string::npos
+                          ? ""
+                          : cell.substr(first, last - first + 1));
+    }
+    return cells;
+  }
+
+  MoveCommitter committer_{resizer_};
+  std::unique_ptr<RepairSetupContext> context_;
+  std::unique_ptr<ProgressReporter> reporter_;
+};
+
+TEST_F(ProgressReporterTest, HeaderRepeatsOnlyForANewLayout)
+{
+  EXPECT_THAT(header(false), Not(HasSubstr("StTNS")));
+  EXPECT_EQ(header(false), "");
+  EXPECT_THAT(header(true), HasSubstr("StTNS"));
+  EXPECT_EQ(header(true), "");
+  EXPECT_THAT(header(false), HasSubstr("TNS"));
+}
+
+// Different counts per move type show which types each column adds up.
+TEST_F(ProgressReporterTest, RowAddsUpMovesAndArea)
+{
+  const std::vector<std::pair<MoveType, int>> moves = {
+      {MoveType::kUnbuffer, 3},
+      {MoveType::kSizeUp, 1},
+      {MoveType::kSizeDownFanout, 2},
+      {MoveType::kSizeUpMatch, 4},
+      {MoveType::kVtSwap, 8},
+      {MoveType::kBuffer, 5},
+      {MoveType::kSplitLoad, 2},
+      {MoveType::kClone, 6},
+      {MoveType::kSwapPins, 9},
+  };
+  for (const std::pair<MoveType, int>& move : moves) {
+    CountedCandidate candidate(resizer_, move.first);
+    for (int i = 0; i < move.second; ++i) {
+      ASSERT_TRUE(committer_.commit(candidate).accepted);
+    }
+  }
+  context_->initial_design_area = 0.8 * resizer_.computeDesignArea();
+  const std::vector<std::string> cells = row();
+  ASSERT_EQ(cells.size(), 11);
+  EXPECT_EQ(cells[0], "7");
+  EXPECT_EQ(cells[1], "3");
+  EXPECT_EQ(cells[2], "15");
+  EXPECT_EQ(cells[3], "7");
+  EXPECT_EQ(cells[4], "6");
+  EXPECT_EQ(cells[5], "9");
+  EXPECT_EQ(cells[6], "+25.0%");
+  EXPECT_NEAR(std::stod(cells[7]), wns() / userTime(1.0), 0.0011);
+  EXPECT_NEAR(std::stod(cells[8]), tns() / userTime(1.0), 0.051);
+  EXPECT_EQ(std::stoi(cells[9]),
+            context_->target_collector.getNumViolatingEndpoints());
+  EXPECT_FLOAT_EQ(slack(cells[10].c_str()), wns());
+}
+
+// The area is computed again only after an edit through the committer.
+TEST_F(ProgressReporterTest, DesignAreaFollowsTheEdits)
+{
+  const double area = reporter_->designArea();
+  EXPECT_DOUBLE_EQ(area, resizer_.computeDesignArea());
+  ASSERT_TRUE(
+      resizer_.replaceCell(staInst("u1"), network_->findLibertyCell("BUF_X8")));
+  const double new_area = resizer_.computeDesignArea();
+  ASSERT_GT(new_area, area);
+  EXPECT_DOUBLE_EQ(reporter_->designArea(), area);
+  CountedCandidate candidate(resizer_, MoveType::kSizeUp);
+  committer_.commit(candidate);
+  EXPECT_DOUBLE_EQ(reporter_->designArea(), new_area);
 }
 
 }  // namespace

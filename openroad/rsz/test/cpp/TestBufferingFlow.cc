@@ -5,6 +5,7 @@
 // rebuffer pass with and without driver sizing, and recover_power, which
 // undoes sizing where slack allows.
 
+#include <map>
 #include <string>
 
 #include "RszDesignFixture.hh"
@@ -12,8 +13,14 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "rsz/Resizer.hh"
+#include "sta/Clock.hh"
+#include "sta/Delay.hh"
+#include "sta/GraphDelayCalc.hh"
+#include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
+#include "sta/Sdc.hh"
+#include "sta/Transition.hh"
 #include "utl/Logger.h"
 
 namespace rsz {
@@ -203,6 +210,27 @@ TEST_F(BufferingFlowTest, ParallelEvalRunsEveryMoveOnFanoutLogic)
   EXPECT_EQ(logicSignature(), before);
 }
 
+TEST_F(BufferingFlowTest, ParallelEvalSizesDownFanoutLoads)
+{
+  loadNangate45();
+  readDefDesign("repair_setup_size_down_fanout.def");
+  makeClock("clk", 0.35);
+  setOutputLoads(1.0);
+  estimatePlacement();
+  const float tns_before = tns();
+  const double area_before = resizer_.computeDesignArea();
+  const int insts_before = instCount();
+  const LogicSignature before = logicSignature();
+  repairSetup({
+      .phases = "PARALLEL_EVAL",
+      .sequence = {MoveType::kSizeDownFanout},
+  });
+  EXPECT_GT(tns(), tns_before);
+  EXPECT_LT(resizer_.computeDesignArea(), area_before);
+  EXPECT_EQ(instCount(), insts_before);
+  EXPECT_EQ(logicSignature(), before);
+}
+
 // === Power recovery ========================================================
 
 TEST_F(BufferingFlowTest, RecoverPowerDownsizesWithinSlack)
@@ -217,6 +245,150 @@ TEST_F(BufferingFlowTest, RecoverPowerDownsizesWithinSlack)
   EXPECT_LT(resizer_.computeDesignArea(), area_before);
   EXPECT_GE(wns(), 0.0);
   EXPECT_EQ(logicSignature(), before);
+}
+
+// Independent paths in<i> -> buf<i> (BUF_X4) -> out<i>.
+class RecoverPowerTest : public RszDesignFixture
+{
+ protected:
+  // recover_power leaves paths with less slack alone.
+  static constexpr float kMinSlack = 10e-12;
+
+  void loadBufferPaths(const int count)
+  {
+    loadNangate45();
+    makeEmptyDesign(200, 200);
+    makePort("clk", odb::dbIoType::INPUT);
+    for (int i = 0; i < count; ++i) {
+      const std::string id = std::to_string(i);
+      makePort("in" + id, odb::dbIoType::INPUT, 0, 20 * i);
+      makePort("out" + id, odb::dbIoType::OUTPUT, 20, 20 * i);
+      makeCell("buf" + id,
+               "BUF_X4",
+               10,
+               20 * i,
+               {{"A", "in" + id}, {"Z", "out" + id}});
+    }
+    clock_ = makeClock("clk", 1.0);
+    setIoDelays(clock_, 0.0, 0.0);
+    // Leave BUF_X1 as the only smaller buffer.
+    setDontUse("BUF_X2");
+    setDontUse("CLKBUF");
+    estimatePlacement();
+  }
+
+  // Moves the setup slack of an output port to `target_slack` seconds.
+  void setOutputSlack(const char* port, const float target_slack)
+  {
+    float& output_delay = output_delays_[port];
+    output_delay += slack(port) - target_slack;
+    sta_->setOutputDelay(pin(port),
+                         sta::RiseFallBoth::riseFall(),
+                         clock_,
+                         sta::RiseFall::rise(),
+                         /*ref_pin=*/nullptr,
+                         /*source_latency_included=*/false,
+                         /*network_latency_included=*/false,
+                         sta::MinMaxAll::max(),
+                         /*add=*/false,
+                         output_delay,
+                         sta_->cmdMode()->sdc());
+    ASSERT_NEAR(slack(port), target_slack, 1e-15);
+  }
+
+  // The delay that recover_power expects BUF_X1 to add in place of BUF_X4.
+  float downsizeDelay()
+  {
+    sta::Scene* scene = sta_->cmdScene();
+    const sta::MinMax* max = sta::MinMax::max();
+    const float load_cap
+        = sta_->graphDelayCalc()->loadCap(pin("buf0/Z"), scene, max);
+    const auto delay = [&](const char* cell) {
+      return sta::delayAsFloat(resizer_.gateDelay(
+          network_->findLibertyCell(cell)->findLibertyPort("Z"),
+          load_cap,
+          scene,
+          max));
+    };
+    return delay("BUF_X1") - delay("BUF_X4");
+  }
+
+  bool recoverPower(const float percent)
+  {
+    return resizer_.recoverPower(
+        percent, /*match_cell_footprint=*/false, /*verbose=*/false);
+  }
+
+  sta::Clock* clock_ = nullptr;
+  // Key: Output port. Value: Its output delay in seconds.
+  std::map<std::string, float> output_delays_;
+};
+
+TEST_F(RecoverPowerTest, PercentLimitsTheNumberOfPaths)
+{
+  loadBufferPaths(4);
+  EXPECT_TRUE(recoverPower(0.5));
+  EXPECT_EQ(countMasters("BUF_X4"), 2);
+  EXPECT_EQ(countMasters("BUF_X1"), 2);
+}
+
+TEST_F(RecoverPowerTest, FixedCellsKeepTheirSize)
+{
+  loadBufferPaths(3);
+  block_->findInst("buf1")->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  EXPECT_TRUE(recoverPower(1.0));
+  EXPECT_EQ(masterOf("buf0"), "BUF_X1");
+  EXPECT_EQ(masterOf("buf1"), "BUF_X4");
+  EXPECT_EQ(masterOf("buf2"), "BUF_X1");
+}
+
+// A violating path is left alone, and it does not stop the others.
+TEST_F(RecoverPowerTest, ViolatingPathsAreLeftAlone)
+{
+  loadBufferPaths(2);
+  setOutputSlack("out0", -50e-12);
+  EXPECT_TRUE(recoverPower(1.0));
+  EXPECT_EQ(masterOf("buf0"), "BUF_X4");
+  EXPECT_EQ(masterOf("buf1"), "BUF_X1");
+}
+
+// The estimated delay increase of a downsize, times 1.5, must fit the slack.
+// Another path with less slack holds the worst slack of the design, so that
+// only this rule decides on buf0.
+TEST_F(RecoverPowerTest, DownsizeNeedsSlackBeyondItsDelay)
+{
+  loadBufferPaths(3);
+  setOutputLoads(50);
+  estimatePlacement();
+  const float increase = downsizeDelay();
+  ASSERT_GT(1.4 * increase, kMinSlack);
+  setOutputSlack("out0", 1.4 * increase);
+  setOutputSlack("out1", 0.2 * increase);
+  EXPECT_TRUE(recoverPower(1.0));
+  EXPECT_EQ(masterOf("buf0"), "BUF_X4");
+  EXPECT_EQ(masterOf("buf1"), "BUF_X4");
+  EXPECT_EQ(masterOf("buf2"), "BUF_X1");
+  setOutputSlack("out0", 1.6 * increase);
+  EXPECT_TRUE(recoverPower(1.0));
+  EXPECT_EQ(masterOf("buf0"), "BUF_X1");
+}
+
+// A downsize that takes more than half of the worst slack is undone.
+TEST_F(RecoverPowerTest, DownsizeKeepsHalfOfTheWorstSlack)
+{
+  loadBufferPaths(1);
+  setOutputLoads(50);
+  estimatePlacement();
+  const float increase = downsizeDelay();
+  ASSERT_GT(1.6 * increase, kMinSlack);
+  const float full_slack = slack("out0");
+  setOutputSlack("out0", 1.6 * increase);
+  EXPECT_FALSE(recoverPower(1.0));
+  EXPECT_EQ(masterOf("buf0"), "BUF_X4");
+  EXPECT_NEAR(slack("out0"), 1.6 * increase, 1e-15);
+  setOutputSlack("out0", full_slack);
+  EXPECT_TRUE(recoverPower(1.0));
+  EXPECT_EQ(masterOf("buf0"), "BUF_X1");
 }
 
 }  // namespace
