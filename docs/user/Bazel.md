@@ -186,6 +186,10 @@ git_override(
 )
 ```
 
+OpenROAD requires C++20 with any compiler.
+Bazel does not apply OpenROAD's `.bazelrc` to your project.
+In your project's `.bazelrc`, enable C++20 for target and host builds with the `--cxxopt` and `--host_cxxopt` settings from [`test/downstream/.bazelrc`](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/test/downstream/.bazelrc).
+
 ### Suggested: pin the C++ toolchain for reproducibility
 
 OpenROAD uses [hermetic-llvm](https://github.com/hermeticbuild/hermetic-llvm)
@@ -194,7 +198,6 @@ reproducible builds across developers and CI: statically linked LLVM
 binaries and a zero-sysroot cc_toolchain, so no host compiler, headers
 or libraries are involved.
 You can use any C++20 compiler.
-Enable C++20 for target and host builds with the `--cxxopt` and `--host_cxxopt` settings in [`test/downstream/.bazelrc`](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/test/downstream/.bazelrc).
 We recommend the same toolchain as OpenROAD to avoid compiler-specific issues.
 Replace `<llvm-version>` with the `llvm` version from OpenROAD's root `MODULE.bazel` at your chosen revision.
 
@@ -204,7 +207,7 @@ bazel_dep(name = "llvm", version = "<llvm-version>")
 register_toolchains("@llvm//toolchain:all")
 ```
 
-If you build the Qt GUI on macOS with this toolchain, also copy the `osx` extension and its `osx.frameworks` list from the downstream module.
+If you build the Qt GUI on macOS with this toolchain, also copy the `osx` extension and its `osx.frameworks` list from OpenROAD's root `MODULE.bazel` at your chosen revision.
 
 ### Dev dependencies not leaked to consumers
 
