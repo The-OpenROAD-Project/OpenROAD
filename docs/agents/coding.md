@@ -4,7 +4,7 @@
 
 ### General C++ Guidelines
 - Follow the Google C++ Style Guide.
-- Use modern C++20 style and features.
+- Use modern C++ style and features supported by the standard set by `--cxxopt` (`-std=`) in `.bazelrc`.
 - Always use braces for `if`/`else`/`for`/`while` bodies, even single
   statements.
 - In code you write or modify, apply `const` wherever possible: local
