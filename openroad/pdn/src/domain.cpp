@@ -16,6 +16,7 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "pdn/PdnGen.hh"
+#include "polygon.h"
 #include "utl/Logger.h"
 
 namespace pdn {

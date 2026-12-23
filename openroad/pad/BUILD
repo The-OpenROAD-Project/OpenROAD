@@ -15,7 +15,6 @@ cc_library(
     name = "pad",
     srcs = [
         "src/ICeWall.cpp",
-        "src/MakeICeWall.cpp",
         "src/PadPlacer.cpp",
         "src/PadPlacer.h",
         "src/RDLGui.cpp",
@@ -28,18 +27,14 @@ cc_library(
         "src/RDLSegment.h",
         "src/Utilities.cpp",
         "src/Utilities.h",
-        ":swig",
-        ":tcl",
     ],
     hdrs = [
         "include/pad/ICeWall.h",
-        "include/pad/MakeICeWall.h",
     ],
     includes = [
         "include",
     ],
     deps = [
-        "//:ord",
         "//openroad/odb/src/db",
         "//openroad/utl",
         "//openroad/web:core",
@@ -47,6 +42,27 @@ cc_library(
         "@boost.graph",
         "@boost.icl",
         "@boost.polygon",
+    ],
+)
+
+cc_library(
+    name = "ui",
+    srcs = [
+        "src/MakeICeWall.cpp",
+        ":swig",
+        ":tcl",
+    ],
+    hdrs = [
+        "include/pad/MakeICeWall.h",
+    ],
+    includes = [
+        "include",
+    ],
+    deps = [
+        ":pad",
+        "//:ord",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
         "@tcl_lang//:tcl",
     ],
 )

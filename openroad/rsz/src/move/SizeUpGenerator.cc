@@ -28,6 +28,7 @@
 #include "sta/Scene.hh"
 #include "sta/TimingArc.hh"
 #include "sta/Transition.hh"
+#include "utl/Logger.h"
 
 namespace rsz {
 

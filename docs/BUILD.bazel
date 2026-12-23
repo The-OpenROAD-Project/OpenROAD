@@ -159,6 +159,5 @@ py_test(
         "@openroad-pip//sphinx_llm",
         "@openroad-pip//sphinx_tabs",
         "@openroad-pip//sphinxcontrib_mermaid",
-        "@openroad-pip//standard_imghdr",
     ],
 )

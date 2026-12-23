@@ -31,7 +31,9 @@ cc_library(
         "LibCellTable.cc",
         "Module.cc",
         "ModuleBuilder.cc",
+        "ModuleEditObserver.cc",
         "NameInterner.cc",
+        "NetNamePriority.cc",
         "Op.cc",
         "OperatorPool.cc",
         "OperatorSpec.cc",
@@ -39,6 +41,7 @@ cc_library(
         "RegPinTypes.cc",
         "Traversal.cc",
         "WellFormed.cc",
+        "Wiring.cc",
     ],
     hdrs = [
         "BitRange.h",
@@ -52,7 +55,9 @@ cc_library(
         "LibCellTable.h",
         "Module.h",
         "ModuleBuilder.h",
+        "ModuleEditObserver.h",
         "NameInterner.h",
+        "NetNamePriority.h",
         "ObjAttributes.h",
         "Op.h",
         "OperatorPool.h",
@@ -63,6 +68,7 @@ cc_library(
         "Traversal.h",
         "TriTypes.h",
         "WellFormed.h",
+        "Wiring.h",
     ],
     # In `defines` so that every dependent sees the same ObjIndex.
     defines = select({

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -77,67 +78,83 @@ struct DebugSetting
   bool isOn() const { return renderer != nullptr; }
 };
 
-struct parent3D
+struct Maze3DNode
 {
-  int16_t layer;
-  int16_t x, y;  // grid coordinates are int16_t, as in TreeNode
+  int32_t d1 = 0;
+  int32_t heap_pos = -1;
+  int32_t path_len = 0;
+  uint16_t stamp = 0;
+  Direction dir = Direction::Origin;
+  uint8_t is_dest = 0;
 };
+static_assert(sizeof(Maze3DNode) == 16);
 
 class MinHeap3D
 {
  public:
-  void resize(size_t max_nodes)
-  {
-    entries_.reserve(max_nodes);
-    pos_.assign(max_nodes, -1);
-  }
+  void clear() { size_ = 0; }
 
-  // Ensures pos_ can index [0, max_nodes) without shrinking existing storage.
-  void ensureCapacity(size_t max_nodes)
+  bool empty() const { return size_ == 0; }
+
+  int topIdx() const { return entries_.data()[0].idx; }
+
+  // Seeds share the global minimum key (0) and are pushed before any calls to
+  // insert(), preserving heap property without sifting.
+  void pushSeed(const int idx, Maze3DNode* const nodes)
   {
-    if (pos_.size() < max_nodes) {
-      pos_.resize(max_nodes, -1);
+    const int i = size_++;
+    if (i >= static_cast<int>(entries_.size())) [[unlikely]] {
+      entries_.resize(static_cast<size_t>(i) * 2 + 16);
     }
+    nodes[idx].heap_pos = i;
+    entries_.data()[i] = {0, idx};
   }
 
-  // Clears active heap entries; pos_ entries are left as-is because pos_[idx]
-  // is only valid for nodes currently in the heap.
-  void clear() { entries_.clear(); }
-
-  bool empty() const { return entries_.empty(); }
-
-  int topIdx() const { return entries_[0].idx; }
-
-  // Seeds share the global minimum distance (0) and are pushed before any
-  // calls to insert(), preserving heap property without sifting.
-  void pushSeed(int idx)
+  [[gnu::always_inline]] void insert(const int idx,
+                                     const uint64_t key,
+                                     Maze3DNode* const nodes)
   {
-    pos_[idx] = entries_.size();
-    entries_.push_back({0, idx});
+    const int i = size_++;
+    if (i >= static_cast<int>(entries_.size())) [[unlikely]] {
+      entries_.resize(static_cast<size_t>(i) * 2 + 16);
+    }
+    entries_.data()[i] = {key, idx};
+    siftUp(i, nodes);
   }
 
-  [[gnu::always_inline]] void insert(int idx, uint64_t key)
+  void decreaseKey(const int idx, const uint64_t key, Maze3DNode* const nodes)
   {
-    const int i = entries_.size();
-    entries_.push_back({key, idx});
-    siftUp(i);
-  }
-
-  void decreaseKey(int idx, uint64_t key)
-  {
-    const int i = pos_.data()[idx];
+    const int i = nodes[idx].heap_pos;
     entries_.data()[i].key = key;
-    siftUp(i);
+    siftUp(i, nodes);
   }
 
-  // Copies the last entry into root, sifts down over the full size (the
-  // trailing duplicate is ignored by strict '<' comparison), then drops the
-  // duplicate.
-  void removeMin()
+  void removeMin(Maze3DNode* const nodes)
   {
-    entries_[0] = entries_.back();
-    siftDown();
-    entries_.pop_back();
+    const int heap_size = --size_;
+    if (heap_size == 0) {
+      return;
+    }
+    Entry* const entries = entries_.data();
+    const Entry tmp = entries[heap_size];
+    int i = 0;
+    while (true) {
+      const int l = 2 * i + 1;
+      if (l >= heap_size) {
+        break;
+      }
+      const int smallest
+          = (l + 1 < heap_size && entries[l + 1].key < entries[l].key) ? l + 1
+                                                                       : l;
+      if (entries[smallest].key >= tmp.key) {
+        break;
+      }
+      entries[i] = entries[smallest];
+      nodes[entries[i].idx].heap_pos = i;
+      i = smallest;
+    }
+    entries[i] = tmp;
+    nodes[tmp.idx].heap_pos = i;
   }
 
  private:
@@ -147,64 +164,25 @@ class MinHeap3D
     int idx;
   };
 
-  static int parentIndex(int i) { return (i - 1) / 2; }
-  static int leftIndex(int i) { return 2 * i + 1; }
-  static int rightIndex(int i) { return 2 * i + 2; }
-
-  void siftUp(int i)
+  void siftUp(int i, Maze3DNode* const nodes)
   {
     Entry* const entries = entries_.data();
-    int* const pos = pos_.data();
     const Entry tmp = entries[i];
-    while (i > 0 && entries[parentIndex(i)].key > tmp.key) {
-      const int parent = parentIndex(i);
+    while (i > 0) {
+      const int parent = (i - 1) >> 1;
+      if (entries[parent].key <= tmp.key) {
+        break;
+      }
       entries[i] = entries[parent];
-      pos[entries[i].idx] = i;
+      nodes[entries[i].idx].heap_pos = i;
       i = parent;
     }
     entries[i] = tmp;
-    pos[tmp.idx] = i;
-  }
-
-  void siftDown()
-  {
-    bool stop = false;
-    const int heap_size = entries_.size();
-    Entry* const entries = entries_.data();
-    int* const pos = pos_.data();
-    int i = 0;
-
-    const Entry tmp = entries[i];
-    do {
-      const int l = leftIndex(i);
-      const int r = rightIndex(i);
-
-      int smallest;
-      if (l < heap_size && entries[l].key < tmp.key) {
-        smallest = l;
-        if (r < heap_size && entries[r].key < entries[l].key) {
-          smallest = r;
-        }
-      } else {
-        smallest = i;
-        if (r < heap_size && entries[r].key < tmp.key) {
-          smallest = r;
-        }
-      }
-      if (smallest != i) {
-        entries[i] = entries[smallest];
-        pos[entries[i].idx] = i;
-        i = smallest;
-      } else {
-        entries[i] = tmp;
-        pos[tmp.idx] = i;
-        stop = true;
-      }
-    } while (!stop);
+    nodes[tmp.idx].heap_pos = i;
   }
 
   std::vector<Entry> entries_;
-  std::vector<int> pos_;
+  int size_ = 0;
 };
 
 // Admissible, consistent 3D A* heuristic for FastRoute 3D maze routing.
@@ -323,15 +301,11 @@ struct Maze3DScratch
   int region_width = 0;
   int region_area = 0;
   int num_layers = 0;
-  int big_int = 0;
-  std::vector<int> d1;
-  std::vector<int> path_len;
+  uint16_t cur_stamp = 0;
+  std::vector<Maze3DNode> nodes;
   std::vector<int> corr_edge;
   std::vector<int> dest_heap;
   std::vector<int> queue;
-  std::vector<Direction> directions;
-  std::vector<parent3D> pr;
-  std::vector<uint8_t> pop_heap2;
   std::vector<bool> visited;
   std::vector<int> wire_step_cost;
   std::unordered_map<uint32_t, int> coord_dedup_map;
@@ -860,6 +834,49 @@ class FastRouteCore
                            int expand,
                            int ripupTHlb,
                            int ripupTHub) const;
+  static constexpr int kMaze3DWindowSize = 16384;
+  // Each parallel call invalidates 3D overflow totals and forces a full
+  // rebuild, so small incremental repair calls stay serial below this count.
+  static constexpr int kMinParallelMaze3DNets = 512;
+  static constexpr size_t kMaxRetainedScratchCells = 65536;
+  struct Maze3DParallelContext;
+  void initMaze3DScratch(Maze3DScratch& scratch) const;
+  bool shouldSkipMaze3DNet(const FrNet* net) const;
+  bool tryMazeRoute3DParallel(int endIND,
+                              int expand,
+                              int ripupTHlb,
+                              int ripupTHub,
+                              int max_reroute_iter,
+                              const Maze3DViaCosts& via_costs,
+                              int& recovered_nets);
+  void rollbackMaze3DWindow(const std::vector<int>& active,
+                            int w_start,
+                            int w_len,
+                            const Maze3DParallelContext& ctx,
+                            std::vector<StTree>& saved_trees,
+                            const std::vector<uint8_t>& net_started);
+  void rollbackMaze3DFrom(const std::vector<int>& active,
+                          int w_start,
+                          int from_idx,
+                          int w_len,
+                          const Maze3DParallelContext& ctx,
+                          std::vector<StTree>& saved_trees,
+                          const std::vector<uint8_t>& net_started);
+  int commitMaze3DPrefix(int count,
+                         const Maze3DParallelContext& ctx,
+                         const std::vector<uint8_t>& net_recovered);
+  int runMaze3DWindow(const std::vector<int>& active,
+                      Maze3DParallelContext& ctx);
+  // Routes windows via a spatial dependency DAG and replays 2D updates in net
+  // order. Commits completed prefixes on escape and rethrows worker errors.
+  int runMaze3DParallel(const std::vector<int>& active,
+                        int expand,
+                        int ripupTHlb,
+                        int ripupTHub,
+                        int max_reroute_iter,
+                        const Maze3DViaCosts& via_costs,
+                        std::vector<Maze3DScratch>& scratches,
+                        int window_size = kMaze3DWindowSize);
   void rollbackMaze3DUpdates(std::span<const PendingGraphUpdate> updates);
   Maze3DViaCosts computeMaze3DViaCosts();
   bool mazeRouteNet3D(int netID,
@@ -1324,6 +1341,7 @@ class FastRouteCore
   bool snapshot_cleanup_active_ = false;
   bool has_non_soft_ndr_nets_ = false;
   int detour_penalty_;
+  int last_maze3d_rollbacks_ = 0;
 };
 
 extern const char* getNetName(odb::dbNet* db_net);

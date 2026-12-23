@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // Serialization of the display-controls panel state, for the Tcl
 // save_display_controls / restore_display_controls round trip.

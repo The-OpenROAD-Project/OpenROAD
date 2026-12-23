@@ -343,7 +343,13 @@ bool IRSolver::checkOpen()
 
     node->setVisited(true);
 
-    for (const auto* conn : connections_map.at(node)) {
+    // a shape with nothing else on it has a node without connections
+    const auto find_connections = connections_map.find(node);
+    if (find_connections == connections_map.end()) {
+      continue;
+    }
+
+    for (const auto* conn : find_connections->second) {
       Node* next = conn->getOtherNode(node);
       if (next->isVisited()) {
         // already been here, so we do not need to add it to the queue
@@ -2181,6 +2187,13 @@ void IRSolver::solve(sta::Scene* corner,
 
   std::map<Node*, Connection::ConnectionSet> node_connections
       = getNodeConnectionMap(conductance);
+  // a shape with nothing else on it has a node without connections, which
+  // still needs a voltage
+  for (const auto& [layer, layer_nodes] : network_->getNodes()) {
+    for (const auto& node : layer_nodes) {
+      node_connections.try_emplace(node.get());
+    }
+  }
   Node::NodeSet all_nodes;
   for (const auto& [node, conns] : node_connections) {
     all_nodes.insert(node);

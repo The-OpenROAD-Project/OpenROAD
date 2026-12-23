@@ -128,6 +128,14 @@ int dbuPrecision(double dbu_per_micron);
 // before any LEF has been read.
 std::string dbuToMicronString(int dbu, double dbu_per_micron);
 
+// True when both sides of `rect` fit an int, so its dx() and dy() cannot
+// overflow.
+bool spanFitsInt(const odb::Rect& rect);
+
+// `name` with every character outside [A-Za-z0-9._-] replaced by '_', so it
+// can go into a file name or a header.
+std::string fileSafeName(std::string_view name);
+
 // Where one tile sits in DBU space, and how DBU map to its pixels.
 //
 // The tile grid step is maxDXDY / 2^z — a FRACTIONAL number of DBU — so a
@@ -531,6 +539,7 @@ struct TileVisibility
   // Leaves *this unchanged when a value in json has the wrong type.
   void parseFromJson(const boost::json::object& json);
 
+  // True for a null net: a pin with no net has no net type to hide.
   bool isNetVisible(odb::dbNet* net) const;
   bool isInstVisible(odb::dbInst* inst, sta::dbSta* sta) const;
   // Pin names show only together with the pins they name.
@@ -546,6 +555,7 @@ struct TileVisibility
   // computed the category (e.g. the tile render loop) avoid reclassifying.
   bool isCategoryVisible(InstCategory cat) const;
 
+  // False for a null net: a pin with no net has no net to select.
   bool isNetSelectable(odb::dbNet* net) const;
   bool isInstSelectable(odb::dbInst* inst, sta::dbSta* sta) const;
   bool isSiteSelectable(const std::string& site_name) const;

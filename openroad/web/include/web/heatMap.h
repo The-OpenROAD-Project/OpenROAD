@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <functional>
 #include <limits>
 #include <map>
@@ -170,6 +171,10 @@ class HeatMapDataSource
   odb::dbChip* getChip() const { return chip_; }
   odb::dbBlock* getBlock() const;
   double getDbuPerMicron() const;
+  // Held by callers that share this source between threads for as long as
+  // they read or change it.  ensureMap() also locks ensure_mutex_, for callers
+  // that don't hold this one.
+  std::mutex& useMutex() const { return use_mutex_; }
   // map controls
   void update() { destroyMap(); }
   void ensureMap();
@@ -266,7 +271,8 @@ class HeatMapDataSource
   const std::string name_;
   const std::string short_name_;
   const std::string settings_group_;
-  bool destroy_map_;
+  // destroyMap() also runs on threads that don't hold useMutex().
+  std::atomic<bool> destroy_map_;
   bool use_dbu_;
 
   bool populated_;
@@ -303,6 +309,7 @@ class HeatMapDataSource
   std::function<void(HeatMapDataSource*)> unregister_callback_;
 
   absl::Mutex ensure_mutex_;
+  mutable std::mutex use_mutex_;
 };
 
 class RealValueHeatMapDataSource : public HeatMapDataSource

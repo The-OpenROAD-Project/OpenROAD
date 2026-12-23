@@ -33,6 +33,7 @@
 #include "dr/AbstractDRGraphics.h"
 #include "dr/FlexDR.h"
 #include "drt-global.h"
+#include "drt/DetailedRouteService.h"
 #include "drt/PinAccessService.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
@@ -83,10 +84,12 @@ TritonRoute::TritonRoute(odb::dbDatabase* db,
   design_ = std::make_unique<frDesign>(logger_, router_cfg_.get());
   dist->addCallBack(new RoutingCallBack(this, dist, logger));
   service_registry_->provide<PinAccessService>(this);
+  service_registry_->provide<DetailedRouteService>(this);
 }
 
 TritonRoute::~TritonRoute()
 {
+  service_registry_->withdraw<DetailedRouteService>(this);
   service_registry_->withdraw<PinAccessService>(this);
 }
 
@@ -96,6 +99,56 @@ void TritonRoute::updateDirtyPinAccess()
     return;
   }
   updateDirtyPAData();
+}
+
+bool TritonRoute::canReroute() const
+{
+  // A single-step run leaves routing to the caller, so it cannot be redone.
+  return detailed_route_params_.has_value()
+         && !detailed_route_params_->singleStepDR;
+}
+
+void TritonRoute::rerouteIncremental(const int num_threads)
+{
+  // Same condition as canReroute(), checked here so clang-tidy sees the
+  // optional is set before it is read.
+  if (!detailed_route_params_.has_value()
+      || detailed_route_params_->singleStepDR) {
+    logger_->error(DRT,
+                   614,
+                   "Detailed routing cannot be rerun before detailed_route "
+                   "runs without -single_step_dr.");
+  }
+  // Restore the parameters another command (e.g. pin_access) may have
+  // changed since. setParams keeps the current value of a parameter the
+  // last call left unset, as when that command runs again.
+  ParamStruct params = *detailed_route_params_;
+  params.num_threads = num_threads;
+  // Instances inserted since the last run (e.g. diodes) get pin access only
+  // when pin access ran in this session. Without it, as after read_db and
+  // detailed_route -no_pin_access, compute pin access in the rerun.
+  if (!pa_) {
+    params.doPa = true;
+  }
+  setParams(params);
+  // Distributed routing cannot run twice in one session: the first run
+  // joins the job pool, and the workers refuse a second copy of the
+  // design. So the rerun is always local.
+  if (detailed_route_distributed_) {
+    logger_->warn(DRT,
+                  630,
+                  "Rerunning detailed routing locally. Distributed "
+                  "routing cannot run twice in one session.");
+  }
+  main();
+}
+
+void TritonRoute::detailedRoute(const ParamStruct& params)
+{
+  detailed_route_params_ = params;
+  detailed_route_distributed_ = distributed_;
+  setParams(params);
+  main();
 }
 
 void TritonRoute::initGraphics(
@@ -356,7 +409,7 @@ void TritonRoute::resetDb(const char* file_name)
     logger_->error(
         DRT, 9954, "odb file {} is invalid: {}", file_name, f.what());
   }
-  design_ = std::make_unique<frDesign>(logger_, router_cfg_.get());
+  clearDesign();
   initDesign();
   if (!db_->getChip()->getBlock()->getAccessPoints().empty()) {
     initGuide();
@@ -367,7 +420,23 @@ void TritonRoute::resetDb(const char* file_name)
 
 void TritonRoute::clearDesign()
 {
+  // pa_ holds pointers into design_, so it must not outlive it.
+  pa_.reset();
   design_ = std::make_unique<frDesign>(logger_, router_cfg_.get());
+}
+
+void TritonRoute::runPinAccess()
+{
+  try {
+    pa_->main();
+  } catch (...) {
+    // A failed run leaves pin access and design_ partly built (access points
+    // freed or not yet reverted). Incremental updates (e.g. global_route
+    // -end_incremental) and later detailed_route runs must not see it, so
+    // drop both and let the next command reload from the db.
+    clearDesign();
+    throw;
+  }
 }
 
 static void deserializeUpdate(frDesign* design,
@@ -1063,7 +1132,7 @@ int TritonRoute::main()
     if (pa_thread) {
       pa_thread->join();
     }
-    pa_->main();
+    runPinAccess();
     /// bookmark
     if (distributed_ || debug_->debugDR || debug_->debugDumpDR) {
       io::Writer writer(getDesign(), logger_);
@@ -1130,7 +1199,7 @@ void TritonRoute::pinAccess(const std::vector<odb::dbInst*>& target_insts)
     pa_->setDistributed(dist_ip_, dist_port_, shared_volume_, cloud_sz_);
     dist_pool_->join();
   }
-  pa_->main();
+  runPinAccess();
   io::Writer writer(getDesign(), logger_);
   writer.updateDb(db_, router_cfg_.get(), true);
 }

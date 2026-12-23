@@ -40,6 +40,22 @@ check "uniform density with padding" {
   near [gpl::get_global_placement_uniform_density -pad_left 1 -pad_right 1] 0.85
 } 1
 
+# A movable macro over about a third of the core. The density arithmetic is
+# covered by placer_base_test.
+set macro_master [odb::dbMaster_create [lindex [[ord::get_db] getLibs] 0] macro]
+$macro_master setType BLOCK
+$macro_master setWidth 40000
+$macro_master setHeight 30000
+$macro_master setFrozen
+set macro [odb::dbInst_create $block $macro_master macro]
+check "uniform density with a movable macro" {
+  near [gpl::get_global_placement_uniform_density] 0.87
+} 1
+check "uniform density with the macro area in the denominator" {
+  near [gpl::get_global_placement_uniform_density -macro_area_in_denominator] 0.95
+} 1
+odb::dbInst_destroy $macro
+
 set log [place -skip_initial_place]
 set default_iterations [iterations $log]
 check "initial place skipped" {

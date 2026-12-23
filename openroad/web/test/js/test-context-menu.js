@@ -4,7 +4,7 @@
 import './setup-dom.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ContextMenu } from '../../src/context-menu.js';
+import { ContextMenu } from '../../out/context-menu.js';
 
 // Build a mock `app` whose map records setZoomAround/fitBounds calls.
 function makeApp(overrides = {}) {
