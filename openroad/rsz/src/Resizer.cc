@@ -362,33 +362,6 @@ void Resizer::reportPlacementDensity(const odb::Rect& region)
 
 ////////////////////////////////////////////////////////////////
 
-class VertexLevelLess
-{
- public:
-  VertexLevelLess(const sta::Network* network);
-  bool operator()(const sta::Vertex* vertex1, const sta::Vertex* vertex2) const;
-
- protected:
-  const sta::Network* network_;
-};
-
-VertexLevelLess::VertexLevelLess(const sta::Network* network)
-    : network_(network)
-{
-}
-
-bool VertexLevelLess::operator()(const sta::Vertex* vertex1,
-                                 const sta::Vertex* vertex2) const
-{
-  sta::Level level1 = vertex1->level();
-  sta::Level level2 = vertex2->level();
-  return (level1 < level2)
-         || (level1 == level2
-             // Break ties for stable results.
-             && network_->pathName(vertex1->pin())
-                    < network_->pathName(vertex2->pin()));
-}
-
 sta::VertexSeq Resizer::orderedLoadPinVertices()
 {
   sta::VertexSeq loads;
@@ -396,13 +369,37 @@ sta::VertexSeq Resizer::orderedLoadPinVertices()
   while (vertex_iter.hasNext()) {
     sta::Vertex* vertex = vertex_iter.next();
     const sta::PortDirection* dir = network_->direction(vertex->pin());
-    bool top_level = network_->isTopLevelPort(vertex->pin());
+    const bool top_level = network_->isTopLevelPort(vertex->pin());
     if (!top_level && dir->isAnyInput()) {
       loads.emplace_back(vertex);
     }
   }
-  sort(loads, VertexLevelLess(network_));
-  return loads;
+  const size_t count = loads.size();
+  if (count <= 1) {
+    return loads;
+  }
+
+  sta::Level min_level = loads[0]->level();
+  sta::Level max_level = min_level;
+  for (const sta::Vertex* vertex : loads) {
+    min_level = std::min(min_level, vertex->level());
+    max_level = std::max(max_level, vertex->level());
+  }
+  const size_t num_buckets = static_cast<size_t>(max_level - min_level) + 1;
+  std::vector<size_t> offsets(num_buckets + 1, 0);
+  for (const sta::Vertex* vertex : loads) {
+    ++offsets[static_cast<size_t>(vertex->level() - min_level) + 1];
+  }
+  for (size_t b = 1; b <= num_buckets; ++b) {
+    offsets[b] += offsets[b - 1];
+  }
+
+  sta::VertexSeq ordered(count);
+  for (sta::Vertex* vertex : loads) {
+    ordered[offsets[static_cast<size_t>(vertex->level() - min_level)]++]
+        = vertex;
+  }
+  return ordered;
 }
 
 ////////////////////////////////////////////////////////////////
@@ -538,60 +535,6 @@ void Resizer::initBlock()
       buffer_cells_.clear();
     }
     disable_buffer_pruning_ = false;
-  }
-
-  // Global sizing knobs from `set_global_sizing_config`. Reset to struct
-  // defaults and apply each dbProperty as an override; an absent property
-  // leaves the default in place. GlobalSizingPolicy reads these via
-  // globalSizingConfig().
-  global_sizing_config_ = GlobalSizingConfig{};
-  if (dbStringProperty* p = dbStringProperty::find(block_, "gs_presize_mode")) {
-    const std::string v = p->getValue();
-    if (v == "disabled") {
-      global_sizing_config_.presize_mode
-          = GlobalSizingConfig::PresizeMode::kDisabled;
-    } else if (v == "min_size_max_vt") {
-      global_sizing_config_.presize_mode
-          = GlobalSizingConfig::PresizeMode::kMinSizeMaxVt;
-    } else if (v == "max_size_min_vt") {
-      global_sizing_config_.presize_mode
-          = GlobalSizingConfig::PresizeMode::kMaxSizeMinVt;
-    } else {
-      logger_->warn(RSZ,
-                    413,
-                    "Ignoring invalid gs_presize_mode value '{}'; expected "
-                    "disabled, min_size_max_vt, or max_size_min_vt.",
-                    v);
-    }
-  }
-  if (dbBoolProperty* p
-      = dbBoolProperty::find(block_, "gs_include_clock_network")) {
-    global_sizing_config_.include_clock_network = p->getValue();
-  }
-  if (dbDoubleProperty* p
-      = dbDoubleProperty::find(block_, "gs_setup_slack_margin")) {
-    global_sizing_config_.setup_slack_margin
-        = static_cast<float>(p->getValue());
-  }
-  if (dbIntProperty* p = dbIntProperty::find(block_, "gs_max_iterations")) {
-    global_sizing_config_.max_iterations = p->getValue();
-  }
-  if (dbDoubleProperty* p = dbDoubleProperty::find(block_, "gs_beta")) {
-    global_sizing_config_.beta = static_cast<float>(p->getValue());
-  }
-  if (dbDoubleProperty* p = dbDoubleProperty::find(block_, "gs_mu_exponent")) {
-    global_sizing_config_.mu_exponent = static_cast<float>(p->getValue());
-  }
-  if (dbDoubleProperty* p = dbDoubleProperty::find(block_, "gs_lambda_floor")) {
-    global_sizing_config_.lambda_floor = static_cast<float>(p->getValue());
-  }
-  if (dbDoubleProperty* p = dbDoubleProperty::find(block_, "gs_timing_bias")) {
-    global_sizing_config_.timing_bias = static_cast<float>(p->getValue());
-  }
-  if (dbDoubleProperty* p
-      = dbDoubleProperty::find(block_, "gs_budget_safety_factor")) {
-    global_sizing_config_.budget_safety_factor
-        = static_cast<float>(p->getValue());
   }
 }
 
@@ -1492,9 +1435,26 @@ void Resizer::bufferOutput(const sta::Pin* top_pin,
 
 float Resizer::driveResistance(const sta::Pin* drvr_pin) const
 {
+  return driveResistance(drvr_pin, nullptr);
+}
+
+float Resizer::driveResistance(const sta::Pin* drvr_pin,
+                               const sta::Scene* scene) const
+{
+  // Map a linked liberty port to the scene's port; the linked port stands in
+  // when there is no scene or no scene port.
+  auto scene_port
+      = [&](const sta::LibertyPort* port) -> const sta::LibertyPort* {
+    if (scene) {
+      if (const sta::LibertyPort* port1 = port->scenePort(scene, max_)) {
+        return port1;
+      }
+    }
+    return port;
+  };
   if (network_->isTopLevelPort(drvr_pin)) {
-    sta::InputDrive* drive
-        = sta_->cmdMode()->sdc()->findInputDrive(network_->port(drvr_pin));
+    const sta::Sdc* sdc = scene ? scene->sdc() : sta_->cmdMode()->sdc();
+    sta::InputDrive* drive = sdc->findInputDrive(network_->port(drvr_pin));
     if (drive) {
       float max_res = 0;
       for (auto min_max : sta::MinMax::range()) {
@@ -1505,7 +1465,7 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin) const
           const sta::LibertyPort* to_port;
           drive->driveCell(rf, min_max, cell, from_port, from_slews, to_port);
           if (to_port) {
-            max_res = max(max_res, to_port->driveResistance());
+            max_res = max(max_res, scene_port(to_port)->driveResistance());
           } else {
             float res;
             bool exists;
@@ -1528,7 +1488,9 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin) const
             [&](sta::Edge* edge, sta::Vertex*) {
               if (!edge->role()->isWire()) {
                 for (sta::TimingArc* arc : edge->timingArcSet()->arcs()) {
-                  max_res = std::max(max_res, arc->driveResistance());
+                  const sta::TimingArc* scene_arc
+                      = scene ? arc->sceneArc(scene->libertyIndex(max_)) : arc;
+                  max_res = std::max(max_res, scene_arc->driveResistance());
                 }
               }
             });
@@ -1538,7 +1500,7 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin) const
       }
     }
     if (sta::LibertyPort* drvr_port = network_->libertyPort(drvr_pin)) {
-      return drvr_port->driveResistance();
+      return scene_port(drvr_port)->driveResistance();
     }
   }
   return 0.0;
@@ -1546,8 +1508,19 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin) const
 
 float Resizer::bufferDriveResistance(const sta::LibertyCell* buffer) const
 {
+  return bufferDriveResistance(buffer, nullptr);
+}
+
+float Resizer::bufferDriveResistance(const sta::LibertyCell* buffer,
+                                     const sta::Scene* scene) const
+{
   sta::LibertyPort *input, *output;
   buffer->bufferPorts(input, output);
+  if (scene) {
+    if (const sta::LibertyPort* scene_output = output->scenePort(scene, max_)) {
+      return scene_output->driveResistance();
+    }
+  }
   return output->driveResistance();
 }
 
@@ -3544,7 +3517,7 @@ bool Resizer::replaceCell(sta::Instance* inst,
 
     // Legalize the position of the instance in case it leaves the die
     if (shouldLegalize()) {
-      opendp_->legalCellPos(db_network_->staToDb(inst));
+      opendp_->roughLegalizeCell(db_network_->staToDb(inst));
     }
     return true;
   }
@@ -5525,9 +5498,36 @@ void Resizer::repairDesign(double max_wire_length,
     opendp_->initMacrosAndGrid();
   }
   utl::SetAndRestore set_reroute(repair_design_->reroute_, reroute);
+  // Fanout repair splits loads by location, and an unplaced netlist has
+  // every pin at one point, so its nets over their fanout limit are
+  // repaired by gain buffering and sizing instead, without locations.
+  const bool unplaced = buffer_gain == 0.0 && isUnplacedNetlist();
+  if (unplaced) {
+    logger_->info(RSZ,
+                  171,
+                  "No logic standard cell is placed; repairing nets over "
+                  "their fanout limit by gain.");
+  }
+  utl::SetAndRestore set_fanout_only(repair_design_->fanout_violations_only_,
+                                     unplaced);
+  const bool pre_placement = buffer_gain != 0.0 || unplaced;
   repair_design_->repairDesign(
-      max_wire_length, slew_margin, cap_margin, buffer_gain, verbose);
+      max_wire_length, slew_margin, cap_margin, pre_placement, verbose);
   logger_->info(RSZ, 504, "Runtime: {:.2f}s", timer.elapsed());
+}
+
+bool Resizer::isUnplacedNetlist() const
+{
+  bool has_logic_std_cell = false;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getMaster()->getType() == odb::dbMasterType::CORE) {
+      if (inst->isPlaced()) {
+        return false;
+      }
+      has_logic_std_cell = true;
+    }
+  }
+  return has_logic_std_cell;
 }
 
 int Resizer::repairDesignBufferCount() const
@@ -7516,7 +7516,7 @@ sta::Instance* Resizer::makeInstance(sta::LibertyCell* cell,
   setLocation(db_inst, loc);
   // Legalize the position of the instance in case it leaves the die
   if (shouldLegalize()) {
-    opendp_->legalCellPos(db_inst);
+    opendp_->roughLegalizeCell(db_inst);
   }
   designAreaIncr(area(db_inst->getMaster()));
   return inst;
@@ -7532,7 +7532,7 @@ void Resizer::insertBufferPostProcess(dbInst* buffer_inst)
 
     // Legalize the cell position for accurate parasitic estimation
     if (shouldLegalize()) {
-      opendp_->legalCellPos(buffer_inst);
+      opendp_->roughLegalizeCell(buffer_inst);
     }
   }
 
@@ -9065,11 +9065,34 @@ bool Resizer::replacementPreservesMaxCap(sta::Instance* inst,
     return false;
   }
 
-  sta::LibertyCell* current_cell = network_->libertyCell(inst);
+  const sta::LibertyCell* current_cell = network_->libertyCell(inst);
   if (current_cell == nullptr) {
     return true;
   }
 
+  return inputPinsKeepMaxCap(
+      inst, current_cell, replacement, mode, estimate_wires, false);
+}
+
+bool Resizer::swappedInputPinsKeepMaxCap(sta::Instance* inst,
+                                         const sta::LibertyCell* before_cell,
+                                         const sta::Mode* mode)
+{
+  const sta::LibertyCell* after_cell = network_->libertyCell(inst);
+  if (before_cell == nullptr || after_cell == nullptr) {
+    return true;
+  }
+
+  return inputPinsKeepMaxCap(inst, before_cell, after_cell, mode, false, true);
+}
+
+bool Resizer::inputPinsKeepMaxCap(sta::Instance* inst,
+                                  const sta::LibertyCell* before_cell,
+                                  const sta::LibertyCell* after_cell,
+                                  const sta::Mode* mode,
+                                  const bool estimate_wires,
+                                  const bool already_applied)
+{
   // Reject replacements that overload any fanin net of the swapped instance.
   std::unique_ptr<sta::InstancePinIterator> pin_iter(
       network_->pinIterator(inst));
@@ -9088,9 +9111,8 @@ bool Resizer::replacementPreservesMaxCap(sta::Instance* inst,
       continue;
     }
 
-    const float old_cap
-        = inputPinCapacitance(network_, pin, current_cell, max_);
-    const float new_cap = inputPinCapacitance(network_, pin, replacement, max_);
+    const float old_cap = inputPinCapacitance(network_, pin, before_cell, max_);
+    const float new_cap = inputPinCapacitance(network_, pin, after_cell, max_);
     const float cap_delta = new_cap - old_cap;
     if (cap_delta <= 0.0f) {
       continue;
@@ -9100,7 +9122,24 @@ bool Resizer::replacementPreservesMaxCap(sta::Instance* inst,
       if (estimate_wires) {
         estimate_parasitics_->ensureWireParasitic(driver_pin);
       }
-      if (!checkMaxCapOK(driver_pin, cap_delta)) {
+      if (already_applied) {
+        float cap = 0.0f;
+        float max_cap = 0.0f;
+        float cap_slack = 0.0f;
+        const sta::Scene* corner = nullptr;
+        const sta::RiseFall* tr = nullptr;
+        sta_->checkCapacitance(driver_pin,
+                               sta_->scenes(),
+                               max_,
+                               cap,
+                               max_cap,
+                               cap_slack,
+                               tr,
+                               corner);
+        if (max_cap > 0.0f && corner != nullptr && cap_slack < 0.0f) {
+          return false;
+        }
+      } else if (!checkMaxCapOK(driver_pin, cap_delta)) {
         return false;
       }
     }

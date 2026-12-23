@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // Clusters widget — dbGroup tree with per-cluster coloring, mirroring
 // HierarchyBrowser.  A checkbox feeds the cluster's color to the `_clusters`

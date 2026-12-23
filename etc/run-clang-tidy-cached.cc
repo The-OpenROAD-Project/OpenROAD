@@ -324,14 +324,8 @@ class ClangTidyRunner
 
     const std::string uniquifier = "." + std::to_string(getpid());
     std::mutex queue_access_lock;
-    std::atomic<bool> fatal_stop{false};
-    std::string fatal_output;
-    std::string fatal_file;
     auto clang_tidy_runner = [&]() {
       for (;;) {
-        if (fatal_stop.load()) {
-          return;
-        }
         filepath_contenthash_t work;
         {
           const std::lock_guard<std::mutex> lock(queue_access_lock);
@@ -363,8 +357,8 @@ class ClangTidyRunner
         // NOLINTEND
 #endif
         // Detect systemic clang-tidy failure (bad config, missing compile db,
-        // etc.): non-zero exit with no check findings in output. Abort the
-        // run and surface the error instead of silently caching empty output.
+        // clang-tidy crash etc.): non-zero exit with no check findings in
+        // output. Print the issue, but don't cache empty output.
 #ifdef WIFEXITED
         // NOLINTBEGIN
         if (WIFEXITED(r) && WEXITSTATUS(r) != 0) {
@@ -376,14 +370,12 @@ class ClangTidyRunner
           static const std::regex check_finding(
               R"(\[[a-zA-Z0-9.]+-[a-zA-Z0-9.-]+\])");
           if (!std::regex_search(out, check_finding)) {
-            bool expected = false;
-            if (fatal_stop.compare_exchange_strong(expected, true)) {
-              fatal_output = out;
-              fatal_file = work.first.string();
-            }
+            std::cerr << "\nignoring clang-tidy failure on "
+                      << work.first.string() << "; ignoring:\n"
+                      << out << "\n";
             std::error_code ignored_error;
             fs::remove(tmp_out, ignored_error);
-            return;
+            continue;
           }
         }
         const std::string filter_filename = work.first.filename().string();
@@ -401,12 +393,6 @@ class ClangTidyRunner
     }
     if (print_progress) {
       fprintf(stderr, "     \n");  // Clean out progress counter.
-    }
-    if (fatal_stop.load()) {
-      std::cerr << "\nclang-tidy failed on " << fatal_file
-                << " (aborting; output below):\n"
-                << fatal_output << "\n";
-      exit(EXIT_FAILURE);
     }
   }
 

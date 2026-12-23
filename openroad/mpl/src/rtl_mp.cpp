@@ -10,6 +10,7 @@
 
 #include "MplObserver.h"
 #include "feasibilityChecker.h"
+#include "fmt/format.h"
 #include "hardMacroFactory.h"
 #include "hier_rtlmp.h"
 #include "object.h"
@@ -135,19 +136,6 @@ void MacroPlacer::placeMacro(odb::dbInst* inst,
 
   inst->setLocation(x1, y1);
 
-  if (orientation.isRightAngleRotation()) {
-    logger_->warn(MPL,
-                  36,
-                  "Orientation {} specified for macro {} is a right angle "
-                  "rotation. Snapping is not possible.",
-                  orientation.getString(),
-                  inst->getName());
-  } else if (!exact) {
-    Snapper snapper(logger_, inst);
-    snapper.setSnapToSiteGrid(snap_to_site_grid);
-    snapper.snapMacro();
-  }
-
   if (!allow_overlap) {
     std::vector<odb::dbInst*> overlapped_macros = findOverlappedMacros(inst);
     if (!overlapped_macros.empty()) {
@@ -163,6 +151,20 @@ void MacroPlacer::placeMacro(odb::dbInst* inst,
                      inst->getName(),
                      overlapped_macros_names);
     }
+  }
+
+  if (orientation.isRightAngleRotation()) {
+    logger_->warn(MPL,
+                  36,
+                  "Orientation {} specified for macro {} is a right angle "
+                  "rotation. Snapping is not possible.",
+                  orientation.getString(),
+                  inst->getName());
+  } else if (!exact) {
+    Snapper snapper(logger_, inst);
+    snapper.setSnapToSiteGrid(snap_to_site_grid);
+    snapper.setAllowOverlap(allow_overlap);
+    snapper.snapMacro();
   }
 
   inst->setPlacementStatus(odb::dbPlacementStatus::LOCKED);

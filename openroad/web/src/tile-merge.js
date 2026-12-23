@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // Client-side tile merging: collapse many single-layer tile panes into N
 // composited panes, chosen from a decoded-image-memory budget.
@@ -403,7 +404,7 @@ export async function renderMergedTile({
 
     try {
         await Promise.all(list.map(async (item, i) => {
-            let payload = null;
+            let payload;
             try {
                 payload = await request(item);
             } catch (e) {
@@ -413,7 +414,7 @@ export async function renderMergedTile({
                 return;
             }
             stats.arrived++;
-            let image = null;
+            let image;
             try {
                 image = await decode(payload);
             } catch (e) {

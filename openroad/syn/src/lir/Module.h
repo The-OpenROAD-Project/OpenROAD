@@ -101,17 +101,8 @@ class ObjRange
     Iterator() = default;
     explicit Iterator(ObjIndex value) : value_(value) {}
     ObjId operator*() const { return ObjId(value_); }
-    Iterator& operator++()
-    {
-      ++value_;
-      return *this;
-    }
-    Iterator operator++(int)
-    {
-      Iterator old = *this;
-      ++value_;
-      return old;
-    }
+    Iterator& operator++();
+    Iterator operator++(int);
     friend bool operator==(Iterator a, Iterator b) = default;
 
    private:
@@ -141,21 +132,10 @@ class IdRemap
   IdRemap& operator=(const IdRemap&) = delete;
 
   // Every id maps to itself (nothing changed).
-  static IdRemap identity()
-  {
-    IdRemap remap;
-    remap.identity_ = true;
-    return remap;
-  }
+  static IdRemap identity();
 
   bool isIdentity() const { return identity_; }
-  ObjId operator()(ObjId old_id) const
-  {
-    if (identity_) {
-      return old_id;
-    }
-    return old_id.value() < map_.size() ? map_[old_id.value()] : ObjId();
-  }
+  ObjId operator()(ObjId old_id) const;
 
  private:
   std::vector<ObjId> map_;
@@ -273,10 +253,20 @@ class Module
   bool takesNetName(ObjId id) const;
   // Attributes of object `id` (ObjAttributes.h); none for most objects.
   ObjAttributes objAttributes(ObjId id) const;
+  // True if `id` (and its paired kRegOut, for Op::kRegIn) permits
+  // restructuring its non-frozen fanins and non-master data.
+  bool canRestructure(ObjId id) const;
+  // True if `id` (or its paired state input, for Op::kRegOut / Op::kLoopOut)
+  // carries pinsFrozen() (reads at least one frozen_locked driver).
+  bool pinsFrozen(ObjId id) const;
   // True if some object (dead ones included) has attributes.
   bool hasObjAttributes() const { return !obj_attrs_.empty(); }
   // Number of objects that have attributes, dead ones included.
   int64_t numObjAttributes() const { return std::ssize(obj_attrs_); }
+  // True if `id` can carry net protection (keep_value / frozen) directly:
+  // surviving structural drivers (kPi, kRegOut, kCell, and kFan of
+  // kCell / kInst / mapped kRegOut) and Op::kBuf anchors.
+  bool driverCarriesNetProtection(ObjId id) const;
   // Source location of object `id`; invalid for most objects.
   SourceLoc objSourceLoc(ObjId id) const;
   // True if some object, possibly a dead one, has a source location.
@@ -408,6 +398,34 @@ class Module
 
 // Inline definitions.
 
+inline ObjRange::Iterator& ObjRange::Iterator::operator++()
+{
+  ++value_;
+  return *this;
+}
+
+inline ObjRange::Iterator ObjRange::Iterator::operator++(int)
+{
+  Iterator old = *this;
+  ++value_;
+  return old;
+}
+
+inline IdRemap IdRemap::identity()
+{
+  IdRemap remap;
+  remap.identity_ = true;
+  return remap;
+}
+
+inline ObjId IdRemap::operator()(ObjId old_id) const
+{
+  if (identity_) {
+    return old_id;
+  }
+  return old_id.value() < map_.size() ? map_[old_id.value()] : ObjId();
+}
+
 inline const ObjRecord& Module::record(ObjId id) const
 {
   assert(isValid(id));
@@ -535,6 +553,38 @@ inline NameId Module::objName(ObjId id) const
 inline ObjAttributes Module::objAttributes(ObjId id) const
 {
   return record(id).flags.has_attr ? findObjAttributes(id) : ObjAttributes();
+}
+
+inline bool Module::canRestructure(ObjId id) const
+{
+  assert(isValid(id));
+  if (!hasObjAttributes()) {
+    return true;
+  }
+  if (!objAttributes(id).canRestructure()) {
+    return false;
+  }
+  if (op(id) == Op::kRegIn) {
+    const ObjId reg_out = stateOut(id);
+    return !isValid(reg_out) || objAttributes(reg_out).canRestructure();
+  }
+  return true;
+}
+
+inline bool Module::pinsFrozen(ObjId id) const
+{
+  assert(isValid(id));
+  if (!hasObjAttributes()) {
+    return false;
+  }
+  if (objAttributes(id).pinsFrozen()) {
+    return true;
+  }
+  if (isStateOut(op(id))) {
+    const ObjId state_in = stateIn(id);
+    return isValid(state_in) && objAttributes(state_in).pinsFrozen();
+  }
+  return false;
 }
 
 inline SourceLoc Module::objSourceLoc(ObjId id) const

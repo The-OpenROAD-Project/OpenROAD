@@ -13,7 +13,7 @@ def _disable_mull_transition_impl(_settings, _attr):
     return {
         "//bazel/mull:enable": False,
         "//bazel/mull:plugin_build": True,
-        "@llvm//config:profile": False,
+        "//command_line_option:fdo_instrument": None,
     }
 
 _disable_mull_transition = transition(
@@ -22,7 +22,7 @@ _disable_mull_transition = transition(
     outputs = [
         "//bazel/mull:enable",
         "//bazel/mull:plugin_build",
-        "@llvm//config:profile",
+        "//command_line_option:fdo_instrument",
     ],
 )
 

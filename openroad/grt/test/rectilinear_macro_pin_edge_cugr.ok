@@ -1,0 +1,99 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0227] LEF file: rectilinear_macro_pin_edge.lef, created 1 library cells
+[INFO ODB-0128] Design: rectilinear_macro_pin_edge_cugr
+[INFO ODB-0131]     Created 10 components and 40 component-terminals.
+[INFO ODB-0133]     Created 8 nets and 16 connections.
+[WARNING DRT-0419] No routing tracks pass through the center of Term blk/n_short
+[WARNING DRT-0419] No routing tracks pass through the center of Term blk/n_long
+[WARNING DRT-0419] No routing tracks pass through the center of Term blk/e_short
+[WARNING DRT-0419] No routing tracks pass through the center of Term blk/e_long
+[WARNING DRT-0419] No routing tracks pass through the center of Term blk_r/n_short
+[WARNING DRT-0419] No routing tracks pass through the center of Term blk_r/n_long
+[WARNING DRT-0419] No routing tracks pass through the center of Term blk_r/e_short
+[WARNING DRT-0419] No routing tracks pass through the center of Term blk_r/e_long
+[INFO DRT-0167] List of default vias:
+  Layer via2
+    default via: via2_5
+  Layer via3
+    default via: via3_2
+  Layer via4
+    default via: via4_0
+  Layer via5
+    default via: via5_0
+  Layer via6
+    default via: via6_0
+  Layer via7
+    default via: via7_0
+  Layer via8
+    default via: via8_0
+  Layer via9
+    default via: via9_0
+[INFO DRT-0168] Init region query.
+[INFO DRT-0033] active shape region query size = 0.
+[INFO DRT-0033] FR_VIA shape region query size = 0.
+[INFO DRT-0033] metal1 shape region query size = 92.
+[INFO DRT-0033] via1 shape region query size = 0.
+[INFO DRT-0033] metal2 shape region query size = 8.
+[INFO DRT-0033] via2 shape region query size = 0.
+[INFO DRT-0033] metal3 shape region query size = 8.
+[INFO DRT-0033] via3 shape region query size = 0.
+[INFO DRT-0033] metal4 shape region query size = 4.
+[INFO DRT-0033] via4 shape region query size = 0.
+[INFO DRT-0033] metal5 shape region query size = 0.
+[INFO DRT-0033] via5 shape region query size = 0.
+[INFO DRT-0033] metal6 shape region query size = 0.
+[INFO DRT-0033] via6 shape region query size = 0.
+[INFO DRT-0033] metal7 shape region query size = 0.
+[INFO DRT-0033] via7 shape region query size = 0.
+[INFO DRT-0033] metal8 shape region query size = 0.
+[INFO DRT-0033] via8 shape region query size = 0.
+[INFO DRT-0033] metal9 shape region query size = 0.
+[INFO DRT-0033] via9 shape region query size = 0.
+[INFO DRT-0033] metal10 shape region query size = 0.
+[INFO GRT-0020] Min routing layer: metal2
+[INFO GRT-0021] Max routing layer: metal4
+[INFO GRT-0022] Global adjustment: 0%
+[INFO GRT-0023] Grid origin: (0, 0)
+[INFO GRT-0088] Layer metal1  Track-Pitch = 0.1400  line-2-Via Pitch: 0.1350
+[INFO GRT-0088] Layer metal2  Track-Pitch = 0.1900  line-2-Via Pitch: 0.1400
+[INFO GRT-0088] Layer metal3  Track-Pitch = 0.1400  line-2-Via Pitch: 0.1400
+[INFO GRT-0088] Layer metal4  Track-Pitch = 0.2800  line-2-Via Pitch: 0.2800
+[INFO GRT-0003] Macros: 2
+[INFO GRT-0004] Blockages: 12
+[INFO GRT-0019] Found 0 clock nets.
+[INFO GRT-0001] Minimum degree: 2
+[INFO GRT-0002] Maximum degree: 2
+Design statistics
+Nets:                8
+Special nets:        0
+Routing layers:      4
+
+[INFO GRT-0053] Routing resources analysis:
+          Routing      Original      Derated      Resource
+Layer     Direction    Resources     Resources    Reduction (%)
+---------------------------------------------------------------
+metal1     Horizontal          0             0          0.00%
+metal2     Vertical        50876         50876          0.00%
+metal3     Horizontal      69031         69031          0.00%
+metal4     Vertical        34511         34511          0.00%
+---------------------------------------------------------------
+
+Stage 1: Pattern routing.
+Routing statistics
+Wire length:           180
+Total via count:       12
+Total congestion:      0.00
+Min resource:          0.00
+Bottleneck:            (1, 4, 3)
+[INFO GRT-0130] CUGR congestion report:
+Layer   Dir     Resource     Wire Dmd      Via Dmd    Total Dmd  Usage (%)
+--------------------------------------------------------------------------
+metal1    H         0.00         0.00         0.00         0.00       0.00
+metal2    V     50875.80         6.00         0.79         6.79       0.01
+metal3    H     69030.98         6.00         0.39         6.39       0.01
+metal4    V     34511.43         0.00         0.00         0.00       0.00
+--------------------------------------------------------------------------
+Total          154418.21        12.00         1.18        13.18       0.01
+[INFO GRT-0018] Total wirelength: 57 um
+[INFO GRT-0014] Routed nets: 8
+No differences found.

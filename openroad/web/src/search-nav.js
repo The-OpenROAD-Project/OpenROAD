@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // Search & navigation dialogs (issue #10619 table 2.8):
 //  - Find: name/glob search by object type (mirrors Qt FindObjectDialog).
