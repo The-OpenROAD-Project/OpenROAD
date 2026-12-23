@@ -54,13 +54,6 @@ class Snapper
     odb::dbSite* site{nullptr};
   };
 
-  struct GridPattern
-  {
-    int origin{0};
-    int count{0};
-    int step{0};
-  };
-
   struct Result
   {
     std::optional<int> origin;
@@ -104,10 +97,6 @@ class Snapper
                            int total_pins);
 
   LayerDataList computeLayerDataList(
-      const odb::dbTechLayerDir& target_direction);
-  static GridPattern getTrackGridPattern(
-      odb::dbTrackGrid* track_grid,
-      int pattern_idx,
       const odb::dbTechLayerDir& target_direction);
   int getPinOffset(odb::dbITerm* pin,
                    const odb::dbTechLayerDir& direction) const;
