@@ -289,7 +289,7 @@ See [Installing OpenROAD](docs/user/Build.md) for the CLI-only build.
 To skip the build, use one of these options:
 
 - [Prebuilt binaries](docs/user/Build.md#build-with-prebuilt-binaries),
-  from [OpenROAD VaultLink](https://vaultlink.precisioninno.com/).
+  from [GitHub Releases](https://github.com/The-OpenROAD-Project/OpenROAD/releases).
 - [Docker](docs/user/Build.md#build-with-docker).
 
 See [Building and testing with Bazel](docs/user/Bazel.md) for tests and build configurations.
