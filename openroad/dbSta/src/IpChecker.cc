@@ -93,18 +93,36 @@ static const char* directionName(PinDirection direction)
   return "unknown";
 }
 
+static std::vector<LibertyCell*> findMatchingLibertyCells(
+    LibertyLibraryIterator& libraries,
+    std::string_view master_name)
+{
+  std::vector<LibertyCell*> cells;
+  while (libraries.hasNext()) {
+    if (LibertyCell* cell = libraries.next()->findLibertyCell(master_name)) {
+      cells.push_back(cell);
+    }
+  }
+  return cells;
+}
+
+static const LibertyPort* findLibertySupplyPort(const LibertyCell* cell,
+                                                std::string_view pin_name)
+{
+  const LibertyPort* port = cell->findLibertyPort(pin_name);
+  if (port == nullptr
+      && pin_name.find_first_of("[]") != std::string_view::npos) {
+    return cell->findLibertyPort(portLibertyToSta(pin_name));
+  }
+  return port;
+}
+
 static bool checkLibertySupplyPin(const odb::dbMTerm* mterm,
                                   const LibertyCell* cell,
                                   utl::Logger* logger)
 {
   const std::string_view pin_name = mterm->getConstName();
-  const LibertyPort* port = cell->findLibertyPort(pin_name);
-  // OpenSTA escapes brackets in scalar pg_pin names.
-  if (port == nullptr
-      && pin_name.find_first_of("[]") != std::string_view::npos) {
-    port = cell->findLibertyPort(portLibertyToSta(pin_name));
-  }
-
+  const LibertyPort* port = findLibertySupplyPort(cell, pin_name);
   const auto& library = cell->libertyLibrary()->name();
   const odb::dbSigType sig_type = mterm->getSigType();
   if (port == nullptr || !port->isPwrGnd()) {
@@ -119,10 +137,11 @@ static bool checkLibertySupplyPin(const odb::dbMTerm* mterm,
     return false;
   }
 
-  // Well pins have no power or ground role in Liberty.
   const PortDirection* direction = port->direction();
-  if ((sig_type == odb::dbSigType::POWER && direction->isGround())
-      || (sig_type == odb::dbSigType::GROUND && direction->isPower())) {
+  const bool reversed_polarity
+      = (sig_type == odb::dbSigType::POWER && direction->isGround())
+        || (sig_type == odb::dbSigType::GROUND && direction->isPower());
+  if (reversed_polarity) {
     logger->warn(
         utl::CHK,
         125,
@@ -878,12 +897,7 @@ void IpChecker::checkLibertyPins(odb::dbMaster* master)
   }
 
   const std::string master_name = master->getName();
-  std::vector<LibertyCell*> cells;
-  while (lib_iter->hasNext()) {
-    if (LibertyCell* cell = lib_iter->next()->findLibertyCell(master_name)) {
-      cells.push_back(cell);
-    }
-  }
+  const auto cells = findMatchingLibertyCells(*lib_iter, master_name);
   if (cells.empty()) {
     logger_->warn(
         utl::CHK, 120, "LEF macro {} missing Liberty cell", master_name);
@@ -891,15 +905,14 @@ void IpChecker::checkLibertyPins(odb::dbMaster* master)
     return;
   }
 
-  // Area and signal checks keep using the first matching cell.
-  LibertyCell* liberty_cell = cells.front();
+  const LibertyCell* first_cell = cells.front();
   odb::dbTech* tech = db_->getTech();
   if (tech != nullptr) {
     const double dbu_per_micron = tech->getDbUnitsPerMicron();
     const double lef_area = static_cast<double>(master->getWidth())
                             * master->getHeight()
                             / (dbu_per_micron * dbu_per_micron);
-    const double liberty_area = liberty_cell->area();
+    const double liberty_area = first_cell->area();
     const double area_tolerance = std::max(1e-6, lef_area * 1e-3);
 
     if (std::abs(lef_area - liberty_area) > area_tolerance) {
@@ -925,14 +938,14 @@ void IpChecker::checkLibertyPins(odb::dbMaster* master)
     }
 
     LibertyPort* liberty_port
-        = liberty_cell->findLibertyPort(mterm->getConstName());
+        = first_cell->findLibertyPort(mterm->getConstName());
     if (liberty_port == nullptr) {
       logger_->warn(utl::CHK,
                     121,
                     "Pin {}/{} missing from Liberty cell {}",
                     master_name,
                     mterm->getName(),
-                    liberty_cell->name());
+                    first_cell->name());
       warning_count_++;
       continue;
     }

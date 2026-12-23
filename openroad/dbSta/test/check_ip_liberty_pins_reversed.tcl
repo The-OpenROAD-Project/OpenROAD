@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, The OpenROAD Authors
 
-# A valid first library must not hide supply errors in the second.
 source "helpers.tcl"
 read_lef check_ip_liberty_pins.lef
 read_liberty check_ip_liberty_pins.good.lib

@@ -26,6 +26,5 @@ report_check_ip lef_lib_cell_missing
 report_check_ip lef_lib_direction_mismatch
 report_check_ip lef_lib_area_mismatch
 report_check_ip lef_lib_no_timing
-# The valid second library must not hide errors in the first.
 read_liberty check_ip_liberty_pins.good.lib
 report_check_ip lef_lib_supply_mismatch
