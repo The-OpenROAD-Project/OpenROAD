@@ -1181,6 +1181,7 @@ class frLef58CutSpacingTableConstraint : public frConstraint
   }
   void setDefaultCenterToCenter(bool value) { default_center2center_ = value; }
   void setDefaultCenterAndEdge(bool value) { default_centerAndEdge_ = value; }
+  void setDefaultPrl(frCoord value) { default_prl_ = value; }
   // getter
   odb::dbTechLayerCutSpacingTableDefRule* getODBRule() const
   {
@@ -1199,6 +1200,7 @@ class frLef58CutSpacingTableConstraint : public frConstraint
   }
   bool getDefaultCenterToCenter() const { return default_center2center_; }
   bool getDefaultCenterAndEdge() const { return default_centerAndEdge_; }
+  frCoord getDefaultPrl() const { return default_prl_; }
   // others
   frConstraintTypeEnum typeId() const override
   {
@@ -1210,6 +1212,7 @@ class frLef58CutSpacingTableConstraint : public frConstraint
   std::pair<frCoord, frCoord> default_spacing_{0, 0};
   bool default_center2center_{false};
   bool default_centerAndEdge_{false};
+  frCoord default_prl_{0};
 };
 
 // new SPACINGTABLE Constraints

@@ -1291,7 +1291,7 @@ void FlexDRWorker::modAdjCutSpacingCost_fixedObj(const frDesign* design,
         }
         if (!hasViol && lef58con != nullptr) {
           bool center2center = false;
-          if (prl > 0) {
+          if (prl > lef58con->getDefaultPrl()) {
             reqDistSquare = lef58conSpc.second;
           } else {
             reqDistSquare = lef58conSpc.first;
@@ -1455,7 +1455,7 @@ void FlexDRWorker::modInterLayerCutSpacingCost(const odb::Rect& box,
         }
         if (!hasViol && lef58con != nullptr) {
           bool center2center = false;
-          if (prl > 0) {
+          if (prl > lef58con->getDefaultPrl()) {
             reqDistSquare = lef58conSpc.second;
           } else {
             reqDistSquare = lef58conSpc.first;
