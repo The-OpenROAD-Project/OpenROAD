@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,7 @@
 #include "rsz/Resizer.hh"
 #include "sta/Clock.hh"
 #include "sta/Delay.hh"
+#include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/PowerClass.hh"
@@ -300,6 +302,101 @@ TEST_F(TestRepairPower, PowerModelGainIsTheInstancePowerDrop)
   const float drop = before - own_power();
   ASSERT_GT(drop, 0.0f);
   EXPECT_NEAR(gain, drop, 0.01f * drop);
+}
+
+// The gain also counts what the fanin nets save on smaller input pins.  It
+// holds for uneven input edges and for inputs of uneven activity.
+TEST_F(TestRepairPower, PowerModelGainCountsSizesAndInputPins)
+{
+  const auto set_slew
+      = [&](const char* port, const float rise, const float fall) {
+          for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+            sta_->setInputSlew(db_network_->port(pin(port)),
+                               rf->asRiseFallBoth(),
+                               sta::MinMaxAll::all(),
+                               rf == sta::RiseFall::rise() ? rise : fall,
+                               sta_->cmdMode()->sdc());
+          }
+        };
+  set_slew("r_in", 20e-12f, 150e-12f);
+  set_slew("s1", 150e-12f, 10e-12f);
+  set_slew("f_in", 10e-12f, 200e-12f);
+  // An inverter in place of f0 flips the edges.
+  odb::dbInst::destroy(block_->findInst("f0"));
+  odb::dbInst* inverter
+      = odb::dbInst::create(block_, db_->findMaster("INV_X1_L"), "f0");
+  inverter->findITerm("A")->connect(block_->findNet("f_in"));
+  inverter->findITerm("ZN")->connect(block_->findNet("f_out"));
+
+  struct Case
+  {
+    const char* inst;
+    const char* from;
+    const char* to;
+    float tolerance;
+  };
+  // STA weighs the conditional power tables of AND2 by their duty, the model
+  // evenly.
+  for (const Case& test : {
+           Case{
+               .inst = "r0",
+               .from = "BUF_X1_L",
+               .to = "BUF_X4",
+               .tolerance = 0.01f,
+           },
+           Case{
+               .inst = "p1",
+               .from = "AND2_X1_L",
+               .to = "AND2_X4",
+               .tolerance = 0.1f,
+           },
+           Case{
+               .inst = "f0",
+               .from = "INV_X1_L",
+               .to = "INV_X4",
+               .tolerance = 0.01f,
+           },
+       }) {
+    SCOPED_TRACE(test.inst);
+    ASSERT_EQ(master(test.inst), test.from);
+    sta::Instance* inst = db_network_->findInstance(test.inst);
+    sta::LibertyCell* from = db_network_->findLibertyCell(test.from);
+    sta::LibertyCell* to = db_network_->findLibertyCell(test.to);
+    ASSERT_NE(to, nullptr);
+    totalPower();
+    PowerModel model(resizer_);
+    model.init();
+    model.prepare(inst);
+    EXPECT_FLOAT_EQ(model.gain(inst, from), 0.0f);
+
+    // Half V^2 per transition of every input pin.
+    const float voltage = from->libertyLibrary()->nominalVoltage();
+    float expected = 0.0f;
+    std::unique_ptr<sta::InstancePinIterator> pins(
+        db_network_->pinIterator(inst));
+    while (pins->hasNext()) {
+      const sta::Pin* inst_pin = pins->next();
+      if (db_network_->isLoad(inst_pin)) {
+        const std::string& port = db_network_->libertyPort(inst_pin)->name();
+        expected += 0.5f * voltage * voltage
+                    * sta_->activity(inst_pin, sta_->cmdScene()).density()
+                    * (from->findLibertyPort(port)->capacitance()
+                       - to->findLibertyPort(port)->capacitance());
+      }
+    }
+    ASSERT_LT(expected, 0.0f);
+    const auto own_power = [&] {
+      totalPower();
+      const sta::PowerResult power = sta_->power(inst, sta_->cmdScene());
+      return power.internal() + power.leakage();
+    };
+    const float gain = model.gain(inst, to);
+    expected += own_power();
+    swap(test.inst, test.to);
+    expected -= own_power();
+    swap(test.inst, test.from);
+    EXPECT_NEAR(gain, expected, test.tolerance * std::abs(expected));
+  }
 }
 
 // A swap may spend at most half of its room: p0's swap costs more than half

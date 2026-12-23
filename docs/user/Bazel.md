@@ -174,6 +174,14 @@ public API.
 
 ### Minimal MODULE.bazel for a downstream project
 
+See [`test/downstream/MODULE.bazel`](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/test/downstream/MODULE.bazel) for the downstream test example.
+The test uses a local checkout.
+To fetch OpenROAD from GitHub, replace `<commit-hash>` below with the OpenROAD commit you want to use.
+
+The Bazel Central Registry (BCR) does not include `qt-bazel`.
+Your project must repeat its `git_override` because Bazel applies overrides only in the root module.
+For `<qt-bazel-commit>`, copy the `qt-bazel` commit from OpenROAD's root `MODULE.bazel` at your chosen revision.
+
 ```starlark
 module(name = "my-project")
 
@@ -185,15 +193,17 @@ git_override(
     remote = "https://github.com/The-OpenROAD-Project/OpenROAD.git",
 )
 
-# qt-bazel is not in BCR; git_override is root-module-only,
-# so downstream consumers must repeat it.
 bazel_dep(name = "qt-bazel")
 git_override(
     module_name = "qt-bazel",
-    commit = "df022f4ebaa4130713692fffd2f519d49e9d0b97",
+    commit = "<qt-bazel-commit>",
     remote = "https://github.com/The-OpenROAD-Project/qt_bazel_prebuilts",
 )
 ```
+
+OpenROAD requires C++20 with any compiler.
+Bazel does not apply OpenROAD's `.bazelrc` to your project.
+In your project's `.bazelrc`, enable C++20 for target and host builds with the `--cxxopt` and `--host_cxxopt` settings from [`test/downstream/.bazelrc`](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/test/downstream/.bazelrc).
 
 ### Suggested: pin the C++ toolchain for reproducibility
 
@@ -201,15 +211,18 @@ OpenROAD uses [hermetic-llvm](https://github.com/hermeticbuild/hermetic-llvm)
 (BCR module `llvm`) internally to lock the compiler version and ensure
 reproducible builds across developers and CI: statically linked LLVM
 binaries and a zero-sysroot cc_toolchain, so no host compiler, headers
-or libraries are involved. Downstream consumers can use any
-C++20-capable compiler, but pinning the same toolchain is recommended
-to avoid compiler-specific issues:
+or libraries are involved.
+You can use any C++20 compiler.
+We recommend the same toolchain as OpenROAD to avoid compiler-specific issues.
+Replace `<llvm-version>` with the `llvm` version from OpenROAD's root `MODULE.bazel` at your chosen revision.
 
 ```starlark
-bazel_dep(name = "llvm", version = "0.8.14")
+bazel_dep(name = "llvm", version = "<llvm-version>")
 
 register_toolchains("@llvm//toolchain:all")
 ```
+
+If you build the Qt GUI on macOS with this toolchain, also copy the `osx` extension and its `osx.frameworks` list from OpenROAD's root `MODULE.bazel` at your chosen revision.
 
 ### Dev dependencies not leaked to consumers
 
