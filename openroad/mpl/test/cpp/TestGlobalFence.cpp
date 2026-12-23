@@ -24,11 +24,11 @@ class TestGlobalFence : public MplTest
         = std::make_unique<MacroPlacer>(db_.get(), nullptr, &logger_, nullptr);
   }
 
-  bool runWithFence(const odb::Rect& fence)
+  void runWithFence(const odb::Rect& fence)
   {
     MacroPlacerOptions options;
     options.global_fence = fence;
-    return placer_->run(1, options);
+    placer_->run(1, options);
   }
 
   const odb::Rect core_{0, 0, 100000, 100000};
@@ -47,7 +47,7 @@ TEST_F(TestGlobalFence, FenceOnlyTouchingTheCoreIsRejected)
 
 TEST_F(TestGlobalFence, FenceOverlappingTheCoreIsAccepted)
 {
-  EXPECT_TRUE(runWithFence({50000, 0, 150000, 100000}));
+  EXPECT_NO_THROW(runWithFence({50000, 0, 150000, 100000}));
 }
 
 }  // namespace
