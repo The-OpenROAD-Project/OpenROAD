@@ -1,0 +1,32 @@
+library (supply_good) {
+  delay_model : table_lookup;
+  capacitive_load_unit (1,pf);
+  current_unit : "1A";
+  pulling_resistance_unit : "1kohm";
+  time_unit : "1ns";
+  voltage_unit : "1V";
+
+  cell (lef_lib_supply_mismatch) {
+    area : 1;
+    pg_pin (VDD) {
+      pg_type : primary_power;
+      voltage_name : VDD;
+    }
+    pg_pin ("VSS[0]") {
+      pg_type : primary_ground;
+      voltage_name : VSS;
+    }
+    pg_pin (VDDIO) {
+      pg_type : primary_power;
+      voltage_name : VDDIO;
+    }
+    pg_pin (VSSIO) {
+      pg_type : primary_ground;
+      voltage_name : VSSIO;
+    }
+    pg_pin (VDDA) {
+      pg_type : primary_power;
+      voltage_name : VDDA;
+    }
+  }
+}

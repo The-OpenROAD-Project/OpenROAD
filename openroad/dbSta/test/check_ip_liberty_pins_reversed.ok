@@ -1,0 +1,9 @@
+[INFO ODB-0227] LEF file: check_ip_liberty_pins.lef, created 1 layers, 8 library cells
+[WARNING STA-1110] cell supply_good/lef_lib_supply_mismatch port VDDIO not found in cell check_ip_liberty_pins/lef_lib_supply_mismatch.
+[WARNING ORD-2002] Liberty cell lef_lib_pin_missing pin Z missing from LEF macro.
+[WARNING CHK-0125] Pin lef_lib_supply_mismatch/VDD supply mismatch (LEF POWER, Liberty primary_ground) in library check_ip_liberty_pins.
+[WARNING CHK-0125] Pin lef_lib_supply_mismatch/VSS[0] supply mismatch (LEF GROUND, Liberty backup_power) in library check_ip_liberty_pins.
+[WARNING CHK-0124] LEF POWER pin lef_lib_supply_mismatch/VDDIO requires a Liberty pg_pin with a pg_type in library check_ip_liberty_pins.
+[WARNING CHK-0124] LEF GROUND pin lef_lib_supply_mismatch/VSSIO requires a Liberty pg_pin with a pg_type in library check_ip_liberty_pins.
+[WARNING CHK-0124] LEF POWER pin lef_lib_supply_mismatch/VDDA requires a Liberty pg_pin with a pg_type in library check_ip_liberty_pins.
+[ERROR CHK-0003] IP Check failed with 5 warnings

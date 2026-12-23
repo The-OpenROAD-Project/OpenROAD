@@ -13,6 +13,7 @@
 #include <memory>
 #include <numeric>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "db_sta/dbNetwork.hh"
@@ -90,6 +91,50 @@ static const char* directionName(PinDirection direction)
       return "inout";
   }
   return "unknown";
+}
+
+static bool checkLibertySupplyPin(const odb::dbMTerm* mterm,
+                                  const LibertyCell* cell,
+                                  utl::Logger* logger)
+{
+  const std::string_view pin_name = mterm->getConstName();
+  const LibertyPort* port = cell->findLibertyPort(pin_name);
+  // OpenSTA escapes brackets in scalar pg_pin names.
+  if (port == nullptr
+      && pin_name.find_first_of("[]") != std::string_view::npos) {
+    port = cell->findLibertyPort(portLibertyToSta(pin_name));
+  }
+
+  const auto& library = cell->libertyLibrary()->name();
+  const odb::dbSigType sig_type = mterm->getSigType();
+  if (port == nullptr || !port->isPwrGnd()) {
+    logger->warn(utl::CHK,
+                 124,
+                 "LEF {} pin {}/{} requires a Liberty pg_pin with a pg_type in "
+                 "library {}.",
+                 sig_type.getString(),
+                 mterm->getMaster()->getName(),
+                 pin_name,
+                 library);
+    return false;
+  }
+
+  // Well pins have no power or ground role in Liberty.
+  const PortDirection* direction = port->direction();
+  if ((sig_type == odb::dbSigType::POWER && direction->isGround())
+      || (sig_type == odb::dbSigType::GROUND && direction->isPower())) {
+    logger->warn(
+        utl::CHK,
+        125,
+        "Pin {}/{} supply mismatch (LEF {}, Liberty {}) in library {}.",
+        mterm->getMaster()->getName(),
+        pin_name,
+        sig_type.getString(),
+        pwrGndTypeName(port->pwrGndType()),
+        library);
+    return false;
+  }
+  return true;
 }
 
 }  // namespace
@@ -833,14 +878,21 @@ void IpChecker::checkLibertyPins(odb::dbMaster* master)
   }
 
   const std::string master_name = master->getName();
-  LibertyCell* liberty_cell = network->findLibertyCell(master_name);
-  if (liberty_cell == nullptr) {
+  std::vector<LibertyCell*> cells;
+  while (lib_iter->hasNext()) {
+    if (LibertyCell* cell = lib_iter->next()->findLibertyCell(master_name)) {
+      cells.push_back(cell);
+    }
+  }
+  if (cells.empty()) {
     logger_->warn(
         utl::CHK, 120, "LEF macro {} missing Liberty cell", master_name);
     warning_count_++;
     return;
   }
 
+  // Area and signal checks keep using the first matching cell.
+  LibertyCell* liberty_cell = cells.front();
   odb::dbTech* tech = db_->getTech();
   if (tech != nullptr) {
     const double dbu_per_micron = tech->getDbUnitsPerMicron();
@@ -864,10 +916,16 @@ void IpChecker::checkLibertyPins(odb::dbMaster* master)
 
   for (odb::dbMTerm* mterm : master->getMTerms()) {
     if (mterm->getSigType().isSupply()) {
+      for (const LibertyCell* cell : cells) {
+        if (!checkLibertySupplyPin(mterm, cell, logger_)) {
+          warning_count_++;
+        }
+      }
       continue;
     }
 
-    LibertyPort* liberty_port = liberty_cell->findLibertyPort(mterm->getName());
+    LibertyPort* liberty_port
+        = liberty_cell->findLibertyPort(mterm->getConstName());
     if (liberty_port == nullptr) {
       logger_->warn(utl::CHK,
                     121,
