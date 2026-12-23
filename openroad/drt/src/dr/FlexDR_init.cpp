@@ -2217,15 +2217,18 @@ void FlexDRWorker::initMazeCost_marker_route_queue_addHistoryCost(
       // add history cost
       // get points to mark up, markup up to "width" grid points to the left
       // and right of pathseg
+      const auto [objMIdx1, objMIdx2] = obj->getMazeIdx();
+      const bool isH = (objMIdx1.y() == objMIdx2.y());
       const frSegStyle segStyle = obj->getStyle();
       const frCoord width = segStyle.getWidth();
       odb::Rect bloatBox;
       mBox.bloat(width, bloatBox);
-      FlexMazeIdx mIdx1, mIdx2;
-      gridGraph_.getIdxBox(mIdx1, mIdx2, bloatBox);
+      auto [range_lo, range_hi]
+          = isH ? gridGraph_.getIdxRangeX(bloatBox.xMin(), bloatBox.xMax())
+                : gridGraph_.getIdxRangeY(bloatBox.yMin(), bloatBox.yMax());
+      const frMIdx obj_lo = isH ? objMIdx1.x() : objMIdx1.y();
+      const frMIdx obj_hi = isH ? objMIdx2.x() : objMIdx2.y();
 
-      const auto [objMIdx1, objMIdx2] = obj->getMazeIdx();
-      const bool isH = (objMIdx1.y() == objMIdx2.y());
       // temporarily bloat marker at most 4X width to find neighboring grid
       // point block at least two width grid points to ensure no matter where
       // the startpoint is
@@ -2288,37 +2291,27 @@ void FlexDRWorker::initMazeCost_marker_route_queue_addHistoryCost(
             }
           }
         }
-        if (isH
-            && std::max(objMIdx1.x(), mIdx1.x())
-                   >= std::min(objMIdx2.x(), mIdx2.x())) {
+        if (std::max(obj_lo, range_lo) >= std::min(obj_hi, range_hi)) {
           bloatBox.bloat(width, bloatBox);
-          // std::cout <<"i=" <<i <<" " <<width <<", " <<bloatBox <<std::endl;
-        } else if ((!isH)
-                   && std::max(objMIdx1.y(), mIdx1.y())
-                          >= std::min(objMIdx2.y(), mIdx2.y())) {
-          bloatBox.bloat(width, bloatBox);
-          // std::cout <<bloatBox <<std::endl;
         } else {
           break;
         }
-        gridGraph_.getIdxBox(mIdx1, mIdx2, bloatBox);
+        std::tie(range_lo, range_hi)
+            = isH ? gridGraph_.getIdxRangeX(bloatBox.xMin(), bloatBox.xMax())
+                  : gridGraph_.getIdxRangeY(bloatBox.yMin(), bloatBox.yMax());
       }
       if (isH) {
-        for (int i = std::max(objMIdx1.x(), mIdx1.x());
-             i <= std::min(objMIdx2.x(), mIdx2.x());
-             i++) {
-          gridGraph_.addMarkerCostPlanar(i, objMIdx1.y(), objMIdx1.z());
-          planarHistoryMarkers_.insert(
-              FlexMazeIdx(i, objMIdx1.y(), objMIdx1.z()));
-        }
+        gridGraph_.addMarkerCostPlanarRangeX(std::max(obj_lo, range_lo),
+                                             std::min(obj_hi, range_hi),
+                                             objMIdx1.y(),
+                                             objMIdx1.z(),
+                                             planarHistoryIdxs_);
       } else {
-        for (int i = std::max(objMIdx1.y(), mIdx1.y());
-             i <= std::min(objMIdx2.y(), mIdx2.y());
-             i++) {
-          gridGraph_.addMarkerCostPlanar(objMIdx1.x(), i, objMIdx1.z());
-          planarHistoryMarkers_.insert(
-              FlexMazeIdx(objMIdx1.x(), i, objMIdx1.z()));
-        }
+        gridGraph_.addMarkerCostPlanarRangeY(objMIdx1.x(),
+                                             std::max(obj_lo, range_lo),
+                                             std::min(obj_hi, range_hi),
+                                             objMIdx1.z(),
+                                             planarHistoryIdxs_);
       }
     } else if (connFig->typeId() == drcVia) {
       auto obj = static_cast<drVia*>(connFig);
@@ -2330,10 +2323,15 @@ void FlexDRWorker::initMazeCost_marker_route_queue_addHistoryCost(
       if (vioNets.find(obj->getNet()) == vioNets.end()) {
         // add history cost
         const auto [objMIdx1, objMIdx2] = obj->getMazeIdx();
-        if (viaHistoryMarkers_.find(objMIdx1) == viaHistoryMarkers_.end()) {
-          gridGraph_.addMarkerCostVia(objMIdx1.x(), objMIdx1.y(), objMIdx1.z());
-          viaHistoryMarkers_.insert(objMIdx1);
-
+        frMIdx v_idx = 0;
+        if (gridGraph_.getValidIdx(
+                objMIdx1.x(), objMIdx1.y(), objMIdx1.z(), v_idx)) {
+          if (gridGraph_.addMarkerCostViaByIdx(v_idx, viaHistoryIdxs_)) {
+            vioNets.insert(obj->getNet());
+          }
+        } else if (std::ranges::find(invalidViaHistoryMarkers_, objMIdx1)
+                   == invalidViaHistoryMarkers_.end()) {
+          invalidViaHistoryMarkers_.push_back(objMIdx1);
           vioNets.insert(obj->getNet());
         }
       }
@@ -2354,7 +2352,8 @@ void FlexDRWorker::initMazeCost_marker_route_queue_addHistoryCost(
       gridGraph_.getMazeIdx(endIdx, patchUR, lNum);
       for (auto xIdx = startIdx.x(); xIdx <= endIdx.x(); xIdx++) {
         for (auto yIdx = startIdx.y(); yIdx <= endIdx.y(); yIdx++) {
-          gridGraph_.addMarkerCostPlanar(xIdx, yIdx, startIdx.z());
+          gridGraph_.addMarkerCostPlanarTrack(
+              xIdx, yIdx, startIdx.z(), planarHistoryIdxs_);
           gridGraph_.addMarkerCost(
               xIdx,
               yIdx,
@@ -2365,8 +2364,6 @@ void FlexDRWorker::initMazeCost_marker_route_queue_addHistoryCost(
               yIdx,
               startIdx.z(),
               frDirEnum::D);  // always block upper via in case stack via
-          FlexMazeIdx objMIdx(xIdx, yIdx, startIdx.z());
-          planarHistoryMarkers_.insert(objMIdx);
         }
       }
     }
@@ -2388,25 +2385,25 @@ void FlexDRWorker::route_queue_resetRipup()
 
 void FlexDRWorker::route_queue_markerCostDecay()
 {
-  for (auto it = planarHistoryMarkers_.begin();
-       it != planarHistoryMarkers_.end();) {
-    auto currIt = it;
-    const auto& mi = *currIt;
-    ++it;
-    if (gridGraph_.decayMarkerCostPlanar(
-            mi.x(), mi.y(), mi.z(), workerMarkerDecay_)) {
-      planarHistoryMarkers_.erase(currIt);
+  for (size_t i = 0; i < planarHistoryIdxs_.size();) {
+    const frMIdx idx = planarHistoryIdxs_[i];
+    if (gridGraph_.decayMarkerCostPlanarByIdx(idx, workerMarkerDecay_)) {
+      planarHistoryIdxs_[i] = planarHistoryIdxs_.back();
+      planarHistoryIdxs_.pop_back();
+    } else {
+      ++i;
     }
   }
-  for (auto it = viaHistoryMarkers_.begin(); it != viaHistoryMarkers_.end();) {
-    auto currIt = it;
-    const auto& mi = *currIt;
-    ++it;
-    if (gridGraph_.decayMarkerCostVia(
-            mi.x(), mi.y(), mi.z(), workerMarkerDecay_)) {
-      viaHistoryMarkers_.erase(currIt);
+  for (size_t i = 0; i < viaHistoryIdxs_.size();) {
+    const frMIdx idx = viaHistoryIdxs_[i];
+    if (gridGraph_.decayMarkerCostViaByIdx(idx, workerMarkerDecay_)) {
+      viaHistoryIdxs_[i] = viaHistoryIdxs_.back();
+      viaHistoryIdxs_.pop_back();
+    } else {
+      ++i;
     }
   }
+  invalidViaHistoryMarkers_.clear();
 }
 
 void FlexDRWorker::route_queue_addMarkerCost(

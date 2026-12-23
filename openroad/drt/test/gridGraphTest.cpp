@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <cstddef>
 #include <map>
 #include <memory>
 #include <utility>
@@ -443,6 +444,281 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
     EXPECT_FALSE(graph.hasEdge(a.x(), a.y(), a.z(), frDirEnum::E));
     EXPECT_FALSE(graph.hasEdge(b.x(), b.y(), b.z(), frDirEnum::W));
   }
+}
+
+TEST_F(Fixture, FlatMarkerHistoryStridedPlanarAndViaSet)
+{
+  auto* tech = design->getTech();
+  addLayer(tech, "v1", odb::dbTechLayerType::CUT);
+  addLayer(
+      tech, "m2", odb::dbTechLayerType::ROUTING, odb::dbTechLayerDir::VERTICAL);
+  router_cfg->BOTTOM_ROUTING_LAYER = 2;
+  router_cfg->TOP_ROUTING_LAYER = 4;
+
+  // m1 (HORIZONTAL): Y tracks at 200..800, m2 (VERTICAL): X tracks at 200..800.
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(false, 200, 4, 200, 2));
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(true, 200, 4, 200, 4));
+
+  const odb::Rect ext_box(0, 0, 1000, 1000);
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  worker.setRouteBox(ext_box);
+  worker.setExtBox(ext_box);
+  FlexGridGraph graph(tech, logger.get(), &worker, router_cfg.get());
+  frLayerCoordTrackPatternMap x_map;
+  frLayerCoordTrackPatternMap y_map;
+  graph.init(design.get(), ext_box, ext_box, x_map, y_map, true, false);
+
+  // Verify getIdxRangeX/Y against track coordinates 200, 400, 600, 800.
+  EXPECT_EQ(graph.getIdxRangeX(350, 650), (std::pair<frMIdx, frMIdx>{1, 2}));
+  EXPECT_EQ(graph.getIdxRangeY(200, 800), (std::pair<frMIdx, frMIdx>{0, 3}));
+  const auto empty_x = graph.getIdxRangeX(0, 100);
+  EXPECT_EQ(empty_x.first, 0);
+  EXPECT_EQ(empty_x.second, 0);
+  const auto high_x = graph.getIdxRangeX(900, 1000);
+  EXPECT_GT(high_x.first, high_x.second);
+
+  auto planar_cost = [&](frMIdx x, frMIdx y, frMIdx z) {
+    return x > 0 ? graph.getMarkerCostAdj(x - 1, y, z, frDirEnum::E)
+                 : graph.getMarkerCostAdj(x + 1, y, z, frDirEnum::W);
+  };
+  auto via_cost = [&](frMIdx x, frMIdx y, frMIdx z) {
+    return graph.getMarkerCostAdj(x, y, z, frDirEnum::U);
+  };
+
+  // Strided planar marker cost across both H (z=0) and V (z=1) layers.
+  std::vector<frMIdx> newly_marked;
+  graph.addMarkerCostPlanarRangeX(-2, 10, 1, 0, newly_marked);
+  EXPECT_EQ(newly_marked.size(), 4);
+  for (frMIdx x = 0; x < 4; ++x) {
+    EXPECT_EQ(planar_cost(x, 1, 0), 10);
+  }
+  EXPECT_EQ(planar_cost(0, 0, 0), 0);
+
+  // Re-adding over already-marked nodes must not duplicate newly_marked entries
+  // and must accumulate cost up to byte saturation.
+  graph.addMarkerCostPlanarRangeX(1, 2, 1, 0, newly_marked);
+  EXPECT_EQ(newly_marked.size(), 4);
+  EXPECT_EQ(planar_cost(1, 1, 0), 20);
+  EXPECT_EQ(planar_cost(2, 1, 0), 20);
+
+  // Cross-direction striding on vertical layer z=1 (step != 1 for RangeX) and
+  // horizontal layer z=0 (step != 1 for RangeY).
+  graph.addMarkerCostPlanarRangeX(0, 2, 2, 1, newly_marked);
+  EXPECT_EQ(newly_marked.size(), 7);
+  for (frMIdx x = 0; x <= 2; ++x) {
+    EXPECT_EQ(planar_cost(x, 2, 1), 10);
+  }
+  graph.addMarkerCostPlanarRangeY(3, 0, 2, 0, newly_marked);
+  EXPECT_EQ(newly_marked.size(), 9);  // (3,1,0) already marked
+  EXPECT_EQ(planar_cost(3, 0, 0), 10);
+  EXPECT_EQ(planar_cost(3, 1, 0), 20);
+  EXPECT_EQ(planar_cost(3, 2, 0), 10);
+  graph.addMarkerCostPlanarRangeY(1, 1, 3, 1, newly_marked);
+  EXPECT_EQ(newly_marked.size(), 11);  // (1,2,1) already marked
+  EXPECT_EQ(planar_cost(1, 1, 1), 10);
+  EXPECT_EQ(planar_cost(1, 2, 1), 20);
+  EXPECT_EQ(planar_cost(1, 3, 1), 10);
+
+  // Out-of-bounds calls must be no-ops.
+  graph.addMarkerCostPlanarTrack(-1, 0, 0, newly_marked);
+  graph.addMarkerCostPlanarRangeX(0, 1, 99, 0, newly_marked);
+  graph.addMarkerCostPlanarRangeY(99, 0, 1, 0, newly_marked);
+  EXPECT_EQ(newly_marked.size(), 11);
+
+  // Decay planar costs to 0 and verify re-add records them again.
+  for (int step = 0; step < 30 && !newly_marked.empty(); ++step) {
+    for (size_t i = 0; i < newly_marked.size();) {
+      if (graph.decayMarkerCostPlanarByIdx(newly_marked[i], 0.5f)) {
+        newly_marked[i] = newly_marked.back();
+        newly_marked.pop_back();
+      } else {
+        ++i;
+      }
+    }
+  }
+  EXPECT_TRUE(newly_marked.empty());
+  EXPECT_EQ(planar_cost(1, 1, 0), 0);
+  graph.addMarkerCostPlanarTrack(1, 1, 0, newly_marked);
+  EXPECT_EQ(newly_marked.size(), 1);
+  EXPECT_EQ(planar_cost(1, 1, 0), 10);
+
+  // Via valid index lookup + add/decay by index with Node::inViaHistory dedup.
+  frMIdx v_idx = -1;
+  EXPECT_FALSE(graph.getValidIdx(-1, 0, 0, v_idx));
+  EXPECT_FALSE(graph.getValidIdx(0, 0, 5, v_idx));
+  ASSERT_TRUE(graph.getValidIdx(2, 2, 0, v_idx));
+  std::vector<frMIdx> via_history;
+  EXPECT_TRUE(graph.addMarkerCostViaByIdx(v_idx, via_history));
+  EXPECT_EQ(via_history.size(), 1);
+  EXPECT_EQ(via_history[0], v_idx);
+  EXPECT_EQ(via_cost(2, 2, 0), 10);
+  // Duplicate add while in via history must be a no-op.
+  EXPECT_FALSE(graph.addMarkerCostViaByIdx(v_idx, via_history));
+  EXPECT_EQ(via_history.size(), 1);
+  EXPECT_EQ(via_cost(2, 2, 0), 10);
+  // Partial decay keeps the node in via history.
+  EXPECT_FALSE(graph.decayMarkerCostViaByIdx(v_idx, 0.5f));
+  EXPECT_EQ(via_cost(2, 2, 0), 5);
+  EXPECT_FALSE(graph.addMarkerCostViaByIdx(v_idx, via_history));
+  EXPECT_EQ(via_cost(2, 2, 0), 5);
+  // Decaying to 0 clears inViaHistory so subsequent adds record it again.
+  EXPECT_TRUE(graph.decayMarkerCostViaByIdx(v_idx, 0.0f));
+  EXPECT_EQ(via_cost(2, 2, 0), 0);
+  via_history.clear();
+  // Pre-existing via marker cost (e.g. from patch wires via addMarkerCost)
+  // must not suppress recording the node in via history.
+  graph.addMarkerCost(2, 2, 0, frDirEnum::U);
+  EXPECT_EQ(via_cost(2, 2, 0), 10);
+  EXPECT_TRUE(graph.addMarkerCostViaByIdx(v_idx, via_history));
+  EXPECT_EQ(via_history.size(), 1);
+  EXPECT_EQ(via_cost(2, 2, 0), 20);
+  EXPECT_FALSE(graph.addMarkerCostViaByIdx(v_idx, via_history));
+  EXPECT_TRUE(graph.decayMarkerCostViaByIdx(v_idx, 0.0f));
+  EXPECT_EQ(via_cost(2, 2, 0), 0);
+}
+
+TEST_F(Fixture, PlanarRangeMatchesGetIdxForNoneDirection)
+{
+  auto* tech = design->getTech();
+  addLayer(tech, "v1", odb::dbTechLayerType::CUT);
+  addLayer(
+      tech, "m2", odb::dbTechLayerType::ROUTING, odb::dbTechLayerDir::VERTICAL);
+  addLayer(tech, "v2", odb::dbTechLayerType::CUT);
+  addLayer(
+      tech, "m3", odb::dbTechLayerType::ROUTING, odb::dbTechLayerDir::NONE);
+  router_cfg->BOTTOM_ROUTING_LAYER = 2;
+  router_cfg->TOP_ROUTING_LAYER = 6;
+
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(false, 200, 4, 200, 2));
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(true, 200, 4, 200, 4));
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(false, 200, 4, 200, 6));
+
+  const odb::Rect ext_box(0, 0, 1000, 1000);
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  worker.setRouteBox(ext_box);
+  worker.setExtBox(ext_box);
+  FlexGridGraph graph(tech, logger.get(), &worker, router_cfg.get());
+  frLayerCoordTrackPatternMap x_map;
+  frLayerCoordTrackPatternMap y_map;
+  graph.init(design.get(), ext_box, ext_box, x_map, y_map, true, false);
+  ASSERT_EQ(graph.getZDir(2), odb::dbTechLayerDir::NONE);
+
+  auto planar_cost = [&](frMIdx x, frMIdx y, frMIdx z) {
+    return x > 0 ? graph.getMarkerCostAdj(x - 1, y, z, frDirEnum::E)
+                 : graph.getMarkerCostAdj(x + 1, y, z, frDirEnum::W);
+  };
+
+  // Top layer z=2 has direction NONE, so getIdx uses column-major layout.
+  // Marking along Y at x=3 (the right edge) would step past nodes_ with the
+  // wrong stride.
+  std::vector<frMIdx> newly_marked;
+  graph.addMarkerCostPlanarRangeY(3, 1, 3, 2, newly_marked);
+  EXPECT_EQ(newly_marked.size(), 3);
+  EXPECT_EQ(planar_cost(3, 0, 2), 0);
+  EXPECT_EQ(planar_cost(3, 1, 2), 10);
+  EXPECT_EQ(planar_cost(3, 2, 2), 10);
+  EXPECT_EQ(planar_cost(3, 3, 2), 10);
+
+  graph.addMarkerCostPlanarRangeX(0, 3, 1, 2, newly_marked);
+  EXPECT_EQ(newly_marked.size(), 6);
+  EXPECT_EQ(planar_cost(0, 1, 2), 10);
+  EXPECT_EQ(planar_cost(1, 1, 2), 10);
+  EXPECT_EQ(planar_cost(2, 1, 2), 10);
+  EXPECT_EQ(planar_cost(3, 1, 2), 20);
+}
+
+TEST_F(Fixture, PlanarRangeAndViaLookupOnSparseLines)
+{
+  auto* tech = design->getTech();
+  addLayer(tech, "v1", odb::dbTechLayerType::CUT);
+  addLayer(
+      tech, "m2", odb::dbTechLayerType::ROUTING, odb::dbTechLayerDir::VERTICAL);
+  addLayer(tech, "v2", odb::dbTechLayerType::CUT);
+  addLayer(tech,
+           "m3",
+           odb::dbTechLayerType::ROUTING,
+           odb::dbTechLayerDir::HORIZONTAL);
+  addLayer(tech, "v3", odb::dbTechLayerType::CUT);
+  addLayer(
+      tech, "m4", odb::dbTechLayerType::ROUTING, odb::dbTechLayerDir::VERTICAL);
+  router_cfg->BOTTOM_ROUTING_LAYER = 2;
+  router_cfg->TOP_ROUTING_LAYER = 8;
+
+  tech->getLayer(2)->setUnidirectional(true);
+  tech->getLayer(4)->setUnidirectional(true);
+
+  // m1 stores only y=0,3 (coords 200,800) and m2 stores only x=0,3, while m3
+  // and m4 populate all four x and y coordinates so lines 1 and 2 are unstored.
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(false, 200, 2, 600, 2));
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(true, 200, 2, 600, 4));
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(false, 200, 4, 200, 6));
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(true, 200, 4, 200, 8));
+
+  const odb::Rect ext_box(0, 0, 1000, 1000);
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  worker.setRouteBox(ext_box);
+  worker.setExtBox(ext_box);
+  FlexGridGraph graph(tech, logger.get(), &worker, router_cfg.get());
+  frLayerCoordTrackPatternMap x_map;
+  frLayerCoordTrackPatternMap y_map;
+  graph.init(design.get(), ext_box, ext_box, x_map, y_map, true, false);
+
+  auto planar_cost = [&](frMIdx x, frMIdx y, frMIdx z) {
+    return x > 0 ? graph.getMarkerCostAdj(x - 1, y, z, frDirEnum::E)
+                 : graph.getMarkerCostAdj(x + 1, y, z, frDirEnum::W);
+  };
+
+  // Cross-line RangeY on sparse horizontal layer m1 (z=0): only stored rows
+  // y=0 and y=3 must be marked without corrupting m2.
+  std::vector<frMIdx> newly_marked;
+  graph.addMarkerCostPlanarRangeY(1, 0, 3, 0, newly_marked);
+#ifndef DEBUG_DRT_UNDERFLOW
+  EXPECT_EQ(newly_marked.size(), 2);
+#endif
+  EXPECT_EQ(planar_cost(1, 0, 0), 10);
+  EXPECT_EQ(planar_cost(1, 3, 0), 10);
+  EXPECT_EQ(planar_cost(0, 1, 1), 0);
+  EXPECT_EQ(planar_cost(3, 1, 1), 0);
+
+  // Cross-line RangeX on sparse vertical layer m2 (z=1): only stored cols
+  // x=0 and x=3 must be marked without corrupting m3.
+  graph.addMarkerCostPlanarRangeX(0, 3, 2, 1, newly_marked);
+#ifndef DEBUG_DRT_UNDERFLOW
+  EXPECT_EQ(newly_marked.size(), 4);
+#endif
+  EXPECT_EQ(planar_cost(0, 2, 1), 10);
+  EXPECT_EQ(planar_cost(3, 2, 1), 10);
+  EXPECT_EQ(planar_cost(2, 0, 2), 0);
+  EXPECT_EQ(planar_cost(2, 1, 2), 0);
+
+  // Along-line RangeX and point mark on an unstored row on m1 must be no-ops.
+  graph.addMarkerCostPlanarRangeX(0, 3, 1, 0, newly_marked);
+  graph.addMarkerCostPlanarTrack(1, 1, 0, newly_marked);
+#ifndef DEBUG_DRT_UNDERFLOW
+  EXPECT_EQ(newly_marked.size(), 4);
+#endif
+
+  // getValidIdx must reject unstored lines so distinct unstored vias do not
+  // alias on the shared spare line.
+  frMIdx v_idx = -1;
+#ifndef DEBUG_DRT_UNDERFLOW
+  EXPECT_FALSE(graph.getValidIdx(1, 1, 0, v_idx));
+  EXPECT_FALSE(graph.getValidIdx(1, 2, 1, v_idx));
+#endif
+  EXPECT_TRUE(graph.getValidIdx(1, 0, 0, v_idx));
+  EXPECT_TRUE(graph.getValidIdx(0, 2, 1, v_idx));
 }
 
 }  // namespace drt
