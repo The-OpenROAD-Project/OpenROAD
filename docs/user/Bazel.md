@@ -80,9 +80,24 @@ splits into parallel, cached actions. `--config=release` includes
 Use `--config=opt` or `--config=release` for production builds.
 Keep the default for the local edit-rebuild loop.
 
-### Coverage test timeouts
+### Coverage
 
-Run coverage with `bazelisk coverage --config=coverage //openroad/...`.
+To make an HTML line coverage report, install the `lcov` package (version 2.0 or later) and run the script from the root of the checkout:
+
+```shell
+./etc/CodeCoverage.sh dynamic //openroad/utl/...
+```
+
+Open `coverage-output/index.html` to see the report.
+The script passes its arguments to `bazelisk coverage --config=coverage`, and it covers `//openroad/...` when you give none.
+
+Only C++ unit tests (`cc_test`) add data to the report.
+Tcl and Python regression tests also run, but their test rule does not collect C++ coverage.
+The coverage config in `.bazelrc` leaves out OpenSTA.
+
+When tests fail, the script still makes the report without their data, and it exits with the exit code of Bazel.
+On macOS, the `utl` tests `TestCFileUtils` and `utl_cfile_unittest` fail with or without coverage.
+
 The coverage config sets per-test limits of 15, 60, 100, and 120 minutes for the short, moderate, long, and eternal timeout categories.
 The limits allow for the runtime cost of instrumentation and fit the Buildbarn action limit of 120 minutes.
 Bazel uses the timeout category declared by a test, or derives it from the test size when the rule omits it.
