@@ -140,6 +140,7 @@ TESTS = [
     "repair_antennas_allow_congestion",
     "repair_antennas_cugr",
     "repair_antennas_from_odb",
+    "repair_antennas_hier",
     "repair_antennas_from_odb_cugr",
     "repair_antennas_odb_roundtrip",
     "report_wire_length1",
