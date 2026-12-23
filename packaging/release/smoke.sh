@@ -120,6 +120,9 @@ for expected_file in \
   /usr/share/licenses/openroad/LICENSE.webp \
   /usr/share/licenses/openroad/LICENSE.CUDD \
   /usr/share/licenses/openroad/LICENSE.yosys-slang \
+  /usr/share/licenses/openroad/LICENSE.png \
+  /usr/share/licenses/openroad/LICENSE.bzip2 \
+  /usr/share/licenses/openroad/LICENSE.PCRE2 \
   /usr/share/licenses/openroad/LICENSE.DejaVu-Bitstream-Vera \
   /usr/share/licenses/openroad/LICENSE.linenoise \
   /usr/share/licenses/openroad/LICENSE.munkres \

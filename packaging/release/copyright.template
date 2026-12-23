@@ -22,9 +22,10 @@ License: GPL-3.0-only
  Combined binary work notice (OpenROAD @VERSION@):
  .
  Although OpenROAD's own source code is licensed under BSD-3-Clause, this
- binary distribution statically links OpenSTA (GPL-3.0-or-later) and Qt
- Charts (GPL-3.0-only), together with Qt Base and other third-party
- libraries listed in /usr/share/licenses/openroad/THIRD-PARTY-NOTICES.
+ binary distribution statically links OpenSTA (GPL-3.0-or-later), GLPK
+ (GPL-3.0-or-later), and Qt Charts (GPL-3.0-only), together with Qt Base
+ and other third-party libraries listed in
+ /usr/share/licenses/openroad/THIRD-PARTY-NOTICES.
  Consequently, the combined binary work is distributed under GPL-3.0-only.
  .
  The complete text of the GNU General Public License version 3 is

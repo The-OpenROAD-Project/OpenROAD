@@ -79,6 +79,9 @@ for required_file in \
   "${SCRIPT_DIR}/LICENSE.webp" \
   "${SCRIPT_DIR}/LICENSE.CUDD" \
   "${SCRIPT_DIR}/LICENSE.yosys-slang" \
+  "${SCRIPT_DIR}/LICENSE.png" \
+  "${SCRIPT_DIR}/LICENSE.bzip2" \
+  "${SCRIPT_DIR}/LICENSE.PCRE2" \
   "${SCRIPT_DIR}/copyright.template" \
   "${SCRIPT_DIR}/third-party-notices.template"; do
   if [[ ! -f "${required_file}" ]]; then
@@ -155,6 +158,9 @@ install -m 0644 "${SCRIPT_DIR}/LICENSE.HarfBuzz" "${LICENSE_DIR}/LICENSE.HarfBuz
 install -m 0644 "${SCRIPT_DIR}/LICENSE.webp" "${LICENSE_DIR}/LICENSE.webp"
 install -m 0644 "${SCRIPT_DIR}/LICENSE.CUDD" "${LICENSE_DIR}/LICENSE.CUDD"
 install -m 0644 "${SCRIPT_DIR}/LICENSE.yosys-slang" "${LICENSE_DIR}/LICENSE.yosys-slang"
+install -m 0644 "${SCRIPT_DIR}/LICENSE.png" "${LICENSE_DIR}/LICENSE.png"
+install -m 0644 "${SCRIPT_DIR}/LICENSE.bzip2" "${LICENSE_DIR}/LICENSE.bzip2"
+install -m 0644 "${SCRIPT_DIR}/LICENSE.PCRE2" "${LICENSE_DIR}/LICENSE.PCRE2"
 install -m 0644 "${DEJAVU_LICENSE_SRC}" "${LICENSE_DIR}/LICENSE.DejaVu-Bitstream-Vera"
 install -m 0644 "${LINENOISE_LICENSE_SRC}" "${LICENSE_DIR}/LICENSE.linenoise"
 install -m 0644 "${MUNKRES_LICENSE_SRC}" "${LICENSE_DIR}/LICENSE.munkres"

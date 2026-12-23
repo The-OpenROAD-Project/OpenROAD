@@ -33,8 +33,11 @@ for f in \
   LICENSE.HarfBuzz \
   LICENSE.MIT \
   LICENSE.MPL-2.0 \
+  LICENSE.PCRE2 \
   LICENSE.Tcl \
   LICENSE.Unicode-3.0 \
+  LICENSE.bzip2 \
+  LICENSE.png \
   LICENSE.webp \
   LICENSE.yosys-slang \
   common.sh \
@@ -171,6 +174,9 @@ for expected in \
   usr/share/licenses/openroad/LICENSE.webp \
   usr/share/licenses/openroad/LICENSE.CUDD \
   usr/share/licenses/openroad/LICENSE.yosys-slang \
+  usr/share/licenses/openroad/LICENSE.png \
+  usr/share/licenses/openroad/LICENSE.bzip2 \
+  usr/share/licenses/openroad/LICENSE.PCRE2 \
   usr/share/licenses/openroad/LICENSE.DejaVu-Bitstream-Vera \
   usr/share/licenses/openroad/LICENSE.linenoise \
   usr/share/licenses/openroad/LICENSE.munkres \
@@ -197,6 +203,12 @@ done
 grep -q 'Alexei Sibidanov' "${REPO}/pkg/payload/usr/share/licenses/openroad/THIRD-PARTY-NOTICES"
 grep -q 'Google LLC' "${REPO}/pkg/payload/usr/share/licenses/openroad/THIRD-PARTY-NOTICES"
 grep -q 'Users are entirely responsible, to the exclusion of the author' "${REPO}/pkg/payload/usr/share/licenses/openroad/THIRD-PARTY-NOTICES"
+grep -q 'GLPK' "${REPO}/pkg/payload/usr/share/licenses/openroad/THIRD-PARTY-NOTICES"
+grep -q 'HiGHS' "${REPO}/pkg/payload/usr/share/licenses/openroad/THIRD-PARTY-NOTICES"
+grep -q 'Julian R Seward' "${REPO}/pkg/payload/usr/share/licenses/openroad/THIRD-PARTY-NOTICES"
+grep -q 'Michael Popoloski' "${REPO}/pkg/payload/usr/share/licenses/openroad/THIRD-PARTY-NOTICES"
+grep -q 'Philip Hazel' "${REPO}/pkg/payload/usr/share/licenses/openroad/THIRD-PARTY-NOTICES"
+grep -q 'GLPK' "${REPO}/pkg/payload/usr/share/licenses/openroad/copyright"
 
 # 4. Tarball packaging produces expected archive containing shared payload.
 bash "${REPO}/packaging/release/package-tarball.sh"
