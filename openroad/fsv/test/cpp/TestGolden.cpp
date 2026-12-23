@@ -17,13 +17,13 @@
 #include <sstream>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "Structures.h"
 #include "fsv/Geometry.h"
 #include "fsv/Scene.h"
 #include "fsv/Solver.h"
-#include "fsv/Stack.h"
 #include "gtest/gtest.h"
 
 namespace fsv {
@@ -64,10 +64,10 @@ struct Entry
 
 Entry entry(const CapRow& row, const int net)
 {
-  if (net == static_cast<int>(row.cap.size())) {
-    return {row.ground, row.ground_sigma};
+  if (std::cmp_equal(net, row.cap.size())) {
+    return {.value = row.ground, .sigma = row.ground_sigma};
   }
-  return {row.cap[net], row.sigma[net]};
+  return {.value = row.cap[net], .sigma = row.sigma[net]};
 }
 
 std::string netName(const Geometry& geometry, const int net)
@@ -216,7 +216,7 @@ class ThreeD : public testing::TestWithParam<std::string>
 // errors; the reference is good to about 0.2%.
 TEST_P(ThreeD, MatchesFiniteVolume)
 {
-  const std::string name = GetParam();
+  const std::string& name = GetParam();
   const Structure s = readStructure(name);
   const Geometry& geometry = s.geometry;
   const Golden golden = readGolden("box_3d.txt");

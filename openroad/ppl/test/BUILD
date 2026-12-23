@@ -107,6 +107,9 @@ COMPULSORY_TESTS = [
     "pdn_boundary_mirrored_pins",
     "pdn_boundary_pg_pins",
     "pdn_boundary_place_pin",
+    "pdn_boundary_place_pin_cache",
+    "pdn_boundary_place_pin_invalidate",
+    "pdn_boundary_place_pin_new_block",
     "pdn_boundary_place_pin_rules",
     "pdn_boundary_stripes",
     "pdn_boundary_stripes_length",
@@ -131,6 +134,7 @@ COMPULSORY_TESTS = [
     "place_pin_error2",
     "place_pin_error3",
     "place_pin_polygon_blocked",
+    "place_pin_polygon_cache",
     "place_pin_polygon_l",
     "place_pin_polygon_overlap",
     "place_pin_polygon_t",
@@ -224,6 +228,19 @@ cc_test(
         "//openroad/odb/src/defin",
         "//openroad/ppl",
         "//openroad/tst",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestPlacePin",
+    size = "small",
+    srcs = ["cpp/TestPlacePin.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/ppl",
+        "//openroad/tst:db_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

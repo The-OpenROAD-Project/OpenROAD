@@ -120,3 +120,48 @@ proc report_chain_metrics { args } {
   }
   dft::report_chain_metrics
 }
+
+sta::define_cmd_args "scan_validate" { [-shift_constraints constraints_file]
+                                       [-report report_file] }
+proc scan_validate { args } {
+  sta::parse_key_args "scan_validate" args \
+    keys {-shift_constraints -report} \
+    flags {}
+
+  sta::check_argc_eq0 "scan_validate" $args
+
+  if { [ord::get_db_block] == "NULL" } {
+    utl::error DFT 53 "No design block found."
+  }
+
+  set constraints_file ""
+  if { [info exists keys(-shift_constraints)] } {
+    set constraints_file $keys(-shift_constraints)
+  }
+  set report_file ""
+  if { [info exists keys(-report)] } {
+    set report_file $keys(-report)
+  }
+
+  return [dft::scan_validate_cmd $constraints_file $report_file]
+}
+
+sta::define_cmd_args "scan_report" { [-file report_file] }
+proc scan_report { args } {
+  sta::parse_key_args "scan_report" args \
+    keys {-file} \
+    flags {}
+
+  sta::check_argc_eq0 "scan_report" $args
+
+  if { [ord::get_db_block] == "NULL" } {
+    utl::error DFT 54 "No design block found."
+  }
+
+  set report_file ""
+  if { [info exists keys(-file)] } {
+    set report_file $keys(-file)
+  }
+
+  dft::scan_report_cmd $report_file
+}

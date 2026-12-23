@@ -13,6 +13,7 @@ TESTS = [
     "make_parasitics5",
     "make_parasitics6",
     "make_parasitics7",
+    "make_parasitics8",
     "prima_net_recycle",
     "set_wire_rc_tech",
     "set_wire_rc_tech_errors",
@@ -50,6 +51,13 @@ filegroup(
 
 regression_test(
     name = "estimate_parasitics_source",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
+    name = "set_wire_rc_replace",
     check_log = False,
     check_passfail = True,
     data = [":test_resources"],

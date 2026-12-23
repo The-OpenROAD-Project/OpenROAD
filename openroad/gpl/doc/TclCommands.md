@@ -25,7 +25,7 @@ global_placement
 When timing-driven and routability-driven placement are both enabled, retained
 timing-repair cells in congested areas are inflated after routability refinement
 finishes. This uses the shared inflation allowance and available fillers without
-raising density or restarting routability.
+raising density.
 
 ## Tuning Parameters
 * __bin_grid_count__ : Set bin grid's count manually. Default: Defined by internal algorithm. [64,128,256,512,..., int]

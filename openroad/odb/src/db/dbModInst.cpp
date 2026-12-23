@@ -528,6 +528,19 @@ void dbModInst::removeUnusedPortsAndPins()
 #define debugRDPrint2(format_str, ...) \
   debugPrint(logger, utl::ODB, "replace_design", 2, format_str, ##__VA_ARGS__)
 
+// Returns true if module is ancestor or is instantiated, directly or not,
+// inside it.
+static bool isWithin(const dbModule* module, const dbModule* ancestor)
+{
+  for (const dbModule* scope = module; scope != nullptr;
+       scope = scope->getParentModule()) {
+    if (scope == ancestor) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Swap one hierarchical module with another one.
 // New module is not allowed to have multiple levels of hierarchy for now.
 // Newly instantiated modules are uniquified.
@@ -559,6 +572,24 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
   // 1. Check if swap is allowed
   if (!old_module->canSwapWith(module)) {
     return nullptr;
+  }
+  // The new module would have to contain a copy of itself.
+  if (isWithin(getParent(), module)) {
+    logger->error(utl::ODB,
+                  571,
+                  "Instance {} cannot be replaced with module {} because the "
+                  "instance is inside that module.",
+                  getHierarchicalName(),
+                  module->getName());
+  }
+  // The new module is destroyed with the old one before it is copied.
+  if (isWithin(module, old_module)) {
+    logger->error(utl::ODB,
+                  572,
+                  "Instance {} cannot be replaced with module {} because that "
+                  "module is inside the instance.",
+                  getHierarchicalName(),
+                  module->getName());
   }
 
   // Write out the design before replacement for debugging

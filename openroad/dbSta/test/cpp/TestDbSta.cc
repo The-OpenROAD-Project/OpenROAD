@@ -14,7 +14,6 @@
 #include "odb/db.h"
 #include "odb/dbBlockCallBackObj.h"
 #include "odb/dbTypes.h"
-#include "sta/Delay.hh"
 #include "sta/ExceptionPath.hh"
 #include "sta/Graph.hh"
 #include "sta/Liberty.hh"
@@ -26,13 +25,17 @@
 #include "sta/PatternMatch.hh"
 #include "sta/Sdc.hh"
 #include "sta/SdcClass.hh"
+#include "sta/SearchClass.hh"
 #include "sta/Sta.hh"
+#include "sta/StringUtil.hh"
 #include "sta/TimingArc.hh"
 #include "sta/Transition.hh"
 #include "tst/IntegratedFixture.h"
 #include "tst/loaded_design.h"
 
 namespace sta {
+
+namespace {
 
 class TestDbSta : public tst::IntegratedFixture
 {
@@ -43,8 +46,6 @@ class TestDbSta : public tst::IntegratedFixture
   {
   }
 };
-
-namespace {
 
 InstanceSeq findLiteralInstances(dbSdcNetwork* network, const std::string& path)
 {
@@ -548,7 +549,7 @@ TEST_F(TestDbSta, LevelsOfLogicExcludesClockTree)
   auto sorted_depths = [&](bool exclude_buffers, bool exclude_inverters) {
     std::vector<int> depths
         = sta_->levelsOfLogic(exclude_buffers, exclude_inverters);
-    std::sort(depths.begin(), depths.end());
+    std::ranges::sort(depths);
     return depths;
   };
 
@@ -630,8 +631,9 @@ TEST_F(TestDbSta, GroupPathThruModNetSurvivesPinReconnect)
     for (PathEnd* pe : ends) {
       names.push_back(db_network_->pathName(pe->vertex(sta_.get())->pin()));
     }
-    std::sort(names.begin(), names.end());
-    names.erase(std::unique(names.begin(), names.end()), names.end());
+    std::ranges::sort(names);
+    const auto dup = std::ranges::unique(names);
+    names.erase(dup.begin(), dup.end());
     return names;
   };
 

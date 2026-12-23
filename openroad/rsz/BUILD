@@ -5,11 +5,123 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//bazel:python_wrap_cc.bzl", "python_wrap_cc", "python_wrap_library")
 load("//bazel:tcl_encode_or.bzl", "tcl_encode")
 load("//bazel:tcl_wrap_cc.bzl", "tcl_wrap_cc")
+load("//bazel/gpu:copts.bzl", "CUDA_COPTS")
+load("//bazel/gpu:defs.bzl", "GPU_ONLY")
 load("//test:regression.bzl", "messages_txt")
 
 package(
     default_visibility = ["//:__subpackages__"],
     features = ["layering_check"],
+)
+
+cc_library(
+    name = "primal_dual_graph",
+    hdrs = [
+        "src/policy/PrimalDualGraph.hh",
+    ],
+    includes = [
+        "src/policy",
+    ],
+    visibility = ["//openroad/rsz:__subpackages__"],
+)
+
+cc_library(
+    name = "primal_dual_graph_builder",
+    srcs = [
+        "src/policy/PrimalDualGraphBuilder.cc",
+    ],
+    hdrs = [
+        "src/policy/PrimalDualGraphBuilder.hh",
+    ],
+    includes = [
+        "src/policy",
+    ],
+    visibility = ["//openroad/rsz:__subpackages__"],
+    deps = [
+        ":primal_dual_graph",
+        ":rsz",
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/dbSta:nldm_table_utils",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+    ],
+)
+
+cc_library(
+    name = "primal_dual_solver_cpu",
+    srcs = [
+        "src/policy/KokkosPrimalDualKernels.hh",
+        "src/policy/PrimalDualSolver.cc",
+    ],
+    hdrs = [
+        "src/policy/PrimalDualSolver.hh",
+    ],
+    copts = [
+        "-fopenmp",
+    ],
+    # Kokkos headers have no Bazel module maps.
+    features = [
+        "-layering_check",
+        "-parse_headers",
+    ],
+    includes = [
+        "src/policy",
+    ],
+    tags = ["manual"],
+    target_compatible_with = select({
+        "//:gpu_cuda": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//openroad/rsz:__subpackages__"],
+    deps = [
+        ":primal_dual_graph",
+        "@kokkos",
+        "@openmp",
+    ],
+)
+
+cc_library(
+    name = "primal_dual_solver_gpu",
+    srcs = [
+        "src/policy/KokkosPrimalDualKernels.hh",
+        "src/policy/PrimalDualSolver.cc",
+    ],
+    hdrs = [
+        "src/policy/PrimalDualSolver.hh",
+    ],
+    additional_compiler_inputs = [
+        "//bazel/gpu:cuda_placement_new.h",
+        "@cuda_local//:compiler_inputs",
+    ],
+    copts = CUDA_COPTS,
+    # Kokkos/CUDA headers have no module maps, and clang's CUDA mode does
+    # not support header parsing/modules.
+    features = [
+        "-layering_check",
+        "-parse_headers",
+    ],
+    includes = [
+        "src/policy",
+    ],
+    local_defines = ["ENABLE_GPU"],
+    tags = ["manual"],
+    target_compatible_with = GPU_ONLY,
+    visibility = ["//openroad/rsz:__subpackages__"],
+    deps = [
+        ":primal_dual_graph",
+        "@kokkos",
+        "@openmp",
+    ],
+)
+
+alias(
+    name = "primal_dual_solver",
+    actual = select({
+        "//:gpu_cuda": ":primal_dual_solver_gpu",
+        "//conditions:default": ":primal_dual_solver_cpu",
+    }),
+    visibility = ["//openroad/rsz:__subpackages__"],
 )
 
 cc_library(
@@ -23,13 +135,10 @@ cc_library(
         "src/DelayEstimatorInternal.hh",
         "src/DelayEstimatorReporter.cc",
         "src/DelayEstimatorReporter.hh",
-        "src/LRSubproblem.cc",
-        "src/LRSubproblem.hh",
         "src/MoveCommitter.cc",
         "src/MoveTracker.cc",
         "src/OdbCallBack.cc",
         "src/OptimizationPolicyConfig.cc",
-        "src/OptimizationPolicyConfig.hh",
         "src/Optimizer.cc",
         "src/Optimizer.hh",
         "src/OptimizerTypes.cc",
@@ -42,13 +151,11 @@ cc_library(
         "src/RecoverPower.hh",
         "src/RepairDesign.cc",
         "src/RepairHold.cc",
-        "src/RepairHold.hh",
         "src/RepairSetupAnalysisReport.cc",
         "src/RepairSetupAnalysisReport.hh",
         "src/RepairSetupAnalysisTarget.cc",
         "src/RepairSetupMoveSampler.cc",
         "src/RepairSetupMoveSnapshot.cc",
-        "src/RepairSetupMoveSnapshot.hh",
         "src/RepairSetupProfiler.cc",
         "src/RepairTargetCollector.cc",
         "src/Resizer.cc",
@@ -59,6 +166,12 @@ cc_library(
         "src/SwapArithModules.hh",
         "src/SwapPinsEquivalence.cc",
         "src/SwapPinsEquivalence.hh",
+        "src/lr/DualMultipliers.cc",
+        "src/lr/LrState.cc",
+        "src/lr/LrSubproblem.cc",
+        "src/lr/ObjectivePower.cc",
+        "src/lr/SweepEngine.cc",
+        "src/lr/Termination.cc",
         "src/move/BufferCandidate.cc",
         "src/move/BufferGenerator.cc",
         "src/move/BufferToInvertersCandidate.cc",
@@ -132,7 +245,6 @@ cc_library(
         "src/policy/GlobalSizingPolicy.cc",
         "src/policy/GlobalSizingPolicy.hh",
         "src/policy/OptimizationPolicy.cc",
-        "src/policy/OptimizationPolicy.hh",
         "src/policy/ParallelEvalPolicy.cc",
         "src/policy/ParallelEvalState.cc",
         "src/policy/PowerParallelEvalPolicy.cc",
@@ -156,7 +268,6 @@ cc_library(
         "src/policy/SetupWnsPolicy.hh",
     ],
     hdrs = [
-        "include/rsz/GlobalSizingConfig.hh",
         "include/rsz/OdbCallBack.hh",
         "include/rsz/PlacementDensityGrid.hh",
         "include/rsz/Resizer.hh",
@@ -164,17 +275,26 @@ cc_library(
         "src/DelayEstimator.hh",
         "src/MoveCommitter.hh",
         "src/MoveTracker.hh",
+        "src/OptimizationPolicyConfig.hh",
         "src/OptimizerTypes.hh",
         "src/PreChecks.hh",
         "src/Rebuffer.hh",
         "src/RepairDesign.hh",
+        "src/RepairHold.hh",
         "src/RepairSetupAnalysisTarget.hh",
         "src/RepairSetupContext.hh",
         "src/RepairSetupMoveSampler.hh",
+        "src/RepairSetupMoveSnapshot.hh",
         "src/RepairSetupProfiler.hh",
         "src/RepairTargetCollector.hh",
         "src/ResizerObserver.hh",
         "src/SequentialTimingEstimator.hh",
+        "src/lr/DualMultipliers.hh",
+        "src/lr/LrState.hh",
+        "src/lr/LrSubproblem.hh",
+        "src/lr/ObjectivePower.hh",
+        "src/lr/SweepEngine.hh",
+        "src/lr/Termination.hh",
         "src/move/BufferCandidate.hh",
         "src/move/BufferGenerator.hh",
         "src/move/MoveCandidate.hh",
@@ -195,6 +315,7 @@ cc_library(
         "src/move/VtSwapMtCandidate.hh",
         "src/policy/BatchSelector.hh",
         "src/policy/BottleneckAnalysis.hh",
+        "src/policy/OptimizationPolicy.hh",
         "src/policy/ParallelEvalPolicy.hh",
         "src/policy/ParallelEvalState.hh",
         "src/policy/SetupLegacyBase.hh",
@@ -204,6 +325,7 @@ cc_library(
     includes = [
         "include",
         "src",
+        "src/lr",
         "src/move",
         "src/policy",
     ],
@@ -225,6 +347,7 @@ cc_library(
         "//openroad/stt",
         "//openroad/utl",
         "@abseil-cpp//absl/container:flat_hash_map",
+        "@boost.container",
         "@boost.container_hash",
         "@boost.multi_array",
         "@boost.polygon",
@@ -238,7 +361,6 @@ cc_library(
 cc_library(
     name = "rsz",
     hdrs = [
-        "include/rsz/GlobalSizingConfig.hh",
         "include/rsz/OdbCallBack.hh",
         "include/rsz/PlacementDensityGrid.hh",
         "include/rsz/Resizer.hh",
@@ -318,7 +440,6 @@ tcl_wrap_cc(
 python_wrap_cc(
     name = "swig-py",
     srcs = [
-        "include/rsz/GlobalSizingConfig.hh",
         "include/rsz/Resizer.hh",
         "src/Resizer-py.i",
         "//:error_swig-py",

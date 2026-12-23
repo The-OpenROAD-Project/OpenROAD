@@ -4,10 +4,12 @@
 #pragma once
 
 #include <map>
+#include <optional>
 #include <vector>
 
 #include "odb/PtrSetMap.h"
 #include "odb/geom.h"
+#include "shapes.h"
 
 namespace odb {
 class dbInst;
@@ -35,6 +37,7 @@ class Snapper
 
   void setMacro(odb::dbInst* inst) { inst_ = inst; }
   void setSnapToSiteGrid(bool snap_to_site_grid);
+  void setAllowOverlap(bool allow_overlap);
 
  private:
   struct LayerData
@@ -51,6 +54,12 @@ class Snapper
     odb::dbSite* site{nullptr};
   };
 
+  struct Result
+  {
+    std::optional<int> origin;
+    int aligned_pins{0};
+  };
+
   // ordered by TrackGrid layer number
   using LayerDataList = std::vector<LayerData>;
   using TrackGridToPinListMap
@@ -58,7 +67,7 @@ class Snapper
 
   void snapToSites();
   void snapToSites(const odb::dbTechLayerDir& target_direction);
-  int nearestSitePosition(const odb::dbTechLayerDir& direction);
+  int nearestSitePosition(const odb::dbTechLayerDir& direction) const;
   int computeSiteSearchWindow(const odb::dbTechLayerDir& direction) const;
 
   void snapToTracks();
@@ -69,10 +78,14 @@ class Snapper
   SiteGrid findSiteGrid();
   int sitePitch(const odb::dbTechLayerDir& direction) const;
   std::vector<odb::Rect> findObstacles() const;
-  bool isLegalPosition() const;
+  Interval computeLegalOriginRange(const odb::dbTechLayerDir& direction) const;
+  Result findBestOrigin(const std::vector<int>& candidates,
+                        const LayerDataList& layers_data_list,
+                        const odb::dbTechLayerDir& direction,
+                        bool require_pin_alignment);
   const LayerDataList& layerDataList(
       const odb::dbTechLayerDir& direction) const;
-  int getOrigin(const odb::dbTechLayerDir& direction);
+  int getOrigin(const odb::dbTechLayerDir& direction) const;
   void setOrigin(int origin, const odb::dbTechLayerDir& direction);
   static int totalPins(const LayerDataList& layers_data_list);
   int totalAlignedPins(const LayerDataList& layers_data_list,
@@ -85,11 +98,8 @@ class Snapper
 
   LayerDataList computeLayerDataList(
       const odb::dbTechLayerDir& target_direction);
-  odb::dbTechLayer* getPinLayer(odb::dbMPin* pin);
-  int getPinOffset(odb::dbITerm* pin, const odb::dbTechLayerDir& direction);
-  void snapPinToPosition(odb::dbITerm* pin,
-                         int position,
-                         const odb::dbTechLayerDir& direction);
+  int getPinOffset(odb::dbITerm* pin,
+                   const odb::dbTechLayerDir& direction) const;
   void attemptSnapToExtraPatterns(int start_index,
                                   const LayerDataList& layers_data_list,
                                   const odb::dbTechLayerDir& target_direction);
@@ -101,6 +111,7 @@ class Snapper
   LayerDataList horizontal_layers_;
 
   bool snap_to_site_grid_{false};
+  bool allow_overlap_{false};
   SiteGrid site_grid_;
   std::vector<odb::Rect> obstacles_;
 };

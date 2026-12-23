@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -15,6 +16,7 @@
 #include "CloneGenerator.hh"
 #include "DelayEstimator.hh"
 #include "MoveCommitter.hh"
+#include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
 #include "Rebuffer.hh"
 #include "RepairSetupContext.hh"
@@ -102,7 +104,7 @@ bool OptimizationPolicy::start()
   // Start every phase with the progress table's area cache invalid. The
   // cache is keyed on MoveCommitter::netlistEdits(), which only counts
   // edits made through the committer; GlobalSizingPolicy replaces cells
-  // directly (applyPresize/applyDecisions), so a GLOBAL_SIZING phase
+  // directly (applyDecisions), so a GLOBAL_SIZING phase
   // between two legacy-derived phases would otherwise leave the later
   // phase printing the pre-sizing area. One area walk per phase.
   setup_context_.progress_area_at_edit = -1;
@@ -394,15 +396,16 @@ void OptimizationPolicy::prewarmTargetLibertyCaches(
     return;
   }
 
-  std::unordered_set<sta::LibertyCell*> cells_to_prewarm;
+  std::unordered_set<sta::LibertyCell*> seen_cells;
+  std::vector<sta::LibertyCell*> cells_to_prewarm;
   for (const Target& target : targets) {
     sta::Instance* inst = target.inst(resizer_);
     if (inst == nullptr) {
       continue;
     }
     sta::LibertyCell* current_cell = resizer_.network()->libertyCell(inst);
-    if (current_cell != nullptr) {
-      cells_to_prewarm.insert(current_cell);
+    if (current_cell != nullptr && seen_cells.insert(current_cell).second) {
+      cells_to_prewarm.push_back(current_cell);
     }
   }
 
