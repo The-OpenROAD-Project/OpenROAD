@@ -186,16 +186,33 @@ The `DESTDIR` variable has no Bazel equivalent.
 
 ## Build with Prebuilt Binaries
 
-Courtesy of [Precision Innovations](https://precisioninno.com/), there are prebuilt binaries
-of OpenROAD with self-contained dependencies released on a regular basis.
-Download them from [OpenROAD VaultLink](https://vaultlink.precisioninno.com/).
+Prebuilt Linux x86_64 binaries of OpenROAD are published on [GitHub Releases](https://github.com/The-OpenROAD-Project/OpenROAD/releases) as quarterly releases and daily pre-releases.
+Each release includes a `.deb` package, an `.rpm` package, a `.tar.gz` archive, and a `SHA256SUMS` file.
 
-Each release has one `.deb` package per supported Ubuntu version.
-Install the one that matches your system.
-For example, on Ubuntu 26.04:
+On Debian 12 and 13, and Ubuntu 22.04, 24.04, and 26.04, install the `.deb` package:
 
 ```shell
-sudo apt install ./openroad_<version>_amd64-ubuntu-26.04.deb
+sudo apt install ./openroad_<version>_amd64.deb
+```
+
+On RHEL and Rocky Linux 8 and 9, install the `.rpm` package.
+On RHEL or Rocky Linux 8, enable EPEL first with `sudo dnf install -y epel-release`:
+
+```shell
+sudo dnf install ./openroad-<rpm-version>.x86_64.rpm
+```
+
+On other Linux x86_64 systems, extract the `.tar.gz` archive into `/`.
+This archive requires runtime X11/XCB, D-Bus, Fontconfig, and xkbcommon libraries on the host:
+
+```shell
+sudo tar --no-overwrite-dir -xzf openroad-<version>-linux-x86_64.tar.gz -C /
+```
+
+Verify the download checksums with `SHA256SUMS` (pass `--ignore-missing` when downloading one package):
+
+```shell
+sha256sum -c SHA256SUMS
 ```
 
 Check the installation:
@@ -229,6 +246,5 @@ Start a container in interactive mode:
 docker run -it ubuntu:26.04
 ```
 
-Inside the container, download the `.deb` package for the image's Ubuntu version
-from [OpenROAD VaultLink](https://vaultlink.precisioninno.com/).
+Inside the container, download the `.deb`, `.rpm`, or `.tar.gz` package from [GitHub Releases](https://github.com/The-OpenROAD-Project/OpenROAD/releases).
 Then install it as described in [Build with Prebuilt Binaries](#build-with-prebuilt-binaries).

@@ -21,7 +21,7 @@
 
 namespace odb {
 
-uint32_t dbObject::getId() const
+dbObject::ID dbObject::getId() const
 {
   return getImpl()->getOID();
 }

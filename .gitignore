@@ -69,3 +69,7 @@ tmp/
 
 .gemini/
 gha-creds-*.json
+
+# Release packaging staging and outputs
+/pkg/
+/dist/

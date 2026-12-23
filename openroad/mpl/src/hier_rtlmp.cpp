@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -98,7 +99,6 @@ void HierRTLMP::configure(
     int threads,
     const MacroPlacerOptions& options,
     const odb::Rect& floorplan_shape,
-    const Channel& min_channel,
     const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions)
 {
   num_threads_ = threads;
@@ -117,7 +117,7 @@ void HierRTLMP::configure(
 
   tree_->floorplan_shape = floorplan_shape;
   tree_->die_area = block_->getDieArea();
-  tree_->min_channel = min_channel;
+  tree_->min_channel = options.min_channel;
 
   // Options related to clustering
   tree_->base_max_macro = options.max_num_macro;
@@ -166,11 +166,10 @@ void HierRTLMP::configure(
 void HierRTLMP::run(int threads,
                     const MacroPlacerOptions& options,
                     const odb::Rect& floorplan_shape,
-                    const Channel& min_channel,
                     const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions,
                     InstToHardMap hard_macros)
 {
-  configure(threads, options, floorplan_shape, min_channel, guidance_regions);
+  configure(threads, options, floorplan_shape, guidance_regions);
   tree_->maps.inst_to_hard = std::move(hard_macros);
 
   runMultilevelAutoclustering();

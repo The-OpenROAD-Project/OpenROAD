@@ -13,7 +13,7 @@ import { JSDOM } from 'jsdom';
 const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>');
 globalThis.document = dom.window.document;
 
-const { HierarchyBrowser } = await import('../../src/hierarchy-browser.js');
+const { HierarchyBrowser } = await import('../../out/hierarchy-browser.js');
 
 const MODULE = 0;
 const LEAF_GROUP = 1;

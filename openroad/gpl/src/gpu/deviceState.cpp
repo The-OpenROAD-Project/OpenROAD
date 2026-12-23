@@ -10,6 +10,7 @@
 
 #include "deviceState_kokkos.h"
 #include "gpuRuntime.h"
+#include "kokkosRuntime.h"
 #include "nesterovBase.h"
 
 namespace gpl {

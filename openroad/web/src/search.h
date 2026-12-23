@@ -173,7 +173,8 @@ class Search : public odb::dbBlockCallBackObj
   }
 
   // Find all box shapes in the given bounds on the given layer which
-  // are at least min_size in either dimension.
+  // are at least min_size in either dimension.  A kBterm box of a port
+  // with no net has a null net.
   RoutingRange searchBoxShapes(odb::dbBlock* block,
                                odb::dbTechLayer* layer,
                                int x_lo,
@@ -335,6 +336,10 @@ class Search : public odb::dbBlockCallBackObj
   void inDbPostMoveInst(odb::dbInst* inst) override;
   void inDbBPinCreate(odb::dbBPin* pin) override;
   void inDbBPinDestroy(odb::dbBPin* pin) override;
+  // The shapes index keeps each pin box with its port's net; a port with no
+  // pins has nothing there.
+  void inDbBTermPostConnect(odb::dbBTerm* bterm) override;
+  void inDbBTermPostDisConnect(odb::dbBTerm* bterm, odb::dbNet* net) override;
   void inDbFillCreate(odb::dbFill* fill) override;
   void inDbWireCreate(odb::dbWire* wire) override;
   void inDbWireDestroy(odb::dbWire* wire) override;

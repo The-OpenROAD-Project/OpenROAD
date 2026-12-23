@@ -1,0 +1,58 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: reg1
+[INFO ODB-0130]     Created 1 pins.
+[INFO ODB-0131]     Created 14 components and 70 component-terminals.
+[INFO ODB-0132]     Created 2 special nets and 28 connections.
+[INFO ODB-0133]     Created 9 nets and 28 connections.
+Registers: 7
+=== default (-size_registers false): no register changes cell ===
+*******************************************
+Global sizing config:
+-max_iterations:        undefined
+-timing_bias:           undefined
+-power_objective:       undefined
+-size_registers:        undefined
+-include_clock_network: undefined
+*******************************************
+[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=total size_registers=false clock_net=false.
+[INFO RSZ-0450] GLOBAL_SIZING: timing phase ended after 6 iteration(s) (TNS improvement stalled); switching to power recovery [tns=-5.04137e-11 wns=-5.04137e-11 leakage=1.42253e-06 total_power=1.42253e-06 T=3.5e-10].
+[INFO RSZ-0451] GLOBAL_SIZING: stopped after 10 iteration(s) (6 timing + 4 power) in power phase (power improvement stalled) [tns=-5.04137e-11 wns=-5.04137e-11 leakage=1.42253e-06 total_power=1.42253e-06 T=3.5e-10].
+[INFO RSZ-0400] GLOBAL_SIZING: 7 cells replaced in 10 iterations (18 replacements attempted: 10 upsize, 8 downsize).
+[INFO RSZ-0409] GLOBAL_SIZING QoR: WNS -0.230 -> -0.050 (0.179); TNS -0.2 -> -0.1 (0.2); leakage 1.34e-06 -> 1.42e-06W (+6.46%); total_power 1.34e-06 -> 1.42e-06W (+6.46%); area 4.79e-11 -> 4.92e-11m^2 (+2.78%).
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+    final |       0 |       0 |        0 |      0 |     0 |    +2.8% |   -0.050 |       -0.1 |      1 | r2/D
+------------------------------------------------------------------------------------------------------------------------------
+[WARNING RSZ-0062] Unable to repair all setup violations.
+All 7 registers kept their cells.
+=== -size_registers 1: registers are sized ===
+*******************************************
+Global sizing config:
+-max_iterations:        undefined
+-timing_bias:           undefined
+-power_objective:       undefined
+-size_registers:        true
+-include_clock_network: undefined
+*******************************************
+[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=total size_registers=true clock_net=false.
+[INFO RSZ-0450] GLOBAL_SIZING: timing phase ended after 10 iteration(s) (TNS improvement stalled); switching to power recovery [tns=-2.15968e-11 wns=-2.15968e-11 leakage=1.14939e-06 total_power=1.14939e-06 T=3.5e-10].
+[INFO RSZ-0451] GLOBAL_SIZING: stopped after 14 iteration(s) (10 timing + 4 power) in power phase (power improvement stalled) [tns=-2.15968e-11 wns=-2.15968e-11 leakage=1.14939e-06 total_power=1.14939e-06 T=3.5e-10].
+[INFO RSZ-0400] GLOBAL_SIZING: 8 cells replaced in 14 iterations (16 replacements attempted: 6 upsize, 10 downsize).
+[INFO RSZ-0409] GLOBAL_SIZING QoR: WNS -0.050 -> -0.022 (0.029); TNS -0.1 -> -0.0 (0.0); leakage 1.42e-06 -> 1.15e-06W (-19.20%); total_power 1.42e-06 -> 1.15e-06W (-19.20%); area 4.92e-11 -> 4.47e-11m^2 (-9.19%).
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+    final |       0 |       0 |        0 |      0 |     0 |    -9.2% |   -0.022 |       -0.0 |      1 | r2/D
+------------------------------------------------------------------------------------------------------------------------------
+[WARNING RSZ-0062] Unable to repair all setup violations.
+6 register(s) changed cell: r1:DFF_X1->DFF_X2, r3:DFF_X2->DFF_X1, r4:DFF_X2->DFF_X1, r5:DFF_X2->DFF_X1, r6:DFF_X2->DFF_X1, r7:DFF_X2->DFF_X1
+=== reset clears -size_registers ===
+*******************************************
+Global sizing config:
+-max_iterations:        undefined
+-timing_bias:           undefined
+-power_objective:       undefined
+-size_registers:        undefined
+-include_clock_network: undefined
+*******************************************

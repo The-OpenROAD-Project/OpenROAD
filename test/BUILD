@@ -4,6 +4,7 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_test")
 load("//test:regression.bzl", "regression_test")
+load("//test:regression_coverage_test.bzl", "regression_coverage_test")
 
 package(features = ["layering_check"])
 
@@ -59,6 +60,8 @@ py_test(
     data = ["//:BUILD.bazel"],
     main = "check_visibility.py",
 )
+
+regression_coverage_test(name = "regression_coverage_test")
 
 exports_files(
     [

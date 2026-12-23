@@ -8,7 +8,7 @@ import './setup-dom.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ColumnWidths, makeResizableHeaders, textColumnWidths,
-         kMaxAutoColumnPx } from '../../src/ui-utils.js';
+         kMaxAutoColumnPx } from '../../out/ui-utils.js';
 
 function addHeader(table, names) {
     const thead = document.createElement('thead');
