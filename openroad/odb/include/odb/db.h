@@ -2607,9 +2607,16 @@ class dbNet : public dbObject
   bool isInternalTo(const dbModule* module) const;
 
   ///
-  /// Check issues such as multiple drivers, no driver, or dangling net
+  /// Run every sanity check of this net: checkSanityDrivers(),
+  /// checkSanityModNetConsistency() and checkSanityNameCollision().
   ///
   void checkSanity() const;
+
+  ///
+  /// Check issues such as multiple drivers, no driver, or dangling net.
+  /// A legal netlist can have these.
+  ///
+  void checkSanityDrivers() const;
 
   ///
   /// Dump dbNet info for debugging
@@ -2627,8 +2634,14 @@ class dbNet : public dbObject
   ///
   /// Check if this flat net's base name collides with a ModNet or ModBTerm
   /// in its parent module scope without being associated with it.
+  /// Raises an error if it does.
   ///
   void checkSanityNameCollision() const;
+
+  ///
+  /// The test of checkSanityNameCollision(), without the error.
+  ///
+  bool hasNameCollision() const;
 
   ///
   /// Dump dbNet connectivity for debugging
@@ -8938,13 +8951,31 @@ class dbModNet : public dbObject
   // This function traverses the terminals connected to this dbModNet
   // and returns the first dbNet it finds.
   dbNet* findRelatedNet() const;
+
+  ///
+  /// Run every sanity check of this net: checkSanityDrivers() and
+  /// checkSanityNameCollision().
+  ///
   void checkSanity() const;
+
+  ///
+  /// Check issues such as multiple drivers, no driver, or dangling net.
+  /// A legal netlist can have these.
+  ///
+  void checkSanityDrivers() const;
 
   ///
   /// Check if any flat net in this module scope has a base name matching
   /// this ModNet's name without being associated with it.
+  /// Raises an error if one does.
   ///
   void checkSanityNameCollision() const;
+
+  ///
+  /// The test of checkSanityNameCollision(), without the error.  Returns the
+  /// first flat net found that collides, or nullptr.
+  ///
+  dbNet* findNameCollision() const;
 
   ///
   /// Merge the terminals of the in_modnet with this modnet

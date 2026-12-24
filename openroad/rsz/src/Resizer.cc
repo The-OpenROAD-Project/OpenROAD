@@ -4415,6 +4415,8 @@ void Resizer::repairTieFanout(sta::LibertyPort* tie_port,
     // Find load pins
     bool keep_tie = false;
     sta::PinSet load_pins_set(db_network_);
+    // The leaf pin that gives the tie cell of a load pin its location.
+    std::unordered_map<const sta::Pin*, const sta::Pin*> loc_pins;
     std::unique_ptr<sta::NetConnectedPinIterator> pin_iter(
         network_->connectedPinIterator(drvr_net));
     while (pin_iter->hasNext()) {
@@ -4436,9 +4438,19 @@ void Resizer::repairTieFanout(sta::LibertyPort* tie_port,
       // If load_pin is within ALU mode, set the corresponding hierarchical
       // boundary pin of the ALU module as a new load_pin because the new tie
       // cell cannot be inserted within the ALU module.
+      // The boundary pin has no location, so the tie cell is placed next to a
+      // leaf load behind it: the one with the smallest path name, to be
+      // deterministic.
+      const sta::Pin* leaf_pin = load_pin;
       load_pin = findArithBoundaryPin(load_pin);
 
       load_pins_set.insert(load_pin);
+      auto [loc_pin_itr, inserted] = loc_pins.try_emplace(load_pin, leaf_pin);
+      if (!inserted
+          && db_network_->pathName(leaf_pin)
+                 < db_network_->pathName(loc_pin_itr->second)) {
+        loc_pin_itr->second = leaf_pin;
+      }
     }
 
     // Convert to vector and sort by pin path name for deterministic order
@@ -4455,6 +4467,7 @@ void Resizer::repairTieFanout(sta::LibertyPort* tie_port,
       // Create a new tie cell instance
       std::string tie_inst_name = network_->name(load_inst);
       createNewTieCellForLoadPin(load_pin,
+                                 loc_pins.at(load_pin),
                                  tie_inst_name.c_str(),
                                  db_network_->parent(load_inst),
                                  tie_port,
@@ -4512,6 +4525,7 @@ const sta::Pin* Resizer::findArithBoundaryPin(const sta::Pin* load_pin)
 }
 
 sta::Instance* Resizer::createNewTieCellForLoadPin(const sta::Pin* load_pin,
+                                                   const sta::Pin* loc_pin,
                                                    const char* new_inst_name,
                                                    sta::Instance* parent,
                                                    sta::LibertyPort* tie_port,
@@ -4534,7 +4548,9 @@ sta::Instance* Resizer::createNewTieCellForLoadPin(const sta::Pin* load_pin,
   sta::LibertyCell* tie_cell = tie_port->libertyCell();
 
   // Create the tie instance in the parent of the existing tie instance
-  odb::Point new_tie_loc = tieLocation(load_pin, separation_dbu);
+  // loc_pin is load_pin unless load_pin is a hierarchical pin, which has
+  // neither a location nor a placement status.
+  odb::Point new_tie_loc = tieLocation(loc_pin, separation_dbu);
   sta::Instance* new_tie_inst
       = makeInstance(tie_cell,
                      new_inst_name,
@@ -4544,7 +4560,7 @@ sta::Instance* Resizer::createNewTieCellForLoadPin(const sta::Pin* load_pin,
 
   // If the load pin's instance is not placed, the computed location is
   // meaningless; mark the new tie cell as unplaced
-  if (!db_network_->isPlaced(load_pin)) {
+  if (!db_network_->isPlaced(loc_pin)) {
     dbInst* new_tie_db_inst = db_network_->staToDb(new_tie_inst);
     new_tie_db_inst->setPlacementStatus(odb::dbPlacementStatus::UNPLACED);
   }

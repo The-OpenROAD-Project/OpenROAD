@@ -199,6 +199,7 @@ BIG_TESTS = [
     "gcd_asap7",
     "aes_asap7",
     "ibex_sky130hd",
+    "ibex_sky130hd_hier",
     "ibex_sky130hs",
     "jpeg_sky130hd",
     "jpeg_sky130hs",
