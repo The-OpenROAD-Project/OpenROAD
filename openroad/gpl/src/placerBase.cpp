@@ -56,38 +56,11 @@ static int64_t getOverlapWithCoreArea(Die& die, Instance& inst);
 Instance::Instance() = default;
 
 // for movable real instances
-Instance::Instance(odb::dbInst* db_inst,
-                   PlacerBaseCommon* pbc,
-                   utl::Logger* logger)
-    : Instance()
+Instance::Instance(odb::dbInst* db_inst, PlacerBaseCommon* pbc) : Instance()
 {
   inst_ = db_inst;
   copyDbLocation(pbc);
-
-  // Masters more than kMacroRowLimit rows tall are treated as macros.
-  // Measure in the master's own CORE site when it has placement rows
-  // (including hybrid ROWPATTERN sites) and is taller than siteSizeY_, so
-  // multi-row standard cells stay standard cells.
-  constexpr int kMacroRowLimit = 6;
-  odb::dbMaster* master = db_inst->getMaster();
-  dbBox* bbox = db_inst->getBBox();
-  odb::dbSite* site = master->getSite();
-  const int row_height = (site != nullptr && pbc->hasCoreRowSite(site))
-                             ? std::max(pbc->siteSizeY(), site->getHeight())
-                             : pbc->siteSizeY();
-
-  if (master->getType().isBlock()) {
-    is_macro_ = true;
-  } else if (bbox->getDY()
-             > static_cast<int64_t>(kMacroRowLimit) * row_height) {
-    is_macro_ = true;
-    logger->warn(GPL,
-                 134,
-                 "Master {} is not marked as a BLOCK in LEF but is more "
-                 "than {} rows tall.  It will be treated as a macro.",
-                 master->getName(),
-                 kMacroRowLimit);
-  }
+  is_macro_ = db_inst->isBlock();
 }
 
 // for dummy instances
@@ -840,13 +813,6 @@ void PlacerBaseCommon::init()
              "Core area:                  {:10.3f} um^2",
              block->dbuAreaToMicrons(die_.coreArea()));
 
-  for (dbRow* row : block->getRows()) {
-    odb::dbSite* site = row->getSite();
-    if (site->getClass() == odb::dbSiteClass::CORE) {
-      core_row_sites_.insert(site);
-    }
-  }
-
   // insts fill with real instances
   dbSet<dbInst> db_insts = block->getInsts();
   instStor_.reserve(db_insts.size());
@@ -857,7 +823,7 @@ void PlacerBaseCommon::init()
       continue;
     }
 
-    Instance temp_inst(db_inst, this, log_);
+    Instance temp_inst(db_inst, this);
     odb::dbBox* inst_bbox = db_inst->getBBox();
     if (inst_bbox->getDY() > die_.coreDy()) {
       log_->error(GPL,
@@ -1078,7 +1044,6 @@ void PlacerBaseCommon::reset()
   instMap_.clear();
   pinMap_.clear();
   netMap_.clear();
-  core_row_sites_.clear();
 }
 
 int64_t PlacerBaseCommon::getHpwl() const
@@ -1113,11 +1078,6 @@ Net* PlacerBaseCommon::dbToPb(odb::dbNet* net) const
 {
   auto netPtr = netMap_.find(net);
   return (netPtr == netMap_.end()) ? nullptr : netPtr->second;
-}
-
-bool PlacerBaseCommon::hasCoreRowSite(odb::dbSite* site) const
-{
-  return core_row_sites_.contains(site);
 }
 
 void PlacerBaseCommon::printInfo() const
@@ -1244,7 +1204,6 @@ void PlacerBase::init(bool check_density)
       if (inst->isMacro()) {
         large_insts_area_ += instArea;
       } else {
-        // smaller or equal height cells go into std_insts_area_
         std_insts_area_ += instArea;
       }
     }

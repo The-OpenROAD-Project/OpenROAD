@@ -561,13 +561,12 @@ TEST_F(PinGeometryTest, PinsMatchOdbInEveryOrientation)
   }
 }
 
-class MacroHeightLimitTest : public tst::DbFixture
+class MacroClassificationTest : public tst::DbFixture
 {
  protected:
   static constexpr int kDbuPerMicron = 1000;
   static constexpr int kSiteWidth = 100;
-  static constexpr int kCoreHeight = 1000;
-  static constexpr int kDoubleHeight = 2000;
+  static constexpr int kRowHeight = 1000;
   static constexpr int kRowSites = 100;
   static constexpr int kCoreRows = 20;
 
@@ -575,36 +574,25 @@ class MacroHeightLimitTest : public tst::DbFixture
   {
     db_->setDbuPerMicron(kDbuPerMicron);
     odb::dbTech* tech = odb::dbTech::create(db_.get(), "tech");
-    odb::dbTechLayer::create(tech, "metal1", odb::dbTechLayerType::ROUTING);
-
+    m1_ = odb::dbTechLayer::create(
+        tech, "metal1", odb::dbTechLayerType::ROUTING);
     lib_ = odb::dbLib::create(db_.get(), "lib", tech);
-    core_site_ = makeSite("core", kCoreHeight, odb::dbSiteClass::CORE);
-    double_site_ = makeSite("bcore", kDoubleHeight, odb::dbSiteClass::CORE);
+
+    core_site_ = odb::dbSite::create(lib_, "core");
+    core_site_->setWidth(kSiteWidth);
+    core_site_->setHeight(kRowHeight);
+    core_site_->setClass(odb::dbSiteClass::CORE);
 
     odb::dbChip* chip = odb::dbChip::create(db_.get(), tech);
     block_ = odb::dbBlock::create(chip, "top");
     block_->setDieArea(odb::Rect(
-        0, 0, (kRowSites + 2) * kSiteWidth, (kCoreRows + 2) * kCoreHeight));
-
-    // Create single-height core rows first so block->getRows().begin() yields
-    // core_site_ (siteSizeY_ == kCoreHeight).
+        0, 0, (kRowSites + 2) * kSiteWidth, (kCoreRows + 2) * kRowHeight));
     for (int row = 0; row < kCoreRows; ++row) {
       odb::dbRow::create(block_,
                          ("core_row" + std::to_string(row)).c_str(),
                          core_site_,
                          kSiteWidth,
-                         (row + 1) * kCoreHeight,
-                         odb::dbOrientType::R0,
-                         odb::dbRowDir::HORIZONTAL,
-                         kRowSites,
-                         kSiteWidth);
-    }
-    for (int row = 0; row < kCoreRows / 2; ++row) {
-      odb::dbRow::create(block_,
-                         ("bcore_row" + std::to_string(row)).c_str(),
-                         double_site_,
-                         kSiteWidth,
-                         kCoreHeight + row * kDoubleHeight,
+                         (row + 1) * kRowHeight,
                          odb::dbOrientType::R0,
                          odb::dbRowDir::HORIZONTAL,
                          kRowSites,
@@ -612,28 +600,13 @@ class MacroHeightLimitTest : public tst::DbFixture
     }
     block_->setCoreArea(block_->computeCoreArea());
 
-    odb::dbMaster* base_cell = makeMaster(
-        "base_cell", odb::dbMasterType::CORE, kCoreHeight, core_site_);
-    base_inst_ = odb::dbInst::create(block_, base_cell, "u_base");
-    base_inst_->setLocation(kSiteWidth, kCoreHeight);
-    base_inst_->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    base_inst_ = addInst("base", odb::dbMasterType::CORE, kRowHeight);
   }
 
-  odb::dbSite* makeSite(const char* name,
-                        int height,
-                        odb::dbSiteClass::Value site_class)
-  {
-    odb::dbSite* site = odb::dbSite::create(lib_, name);
-    site->setWidth(kSiteWidth);
-    site->setHeight(height);
-    site->setClass(site_class);
-    return site;
-  }
-
-  odb::dbMaster* makeMaster(const char* name,
-                            odb::dbMasterType::Value type,
-                            int height,
-                            odb::dbSite* site)
+  odb::dbInst* addInst(const char* name,
+                       odb::dbMasterType::Value type,
+                       int height,
+                       odb::dbSite* site = nullptr)
   {
     odb::dbMaster* master = odb::dbMaster::create(lib_, name);
     master->setType(odb::dbMasterType(type));
@@ -643,18 +616,9 @@ class MacroHeightLimitTest : public tst::DbFixture
       master->setSite(site);
     }
     master->setFrozen();
-    return master;
-  }
-
-  odb::dbInst* addInst(const char* name,
-                       odb::dbMasterType::Value type,
-                       int height,
-                       odb::dbSite* site)
-  {
-    odb::dbMaster* master = makeMaster(name, type, height, site);
     odb::dbInst* inst = odb::dbInst::create(
         block_, master, (std::string("u_") + name).c_str());
-    inst->setLocation(kSiteWidth * 10, kCoreHeight);
+    inst->setLocation(kSiteWidth * 10, kRowHeight);
     inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
     return inst;
   }
@@ -671,220 +635,100 @@ class MacroHeightLimitTest : public tst::DbFixture
     options.disablePinDensityAdjust = disable_pin_density_adjust;
     const PlacerBaseVars vars(options);
     auto pbc = std::make_shared<PlacerBaseCommon>(db_.get(), vars, &logger_);
-    EXPECT_EQ(pbc->siteSizeY(), kCoreHeight);
     auto pb = std::make_unique<PlacerBase>(
         db_.get(), pbc, &logger_, /*check_density=*/false);
     return {.pbc = std::move(pbc), .pb = std::move(pb)};
   }
 
+  odb::dbTechLayer* m1_ = nullptr;
   odb::dbLib* lib_ = nullptr;
   odb::dbSite* core_site_ = nullptr;
-  odb::dbSite* double_site_ = nullptr;
   odb::dbBlock* block_ = nullptr;
   odb::dbInst* base_inst_ = nullptr;
 };
 
-TEST_F(MacroHeightLimitTest, DoubleHeightSiteMultiRowCellIsNotMacro)
+TEST_F(MacroClassificationTest, TallNonBlockMastersStayStdCells)
 {
-  // 8 single-height rows == 4 double-height rows (<= 6 double-height rows).
-  odb::dbInst* mb8
-      = addInst("mb8", odb::dbMasterType::CORE, 8 * kCoreHeight, double_site_);
+  odb::dbInst* tall_core = addInst(
+      "tall_core", odb::dbMasterType::CORE, 8 * kRowHeight, core_site_);
+  odb::dbInst* no_site
+      = addInst("no_site", odb::dbMasterType::CORE, 10 * kRowHeight);
   const PlacerSummary s = buildPlacer();
 
-  const Instance* pb_mb8 = s.pbc->dbToPb(mb8);
   const Instance* pb_base = s.pbc->dbToPb(base_inst_);
-  ASSERT_NE(pb_mb8, nullptr);
-  EXPECT_FALSE(pb_mb8->isMacro());
-  EXPECT_EQ(s.pb->largeInstsArea(), 0);
-  EXPECT_EQ(s.pb->stdInstsArea(), pb_base->getArea() + pb_mb8->getArea());
-}
-
-TEST_F(MacroHeightLimitTest, TallMasterOnDoubleHeightSiteStillTriggersLimit)
-{
-  // 7 double-height rows (> 6 double-height rows).
-  odb::dbInst* tall = addInst(
-      "tall_bcore", odb::dbMasterType::CORE, 7 * kDoubleHeight, double_site_);
-  const PlacerSummary s = buildPlacer();
-
-  const Instance* pb_tall = s.pbc->dbToPb(tall);
+  const Instance* pb_tall = s.pbc->dbToPb(tall_core);
+  const Instance* pb_no_site = s.pbc->dbToPb(no_site);
   ASSERT_NE(pb_tall, nullptr);
-  EXPECT_TRUE(pb_tall->isMacro());
-  EXPECT_EQ(s.pb->largeInstsArea(), pb_tall->getArea());
-}
-
-TEST_F(MacroHeightLimitTest, UntaggedTallMasterWithoutSiteStillTriggersLimit)
-{
-  // Omitted CLASS defaults to CORE; no SITE falls back to siteSizeY_.
-  odb::dbInst* untagged = addInst(
-      "untagged_macro", odb::dbMasterType::CORE, 7 * kCoreHeight, nullptr);
-  const PlacerSummary s = buildPlacer();
-
-  const Instance* pb_untagged = s.pbc->dbToPb(untagged);
-  ASSERT_NE(pb_untagged, nullptr);
-  EXPECT_TRUE(pb_untagged->isMacro());
-  EXPECT_EQ(s.pb->largeInstsArea(), pb_untagged->getArea());
-}
-
-TEST_F(MacroHeightLimitTest, ShorterSiteDoesNotTightenLimitBelowBlockSite)
-{
-  odb::dbSite* half_site
-      = makeSite("half", kCoreHeight / 2, odb::dbSiteClass::CORE);
-  odb::dbRow::create(block_,
-                     "half_row0",
-                     half_site,
-                     kSiteWidth,
-                     kCoreHeight,
-                     odb::dbOrientType::R0,
-                     odb::dbRowDir::HORIZONTAL,
-                     kRowSites,
-                     kSiteWidth);
-  // 5 core rows == 10 half rows (> 6 half rows, <= 6 core rows).
-  odb::dbInst* cell = addInst(
-      "half_site_cell", odb::dbMasterType::CORE, 5 * kCoreHeight, half_site);
-  const PlacerSummary s = buildPlacer();
-
-  const Instance* pb_cell = s.pbc->dbToPb(cell);
-  ASSERT_NE(pb_cell, nullptr);
-  EXPECT_FALSE(pb_cell->isMacro());
+  ASSERT_NE(pb_no_site, nullptr);
+  EXPECT_FALSE(pb_tall->isMacro());
+  EXPECT_FALSE(pb_no_site->isMacro());
   EXPECT_EQ(s.pb->largeInstsArea(), 0);
+  EXPECT_EQ(s.pb->stdInstsArea(),
+            pb_base->getArea() + pb_tall->getArea() + pb_no_site->getArea());
 }
 
-TEST_F(MacroHeightLimitTest, NonCoreSitesAreIgnoredForMacroLimit)
+TEST_F(MacroClassificationTest, BlockMastersAreMacrosRegardlessOfHeight)
 {
-  odb::dbSite* pad_site
-      = makeSite("pad", 5 * kCoreHeight, odb::dbSiteClass::PAD);
-  odb::dbSite* none_site
-      = makeSite("none", 5 * kCoreHeight, odb::dbSiteClass::NONE);
-  // Add rows so this exercises the CORE class filter, not missing-row fallback.
-  odb::dbRow::create(block_,
-                     "pad_row0",
-                     pad_site,
-                     kSiteWidth,
-                     kCoreHeight,
-                     odb::dbOrientType::R0,
-                     odb::dbRowDir::HORIZONTAL,
-                     kRowSites,
-                     kSiteWidth);
-  odb::dbRow::create(block_,
-                     "none_row0",
-                     none_site,
-                     kSiteWidth,
-                     kCoreHeight,
-                     odb::dbOrientType::R0,
-                     odb::dbRowDir::HORIZONTAL,
-                     kRowSites,
-                     kSiteWidth);
-  // 7 core rows (> 6 core rows, < 6 pad/none rows).
-  odb::dbInst* pad_cell = addInst(
-      "pad_site_cell", odb::dbMasterType::CORE, 7 * kCoreHeight, pad_site);
-  odb::dbInst* none_cell = addInst(
-      "none_site_cell", odb::dbMasterType::CORE, 7 * kCoreHeight, none_site);
+  odb::dbInst* short_blk
+      = addInst("short_blk", odb::dbMasterType::BLOCK, 2 * kRowHeight);
+  odb::dbInst* bbox_blk
+      = addInst("bbox_blk", odb::dbMasterType::BLOCK_BLACKBOX, 2 * kRowHeight);
+  odb::dbInst* soft_blk
+      = addInst("soft_blk", odb::dbMasterType::BLOCK_SOFT, 2 * kRowHeight);
+  odb::dbInst* tall_blk
+      = addInst("tall_blk", odb::dbMasterType::BLOCK, 10 * kRowHeight);
   const PlacerSummary s = buildPlacer();
 
-  const Instance* pb_pad = s.pbc->dbToPb(pad_cell);
-  const Instance* pb_none = s.pbc->dbToPb(none_cell);
-  ASSERT_NE(pb_pad, nullptr);
-  ASSERT_NE(pb_none, nullptr);
-  EXPECT_TRUE(pb_pad->isMacro());
-  EXPECT_TRUE(pb_none->isMacro());
-  EXPECT_EQ(s.pb->largeInstsArea(), pb_pad->getArea() + pb_none->getArea());
-}
-
-TEST_F(MacroHeightLimitTest, CoreSiteWithoutRowsIsIgnoredForMacroLimit)
-{
-  odb::dbSite* unused_site
-      = makeSite("unused_tall", 5 * kCoreHeight, odb::dbSiteClass::CORE);
-  // No dbRow for unused_site, so an untagged master falls back to siteSizeY_.
-  odb::dbInst* cell = addInst("unused_site_cell",
-                              odb::dbMasterType::CORE,
-                              7 * kCoreHeight,
-                              unused_site);
-  const PlacerSummary s = buildPlacer();
-
-  const Instance* pb_cell = s.pbc->dbToPb(cell);
-  ASSERT_NE(pb_cell, nullptr);
-  EXPECT_TRUE(pb_cell->isMacro());
-  EXPECT_EQ(s.pb->largeInstsArea(), pb_cell->getArea());
-}
-
-TEST_F(MacroHeightLimitTest, RowPatternCoreSiteWithRowsIsAccepted)
-{
-  odb::dbSite* hybrid_site
-      = makeSite("hybrid", kDoubleHeight, odb::dbSiteClass::CORE);
-  hybrid_site->setRowPattern({
-      {.site = core_site_, .orientation = odb::dbOrientType::R0},
-      {.site = core_site_, .orientation = odb::dbOrientType::MX},
-  });
-  odb::dbRow::create(block_,
-                     "hybrid_row0",
-                     hybrid_site,
-                     kSiteWidth,
-                     kCoreHeight,
-                     odb::dbOrientType::R0,
-                     odb::dbRowDir::HORIZONTAL,
-                     kRowSites,
-                     kSiteWidth);
-  odb::dbInst* cell = addInst(
-      "hybrid_mb8", odb::dbMasterType::CORE, 8 * kCoreHeight, hybrid_site);
-  const PlacerSummary s = buildPlacer();
-
-  const Instance* pb_cell = s.pbc->dbToPb(cell);
-  ASSERT_NE(pb_cell, nullptr);
-  EXPECT_FALSE(pb_cell->isMacro());
-  EXPECT_EQ(s.pb->largeInstsArea(), 0);
-}
-
-TEST_F(MacroHeightLimitTest, ShortBlockMasterRemainsMacroInAreaAccounting)
-{
-  odb::dbInst* blk = addInst(
-      "short_block", odb::dbMasterType::BLOCK, 2 * kCoreHeight, double_site_);
-  const PlacerSummary s = buildPlacer();
-
-  const Instance* pb_blk = s.pbc->dbToPb(blk);
   const Instance* pb_base = s.pbc->dbToPb(base_inst_);
-  ASSERT_NE(pb_blk, nullptr);
-  EXPECT_TRUE(pb_blk->isMacro());
-  EXPECT_EQ(s.pb->largeInstsArea(), pb_blk->getArea());
+  const Instance* pb_short = s.pbc->dbToPb(short_blk);
+  const Instance* pb_bbox = s.pbc->dbToPb(bbox_blk);
+  const Instance* pb_soft = s.pbc->dbToPb(soft_blk);
+  const Instance* pb_tall = s.pbc->dbToPb(tall_blk);
+  ASSERT_NE(pb_short, nullptr);
+  ASSERT_NE(pb_bbox, nullptr);
+  ASSERT_NE(pb_soft, nullptr);
+  ASSERT_NE(pb_tall, nullptr);
+  EXPECT_TRUE(pb_short->isMacro());
+  EXPECT_TRUE(pb_bbox->isMacro());
+  EXPECT_TRUE(pb_soft->isMacro());
+  EXPECT_TRUE(pb_tall->isMacro());
+  EXPECT_EQ(s.pb->largeInstsArea(),
+            pb_short->getArea() + pb_bbox->getArea() + pb_soft->getArea()
+                + pb_tall->getArea());
   EXPECT_EQ(s.pb->stdInstsArea(), pb_base->getArea());
 }
 
-TEST_F(MacroHeightLimitTest, PinDensityScaledSixRowCellStaysInStdArea)
+TEST_F(MacroClassificationTest, PinDensityScaledTallCoreCellStaysInStdArea)
 {
-  // A 6-row standard cell with high pin density is inflated up to 1.2x by
-  // pin-density scaling (making inst->dy() > 6 * kCoreHeight), yet must keep
-  // consistent stdcell accounting matching isMacro() == false.
-  odb::dbMaster* tall_std = odb::dbMaster::create(lib_, "six_row_high_pin");
-  tall_std->setType(odb::dbMasterType::CORE);
-  tall_std->setWidth(4 * kSiteWidth);
-  tall_std->setHeight(6 * kCoreHeight);
-  tall_std->setSite(core_site_);
-  for (int i = 0; i < 40; ++i) {
-    odb::dbMTerm::create(tall_std,
-                         ("p" + std::to_string(i)).c_str(),
-                         odb::dbIoType::INPUT,
-                         odb::dbSigType::SIGNAL);
+  odb::dbMaster* dense = odb::dbMaster::create(lib_, "dense_6row");
+  dense->setType(odb::dbMasterType::CORE);
+  dense->setWidth(4 * kSiteWidth);
+  dense->setHeight(6 * kRowHeight);
+  dense->setSite(core_site_);
+  for (int i = 0; i < 64; ++i) {
+    odb::dbMTerm* term = odb::dbMTerm::create(dense,
+                                              ("p" + std::to_string(i)).c_str(),
+                                              odb::dbIoType::INPUT,
+                                              odb::dbSigType::SIGNAL);
+    odb::dbMPin* pin = odb::dbMPin::create(term);
+    odb::dbBox::create(pin, m1_, 0, i * 10, 10, i * 10 + 5);
   }
-  tall_std->setFrozen();
-
-  odb::dbInst* cell = odb::dbInst::create(block_, tall_std, "u_six_row");
-  cell->setLocation(kSiteWidth * 10, kCoreHeight);
+  dense->setFrozen();
+  odb::dbInst* cell = odb::dbInst::create(block_, dense, "u_dense");
+  cell->setLocation(kSiteWidth * 10, kRowHeight);
   cell->setPlacementStatus(odb::dbPlacementStatus::PLACED);
 
-  // Add low-pin filler cells so avg_density stays well below tall_std's pin
-  // density and triggers upward pin-density scaling.
-  odb::dbMaster* low_pin = makeMaster(
-      "low_pin_cell", odb::dbMasterType::CORE, kCoreHeight, core_site_);
-  for (int i = 0; i < 20; ++i) {
+  for (int i = 0; i < 16; ++i) {
     odb::dbInst* lp = odb::dbInst::create(
-        block_, low_pin, ("u_lp_" + std::to_string(i)).c_str());
-    lp->setLocation(kSiteWidth * (20 + i * 2), kCoreHeight);
+        block_, base_inst_->getMaster(), ("u_lp_" + std::to_string(i)).c_str());
+    lp->setLocation(kSiteWidth * (20 + i * 2), kRowHeight);
     lp->setPlacementStatus(odb::dbPlacementStatus::PLACED);
   }
 
   const PlacerSummary s = buildPlacer(/*disable_pin_density_adjust=*/false);
   const Instance* pb_cell = s.pbc->dbToPb(cell);
   ASSERT_NE(pb_cell, nullptr);
-  EXPECT_GT(pb_cell->dy(), 6 * kCoreHeight);
+  EXPECT_GT(pb_cell->dy(), 6 * kRowHeight);
   EXPECT_FALSE(pb_cell->isMacro());
   EXPECT_EQ(s.pb->largeInstsArea(), 0);
 }
