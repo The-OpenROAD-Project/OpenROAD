@@ -1092,7 +1092,7 @@ void dbInsertBuffer::ensureFlatNetConnection(dbObject* driver, dbObject* load)
   } else if (load_net) {
     connect(driver, load_net);
   } else {
-    const char* base_name = "net";
+    const char* base_name = hier_net_base_name_.c_str();
     dbModNet* driver_modnet = getModNet(driver);
     dbModNet* load_modnet = getModNet(load);
 
@@ -1102,7 +1102,7 @@ void dbInsertBuffer::ensureFlatNetConnection(dbObject* driver, dbObject* load)
       base_name = load_modnet->getConstName();
     }
 
-    dbNet* new_net = dbNet::create(block_, base_name, uniquify_);
+    dbNet* new_net = dbNet::create(block_, base_name, hier_uniquify_);
     if (new_net) {
       connect(driver, new_net);
       connect(load, new_net);
@@ -1145,9 +1145,7 @@ void dbInsertBuffer::ensureFlatNetConnection(dbObject* driver, dbObject* load)
   }
 }
 
-void dbInsertBuffer::connectSameModule(dbObject* driver,
-                                       dbObject* load,
-                                       dbModule* driver_mod)
+void dbInsertBuffer::connectSameModule(dbObject* driver, dbObject* load)
 {
   dbModNet* driver_net = getModNet(driver);
   dbModNet* load_net = getModNet(load);
@@ -1160,23 +1158,9 @@ void dbInsertBuffer::connectSameModule(dbObject* driver,
     connect(load, driver_net);
   } else if (load_net) {
     connect(driver, load_net);
-  } else {
-    const char* base_name = "net";
-    dbNet* flat_driver_net = getNet(driver);
-    dbNet* flat_load_net = getNet(load);
-
-    if (flat_driver_net) {
-      base_name = block_->getBaseName(flat_driver_net->getConstName());
-    } else if (flat_load_net) {
-      base_name = block_->getBaseName(flat_load_net->getConstName());
-    }
-
-    dbNet* flat_net = flat_driver_net ? flat_driver_net : flat_load_net;
-    dbModNet* new_modnet
-        = dbModNet::create(driver_mod, base_name, uniquify_, flat_net);
-    connect(driver, new_modnet);
-    connect(load, new_modnet);
   }
+  // With no hierarchical net on either pin, the flat net alone connects
+  // them.  A net that stays inside one module needs no hierarchical net.
 }
 
 dbModNet* dbInsertBuffer::ensureModNet(dbObject* obj,
@@ -1186,7 +1170,10 @@ dbModNet* dbInsertBuffer::ensureModNet(dbObject* obj,
 {
   dbModNet* mod_net = getModNet(obj);
   if (!mod_net) {
-    mod_net = dbModNet::create(mod, "net", uniquify_, corresponding_flat_net);
+    mod_net = dbModNet::create(mod,
+                               hier_net_base_name_.c_str(),
+                               hier_uniquify_,
+                               corresponding_flat_net);
     connect(obj, mod_net);
   }
 
@@ -1328,6 +1315,16 @@ void dbInsertBuffer::connectDifferentModule(dbObject* driver,
   dbNet* load_net = getNet(load);
   dbNet* corresponding_flat_net = driver_net ? driver_net : load_net;
 
+  // The net of the driver may already enter the module of the load, or a
+  // module above it, for an earlier load.  The load joins the net there.  A
+  // path of its own up to the LCA would give each module on the way one more
+  // port for the same net.
+  if (driver_net != nullptr && (load_net == nullptr || load_net == driver_net)
+      && getModNet(load) == nullptr
+      && joinExistingHierNet(load, load_mod, lca, driver_net)) {
+    return;
+  }
+
   // Trace UP from driver to LCA
   dbObject* driver_lca_obj = traceUp(
       driver, driver_mod, lca, dbIoType::OUTPUT, "out", corresponding_flat_net);
@@ -1350,7 +1347,8 @@ void dbInsertBuffer::connectDifferentModule(dbObject* driver,
     if (flat_net == nullptr) {
       flat_net = getNet(load);
     }
-    lca_modnet = dbModNet::create(lca, "net", uniquify_, flat_net);
+    lca_modnet = dbModNet::create(
+        lca, hier_net_base_name_.c_str(), hier_uniquify_, flat_net);
   }
 
   connect(driver_lca_obj, lca_modnet);
@@ -1359,7 +1357,45 @@ void dbInsertBuffer::connectDifferentModule(dbObject* driver,
   connectPeerITerms(lca, lca_modnet, corresponding_flat_net);
 }
 
-void dbInsertBuffer::hierarchicalConnect(dbObject* driver, dbObject* load)
+bool dbInsertBuffer::joinExistingHierNet(dbObject* load,
+                                         dbModule* load_mod,
+                                         dbModule* lca,
+                                         dbNet* driver_net)
+{
+  odb::PtrSet<dbModNet> related_modnets;
+  if (!driver_net->findRelatedModNets(related_modnets)) {
+    return false;
+  }
+
+  // The nearest module, from the module of the load up to the one below
+  // the LCA, that the net is in.
+  dbModule* join_mod = nullptr;
+  dbModNet* join_net = nullptr;
+  for (dbModule* mod = load_mod; mod != lca && join_net == nullptr;
+       mod = mod->getModInst()->getParent()) {
+    for (dbModNet* mod_net : related_modnets) {
+      if (mod_net->getParent() == mod) {
+        join_mod = mod;
+        join_net = mod_net;
+        break;
+      }
+    }
+  }
+  if (join_net == nullptr) {
+    return false;
+  }
+
+  // Make the ports from the module of the load up to that module, and
+  // connect the pin of the highest one, or the load itself, to the net.
+  dbObject* join_obj
+      = traceUp(load, load_mod, join_mod, dbIoType::INPUT, "in", driver_net);
+  connect(join_obj, join_net);
+  return true;
+}
+
+void dbInsertBuffer::hierarchicalConnect(dbObject* driver,
+                                         dbObject* load,
+                                         const char* connection_name)
 {
   dbModule* driver_mod = getModule(driver);
   dbModule* load_mod = getModule(load);
@@ -1370,10 +1406,25 @@ void dbInsertBuffer::hierarchicalConnect(dbObject* driver, dbObject* load)
     return;
   }
 
+  // The name of the hierarchical nets and ports that this call creates.
+  if (connection_name != nullptr && connection_name[0] != '\0') {
+    hier_net_base_name_ = block_->getBaseName(connection_name);
+    hier_uniquify_ = dbNameUniquifyType::IF_NEEDED_WITH_UNDERSCORE;
+  } else {
+    hier_net_base_name_ = kDefaultNetBaseName;
+    hier_uniquify_ = uniquify_;
+  }
+
+  // A design without hierarchy has no hierarchical nets.
+  if (!block_->getDb()->hasHierarchy()) {
+    ensureFlatNetConnection(driver, load);
+    return;
+  }
+
   // Simple case (driver and load are in the same module)
   // - Connect the modnet.
   if (driver_mod == load_mod) {
-    connectSameModule(driver, load, driver_mod);
+    connectSameModule(driver, load);
   } else {
     // Complex case (driver and load are in different modules)
     // - Find the LCA of the driver and load modules.

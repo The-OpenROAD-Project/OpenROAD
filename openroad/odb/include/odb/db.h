@@ -2713,8 +2713,16 @@ class dbNet : public dbObject
   ///
   /// Connect a driver iterm to a load iterm, punching ports through hierarchy
   /// as needed.
+  /// - A load in another module joins the net where it already enters that
+  ///   module or a module above it, and gets a port only where the net has
+  ///   none.
+  /// - connection_name, when given, names the hierarchical nets and ports
+  ///   that are created.  They are named "net" otherwise.
+  /// - A design without hierarchy gets the flat connection only.
   ///
-  void hierarchicalConnect(dbObject* driver, dbObject* load);
+  void hierarchicalConnect(dbObject* driver,
+                           dbObject* load,
+                           const char* connection_name = nullptr);
 };
 
 ///////////////////////////////////////////////////////////////////////////////

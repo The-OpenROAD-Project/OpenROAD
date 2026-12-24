@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2023-2025, The OpenROAD Authors
 
+#include <array>
 #include <cstddef>
 #include <cstdio>
 #include <memory>
@@ -1141,6 +1142,133 @@ TEST_F(TestHconn, LoadInSiblingModuleSharesThePortAbove)
   // Both loads are on a hierarchical net, and the nets are connected.
   EXPECT_NE(first_pin->getModNet(), nullptr);
   EXPECT_NE(second_pin->getModNet(), nullptr);
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
+TEST_F(TestHconn, OdbConnectSharesThePortsOfTheNet)
+{
+  // dbNet::hierarchicalConnect with a driver in one module and three loads:
+  // two in one module and one in a sibling of the module above them.  A
+  // module gets one port for the net, named after the connection.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbModule* sibling_master = dbModule::create(block_, "odb_sibling_master");
+  dbModInst::create(
+      inv4_mod_level0_master_, sibling_master, "odb_sibling_inst");
+  dbInst* source = dbInst::create(
+      block_, inv, "inv1_mod_inst/odb_source", false, inv1_mod_master_);
+  dbInst* first
+      = dbInst::create(block_,
+                       inv,
+                       "inv4_mod_level0_inst/inv4_mod_level1_inst/odb_first",
+                       false,
+                       inv4_mod_level1_master_);
+  dbInst* second
+      = dbInst::create(block_,
+                       inv,
+                       "inv4_mod_level0_inst/inv4_mod_level1_inst/odb_second",
+                       false,
+                       inv4_mod_level1_master_);
+  dbInst* third
+      = dbInst::create(block_,
+                       inv,
+                       "inv4_mod_level0_inst/odb_sibling_inst/odb_third",
+                       false,
+                       sibling_master);
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbNet* flat_net = dbNet::create(block_, "inv1_mod_inst/odb_share_net");
+  source_pin->connect(flat_net);
+
+  auto ports = [&]() {
+    return std::array<int, 3>{
+        static_cast<int>(inv4_mod_level0_master_->getModBTerms().size()),
+        static_cast<int>(inv4_mod_level1_master_->getModBTerms().size()),
+        static_cast<int>(sibling_master->getModBTerms().size())};
+  };
+  auto connect = [&](dbInst* load) {
+    dbITerm* load_pin = load->findITerm("A");
+    load_pin->connect(flat_net);
+    flat_net->hierarchicalConnect(source_pin, load_pin, "odb_share_net");
+    return ports();
+  };
+
+  const std::array<int, 3> before = ports();
+  const std::array<int, 3> after_first = connect(first);
+  const std::array<int, 3> after_second = connect(second);
+  const std::array<int, 3> after_third = connect(third);
+
+  // The first load adds a port to its module and to the module above it.
+  EXPECT_EQ(after_first[0], before[0] + 1);
+  EXPECT_EQ(after_first[1], before[1] + 1);
+  EXPECT_EQ(after_first[2], before[2]);
+  // The second load is in the module of the first and adds no port.
+  EXPECT_EQ(after_second, after_first);
+  // The third load adds a port to its module only.
+  EXPECT_EQ(after_third[0], after_second[0]);
+  EXPECT_EQ(after_third[1], after_second[1]);
+  EXPECT_EQ(after_third[2], after_second[2] + 1);
+
+  // The ports are named after the connection.
+  EXPECT_NE(inv4_mod_level0_master_->findModBTerm("odb_share_net"), nullptr);
+  EXPECT_NE(inv4_mod_level1_master_->findModBTerm("odb_share_net"), nullptr);
+  EXPECT_NE(sibling_master->findModBTerm("odb_share_net"), nullptr);
+
+  // The loads are on the flat net and on a hierarchical net, and the two
+  // views agree.
+  for (dbInst* load : {first, second, third}) {
+    EXPECT_EQ(load->findITerm("A")->getNet(), flat_net);
+    EXPECT_NE(load->findITerm("A")->getModNet(), nullptr);
+  }
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
+TEST_F(TestHconn, OdbConnectWithoutHierarchyIsFlat)
+{
+  // In a design without hierarchy dbNet::hierarchicalConnect makes the flat
+  // connection and no hierarchical net.
+  db_->setHierarchy(false);
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbInst* source = dbInst::create(block_, inv, "flat_source");
+  dbInst* load = dbInst::create(block_, inv, "flat_load");
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbITerm* load_pin = load->findITerm("A");
+  dbNet* flat_net = dbNet::create(block_, "flat_share_net");
+  source_pin->connect(flat_net);
+
+  const int mod_nets_before = block_->getTopModule()->getModNets().size();
+  flat_net->hierarchicalConnect(source_pin, load_pin, "flat_share_net");
+  db_->setHierarchy(true);
+
+  EXPECT_EQ(load_pin->getNet(), flat_net);
+  EXPECT_EQ(source_pin->getModNet(), nullptr);
+  EXPECT_EQ(load_pin->getModNet(), nullptr);
+  EXPECT_EQ(block_->getTopModule()->getModNets().size(), mod_nets_before);
+}
+
+TEST_F(TestHconn, OdbConnectInOneModuleMakesNoHierNet)
+{
+  // A driver and a load in one module, neither on a hierarchical net: the
+  // flat net connects them and no hierarchical net is made.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbInst* source = dbInst::create(
+      block_, inv, "inv1_mod_inst/local_source", false, inv1_mod_master_);
+  dbInst* load = dbInst::create(
+      block_, inv, "inv1_mod_inst/local_load", false, inv1_mod_master_);
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbITerm* load_pin = load->findITerm("A");
+  dbNet* flat_net = dbNet::create(block_, "inv1_mod_inst/local_net");
+  source_pin->connect(flat_net);
+
+  const int mod_nets_before = inv1_mod_master_->getModNets().size();
+  flat_net->hierarchicalConnect(source_pin, load_pin, "local_net");
+
+  EXPECT_EQ(load_pin->getNet(), flat_net);
+  EXPECT_EQ(source_pin->getModNet(), nullptr);
+  EXPECT_EQ(load_pin->getModNet(), nullptr);
+  EXPECT_EQ(inv1_mod_master_->getModNets().size(), mod_nets_before);
   const int warning_count = getLogger()->getWarningCount();
   flat_net->checkSanityModNetConsistency();
   EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
