@@ -47,6 +47,7 @@ TESTS = [
     "insert_buffer",
     "insert_buffer_grt",
     "insert_buffer_hier",
+    "insert_buffer_hier_feedthru",
     "liberty_dont_use",
     "pinswap_flat",
     "pinswap_hier",

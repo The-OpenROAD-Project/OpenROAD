@@ -656,6 +656,17 @@ bool dbInsertBuffer::checkAllLoadsAreTargets(
     }
 
     if (result) {
+      // 1.1. Check BTerms.  A port of the block is a load too, reached when
+      // the net feeds through a module to an output of the block.
+      for (dbBTerm* bterm : net->getBTerms()) {
+        if (!load_pins.contains(bterm)) {
+          result = false;
+          break;
+        }
+      }
+    }
+
+    if (result) {
       // 2. ModITerms (down)
       for (dbModITerm* miterm : net->getModITerms()) {
         if (dbModBTerm* child_bterm = miterm->getChildModBTerm();
