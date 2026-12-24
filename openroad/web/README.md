@@ -278,23 +278,17 @@ save_image -web -resolution 0.1 layout.png
 save_image -web -area {0 0 100 100} -width 2048 region.png
 
 # Hide routing and power nets
-save_image -web -display_option {routing false} \
-                -display_option {net_power false} \
-                layout.png
+save_image -web -display_option {routing false} -display_option {net_power false} layout.png
 
 # The same, by display-control paths
-save_image -web -display_option {{Shape Types/Routing/*} false} \
-                -display_option {Nets/Power false} \
-                layout.png
+save_image -web -display_option {{Shape Types/Routing/*} false} -display_option {Nets/Power false} layout.png
 
 # Save with RUDY congestion heatmap overlay
 save_image -web -display_option {rudy true} layout_rudy.png
 
 # Plot the instance groups, here MPL's clustering (one color per group)
 rtl_macro_placer -keep_clustering_data
-save_image -web -width 1200 \
-                -display_option {cluster_view true} \
-                clusters.png
+save_image -web -width 1200 -display_option {cluster_view true} clusters.png
 
 # Save with global routing congestion heatmap overlay
 save_image -web -display_option {routing_congestion true} layout_congestion.png
@@ -372,9 +366,7 @@ save_animated_gif -add -resolution 0.1
 save_animated_gif -end
 
 # Zoom in on a region and show only routing
-save_animated_gif -add -area {0 0 100 100} \
-                       -display_option {stdcells false} \
-                       -display_option {routing true}
+save_animated_gif -add -area {0 0 100 100} -display_option {stdcells false} -display_option {routing true}
 ```
 
 ### Save Report
@@ -644,22 +636,14 @@ remove_menu_item
 
 ```tcl
 # A button that reports the current worst slack
-create_toolbar_button -text "Worst slack" \
-                      -script {report_worst_slack} \
-                      -icon "⏱" \
-                      -tooltip "Report the worst setup slack" \
-                      -echo
+create_toolbar_button -text "Worst slack" -script {report_worst_slack} -icon "⏱" -tooltip "Report the worst setup slack" -echo
 
 # A two-state button, running one script when switched on and another off
-create_toolbar_button -name drt_debug -text "DRT maze" -toggle \
-                      -script {set_debug_level DRT maze 1} \
-                      -script_off {set_debug_level DRT maze 0}
+create_toolbar_button -name drt_debug -text "DRT maze" -toggle -script {set_debug_level DRT maze 1} -script_off {set_debug_level DRT maze 0}
 remove_toolbar_button drt_debug
 
 # A menu item under a submenu of its own
-create_menu_item -name checkpoint -path "Flow/Checkpoints" \
-                 -text "Write DB..." -shortcut "Ctrl+S" \
-                 -script {write_db checkpoint.odb}
+create_menu_item -name checkpoint -path "Flow/Checkpoints" -text "Write DB..." -shortcut "Ctrl+S" -script {write_db checkpoint.odb}
 remove_menu_item checkpoint
 ```
 
