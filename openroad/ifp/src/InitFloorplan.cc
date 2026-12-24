@@ -214,7 +214,9 @@ void InitFloorplan::initFloorplan(
                      core_space_bottom,
                      core_space_top,
                      core_space_left,
-                     core_space_right);
+                     core_space_right,
+                     base_site,
+                     row_parity);
   makeRowsWithSpacing(core_space_bottom,
                       core_space_top,
                       core_space_left,
@@ -246,12 +248,21 @@ void InitFloorplan::initFloorplan(
   logger_->info(IFP, 501, "Runtime: {:.2f}s", timer.elapsed());
 }
 
+static int divCeil(int dividend, int divisor);
+static int siteRowCount(int core_dy,
+                        int y_offset,
+                        const odb::dbSite* site,
+                        const odb::dbSite* base_site,
+                        RowParity row_parity);
+
 void InitFloorplan::makeDieUtilization(double utilization,
                                        double aspect_ratio,
                                        int core_space_bottom,
                                        int core_space_top,
                                        int core_space_left,
-                                       int core_space_right)
+                                       int core_space_right,
+                                       odb::dbSite* base_site,
+                                       const RowParity row_parity)
 {
   utl::Validator v(logger_, IFP);
   v.check_non_negative("utilization", utilization, 12);
@@ -271,8 +282,39 @@ void InitFloorplan::makeDieUtilization(double utilization,
       aspect_ratio);
   const double design_area = designArea();
   const double core_area = design_area / utilization;
-  const int core_width = std::sqrt(core_area / aspect_ratio);
-  const int core_height = round(core_width * aspect_ratio);
+  int core_width = std::sqrt(core_area / aspect_ratio);
+  int core_height = round(core_width * aspect_ratio);
+
+  // makeRows() snaps the core's lower left up to the site grid and fills it
+  // with whole sites and rows. Trim the core to exactly those rows and round
+  // the core space up to whole sites, so the die also ends on the site grid.
+  if (base_site != nullptr && !base_site->hasRowPattern()) {
+    const int site_dx = base_site->getWidth();
+    const int site_dy = base_site->getHeight();
+    const int left = divCeil(core_space_left, site_dx) * site_dx;
+    const int bottom = divCeil(core_space_bottom, site_dy) * site_dy;
+    // Count the whole sites and rows makeRows() fills between the snapped
+    // lower left and the core end of the die makeDie() would build today
+    // (snapped to the manufacturing grid) minus the raw core space.
+    const int core_ux
+        = snapToMfgGrid(core_space_left + core_width + core_space_right)
+          - core_space_right;
+    const int core_uy
+        = snapToMfgGrid(core_space_bottom + core_height + core_space_top)
+          - core_space_top;
+    const int sites_x = (core_ux - left) / site_dx;
+    const int rows_y
+        = siteRowCount(core_uy - bottom, 0, base_site, base_site, row_parity);
+    // A core with no room for a row is left as is for makeRows() to report.
+    if (sites_x > 0 && rows_y > 0) {
+      core_width = sites_x * site_dx;
+      core_height = rows_y * site_dy;
+      core_space_left = left;
+      core_space_bottom = bottom;
+      core_space_right = divCeil(core_space_right, site_dx) * site_dx;
+      core_space_top = divCeil(core_space_top, site_dy) * site_dy;
+    }
+  }
 
   const int core_lx = core_space_left;
   const int core_ly = core_space_bottom;
