@@ -916,6 +916,29 @@ void FlexGCWorker::Impl::checkMetalSpacing_main(gcRect* rect,
                                                 bool isSpcRect)
 {
   auto layerNum = rect->getLayerNum();
+  const box_t queryBox = metalSpacingBox(rect, checkNDRs);
+
+  auto& workerRegionQuery = getWorkerRegionQuery();
+  // Reuse per-thread scratch buffers for the region-query results instead of
+  // allocating fresh vectors on every max-rectangle check. This 1-rect
+  // overload is only called sequentially from checkMetalSpacing() (never
+  // recursively / re-entrantly: the calls in consumeMetalSpacing use the
+  // 2-rect overload which does not query), so a single reused buffer per
+  // result type is safe. queryMaxRectangle/querySpcRectangle append via
+  // back_inserter, so we clear() first; the buffer is then fully overwritten,
+  // and the rtree query order is deterministic -> bit-identical. One GC worker
+  // per worker keeps the reuse correct.
+  auto& result = metal_spacing_result_;
+  result.clear();
+  workerRegionQuery.queryMaxRectangle(queryBox, layerNum, result);
+  // Short, metSpc, NSMetal: the special-spacing rectangles first when
+  // checkNDRs, then the max rectangles.
+  consumeMetalSpacing(rect, checkNDRs, isSpcRect, queryBox, result);
+}
+
+box_t FlexGCWorker::Impl::metalSpacingBox(gcRect* rect, bool checkNDRs)
+{
+  auto layerNum = rect->getLayerNum();
   auto maxSpcVal = checkMetalSpacing_getMaxSpcVal(layerNum, checkNDRs);
   for (const auto& con :
        getTech()->getLayer(layerNum)->getSpacingRangeConstraints()) {
@@ -927,30 +950,31 @@ void FlexGCWorker::Impl::checkMetalSpacing_main(gcRect* rect,
   box_t queryBox;
   myBloat(*rect, maxSpcVal, queryBox);
 
+  return queryBox;
+}
+
+void FlexGCWorker::Impl::consumeMetalSpacing(
+    gcRect* rect,
+    bool checkNDRs,
+    bool special,
+    const box_t& box,
+    std::vector<rq_box_value_t<gcRect*>>& result)
+{
+  auto layerNum = rect->getLayerNum();
   auto& workerRegionQuery = getWorkerRegionQuery();
-  // Reuse per-thread scratch buffers for the region-query results instead of
-  // allocating fresh vectors on every max-rectangle check. This 1-rect
-  // overload is only called sequentially from checkMetalSpacing() (never
-  // recursively / re-entrantly: the recursive calls below use the 2-rect
-  // overload which does not query), so a single reused buffer per result
-  // type is safe. queryMaxRectangle/querySpcRectangle append via
-  // back_inserter, so we clear() first; the buffer is then fully overwritten,
-  // and the rtree query order is deterministic -> bit-identical. One GC worker
-  // per worker keeps the reuse correct.
-  auto& result = metal_spacing_result_;
-  result.clear();
-  workerRegionQuery.queryMaxRectangle(queryBox, layerNum, result);
+  // The caller already supplied rectangle hits. Reuse the separate worker-local
+  // NDR scratch buffer; the two-rectangle checker does not recursively query.
   if (checkNDRs) {
     auto& resultS = metal_spacing_result_shapes_;
     resultS.clear();
-    workerRegionQuery.querySpcRectangle(queryBox, layerNum, resultS);
+    workerRegionQuery.querySpcRectangle(box, layerNum, resultS);
     for (auto& [objBox, ptr] : resultS) {
-      checkMetalSpacing_main(rect, &ptr, checkNDRs, isSpcRect);
+      checkMetalSpacing_main(rect, &ptr, checkNDRs, special);
     }
   }
   // Short, metSpc, NSMetal here
   for (auto& [objBox, ptr] : result) {
-    checkMetalSpacing_main(rect, ptr, checkNDRs, isSpcRect);
+    checkMetalSpacing_main(rect, ptr, checkNDRs, special);
   }
 }
 

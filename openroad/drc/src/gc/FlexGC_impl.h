@@ -261,6 +261,12 @@ class FlexGCWorker::Impl
                frCoord val,
                box_t& box);
   bool hasRoute(gcRect* rect, gtl::rectangle_data<frCoord> markerRect);
+  box_t metalSpacingBox(gcRect* rect, bool checkNDRs);
+  void consumeMetalSpacing(gcRect* rect,
+                           bool checkNDRs,
+                           bool special,
+                           const box_t& box,
+                           std::vector<rq_box_value_t<gcRect*>>& result);
   void checkMetalSpacing_main(gcRect* rect,
                               bool checkNDRs = true,
                               bool isSpcRect = false);
