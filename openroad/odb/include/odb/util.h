@@ -43,9 +43,9 @@ struct MasterPowerRails
   std::optional<dbSigType> top;
 };
 
-// For each edge the supply with the outermost shape center is the candidate,
-// so full-height straps don't hide the rails (ties go to GROUND); it is a rail
-// only if its metal reaches that edge.
+// For each edge the supply with the outermost shape center is the candidate;
+// it is a rail only if its metal reaches that edge. Full-height straps are
+// ignored, and an edge where both supplies tie has no rail.
 MasterPowerRails getMasterPowerRails(dbMaster* master);
 
 void cutRows(dbBlock* block,

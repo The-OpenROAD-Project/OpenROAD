@@ -63,6 +63,14 @@ class MasterPowerRailsTest : public tst::DbFixture
     addShape(master, sig, m1_, Rect(0, y - 50, kCellWidth, y + 50));
   }
 
+  // Adds full-height M2 VDD and VSS straps.
+  void addStraps(dbMaster* master)
+  {
+    const int height = master->getHeight();
+    addShape(master, dbSigType::POWER, m2_, Rect(0, 0, 100, height));
+    addShape(master, dbSigType::GROUND, m2_, Rect(400, 0, 500, height));
+  }
+
   static MasterPowerRails rails(dbMaster* master)
   {
     master->setFrozen();
@@ -148,11 +156,66 @@ TEST_F(MasterPowerRailsTest, FullHeightStrapsDoNotHideRails)
   dbMaster* master = makeMaster(2 * kRowHeight);
   addRail(master, dbSigType::POWER, 0);
   addRail(master, dbSigType::POWER, 2 * kRowHeight);
-  addShape(master, dbSigType::POWER, m2_, Rect(0, 0, 100, 2 * kRowHeight));
-  addShape(master, dbSigType::GROUND, m2_, Rect(400, 0, 500, 2 * kRowHeight));
+  addStraps(master);
   const MasterPowerRails r = rails(master);
   EXPECT_EQ(r.bottom, dbSigType::POWER);
   EXPECT_EQ(r.top, dbSigType::POWER);
+}
+
+TEST_F(MasterPowerRailsTest, StrapsWithTopRailOnly)
+{
+  // 2H: top VDD rail, no bottom rail, full-height VDD and VSS straps.
+  dbMaster* master = makeMaster(2 * kRowHeight);
+  addRail(master, dbSigType::POWER, 2 * kRowHeight);
+  addStraps(master);
+  const MasterPowerRails r = rails(master);
+  EXPECT_EQ(r.bottom, std::nullopt);
+  EXPECT_EQ(r.top, dbSigType::POWER);
+}
+
+TEST_F(MasterPowerRailsTest, StrapsWithBottomRailOnly)
+{
+  // 2H: bottom VDD rail, no top rail, full-height VDD and VSS straps.
+  dbMaster* master = makeMaster(2 * kRowHeight);
+  addRail(master, dbSigType::POWER, 0);
+  addStraps(master);
+  const MasterPowerRails r = rails(master);
+  EXPECT_EQ(r.bottom, dbSigType::POWER);
+  EXPECT_EQ(r.top, std::nullopt);
+}
+
+TEST_F(MasterPowerRailsTest, StrapsOnlyHaveNoRails)
+{
+  dbMaster* master = makeMaster(2 * kRowHeight);
+  addStraps(master);
+  const MasterPowerRails r = rails(master);
+  EXPECT_EQ(r.bottom, std::nullopt);
+  EXPECT_EQ(r.top, std::nullopt);
+}
+
+TEST_F(MasterPowerRailsTest, InnerPinWithStrapsIsNotTopRail)
+{
+  // 2H: bottom VSS rail, an inner VDD pin in the upper half, no top rail,
+  // and full-height VDD and VSS straps.
+  dbMaster* master = makeMaster(2 * kRowHeight);
+  addRail(master, dbSigType::GROUND, 0);
+  addShape(master, dbSigType::POWER, m1_, Rect(0, 1200, kCellWidth, 1400));
+  addStraps(master);
+  const MasterPowerRails r = rails(master);
+  EXPECT_EQ(r.bottom, dbSigType::GROUND);
+  EXPECT_EQ(r.top, std::nullopt);
+}
+
+TEST_F(MasterPowerRailsTest, TiedSuppliesOnEdgeHaveNoRail)
+{
+  // VDD and VSS pins side by side on the top edge, VSS rail at the bottom.
+  dbMaster* master = makeMaster(kRowHeight);
+  addRail(master, dbSigType::GROUND, 0);
+  addShape(master, dbSigType::POWER, m1_, Rect(0, 950, 300, 1050));
+  addShape(master, dbSigType::GROUND, m1_, Rect(500, 950, 800, 1050));
+  const MasterPowerRails r = rails(master);
+  EXPECT_EQ(r.bottom, dbSigType::GROUND);
+  EXPECT_EQ(r.top, std::nullopt);
 }
 
 TEST_F(MasterPowerRailsTest, InsetTopRailWithStrapHasNoTopRail)

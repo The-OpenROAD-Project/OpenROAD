@@ -526,6 +526,11 @@ MasterPowerRails getMasterPowerRails(dbMaster* master)
           continue;
         }
         const Rect rect = box->getBox();
+        // A full-height strap touches both edges, so it identifies neither
+        // rail.
+        if (rect.yMin() <= y_bot && rect.yMax() >= y_top) {
+          continue;
+        }
         const int y = rect.yCenter();
         if (is_pwr) {
           min_pwr = std::min(min_pwr, y);
@@ -543,13 +548,15 @@ MasterPowerRails getMasterPowerRails(dbMaster* master)
   }
 
   MasterPowerRails rails;
-  const bool top_is_pwr = max_pwr > max_gnd;
-  const bool bot_is_pwr = min_pwr < min_gnd;
-  if ((top_is_pwr ? pwr_hi : gnd_hi) >= y_top) {
-    rails.top = top_is_pwr ? dbSigType::POWER : dbSigType::GROUND;
+  if (max_pwr > max_gnd && pwr_hi >= y_top) {
+    rails.top = dbSigType::POWER;
+  } else if (max_gnd > max_pwr && gnd_hi >= y_top) {
+    rails.top = dbSigType::GROUND;
   }
-  if ((bot_is_pwr ? pwr_lo : gnd_lo) <= y_bot) {
-    rails.bottom = bot_is_pwr ? dbSigType::POWER : dbSigType::GROUND;
+  if (min_pwr < min_gnd && pwr_lo <= y_bot) {
+    rails.bottom = dbSigType::POWER;
+  } else if (min_gnd < min_pwr && gnd_lo <= y_bot) {
+    rails.bottom = dbSigType::GROUND;
   }
   return rails;
 }
