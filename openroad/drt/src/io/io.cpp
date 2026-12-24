@@ -1399,7 +1399,7 @@ void io::Parser::setMarkers(odb::dbBlock* block)
   }
 }
 
-void io::Parser::readDesign(odb::dbDatabase* db)
+void io::Parser::readDesign(odb::dbDatabase* db, bool& top_level_bterms_done)
 {
   if (getBlock() != nullptr) {
     return;
@@ -1424,8 +1424,11 @@ void io::Parser::readDesign(odb::dbDatabase* db)
   setTracks(block);
   setInsts(block);
   setObstructions(block);
-  TopLayerBTermHandler(getDesign(), db, logger_, router_cfg_)
-      .processBTermsAboveTopLayer(false);
+  if (!top_level_bterms_done) {
+    TopLayerBTermHandler(getDesign(), db, logger_, router_cfg_)
+        .processBTermsAboveTopLayer(false);
+    top_level_bterms_done = true;
+  }
   setBTerms(block);
   setAccessPoints(db);
   setNets(block);

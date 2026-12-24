@@ -1,0 +1,6 @@
+violation type: Min Area
+	srcs: net:clk
+	bbox = (0.5400, 154.3200) - (1.9600, 155.7400) on Layer met5
+violation type: Min Width
+	srcs: net:clk
+	bbox = (0.5400, 154.3200) - (1.9600, 155.7400) on Layer met5

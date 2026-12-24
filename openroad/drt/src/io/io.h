@@ -58,7 +58,7 @@ class Parser
          RouterConfiguration* router_cfg);
 
   // others
-  void readDesign(odb::dbDatabase*);
+  void readDesign(odb::dbDatabase*, bool& top_level_bterms_done);
   void readTechAndLibs(odb::dbDatabase*);
   void postProcess();
   // Sets the margins of each layer around a worker's route box from the

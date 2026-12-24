@@ -199,6 +199,11 @@ class TritonRoute : public PinAccessService, public DetailedRouteService
 
  private:
   std::unique_ptr<frDesign> design_;
+  // Set once the vias up to terms above the top routing layer are stacked
+  // in OpenDB. Only the first full read of the design stacks them; later
+  // reads, including every check_drc, read them back. resetDb and
+  // clearDesign clear it.
+  bool top_level_bterms_done_ = false;
   std::unique_ptr<frDebugSettings> debug_;
   std::unique_ptr<DesignCallBack> db_callback_;
   std::unique_ptr<RouterConfiguration> router_cfg_;
@@ -228,6 +233,9 @@ class TritonRoute : public PinAccessService, public DetailedRouteService
   void initDesign();
   // Runs pa_->main(); on failure clears pa_ and design_ and rethrows.
   void runPinAccess();
+  // Reads OpenDB into design_, or updates design_ if it was read before.
+  // Returns true if this call read the design.
+  bool loadDesign();
   void initGraphics();
   void ta();
   void dr();

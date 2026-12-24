@@ -51,6 +51,10 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
+    "check_drc_after_route",
+    "check_drc_top_level_term",
+    "check_drc_top_level_term_twice",
+    "check_drc_twice",
     "eol_two_sides",
 ]
 
@@ -139,12 +143,23 @@ filegroup(
         ] if test_name == "ispd18_sample_reroute_unrouted" else []) + ([
             "gf180/gf180mcu_5LM_1TM_9K_9t_tech.lef",
         ] if test_name == "pa_single_pin" else []) + ([
+            "drc_test.def",
+            "drc_test.drcok",
+        ] if test_name in [
+            "check_drc_twice",
+        ] else []) + ([
             "top_level_term.def",
             "top_level_term.guide",
         ] if test_name in [
+            "check_drc_top_level_term",
+            "check_drc_top_level_term_twice",
             "repair_pdn_unknown_layer",
             "top_level_term_no_tech_via",
-        ] else []),
+        ] else []) + ([
+            "top_level_term.defok",
+        ] if test_name == "check_drc_top_level_term" else []) + ([
+            "check_drc_top_level_term.drcok",
+        ] if test_name == "check_drc_top_level_term_twice" else []),
     )
     for test_name in ALL_TESTS
 ]
