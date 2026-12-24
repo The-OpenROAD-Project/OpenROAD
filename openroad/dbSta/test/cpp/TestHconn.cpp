@@ -11,12 +11,14 @@
 #include "db_sta/dbSta.hh"
 #include "fmt/format.h"
 #include "gtest/gtest.h"
+#include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbSet.h"
 #include "odb/lefin.h"
 #include "sta/Liberty.hh"
 #include "sta/NetworkClass.hh"
 #include "tst/fixture.h"
+#include "utl/Logger.h"
 #include "utl/deleter.h"
 
 namespace odb {
@@ -1041,6 +1043,56 @@ TEST_F(TestHconn, SameModuleLoadsJoinSourceModNet)
   for (dbITerm* pin : {before_pin, below_pin, after_pin}) {
     EXPECT_EQ(pin->getNet(), source_pin->getNet());
   }
+}
+
+TEST_F(TestHconn, LoadInSecondModuleKeepsFirstLoadDriven)
+{
+  // The source is inside one module and its two loads are inside two
+  // others. The second connection has to go up the path that the first
+  // one made from the source. A new path would take the source off the
+  // hierarchical net that leads to the first load, which would then have
+  // no driver in the hierarchical view.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbInst* source = dbInst::create(
+      block_, inv, "inv1_mod_inst/two_mod_source", false, inv1_mod_master_);
+  dbInst* first = dbInst::create(block_,
+                                 inv,
+                                 "inv4_mod_level0_inst/two_mod_first",
+                                 false,
+                                 inv4_mod_level0_master_);
+  dbInst* second = dbInst::create(
+      block_,
+      inv,
+      "inv4_mod_level0_inst/inv4_mod_level1_inst/two_mod_second",
+      false,
+      inv4_mod_level1_master_);
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbITerm* first_pin = first->findITerm("A");
+  dbITerm* second_pin = second->findITerm("A");
+
+  db_network_->hierarchicalConnect(source_pin, first_pin, "two_mod_net");
+  db_network_->hierarchicalConnect(source_pin, second_pin, "two_mod_net");
+
+  dbNet* flat_net = source_pin->getNet();
+  ASSERT_NE(flat_net, nullptr);
+  EXPECT_EQ(first_pin->getNet(), flat_net);
+  EXPECT_EQ(second_pin->getNet(), flat_net);
+
+  // The paths of the three pins meet in the top module, on one net.
+  odb::PtrSet<dbModNet> mod_nets;
+  flat_net->findRelatedModNets(mod_nets);
+  int top_mod_net_count = 0;
+  for (dbModNet* mod_net : mod_nets) {
+    if (mod_net->getParent() == root_mod_) {
+      top_mod_net_count++;
+    }
+  }
+  EXPECT_EQ(top_mod_net_count, 1);
+
+  // The check of the flat net against its hierarchical nets is clean.
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
 }
 
 }  // namespace odb

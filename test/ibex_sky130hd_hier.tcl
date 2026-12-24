@@ -16,20 +16,7 @@ set cap_margin 25
 set global_place_density 0.5
 
 set hierarchical 1
-# The most rule warnings allowed after each stage that violates the rules.
-# repair_design inserts a buffer on a net that feeds through a module, and
-# repair_tie_fanout splits a tie net, without updating the hierarchical nets.
-# repair_antennas connects its diodes to the flat net only.  Each limit is
-# the number seen plus 20%, as for the other counts in the metrics limits.
-set hier_check_expected_fail {
-  repair_design 154
-  cts 153
-  repair_timing 153
-  detailed_place 153
-  global_route 153
-  repair_antennas 262
-  detailed_route 667
-  fill 667
-}
+# The hierarchy consistency rules hold after every stage, so no stage is
+# listed in hier_check_expected_fail and check_axioms has to pass after each.
 
 include -echo "flow.tcl"

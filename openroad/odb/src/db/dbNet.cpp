@@ -2520,6 +2520,57 @@ void dbNet::checkSanityModNetConsistency() const
     return;
   }
 
+  // 1.1. The related dbModNets have to be connected to each other through
+  // module pins.  A group that is apart from the one with the driver has no
+  // driver in the hierarchical netlist.
+  boost::container::small_vector<std::pair<dbModNet*, int>, 4> groups;
+  odb::PtrSet<dbModNet> grouped_modnets;
+  for (dbModNet* seed : related_modnets) {
+    if (!grouped_modnets.insert(seed).second) {
+      continue;
+    }
+    int group_size = 0;
+    boost::container::small_vector<dbModNet*, 16> modnets_to_visit{seed};
+    auto visitIfNew = [&](dbModNet* modnet) {
+      if (modnet && grouped_modnets.insert(modnet).second) {
+        modnets_to_visit.push_back(modnet);
+      }
+    };
+    while (!modnets_to_visit.empty()) {
+      dbModNet* modnet = modnets_to_visit.back();
+      modnets_to_visit.pop_back();
+      group_size++;
+      for (dbModITerm* mod_iterm : modnet->getModITerms()) {
+        if (dbModBTerm* mod_bterm = mod_iterm->getChildModBTerm()) {
+          visitIfNew(mod_bterm->getModNet());
+        }
+      }
+      for (dbModBTerm* mod_bterm : modnet->getModBTerms()) {
+        if (dbModITerm* mod_iterm = mod_bterm->getParentModITerm()) {
+          visitIfNew(mod_iterm->getModNet());
+        }
+      }
+    }
+    groups.emplace_back(seed, group_size);
+  }
+
+  if (groups.size() > 1) {
+    issued_warning = true;
+    logger->warn(utl::ODB,
+                 574,
+                 "SanityCheck: the related dbModNets of dbNet '{}' are in {} "
+                 "groups that are not connected to each other.",
+                 getName(),
+                 groups.size());
+    for (const auto& [modnet, group_size] : groups) {
+      logger->warn(utl::ODB,
+                   575,
+                   "  - group of {} with dbModNet: {}",
+                   group_size,
+                   modnet->getHierarchicalName());
+    }
+  }
+
   // 2. Find all ITerms and BTerms connected with this dbNet.
   odb::PtrSet<dbITerm> flat_iterms;
   for (dbITerm* iterm : getITerms()) {

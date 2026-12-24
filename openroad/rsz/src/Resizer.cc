@@ -4412,6 +4412,16 @@ void Resizer::repairTieFanout(sta::LibertyPort* tie_port,
       continue;
     }
 
+    // The hierarchical nets of the tie net.  Once each load has a tie cell of
+    // its own, the ones that lead to no pin are removed.
+    // They are kept by name because connecting a tie cell can remove some.
+    odb::PtrSet<odb::dbModNet> drvr_mod_net_set;
+    drvr_db_net->findRelatedModNets(drvr_mod_net_set);
+    std::vector<std::pair<odb::dbModule*, std::string>> drvr_mod_nets;
+    for (odb::dbModNet* mod_net : drvr_mod_net_set) {
+      drvr_mod_nets.emplace_back(mod_net->getParent(), mod_net->getName());
+    }
+
     // Find load pins
     bool keep_tie = false;
     sta::PinSet load_pins_set(db_network_);
@@ -4480,6 +4490,15 @@ void Resizer::repairTieFanout(sta::LibertyPort* tie_port,
       // Delete the tie instance if no other ports are in use.
       // A tie cell can have both tie hi and low outputs.
       deleteTieCellAndNet(tie_inst, tie_port);
+    }
+
+    // A hierarchical net that is left without a pin would still join the
+    // module ports on it, and through them the nets of the new tie cells.
+    for (const auto& [module, name] : drvr_mod_nets) {
+      odb::dbModNet* mod_net = module->getModNet(name.c_str());
+      if (mod_net != nullptr && mod_net->findRelatedNet() == nullptr) {
+        odb::dbModNet::destroy(mod_net);
+      }
     }
   }  // For each tie_inst
 
@@ -4638,6 +4657,9 @@ sta::Instance* Resizer::createNewTieCellForLoadPin(const sta::Pin* load_pin,
     // Create a new net and connect both the tie cell output and the top-level
     // port to it.
     debugPrint(logger_, RSZ, "repair_tie_fanout", 1, "  connect bterm");
+    // Take the port off its hierarchical net as well, which leads to the
+    // old tie cell.
+    load_bterm->disconnect();
     sta::Net* new_net = db_network_->makeNet(
         connection_name, parent, odb::dbNameUniquifyType::IF_NEEDED);
     new_tie_iterm->connect(db_network_->staToDb(new_net));
@@ -4653,19 +4675,9 @@ sta::Instance* Resizer::createNewTieCellForLoadPin(const sta::Pin* load_pin,
 void Resizer::deleteTieCellAndNet(const sta::Instance* tie_inst,
                                   sta::LibertyPort* tie_port)
 {
-  // Get flat and hier nets.
+  // Delete inst output net.  The caller removes its hierarchical nets.
   sta::Pin* tie_pin = network_->findPin(tie_inst, tie_port);
-  odb::dbModNet* tie_hier_net;
-  odb::dbNet* tie_flat_net;
-  db_network_->net(tie_pin, tie_flat_net, tie_hier_net);
-
-  // Delete hier net if it is dangling.
-  if (tie_hier_net && tie_hier_net->connectionCount() <= 1) {
-    odb::dbModNet::destroy(tie_hier_net);
-  }
-
-  // Delete inst output net.
-  sta::Net* tie_net = db_network_->dbToSta(tie_flat_net);
+  sta::Net* tie_net = db_network_->dbToSta(db_network_->flatNet(tie_pin));
   sta_->deleteNet(tie_net);
   estimate_parasitics_->removeNetFromParasiticsInvalid(tie_net);
 
