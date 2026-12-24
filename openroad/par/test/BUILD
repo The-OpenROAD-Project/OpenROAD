@@ -113,6 +113,17 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "TestMultidimensionalBalance",
+    srcs = ["cpp/TestMultidimensionalBalance.cpp"],
+    deps = [
+        "//openroad/par:par_impl",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 man_tcl_check_test(
     name = "par_man_tcl_check",
     module = "par",
