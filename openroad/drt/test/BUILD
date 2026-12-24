@@ -355,6 +355,17 @@ cc_test(
 )
 
 cc_test(
+    name = "PackedRectIndexTest",
+    srcs = ["PackedRectIndexTest.cpp"],
+    deps = [
+        "//openroad/drt:db",
+        "@boost.geometry",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "PinAccessTest",
     srcs = ["PinAccessTest.cpp"],
     data = ["Nangate45/Nangate45_tech.lef"],

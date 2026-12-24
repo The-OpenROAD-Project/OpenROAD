@@ -105,7 +105,7 @@ class Parser
                                   odb::Rect bbox,
                                   frLayerNum finalLayerNum);
   void setVias(odb::dbBlock*);
-  void updateNetRouting(frNet*, odb::dbNet*);
+  void updateNetRouting(frNet*, odb::dbNet*, DrcDesignSource* source);
   void setNets(odb::dbBlock*);
   void setMarkers(odb::dbBlock*);
   void setAccessPoints(odb::dbDatabase*);

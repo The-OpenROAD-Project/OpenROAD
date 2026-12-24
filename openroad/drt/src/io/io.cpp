@@ -40,6 +40,7 @@
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
 #include "frRTree.h"
+#include "gc/DrcDesignSource.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbObject.h"
@@ -594,7 +595,9 @@ void io::Parser::getSBoxCoords(odb::dbSBox* box,
   width = w;
 }
 
-void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
+void io::Parser::updateNetRouting(frNet* netIn,
+                                  odb::dbNet* net,
+                                  DrcDesignSource* source)
 {
   // Mirror the watermark property for both imported and reused nets so the
   // maze router sees tag changes made after pin access, including removals.
@@ -612,11 +615,11 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
                      term->getName(),
                      term->getSigType().getString());
     }
-    if (getBlock()->name2term_.find(term->getName())
-        == getBlock()->name2term_.end()) {
+    const auto term_it = getBlock()->name2term_.find(term->getName());
+    if (term_it == getBlock()->name2term_.end()) {
       logger_->error(DRT, 104, "Terminal {} not found.", term->getName());
     }
-    auto frbterm = getBlock()->name2term_[term->getName()];  // frBTerm*
+    auto frbterm = term_it->second;  // frBTerm*
     frbterm->addToNet(netIn);
     netIn->addBTerm(frbterm);
   }
@@ -631,12 +634,13 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
                      term->getName(),
                      term->getSigType().getString());
     }
-    if (getBlock()->name2inst_.find(term->getInst()->getName())
-        == getBlock()->name2inst_.end()) {
+    const auto inst_it
+        = getBlock()->name2inst_.find(term->getInst()->getName());
+    if (inst_it == getBlock()->name2inst_.end()) {
       logger_->error(
           DRT, 105, "Component {} not found.", term->getInst()->getName());
     }
-    auto inst = getBlock()->name2inst_[term->getInst()->getName()];
+    auto inst = inst_it->second;
     // gettin inst term
     auto frterm = inst->getMaster()->getTerm(term->getMTerm()->getName());
     if (frterm == nullptr) {
@@ -854,15 +858,15 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
       }
       auto layerNum = layer_it->second->getLayerNum();
       if (hasRect) {
-        auto tmpPWire = std::make_unique<frPatchWire>();
+        DrcRoutingShape<frPatchWire> tmpPWire(source);
         tmpPWire->setLayerNum(layerNum);
         tmpPWire->setOrigin({beginX, beginY});
         tmpPWire->setOffsetBox(odb::Rect(left, bottom, right, top));
-        netIn->addPatchWire(std::move(tmpPWire));
+        tmpPWire.store(netIn);
       }
       if (hasEndPoint) {
         netIn->setHasInitialRouting(true);
-        auto tmpP = std::make_unique<frPathSeg>();
+        DrcRoutingShape<frPathSeg> tmpP(source);
         if (beginX > endX || beginY > endY) {
           tmpP->setPoints(odb::Point(endX, endY), odb::Point(beginX, beginY));
           std::swap(beginExt, endExt);
@@ -871,7 +875,7 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
         }
         tmpP->addToNet(netIn);
         tmpP->setLayerNum(layerNum);
-        auto layer = getTech()->name2layer_[layerName];
+        auto layer = layer_it->second;
         auto styleWidth = width;
         if (!(styleWidth)) {
           if ((layer->isHorizontal() && beginY != endY)
@@ -881,7 +885,7 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
             styleWidth = layer->getWidth();
           }
         }
-        width = getTech()->name2layer_[layerName]->getWidth();
+        width = layer->getWidth();
         auto defaultBeginExt = width / 2;
         auto defaultEndExt = width / 2;
 
@@ -914,10 +918,11 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
             tmpEndStyle,
             tmpEndEnum == frcExtendEndStyle ? defaultEndExt : endExt);
         tmpP->setStyle(tmpSegStyle);
-        netIn->addShape(std::move(tmpP));
+        tmpP.store(netIn);
       }
       if (!viaName.empty()) {
-        if (getTech()->name2via_.find(viaName) == getTech()->name2via_.end()) {
+        const auto via_it = getTech()->name2via_.find(viaName);
+        if (via_it == getTech()->name2via_.end()) {
           logger_->error(DRT, 108, "Unsupported via in db.");
         } else {
           odb::Point p;
@@ -926,10 +931,10 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
           } else {
             p = {beginX, beginY};
           }
-          auto viaDef = getTech()->name2via_[viaName];
-          auto tmpP = std::make_unique<frVia>(viaDef, p);
+          auto viaDef = via_it->second;
+          DrcRoutingShape<frVia> tmpP(source, viaDef, p);
           tmpP->addToNet(netIn);
-          netIn->addVia(std::move(tmpP));
+          tmpP.store(netIn);
         }
       }
       // for each path end
@@ -1019,6 +1024,13 @@ void io::Parser::setNets(odb::dbBlock* block)
   for (auto db_net : block->getNets()) {
     addNet(db_net);
   }
+  DrcDesignSource* design_source = getDesign()->getDrcDesignSource();
+  if (design_source) {
+    design_source->decodePending(
+        [&](frNet* net, odb::dbNet* db_net, DrcDesignSource& decoding_source) {
+          updateNetRouting(net, db_net, &decoding_source);
+        });
+  }
 }
 
 frNet* io::Parser::addNet(odb::dbNet* db_net)
@@ -1053,7 +1065,13 @@ frNet* io::Parser::addNet(odb::dbNet* db_net)
   net_in->setHasJumpers(has_jumpers);
   net_in->setIsConnectedByAbutment(is_abuted);
   net_in->setAutoTaperEnabled(db_net->isAutoTaperEnabled());
-  updateNetRouting(net_in.get(), db_net);
+  DrcDesignSource* design_source = getDesign()->getDrcDesignSource();
+  if (design_source && !db_net->isSpecial()) {
+    design_source->registerOwner(net_in.get());
+    design_source->queue(net_in.get(), db_net);
+  } else {
+    updateNetRouting(net_in.get(), db_net, design_source);
+  }
   net_in->setType(db_net->getSigType());
   frNet* raw_net_in = net_in.get();
   if (is_special) {
@@ -3489,7 +3507,7 @@ void io::Parser::updateDesign()
     netIn->clearConns();
     netIn->clearGuides();
     netIn->clearOrigGuides();
-    updateNetRouting(netIn, db_net);
+    updateNetRouting(netIn, db_net, nullptr);
   }
   getDesign()->getRegionQuery()->init();
   getDesign()->getRegionQuery()->initDRObj();

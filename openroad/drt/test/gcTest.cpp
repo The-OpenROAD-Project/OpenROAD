@@ -2,9 +2,12 @@
 // Copyright (c) 2020-2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -12,6 +15,7 @@
 #include "db/drObj/drNet.h"
 #include "db/drObj/drShape.h"
 #include "db/gcObj/gcNet.h"
+#include "db/obj/frBlockObject.h"
 #include "db/obj/frMarker.h"
 #include "db/obj/frNet.h"
 #include "db/obj/frShape.h"
@@ -23,7 +27,10 @@
 #include "fixture.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
+#include "gc/FixedShapeSource.h"
+#include "gc/FixedShapeSourceBuilder.h"
 #include "gc/FlexGC.h"
+#include "gc/StandaloneLimits.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
@@ -2467,6 +2474,104 @@ TEST_F(Fixture, boundary_merge_resets_ap_pathseg)
   w.end(design.get());
   seg = static_cast<frPathSeg*>(n1->getShapes().front().get());
   EXPECT_FALSE(seg->isApPathSeg());
+}
+
+// The fixed-template builder of a standalone check starts a new batch
+// before a batch would pass its shape limit. The expanded shapes, their
+// order and their owners must not depend on where the batches are cut.
+TEST_F(GCFixture, fixed_template_batch_split)
+{
+  auto [master, db_master] = makeMacro("TWO");
+  makeMacroPin(master, "a", 0, 0, 10, 10);
+  makeMacroPin(master, "b", 20, 0, 30, 10);
+  std::vector<frInst*> instances;
+  for (int i = 0; i < 5; ++i) {
+    const std::string name = "i" + std::to_string(i);
+    auto inst = makeInst(name.c_str(), master, db_master);
+    // The fixture gives every OpenDB instance the same name; rename it so
+    // the next one can be created.
+    inst->getDBInst()->rename(name.c_str());
+    inst->getDBInst()->setTransform(
+        odb::dbTransform(i % 2 ? odb::dbOrientType::MX : odb::dbOrientType::R0,
+                         odb::Point(100 * i, 50 * i)));
+    instances.push_back(inst);
+  }
+  using Shapes = std::vector<std::vector<std::pair<odb::Rect, frBlockObject*>>>;
+  auto add_shapes = [](frInst* inst, Shapes& output) {
+    const auto xform = inst->getDBTransform();
+    for (const auto& term : inst->getInstTerms()) {
+      for (const auto& pin : term->getTerm()->getPins()) {
+        for (const auto& fig : pin->getFigs()) {
+          const auto* shape = static_cast<frShape*>(fig.get());
+          odb::Rect box = shape->getBBox();
+          xform.apply(box);
+          output.at(shape->getLayerNum()).emplace_back(box, term.get());
+        }
+      }
+    }
+  };
+  const size_t layers = design->getTech()->getLayers().size();
+  auto build = [&](const StandaloneLimits& limits) {
+    Shapes output(layers);
+    FixedShapeSourceBuilder<Shapes> builder(output, limits);
+    for (auto* inst : instances) {
+      builder.add(inst, add_shapes);
+    }
+    builder.finish();
+    const auto shared = builder.completeShared(1);
+    return std::make_pair(shared->source->shapes, shared->owners);
+  };
+  // Two orientations give two templates of two shapes each. The five
+  // instances hold ten shapes, more than the three allowed per batch, but
+  // fewer instances than a batch holds: without the early cut the single
+  // batch would fail its shape limit.
+  StandaloneLimits split;
+  split.template_shapes = 3;
+  split.batch_shapes = 3;
+  const auto expected = build(StandaloneLimits{});
+  EXPECT_EQ(expected.first.size(), 10u);
+  EXPECT_EQ(build(split), expected);
+}
+
+namespace {
+
+// The limit that function exceeds, or kNone when it returns.
+template <typename Function>
+StandaloneLimit exceededLimit(Function function)
+{
+  try {
+    function();
+  } catch (const StandaloneLimitExceeded& e) {
+    return e.limit();
+  }
+  return StandaloneLimit::kNone;
+}
+
+}  // namespace
+
+// Limits that a small design cannot reach through check_drc.
+TEST(StandaloneLimitTest, fixed_coordinate_past_32_bits)
+{
+  EXPECT_EQ(exceededLimit([] {
+              FixedShapeSource::coordinate(
+                  int64_t{std::numeric_limits<int32_t>::max()} + 1);
+            }),
+            StandaloneLimit::kTemplateCoordinate);
+}
+
+TEST(StandaloneLimitTest, fixed_shape_on_missing_layer)
+{
+  FixedTemplateExpander expander(1);
+  const FixedShapeSource::Shape shape{
+      .layer = 1,
+      .slot = 0,
+      .xl = 0,
+      .yl = 0,
+      .xh = 10,
+      .yh = 10,
+  };
+  EXPECT_EQ(exceededLimit([&] { expander.append({shape}); }),
+            StandaloneLimit::kInputRange);
 }
 
 }  // namespace
