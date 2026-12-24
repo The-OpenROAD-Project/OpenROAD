@@ -12,6 +12,8 @@
 #include "db/drObj/drNet.h"
 #include "db/drObj/drShape.h"
 #include "db/gcObj/gcNet.h"
+#include "db/infra/frSegStyle.h"
+#include "db/obj/frInstTerm.h"
 #include "db/obj/frMarker.h"
 #include "db/obj/frNet.h"
 #include "db/obj/frShape.h"
@@ -24,6 +26,7 @@
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "gc/FlexGC.h"
+#include "gc/GCRouteContext.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
@@ -2468,6 +2471,239 @@ TEST_F(Fixture, boundary_merge_resets_ap_pathseg)
   seg = static_cast<frPathSeg*>(n1->getShapes().front().get());
   EXPECT_FALSE(seg->isApPathSeg());
 }
+
+class FakeRouteContext : public GCRouteContext
+{
+ public:
+  FakeRouteContext(const frDesign* design, const odb::Rect& route_box)
+      : design_(design), route_box_(route_box)
+  {
+  }
+
+  drNet* addNet(std::unique_ptr<drNet> net)
+  {
+    drNet* ptr = net.get();
+    net_map_[ptr->getFrNet()].push_back(ptr);
+    nets_.push_back(std::move(net));
+    return ptr;
+  }
+
+  const frDesign* getDesign() const override { return design_; }
+  const odb::Rect& getRouteBox() const override { return route_box_; }
+  RipUpMode getRipupMode() const override { return RipUpMode::DRC; }
+  const std::vector<std::unique_ptr<drNet>>& getNets() const override
+  {
+    return nets_;
+  }
+  const std::vector<drNet*>* getDRNets(frNet* net) const override
+  {
+    auto it = net_map_.find(net);
+    return it == net_map_.end() ? nullptr : &it->second;
+  }
+  void queryRouteObjs(const odb::Rect& /*box*/,
+                      frLayerNum /*layer_num*/,
+                      std::vector<drConnFig*>& /*result*/) const override
+  {
+  }
+
+ private:
+  const frDesign* design_;
+  odb::Rect route_box_;
+  std::vector<std::unique_ptr<drNet>> nets_;
+  std::map<frNet*, std::vector<drNet*>> net_map_;
+};
+
+// Parameterized over legacy AREA (false) vs LEF58_AREA (true).
+using FixedPinMinAreaFixture = FixtureWithParam<bool>;
+
+TEST_P(FixedPinMinAreaFixture, fixed_pin_min_area_marking)
+{
+  const bool use_lef58 = GetParam();
+  // Require 40000 DBU^2 on m1 (layer 2). Fixed pin is 200 x 100 = 20000 DBU^2.
+  if (use_lef58) {
+    makeLef58AreaConstraint(2, 40000);
+  } else {
+    auto con = std::make_unique<frAreaConstraint>(40000);
+    design->getTech()->getLayer(2)->setAreaConstraint(con.get());
+    design->getTech()->addUConstraint(std::move(con));
+  }
+
+  auto [macro, db_master] = makeMacro("M_PINS");
+  makeMacroPin(macro, "p_untouched", 200, 200, 400, 300, 2);
+  makeMacroPin(macro, "p_contained", 200, 600, 400, 700, 2);
+  makeMacroPin(macro, "p_protruding", 200, 1000, 400, 1100, 2);
+  auto* inst = makeInst("i1", macro, db_master);
+
+  frNet* n1 = makeNet("n1");
+  inst->getInstTerms()[0]->addToNet(n1);
+
+  frNet* n2 = makeNet("n2");
+  inst->getInstTerms()[1]->addToNet(n2);
+  // Routed metal fully contained inside the fixed pin leaves all edges fixed.
+  makePathseg(n2, 2, {250, 650}, {350, 650}, 100);
+
+  frNet* n3 = makeNet("n3");
+  inst->getInstTerms()[2]->addToNet(n3);
+  // Routed metal protruding past the pin forms a 250 x 100 = 25000 DBU^2 shape.
+  makePathseg(n3, 2, {300, 1050}, {450, 1050}, 100);
+
+  runGC();
+
+  const auto& markers = worker.getMarkers();
+  ASSERT_EQ(markers.size(), 1);
+  testMarker(markers[0].get(),
+             2,
+             use_lef58 ? frConstraintTypeEnum::frcLef58AreaConstraint
+                       : frConstraintTypeEnum::frcAreaConstraint,
+             odb::Rect(200, 1000, 450, 1100));
+}
+
+TEST_P(FixedPinMinAreaFixture, fixed_pin_min_area_patching)
+{
+  const bool use_lef58 = GetParam();
+  // m1 (layer 2) is HORIZONTAL with width 100 and mfg grid 10.
+  // Require 40000 DBU^2 (400 x 100) and a matching LEF58_MINSTEP rule.
+  if (use_lef58) {
+    makeLef58AreaConstraint(2, 40000);
+  } else {
+    auto con = std::make_unique<frAreaConstraint>(40000);
+    design->getTech()->getLayer(2)->setAreaConstraint(con.get());
+    design->getTech()->addUConstraint(std::move(con));
+  }
+  auto* min_step = makeMinStep58Constraint(2);
+  min_step->setMinStepLength(200);
+  min_step->setMinAdjacentLength(400);
+  min_step->setMaxEdges(1);
+
+  auto [macro, db_master] = makeMacro("M_PATCH");
+  makeMacroPin(macro, "p_fixed", 500, 200, 700, 300, 2);
+  makeMacroPin(macro, "p_mixed", 500, 800, 700, 900, 2);
+  auto* inst = makeInst("i1", macro, db_master);
+  frNet* n_fixed = makeNet("n_fixed");
+  inst->getInstTerms()[0]->addToNet(n_fixed);
+  frNet* n_mixed = makeNet("n_mixed");
+  inst->getInstTerms()[1]->addToNet(n_mixed);
+
+  initRegionQuery();
+
+  const odb::Rect box(0, 0, 2000, 2000);
+  FakeRouteContext route_ctx(design.get(), box);
+  drNet* d_fixed
+      = route_ctx.addNet(std::make_unique<drNet>(n_fixed, router_cfg.get()));
+  drNet* d_mixed
+      = route_ctx.addNet(std::make_unique<drNet>(n_mixed, router_cfg.get()));
+
+  // Add a protruding routed segment on n_mixed so the merged polygon is
+  // 250 x 100 = 25000 DBU^2 (< 40000) with non-fixed edges.
+  auto seg = std::make_unique<drPathSeg>();
+  seg->setLayerNum(2);
+  seg->setPoints({600, 850}, {750, 850});
+  frSegStyle style;
+  style.setWidth(100);
+  style.setBeginStyle(frcTruncateEndStyle, 0);
+  style.setEndStyle(frcTruncateEndStyle, 0);
+  seg->setStyle(style);
+  seg->addToNet(d_mixed);
+  d_mixed->addRoute(std::move(seg));
+
+  // Untouched fixed pin must not be patched or marked.
+  FlexGCWorker gc_fixed(
+      design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
+  gc_fixed.setExtBox(box);
+  gc_fixed.setDrcBox(box);
+  gc_fixed.setEnableSurgicalFix(true);
+  gc_fixed.init(design.get());
+  ASSERT_TRUE(gc_fixed.setTargetNet(d_fixed));
+  gc_fixed.main();
+  EXPECT_TRUE(gc_fixed.getPWires().empty());
+  EXPECT_TRUE(gc_fixed.getMarkers().empty());
+
+  // Mixed fixed+routed polygon must be patched cleanly, clearing both min-area
+  // and min-step.
+  FlexGCWorker gc_mixed(
+      design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
+  gc_mixed.setExtBox(box);
+  gc_mixed.setDrcBox(box);
+  gc_mixed.setEnableSurgicalFix(true);
+  gc_mixed.init(design.get());
+  ASSERT_TRUE(gc_mixed.setTargetNet(d_mixed));
+  gc_mixed.main();
+  ASSERT_EQ(gc_mixed.getPWires().size(), 1);
+  EXPECT_EQ(gc_mixed.getPWires()[0]->getBBox().area(), 15000);
+  EXPECT_TRUE(gc_mixed.getMarkers().empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(FixedPinMinAreaSuite,
+                         FixedPinMinAreaFixture,
+                         testing::Bool());
+
+// Parameterized over (use_lef58, obs_on_east).
+using FixedPinMinAreaObsFixture = FixtureWithParam<std::tuple<bool, bool>>;
+
+TEST_P(FixedPinMinAreaObsFixture, fixed_pin_min_area_patch_avoids_macro_obs)
+{
+  const auto [use_lef58, obs_on_east] = GetParam();
+  makeSimpleSpacingConstraint(2, 100);
+  if (use_lef58) {
+    makeLef58AreaConstraint(2, 40000);
+  } else {
+    auto con = std::make_unique<frAreaConstraint>(40000);
+    design->getTech()->getLayer(2)->setAreaConstraint(con.get());
+    design->getTech()->addUConstraint(std::move(con));
+  }
+
+  auto [macro, db_macro] = makeMacro("M_BLOCK");
+  makeMacroPin(macro, "p", 600, 800, 800, 900, 2);
+  // Macro OBS clears the merged shape (600..850) by >100 spacing, but blocks
+  // a 150-DBU patch on that side.
+  if (obs_on_east) {
+    makeMacroObs(macro, 980, 700, 1300, 1000, 2);
+  } else {
+    makeMacroObs(macro, 100, 700, 470, 1000, 2);
+  }
+  auto* inst = makeInst("i1", macro, db_macro);
+  frNet* net = makeNet("n1");
+  inst->getInstTerms()[0]->addToNet(net);
+
+  initRegionQuery();
+
+  const odb::Rect box(0, 0, 2000, 2000);
+  FakeRouteContext route_ctx(design.get(), box);
+  drNet* dnet
+      = route_ctx.addNet(std::make_unique<drNet>(net, router_cfg.get()));
+
+  // Routed metal protrudes 50 DBU east (600..850 = 250 x 100 = 25000 DBU^2).
+  auto seg = std::make_unique<drPathSeg>();
+  seg->setLayerNum(2);
+  seg->setPoints({700, 850}, {850, 850});
+  frSegStyle style;
+  style.setWidth(100);
+  style.setBeginStyle(frcTruncateEndStyle, 0);
+  style.setEndStyle(frcTruncateEndStyle, 0);
+  seg->setStyle(style);
+  seg->addToNet(dnet);
+  dnet->addRoute(std::move(seg));
+
+  FlexGCWorker gc(
+      design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
+  gc.setExtBox(box);
+  gc.setDrcBox(box);
+  gc.setEnableSurgicalFix(true);
+  gc.init(design.get());
+  ASSERT_TRUE(gc.setTargetNet(dnet));
+  gc.main();
+
+  ASSERT_EQ(gc.getPWires().size(), 1);
+  // Patch must extend away from the macro OBS.
+  const odb::Rect expected = obs_on_east ? odb::Rect(450, 800, 600, 900)
+                                         : odb::Rect(850, 800, 1000, 900);
+  EXPECT_EQ(gc.getPWires()[0]->getBBox(), expected);
+  EXPECT_TRUE(gc.getMarkers().empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(FixedPinMinAreaObsSuite,
+                         FixedPinMinAreaObsFixture,
+                         testing::Combine(testing::Bool(), testing::Bool()));
 
 }  // namespace
 }  // namespace drt
