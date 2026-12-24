@@ -215,14 +215,15 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
   graph_.push_back(std::move(builderSrcNode));
 
   std::unordered_set<odb::dbNet*> activeNets;
-  // A non-null net marks the post-order exit of that active ancestor net.
+  // A kExitMarker entry marks the post-order exit of an active ancestor net.
+  constexpr int kExitMarker = -1;
   std::stack<std::pair<int, odb::dbNet*>> visitNode;
   visitNode.emplace(builderSrcId, nullptr);
 
   while (!visitNode.empty()) {
     auto [driverId, exitNet] = visitNode.top();
     visitNode.pop();
-    if (exitNet != nullptr) {
+    if (driverId == kExitMarker) {
       activeNets.erase(exitNet);
       continue;
     }
@@ -240,7 +241,7 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
     }
 
     activeNets.insert(driverNet);
-    visitNode.emplace(-1, driverNet);
+    visitNode.emplace(kExitMarker, driverNet);
 
     for (odb::dbITerm* sinkIterm : driverNet->getITerms()) {
       if (sinkIterm->getIoType() == odb::dbIoType::INPUT) {
