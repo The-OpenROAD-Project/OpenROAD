@@ -129,6 +129,9 @@ class TritonCTS
   bool masterExists(const std::string& master) const;
   void populateTritonCTS();
   void destroyClockModNet(sta::Pin* pin_driver);
+  void addModInstsAbove(odb::dbITerm* iterm,
+                        odb::PtrSet<odb::dbModInst>& modInsts) const;
+  void removeUnusedPorts(const odb::PtrSet<odb::dbModInst>& modInsts) const;
   std::string driverModulePath(odb::dbNet* net) const;
   odb::dbNet* makeClockNet(const std::string& name, odb::dbModule* module);
   void writeClockNetsToDb(TreeBuilder* builder,
