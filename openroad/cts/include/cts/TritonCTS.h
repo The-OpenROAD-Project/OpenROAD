@@ -86,8 +86,12 @@ class TritonCTS
   void inferBufferList(std::vector<std::string>& buffers);
   std::string selectRootBuffer(std::vector<std::string>& buffers);
   std::string selectSinkBuffer(std::vector<std::string>& buffers);
+  double estimateSinkClusterCap(odb::dbBlock* block) const;
+  double findSinkTargetSlew(const std::vector<std::string>& buffers) const;
   std::string selectBestMaxCapBuffer(const std::vector<std::string>& buffers,
-                                     float totalCap);
+                                     double totalCap,
+                                     double derate,
+                                     double targetSlew);
   TreeBuilder* addBuilder(CtsOptions* options,
                           Clock& net,
                           odb::dbNet* topInputNet,
