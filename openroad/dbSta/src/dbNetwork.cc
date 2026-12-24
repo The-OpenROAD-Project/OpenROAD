@@ -3966,6 +3966,11 @@ void dbNetwork::deleteNetBefore(const Net* net)
     delete entry->second;
     net_drvr_pin_map_.erase(entry);
   }
+  // A later dbNet can reuse this one's slot, so it must not stay constant.
+  constant_nets_[static_cast<int>(LogicValue::zero)].erase(
+      const_cast<Net*>(net));
+  constant_nets_[static_cast<int>(LogicValue::one)].erase(
+      const_cast<Net*>(net));
 }
 
 void dbNetwork::mergeInto(Net*, Net*)
