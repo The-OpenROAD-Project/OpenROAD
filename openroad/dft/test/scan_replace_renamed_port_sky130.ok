@@ -6,8 +6,8 @@ Instance ff1
  Path cells: sky130_fd_sc_hd__sdfxbp_1
  Input pins:
   D input port1
-  SCD input (unconnected)
-  SCE input (unconnected)
+  SCD input dft_scan_tie_lo
+  SCE input dft_scan_tie_lo
   CLK input clock
  Output pins:
   Q output output2

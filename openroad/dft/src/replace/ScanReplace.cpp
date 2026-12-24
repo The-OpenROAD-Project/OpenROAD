@@ -770,6 +770,7 @@ void ScanReplace::rollbackScanReplace()
 {
   odb::dbChip* chip = db_->getChip();
   rollbackScanReplace(chip->getBlock());
+  utils::RemoveUnusedTieNets(chip->getBlock());
 }
 
 void ScanReplace::rollbackScanReplace(odb::dbBlock* block)
