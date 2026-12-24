@@ -121,11 +121,11 @@ nextOpCode:
                 ? dbTechLayerRule::getTechLayerRule(block_, operand)
                 : dbTechLayerRule::getTechLayerRule(tech_, operand);
       rule_ = rule->getNonDefaultRule();
-      has_width_ = true;
       // The rule is repeated along a long path, always as its first
       // layer's; only at the path's start does it give the width.
       if (point_cnt_ == 0) {
         dw_ = rule->getWidth() / 2;
+        has_width_ = true;
       }
       goto nextOpCode;
     }
@@ -265,7 +265,7 @@ nextOpCode:
         layer_ = via->getBottomLayer();
       }
 
-      dw_ = halfWidth();
+      setLayerWidth();
 
       prev_ext_ = 0;
       has_prev_ext_ = false;
@@ -295,7 +295,7 @@ nextOpCode:
         layer_ = via->getBottomLayer();
       }
 
-      dw_ = halfWidth();
+      setLayerWidth();
 
       prev_ext_ = 0;
       has_prev_ext_ = false;
@@ -349,15 +349,12 @@ nextOpCode:
   return false;
 }
 
-int dbWireShapeItr::halfWidth() const
+void dbWireShapeItr::setLayerWidth()
 {
-  if (rule_ != nullptr) {
-    const dbTechLayerRule* layer_rule = rule_->getLayerRule(layer_);
-    if (layer_rule != nullptr) {
-      return layer_rule->getWidth() / 2;
-    }
-  }
-  return layer_->getWidth() >> 1;
+  const dbTechLayerRule* layer_rule
+      = rule_ != nullptr ? rule_->getLayerRule(layer_) : nullptr;
+  has_width_ = layer_rule != nullptr;
+  dw_ = has_width_ ? layer_rule->getWidth() / 2 : layer_->getWidth() >> 1;
 }
 
 int dbWireShapeItr::getShapeId()

@@ -7,6 +7,7 @@
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbShape.h"
+#include "odb/dbTypes.h"
 #include "odb/dbWireCodec.h"
 #include "odb/dbWireGraph.h"
 #include "odb/lefin.h"
@@ -31,10 +32,56 @@ class OdbMultiPatternedTest : public tst::Fixture
     block_->setDieArea(odb::Rect(0, 0, 1000, 1000));
   }
 
+  // The width of each of the wire's segments, in order. Reading a
+  // segment back by its shape id must give the same box.
+  std::vector<int> segmentWidths(dbWire* wire) const;
+
+  // Routes a met2 stub under the rule, a via, and a met3 staircase with
+  // enough points that the encoder repeats the rule op along it.
+  void encodeStaircase(dbWire* wire, dbTechLayerRule* met2_rule) const;
+
+  static constexpr int kStairSteps = 20;
+  static constexpr int kStairSegments = 2 * kStairSteps;
+
   odb::dbLib* lib_;
   odb::dbChip* chip_;
   odb::dbBlock* block_;
 };
+
+std::vector<int> OdbMultiPatternedTest::segmentWidths(dbWire* wire) const
+{
+  std::vector<int> widths;
+  dbWireShapeItr it;
+  dbShape shape;
+  for (it.begin(wire); it.next(shape);) {
+    if (shape.isVia()) {
+      continue;
+    }
+    dbShape by_id;
+    wire->getShape(it.getShapeId(), by_id);
+    EXPECT_EQ(by_id.getBox(), shape.getBox());
+    widths.push_back(shape.getBox().minDXDY());
+  }
+  return widths;
+}
+
+void OdbMultiPatternedTest::encodeStaircase(dbWire* wire,
+                                            dbTechLayerRule* met2_rule) const
+{
+  dbTech* tech = lib_->getTech();
+  const int step = 10000;
+  dbWireEncoder encoder;
+  encoder.begin(wire);
+  encoder.newPath(tech->findLayer("met2"), dbWireType::ROUTED, met2_rule);
+  encoder.addPoint(0, 0);
+  encoder.addPoint(0, step);
+  encoder.addTechVia(tech->findVia("M2M3_PR"));
+  for (int i = 1; i <= kStairSteps; ++i) {
+    encoder.addPoint(i * step, i * step);
+    encoder.addPoint(i * step, (i + 1) * step);
+  }
+  encoder.end();
+}
 
 TEST_F(OdbMultiPatternedTest, NdrWidth)
 {
@@ -102,21 +149,58 @@ TEST_F(OdbMultiPatternedTest, ShapeWidthsFollowThePathRule)
   encoder.addPoint(10000, 60000);
   encoder.end();
 
-  std::vector<int> widths;
-  dbWireShapeItr it;
-  dbShape shape;
-  for (it.begin(wire); it.next(shape);) {
-    if (!shape.isVia()) {
-      widths.push_back(shape.getBox().minDXDY());
-    }
-  }
   const std::vector<int> expected = {
       400,
       800,
       static_cast<int>(met2->getWidth()),
       static_cast<int>(met3->getWidth()),
   };
-  EXPECT_EQ(widths, expected);
+  EXPECT_EQ(segmentWidths(wire), expected);
+}
+
+// The rule op that the encoder repeats along a long path names the
+// path's first layer; the layer the path is on keeps its own rule.
+TEST_F(OdbMultiPatternedTest, ShapeWidthsKeepTheLayerRuleOnALongPath)
+{
+  dbTech* tech = lib_->getTech();
+  dbTechNonDefaultRule* ndr = dbTechNonDefaultRule::create(block_, "ndr");
+  dbTechLayerRule* met2_rule
+      = dbTechLayerRule::create(ndr, tech->findLayer("met2"));
+  met2_rule->setWidth(400);
+  dbTechLayerRule::create(ndr, tech->findLayer("met3"))->setWidth(800);
+
+  dbWire* wire = dbWire::create(dbNet::create(block_, "net"));
+  encodeStaircase(wire, met2_rule);
+
+  std::vector<int> expected = {400};
+  expected.insert(expected.end(), kStairSegments, 800);
+  EXPECT_EQ(segmentWidths(wire), expected);
+}
+
+// Past a via, a layer that the path's rule doesn't cover takes its own
+// widths, the wrong-way one included.
+TEST_F(OdbMultiPatternedTest, ShapeWidthsWhereTheRuleHasNoLayer)
+{
+  dbTech* tech = lib_->getTech();
+  dbTechLayer* met3 = tech->findLayer("met3");
+  ASSERT_EQ(met3->getDirection(), dbTechLayerDir::HORIZONTAL);
+  const int wrong_way_width = 2 * met3->getWidth();
+  met3->setWrongWayWidth(wrong_way_width);
+
+  dbTechNonDefaultRule* ndr = dbTechNonDefaultRule::create(block_, "ndr");
+  dbTechLayerRule* met2_rule
+      = dbTechLayerRule::create(ndr, tech->findLayer("met2"));
+  met2_rule->setWidth(400);
+
+  dbWire* wire = dbWire::create(dbNet::create(block_, "net"));
+  encodeStaircase(wire, met2_rule);
+
+  std::vector<int> expected = {400};
+  for (int i = 0; i < kStairSteps; ++i) {
+    expected.push_back(met3->getWidth());
+    expected.push_back(wrong_way_width);
+  }
+  EXPECT_EQ(segmentWidths(wire), expected);
 }
 
 TEST_F(OdbMultiPatternedTest, CanColorColoredLayer)
