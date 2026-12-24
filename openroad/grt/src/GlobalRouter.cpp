@@ -297,8 +297,7 @@ void GlobalRouter::applyAdjustments(int min_routing_layer,
 {
   computeObstructionsAdjustments();
   reportMacrosAndBlockages();
-  std::vector<int> track_space = grid_->getTrackPitches();
-  fastroute_->initBlockedIntervals(track_space);
+  fastroute_->initBlockedIntervals();
   // Save global resources before add adjustment by layer
   fastroute_->saveResourcesBeforeAdjustments();
   computeUserGlobalAdjustments(min_routing_layer, max_routing_layer);
@@ -1490,6 +1489,29 @@ void GlobalRouter::setInfiniteCapacity(bool infinite_capacity)
   infinite_capacity_ = infinite_capacity;
 }
 
+// Returns the half-open track-index range [first, end) covering [lo, hi).
+static std::pair<int, int> trackIndexRange(const int lo,
+                                           const int hi,
+                                           const int init,
+                                           const int pitch,
+                                           const int count)
+{
+  if (pitch <= 0 || count <= 0 || lo >= hi) {
+    return {0, 0};
+  }
+  const int64_t first
+      = (lo <= init) ? 0
+                     : (static_cast<int64_t>(lo) - init + pitch - 1) / pitch;
+  const int64_t last
+      = (hi <= init) ? -1 : (static_cast<int64_t>(hi) - init - 1) / pitch;
+  const int64_t clamped_first = std::max<int64_t>(0, first);
+  const int64_t clamped_last = std::min<int64_t>(count - 1, last);
+  if (clamped_first > clamped_last) {
+    return {0, 0};
+  }
+  return {static_cast<int>(clamped_first), static_cast<int>(clamped_last + 1)};
+}
+
 int GlobalRouter::computeGCellCapacity(const int x,
                                        const int y,
                                        const int track_init,
@@ -1502,24 +1524,9 @@ int GlobalRouter::computeGCellCapacity(const int x,
   const int min_bound = horizontal ? gcell_rect.yMin() : gcell_rect.xMin();
   const int max_bound = horizontal ? gcell_rect.yMax() : gcell_rect.xMax();
 
-  // indices where tracks enter the interval
-  int first_track = (min_bound <= track_init)
-                        ? 0
-                        : ((min_bound - track_init + track_pitch - 1)
-                           / track_pitch);  // ceil
-  int last_track = (max_bound < track_init)
-                       ? -1
-                       : ((max_bound - track_init - 1) / track_pitch);  // floor
-
-  // clamp to valid track indices
-  first_track = std::max(0, first_track);
-  last_track = std::min(track_count - 1, last_track);
-
-  if (first_track > last_track) {
-    return 0;
-  }
-
-  return last_track - first_track + 1;
+  const auto [first_track, end_track] = trackIndexRange(
+      min_bound, max_bound, track_init, track_pitch, track_count);
+  return end_track - first_track;
 }
 
 odb::Rect GlobalRouter::getGCellRect(const int x, const int y)
@@ -3217,17 +3224,32 @@ void GlobalRouter::applyObstructionAdjustment(const odb::Rect& obstruction,
                                               bool is_macro,
                                               bool release)
 {
-  // compute the intersection between obstruction and the die area
-  // only when they are overlapping to avoid assert error during
-  // intersect() function
-  const odb::Rect& die_area = grid_->getGridArea();
-  odb::Rect obstruction_rect;
-  if (die_area.overlaps(obstruction)) {
-    obstruction_rect = die_area.intersect(obstruction);
-    // ignores obstructions completely outside the die area
-    if (obstruction_rect.isInverted()) {
-      return;
+  const bool vertical
+      = tech_layer->getDirection() == odb::dbTechLayerDir::VERTICAL;
+  odb::Rect expanded = obstruction;
+  if (!is_macro) {
+    // LEF parallel-run-length tables key on the narrower rectangle side.
+    const int obs_width = std::min(obstruction.dx(), obstruction.dy());
+    const int obs_length = vertical ? obstruction.dy() : obstruction.dx();
+    const int spacing = tech_layer->getSpacing(obs_width, obs_length);
+    const int wire_width = tech_layer->getWidth();
+    // Inclusive DBU keepout: |track - edge| < spacing + wire_width / 2.
+    const int halo = std::max(0, spacing + (wire_width - 1) / 2);
+    if (vertical) {
+      expanded.set_xlo(expanded.xMin() - halo);
+      expanded.set_xhi(expanded.xMax() + halo);
+    } else {
+      expanded.set_ylo(expanded.yMin() - halo);
+      expanded.set_yhi(expanded.yMax() + halo);
     }
+  }
+  const odb::Rect& die_area = grid_->getGridArea();
+  if (!die_area.overlaps(expanded)) {
+    return;
+  }
+  odb::Rect obstruction_rect = die_area.intersect(expanded);
+  if (obstruction_rect.isInverted()) {
+    return;
   }
 
   odb::Rect first_tile_box, last_tile_box;
@@ -3235,12 +3257,8 @@ void GlobalRouter::applyObstructionAdjustment(const odb::Rect& obstruction,
   grid_->getBlockedTiles(
       obstruction_rect, first_tile_box, last_tile_box, first_tile, last_tile);
 
-  bool vertical = tech_layer->getDirection() == odb::dbTechLayerDir::VERTICAL;
-
   int layer = tech_layer->getRoutingLevel();
-
-  int track_space = grid_->getTrackPitches()[layer - 1];
-
+  const RoutingTracks tracks = getRoutingTracksByIndex(layer);
   const int first_cap = vertical
                             ? fastroute_->getEdgeCapacity(first_tile.getX(),
                                                           first_tile.getY(),
@@ -3264,29 +3282,42 @@ void GlobalRouter::applyObstructionAdjustment(const odb::Rect& obstruction,
                                                          last_tile.getY(),
                                                          layer);
 
-  interval<int>::type first_tile_reduce_interval
-      = grid_->computeTileReduceInterval(obstruction_rect,
-                                         first_tile_box,
-                                         track_space,
-                                         true,
-                                         tech_layer->getDirection(),
-                                         first_cap,
-                                         is_macro);
-  interval<int>::type last_tile_reduce_interval
-      = grid_->computeTileReduceInterval(obstruction_rect,
-                                         last_tile_box,
-                                         track_space,
-                                         false,
-                                         tech_layer->getDirection(),
-                                         last_cap,
-                                         is_macro);
+  // Match computeGCellCapacity: each tile owns tracks in [tile_min, tile_max).
+  auto track_range = [&](const int a, const int b) {
+    return trackIndexRange(a,
+                           b,
+                           tracks.getLocation(),
+                           tracks.getTrackPitch(),
+                           tracks.getNumTracks());
+  };
+  auto blocked_tracks = [&](const odb::Rect& tile, const int cap) {
+    const int t_lo = vertical ? tile.xMin() : tile.yMin();
+    const int t_hi = vertical ? tile.xMax() : tile.yMax();
+    const int o_lo
+        = vertical ? obstruction_rect.xMin() : obstruction_rect.yMin();
+    const int o_hi
+        = vertical ? obstruction_rect.xMax() : obstruction_rect.yMax();
+    const int lo = std::max(o_lo, t_lo);
+    const int hi = std::min(o_hi, t_hi - 1);
+    if (lo > hi) {
+      return interval<int>::type();
+    }
+    const auto [first, end] = track_range(lo, hi + 1);
+    if (first >= end) {
+      return interval<int>::type();
+    }
+    if (is_macro && cap - (end - first) == 1) {
+      const auto [all_first, all_end] = track_range(t_lo, t_hi);
+      return interval<int>::right_open(all_first, all_end);
+    }
+    return interval<int>::right_open(first, end);
+  };
+  const interval<int>::type first_tile_reduce_interval
+      = blocked_tracks(first_tile_box, first_cap);
+  const interval<int>::type last_tile_reduce_interval
+      = blocked_tracks(last_tile_box, last_cap);
 
   int grid_limit = vertical ? grid_->getYGrids() : grid_->getXGrids();
-
-  std::vector<int> track_spaces;
-  if (release) {
-    track_spaces = grid_->getTrackPitches();
-  }
 
   if (!vertical) {
     // if obstruction is inside a single gcell, block the edge between current
@@ -3301,7 +3332,6 @@ void GlobalRouter::applyObstructionAdjustment(const odb::Rect& obstruction,
                                          layer,
                                          first_tile_reduce_interval,
                                          last_tile_reduce_interval,
-                                         track_spaces,
                                          release);
   } else {
     // if obstruction is inside a single gcell, block the edge between current
@@ -3316,7 +3346,6 @@ void GlobalRouter::applyObstructionAdjustment(const odb::Rect& obstruction,
                                        layer,
                                        first_tile_reduce_interval,
                                        last_tile_reduce_interval,
-                                       track_spaces,
                                        release);
   }
 }

@@ -24,10 +24,10 @@
 Layer     Direction    Resources     Resources    Reduction (%)
 ---------------------------------------------------------------
 li1        Vertical            0             0          0.00%
-met1       Horizontal    3948213       3948213          0.00%
-met2       Vertical      2916780       2916781          -0.00%
-met3       Horizontal    1975349       1975349          0.00%
-met4       Vertical      1464542       1464542          0.00%
+met1       Horizontal    3948489       3948489          0.00%
+met2       Vertical      2917070       2917071          -0.00%
+met3       Horizontal    1975490       1975490          0.00%
+met4       Vertical      1464528       1464528          0.00%
 met5       Horizontal     398152        398152          0.00%
 ---------------------------------------------------------------
 
@@ -40,20 +40,20 @@ met5       Horizontal     398152        398152          0.00%
 [INFO GRT-0198] Via related Steiner nodes: 1
 [INFO GRT-0199] Via filling finished.
 [INFO GRT-0111] Final number of vias: 16
-[INFO GRT-0112] Final usage 3D: 702
+[INFO GRT-0112] Final usage 3D: 701
 
 [INFO GRT-0096] Final congestion report:
 Layer         Resource        Demand        Usage (%)    Max H / Max V / Total Congestion
 ---------------------------------------------------------------------------------------
 li1                  0             0            0.00%             0 /  0 /  0
-met1           3948213           375            0.01%             0 /  0 /  0
-met2           2916781           279            0.01%             0 /  0 /  0
-met3           1975349             0            0.00%             0 /  0 /  0
-met4           1464542             0            0.00%             0 /  0 /  0
+met1           3948489           374            0.01%             0 /  0 /  0
+met2           2917071           279            0.01%             0 /  0 /  0
+met3           1975490             0            0.00%             0 /  0 /  0
+met4           1464528             0            0.00%             0 /  0 /  0
 met5            398152             0            0.00%             0 /  0 /  0
 ---------------------------------------------------------------------------------------
-Total         10703037           654            0.01%             0 /  0 /  0
+Total         10703730           653            0.01%             0 /  0 /  0
 
-[INFO GRT-0018] Total wirelength: 4574 um
+[INFO GRT-0018] Total wirelength: 4567 um
 [INFO GRT-0014] Routed nets: 2
 No differences found.

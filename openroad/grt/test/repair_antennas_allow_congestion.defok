@@ -107,11 +107,10 @@ VIAS 3 ;
     - via2_960x490 + VIARULE M2M3_PR + CUTSIZE 200 200  + LAYERS met2 via2 met3  + CUTSPACING 200 200  + ENCLOSURE 40 145 180 65  + ROWCOL 1 2  ;
     - via3_960x490 + VIARULE M3M4_PR + CUTSIZE 200 200  + LAYERS met3 via3 met4  + CUTSPACING 200 200  + ENCLOSURE 180 60 180 145  + ROWCOL 1 2  ;
 END VIAS
-COMPONENTS 1364 ;
+COMPONENTS 1363 ;
     - ANTENNA_1 sky130_fd_sc_hs__diode_2 + PLACED ( 127680 146520 ) N ;
     - ANTENNA_2 sky130_fd_sc_hs__diode_2 + PLACED ( 141600 246420 ) N ;
-    - ANTENNA_3 sky130_fd_sc_hs__diode_2 + PLACED ( 158400 103230 ) FS ;
-    - ANTENNA_4 sky130_fd_sc_hs__diode_2 + PLACED ( 80160 129870 ) FS ;
+    - ANTENNA_3 sky130_fd_sc_hs__diode_2 + PLACED ( 163200 63270 ) FS ;
     - PHY_0 sky130_fd_sc_hs__decap_4 + FIXED ( 9600 9990 ) FS ;
     - PHY_1 sky130_fd_sc_hs__decap_4 + FIXED ( 288000 9990 ) S ;
     - PHY_10 sky130_fd_sc_hs__decap_4 + FIXED ( 9600 26640 ) N ;
@@ -3089,7 +3088,7 @@ NETS 411 ;
     - _020_ ( _687_ D ) ( _607_ Y ) + USE SIGNAL ;
     - _021_ ( _688_ D ) ( _611_ Y ) + USE SIGNAL ;
     - _022_ ( _689_ D ) ( _615_ Y ) + USE SIGNAL ;
-    - _023_ ( ANTENNA_4 DIODE ) ( _690_ D ) ( _620_ Y ) + USE SIGNAL ;
+    - _023_ ( _690_ D ) ( _620_ Y ) + USE SIGNAL ;
     - _024_ ( _691_ D ) ( _624_ Y ) + USE SIGNAL ;
     - _025_ ( _692_ D ) ( _628_ Y ) + USE SIGNAL ;
     - _026_ ( _693_ D ) ( _632_ Y ) + USE SIGNAL ;
@@ -3266,8 +3265,8 @@ NETS 411 ;
       ( _563_ A ) ( _573_ A ) ( _578_ A ) ( _591_ A ) ( _586_ A ) ( _571_ A ) ( _554_ A ) ( _552_ A )
       ( _532_ A ) ( _507_ Y ) + USE SIGNAL ;
     - _199_ ( _516_ A ) ( _509_ Y ) + USE SIGNAL ;
-    - _200_ ( _515_ A ) ( _521_ A ) ( _526_ A ) ( _537_ A ) ( _542_ A ) ( _556_ A ) ( _561_ A )
-      ( _566_ A ) ( _576_ A ) ( _581_ A ) ( _547_ A ) ( _510_ Y ) + USE SIGNAL ;
+    - _200_ ( ANTENNA_3 DIODE ) ( _515_ A ) ( _521_ A ) ( _526_ A ) ( _537_ A ) ( _542_ A ) ( _556_ A )
+      ( _561_ A ) ( _566_ A ) ( _576_ A ) ( _581_ A ) ( _547_ A ) ( _510_ Y ) + USE SIGNAL ;
     - _203_ ( _514_ B1 ) ( _513_ Y ) + USE SIGNAL ;
     - _204_ ( _515_ B ) ( _514_ Y ) + USE SIGNAL ;
     - _205_ ( _516_ B ) ( _515_ Y ) + USE SIGNAL ;
@@ -3464,7 +3463,7 @@ NETS 411 ;
     - req_msg[27] ( PIN req_msg[27] ) ( _646_ A1 ) + USE SIGNAL ;
     - req_msg[28] ( PIN req_msg[28] ) ( _652_ A1 ) + USE SIGNAL ;
     - req_msg[29] ( PIN req_msg[29] ) ( _656_ A1 ) + USE SIGNAL ;
-    - req_msg[2] ( PIN req_msg[2] ) ( ANTENNA_3 DIODE ) ( _524_ B ) + USE SIGNAL ;
+    - req_msg[2] ( PIN req_msg[2] ) ( _524_ B ) + USE SIGNAL ;
     - req_msg[30] ( PIN req_msg[30] ) ( _660_ A1 ) + USE SIGNAL ;
     - req_msg[31] ( PIN req_msg[31] ) ( _664_ A1 ) + USE SIGNAL ;
     - req_msg[3] ( PIN req_msg[3] ) ( _530_ A ) + USE SIGNAL ;

@@ -92,6 +92,12 @@ void Grid::getBlockedTiles(const odb::Rect& obstruction,
   odb::Point ur_last_tile = odb::Point(upper.x() + (getTileSize() / 2),
                                        upper.y() + (getTileSize() / 2));
 
+  if ((die_area_.xMax() - ur_first_tile.x()) / getTileSize() < 1) {
+    ur_first_tile.setX(die_area_.xMax());
+  }
+  if ((die_area_.yMax() - ur_first_tile.y()) / getTileSize() < 1) {
+    ur_first_tile.setY(die_area_.yMax());
+  }
   if ((die_area_.xMax() - ur_last_tile.x()) / getTileSize() < 1) {
     ur_last_tile.setX(die_area_.xMax());
   }
@@ -101,52 +107,6 @@ void Grid::getBlockedTiles(const odb::Rect& obstruction,
 
   first_tile_bds = odb::Rect(ll_first_tile, ur_first_tile);
   last_tile_bds = odb::Rect(ll_last_tile, ur_last_tile);
-}
-
-interval<int>::type Grid::computeTileReduceInterval(
-    const odb::Rect& obs,
-    const odb::Rect& tile,
-    int track_space,
-    bool first,
-    const odb::dbTechLayerDir& direction,
-    const int layer_cap,
-    const bool is_macro)
-{
-  int start_point, end_point;
-  if (direction == odb::dbTechLayerDir::VERTICAL) {
-    if (obs.xMin() >= tile.xMin() && obs.xMax() <= tile.xMax()) {
-      start_point = obs.xMin();
-      end_point = obs.xMax();
-    } else if (first) {
-      start_point = obs.xMin();
-      end_point = tile.xMax();
-    } else {
-      start_point = tile.xMin();
-      end_point = obs.xMax();
-    }
-  } else {
-    if (obs.yMin() >= tile.yMin() && obs.yMax() <= tile.yMax()) {
-      start_point = obs.yMin();
-      end_point = obs.yMax();
-    } else if (first) {
-      start_point = obs.yMin();
-      end_point = tile.yMax();
-    } else {
-      start_point = tile.yMin();
-      end_point = obs.yMax();
-    }
-  }
-  int interval_length = std::abs(end_point - start_point);
-  if (is_macro) {
-    int blocked_tracks
-        = std::ceil(static_cast<float>(interval_length) / track_space);
-    const int resources_left = layer_cap - blocked_tracks;
-    if (resources_left == 1) {
-      end_point += track_space;
-    }
-  }
-  interval<int>::type reduce_interval(start_point, end_point);
-  return reduce_interval;
 }
 
 int Grid::computeTileReduce(const odb::Rect& obs,

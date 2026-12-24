@@ -25,35 +25,35 @@
           Routing      Original      Derated      Resource
 Layer     Direction    Resources     Resources    Reduction (%)
 ---------------------------------------------------------------
-li1        Vertical        21088         21088          0.00%
-met1       Horizontal      27433         27433          0.00%
-met2       Vertical        24220         19650          18.87%
-met3       Horizontal      15845         12525          20.95%
-met4       Vertical        12012          8927          25.68%
+li1        Vertical        18898         18898          0.00%
+met1       Horizontal      25801         25801          0.00%
+met2       Vertical        24103         19533          18.96%
+met3       Horizontal      15605         12285          21.28%
+met4       Vertical        11700          8810          24.70%
 met5       Horizontal       3600          1960          45.56%
 ---------------------------------------------------------------
 
-[INFO GRT-0197] Via related to pin nodes: 1098
-[INFO GRT-0198] Via related Steiner nodes: 51
+[INFO GRT-0197] Via related to pin nodes: 1207
+[INFO GRT-0198] Via related Steiner nodes: 58
 [INFO GRT-0199] Via filling finished.
-[INFO GRT-0111] Final number of vias: 1467
-[INFO GRT-0112] Final usage 3D: 7441
+[INFO GRT-0111] Final number of vias: 1636
+[INFO GRT-0112] Final usage 3D: 7956
 
 [INFO GRT-0096] Final congestion report:
 Layer         Resource        Demand        Usage (%)    Max H / Max V / Total Congestion
 ---------------------------------------------------------------------------------------
-li1              21088          1072            5.08%             0 /  0 /  0
-met1             27433          1428            5.21%             0 /  0 /  0
-met2             19650           470            2.39%             0 /  0 /  0
-met3             12525            70            0.56%             0 /  0 /  0
-met4              8927             0            0.00%             0 /  0 /  0
+li1              18898           835            4.42%             0 /  0 /  0
+met1             25801          1409            5.46%             0 /  0 /  0
+met2             19533           688            3.52%             0 /  0 /  0
+met3             12285           116            0.94%             0 /  0 /  0
+met4              8810             0            0.00%             0 /  0 /  0
 met5              1960             0            0.00%             0 /  0 /  0
 ---------------------------------------------------------------------------------------
-Total            91583          3040            3.32%             0 /  0 /  0
+Total            87287          3048            3.49%             0 /  0 /  0
 
-[INFO GRT-0018] Total wirelength: 29736 um
+[INFO GRT-0018] Total wirelength: 29959 um
 [INFO GRT-0014] Routed nets: 411
 [INFO GRT-0006] Repairing antennas, iteration 1.
-[INFO GRT-0012] Found 13 antenna violations.
-[INFO GRT-0302] Inserted 16 jumpers for 13 nets.
+[INFO GRT-0012] Found 15 antenna violations.
+[INFO GRT-0302] Inserted 17 jumpers for 15 nets.
 [INFO GRT-0012] Found 0 antenna violations.

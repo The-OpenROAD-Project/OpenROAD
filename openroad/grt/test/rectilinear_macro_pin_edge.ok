@@ -23,9 +23,9 @@
 Layer     Direction    Resources     Resources    Reduction (%)
 ---------------------------------------------------------------
 metal1     Horizontal          0             0          0.00%
-metal2     Vertical        50181         50185          -0.01%
-metal3     Horizontal      67712         67716          -0.01%
-metal4     Vertical        34077         34077          0.00%
+metal2     Vertical        50240         50244          -0.01%
+metal3     Horizontal      67734         67738          -0.01%
+metal4     Vertical        34113         34113          0.00%
 ---------------------------------------------------------------
 
 [INFO GRT-0197] Via related to pin nodes: 15
@@ -38,11 +38,11 @@ metal4     Vertical        34077         34077          0.00%
 Layer         Resource        Demand        Usage (%)    Max H / Max V / Total Congestion
 ---------------------------------------------------------------------------------------
 metal1               0             0            0.00%             0 /  0 /  0
-metal2           50185             8            0.02%             0 /  0 /  0
-metal3           67716             8            0.01%             0 /  0 /  0
-metal4           34077             0            0.00%             0 /  0 /  0
+metal2           50244             8            0.02%             0 /  0 /  0
+metal3           67738             8            0.01%             0 /  0 /  0
+metal4           34113             0            0.00%             0 /  0 /  0
 ---------------------------------------------------------------------------------------
-Total           151978            16            0.01%             0 /  0 /  0
+Total           152095            16            0.01%             0 /  0 /  0
 
 [INFO GRT-0018] Total wirelength: 74 um
 [INFO GRT-0014] Routed nets: 8

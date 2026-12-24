@@ -30,8 +30,8 @@ Layer     Direction    Resources     Resources    Reduction (%)
 ---------------------------------------------------------------
 metal1     Horizontal          0             0          0.00%
 metal2     Vertical         1422          1422          0.00%
-metal3     Horizontal       1923          1923          0.00%
-metal4     Vertical          962           962          0.00%
+metal3     Horizontal       1922          1922          0.00%
+metal4     Vertical          961           961          0.00%
 metal5     Horizontal        963           963          0.00%
 metal6     Vertical          963           963          0.00%
 metal7     Horizontal        342           342          0.00%
@@ -51,8 +51,8 @@ Layer         Resource        Demand        Usage (%)    Max H / Max V / Total C
 ---------------------------------------------------------------------------------------
 metal1               0             0            0.00%             0 /  0 /  0
 metal2            1422            18            1.27%             0 /  0 /  0
-metal3            1923             9            0.47%             0 /  0 /  0
-metal4             962             0            0.00%             0 /  0 /  0
+metal3            1922             9            0.47%             0 /  0 /  0
+metal4             961             0            0.00%             0 /  0 /  0
 metal5             963             0            0.00%             0 /  0 /  0
 metal6             963             0            0.00%             0 /  0 /  0
 metal7             342             0            0.00%             0 /  0 /  0
@@ -60,7 +60,7 @@ metal8             342             0            0.00%             0 /  0 /  0
 metal9             171             0            0.00%             0 /  0 /  0
 metal10            171             0            0.00%             0 /  0 /  0
 ---------------------------------------------------------------------------------------
-Total             7259            27            0.37%             0 /  0 /  0
+Total             7257            27            0.37%             0 /  0 /  0
 
 [INFO GRT-0018] Total wirelength: 94 um
 [INFO GRT-0014] Routed nets: 1

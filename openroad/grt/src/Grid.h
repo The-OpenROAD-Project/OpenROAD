@@ -6,13 +6,10 @@
 #include <cmath>
 #include <vector>
 
-#include "boost/icl/interval.hpp"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 
 namespace grt {
-
-using boost::icl::interval;
 
 class Grid
 {
@@ -69,15 +66,6 @@ class Grid
                         double track_space,
                         bool first,
                         odb::dbTechLayerDir direction);
-
-  interval<int>::type computeTileReduceInterval(
-      const odb::Rect& obs,
-      const odb::Rect& tile,
-      int track_space,
-      bool first,
-      const odb::dbTechLayerDir& direction,
-      int layer_cap,
-      bool is_macro);
 
   odb::Point getMiddle();
   const odb::Rect& getGridArea() const;

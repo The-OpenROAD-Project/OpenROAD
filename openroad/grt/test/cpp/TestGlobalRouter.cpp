@@ -23,6 +23,7 @@
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "odb/dbWireCodec.h"
 #include "odb/defin.h"
 #include "odb/geom.h"
 #include "sta/NetworkClass.hh"
@@ -973,6 +974,215 @@ TEST(RegionAdjustmentTest, EdgeTilesFollowLayerDirectionAndRespectCap)
   const int mid_cap = layered->freeCap("metal2", 3, 3);
   EXPECT_EQ(layered->freeCap("metal2", 2, 3), mid_cap);
   EXPECT_EQ(layered->freeCap("metal2", 4, 3), mid_cap);
+}
+
+// Nangate45 metal3: horizontal, track init=140, pitch=280, width=140,
+// spacing=140 (for width < 180), so inclusive keepout halo is 140 + 69 = 209.
+int firstTrackInTile(int tile_lo, int init, int pitch)
+{
+  const int k = (tile_lo <= init) ? 0 : (tile_lo - init + pitch - 1) / pitch;
+  return init + k * pitch;
+}
+
+TEST(BlockedTracksTest, CountsDistinctNarrowOnTrackStripes)
+{
+  auto base = std::make_unique<RegionAdjustmentCase>();
+  base->route();
+  const int ts = base->grt_.getGridTileSize();
+  const int base_cap = base->freeCap("metal3", 3, 3);
+  base.reset();
+
+  auto c = std::make_unique<RegionAdjustmentCase>();
+  const int t0 = firstTrackInTile(3 * ts, 140, 280);
+  // Four disjoint 140-DBU stripes on distinct tracks inside tile y=3.
+  // Summing widths and rounding once (ceil(4*140/280)) previously charged 2.
+  for (int i = 0; i < 4; ++i) {
+    const int yc = t0 + (2 + 2 * i) * 280;
+    odb::dbObstruction::create(
+        c->block(), c->layer("metal3"), 2 * ts, yc - 70, 5 * ts, yc + 70);
+  }
+  c->route();
+  EXPECT_EQ(c->freeCap("metal3", 3, 3), base_cap - 4);
+}
+
+TEST(BlockedTracksTest, RespectsTwoDbuSpacingHaloThreshold)
+{
+  auto base = std::make_unique<RegionAdjustmentCase>();
+  base->route();
+  const int ts = base->grt_.getGridTileSize();
+  const int base_cap = base->freeCap("metal3", 3, 3);
+  base.reset();
+
+  const int yc = firstTrackInTile(3 * ts, 140, 280) + 5 * 280;
+  auto cap_for_half_width = [&](int half_w) {
+    auto c = std::make_unique<RegionAdjustmentCase>();
+    odb::dbObstruction::create(c->block(),
+                               c->layer("metal3"),
+                               2 * ts,
+                               yc - half_w,
+                               5 * ts,
+                               yc + half_w);
+    c->route();
+    return c->freeCap("metal3", 3, 3);
+  };
+  // w=140: expanded [yc-279, yc+279] hits only yc (1 track).
+  EXPECT_EQ(cap_for_half_width(70), base_cap - 1);
+  // w=142: expanded [yc-280, yc+280] also hits yc +/- 280 (3 tracks).
+  EXPECT_EQ(cap_for_half_width(71), base_cap - 3);
+}
+
+TEST(BlockedTracksTest, IsMonotonicWhenRemovingBridge)
+{
+  auto base = std::make_unique<RegionAdjustmentCase>();
+  base->route();
+  const int ts = base->grt_.getGridTileSize();
+  const int base_cap = base->freeCap("metal3", 3, 3);
+  base.reset();
+
+  const int t0 = firstTrackInTile(3 * ts, 140, 280);
+  auto run_case = [&](bool with_bridge) {
+    auto c = std::make_unique<RegionAdjustmentCase>();
+    odb::dbTechLayer* m3 = c->layer("metal3");
+    const int y_lo = t0 + 5 * 280;
+    const int y_hi = t0 + 7 * 280;
+    odb::dbObstruction::create(
+        c->block(), m3, 2 * ts, y_lo - 10, 5 * ts, y_lo + 10);
+    odb::dbObstruction::create(
+        c->block(), m3, 2 * ts, y_hi - 10, 5 * ts, y_hi + 10);
+    if (with_bridge) {
+      // Bridge is 540 DBU wide (0.27 um, strict > 0.09 um row -> sp=180,
+      // halo=249), merging into 3 blocked tracks (t5..t7).
+      odb::dbObstruction::create(
+          c->block(), m3, 2 * ts, y_lo + 10, 5 * ts, y_hi - 10);
+    }
+    c->route();
+    return base_cap - c->freeCap("metal3", 3, 3);
+  };
+  const int unbridged = run_case(/*with_bridge=*/false);
+  const int bridged = run_case(/*with_bridge=*/true);
+  EXPECT_EQ(unbridged, 2);
+  EXPECT_EQ(bridged, 3);
+  EXPECT_LE(unbridged, bridged);
+}
+
+TEST(BlockedTracksTest, HandlesOffTrackOutOfDieAndBoundaryTrack)
+{
+  // Out-of-die obstruction must not fall through to (0, 0).
+  auto base = std::make_unique<RegionAdjustmentCase>();
+  base->route();
+  const int ts = base->grt_.getGridTileSize();
+  const int cap_0_0 = base->freeCap("metal3", 0, 0);
+  const int cap_0_2 = base->freeCap("metal3", 0, 2);
+  base.reset();
+
+  {
+    auto ood = std::make_unique<RegionAdjustmentCase>();
+    odb::dbObstruction::create(
+        ood->block(), ood->layer("metal3"), -5000, 10000, -1000, 20000);
+    ood->route();
+    EXPECT_EQ(ood->freeCap("metal3", 0, 0), cap_0_0);
+    EXPECT_EQ(ood->freeCap("metal3", 0, 2), cap_0_2);
+  }
+
+  // Wide-pitch track grid (pitch=1000 > 2*halo=418): centered sliver blocks 0.
+  auto make_custom_m3 = [&](int init, int step) {
+    auto c = std::make_unique<RegionAdjustmentCase>();
+    odb::dbTechLayer* m3 = c->layer("metal3");
+    odb::dbTrackGrid::destroy(c->block()->findTrackGrid(m3));
+    odb::dbTrackGrid* tg = odb::dbTrackGrid::create(c->block(), m3);
+    tg->addGridPatternX(190, 158, 380);
+    tg->addGridPatternY(init, (60000 - init) / step, step);
+    return c;
+  };
+  {
+    auto wide_base = make_custom_m3(140, 1000);
+    wide_base->route();
+    const int w_cap = wide_base->freeCap("metal3", 3, 3);
+    wide_base.reset();
+
+    auto wide = make_custom_m3(140, 1000);
+    const int mid = firstTrackInTile(3 * ts, 140, 1000) + 500;
+    odb::dbObstruction::create(
+        wide->block(), wide->layer("metal3"), 2 * ts, mid - 5, 5 * ts, mid + 5);
+    wide->route();
+    EXPECT_EQ(wide->freeCap("metal3", 3, 3), w_cap);
+  }
+
+  // Track sitting exactly on tile boundary y = 3*ts belongs only to tile y=3.
+  {
+    const int boundary = 3 * ts;
+    const int init = boundary % 280;
+    auto b_base = make_custom_m3(init, 280);
+    b_base->route();
+    const int lo_cap = b_base->freeCap("metal3", 3, 2);
+    const int hi_cap = b_base->freeCap("metal3", 3, 3);
+    b_base.reset();
+
+    auto b = make_custom_m3(init, 280);
+    odb::dbObstruction::create(b->block(),
+                               b->layer("metal3"),
+                               2 * ts,
+                               boundary - 70,
+                               5 * ts,
+                               boundary + 70);
+    b->route();
+    EXPECT_EQ(b->freeCap("metal3", 3, 2), lo_cap);
+    EXPECT_EQ(b->freeCap("metal3", 3, 3), hi_cap - 1);
+  }
+}
+
+TEST(BlockedTracksTest, ReleaseRestoresWidePreroutedWireCapacity)
+{
+  auto base = std::make_unique<RegionAdjustmentCase>();
+  base->route();
+  const int ts = base->grt_.getGridTileSize();
+  const int base_cap = base->freeCap("metal3", 3, 3);
+  base.reset();
+
+  auto c = std::make_unique<RegionAdjustmentCase>();
+  odb::dbTechLayer* m3 = c->layer("metal3");
+  odb::dbTechNonDefaultRule* ndr
+      = odb::dbTechNonDefaultRule::create(c->block(), "wide160");
+  ASSERT_NE(ndr, nullptr);
+  odb::dbTechLayerRule* lrule = odb::dbTechLayerRule::create(ndr, m3);
+  lrule->setWidth(160);  // < 180 -> sp=140, halo=209 -> blocks 3 tracks.
+  lrule->setSpacing(140);
+
+  const int yc = firstTrackInTile(3 * ts, 140, 280) + 5 * 280;
+  odb::dbNet* net = odb::dbNet::create(c->block(), "prerouted");
+  for (int x : {2 * ts + 200, 5 * ts + 200}) {
+    odb::dbBTerm* bt
+        = odb::dbBTerm::create(net, ("pr_" + std::to_string(x)).c_str());
+    odb::dbBPin* bp = odb::dbBPin::create(bt);
+    odb::dbBox::create(bp, m3, x - 50, yc - 50, x + 50, yc + 50);
+    bp->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  }
+  odb::dbWire* wire = odb::dbWire::create(net);
+  odb::dbWireEncoder enc;
+  enc.begin(wire);
+  enc.newPath(m3, odb::dbWireType::ROUTED, lrule);
+  enc.addPoint(2 * ts + 200, yc);
+  enc.addPoint(5 * ts + 200, yc);
+  enc.end();
+
+  c->route();
+  EXPECT_EQ(c->freeCap("metal3", 3, 3), base_cap - 3);
+
+  c->grt_.startIncremental();
+  c->grt_.addDirtyNet(net);
+  // Move pins to tile y=1 so rerouting frees tile (3, 3) completely.
+  for (odb::dbBTerm* bt : net->getBTerms()) {
+    for (odb::dbBPin* bp : bt->getBPins()) {
+      for (odb::dbBox* bx : bp->getBoxes()) {
+        const int x = (bx->xMin() + bx->xMax()) / 2;
+        odb::dbBox::create(bp, m3, x - 50, ts + 200, x + 50, ts + 300);
+        odb::dbBox::destroy(bx);
+        break;
+      }
+    }
+  }
+  c->grt_.endIncremental(/*save_guides=*/false);
+  EXPECT_EQ(c->freeCap("metal3", 3, 3), base_cap);
 }
 
 TEST_F(GlobalRouterTest, CugrPersistentWireCostViewMatchesFullExtraction)

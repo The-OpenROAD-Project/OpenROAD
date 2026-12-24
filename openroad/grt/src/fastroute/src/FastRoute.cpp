@@ -952,9 +952,12 @@ void FastRouteCore::releaseResourcesOnInterval(
     int y,
     int layer,
     bool is_horizontal,
-    const interval<int>::type& tile_reduce_interval,
-    const std::vector<int>& track_space)
+    const interval<int>::type& tile_reduce_interval)
 {
+  const int increase = static_cast<int>(boost::icl::size(tile_reduce_interval));
+  if (increase == 0) {
+    return;
+  }
   int edge_cap;
   // Get capacity on the position
   if (is_horizontal) {
@@ -962,15 +965,6 @@ void FastRouteCore::releaseResourcesOnInterval(
   } else {
     edge_cap = getEdgeCapacity(x, y, x, y + 1, layer);
   }
-  // Get total of resources to release
-  int increase = 0;
-  if (layer > 0 && layer <= track_space.size()) {
-    increase
-        = std::ceil(static_cast<float>(std::abs(tile_reduce_interval.upper()
-                                                - tile_reduce_interval.lower()))
-                    / track_space[layer - 1]);
-  }
-  // increase resource
   edge_cap += increase;
   if (is_horizontal) {
     addAdjustment(x, y, x + 1, y, layer, edge_cap, false);
@@ -985,7 +979,6 @@ void FastRouteCore::addVerticalAdjustments(
     const int layer,
     const interval<int>::type& first_tile_reduce_interval,
     const interval<int>::type& last_tile_reduce_interval,
-    const std::vector<int>& track_space,
     bool release)
 {
   // Add intervals to set or release resources for each tile
@@ -994,16 +987,16 @@ void FastRouteCore::addVerticalAdjustments(
       if (x == first_tile.getX()) {
         if (release) {
           releaseResourcesOnInterval(
-              x, y, layer, false, first_tile_reduce_interval, track_space);
-        } else {
+              x, y, layer, false, first_tile_reduce_interval);
+        } else if (!boost::icl::is_empty(first_tile_reduce_interval)) {
           vertical_blocked_intervals_[std::make_tuple(x, y, layer)]
               += first_tile_reduce_interval;
         }
       } else if (x == last_tile.getX()) {
         if (release) {
           releaseResourcesOnInterval(
-              x, y, layer, false, last_tile_reduce_interval, track_space);
-        } else {
+              x, y, layer, false, last_tile_reduce_interval);
+        } else if (!boost::icl::is_empty(last_tile_reduce_interval)) {
           vertical_blocked_intervals_[std::make_tuple(x, y, layer)]
               += last_tile_reduce_interval;
         }
@@ -1026,7 +1019,6 @@ void FastRouteCore::addHorizontalAdjustments(
     const int layer,
     const interval<int>::type& first_tile_reduce_interval,
     const interval<int>::type& last_tile_reduce_interval,
-    const std::vector<int>& track_space,
     bool release)
 {
   // Add intervals to set or release resources for each tile
@@ -1035,16 +1027,16 @@ void FastRouteCore::addHorizontalAdjustments(
       if (y == first_tile.getY()) {
         if (release) {
           releaseResourcesOnInterval(
-              x, y, layer, true, first_tile_reduce_interval, track_space);
-        } else {
+              x, y, layer, true, first_tile_reduce_interval);
+        } else if (!boost::icl::is_empty(first_tile_reduce_interval)) {
           horizontal_blocked_intervals_[std::make_tuple(x, y, layer)]
               += first_tile_reduce_interval;
         }
       } else if (y == last_tile.getY()) {
         if (release) {
           releaseResourcesOnInterval(
-              x, y, layer, true, last_tile_reduce_interval, track_space);
-        } else {
+              x, y, layer, true, last_tile_reduce_interval);
+        } else if (!boost::icl::is_empty(last_tile_reduce_interval)) {
           horizontal_blocked_intervals_[std::make_tuple(x, y, layer)]
               += last_tile_reduce_interval;
         }
@@ -1061,30 +1053,9 @@ void FastRouteCore::addHorizontalAdjustments(
   }
 }
 
-// Number of tracks to charge for the metal blocking one gcell edge.
-//
-// intervals holds disjoint intervals, so rounding each one up on its own would
-// charge a full track per fragment, making the total depend on how the blocked
-// region happens to be fragmented rather than on how much of it is covered.
-// That is also not monotonic: deleting metal that bridged two fragments splits
-// the span, each half is then rounded up separately, and the edge loses
-// capacity even though less of it is blocked. Summing the covered length and
-// rounding once keeps the charge a function of coverage alone.
-static int blockedTrackCount(const interval_set<int>& intervals,
-                             const int track_space)
-{
-  if (track_space <= 0) {
-    return 0;
-  }
-  int64_t blocked_length = 0;
-  for (const auto& interval_it : intervals) {
-    blocked_length += std::abs(interval_it.upper() - interval_it.lower());
-  }
-  return static_cast<int>(
-      std::ceil(static_cast<double>(blocked_length) / track_space));
-}
-
-void FastRouteCore::initBlockedIntervals(std::vector<int>& track_space)
+// Intervals hold disjoint blocked routing-track indices per gcell edge, so
+// union cardinality is exact and monotonic in the blocked set.
+void FastRouteCore::initBlockedIntervals()
 {
   // Calculate reduce for vertical tiles
   for (const auto& [tile, intervals] : vertical_blocked_intervals_) {
@@ -1093,12 +1064,7 @@ void FastRouteCore::initBlockedIntervals(std::vector<int>& track_space)
     int layer = std::get<2>(tile);
     int edge_cap = getEdgeCapacity(x, y, x, y + 1, layer);
     if (edge_cap > 0) {
-      int reduce = 0;
-      if (layer > 0 && layer <= track_space.size()) {
-        reduce = blockedTrackCount(intervals, track_space[layer - 1]);
-      }
-      edge_cap -= reduce;
-      edge_cap = std::max(edge_cap, 0);
+      edge_cap = std::max(edge_cap - static_cast<int>(intervals.size()), 0);
       addAdjustment(x, y, x, y + 1, layer, edge_cap, true);
     }
   }
@@ -1110,12 +1076,7 @@ void FastRouteCore::initBlockedIntervals(std::vector<int>& track_space)
     int layer = std::get<2>(tile);
     int edge_cap = getEdgeCapacity(x, y, x + 1, y, layer);
     if (edge_cap > 0) {
-      int reduce = 0;
-      if (layer > 0 && layer <= track_space.size()) {
-        reduce = blockedTrackCount(intervals, track_space[layer - 1]);
-      }
-      edge_cap -= reduce;
-      edge_cap = std::max(edge_cap, 0);
+      edge_cap = std::max(edge_cap - static_cast<int>(intervals.size()), 0);
       addAdjustment(x, y, x + 1, y, layer, edge_cap, true);
     }
   }

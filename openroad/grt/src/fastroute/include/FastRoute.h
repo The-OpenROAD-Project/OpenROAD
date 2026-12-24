@@ -417,15 +417,13 @@ class FastRouteCore
       int y,
       int layer,
       bool is_horizontal,
-      const interval<int>::type& tile_reduce_interval,
-      const std::vector<int>& track_space);
+      const interval<int>::type& tile_reduce_interval);
   void addVerticalAdjustments(
       const odb::Point& first_tile,
       const odb::Point& last_tile,
       int layer,
       const interval<int>::type& first_tile_reduce_interval,
       const interval<int>::type& last_tile_reduce_interval,
-      const std::vector<int>& track_space,
       bool release = false);
   void addHorizontalAdjustments(
       const odb::Point& first_tile,
@@ -433,7 +431,6 @@ class FastRouteCore
       int layer,
       const interval<int>::type& first_tile_reduce_interval,
       const interval<int>::type& last_tile_reduce_interval,
-      const std::vector<int>& track_space,
       bool release = false);
   void saveResourcesBeforeAdjustments();
   bool computeSuggestedAdjustment(int& suggested_adjustment);
@@ -441,7 +438,7 @@ class FastRouteCore
                               int y,
                               bool is_horizontal,
                               int& adjustment);
-  void initBlockedIntervals(std::vector<int>& track_space);
+  void initBlockedIntervals();
   void initAuxVar();
   NetRouteMap run();
   int totalOverflow() const { return total_overflow_; }

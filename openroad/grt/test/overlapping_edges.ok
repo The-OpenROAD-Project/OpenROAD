@@ -124,10 +124,10 @@ To avoid this warning in the future, remove this statement from the LEF file wit
 Layer     Direction    Resources     Resources    Reduction (%)
 ---------------------------------------------------------------
 li1        Vertical            0             0          0.00%
-met1       Horizontal      88234         58956          33.18%
-met2       Vertical        78089         51565          33.97%
-met3       Horizontal      56832         39032          31.32%
-met4       Vertical        38550         23329          39.48%
+met1       Horizontal      79568         53002          33.39%
+met2       Vertical        78089         51664          33.84%
+met3       Horizontal      55624         37904          31.86%
+met4       Vertical        38354         23231          39.43%
 met5       Horizontal      11536          5880          49.03%
 ---------------------------------------------------------------
 
@@ -136,25 +136,24 @@ met5       Horizontal      11536          5880          49.03%
 [INFO GRT-0102] Start extra iteration 2/50
 [INFO GRT-0102] Start extra iteration 3/50
 [INFO GRT-0102] Start extra iteration 4/50
-[INFO GRT-0102] Start extra iteration 5/50
-[INFO GRT-0197] Via related to pin nodes: 42911
-[INFO GRT-0198] Via related Steiner nodes: 1087
+[INFO GRT-0197] Via related to pin nodes: 43082
+[INFO GRT-0198] Via related Steiner nodes: 1059
 [INFO GRT-0199] Via filling finished.
-[INFO GRT-0111] Final number of vias: 55886
-[INFO GRT-0112] Final usage 3D: 216020
+[INFO GRT-0111] Final number of vias: 56214
+[INFO GRT-0112] Final usage 3D: 216875
 
 [INFO GRT-0096] Final congestion report:
 Layer         Resource        Demand        Usage (%)    Max H / Max V / Total Congestion
 ---------------------------------------------------------------------------------------
 li1                  0             0            0.00%             0 /  0 /  0
-met1             58956         16491           27.97%             0 /  0 /  0
-met2             51565         23193           44.98%             0 /  0 /  0
-met3             39032          3178            8.14%             0 /  0 /  0
-met4             23329          5469           23.44%             0 /  0 /  0
-met5              5880            31            0.53%             0 /  0 /  0
+met1             53002         16066           30.31%             0 /  0 /  0
+met2             51664         23108           44.73%             0 /  0 /  0
+met3             37904          3344            8.82%             0 /  0 /  0
+met4             23231          5596           24.09%             0 /  0 /  0
+met5              5880           119            2.02%             0 /  0 /  0
 ---------------------------------------------------------------------------------------
-Total           178762         48362           27.05%             0 /  0 /  0
+Total           171681         48233           28.09%             0 /  0 /  0
 
-[INFO GRT-0018] Total wirelength: 466729 um
+[INFO GRT-0018] Total wirelength: 466364 um
 [INFO GRT-0014] Routed nets: 7064
 No differences found.
