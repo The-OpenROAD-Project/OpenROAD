@@ -40,6 +40,17 @@
     "bazel/gpu/cuda_placement_new.h was verified against libc++ 22 and 23 only. Re-check it against this libc++'s <__new/placement_new_delete.h> and widen the version range."
 #endif
 
+// clang 23.1.8 and later: cuda_wrappers/new itself declares the __device__
+// placement overloads (the host ones come from libc++ as usual), and it
+// cannot coexist with the __host__ __device__ definitions below ("__device__
+// function 'operator new' cannot overload __host__ __device__ function").
+// Including <new> here, ahead of every other header, is enough: the wrapper
+// is then in place before any granular libc++ header or Kokkos code needs the
+// device overloads, which is the gap the shim below was written to close.
+#if __clang_major__ > 23 || (__clang_major__ == 23 && __clang_patchlevel__ >= 8)
+#include <new>
+#else
+
 #ifndef _LIBCPP___NEW_PLACEMENT_NEW_DELETE_H
 #define _LIBCPP___NEW_PLACEMENT_NEW_DELETE_H
 
@@ -72,3 +83,5 @@ inline OPENROAD_CUDA_HD void operator delete[](void*, void*) noexcept
 #undef OPENROAD_CUDA_HD
 
 #endif  // _LIBCPP___NEW_PLACEMENT_NEW_DELETE_H
+
+#endif  // clang < 23.1.8
