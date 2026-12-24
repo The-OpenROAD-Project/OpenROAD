@@ -54,10 +54,15 @@ locally, or keep `--config=opt` to hit CI's cached Linux results; keep
 | `bazel-nogui` | `bazelisk build --//:platform=cli //:openroad` |
 
 - `bazel-ci` checks C++, Python, Tcl, Bazel, and YAML formatting, lints
-  Tcl, Bazel, and web files, checks the web npm lock against `package.json`
-  (`//openroad/web/test:npm_lock_test`), and tests the generated web bundles
-  (`//openroad/web/test:bundle_test`). Run `bazelisk test //:lint_test` for
-  the lint checks, or `bazelisk test //openroad/web/test:npm_lock_test //openroad/web/test:bundle_test`
+  Tcl, Bazel, and web files, checks `.ok` files for `Differences found `
+  (`//:ok_files_test`), checks generated ODB files
+  (`//openroad/odb/src/codeGenerator:odb_generated_test`), checks the web npm
+  lock against `package.json` (`//openroad/web/test:npm_lock_test`), and tests
+  the generated web bundles (`//openroad/web/test:bundle_test`). Run
+  `bazelisk test //:lint_test` for the lint and `.ok` checks,
+  `bazelisk test //openroad/odb/src/codeGenerator:odb_generated_test` for ODB
+  generation, or
+  `bazelisk test //openroad/web/test:npm_lock_test //openroad/web/test:bundle_test`
   for the web checks.
 - Flow tests are tagged `manual`, so `...` skips them; name them
   explicitly. Each checks `test/<design>_<platform>.metrics_limits`.
