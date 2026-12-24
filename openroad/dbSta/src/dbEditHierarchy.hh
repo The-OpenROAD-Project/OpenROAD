@@ -55,6 +55,16 @@ class dbEditHierarchy
                                const char* connection_name,
                                odb::dbModNet*& top_mod_net,
                                odb::dbModITerm*& top_mod_iterm) const;
+  // Make the path of hierarchical nets from source_pin up to
+  // lowest_common_module, which is above the module of source_pin.  The
+  // part of the path that an earlier connection made is used again: a new
+  // path from the bottom would take source_pin off its hierarchical net and
+  // leave what that net leads to without a driver.
+  void createSourceHierarchy(odb::dbITerm* source_pin,
+                             odb::dbModule* lowest_common_module,
+                             const char* connection_name,
+                             odb::dbModNet*& top_mod_net,
+                             odb::dbModITerm*& top_mod_iterm) const;
   void reassociatePinConnection(Pin* pin);
   std::string makeUniqueName(odb::dbModule* module,
                              std::string_view name,
