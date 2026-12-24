@@ -55,6 +55,25 @@ cc_library(
     ],
 )
 
+# The private network headers, for the unit tests in test/cpp.
+cc_library(
+    name = "psm_internal",
+    testonly = True,
+    hdrs = [
+        "src/connection.h",
+        "src/ir_network.h",
+        "src/node.h",
+    ],
+    strip_include_prefix = "src",
+    visibility = ["//openroad/psm/test:__pkg__"],
+    deps = [
+        ":psm",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "@boost.geometry",
+    ],
+)
+
 cc_library(
     name = "ui",
     srcs = [

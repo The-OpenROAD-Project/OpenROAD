@@ -95,8 +95,9 @@ function ownersForPath(rules, path) {
 // (with the CODEOWNERS spelling) or null.
 function resolveLabels(rules, labels) {
   const modules = new Map();
+  // The trailing slash is optional: a submodule entry (openroad/sta) has none.
   for (const rule of rules) {
-    const m = rule.pattern.match(/^\/openroad\/([^/*]+)\/$/);
+    const m = rule.pattern.match(/^\/openroad\/([^/*]+)\/?$/);
     if (m) {
       modules.set(m[1].toLowerCase(), m[1]);
     }

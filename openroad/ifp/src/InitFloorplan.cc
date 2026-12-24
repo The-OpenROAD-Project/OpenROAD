@@ -438,6 +438,24 @@ static int applyRowParity(int rows_y, const RowParity row_parity)
   return rows_y;
 }
 
+// Returns how many rows of site fit in core_dy above y_offset. Parity sets
+// the base row count, which decides the rail on the core's top edge. A 2kH
+// row starts and ends on the same rail, so even-multiple sites fill the
+// parity-rounded base rows; other sites round their own count.
+static int siteRowCount(const int core_dy,
+                        const int y_offset,
+                        const odb::dbSite* site,
+                        const odb::dbSite* base_site,
+                        const RowParity row_parity)
+{
+  const int parity_dy = isEvenMultipleSite(site, base_site)
+                            ? base_site->getHeight()
+                            : site->getHeight();
+  const int rows_dy
+      = applyRowParity(core_dy / parity_dy, row_parity) * parity_dy;
+  return std::max(0, rows_dy - y_offset) / site->getHeight();
+}
+
 void InitFloorplan::makeRowsWithSpacing(
     int core_space_bottom,
     int core_space_top,
@@ -761,7 +779,7 @@ odb::PtrSet<odb::dbSite> InitFloorplan::findPowerOffsetSites(
   odb::PtrSet<dbSite> warned_sites;
   for (dbLib* lib : block_->getDb()->getLibs()) {
     for (dbMaster* master : lib->getMasters()) {
-      if (master->getType() != odb::dbMasterType::CORE) {
+      if (!master->getType().isCore()) {
         continue;
       }
       // Only single-row masters define a site's rail phase; taller masters
@@ -873,9 +891,8 @@ void InitFloorplan::makeUniformRows(
   auto make_rows = [&](dbSite* site) -> int {
     const uint32_t site_dy = site->getHeight();
     const int y_offset = offset_sites.contains(site) ? ref_height : 0;
-    const int available_dy = std::max(0, core_dy - y_offset);
     const int rows_y
-        = applyRowParity(available_dy / static_cast<int>(site_dy), row_parity);
+        = siteRowCount(core_dy, y_offset, site, base_site, row_parity);
     const bool flip = flipped_sites.contains(site);
 
     int y = core.yMin() + y_offset;
@@ -1364,6 +1381,7 @@ void InitFloorplan::makePolygonRowsScanline(
       }
       const int y_offset = offset_sites.contains(site) ? ref_height : 0;
       makeUniformRowsPolygon(site,
+                             base_site,
                              core_polygon,
                              snapped_bbox,
                              row_parity,
@@ -1451,6 +1469,7 @@ std::vector<odb::Rect> InitFloorplan::intersectRowWithPolygon(
 
 void InitFloorplan::makeUniformRowsPolygon(
     odb::dbSite* site,
+    odb::dbSite* base_site,
     const odb::Polygon& core_polygon,
     const odb::Rect& core_bbox,
     RowParity row_parity,
@@ -1461,9 +1480,8 @@ void InitFloorplan::makeUniformRowsPolygon(
   const uint32_t site_dy = site->getHeight();
   const int core_dy = core_bbox.dy();
 
-  const int available_dy = std::max(0, core_dy - y_offset);
   const int total_rows_y
-      = applyRowParity(available_dy / static_cast<int>(site_dy), row_parity);
+      = siteRowCount(core_dy, y_offset, site, base_site, row_parity);
   const bool flip = flipped_sites.contains(site);
 
   int rows_created = 0;

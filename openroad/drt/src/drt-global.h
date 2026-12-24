@@ -135,8 +135,6 @@ struct RouterConfiguration
 constexpr int DIRBITSIZE = 3;
 constexpr int WAVEFRONTBUFFERSIZE = 2;
 constexpr int WAVEFRONTBITSIZE = (WAVEFRONTBUFFERSIZE * DIRBITSIZE);
-constexpr int WAVEFRONTBUFFERHIGHMASK
-    = (111 << ((WAVEFRONTBUFFERSIZE - 1) * DIRBITSIZE));
 
 constexpr int LARGE_NET_FANOUT_THRESHOLD = 100;
 

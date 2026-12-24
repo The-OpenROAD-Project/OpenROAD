@@ -586,8 +586,9 @@ class FlexDRWorker
   // tiles only, see route_queue_markersGrew)
   bool stopOnMarkerGrowth_{false};
   std::map<FlexMazeIdx, drAccessPattern*> apSVia_;
-  std::set<FlexMazeIdx> planarHistoryMarkers_;
-  std::set<FlexMazeIdx> viaHistoryMarkers_;
+  std::vector<frMIdx> planarHistoryIdxs_;
+  std::vector<frMIdx> viaHistoryIdxs_;
+  std::vector<FlexMazeIdx> invalidViaHistoryMarkers_;
   std::vector<std::set<FlexMazeIdx>> historyMarkers_;
 
   // local storage

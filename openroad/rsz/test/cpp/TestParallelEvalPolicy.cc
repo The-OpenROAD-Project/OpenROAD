@@ -10,9 +10,12 @@
 #include <cstddef>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -1019,6 +1022,7 @@ TEST(TestParallelEvalRules, ParallelEvalStallWindowFollowsThePeriod)
   EXPECT_TRUE(windowStallsAfterGains(config, period, -100e-12f, 0.5f * step));
   EXPECT_FALSE(windowStallsAfterGains(config, period, -0.5e-12f, 2.0f * step));
   EXPECT_FALSE(windowStallsAfterGains(config, period, -100e-12f, 2.0f * step));
+  EXPECT_FALSE(windowStallsAfterGains(config, period, -100e-12f, 1.2f * step));
 }
 
 // A tail batch is WNS progress only when it gains a share of the reference
@@ -1242,6 +1246,81 @@ TEST_F(TestResizerMt, RebufferMtDropsTreeWithDontTouchLoadBehindBuffer)
   EXPECT_EQ(std::ranges::count(buffered_after, load_pin), 0);
 }
 
+// Resizer::makeBufferedNet() returns nullptr without a parasitics source, and
+// in placement mode whenever any flat pin on the driver net is unplaced.  Both
+// BufferGenerator and RebufferMtGenerator must reject such targets in
+// isApplicable() instead of calling makeBufferedNet() and warning RSZ-0075.
+TEST_F(TestResizerMt, BufferGeneratorsRejectNetWithoutBufferedNet)
+{
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+  ep_.estimateWireParasitics();
+  resizer_.runRepairSetupPreamble();
+
+  MoveCommitter committer(resizer_);
+  committer.init();
+  OptimizerRunConfig run_config;
+  const OptimizationPolicyConfig legacy_config;
+  const OptimizationPolicyConfig pe_config
+      = OptimizationPolicyConfig::forParallelEval(RepairEffort::kHigh);
+  BufferGenerator legacy_generator(
+      makeGeneratorContext(resizer_, committer, run_config, legacy_config));
+  RebufferMtGenerator pe_generator(
+      makeGeneratorContext(resizer_, committer, run_config, pe_config));
+
+  Target target = makeTarget("out0", "target", "Z");
+  target.fanout = 3;
+  target.estimator_context = DelayEstimator::buildContext(resizer_, target, 0);
+
+  // 1. All instances unplaced (pre-place netlist).
+  for (odb::dbInst* inst : block_->getInsts()) {
+    inst->setPlacementStatus(odb::dbPlacementStatus::NONE);
+  }
+  EXPECT_FALSE(legacy_generator.isApplicable(target));
+  EXPECT_FALSE(pe_generator.isApplicable(target));
+
+  // 2. Driver placed, but a load on the same flat net is still unplaced.
+  odb::dbNet* db_net = db_network_->findFlatDbNet(target.driver_pin);
+  ASSERT_NE(db_net, nullptr);
+  odb::dbInst* driver_inst = db_network_->staToDb(target.inst(resizer_));
+  ASSERT_NE(driver_inst, nullptr);
+  driver_inst->setLocation(1000, 1000);
+  driver_inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  EXPECT_FALSE(legacy_generator.isApplicable(target));
+  EXPECT_FALSE(pe_generator.isApplicable(target));
+
+  // 3. Once every pin on the net is placed, both generators accept the target.
+  int x = 1000;
+  for (odb::dbITerm* iterm : db_net->getITerms()) {
+    odb::dbInst* inst = iterm->getInst();
+    inst->setLocation(x, 1000);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    x += 200000;
+  }
+  EXPECT_TRUE(legacy_generator.isApplicable(target));
+  EXPECT_TRUE(pe_generator.isApplicable(target));
+
+  // 4. An unplaced port rejects the net even when its instances are placed.
+  Target port_target = makeTarget("out0", "load0", "Z");
+  port_target.fanout = 1;
+  port_target.estimator_context
+      = DelayEstimator::buildContext(resizer_, port_target, 0);
+  EXPECT_FALSE(legacy_generator.isApplicable(port_target));
+  EXPECT_FALSE(pe_generator.isApplicable(port_target));
+
+  odb::dbBPin* bpin = odb::dbBPin::create(block_->findBTerm("out0"));
+  odb::dbBox::create(
+      bpin, db_->getTech()->findLayer("metal1"), 0, 0, 1000, 1000);
+  bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  EXPECT_TRUE(legacy_generator.isApplicable(port_target));
+  EXPECT_TRUE(pe_generator.isApplicable(port_target));
+
+  // 5. Without a parasitics source, even a fully placed net is rejected.
+  ep_.setParasiticsSrc(est::ParasiticsSrc::kNone);
+  EXPECT_FALSE(legacy_generator.isApplicable(target));
+  EXPECT_FALSE(pe_generator.isApplicable(target));
+}
+
 TEST_F(TestResizerMt, BottleneckAnalysisWeighsTheViolatingCone)
 {
   resizer_.runRepairSetupPreamble();
@@ -1317,6 +1396,213 @@ TEST_F(TestResizerMt, BottleneckAnalysisWeighsTheNewestVertex)
       .bottleneck_exponent = 2.0f,
   };
   EXPECT_GT(analysis.bottleneckPriorityScore(1.0f, newest, priority), 1.0f);
+}
+
+namespace {
+
+// kWide registers src<i> meet in one buffer, "shared", which drives kWide
+// registers dst<i>.  Next to them, src_alone drives dst_alone directly.  kWide
+// is above the 64 endpoints or startpoints that one bitset word holds.
+class TestResizerMtWideCone : public TestResizerMt
+{
+ protected:
+  static constexpr int kWide = 70;
+  // Above every slack, so every vertex violates.
+  static constexpr float kMargin = 10e-9f;
+
+  void SetUp() override
+  {
+    TestResizerMt::SetUp();
+    std::vector<std::string> level;
+    for (int i = 0; i < kWide; ++i) {
+      const std::string id = std::to_string(i);
+      makeInst("src" + id, "DFF_X1", {{"CK", "clk"}, {"Q", "q" + id}});
+      level.push_back("q" + id);
+    }
+    // An OR tree brings the launched paths together.
+    int gates = 0;
+    while (level.size() > 1) {
+      std::vector<std::string> next;
+      for (size_t i = 0; i + 1 < level.size(); i += 2) {
+        const std::string gate = "or" + std::to_string(gates++);
+        makeInst(gate,
+                 "OR2_X1",
+                 {{"A1", level[i]}, {"A2", level[i + 1]}, {"ZN", gate + "_z"}});
+        next.push_back(gate + "_z");
+      }
+      if (level.size() % 2 == 1) {
+        next.push_back(level.back());
+      }
+      level = next;
+    }
+    makeInst("shared", "BUF_X16", {{"A", level.front()}, {"Z", "wide"}});
+    for (int i = 0; i < kWide; ++i) {
+      makeInst(
+          "dst" + std::to_string(i), "DFF_X1", {{"CK", "clk"}, {"D", "wide"}});
+    }
+    makeInst(
+        "src_alone", "DFF_X1", {{"CK", "clk"}, {"D", "q0"}, {"Q", "alone"}});
+    makeInst("dst_alone", "DFF_X1", {{"CK", "clk"}, {"D", "alone"}});
+    sta_->updateTiming(true);
+    sta_->findRequireds();
+
+    // Distinct endpoint slacks tell the endpoints apart in the sums.
+    for (int i = 0; i < kWide; ++i) {
+      endpoints_.emplace_back(pin("dst" + std::to_string(i) + "/D"),
+                              i * -10e-12f);
+    }
+    endpoints_.emplace_back(pin("dst_alone/D"), -3e-9f);
+  }
+
+  // Key of `pins`: Master pin name. Value: Name of the net to connect.
+  void makeInst(const std::string& name,
+                const char* master,
+                const std::map<std::string, std::string>& pins)
+  {
+    odb::dbInst* inst
+        = odb::dbInst::create(block_, db_->findMaster(master), name.c_str());
+    for (const std::pair<const std::string, std::string>& pin : pins) {
+      odb::dbNet* net = block_->findNet(pin.second.c_str());
+      if (net == nullptr) {
+        net = odb::dbNet::create(block_, pin.second.c_str());
+      }
+      inst->findITerm(pin.first.c_str())->connect(net);
+    }
+  }
+
+  const sta::Pin* pin(const std::string& name) const
+  {
+    const sta::Pin* found = db_network_->findPin(name);
+    EXPECT_NE(found, nullptr) << name;
+    return found;
+  }
+
+  sta::Vertex* driver(const std::string& name) const
+  {
+    return sta_->graph()->pinDrvrVertex(pin(name));
+  }
+
+  sta::Vertex* load(const std::string& name) const
+  {
+    return sta_->graph()->pinLoadVertex(pin(name));
+  }
+
+  // The deficit the analysis reads from STA at a launching register.
+  float launchDeficit(const std::string& name) const
+  {
+    return kMargin
+           - sta::delayAsFloat(sta_->slack(driver(name), sta::MinMax::max()));
+  }
+
+  static float sumDeficits(
+      const std::span<const BottleneckAnalysis::EndpointSlack> endpoints)
+  {
+    float sum = 0.0f;
+    for (const BottleneckAnalysis::EndpointSlack& endpoint : endpoints) {
+      sum += kMargin - sta::delayAsFloat(endpoint.second);
+    }
+    return sum;
+  }
+
+  void expectDeficits(const BottleneckAnalysis& analysis,
+                      const sta::Vertex* vertex,
+                      const float startpoint_sum,
+                      const float endpoint_sum) const
+  {
+    const std::optional<ResizerTestPeer::ConeDeficits> deficits
+        = ResizerTestPeer::coneDeficits(analysis, vertex);
+    ASSERT_TRUE(deficits.has_value());
+    EXPECT_NEAR(deficits->startpoint_deficit_sum,
+                startpoint_sum,
+                1e-4f * startpoint_sum);
+    EXPECT_NEAR(
+        deficits->endpoint_deficit_sum, endpoint_sum, 1e-4f * endpoint_sum);
+  }
+
+  // dst0 to dst<kWide - 1>, then dst_alone.
+  std::vector<BottleneckAnalysis::EndpointSlack> endpoints_;
+};
+
+}  // namespace
+
+// Every vertex sums the distinct endpoints it reaches and the distinct
+// startpoints that reach it, also past the first bitset word.
+TEST_F(TestResizerMtWideCone, BottleneckAnalysisSumsOverManyEndpoints)
+{
+  BottleneckAnalysis analysis(sta_.get(), sta::MinMax::max());
+  // A repeated endpoint counts once and one above the margin not at all.
+  std::vector<BottleneckAnalysis::EndpointSlack> endpoints = endpoints_;
+  endpoints.push_back(endpoints_.front());
+  endpoints.emplace_back(pin("src_alone/D"), 2 * kMargin);
+  analysis.analyze(endpoints, kMargin, 1024, 1024);
+
+  float all_starts = 0.0f;
+  for (int i = 0; i < kWide; ++i) {
+    all_starts += launchDeficit("src" + std::to_string(i) + "/Q");
+  }
+  const float all_ends = sumDeficits(std::span(endpoints_).first(kWide));
+  expectDeficits(analysis, driver("shared/Z"), all_starts, all_ends);
+  for (const int i : {0, 1, 63, 64, kWide - 1}) {
+    const std::string id = std::to_string(i);
+    expectDeficits(analysis,
+                   driver("src" + id + "/Q"),
+                   launchDeficit("src" + id + "/Q"),
+                   all_ends);
+    expectDeficits(analysis,
+                   load("dst" + id + "/D"),
+                   all_starts,
+                   sumDeficits(std::span(endpoints_).subspan(i, 1)));
+  }
+
+  // The lone path shares nothing, and the cone stops at its register.
+  const float lone_end = sumDeficits(std::span(endpoints_).last(1));
+  expectDeficits(
+      analysis, driver("src_alone/Q"), launchDeficit("src_alone/Q"), lone_end);
+  EXPECT_FALSE(
+      ResizerTestPeer::coneDeficits(analysis, load("src_alone/D")).has_value());
+
+  // The shared buffer is the worst bottleneck; the others rank by the square
+  // root of their two sums against it.
+  const BatchPriorityConfig priority{
+      .bottleneck_scale = 2.0f,
+      .bottleneck_exponent = 1.0f,
+  };
+  EXPECT_NEAR(
+      analysis.bottleneckPriorityScore(5.0f, driver("shared/Z"), priority),
+      5.0f * 3.0f,
+      1e-3f);
+  const float lone_ratio = std::sqrt(launchDeficit("src_alone/Q") * lone_end
+                                     / (all_starts * all_ends));
+  EXPECT_NEAR(
+      analysis.bottleneckPriorityScore(5.0f, driver("src_alone/Q"), priority),
+      5.0f * (1.0f + 2.0f * lone_ratio),
+      1e-3f);
+}
+
+// The caps keep the first endpoints of the list and the worst startpoints.
+TEST_F(TestResizerMtWideCone, BottleneckAnalysisCapsEndpointsAndStartpoints)
+{
+  BottleneckAnalysis analysis(sta_.get(), sta::MinMax::max());
+  analysis.analyze(std::span(endpoints_).first(kWide),
+                   kMargin,
+                   /*max_endpoints=*/66,
+                   /*max_startpoints=*/10);
+  std::vector<float> starts;
+  starts.reserve(kWide);
+  for (int i = 0; i < kWide; ++i) {
+    starts.push_back(launchDeficit("src" + std::to_string(i) + "/Q"));
+  }
+  std::ranges::sort(starts, std::greater<float>());
+  float worst_starts = 0.0f;
+  for (int i = 0; i < 10; ++i) {
+    worst_starts += starts[i];
+  }
+  expectDeficits(analysis,
+                 driver("shared/Z"),
+                 worst_starts,
+                 sumDeficits(std::span(endpoints_).first(66)));
+  EXPECT_FALSE(
+      ResizerTestPeer::coneDeficits(analysis, load("dst66/D")).has_value());
 }
 
 // Levelization skips a disabled preset/clear arc, so RN can sit above Q.  The
@@ -1462,6 +1748,232 @@ TEST(TestParallelEvalRules, ParallelEvalWnsTailStopPrecedence)
   ResizerTestPeer::batches(tail) = 0;
   ResizerTestPeer::endpoints(tail) = config.wns_tail_max_endpoints;
   EXPECT_EQ(tail.nextStep(1, 100.0, reason), WnsTail::Step::kStop);
+}
+
+// Work is the weighted sum of the five counts.
+TEST(TestParallelEvalRules, ParallelEvalWorkMeterWeighsEveryCount)
+{
+  const ParallelEvalPolicyConfig config{
+      .priority = {},
+      .work_sta_per_vertex = 0.5f,
+      .work_per_pending_net = 2.0f,
+      .work_per_estimate = 3.0f,
+      .work_per_plan = 5.0f,
+      .work_per_endpoint = 7.0f,
+  };
+  WorkMeter meter;
+  meter.reset(/*graph_vertices=*/8);
+  EXPECT_DOUBLE_EQ(meter.seconds(config), 0.0);
+  meter.addTimingUpdate(/*pending_nets=*/3);
+  meter.addTimingUpdate(/*pending_nets=*/4);
+  meter.addEstimates(5);
+  meter.addPlanRequest();
+  meter.addPlanRequest();
+  meter.addEndpoints(6);
+  EXPECT_DOUBLE_EQ(meter.seconds(config),
+                   0.5 * 8 * 2 + 2 * (3 + 4) + 3 * 5 + 5 * 2 + 7 * 6);
+}
+
+// Without WNS gains, a batch is progress when TNS moves by its share of the
+// initial TNS.
+TEST(TestParallelEvalRules, ParallelEvalStallProgressFollowsTheInitialTns)
+{
+  const ParallelEvalPolicyConfig config{.priority = {}, .stall_max_batches = 2};
+  const float initial_tns = -10e-9f;
+  const float step = 10e-9f * config.progress_tns_pct / 100.0f;
+  StallMonitor stall(config);
+  const auto stalls_after_two_gains = [&](const float gain) {
+    stall.reset(initial_tns, 500e-12f);
+    stall.beginBatch(config.min_batch_cap, 10);
+    for (int save = 0; save < 2; ++save) {
+      EXPECT_EQ(stall.stall(), StallMonitor::Stall::kNone);
+      stall.onSaved(-5e-9f, -1e-10f, -1e-10f, -5e-9f + gain, 0.0);
+    }
+    return stall.stall() == StallMonitor::Stall::kBatches;
+  };
+  EXPECT_TRUE(stalls_after_two_gains(0.7f * step));
+  EXPECT_FALSE(stalls_after_two_gains(1.4f * step));
+}
+
+// Moves without progress add up over missed and saved batches.
+TEST(TestParallelEvalRules, ParallelEvalStallCountsTheMovesOfEveryBatch)
+{
+  const ParallelEvalPolicyConfig config{
+      .min_batch_cap = 10,
+      .priority = {},
+      .stall_batches = 2,
+  };
+  StallMonitor stall(config);
+  stall.reset(-1e-9f, 500e-12f);
+  stall.beginBatch(/*batch_cap=*/5, 10);
+  ASSERT_EQ(stall.moveBudget(), 20);
+  stall.endBatch(12);
+  stall.onMissed();
+  EXPECT_EQ(stall.stall(), StallMonitor::Stall::kNone);
+  stall.endBatch(8);
+  stall.onSaved(-1e-9f, -1e-10f, -1e-10f, -1e-9f, 0.0);
+  EXPECT_EQ(stall.stall(), StallMonitor::Stall::kMoves);
+
+  // A saved batch with progress clears both counts.
+  stall.endBatch(8);
+  stall.onSaved(-1e-9f, -1e-10f, 0.0f, -1e-9f, 0.0);
+  EXPECT_EQ(stall.stall(), StallMonitor::Stall::kNone);
+}
+
+// The cone weight ranks the targets for the first stalled batches only.
+TEST(TestParallelEvalRules, ParallelEvalConeWeightLastsForItsBatches)
+{
+  ParallelEvalPolicyConfig config;
+  config.priority.bottleneck_max_wns_stall_batches = 3;
+  StallMonitor stall(config);
+  stall.reset(-1e-9f, 500e-12f);
+  EXPECT_FALSE(stall.weightsPriority());
+  for (int save = 1; save <= 4; ++save) {
+    stall.onSaved(-1e-9f, -1e-10f, -1e-10f, -1e-9f, 0.0);
+    EXPECT_EQ(stall.weightsPriority(), save <= 3) << save;
+  }
+}
+
+// With WNS and TNS flat, the window keeps the batches going while they are
+// cheap or while the failing endpoint count falls fast enough.
+TEST(TestParallelEvalRules, ParallelEvalStallWindowWeighsWorkAndEndpoints)
+{
+  const ParallelEvalPolicyConfig config{
+      .priority = {},
+      .stall_window = 3,
+      .stall_failing_endpoint_pct = 10.0f,
+      .stall_window_min_work = 30.0f,
+  };
+  // Four saves; the window compares the last three.
+  const auto stalls = [&](const std::vector<int>& failing_endpoints,
+                          const double work_per_save) {
+    StallMonitor stall(config);
+    stall.reset(-1e-9f, 500e-12f);
+    double work = 1000.0;
+    for (const int failing : failing_endpoints) {
+      EXPECT_FALSE(stall.windowStalled());
+      stall.beginBatch(config.min_batch_cap, failing);
+      stall.onSaved(-1e-9f, -1e-10f, -1e-10f, -1e-9f, work);
+      work += work_per_save;
+    }
+    return stall.windowStalled();
+  };
+  // Two intervals of 14 and 16 around the minimum of 30.
+  EXPECT_FALSE(stalls({100, 100, 100, 100}, 14.0));
+  EXPECT_TRUE(stalls({100, 100, 100, 100}, 16.0));
+  // An average drop of 10 and of 7 per save against 10% of the last count.
+  EXPECT_FALSE(stalls({100, 100, 90, 80}, 100.0));
+  EXPECT_TRUE(stalls({100, 100, 90, 86}, 100.0));
+}
+
+// The tail starts once, unless it is off, and its work budget is a share of
+// the batch stage's work above a floor.
+TEST(TestParallelEvalRules, ParallelEvalTailStartsOnceWithItsBudget)
+{
+  const ParallelEvalPolicyConfig off{.priority = {}, .wns_tail_endpoints = 0};
+  WnsTail no_tail(off);
+  EXPECT_FALSE(no_tail.start(100.0, 500e-12f));
+  EXPECT_FALSE(no_tail.active());
+
+  const ParallelEvalPolicyConfig config{
+      .priority = {},
+      .wns_tail_work_pct = 50.0f,
+      .wns_tail_min_work = 60.0f,
+  };
+  WnsTail tail(config);
+  ASSERT_TRUE(tail.start(400.0, 500e-12f));
+  EXPECT_TRUE(tail.active());
+  EXPECT_DOUBLE_EQ(tail.workBudget(), 200.0);
+  EXPECT_FALSE(tail.start(400.0, 500e-12f));
+
+  // The budget counts from the start of the tail and may be used up.
+  const char* reason = nullptr;
+  EXPECT_EQ(tail.nextStep(1, 600.0, reason), WnsTail::Step::kContinue);
+  EXPECT_EQ(tail.nextStep(1, 601.0, reason), WnsTail::Step::kStop);
+
+  WnsTail floored(config);
+  ASSERT_TRUE(floored.start(10.0, 500e-12f));
+  EXPECT_DOUBLE_EQ(floored.workBudget(), 60.0);
+}
+
+// Saves double the tail batch up to its cap, a miss drops it to one move and
+// widening raises the endpoints and the cap.
+TEST(TestParallelEvalRules, ParallelEvalTailBatchCapFollowsTheSaves)
+{
+  const ParallelEvalPolicyConfig config{
+      .priority = {},
+      .wns_tail_endpoints = 8,
+      .wns_tail_batch = 4,
+      .wns_tail_grow = 3,
+      .wns_tail_max_endpoints = 30,
+  };
+  WnsTail tail(config);
+  ASSERT_TRUE(tail.start(0.0, 500e-12f));
+  EXPECT_EQ(tail.batchCap(), 1);
+  const auto cap_after_saves = [&tail](const int saves) {
+    for (int save = 0; save < saves; ++save) {
+      tail.afterBatch(-1e-10f, -1e-10f, true);
+    }
+    return tail.batchCap();
+  };
+  EXPECT_EQ(cap_after_saves(1), 2);
+  EXPECT_EQ(cap_after_saves(1), 4);
+  EXPECT_EQ(cap_after_saves(1), 4);
+  tail.afterBatch(-1e-10f, -1e-10f, false);
+  EXPECT_EQ(tail.batchCap(), 1);
+  EXPECT_EQ(tail.batches(), 4);
+
+  tail.widen();
+  EXPECT_EQ(tail.endpoints(), 24);
+  EXPECT_EQ(cap_after_saves(5), 12);
+  tail.widen();
+  EXPECT_EQ(tail.endpoints(), 30);
+}
+
+// Speculation needs a stalled greedy stage, keeps a limited number of missed
+// batches and is judged only when it ends.
+TEST(TestParallelEvalRules, ParallelEvalTailLimitsSpeculation)
+{
+  const ParallelEvalPolicyConfig config{
+      .priority = {},
+      .wns_tail_speculate = 2,
+  };
+  WnsTail tail(config);
+  ASSERT_TRUE(tail.start(0.0, 500e-12f));
+  EXPECT_FALSE(tail.maySpeculate());
+  tail.beginSpeculativeStage();
+  EXPECT_TRUE(tail.maySpeculate());
+  tail.keepSpeculative({{.inst = nullptr, .name = "a"}});
+  EXPECT_TRUE(tail.speculating());
+  EXPECT_TRUE(tail.maySpeculate());
+  tail.afterBatch(-1e-10f, -1e-10f, false);
+  EXPECT_EQ(ResizerTestPeer::batchesWithoutGain(tail), 0);
+  tail.keepSpeculative({{.inst = nullptr, .name = "b"}});
+  EXPECT_FALSE(tail.maySpeculate());
+
+  const std::vector<InstanceRecord> kept = tail.endSpeculation();
+  ASSERT_EQ(kept.size(), 2);
+  EXPECT_EQ(kept[0].name, "a");
+  EXPECT_EQ(kept[1].name, "b");
+  EXPECT_FALSE(tail.speculating());
+  EXPECT_TRUE(tail.endSpeculation().empty());
+  tail.afterBatch(-1e-10f, -1e-10f, false);
+  EXPECT_EQ(ResizerTestPeer::batchesWithoutGain(tail), 1);
+}
+
+// A tabu set at batch 2 for 3 batches ends at batch 5.
+TEST_F(TestResizerMt, ParallelEvalTabuEndsAfterItsBatches)
+{
+  const ParallelEvalPolicyConfig config{.priority = {}, .miss_tabu_batches = 3};
+  MissTabu tabu(config);
+  tabu.reset(db_network_);
+  sta::Instance* inst = db_network_->findInstance("target");
+  tabu.addTabu(inst, /*now=*/2);
+  tabu.expire(4);
+  EXPECT_TRUE(tabu.isTabu(inst));
+  EXPECT_FALSE(tabu.isExcluded(inst));
+  tabu.expire(5);
+  EXPECT_FALSE(tabu.isTabu(inst));
 }
 
 TEST(TestParallelEvalRules, ParallelEvalAdaptiveBatchSize)

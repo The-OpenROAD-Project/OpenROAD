@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdlib>
 #include <memory>
 #include <stdexcept>
@@ -12,8 +13,10 @@
 #include <vector>
 
 #include "LegalSiteFinder.h"
+#include "NegotiationLegalizer.h"
 #include "PlacementDRC.h"
 #include "dpl/Opendp.h"
+#include "graphics/DplObserver.h"
 #include "gtest/gtest.h"
 #include "infrastructure/Grid.h"
 #include "infrastructure/Objects.h"
@@ -844,6 +847,282 @@ TEST_F(CheckPlacementTest, DoubleHeightCellPowerRailsIgnoreFullHeightStraps)
 }
 
 }  // namespace
+
+TEST_F(CheckPlacementTest, FindBestLocationIgnoreSelfAndReadBounds)
+{
+  const int row1 = kCoreY + kRowHeight;
+  const odb::dbPlacementStatus placed = odb::dbPlacementStatus::PLACED;
+  odb::dbMaster* inv = lib_->findMaster("INV_X1");
+  ASSERT_NE(inv, nullptr);
+  ASSERT_EQ(inv->getWidth(), 2 * kSiteWidth);
+
+  odb::dbInst* probe
+      = makeCell("INV_X1", "u_probe", {kCoreX + 6 * kSiteWidth, row1}, placed);
+  odb::dbInst* other
+      = makeCell("INV_X1", "u_other", {kCoreX + 7 * kSiteWidth, row1}, placed);
+  ASSERT_NE(probe, nullptr);
+  ASSERT_NE(other, nullptr);
+
+  auto find_idx = [](const NegotiationLegalizer& nl, const odb::dbInst* inst) {
+    for (int i = 0; std::cmp_less(i, nl.cells_.size()); ++i) {
+      if (nl.cells_[i].db_inst == inst) {
+        return i;
+      }
+    }
+    return -1;
+  };
+
+  std::shared_ptr<Padding> padding = std::make_shared<Padding>();
+  Architecture arch;
+  for (int r = 0; r < kNumRows; ++r) {
+    Architecture::Row* row = arch.createAndAddRow();
+    row->setId(r);
+    row->setBottom(DbuY{r * kRowHeight});
+    row->setHeight(DbuY{kRowHeight});
+    row->setBottomPower(Architecture::Row::Power_UNK);
+    row->setTopPower(Architecture::Row::Power_UNK);
+  }
+  Opendp::RtreeBox rtree;
+
+  struct Harness
+  {
+    std::unique_ptr<Grid> grid;
+    std::unique_ptr<PlacementDRC> drc;
+    std::unique_ptr<Network> net;
+    std::unique_ptr<LegalSiteFinder> finder;
+    std::unique_ptr<NegotiationLegalizer> nl;
+  };
+  auto build = [&](const NegotiationOptions& opts,
+                   const std::vector<odb::dbMaster*>& masters,
+                   const std::vector<odb::dbInst*>& insts,
+                   DplObserver* observer = nullptr) {
+    Harness h;
+    h.grid = std::make_unique<Grid>(&logger_);
+    h.grid->setCore(block_->getCoreArea());
+    h.grid->examineRows(block_);
+    h.grid->initGrid(db_.get(), block_, padding, 0, 0);
+    h.drc = std::make_unique<PlacementDRC>(
+        &logger_, h.grid.get(), db_->getTech(), padding.get(), true);
+    h.net = std::make_unique<Network>(&logger_);
+    h.net->setCore(block_->getCoreArea());
+    for (odb::dbMaster* m : masters) {
+      h.net->addMaster(m, h.grid.get(), h.drc.get());
+    }
+    for (odb::dbInst* inst : insts) {
+      h.net->addNode(inst);
+    }
+    h.finder = std::make_unique<LegalSiteFinder>(&logger_,
+                                                 h.grid.get(),
+                                                 &arch,
+                                                 h.drc.get(),
+                                                 &rtree,
+                                                 nullptr,
+                                                 LegalSiteFinder::Limits{});
+    h.nl = std::make_unique<NegotiationLegalizer>(db_.get(),
+                                                  &logger_,
+                                                  opts,
+                                                  h.grid.get(),
+                                                  h.drc.get(),
+                                                  *h.finder,
+                                                  h.net.get(),
+                                                  observer);
+    EXPECT_TRUE(h.nl->initFromDb());
+    h.nl->buildGrid();
+    h.nl->initFenceRegions();
+    h.nl->initialSnap();
+    std::vector<int> illegal;
+    h.nl->initDirtyLegality(illegal);
+    return h;
+  };
+
+  NegotiationOptions options{
+      .max_displacement_x = 10,
+      .max_displacement_y = 2,
+      .disallow_one_site_gaps = true,
+      .site_search_window = 2,
+      .row_search_window = 1,
+      .disable_window_extension = true,
+      .quiet = true,
+  };
+  Harness h = build(options, {inv}, {probe, other});
+  NegotiationLegalizer& nl = *h.nl;
+
+  const int probe_idx = find_idx(nl, probe);
+  ASSERT_GE(probe_idx, 0);
+  ASSERT_EQ(nl.cells_[probe_idx].x, 6);
+  ASSERT_EQ(nl.cells_[probe_idx].y, 1);
+
+  const std::array<std::pair<int, int>, 7> probes = {
+      {
+          {6, 1},
+          {7, 1},
+          {5, 1},
+          {8, 1},
+          {4, 1},
+          {6, 0},
+          {6, 2},
+      },
+  };
+  std::array<double, 7> ignore_costs{};
+  for (size_t i = 0; i < probes.size(); ++i) {
+    ignore_costs[i] = nl.negotiationCost(
+        probe_idx, probes[i].first, probes[i].second, kInfCost, true);
+  }
+  EXPECT_DOUBLE_EQ(nl.negotiationCost(probe_idx, 6, 1, kInfCost, false),
+                   ignore_costs[0] + 2.0);
+  EXPECT_DOUBLE_EQ(nl.negotiationCost(probe_idx, 5, 1, kInfCost, false),
+                   ignore_costs[2] + 1.0);
+  EXPECT_DOUBLE_EQ(nl.negotiationCost(probe_idx, 7, 1, kInfCost, false),
+                   ignore_costs[1] + 1.0);
+
+  NegotiationLegalizer::ReadBounds rb;
+  EXPECT_LT(rb.x_max, rb.x_min);
+  EXPECT_LT(rb.y_max, rb.y_min);
+  const auto best_painted = nl.findBestLocation(probe_idx, 0, &rb, true);
+
+  // Rip up probe and verify both costs and best location match ignore_self.
+  nl.ripUp(probe_idx);
+  for (size_t i = 0; i < probes.size(); ++i) {
+    EXPECT_DOUBLE_EQ(
+        nl.negotiationCost(
+            probe_idx, probes[i].first, probes[i].second, kInfCost, false),
+        ignore_costs[i])
+        << "at (" << probes[i].first << ", " << probes[i].second << ")";
+  }
+  EXPECT_EQ(nl.findBestLocation(probe_idx, 0), best_painted);
+  EXPECT_EQ(rb.x_min, 5);
+  EXPECT_EQ(rb.x_max, 8);
+  EXPECT_EQ(rb.y_min, 1);
+  EXPECT_EQ(rb.y_max, 1);
+
+  // Move probe to an uncontended spot so wavefront 0 prunes all others.
+  nl.cells_[probe_idx].init_x = 0;
+  nl.cells_[probe_idx].init_y = 0;
+  nl.place(probe_idx, 0, 0);
+  NegotiationLegalizer::ReadBounds tight_rb;
+  EXPECT_EQ(nl.findBestLocation(probe_idx, 0, &tight_rb, true),
+            std::pair(0, 0));
+  EXPECT_EQ(tight_rb.x_min, 0);
+  EXPECT_EQ(tight_rb.x_max, 1);
+  EXPECT_EQ(tight_rb.y_min, 0);
+  EXPECT_EQ(tight_rb.y_max, 0);
+
+  // Block row 1 around site 6 with a high DRC penalty so findBestLocation
+  // evaluates both row 0 and row 2 on the same displacement wavefront.
+  odb::dbInst* blocker_l
+      = makeCell("INV_X1", "u_bl", {kCoreX + 4 * kSiteWidth, row1}, placed);
+  odb::dbInst* blocker_m
+      = makeCell("INV_X1", "u_bm", {kCoreX + 6 * kSiteWidth, row1}, placed);
+  ASSERT_NE(blocker_l, nullptr);
+  ASSERT_NE(blocker_m, nullptr);
+  probe->setLocation(kCoreX + 6 * kSiteWidth, row1);
+
+  NegotiationOptions vertical_opts = options;
+  vertical_opts.site_search_window = 1;
+  vertical_opts.row_search_window = 1;
+  vertical_opts.drc_penalty = 20.0;
+  Harness hv
+      = build(vertical_opts, {inv}, {probe, other, blocker_l, blocker_m});
+  NegotiationLegalizer& nl_vert = *hv.nl;
+  const int vert_probe_idx = find_idx(nl_vert, probe);
+  ASSERT_GE(vert_probe_idx, 0);
+  NegotiationLegalizer::ReadBounds vert_rb;
+  const auto best_vert
+      = nl_vert.findBestLocation(vert_probe_idx, 0, &vert_rb, true);
+  EXPECT_EQ(vert_rb.x_min, 5);
+  EXPECT_EQ(vert_rb.x_max, 8);
+  EXPECT_EQ(vert_rb.y_min, 0);
+  EXPECT_EQ(vert_rb.y_max, 2);
+  nl_vert.ripUp(vert_probe_idx);
+  EXPECT_EQ(nl_vert.findBestLocation(vert_probe_idx, 0), best_vert);
+
+  // Verify cell.height - 1 in y_max and vertical self-overlap with a 2-row
+  // cell spanning rows 0..1.
+  odb::dbMaster* dbl_m = odb::dbMaster::create(lib_, "DBL_RO_CELL");
+  dbl_m->setType(odb::dbMasterType::CORE);
+  dbl_m->setWidth(2 * kSiteWidth);
+  dbl_m->setHeight(2 * kRowHeight);
+  dbl_m->setSite(site_);
+  dbl_m->setSymmetryX();
+  dbl_m->setSymmetryY();
+  dbl_m->setFrozen();
+
+  odb::dbInst* dbl_probe = odb::dbInst::create(block_, dbl_m, "u_dbl_probe");
+  dbl_probe->setOrigin(kCoreX + 22 * kSiteWidth, kCoreY);
+  dbl_probe->setOrient(odb::dbOrientType::R0);
+  dbl_probe->setPlacementStatus(placed);
+
+  Harness hd = build(
+      options, {inv, dbl_m}, {probe, other, blocker_l, blocker_m, dbl_probe});
+  NegotiationLegalizer& nl_dbl = *hd.nl;
+  const int dbl_idx = find_idx(nl_dbl, dbl_probe);
+  ASSERT_GE(dbl_idx, 0);
+  ASSERT_EQ(nl_dbl.cells_[dbl_idx].height, 2);
+  EXPECT_DOUBLE_EQ(
+      nl_dbl.negotiationCost(dbl_idx, 22, 1, kInfCost, false),
+      nl_dbl.negotiationCost(dbl_idx, 22, 1, kInfCost, true) + 2.0);
+  NegotiationLegalizer::ReadBounds dbl_rb;
+  EXPECT_EQ(nl_dbl.findBestLocation(dbl_idx, 0, &dbl_rb, true),
+            std::pair(22, 0));
+  EXPECT_EQ(dbl_rb.x_min, 22);
+  EXPECT_EQ(dbl_rb.x_max, 23);
+  EXPECT_EQ(dbl_rb.y_min, 0);
+  EXPECT_EQ(dbl_rb.y_max, 1);
+
+  // Verify read-only calls (either read_bounds or ignore_self) do not invoke
+  // debug_observer_ or mutate stuck_* debug counters and maps.
+  struct CountingObserver final : DplObserver
+  {
+    int window_calls{0};
+    void startPlacement(odb::dbBlock*) override {}
+    void drawSelected(odb::dbInst*, bool) override {}
+    void binSearch(const Node*, GridX, GridY, GridX, GridY) override {}
+    void redrawAndPause() override {}
+    void setNegotiationSearchWindow(odb::dbInst*,
+                                    const odb::Rect&,
+                                    const odb::Rect&) override
+    {
+      ++window_calls;
+    }
+  };
+  CountingObserver observer;
+  Harness ho = build(options,
+                     {inv, dbl_m},
+                     {probe, other, blocker_l, blocker_m, dbl_probe},
+                     &observer);
+  NegotiationLegalizer& nl_obs = *ho.nl;
+  const int obs_idx = find_idx(nl_obs, probe);
+  ASSERT_GE(obs_idx, 0);
+  nl_obs.ripUp(obs_idx);
+  nl_obs.cells_[obs_idx].init_x = 0;
+  nl_obs.cells_[obs_idx].init_y = 0;
+  nl_obs.place(obs_idx, 0, 0);
+  logger_.setDebugLevel(utl::DPL, "negotiation", 2);
+
+  EXPECT_EQ(nl_obs.findBestLocation(obs_idx, 0, nullptr, true),
+            std::pair(0, 0));
+  nl_obs.ripUp(obs_idx);
+  NegotiationLegalizer::ReadBounds obs_rb;
+  EXPECT_EQ(nl_obs.findBestLocation(obs_idx, 0, &obs_rb, false),
+            std::pair(0, 0));
+  EXPECT_EQ(observer.window_calls, 0);
+  EXPECT_EQ(nl_obs.stuck_same_pos_count_, 0);
+  EXPECT_EQ(nl_obs.stuck_same_pos_count_iter_, 0);
+  EXPECT_TRUE(nl_obs.stuck_same_pos_by_height_.empty());
+  EXPECT_TRUE(nl_obs.stuck_same_pos_by_height_iter_.empty());
+  EXPECT_EQ(nl_obs.stuck_no_candidate_count_, 0);
+  EXPECT_EQ(nl_obs.stuck_no_candidate_count_iter_, 0);
+  EXPECT_TRUE(nl_obs.stuck_no_candidate_by_height_.empty());
+  EXPECT_TRUE(nl_obs.stuck_no_candidate_by_height_iter_.empty());
+
+  EXPECT_EQ(nl_obs.findBestLocation(obs_idx, 0), std::pair(0, 0));
+  EXPECT_EQ(observer.window_calls, 1);
+  EXPECT_EQ(nl_obs.stuck_same_pos_count_, 1);
+  EXPECT_EQ(nl_obs.stuck_same_pos_count_iter_, 1);
+  EXPECT_EQ(nl_obs.stuck_same_pos_by_height_.at(1), 1);
+  EXPECT_EQ(nl_obs.stuck_same_pos_by_height_iter_.at(1), 1);
+  logger_.setDebugLevel(utl::DPL, "negotiation", 0);
+}
 
 TEST_F(CheckPlacementTest, DiamondSearchOutOfFenceRespectsMaxDisp)
 {
@@ -1703,6 +1982,137 @@ TEST_F(FixedSupplyViaTest, NegotiationParallelPdnAwareDeterministicWarning)
   }
 }
 
+TEST_F(FixedSupplyViaTest, NegotiationParallelSearchDeferredSupplyWarning)
+{
+  // Place all unconnected-supply cells away from fixed supply vias initially
+  // so initDirtyLegality() does not trigger DPL-0502 before
+  // negotiationIterParallel() runs. Inside the parallel chunk, earlier cells
+  // have connected supply pins while later stacked cells probe adjacent fixed
+  // vias during findBestLocation(); deferring warnings around the chunk loop
+  // keeps the selected DPL-0502 instance deterministic across thread counts.
+  constexpr int kRows = 16;
+  constexpr int kSites = 256;
+  constexpr int kPairs = 128;
+  constexpr int kConnectedPairs = 55;
+
+  auto run_with_threads = [&](const int threads) {
+    odb::dbBlock::destroy(block_);
+    block_ = odb::dbBlock::create(chip_, "pdn_par_search_warn");
+    block_->setDefUnits(lib_->getTech()->getLefUnits());
+    block_->setDieArea(
+        odb::Rect(0, 0, kSites * kSiteWidth, kRows * kRowHeight));
+    for (int r = 0; r < kRows; ++r) {
+      odb::dbRow::create(block_,
+                         ("PSROW_" + std::to_string(r)).c_str(),
+                         site_,
+                         0,
+                         r * kRowHeight,
+                         odb::dbOrientType::R0,
+                         odb::dbRowDir::HORIZONTAL,
+                         kSites,
+                         kSiteWidth);
+    }
+    block_->setCoreArea(block_->computeCoreArea());
+
+    supply_ = odb::dbNet::create(block_, "VDD");
+    supply_->setSigType(odb::dbSigType::POWER);
+    supply_->setSpecial();
+
+    odb::dbMaster* master = lib_->findMaster("VIA_PAR_SEARCH_CELL");
+    if (master == nullptr) {
+      master = odb::dbMaster::create(lib_, "VIA_PAR_SEARCH_CELL");
+      master->setType(odb::dbMasterType::CORE);
+      master->setWidth(kSiteWidth);
+      master->setHeight(kRowHeight);
+      master->setSite(site_);
+      odb::dbMTerm* term = odb::dbMTerm::create(
+          master, "P", odb::dbIoType::INOUT, odb::dbSigType::POWER);
+      odb::dbMPin* pin = odb::dbMPin::create(term);
+      odb::dbBox::create(pin, routing_, 50, 100, 150, 200);
+      master->setFrozen();
+    }
+
+    odb::dbSWire* wire = odb::dbSWire::create(supply_, odb::dbWireType::ROUTED);
+    std::vector<odb::dbInst*> insts;
+    insts.reserve(static_cast<size_t>(2) * kPairs);
+    for (int p = 0; p < kPairs; ++p) {
+      const int r = p % kRows;
+      const int sx = 4 + (p / kRows) * 6;
+      for (int s = 0; s < 2; ++s) {
+        const int idx = 2 * p + s;
+        odb::dbInst* inst
+            = makeInst(block_,
+                       master,
+                       ("via_s_" + std::to_string(idx)).c_str(),
+                       {
+                           .location = {sx * kSiteWidth, r * kRowHeight},
+                           .status = odb::dbPlacementStatus::PLACED,
+                           .iterms = {},
+                       });
+        insts.push_back(inst);
+        if (p < kConnectedPairs) {
+          inst->findITerm("P")->connect(supply_);
+        }
+      }
+      // Put fixed vias on both immediate neighbors (not at sx) so the first
+      // unconnected-supply check happens inside negotiationIterParallel().
+      for (const int dx : {-1, 1}) {
+        EXPECT_NE(odb::dbSBox::create(wire,
+                                      via_,
+                                      (sx + dx) * kSiteWidth + 100,
+                                      r * kRowHeight + 150,
+                                      odb::dbWireShapeType::STRIPE),
+                  nullptr);
+      }
+    }
+
+    Opendp dp(db_.get(), &logger_);
+    dp.setThreadCount(threads);
+    logger_.redirectStringBegin();
+    dp.detailedPlacement(0,
+                         0,
+                         "",
+                         /*incremental=*/false,
+                         /*use_diamond_legalizer=*/false,
+                         -1,
+                         -1,
+                         -1.0,
+                         /*disable_window_extension=*/false,
+                         /*quiet=*/false,
+                         /*pdn_aware=*/true);
+    const std::string log = logger_.redirectStringEnd();
+    EXPECT_NO_THROW(dp.checkPlacement(/*verbose=*/false));
+
+    std::vector<std::tuple<int, int, int>> placements;
+    placements.reserve(insts.size());
+    for (odb::dbInst* inst : insts) {
+      const odb::Point pt = inst->getLocation();
+      placements.emplace_back(pt.x(), pt.y(), inst->getOrient().getValue());
+    }
+    return std::pair{placements, log};
+  };
+
+  auto extract_dpl_0502 = [](const std::string& log) {
+    const size_t pos = log.find("DPL-0502");
+    EXPECT_NE(pos, std::string::npos);
+    EXPECT_EQ(log.find("DPL-0502", pos + 1), std::string::npos);
+    const size_t eol = log.find('\n', pos);
+    return log.substr(pos, eol == std::string::npos ? eol : eol - pos);
+  };
+
+  const auto [ref_placements, ref_log] = run_with_threads(1);
+  const std::string ref_warn = extract_dpl_0502(ref_log);
+  EXPECT_NE(ref_warn.find("via_s_110/P"), std::string::npos);
+
+  for (const int threads : {4, 8}) {
+    for (int trial = 0; trial < 5; ++trial) {
+      const auto [placements, log] = run_with_threads(threads);
+      EXPECT_EQ(placements, ref_placements);
+      EXPECT_EQ(extract_dpl_0502(log), ref_warn);
+    }
+  }
+}
+
 TEST_F(FixedSupplyViaTest, UnconnectedSignalPinDoesNotWarn)
 {
   makeCell(routing_, /*terminal=*/true, odb::dbSigType::SIGNAL);
@@ -2457,6 +2867,199 @@ TEST_F(CheckPlacementTest, NegotiationParallelHybridMultiRowSync)
   EXPECT_EQ(res_8t, ref_1t);
 }
 
+TEST_F(CheckPlacementTest, NegotiationParallelHybridCellEndYConflict)
+{
+  // Non-pattern hybrid floorplan where tall_site spans 12 short DPL rows while
+  // NegCell::height is 1 (an extra non-multiple top row clears
+  // uniform_row_height_). Exercise all three cellEndY() conflict-detection
+  // bounds in negotiationIterParallel():
+  //  A) stamp_footprint: tall mover commits on rows 2..13 before short cell on
+  //     row 13 (tile row 1).
+  //  B) compute_read_box: short mover commits on row 11 (tile row 1) before
+  //     tall cell on rows 0..11.
+  //  C) findBestLocation read_bounds->y_max: short mover commits on row 16
+  //     (tile row 2) before tall cell moves from row 0 (tile row 1) to row 5
+  //     (rows 5..16, tile row 2).
+  constexpr int kShortHeight = 1400;
+  constexpr int kTallHeight = 12 * kShortHeight;
+  constexpr int kOddHeight = 1600;
+  constexpr int kShortRows = 24;
+  constexpr int kSites = 600;
+  constexpr int kExtraPairs = 36;
+
+  odb::dbSite* short_site = odb::dbSite::create(lib_, "HYB_CY_SHORT");
+  short_site->setClass(odb::dbSiteClass::CORE);
+  short_site->setWidth(kSiteWidth);
+  short_site->setHeight(kShortHeight);
+  short_site->setSymmetryY();
+
+  odb::dbSite* tall_site = odb::dbSite::create(lib_, "HYB_CY_TALL");
+  tall_site->setClass(odb::dbSiteClass::CORE);
+  tall_site->setWidth(kSiteWidth);
+  tall_site->setHeight(kTallHeight);
+  tall_site->setSymmetryY();
+
+  odb::dbSite* odd_site = odb::dbSite::create(lib_, "HYB_CY_ODD");
+  odd_site->setClass(odb::dbSiteClass::CORE);
+  odd_site->setWidth(kSiteWidth);
+  odd_site->setHeight(kOddHeight);
+  odd_site->setSymmetryY();
+
+  auto make_master = [&](const char* name,
+                         odb::dbSite* site,
+                         const int width_sites,
+                         const int height) {
+    odb::dbMaster* m = odb::dbMaster::create(lib_, name);
+    m->setType(odb::dbMasterType::CORE);
+    m->setWidth(width_sites * kSiteWidth);
+    m->setHeight(height);
+    m->setSite(site);
+    m->setSymmetryX();
+    m->setSymmetryY();
+    m->setFrozen();
+    return m;
+  };
+  odb::dbMaster* short_m
+      = make_master("HYB_CY_SHORT_2", short_site, 2, kShortHeight);
+  odb::dbMaster* short_wide_m
+      = make_master("HYB_CY_SHORT_4", short_site, 4, kShortHeight);
+  odb::dbMaster* tall_m
+      = make_master("HYB_CY_TALL_2", tall_site, 2, kTallHeight);
+  odb::dbMaster* tall_wide_m
+      = make_master("HYB_CY_TALL_4", tall_site, 4, kTallHeight);
+
+  auto run_with_threads = [&](const int threads) {
+    odb::dbBlock::destroy(block_);
+    block_ = odb::dbBlock::create(chip_, "hybrid_celly_par");
+    block_->setDefUnits(lib_->getTech()->getLefUnits());
+    const int top_y = kCoreY + kShortRows * kShortHeight;
+    block_->setDieArea(
+        odb::Rect(0, 0, (kSites + 40) * kSiteWidth, top_y + 2 * kOddHeight));
+    for (int r = 0; r < kShortRows; ++r) {
+      odb::dbRow::create(block_,
+                         ("CSROW_" + std::to_string(r)).c_str(),
+                         short_site,
+                         kCoreX,
+                         kCoreY + r * kShortHeight,
+                         odb::dbOrientType::R0,
+                         odb::dbRowDir::HORIZONTAL,
+                         kSites,
+                         kSiteWidth);
+    }
+    for (const int r : {0, 2, 5}) {
+      // Limit rows 0 and 2 to the first 100 sites so tall_c at x=126, row 0
+      // has row 5 as its only valid tall_site row in that column.
+      const int row_sites = (r == 5) ? kSites : 100;
+      odb::dbRow::create(block_,
+                         ("CTROW_" + std::to_string(r)).c_str(),
+                         tall_site,
+                         kCoreX,
+                         kCoreY + r * kShortHeight,
+                         odb::dbOrientType::R0,
+                         odb::dbRowDir::HORIZONTAL,
+                         row_sites,
+                         kSiteWidth);
+    }
+    odb::dbRow::create(block_,
+                       "COROW_TOP",
+                       odd_site,
+                       kCoreX,
+                       top_y,
+                       odb::dbOrientType::R0,
+                       odb::dbRowDir::HORIZONTAL,
+                       kSites,
+                       kSiteWidth);
+    block_->setCoreArea(block_->computeCoreArea());
+
+    std::vector<odb::dbInst*> insts;
+    auto add_cell = [&](odb::dbMaster* m,
+                        const std::string& name,
+                        const int sx,
+                        const int row,
+                        const bool fixed = false) {
+      odb::dbInst* inst
+          = makeInst(block_,
+                     m,
+                     name.c_str(),
+                     {
+                         .location
+                         = {
+                             kCoreX + sx * kSiteWidth,
+                             kCoreY + row * kShortHeight,
+                         },
+                         .status = fixed ? odb::dbPlacementStatus::FIRM
+                                         : odb::dbPlacementStatus::PLACED,
+                     });
+      if (!fixed) {
+        insts.push_back(inst);
+      }
+      return inst;
+    };
+
+    // Scenario A (stamp_footprint): tall_a1 (overuse 4) starts at (20, 2) with
+    // equidistant slots (14, 2) and (26, 2); it moves left to (14, 2) covering
+    // x=14..17, rows 2..13 before short_a1 (overuse 2) at (8, 13) tries moving
+    // right to (12, 13) (padding-adjacent to tall_a1 on row 13; rows 12 & 14
+    // and left side blocked). If stamp_footprint misses tile row 1, short_a1
+    // commits (12, 13) and iter 1 pushes tall_a1 to (26, 2).
+    add_cell(tall_wide_m, "tall_a1", 20, 2);
+    add_cell(tall_wide_m, "tall_a2", 20, 2);
+    add_cell(short_wide_m, "fix_a_l", 2, 13, /*fixed=*/true);
+    add_cell(short_wide_m, "fix_a_up", 7, 14, /*fixed=*/true);
+    add_cell(short_wide_m, "fix_a_dn", 7, 12, /*fixed=*/true);
+    add_cell(short_m, "short_a1", 8, 13);
+    add_cell(short_m, "short_a2", 8, 13);
+
+    // Scenario B (compute_read_box): short_b1 (overuse 4) moves down 1 row from
+    // (72, 12) to (72, 11) (x=72..75, tile row 1) before tall_b1 (overuse 2) at
+    // (80, 0) (rows 0..11) chooses between equidistant (76, 0)
+    // (padding-adjacent to short_b1 on row 11) and (84, 0).
+    add_cell(short_wide_m, "fix_b_up", 72, 13, /*fixed=*/true);
+    add_cell(short_wide_m, "short_b1", 72, 12);
+    add_cell(short_wide_m, "short_b2", 72, 12);
+    add_cell(tall_m, "tall_b1", 80, 0);
+    add_cell(tall_m, "tall_b2", 80, 0);
+
+    // Scenario C (findBestLocation read_bounds->y_max): short_c1 (overuse 4)
+    // moves down 1 row from (122, 17) to (122, 16) (x=122..125, tile row 2)
+    // before tall_c1 (overuse 2) starts at (126, 0) (tile row 1, no tall_site
+    // on rows 0 or 2 at x=126) and jumps to row 5 (rows 5..16, tile row 2),
+    // where (126, 5) is padding-adjacent to short_c1.
+    add_cell(short_wide_m, "fix_c_up", 122, 18, /*fixed=*/true);
+    add_cell(short_wide_m, "short_c1", 122, 17);
+    add_cell(short_wide_m, "short_c2", 122, 17);
+    add_cell(tall_m, "tall_c1", 126, 0);
+    add_cell(tall_m, "tall_c2", 126, 0);
+
+    // Add enough stacked short pairs away from A/B/C to exceed the 64-cell
+    // parallel threshold while keeping everything in the first 256-cell chunk.
+    for (int p = 0; p < kExtraPairs; ++p) {
+      const int r = p % kShortRows;
+      const int sx = 220 + (p / kShortRows) * 16;
+      add_cell(short_m, "pad_1_" + std::to_string(p), sx, r);
+      add_cell(short_m, "pad_2_" + std::to_string(p), sx, r);
+    }
+
+    Opendp dp(db_.get(), &logger_);
+    dp.setThreadCount(threads);
+    dp.setPaddingGlobal(1, 1);
+    dp.detailedPlacement(0, 0);
+    EXPECT_NO_THROW(dp.checkPlacement(/*verbose=*/false));
+
+    std::vector<std::tuple<int, int, int>> placements;
+    placements.reserve(insts.size());
+    for (odb::dbInst* inst : insts) {
+      const odb::Point pt = inst->getLocation();
+      placements.emplace_back(pt.x(), pt.y(), inst->getOrient().getValue());
+    }
+    return placements;
+  };
+
+  const auto ref_1t = run_with_threads(1);
+  EXPECT_EQ(run_with_threads(4), ref_1t);
+  EXPECT_EQ(run_with_threads(8), ref_1t);
+}
+
 class HybridMultiRowTest : public tst::Nangate45Fixture
 {
  protected:
@@ -2962,6 +3565,153 @@ TEST_F(HybridMultiRowTest, NonPatternMultiRowCellOnBandedHybridFloorplan)
     EXPECT_EQ((pt.y() / kShortHeight) % 2, 0)
         << "dbl landed on wrong-parity row y=" << pt.y();
   }
+}
+
+TEST_F(CheckPlacementTest, CheckOneSiteGapIgnoresSelfOnGrid)
+{
+  const int row1 = kCoreY + kRowHeight;
+  const odb::dbPlacementStatus placed = odb::dbPlacementStatus::PLACED;
+  odb::dbMaster* master = lib_->findMaster("INV_X1");
+  ASSERT_NE(master, nullptr);
+  odb::dbInst* probe
+      = makeCell("INV_X1", "u_probe", {kCoreX + 6 * kSiteWidth, row1}, placed);
+  odb::dbInst* left_anchor
+      = makeCell("INV_X1", "u_left", {kCoreX + 4 * kSiteWidth, row1}, placed);
+  odb::dbInst* right_anchor
+      = makeCell("INV_X1", "u_right", {kCoreX + 12 * kSiteWidth, row1}, placed);
+  std::shared_ptr<Padding> padding = std::make_shared<Padding>();
+  Grid grid(&logger_);
+  grid.setCore(block_->getCoreArea());
+  grid.examineRows(block_);
+  grid.initGrid(db_.get(), block_, padding, 0, 0);
+  PlacementDRC drc(&logger_, &grid, db_->getTech(), padding.get(), true);
+  Network net(&logger_);
+  net.setCore(block_->getCoreArea());
+  net.addMaster(master, &grid, &drc);
+  net.addNode(probe);
+  net.addNode(left_anchor);
+  net.addNode(right_anchor);
+
+  // Paint probe at [6, 8). Probing [9, 11) and [3, 5) must ignore probe itself.
+  Node* probe_node = net.getNode(probe);
+  ASSERT_EQ(grid.gridWidth(probe_node), GridX{2});
+  grid.paintPixel(probe_node);
+  EXPECT_TRUE(drc.checkOneSiteGap(probe_node, GridX{9}, GridY{1}));
+  EXPECT_TRUE(drc.checkOneSiteGap(probe_node, GridX{3}, GridY{1}));
+
+  // Paint left_anchor at [4, 6). Probing [7, 9) leaves a real gap at site 6,
+  // even though site 6 still holds probe on the grid (isAbutted ignores self).
+  grid.paintPixel(net.getNode(left_anchor));
+  EXPECT_FALSE(drc.checkOneSiteGap(probe_node, GridX{7}, GridY{1}));
+  EXPECT_TRUE(drc.checkOneSiteGap(probe_node, GridX{9}, GridY{1}));
+
+  // Adding right_anchor at [12, 14) creates a real one-site gap at site 11.
+  grid.paintPixel(net.getNode(right_anchor));
+  EXPECT_FALSE(drc.checkOneSiteGap(probe_node, GridX{9}, GridY{1}));
+}
+
+TEST_F(CheckPlacementTest, CheckOneSiteGapIgnoresSelfOnHybridGrid)
+{
+  constexpr int kShortHeight = 2000;
+  constexpr int kTallHeight = 3000;
+  constexpr int kPairHeight = kShortHeight + kTallHeight;
+  constexpr int kSites = 20;
+
+  odb::dbSite* short_site = odb::dbSite::create(lib_, "GAP_HYB_SHORT");
+  short_site->setClass(odb::dbSiteClass::CORE);
+  short_site->setWidth(kSiteWidth);
+  short_site->setHeight(kShortHeight);
+  short_site->setSymmetryY();
+
+  odb::dbSite* tall_site = odb::dbSite::create(lib_, "GAP_HYB_TALL");
+  tall_site->setClass(odb::dbSiteClass::CORE);
+  tall_site->setWidth(kSiteWidth);
+  tall_site->setHeight(kTallHeight);
+  tall_site->setSymmetryY();
+
+  odb::dbSite* pair_site = odb::dbSite::create(lib_, "GAP_HYB_PAIR");
+  pair_site->setClass(odb::dbSiteClass::CORE);
+  pair_site->setWidth(kSiteWidth);
+  pair_site->setHeight(kPairHeight);
+  pair_site->setSymmetryY();
+  pair_site->setRowPattern({
+      {.site = short_site, .orientation = odb::dbOrientType::R0},
+      {.site = tall_site, .orientation = odb::dbOrientType::MX},
+  });
+
+  odb::dbMaster* tall_m = odb::dbMaster::create(lib_, "GAP_HYB_TALL_CELL");
+  tall_m->setType(odb::dbMasterType::CORE);
+  tall_m->setWidth(2 * kSiteWidth);
+  tall_m->setHeight(kTallHeight);
+  tall_m->setSite(tall_site);
+  tall_m->setSymmetryY();
+  tall_m->setFrozen();
+
+  odb::dbMaster* pair_m = odb::dbMaster::create(lib_, "GAP_HYB_PAIR_CELL");
+  pair_m->setType(odb::dbMasterType::CORE);
+  pair_m->setWidth(2 * kSiteWidth);
+  pair_m->setHeight(kPairHeight);
+  pair_m->setSite(pair_site);
+  pair_m->setSymmetryY();
+  pair_m->setFrozen();
+
+  odb::dbBlock::destroy(block_);
+  block_ = odb::dbBlock::create(chip_, "gap_hybrid_test");
+  block_->setDefUnits(lib_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, kSites * kSiteWidth, kPairHeight));
+  odb::dbRow::create(block_,
+                     "R0",
+                     short_site,
+                     0,
+                     0,
+                     odb::dbOrientType::R0,
+                     odb::dbRowDir::HORIZONTAL,
+                     kSites,
+                     kSiteWidth);
+  odb::dbRow::create(block_,
+                     "R1",
+                     tall_site,
+                     0,
+                     kShortHeight,
+                     odb::dbOrientType::MX,
+                     odb::dbRowDir::HORIZONTAL,
+                     kSites,
+                     kSiteWidth);
+  block_->setCoreArea(block_->computeCoreArea());
+
+  const odb::dbPlacementStatus placed = odb::dbPlacementStatus::PLACED;
+  odb::dbInst* pair_probe = odb::dbInst::create(block_, pair_m, "u_pair_probe");
+  pair_probe->setOrigin(6 * kSiteWidth, 0);
+  pair_probe->setPlacementStatus(placed);
+
+  odb::dbInst* upper_anchor
+      = odb::dbInst::create(block_, tall_m, "u_upper_anchor");
+  upper_anchor->setOrigin(4 * kSiteWidth, kShortHeight);
+  upper_anchor->setPlacementStatus(placed);
+
+  std::shared_ptr<Padding> padding = std::make_shared<Padding>();
+  Grid grid(&logger_);
+  grid.setCore(block_->getCoreArea());
+  grid.examineRows(block_);
+  grid.initGrid(db_.get(), block_, padding, 0, 0);
+  EXPECT_FALSE(grid.getUniformRowHeight().has_value());
+  PlacementDRC drc(&logger_, &grid, db_->getTech(), padding.get(), true);
+  Network net(&logger_);
+  net.setCore(block_->getCoreArea());
+  net.addMaster(tall_m, &grid, &drc);
+  net.addMaster(pair_m, &grid, &drc);
+  net.addNode(pair_probe);
+  net.addNode(upper_anchor);
+
+  Node* probe_node = net.getNode(pair_probe);
+  ASSERT_EQ(grid.gridHeight(probe_node), GridY{2});
+  grid.paintPixel(probe_node);
+  EXPECT_TRUE(drc.checkOneSiteGap(probe_node, GridX{9}, GridY{0}));
+
+  // Upper tall-row anchor creates a real gap at site 6 when probing [7, 9).
+  grid.paintPixel(net.getNode(upper_anchor));
+  EXPECT_FALSE(drc.checkOneSiteGap(probe_node, GridX{7}, GridY{0}));
+  EXPECT_TRUE(drc.checkOneSiteGap(probe_node, GridX{9}, GridY{0}));
 }
 
 }  // namespace

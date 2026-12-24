@@ -1,3 +1,4 @@
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 
 # SPDX-License-Identifier: BSD-3-Clause
@@ -146,6 +147,19 @@ filegroup(
 man_tcl_check_test(
     name = "ifp_man_tcl_check",
     module = "ifp",
+)
+
+cc_test(
+    name = "TestMultiHeightRows",
+    size = "small",
+    srcs = ["cpp/TestMultiHeightRows.cpp"],
+    deps = [
+        "//openroad/ifp",
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 readme_msgs_check_test(

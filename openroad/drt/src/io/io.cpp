@@ -96,25 +96,28 @@ void io::Parser::setTracks(odb::dbBlock* block)
       logger_->error(
           DRT, 94, "Cannot find layer: {}.", track->getTechLayer()->getName());
     }
-    const int xPatternSize = track->getNumGridPatternsX();
-    const int yPatternSize = track->getNumGridPatternsY();
     const frLayerNum layer_num
         = getTech()
               ->name2layer_.at(track->getTechLayer()->getName())
               ->getLayerNum();
-    for (int i = 0; i < xPatternSize; i++) {
-      int startCoord, numTracks, step;
-      track->getGridPatternX(i, startCoord, numTracks, step);
+    // Vertical tracks are spaced along the horizontal axis.
+    for (const odb::dbTrackGrid::Pattern& pattern :
+         track->getGridPatterns(odb::dbTechLayerDir::VERTICAL)) {
       getBlock()->trackPatterns_.at(layer_num).push_back(
-          std::make_unique<frTrackPattern>(
-              /*horizontal=*/true, startCoord, numTracks, step, layer_num));
+          std::make_unique<frTrackPattern>(/*horizontal=*/true,
+                                           pattern.origin,
+                                           pattern.line_count,
+                                           pattern.step,
+                                           layer_num));
     }
-    for (int i = 0; i < yPatternSize; i++) {
-      int startCoord, numTracks, step;
-      track->getGridPatternY(i, startCoord, numTracks, step);
+    for (const odb::dbTrackGrid::Pattern& pattern :
+         track->getGridPatterns(odb::dbTechLayerDir::HORIZONTAL)) {
       getBlock()->trackPatterns_.at(layer_num).push_back(
-          std::make_unique<frTrackPattern>(
-              /*horizontal=*/false, startCoord, numTracks, step, layer_num));
+          std::make_unique<frTrackPattern>(/*horizontal=*/false,
+                                           pattern.origin,
+                                           pattern.line_count,
+                                           pattern.step,
+                                           layer_num));
     }
   }
 }
@@ -1742,6 +1745,7 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
     tmpLayer->addLef58EolExtConstraint(con.get());
     getTech()->addUConstraint(std::move(con));
   }
+  odb::dbTechLayerAreaRule* masked_area_fallback = nullptr;
   for (auto rule : layer->getTechLayerAreaRules()) {
     if (rule->getExceptMinWidth() != 0) {
       logger_->warn(
@@ -1779,18 +1783,23 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
                     layer->getName());
       continue;
     }
-    if (rule->getMask() != 0) {
-      logger_->warn(DRT,
-                    315,
-                    "Unsupported branch MASK in PROPERTY LEF58_AREA for "
-                    "layer {}, skipping rule.",
-                    layer->getName());
-      continue;
-    }
     if (rule->getTrimLayer() != nullptr) {
       logger_->warn(DRT,
                     316,
                     "Unsupported branch LAYER in PROPERTY LEF58_AREA for "
+                    "layer {}, skipping rule.",
+                    layer->getName());
+      continue;
+    }
+    if (rule->getMask() != 0) {
+      if (frLef58AreaConstraint::isUnconditional(rule)
+          && (!masked_area_fallback
+              || rule->getArea() > masked_area_fallback->getArea())) {
+        masked_area_fallback = rule;
+      }
+      logger_->warn(DRT,
+                    315,
+                    "Unsupported branch MASK in PROPERTY LEF58_AREA for "
                     "layer {}, skipping rule.",
                     layer->getName());
       continue;
@@ -1801,6 +1810,21 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
     } else {
       tmpLayer->addLef58AreaConstraint(con.get());
     }
+    getTech()->addUConstraint(std::move(con));
+  }
+  if (masked_area_fallback != nullptr && !layer->hasArea()
+      && tmpLayer->getMinArea() == 0) {
+    const double dbu = getTech()->getDBUPerUU();
+    const double area_um2
+        = dbu > 0 ? masked_area_fallback->getArea() / (dbu * dbu) : 0.0;
+    logger_->info(DRT,
+                  631,
+                  "Layer {} has no unconditional unmasked area rule, using "
+                  "the largest masked LEF58_AREA ({:g} um^2) for all masks.",
+                  layer->getName(),
+                  area_um2);
+    auto con = std::make_unique<frLef58AreaConstraint>(masked_area_fallback);
+    tmpLayer->addLef58AreaConstraint(con.get());
     getTech()->addUConstraint(std::move(con));
   }
   for (auto rule : layer->getTechLayerTwoWiresForbiddenSpcRules()) {
