@@ -14,6 +14,8 @@ package(
 cc_library(
     name = "engine",
     srcs = [
+        "src/gc/DrcGeometryIndex.cpp",
+        "src/gc/EolEdgeQuery.cpp",
         "src/gc/FlexGC.cpp",
         "src/gc/FlexGC_cut.cpp",
         "src/gc/FlexGC_eol.cpp",
@@ -30,8 +32,12 @@ cc_library(
         "src/db/gcObj/gcNet.h",
         "src/db/gcObj/gcPin.h",
         "src/db/gcObj/gcShape.h",
+        "src/gc/DrcGeometryIndex.h",
+        "src/gc/DrcNetShapes.h",
+        "src/gc/EolEdgeQuery.h",
         "src/gc/FlexGC.h",
         "src/gc/GCRouteContext.h",
+        "src/gc/MetalSpacingFilter.h",
     ],
     includes = ["src"],
     visibility = ["//openroad/drt:__subpackages__"],
