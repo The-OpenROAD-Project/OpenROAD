@@ -1887,24 +1887,19 @@ Clock TritonCTS::forkRegisterClockNetwork(
     odb::dbNet*& secondNet,
     std::string& topBufferName)
 {
-  // create a new clock net to drive register sinks
-  std::string newClockName = clockNet.getName() + "_regs";
-  secondNet = odb::dbNet::create(block_, newClockName.c_str());
-  secondNet->setSigType(odb::dbSigType::CLOCK);
-
+  // The new buffer goes in the module of the driver of the first net, as the
+  // buffers of the two trees do.  Its input is then on the first net inside
+  // that module.  In another module it would be on a net with no port to
+  // reach it, and the hierarchical netlist would leave it undriven.
   sta::Pin* first_pin_driver = nullptr;
-  odb::dbModule* first_net_module = network_->getNetDriverParentModule(
+  odb::dbModule* target_module = network_->getNetDriverParentModule(
       network_->dbToSta(firstNet), first_pin_driver);
   (void) first_pin_driver;
-  sta::Pin* second_pin_driver = nullptr;
-  odb::dbModule* second_net_module = network_->getNetDriverParentModule(
-      network_->dbToSta(secondNet), second_pin_driver);
-  (void) second_pin_driver;
-  odb::dbModule* target_module = nullptr;
-  if ((first_net_module != nullptr)
-      && (first_net_module == second_net_module)) {
-    target_module = first_net_module;
-  }
+
+  // create a new clock net to drive register sinks
+  std::string newClockName = clockNet.getName() + "_regs";
+  secondNet = makeClockNet(newClockName, target_module);
+  secondNet->setSigType(odb::dbSigType::CLOCK);
 
   // move register sinks from previous clock net to new clock net
   for (auto elem : registerSinks) {
@@ -1919,8 +1914,11 @@ Clock TritonCTS::forkRegisterClockNetwork(
   odb::dbMaster* master = db_->findMaster(options_->getRootBuffer().c_str());
   topBufferName = "clkbuf_regs_" + std::to_string(regTreeRootBufIndex_++) + "_"
                   + clockNet.getSdcName();
+  const odb::dbNameUniquifyType uniquify = odb::dbNameUniquifyType::IF_NEEDED;
   odb::dbInst* clockBuf = odb::dbInst::create(
-      block_, master, topBufferName.c_str(), false, target_module);
+      block_, master, topBufferName.c_str(), uniquify, target_module);
+  // The name in the database starts with the path of the module.
+  topBufferName = clockBuf->getName();
 
   // place new clock buffer near center of mass for registers
   odb::Rect bbox = secondNet->getTermBBox();
@@ -1939,8 +1937,9 @@ Clock TritonCTS::forkRegisterClockNetwork(
                        + std::string(outputTerm->getMTerm()->getConstName());
   int xPin, yPin;
   computeITermPosition(outputTerm, xPin, yPin);
-  Clock clockNet2(
-      secondNet->getConstName(), driver, clockNet.getSdcName(), xPin, yPin);
+  // The name of the clock does not get the path of the module, as the names
+  // of the buffers of this clock start with that path already.
+  Clock clockNet2(newClockName, driver, clockNet.getSdcName(), xPin, yPin);
   clockNet2.setDriverPin(outputTerm);
   clockNet2.setInstNamePrefix(driverModulePath(secondNet));
 
@@ -1979,6 +1978,20 @@ std::string TritonCTS::driverModulePath(odb::dbNet* net) const
   }
   return fmt::format(
       "{}{}", mod_inst->getHierarchicalName(), block_->getHierarchyDelimiter());
+}
+
+odb::dbNet* TritonCTS::makeClockNet(const std::string& name,
+                                    odb::dbModule* module)
+{
+  if (module == nullptr || module->getModInst() == nullptr) {
+    return odb::dbNet::create(block_, name.c_str());
+  }
+  // The net is driven inside a module instance, so its name starts with the
+  // path of that module instance.
+  const odb::dbNameUniquifyType uniquify = odb::dbNameUniquifyType::IF_NEEDED;
+  const std::string full_name
+      = block_->makeNewNetName(module, name.c_str(), uniquify);
+  return odb::dbNet::create(block_, full_name.c_str());
 }
 
 void TritonCTS::destroyClockModNet(sta::Pin* pin_driver)
@@ -2046,8 +2059,7 @@ void TritonCTS::writeClockNetsToDb(TreeBuilder* builder,
     if (("clknet_0_" + clockNet.getName()) == subNet.getName()) {
       rootSubNet = &subNet;
     }
-    odb::dbNet* clkSubNet
-        = odb::dbNet::create(block_, subNet.getName().c_str());
+    odb::dbNet* clkSubNet = makeClockNet(subNet.getName(), top_module);
     subNet.setNetObj(clkSubNet);
 
     ++numClkNets_;
