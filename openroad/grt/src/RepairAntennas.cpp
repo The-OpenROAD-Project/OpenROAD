@@ -251,19 +251,23 @@ void RepairAntennas::insertDiode(odb::dbNet* net,
                                  odb::dbTechLayer* violation_layer)
 {
   odb::dbMaster* diode_master = diode_mterm->getMaster();
-  std::string diode_inst_name
-      = "ANTENNA_" + std::to_string(unique_diode_index_++);
   // The diode goes in the module of the gate it protects, so that it can be
   // on the hierarchical net of the gate without a new port on any module.
   odb::dbModule* gate_module = gate->getInst()->getModule();
   odb::dbModInst* gate_mod_inst
       = gate_module != nullptr ? gate_module->getModInst() : nullptr;
+  // A diode inside a module instance does not take its number in the top
+  // module, so the numbers in use there can have gaps: a design read back
+  // with u1/ANTENNA_1 and ANTENNA_2 starts again at 1.  Ask for a name that
+  // is free instead of relying on the counter alone.
+  const std::string base_name
+      = "ANTENNA_" + std::to_string(unique_diode_index_++);
+  const std::string diode_inst_name = block_->makeNewInstName(
+      gate_mod_inst,
+      base_name.c_str(),
+      odb::dbNameUniquifyType::IF_NEEDED_WITH_UNDERSCORE);
   odb::dbInst* diode_inst = nullptr;
   if (gate_mod_inst != nullptr) {
-    diode_inst_name
-        = block_->makeNewInstName(gate_mod_inst,
-                                  diode_inst_name.c_str(),
-                                  odb::dbNameUniquifyType::IF_NEEDED);
     diode_inst = odb::dbInst::create(
         block_, diode_master, diode_inst_name.c_str(), false, gate_module);
   } else {
