@@ -144,6 +144,9 @@ void dbScanChain::setName(std::string_view name)
 std::variant<dbBTerm*, dbITerm*> _dbScanChain::getPin(
     const dbId<_dbScanPin>& scan_pin_id) const
 {
+  if (!scan_pin_id.isValid()) {
+    return static_cast<dbBTerm*>(nullptr);
+  }
   _dbDft* dft = static_cast<_dbDft*>(getOwner());
   return pub(dft->scan_pins_->getPtr(scan_pin_id))->getPin();
 }
