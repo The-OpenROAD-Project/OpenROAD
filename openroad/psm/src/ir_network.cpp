@@ -6,11 +6,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <iterator>
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <queue>
 #include <set>
 #include <string>
@@ -2008,23 +2010,38 @@ Node::NodeSet IRNetwork::getBPinShapeNodes() const
     return {};
   }
 
-  odb::PtrMap<odb::dbTechLayer, std::set<odb::Rect>> nodes;
+  LayerMap<std::vector<const BPinNode*>> pins;
   for (const auto& bpin : bpin_nodes_) {
     if (bpin->shouldConnect()) {
-      nodes[bpin->getLayer()].insert(bpin->getBBox());
+      pins[bpin->getLayer()].push_back(bpin.get());
     }
   }
 
   Node::NodeSet pin_nodes;
-  for (const auto& [layer, shapes] : nodes) {
+  std::set<const Node*> merged_pins;
+  for (const auto& [layer, layer_pins] : pins) {
     const auto node_tree = getNodeTree(layer);
 
-    for (const auto& shape : shapes) {
-      for (auto itr
-           = node_tree.qbegin(boost::geometry::index::intersects(shape));
-           itr != node_tree.qend();
-           itr++) {
-        pin_nodes.insert(*itr);
+    for (const BPinNode* pin : layer_pins) {
+      const auto first_node = node_tree.qbegin(
+          boost::geometry::index::intersects(pin->getBBox()));
+      if (first_node == node_tree.qend()) {
+        merged_pins.insert(pin);
+      }
+      pin_nodes.insert(first_node, node_tree.qend());
+    }
+  }
+
+  if (merged_pins.empty()) {
+    return pin_nodes;
+  }
+
+  // Each pin node is connected to its grid node when the network is built, and
+  // merging moves that connection to the node that is kept.
+  for (const auto& conn : connections_) {
+    for (const Node* node : {conn->getNode0(), conn->getNode1()}) {
+      if (merged_pins.contains(node)) {
+        pin_nodes.insert(conn->getOtherNode(node));
       }
     }
   }

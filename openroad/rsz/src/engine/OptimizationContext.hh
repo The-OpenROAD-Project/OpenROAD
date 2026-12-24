@@ -4,6 +4,7 @@
 #pragma once
 
 #include "engine/TargetCollector.hh"
+#include "sta/Delay.hh"
 
 namespace rsz {
 

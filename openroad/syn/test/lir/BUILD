@@ -137,6 +137,17 @@ cc_library(
 )
 
 cc_test(
+    name = "net_name_priority_test",
+    srcs = ["TestNetNamePriority.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "module_builder_test",
     srcs = ["TestModuleBuilder.cc"],
     deps = [
@@ -357,6 +368,19 @@ cc_test(
 cc_test(
     name = "operator_pool_test",
     srcs = ["TestOperatorPool.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "wiring_test",
+    srcs = ["TestWiring.cc"],
     deps = [
         ":lir_test_utils",
         "//openroad/syn/src/lir",

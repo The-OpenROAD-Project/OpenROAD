@@ -15,6 +15,7 @@
 #include "engine/OptimizationContext.hh"
 #include "engine/OptimizerTypes.hh"
 #include "move/CellSwap.hh"
+#include "move/MoveGenerator.hh"
 #include "move/MoveScorer.hh"
 #include "policy/batch/BatchPolicy.hh"
 #include "policy/batch/BatchSelector.hh"
@@ -227,10 +228,9 @@ class SetupPolicy : public BatchPolicy
                          size_t next_endpoint) override;
   // The capture-cell targets of the violating endpoints [0, end).
   std::vector<Target> collectCaptureCellTargets(size_t end_endpoint) const;
-  // Whether a capture-cell move can enter the batch selection would take:
-  // a slot the path-driver moves leave, or the stalled-WNS reserve.
-  bool shouldEvaluateCaptureCells(const BatchSelection& selection,
-                                  int batch_cap) const;
+  // Whether to prepare capture-cell targets for this batch: always when a
+  // generator takes them, so their moves compete by priority score.
+  bool shouldEvaluateCaptureCells() const;
   // Whether `generator` may run on a target of this batch.
   bool generatorAllowed(const MoveGenerator& generator) const override;
   void onGeneratorPlanned(const MoveGenerator& generator) override;

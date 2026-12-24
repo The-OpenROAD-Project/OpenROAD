@@ -5,8 +5,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
+#include <map>
 #include <memory>
+#include <optional>
+#include <set>
 
 #include "db_sta/dbSta.hh"
 #include "engine/OptimizerTypes.hh"

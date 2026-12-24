@@ -17,6 +17,7 @@ class Logger;
 
 namespace gpl {
 
+struct KokkosContext;
 class PlacerBaseCommon;
 class PlacerBase;
 class AbstractGraphics;
@@ -90,7 +91,7 @@ class InitialPlace
   void updatePinInfo();
   // Assemble B2B sparse force matrices and RHS vectors deterministically in
   // parallel across nets.
-  void createSparseMatrix(int threads);
+  void createSparseMatrix(const KokkosContext& kokkos_ctx);
   void updateCoordi();
 };
 

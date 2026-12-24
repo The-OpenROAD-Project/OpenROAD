@@ -8,11 +8,13 @@
 #include <deque>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "engine/OptimizationContext.hh"
 #include "engine/OptimizerTypes.hh"
 #include "estimator/PowerEstimator.hh"
+#include "move/MoveGenerator.hh"
 #include "move/MoveScorer.hh"
 #include "policy/power/PowerScorer.hh"
 #include "policy/power/VtBudget.hh"

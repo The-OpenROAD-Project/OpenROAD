@@ -1344,25 +1344,18 @@ bool dbNet::isConnectedByAbutment() const
       return false;
     }
 
-    dbInst* inst = iterm->getInst();
-    if (inst->isPlaced()) {
-      const dbTransform transform = inst->getTransform();
-
-      for (dbMPin* mpin : mterm->getMPins()) {
-        for (dbBox* box : mpin->getGeometry()) {
-          dbTechLayer* tech_layer = box->getTechLayer();
-          if (tech_layer->getType() != dbTechLayerType::ROUTING) {
-            continue;
-          }
-          odb::Rect rect = box->getBox();
-          transform.apply(rect);
-          if (first_mterm) {
-            first_pin_boxes.emplace_back(tech_layer, rect);
-          } else {
-            for (const auto& [first_layer, first_pin_box] : first_pin_boxes) {
-              if (tech_layer == first_layer && rect.intersects(first_pin_box)) {
-                return true;
-              }
+    if (iterm->getInst()->isPlaced()) {
+      // getGeometries() expands pin vias into their per-layer shapes.
+      for (const auto& [tech_layer, rect] : iterm->getGeometries()) {
+        if (tech_layer->getType() != dbTechLayerType::ROUTING) {
+          continue;
+        }
+        if (first_mterm) {
+          first_pin_boxes.emplace_back(tech_layer, rect);
+        } else {
+          for (const auto& [first_layer, first_pin_box] : first_pin_boxes) {
+            if (tech_layer == first_layer && rect.intersects(first_pin_box)) {
+              return true;
             }
           }
         }
@@ -2305,13 +2298,18 @@ void dbNet::setAutoTaper(bool enable)
   net->flags_.disable_auto_taper = enable ? 0 : 1;
 }
 
-void dbNet::checkSanity() const
+void dbNet::checkSanityDrivers() const
 {
-  // Check net itself
   std::vector<std::string> drvr_info_list;
   dbUtil::findBTermDrivers(this, drvr_info_list);
   dbUtil::findITermDrivers(this, drvr_info_list);
   dbUtil::checkNetSanity(this, drvr_info_list);
+}
+
+void dbNet::checkSanity() const
+{
+  // Check net itself
+  checkSanityDrivers();
 
   // Check the consistency with the related dbModNet
   checkSanityModNetConsistency();
@@ -2546,11 +2544,16 @@ void dbNet::checkSanityModNetConsistency() const
   }
 
   // 4. If found any inconsistency, report the difference.
+  // The sets are ordered by object id, so the comparison has to be by id too.
+  // The default comparison is by address, which gives a result that depends
+  // on where the objects are in memory.
 
   // 4.1. Compare ITerms
   boost::container::small_vector<dbITerm*, 16> iterms_in_flat_only;
-  std::ranges::set_difference(
-      flat_iterms, hier_iterms, std::back_inserter(iterms_in_flat_only));
+  std::ranges::set_difference(flat_iterms,
+                              hier_iterms,
+                              std::back_inserter(iterms_in_flat_only),
+                              ODBPtrLess{});
 
   if (!iterms_in_flat_only.empty()) {
     issued_warning = true;
@@ -2565,8 +2568,10 @@ void dbNet::checkSanityModNetConsistency() const
   }
 
   boost::container::small_vector<dbITerm*, 16> iterms_in_hier_only;
-  std::ranges::set_difference(
-      hier_iterms, flat_iterms, std::back_inserter(iterms_in_hier_only));
+  std::ranges::set_difference(hier_iterms,
+                              flat_iterms,
+                              std::back_inserter(iterms_in_hier_only),
+                              ODBPtrLess{});
 
   if (!iterms_in_hier_only.empty()) {
     issued_warning = true;
@@ -2585,8 +2590,10 @@ void dbNet::checkSanityModNetConsistency() const
 
   // 4.2. Compare BTerms
   boost::container::small_vector<dbBTerm*, 16> bterms_in_flat_only;
-  std::ranges::set_difference(
-      flat_bterms, hier_bterms, std::back_inserter(bterms_in_flat_only));
+  std::ranges::set_difference(flat_bterms,
+                              hier_bterms,
+                              std::back_inserter(bterms_in_flat_only),
+                              ODBPtrLess{});
 
   if (!bterms_in_flat_only.empty()) {
     issued_warning = true;
@@ -2601,8 +2608,10 @@ void dbNet::checkSanityModNetConsistency() const
   }
 
   boost::container::small_vector<dbBTerm*, 16> bterms_in_hier_only;
-  std::ranges::set_difference(
-      hier_bterms, flat_bterms, std::back_inserter(bterms_in_hier_only));
+  std::ranges::set_difference(hier_bterms,
+                              flat_bterms,
+                              std::back_inserter(bterms_in_hier_only),
+                              ODBPtrLess{});
 
   if (!bterms_in_hier_only.empty()) {
     issued_warning = true;
@@ -2625,11 +2634,11 @@ void dbNet::checkSanityModNetConsistency() const
   }
 }
 
-void dbNet::checkSanityNameCollision() const
+bool dbNet::hasNameCollision() const
 {
   dbBlock* block = getBlock();
   if (!block->getDb()->hasHierarchy()) {
-    return;
+    return false;
   }
 
   dbModule* module = findMainParentModule();
@@ -2639,7 +2648,7 @@ void dbNet::checkSanityNameCollision() const
   bool collides = module->getModNet(base_name) != nullptr
                   || module->findModBTerm(base_name) != nullptr;
   if (!collides) {
-    return;
+    return false;
   }
 
   // Check if this flat net is associated with the colliding ModNet
@@ -2650,7 +2659,7 @@ void dbNet::checkSanityNameCollision() const
   for (dbModNet* mn : related_modnets) {
     if (mn->getParent() == module
         && std::string_view{mn->getConstName()} == base_name) {
-      return;
+      return false;
     }
   }
 
@@ -2668,10 +2677,10 @@ void dbNet::checkSanityNameCollision() const
   if (matching_modnet) {
     dbNet* other = matching_modnet->findRelatedNet();
     if (other == this) {
-      return;
+      return false;
     }
     if (other == nullptr && has_connections(matching_modnet)) {
-      return;
+      return false;
     }
   } else {
     // Only ModBTerm matches -- check its ModNet
@@ -2681,23 +2690,32 @@ void dbNet::checkSanityNameCollision() const
       if (bt_modnet != nullptr) {
         dbNet* other = bt_modnet->findRelatedNet();
         if (other == this) {
-          return;
+          return false;
         }
         if (other == nullptr && has_connections(bt_modnet)) {
-          return;
+          return false;
         }
       }
     }
   }
 
+  return true;
+}
+
+void dbNet::checkSanityNameCollision() const
+{
+  if (!hasNameCollision()) {
+    return;
+  }
+  dbBlock* block = getBlock();
   utl::Logger* logger = getImpl()->getLogger();
   logger->error(utl::ODB,
                 493,
                 "SanityCheck: Flat net '{}' (base '{}') has a name collision "
                 "with ModNet/ModBTerm in module '{}'.",
                 getConstName(),
-                base_name,
-                module->getName());
+                block->getBaseName(getConstName()),
+                findMainParentModule()->getName());
 }
 
 void dbNet::dumpConnectivity(int level) const

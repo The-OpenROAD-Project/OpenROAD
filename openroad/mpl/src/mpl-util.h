@@ -235,4 +235,20 @@ inline int64_t computeDistToNearestRegion(
   return std::sqrt(smallest_distance);
 }
 
+// First non-via shape's layer, else the top layer of the pin's first via.
+inline odb::dbTechLayer* getPinLayer(odb::dbMPin* pin)
+{
+  odb::dbTechVia* via = nullptr;
+  for (odb::dbBox* box : pin->getGeometry()) {
+    if (!box->isVia()) {
+      return box->getTechLayer();
+    }
+    // Macro pins can only have tech vias.
+    if (via == nullptr) {
+      via = box->getTechVia();
+    }
+  }
+  return via != nullptr ? via->getTopLayer() : nullptr;
+}
+
 }  // namespace mpl

@@ -32,6 +32,7 @@ cc_library(
         "//openroad/dft/src/replace",
         "//openroad/dft/src/stitch",
         "//openroad/dft/src/utils",
+        "//openroad/dft/src/validate",
         "//openroad/odb/src/db",
         "//openroad/rsz",
         "//openroad/utl",
@@ -109,6 +110,7 @@ messages_txt(
         "//openroad/dft/src/replace:message_srcs",
         "//openroad/dft/src/stitch:message_srcs",
         "//openroad/dft/src/utils:message_srcs",
+        "//openroad/dft/src/validate:message_srcs",
     ],
     visibility = [
         "//docs:__pkg__",

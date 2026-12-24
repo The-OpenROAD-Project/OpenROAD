@@ -90,6 +90,7 @@
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (295.3800, 2488.8800) - (296.7800, 2489.6600) on VDD
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (295.3800, 2491.1500) - (296.7800, 2491.9300) on VDD
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (295.3800, 2493.4200) - (296.7800, 2494.2000) on VDD
+[WARNING PDN-0110] No via inserted between metal8 and metal9 at (295.3800, 2495.5800) - (296.7800, 2496.3600) on VDD
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (295.3800, 2502.0600) - (296.7800, 2502.8400) on VDD
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (295.3800, 2504.2200) - (296.7800, 2505.0000) on VDD
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (295.3800, 2506.3800) - (296.7800, 2507.1600) on VDD
@@ -124,6 +125,8 @@
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 862.6600) - (396.7800, 863.4400) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 971.5600) - (396.7800, 972.3400) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 973.7200) - (396.7800, 974.5000) on VSS
+[WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 975.8800) - (396.7800, 976.6600) on VSS
+[WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 980.4200) - (396.7800, 981.2000) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 982.5800) - (396.7800, 983.3600) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 984.7400) - (396.7800, 985.5200) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 986.9000) - (396.7800, 987.6800) on VSS
@@ -135,6 +138,7 @@
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 1308.8800) - (396.7800, 1309.6600) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 1311.1500) - (396.7800, 1311.9300) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 1313.4200) - (396.7800, 1314.2000) on VSS
+[WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 1315.5800) - (396.7800, 1316.3600) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 1322.0600) - (396.7800, 1322.8400) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 1324.2200) - (396.7800, 1325.0000) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 1326.3800) - (396.7800, 1327.1600) on VSS
@@ -168,12 +172,15 @@
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 2050.5000) - (396.7800, 2051.2800) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 2052.6600) - (396.7800, 2053.4400) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 2225.5600) - (396.7800, 2226.3400) on VSS
+[WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 2560.7200) - (396.7800, 2561.5000) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 2562.8800) - (396.7800, 2563.6600) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 2565.1500) - (396.7800, 2565.9300) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 2567.4200) - (396.7800, 2568.2000) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 2569.5800) - (396.7800, 2570.3600) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 2571.7400) - (396.7800, 2572.5200) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 2573.9000) - (396.7800, 2574.6800) on VSS
+[WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 2576.0600) - (396.7800, 2576.8400) on VSS
+[WARNING PDN-0110] No via inserted between metal8 and metal9 at (395.3800, 2580.3800) - (396.7800, 2581.1600) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (495.3800, 281.5800) - (496.7800, 282.3600) on VDD
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (495.3800, 283.7400) - (496.7800, 284.5200) on VDD
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (495.3800, 285.9000) - (496.7800, 286.6800) on VDD
@@ -1001,13 +1008,6 @@
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (1795.3800, 1731.0700) - (1796.7800, 1731.8500) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (1795.3800, 1931.5600) - (1796.7800, 1932.3400) on VSS
 [WARNING PDN-0110] No via inserted between metal8 and metal9 at (1795.3800, 1933.7200) - (1796.7800, 1934.5000) on VSS
-[WARNING PDN-0110] No via inserted between metal8 and metal9 at (1795.3800, 1935.8800) - (1796.7800, 1936.6600) on VSS
-[WARNING PDN-0110] No via inserted between metal8 and metal9 at (1795.3800, 1938.1500) - (1796.7800, 1938.9300) on VSS
-[WARNING PDN-0110] No via inserted between metal8 and metal9 at (1795.3800, 1940.4200) - (1796.7800, 1941.2000) on VSS
-[WARNING PDN-0110] No via inserted between metal8 and metal9 at (1795.3800, 1942.5800) - (1796.7800, 1943.3600) on VSS
-[WARNING PDN-0110] No via inserted between metal8 and metal9 at (1795.3800, 1944.7400) - (1796.7800, 1945.5200) on VSS
-[WARNING PDN-0110] No via inserted between metal8 and metal9 at (1795.3800, 1946.9000) - (1796.7800, 1947.6800) on VSS
-[WARNING PDN-0110] No via inserted between metal8 and metal9 at (1795.3800, 2041.6400) - (1796.7800, 2042.4200) on VSS
 [WARNING PDN-0110] message limit (1000) reached. This message will no longer print.
 [WARNING PDN-0200] Removing floating shape: VSS (182.0800, 530.1550) - (187.0800, 548.4450) on metal10
 [WARNING PDN-0200] Removing floating shape: VSS (182.0800, 1435.8350) - (187.0800, 1438.7850) on metal10

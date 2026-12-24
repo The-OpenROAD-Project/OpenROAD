@@ -24,4 +24,4 @@ jobs:
           l_max_size: '1000'
           xl_label: 'size/XL'
           fail_if_xl: 'false'
-          files_to_ignore: '*ok *.rules'
+          files_to_ignore: '*ok *.rules *.lock *pnpm-lock.yaml bazel/requirements*_lock*.txt docs/requirements.txt'

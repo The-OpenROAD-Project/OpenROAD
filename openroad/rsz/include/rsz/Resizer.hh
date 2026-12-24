@@ -33,7 +33,6 @@
 #include "odb/dbObject.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
-#include "rsz/GlobalSizingConfig.hh"
 #include "rsz/OdbCallBack.hh"
 #include "rsz/PlacementDensityGrid.hh"
 #include "sta/ArcDelayCalc.hh"
@@ -44,6 +43,7 @@
 #include "sta/Liberty.hh"
 #include "sta/LibertyClass.hh"
 #include "sta/MinMax.hh"
+#include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Parasitics.hh"
 #include "sta/ParasiticsClass.hh"
@@ -301,10 +301,6 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   // Validates a -path_group name, defining the matching OpenSTA group_path
   // if the SDC has none.  Returns "" to repair every group.
   std::string resolvePathGroup(const char* path_group);
-  const GlobalSizingConfig& globalSizingConfig() const
-  {
-    return global_sizing_config_;
-  }
   Rebuffer& rebuffer() const { return *rebuffer_; }
   bool isRegister(sta::Vertex* vertex);
 
@@ -843,7 +839,13 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   void findLongWires(sta::VertexSeq& drvrs);
   int findMaxSteinerDist(sta::Vertex* drvr, const sta::Scene* corner);
   float driveResistance(const sta::Pin* drvr_pin) const;
+  // Drive resistance from the scene's liberty models. A null scene uses the
+  // linked liberty models, the same as driveResistance(drvr_pin).
+  float driveResistance(const sta::Pin* drvr_pin,
+                        const sta::Scene* scene) const;
   float bufferDriveResistance(const sta::LibertyCell* buffer) const;
+  float bufferDriveResistance(const sta::LibertyCell* buffer,
+                              const sta::Scene* scene) const;
   // Number of VT categories among the usable (non-dont_use) buffers.
   int vtCategoryCount();
   // True when a VT swap can apply to cell: more than one usable VT, or the
@@ -1037,7 +1039,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   void deleteTieCellAndNet(const sta::Instance* tie_inst,
                            sta::LibertyPort* tie_port);
   const sta::Pin* findArithBoundaryPin(const sta::Pin* load_pin);
+  // loc_pin is the leaf pin that the new tie cell is placed next to.  It is
+  // load_pin unless load_pin is a hierarchical pin.
   sta::Instance* createNewTieCellForLoadPin(const sta::Pin* load_pin,
+                                            const sta::Pin* loc_pin,
                                             const char* new_inst_name,
                                             sta::Instance* parent,
                                             sta::LibertyPort* tie_port,
@@ -1067,6 +1072,11 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                                   const sta::LibertyCell* replacement,
                                   const sta::Mode* mode = nullptr,
                                   bool estimate_wires = false);
+  // Requires inst to be swapped from before_cell and wire parasitics to be
+  // current.
+  bool swappedInputPinsKeepMaxCap(sta::Instance* inst,
+                                  const sta::LibertyCell* before_cell,
+                                  const sta::Mode* mode = nullptr);
   // An input pin whose fanin max-cap check a cell swap skips: a register
   // clock pin of an ideal clock, or a scan-enable/scan-in pin.
   bool skipsFaninMaxCap(const sta::Pin* pin, const sta::Mode* mode);
@@ -1118,6 +1128,9 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                                 float* buffer_delay_saved_out = nullptr);
 
   // === Buffered-net construction ==========================================
+  // False when makeBufferedNet() is known to return nullptr: no parasitics
+  // source, or a net without a Steiner tree in placement mode.
+  bool canMakeBufferedNet(const sta::Pin* drvr_pin) const;
   BufferedNetPtr makeBufferedNet(const sta::Pin* drvr_pin,
                                  const sta::Scene* scene);
   BufferedNetPtr makeBufferedNetSteiner(const sta::Pin* drvr_pin,
@@ -1165,6 +1178,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   bool okToBufferNet(const sta::Pin* driver_pin) const;
   // False for a net outside the placer's nets during findResizeSlacks.
   bool isPlacedNet(const odb::dbNet* net) const;
+  // True when the block has logic standard cells and none of them is placed,
+  // as in a netlist straight from synthesis. Placed well taps, tie cells,
+  // and other non-logic cells do not count.
+  bool isUnplacedNetlist() const;
   sta::LibertyCell* lowestDriveBufferCell() const;
   sta::LibertyCell* selectBetterRfDriveVtCell(sta::LibertyCell* curr_cell);
   bool checkAndMarkVTSwappable(sta::Instance* inst,
@@ -1195,6 +1212,12 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   int rejectedLegacyMoveCount() const;
 
  protected:
+  bool inputPinsKeepMaxCap(sta::Instance* inst,
+                           const sta::LibertyCell* before_cell,
+                           const sta::LibertyCell* after_cell,
+                           const sta::Mode* mode,
+                           bool estimate_wires,
+                           bool already_applied);
   ////////////////////////////////////////////////////////////////
   // API for logic resynthesis
   sta::VertexSet findFaninFanouts(sta::VertexSet& ends);
@@ -1331,11 +1354,6 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   bool sizing_keep_vt_ = false;
   bool disable_buffer_pruning_ = false;
 
-  // Global sizing config consumed by GlobalSizingPolicy. Populated by
-  // initBlock() from `set_global_sizing_config` dbProperties; in-struct
-  // defaults apply when no property is present.
-  GlobalSizingConfig global_sizing_config_;
-
   // Clock buffer pattern configuration
   std::string clock_buffer_string_;
   std::string clock_buffer_footprint_;
@@ -1368,6 +1386,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   friend class RecoverPower;
   friend class RepairDesign;
   friend class RepairDesignTestPeer;
+  friend class ResizerTestPeer;
   friend class RepairHold;
   friend class SwapArithModules;
   friend class ConcreteSwapArithModules;
@@ -1375,7 +1394,9 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   friend class OdbCallBack;
   friend class SetupLegacyBase;
   friend class TargetCollector;
-  friend class LRSubproblem;
+  friend class GlobalSizingPolicy;
+  friend class LrSubproblem;
+  friend class SweepEngine;
   friend class TimingEstimatorReporter;
 };
 

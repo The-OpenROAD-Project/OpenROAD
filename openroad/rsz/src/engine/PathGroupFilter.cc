@@ -3,7 +3,12 @@
 
 #include "engine/PathGroupFilter.hh"
 
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <memory>
+#include <numeric>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -13,21 +18,28 @@
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/ExceptionPath.hh"
-#include "sta/Fuzzy.hh"
 #include "sta/Graph.hh"
+#include "sta/GraphClass.hh"
+#include "sta/MinMax.hh"
 #include "sta/Mode.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
+#include "sta/Path.hh"
 #include "sta/PathEnd.hh"
 #include "sta/PathGroup.hh"
+#include "sta/PocvMode.hh"
 #include "sta/PortDirection.hh"
+#include "sta/Scene.hh"
 #include "sta/Sdc.hh"
 #include "sta/SdcClass.hh"
 #include "sta/Search.hh"
 #include "sta/Sta.hh"
-#include "sta/StringUtil.hh"
+#include "sta/StaState.hh"
+#include "sta/TimingRole.hh"
 #include "sta/Transition.hh"
+#include "sta/VisitPathEnds.hh"
 #include "utl/Logger.h"
+#include "utl/ThreadPool.h"
 
 namespace rsz {
 
@@ -204,6 +216,139 @@ void makePathGroup(Resizer* resizer,
       name, /*is_default=*/false, from, /*thrus=*/nullptr, to, "", sdc);
   resizer->logger()->info(utl::RSZ, 228, "Created path group '{}'.", name);
 }
+
+constexpr size_t kScanBlocksPerWorker = 4;
+
+// Conservative lower bound on every constrained PathEnd slack at `vertex` for
+// `min_max` across `scenes` in PocvMode::scalar, read from cached
+// arrival/required times.  RequiredCmp::requiredSet() retains the first
+// required time within fuzzyEqual's 1e-6 relative (1e-15 absolute) tolerance,
+// so a tighter required time on another PathEnd can produce a smaller slack
+// when arrival ~= required; subtract 2e-6 * max(|required|, |arrival|) + 2e-15
+// to cover that gap and float32 rounding.  Callers disable this prune outside
+// PocvMode::scalar, where RSS variance combination breaks monotonicity.
+sta::Slack vertexMinSlack(sta::Vertex* vertex,
+                          const sta::MinMax* min_max,
+                          const sta::SceneSet& scenes,
+                          const sta::Sta* sta)
+{
+  sta::Slack min_slack = sta::MinMax::min()->initValue();
+  sta::VertexPathIterator path_iter(vertex, sta);
+  while (path_iter.hasNext()) {
+    const sta::Path* path = path_iter.next();
+    if (path->minMax(sta) != min_max || !scenes.contains(path->scene(sta))) {
+      continue;
+    }
+    const sta::Slack slack = path->slack(sta);
+    if (sta::delayIsInitValue(slack, sta::MinMax::min())) {
+      continue;
+    }
+    const float req = std::abs(sta::delayAsFloat(path->required()));
+    const float arr = std::abs(sta::delayAsFloat(path->arrival()));
+    const float scale = std::max(req, arr);
+    const sta::Slack lower = scale < sta::INF
+                                 ? sta::Slack(sta::delayAsFloat(slack)
+                                              - (2.0e-6f * scale + 2.0e-15f))
+                                 : slack;
+    if (sta::delayLess(lower, min_slack, sta)) {
+      min_slack = lower;
+    }
+  }
+  return min_slack;
+}
+
+// Read-only visitor for the worst PathEnd in `group_name` at a single endpoint
+// vertex, avoiding Search::findPathEnds() mutation and PathGroup lock traffic.
+class GroupEndVisitor final : public sta::PathEndVisitor
+{
+ public:
+  GroupEndVisitor(const std::string_view group_name,
+                  const sta::Slack slack_max,
+                  const sta::StaState* sta)
+      : group_name_(group_name),
+        slack_max_(slack_max),
+        sta_(sta),
+        less_(/*cmp_slack=*/true, sta)
+  {
+  }
+
+  void reset(const sta::Slack slack_max)
+  {
+    slack_max_ = slack_max;
+    best_end_.reset();
+    best_slack_ = sta::MinMax::min()->initValue();
+  }
+
+  sta::PathEndVisitor* copy() const override
+  {
+    return new GroupEndVisitor(group_name_, slack_max_, sta_);
+  }
+
+  void visit(sta::PathEnd* path_end) override
+  {
+    if (path_end->isUnconstrained()) {
+      return;
+    }
+    if (path_end->isCheck() || path_end->isLatchCheck()) {
+      const sta::TimingRole* check_role = path_end->checkRole(sta_);
+      if ((check_role == sta::TimingRole::recovery()
+           || check_role == sta::TimingRole::removal())
+          && sta_->search()->groupPathsTo(path_end).empty()) {
+        return;
+      }
+    }
+    if (!sta::PathGroups::inPathGroupNamed(path_end, group_name_, sta_)) {
+      return;
+    }
+    // PathEndLatchCheck overrides requiredTime() via Latches::latchRequired()
+    // without overriding requiredTimeNoCrpr(), so slackNoCrpr() is not a valid
+    // lower bound on its true slack.
+    if (!path_end->isLatchCheck()) {
+      const sta::Slack slack_no_crpr = path_end->slackNoCrpr(sta_);
+      if (sta::delayIsInitValue(slack_no_crpr, sta::MinMax::min())
+          || !sta::delayLessEqual(slack_no_crpr, slack_max_, sta_)) {
+        return;
+      }
+      if (best_end_ != nullptr
+          && !sta::delayLessEqual(slack_no_crpr, best_slack_, sta_)) {
+        return;
+      }
+    }
+    const sta::Slack slack = path_end->slack(sta_);
+    if (sta::delayIsInitValue(slack, sta::MinMax::min())
+        || !sta::delayLessEqual(slack, slack_max_, sta_)) {
+      return;
+    }
+    if (best_end_ == nullptr
+        || (sta::delayLessEqual(slack, best_slack_, sta_)
+            && less_(path_end, best_end_.get()))) {
+      best_end_.reset(path_end->copy());
+      best_slack_ = slack;
+    }
+  }
+
+  std::optional<PathGroupFilter::GroupEndpointEnd> result(
+      sta::Vertex* vertex) const
+  {
+    if (best_end_ == nullptr) {
+      return std::nullopt;
+    }
+    return PathGroupFilter::GroupEndpointEnd{
+        .vertex = vertex,
+        .pin = vertex->pin(),
+        .slack = best_slack_,
+        .path = best_end_->path(),
+    };
+  }
+
+ private:
+  std::string_view group_name_;
+  sta::Slack slack_max_;
+  const sta::StaState* sta_;
+  sta::PathEndLess less_;
+  std::unique_ptr<sta::PathEnd> best_end_;
+  sta::Slack best_slack_ = sta::MinMax::min()->initValue();
+};
 
 }  // namespace
 
@@ -398,11 +543,8 @@ std::optional<sta::Slack> PathGroupFilter::groupSlack(
   if (endpoint == nullptr) {
     return std::nullopt;
   }
-  sta::PathEnd* end = worstGroupEnd(endpoint, min_max);
-  if (end == nullptr) {
-    return std::nullopt;
-  }
-  return end->slack(sta_);
+  const std::optional<GroupEndpointEnd> end = worstGroupEnd(endpoint, min_max);
+  return end.has_value() ? std::optional<sta::Slack>(end->slack) : std::nullopt;
 }
 
 sta::Path* PathGroupFilter::findWorstSlackPath(sta::Vertex* endpoint,
@@ -412,111 +554,160 @@ sta::Path* PathGroupFilter::findWorstSlackPath(sta::Vertex* endpoint,
     return nullptr;
   }
   if (enabled()) {
-    if (sta::PathEnd* end = worstGroupEnd(endpoint, min_max)) {
-      return end->path();
+    if (const std::optional<GroupEndpointEnd> end
+        = worstGroupEnd(endpoint, min_max)) {
+      return end->path;
     }
   }
   return sta_->vertexWorstSlackPath(endpoint, min_max);
 }
 
+std::vector<PathGroupFilter::GroupEndpointEnd>
+PathGroupFilter::groupEndpointEnds(const sta::MinMax* min_max,
+                                   const sta::Slack slack_max,
+                                   const size_t max_endpoints,
+                                   utl::ThreadPool* pool,
+                                   const size_t min_parallel_endpoints) const
+{
+  std::vector<GroupEndpointEnd> results;
+  if (!enabled()) {
+    return results;
+  }
+
+  sta_->findRequireds();
+  sta_->search()->ensureDownstreamClkPins();
+  const sta::VertexSet& endpoint_set = sta_->endpoints();
+  std::vector<sta::Vertex*> endpoints(endpoint_set.begin(), endpoint_set.end());
+  const sta::SceneSet scenes = sta::Scene::sceneSet(sta_->scenes());
+  const sta::MinMaxAll* min_max_all = min_max == sta::MinMax::max()
+                                          ? sta::MinMaxAll::max()
+                                          : sta::MinMaxAll::min();
+  const bool filter_by_slack
+      = sta_->pocvMode() == sta::PocvMode::scalar
+        && !sta::delayIsInitValue(slack_max, sta::MinMax::min());
+  const std::string_view name = groupName();
+
+  // Check endpoint count only after findRequireds() so sta_->endpoints() is
+  // never cached against stale constant-propagation or clock-network state, and
+  // treat a null or zero-worker pool strictly as caller-thread execution.
+  utl::ThreadPool* active_pool = (pool != nullptr && pool->threadCount() > 0
+                                  && endpoints.size() >= min_parallel_endpoints)
+                                     ? pool
+                                     : nullptr;
+
+  auto scan_slice = [&](const size_t begin,
+                        const size_t end,
+                        std::vector<GroupEndpointEnd>& local) {
+    sta::VisitPathEnds visit_ends(sta_);
+    GroupEndVisitor visitor(name, slack_max, sta_);
+    for (size_t i = begin; i < end; ++i) {
+      sta::Vertex* vertex = endpoints[i];
+      if (filter_by_slack
+          && !sta::delayLessEqual(
+              vertexMinSlack(vertex, min_max, scenes, sta_), slack_max, sta_)) {
+        continue;
+      }
+      visitor.reset(slack_max);
+      visit_ends.visitPathEnds(
+          vertex, scenes, min_max_all, /*filtered=*/false, &visitor);
+      if (std::optional<GroupEndpointEnd> ep = visitor.result(vertex)) {
+        local.push_back(*ep);
+      }
+    }
+  };
+
+  if (active_pool == nullptr || endpoints.empty()) {
+    scan_slice(0, endpoints.size(), results);
+  } else {
+    const size_t block_count = std::min(
+        endpoints.size(), active_pool->threadCount() * kScanBlocksPerWorker);
+    const size_t block_size
+        = (endpoints.size() + block_count - 1) / block_count;
+    std::vector<std::vector<GroupEndpointEnd>> block_results(block_count);
+    std::vector<size_t> blocks(block_count);
+    std::iota(blocks.begin(), blocks.end(), size_t{0});
+    active_pool->parallelFor(blocks, [&](const size_t& block) {
+      const size_t begin = block * block_size;
+      const size_t end = std::min(begin + block_size, endpoints.size());
+      scan_slice(begin, end, block_results[block]);
+    });
+    size_t total_size = 0;
+    for (const std::vector<GroupEndpointEnd>& local : block_results) {
+      total_size += local.size();
+    }
+    results.reserve(total_size);
+    for (const std::vector<GroupEndpointEnd>& local : block_results) {
+      results.insert(results.end(), local.begin(), local.end());
+    }
+  }
+
+  std::ranges::stable_sort(
+      results, [&](const GroupEndpointEnd& a, const GroupEndpointEnd& b) {
+        return sta::delayLess(a.slack, b.slack, sta_);
+      });
+  if (max_endpoints != 0 && results.size() > max_endpoints) {
+    results.resize(max_endpoints);
+  }
+  return results;
+}
+
 PathGroupFilter::GroupSlacks PathGroupFilter::groupEndpointSlacks(
     const sta::MinMax* min_max,
     const sta::Slack slack_max,
-    const size_t max_endpoints) const
+    const size_t max_endpoints,
+    utl::ThreadPool* pool,
+    const size_t min_parallel_endpoints) const
 {
+  const std::vector<GroupEndpointEnd> ends = groupEndpointEnds(
+      min_max, slack_max, max_endpoints, pool, min_parallel_endpoints);
   GroupSlacks slacks;
-  if (!enabled()) {
-    return slacks;
-  }
-
-  const bool setup = min_max == sta::MinMax::max();
-  sta::StringSeq group_names{std::string(groupName())};
-  // No `to` filter: one unfiltered query returns the whole group.
-  const sta::PathEndSeq ends = sta_->findPathEnds(
-      /*from=*/nullptr,
-      /*thrus=*/nullptr,
-      /*to=*/nullptr,
-      /*unconstrained=*/false,
-      sta_->scenes(),
-      setup ? sta::MinMaxAll::max() : sta::MinMaxAll::min(),
-      /*group_path_count=*/max_endpoints != 0
-          ? max_endpoints
-          : sta::PathGroup::group_path_count_max,
-      /*endpoint_path_count=*/1,
-      /*unique_pins=*/true,
-      /*unique_edges=*/false,
-      -sta::INF,
-      sta::delayAsFloat(slack_max),
-      /*sort_by_slack=*/true,
-      group_names,
-      /*setup=*/setup,
-      /*hold=*/!setup,
-      /*recovery=*/false,
-      /*removal=*/false,
-      /*clk_gating_setup=*/setup,
-      /*clk_gating_hold=*/!setup);
-
   slacks.reserve(ends.size());
-  for (sta::PathEnd* end : ends) {
-    sta::Vertex* vertex = end->vertex(sta_);
-    if (vertex != nullptr) {
-      slacks.emplace_back(vertex->pin(), end->slack(sta_));
-    }
+  for (const GroupEndpointEnd& end : ends) {
+    slacks.emplace_back(end.pin, end.slack);
   }
   return slacks;
 }
 
 std::optional<PathGroupFilter::GroupWorst> PathGroupFilter::groupWorst(
-    const sta::MinMax* min_max) const
+    const sta::MinMax* min_max,
+    utl::ThreadPool* pool,
+    const size_t min_parallel_endpoints) const
 {
-  // Only the single worst end is wanted, so cap the query at one.
-  const GroupSlacks worst
-      = groupEndpointSlacks(min_max, sta::INF, /*max_endpoints=*/1);
+  // Try violating (and zero-slack) endpoints first so vertexMinSlack skips
+  // positive-slack endpoints; fall back to INF only when violation-free.
+  std::vector<GroupEndpointEnd> worst = groupEndpointEnds(
+      min_max, 0.0, /*max_endpoints=*/1, pool, min_parallel_endpoints);
+  if (worst.empty()) {
+    worst = groupEndpointEnds(
+        min_max, sta::INF, /*max_endpoints=*/1, pool, min_parallel_endpoints);
+  }
   if (worst.empty()) {
     return std::nullopt;
   }
-  return GroupWorst{worst.front().second, worst.front().first};
+  return GroupWorst{
+      .slack = worst.front().slack,
+      .endpoint = worst.front().pin,
+  };
 }
 
-sta::PathEnd* PathGroupFilter::worstGroupEnd(sta::Vertex* endpoint,
-                                             const sta::MinMax* min_max) const
+std::optional<PathGroupFilter::GroupEndpointEnd> PathGroupFilter::worstGroupEnd(
+    sta::Vertex* endpoint,
+    const sta::MinMax* min_max) const
 {
-  // findPathEnds takes ownership of the ExceptionTo.
-  auto* to_pins = new sta::PinSet(network_);
-  to_pins->insert(endpoint->pin());
-  sta::ExceptionTo* to = sta_->makeExceptionTo(to_pins,
-                                               /*to_clks=*/nullptr,
-                                               /*to_insts=*/nullptr,
-                                               sta::RiseFallBoth::riseFall(),
-                                               sta::RiseFallBoth::riseFall(),
-                                               sdc_);
-
-  const bool setup = min_max == sta::MinMax::max();
-  sta::StringSeq group_names{std::string(groupName())};
-  const sta::PathEndSeq ends = sta_->findPathEnds(
-      /*from=*/nullptr,
-      /*thrus=*/nullptr,
-      to,
-      /*unconstrained=*/false,
-      sta_->scenes(),
-      setup ? sta::MinMaxAll::max() : sta::MinMaxAll::min(),
-      /*group_path_count=*/1,
-      /*endpoint_path_count=*/1,
-      /*unique_pins=*/true,
-      /*unique_edges=*/false,
-      -sta::INF,
-      sta::INF,
-      /*sort_by_slack=*/true,
-      group_names,
-      /*setup=*/setup,
-      /*hold=*/!setup,
-      /*recovery=*/false,
-      /*removal=*/false,
-      /*clk_gating_setup=*/setup,
-      /*clk_gating_hold=*/!setup);
-  // The PathEnd dies on the next query, but only its slack and its graph
-  // owned path are read from it.
-  return ends.empty() ? nullptr : ends[0];
+  sta_->updateTiming(false);
+  if (!sta_->search()->isEndpoint(endpoint)) {
+    return std::nullopt;
+  }
+  sta_->search()->ensureDownstreamClkPins();
+  const sta::SceneSet scenes = sta::Scene::sceneSet(sta_->scenes());
+  const sta::MinMaxAll* min_max_all = min_max == sta::MinMax::max()
+                                          ? sta::MinMaxAll::max()
+                                          : sta::MinMaxAll::min();
+  sta::VisitPathEnds visit_ends(sta_);
+  GroupEndVisitor visitor(groupName(), sta::Slack(sta::INF), sta_);
+  visit_ends.visitPathEnds(
+      endpoint, scenes, min_max_all, /*filtered=*/false, &visitor);
+  return visitor.result(endpoint);
 }
 
 std::string_view PathGroupFilter::groupName() const

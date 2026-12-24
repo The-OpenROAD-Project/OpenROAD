@@ -226,6 +226,79 @@ bool Editor::checkAttrs(bool allowed, ObjId id, const char* what)
   return allowed;
 }
 
+bool Editor::checkCanRestructure(ObjId id, const char* what)
+{
+  if (module_.canRestructure(id)) {
+    return true;
+  }
+  const ObjId offending
+      = !module_.objAttributes(id).canRestructure() ? id : module_.stateOut(id);
+  return checkAttrs(false, offending, what);
+}
+
+bool Editor::checkCanRemoveReader(ObjId driver, const char* what)
+{
+  if (!module_.hasObjAttributes() || !module_.isValid(driver)) {
+    return true;
+  }
+  const ObjId resolved = resolve(driver);
+  return checkAttrs(
+      module_.objAttributes(resolved).canMoveReadersOff(), resolved, what);
+}
+
+bool Editor::checkCanAddReader(ObjId driver, const char* what)
+{
+  if (!module_.hasObjAttributes() || !module_.isValid(driver)) {
+    return true;
+  }
+  const ObjId resolved = resolve(driver);
+  return checkAttrs(
+      module_.objAttributes(resolved).canAddReader(), resolved, what);
+}
+
+bool Editor::checkCanAddReaders(std::span<const ObjId> fanins, const char* what)
+{
+  if (!module_.hasObjAttributes()) {
+    return true;
+  }
+  for (const ObjId fanin : fanins) {
+    if (!checkCanAddReader(fanin, what)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+ObjId Editor::frozenFaninOf(ObjId id)
+{
+  if (!module_.hasObjAttributes() || module_.op(id) == Op::kFan) {
+    return ObjId();
+  }
+  for (const ObjId raw_fanin : module_.fanins(id)) {
+    if (!module_.isValid(raw_fanin)) {
+      continue;
+    }
+    const ObjId fanin = resolve(raw_fanin);
+    if (!module_.objAttributes(fanin).canAddReader()) {
+      return fanin;
+    }
+  }
+  return ObjId();
+}
+
+bool Editor::hasNonFanFanouts(ObjId id, ObjId dying_reader)
+{
+  ensureFanouts();
+  for (ObjIndex s = fanouts_.head[id.value()]; s != kNone;
+       s = fanouts_.next[s]) {
+    const ObjId owner(fanouts_.owner[s]);
+    if (module_.op(owner) != Op::kFan && owner != dying_reader) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Adding ----------------------------------------------------------------------
 
 ObjId Editor::finishAdd(ObjId id)
@@ -259,6 +332,9 @@ ObjId Editor::add(Op op,
   for ([[maybe_unused]] const ObjId fanin : fanins) {
     assert(module_.isValid(fanin)
            && !module_.isDead(followRedirects(redirects_, fanin)));
+  }
+  if (!checkCanAddReaders(fanins, "add()")) {
+    return ObjId();
   }
   return finishAdd(module_.appendObject(op, width, fanins, data, ObjFlags{}));
 }
@@ -323,6 +399,9 @@ ObjId Editor::addRegisterIn(ObjId reg_out, std::span<const ObjId> pins)
     assert(module_.isValid(pin)
            && !module_.isDead(followRedirects(redirects_, pin)));
   }
+  if (!checkCanAddReaders(pins, "addRegisterIn()")) {
+    return ObjId();
+  }
   const ObjId id = finishAdd(module_.appendObject(
       Op::kRegIn, module_.width(reg_out), pins, reg_out.value(), ObjFlags{}));
   if (id.isValid()) {
@@ -351,6 +430,9 @@ ObjId Editor::addLoopIn(ObjId loop_out, ObjId driver)
   assert(module_.isValid(driver)
          && !module_.isDead(followRedirects(redirects_, driver))
          && module_.width(driver) == module_.width(loop_out));
+  if (!checkCanAddReader(driver, "addLoopIn()")) {
+    return ObjId();
+  }
   const ObjId id = finishAdd(module_.appendObject(Op::kLoopIn,
                                                   module_.width(loop_out),
                                                   std::span(&driver, 1),
@@ -373,19 +455,46 @@ void Editor::clearOrderedIfForward(ObjId user, ObjId driver)
 
 bool Editor::checkRewire(ObjId id, std::span<const ObjId> fanins)
 {
-  if (!checkAttrs(
-          module_.objAttributes(id).restructurable(), id, "setFanin(s)()")) {
+  if (!checkCanRestructure(id, "setFanin(s)()")) {
     return false;
   }
-  // A driver that is not removable keeps every reader: each of its uses
-  // among the old fanins must stay among the new ones.
-  const std::span<const ObjId> old = module_.fanins(id);
-  for (const ObjId driver : old) {
-    if (module_.isValid(driver) && !module_.objAttributes(driver).removable()
-        && !checkAttrs(std::count(fanins.begin(), fanins.end(), driver)
-                           >= std::count(old.begin(), old.end(), driver),
-                       driver,
-                       "setFanin(s)() (moves a reader away from it)")) {
+  // Compute net use-count deltas (`new_count - old_count`) for protected
+  // drivers in O(|old| + |fanins|) time, preserving deterministic refusal
+  // order. Unprotected drivers do not enter `delta`, so the common case
+  // allocates nothing.
+  absl::flat_hash_map<ObjIndex, int64_t> delta;
+  std::vector<ObjId> protected_drivers;
+  auto record_delta = [&](ObjId raw_driver, int64_t step) {
+    if (!module_.isValid(raw_driver)) {
+      return;
+    }
+    const ObjId driver = resolve(raw_driver);
+    const ObjAttributes attrs = module_.objAttributes(driver);
+    if (attrs.canMoveReadersOff() && attrs.canAddReader()) {
+      return;
+    }
+    auto [it, inserted] = delta.try_emplace(driver.value(), 0);
+    if (inserted) {
+      protected_drivers.push_back(driver);
+    }
+    it->second += step;
+  };
+  for (const ObjId raw_driver : module_.fanins(id)) {
+    record_delta(raw_driver, -1);
+  }
+  for (const ObjId raw_driver : fanins) {
+    record_delta(raw_driver, +1);
+  }
+  for (const ObjId driver : protected_drivers) {
+    const int64_t net_change = delta.at(driver.value());
+    if (net_change < 0
+        && !checkCanRemoveReader(
+            driver, "setFanin(s)() (moves a reader away from it)")) {
+      return false;
+    }
+    if (net_change > 0
+        && !checkCanAddReader(
+            driver, "setFanin(s)() (adds a reader to a frozen net)")) {
       return false;
     }
   }
@@ -406,14 +515,20 @@ void Editor::setFanin(ObjId id, int index, ObjId driver)
   assert(index >= 0 && index < module_.faninCount(id));
   const ObjIndex slot = firstSlot(id) + static_cast<ObjIndex>(index);
   const ObjId old = module_.fanins_[slot];
-  if (module_.hasObjAttributes()
-      && (!checkAttrs(
-              module_.objAttributes(id).restructurable(), id, "setFanin(s)()")
-          || (old != driver && module_.isValid(old)
-              && !checkAttrs(module_.objAttributes(old).removable(),
-                             old,
-                             "setFanin(s)() (moves a reader away from it)")))) {
-    return;
+  if (module_.hasObjAttributes()) {
+    if (!checkCanRestructure(id, "setFanin(s)()")) {
+      return;
+    }
+    const ObjId old_resolved = module_.isValid(old) ? resolve(old) : old;
+    const ObjId new_resolved = resolve(driver);
+    if (old_resolved != new_resolved
+        && (!checkCanRemoveReader(old_resolved,
+                                  "setFanin(s)() (moves a reader away from it)")
+            || !checkCanAddReader(
+                new_resolved,
+                "setFanin(s)() (adds a reader to a frozen net)"))) {
+      return;
+    }
   }
   if (fanouts_built_) {
     unlinkFanout(slot);
@@ -505,7 +620,7 @@ void Editor::setData(ObjId id, uint32_t data)
             "(use setInstModule(); Editor.h)");
   const ObjAttributes attrs = module_.objAttributes(id);
   const bool master = op == Op::kCell || op == Op::kRegOut;
-  if (!checkAttrs(master ? attrs.resizable() : attrs.restructurable(),
+  if (!checkAttrs(master ? attrs.canResize() : attrs.canRestructure(),
                   id,
                   "setData()")) {
     return;
@@ -530,7 +645,7 @@ absl::Status Editor::setInstModule(const Design& design,
     return absl::InvalidArgumentError(absl::StrCat(
         "setInstModule(): object ", inst.value(), " is not a live instance"));
   }
-  if (!module_.objAttributes(inst).restructurable()) {
+  if (!module_.objAttributes(inst).canRestructure()) {
     return absl::FailedPreconditionError(
         absl::StrCat("setInstModule(): instance ",
                      inst.value(),
@@ -584,12 +699,15 @@ void Editor::setName(ObjId id, NameId name)
   assert(name.isValid()
          || (module_.op(id) != Op::kPi && module_.op(id) != Op::kPo));
   const NameId old = module_.objName(id);
-  if (module_.hasObjAttributes()
-      && !checkAttrs(module_.objAttributes(id).renamable() || !old.isValid()
-                         || old == name,
-                     id,
-                     "setName()")) {
-    return;
+  if (module_.hasObjAttributes()) {
+    const ObjAttributes attrs = module_.objAttributes(id);
+    const bool allowed
+        = !old.isValid() || old == name
+          || (attrs.canRenameInst()
+              && (attrs.canRenameNet() || !module_.nameIsNetName(id)));
+    if (!checkAttrs(allowed, id, "setName()")) {
+      return;
+    }
   }
   module_.assignName(id, name);
   touch();
@@ -740,9 +858,12 @@ int64_t Editor::transferFanouts(ObjId from, ObjId to)
   assert(module_.width(from) == module_.width(to));
   assert(!directlyReads(module_, redirects_, to, from)
          && "Editor::transferFanouts(): `to` reads `from`");
-  if (!checkAttrs(module_.objAttributes(from).removable(),
-                  from,
-                  "transferFanouts() / replace()")) {
+  if (!checkCanRemoveReader(from, "transferFanouts() / replace()")) {
+    return 0;
+  }
+  if (module_.hasObjAttributes() && !module_.objAttributes(to).canAddReader()
+      && hasNonFanFanouts(from)) {
+    checkCanAddReader(to, "transferFanouts() / replace()");
     return 0;
   }
   ensureFanouts();
@@ -820,23 +941,26 @@ void Editor::replace(ObjId from, ObjId to)
          && "replace() of a Liberty pin (it dies with its cell; Editor.h)");
   // Check every refusal before the first change, so a refused replace()
   // changes nothing.
+  const ObjId state_in = pairedStateIn(from);
   const bool allowed
       = op == Op::kPi
-            ? checkAttrs(module_.objAttributes(from).removable(),
-                         from,
-                         "transferFanouts() / replace()")
+            ? checkCanRemoveReader(from, "transferFanouts() / replace()")
             : checkRemovable(from,
                              ownsFans(op) ? fansOf(from) : std::vector<ObjId>(),
-                             pairedStateIn(from),
+                             state_in,
                              "replace()");
   if (!allowed) {
+    return;
+  }
+  const bool has_readers = op != Op::kInst && hasNonFanFanouts(from, state_in);
+  if (has_readers && !checkCanAddReader(to, "replace()")) {
     return;
   }
   if (ownsFans(op) && !moveFanReaders(from, to)) {
     return;
   }
   inheritMetadata(from, to);
-  if (op != Op::kInst) {
+  if (has_readers) {
     transferFanouts(from, to);
   }
   if (op != Op::kPi) {
@@ -887,6 +1011,8 @@ bool Editor::moveFanReaders(ObjId from, ObjId to)
     const int output = module_.fanOutput(fan);
     if (output >= std::ssize(to_fans) || !to_fans[output].isValid()) {
       ++missing;
+    } else if (!checkCanAddReader(to_fans[output], "replace()")) {
+      return false;
     }
   }
   // Each new kFan has one fanin, its owner.
@@ -948,7 +1074,10 @@ void Editor::redirect(ObjId from, ObjId to)
             "kFans (kBulk is for plain values; use kIncremental)");
   assert((op != Op::kFan || !isPinFan(from))
          && "replace() in EditMode::kBulk of a Liberty pin");
-  if (!checkAttrs(module_.objAttributes(from).removable(), from, "replace()")) {
+  const bool from_ok = op == Op::kPi
+                           ? checkCanRemoveReader(from, "replace()")
+                           : checkRemovable(from, {}, ObjId(), "replace()");
+  if (!from_ok) {
     return;
   }
   to = resolve(to);
@@ -956,6 +1085,11 @@ void Editor::redirect(ObjId from, ObjId to)
   assert(module_.width(from) == module_.width(to));
   assert(!directlyReads(module_, redirects_, to, from)
          && "Editor::replace(): `to` reads `from`");
+  // kBulk does not track fanouts, so redirecting onto a frozenLocked() target
+  // is conservatively refused even when `from` is unread.
+  if (!checkCanAddReader(to, "replace()")) {
+    return;
+  }
   // A later redirect of `to` passes this metadata on to its final target.
   inheritMetadata(from, to);
   if (redirects_.size() < module_.size()) {
@@ -1005,6 +1139,7 @@ void Editor::dissolveLoopPair(ObjId loop_out)
          && module_.op(loop_out) == Op::kLoopOut);
   const ObjId loop_in = pairedStateIn(loop_out);
   assert(loop_in.isValid() && "dissolveLoopPair() of an unpaired LoopOut");
+  // Also rejects a frozenLocked() driver on `loop_in` via frozenFaninOf().
   if (!checkRemovable(loop_out, {}, loop_in, "dissolveLoopPair()")) {
     return;
   }
@@ -1075,17 +1210,28 @@ bool Editor::checkRemovable(ObjId id,
                             ObjId state_in,
                             const char* what)
 {
-  if (!checkAttrs(module_.objAttributes(id).removable(), id, what)) {
+  if (!checkAttrs(module_.objAttributes(id).canRemove(), id, what)) {
     return false;
   }
   for (const ObjId fan : fans) {
-    if (!checkAttrs(module_.objAttributes(fan).removable(), fan, what)) {
+    if (!checkAttrs(module_.objAttributes(fan).canRemove(), fan, what)) {
       return false;
     }
   }
-  return !state_in.isValid()
-         || checkAttrs(
-             module_.objAttributes(state_in).removable(), state_in, what);
+  if (state_in.isValid()
+      && !checkAttrs(
+          module_.objAttributes(state_in).canRemove(), state_in, what)) {
+    return false;
+  }
+  for (const ObjId obj : {id, state_in}) {
+    if (!obj.isValid()) {
+      continue;
+    }
+    if (const ObjId frozen = frozenFaninOf(obj); frozen.isValid()) {
+      return checkCanAddReader(frozen, what);
+    }
+  }
+  return true;
 }
 
 void Editor::remove(ObjId id)
@@ -1147,10 +1293,13 @@ int64_t Editor::sweep()
   };
   for (const ObjId id : module_.objects()) {
     const ObjRecord& r = module_.record(id);
-    // Objects with attributes are kept, like outputs.
-    if (!r.flags.dead
-        && (r.op == Op::kPo || r.op == Op::kInst || r.op == Op::kPi
-            || r.flags.has_attr)) {
+    if (r.flags.dead) {
+      continue;
+    }
+    // Objects with attributes and non-kFan readers of frozen_locked drivers
+    // are kept, like outputs.
+    if (r.op == Op::kPo || r.op == Op::kInst || r.op == Op::kPi
+        || r.flags.has_attr || frozenFaninOf(id).isValid()) {
       need(id);
     }
   }

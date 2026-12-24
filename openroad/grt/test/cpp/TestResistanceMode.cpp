@@ -115,6 +115,20 @@ class ResistanceModeTestPeer
     return router.getMazeRouteCost3D(net_id, 0, 1, 0, 0, 0, 0, true);
   }
 
+  static float mazeViaLayer(FastRouteCore& router,
+                            int net_id,
+                            int from_layer,
+                            int to_layer)
+  {
+    return router.getMazeRouteCost3D(
+        net_id, from_layer, to_layer, 0, 0, 0, 0, true);
+  }
+
+  static Maze3DViaCosts viaCosts(FastRouteCore& router)
+  {
+    return router.computeMaze3DViaCosts();
+  }
+
   static void setTree(FastRouteCore& router, int net_id, StTree tree)
   {
     router.sttrees_[net_id] = std::move(tree);
@@ -435,6 +449,51 @@ TEST_F(ResistanceModeTest, MazeUsesSelectedAndUnselectedScopesOnReuse)
   last->setIsResAware(true);
   ResistanceModeTestPeer::visitMazeScopes(*router_);
   EXPECT_TRUE(ResistanceModeTestPeer::active(*router_));
+}
+
+TEST_F(ResistanceModeTest, MazeViaCostsMatchGetMazeRouteCost3D)
+{
+  auto* net = addNet("selected", true);
+  const int id = netId(net);
+
+  router_->setResistanceAware(false);
+  const Maze3DViaCosts disabled = ResistanceModeTestPeer::viaCosts(*router_);
+  EXPECT_FALSE(ResistanceModeTestPeer::active(*router_));
+  EXPECT_DOUBLE_EQ(disabled.default_wire_res, 0.0);
+  ASSERT_EQ(disabled.down_default.size(), kNumLayers);
+  ASSERT_EQ(disabled.up_default.size(), kNumLayers);
+  EXPECT_FLOAT_EQ(disabled.down_default[0], 0.0f);
+  EXPECT_FLOAT_EQ(disabled.up_default[kNumLayers - 1], 0.0f);
+  for (int l = 0; l < kNumLayers; l++) {
+    if (l > 0) {
+      EXPECT_FLOAT_EQ(
+          disabled.down_default[l],
+          ResistanceModeTestPeer::mazeViaLayer(*router_, id, l, l - 1));
+    }
+    if (l < kNumLayers - 1) {
+      EXPECT_FLOAT_EQ(
+          disabled.up_default[l],
+          ResistanceModeTestPeer::mazeViaLayer(*router_, id, l, l + 1));
+    }
+  }
+
+  router_->setResistanceAware(true);
+  const Maze3DViaCosts enabled = ResistanceModeTestPeer::viaCosts(*router_);
+  EXPECT_FALSE(ResistanceModeTestPeer::active(*router_));
+  EXPECT_DOUBLE_EQ(enabled.default_wire_res, 10.0);
+  ResistanceModeTestPeer::leaveStaleScope(*router_);
+  for (int l = 0; l < kNumLayers; l++) {
+    if (l > 0) {
+      EXPECT_FLOAT_EQ(
+          enabled.down_res_aware[l],
+          ResistanceModeTestPeer::mazeViaLayer(*router_, id, l, l - 1));
+    }
+    if (l < kNumLayers - 1) {
+      EXPECT_FLOAT_EQ(
+          enabled.up_res_aware[l],
+          ResistanceModeTestPeer::mazeViaLayer(*router_, id, l, l + 1));
+    }
+  }
 }
 
 class ResistanceModeAssignmentTest : public ResistanceModeTest,

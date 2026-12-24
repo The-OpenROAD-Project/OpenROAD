@@ -13,10 +13,12 @@
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "engine/OptimizerTypes.hh"
 #include "odb/dbBlockCallBackObj.h"
+#include "rsz/Resizer.hh"
 
 namespace rsz {
 

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <string_view>
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"

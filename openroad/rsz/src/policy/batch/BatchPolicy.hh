@@ -13,6 +13,7 @@
 
 #include "engine/OptimizationContext.hh"
 #include "engine/OptimizationPolicy.hh"
+#include "engine/OptimizationPolicyConfig.hh"
 #include "engine/OptimizerTypes.hh"
 #include "engine/profile/RepairSetupProfiler.hh"
 #include "policy/batch/BatchSelector.hh"
@@ -115,10 +116,11 @@ class BatchPolicy : public OptimizationPolicy
   {
     MoveCandidate* candidate{nullptr};
     sta::Instance* inst{nullptr};
-    const sta::LibertyCell* before_cell{nullptr};
+    sta::LibertyCell* before_cell{nullptr};
     int x{0};
     int y{0};
     MoveResult result{};
+    bool deferred_limit_check{false};
     bool reverted{false};
   };
 
@@ -285,16 +287,21 @@ class BatchPolicy : public OptimizationPolicy
   // timing update.
   void rollBackJournal();
   void clearBatchTransientState();
+  // Restores fanin and output limits for swaps that skipped mid-batch checks
+  // after batched parasitics updates.
+  void verifyDeferredFlipFlopLimits(int& batch_moves);
   // Swaps the listed moves back to their old cells.  False, with nothing
   // touched, when a move is not a recorded cell swap.
   bool revertInPlace(const std::vector<MoveCandidate*>& moves,
-                     int& batch_moves);
+                     int& batch_moves,
+                     const char* reason = "salvage");
 
   // Applied moves, including the current tentative batch until rollback.
   int committed_moves_{0};
   int batch_index_{0};
   // Moves committed since the last saved checkpoint.
   int tentative_moves_{0};
+  size_t deferred_pending_nets_{0};
   bool batch_journal_open_{false};
 
   // Moves of the batch under evaluation.  The candidates and swaps point into

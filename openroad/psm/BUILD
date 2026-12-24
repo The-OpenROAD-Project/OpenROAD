@@ -15,7 +15,6 @@ package(
 cc_library(
     name = "psm",
     srcs = [
-        "src/MakePDNSim.cpp",
         "src/connection.cpp",
         "src/connection.h",
         "src/debug_gui.cpp",
@@ -33,11 +32,8 @@ cc_library(
         "src/pdnsim.cpp",
         "src/shape.cpp",
         "src/shape.h",
-        ":swig",
-        ":tcl",
     ],
     hdrs = [
-        "include/psm/MakePDNSim.hh",
         "include/psm/pdnsim.h",
     ],
     includes = [
@@ -45,7 +41,6 @@ cc_library(
         "src",
     ],
     deps = [
-        "//:ord",
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/dpl",
@@ -57,6 +52,48 @@ cc_library(
         "@boost.geometry",
         "@boost.polygon",
         "@eigen",
+    ],
+)
+
+# The private network headers, for the unit tests in test/cpp.
+cc_library(
+    name = "psm_internal",
+    testonly = True,
+    hdrs = [
+        "src/connection.h",
+        "src/ir_network.h",
+        "src/node.h",
+    ],
+    strip_include_prefix = "src",
+    visibility = ["//openroad/psm/test:__pkg__"],
+    deps = [
+        ":psm",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "@boost.geometry",
+    ],
+)
+
+cc_library(
+    name = "ui",
+    srcs = [
+        "src/MakePDNSim.cpp",
+        ":swig",
+        ":tcl",
+    ],
+    hdrs = [
+        "include/psm/MakePDNSim.hh",
+    ],
+    includes = [
+        "include",
+    ],
+    deps = [
+        ":psm",
+        "//:ord",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/utl",
         "@tcl_lang//:tcl",
     ],
 )

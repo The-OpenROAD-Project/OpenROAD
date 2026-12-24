@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -13,6 +14,7 @@
 #include "grid.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "polygon.h"
 #include "shape.h"
 #include "techlayer.h"
 #include "utl/Logger.h"

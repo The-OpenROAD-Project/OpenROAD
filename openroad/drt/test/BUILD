@@ -27,6 +27,7 @@ COMPULSORY_TESTS = [
     "ispd18_sample_reroute",
     "ispd18_sample_reroute_unrouted",
     "layer_safe_dist",
+    "lef58_min_area",
     "min_area_tile_edge",
     "ndr_vias1",
     "ndr_vias2",
@@ -45,6 +46,8 @@ COMPULSORY_TESTS = [
     "top_level_term_no_tech_via",
     "via_above_grid",
     "via_access_layer",
+    "weak_port_feedthrough",
+    "weak_port_strong_path",
 ]
 
 PASSFAIL_TESTS = [
@@ -203,7 +206,35 @@ cc_test(
         "../src",
     ],
     deps = [
+        "//openroad/drc:engine",
         "//openroad/drt:base_types",
+        "//openroad/drt:db",
+        "//openroad/drt:drt_impl",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+test_suite(
+    name = "io_test",
+    tests = [":io_unittest"],
+)
+
+cc_test(
+    name = "io_unittest",
+    srcs = [
+        "fixture.cpp",
+        "fixture.h",
+        "ioWriterTest.cpp",
+    ],
+    includes = [
+        "../src",
+    ],
+    deps = [
+        "//openroad/drt:base_types",
+        "//openroad/drt:db",
         "//openroad/drt:drt_impl",
         "//openroad/odb/src/db",
         "//openroad/utl",
@@ -229,6 +260,7 @@ cc_test(
     ],
     deps = [
         "//openroad/drt:base_types",
+        "//openroad/drt:db",
         "//openroad/drt:drt_impl",
         "//openroad/odb/src/db",
         "//openroad/utl",
@@ -269,7 +301,7 @@ cc_test(
     srcs = ["FrTimeTest.cpp"],
     deps = [
         "//openroad/drt:base_types",
-        "//openroad/drt:drt_impl",
+        "//openroad/drt:db",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -280,7 +312,7 @@ cc_test(
     srcs = ["LookupTblTest.cpp"],
     deps = [
         "//openroad/drt:base_types",
-        "//openroad/drt:drt_impl",
+        "//openroad/drt:db",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -301,7 +333,7 @@ cc_test(
     srcs = ["TermPrintTest.cpp"],
     deps = [
         "//openroad/drt:base_types",
-        "//openroad/drt:drt_impl",
+        "//openroad/drt:db",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -314,6 +346,7 @@ cc_test(
     includes = ["../src"],
     deps = [
         "//openroad/drt",
+        "//openroad/drt:db",
         "//openroad/drt:drt_impl",
         "//openroad/dst",
         "//openroad/odb/src/db",
@@ -334,6 +367,7 @@ cc_test(
     includes = ["../src"],
     deps = [
         "//openroad/drt:base_types",
+        "//openroad/drt:db",
         "//openroad/drt:drt_impl",
         "//openroad/odb/src/db",
         "//openroad/utl",

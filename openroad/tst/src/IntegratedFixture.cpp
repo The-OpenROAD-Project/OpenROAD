@@ -23,6 +23,7 @@
 #include "sta/Transition.hh"
 #include "sta/Units.hh"
 #include "sta/VerilogWriter.hh"
+#include "tst/loaded_design.h"
 #include "utl/Logger.h"
 
 namespace tst {

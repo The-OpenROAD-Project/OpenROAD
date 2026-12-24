@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -29,6 +30,7 @@
 #include "sta/LibertyClass.hh"
 #include "sta/MinMax.hh"
 #include "sta/Network.hh"
+#include "sta/NetworkClass.hh"
 #include "sta/Parasitics.hh"
 #include "sta/Path.hh"
 #include "sta/PathExpanded.hh"
@@ -61,6 +63,10 @@ constexpr float kSideSlewDelayFactor = 0.3f;
 // Estimates side-input slew growth from driver delay growth when the side net
 // has no selected-arc slew model.
 constexpr float kSideSlewPerDelay = 1.4f;
+// Caps a fanin net's summed sibling slack loss at this multiple of its worst
+// single load, so a high-fanout sibling net cannot dominate the penalty by load
+// count while a low-fanout net still charges its true summed loss.
+constexpr float kSideLoadFanoutCap = 4.0f;
 
 void setFailReason(FailReason* fail_reason, const FailReason reason)
 {
@@ -2279,16 +2285,27 @@ TimingEstimator::FaninSideLoss TimingEstimator::faninSideLoss(
     }
 
     delay_delta += kSideSlewDelayFactor * std::max(slew_delta, 0.0f);
+    // Every load on this net sees the same driver slowdown.  Charge the summed
+    // slack loss so each degraded sibling counts, but cap it at
+    // kSideLoadFanoutCap times the worst single load so a high-fanout sibling
+    // net cannot dominate the penalty by load count.  worst_slack_after still
+    // tracks every load for the side-slack floor check.
+    float net_sum = 0.0f;
+    float net_worst = 0.0f;
     for (const SideLoad& load : side_net.loads) {
       if (load.on_target && skip_target_loads) {
         continue;
       }
       const float slack_after = load.slack - delay_delta;
-      side.loss += load.weight
-                   * (std::min(load.slack, 0.0f) - std::min(slack_after, 0.0f));
+      const float load_loss
+          = load.weight
+            * (std::min(load.slack, 0.0f) - std::min(slack_after, 0.0f));
+      net_sum += load_loss;
+      net_worst = std::max(net_worst, load_loss);
       side.worst_slack_after = std::min(side.worst_slack_after, slack_after);
       ++side.side_paths;
     }
+    side.loss += std::min(net_sum, kSideLoadFanoutCap * net_worst);
   }
 
   return side;

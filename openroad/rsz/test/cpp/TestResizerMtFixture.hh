@@ -37,6 +37,8 @@
 #include "db_sta/dbSta.hh"
 #include "engine/MoveCommitter.hh"
 #include "engine/OptimizationContext.hh"
+#include "engine/OptimizationPolicy.hh"
+#include "engine/OptimizationPolicyConfig.hh"
 #include "engine/OptimizerTypes.hh"
 #include "engine/profile/RepairSetupAnalysisTarget.hh"
 #include "engine/profile/RepairSetupMoveSampler.hh"
@@ -59,6 +61,7 @@
 #include "move/UnbufferGenerator.hh"
 #include "odb/db.h"
 #include "policy/batch/BatchSelector.hh"
+#include "policy/batch/BatchState.hh"
 #include "policy/batch/BottleneckAnalysis.hh"
 #include "policy/setup/SetupPolicy.hh"
 #include "policy/setup/SetupScorer.hh"
@@ -322,13 +325,27 @@ class ResizerTestPeer
   {
     return collector.scan_thread_pool_;
   }
+  static size_t groupWorstPathCount(const TargetCollector& collector)
+  {
+    return collector.group_worst_paths_.size();
+  }
+  static std::string& pathGroup(Resizer& resizer)
+  {
+    return resizer.path_group_;
+  }
+  static TargetCollector& targetCollector(SetupPolicy& policy)
+  {
+    return *policy.target_collector_;
+  }
 
   // === BottleneckAnalysis ===================================================
-  // The vertex deficit and accumulated downstream endpoint deficits.
+  // The vertex deficit, the accumulated downstream endpoint deficits and the
+  // accumulated upstream startpoint deficits.
   struct ConeDeficits
   {
     float slack_deficit;
     float endpoint_deficit_sum;
+    float startpoint_deficit_sum;
   };
   static std::optional<ConeDeficits> coneDeficits(
       const BottleneckAnalysis& analysis,
@@ -340,7 +357,8 @@ class ResizerTestPeer
     }
     const BottleneckAnalysis::Node& node = analysis.nodes_[node_index];
     return ConeDeficits{.slack_deficit = node.slack_deficit,
-                        .endpoint_deficit_sum = node.endpoint_deficit_sum};
+                        .endpoint_deficit_sum = node.endpoint_deficit_sum,
+                        .startpoint_deficit_sum = node.startpoint_deficit_sum};
   }
 };
 

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
-import { SchematicWidget } from '../../src/schematic-widget.js';
+import { SchematicWidget } from '../../out/schematic-widget.js';
 
 // jsdom has no CSS.escape; escaping every non-word character is enough here.
 globalThis.CSS = globalThis.CSS

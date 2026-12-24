@@ -3,10 +3,12 @@
 
 #include "OdbScanCellAdapter.hh"
 
+#include <cstdint>
 #include <memory>
 #include <variant>
 
 #include "ClockDomain.hh"
+#include "ScanPin.hh"
 #include "Utils.hh"
 #include "odb/db.h"
 #include "odb/geom.h"

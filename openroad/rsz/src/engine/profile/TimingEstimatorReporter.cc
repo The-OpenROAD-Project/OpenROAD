@@ -27,6 +27,8 @@
 #include "move/RebufferCandidate.hh"
 #include "move/RebufferGenerator.hh"
 #include "odb/db.h"
+#include "odb/dbSet.h"
+#include "odb/dbTypes.h"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/ExceptionPath.hh"

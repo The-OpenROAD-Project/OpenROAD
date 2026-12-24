@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
     deviceResidualCss, snapContainerToDeviceGrid, snapTileContainers,
     installDeviceGridSnapping,
-} from '../../src/device-pixels.js';
+} from '../../out/device-pixels.js';
 
 // A tile boundary as the browser sees it, in device pixels. Whole => the two
 // tiles either side abut on a pixel edge; fractional => both antialias into the

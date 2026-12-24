@@ -7,12 +7,14 @@
 #include <bit>
 #include <climits>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <numeric>
 #include <span>
 #include <vector>
 
 #include "db_sta/dbSta.hh"
+#include "engine/OptimizationPolicyConfig.hh"
 #include "sta/Graph.hh"
 #include "sta/MinMax.hh"
 #include "sta/Network.hh"

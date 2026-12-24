@@ -140,7 +140,8 @@ bool RebufferGenerator::isApplicable(const Target& target) const
   return MoveGenerator::isApplicable(target) && target.fanout >= 1
          && target.fanout < kRebufferMaxFanout
          && resizer_.okToBufferNet(target.driver_pin)
-         && target.estimator_context.has_value();
+         && target.estimator_context.has_value()
+         && resizer_.canMakeBufferedNet(target.driver_pin);
 }
 
 void RebufferGenerator::prepareInputs(Target& target) const
