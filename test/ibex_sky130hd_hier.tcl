@@ -17,20 +17,21 @@ set global_place_density 0.5
 
 set hierarchical 1
 # The most rule warnings allowed after each stage that violates the rules.
-# repair_design inserts a buffer on a net that feeds through a module, and
-# repair_tie_fanout splits a tie net, without updating the hierarchical nets.
-# The few more warnings after repair_antennas are diodes on nets that those
-# two commands left inconsistent.  Each limit is the number seen plus 20%,
-# as for the other counts in the metrics limits.
+# repair_design inserts a buffer on a net that feeds through a module without
+# updating the hierarchical nets.  clock_tree_synthesis gives one net a name
+# that none of its hierarchical nets has.  The few more warnings after
+# repair_antennas and detailed_route are diodes on the nets that repair_design
+# left inconsistent.  Each limit is the number seen plus 20%, as for the other
+# counts in the metrics limits.
 set hier_check_expected_fail {
-  repair_design 154
-  cts 153
-  repair_timing 153
-  detailed_place 153
-  global_route 153
-  repair_antennas 156
-  detailed_route 159
-  fill 159
+  repair_design 84
+  cts 91
+  repair_timing 91
+  detailed_place 91
+  global_route 91
+  repair_antennas 93
+  detailed_route 97
+  fill 97
 }
 
 include -echo "flow.tcl"
