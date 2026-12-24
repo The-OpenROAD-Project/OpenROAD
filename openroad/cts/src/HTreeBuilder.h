@@ -307,6 +307,8 @@ class HTreeBuilder : public TreeBuilder
   void reportWireSegment(unsigned key) const;
   void createClockSubNets();
   void createSingleBufferClockNet();
+  ClockInst* nextSinkAt(const Point<double>& loc,
+                        std::map<Point<double>, size_t>& numConnectedAt) const;
   void initTopLevelSinks(std::vector<std::pair<float, float>>& sinkLocations,
                          std::vector<ClockInst*>& sinkInsts);
   void initSecondLevelSinks(std::vector<std::pair<float, float>>& sinkLocations,
