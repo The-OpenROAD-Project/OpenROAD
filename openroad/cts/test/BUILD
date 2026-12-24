@@ -354,6 +354,22 @@ cc_test(
 )
 
 cc_test(
+    name = "TestLatencyBalancer",
+    srcs = ["cpp/TestLatencyBalancer.cc"],
+    deps = [
+        "//openroad/cts:cts_impl",
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestPredictSinkClusters",
     srcs = ["cpp/TestPredictSinkClusters.cc"],
     data = ["check_buffers.def"],
