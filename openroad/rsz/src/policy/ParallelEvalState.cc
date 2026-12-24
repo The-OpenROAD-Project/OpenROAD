@@ -25,10 +25,19 @@ std::vector<sta::Instance*> keptInstances(
     const std::vector<InstanceRecord>& records)
 {
   std::vector<sta::Instance*> kept;
+  const auto keep_if_live = [&](sta::Instance* inst, const std::string& name) {
+    if (name.empty()) {
+      return;
+    }
+    odb::dbInst* db_inst = network->block()->findInst(name.c_str());
+    if (db_inst != nullptr && network->dbToSta(db_inst) == inst) {
+      kept.push_back(inst);
+    }
+  };
   for (const InstanceRecord& record : records) {
-    odb::dbInst* db_inst = network->block()->findInst(record.name.c_str());
-    if (db_inst != nullptr && network->dbToSta(db_inst) == record.inst) {
-      kept.push_back(record.inst);
+    keep_if_live(record.inst, record.name);
+    for (const auto& [extra_inst, extra_name] : record.extra_victims) {
+      keep_if_live(extra_inst, extra_name);
     }
   }
   return kept;
@@ -152,10 +161,12 @@ void StallMonitor::updateWindow(const sta::Slack wns,
                                 const double work)
 {
   const int window = config_.stall_window;
-  window_.push_back({.wns = sta::delayAsFloat(wns),
-                     .failing_endpoints = failing_endpoints_,
-                     .work = work});
-  if (static_cast<int>(window_.size()) <= window) {
+  window_.push_back({
+      .wns = sta::delayAsFloat(wns),
+      .failing_endpoints = failing_endpoints_,
+      .work = work,
+  });
+  if (std::cmp_less_equal(window_.size(), window)) {
     return;
   }
 

@@ -115,6 +115,7 @@ enum class MoveType : uint8_t
   kSplitLoad,
   kReroute,
   kBufferToInverters,
+  kDecompose,
   kCount
 };
 
@@ -250,6 +251,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   double utilization();
   // Maximum utilizable area (core area * utilization)
   double maxArea() const;
+  // Area (meters^2) left under maxArea() once added_area is added to the
+  // tracked design area; negative when that crosses it, nullopt without a
+  // -max_utilization limit.
+  std::optional<double> maxAreaHeadroom(double added_area) const;
   // Placement density of region, given in block (DBU) coordinates, counted
   // as the GUI's placement density heat map counts it, and the area in it
   // that no standard cell can use; see PlacementDensityGrid.  The bins are
@@ -289,6 +294,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   sta::Graph* graph() const { return graph_; }
   sta::dbNetwork* dbNetwork() const { return db_network_; }
   odb::dbBlock* block() const { return block_; }
+  dpl::Opendp* opendp() const { return opendp_; }
   grt::GlobalRouter* globalRouter() const { return global_router_; }
   est::EstimateParasitics* estimateParasitics() const
   {
@@ -581,6 +587,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   {
     clk_buffers_ = clk_buffers;
   }
+  const sta::LibertyCellSeq& clockBuffersList() const { return clk_buffers_; }
   void inferClockBufferList(const char* lib_name,
                             std::vector<std::string>& buffers);
   bool isClockCellCandidate(sta::LibertyCell* cell);
@@ -655,6 +662,16 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   void makeEquivCells();
   sta::LibertyCellSeq* equivCells(sta::LibertyCell* cell);
   VTCategory cellVTType(odb::dbMaster* master);
+  bool sizingKeepSite() const { return sizing_keep_site_; }
+  bool sizingKeepVt() const { return sizing_keep_vt_; }
+  // Filters candidate cells with the same function as source_cell against
+  // Resizer's dont_use, footprint, user_function_class, area, and leakage
+  // sizing limits (keeping the smallest larger fallback when no legal larger
+  // variant exists).
+  sta::LibertyCellSeq filterLegalSizingCandidates(
+      sta::LibertyCell* source_cell,
+      const sta::LibertyCellSeq& candidates,
+      bool has_larger_cell = false);
   double computeDesignArea();
 
   ////////////////////////////////////////////////////////////////
@@ -794,6 +811,13 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   float outputMaxCap(sta::Cell* cell, const sta::Scene* scene);
   // The same limit for the output `port` of a cell with several outputs.
   float outputMaxCap(const sta::LibertyPort* port, const sta::Scene* scene);
+  // The limit of outputMaxCap(port, scene); `exists` is false when there is
+  // none, which keeps an explicit 0 apart from no limit.
+  void findOutputMaxCap(const sta::LibertyPort* port,
+                        const sta::Scene* scene,
+                        // Return values.
+                        float& limit,
+                        bool& exists);
   //==============================
   float findTargetLoad(sta::LibertyCell* cell);
   float findTargetLoad(sta::LibertyCell* cell,
@@ -980,12 +1004,13 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
 
  public:
   bool overMaxArea();
+  // Placement area (meters^2) of a core auto-placeable master, else 0.
+  double area(odb::dbMaster* master);
 
  protected:
   bool bufferBetweenPorts(sta::Instance* buffer);
   bool hasPort(const sta::Net* net);
   odb::Point location(sta::Instance* inst);
-  double area(odb::dbMaster* master);
   double area(sta::Cell* cell);
   double splitWireDelayDiff(double wire_length,
                             sta::LibertyCell* buffer_cell,
@@ -1204,6 +1229,9 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   void initForJournalRestore();
   // An ECO undo skips the incremental area updates of the undone edits.
   void recountDesignAreaAfterUndo();
+  // Undoes the innermost OpenDB ECO.  When it held edits, recounts the
+  // design area and brings parasitics and timing up to date.
+  void undoEcoAndUpdateTiming();
   void updateParasiticsAndTiming();
   void invalidateParasitics(sta::Net* net);
   void addAcceptedLegacyMoveCount(int count);
@@ -1282,6 +1310,9 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
     sta::LibertyCellSeq any_leakage;
   };
   const SwappableCells& findSwappableCells(sta::LibertyCell* source_cell);
+  bool passesSizingAreaLimit(int64_t source_area, int64_t cand_area) const;
+  bool exceedsSizingLeakageLimit(sta::LibertyCell* cand,
+                                 std::optional<float> source_leakage);
   // Cache results of findSwappableCells() as this is expensive for large
   // PDKs.
   std::unordered_map<sta::LibertyCell*, SwappableCells> swappable_cells_cache_;

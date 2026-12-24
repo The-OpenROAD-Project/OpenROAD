@@ -30,6 +30,7 @@
 #include "SwapPinsGenerator.hh"
 #include "db_sta/dbSta.hh"
 #include "est/EstimateParasitics.h"
+#include "odb/db.h"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
@@ -64,6 +65,11 @@ SetupLegacyBase::SetupLegacyBase(Resizer& resizer,
 {
 }
 
+SetupLegacyBase::~SetupLegacyBase()
+{
+  finishMoveGenerators();
+}
+
 bool SetupLegacyBase::start()
 {
   OptimizationPolicy::start();
@@ -82,6 +88,22 @@ void SetupLegacyBase::iterate()
 {
   // Used as the shared prepare/report policy; phases run via derived classes.
   markRunComplete(true);
+}
+
+void SetupLegacyBase::finish()
+{
+  finishMoveGenerators();
+}
+
+void SetupLegacyBase::finishMoveGenerators()
+{
+  if (!move_generators_started_) {
+    return;
+  }
+  for (const std::unique_ptr<MoveGenerator>& generator : move_generators_) {
+    generator->finishPhase();
+  }
+  move_generators_started_ = false;
 }
 
 bool SetupLegacyBase::repairSetupPin(const sta::Pin* end_pin)
@@ -107,7 +129,10 @@ bool SetupLegacyBase::repairSetupPin(const sta::Pin* end_pin)
   buildMainMoveSequence(/*log_sequence=*/true);
 
   est::IncrementalParasiticsGuard guard(estimate_parasitics_);
-  return repairPath(end_path, end_slack, /*force_single_repair=*/false);
+  const bool repaired
+      = repairPath(end_path, end_slack, /*force_single_repair=*/false);
+  finishMoveGenerators();
+  return repaired;
 }
 
 void SetupLegacyBase::initializeSetupServices()
@@ -150,7 +175,14 @@ void SetupLegacyBase::logMoveSequence() const
 
 void SetupLegacyBase::activateMoveSequence(const bool log_sequence)
 {
+  finishMoveGenerators();
   buildMoveGenerators(move_sequence_, makeGeneratorContext());
+  if (!log_sequence || !setup_context_.phase_pipeline_active) {
+    for (const std::unique_ptr<MoveGenerator>& generator : move_generators_) {
+      generator->startPhase(0);
+    }
+    move_generators_started_ = true;
+  }
   if (log_sequence) {
     logMoveSequence();
   }
@@ -198,6 +230,9 @@ void SetupLegacyBase::buildMainMoveSequence(const bool log_sequence)
         case MoveType::kBufferToInverters:
           pushMoveIfEnabled(!config_.skip_buffer_to_inverters,
                             MoveType::kBufferToInverters);
+          break;
+        case MoveType::kDecompose:
+          move_sequence_.push_back(MoveType::kDecompose);
           break;
         case MoveType::kCount:
           break;
@@ -582,6 +617,7 @@ bool SetupLegacyBase::repairPins(
     }
 
     const int changed_before = changed;
+    const int undone_before = undone_edit_count_;
     Target target;
     const bool has_target
         = focus_path != nullptr
@@ -610,7 +646,8 @@ bool SetupLegacyBase::repairPins(
         && accepted_type.has_value()) {
       chosen_moves->emplace_back(driver_pin, *accepted_type);
     }
-    timing_stale = changed != changed_before;
+    timing_stale
+        = (changed != changed_before) || (undone_edit_count_ != undone_before);
   }
 
   return changed > 0;
@@ -653,6 +690,7 @@ int SetupLegacyBase::repairProgressIncrement(const MoveType type,
   switch (type) {
     case MoveType::kUnbuffer:
     case MoveType::kBufferToInverters:
+    case MoveType::kDecompose:
       return repairs_per_pass;
     default:
       return 1;
@@ -712,6 +750,13 @@ bool SetupLegacyBase::tryCandidateSequence(
     committer_.trackMoveAttempt(target.driver_pin, generator.type());
     const MoveResult result = committer_.commit(*candidate);
     if (!result.accepted) {
+      // A move that undid its own edit rejects its tracked attempt, and the
+      // timing update freed the STA paths of the targets.
+      if (result.edit_undone) {
+        ++undone_edit_count_;
+        committer_.rejectTrackedMoveAttempt(target.driver_pin,
+                                            generator.type());
+      }
       continue;
     }
 
@@ -748,6 +793,41 @@ bool SetupLegacyBase::tryRepairTarget(
       target, repairs_per_pass, changed, rejected_types, accepted_type);
 }
 
+bool SetupLegacyBase::refreshTargetAfterUndo(const std::string& inst_name,
+                                             const std::string& port_name,
+                                             sta::Vertex* end_vertex,
+                                             const sta::Slack focus_slack,
+                                             Target& live_target) const
+{
+  odb::dbBlock* block = resizer_.block();
+  odb::dbInst* live_db = (!inst_name.empty() && block != nullptr)
+                             ? block->findInst(inst_name.c_str())
+                             : nullptr;
+  sta::Instance* live_inst
+      = live_db != nullptr ? resizer_.dbNetwork()->dbToSta(live_db) : nullptr;
+  sta::Pin* live_pin = live_inst != nullptr
+                           ? network_->findPin(live_inst, port_name)
+                           : nullptr;
+  if (live_pin == nullptr) {
+    return false;
+  }
+  Target refreshed;
+  const sta::Path* live_path
+      = end_vertex != nullptr ? endpointWorstPath(end_vertex) : nullptr;
+  const bool rebuilt
+      = live_path != nullptr
+            ? makePinTargetOnPath(live_pin, live_path, focus_slack, refreshed)
+            : makePinTarget(live_pin, focus_slack, refreshed);
+  if (!rebuilt) {
+    return false;
+  }
+  live_target = std::move(refreshed);
+  if (sta::Vertex* rv = live_target.vertex(resizer_)) {
+    live_target.fanout = fanout(rv);
+  }
+  return true;
+}
+
 bool SetupLegacyBase::tryRepairTarget(
     const Target& target,
     const int repairs_per_pass,
@@ -760,6 +840,10 @@ bool SetupLegacyBase::tryRepairTarget(
   if (live_vertex != nullptr) {
     live_target.fanout = fanout(live_vertex);
   }
+
+  std::string inst_name;
+  std::string port_name;
+  sta::Vertex* end_vertex = nullptr;
 
   for (const std::unique_ptr<MoveGenerator>& generator_ptr : move_generators_) {
     MoveGenerator& generator = *generator_ptr;
@@ -791,9 +875,27 @@ bool SetupLegacyBase::tryRepairTarget(
       }
       continue;
     }
+    // A generator that may undo its own edit can free the target's STA paths.
+    // Save the driver's identity only when this generator can do so.
+    if (generator.mayUndoEdit()) {
+      odb::dbInst* db_inst
+          = resizer_.dbNetwork()->staToDb(live_target.inst(resizer_));
+      inst_name = db_inst->getName();
+      port_name = network_->portName(live_target.driver_pin);
+      const sta::Pin* endpoint = live_target.endpointPin(resizer_);
+      end_vertex
+          = endpoint != nullptr ? graph_->pinLoadVertex(endpoint) : nullptr;
+    }
+    const int undone_before = undone_edit_count_;
     if (tryCandidateSequence(
             generator, live_target, repairs_per_pass, changed, accepted_type)) {
       return true;
+    }
+    // The move undid its own edit: rebuild the target from current timing.
+    if (undone_edit_count_ != undone_before
+        && !refreshTargetAfterUndo(
+            inst_name, port_name, end_vertex, live_target.slack, live_target)) {
+      return false;
     }
   }
   return false;
@@ -885,11 +987,28 @@ bool SetupLegacyBase::repairPath(sta::Path* path,
 
   // Drive ranked targets through the configured generator list until this
   // pass reaches its repair budget.
+  sta::Vertex* end_vertex = path->vertex(sta_);
+  bool path_ptrs_stale = false;
   for (const Target& target : targets) {
     if (changed >= repairs_per_pass) {
       break;
     }
-    tryRepairPathTarget(target, path_slack, repairs_per_pass, changed);
+    Target live_target;
+    const Target* active_target = &target;
+    if (path_ptrs_stale) {
+      const sta::Path* live_path = endpointWorstPath(end_vertex);
+      if (live_path == nullptr
+          || !makePinTargetOnPath(
+              target.driver_pin, live_path, path_slack, live_target)) {
+        continue;
+      }
+      active_target = &live_target;
+    }
+    const int undone_before = undone_edit_count_;
+    tryRepairPathTarget(*active_target, path_slack, repairs_per_pass, changed);
+    if (undone_edit_count_ != undone_before) {
+      path_ptrs_stale = true;
+    }
   }
 
   return changed > 0;

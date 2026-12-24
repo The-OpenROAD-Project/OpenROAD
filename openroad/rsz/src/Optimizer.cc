@@ -18,6 +18,7 @@
 #include "RepairSetupProfiler.hh"
 #include "RepairTargetCollector.hh"
 #include "SetupCritVtSwapPolicy.hh"
+#include "SetupDecomposePolicy.hh"
 #include "SetupDirectionalPolicy.hh"
 #include "SetupLastGaspPolicy.hh"
 #include "SetupLegacyBase.hh"
@@ -149,6 +150,10 @@ std::unique_ptr<OptimizationPolicy> Optimizer::makePolicyForPhase(
     return std::make_unique<GlobalSizingPolicy>(
         resizer_, committer_, setup_context, config_);
   }
+  if (phase_name == "DECOMPOSE") {
+    return std::make_unique<SetupDecomposePolicy>(
+        resizer_, committer_, setup_context, config_);
+  }
   // Only the phases of the README are listed; the experimental PARALLEL_EVAL
   // has a README section.
   resizer_.logger()->error(
@@ -157,7 +162,7 @@ std::unique_ptr<OptimizationPolicy> Optimizer::makePolicyForPhase(
       "Unknown phase name '{}'. Valid phase names are: LEGACY, WNS, "
       "WNS_PATH, WNS_CONE, TNS, ENDPOINT_FANIN, STARTPOINT_FANOUT, "
       "LAST_GASP, CRIT_VT_SWAP, CAPTURE_VT_SWAP, REROUTE, GLOBAL_SIZING, "
-      "PARALLEL_EVAL (experimental)",
+      "DECOMPOSE, PARALLEL_EVAL (experimental)",
       phase_name);
   return nullptr;
 }
@@ -202,7 +207,7 @@ bool Optimizer::run()
         "No phase names specified. Valid phase names are: LEGACY, WNS, "
         "WNS_PATH, WNS_CONE, TNS, ENDPOINT_FANIN, STARTPOINT_FANOUT, "
         "LAST_GASP, CRIT_VT_SWAP, CAPTURE_VT_SWAP, REROUTE, GLOBAL_SIZING, "
-        "PARALLEL_EVAL (experimental)");
+        "DECOMPOSE, PARALLEL_EVAL (experimental)");
   }
   const int phase_count = phase_names.size();
 
@@ -222,6 +227,9 @@ bool Optimizer::run()
     {
       const ProfileScope scope("init_onetime");
       if (!policy->start()) {
+        if (i > 0 && committer_.hasCommittedMoves()) {
+          break;
+        }
         profile.complete(false);
         return false;
       }
@@ -281,6 +289,8 @@ bool Optimizer::reportRepairSummary(
       = committer_.summaryCommittedMoves(MoveType::kReroute);
   const int buffer_to_inverters_moves
       = committer_.summaryCommittedMoves(MoveType::kBufferToInverters);
+  const int decompose_moves
+      = committer_.summaryCommittedMoves(MoveType::kDecompose);
 
   if (unbuffer_moves > 0) {
     repaired = true;
@@ -304,6 +314,13 @@ bool Optimizer::reportRepairSummary(
                  109,
                  "Replaced {} buffers with inverters.",
                  buffer_to_inverters_moves);
+  }
+  if (decompose_moves > 0) {
+    repaired = true;
+    logger->info(utl::RSZ,
+                 111,
+                 "Applied {} complex-gate decomposition moves.",
+                 decompose_moves);
   }
   // repair_power inserts no buffers; the metric is repair_timing's.
   if (!config_.repair_power) {

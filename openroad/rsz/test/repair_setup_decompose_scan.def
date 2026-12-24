@@ -1,0 +1,90 @@
+VERSION 5.8 ;
+DIVIDERCHAR "/" ;
+BUSBITCHARS "[]" ;
+DESIGN top ;
+UNITS DISTANCE MICRONS 2000 ;
+DIEAREA ( 0 0 ) ( 40000 11200 ) ;
+ROW ROW_0 FreePDK45_38x28_10R_NP_162NW_34O 0 0 N DO 105 BY 1 STEP 380 0 ;
+ROW ROW_1 FreePDK45_38x28_10R_NP_162NW_34O 0 2800 FS DO 105 BY 1 STEP 380 0 ;
+ROW ROW_2 FreePDK45_38x28_10R_NP_162NW_34O 0 5600 N DO 105 BY 1 STEP 380 0 ;
+ROW ROW_3 FreePDK45_38x28_10R_NP_162NW_34O 0 8400 FS DO 105 BY 1 STEP 380 0 ;
+COMPONENTS 20 ;
+    - b_c0 BUF_X2 + PLACED ( 1000 1000 ) N ;
+    - b_c1 BUF_X2 + PLACED ( 2500 1000 ) N ;
+    - b_c2 BUF_X2 + PLACED ( 4000 1000 ) N ;
+    - b_c3 BUF_X2 + PLACED ( 5500 1000 ) N ;
+    - b_c4 BUF_X2 + PLACED ( 7000 1000 ) N ;
+    - b_c5 BUF_X2 + PLACED ( 8500 1000 ) N ;
+    - b_e1 BUF_X2 + PLACED ( 10000 1000 ) N ;
+    - b_e10 BUF_X2 + PLACED ( 11500 1000 ) N ;
+    - b_e2 BUF_X2 + PLACED ( 13000 1000 ) N ;
+    - b_e3 BUF_X2 + PLACED ( 14500 1000 ) N ;
+    - b_e4 BUF_X2 + PLACED ( 16000 1000 ) N ;
+    - b_e5 BUF_X2 + PLACED ( 17500 1000 ) N ;
+    - b_e6 BUF_X2 + PLACED ( 19000 1000 ) N ;
+    - b_e7 BUF_X2 + PLACED ( 20500 1000 ) N ;
+    - b_e8 BUF_X2 + PLACED ( 22000 1000 ) N ;
+    - b_e9 BUF_X2 + PLACED ( 23500 1000 ) N ;
+    - u_aoi AOI222_X4 + PLACED ( 25000 1000 ) N ;
+    - u_ff DFF_X1 + PLACED ( 26500 1000 ) N ;
+    - u_nand NAND4_X4 + PLACED ( 28000 1000 ) N ;
+    - u_oai OAI222_X4 + PLACED ( 29500 1000 ) N ;
+END COMPONENTS
+PINS 13 ;
+    - clk + NET clk + DIRECTION INPUT + USE SIGNAL ;
+    - in1 + NET in1 + DIRECTION INPUT + USE SIGNAL ;
+    - in10 + NET in10 + DIRECTION INPUT + USE SIGNAL ;
+    - in2 + NET in2 + DIRECTION INPUT + USE SIGNAL ;
+    - in3 + NET in3 + DIRECTION INPUT + USE SIGNAL ;
+    - in4 + NET in4 + DIRECTION INPUT + USE SIGNAL ;
+    - in5 + NET in5 + DIRECTION INPUT + USE SIGNAL ;
+    - in6 + NET in6 + DIRECTION INPUT + USE SIGNAL ;
+    - in7 + NET in7 + DIRECTION INPUT + USE SIGNAL ;
+    - in8 + NET in8 + DIRECTION INPUT + USE SIGNAL ;
+    - in9 + NET in9 + DIRECTION INPUT + USE SIGNAL ;
+    - in_crit + NET in_crit + DIRECTION INPUT + USE SIGNAL ;
+    - out_q + NET out_q + DIRECTION OUTPUT + USE SIGNAL ;
+END PINS
+NETS 32 ;
+    - c0 ( b_c1 A ) ( b_c0 Z ) + USE SIGNAL ;
+    - c1 ( b_c2 A ) ( b_c1 Z ) + USE SIGNAL ;
+    - c2 ( b_c3 A ) ( b_c2 Z ) + USE SIGNAL ;
+    - c3 ( b_c4 A ) ( b_c3 Z ) + USE SIGNAL ;
+    - c4 ( b_c5 A ) ( b_c4 Z ) + USE SIGNAL ;
+    - c5 ( u_aoi A1 ) ( b_c5 Z ) + USE SIGNAL ;
+    - clk ( PIN clk ) ( u_ff CK ) + USE SIGNAL ;
+    - e1 ( u_aoi A2 ) ( b_e1 Z ) + USE SIGNAL ;
+    - e10 ( u_oai B2 ) ( b_e10 Z ) + USE SIGNAL ;
+    - e2 ( u_aoi B1 ) ( b_e2 Z ) + USE SIGNAL ;
+    - e3 ( u_aoi B2 ) ( b_e3 Z ) + USE SIGNAL ;
+    - e4 ( u_aoi C1 ) ( b_e4 Z ) + USE SIGNAL ;
+    - e5 ( u_aoi C2 ) ( b_e5 Z ) + USE SIGNAL ;
+    - e6 ( u_oai B1 ) ( u_nand A2 ) ( b_e6 Z ) + USE SIGNAL ;
+    - e7 ( u_oai C1 ) ( u_nand A3 ) ( b_e7 Z ) + USE SIGNAL ;
+    - e8 ( u_oai C2 ) ( u_nand A4 ) ( b_e8 Z ) + USE SIGNAL ;
+    - e9 ( u_oai A2 ) ( b_e9 Z ) + USE SIGNAL ;
+    - in1 ( PIN in1 ) ( b_e1 A ) + USE SIGNAL ;
+    - in10 ( PIN in10 ) ( b_e10 A ) + USE SIGNAL ;
+    - in2 ( PIN in2 ) ( b_e2 A ) + USE SIGNAL ;
+    - in3 ( PIN in3 ) ( b_e3 A ) + USE SIGNAL ;
+    - in4 ( PIN in4 ) ( b_e4 A ) + USE SIGNAL ;
+    - in5 ( PIN in5 ) ( b_e5 A ) + USE SIGNAL ;
+    - in6 ( PIN in6 ) ( b_e6 A ) + USE SIGNAL ;
+    - in7 ( PIN in7 ) ( b_e7 A ) + USE SIGNAL ;
+    - in8 ( PIN in8 ) ( b_e8 A ) + USE SIGNAL ;
+    - in9 ( PIN in9 ) ( b_e9 A ) + USE SIGNAL ;
+    - in_crit ( PIN in_crit ) ( b_c0 A ) + USE SIGNAL ;
+    - n_aoi ( u_nand A1 ) ( u_aoi ZN ) + USE SIGNAL ;
+    - n_d ( u_oai ZN ) ( u_ff D ) + USE SIGNAL ;
+    - n_nand ( u_oai A1 ) ( u_nand ZN ) + USE SIGNAL ;
+    - out_q ( PIN out_q ) ( u_ff Q ) + USE SIGNAL ;
+END NETS
+SCANCHAINS 1 ;
+- chain1
+  + PARTITION part1
+  + START u_oai ZN
+  + STOP PIN out_q
+  + ORDERED u_ff ( IN D ) ( OUT Q )
+;
+END SCANCHAINS
+END DESIGN

@@ -1,0 +1,63 @@
+library (SceneCondMaxLib) {
+  technology (cmos); delay_model : table_lookup;
+  time_unit : "1ns"; leakage_power_unit : "1nW"; voltage_unit : "1V";
+  current_unit : "1mA"; pulling_resistance_unit : "1kohm";
+  capacitive_load_unit (1,ff);
+  nom_process : 1.0; nom_temperature : 25.0; nom_voltage : 1.1;
+  default_max_transition : 0.20;
+  lu_table_template(T2) {
+    variable_1 : input_net_transition;
+    variable_2 : total_output_net_capacitance;
+    index_1 ("0.001, 0.200"); index_2 ("0.100, 60.000");
+  }
+
+  cell (AOI22_DEF_ARC_FAST) {
+    area : 1.064; cell_leakage_power : 1.0;
+    pin (A1) { direction : input; capacitance : 0.2; }
+    pin (A2) { direction : input; capacitance : 0.2; }
+    pin (B1) { direction : input; capacitance : 0.2; }
+    pin (B2) { direction : input; capacitance : 0.2; }
+    pin (ZN) { direction : output; max_capacitance : 90.0;
+      function : "!((A1 & A2) | (B1 & B2))";
+      timing () { related_pin : "A1"; when : "A2 & !B1 & !B2";
+        timing_sense : negative_unate;
+        cell_rise(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        cell_fall(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        rise_transition(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        fall_transition(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+      }
+      timing () { related_pin : "A1"; when : "A2 & B1 & !B2";
+        timing_sense : negative_unate;
+        cell_rise(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        cell_fall(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        rise_transition(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        fall_transition(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+      }
+      timing () { related_pin : "A1";
+        timing_sense : negative_unate;
+        cell_rise(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        cell_fall(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        rise_transition(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        fall_transition(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+      }
+      timing () { related_pin : "A2"; timing_sense : negative_unate;
+        cell_rise(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        cell_fall(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        rise_transition(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        fall_transition(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+      }
+      timing () { related_pin : "B1"; timing_sense : negative_unate;
+        cell_rise(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        cell_fall(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        rise_transition(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        fall_transition(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+      }
+      timing () { related_pin : "B2"; timing_sense : negative_unate;
+        cell_rise(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        cell_fall(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        rise_transition(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+        fall_transition(T2) { values ("0.0001, 0.0002", "0.0001, 0.0002"); }
+      }
+    }
+  }
+}

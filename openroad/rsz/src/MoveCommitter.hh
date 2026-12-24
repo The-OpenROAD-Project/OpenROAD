@@ -93,9 +93,7 @@ class MoveCommitter
                  MoveType move_type,
                  TrackedMoveStateType state);
   void trackMoveAttempt(const sta::Pin* pin, MoveType move_type);
-  void trackMoveAttempt(const MoveCandidate& candidate,
-                        const sta::Pin* pin,
-                        const sta::Pin* endpoint_pin);
+  void rejectTrackedMoveAttempt(const sta::Pin* pin, MoveType move_type);
   void commitTrackedMoves();
   void rejectTrackedMoves();
   void printTrackerPhaseSummary(const char* move_summary_title,
@@ -139,6 +137,7 @@ class MoveCommitter
 
   int pendingMoves(MoveType type) const;
   int committedMoves(MoveType type) const;
+  bool hasCommittedMoves() const;
   int summaryCommittedMoves(MoveType type) const;
   int totalMoves(MoveType type) const;
   // Count of netlist edits through this committer: every accepted move

@@ -92,6 +92,7 @@ class PowerParallelEvalPolicy : public SetupParallelEvalPolicy
   // rejected for the run.
   std::vector<MoveCandidate*> findBatchCulprits(
       sta::Slack pre_batch_wns,
+      const PostApplyWatchVerdict& watch_verdict,
       std::vector<MoveCandidate*>& spared) override;
 
   // === Stop rules ===========================================================

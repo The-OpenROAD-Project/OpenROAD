@@ -481,6 +481,24 @@ void RepairSetupProfiler::moveSelected(MoveCandidate& candidate,
   }
 }
 
+void RepairSetupProfiler::copySelectedObserver(MoveCandidate& candidate,
+                                               const MoveCandidate& source)
+{
+  if (!analysis()) {
+    return;
+  }
+
+  const auto it = current_->candidates_.find(&source);
+  if (it == current_->candidates_.end() || it->second.observer == nullptr) {
+    return;
+  }
+
+  Candidate& info = current_->candidates_[&candidate];
+  info.observer
+      = std::make_shared<RepairSetupMoveSampler>(*it->second.observer);
+  info.observed = it->second.observed;
+}
+
 void RepairSetupProfiler::endpoint(const sta::Pin* pin)
 {
   if (enabled()) {

@@ -450,10 +450,11 @@ proc repair_timing { args } {
   }
   # The pass options drive the per-endpoint policies only.
   if { [info exists keys(-max_passes)] || [info exists keys(-max_repairs_per_pass)] } {
-    set pass_phases [lsearch -all -inline -not -exact [string toupper $phases] "PARALLEL_EVAL"]
+    set pass_phases [lsearch -all -inline -not -regexp \
+      [string toupper $phases] {^(PARALLEL_EVAL|DECOMPOSE)$}]
     if { $phases ne "" && [llength $pass_phases] == 0 } {
-      utl::warn RSZ 3246 \
-        "-max_passes and -max_repairs_per_pass have no effect on the PARALLEL_EVAL policy."
+      set msg "-max_passes and -max_repairs_per_pass have no effect"
+      utl::warn RSZ 3246 "$msg on the PARALLEL_EVAL and DECOMPOSE policies."
     }
   }
 

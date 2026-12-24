@@ -126,6 +126,13 @@ class MoveGenerator
   virtual std::vector<std::unique_ptr<MoveCandidate>> generate(
       const Target& target) = 0;
 
+  // Whether the generator is supported under the current design/parasitics
+  // state; an unsupported generator may emit a warning.
+  virtual bool isSupported() const { return true; }
+  // True if a rejected candidate from this generator may undo its own ECO edit
+  // and refresh STA timing (invalidating the caller's live STA path pointers).
+  virtual bool mayUndoEdit() const { return false; }
+
   // === Phase lifecycle =====================================================
   // Main thread, from the policy's start(): until finishPhase(), up to
   // `worker_count` worker threads call generate() at once; with zero, the

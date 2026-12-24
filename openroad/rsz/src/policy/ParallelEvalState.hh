@@ -8,6 +8,7 @@
 #include <deque>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "OptimizationPolicyConfig.hh"
@@ -30,7 +31,9 @@ namespace rsz {
 struct InstanceRecord
 {
   sta::Instance* inst{nullptr};
-  std::string name;
+  std::string name{};
+  // Additional victims modified or removed by a multi-instance move.
+  std::vector<std::pair<sta::Instance*, std::string>> extra_victims{};
 };
 
 // The instances of `records` that are still there after a rollback.  The
@@ -176,6 +179,7 @@ class WnsTail
   int batches() const { return batches_; }
   double workStart() const { return work_start_; }
   double workBudget() const { return budget_work_; }
+  void scaleWorkBudget(double scale) { budget_work_ *= scale; }
   // Buffer removal runs only in the single-move batches of a stalled greedy
   // stage.  A salvage cannot undo a removal alone: a cell swap goes back with
   // replaceCell(), but the removed buffer and net come back only through the

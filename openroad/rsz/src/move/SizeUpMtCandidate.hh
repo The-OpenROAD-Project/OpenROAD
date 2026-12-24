@@ -44,6 +44,7 @@ class SizeUpMtCandidate : public MoveCandidate
   Estimate estimate() override;
   MoveResult apply() override;
   MoveType type() const override { return MoveType::kSizeUp; }
+  const sta::Instance* replacedInstance() const override { return inst_; }
   MoveImpact impact() const override;
   std::vector<const sta::Pin*> guardedSidePins() const override
   {

@@ -14,6 +14,7 @@
 #include "BufferGenerator.hh"
 #include "BufferToInvertersGenerator.hh"
 #include "CloneGenerator.hh"
+#include "DecomposeGenerator.hh"
 #include "DelayEstimator.hh"
 #include "MoveCommitter.hh"
 #include "OptimizationPolicyConfig.hh"
@@ -168,6 +169,9 @@ void OptimizationPolicy::buildMoveGenerators(
         break;
       case MoveType::kBufferToInverters:
         generator = std::make_unique<BufferToInvertersGenerator>(context);
+        break;
+      case MoveType::kDecompose:
+        generator = std::make_unique<DecomposeGenerator>(context);
         break;
       case MoveType::kReroute:
         generator = std::make_unique<RerouteGenerator>(context);

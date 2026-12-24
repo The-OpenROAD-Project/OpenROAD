@@ -274,8 +274,8 @@ repair_timing
 | `-hold_margin` | Add additional hold slack margin. |
 | `-libraries` | Deprecated. The passed value is ignored. |
 | `-allow_setup_violations` | While repairing hold violations, buffers are not inserted that will cause setup violations unless `-allow_setup_violations` is specified. |
-| `-sequence` | Specify a particular order of setup timing optimization moves. The default is "unbuffer vt_swap sizeup swap buffer clone split". Obeys skip flags also. |
-| `-phases` | Specify a particular order of setup timing optimization phases. The default is "LEGACY LAST_GASP CRIT_VT_SWAP". The experimental `PARALLEL_EVAL` policy is described in [PARALLEL_EVAL Policy](#parallel_eval-policy). `CAPTURE_VT_SWAP` VT-swaps capture registers with failing data-input setup checks to the VT that shortens setup without worsening output setup timing. `PARALLEL_EVAL` VT-swaps the capture flip-flops of its violating data-input setup checks itself, including multi-bit and statetable flip-flops, so it needs no `CAPTURE_VT_SWAP` after it for them. It does not swap capture latches or registers whose only violations are recovery checks; list `CAPTURE_VT_SWAP` after it for those. |
+| `-sequence` | Specify a particular order of setup timing optimization moves. The default is "unbuffer vt_swap sizeup swap buffer clone split". Also accepts `buffer_to_inverters`, `reroute`, `size_down`, and `decompose`. Obeys skip flags also. |
+| `-phases` | Specify a particular order of setup timing optimization phases. The default is "LEGACY LAST_GASP CRIT_VT_SWAP". The `DECOMPOSE` policy is described in [DECOMPOSE Policy](#decompose-policy). The experimental `PARALLEL_EVAL` policy is described in [PARALLEL_EVAL Policy](#parallel_eval-policy). `CAPTURE_VT_SWAP` VT-swaps capture registers with failing data-input setup checks to the VT that shortens setup without worsening output setup timing. `PARALLEL_EVAL` VT-swaps the capture flip-flops of its violating data-input setup checks itself, including multi-bit and statetable flip-flops, so it needs no `CAPTURE_VT_SWAP` after it for them. It does not swap capture latches or registers whose only violations are recovery checks; list `CAPTURE_VT_SWAP` after it for those. |
 | `-path_group` | Restrict setup and hold repair to one path group: `reg2reg`, `in2reg`, `reg2out`, `in2out`, `gated_clock`, or a group the SDC defines with `group_path`. Any other name warns and repairs every path group, which is the default. A built-in group that the SDC has no `group_path` for is created, so timing reports group paths the same way `repair_timing` optimizes them. |
 | `-skip_pin_swap` | Flag to skip pin swap. The default is to perform pin swap transform during setup fixing. |
 | `-skip_gate_cloning` | Flag to skip gate cloning. The default is to perform gate cloning transform during setup fixing. |
@@ -361,12 +361,15 @@ then works on the worst endpoints one batch at a time. The policy differs from
   final row only; `-verbose` prints a row per batch.
 - Effort: `-effort` tunes the stall and WNS tail limits.
 - Moves: `-sequence` lists the moves of the batches; the default is
-  `vt_swap sizeup buffer split`, and the `-skip_*` options apply. Without
-  `-sequence` the WNS tail also tries `swap`, `unbuffer` and `size_down`.
+  `unbuffer vt_swap sizeup buffer split decompose`, and the `-skip_*` options
+  apply. Without `-sequence` the WNS tail also tries `swap` and `size_down`.
   Buffering plans up to three buffer trees per driver with fewer than 20
   loads, for at most 128 targets per batch, worst slack first.
 - Endpoints: `-repair_tns` limits each batch to that share of the violating
-  endpoints, as `LEGACY` limits the endpoints it repairs.
+  endpoints, as `LEGACY` limits the endpoints it repairs. When `-repair_tns 0`
+  is given, batches focus strictly on the worst path (zero WNS drift tolerance
+  and the multi-bit flip-flop bank-swap TNS exemption / bank-split salvage
+  apply, just as in the WNS tail).
 - Flip-flops: `vt_swap` and `sizeup` swap a flip-flop that launches a
   violating path, and `vt_swap` also swaps the flip-flop that captures a
   violating endpoint. Every flip-flop swap, single- or multi-bit, is judged
@@ -386,9 +389,47 @@ then works on the worst endpoints one batch at a time. The policy differs from
   design's worst slack, whatever group they belong to.
 - No effect: `-max_passes` and `-max_repairs_per_pass` drive the
   per-endpoint policies only; `repair_timing` warns when they are given and
-  `-phases` lists only `PARALLEL_EVAL`.
+  `-phases` lists only `PARALLEL_EVAL` or `DECOMPOSE`.
 - Profiling: `-profile_mode` records the batch decisions under
   `-profile_dir`.
+
+#### DECOMPOSE Policy
+
+`-phases DECOMPOSE` restructures timing-critical multi-input complex gates
+(up to 8 inputs) into equivalent trees of faster lower-stack primitives.
+Cell Boolean functions and pin roles are extracted from Liberty `FuncExpr`
+trees at runtime without cell-name patterns, and every candidate DAG is
+checked for bit-exact truth-table equivalence before timing evaluation.
+
+- Baseline: a candidate plan is accepted only when its polarity-propagated
+  Liberty arc slack beats the best swappable single-cell VT/drive variant of
+  the original gate, accounting for fanin capacitance changes, critical
+  sibling side loads, upstream `max_capacitance` limits, and local hop/via RC
+  penalties.
+- Batches: worker threads (`set_thread_count`) plan candidate replacements in
+  parallel; non-overlapping cones are committed in a journaled batch with one
+  incremental timing update and binary-split rollback if a cone regresses or
+  exceeds `-max_utilization`.
+- Options: `-path_group`, `-repair_tns`, `-setup_margin`, `-max_iterations`
+  (counting batch passes), `-max_utilization`, and `-match_cell_footprint`
+  apply; `-max_passes` and `-max_repairs_per_pass` have no effect.
+- Skipped gates: a gate in a region or a group, or a gate whose pin is the
+  `START`, `STOP`, internal scan-enable, or test-mode pin of a scan chain, is
+  not decomposed, and a two-gate pair is merged only when the supply pins of
+  both gates connect to the same nets.
+- OpenDB properties: like other moves that delete instances, decomposition
+  drops the properties of the gates and the net it replaces, and an ECO undo
+  restores those objects without their properties.
+- Replacement cells: like other cells that `repair_timing` inserts, they get
+  no supply connection, region or group, and detailed placement legalizes
+  them.
+- Parasitics: after `read_spef`, until the next `estimate_parasitics`, the
+  `DECOMPOSE` phase and the `decompose` move are skipped with a warning.
+  Detailed-routing parasitics skip them the same way.
+- Moves: `decompose` can also be listed in `-sequence` for `LEGACY` or
+  `PARALLEL_EVAL`. Replacement instances use the `<orig>_dg<N>` suffix (or
+  `<sink>_dg<N>` when merging a two-gate pair) and internal nets use
+  `<base>_dnet<N>`.
 
 #### Instance Name Prefixes
 

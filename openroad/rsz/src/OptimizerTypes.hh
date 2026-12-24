@@ -46,6 +46,7 @@ class BufferedNet;
 class MoveCandidate;
 class Resizer;
 class SequentialTimingEstimator;
+struct DecompMtInput;
 struct SizeDownFanoutMtLoad;
 struct SplitLoadMtInput;
 struct SwapPinsMtInput;
@@ -478,6 +479,7 @@ struct Target
   std::shared_ptr<const SplitLoadMtInput> split_load_input;
   std::shared_ptr<const SwapPinsMtInput> swap_pins_input;
   std::optional<float> unbuffer_gain;
+  std::shared_ptr<const DecompMtInput> decomp_input;
   std::vector<std::shared_ptr<const SizeDownFanoutMtLoad>>
       size_down_fanout_loads;
 
@@ -599,12 +601,16 @@ struct Estimate
 //                        may credit more).
 //   touched_instances  : instances the ECO mutated; the committer marks them
 //                        for tracker re-visit logic and conflict detection.
+//   edit_undone        : on a rejection, apply() edited the design and undid
+//                        the edit itself; the timing update freed the STA
+//                        paths the caller holds.
 struct MoveResult
 {
   bool accepted{false};
   MoveType type{MoveType::kCount};
   int move_count{0};
   std::vector<sta::Instance*> touched_instances;
+  bool edit_undone{false};
 };
 
 // === Candidate evaluation data =============================================
@@ -716,6 +722,8 @@ inline const char* moveName(const MoveType move_type)
       return "RerouteMove";
     case MoveType::kBufferToInverters:
       return "BufferToInvertersMove";
+    case MoveType::kDecompose:
+      return "DecomposeMove";
     case MoveType::kCount:
       break;
   }

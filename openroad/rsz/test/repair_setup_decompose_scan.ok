@@ -1,0 +1,19 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: top
+[INFO ODB-0130]     Created 13 pins.
+[INFO ODB-0131]     Created 20 components and 95 component-terminals.
+[INFO ODB-0133]     Created 32 nets and 54 connections.
+worst slack max -0.162
+[INFO RSZ-0440] DECOMPOSE (pre-CTS): Applied decomposition moves in 1 pass (WNS -0.162 -> -0.111).
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+    final |       0 |       0 |        0 |      0 |     0 |    -0.8% |   -0.111 |       -0.1 |      1 | u_ff/D
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0111] Applied 1 complex-gate decomposition moves.
+[WARNING RSZ-0062] Unable to repair all setup violations.
++ START u_oai ZN
++ STOP PIN out_q ;
+u_aoi_dg0 AOI22_X1
+u_aoi_dg1 NAND2_X1
+u_aoi_dg2 AND2_X2

@@ -18,6 +18,7 @@
 
 #include "BatchSelector.hh"
 #include "BottleneckAnalysis.hh"
+#include "DecomposeMtGenerator.hh"
 #include "DelayEstimator.hh"
 #include "MoveCandidate.hh"
 #include "MoveCommitter.hh"
@@ -38,7 +39,10 @@
 #include "SwapPinsMtGenerator.hh"
 #include "UnbufferMtGenerator.hh"
 #include "VtSwapMtGenerator.hh"
+#include "decompose/DecomposeRegime.hh"
+#include "est/EstimateParasitics.h"
 #include "fmt/format.h"
+#include "odb/db.h"
 #include "rsz/Resizer.hh"
 #include "sta/Clock.hh"
 #include "sta/Delay.hh"
@@ -49,6 +53,7 @@
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
 #include "sta/Network.hh"
+#include "sta/NetworkClass.hh"
 #include "sta/Sdc.hh"
 #include "sta/TimingArc.hh"
 #include "utl/Logger.h"
@@ -78,6 +83,8 @@ std::unique_ptr<MoveGenerator> makeParallelEvalGenerator(
       return std::make_unique<SizeDownFanoutMtGenerator>(context);
     case MoveType::kUnbuffer:
       return std::make_unique<UnbufferMtGenerator>(context);
+    case MoveType::kDecompose:
+      return std::make_unique<DecomposeMtGenerator>(context);
     case MoveType::kClone:
     case MoveType::kSizeUpMatch:
     case MoveType::kReroute:
@@ -95,6 +102,69 @@ void keepShortest(float& shortest, const float value)
   if (value > 0.0f && (shortest == 0.0f || value < shortest)) {
     shortest = value;
   }
+}
+
+constexpr int kWnsReservePct = 25;
+constexpr float kLargeFepDecomposeBottleneckBoost = 1.5f;
+constexpr float kSecondsPerPs = 1.0e-12f;
+
+// The batch cap on restructuring decompose moves: batch_pct percent of a batch
+// of batch_size moves, at most batch_cap; 0 for no cap.
+int computeDecomposeBatchCap(const float batch_pct,
+                             const int batch_cap,
+                             const size_t batch_size)
+{
+  int cap = batch_cap;
+  if (batch_pct > 0.0f) {
+    const int pct_cap = std::max(
+        1, static_cast<int>(std::ceil(batch_size * (batch_pct / 100.0f))));
+    cap = batch_cap > 0 ? std::min(batch_cap, pct_cap) : pct_cap;
+  }
+  return cap;
+}
+
+// The highest-scoring legal cell swap of evaluation that skip leaves in, the
+// first one on a tie; null when there is none.  The best candidate must allow a
+// swap fallback; only swaps of the instance it replaces qualify.
+MoveCandidate* bestCellSwapFallback(
+    const TargetEvaluation& evaluation,
+    const std::unordered_set<const MoveCandidate*>* skip,
+    const sta::Network* network)
+{
+  const sta::Instance* live_orig
+      = evaluation.bestCandidate().replacedInstance();
+  if (live_orig == nullptr) {
+    return nullptr;
+  }
+  std::unordered_set<const sta::Pin*> live_orig_pins;
+  std::unique_ptr<sta::InstancePinIterator> pin_iter(
+      network->pinIterator(live_orig));
+  while (pin_iter->hasNext()) {
+    live_orig_pins.insert(pin_iter->next());
+  }
+
+  MoveCandidate* fallback = nullptr;
+  float best_score = -std::numeric_limits<float>::infinity();
+  for (size_t index = 0; index < evaluation.candidates.size(); ++index) {
+    const Estimate& estimate = evaluation.estimates[index];
+    MoveCandidate* candidate = evaluation.candidates[index].get();
+    if (!estimate.legal
+        || !MoveCommitter::isRevertibleCellMove(candidate->type())
+        || (skip != nullptr && skip->contains(candidate))) {
+      continue;
+    }
+    const sta::Instance* swap_inst = candidate->replacedInstance();
+    const sta::Pin* swap_pin = candidate->target().driver_pin;
+    if ((swap_inst != nullptr && swap_inst != live_orig)
+        || !live_orig_pins.contains(swap_pin)) {
+      continue;
+    }
+    if (fallback == nullptr || estimate.score > best_score) {
+      fallback = candidate;
+      best_score = estimate.score;
+    }
+  }
+  return fallback;
 }
 
 }  // namespace
@@ -128,9 +198,13 @@ bool SetupParallelEvalPolicy::start()
   buildMoveGenerators(move_sequence_, makeGeneratorContext());
   bottleneck_ = std::make_unique<BottleneckAnalysis>(sta_, max_);
   // The reserve follows the margin the targets are collected with.  The
-  // selector copies its config, so the margin goes in first.
+  // selector copies its config, so the margin and decompose reserve go in
+  // first.
   policy_config_.parallel_eval.selector.slack_margin
       = config_.setup_slack_margin;
+  if (decompose_generator_ != nullptr) {
+    policy_config_.parallel_eval.selector.wns_reserve_pct = kWnsReservePct;
+  }
   batch_selector_
       = std::make_unique<BatchSelector>(policy_config_.parallel_eval.selector);
   resetRunState();
@@ -153,11 +227,15 @@ bool SetupParallelEvalPolicy::start()
   }
 
   saveInitialCheckpoint();
+  configureAdaptiveRegimes();
+
   committer_.tracker().captureInitialSlackDistribution();
   committer_.tracker().captureOriginalEndpointSlack();
   // The generators set up their state for the phase's worker threads.
   startGeneratorPhase();
-  progress_.printHeader(showStartpointMetrics());
+  if (shouldPrintProgress()) {
+    progress_.printHeader(showStartpointMetrics());
+  }
 
   // PARALLEL_EVAL is a pipeline entry in its own right, so it subsumes the
   // legacy preamble.  Marking it done keeps a later SetupLegacyBase phase
@@ -166,6 +244,34 @@ bool SetupParallelEvalPolicy::start()
   // when timing is already closed, short-circuit before the final report.
   setup_context_.legacy_preamble_done = true;
   return true;
+}
+
+void SetupParallelEvalPolicy::configureAdaptiveRegimes()
+{
+  // Without decompose moves the default regime from resetRunState() stays.
+  if (decompose_generator_ == nullptr) {
+    return;
+  }
+
+  initial_fep_ = target_collector_->getViolatingEndpoints().size();
+  const bool is_routed = estimate_parasitics_->getParasiticsSrc()
+                         == est::ParasiticsSrc::kGlobalRouting;
+
+  regime_ = classifyDecomposeRegime(initial_fep_, reference_period_, is_routed);
+
+  // Warmup leaves the first batches to buffering and cell swaps.
+  // Iteration-capped runs (-max_iterations) stop without a WNS tail, unplaced
+  // designs cannot plan Steiner buffer trees, and a run without buffer moves
+  // has nothing to wait for.
+  const bool has_placed_instances
+      = std::ranges::any_of(resizer_.block()->getInsts(),
+                            [](odb::dbInst* inst) { return inst->isPlaced(); });
+  if (config_.max_iterations > 0 || !has_placed_instances
+      || findGenerator(MoveType::kBuffer) == nullptr) {
+    regime_.warmup_batches = 0;
+  }
+
+  decompose_generator_->setTimingModelConfig(regime_.timing_model);
 }
 
 void SetupParallelEvalPolicy::selectMoveSequence()
@@ -179,11 +285,14 @@ void SetupParallelEvalPolicy::selectMoveSequence()
   // VT.
   std::vector<MoveType> requested_sequence = config_.sequence;
   if (requested_sequence.empty()) {
-    requested_sequence = {MoveType::kUnbuffer,
-                          MoveType::kVtSwap,
-                          MoveType::kSizeUp,
-                          MoveType::kBuffer,
-                          MoveType::kSplitLoad};
+    requested_sequence = {
+        MoveType::kUnbuffer,
+        MoveType::kVtSwap,
+        MoveType::kSizeUp,
+        MoveType::kBuffer,
+        MoveType::kSplitLoad,
+        MoveType::kDecompose,
+    };
   }
 
   move_sequence_.clear();
@@ -217,6 +326,8 @@ void SetupParallelEvalPolicy::resetRunState()
   small_batch_retry_started_ = false;
   max_utilization_warned_ = false;
   rebuffer_targets_in_batch_ = 0;
+  initial_fep_ = 0;
+  regime_ = {};
   tail_.reset();
 }
 
@@ -289,11 +400,16 @@ void SetupParallelEvalPolicy::buildMoveGenerators(
     const GeneratorContext& context)
 {
   move_generators_.clear();
+  decompose_generator_ = nullptr;
   move_generators_.reserve(move_types.size());
   for (const MoveType type : move_types) {
     std::unique_ptr<MoveGenerator> generator
         = makeParallelEvalGenerator(type, context);
-    if (generator != nullptr) {
+    if (generator != nullptr && generator->isSupported()) {
+      if (type == MoveType::kDecompose) {
+        decompose_generator_
+            = static_cast<DecomposeMtGenerator*>(generator.get());
+      }
       move_generators_.push_back(std::move(generator));
     }
   }
@@ -353,7 +469,9 @@ bool SetupParallelEvalPolicy::judgeBatch(BatchPool& pool,
   RepairSetupProfiler::qor("batch_after", after.wns, after.tns);
   stall_.endBatch(batch_moves);
   const bool utilization_legal = withinMaxUtilization();
-  if (utilization_legal && acceptsBatch(after.wns, after.tns)) {
+  const PostApplyWatchVerdict watch_verdict = evaluatePostApplyWatches();
+  if (utilization_legal && watch_verdict.legal()
+      && acceptsBatch(after.wns, after.tns)) {
     if (!sta::fuzzyLess(checkpoint_wns_, after.wns)) {
       RepairSetupProfiler::event("checkpoints_saved_wns_tolerance");
     }
@@ -363,15 +481,25 @@ bool SetupParallelEvalPolicy::judgeBatch(BatchPool& pool,
   }
 
   noteMissedBatch(utilization_legal);
-  if (canSalvageBatch()
-      && salvageMissedBatch(pool.evaluations,
-                            pool.selection,
-                            planSalvage(pre_batch_wns, after.wns),
-                            batch_moves)) {
-    return true;
+  bool salvage_modified_batch = false;
+  if (canSalvageBatch()) {
+    SalvagePlan plan = planSalvage(pre_batch_wns, after.wns, watch_verdict);
+    const size_t batch_size = batchCandidates().size();
+    salvage_modified_batch
+        = !plan.reverts.empty() && plan.reverts.size() < batch_size;
+    if (salvageMissedBatch(
+            pool.evaluations, pool.selection, std::move(plan), batch_moves)) {
+      return true;
+    }
   }
 
-  settleMissedBatch(batch_moves);
+  std::vector<InstanceRecord> watch_violators
+      = salvage_modified_batch ? evaluatePostApplyWatches().violated_moves
+                               : watch_verdict.violated_moves;
+  if (watch_violators.empty() && tentativeMoves() == 0) {
+    watch_violators = watch_verdict.violated_moves;
+  }
+  settleMissedBatch(batch_moves, watch_violators);
   return false;
 }
 
@@ -385,7 +513,12 @@ bool SetupParallelEvalPolicy::finishIfNoSetupViolations()
   }
 
   if (batchJournalOpen()) {
-    saveBatchCheckpoint(qor.wns, qor.tns);
+    if (postApplyWatchesLegal()) {
+      saveBatchCheckpoint(qor.wns, qor.tns);
+    } else {
+      restoreBatchCheckpoint();
+      return false;
+    }
   }
 
   RepairSetupProfiler::stop("no_setup_violations");
@@ -427,9 +560,10 @@ void SetupParallelEvalPolicy::finishWithoutTargets()
 
 void SetupParallelEvalPolicy::analyzeBottlenecks(const BatchScope& scope)
 {
-  // The weights apply only while the saved batches stall WNS; after a pause
-  // the next analysis starts fresh.
-  if (!stall_.weightsPriority()) {
+  const bool always_bottleneck = regime_.large_fep;
+  // The weights apply only while the saved batches stall WNS, or continuously
+  // on large violating cones; after a pause the next analysis starts fresh.
+  if (!stall_.weightsPriority() && !always_bottleneck) {
     bottleneck_age_ = std::numeric_limits<int>::max();
     return;
   }
@@ -465,6 +599,9 @@ void SetupParallelEvalPolicy::analyzeBottlenecks(const BatchScope& scope)
 ParallelEvalPolicy::BatchScope SetupParallelEvalPolicy::collectTargetEndpoints()
 {
   rebuffer_targets_in_batch_ = 0;
+  if (decompose_generator_ != nullptr) {
+    decompose_generator_->setTailActive(tail_.active());
+  }
 
   {
     const ProfileScope profile("init_per_iter");
@@ -492,7 +629,7 @@ size_t SetupParallelEvalPolicy::collectBatchEndpoints(
   // The row shows the state this collection saw: after batchIndex()
   // batches.  As in LEGACY, -verbose prints every row; without it only the
   // first row and the final one appear.
-  if (config_.verbose || batchIndex() == 0) {
+  if (shouldPrintProgress() && (config_.verbose || batchIndex() == 0)) {
     progress_.printRow(
         fmt::format("{}{}",
                     batchIndex(),
@@ -607,6 +744,10 @@ bool SetupParallelEvalPolicy::generatorAllowed(
     case MoveType::kBufferToInverters:
     case MoveType::kCount:
       return true;
+    case MoveType::kDecompose:
+      // Let initial batches repair gross fanout and slew violations via
+      // buffering and cell swaps before logic decomposition competes.
+      return tail_.active() || batchIndex() >= regime_.warmup_batches;
   }
   logger_->critical(utl::RSZ, 2030, "unhandled MoveType in generatorAllowed");
 }
@@ -618,11 +759,24 @@ void SetupParallelEvalPolicy::onGeneratorPlanned(const MoveGenerator& generator)
   }
 }
 
+float SetupParallelEvalPolicy::preferCellSwapMarginSec() const
+{
+  if (tail_.active()) {
+    return 0.0f;
+  }
+  const float time_scale = decompose_generator_ != nullptr
+                               ? decompose_generator_->timeScale()
+                               : 1.0f;
+  return regime_.prefer_swap_ps * kSecondsPerPs * time_scale;
+}
+
 std::vector<BatchCandidate> SetupParallelEvalPolicy::makeBatchCandidates(
     const std::vector<TargetEvaluation>& evaluations) const
 {
-  // A stalled batch ranks the targets by their share of the violating cone.
-  const bool weighted = stall_.weightsPriority();
+  // A stalled batch (or large violating cone) ranks targets by their share of
+  // the violating cone.
+  const bool large_fep = regime_.large_fep;
+  const bool weighted = stall_.weightsPriority() || large_fep;
 
   std::vector<BatchCandidate> candidates;
   candidates.reserve(evaluations.size());
@@ -634,20 +788,102 @@ std::vector<BatchCandidate> SetupParallelEvalPolicy::makeBatchCandidates(
 
     const MoveCandidate& best = evaluation.bestCandidate();
     const float local_score = evaluation.best_estimate.score;
-    candidates.push_back(
-        {.evaluation_index = index,
-         .local_score = local_score,
-         .priority_score = weighted ? bottleneck_->bottleneckPriorityScore(
+    sta::Vertex* repair_vertex = best.target().repairVertex(resizer_);
+    float priority_score = weighted ? bottleneck_->bottleneckPriorityScore(
                                           local_score,
-                                          best.target().repairVertex(resizer_),
+                                          repair_vertex,
                                           policy_config_.parallel_eval.priority)
-                                    : local_score,
-         .endpoint_slack = sta::delayAsFloat(best.target().slack),
-         .is_capture_cell = best.target().canBeCaptureCell(),
-         .impact = best.impact()});
+                                    : local_score;
+    // A large-FEP run also boosts decompositions on bottleneck nodes.
+    if (large_fep && best.type() == MoveType::kDecompose
+        && bottleneck_->coneSize() > 0) {
+      const float b_mult = bottleneck_->bottleneckPriorityScore(
+          1.0f, repair_vertex, policy_config_.parallel_eval.priority);
+      priority_score *= (1.0f
+                         + kLargeFepDecomposeBottleneckBoost
+                               * std::max(0.0f, b_mult - 1.0f));
+    }
+    candidates.push_back({
+        .evaluation_index = index,
+        .local_score = local_score,
+        .priority_score = priority_score,
+        .endpoint_slack = sta::delayAsFloat(best.target().slack),
+        .is_capture_cell = best.target().canBeCaptureCell(),
+        .impact = best.impact(),
+    });
   }
 
   return candidates;
+}
+
+std::vector<MoveCandidate*> SetupParallelEvalPolicy::selectCommittedBatchMoves(
+    const std::vector<TargetEvaluation>& evaluations,
+    const BatchSelection& selection,
+    const std::unordered_set<const MoveCandidate*>* skip,
+    const bool allow_swap_fallback) const
+{
+  const size_t batch_size = selection.evaluation_indices.size();
+  const int eff_dec_cap = computeDecomposeBatchCap(
+      regime_.batch_pct, regime_.batch_cap, batch_size);
+  const auto is_skipped = [skip](const MoveCandidate* candidate) {
+    return skip != nullptr && skip->contains(candidate);
+  };
+
+  // Reserve decomposition slots for the worst-slack targets first.  Compute
+  // the cap over the full selection (ignoring skip) so salvage never promotes
+  // previously capped decompositions into newly vacated slots.
+  std::vector<bool> dec_cap_allowed(batch_size, true);
+  if (eff_dec_cap > 0) {
+    std::vector<size_t> dec_positions;
+    dec_positions.reserve(batch_size);
+    for (size_t pos = 0; pos < batch_size; ++pos) {
+      const MoveCandidate& cand
+          = evaluations[selection.evaluation_indices[pos]].bestCandidate();
+      if (cand.isRestructuring()) {
+        dec_positions.push_back(pos);
+      }
+    }
+    if (std::cmp_greater(dec_positions.size(), eff_dec_cap)) {
+      std::ranges::sort(dec_positions, [&](const size_t a, const size_t b) {
+        const MoveCandidate& ca
+            = evaluations[selection.evaluation_indices[a]].bestCandidate();
+        const MoveCandidate& cb
+            = evaluations[selection.evaluation_indices[b]].bestCandidate();
+        const float sa = sta::delayAsFloat(ca.target().slack);
+        const float sb = sta::delayAsFloat(cb.target().slack);
+        return (sa != sb) ? (sa < sb) : (a < b);
+      });
+      for (size_t k = static_cast<size_t>(eff_dec_cap);
+           k < dec_positions.size();
+           ++k) {
+        dec_cap_allowed[dec_positions[k]] = false;
+      }
+    }
+  }
+
+  // A capped decompose uses its initial best cell swap.  During culprit
+  // salvage, a skipped committed decompose falls back to its best unskipped
+  // cell swap unless swap fallback is disabled (e.g. bank_split); any other
+  // skipped move leaves the batch.
+  std::vector<MoveCandidate*> chosen(batch_size, nullptr);
+  for (size_t pos = 0; pos < batch_size; ++pos) {
+    const TargetEvaluation& evaluation
+        = evaluations[selection.evaluation_indices[pos]];
+    MoveCandidate* cand = &evaluation.bestCandidate();
+    if (!dec_cap_allowed[pos]) {
+      cand = bestCellSwapFallback(evaluation, nullptr, network_);
+    }
+    if (cand == nullptr || is_skipped(cand)) {
+      if (allow_swap_fallback && cand != nullptr
+          && cand->allowsSwapFallback()) {
+        cand = bestCellSwapFallback(evaluation, skip, network_);
+      } else {
+        cand = nullptr;
+      }
+    }
+    chosen[pos] = cand;
+  }
+  return chosen;
 }
 
 void SetupParallelEvalPolicy::selectBatch(BatchPool& pool, const int batch_cap)
@@ -662,7 +898,8 @@ bool SetupParallelEvalPolicy::tryAcceptSalvagedBatch()
 {
   const BatchQor after = measureQor();
   RepairSetupProfiler::qor("batch_salvaged_after", after.wns, after.tns);
-  if (withinMaxUtilization() && acceptsBatch(after.wns, after.tns)) {
+  if (withinMaxUtilization() && postApplyWatchesLegal()
+      && acceptsBatch(after.wns, after.tns)) {
     RepairSetupProfiler::event("batches_salvaged");
     saveBatchCheckpoint(after.wns, after.tns);
     return true;
@@ -712,21 +949,21 @@ bool SetupParallelEvalPolicy::acceptsBatch(const sta::Slack wns_after,
     return false;
   }
 
+  // For a batch of bank swaps in the WNS tail or under -repair_tns 0, the
+  // measured setup WNS takes precedence over per-bit TNS losses.  planSalvage()
+  // splits a mixed batch, and the exemption stays off while a speculative run
+  // keeps earlier missed batches in the same journal, so other moves never pass
+  // on a bank swap's exemption.
+  if (bankSwapsExemptFromTns(wns_after) && allMovesAreBankSwaps()) {
+    return true;
+  }
+
   // The tail also takes estimator-rejected moves, so a WNS gain may cost
   // only a bounded multiple of itself in TNS.
   if (tail_.active()) {
     const float wns_gain = std::max(
         0.0f,
         sta::delayAsFloat(wns_after) - sta::delayAsFloat(checkpoint_wns_));
-    // For a batch of bank swaps the measured setup WNS takes precedence over
-    // per-bit TNS losses.  planSalvage() splits a mixed batch, and the
-    // exemption stays off while a speculative run keeps earlier missed
-    // batches in the same journal, so other moves never pass on a bank
-    // swap's exemption.
-    if (improvesCheckpointWns(wns_after) && !tail_.speculating()
-        && allMovesAreBankSwaps()) {
-      return true;
-    }
     if (sta::fuzzyLess(
             tns_after,
             checkpoint_tns_
@@ -745,6 +982,18 @@ bool SetupParallelEvalPolicy::improvesCheckpointWns(
   return sta::fuzzyLess(checkpoint_wns_, wns_after);
 }
 
+bool SetupParallelEvalPolicy::worstPathFocus() const
+{
+  return tail_.active() || config_.repair_tns_end_percent == 0.0;
+}
+
+bool SetupParallelEvalPolicy::bankSwapsExemptFromTns(
+    const sta::Slack wns_after) const
+{
+  return worstPathFocus() && !tail_.speculating()
+         && improvesCheckpointWns(wns_after);
+}
+
 bool SetupParallelEvalPolicy::allMovesAreBankSwaps() const
 {
   return !batchCandidates().empty()
@@ -753,8 +1002,8 @@ bool SetupParallelEvalPolicy::allMovesAreBankSwaps() const
 
 sta::Slack SetupParallelEvalPolicy::checkpointWnsTolerance() const
 {
-  // The tail works on the worst path, so it allows no WNS drift.
-  if (tail_.active()) {
+  // The tail and WNS-only runs work on the worst path, allowing no WNS drift.
+  if (worstPathFocus()) {
     return 0.0f;
   }
   return reference_period_
@@ -790,10 +1039,14 @@ void SetupParallelEvalPolicy::noteMissedBatch(const bool utilization_legal)
   }
 }
 
-void SetupParallelEvalPolicy::settleMissedBatch(const int batch_moves)
+void SetupParallelEvalPolicy::settleMissedBatch(
+    const int batch_moves,
+    const std::vector<InstanceRecord>& watch_violators)
 {
-  // A batch over the utilization limit is never built on.
-  if (tail_.active() && batch_moves > 0 && withinMaxUtilization()
+  // A batch over the utilization limit, empty after a failed salvage rollback,
+  // or failing a post-apply watch is never built on.
+  if (tail_.active() && batch_moves > 0 && tentativeMoves() > 0
+      && withinMaxUtilization() && watch_violators.empty()
       && tail_.maySpeculate()) {
     // Keep the missed batch and let the next batches build on it, like the
     // serial loop's non-improving passes.  A later save keeps the whole run; a
@@ -807,11 +1060,12 @@ void SetupParallelEvalPolicy::settleMissedBatch(const int batch_moves)
             .trace = true,
         });
   } else {
-    undoMissedBatch();
+    undoMissedBatch(watch_violators);
   }
 }
 
-void SetupParallelEvalPolicy::undoMissedBatch()
+void SetupParallelEvalPolicy::undoMissedBatch(
+    const std::vector<InstanceRecord>& watch_violators)
 {
   std::vector<InstanceRecord> speculative;
   if (tail_.speculating()) {
@@ -822,7 +1076,10 @@ void SetupParallelEvalPolicy::undoMissedBatch()
     speculative = tail_.endSpeculation();
   }
 
-  undoBatch(speculative);
+  // When salvage cannot rescue the batch, only the moves whose post-apply
+  // watches failed are blamed; the other moves may return in later batches
+  // after the whole batch is rolled back.
+  undoBatch(speculative, watch_violators.empty() ? nullptr : &watch_violators);
 }
 
 void SetupParallelEvalPolicy::startSmallBatchRetry()
@@ -839,11 +1096,11 @@ void SetupParallelEvalPolicy::startSmallBatchRetry()
   clearTemporaryTabu();
 
   // The retry keeps the conflict rules but drops the score floor and the
-  // worst-path reserve.
+  // worst-path reserve so the small batch fills with the best targets.
   BatchSelectorConfig selector = policy_config_.parallel_eval.selector;
   selector.min_score_ratio = 0.0f;
   selector.wns_reserve_pct = 0;
-  batch_selector_ = std::make_unique<BatchSelector>(std::move(selector));
+  batch_selector_ = std::make_unique<BatchSelector>(selector);
 }
 
 int SetupParallelEvalPolicy::effectiveBatchCap(
@@ -887,7 +1144,8 @@ void SetupParallelEvalPolicy::saveBatchCheckpoint(const sta::Slack wns,
 
 ParallelEvalPolicy::SalvagePlan SetupParallelEvalPolicy::planSalvage(
     const sta::Slack pre_batch_wns,
-    const sta::Slack wns_after)
+    const sta::Slack wns_after,
+    const PostApplyWatchVerdict& watch_verdict)
 {
   // Only a batch of bank swaps may trade TNS for its measured WNS gain (see
   // acceptsBatch()).  A mixed batch that gained WNS in the tail and still
@@ -896,23 +1154,25 @@ ParallelEvalPolicy::SalvagePlan SetupParallelEvalPolicy::planSalvage(
   SalvagePlan plan;
   plan.allow_rollback = !tail_.speculating();
   const bool bank_split
-      = tail_.active() && !tail_.speculating()
-        && improvesCheckpointWns(wns_after)
+      = bankSwapsExemptFromTns(wns_after)
         && std::ranges::any_of(batchCandidates(), &MoveCandidate::isBankSwap);
   if (bank_split) {
     plan.tabu_reverts = false;
+    plan.allow_swap_fallback = false;
     plan.revert_event = "batch_salvage_bank_split";
     std::ranges::remove_copy_if(batchCandidates(),
                                 std::back_inserter(plan.reverts),
                                 &MoveCandidate::isBankSwap);
   } else {
-    plan.reverts = findBatchCulprits(pre_batch_wns, plan.second_pass);
+    plan.reverts
+        = findBatchCulprits(pre_batch_wns, watch_verdict, plan.second_pass);
   }
   return plan;
 }
 
 std::vector<MoveCandidate*> SetupParallelEvalPolicy::findBatchCulprits(
     const sta::Slack pre_batch_wns,
+    const PostApplyWatchVerdict& watch_verdict,
     std::vector<MoveCandidate*>& spared)
 {
   const ProfileScope profile("qor_collection");
@@ -948,8 +1208,12 @@ std::vector<MoveCandidate*> SetupParallelEvalPolicy::findBatchCulprits(
                                       : sta::Slack(sta::INF);
   };
 
+  const std::unordered_set<const MoveCandidate*> watch_culprits(
+      watch_verdict.violated_candidates.begin(),
+      watch_verdict.violated_candidates.end());
+
   for (MoveCandidate* candidate : batchCandidates()) {
-    bool culprit = false;
+    bool culprit = watch_culprits.contains(candidate);
     bool victim = false;
 
     // The move's own endpoint must not end up worse than before the batch.
@@ -958,7 +1222,7 @@ std::vector<MoveCandidate*> SetupParallelEvalPolicy::findBatchCulprits(
         = endpoint != nullptr ? graph->pinLoadVertex(endpoint) : nullptr;
     const sta::Slack floor
         = candidate->isBankSwap() ? pre_batch_wns : candidate->target().slack;
-    if (endpoint_vertex != nullptr
+    if (!culprit && endpoint_vertex != nullptr
         && sta::fuzzyLess(endpoint_slack(endpoint, endpoint_vertex), floor)) {
       culprit = true;
 
@@ -1008,6 +1272,10 @@ std::vector<MoveCandidate*> SetupParallelEvalPolicy::findBatchCulprits(
 std::optional<float> SetupParallelEvalPolicy::selfStageDelayDelta(
     const MoveCandidate& candidate) const
 {
+  if (const std::optional<float> custom = candidate.postCommitStageDelta();
+      custom.has_value()) {
+    return custom;
+  }
   if (!MoveCommitter::isRevertibleCellMove(candidate.type())) {
     return std::nullopt;
   }
@@ -1114,6 +1382,11 @@ void SetupParallelEvalPolicy::applyStopRules(const int batch_moves)
 
   // The journal is closed here: the verdict saved or undid the batch.
   if (batch_moves == 0) {
+    if (regime_.warmup_batches > 0 && batchIndex() <= regime_.warmup_batches) {
+      regime_.warmup_batches = 0;
+      checkpoint_misses_ = 0;
+      return;
+    }
     startTailOrFinish("no_committed_moves");
     return;
   }
@@ -1153,6 +1426,8 @@ bool SetupParallelEvalPolicy::startWnsTail(const char* reason)
   if (!tail_.start(workSeconds(), reference_period_)) {
     return false;
   }
+  // Large-FEP regimes give the tail more work budget; the default scale is 1.
+  tail_.scaleWorkBudget(regime_.tail_work_scale);
 
   if (RepairSetupProfiler::enabled()) {
     RepairSetupProfiler::current()->metadata(
@@ -1224,6 +1499,8 @@ bool SetupParallelEvalPolicy::moveEnabled(const MoveType type) const
       return !config_.skip_size_down_fanout;
     case MoveType::kBufferToInverters:
       return !config_.skip_buffer_to_inverters;
+    case MoveType::kDecompose:
+      return true;
     // parseMoveSequence() never yields kCount.
     case MoveType::kCount:
       break;
@@ -1251,10 +1528,13 @@ void SetupParallelEvalPolicy::applyTailStopRules(const int batch_moves)
       // closed.
       tail_.beginSpeculativeStage();
       clearTemporaryTabu();
-      RepairSetupProfiler::event("wns_tail_speculative_stage",
-                                 {.metric = "wns_tail_speculative_stages",
-                                  .detail = std::to_string(tail_.endpoints()),
-                                  .trace = true});
+      RepairSetupProfiler::event(
+          "wns_tail_speculative_stage",
+          {
+              .metric = "wns_tail_speculative_stages",
+              .detail = std::to_string(tail_.endpoints()),
+              .trace = true,
+          });
       return;
     case WnsTail::Step::kWiden:
       // The restore also drops an open speculative run.

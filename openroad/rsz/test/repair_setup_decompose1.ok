@@ -1,0 +1,87 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO IFP-0001] Added 71 rows of 526 site FreePDK45_38x28_10R_NP_162NW_34O.
+[INFO IFP-0100] Die BBox:  (  0.000  0.000 ) ( 100.000 100.000 ) um
+[INFO IFP-0101] Core BBox: (  0.000  0.000 ) ( 99.940 99.400 ) um
+[INFO IFP-0102] Core area:                         9934.036 um^2
+[INFO IFP-0103] Total instances area:                33.782 um^2
+[INFO IFP-0104] Effective utilization:                0.003
+[INFO IFP-0105] Number of instances:                     20
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+    final |       0 |       0 |        0 |      0 |     0 |    +0.0% |    1.638 |        0.0 |      0 | u_ff/D
+------------------------------------------------------------------------------------------------------------------------------
+clean_insts 20
+worst slack max -0.162
+[INFO RSZ-0440] DECOMPOSE (pre-CTS): Applied decomposition moves in 2 passes (WNS -0.162 -> -0.097).
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+    final |       0 |       0 |        0 |      0 |     0 |    -1.6% |   -0.097 |       -0.1 |      1 | u_ff/D
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0111] Applied 2 complex-gate decomposition moves.
+[WARNING RSZ-0062] Unable to repair all setup violations.
+prop_u_aoi NULL
+prop_u_aoi_tag_after_undo 0
+[INFO RSZ-0440] DECOMPOSE (pre-CTS): Applied decomposition moves in 2 passes (WNS -0.162 -> -0.097).
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+    final |       0 |       0 |        0 |      0 |     0 |    -1.6% |   -0.097 |       -0.1 |      1 | u_ff/D
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0111] Applied 2 complex-gate decomposition moves.
+[WARNING RSZ-0062] Unable to repair all setup violations.
+in_eco_u_aoi NULL
+undo_eco_u_aoi u_aoi
+worst slack max -0.162
+spef_source spef
+[WARNING RSZ-0114] Skipping DECOMPOSE phase: decomposition does not support parasitics read from SPEF.
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+    final |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.162 |       -0.2 |      1 | u_ff/D
+------------------------------------------------------------------------------------------------------------------------------
+[WARNING RSZ-0062] Unable to repair all setup violations.
+[INFO RSZ-0100] Repair move sequence: DecomposeMove 
+[INFO RSZ-0094] Found 1 endpoints with setup violations.
+[INFO RSZ-0099] Repairing 1 out of 1 (100.00%) violating endpoints...
+[INFO RSZ-0221] Using custom phase sequence: LEGACY
+[WARNING RSZ-0115] Skipping decompose move: decomposition does not support parasitics read from SPEF.
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.162 |       -0.2 |      1 | u_ff/D
+       1* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.162 |       -0.2 |      1 | u_ff/D
+       1* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.162 |       -0.2 |      1 | u_ff/D
+    final |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.162 |       -0.2 |      1 | u_ff/D
+------------------------------------------------------------------------------------------------------------------------------
+[WARNING RSZ-0062] Unable to repair all setup violations.
+spef_u_aoi u_aoi
+[INFO RSZ-0440] DECOMPOSE (pre-CTS): Applied decomposition moves in 2 passes (WNS -0.162 -> -0.097).
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+    final |       0 |       0 |        0 |      0 |     0 |    -1.6% |   -0.097 |       -0.1 |      1 | u_ff/D
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0111] Applied 2 complex-gate decomposition moves.
+[WARNING RSZ-0062] Unable to repair all setup violations.
+worst slack max -0.097
+[INFO RSZ-0440] DECOMPOSE (post-CTS): Applied decomposition moves in 3 passes (WNS -0.097 -> -0.066).
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+    final |       0 |       0 |        0 |      0 |     0 |    +0.8% |   -0.066 |       -0.1 |      1 | u_ff/D
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0111] Applied 3 complex-gate decomposition moves.
+[WARNING RSZ-0062] Unable to repair all setup violations.
+worst slack max -0.066
+dup_fanin 0
+u_aoi_dg0 AOI22_X1
+u_aoi_dg2_dg0 INV_X1
+u_aoi_dg2_dg1 AOI21_X2
+u_nand_dg0 AND3_X4
+u_nand_dg1 NAND2_X1
+u_oai_dg0_dg0 OR2_X2
+u_oai_dg0_dg1 OAI21_X1
+u_oai_dg1 NOR2_X1
+u_oai_dg2 OR2_X2

@@ -31,7 +31,8 @@
 | Prewarm stage | The main thread fills lazy Liberty caches before worker threads read them. |
 | Prepare stage | The main thread captures per-target STA data (`EstimatorContext`, generation inputs) so that workers do not query STA. The RebufferMt planner is the one exception (see Threading Model). |
 | Delay estimator | Estimates the delay change of a move over a short path window from Liberty tables, without an STA update. |
-| Mt moves | Thread-safe forms of seven moves: `VtSwapMt`, `SizeUpMt`, `RebufferMt`, `SplitLoadMt`, `SizeDownFanoutMt`, `SwapPinsMt` and `UnbufferMt`. |
+| Mt moves | Thread-safe forms of eight moves: `VtSwapMt`, `SizeUpMt`, `RebufferMt`, `SplitLoadMt`, `SizeDownFanoutMt`, `SwapPinsMt`, `UnbufferMt` and `DecomposeMt`. |
+| DECOMPOSE | Restructures multi-input complex gates into equivalent primitive DAGs in conflict-free journaled batches with culprit-salvage rollback. |
 | PARALLEL_EVAL | Experimental policy. It estimates many targets in parallel, commits a conflict-free batch and runs one STA update per batch. |
 | Configuration | The policy and move tunables are fields of `OptimizationPolicyConfig`. The calibration constants of the estimators and the buffer-tree planner stay file-local. There are no environment variables. |
 | Profiler | `-profile_mode 1..3` writes CSV traces of a run and, at mode 3, a report for every move. |
@@ -49,7 +50,9 @@
   append CRIT_VT_SWAP if a legacy phase is listed and CRIT_VT_SWAP is not
   for each phase:
     policy = makePolicyForPhase(phase)
-    if (!policy->start()) return false
+    if (!policy->start()):
+      if (earlier phase committed moves) break
+      return false
     while (!policy->converged()):
       policy->iterate()
     policy->finish()
@@ -60,6 +63,9 @@
 
 LEGACY / SetupLegacyPolicy:
   select the next target -> generate -> estimate -> commit first accepted move   <- [ST]
+
+DECOMPOSE / SetupDecomposePolicy:
+  SetupParallelEvalPolicy specialization with only DecomposeMtGenerator active  <- [ST/MT]
 
 PARALLEL_EVAL / SetupParallelEvalPolicy (EXPERIMENTAL):
   collect violating endpoints, set the batch cap    <- [ST]
@@ -91,6 +97,7 @@ OptimizationPolicy (interface)
   SetupCritVtSwapPolicy  : Legacy critical VT-swap repair
   SetupReroutePolicy     : Resistance-aware global reroute of slow nets
   GlobalSizingPolicy     : Lagrangian-relaxation sizing and VT assignment
+  SetupDecomposePolicy   : Adaptive complex-gate logic decomposition
   SetupParallelEvalPolicy: Parallel target evaluation, one STA per batch
 
 MoveGenerator / MoveCandidate
@@ -122,6 +129,7 @@ flowchart TD
     G -->|CRIT_VT_SWAP| K[SetupCritVtSwapPolicy]
     G -->|REROUTE| R[SetupReroutePolicy]
     G -->|GLOBAL_SIZING| S[GlobalSizingPolicy]
+    G -->|DECOMPOSE| Q[SetupDecomposePolicy]
     G -->|PARALLEL_EVAL| L[SetupParallelEvalPolicy]
     H --> M[MoveGenerator]
     I --> M
@@ -132,6 +140,7 @@ flowchart TD
     M --> N[MoveCandidate]
     N --> O[MoveCommitter]
     S --> P[Resizer::replaceCell]
+    Q --> O
 ```
 
 `Optimizer` is the top-level driver for one `repair_setup` call. `GlobalSizingPolicy` is not target driven, so it skips the generator and candidate pipeline.
@@ -192,6 +201,7 @@ Phase tokens:
 | `CRIT_VT_SWAP` | `SetupCritVtSwapPolicy` | Legacy critical VT-swap post phase. |
 | `REROUTE` | `SetupReroutePolicy` | Resistance-aware incremental global reroute of the slowest wires on violating paths. |
 | `GLOBAL_SIZING` | `GlobalSizingPolicy` | Lagrangian-relaxation global sizing and VT assignment. |
+| `DECOMPOSE` | `SetupDecomposePolicy` | Adaptive complex-gate logic decomposition into equivalent primitive trees. |
 | `PARALLEL_EVAL` | `SetupParallelEvalPolicy` | Experimental: parallel target evaluation and batch commit. |
 
 `PARALLEL_EVAL` is an experimental policy documented in the PARALLEL_EVAL section of the README, and the error message lists it as experimental.
@@ -227,6 +237,7 @@ enum class MoveType : uint8_t
   kSplitLoad,
   kReroute,
   kBufferToInverters,
+  kDecompose,
   kCount
 };
 ```
@@ -265,6 +276,7 @@ struct Target
   std::shared_ptr<const SwapPinsMtInput> swap_pins_input;
   std::optional<float> unbuffer_gain;
   std::vector<std::shared_ptr<const SizeDownFanoutMtLoad>> size_down_fanout_loads;
+  std::shared_ptr<const DecompMtInput> decomp_input;
 
   bool canBePathDriver() const;
   bool canBeInstance() const;
@@ -448,6 +460,7 @@ generator->generate(target);       // a worker thread in PARALLEL_EVAL
 | `SwapPinsMt` | `Target::swap_pins_input` | The measured arc delays through the equivalent inputs; `generate()` picks the fastest. |
 | `UnbufferMt` | `Target::unbuffer_gain` | The delay that removing the target's buffer is estimated to save. |
 | `SizeDownFanoutMt` | `Target::size_down_fanout_loads` | Each fanout load and its one-step-down cell, measured; `generate()` keeps the steps that fit. |
+| `DecomposeMt` | `Target::decomp_input` | Prepared fanin/output timing, limits, and local padded-density context for complex-gate decomposition. |
 
 `SetupParallelEvalPolicy::planGeneration()` calls it per generator, and the rebuffering accuracy report calls it for `RebufferMt`. The Mt moves do not share code with the serial moves: each `prepareInputs()` has its own copy of the selection logic, so a change to a serial move cannot change an Mt move.
 
@@ -616,6 +629,7 @@ Current generator/candidate families:
 | SplitLoad | `SplitLoadGenerator` | `SplitLoadMtGenerator` | Less critical half of the loads and the buffer |
 | Reroute | `RerouteGenerator` | - | - |
 | BufferToInverters | `BufferToInvertersGenerator` | - | - |
+| Decompose | `DecomposeGenerator` | `DecomposeMtGenerator` | Prepared complex-gate cone and multi-scene context |
 
 Each generator `XGenerator` has a matching candidate `XCandidate`. The Mt generators read only prepared data in `generate()`, and their candidates score themselves from the prepared `EstimatorContext`, so both run on worker threads.
 
@@ -704,9 +718,9 @@ The policy owns the journal, the STA queries, the generators and the batch outco
 
 ### Move Set
 
-`-sequence` is the move set. `vt_swap`, `sizeup`, `buffer`, `split`, `size_down`, `unbuffer` and `swap` map to `VtSwapMt`, `SizeUpMt`, `RebufferMt`, `SplitLoadMt`, `SizeDownFanoutMt`, `UnbufferMt` and `SwapPinsMt`. `clone`, `sizeup_match`, `reroute` and `buffer_to_inverters` have no `PARALLEL_EVAL` form and are skipped with a warning.
+`-sequence` is the move set. `vt_swap`, `sizeup`, `buffer`, `split`, `size_down`, `unbuffer`, `swap` and `decompose` map to `VtSwapMt`, `SizeUpMt`, `RebufferMt`, `SplitLoadMt`, `SizeDownFanoutMt`, `UnbufferMt`, `SwapPinsMt` and `DecomposeMt`. `clone`, `sizeup_match`, `reroute` and `buffer_to_inverters` have no `PARALLEL_EVAL` form and are skipped with a warning.
 
-An omitted sequence runs `unbuffer vt_swap sizeup buffer split`. `VtSwapMt` runs before `SizeUpMt` because it keeps the cell footprint, so it takes the slack it can before `SizeUpMt` spends area on the same path. The default goes through the same filter as an explicit sequence: `-skip_buffer_removal` drops `UnbufferMt`, `-skip_vt_swap` or a single-VT library drops `VtSwapMt`, and `-skip_buffering` drops `RebufferMt` and `SplitLoadMt`.
+An omitted sequence runs `unbuffer vt_swap sizeup buffer split decompose`. `VtSwapMt` runs before `SizeUpMt` because it keeps the cell footprint, so it takes the slack it can before `SizeUpMt` spends area on the same path. The default goes through the same filter as an explicit sequence: `-skip_buffer_removal` drops `UnbufferMt`, `-skip_vt_swap` or a single-VT library drops `VtSwapMt`, `-skip_buffering` drops `RebufferMt` and `SplitLoadMt`, and unsupported parasitics (SPEF/DRT) drop `DecomposeMt`.
 
 ### Evaluation Funnel
 
@@ -834,6 +848,7 @@ The default member initializers are the base values. `OptimizationPolicyConfig::
 | Policy base | `policy/OptimizationPolicy.*`, `policy/ProgressReporter.*` |
 | Legacy policies | `policy/SetupLegacyBase.*`, `policy/SetupLegacyPolicy.*`, `policy/SetupWnsPolicy.*`, `policy/SetupTnsPolicy.*`, `policy/SetupDirectionalPolicy.*`, `policy/SetupLastGaspPolicy.*`, `policy/SetupCritVtSwapPolicy.*`, `policy/SetupReroutePolicy.*` |
 | Global sizing | `policy/GlobalSizingPolicy.*`, `lr/*` |
+| DECOMPOSE | `policy/SetupDecomposePolicy.*`, `decompose/*`, `ElectricalLimits.*` |
 | PARALLEL_EVAL | `policy/SetupParallelEvalPolicy.*`, `policy/ParallelEvalState.*`, `policy/BatchSelector.*`, `policy/BottleneckAnalysis.*` |
 | Moves | `move/MoveGenerator.*`, `move/MoveCandidate.*`, `move/<Move>Generator.*`, `move/<Move>Candidate.*` |
 | Commit and tracking | `MoveCommitter.*`, `MoveTracker.*` |

@@ -48,6 +48,7 @@ class VtSwapMtCandidate : public MoveCandidate
   // reverts the move when one falls below the WNS before the move.
   std::vector<const sta::Pin*> guardedSidePins() const override;
   MoveType type() const override { return MoveType::kVtSwap; }
+  const sta::Instance* replacedInstance() const override { return inst_; }
 
  protected:
   // === Candidate state ======================================================

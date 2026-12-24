@@ -120,6 +120,11 @@ class RepairSetupProfiler : public odb::dbBlockCallBackObj
   static void moveSelected(MoveCandidate& candidate,
                            const Target* observed_target,
                            const sta::Pin* original_endpoint);
+  // Clone source's pre-captured mode-3 observer onto a same-target fallback
+  // candidate without emitting a selection event, so salvage commits do not
+  // read stale Target::endpoint_path handles after rollback.
+  static void copySelectedObserver(MoveCandidate& candidate,
+                                   const MoveCandidate& source);
 
   // === Timing, events and journals ========================================
 

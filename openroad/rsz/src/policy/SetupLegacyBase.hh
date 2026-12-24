@@ -58,10 +58,12 @@ class SetupLegacyBase : public OptimizationPolicy
                   MoveCommitter& committer,
                   RepairSetupContext& setup_context,
                   const OptimizerRunConfig& config);
+  ~SetupLegacyBase() override;
 
   const char* name() const override { return "SetupLegacyBase"; }
   bool start() override;
   void iterate() override;
+  void finish() override;
 
   // === Single-endpoint repair API ==========================================
   bool repairSetupPin(const sta::Pin* end_pin);
@@ -181,6 +183,13 @@ class SetupLegacyBase : public OptimizationPolicy
                             int repairs_per_pass,
                             int& changed,
                             std::optional<MoveType>& accepted_type);
+  // Rebuilds live_target for the named driver from current timing after a
+  // move undid its own edit.  False if the driver or its path is gone.
+  bool refreshTargetAfterUndo(const std::string& inst_name,
+                              const std::string& port_name,
+                              sta::Vertex* end_vertex,
+                              sta::Slack focus_slack,
+                              Target& live_target) const;
   int fanout(sta::Vertex* vertex) const;
 
   // === Progress reporting ===================================================
@@ -200,10 +209,15 @@ class SetupLegacyBase : public OptimizationPolicy
   void reportCustomPhaseSetup() const;
 
   int committedMoves(MoveType type) const;
+  void finishMoveGenerators();
 
   // === Rejection state ======================================================
   std::unordered_map<const sta::Pin*, std::unordered_set<MoveType>>
       rejected_pin_moves_current_endpoint_;
+  bool move_generators_started_{false};
+  // Rejected moves that undid their own edit; each undo's timing update
+  // freed the STA paths that targets hold.
+  int undone_edit_count_{0};
   // === Legacy repair constants =============================================
   static constexpr int decreasing_slack_max_passes_ = 50;
   static constexpr int initial_decreasing_slack_max_passes_ = 6;
