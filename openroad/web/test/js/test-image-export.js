@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
     downloadUrl,
     svgToString,
-} from '../../src/image-export.js';
+} from '../../out/image-export.js';
 
 describe('image-export', () => {
     let clicks;

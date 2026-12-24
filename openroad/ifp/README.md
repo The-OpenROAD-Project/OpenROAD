@@ -73,7 +73,7 @@ initialize_floorplan
 | `[-aspect_ratio]` | Ratio $\frac{height}{width}$. The default value is `1.0` and the allowed values are floats `[0, 1.0]`. |
 | `[-flip_sites]` | Flip the orientations of rows matching these sites. Sites listed under this option will create `FS`-oriented rows at even indices and `N`-oriented rows at odd ones, and vice versa for sites not listed under this option. (e.g. `{SITEXX, SITEYY}`) |
 | `[-gap]` | Space between power domains in microns. The default value is 6 times the minimum site height. |
-| `[-row_parity]` | Snap to either an odd (`ODD`) or even (`EVEN`) number of rows. Defaults to `NONE` (no constraint on parity). |
+| `[-row_parity]` | Snap to either an odd (`ODD`) or even (`EVEN`) number of base site rows. Sites that are an even multiple of the base site height fill those rows without their own parity constraint. Defaults to `NONE` (no constraint on parity). |
 
 ### Rectilinear Floorplans
 
@@ -156,7 +156,7 @@ make_rows
 | `[-additional_sites]` | Tcl list of sites to make rows for (e.g. `{SITEXX, SITEYY}`). Even-multiple multi-height sites whose bottom power rail opposes Row 0 of `-site` are automatically shifted up by one `-site` row. |
 | `[-flip_sites]` | Flip the orientations of rows matching these sites. Sites listed under this option will create `FS`-oriented rows at even indices and `N`-oriented rows at odd ones, and vice versa for sites not listed under this option. (e.g. `{SITEXX, SITEYY}`) |
 | `[-gap]` | Space between power domains in microns. The default value is 6 times the minimum site height. |
-| `[-row_parity]` | Snap to either an odd (`ODD`) or even (`EVEN`) number of rows. Defaults to `NONE` (no constraint on parity). |
+| `[-row_parity]` | Snap to either an odd (`ODD`) or even (`EVEN`) number of base site rows. Sites that are an even multiple of the base site height fill those rows without their own parity constraint. Defaults to `NONE` (no constraint on parity). |
 
 ### Insert tieoff cells
 

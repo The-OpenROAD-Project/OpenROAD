@@ -1486,6 +1486,9 @@ bool TileVisibility::isSiteVisible(const std::string& site_name) const
 
 bool TileVisibility::isNetVisible(odb::dbNet* net) const
 {
+  if (net == nullptr) {
+    return true;
+  }
   switch (net->getSigType().getValue()) {
     case odb::dbSigType::SIGNAL:
       return net_signal;
@@ -1509,6 +1512,9 @@ bool TileVisibility::isNetVisible(odb::dbNet* net) const
 
 bool TileVisibility::isNetSelectable(odb::dbNet* net) const
 {
+  if (net == nullptr) {
+    return false;
+  }
   switch (net->getSigType().getValue()) {
     case odb::dbSigType::SIGNAL:
       return net_signal_selectable;
@@ -4561,8 +4567,8 @@ void TileGenerator::drawAccessPointsLayer(std::vector<unsigned char>& image,
   // keeps the list alive across a concurrent cache clear.
   const BpinApList bpin_aps = bpinAccessPoints(block);
   for (const BpinAp& ap : *bpin_aps) {
-    if (ap.net && !vis.isNetVisible(ap.net)) {
-      continue;  // null-safe net filter
+    if (!vis.isNetVisible(ap.net)) {
+      continue;
     }
     draw_ap(ap.point, ap.layer, ap.has_access);
   }
@@ -6057,8 +6063,9 @@ std::vector<unsigned char> TileGenerator::renderTileBuffer(
             if (!vis.isNetVisible(net)) {
               continue;
             }
+            // A pin with no net belongs to no focused net.
             if (focus_net_ids != nullptr
-                && !focus_net_ids->contains(net->getId())) {
+                && (net == nullptr || !focus_net_ids->contains(net->getId()))) {
               continue;
             }
             const odb::Rect& box = std::get<0>(shape);
@@ -6745,9 +6752,30 @@ void TileGenerator::drawHeatMap(std::vector<unsigned char>& image_buffer,
       1,
       static_cast<int>(std::lround(kHeatmapFontHeightCss * frame.px_per_css)));
   const auto heatmap_font = fontAtlasGetFont(heatmap_font_px);
+  const int text_height = getTextHeight(heatmap_font);
   const Color text_color{.r = 255, .g = 255, .b = 255, .a = 255};
 
-  for (const auto& map_point : source.getVisibleMap(dbu_tile, scale)) {
+  // Requests and other tiles can rebuild the map or change its settings, so
+  // the bins and their labels are read under the source's lock.
+  std::vector<web::HeatMapDataSource::MapColor> visible;
+  std::vector<std::string> labels;
+  {
+    const std::scoped_lock lock(source.useMutex());
+    visible = source.getVisibleMap(dbu_tile, scale);
+    if (source.getShowNumbers()) {
+      for (size_t i = 0; i < visible.size(); ++i) {
+        const auto& map_point = visible[i];
+        if (map_point.has_value && map_point.rect.overlaps(dbu_tile)
+            && text_height < kTextRectMargin * map_point.rect.dy() * scale) {
+          labels.resize(visible.size());
+          labels[i] = source.formatValue(map_point.value, false);
+        }
+      }
+    }
+  }
+
+  for (size_t i = 0; i < visible.size(); ++i) {
+    const auto& map_point = visible[i];
     if (!map_point.rect.overlaps(dbu_tile)) {
       continue;
     }
@@ -6768,17 +6796,15 @@ void TileGenerator::drawHeatMap(std::vector<unsigned char>& image_buffer,
       }
     }
 
-    if (!source.getShowNumbers() || !map_point.has_value) {
+    // A bin without a label has no value or is too short for a line of text.
+    if (labels.empty() || labels[i].empty()) {
       continue;
     }
 
-    const std::string text = source.formatValue(map_point.value, false);
+    const std::string& text = labels[i];
     const int text_width = getTextWidth(text, heatmap_font);
-    const int text_height = getTextHeight(heatmap_font);
     const double rect_width = map_point.rect.dx() * scale;
-    const double rect_height = map_point.rect.dy() * scale;
-    if (text_width >= kTextRectMargin * rect_width
-        || text_height >= kTextRectMargin * rect_height) {
+    if (text_width >= kTextRectMargin * rect_width) {
       continue;
     }
 

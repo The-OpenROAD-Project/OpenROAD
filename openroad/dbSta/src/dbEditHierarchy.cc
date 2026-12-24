@@ -181,9 +181,21 @@ void dbEditHierarchy::createHierarchyBottomUp(
     odb::dbModBTerm* mod_bterm
         = odb::dbModBTerm::create(cur_module, new_term_net_name.c_str());
 
-    db_mod_net = cur_module->getModNet(new_term_net_name.c_str());
-    if (db_mod_net == nullptr) {
-      db_mod_net = odb::dbModNet::create(cur_module, new_term_net_name.c_str());
+    // A driver stays on the hierarchical net it has, which gets the new
+    // port.  Moving it to a new net would leave the loads on the old one
+    // without a driver.
+    odb::dbModNet* pin_mod_net
+        = (level == 0) ? db_network_->hierNet(pin) : nullptr;
+    const bool keep_pin_mod_net
+        = pin_mod_net != nullptr && io_type == odb::dbIoType::OUTPUT;
+    if (keep_pin_mod_net) {
+      db_mod_net = pin_mod_net;
+    } else {
+      db_mod_net = cur_module->getModNet(new_term_net_name.c_str());
+      if (db_mod_net == nullptr) {
+        db_mod_net
+            = odb::dbModNet::create(cur_module, new_term_net_name.c_str());
+      }
     }
 
     mod_bterm->connect(db_mod_net);
@@ -191,8 +203,7 @@ void dbEditHierarchy::createHierarchyBottomUp(
     mod_bterm->setSigType(odb::dbSigType::SIGNAL);
 
     // Make connection at leaf level
-    if (level == 0) {
-      odb::dbModNet* pin_mod_net = db_network_->hierNet(pin);
+    if (level == 0 && !keep_pin_mod_net) {
       if (pin_mod_net) {
         // if pin is already connected. disconnect it
         dlogCreateHierDisconnectingPin(level, cur_module, pin, pin_mod_net);
@@ -230,6 +241,54 @@ void dbEditHierarchy::createHierarchyBottomUp(
     // Save the top level pin and net for final connection later
     top_mod_iterm = mod_iterm;
     top_mod_net = db_mod_net;
+  }
+}
+
+void dbEditHierarchy::createSourceHierarchy(
+    odb::dbITerm* source_pin,
+    odb::dbModule* lowest_common_module,
+    const char* connection_name,
+    odb::dbModNet*& top_mod_net,
+    odb::dbModITerm*& top_mod_iterm) const
+{
+  // Go up through the output ports that the net of source_pin has.
+  Pin* top_pin = db_network_->dbToSta(source_pin);
+  odb::dbModule* top_module = source_pin->getInst()->getModule();
+  top_mod_net = source_pin->getModNet();
+  top_mod_iterm = nullptr;
+  while (top_module != lowest_common_module && top_mod_net != nullptr) {
+    odb::dbModITerm* parent_mod_iterm = nullptr;
+    for (odb::dbModBTerm* mod_bterm : top_mod_net->getModBTerms()) {
+      if (mod_bterm->getIoType() != odb::dbIoType::INPUT
+          && mod_bterm->getParentModITerm() != nullptr) {
+        parent_mod_iterm = mod_bterm->getParentModITerm();
+        break;
+      }
+    }
+    if (parent_mod_iterm == nullptr) {
+      break;
+    }
+    top_mod_iterm = parent_mod_iterm;
+    top_pin = db_network_->dbToSta(parent_mod_iterm);
+    top_module = top_module->getModInst()->getParent();
+    top_mod_net = parent_mod_iterm->getModNet();
+  }
+
+  if (top_module != lowest_common_module) {
+    // Make the rest of the path.
+    dlogHierConnCreatingSrcHierarchy(source_pin, lowest_common_module);
+    createHierarchyBottomUp(top_pin,
+                            lowest_common_module,
+                            odb::dbIoType::OUTPUT,
+                            connection_name,
+                            top_mod_net,
+                            top_mod_iterm);
+  } else if (top_mod_net == nullptr && top_mod_iterm != nullptr) {
+    // The path ends at a module pin with no net in the common module.
+    const std::string net_name
+        = makeUniqueName(lowest_common_module, connection_name, "o");
+    top_mod_net = odb::dbModNet::create(lowest_common_module, net_name.c_str());
+    top_mod_iterm->connect(top_mod_net);
   }
 }
 
@@ -363,13 +422,11 @@ void dbEditHierarchy::hierarchicalConnect(odb::dbITerm* source_pin,
     odb::dbModNet* top_source_mod_net = source_db_mod_net;
     odb::dbModITerm* top_source_mod_iterm = nullptr;
     if (source_db_module != lowest_common_module) {
-      dlogHierConnCreatingSrcHierarchy(source_pin, lowest_common_module);
-      createHierarchyBottomUp(db_network_->dbToSta(source_pin),
-                              lowest_common_module,
-                              odb::dbIoType::OUTPUT,
-                              connection_name,
-                              top_source_mod_net,
-                              top_source_mod_iterm);
+      createSourceHierarchy(source_pin,
+                            lowest_common_module,
+                            connection_name,
+                            top_source_mod_net,
+                            top_source_mod_iterm);
     }
 
     // 3.4. Make dest hierarchy (bottom to top)
@@ -539,13 +596,11 @@ void dbEditHierarchy::hierarchicalConnect(odb::dbITerm* source_pin,
   odb::dbModNet* top_source_mod_net = nullptr;
   odb::dbModITerm* top_source_mod_iterm = nullptr;
   if (source_db_module != lowest_common_module) {
-    dlogHierConnCreatingSrcHierarchy(source_pin, lowest_common_module);
-    createHierarchyBottomUp(db_network_->dbToSta(source_pin),
-                            lowest_common_module,
-                            odb::dbIoType::OUTPUT,
-                            connection_name,
-                            top_source_mod_net,
-                            top_source_mod_iterm);
+    createSourceHierarchy(source_pin,
+                          lowest_common_module,
+                          connection_name,
+                          top_source_mod_net,
+                          top_source_mod_iterm);
   } else {
     top_source_mod_net = source_pin->getModNet();
     if (!top_source_mod_net) {

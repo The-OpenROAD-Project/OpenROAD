@@ -89,6 +89,10 @@ TEST(HierarchicalNamesTest, FormatRegInstNameAppliesTemplateToLeafOnly)
   EXPECT_EQ(formatRegInstName("u/q[3]", "ff_%s_inst"), "u/ff_q_inst[3]");
   EXPECT_EQ(formatRegInstName("u/q", "_ff"), "u/q_ff");
   EXPECT_EQ(formatRegInstName("u/q[3]", "_ff"), "u/q_ff[3]");
+  // Defense-in-depth: literal template segments escape L-IR metacharacters
+  // without altering parent hierarchy prefixes or trailing bus subscripts.
+  EXPECT_EQ(formatRegInstName("u/q[3]", R"(p/1%s_m\2[0]%s_e])"),
+            R"(u/p\/1q_m\\2\[0\][3]_e\])");
 }
 
 TEST(HierarchicalNamesTest, TrailingBusBracketValidationAndBoundaries)

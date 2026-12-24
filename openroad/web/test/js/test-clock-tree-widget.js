@@ -7,7 +7,7 @@ import {
     computeClockTreeLayout,
     clockTreePngName,
     kNodeSpacing, kTopMargin, kBottomMargin, kLeftMargin, kRightMargin,
-} from '../../src/clock-tree-widget.js';
+} from '../../out/clock-tree-widget.js';
 
 describe('computeClockTreeLayout', () => {
     it('returns empty layout for empty nodes', () => {

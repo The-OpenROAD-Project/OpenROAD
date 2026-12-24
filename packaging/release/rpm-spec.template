@@ -1,0 +1,55 @@
+%define _binary_payload w2T0.xzdio
+%define debug_package %{nil}
+%global __os_install_post %{nil}
+%global _build_id_links none
+
+Name:           openroad
+Version:        @VERSION@
+Release:        @RELEASE@
+Summary:        OpenROAD RTL-to-GDSII digital physical design tool
+
+License:        GPL-3.0-only
+URL:            https://theopenroadproject.org
+Vendor:         The OpenROAD Project
+
+AutoReqProv:    no
+Requires:       glibc >= 2.28
+Requires:       libX11
+Requires:       libX11-xcb
+Requires:       libSM
+Requires:       libICE
+Requires:       libxcb
+Requires:       xcb-util-cursor
+Requires:       xcb-util-wm
+Requires:       xcb-util-image
+Requires:       xcb-util-keysyms
+Requires:       xcb-util-renderutil
+Requires:       xcb-util
+Requires:       dbus-libs
+Requires:       fontconfig
+Requires:       libxkbcommon
+Requires:       libxkbcommon-x11
+
+%description
+OpenROAD is an open-source, integrated RTL-to-GDSII physical design
+application for digital integrated circuits. This package provides the
+OpenROAD binary with Qt GUI support, manual pages, and desktop entry.
+
+%install
+rm -rf %{buildroot}
+mkdir -p %{buildroot}
+cp -a "@PAYLOAD_DIR@"/usr %{buildroot}/usr
+
+%files
+%defattr(-,root,root,-)
+/usr/bin/openroad
+/usr/share/applications/openroad.desktop
+/usr/share/openroad
+%dir /usr/share/doc/openroad
+%doc /usr/share/doc/openroad/copyright
+%dir /usr/share/licenses/openroad
+%license /usr/share/licenses/openroad/*
+
+%changelog
+* @CHANGELOG_DATE@ The OpenROAD Project <openroad@openroad.tools> - @VERSION@-@RELEASE@
+- Release @FULL_VERSION@

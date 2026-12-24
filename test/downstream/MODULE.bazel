@@ -1,5 +1,6 @@
 # Mock downstream project to verify that OpenROAD's public API surface
 # and dev_dependency isolation work correctly for external consumers.
+# Keep the qt-bazel commit and llvm version in sync with ../../MODULE.bazel.
 module(name = "downstream-test")
 
 bazel_dep(name = "openroad")
@@ -16,14 +17,14 @@ local_path_override(
 bazel_dep(name = "qt-bazel")
 git_override(
     module_name = "qt-bazel",
-    commit = "df022f4ebaa4130713692fffd2f519d49e9d0b97",
+    commit = "c3319f9e7735c67d47c7dfcc4a135bb91080f1a3",
     remote = "https://github.com/The-OpenROAD-Project/qt_bazel_prebuilts",
 )
 
 # The C++ toolchain is a dev_dependency in OpenROAD, so the root module
 # must configure its own. hermetic-llvm provides a statically linked,
 # zero-sysroot LLVM toolchain.
-bazel_dep(name = "llvm", version = "0.8.14")
+bazel_dep(name = "llvm", version = "0.8.28")
 
 register_toolchains(
     "@llvm//toolchain:all",

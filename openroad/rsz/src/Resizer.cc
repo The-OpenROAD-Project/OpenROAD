@@ -536,60 +536,6 @@ void Resizer::initBlock()
     }
     disable_buffer_pruning_ = false;
   }
-
-  // Global sizing knobs from `set_global_sizing_config`. Reset to struct
-  // defaults and apply each dbProperty as an override; an absent property
-  // leaves the default in place. GlobalSizingPolicy reads these via
-  // globalSizingConfig().
-  global_sizing_config_ = GlobalSizingConfig{};
-  if (dbStringProperty* p = dbStringProperty::find(block_, "gs_presize_mode")) {
-    const std::string v = p->getValue();
-    if (v == "disabled") {
-      global_sizing_config_.presize_mode
-          = GlobalSizingConfig::PresizeMode::kDisabled;
-    } else if (v == "min_size_max_vt") {
-      global_sizing_config_.presize_mode
-          = GlobalSizingConfig::PresizeMode::kMinSizeMaxVt;
-    } else if (v == "max_size_min_vt") {
-      global_sizing_config_.presize_mode
-          = GlobalSizingConfig::PresizeMode::kMaxSizeMinVt;
-    } else {
-      logger_->warn(RSZ,
-                    413,
-                    "Ignoring invalid gs_presize_mode value '{}'; expected "
-                    "disabled, min_size_max_vt, or max_size_min_vt.",
-                    v);
-    }
-  }
-  if (dbBoolProperty* p
-      = dbBoolProperty::find(block_, "gs_include_clock_network")) {
-    global_sizing_config_.include_clock_network = p->getValue();
-  }
-  if (dbDoubleProperty* p
-      = dbDoubleProperty::find(block_, "gs_setup_slack_margin")) {
-    global_sizing_config_.setup_slack_margin
-        = static_cast<float>(p->getValue());
-  }
-  if (dbIntProperty* p = dbIntProperty::find(block_, "gs_max_iterations")) {
-    global_sizing_config_.max_iterations = p->getValue();
-  }
-  if (dbDoubleProperty* p = dbDoubleProperty::find(block_, "gs_beta")) {
-    global_sizing_config_.beta = static_cast<float>(p->getValue());
-  }
-  if (dbDoubleProperty* p = dbDoubleProperty::find(block_, "gs_mu_exponent")) {
-    global_sizing_config_.mu_exponent = static_cast<float>(p->getValue());
-  }
-  if (dbDoubleProperty* p = dbDoubleProperty::find(block_, "gs_lambda_floor")) {
-    global_sizing_config_.lambda_floor = static_cast<float>(p->getValue());
-  }
-  if (dbDoubleProperty* p = dbDoubleProperty::find(block_, "gs_timing_bias")) {
-    global_sizing_config_.timing_bias = static_cast<float>(p->getValue());
-  }
-  if (dbDoubleProperty* p
-      = dbDoubleProperty::find(block_, "gs_budget_safety_factor")) {
-    global_sizing_config_.budget_safety_factor
-        = static_cast<float>(p->getValue());
-  }
 }
 
 void Resizer::init()
@@ -3571,7 +3517,7 @@ bool Resizer::replaceCell(sta::Instance* inst,
 
     // Legalize the position of the instance in case it leaves the die
     if (shouldLegalize()) {
-      opendp_->legalCellPos(db_network_->staToDb(inst));
+      opendp_->roughLegalizeCell(db_network_->staToDb(inst));
     }
     return true;
   }
@@ -4466,9 +4412,21 @@ void Resizer::repairTieFanout(sta::LibertyPort* tie_port,
       continue;
     }
 
+    // The hierarchical nets of the tie net.  Once each load has a tie cell of
+    // its own, the ones that lead to no pin are removed.
+    // They are kept by name because connecting a tie cell can remove some.
+    odb::PtrSet<odb::dbModNet> drvr_mod_net_set;
+    drvr_db_net->findRelatedModNets(drvr_mod_net_set);
+    std::vector<std::pair<odb::dbModule*, std::string>> drvr_mod_nets;
+    for (odb::dbModNet* mod_net : drvr_mod_net_set) {
+      drvr_mod_nets.emplace_back(mod_net->getParent(), mod_net->getName());
+    }
+
     // Find load pins
     bool keep_tie = false;
     sta::PinSet load_pins_set(db_network_);
+    // The leaf pin that gives the tie cell of a load pin its location.
+    std::unordered_map<const sta::Pin*, const sta::Pin*> loc_pins;
     std::unique_ptr<sta::NetConnectedPinIterator> pin_iter(
         network_->connectedPinIterator(drvr_net));
     while (pin_iter->hasNext()) {
@@ -4490,9 +4448,19 @@ void Resizer::repairTieFanout(sta::LibertyPort* tie_port,
       // If load_pin is within ALU mode, set the corresponding hierarchical
       // boundary pin of the ALU module as a new load_pin because the new tie
       // cell cannot be inserted within the ALU module.
+      // The boundary pin has no location, so the tie cell is placed next to a
+      // leaf load behind it: the one with the smallest path name, to be
+      // deterministic.
+      const sta::Pin* leaf_pin = load_pin;
       load_pin = findArithBoundaryPin(load_pin);
 
       load_pins_set.insert(load_pin);
+      auto [loc_pin_itr, inserted] = loc_pins.try_emplace(load_pin, leaf_pin);
+      if (!inserted
+          && db_network_->pathName(leaf_pin)
+                 < db_network_->pathName(loc_pin_itr->second)) {
+        loc_pin_itr->second = leaf_pin;
+      }
     }
 
     // Convert to vector and sort by pin path name for deterministic order
@@ -4509,6 +4477,7 @@ void Resizer::repairTieFanout(sta::LibertyPort* tie_port,
       // Create a new tie cell instance
       std::string tie_inst_name = network_->name(load_inst);
       createNewTieCellForLoadPin(load_pin,
+                                 loc_pins.at(load_pin),
                                  tie_inst_name.c_str(),
                                  db_network_->parent(load_inst),
                                  tie_port,
@@ -4521,6 +4490,15 @@ void Resizer::repairTieFanout(sta::LibertyPort* tie_port,
       // Delete the tie instance if no other ports are in use.
       // A tie cell can have both tie hi and low outputs.
       deleteTieCellAndNet(tie_inst, tie_port);
+    }
+
+    // A hierarchical net that is left without a pin would still join the
+    // module ports on it, and through them the nets of the new tie cells.
+    for (const auto& [module, name] : drvr_mod_nets) {
+      odb::dbModNet* mod_net = module->getModNet(name.c_str());
+      if (mod_net != nullptr && mod_net->findRelatedNet() == nullptr) {
+        odb::dbModNet::destroy(mod_net);
+      }
     }
   }  // For each tie_inst
 
@@ -4566,6 +4544,7 @@ const sta::Pin* Resizer::findArithBoundaryPin(const sta::Pin* load_pin)
 }
 
 sta::Instance* Resizer::createNewTieCellForLoadPin(const sta::Pin* load_pin,
+                                                   const sta::Pin* loc_pin,
                                                    const char* new_inst_name,
                                                    sta::Instance* parent,
                                                    sta::LibertyPort* tie_port,
@@ -4588,7 +4567,9 @@ sta::Instance* Resizer::createNewTieCellForLoadPin(const sta::Pin* load_pin,
   sta::LibertyCell* tie_cell = tie_port->libertyCell();
 
   // Create the tie instance in the parent of the existing tie instance
-  odb::Point new_tie_loc = tieLocation(load_pin, separation_dbu);
+  // loc_pin is load_pin unless load_pin is a hierarchical pin, which has
+  // neither a location nor a placement status.
+  odb::Point new_tie_loc = tieLocation(loc_pin, separation_dbu);
   sta::Instance* new_tie_inst
       = makeInstance(tie_cell,
                      new_inst_name,
@@ -4598,7 +4579,7 @@ sta::Instance* Resizer::createNewTieCellForLoadPin(const sta::Pin* load_pin,
 
   // If the load pin's instance is not placed, the computed location is
   // meaningless; mark the new tie cell as unplaced
-  if (!db_network_->isPlaced(load_pin)) {
+  if (!db_network_->isPlaced(loc_pin)) {
     dbInst* new_tie_db_inst = db_network_->staToDb(new_tie_inst);
     new_tie_db_inst->setPlacementStatus(odb::dbPlacementStatus::UNPLACED);
   }
@@ -4676,6 +4657,9 @@ sta::Instance* Resizer::createNewTieCellForLoadPin(const sta::Pin* load_pin,
     // Create a new net and connect both the tie cell output and the top-level
     // port to it.
     debugPrint(logger_, RSZ, "repair_tie_fanout", 1, "  connect bterm");
+    // Take the port off its hierarchical net as well, which leads to the
+    // old tie cell.
+    load_bterm->disconnect();
     sta::Net* new_net = db_network_->makeNet(
         connection_name, parent, odb::dbNameUniquifyType::IF_NEEDED);
     new_tie_iterm->connect(db_network_->staToDb(new_net));
@@ -4691,19 +4675,9 @@ sta::Instance* Resizer::createNewTieCellForLoadPin(const sta::Pin* load_pin,
 void Resizer::deleteTieCellAndNet(const sta::Instance* tie_inst,
                                   sta::LibertyPort* tie_port)
 {
-  // Get flat and hier nets.
+  // Delete inst output net.  The caller removes its hierarchical nets.
   sta::Pin* tie_pin = network_->findPin(tie_inst, tie_port);
-  odb::dbModNet* tie_hier_net;
-  odb::dbNet* tie_flat_net;
-  db_network_->net(tie_pin, tie_flat_net, tie_hier_net);
-
-  // Delete hier net if it is dangling.
-  if (tie_hier_net && tie_hier_net->connectionCount() <= 1) {
-    odb::dbModNet::destroy(tie_hier_net);
-  }
-
-  // Delete inst output net.
-  sta::Net* tie_net = db_network_->dbToSta(tie_flat_net);
+  sta::Net* tie_net = db_network_->dbToSta(db_network_->flatNet(tie_pin));
   sta_->deleteNet(tie_net);
   estimate_parasitics_->removeNetFromParasiticsInvalid(tie_net);
 
@@ -7570,7 +7544,7 @@ sta::Instance* Resizer::makeInstance(sta::LibertyCell* cell,
   setLocation(db_inst, loc);
   // Legalize the position of the instance in case it leaves the die
   if (shouldLegalize()) {
-    opendp_->legalCellPos(db_inst);
+    opendp_->roughLegalizeCell(db_inst);
   }
   designAreaIncr(area(db_inst->getMaster()));
   return inst;
@@ -7586,7 +7560,7 @@ void Resizer::insertBufferPostProcess(dbInst* buffer_inst)
 
     // Legalize the cell position for accurate parasitic estimation
     if (shouldLegalize()) {
-      opendp_->legalCellPos(buffer_inst);
+      opendp_->roughLegalizeCell(buffer_inst);
     }
   }
 
@@ -9119,11 +9093,34 @@ bool Resizer::replacementPreservesMaxCap(sta::Instance* inst,
     return false;
   }
 
-  sta::LibertyCell* current_cell = network_->libertyCell(inst);
+  const sta::LibertyCell* current_cell = network_->libertyCell(inst);
   if (current_cell == nullptr) {
     return true;
   }
 
+  return inputPinsKeepMaxCap(
+      inst, current_cell, replacement, mode, estimate_wires, false);
+}
+
+bool Resizer::swappedInputPinsKeepMaxCap(sta::Instance* inst,
+                                         const sta::LibertyCell* before_cell,
+                                         const sta::Mode* mode)
+{
+  const sta::LibertyCell* after_cell = network_->libertyCell(inst);
+  if (before_cell == nullptr || after_cell == nullptr) {
+    return true;
+  }
+
+  return inputPinsKeepMaxCap(inst, before_cell, after_cell, mode, false, true);
+}
+
+bool Resizer::inputPinsKeepMaxCap(sta::Instance* inst,
+                                  const sta::LibertyCell* before_cell,
+                                  const sta::LibertyCell* after_cell,
+                                  const sta::Mode* mode,
+                                  const bool estimate_wires,
+                                  const bool already_applied)
+{
   // Reject replacements that overload any fanin net of the swapped instance.
   std::unique_ptr<sta::InstancePinIterator> pin_iter(
       network_->pinIterator(inst));
@@ -9142,9 +9139,8 @@ bool Resizer::replacementPreservesMaxCap(sta::Instance* inst,
       continue;
     }
 
-    const float old_cap
-        = inputPinCapacitance(network_, pin, current_cell, max_);
-    const float new_cap = inputPinCapacitance(network_, pin, replacement, max_);
+    const float old_cap = inputPinCapacitance(network_, pin, before_cell, max_);
+    const float new_cap = inputPinCapacitance(network_, pin, after_cell, max_);
     const float cap_delta = new_cap - old_cap;
     if (cap_delta <= 0.0f) {
       continue;
@@ -9154,7 +9150,24 @@ bool Resizer::replacementPreservesMaxCap(sta::Instance* inst,
       if (estimate_wires) {
         estimate_parasitics_->ensureWireParasitic(driver_pin);
       }
-      if (!checkMaxCapOK(driver_pin, cap_delta)) {
+      if (already_applied) {
+        float cap = 0.0f;
+        float max_cap = 0.0f;
+        float cap_slack = 0.0f;
+        const sta::Scene* corner = nullptr;
+        const sta::RiseFall* tr = nullptr;
+        sta_->checkCapacitance(driver_pin,
+                               sta_->scenes(),
+                               max_,
+                               cap,
+                               max_cap,
+                               cap_slack,
+                               tr,
+                               corner);
+        if (max_cap > 0.0f && corner != nullptr && cap_slack < 0.0f) {
+          return false;
+        }
+      } else if (!checkMaxCapOK(driver_pin, cap_delta)) {
         return false;
       }
     }

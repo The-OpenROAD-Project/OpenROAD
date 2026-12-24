@@ -728,6 +728,14 @@ The viewer's JavaScript libraries come from npm, pinned in `package.json` and
 (`//openroad/web:app_bundle`), inlines the stylesheets into `index.html`, and embeds
 the result, so the browser only talks to the OpenROAD process.
 
+The sources go through `tsc` first (`//openroad/web:app_ts`, configured by
+`tsconfig.json`), which writes them to `out/` in the output tree: `.ts` modules
+are type-checked strictly and compiled, `.js` modules are copied, and esbuild
+bundles `out/`. The tests import the modules from there too. The `.js` modules
+are also type-checked loosely by `//openroad/web:checkjs`; a file that starts with
+`// @ts-nocheck` is skipped until it is converted
+([#11885](https://github.com/The-OpenROAD-Project/OpenROAD/issues/11885)).
+
 | Package | Used for |
 | --- | --- |
 | `leaflet` | the tiled layout view |

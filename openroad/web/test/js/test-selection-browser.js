@@ -4,7 +4,7 @@
 import './setup-dom.js';
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { SelectionBrowser } from '../../src/selection-browser.js';
+import { SelectionBrowser } from '../../out/selection-browser.js';
 
 const PALETTE = Array.from({ length: 16 }, (_, i) => [i, 2 * i, 3 * i, 100]);
 

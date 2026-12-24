@@ -295,35 +295,29 @@ void FlexPA::genInstRowPatternPerform(
     std::vector<std::vector<std::unique_ptr<FlexDPNode>>>& nodes,
     const std::vector<frInst*>& insts)
 {
-  const int source_node_idx = insts.size() + 1;
-  for (int curr_inst_idx = 0; curr_inst_idx <= (int) insts.size();
-       curr_inst_idx++) {
-    for (int curr_acc_pattern_idx = 0;
-         curr_acc_pattern_idx < nodes[curr_inst_idx].size();
+  const int num_insts = static_cast<int>(insts.size());
+  const int source_node_idx = num_insts + 1;
+  for (int curr_inst_idx = 0; curr_inst_idx <= num_insts; curr_inst_idx++) {
+    const int prev_inst_idx
+        = curr_inst_idx > 0 ? curr_inst_idx - 1 : source_node_idx;
+    const int num_curr_nodes = static_cast<int>(nodes[curr_inst_idx].size());
+    for (int curr_acc_pattern_idx = 0; curr_acc_pattern_idx < num_curr_nodes;
          curr_acc_pattern_idx++) {
       FlexDPNode* curr_node = nodes[curr_inst_idx][curr_acc_pattern_idx].get();
       if (curr_node->getNodeCost() == std::numeric_limits<int>::max()) {
         continue;
       }
-      const int prev_inst_idx
-          = curr_inst_idx > 0 ? curr_inst_idx - 1 : source_node_idx;
-      for (int prev_acc_pattern_idx = 0;
-           prev_acc_pattern_idx < nodes[prev_inst_idx].size();
-           prev_acc_pattern_idx++) {
-        FlexDPNode* prev_node
-            = nodes[prev_inst_idx][prev_acc_pattern_idx].get();
-        if (prev_node->getPathCost() == std::numeric_limits<int>::max()) {
-          continue;
-        }
-
-        const int edge_cost = getEdgeCost(prev_node, curr_node, insts);
-        if (curr_node->getPathCost() == std::numeric_limits<int>::max()
-            || curr_node->getPathCost()
-                   > prev_node->getPathCost() + edge_cost) {
-          curr_node->setPathCost(prev_node->getPathCost() + edge_cost);
-          curr_node->setPrevNode(prev_node);
-        }
-      }
+      relaxDPNodeWithLowerBound(
+          nodes[prev_inst_idx],
+          curr_node,
+          [&](int /*prev_idx*/, FlexDPNode* prev_node) {
+            return getEdgeCost(
+                prev_node, curr_node, insts, /*lower_bound=*/true);
+          },
+          [&](FlexDPNode* prev_node) {
+            return getEdgeCost(
+                prev_node, curr_node, insts, /*lower_bound=*/false);
+          });
     }
   }
 }
@@ -444,7 +438,8 @@ void FlexPA::genInstRowPatternPrint(
 
 int FlexPA::getEdgeCost(FlexDPNode* prev_node,
                         FlexDPNode* curr_node,
-                        const std::vector<frInst*>& insts)
+                        const std::vector<frInst*>& insts,
+                        const bool lower_bound)
 {
   int edge_cost = 0;
   auto [prev_inst_idx, prev_acc_pattern_idx] = prev_node->getIdx();
@@ -453,28 +448,36 @@ int FlexPA::getEdgeCost(FlexDPNode* prev_node,
     return edge_cost;
   }
 
-  // check DRC
-  std::vector<std::unique_ptr<frVia>> temp_vias;
-  std::vector<std::pair<frConnFig*, frBlockObject*>> objs;
-  // push the vias from prev inst access pattern and curr inst access pattern
-  const auto prev_inst = insts[prev_inst_idx];
-  const auto prev_unique_class = unique_insts_.getUniqueClass(prev_inst);
-  const auto curr_inst = insts[curr_inst_idx];
-  const auto curr_unique_class = unique_insts_.getUniqueClass(curr_inst);
-  const auto prev_pin_access_pattern
-      = unique_inst_patterns_.at(prev_unique_class)[prev_acc_pattern_idx].get();
-  const auto curr_pin_access_pattern
-      = unique_inst_patterns_.at(curr_unique_class)[curr_acc_pattern_idx].get();
-  addAccessPatternObj(
-      prev_inst, prev_pin_access_pattern, objs, temp_vias, true);
-  addAccessPatternObj(
-      curr_inst, curr_pin_access_pattern, objs, temp_vias, false);
+  bool has_vio = false;
+  if (!lower_bound) {
+    // check DRC
+    std::vector<std::unique_ptr<frVia>> temp_vias;
+    std::vector<std::pair<frConnFig*, frBlockObject*>> objs;
+    // push the vias from prev inst access pattern and curr inst access pattern
+    const auto prev_inst = insts[prev_inst_idx];
+    const auto prev_unique_class = unique_insts_.getUniqueClass(prev_inst);
+    const auto curr_inst = insts[curr_inst_idx];
+    const auto curr_unique_class = unique_insts_.getUniqueClass(curr_inst);
+    const auto prev_pin_access_pattern
+        = unique_inst_patterns_.at(prev_unique_class)[prev_acc_pattern_idx]
+              .get();
+    const auto curr_pin_access_pattern
+        = unique_inst_patterns_.at(curr_unique_class)[curr_acc_pattern_idx]
+              .get();
+    addAccessPatternObj(
+        prev_inst, prev_pin_access_pattern, objs, temp_vias, true);
+    addAccessPatternObj(
+        curr_inst, curr_pin_access_pattern, objs, temp_vias, false);
 
-  const bool has_vio = !genPatternsGC({prev_inst, curr_inst}, objs, Edge);
+    has_vio = !genPatternsGC({prev_inst, curr_inst}, objs, Edge);
+  }
   if (!has_vio) {
     const int prev_node_cost = prev_node->getNodeCost();
     const int curr_node_cost = curr_node->getNodeCost();
     edge_cost = prev_node_cost + curr_node_cost;
+    if (lower_bound) {
+      edge_cost = std::min(edge_cost, kViolationCost);
+    }
   } else {
     edge_cost = kViolationCost;
   }

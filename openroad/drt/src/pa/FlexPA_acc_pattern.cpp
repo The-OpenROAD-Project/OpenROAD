@@ -455,38 +455,42 @@ void FlexPA::genPatternsPerform(
   const int source_node_idx = steps.size() + 1;
   for (int curr_pin_idx = 0; curr_pin_idx <= std::ssize(steps);
        curr_pin_idx++) {
-    for (int curr_acc_point_idx = 0;
-         curr_acc_point_idx < (int) nodes[curr_pin_idx].size();
+    const int prev_pin_idx
+        = curr_pin_idx > 0 ? curr_pin_idx - 1 : source_node_idx;
+    const int num_curr_nodes = static_cast<int>(nodes[curr_pin_idx].size());
+    for (int curr_acc_point_idx = 0; curr_acc_point_idx < num_curr_nodes;
          curr_acc_point_idx++) {
       FlexDPNode* curr_node = nodes[curr_pin_idx][curr_acc_point_idx].get();
       if (curr_node->getNodeCost() == std::numeric_limits<int>::max()) {
         continue;
       }
-      int prev_pin_idx = curr_pin_idx > 0 ? curr_pin_idx - 1 : source_node_idx;
-      for (int prev_acc_point_idx = 0;
-           prev_acc_point_idx < nodes[prev_pin_idx].size();
-           prev_acc_point_idx++) {
-        FlexDPNode* prev_node = nodes[prev_pin_idx][prev_acc_point_idx].get();
-        if (prev_node->getPathCost() == std::numeric_limits<int>::max()) {
-          continue;
-        }
-
-        const int edge_cost = getEdgeCost(unique_inst,
-                                          prev_node,
-                                          curr_node,
-                                          steps,
-                                          vio_edges,
-                                          used_access_points,
-                                          viol_access_points,
-                                          max_access_point_size,
-                                          allow_planar);
-        if (curr_node->getPathCost() == std::numeric_limits<int>::max()
-            || curr_node->getPathCost()
-                   > prev_node->getPathCost() + edge_cost) {
-          curr_node->setPathCost(prev_node->getPathCost() + edge_cost);
-          curr_node->setPrevNode(prev_node);
-        }
-      }
+      relaxDPNodeWithLowerBound(
+          nodes[prev_pin_idx],
+          curr_node,
+          [&](int /*prev_idx*/, FlexDPNode* prev_node) {
+            return getEdgeCost(unique_inst,
+                               prev_node,
+                               curr_node,
+                               steps,
+                               vio_edges,
+                               used_access_points,
+                               viol_access_points,
+                               max_access_point_size,
+                               allow_planar,
+                               /*lower_bound=*/true);
+          },
+          [&](FlexDPNode* prev_node) {
+            return getEdgeCost(unique_inst,
+                               prev_node,
+                               curr_node,
+                               steps,
+                               vio_edges,
+                               used_access_points,
+                               viol_access_points,
+                               max_access_point_size,
+                               allow_planar,
+                               /*lower_bound=*/false);
+          });
     }
   }
 }
@@ -499,7 +503,8 @@ int FlexPA::getEdgeCost(frInst* unique_inst,
                         const std::set<std::pair<int, int>>& used_access_points,
                         const std::set<std::pair<int, int>>& viol_access_points,
                         const int max_access_point_size,
-                        const bool allow_planar)
+                        const bool allow_planar,
+                        const bool lower_bound)
 {
   auto [prev_pin_idx, prev_acc_point_idx] = prev_node->getIdx();
   auto [curr_pin_idx, curr_acc_point_idx] = curr_node->getIdx();
@@ -531,7 +536,7 @@ int FlexPA::getEdgeCost(frInst* unique_inst,
   }
 
   // Violation status of the edge is not cached, has to be calculated
-  if (vio_edges[edge_idx] == -1) {
+  if (!lower_bound && vio_edges[edge_idx] == -1) {
     odb::dbTransform xform = unique_inst->getNoRotationTransform();
     // check DRC
     std::vector<std::pair<frConnFig*, frBlockObject*>> objs;
@@ -604,12 +609,14 @@ int FlexPA::getEdgeCost(frInst* unique_inst,
   if ((prev_pin_idx == 0 && used_access_points.contains(prev_node->getIdx()))
       || (curr_pin_idx == std::ssize(steps) - 1
           && used_access_points.contains(curr_node->getIdx()))) {
-    return kRepeatedApCost;
+    return lower_bound ? std::min(kRepeatedApCost, kViolationCost)
+                       : kRepeatedApCost;
   }
 
   const int prev_node_cost = prev_node->getNodeCost();
   const int curr_node_cost = curr_node->getNodeCost();
-  return prev_node_cost + curr_node_cost;
+  const int edge_cost = prev_node_cost + curr_node_cost;
+  return lower_bound ? std::min(edge_cost, kViolationCost) : edge_cost;
 }
 
 std::vector<int> FlexPA::extractAccessPatternFromNodes(

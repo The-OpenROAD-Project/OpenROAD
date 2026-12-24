@@ -15,8 +15,8 @@ openroad/web/test/pnpm-lock.yaml
 .github/workflows/github-actions-are-differences-found.yml
 .github/workflows/github-actions-are-odb-files-generated.yml
 .github/workflows/github-actions-check-bazel-lock.yml
-.github/workflows/github-actions-clang-tidy-bazel-post.yml
-.github/workflows/github-actions-clang-tidy-bazel.yml
+.github/workflows/github-actions-clang-tidy-post.yml
+.github/workflows/github-actions-clang-tidy.yml
 .github/workflows/github-actions-cron-sync-fork-from-upstream.yml
 .github/workflows/github-actions-macos-bazel.yml
 .github/workflows/github-actions-macos.yml

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "db_sta/dbSta.hh"
@@ -15,6 +16,21 @@ namespace dft {
 class ScanReplace;
 class DftConfig;
 class ScanChain;
+
+struct ScanValidateConfig
+{
+  std::string shift_constraints_path;
+  std::string report_path;
+};
+
+struct ScanValidateResult
+{
+  int total_chains = 0;
+  int verified_chains = 0;
+  int failed_chains = 0;
+
+  bool passed() const { return total_chains > 0 && failed_chains == 0; }
+};
 
 // The main DFT implementation.
 //
@@ -102,6 +118,14 @@ class Dft
   // quality without depending on intra-chain ordering.
   void reportChainMetrics() const;
 
+  // Validates stitched scan chains in odb against the expected scan chain
+  // specification in odb::dbDft. Does not mutate the design.
+  ScanValidateResult scanValidate(const ScanValidateConfig& config = {});
+
+  // Reports the most recent scan validation results to the logger, and writes
+  // the formatted report to report_path when non-empty.
+  void scanReport(const std::string& report_path = "") const;
+
  private:
   // If we need to run pre_dft to create the internal state
   bool need_to_run_pre_dft_{true};
@@ -125,6 +149,7 @@ class Dft
   std::unique_ptr<ScanReplace> scan_replace_;
   std::unique_ptr<DftConfig> dft_config_;
   std::vector<std::unique_ptr<ScanChain>> scan_chains_;
+  std::string last_scan_report_;
 };
 
 }  // namespace dft

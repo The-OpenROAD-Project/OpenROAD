@@ -1,0 +1,65 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[WARNING ORD-0011] Hierarchical flow (-hier) is currently in development and may cause multiple issues. Do not use in production environments.
+--- consistent design
+--- after splitting the hierarchical net in the top module: error
+[WARNING ODB-0574] SanityCheck: the related dbModNets of dbNet 'w' are in 2 groups that are not connected to each other.
+[WARNING ODB-0575]   - group of 2 with dbModNet: w
+[WARNING ODB-0575]   - group of 2 with dbModNet: s2/a
+--------------------------------------------------
+dbNet: w (id=4)
+  Parent Block: top (id=1)
+  SigType: SIGNAL
+  WireType: ROUTED
+  ITerms (3):
+    - u0/Z (SIGNAL, OUTPUT, id=10)
+    - s2/b1/A (SIGNAL, INPUT, id=5)
+    - s1/b1/A (SIGNAL, INPUT, id=1)
+  BTerms (0):
+--------------------------------------------------
+--------------------------------------------------
+dbModNet: w (id=1)
+  Parent Module: top (id=1)
+  Related dbNet: w (id=4)
+  ModITerms (1):
+    - s1/a (SIGNAL, INPUT, id=1)
+  ModBTerms (0):
+  ITerms (1):
+    - u0/Z (SIGNAL, OUTPUT, id=10)
+  BTerms (0):
+--------------------------------------------------
+--------------------------------------------------
+dbModNet: s1/a (id=3)
+  Parent Module: sub (id=2)
+  Related dbNet: w (id=4)
+  ModITerms (0):
+  ModBTerms (1):
+    - s1/a (SIGNAL, INPUT, id=1)
+  ITerms (1):
+    - s1/b1/A (SIGNAL, INPUT, id=1)
+  BTerms (0):
+--------------------------------------------------
+--------------------------------------------------
+dbModNet: s2/a (id=6)
+  Parent Module: sub_s2 (id=3)
+  Related dbNet: w (id=4)
+  ModITerms (0):
+  ModBTerms (1):
+    - s2/a (SIGNAL, INPUT, id=3)
+  ITerms (1):
+    - s2/b1/A (SIGNAL, INPUT, id=5)
+  BTerms (0):
+--------------------------------------------------
+--------------------------------------------------
+dbModNet: w_split (id=8)
+  Parent Module: top (id=1)
+  Related dbNet: w (id=4)
+  ModITerms (1):
+    - s2/a (SIGNAL, INPUT, id=3)
+  ModBTerms (0):
+  ITerms (0):
+  BTerms (0):
+--------------------------------------------------
+[ERROR ORD-2066] SanityCheck: the hierarchy consistency rules are violated (3 warnings).
+status 1
+ORD-2066
+--- after joining it again: nothing fails

@@ -80,9 +80,23 @@ splits into parallel, cached actions. `--config=release` includes
 Use `--config=opt` or `--config=release` for production builds.
 Keep the default for the local edit-rebuild loop.
 
-### Coverage test timeouts
+### Coverage
 
-Run coverage with `bazelisk coverage --config=coverage //openroad/...`.
+To make an HTML line coverage report, install the `lcov` package (version 2.0 or later) and run the script from the root of the checkout:
+
+```shell
+./etc/CodeCoverage.sh dynamic //openroad/utl/...
+```
+
+Open `coverage-output/index.html` to see the report.
+The script passes its arguments to `bazelisk coverage --config=coverage`, and it covers `//openroad/...` when you give none.
+
+C++ unit tests (`cc_test`) and Tcl or Python regression tests (`regression_test`) both add data to the report.
+The coverage config in `.bazelrc` leaves out OpenSTA.
+
+When tests fail, the script still makes the report without their data, and it exits with the exit code of Bazel.
+On macOS, the `utl` tests `TestCFileUtils` and `utl_cfile_unittest` fail with or without coverage.
+
 The coverage config sets per-test limits of 15, 60, 100, and 120 minutes for the short, moderate, long, and eternal timeout categories.
 The limits allow for the runtime cost of instrumentation and fit the Buildbarn action limit of 120 minutes.
 Bazel uses the timeout category declared by a test, or derives it from the test size when the rule omits it.
@@ -159,6 +173,14 @@ public API.
 
 ### Minimal MODULE.bazel for a downstream project
 
+See [`test/downstream/MODULE.bazel`](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/test/downstream/MODULE.bazel) for the downstream test example.
+The test uses a local checkout.
+To fetch OpenROAD from GitHub, replace `<commit-hash>` below with the OpenROAD commit you want to use.
+
+The Bazel Central Registry (BCR) does not include `qt-bazel`.
+Your project must repeat its `git_override` because Bazel applies overrides only in the root module.
+For `<qt-bazel-commit>`, copy the `qt-bazel` commit from OpenROAD's root `MODULE.bazel` at your chosen revision.
+
 ```starlark
 module(name = "my-project")
 
@@ -170,15 +192,17 @@ git_override(
     remote = "https://github.com/The-OpenROAD-Project/OpenROAD.git",
 )
 
-# qt-bazel is not in BCR; git_override is root-module-only,
-# so downstream consumers must repeat it.
 bazel_dep(name = "qt-bazel")
 git_override(
     module_name = "qt-bazel",
-    commit = "df022f4ebaa4130713692fffd2f519d49e9d0b97",
+    commit = "<qt-bazel-commit>",
     remote = "https://github.com/The-OpenROAD-Project/qt_bazel_prebuilts",
 )
 ```
+
+OpenROAD requires C++20 with any compiler.
+Bazel does not apply OpenROAD's `.bazelrc` to your project.
+In your project's `.bazelrc`, enable C++20 for target and host builds with the `--cxxopt` and `--host_cxxopt` settings from [`test/downstream/.bazelrc`](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/test/downstream/.bazelrc).
 
 ### Suggested: pin the C++ toolchain for reproducibility
 
@@ -186,15 +210,18 @@ OpenROAD uses [hermetic-llvm](https://github.com/hermeticbuild/hermetic-llvm)
 (BCR module `llvm`) internally to lock the compiler version and ensure
 reproducible builds across developers and CI: statically linked LLVM
 binaries and a zero-sysroot cc_toolchain, so no host compiler, headers
-or libraries are involved. Downstream consumers can use any
-C++20-capable compiler, but pinning the same toolchain is recommended
-to avoid compiler-specific issues:
+or libraries are involved.
+You can use any C++20 compiler.
+We recommend the same toolchain as OpenROAD to avoid compiler-specific issues.
+Replace `<llvm-version>` with the `llvm` version from OpenROAD's root `MODULE.bazel` at your chosen revision.
 
 ```starlark
-bazel_dep(name = "llvm", version = "0.8.14")
+bazel_dep(name = "llvm", version = "<llvm-version>")
 
 register_toolchains("@llvm//toolchain:all")
 ```
+
+If you build the Qt GUI on macOS with this toolchain, also copy the `osx` extension and its `osx.frameworks` list from OpenROAD's root `MODULE.bazel` at your chosen revision.
 
 ### Dev dependencies not leaked to consumers
 

@@ -36,7 +36,8 @@
 /openroad/rcx/       @The-OpenROAD-Project/openroad-rcx
 /openroad/rmp/       @The-OpenROAD-Project/openroad-rmp
 /openroad/rsz/       @The-OpenROAD-Project/openroad-rsz
-/openroad/sta/       @The-OpenROAD-Project/openroad-sta
+# Submodule: no trailing slash, since a submodule bump is a single path, not a directory
+/openroad/sta        @The-OpenROAD-Project/openroad-sta
 /openroad/stt/       @The-OpenROAD-Project/openroad-stt
 /openroad/syn/       @The-OpenROAD-Project/openroad-syn
 /openroad/tap/       @The-OpenROAD-Project/openroad-tap
