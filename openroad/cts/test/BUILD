@@ -35,6 +35,7 @@ COMPULSORY_TESTS = [
     "gated_clock_ndr_full",
     "gated_clock_ndr_root",
     "hier_insertion_delay",
+    "hier_inst_names",
     "insertion_delay",
     "inverter_sinks",
     "inverters",

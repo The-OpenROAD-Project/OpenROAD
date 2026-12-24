@@ -1,0 +1,223 @@
+// A design for the hier_inst_names test.  The clock gate is inside the
+// module instance u_gate, and the net it drives, gclk, has sinks in the
+// top module and in the module instance u_regs.
+module gate_mod (
+    input clk_i,
+    input en_i,
+    output clk_o
+);
+  CLKGATE_X1 gate (.CK(clk_i), .E(en_i), .GCK(clk_o));
+endmodule
+
+module regs_mod (
+    input clk_i,
+    input d_i,
+    output q_o
+);
+  wire q0;
+  wire q1;
+  wire q2;
+  wire q3;
+  wire q4;
+  wire q5;
+  wire q6;
+  wire q7;
+  wire q8;
+  wire q9;
+  wire q10;
+  wire q11;
+  wire q12;
+  wire q13;
+  wire q14;
+  wire q15;
+  wire q16;
+  wire q17;
+  wire q18;
+  wire q19;
+  wire q20;
+  wire q21;
+  wire q22;
+  wire q23;
+  wire q24;
+  wire q25;
+  wire q26;
+  wire q27;
+  wire q28;
+  wire q29;
+  wire q30;
+  wire q31;
+  wire q32;
+  wire q33;
+  wire q34;
+  wire q35;
+  wire q36;
+  wire q37;
+  wire q38;
+  wire q39;
+  wire q40;
+  wire q41;
+  wire q42;
+  wire q43;
+  wire q44;
+  wire q45;
+  wire q46;
+  wire q47;
+  DFF_X1 r0 (.CK(clk_i), .D(d_i), .Q(q0));
+  DFF_X1 r1 (.CK(clk_i), .D(q0), .Q(q1));
+  DFF_X1 r2 (.CK(clk_i), .D(q1), .Q(q2));
+  DFF_X1 r3 (.CK(clk_i), .D(q2), .Q(q3));
+  DFF_X1 r4 (.CK(clk_i), .D(q3), .Q(q4));
+  DFF_X1 r5 (.CK(clk_i), .D(q4), .Q(q5));
+  DFF_X1 r6 (.CK(clk_i), .D(q5), .Q(q6));
+  DFF_X1 r7 (.CK(clk_i), .D(q6), .Q(q7));
+  DFF_X1 r8 (.CK(clk_i), .D(q7), .Q(q8));
+  DFF_X1 r9 (.CK(clk_i), .D(q8), .Q(q9));
+  DFF_X1 r10 (.CK(clk_i), .D(q9), .Q(q10));
+  DFF_X1 r11 (.CK(clk_i), .D(q10), .Q(q11));
+  DFF_X1 r12 (.CK(clk_i), .D(q11), .Q(q12));
+  DFF_X1 r13 (.CK(clk_i), .D(q12), .Q(q13));
+  DFF_X1 r14 (.CK(clk_i), .D(q13), .Q(q14));
+  DFF_X1 r15 (.CK(clk_i), .D(q14), .Q(q15));
+  DFF_X1 r16 (.CK(clk_i), .D(q15), .Q(q16));
+  DFF_X1 r17 (.CK(clk_i), .D(q16), .Q(q17));
+  DFF_X1 r18 (.CK(clk_i), .D(q17), .Q(q18));
+  DFF_X1 r19 (.CK(clk_i), .D(q18), .Q(q19));
+  DFF_X1 r20 (.CK(clk_i), .D(q19), .Q(q20));
+  DFF_X1 r21 (.CK(clk_i), .D(q20), .Q(q21));
+  DFF_X1 r22 (.CK(clk_i), .D(q21), .Q(q22));
+  DFF_X1 r23 (.CK(clk_i), .D(q22), .Q(q23));
+  DFF_X1 r24 (.CK(clk_i), .D(q23), .Q(q24));
+  DFF_X1 r25 (.CK(clk_i), .D(q24), .Q(q25));
+  DFF_X1 r26 (.CK(clk_i), .D(q25), .Q(q26));
+  DFF_X1 r27 (.CK(clk_i), .D(q26), .Q(q27));
+  DFF_X1 r28 (.CK(clk_i), .D(q27), .Q(q28));
+  DFF_X1 r29 (.CK(clk_i), .D(q28), .Q(q29));
+  DFF_X1 r30 (.CK(clk_i), .D(q29), .Q(q30));
+  DFF_X1 r31 (.CK(clk_i), .D(q30), .Q(q31));
+  DFF_X1 r32 (.CK(clk_i), .D(q31), .Q(q32));
+  DFF_X1 r33 (.CK(clk_i), .D(q32), .Q(q33));
+  DFF_X1 r34 (.CK(clk_i), .D(q33), .Q(q34));
+  DFF_X1 r35 (.CK(clk_i), .D(q34), .Q(q35));
+  DFF_X1 r36 (.CK(clk_i), .D(q35), .Q(q36));
+  DFF_X1 r37 (.CK(clk_i), .D(q36), .Q(q37));
+  DFF_X1 r38 (.CK(clk_i), .D(q37), .Q(q38));
+  DFF_X1 r39 (.CK(clk_i), .D(q38), .Q(q39));
+  DFF_X1 r40 (.CK(clk_i), .D(q39), .Q(q40));
+  DFF_X1 r41 (.CK(clk_i), .D(q40), .Q(q41));
+  DFF_X1 r42 (.CK(clk_i), .D(q41), .Q(q42));
+  DFF_X1 r43 (.CK(clk_i), .D(q42), .Q(q43));
+  DFF_X1 r44 (.CK(clk_i), .D(q43), .Q(q44));
+  DFF_X1 r45 (.CK(clk_i), .D(q44), .Q(q45));
+  DFF_X1 r46 (.CK(clk_i), .D(q45), .Q(q46));
+  DFF_X1 r47 (.CK(clk_i), .D(q46), .Q(q47));
+  assign q_o = q47;
+endmodule
+
+module top (
+    input clk,
+    input en,
+    input d,
+    output q
+);
+  wire gclk;
+  wire mid;
+  wire t0;
+  wire t1;
+  wire t2;
+  wire t3;
+  wire t4;
+  wire t5;
+  wire t6;
+  wire t7;
+  wire t8;
+  wire t9;
+  wire t10;
+  wire t11;
+  wire t12;
+  wire t13;
+  wire t14;
+  wire t15;
+  wire t16;
+  wire t17;
+  wire t18;
+  wire t19;
+  wire t20;
+  wire t21;
+  wire t22;
+  wire t23;
+  wire t24;
+  wire t25;
+  wire t26;
+  wire t27;
+  wire t28;
+  wire t29;
+  wire t30;
+  wire t31;
+  wire t32;
+  wire t33;
+  wire t34;
+  wire t35;
+  wire t36;
+  wire t37;
+  wire t38;
+  wire t39;
+  wire t40;
+  wire t41;
+  wire t42;
+  wire t43;
+  wire t44;
+  wire t45;
+  wire t46;
+  wire t47;
+  gate_mod u_gate (.clk_i(clk), .en_i(en), .clk_o(gclk));
+  regs_mod u_regs (.clk_i(gclk), .d_i(d), .q_o(mid));
+  DFF_X1 f0 (.CK(gclk), .D(mid), .Q(t0));
+  DFF_X1 f1 (.CK(gclk), .D(t0), .Q(t1));
+  DFF_X1 f2 (.CK(gclk), .D(t1), .Q(t2));
+  DFF_X1 f3 (.CK(gclk), .D(t2), .Q(t3));
+  DFF_X1 f4 (.CK(gclk), .D(t3), .Q(t4));
+  DFF_X1 f5 (.CK(gclk), .D(t4), .Q(t5));
+  DFF_X1 f6 (.CK(gclk), .D(t5), .Q(t6));
+  DFF_X1 f7 (.CK(gclk), .D(t6), .Q(t7));
+  DFF_X1 f8 (.CK(gclk), .D(t7), .Q(t8));
+  DFF_X1 f9 (.CK(gclk), .D(t8), .Q(t9));
+  DFF_X1 f10 (.CK(gclk), .D(t9), .Q(t10));
+  DFF_X1 f11 (.CK(gclk), .D(t10), .Q(t11));
+  DFF_X1 f12 (.CK(gclk), .D(t11), .Q(t12));
+  DFF_X1 f13 (.CK(gclk), .D(t12), .Q(t13));
+  DFF_X1 f14 (.CK(gclk), .D(t13), .Q(t14));
+  DFF_X1 f15 (.CK(gclk), .D(t14), .Q(t15));
+  DFF_X1 f16 (.CK(gclk), .D(t15), .Q(t16));
+  DFF_X1 f17 (.CK(gclk), .D(t16), .Q(t17));
+  DFF_X1 f18 (.CK(gclk), .D(t17), .Q(t18));
+  DFF_X1 f19 (.CK(gclk), .D(t18), .Q(t19));
+  DFF_X1 f20 (.CK(gclk), .D(t19), .Q(t20));
+  DFF_X1 f21 (.CK(gclk), .D(t20), .Q(t21));
+  DFF_X1 f22 (.CK(gclk), .D(t21), .Q(t22));
+  DFF_X1 f23 (.CK(gclk), .D(t22), .Q(t23));
+  DFF_X1 f24 (.CK(gclk), .D(t23), .Q(t24));
+  DFF_X1 f25 (.CK(gclk), .D(t24), .Q(t25));
+  DFF_X1 f26 (.CK(gclk), .D(t25), .Q(t26));
+  DFF_X1 f27 (.CK(gclk), .D(t26), .Q(t27));
+  DFF_X1 f28 (.CK(gclk), .D(t27), .Q(t28));
+  DFF_X1 f29 (.CK(gclk), .D(t28), .Q(t29));
+  DFF_X1 f30 (.CK(gclk), .D(t29), .Q(t30));
+  DFF_X1 f31 (.CK(gclk), .D(t30), .Q(t31));
+  DFF_X1 f32 (.CK(gclk), .D(t31), .Q(t32));
+  DFF_X1 f33 (.CK(gclk), .D(t32), .Q(t33));
+  DFF_X1 f34 (.CK(gclk), .D(t33), .Q(t34));
+  DFF_X1 f35 (.CK(gclk), .D(t34), .Q(t35));
+  DFF_X1 f36 (.CK(gclk), .D(t35), .Q(t36));
+  DFF_X1 f37 (.CK(gclk), .D(t36), .Q(t37));
+  DFF_X1 f38 (.CK(gclk), .D(t37), .Q(t38));
+  DFF_X1 f39 (.CK(gclk), .D(t38), .Q(t39));
+  DFF_X1 f40 (.CK(gclk), .D(t39), .Q(t40));
+  DFF_X1 f41 (.CK(gclk), .D(t40), .Q(t41));
+  DFF_X1 f42 (.CK(gclk), .D(t41), .Q(t42));
+  DFF_X1 f43 (.CK(gclk), .D(t42), .Q(t43));
+  DFF_X1 f44 (.CK(gclk), .D(t43), .Q(t44));
+  DFF_X1 f45 (.CK(gclk), .D(t44), .Q(t45));
+  DFF_X1 f46 (.CK(gclk), .D(t45), .Q(t46));
+  DFF_X1 f47 (.CK(gclk), .D(t46), .Q(t47));
+  assign q = t47;
+endmodule

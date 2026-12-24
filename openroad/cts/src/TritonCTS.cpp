@@ -1329,13 +1329,19 @@ void TritonCTS::findLongEdges(
       staClockNets_.insert(cloneNet);
 
       // Create a new clone instance
+      // The name of the gate inside its module, so that the name of the
+      // clone starts with the path of the module it is created in.
+      const std::string icgLocalName
+          = network_->name(network_->dbToSta(icgTerm->getInst()));
       std::string newBufName
-          = "clone_" + std::to_string(nClones) + "_" + icgName;
+          = "clone_" + std::to_string(nClones) + "_" + icgLocalName;
       odb::dbMaster* master = icgTerm->getInst()->getMaster();
 
       // fix: make buffer in same hierarchical module as driver
+      const odb::dbNameUniquifyType uniquify
+          = odb::dbNameUniquifyType::IF_NEEDED;
       clone = odb::dbInst::create(
-          block_, master, newBufName.c_str(), false, module);
+          block_, master, newBufName.c_str(), uniquify, module);
 
       clone->setSourceType(odb::dbSourceType::TIMING);
 
@@ -1603,6 +1609,7 @@ TreeBuilder* TritonCTS::initClock(odb::dbNet* firstNet,
   // Initialize clock net
   Clock clockNet(firstNet->getConstName(), driver, sdcClock, xPin, yPin);
   clockNet.setDriverPin(iterm);
+  clockNet.setInstNamePrefix(driverModulePath(firstNet));
 
   // Build a set of all the clock buffers' masters
   std::unordered_set<odb::dbMaster*> buffer_masters;
@@ -1935,6 +1942,7 @@ Clock TritonCTS::forkRegisterClockNetwork(
   Clock clockNet2(
       secondNet->getConstName(), driver, clockNet.getSdcName(), xPin, yPin);
   clockNet2.setDriverPin(outputTerm);
+  clockNet2.setInstNamePrefix(driverModulePath(secondNet));
 
   return clockNet2;
 }
@@ -1959,6 +1967,19 @@ void TritonCTS::computeITermPosition(odb::dbITerm* term, int& x, int& y) const
     y /= numShapes;
   }
 };
+
+std::string TritonCTS::driverModulePath(odb::dbNet* net) const
+{
+  sta::Pin* driver = nullptr;
+  odb::dbModule* module
+      = network_->getNetDriverParentModule(network_->dbToSta(net), driver);
+  odb::dbModInst* mod_inst = module != nullptr ? module->getModInst() : nullptr;
+  if (mod_inst == nullptr) {
+    return "";
+  }
+  return fmt::format(
+      "{}{}", mod_inst->getHierarchicalName(), block_->getHierarchyDelimiter());
+}
 
 void TritonCTS::destroyClockModNet(sta::Pin* pin_driver)
 {
@@ -2004,7 +2025,8 @@ void TritonCTS::writeClockNetsToDb(TreeBuilder* builder,
   createClockBuffers(clockNet, top_module);
 
   // connect top buffer on the clock pin
-  std::string topClockInstName = "clkbuf_0_" + clockNet.getName();
+  std::string topClockInstName
+      = clockNet.getInstNamePrefix() + "clkbuf_0_" + clockNet.getName();
   odb::dbInst* topClockInst = block_->findInst(topClockInstName.c_str());
   odb::dbITerm* topClockInstInputPin = getFirstInput(topClockInst);
   topClockInstInputPin->connect(topClockNet);
@@ -3308,8 +3330,13 @@ ClockInst& TritonCTS::placeDummyCell(Clock& clockNet,
       = options_->getDummyLoadPrefix() + std::to_string(dummyLoadIndex_++);
   // In the module of the buffer it loads, so that it joins the buffer's
   // output net there instead of across a module boundary.
-  dummyInst = odb::dbInst::create(
-      block_, master, cellName.c_str(), false, inst->getDbInst()->getModule());
+  // Its name starts with the path of that module.
+  const odb::dbNameUniquifyType uniquify = odb::dbNameUniquifyType::IF_NEEDED;
+  dummyInst = odb::dbInst::create(block_,
+                                  master,
+                                  cellName.c_str(),
+                                  uniquify,
+                                  inst->getDbInst()->getModule());
   dummyInst->setSourceType(odb::dbSourceType::TIMING);
   dummyInst->setLocation(inst->getX(), inst->getY());
   dummyInst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
