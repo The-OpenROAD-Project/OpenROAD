@@ -25,12 +25,17 @@
 #include "dr/FlexGridGraph.h"
 #include "dr/FlexMazeTypes.h"
 #include "dr/FlexWavefront.h"
+#include "drt/TritonRoute.h"
 #include "fixture.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "gtest/gtest.h"
+#include "io/io.h"
+#include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "openroad/dst/Distributed.h"
+#include "utl/ServiceRegistry.h"
 
 namespace drt {
 
@@ -983,6 +988,184 @@ TEST_F(Fixture, PlanarRangeAndViaLookupOnSparseLines)
 #endif
   EXPECT_TRUE(graph.getValidIdx(1, 0, 0, v_idx));
   EXPECT_TRUE(graph.getValidIdx(0, 2, 1, v_idx));
+}
+
+TEST(FlexGridGraphTurnLengthTest, ViaStepDoesNotResetTurnLength)
+{
+  std::unique_ptr<odb::dbDatabase, decltype(&odb::dbDatabase::destroy)> db(
+      odb::dbDatabase::create(), &odb::dbDatabase::destroy);
+  utl::Logger logger;
+  db->setLogger(&logger);
+
+  odb::dbTech* db_tech = odb::dbTech::create(db.get(), "tech");
+  db_tech->setLefUnits(1000);
+  db_tech->setManufacturingGrid(10);
+
+  odb::dbTechLayer* m1
+      = odb::dbTechLayer::create(db_tech, "m1", odb::dbTechLayerType::ROUTING);
+  m1->setDirection(odb::dbTechLayerDir::HORIZONTAL);
+  m1->setWidth(100);
+  m1->setMinWidth(100);
+  m1->setPitch(200);
+  m1->setSpacing(100);
+  odb::dbTechLayer* v1
+      = odb::dbTechLayer::create(db_tech, "v1", odb::dbTechLayerType::CUT);
+  v1->setSpacing(100);
+  odb::dbTechLayer* m2
+      = odb::dbTechLayer::create(db_tech, "m2", odb::dbTechLayerType::ROUTING);
+  m2->setDirection(odb::dbTechLayerDir::VERTICAL);
+  m2->setWidth(100);
+  m2->setMinWidth(100);
+  m2->setPitch(200);
+  m2->setSpacing(200);
+  odb::dbTechLayerSpacingRule::create(m2)->setSpacing(200);
+  odb::dbTechLayer* v2
+      = odb::dbTechLayer::create(db_tech, "v2", odb::dbTechLayerType::CUT);
+  v2->setSpacing(100);
+  odb::dbTechLayer* m3
+      = odb::dbTechLayer::create(db_tech, "m3", odb::dbTechLayerType::ROUTING);
+  m3->setDirection(odb::dbTechLayerDir::HORIZONTAL);
+  m3->setWidth(100);
+  m3->setMinWidth(100);
+  m3->setPitch(200);
+  m3->setSpacing(100);
+
+  // On m2 (VERTICAL, width=100, spacing=200):
+  // - v1_def has m2 enclosure 200x280, v2_def has m2 enclosure 200x200.
+  // - via2ViaForbiddenLen(v1<->v2, Y) starts at (280 + 200) / 2 + 1 = 241,
+  //   so a 1-pitch (200) straight v1 -> m2 -> v2 or v2 -> m2 -> v1 hop is
+  //   DRC-legal.
+  // - Both vias are fat in X (200 > 100), so viaForbiddenTurnLen is
+  //   [191, 389] for v1 and [151, 349] for v2, making 200 forbidden after a
+  //   planar turn in either direction.
+  odb::dbTechVia* v1_def = odb::dbTechVia::create(db_tech, "v1_def");
+  v1_def->setDefault();
+  odb::dbBox::create(v1_def, m1, -50, -50, 50, 50);
+  odb::dbBox::create(v1_def, v1, -50, -50, 50, 50);
+  odb::dbBox::create(v1_def, m2, -100, -140, 100, 140);
+
+  odb::dbTechVia* v2_def = odb::dbTechVia::create(db_tech, "v2_def");
+  v2_def->setDefault();
+  odb::dbBox::create(v2_def, m2, -100, -100, 100, 100);
+  odb::dbBox::create(v2_def, v2, -50, -50, 50, 50);
+  odb::dbBox::create(v2_def, m3, -50, -50, 50, 50);
+
+  odb::dbChip* chip = odb::dbChip::create(db.get(), db_tech);
+  odb::dbBlock* block = odb::dbBlock::create(chip, "top");
+  block->setDefUnits(1000);
+  const odb::Rect box(0, 0, 1200, 1200);
+  block->setDieArea(box);
+  for (odb::dbTechLayer* lyr : {m1, m2, m3}) {
+    odb::dbTrackGrid* grid = odb::dbTrackGrid::create(block, lyr);
+    grid->addGridPatternX(200, 5, 200);
+    grid->addGridPatternY(200, 5, 200);
+  }
+
+  utl::ServiceRegistry registry(&logger);
+  dst::Distributed dist(&logger);
+  TritonRoute tr(db.get(), &logger, &registry, &dist, nullptr);
+  RouterConfiguration* cfg = tr.getRouterConfiguration();
+  cfg->BOTTOM_ROUTING_LAYER = 2;
+  cfg->TOP_ROUTING_LAYER = 6;
+  io::Parser parser(db.get(), tr.getDesign(), &logger, cfg);
+  parser.readTechAndLibs(db.get());
+  parser.readDesign(db.get());
+  parser.postProcess();
+  tr.prep();
+
+  frTechObject* tech = tr.getDesign()->getTech();
+  ASSERT_FALSE(tech->isVia2ViaForbiddenLen(1, true, false, false, 200));
+  ASSERT_FALSE(tech->isVia2ViaForbiddenLen(1, false, true, false, 200));
+  ASSERT_TRUE(tech->isViaForbiddenTurnLen(1, false, false, 200));
+  ASSERT_TRUE(tech->isViaForbiddenTurnLen(1, true, false, 200));
+
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, tr.getDesign(), &logger, cfg);
+  worker.setRouteBox(box);
+  worker.setExtBox(box);
+  worker.setDRIter(3);
+
+  FlexGridGraph graph(tech, &logger, &worker, cfg);
+  frLayerCoordTrackPatternMap x_map;
+  frLayerCoordTrackPatternMap y_map;
+  graph.init(tr.getDesign(), box, box, x_map, y_map, true, false);
+  graph.setCost(cfg->ROUTESHAPECOST, cfg->MARKERCOST, cfg->ROUTESHAPECOST);
+
+  // Straight U -> 1-pitch m2 (200) -> U has no planar turn and must not be
+  // penalized by viaForbiddenTurnLen.
+  FlexMazeIdx src;
+  FlexMazeIdx dst;
+  graph.getMazeIdx(src, {400, 400}, 2);
+  graph.getMazeIdx(dst, {400, 600}, 6);
+  drPin dst_pin;
+  std::unique_ptr<drAccessPattern> ap = std::make_unique<drAccessPattern>();
+  ap->setMazeIdx(dst);
+  dst_pin.addAccessPattern(std::move(ap));
+  std::vector<FlexMazeIdx> conn_comps = {src};
+  std::vector<FlexMazeIdx> path;
+  FlexMazeIdx cc1 = src;
+  FlexMazeIdx cc2 = src;
+  std::map<FlexMazeIdx, frBox3D*> taper_boxes;
+  graph.setSrc(src);
+  graph.setDst(dst);
+  ASSERT_TRUE(graph.search(
+      conn_comps, &dst_pin, path, cc1, cc2, {400, 500}, taper_boxes, false));
+  ASSERT_EQ(path.size(), 4);
+  for (const FlexMazeIdx& pt : path) {
+    EXPECT_EQ(pt.x(), src.x());
+  }
+
+  // Straight D -> 1-pitch m2 (200) -> D likewise has no planar turn.
+  graph.resetStatus();
+  FlexMazeIdx down_src;
+  FlexMazeIdx down_dst;
+  graph.getMazeIdx(down_src, {400, 400}, 6);
+  graph.getMazeIdx(down_dst, {400, 600}, 2);
+  drPin down_dst_pin;
+  std::unique_ptr<drAccessPattern> down_ap
+      = std::make_unique<drAccessPattern>();
+  down_ap->setMazeIdx(down_dst);
+  down_dst_pin.addAccessPattern(std::move(down_ap));
+  conn_comps = {down_src};
+  path.clear();
+  cc1 = down_src;
+  cc2 = down_src;
+  graph.setSrc(down_src);
+  graph.setDst(down_dst);
+  ASSERT_TRUE(graph.search(conn_comps,
+                           &down_dst_pin,
+                           path,
+                           cc1,
+                           cc2,
+                           {400, 500},
+                           taper_boxes,
+                           false));
+  ASSERT_EQ(path.size(), 4);
+  for (const FlexMazeIdx& pt : path) {
+    EXPECT_EQ(pt.x(), down_src.x());
+  }
+
+  // Negative control: a real planar turn E -> N(200) -> U on m2 must still
+  // trigger viaForbiddenTurnLen and avoid the forbidden 200-length turn leg.
+  graph.resetStatus();
+  FlexMazeIdx turn_src;
+  graph.getMazeIdx(turn_src, {200, 400}, 4);
+  // Block going N directly from turn_src so the only short path would turn
+  // E to (400, 400, m2) then N(200) to (400, 600, m2) then U.
+  graph.setBlocked(turn_src.x(), turn_src.y(), turn_src.z(), frDirEnum::N);
+  conn_comps = {turn_src};
+  path.clear();
+  cc1 = turn_src;
+  cc2 = turn_src;
+  graph.setSrc(turn_src);
+  graph.setDst(dst);
+  ASSERT_TRUE(graph.search(
+      conn_comps, &dst_pin, path, cc1, cc2, {300, 500}, taper_boxes, false));
+  // Forbidden 4-node path would be: dst -> (400,600,m2) -> (400,400,m2) -> src.
+  const bool took_forbidden_turn
+      = path.size() == 4 && path[1].x() == dst.x() && path[1].y() == dst.y()
+        && path[2].x() == dst.x() && path[2].y() == turn_src.y();
+  EXPECT_FALSE(took_forbidden_turn);
 }
 
 }  // namespace drt

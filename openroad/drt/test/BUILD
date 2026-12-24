@@ -210,6 +210,7 @@ cc_test(
         "//openroad/drt:base_types",
         "//openroad/drt:db",
         "//openroad/drt:drt_impl",
+        "//openroad/dst",
         "//openroad/odb/src/db",
         "//openroad/utl",
         "@googletest//:gtest",
