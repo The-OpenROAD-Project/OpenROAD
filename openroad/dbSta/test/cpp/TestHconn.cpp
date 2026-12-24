@@ -1095,4 +1095,55 @@ TEST_F(TestHconn, LoadInSecondModuleKeepsFirstLoadDriven)
   EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
 }
 
+TEST_F(TestHconn, LoadInSiblingModuleSharesThePortAbove)
+{
+  // The source is in one module. Its two loads are in two modules that are
+  // both inside a third. The second connection has to join the net where it
+  // already enters that third module. A path of its own from the load to the
+  // top would give the third module a second port for the same net.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbModule* sibling_master = dbModule::create(block_, "sibling_master");
+  dbModInst::create(inv4_mod_level0_master_, sibling_master, "sibling_inst");
+  dbInst* source = dbInst::create(
+      block_, inv, "inv1_mod_inst/share_source", false, inv1_mod_master_);
+  dbInst* first
+      = dbInst::create(block_,
+                       inv,
+                       "inv4_mod_level0_inst/inv4_mod_level1_inst/share_first",
+                       false,
+                       inv4_mod_level1_master_);
+  dbInst* second
+      = dbInst::create(block_,
+                       inv,
+                       "inv4_mod_level0_inst/sibling_inst/share_second",
+                       false,
+                       sibling_master);
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbITerm* first_pin = first->findITerm("A");
+  dbITerm* second_pin = second->findITerm("A");
+
+  const int ports_before = inv4_mod_level0_master_->getModBTerms().size();
+  db_network_->hierarchicalConnect(source_pin, first_pin, "share_net");
+  const int ports_after_first = inv4_mod_level0_master_->getModBTerms().size();
+  db_network_->hierarchicalConnect(source_pin, second_pin, "share_net");
+  const int ports_after_second = inv4_mod_level0_master_->getModBTerms().size();
+
+  // The first load adds one port to the module above it, and the second
+  // load adds none.
+  EXPECT_EQ(ports_after_first, ports_before + 1);
+  EXPECT_EQ(ports_after_second, ports_after_first);
+
+  dbNet* flat_net = source_pin->getNet();
+  ASSERT_NE(flat_net, nullptr);
+  EXPECT_EQ(first_pin->getNet(), flat_net);
+  EXPECT_EQ(second_pin->getNet(), flat_net);
+
+  // Both loads are on a hierarchical net, and the nets are connected.
+  EXPECT_NE(first_pin->getModNet(), nullptr);
+  EXPECT_NE(second_pin->getModNet(), nullptr);
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
 }  // namespace odb
