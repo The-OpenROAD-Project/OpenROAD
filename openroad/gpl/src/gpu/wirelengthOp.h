@@ -49,12 +49,13 @@ void launchComputeAPosNeg(KokkosDeviceState& ds,
 void launchComputeBC(KokkosDeviceState& ds, int n_nets);
 
 // K4: per-pin WA gradient (eq. 4.13 of JingWei thesis) and wirelength
-// preconditioner term w * (1 + h), h the pin's WA curvature over the WA
-// coefficient (same formula as CPU getWireLengthCurvaturePinWA). Net weight
-// folded into both, so K5 is a plain sum.
+// preconditioner term w + w_curv * h, h the pin's WA curvature over the WA
+// coefficient (same formula as CPU getWireLengthCurvaturePinWA) and w_curv
+// the net's curvature weight. Net weights folded into both, so K5 is a plain
+// sum.
 //
 // Reads:  ds.d_pin_a_*, ds.d_net_b_*, ds.d_net_c_*, ds.d_pin_net_id,
-//         ds.d_pin_cx/cy, ds.d_net_weight
+//         ds.d_pin_cx/cy, ds.d_net_weight, ds.d_net_curv_weight
 // Writes: ds.d_pin_grad_x, ds.d_pin_grad_y, ds.d_pin_wl_precond_x/y
 void launchComputePinWAGrad(KokkosDeviceState& ds,
                             int n_pins,

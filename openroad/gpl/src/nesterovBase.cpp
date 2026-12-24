@@ -1856,13 +1856,16 @@ FloatPoint NesterovBaseCommon::getWireLengthPreconditioner(
     const float wlCoeffX,
     const float wlCoeffY) const
 {
-  // sum(w * (1 + h)): h is the pin's WA curvature over the WA coefficient.
-  // It is near 1 when the pin sets its net's soft min/max at close range,
-  // where WA is stiffest, so the step there shrinks to stop the cell from
-  // overshooting. It is slightly negative for pins inside the net, but never
-  // below about -0.11, so the sum stays above 0.89 * sum(w). Fillers have no
-  // pins and get 0. Net weights are read here, so a reweighting (timing,
-  // power) takes effect at the next call.
+  // sum(w) + k * sum(w_custom * h): h is the pin's WA curvature over the WA
+  // coefficient. It is near 1 when the pin sets its net's soft min/max at
+  // close range, where WA is stiffest, so the step there shrinks to stop the
+  // cell from overshooting. It is slightly negative for pins inside the net,
+  // but never below about -0.11. The curvature term uses the custom net
+  // weight, without the timing and power reweighting, so that critical nets
+  // are not damped more than the others; as w >= w_custom, each pin still
+  // adds at least (1 - 0.11 * k) * w_custom > 0. Fillers have no pins and get
+  // 0. Net weights are read here, so a reweighting takes effect at the next
+  // call.
   float px = 0.0f;
   float py = 0.0f;
   for (const GPin* gPin : gCell->gPins()) {
@@ -1871,9 +1874,11 @@ FloatPoint NesterovBaseCommon::getWireLengthPreconditioner(
       continue;
     }
     const float weight = gNet->getTotalWeight();
+    const float curvature_weight
+        = kWireLengthCurvatureScale * gNet->getCustomWeight();
     const FloatPoint h = getWireLengthCurvaturePinWA(gPin, wlCoeffX, wlCoeffY);
-    px += weight * (1.0f + h.x);
-    py += weight * (1.0f + h.y);
+    px += weight + curvature_weight * h.x;
+    py += weight + curvature_weight * h.y;
   }
   return FloatPoint(px, py);
 }

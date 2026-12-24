@@ -8,7 +8,7 @@
 //   K2 computeAPosNeg   — per-pin shift-invariant exponentials
 //   K3 computeBC        — per-net Σ A, Σ pin·A (no atomics — serial inner)
 //   K4 computePinWAGrad — per-pin gradient (eq. 4.13) and preconditioner
-//                         term w * (1 + h), both with the net weight
+//                         term w + w_curv * h
 //   K5 gatherInstGrad   — per-inst Σ pin-grad and Σ pin-precond via CSR
 //
 // Determinism: no atomics. Nets at or below kHighFanoutThreshold use one
@@ -404,6 +404,7 @@ void launchComputePinWAGrad(KokkosDeviceState& ds,
   auto d_net_c_pos_y = ds.d_net_c_pos_y;
   auto d_net_c_neg_y = ds.d_net_c_neg_y;
   auto d_net_weight = ds.d_net_weight;
+  auto d_net_curv_weight = ds.d_net_curv_weight;
   auto d_pin_grad_x = ds.d_pin_grad_x;
   auto d_pin_grad_y = ds.d_pin_grad_y;
   auto d_pin_wl_precond_x = ds.d_pin_wl_precond_x;
@@ -436,6 +437,7 @@ void launchComputePinWAGrad(KokkosDeviceState& ds,
         const float cny = d_net_c_neg_y(n);
         const float cpy = d_net_c_pos_y(n);
         const float w = d_net_weight(n);
+        const float w_curv = d_net_curv_weight(n);
 
         // Eq 4.13 from JingWei's thesis, same as CPU
         // getWireLengthGradientPinWA. Min-X branch uses A_neg / B_neg / C_neg;
@@ -476,8 +478,8 @@ void launchComputePinWAGrad(KokkosDeviceState& ds,
         // Net weight folded in here so K5 is a plain sum.
         d_pin_grad_x(p) = (grad_min_x - grad_max_x) * w;
         d_pin_grad_y(p) = (grad_min_y - grad_max_y) * w;
-        d_pin_wl_precond_x(p) = w * (1.0f + h_x);
-        d_pin_wl_precond_y(p) = w * (1.0f + h_y);
+        d_pin_wl_precond_x(p) = w + w_curv * h_x;
+        d_pin_wl_precond_y(p) = w + w_curv * h_y;
       });
 }
 

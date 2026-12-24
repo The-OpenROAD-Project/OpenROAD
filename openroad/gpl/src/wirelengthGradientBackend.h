@@ -49,8 +49,8 @@ class WirelengthGradientBackend
                                 std::vector<FloatPoint>& out) = 0;
 
   // Bulk gather of per-cell wirelength preconditioner (sum of the pins'
-  // w * (1 + h), h the WA curvature over the WA coefficient) into `out`,
-  // indexed parallel to `gCells`; fillers get 0. Caller pre-sizes `out`.
+  // w + k * w_custom * h, h the WA curvature over the WA coefficient) into
+  // `out`, indexed parallel to `gCells`; fillers get 0. Caller pre-sizes `out`.
   // Valid after updateForce, for the same coefficients.
   virtual void getCellPreconditioners(const std::vector<GCellHandle>& gCells,
                                       std::vector<FloatPoint>& out) = 0;

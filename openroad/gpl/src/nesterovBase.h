@@ -249,6 +249,10 @@ inline int GCell::dDy() const
   return dUy_ - dLy_;
 }
 
+// Scale of the WA curvature term in the wirelength preconditioner:
+// sum(w) + kWireLengthCurvatureScale * sum(w_custom * h).
+inline constexpr float kWireLengthCurvatureScale = 2.0f;
+
 class GNet
 {
  public:
@@ -1013,8 +1017,9 @@ class NesterovBaseCommon
                                      float wlCoeffY) const;
 
   // Wirelength preconditioner of a cell, per axis: the sum over its pins of
-  // net weight * (1 + h), with h from getWireLengthCurvaturePinWA. Uses the
-  // exp sums the last updateWireLengthForceWA left on the pins.
+  // net weight + kWireLengthCurvatureScale * custom net weight * h, with h
+  // from getWireLengthCurvaturePinWA. Uses the exp sums the last
+  // updateWireLengthForceWA left on the pins.
   FloatPoint getWireLengthPreconditioner(const GCell* gCell,
                                          float wlCoeffX,
                                          float wlCoeffY) const;

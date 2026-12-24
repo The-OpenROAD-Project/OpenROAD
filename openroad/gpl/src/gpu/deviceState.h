@@ -92,11 +92,11 @@ class DeviceState
   // (HPWL bbox, WA gradient, ...) reads d_pin_cx / d_pin_cy.
   void updatePinLocations();
 
-  // Re-push per-net total weights to the device. Net weights change only on
-  // the timing-driven boundary (TimingBase::executeTimingDriven), not inside
-  // the Nesterov inner loop. Called via
-  // NesterovBaseCommon::refreshDeviceNetWeights after every virtual TD
-  // iteration; non-virtual iterations reload weights through rebuild().
+  // Re-push per-net total and curvature weights to the device. Net weights
+  // change only on the timing-driven boundary
+  // (TimingBase::executeTimingDriven), not inside the Nesterov inner loop.
+  // Called via NesterovBaseCommon::refreshDeviceNetWeights after every virtual
+  // TD iteration; non-virtual iterations reload weights through rebuild().
   void refreshNetWeights(const std::vector<GNet>& gNetStor);
 
   // Re-push per-inst density params (half_dx, half_dy, smoothing_scale) after
@@ -156,6 +156,9 @@ class DeviceState
   // count must re-run this. Called once from the constructor (which then sets
   // inst_density_ready_) and again from rebuild().
   void rebuildInstDensityViews(const std::vector<GCell>& gCellStor);
+  // Push kWireLengthCurvatureScale * custom weight per net to
+  // d_net_curv_weight, the weight of the preconditioner's curvature term.
+  void refreshNetCurvatureWeights(const std::vector<GNet>& gNetStor);
 
   // Master-thread-only; see ensureCoordsFresh() for the thread-safety
   // rationale. No atomic.

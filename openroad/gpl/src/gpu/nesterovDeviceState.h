@@ -46,7 +46,7 @@ struct KokkosNesterovState
   Kokkos::View<float*> d_next_sum_grads_x;
   Kokkos::View<float*> d_next_sum_grads_y;
 
-  // Wirelength preconditioner, sum of the cell's pins' w * (1 + h).
+  // Wirelength preconditioner, sum of the cell's pins' w + k * w_custom * h.
   // Refreshed with the WL gradient by launchScatterGradsToNB; 0 for
   // fillers.
   Kokkos::View<float*> d_wl_precond_x;

@@ -101,6 +101,7 @@ void DeviceState::buildTopology(const std::vector<GCell>& gCellStor,
   s.d_net_c_neg_y = Kokkos::View<float*>("ds_net_c_neg_y", num_nets_);
 
   s.d_net_weight = Kokkos::View<float*>("ds_net_weight", num_nets_);
+  s.d_net_curv_weight = Kokkos::View<float*>("ds_net_curv_weight", num_nets_);
 
   s.d_inst_pin_off = Kokkos::View<int*>("ds_inst_pin_off", num_insts_ + 1);
   s.d_inst_wl_grad_x = Kokkos::View<float*>("ds_inst_wl_grad_x", num_insts_);
@@ -240,6 +241,7 @@ void DeviceState::buildTopology(const std::vector<GCell>& gCellStor,
   Kokkos::deep_copy(s.d_inst_pin_off, h_inst_pin_off_v);
   Kokkos::deep_copy(s.d_inst_pin_idx, h_inst_pin_idx_v);
   Kokkos::deep_copy(s.d_net_weight, h_net_weight_v);
+  refreshNetCurvatureWeights(gNetStor);
 
   // Seed pin coords (absolute). For I/O pins this is the final value
   // (inst_id == -1, skipped by updatePinLocations); for instance pins this
@@ -365,6 +367,19 @@ void DeviceState::refreshNetWeights(const std::vector<GNet>& gNetStor)
   Kokkos::View<float*, Kokkos::HostSpace, Kokkos::MemoryUnmanaged> hv(
       h_weights.data(), num_nets_);
   Kokkos::deep_copy(s.d_net_weight, hv);
+  refreshNetCurvatureWeights(gNetStor);
+}
+
+void DeviceState::refreshNetCurvatureWeights(const std::vector<GNet>& gNetStor)
+{
+  auto& s = *kokkos_;
+  std::vector<float> h_weights(num_nets_);
+  for (int n = 0; n < num_nets_; ++n) {
+    h_weights[n] = kWireLengthCurvatureScale * gNetStor[n].getCustomWeight();
+  }
+  Kokkos::View<float*, Kokkos::HostSpace, Kokkos::MemoryUnmanaged> hv(
+      h_weights.data(), num_nets_);
+  Kokkos::deep_copy(s.d_net_curv_weight, hv);
 }
 
 void DeviceState::refreshDensityParams(const std::vector<GCell>& gCellStor)
