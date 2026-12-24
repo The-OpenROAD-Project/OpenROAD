@@ -71,6 +71,7 @@ PASSFAIL_TESTS = [
     "hier_dummy_load",
     "htree_stop_no_improvement",
     "max_wl_two_sinks",
+    "multi_output_clock_root",
     "multi_scene_char",
     "undriven_clock_root",
 ]
@@ -238,6 +239,10 @@ filegroup(
                 "sky130hs/sky130hs.tlef",
                 "sky130hs/sky130hs_std_cell.lef",
                 "sky130hs/sky130hs_tt.lib",
+            ],
+            "multi_output_clock_root": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
             ],
             "multi_scene_char": [
                 "16sinks.def",
