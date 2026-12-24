@@ -27,8 +27,11 @@
 #include "drt-global.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
+#include "gc/DrcGeometryIndex.h"
 #include "gc/FlexGC.h"
 #include "gc/GCRouteContext.h"
+#include "gc/MetalQueryTask.h"
+#include "gc/MetalSpacingFilter.h"
 #include "odb/db.h"
 
 namespace odb {
@@ -36,6 +39,8 @@ class dbTechLayerCutSpacingTableDefRule;
 }
 
 namespace drt {
+class DrcTileSession;
+struct EolRectCache;
 class FlexGCWorkerRegionQuery
 {
  public:
@@ -59,6 +64,18 @@ class FlexGCWorkerRegionQuery
   void queryMaxRectangle(const box_t& box,
                          frLayerNum layerNum,
                          std::vector<rq_box_value_t<gcRect*>>& result) const;
+  bool indexQueriesActive() const;
+  size_t queryMaxRectangles(
+      const std::vector<MetalQueryTask>& tasks,
+      size_t begin,
+      frLayerNum layer,
+      std::vector<std::vector<rq_box_value_t<gcRect*>>>& results,
+      std::vector<bool>& ready) const;
+  void queryEolEdges(const box_t& box,
+                     frLayerNum layer,
+                     gcSegment* source,
+                     const gtl::rectangle_data<frCoord>& rect,
+                     std::vector<gcSegment*>& result) const;
   void querySpcRectangle(const box_t& box,
                          frLayerNum layerNum,
                          std::vector<rq_box_value_t<gcRect>>& result) const;
@@ -68,7 +85,8 @@ class FlexGCWorkerRegionQuery
   void queryMaxRectangle(const gtl::rectangle_data<frCoord>& box,
                          frLayerNum layerNum,
                          std::vector<rq_box_value_t<gcRect*>>& result) const;
-  void init(int numLayers);
+  // drc_session is the worker's standalone check session, or null.
+  void init(int numLayers, std::shared_ptr<DrcTileSession> drc_session);
   void addToRegionQuery(gcNet* net);
   void removeFromRegionQuery(gcNet* net);
 
@@ -103,11 +121,31 @@ class FlexGCWorker::Impl
     auto net = uNet.get();
     net->setOwner(owner);
     net->setId(nets_.size());
+    net->getDrcShapes().enabled = standalone_;
     nets_.push_back(std::move(uNet));
     owner2nets_[owner] = net;
     return net;
   }
   void addMarker(std::unique_ptr<frMarker> in);
+  // One side of a violating pair found by the shape index.
+  struct IndexMarkerSide
+  {
+    frBlockObject* owner;
+    odb::Rect box;
+    bool fixed;
+  };
+  static IndexMarkerSide indexMarkerSide(gcRect* rect);
+  static odb::Rect pairSideBox(const DrcGeometryIndex::PairSide& side)
+  {
+    return {side.xl, side.yl, side.xh, side.yh};
+  }
+  // Adds the marker of a pair the shape index found: the victim and the
+  // aggressor are both sources.
+  void addIndexMarker(const odb::Rect& bbox,
+                      frLayerNum layer,
+                      frConstraint* con,
+                      const IndexMarkerSide& victim,
+                      const IndexMarkerSide& aggressor);
   void clearMarkers()
   {
     mapMarkers_.clear();
@@ -174,6 +212,24 @@ class FlexGCWorker::Impl
   bool ignoreLongSideEOL_;
   bool ignoreCornerSpacing_;
   bool surgicalFixEnabled_;
+
+  // standalone check_drc
+  std::shared_ptr<DrcTileSession> drc_session_;
+  // True only for workers of a standalone check_drc run. Every index,
+  // shared-source and batched path below is taken only when it is set.
+  bool standalone_ = false;
+  StandaloneLimits standalone_limits_;
+  // Net polygon rectangles cached for one EOL pass of a standalone check;
+  // null outside that pass.
+  EolRectCache* eol_rect_cache_ = nullptr;
+  // Packed metal attributes of the indexed rectangles, by index entry id.
+  // Cleared whenever the index assigns ids and at the start of each
+  // standalone check.
+  std::vector<MetalSpacingFilter::Rect> metal_rects_;
+  std::vector<bool> metal_rect_ready_;
+  std::vector<MetalSpacingFilter::Rule> metal_rules_;
+  std::map<uint32_t, std::vector<DrcGeometryIndex::ShapeEvent>>
+      index_shape_events_;
 
   // Scratch buffers reused across the DRC checks below.  A FlexGCWorker is
   // processed by a single thread, so per-worker members are safe and avoid
@@ -261,6 +317,37 @@ class FlexGCWorker::Impl
                frCoord val,
                box_t& box);
   bool hasRoute(gcRect* rect, gtl::rectangle_data<frCoord> markerRect);
+  const MetalSpacingFilter::Rect& packMetalRect(uint32_t id);
+  const MetalSpacingFilter::Rule& packMetalRule(frLayerNum layer);
+  void prepareIndexMetalLayer(frLayerNum layer,
+                              const MetalSpacingFilter::Rule& rule);
+  bool indexMetalBatch(
+      const std::vector<MetalQueryTask>& tasks,
+      bool ndr,
+      std::vector<std::vector<DrcGeometryIndex::MetalEvent>>& events);
+  void consumeIndexMetal(
+      gcRect* a,
+      bool ndr,
+      const box_t& box,
+      const std::vector<DrcGeometryIndex::MetalEvent>& events);
+  void checkIndexedMetalLayer(frLayerNum layer);
+  void checkMetalSpacingBatched();
+  void flushMetalTasks(int layer,
+                       frLayer* currLayer,
+                       bool checkNDRs,
+                       std::vector<MetalQueryTask>& tasks);
+  void enqueueMetalRect(int layer,
+                        frLayer* currLayer,
+                        bool checkNDRs,
+                        gcRect* rect,
+                        gcPin* pin,
+                        bool special,
+                        std::vector<MetalQueryTask>& tasks);
+  void enqueueMetalNet(int layer,
+                       frLayer* currLayer,
+                       bool checkNDRs,
+                       gcNet* net,
+                       std::vector<MetalQueryTask>& tasks);
   box_t metalSpacingBox(gcRect* rect, bool checkNDRs);
   void consumeMetalSpacing(gcRect* rect,
                            bool checkNDRs,
@@ -342,6 +429,8 @@ class FlexGCWorker::Impl
 
   void checkWidthTableOrth(gcCorner* corner);
   void checkWidthTableOrth_main(gcCorner* corner1, gcCorner* corner2);
+  void prepareIndexShapes(bool allow_patching);
+  bool consumeIndexShapes(frLayerNum layer);
   void checkMetalShape(bool allow_patching = false);
   void checkMetalShape_main(gcPin* pin, bool allow_patching);
   void checkMetalShape_minWidth(const gtl::rectangle_data<frCoord>& rect,
@@ -363,6 +452,7 @@ class FlexGCWorker::Impl
   void checkMetalShape_rectOnly(gcPin* pin);
   void checkMetalShape_minArea(gcPin* pin, bool allow_patching);
 
+  bool checkIndexEol(frLayerNum layer);
   void checkMetalEndOfLine();
   void checkMetalEndOfLine_main(gcPin* pin);
   void checkMetalEndOfLine_eol(gcSegment* edge, frConstraint* constraint);
@@ -465,6 +555,14 @@ class FlexGCWorker::Impl
                                                      frConstraint* constraint);
 
   void checkCutSpacing();
+  bool consumeIndexCut(gcRect* a, frCutSpacingConstraint* con);
+  bool checkCutSpacingBatched();
+  void flushCutQueries(DrcTileSession& session, std::vector<gcRect*>& pending);
+  void enqueueCutNet(DrcTileSession& session,
+                     int layer,
+                     gcNet* net,
+                     std::vector<gcRect*>& pending);
+  void checkIndexedCutLayer(frLayerNum layer);
   void checkCutSpacing_main(gcRect* rect);
   void checkLef58CutSpacingTbl(gcRect* viaRect,
                                frLef58CutSpacingTableConstraint* con);

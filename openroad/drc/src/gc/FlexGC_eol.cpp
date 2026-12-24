@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <tuple>
 #include <utility>
@@ -16,8 +17,12 @@
 #include "db/tech/frConstraint.h"
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
+#include "gc/DrcGeometryIndex.h"
+#include "gc/DrcTileSession.h"
+#include "gc/EolEdgeQuery.h"
 #include "gc/FlexGC.h"
 #include "gc/FlexGC_impl.h"
+#include "gc/StandaloneLimits.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 
@@ -724,6 +729,22 @@ void FlexGCWorker::Impl::checkMetalEndOfLine_eol_hasEol(
                                              eolNonPrlSpacing,
                                              endPrlSpacing,
                                              endPrl);
+  if (standalone_) {
+    std::vector<gcSegment*> candidates;
+    getWorkerRegionQuery().queryEolEdges(
+        queryBox, edge->getLayerNum(), edge, queryRect, candidates);
+    for (auto* ptr : candidates) {
+      checkMetalEndOfLine_eol_hasEol_check(edge,
+                                           ptr,
+                                           queryRect,
+                                           constraint,
+                                           endPrlSpacing,
+                                           eolNonPrlSpacing,
+                                           endPrl,
+                                           hasRoute);
+    }
+    return;
+  }
   std::vector<std::pair<segment_t, gcSegment*>> results;
   auto& workerRegionQuery = getWorkerRegionQuery();
   workerRegionQuery.queryPolygonEdge(queryBox, edge->getLayerNum(), results);
@@ -757,8 +778,13 @@ bool FlexGCWorker::Impl::qualifiesAsEol(gcSegment* edge,
         edge, triggerRect);
     // The minimum parallel edge rect must have route shapes for the edge to
     // count as route.
-    if (edge->getNet()->hasRouteOverlap(layerNum, triggerRect)) {
-      hasRoute = true;
+    if (standalone_) {
+      hasRoute = EolRectCache::intersects(
+          edge->getNet()->getPolygons(layerNum, false),
+          triggerRect,
+          eol_rect_cache_);
+    } else {
+      hasRoute = edge->getNet()->hasRouteOverlap(layerNum, triggerRect);
     }
   }
   auto triggered
@@ -1286,8 +1312,7 @@ void FlexGCWorker::Impl::checkMetalEndOfLine_main(gcPin* pin)
 
   for (auto& edges : pin->getPolygonEdges()) {
     for (auto& edge : edges) {
-      if (ignoreLongSideEOL_
-          && layer->getLayerNum() > 2 /* above the 1st metal layer */) {
+      if (ignoreLongSideEOL_ && isAboveFirstMetal(layer->getLayerNum())) {
         switch (edge->getDir()) {
           case frDirEnum::N:
           case frDirEnum::S:
@@ -1322,8 +1347,86 @@ void FlexGCWorker::Impl::checkMetalEndOfLine_main(gcPin* pin)
   }
 }
 
+bool FlexGCWorker::Impl::checkIndexEol(frLayerNum layer)
+{
+  using EolRule = DrcGeometryIndex::EolRule;
+  if (!drc_session_) {
+    return false;
+  }
+  for (const auto& net : getNets()) {
+    if (net->getMinSpacing() != -1) {
+      return false;
+    }
+  }
+  auto* tech_layer = getTech()->getLayer(layer);
+  if (tech_layer->getType() != dbTechLayerType::ROUTING) {
+    return false;
+  }
+  if (!tech_layer->getLef58SpacingEndOfLineConstraints().empty()
+      || !tech_layer->getLef58EolKeepOutConstraints().empty()
+      || !tech_layer->getLef58EolExtConstraints().empty()) {
+    return false;
+  }
+  const auto& rules = tech_layer->getEolSpacing();
+  if (rules.empty()) {
+    return true;
+  }
+  auto& session = *drc_session_;
+  std::vector<EolRule> eol_rules;
+  for (auto* rule : rules) {
+    for (auto value :
+         {rule->getEolWidth(), rule->getMinSpacing(), rule->getEolWithin()}) {
+      if (value < 0 || value > kMaxEolValue) {
+        return false;
+      }
+    }
+    if (rule->hasParallelEdge()) {
+      for (auto value : {rule->getParSpace(), rule->getParWithin()}) {
+        if (value < 0 || value > kMaxEolValue) {
+          return false;
+        }
+      }
+    }
+    eol_rules.push_back({
+        .id = static_cast<uint32_t>(rule->getId()),
+        .width = rule->getEolWidth(),
+        .space = rule->getMinSpacing(),
+        .within = rule->getEolWithin(),
+        .par_space = rule->getParSpace(),
+        .par_within = rule->getParWithin(),
+        .parallel = rule->hasParallelEdge(),
+        .two = rule->hasTwoEdges(),
+    });
+  }
+  const auto reply
+      = session.geometry_index.eolLayer(static_cast<uint32_t>(layer),
+                                        ignoreLongSideEOL_,
+                                        tech_layer->isVertical(),
+                                        eol_rules);
+  if (reply.fallback) {
+    return false;
+  }
+  for (const auto& e : reply.events) {
+    auto* con = getTech()->getConstraint(e.rule);
+    requireInvariant(con && std::ranges::find(rules, con) != rules.end()
+                         && e.a.net < getNets().size()
+                         && e.b.net < getNets().size(),
+                     "EOL event with an unknown rule or net");
+    auto* a = getNets()[e.a.net]->getOwner();
+    auto* b = getNets()[e.b.net]->getOwner();
+    addIndexMarker(odb::Rect(e.xl, e.yl, e.xh, e.yh),
+                   layer,
+                   con,
+                   {.owner = a, .box = pairSideBox(e.a), .fixed = e.a.fixed},
+                   {.owner = b, .box = pairSideBox(e.b), .fixed = e.b.fixed});
+  }
+  return true;
+}
+
 void FlexGCWorker::Impl::checkMetalEndOfLine()
 {
+  // The route cache serves only standalone checks; otherwise this is a no-op.
+  EolRectCacheScope cache_scope(standalone_, eol_rect_cache_);
   if (targetNet_) {
     // layer --> net --> polygon
     for (int i = std::max(getTech()->getBottomLayerNum(), minLayerNum_);
@@ -1342,6 +1445,15 @@ void FlexGCWorker::Impl::checkMetalEndOfLine()
     for (int i = std::max(getTech()->getBottomLayerNum(), minLayerNum_);
          i <= std::min(getTech()->getTopLayerNum(), maxLayerNum_);
          i++) {
+      if (standalone_ && checkIndexEol(i)) {
+        continue;
+      }
+      // An indexed routing layer has no gcPins, so the loop below would
+      // check nothing on it.
+      requireInvariant(!standalone_ || !drc_session_
+                           || !drc_session_->indexed_metal_layers.contains(
+                               static_cast<uint32_t>(i)),
+                       "EOL check of an indexed routing layer left to FlexGC");
       auto currLayer = getTech()->getLayer(i);
       if (currLayer->getType() != dbTechLayerType::ROUTING) {
         continue;

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2019-2025, The OpenROAD Authors
 
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <map>
 #include <memory>
 #include <set>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -30,7 +32,11 @@
 #include "frDesign.h"
 #include "frProfileTask.h"
 #include "frRegionQuery.h"
+#include "gc/DrcDesignSource.h"
+#include "gc/DrcTileSession.h"
+#include "gc/FixedShapeIndex.h"  // IWYU pragma: keep
 #include "gc/FlexGC_impl.h"
+#include "gc/NetGeometryBatch.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -192,12 +198,26 @@ void FlexGCWorker::Impl::initDesign(const frDesign* design, bool skipDR)
     const box_t queryBox(point_t(extBox.xMin(), extBox.yMin()),
                          point_t(extBox.xMax(), extBox.yMax()));
     queryResult.clear();
-    regionQuery->query(queryBox, i, queryResult);
-    for (auto& [box, obj] : queryResult) {
-      if (initDesign_skipObj(obj)) {
-        continue;
+    const auto shared
+        = standalone_ ? regionQuery->sharedFixedSource() : nullptr;
+    if (shared) {
+      const auto ids = shared->query(queryBox, i);
+      shared->decode(ids, queryResult);
+      for (size_t j = 0; j < ids.size(); ++j) {
+        const auto& [box, obj] = queryResult[j];
+        if (!initDesign_skipObj(obj)) {
+          initObj(box, i, obj, true);
+          getNet(obj)->getDrcShapes().reference(shared->source, ids[j]);
+        }
       }
-      initObj(box, i, obj, true);
+    } else {
+      regionQuery->query(queryBox, i, queryResult);
+      for (auto& [box, obj] : queryResult) {
+        if (initDesign_skipObj(obj)) {
+          continue;
+        }
+        initObj(box, i, obj, true);
+      }
     }
   }
   // init all dr objs from design
@@ -460,6 +480,52 @@ void FlexGCWorker::Impl::initNetsFromDesign(const frDesign* design)
       }
     }
   }
+  const DrcDesignSource* design_source = design->getDrcDesignSource();
+  if (standalone_ && design_source) {
+    std::vector<std::tuple<gcNet*, odb::Rect, int>> packed_patches;
+    design_source->forEachShapeIn(
+        getExtBox(),
+        [&](frNet* owner,
+            DrcDesignSource::RowKind kind,
+            const odb::Rect& box,
+            uint32_t layer,
+            uint32_t flags,
+            const frViaDef* via_def) {
+          // A via uses one context for all its figures. Paths and patches
+          // must intersect their own layer's context before creating a net.
+          if (!via_def && !box.intersects(getExtBox(layer))) {
+            return;
+          }
+          auto net = getNet(owner);
+          if (!net) {
+            net = addNet(owner);
+          }
+          if (via_def && !box.intersects(getExtBox(via_def))) {
+            return;
+          }
+          const int z = static_cast<int>(layer) / 2 - 1;
+          if (flags & DrcDesignSource::kCutRow) {
+            net->addRectangle(box, layer);
+          } else {
+            net->addPolygon(box, layer);
+            if (kind == DrcDesignSource::RowKind::kPatch) {
+              packed_patches.emplace_back(net, box, z);
+            } else if (flags & DrcDesignSource::kTaperedRow) {
+              net->addTaperedRect(box, z);
+            } else if (owner->hasNDR() && router_cfg_->AUTO_TAPER_NDR_NETS) {
+              net->addNonTaperedRect(box, z);
+            }
+          }
+        });
+    for (const auto& [net, box, z] : packed_patches) {
+      for (const auto& other : net->getNonTaperedRects(z)) {
+        if (other.intersects(box)) {
+          net->addNonTaperedRect(box, z);
+          break;
+        }
+      }
+    }
+  }
   for (const auto& [gNet, patches] : pwires) {
     for (auto pwire : patches) {
       odb::Rect box = pwire->getBBox();
@@ -474,8 +540,20 @@ void FlexGCWorker::Impl::initNetsFromDesign(const frDesign* design)
   }
 }
 
+// True when net has no routed polygon or rectangle on layer.
+static bool fixedOnly(const gcNet* net, frLayerNum layer)
+{
+  const auto& routed = net->getPolygons(layer, false);
+  return routed.begin() == routed.end()
+         && net->getRectangles(layer, false).empty();
+}
+
 void FlexGCWorker::Impl::initNet_pins_polygon(gcNet* net)
 {
+  if (standalone_) {
+    drc_session_->polygons(net);
+    return;
+  }
   int numLayers = getTech()->getLayers().size();
   // init pin from polygons
   std::vector<gtl::polygon_90_set_data<frCoord>> layerPolys(numLayers);
@@ -510,6 +588,9 @@ void FlexGCWorker::Impl::initNet_pins_polygonEdges_getFixedPolygonEdges(
   odb::Point bp, ep, firstPt;
   // get fixed polygon edges from polygons
   for (int i = 0; i < numLayers; i++) {
+    if (standalone_ && net->getIndexOmittedLayers().contains(i)) {
+      continue;
+    }
     polys.clear();
     net->getPolygons(i, true).get(polys);
     for (auto& poly : polys) {
@@ -547,6 +628,9 @@ void FlexGCWorker::Impl::initNet_pins_polygonEdges_getFixedPolygonEdges(
   }
   // for rectangles input --> non-merge scenario
   for (int i = 0; i < numLayers; i++) {
+    if (standalone_ && net->getIndexOmittedLayers().contains(i)) {
+      continue;
+    }
     for (auto& rect : net->getRectangles(i, true)) {
       fixedPolygonEdges[i].insert(
           std::make_pair(odb::Point(gtl::xl(rect), gtl::yl(rect)),
@@ -896,8 +980,17 @@ void FlexGCWorker::Impl::initNet_pins_maxRectangles_getFixedMaxRectangles(
   int numLayers = getTech()->getLayers().size();
   std::vector<gtl::rectangle_data<frCoord>> rects;
   for (int i = 0; i < numLayers; i++) {
+    if (standalone_
+        && (fixedOnly(net, i) || net->getIndexMemberships().contains(i)
+            || net->getIndexOmittedLayers().contains(i))) {
+      continue;
+    }
     rects.clear();
-    gtl::get_max_rectangles(rects, net->getPolygons(i, true));
+    if (standalone_ && net->getIndexFixedRectangles().contains(i)) {
+      rects = net->getIndexFixedRectangles().at(i);
+    } else {
+      gtl::get_max_rectangles(rects, net->getPolygons(i, true));
+    }
     for (auto& rect : rects) {
       fixedMaxRectangles[i].insert(
           std::make_pair(odb::Point(gtl::xl(rect), gtl::yl(rect)),
@@ -925,10 +1018,20 @@ void FlexGCWorker::Impl::initNet_pins_maxRectangles_helper(
   rectangle->setLayerNum(i);
   rectangle->addToPin(pin);
   rectangle->addToNet(net);
-  if (fixedMaxRectangles[i].find(
-          std::make_pair(odb::Point(gtl::xl(rect), gtl::yl(rect)),
-                         odb::Point(gtl::xh(rect), gtl::yh(rect))))
-      != fixedMaxRectangles[i].end()) {
+  bool fixed = false;
+  if (standalone_ && net->getIndexMemberships().contains(i)) {
+    // The index classified this pin's rectangles on this layer.
+    fixed = net->getIndexMemberships()
+                .at(i)
+                .at(pin->getId())
+                .rectangles.at(pin->getMaxRectangles().size());
+  } else {
+    fixed = (standalone_ && fixedOnly(net, i))
+            || fixedMaxRectangles[i].contains(
+                std::make_pair(odb::Point(gtl::xl(rect), gtl::yl(rect)),
+                               odb::Point(gtl::xh(rect), gtl::yh(rect))));
+  }
+  if (fixed) {
     // fixed max rectangles
     rectangle->setFixed(true);
     // cntFixed++;
@@ -966,7 +1069,11 @@ void FlexGCWorker::Impl::initNet_pins_maxRectangles(gcNet* net)
   for (int i = 0; i < numLayers; i++) {
     for (auto& pin : net->getPins(i)) {
       rects.clear();
-      gtl::get_max_rectangles(rects, *(pin->getPolygon()));
+      if (standalone_) {
+        drc_session_->rectangles(i, pin->getId(), rects);
+      } else {
+        gtl::get_max_rectangles(rects, *pin->getPolygon());
+      }
       for (auto& rect : rects) {
         initNet_pins_maxRectangles_helper(
             net, pin.get(), rect, i, fixedMaxRectangles);
@@ -977,6 +1084,19 @@ void FlexGCWorker::Impl::initNet_pins_maxRectangles(gcNet* net)
 
 void FlexGCWorker::Impl::initNet(gcNet* net)
 {
+  if (standalone_) {
+    DrcTileSession::prepareNet(net, getTech(), drc_session_);
+    initNet_pins_polygon(net);
+    if (!NetGeometryBatch::initialize(net, getTech())) {
+      initNet_pins_polygonEdges(net);
+      initNet_pins_polygonCorners(net);
+    }
+    initNet_pins_maxRectangles(net);
+    net->getIndexFixedPolygons().clear();
+    net->getIndexFixedRectangles().clear();
+    net->getIndexMemberships().clear();
+    return;
+  }
   initNet_pins_polygon(net);
   initNet_pins_polygonEdges(net);
   initNet_pins_polygonCorners(net);
@@ -985,6 +1105,20 @@ void FlexGCWorker::Impl::initNet(gcNet* net)
 
 void FlexGCWorker::Impl::initNets()
 {
+  if (standalone_) {
+    std::vector<gcNet*> nets;
+    for (const auto& net : getNets()) {
+      nets.push_back(net.get());
+    }
+    DrcTileSession::initialize(
+        nets,
+        getTech(),
+        drc_session_,
+        [this](gcNet* net) { initNet(net); },
+        router_cfg_->USEMINSPACING_OBS,
+        standalone_limits_);
+    return;
+  }
   for (auto& uNet : getNets()) {
     auto net = uNet.get();
     initNet(net);
@@ -993,7 +1127,14 @@ void FlexGCWorker::Impl::initNets()
 
 void FlexGCWorker::Impl::initRegionQuery()
 {
-  getWorkerRegionQuery().init(getTech()->getLayers().size());
+  if (standalone_ && drc_session_) {
+    drc_session_->buildIndex(getNets());
+    // buildIndex assigns the index entry ids; attributes packed under the
+    // previous ids no longer apply.
+    metal_rects_.clear();
+    metal_rect_ready_.clear();
+  }
+  getWorkerRegionQuery().init(getTech()->getLayers().size(), drc_session_);
 }
 
 // init initializes all nets from frDesign if no drWorker is provided

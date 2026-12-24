@@ -22,7 +22,9 @@
 #include "drt-global.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
+#include "gc/DrcTileSession.h"  // IWYU pragma: keep
 #include "gc/FlexGC_impl.h"
+#include "gc/StandaloneLimits.h"
 #include "utl/Logger.h"
 
 namespace drt {
@@ -253,9 +255,30 @@ odb::Rect FlexGCWorker::Impl::getExtBox(const frViaDef* via_def) const
   return box;
 }
 
+bool FlexGCWorker::isStandaloneCheck() const
+{
+  return impl_->standalone_;
+}
+
 const std::vector<std::unique_ptr<frMarker>>& FlexGCWorker::getMarkers() const
 {
   return impl_->markers_;
+}
+
+std::vector<frLayerNum> FlexGCWorker::getIndexedLayers() const
+{
+  std::vector<frLayerNum> layers;
+  const auto& session = impl_->drc_session_;
+  if (session) {
+    for (const auto& [layer, rules] : session->indexed_cut_layers) {
+      layers.push_back(static_cast<frLayerNum>(layer));
+    }
+    for (const auto layer : session->indexed_metal_layers) {
+      layers.push_back(static_cast<frLayerNum>(layer));
+    }
+    std::ranges::sort(layers);
+  }
+  return layers;
 }
 
 const std::vector<std::unique_ptr<drPatchWire>>& FlexGCWorker::getPWires() const
@@ -294,6 +317,12 @@ gcNet* FlexGCWorker::getTargetNet()
 void FlexGCWorker::setEnableSurgicalFix(bool in)
 {
   impl_->surgicalFixEnabled_ = in;
+}
+
+void FlexGCWorker::setStandaloneCheck(bool in, const StandaloneLimits& limits)
+{
+  impl_->standalone_ = in;
+  impl_->standalone_limits_ = limits;
 }
 
 void FlexGCWorker::resetTargetNet()

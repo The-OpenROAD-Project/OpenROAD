@@ -67,14 +67,71 @@ struct GCFixture : public Fixture
 
     // Run the GC engine
     const odb::Rect work(0, 0, 2000, 2000);
-    worker.setExtBox(work);
-    worker.setDrcBox(work);
+    runWorker(work, work);
+  }
 
+  void ignoreRectMinStep()
+  {
+    worker.setIgnoreRectMinStep();
+    ignore_rect_min_step_ = true;
+  }
+
+  void runWorker(const odb::Rect& ext_box, const odb::Rect& drc_box)
+  {
+    worker.setExtBox(ext_box);
+    worker.setDrcBox(drc_box);
     worker.init(design.get());
     worker.main();
+    ext_box_ = ext_box;
+    drc_box_ = drc_box;
+    checked_ = true;
+  }
+
+ protected:
+  // Every case that ran the checker is checked again by a standalone
+  // check_drc worker on the same design and boxes. Both must report the same
+  // markers, with multiplicity.
+  void TearDown() override
+  {
+    if (!checked_ || HasFatalFailure()) {
+      return;
+    }
+    FlexGCWorker standalone(design->getTech(), logger.get(), router_cfg.get());
+    standalone.setExtBox(ext_box_);
+    standalone.setDrcBox(drc_box_);
+    if (ignore_rect_min_step_) {
+      standalone.setIgnoreRectMinStep();
+    }
+    standalone.setStandaloneCheck(true);
+    standalone.init(design.get());
+    standalone.main();
+    EXPECT_EQ(markerList(standalone.getMarkers()),
+              markerList(worker.getMarkers()));
+  }
+
+ public:
+  using MarkerKey = std::
+      tuple<odb::Rect, frLayerNum, frConstraint*, std::vector<frBlockObject*>>;
+  static std::vector<MarkerKey> markerList(
+      const std::vector<std::unique_ptr<frMarker>>& markers)
+  {
+    std::vector<MarkerKey> keys;
+    for (const auto& marker : markers) {
+      const auto& srcs = marker->getSrcs();
+      keys.emplace_back(marker->getBBox(),
+                        marker->getLayerNum(),
+                        marker->getConstraint(),
+                        std::vector<frBlockObject*>(srcs.begin(), srcs.end()));
+    }
+    std::ranges::sort(keys);
+    return keys;
   }
 
   FlexGCWorker worker;
+  odb::Rect ext_box_;
+  odb::Rect drc_box_;
+  bool ignore_rect_min_step_ = false;
+  bool checked_ = false;
 };
 
 template <typename T>
@@ -135,10 +192,8 @@ class GCWorkerBoundaryFixture : public FixtureWithParam<std::tuple<bool, bool>>
 
   void runBoundaryGC(int ext_min)
   {
-    worker.setExtBox(box(ext_min, -2000, 52000, 26000));
-    worker.setDrcBox(box(28900, -500, 50500, 24500));
-    worker.init(design.get());
-    worker.main();
+    runWorker(box(ext_min, -2000, 52000, 26000),
+              box(28900, -500, 50500, 24500));
   }
 };
 
@@ -168,11 +223,8 @@ TEST_P(GCWorkerBoundaryFixture, connected_metal_crossing_context)
 TEST_P(GCWorkerBoundaryFixture, real_gap)
 {
   makeBoundaryDesign(false);
-  worker.setExtBox(box(27000, 2500, 28000, 4000));
   // The genuine marker straddles the checking-region boundary.
-  worker.setDrcBox(box(27290, 2700, 27900, 3900));
-  worker.init(design.get());
-  worker.main();
+  runWorker(box(27000, 2500, 28000, 4000), box(27290, 2700, 27900, 3900));
   const auto& markers = worker.getMarkers();
   ASSERT_EQ(markers.size(), 1);
   testMarker(markers.front().get(),
@@ -814,7 +866,7 @@ TEST_F(GCFixture, min_step58_minadjlength_ignore_rect)
   makePathseg(n_step, 2, {0, 500}, {500, 500});
   makePathseg(n_step, 2, {200, 470}, {200, 570});
 
-  worker.setIgnoreRectMinStep();
+  ignoreRectMinStep();
   runGC();
 
   auto& markers = worker.getMarkers();
@@ -835,7 +887,7 @@ TEST_F(GCFixture, min_step_enforced_with_ignore_rect)
   makePathseg(n1, 2, {0, 0}, {200, 0});
   makePathseg(n1, 2, {100, 20}, {200, 20});
 
-  worker.setIgnoreRectMinStep();
+  ignoreRectMinStep();
   runGC();
 
   EXPECT_EQ(worker.getMarkers().size(), 1);
@@ -1232,6 +1284,103 @@ TEST_F(GCFixture, spacing_table_infl_horizontal)
              2,
              frConstraintTypeEnum::frcSpacingTableInfluenceConstraint,
              odb::Rect(150, 250, 250, 450));
+}
+
+// With a PRL spacing table, m1 meets every other condition of the geometry
+// index; its spacing table influence rule must keep it with the existing
+// FlexGC check. TearDown checks the layer again with a standalone worker.
+TEST_F(GCFixture, spacing_table_infl_with_prl_table)
+{
+  // Setup
+  fr2DLookupTbl<frCoord, frCoord, frCoord> tbl(
+      "WIDTH", {0}, "PARALLELRUNLENGTH", {0}, {{40}});
+  auto spacing = std::make_unique<frSpacingTablePrlConstraint>(tbl);
+  design->getTech()->getLayer(2)->setMinSpacing(spacing.get());
+  design->getTech()->addUConstraint(std::move(spacing));
+  makeSpacingTableInfluenceConstraint(2, {10}, {{200, 100}});
+
+  frNet* n1 = makeNet("n1");
+
+  makePathseg(n1, 2, {50, 0}, {50, 200});
+  makePathseg(n1, 2, {0, 100}, {350, 100});
+  makePathseg(n1, 2, {0, 250}, {350, 250});
+
+  runGC();
+
+  // Test the results
+  auto& markers = worker.getMarkers();
+
+  ASSERT_EQ(markers.size(), 1);
+  testMarker(markers[0].get(),
+             2,
+             frConstraintTypeEnum::frcSpacingTableInfluenceConstraint,
+             odb::Rect(100, 150, 300, 200));
+}
+
+// A PRL table whose last value is not its largest. FlexGC looks for spacing
+// partners as far as the table's last value (findMax), so it does not see
+// this pair 200 apart although the table asks 300 for it. The standalone
+// check must pair the same rectangles; TearDown compares the two workers.
+TEST_F(GCFixture, spacing_prl_last_value_not_largest)
+{
+  // Setup
+  fr2DLookupTbl<frCoord, frCoord, frCoord> tbl("WIDTH",
+                                               {0, 200},
+                                               "PARALLELRUNLENGTH",
+                                               {0, 400},
+                                               {{100, 300}, {200, 150}});
+  auto spacing = std::make_unique<frSpacingTablePrlConstraint>(tbl);
+  ASSERT_LT(spacing->findMax(), 300);
+  design->getTech()->getLayer(2)->setMinSpacing(spacing.get());
+  design->getTech()->addUConstraint(std::move(spacing));
+
+  frNet* n1 = makeNet("n1");
+  frNet* n2 = makeNet("n2");
+
+  makePathseg(n1, 2, {0, 0}, {1000, 0});
+  makePathseg(n2, 2, {0, 300}, {1000, 300});
+
+  runGC();
+
+  // Test the results
+  EXPECT_TRUE(worker.getMarkers().empty());
+}
+
+// Two pins of different nets overlap; n1's route only touches the overlap,
+// so FlexGC reports no short. A zero-length route segment of n1 inside the
+// overlap has no area and adds nothing to n1's route; the standalone check
+// must not treat it as route there either. TearDown compares the workers.
+TEST_F(GCFixture, short_zero_area_route_in_fixed_overlap)
+{
+  // Setup
+  fr2DLookupTbl<frCoord, frCoord, frCoord> tbl(
+      "WIDTH", {0}, "PARALLELRUNLENGTH", {0}, {{100}});
+  auto spacing = std::make_unique<frSpacingTablePrlConstraint>(tbl);
+  design->getTech()->getLayer(2)->setMinSpacing(spacing.get());
+  design->getTech()->addUConstraint(std::move(spacing));
+
+  frNet* n1 = makeNet("n1");
+  frNet* n2 = makeNet("n2");
+
+  auto [block, master] = makeMacro("PINS");
+  makeMacroPin(block, "a", 0, 0, 100, 100, 2);
+  makeMacroPin(block, "b", 0, 50, 100, 150, 2);
+  auto* inst = makeInst("i1", block, master);
+  auto* term_a = inst->getInstTerms()[0].get();
+  auto* term_b = inst->getInstTerms()[1].get();
+  term_a->addToNet(n1);
+  n1->addInstTerm(term_a);
+  term_b->addToNet(n2);
+  n2->addInstTerm(term_b);
+
+  makePathseg(n1, 2, {100, 50}, {200, 50});
+  // Zero length and truncated ends: its box is (40, 70) - (60, 70).
+  makePathseg(n1, 2, {50, 70}, {50, 70}, 20);
+
+  runGC();
+
+  // Test the results
+  EXPECT_TRUE(worker.getMarkers().empty());
 }
 
 // Check for a spacing table twowidths violation.

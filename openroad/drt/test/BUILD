@@ -52,6 +52,9 @@ COMPULSORY_TESTS = [
 
 PASSFAIL_TESTS = [
     "check_drc_after_route",
+    "check_drc_box",
+    "check_drc_fallback",
+    "check_drc_influence",
     "check_drc_top_level_term",
     "check_drc_top_level_term_twice",
     "check_drc_twice",
@@ -146,6 +149,9 @@ filegroup(
             "drc_test.def",
             "drc_test.drcok",
         ] if test_name in [
+            "check_drc_box",
+            "check_drc_fallback",
+            "check_drc_influence",
             "check_drc_twice",
         ] else []) + ([
             "top_level_term.def",
@@ -349,6 +355,30 @@ cc_test(
     deps = [
         "//openroad/drt:base_types",
         "//openroad/drt:db",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "CheckDrcLimitRerunTest",
+    srcs = ["CheckDrcLimitRerunTest.cpp"],
+    data = [
+        "Nangate45/Nangate45_stdcell.lef",
+        "Nangate45/Nangate45_tech.lef",
+        "check_drc_influence.drcok",
+        "drc_test.def",
+        "drc_test.drcok",
+    ],
+    includes = ["../src"],
+    deps = [
+        "//openroad/drt",
+        "//openroad/drt:db",
+        "//openroad/drt:drt_impl",
+        "//openroad/dst",
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
+        "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

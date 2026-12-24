@@ -53,6 +53,8 @@ class drUpdate;
 struct frDebugSettings;
 struct FlexDRViaData;
 class frMarker;
+struct StandaloneLimits;
+struct CheckDRCStats;
 struct RouterConfiguration;
 class AbstractGraphicsFactory;
 class frViaDef;
@@ -242,8 +244,29 @@ class TritonRoute : public PinAccessService, public DetailedRouteService
   void applyUpdates(const std::vector<std::vector<drUpdate>>& updates);
   void getDRCMarkers(std::list<std::unique_ptr<frMarker>>& markers,
                      const odb::Rect& requiredDrcBox);
+  // checkDRC with explicit capacity limits for the standalone path.
+  // Returns what the check did.
+  CheckDRCStats checkDRCWithLimits(const char* filename,
+                                   int x1,
+                                   int y1,
+                                   int x2,
+                                   int y2,
+                                   const std::string& marker_name,
+                                   int num_threads,
+                                   const StandaloneLimits& limits);
+  // One complete check: the standalone path with these limits, or the
+  // existing FlexGC check (getDRCMarkers) when standalone_limits is null.
+  CheckDRCStats checkDRCOnce(const char* filename,
+                             int x1,
+                             int y1,
+                             int x2,
+                             int y2,
+                             const std::string& marker_name,
+                             int num_threads,
+                             const StandaloneLimits* standalone_limits);
   void repairPDNVias();
   friend class FlexDR;
+  friend class CheckDrcLimitRerunTest;
 };
 
 }  // namespace drt

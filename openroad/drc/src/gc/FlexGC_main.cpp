@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <list>
 #include <map>
@@ -29,8 +30,13 @@
 #include "db/tech/frViaDef.h"
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
+#include "gc/DrcGeometryIndex.h"
+#include "gc/DrcTileSession.h"
 #include "gc/FlexGC.h"
 #include "gc/FlexGC_impl.h"
+#include "gc/MetalQueryTask.h"
+#include "gc/MetalSpacingFilter.h"
+#include "gc/StandaloneLimits.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -39,6 +45,9 @@
 using odb::dbTechLayerType;
 
 namespace drt {
+
+using MetalPairKind = DrcGeometryIndex::MetalPairKind;
+using CutPairKind = DrcGeometryIndex::CutPairKind;
 
 using polygon_t = bg::model::polygon<point_t>;
 using mpolygon_t = bg::model::multi_polygon<polygon_t>;
@@ -936,6 +945,74 @@ void FlexGCWorker::Impl::checkMetalSpacing_main(gcRect* rect,
   consumeMetalSpacing(rect, checkNDRs, isSpcRect, queryBox, result);
 }
 
+const MetalSpacingFilter::Rule& FlexGCWorker::Impl::packMetalRule(
+    frLayerNum layer)
+{
+  auto& rule = metal_rules_.at(layer);
+  if (rule.initialized) {
+    return rule;
+  }
+  rule.initialized = true;
+  // The index metal rule has no OBS spacing field. Leave the whole layer to
+  // FlexGC's unfiltered check when such an owner is present.
+  for (const auto& net : getNets()) {
+    if (net->getMinSpacing() != -1) {
+      return rule;
+    }
+  }
+  static_cast<MetalSpacingFilter::Table&>(rule)
+      = DrcTileSession::prlTable(getTech()->getLayer(layer));
+  // A table the filter cannot represent leaves the layer to FlexGC's
+  // unfiltered check.
+  rule.supported = rule.valid();
+  return rule;
+}
+
+const MetalSpacingFilter::Rect& FlexGCWorker::Impl::packMetalRect(uint32_t id)
+{
+  const auto& handles = drc_session_->rectangle_handles;
+  if (metal_rects_.size() != handles.size()) {
+    metal_rects_.resize(handles.size());
+    metal_rect_ready_.resize(handles.size());
+  }
+  if (metal_rect_ready_[id]) {
+    return metal_rects_[id];
+  }
+  gcRect* rect = handles[id];
+  auto* net = rect->getNet();
+  auto* layer = getTech()->getLayer(rect->getLayerNum());
+  auto width = rect->width();
+  uint32_t flags = rect->isFixed() ? MetalSpacingFilter::kFixed : 0;
+  if (net->isBlockage()) {
+    flags |= MetalSpacingFilter::kBlockage;
+    if (router_cfg_->USEMINSPACING_OBS) {
+      width = layer->getWidth();
+    }
+    if (net->getDesignRuleWidth() != -1) {
+      width = net->getDesignRuleWidth();
+    }
+  } else if (net->getOwner() && isPG(net->getOwner())) {
+    flags |= MetalSpacingFilter::kPowerGround;
+  }
+  frCoord ndr_spacing = 0;
+  if (!rect->isFixed() && net->isNondefault() && !rect->isTapered()) {
+    ndr_spacing = net->getFrNet()->getNondefaultRule()->getSpacing(
+        rect->getLayerNum() / 2 - 1);
+  }
+  metal_rects_[id] = {
+      .xl = gtl::xl(*rect),
+      .yl = gtl::yl(*rect),
+      .xh = gtl::xh(*rect),
+      .yh = gtl::yh(*rect),
+      .width = width,
+      .ndr_spacing = ndr_spacing,
+      .net = static_cast<uint32_t>(net->getId()),
+      .flags = flags,
+  };
+  metal_rect_ready_[id] = true;
+  return metal_rects_[id];
+}
+
 box_t FlexGCWorker::Impl::metalSpacingBox(gcRect* rect, bool checkNDRs)
 {
   auto layerNum = rect->getLayerNum();
@@ -978,8 +1055,336 @@ void FlexGCWorker::Impl::consumeMetalSpacing(
   }
 }
 
+// The rule a pair the index found violates.
+static frConstraint* metalPairConstraint(frLayer* layer, MetalPairKind kind)
+{
+  switch (kind) {
+    case MetalPairKind::kShort:
+      return layer->getShortConstraint();
+    case MetalPairKind::kInsufficientMetal:
+      return layer->getNonSufficientMetalConstraint();
+    default:
+      return layer->getMinSpacing();
+  }
+}
+
+static frConstraint* cutPairConstraint(frLayer* layer,
+                                       CutPairKind kind,
+                                       frConstraint* rule)
+{
+  if (kind == CutPairKind::kShort) {
+    return layer->getShortConstraint();
+  }
+  return rule;
+}
+
+void FlexGCWorker::Impl::prepareIndexMetalLayer(
+    frLayerNum layer,
+    const MetalSpacingFilter::Rule& rule)
+{
+  using MetalAttributes = DrcGeometryIndex::MetalAttributes;
+  using MetalRule = DrcGeometryIndex::MetalRule;
+  auto& session = *drc_session_;
+  if (!session.metal_ready.at(layer)) {
+    MetalRule metal_rule = rule;
+    std::vector<std::pair<uint32_t, MetalAttributes>> attributes;
+    const auto& ids = session.layer_rectangle_ids.at(layer);
+    attributes.reserve(ids.size());
+    for (auto id : ids) {
+      const auto& a = packMetalRect(id);
+      attributes.push_back(
+          {id,
+           {.width = a.width, .ndr_spacing = a.ndr_spacing, .flags = a.flags}});
+    }
+    session.geometry_index.setMetalAttributes(
+        static_cast<uint32_t>(layer), std::move(metal_rule), attributes);
+    session.metal_ready[layer] = true;
+  }
+}
+
+bool FlexGCWorker::Impl::indexMetalBatch(
+    const std::vector<MetalQueryTask>& tasks,
+    bool ndr,
+    std::vector<std::vector<DrcGeometryIndex::MetalEvent>>& events)
+{
+  using MetalTask = DrcGeometryIndex::MetalTask;
+  if (!getWorkerRegionQuery().indexQueriesActive()) {
+    return false;
+  }
+  auto first = std::ranges::find_if(
+      tasks, [](const auto& t) { return t.rect && !t.special; });
+  if (first == tasks.end()) {
+    return false;
+  }
+  const auto layer = first->rect->getLayerNum();
+  const auto& rule = packMetalRule(layer);
+  if (!rule.supported) {
+    return false;
+  }
+  auto& session = *drc_session_;
+  prepareIndexMetalLayer(layer, rule);
+  std::vector<MetalTask> batch;
+  std::vector<size_t> positions;
+  for (size_t i = 0; i < tasks.size(); ++i) {
+    const auto& t = tasks[i];
+    if (t.rect && !t.special) {
+      batch.push_back({
+          .id = session.rectangle_ids.at(t.rect),
+          .xl = static_cast<int32_t>(bg::get<0, 0>(t.box)),
+          .yl = static_cast<int32_t>(bg::get<0, 1>(t.box)),
+          .xh = static_cast<int32_t>(bg::get<1, 0>(t.box)),
+          .yh = static_cast<int32_t>(bg::get<1, 1>(t.box)),
+      });
+      positions.push_back(i);
+    }
+  }
+  auto result = session.geometry_index.metalBatch(
+      static_cast<uint32_t>(layer), ndr, batch);
+  for (size_t k = 0; k < positions.size(); ++k) {
+    events[positions[k]] = std::move(result.events[k]);
+  }
+  return true;
+}
+
+FlexGCWorker::Impl::IndexMarkerSide FlexGCWorker::Impl::indexMarkerSide(
+    gcRect* rect)
+{
+  return {
+      .owner = rect->getNet()->getOwner(),
+      .box = odb::Rect(
+          gtl::xl(*rect), gtl::yl(*rect), gtl::xh(*rect), gtl::yh(*rect)),
+      .fixed = rect->isFixed(),
+  };
+}
+
+void FlexGCWorker::Impl::addIndexMarker(const odb::Rect& bbox,
+                                        frLayerNum layer,
+                                        frConstraint* con,
+                                        const IndexMarkerSide& victim,
+                                        const IndexMarkerSide& aggressor)
+{
+  auto marker = std::make_unique<frMarker>();
+  marker->setBBox(bbox);
+  marker->setLayerNum(layer);
+  marker->setConstraint(con);
+  marker->addSrc(victim.owner);
+  marker->addVictim(victim.owner,
+                    std::make_tuple(layer, victim.box, victim.fixed));
+  marker->addSrc(aggressor.owner);
+  marker->addAggressor(aggressor.owner,
+                       std::make_tuple(layer, aggressor.box, aggressor.fixed));
+  addMarker(std::move(marker));
+}
+
+void FlexGCWorker::Impl::consumeIndexMetal(
+    gcRect* a,
+    bool ndr,
+    const box_t& box,
+    const std::vector<DrcGeometryIndex::MetalEvent>& events)
+{
+  // As in FlexGC, the special-spacing rectangles are checked before the
+  // normal hits.
+  std::vector<rq_box_value_t<gcRect*>> empty;
+  consumeMetalSpacing(a, ndr, false, box, empty);
+  for (const auto& event : events) {
+    const auto kind = event.kind;
+    const auto id = event.id;
+    requireInvariant(id < drc_session_->rectangle_handles.size()
+                         && drc_session_->rectangle_handles[id],
+                     "metal event with an unknown rectangle");
+    auto* b = drc_session_->rectangle_handles[id];
+    if (kind == MetalPairKind::kUseExistingCheck) {
+      checkMetalSpacing_main(a, b, ndr, false);
+    } else {
+      const auto layer = a->getLayerNum();
+      frConstraint* constraint
+          = metalPairConstraint(getTech()->getLayer(layer), kind);
+      addIndexMarker(odb::Rect(event.xl, event.yl, event.xh, event.yh),
+                     layer,
+                     constraint,
+                     indexMarkerSide(a),
+                     indexMarkerSide(b));
+    }
+  }
+}
+
+void FlexGCWorker::Impl::checkIndexedMetalLayer(frLayerNum layer)
+{
+  requireInvariant(!getRouteContext(),
+                   "indexed metal check in a routing worker");
+  auto& session = *drc_session_;
+  // Pair the rectangles the existing check pairs: its query reaches the
+  // value checkMetalSpacing_main uses. An indexed layer has no spacing range
+  // rules, so metalSpacingBox adds nothing to it.
+  const bool checkNDRs = !router_cfg_->AUTO_TAPER_NDR_NETS;
+  const auto reply = session.geometry_index.indexedMetalLayer(
+      static_cast<uint32_t>(layer),
+      checkMetalSpacing_getMaxSpcVal(layer, checkNDRs));
+  for (const auto& e : reply.events) {
+    requireInvariant(e.a.net < getNets().size() && e.b.net < getNets().size(),
+                     "indexed metal event with an unknown net");
+    auto* a = getNets()[e.a.net].get();
+    auto* b = getNets()[e.b.net].get();
+    if (e.kind == MetalPairKind::kUseExistingCheck) {
+      gcRect ra, rb;
+      ra.setRect(pairSideBox(e.a));
+      rb.setRect(pairSideBox(e.b));
+      ra.setLayerNum(layer);
+      rb.setLayerNum(layer);
+      ra.addToNet(a);
+      rb.addToNet(b);
+      ra.setFixed(e.a.fixed);
+      rb.setFixed(e.b.fixed);
+      // The existing spacing check needs only these two rectangles and the
+      // nets' shape sets, not gcPins, edges or corners.
+      checkMetalSpacing_main(&ra, &rb, false, false);
+    } else {
+      frConstraint* con
+          = metalPairConstraint(getTech()->getLayer(layer), e.kind);
+      addIndexMarker(
+          odb::Rect(e.xl, e.yl, e.xh, e.yh),
+          layer,
+          con,
+          {.owner = a->getOwner(), .box = pairSideBox(e.a), .fixed = e.a.fixed},
+          {
+              .owner = b->getOwner(),
+              .box = pairSideBox(e.b),
+              .fixed = e.b.fixed,
+          });
+    }
+  }
+}
+
+void FlexGCWorker::Impl::flushMetalTasks(int layer,
+                                         frLayer* currLayer,
+                                         bool checkNDRs,
+                                         std::vector<MetalQueryTask>& tasks)
+{
+  if (tasks.empty()) {
+    return;
+  }
+  const auto checkForbiddenSpacing = [&](gcRect* rect) {
+    if (currLayer->hasTwoWiresForbiddenSpacingConstraints()) {
+      for (auto* con : currLayer->getTwoWiresForbiddenSpacingConstraints()) {
+        checkTwoWiresForbiddenSpc_main(rect, con);
+      }
+    }
+    if (currLayer->hasForbiddenSpacingConstraints()) {
+      for (auto* con : currLayer->getForbiddenSpacingConstraints()) {
+        checkForbiddenSpc_main(rect, con);
+      }
+    }
+  };
+  for (size_t begin = 0; begin < tasks.size();) {
+    std::vector<std::vector<rq_box_value_t<gcRect*>>> results(tasks.size());
+    std::vector<bool> ready(tasks.size(), false);
+    std::vector<std::vector<DrcGeometryIndex::MetalEvent>> index_events(
+        tasks.size());
+    const bool received
+        = begin == 0 && indexMetalBatch(tasks, checkNDRs, index_events);
+    auto end = received ? tasks.size()
+                        : getWorkerRegionQuery().queryMaxRectangles(
+                              tasks, begin, layer, results, ready);
+    requireInvariant(end > begin, "query batch made no progress");
+    for (size_t i = begin; i < end; ++i) {
+      auto& task = tasks[i];
+      if (!task.rect) {
+        checkMetalSpacing_wrongDir(task.pin, currLayer);
+      } else if (received && !task.special) {
+        consumeIndexMetal(task.rect, checkNDRs, task.box, index_events[i]);
+      } else if (ready[i]) {
+        consumeMetalSpacing(
+            task.rect, checkNDRs, task.special, task.box, results[i]);
+      } else {
+        checkMetalSpacing_main(task.rect, checkNDRs, task.special);
+      }
+      if (task.rect && !task.special) {
+        checkForbiddenSpacing(task.rect);
+      }
+    }
+    begin = end;
+  }
+  tasks.clear();
+}
+
+void FlexGCWorker::Impl::enqueueMetalRect(int layer,
+                                          frLayer* currLayer,
+                                          bool checkNDRs,
+                                          gcRect* rect,
+                                          gcPin* pin,
+                                          bool special,
+                                          std::vector<MetalQueryTask>& tasks)
+{
+  if (rect && rect->getLayerNum() != layer) {
+    flushMetalTasks(layer, currLayer, checkNDRs, tasks);
+    checkMetalSpacing_main(rect, checkNDRs, special);
+    return;
+  }
+  MetalQueryTask task;
+  task.rect = rect;
+  task.pin = pin;
+  task.special = special;
+  if (rect) {
+    task.box = metalSpacingBox(rect, checkNDRs);
+  }
+  tasks.push_back(task);
+  if (tasks.size() == kMetalQueryBatchTasks) {
+    flushMetalTasks(layer, currLayer, checkNDRs, tasks);
+  }
+}
+
+void FlexGCWorker::Impl::enqueueMetalNet(int layer,
+                                         frLayer* currLayer,
+                                         bool checkNDRs,
+                                         gcNet* net,
+                                         std::vector<MetalQueryTask>& tasks)
+{
+  for (auto& pin : net->getPins(layer)) {
+    if (currLayer->hasLef58SpacingWrongDirConstraints()) {
+      enqueueMetalRect(
+          layer, currLayer, checkNDRs, nullptr, pin.get(), false, tasks);
+    }
+    for (auto& rect : pin->getMaxRectangles()) {
+      enqueueMetalRect(
+          layer, currLayer, checkNDRs, rect.get(), nullptr, false, tasks);
+    }
+  }
+  // Same order as the existing FlexGC check, including its per-layer
+  // special-rect loop.
+  for (auto& rect : net->getSpecialSpcRects()) {
+    enqueueMetalRect(
+        layer, currLayer, checkNDRs, rect.get(), nullptr, true, tasks);
+  }
+}
+
+void FlexGCWorker::Impl::checkMetalSpacingBatched()
+{
+  const bool checkNDRs = getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS;
+  for (int layer = std::max(getTech()->getBottomLayerNum(), minLayerNum_);
+       layer <= std::min(getTech()->getTopLayerNum(), maxLayerNum_);
+       ++layer) {
+    auto* currLayer = getTech()->getLayer(layer);
+    const bool routing = currLayer->getType() == dbTechLayerType::ROUTING;
+    if (routing && drc_session_
+        && drc_session_->indexed_metal_layers.contains(layer)) {
+      checkIndexedMetalLayer(layer);
+    } else if (routing) {
+      std::vector<MetalQueryTask> tasks;
+      tasks.reserve(kMetalQueryBatchTasks);
+      for (auto& net : getNets()) {
+        enqueueMetalNet(layer, currLayer, checkNDRs, net.get(), tasks);
+      }
+      flushMetalTasks(layer, currLayer, checkNDRs, tasks);
+    }
+  }
+}
+
 void FlexGCWorker::Impl::checkMetalSpacing()
 {
+  if (standalone_) {
+    checkMetalSpacingBatched();
+    return;
+  }
   if (targetNet_) {
     // layer --> net --> polygon --> maxrect
     for (int i = std::max(getTech()->getBottomLayerNum(), minLayerNum_);
@@ -2762,8 +3167,124 @@ void FlexGCWorker::Impl::checkMetalShape_main(gcPin* pin, bool allow_patching)
   checkMetalShape_lef58Area(pin, allow_patching);
 }
 
+void FlexGCWorker::Impl::prepareIndexShapes(bool allow_patching)
+{
+  using ShapeRules = DrcGeometryIndex::ShapeRules;
+  index_shape_events_.clear();
+  if (allow_patching || !drc_session_) {
+    return;
+  }
+  auto& session = *drc_session_;
+  if (!session.index_valid || getTech()->getManufacturingGrid() <= 0) {
+    return;
+  }
+  const auto eligible = [&](int i, frLayer* layer) {
+    if (layer->getType() != dbTechLayerType::ROUTING
+        || (session.rectangle_counts.at(i) == 0
+            && !session.indexed_metal_layers.contains(i))) {
+      return false;
+    }
+    // The index does not implement these rules; a layer that has any of them
+    // keeps all its shape checks in FlexGC.
+    if (layer->getMinStepConstraint()
+        || !layer->getLef58MinStepConstraints().empty()
+        || layer->hasLef58AreaConstraint()
+        || layer->getLef58RectOnlyConstraint()
+        || !layer->getMinWidthConstraint() || !layer->getOffGridConstraint()) {
+      return false;
+    }
+    auto* area = layer->getAreaConstraint();
+    if (area && area->getMinArea() < 0) {
+      return false;
+    }
+    bool valid = true;
+    for (auto* hole : layer->getMinEnclosedAreaConstraints()) {
+      valid &= hole->getArea() >= 0;
+    }
+    return valid;
+  };
+  std::vector<ShapeRules> layers;
+  for (int i = std::max(getTech()->getBottomLayerNum(), minLayerNum_);
+       i <= std::min(getTech()->getTopLayerNum(), maxLayerNum_);
+       ++i) {
+    auto* layer = getTech()->getLayer(i);
+    if (eligible(i, layer)) {
+      auto* area = layer->getAreaConstraint();
+      const auto drc_box = getDrcBox(i);
+      ShapeRules rules{
+          .layer = static_cast<uint32_t>(i),
+          .width_rule
+          = static_cast<uint32_t>(layer->getMinWidthConstraint()->getId()),
+          .grid_rule
+          = static_cast<uint32_t>(layer->getOffGridConstraint()->getId()),
+          .area_rule = area ? static_cast<uint32_t>(area->getId())
+                            : DrcGeometryIndex::kNone,
+          .min_area = area ? static_cast<uint32_t>(area->getMinArea()) : 0,
+          .xl = drc_box.xMin(),
+          .yl = drc_box.yMin(),
+          .xh = drc_box.xMax(),
+          .yh = drc_box.yMax(),
+          .holes = {},
+      };
+      for (auto* hole : layer->getMinEnclosedAreaConstraints()) {
+        rules.holes.push_back({
+            .rule = static_cast<uint32_t>(hole->getId()),
+            .min_area = static_cast<uint32_t>(hole->getArea()),
+        });
+      }
+      layers.push_back(std::move(rules));
+    }
+  }
+  if (layers.empty()) {
+    return;
+  }
+  auto replies = session.geometry_index.shapeBatch(
+      DrcGeometryIndex::kNone, ignoreMinArea_, layers);
+  for (auto& reply : replies) {
+    requireInvariant(reply.layer < getTech()->getLayers().size()
+                         && !index_shape_events_.contains(reply.layer),
+                     "shape reply for an unknown or repeated layer");
+    if (!reply.fallback) {
+      index_shape_events_.emplace(reply.layer, std::move(reply.events));
+    }
+  }
+}
+
+bool FlexGCWorker::Impl::consumeIndexShapes(frLayerNum layer)
+{
+  const auto found = index_shape_events_.find(layer);
+  if (found == index_shape_events_.end()) {
+    return false;
+  }
+  for (const auto& event : found->second) {
+    requireInvariant(event.net < getNets().size(),
+                     "shape event with an unknown net");
+    auto* owner = getNets()[event.net]->getOwner();
+    auto* con = getTech()->getConstraint(event.rule);
+    auto* tech_layer = getTech()->getLayer(layer);
+    bool bound = con
+                 && (con == tech_layer->getMinWidthConstraint()
+                     || con == tech_layer->getOffGridConstraint()
+                     || con == tech_layer->getAreaConstraint());
+    for (auto* hole : tech_layer->getMinEnclosedAreaConstraints()) {
+      bound |= con == hole;
+    }
+    requireInvariant(bound, "shape event without a matching rule");
+    const odb::Rect box(event.xl, event.yl, event.xh, event.yh);
+    addIndexMarker(box,
+                   layer,
+                   con,
+                   {.owner = owner, .box = box, .fixed = false},
+                   {.owner = owner, .box = box, .fixed = false});
+  }
+  return true;
+}
+
 void FlexGCWorker::Impl::checkMetalShape(bool allow_patching)
 {
+  if (standalone_) {
+    prepareIndexShapes(allow_patching);
+  }
   if (targetNet_) {
     // layer --> net --> polygon
     for (int i = std::max(getTech()->getBottomLayerNum(), minLayerNum_);
@@ -2786,6 +3307,16 @@ void FlexGCWorker::Impl::checkMetalShape(bool allow_patching)
       if (currLayer->getType() != dbTechLayerType::ROUTING) {
         continue;
       }
+      if (standalone_ && consumeIndexShapes(i)) {
+        continue;
+      }
+      // An indexed routing layer has no gcPins, so the loop below would
+      // check nothing on it.
+      requireInvariant(
+          !standalone_ || !drc_session_
+              || !drc_session_->indexed_metal_layers.contains(
+                  static_cast<uint32_t>(i)),
+          "shape check of an indexed routing layer left to FlexGC");
       for (auto& net : getNets()) {
         for (auto& pin : net->getPins(i)) {
           checkMetalShape_main(pin.get(), allow_patching);
@@ -3724,6 +4255,9 @@ void FlexGCWorker::Impl::checkLef58CutSpacing_main(
 void FlexGCWorker::Impl::checkCutSpacing_main(gcRect* rect,
                                               frCutSpacingConstraint* con)
 {
+  if (standalone_ && consumeIndexCut(rect, con)) {
+    return;
+  }
   auto layerNum = rect->getLayerNum();
   auto maxSpcVal = checkCutSpacing_getMaxSpcVal(con);
   box_t queryBox;
@@ -3840,8 +4374,198 @@ void FlexGCWorker::Impl::checkCutSpacing_main(gcRect* rect)
   }
 }
 
+bool FlexGCWorker::Impl::consumeIndexCut(gcRect* a, frCutSpacingConstraint* con)
+{
+  if (!drc_session_ || !getWorkerRegionQuery().indexQueriesActive()) {
+    return false;
+  }
+  auto& session = *drc_session_;
+  const auto id = session.rectangle_ids.at(a);
+  const auto found = session.cut_events.find({id, con});
+  if (found == session.cut_events.end()) {
+    return false;
+  }
+  for (const auto& event : found->second) {
+    const auto kind = event.kind;
+    const auto target = event.target;
+    requireInvariant(target < session.rectangle_handles.size()
+                         && session.rectangle_handles[target],
+                     "cut event with an unknown rectangle");
+    auto* b = session.rectangle_handles[target];
+    if (kind == CutPairKind::kUseExistingCheck) {
+      checkCutSpacing_main(a, b, con);
+    } else {
+      // The index already found the violation; build only its marker.
+      gtl::rectangle_data<frCoord> box(*a);
+      gtl::generalized_intersect(box, *b);
+      const auto layer = a->getLayerNum();
+      addIndexMarker(
+          odb::Rect(gtl::xl(box), gtl::yl(box), gtl::xh(box), gtl::yh(box)),
+          layer,
+          cutPairConstraint(getTech()->getLayer(layer), kind, con),
+          indexMarkerSide(a),
+          indexMarkerSide(b));
+    }
+  }
+  session.cut_events.erase(found);
+  return true;
+}
+
+void FlexGCWorker::Impl::checkIndexedCutLayer(frLayerNum layer)
+{
+  using Rect = DrcGeometryIndex::Rect;
+  auto& session = *drc_session_;
+  const auto reply = session.geometry_index.indexedCutLayer(
+      static_cast<uint32_t>(layer), DrcGeometryIndex::kNone);
+  for (const auto& e : reply.events) {
+    const auto rule = e.rule;
+    const auto kind = e.kind;
+    requireInvariant(
+        (kind == CutPairKind::kShort || kind == CutPairKind::kSpacing)
+            && e.a.net < getNets().size() && e.b.net < getNets().size(),
+        "indexed cut event with an unknown kind or net");
+    auto* con = getTech()->getConstraint(rule);
+    requireInvariant(
+        con && con->typeId() == frConstraintTypeEnum::frcCutSpacingConstraint,
+        "indexed cut event without a cut spacing constraint");
+    const auto& rules = session.indexed_cut_layers.at(layer);
+    requireInvariant(std::ranges::find(rules, con) != rules.end(),
+                     "indexed cut event with a rule not on the layer");
+    Rect a(e.a.xl, e.a.yl, e.a.xh, e.a.yh);
+    Rect b(e.b.xl, e.b.yl, e.b.xh, e.b.yh);
+    auto* owner_a = getNets()[e.a.net]->getOwner();
+    auto* owner_b = getNets()[e.b.net]->getOwner();
+    Rect box(a);
+    gtl::generalized_intersect(box, b);
+    addIndexMarker(
+        odb::Rect(gtl::xl(box), gtl::yl(box), gtl::xh(box), gtl::yh(box)),
+        layer,
+        cutPairConstraint(getTech()->getLayer(layer), kind, con),
+        {.owner = owner_a, .box = pairSideBox(e.a), .fixed = e.a.fixed},
+        {.owner = owner_b, .box = pairSideBox(e.b), .fixed = e.b.fixed});
+  }
+}
+
+void FlexGCWorker::Impl::flushCutQueries(DrcTileSession& session,
+                                         std::vector<gcRect*>& pending)
+{
+  if (pending.empty()) {
+    return;
+  }
+  std::vector<DrcTileSession::QueryKey> queries;
+  std::vector<DrcGeometryIndex::CutTask> cut_tasks;
+  std::vector<DrcTileSession::CutKey> cut_keys;
+  auto offer = [&](gcRect* rect, frLayerNum layer, frCoord spacing) {
+    box_t box;
+    myBloat(*rect, spacing, box);
+    queries.push_back({
+        layer,
+        bg::get<0, 0>(box),
+        bg::get<0, 1>(box),
+        bg::get<1, 0>(box),
+        bg::get<1, 1>(box),
+    });
+  };
+  for (auto* rect : pending) {
+    const auto layerNum = rect->getLayerNum();
+    const auto* layer = getTech()->getLayer(layerNum);
+    auto regular = [&](frCutSpacingConstraint* con) {
+      if (!con) {
+        return;
+      }
+      if (session.offerCut(rect, con, getTech(), cut_tasks, cut_keys)) {
+        return;
+      }
+      if (con->isAdjacentCuts()
+          && (!rect->getNet()->isBlockage()
+              || rect->width() <= static_cast<int>(layer->getWidth()))) {
+        offer(rect, layerNum, con->getCutWithin());
+      }
+      offer(rect,
+            con->hasSecondLayer() ? con->getSecondLayerNum() : layerNum,
+            checkCutSpacing_getMaxSpcVal(con));
+    };
+    for (bool same : {false, true}) {
+      for (auto* con : layer->getCutSpacing(same)) {
+        regular(con);
+      }
+    }
+    for (auto* con : layer->getInterLayerCutSpacingConstraint(false)) {
+      regular(con);
+    }
+    for (bool same : {true, false}) {
+      for (auto* con : layer->getLef58CutSpacingConstraints(same)) {
+        offer(rect,
+              con->hasSecondLayer() ? con->getSecondLayerNum() : layerNum,
+              checkLef58CutSpacing_getMaxSpcVal(con));
+      }
+    }
+  }
+  session.prepareCuts(cut_tasks, cut_keys);
+  session.prefetchRectangles(queries);
+  // Only query answers are prepared early. Rules and markers keep FlexGC's
+  // order.
+  for (auto* rect : pending) {
+    checkCutSpacing_main(rect);
+    checkLef58Enclosure_main(rect);
+  }
+  session.clearPrefetch();
+  pending.clear();
+}
+
+void FlexGCWorker::Impl::enqueueCutNet(DrcTileSession& session,
+                                       int layer,
+                                       gcNet* net,
+                                       std::vector<gcRect*>& pending)
+{
+  // Cut rectangles whose queries are prepared together, as for metal
+  // spacing (kMetalQueryBatchTasks).
+  constexpr size_t kCutQueryBatchRects = 64;
+  for (const auto& pin : net->getPins(layer)) {
+    for (const auto& rect : pin->getMaxRectangles()) {
+      pending.push_back(rect.get());
+      if (pending.size() == kCutQueryBatchRects) {
+        flushCutQueries(session, pending);
+      }
+    }
+  }
+}
+
+bool FlexGCWorker::Impl::checkCutSpacingBatched()
+{
+  if (!getWorkerRegionQuery().indexQueriesActive()) {
+    return false;
+  }
+  auto& session = *drc_session_;
+  std::vector<gcRect*> pending;
+  for (int layer = std::max(getTech()->getBottomLayerNum(), minLayerNum_);
+       layer <= std::min(getTech()->getTopLayerNum(), maxLayerNum_);
+       ++layer) {
+    if (getTech()->getLayer(layer)->getType() == dbTechLayerType::CUT
+        && !session.indexed_cut_layers.contains(layer)) {
+      for (const auto& net : getNets()) {
+        enqueueCutNet(session, layer, net.get(), pending);
+      }
+      flushCutQueries(session, pending);
+    }
+  }
+  return true;
+}
+
 void FlexGCWorker::Impl::checkCutSpacing()
 {
+  if (standalone_ && drc_session_) {
+    for (int i = std::max(getTech()->getBottomLayerNum(), minLayerNum_);
+         i <= std::min(getTech()->getTopLayerNum(), maxLayerNum_);
+         ++i) {
+      if (drc_session_->indexed_cut_layers.contains(i)) {
+        checkIndexedCutLayer(i);
+      }
+    }
+  }
+  if (standalone_ && checkCutSpacingBatched()) {
+    return;
+  }
   if (targetNet_) {
     // layer --> net --> polygon --> maxrect
     for (int i = std::max(getTech()->getBottomLayerNum(), minLayerNum_);
@@ -3863,6 +4587,10 @@ void FlexGCWorker::Impl::checkCutSpacing()
     for (int i = std::max(getTech()->getBottomLayerNum(), minLayerNum_);
          i <= std::min(getTech()->getTopLayerNum(), maxLayerNum_);
          i++) {
+      if (standalone_ && drc_session_
+          && drc_session_->indexed_cut_layers.contains(i)) {
+        continue;
+      }
       auto currLayer = getTech()->getLayer(i);
       if (currLayer->getType() != dbTechLayerType::CUT) {
         continue;
@@ -4403,6 +5131,16 @@ void FlexGCWorker::Impl::modifyMarkers()
 
 int FlexGCWorker::Impl::main()
 {
+  if (standalone_) {
+    // A standalone check_drc worker checks every net of its tile; the
+    // standalone paths below do not handle a target net.
+    requireInvariant(!targetNet_, "standalone check with a target net");
+    metal_rects_.clear();
+    metal_rect_ready_.clear();
+    metal_rules_.clear();
+    metal_rules_.resize(getTech()->getLayers().size());
+  }
+
   // incremental updates
   pwires_.clear();
   clearMarkers();

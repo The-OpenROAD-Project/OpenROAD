@@ -4,7 +4,9 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <stdexcept>
+#include <string>
 
 namespace drt {
 
@@ -51,6 +53,11 @@ struct CheckDRCStats
   uint64_t packed_primitives = 0;
   uint64_t unpacked_primitives = 0;
   uint64_t packed_bytes = 0;
+  // Check tiles of the standalone path, and for each layer name the tiles
+  // that checked it through the geometry index (cut and routing layers). A
+  // layer left to the existing FlexGC checks in every tile has no entry.
+  uint64_t tiles = 0;
+  std::map<std::string, uint64_t> indexed_layer_tiles;
 };
 
 // Thrown where a valid input exceeds a capacity limit of the standalone
