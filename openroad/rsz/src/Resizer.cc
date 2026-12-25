@@ -9334,8 +9334,7 @@ bool Resizer::estimateInputSlewImpact(
                        - old_delay[sta::RiseFall::fallIndex()]);
     const float old_slack = sta_->slack(graph_->pinDrvrVertex(pin), max_)
                             - params.setup_slack_margin;
-    const float new_slack
-        = old_slack - delay_diff - delay_adjust - params.setup_slack_margin;
+    const float new_slack = old_slack - delay_diff - delay_adjust;
     if ((accept_if_slack_improves && sta::fuzzyGreater(old_slack, new_slack))
         || (!accept_if_slack_improves && new_slack < 0)) {
       debugPrint(
@@ -9458,10 +9457,10 @@ bool Resizer::estimatedUnbufferSlackOK(const rsz::UnbufferSlackParams& params,
       continue;
     }
 
-    const float old_slack
+    const float raw_old_slack
         = sta_->slack(graph_->pinLoadVertex(side_input_pin), max_);
-    const float new_slack
-        = old_slack - upstream_delay_delta - params.setup_slack_margin;
+    const float old_slack = raw_old_slack - params.setup_slack_margin;
+    const float new_slack = old_slack - upstream_delay_delta;
     if (new_slack < 0) {
       const float slack_degrad = old_slack - new_slack;
       const float kSlackDegradRatioLimit = 0.1;
@@ -9479,7 +9478,7 @@ bool Resizer::estimatedUnbufferSlackOK(const rsz::UnbufferSlackParams& params,
             db_network_->name(params.buffer_instance),
             db_network_->name(side_input_pin),
             new_slack,
-            old_slack,
+            raw_old_slack,
             params.setup_slack_margin,
             upstream_delay_delta);
         return false;
