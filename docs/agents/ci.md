@@ -53,6 +53,7 @@ locally, or keep `--config=opt` to hit CI's cached Linux results; keep
 | `bazel-docs` | `bazelisk build //docs:man_pages` |
 | `bazel-nogui` | `bazelisk build --//:platform=cli //:openroad` |
 
+- `bazel-build-tests` first runs `Check Bazel Lockfile` to confirm that `MODULE.bazel.lock` matches `bazelisk mod deps --lockfile_mode=update` (log `bazel-build-tests-lockfile-attempt<k>.log`) before building the test targets.
 - `bazel-ci` checks C++, Python, Tcl, Bazel, and YAML formatting, lints
   Tcl, Bazel, and web files, checks `.ok` files for `Differences found `
   (`//:ok_files_test`), checks generated ODB files
@@ -79,8 +80,6 @@ locally, or keep `--config=opt` to hit CI's cached Linux results; keep
 
 **GitHub Actions:**
 - Clang-Tidy on the PR diff (see above).
-- `MODULE.bazel.lock` is up to date, generated ODB files are in sync, and
-  no `.ok` file contains `Differences found`.
 - macOS Bazel build.
 
 ## Running clang-tidy Locally via Bazel
