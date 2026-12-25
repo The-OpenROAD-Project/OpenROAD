@@ -442,5 +442,96 @@ TEST_F(MaskedAreaFallbackTest, ExceptRectangleDoesNotSuppressMaskedFallback)
   EXPECT_EQ(fr_m1->getMinArea(), 5712);
 }
 
+class WrongDirMinWidthUnidirectionalTest : public Fixture
+{
+ protected:
+  void SetUp() override
+  {
+    odb::dbDatabase* db = db_tech->getDb();
+    odb::dbBlock* block
+        = odb::dbBlock::create(odb::dbChip::create(db, db_tech), "top");
+    block->setMinRoutingLayer(1);
+    block->setMaxRoutingLayer(1);
+    db_tech->setManufacturingGrid(2);
+    m1_ = db_tech->findLayer("m1");
+    ASSERT_NE(m1_, nullptr);
+    m1_->setWidth(76);
+    m1_->setMinWidth(76);
+  }
+
+  frLayer* parseM1()
+  {
+    parsed_design_ = std::make_unique<frDesign>(logger.get(), router_cfg.get());
+    parsed_design_->setTopBlock(std::make_unique<frBlock>("top"));
+    io::Parser parser(
+        db_tech->getDb(), parsed_design_.get(), logger.get(), router_cfg.get());
+    parser.readTechAndLibs(db_tech->getDb());
+    return parsed_design_->getTech()->getLayer("m1");
+  }
+
+  odb::dbTechLayer* m1_{nullptr};
+  std::unique_ptr<frDesign> parsed_design_;
+};
+
+TEST_F(WrongDirMinWidthUnidirectionalTest,
+       LargerWrongWayMinWidthMarksLayerUnidirectional)
+{
+  m1_->setWrongWayMinWidth(152);
+  const int warns_before = logger->getWarningCount();
+  frLayer* fr_m1 = parseM1();
+  ASSERT_NE(fr_m1, nullptr);
+  EXPECT_TRUE(fr_m1->isUnidirectional());
+  EXPECT_EQ(logger->getWarningCount() - warns_before, 1);
+}
+
+TEST_F(WrongDirMinWidthUnidirectionalTest,
+       WrongWayMinWidthEqualToMinWidthMarksUnidirectionalWhenDefaultIsNarrow)
+{
+  m1_->setWidth(152);
+  m1_->setMinWidth(152);
+  m1_->setWrongWayMinWidth(152);
+  m1_->setWrongWayWidth(76);
+  const int warns_before = logger->getWarningCount();
+  frLayer* fr_m1 = parseM1();
+  ASSERT_NE(fr_m1, nullptr);
+  EXPECT_TRUE(fr_m1->isUnidirectional());
+  EXPECT_EQ(logger->getWarningCount() - warns_before, 1);
+}
+
+TEST_F(WrongDirMinWidthUnidirectionalTest,
+       EqualWrongWayMinWidthStaysBidirectional)
+{
+  m1_->setMinWidth(60);
+  m1_->setWrongWayMinWidth(76);
+  const int warns_before = logger->getWarningCount();
+  frLayer* fr_m1 = parseM1();
+  ASSERT_NE(fr_m1, nullptr);
+  EXPECT_FALSE(fr_m1->isUnidirectional());
+  EXPECT_EQ(logger->getWarningCount() - warns_before, 0);
+}
+
+TEST_F(WrongDirMinWidthUnidirectionalTest,
+       MatchingWrongWayWidthTableStaysBidirectional)
+{
+  m1_->setWrongWayWidth(152);
+  m1_->setWrongWayMinWidth(152);
+  const int warns_before = logger->getWarningCount();
+  frLayer* fr_m1 = parseM1();
+  ASSERT_NE(fr_m1, nullptr);
+  EXPECT_FALSE(fr_m1->isUnidirectional());
+  EXPECT_EQ(logger->getWarningCount() - warns_before, 0);
+}
+
+TEST_F(WrongDirMinWidthUnidirectionalTest,
+       SmallerWrongWayMinWidthStaysBidirectional)
+{
+  m1_->setWrongWayMinWidth(60);
+  const int warns_before = logger->getWarningCount();
+  frLayer* fr_m1 = parseM1();
+  ASSERT_NE(fr_m1, nullptr);
+  EXPECT_FALSE(fr_m1->isUnidirectional());
+  EXPECT_EQ(logger->getWarningCount() - warns_before, 0);
+}
+
 }  // namespace
 }  // namespace drt

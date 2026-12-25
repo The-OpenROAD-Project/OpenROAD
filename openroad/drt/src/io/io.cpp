@@ -1895,12 +1895,15 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
       getTech()->addUConstraint(std::move(ucon));
     }
   }
-  if (layer->getWrongWayMinWidth() != 0
-      && layer->getWrongWayMinWidth() != layer->getMinWidth()) {
+  if (layer->getWrongWayMinWidth() > tmpLayer->getWrongDirWidth()) {
+    // Detailed routing draws wrong-way wires at getWrongDirWidth, so a larger
+    // LEF58_MINWIDTH WRONGDIRECTION rule makes all of them illegal.
+    // Restrict the layer to preferred-direction routing instead.
+    tmpLayer->setUnidirectional(true);
     logger_->warn(utl::DRT,
                   625,
                   "LEF58_MINWIDTH rule with WRONGDIRECTION is not supported "
-                  "for layer {}.",
+                  "for layer {}; treating layer as unidirectional.",
                   layer->getName());
   }
 }
