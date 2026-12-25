@@ -275,6 +275,8 @@ class dbNetwork : public ConcreteNetwork
   // - Use odb::dbNet::hierarchicalConnect(odb::dbObject* driver, odb::dbObject*
   // load) instead.
   // - The new API can handle both odb::dbBTerm and dbIterm.
+  // - A dest pin that is on another net is moved off it, in the flat view
+  //   and in the hierarchical view.
   void hierarchicalConnect(odb::dbITerm* source_pin,
                            odb::dbITerm* dest_pin,
                            const char* connection_name = "net");

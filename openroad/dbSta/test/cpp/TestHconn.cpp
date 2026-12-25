@@ -899,7 +899,8 @@ TEST_F(TestHconn, ConnectionMade)
       inv1_2_inst_op0, inv4_4_ip_, hier_net_name.c_str());
 
   // A full flat-net path must produce local hierarchy port names.
-  EXPECT_NE(inv1_mod_master_->findModBTerm("A_o"), nullptr);
+  EXPECT_NE(inv1_mod_master_->findModBTerm("A"), nullptr);
+  EXPECT_NE(inv4_mod_level2_master_->findModBTerm("A"), nullptr);
 
   if (kDebugMsgs) {
     std::stringstream str_str_final;
@@ -1005,11 +1006,13 @@ TEST_F(TestHconn, BracketedConnectionName)
   db_network_->hierarchicalConnect(
       source_pin, inv4_4_ip_, "path\\/data\\[5\\]");
 
-  EXPECT_EQ(inv1_mod_master_->findModBTerm("path\\/data\\[5\\]_o"), nullptr);
-  EXPECT_NE(inv1_mod_master_->findModBTerm("path\\/data_5__o"), nullptr);
-  EXPECT_EQ(inv4_mod_level2_master_->findModBTerm("path\\/data\\[5\\]_i"),
+  // A port may not have brackets in its name: it would read as one bit
+  // of a bus.
+  EXPECT_EQ(inv1_mod_master_->findModBTerm("path\\/data\\[5\\]"), nullptr);
+  EXPECT_NE(inv1_mod_master_->findModBTerm("path\\/data_5_"), nullptr);
+  EXPECT_EQ(inv4_mod_level2_master_->findModBTerm("path\\/data\\[5\\]"),
             nullptr);
-  EXPECT_NE(inv4_mod_level2_master_->findModBTerm("path\\/data_5__i"), nullptr);
+  EXPECT_NE(inv4_mod_level2_master_->findModBTerm("path\\/data_5_"), nullptr);
 }
 
 TEST_F(TestHconn, SameModuleLoadsJoinSourceModNet)
@@ -1321,6 +1324,147 @@ TEST_F(TestHconn, OdbConnectInOneModuleMakesNoHierNet)
   EXPECT_EQ(inv1_mod_master_->getModNets().size(), mod_nets_before);
   const int warning_count = getLogger()->getWarningCount();
   flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
+TEST_F(TestHconn, LoadOnAnotherNetLeavesItsHierNetSameModule)
+{
+  // The load is on another net, with a hierarchical net, when it is
+  // connected to a source in its own module.  The load has to leave that
+  // hierarchical net.  If it stays, the source is joined to the pins of the
+  // other net in the hierarchical view.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbInst* source = dbInst::create(
+      block_,
+      inv,
+      "inv4_mod_level0_inst/inv4_mod_level1_inst/inv4_mod_level2_inst/"
+      "moved_source",
+      false,
+      inv4_mod_level2_master_);
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbITerm* load_pin = inv4_1_ip_;
+  dbITerm* other_pin = inv4_2_ip_;
+  dbNet* old_flat_net = load_pin->getNet();
+  dbModNet* old_mod_net = load_pin->getModNet();
+  ASSERT_NE(old_flat_net, nullptr);
+  ASSERT_NE(old_mod_net, nullptr);
+  ASSERT_EQ(other_pin->getModNet(), old_mod_net);
+
+  db_network_->hierarchicalConnect(source_pin, load_pin, "moved_net");
+
+  dbNet* flat_net = source_pin->getNet();
+  ASSERT_NE(flat_net, nullptr);
+  EXPECT_NE(flat_net, old_flat_net);
+  EXPECT_EQ(load_pin->getNet(), flat_net);
+  EXPECT_NE(load_pin->getModNet(), old_mod_net);
+  EXPECT_NE(source_pin->getModNet(), old_mod_net);
+
+  // The other pin stays where it was.
+  EXPECT_EQ(other_pin->getNet(), old_flat_net);
+  EXPECT_EQ(other_pin->getModNet(), old_mod_net);
+  EXPECT_TRUE(db_network_->isConnected(db_network_->dbToSta(source_pin),
+                                       db_network_->dbToSta(load_pin)));
+  EXPECT_FALSE(db_network_->isConnected(db_network_->dbToSta(source_pin),
+                                        db_network_->dbToSta(other_pin)));
+
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  old_flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
+TEST_F(TestHconn, LoadOnAnotherNetLeavesItsHierNetSourceHasHierNet)
+{
+  // As above, and the source already has a hierarchical net, from a load in
+  // another module.  The two hierarchical nets must stay apart.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbInst* source = dbInst::create(
+      block_,
+      inv,
+      "inv4_mod_level0_inst/inv4_mod_level1_inst/inv4_mod_level2_inst/"
+      "merge_source",
+      false,
+      inv4_mod_level2_master_);
+  dbInst* first
+      = dbInst::create(block_,
+                       inv,
+                       "inv4_mod_level0_inst/inv4_mod_level1_inst/merge_first",
+                       false,
+                       inv4_mod_level1_master_);
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbITerm* first_pin = first->findITerm("A");
+  dbITerm* load_pin = inv4_1_ip_;
+  dbITerm* other_pin = inv4_2_ip_;
+  dbNet* old_flat_net = load_pin->getNet();
+  dbModNet* old_mod_net = load_pin->getModNet();
+  ASSERT_NE(old_mod_net, nullptr);
+
+  db_network_->hierarchicalConnect(source_pin, first_pin, "merge_net");
+  dbModNet* source_mod_net = source_pin->getModNet();
+  ASSERT_NE(source_mod_net, nullptr);
+  ASSERT_NE(source_mod_net, old_mod_net);
+
+  db_network_->hierarchicalConnect(source_pin, load_pin, "merge_net");
+
+  dbNet* flat_net = source_pin->getNet();
+  ASSERT_NE(flat_net, nullptr);
+  EXPECT_EQ(source_pin->getModNet(), source_mod_net);
+  EXPECT_EQ(load_pin->getNet(), flat_net);
+  EXPECT_EQ(load_pin->getModNet(), source_mod_net);
+
+  // The other pin stays where it was, on a net that still exists.
+  EXPECT_EQ(other_pin->getNet(), old_flat_net);
+  EXPECT_EQ(other_pin->getModNet(), old_mod_net);
+  EXPECT_FALSE(db_network_->isConnected(db_network_->dbToSta(source_pin),
+                                        db_network_->dbToSta(other_pin)));
+
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  old_flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
+TEST_F(TestHconn, LoadOnAnotherNetLeavesItsHierNetOtherModule)
+{
+  // The load is on another net, with a hierarchical net, and the source is
+  // in a module above it.  The load gets a path of its own up to the source.
+  // The path of the net it was on, through the ports above the load, stays
+  // with the pins that are still on that net.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbInst* source = dbInst::create(block_, inv, "top_moved_source");
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbITerm* load_pin = inv4_1_ip_;
+  dbITerm* other_pin = inv4_2_ip_;
+  dbNet* old_flat_net = load_pin->getNet();
+  dbModNet* old_mod_net = load_pin->getModNet();
+  ASSERT_NE(old_flat_net, nullptr);
+  ASSERT_NE(old_mod_net, nullptr);
+  dbModNet* old_top_mod_net = inv4_mod_level0_inst_i0_miterm_->getModNet();
+  ASSERT_NE(old_top_mod_net, nullptr);
+
+  db_network_->hierarchicalConnect(source_pin, load_pin, "top_moved_net");
+
+  dbNet* flat_net = source_pin->getNet();
+  ASSERT_NE(flat_net, nullptr);
+  EXPECT_NE(flat_net, old_flat_net);
+  EXPECT_EQ(load_pin->getNet(), flat_net);
+  ASSERT_NE(load_pin->getModNet(), nullptr);
+  EXPECT_NE(load_pin->getModNet(), old_mod_net);
+  ASSERT_NE(source_pin->getModNet(), nullptr);
+  EXPECT_NE(source_pin->getModNet(), old_top_mod_net);
+
+  // The other pin and the old path stay where they were.
+  EXPECT_EQ(other_pin->getNet(), old_flat_net);
+  EXPECT_EQ(other_pin->getModNet(), old_mod_net);
+  EXPECT_EQ(inv4_mod_level0_inst_i0_miterm_->getModNet(), old_top_mod_net);
+  EXPECT_TRUE(db_network_->isConnected(db_network_->dbToSta(source_pin),
+                                       db_network_->dbToSta(load_pin)));
+  EXPECT_FALSE(db_network_->isConnected(db_network_->dbToSta(source_pin),
+                                        db_network_->dbToSta(other_pin)));
+
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  old_flat_net->checkSanityModNetConsistency();
   EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
 }
 

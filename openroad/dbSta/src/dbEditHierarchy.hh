@@ -37,10 +37,6 @@ class dbEditHierarchy
   odb::dbModule* findLowestCommonModule(
       std::vector<odb::dbModule*>& itree1,
       std::vector<odb::dbModule*>& itree2) const;
-  bool connectionToModuleExists(odb::dbITerm* source_pin,
-                                odb::dbModule* dest_module,
-                                odb::dbModBTerm*& dest_modbterm,
-                                odb::dbModITerm*& dest_moditerm) const;
   void hierarchicalConnect(odb::dbITerm* source_pin,
                            odb::dbITerm* dest_pin,
                            const char* connection_name = "net");
@@ -86,27 +82,12 @@ class dbEditHierarchy
                                        const std::string& flat_name) const;
   void dlogHierConnConnectDstToFlatNet(odb::dbITerm* dest_pin,
                                        odb::dbNet* source_db_net) const;
-  void dlogHierConnReusingConnection(odb::dbModule* dest_db_module,
-                                     odb::dbModNet* dest_mod_net) const;
   void dlogHierConnCreatingSrcHierarchy(
       odb::dbITerm* source_pin,
       odb::dbModule* lowest_common_module) const;
   void dlogHierConnCreatingDstHierarchy(
       Pin* dest_pin,
       odb::dbModule* lowest_common_module) const;
-  void dlogHierConnConnectingInCommon(
-      const char* connection_name,
-      odb::dbModule* lowest_common_module) const;
-  void dlogHierConnCreatingTopNet(const char* connection_name,
-                                  odb::dbModule* lowest_common_module) const;
-  void dlogHierConnConnectingTopDstPin(odb::dbModITerm* top_mod_dest,
-                                       odb::dbModNet* net) const;
-  void dlogHierConnConnectingDstPin(odb::dbITerm* dest_pin,
-                                    odb::dbModNet* top_net) const;
-  void dlogHierConnReassociatingDstPin(odb::dbNet* dest_pin_flat_net,
-                                       odb::dbModNet* dest_pin_mod_net) const;
-  void dlogHierConnReassociatingSrcPin(odb::dbNet* source_pin_flat_net,
-                                       odb::dbModNet* source_pin_mod_net) const;
   void dlogHierConnCleaningUpSrc(odb::dbModInst* mi) const;
   void dlogHierConnCleaningUpDst(odb::dbModInst* mi) const;
   void dlogHierConnDone() const;
