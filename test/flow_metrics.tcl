@@ -105,6 +105,70 @@ define_metric "DRT::max_fanout_slack" "max" "fanout" 6 "%5.0f%%" ">=" {min(0, $v
 define_metric "DRT::clock_period" "" "" 0 "%5.2f" "<=" {$value}
 define_metric "DRT::ANT::errors" "" "ANT" 3 "%3d" "<=" {$value}
 
+# A flow test checks that the flow does what it is for, not that it does what
+# it did last time.
+#
+# Sign-off invariants hold for every design: the routed design has no DRVs, no
+# antenna violations, no hold violations, and no slew, capacitance, or fanout
+# violations. They are checked against a fixed bound, never against
+# metrics_limits, so saving new limits cannot accept a violation.
+set metric_invariants {
+  "DRT::drv" {<= 0}
+  "DRT::ANT::errors" {<= 0}
+  "DRT::worst_slack_min" {>= 0}
+  "DRT::max_slew_slack" {>= 0}
+  "DRT::max_capacitance_slack" {>= 0}
+  "DRT::max_fanout_slack" {>= 0}
+}
+
+# Designs that violate a sign-off invariant today, not investigated yet. Each
+# is a bug in the flow, not in the check; the metric is held to its saved limit
+# until it is fixed, and the exception is removed with the fix.
+set metric_invariant_exceptions {
+  {ibex_sky130hd DRT::ANT::errors}
+  "one antenna violation survives the post-route antenna repair loop"
+  {aes_nangate45 DRT::max_capacitance_slack}
+  "max capacitance violated after routing"
+}
+
+# Intermediates show which tool moved and are printed, not checked: their
+# effect is in the outcomes above. Repair's slack, TNS, and buffers before
+# routing, antennas that detailed route repairs again, utilization (area is
+# checked), and clock skew, which matters only through slack.
+set metric_unchecked {
+  "DPL::utilization"
+  "RSZ::repair_design_buffer_count"
+  "RSZ::max_slew_slack"
+  "RSZ::max_capacitance_slack"
+  "RSZ::max_fanout_slack"
+  "RSZ::worst_slack_min"
+  "RSZ::worst_slack_max"
+  "RSZ::tns_max"
+  "RSZ::hold_buffer_count"
+  "GRT::ANT::errors"
+  "DRT::clock_skew"
+}
+
+# The rest, setup slack, TNS, area, instance count, and clock period, are
+# checked against <test>.metrics_limits: the saved result plus a margin.
+
+# How a test checks a metric: invariant, limit, or unchecked.
+proc metric_check { test name } {
+  variable metric_invariants
+  variable metric_invariant_exceptions
+  variable metric_unchecked
+  if { $name in $metric_unchecked } {
+    return "unchecked"
+  }
+  if { [dict exists $metric_invariants $name] } {
+    if { [dict exists $metric_invariant_exceptions [list $test $name]] } {
+      return "limit"
+    }
+    return "invariant"
+  }
+  return "limit"
+}
+
 ################################################################
 
 # Read a flat json object of scalar values into a dict.
@@ -218,7 +282,7 @@ proc parse_json_string { text i len } {
 # Used by regression.tcl to check pass/fail metrics test.
 # Returns "pass" or failing metric comparison string.
 proc check_test_metrics { test lang } {
-  return [compare_metrics_files [test_metrics_result_file $test $lang] \
+  return [compare_metrics_files $test [test_metrics_result_file $test $lang] \
     [test_metrics_limits_file $test]]
 }
 
@@ -226,7 +290,7 @@ proc check_test_metrics { test lang } {
 # Returns "pass" or failing metric comparison string.
 # Used by check_test_metrics and by check_metrics.tcl, which regression_test.sh
 # runs so bazel checks flow metrics too.
-proc compare_metrics_files { metrics_file metrics_limits_file } {
+proc compare_metrics_files { test metrics_file metrics_limits_file } {
   if { ![file exists $metrics_file] } {
     return "missing metrics file"
   }
@@ -241,13 +305,25 @@ proc compare_metrics_files { metrics_file metrics_limits_file } {
     return "error parsing metrics limits json: $metrics_limits_dict"
   }
 
+  variable metric_invariants
   set failures ""
   foreach name [metric_names] {
     set json_key [metric_json_key $name]
     set cmp_op [metric_cmp_op $name]
+    set check [metric_check $test $name]
+    if { $check eq "unchecked" } {
+      continue
+    }
     if { [dict exists $metrics_dict $json_key] } {
       set value [dict get $metrics_dict $json_key]
-      if { [dict exists $metrics_limits_dict $json_key] } {
+      if { $check eq "invariant" } {
+        lassign [dict get $metric_invariants $name] cmp_op limit
+        # tclint-disable-next-line redundant-expr
+        if { ![expr $value $cmp_op $limit] } {
+          fail "$name [format [metric_format $name] $value]\
+                [cmp_op_negated $cmp_op] $limit (sign-off invariant)"
+        }
+      } elseif { [dict exists $metrics_limits_dict $json_key] } {
         set limit [dict get $metrics_limits_dict $json_key]
         # tclint-disable-next-line redundant-expr
         if { ![expr $value $cmp_op $limit] } {
@@ -397,7 +473,9 @@ proc report_test_metric_limits { test } {
     set field_width [metric_field_width $name]
     if { $field_width != 0 } {
       set key [metric_json_key $name]
-      if { [dict exists $metrics_limits_dict $key] } {
+      if { [metric_check $test $name] ne "limit" } {
+        set field [format "%${field_width}s" "-"]
+      } elseif { [dict exists $metrics_limits_dict $key] } {
         set limit [dict get $metrics_limits_dict $key]
         set format [metric_format $name]
         if { [string index $format end] == "d" } {
@@ -569,6 +647,9 @@ proc save_metric_limits { test lang } {
         }
       }
       foreach name [metric_names] {
+        if { [metric_check $test $name] ne "limit" } {
+          continue
+        }
         set key [metric_json_key $name]
         if { [dict exists $metrics_dict $key] } {
           set value [dict get $metrics_dict $key]
