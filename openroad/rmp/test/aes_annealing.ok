@@ -90,31 +90,30 @@ tns max -191.30
 [INFO RMP-0059] Resynthesis: starting tuning algorithm, Worst slack is 3.7464665e-10
 Derived GENLIB library "asap7sc7p5t_AO_RVT_SS_nldm_211120" with 169 gates.
 [INFO RMP-0052] Resynthesis: starting simulated annealing
-[INFO RMP-0053] Initial temperature: 9.701867e-10, worst slack: 2.999065e-10
-[INFO RMP-0054] Iteration: 10, temperature: 6.791307e-10, best worst slack: 3.981276e-10
-[INFO RMP-0054] Iteration: 20, temperature: 3.5573514e-10, best worst slack: 3.981276e-10
-[INFO RMP-0054] Iteration: 30, temperature: 3.2339558e-11, best worst slack: 4.1029335e-10
+[INFO RMP-0053] Initial temperature: 9.701862e-10, worst slack: 3.2218922e-10
+[INFO RMP-0054] Iteration: 10, temperature: 6.791303e-10, best worst slack: 3.981276e-10
+[INFO RMP-0054] Iteration: 20, temperature: 3.5573494e-10, best worst slack: 3.981276e-10
+[INFO RMP-0054] Iteration: 30, temperature: 3.233954e-11, best worst slack: 3.981276e-10
 [INFO RMP-0067] Resynthesis: End of slack tuning, applying ABC operations
-[INFO RMP-0068] Resynthesis: Worst slack is 4.1029335e-10
-[ 45.678, 123.841): ***************** (79)
-[123.841, 202.004): ****************** (81)
-[202.004, 280.167):  (0)
-[280.167, 358.330):  (0)
-[358.330, 436.493): * (1)
-[436.493, 514.656): ************************************************** (229)
-[514.656, 592.819): ********* (41)
-[592.819, 670.982): * (2)
-[670.982, 749.146): **************************** (129)
-[749.146, 827.309]: **************************** (129)
+[INFO RMP-0068] Resynthesis: Worst slack is 3.981276e-10
+[-21.721,  63.182): ** (9)
+[ 63.182, 148.085): ****************************** (116)
+[148.085, 232.988): ********* (35)
+[232.988, 317.891):  (0)
+[317.891, 402.794):  (0)
+[402.794, 487.697): ************************************************** (191)
+[487.697, 572.600): ******************* (72)
+[572.600, 657.503): ** (9)
+[657.503, 742.406): ********************************** (130)
+[742.406, 827.309]: ********************************** (129)
 Cell type report:                       Count       Area
   Buffer                                  990      72.03
-  Inverter                                588      26.05
+  Inverter                                592      26.68
   Sequential cell                         562     163.88
-  Multi-Input combinational cell        10126    1049.72
-  Total                                 12266    1311.68
-Startpoint: u0/w[0][1]$_DFF_P_
-            (rising edge-triggered flip-flop clocked by core_clock)
-Endpoint: u0/subword[10]$_DFF_P_
+  Multi-Input combinational cell        10165    1053.01
+  Total                                 12309    1315.60
+Startpoint: ld (input port clocked by core_clock)
+Endpoint: u0/subword[18]$_DFF_P_
           (rising edge-triggered flip-flop clocked by core_clock)
 Path Group: core_clock
 Path Type: max
@@ -124,41 +123,40 @@ Corner: slow
 ---------------------------------------------------------
    0.00    0.00   clock core_clock (rise edge)
    0.00    0.00   clock network delay (ideal)
-   0.00    0.00 ^ u0/w[0][1]$_DFF_P_/CLK (DFFHQNx1_ASAP7_75t_R)
-  86.37   86.37 v u0/w[0][1]$_DFF_P_/QN (DFFHQNx1_ASAP7_75t_R)
-  55.92  142.29 v cut_67455/Y (XNOR2xp5_ASAP7_75t_R)
-  63.13  205.41 v cut_67456/Y (XNOR2xp5_ASAP7_75t_R)
-  43.42  248.84 v cut_67457/Y (XNOR2xp5_ASAP7_75t_R)
-  45.61  294.45 ^ cut_67459/Y (AOI21xp33_ASAP7_75t_R)
-  69.56  364.01 v cut_67460/Y (INVx1_ASAP7_75t_R)
-  89.25  453.26 ^ _13443_/Y (INVx1_ASAP7_75t_R)
-  50.34  503.60 v _23153_/CON (HAxp5_ASAP7_75t_R)
-  36.93  540.53 ^ _23153_/SN (HAxp5_ASAP7_75t_R)
-  23.04  563.58 v cut_67424/Y (INVx1_ASAP7_75t_R)
-  26.56  590.14 ^ cut_67570/Y (NAND2xp33_ASAP7_75t_R)
-  38.69  628.83 v cut_67571/Y (INVx1_ASAP7_75t_R)
-  62.41  691.24 ^ cut_67585/Y (NOR2xp33_ASAP7_75t_R)
-  53.54  744.78 v cut_67588/Y (NAND2xp33_ASAP7_75t_R)
-  42.81  787.59 v _13633_/Y (AO21x1_ASAP7_75t_R)
-  51.49  839.08 v _13634_/Y (OA211x2_ASAP7_75t_R)
-  35.94  875.02 v _13635_/Y (AO21x1_ASAP7_75t_R)
-  17.64  892.66 ^ _13652_/Y (AOI21x1_ASAP7_75t_R)
-  32.80  925.46 ^ _13675_/Y (OA21x2_ASAP7_75t_R)
-   0.00  925.46 ^ u0/subword[10]$_DFF_P_/D (DFFHQNx1_ASAP7_75t_R)
-         925.46   data arrival time
+ 200.00  200.00 v input external delay
+   0.00  200.00 v ld (in)
+  12.30  212.30 ^ cut_71300/Y (CKINVDCx20_ASAP7_75t_R)
+  20.11  232.41 v cut_71371/Y (NOR2xp33_ASAP7_75t_R)
+ 202.73  435.15 ^ cut_71372/Y (AOI21xp33_ASAP7_75t_R)
+ 148.06  583.21 v cut_71575/Y (INVx1_ASAP7_75t_R)
+  68.69  651.89 ^ _23143_/CON (HAxp5_ASAP7_75t_R)
+  43.04  694.93 v cut_71421/Y (NOR2xp33_ASAP7_75t_R)
+  47.69  742.62 ^ cut_71422/Y (NOR2xp33_ASAP7_75t_R)
+  32.07  774.69 v cut_71423/Y (INVx1_ASAP7_75t_R)
+  36.13  810.82 ^ cut_71557/Y (NOR2xp33_ASAP7_75t_R)
+  22.06  832.88 v cut_71558/Y (INVx1_ASAP7_75t_R)
+  22.17  855.05 ^ cut_71650/Y (NAND2xp33_ASAP7_75t_R)
+  29.34  884.40 v cut_71652/Y (NOR2xp33_ASAP7_75t_R)
+  20.91  905.30 ^ cut_71653/Y (NOR2xp33_ASAP7_75t_R)
+  20.28  925.58 v cut_71662/Y (NOR2xp33_ASAP7_75t_R)
+  19.51  945.09 ^ cut_71663/Y (NOR2xp33_ASAP7_75t_R)
+  21.47  966.56 v cut_71664/Y (NOR2xp33_ASAP7_75t_R)
+  25.34  991.91 ^ cut_71703/Y (NAND2xp33_ASAP7_75t_R)
+   0.00  991.91 ^ u0/subword[18]$_DFF_P_/D (DFFHQNx1_ASAP7_75t_R)
+         991.91   data arrival time
 
 1000.00 1000.00   clock core_clock (rise edge)
    0.00 1000.00   clock network delay (ideal)
    0.00 1000.00   clock reconvergence pessimism
-        1000.00 ^ u0/subword[10]$_DFF_P_/CLK (DFFHQNx1_ASAP7_75t_R)
- -28.87  971.13   library setup time
-         971.13   data required time
+        1000.00 ^ u0/subword[18]$_DFF_P_/CLK (DFFHQNx1_ASAP7_75t_R)
+ -29.81  970.19   library setup time
+         970.19   data required time
 ---------------------------------------------------------
-         971.13   data required time
-        -925.46   data arrival time
+         970.19   data required time
+        -991.91   data arrival time
 ---------------------------------------------------------
-          45.68   slack (MET)
+         -21.72   slack (VIOLATED)
 
 
-wns max 0.00
-tns max 0.00
+wns max -21.72
+tns max -28.03
