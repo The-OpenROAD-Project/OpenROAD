@@ -7,9 +7,12 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "odb/dbTypes.h"
 
 namespace utl {
 class Logger;
@@ -19,6 +22,7 @@ namespace odb {
 class dbBlock;
 class dbBox;
 class dbDatabase;
+class dbMaster;
 class dbNet;
 class dbTechLayer;
 class Rect;
@@ -30,6 +34,19 @@ std::string replaceBracketsWithUnderscores(std::string_view name);
 int makeSiteLoc(int x, double site_width, bool at_left_from_macro, int offset);
 
 bool hasOneSiteMaster(dbDatabase* db);
+
+// Power rail supply on the bottom and top edge of a master; std::nullopt when
+// an edge has no rail.
+struct MasterPowerRails
+{
+  std::optional<dbSigType> bottom;
+  std::optional<dbSigType> top;
+};
+
+// For each edge the supply with the outermost shape center is the candidate;
+// it is a rail only if its metal reaches that edge. Full-height straps are
+// ignored, and an edge where both supplies tie has no rail.
+MasterPowerRails getMasterPowerRails(dbMaster* master);
 
 void cutRows(dbBlock* block,
              int min_row_width,

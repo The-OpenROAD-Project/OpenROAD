@@ -491,6 +491,76 @@ bool hasOneSiteMaster(dbDatabase* db)
   return false;
 }
 
+MasterPowerRails getMasterPowerRails(dbMaster* master)
+{
+  Rect bbox;
+  master->getPlacementBoundary(bbox);
+  const int y_bot = bbox.yMin();
+  const int y_top = bbox.yMax();
+
+  // Range of the shapes' y-centers per supply.
+  int max_pwr = std::numeric_limits<int>::min();
+  int min_pwr = std::numeric_limits<int>::max();
+  int max_gnd = std::numeric_limits<int>::min();
+  int min_gnd = std::numeric_limits<int>::max();
+
+  // Full y-extent of the shapes per supply.
+  int pwr_hi = std::numeric_limits<int>::min();
+  int pwr_lo = std::numeric_limits<int>::max();
+  int gnd_hi = std::numeric_limits<int>::min();
+  int gnd_lo = std::numeric_limits<int>::max();
+
+  for (dbMTerm* mterm : master->getMTerms()) {
+    const dbSigType st = mterm->getSigType();
+    const bool is_pwr = (st == dbSigType::POWER);
+    const bool is_gnd = (st == dbSigType::GROUND);
+    if (!is_pwr && !is_gnd) {
+      continue;
+    }
+
+    for (dbMPin* mpin : mterm->getMPins()) {
+      for (dbBox* box : mpin->getGeometry()) {
+        dbTechLayer* layer = box->getTechLayer();
+        // Skip wells, implants, cuts, and null layers
+        if (layer == nullptr || layer->getType() != dbTechLayerType::ROUTING) {
+          continue;
+        }
+        const Rect rect = box->getBox();
+        // A full-height strap touches both edges, so it identifies neither
+        // rail.
+        if (rect.yMin() <= y_bot && rect.yMax() >= y_top) {
+          continue;
+        }
+        const int y = rect.yCenter();
+        if (is_pwr) {
+          min_pwr = std::min(min_pwr, y);
+          max_pwr = std::max(max_pwr, y);
+          pwr_lo = std::min(pwr_lo, rect.yMin());
+          pwr_hi = std::max(pwr_hi, rect.yMax());
+        } else {
+          min_gnd = std::min(min_gnd, y);
+          max_gnd = std::max(max_gnd, y);
+          gnd_lo = std::min(gnd_lo, rect.yMin());
+          gnd_hi = std::max(gnd_hi, rect.yMax());
+        }
+      }
+    }
+  }
+
+  MasterPowerRails rails;
+  if (max_pwr > max_gnd && pwr_hi >= y_top) {
+    rails.top = dbSigType::POWER;
+  } else if (max_gnd > max_pwr && gnd_hi >= y_top) {
+    rails.top = dbSigType::GROUND;
+  }
+  if (min_pwr < min_gnd && pwr_lo <= y_bot) {
+    rails.bottom = dbSigType::POWER;
+  } else if (min_gnd < min_pwr && gnd_lo <= y_bot) {
+    rails.bottom = dbSigType::GROUND;
+  }
+  return rails;
+}
+
 void blockMetrics(dbBlock* block, utl::Logger* logger)
 {
   if (block == nullptr) {
