@@ -1044,6 +1044,10 @@ dbModule* dbInsertBuffer::getModule(const dbObject* obj) const
   if (obj->getObjectType() == dbBTermObj) {
     return block_->getTopModule();
   }
+  if (obj->getObjectType() == dbModITermObj) {
+    // The module that the module instance of the pin is in.
+    return static_cast<const dbModITerm*>(obj)->getParent()->getParent();
+  }
   return nullptr;
 }
 
@@ -1437,6 +1441,115 @@ bool dbInsertBuffer::joinExistingHierNet(dbObject* driver,
   return true;
 }
 
+void dbInsertBuffer::leafTermsBelow(const dbModITerm* mod_pin,
+                                    std::vector<dbITerm*>& iterms,
+                                    std::vector<dbBTerm*>& bterms) const
+{
+  const dbModBTerm* port = mod_pin->getChildModBTerm();
+  dbModNet* inner_net = port != nullptr ? port->getModNet() : nullptr;
+  if (inner_net == nullptr) {
+    return;
+  }
+
+  // Every hierarchical net that the net inside the module leads to: down
+  // through the pins of module instances and up through the ports of the
+  // module, but not back out through mod_pin.
+  odb::PtrSet<dbModNet> seen{inner_net};
+  std::vector<dbModNet*> to_visit{inner_net};
+  auto visit = [&](dbModNet* mod_net) {
+    if (mod_net != nullptr && seen.insert(mod_net).second) {
+      to_visit.push_back(mod_net);
+    }
+  };
+  while (!to_visit.empty()) {
+    dbModNet* mod_net = to_visit.back();
+    to_visit.pop_back();
+    for (dbITerm* iterm : mod_net->getITerms()) {
+      iterms.push_back(iterm);
+    }
+    for (dbBTerm* bterm : mod_net->getBTerms()) {
+      bterms.push_back(bterm);
+    }
+    for (dbModITerm* pin_below : mod_net->getModITerms()) {
+      if (pin_below == mod_pin) {
+        continue;
+      }
+      if (const dbModBTerm* port_below = pin_below->getChildModBTerm()) {
+        visit(port_below->getModNet());
+      }
+    }
+    for (dbModBTerm* port_above : mod_net->getModBTerms()) {
+      const dbModITerm* pin_above = port_above->getParentModITerm();
+      if (pin_above != nullptr && pin_above != mod_pin) {
+        visit(pin_above->getModNet());
+      }
+    }
+  }
+}
+
+void dbInsertBuffer::connectModulePin(dbObject* driver,
+                                      dbModITerm* load,
+                                      dbModule* driver_mod,
+                                      dbModule* load_mod)
+{
+  // The flat net of the driver takes the leaf pins that the module pin
+  // leads to.  They leave the flat net they are on.
+  dbNet* driver_net = getNet(driver);
+  dbNet* flat_net = driver_net != nullptr ? driver_net : net_;
+  auto move_to_flat_net = [&](dbObject* leaf) {
+    if (leaf != driver && getNet(leaf) != flat_net) {
+      connect(leaf, flat_net);
+    }
+  };
+
+  // The order of the pins on a net changes the results of the tools that
+  // read it.  This is the order dbSta connected them in before this code
+  // took over: the pins on the net just inside the module by id, then the
+  // driver, then the pins further away.
+  const dbModBTerm* port = load->getChildModBTerm();
+  if (port != nullptr && port->getModNet() != nullptr) {
+    odb::PtrSet<dbITerm> pins_inside;
+    for (dbITerm* iterm : port->getModNet()->getITerms()) {
+      pins_inside.insert(iterm);
+    }
+    for (dbITerm* iterm : pins_inside) {
+      move_to_flat_net(iterm);
+    }
+  }
+  if (driver_net == nullptr) {
+    connect(driver, flat_net);
+  }
+  std::vector<dbITerm*> iterms;
+  std::vector<dbBTerm*> bterms;
+  leafTermsBelow(load, iterms, bterms);
+  for (dbITerm* iterm : iterms) {
+    move_to_flat_net(iterm);
+  }
+  for (dbBTerm* bterm : bterms) {
+    move_to_flat_net(bterm);
+  }
+
+  // The module pin leaves the hierarchical net it is on, unless that is
+  // the net of the driver already.
+  dbModNet* driver_mod_net = getModNet(driver);
+  dbModNet* load_mod_net = load->getModNet();
+  if (load_mod_net != nullptr && driver_mod == load_mod
+      && load_mod_net == driver_mod_net) {
+    return;
+  }
+  if (load_mod_net != nullptr) {
+    load->disconnect();
+  }
+
+  if (driver_mod == load_mod) {
+    // A module pin needs a hierarchical net, also when the driver is next
+    // to it.
+    load->connect(ensureModNet(driver, driver_mod, flat_net));
+  } else {
+    connectDifferentModule(driver, load, driver_mod, load_mod);
+  }
+}
+
 void dbInsertBuffer::removeUnusedPortsAbove(const dbObject* driver,
                                             const dbObject* load)
 {
@@ -1496,6 +1609,14 @@ void dbInsertBuffer::hierarchicalConnect(dbObject* driver,
   // A design without hierarchy has no hierarchical nets.
   if (!block_->getDb()->hasHierarchy()) {
     ensureFlatNetConnection(driver, load);
+    return;
+  }
+
+  // A module pin as the load: the leaf pins it leads to are the loads of
+  // the flat net.
+  if (load->getObjectType() == dbModITermObj) {
+    connectModulePin(
+        driver, static_cast<dbModITerm*>(load), driver_mod, load_mod);
     return;
   }
 

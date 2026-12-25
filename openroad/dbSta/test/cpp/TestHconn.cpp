@@ -1468,4 +1468,119 @@ TEST_F(TestHconn, LoadOnAnotherNetLeavesItsHierNetOtherModule)
   EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
 }
 
+TEST_F(TestHconn, OdbConnectToModulePinMovesTheLoadsBelowIt)
+{
+  // The load is a pin of a module instance in the module of the driver.
+  // The four inverters three levels below the pin move to the flat net of
+  // the driver, and the pin moves to a hierarchical net of the driver.
+  dbInst* source = dbInst::create(block_, lib_->findMaster("INV_X1"), "src");
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbNet* flat_net = dbNet::create(block_, "modpin_net");
+  source_pin->connect(flat_net);
+  dbModITerm* load_pin = inv4_mod_level0_inst_i0_miterm_;
+  dbModNet* old_mod_net = load_pin->getModNet();
+  dbNet* old_flat_net = inv4_1_ip_->getNet();
+  ASSERT_NE(old_mod_net, nullptr);
+  ASSERT_NE(old_flat_net, nullptr);
+
+  flat_net->hierarchicalConnect(source_pin, load_pin, "modpin_net");
+
+  for (dbITerm* leaf : {inv4_1_ip_, inv4_2_ip_, inv4_3_ip_, inv4_4_ip_}) {
+    EXPECT_EQ(leaf->getNet(), flat_net);
+    EXPECT_NE(leaf->getModNet(), nullptr);
+  }
+  ASSERT_NE(source_pin->getModNet(), nullptr);
+  EXPECT_EQ(load_pin->getModNet(), source_pin->getModNet());
+  EXPECT_NE(load_pin->getModNet(), old_mod_net);
+  EXPECT_EQ(source_pin->getModNet()->getParent(), root_mod_);
+  // The earlier driver keeps its nets.
+  EXPECT_EQ(inv1_1_inst_op0_->getNet(), old_flat_net);
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  old_flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
+TEST_F(TestHconn, OdbConnectToModulePinFromAnotherModule)
+{
+  // The driver is inside a module instance, the load is a pin of another
+  // module instance at the top.  The module of the driver gets an output
+  // port, and the two module pins share a hierarchical net at the top.
+  dbInst* source = dbInst::create(block_,
+                                  lib_->findMaster("INV_X1"),
+                                  "inv1_mod_inst/modpin_source",
+                                  false,
+                                  inv1_mod_master_);
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbNet* flat_net = dbNet::create(block_, "inv1_mod_inst/modpin_net");
+  source_pin->connect(flat_net);
+  dbModITerm* load_pin = inv4_mod_level0_inst_i0_miterm_;
+  const int ports_before = inv1_mod_master_->getModBTerms().size();
+
+  flat_net->hierarchicalConnect(source_pin, load_pin, "modpin_net");
+
+  for (dbITerm* leaf : {inv4_1_ip_, inv4_2_ip_, inv4_3_ip_, inv4_4_ip_}) {
+    EXPECT_EQ(leaf->getNet(), flat_net);
+  }
+  EXPECT_EQ(inv1_mod_master_->getModBTerms().size(), ports_before + 1);
+  dbModNet* top_mod_net = load_pin->getModNet();
+  ASSERT_NE(top_mod_net, nullptr);
+  EXPECT_EQ(top_mod_net->getParent(), root_mod_);
+  dbModNet* source_mod_net = source_pin->getModNet();
+  ASSERT_NE(source_mod_net, nullptr);
+  bool reaches_top = false;
+  for (dbModBTerm* port : source_mod_net->getModBTerms()) {
+    dbModITerm* pin = port->getParentModITerm();
+    reaches_top |= pin != nullptr && pin->getModNet() == top_mod_net;
+  }
+  EXPECT_TRUE(reaches_top);
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
+TEST_F(TestHconn, OdbConnectToModulePinFollowsAFeedThrough)
+{
+  // A module that wires its input port to its output port.  A load on the
+  // output side is below the input pin too, and moves with it.
+  dbModule* ft_master = dbModule::create(block_, "ft_master");
+  dbModBTerm* in_port = dbModBTerm::create(ft_master, "in");
+  in_port->setIoType(dbIoType::INPUT);
+  dbModBTerm* out_port = dbModBTerm::create(ft_master, "out");
+  out_port->setIoType(dbIoType::OUTPUT);
+  dbModNet* through_net = dbModNet::create(ft_master, "through");
+  in_port->connect(through_net);
+  out_port->connect(through_net);
+  dbModInst* ft_inst = dbModInst::create(root_mod_, ft_master, "ft_inst");
+  dbModITerm* in_pin = dbModITerm::create(ft_inst, "in", in_port);
+  dbModITerm* out_pin = dbModITerm::create(ft_inst, "out", out_port);
+
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbITerm* old_source_pin
+      = dbInst::create(block_, inv, "ft_old_src")->findITerm("ZN");
+  dbITerm* load_pin = dbInst::create(block_, inv, "ft_load")->findITerm("A");
+  dbNet* old_flat_net = dbNet::create(block_, "ft_old_net");
+  dbModNet* before_net = dbModNet::create(root_mod_, "ft_before");
+  dbModNet* after_net = dbModNet::create(root_mod_, "ft_after");
+  old_source_pin->connect(old_flat_net);
+  old_source_pin->connect(before_net);
+  in_pin->connect(before_net);
+  out_pin->connect(after_net);
+  load_pin->connect(old_flat_net);
+  load_pin->connect(after_net);
+
+  dbITerm* source_pin = dbInst::create(block_, inv, "ft_src")->findITerm("ZN");
+  dbNet* flat_net = dbNet::create(block_, "ft_new_net");
+  source_pin->connect(flat_net);
+  flat_net->hierarchicalConnect(source_pin, in_pin, "ft_new_net");
+
+  EXPECT_EQ(load_pin->getNet(), flat_net);
+  EXPECT_EQ(load_pin->getModNet(), after_net);
+  EXPECT_EQ(in_pin->getModNet(), source_pin->getModNet());
+  EXPECT_NE(in_pin->getModNet(), before_net);
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
 }  // namespace odb
