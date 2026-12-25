@@ -5,7 +5,9 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -1433,6 +1435,40 @@ bool dbInsertBuffer::joinExistingHierNet(dbObject* driver,
       = traceUp(load, load_mod, join_mod, dbIoType::INPUT, "in", driver_net);
   connect(join_obj, join_net);
   return true;
+}
+
+void dbInsertBuffer::removeUnusedPortsAbove(const dbObject* driver,
+                                            const dbObject* load)
+{
+  if (!block_->getDb()->hasHierarchy()) {
+    return;
+  }
+
+  // The module instances above the two pins, with their depth.
+  std::vector<std::pair<int, dbModInst*>> mod_insts;
+  odb::PtrSet<dbModInst> seen;
+  for (const dbObject* pin : {driver, load}) {
+    std::vector<dbModInst*> above;
+    for (dbModule* mod = getModule(pin);
+         mod != nullptr && mod->getModInst() != nullptr;
+         mod = mod->getModInst()->getParent()) {
+      above.push_back(mod->getModInst());
+    }
+    for (size_t i = 0; i < above.size(); i++) {
+      if (seen.insert(above[i]).second) {
+        mod_insts.emplace_back(static_cast<int>(above.size() - i), above[i]);
+      }
+    }
+  }
+
+  // The deepest first: a port that is removed can leave the port above it
+  // without a use.
+  std::ranges::stable_sort(mod_insts, [](const auto& a, const auto& b) {
+    return a.first > b.first;
+  });
+  for (const auto& [depth, mod_inst] : mod_insts) {
+    mod_inst->removeUnusedPortsAndPins();
+  }
 }
 
 void dbInsertBuffer::hierarchicalConnect(dbObject* driver,

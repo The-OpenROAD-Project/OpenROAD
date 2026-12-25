@@ -1431,14 +1431,6 @@ void TritonCTS::moveSinkToClone(odb::dbITerm* sink,
   // later sink in that module has to join it.
   output->getNet()->hierarchicalConnect(
       output, sink, output->getNet()->getConstName());
-  if (network_->getOwningInstanceParent(network_->dbToSta(sink)) != scope) {
-    // The sink left the net of the original gate, which can leave a port
-    // of a module instance above it without a use.
-    odb::PtrSet<odb::dbModInst> modInstsAbove;
-    addModInstsAbove(sink, modInstsAbove);
-    addModInstsAbove(output, modInstsAbove);
-    removeUnusedPorts(modInstsAbove);
-  }
 }
 
 void TritonCTS::resolveLocationCollision(
@@ -2006,42 +1998,6 @@ odb::dbNet* TritonCTS::makeClockNet(const std::string& name,
   return odb::dbNet::create(block_, full_name.c_str());
 }
 
-void TritonCTS::addModInstsAbove(odb::dbITerm* iterm,
-                                 odb::PtrSet<odb::dbModInst>& modInsts) const
-{
-  odb::dbModule* module = iterm->getInst()->getModule();
-  while (module != nullptr && module->getModInst() != nullptr
-         && modInsts.insert(module->getModInst()).second) {
-    module = module->getModInst()->getParent();
-  }
-}
-
-void TritonCTS::removeUnusedPorts(
-    const odb::PtrSet<odb::dbModInst>& modInsts) const
-{
-  // The deepest first: a port that is removed can leave the port above it
-  // without a use.
-  auto depth = [](odb::dbModInst* modInst) {
-    int levels = 0;
-    for (odb::dbModule* module = modInst->getParent();
-         module != nullptr && module->getModInst() != nullptr;
-         module = module->getModInst()->getParent()) {
-      levels++;
-    }
-    return levels;
-  };
-  std::vector<std::pair<int, odb::dbModInst*>> ordered;
-  ordered.reserve(modInsts.size());
-  for (odb::dbModInst* modInst : modInsts) {
-    ordered.emplace_back(depth(modInst), modInst);
-  }
-  std::ranges::stable_sort(
-      ordered, [](const auto& a, const auto& b) { return a.first > b.first; });
-  for (const auto& [levels, modInst] : ordered) {
-    modInst->removeUnusedPortsAndPins();
-  }
-}
-
 void TritonCTS::destroyClockModNet(sta::Pin* pin_driver)
 {
   if (pin_driver == nullptr || !network_->hasHierarchy()) {
@@ -2064,15 +2020,6 @@ void TritonCTS::writeClockNetsToDb(TreeBuilder* builder,
   odb::dbModule* top_module = network_->getNetDriverParentModule(
       network_->dbToSta(topClockNet), pin_driver);
   (void) pin_driver;
-
-  // The module instances above the pins of the clock net.  The sinks move to
-  // new nets, which can leave ports of these module instances without a use.
-  odb::PtrSet<odb::dbModInst> modInstsAbove;
-  if (network_->hasHierarchy()) {
-    for (odb::dbITerm* iterm : topClockNet->getITerms()) {
-      addModInstsAbove(iterm, modInstsAbove);
-    }
-  }
 
   disconnectAllSinksFromNet(topClockNet);
 
@@ -2186,8 +2133,6 @@ void TritonCTS::writeClockNetsToDb(TreeBuilder* builder,
       checkUpstreamConnections(inputNet);
     }
   });
-
-  removeUnusedPorts(modInstsAbove);
 
   if (!rootSubNet) {
     logger_->error(

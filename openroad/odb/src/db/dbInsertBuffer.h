@@ -78,6 +78,13 @@ class dbInsertBuffer
                            dbObject* load,
                            const char* connection_name = nullptr);
 
+  ///
+  /// Removes the ports left without a use inside their module, on the module
+  /// instances above the two pins.  An edit that takes a pin off a net can
+  /// leave such a port behind.
+  ///
+  void removeUnusedPortsAbove(const dbObject* driver, const dbObject* load);
+
  private:
   void resetMembers();
   dbInst* insertBufferSimple(dbObject* term_obj,

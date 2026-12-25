@@ -3129,6 +3129,7 @@ void dbNet::hierarchicalConnect(dbObject* driver,
 {
   dbInsertBuffer insert_buffer(this);
   insert_buffer.hierarchicalConnect(driver, load, connection_name);
+  insert_buffer.removeUnusedPortsAbove(driver, load);
 }
 
 }  // namespace odb
