@@ -283,7 +283,7 @@ dbIStream& operator>>(dbIStream& stream, _dbTechLayerCutSpacingRule& obj)
   } else {
     uint32_t cut_area;
     stream >> cut_area;
-    obj.cut_area_ = static_cast<int64_t>(cut_area) * 20000;
+    obj.cut_area_ = static_cast<int64_t>(cut_area) * kAreaMigrationDbuScale;
   }
   // User Code End >>cut_area_
   return stream;

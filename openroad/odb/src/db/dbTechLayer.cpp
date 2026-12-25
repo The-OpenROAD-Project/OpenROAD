@@ -610,7 +610,8 @@ dbIStream& operator>>(dbIStream& stream, _dbTechLayer& obj)
   } else {
     double area_double;
     stream >> area_double;
-    obj.area_ = static_cast<int64_t>(std::round(area_double * 20000 * 20000));
+    obj.area_ = static_cast<int64_t>(std::round(
+        area_double * kAreaMigrationDbuScale * kAreaMigrationDbuScale));
   }
   stream >> obj.thickness_;
   stream >> obj.min_step_;
