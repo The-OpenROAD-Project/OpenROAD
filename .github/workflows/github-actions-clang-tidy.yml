@@ -35,7 +35,26 @@ jobs:
           bazelisk-version: 1.x
           bazelisk-cache: true
 
+      - name: Select targets to lint
+        id: targets
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Only findings on the PR's changed lines are reported, so lint only
+          # the targets that can produce them.
+          python3 tools/lint/clang_tidy_targets.py \
+            "${BASE_SHA}" "${HEAD_SHA}" > lint-targets.txt
+          cat lint-targets.txt
+          if [ -s lint-targets.txt ]; then
+            echo "any=true" >> "$GITHUB_OUTPUT"
+          else
+            # The later steps and the post workflow still read this file.
+            : > clang-tidy.txt
+          fi
+
       - name: Run clang-tidy
+        if: steps.targets.outputs.any == 'true'
         run: |
           # The anonymous, read-only Buildbarn cache comes from .bazelrc; this
           # job neither uploads nor uses a secret.
@@ -53,9 +72,11 @@ jobs:
           set -x
           bazel build \
             --config=lint \
-            -- //openroad/... //third-party/... -//openroad/sta/...
+            --skip_incompatible_explicit_targets \
+            --target_pattern_file=lint-targets.txt
 
       - name: Collect clang-tidy diagnostics
+        if: steps.targets.outputs.any == 'true'
         run: |
           # Fails the step if clang-tidy itself failed (non-zero or missing
           # exit code, or no outputs), so a broken linter can't pass as
