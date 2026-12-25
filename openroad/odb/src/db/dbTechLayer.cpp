@@ -115,6 +115,9 @@ bool _dbTechLayer::operator==(const _dbTechLayer& rhs) const
   if (flags_.is_backside != rhs.flags_.is_backside) {
     return false;
   }
+  if (flags_.rect_only_except_via != rhs.flags_.rect_only_except_via) {
+    return false;
+  }
   if (wrong_way_width_ != rhs.wrong_way_width_) {
     return false;
   }
@@ -1288,6 +1291,20 @@ bool dbTechLayer::isRectOnlyExceptNonCorePins() const
   const _dbTechLayer* obj = reinterpret_cast<const _dbTechLayer*>(this);
 
   return obj->flags_.rect_only_except_non_core_pins;
+}
+
+void dbTechLayer::setRectOnlyExceptVia(bool rect_only_except_via)
+{
+  _dbTechLayer* obj = reinterpret_cast<_dbTechLayer*>(this);
+
+  obj->flags_.rect_only_except_via = rect_only_except_via;
+}
+
+bool dbTechLayer::isRectOnlyExceptVia() const
+{
+  const _dbTechLayer* obj = reinterpret_cast<const _dbTechLayer*>(this);
+
+  return obj->flags_.rect_only_except_via;
 }
 
 // User Code Begin dbTechLayerPublicMethods

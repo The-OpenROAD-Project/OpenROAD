@@ -9582,6 +9582,10 @@ class dbTechLayer : public dbObject
 
   bool isRectOnlyExceptNonCorePins() const;
 
+  void setRectOnlyExceptVia(bool rect_only_except_via);
+
+  bool isRectOnlyExceptVia() const;
+
   // User Code Begin dbTechLayer
   int findV55Spacing(int width, int prl) const;
 
