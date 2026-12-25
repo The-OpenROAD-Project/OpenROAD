@@ -198,5 +198,75 @@ TEST_F(LefInComment, ByteFFDoesNotEndTheFile)
   EXPECT_NE(tech->findLayer("M1"), nullptr);
 }
 
+class LefInMacroSite : public tst::DbFixture
+{
+};
+
+// A macro's SITE statement may give a site pattern after the site name, as in
+// "SITE core 0 0 N ;". The macro still gets that site.
+TEST_F(LefInMacroSite, SitePatternSetsSite)
+{
+  const std::string path = testing::TempDir() + "/macro_site_pattern.lef";
+  std::ofstream lef(path);
+  lef << "VERSION 5.8 ;\n"
+      << "UNITS\n"
+      << "  DATABASE MICRONS 1000 ;\n"
+      << "END UNITS\n"
+      << "SITE core\n"
+      << "  CLASS CORE ;\n"
+      << "  SIZE 0.054 BY 0.27 ;\n"
+      << "END core\n"
+      << "MACRO WITH_PATTERN\n"
+      << "  CLASS CORE ;\n"
+      << "  SIZE 0.216 BY 0.27 ;\n"
+      << "  SITE core 0.0 0.0 N ;\n"
+      << "END WITH_PATTERN\n"
+      << "MACRO NO_SITE\n"
+      << "  CLASS CORE ;\n"
+      << "  SIZE 0.108 BY 0.27 ;\n"
+      << "END NO_SITE\n"
+      << "MACRO NAME_ONLY\n"
+      << "  CLASS CORE ;\n"
+      << "  SIZE 0.108 BY 0.27 ;\n"
+      << "  SITE core ;\n"
+      << "END NAME_ONLY\n"
+      << "MACRO UNKNOWN_PATTERN\n"
+      << "  CLASS CORE ;\n"
+      << "  SIZE 0.108 BY 0.27 ;\n"
+      << "  SITE missing 0.0 0.0 N ;\n"
+      << "END UNKNOWN_PATTERN\n"
+      << "END LIBRARY\n";
+  lef.close();
+
+  lefin reader(db_.get(), &logger_, /*ignore_non_routing_layers=*/false);
+  logger_.redirectStringBegin();
+  dbLib* lib = reader.createTechAndLib("tech", "lib", path.c_str());
+  const std::string log = logger_.redirectStringEnd();
+
+  ASSERT_NE(lib, nullptr);
+  dbSite* core = lib->findSite("core");
+  ASSERT_NE(core, nullptr);
+
+  dbMaster* with_pattern = lib->findMaster("WITH_PATTERN");
+  ASSERT_NE(with_pattern, nullptr);
+  EXPECT_EQ(with_pattern->getSite(), core);
+
+  // The pattern of the previous macro does not carry over.
+  dbMaster* no_site = lib->findMaster("NO_SITE");
+  ASSERT_NE(no_site, nullptr);
+  EXPECT_EQ(no_site->getSite(), nullptr);
+
+  dbMaster* name_only = lib->findMaster("NAME_ONLY");
+  ASSERT_NE(name_only, nullptr);
+  EXPECT_EQ(name_only->getSite(), core);
+
+  dbMaster* unknown_pattern = lib->findMaster("UNKNOWN_PATTERN");
+  ASSERT_NE(unknown_pattern, nullptr);
+  EXPECT_EQ(unknown_pattern->getSite(), nullptr);
+  EXPECT_NE(log.find("macro UNKNOWN_PATTERN references unknown site missing"),
+            std::string::npos)
+      << log;
+}
+
 }  // namespace
 }  // namespace odb
