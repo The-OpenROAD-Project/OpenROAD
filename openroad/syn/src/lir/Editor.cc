@@ -4,43 +4,58 @@
 #include "syn/lir/Editor.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
+#include "absl/container/inlined_vector.h"
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "syn/lir/BitRange.h"
 #include "syn/lir/ConstPool.h"
 #include "syn/lir/ConstView.h"
 #include "syn/lir/Design.h"
+#include "syn/lir/HierarchicalNames.h"
 #include "syn/lir/Ids.h"
 #include "syn/lir/Module.h"
+#include "syn/lir/ModuleBuilder.h"  // IWYU pragma: keep (used in asserts)
+#include "syn/lir/ModuleEditObserver.h"
+#include "syn/lir/NameInterner.h"
 #include "syn/lir/ObjAttributes.h"
 #include "syn/lir/Op.h"
+#include "syn/lir/RegClassPool.h"
 #include "syn/lir/RegPinTypes.h"  // IWYU pragma: keep (used in asserts)
 #include "syn/lir/SourceLoc.h"
 #include "syn/lir/Traversal.h"
+#include "syn/lir/TriTypes.h"
 #include "syn/lir/WellFormed.h"
 
 namespace syn::lir {
 namespace {
 
-// Ops that add() refuses, as in ModuleBuilder.
-[[maybe_unused]] bool hasDedicatedMethod(Op op)
-{
-  return op == Op::kPi || op == Op::kPo || op == Op::kConst || isStateOut(op)
-         || isStateIn(op) || isReserved(op);
-}
-
 Op stateInOf(Op out)
 {
   return out == Op::kRegOut ? Op::kRegIn : Op::kLoopIn;
+}
+
+ObjId pairedLoopOut(const Module& module, ObjId loop_in)
+{
+  const ObjId loop_out = module.stateOut(loop_in);
+  return module.isValid(loop_out) && !module.isDead(loop_out)
+                 && module.op(loop_out) == Op::kLoopOut
+             ? loop_out
+             : ObjId();
 }
 
 // Ops that own kFans.
@@ -75,25 +90,32 @@ bool ownsFans(Op op)
   return false;
 }
 
-// Same number of ports, port by port the same widths.
-bool samePortWidths(const Module& a,
-                    std::span<const ObjId> a_ports,
-                    const Module& b,
-                    std::span<const ObjId> b_ports)
+// True if every id in `ids` is valid in `module`.
+[[maybe_unused]] bool allValidIds(const Module& module,
+                                  std::span<const ObjId> ids)
 {
-  if (a_ports.size() != b_ports.size()) {
-    return false;
-  }
-  const int n = static_cast<int>(a_ports.size());
-  for (int k = 0; k < n; ++k) {
-    if (a.width(a_ports[k]) != b.width(b_ports[k])) {
+  for (const ObjId id : ids) {
+    if (!module.isValid(id)) {
       return false;
     }
   }
   return true;
 }
 
-// Same input and output port names, port by port.
+// True if every id in `ids` is valid and (after pending `redirects`) live.
+[[maybe_unused]] bool allLiveIds(const Module& module,
+                                 std::span<const ObjId> redirects,
+                                 std::span<const ObjId> ids)
+{
+  for (const ObjId id : ids) {
+    if (!module.isValid(id) || module.isDead(followRedirects(redirects, id))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Same input, output, and tri_port names, port by port.
 bool samePortNames(const Module& a, const Module& b)
 {
   const int num_inputs = static_cast<int>(a.inputs().size());
@@ -108,17 +130,10 @@ bool samePortNames(const Module& a, const Module& b)
       return false;
     }
   }
-  return true;
-}
-
-// True if every fanin of `m` points to a smaller id.
-bool faninsPointBackward(const Module& m)
-{
-  for (const ObjId id : m.objects()) {
-    for (const ObjId fanin : m.fanins(id)) {
-      if (fanin.value() >= id.value()) {
-        return false;
-      }
+  const int num_tri = a.numTriPorts();
+  for (int k = 0; k < num_tri; ++k) {
+    if (a.triPort(k).name != b.triPort(k).name) {
+      return false;
     }
   }
   return true;
@@ -136,7 +151,23 @@ absl::Status invalidRegClassError(const char* what)
 
 }  // namespace
 
-Editor::Editor(Module& module, EditMode mode) : module_(module), mode_(mode)
+Editor::Editor(Module& module, EditMode mode, ModuleEditObserver* observer)
+    : module_(module),
+      mode_(mode),
+      observer_(observer),
+      initial_size_(module.size())
+{
+}
+
+Editor::Editor(Design& design,
+               Module& module,
+               EditMode mode,
+               ModuleEditObserver* observer)
+    : design_(&design),
+      module_(module),
+      mode_(mode),
+      observer_(observer),
+      initial_size_(module.size())
 {
 }
 
@@ -168,14 +199,16 @@ absl::Status Editor::fullError(const char* what) const
                    "-bit object ids, see Module::kMaxObjects)"));
 }
 
-bool Editor::checkRoom(size_t objects, size_t fanin_slots)
+bool Editor::checkRoom(size_t objects, size_t fanin_slots, CheckMode mode)
 {
   // +1: appendObject() keeps room for an escape header.
   if (module_.objectsFit(objects) && fanin_slots < Module::kMaxFaninSlots
       && module_.faninArenaFits(fanin_slots + 1)) {
     return true;
   }
-  fail(fullError("module"));
+  if (mode == CheckMode::kEnforce) {
+    fail(fullError("module"));
+  }
   return false;
 }
 
@@ -211,60 +244,82 @@ absl::Status Editor::reserve(int64_t objects, int64_t fanin_slots)
   return absl::OkStatus();
 }
 
-bool Editor::checkAttrs(bool allowed, ObjId id, const char* what)
+void Editor::refuse(ObjId id, std::string_view what)
 {
-  if (!allowed) [[unlikely]] {
-    fail(absl::FailedPreconditionError(absl::StrCat(
-        "Editor::",
-        what,
-        ": object ",
-        id.value(),
-        " (",
-        opName(module_.op(id)),
-        ") has attributes that forbid it (ObjAttributes, ObjAttributes.h)")));
-  }
-  return allowed;
+  fail(absl::FailedPreconditionError(absl::StrCat(
+      "Editor::",
+      what,
+      ": object ",
+      id.value(),
+      " (",
+      opName(module_.op(id)),
+      ") has attributes that forbid it (ObjAttributes, ObjAttributes.h)")));
 }
 
-bool Editor::checkCanRestructure(ObjId id, const char* what)
+bool Editor::refuseIf(bool forbidden,
+                      ObjId id,
+                      std::string_view what,
+                      CheckMode mode)
 {
-  if (module_.canRestructure(id)) {
-    return true;
+  if (forbidden && mode == CheckMode::kEnforce) [[unlikely]] {
+    refuse(id, what);
   }
-  const ObjId offending
-      = !module_.objAttributes(id).canRestructure() ? id : module_.stateOut(id);
-  return checkAttrs(false, offending, what);
+  return forbidden;
 }
 
-bool Editor::checkCanRemoveReader(ObjId driver, const char* what)
-{
-  if (!module_.hasObjAttributes() || !module_.isValid(driver)) {
-    return true;
-  }
-  const ObjId resolved = resolve(driver);
-  return checkAttrs(
-      module_.objAttributes(resolved).canMoveReadersOff(), resolved, what);
-}
+// Nets and their readers ------------------------------------------------------
 
-bool Editor::checkCanAddReader(ObjId driver, const char* what)
+ObjId Editor::netDriver(ObjId id, ObjId stop_at)
 {
-  if (!module_.hasObjAttributes() || !module_.isValid(driver)) {
-    return true;
-  }
-  const ObjId resolved = resolve(driver);
-  return checkAttrs(
-      module_.objAttributes(resolved).canAddReader(), resolved, what);
-}
-
-bool Editor::checkCanAddReaders(std::span<const ObjId> fanins, const char* what)
-{
-  if (!module_.hasObjAttributes()) {
-    return true;
-  }
-  for (const ObjId fanin : fanins) {
-    if (!checkCanAddReader(fanin, what)) {
-      return false;
+  id = resolveIfValid(id);
+  // Brent's cycle detection: an undriven loop-pair cycle has no driver.
+  ObjId mark = id;
+  size_t steps = 0;
+  size_t limit = 1;
+  while (module_.isValid(id) && id != stop_at && !module_.isDead(id)
+         && module_.op(id) == Op::kLoopOut) {
+    id = resolveIfValid(module_.loopInputDriver(id));
+    if (id == mark) {
+      return ObjId();
     }
+    if (++steps == limit) {
+      mark = id;
+      steps = 0;
+      limit *= 2;
+    }
+  }
+  return module_.isValid(id) && !module_.isDead(id) ? id : ObjId();
+}
+
+ObjAttributes Editor::netProtection(ObjId id)
+{
+  if (!module_.isValid(id)) {
+    return ObjAttributes();
+  }
+  ObjAttributes attrs = module_.objAttributes(id);
+  if (module_.op(id) == Op::kLoopOut) {
+    if (const ObjId driver = netDriver(id); driver.isValid()) {
+      attrs |= module_.objAttributes(driver);
+    }
+  }
+  return attrs.netProtectionAttrs();
+}
+
+bool Editor::failIfLoopPairCycle(ObjId to,
+                                 ObjId from,
+                                 const char* what,
+                                 CheckMode mode)
+{
+  if (netDriver(to, from) != from) {
+    return false;
+  }
+  if (mode == CheckMode::kEnforce) {
+    fail(absl::FailedPreconditionError(
+        absl::StrCat("Editor::",
+                     what,
+                     ": object ",
+                     to.value(),
+                     " would close an undriven loop-pair cycle")));
   }
   return true;
 }
@@ -275,28 +330,556 @@ ObjId Editor::frozenFaninOf(ObjId id)
     return ObjId();
   }
   for (const ObjId raw_fanin : module_.fanins(id)) {
-    if (!module_.isValid(raw_fanin)) {
-      continue;
-    }
-    const ObjId fanin = resolve(raw_fanin);
-    if (!module_.objAttributes(fanin).canAddReader()) {
+    const ObjId fanin = resolveIfValid(raw_fanin);
+    if (module_.isValid(fanin)
+        && !module_.objAttributes(fanin).canAddReader()) {
       return fanin;
+    }
+  }
+  if (module_.op(id) == Op::kTriDrive) {
+    const ObjId tri_net = module_.triDriveNet(id);
+    if (module_.isValid(tri_net)
+        && !module_.objAttributes(tri_net).canAddReader()) {
+      return tri_net;
     }
   }
   return ObjId();
 }
 
-bool Editor::hasNonFanFanouts(ObjId id, ObjId dying_reader)
+bool Editor::isReaderPinProtected(ObjId reader) const
 {
-  ensureFanouts();
-  for (ObjIndex s = fanouts_.head[id.value()]; s != kNone;
-       s = fanouts_.next[s]) {
-    const ObjId owner(fanouts_.owner[s]);
-    if (module_.op(owner) != Op::kFan && owner != dying_reader) {
+  if (module_.objAttributes(reader).dontTouch()) {
+    return true;
+  }
+  if (module_.op(reader) == Op::kRegIn) {
+    const ObjId reg_out = module_.stateOut(reader);
+    if (module_.isValid(reg_out)
+        && module_.objAttributes(reg_out).dontTouch()) {
       return true;
     }
   }
   return false;
+}
+
+ObjId Editor::firstProtectedReader(ObjId from)
+{
+  if (!module_.hasObjAttributes()) {
+    return ObjId();
+  }
+  if (mode_ == EditMode::kBulk) {
+    return bulk_cache_.firstProtectedReader(*this, from);
+  }
+  ensureFanouts();
+  // A kLoopOut has one kLoopIn, which reads one net. So the walk can only meet
+  // a kLoopOut twice by coming back to `from`.
+  std::vector<ObjId> loop_outs;
+  for (ObjId net = from;; net = loop_outs.back(), loop_outs.pop_back()) {
+    for (ObjIndex slot = fanouts_.head[net.value()]; slot != kNone;
+         slot = fanouts_.next[slot]) {
+      const ObjId reader(fanouts_.owner[slot]);
+      const Op op = module_.op(reader);
+      if (op == Op::kFan) {
+        continue;
+      }
+      if (isReaderPinProtected(reader)) {
+        return reader;
+      }
+      if (op == Op::kLoopIn) {
+        const ObjId loop_out = pairedLoopOut(module_, reader);
+        if (loop_out.isValid() && loop_out != from
+            && module_.stateIn(loop_out) == reader) {
+          loop_outs.push_back(loop_out);
+        }
+      }
+    }
+    if (loop_outs.empty()) {
+      return ObjId();
+    }
+  }
+}
+
+bool Editor::hasReaders(ObjId id, ObjId dying_reader)
+{
+  if (mode_ == EditMode::kBulk) {
+    return true;
+  }
+  ensureFanouts();
+  for (ObjIndex slot = fanouts_.head[id.value()]; slot != kNone;
+       slot = fanouts_.next[slot]) {
+    const ObjId owner(fanouts_.owner[slot]);
+    if (owner != dying_reader && module_.op(owner) != Op::kFan) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool Editor::readersMovable(ObjId id)
+{
+  assert(module_.isValid(id));
+  if (!module_.hasObjAttributes()) {
+    return true;
+  }
+  id = resolve(id);
+  return !netProtection(id).hasNetProtection()
+         && !firstProtectedReader(id).isValid();
+}
+
+bool Editor::startsNewNet(ObjId id)
+{
+  const Op op = module_.op(id);
+  if (op == Op::kPi || isSink(op) || op == Op::kConst || op == Op::kUndriven
+      || op == Op::kLoopOut || op == Op::kTriNet || isWiring(op)) {
+    return false;
+  }
+  const ObjId owner = op == Op::kFan ? module_.fanOwner(id) : id;
+  return module_.isValid(owner) && owner.value() >= initial_size_
+         && (module_.width(id) == 0 || !module_.netName(id).isValid())
+         && !module_.objAttributes(id).hasNetProtection() && !hasReaders(id);
+}
+
+// Rules for the steps of an edit ----------------------------------------------
+
+bool Editor::checkCanRestructure(ObjId id, const char* what, CheckMode mode)
+{
+  if (module_.canRestructure(id)) {
+    return true;
+  }
+  if (mode == CheckMode::kEnforce) {
+    const ObjId offending = !module_.objAttributes(id).canRestructure()
+                                ? id
+                                : module_.stateOut(id);
+    refuse(offending, what);
+  }
+  return false;
+}
+
+// replace(), transferFanouts(), and setFanin() all end up here, so a new rule
+// for moving pins belongs here or in checkProtectedPinMove().
+bool Editor::checkPinMove(const PinMove& move, const char* what, CheckMode mode)
+{
+  const ObjId from = resolveIfValid(move.from);
+  const ObjId to = resolveIfValid(move.to);
+  if (from == to) {
+    return true;
+  }
+  // The object whose readers all get the new driver, if there is one. The
+  // driver of a kLoopIn also drives the readers of its kLoopOut.
+  ObjId source;
+  if (!move.reader.isValid()) {
+    source = from;
+  } else if (module_.op(move.reader) == Op::kLoopIn) {
+    source = pairedLoopOut(module_, move.reader);
+  }
+  if (closesLoopPairCycle(to, source, what, mode)) {
+    return false;
+  }
+  return !module_.hasObjAttributes()
+         || checkProtectedPinMove(from, to, source, move, what, mode);
+}
+
+bool Editor::checkProtectedPinMove(ObjId from,
+                                   ObjId to,
+                                   ObjId source,
+                                   const PinMove& move,
+                                   const char* what,
+                                   CheckMode mode)
+{
+  // The rule that may forbid this move, if any.
+  ObjId blocked;
+  const char* why = nullptr;
+  const ObjAttributes from_net = netProtection(from);
+  if (from_net.hasNetProtection()) {
+    blocked = module_.objAttributes(from).hasNetProtection() ? from
+                                                             : netDriver(from);
+    why = from_net.frozen() ? " (disconnects a reader from a frozen net)"
+                            : " (disconnects a reader from a kept net)";
+  } else if (netProtection(to).frozenLocked()) {
+    blocked = to;
+    why = " (adds a reader to a frozen net)";
+  } else if (source.isValid()) {
+    blocked = firstProtectedReader(source);
+    if (blocked.isValid() && !(move.takeover && startsNewNet(to))) {
+      why = " (moves a reader whose pins are protected)";
+    }
+  }
+  if (why == nullptr) {
+    return true;
+  }
+  // It forbids nothing if the pins stay on their net, or if no pin moves.
+  const ObjId net = netDriver(to);
+  if ((net.isValid() && net == netDriver(from))
+      || (source.isValid() && source == from
+          && !hasReaders(from, move.dying_reader))) {
+    return true;
+  }
+  if (mode == CheckMode::kEnforce) {
+    refuse(blocked, absl::StrCat(what, why));
+  }
+  return false;
+}
+
+// The pins may be swapped, so this compares how many pins read each protected
+// net, before and after.
+bool Editor::checkSetFanins(ObjId id, std::span<const ObjId> fanins)
+{
+  if (!checkCanRestructure(id, "setFanins()")) {
+    return false;
+  }
+  const Op op = module_.op(id);
+  const bool fixed_pins
+      = op == Op::kCell || op == Op::kInst || op == Op::kLut
+        || (op == Op::kRegIn && module_.regClass(id).isMapped());
+  struct Use
+  {
+    ObjId net;
+    size_t pin;  // for a locked net on fixed pins, else 0
+    int delta;
+    ObjAttributes protection;
+  };
+  absl::InlinedVector<Use, 8> uses;
+  const auto count = [&](std::span<const ObjId> pins, int delta) {
+    for (size_t k = 0; k < pins.size(); ++k) {
+      const ObjId driver = resolveIfValid(pins[k]);
+      if (!module_.isValid(driver)) {
+        continue;
+      }
+      const ObjAttributes protection = netProtection(driver);
+      if (protection.hasNetProtection()) {
+        const ObjId net = netDriver(driver);
+        uses.push_back({
+            .net = net.isValid() ? net : driver,
+            .pin = protection.frozenLocked() && fixed_pins ? k : 0,
+            .delta = delta,
+            .protection = protection,
+        });
+      }
+    }
+  };
+  count(module_.fanins(id), -1);
+  count(fanins, +1);
+  std::ranges::sort(
+      uses, {}, [](const Use& u) { return std::pair(u.net.value(), u.pin); });
+  for (size_t i = 0; i < uses.size();) {
+    const Use& first = uses[i];
+    int delta = 0;
+    for (; i < uses.size() && uses[i].net == first.net
+           && uses[i].pin == first.pin;
+         ++i) {
+      delta += uses[i].delta;
+    }
+    if (delta < 0 || (delta > 0 && first.protection.frozenLocked())) {
+      const char* what = "setFanins() (disconnects a reader from a kept net)";
+      if (delta > 0) {
+        what = "setFanins() (adds a reader to a frozen net)";
+      } else if (first.protection.frozen()) {
+        what = "setFanins() (disconnects a reader from a frozen net)";
+      }
+      refuse(first.net, what);
+      return false;
+    }
+  }
+  return true;
+}
+
+bool Editor::checkCanAddReaders(std::span<const ObjId> drivers,
+                                const char* what)
+{
+  if (!module_.hasObjAttributes()) {
+    return true;
+  }
+  for (const ObjId raw : drivers) {
+    const ObjId driver = resolveIfValid(raw);
+    if (netProtection(driver).frozenLocked()) {
+      refuse(driver, absl::StrCat(what, " (adds a reader to a frozen net)"));
+      return false;
+    }
+  }
+  return true;
+}
+
+bool Editor::checkTriUnused(ObjId id, const char* what, CheckMode mode)
+{
+  const char* reason = nullptr;
+  if (module_.op(id) == Op::kInst) {
+    if (!module_.triPinsOf(id).empty()) {
+      reason = " still has tri_pins (remove them first)";
+    }
+  } else if (module_.op(id) == Op::kTriNet) {
+    // A scan of all objects is fine: no pass removes many kTriNets.
+    const auto on_net = [&](const auto& entry) { return entry.net == id; };
+    if (std::ranges::any_of(module_.triPorts(), on_net)) {
+      reason = " backs a tri_port";
+    } else if (std::ranges::any_of(module_.triPins(), on_net)) {
+      reason = " is attached to a tri_pin";
+    } else if (std::ranges::any_of(module_.objects(), [&](ObjId obj) {
+                 return !module_.isDead(obj) && module_.op(obj) == Op::kTriDrive
+                        && module_.triDriveNet(obj) == id;
+               })) {
+      reason = " is still driven by a tri_drive";
+    }
+  }
+  if (reason != nullptr && mode == CheckMode::kEnforce) {
+    fail(absl::FailedPreconditionError(
+        absl::StrCat("Editor::",
+                     what,
+                     ": ",
+                     module_.op(id) == Op::kInst ? "instance " : "tri_net ",
+                     id.value(),
+                     reason)));
+  }
+  return reason == nullptr;
+}
+
+bool Editor::checkDies(ObjId id,
+                       std::span<const ObjId> fans,
+                       ObjId state_in,
+                       const char* what,
+                       CheckMode mode)
+{
+  const Op op = module_.op(id);
+  if ((op == Op::kInst || op == Op::kTriNet)
+      && !checkTriUnused(id, what, mode)) {
+    return false;
+  }
+  if (!module_.hasObjAttributes()) {
+    return true;
+  }
+  const auto may_die = [&](ObjId obj) {
+    if (const ObjId frozen = frozenFaninOf(obj); frozen.isValid()) {
+      if (mode == CheckMode::kEnforce) {
+        fail(absl::FailedPreconditionError(absl::StrCat("Editor::",
+                                                        what,
+                                                        ": disconnects ",
+                                                        opName(module_.op(obj)),
+                                                        " ",
+                                                        obj.value(),
+                                                        " from frozen net ",
+                                                        frozen.value())));
+      }
+      return false;
+    }
+    return !refuseIf(!module_.objAttributes(obj).canRemove(), obj, what, mode);
+  };
+  return may_die(id) && (!state_in.isValid() || may_die(state_in))
+         && std::ranges::all_of(fans, may_die);
+}
+
+// Checks of whole edits -------------------------------------------------------
+
+bool Editor::checkSetFanin(ObjId id,
+                           ObjId old_driver,
+                           ObjId new_driver,
+                           CheckMode mode)
+{
+  // Without attributes, only a kLoopIn can break a rule.
+  if (!module_.hasObjAttributes() && module_.op(id) != Op::kLoopIn) {
+    return true;
+  }
+  return checkCanRestructure(id, "setFanin()", mode)
+         && checkPinMove({.from = old_driver, .to = new_driver, .reader = id},
+                         "setFanin()",
+                         mode);
+}
+
+bool Editor::checkTransferFanouts(ObjId from, ObjId to, CheckMode mode)
+{
+  assert(mode_ == EditMode::kIncremental
+         && "transferFanouts() needs EditMode::kIncremental");
+  assert(module_.isValid(from) && module_.isValid(to) && from != to);
+  assert(!module_.isDead(from) && !module_.isDead(to));
+  assert(module_.op(from) != Op::kInst
+         && "Editor::transferFanouts() of an instance, which has no output "
+            "0; transfer each kFan");
+  assert(module_.width(from) == module_.width(to));
+  assert(!directlyReads(module_, redirects_, to, from)
+         && "Editor::transferFanouts(): `to` reads `from`");
+  return checkPinMove({.from = from, .to = to}, "transferFanouts()", mode);
+}
+
+inline bool Editor::isPlainReplace(ObjId from, ObjId to)
+{
+  const Op op = module_.op(from);
+  if (isStateOut(op) || ownsFans(op) || op == Op::kTriNet
+      || module_.op(to) == Op::kLoopOut || to == from
+      || resolve(from) != from) {
+    return false;
+  }
+  return !module_.hasObjAttributes()
+         || (!record(from).flags.has_attr && !record(to).flags.has_attr
+             && !frozenFaninOf(from).isValid()
+             && !firstProtectedReader(from).isValid());
+}
+
+bool Editor::planReplace(ObjId from,
+                         ObjId to,
+                         ReplacePlan& plan,
+                         CheckMode mode)
+{
+  const Op op = module_.op(from);
+  if (mode_ == EditMode::kBulk && (to == from || resolve(from) != from)) {
+    // A replaced id already means its replacement.
+    if (mode == CheckMode::kEnforce) {
+      fail(absl::FailedPreconditionError(
+          absl::StrCat("Editor::replace(): object ",
+                       from.value(),
+                       " is already replaced, or would replace itself (call "
+                       "applyRedirects() before reusing a replaced port)")));
+    }
+    return false;
+  }
+  if (op != Op::kPi) {
+    plan.state_in = pairedStateIn(from);
+    if (ownsFans(op)) {
+      plan.fans = fansOf(from);
+    }
+    if (!checkDies(from, plan.fans, plan.state_in, "replace()", mode)) {
+      return false;
+    }
+  }
+  // The net of a kPi or kLoopOut stays, so nothing can take it over.
+  return (op == Op::kInst
+          || checkPinMove(
+              {
+                  .from = from,
+                  .to = to,
+                  .dying_reader = plan.state_in,
+                  .takeover = op != Op::kPi && op != Op::kLoopOut,
+              },
+              "replace()",
+              mode))
+         && (plan.fans.empty() || planFanMoves(to, plan, mode));
+}
+
+bool Editor::planFanMoves(ObjId to, ReplacePlan& plan, CheckMode mode)
+{
+  absl::InlinedVector<ObjId, 4> to_fans;  // kFans of `to`, by output
+  if (ownsFans(module_.op(to))) {
+    forEachFanout(to, [&](const Fanout& f) {
+      if (module_.op(f.object) == Op::kFan) {
+        const size_t output = module_.fanOutput(f.object);
+        to_fans.resize(std::max(to_fans.size(), output + 1));
+        to_fans[output] = f.object;
+      }
+    });
+  }
+  size_t missing = 0;
+  for (const ObjId fan : plan.fans) {
+    if (!hasReaders(fan, plan.state_in)) {
+      continue;
+    }
+    assert(ownsFans(module_.op(to))
+           && "Editor::replace(): a kFan of `from` is read, and `to` cannot "
+              "own kFans");
+    assert(!directlyReads(module_, redirects_, to, fan)
+           && "Editor::replace(): `to` reads a kFan of `from`");
+    const size_t output = module_.fanOutput(fan);
+    const ObjId target = output < to_fans.size() ? to_fans[output] : ObjId();
+    if (target.isValid()) {
+      assert(module_.width(target) == module_.width(fan)
+             && "Editor::replace(): `to`'s kFan of the output has another "
+                "width");
+      if (!checkPinMove(
+              {
+                  .from = fan,
+                  .to = target,
+                  .dying_reader = plan.state_in,
+                  .takeover = true,
+              },
+              "replace()",
+              mode)) {
+        return false;
+      }
+    } else {
+      // The new kFan starts a net if its owner is new.
+      ++missing;
+      const ObjId blocked
+          = to.value() < initial_size_ ? firstProtectedReader(fan) : ObjId();
+      if (refuseIf(blocked.isValid(),
+                   blocked,
+                   "replace() (moves a reader whose pins are protected)",
+                   mode)) {
+        return false;
+      }
+    }
+    plan.fan_moves.push_back({.from = fan, .to = target});
+  }
+  // Each missing kFan needs one object record and one fanin slot (its owner).
+  return missing == 0 || checkRoom(missing, missing, mode);
+}
+
+// BulkReaderCache -------------------------------------------------------------
+
+ObjId Editor::BulkReaderCache::firstProtectedReader(Editor& editor, ObjId from)
+{
+  if (!valid_) {
+    rebuild(editor);
+  }
+  if (reader_by_driver_.empty()) {
+    return ObjId();
+  }
+  const auto it = reader_by_driver_.find(from.value());
+  return it != reader_by_driver_.end() ? it->second : ObjId();
+}
+
+void Editor::BulkReaderCache::onReaderChanged(Editor& editor, ObjId reader)
+{
+  if (!valid_) {
+    return;
+  }
+  // A kLoopIn matters only if a dont_touch pin reads its kLoopOut.
+  if (editor.isReaderPinProtected(reader)
+      || (editor.module_.op(reader) == Op::kLoopIn
+          && reader_by_driver_.contains(
+              editor.module_.stateOut(reader).value()))) {
+    valid_ = false;
+  }
+}
+
+// Populates the sparse driver -> lowest-id dont_touch reader map by scanning
+// only obj_attrs_ and walking upstream through kLoopOut/kLoopIn relays.
+void Editor::BulkReaderCache::rebuild(Editor& editor)
+{
+  const Module& module = editor.module_;
+  reader_by_driver_.clear();
+  valid_ = true;
+  if (!module.hasObjAttributes()) {
+    return;
+  }
+  std::vector<ObjIndex> readers;
+  for (const auto& [obj_index, attrs] : module.obj_attrs_) {
+    if (!attrs.dontTouch()) {
+      continue;
+    }
+    const ObjId obj(obj_index);
+    if (!module.isValid(obj) || module.isDead(obj)) {
+      continue;
+    }
+    const ObjId reader
+        = module.op(obj) == Op::kRegOut ? editor.pairedStateIn(obj) : obj;
+    if (reader.isValid() && !module.isDead(reader)
+        && module.op(reader) != Op::kFan) {
+      readers.push_back(reader.value());
+    }
+  }
+  std::ranges::sort(readers);
+  for (const ObjIndex reader_index : readers) {
+    const ObjId reader(reader_index);
+    for (const ObjId fanin : module.fanins(reader)) {
+      ObjId driver = editor.resolveIfValid(fanin);
+      while (driver.isValid()) {
+        if (!reader_by_driver_.emplace(driver.value(), reader).second) {
+          // Already stamped by this reader (cycle) or a smaller one.
+          break;
+        }
+        if (!module.isValid(driver) || module.isDead(driver)
+            || module.op(driver) != Op::kLoopOut) {
+          break;
+        }
+        driver = editor.resolveIfValid(module.loopInputDriver(driver));
+      }
+    }
+  }
 }
 
 // Adding ----------------------------------------------------------------------
@@ -313,6 +896,9 @@ ObjId Editor::finishAdd(ObjId id)
     growFanoutLists();
     linkFaninsOf(id);
   }
+  if (mode_ == EditMode::kBulk) {
+    bulk_cache_.onReaderChanged(*this, id);
+  }
   touch();
   return id;
 }
@@ -325,14 +911,10 @@ ObjId Editor::add(Op op,
   if (!ok()) {
     return ObjId();
   }
-  assert(static_cast<int>(op) < kNumOps && !hasDedicatedMethod(op));
-  assert(
-      op != Op::kFan
-      && "Editor::add(): a kFan is created only by getOrAddFan() (Editor.h)");
-  for ([[maybe_unused]] const ObjId fanin : fanins) {
-    assert(module_.isValid(fanin)
-           && !module_.isDead(followRedirects(redirects_, fanin)));
-  }
+  assert(ModuleBuilder::canAdd(op));
+  assert(op != Op::kFan
+         && "Editor::add(): a kFan is created only by getOrAddFan()");
+  assert(allLiveIds(module_, redirects_, fanins));
   if (!checkCanAddReaders(fanins, "add()")) {
     return ObjId();
   }
@@ -395,10 +977,7 @@ ObjId Editor::addRegisterIn(ObjId reg_out, std::span<const ObjId> pins)
   assert(module_.isValid(reg_out) && !module_.isDead(reg_out)
          && module_.op(reg_out) == Op::kRegOut);
   assert(!module_.stateIn(reg_out).isValid() && "already has an input");
-  for ([[maybe_unused]] const ObjId pin : pins) {
-    assert(module_.isValid(pin)
-           && !module_.isDead(followRedirects(redirects_, pin)));
-  }
+  assert(allLiveIds(module_, redirects_, pins));
   if (!checkCanAddReaders(pins, "addRegisterIn()")) {
     return ObjId();
   }
@@ -430,7 +1009,10 @@ ObjId Editor::addLoopIn(ObjId loop_out, ObjId driver)
   assert(module_.isValid(driver)
          && !module_.isDead(followRedirects(redirects_, driver))
          && module_.width(driver) == module_.width(loop_out));
-  if (!checkCanAddReader(driver, "addLoopIn()")) {
+  // closesLoopPairCycle() must run even without attributes;
+  // checkCanAddReaders() handles attribute checks.
+  if (closesLoopPairCycle(driver, loop_out, "addLoopIn()", CheckMode::kEnforce)
+      || !checkCanAddReaders(std::span(&driver, 1), "addLoopIn()")) {
     return ObjId();
   }
   const ObjId id = finishAdd(module_.appendObject(Op::kLoopIn,
@@ -444,7 +1026,235 @@ ObjId Editor::addLoopIn(ObjId loop_out, ObjId driver)
   return id;
 }
 
-// Rewiring --------------------------------------------------------------------
+ObjId Editor::addTriNet(int width, TriNetKind kind)
+{
+  if (!ok()) {
+    return ObjId();
+  }
+  return finishAdd(module_.appendObject(
+      Op::kTriNet, width, {}, static_cast<ObjIndex>(kind), ObjFlags{}));
+}
+
+ObjId Editor::addTriDrive(ObjId tri_net, ObjId enable, ObjId data)
+{
+  if (!ok()) {
+    return ObjId();
+  }
+  assert(module_.isValid(tri_net) && !module_.isDead(tri_net)
+         && module_.op(tri_net) == Op::kTriNet);
+  const std::array<ObjId, 2> fanins = {enable, data};
+  assert(allLiveIds(module_, redirects_, fanins));
+  const int w = module_.width(tri_net);
+  assert(module_.width(enable) == w && module_.width(data) == w);
+  if (!checkCanAddReaders(fanins, "addTriDrive()")
+      || !checkCanAddReaders(std::span(&tri_net, 1), "addTriDrive()")) {
+    return ObjId();
+  }
+  return finishAdd(module_.appendObject(
+      Op::kTriDrive, w, fanins, tri_net.value(), ObjFlags{}));
+}
+
+void Editor::addTriPin(ObjId owner,
+                       int pin,
+                       ObjId tri_net,
+                       int net_lsb,
+                       int pin_lsb,
+                       int width)
+{
+  if (!ok()) {
+    return;
+  }
+  assert(module_.isValid(owner) && !module_.isDead(owner)
+         && module_.op(owner) == Op::kInst);
+  assert(module_.isValid(tri_net) && !module_.isDead(tri_net)
+         && module_.op(tri_net) == Op::kTriNet);
+  assert(pin >= 0 && net_lsb >= 0 && pin_lsb >= 0 && width > 0
+         && static_cast<int64_t>(net_lsb) + width <= module_.width(tri_net));
+  assert(module_.tri_pins_.size()
+         < static_cast<size_t>(std::numeric_limits<int>::max()));
+  if (module_.hasObjAttributes()
+      && (!checkCanRestructure(owner, "addTriPin()")
+          || !checkCanAddReaders(std::span(&tri_net, 1), "addTriPin()"))) {
+    return;
+  }
+  const TriPin entry{
+      .owner = owner,
+      .net = tri_net,
+      .pin = pin,
+      .net_lsb = net_lsb,
+      .pin_lsb = pin_lsb,
+      .width = width,
+  };
+  const auto pos
+      = std::ranges::upper_bound(module_.tri_pins_, entry, triPinLess);
+  module_.tri_pins_.insert(pos, entry);
+  touch();
+}
+
+void Editor::addTriPin(ObjId owner, int pin, ObjId tri_net)
+{
+  if (!ok()) {
+    return;
+  }
+  assert(module_.isValid(tri_net) && !module_.isDead(tri_net));
+  addTriPin(owner, pin, tri_net, 0, 0, module_.width(tri_net));
+}
+
+bool Editor::removeTriPin(const TriPin& pin)
+{
+  if (!ok() || module_.tri_pins_.empty()) {
+    return false;
+  }
+  const auto [first, last]
+      = std::ranges::equal_range(module_.tri_pins_, pin, triPinLess);
+  const auto it = std::find(first, last, pin);
+  if (it == last) {
+    return false;
+  }
+  if (module_.hasObjAttributes()
+      && (!checkCanRestructure(pin.owner, "removeTriPin()")
+          || !checkPinMove(
+              {.from = pin.net, .to = ObjId(), .reader = pin.owner},
+              "removeTriPin()",
+              CheckMode::kEnforce))) {
+    return false;
+  }
+  module_.tri_pins_.erase(it);
+  touch();
+  return true;
+}
+
+int64_t Editor::removeTriPinsOf(ObjId owner)
+{
+  if (!ok() || module_.tri_pins_.empty()) {
+    return 0;
+  }
+  const std::span<const TriPin> owned = module_.triPinsOf(owner);
+  if (owned.empty()) {
+    return 0;
+  }
+  if (module_.hasObjAttributes()) {
+    if (!checkCanRestructure(owner, "removeTriPinsOf()")) {
+      return 0;
+    }
+    for (const TriPin& p : owned) {
+      if (!checkPinMove({.from = p.net, .to = ObjId(), .reader = owner},
+                        "removeTriPinsOf()",
+                        CheckMode::kEnforce)) {
+        return 0;
+      }
+    }
+  }
+  const auto first
+      = module_.tri_pins_.begin() + (owned.data() - module_.tri_pins_.data());
+  const int64_t removed = std::ssize(owned);
+  module_.tri_pins_.erase(first, first + removed);
+  touch();
+  return removed;
+}
+
+ObjId Editor::getOrAddFan(ObjId owner, int output, int width)
+{
+  if (!ok()) {
+    return ObjId();
+  }
+  assert(output >= 0 && width >= 0);
+  assert(module_.isValid(owner) && !module_.isDead(owner));
+  ObjId found;
+  forEachFanout(owner, [&](const Fanout& f) {
+    if (!found.isValid() && module_.op(f.object) == Op::kFan
+        && module_.fanOutput(f.object) == output) {
+      found = f.object;
+    }
+  });
+  if (found.isValid()) {
+    assert(module_.width(found) == width
+           && "Editor::getOrAddFan(): the output's kFan has another width");
+    return found;
+  }
+  return newFan(owner, output, width);
+}
+
+ObjId Editor::newFan(ObjId owner, int output, int width)
+{
+  assert(output >= 0);
+  [[maybe_unused]] const Op op = module_.op(owner);
+  assert(ownsFans(op) && "Editor::getOrAddFan(): the object cannot own kFans");
+  assert((op != Op::kRegOut || module_.regClass(owner).isMapped()
+          || output == static_cast<int>(RegOutput::kQN)
+          || output == static_cast<int>(RegOutput::kScanOut))
+         && "Editor::getOrAddFan(): an output of a generic register is not QN or "
+            "scan-out");
+  const ObjId owner_copy = owner;
+  return finishAdd(module_.appendObject(Op::kFan,
+                                        width,
+                                        std::span(&owner_copy, 1),
+                                        static_cast<ObjIndex>(output),
+                                        ObjFlags{}));
+}
+
+// Fanout queries --------------------------------------------------------------
+
+bool Editor::hasPinFans(ObjId id) const
+{
+  const Op op = module_.op(id);
+  return op == Op::kCell
+         || (op == Op::kRegOut && module_.regClass(id).isMapped());
+}
+
+bool Editor::isPinFan(ObjId fan) const
+{
+  const ObjId owner = module_.fanOwner(fan);
+  return module_.isValid(owner) && !module_.isDead(owner) && hasPinFans(owner);
+}
+
+std::vector<ObjId> Editor::fansOf(ObjId owner)
+{
+  std::vector<ObjId> fans;
+  forEachFanout(owner, [&](const Fanout& f) {
+    if (module_.op(f.object) == Op::kFan) {
+      fans.push_back(f.object);
+    }
+  });
+  return fans;
+}
+
+bool Editor::hasFanouts(ObjId id)
+{
+  assert(module_.isValid(id));
+  ensureFanouts();
+  return fanouts_.head[id.value()] != kNone;
+}
+
+int64_t Editor::numFanouts(ObjId id)
+{
+  assert(module_.isValid(id));
+  ensureFanouts();
+  int64_t count = 0;
+  for (ObjIndex slot = fanouts_.head[id.value()]; slot != kNone;
+       slot = fanouts_.next[slot]) {
+    ++count;
+  }
+  return count;
+}
+
+std::vector<Editor::Fanout> Editor::fanouts(ObjId id)
+{
+  assert(module_.isValid(id));
+  ensureFanouts();
+  std::vector<Fanout> result;
+  for (ObjIndex slot = fanouts_.head[id.value()]; slot != kNone;
+       slot = fanouts_.next[slot]) {
+    const ObjId object(fanouts_.owner[slot]);
+    result.push_back(Fanout{
+        .object = object,
+        .index = static_cast<int>(slot - firstSlot(object)),
+    });
+  }
+  return result;
+}
+
+// Rewiring & replacing --------------------------------------------------------
 
 void Editor::clearOrderedIfForward(ObjId user, ObjId driver)
 {
@@ -453,52 +1263,13 @@ void Editor::clearOrderedIfForward(ObjId user, ObjId driver)
   }
 }
 
-bool Editor::checkRewire(ObjId id, std::span<const ObjId> fanins)
+bool Editor::canSetFanin(ObjId id, int index, ObjId driver)
 {
-  if (!checkCanRestructure(id, "setFanin(s)()")) {
+  if (!ok()) {
     return false;
   }
-  // Compute net use-count deltas (`new_count - old_count`) for protected
-  // drivers in O(|old| + |fanins|) time, preserving deterministic refusal
-  // order. Unprotected drivers do not enter `delta`, so the common case
-  // allocates nothing.
-  absl::flat_hash_map<ObjIndex, int64_t> delta;
-  std::vector<ObjId> protected_drivers;
-  auto record_delta = [&](ObjId raw_driver, int64_t step) {
-    if (!module_.isValid(raw_driver)) {
-      return;
-    }
-    const ObjId driver = resolve(raw_driver);
-    const ObjAttributes attrs = module_.objAttributes(driver);
-    if (attrs.canMoveReadersOff() && attrs.canAddReader()) {
-      return;
-    }
-    auto [it, inserted] = delta.try_emplace(driver.value(), 0);
-    if (inserted) {
-      protected_drivers.push_back(driver);
-    }
-    it->second += step;
-  };
-  for (const ObjId raw_driver : module_.fanins(id)) {
-    record_delta(raw_driver, -1);
-  }
-  for (const ObjId raw_driver : fanins) {
-    record_delta(raw_driver, +1);
-  }
-  for (const ObjId driver : protected_drivers) {
-    const int64_t net_change = delta.at(driver.value());
-    if (net_change < 0
-        && !checkCanRemoveReader(
-            driver, "setFanin(s)() (moves a reader away from it)")) {
-      return false;
-    }
-    if (net_change > 0
-        && !checkCanAddReader(
-            driver, "setFanin(s)() (adds a reader to a frozen net)")) {
-      return false;
-    }
-  }
-  return true;
+  const ObjIndex slot = faninSlotChecked(id, index, driver);
+  return checkSetFanin(id, module_.fanins_[slot], driver, CheckMode::kDryRun);
 }
 
 void Editor::setFanin(ObjId id, int index, ObjId driver)
@@ -506,29 +1277,9 @@ void Editor::setFanin(ObjId id, int index, ObjId driver)
   if (!ok()) {
     return;
   }
-  assert(module_.isValid(id) && !module_.isDead(id));
-  assert(module_.isValid(driver));
-  assert((!isStateOut(module_.op(id))
-          && (index != 0 || module_.op(id) != Op::kFan))
-         && "setFanin() of a pair link or a kFan's owner (any fanin of a "
-            "state output, fanin 0 of a kFan; Editor.h)");
-  assert(index >= 0 && index < module_.faninCount(id));
-  const ObjIndex slot = firstSlot(id) + static_cast<ObjIndex>(index);
-  const ObjId old = module_.fanins_[slot];
-  if (module_.hasObjAttributes()) {
-    if (!checkCanRestructure(id, "setFanin(s)()")) {
-      return;
-    }
-    const ObjId old_resolved = module_.isValid(old) ? resolve(old) : old;
-    const ObjId new_resolved = resolve(driver);
-    if (old_resolved != new_resolved
-        && (!checkCanRemoveReader(old_resolved,
-                                  "setFanin(s)() (moves a reader away from it)")
-            || !checkCanAddReader(
-                new_resolved,
-                "setFanin(s)() (adds a reader to a frozen net)"))) {
-      return;
-    }
+  const ObjIndex slot = faninSlotChecked(id, index, driver);
+  if (!checkSetFanin(id, module_.fanins_[slot], driver, CheckMode::kEnforce)) {
+    return;
   }
   if (fanouts_built_) {
     unlinkFanout(slot);
@@ -537,8 +1288,52 @@ void Editor::setFanin(ObjId id, int index, ObjId driver)
   if (fanouts_built_) {
     linkFanout(slot, id);
   }
+  if (mode_ == EditMode::kBulk) {
+    bulk_cache_.onReaderChanged(*this, id);
+  }
   clearOrderedIfForward(id, driver);
   touch();
+}
+
+// Writes `fanins` into `id`'s fanin arena slots (reusing existing slots when
+// `fits_in_place`, else appending a fresh slice and marking old slots as
+// holes) and keeps fanout lists synchronized when built.
+void Editor::writeFaninSlots(ObjId id,
+                             std::span<const ObjId> fanins,
+                             bool fits_in_place)
+{
+  const int old_count = module_.faninCount(id);
+  std::vector<ObjId>& arena = module_.fanins_;
+  ObjRecord& r = record(id);
+  if (fanouts_built_) {
+    unlinkFaninsOf(id);
+  }
+  if (fits_in_place) {
+    const ObjIndex first = old_count == 0 ? 0 : firstSlot(id);
+    const int new_count = static_cast<int>(fanins.size());
+    for (int k = 0; k < new_count; ++k) {
+      arena[first + k] = fanins[k];
+    }
+    if (fanouts_built_) {
+      for (int k = new_count; k < old_count; ++k) {
+        fanouts_.owner[first + k] = kNone;  // now a hole
+      }
+    }
+    r.fanin_count = static_cast<uint16_t>(fanins.size());
+  } else {
+    if (fanouts_built_ && old_count > 0) {
+      const ObjIndex first = firstSlot(id);
+      for (int k = 0; k < old_count; ++k) {
+        fanouts_.owner[first + k] = kNone;
+      }
+    }
+    Module::appendFaninHeader(r, arena, fanins.size());
+    arena.insert(arena.end(), fanins.begin(), fanins.end());
+  }
+  if (fanouts_built_) {
+    growFanoutLists();
+    linkFaninsOf(id);
+  }
 }
 
 void Editor::setFanins(ObjId id, std::span<const ObjId> fanins)
@@ -549,21 +1344,29 @@ void Editor::setFanins(ObjId id, std::span<const ObjId> fanins)
   assert(module_.isValid(id) && !module_.isDead(id));
   assert(module_.op(id) != Op::kConst);
   assert(!isStateOut(module_.op(id)) && module_.op(id) != Op::kFan
-         && "setFanins() of a pair link or a kFan's owner (a state output "
-            "or a kFan; Editor.h)");
-  for ([[maybe_unused]] const ObjId fanin : fanins) {
-    assert(module_.isValid(fanin));
+         && "setFanins() cannot change a state pair link or a kFan's owner");
+  assert(allValidIds(module_, fanins));
+  if (module_.op(id) == Op::kLoopIn) {
+    if (fanins.size() != 1) {
+      fail(absl::FailedPreconditionError(
+          absl::StrCat("Editor::setFanins(): kLoopIn ",
+                       id.value(),
+                       " takes one fanin, not ",
+                       fanins.size())));
+      return;
+    }
+    setFanin(id, 0, fanins[0]);
+    return;
   }
-  const std::vector<ObjId> copy(fanins.begin(), fanins.end());
-  if (module_.hasObjAttributes() && !checkRewire(id, copy)) {
+  // Copy first: `fanins` may alias module_.fanins_ if appending reallocates.
+  const absl::InlinedVector<ObjId, 8> copy(fanins.begin(), fanins.end());
+  if (module_.hasObjAttributes() && !checkSetFanins(id, copy)) {
     return;
   }
   const int old_count = module_.faninCount(id);
-  std::vector<ObjId>& arena = module_.fanins_;
-  ObjRecord& r = record(id);
   const bool fits_in_place = std::ssize(copy) <= old_count
                              && copy.size() < kFaninCountEscape
-                             && r.fanin_count != kFaninCountEscape;
+                             && record(id).fanin_count != kFaninCountEscape;
   // Growing appends to the arena: refused, before any change, if it is full.
   if (!fits_in_place
       && (copy.size() > static_cast<size_t>(std::numeric_limits<int>::max())
@@ -571,37 +1374,12 @@ void Editor::setFanins(ObjId id, std::span<const ObjId> fanins)
     fail(fullError("fanin arena"));
     return;
   }
-  if (fanouts_built_) {
-    unlinkFaninsOf(id);
-  }
-  if (fits_in_place) {
-    const ObjIndex first = old_count == 0 ? 0 : firstSlot(id);
-    const int new_count = static_cast<int>(copy.size());
-    for (int k = 0; k < new_count; ++k) {
-      arena[first + k] = copy[k];
-    }
-    if (fanouts_built_) {
-      for (int k = new_count; k < old_count; ++k) {
-        fanouts_.owner[first + k] = kNone;  // now a hole
-      }
-    }
-    r.fanin_count = static_cast<uint16_t>(copy.size());
-  } else {
-    if (fanouts_built_ && old_count > 0) {
-      const ObjIndex first = firstSlot(id);
-      for (int k = 0; k < old_count; ++k) {
-        fanouts_.owner[first + k] = kNone;
-      }
-    }
-    Module::appendFaninHeader(r, arena, copy.size());
-    arena.insert(arena.end(), copy.begin(), copy.end());
-  }
-  if (fanouts_built_) {
-    growFanoutLists();
-    linkFaninsOf(id);
-  }
+  writeFaninSlots(id, copy, fits_in_place);
   for (const ObjId driver : copy) {
     clearOrderedIfForward(id, driver);
+  }
+  if (mode_ == EditMode::kBulk) {
+    bulk_cache_.onReaderChanged(*this, id);
   }
   touch();
 }
@@ -614,15 +1392,20 @@ void Editor::setData(ObjId id, uint32_t data)
   assert(module_.isValid(id) && !module_.isDead(id));
   const Op op = module_.op(id);
   assert(op != Op::kConst && op != Op::kPi && op != Op::kPo
-         && op != Op::kLoopOut && !isStateIn(op));
+         && op != Op::kLoopOut && !isStateIn(op) && op != Op::kTriDrive);
   assert(op != Op::kFan && op != Op::kInst
-         && "setData() of a kFan's output number or an instance's module "
-            "(use setInstModule(); Editor.h)");
+         && "setData() cannot change a kFan's output number or an instance's "
+            "module (use setInstModule())");
   const ObjAttributes attrs = module_.objAttributes(id);
-  const bool master = op == Op::kCell || op == Op::kRegOut;
-  if (!checkAttrs(master ? attrs.canResize() : attrs.canRestructure(),
-                  id,
-                  "setData()")) {
+  const bool resizes = op == Op::kCell || op == Op::kRegOut;
+  // Changing the resolution kind of a protected kTriNet alters its value.
+  if (refuseIf(
+          op == Op::kTriNet && attrs.hasNetProtection(), id, "setData()")) {
+    return;
+  }
+  if (refuseIf(!(resizes ? attrs.canResize() : attrs.canRestructure()),
+               id,
+               "setData()")) {
     return;
   }
   if (op == Op::kRegOut && !RegClassId(data).isValid()) {
@@ -661,14 +1444,15 @@ absl::Status Editor::setInstModule(const Design& design,
     return absl::FailedPreconditionError(
         absl::StrCat("setInstModule(): module ", child.value(), " is removed"));
   }
-  const ModId current = module_.instModule(inst);
-  if (current.value() >= num_modules) {
+  if (std::cmp_greater_equal(record(inst).data, num_modules)) {
     return absl::FailedPreconditionError(
         "setInstModule(): the instance names no module");
   }
+  const ModId current = module_.instModule(inst);
   const Module& from = design.module(current);
   if (!samePortWidths(to, to.inputs(), from, from.inputs())
-      || !samePortWidths(to, to.outputs(), from, from.outputs())) {
+      || !samePortWidths(to, to.outputs(), from, from.outputs())
+      || !sameTriPorts(to, from)) {
     return absl::InvalidArgumentError(
         absl::StrCat("setInstModule(): module ",
                      child.value(),
@@ -690,235 +1474,122 @@ absl::Status Editor::setInstModule(const Design& design,
   return absl::OkStatus();
 }
 
-void Editor::setName(ObjId id, NameId name)
+bool Editor::canTransferFanouts(ObjId from, ObjId to)
 {
-  if (!ok()) {
-    return;
-  }
-  assert(module_.isValid(id) && !module_.isDead(id));
-  assert(name.isValid()
-         || (module_.op(id) != Op::kPi && module_.op(id) != Op::kPo));
-  const NameId old = module_.objName(id);
-  if (module_.hasObjAttributes()) {
-    const ObjAttributes attrs = module_.objAttributes(id);
-    const bool allowed
-        = !old.isValid() || old == name
-          || (attrs.canRenameInst()
-              && (attrs.canRenameNet() || !module_.nameIsNetName(id)));
-    if (!checkAttrs(allowed, id, "setName()")) {
-      return;
-    }
-  }
-  module_.assignName(id, name);
-  touch();
-}
-
-void Editor::setObjAttributes(ObjId id, ObjAttributes attrs)
-{
-  if (!ok()) {
-    return;
-  }
-  assert(module_.isValid(id) && !module_.isDead(id));
-  module_.assignObjAttributes(id, attrs);
-  touch();
-}
-
-void Editor::setModuleSourceLoc(SourceLoc loc)
-{
-  if (!ok()) {
-    return;
-  }
-  module_.source_loc_ = loc;
-  touch();
-}
-
-void Editor::setObjSourceLoc(ObjId id, SourceLoc loc)
-{
-  if (!ok()) {
-    return;
-  }
-  assert(module_.isValid(id) && !module_.isDead(id));
-  module_.assignObjSourceLoc(id, loc);
-  touch();
-}
-
-// Fanouts ---------------------------------------------------------------------
-
-ObjId Editor::getOrAddFan(ObjId owner, int output, int width)
-{
-  if (!ok()) {
-    return ObjId();
-  }
-  assert(output >= 0 && width >= 0);
-  assert(module_.isValid(owner) && !module_.isDead(owner));
-  ObjId found;
-  forEachFanout(owner, [&](const Fanout& f) {
-    if (!found.isValid() && module_.op(f.object) == Op::kFan
-        && module_.fanOutput(f.object) == output) {
-      found = f.object;
-    }
-  });
-  if (found.isValid()) {
-    assert(module_.width(found) == width
-           && "Editor::getOrAddFan(): the output's kFan has another width");
-    return found;
-  }
-  return newFan(owner, output, width);
-}
-
-ObjId Editor::newFan(ObjId owner, int output, int width)
-{
-  assert(output >= 0);
-  [[maybe_unused]] const Op op = module_.op(owner);
-  assert(ownsFans(op)
-         && "Editor::getOrAddFan(): the object cannot own kFans (Editor.h)");
-  assert((op != Op::kRegOut || module_.regClass(owner).isMapped()
-          || output == static_cast<int>(RegOutput::kQN)
-          || output == static_cast<int>(RegOutput::kScanOut))
-         && "Editor::getOrAddFan(): an output of a generic register is not QN or "
-            "scan-out");
-  const ObjId owner_copy = owner;
-  return finishAdd(module_.appendObject(Op::kFan,
-                                        width,
-                                        std::span(&owner_copy, 1),
-                                        static_cast<ObjIndex>(output),
-                                        ObjFlags{}));
-}
-
-bool Editor::hasPinFans(ObjId id) const
-{
-  const Op op = module_.op(id);
-  return op == Op::kCell
-         || (op == Op::kRegOut && module_.regClass(id).isMapped());
-}
-
-bool Editor::isPinFan(ObjId fan) const
-{
-  const ObjId owner = module_.fanOwner(fan);
-  return module_.isValid(owner) && !module_.isDead(owner) && hasPinFans(owner);
-}
-
-std::vector<ObjId> Editor::fansOf(ObjId owner)
-{
-  std::vector<ObjId> fans;
-  forEachFanout(owner, [&](const Fanout& f) {
-    if (module_.op(f.object) == Op::kFan) {
-      fans.push_back(f.object);
-    }
-  });
-  return fans;
-}
-
-bool Editor::hasFanouts(ObjId id)
-{
-  assert(module_.isValid(id));
-  ensureFanouts();
-  return fanouts_.head[id.value()] != kNone;
-}
-
-int64_t Editor::numFanouts(ObjId id)
-{
-  assert(module_.isValid(id));
-  ensureFanouts();
-  int64_t count = 0;
-  for (ObjIndex s = fanouts_.head[id.value()]; s != kNone;
-       s = fanouts_.next[s]) {
-    ++count;
-  }
-  return count;
-}
-
-std::vector<Editor::Fanout> Editor::fanouts(ObjId id)
-{
-  assert(module_.isValid(id));
-  ensureFanouts();
-  std::vector<Fanout> result;
-  for (ObjIndex s = fanouts_.head[id.value()]; s != kNone;
-       s = fanouts_.next[s]) {
-    const ObjId object(fanouts_.owner[s]);
-    result.push_back(Fanout{
-        .object = object,
-        .index = static_cast<int>(s - firstSlot(object)),
-    });
-  }
-  return result;
+  return ok() && checkTransferFanouts(from, to, CheckMode::kDryRun);
 }
 
 int64_t Editor::transferFanouts(ObjId from, ObjId to)
 {
-  if (!ok()) {
+  if (!ok() || !checkTransferFanouts(from, to, CheckMode::kEnforce)) {
     return 0;
   }
+  return moveNonFanReaders(from, to);
+}
+
+// Rewires every live non-kFan reader of `from` onto `to` after attribute
+// checks have already passed. Non-owner ops splice the entire fanout list onto
+// `to` in one pass; owner ops (kCell / kRegOut) leave their kFans attached.
+int64_t Editor::moveNonFanReaders(ObjId from, ObjId to)
+{
   assert(module_.isValid(from) && module_.isValid(to) && from != to);
-  assert(!module_.isDead(from) && !module_.isDead(to));
   const Op op = module_.op(from);
-  assert(op != Op::kInst
-         && "Editor::transferFanouts() of an instance, which has no output "
-            "0; transfer each kFan");
+  assert(op != Op::kInst);
   assert(module_.width(from) == module_.width(to));
-  assert(!directlyReads(module_, redirects_, to, from)
-         && "Editor::transferFanouts(): `to` reads `from`");
-  if (!checkCanRemoveReader(from, "transferFanouts() / replace()")) {
-    return 0;
-  }
-  if (module_.hasObjAttributes() && !module_.objAttributes(to).canAddReader()
-      && hasNonFanFanouts(from)) {
-    checkCanAddReader(to, "transferFanouts() / replace()");
-    return 0;
-  }
   ensureFanouts();
-  auto read_by_fan = [&] {
-    for (ObjIndex s = fanouts_.head[from.value()]; s != kNone;
-         s = fanouts_.next[s]) {
-      if (module_.op(ObjId(fanouts_.owner[s])) == Op::kFan) {
-        return true;
-      }
-    }
-    return false;
-  };
-  if ((op == Op::kCell || op == Op::kRegOut) && read_by_fan()) {
-    // An owner's kFans stay: only the readers of output 0 move. Moved slots
-    // go to the front of `to`'s list, so this walk never revisits them.
-    int64_t count = 0;
-    for (ObjIndex s = fanouts_.head[from.value()]; s != kNone;) {
-      const ObjIndex next = fanouts_.next[s];
-      const ObjId owner(fanouts_.owner[s]);
+  if (fanouts_.head[from.value()] == kNone) {
+    return 0;
+  }
+  int64_t count = 0;
+  if (op == Op::kCell || op == Op::kRegOut) {
+    // An owner's kFans stay attached to `from`; only readers of output 0 move.
+    // Moved slots go to the front of `to`'s list, so this walk never revisits
+    // them.
+    for (ObjIndex slot = fanouts_.head[from.value()]; slot != kNone;) {
+      const ObjIndex next = fanouts_.next[slot];
+      const ObjId owner(fanouts_.owner[slot]);
       if (module_.op(owner) != Op::kFan) {
-        unlinkFanout(s);
-        module_.fanins_[s] = to;
-        linkFanout(s, owner);
+        unlinkFanout(slot);
+        module_.fanins_[slot] = to;
+        linkFanout(slot, owner);
         clearOrderedIfForward(owner, to);
         ++count;
       }
-      s = next;
+      slot = next;
+    }
+  } else {
+    // In an ordered module, readers of `from` have larger ids than `from`.
+    const bool may_unorder = module_.ordered_ && to.value() > from.value();
+    ObjIndex* const head = fanouts_.head.data();
+    ObjId* const fanins = module_.fanins_.data();
+    ObjIndex* const next = fanouts_.next.data();
+    const ObjIndex* const owner = fanouts_.owner.data();
+    ObjIndex last = kNone;
+    for (ObjIndex slot = head[from.value()]; slot != kNone; slot = next[slot]) {
+      fanins[slot] = to;
+      if (may_unorder) {
+        clearOrderedIfForward(ObjId(owner[slot]), to);
+      }
+      last = slot;
+      ++count;
     }
     if (count > 0) {
-      touch();
+      // Splice the whole list onto the front of `to`'s list.
+      const ObjIndex to_head = head[to.value()];
+      next[last] = to_head;
+      if (to_head != kNone) {
+        fanouts_.prev[to_head] = last;
+      }
+      head[to.value()] = head[from.value()];
+      head[from.value()] = kNone;
     }
-    return count;
   }
-  int64_t count = 0;
-  ObjIndex last = kNone;
-  for (ObjIndex s = fanouts_.head[from.value()]; s != kNone;
-       s = fanouts_.next[s]) {
-    module_.fanins_[s] = to;
-    clearOrderedIfForward(ObjId(fanouts_.owner[s]), to);
-    last = s;
-    ++count;
+  if (count > 0) {
+    touch();
   }
-  if (count == 0) {
-    return 0;
-  }
-  // Splice the whole list onto the front of `to`'s list.
-  const ObjIndex to_head = fanouts_.head[to.value()];
-  fanouts_.next[last] = to_head;
-  if (to_head != kNone) {
-    fanouts_.prev[to_head] = last;
-  }
-  fanouts_.head[to.value()] = fanouts_.head[from.value()];
-  fanouts_.head[from.value()] = kNone;
-  touch();
   return count;
+}
+
+ObjId Editor::resolveReplaceTarget([[maybe_unused]] ObjId from, ObjId to)
+{
+  assert(module_.isValid(from) && module_.isValid(to));
+  assert(!module_.isDead(from) && "replace() of a dead object");
+  [[maybe_unused]] const Op op = module_.op(from);
+  if (mode_ == EditMode::kBulk) {
+    assert(!isSink(op)
+           && "EditMode::kBulk cannot replace output ports, state inputs, or "
+              "tri_drives");
+    assert(!isStateOut(op) && op != Op::kCell && op != Op::kInst
+           && "replace() in EditMode::kBulk of a state output or an owner of "
+              "kFans (kBulk is for plain values; use kIncremental)");
+    assert((op != Op::kFan || !isPinFan(from))
+           && "replace() in EditMode::kBulk of a Liberty pin");
+    to = resolve(to);
+  } else {
+    assert(!isSink(op));
+    assert((op != Op::kFan || !isPinFan(from))
+           && "replace() cannot replace a Liberty pin (it dies with its cell)");
+    assert(to != from);
+  }
+  assert(!module_.isDead(to) && !isSink(module_.op(to)));
+  assert(module_.width(from) == module_.width(to));
+  assert(!directlyReads(module_, redirects_, to, from)
+         && "Editor::replace(): `to` reads `from`");
+  return to;
+}
+
+bool Editor::canReplace(ObjId from, ObjId to)
+{
+  if (!ok()) {
+    return false;
+  }
+  to = resolveReplaceTarget(from, to);
+  ReplacePlan plan;
+  if (isPlainReplace(from, to)) {
+    assert(planReplace(from, to, plan, CheckMode::kDryRun));
+    return true;
+  }
+  return planReplace(from, to, plan, CheckMode::kDryRun);
 }
 
 void Editor::replace(ObjId from, ObjId to)
@@ -926,172 +1597,111 @@ void Editor::replace(ObjId from, ObjId to)
   if (!ok()) {
     return;
   }
+  to = resolveReplaceTarget(from, to);
+  ReplacePlan plan;
+  if (isPlainReplace(from, to)) {
+    assert(planReplace(from, to, plan, CheckMode::kDryRun));
+  } else if (!planReplace(from, to, plan, CheckMode::kEnforce)) {
+    return;
+  }
+  const Op op = module_.op(from);
+  migrateNetMetadata(from, to);
+  if (observer_ != nullptr) {
+    observer_->onReplace(from, to);
+  }
   if (mode_ == EditMode::kBulk) {
     redirect(from, to);
+    if (op != Op::kPi) {
+      markDead(from);
+      if (observer_ != nullptr) {
+        observer_->onRemove(from);
+      }
+    }
+    touch();
     return;
   }
-  assert(module_.isValid(from) && module_.isValid(to));
-  assert(!module_.isDead(from) && !module_.isDead(to) && to != from);
-  assert(module_.width(from) == module_.width(to));
-  assert(!directlyReads(module_, redirects_, to, from)
-         && "Editor::replace(): `to` reads `from`");
-  const Op op = module_.op(from);
-  assert(op != Op::kPo && !isStateIn(op));
-  assert((op != Op::kFan || !isPinFan(from))
-         && "replace() of a Liberty pin (it dies with its cell; Editor.h)");
-  // Check every refusal before the first change, so a refused replace()
-  // changes nothing.
-  const ObjId state_in = pairedStateIn(from);
-  const bool allowed
-      = op == Op::kPi
-            ? checkCanRemoveReader(from, "transferFanouts() / replace()")
-            : checkRemovable(from,
-                             ownsFans(op) ? fansOf(from) : std::vector<ObjId>(),
-                             state_in,
-                             "replace()");
-  if (!allowed) {
-    return;
+  // Unlink a dying paired state_in first so self-feedback edges (e.g., q <= q
+  // or q <= qn) are gone before moving surviving readers.
+  if (plan.state_in.isValid()) {
+    ensureFanouts();
+    unlinkFaninsOf(plan.state_in);
   }
-  const bool has_readers = op != Op::kInst && hasNonFanFanouts(from, state_in);
-  if (has_readers && !checkCanAddReader(to, "replace()")) {
-    return;
+  for (const FanMove& move : plan.fan_moves) {
+    const ObjId target
+        = move.to.isValid()
+              ? move.to
+              : newFan(
+                    to, module_.fanOutput(move.from), module_.width(move.from));
+    migrateNetMetadata(move.from, target);
+    if (observer_ != nullptr) {
+      observer_->onReplace(move.from, target);
+    }
+    moveNonFanReaders(move.from, target);
   }
-  if (ownsFans(op) && !moveFanReaders(from, to)) {
-    return;
-  }
-  inheritMetadata(from, to);
-  if (has_readers) {
-    transferFanouts(from, to);
+  if (op != Op::kInst) {
+    moveNonFanReaders(from, to);
   }
   if (op != Op::kPi) {
-    remove(from);  // with its kFans, now unread
+    if (plan.state_in.isValid()) {
+      markDead(plan.state_in);
+      if (observer_ != nullptr) {
+        observer_->onRemove(plan.state_in);
+      }
+    }
+    removeUnchecked(from, plan.fans, ObjId());  // with its kFans, now unread
   }
 }
 
-bool Editor::moveFanReaders(ObjId from, ObjId to)
-{
-  ensureFanouts();
-  // `from`'s own state input dies with `from` in remove(), so a kFan read
-  // only by it needs no kFan on `to`.
-  const ObjId state_in = pairedStateIn(from);
-  std::vector<ObjId> read;
-  forEachFanout(from, [&](const Fanout& f) {
-    if (module_.op(f.object) != Op::kFan) {
-      return;
-    }
-    for (ObjIndex s = fanouts_.head[f.object.value()]; s != kNone;
-         s = fanouts_.next[s]) {
-      if (!state_in.isValid() || fanouts_.owner[s] != state_in.value()) {
-        read.push_back(f.object);
-        return;
-      }
-    }
-  });
-  if (read.empty()) {
-    return true;
-  }
-  assert(ownsFans(module_.op(to))
-         && "Editor::replace(): a kFan of `from` is read, and `to` cannot "
-            "own kFans (Editor.h)");
-  // `to`'s kFans by output, from one walk of its fanouts.
-  std::vector<ObjId> to_fans;
-  forEachFanout(to, [&](const Fanout& f) {
-    if (module_.op(f.object) == Op::kFan) {
-      const int output = module_.fanOutput(f.object);
-      if (output >= std::ssize(to_fans)) {
-        to_fans.resize(output + 1);
-      }
-      to_fans[output] = f.object;
-    }
-  });
-  int missing = 0;
-  for (const ObjId fan : read) {
-    assert(!directlyReads(module_, redirects_, to, fan)
-           && "Editor::replace(): `to` reads a kFan of `from`");
-    const int output = module_.fanOutput(fan);
-    if (output >= std::ssize(to_fans) || !to_fans[output].isValid()) {
-      ++missing;
-    } else if (!checkCanAddReader(to_fans[output], "replace()")) {
-      return false;
-    }
-  }
-  // Each new kFan has one fanin, its owner.
-  if (missing > 0
-      && !checkRoom(static_cast<size_t>(missing),
-                    static_cast<size_t>(missing))) {
-    return false;
-  }
-  for (const ObjId fan : read) {
-    const int output = module_.fanOutput(fan);
-    ObjId target = output < std::ssize(to_fans) ? to_fans[output] : ObjId();
-    if (!target.isValid()) {
-      target = newFan(to, output, module_.width(fan));
-    }
-    assert(module_.width(target) == module_.width(fan)
-           && "Editor::replace(): `to`'s kFan of the output has another "
-              "width");
-    inheritMetadata(fan, target);
-    transferFanouts(fan, target);
-  }
-  return true;
-}
-
-void Editor::inheritMetadata(ObjId from, ObjId to)
+void Editor::dissolveLoopPair(ObjId loop_out)
 {
   if (!ok()) {
     return;
   }
-  assert(module_.isValid(from) && module_.isValid(to));
-  if (from == to || !module_.takesNetName(to)) {
+  assert(module_.isValid(loop_out) && !module_.isDead(loop_out)
+         && module_.op(loop_out) == Op::kLoopOut);
+  const ObjId loop_in = pairedStateIn(loop_out);
+  assert(loop_in.isValid() && "dissolveLoopPair() of an unpaired LoopOut");
+  const ObjId driver = resolve(module_.fanin(loop_in, 0));
+  assert(module_.isValid(driver) && !module_.isDead(driver));
+  assert(!directlyReads(module_, redirects_, driver, loop_out)
+         && "Editor::dissolveLoopPair(): `driver` reads `loop_out`");
+  // Undriven loop-pair cycles are refused even without attributes.
+  if (closesLoopPairCycle(
+          driver, loop_out, "dissolveLoopPair()", CheckMode::kEnforce)) {
     return;
   }
-  // A port name stays on its port, and an instance name is not a net name.
-  const Op from_op = module_.op(from);
-  const NameId name = module_.objName(from);
-  if (name.isValid() && from_op != Op::kPi && from_op != Op::kPo
-      && module_.nameIsNetName(from) && !module_.objName(to).isValid()) {
-    module_.assignName(to, name);
+  if (module_.hasObjAttributes()
+      && refuseIf(!isValidLoopPairAttrs(module_.objAttributes(loop_out),
+                                        module_.objAttributes(loop_in),
+                                        netProtection(driver)),
+                  loop_out,
+                  "dissolveLoopPair()")) {
+    return;
   }
-  if (record(from).flags.has_loc && !record(to).flags.has_loc) {
-    module_.assignObjSourceLoc(to, module_.objSourceLoc(from));
+  migrateNetMetadata(loop_out, driver);
+  if (observer_ != nullptr) {
+    observer_->onReplace(loop_out, driver);
   }
+  if (mode_ == EditMode::kIncremental) {
+    moveNonFanReaders(loop_out, driver);
+    removeUnchecked(loop_out, {}, loop_in);  // with its LoopIn
+    return;
+  }
+  redirect(loop_out, driver);
+  markDead(loop_in);
+  markDead(loop_out);
+  if (observer_ != nullptr) {
+    observer_->onRemove(loop_in);
+    observer_->onRemove(loop_out);
+  }
+  touch();
 }
 
-// Redirects -------------------------------------------------------------------
+// Redirects (kBulk) -----------------------------------------------------------
 
+// Records that `from` means `to` until applyRedirects().
 void Editor::redirect(ObjId from, ObjId to)
 {
-  assert(module_.isValid(from) && module_.isValid(to));
-  assert(!module_.isDead(from) && "replace() of a dead object");
-  assert(
-      (from.value() >= redirects_.size() || !redirects_[from.value()].isValid())
-      && "replace() of an object already redirected in EditMode::kBulk");
-  const Op op = module_.op(from);
-  assert(op != Op::kPo && !isStateIn(op)
-         && "EditMode::kBulk cannot replace output ports or state inputs");
-  assert(!isStateOut(op) && op != Op::kCell && op != Op::kInst
-         && "replace() in EditMode::kBulk of a state output or an owner of "
-            "kFans (kBulk is for plain values; use kIncremental)");
-  assert((op != Op::kFan || !isPinFan(from))
-         && "replace() in EditMode::kBulk of a Liberty pin");
-  const bool from_ok = op == Op::kPi
-                           ? checkCanRemoveReader(from, "replace()")
-                           : checkRemovable(from, {}, ObjId(), "replace()");
-  if (!from_ok) {
-    return;
-  }
-  to = resolve(to);
-  assert(to != from && !module_.isDead(to));
-  assert(module_.width(from) == module_.width(to));
-  assert(!directlyReads(module_, redirects_, to, from)
-         && "Editor::replace(): `to` reads `from`");
-  // kBulk does not track fanouts, so redirecting onto a frozenLocked() target
-  // is conservatively refused even when `from` is unread.
-  if (!checkCanAddReader(to, "replace()")) {
-    return;
-  }
-  // A later redirect of `to` passes this metadata on to its final target.
-  inheritMetadata(from, to);
   if (redirects_.size() < module_.size()) {
     redirects_.resize(module_.size());
   }
@@ -1101,12 +1711,9 @@ void Editor::redirect(ObjId from, ObjId to)
   if (to.value() > from.value()) {
     module_.ordered_ = false;
   }
-  if (op != Op::kPi) {
-    markDead(from);
-  }
-  touch();
 }
 
+// Follows a kBulk redirect chain to its root with path compression.
 ObjId Editor::resolveChain(ObjId id)
 {
   ObjId root = id;
@@ -1130,42 +1737,8 @@ void Editor::applyRedirects()
   applyPendingRedirects();
 }
 
-void Editor::dissolveLoopPair(ObjId loop_out)
-{
-  if (!ok()) {
-    return;
-  }
-  assert(module_.isValid(loop_out) && !module_.isDead(loop_out)
-         && module_.op(loop_out) == Op::kLoopOut);
-  const ObjId loop_in = pairedStateIn(loop_out);
-  assert(loop_in.isValid() && "dissolveLoopPair() of an unpaired LoopOut");
-  // Also rejects a frozenLocked() driver on `loop_in` via frozenFaninOf().
-  if (!checkRemovable(loop_out, {}, loop_in, "dissolveLoopPair()")) {
-    return;
-  }
-  const ObjId driver = resolve(module_.fanin(loop_in, 0));
-  assert(module_.isValid(driver) && driver != loop_out
-         && !module_.isDead(driver));
-  assert(!directlyReads(module_, redirects_, driver, loop_out)
-         && "Editor::dissolveLoopPair(): `driver` reads `loop_out`");
-  inheritMetadata(loop_out, driver);
-  if (mode_ == EditMode::kIncremental) {
-    transferFanouts(loop_out, driver);
-    remove(loop_out);  // with its LoopIn
-    return;
-  }
-  if (redirects_.size() < module_.size()) {
-    redirects_.resize(module_.size());
-  }
-  redirects_[loop_out.value()] = driver;
-  if (driver.value() > loop_out.value()) {
-    module_.ordered_ = false;
-  }
-  markDead(loop_in);
-  markDead(loop_out);
-  touch();
-}
-
+// Rewrites every live object's fanins through pending kBulk redirects and
+// clears redirects_. Runs even after a refusal so accepted redirects commit.
 void Editor::applyPendingRedirects()
 {
   if (redirects_.empty()) {
@@ -1189,7 +1762,303 @@ void Editor::applyPendingRedirects()
   touch();
 }
 
-// Deletion --------------------------------------------------------------------
+// Names, ranges, attributes & locations ---------------------------------------
+
+std::optional<std::string> Editor::formatInferredRegInst(ObjId reg_out,
+                                                         NameId q_name) const
+{
+  if (!q_name.isValid() || design_ == nullptr
+      || !design_->names().contains(q_name)) {
+    return std::nullopt;
+  }
+  return formatRegInstName(design_->names().name(q_name),
+                           design_->regNameTemplate(),
+                           module_.bitRange(reg_out));
+}
+
+bool Editor::matchesInferredRegInstName(ObjId reg_out,
+                                        NameId q_name,
+                                        NameId candidate) const
+{
+  if (!candidate.isValid() || design_ == nullptr
+      || !design_->names().contains(candidate)) {
+    return false;
+  }
+  const std::optional<std::string> inferred
+      = formatInferredRegInst(reg_out, q_name);
+  return inferred.has_value() && design_->names().name(candidate) == *inferred;
+}
+
+// Formats and interns (or looks up if read-only) the derived register instance
+// name for inferred `reg_out` from its old Q net name `q_name`.
+absl::StatusOr<NameId> Editor::materializeRegInstName(ObjId reg_out,
+                                                      NameId q_name,
+                                                      const char* what) const
+{
+  if (design_ == nullptr) {
+    return absl::FailedPreconditionError(
+        absl::StrCat("Editor::",
+                     what,
+                     ": cannot materialize register instance name for inferred "
+                     "register ",
+                     reg_out.value(),
+                     " without a Design"));
+  }
+  NameInterner& names = design_->names();
+  if (!names.contains(q_name)) {
+    return absl::FailedPreconditionError(
+        absl::StrCat("Editor::",
+                     what,
+                     ": cannot materialize register instance name for inferred "
+                     "register ",
+                     reg_out.value(),
+                     ": Q net name id ",
+                     q_name.rawIndex(),
+                     " is not in the Design's NameInterner"));
+  }
+  const std::string reg_inst = formatRegInstName(names.name(q_name),
+                                                 design_->regNameTemplate(),
+                                                 module_.bitRange(reg_out));
+  if (names.isWritable()) {
+    return names.intern(reg_inst);
+  }
+  if (const NameId existing = names.find(reg_inst); existing.isValid()) {
+    return existing;
+  }
+  return absl::FailedPreconditionError(
+      absl::StrCat("Editor::",
+                   what,
+                   ": cannot materialize register instance name '",
+                   reg_inst,
+                   "' for inferred register ",
+                   reg_out.value(),
+                   " while NameInterner is read-only"));
+}
+
+void Editor::setNetName(ObjId id, NameId name, std::optional<BitRange> range)
+{
+  if (!ok()) {
+    return;
+  }
+  assert(module_.isValid(id) && !module_.isDead(id));
+  const Op op = module_.op(id);
+  assert(module_.width(id) > 0
+         && "Editor::setNetName() requires width > 0 (not kInst)");
+  assert(name.isValid() || (op != Op::kPi && op != Op::kPo));
+  assert(name.isValid() || !range.has_value());
+  const NameId old = module_.netName(id);
+  const std::optional<BitRange> old_range = module_.bitRange(id);
+  if (old == name && old_range == range) {
+    return;
+  }
+  if (module_.hasObjAttributes()
+      && refuseIf(!module_.objAttributes(id).canRenameNet() && old.isValid(),
+                  id,
+                  "setNetName()")) {
+    return;
+  }
+  // An inferred kRegOut derives its instance name from (netName, bitRange);
+  // materialize instName before changing it so the register instance name stays
+  // stable.
+  if (op == Op::kRegOut && old.isValid() && !module_.instName(id).isValid()) {
+    const absl::StatusOr<NameId> materialized
+        = materializeRegInstName(id, old, "setNetName()");
+    if (!materialized.ok()) {
+      fail(materialized.status());
+      return;
+    }
+    module_.assignInstName(id, *materialized);
+    if (observer_ != nullptr) {
+      observer_->onRename(id, NameKind::kInstance, NameId(), *materialized);
+    }
+  }
+  // Clearing the name clears the range too.
+  const bool cleared_by_name = old != name && !name.isValid();
+  if (old != name) {
+    module_.assignNetName(id, name);
+  }
+  if (old_range != range && !cleared_by_name) {
+    module_.assignBitRange(id, range);
+  }
+  if (observer_ != nullptr && old != name) {
+    observer_->onRename(id, NameKind::kNet, old, name);
+  }
+  touch();
+}
+
+void Editor::setInstName(ObjId id, NameId name)
+{
+  if (!ok()) {
+    return;
+  }
+  assert(module_.isValid(id) && !module_.isDead(id));
+  const Op op = module_.op(id);
+  assert(isInstanceOp(op)
+         && "Editor::setInstName() requires an instance op "
+            "(kInst, kCell, kRegOut, kLut)");
+  const NameId old = module_.instName(id);
+  if (old == name) {
+    return;
+  }
+  if (module_.hasObjAttributes()
+      && !module_.objAttributes(id).canRenameInst()) {
+    const NameId q_name = op == Op::kRegOut ? module_.netName(id) : NameId();
+    const bool blocked = old.isValid()
+                         || (q_name.isValid()
+                             && !matchesInferredRegInstName(id, q_name, name));
+    if (refuseIf(blocked, id, "setInstName()")) {
+      return;
+    }
+  }
+  module_.assignInstName(id, name);
+  if (observer_ != nullptr) {
+    observer_->onRename(id, NameKind::kInstance, old, name);
+  }
+  touch();
+}
+
+// Offers the instance name of dying register `from` to `to`. A register that
+// has an instance name, explicit or derived from its net name, keeps it.
+bool Editor::migrateRegInstName(ObjId from, ObjId to)
+{
+  const NameId from_inst = module_.instName(from);
+  const NameId to_inst = module_.instName(to);
+  const NameId to_name = module_.netName(to);
+  if (!from_inst.isValid() || from_inst == to_inst) {
+    return false;
+  }
+  if (!to_inst.isValid() && !to_name.isValid()) {
+    module_.assignInstName(to, from_inst);
+    if (observer_ != nullptr) {
+      observer_->onRename(to, NameKind::kInstance, NameId(), from_inst);
+    }
+    return true;
+  }
+  if (observer_ != nullptr
+      && (to_inst.isValid()
+          || !matchesInferredRegInstName(to, to_name, from_inst))) {
+    observer_->onAliasDropped(to, from_inst, to_inst);
+  }
+  return false;
+}
+
+// `from` is an alias of the net of `to` from now on. An alias offers its name
+// and range, as one value, to an unnamed and unprotected net; it never changes
+// a name. Its location fills a missing one.
+void Editor::migrateNetMetadata(ObjId from, ObjId to)
+{
+  if (!ok()) {
+    return;
+  }
+  assert(module_.isValid(from) && module_.isValid(to));
+  const Op from_op = module_.op(from);
+  if (from == to || from_op == Op::kPo || module_.width(from) <= 0) {
+    return;
+  }
+  // A kPi stays, and keeps its port name.
+  const NameId name = from_op != Op::kPi ? module_.netName(from) : NameId();
+  if (!name.isValid() && !record(from).flags.has_loc
+      && from_op != Op::kRegOut) {
+    return;
+  }
+  const Op to_op = module_.op(to);
+  // Only another kRegOut may name an unnamed kRegOut: a combinational wire or
+  // dissolved loop pair must not change a flop's derived instance name.
+  const bool may_name
+      = to_op == Op::kRegOut ? from_op == Op::kRegOut : aliasMayNameNet(to_op);
+  bool changed = from_op == Op::kRegOut && to_op == Op::kRegOut
+                 && migrateRegInstName(from, to);
+  if (name.isValid()) {
+    const NameId to_name
+        = module_.width(to) > 0 ? module_.netName(to) : NameId();
+    if (may_name && !to_name.isValid()
+        && module_.objAttributes(to).canRenameNet()) {
+      module_.assignNetName(to, name);
+      if (module_.width(from) == module_.width(to)) {
+        if (const std::optional<BitRange> range = module_.bitRange(from);
+            range.has_value()) {
+          module_.assignBitRange(to, range);
+        }
+      }
+      changed = true;
+      if (observer_ != nullptr) {
+        observer_->onRename(to, NameKind::kNet, NameId(), name);
+      }
+    } else if (observer_ != nullptr && name != to_name) {
+      observer_->onAliasDropped(to, name, to_name);
+    }
+  }
+  if (may_name && record(from).flags.has_loc && !record(to).flags.has_loc) {
+    module_.assignObjSourceLoc(to, module_.objSourceLoc(from));
+    changed = true;
+  }
+  if (changed) {
+    touch();
+  }
+}
+
+int64_t Editor::lockFrozenNets()
+{
+  if (!ok()) {
+    return 0;
+  }
+  applyPendingRedirects();
+  if (!module_.hasObjAttributes()) {
+    return 0;
+  }
+  bool changed = false;
+  // A kBuf must be legalized first; a kLoopOut copies its driver's lock.
+  for (auto& [index, attrs] : module_.obj_attrs_) {
+    const ObjId id(index);
+    if (attrs.frozen() && !attrs.frozenLocked() && module_.isValid(id)
+        && !module_.isDead(id) && module_.op(id) != Op::kBuf
+        && module_.op(id) != Op::kLoopOut) {
+      attrs.setFrozenLocked();
+      changed = true;
+    }
+  }
+  const Module::LockStamps stamps = module_.stampLockedNets();
+  if (changed || stamps.changed) {
+    touch();
+  }
+  return stamps.stamped;
+}
+
+void Editor::setObjAttributes(ObjId id, ObjAttributes attrs)
+{
+  if (!ok()) {
+    return;
+  }
+  assert(module_.isValid(id) && !module_.isDead(id));
+  const bool dont_touch_changed
+      = module_.objAttributes(id).dontTouch() != attrs.dontTouch();
+  module_.assignObjAttributes(id, attrs);
+  if (mode_ == EditMode::kBulk && dont_touch_changed) {
+    bulk_cache_.invalidate();
+  }
+  touch();
+}
+
+void Editor::setModuleSourceLoc(SourceLoc loc)
+{
+  if (!ok()) {
+    return;
+  }
+  module_.source_loc_ = loc;
+  touch();
+}
+
+void Editor::setObjSourceLoc(ObjId id, SourceLoc loc)
+{
+  if (!ok()) {
+    return;
+  }
+  assert(module_.isValid(id) && !module_.isDead(id));
+  module_.assignObjSourceLoc(id, loc);
+  touch();
+}
+
+// Deletion & sweep ------------------------------------------------------------
 
 ObjId Editor::pairedStateIn(ObjId id) const
 {
@@ -1205,33 +2074,44 @@ ObjId Editor::pairedStateIn(ObjId id) const
   return ObjId();
 }
 
-bool Editor::checkRemovable(ObjId id,
-                            std::span<const ObjId> fans,
-                            ObjId state_in,
-                            const char* what)
+// Unlinks and marks dead `state_in` (if valid), `fans`, and `id` after
+// checkDies() has already succeeded. Unlinking `state_in` first ensures
+// self-feedback edges onto `id` or its kFans are cleared before asserting zero
+// remaining fanouts.
+void Editor::removeUnchecked(ObjId id,
+                             std::span<const ObjId> fans,
+                             ObjId state_in)
 {
-  if (!checkAttrs(module_.objAttributes(id).canRemove(), id, what)) {
-    return false;
+  assert(module_.isValid(id) && !module_.isDead(id));
+  [[maybe_unused]] const Op op = module_.op(id);
+  assert(op != Op::kPi && op != Op::kPo && !isStateIn(op));
+  assert((op != Op::kFan || !isPinFan(id))
+         && "remove() cannot remove a Liberty pin (it dies with its cell)");
+  ensureFanouts();
+  if (state_in.isValid()) {
+    unlinkFaninsOf(state_in);
+    markDead(state_in);
+    if (observer_ != nullptr) {
+      observer_->onRemove(state_in);
+    }
   }
   for (const ObjId fan : fans) {
-    if (!checkAttrs(module_.objAttributes(fan).canRemove(), fan, what)) {
-      return false;
+    assert(fanouts_.head[fan.value()] == kNone
+           && "Editor::remove(): a kFan of the object is still read");
+    unlinkFaninsOf(fan);
+    markDead(fan);
+    if (observer_ != nullptr) {
+      observer_->onRemove(fan);
     }
   }
-  if (state_in.isValid()
-      && !checkAttrs(
-          module_.objAttributes(state_in).canRemove(), state_in, what)) {
-    return false;
+  assert(fanouts_.head[id.value()] == kNone
+         && "remove() of an object that still has fanouts");
+  unlinkFaninsOf(id);
+  markDead(id);
+  if (observer_ != nullptr) {
+    observer_->onRemove(id);
   }
-  for (const ObjId obj : {id, state_in}) {
-    if (!obj.isValid()) {
-      continue;
-    }
-    if (const ObjId frozen = frozenFaninOf(obj); frozen.isValid()) {
-      return checkCanAddReader(frozen, what);
-    }
-  }
-  return true;
+  touch();
 }
 
 void Editor::remove(ObjId id)
@@ -1244,36 +2124,17 @@ void Editor::remove(ObjId id)
   assert(op != Op::kPi && op != Op::kPo && !isStateIn(op));
   ensureFanouts();
   assert((op != Op::kFan || !isPinFan(id))
-         && "remove() of a Liberty pin (it dies with its cell; Editor.h)");
+         && "remove() cannot remove a Liberty pin (it dies with its cell)");
   const ObjId state_in = pairedStateIn(id);
-  // An owner's kFans die with it; the only reader allowed is the
-  // state input dying with it.
+  // An owner's kFans die with it; the only reader allowed is the state input
+  // dying with it.
   const std::vector<ObjId> fans
       = ownsFans(op) ? fansOf(id) : std::vector<ObjId>();
-  for ([[maybe_unused]] const ObjId fan : fans) {
-    for (ObjIndex s = fanouts_.head[fan.value()]; s != kNone;
-         s = fanouts_.next[s]) {
-      assert(state_in.isValid() && fanouts_.owner[s] == state_in.value()
-             && "Editor::remove(): a kFan of the object is still read");
-    }
-  }
   // Every refusal before the first change.
-  if (!checkRemovable(id, fans, state_in, "remove()")) {
+  if (!checkDies(id, fans, state_in, "remove()", CheckMode::kEnforce)) {
     return;
   }
-  if (state_in.isValid()) {
-    unlinkFaninsOf(state_in);
-    markDead(state_in);
-  }
-  for (const ObjId fan : fans) {
-    unlinkFaninsOf(fan);
-    markDead(fan);
-  }
-  assert(fanouts_.head[id.value()] == kNone
-         && "remove() of an object that still has fanouts");
-  unlinkFaninsOf(id);
-  markDead(id);
-  touch();
+  removeUnchecked(id, fans, state_in);
 }
 
 int64_t Editor::sweep()
@@ -1296,12 +2157,20 @@ int64_t Editor::sweep()
     if (r.flags.dead) {
       continue;
     }
-    // Objects with attributes and non-kFan readers of frozen_locked drivers
-    // are kept, like outputs.
+    // Objects with attributes, tri-state drivers, and non-kFan readers of
+    // frozen_locked drivers are kept, like outputs.
     if (r.op == Op::kPo || r.op == Op::kInst || r.op == Op::kPi
-        || r.flags.has_attr || frozenFaninOf(id).isValid()) {
+        || r.op == Op::kTriDrive || r.flags.has_attr
+        || frozenFaninOf(id).isValid()) {
       need(id);
     }
+  }
+  for (const TriPort& tp : module_.triPorts()) {
+    need(tp.net);
+  }
+  for (const TriPin& p : module_.triPins()) {
+    need(p.owner);
+    need(p.net);
   }
   while (!stack.empty()) {
     const ObjId id = stack.back();
@@ -1309,22 +2178,24 @@ int64_t Editor::sweep()
     for (const ObjId fanin : module_.fanins(id)) {
       need(fanin);
     }
-    // Pair links are not fanins: keep both halves of a pair.
+    // Pair links and kTriDrive targets are not fanins: keep their targets.
     const Op op = module_.op(id);
     if (isStateOut(op)) {
       need(module_.stateIn(id));
     } else if (isStateIn(op)) {
       need(module_.stateOut(id));
+    } else if (op == Op::kTriDrive) {
+      need(module_.triDriveNet(id));
     }
   }
   // Liberty pins of a live cell stay even if unread.
   for (const ObjId id : module_.objects()) {
-    if (module_.isDead(id) || needed[id.value()]
-        || module_.op(id) != Op::kFan) {
+    if (module_.isDead(id) || needed[id.value()] || module_.op(id) != Op::kFan
+        || module_.faninCount(id) != 1) {
       continue;
     }
     const ObjId owner = module_.fanOwner(id);
-    if (needed[owner.value()] && hasPinFans(owner)) {
+    if (module_.isValid(owner) && needed[owner.value()] && hasPinFans(owner)) {
       needed[id.value()] = 1;
     }
   }
@@ -1337,12 +2208,123 @@ int64_t Editor::sweep()
       unlinkFaninsOf(id);
     }
     markDead(id);
+    if (observer_ != nullptr) {
+      observer_->onRemove(id);
+    }
     ++removed;
   }
   if (removed > 0) {
+    bulk_cache_.invalidate();
     touch();
   }
   return removed;
+}
+
+// Compaction & commit ---------------------------------------------------------
+
+// Rebuilds compacted objs_, fanins_, and obj_attrs_ in `order`, translating
+// every fanin, state-pair link, and kTriDrive target via `old_to_new`.
+void Editor::rebuildCompactedStorage(std::span<const ObjId> order,
+                                     std::span<const ObjId> old_to_new,
+                                     size_t used_slots)
+{
+  const size_t size = old_to_new.size();
+  auto remap = [&](ObjId old_id) {
+    return old_id.value() < size ? old_to_new[old_id.value()] : ObjId();
+  };
+
+  std::vector<ObjRecord> objs;
+  objs.reserve(order.size());
+  std::vector<ObjId> arena;
+  arena.reserve(used_slots);
+  absl::flat_hash_map<ObjIndex, ObjAttributes> attrs;
+  attrs.reserve(module_.obj_attrs_.size());
+  // Stays true unless a combinational cycle leaves a fanin behind its reader.
+  bool ordered = true;
+  for (const ObjId old : order) {
+    const ObjIndex old_id = old.value();
+    const auto new_id = static_cast<ObjIndex>(objs.size());
+    ObjRecord r = module_.objs_[old_id];
+    if (isStateOut(r.op)) {
+      r.fanin_begin = remap(module_.stateIn(old)).value();  // the pair link
+    } else if (!r.flags.inline_const) {
+      const std::span<const ObjId> fanins = module_.fanins(ObjId(old_id));
+      Module::appendFaninHeader(r, arena, fanins.size());
+      for (const ObjId fanin : fanins) {
+        const ObjId new_fanin = remap(fanin);
+        ordered = ordered && new_fanin.value() < new_id;
+        arena.push_back(new_fanin);
+      }
+    }
+    if (isStateIn(r.op)) {
+      r.data = remap(module_.stateOut(old)).value();  // the pair link
+      assert(ObjId(r.data).isValid()
+             && "compact(): a state input is live but its state output is "
+                "dead");
+    } else if (r.op == Op::kTriDrive) {
+      r.data = remap(module_.triDriveNet(old)).value();
+      assert(ObjId(r.data).isValid()
+             && "compact(): a tri_drive is live but its tri_net is dead");
+    }
+    if (r.flags.has_attr) {
+      attrs.emplace(new_id, module_.findObjAttributes(old));
+    }
+    objs.push_back(r);
+  }
+  module_.obj_attrs_ = std::move(attrs);
+  module_.objs_ = std::move(objs);
+  module_.fanins_ = std::move(arena);
+  module_.ordered_ = ordered;
+}
+
+// Re-keys surviving declared BitRange entries after compaction.
+void Editor::remapBitRanges(std::span<const ObjId> old_to_new)
+{
+  if (module_.bit_ranges_.empty()) {
+    return;
+  }
+  const size_t size = old_to_new.size();
+  absl::flat_hash_map<ObjIndex, BitRange> bit_ranges;
+  for (const auto& [old_id, range] : module_.bit_ranges_) {
+    if (old_id < size && old_to_new[old_id].isValid()) {
+      if (bit_ranges.empty()) {
+        bit_ranges.reserve(module_.bit_ranges_.size());
+      }
+      bit_ranges.emplace(old_to_new[old_id].value(), range);
+    }
+  }
+  module_.bit_ranges_ = std::move(bit_ranges);
+}
+
+// Remaps tri_ports_ and tri_pins_ after compaction, keeping tri_pins_ sorted
+// by (owner, pin, pin_lsb).
+void Editor::remapTriTables(std::span<const ObjId> old_to_new)
+{
+  const size_t size = old_to_new.size();
+  auto remap = [&](ObjId old_id) {
+    return old_id.value() < size ? old_to_new[old_id.value()] : ObjId();
+  };
+  for (TriPort& tp : module_.tri_ports_) {
+    tp.net = remap(tp.net);
+    assert(tp.net.isValid()
+           && "compact(): a tri_port references a dead tri_net");
+  }
+  if (!module_.tri_pins_.empty()) {
+    for (TriPin& p : module_.tri_pins_) {
+      p.owner = remap(p.owner);
+      p.net = remap(p.net);
+      assert(p.owner.isValid() && p.net.isValid()
+             && "compact(): a tri_pin references a dead object");
+    }
+    std::ranges::stable_sort(module_.tri_pins_, triPinLess);
+  }
+}
+
+void Editor::resetCachesAfterCompact()
+{
+  dropFanouts();
+  initial_size_ = module_.size();
+  bulk_cache_.invalidate();
 }
 
 IdRemap Editor::compact()
@@ -1363,84 +2345,59 @@ IdRemap Editor::compact()
     }
   }
   const bool ordered = module_.isOrdered();
-  const bool ids_stay = ordered && num_live == size;
+  bool ids_stay = ordered && num_live == size;
   if (ids_stay && used_slots == module_.fanins_.size()) {
+    module_.repackTables();
+    initial_size_ = module_.size();
     return IdRemap::identity();  // nothing to reclaim
   }
 
   const std::vector<ObjId> order = topologicalOrder(module_);
   const int64_t num_ordered = std::ssize(order);
+  if (!ids_stay && num_live == size
+      && order.size() == static_cast<size_t>(size)) {
+    ids_stay = true;
+    for (size_t i = 0; i < order.size(); ++i) {
+      if (order[i].value() != static_cast<ObjIndex>(i)) {
+        ids_stay = false;
+        break;
+      }
+    }
+  }
 
   std::vector<ObjId> map(size);
   for (int64_t i = 0; i < num_ordered; ++i) {
     map[order[i].value()] = ObjId(static_cast<ObjIndex>(i));
   }
-  auto remap = [&](ObjId old_id) {
-    return old_id.value() < size ? map[old_id.value()] : ObjId();
+
+  rebuildCompactedStorage(order, map, used_slots);
+  remapBitRanges(map);
+  auto old_of_new
+      = [&](ObjIndex new_idx) -> ObjIndex { return order[new_idx].value(); };
+  auto new_of_old = [&](ObjIndex old_idx) -> std::optional<ObjIndex> {
+    if (old_idx >= size || !map[old_idx].isValid()) {
+      return std::nullopt;
+    }
+    return map[old_idx].value();
   };
-
-  std::vector<ObjRecord> objs;
-  objs.reserve(order.size());
-  std::vector<ObjId> arena;
-  arena.reserve(used_slots);
-  absl::flat_hash_map<ObjIndex, ObjAttributes> attrs;
-  attrs.reserve(module_.obj_attrs_.size());
-  absl::flat_hash_map<ObjIndex, SourceLoc> locs;
-  locs.reserve(module_.obj_locs_.size());
-  for (const ObjId old : order) {
-    const ObjIndex old_id = old.value();
-    ObjRecord r = module_.objs_[old_id];
-    if (isStateOut(r.op)) {
-      r.fanin_begin = remap(module_.stateIn(old)).value();  // the pair link
-    } else if (!r.flags.inline_const) {
-      const std::span<const ObjId> fanins = module_.fanins(ObjId(old_id));
-      Module::appendFaninHeader(r, arena, fanins.size());
-      for (const ObjId fanin : fanins) {
-        arena.push_back(remap(fanin));
-      }
-    }
-    if (isStateIn(r.op)) {
-      r.data = remap(module_.stateOut(old)).value();  // the pair link
-      assert(ObjId(r.data).isValid()
-             && "compact(): a state input is live but its state output is "
-                "dead");
-    }
-    if (r.flags.has_attr) {
-      attrs.emplace(static_cast<ObjIndex>(objs.size()),
-                    module_.findObjAttributes(old));
-    }
-    if (r.flags.has_loc) {
-      locs.emplace(static_cast<ObjIndex>(objs.size()),
-                   module_.findObjSourceLoc(old));
-    }
-    objs.push_back(r);
-  }
-  module_.obj_attrs_ = std::move(attrs);
-  module_.obj_locs_ = std::move(locs);
-
-  if (!module_.obj_names_.empty()) {
-    const std::vector<NameId>& old_names = module_.obj_names_;
-    std::vector<NameId> names(order.size());
-    for (int64_t i = 0; i < num_ordered; ++i) {
-      if (order[i].value() < old_names.size()) {
-        names[i] = old_names[order[i].value()];
-      }
-    }
-    module_.obj_names_ = std::move(names);
-  }
+  module_.net_names_.remap(order.size(), old_of_new, new_of_old);
+  module_.inst_names_.remap(order.size(), old_of_new, new_of_old);
+  module_.obj_locs_.remap(order.size(), old_of_new, new_of_old);
   for (ObjId& id : module_.inputs_) {
-    id = remap(id);
+    id = id.value() < size ? map[id.value()] : ObjId();
   }
   for (ObjId& id : module_.outputs_) {
-    id = remap(id);
+    id = id.value() < size ? map[id.value()] : ObjId();
   }
-  module_.objs_ = std::move(objs);
-  module_.fanins_ = std::move(arena);
+  remapTriTables(map);
 
-  module_.ordered_ = faninsPointBackward(module_);
-  dropFanouts();
+  resetCachesAfterCompact();
   touch();
-  return ids_stay ? IdRemap::identity() : IdRemap(std::move(map));
+  IdRemap result = ids_stay ? IdRemap::identity() : IdRemap(std::move(map));
+  if (!ids_stay && observer_ != nullptr) {
+    observer_->onRemap(result);
+  }
+  return result;
 }
 
 absl::Status Editor::commit(const Design& design)
@@ -1458,11 +2415,8 @@ absl::Status Editor::commit(const Design& design)
 
 // FanoutLists upkeep ----------------------------------------------------------
 
-void Editor::ensureFanouts()
+void Editor::buildFanouts()
 {
-  if (fanouts_built_) {
-    return;
-  }
   assert(mode_ == EditMode::kIncremental
          && "fanout queries need EditMode::kIncremental");
   fanouts_.head.assign(module_.size(), kNone);
@@ -1491,42 +2445,6 @@ void Editor::growFanoutLists()
   fanouts_.next.resize(slots, kNone);
   fanouts_.prev.resize(slots, kNone);
   fanouts_.owner.resize(slots, kNone);
-}
-
-void Editor::linkFanout(ObjIndex slot, ObjId owner)
-{
-  fanouts_.owner[slot] = owner.value();
-  const ObjId driver = module_.fanins_[slot];
-  if (!module_.isValid(driver)) {
-    return;  // a broken fanin; left to checkWellFormed
-  }
-  const ObjIndex head = fanouts_.head[driver.value()];
-  fanouts_.prev[slot] = kNone;
-  fanouts_.next[slot] = head;
-  if (head != kNone) {
-    fanouts_.prev[head] = slot;
-  }
-  fanouts_.head[driver.value()] = slot;
-}
-
-void Editor::unlinkFanout(ObjIndex slot)
-{
-  const ObjId driver = module_.fanins_[slot];
-  if (!module_.isValid(driver)) {
-    return;
-  }
-  const ObjIndex prev = fanouts_.prev[slot];
-  const ObjIndex next = fanouts_.next[slot];
-  if (prev != kNone) {
-    fanouts_.next[prev] = next;
-  } else {
-    fanouts_.head[driver.value()] = next;
-  }
-  if (next != kNone) {
-    fanouts_.prev[next] = prev;
-  }
-  fanouts_.prev[slot] = kNone;
-  fanouts_.next[slot] = kNone;
 }
 
 void Editor::linkFaninsOf(ObjId id)

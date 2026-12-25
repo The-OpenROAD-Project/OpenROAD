@@ -144,9 +144,9 @@ TEST_F(CompactTest, DropsDeadObjectsAndCarriesNamesAndPorts)
   const ObjId x = b.add(Op::kAnd, 8, {a, c});  // 3
   const ObjId y = b.add(Op::kOr, 8, {x, a});   // 4
   const ObjId po = b.addPo(pn(design_), y);    // 5
-  b.setName(c, name("c"));
-  b.setName(x, name("x"));
-  b.setName(po, name("out"));
+  b.setNetName(c, name("c"));
+  b.setNetName(x, name("x"));
+  b.setNetName(po, name("out"));
   Module& m = design_.module(addModuleOrFail(design_, std::move(b)));
 
   Editor e(m);
@@ -167,10 +167,10 @@ TEST_F(CompactTest, DropsDeadObjectsAndCarriesNamesAndPorts)
   EXPECT_THAT(m.fanins(ObjId(3)), ElementsAre(ObjId(2), ObjId(0)));
   EXPECT_THAT(m.inputs(), ElementsAre(ObjId(0), ObjId(1)));
   EXPECT_THAT(m.outputs(), ElementsAre(ObjId(4)));
-  EXPECT_EQ(m.objName(ObjId(1)), name("c"));
-  EXPECT_EQ(m.objName(ObjId(2)), name("x"));
-  EXPECT_EQ(m.objName(ObjId(4)), name("out"));
-  EXPECT_FALSE(m.objName(ObjId(3)).isValid());
+  EXPECT_EQ(m.netName(ObjId(1)), name("c"));
+  EXPECT_EQ(m.netName(ObjId(2)), name("x"));
+  EXPECT_EQ(m.netName(ObjId(4)), name("out"));
+  EXPECT_FALSE(m.netName(ObjId(3)).isValid());
   EXPECT_TRUE(m.isOrdered());
   EXPECT_TRUE(e.commit(design_).ok()) << e.commit(design_);
 }
@@ -288,8 +288,8 @@ TEST_F(CompactTest, RebuildReplacesTheModuleInPlace)
   const ObjId c = b.addPi(pn(design_), 8);
   const ObjId x = b.add(Op::kAnd, 8, {a, c});
   const ObjId po = b.addPo(pn(design_), x);
-  b.setName(a, name("a"));
-  b.setName(po, name("out"));
+  b.setNetName(a, name("a"));
+  b.setNetName(po, name("out"));
   const ModId id = addModuleOrFail(design_, std::move(b));
   ASSERT_TRUE(id.isValid());
   const Module* address = &design_.module(id);
@@ -308,8 +308,8 @@ TEST_F(CompactTest, RebuildReplacesTheModuleInPlace)
   EXPECT_EQ((*remap)(a), m.inputs()[0]);
   EXPECT_EQ((*remap)(c), m.inputs()[1]);
   EXPECT_FALSE((*remap)(x).isValid());  // not copied
-  EXPECT_EQ(m.objName(m.inputs()[0]), name("a"));
-  EXPECT_EQ(m.objName(m.outputs()[0]), name("out"));
+  EXPECT_EQ(m.netName(m.inputs()[0]), name("a"));
+  EXPECT_EQ(m.netName(m.outputs()[0]), name("out"));
   EXPECT_EQ(m.op(m.fanin(m.outputs()[0], 0)), Op::kOr);
   EXPECT_TRUE(m.isOrdered());
 }
@@ -366,8 +366,8 @@ TEST_F(CompactTest, CopyingEveryObjectReproducesTheModule)
   b.addPo(pn(design_), sum);
   b.addPo(pn(design_), lt);
   b.addPo(pn(design_), b.addConst(big, pool));
-  b.setName(q, name("q"));
-  b.setName(sum, name("sum"));
+  b.setNetName(q, name("q"));
+  b.setNetName(sum, name("sum"));
   const ModId id = addModuleOrFail(design_, std::move(b));
   ASSERT_TRUE(id.isValid());
   const Module before = design_.module(id).clone();
@@ -390,7 +390,8 @@ TEST_F(CompactTest, CopyingEveryObjectReproducesTheModule)
     EXPECT_THAT(after.fanins(obj),
                 ::testing::ElementsAreArray(before.fanins(obj)))
         << obj.value();
-    EXPECT_EQ(after.objName(obj), before.objName(obj)) << obj.value();
+    EXPECT_EQ(after.netName(obj), before.netName(obj)) << obj.value();
+    EXPECT_EQ(after.instName(obj), before.instName(obj)) << obj.value();
   }
   EXPECT_EQ(after.revision(), before.revision() + 1);
 }

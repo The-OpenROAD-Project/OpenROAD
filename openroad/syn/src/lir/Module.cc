@@ -8,10 +8,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
+#include "absl/container/flat_hash_map.h"
+#include "syn/lir/BitRange.h"
 #include "syn/lir/ConstPool.h"
 #include "syn/lir/ConstView.h"
 #include "syn/lir/Design.h"
@@ -22,6 +26,7 @@
 #include "syn/lir/Op.h"
 #include "syn/lir/RegClassPool.h"
 #include "syn/lir/SourceLoc.h"
+#include "syn/lir/TriTypes.h"
 #include "syn/utils/Checksum.h"
 
 namespace syn::lir {
@@ -31,6 +36,16 @@ namespace {
 // Module::setCapacityForTesting().
 ObjIndex g_max_objects = Module::kMaxObjects;
 ObjIndex g_max_fanin_slots = Module::kMaxFaninSlots;
+
+uint64_t checksumBitRange(uint64_t hash, std::optional<BitRange> range)
+{
+  if (!range.has_value()) {
+    return checksumCombine(hash, 0);
+  }
+  hash = checksumCombine(hash, 1);
+  hash = checksumCombine(hash, static_cast<uint32_t>(range->left()));
+  return checksumCombine(hash, static_cast<uint32_t>(range->right()));
+}
 
 }  // namespace
 
@@ -170,20 +185,32 @@ size_t Module::memoryBytes() const
             ? attr_buckets
                   * (sizeof(std::pair<const ObjIndex, ObjAttributes>) + 1)
             : 0;
-  const size_t empty_loc_buckets = decltype(obj_locs_)().bucket_count();
-  const size_t loc_buckets = obj_locs_.bucket_count();
-  const size_t loc_bytes
-      = loc_buckets > empty_loc_buckets
-            ? loc_buckets * (sizeof(std::pair<const ObjIndex, SourceLoc>) + 1)
-            : 0;
   return objs_.capacity() * sizeof(ObjRecord)
          + fanins_.capacity() * sizeof(ObjId)
          + inputs_.capacity() * sizeof(ObjId)
          + outputs_.capacity() * sizeof(ObjId)
          + input_names_.capacity() * sizeof(NameId)
          + output_names_.capacity() * sizeof(NameId)
-         + obj_names_.capacity() * sizeof(NameId) + attr_bytes + loc_bytes
-         + reg_classes_.memoryBytes();
+         + tri_ports_.capacity() * sizeof(TriPort)
+         + tri_pins_.capacity() * sizeof(TriPin) + net_names_.memoryBytes()
+         + inst_names_.memoryBytes() + bitRangesMemoryBytes() + attr_bytes
+         + obj_locs_.memoryBytes() + reg_classes_.memoryBytes();
+}
+
+std::span<const TriPin> Module::triPinsOf(ObjId owner) const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND
+{
+  if (tri_pins_.empty()) {
+    return {};
+  }
+  const ObjIndex target = owner.value();
+  const auto first = std::ranges::lower_bound(
+      tri_pins_, target, {}, [](const TriPin& p) { return p.owner.value(); });
+  const auto last = std::ranges::upper_bound(
+      first, tri_pins_.end(), target, {}, [](const TriPin& p) {
+        return p.owner.value();
+      });
+  return {first, last};
 }
 
 RegClass Module::regClass(ObjId reg) const
@@ -191,33 +218,6 @@ RegClass Module::regClass(ObjId reg) const
   assert(isValid(reg));
   const ObjId out = op(reg) == Op::kRegIn ? stateOut(reg) : reg;
   return reg_classes_.get(regClassId(out));
-}
-
-bool Module::nameIsNetName(ObjId id) const
-{
-  switch (op(id)) {
-    case Op::kInst:
-    case Op::kCell:
-      return false;
-    case Op::kRegOut:
-      return regClassId(id).rawIndex() >= reg_classes_.size()
-             || !regClass(id).isMapped();
-    default:
-      return true;
-  }
-}
-
-bool Module::takesNetName(ObjId id) const
-{
-  switch (op(id)) {
-    case Op::kPi:
-    case Op::kPo:
-    case Op::kRegOut:
-    case Op::kLoopOut:
-      return false;
-    default:
-      return nameIsNetName(id);
-  }
 }
 
 bool Module::driverCarriesNetProtection(ObjId id) const
@@ -239,7 +239,7 @@ bool Module::driverCarriesNetProtection(ObjId id) const
   const Op owner_op = op(owner);
   return owner_op == Op::kCell || owner_op == Op::kInst
          || (owner_op == Op::kRegOut
-             && regClassId(owner).rawIndex() < reg_classes_.size()
+             && std::cmp_less(record(owner).data, reg_classes_.size())
              && regClass(owner).isMapped());
 }
 
@@ -264,7 +264,9 @@ uint64_t Module::objChecksum(const Design& design, ObjId id) const
     hash = checksumCombine(hash, stateIn(id).value());  // not a fanin
   }
 
-  hash = checksumCombine(hash, design.names().checksum(objName(id)));
+  hash = checksumCombine(hash, design.names().checksum(netName(id)));
+  hash = checksumCombine(hash, design.names().checksum(instName(id)));
+  hash = checksumBitRange(hash, bitRange(id));
   hash = checksumCombine(hash, objAttributes(id).checksum());
   hash = checksumCombine(hash, objSourceLoc(id).checksum(design.names()));
 
@@ -320,6 +322,22 @@ uint64_t Module::checksum(const Design& design) const
     hash = checksumCombine(hash, outputs_[i].value());
     hash = checksumCombine(hash, design.names().checksum(outputName(i)));
   }
+  hash = checksumCombine(hash, tri_ports_.size());
+  for (const TriPort& tp : tri_ports_) {
+    hash = checksumCombine(hash, tp.net.value());
+    hash = checksumCombine(hash, design.names().checksum(tp.name));
+    hash = checksumCombine(hash, static_cast<uint64_t>(tp.dir));
+    hash = checksumBitRange(hash, tp.range);
+  }
+  hash = checksumCombine(hash, tri_pins_.size());
+  for (const TriPin& p : tri_pins_) {
+    hash = checksumCombine(hash, p.owner.value());
+    hash = checksumCombine(hash, p.net.value());
+    hash = checksumCombine(hash, static_cast<uint32_t>(p.pin));
+    hash = checksumCombine(hash, static_cast<uint32_t>(p.net_lsb));
+    hash = checksumCombine(hash, static_cast<uint32_t>(p.pin_lsb));
+    hash = checksumCombine(hash, static_cast<uint32_t>(p.width));
+  }
   hash = checksumCombine(hash, size());
   for (const ObjId id : objects()) {
     hash = checksumCombine(hash, objChecksum(design, id));
@@ -327,21 +345,42 @@ uint64_t Module::checksum(const Design& design) const
   return hash;
 }
 
-void Module::assignName(ObjId id, NameId name)
+void Module::assignNetName(ObjId id, NameId name)
 {
   const ObjRecord& r = record(id);
   if (r.op == Op::kPi) {
     input_names_[r.data] = name;
-    return;
-  }
-  if (r.op == Op::kPo) {
+  } else if (r.op == Op::kPo) {
     output_names_[r.data] = name;
-    return;
+  } else {
+    net_names_.set(id.value(), name);
   }
-  if (id.value() >= obj_names_.size()) {
-    obj_names_.resize(size());
+  if (!name.isValid()) {
+    assignBitRange(id, std::nullopt);
   }
-  obj_names_[id.value()] = name;
+}
+
+void Module::assignInstName(ObjId id, NameId name)
+{
+  assert(isValid(id));
+  inst_names_.set(id.value(), name);
+}
+
+void Module::assignBitRange(ObjId id, std::optional<BitRange> range)
+{
+  assert(isValid(id));
+  if (range.has_value()) {
+    bit_ranges_[id.value()] = *range;
+  } else if (!bit_ranges_.empty()) {
+    bit_ranges_.erase(id.value());
+  }
+}
+
+void Module::repackTables()
+{
+  net_names_.repack(objs_.size());
+  inst_names_.repack(objs_.size());
+  obj_locs_.repack(objs_.size());
 }
 
 ObjAttributes Module::findObjAttributes(ObjId id) const
@@ -362,20 +401,113 @@ void Module::assignObjAttributes(ObjId id, ObjAttributes attrs)
   objs_[id.value()].flags.has_attr = attrs.any();
 }
 
+// Shared private helper for Editor::lockFrozenNets() and
+// ModuleBuilder::finishImpl() so both maintain the locked-net invariant in one
+// place without exposing an unchecked mutator on Module's public API. Copies
+// frozen_locked across chained kLoopOut/kLoopIn pairs in an
+// ObjId-order-independent pass, then stamps pins_frozen on every live non-kFan
+// reader of a frozen_locked net.
+Module::LockStamps Module::stampLockedNets()
+{
+  LockStamps result;
+  const auto is_locked = [&](ObjId id) {
+    return isValid(id) && !isDead(id) && objAttributes(id).frozenLocked();
+  };
+  if (std::ranges::none_of(obj_attrs_, [&](const auto& entry) {
+        const ObjId id(entry.first);
+        return entry.second.frozenLocked() && isValid(id) && !isDead(id);
+      })) {
+    return result;
+  }
+  // Relay the lock through chains of loop pairs, driver first. Four-state
+  // `seen` keeps resolution O(N) and independent of ObjId order even on
+  // malformed pre-locked kLoopOuts or undriven loop-pair cycles.
+  enum class Visit : uint8_t
+  {
+    kNew = 0,
+    kActive = 1,
+    kUnlocked = 2,
+    kLocked = 3,
+  };
+  std::vector<ObjId> chain;
+  std::vector<Visit> seen;
+  for (const ObjId id : objects()) {
+    if (isDead(id) || op(id) != Op::kLoopOut) {
+      continue;
+    }
+    if (seen.empty()) {
+      seen.resize(objs_.size(), Visit::kNew);
+    } else if (seen[id.value()] != Visit::kNew) {
+      continue;
+    }
+    ObjId cur = id;
+    while (isValid(cur) && !isDead(cur) && op(cur) == Op::kLoopOut
+           && seen[cur.value()] == Visit::kNew) {
+      seen[cur.value()] = Visit::kActive;
+      chain.push_back(cur);
+      cur = loopInputDriver(cur);
+    }
+    const bool locked
+        = isValid(cur)
+          && (seen[cur.value()] == Visit::kLocked
+              || (seen[cur.value()] == Visit::kNew && is_locked(cur)));
+    const Visit done = locked ? Visit::kLocked : Visit::kUnlocked;
+    for (const ObjId loop_out : chain) {
+      seen[loop_out.value()] = done;
+      if (locked) {
+        ObjAttributes attrs = objAttributes(loop_out);
+        if (!attrs.frozenLocked()) {
+          attrs.setFrozenLocked();
+          assignObjAttributes(loop_out, attrs);
+          result.changed = true;
+        }
+      }
+    }
+    chain.clear();
+  }
+  for (const ObjId id : objects()) {
+    const ObjRecord& rec = objs_[id.value()];
+    if (rec.flags.dead || rec.op == Op::kFan || rec.fanin_count == 0) {
+      continue;
+    }
+    ObjAttributes attrs = objAttributes(id);
+    if (!attrs.pinsFrozen() && std::ranges::any_of(fanins(id), is_locked)) {
+      attrs.setPinsFrozen();
+      assignObjAttributes(id, attrs);
+      ++result.stamped;
+      result.changed = true;
+    }
+  }
+  return result;
+}
+
 SourceLoc Module::findObjSourceLoc(ObjId id) const
 {
-  const auto it = obj_locs_.find(id.value());
-  return it != obj_locs_.end() ? it->second : SourceLoc();
+  return obj_locs_.get(id.value());
 }
 
 void Module::assignObjSourceLoc(ObjId id, SourceLoc loc)
 {
-  if (loc.isValid()) {
-    obj_locs_[id.value()] = loc;
-  } else {
-    obj_locs_.erase(id.value());
-  }
+  obj_locs_.set(id.value(), loc);
   objs_[id.value()].flags.has_loc = loc.isValid();
+}
+
+bool samePortWidths(const Module& a,
+                    std::span<const ObjId> a_ports,
+                    const Module& b,
+                    std::span<const ObjId> b_ports)
+{
+  return std::ranges::equal(a_ports, b_ports, [&](ObjId ap, ObjId bp) {
+    return a.width(ap) == b.width(bp);
+  });
+}
+
+bool sameTriPorts(const Module& a, const Module& b)
+{
+  return std::ranges::equal(
+      a.triPorts(), b.triPorts(), [&](const TriPort& ap, const TriPort& bp) {
+        return ap.dir == bp.dir && a.width(ap.net) == b.width(bp.net);
+      });
 }
 
 }  // namespace syn::lir

@@ -249,10 +249,10 @@ struct ObjRecord  // 16 bytes with 32-bit ObjIndex; 24 bytes with 64-bit ObjInde
 
 Most synthesis algorithms (constant propagation, structural hashing, simulation, levelization, arrival/required time propagation, technology mapping) operate on DAGs in topological order:
 
-* **`Module::isOrdered()`.** When true, every fanin of object `i` has an ID strictly less than `i` (state pair links in `fanin_begin`/`data` are not fanins). Passes can then iterate `for (ObjId id : m.objects())` sequentially with zero traversal overhead. `ModuleBuilder::finish()` and `Editor::compact()` establish `isOrdered()`; an in-place edit that introduces a forward fanin clears it, and `topologicalOrder(m)` / `acyclicTopologicalOrder(m)` (`Traversal.h`) compute a valid order on demand.
+* **`Module::isOrdered()`.** When true, every fanin of object `i` has an ID strictly less than `i` (state pair links in `fanin_begin`/`data` are not fanins). Passes can then iterate `for (ObjId id : m.objects())` sequentially with zero traversal overhead. `ModuleBuilder::finish()` sets `isOrdered()` when all fanins stay in order; if resolved placeholders leave any out-of-order fanin (ID ≥ its reader's ID), it calls `cutCombinationalLoops()` and leaves `isOrdered()` false. `Editor::compact()` establishes `isOrdered()` for acyclic modules. An in-place edit that introduces a fanin with ID ≥ its reader's clears it, and `topologicalOrder(m)` / `acyclicTopologicalOrder(m)` (`Traversal.h`) compute a valid order on demand.
 * **Loop-breaker pairs (`kLoopOut` / `kLoopIn`).** Every real sequential feedback path is already cut by `kRegOut`. Remaining cycles in a hierarchical module come either from intentional combinational loops or from apparent handshake cycles across opaque `kInst` boundaries (because an `Inst` has no stored port-dependency summary and reads all inputs before any of its `kFan` outputs). `ModuleBuilder::finish()` deterministically cuts every remaining combinational cycle with a stateless `kLoopOut`/`kLoopIn` pair:
   * Intra-module passes treat `kLoopOut` as a source and `kLoopIn` as a sink with no special cycle handling.
-  * Value-propagating passes that look through loop pairs resolve `loopPairDriver(m, id)` (`Traversal.h`).
+  * Value-propagating passes that look through loop pairs step one hop with `m.loopInputDriver(loop_out)` (`Module.h`) or follow chains with `loopPairDriver(m, id)` (`Traversal.h`).
   * Flattening dissolves loop pairs via `Editor::dissolveLoopPair()` once child logic is inlined, exposing any genuine combinational loop as an error.
 
 ---
@@ -461,11 +461,12 @@ Tri-state buses and bidirectional `inout` ports are modeled structurally (`TriTy
 enum class TriNetKind : uint8_t { kTri, kTri0, kTri1, kWand, kWor };
 enum class TriPortDir : uint8_t { kInout, kTristateOutput };
 
-struct TriPort  // 12 bytes (16 with 64-bit ObjIndex)
+struct TriPort  // 24 bytes (32 with 64-bit ObjIndex)
 {
   ObjId net;                            // live Op::kTriNet
   NameId name;                          // unique across inputs, outputs, tri_ports
   TriPortDir dir = TriPortDir::kInout;
+  std::optional<BitRange> range;        // declared RTL bit range, if explicit
 };
 
 struct TriPin   // 24 bytes (32 with 64-bit ObjIndex)
@@ -491,9 +492,9 @@ This separation cleanly supports two synthesis regimes:
 
 * **`NameInterner` (`NameInterner.h`):** Design-wide string pool mapping unique strings to dense `NameId`s. Strings are stored once in immutable chunks; hierarchical names are constructed efficiently via `internPrefixed(prefix, leaf)`.
 * **Typed name channels (`Module.h`):** Net names (`netName()`, valid on width > 0 objects; port objects delegate to port tables) and explicit instance names (`instName()`, valid on `isInstanceOp(op)`: `kInst`, `kCell`, `kRegOut`, `kLut`) are stored in separate adaptive `SparseDenseMap`s.
-  * To save memory, inferred registers omit explicit instance names and derive them at export from their `Q` net name via `formatRegInstName()` and `Design::regNameTemplate()` (default `"%s_reg%s"`). Whenever an edit would change the `Q` net name of a register without an explicit instance name, `Editor::setNetName()` stores the name derived from the pre-edit net name in `instName()`, keeping equivalence key points stable.
+  * To save memory, inferred registers omit explicit instance names and derive them at export from their `Q` net name via `formatRegInstName()` and `Design::regNameTemplate()` (default `"%s_reg%s"`). Whenever an edit would change the `Q` net name or bit range of a register without an explicit instance name, `Editor::setNetName()` stores the name derived from the pre-edit net identity in `instName()`, keeping equivalence key points stable.
   * When aliases collapse onto one driver (e.g., placeholder resolution or net legalization), `NetNamePriority.h` selects the winner deterministically by: named over unnamed → constraint rank (`frozen > keep_value > normal`) → alias hop depth → user over generated name → `SourceLoc` → alphabetical name → deterministic ordinal tie-breaker.
-* **Hierarchical naming (`HierarchicalNames.h`):** Object names are paths relative to their module using `'/'` as the hierarchy separator and `'\\'` to escape `'/'`, `'\\'`, `'['`, and `']'` inside local identifiers. Bus subscripts (`q[3]`) are appended after escaping. These conventions match OpenSTA's defaults so flattened paths (`u1/u0/r0`) work directly with SDC and ODB without translation.
+* **Hierarchical naming (`HierarchicalNames.h`):** Object names are paths relative to their module using `'/'` as the hierarchy separator and `'\\'` to escape `'/'`, `'\\'`, `'['`, and `']'` inside local identifiers. Bus subscripts (`q[3]`) are appended after escaping. These conventions match OpenSTA's defaults so flattened paths (`u1/u0/r0`) work directly with SDC and ODB without translation. This holds for every name, port names included. Two libraries differ: Liberty pins keep the name OpenSTA gives them, which escapes only brackets, and LEF pins are usually not escaped (look them up with `unescapeName()`).
 * **Declared bit ranges (`BitRange.h`):** Sparse 8-byte `[left:right]` records supporting both descending (`[8:1]`) and ascending (`[0:7]`) RTL vectors. Regardless of HDL indexing, bit `0` in L-IR is always the LSB (`right()`), and bit `width - 1` is the MSB (`left()`).
 * **Source locations (`SourceLoc.h`):** Sparse 8-byte `{NameId file, int line}` records behind `ObjFlags::has_loc` (plus module-level `Module::sourceLoc()`).
 * **Edit observer (`ModuleEditObserver.h`):** Optional callback interface attached to `ModuleBuilder` / `Editor` receiving `onRename`, `onAliasDropped`, `onReplace`, `onRemove`, `onUngroup`, and `onRemap` notifications (useful for equivalence-checking guide logs and incremental tracking).
@@ -510,13 +511,13 @@ class ObjAttributes  // 2 bytes (static_assert'ed)
  public:
   // Instance attributes (valid only on isInstanceOp(op)).
   constexpr bool dontTouch() const;      // never removed, rewired, renamed, or resized
-  constexpr bool sizeOnly() const;       // only master resizing within equivalent family
+  constexpr bool sizeOnly() const;       // only resizing within an equivalent family
   constexpr bool isConstrained() const;  // timing-constrained instance (same rules as sizeOnly)
   constexpr bool keepHierarchy() const;  // kInst only: never inlined
   constexpr BoundaryOpt boundaryOpt() const;  // kInst only: kFull / kConstOnly / kNone
 
   // Net attributes.
-  constexpr bool keepValue() const;      // driver & readers kept; may gain readers
+  constexpr bool keepValue() const;      // driver kept, its readers stay on it; may gain readers
   constexpr bool frozen() const;         // do-not-touch net (unlocked during RTL lowering)
   constexpr bool frozenLocked() const;   // per-net fanout-membership lock (implies frozen)
   constexpr bool pinsFrozen() const;     // reader witness: reads >= 1 frozenLocked driver
@@ -547,7 +548,7 @@ Key constraint invariants:
 
 `ModuleBuilder` constructs a new module (`ModuleBuilder(name)`) or rebuilds an existing module (`ModuleBuilder(src)`) by appending objects in topological order:
 
-* **Placeholders (`addPlaceholder` / `drivePlaceholder`):** Handle forward references (whole-word or piecewise bit-slice bindings); `finish()` resolves chains, synthesizes piecewise `kConcat`s, bypasses plain unattributed `kBuf`s, cuts any combinational cycles with loop pairs, and sets `isOrdered()`.
+* **Placeholders (`addPlaceholder` / `drivePlaceholder`):** Handle forward references (whole-word or piecewise bit-slice bindings); `finish()` resolves chains, synthesizes piecewise `kConcat`s, bypasses plain unattributed `kBuf`s, and computes `isOrdered()` (cutting any combinational cycles with loop pairs and leaving `isOrdered()` false when resolved placeholders leave any out-of-order fanin).
 * **Sticky errors:** Any invalid build call records the first error and is reported by `finish()` (returning `absl::StatusOr<Module>`) or `install(design, id)` (replacing a module in place and returning `absl::StatusOr<IdRemap>`).
 
 ```cpp
@@ -574,13 +575,45 @@ absl::StatusOr<ModId> top = design.addModule(std::move(*mod));
 `Editor` mutates one `Module` exclusively in place, supporting two edit modes:
 
 * **`EditMode::kIncremental` *(default)*:** `replace()` rewrites all readers immediately, and fanout queries (`hasFanouts`, `numFanouts`, `fanouts`, `forEachFanout`) lazily build doubly linked fanout lists threaded through the fanin arena (zero per-fanout heap allocations) and maintain them in O(1) per edit. Supports all operations including `getOrAddFan()`, `transferFanouts()`, and `remove()`.
-* **`EditMode::kBulk`:** Designed for single-pass topological rewrites (such as structural hashing or constant propagation). `replace()` records a deferred redirect (`resolve()` follows pending redirects) and marks non-PI `from` dead without maintaining fanout lists; redirects are applied in one linear pass on `applyRedirects()`, `lockFrozenNets()`, `sweep()`, `compact()`, `commit()`, or `~Editor()`. Fanout queries, `getOrAddFan()`, `transferFanouts()`, and `remove()` are disallowed in `kBulk`.
+* **`EditMode::kBulk`:** Designed for single-pass topological rewrites (such as structural hashing or constant propagation). `replace()` records a deferred redirect (`resolve()` follows pending redirects) and marks non-PI `from` dead without maintaining fanout lists; redirects are applied in one linear pass on `applyRedirects()`, `lockFrozenNets()`, `sweep()`, `compact()`, `commit()`, or `~Editor()`. Until then, a replaced id passed as a fanin (including a `kPi`, which stays live) means its replacement; call `applyRedirects()` before using the original `kPi` again. Fanout queries, `getOrAddFan()`, `transferFanouts()`, and `remove()` are disallowed in `kBulk`.
 
 Other core `Editor` operations:
-* `sweep()` removes unreachable dead logic while keeping `kPo`, `kInst`, protected objects, `TriPort`/`TriPin`/`kTriDrive` roots, and mapped cell pin `kFan`s.
-* `compact()` reclaims dead object slots and fanin arena holes, reorders the module topologically (`isOrdered() == true`), migrates side tables, and returns `IdRemap`.
+* `sweep()` removes unreachable dead logic while keeping `kPi`, `kPo`, `kInst`, protected objects, readers of `frozen_locked` nets, `TriPort`/`TriPin`/`kTriDrive` roots, and mapped cell pin `kFan`s.
+* `compact()` reclaims dead object slots and fanin arena holes, reorders the module topologically (`isOrdered() == true` if it is acyclic), migrates side tables, and returns `IdRemap`.
 * `commit(design)` flushes redirects and runs `checkWellFormed()` when `DesignOptions::check_well_formed` is enabled.
-* Errors (attribute violations, read-only pool insertions, resource exhaustion) leave the module unchanged and enter a sticky error state (`ok()`, `status()`); `reserve()` and `setInstModule()` return `absl::Status` directly without entering the sticky state.
+* Errors (such as attribute violations, undriven loop-pair cycles, read-only pool insertions, or resource exhaustion; see `Editor.h`) leave the module unchanged and enter a sticky error state (`ok()`, `status()`); `reserve()` and `setInstModule()` return `absl::Status` directly without entering the sticky state.
+
+### Editing Rules
+
+Shared rules enforced by `Editor` and `ModuleBuilder` and verified per module by `checkWellFormed()`:
+
+1. **Net:** Every object that produces a value owns a net, except `kLoopOut`, which shares the net of its `kLoopIn`'s driver. `kBuf`, `kFan`, and `kTriNet` own their own.
+2. **Kept net (`keep_value`, `frozen`):** Never removed; surviving readers still read the same net after the edit.
+3. **Locked net (`frozen_locked`):** Also keeps all its readers and gains no new one.
+4. **Locked instance (`dont_touch`, `size_only`, `constrained`):** Never removed or replaced. Its fanins, `TriPin`s, data, and instance name cannot be edited.
+   * `size_only` and `constrained` still allow resizing: a new library cell for a `kCell`, or a new register class for a `kRegOut`.
+   * An instance without a name can still get its first one.
+   * For a register, the rule covers both halves: an attribute on the `kRegOut` also locks its `kRegIn`.
+   * Replacing the driver of a pin is an edit of the driver, so it can still move the pin to another net. Only `dont_touch` forbids that (next rule).
+5. **`dont_touch` pins:** The pins of a `dont_touch` instance also stay on their nets when another object is edited. They can only move by a *takeover*: `replace(from, to)` in `kIncremental`, where `to` is a brand-new net that takes the place of `from`. A loop pair is on the net of its driver, so a pin can always move between the two.
+   * `to` was added by this `Editor` (after its last `compact()`, if any) and has no reader, no net name, and no net protection.
+   * `from` is not a `kPi` or `kLoopOut`, because the net that drives them stays.
+   * `to` is not an object that shares or forwards another net: a port, `kConst`, `kUndriven`, `kLoopOut`, `kTriNet`, a wiring op (`kSlice`, `kConcat`, `kReplicate`, `kZext`, `kSext`), or a `kFan` of an older object.
+6. **No undriven loop-pair cycle:** No `Editor` edit may make a `kLoopOut` feed itself through loop pairs alone, with or without attributes. (`ModuleBuilder::addLoopIn()` still accepts one; logic loops are allowed when cut by loop pairs and otherwise checked by `checkWellFormed()`.)
+7. **Name and range:** A net's name and bit range are one value and are set together.
+   * A protected net keeps its name and range. If it has no name yet, it can still get its first one.
+   * An unprotected net can be renamed, including an input or output port.
+8. **Aliases:** An alias is another way to reach an existing net: a placeholder, a plain `kBuf`, a loop pair, or an object replaced by another one.
+   * An alias can give its name to a net that has no name and no protection. It never renames a net and never names a `kTriNet`. In `Editor`, only a `kRegOut` can give its name to a `kRegOut`.
+   * If several aliases offer a name in `ModuleBuilder`, the closest one wins, plain `kBuf`s included, then the best one (`NetNamePriority.h`). After that, a register that is still unnamed takes the name of a bus bit that it drives.
+   * A placeholder can also name the constant, `kUndriven`, or `kLoopOut` that drives it.
+   * A protected placeholder declares a net. If it has a name and its driver has one too, it gets a net of its own on a new `kBuf`, even if both names are equal.
+   * A protected placeholder that is driven in pieces declares one net per piece. Each piece takes its part of the name, such as `bus[0]`.
+   * Declare a protected net once: name and protect either the object or one placeholder. A second declaration makes a second net with the same name, which `checkWellFormed()` rejects.
+   * Example: a protected placeholder `a` is driven by a register. If the register has no name and no other reader, it becomes net `a`. If it is named `b`, `a` is a separate net on a new `kBuf`.
+9. **Register instance name:** A locked register keeps its instance name, explicit or derived.
+10. **Buffers and uniqueness:** Every live `kBuf` must carry protection before `commit()` (an edit may add a plain `kBuf` if it protects it before `commit()`). A `kBuf` cannot carry `frozen_locked`. Net names of protected nets are unique, also bit by bit after bit blasting. Explicit instance names are unique; derived register instance names are not checked.
+11. **Unchecked attributes:** `Editor::setObjAttributes()` is unchecked (callers grant or lift protection; `checkWellFormed()` verifies placement).
 
 ### Read-Only Queries
 
@@ -593,10 +626,10 @@ Other core `Editor` operations:
 `checkWellFormed(design, module)` and `checkWellFormed(design)` are the single source of truth for IR invariants (invoked automatically on `ModuleBuilder::install()` and `Editor::commit()` when `DesignOptions::check_well_formed` is set). They verify:
 
 1. **Records & flags:** Known non-reserved ops; live fanins; sinks (`kPo`, state inputs, `kInst`, `kTriDrive`) never read as values; only `kInst` has width 0; `inline_const` iff `kConst` with width ≤ 32; `has_attr`/`has_loc` match side tables; reserved (`reserved0`/`reserved1`) and scratch mark bits are clear.
-2. **Ports:** Valid, unique interned names across `inputs()`, `outputs()`, and `triPorts()`; port indices match list positions.
+2. **Ports & names:** Valid, unique interned names across `inputs()`, `outputs()`, and `triPorts()`; port indices match list positions; unique net names of protected nets and unique explicit instance names; bit ranges match the width of their net.
 3. **Op arity & widths:** Exact per-op fanin counts, width rules, slice bounds, shift/mux dimensions, and normalized 3-state constant bit planes.
 4. **Multi-output & registers:** Bidirectional state-pair links, `RegClass` pin counts, mandatory `kData` and `kClock`, generic reset normal form, mapped cell pin counts, valid `kFan` owners/indices/widths, and 1-to-1 cell pin `kFan`s.
-5. **Attributes & tri-states:** Consistent `ObjAttributes` placement, `frozenLocked`/`pinsFrozen` witness matching, valid loop-pair constraint relays (`isValidLoopPairRelay`), live `TriPort` nets, sorted/disjoint/in-bounds `TriPin`s on live `kInst`s, and matching `kTriDrive` widths.
+5. **Attributes & tri-states:** Consistent `ObjAttributes` placement, `frozenLocked`/`pinsFrozen` witness matching, valid loop-pair attributes (`isValidLoopPairAttrs`), live `TriPort` nets, sorted/disjoint/in-bounds `TriPin`s on live `kInst`s, and matching `kTriDrive` widths.
 6. **Hierarchy & acyclicity:** Live child `ModId`s with matching port widths, acyclic instance hierarchy, consistent `frozen_by_parent` and `top()`, and no uncut combinational cycles (or strict `ObjId` ordering when `isOrdered()` is claimed).
 
 ---

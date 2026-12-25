@@ -6,33 +6,42 @@
 #include <cstdint>
 #include <functional>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "helpers/LirTestUtils.h"
+#include "syn/lir/BitRange.h"
 #include "syn/lir/ConstPool.h"
 #include "syn/lir/ConstView.h"
 #include "syn/lir/Design.h"
 #include "syn/lir/Ids.h"
 #include "syn/lir/Module.h"
 #include "syn/lir/ModuleBuilder.h"
+#include "syn/lir/ModuleEditObserver.h"
+#include "syn/lir/NameInterner.h"
 #include "syn/lir/ObjAttributes.h"
 #include "syn/lir/Op.h"
 #include "syn/lir/RegClassPool.h"
 #include "syn/lir/RegPinTypes.h"
+#include "syn/lir/SourceLoc.h"
 #include "syn/lir/Traversal.h"
+#include "syn/lir/TriTypes.h"
 #include "syn/lir/WellFormed.h"
 
 namespace syn::test {
 namespace {
 
 using ::syn::lir::acyclicTopologicalOrder;
+using ::syn::lir::BitRange;
 using ::syn::lir::checkWellFormed;
 using ::syn::lir::ConstId;
 using ::syn::lir::ConstPool;
@@ -47,7 +56,9 @@ using ::syn::lir::ModId;
 using ::syn::lir::Module;
 using ::syn::lir::ModuleAttributes;
 using ::syn::lir::ModuleBuilder;
+using ::syn::lir::ModuleEditObserver;
 using ::syn::lir::NameId;
+using ::syn::lir::NameInterner;
 using ::syn::lir::ObjAttributes;
 using ::syn::lir::ObjId;
 using ::syn::lir::ObjIndex;
@@ -61,6 +72,7 @@ using ::syn::lir::RegInit;
 using ::syn::lir::RegOutput;
 using ::syn::lir::regPinBit;
 using ::syn::lir::RegPinType;
+using ::syn::lir::SourceLoc;
 using ::syn::lir::TableMode;
 
 // A fresh port name id: every call returns a new one. The builder only
@@ -524,7 +536,7 @@ TEST(ModuleBuilderTest, CopiesLoopPairs)
 TEST(ModuleBuilderTest, NetAttributesGoOnTheDriverOrOnABuf)
 {
   constexpr ObjAttributes kKeep = ObjAttributes().setKeepValue();
-  constexpr ObjAttributes kConstrained = ObjAttributes().setConstrained();
+  constexpr ObjAttributes kFrozen = ObjAttributes().setFrozen();
   ModuleBuilder b;
   const ObjId a = b.addPi(pn(), 4);
   const ObjId clk = b.addPi(pn(), 1);
@@ -533,10 +545,10 @@ TEST(ModuleBuilderTest, NetAttributesGoOnTheDriverOrOnABuf)
   const ObjId alias = b.addPlaceholder(4);
   const ObjId named = b.addPlaceholder(4);
   b.drivePlaceholder(named, s);
-  b.addObjAttributes(named, kConstrained);
+  b.addObjAttributes(named, kFrozen);
   b.drivePlaceholder(s, sum);
   b.addObjAttributes(s, kKeep);
-  b.addObjAttributes(s, ObjAttributes().setDontTouch());
+  b.addObjAttributes(s, kFrozen);
   b.drivePlaceholder(alias, s);
   const RegClassId flop = b.regClasses().intern(RegClass::generic(
       RegFlags(),
@@ -556,13 +568,13 @@ TEST(ModuleBuilderTest, NetAttributesGoOnTheDriverOrOnABuf)
   const ObjId net = m.fanin(y_net, 0);
   ASSERT_EQ(m.op(net), Op::kBuf);
   EXPECT_THAT(m.fanins(net), ElementsAre(sum));
-  EXPECT_EQ(m.objAttributes(net), ObjAttributes(kKeep).setDontTouch());
+  EXPECT_EQ(m.objAttributes(net), ObjAttributes(kKeep).setFrozen());
   EXPECT_FALSE(m.objAttributes(sum).any());
   EXPECT_EQ(m.fanin(y_alias, 0), net);
   const ObjId named_net = m.fanin(y_named, 0);
   ASSERT_EQ(m.op(named_net), Op::kBuf);
   EXPECT_THAT(m.fanins(named_net), ElementsAre(net));
-  EXPECT_EQ(m.objAttributes(named_net), kConstrained);
+  EXPECT_EQ(m.objAttributes(named_net), kFrozen);
   EXPECT_EQ(m.fanin(y_sum, 0), sum);
   EXPECT_EQ(m.fanin(y_reg, 0), q);
   EXPECT_EQ(m.objAttributes(q), kKeep);
@@ -578,7 +590,7 @@ TEST(ModuleBuilderTest, NetAttributesGoOnTheDriverOrOnABuf)
 // a kBuf), and the kConcat carries none.
 TEST(ModuleBuilderTest, NetAttributesGoOnEachPieceOfANet)
 {
-  constexpr ObjAttributes kDontTouch = ObjAttributes().setDontTouch();
+  constexpr ObjAttributes kFrozen = ObjAttributes().setFrozen();
   ModuleBuilder b;
   const ObjId a = b.addPi(pn(), 2);
   const ObjId clk = b.addPi(pn(), 1);
@@ -591,7 +603,7 @@ TEST(ModuleBuilderTest, NetAttributesGoOnEachPieceOfANet)
   const ObjId other = b.addPlaceholder(2);
   b.drivePlaceholder(other, a);
   const ObjId w = b.addPlaceholder(6);
-  b.addObjAttributes(w, kDontTouch);
+  b.addObjAttributes(w, kFrozen);
   b.drivePlaceholder(w, 0, q);
   b.drivePlaceholder(w, 2, inv);
   b.drivePlaceholder(w, 4, other);
@@ -602,12 +614,12 @@ TEST(ModuleBuilderTest, NetAttributesGoOnEachPieceOfANet)
   ASSERT_EQ(m.op(cat), Op::kConcat);
   EXPECT_FALSE(m.objAttributes(cat).any());
   EXPECT_EQ(m.fanin(cat, 0), q);
-  EXPECT_EQ(m.objAttributes(q), kDontTouch);
+  EXPECT_EQ(m.objAttributes(q), kFrozen);
   for (const auto& [k, driver] : {std::pair{1, inv}, std::pair{2, a}}) {
     const ObjId buf = m.fanin(cat, k);
     ASSERT_EQ(m.op(buf), Op::kBuf);
     EXPECT_THAT(m.fanins(buf), ElementsAre(driver));
-    EXPECT_EQ(m.objAttributes(buf), kDontTouch);
+    EXPECT_EQ(m.objAttributes(buf), kFrozen);
   }
   EXPECT_FALSE(m.objAttributes(inv).any());
   EXPECT_FALSE(m.objAttributes(a).any());
@@ -618,21 +630,21 @@ TEST(ModuleBuilderTest, NetAttributesGoOnEachPieceOfANet)
 // nothing reads them.
 TEST(ModuleBuilderTest, NetAttributesSurviveOnUndrivenPlaceholders)
 {
-  constexpr ObjAttributes kDontTouch = ObjAttributes().setDontTouch();
+  constexpr ObjAttributes kFrozen = ObjAttributes().setFrozen();
   constexpr ObjAttributes kKeep = ObjAttributes().setKeepValue();
   ModuleBuilder b;
   b.setAllowUndriven(true);
   const ObjId a = b.addPi(pn(), 2);
   const ObjId whole = b.addPlaceholder(3);
   const NameId whole_name = pn();
-  b.setName(whole, whole_name);
-  b.addObjAttributes(whole, kDontTouch);
+  b.setNetName(whole, whole_name);
+  b.addObjAttributes(whole, kFrozen);
   const ObjId unref = b.addPlaceholder(5);
   const NameId unref_name = pn();
-  b.setName(unref, unref_name);
+  b.setNetName(unref, unref_name);
   b.addObjAttributes(unref, kKeep);
   const ObjId partial = b.addPlaceholder(8);
-  b.addObjAttributes(partial, kDontTouch);
+  b.addObjAttributes(partial, kFrozen);
   b.drivePlaceholder(partial, 2, a);
   const ObjId po_whole = b.addPo(pn(), whole);
   const ObjId po_partial = b.addPo(pn(), partial);
@@ -640,8 +652,8 @@ TEST(ModuleBuilderTest, NetAttributesSurviveOnUndrivenPlaceholders)
 
   const ObjId whole_buf = m.fanin(po_whole, 0);
   ASSERT_EQ(m.op(whole_buf), Op::kBuf);
-  EXPECT_EQ(m.objAttributes(whole_buf), kDontTouch);
-  EXPECT_EQ(m.objName(whole_buf), whole_name);
+  EXPECT_EQ(m.objAttributes(whole_buf), kFrozen);
+  EXPECT_EQ(m.netName(whole_buf), whole_name);
   const ObjId whole_u = m.fanin(whole_buf, 0);
   EXPECT_EQ(m.op(whole_u), Op::kUndriven);
   EXPECT_EQ(m.width(whole_u), 3);
@@ -649,7 +661,7 @@ TEST(ModuleBuilderTest, NetAttributesSurviveOnUndrivenPlaceholders)
 
   ObjId unref_buf;
   for (const ObjId obj : m.objects()) {
-    if (m.objName(obj) == unref_name) {
+    if (m.netName(obj) == unref_name) {
       unref_buf = obj;
     }
   }
@@ -664,11 +676,11 @@ TEST(ModuleBuilderTest, NetAttributesSurviveOnUndrivenPlaceholders)
   EXPECT_FALSE(m.objAttributes(cat).any());
   ASSERT_EQ(m.faninCount(cat), 3);
   EXPECT_EQ(m.fanin(cat, 1), a);
-  EXPECT_EQ(m.objAttributes(a), kDontTouch);
+  EXPECT_EQ(m.objAttributes(a), kFrozen);
   for (const auto& [k, gap_width] : {std::pair{0, 2}, std::pair{2, 4}}) {
     const ObjId buf = m.fanin(cat, k);
     ASSERT_EQ(m.op(buf), Op::kBuf);
-    EXPECT_EQ(m.objAttributes(buf), kDontTouch);
+    EXPECT_EQ(m.objAttributes(buf), kFrozen);
     EXPECT_EQ(m.op(m.fanin(buf, 0)), Op::kUndriven);
     EXPECT_EQ(m.width(m.fanin(buf, 0)), gap_width);
     EXPECT_FALSE(m.objAttributes(m.fanin(buf, 0)).any());
@@ -963,13 +975,13 @@ TEST(ModuleBuilderTest, ReportsTheFirstPortNameClash)
               HasSubstr("input 0 and input 2 have the same name"));
 }
 
-// setName on a port renames it, fixing or creating a collision.
-TEST(ModuleBuilderTest, SetNameRenamesAPort)
+// setNetName on a port renames it, fixing or creating a collision.
+TEST(ModuleBuilderTest, SetNetNameRenamesAPort)
 {
   ModuleBuilder b;
   const ObjId a = b.addPi(NameId(7), 1);
   const ObjId po = b.addPo(NameId(7), a);
-  b.setName(po, NameId(8));
+  b.setNetName(po, NameId(8));
   const Module m = finishOrDie(std::move(b));
   EXPECT_EQ(m.inputName(0), NameId(7));
   EXPECT_EQ(m.outputName(0), NameId(8));
@@ -1174,6 +1186,1672 @@ TEST(ModuleBuilderTest, CutsSelfLoopAndWordLevelCycle)
     EXPECT_TRUE(checkWellFormed(design, m).ok());
     EXPECT_EQ(countLoopOuts(m), 1);
   }
+}
+
+TEST(ModuleBuilderTest, RejectsFrozenLockedOnKBufAndStickyAddNetAttributes)
+{
+  const ObjAttributes keep = ObjAttributes().setKeepValue();
+  const ObjAttributes locked = ObjAttributes().setFrozenLocked();
+  for (const Op op : {Op::kNot, Op::kBuf}) {
+    ModuleBuilder b;
+    const ObjId a = b.addPi(pn(), 1);
+    const ObjId obj = b.add(op, 1, {a});
+    EXPECT_FALSE(b.addNetAttributes(obj, locked).isValid());
+    EXPECT_FALSE(b.ok());
+    EXPECT_FALSE(b.addNetAttributes(a, keep).isValid());
+    EXPECT_FALSE(b.addNetAttributes(a, ObjAttributes()).isValid());
+    EXPECT_THAT(finishError(std::move(b)),
+                HasSubstr("cannot place frozen_locked on an Op::kBuf anchor"));
+  }
+  {
+    ModuleBuilder b;
+    const ObjId buf = b.add(Op::kBuf, 1, {b.addPi(pn(), 1)});
+    b.addObjAttributes(buf, locked);
+    EXPECT_FALSE(b.ok());
+    EXPECT_THAT(finishError(std::move(b)),
+                HasSubstr("cannot place frozen_locked on an Op::kBuf anchor"));
+  }
+  {
+    ModuleBuilder b;
+    const ObjId a = b.addPi(pn(), 1);
+    const ObjId n = b.add(Op::kNot, 1, {a});
+    EXPECT_TRUE(b.driverCarriesNetProtection(a));
+    EXPECT_FALSE(b.driverCarriesNetProtection(n));
+    EXPECT_FALSE(b.driverCarriesNetProtection(ObjId()));
+    EXPECT_FALSE(b.driverCarriesNetProtection(ObjId(999)));
+  }
+}
+
+TEST(ModuleBuilderTest, ProtectedPlaceholderCyclesFailFinish)
+{
+  const ObjAttributes keep = ObjAttributes().setKeepValue();
+  const ObjAttributes frozen = ObjAttributes().setFrozen();
+  for (const ObjAttributes attr : {keep, frozen}) {
+    {
+      ModuleBuilder b;
+      const ObjId p1 = b.addPlaceholder(1);
+      const ObjId p2 = b.addPlaceholder(1);
+      b.addObjAttributes(p1, attr);
+      b.drivePlaceholder(p1, p2);
+      b.drivePlaceholder(p2, p1);
+      b.addPo(pn(), p1);
+      EXPECT_THAT(finishError(std::move(b)),
+                  HasSubstr("resolves to itself through a cycle"));
+    }
+    {
+      ModuleBuilder b;
+      const ObjId p1 = b.addPlaceholder(1);
+      b.addObjAttributes(p1, attr);
+      b.drivePlaceholder(p1, p1);
+      b.addPo(pn(), p1);
+      EXPECT_THAT(finishError(std::move(b)),
+                  HasSubstr("resolves to itself through a cycle"));
+    }
+  }
+  {
+    ModuleBuilder b;
+    const ObjId a = b.addPi(pn(), 1);
+    const ObjId shared = b.addPlaceholder(1);
+    const ObjId p1 = b.addPlaceholder(1);
+    const ObjId p2 = b.addPlaceholder(1);
+    b.addObjAttributes(p1, keep);
+    b.addObjAttributes(p2, keep);
+    b.drivePlaceholder(p1, shared);
+    b.drivePlaceholder(p2, shared);
+    b.drivePlaceholder(shared, a);
+    b.addPo(pn(), p1);
+    b.addPo(pn(), p2);
+    EXPECT_EQ(finishOrDie(std::move(b)).outputs().size(), 2u);
+  }
+}
+
+TEST(ModuleBuilderTest,
+     PiecewiseProtectedPlaceholderWrapsConflictingAndNarrowDrivers)
+{
+  Design design(kCheckWellFormed);
+  const Design::ExclusiveWriteScope write(design);
+  NameInterner& names = design.names();
+  const auto n = [&](std::string_view s) { return names.intern(s); };
+  const ObjAttributes keep = ObjAttributes().setKeepValue();
+  const ObjAttributes frozen = ObjAttributes().setFrozen();
+  const auto expect_wrapped
+      = [](const Module& m, ObjId anchor, ObjId inner, ObjAttributes expected) {
+          EXPECT_EQ(m.op(anchor), Op::kBuf);
+          EXPECT_EQ(m.fanin(anchor, 0), inner);
+          EXPECT_EQ(m.objAttributes(anchor), expected);
+          EXPECT_FALSE(m.objAttributes(inner).hasNetProtection());
+        };
+  const auto flop_class = [](ModuleBuilder& b) {
+    return b.regClasses().intern(RegClass::generic(
+        RegFlags(),
+        regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock)));
+  };
+  const auto add_sliced_reg
+      = [](ModuleBuilder& b, ObjId d, ObjId clk, RegClassId flop, int lsb) {
+          const ObjId q = b.addRegisterOut(1, flop);
+          b.addRegisterIn(q, {b.add(Op::kSlice, 1, {d}, lsb), clk});
+          return q;
+        };
+
+  // 1. Named kRegOut (both different name and same-name narrow) wraps in kBuf,
+  //    while an unnamed kRegOut piece still promotes in place.
+  {
+    ModuleBuilder b(n("pw_reg_conflicts"));
+    b.setNameInterner(&names);
+    const ObjId clk = b.addPi(n("clk"), 1);
+    const ObjId d = b.addPi(n("d"), 3);
+    const RegClassId flop = flop_class(b);
+
+    const ObjId ph = b.addPlaceholder(3);
+    b.setNetName(ph, n("bus"));
+    b.addObjAttributes(ph, frozen);
+
+    const ObjId q_diff = add_sliced_reg(b, d, clk, flop, 0);
+    b.setNetName(q_diff, n("other_q"));
+    const ObjId q_same = add_sliced_reg(b, d, clk, flop, 1);
+    b.setNetName(q_same, n("bus"));
+    const ObjId q_anon = add_sliced_reg(b, d, clk, flop, 2);
+    b.drivePlaceholder(ph, 0, q_diff);
+    b.drivePlaceholder(ph, 1, q_same);
+    b.drivePlaceholder(ph, 2, q_anon);
+    const ObjId po = b.addPo(n("y"), ph);
+
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+    const ObjId concat = m.fanin(po, 0);
+    ASSERT_EQ(m.op(concat), Op::kConcat);
+    const ObjId buf_diff = m.fanin(concat, 0);
+    expect_wrapped(m, buf_diff, q_diff, frozen);
+    EXPECT_EQ(names.name(m.netName(buf_diff)), "bus[0]");
+    EXPECT_EQ(names.name(m.netName(q_diff)), "other_q");
+
+    const ObjId buf_same = m.fanin(concat, 1);
+    expect_wrapped(m, buf_same, q_same, frozen);
+    EXPECT_EQ(names.name(m.netName(buf_same)), "bus[1]");
+    EXPECT_EQ(names.name(m.netName(q_same)), "bus");
+
+    EXPECT_EQ(m.fanin(concat, 2), q_anon);
+    EXPECT_EQ(m.objAttributes(q_anon), frozen);
+    EXPECT_EQ(names.name(m.netName(q_anon)), "bus[2]");
+  }
+
+  // 2. Named kPi pieces (both differently-named and same-name narrow) wrap in
+  //    kBuf anchors without mutating the ports.
+  {
+    ModuleBuilder b(n("pw_pi_conflicts"));
+    b.setNameInterner(&names);
+    const ObjId pi_diff = b.addPi(n("in_a"), 1);
+    const ObjId pi_same = b.addPi(n("bus"), 1);
+    const ObjId ph = b.addPlaceholder(2);
+    b.setNetName(ph, n("bus"));
+    b.addObjAttributes(ph, keep);
+    b.drivePlaceholder(ph, 0, pi_diff);
+    b.drivePlaceholder(ph, 1, pi_same);
+    const ObjId po = b.addPo(n("y"), ph);
+
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+    const ObjId concat = m.fanin(po, 0);
+    ASSERT_EQ(m.op(concat), Op::kConcat);
+    expect_wrapped(m, m.fanin(concat, 0), pi_diff, keep);
+    expect_wrapped(m, m.fanin(concat, 1), pi_same, keep);
+  }
+
+  // 3. Soft-named kFan pieces sharing the same soft name ("tmp") wrap in
+  //    kBuf anchors instead of causing duplicate constrained net names.
+  {
+    ModuleBuilder cb(n("pw_soft_child"));
+    cb.addPo(n("y0"), cb.addPi(n("a0"), 1));
+    const ModId child = addModuleOrFail(design, std::move(cb));
+    ASSERT_TRUE(child.isValid());
+    ModuleBuilder b(n("pw_soft_fan_conflicts"));
+    b.setNameInterner(&names);
+    const ObjId a = b.addPi(n("a"), 1);
+    const ObjId u0 = b.add(Op::kInst, 0, {a}, child.value());
+    const ObjId u1 = b.add(Op::kInst, 0, {a}, child.value());
+    const ObjId f0 = b.add(Op::kFan, 1, {u0}, 0);
+    const ObjId f1 = b.add(Op::kFan, 1, {u1}, 0);
+    b.setNetName(f0, n("tmp"));
+    b.setNetName(f1, n("tmp"));
+    const ObjId ph = b.addPlaceholder(2);
+    b.setNetName(ph, n("bus"));
+    b.addObjAttributes(ph, keep);
+    b.drivePlaceholder(ph, 0, f0);
+    b.drivePlaceholder(ph, 1, f1);
+    const ObjId po = b.addPo(n("y"), ph);
+
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+    const ObjId concat = m.fanin(po, 0);
+    ASSERT_EQ(m.op(concat), Op::kConcat);
+    expect_wrapped(m, m.fanin(concat, 0), f0, keep);
+    expect_wrapped(m, m.fanin(concat, 1), f1, keep);
+  }
+}
+
+TEST(ModuleBuilderTest,
+     SetNetNameClearBitRangeFallbackPlainBufMetadataAndObserverContract)
+{
+  struct AliasEvent
+  {
+    ObjId survivor;
+    NameId dropped;
+    NameId kept;
+    bool operator==(const AliasEvent&) const = default;
+  };
+  class AliasRecorder : public ModuleEditObserver
+  {
+   public:
+    void onAliasDropped(ObjId survivor, NameId dropped, NameId kept) override
+    {
+      aliases_.push_back(
+          AliasEvent{.survivor = survivor, .dropped = dropped, .kept = kept});
+    }
+    void onRemap(const IdRemap& /*remap*/) override
+    {
+      if (aliases_.empty()) {
+        remap_before_alias_ = true;
+      }
+      ++remaps_;
+    }
+    const std::vector<AliasEvent>& aliases() const { return aliases_; }
+    int remaps() const { return remaps_; }
+    bool remapBeforeAlias() const { return remap_before_alias_; }
+
+   private:
+    std::vector<AliasEvent> aliases_;
+    int remaps_ = 0;
+    bool remap_before_alias_ = false;
+  };
+
+  Design design(kCheckWellFormed);
+  const Design::ExclusiveWriteScope write(design);
+  NameInterner& names = design.names();
+  const auto n = [&](std::string_view s) { return names.intern(s); };
+  const BitRange hi4 = BitRange::descending(4, 4);
+  const BitRange one_to_four = BitRange::descending(1, 4);
+
+  // 1. Clearing netName clears BitRange on both real non-ports and
+  //    placeholders so checkWellFormed passes and no stale range leaks.
+  {
+    ModuleBuilder b(n("clear_net_clears_bitrange"));
+    const ObjId a = b.addPi(n("a"), 4);
+    const ObjId g = b.add(Op::kNot, 4, {a});
+    b.setNetName(g, n("old_g"), hi4);
+    b.setNetName(g, NameId());
+
+    const ObjId g2 = b.add(Op::kNot, 4, {a});
+    const ObjId ph = b.addPlaceholder(4);
+    b.setNetName(ph, n("old_ph"), hi4);
+    b.setNetName(ph, NameId());
+    b.setNetName(ph, n("new_ph"));
+    b.drivePlaceholder(ph, g2);
+    b.addPo(n("y0"), g);
+    b.addPo(n("y1"), ph);
+
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+    EXPECT_FALSE(m.bitRange(g).has_value());
+    EXPECT_EQ(m.netName(g2), n("new_ph"));
+    EXPECT_FALSE(m.bitRange(g2).has_value());
+  }
+
+  // 2. BitRange is not adopted from a same-named alias onto an already-named
+  //    kPi or direct driver.
+  {
+    ModuleBuilder b(n("bitrange_preservation"));
+    b.setNameInterner(&names);
+    const ObjId pi_same = b.addPi(n("pi_same"), 4);
+    const ObjId ph_pi_same = b.addPlaceholder(4);
+    b.setNetName(ph_pi_same, n("pi_same"), one_to_four);
+    b.drivePlaceholder(ph_pi_same, pi_same);
+
+    const ObjId direct = b.add(Op::kNot, 4, {pi_same});
+    b.setNetName(direct, n("w_direct"));
+    const ObjId ph_direct = b.addPlaceholder(4);
+    b.setNetName(ph_direct, n("w_direct"), hi4);
+    b.drivePlaceholder(ph_direct, direct);
+
+    b.addPo(n("y0"), ph_pi_same);
+    b.addPo(n("y1"), ph_direct);
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+    EXPECT_FALSE(m.bitRange(pi_same).has_value());
+    EXPECT_FALSE(m.bitRange(direct).has_value());
+  }
+
+  // 3. A plain kBuf does not leak its SourceLoc onto kConst/kUndriven or
+  //    metadata onto Op::kLoopOut.
+  {
+    const SourceLoc loc(n("src.sv"), 7);
+    ModuleBuilder b(n("plain_buf_no_leak"));
+    const ObjId a = b.addPi(n("a"), 1);
+    const ObjId c = b.addConst(1, 0);
+    const ObjId u = b.add(Op::kUndriven, 1, {});
+    const ObjId lo = b.addLoopOut(1);
+    b.addLoopIn(lo, a);
+    const ObjId bc = b.add(Op::kBuf, 1, {c});
+    b.setObjSourceLoc(bc, loc);
+    const ObjId bu = b.add(Op::kBuf, 1, {u});
+    b.setObjSourceLoc(bu, loc);
+    const ObjId blo = b.add(Op::kBuf, 1, {lo});
+    b.setNetName(blo, n("loop_alias"));
+    b.setObjSourceLoc(blo, loc);
+    b.addPo(n("y0"), bc);
+    b.addPo(n("y1"), bu);
+    b.addPo(n("y2"), blo);
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+    EXPECT_FALSE(m.objSourceLoc(c).isValid());
+    EXPECT_FALSE(m.objSourceLoc(u).isValid());
+    EXPECT_FALSE(m.netName(lo).isValid());
+    EXPECT_FALSE(m.objSourceLoc(lo).isValid());
+  }
+
+  // 4. Observer contract: bypassed plain-kBuf survivors are remapped to live
+  //    objects, failed finish()/install() emit zero events, and install()
+  //    fires onRemap() before onAliasDropped().
+  {
+    AliasRecorder ok_obs;
+    ModuleBuilder b(n("obs_plain_buf_remap"));
+    b.setObserver(&ok_obs);
+    b.setNameInterner(&names);
+    const ObjId a = b.addPi(n("a"), 1);
+    const ObjId g = b.add(Op::kNot, 1, {a});
+    b.setNetName(g, n("kept_g"));
+    const ObjId buf = b.add(Op::kBuf, 1, {g});
+    const ObjId p1 = b.addPlaceholder(1);
+    const ObjId p2 = b.addPlaceholder(1);
+    b.setNetName(p1, n("ph1"));
+    b.setNetName(p2, n("ph2"));
+    b.drivePlaceholder(p1, buf);
+    b.drivePlaceholder(p2, buf);
+    b.addPo(n("y"), p1);
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_THAT(
+        ok_obs.aliases(),
+        ::testing::UnorderedElementsAre(AliasEvent{g, n("ph1"), n("kept_g")},
+                                        AliasEvent{g, n("ph2"), n("kept_g")}));
+    for (const AliasEvent& ev : ok_obs.aliases()) {
+      EXPECT_FALSE(m.isDead(ev.survivor));
+    }
+
+    // Failed finish() (duplicate port names) must emit zero observer events.
+    AliasRecorder fail_obs;
+    ModuleBuilder bad(n("obs_failed_finish"));
+    bad.setObserver(&fail_obs);
+    const ObjId pa = bad.addPi(n("dup"), 1);
+    const ObjId pb = bad.addPi(n("dup"), 1);
+    const ObjId ph = bad.addPlaceholder(1);
+    bad.setNetName(ph, n("dropped_on_fail"));
+    bad.drivePlaceholder(ph, pa);
+    bad.addPo(n("y"), pb);
+    EXPECT_FALSE(std::move(bad).finish().ok());
+    EXPECT_TRUE(fail_obs.aliases().empty());
+
+    const ModId mod_id = addModuleOrFail(design, [&] {
+      ModuleBuilder src(n("obs_install_target"));
+      const ObjId x = src.addPi(n("x"), 1);
+      const ObjId inv = src.add(Op::kNot, 1, {x});
+      src.setNetName(inv, n("keep_net"));
+      src.addPo(n("y"), inv);
+      return src;
+    }());
+    ASSERT_TRUE(mod_id.isValid());
+    {
+      AliasRecorder bad_inst_obs;
+      ModuleBuilder rb(design.module(mod_id));
+      rb.setObserver(&bad_inst_obs);
+      const ObjId ph_bad = rb.addPlaceholder(1);
+      rb.setNetName(ph_bad, n("drop_me"));
+      rb.drivePlaceholder(ph_bad, rb.input(0));
+      rb.addPo(n("y"), rb.addPi(n("extra_in"), 1));
+      EXPECT_FALSE(std::move(rb).install(design, mod_id).ok());
+      EXPECT_EQ(bad_inst_obs.remaps(), 0);
+      EXPECT_TRUE(bad_inst_obs.aliases().empty());
+    }
+    {
+      AliasRecorder inst_obs;
+      ModuleBuilder rb(design.module(mod_id));
+      rb.setObserver(&inst_obs);
+      const ObjId inv = rb.add(Op::kNot, 1, {rb.input(0)});
+      rb.setNetName(inv, n("keep_net"));
+      const ObjId ph_alias = rb.addPlaceholder(1);
+      rb.setNetName(ph_alias, n("drop_me"));
+      rb.drivePlaceholder(ph_alias, inv);
+      rb.addPo(n("y"), ph_alias);
+      const absl::StatusOr<IdRemap> remap
+          = std::move(rb).install(design, mod_id);
+      ASSERT_TRUE(remap.ok()) << remap.status();
+      EXPECT_EQ(inst_obs.remaps(), 1);
+      EXPECT_TRUE(inst_obs.remapBeforeAlias());
+      EXPECT_THAT(inst_obs.aliases(),
+                  ElementsAre(AliasEvent{
+                      .survivor = inv,
+                      .dropped = n("drop_me"),
+                      .kept = n("keep_net"),
+                  }));
+    }
+  }
+}
+
+TEST(ModuleBuilderTest, WrappedRegOutWidthMismatchDoesNotCorruptBitRange)
+{
+  Design design;
+  const Design::ExclusiveWriteScope write(design);
+  NameInterner& names = design.names();
+  const auto n = [&](std::string_view s) { return names.intern(s); };
+  const ObjAttributes keep = ObjAttributes().setKeepValue();
+
+  ModuleBuilder b(n("wrapped_reg_width_mismatch"));
+  b.setNameInterner(&names);
+  const ObjId clk = b.addPi(n("clk"), 1);
+  const ObjId d = b.addPi(n("d"), 4);
+  const RegClassId flop = b.regClasses().intern(RegClass::generic(
+      RegFlags(),
+      regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock)));
+  const ObjId q = b.addRegisterOut(4, flop);
+  b.addRegisterIn(q, {d, clk});
+  const ObjId bad_buf = b.add(Op::kBuf, 2, {q});
+  b.addObjAttributes(bad_buf, keep);
+  const ObjId ph = b.addPlaceholder(4);
+  b.setNetName(ph, n("wide_bus"));
+  b.drivePlaceholder(ph, 0, bad_buf);
+  b.drivePlaceholder(ph, 2, b.add(Op::kSlice, 2, {d}, 2));
+  b.addPo(n("y"), ph);
+
+  const Module m = finishOrDie(std::move(b));
+  EXPECT_FALSE(m.netName(q).isValid());
+  EXPECT_FALSE(m.bitRange(q).has_value());
+}
+
+TEST(ModuleBuilderTest, FinishStampsPinsFrozenOnReadersItCreates)
+{
+  Design design(kCheckWellFormed);
+  const Design::ExclusiveWriteScope write(design);
+  const auto n = [&](std::string_view s) { return design.names().intern(s); };
+  const ObjAttributes keep = ObjAttributes().setKeepValue();
+  const ObjAttributes locked = ObjAttributes().setFrozenLocked();
+  const auto flop_class = [](ModuleBuilder& b) {
+    return b.regClasses().intern(RegClass::generic(
+        RegFlags(),
+        regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock)));
+  };
+
+  for (const bool lock_bus : {true, false}) {
+    SCOPED_TRACE(lock_bus ? "locked bus" : "locked piece");
+    ModuleBuilder b(n("locked_pieces"));
+    const ObjId clk = b.addPi(n("clk"), 1);
+    const ObjId d = b.addPi(n("d"), 1);
+    const RegClassId flop = flop_class(b);
+    const ObjId q0 = b.addRegisterOut(1, flop);
+    b.addRegisterIn(q0, {d, clk});
+    const ObjId q1 = b.addRegisterOut(1, flop);
+    b.addRegisterIn(q1, {d, clk});
+    const ObjId bus = b.addPlaceholder(2);
+    b.addObjAttributes(lock_bus ? bus : q0, locked);
+    b.drivePlaceholder(bus, 0, q0);
+    b.drivePlaceholder(bus, 1, q1);
+    const ObjId po = b.addPo(n("y"), bus);
+
+    const Module m = finishOrDie(std::move(b));
+    const ObjId concat = m.fanin(po, 0);
+    ASSERT_EQ(m.op(concat), Op::kConcat);
+    EXPECT_TRUE(m.objAttributes(q0).frozenLocked());
+    EXPECT_EQ(m.objAttributes(q1).frozenLocked(), lock_bus);
+    EXPECT_TRUE(m.objAttributes(concat).pinsFrozen());
+    EXPECT_FALSE(m.objAttributes(po).any());
+    EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+  }
+
+  ModuleBuilder b(n("locked_alias"));
+  const ObjId a = b.addPi(n("a"), 1);
+  b.addObjAttributes(a, locked);
+  const ObjId alias = b.addPlaceholder(1);
+  b.setNetName(alias, n("k"));
+  b.addObjAttributes(alias, keep);
+  b.drivePlaceholder(alias, a);
+  const ObjId po = b.addPo(n("y"), alias);
+  const Module m = finishOrDie(std::move(b));
+  const ObjId buf = m.fanin(po, 0);
+  ASSERT_EQ(m.op(buf), Op::kBuf);
+  EXPECT_TRUE(m.objAttributes(buf).keepValue());
+  EXPECT_TRUE(m.objAttributes(buf).pinsFrozen());
+  EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+}
+
+TEST(ModuleBuilderTest, RegisterOnTwoBusesKeepsItsOwnBusMetadata)
+{
+  class AliasObserver : public ModuleEditObserver
+  {
+   public:
+    void onAliasDropped(ObjId survivor, NameId dropped, NameId kept) override
+    {
+      survivors_.push_back(survivor);
+      (void) dropped;
+      (void) kept;
+    }
+    const std::vector<ObjId>& survivors() const { return survivors_; }
+
+   private:
+    std::vector<ObjId> survivors_;
+  };
+
+  Design design(kCheckWellFormed);
+  const Design::ExclusiveWriteScope write(design);
+  const auto n = [&](std::string_view s) { return design.names().intern(s); };
+  const ObjAttributes keep = ObjAttributes().setKeepValue();
+  const SourceLoc kept_loc(n("kept.sv"), 10);
+  const SourceLoc plain_loc(n("plain.sv"), 20);
+
+  for (const bool kept_first : {true, false}) {
+    SCOPED_TRACE(kept_first ? "kept first" : "plain first");
+    AliasObserver observer;
+    ModuleBuilder b(n("two_buses"));
+    b.setNameInterner(&design.names());
+    b.setObserver(&observer);
+    const ObjId clk = b.addPi(n("clk"), 1);
+    const ObjId d = b.addPi(n("d"), 1);
+    const RegClassId flop = b.regClasses().intern(RegClass::generic(
+        RegFlags(),
+        regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock)));
+    const ObjId r = b.addRegisterOut(1, flop);
+    b.addRegisterIn(r, {d, clk});
+    const ObjId first = b.addPlaceholder(2);
+    const ObjId second = b.addPlaceholder(2);
+    const ObjId kept = kept_first ? first : second;
+    const ObjId plain = kept_first ? second : first;
+    b.setNetName(kept, n("x"));
+    b.setObjSourceLoc(kept, kept_loc);
+    b.addObjAttributes(kept, keep);
+    b.setNetName(plain, n("y"));
+    b.setObjSourceLoc(plain, plain_loc);
+    for (const ObjId bus : {first, second}) {
+      b.drivePlaceholder(bus, 0, r);
+      b.drivePlaceholder(bus, 1, d);
+    }
+    b.addPo(n("out_x"), kept);
+    b.addPo(n("out_y"), plain);
+
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_EQ(m.netName(r), n("y[0]"));
+    EXPECT_EQ(m.objSourceLoc(r), plain_loc);
+    for (const ObjId survivor : observer.survivors()) {
+      EXPECT_NE(survivor, r);
+    }
+    EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+  }
+}
+
+TEST(ModuleBuilderTest, ProtectedPlaceholderWrapsConflictingSameNameBitRange)
+{
+  class AliasCounter : public ModuleEditObserver
+  {
+   public:
+    void onAliasDropped(ObjId /*survivor*/,
+                        NameId /*dropped*/,
+                        NameId /*kept*/) override
+    {
+      ++count_;
+    }
+    int count() const { return count_; }
+
+   private:
+    int count_ = 0;
+  };
+
+  Design design(kCheckWellFormed);
+  const Design::ExclusiveWriteScope write(design);
+  const auto n = [&](std::string_view s) { return design.names().intern(s); };
+  const ObjAttributes keep = ObjAttributes().setKeepValue();
+  const ObjAttributes frozen = ObjAttributes().setFrozen();
+  ModuleBuilder b(n("range_conflict"));
+  b.setNameInterner(&design.names());
+  const ObjId clk = b.addPi(n("clk"), 1);
+  const ObjId d1 = b.addPi(n("d1"), 1);
+  const ObjId d4 = b.addPi(n("d4"), 4);
+  const RegClassId flop = b.regClasses().intern(RegClass::generic(
+      RegFlags(),
+      regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock)));
+
+  const ObjId q = b.addRegisterOut(1, flop);
+  b.addRegisterIn(q, {d1, clk});
+  b.setNetName(q, n("bus"), BitRange(0, 0));
+  b.addObjAttributes(q, keep);
+  const ObjId ph_q = b.addPlaceholder(1);
+  b.setNetName(ph_q, n("bus"), BitRange(1, 1));
+  b.addObjAttributes(ph_q, frozen);
+  b.drivePlaceholder(ph_q, q);
+
+  const ObjId pi = b.addPi(n("bus_pi"), 4);
+  b.setNetName(pi, n("bus_pi"), BitRange(3, 0));
+  const ObjId ph_pi = b.addPlaceholder(4);
+  b.setNetName(ph_pi, n("bus_pi"), BitRange(7, 4));
+  b.addObjAttributes(ph_pi, keep);
+  b.drivePlaceholder(ph_pi, pi);
+
+  const ObjId inner = b.add(Op::kBuf, 4, {d4});
+  b.setNetName(inner, n("bus_k"), BitRange(3, 0));
+  b.addObjAttributes(inner, keep);
+  const ObjId ph_k = b.addPlaceholder(4);
+  b.setNetName(ph_k, n("bus_k"), BitRange(7, 4));
+  b.addObjAttributes(ph_k, keep);
+  b.drivePlaceholder(ph_k, inner);
+
+  const ObjId y_q = b.addPo(n("y_q"), ph_q);
+  const ObjId y_pi = b.addPo(n("y_pi"), ph_pi);
+  const ObjId y_k = b.addPo(n("y_k"), ph_k);
+
+  AliasCounter obs;
+  b.setObserver(&obs);
+  const Module m = finishOrDie(std::move(b));
+  EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+  EXPECT_EQ(m.op(m.fanin(y_q, 0)), Op::kBuf);
+  EXPECT_EQ(m.bitRange(q), BitRange(0, 0));
+  EXPECT_EQ(m.bitRange(m.fanin(y_q, 0)), BitRange(1, 1));
+  EXPECT_EQ(m.op(m.fanin(y_pi, 0)), Op::kBuf);
+  EXPECT_EQ(m.bitRange(pi), BitRange(3, 0));
+  EXPECT_EQ(m.bitRange(m.fanin(y_pi, 0)), BitRange(7, 4));
+  EXPECT_EQ(m.op(m.fanin(y_k, 0)), Op::kBuf);
+  EXPECT_NE(m.fanin(y_k, 0), inner);
+  EXPECT_EQ(m.bitRange(inner), BitRange(3, 0));
+  EXPECT_EQ(m.bitRange(m.fanin(y_k, 0)), BitRange(7, 4));
+  EXPECT_EQ(obs.count(), 0);
+}
+
+TEST(ModuleBuilderTest, WrappedPiecewiseRegisterUsesNetNamePriority)
+{
+  Design design(kCheckWellFormed);
+  const Design::ExclusiveWriteScope write(design);
+  const auto n = [&](std::string_view s) { return design.names().intern(s); };
+  const ObjAttributes keep = ObjAttributes().setKeepValue();
+  const SourceLoc gen_loc(n("gen.sv"), 1);
+  const SourceLoc user_loc(n("user.sv"), 2);
+
+  for (const bool gen_first : {true, false}) {
+    SCOPED_TRACE(gen_first ? "generated first" : "user first");
+    ModuleBuilder b(n("wrapped_prio"));
+    b.setNameInterner(&design.names());
+    const ObjId clk = b.addPi(n("clk"), 1);
+    const ObjId d = b.addPi(n("d"), 1);
+    const RegClassId flop = b.regClasses().intern(RegClass::generic(
+        RegFlags(),
+        regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock)));
+    const ObjId r = b.addRegisterOut(1, flop);
+    b.addRegisterIn(r, {d, clk});
+
+    const ObjId first = b.addPlaceholder(2);
+    const ObjId second = b.addPlaceholder(2);
+    const ObjId gen = gen_first ? first : second;
+    const ObjId user = gen_first ? second : first;
+    b.setNetName(gen, n("_0_"));
+    b.setObjSourceLoc(gen, gen_loc);
+    b.addObjAttributes(gen, keep);
+    b.setNetName(user, n("user"));
+    b.setObjSourceLoc(user, user_loc);
+    b.addObjAttributes(user, keep);
+    for (const ObjId bus : {first, second}) {
+      b.drivePlaceholder(bus, 0, r);
+      b.drivePlaceholder(bus, 1, d);
+    }
+    b.addPo(n("out_gen"), gen);
+    b.addPo(n("out_user"), user);
+
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+    EXPECT_EQ(m.netName(r), n("user[0]"));
+    EXPECT_EQ(m.objSourceLoc(r), user_loc);
+  }
+}
+
+TEST(ModuleBuilderTest, PiecewiseRegistersIgnoreFallbackBitRangeFromAlias)
+{
+  Design design(kCheckWellFormed);
+  const Design::ExclusiveWriteScope write(design);
+  const auto n = [&](std::string_view s) { return design.names().intern(s); };
+  const auto flop_class = [](ModuleBuilder& b) {
+    return b.regClasses().intern(RegClass::generic(
+        RegFlags(),
+        regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock)));
+  };
+  const auto add_sliced_reg
+      = [](ModuleBuilder& b, ObjId d, ObjId clk, RegClassId flop, int lsb) {
+          const ObjId q = b.addRegisterOut(1, flop);
+          b.addRegisterIn(q, {b.add(Op::kSlice, 1, {d}, lsb), clk});
+          return q;
+        };
+
+  {
+    ModuleBuilder b(n("fallback_piece_range"));
+    b.setNameInterner(&design.names());
+    const ObjId clk = b.addPi(n("clk"), 1);
+    const ObjId d = b.addPi(n("d"), 2);
+    const RegClassId flop = flop_class(b);
+    const ObjId r0 = add_sliced_reg(b, d, clk, flop, 0);
+    const ObjId r1 = add_sliced_reg(b, d, clk, flop, 1);
+    const ObjId ph_pieces = b.addPlaceholder(2);
+    b.setNetName(ph_pieces, n("bus"));
+    b.drivePlaceholder(ph_pieces, 0, r0);
+    b.drivePlaceholder(ph_pieces, 1, r1);
+    const ObjId ph_alias = b.addPlaceholder(2);
+    b.setNetName(ph_alias, n("bus"), BitRange::descending(4, 2));
+    b.drivePlaceholder(ph_alias, ph_pieces);
+    const ObjId po = b.addPo(n("y"), ph_alias);
+
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+    EXPECT_FALSE(m.bitRange(m.fanin(po, 0)).has_value());
+    EXPECT_EQ(m.netName(r0), n("bus[0]"));
+    EXPECT_EQ(m.netName(r1), n("bus[1]"));
+  }
+
+  {
+    ModuleBuilder b(n("fallback_piece_diff_name"));
+    b.setNameInterner(&design.names());
+    const ObjId clk = b.addPi(n("clk"), 1);
+    const ObjId d = b.addPi(n("d"), 2);
+    const RegClassId flop = flop_class(b);
+    const ObjId r0 = add_sliced_reg(b, d, clk, flop, 0);
+    const ObjId r1 = add_sliced_reg(b, d, clk, flop, 1);
+    const ObjId ph_gen = b.addPlaceholder(2);
+    b.setNetName(ph_gen, n("_0_"));
+    b.drivePlaceholder(ph_gen, 0, r0);
+    b.drivePlaceholder(ph_gen, 1, r1);
+    const ObjId ph_other = b.addPlaceholder(2);
+    b.setNetName(ph_other, n("other"), BitRange::descending(6, 2));
+    b.drivePlaceholder(ph_other, ph_gen);
+    b.addPo(n("y"), ph_other);
+
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+    EXPECT_EQ(m.netName(r0), n("_0_[0]"));
+    EXPECT_EQ(m.netName(r1), n("_0_[1]"));
+  }
+}
+
+TEST(ModuleBuilderTest, PlaceholderClearBitRangeUsesLastWriteSemantics)
+{
+  Design design(kCheckWellFormed);
+  const Design::ExclusiveWriteScope write(design);
+  const auto n = [&](std::string_view s) { return design.names().intern(s); };
+  ModuleBuilder b(n("clear_range"));
+  b.setNameInterner(&design.names());
+  const ObjId a = b.addPi(n("a"), 4);
+
+  const ObjId p_empty = b.addPlaceholder(4);
+  b.setNetName(p_empty, NameId());
+  b.setNetName(p_empty, n("empty"));
+  b.drivePlaceholder(p_empty, b.add(Op::kNot, 4, {a}));
+
+  const ObjId p_cleared = b.addPlaceholder(4);
+  b.setNetName(p_cleared, n("cleared"), BitRange(3, 0));
+  b.setNetName(p_cleared, n("cleared"));
+  b.setNetName(p_cleared, n("cleared"), BitRange(7, 4));
+  b.setNetName(p_cleared, n("cleared"));
+  b.drivePlaceholder(p_cleared, b.add(Op::kNot, 4, {a}));
+
+  const ObjId p_reset = b.addPlaceholder(4);
+  b.setNetName(p_reset, n("reset"), BitRange(3, 0));
+  b.setNetName(p_reset, n("reset"));
+  b.setNetName(p_reset, n("reset"), BitRange(7, 4));
+  b.drivePlaceholder(p_reset, b.add(Op::kNot, 4, {a}));
+
+  const ObjId y0 = b.addPo(n("y0"), p_empty);
+  const ObjId y1 = b.addPo(n("y1"), p_cleared);
+  const ObjId y2 = b.addPo(n("y2"), p_reset);
+
+  const Module m = finishOrDie(std::move(b));
+  EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+  EXPECT_FALSE(m.bitRange(m.fanin(y0, 0)).has_value());
+  EXPECT_FALSE(m.bitRange(m.fanin(y1, 0)).has_value());
+  EXPECT_EQ(m.bitRange(m.fanin(y2, 0)), BitRange(7, 4));
+}
+
+TEST(ModuleBuilderTest, FinishStampsPreExistingLockedReadersAndLoopRelays)
+{
+  Design design(kCheckWellFormed);
+  const Design::ExclusiveWriteScope write(design);
+  const auto n = [&](std::string_view s) { return design.names().intern(s); };
+  const ObjAttributes locked = ObjAttributes().setFrozenLocked();
+  const auto flop_class = [](ModuleBuilder& b) {
+    return b.regClasses().intern(RegClass::generic(
+        RegFlags(),
+        regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock)));
+  };
+
+  ModuleBuilder b(n("locked_preexisting"));
+  const ObjId clk = b.addPi(n("clk"), 1);
+  const ObjId a = b.addPi(n("a"), 1);
+  const ObjId ph = b.addPlaceholder(1);
+  b.addObjAttributes(ph, locked);
+  b.drivePlaceholder(ph, a);
+  const ObjId y = b.addPo(n("y"), ph);
+
+  const ObjId a2 = b.addPi(n("a2"), 1);
+  b.addObjAttributes(a2, locked);
+  const ObjId plain_buf = b.add(Op::kBuf, 1, {a2});
+  const ObjId y2 = b.addPo(n("y2"), plain_buf);
+
+  const ObjId a3 = b.addPi(n("a3"), 1);
+  const ObjId ph3 = b.addPlaceholder(1);
+  b.addObjAttributes(ph3, locked);
+  b.drivePlaceholder(ph3, a3);
+  const ObjId lo1 = b.addLoopOut(1);
+  const ObjId li1 = b.addLoopIn(lo1, ph3);
+  const ObjId lo2 = b.addLoopOut(1);
+  const ObjId li2 = b.addLoopIn(lo2, lo1);
+  const ObjId y3 = b.addPo(n("y3"), lo2);
+
+  const ObjId q = b.addRegisterOut(1, flop_class(b));
+  b.addRegisterIn(q, {a2, clk});
+  b.addObjAttributes(q, locked);
+  const ObjId qn
+      = b.add(Op::kFan, 1, {q}, static_cast<int>(syn::lir::RegOutput::kQN));
+  const ObjId yq = b.addPo(n("yq"), q);
+  const ObjId yqn = b.addPo(n("yqn"), qn);
+
+  const Module m = finishOrDie(std::move(b));
+  EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+  EXPECT_TRUE(m.objAttributes(a).frozenLocked());
+  EXPECT_TRUE(m.objAttributes(y).pinsFrozen());
+  EXPECT_TRUE(m.isDead(plain_buf));
+  EXPECT_FALSE(m.objAttributes(plain_buf).pinsFrozen());
+  EXPECT_TRUE(m.objAttributes(y2).pinsFrozen());
+  EXPECT_TRUE(m.objAttributes(lo1).frozenLocked());
+  EXPECT_TRUE(m.objAttributes(lo2).frozenLocked());
+  EXPECT_TRUE(m.objAttributes(li1).pinsFrozen());
+  EXPECT_TRUE(m.objAttributes(li2).pinsFrozen());
+  EXPECT_TRUE(m.objAttributes(y3).pinsFrozen());
+  EXPECT_TRUE(m.objAttributes(yq).pinsFrozen());
+  EXPECT_FALSE(m.objAttributes(qn).pinsFrozen());
+  EXPECT_FALSE(m.objAttributes(yqn).pinsFrozen());
+}
+
+TEST(ModuleBuilderTest, PiecewiseProtectedBufSkipsNameDuplicatingAnchoredReg)
+{
+  const ObjAttributes keep = ObjAttributes().setKeepValue();
+  const auto flop_class = [](ModuleBuilder& b) {
+    return b.regClasses().intern(RegClass::generic(
+        RegFlags(),
+        regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock)));
+  };
+  const auto add_sliced_reg = [](ModuleBuilder& b,
+                                 ObjId d,
+                                 ObjId clk,
+                                 RegClassId flop,
+                                 int lsb,
+                                 int w) {
+    const ObjId q = b.addRegisterOut(w, flop);
+    b.addRegisterIn(q, {b.add(Op::kSlice, w, {d}, lsb), clk});
+    return q;
+  };
+
+  Design design(kCheckWellFormed);
+  NameId n_mod;
+  NameId n_ro_mod;
+  NameId n_clk;
+  NameId n_d;
+  NameId n_r;
+  NameId n_r1;
+  NameId n_s;
+  NameId n_s0;
+  NameId n_alias;
+  NameId n_yr;
+  NameId n_ys;
+  NameId n_ya;
+  {
+    const Design::ExclusiveWriteScope write(design);
+    auto intern = [&](std::string_view s) { return design.names().intern(s); };
+    n_mod = intern("pw_dup_anchored");
+    n_ro_mod = intern("pw_dup_anchored_ro");
+    n_clk = intern("clk");
+    n_d = intern("d");
+    n_r = intern("r");
+    n_r1 = intern("r[1]");
+    n_s = intern("s");
+    n_s0 = intern("s[0]");
+    n_alias = intern("alias");
+    n_yr = intern("yr");
+    n_ys = intern("ys");
+    n_ya = intern("ya");
+
+    ModuleBuilder b(n_mod);
+    b.setNameInterner(&design.names());
+    const ObjId clk = b.addPi(n_clk, 1);
+    const ObjId d = b.addPi(n_d, 4);
+    const RegClassId flop = flop_class(b);
+
+    const ObjId r0 = add_sliced_reg(b, d, clk, flop, 0, 1);
+    b.setNetName(r0, n_r, BitRange(2, 2));
+    b.addObjAttributes(r0, keep);
+    const ObjId r_other = add_sliced_reg(b, d, clk, flop, 1, 1);
+    const ObjId ph_r = b.addPlaceholder(2);
+    b.setNetName(ph_r, n_r);
+    b.addObjAttributes(ph_r, keep);
+    b.drivePlaceholder(ph_r, 0, r_other);
+    b.drivePlaceholder(ph_r, 1, r0);
+    const ObjId yr = b.addPo(n_yr, ph_r);
+
+    const ObjId s0 = add_sliced_reg(b, d, clk, flop, 0, 1);
+    b.setNetName(s0, n_s0);
+    b.addObjAttributes(s0, keep);
+    const ObjId s0_buf = b.add(Op::kBuf, 1, {s0});
+    b.addObjAttributes(s0_buf, keep);
+    const ObjId s1 = add_sliced_reg(b, d, clk, flop, 1, 1);
+    const ObjId ph_s = b.addPlaceholder(2);
+    b.setNetName(ph_s, n_s);
+    b.drivePlaceholder(ph_s, 0, s0_buf);
+    b.drivePlaceholder(ph_s, 1, s1);
+    const ObjId ph_a = b.addPlaceholder(2);
+    b.setNetName(ph_a, n_alias);
+    b.drivePlaceholder(ph_a, 0, s0_buf);
+    b.drivePlaceholder(ph_a, 1, s1);
+    b.addPo(n_ys, ph_s);
+    b.addPo(n_ya, ph_a);
+
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+    const ObjId cr = m.fanin(yr, 0);
+    ASSERT_EQ(m.op(m.fanin(cr, 1)), Op::kBuf);
+    EXPECT_EQ(m.netName(m.fanin(cr, 1)), n_r1);
+    EXPECT_FALSE(m.netName(s0_buf).isValid());
+  }
+
+  ASSERT_TRUE(design.names().isReadOnly());
+  ModuleBuilder b(n_ro_mod);
+  b.setNameInterner(&design.names());
+  const ObjId clk = b.addPi(n_clk, 1);
+  const ObjId d = b.addPi(n_d, 2);
+  const RegClassId flop = flop_class(b);
+  const ObjId s0 = add_sliced_reg(b, d, clk, flop, 0, 1);
+  b.setNetName(s0, n_s0);
+  b.addObjAttributes(s0, keep);
+  const ObjId s0_buf = b.add(Op::kBuf, 1, {s0});
+  b.addObjAttributes(s0_buf, keep);
+  const ObjId ph_s = b.addPlaceholder(2);
+  b.setNetName(ph_s, n_s);
+  b.drivePlaceholder(ph_s, 0, s0_buf);
+  b.drivePlaceholder(ph_s, 1, add_sliced_reg(b, d, clk, flop, 1, 1));
+  b.addPo(n_ys, ph_s);
+  const Module m = finishOrDie(std::move(b));
+  EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+  EXPECT_FALSE(m.netName(s0_buf).isValid());
+}
+
+TEST(ModuleBuilderTest,
+     EscapedPiIgnoresFallbackBitRangeAndWidthZeroPlaceholderRejectsName)
+{
+  Design design(kCheckWellFormed);
+  const Design::ExclusiveWriteScope write(design);
+  const auto n = [&](std::string_view s) { return design.names().intern(s); };
+  {
+    ModuleBuilder b(n("escaped_pi_range"));
+    b.setNameInterner(&design.names());
+    const ObjId pi_a = b.addPi(n("a\\/b"), 2);
+    const ObjId ph = b.addPlaceholder(2);
+    b.setNetName(ph, n("a\\/b"), BitRange(3, 2));
+    b.drivePlaceholder(ph, pi_a);
+
+    const ObjId pi_c = b.addPi(n("c\\/d"), 2);
+    const ObjId buf = b.add(Op::kBuf, 2, {pi_c});
+    b.setNetName(buf, n("c\\/d"), BitRange(5, 4));
+    b.addPo(n("ya"), ph);
+    b.addPo(n("yc"), buf);
+
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+    EXPECT_FALSE(m.bitRange(pi_a).has_value());
+    EXPECT_FALSE(m.bitRange(pi_c).has_value());
+  }
+  {
+    ModuleBuilder b(n("w0_ph"));
+    const ObjId p0 = b.addPlaceholder(0);
+    b.setNetName(p0, NameId());
+    EXPECT_TRUE(b.ok());
+    b.setNetName(p0, n("bad"));
+    EXPECT_FALSE(b.ok());
+    EXPECT_THAT(finishError(std::move(b)), HasSubstr("width-0 placeholder"));
+  }
+  {
+    ModuleBuilder b(n("w0_inst_range"));
+    const ObjId inst = b.add(Op::kInst, 0, {}, 0);
+    b.setNetName(inst, n("bad"), BitRange(0, 0));
+    EXPECT_FALSE(b.ok());
+    EXPECT_THAT(finishError(std::move(b)), HasSubstr("width-0 'inst'"));
+  }
+  for (const int kind : {0, 1, 2}) {
+    ModuleBuilder b(n("range_without_name"));
+    const ObjId a = b.addPi(n("a"), 4);
+    ObjId target;
+    if (kind == 0) {
+      target = b.addPlaceholder(4);
+    } else if (kind == 1) {
+      target = b.add(Op::kNot, 4, {a});
+    } else {
+      target = b.addTriNet(4);
+    }
+    b.setNetName(target, NameId(), BitRange(3, 0));
+    EXPECT_FALSE(b.ok()) << kind;
+    EXPECT_THAT(finishError(std::move(b)),
+                HasSubstr("requires a valid net name"));
+  }
+}
+
+TEST(ModuleBuilderTest,
+     PlainBufBypassSkipsAnchoredDriversAndTriNetsAndRanksFallbacks)
+{
+  struct AliasEvent
+  {
+    ObjId survivor;
+    NameId dropped;
+    NameId kept;
+    bool operator==(const AliasEvent&) const = default;
+  };
+  class AliasRecorder : public ModuleEditObserver
+  {
+   public:
+    void onAliasDropped(ObjId survivor, NameId dropped, NameId kept) override
+    {
+      aliases_.push_back(
+          AliasEvent{.survivor = survivor, .dropped = dropped, .kept = kept});
+    }
+    const std::vector<AliasEvent>& aliases() const { return aliases_; }
+
+   private:
+    std::vector<AliasEvent> aliases_;
+  };
+
+  Design design(kCheckWellFormed);
+  const Design::ExclusiveWriteScope write(design);
+  const auto n = [&](std::string_view s) { return design.names().intern(s); };
+  const ObjAttributes keep = ObjAttributes().setKeepValue();
+  const NameId f = n("a.sv");
+  const auto add_sliced_reg = [](ModuleBuilder& b,
+                                 ObjId d,
+                                 ObjId clk,
+                                 RegClassId flop,
+                                 int lsb,
+                                 int w) {
+    const ObjId q = b.addRegisterOut(w, flop);
+    b.addRegisterIn(q, {b.add(Op::kSlice, w, {d}, lsb), clk});
+    return q;
+  };
+
+  AliasRecorder obs;
+  ModuleBuilder b(n("plain_buf_anchored_and_rank"));
+  b.setObserver(&obs);
+  b.setNameInterner(&design.names());
+  const ObjId clk = b.addPi(n("clk"), 1);
+  const ObjId d = b.addPi(n("d"), 2);
+  const RegClassId flop = b.regClasses().intern(RegClass::generic(
+      RegFlags(),
+      regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock)));
+
+  const ObjId q0 = add_sliced_reg(b, d, clk, flop, 0, 1);
+  b.addObjAttributes(q0, keep);
+  const ObjId q1 = add_sliced_reg(b, d, clk, flop, 1, 1);
+  const ObjId ph_q = b.addPlaceholder(2);
+  b.setNetName(ph_q, n("q"));
+  b.addObjAttributes(ph_q, keep);
+  b.drivePlaceholder(ph_q, 0, q0);
+  b.drivePlaceholder(ph_q, 1, q1);
+  const ObjId plain_q0 = b.add(Op::kBuf, 1, {q0});
+  b.setNetName(plain_q0, n("q[0]"));
+  b.addPo(n("yq"), ph_q);
+  b.addPo(n("ypq"), plain_q0);
+
+  const ObjId qr = add_sliced_reg(b, d, clk, flop, 0, 1);
+  b.setNetName(qr, n("qr"));
+  b.addObjAttributes(qr, keep);
+  const ObjId plain_qr = b.add(Op::kBuf, 1, {qr});
+  b.setNetName(plain_qr, n("qr"), BitRange(0, 0));
+  b.addPo(n("yqr"), plain_qr);
+
+  const ObjId tn = b.addTriNet(1);
+  b.addTriPort(n("io"), tn, syn::lir::TriPortDir::kInout);
+  const ObjId plain_tn = b.add(Op::kBuf, 1, {tn});
+  b.setNetName(plain_tn, n("tri_alias"));
+  b.addPo(n("ytn"), plain_tn);
+
+  // Fallback SourceLoc ranks by depth then (file, line), not ID; BitRange is
+  // not adopted onto the already-named driver.
+  const ObjId g = b.add(Op::kNot, 2, {d});
+  b.setNetName(g, n("g"));
+  const ObjId g_step = b.add(Op::kBuf, 2, {g});
+  const ObjId g_deep = b.add(Op::kBuf, 2, {g_step});
+  b.setNetName(g_deep, n("g"), BitRange(9, 8));
+  b.setObjSourceLoc(g_deep, SourceLoc(f, 1));
+  const ObjId g_late = b.add(Op::kBuf, 2, {g});
+  b.setNetName(g_late, n("g"), BitRange(7, 6));
+  b.setObjSourceLoc(g_late, SourceLoc(f, 20));
+  const ObjId g_early = b.add(Op::kBuf, 2, {g});
+  b.setNetName(g_early, n("g"), BitRange(5, 4));
+  b.setObjSourceLoc(g_early, SourceLoc(f, 10));
+  b.addPo(n("yg1"), g_deep);
+  b.addPo(n("yg2"), g_late);
+  b.addPo(n("yg3"), g_early);
+
+  const Module m = finishOrDie(std::move(b));
+  EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+  EXPECT_FALSE(m.netName(q0).isValid());
+  EXPECT_FALSE(m.bitRange(qr).has_value());
+  EXPECT_FALSE(m.netName(tn).isValid());
+  EXPECT_FALSE(m.bitRange(g).has_value());
+  EXPECT_EQ(m.objSourceLoc(g), SourceLoc(f, 10));
+  EXPECT_THAT(obs.aliases(),
+              ::testing::IsSupersetOf({
+                  AliasEvent{q0, n("q[0]"), NameId()},
+                  AliasEvent{tn, n("tri_alias"), NameId()},
+              }));
+
+  // addNetAttributes() and addObjAttributes() validate isKnown() even with
+  // empty attributes.
+  ModuleBuilder bad(n("unknown_empty_attrs"));
+  EXPECT_FALSE(bad.addNetAttributes(ObjId(999), ObjAttributes()).isValid());
+  EXPECT_THAT(finishError(std::move(bad)), HasSubstr("unknown object"));
+  ModuleBuilder bad_obj(n("unknown_empty_obj_attrs"));
+  bad_obj.addObjAttributes(ObjId(999), ObjAttributes());
+  EXPECT_FALSE(bad_obj.ok());
+  EXPECT_THAT(finishError(std::move(bad_obj)), HasSubstr("unknown object"));
+}
+
+TEST(ModuleBuilderTest, RejectsPlaceholderAsOwnerOfAFan)
+{
+  ModuleBuilder b;
+  EXPECT_FALSE(b.add(Op::kFan, 1, {b.addPlaceholder(1)}, 1).isValid());
+  EXPECT_THAT(finishError(std::move(b)),
+              HasSubstr("the owner of a kFan cannot be a placeholder"));
+}
+
+// A named, protected placeholder declares a net, so each of its pieces is a
+// protected net with its part of the name, whatever drives it.
+TEST(ModuleBuilderTest, EveryPieceOfAProtectedPlaceholderIsNamed)
+{
+  Design design(kCheckWellFormed);
+  const Design::ExclusiveWriteScope write(design);
+  const auto n = [&](std::string_view s) { return design.names().intern(s); };
+  const auto flop_class = [](ModuleBuilder& b) {
+    return b.regClasses().intern(RegClass::generic(
+        RegFlags(),
+        regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock)));
+  };
+  const auto add_sliced_reg = [](ModuleBuilder& b,
+                                 ObjId d,
+                                 ObjId clk,
+                                 RegClassId flop,
+                                 int lsb,
+                                 int w) {
+    const ObjId q = b.addRegisterOut(w, flop);
+    b.addRegisterIn(q, {b.add(Op::kSlice, w, {d}, lsb), clk});
+    return q;
+  };
+  struct Ports
+  {
+    ObjId clk;
+    ObjId d;  // 4 bits
+  };
+  // Builds a module with a kept placeholder "bus" of `width` bits, driven by
+  // `drive`.
+  const auto build =
+      [&](int width,
+          std::optional<BitRange> range,
+          const std::function<void(ModuleBuilder&, ObjId, Ports)>& drive) {
+        ModuleBuilder b(n("top"));
+        b.setNameInterner(&design.names());
+        b.setAllowUndriven(true);
+        const Ports ports{.clk = b.addPi(n("clk"), 1), .d = b.addPi(n("d"), 4)};
+        const ObjId bus = b.addPlaceholder(width);
+        b.setNetName(bus, n("bus"), range);
+        b.addObjAttributes(bus, ObjAttributes().setKeepValue());
+        drive(b, bus, ports);
+        b.addPo(n("y"), bus);
+        Module m = finishOrDie(std::move(b));
+        EXPECT_TRUE(checkWellFormed(design, m).ok())
+            << checkWellFormed(design, m);
+        return m;
+      };
+  // The names and ranges of the pieces, bit 0 first. All must be protected.
+  const auto kept_names = [&](const Module& m) {
+    const ObjId bus = m.fanin(m.outputs().back(), 0);
+    EXPECT_EQ(m.op(bus), Op::kConcat);
+    std::vector<std::string> names;
+    for (const ObjId piece : m.fanins(bus)) {
+      EXPECT_TRUE(m.objAttributes(piece).keepValue());
+      const NameId name = m.netName(piece);
+      const std::optional<BitRange> r = m.bitRange(piece);
+      names.push_back(absl::StrCat(
+          name.isValid() ? design.names().name(name) : "(none)",
+          r.has_value() ? absl::StrCat(" [", r->left(), ":", r->right(), "]")
+                        : ""));
+    }
+    return names;
+  };
+
+  // Registers, one of them behind a plain kBuf with another reader.
+  EXPECT_THAT(
+      kept_names(
+          build(2,
+                std::nullopt,
+                [&](ModuleBuilder& b, ObjId bus, Ports p) {
+                  const RegClassId flop = flop_class(b);
+                  const ObjId buf = b.add(
+                      Op::kBuf, 1, {add_sliced_reg(b, p.d, p.clk, flop, 0, 1)});
+                  b.addPo(n("y_other"), buf);
+                  b.drivePlaceholder(bus, 0, buf);
+                  b.drivePlaceholder(
+                      bus, 1, add_sliced_reg(b, p.d, p.clk, flop, 1, 1));
+                })),
+      ElementsAre("bus[0]", "bus[1]"));
+
+  // The same, and the plain kBuf has a name. The register takes that name.
+  {
+    ObjId q0;
+    const Module m = build(
+        2, std::nullopt, [&](ModuleBuilder& b, ObjId bus, Ports p) {
+          const RegClassId flop = flop_class(b);
+          q0 = add_sliced_reg(b, p.d, p.clk, flop, 0, 1);
+          const ObjId buf = b.add(Op::kBuf, 1, {q0});
+          b.setNetName(buf, n("w"));
+          b.drivePlaceholder(bus, 0, buf);
+          b.drivePlaceholder(bus, 1, add_sliced_reg(b, p.d, p.clk, flop, 1, 1));
+        });
+    EXPECT_THAT(kept_names(m), ElementsAre("bus[0]", "bus[1]"));
+    EXPECT_EQ(design.names().name(m.netName(q0)), "w");
+  }
+
+  // Logic.
+  EXPECT_THAT(kept_names(build(
+                  2,
+                  std::nullopt,
+                  [&](ModuleBuilder& b, ObjId bus, Ports p) {
+                    const ObjId d0 = b.add(Op::kSlice, 1, {p.d}, 0);
+                    b.drivePlaceholder(bus, 0, b.add(Op::kAnd, 1, {p.clk, d0}));
+                    b.drivePlaceholder(bus, 1, b.add(Op::kBuf, 1, {p.clk}));
+                  })),
+              ElementsAre("bus[0]", "bus[1]"));
+
+  // A piece of several bits takes its part of the range.
+  EXPECT_THAT(kept_names(build(5,
+                               BitRange(8, 4),
+                               [&](ModuleBuilder& b, ObjId bus, Ports p) {
+                                 b.drivePlaceholder(
+                                     bus, 0, b.add(Op::kNot, 4, {p.d}));
+                                 b.drivePlaceholder(bus, 4, p.clk);
+                               })),
+              ElementsAre("bus [7:4]", "bus[8]"));
+
+  // Gaps that finish() fills with kUndriven are pieces too.
+  EXPECT_THAT(kept_names(build(3,
+                               std::nullopt,
+                               [&](ModuleBuilder& b, ObjId bus, Ports p) {
+                                 b.drivePlaceholder(
+                                     bus, 1, b.add(Op::kNot, 1, {p.clk}));
+                               })),
+              ElementsAre("bus[0]", "bus[1]", "bus[2]"));
+}
+
+// A plain kBuf is an alias and goes away, so the piece name goes to the
+// register behind it, and only if that register has no name yet.
+TEST(ModuleBuilderTest, PlainBufPieceOfAnUnprotectedBusTakesNoName)
+{
+  class DropCounter : public ModuleEditObserver
+  {
+   public:
+    void onAliasDropped(ObjId, NameId, NameId) override { ++count_; }
+    int count() const { return count_; }
+
+   private:
+    int count_ = 0;
+  };
+  for (const bool named : {true, false}) {
+    SCOPED_TRACE(named);
+    Design design(kCheckWellFormed);
+    const Design::ExclusiveWriteScope write(design);
+    NameInterner& names = design.names();
+    const auto n = [&](std::string_view s) { return names.intern(s); };
+    DropCounter obs;
+    ModuleBuilder b(n("top"));
+    b.setNameInterner(&names);
+    b.setObserver(&obs);
+    const ObjId clk = b.addPi(n("clk"), 1);
+    const ObjId d = b.addPi(n("d"), 2);
+    const RegClassId flop = b.regClasses().intern(RegClass::generic(
+        RegFlags(),
+        regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock)));
+    const ObjId q0 = b.addRegisterOut(1, flop);
+    b.addRegisterIn(q0, {b.add(Op::kSlice, 1, {d}, 0), clk});
+    const ObjId q1 = b.addRegisterOut(1, flop);
+    b.addRegisterIn(q1, {b.add(Op::kSlice, 1, {d}, 1), clk});
+    if (named) {
+      b.setNetName(q0, n("q0"));
+    }
+    const ObjId bus = b.addPlaceholder(2);
+    b.setNetName(bus, n("bus"));
+    b.setObjSourceLoc(bus, SourceLoc(n("f.sv"), 3));
+    b.drivePlaceholder(bus, 0, b.add(Op::kBuf, 1, {q0}));
+    b.drivePlaceholder(bus, 1, q1);
+    b.addPo(n("y"), bus);
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+    EXPECT_EQ(names.name(m.netName(q0)), named ? "q0" : "bus[0]");
+    EXPECT_EQ(names.name(m.netName(q1)), "bus[1]");
+    EXPECT_EQ(m.objSourceLoc(q0).isValid(), !named);
+    EXPECT_EQ(names.find("bus[0]").isValid(), !named);
+    EXPECT_EQ(obs.count(), 0);
+  }
+}
+
+// The closest alias names a net first, plain kBufs included. Then a register
+// that is still unnamed takes the name of a bus bit that it drives.
+TEST(ModuleBuilderTest, AliasesNameNetsBeforeBusBitsNameRegisters)
+{
+  Design design(kCheckWellFormed);
+  const Design::ExclusiveWriteScope write(design);
+  const auto n = [&](std::string_view s) { return design.names().intern(s); };
+  struct Case
+  {
+    std::string_view label;
+    std::string_view expected;
+    // Builds a net from register `q` and input `d`, and returns its driver.
+    std::function<ObjId(ModuleBuilder&, ObjId q, ObjId d)> build;
+  };
+  // A 2-bit bus with `bit0` and `d`.
+  const auto add_bus = [&](ModuleBuilder& b, ObjId bit0, ObjId d) {
+    const ObjId bus = b.addPlaceholder(2);
+    b.drivePlaceholder(bus, 0, bit0);
+    b.drivePlaceholder(bus, 1, d);
+    b.addPo(n(absl::StrCat("y", bus.value())), bus);
+    return bus;
+  };
+  const auto add_buf = [&](ModuleBuilder& b, ObjId driver) {
+    return b.add(Op::kBuf, b.width(driver), {driver});
+  };
+  const auto name_through_buf = [&](ModuleBuilder& b, ObjId driver) {
+    const ObjId alias = b.addPlaceholder(1);
+    b.setNetName(alias, n("p"));
+    b.drivePlaceholder(alias, add_buf(b, driver));
+    b.addPo(n("y"), alias);
+    return driver;
+  };
+  const Case kCases[] = {
+      {
+          .label = "a plain kBuf wins over a bus bit",
+          .expected = "w",
+          .build =
+              [&](ModuleBuilder& b, ObjId q, ObjId d) {
+                b.setNetName(add_bus(b, q, d), n("bus"));
+                b.setNetName(add_buf(b, q), n("w"));
+                return q;
+              },
+      },
+      {
+          .label = "a plain kBuf names the bus",
+          .expected = "w[0]",
+          .build =
+              [&](ModuleBuilder& b, ObjId q, ObjId d) {
+                b.setNetName(add_buf(b, add_bus(b, q, d)), n("w"));
+                return q;
+              },
+      },
+      {
+          .label = "two plain kBufs before the bus",
+          .expected = "a[0]",
+          .build =
+              [&](ModuleBuilder& b, ObjId q, ObjId d) {
+                const ObjId bit0 = add_buf(b, add_buf(b, q));
+                b.setNetName(add_bus(b, bit0, d), n("a"));
+                return q;
+              },
+      },
+      {
+          .label = "a bus with its own name behind a plain kBuf",
+          .expected = "a[0]",
+          .build =
+              [&](ModuleBuilder& b, ObjId q, ObjId d) {
+                const ObjId alias = b.addPlaceholder(2);
+                b.setNetName(alias, n("z"));
+                b.drivePlaceholder(alias, add_bus(b, q, d));
+                b.setNetName(add_bus(b, add_buf(b, q), d), n("a"));
+                return q;
+              },
+      },
+      {
+          .label = "the alias steps before a kept kBuf count",
+          .expected = "z[0]",
+          .build =
+              [&](ModuleBuilder& b, ObjId q, ObjId d) {
+                const ObjId mid = b.addPlaceholder(1);
+                b.drivePlaceholder(mid, q);
+                const ObjId a = add_bus(b, mid, d);
+                const ObjId z = add_bus(b, q, d);
+                b.setNetName(a, n("a"));
+                b.setNetName(z, n("z"));
+                b.addObjAttributes(a, ObjAttributes().setKeepValue());
+                b.addObjAttributes(z, ObjAttributes().setKeepValue());
+                return q;
+              },
+      },
+      {
+          .label = "constant",
+          .expected = "p",
+          .build = [&](ModuleBuilder& b,
+                       ObjId,
+                       ObjId) { return name_through_buf(b, b.addConst(1, 1)); },
+      },
+      {
+          .label = "kUndriven",
+          .expected = "p",
+          .build =
+              [&](ModuleBuilder& b, ObjId, ObjId) {
+                return name_through_buf(b, b.add(Op::kUndriven, 1, {}));
+              },
+      },
+      {
+          .label = "kLoopOut",
+          .expected = "p",
+          .build =
+              [&](ModuleBuilder& b, ObjId, ObjId d) {
+                const ObjId loop_out = b.addLoopOut(1);
+                b.addLoopIn(loop_out, d);
+                return name_through_buf(b, loop_out);
+              },
+      },
+  };
+  for (const Case& c : kCases) {
+    SCOPED_TRACE(c.label);
+    ModuleBuilder b(n("top"));
+    b.setNameInterner(&design.names());
+    const ObjId clk = b.addPi(n("clk"), 1);
+    const ObjId d = b.addPi(n("d"), 1);
+    const ObjId q = b.addRegisterOut(
+        1,
+        b.regClasses().intern(RegClass::generic(
+            RegFlags(),
+            regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock))));
+    b.addRegisterIn(q, {d, clk});
+    b.addPo(n("q_out"), q);
+    const ObjId driver = c.build(b, q, d);
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+    const NameId name = m.netName(driver);
+    EXPECT_EQ(name.isValid() ? design.names().name(name) : "", c.expected);
+  }
+}
+
+TEST(ModuleBuilderTest, InstallIntoARemovedModuleFails)
+{
+  Design design;
+  const Design::ExclusiveWriteScope write(design);
+  const auto add = [&](std::string_view name) {
+    ModuleBuilder b(design.names().intern(name));
+    b.addPo(pn(), b.addPi(pn(), 1));
+    return addModuleOrFail(design, std::move(b));
+  };
+  const ModId src = add("src");
+  const ModId removed = add("removed");
+  ASSERT_TRUE(src.isValid() && removed.isValid());
+  ASSERT_TRUE(design.removeModule(removed).ok());
+  const absl::Status status
+      = ModuleBuilder(design.module(src)).install(design, removed).status();
+  EXPECT_EQ(status.code(), absl::StatusCode::kFailedPrecondition);
+  EXPECT_THAT(status.message(), HasSubstr("is removed"));
+}
+
+// add() leaves the number of fanins to checkWellFormed(), so finish() must cope
+// with a kBuf that has none or two.
+TEST(ModuleBuilderTest, BusPieceFromAMalformedBufIsReported)
+{
+  for (const int num_fanins : {0, 2}) {
+    SCOPED_TRACE(num_fanins);
+    Design design;
+    const Design::ExclusiveWriteScope write(design);
+    ModuleBuilder b(design.names().intern("top"));
+    const ObjId a = b.addPi(design.names().intern("a"), 1);
+    const std::vector<ObjId> fanins(num_fanins, a);
+    const ObjId bus = b.addPlaceholder(2);
+    b.setNetName(bus, design.names().intern("bus"));
+    b.drivePlaceholder(bus, 0, b.add(Op::kBuf, 1, fanins));
+    b.drivePlaceholder(bus, 1, a);
+    b.addPo(design.names().intern("y"), bus);
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_THAT(checkWellFormed(design, m).message(), HasSubstr("(buf)"));
+  }
+}
+
+// A sink has no value, so it cannot drive a placeholder.
+TEST(ModuleBuilderTest, RejectsPlaceholderDrivenByASink)
+{
+  ModuleBuilder b;
+  const ObjId po = b.addPo(NameId(), b.addPi(pn(), 1));
+  const ObjId alias = b.addPlaceholder(1);
+  b.setNetName(alias, NameId(7));
+  b.drivePlaceholder(alias, po);
+  EXPECT_THAT(finishError(std::move(b)),
+              HasSubstr("(po) does not carry a value"));
+}
+
+// Also through a kBuf, which add() does not check, the port gets no name.
+TEST(ModuleBuilderTest, UnnamedOutputBehindABufIsReported)
+{
+  ModuleBuilder b;
+  const ObjId po = b.addPo(NameId(), b.addPi(pn(), 1));
+  const ObjId alias = b.addPlaceholder(1);
+  b.setNetName(alias, NameId(7));
+  b.drivePlaceholder(alias, b.add(Op::kBuf, 1, {po}));
+  EXPECT_THAT(finishError(std::move(b)), HasSubstr("output 0 has no name"));
+}
+
+TEST(ModuleBuilderTest, RejectsPieceBelowBitZero)
+{
+  ModuleBuilder b;
+  const ObjId a = b.addPi(pn(), 1);
+  b.drivePlaceholder(b.addPlaceholder(2), -1, a);
+  EXPECT_THAT(finishError(std::move(b)), HasSubstr("are outside placeholder"));
+}
+
+// A port that lacks a name does not take the one of a protected placeholder.
+TEST(ModuleBuilderTest, UnnamedPortBehindAProtectedPlaceholderIsReported)
+{
+  for (const bool writable_names : {true, false}) {
+    SCOPED_TRACE(writable_names);
+    Design design;
+    const Design::ExclusiveWriteScope write(design);
+    const auto n = [&](std::string_view s) { return design.names().intern(s); };
+    ModuleBuilder b(n("top"));
+    if (writable_names) {
+      b.setNameInterner(&design.names());
+    }
+    const ObjId unnamed = b.addPi(NameId(), 1);
+    const ObjId named = b.addPi(n("b"), 1);
+    const ObjId bus = b.addPlaceholder(2);
+    b.setNetName(bus, n("bus"));
+    b.addObjAttributes(bus, ObjAttributes().setKeepValue());
+    b.drivePlaceholder(bus, 0, unnamed);
+    b.drivePlaceholder(bus, 1, named);
+    b.addPo(n("y"), bus);
+    EXPECT_THAT(finishError(std::move(b)), HasSubstr("input 0 has no name"));
+  }
+}
+
+// A protected net is declared once. A second declaration makes a second net
+// with the same name.
+TEST(ModuleBuilderTest, ProtectedNetDeclaredTwiceIsRejected)
+{
+  enum class Shape
+  {
+    kObjectAndPlaceholder,
+    kTwoInAChain,
+    kTwoSideBySide,
+  };
+  for (const Shape shape : {
+           Shape::kObjectAndPlaceholder,
+           Shape::kTwoInAChain,
+           Shape::kTwoSideBySide,
+       }) {
+    SCOPED_TRACE(static_cast<int>(shape));
+    Design design(kCheckWellFormed);
+    const Design::ExclusiveWriteScope write(design);
+    const auto n = [&](std::string_view s) { return design.names().intern(s); };
+    ModuleBuilder b(n("top"));
+    b.setNameInterner(&design.names());
+    const ObjId clk = b.addPi(n("clk"), 1);
+    const ObjId d = b.addPi(n("d"), 1);
+    const RegClassId flop = b.regClasses().intern(RegClass::generic(
+        RegFlags(),
+        regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock)));
+    const ObjId q = b.addRegisterOut(1, flop);
+    b.addRegisterIn(q, {d, clk});
+    const auto declare = [&](ObjId id) {
+      b.setNetName(id, n("net"));
+      b.addObjAttributes(id, ObjAttributes().setKeepValue());
+      return id;
+    };
+    ObjId first = q;
+    if (shape == Shape::kObjectAndPlaceholder) {
+      declare(q);
+    } else {
+      first = declare(b.addPlaceholder(1));
+      b.drivePlaceholder(first, q);
+    }
+    const ObjId second = declare(b.addPlaceholder(1));
+    b.drivePlaceholder(second, shape == Shape::kTwoSideBySide ? q : first);
+    b.addPo(n("y0"), first);
+    b.addPo(n("y1"), second);
+    const Module m = finishOrDie(std::move(b));
+    EXPECT_THAT(checkWellFormed(design, m).message(),
+                HasSubstr("constrained net name"));
+  }
+}
+
+TEST(ModuleBuilderTest, AliasDropComparesOnlyNetNames)
+{
+  struct AliasEvent
+  {
+    ObjId survivor;
+    NameId dropped;
+    NameId kept;
+    bool operator==(const AliasEvent&) const = default;
+  };
+  class AliasRecorder : public ModuleEditObserver
+  {
+   public:
+    void onAliasDropped(ObjId survivor, NameId dropped, NameId kept) override
+    {
+      aliases_.push_back(
+          AliasEvent{.survivor = survivor, .dropped = dropped, .kept = kept});
+    }
+    const std::vector<AliasEvent>& aliases() const { return aliases_; }
+
+   private:
+    std::vector<AliasEvent> aliases_;
+  };
+
+  const ObjAttributes keep = ObjAttributes().setKeepValue();
+  Design design{kCheckWellFormed};
+  const Design::ExclusiveWriteScope write(design);
+  NameInterner& names = design.names();
+  auto n = [&](std::string_view s) { return names.intern(s); };
+
+  AliasRecorder obs;
+  ModuleBuilder b(n("port_alias_drop"));
+  b.setNameInterner(&names);
+  b.setObserver(&obs);
+
+  const ObjId pi = b.addPi(n("a\\/b"), 1);
+  b.addObjAttributes(pi, keep);
+  const ObjId ph_pi = b.addPlaceholder(1);
+  b.setNetName(ph_pi, n("a\\/b"));
+  b.drivePlaceholder(ph_pi, pi);
+  const ObjId ph_pi_other = b.addPlaceholder(1);
+  b.setNetName(ph_pi_other, n("pi_alias"));
+  b.drivePlaceholder(ph_pi_other, pi);
+
+  const ObjId tn = b.addTriNet(1);
+  b.addTriPort(n("io"), tn, syn::lir::TriPortDir::kInout);
+  b.addObjAttributes(tn, keep);
+  const ObjId ph_tn = b.addPlaceholder(1);
+  b.setNetName(ph_tn, n("io"));
+  b.drivePlaceholder(ph_tn, tn);
+  const ObjId buf_tn = b.add(Op::kBuf, 1, {tn});
+  b.setNetName(buf_tn, n("io"));
+  const ObjId ph_tn_other = b.addPlaceholder(1);
+  b.setNetName(ph_tn_other, n("tn_alias"));
+  b.drivePlaceholder(ph_tn_other, tn);
+
+  b.addPo(n("y0"), ph_pi);
+  b.addPo(n("y1"), ph_pi_other);
+  b.addPo(n("y2"), ph_tn);
+  b.addPo(n("y3"), buf_tn);
+  b.addPo(n("y4"), ph_tn_other);
+
+  const Module m = finishOrDie(std::move(b));
+  EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+  EXPECT_THAT(
+      obs.aliases(),
+      ::testing::UnorderedElementsAre(AliasEvent{pi, n("pi_alias"), n("a\\/b")},
+                                      AliasEvent{tn, n("io"), NameId()},
+                                      AliasEvent{tn, n("io"), NameId()},
+                                      AliasEvent{tn, n("tn_alias"), NameId()}));
 }
 
 }  // namespace

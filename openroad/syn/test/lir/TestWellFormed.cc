@@ -4,20 +4,27 @@
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
+#include <limits>
+#include <optional>
+#include <source_location>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "helpers/LirTestUtils.h"
 #include "helpers/TestLiberty.h"
 #include "helpers/WellFormedFixtures.h"
 #include "sta/PortDirection.hh"
+#include "syn/lir/BitRange.h"
 #include "syn/lir/ConstPool.h"
 #include "syn/lir/Design.h"
+#include "syn/lir/Editor.h"
 #include "syn/lir/Ids.h"
 #include "syn/lir/LibCellTable.h"
 #include "syn/lir/Module.h"
@@ -29,17 +36,21 @@
 #include "syn/lir/RegClassPool.h"
 #include "syn/lir/RegPinTypes.h"
 #include "syn/lir/SourceLoc.h"
+#include "syn/lir/TriTypes.h"
 #include "syn/lir/WellFormed.h"
 
 namespace syn::test {
 namespace {
 
+using ::syn::lir::BitRange;
 using ::syn::lir::BoundaryOpt;
 using ::syn::lir::checkOperatorInterface;
 using ::syn::lir::checkWellFormed;
 using ::syn::lir::ConstId;
 using ::syn::lir::ConstPool;
 using ::syn::lir::Design;
+using ::syn::lir::Editor;
+using ::syn::lir::kFaninCountEscape;
 using ::syn::lir::kObjIdBits;
 using ::syn::lir::LibCellId;
 using ::syn::lir::ModId;
@@ -63,8 +74,21 @@ using ::syn::lir::RegPinMask;
 using ::syn::lir::RegPinType;
 using ::syn::lir::SourceLoc;
 using ::syn::lir::TableMode;
+using ::syn::lir::TriPortDir;
 
 using ::testing::HasSubstr;
+
+// Expects an InvalidArgument error whose message contains `substr`.
+void expectInvalid(const absl::Status& status,
+                   std::string_view substr,
+                   const std::source_location loc
+                   = std::source_location::current())
+{
+  const ::testing::ScopedTrace trace(
+      loc.file_name(), static_cast<int>(loc.line()), "expectInvalid()");
+  EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument) << status;
+  EXPECT_THAT(status.message(), HasSubstr(substr));
+}
 
 TEST_F(WellFormedTest, AcceptsEveryOpWhenWellFormed)
 {
@@ -112,10 +136,13 @@ TEST_F(WellFormedTest, AcceptsEveryOpWhenWellFormed)
           b.addConst(design_.consts().get(wide), design_.consts()));
   const ObjId inst = b.add(Op::kInst, 0, {lo}, inv.value());
   b.addPo(pn(design_), b.add(Op::kFan, 4, {inst}, 0));
-  // A resolved tri-state bus: two buffers and a strong driver.
-  const ObjId t0 = b.add(Op::kTribuf, 8, {s, a});
-  const ObjId t1 = b.add(Op::kTribuf, 8, {b.add(Op::kNot, 1, {s}), c});
-  b.addPo(pn(design_), b.add(Op::kTriJoin, 8, {t0, t1, a}));
+  // A resolved tri-state bus: two conditional drivers and a strong driver.
+  const ObjId tri_net = b.addTriNet(8, lir::TriNetKind::kTri0);
+  b.addTriDrive(tri_net, b.add(Op::kReplicate, 8, {s}, 8), a);
+  b.addTriDrive(
+      tri_net, b.add(Op::kReplicate, 8, {b.add(Op::kNot, 1, {s})}, 8), c);
+  b.addTriDrive(tri_net, b.addConst(8, 0xff), a);
+  b.addPo(pn(design_), tri_net);
   absl::StatusOr<Module> top = std::move(b).finish();
   ASSERT_TRUE(top.ok()) << top.status();
   EXPECT_TRUE(top->isOrdered());
@@ -195,37 +222,6 @@ TEST_F(WellFormedTest, ReportsWidthErrors)
           .message = "(buf): width 0",
       },
       {
-          .build = [](ModuleBuilder& b,
-                      ObjId a,
-                      ObjId) { b.add(Op::kTribuf, 8, {a, a}); },
-          .message = "(tribuf): fanin 0 has width 8, expected 1",
-      },
-      {
-          .build = [](ModuleBuilder& b,
-                      ObjId a,
-                      ObjId s) { b.add(Op::kTribuf, 4, {s, a}); },
-          .message = "(tribuf): fanin 1 has width 8, expected 4",
-      },
-      {
-          .build = [](ModuleBuilder& b,
-                      ObjId,
-                      ObjId s) { b.add(Op::kTribuf, 8, {s}); },
-          .message = "(tribuf): has 1 fanins, expected 2",
-      },
-      {
-          .build = [](ModuleBuilder& b,
-                      ObjId a,
-                      ObjId) { b.add(Op::kTriJoin, 8, {a}); },
-          .message = "(tri_join): has 1 fanins, expected at least 2",
-      },
-      {
-          .build =
-              [](ModuleBuilder& b, ObjId a, ObjId) {
-                b.add(Op::kTriJoin, 8, {a, b.add(Op::kSlice, 4, {a}, 0)});
-              },
-          .message = "(tri_join): fanin 1 has width 4, expected 8",
-      },
-      {
           .build
           = [](ModuleBuilder& b, ObjId a, ObjId) { b.add(Op::kUpow, 8, {a}); },
           .message = "(upow): has 1 fanins, expected 2",
@@ -267,7 +263,7 @@ TEST_F(WellFormedTest, NamesTheModuleAndTheObject)
   ModuleBuilder b(design_.names().intern("m"));
   const ObjId a = b.addPi(pn(design_), 8);
   const ObjId bad = b.add(Op::kNeg, 4, {a});
-  b.setName(bad, design_.names().intern("minus_a"));
+  b.setNetName(bad, design_.names().intern("minus_a"));
   EXPECT_THAT(error(std::move(b)),
               HasSubstr("module 'm': object 1 'minus_a' (neg): fanin 0 has "
                         "width 8, expected 4"));
@@ -440,6 +436,13 @@ TEST_F(WellFormedTest, ChecksLatchesInitialStatesAndRegisterFans)
       error(registerModule(
           40, regClass(flop, {}, RegInit::inlineValue(0, 1)), dataClock(40))),
       HasSubstr("needs a pooled initial state"));
+  EXPECT_THAT(
+      error(registerModule(
+          4,
+          regClass(
+              flop, {}, RegInit::pooled(design_.consts().internUint(4, 5))),
+          dataClock(4))),
+      HasSubstr("needs an inline initial state"));
   const ConstId wide = design_.consts().internUint(40, 3);
   EXPECT_TRUE(
       check(registerModule(
@@ -575,9 +578,9 @@ TEST(WellFormedDesignTest, SelfAndMutualInstantiation)
     self.add(Op::kInst, 0, {}, 0);  // it will be ModId 0
     ASSERT_TRUE(design.addModule(*std::move(self).finish()).ok());
     const absl::Status status = checkWellFormed(design);
-    EXPECT_THAT(status.message(),
-                HasSubstr("module 'self': object 0 (inst): instantiates its "
-                          "own module"));
+    expectInvalid(status,
+                  "module 'self': object 0 (inst): instantiates its "
+                  "own module");
   }
   {
     Design design(kCheckWellFormed);
@@ -588,8 +591,7 @@ TEST(WellFormedDesignTest, SelfAndMutualInstantiation)
     b.add(Op::kInst, 0, {}, 0);
     ASSERT_TRUE(design.addModule(*std::move(a).finish()).ok());
     ASSERT_TRUE(design.addModule(*std::move(b).finish()).ok());
-    EXPECT_THAT(checkWellFormed(design).message(),
-                HasSubstr("instance hierarchy has a cycle"));
+    expectInvalid(checkWellFormed(design), "instance hierarchy has a cycle");
   }
 }
 
@@ -613,8 +615,7 @@ TEST_F(WellFormedTest, ReportsUnknownPortNameId)
   b.addPo(pn(design_), a);
   const absl::StatusOr<Module> m = std::move(b).finish();
   ASSERT_TRUE(m.ok()) << m.status();
-  EXPECT_THAT(checkWellFormed(design_, *m).message(),
-              HasSubstr("has an unknown name id 999999"));
+  expectInvalid(checkWellFormed(design_, *m), "has an unknown name id 999999");
 }
 
 // The Liberty cells of the cell and mapped register tests.
@@ -1039,6 +1040,7 @@ TEST_F(WellFormedTest, ReportsInlineConstBitsAbove32)
     GTEST_SKIP() << "the record fields are 32 bits wide in this build";
   }
   for (const bool corrupt_x_mask : {false, true}) {
+    SCOPED_TRACE(corrupt_x_mask ? "x_mask" : "bits");
     ModuleBuilder b;
     const ObjId c = b.addConst(8, 0x5);
     b.addPo(pn(design_), c);
@@ -1049,10 +1051,8 @@ TEST_F(WellFormedTest, ReportsInlineConstBitsAbove32)
     ObjRecord& r = const_cast<ObjRecord&>(module->record(c));
     ObjIndex& field = corrupt_x_mask ? r.fanin_begin : r.data;
     field = static_cast<ObjIndex>(field | (uint64_t{1} << 40u));
-    const absl::Status status = checkWellFormed(design_, *module);
-    EXPECT_THAT(status.message(),
-                HasSubstr("inline value has bits above its width"))
-        << (corrupt_x_mask ? "x_mask" : "bits");
+    expectInvalid(checkWellFormed(design_, *module),
+                  "inline value has bits above its width");
   }
 }
 
@@ -1114,18 +1114,638 @@ TEST_F(WellFormedTest, ReportsOperatorInterfaceErrors)
   spec.op = Op::kAdd;
   spec.result_width = 8;
   spec.operands = {OpOperand{.width = 8}, OpOperand{.width = 8}};
-  EXPECT_THAT(checkOperatorInterface(design_, *m, spec).message(),
-              HasSubstr("operator implementation: input 1 has width 4, its "
-                        "operand 1 has width 8"));
+  expectInvalid(checkOperatorInterface(design_, *m, spec),
+                "operator implementation: input 1 has width 4, its "
+                "operand 1 has width 8");
 
   spec.operands = {
       OpOperand{.width = 8},
       OpOperand{.width = 4},
       OpOperand{.width = 8, .constant = ConstId(999)},
   };
-  EXPECT_THAT(checkOperatorInterface(design_, *m, spec).message(),
-              HasSubstr("operator spec: constant operand 2 is not in the "
-                        "pool"));
+  expectInvalid(checkOperatorInterface(design_, *m, spec),
+                "operator spec: constant operand 2 is not in the "
+                "pool");
+}
+
+TEST_F(WellFormedTest, RejectsUnknownModuleNameAndDuplicateConstrainedTriPorts)
+{
+  const auto finish_or_fail = [](ModuleBuilder&& b) {
+    absl::StatusOr<Module> m = std::move(b).finish();
+    EXPECT_TRUE(m.ok()) << m.status();
+    return m.ok() ? *std::move(m) : Module();
+  };
+  const ObjAttributes keep = ObjAttributes().setKeepValue();
+  const ObjAttributes frozen = ObjAttributes().setFrozen();
+
+  // 1. Unknown module name must not read OOB in moduleLabel() and must fail.
+  {
+    ModuleBuilder b(NameId(999999));
+    b.addPo(pn(design_), b.addPi(pn(design_), 1));
+    const absl::Status status
+        = checkWellFormed(design_, finish_or_fail(std::move(b)));
+    expectInvalid(status, "module <unknown name id 999999>");
+    expectInvalid(status, "unknown name id 999999");
+  }
+
+  // 2. Constrained TriPorts resolve canonical name and BitRange from TriPort,
+  //    while unconstrained TriPorts are ignored and distinct setNetName()
+  //    aliases are also checked.
+  struct NetSpec
+  {
+    int width = 1;
+    std::string_view name;
+    std::optional<BitRange> range = std::nullopt;
+    ObjAttributes attrs;
+  };
+  const auto check_tri = [&](const char* label,
+                             const NetSpec& tri,
+                             std::string_view explicit_name,
+                             const NetSpec& buf,
+                             bool expect_ok) {
+    SCOPED_TRACE(label);
+    ModuleBuilder b(design_.names().intern(label));
+    const ObjId tn = b.addTriNet(tri.width);
+    if (!explicit_name.empty()) {
+      b.setNetName(tn, design_.names().intern(explicit_name));
+    }
+    if (tri.attrs.any()) {
+      b.addObjAttributes(tn, tri.attrs);
+    }
+    b.addTriPort(
+        design_.names().intern(tri.name), tn, TriPortDir::kInout, tri.range);
+    const ObjId anchor
+        = b.add(Op::kBuf, buf.width, {b.addPi(pn(design_), buf.width)});
+    b.setNetName(anchor, design_.names().intern(buf.name), buf.range);
+    b.addObjAttributes(anchor, buf.attrs);
+    b.addPo(pn(design_), anchor);
+    if (expect_ok) {
+      EXPECT_TRUE(check(std::move(b)).ok());
+    } else {
+      EXPECT_THAT(error(std::move(b)), HasSubstr("constrained net name"));
+    }
+  };
+  check_tri("tri_scalar_dup",
+            {.width = 1, .name = "io", .attrs = keep},
+            "",
+            {.width = 1, .name = "io", .attrs = keep},
+            false);
+  check_tri("tri_unconstrained_ok",
+            {.width = 1, .name = "io", .attrs = {}},
+            "",
+            {.width = 1, .name = "io", .attrs = keep},
+            true);
+  for (const std::string_view explicit_name : {"", "bus"}) {
+    check_tri("tri_vec_disjoint",
+              {
+                  .width = 4,
+                  .name = "bus",
+                  .range = BitRange::descending(4, 4),
+                  .attrs = frozen,
+              },
+              explicit_name,
+              {
+                  .width = 4,
+                  .name = "bus",
+                  .range = BitRange::descending(0, 4),
+                  .attrs = frozen,
+              },
+              true);
+    check_tri("tri_vec_overlap",
+              {
+                  .width = 4,
+                  .name = "bus",
+                  .range = BitRange::descending(4, 4),
+                  .attrs = frozen,
+              },
+              explicit_name,
+              {.width = 1, .name = "bus[5]", .attrs = frozen},
+              false);
+  }
+  check_tri("tri_distinct_explicit_dup",
+            {.width = 1, .name = "io_port", .attrs = keep},
+            "alias_net",
+            {.width = 1, .name = "alias_net", .attrs = keep},
+            false);
+  // A 1-bit TriPort `bus` [0:0] with explicit netName `bus[0]` refers to the
+  // same object and must not self-collide, while still colliding with others.
+  check_tri("tri_1bit_same_canonical_ok",
+            {
+                .width = 1,
+                .name = "bus",
+                .range = BitRange::descending(0, 1),
+                .attrs = keep,
+            },
+            "bus[0]",
+            {.width = 1, .name = "other", .attrs = keep},
+            true);
+  check_tri("tri_1bit_same_canonical_dup",
+            {
+                .width = 1,
+                .name = "bus",
+                .range = BitRange::descending(0, 1),
+                .attrs = keep,
+            },
+            "bus[0]",
+            {.width = 1, .name = "bus[0]", .attrs = keep},
+            false);
+
+  // A constrained TriPort whose net also carries a distinct explicit BitRange
+  // still checks that explicit BitRange for collisions.
+  {
+    ModuleBuilder b(design_.names().intern("tri_distinct_bit_range_dup"));
+    const ObjId tn = b.addTriNet(4);
+    b.setNetName(tn, design_.names().intern("bus"), BitRange::descending(0, 4));
+    b.addObjAttributes(tn, frozen);
+    b.addTriPort(design_.names().intern("bus"),
+                 tn,
+                 TriPortDir::kInout,
+                 BitRange::descending(4, 4));
+    const ObjId buf = b.add(Op::kBuf, 1, {b.addPi(pn(design_), 1)});
+    b.setNetName(buf, design_.names().intern("bus[2]"));
+    b.addObjAttributes(buf, frozen);
+    b.addPo(pn(design_), buf);
+    EXPECT_THAT(error(std::move(b)), HasSubstr("constrained net name"));
+  }
+
+  // Named kLoopOut relaying a frozen/frozen_locked driver does not collide
+  // with its driver in checkUniqueCanonicalNetNames().
+  {
+    const ObjAttributes locked = ObjAttributes().setFrozenLocked();
+    const ObjAttributes pins_frozen = ObjAttributes().setPinsFrozen();
+    ModuleBuilder b(design_.names().intern("loop_out_same_name_ok"));
+    const ObjId fr = b.addPi(design_.names().intern("fr"), 1);
+    b.addObjAttributes(fr, locked);
+    const ObjId lo = b.addLoopOut(1);
+    b.setNetName(lo, design_.names().intern("fr"));
+    b.addObjAttributes(lo, locked);
+    const ObjId li = b.addLoopIn(lo, fr);
+    b.addObjAttributes(li, pins_frozen);
+    const ObjId po = b.addPo(pn(design_), lo);
+    b.addObjAttributes(po, pins_frozen);
+    EXPECT_TRUE(check(std::move(b)).ok());
+  }
+
+  // Deterministic tie-breaking by base name when the same owner pair collides
+  // across two bases ("a_bus" beats "z_bus" regardless of hash order), plus
+  // 10-digit int32_t BitRange collision detection.
+  {
+    ModuleBuilder b(design_.names().intern("same_pair_two_bases"));
+    const ObjId t0 = b.addTriNet(2);
+    const ObjId t1 = b.addTriNet(2);
+    b.addObjAttributes(t0, keep);
+    b.addObjAttributes(t1, keep);
+    b.addTriPort(design_.names().intern("a_bus"), t0, TriPortDir::kInout);
+    b.setNetName(t0, design_.names().intern("z_bus"));
+    b.addTriPort(design_.names().intern("z_bus"), t1, TriPortDir::kInout);
+    b.setNetName(t1, design_.names().intern("a_bus"));
+    EXPECT_THAT(error(std::move(b)), HasSubstr("constrained net name 'a_bus'"));
+  }
+  {
+    ModuleBuilder b(design_.names().intern("ten_digit_bus_index"));
+    const ObjId b0 = b.add(Op::kBuf, 2, {b.addPi(pn(design_), 2)});
+    b.setNetName(
+        b0, design_.names().intern("big"), BitRange::descending(1000000000, 2));
+    b.addObjAttributes(b0, keep);
+    const ObjId b1 = b.add(Op::kBuf, 1, {b.addPi(pn(design_), 1)});
+    b.setNetName(b1, design_.names().intern("big[1000000000]"));
+    b.addObjAttributes(b1, keep);
+    b.addPo(pn(design_), b0);
+    b.addPo(pn(design_), b1);
+    EXPECT_THAT(error(std::move(b)), HasSubstr("constrained net name"));
+  }
+}
+
+TEST_F(WellFormedTest, RejectsCorruptFaninCountsAndArenaBoundsBeforeDereference)
+{
+  const auto finish_or_fail = [](ModuleBuilder&& b) {
+    absl::StatusOr<Module> m = std::move(b).finish();
+    EXPECT_TRUE(m.ok()) << m.status();
+    return m.ok() ? *std::move(m) : Module();
+  };
+
+  // 1. kRegOut, kLoopOut, and inline kConst with fanin_count != 0 must fail
+  //    before module_.fanins(id) treats fanin_begin as an arena offset.
+  {
+    ModuleBuilder b(design_.names().intern("bad_zero_fanin_counts"));
+    const ObjId clk = b.addPi(pn(design_), 1);
+    const ObjId d = b.addPi(pn(design_), 1);
+    const RegClassId rc = b.regClasses().intern(
+        regClass({RegPinType::kData, RegPinType::kClock}));
+    const ObjId q = b.addRegisterOut(1, rc);
+    b.addRegisterIn(q, {d, clk});
+    const ObjId lo = b.addLoopOut(1);
+    b.addLoopIn(lo, d);
+    const ObjId c = b.addConst(16, 0u, 0xFFFFu);
+    b.addPo(pn(design_), q);
+    b.addPo(pn(design_), lo);
+    b.addPo(pn(design_), c);
+    const Module base = finish_or_fail(std::move(b));
+    for (const auto& [obj, bad_count] : {
+             std::pair{q, uint16_t{1}},
+             std::pair{q, kFaninCountEscape},
+             std::pair{lo, uint16_t{1}},
+             std::pair{c, uint16_t{1}},
+         }) {
+      Module m = base.clone();
+      const_cast<ObjRecord&>(m.record(obj)).fanin_count = bad_count;
+      expectInvalid(checkWellFormed(design_, m), "has non-zero fanin_count");
+    }
+  }
+
+  // 2. Forward unchecked kConst referenced from checkResetNormalForm() must
+  //    check r.fanin_count == 0 directly without calling module_.faninCount().
+  {
+    ModuleBuilder b(design_.names().intern("bad_fwd_reset_const"));
+    const ObjId d = b.addPi(pn(design_), 4);
+    const ObjId clk = b.addPi(pn(design_), 1);
+    const ObjId arst = b.addPi(pn(design_), 1);
+    const RegClassId rc = b.regClasses().intern(regClass({
+        RegPinType::kData,
+        RegPinType::kClock,
+        RegPinType::kAsyncReset,
+        RegPinType::kAsyncResetValue,
+    }));
+    const ObjId q = b.addRegisterOut(4, rc);
+    const ObjId ph_val = b.addPlaceholder(4);
+    b.addRegisterIn(q, {d, clk, arst, ph_val});
+    const ObjId rst_val = b.addConst(4, 0b0101u);
+    b.drivePlaceholder(ph_val, rst_val);
+    b.addPo(pn(design_), q);
+    Module m = finish_or_fail(std::move(b));
+    ObjRecord& cr = const_cast<ObjRecord&>(m.record(rst_val));
+    cr.fanin_count = kFaninCountEscape;
+    cr.fanin_begin = 999999;
+    expectInvalid(checkWellFormed(design_, m), "has non-zero fanin_count");
+  }
+
+  // 3. Forward unchecked kLoopIn traversed by checkLoopIn()'s cycle walk must
+  //    validate fanin_count == 1 and fanin_begin < arena_size before fanin().
+  {
+    const ObjAttributes keep = ObjAttributes().setKeepValue();
+    ModuleBuilder b(design_.names().intern("bad_fwd_loop_in"));
+    const ObjId a = b.addPi(pn(design_), 1);
+    b.addObjAttributes(a, keep);
+    const ObjId lo1 = b.addLoopOut(1);
+    b.addObjAttributes(lo1, keep);
+    const ObjId ph_lo2 = b.addPlaceholder(1);
+    const ObjId li1 = b.addLoopIn(lo1, ph_lo2);
+    const ObjId lo2 = b.addLoopOut(1);
+    b.addObjAttributes(lo2, keep);
+    const ObjId li2 = b.addLoopIn(lo2, a);
+    b.drivePlaceholder(ph_lo2, lo2);
+    b.addPo(pn(design_), lo1);
+    const Module base = finish_or_fail(std::move(b));
+    ASSERT_LT(li1.value(), li2.value());
+    const ObjIndex arena_size = static_cast<ObjIndex>(base.faninArenaSize());
+    for (const auto& [bad_count, substr] : {
+             std::pair{uint16_t{1}, "fanin arena range out of range"},
+             std::pair{kFaninCountEscape,
+                       "fanin arena escape header out of range"},
+         }) {
+      Module m = base.clone();
+      ObjRecord& r = const_cast<ObjRecord&>(m.record(li2));
+      r.fanin_count = bad_count;
+      r.fanin_begin = arena_size;
+      expectInvalid(checkWellFormed(design_, m), substr);
+    }
+  }
+
+  // 4. Exact off-by-one fanin_begin / fanin_count boundaries (normal and
+  //    escaped).
+  {
+    ModuleBuilder b(design_.names().intern("bad_fanin_arena"));
+    const ObjId a = b.addPi(pn(design_), 1);
+    const ObjId n0 = b.add(Op::kNot, 1, {a});
+    const ObjId n1 = b.add(Op::kNot, 1, {a});
+    b.addPo(pn(design_), n1);
+    const Module base = finish_or_fail(std::move(b));
+    const ObjIndex arena_size = static_cast<ObjIndex>(base.faninArenaSize());
+    const auto expect_arena = [&](const auto& mutate, std::string_view substr) {
+      Module m = base.clone();
+      mutate(m);
+      expectInvalid(checkWellFormed(design_, m), substr);
+    };
+    expect_arena(
+        [&](Module& m) {
+          const_cast<ObjRecord&>(m.record(n1)).fanin_begin = arena_size;
+        },
+        "fanin arena range out of range");
+    expect_arena(
+        [&](Module& m) {
+          ObjRecord& r = const_cast<ObjRecord&>(m.record(n1));
+          r.fanin_count = kFaninCountEscape;
+          r.fanin_begin = arena_size;
+        },
+        "fanin arena escape header out of range");
+    expect_arena(
+        [&](Module& m) {
+          const ObjIndex begin = m.record(n0).fanin_begin;
+          const_cast<ObjId&>(m.fanins(n0)[0]) = ObjId(arena_size - begin);
+          const_cast<ObjRecord&>(m.record(n0)).flags.dead = true;
+          ObjRecord& r = const_cast<ObjRecord&>(m.record(n1));
+          r.fanin_count = kFaninCountEscape;
+          r.fanin_begin = begin;
+        },
+        "fanin arena count out of range");
+    expect_arena(
+        [&](Module& m) {
+          const ObjIndex begin = m.record(n0).fanin_begin;
+          const_cast<ObjId&>(m.fanins(n0)[0]) = ObjId(1);
+          const_cast<ObjRecord&>(m.record(n0)).flags.dead = true;
+          ObjRecord& r = const_cast<ObjRecord&>(m.record(n1));
+          r.fanin_count = kFaninCountEscape;
+          r.fanin_begin = begin;
+        },
+        "non-canonical escaped fanin count");
+    expect_arena(
+        [&](Module& m) { const_cast<ObjRecord&>(m.record(n1)).data = 1; },
+        "data is 1, must be 0");
+  }
+
+  // 5. checkOperatorInterface() guards malformed/dead/wrong-op module ports.
+  {
+    OpSpec spec;
+    spec.op = Op::kAdd;
+    spec.result_width = 4;
+    spec.operands = {OpOperand{.width = 4}, OpOperand{.width = 4}};
+    ModuleBuilder b(design_.names().intern("op_bad_ports"));
+    const ObjId a = b.addPi(pn(design_), 4);
+    const ObjId c = b.addPi(pn(design_), 4);
+    b.addPo(pn(design_), b.add(Op::kAdd, 4, {a, c}));
+    const Module base = finish_or_fail(std::move(b));
+    {
+      Module m = base.clone();
+      const_cast<ObjId&>(m.inputs()[0]) = ObjId(999);
+      expectInvalid(checkOperatorInterface(design_, m, spec),
+                    "input 0 is not a live Pi");
+    }
+    {
+      Module m = base.clone();
+      const_cast<ObjRecord&>(m.record(m.outputs()[0])).flags.dead = true;
+      expectInvalid(checkOperatorInterface(design_, m, spec),
+                    "output 0 is not a live Po");
+    }
+  }
+}
+
+TEST_F(WellFormedTest, ChecksInvalidBoundaryOpt64BitWrapAndDeadChildPorts)
+{
+  const auto finish_or_fail = [](ModuleBuilder&& b) {
+    absl::StatusOr<Module> m = std::move(b).finish();
+    EXPECT_TRUE(m.ok()) << m.status();
+    return m.ok() ? *std::move(m) : Module();
+  };
+  const auto add_unary_child = [&](std::string_view mod_name, int width) {
+    ModuleBuilder cb(design_.names().intern(mod_name));
+    cb.addPo(pn(design_),
+             cb.add(Op::kNot, width, {cb.addPi(pn(design_), width)}));
+    return addModuleOrFail(design_, std::move(cb));
+  };
+  const ModId child = add_unary_child("minor_guards_child", 4);
+  ASSERT_TRUE(child.isValid());
+
+  // 1. Invalid 2-bit BoundaryOpt value 3 on Op::kInst.
+  {
+    ModuleBuilder b(design_.names().intern("bad_boundary_opt"));
+    const ObjId a = b.addPi(pn(design_), 4);
+    const ObjId u = b.add(Op::kInst, 0, {a}, child.value());
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+    const auto bad_opt = static_cast<BoundaryOpt>(3);
+    b.addObjAttributes(u, ObjAttributes().setBoundaryOpt(bad_opt));
+    b.addPo(pn(design_), b.add(Op::kFan, 4, {u}, 0));
+    EXPECT_THAT(error(std::move(b)), HasSubstr("unknown BoundaryOpt 3"));
+  }
+
+  // 2. kSlice full-width boundary and kSlice/kReplicate overflow/wrap guards
+  //    (including uint64_t mod 2^64 wrap when LIR_OBJ_ID_BITS=64 and
+  //    divide-by-zero protection on a zero-width out-of-order fanin).
+  {
+    ModuleBuilder b(design_.names().intern("slice_wrap"));
+    const ObjId a = b.addPi(pn(design_), 8);
+    const ObjId s = b.add(Op::kSlice, 8, {a}, 0);
+    b.addPo(pn(design_), s);
+    Module m = finish_or_fail(std::move(b));
+    EXPECT_TRUE(checkWellFormed(design_, m).ok());
+    const_cast<ObjRecord&>(m.record(s)).data
+        = std::numeric_limits<ObjIndex>::max();
+    expectInvalid(checkWellFormed(design_, m), "are outside a 8-bit fanin");
+  }
+  {
+    ModuleBuilder b(design_.names().intern("replicate_wrap"));
+    const ObjId a = b.addPi(pn(design_), 4);
+    const ObjId rep = b.add(Op::kReplicate, 8, {a}, 2);
+    b.addPo(pn(design_), rep);
+    Module m = finish_or_fail(std::move(b));
+    if (kObjIdBits == 64) {
+      const_cast<ObjRecord&>(m.record(rep)).data
+          = static_cast<ObjIndex>((uint64_t{1} << 62u) + 2u);
+      expectInvalid(checkWellFormed(design_, m), "overflows width");
+    } else {
+      const_cast<ObjRecord&>(m.record(rep)).data
+          = std::numeric_limits<ObjIndex>::max();
+      expectInvalid(checkWellFormed(design_, m), "expected");
+    }
+  }
+  {
+    ModuleBuilder b(design_.names().intern("replicate_zero_fanin"));
+    const ObjId a = b.addPi(pn(design_), 4);
+    const ObjId ph = b.addPlaceholder(4);
+    const ObjId rep = b.add(Op::kReplicate, 8, {ph}, 2);
+    const ObjId fwd = b.add(Op::kNot, 4, {a});
+    b.drivePlaceholder(ph, fwd);
+    b.addPo(pn(design_), rep);
+    Module m = finish_or_fail(std::move(b));
+    ASSERT_LT(rep.value(), fwd.value());
+    const_cast<ObjRecord&>(m.record(fwd)).width = 0;
+    const_cast<ObjRecord&>(m.record(rep)).data = 9;
+    expectInvalid(checkWellFormed(design_, m), "fanin 0 has invalid width 0");
+  }
+
+  // 3. Dead and invalid child ports in checkInstance() and checkInstFan().
+  {
+    const ModId corrupt_child = add_unary_child("corrupt_ports_ch", 4);
+    ASSERT_TRUE(corrupt_child.isValid());
+    ModuleBuilder b(design_.names().intern("corrupt_child_parent"));
+    const ObjId a = b.addPi(pn(design_), 4);
+    const ObjId u = b.add(Op::kInst, 0, {a}, corrupt_child.value());
+    b.addPo(pn(design_), b.add(Op::kFan, 4, {u}, 0));
+    const Module parent = finish_or_fail(std::move(b));
+
+    Module& cm = design_.module(corrupt_child);
+    const auto expect_bad_port = [&](ObjId& slot, std::string_view label) {
+      const ObjId saved = slot;
+      slot = ObjId(999);
+      expectInvalid(checkWellFormed(design_, parent), label);
+      slot = saved;
+      const_cast<ObjRecord&>(cm.record(saved)).flags.dead = true;
+      expectInvalid(checkWellFormed(design_, parent), label);
+      const_cast<ObjRecord&>(cm.record(saved)).flags.dead = false;
+    };
+    expect_bad_port(const_cast<ObjId&>(cm.inputs()[0]),
+                    "child input 0 is not a valid live object");
+    expect_bad_port(const_cast<ObjId&>(cm.outputs()[0]),
+                    "child output 0 is not a valid live object");
+  }
+}
+
+TEST_F(WellFormedTest, AttributeAndBitRangeErrorsReportSmallestObject)
+{
+  const auto finish_or_fail = [](ModuleBuilder&& b) {
+    absl::StatusOr<Module> m = std::move(b).finish();
+    EXPECT_TRUE(m.ok()) << m.status();
+    return m.ok() ? *std::move(m) : Module();
+  };
+  auto make_chain = [&](std::string_view mod_name,
+                        std::vector<ObjId>& nodes) -> ModuleBuilder {
+    ModuleBuilder b(design_.names().intern(mod_name));
+    ObjId cur = b.addPi(pn(design_), 4);
+    nodes.push_back(cur);
+    for (int i = 0; i < 4; ++i) {
+      cur = b.add(Op::kNot, 4, {cur});
+      nodes.push_back(cur);
+    }
+    b.addPo(pn(design_), cur);
+    return b;
+  };
+
+  // 1. Valid attributes and BitRange.
+  {
+    std::vector<ObjId> nodes;
+    ModuleBuilder b = make_chain("attr_valid", nodes);
+    const ObjId anchor
+        = b.addNetAttributes(nodes[3], ObjAttributes().setKeepValue());
+    b.setNetName(anchor, design_.names().intern("sig"), BitRange(3, 0));
+    const Module m = finish_or_fail(std::move(b));
+    EXPECT_TRUE(checkWellFormed(design_, m).ok());
+  }
+
+  // 2. Two invalid attributes report the smaller ObjId.
+  {
+    std::vector<ObjId> nodes;
+    ModuleBuilder b = make_chain("attr_two_bad_attrs", nodes);
+    b.addObjAttributes(nodes[2], ObjAttributes().setKeepHierarchy());
+    b.addObjAttributes(nodes[4], ObjAttributes().setKeepHierarchy());
+    const Module m = finish_or_fail(std::move(b));
+    expectInvalid(checkWellFormed(design_, m),
+                  absl::StrCat("object ", nodes[2].value()));
+  }
+
+  // 3. netAnchored() collision caught in checkUniqueCanonicalNetNames.
+  {
+    std::vector<ObjId> nodes;
+    ModuleBuilder b = make_chain("attr_dup_net", nodes);
+    const NameId dup = design_.names().intern("dup_net");
+    const ObjId a1
+        = b.addNetAttributes(nodes[2], ObjAttributes().setKeepValue());
+    const ObjId a2
+        = b.addNetAttributes(nodes[4], ObjAttributes().setKeepValue());
+    b.setNetName(a1, dup);
+    b.setNetName(a2, dup);
+    const Module m = finish_or_fail(std::move(b));
+    const absl::Status dup_status = checkWellFormed(design_, m);
+    EXPECT_EQ(dup_status.code(), absl::StatusCode::kInvalidArgument);
+    const std::string dup_msg(dup_status.message());
+    EXPECT_THAT(dup_msg, HasSubstr(absl::StrCat("object ", a2.value())));
+    EXPECT_THAT(
+        dup_msg,
+        HasSubstr(absl::StrCat(
+            "constrained net name 'dup_net' duplicates object ", a1.value())));
+  }
+
+  // The larger id is the duplicate, also if its name is recorded first, as for
+  // the kTriNet of a TriPort.
+  {
+    ModuleBuilder b(design_.names().intern("attr_dup_tri_net"));
+    const NameId dup = design_.names().intern("dup_tri");
+    const ObjId a = b.addPi(pn(design_), 1);
+    const ObjId kept = b.addNetAttributes(b.add(Op::kNot, 1, {a}),
+                                          ObjAttributes().setKeepValue());
+    b.setNetName(kept, dup);
+    const ObjId tri_net = b.addTriNet(1);
+    b.addTriPort(dup, tri_net, TriPortDir::kInout);
+    b.addObjAttributes(tri_net, ObjAttributes().setKeepValue());
+    b.addPo(pn(design_), kept);
+    b.addPo(pn(design_), tri_net);
+    const Module m = finish_or_fail(std::move(b));
+    expectInvalid(checkWellFormed(design_, m),
+                  absl::StrCat("object ",
+                               tri_net.value(),
+                               " (tri_net): constrained net name 'dup_tri' "
+                               "duplicates object ",
+                               kept.value()));
+  }
+
+  // 4. Two invalid BitRanges report the smaller ObjId.
+  {
+    std::vector<ObjId> nodes;
+    ModuleBuilder b = make_chain("attr_two_bad_ranges", nodes);
+    b.setNetName(nodes[2], design_.names().intern("r1"), BitRange(2, 0));
+    b.setNetName(nodes[4], design_.names().intern("r2"), BitRange(1, 0));
+    const Module m = finish_or_fail(std::move(b));
+    expectInvalid(checkWellFormed(design_, m),
+                  absl::StrCat("object ", nodes[2].value()));
+  }
+}
+
+TEST_F(WellFormedTest, AnchoredLoopOutNetNamesSkippedForUniqueness)
+{
+  const ObjAttributes keep = ObjAttributes().setKeepValue();
+  const ObjAttributes locked = ObjAttributes().setFrozenLocked();
+  const NameId dup = design_.names().intern("dup");
+  const NameId same = design_.names().intern("same");
+  const NameId fr = design_.names().intern("fr");
+  auto build_relay =
+      [&](NameId drv_name, bool locked_pi, NameId lo_name, NameId other_name) {
+        ModuleBuilder b;
+        const ObjId a = b.addPi(locked_pi ? drv_name : pn(design_), 1);
+        const ObjId drv
+            = locked_pi ? a : b.addNetAttributes(b.add(Op::kNot, 1, {a}), keep);
+        if (locked_pi) {
+          b.addObjAttributes(drv, locked);
+        } else if (drv_name.isValid()) {
+          b.setNetName(drv, drv_name);
+        }
+        const ObjId lo = b.addLoopOut(1);
+        b.setNetName(lo, lo_name);
+        if (!locked_pi) {
+          b.addObjAttributes(lo, keep);
+        }
+        b.addLoopIn(lo, drv);
+        b.addPo(pn(design_), lo);
+        if (other_name.isValid()) {
+          const ObjId other = b.addNetAttributes(b.add(Op::kNot, 1, {a}), keep);
+          b.setNetName(other, other_name);
+          b.addPo(pn(design_), other);
+        }
+        return b;
+      };
+  // Relay names are aliases of their driver's net and are not checked for
+  // uniqueness on their own.
+  EXPECT_TRUE(check(build_relay(NameId(), false, dup, dup)).ok());
+  EXPECT_TRUE(check(build_relay(same, false, same, NameId())).ok());
+  EXPECT_TRUE(check(build_relay(fr, true, dup, dup)).ok());
+
+  // A protected outer relay behind an unattributed inner relay over a protected
+  // driver is valid and can be dissolved via netProtection().
+  {
+    ModuleBuilder b(pn(design_));
+    const ObjId drv = b.addPi(pn(design_), 1);
+    b.addObjAttributes(drv, keep);
+    const ObjId inner = b.addLoopOut(1);
+    b.addLoopIn(inner, drv);
+    const ObjId outer = b.addLoopOut(1);
+    b.addObjAttributes(outer, keep);
+    b.addLoopIn(outer, inner);
+    b.addPo(pn(design_), outer);
+    absl::StatusOr<Module> mod = std::move(b).finish();
+    ASSERT_TRUE(mod.ok()) << mod.status();
+    EXPECT_TRUE(checkWellFormed(design_, *mod).ok());
+    Editor e(*mod);
+    e.dissolveLoopPair(outer);
+    const absl::Status status = e.commit(design_);
+    EXPECT_TRUE(status.ok()) << status;
+  }
 }
 
 }  // namespace

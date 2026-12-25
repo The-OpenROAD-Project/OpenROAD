@@ -17,6 +17,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "helpers/LirTestUtils.h"
+#include "syn/lir/BitRange.h"
 #include "syn/lir/ConstView.h"
 #include "syn/lir/Design.h"
 #include "syn/lir/Editor.h"
@@ -29,11 +30,13 @@
 #include "syn/lir/RegClassPool.h"
 #include "syn/lir/RegPinTypes.h"
 #include "syn/lir/SourceLoc.h"
+#include "syn/lir/TriTypes.h"
 #include "syn/lir/WellFormed.h"
 
 namespace syn::test {
 namespace {
 
+using ::syn::lir::BitRange;
 using ::syn::lir::checkWellFormed;
 using ::syn::lir::ConstView;
 using ::syn::lir::Design;
@@ -41,7 +44,6 @@ using ::syn::lir::EditMode;
 using ::syn::lir::Editor;
 using ::syn::lir::IdRemap;
 using ::syn::lir::kFaninCountEscape;
-using ::syn::lir::LibCellId;
 using ::syn::lir::ModId;
 using ::syn::lir::Module;
 using ::syn::lir::ModuleBuilder;
@@ -59,6 +61,7 @@ using ::syn::lir::RegOutput;
 using ::syn::lir::regPinBit;
 using ::syn::lir::RegPinType;
 using ::syn::lir::SourceLoc;
+using ::syn::lir::TriPortDir;
 
 // A fresh port name, interned in `design`: every call returns a new one.
 NameId pn(Design& design)
@@ -387,14 +390,14 @@ TEST_F(EditorTest, RenamesPortsAndRejectsDuplicatePortNames)
 
   {
     Editor e(m);
-    e.setName(a, renamed);
+    e.setNetName(a, renamed);
     EXPECT_EQ(m.inputName(0), renamed);
-    EXPECT_EQ(m.objName(a), renamed);
+    EXPECT_EQ(m.netName(a), renamed);
     EXPECT_TRUE(e.commit(design_).ok());
   }
   {
     Editor e(m);
-    e.setName(y, renamed);  // collides with input 0
+    e.setNetName(y, renamed);  // collides with input 0
     EXPECT_THAT(checkWellFormed(design_, m).message(),
                 HasSubstr("input 0 and output 0 have the same name"));
   }
@@ -462,7 +465,7 @@ TEST_F(EditorTest, BulkRedirectToALaterObjectClearsOrdered)
   ModuleBuilder b;
   const ObjId a = b.addPi(pn(design_), 8);
   const ObjId n = b.add(Op::kNot, 8, {a});
-  const ObjId y = b.add(Op::kBuf, 8, {n});
+  const ObjId y = b.add(Op::kNot, 8, {n});
   b.addPo(pn(design_), y);
   const ModId mod_id = addModuleOrFail(design_, std::move(b));
   ASSERT_TRUE(mod_id.isValid());
@@ -594,7 +597,7 @@ TEST(EditorInstanceTest, SetInstModuleRetargetsToTheSameInterface)
   EXPECT_EQ(m.instModule(inst), other);
 }
 
-// Metadata (Editor::inheritMetadata) -----------------------------------------
+// Metadata (Editor::migrateNetMetadata) ---------------------------------------
 
 TEST_F(EditorTest, ReplaceMovesTheNameAndLocationToAnUnnamedNet)
 {
@@ -603,7 +606,7 @@ TEST_F(EditorTest, ReplaceMovesTheNameAndLocationToAnUnnamedNet)
   ModuleBuilder b;
   const ObjId a = b.addPi(pn(design_), 1);
   const ObjId n = b.add(Op::kNot, 1, {a});
-  b.setName(n, name);
+  b.setNetName(n, name);
   b.setObjSourceLoc(n, loc);
   const ObjId po = b.addPo(pn(design_), n);
   const ModId mod_id = addModuleOrFail(design_, std::move(b));
@@ -614,7 +617,7 @@ TEST_F(EditorTest, ReplaceMovesTheNameAndLocationToAnUnnamedNet)
   const ObjId inv = e.add(Op::kXor, 1, {a, e.addConst(1, 1)});
   e.replace(n, inv);
   EXPECT_EQ(m.fanin(po, 0), inv);
-  EXPECT_EQ(m.objName(inv), name);
+  EXPECT_EQ(m.netName(inv), name);
   EXPECT_EQ(m.objSourceLoc(inv), loc);
   EXPECT_TRUE(e.commit(design_).ok()) << e.commit(design_);
 }
@@ -627,10 +630,10 @@ TEST_F(EditorTest, ReplaceKeepsTheNameAndLocationOfANamedReplacement)
   ModuleBuilder b;
   const ObjId a = b.addPi(pn(design_), 1);
   const ObjId n = b.add(Op::kNot, 1, {a});
-  b.setName(n, names.intern("n"));
+  b.setNetName(n, names.intern("n"));
   b.setObjSourceLoc(n, loc_n);
   const ObjId y = b.add(Op::kXor, 1, {a, b.addConst(1, 1)});
-  b.setName(y, names.intern("y"));
+  b.setNetName(y, names.intern("y"));
   b.setObjSourceLoc(y, loc_y);
   b.addPo(pn(design_), n);
   b.addPo(pn(design_), y);
@@ -640,7 +643,7 @@ TEST_F(EditorTest, ReplaceKeepsTheNameAndLocationOfANamedReplacement)
 
   Editor e(m);
   e.replace(n, y);  // the first name wins; n's is dropped
-  EXPECT_EQ(names.name(m.objName(y)), "y");
+  EXPECT_EQ(names.name(m.netName(y)), "y");
   EXPECT_EQ(m.objSourceLoc(y), loc_y);
   EXPECT_TRUE(e.commit(design_).ok()) << e.commit(design_);
 }
@@ -666,7 +669,7 @@ TEST_F(EditorTest, ReplaceOntoPortsAndStateOutputsMovesNothing)
   std::vector<ObjId> nots;
   for (int k = 0; k < 4; ++k) {
     const ObjId n = b.add(Op::kNot, 1, {clk});
-    b.setName(n, names.intern(absl::StrCat("n", k)));
+    b.setNetName(n, names.intern(absl::StrCat("n", k)));
     b.setObjSourceLoc(n, loc);
     b.addPo(pn(design_), n);
     nots.push_back(n);
@@ -682,14 +685,14 @@ TEST_F(EditorTest, ReplaceOntoPortsAndStateOutputsMovesNothing)
   e.replace(nots[0], a);
   e.replace(nots[1], q);
   e.replace(nots[2], lp);
-  EXPECT_EQ(m.objName(a), a_name);
+  EXPECT_EQ(m.netName(a), a_name);
   EXPECT_FALSE(m.objSourceLoc(a).isValid());
-  EXPECT_FALSE(m.objName(q).isValid());
+  EXPECT_FALSE(m.netName(q).isValid());
   EXPECT_FALSE(m.objSourceLoc(q).isValid());
-  EXPECT_FALSE(m.objName(lp).isValid());
+  EXPECT_FALSE(m.netName(lp).isValid());
   EXPECT_FALSE(m.objSourceLoc(lp).isValid());
   e.replace(nots[3], fan);
-  EXPECT_EQ(names.name(m.objName(fan)), "n3");
+  EXPECT_EQ(names.name(m.netName(fan)), "n3");
   EXPECT_EQ(m.objSourceLoc(fan), loc);
   EXPECT_TRUE(e.commit(design_).ok()) << e.commit(design_);
 }
@@ -707,11 +710,11 @@ TEST_F(EditorTest, ReplacingAPiKeepsThePortName)
   Module& m = design_.module(mod_id);
 
   Editor e(m);
-  const ObjId buf = e.add(Op::kBuf, 1, {a});
-  e.replace(c, buf);
-  EXPECT_EQ(m.fanin(m.fanin(po, 0), 0), buf);
-  EXPECT_FALSE(m.objName(buf).isValid());
-  EXPECT_EQ(m.objName(c), c_name);
+  const ObjId inv = e.add(Op::kNot, 1, {a});
+  e.replace(c, inv);
+  EXPECT_EQ(m.fanin(m.fanin(po, 0), 0), inv);
+  EXPECT_FALSE(m.netName(inv).isValid());
+  EXPECT_EQ(m.netName(c), c_name);
   EXPECT_TRUE(e.commit(design_).ok()) << e.commit(design_);
 }
 
@@ -724,7 +727,7 @@ TEST_F(EditorTest, BulkRedirectChainsPassTheNameToTheFinalTarget)
   const ObjId n1 = b.add(Op::kNot, 8, {a});
   const ObjId n2 = b.add(Op::kNot, 8, {a});
   const ObjId n3 = b.add(Op::kNot, 8, {a});
-  b.setName(n3, names.intern("n3"));
+  b.setNetName(n3, names.intern("n3"));
   b.setObjSourceLoc(n3, loc);
   b.addPo(pn(design_), b.add(Op::kXor, 8, {n1, n2, n3}));
   const ModId mod_id = addModuleOrFail(design_, std::move(b));
@@ -734,7 +737,7 @@ TEST_F(EditorTest, BulkRedirectChainsPassTheNameToTheFinalTarget)
   Editor e(m, EditMode::kBulk);
   e.replace(n3, n2);
   e.replace(n2, n1);  // n3 -> n2 -> n1: n2 passes n3's name on
-  EXPECT_EQ(names.name(m.objName(n1)), "n3");
+  EXPECT_EQ(names.name(m.netName(n1)), "n3");
   EXPECT_EQ(m.objSourceLoc(n1), loc);
   EXPECT_TRUE(e.commit(design_).ok()) << e.commit(design_);
 }
@@ -747,7 +750,7 @@ TEST_F(EditorTest, TransferFanoutsMovesNoMetadata)
   const ObjId a = b.addPi(pn(design_), 1);
   const ObjId n = b.add(Op::kNot, 1, {a});
   const ObjId and1 = b.add(Op::kAnd, 1, {n, b.addConst(1, 1)});
-  b.setName(and1, names.intern("x"));
+  b.setNetName(and1, names.intern("x"));
   b.setObjSourceLoc(and1, SourceLoc(names.intern("top.sv"), 7));
   const ObjId po = b.addPo(pn(design_), and1);
   const ModId mod_id = addModuleOrFail(design_, std::move(b));
@@ -757,7 +760,7 @@ TEST_F(EditorTest, TransferFanoutsMovesNoMetadata)
   EXPECT_EQ(e.transferFanouts(and1, n), 1);
   e.remove(and1);
   EXPECT_EQ(m.fanin(po, 0), n);
-  EXPECT_FALSE(m.objName(n).isValid());
+  EXPECT_FALSE(m.netName(n).isValid());
   EXPECT_FALSE(m.objSourceLoc(n).isValid());
   EXPECT_TRUE(e.commit(design_).ok()) << e.commit(design_);
 }
@@ -773,34 +776,30 @@ TEST(EditorMetadataTest, InstanceNamesAreNotNetNames)
   ModuleBuilder b(names.intern("top"));
   const ObjId a = b.addPi(names.intern("a"), 1);
   const ObjId cell = b.add(Op::kCell, 1, {a}, 0);
-  const ObjId mapped = b.addRegisterOut(
-      1, b.regClasses().intern(RegClass::mapped(LibCellId(0))));
-  b.addRegisterIn(mapped, {a});
   const ObjId n = b.add(Op::kNot, 1, {a});
-  b.setName(n, names.intern("n"));
+  b.setNetName(n, names.intern("n"));
   b.setObjSourceLoc(n, loc);
   const ObjId u12 = b.add(Op::kCell, 1, {a}, 0);
-  b.setName(u12, names.intern("U12"));
+  b.setInstName(u12, names.intern("U12"));
   b.addPo(names.intern("y0"), cell);
-  b.addPo(names.intern("y1"), mapped);
   b.addPo(names.intern("y2"), n);
   b.addPo(names.intern("y3"), u12);
   const ModId top = addModuleOrFail(design, std::move(b));
   ASSERT_TRUE(top.isValid());
   Module& m = design.module(top);
-  EXPECT_FALSE(m.takesNetName(cell));
-  EXPECT_FALSE(m.takesNetName(mapped));
-  EXPECT_FALSE(m.nameIsNetName(u12));
-  EXPECT_TRUE(m.takesNetName(n));
+  EXPECT_EQ(m.instName(u12), names.intern("U12"));
+  EXPECT_FALSE(m.netName(u12).isValid());
 
   Editor e(m);
   e.replace(n, cell);
-  EXPECT_FALSE(m.objName(cell).isValid());
-  EXPECT_FALSE(m.objSourceLoc(cell).isValid());
+  EXPECT_EQ(m.netName(cell), names.intern("n"));
+  EXPECT_FALSE(m.instName(cell).isValid());
+  EXPECT_EQ(m.objSourceLoc(cell), loc);
   // A net that replaces a cell does not take its instance name.
-  const ObjId buf = e.add(Op::kBuf, 1, {a});
-  e.replace(u12, buf);
-  EXPECT_FALSE(m.objName(buf).isValid());
+  const ObjId gate = e.add(Op::kNot, 1, {a});
+  e.replace(u12, gate);
+  EXPECT_FALSE(m.netName(gate).isValid());
+  EXPECT_FALSE(m.instName(gate).isValid());
 }
 
 // Identity (Editor.h): owners and kFans -------------------------------------
@@ -1328,21 +1327,22 @@ TEST_F(EditorTest, RefusalIsSticky)
   const ObjId c = b.addPi(pn(design_), 8);
   const ObjId n1 = b.add(Op::kNot, 8, {a});
   const ObjId n2 = b.add(Op::kNot, 8, {a});
-  const ObjId kept = b.add(Op::kXor, 8, {a, c});
+  const ObjId kept = b.add(Op::kBuf, 8, {b.add(Op::kXor, 8, {a, c})});
   const ObjId u = b.add(Op::kInst, 0, {a}, pair.value());
   const ObjId f = b.add(Op::kFan, 8, {u}, 0);
   b.addPo(pn(design_), n1);
   b.addPo(pn(design_), n2);
   b.addPo(pn(design_), f);
-  b.addObjAttributes(kept, ObjAttributes().setDontTouch());
+  b.addObjAttributes(kept, ObjAttributes().setKeepValue());
   const ModId mod_id = addModuleOrFail(design_, std::move(b));
   ASSERT_TRUE(mod_id.isValid());
   Module& m = design_.module(mod_id);
+  ASSERT_TRUE(checkWellFormed(design_, m).ok()) << checkWellFormed(design_, m);
   const uint64_t checksum = m.checksum(design_);
   const int64_t revision = m.revision();
 
   Editor e(m);
-  e.remove(kept);  // refused: dont_touch
+  e.remove(kept);  // refused: keep_value
   ASSERT_FALSE(e.ok());
   const absl::Status first = e.status();
   EXPECT_EQ(first.code(), absl::StatusCode::kFailedPrecondition);
@@ -1357,12 +1357,12 @@ TEST_F(EditorTest, RefusalIsSticky)
   e.setFanin(n2, 0, c);
   e.setFanins(n2, {c});
   e.setData(n2, 1);
-  e.setName(n2, design_.names().intern("renamed"));
+  e.setNetName(n2, design_.names().intern("renamed"));
   e.setObjAttributes(n2, ObjAttributes().setDontTouch());
   e.setObjAttributes(kept, ObjAttributes());
   e.setModuleSourceLoc(SourceLoc{});
   e.setObjSourceLoc(n2, SourceLoc{});
-  e.inheritMetadata(n1, n2);
+  e.migrateNetMetadata(n1, n2);
   EXPECT_EQ(e.transferFanouts(n2, n1), 0);
   e.replace(n2, n1);
   e.remove(n2);
@@ -1380,10 +1380,10 @@ TEST_F(EditorTest, RefusalIsSticky)
   e.setFanin(ObjId(), 0, ObjId());
   e.setFanins(ObjId(), {ObjId()});
   e.setData(ObjId(), 0);
-  e.setName(ObjId(), NameId());
+  e.setNetName(ObjId(), NameId());
   e.setObjAttributes(ObjId(), ObjAttributes());
   e.setObjSourceLoc(ObjId(), SourceLoc{});
-  e.inheritMetadata(ObjId(), ObjId());
+  e.migrateNetMetadata(ObjId(), ObjId());
   EXPECT_EQ(e.transferFanouts(ObjId(), ObjId()), 0);
   e.replace(ObjId(), ObjId());
   e.dissolveLoopPair(ObjId());
@@ -1414,7 +1414,7 @@ TEST_F(EditorTest, BulkRefusalKeepsTheAcceptedRedirects)
   const ObjId po2 = b.addPo(pn(design_), n2);
   const ObjId po3 = b.addPo(pn(design_), kept);
   b.addPo(pn(design_), n1);
-  b.addObjAttributes(kept, ObjAttributes().setDontTouch());
+  b.addObjAttributes(kept, ObjAttributes().setKeepValue());
   const ModId mod_id = addModuleOrFail(design_, std::move(b));
   ASSERT_TRUE(mod_id.isValid());
   Module& m = design_.module(mod_id);
@@ -1465,6 +1465,215 @@ TEST_F(EditorTest, ReserveChecksTheCapacityUpFront)
   EXPECT_FALSE(e.add(Op::kNot, 8, {y}).isValid());
   expectRefused(
       e, design_, absl::StatusCode::kResourceExhausted, "module is full");
+}
+
+TEST_F(EditorTest, MigrateNetMetadataBumpsRevisionAndGuardsPiTargets)
+{
+  const auto intern
+      = [&](std::string_view s) { return design_.names().intern(s); };
+  ModuleBuilder cb(intern("mig_child"));
+  cb.addPo(pn(design_), cb.add(Op::kNot, 1, {cb.addPi(pn(design_), 1)}));
+  const ModId child = addModuleOrFail(design_, std::move(cb));
+  ASSERT_TRUE(child.isValid());
+  const NameId file = intern("mig.sv");
+  const SourceLoc pi_loc(file, 10);
+  const SourceLoc gate_loc(file, 20);
+
+  ModuleBuilder b(intern("migrate_meta"));
+  const ObjId clk = b.addPi(intern("clk"), 1);
+  const ObjId pi = b.addPi(intern("pi_src"), 1);
+  b.setObjSourceLoc(pi, pi_loc);
+  const ObjId unread_pi = b.addPi(intern("unread_pi"), 1);
+  b.setObjSourceLoc(unread_pi, pi_loc);
+  const ObjId a = b.addPi(intern("a"), 1);
+
+  const ObjId g_from = b.add(Op::kNot, 1, {a});
+  b.setNetName(g_from, intern("net_from"));
+  b.setObjSourceLoc(g_from, gate_loc);
+  const ObjId g_to = b.add(Op::kNot, 1, {a});
+  const ObjId g_already = b.add(Op::kNot, 1, {a});
+  b.setNetName(g_already, intern("net_already"));
+  b.setObjSourceLoc(g_already, SourceLoc(file, 99));
+  const ObjId g_pi_target = b.add(Op::kNot, 1, {a});
+  const ObjId g_unread_pi_target = b.add(Op::kNot, 1, {a});
+
+  const ObjId c_target = b.addConst(1, 0);
+  const ObjId u_target = b.add(Op::kUndriven, 1, {});
+  const RegClassId rc = flop(b);
+  const ObjId reg_from = b.addRegisterOut(1, rc);
+  b.addRegisterIn(reg_from, {a, clk});
+  b.setNetName(reg_from, intern("same_reg"));
+  b.setInstName(reg_from, intern("u_reg_from"));
+  const ObjId reg_to = b.addRegisterOut(1, rc);
+  b.addRegisterIn(reg_to, {a, clk});
+  b.setNetName(reg_to, intern("same_reg"));
+  const ObjId lo_target = b.addLoopOut(1);
+  b.addLoopIn(lo_target, a);
+  const ObjId inst_target = b.add(Op::kInst, 0, {a}, child.value());
+  const ObjId tri_net = b.addTriNet(1);
+  const ObjId tri_drv_target = b.addTriDrive(tri_net, a, a);
+
+  // Keep `pi` read (leaving `unread_pi` with zero readers for Case 3).
+  b.addPo(pn(design_), pi);
+  b.addTriPort(intern("io"), tri_net, TriPortDir::kInout);
+
+  const ModId mod_id = addModuleOrFail(design_, std::move(b));
+  ASSERT_TRUE(mod_id.isValid());
+  Module& m = design_.module(mod_id);
+
+  Editor e(design_, m, EditMode::kIncremental);
+
+  // 1. Direct migrateNetMetadata() bumps revision when writing metadata, and
+  //    leaves revision unchanged when nothing is written.
+  {
+    const int64_t rev0 = m.revision();
+    e.migrateNetMetadata(g_from, g_to);
+    EXPECT_GT(m.revision(), rev0);
+    EXPECT_EQ(m.netName(g_to), intern("net_from"));
+    EXPECT_EQ(m.objSourceLoc(g_to), gate_loc);
+
+    const int64_t rev1 = m.revision();
+    e.migrateNetMetadata(g_from, g_already);
+    EXPECT_EQ(m.revision(), rev1);
+
+    const int64_t rev2 = m.revision();
+    e.migrateNetMetadata(reg_from, reg_to);
+    EXPECT_EQ(m.revision(), rev2);  // reg_to has a (derived) instance name
+    EXPECT_FALSE(m.instName(reg_to).isValid());
+    // Clear the source instName since migrateNetMetadata() does not remove
+    // reg_from, keeping explicit instNames unique for commit().
+    e.setInstName(reg_from, NameId());
+  }
+
+  // 2. kPi SourceLoc migration respects aliasMayNameNet() and
+  //    refuses to leak onto kConst/kUndriven/kRegOut/kLoopOut/kInst/kTriDrive.
+  for (const ObjId ineligible :
+       {c_target, u_target, reg_to, lo_target, inst_target, tri_drv_target}) {
+    const int64_t rev_before = m.revision();
+    e.migrateNetMetadata(pi, ineligible);
+    EXPECT_FALSE(m.objSourceLoc(ineligible).isValid());
+    EXPECT_EQ(m.revision(), rev_before);
+  }
+  {
+    const int64_t rev_before = m.revision();
+    e.migrateNetMetadata(pi, g_pi_target);
+    EXPECT_EQ(m.objSourceLoc(g_pi_target), pi_loc);
+    EXPECT_GT(m.revision(), rev_before);
+  }
+
+  // 3. replace(unread_pi, to) bumps revision when migrating kPi SourceLoc.
+  {
+    const int64_t rev_before = m.revision();
+    e.replace(unread_pi, g_unread_pi_target);
+    EXPECT_EQ(m.objSourceLoc(g_unread_pi_target), pi_loc);
+    EXPECT_GT(m.revision(), rev_before);
+  }
+
+  // 4. Same-name migrateNetMetadata() leaves BitRange unset on both unanchored
+  //    and netAnchored() targets lacking one (ranges travel with name only).
+  {
+    const ObjId src_br = e.add(Op::kNot, 4, {e.addConst(4, 0)});
+    const ObjId dst_br = e.add(Op::kNot, 4, {e.addConst(4, 0)});
+    const ObjId dst_keep = e.add(Op::kBuf, 4, {e.addConst(4, 0)});
+    const NameId bus = intern("same_bus");
+    const BitRange hi = BitRange::descending(4, 4);
+    e.setNetName(src_br, bus, hi);
+    e.setNetName(dst_br, bus);
+    e.setNetName(dst_keep, bus);
+    e.setObjAttributes(dst_keep, ObjAttributes().setKeepValue());
+
+    const int64_t rev_before = m.revision();
+    e.migrateNetMetadata(src_br, dst_br);
+    EXPECT_FALSE(m.bitRange(dst_br).has_value());  // travels with name only
+    EXPECT_EQ(m.revision(), rev_before);
+
+    const int64_t rev_keep = m.revision();
+    e.migrateNetMetadata(src_br, dst_keep);
+    EXPECT_FALSE(m.bitRange(dst_keep).has_value());
+    EXPECT_EQ(m.revision(), rev_keep);
+  }
+
+  const absl::Status status = e.commit(design_);
+  EXPECT_TRUE(status.ok()) << status;
+}
+
+TEST_F(EditorTest, BulkReplacedPortMeansItsReplacementUntilApplied)
+{
+  const auto intern
+      = [&](std::string_view s) { return design_.names().intern(s); };
+  struct GatedPort
+  {
+    Module* m = nullptr;
+    ObjId a;
+    ObjId x;
+    ObjId y;
+    ObjId po;
+  };
+  const auto make = [&] {
+    ModuleBuilder b;
+    const ObjId a = b.addPi(intern("a"), 1);
+    const ObjId en = b.addPi(intern("en"), 1);
+    const ObjId c = b.addPi(intern("c"), 1);
+    const ObjId x = b.add(Op::kAnd, 1, {en, c});
+    const ObjId y = b.add(Op::kOr, 1, {en, c});
+    const ObjId po = b.addPo(intern("po"), a);
+    const ModId id = addModuleOrFail(design_, std::move(b));
+    return GatedPort{
+        .m = id.isValid() ? &design_.module(id) : nullptr,
+        .a = a,
+        .x = x,
+        .y = y,
+        .po = po,
+    };
+  };
+
+  for (const bool undo : {true, false}) {
+    SCOPED_TRACE(undo ? "undo" : "twice");
+    const GatedPort g = make();
+    ASSERT_NE(g.m, nullptr);
+    Editor e(*g.m, EditMode::kBulk);
+    e.replace(g.a, g.x);
+    ASSERT_TRUE(e.ok()) << e.status();
+    const ObjId from = undo ? g.x : g.a;
+    const ObjId to = undo ? g.a : g.y;
+    EXPECT_FALSE(e.canReplace(from, to));
+    EXPECT_TRUE(e.ok());
+    e.replace(from, to);
+    expectRefused(e,
+                  design_,
+                  absl::StatusCode::kFailedPrecondition,
+                  "is already replaced");
+    EXPECT_FALSE(g.m->isDead(g.x));
+    EXPECT_EQ(g.m->fanin(g.po, 0), g.x);
+  }
+
+  const GatedPort g = make();
+  ASSERT_NE(g.m, nullptr);
+  Editor e(*g.m, EditMode::kBulk);
+  e.replace(g.a, g.x);
+  e.applyRedirects();
+  e.setFanin(g.x, 1, g.a);
+  const absl::Status status = e.commit(design_);
+  ASSERT_TRUE(status.ok()) << status;
+  EXPECT_EQ(g.m->fanin(g.po, 0), g.x);
+  EXPECT_EQ(g.m->fanin(g.x, 1), g.a);
+}
+
+TEST_F(EditorTest, SweepRemovesFanWithoutOwner)
+{
+  // sweep() must not read OOB on a 0-fanin kFan.
+  Design unchecked;
+  const Design::ExclusiveWriteScope write(unchecked);
+  ModuleBuilder b(unchecked.names().intern("malformed_kfan_sweep"));
+  const ObjId a = b.addPi(unchecked.names().intern("a"), 1);
+  const ObjId bad_fan = b.add(Op::kFan, 1, {}, 0);
+  b.addPo(unchecked.names().intern("y"), a);
+  const ModId id = addModuleOrFail(unchecked, std::move(b));
+  ASSERT_TRUE(id.isValid());
+  Module& m = unchecked.module(id);
+  Editor e(m);
+  EXPECT_EQ(e.sweep(), 1);
+  EXPECT_TRUE(m.isDead(bad_fan));
 }
 
 }  // namespace

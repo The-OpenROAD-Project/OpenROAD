@@ -386,12 +386,17 @@ TEST(TraversalTest, LoopPairDriverHandlesChainsSelfLoopAndUnpairedLoopOut)
   EXPECT_EQ(loopPairDriver(*m, drv), drv);
   EXPECT_EQ(loopPairDriver(*m, self_l), self_l);
 
-  // Unpaired LoopOut and zero-fanin LoopIn return the LoopOut itself safely.
+  // Single-step loopInputDriver() returns the direct kLoopIn fanin or invalid.
+  EXPECT_EQ(m->loopInputDriver(l1), l2);
+  EXPECT_EQ(m->loopInputDriver(l3), drv);
+  EXPECT_EQ(m->loopInputDriver(self_l), self_l);
+
+  // An unpaired LoopOut returns itself (loopPairDriver) or invalid
+  // (loopInputDriver) safely.
   Editor e(*m);
   const ObjId unpaired = e.addLoopOut(2);
   EXPECT_EQ(loopPairDriver(*m, unpaired), unpaired);
-  e.setFanins(l1_in, {});
-  EXPECT_EQ(loopPairDriver(*m, l1), l1);
+  EXPECT_FALSE(m->loopInputDriver(unpaired).isValid());
 }
 
 }  // namespace
