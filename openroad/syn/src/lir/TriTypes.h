@@ -42,8 +42,10 @@ constexpr std::string_view triNetKindName(TriNetKind kind)
   return "?";
 }
 
-// Merges two TriNetKinds when bits union across a TriPin (kTri is neutral;
-// conflicting non-kTri kinds return std::nullopt).
+// The kind of the net that results when a child is inlined and a TriPin joins
+// two kTriNets. kTri takes the other kind; two different other kinds give
+// std::nullopt. checkWellFormed() does not compare the kinds of a TriPin and
+// its port.
 constexpr std::optional<TriNetKind> mergeTriNetKind(TriNetKind a, TriNetKind b)
 {
   if (a == TriNetKind::kTri) {

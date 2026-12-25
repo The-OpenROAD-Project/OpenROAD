@@ -207,11 +207,11 @@ ObjId loopPairDriver(const Module& m, ObjId id)
     if (m.op(id) != Op::kLoopOut) {
       return id;
     }
-    const ObjId loop_in = m.stateIn(id);
-    if (!loop_in.isValid() || m.faninCount(loop_in) == 0) {
+    const ObjId driver = m.loopInputDriver(id);
+    if (!m.isValid(driver)) {
       return id;
     }
-    id = m.fanin(loop_in, 0);
+    id = driver;
   }
   return id;
 }

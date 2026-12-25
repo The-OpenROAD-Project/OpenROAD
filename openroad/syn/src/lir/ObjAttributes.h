@@ -2,10 +2,8 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 // Per-object optimization restrictions (instance and net attributes).
-// Permission predicates are enforced by Editor and preserved across
+// Enforced by Editor, validated by checkWellFormed(), and preserved across
 // ModuleBuilder and compaction; passes should query the permission predicates.
-// Note: full placement, witness, and loop-relay checks in checkWellFormed()
-// and Editor::lockFrozenNets() are staged for a follow-up change.
 
 #pragma once
 
@@ -48,8 +46,9 @@ class ObjAttributes
   // Instance attributes (valid only on isInstanceOp(op)).
   // Never removed, replaced, rewired, renamed or resized.
   constexpr bool dontTouch() const { return dont_touch_; }
-  // Explicit sizing lock: only the master may change within its family of
-  // equivalent cells. Enforces the same Editor rules as isConstrained().
+  // Explicit sizing lock: only the library cell or register class may change,
+  // within its family of equivalent cells. Enforces the same Editor rules as
+  // isConstrained().
   constexpr bool sizeOnly() const { return size_only_; }
   // Timing-constrained instance: same Editor permissions as sizeOnly()
   // (resizing allowed; instance name and fanins fixed); kept separate for
@@ -67,12 +66,11 @@ class ObjAttributes
   constexpr bool keepValue() const { return keep_value_; }
   // Do-not-touch net: never removed, replaced, or renamed, and readers do not
   // disconnect. Unlocked during RTL lowering (`canAddReader()` is true); locked
-  // per net once fanout membership is frozen (see frozenLocked() /
-  // pinsFrozen()).
+  // per net by Editor::lockFrozenNets() (see frozenLocked() / pinsFrozen()).
   constexpr bool frozen() const { return frozen_; }
   // Per-net fanout-membership lock (implies `frozen()`, invalid on Op::kBuf):
   // `canAddReader()` becomes false and live non-kFan readers carry
-  // `pinsFrozen()`.
+  // `pinsFrozen()` (set by Editor::lockFrozenNets() or gate-level import).
   constexpr bool frozenLocked() const { return frozen_locked_; }
   // Reader-side witness: true iff this live non-kFan object reads at least one
   // `frozenLocked()` driver. Folded into `canRemove()` so passes skip locked
@@ -120,10 +118,11 @@ class ObjAttributes
   constexpr bool canMoveReadersOff() const;
   // New readers may connect to this driver (false when frozenLocked()).
   constexpr bool canAddReader() const { return !frozen_locked_; }
-  // Fanins (and data other than the master) may change. Non-frozen fanins may
-  // rewire even with pinsFrozen(); frozen slots stay connected.
+  // Fanins (and data other than the library cell or register class) may change.
+  // Non-frozen fanins may rewire even with pinsFrozen(); frozen slots stay
+  // connected.
   constexpr bool canRestructure() const;
-  // Master (kCell LibCellId, kRegOut RegClassId) may change.
+  // Library cell (kCell) or register class (kRegOut) may change.
   constexpr bool canResize() const { return !dont_touch_; }
   // True if keepValue() or frozen() anchors the net (never instance-only
   // isConstrained()).
@@ -159,11 +158,12 @@ class ObjAttributes
 static_assert(sizeof(ObjAttributes) == 2, "ObjAttributes must stay two bytes");
 static_assert(std::is_trivially_copyable_v<ObjAttributes>);
 
-// True when a kLoopOut/kLoopIn pair is a valid constraint relay for its
-// kLoopIn's driver: `loop_out` carries only net protection subsumed by `driver`
-// with matching frozenLocked(), and `loop_in` carries pinsFrozen() iff `driver`
-// is frozenLocked() (and no other attributes).
-constexpr bool isValidLoopPairRelay(ObjAttributes loop_out,
+// True when a kLoopOut/kLoopIn pair's attributes are valid for `driver`, the
+// attributes of the net that drives the pair, found by looking through other
+// loop pairs: `loop_out` carries only net protection subsumed by `driver` with
+// matching frozenLocked(), and `loop_in` carries pinsFrozen() iff `driver` is
+// frozenLocked() (and no other attributes).
+constexpr bool isValidLoopPairAttrs(ObjAttributes loop_out,
                                     ObjAttributes loop_in,
                                     ObjAttributes driver);
 
@@ -330,7 +330,7 @@ constexpr uint64_t ObjAttributes::checksum() const
   return checksumCombine(kChecksumSeed, bits);
 }
 
-constexpr bool isValidLoopPairRelay(ObjAttributes loop_out,
+constexpr bool isValidLoopPairAttrs(ObjAttributes loop_out,
                                     ObjAttributes loop_in,
                                     ObjAttributes driver)
 {

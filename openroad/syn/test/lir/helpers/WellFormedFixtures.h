@@ -57,7 +57,7 @@ class WellFormedTest : public ::testing::Test
   std::string error(lir::ModuleBuilder&& builder)
   {
     const absl::Status status = check(std::move(builder));
-    EXPECT_FALSE(status.ok());
+    EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument) << status;
     return std::string(status.message());
   }
 

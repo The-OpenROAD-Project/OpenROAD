@@ -4,61 +4,106 @@
 #include "syn/lir/ModuleBuilder.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <limits>  // IWYU pragma: keep (used in asserts)
+#include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "syn/lir/BitRange.h"
 #include "syn/lir/ConstPool.h"
 #include "syn/lir/ConstView.h"
 #include "syn/lir/Design.h"
 #include "syn/lir/Ids.h"
 #include "syn/lir/Module.h"
+#include "syn/lir/ModuleEditObserver.h"
+#include "syn/lir/NameInterner.h"
+#include "syn/lir/NetNamePriority.h"
 #include "syn/lir/ObjAttributes.h"
 #include "syn/lir/Op.h"
 #include "syn/lir/SourceLoc.h"
+#include "syn/lir/TriTypes.h"
 #include "syn/lir/WellFormed.h"
 
 namespace syn::lir {
 
 namespace {
 
-// Ops that add() refuses because they have dedicated methods or are not
-// implemented yet.
-bool hasDedicatedMethod(Op op)
+// Bits [lsb, lsb + width) of a net declared as `range`.
+BitRange sliceRange(std::optional<BitRange> range, int lsb, int width)
 {
-  return op == Op::kPi || op == Op::kPo || op == Op::kConst || isStateOut(op)
-         || isStateIn(op);
+  const int32_t start = range.has_value() ? range->bitIndex(lsb) : lsb;
+  return width > 1 && range.has_value() && range->isAscending()
+             ? BitRange::ascending(start, width)
+             : BitRange::descending(start, width);
 }
 
-bool sameWidths(const Module& a,
-                std::span<const ObjId> a_ports,
-                const Module& b,
-                std::span<const ObjId> b_ports)
+// Gives every object its best offer. `target(i)` is the object that offer `i`
+// is for (invalid: none). `rank(i)` is asked for only when offers compete.
+template <typename Target, typename Rank, typename Write>
+void awardBestOffers(size_t num_objs,
+                     size_t num_offers,
+                     const NameInterner* names,
+                     Target target,
+                     Rank rank,
+                     Write write)
 {
-  if (a_ports.size() != b_ports.size()) {
-    return false;
+  std::vector<ObjIndex> best;  // by object: 1 + its best offer
+  for (size_t i = 0; i < num_offers; ++i) {
+    const ObjId id = target(i);
+    if (!id.isValid()) {
+      continue;
+    }
+    if (best.empty()) {
+      best.assign(num_objs, 0);
+    }
+    ObjIndex& slot = best[id.value()];
+    if (slot != 0) {
+      NetNameCandidate offer = rank(i);
+      NetNameCandidate incumbent = rank(slot - 1);
+      if (offer.constraint_rank == incumbent.constraint_rank
+          && offer.alias_depth == incumbent.alias_depth) {
+        // Scans the text, so only when it can matter.
+        offer.is_generated = isGeneratedNetName(offer.name, names);
+        incumbent.is_generated = isGeneratedNetName(incumbent.name, names);
+      }
+      if (!isPreferredNetName(offer, incumbent, names)) {
+        continue;
+      }
+    }
+    slot = static_cast<ObjIndex>(i + 1);
   }
-  const int n = static_cast<int>(a_ports.size());
-  for (int i = 0; i < n; ++i) {
-    if (a.width(a_ports[i]) != b.width(b_ports[i])) {
-      return false;
+  for (size_t i = 0; i < best.size(); ++i) {
+    if (best[i] != 0) {
+      write(ObjId(static_cast<ObjIndex>(i)), best[i] - 1);
     }
   }
-  return true;
 }
 
 }  // namespace
 
-ModuleBuilder::ModuleBuilder(NameId name)
+// Construction & configuration ------------------------------------------------
+
+ModuleBuilder::ModuleBuilder()
+{
+  // Stage net_names_ densely on fresh builds to avoid flat_hash_map rehashing;
+  // keep inst_names_ sparse (most RTL/synthesized modules have few explicit
+  // instance names; finish() repacks both tables).
+  module_.net_names_.beginDenseBuild();
+}
+
+ModuleBuilder::ModuleBuilder(NameId name) : ModuleBuilder()
 {
   module_.name_ = name;
 }
@@ -68,22 +113,25 @@ ModuleBuilder::ModuleBuilder(const Module& src) : src_(&src)
   module_.name_ = src.name();
   module_.attributes_ = src.attributes();
   module_.source_loc_ = src.sourceLoc();
-  // install() keeps the interface, so the operator spec still holds.
+  if (src.net_names_.isDense()) {
+    module_.net_names_.beginDenseBuild();
+  }
+  if (src.inst_names_.isDense()) {
+    module_.inst_names_.beginDenseBuild();
+  }
+  if (src.obj_locs_.isDense()) {
+    module_.obj_locs_.beginDenseBuild();
+  }
+  // install() keeps the interface, so the operator spec still holds, but the
+  // rebuilt gates may no longer match its architecture.
   module_.impl_ = src.impl_;
+  if (module_.impl_.has_value()) {
+    module_.impl_->modified = true;
+  }
   // Same class ids, so copy() keeps a register's class as is.
   module_.reg_classes_ = src.reg_classes_;
   src_map_.assign(src.size(), ObjId());
-  const int num_inputs = static_cast<int>(src.inputs().size());
-  for (int port = 0; port < num_inputs; ++port) {
-    const ObjId pi = src.inputs()[port];
-    const ObjId id = addPi(src.inputName(port), src.width(pi));
-    if (!id.isValid()) {
-      return;
-    }
-    src_map_[pi.value()] = id;
-    addObjAttributes(id, src.objAttributes(pi));
-    setObjSourceLoc(id, src.objSourceLoc(pi));
-  }
+  copySourceInputs(src);
 }
 
 void ModuleBuilder::reserve(int64_t objects, int64_t fanin_slots)
@@ -93,20 +141,20 @@ void ModuleBuilder::reserve(int64_t objects, int64_t fanin_slots)
   module_.fanins_.reserve(static_cast<size_t>(fanin_slots));
 }
 
-void ModuleBuilder::setModuleName(NameId name)
+void ModuleBuilder::hintDenseInstNames()
 {
-  module_.name_ = name;
+  if (!module_.inst_names_.isDense() && module_.inst_names_.empty()) {
+    module_.inst_names_.beginDenseBuild();
+  }
 }
 
-void ModuleBuilder::setModuleAttributes(const ModuleAttributes& attributes)
+void ModuleBuilder::setNameInterner(NameInterner* names)
 {
-  module_.attributes_ = attributes;
+  names_ = names;
+  mutable_names_ = names;
 }
 
-void ModuleBuilder::setModuleSourceLoc(SourceLoc loc)
-{
-  module_.source_loc_ = loc;
-}
+// Adding objects --------------------------------------------------------------
 
 ObjId ModuleBuilder::addPi(NameId name, int width)
 {
@@ -114,7 +162,7 @@ ObjId ModuleBuilder::addPi(NameId name, int width)
     return ObjId();
   }
   assert(module_.inputs_.size()
-         <= static_cast<size_t>(std::numeric_limits<int>::max()));
+         < static_cast<size_t>(std::numeric_limits<int>::max()));
   const int port = static_cast<int>(module_.inputs_.size());
   const ObjId id = append(Op::kPi, width, {}, static_cast<ObjIndex>(port));
   if (id.isValid()) {
@@ -130,7 +178,7 @@ ObjId ModuleBuilder::addPo(NameId name, ObjId driver)
     return ObjId();
   }
   assert(module_.outputs_.size()
-         <= static_cast<size_t>(std::numeric_limits<int>::max()));
+         < static_cast<size_t>(std::numeric_limits<int>::max()));
   const int port = static_cast<int>(module_.outputs_.size());
   if (!name.isValid() && src_ != nullptr
       && port < std::ssize(src_->outputs())) {
@@ -147,6 +195,82 @@ ObjId ModuleBuilder::addPo(NameId name, ObjId driver)
   return id;
 }
 
+void ModuleBuilder::addTriPort(NameId name,
+                               ObjId tri_net,
+                               TriPortDir dir,
+                               std::optional<BitRange> range)
+{
+  if (!ok()) {
+    return;
+  }
+  if (isPlaceholder(tri_net) || !module_.isValid(tri_net)
+      || module_.op(tri_net) != Op::kTriNet) {
+    fail(absl::StrCat(
+        "addTriPort(): object ", tri_net.value(), " is not a tri_net"));
+    return;
+  }
+  assert(module_.tri_ports_.size()
+         < static_cast<size_t>(std::numeric_limits<int>::max()));
+  const int port = static_cast<int>(module_.tri_ports_.size());
+  if (!name.isValid() && src_ != nullptr && port < src_->numTriPorts()) {
+    name = src_->triPort(port).name;
+  }
+  module_.tri_ports_.push_back(
+      TriPort{.net = tri_net, .name = name, .dir = dir, .range = range});
+}
+
+void ModuleBuilder::addTriPin(ObjId owner,
+                              int pin,
+                              ObjId tri_net,
+                              int net_lsb,
+                              int pin_lsb,
+                              int width)
+{
+  if (!ok()) {
+    return;
+  }
+  if (isPlaceholder(owner) || !module_.isValid(owner)
+      || module_.op(owner) != Op::kInst) {
+    fail(
+        absl::StrCat("addTriPin(): object ", owner.value(), " is not an Inst"));
+    return;
+  }
+  if (isPlaceholder(tri_net) || !module_.isValid(tri_net)
+      || module_.op(tri_net) != Op::kTriNet) {
+    fail(absl::StrCat(
+        "addTriPin(): object ", tri_net.value(), " is not a tri_net"));
+    return;
+  }
+  assert(module_.tri_pins_.size()
+         < static_cast<size_t>(std::numeric_limits<int>::max()));
+  module_.tri_pins_.push_back(TriPin{
+      .owner = owner,
+      .net = tri_net,
+      .pin = pin,
+      .net_lsb = net_lsb,
+      .pin_lsb = pin_lsb,
+      .width = width,
+  });
+}
+
+void ModuleBuilder::addTriPin(ObjId owner, int pin, ObjId tri_net)
+{
+  if (!ok()) {
+    return;
+  }
+  const int w = (!isPlaceholder(tri_net) && module_.isValid(tri_net))
+                    ? module_.width(tri_net)
+                    : 0;
+  addTriPin(owner, pin, tri_net, 0, 0, w);
+}
+
+bool ModuleBuilder::canAdd(Op op)
+{
+  return static_cast<int>(op) < kNumOps && op != Op::kPi && op != Op::kPo
+         && op != Op::kConst && !isStateOut(op) && !isStateIn(op)
+         && op != Op::kTriNet && op != Op::kTriDrive && !isReserved(op);
+}
+
 ObjId ModuleBuilder::add(Op op,
                          int width,
                          std::span<const ObjId> fanins,
@@ -155,12 +279,15 @@ ObjId ModuleBuilder::add(Op op,
   if (!ok()) {
     return ObjId();
   }
-  if (static_cast<int>(op) >= kNumOps || hasDedicatedMethod(op)
-      || isReserved(op)) {
+  if (!canAdd(op)) {
     fail(absl::StrCat("add() cannot create a '", opName(op), "' object"));
     return ObjId();
   }
   if (!checkFanins(fanins)) {
+    return ObjId();
+  }
+  if (op == Op::kFan && !fanins.empty() && isPlaceholder(fanins[0])) {
+    fail("add(): the owner of a kFan cannot be a placeholder");
     return ObjId();
   }
   return append(op, width, fanins, data);
@@ -247,11 +374,8 @@ void ModuleBuilder::setRegisterClass(ObjId reg_out, RegClassId reg_class)
   if (!ok()) {
     return;
   }
-  if (isPlaceholder(reg_out) || !module_.isValid(reg_out)
-      || module_.op(reg_out) != Op::kRegOut) {
-    fail(absl::StrCat("setRegisterClass(): object ",
-                      reg_out.value(),
-                      " is not a register output"));
+  if (!checkStateOutTarget(
+          reg_out, Op::kRegOut, "setRegisterClass()", PairLinkCheck::kAny)) {
     return;
   }
   if (!reg_class.isValid()) {
@@ -266,17 +390,8 @@ ObjId ModuleBuilder::addRegisterIn(ObjId reg_out, std::span<const ObjId> pins)
   if (!ok()) {
     return ObjId();
   }
-  if (isPlaceholder(reg_out) || !module_.isValid(reg_out)
-      || module_.op(reg_out) != Op::kRegOut) {
-    fail(absl::StrCat("addRegisterIn(): object ",
-                      reg_out.value(),
-                      " is not a register output"));
-    return ObjId();
-  }
-  if (module_.stateIn(reg_out).isValid()) {
-    fail(absl::StrCat("addRegisterIn(): register output ",
-                      reg_out.value(),
-                      " already has an input"));
+  if (!checkStateOutTarget(
+          reg_out, Op::kRegOut, "addRegisterIn()", PairLinkCheck::kUnlinked)) {
     return ObjId();
   }
   if (!checkFanins(pins)) {
@@ -305,16 +420,8 @@ ObjId ModuleBuilder::addLoopIn(ObjId loop_out, ObjId driver)
   if (!ok()) {
     return ObjId();
   }
-  if (isPlaceholder(loop_out) || !module_.isValid(loop_out)
-      || module_.op(loop_out) != Op::kLoopOut) {
-    fail(absl::StrCat(
-        "addLoopIn(): object ", loop_out.value(), " is not a loop output"));
-    return ObjId();
-  }
-  if (module_.stateIn(loop_out).isValid()) {
-    fail(absl::StrCat("addLoopIn(): loop output ",
-                      loop_out.value(),
-                      " already has an input"));
+  if (!checkStateOutTarget(
+          loop_out, Op::kLoopOut, "addLoopIn()", PairLinkCheck::kUnlinked)) {
     return ObjId();
   }
   if (!checkFanins(std::span(&driver, 1))) {
@@ -337,6 +444,53 @@ ObjId ModuleBuilder::addLoopIn(ObjId loop_out, ObjId driver)
   return id;
 }
 
+ObjId ModuleBuilder::addTriNet(int width, TriNetKind kind)
+{
+  if (!ok()) {
+    return ObjId();
+  }
+  return append(Op::kTriNet, width, {}, static_cast<ObjIndex>(kind));
+}
+
+ObjId ModuleBuilder::addTriDrive(ObjId tri_net, ObjId enable, ObjId data)
+{
+  if (!ok()) {
+    return ObjId();
+  }
+  if (isPlaceholder(tri_net) || !module_.isValid(tri_net)
+      || module_.op(tri_net) != Op::kTriNet) {
+    fail(absl::StrCat(
+        "addTriDrive(): object ", tri_net.value(), " is not a tri_net"));
+    return ObjId();
+  }
+  const std::array<ObjId, 2> fanins = {enable, data};
+  if (!checkFanins(fanins)) {
+    return ObjId();
+  }
+  const int w = module_.width(tri_net);
+  if (width(enable) != w) {
+    fail(absl::StrCat("addTriDrive(): tri_net ",
+                      tri_net.value(),
+                      " has width ",
+                      w,
+                      " but enable has width ",
+                      width(enable)));
+    return ObjId();
+  }
+  if (width(data) != w) {
+    fail(absl::StrCat("addTriDrive(): tri_net ",
+                      tri_net.value(),
+                      " has width ",
+                      w,
+                      " but data has width ",
+                      width(data)));
+    return ObjId();
+  }
+  return append(Op::kTriDrive, w, fanins, tri_net.value());
+}
+
+// Placeholders ----------------------------------------------------------------
+
 ObjId ModuleBuilder::addPlaceholder(int width)
 {
   assert(width >= 0);
@@ -345,7 +499,7 @@ ObjId ModuleBuilder::addPlaceholder(int width)
   }
   const ObjIndex index = static_cast<ObjIndex>(placeholder_width_.size());
   if (index >= kPlaceholderBit - 1) {
-    fail("too many placeholders");
+    fail("too many placeholders", absl::StatusCode::kResourceExhausted);
     return ObjId();
   }
   placeholder_width_.push_back(width);
@@ -376,7 +530,6 @@ void ModuleBuilder::drivePlaceholder(ObjId placeholder, ObjId driver)
 
 void ModuleBuilder::drivePlaceholder(ObjId placeholder, int lsb, ObjId driver)
 {
-  assert(lsb >= 0);
   if (!ok()) {
     return;
   }
@@ -389,10 +542,18 @@ void ModuleBuilder::drivePlaceholder(ObjId placeholder, int lsb, ObjId driver)
     fail(absl::StrCat("drivePlaceholder(): unknown driver ", driver.value()));
     return;
   }
+  if (!isPlaceholder(driver) && isSink(module_.op(driver))) {
+    fail(absl::StrCat("drivePlaceholder(): driver ",
+                      driver.value(),
+                      " (",
+                      opName(module_.op(driver)),
+                      ") does not carry a value"));
+    return;
+  }
   const ObjIndex index = placeholderIndex(placeholder);
   const int placeholder_width = placeholder_width_[index];
   const int driver_width = width(driver);
-  if (driver_width == 0 || lsb > placeholder_width
+  if (driver_width == 0 || lsb < 0 || lsb > placeholder_width
       || driver_width > placeholder_width - lsb) {
     fail(absl::StrCat("drivePlaceholder(): bits [",
                       lsb,
@@ -421,37 +582,153 @@ void ModuleBuilder::drivePlaceholder(ObjId placeholder, int lsb, ObjId driver)
   }
 }
 
-void ModuleBuilder::setName(ObjId id, NameId name)
+// Metadata & attributes -------------------------------------------------------
+
+void ModuleBuilder::setModuleName(NameId name)
+{
+  module_.name_ = name;
+}
+
+void ModuleBuilder::setModuleAttributes(const ModuleAttributes& attributes)
+{
+  module_.attributes_ = attributes;
+}
+
+void ModuleBuilder::setModuleSourceLoc(SourceLoc loc)
+{
+  module_.source_loc_ = loc;
+}
+
+void ModuleBuilder::setNetName(ObjId id,
+                               NameId name,
+                               std::optional<BitRange> range)
 {
   if (!ok()) {
     return;
   }
   if (!isKnown(id)) {
-    fail(absl::StrCat("setName(): unknown object ", id.value()));
+    fail(absl::StrCat("setNetName(): unknown object ", id.value()));
+    return;
+  }
+  if (!name.isValid() && range.has_value()) {
+    fail("setNetName(): bit range requires a valid net name");
     return;
   }
   if (isPlaceholder(id)) {
-    placeholder_names_.emplace_back(placeholderIndex(id), name);
+    const ObjIndex index = placeholderIndex(id);
+    if (name.isValid() && placeholder_width_[index] == 0) {
+      fail(absl::StrCat("setNetName(): width-0 placeholder ",
+                        index,
+                        " cannot have a net name"));
+      return;
+    }
+    if (name.isValid() || !placeholder_names_.empty()) {
+      placeholder_names_.emplace_back(
+          index, NetIdentity{.name = name, .range = range});
+    }
     return;
   }
-  module_.assignName(id, name);
+  if (name.isValid() && module_.width(id) == 0) {
+    fail(absl::StrCat("setNetName(): width-0 '",
+                      opName(module_.op(id)),
+                      "' object ",
+                      id.value(),
+                      " cannot have a net name"));
+    return;
+  }
+  const Op op = module_.op(id);
+  const bool is_port = op == Op::kPi || op == Op::kPo;
+  if (name.isValid() && !is_port && !module_.hasAnyNetNames()
+      && module_.net_names_.isDense() && module_.objs_.capacity() > 0) {
+    module_.net_names_.reserve(module_.objs_.capacity());
+  }
+  // Clearing the name also clears the range.
+  const bool clear_prior_range = !range.has_value() && module_.hasBitRanges()
+                                 && module_.netName(id).isValid()
+                                 && name.isValid();
+  module_.assignNetName(id, name);
+  if (range.has_value() || clear_prior_range) {
+    module_.assignBitRange(id, range);
+  }
+}
+
+void ModuleBuilder::setInstName(ObjId id, NameId name)
+{
+  if (!ok()) {
+    return;
+  }
+  if (!isKnown(id)) {
+    fail(absl::StrCat("setInstName(): unknown object ", id.value()));
+    return;
+  }
+  if (isPlaceholder(id)) {
+    fail(absl::StrCat("setInstName(): placeholder ",
+                      placeholderIndex(id),
+                      " cannot have an instance name"));
+    return;
+  }
+  if (name.isValid() && !isInstanceOp(module_.op(id))) {
+    fail(absl::StrCat("setInstName(): '",
+                      opName(module_.op(id)),
+                      "' object ",
+                      id.value(),
+                      " cannot have an instance name"));
+    return;
+  }
+  if (name.isValid() && !module_.hasAnyInstNames()
+      && module_.inst_names_.isDense() && module_.objs_.capacity() > 0) {
+    module_.inst_names_.reserve(module_.objs_.capacity());
+  }
+  module_.assignInstName(id, name);
 }
 
 void ModuleBuilder::addObjAttributes(ObjId id, ObjAttributes attrs)
 {
-  if (!ok() || !attrs.any()) {
+  if (!ok()) {
     return;
   }
   if (!isKnown(id)) {
     fail(absl::StrCat("addObjAttributes(): unknown object ", id.value()));
     return;
   }
+  if (!attrs.any()) {
+    return;
+  }
   if (isPlaceholder(id)) {
     placeholder_attrs_.emplace_back(placeholderIndex(id), attrs);
     return;
   }
+  if (attrs.frozenLocked() && module_.op(id) == Op::kBuf) {
+    fail(
+        "addObjAttributes(): cannot place frozen_locked on an Op::kBuf "
+        "anchor");
+    return;
+  }
   module_.obj_attrs_[id.value()] |= attrs;
   module_.objs_[id.value()].flags.has_attr = true;
+}
+
+// Immediately attaches keep_value/frozen from `attrs` to `driver` if it can
+// carry net protection directly, or wraps `driver` in a new Op::kBuf anchor.
+ObjId ModuleBuilder::addNetAttributes(ObjId driver, ObjAttributes attrs)
+{
+  if (!ok()) {
+    return ObjId();
+  }
+  if (!isKnown(driver)) {
+    fail(absl::StrCat("addNetAttributes(): unknown object ", driver.value()));
+    return ObjId();
+  }
+  const ObjAttributes net_protection = attrs.netProtectionAttrs();
+  if (!net_protection.hasNetProtection()) {
+    return driver;
+  }
+  if (isPlaceholder(driver) || !module_.driverCarriesNetProtection(driver)) {
+    return wrapInProtectedBuf(driver, net_protection, "addNetAttributes()");
+  }
+  // Also rejects frozen_locked when `driver` is already an Op::kBuf.
+  addObjAttributes(driver, net_protection);
+  return ok() ? driver : ObjId();
 }
 
 void ModuleBuilder::setObjSourceLoc(ObjId id, SourceLoc loc)
@@ -464,13 +741,19 @@ void ModuleBuilder::setObjSourceLoc(ObjId id, SourceLoc loc)
     return;
   }
   if (isPlaceholder(id)) {
-    if (loc.isValid()) {
+    if (loc.isValid() || !placeholder_locs_.empty()) {
       placeholder_locs_.emplace_back(placeholderIndex(id), loc);
     }
     return;
   }
+  if (loc.isValid() && !module_.hasObjSourceLocs()
+      && module_.obj_locs_.isDense() && module_.objs_.capacity() > 0) {
+    module_.obj_locs_.reserve(module_.objs_.capacity());
+  }
   module_.assignObjSourceLoc(id, loc);
 }
+
+// Reading back added objects --------------------------------------------------
 
 int ModuleBuilder::width(ObjId id) const
 {
@@ -481,26 +764,397 @@ int ModuleBuilder::width(ObjId id) const
                            : module_.width(id);
 }
 
-bool ModuleBuilder::assemblePlaceholders(
-    std::span<const ObjAttributes> placeholder_attrs)
+bool ModuleBuilder::driverCarriesNetProtection(ObjId id) const
 {
-  auto undriven = [&](ObjIndex index, int lsb, int width) {
+  return !isPlaceholder(id) && module_.isValid(id)
+         && module_.driverCarriesNetProtection(id);
+}
+
+// Finish pipeline -------------------------------------------------------------
+
+absl::StatusOr<Module> ModuleBuilder::finish() &&
+{
+  absl::StatusOr<Module> built = finishImpl();
+  if (!built.ok()) {
+    return built.status();
+  }
+  flushPendingObserverEvents(*built);
+  return built;
+}
+
+// Finalizes a rebuild, checks port-interface stability and well-formedness,
+// atomically replaces module `id` in `design`, and returns the source-to-new
+// IdRemap.
+absl::StatusOr<IdRemap> ModuleBuilder::install(Design& design, ModId id) &&
+{
+  if (src_ == nullptr) {
+    return absl::FailedPreconditionError(
+        "install() needs a builder made from a source module");
+  }
+  if (!id.isValid()
+      || id.value() >= static_cast<uint32_t>(design.numModules())) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("install(): module ", id.value(), " does not exist"));
+  }
+  if (design.module(id).isRemoved()) {
+    return absl::FailedPreconditionError(
+        absl::StrCat("install(): module ", id.value(), " is removed"));
+  }
+  // Read-only use: ranks competing net names without interning new ones.
+  if (names_ == nullptr) {
+    names_ = &design.names();
+  }
+  absl::StatusOr<Module> built = finishImpl();
+  if (!built.ok()) {
+    return built.status();
+  }
+  std::vector<ObjId> src_map = std::move(src_map_);
+  Module& module = *built;
+  const Module& old = design.module(id);
+  if (!samePortWidths(module, module.inputs(), old, old.inputs())) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "install(): the inputs of module ", id.value(), " would change"));
+  }
+  if (!samePortWidths(module, module.outputs(), old, old.outputs())) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "install(): the outputs of module ", id.value(), " would change"));
+  }
+  if (!sameTriPorts(module, old)) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "install(): the tri_ports of module ", id.value(), " would change"));
+  }
+  if (design.options().check_well_formed) {
+    if (absl::Status status = checkWellFormed(design, module); !status.ok()) {
+      return status;
+    }
+  }
+  // replaceModule() sets the revision to the old one plus one.
+  if (absl::Status status = design.replaceModule(id, std::move(module));
+      !status.ok()) {
+    return status;
+  }
+  IdRemap remap(std::move(src_map));
+  if (observer_ != nullptr) {
+    observer_->onRemap(remap);
+    flushPendingObserverEvents(design.module(id));
+  }
+  return remap;
+}
+
+// Finalizes the module in a fixed order:
+//   1. Carry the tri_ports of a rebuild.
+//   2. Protected nets: give each its protection and name, assemble pieces, and
+//      fill undriven placeholders.
+//   3. Aliases: resolve placeholders and plain kBufs, give their names to
+//      unprotected nets and then to registers, and replace them.
+//   4. Check the port names, and carry and sort the tri_pins.
+//   5. Set isOrdered(), or cut combinational cycles.
+//   6. Stamp the kLoopOuts and readers of frozen_locked nets.
+// Kept non-&& so install() can safely move src_map_ after finalizing module_.
+absl::StatusOr<Module> ModuleBuilder::finishImpl()
+{
+  if (!ok()) {
+    return error();
+  }
+  if (open_pairs_ != 0) {
+    return absl::InvalidArgumentError(
+        absl::StrCat(open_pairs_, " register or loop output(s) have no input"));
+  }
+  if (!carryCopiedTriPorts() || !checkPlaceholderCycles()) {
+    return error();
+  }
+  const std::vector<DeclaredNet> nets = takeDeclaredNets();
+  if (!placeProtectedNets(nets) || !assemblePiecewisePlaceholders(nets)
+      || !fillUndrivenPlaceholders(nets)) {
+    return error();
+  }
+  if (!placeholder_width_.empty() || buf_count_ != 0) {
+    const Aliases aliases = resolveAliases();
+    if (aliases.size() != 0) {
+      nameByAliases(aliases, nets);
+      nameRegistersByPieces(aliases, nets);
+      replaceAliases(aliases);
+    }
+  }
+  if (!checkPortNames()) {
+    return error();
+  }
+  if (!carryCopiedTriPins()) {
+    return error();
+  }
+  if (!module_.tri_pins_.empty()) {
+    std::ranges::stable_sort(module_.tri_pins_, triPinLess);
+  }
+  // Without placeholder fanins, every fanin ID is strictly smaller than its
+  // reader ID, and bypassing plain kBuf chains can only decrease fanin IDs.
+  if (!has_placeholder_fanins_) {
+    assert(faninsAreOrdered());
+    module_.ordered_ = true;
+  } else if (faninsAreOrdered()) {
+    module_.ordered_ = true;
+  } else {
+    cutCombinationalLoops();
+    if (!ok()) {
+      return error();
+    }
+  }
+  module_.stampLockedNets();
+  module_.repackTables();
+  ++module_.revision_;
+  return std::move(module_);
+}
+
+bool ModuleBuilder::carryCopiedTriPorts()
+{
+  if (src_ == nullptr || !module_.tri_ports_.empty() || !src_->hasTriPorts()) {
+    return true;
+  }
+  const int n = src_->numTriPorts();
+  for (int i = 0; i < n; ++i) {
+    const TriPort& tp = src_->triPort(i);
+    const ObjId net = copyOf(tp.net);
+    if (!net.isValid()) {
+      fail(absl::StrCat("finish(): tri_port ",
+                        i,
+                        " refers to tri_net ",
+                        tp.net.value(),
+                        " which was not copied"));
+      return false;
+    }
+    addTriPort(tp.name, net, tp.dir, tp.range);
+    if (!ok()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Finish: protected nets ------------------------------------------------------
+
+bool ModuleBuilder::checkPlaceholderCycles()
+{
+  const size_t num_placeholders = placeholder_driver_.size();
+  std::vector<ObjIndex> seen_from(num_placeholders, 0);  // 1-based start
+  for (ObjIndex i = 0; i < num_placeholders; ++i) {
+    ObjId current(kPlaceholderBit | i);
+    while (isPlaceholder(current)
+           && seen_from[placeholderIndex(current)] == 0) {
+      seen_from[placeholderIndex(current)] = i + 1;
+      current = placeholder_driver_[placeholderIndex(current)];
+    }
+    if (isPlaceholder(current)
+        && seen_from[placeholderIndex(current)] == i + 1) {
+      fail(absl::StrCat(
+          "placeholder ", i, " resolves to itself through a cycle"));
+      return false;
+    }
+  }
+  return true;
+}
+
+std::vector<ModuleBuilder::DeclaredNet> ModuleBuilder::takeDeclaredNets()
+{
+  std::vector<DeclaredNet> nets;
+  if (placeholder_names_.empty() && placeholder_attrs_.empty()
+      && placeholder_locs_.empty()) {
+    return nets;
+  }
+  nets.resize(placeholder_width_.size());
+  for (const auto& [index, net] : placeholder_names_) {
+    nets[index].name = net.name;
+    nets[index].range = net.range;
+  }
+  for (const auto& [index, attrs] : placeholder_attrs_) {
+    nets[index].protection |= attrs.netProtectionAttrs();
+  }
+  for (const auto& [index, loc] : placeholder_locs_) {
+    nets[index].loc = loc;
+  }
+  placeholder_names_ = {};
+  placeholder_attrs_ = {};
+  placeholder_locs_ = {};
+  return nets;
+}
+
+bool ModuleBuilder::placeProtectedNets(std::span<const DeclaredNet> nets)
+{
+  if (std::ranges::none_of(nets, &DeclaredNet::isProtected)) {
+    return true;
+  }
+  const std::vector<DirectReaderCount> direct_readers = countDirectReaders();
+  for (ObjIndex i = 0; i < nets.size() && ok(); ++i) {
+    if (ObjId& driver = placeholder_driver_[i];
+        nets[i].isProtected() && driver.isValid()) {
+      driver = placeProtectedNet(driver, nets[i], direct_readers);
+    }
+  }
+  for (Piece& piece : pieces_) {
+    if (!ok()) {
+      break;
+    }
+    if (const DeclaredNet& net = nets[piece.placeholder]; net.isProtected()) {
+      piece.driver
+          = placeProtectedNet(piece.driver,
+                              pieceOf(net,
+                                      placeholder_width_[piece.placeholder],
+                                      piece.lsb,
+                                      width(piece.driver)),
+                              direct_readers);
+    }
+  }
+  return ok();
+}
+
+ObjId ModuleBuilder::placeProtectedNet(
+    ObjId driver,
+    const DeclaredNet& net,
+    std::span<const DirectReaderCount> direct_readers)
+{
+  if (canProtectInPlace(driver, net.name.isValid(), direct_readers)) {
+    addObjAttributes(driver, net.protection);
+  } else {
+    driver = wrapInProtectedBuf(driver, net.protection, "addObjAttributes()");
+  }
+  if (!ok()) {
+    return ObjId();
+  }
+  setIdentity(driver, net);
+  return driver;
+}
+
+std::vector<ModuleBuilder::DirectReaderCount>
+ModuleBuilder::countDirectReaders() const
+{
+  const ObjIndex num_objs = module_.size();
+  std::vector<DirectReaderCount> direct_readers(num_objs,
+                                                DirectReaderCount::kNone);
+  auto recordDirectReader = [&](ObjId driver) {
+    if (!driver.isValid() || isPlaceholder(driver)
+        || driver.value() >= num_objs) {
+      return;
+    }
+    DirectReaderCount& count = direct_readers[driver.value()];
+    count = count == DirectReaderCount::kNone ? DirectReaderCount::kOne
+                                              : DirectReaderCount::kMultiple;
+  };
+
+  for (ObjIndex i = 0; i < num_objs; ++i) {
+    const ObjRecord& r = module_.objs_[i];
+    if (r.flags.dead || r.op == Op::kFan) {
+      continue;
+    }
+    for (const ObjId fanin :
+         Module::faninSpan(r, std::span<const ObjId>(module_.fanins_))) {
+      recordDirectReader(fanin);
+    }
+  }
+  for (const ObjId driver : placeholder_driver_) {
+    recordDirectReader(driver);
+  }
+  for (const Piece& piece : pieces_) {
+    recordDirectReader(piece.driver);
+  }
+  return direct_readers;
+}
+
+// A named driver must be a port or already protected: it has its final name
+// then. A port always counts as named, so that a missing port name is reported
+// and not filled in.
+bool ModuleBuilder::canProtectInPlace(
+    ObjId driver,
+    bool named_net,
+    std::span<const DirectReaderCount> direct_readers) const
+{
+  if (!driverCarriesNetProtection(driver)
+      || module_.op(driver) == Op::kTriNet) {
+    return false;
+  }
+  const bool is_port = module_.op(driver) == Op::kPi;
+  const bool named = is_port || module_.netName(driver).isValid();
+  return !(named && named_net) && driver.value() < direct_readers.size()
+         && direct_readers[driver.value()] == DirectReaderCount::kOne
+         && (!named || is_port || module_.objAttributes(driver).netAnchored());
+}
+
+ObjId ModuleBuilder::wrapInProtectedBuf(ObjId driver,
+                                        ObjAttributes net_protection,
+                                        const char* caller)
+{
+  if (net_protection.frozenLocked()) {
+    fail(absl::StrCat(caller,
+                      ": cannot place frozen_locked on an Op::kBuf anchor"));
+    return ObjId();
+  }
+  const ObjId buf = add(Op::kBuf, width(driver), {driver});
+  if (!ok()) {
+    return ObjId();
+  }
+  addObjAttributes(buf, net_protection);
+  return ok() ? buf : ObjId();
+}
+
+ModuleBuilder::DeclaredNet ModuleBuilder::pieceOf(DeclaredNet net,
+                                                  int net_width,
+                                                  int lsb,
+                                                  int width)
+{
+  if (!net.name.isValid() || width == net_width) {
+    return net;
+  }
+  if (net.range.has_value() && net.range->width() != net_width) {
+    net.range.reset();
+  }
+  const BitRange range = sliceRange(net.range, lsb, width);
+  net.range = range;
+  if (width == 1 && mutable_names_ != nullptr && mutable_names_->isWritable()
+      && names_->contains(net.name)) {
+    net.name = mutable_names_->intern(
+        absl::StrCat(names_->name(net.name), "[", range.right(), "]"));
+    net.range.reset();
+  }
+  return net;
+}
+
+void ModuleBuilder::setIdentity(ObjId id, const DeclaredNet& net)
+{
+  if (net.name.isValid()) {
+    assert(!module_.netName(id).isValid());
+    module_.assignNetName(id, net.name);
+    if (net.range.has_value()) {
+      module_.assignBitRange(id, net.range);
+    }
+  }
+  if (net.loc.isValid() && !module_.objSourceLoc(id).isValid()) {
+    module_.assignObjSourceLoc(id, net.loc);
+  }
+}
+
+bool ModuleBuilder::assemblePiecewisePlaceholders(
+    std::span<const DeclaredNet> nets)
+{
+  if (pieces_.empty()) {
+    return true;
+  }
+  const auto fillGap = [&](ObjIndex index, int lsb, int gap_width) {
     if (!allow_undriven_) {
       fail(absl::StrCat("bits [",
                         lsb,
                         ", ",
-                        int64_t{lsb} + width,
+                        int64_t{lsb} + gap_width,
                         ") of placeholder ",
                         index,
                         " are never driven"));
       return ObjId();
     }
-    ObjId obj = append(Op::kUndriven, width, {}, 0);
-    if (obj.isValid() && !placeholder_attrs.empty()
-        && placeholder_attrs[index].any()) {
-      obj = addNetAttributes(obj, placeholder_attrs[index]);
-    }
-    return obj;
+    const ObjId obj = append(Op::kUndriven, gap_width, {}, 0);
+    return obj.isValid() && !nets.empty() && nets[index].isProtected()
+               ? placeProtectedNet(obj,
+                                   pieceOf(nets[index],
+                                           placeholder_width_[index],
+                                           lsb,
+                                           gap_width),
+                                   {})
+               : obj;
   };
 
   // Piecewise placeholders: one LSB-first Concat each, gaps filled.
@@ -527,7 +1181,7 @@ bool ModuleBuilder::assemblePlaceholders(
         return false;
       }
       if (piece.lsb > next_bit) {
-        const ObjId gap = undriven(index, next_bit, piece.lsb - next_bit);
+        const ObjId gap = fillGap(index, next_bit, piece.lsb - next_bit);
         if (!gap.isValid()) {
           return false;
         }
@@ -537,7 +1191,7 @@ bool ModuleBuilder::assemblePlaceholders(
       next_bit = piece.lsb + width(piece.driver);
     }
     if (next_bit < placeholder_width) {
-      const ObjId gap = undriven(index, next_bit, placeholder_width - next_bit);
+      const ObjId gap = fillGap(index, next_bit, placeholder_width - next_bit);
       if (!gap.isValid()) {
         return false;
       }
@@ -546,54 +1200,423 @@ bool ModuleBuilder::assemblePlaceholders(
     placeholder_driver_[index]
         = parts.size() == 1 ? parts[0]
                             : append(Op::kConcat, placeholder_width, parts, 0);
-  }
-
-  // Placeholders that nothing drives at all.
-  if (!placeholder_width_.empty()) {
-    std::vector<uint8_t> referenced;
-    if (allow_undriven_) {
-      referenced.assign(placeholder_width_.size(), 0);
-      auto markIfPlaceholder = [&](ObjId id) {
-        if (isPlaceholder(id)) {
-          referenced[placeholderIndex(id)] = 1;
-        }
-      };
-      for (const ObjId driver : placeholder_driver_) {
-        markIfPlaceholder(driver);
-      }
-      for (const Piece& piece : pieces_) {
-        markIfPlaceholder(piece.driver);
-      }
-      for (const ObjId fanin : module_.fanins_) {
-        markIfPlaceholder(fanin);
-      }
-    }
-    for (ObjIndex index = 0; index < placeholder_width_.size(); ++index) {
-      if (placeholder_driver_[index].isValid()) {
-        continue;
-      }
-      if (!allow_undriven_) {
-        fail(absl::StrCat("placeholder ", index, " is never resolved"));
-        return false;
-      }
-      const ObjAttributes attrs = !placeholder_attrs.empty()
-                                      ? placeholder_attrs[index]
-                                      : ObjAttributes();
-      if (referenced[index] || attrs.any()) {
-        ObjId obj = append(Op::kUndriven, placeholder_width_[index], {}, 0);
-        if (obj.isValid() && attrs.any()) {
-          obj = addNetAttributes(obj, attrs);
-        }
-        if (!obj.isValid()) {
-          return false;
-        }
-        placeholder_driver_[index] = obj;
-      }
+    if (!ok()) {
+      return false;
     }
   }
-  return ok();
+  return true;
 }
 
+bool ModuleBuilder::fillUndrivenPlaceholders(std::span<const DeclaredNet> nets)
+{
+  // Placeholders that nothing drives at all.
+  std::vector<uint8_t> referenced;
+  if (allow_undriven_) {
+    referenced.assign(placeholder_width_.size(), 0);
+    auto markIfPlaceholder = [&](ObjId id) {
+      if (isPlaceholder(id)) {
+        referenced[placeholderIndex(id)] = 1;
+      }
+    };
+    for (const ObjId driver : placeholder_driver_) {
+      markIfPlaceholder(driver);
+    }
+    for (const Piece& piece : pieces_) {
+      markIfPlaceholder(piece.driver);
+    }
+    for (const ObjId fanin : module_.fanins_) {
+      markIfPlaceholder(fanin);
+    }
+  }
+  for (ObjIndex index = 0; index < placeholder_width_.size(); ++index) {
+    if (placeholder_driver_[index].isValid()) {
+      continue;
+    }
+    if (!allow_undriven_) {
+      fail(absl::StrCat("placeholder ", index, " is never resolved"));
+      return false;
+    }
+    const bool is_protected = !nets.empty() && nets[index].isProtected();
+    if (referenced[index] || is_protected) {
+      ObjId obj = append(Op::kUndriven, placeholder_width_[index], {}, 0);
+      if (obj.isValid() && is_protected) {
+        obj = placeProtectedNet(obj, nets[index], {});
+      }
+      if (!ok() || !obj.isValid()) {
+        return false;
+      }
+      placeholder_driver_[index] = obj;
+    }
+  }
+  return true;
+}
+
+// Finish: aliases -------------------------------------------------------------
+
+size_t ModuleBuilder::Aliases::slot(ObjId id) const
+{
+  return isPlaceholder(id) ? size_t{placeholderIndex(id)}
+                           : num_placeholders + id.value();
+}
+
+ObjId ModuleBuilder::Aliases::at(size_t i) const
+{
+  return i < num_placeholders
+             ? ObjId(kPlaceholderBit | static_cast<ObjIndex>(i))
+             : bufs[i - num_placeholders];
+}
+
+ObjId ModuleBuilder::Aliases::resolve(ObjId id) const
+{
+  if (!id.isValid()) {
+    return id;
+  }
+  const size_t i = slot(id);
+  return i < driver.size() && driver[i].isValid() ? driver[i] : id;
+}
+
+std::pair<ObjId, int> ModuleBuilder::Aliases::follow(ObjId id) const
+{
+  const bool is_alias = id.isValid() && contains(id);
+  return {resolve(id), is_alias ? depth[slot(id)] : 0};
+}
+
+inline ObjId ModuleBuilder::bufDriver(ObjId id) const
+{
+  if (module_.op(id) != Op::kBuf || module_.faninCount(id) != 1) {
+    return ObjId();
+  }
+  const ObjId driver = module_.fanin(id, 0);
+  if (module_.width(id) <= 0 || width(driver) != module_.width(id)
+      || (!isPlaceholder(driver) && isSink(module_.op(driver)))) {
+    return ObjId();
+  }
+  return driver;
+}
+
+ModuleBuilder::Aliases ModuleBuilder::resolveAliases()
+{
+  Aliases aliases;
+  aliases.num_placeholders = placeholder_driver_.size();
+  aliases.driver = std::move(placeholder_driver_);
+  if (buf_count_ != 0) {
+    for (const ObjId id : module_.objects()) {
+      if (module_.op(id) == Op::kBuf && !module_.objAttributes(id).any()
+          && bufDriver(id).isValid()) {
+        aliases.bufs.push_back(id);
+      }
+    }
+  }
+  if (!aliases.bufs.empty()) {
+    aliases.driver.resize(aliases.num_placeholders + module_.size());
+    for (const ObjId buf : aliases.bufs) {
+      aliases.driver[aliases.slot(buf)] = module_.fanin(buf, 0);
+    }
+  }
+  aliases.depth.assign(aliases.driver.size(), 0);
+
+  constexpr int kVisiting = -1;
+  constexpr int kStays = -2;  // a kBuf on or behind a ring
+  const auto keep_buf = [&](ObjId buf) {
+    aliases.driver[aliases.slot(buf)] = ObjId();
+    aliases.depth[aliases.slot(buf)] = kStays;
+  };
+  std::vector<ObjId> chain;
+  for (size_t i = 0; i < aliases.size(); ++i) {
+    const ObjId start = aliases.at(i);
+    while (aliases.contains(start) && aliases.depth[aliases.slot(start)] == 0) {
+      if (const ObjId next = aliases.driver[aliases.slot(start)];
+          !aliases.contains(next)
+          && (aliases.bufs.empty() || module_.op(next) != Op::kBuf)) {
+        aliases.depth[aliases.slot(start)] = 1;  // the usual case
+        break;
+      }
+      chain.clear();
+      ObjId cur = start;
+      while (true) {
+        const size_t slot = aliases.slot(cur);
+        if (!aliases.contains(cur) || aliases.depth[slot] != 0) {
+          break;
+        }
+        aliases.depth[slot] = kVisiting;
+        chain.push_back(cur);
+        cur = aliases.driver[slot];
+      }
+      if (aliases.contains(cur)
+          && aliases.depth[aliases.slot(cur)] == kVisiting) {
+        // A ring has a kBuf. Without its kBufs, the placeholders end somewhere.
+        for (const ObjId id : chain) {
+          if (isPlaceholder(id)) {
+            aliases.depth[aliases.slot(id)] = 0;  // walk again
+          } else {
+            keep_buf(id);
+          }
+        }
+        continue;
+      }
+      ObjId driver = aliases.resolve(cur);
+      int depth = aliases.contains(cur) ? aliases.depth[aliases.slot(cur)] : 0;
+      const size_t end = aliases.slot(driver);
+      const bool behind_ring
+          = end < aliases.depth.size() && aliases.depth[end] == kStays;
+      for (const ObjId id : std::views::reverse(chain)) {
+        if (behind_ring && !isPlaceholder(id)) {
+          keep_buf(id);
+          driver = id;
+          depth = 0;
+          continue;
+        }
+        aliases.driver[aliases.slot(id)] = driver;
+        aliases.depth[aliases.slot(id)] = ++depth;
+      }
+    }
+  }
+  return aliases;
+}
+
+void ModuleBuilder::nameByAliases(const Aliases& aliases,
+                                  std::span<const DeclaredNet> nets)
+{
+  // Offer `i` comes from alias `i`.
+  const auto name_of = [&](size_t i) {
+    if (i < aliases.num_placeholders) {
+      return nets.empty() ? NameId() : nets[i].name;
+    }
+    return module_.netName(aliases.at(i));
+  };
+  const auto range_of = [&](size_t i) {
+    return i < aliases.num_placeholders ? nets[i].range
+                                        : module_.bitRange(aliases.at(i));
+  };
+  const auto loc_of = [&](size_t i) {
+    if (i < aliases.num_placeholders) {
+      return nets.empty() ? SourceLoc() : nets[i].loc;
+    }
+    return module_.objSourceLoc(aliases.at(i));
+  };
+  // A placeholder also describes the constant, kUndriven, or kLoopOut that it
+  // is bound to. A plain kBuf only reads it.
+  const auto driver_of = [&](size_t i) {
+    const ObjId driver = aliases.driver[aliases.slot(aliases.at(i))];
+    if (!driver.isValid() || isPlaceholder(driver)
+        || module_.width(driver) == 0) {
+      return ObjId();
+    }
+    const Op op = module_.op(driver);
+    return i < aliases.num_placeholders || op == Op::kRegOut
+                   || aliasMayNameNet(op)
+               ? driver
+               : ObjId();
+  };
+  const auto rank = [&](size_t i, NameId name) {
+    return NetNameCandidate{
+        .name = name,
+        .loc = loc_of(i),
+        .alias_depth = aliases.depth[aliases.slot(aliases.at(i))],
+        .tie_breaker = i,
+    };
+  };
+  if (observer_ != nullptr) {
+    // flushPendingObserverEvents() skips the names that were kept.
+    for (size_t i = 0; i < aliases.size(); ++i) {
+      const ObjId driver = aliases.resolve(aliases.at(i));
+      if (const NameId name = name_of(i);
+          name.isValid() && driver.isValid() && !isPlaceholder(driver)) {
+        pending_alias_drops_.emplace_back(driver, name);
+      }
+    }
+  }
+  awardBestOffers(
+      module_.size(),
+      aliases.size(),
+      names_,
+      [&](size_t i) {
+        const ObjId driver = name_of(i).isValid() ? driver_of(i) : ObjId();
+        return driver.isValid() && module_.op(driver) != Op::kPi
+                       && module_.op(driver) != Op::kTriNet
+                       && !module_.netName(driver).isValid()
+                       && !module_.objAttributes(driver).netAnchored()
+                   ? driver
+                   : ObjId();
+      },
+      [&](size_t i) { return rank(i, name_of(i)); },
+      [&](ObjId driver, size_t i) {
+        setIdentity(driver,
+                    {
+                        .name = name_of(i),
+                        .range = range_of(i),
+                        .loc = loc_of(i),
+                        .protection = ObjAttributes(),
+                    });
+      });
+  awardBestOffers(
+      module_.size(),
+      aliases.size(),
+      names_,
+      [&](size_t i) {
+        const ObjId driver = loc_of(i).isValid() ? driver_of(i) : ObjId();
+        return driver.isValid() && !module_.objSourceLoc(driver).isValid()
+                   ? driver
+                   : ObjId();
+      },
+      [&](size_t i) { return rank(i, NameId()); },
+      [&](ObjId driver, size_t i) {
+        module_.assignObjSourceLoc(driver, loc_of(i));
+      });
+}
+
+void ModuleBuilder::nameRegistersByPieces(const Aliases& aliases,
+                                          std::span<const DeclaredNet> nets)
+{
+  const auto bus_of = [&](size_t i) {
+    return aliases.resolve(ObjId(kPlaceholderBit | pieces_[i].placeholder));
+  };
+  for (const bool direct : {true, false}) {
+    // What drives piece `i`, and the number of aliases on the way.
+    const auto source_of = [&](size_t i) -> std::pair<ObjId, int> {
+      const auto [driver, num_aliases] = aliases.follow(pieces_[i].driver);
+      if (direct) {
+        return {driver, num_aliases};
+      }
+      const auto [buf_driver, num_more] = aliases.follow(bufDriver(driver));
+      return {buf_driver, num_aliases + num_more};
+    };
+    const auto target = [&](size_t i) {
+      const ObjId reg = source_of(i).first;
+      return reg.isValid() && module_.op(reg) == Op::kRegOut
+                     && module_.width(reg) == width(pieces_[i].driver)
+                     && !module_.netName(reg).isValid()
+                     && !module_.objAttributes(reg).netAnchored()
+                     && module_.op(bus_of(i)) == Op::kConcat
+                     && module_.netName(bus_of(i)).isValid()
+                 ? reg
+                 : ObjId();
+    };
+    const auto rank = [&](size_t i) {
+      const DeclaredNet declared
+          = nets.empty() ? DeclaredNet() : nets[pieces_[i].placeholder];
+      // A bus that got its name from another alias is one step further away.
+      return NetNameCandidate{
+          .name = module_.netName(bus_of(i)),
+          .loc = module_.objSourceLoc(bus_of(i)),
+          .constraint_rank = netNameConstraintRank(declared.protection),
+          .alias_depth
+          = (declared.name.isValid() ? 0 : 1) + source_of(i).second,
+          .tie_breaker = i,
+      };
+    };
+    const auto name_it = [&](ObjId reg, size_t i) {
+      const ObjId bus = bus_of(i);
+      setIdentity(reg,
+                  pieceOf(
+                      {
+                          .name = module_.netName(bus),
+                          .range = module_.bitRange(bus),
+                          .loc = module_.objSourceLoc(bus),
+                          .protection = ObjAttributes(),
+                      },
+                      module_.width(bus),
+                      pieces_[i].lsb,
+                      module_.width(reg)));
+    };
+    awardBestOffers(
+        module_.size(), pieces_.size(), names_, target, rank, name_it);
+  }
+}
+
+void ModuleBuilder::replaceAliases(const Aliases& aliases)
+{
+  for (const ObjRecord& r : module_.objs_) {
+    for (ObjId& fanin : Module::faninSpan(r, std::span(module_.fanins_))) {
+      if (isPlaceholder(fanin) || !aliases.bufs.empty()) {
+        fanin = aliases.resolve(fanin);
+      }
+    }
+  }
+  for (ObjId& copy : src_map_) {
+    copy = aliases.resolve(copy);
+  }
+  for (const ObjId buf : aliases.bufs) {
+    if (aliases.contains(buf)) {
+      if (module_.netName(buf).isValid()) {
+        module_.assignNetName(buf, NameId());  // clears the range too
+      } else if (module_.hasBitRanges()) {
+        module_.assignBitRange(buf, std::nullopt);
+      }
+      if (module_.objs_[buf.value()].flags.has_loc) {
+        module_.assignObjSourceLoc(buf, SourceLoc());
+      }
+      module_.objs_[buf.value()].flags.dead = true;
+    }
+  }
+}
+
+// Finish: ports, order, and events --------------------------------------------
+
+bool ModuleBuilder::checkPortNames()
+{
+  if (absl::Status status = lir::checkPortNames(module_); !status.ok()) {
+    fail(std::string(status.message()));
+    return false;
+  }
+  return true;
+}
+
+bool ModuleBuilder::carryCopiedTriPins()
+{
+  if (copied_tri_pin_owners_.empty()) {
+    return true;
+  }
+  absl::flat_hash_set<ObjIndex> explicit_owners;
+  if (!module_.tri_pins_.empty()) {
+    explicit_owners.reserve(module_.tri_pins_.size());
+    for (const TriPin& pin : module_.tri_pins_) {
+      explicit_owners.insert(pin.owner.value());
+    }
+  }
+  for (const auto& [src_owner, new_owner] : copied_tri_pin_owners_) {
+    if (explicit_owners.contains(new_owner.value())) {
+      continue;
+    }
+    for (const TriPin& p : src_->triPinsOf(src_owner)) {
+      const ObjId new_net = copyOf(p.net);
+      if (!new_net.isValid()) {
+        fail(absl::StrCat("finish(): tri_pin ",
+                          p.pin,
+                          " of instance ",
+                          src_owner.value(),
+                          " refers to tri_net ",
+                          p.net.value(),
+                          " which was not copied"));
+        return false;
+      }
+      addTriPin(new_owner, p.pin, new_net, p.net_lsb, p.pin_lsb, p.width);
+      if (!ok()) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool ModuleBuilder::faninsAreOrdered() const
+{
+  for (const ObjId id : module_.objects()) {
+    if (module_.isDead(id)) {
+      continue;
+    }
+    for (const ObjId fanin : module_.fanins(id)) {
+      if (fanin.value() >= id.value()) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// Breaks every combinational cycle via an iterative DFS over fanins: each back
+// edge `u -> w` is cut by inserting (or reusing) a kLoopOut/kLoopIn pair on
+// `w` and rewiring `u`'s fanin slot to the kLoopOut.
 void ModuleBuilder::cutCombinationalLoops()
 {
   std::vector<ObjRecord>& objs = module_.objs_;
@@ -616,7 +1639,8 @@ void ModuleBuilder::cutCombinationalLoops()
   std::vector<Frame> stack;
 
   for (ObjIndex root = 0; root < initial_size && ok(); ++root) {
-    if (state[root] != VisitState::kNew || objs[root].op == Op::kInst) {
+    if (state[root] != VisitState::kNew || objs[root].flags.dead
+        || objs[root].op == Op::kInst) {
       continue;
     }
     state[root] = VisitState::kOpen;
@@ -633,7 +1657,8 @@ void ModuleBuilder::cutCombinationalLoops()
       const ObjIndex slot
           = Module::firstFaninSlot(objs[u]) + static_cast<ObjIndex>(k);
       const ObjId w = fanins[slot];
-      if (!w.isValid() || w.value() >= initial_size) {
+      if (!w.isValid() || w.value() >= initial_size
+          || objs[w.value()].flags.dead) {
         continue;
       }
       ObjId target = w;
@@ -668,186 +1693,77 @@ void ModuleBuilder::cutCombinationalLoops()
         if (!addLoopIn(loop_out, w).isValid()) {
           return;
         }
+        // Relay driver net protection onto the unnamed loop_out so downstream
+        // readers see the same net constraints.
+        addObjAttributes(loop_out,
+                         module_.objAttributes(w).netProtectionAttrs());
       }
       fanins[slot] = loop_out;
     }
   }
 }
 
-bool ModuleBuilder::checkPortNames()
+void ModuleBuilder::flushPendingObserverEvents(const Module& module) const
 {
-  if (absl::Status status = lir::checkPortNames(module_); !status.ok()) {
-    fail(std::string(status.message()));
-    return false;
+  if (observer_ == nullptr) {
+    return;
   }
-  return true;
-}
-
-absl::StatusOr<Module> ModuleBuilder::finish() &&
-{
-  if (!ok()) {
-    return error();
-  }
-  if (open_pairs_ != 0) {
-    return absl::InvalidArgumentError(
-        absl::StrCat(open_pairs_, " register or loop output(s) have no input"));
-  }
-  const std::vector<ObjAttributes> placeholder_attrs
-      = applyPlaceholderAttributes();
-  if (!ok() || !assemblePlaceholders(placeholder_attrs)) {
-    return error();
-  }
-
-  absl::StatusOr<std::vector<ObjId>> final_driver = resolvePlaceholderChains();
-  if (!final_driver.ok()) {
-    return final_driver.status();
-  }
-  applyPlaceholderMetadata(*final_driver);
-  if (!checkPortNames()) {
-    return error();
-  }
-
-  if (has_placeholder_fanins_) {
-    rewritePlaceholderFanins(*final_driver);
-  }
-  if (faninsAreOrdered()) {
-    module_.ordered_ = true;
-  } else {
-    cutCombinationalLoops();
-    if (!ok()) {
-      return error();
+  for (const auto& [survivor, dropped] : pending_alias_drops_) {
+    if (!module.isValid(survivor) || module.isDead(survivor)) {
+      continue;
     }
-  }
-  ++module_.revision_;
-  return std::move(module_);
-}
-
-absl::StatusOr<std::vector<ObjId>> ModuleBuilder::resolvePlaceholderChains()
-    const
-{
-  // Resolve every placeholder to a real object, following chains.
-  const size_t num_placeholders = placeholder_width_.size();
-  std::vector<ObjId> final_driver(num_placeholders);
-  std::vector<ObjIndex> chain;
-  for (ObjIndex i = 0; i < num_placeholders; ++i) {
-    chain.clear();
-    ObjId current(kPlaceholderBit | i);
-    while (isPlaceholder(current)) {
-      const ObjIndex index = placeholderIndex(current);
-      if (final_driver[index].isValid()) {
-        current = final_driver[index];
-        break;
-      }
-      if (!placeholder_driver_[index].isValid()) {
-        assert(allow_undriven_
-               && "assemblePlaceholders() drives every placeholder");
-        current = ObjId();
-        break;
-      }
-      if (chain.size() > num_placeholders) {
-        return absl::InvalidArgumentError(absl::StrCat(
-            "placeholder ", i, " resolves to itself through a cycle"));
-      }
-      chain.push_back(index);
-      current = placeholder_driver_[index];
-    }
-    for (const ObjIndex index : chain) {
-      final_driver[index] = current;
-    }
-  }
-  return final_driver;
-}
-
-std::vector<ObjAttributes> ModuleBuilder::applyPlaceholderAttributes()
-{
-  if (placeholder_attrs_.empty()) {
-    return {};
-  }
-  std::vector<ObjAttributes> attrs_of(placeholder_driver_.size());
-  for (const auto& [index, attrs] : placeholder_attrs_) {
-    attrs_of[index] |= attrs;
-  }
-  for (ObjIndex index = 0; index < attrs_of.size(); ++index) {
-    ObjId& driver = placeholder_driver_[index];
-    if (attrs_of[index].any() && driver.isValid()) {
-      driver = addNetAttributes(driver, attrs_of[index]);
-    }
-  }
-  for (Piece& piece : pieces_) {
-    if (attrs_of[piece.placeholder].any()) {
-      piece.driver
-          = addNetAttributes(piece.driver, attrs_of[piece.placeholder]);
-    }
-  }
-  return attrs_of;
-}
-
-ObjId ModuleBuilder::addNetAttributes(ObjId driver, ObjAttributes attrs)
-{
-  if (attrs.any() && ok() && isKnown(driver)
-      && (isPlaceholder(driver)
-          || !attributesSurviveLowering(module_.op(driver)))) {
-    driver = add(Op::kBuf, width(driver), {driver});
-  }
-  addObjAttributes(driver, attrs);
-  return driver;
-}
-
-void ModuleBuilder::applyPlaceholderMetadata(
-    std::span<const ObjId> final_driver)
-{
-  // TODO: name each piece's driver of a net driven piecewise (`x[3:0]`);
-  // the name now goes to the kConcat, so such registers stay anonymous.
-  for (const auto& [index, name] : placeholder_names_) {
-    const ObjId driver = final_driver[index];
-    if (driver.isValid() && !module_.objName(driver).isValid()) {
-      module_.assignName(driver, name);
-    }
-  }
-  for (const auto& [index, loc] : placeholder_locs_) {
-    const ObjId driver = final_driver[index];
-    if (driver.isValid() && !module_.objSourceLoc(driver).isValid()) {
-      module_.assignObjSourceLoc(driver, loc);
+    const NameId kept
+        = module.width(survivor) > 0 ? module.netName(survivor) : NameId();
+    if (dropped.isValid() && dropped != kept) {
+      observer_->onAliasDropped(survivor, dropped, kept);
     }
   }
 }
 
-void ModuleBuilder::rewritePlaceholderFanins(
-    std::span<const ObjId> final_driver)
-{
-  for (const ObjRecord& r : module_.objs_) {
-    for (ObjId& fanin : Module::faninSpan(r, std::span(module_.fanins_))) {
-      if (isPlaceholder(fanin)) {
-        fanin = final_driver[placeholderIndex(fanin)];
-      }
-    }
-  }
-}
-
-bool ModuleBuilder::faninsAreOrdered() const
-{
-  // Only resolved placeholders can point forward; otherwise ids are
-  // topological by construction.
-  const std::vector<ObjRecord>& objs = module_.objs_;
-  bool ordered = true;
-  for (ObjIndex id = 0; has_placeholder_fanins_ && id < objs.size() && ordered;
-       ++id) {
-    for (const ObjId fanin : module_.fanins(ObjId(id))) {
-      if (fanin.value() >= id) {
-        ordered = false;
-        break;
-      }
-    }
-  }
-  return ordered;
-}
+// Rebuild & copy --------------------------------------------------------------
 
 ObjId ModuleBuilder::input(int port) const
 {
-  assert(port >= 0);
-  return src_ != nullptr && port < std::ssize(module_.inputs_)
+  return src_ != nullptr && port >= 0 && port < std::ssize(module_.inputs_)
              ? module_.inputs_[port]
              : ObjId();
+}
+
+void ModuleBuilder::copySourceInputs(const Module& src)
+{
+  const int num_inputs = static_cast<int>(src.inputs().size());
+  for (int port = 0; port < num_inputs; ++port) {
+    const ObjId pi = src.inputs()[port];
+    const ObjId id = addPi(src.inputName(port), src.width(pi));
+    if (!id.isValid()) {
+      return;
+    }
+    src_map_[pi.value()] = id;
+    copySourceMetadata(pi, id, /*copy_net_name=*/false);
+  }
+}
+
+void ModuleBuilder::copySourceMetadata(ObjId src_obj,
+                                       ObjId dst_obj,
+                                       bool copy_net_name)
+{
+  const std::optional<BitRange> range = src_->bitRange(src_obj);
+  if (copy_net_name) {
+    if (const NameId net_name = src_->netName(src_obj); net_name.isValid()) {
+      setNetName(dst_obj, net_name, range);
+    }
+  } else if (range.has_value()) {
+    if (const NameId dst_name = module_.netName(dst_obj); dst_name.isValid()) {
+      setNetName(dst_obj, dst_name, range);
+    }
+  }
+  if (const NameId inst_name = src_->instName(src_obj); inst_name.isValid()) {
+    setInstName(dst_obj, inst_name);
+  }
+  addObjAttributes(dst_obj, src_->objAttributes(src_obj));
+  if (const SourceLoc loc = src_->objSourceLoc(src_obj); loc.isValid()) {
+    setObjSourceLoc(dst_obj, loc);
+  }
 }
 
 ObjId ModuleBuilder::copy(ObjId src_obj, std::span<const ObjId> fanins)
@@ -871,15 +1787,11 @@ ObjId ModuleBuilder::copy(ObjId src_obj, std::span<const ObjId> fanins)
     return id;
   }
   src_map_[src_obj.value()] = id;
-  const NameId name = src_->objName(src_obj);
-  if (name.isValid()) {
-    setName(id, name);
+  if (r.op == Op::kInst && !src_->triPinsOf(src_obj).empty()) {
+    copied_tri_pin_owners_.emplace_back(src_obj, id);
   }
-  addObjAttributes(id, src_->objAttributes(src_obj));
-  if (const SourceLoc loc = src_->objSourceLoc(src_obj); loc.isValid()) {
-    setObjSourceLoc(id, loc);
-  }
-  return id;
+  copySourceMetadata(src_obj, id, /*copy_net_name=*/r.op != Op::kPo);
+  return ok() ? id : ObjId();
 }
 
 bool ModuleBuilder::copyTakesNoFanins(const ObjRecord& r,
@@ -920,14 +1832,8 @@ ObjId ModuleBuilder::copyByOp(const ObjRecord& r,
       return addPo(src_->outputName(port), fanins[0]);
     }
     case Op::kConst:
-      if (!copyTakesNoFanins(r, src_obj, fanins)) {
-        return ObjId();
-      }
-      return r.flags.inline_const
-                 ? addConst(r.width,
-                            static_cast<uint32_t>(r.data),
-                            static_cast<uint32_t>(r.fanin_begin))
-                 : append(Op::kConst, r.width, {}, r.data);  // pooled
+      return copyTakesNoFanins(r, src_obj, fanins) ? copyConst(*src_, src_obj)
+                                                   : ObjId();
     case Op::kRegOut:
       if (!copyTakesNoFanins(r, src_obj, fanins)) {
         return ObjId();
@@ -964,50 +1870,34 @@ ObjId ModuleBuilder::copyByOp(const ObjRecord& r,
       }
       return addLoopIn(loop_out, fanins[0]);
     }
+    case Op::kTriNet:
+      if (!copyTakesNoFanins(r, src_obj, fanins)) {
+        return ObjId();
+      }
+      return addTriNet(r.width, src_->triNetKind(src_obj));
+    case Op::kTriDrive: {
+      const ObjId tri_net = copyOf(src_->triDriveNet(src_obj));
+      if (!tri_net.isValid()) {
+        fail(absl::StrCat("copy(): the tri_net of source object ",
+                          src_obj.value(),
+                          " has not been copied"));
+        return ObjId();
+      }
+      if (fanins.size() != 2) {
+        fail(absl::StrCat("copy(): tri_drive (source ",
+                          src_obj.value(),
+                          ") takes two fanins"));
+        return ObjId();
+      }
+      return addTriDrive(tri_net, fanins[0], fanins[1]);
+    }
     default:
-      // Not a state input, so data fits 32 bits.
+      // Not a state input or tri_drive, so data fits 32 bits.
       return add(r.op, r.width, fanins, static_cast<uint32_t>(r.data));
   }
 }
 
-absl::StatusOr<IdRemap> ModuleBuilder::install(Design& design, ModId id) &&
-{
-  if (src_ == nullptr) {
-    return absl::FailedPreconditionError(
-        "install() needs a builder made from a source module");
-  }
-  if (!id.isValid()
-      || id.value() >= static_cast<uint32_t>(design.numModules())) {
-    return absl::InvalidArgumentError(
-        absl::StrCat("install(): module ", id.value(), " does not exist"));
-  }
-  std::vector<ObjId> src_map = std::move(src_map_);
-  absl::StatusOr<Module> built = std::move(*this).finish();
-  if (!built.ok()) {
-    return built.status();
-  }
-  Module& module = *built;
-  const Module& old = design.module(id);
-  if (!sameWidths(module, module.inputs(), old, old.inputs())) {
-    return absl::InvalidArgumentError(absl::StrCat(
-        "install(): the inputs of module ", id.value(), " would change"));
-  }
-  if (!sameWidths(module, module.outputs(), old, old.outputs())) {
-    return absl::InvalidArgumentError(absl::StrCat(
-        "install(): the outputs of module ", id.value(), " would change"));
-  }
-  if (design.options().check_well_formed) {
-    if (absl::Status status = checkWellFormed(design, module); !status.ok()) {
-      return status;
-    }
-  }
-  // replaceModule() sets the revision to the old one plus one.
-  if (absl::Status status = design.replaceModule(id, std::move(module));
-      !status.ok()) {
-    return status;
-  }
-  return IdRemap(std::move(src_map));
-}
+// Internal helpers ------------------------------------------------------------
 
 ObjId ModuleBuilder::append(Op op,
                             int width,
@@ -1022,6 +1912,8 @@ ObjId ModuleBuilder::append(Op op,
             : module_.appendObject(op, width, fanins, data, ObjFlags{});
   if (!id.isValid()) {
     failTooLarge();
+  } else if (op == Op::kBuf) {
+    ++buf_count_;
   }
   return id;
 }
@@ -1043,6 +1935,27 @@ bool ModuleBuilder::checkFanins(std::span<const ObjId> fanins)
   return true;
 }
 
+bool ModuleBuilder::checkStateOutTarget(ObjId target,
+                                        Op expected_op,
+                                        const char* caller,
+                                        PairLinkCheck link_check)
+{
+  const char* kind
+      = expected_op == Op::kRegOut ? "register output" : "loop output";
+  if (isPlaceholder(target) || !module_.isValid(target)
+      || module_.op(target) != expected_op) {
+    fail(absl::StrCat(caller, ": object ", target.value(), " is not a ", kind));
+    return false;
+  }
+  if (link_check == PairLinkCheck::kUnlinked
+      && module_.stateIn(target).isValid()) {
+    fail(absl::StrCat(
+        caller, ": ", kind, " ", target.value(), " already has an input"));
+    return false;
+  }
+  return true;
+}
+
 bool ModuleBuilder::isKnown(ObjId id) const
 {
   if (!id.isValid()) {
@@ -1052,11 +1965,6 @@ bool ModuleBuilder::isKnown(ObjId id) const
     return placeholderIndex(id) < placeholder_width_.size();
   }
   return module_.isValid(id);
-}
-
-ObjIndex ModuleBuilder::placeholderIndex(ObjId id) const
-{
-  return id.value() & ~kPlaceholderBit;
 }
 
 void ModuleBuilder::fail(std::string message, absl::StatusCode code)

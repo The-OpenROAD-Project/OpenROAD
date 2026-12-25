@@ -3,11 +3,11 @@
 
 // Invariant checker for L-IR modules and designs. Run it explicitly, or set
 // DesignOptions::check_well_formed to run it on install() and Editor::commit.
-// It checks the rules of Op.h and RegPinTypes.h, ports, instances and the
-// absence of combinational cycles; an instance counts as connecting every
-// input to every output, so feedback through a child may be reported as a
-// cycle. Errors are InvalidArgument for the first violation, naming the module
-// and the object.
+// It checks the rules of Op.h, RegPinTypes.h, and doc/LirDataModel.md (Editing
+// Rules), ports, instances and the absence of combinational cycles; an instance
+// counts as connecting every input to every output, so feedback through a child
+// may be reported as a cycle. Errors are InvalidArgument for the first
+// violation, naming the module and the object.
 
 #pragma once
 
@@ -24,10 +24,12 @@ absl::Status checkWellFormed(const Design& design, const Module& module);
 // Checks every module, that the instance hierarchy has no cycles, that
 // every module under a dont_touch instance or module is frozen, and that the
 // stored top is not a blackbox, an operator implementation or instantiated.
+// Not allowed in kConcurrentWrite mode, like Design::top().
 absl::Status checkWellFormed(const Design& design);
 
 // Checks that `module`'s ports follow `spec`: one input per port operand,
-// in order and with its width, and one output with the result width.
+// in order and with its width, one output with the result width, and no
+// tri_ports.
 absl::Status checkOperatorInterface(const Design& design,
                                     const Module& module,
                                     const OpSpec& spec);
