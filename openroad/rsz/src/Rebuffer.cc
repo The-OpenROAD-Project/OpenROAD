@@ -630,7 +630,7 @@ BnetPtr Rebuffer::cheapestTree(const BnetPtr& timing_tree,
   }
   utl::DebugScopedTimer timer(size_ra_runtime_);
   BnetPtr cheapest = timing_tree;
-  for (int i = 0; i < 5 && cheapest; i++) {
+  for (int i = 0; i < 5 && cheapest && cheapest->bufferCount() > 0; i++) {
     cheapest = recoverArea(
         cheapest, -FixedDelay::INF, static_cast<float>(1 + i) / 5);
   }
@@ -1024,7 +1024,7 @@ std::pair<BnetPtr, BnetPtr> Rebuffer::planForDriverCell(
   BnetPtr area_tree = timing_tree;
   if (timing_tree && timing_tree->slackTransition() != nullptr) {
     const FixedDelay target = slackAtDriverPin(timing_tree) - relaxation;
-    for (int i = 0; i < 5 && area_tree; i++) {
+    for (int i = 0; i < 5 && area_tree && area_tree->bufferCount() > 0; i++) {
       area_tree = recoverArea(area_tree, target, static_cast<float>(1 + i) / 5);
     }
   }
@@ -4430,7 +4430,8 @@ void Rebuffer::planDriver(DriverPlan& job,
   BnetPtr area_opt_tree = timing_tree;
   {
     utl::DebugScopedTimer timer(ra_runtime_);
-    for (int i = 0; i < 5 && area_opt_tree; i++) {
+    for (int i = 0; i < 5 && area_opt_tree && area_opt_tree->bufferCount() > 0;
+         i++) {
       area_opt_tree = recoverArea(
           area_opt_tree, target_slack, static_cast<float>(1 + i) / 5);
     }
@@ -4968,7 +4969,7 @@ int Rebuffer::rebufferPin(const sta::Pin* drvr_pin,
   }
 
   const FixedDelay target = areaRecoveryTarget(bnet);
-  for (int i = 0; i < 5 && bnet; i++) {
+  for (int i = 0; i < 5 && bnet && bnet->bufferCount() > 0; i++) {
     bnet = recoverArea(bnet, target, ((float) (1 + i)) / 5);
   }
 
