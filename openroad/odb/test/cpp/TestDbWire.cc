@@ -70,6 +70,55 @@ TEST_F(OdbMultiPatternedTest, NdrWidth)
   EXPECT_EQ(shape_cnt, 2);
 }
 
+// A path's non-default rule gives each layer the path runs on its own
+// width, and ends with the path.
+TEST_F(OdbMultiPatternedTest, ShapeWidthsFollowThePathRule)
+{
+  dbTech* tech = lib_->getTech();
+  dbTechLayer* met2 = tech->findLayer("met2");
+  dbTechLayer* met3 = tech->findLayer("met3");
+  dbTechVia* via = tech->findVia("M2M3_PR");
+  ASSERT_NE(via, nullptr);
+  ASSERT_NE(met2->getWidth(), met3->getWidth());
+
+  dbTechNonDefaultRule* ndr = dbTechNonDefaultRule::create(block_, "ndr");
+  dbTechLayerRule* met2_rule = dbTechLayerRule::create(ndr, met2);
+  met2_rule->setWidth(400);
+  dbTechLayerRule::create(ndr, met3)->setWidth(800);
+
+  dbNet* net = dbNet::create(block_, "net");
+  dbWire* wire = dbWire::create(net);
+  dbWireEncoder encoder;
+  encoder.begin(wire);
+  encoder.newPath(met2, dbWireType::ROUTED, met2_rule);
+  encoder.addPoint(0, 0);
+  encoder.addPoint(0, 10000);
+  encoder.addTechVia(via);
+  encoder.addPoint(10000, 10000);
+  encoder.newPath(met2, dbWireType::ROUTED);
+  encoder.addPoint(0, 50000);
+  encoder.addPoint(0, 60000);
+  encoder.addTechVia(via);
+  encoder.addPoint(10000, 60000);
+  encoder.end();
+
+  std::vector<int> widths;
+  dbWireShapeItr it;
+  dbShape shape;
+  for (it.begin(wire); it.next(shape);) {
+    if (!shape.isVia()) {
+      widths.push_back(shape.getBox().minDXDY());
+    }
+  }
+  const std::vector<int> expected = {
+      400,
+      800,
+      static_cast<int>(met2->getWidth()),
+      static_cast<int>(met3->getWidth()),
+  };
+  EXPECT_EQ(widths, expected);
+}
+
 TEST_F(OdbMultiPatternedTest, CanColorColoredLayer)
 {
   // Arrange
