@@ -1,0 +1,73 @@
+#!/bin/sh
+# Bazel credential helper that reads an optional Bearer token from a BuildKit
+# secret mount and prints the JSON response expected by --credential_helper.
+# Scope --credential_helper=<host>=/usr/local/bin/bazel-cache-cred-helper to the
+# private cache host so Bazel never sends the token to other endpoints.
+set -eu
+# Inherited tracing or exported names must not show the token in logs or to
+# child processes.
+set +ax
+unset token escaped
+
+export LC_ALL=C
+
+if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != "get" ]; }; then
+  printf 'Usage: %s [get]\n' "$0" >&2
+  exit 1
+fi
+
+# Drain stdin per the Bazel credential helper protocol so Bazel does not
+# observe a broken pipe.
+cat >/dev/null
+
+secret_file="${BAZEL_CACHE_AUTH_FILE:-/run/secrets/bazel-cache-auth}"
+if [ ! -e "${secret_file}" ] && [ ! -L "${secret_file}" ]; then
+  printf '{}\n'
+  exit 0
+fi
+if [ ! -f "${secret_file}" ] || [ ! -r "${secret_file}" ]; then
+  printf 'bazel-cache-cred-helper: secret file is not a readable regular file\n' >&2
+  exit 1
+fi
+
+# Reject NUL bytes before command substitution, which strips NULs in sh.
+raw_bytes="$(wc -c < "${secret_file}")"
+non_nul_bytes="$(tr -d '\000' < "${secret_file}" | wc -c)"
+if [ "${raw_bytes}" -ne "${non_nul_bytes}" ]; then
+  printf 'bazel-cache-cred-helper: invalid token in secret file\n' >&2
+  exit 1
+fi
+
+# Command substitution strips trailing LF; also strip trailing CR and LF.
+token="$(cat < "${secret_file}")"
+nl="$(printf '\nx')"
+nl="${nl%x}"
+cr="$(printf '\r')"
+while :; do
+  case "${token}" in
+    *"${nl}") token="${token%"${nl}"}" ;;
+    *"${cr}") token="${token%"${cr}"}" ;;
+    *) break ;;
+  esac
+done
+
+case "${token}" in
+  *[![:space:]]*) ;;
+  *)
+    printf '{}\n'
+    exit 0
+    ;;
+esac
+
+# Reject whitespace, embedded newlines, control characters, and non-ASCII bytes
+# without logging the token.
+case "${token}" in
+  *[![:graph:]]*)
+    printf 'bazel-cache-cred-helper: invalid token in secret file\n' >&2
+    exit 1
+    ;;
+esac
+
+# Escape backslashes and double quotes for valid JSON.
+escaped="$(printf '%s\n' "${token}" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+printf '{"headers":{"Authorization":["Bearer %s"]}}\n' "${escaped}"

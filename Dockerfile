@@ -66,6 +66,8 @@ useradd --create-home --uid 9000 -g user --skel /etc/skel --shell /bin/bash user
 install -d -o 9000 -g 9000 /home/user/.cache
 EOF
 
+COPY --chmod=0755 --chown=root:root etc/bazel-cache-cred-helper /usr/local/bin/bazel-cache-cred-helper
+
 USER user
 WORKDIR /OpenROAD
 COPY --chown=user:user . .
@@ -81,20 +83,31 @@ COPY --chown=user:user . .
 #
 # Callers may pass `--secret id=bazelrc,src=<file>` to inject a temporary
 # user.bazelrc (loaded via `try-import %workspace%/user.bazelrc` in .bazelrc)
-# for remote execution or an unauthenticated remote cache, without baking
-# endpoints into image layers; omitting `--secret` is a no-op.
+# for remote execution or a remote cache, without baking endpoints into image
+# layers; omitting `--secret` is a no-op.
 #
-# The mount carries configuration, not credentials. Reaching an endpoint that
-# needs one, such as the cache `--config=ci` uses, takes a change to this step:
-# add a second secret mount for the credential and point
-# `--credential_helper` at a program that reads it. Do not put a credential in
-# an option value, and do not set `--announce_rc`, which prints the options of
-# every rc file to this build's output.
+# Callers reaching a private cache or executor that requires authentication or
+# a custom TLS CA may also pass:
+#   * `--secret id=bazel-cache-auth,src=<file>` together with
+#     `--credential_helper=<host>=/usr/local/bin/bazel-cache-cred-helper` in
+#     user.bazelrc. Always include `<host>=` so Bazel never sends the token to
+#     other endpoints. The helper reads `/run/secrets/bazel-cache-auth` and
+#     returns `{}` when the secret is absent or empty.
+#   * `--secret id=bazel-cache-ca,src=<file>` together with
+#     `--tls_certificate=/run/secrets/bazel-cache-ca` in user.bazelrc.
+#     `--tls_certificate` replaces default trust roots for every `grpcs://`
+#     endpoint, so also override or clear `--experimental_remote_downloader`,
+#     or include public roots in the bundle.
 #
-#   * `src` must be the repository-root `user.bazelrc`, which .dockerignore
-#     excludes, or a file outside the build context. `COPY . .` above runs
-#     before this step, so any other in-context file is copied into this
-#     published stage first.
+# Keep `user.bazelrc` free of credentials: do not put a token in an option
+# value, and do not set `--announce_rc`, which prints the options of every rc
+# file to this build's output.
+#
+#   * `src` must be the repository-root `user.bazelrc` (which .dockerignore
+#     excludes) or a file outside the build context; always keep secret files
+#     for `bazel-cache-auth` and `bazel-cache-ca` outside the build context.
+#     `COPY . .` above runs before this step, so any other in-context file is
+#     copied into this published stage first.
 #   * Remote-execution callers must also replace .bazelrc's default
 #     `--remote_cache` and `--experimental_remote_downloader` (the public
 #     read-only Buildbarn endpoints) with the executor's own endpoints, or
@@ -113,6 +126,8 @@ RUN --mount=type=cache,target=/home/user/.cache/bazel-disk-cache,uid=9000,gid=90
     --mount=type=cache,target=/home/user/.cache/bazel-repository-cache,uid=9000,gid=9000 \
     --mount=type=cache,target=/home/user/.cache/bazelisk,uid=9000,gid=9000 \
     --mount=type=secret,id=bazelrc,target=/OpenROAD/user.bazelrc,uid=9000,gid=9000,mode=0400,required=false \
+    --mount=type=secret,id=bazel-cache-auth,target=/run/secrets/bazel-cache-auth,uid=9000,gid=9000,mode=0400,required=false \
+    --mount=type=secret,id=bazel-cache-ca,target=/run/secrets/bazel-cache-ca,mode=0444,required=false \
     <<'EOF'
 set -e
 OPENROAD_VERSION="$orVersion" \

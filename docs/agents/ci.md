@@ -69,10 +69,10 @@ locally, or keep `--config=opt` to hit CI's cached Linux results; keep
 - Jenkins also builds the Docker image on seven Linux distros and
   smoke-tests the binary, which exercises `etc/DependencyInstaller.sh`.
   The `builder` stage accepts an optional `--secret id=bazelrc` holding a
-  temporary `user.bazelrc`, which lets a caller point the image build at a
-  remote executor or internal Buildbarn endpoints. It carries
-  configuration, not credentials. The comment above that mount in the
-  `Dockerfile` lists what a caller has to get right.
+  temporary `user.bazelrc`, plus optional `--secret id=bazel-cache-auth` and
+  `--secret id=bazel-cache-ca` mounts for authenticated private caches or custom
+  TLS CAs. Keep `user.bazelrc` free of credentials; the comment above those
+  mounts in the `Dockerfile` lists what a caller has to get right.
 - `[skip ci]` or `[ci skip]` in the latest commit message skips the
   Bazel build-tests, test, and flow steps and the Docker smoke tests;
   docs, nogui, and the Docker image builds still run.

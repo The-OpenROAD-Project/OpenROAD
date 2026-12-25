@@ -23,11 +23,22 @@ exports_files(
 test_suite(
     name = "all_tests",
     tests = [
+        ":bazel_cache_cred_helper_test",
         ":bazel_cache_summary_test",
         ":code_coverage_test",
         ":coverity_bazel_rules_test",
         ":find_messages_test",
         ":test_whittle",
+    ],
+)
+
+py_test(
+    name = "bazel_cache_cred_helper_test",
+    size = "small",
+    srcs = ["bazel_cache_cred_helper_test.py"],
+    data = [
+        "bazel-cache-cred-helper",
+        "//:Dockerfile",
     ],
 )
 
