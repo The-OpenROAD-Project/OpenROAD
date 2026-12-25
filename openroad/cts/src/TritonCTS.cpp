@@ -1423,9 +1423,15 @@ void TritonCTS::moveSinkToClone(odb::dbITerm* sink,
   odb::dbITerm* output = clone->getFirstOutput();
   sink->disconnect();
   sink->connect(output->getNet());
+  if (!network_->hasHierarchy()) {
+    return;
+  }
+  // Also for a sink in the module of the clone: once a sink in another
+  // module has given the net of the clone a hierarchical net there, every
+  // later sink in that module has to join it.
+  output->getNet()->hierarchicalConnect(
+      output, sink, output->getNet()->getConstName());
   if (network_->getOwningInstanceParent(network_->dbToSta(sink)) != scope) {
-    output->getNet()->hierarchicalConnect(
-        output, sink, output->getNet()->getConstName());
     // The sink left the net of the original gate, which can leave a port
     // of a module instance above it without a use.
     odb::PtrSet<odb::dbModInst> modInstsAbove;
