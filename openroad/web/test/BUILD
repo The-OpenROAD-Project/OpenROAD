@@ -124,6 +124,7 @@ test_suite(
         ":save_display_controls_test",
         ":save_image_test",
         ":script_view_test",
+        ":search_test",
         ":session_lifetime_test",
         ":tile_generator_test",
         ":web_assets_test",
@@ -606,6 +607,7 @@ cc_test(
         "//test:nangate45_data",
     ],
     deps = [
+        "//openroad/dbSta",
         "//openroad/odb/src/db",
         "//openroad/tst:nangate45_fixture",
         "//openroad/tst:physical_builder",
@@ -617,6 +619,24 @@ cc_test(
         "@boost.json",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@spdlog",
+    ],
+)
+
+cc_test(
+    name = "search_test",
+    srcs = ["cpp/TestSearch.cpp"],
+    data = [
+        "//test:nangate45_data",
+    ],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/tst:nangate45_fixture",
+        "//openroad/utl",
+        "//openroad/web",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@spdlog",
     ],
 )
 

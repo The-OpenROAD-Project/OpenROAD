@@ -1812,7 +1812,7 @@ TileGenerator::TileGenerator(odb::dbDatabase* db,
     : db_(db),
       sta_(sta),
       logger_(logger),
-      search_(std::make_unique<Search>(logger))
+      search_(std::make_unique<Search>(logger, effectiveThreadCount()))
 {
   odb::dbChip* chip = db_->getChip();
   if (chip) {
@@ -1826,6 +1826,20 @@ TileGenerator::TileGenerator(odb::dbDatabase* db,
 }
 
 TileGenerator::~TileGenerator() = default;
+
+void TileGenerator::setThreadCount(const int num_threads)
+{
+  num_threads_ = num_threads;
+  search_->setThreadCount(effectiveThreadCount());
+}
+
+int TileGenerator::effectiveThreadCount() const
+{
+  if (num_threads_ > 0) {
+    return num_threads_;
+  }
+  return sta_ ? sta_->threadCount() : 1;
+}
 
 void TileGenerator::eagerInit()
 {
@@ -1927,7 +1941,7 @@ void TileGenerator::onDesignChanged()
   // overlay blank until a page reload — so they poll the revision too.
 
   // Tell connected clients to re-request (mirrors Qt's fullRepaint).  The
-  // Search-level debounce (announceModified fires only on a valid→invalid
+  // Search-level debounce (invalidate() fires only on a valid→invalid
   // transition) keeps this from flooding during batch edits.
   std::function<void()> cb;
   {
@@ -1954,9 +1968,15 @@ bool TileGenerator::tileCacheGet(const std::string& key,
 }
 
 void TileGenerator::tileCachePut(std::string key,
-                                 std::vector<unsigned char> png) const
+                                 std::vector<unsigned char> png,
+                                 const uint64_t rendered_at) const
 {
-  std::lock_guard lock(tile_cache_mutex_);
+  std::scoped_lock lock(tile_cache_mutex_);
+  // An edit moves the revision before onDesignChanged() clears under this
+  // lock, so either this sees it or that clear drops the entry.
+  if (search_->revision() != rendered_at) {
+    return;
+  }
   const auto it = tile_cache_index_.find(key);
   if (it != tile_cache_index_.end()) {
     // Already present: refresh contents and promote to most-recent.
@@ -2079,7 +2099,8 @@ void TileGenerator::noticeChipletEdits()
 {
   const uint64_t generation = chipletsGeneration();
   if (announced_chiplets_generation_.exchange(generation) != generation) {
-    onDesignChanged();
+    // Through Search, so the revision moves before the tile cache is cleared.
+    search_->notifyModified();
   }
 }
 
@@ -7094,8 +7115,7 @@ std::vector<unsigned char> TileGenerator::renderImageBuffer(
 
   // Render each tile.  Each (tx, ty) tile maps to a disjoint rectangle of
   // `output`, so tiles render concurrently without locking.
-  const int num_threads
-      = num_threads_ > 0 ? num_threads_ : (sta_ ? sta_->threadCount() : 1);
+  const int num_threads = effectiveThreadCount();
   std::unique_ptr<utl::ThreadPool> thread_pool;
   if (num_threads > 1 && total_tiles > 1) {
     thread_pool = std::make_unique<utl::ThreadPool>(num_threads);
