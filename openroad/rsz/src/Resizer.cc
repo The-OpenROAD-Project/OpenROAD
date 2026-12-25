@@ -4474,8 +4474,13 @@ void Resizer::repairTieFanout(sta::LibertyPort* tie_port,
     for (const sta::Pin* load_pin : load_pins) {
       sta::Instance* load_inst = network_->instance(load_pin);
 
-      // Create a new tie cell instance
-      std::string tie_inst_name = network_->name(load_inst);
+      // Create a new tie cell instance, named after the instance it drives.
+      // A port of the design has no instance of its own: its instance is the
+      // top instance, whose name is the name of the design.  Use the name of
+      // the port.
+      std::string tie_inst_name = network_->isTopLevelPort(load_pin)
+                                      ? network_->portName(load_pin)
+                                      : network_->name(load_inst);
       createNewTieCellForLoadPin(load_pin,
                                  loc_pins.at(load_pin),
                                  tie_inst_name.c_str(),

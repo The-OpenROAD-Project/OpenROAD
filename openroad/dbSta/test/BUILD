@@ -32,6 +32,7 @@ ALL_TESTS = [
     "3dic_spef",
     "block_sta1",
     "check_axioms",
+    "check_axioms_no_hier_net",
     "check_axioms_split",
     "check_axioms_strict",
     "check_ip_liberty_pins",

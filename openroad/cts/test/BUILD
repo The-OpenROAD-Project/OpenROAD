@@ -38,7 +38,10 @@ COMPULSORY_TESTS = [
     "gated_clock5",
     "gated_clock_ndr_full",
     "gated_clock_ndr_root",
+    "hier_clone_sinks",
     "hier_insertion_delay",
+    "hier_inst_names",
+    "hier_macro_regs",
     "insertion_delay",
     "inverter_sinks",
     "inverters",
@@ -239,6 +242,10 @@ filegroup(
                 "simple_test_hier.v",
             ],
             "hier_insertion_delay": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
+            ],
+            "hier_macro_regs": [
                 "array_tile_ins_delay.lef",
                 "array_tile_ins_delay.lib",
             ],

@@ -2517,6 +2517,50 @@ void dbNet::checkSanityModNetConsistency() const
   odb::PtrSet<dbModNet> related_modnets;
   findRelatedModNets(related_modnets);
   if (related_modnets.empty()) {
+    // 1.0. A net with no dbModNet has to keep its pins in one module.  The
+    // hierarchical netlist has no port for it, so there a pin in another
+    // module is not connected to the rest.  Supply nets are connected
+    // globally and are exempt.
+    if (getSigType().isSupply()) {
+      return;
+    }
+    dbModule* top_module = getBlock()->getTopModule();
+    dbModule* first_module = nullptr;
+    std::string first_pin;
+    auto sameModule = [&](dbModule* module, const std::string& pin) {
+      if (module == nullptr) {
+        module = top_module;
+      }
+      if (first_module == nullptr) {
+        first_module = module;
+        first_pin = pin;
+        return true;
+      }
+      if (module == first_module) {
+        return true;
+      }
+      logger->warn(utl::ODB,
+                   576,
+                   "SanityCheck: dbNet '{}' has no dbModNet and connects pins "
+                   "in different modules: '{}' in module '{}' and '{}' in "
+                   "module '{}'.",
+                   getName(),
+                   first_pin,
+                   first_module->getName(),
+                   pin,
+                   module->getName());
+      return false;
+    };
+    for (dbBTerm* bterm : getBTerms()) {
+      if (!sameModule(top_module, bterm->getName())) {
+        return;
+      }
+    }
+    for (dbITerm* iterm : getITerms()) {
+      if (!sameModule(iterm->getInst()->getModule(), iterm->getName())) {
+        return;
+      }
+    }
     return;
   }
 
@@ -3079,10 +3123,13 @@ dbInst* dbNet::insertBufferBeforeLoads(const std::vector<dbObject*>& load_pins,
                                  loads_on_diff_nets);
 }
 
-void dbNet::hierarchicalConnect(dbObject* driver, dbObject* load)
+void dbNet::hierarchicalConnect(dbObject* driver,
+                                dbObject* load,
+                                const char* connection_name)
 {
   dbInsertBuffer insert_buffer(this);
-  insert_buffer.hierarchicalConnect(driver, load);
+  insert_buffer.hierarchicalConnect(driver, load, connection_name);
+  insert_buffer.removeUnusedPortsAbove(driver, load);
 }
 
 }  // namespace odb

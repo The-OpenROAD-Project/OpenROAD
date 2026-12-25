@@ -9,8 +9,8 @@ module top (out0,
  wire net1;
 
  MID mid (.mo2(out2));
- TIEHIx1_ASAP7_75t_R top (.H(net));
- TIEHIx1_ASAP7_75t_R top_2 (.H(net1));
+ TIEHIx1_ASAP7_75t_R out0_2 (.H(net));
+ TIEHIx1_ASAP7_75t_R out1_3 (.H(net1));
  assign out0 = net;
  assign out1 = net1;
 endmodule
