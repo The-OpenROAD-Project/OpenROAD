@@ -25,6 +25,9 @@ PSM-0025
 [WARNING PSM-0043] Shorted shape on net VDD to terminal u6/VSS (net VSS) at (0.440um, 3.775um) - (0.490um, 4.100um), layer: metal1.
 [ERROR PSM-0069] Check connectivity failed on VDD.
 PSM-0069
+[ERROR PSM-0025] VDD does not contain any terminals
+PSM-0025
+stale_vdd_markers=0
 [INFO PSM-0040] All shapes on net VDD are connected.
 [ERROR PSM-0025] VDD does not contain any terminals
 PSM-0025

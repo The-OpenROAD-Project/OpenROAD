@@ -19,8 +19,14 @@ catch { check_power_grid -net VDD -floorplanning } err
 puts $err
 
 # 3. Switching from -floorplanning to full check catches the PLACED shorts
+#    and populates PSM/VDD markers; raising PSM-0025 clears those stale markers
 catch { check_power_grid -net VDD -dont_require_terminals } err
 puts $err
+catch { check_power_grid -net VDD } err
+puts $err
+set psm_cat [[ord::get_db_block] findMarkerCategory PSM]
+set vdd_cat [expr { $psm_cat eq "NULL" ? "NULL" : [$psm_cat findMarkerCategory VDD] }]
+puts "stale_vdd_markers=[expr { $vdd_cat ne "NULL" }]"
 
 # 4. Switching back to -floorplanning passes again, and default check still
 #    reports PSM-0025

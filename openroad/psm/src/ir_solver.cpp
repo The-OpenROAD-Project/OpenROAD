@@ -264,7 +264,21 @@ bool IRSolver::check(bool check_bterms,
                      const odb::dbTransform& marker_transform)
 {
   const utl::DebugScopedTimer timer(logger_, utl::PSM, "timer", 1, "Check: {}");
+  auto clear_markers = [this] {
+    odb::dbMarkerCategory* tool_category
+        = getBlock()->findMarkerCategory(kMarkerCategory);
+    if (tool_category != nullptr) {
+      odb::dbMarkerCategory* net_category
+          = tool_category->findMarkerCategory(net_->getName().c_str());
+      if (net_category != nullptr) {
+        odb::dbMarkerCategory::destroy(net_category);
+      }
+    }
+  };
+
   if (network_->hasNodes() && check_bterms && !checkBTerms()) {
+    clear_markers();
+    connected_.reset();
     reportMissingBTerm();
   }
 
@@ -272,16 +286,7 @@ bool IRSolver::check(bool check_bterms,
     return connected_.value();
   }
 
-  // Remove old markers
-  odb::dbMarkerCategory* tool_category
-      = getBlock()->findMarkerCategory(kMarkerCategory);
-  if (tool_category != nullptr) {
-    odb::dbMarkerCategory* net_category
-        = tool_category->findMarkerCategory(net_->getName().c_str());
-    if (net_category != nullptr) {
-      odb::dbMarkerCategory::destroy(net_category);
-    }
-  }
+  clear_markers();
 
   bool connected = true;
   if (!network_->hasNodes()) {
