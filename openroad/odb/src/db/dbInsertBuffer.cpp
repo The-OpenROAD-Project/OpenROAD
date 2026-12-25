@@ -10,8 +10,11 @@
 #include <cstring>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "dbInst.h"
 #include "dbModule.h"
@@ -1321,7 +1324,8 @@ void dbInsertBuffer::connectDifferentModule(dbObject* driver,
   // port for the same net.
   if (driver_net != nullptr && (load_net == nullptr || load_net == driver_net)
       && getModNet(load) == nullptr
-      && joinExistingHierNet(load, load_mod, lca, driver_net)) {
+      && joinExistingHierNet(
+          driver, driver_mod, load, load_mod, lca, driver_net)) {
     return;
   }
 
@@ -1357,29 +1361,67 @@ void dbInsertBuffer::connectDifferentModule(dbObject* driver,
   connectPeerITerms(lca, lca_modnet, corresponding_flat_net);
 }
 
-bool dbInsertBuffer::joinExistingHierNet(dbObject* load,
+bool dbInsertBuffer::joinExistingHierNet(dbObject* driver,
+                                         dbModule* driver_mod,
+                                         dbObject* load,
                                          dbModule* load_mod,
                                          dbModule* lca,
                                          dbNet* driver_net)
 {
-  odb::PtrSet<dbModNet> related_modnets;
-  if (!driver_net->findRelatedModNets(related_modnets)) {
+  // Follow the hierarchical net of the driver itself, through the pins of
+  // the module instances.  A hierarchical net of the same flat net that the
+  // driver does not reach is not a place for the load to join.
+  dbModNet* driver_mod_net = getModNet(driver);
+  if (driver_mod_net == nullptr) {
     return false;
   }
 
-  // The nearest module, from the module of the load up to the one below
-  // the LCA, that the net is in.
-  dbModule* join_mod = nullptr;
-  dbModNet* join_net = nullptr;
-  for (dbModule* mod = load_mod; mod != lca && join_net == nullptr;
+  // Up from the module of the driver to the LCA.
+  odb::PtrSet<dbModNet> nets{driver_mod_net};
+  for (dbModule* mod = driver_mod; mod != lca;
        mod = mod->getModInst()->getParent()) {
-    for (dbModNet* mod_net : related_modnets) {
-      if (mod_net->getParent() == mod) {
-        join_mod = mod;
-        join_net = mod_net;
-        break;
+    odb::PtrSet<dbModNet> nets_above;
+    for (dbModNet* mod_net : nets) {
+      for (dbModBTerm* port : mod_net->getModBTerms()) {
+        dbModITerm* pin = port->getParentModITerm();
+        if (pin != nullptr && pin->getModNet() != nullptr) {
+          nets_above.insert(pin->getModNet());
+        }
       }
     }
+    if (nets_above.empty()) {
+      return false;
+    }
+    nets = std::move(nets_above);
+  }
+
+  // Down from the LCA toward the module of the load, as far as the net goes.
+  std::vector<dbModInst*> path_to_load;
+  for (dbModule* mod = load_mod; mod != lca;
+       mod = mod->getModInst()->getParent()) {
+    path_to_load.push_back(mod->getModInst());
+  }
+  dbModule* join_mod = nullptr;
+  dbModNet* join_net = nullptr;
+  for (dbModInst* mod_inst : std::views::reverse(path_to_load)) {
+    odb::PtrSet<dbModNet> nets_below;
+    for (dbModNet* mod_net : nets) {
+      for (dbModITerm* pin : mod_net->getModITerms()) {
+        if (pin->getParent() != mod_inst) {
+          continue;
+        }
+        dbModBTerm* port = pin->getChildModBTerm();
+        if (port != nullptr && port->getModNet() != nullptr) {
+          nets_below.insert(port->getModNet());
+        }
+      }
+    }
+    if (nets_below.empty()) {
+      break;
+    }
+    nets = std::move(nets_below);
+    join_mod = mod_inst->getMaster();
+    join_net = *nets.begin();
   }
   if (join_net == nullptr) {
     return false;

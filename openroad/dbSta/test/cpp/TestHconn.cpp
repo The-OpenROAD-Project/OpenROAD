@@ -1225,6 +1225,55 @@ TEST_F(TestHconn, OdbConnectSharesThePortsOfTheNet)
   EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
 }
 
+TEST_F(TestHconn, OdbConnectJoinsOnlyTheNetOfTheDriver)
+{
+  // The net already enters the module of the load for an earlier driver, and
+  // the new driver is on the flat net only.  The load must not join the
+  // hierarchical net left in its module and leave the driver off it: the
+  // driver gets a hierarchical net, and that net reaches the load.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbInst* old_source = dbInst::create(block_, inv, "odb_old_source");
+  dbInst* new_source = dbInst::create(block_, inv, "odb_new_source");
+  dbInst* first = dbInst::create(block_,
+                                 inv,
+                                 "inv4_mod_level0_inst/odb_join_first",
+                                 false,
+                                 inv4_mod_level0_master_);
+  dbInst* second = dbInst::create(block_,
+                                  inv,
+                                  "inv4_mod_level0_inst/odb_join_second",
+                                  false,
+                                  inv4_mod_level0_master_);
+  dbITerm* old_pin = old_source->findITerm("ZN");
+  dbITerm* new_pin = new_source->findITerm("ZN");
+  dbITerm* first_pin = first->findITerm("A");
+  dbITerm* second_pin = second->findITerm("A");
+
+  dbNet* flat_net = dbNet::create(block_, "odb_join_net");
+  old_pin->connect(flat_net);
+  first_pin->connect(flat_net);
+  flat_net->hierarchicalConnect(old_pin, first_pin, "odb_join_net");
+  ASSERT_NE(first_pin->getModNet(), nullptr);
+
+  old_pin->disconnect();
+  new_pin->connect(flat_net);
+  second_pin->connect(flat_net);
+  flat_net->hierarchicalConnect(new_pin, second_pin, "odb_join_net");
+
+  dbModNet* driver_mod_net = new_pin->getModNet();
+  dbModNet* load_mod_net = second_pin->getModNet();
+  ASSERT_NE(driver_mod_net, nullptr);
+  ASSERT_NE(load_mod_net, nullptr);
+  bool driver_reaches_load = false;
+  for (dbModBTerm* port : load_mod_net->getModBTerms()) {
+    dbModITerm* pin = port->getParentModITerm();
+    if (pin != nullptr && pin->getModNet() == driver_mod_net) {
+      driver_reaches_load = true;
+    }
+  }
+  EXPECT_TRUE(driver_reaches_load);
+}
+
 TEST_F(TestHconn, OdbConnectWithoutHierarchyIsFlat)
 {
   // In a design without hierarchy dbNet::hierarchicalConnect makes the flat

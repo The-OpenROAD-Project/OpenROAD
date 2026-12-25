@@ -171,10 +171,14 @@ class dbInsertBuffer
                     dbIoType io_type,
                     const char* suffix,
                     dbNet* corresponding_flat_net = nullptr);
-  // Connects the load to the hierarchical net that driver_net already has in
-  // the module of the load, or in the nearest module above it below lca.
-  // Returns false, with nothing changed, when there is no such net.
-  bool joinExistingHierNet(dbObject* load,
+  // Connects the load to the hierarchical net that the driver already
+  // reaches in the module of the load, or in the nearest module above it
+  // below lca.  Only a net reached from the driver through the pins of the
+  // module instances counts.  Returns false, with nothing changed, when
+  // there is no such net.
+  bool joinExistingHierNet(dbObject* driver,
+                           dbModule* driver_mod,
+                           dbObject* load,
                            dbModule* load_mod,
                            dbModule* lca,
                            dbNet* driver_net);
