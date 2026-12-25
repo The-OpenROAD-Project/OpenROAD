@@ -5,6 +5,7 @@
 
 #include "dpl/Opendp.h"
 #include "infrastructure/Coordinates.h"
+#include "odb/dbTypes.h"
 #include "utl/Logger.h"
 
 namespace dpl {
@@ -55,14 +56,17 @@ class LegalSiteFinder
   // bottom row is y.
   bool checkRowPowerCompatible(const Node* cell, GridY y) const;
   static bool checkMasterSym(unsigned masterSym, unsigned cellOri);
-
- private:
   // Check all pixels in the span are free and the site is otherwise legal.
+  // Symmetry and placement DRCs are checked for candidate_orient, or for the
+  // site's orientation when it is null.
   bool checkPixels(const Node* cell,
                    GridX x,
                    GridY y,
                    GridX x_end,
-                   GridY y_end) const;
+                   GridY y_end,
+                   const odb::dbOrientType* candidate_orient = nullptr) const;
+
+ private:
   int calcDist(GridPt p0, GridPt p1) const;
 
   utl::Logger* logger_;
