@@ -32,7 +32,7 @@ bazel_dep(name = "coin-or-lemon", version = "1.3.1.bcr.1")
 # pay nothing beyond the lockfile entry.
 bazel_dep(name = "fftw", version = "3.3.10")
 bazel_dep(name = "platforms", version = "1.0.0")
-bazel_dep(name = "rules_cc", version = "0.2.18")
+bazel_dep(name = "rules_cc", version = "0.2.31")
 bazel_dep(name = "rules_flex", version = "0.4")
 
 # rules_flex only requires rules_m4 0.2.x, whose default m4
