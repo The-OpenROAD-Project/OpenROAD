@@ -27,6 +27,7 @@ test_suite(
         ":bazel_cache_summary_test",
         ":code_coverage_test",
         ":coverity_bazel_rules_test",
+        ":file_to_string_test",
         ":find_messages_test",
         ":test_whittle",
     ],
@@ -74,6 +75,13 @@ py_library(
     name = "coverity_bazel_rules",
     srcs = ["coverity_bazel_rules.py"],
     imports = ["."],
+)
+
+py_test(
+    name = "file_to_string_test",
+    size = "small",
+    srcs = ["file_to_string_test.py"],
+    data = ["file_to_string.py"],
 )
 
 py_test(
