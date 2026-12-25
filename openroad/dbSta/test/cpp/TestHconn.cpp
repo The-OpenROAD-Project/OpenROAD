@@ -1180,11 +1180,12 @@ TEST_F(TestHconn, OdbConnectSharesThePortsOfTheNet)
   dbNet* flat_net = dbNet::create(block_, "inv1_mod_inst/odb_share_net");
   source_pin->connect(flat_net);
 
-  auto ports = [&]() {
+  auto ports = [&] {
     return std::array<int, 3>{
         static_cast<int>(inv4_mod_level0_master_->getModBTerms().size()),
         static_cast<int>(inv4_mod_level1_master_->getModBTerms().size()),
-        static_cast<int>(sibling_master->getModBTerms().size())};
+        static_cast<int>(sibling_master->getModBTerms().size()),
+    };
   };
   auto connect = [&](dbInst* load) {
     dbITerm* load_pin = load->findITerm("A");
