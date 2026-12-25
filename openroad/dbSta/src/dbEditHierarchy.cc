@@ -302,6 +302,12 @@ void dbEditHierarchy::hierarchicalConnect(odb::dbITerm* source_pin,
   }
   if (!db_network_->isConnected(db_network_->dbToSta(source_pin),
                                 db_network_->dbToSta(dest_pin))) {
+    // A dest pin that is on another net leaves it in both views.  odb
+    // joins a hierarchical net that is left on the dest pin to the net of
+    // the source, which would short the two nets.
+    if (dest_pin->getNet() != source_db_net) {
+      dest_pin->disconnect();
+    }
     dest_pin->connect(source_db_net);
     dlogHierConnConnectDstToFlatNet(dest_pin, source_db_net);
   }

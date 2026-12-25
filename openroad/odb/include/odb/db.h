@@ -2721,6 +2721,9 @@ class dbNet : public dbObject
   /// - A design without hierarchy gets the flat connection only.
   /// - Ports left without a use inside their module are removed from the
   ///   module instances above the two pins.
+  /// - A load that is on another net is not moved off it: the two nets are
+  ///   joined, the flat ones and the hierarchical ones.  Disconnect the load
+  ///   first to move it.
   ///
   void hierarchicalConnect(dbObject* driver,
                            dbObject* load,
