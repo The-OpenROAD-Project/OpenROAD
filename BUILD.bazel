@@ -28,6 +28,7 @@ exports_files([
     ".clang-format",
     ".clang-tidy",
     "BUILD.bazel",
+    "Dockerfile",
     "LICENSE",
     "MODULE.bazel",
     "README.md",
