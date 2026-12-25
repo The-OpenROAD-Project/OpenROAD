@@ -110,6 +110,7 @@ IpChecker::IpChecker(odb::dbDatabase* db, dbSta* sta, utl::Logger* logger)
 void IpChecker::reset()
 {
   warning_count_ = 0;
+  max_characterized_load_ = -1.0;
 }
 
 bool IpChecker::checkMaster(const std::string& master_name)

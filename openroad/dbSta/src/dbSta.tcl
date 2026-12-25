@@ -197,20 +197,29 @@ proc check_ip { args } {
   # Zero means derive the limit from the loaded Liberty libraries.
   set max_transition 0.0
   if { [info exists keys(-max_transition)] } {
-    set max_transition [sta::time_ui_sta $keys(-max_transition)]
-    sta::check_positive_float "-max_transition" $max_transition
+    set max_transition $keys(-max_transition)
+    check_ip_limit "-max_transition" $max_transition
+    set max_transition [sta::time_ui_sta $max_transition]
   }
 
   set max_capacitance 0.0
   if { [info exists keys(-max_capacitance)] } {
-    set max_capacitance [sta::capacitance_ui_sta $keys(-max_capacitance)]
-    sta::check_positive_float "-max_capacitance" $max_capacitance
+    set max_capacitance $keys(-max_capacitance)
+    check_ip_limit "-max_capacitance" $max_capacitance
+    set max_capacitance [sta::capacitance_ui_sta $max_capacitance]
   }
 
   set verbose [info exists flags(-verbose)]
 
   return [sta::check_ip_cmd $master_name $check_all $max_polygons \
     $max_transition $max_capacitance $verbose]
+}
+
+proc check_ip_limit { key value } {
+  sta::check_positive_float $key $value
+  if { $value == 0.0 } {
+    utl::error CHK 9 "$key must be greater than 0."
+  }
 }
 
 # namespace

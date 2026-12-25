@@ -53,6 +53,8 @@ expect_check_ip_pass lib_pin_max_transition
 expect_check_ip_fail lib_values_ok 0141 -max_transition 0.01
 expect_check_ip_fail lib_pin_max_transition 0141 -max_transition 1.0
 expect_check_ip_fail lib_values_ok 0150 -max_capacitance 0.0001
+expect_check_ip_fail lib_values_ok 0009 -max_transition 0
+expect_check_ip_fail lib_values_ok 0009 -max_capacitance 0
 
 # -all reports every bad cell and nothing from the good ones.
 lassign [run_check_ip -all] failed log
