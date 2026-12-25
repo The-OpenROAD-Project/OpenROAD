@@ -45,6 +45,10 @@ foreach inst [$block getInsts] {
 # buffer tree of its own.
 clock_tree_synthesis -root_buf CLKBUF_X3 -buf_list CLKBUF_X3
 
+# The dummy loads are inside u_gate.  They are counted as dummy loads, not as
+# buffers of the tree.
+report_cts
+
 # Count the new instances by module, and those whose name does not start with
 # the path of the module instance they are in.
 set created [dict create]
