@@ -27,6 +27,7 @@ global_route
     [-skip_large_fanout_nets fanout]
     [-allow_congestion]
     [-snapshot_batched_width width]
+    [-congestion_only]
     [-verbose]
     [-start_incremental]
     [-end_incremental]
@@ -45,17 +46,18 @@ global_route
 | `-congestion_report_file` | Set the file name to save the congestion report. The file generated can be read by the DRC viewer in the GUI (e.g., `report_file.rpt`). |
 | `-congestion_report_iter_step` | Set the number of iterations to report. The default value is `0`, and the allowed values are integers `[0, MAX_INT]`. |
 | `-grid_origin` | Set the (x, y) origin of the routing grid in DBU. For example, `-grid_origin {1 1}` corresponds to the die (0, 0) + 1 DBU in each x--, y- direction. |
-| `-critical_nets_percentage` | Set the percentage of nets with the worst slack value that are considered timing critical, having preference over other nets during congestion iterations (e.g. `-critical_nets_percentage 30`). The default value is `0`, and the allowed values are integers `[0, MAX_INT]`. |
+| `-critical_nets_percentage` | Set the percentage of nets with the worst slack value that are considered timing critical, having preference over other nets during congestion iterations (e.g. `-critical_nets_percentage 30`). The default value is `10`, and the allowed values are integers `[0, MAX_INT]`. FastRoute only: CUGR is timing driven whenever timing is available and ignores it. |
 | `-skip_large_fanout_nets` | Skips routing for nets with a fanout higher than the specified limit. Nets above this pin count threshold are ignored by the global router and will not have routing guides, meaning they will also be skipped during detailed routing. This option is useful in debugging or estimation flows where high-fanout nets (such as pre-CTS clock nets) can be ignored. The default value is 0, indicating no fanout limit. The default value is `MAX_INT`. The allowed values are integers `[0, MAX_INT]`. |
 | `-allow_congestion` | Allow global routing results to be generated with remaining congestion. The default is false. |
 | `-verbose` | This flag enables the full reporting of the global routing. |
-| `-start_incremental` | This flag initializes the GRT listener to get the net modified. The default is false. |
+| `-start_incremental` | This flag initializes the GRT listener to get the net modified. When the router holds no routes (e.g., after `read_db`) and only some nets have guides, the nets with guides keep them, with the resources they use, and `-end_incremental` routes the nets without guides (or whose guides do not cover their pins) around them; `set_nets_to_route` and `-skip_large_fanout_nets` select which nets without guides are routed; every guided net is restored or rerouted regardless. Those kept routes and the cell placement are fixed for this bracket, and no congestion recovery runs: overflow after routing is an error unless `-allow_congestion` is given. A kept net that is edited inside the bracket is rerouted as usual. Not available with `-use_cugr` (GRT-0338). Once every net has guides, later brackets update the routes as before. The default is false. |
 | `-end_incremental` | This flag run incremental GRT with the nets modified. The default is false. |
 | `-use_cugr` | This flag run GRT using CUGR as the router solver. NOTE: this is not ready for production. |
-| `-resistance_aware` | This flag enables resistance-aware layer assignment and 3D routing. NOTE: this is not ready for production. |
-| `-res_aware_nets_percentage` | Set the percentage of resistance-aware nets (e.g. `-res_aware_nets_percentage 100` (for 100%)). The default value is `15` with resistance-aware enabled and `0` otherwise, and the allowed values are floats between `[0, 100]`. |
+| `-resistance_aware` | FastRoute: this flag enables resistance-aware layer assignment and 3D routing. NOTE: this is not ready for production. CUGR always charges nets with negative slack for their wire delay, scaled by criticality, and ignores this flag. |
+| `-res_aware_nets_percentage` | FastRoute: set the percentage of resistance-aware nets (e.g. `-res_aware_nets_percentage 100` (for 100%)). The default value is `15` with resistance-aware enabled and `0` otherwise, and the allowed values are floats between `[0, 100]`. CUGR ignores it. |
 | `-infinite_cap` | Enables "infinite" gcell capacity for testing purpose. NOTE: this is not recommended for production flows. |
 | `-snapshot_batched_width` | Set the semantic width of snapshot-batched routing (max batches per wave). The default is `0`, preserving the non-batched behavior. Set a positive integer to enable batched routing; allowed values are integers `[1, MAX_INT]`. Execution width still follows `set_thread_count`. NOTE: this is not recommended for production flows; it is intended for exploration and research projects. |
+| `-congestion_only` | Run FastRoute's initial 2D L-route congestion pass only, skipping rip-up/reroute, 3D layer assignment, and route guide generation. Useful for fast floorplan congestion estimation. An estimate that overflows is reported as a warning (GRT-0343), not as an error, with or without `-allow_congestion`. It cannot be combined with `-start_incremental`, `-end_incremental` or `-guide_file` (GRT-0344). The default is false. |
 
 ### Set Routing Layers
 
@@ -186,7 +188,7 @@ set_nets_to_route
 
 ### Repair Antennas
 
-The `repair_antennas` command checks the global routing for antenna
+The `repair_antennas` command checks the routing for antenna
 violations and repairs the violations by inserting jumpers and diodes
 near the gates of the violating nets. Both methods are applied unless
 `-jumper_only` or `-diode_only` restricts repair to one of them.
@@ -194,6 +196,28 @@ By default the command runs only one
 iteration to repair antennas. Filler instances added by the
 `filler_placement` command should NOT be in the database when
 `repair_antennas` is called.
+
+The command repairs the routing the design has. On a global routed
+design it inserts jumpers and diodes and reroutes the repaired nets
+globally. On a detailed routed design it inserts diodes only, and each
+iteration reroutes the repaired nets globally and then runs detailed
+routing again, so the next iteration checks the real wires. The
+iterations stop early when one inserts no diodes. Detailed routing
+reruns with the options of the last `detailed_route` call and the
+current thread count. As when that command runs again, an option it left
+unset keeps its current value, which `pin_access` may have set since.
+The rerun is local, even after `detailed_route -distributed`. When pin
+access has not run in the current session, for example after `read_db`
+and `detailed_route -no_pin_access`, the rerun computes pin access, so
+the inserted diodes have access points.
+
+When `detailed_route` has not run in the current session, or with
+`-skip_detailed_route`, detailed routing is not rerun: the repaired nets
+are left with guides only, and `detailed_route` must run after
+`repair_antennas`. Iterations after the first then check those guides
+and may insert jumpers on them; warning GRT-0121 reports this case.
+
+The command returns the number of diodes it inserted.
 
 See LEF/DEF 5.8 Language Reference, Appendix C, "Calculating and
 Fixing Process Antenna Violations" for a [description](https://coriolis.lip6.fr/doc/lefdef/lefdefref/lefdefref.pdf)
@@ -219,6 +243,8 @@ repair_antennas
     [-ratio_margin margin]
     [-jumper_only]
     [-diode_only]
+    [-allow_congestion]
+    [-skip_detailed_route]
 ```
 
 #### Options
@@ -230,6 +256,8 @@ repair_antennas
 | `-ratio_margin` | Add a margin to the antenna ratios. The default value is `0`, and the allowed values are integers `[0, 100]`. |
 | `-jumper_only` | Fix antenna violations using jumper insertion only, without inserting diodes. Mutually exclusive with `-diode_only`. |
 | `-diode_only` | Fix antenna violations using diode insertion only, without inserting jumpers. Mutually exclusive with `-jumper_only`. |
+| `-allow_congestion` | Accept congestion when rerouting the repaired nets globally. |
+| `-skip_detailed_route` | On a detailed routed design, repair without rerunning detailed routing, which leaves the repaired nets with guides only. |
 
 
 ### Draw Route Segments
@@ -360,7 +388,7 @@ global_route_debug
     [-tree3D]
 	[-edges3D]
     [-cugr_pattern]
-    [-cugr_res_aware]
+    [-cugr_critical]
     [-cugr_detours]
     [-cugr_maze]
     [-cugr_rrr]
@@ -378,7 +406,7 @@ global_route_debug
 | `-tree3D` | Show the 3D Rectilinear Steiner Tree post-layer assignment. |
 | `-edges3D` | Show each edge being rerouted post-layer assignment. |
 | `-cugr_pattern` | CUGR: topology after pattern routing (stage 1). |
-| `-cugr_res_aware` | CUGR: topology after the resistance-aware re-route (stage 2). |
+| `-cugr_critical` | CUGR: topology after the re-route of nets with negative slack (stage 2). |
 | `-cugr_detours` | CUGR: topology after pattern routing with detours (stage 3). |
 | `-cugr_maze` | CUGR: topology after maze routing (stage 4). |
 | `-cugr_rrr` | CUGR: topology after each rip-up and re-route iteration (stage 5). |

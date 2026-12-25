@@ -16,10 +16,12 @@ cc_library(
     name = "cts_impl",
     srcs = [
         "src/Clock.cpp",
+        "src/ClockDelayModel.cpp",
         "src/Clustering.cpp",
         "src/CtsOptions.cpp",
         "src/HTreeBuilder.cpp",
         "src/LatencyBalancer.cpp",
+        "src/LevelBuffering.cpp",
         "src/SinkClustering.cpp",
         "src/TechChar.cpp",
         "src/TreeBuilder.cpp",
@@ -28,11 +30,13 @@ cc_library(
     hdrs = [
         "include/cts/TritonCTS.h",
         "src/Clock.h",
+        "src/ClockDelayModel.h",
         "src/Clustering.h",
         "src/CtsObserver.h",
         "src/CtsOptions.h",
         "src/HTreeBuilder.h",
         "src/LatencyBalancer.h",
+        "src/LevelBuffering.h",
         "src/SinkClustering.h",
         "src/TechChar.h",
         "src/TreeBuilder.h",
@@ -56,6 +60,7 @@ cc_library(
         "@boost.polygon",
         "@boost.unordered",
         "@coin-or-lemon//:lemon",
+        "@fmt",
     ],
 )
 
@@ -158,5 +163,8 @@ messages_txt(
 python_wrap_library(
     name = "py_wrap",
     includes = ["src"],
-    deps = [":cts"],
+    deps = [
+        ":cts",
+        ":cts_impl",
+    ],
 )

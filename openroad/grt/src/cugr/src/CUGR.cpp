@@ -41,7 +41,18 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "sta/Delay.hh"
+#include "sta/Graph.hh"
+#include "sta/InputDrive.hh"
+#include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
+#include "sta/Mode.hh"
+#include "sta/Network.hh"
+#include "sta/NetworkClass.hh"
+#include "sta/Path.hh"
+#include "sta/Sdc.hh"
+#include "sta/SdcClass.hh"
+#include "sta/Transition.hh"
 #include "stt/SteinerTreeBuilder.h"
 #include "utl/Logger.h"
 #include "utl/ServiceRegistry.h"
@@ -53,6 +64,8 @@ namespace grt {
 
 // Sentinel demoteNonCriticalNets writes on non-critical nets; not a slack.
 constexpr float kDemotedSlack = std::numeric_limits<float>::max();
+// Buffers and inverters upstreamCriticality() looks through.
+constexpr int kMaxUpstreamHops = 8;
 // Overflow relief rounds; each grows the candidates and reruns the RRR loop.
 constexpr int kReliefRounds = 5;
 // A relief neighbor's pin box is at most this many gcells from congestion.
@@ -62,8 +75,96 @@ constexpr double kReliefTolerance = 1e-9;
 // Longest route a relief move may leave, relative to the net's route before
 // the relief.
 constexpr double kMaxReliefStretch = 1.25;
+// Coarse tile span (2x2 gcells per tile) for the relief spatial index.
+constexpr int kReliefTileSize = 2;
+// Minimum extra appended entries before rebuilding the relief spatial index.
+constexpr int kReliefRebuildSlack = 65536;
 
 namespace {
+
+// Advances a signed generation stamp, clearing the array on int overflow.
+int nextStamp(std::vector<int>& stamps, int& gen)
+{
+  if (gen == std::numeric_limits<int>::max()) {
+    std::ranges::fill(stamps, 0);
+    gen = 0;
+  }
+  return ++gen;
+}
+
+// Drive resistance (ohm) set on a top-level input port by set_driving_cell
+// or set_drive: the largest over transitions and min/max. Zero when unset.
+float portDriveResistance(const sta::Sdc* sdc, sta::Port* port)
+{
+  const sta::InputDrive* drive = sdc->findInputDrive(port);
+  if (drive == nullptr) {
+    return 0.0f;
+  }
+  float max_res = 0.0f;
+  for (const sta::MinMax* min_max : sta::MinMax::range()) {
+    for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+      const sta::LibertyCell* cell;
+      const sta::LibertyPort* from_port;
+      const sta::DriveCellSlews* from_slews;
+      const sta::LibertyPort* to_port;
+      drive->driveCell(rf, min_max, cell, from_port, from_slews, to_port);
+      if (to_port != nullptr) {
+        max_res = std::max(max_res, to_port->driveResistance());
+      } else {
+        float res;
+        bool exists;
+        drive->driveResistance(rf, min_max, res, exists);
+        if (exists) {
+          max_res = std::max(max_res, res);
+        }
+      }
+    }
+  }
+  return max_res;
+}
+
+// External load (F) set on a top-level output port by set_load: the largest
+// over transitions.
+float portLoadCap(const sta::Sdc* sdc, const sta::Port* port)
+{
+  float cap = 0.0f;
+  for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+    cap = std::max(cap, sdc->portExtCap(port, rf, sta::MinMax::max()));
+  }
+  return cap;
+}
+
+// Worst max slack over the net's load pins, in every scene, read from the
+// timing graph without a timing update: requireds must be current. Returns
+// what sta::Sta::slack(const Net*, const MinMax*) does, which updates timing
+// for every load pin.
+float readNetSlack(const sta::StaState* sta,
+                   const sta::Network* network,
+                   const sta::Graph* graph,
+                   const sta::Net* net)
+{
+  sta::Slack min_slack = sta::MinMax::min()->initValue();
+  const std::unique_ptr<sta::NetConnectedPinIterator> pin_iter(
+      network->connectedPinIterator(net));
+  while (pin_iter->hasNext()) {
+    const sta::Pin* pin = pin_iter->next();
+    if (!network->isLoad(pin)) {
+      continue;
+    }
+    sta::VertexPathIterator path_iter(graph->pinLoadVertex(pin), sta);
+    while (path_iter.hasNext()) {
+      const sta::Path* path = path_iter.next();
+      if (path->minMax(sta) != sta::MinMax::max()) {
+        continue;
+      }
+      const sta::Slack path_slack = path->slack(sta);
+      if (sta::delayLess(path_slack, min_slack, sta)) {
+        min_slack = path_slack;
+      }
+    }
+  }
+  return static_cast<float>(min_slack);
+}
 
 // Stable-sorts net indices by less on their nets. Removed (null) nets sort
 // last so the comparator stays a strict weak ordering.
@@ -82,8 +183,7 @@ void stableSortNets(std::vector<int>& net_indices,
   });
 }
 
-// Per-3D-edge key used by saveCongestion() to attribute wires and via
-// stubs to specific edges.
+// Per-3D-edge key used to attribute wires and via stubs to specific edges.
 using EdgeKey = std::tuple<int, int, int>;  // (layer, x, y)
 struct EdgeKeyHash
 {
@@ -247,6 +347,30 @@ void rerootAt(const std::shared_ptr<GRTreeNode>& tree,
 
 }  // namespace
 
+struct CUGR::ReliefIndex
+{
+  bool built = false;
+  int tiles_x = 0;
+  int tiles_y = 0;
+  // Entry counts used to trigger periodic full rebuilds after appends.
+  int initial_entries = 0;
+  int indexed_entries = 0;
+  // Per coarse-tile list of net indices whose tree touches that tile.
+  std::vector<std::vector<int>> tile_nets;
+  // Nets whose tree changed since the last refreshReliefIndex().
+  std::vector<int> dirty_nets;
+  std::vector<char> dirty_flag;
+  // Generation-stamped scratch arrays avoiding per-query full clears.
+  std::vector<int> edge_stamp;
+  int edge_stamp_gen = 0;
+  std::vector<int> tile_seen;
+  int tile_seen_gen = 0;
+  std::vector<int> net_seen;
+  int net_seen_gen = 0;
+  // Reusable DFS stack for indexing routing trees into coarse tiles.
+  std::vector<const GRTreeNode*> node_stack;
+};
+
 CUGR::CUGR(odb::dbDatabase* db,
            utl::Logger* log,
            utl::ServiceRegistry* service_registry,
@@ -271,9 +395,11 @@ void CUGR::clear()
   nets_to_route_.clear();
   incremental_candidates_.clear();
   overflow_baseline_.clear();
+  relief_index_.reset();
   incremental_routing_ = false;
   full_slack_update_done_ = false;
   parasitics_dirty_nets_.clear();
+  maze_scratch_.reset();
 }
 
 void CUGR::init(const int min_routing_layer,
@@ -288,8 +414,11 @@ void CUGR::init(const int min_routing_layer,
                                      min_routing_layer,
                                      max_routing_layer,
                                      clock_nets,
+                                     selected_nets_,
+                                     skip_large_fanout_,
                                      verbose_);
   grid_graph_ = std::make_unique<GridGraph>(design_.get(), constants_, logger_);
+  initLayerRC();
   debugPrint(logger_,
              GRT,
              "report",
@@ -316,16 +445,14 @@ void CUGR::init(const int min_routing_layer,
   }
 }
 
-void CUGR::updateCriticalNets(const std::vector<int>& net_indices,
-                              const bool extend_res_aware)
+void CUGR::updateCriticalNets()
 {
-  updateNetSlacks(net_indices);
-  // Mark res-aware nets on the real slack, before demotion clobbers it.
-  markResAwareNets(net_indices, extend_res_aware);
-  // Demotion uses a global slack percentile; skip it during incremental.
-  if (!incremental_routing_) {
-    demoteNonCriticalNets(criticalSlackThreshold());
+  if (incremental_routing_) {
+    return;
   }
+  updateNetSlacks();
+  updateCriticality();
+  demoteNonCriticalNets();
 }
 
 void CUGR::refreshNetSlacks(const std::vector<int>& net_indices)
@@ -338,16 +465,33 @@ void CUGR::refreshNetSlacks(const std::vector<int>& net_indices)
   }
 }
 
-void CUGR::updateNetSlacks(const std::vector<int>& net_indices)
+void CUGR::updateAllNetSlacks()
 {
-  if (incremental_routing_) {
-    // Only refresh the rerouted nets; skip the global parasitics re-estimate.
-    refreshNetSlacks(net_indices);
-    return;
+  // One timing update for the sweep: Sta::slack would rerun the search
+  // preamble for every load pin.
+  const sta::Graph* graph = sta_->ensureGraph();
+  sta_->findRequireds();
+  const sta::dbNetwork* network = sta_->getDbNetwork();
+  const int net_count = static_cast<int>(gr_nets_.size());
+  // Reading the timing graph after the update leaves it unchanged.
+#pragma omp parallel for num_threads(num_threads_) if (num_threads_ > 1) \
+    schedule(dynamic, 256)
+  for (int i = 0; i < net_count; i++) {
+    GRNet* net = gr_nets_[i].get();
+    if (net != nullptr) {
+      net->setSlack(readNetSlack(
+          sta_, network, graph, network->dbToSta(net->getDbNet())));
+    }
   }
+}
+
+void CUGR::updateNetSlacks()
+{
   if (auto* estimator = service_registry_->find<est::ParasiticsService>()) {
+    // Nothing else reads or writes parasitics or delays during route(), so
+    // the estimates may run in parallel.
     if (!full_slack_update_done_) {
-      estimator->estimateAllGlobalRouteParasitics();
+      estimator->estimateAllGlobalRouteParasitics(num_threads_);
       full_slack_update_done_ = true;
       // The full estimate covers any nets marked before it ran.
       parasitics_dirty_nets_.clear();
@@ -355,13 +499,8 @@ void CUGR::updateNetSlacks(const std::vector<int>& net_indices)
       updateReroutedParasitics(*estimator);
     }
   }
-  // Query every net: the critical threshold is a percentile over all nets.
-  for (const auto& net : gr_nets_) {
-    if (net == nullptr) {
-      continue;
-    }
-    net->setSlack(getNetSlack(net->getDbNet()));
-  }
+  // Query every net: criticality is relative to the worst slack of all nets.
+  updateAllNetSlacks();
 }
 
 void CUGR::collectReroutedNets(const std::vector<int>& net_indices)
@@ -379,17 +518,21 @@ void CUGR::refreshDirtyParasitics(est::ParasiticsService& estimator)
   std::ranges::sort(parasitics_dirty_nets_);
   const auto duplicates = std::ranges::unique(parasitics_dirty_nets_);
   parasitics_dirty_nets_.erase(duplicates.begin(), duplicates.end());
-  // Hoisted so its capacity is reused across nets.
-  GRoute route;
+  // Build every route first so the estimates can run in parallel; the reserve
+  // keeps the route pointers stable.
+  std::vector<GRoute> routes;
+  routes.reserve(parasitics_dirty_nets_.size());
+  std::vector<std::pair<odb::dbNet*, GRoute*>> work;
+  work.reserve(parasitics_dirty_nets_.size());
   for (const int net_index : parasitics_dirty_nets_) {
     const GRNet* net = gr_nets_[net_index].get();
     if (net == nullptr || net->getNumPins() < 2 || net->isLocal()) {
       continue;
     }
-    route.clear();
-    buildNetRoute(net, route);
-    estimator.updateGlobalRouteParasitics(net->getDbNet(), route);
+    buildNetRoute(net, routes.emplace_back());
+    work.emplace_back(net->getDbNet(), &routes.back());
   }
+  estimator.updateGlobalRouteParasitics(work, num_threads_);
 }
 
 void CUGR::updateReroutedParasitics(est::ParasiticsService& estimator)
@@ -410,39 +553,19 @@ void CUGR::refreshParasiticsForDebug()
   // Mirrors updateNetSlacks' parasitics half, but leaves the dirty list and
   // full_slack_update_done_ alone so the real refresh still runs.
   if (!full_slack_update_done_) {
-    estimator->estimateAllGlobalRouteParasitics();
+    estimator->estimateAllGlobalRouteParasitics(num_threads_);
   } else {
     refreshDirtyParasitics(*estimator);
   }
 }
 
-float CUGR::criticalSlackThreshold() const
-{
-  std::vector<float> slacks;
-  slacks.reserve(gr_nets_.size());
-  for (const auto& net : gr_nets_) {
-    if (net != nullptr) {
-      slacks.push_back(net->getSlack());
-    }
-  }
-  if (slacks.empty()) {
-    return 0.0f;
-  }
-  std::ranges::stable_sort(slacks);
-  const int threshold_index
-      = std::ceil(slacks.size() * critical_nets_percentage_ / 100);
-  return slacks[std::min(static_cast<size_t>(threshold_index),
-                         slacks.size() - 1)];
-}
-
-void CUGR::demoteNonCriticalNets(const float slack_th)
+void CUGR::demoteNonCriticalNets()
 {
   for (const int& net_index : net_indices_) {
     if (gr_nets_[net_index] == nullptr) {
       continue;
     }
-    if (gr_nets_[net_index]->getSlack() > slack_th
-        && !gr_nets_[net_index]->isResAware()) {
+    if (gr_nets_[net_index]->getCriticality() == 0.0f) {
       gr_nets_[net_index]->setSlack(kDemotedSlack);
     }
   }
@@ -455,169 +578,124 @@ float CUGR::getNetSlack(odb::dbNet* net)
 
 void CUGR::setInitialNetSlacks(const std::vector<int>& net_indices)
 {
-  // Stage 1 routes neutrally; this only computes placement slacks. Res-aware
-  // marking happens in patternRouteResAware() once real 3D trees exist.
-  // During incremental routing only the rerouted nets need refreshing.
+  // Placement slacks (or the previous routes' in incremental routing) set
+  // stage 1's criticalities. During incremental routing only the rerouted
+  // nets need refreshing.
   if (incremental_routing_) {
     refreshNetSlacks(net_indices);
-    return;
+  } else {
+    updateAllNetSlacks();
   }
+  updateCriticality();
+}
+
+void CUGR::updateCriticality()
+{
+  float worst_slack = 0.0f;
+  if (incremental_routing_) {
+    // Only the rerouted nets have fresh slacks; the others may still hold
+    // the previous route's, so take the worst slack from STA.
+    worst_slack = std::min(
+        worst_slack, static_cast<float>(sta_->worstSlack(sta::MinMax::max())));
+  } else {
+    for (const auto& net : gr_nets_) {
+      if (net != nullptr) {
+        worst_slack = std::min(worst_slack, net->getSlack());
+      }
+    }
+  }
+  sta::dbNetwork* network = sta_->getDbNetwork();
+  const sta::Sdc* sdc = sta_->cmdMode()->sdc();
   for (const auto& net : gr_nets_) {
     if (net == nullptr) {
       continue;
     }
-    float slack = getNetSlack(net->getDbNet());
-    net->setSlack(slack);
+    // A net keeps its peak criticality: the fast route it earns lifts its
+    // slack, and dropping the delay cost then would send it back down.
+    float criticality = net->getCriticality();
+    if (net->getDbNet()->getSigType() == odb::dbSigType::CLOCK) {
+      criticality = 1.0f;
+    } else if (net->getSlack() < 0.0f) {
+      criticality = std::max(criticality,
+                             std::min(1.0f, net->getSlack() / worst_slack));
+    }
+    net->setCriticality(criticality);
+    if (criticality > 0.0f && net->getPinCaps().empty()) {
+      std::vector<float> caps(net->getNumPins(), 0.0f);
+      for (const auto& [pin_index, iterm] : net->getITermsByPinIndex()) {
+        const sta::LibertyPort* port
+            = network->libertyPort(network->dbToSta(iterm));
+        if (port == nullptr) {
+          continue;
+        }
+        if (pin_index == net->getDriverPinIndex()) {
+          net->setDriverResistance(port->driveResistance());
+        } else {
+          caps[pin_index] = port->capacitance();
+        }
+      }
+      // Top-level ports: an input port drives through its SDC drive and an
+      // output port loads the net with its SDC external load.
+      for (const auto& [pin_index, bterm] : net->getBTermsByPinIndex()) {
+        sta::Port* port = network->port(network->dbToSta(bterm));
+        if (port == nullptr) {
+          continue;
+        }
+        if (pin_index == net->getDriverPinIndex()) {
+          net->setDriverResistance(portDriveResistance(sdc, port));
+        } else {
+          caps[pin_index] = portLoadCap(sdc, port);
+        }
+      }
+      net->setPinCaps(std::move(caps));
+    }
   }
+  debugPrint(logger_,
+             GRT,
+             "cugr_crit",
+             1,
+             "updated criticality (incremental={}, worst_slack={:.6g}).",
+             incremental_routing_,
+             worst_slack);
 }
 
-void CUGR::markResAwareNets(const std::vector<int>& net_indices,
-                            const bool extend_res_aware)
+void CUGR::initLayerRC()
 {
-  if (!resistance_aware_) {
+  auto* estimator = service_registry_->find<est::ParasiticsService>();
+  if (estimator == nullptr) {
     return;
   }
-
-  // Existing marks are kept; this only ever adds new critical nets, so the
-  // res-aware set accumulates across calls (like FastRoute updateSlacks).
-
-  // worst_* normalisers for getResAwareScore, computed over the eligible
-  // (non-skipped) nets, matching FastRoute's updateWorstMetrics().
-  worst_slack_ = std::numeric_limits<float>::max();
-  worst_resistance_ = 1.0f;
-  worst_fanout_ = 1;
-  worst_net_length_ = 1;
-
-  // Pass 1: refresh resistance/length and collect eligible candidates (skip
-  // short/single-pin/positive-slack, like FastRoute).
-  std::vector<int> candidates;
-  candidates.reserve(gr_nets_.size());
-  auto evaluateResAwareNet = [&](GRNet* net) {
-    const auto& tree = net->getRoutingTree();
-    net->setResistance(
-        grid_graph_->getNetResistance(tree, net->getNdrWidths()));
-    // Routed-tree planar length when available; bbox half-perimeter is
-    // only a fallback before the first route exists (PatternRoute).
-    net->setNetLength(tree ? grid_graph_->getTreeLength(tree)
-                           : net->getBoundingBox().hp());
-
-    // Match FastRoute: every CLOCK-sigType net counts as clock (incl. leaf
-    // clock nets), so it is force-marked res-aware.
-    const bool is_clock
-        = net->getDbNet()->getSigType() == odb::dbSigType::CLOCK;
-    // A positive slack also excludes unconstrained nets (slack == +inf).
-    const bool is_positive_slack = net->getSlack() > 0.0f && !is_clock;
-    const bool is_short
-        = net->getNetLength() <= constants_.resistance_min_net_length;
-    if (net->getNumPins() < 2 || is_short || is_positive_slack) {
-      return;
+  odb::dbTech* tech = db_->getTech();
+  const double meters_per_dbu = 1e-6 / tech->getDbUnitsPerMicron();
+  const int num_layers = grid_graph_->getNumLayers();
+  std::vector<double> res_per_dbu(num_layers, 0.0);
+  std::vector<double> cap_per_dbu(num_layers, 0.0);
+  std::vector<double> via_res(num_layers, 0.0);
+  for (int layer_index = 0; layer_index < num_layers; layer_index++) {
+    odb::dbTechLayer* layer = tech->findRoutingLayer(layer_index + 1);
+    if (layer == nullptr) {
+      continue;
     }
-
-    worst_resistance_ = std::max(worst_resistance_, net->getResistance());
-    worst_fanout_ = std::max(worst_fanout_, net->getNumPins());
-    worst_net_length_ = std::max(worst_net_length_, net->getNetLength());
-    worst_slack_ = std::min(worst_slack_, net->getSlack());
-    candidates.push_back(net->getIndex());
-  };
-
-  // Incremental routing considers only the rerouted nets.
-  if (incremental_routing_) {
-    for (const int net_index : net_indices) {
-      if (gr_nets_[net_index] != nullptr) {
-        evaluateResAwareNet(gr_nets_[net_index].get());
-      }
-    }
-  } else {
-    for (const auto& net : gr_nets_) {
-      if (net != nullptr) {
-        evaluateResAwareNet(net.get());
-      }
+    double res = 0.0;
+    double cap = 0.0;
+    estimator->layerRC(layer, res, cap);
+    res_per_dbu[layer_index] = res * meters_per_dbu;
+    cap_per_dbu[layer_index] = cap * meters_per_dbu;
+    odb::dbTechLayer* cut = layer->getUpperLayer();
+    if (cut != nullptr && cut->getType() == odb::dbTechLayerType::CUT) {
+      estimator->layerRC(cut, res, cap);
+      via_res[layer_index] = res;
     }
   }
-
-  if (!extend_res_aware) {
-    return;
+  grid_graph_->setLayerRC(
+      std::move(res_per_dbu), std::move(cap_per_dbu), std::move(via_res));
+  // Only timing-driven runs use the delay cost.
+  if (!grid_graph_->hasDelayModel() && hasTiming()) {
+    logger_->warn(GRT,
+                  718,
+                  "No routing layer has both resistance and capacitance; "
+                  "CUGR routes without wire delay cost.");
   }
-
-  // Pass 2: rank eligible candidates by the multi-factor res-aware score
-  // (lower = more critical) and mark the most critical `percentage`.
-  std::vector<std::pair<int, float>> scored;
-  scored.reserve(candidates.size());
-  for (const int index : candidates) {
-    GRNet* net = gr_nets_[index].get();
-    // Clock and NDR nets are always res-aware among the eligible set (short and
-    // positive-slack nets are already skipped above, matching FastRoute).
-    if (net->getDbNet()->getSigType() == odb::dbSigType::CLOCK
-        || net->hasNdr()) {
-      net->setResAware(true);
-    } else if (!net->isResAware()) {
-      // Skip already-marked nets so the res-aware set accumulates.
-      scored.emplace_back(index, getResAwareScore(net));
-    }
-  }
-  std::ranges::stable_sort(scored, [](const auto& lhs, const auto& rhs) {
-    return std::tie(lhs.second, lhs.first) < std::tie(rhs.second, rhs.first);
-  });
-  // Incremental marks all candidates (like FastRoute's percentage == 1).
-  const int count = incremental_routing_
-                        ? static_cast<int>(scored.size())
-                        : static_cast<int>(std::ceil(
-                              scored.size() * res_aware_percentage_ / 100));
-  for (int i = 0; i < count && std::cmp_less(i, scored.size()); i++) {
-    gr_nets_[scored[i].first]->setResAware(true);
-  }
-
-  // Res-aware set-growth instrumentation (-debug_level GRT resAware 1);
-  // level 2 lists the newly-marked nets.
-  if (logger_->debugCheck(GRT, "resAware", 1)) {
-    int total = 0;
-    for (const auto& net : gr_nets_) {
-      if (net != nullptr && net->isResAware()) {
-        total++;
-      }
-    }
-    const int newly = std::min(count, static_cast<int>(scored.size()));
-    logger_->report(
-        "Res-aware growth (markResAwareNets): +{} marked of {} candidates "
-        "-> {} total ({:.2f}%)",
-        newly,
-        scored.size(),
-        total,
-        gr_nets_.empty()
-            ? 0.0f
-            : 100.0f * total / static_cast<float>(gr_nets_.size()));
-    if (logger_->debugCheck(GRT, "resAware", 2)) {
-      for (int i = 0; i < newly; i++) {
-        const GRNet* net = gr_nets_[scored[i].first].get();
-        logger_->report("  + {} slack={:.2f}ps R={:.2f} fanout={} len={}",
-                        net->getName(),
-                        net->getSlack() * 1e12,
-                        net->getResistance(),
-                        net->getNumPins(),
-                        net->getNetLength());
-      }
-    }
-  }
-}
-
-float CUGR::getResAwareScore(const GRNet* net) const
-{
-  constexpr float kSlackWeight = 4.0f;
-  constexpr float kResistanceWeight = 1.0f;
-  constexpr float kFanoutWeight = 3.0f;
-  constexpr float kNetLengthWeight = 2.0f;
-
-  // Adapted from FastRoute's getResAwareScore; lower = more critical.
-  const float slack_norm = std::max(std::abs(worst_slack_), 1e-9f);
-  const float slack_term = net->getSlack() / slack_norm * kSlackWeight;
-  const float resistance_term
-      = net->getResistance() / worst_resistance_ * kResistanceWeight;
-  const float fanout_term
-      = static_cast<float>(net->getNumPins()) / worst_fanout_ * kFanoutWeight;
-  const float length_term = static_cast<float>(net->getNetLength())
-                            / worst_net_length_ * kNetLengthWeight;
-
-  return slack_term - resistance_term - fanout_term - length_term;
 }
 
 std::vector<double> CUGR::computeNdrCosts(odb::dbNet* db_net) const
@@ -657,7 +735,7 @@ std::vector<double> CUGR::computeNdrCosts(odb::dbNet* db_net) const
 std::vector<int> CUGR::computeNdrWidths(odb::dbNet* db_net) const
 {
   const int num_layers = grid_graph_->getNumLayers();
-  // 0 => "use the layer default width" in getWireResistanceCost.
+  // 0 => "use the layer default width" in getWireDelayCost.
   std::vector<int> widths(std::max(num_layers, 0), 0);
   odb::dbTechNonDefaultRule* ndr = db_net->getNonDefaultRule();
   if (ndr == nullptr) {
@@ -683,25 +761,31 @@ void CUGR::updateCongestedNets(std::vector<int>& net_indices,
                                const double threshold)
 {
   net_indices.clear();
-  auto add_if_congested = [&](int index) {
-    const auto& net = gr_nets_[index];
-    if (net == nullptr || !net->getRoutingTree()) {
-      return;
-    }
-    if (grid_graph_->reliefScore(*net, threshold) > 0.0) {
-      net_indices.push_back(index);
-    }
-  };
   // Incremental scopes to the dirty nets; a global scan would pull in the rest.
-  if (incremental_routing_) {
-    for (const int index : incremental_candidates_) {
-      add_if_congested(index);
-    }
-  } else {
-    for (const auto& net : gr_nets_) {
-      if (net != nullptr) {
-        add_if_congested(net->getIndex());
+  const size_t count
+      = incremental_routing_ ? incremental_candidates_.size() : gr_nets_.size();
+  auto net_index = [&](const size_t i) {
+    return incremental_routing_ ? incremental_candidates_[i]
+                                : static_cast<int>(i);
+  };
+  constexpr size_t kMinParallelNets = 512;
+  std::vector<uint8_t> congested(count, 0);
+#pragma omp parallel num_threads( \
+        num_threads_) if (num_threads_ > 1 && count >= kMinParallelNets)
+  {
+    std::vector<const GRTreeNode*> stack;
+#pragma omp for schedule(guided, 64)
+    for (size_t i = 0; i < count; i++) {
+      const GRNet* net = gr_nets_[net_index(i)].get();
+      if (net != nullptr && net->getRoutingTree()
+          && grid_graph_->hasRelief(*net, threshold, stack)) {
+        congested[i] = 1;
       }
+    }
+  }
+  for (size_t i = 0; i < count; i++) {
+    if (congested[i]) {
+      net_indices.push_back(net_index(i));
     }
   }
   debugPrint(
@@ -714,12 +798,11 @@ void CUGR::patternRoute(std::vector<int>& net_indices)
     logger_->report("Stage 1: Pattern routing.");
   }
 
-  if (critical_nets_percentage_ != 0) {
+  if (hasTiming()) {
     setInitialNetSlacks(net_indices);
   }
 
-  // Stage 1 is neutral: order by the default slack/bbox key, no res-aware.
-  sortNetIndices(net_indices, /*res_aware_order=*/false);
+  sortNetIndices(net_indices);
   for (const int net_index : net_indices) {
     if (gr_nets_[net_index] == nullptr) {
       continue;
@@ -743,58 +826,37 @@ void CUGR::patternRoute(std::vector<int>& net_indices)
     }
     grid_graph_->addTreeUsage(gr_nets_[net_index]->getRoutingTree(),
                               gr_nets_[net_index]->getNdrCosts());
+    markReliefIndexDirty(net_index);
   }
   debugNetTopology(CugrStage::patternRoute, 0);
 }
 
-void CUGR::patternRouteResAware(std::vector<int>& net_indices)
+void CUGR::patternRouteCritical(std::vector<int>& net_indices)
 {
-  if (!resistance_aware_ || critical_nets_percentage_ == 0) {
+  if (!hasTiming() || !grid_graph_->hasDelayModel()) {
     return;
   }
   if (verbose_) {
-    logger_->report("Stage 2: Resistance-aware re-route of critical nets.");
+    logger_->report("Stage 2: Re-route of nets with negative slack.");
   }
 
-  // Stage 1 routed neutrally, so real 3D trees now exist; mark the res-aware
-  // set from their actual per-net resistance.
-  updateCriticalNets(net_indices);
+  // Time the first routes; their criticalities set the delay cost.
+  updateCriticalNets();
 
-  std::vector<int> res_aware_nets;
-  for (const auto& net : gr_nets_) {
-    if (net != nullptr && net->isResAware()) {
-      res_aware_nets.push_back(net->getIndex());
+  std::vector<int> critical_nets;
+  for (const int net_index : net_indices) {
+    const GRNet* net = gr_nets_[net_index].get();
+    if (net != nullptr && net->getCriticality() > 0.0f) {
+      critical_nets.push_back(net_index);
     }
   }
-  if (res_aware_nets.empty()) {
-    return;
-  }
+  // Worst slack first, so they get first pick of upper-metal capacity.
+  sortNetIndices(critical_nets);
 
-  // Most critical first, so they get first pick of upper-metal capacity.
-  sortNetIndices(res_aware_nets, /*res_aware_order=*/true);
-
-  // Dump the res-aware nets in the order they are re-routed (their
-  // layer-assignment priority). Enable with -debug_level GRT resAware 1.
-  if (logger_->debugCheck(GRT, "resAware", 1)) {
-    logger_->report("CUGR res-aware nets in layer-assignment priority order:");
-    int rank = 0;
-    for (const int net_index : res_aware_nets) {
-      const GRNet* net = gr_nets_[net_index].get();
-      logger_->report("  {}: {} slack={:.2f}ps R={:.2f} fanout={} len={}",
-                      rank++,
-                      net->getName(),
-                      net->getSlack() * 1e12,
-                      net->getResistance(),
-                      net->getNumPins(),
-                      net->getNetLength());
-    }
-  }
-
-  // Re-route each critical net on real resistance, no detours; later
-  // congestion stages resolve any overflow it introduces.
-  for (const int net_index : res_aware_nets) {
+  // No detours; later congestion stages resolve any overflow it introduces.
+  for (const int net_index : critical_nets) {
     GRNet* net = gr_nets_[net_index].get();
-    if (net == nullptr || net->getNumPins() < 2) {
+    if (net->getNumPins() < 2) {
       continue;
     }
     grid_graph_->removeTreeUsage(net->getRoutingTree(), net->getNdrCosts());
@@ -804,9 +866,10 @@ void CUGR::patternRouteResAware(std::vector<int>& net_indices)
     pattern_route.constructRoutingDAG();
     pattern_route.run();
     grid_graph_->addTreeUsage(net->getRoutingTree(), net->getNdrCosts());
+    markReliefIndexDirty(net_index);
   }
-  collectReroutedNets(res_aware_nets);
-  debugNetTopology(CugrStage::patternRouteResAware, 0);
+  collectReroutedNets(critical_nets);
+  debugNetTopology(CugrStage::patternRouteCritical, 0);
 }
 
 void CUGR::patternRouteWithDetours(std::vector<int>& net_indices)
@@ -818,8 +881,8 @@ void CUGR::patternRouteWithDetours(std::vector<int>& net_indices)
     logger_->report("Stage 3: Pattern routing with detours.");
   }
 
-  if (critical_nets_percentage_ != 0) {
-    updateCriticalNets(net_indices);
+  if (hasTiming()) {
+    updateCriticalNets();
   }
 
   // (2d) direction -> x -> y -> has overflow?
@@ -843,6 +906,7 @@ void CUGR::patternRouteWithDetours(std::vector<int>& net_indices)
     pattern_route.constructDetours(congestion_view);
     pattern_route.run();
     grid_graph_->addTreeUsage(net->getRoutingTree(), net->getNdrCosts());
+    markReliefIndexDirty(net_index);
   }
   collectReroutedNets(net_indices);
   debugNetTopology(CugrStage::patternRouteWithDetours, 0);
@@ -857,15 +921,11 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     return 0.0;
   }
 
-  // The relief's passes skip the slack refresh, which would re-time each one.
-  if (critical_nets_percentage_ != 0 && options.refresh_critical) {
-    // Maze passes keep the resistance-aware set the pattern stages chose.
-    updateCriticalNets(net_indices, /* extend_res_aware= */ false);
+  if (hasTiming()) {
+    updateCriticalNets();
   }
 
   // Reroute one net at a time against all others, committing each in turn.
-  GridGraphView<CostT> wire_cost_view;
-  grid_graph_->extractWireCostView(wire_cost_view);
   // Debug verify_view: compare the updated view with a full extraction.
   const bool verify_view = logger_->debugCheck(GRT, "verify_view", 1);
   GridGraphView<CostT> full_view;
@@ -883,8 +943,9 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
   accepted.reserve(net_indices.size());
   // Hoisted to reuse storage across NDR nets.
   GridGraphView<CostT> ndr_wire_cost_view;
-  // Edges of the tree being measured, reused across nets.
-  std::vector<std::array<int, 3>> touched_edges;
+  if (!maze_scratch_) {
+    maze_scratch_ = std::make_unique<MazeRouteScratch>();
+  }
   for (const int net_index : net_indices) {
     if (gr_nets_[net_index] == nullptr) {
       continue;
@@ -896,11 +957,9 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     // A rollback restores the route and the access points the maze re-selects.
     GRNet::SavedRoute old_route = net->saveRoute();
     // Overflow change of the transaction, measured on the touched edges.
-    grid_graph_->collectTreeEdges(*net, touched_edges);
-    double delta = -grid_graph_->sumOverflow(touched_edges);
-    grid_graph_->removeTreeUsage(*net);
-    delta += grid_graph_->sumOverflow(touched_edges);
-    grid_graph_->updateWireCostView(wire_cost_view, *net);
+    double delta = grid_graph_->removeTreeUsageWithDelta(*net);
+    const GridGraphView<CostT>& wire_cost_view
+        = grid_graph_->defaultWireCostView();
     // Checked where the maze reads the view, after every refresh so far.
     if (verify_view) {
       grid_graph_->extractWireCostView(full_view);
@@ -925,7 +984,7 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     }
     const GridGraphView<CostT>& view_for_net
         = net->hasNdr() ? ndr_wire_cost_view : wire_cost_view;
-    MazeRoute maze_route(net, grid_graph_.get(), logger_);
+    MazeRoute maze_route(net, grid_graph_.get(), logger_, maze_scratch_.get());
     maze_route.constructSparsifiedGraph(view_for_net, grid);
     maze_route.run();
     std::shared_ptr<SteinerTreeNode> tree = maze_route.getSteinerTree();
@@ -942,10 +1001,7 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     pattern_route.constructRoutingDAG();
     pattern_route.run();
 
-    grid_graph_->collectTreeEdges(*net, touched_edges);
-    delta -= grid_graph_->sumOverflow(touched_edges);
-    grid_graph_->addTreeUsage(*net);
-    delta += grid_graph_->sumOverflow(touched_edges);
+    delta += grid_graph_->addTreeUsageWithDelta(*net);
     // Relief neighbors move only if overflow drops and the route stays within
     // their length limit; others may move sideways.
     const double max_length = options.relief_max_length.empty()
@@ -959,15 +1015,14 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     }
     if (!keep) {
       grid_graph_->removeTreeUsage(*net);
-      grid_graph_->updateWireCostView(wire_cost_view, *net);
       net->restoreRoute(std::move(old_route));
       grid_graph_->addTreeUsage(*net);
       rejected++;
     } else {
       overflow_change += delta;
       accepted.push_back(net_index);
+      markReliefIndexDirty(net_index);
     }
-    grid_graph_->updateWireCostView(wire_cost_view, *net);
     grid.step();
   }
   debugPrint(logger_,
@@ -1006,13 +1061,6 @@ std::vector<odb::dbNet*> CUGR::route(bool incremental)
     return {};
   }
 
-  if (resistance_aware_ && critical_nets_percentage_ == 0) {
-    logger_->warn(GRT,
-                  702,
-                  "-resistance_aware has no effect without a non-zero "
-                  "-critical_nets_percentage; no nets are marked critical.");
-  }
-
   std::vector<int> net_indices;
   if (!nets_to_route_.empty()) {
     net_indices = nets_to_route_;
@@ -1043,9 +1091,9 @@ std::vector<odb::dbNet*> CUGR::route(bool incremental)
   patternRoute(net_indices);
 
   if (!incremental) {
-    // Stage 2: resistance-aware re-route of the critical nets (full route
-    // only, not congestion-gated; it ignores the congested set).
-    patternRouteResAware(net_indices);
+    // Stage 2: re-route the nets with negative slack (full route only, not
+    // congestion-gated; it ignores the congested set).
+    patternRouteCritical(net_indices);
     updateCongestedNets(net_indices);
   }
 
@@ -1210,8 +1258,8 @@ bool CUGR::debugStageEnabled(const CugrStage stage) const
   switch (stage) {
     case CugrStage::patternRoute:
       return debug_.stages.pattern_route;
-    case CugrStage::patternRouteResAware:
-      return debug_.stages.res_aware;
+    case CugrStage::patternRouteCritical:
+      return debug_.stages.critical;
     case CugrStage::patternRouteWithDetours:
       return debug_.stages.detours;
     case CugrStage::mazeRoute:
@@ -1222,9 +1270,43 @@ bool CUGR::debugStageEnabled(const CugrStage stage) const
   return false;
 }
 
+float CUGR::upstreamCriticality(odb::dbNet* db_net) const
+{
+  sta::dbNetwork* network = sta_->getDbNetwork();
+  odb::dbNet* net = db_net;
+  for (int hop = 0; hop < kMaxUpstreamHops; hop++) {
+    odb::dbITerm* driver = net->getFirstOutput();
+    if (driver == nullptr) {
+      return 0.0f;
+    }
+    odb::dbInst* inst = driver->getInst();
+    const sta::LibertyCell* cell = network->libertyCell(network->dbToSta(inst));
+    if (cell == nullptr || (!cell->isBuffer() && !cell->isInverter())) {
+      return 0.0f;
+    }
+    odb::dbNet* input_net = nullptr;
+    for (odb::dbITerm* iterm : inst->getITerms()) {
+      if (iterm->isInputSignal() && iterm->getNet() != nullptr) {
+        input_net = iterm->getNet();
+        break;
+      }
+    }
+    if (input_net == nullptr) {
+      return 0.0f;
+    }
+    if (const auto it = db_net_map_.find(input_net); it != db_net_map_.end()) {
+      return it->second->getCriticality();
+    }
+    // The input net is new as well; keep looking upstream.
+    net = input_net;
+  }
+  return 0.0f;
+}
+
 bool CUGR::hasTiming() const
 {
-  return sta_->getDbNetwork()->defaultLibertyLibrary() != nullptr;
+  return sta_->getDbNetwork()->defaultLibertyLibrary() != nullptr
+         && !sta_->cmdMode()->sdc()->clocks().empty();
 }
 
 void CUGR::reportDebugNetSlack(const GRNet* net,
@@ -1240,23 +1322,13 @@ void CUGR::reportDebugNetSlack(const GRNet* net,
   if (!hasTiming()) {
     detail = "slack unavailable (no timing)";
   } else {
-    // Skipped where CUGR does no timing of its own: refreshing would then be
-    // the only extraction of the run and would move post-route timing.
-    const bool refreshed = critical_nets_percentage_ != 0;
-    if (refreshed) {
-      // Every rerouted net, not just this one: its slack runs through them.
-      refreshParasiticsForDebug();
-    }
+    // Every rerouted net, not just this one: its slack runs through them.
+    refreshParasiticsForDebug();
     const float sta_slack = getNetSlack(net->getDbNet());
     // What CUGR's ordering and critical-net decisions read.
     const float cugr_slack = net->getSlack();
     if (sta_slack >= sta::INF) {
       detail = "no timing path";
-    } else if (!refreshed) {
-      detail = fmt::format(
-          "slack = {:.2f} ps (cugr tracks no slack at "
-          "-critical_nets_percentage 0)",
-          sta_slack * 1e12);
     } else if (cugr_slack >= kDemotedSlack) {
       detail = fmt::format(
           "slack = {:.2f} ps (cugr entered stage demoted as non-critical)",
@@ -1269,7 +1341,7 @@ void CUGR::reportDebugNetSlack(const GRNet* net,
           cugr_slack * 1e12,
           (sta_slack - cugr_slack) * 1e12);
     }
-    if (!refreshed || incremental_routing_) {
+    if (incremental_routing_) {
       detail += " (parasitics not refreshed)";
     }
   }
@@ -1488,7 +1560,7 @@ std::vector<int> CUGR::relieveIncrementalOverflow()
   RerouteOptions options{
       .relief_max_length = std::vector<double>(
           gr_nets_.size(), std::numeric_limits<double>::infinity()),
-      .refresh_critical = false};
+  };
   // Each added net's tree before the relief; a rolled-back reroute keeps it.
   std::vector<std::pair<int, std::shared_ptr<GRTreeNode>>> added_trees;
   std::vector<int> net_indices;
@@ -1580,11 +1652,119 @@ double CUGR::sumAddedOverflow(const std::vector<EdgeId>& edges) const
   return sum;
 }
 
-std::vector<int> CUGR::findNetsOnCongestedEdges(
+void CUGR::markReliefIndexDirty(const int net_index)
+{
+  if (!relief_index_ || !relief_index_->built) {
+    return;
+  }
+  if (!std::cmp_less(net_index, relief_index_->dirty_flag.size())) {
+    relief_index_->dirty_flag.resize(net_index + 1, 0);
+  }
+  if (!relief_index_->dirty_flag[net_index]) {
+    relief_index_->dirty_flag[net_index] = 1;
+    relief_index_->dirty_nets.push_back(net_index);
+  }
+}
+
+void CUGR::indexNetIntoReliefTiles(const int net_index)
+{
+  const GRNet* net = gr_nets_[net_index].get();
+  if (net == nullptr || net->getNumPins() < 2 || !net->getRoutingTree()) {
+    return;
+  }
+  ReliefIndex& idx = *relief_index_;
+  const int x_size = grid_graph_->getXSize();
+  const int y_size = grid_graph_->getYSize();
+  const int tiles_y = idx.tiles_y;
+  const int seen_gen = nextStamp(idx.tile_seen, idx.tile_seen_gen);
+  auto& stack = idx.node_stack;
+  stack.clear();
+  stack.push_back(net->getRoutingTree().get());
+  while (!stack.empty()) {
+    const GRTreeNode* node = stack.back();
+    stack.pop_back();
+    for (const auto& child : node->getChildren()) {
+      stack.push_back(child.get());
+      // Extend one gcell below min_x and min_y because via and wrong-way
+      // flanking edges can land at (x - 1, y) or (x, y - 1).
+      const int min_x = std::max(0, std::min(node->x(), child->x()) - 1);
+      const int max_x = std::min(x_size - 1, std::max(node->x(), child->x()));
+      const int min_y = std::max(0, std::min(node->y(), child->y()) - 1);
+      const int max_y = std::min(y_size - 1, std::max(node->y(), child->y()));
+      const int tx0 = min_x / kReliefTileSize;
+      const int tx1 = max_x / kReliefTileSize;
+      const int ty0 = min_y / kReliefTileSize;
+      const int ty1 = max_y / kReliefTileSize;
+      for (int tx = tx0; tx <= tx1; ++tx) {
+        const int row_base = tx * tiles_y;
+        for (int ty = ty0; ty <= ty1; ++ty) {
+          const int tid = row_base + ty;
+          if (idx.tile_seen[tid] == seen_gen) {
+            continue;
+          }
+          idx.tile_seen[tid] = seen_gen;
+          auto& bucket = idx.tile_nets[tid];
+          if (bucket.empty() || bucket.back() != net_index) {
+            bucket.push_back(net_index);
+            idx.indexed_entries++;
+          }
+        }
+      }
+    }
+  }
+}
+
+void CUGR::refreshReliefIndex()
+{
+  if (!relief_index_) {
+    relief_index_ = std::make_unique<ReliefIndex>();
+  }
+  ReliefIndex& idx = *relief_index_;
+  const bool need_rebuild
+      = !idx.built
+        || idx.indexed_entries > 2 * idx.initial_entries + kReliefRebuildSlack;
+  if (need_rebuild) {
+    const int x_size = grid_graph_->getXSize();
+    const int y_size = grid_graph_->getYSize();
+    idx.tiles_x = (x_size + kReliefTileSize - 1) / kReliefTileSize;
+    idx.tiles_y = (y_size + kReliefTileSize - 1) / kReliefTileSize;
+    const size_t num_tiles
+        = static_cast<size_t>(idx.tiles_x) * static_cast<size_t>(idx.tiles_y);
+    idx.tile_nets.assign(num_tiles, {});
+    idx.tile_seen.assign(num_tiles, 0);
+    idx.tile_seen_gen = 0;
+    idx.indexed_entries = 0;
+    const size_t num_edges = static_cast<size_t>(grid_graph_->getNumLayers())
+                             * static_cast<size_t>(x_size)
+                             * static_cast<size_t>(y_size);
+    if (idx.edge_stamp.size() != num_edges) {
+      idx.edge_stamp.assign(num_edges, 0);
+      idx.edge_stamp_gen = 0;
+    }
+    const int net_count = static_cast<int>(gr_nets_.size());
+    for (int i = 0; i < net_count; ++i) {
+      indexNetIntoReliefTiles(i);
+    }
+    idx.initial_entries = idx.indexed_entries;
+    idx.dirty_nets.clear();
+    idx.dirty_flag.assign(gr_nets_.size(), 0);
+    idx.built = true;
+    return;
+  }
+
+  for (const int net_index : idx.dirty_nets) {
+    idx.dirty_flag[net_index] = 0;
+    if (std::cmp_less(net_index, gr_nets_.size())) {
+      indexNetIntoReliefTiles(net_index);
+    }
+  }
+  idx.dirty_nets.clear();
+}
+
+std::vector<int> CUGR::findNetsOnCongestedEdgesBruteForce(
     const std::vector<EdgeId>& edges,
     const std::vector<char>& is_candidate) const
 {
-  // The congested gcells and their box, to skip nets far from all of them.
   std::vector<std::pair<int, int>> congested_gcells;
   BoxT window;
   for (const auto& [layer, x, y] : edges) {
@@ -1599,7 +1779,6 @@ std::vector<int> CUGR::findNetsOnCongestedEdges(
         || !net->getRoutingTree() || net->isStale()) {
       continue;
     }
-    // The pin box, grown by the margin, must reach a congested gcell.
     const BoxT& box = net->getBoundingBox();
     const BoxT grown(box.lx() - kReliefMargin,
                      box.ly() - kReliefMargin,
@@ -1611,13 +1790,101 @@ std::vector<int> CUGR::findNetsOnCongestedEdges(
            })) {
       continue;
     }
-    // Only the nets that use one of the congested edges.
     grid_graph_->collectTreeEdges(*net, tree_edges);
     if (std::ranges::any_of(tree_edges, [&](const EdgeId& edge) {
           return std::ranges::binary_search(edges, edge);
         })) {
       nets.push_back(net->getIndex());
     }
+  }
+  return nets;
+}
+
+std::vector<int> CUGR::findNetsOnCongestedEdges(
+    const std::vector<EdgeId>& edges,
+    const std::vector<char>& is_candidate)
+{
+  if (edges.empty()) {
+    return {};
+  }
+  refreshReliefIndex();
+  ReliefIndex& idx = *relief_index_;
+
+  const int edge_gen = nextStamp(idx.edge_stamp, idx.edge_stamp_gen);
+  const int tile_gen = nextStamp(idx.tile_seen, idx.tile_seen_gen);
+
+  // Stamp the congested edges and gather their unique gcells and coarse tiles.
+  std::vector<std::pair<int, int>> congested_gcells;
+  congested_gcells.reserve(edges.size());
+  std::vector<int> query_tiles;
+  BoxT window;
+  const int tiles_y = idx.tiles_y;
+  for (const auto& [layer, x, y] : edges) {
+    idx.edge_stamp[grid_graph_->edgeFlatIndex(layer, x, y)] = edge_gen;
+    congested_gcells.emplace_back(x, y);
+    window.update(PointT(x, y));
+    const int tid = (x / kReliefTileSize) * tiles_y + (y / kReliefTileSize);
+    if (idx.tile_seen[tid] != tile_gen) {
+      idx.tile_seen[tid] = tile_gen;
+      query_tiles.push_back(tid);
+    }
+  }
+  utl::sort_and_unique(congested_gcells);
+
+  if (idx.net_seen.size() < gr_nets_.size()) {
+    idx.net_seen.resize(gr_nets_.size(), 0);
+  }
+  const int net_gen = nextStamp(idx.net_seen, idx.net_seen_gen);
+
+  std::vector<int> nets;
+  for (const int tid : query_tiles) {
+    for (const int net_index : idx.tile_nets[tid]) {
+      if (idx.net_seen[net_index] == net_gen) {
+        continue;
+      }
+      idx.net_seen[net_index] = net_gen;
+      const GRNet* net = gr_nets_[net_index].get();
+      if (net == nullptr || is_candidate[net_index] || net->getNumPins() < 2
+          || !net->getRoutingTree() || net->isStale()) {
+        continue;
+      }
+      // The pin box, grown by the margin, must reach a congested gcell.
+      const BoxT& box = net->getBoundingBox();
+      const BoxT grown(box.lx() - kReliefMargin,
+                       box.ly() - kReliefMargin,
+                       box.hx() + kReliefMargin,
+                       box.hy() + kReliefMargin);
+      if (!grown.hasIntersectWith(window)
+          || std::ranges::none_of(congested_gcells, [&](const auto& gcell) {
+               return grown.contain(PointT(gcell.first, gcell.second));
+             })) {
+        continue;
+      }
+      if (grid_graph_->treeUsesStampedEdge(*net, idx.edge_stamp, edge_gen)) {
+        nets.push_back(net_index);
+      }
+    }
+  }
+  std::ranges::sort(nets);
+
+  if (logger_->debugCheck(GRT, "verify_relief_index", 1)) {
+    const std::vector<int> expected
+        = findNetsOnCongestedEdgesBruteForce(edges, is_candidate);
+    if (nets != expected) {
+      logger_->error(
+          GRT,
+          1256,
+          "Relief index mismatch: indexed found {} nets, brute-force found {}.",
+          nets.size(),
+          expected.size());
+    }
+    debugPrint(logger_,
+               GRT,
+               "verify_relief_index",
+               1,
+               "verified {} congested edges -> {} neighbor nets.",
+               edges.size(),
+               nets.size());
   }
   return nets;
 }
@@ -1752,18 +2019,8 @@ GRoute CUGR::getNetRoute(odb::dbNet* db_net)
   return route;
 }
 
-void CUGR::sortNetIndices(std::vector<int>& net_indices,
-                          const bool res_aware_order) const
+void CUGR::sortNetIndices(std::vector<int>& net_indices) const
 {
-  if (res_aware_order) {
-    // Multi-factor res-aware ordering (slack+resistance+fanout+length) so
-    // critical nets route first (FR's full tuple regressed asap7).
-    stableSortNets(
-        net_indices, gr_nets_, [&](const GRNet* lhs, const GRNet* rhs) {
-          return getResAwareScore(lhs) < getResAwareScore(rhs);
-        });
-    return;
-  }
   stableSortNets(net_indices, gr_nets_, [](const GRNet* lhs, const GRNet* rhs) {
     return std::make_tuple(lhs->getSlack(), lhs->getBoundingBox().hp())
            < std::make_tuple(rhs->getSlack(), rhs->getBoundingBox().hp());
@@ -1789,12 +2046,10 @@ void CUGR::sortRerouteIndices(std::vector<int>& net_indices) const
 
 void CUGR::sortForReroute(std::vector<int>& net_indices) const
 {
-  const bool res_aware_order
-      = resistance_aware_ && critical_nets_percentage_ != 0;
   // Incremental reroutes follow netlist edits rather than congestion and
   // skip demotion, so they keep the slack-then-size order.
-  if (res_aware_order || incremental_routing_) {
-    sortNetIndices(net_indices, res_aware_order);
+  if (incremental_routing_) {
+    sortNetIndices(net_indices);
   } else {
     sortRerouteIndices(net_indices);
   }
@@ -1959,7 +2214,7 @@ void CUGR::printStatistics() const
   }
 
   // Overflow is computed from edge.demand (which includes via-stub
-  // demand). This is the same metric used by GridGraph::reliefScore,
+  // demand). This is the same metric used by GridGraph::hasRelief,
   // updateCongestedNets, and extractCongestionView.
   CapacityT total_overflow = 0;
   CapacityT min_resource = std::numeric_limits<CapacityT>::max();
@@ -2350,6 +2605,7 @@ void CUGR::updateNet(odb::dbNet* db_net)
   if (it != db_net_map_.end()) {
     GRNet* gr_net = it->second;
     const bool was_soft_ndr = gr_net->isSoftNdr();
+    const float criticality = gr_net->getCriticality();
     if (gr_net->getRoutingTree()) {
       grid_graph_->removeTreeUsage(*gr_net);
     }
@@ -2357,6 +2613,10 @@ void CUGR::updateNet(odb::dbNet* db_net)
     const int idx = gr_net->getIndex();
     const CUGRNet& base_net = design_->getAllNets()[idx];
     gr_nets_[idx] = std::make_unique<GRNet>(base_net, grid_graph_.get());
+    // The peak criticality carries over: incremental routing has no
+    // critical-net re-route, so a net whose fast route lifted its slack
+    // would otherwise go back to a slow one. Pin caps follow the new pins.
+    gr_nets_[idx]->setCriticality(criticality);
     // Reapply the NDR cost/width dropped by the fresh GRNet so the reroute
     // honors the net's rule (matches CUGR::init).
     gr_nets_[idx]->setNdrCosts(computeNdrCosts(db_net));
@@ -2376,6 +2636,10 @@ void CUGR::updateNet(odb::dbNet* db_net)
     }
     gr_nets_.push_back(
         std::make_unique<GRNet>(design_->getAllNets()[idx], grid_graph_.get()));
+    // A new net has no peak criticality of its own, and repair has usually
+    // lifted its slack; it takes the criticality of the net it was split
+    // from.
+    gr_nets_.back()->setCriticality(upstreamCriticality(db_net));
     gr_nets_.back()->setNdrCosts(computeNdrCosts(db_net));
     gr_nets_.back()->setNdrWidths(computeNdrWidths(db_net));
     net_indices_.push_back(idx);
@@ -2511,6 +2775,7 @@ bool CUGR::restoreNetRoute(odb::dbNet* db_net, const GRoute& route)
   if (it != db_net_map_.end()) {
     GRNet* gr_net = it->second;
     was_soft_ndr = gr_net->isSoftNdr();
+    const float criticality = gr_net->getCriticality();
     if (gr_net->getRoutingTree()) {
       grid_graph_->removeTreeUsage(*gr_net);
     }
@@ -2519,6 +2784,8 @@ bool CUGR::restoreNetRoute(odb::dbNet* db_net, const GRoute& route)
     gr_nets_[idx] = std::make_unique<GRNet>(design_->getAllNets()[idx],
                                             grid_graph_.get());
     new_net = gr_nets_[idx].get();
+    // Keeps the peak criticality, like updateNet.
+    new_net->setCriticality(criticality);
   } else {
     const int idx = design_->updateNet(db_net);
     if (idx < 0) {
@@ -2528,6 +2795,8 @@ bool CUGR::restoreNetRoute(odb::dbNet* db_net, const GRoute& route)
         std::make_unique<GRNet>(design_->getAllNets()[idx], grid_graph_.get()));
     net_indices_.push_back(idx);
     new_net = gr_nets_.back().get();
+    // Like updateNet's new-net branch.
+    new_net->setCriticality(upstreamCriticality(db_net));
   }
   // Restore the NDR cost/width so the restored tree commits the same demand
   // the net's rule requires (a fresh GRNet defaults to the 1.0 factor); covers
@@ -2549,6 +2818,10 @@ bool CUGR::restoreNetRoute(odb::dbNet* db_net, const GRoute& route)
   const std::vector<std::vector<GRPoint>>& pin_aps
       = new_net->getPinAccessPoints();
   for (int pin_index = 0; pin_index < new_net->getNumPins(); pin_index++) {
+    // A port on a same-net pin's metal takes that pin's access point below.
+    if (new_net->getCoveringPins().contains(pin_index)) {
+      continue;
+    }
     bool covered = false;
     for (const GRPoint& candidate : pin_aps[pin_index]) {
       if (occupied.contains(grid_graph_->hashCell(candidate))) {
@@ -2565,12 +2838,14 @@ bool CUGR::restoreNetRoute(odb::dbNet* db_net, const GRoute& route)
       return false;
     }
   }
+  new_net->shareCoveringPinAccessPoints();
 
   new_net->setRoutingTree(std::move(tree));
   // The flag records provenance, not geometry: adopted routes come from
   // detailed wires, where wrong-way and below-min pin-access spans are legal.
   new_net->setAdopted(true);
   grid_graph_->addTreeUsage(*new_net);
+  markReliefIndexDirty(new_net->getIndex());
   return true;
 }
 
@@ -2671,68 +2946,119 @@ void CUGR::saveCongestion()
   const int y_size = grid_graph_->getYSize();
   const int num_layers = grid_graph_->getNumLayers();
 
-  // Walk every routed net's tree to gather per 3D edge (layer, x, y):
-  //   - wire_count: number of same-layer wire segments crossing the edge
-  //   - wire_nets:  the nets that own those wires
-  //   - via_nets:   the nets that own vias whose stub demand commitTree()
-  //                 attributes to this edge (the same neighbours commitTree
-  //                 itself touches)
-  std::unordered_map<EdgeKey, int, EdgeKeyHash> wire_count;
-  std::unordered_map<EdgeKey, odb::PtrSet<odb::dbNet>, EdgeKeyHash> wire_nets;
-  std::unordered_map<EdgeKey, odb::PtrSet<odb::dbNet>, EdgeKeyHash> via_nets;
-
-  auto attribute_via = [&](int low,
-                           int high,
-                           int vx,
-                           int vy,
-                           odb::dbNet* db_net) {
-    // Same edges commitTree() deposits stub demand on.
-    grid_graph_->forEachStackFlankEdge(
-        low,
-        high,
-        {vx, vy},
-        {},
-        [&](int l, PointT edge_loc, CapacityT /*demand*/, double /*factor*/) {
-          via_nets[{l, edge_loc.x(), edge_loc.y()}].insert(db_net);
-        });
+  // Pre-collect overflowed edges so the net walk only attributes nets that
+  // cross one. Skip layers below min_routing_layer: their 0-capacity edges
+  // only carry pin-access via demand.
+  struct OverflowEdge
+  {
+    int layer;
+    int x;
+    int y;
+    double cap;
+    double demand;
   };
+  std::vector<OverflowEdge> overflow_edges;
+  std::vector<int> overflow_slot(
+      static_cast<size_t>(num_layers) * x_size * y_size, -1);
+  std::vector<uint8_t> has_overflow_xy(static_cast<size_t>(x_size) * y_size, 0);
+  for (int l = constants_.min_routing_layer; l < num_layers; l++) {
+    const int direction = grid_graph_->getLayerDirection(l);
+    const int x_max = (direction == MetalLayer::H) ? x_size - 1 : x_size;
+    const int y_max = (direction == MetalLayer::H) ? y_size : y_size - 1;
+    for (int x = 0; x < x_max; x++) {
+      for (int y = 0; y < y_max; y++) {
+        const GraphEdge& e = grid_graph_->getEdge(l, x, y);
+        const double cap = std::max(e.capacity, 0.0);
+        if (e.demand <= cap) {
+          continue;
+        }
+        const int slot = static_cast<int>(overflow_edges.size());
+        overflow_edges.push_back({
+            .layer = l,
+            .x = x,
+            .y = y,
+            .cap = cap,
+            .demand = e.demand,
+        });
+        overflow_slot[grid_graph_->edgeFlatIndex(l, x, y)] = slot;
+        has_overflow_xy[static_cast<size_t>(x) * y_size + y] = 1;
+        const int x2 = x + (direction == MetalLayer::H ? 1 : 0);
+        const int y2 = y + (direction == MetalLayer::V ? 1 : 0);
+        has_overflow_xy[static_cast<size_t>(x2) * y_size + y2] = 1;
+      }
+    }
+  }
+  if (overflow_edges.empty()) {
+    return;
+  }
+
+  std::vector<int> wire_count(overflow_edges.size(), 0);
+  std::vector<odb::PtrSet<odb::dbNet>> edge_sources(overflow_edges.size());
+  std::vector<const GRTreeNode*> stack;
 
   for (const auto& gr_net : gr_nets_) {
-    if (gr_net == nullptr) {
-      continue;
-    }
-    if (!gr_net->getRoutingTree()) {
+    if (gr_net == nullptr || !gr_net->getRoutingTree()) {
       continue;
     }
     odb::dbNet* db_net = gr_net->getDbNet();
-    GRTreeNode::preorder(
-        gr_net->getRoutingTree(), [&](const std::shared_ptr<GRTreeNode>& node) {
-          for (const auto& child : node->getChildren()) {
-            if (node->getLayerIdx() == child->getLayerIdx()) {
-              const int l = node->getLayerIdx();
-              const int dir = grid_graph_->getLayerDirection(l);
-              if (dir == MetalLayer::H) {
-                const int y = node->y();
-                const auto [lx, hx] = std::minmax({node->x(), child->x()});
-                for (int x = lx; x < hx; x++) {
-                  wire_count[{l, x, y}]++;
-                  wire_nets[{l, x, y}].insert(db_net);
-                }
-              } else {
-                const int x = node->x();
-                const auto [ly, hy] = std::minmax({node->y(), child->y()});
-                for (int y = ly; y < hy; y++) {
-                  wire_count[{l, x, y}]++;
-                  wire_nets[{l, x, y}].insert(db_net);
-                }
+    stack.clear();
+    stack.push_back(gr_net->getRoutingTree().get());
+    while (!stack.empty()) {
+      const GRTreeNode* node = stack.back();
+      stack.pop_back();
+      for (const auto& child : node->getChildren()) {
+        stack.push_back(child.get());
+        if (node->getLayerIdx() == child->getLayerIdx()) {
+          const int l = node->getLayerIdx();
+          if (l < constants_.min_routing_layer) {
+            continue;
+          }
+          const int dir = grid_graph_->getLayerDirection(l);
+          if (dir == MetalLayer::H) {
+            const int y = node->y();
+            const auto [lx, hx] = std::minmax({node->x(), child->x()});
+            for (int x = lx; x < hx; x++) {
+              const int slot
+                  = overflow_slot[grid_graph_->edgeFlatIndex(l, x, y)];
+              if (slot >= 0) {
+                wire_count[slot]++;
+                edge_sources[slot].insert(db_net);
               }
-            } else {
-              const auto [min_l, max_l]
-                  = std::minmax({node->getLayerIdx(), child->getLayerIdx()});
-              attribute_via(min_l, max_l, node->x(), node->y(), db_net);
+            }
+          } else {
+            const int x = node->x();
+            const auto [ly, hy] = std::minmax({node->y(), child->y()});
+            for (int y = ly; y < hy; y++) {
+              const int slot
+                  = overflow_slot[grid_graph_->edgeFlatIndex(l, x, y)];
+              if (slot >= 0) {
+                wire_count[slot]++;
+                edge_sources[slot].insert(db_net);
+              }
             }
           }
-        });
+        } else if (has_overflow_xy[static_cast<size_t>(node->x()) * y_size
+                                   + node->y()]) {
+          const auto [min_l, max_l]
+              = std::minmax({node->getLayerIdx(), child->getLayerIdx()});
+          grid_graph_->forEachStackFlankEdge(
+              min_l,
+              max_l,
+              {node->x(), node->y()},
+              {},
+              [&](int l,
+                  PointT edge_loc,
+                  CapacityT /*demand*/,
+                  double /*factor*/) {
+                const int slot = overflow_slot[grid_graph_->edgeFlatIndex(
+                    l, edge_loc.x(), edge_loc.y())];
+                if (slot >= 0) {
+                  edge_sources[slot].insert(db_net);
+                }
+              });
+        }
+      }
+    }
   }
 
   odb::dbMarkerCategory* h_subcat = nullptr;
@@ -2746,79 +3072,45 @@ void CUGR::saveCongestion()
     return {lx, ly, lx + gridline_size, ly + gridline_size};
   };
 
-  // Emit one marker per congested 3D edge, tagged with its routing
-  // layer. Comment carries capacity/usage/congestion and the source of
-  // the congestion (wire segments, via stubs, or both). Skip sub-min
-  // layers: their 0-capacity edges carry only pin-access via demand and
-  // would otherwise emit false congestion markers.
-  for (int l = constants_.min_routing_layer; l < num_layers; l++) {
-    const int direction = grid_graph_->getLayerDirection(l);
-    odb::dbTechLayer* db_layer = tech->findRoutingLayer(l + 1);
-    const int x_max = (direction == MetalLayer::H) ? x_size - 1 : x_size;
-    const int y_max = (direction == MetalLayer::H) ? y_size : y_size - 1;
-    for (int x = 0; x < x_max; x++) {
-      for (int y = 0; y < y_max; y++) {
-        const GraphEdge& e = grid_graph_->getEdge(l, x, y);
-        const double cap = std::max(e.capacity, 0.0);
-        const double demand = e.demand;
-        if (demand <= cap) {
-          continue;
-        }
-        const int cap_int = static_cast<int>(std::round(cap));
-        const int demand_int = static_cast<int>(std::round(demand));
-        // Compute overflow on the unrounded values so a fractional
-        // demand > capacity excess (common after the floor-to-1
-        // adjustment when via-stub demand pushes an integer-capacity
-        // edge slightly over) still produces a marker. Display value
-        // is rounded up to the nearest integer so the comment never
-        // shows "overflow:0" on a tile we just flagged.
-        // TODO: update congestion report and ODB markers with double
-        // for capacities and usages.
-        const int overflow_int
-            = std::max(1, static_cast<int>(std::ceil(demand - cap)));
+  for (size_t slot = 0; slot < overflow_edges.size(); slot++) {
+    const OverflowEdge& oe = overflow_edges[slot];
+    const int direction = grid_graph_->getLayerDirection(oe.layer);
+    odb::dbTechLayer* db_layer = tech->findRoutingLayer(oe.layer + 1);
+    const int cap_int = static_cast<int>(std::round(oe.cap));
+    const int demand_int = static_cast<int>(std::round(oe.demand));
+    const int overflow_int
+        = std::max(1, static_cast<int>(std::ceil(oe.demand - oe.cap)));
 
-        const auto wc_it = wire_count.find({l, x, y});
-        const int wires = wc_it != wire_count.end() ? wc_it->second : 0;
-        const bool wires_overflow = static_cast<double>(wires) > cap;
-        const bool vias_contribute = (demand - wires) > 0;
-        std::string kind = "vias";
-        if (wires_overflow) {
-          kind = vias_contribute ? "wires + vias" : "wires";
-        }
+    const int wires = wire_count[slot];
+    const bool wires_overflow = static_cast<double>(wires) > oe.cap;
+    const bool vias_contribute = (oe.demand - wires) > 0;
+    std::string kind = "vias";
+    if (wires_overflow) {
+      kind = vias_contribute ? "wires + vias" : "wires";
+    }
 
-        odb::dbMarkerCategory*& subcat
-            = direction == MetalLayer::H ? h_subcat : v_subcat;
-        if (subcat == nullptr) {
-          subcat = odb::dbMarkerCategory::create(tool_category,
-                                                 direction == MetalLayer::H
-                                                     ? "Horizontal congestion"
-                                                     : "Vertical congestion");
-        }
-        odb::dbMarker* marker = odb::dbMarker::create(subcat);
-        if (marker == nullptr) {
-          continue;
-        }
-        marker->addShape(cell_box(x, y));
-        if (db_layer != nullptr) {
-          marker->setTechLayer(db_layer);
-        }
-        marker->setComment("capacity:" + std::to_string(cap_int) + " usage:"
-                           + std::to_string(demand_int) + " congestion:"
-                           + std::to_string(overflow_int) + " (" + kind + ")");
+    odb::dbMarkerCategory*& subcat
+        = direction == MetalLayer::H ? h_subcat : v_subcat;
+    if (subcat == nullptr) {
+      subcat = odb::dbMarkerCategory::create(tool_category,
+                                             direction == MetalLayer::H
+                                                 ? "Horizontal congestion"
+                                                 : "Vertical congestion");
+    }
+    odb::dbMarker* marker = odb::dbMarker::create(subcat);
+    if (marker == nullptr) {
+      continue;
+    }
+    marker->addShape(cell_box(oe.x, oe.y));
+    if (db_layer != nullptr) {
+      marker->setTechLayer(db_layer);
+    }
+    marker->setComment("capacity:" + std::to_string(cap_int)
+                       + " usage:" + std::to_string(demand_int) + " congestion:"
+                       + std::to_string(overflow_int) + " (" + kind + ")");
 
-        odb::PtrSet<odb::dbNet> sources;
-        auto wn_it = wire_nets.find({l, x, y});
-        if (wn_it != wire_nets.end()) {
-          sources.insert(wn_it->second.begin(), wn_it->second.end());
-        }
-        auto vn_it = via_nets.find({l, x, y});
-        if (vn_it != via_nets.end()) {
-          sources.insert(vn_it->second.begin(), vn_it->second.end());
-        }
-        for (odb::dbNet* net : sources) {
-          marker->addSource(net);
-        }
-      }
+    for (odb::dbNet* net : edge_sources[slot]) {
+      marker->addSource(net);
     }
   }
 }
@@ -3011,6 +3303,7 @@ bool CUGR::mergeNet(odb::dbNet* preserved_net,
   preserved_gr->setAdopted(preserved_gr->isAdopted()
                            || removed_gr->isAdopted());
   grid_graph_->addTreeUsage(*preserved_gr);
+  markReliefIndexDirty(preserved_gr->getIndex());
 
   merged_nets_.insert(removed_net);
   return true;

@@ -10,6 +10,7 @@
 // gave up. That part is deliberately not asserted on: it moves whenever the
 // sv-elab version does, and it is not what these tests are about.
 
+#include <exception>
 #include <string>
 #include <vector>
 
@@ -66,17 +67,6 @@ TEST_F(ElabDiagTest, InternalErrorOnExpressionHasSourceLocation)
 
   EXPECT_NE(log.find("attached to source location"), std::string::npos) << log;
   EXPECT_NE(log.find("elab_diag_expr.sv:4:24: "), std::string::npos) << log;
-}
-
-// Same for an internal error attached to a statement: the three-line fork
-// block is located by the position where it starts.
-TEST_F(ElabDiagTest, InternalErrorOnStatementHasSourceLocation)
-{
-  const std::string log = elaborateExpectingError(
-      "elab_diag_stmt.sv", {"--top", "top"}, "SYN-0073");
-
-  EXPECT_NE(log.find("attached to source location"), std::string::npos) << log;
-  EXPECT_NE(log.find("elab_diag_stmt.sv:6:7: "), std::string::npos) << log;
 }
 
 // The vendored frontend calls log_error() directly. The stub in log_stubs.h

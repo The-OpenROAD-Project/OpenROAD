@@ -88,7 +88,9 @@ void FlexPA::genAPOnTrack(
       break;
     }
     if (use_nearby_grid) {
-      coords.insert({coord, frAccessPointEnum::NearbyGrid});
+      if (cost == frAccessPointEnum::OnGrid) {
+        coords.insert({coord, frAccessPointEnum::NearbyGrid});
+      }
     } else {
       coords.insert(*it);
     }
@@ -198,7 +200,8 @@ void FlexPA::genAPCosted(
 {
   auto layer = getDesign()->getTech()->getLayer(layer_num);
   const bool is_curr_layer_horz = layer->isHorizontal();
-  const auto min_width_layer = layer->getMinWidth();
+  const frCoord nearby_dist
+      = std::max<frCoord>(layer->getMinWidth(), 2 * layer->getPitch());
   const int rect_min = is_curr_layer_horz ? gtl::yl(rect) : gtl::xl(rect);
   const int rect_max = is_curr_layer_horz ? gtl::yh(rect) : gtl::xh(rect);
 
@@ -220,9 +223,9 @@ void FlexPA::genAPCosted(
 
     case (frAccessPointEnum::NearbyGrid):
       genAPOnTrack(
-          coords, track_coords, rect_min - min_width_layer, rect_min, true);
+          coords, track_coords, rect_min - nearby_dist, rect_min, true);
       genAPOnTrack(
-          coords, track_coords, rect_max, rect_max + min_width_layer, true);
+          coords, track_coords, rect_max, rect_max + nearby_dist, true);
       break;
 
     default:
@@ -397,7 +400,8 @@ void FlexPA::genAPsFromRect(const gtl::rectangle_data<frCoord>& rect,
                             const bool is_macro_cell_pin)
 {
   if (OnlyAllowOnGridAccess(layer_num, is_macro_cell_pin)
-      && upper_type != frAccessPointEnum::OnGrid) {
+      && upper_type != frAccessPointEnum::OnGrid
+      && upper_type != frAccessPointEnum::NearbyGrid) {
     return;
   }
   frLayer* layer = getDesign()->getTech()->getLayer(layer_num);
@@ -718,6 +722,7 @@ bool FlexPA::isPlanarViolationFree(frAccessPoint* ap,
   // Runs the DRC Engine to check for any violations
   FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
   design_rule_checker.setIgnoreMinArea();
+  design_rule_checker.setIgnoreRectMinStep();
   design_rule_checker.setIgnoreCornerSpacing();
   const auto pitch = layer->getPitch();
   const auto extension = 5 * pitch;
@@ -817,7 +822,9 @@ void FlexPA::getViasFromMetalWidthMap(
       continue;
     }
 
-    via_defs.push_back(tech->getVia(entry->getViaName()));
+    if (tech->hasVia(entry->getViaName())) {
+      via_defs.push_back(tech->getVia(entry->getViaName()));
+    }
   }
 }
 
@@ -830,7 +837,9 @@ frCoord FlexPA::viaMaxExt(frInstTerm* inst_term,
   const auto layer_num = ap->getLayerNum();
   auto via = std::make_unique<frVia>(via_def);
   via->setOrigin(begin_point);
-  const odb::Rect box = via->getLayer1BBox();
+  const odb::Rect box = via_def->getLayer1Num() == layer_num
+                            ? via->getLayer1BBox()
+                            : via->getLayer2BBox();
 
   // check if ap is on the left/right boundary of the cell
   odb::Rect boundary_bbox;
@@ -855,6 +864,9 @@ frCoord FlexPA::viaMaxExt(frInstTerm* inst_term,
   // via ranking criteria: max extension distance beyond pin shape
   std::vector<gtl::rectangle_data<frCoord>> int_rects;
   intersection.get_rectangles(int_rects, gtl::orientation_2d_enum::HORIZONTAL);
+  if (int_rects.empty()) {
+    return std::numeric_limits<frCoord>::max();
+  }
   for (const auto& r : int_rects) {
     max_ext = std::max(max_ext, box.xMax() - gtl::xh(r));
     max_ext = std::max(max_ext, gtl::xl(r) - box.xMin());
@@ -1069,6 +1081,7 @@ bool FlexPA::isViaViolationFree(frAccessPoint* ap,
   // Runs the DRC Engine to check for any violations
   FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
   design_rule_checker.setIgnoreMinArea();
+  design_rule_checker.setIgnoreRectMinStep();
   design_rule_checker.setIgnoreLongSideEOL();
   design_rule_checker.setIgnoreCornerSpacing();
   const auto pitch = getTech()->getLayer(ap->getLayerNum())->getPitch();
@@ -1607,6 +1620,31 @@ void FlexPA::genAllAccessPoints()
     logger_->info(DRT, 78, "  Complete {} pins.", pin_count);
   }
 }
+
+namespace {
+
+void translateAccessPoint(frAccessPoint& access_point,
+                          const odb::dbTransform& revertXform)
+{
+  odb::Point unique_AP_point(access_point.getPoint());
+  revertXform.apply(unique_AP_point);
+  access_point.setPoint(unique_AP_point);
+  for (auto& ps : access_point.getPathSegs()) {
+    odb::Point begin = ps.getBeginPoint();
+    odb::Point end = ps.getEndPoint();
+    revertXform.apply(begin);
+    revertXform.apply(end);
+    if (end < begin) {
+      odb::Point tmp = begin;
+      begin = end;
+      end = tmp;
+    }
+    ps.setPoints(begin, end);
+  }
+}
+
+}  // namespace
+
 void FlexPA::revertAccessPoints(frInst* inst)
 {
   const odb::dbTransform xform = inst->getTransform();
@@ -1618,21 +1656,7 @@ void FlexPA::revertAccessPoints(frInst* inst)
     for (auto& pin : inst_term->getTerm()->getPins()) {
       auto pin_access = pin->getPinAccess(pin_access_idx);
       for (auto& access_point : pin_access->getAccessPoints()) {
-        odb::Point unique_AP_point(access_point->getPoint());
-        revertXform.apply(unique_AP_point);
-        access_point->setPoint(unique_AP_point);
-        for (auto& ps : access_point->getPathSegs()) {
-          odb::Point begin = ps.getBeginPoint();
-          odb::Point end = ps.getEndPoint();
-          revertXform.apply(begin);
-          revertXform.apply(end);
-          if (end < begin) {
-            odb::Point tmp = begin;
-            begin = end;
-            end = tmp;
-          }
-          ps.setPoints(begin, end);
-        }
+        translateAccessPoint(*access_point, revertXform);
       }
     }
   }

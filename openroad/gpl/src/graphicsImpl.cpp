@@ -810,22 +810,11 @@ void GraphicsImpl::addTimingDrivenIter(const int iter)
   }
 }
 
-void GraphicsImpl::addRoutabilitySnapshot(int iter)
+void GraphicsImpl::addRoutabilityIter(const int iter)
 {
-  main_chart_->addVerticalMarker(iter, web::Painter::kYellow);
+  main_chart_->addVerticalMarker(iter, web::Painter::kGreen);
   if (routing_chart_) {
-    routing_chart_->addVerticalMarker(iter, web::Painter::kYellow);
-  }
-}
-
-void GraphicsImpl::addRoutabilityIter(const int iter, const bool revert)
-{
-  web::Painter::Color color
-      = revert ? web::Painter::kRed : web::Painter::kGreen;
-  main_chart_->addVerticalMarker(iter, color);
-  if (routing_chart_ && rb_) {
-    routing_chart_->addVerticalMarker(
-        iter, rb_->isMinRc() ? web::Painter::kMagenta : web::Painter::kBlack);
+    routing_chart_->addVerticalMarker(iter, web::Painter::kBlack);
   }
 }
 
@@ -960,11 +949,10 @@ bool GraphicsImpl::populateMap()
       const float scaledBinArea
           = static_cast<float>(binArea * bin.getTargetDensity());
 
-      double value
-          = std::max(0.0f,
-                     static_cast<float>(bin.getInstPlacedAreaUnscaled())
-                         + static_cast<float>(bin.getNonPlaceAreaUnscaled())
-                         - scaledBinArea);
+      double value = std::max(0.0f,
+                              static_cast<float>(bin.getInstPlacedArea())
+                                  + static_cast<float>(bin.getNonPlaceArea())
+                                  - scaledBinArea);
       value = block->dbuAreaToMicrons(value);
 
       min_value = std::min(min_value, value);
@@ -983,11 +971,10 @@ bool GraphicsImpl::populateMap()
       const float scaledBinArea
           = static_cast<float>(binArea * bin.getTargetDensity());
 
-      double raw_value
-          = std::max(0.0f,
-                     static_cast<float>(bin.getInstPlacedAreaUnscaled())
-                         + static_cast<float>(bin.getNonPlaceAreaUnscaled())
-                         - scaledBinArea);
+      double raw_value = std::max(
+          0.0f,
+          static_cast<float>(bin.getInstPlacedArea())
+              + static_cast<float>(bin.getNonPlaceArea()) - scaledBinArea);
       raw_value = block->dbuAreaToMicrons(raw_value);
 
       if (heatmap_type_ == OverflowMinMax && max_value > min_value) {
@@ -1079,7 +1066,7 @@ void GraphicsImpl::saveLabeledImageImpl(std::string_view path,
   odb::Rect bbox = pbc_->db()->getChip()->getBlock()->getBBox()->getBox();
 
   if (!heatmap_control.empty()) {
-    gui->setDisplayControlsVisible(std::string(heatmap_control), true);
+    gui->setRendererControl(std::string(heatmap_control), true);
   }
 
   static int label_id = 0;
@@ -1090,7 +1077,7 @@ void GraphicsImpl::saveLabeledImageImpl(std::string_view path,
   gui->deleteLabel(label_name);
 
   if (!heatmap_control.empty()) {
-    gui->setDisplayControlsVisible(std::string(heatmap_control), false);
+    gui->setRendererControl(std::string(heatmap_control), false);
   }
 
   gui->clearSelections();
@@ -1122,7 +1109,7 @@ void GraphicsImpl::gifEnd(int key)
 
 void GraphicsImpl::setDisplayControl(std::string_view name, bool value)
 {
-  web::Gui::get()->setDisplayControlsVisible(std::string(name), value);
+  web::Gui::get()->setRendererControl(std::string(name), value);
 }
 
 }  // namespace gpl

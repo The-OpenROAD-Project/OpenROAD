@@ -4,12 +4,14 @@
 // Generator Code Begin Cpp
 #include "dbModNet.h"
 
+#include <fmt/format.h>
+
 #include <cstdlib>
 
 #include "dbBlock.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbITerm.h"
 #include "dbJournal.h"
 #include "dbModBTerm.h"
@@ -17,7 +19,6 @@
 #include "dbModInst.h"
 #include "dbModule.h"
 #include "dbTable.h"
-#include "dbVector.h"
 #include "odb/db.h"
 // User Code Begin Includes
 #include <cassert>
@@ -30,11 +31,10 @@
 
 #include "boost/container/small_vector.hpp"
 #include "dbCommon.h"
-#include "dbCore.h"
-#include "dbModuleModNetBTermItr.h"
-#include "dbModuleModNetITermItr.h"
-#include "dbModuleModNetModBTermItr.h"
-#include "dbModuleModNetModITermItr.h"
+#include "dbModuleModNetBTermItr.h"     // IWYU pragma: keep
+#include "dbModuleModNetITermItr.h"     // IWYU pragma: keep
+#include "dbModuleModNetModBTermItr.h"  // IWYU pragma: keep
+#include "dbModuleModNetModITermItr.h"  // IWYU pragma: keep
 #include "odb/PtrSetMap.h"
 #include "odb/dbBlockCallBackObj.h"
 #include "odb/dbObject.h"
@@ -48,7 +48,6 @@ template class dbTable<_dbModNet>;
 
 bool _dbModNet::operator==(const _dbModNet& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -75,7 +74,6 @@ bool _dbModNet::operator==(const _dbModNet& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbModNet::operator<(const _dbModNet& rhs) const
@@ -130,7 +128,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbModNet& obj)
   return stream;
 }
 
-void _dbModNet::collectMemInfo(MemInfo& info)
+void _dbModNet::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -143,7 +141,7 @@ void _dbModNet::collectMemInfo(MemInfo& info)
 _dbModNet::~_dbModNet()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
@@ -155,25 +153,25 @@ _dbModNet::~_dbModNet()
 
 dbModule* dbModNet::getParent() const
 {
-  _dbModNet* obj = (_dbModNet*) this;
+  const _dbModNet* obj = reinterpret_cast<const _dbModNet*>(this);
   if (obj->parent_ == 0) {
     return nullptr;
   }
-  _dbBlock* par = (_dbBlock*) obj->getOwner();
-  return (dbModule*) par->module_tbl_->getPtr(obj->parent_);
+  _dbBlock* par = static_cast<_dbBlock*>(obj->getOwner());
+  return reinterpret_cast<dbModule*>(par->module_tbl_->getPtr(obj->parent_));
 }
 
 // User Code Begin dbModNetPublicMethods
 
 std::string dbModNet::getName() const
 {
-  _dbModNet* obj = (_dbModNet*) this;
+  const _dbModNet* obj = impl(this);
   return obj->name_;
 }
 
 const char* dbModNet::getConstName() const
 {
-  _dbModNet* obj = (_dbModNet*) this;
+  const _dbModNet* obj = impl(this);
   return obj->name_;
 }
 
@@ -200,12 +198,12 @@ std::string dbModNet::getHierarchicalName() const
 //
 void dbModNet::rename(const char* new_name)
 {
-  _dbModNet* obj = (_dbModNet*) this;
+  _dbModNet* obj = impl(this);
   if (strcmp(obj->name_, new_name) == 0) {
     return;
   }
 
-  _dbBlock* block = (_dbBlock*) obj->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(obj->getOwner());
 
   if (getParent()->getModNet(new_name) != nullptr) {
     block->getLogger()->error(
@@ -231,7 +229,7 @@ void dbModNet::rename(const char* new_name)
 
   _dbModule* parent = block->module_tbl_->getPtr(obj->parent_);
   parent->modnet_hash_.erase(obj->name_);
-  free((void*) (obj->name_));
+  free(obj->name_);
   obj->name_ = safe_strdup(new_name);
   parent->modnet_hash_[new_name] = obj->getOID();
 }
@@ -324,15 +322,15 @@ void dbModNet::dump() const
 
 dbModNet* dbModNet::getModNet(dbBlock* block, uint32_t id)
 {
-  _dbBlock* block_ = (_dbBlock*) block;
+  _dbBlock* block_ = impl(block);
   _dbModNet* ret = block_->modnet_tbl_->getPtr(id);
-  return (dbModNet*) ret;
+  return pub(ret);
 }
 
 dbModNet* dbModNet::create(dbModule* parent_module, const char* base_name)
 {
-  _dbModule* parent = (_dbModule*) parent_module;
-  _dbBlock* block = (_dbBlock*) parent->getOwner();
+  _dbModule* parent = impl(parent_module);
+  _dbBlock* block = static_cast<_dbBlock*>(parent->getOwner());
 
   if (parent_module->getModNet(base_name) != nullptr) {
     block->getLogger()->error(
@@ -366,19 +364,18 @@ dbModNet* dbModNet::create(dbModule* parent_module, const char* base_name)
              modnet->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbModNetObj);
-    block->journal_->pushParam(base_name);
-    block->journal_->pushParam(modnet->getId());
-    block->journal_->pushParam(parent->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kCreateObject,
+                            dbModNetObj,
+                            base_name,
+                            modnet->getId(),
+                            parent->getId());
   }
 
   for (auto cb : block->callbacks_) {
-    cb->inDbModNetCreate((dbModNet*) modnet);
+    cb->inDbModNetCreate(pub(modnet));
   }
 
-  return (dbModNet*) modnet;
+  return pub(modnet);
 }
 
 dbModNet* dbModNet::create(dbModule* parent_module,
@@ -394,8 +391,8 @@ dbModNet* dbModNet::create(dbModule* parent_module,
 
 void dbModNet::destroy(dbModNet* mod_net)
 {
-  _dbModNet* _modnet = (_dbModNet*) mod_net;
-  _dbBlock* block = (_dbBlock*) _modnet->getOwner();
+  _dbModNet* _modnet = impl(mod_net);
+  _dbBlock* block = static_cast<_dbBlock*>(_modnet->getOwner());
   _dbModule* module = block->module_tbl_->getPtr(_modnet->parent_);
 
   mod_net->disconnectAllTerms();
@@ -409,12 +406,11 @@ void dbModNet::destroy(dbModNet* mod_net)
 
   // journalling
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbModNetObj);
-    block->journal_->pushParam(mod_net->getName());
-    block->journal_->pushParam(mod_net->getId());
-    block->journal_->pushParam(module->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbModNetObj,
+                            mod_net->getName(),
+                            mod_net->getId(),
+                            module->getId());
   }
 
   for (auto cb : block->callbacks_) {
@@ -449,29 +445,29 @@ dbSet<dbModNet>::iterator dbModNet::destroy(dbSet<dbModNet>::iterator& itr)
 
 dbSet<dbModITerm> dbModNet::getModITerms() const
 {
-  _dbModNet* _mod_net = (_dbModNet*) this;
-  _dbBlock* _block = (_dbBlock*) _mod_net->getOwner();
+  const _dbModNet* _mod_net = impl(this);
+  _dbBlock* _block = static_cast<_dbBlock*>(_mod_net->getOwner());
   return dbSet<dbModITerm>(_mod_net, _block->module_modnet_moditerm_itr_);
 }
 
 dbSet<dbModBTerm> dbModNet::getModBTerms() const
 {
-  _dbModNet* _mod_net = (_dbModNet*) this;
-  _dbBlock* _block = (_dbBlock*) _mod_net->getOwner();
+  const _dbModNet* _mod_net = impl(this);
+  _dbBlock* _block = static_cast<_dbBlock*>(_mod_net->getOwner());
   return dbSet<dbModBTerm>(_mod_net, _block->module_modnet_modbterm_itr_);
 }
 
 dbSet<dbBTerm> dbModNet::getBTerms() const
 {
-  _dbModNet* _mod_net = (_dbModNet*) this;
-  _dbBlock* _block = (_dbBlock*) _mod_net->getOwner();
+  const _dbModNet* _mod_net = impl(this);
+  _dbBlock* _block = static_cast<_dbBlock*>(_mod_net->getOwner());
   return dbSet<dbBTerm>(_mod_net, _block->module_modnet_bterm_itr_);
 }
 
 dbSet<dbITerm> dbModNet::getITerms() const
 {
-  _dbModNet* _mod_net = (_dbModNet*) this;
-  _dbBlock* _block = (_dbBlock*) _mod_net->getOwner();
+  const _dbModNet* _mod_net = impl(this);
+  _dbBlock* _block = static_cast<_dbBlock*>(_mod_net->getOwner());
   return dbSet<dbITerm>(_mod_net, _block->module_modnet_iterm_itr_);
 }
 
@@ -587,7 +583,7 @@ dbNet* dbModNet::findRelatedNet() const
   return nullptr;
 }
 
-void dbModNet::checkSanity() const
+void dbModNet::checkSanityDrivers() const
 {
   std::vector<std::string> drvr_info_list;
   dbUtil::findBTermDrivers(this, drvr_info_list);
@@ -596,12 +592,17 @@ void dbModNet::checkSanity() const
   dbUtil::findModITermDrivers(this, drvr_info_list);
 
   dbUtil::checkNetSanity(this, drvr_info_list);
+}
+
+void dbModNet::checkSanity() const
+{
+  checkSanityDrivers();
 
   // Check name collision with flat nets
   checkSanityNameCollision();
 }
 
-void dbModNet::checkSanityNameCollision() const
+dbNet* dbModNet::findNameCollision() const
 {
   dbModule* module = getParent();
   dbBlock* block = module->getOwner();
@@ -649,23 +650,33 @@ void dbModNet::checkSanityNameCollision() const
                 || !getModITerms().empty() || !getModBTerms().empty())) {
           continue;
         }
-        utl::Logger* logger = getImpl()->getLogger();
-        logger->error(utl::ODB,
-                      494,
-                      "SanityCheck: ModNet '{}' in module '{}' has a name "
-                      "collision with flat net '{}'.",
-                      getHierarchicalName(),
-                      module->getName(),
-                      net->getConstName());
+        return net;
       }
     }
   }
+  return nullptr;
+}
+
+void dbModNet::checkSanityNameCollision() const
+{
+  dbNet* net = findNameCollision();
+  if (net == nullptr) {
+    return;
+  }
+  utl::Logger* logger = getImpl()->getLogger();
+  logger->error(utl::ODB,
+                494,
+                "SanityCheck: ModNet '{}' in module '{}' has a name "
+                "collision with flat net '{}'.",
+                getHierarchicalName(),
+                getParent()->getName(),
+                net->getConstName());
 }
 
 void dbModNet::mergeModNet(dbModNet* in_modnet)
 {
-  _dbModNet* net = (_dbModNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbModNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
 
   for (auto callback : block->callbacks_) {
     callback->inDbModNetPreMerge(this, in_modnet);
@@ -707,8 +718,8 @@ void dbModNet::mergeModNet(dbModNet* in_modnet)
 
 void dbModNet::connectTermsOf(dbNet* in_net)
 {
-  _dbModNet* net = (_dbModNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbModNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
 
   for (auto callback : block->callbacks_) {
     callback->inDbModNetPreConnectTermsOf(this, in_net);

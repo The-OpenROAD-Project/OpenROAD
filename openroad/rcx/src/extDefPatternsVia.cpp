@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 
 #include "odb/db.h"
 #include "odb/dbSet.h"
@@ -169,23 +170,22 @@ uint32_t extRCModel::ViaRulePat(extMainOptions* opt,
                                 bool diag,
                                 uint32_t overDist)
 {
-  bool dbg = false;
   if (opt->_met == 0) {
     return 0;
   }
 
-  extRulesPat* p = new extRulesPat("",
-                                   true,
-                                   false,
-                                   diag,
-                                   res,
-                                   len,
-                                   origin,
-                                   origin,
-                                   UR,
-                                   opt->_block,
-                                   _extMain,
-                                   opt->_tech);
+  auto p = std::make_unique<extRulesPat>("",
+                                         true,
+                                         false,
+                                         diag,
+                                         res,
+                                         len,
+                                         origin,
+                                         origin,
+                                         UR,
+                                         opt->_block,
+                                         _extMain,
+                                         opt->_tech);
 
   uint32_t cnt = 0;
   dbSet<dbTechVia> vias = opt->_tech->getVias();
@@ -215,15 +215,16 @@ uint32_t extRCModel::ViaRulePat(extMainOptions* opt,
     }
     uint32_t met = top_layer->getRoutingLevel();
     int underMet = bot_layer->getRoutingLevel();
-    if (dbg) {
-      fprintf(stdout,
-              "\n%s: L%d %s - L%d %s\n",
-              viaName,
-              underMet,
-              bot_layer->getConstName(),
-              met,
-              top_layer->getConstName());
-    }
+    debugPrint(logger_,
+               RCX,
+               "extrules",
+               1,
+               "{}: L{} {} - L{} {}",
+               viaName,
+               underMet,
+               bot_layer->getConstName(),
+               met,
+               top_layer->getConstName());
 
     p->setLayerInfoVia(top_layer, met, startPatterns);
 
@@ -240,8 +241,6 @@ uint32_t extRCModel::ViaRulePat(extMainOptions* opt,
   logger_->info(RCX, 56, "Finished {} bench measurements for pattern VIA", cnt);
   origin[1] = 0;  // reset for next family of patterns
   origin[0] = p->GetOrigin_end(p->_ur_last);
-
-  opt->_ur[1] = opt->_ur[1];  // required for the DIE_AREA in DEF
 
   return cnt;
 }

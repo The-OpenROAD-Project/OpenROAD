@@ -61,6 +61,9 @@ class Parser
   void readDesign(odb::dbDatabase*);
   void readTechAndLibs(odb::dbDatabase*);
   void postProcess();
+  // Sets the margins of each layer around a worker's route box from the
+  // layer's rules.
+  void initSafeDists();
   frLayerNum getTopPinLayer();
   void initDefaultVias();
   /**
@@ -81,6 +84,8 @@ class Parser
   void updateDesign();
   frInst* setInst(odb::dbInst*);
   frNet* addNet(odb::dbNet* db_net);
+  // Reads the non-default rules.
+  void setNDRs(odb::dbDatabase* db);
 
  private:
   frDesign* getDesign() const;
@@ -119,7 +124,6 @@ class Parser
   void setRoutingLayerProperties(odb::dbTechLayer* layer, frLayer* tmpLayer);
   void setCutLayerProperties(odb::dbTechLayer* layer, frLayer* tmpLayer);
 
-  void setNDRs(odb::dbDatabase* db);
   void createNDR(odb::dbTechNonDefaultRule* ndr);
   void convertLef58MinCutConstraints();
 
@@ -176,18 +180,8 @@ class Writer
   void updateTrackAssignment(odb::dbBlock* block);
 
  private:
-  void fillConnFigs(bool isTA, int verbose);
-  void fillConnFigs_net(frNet* net, bool isTA);
-  void mergeSplitConnFigs(std::list<std::shared_ptr<frConnFig>>& connFigs);
-  void splitVia_helper(
-      frLayerNum layerNum,
-      int isH,
-      frCoord trackLoc,
-      frCoord x,
-      frCoord y,
-      std::vector<std::vector<
-          std::map<frCoord, std::vector<std::shared_ptr<frPathSeg>>>>>&
-          mergedPathSegs);
+  void fillConnFigs(int verbose);
+  void fillConnFigs_net(frNet* net);
   void updateDbConn(odb::dbBlock* block, odb::dbTech* db_tech, bool snapshot);
   void writeViaDefToODB(odb::dbBlock* block,
                         odb::dbTech* db_tech,

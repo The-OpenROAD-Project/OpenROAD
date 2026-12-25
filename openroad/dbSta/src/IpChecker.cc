@@ -191,21 +191,22 @@ void IpChecker::checkLefMaster(odb::dbMaster* master)
     return;
   }
 
-  checkManufacturingGridAlignment(master);     // LEF-CHK-001
-  checkPinManufacturingGridAlignment(master);  // LEF-CHK-002
-  checkPinRoutingGridAlignment(master);        // LEF-CHK-003
-  checkPinAccessibility(master);               // LEF-CHK-004-005
-  checkPolygonCount(master);                   // LEF-CHK-006
-  checkAntennaInfo(master);                    // LEF-CHK-007
-  checkFinFetProperty(master);                 // LEF-CHK-008
-  checkPinGeometryPresence(master);            // LEF-CHK-009
-  checkPinMinDimensions(master);               // LEF-CHK-010a
-  checkPinMinArea(master);                     // LEF-CHK-010b
-  checkLibertyPins(master);                    // LEF/LIB-CHK-011-012
-  checkLibertyValues(master);                  // LIB-CHK-014-015
+  checkManufacturingGridAlignment(master);
+  checkPinManufacturingGridAlignment(master);
+  checkPinRoutingGridAlignment(master);
+  checkPinAccessibility(master);
+  checkPolygonCount(master);
+  checkAntennaInfo(master);
+  checkFinFetProperty(master);
+  checkPinGeometryPresence(master);
+  checkPinMinDimensions(master);
+  checkPinMinArea(master);
+  checkLibertyPins(master);
+  checkLibertyTimingArcs(master);
+  checkLibertyValues(master);
 }
 
-// LEF-CHK-001: Macro dimensions aligned to manufacturing grid
+// Macro dimensions aligned to manufacturing grid
 void IpChecker::checkManufacturingGridAlignment(odb::dbMaster* master)
 {
   odb::dbTech* tech = db_->getTech();
@@ -243,7 +244,7 @@ void IpChecker::checkManufacturingGridAlignment(odb::dbMaster* master)
   }
 }
 
-// LEF-CHK-002: Pin coordinates aligned to manufacturing grid
+// Pin coordinates aligned to manufacturing grid
 void IpChecker::checkPinManufacturingGridAlignment(odb::dbMaster* master)
 {
   odb::dbTech* tech = db_->getTech();
@@ -279,7 +280,7 @@ void IpChecker::checkPinManufacturingGridAlignment(odb::dbMaster* master)
   }
 }
 
-// LEF-CHK-003: Pin routing grid alignment
+// Pin routing grid alignment
 void IpChecker::checkPinRoutingGridAlignment(odb::dbMaster* master)
 {
   odb::dbChip* chip = db_->getChip();
@@ -360,27 +361,20 @@ void IpChecker::checkPinRoutingGridAlignment(odb::dbMaster* master)
 
     bool is_horizontal
         = (layer->getDirection() == odb::dbTechLayerDir::HORIZONTAL);
-    int num_patterns = is_horizontal ? track_grid->getNumGridPatternsY()
-                                     : track_grid->getNumGridPatternsX();
-    if (num_patterns == 0) {
+    const std::vector<odb::dbTrackGrid::Pattern> patterns
+        = track_grid->getGridPatterns(is_horizontal
+                                          ? odb::dbTechLayerDir::HORIZONTAL
+                                          : odb::dbTechLayerDir::VERTICAL);
+    if (patterns.empty()) {
       continue;
     }
 
     std::vector<int> origins;
     int effective_pitch = 0;
-    for (int i = 0; i < num_patterns; i++) {
-      int origin = 0;
-      int line_count = 0;
-      int pitch = 0;
-      if (is_horizontal) {
-        track_grid->getGridPatternY(i, origin, line_count, pitch);
-      } else {
-        track_grid->getGridPatternX(i, origin, line_count, pitch);
-      }
-
-      if (pitch > 0) {
-        effective_pitch = std::gcd(effective_pitch, pitch);
-        origins.push_back(origin);
+    for (const odb::dbTrackGrid::Pattern& pattern : patterns) {
+      if (pattern.step > 0) {
+        effective_pitch = std::gcd(effective_pitch, pattern.step);
+        origins.push_back(pattern.origin);
       }
     }
 
@@ -590,7 +584,7 @@ bool IpChecker::hasAccessibleEdge(odb::dbMaster* master,
   return !below_blocked && pin_routing_level > 1;
 }
 
-// LEF-CHK-004-005: Pin accessibility (signal and power)
+// Pin accessibility (signal and power)
 // A pin is considered accessible if at least one of its shapes has
 // an accessible edge on its layer.
 void IpChecker::checkPinAccessibility(odb::dbMaster* master)
@@ -634,7 +628,7 @@ void IpChecker::checkPinAccessibility(odb::dbMaster* master)
   }
 }
 
-// LEF-CHK-006: Polygon count
+// Polygon count
 void IpChecker::checkPolygonCount(odb::dbMaster* master)
 {
   std::string master_name = master->getName();
@@ -663,7 +657,7 @@ void IpChecker::checkPolygonCount(odb::dbMaster* master)
   }
 }
 
-// LEF-CHK-007: Antenna information present
+// Antenna information present
 void IpChecker::checkAntennaInfo(odb::dbMaster* master)
 {
   std::string master_name = master->getName();
@@ -686,7 +680,7 @@ void IpChecker::checkAntennaInfo(odb::dbMaster* master)
   }
 }
 
-// LEF-CHK-008: FinFET property (info only)
+// FinFET property (info only)
 void IpChecker::checkFinFetProperty(odb::dbMaster* master)
 {
   if (!verbose_) {
@@ -712,7 +706,7 @@ void IpChecker::checkFinFetProperty(odb::dbMaster* master)
   }
 }
 
-// LEF-CHK-009: Pin geometry presence
+// Pin geometry presence
 void IpChecker::checkPinGeometryPresence(odb::dbMaster* master)
 {
   std::string master_name = master->getName();
@@ -738,7 +732,7 @@ void IpChecker::checkPinGeometryPresence(odb::dbMaster* master)
   }
 }
 
-// LEF-CHK-010a: Pin minimum width (perpendicular to routing direction)
+// Pin minimum width (perpendicular to routing direction)
 // Width is the dimension perpendicular to the preferred routing direction.
 // For a HORIZONTAL layer, width = dx. For VERTICAL, width = dy.
 void IpChecker::checkPinMinDimensions(odb::dbMaster* master)
@@ -785,7 +779,7 @@ void IpChecker::checkPinMinDimensions(odb::dbMaster* master)
   }
 }
 
-// LEF-CHK-010b: Pin minimum area
+// Pin minimum area
 void IpChecker::checkPinMinArea(odb::dbMaster* master)
 {
   std::string master_name = master->getName();
@@ -822,7 +816,7 @@ void IpChecker::checkPinMinArea(odb::dbMaster* master)
   }
 }
 
-// LEF/LIB-CHK-011-012: Check Liberty pin presence and direction.
+// Check Liberty pin presence, direction, and area
 void IpChecker::checkLibertyPins(odb::dbMaster* master)
 {
   if (sta_ == nullptr) {
@@ -911,7 +905,48 @@ void IpChecker::checkLibertyPins(odb::dbMaster* master)
   }
 }
 
-// LIB-CHK-014: A transition table that holds a zero or negative value claims
+// Every LEF signal pin has Liberty timing arcs. Missing cells and pins
+// are reported by checkLibertyPins.
+void IpChecker::checkLibertyTimingArcs(odb::dbMaster* master)
+{
+  if (sta_ == nullptr) {
+    return;
+  }
+
+  dbNetwork* network = sta_->getDbNetwork();
+  if (network == nullptr) {
+    return;
+  }
+
+  const std::string master_name = master->getName();
+  const LibertyCell* liberty_cell = network->findLibertyCell(master_name);
+  if (liberty_cell == nullptr) {
+    return;
+  }
+
+  for (odb::dbMTerm* mterm : master->getMTerms()) {
+    if (mterm->getSigType().isSupply()) {
+      continue;
+    }
+
+    LibertyPort* liberty_port = liberty_cell->findLibertyPort(mterm->getName());
+    if (liberty_port == nullptr) {
+      continue;
+    }
+
+    if (!liberty_cell->hasTimingArcs(liberty_port)) {
+      logger_->warn(utl::CHK,
+                    123,
+                    "Pin {}/{} has no timing arcs in Liberty cell {}",
+                    master_name,
+                    mterm->getName(),
+                    liberty_cell->name());
+      warning_count_++;
+    }
+  }
+}
+
+// A transition table that holds a zero or negative value claims
 // the output switches instantaneously. A table whose smallest load already
 // produces a transition above the pin's max_transition describes a cell that
 // cannot meet its own limit under any load. Libraries are characterized past
@@ -1059,7 +1094,7 @@ void IpChecker::checkLibertyCellValues(odb::dbMaster* master,
     }
   }
 
-  // LIB-CHK-015: OpenSTA does not read default_max_capacitance, so fall back
+  // OpenSTA does not read default_max_capacitance, so fall back
   // to the largest load the loaded libraries are characterized for.
   float max_cap = max_capacitance_;
   if (max_cap <= 0.0) {

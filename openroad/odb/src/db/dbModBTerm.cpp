@@ -4,6 +4,8 @@
 // Generator Code Begin Cpp
 #include "dbModBTerm.h"
 
+#include <fmt/format.h>
+
 #include <cstdint>
 #include <cstdlib>
 
@@ -11,7 +13,7 @@
 #include "dbBusPort.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbJournal.h"
 #include "dbModITerm.h"
 #include "dbModNet.h"
@@ -22,7 +24,6 @@
 #include <string>
 
 #include "dbCommon.h"
-#include "dbCore.h"
 #include "odb/dbBlockCallBackObj.h"
 #include "odb/dbObject.h"
 #include "odb/dbSet.h"
@@ -33,7 +34,6 @@ template class dbTable<_dbModBTerm>;
 
 bool _dbModBTerm::operator==(const _dbModBTerm& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -66,7 +66,6 @@ bool _dbModBTerm::operator==(const _dbModBTerm& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbModBTerm::operator<(const _dbModBTerm& rhs) const
@@ -130,7 +129,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbModBTerm& obj)
   return stream;
 }
 
-void _dbModBTerm::collectMemInfo(MemInfo& info)
+void _dbModBTerm::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -143,7 +142,7 @@ void _dbModBTerm::collectMemInfo(MemInfo& info)
 _dbModBTerm::~_dbModBTerm()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
@@ -155,18 +154,18 @@ _dbModBTerm::~_dbModBTerm()
 
 const char* dbModBTerm::getName() const
 {
-  _dbModBTerm* obj = (_dbModBTerm*) this;
+  const _dbModBTerm* obj = reinterpret_cast<const _dbModBTerm*>(this);
   return obj->name_;
 }
 
 dbModule* dbModBTerm::getParent() const
 {
-  _dbModBTerm* obj = (_dbModBTerm*) this;
+  const _dbModBTerm* obj = reinterpret_cast<const _dbModBTerm*>(this);
   if (obj->parent_ == 0) {
     return nullptr;
   }
-  _dbBlock* par = (_dbBlock*) obj->getOwner();
-  return (dbModule*) par->module_tbl_->getPtr(obj->parent_);
+  _dbBlock* par = static_cast<_dbBlock*>(obj->getOwner());
+  return reinterpret_cast<dbModule*>(par->module_tbl_->getPtr(obj->parent_));
 }
 
 // User Code Begin dbModBTermPublicMethods
@@ -182,7 +181,7 @@ std::string dbModBTerm::getHierarchicalName() const
     return getName();
   }
 
-  return fmt::format("{}{}{}",  // NOLINT(misc-include-cleaner)
+  return fmt::format("{}{}{}",
                      parent->getModInst()->getHierarchicalName(),
                      block->getHierarchyDelimiter(),
                      getName());
@@ -198,37 +197,38 @@ dbModInst* dbModBTerm::getModInst() const
 
 void dbModBTerm::setModNet(dbModNet* modNet)
 {
-  _dbModBTerm* obj = (_dbModBTerm*) this;
+  _dbModBTerm* obj = impl(this);
 
   obj->modnet_ = modNet->getImpl()->getOID();
 }
 
 dbModNet* dbModBTerm::getModNet() const
 {
-  _dbModBTerm* obj = (_dbModBTerm*) this;
+  const _dbModBTerm* obj = impl(this);
   if (obj->modnet_ == 0) {
     return nullptr;
   }
-  _dbBlock* par = (_dbBlock*) obj->getOwner();
-  return (dbModNet*) par->modnet_tbl_->getPtr(obj->modnet_);
+  _dbBlock* par = static_cast<_dbBlock*>(obj->getOwner());
+  return pub(par->modnet_tbl_->getPtr(obj->modnet_));
 }
 
 void dbModBTerm::setParentModITerm(dbModITerm* parent_pin)
 {
-  _dbModBTerm* obj = (_dbModBTerm*) this;
+  _dbModBTerm* obj = impl(this);
   obj->parent_moditerm_ = parent_pin->getImpl()->getOID();
 }
 
 dbModITerm* dbModBTerm::getParentModITerm() const
 {
-  _dbModBTerm* obj = (_dbModBTerm*) this;
+  const _dbModBTerm* obj = impl(this);
   if (obj->parent_moditerm_ == 0) {
     return nullptr;
   }
-  _dbBlock* par = (_dbBlock*) obj->getOwner();
-  return (dbModITerm*) par->moditerm_tbl_->getPtr(obj->parent_moditerm_);
+  _dbBlock* par = static_cast<_dbBlock*>(obj->getOwner());
+  return pub(par->moditerm_tbl_->getPtr(obj->parent_moditerm_));
 }
 
+namespace {
 struct dbModBTermFlags_str
 {
   dbIoType::Value iotype : 4;
@@ -241,10 +241,11 @@ union dbModBTermFlags
   struct dbModBTermFlags_str flags;
   uint32_t uint_val;
 };
+}  // namespace
 
 void dbModBTerm::setSigType(const dbSigType& type)
 {
-  _dbModBTerm* _dbmodbterm = (_dbModBTerm*) this;
+  _dbModBTerm* _dbmodbterm = impl(this);
   dbModBTermFlags cur_flags;
   cur_flags.uint_val = _dbmodbterm->flags_;
   cur_flags.flags.sigtype = type.getValue();
@@ -253,7 +254,7 @@ void dbModBTerm::setSigType(const dbSigType& type)
 
 dbSigType dbModBTerm::getSigType() const
 {
-  _dbModBTerm* _dbmodbterm = (_dbModBTerm*) this;
+  const _dbModBTerm* _dbmodbterm = impl(this);
   dbModBTermFlags cur_flags;
   cur_flags.uint_val = _dbmodbterm->flags_;
   return dbSigType(cur_flags.flags.sigtype);
@@ -261,7 +262,7 @@ dbSigType dbModBTerm::getSigType() const
 
 void dbModBTerm::setIoType(const dbIoType& type)
 {
-  _dbModBTerm* _dbmodbterm = (_dbModBTerm*) this;
+  _dbModBTerm* _dbmodbterm = impl(this);
   dbModBTermFlags cur_flags;
   cur_flags.uint_val = _dbmodbterm->flags_;
   cur_flags.flags.iotype = type.getValue();
@@ -270,7 +271,7 @@ void dbModBTerm::setIoType(const dbIoType& type)
 
 dbIoType dbModBTerm::getIoType() const
 {
-  _dbModBTerm* _dbmodbterm = (_dbModBTerm*) this;
+  const _dbModBTerm* _dbmodbterm = impl(this);
   dbModBTermFlags cur_flags;
   cur_flags.uint_val = _dbmodbterm->flags_;
   return dbIoType(cur_flags.flags.iotype);
@@ -282,14 +283,14 @@ dbModBTerm* dbModBTerm::create(dbModule* parentModule, const char* name)
   if (ret) {
     return ret;
   }
-  _dbModule* module = (_dbModule*) parentModule;
-  _dbBlock* block = (_dbBlock*) module->getOwner();
+  _dbModule* module = impl(parentModule);
+  _dbBlock* block = static_cast<_dbBlock*>(module->getOwner());
 
   _dbModBTerm* modbterm = block->modbterm_tbl_->create();
   // defaults
   modbterm->flags_ = 0U;
-  ((dbModBTerm*) modbterm)->setIoType(dbIoType::INPUT);
-  ((dbModBTerm*) modbterm)->setSigType(dbSigType::SIGNAL);
+  pub(modbterm)->setIoType(dbIoType::INPUT);
+  pub(modbterm)->setSigType(dbSigType::SIGNAL);
   modbterm->modnet_ = 0;
   modbterm->next_net_modbterm_ = 0;
   modbterm->prev_net_modbterm_ = 0;
@@ -313,27 +314,26 @@ dbModBTerm* dbModBTerm::create(dbModule* parentModule, const char* name)
              modbterm->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbModBTermObj);
-    block->journal_->pushParam(name);
-    block->journal_->pushParam(modbterm->getId());
-    block->journal_->pushParam(module->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kCreateObject,
+                            dbModBTermObj,
+                            name,
+                            modbterm->getId(),
+                            module->getId());
   }
 
   for (auto callback : block->callbacks_) {
-    callback->inDbModBTermCreate((dbModBTerm*) modbterm);
+    callback->inDbModBTermCreate(pub(modbterm));
   }
 
-  return (dbModBTerm*) modbterm;
+  return pub(modbterm);
 }
 
 void dbModBTerm::connect(dbModNet* net)
 {
-  _dbModule* _module = (_dbModule*) (net->getParent());
-  _dbBlock* _block = (_dbBlock*) _module->getOwner();
-  _dbModNet* _modnet = (_dbModNet*) net;
-  _dbModBTerm* _modbterm = (_dbModBTerm*) this;
+  _dbModule* _module = impl(net->getParent());
+  _dbBlock* _block = static_cast<_dbBlock*>(_module->getOwner());
+  _dbModNet* _modnet = impl(net);
+  _dbModBTerm* _modbterm = impl(this);
   // already connected
   if (_modbterm->modnet_ == net->getId()) {
     return;
@@ -371,11 +371,8 @@ void dbModBTerm::connect(dbModNet* net)
              net->getDebugName());
 
   if (_block->journal_) {
-    _block->journal_->beginAction(dbJournal::kConnectObject);
-    _block->journal_->pushParam(dbModBTermObj);
-    _block->journal_->pushParam(getId());
-    _block->journal_->pushParam(net->getId());
-    _block->journal_->endAction();
+    _block->journal_->record(
+        dbJournal::kConnectObject, dbModBTermObj, getId(), net->getId());
   }
   for (auto callback : _block->callbacks_) {
     callback->inDbModBTermPostConnect(this);
@@ -384,9 +381,9 @@ void dbModBTerm::connect(dbModNet* net)
 
 void dbModBTerm::disconnect()
 {
-  _dbModule* module = (_dbModule*) getParent();
-  _dbBlock* block = (_dbBlock*) module->getOwner();
-  _dbModBTerm* _modbterm = (_dbModBTerm*) this;
+  _dbModule* module = impl(getParent());
+  _dbBlock* block = static_cast<_dbBlock*>(module->getOwner());
+  _dbModBTerm* _modbterm = impl(this);
   if (_modbterm->modnet_ == 0) {
     return;
   }
@@ -405,11 +402,10 @@ void dbModBTerm::disconnect()
              mod_net->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDisconnectObject);
-    block->journal_->pushParam(dbModBTermObj);
-    block->journal_->pushParam(_modbterm->getId());
-    block->journal_->pushParam(_modbterm->modnet_);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDisconnectObject,
+                            dbModBTermObj,
+                            _modbterm->getId(),
+                            _modbterm->modnet_);
   }
 
   if (_modbterm->prev_net_modbterm_ == 0) {
@@ -436,42 +432,42 @@ void dbModBTerm::disconnect()
   _modbterm->modnet_ = 0;
 
   for (auto callback : block->callbacks_) {
-    callback->inDbModBTermPostDisConnect(this, (dbModNet*) mod_net);
+    callback->inDbModBTermPostDisConnect(this, pub(mod_net));
   }
 }
 
 bool dbModBTerm::isBusPort() const
 {
-  _dbModBTerm* _modbterm = (_dbModBTerm*) this;
+  const _dbModBTerm* _modbterm = impl(this);
   return (_modbterm->busPort_ != 0);
 }
 
 dbBusPort* dbModBTerm::getBusPort() const
 {
-  _dbModBTerm* _modbterm = (_dbModBTerm*) this;
+  const _dbModBTerm* _modbterm = impl(this);
   if (_modbterm->busPort_ != 0) {
-    _dbBlock* block = (_dbBlock*) _modbterm->getOwner();
-    return (dbBusPort*) block->busport_tbl_->getPtr(_modbterm->busPort_);
+    _dbBlock* block = static_cast<_dbBlock*>(_modbterm->getOwner());
+    return pub(block->busport_tbl_->getPtr(_modbterm->busPort_));
   }
   return nullptr;
 }
 
 void dbModBTerm::setBusPort(dbBusPort* bus_port)
 {
-  _dbModBTerm* _modbterm = (_dbModBTerm*) this;
+  _dbModBTerm* _modbterm = impl(this);
   _modbterm->busPort_ = bus_port->getId();
 }
 
 dbModBTerm* dbModBTerm::getModBTerm(dbBlock* block, uint32_t dbid)
 {
-  _dbBlock* owner = (_dbBlock*) block;
-  return (dbModBTerm*) (owner->modbterm_tbl_->getPtr(dbid));
+  _dbBlock* owner = impl(block);
+  return pub(owner->modbterm_tbl_->getPtr(dbid));
 }
 
 void dbModBTerm::destroy(dbModBTerm* val)
 {
-  _dbModBTerm* _modbterm = (_dbModBTerm*) val;
-  _dbBlock* block = (_dbBlock*) (_modbterm->getOwner());
+  _dbModBTerm* _modbterm = impl(val);
+  _dbBlock* block = static_cast<_dbBlock*>(_modbterm->getOwner());
 
   _dbModule* module = block->module_tbl_->getPtr(_modbterm->parent_);
 
@@ -483,12 +479,11 @@ void dbModBTerm::destroy(dbModBTerm* val)
              val->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbModBTermObj);
-    block->journal_->pushParam(val->getName());
-    block->journal_->pushParam(val->getId());
-    block->journal_->pushParam(module->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbModBTermObj,
+                            val->getName(),
+                            val->getId(),
+                            module->getId());
   }
 
   for (auto callback : block->callbacks_) {

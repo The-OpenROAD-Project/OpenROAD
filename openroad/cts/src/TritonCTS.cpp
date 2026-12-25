@@ -29,14 +29,17 @@
 #include <vector>
 
 #include "Clock.h"
+#include "ClockDelayModel.h"
 #include "CtsOptions.h"
 #include "HTreeBuilder.h"
 #include "LatencyBalancer.h"
+#include "LevelBuffering.h"
 #include "TechChar.h"
 #include "TreeBuilder.h"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "est/EstimateParasitics.h"
+#include "fmt/format.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbSet.h"
@@ -101,7 +104,10 @@ void TritonCTS::runTritonCts()
   if (builders_.empty()) {
     logger_->warn(CTS, 82, "No valid clock nets in the design.");
   } else {
-    checkCharacterization();
+    if (!options_->isModelBuffering()) {
+      // Walks the LUT, which model mode does not build.
+      checkCharacterization();
+    }
     buildClockTrees();
     writeDataToDb();
     setAllClocksPropagated();
@@ -140,12 +146,7 @@ TreeBuilder* TritonCTS::addBuilder(CtsOptions* options,
                                    utl::Logger* logger,
                                    odb::dbDatabase* db)
 {
-  net.forEachSink([this](ClockInst& sink) {
-    odb::dbITerm* pin = sink.getDbInputPin();
-    if (pin && clockGateSinks_.contains(pin->getInst())) {
-      sink.setClockGateSink();
-    }
-  });
+  markClockGateSinks(net);
   auto builder
       = std::make_unique<HTreeBuilder>(options, net, parent, logger, db);
 
@@ -277,7 +278,12 @@ void TritonCTS::setupCharacterization()
                                          estimate_parasitics_,
                                          network_,
                                          logger_);
-  techChar_->create();
+  if (options_->isModelBuffering()) {
+    // Model mode does not use the characterization table.
+    techChar_->createGeometryOnly();
+  } else {
+    techChar_->create();
+  }
 
   // Also resets metrics everytime the setup is done
   options_->setNumSinks(0);
@@ -308,6 +314,185 @@ void TritonCTS::checkCharacterization()
                 visitedMasters.size());
 }
 
+// Sink clustering settings from set_cts_config
+struct TritonCTS::ClusteringContext
+{
+  std::unique_ptr<CtsOptions> options;
+  std::unique_ptr<TechChar> techChar;
+  std::unordered_set<odb::dbMaster*> bufferMasters;
+};
+
+bool TritonCTS::setupSinkClustering(ClusteringContext& ctx)
+{
+  std::vector<std::string> buffers = options_->getBufferList();
+  bool inferred = options_->isBufferListInferred();
+  if (buffers.empty()) {
+    inferBufferList(buffers);
+    if (buffers.empty()) {
+      return false;
+    }
+    inferred = true;
+  }
+  auto findBuffer = [this](const std::string& name) -> odb::dbMaster* {
+    odb::dbMaster* master = db_->findMaster(name.c_str());
+    if (master == nullptr
+        || network_->libertyCell(network_->dbToSta(master)) == nullptr) {
+      return nullptr;
+    }
+    return master;
+  };
+  for (const std::string& name : buffers) {
+    odb::dbMaster* master = findBuffer(name);
+    if (master == nullptr) {
+      return false;
+    }
+    ctx.bufferMasters.insert(master);
+  }
+  std::vector<std::string> roots
+      = rootBuffers_.empty() ? buffers : rootBuffers_;
+  std::vector<std::string> sinks
+      = sinkBuffers_.empty() ? buffers : sinkBuffers_;
+  const std::string rootBuffer = selectRootBuffer(roots);
+  const std::string sinkBuffer = selectSinkBuffer(sinks);
+  odb::dbMaster* rootMaster = findBuffer(rootBuffer);
+  if (rootMaster == nullptr || findBuffer(sinkBuffer) == nullptr) {
+    return false;
+  }
+  ctx.bufferMasters.insert(rootMaster);
+
+  // computeInsertionDelay reads block_ before runTritonCts sets it.
+  block_ = db_->getChip()->getBlock();
+  const int dbUnits = block_->getDbUnitsPerMicron();
+  ctx.options
+      = std::make_unique<CtsOptions>(logger_, options_->getSttBuilder());
+  CtsOptions& options = *ctx.options;
+  options.setDbUnits(dbUnits);
+  options.setBufferListInferred(inferred);
+  options.setRootBuffer(rootBuffer);
+  options.setSinkBuffer(sinkBuffer);
+  if (options_->isSinkClusteringSizeSet()) {
+    options.setSinkClusteringSize(options_->getSinkClusteringSize());
+  }
+  if (const int sinkMaxFanout = getBufferFanoutLimit(sinkBuffer)) {
+    options.limitSinkClusteringSizes(sinkMaxFanout);
+  }
+  if (options_->isMaxDiameterSet()) {
+    options.setMaxDiameter(options_->getMaxDiameter());
+  }
+  options.setMaxCharSlew(options_->getMaxCharSlew());
+  options.setMaxCharCap(options_->getMaxCharCap());
+  options.setSinkBufferInputCap(options_->getSinkBufferInputCap());
+
+  ctx.techChar = std::make_unique<TechChar>(&options,
+                                            db_,
+                                            openSta_,
+                                            resizer_,
+                                            estimate_parasitics_,
+                                            network_,
+                                            logger_);
+  ctx.techChar->initClockLayerResCap(dbUnits);
+  ctx.techChar->trimSortBufferList(buffers);
+  if (!ctx.techChar->initCharBuffer(buffers).empty()) {
+    return false;
+  }
+  ctx.techChar->initSinkBufferInputCap();
+  return ctx.techChar->getLengthUnit() > 0;
+}
+
+std::vector<std::vector<odb::dbITerm*>> TritonCTS::predictSinkClusters(
+    const std::vector<odb::dbNet*>& nets)
+{
+  std::vector<std::vector<odb::dbITerm*>> clusters;
+  ClusteringContext ctx;
+  if (!setupSinkClustering(ctx)) {
+    return clusters;
+  }
+  // As splitClockGatesToClusters, without cloning: each part of a clock gate
+  // sink is a leaf net of its own, and the gate a sink of its parent tree.
+  odb::PtrSet<odb::dbNet> gateNets;
+  for (odb::dbNet* net : nets) {
+    if (!options_->getSinkClustering() || isFrozenClockNet(net)) {
+      continue;
+    }
+    for (odb::dbITerm* iterm : net->getITerms()) {
+      if (!iterm->isInputSignal() || isSink(iterm)) {
+        continue;
+      }
+      ClockPins clockPins = registerClockPins(iterm);
+      if (clockPins.empty()) {
+        continue;
+      }
+      const std::vector<ClockPinPart> parts
+          = partitionClockPins(clockPins, *ctx.options);
+      if (parts.empty()) {
+        continue;
+      }
+      odb::dbInst* gate = iterm->getInst();
+      odb::dbITerm* out = gate->getFirstOutput();
+      clockGateSinks_.insert(gate);
+      gateNets.insert(out->getNet());
+      for (const ClockPinPart& part : parts) {
+        std::vector<odb::dbITerm*>& pins = clusters.emplace_back();
+        pins.push_back(out);
+        for (size_t i = part.begin; i < part.end; i++) {
+          pins.push_back(clockPins[i].second);
+        }
+      }
+    }
+  }
+  const std::vector<odb::dbNet*> skipNets = options_->getSkipNets();
+  for (odb::dbNet* net : nets) {
+    if (!net->isSpecial() && !gateNets.contains(net)
+        && std::ranges::find(skipNets, net) == skipNets.end()) {
+      predictSinkClusters(net, ctx, clusters);
+    }
+  }
+  clockGateSinks_.clear();
+  return clusters;
+}
+
+void TritonCTS::markClockGateSinks(Clock& clockNet)
+{
+  clockNet.forEachSink([this](ClockInst& sink) {
+    odb::dbITerm* pin = sink.getDbInputPin();
+    if (pin && clockGateSinks_.contains(pin->getInst())) {
+      sink.setClockGateSink();
+    }
+  });
+}
+
+void TritonCTS::predictSinkClusters(
+    odb::dbNet* net,
+    const ClusteringContext& ctx,
+    std::vector<std::vector<odb::dbITerm*>>& clusters)
+{
+  Clock clockNet(net->getConstName(), "", "", 0, 0);
+  std::vector<std::pair<odb::dbInst*, odb::dbMTerm*>> macroSinks;
+  std::vector<std::pair<odb::dbInst*, odb::dbMTerm*>> registerSinks;
+  if (!separateMacroRegSinks(
+          net, clockNet, ctx.bufferMasters, registerSinks, macroSinks)) {
+    return;
+  }
+  if (needsSeparateTrees(macroSinks, registerSinks)) {
+    for (const auto& [inst, mterm] : registerSinks) {
+      addClockSink(clockNet, inst->getITerm(mterm));
+    }
+  } else {
+    addNetSinks(clockNet, net);
+  }
+  markClockGateSinks(clockNet);
+
+  HTreeBuilder tree(ctx.options.get(), clockNet, nullptr, logger_, db_);
+  tree.setTechChar(*ctx.techChar);
+  for (const std::vector<const ClockInst*>& cluster :
+       tree.predictSinkClusters()) {
+    std::vector<odb::dbITerm*>& pins = clusters.emplace_back();
+    for (const ClockInst* sink : cluster) {
+      pins.push_back(sink->getDbInputPin());
+    }
+  }
+}
+
 void TritonCTS::findClockRoots()
 {
   if (!options_->getClockNets().empty()) {
@@ -320,10 +505,40 @@ void TritonCTS::findClockRoots()
 
 void TritonCTS::buildClockTrees()
 {
+  // One delay model and candidate list shared by all trees.
+  std::unique_ptr<ClockDelayModel> model;
+  std::unique_ptr<LevelBuffering> buffering;
+  if (options_->isModelBuffering()) {
+    // -tree_buf, when set, is the only candidate.
+    std::vector<std::string> names = options_->getBufferList();
+    if (!options_->getTreeBuffer().empty()) {
+      names = {options_->getTreeBuffer()};
+    }
+    std::vector<sta::LibertyCell*> buffers;
+    for (const std::string& name : names) {
+      sta::LibertyCell* cell = network_->findLibertyCell(name);
+      if (cell != nullptr && cell->isBuffer()) {
+        buffers.push_back(cell);
+      }
+    }
+    if (buffers.empty()) {
+      logger_->error(CTS, 547, "No usable clock buffers for -buffering model.");
+    }
+    model = std::make_unique<ClockDelayModel>(
+        resizer_, openSta_, estimate_parasitics_, logger_);
+    buffering = std::make_unique<LevelBuffering>(model.get(), buffers);
+    logger_->info(CTS,
+                  548,
+                  "Load-driven level buffering enabled with {} candidate "
+                  "buffer(s).",
+                  buffers.size());
+  }
+
   for (auto& builder : builders_) {
     builder->setTechChar(*techChar_);
     builder->setDb(db_);
     builder->setLogger(logger_);
+    builder->setLevelBuffering(buffering.get());
     builder->initBlockages();
     builder->run();
   }
@@ -715,9 +930,7 @@ void TritonCTS::setBufferList(const char* buffers)
   std::vector<std::string> bufferList(begin, end);
   // If the vector is empty, then the buffers are inferred
   if (bufferList.empty()) {
-    const char* lib_name
-        = options_->isCtsLibrarySet() ? options_->getCtsLibrary() : nullptr;
-    resizer_->inferClockBufferList(lib_name, bufferList);
+    inferBufferList(bufferList);
     options_->setBufferListInferred(true);
   } else {
     // Iterate the user-defined buffer list
@@ -740,6 +953,13 @@ void TritonCTS::setBufferList(const char* buffers)
     resizer_->setClockBuffersList(selected_buffers);
   }
   options_->setBufferList(bufferList);
+}
+
+void TritonCTS::inferBufferList(std::vector<std::string>& buffers)
+{
+  const char* lib_name
+      = options_->isCtsLibrarySet() ? options_->getCtsLibrary() : nullptr;
+  resizer_->inferClockBufferList(lib_name, buffers);
 }
 
 std::string TritonCTS::getRootBufferToString()
@@ -1150,13 +1370,19 @@ void TritonCTS::findLongEdges(
       staClockNets_.insert(cloneNet);
 
       // Create a new clone instance
+      // The name of the gate inside its module, so that the name of the
+      // clone starts with the path of the module it is created in.
+      const std::string icgLocalName
+          = network_->name(network_->dbToSta(icgTerm->getInst()));
       std::string newBufName
-          = "clone_" + std::to_string(nClones) + "_" + icgName;
+          = "clone_" + std::to_string(nClones) + "_" + icgLocalName;
       odb::dbMaster* master = icgTerm->getInst()->getMaster();
 
       // fix: make buffer in same hierarchical module as driver
+      const odb::dbNameUniquifyType uniquify
+          = odb::dbNameUniquifyType::IF_NEEDED;
       clone = odb::dbInst::create(
-          block_, master, newBufName.c_str(), false, module);
+          block_, master, newBufName.c_str(), uniquify, module);
 
       clone->setSourceType(odb::dbSourceType::TIMING);
 
@@ -1238,10 +1464,14 @@ void TritonCTS::moveSinkToClone(odb::dbITerm* sink,
   odb::dbITerm* output = clone->getFirstOutput();
   sink->disconnect();
   sink->connect(output->getNet());
-  if (network_->getOwningInstanceParent(network_->dbToSta(sink)) != scope) {
-    network_->hierarchicalConnect(
-        output, sink, output->getNet()->getName().c_str());
+  if (!network_->hasHierarchy()) {
+    return;
   }
+  // Also for a sink in the module of the clone: once a sink in another
+  // module has given the net of the clone a hierarchical net there, every
+  // later sink in that module has to join it.
+  output->getNet()->hierarchicalConnect(
+      output, sink, output->getNet()->getConstName());
 }
 
 void TritonCTS::resolveLocationCollision(
@@ -1424,6 +1654,7 @@ TreeBuilder* TritonCTS::initClock(odb::dbNet* firstNet,
   // Initialize clock net
   Clock clockNet(firstNet->getConstName(), driver, sdcClock, xPin, yPin);
   clockNet.setDriverPin(iterm);
+  clockNet.setInstNamePrefix(driverModulePath(firstNet));
 
   // Build a set of all the clock buffers' masters
   std::unordered_set<odb::dbMaster*> buffer_masters;
@@ -1483,21 +1714,9 @@ TreeBuilder* TritonCTS::initClockTreeForMacrosAndRegs(
     return nullptr;
   }
 
-  if (!options_->insertionDelayEnabled() || macroSinks.empty()
-      || registerSinks.empty()) {
+  if (!needsSeparateTrees(macroSinks, registerSinks)) {
     // There is no need for separate clock trees
-    for (odb::dbITerm* iterm : firstNet->getITerms()) {
-      odb::dbInst* inst = iterm->getInst();
-      if (iterm->isInputSignal() && inst->isPlaced()) {
-        odb::dbMTerm* mterm = iterm->getMTerm();
-        std::string name = std::string(inst->getConstName()) + "/"
-                           + std::string(mterm->getConstName());
-        int x, y;
-        computeITermPosition(iterm, x, y);
-        float insDelay = computeInsertionDelay(name, inst, mterm);
-        clockNet.addSink(name, x, y, iterm, getInputPinCap(iterm), insDelay);
-      }
-    }
+    addNetSinks(clockNet, firstNet);
     if (clockNet.getNumSinks() < 2) {
       logger_->warn(CTS,
                     41,
@@ -1658,16 +1877,8 @@ TreeBuilder* TritonCTS::addClockSinks(
     TreeBuilder* parentBuilder,
     const std::string& macrosOrRegs)
 {
-  for (auto elem : sinks) {
-    odb::dbInst* inst = elem.first;
-    odb::dbMTerm* mterm = elem.second;
-    std::string name = std::string(inst->getConstName()) + "/"
-                       + std::string(mterm->getConstName());
-    int x, y;
-    odb::dbITerm* iterm = inst->getITerm(mterm);
-    computeITermPosition(iterm, x, y);
-    float insDelay = computeInsertionDelay(name, inst, mterm);
-    clockNet.addSink(name, x, y, iterm, getInputPinCap(iterm), insDelay);
+  for (const auto& [inst, mterm] : sinks) {
+    addClockSink(clockNet, inst->getITerm(mterm));
   }
   logger_->info(CTS,
                 11,
@@ -1683,6 +1894,37 @@ TreeBuilder* TritonCTS::addClockSinks(
       options_, clockNet, topInputNet, parentBuilder, logger_, db_);
 }
 
+// Registers get their own tree when macros carry insertion delays.
+bool TritonCTS::needsSeparateTrees(
+    const std::vector<std::pair<odb::dbInst*, odb::dbMTerm*>>& macroSinks,
+    const std::vector<std::pair<odb::dbInst*, odb::dbMTerm*>>& registerSinks)
+    const
+{
+  return options_->insertionDelayEnabled() && !macroSinks.empty()
+         && !registerSinks.empty();
+}
+
+void TritonCTS::addNetSinks(Clock& clockNet, odb::dbNet* net)
+{
+  for (odb::dbITerm* iterm : net->getITerms()) {
+    if (iterm->isInputSignal() && iterm->getInst()->isPlaced()) {
+      addClockSink(clockNet, iterm);
+    }
+  }
+}
+
+void TritonCTS::addClockSink(Clock& clockNet, odb::dbITerm* iterm)
+{
+  odb::dbInst* inst = iterm->getInst();
+  odb::dbMTerm* mterm = iterm->getMTerm();
+  std::string name = std::string(inst->getConstName()) + "/"
+                     + std::string(mterm->getConstName());
+  int x, y;
+  computeITermPosition(iterm, x, y);
+  float insDelay = computeInsertionDelay(name, inst, mterm);
+  clockNet.addSink(name, x, y, iterm, getInputPinCap(iterm), insDelay);
+}
+
 Clock TritonCTS::forkRegisterClockNetwork(
     Clock& clockNet,
     const std::vector<std::pair<odb::dbInst*, odb::dbMTerm*>>& registerSinks,
@@ -1690,24 +1932,19 @@ Clock TritonCTS::forkRegisterClockNetwork(
     odb::dbNet*& secondNet,
     std::string& topBufferName)
 {
-  // create a new clock net to drive register sinks
-  std::string newClockName = clockNet.getName() + "_regs";
-  secondNet = odb::dbNet::create(block_, newClockName.c_str());
-  secondNet->setSigType(odb::dbSigType::CLOCK);
-
+  // The new buffer goes in the module of the driver of the first net, as the
+  // buffers of the two trees do.  Its input is then on the first net inside
+  // that module.  In another module it would be on a net with no port to
+  // reach it, and the hierarchical netlist would leave it undriven.
   sta::Pin* first_pin_driver = nullptr;
-  odb::dbModule* first_net_module = network_->getNetDriverParentModule(
+  odb::dbModule* target_module = network_->getNetDriverParentModule(
       network_->dbToSta(firstNet), first_pin_driver);
   (void) first_pin_driver;
-  sta::Pin* second_pin_driver = nullptr;
-  odb::dbModule* second_net_module = network_->getNetDriverParentModule(
-      network_->dbToSta(secondNet), second_pin_driver);
-  (void) second_pin_driver;
-  odb::dbModule* target_module = nullptr;
-  if ((first_net_module != nullptr)
-      && (first_net_module == second_net_module)) {
-    target_module = first_net_module;
-  }
+
+  // create a new clock net to drive register sinks
+  std::string newClockName = clockNet.getName() + "_regs";
+  secondNet = makeClockNet(newClockName, target_module);
+  secondNet->setSigType(odb::dbSigType::CLOCK);
 
   // move register sinks from previous clock net to new clock net
   for (auto elem : registerSinks) {
@@ -1722,8 +1959,11 @@ Clock TritonCTS::forkRegisterClockNetwork(
   odb::dbMaster* master = db_->findMaster(options_->getRootBuffer().c_str());
   topBufferName = "clkbuf_regs_" + std::to_string(regTreeRootBufIndex_++) + "_"
                   + clockNet.getSdcName();
+  const odb::dbNameUniquifyType uniquify = odb::dbNameUniquifyType::IF_NEEDED;
   odb::dbInst* clockBuf = odb::dbInst::create(
-      block_, master, topBufferName.c_str(), false, target_module);
+      block_, master, topBufferName.c_str(), uniquify, target_module);
+  // The name in the database starts with the path of the module.
+  topBufferName = clockBuf->getName();
 
   // place new clock buffer near center of mass for registers
   odb::Rect bbox = secondNet->getTermBBox();
@@ -1742,9 +1982,11 @@ Clock TritonCTS::forkRegisterClockNetwork(
                        + std::string(outputTerm->getMTerm()->getConstName());
   int xPin, yPin;
   computeITermPosition(outputTerm, xPin, yPin);
-  Clock clockNet2(
-      secondNet->getConstName(), driver, clockNet.getSdcName(), xPin, yPin);
+  // The name of the clock does not get the path of the module, as the names
+  // of the buffers of this clock start with that path already.
+  Clock clockNet2(newClockName, driver, clockNet.getSdcName(), xPin, yPin);
   clockNet2.setDriverPin(outputTerm);
+  clockNet2.setInstNamePrefix(driverModulePath(secondNet));
 
   return clockNet2;
 }
@@ -1769,6 +2011,33 @@ void TritonCTS::computeITermPosition(odb::dbITerm* term, int& x, int& y) const
     y /= numShapes;
   }
 };
+
+std::string TritonCTS::driverModulePath(odb::dbNet* net) const
+{
+  sta::Pin* driver = nullptr;
+  odb::dbModule* module
+      = network_->getNetDriverParentModule(network_->dbToSta(net), driver);
+  odb::dbModInst* mod_inst = module != nullptr ? module->getModInst() : nullptr;
+  if (mod_inst == nullptr) {
+    return "";
+  }
+  return fmt::format(
+      "{}{}", mod_inst->getHierarchicalName(), block_->getHierarchyDelimiter());
+}
+
+odb::dbNet* TritonCTS::makeClockNet(const std::string& name,
+                                    odb::dbModule* module)
+{
+  if (module == nullptr || module->getModInst() == nullptr) {
+    return odb::dbNet::create(block_, name.c_str());
+  }
+  // The net is driven inside a module instance, so its name starts with the
+  // path of that module instance.
+  const odb::dbNameUniquifyType uniquify = odb::dbNameUniquifyType::IF_NEEDED;
+  const std::string full_name
+      = block_->makeNewNetName(module, name.c_str(), uniquify);
+  return odb::dbNet::create(block_, full_name.c_str());
+}
 
 void TritonCTS::destroyClockModNet(sta::Pin* pin_driver)
 {
@@ -1814,7 +2083,8 @@ void TritonCTS::writeClockNetsToDb(TreeBuilder* builder,
   createClockBuffers(clockNet, top_module);
 
   // connect top buffer on the clock pin
-  std::string topClockInstName = "clkbuf_0_" + clockNet.getName();
+  std::string topClockInstName
+      = clockNet.getInstNamePrefix() + "clkbuf_0_" + clockNet.getName();
   odb::dbInst* topClockInst = block_->findInst(topClockInstName.c_str());
   odb::dbITerm* topClockInstInputPin = getFirstInput(topClockInst);
   topClockInstInputPin->connect(topClockNet);
@@ -1834,8 +2104,7 @@ void TritonCTS::writeClockNetsToDb(TreeBuilder* builder,
     if (("clknet_0_" + clockNet.getName()) == subNet.getName()) {
       rootSubNet = &subNet;
     }
-    odb::dbNet* clkSubNet
-        = odb::dbNet::create(block_, subNet.getName().c_str());
+    odb::dbNet* clkSubNet = makeClockNet(subNet.getName(), top_module);
     subNet.setNetObj(clkSubNet);
 
     ++numClkNets_;
@@ -1877,8 +2146,8 @@ void TritonCTS::writeClockNetsToDb(TreeBuilder* builder,
         // get module for input pin
         // resolve connection in hierarchy
         if (network_->hasHierarchy()) {
-          network_->hierarchicalConnect(
-              outputPin, inputPin, clkSubNet->getName().c_str());
+          clkSubNet->hierarchicalConnect(
+              outputPin, inputPin, clkSubNet->getConstName());
         }
       }
     });
@@ -2457,11 +2726,48 @@ odb::Rect TritonCTS::boundingBox(const ClockPins& clockPins,
   return bbox;
 }
 
-bool TritonCTS::fitsSinkCluster(size_t count, const odb::Rect& bbox) const
+bool TritonCTS::fitsSinkCluster(const CtsOptions& options,
+                                size_t count,
+                                const odb::Rect& bbox) const
 {
-  return count <= options_->getSinkClusteringSize()
+  return count <= options.getSinkClusteringSize()
          && bbox.dx() + bbox.dy()
-                <= options_->getMaxDiameter() * block_->getDbUnitsPerMicron();
+                <= options.getMaxDiameter() * block_->getDbUnitsPerMicron();
+}
+
+// Halves the register clock pins along the longer bbox side until each part
+// fits a sink cluster. Empty when a single pin does not fit.
+std::vector<TritonCTS::ClockPinPart> TritonCTS::partitionClockPins(
+    ClockPins& clockPins,
+    const CtsOptions& options) const
+{
+  std::vector<ClockPinPart> parts;
+  std::vector<std::pair<size_t, size_t>> todo{{0, clockPins.size()}};
+  while (!todo.empty()) {
+    const auto [lo, hi] = todo.back();
+    todo.pop_back();
+    const odb::Rect bbox = boundingBox(clockPins, lo, hi);
+    if (fitsSinkCluster(options, hi - lo, bbox)) {
+      parts.push_back({.begin = lo, .end = hi, .box = bbox});
+      continue;
+    }
+    // Only a cluster size of 0 rejects a single pin.
+    if (hi - lo == 1) {
+      return {};
+    }
+    const bool byX = bbox.dx() >= bbox.dy();
+    const size_t mid = lo + (hi - lo) / 2;
+    std::nth_element(clockPins.begin() + lo,
+                     clockPins.begin() + mid,
+                     clockPins.begin() + hi,
+                     [byX](const auto& a, const auto& b) {
+                       return byX ? a.first.x() < b.first.x()
+                                  : a.first.y() < b.first.y();
+                     });
+    todo.emplace_back(lo, mid);
+    todo.emplace_back(mid, hi);
+  }
+  return parts;
 }
 
 // A placed clock gate that fits one sink cluster with its register clock pins
@@ -2475,7 +2781,7 @@ bool TritonCTS::isClockGateSink(odb::dbITerm* gateClockPin)
   }
   odb::Rect bbox = boundingBox(clockPins, 0, clockPins.size());
   bbox.merge(gateClockPin->getInst()->getLocation());
-  return fitsSinkCluster(clockPins.size(), bbox);
+  return fitsSinkCluster(*options_, clockPins.size(), bbox);
 }
 
 bool TritonCTS::isFrozenClockNet(odb::dbNet* net)
@@ -2527,10 +2833,8 @@ void TritonCTS::splitClockGatesToClusters(
   }
 }
 
-// Halves the register clock pins along the longer bbox side until each part
-// fits a sink cluster. The gate keeps the part nearest to it, moving to its
-// center when out of reach, and a clone at the center of each other part
-// drives that part.
+// The gate keeps the part nearest to it, moving to its center when out of
+// reach, and a clone at the center of each other part drives that part.
 void TritonCTS::splitClockGateToClusters(
     odb::dbITerm* gateClockPin,
     std::set<odb::Point>& occupiedPositions)
@@ -2552,47 +2856,20 @@ void TritonCTS::splitClockGateToClusters(
     }
   }
 
-  struct Part
-  {
-    size_t begin;
-    size_t end;
-    odb::Rect box;
-  };
-  std::vector<Part> parts;
-  std::vector<std::pair<size_t, size_t>> todo{{0, clockPins.size()}};
-  while (!todo.empty()) {
-    const auto [lo, hi] = todo.back();
-    todo.pop_back();
-    const odb::Rect bbox = boundingBox(clockPins, lo, hi);
-    if (fitsSinkCluster(hi - lo, bbox)) {
-      parts.push_back({.begin = lo, .end = hi, .box = bbox});
-      continue;
-    }
-    // Only a cluster size of 0 rejects a single pin.
-    if (hi - lo == 1) {
-      return;
-    }
-    const bool byX = bbox.dx() >= bbox.dy();
-    const size_t mid = lo + (hi - lo) / 2;
-    std::nth_element(clockPins.begin() + lo,
-                     clockPins.begin() + mid,
-                     clockPins.begin() + hi,
-                     [byX](const auto& a, const auto& b) {
-                       return byX ? a.first.x() < b.first.x()
-                                  : a.first.y() < b.first.y();
-                     });
-    todo.emplace_back(lo, mid);
-    todo.emplace_back(mid, hi);
+  const std::vector<ClockPinPart> parts
+      = partitionClockPins(clockPins, *options_);
+  if (parts.empty()) {
+    return;
   }
 
   const odb::Point gatePos = gate->getLocation();
-  const Part& kept
-      = *std::ranges::min_element(parts, {}, [gatePos](const Part& part) {
-          return odb::Point::manhattanDistance(part.box.center(), gatePos);
-        });
+  const ClockPinPart& kept = *std::ranges::min_element(
+      parts, {}, [gatePos](const ClockPinPart& part) {
+        return odb::Point::manhattanDistance(part.box.center(), gatePos);
+      });
   odb::Rect reach = kept.box;
   reach.merge(gatePos);
-  if (!fitsSinkCluster(kept.end - kept.begin, reach)) {
+  if (!fitsSinkCluster(*options_, kept.end - kept.begin, reach)) {
     resolveLocationCollision(gate, kept.box.center(), occupiedPositions);
   }
   if (parts.size() < 2) {
@@ -2606,7 +2883,7 @@ void TritonCTS::splitClockGateToClusters(
   const std::string localName = network_->name(network_->dbToSta(gate));
   const odb::dbNameUniquifyType uniquify
       = odb::dbNameUniquifyType::ALWAYS_WITH_UNDERSCORE;
-  for (const Part& part : parts) {
+  for (const ClockPinPart& part : parts) {
     if (&part == &kept) {
       continue;
     }
@@ -3110,8 +3387,13 @@ ClockInst& TritonCTS::placeDummyCell(Clock& clockNet,
       = options_->getDummyLoadPrefix() + std::to_string(dummyLoadIndex_++);
   // In the module of the buffer it loads, so that it joins the buffer's
   // output net there instead of across a module boundary.
-  dummyInst = odb::dbInst::create(
-      block_, master, cellName.c_str(), false, inst->getDbInst()->getModule());
+  // Its name starts with the path of that module.
+  const odb::dbNameUniquifyType uniquify = odb::dbNameUniquifyType::IF_NEEDED;
+  dummyInst = odb::dbInst::create(block_,
+                                  master,
+                                  cellName.c_str(),
+                                  uniquify,
+                                  inst->getDbInst()->getModule());
   dummyInst->setSourceType(odb::dbSourceType::TIMING);
   dummyInst->setLocation(inst->getX(), inst->getY());
   dummyInst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
@@ -3142,8 +3424,7 @@ void TritonCTS::connectDummyCell(const ClockInst* inst,
   // load off the net, and its capacitance is not seen once the database
   // is read back.
   if (network_->hasHierarchy()) {
-    network_->hierarchicalConnect(
-        iTerm, dummyInputPin, sinkNet->getConstName());
+    sinkNet->hierarchicalConnect(iTerm, dummyInputPin, sinkNet->getConstName());
   }
   dummyClock.setInputPinObj(dummyInputPin);
   subNet.addInst(dummyClock);
@@ -3191,7 +3472,11 @@ int TritonCTS::runLatencyBalancers(double capPerDBU,
 {
   int totalDelayBuff = 0;
   for (auto& builder : std::ranges::reverse_view(builders_)) {
-    if (builder->getParent() == nullptr && !builder->getChildren().empty()) {
+    // Classic balancing only matters between stacked trees. Useful skew also
+    // runs on a root tree without children (a flat tree, or one whose clock
+    // gates are sinks), since each register has its own delay target.
+    if (builder->getParent() == nullptr
+        && (useful_skew || !builder->getChildren().empty())) {
       est::IncrementalParasiticsGuard parasitics_guard(estimate_parasitics_);
       LatencyBalancer balancer = LatencyBalancer(builder.get(),
                                                  options_,

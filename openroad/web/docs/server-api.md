@@ -46,7 +46,8 @@ WebSocket carries a small binary framing with JSON or PNG payloads.
   is handed over on the browser's command line, a ticket is readable by
   other users of that machine until it is redeemed.
 - `GET /download/image` answers 404 when no design is loaded, 400 for a
-  malformed `bbox`, and 500 when the render fails.
+  malformed `bbox` (not four integers, empty, or wider than an int), and 500
+  when the render fails.
 - Every HTTP response, refusals included, carries `X-Frame-Options: DENY`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and this
   `Content-Security-Policy`:
@@ -59,6 +60,17 @@ WebSocket carries a small binary framing with JSON or PNG payloads.
   `ws://HOST wss://HOST` are there because browsers older than CSP Level 3
   (Safari before 15.4, say) do not let `'self'` match a WebSocket; a `Host`
   a CSP source cannot spell, such as an IPv6 literal, leaves them out.
+- An HTTP connection whose request has not fully arrived 30 s after it
+  opened, or after the previous response on a keep-alive connection, is
+  closed, and so is one that takes none of its response for 60 s. A
+  WebSocket has Boost.Beast's limits instead: 30 s for the handshake, and a
+  close after 300 s with nothing received, with a ping halfway. At most 128
+  connections, WebSockets included, are open at once; past that a new one is
+  closed as soon as it is accepted, and the first such refusal logs
+  `WEB-0138`. The cap keeps the process from running out of file
+  descriptors, but it also counts connections that have not shown the token
+  yet: a local client without it can still take every place and keep the
+  viewer out for as long as it keeps at it.
 - The WebSocket upgrade is also at the root path. Once upgraded, all
   request/response traffic uses the binary framing below.
 
@@ -259,7 +271,7 @@ Return the design's bounding box and shape-cache readiness.
 No request fields beyond the envelope.
 
 **Response (JSON):**
-```json
+```text
 {
   "bounds": [[yMin, xMin], [yMax, xMax]],
   "shapes_ready": true,
@@ -280,7 +292,7 @@ can skip requesting tiles that would come back empty.
 No request fields beyond the envelope.
 
 **Response (JSON):**
-```json
+```text
 {
   "supported": true,
   "layers": {
@@ -314,7 +326,7 @@ requests every tile.
 A multi-chiplet design leaves `layers` and `gated` empty and describes each
 die under `chiplets`, keyed by chiplet path, for the tiles a `chiplet` scopes
 to that die:
-```json
+```text
 "chiplets": {
   "top/die0": {
     "outline": [[x0, y0, x1, y1], …],
@@ -331,7 +343,7 @@ always be requested.
 A layer in `sized` draws only on features long enough on screen — the
 instance and pin names of `_inst_labels` need an instance at least
 `min_css_px` CSS pixels at its longest side:
-```json
+```text
 "sized": {
   "_inst_labels": {
     "min_css_px": 14,
@@ -356,7 +368,7 @@ Return tech-layer metadata, sites, and block info.
 No request fields.
 
 **Response (JSON):**
-```json
+```text
 {
   "layers": ["metal1", "via1", "metal2", "..."],
   "layer_colors": [[r, g, b], ...],
@@ -407,7 +419,7 @@ overlapping objects on repeated calls at the same point.
 **Response (JSON):** the inspect payload (see `inspect` below) plus a
 top-level `selected` array listing every overlapping candidate:
 
-```json
+```text
 {
   "selected": [
     {"name": "buf1", "type": "Inst", "bbox": [xMin, yMin, xMax, yMax]},
@@ -436,7 +448,7 @@ a prior `select`.
 **Response (JSON):** same shape as the inspect portion of `select`'s
 response, *without* the `selected` array:
 
-```json
+```text
 {
   "can_navigate_back": 1,
   "name": "buf1/Z",
@@ -479,7 +491,7 @@ Highlight an object's shapes (mouseover preview) without selecting it.
 | `select_id` | `int` |    ✓     | Selectable id; pass `-1` to clear hover (mouseleave).      |
 
 **Response (JSON):**
-```json
+```text
 {"ok": 1, "count": 3, "rects": [[xMin, yMin, xMax, yMax], ...]}
 ```
 
@@ -503,7 +515,7 @@ crosshair tool).
 | *visibility flags*| `bool`      |  per-flag default | Same as `tile`. |
 
 **Response (JSON):**
-```json
+```text
 {
   "found": true,
   "is_point": false,
@@ -540,7 +552,7 @@ as well.
 ([schema](https://yosyshq.readthedocs.io/projects/yosys/en/latest/cmd/write_json.html))
 limited to one module named `top`:
 
-```json
+```text
 {
   "modules": {
     "top": {
@@ -649,7 +661,7 @@ reports candidate completions plus the replacement range.
 | `cursor_pos` | `int`    |    ✓     | Cursor offset into `line` (0-based).     |
 
 **Response (JSON):**
-```json
+```text
 {
   "completions":   ["...", "..."],
   "mode":          "commands" | "variables" | "arguments",
@@ -667,20 +679,31 @@ reports candidate completions plus the replacement range.
 
 Return the worst N timing paths.
 
-| Field        | Type     | Required | Default                          | Description                                          |
-| ------------ | -------- | :------: | -------------------------------- | ---------------------------------------------------- |
-| `is_setup`   | `bool`   |    ✓     | —                                | `true` → setup paths, `false` → hold.                |
-| `max_paths`  | `int`    |    ✓     | —                                | Maximum number of paths to return.                   |
-| `slack_min`  | `double` |          | `-FLT_MAX`                       | Lower slack bound (inclusive). Optional filter.      |
-| `slack_max`  | `double` |          | `+FLT_MAX`                       | Upper slack bound (exclusive). Optional filter.      |
-| `unconstrained` | `bool` |          | `false`                          | Include paths with no timing constraint.             |
+| Field           | Type       | Required | Default    | Description                                                            |
+| --------------- | ---------- | :------: | ---------- | ---------------------------------------------------------------------- |
+| `is_setup`      | `bool`     |    ✓     | —          | `true` → setup paths, `false` → hold.                                  |
+| `max_paths`     | `int`      |    ✓     | —          | Maximum number of paths to return, 0 to 10000. See below.              |
+| `slack_min`     | `double`   |          | `-FLT_MAX` | Lower edge (inclusive) of a slack histogram bar. See below.            |
+| `slack_max`     | `double`   |          | `+FLT_MAX` | Upper edge (exclusive) of a slack histogram bar. See below.            |
+| `unconstrained` | `bool`     |          | `false`    | Include paths with no timing constraint. Only in the per-group report. |
+| `path_groups`   | `string[]` |          | `[]`       | The slack histogram's path groups. See below.                          |
+| `clock_name`    | `string`   |          | `""`       | The slack histogram's clock. A name that is no clock returns no paths. |
+| `clock_mode`    | `string`   |          | `capture`  | The slack histogram's clock mode: `capture` or `launch`.               |
+
+With none of `slack_min`, `slack_max`, `path_groups`, and `clock_name`, the
+report lists the worst `max_paths` paths of each path group, at most 10000
+in all. With any of them, it lists the endpoints a `slack_histogram` with
+the same `path_groups`, `clock_name`, and `clock_mode` counts in
+`[slack_min, slack_max)`, the bar a client drills into: the worst path of
+each, by slack, `max_paths` at most. Those endpoints have a finite slack, so
+`unconstrained` does not apply.
 
 A design with no SDC constraints has no constrained path ends, so
 `unconstrained: false` returns an empty `paths` array. This mirrors the
 Qt GUI's "Unconstrained" checkbox in `TimingControlsDialog`.
 
 **Response (JSON):**
-```json
+```text
 {
   "paths": [
     {
@@ -719,13 +742,17 @@ single stage emphasized.
 | `max_paths`  | `int`    | optional, `>= 0` only    | Report path limit. Defaults to `100`.                         |
 | `slack_min`  | `double` | optional, `>= 0` only    | Report lower slack bound. Defaults to `-FLT_MAX`.             |
 | `slack_max`  | `double` | optional, `>= 0` only    | Report upper slack bound. Defaults to `+FLT_MAX`.             |
+| `path_groups` | `string[]` | optional, `>= 0` only | Report path groups, as in `timing_report`. Defaults to every group. |
+| `clock_name` | `string` | optional, `>= 0` only    | Report clock, as in `timing_report`. Defaults to every clock. |
+| `clock_mode` | `string` | optional, `>= 0` only    | Report clock mode, as in `timing_report`. Defaults to `capture`. |
 | `pin_name`   | `string` | optional, `>= 0` only    | If set, emphasize this pin's net within the path.              |
 
 The server re-runs the report with `unconstrained`, `max_paths`,
-`slack_min`, and `slack_max`, then picks the path whose pins and clocks all
-match: a register two clocks capture has a path per clock with the same pins.
-If the options differ from the `timing_report` the row came from, the worst
-case is no highlight rather than a different path.
+`slack_min`, `slack_max`, `path_groups`, `clock_name`, and `clock_mode`,
+then picks the path whose pins and clocks all match: a register two clocks
+capture has a path per clock with the same pins. If the options differ from
+the `timing_report` the row came from, the worst case is no highlight rather
+than a different path.
 
 **Response (JSON):** `{"ok": true}`. The actual update is the layer
 overlay redraw on the next `tile` request.
@@ -734,21 +761,40 @@ overlay redraw on the next `tile` request.
 
 Histogram of endpoint slacks for one side of the timing report.
 
-| Field        | Type     | Required | Description                                                |
-| ------------ | -------- | :------: | ---------------------------------------------------------- |
-| `is_setup`   | `bool`   |    ✓     | Setup vs hold endpoints.                                    |
-| `path_group` | `string` |          | If non-empty, restrict to this path group. Default: all.    |
-| `clock_name` | `string` |          | If non-empty, restrict to this clock. Default: all.         |
+| Field         | Type       | Required | Description                                                                                                       |
+| ------------- | ---------- | :------: | ----------------------------------------------------------------------------------------------------------------- |
+| `is_setup`    | `bool`     |    ✓     | Setup vs hold endpoints.                                                                                          |
+| `path_group`  | `string`   |          | If non-empty, restrict to this path group. Default: all.                                                          |
+| `path_groups` | `string[]` |          | If non-empty, one stacked `series` per group; `bins` count their union. Takes precedence over `path_group`.       |
+| `clock_name`  | `string`   |          | If non-empty, restrict to the paths of this clock; see `clock_mode`. A name that is no clock counts no endpoints. |
+| `clock_mode`  | `string`   |          | `capture` (default) or `launch`: which clock of a path `clock_name` matches.                                      |
+
+Each endpoint counts once, in the bin `[lower, upper)` that holds its worst
+slack; with several `path_groups`, in the group where that slack is (ties go
+to the earlier group). A `timing_report` with a bin's `lower` and
+`upper` as `slack_min` and `slack_max`, and the same `path_groups`,
+`clock_name`, and `clock_mode`, lists that bin's endpoints.
 
 **Response (JSON):**
-```json
+```text
 {
   "bins": [{"lower": -1.0, "upper": 0.0, "count": 12, "negative": true}, ...],
   "unconstrained_count": 5,
   "total_endpoints":    1234,
-  "time_unit":          "ns"
+  "time_unit":          "ns",
+  "clocks": [{"name": "clk", "period": 1.0}],
+  "series": [{"name": "reg2reg", "counts": [7, ...]}, ...]
 }
 ```
+
+`series` is present only when `path_groups` has more than one group; each
+entry's `counts` parallels `bins`, and the `counts` of a bin sum to its
+`bins[i].count`.
+
+With `clock_name`, a path counts when that clock captures it
+(`clock_mode` `capture`) or launches it (`launch`), within the selected
+path groups if there are any. Without a path group the filter covers
+every constrained path, including those in a `group_path`.
 
 ### `chart_filters`
 
@@ -756,7 +802,7 @@ List the path groups and clocks available for the slack histogram
 filter dropdowns. No request fields.
 
 **Response (JSON):**
-```json
+```text
 {"path_groups": ["**default**", ...], "clocks": ["clk1", "clk2", ...]}
 ```
 
@@ -767,7 +813,7 @@ Compute the clock tree (CTS view).
 No request fields.
 
 **Response (JSON):**
-```json
+```text
 {
   "clocks": [
     {
@@ -808,7 +854,7 @@ Return the `dbModule` tree (Verilog Modules view of the Hierarchy panel).
 No request fields.
 
 **Response (JSON):**
-```json
+```text
 {
   "nodes": [
     {
@@ -848,7 +894,7 @@ precedes its children.
 No request fields.
 
 **Response (JSON):**
-```json
+```text
 {
   "nodes": [
     {
@@ -933,7 +979,7 @@ Return metadata for every registered heat map.
 No request fields.
 
 **Response (JSON):**
-```json
+```text
 {
   "active":  "Pin",                    // empty when none active
   "heatmaps": [
@@ -1012,7 +1058,7 @@ List top-level DRC categories.
 No request fields.
 
 **Response (JSON):**
-```json
+```text
 {
   "categories": [
     {"name": "DRC", "count": 42, "description": "...", "source": "..."},
@@ -1033,7 +1079,7 @@ Drill into one DRC category and return its subcategories + markers.
 | `category` | `string` |    ✓     | Top-level category name. Empty string clears the active category and returns `{"subcategories":[]}`. |
 
 **Response (JSON):**
-```json
+```text
 {
   "name":        "DRC",
   "total_count": 42,
@@ -1117,7 +1163,7 @@ Center the layout viewport on a marker and set the highlight rect.
 | `marker_id` | `int` |    ✓     | Marker id; pass `-1` to clear the highlight.           |
 
 **Response (JSON):** on hit:
-```json
+```text
 {"ok": 1, "bbox": [xMin, yMin, xMax, yMax], "name": "...", "visited": true, "layer": "metal1"}
 ```
 
@@ -1137,10 +1183,11 @@ Server-side directory listing (used by the file-open dialog).
 | `path` | `string` |    ✓     | Absolute path. Empty string ⇒ current working directory of the server. |
 
 **Response (JSON):**
-```json
+```text
 {
   "path":   "/canonical/absolute",
   "parent": "/canonical",
+  "host":   "farm-42",
   "entries": [
     {"name": "subdir",    "is_dir": true},
     {"name": "report.rpt","is_dir": false, "size": 12345},
@@ -1151,6 +1198,9 @@ Server-side directory listing (used by the file-open dialog).
 
 Hidden entries (`.`-prefixed) and unreadable entries are skipped.
 Directories are listed before files; both groups sort alphabetically.
+`host` is the server's host name, left out when it cannot be read. The file
+dialogs show it in their title, since a browser reached through an ssh tunnel
+may run on another machine.
 
 ---
 
@@ -1170,7 +1220,7 @@ Snapshot the registered debug charts. Inline-dispatched. No request
 fields.
 
 **Response (JSON):**
-```json
+```text
 {
   "charts": [
     {
@@ -1211,6 +1261,73 @@ always sends the full set.
 | `tracks_pref`, `tracks_non_pref` | `false` | Routing-track overlay. |
 | `debug`, `debug_renderers`, `debug_live` | `false` | Debug graphics overlay. |
 | `site_<name>` (multi-key) | `false` | Per-row-site visibility. Only consulted when `rows == true`. |
+
+---
+
+## 2D Field Solver
+
+### `fsv_solve_2d`
+
+Solve a 2D electrostatic cross section in the x-z plane above a grounded plane
+at `z = 0` using `fsv::Solver`, returning per-unit-length capacitance (fF/µm)
+and binned surface charge density (fF/µm² at 1 V) along all four faces of each
+wire.
+
+| Field          | Type       | Required | Default  | Description |
+| -------------- | ---------- | :------: | -------- | ----------- |
+| `wires`        | `object[]` |    ✓     | —        | 1–64 wires, each `{name, x, z, width, height}` in µm (`x` is center, `z` is bottom face `> 0`). |
+| `use_itf`      | `bool`     |          | `false`  | Solve against the ITF stack loaded via `fsv_load_itf` instead of uniform `eps`. |
+| `eps`          | `double`   |          | `3.9`    | Uniform relative permittivity (`> 0`), ignored when `use_itf` is `true`. |
+| `target_index` | `int`      |          | `0`      | Index into `wires` of the 1 V target conductor. |
+| `bins`         | `int`      |          | `20`     | Surface charge bins per wire face (clamped to `[4, 100]`). |
+| `ground_bins`  | `int`      |          | `0`      | Optional ground-plane (`z = 0`) charge bins across `[ground_x_lo, ground_x_hi]` (clamped to `[0, 200]`). |
+| `ground_x_lo`  | `double`   |          | `0.0`    | Left X bound (µm) for ground-plane charge binning. |
+| `ground_x_hi`  | `double`   |          | `0.0`    | Right X bound (µm) for ground-plane charge binning. |
+| `tol_total`    | `double`   |          | `0.01`   | Target relative standard error for total capacitance. |
+| `min_walks`    | `int`      |          | `65536`  | Minimum FRW walks. |
+| `max_walks`    | `int`      |          | `500000` | Maximum FRW walks. |
+
+**Response (JSON):**
+```text
+{
+  "total": 0.1694,
+  "total_sigma": 0.0011,
+  "ground": 0.0420,
+  "ground_sigma": 0.0008,
+  "couplings": [
+    {"index": 1, "name": "w1", "cap": 0.0641, "sigma": 0.0009}
+  ],
+  "charges": [
+    {"index": 0, "name": "target", "bottom": [...], "top": [...], "left": [...], "right": [...]}
+  ],
+  "walks": 70000,
+  "hops": 1234567,
+  "seconds": 0.004,
+  "target_index": 0
+}
+```
+
+Invalid or overlapping geometry returns `{"error": "<message>"}` as a JSON
+response.
+
+### `fsv_get_itf`
+
+Return the active 2D field solver ITF stack (`loaded: true` plus the fields of
+`fsv_load_itf`), importing the stack loaded via Tcl `read_itf` if none has been
+loaded or cleared in this session. Returns `{"loaded": false}` when no ITF is
+active.
+
+### `fsv_load_itf`
+
+Load an ITF process stack for the 2D field solver from a server file `path` or
+inline `content` string (with optional display `name`). Returns `technology`,
+`source`, `background_eps`, `dielectrics`, `conductors` (with `bottom`, `top`,
+`thickness`, `min_width`, `min_spacing`, and `conformals`), and `warnings`.
+
+### `fsv_clear_itf`
+
+Unload the active ITF stack and revert `fsv_solve_2d` to uniform permittivity.
+Returns `{"ok": true}`.
 
 ---
 

@@ -1,0 +1,9 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[WARNING STA-1551] acd_resynth_dangling_head.tcl line 10, 'ha/S' is not a valid endpoint.
+=== pass 1 ===
+[INFO SYN-0064] acd_resynth: applied 1 of 4 substitutions, 2 gates out
+worst slack max -0.19
+ha/S net: NULL, ha/CO net: co
+=== pass 2 ===
+[INFO SYN-0064] acd_resynth: applied 1 of 2 substitutions, 3 gates out
+worst slack max -0.18

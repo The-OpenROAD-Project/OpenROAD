@@ -28,7 +28,7 @@ class _dbGDSBoundary : public _dbObject
   bool operator==(const _dbGDSBoundary& rhs) const;
   bool operator!=(const _dbGDSBoundary& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbGDSBoundary& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   int16_t layer_;
   int16_t datatype_;
@@ -37,5 +37,20 @@ class _dbGDSBoundary : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGDSBoundary& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGDSBoundary& obj);
+
+class dbGDSBoundary;
+
+template <>
+struct dbImplType<dbGDSBoundary>
+{
+  using type = _dbGDSBoundary;
+};
+
+template <>
+struct dbPublicType<_dbGDSBoundary>
+{
+  using type = dbGDSBoundary;
+};
+
 }  // namespace odb
    // Generator Code End Header

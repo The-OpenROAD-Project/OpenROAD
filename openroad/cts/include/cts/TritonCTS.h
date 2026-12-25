@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <memory>
@@ -76,8 +77,13 @@ class TritonCTS
   std::string getRootBufferToString();
   void resetRootBuffer() { rootBuffers_.clear(); }
   void setSinkBuffer(const char* buffers);
+  // Register clock pins of each leaf net CTS would build. A leaf net driven by
+  // a clock gate sink lists the gate output first.
+  std::vector<std::vector<odb::dbITerm*>> predictSinkClusters(
+      const std::vector<odb::dbNet*>& nets);
 
  private:
+  void inferBufferList(std::vector<std::string>& buffers);
   std::string selectRootBuffer(std::vector<std::string>& buffers);
   std::string selectSinkBuffer(std::vector<std::string>& buffers);
   std::string selectBestMaxCapBuffer(const std::vector<std::string>& buffers,
@@ -94,6 +100,11 @@ class TritonCTS
   int getBufferFanoutLimit(const std::string& bufferName);
   void setupCharacterization();
   void checkCharacterization();
+  struct ClusteringContext;
+  bool setupSinkClustering(ClusteringContext& ctx);
+  void predictSinkClusters(odb::dbNet* net,
+                           const ClusteringContext& ctx,
+                           std::vector<std::vector<odb::dbITerm*>>& clusters);
   void findClockRoots();
   void buildClockTrees();
   void writeDataToDb();
@@ -118,6 +129,8 @@ class TritonCTS
   bool masterExists(const std::string& master) const;
   void populateTritonCTS();
   void destroyClockModNet(sta::Pin* pin_driver);
+  std::string driverModulePath(odb::dbNet* net) const;
+  odb::dbNet* makeClockNet(const std::string& name, odb::dbModule* module);
   void writeClockNetsToDb(TreeBuilder* builder,
                           odb::PtrSet<odb::dbNet>& clkLeafNets);
   void writeClockNDRsToDb();
@@ -173,6 +186,12 @@ class TritonCTS
       const std::vector<std::pair<odb::dbInst*, odb::dbMTerm*>>& sinks,
       TreeBuilder* parentBuilder,
       const std::string& macrosOrRegs);
+  bool needsSeparateTrees(
+      const std::vector<std::pair<odb::dbInst*, odb::dbMTerm*>>& macroSinks,
+      const std::vector<std::pair<odb::dbInst*, odb::dbMTerm*>>& registerSinks)
+      const;
+  void addNetSinks(Clock& clockNet, odb::dbNet* net);
+  void addClockSink(Clock& clockNet, odb::dbITerm* iterm);
   Clock forkRegisterClockNetwork(
       Clock& clockNet,
       const std::vector<std::pair<odb::dbInst*, odb::dbMTerm*>>& registerSinks,
@@ -241,7 +260,18 @@ class TritonCTS
   static odb::Rect boundingBox(const ClockPins& clockPins,
                                size_t begin,
                                size_t end);
-  bool fitsSinkCluster(size_t count, const odb::Rect& bbox) const;
+  bool fitsSinkCluster(const CtsOptions& options,
+                       size_t count,
+                       const odb::Rect& bbox) const;
+  struct ClockPinPart
+  {
+    size_t begin;
+    size_t end;
+    odb::Rect box;
+  };
+  std::vector<ClockPinPart> partitionClockPins(ClockPins& clockPins,
+                                               const CtsOptions& options) const;
+  void markClockGateSinks(Clock& clockNet);
   std::vector<sta::LibertyCell*> clockGateCells(odb::dbInst* gate);
   bool isClockGateSink(odb::dbITerm* gateClockPin);
   bool isFrozenClockNet(odb::dbNet* net);

@@ -321,6 +321,17 @@ void check_axioms_cmd()
   sta->checkSanity();
 }
 
+// Runs the hierarchy consistency rule checks of check_axioms.  Reports each
+// violation as a warning and returns the number of warnings.  Raises no
+// error, so a test can compare the number with a baseline.
+int hier_rule_warning_count()
+{
+  ord::OpenRoad* openroad = ord::getOpenRoad();
+  sta::dbSta *sta = openroad->getSta();
+  sta->ensureLinked();
+  return sta->getDbNetwork()->checkConsistencyRules();
+}
+
 bool parasitics_annotated(Pin *pin, Scene *scene) {
   auto parasitics = scene->parasitics(sta::MinMax::max());
   return parasitics->findParasiticNetwork(pin) != nullptr;

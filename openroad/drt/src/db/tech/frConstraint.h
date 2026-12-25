@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -183,6 +184,8 @@ class frLef58MinStepConstraint : public frConstraint
   int getMaxEdges() const { return maxEdges_; }
   bool hasMinAdjacentLength() const { return (minAdjLength_ != -1); }
   frCoord getMinAdjacentLength() const { return minAdjLength_; }
+  bool hasMinAdjacentLength2() const { return (minAdjLength2_ != -1); }
+  frCoord getMinAdjacentLength2() const { return minAdjLength2_; }
   bool hasEolWidth() const { return (eolWidth_ != -1); }
   frCoord getEolWidth() const { return eolWidth_; }
   frCoord getNoAdjEol() const { return noAdjEol_; }
@@ -192,6 +195,7 @@ class frLef58MinStepConstraint : public frConstraint
   void setMinStepLength(frCoord in) { minStepLength_ = in; }
   void setMaxEdges(int in) { maxEdges_ = in; }
   void setMinAdjacentLength(frCoord in) { minAdjLength_ = in; }
+  void setMinAdjacentLength2(frCoord in) { minAdjLength2_ = in; }
   void setEolWidth(frCoord in) { eolWidth_ = in; }
 
   frConstraintTypeEnum typeId() const override
@@ -2167,6 +2171,17 @@ class frLef58AreaConstraint : public frConstraint
   frLef58AreaConstraint(odb::dbTechLayerAreaRule* dbRule) : db_rule_(dbRule) {}
   // getter
   odb::dbTechLayerAreaRule* getODBRule() const { return db_rule_; }
+  int64_t getMinArea() const { return db_rule_->getArea(); }
+  bool isUnconditional() const { return isUnconditional(db_rule_); }
+  static bool isUnconditional(const odb::dbTechLayerAreaRule* rule)
+  {
+    return !rule->isExceptRectangle() && rule->getRectWidth() == 0
+           && rule->getExceptMinWidth() == 0 && rule->getExceptEdgeLength() == 0
+           && rule->getExceptEdgeLengths() == std::pair<int, int>{0, 0}
+           && rule->getExceptMinSize() == std::pair<int, int>{0, 0}
+           && rule->getExceptStep() == std::pair<int, int>{0, 0}
+           && rule->getOverlap() == 0 && rule->getTrimLayer() == nullptr;
+  }
 
   // others
   frConstraintTypeEnum typeId() const override
@@ -2225,6 +2240,40 @@ class frLef58KeepOutZoneConstraint : public frConstraint
 
  private:
   odb::dbTechLayerKeepOutZoneRule* db_rule_;
+};
+
+// LEF58_ENCLOSURETABLE rule. Storage only for now — no via-selection or DRC
+// consumer exists yet, so this deliberately stays as thin a wrapper as
+// frLef58KeepOutZoneConstraint rather than building out the width-indexed
+// lookup frLef58EnclosureConstraint uses for its (already consumed) rule.
+class frLef58EnclosureTableConstraint : public frConstraint
+{
+ public:
+  frLef58EnclosureTableConstraint(
+      odb::dbTechLayerCutEnclosureTableDefRule* rule)
+      : db_rule_(rule)
+  {
+  }
+  // getter
+  odb::dbTechLayerCutEnclosureTableDefRule* getODBRule() const
+  {
+    return db_rule_;
+  }
+  void setCutClassIdx(int in) { cut_class_idx_ = in; }
+  int getCutClassIdx() const { return cut_class_idx_; }
+  // others
+  frConstraintTypeEnum typeId() const override
+  {
+    return frConstraintTypeEnum::frcLef58EnclosureTableConstraint;
+  }
+  void report(utl::Logger* logger) const override
+  {
+    logger->report("LEF58_ENCLOSURETABLE");
+  }
+
+ private:
+  odb::dbTechLayerCutEnclosureTableDefRule* db_rule_;
+  int cut_class_idx_{-1};
 };
 
 class frLef58EnclosureConstraint : public frConstraint

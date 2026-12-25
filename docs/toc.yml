@@ -18,7 +18,7 @@ entries:
     title: Tutorials
   - file: contrib/GitGuide
     title: Git Quickstart
-  - file: main/openroad/utl/README
+  - file: user/ManPages.md
     title: Man pages
   - file: user/Bazel-developer-activities.md
     title: Bazel Developer Activities
@@ -111,10 +111,14 @@ entries:
       title: Calibration
   - file: main/openroad/fsv/README
     title: Capacitance Field Solver
+  - file: main/openroad/pex/README
+    title: Parasitic Extraction (pex)
   - file: main/openroad/ram/README
     title: RAM Generator
   - file: main/openroad/wmk/README
     title: Watermarking
+  - file: main/openroad/utl/README
+    title: Utilities
   - file: user/MessagesFinal.md
     title: Messages Glossary
 

@@ -27,7 +27,7 @@ bazelisk test //docs:sphinx_build_test
 The `make` instructions below build the docs with `docs/Makefile`.
 
 ### Requires:
-- Python 3.x
+- Python 3.13 or later
 - Pip
 - `virtualenv`
 - `doxygen`

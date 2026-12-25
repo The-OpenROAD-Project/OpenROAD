@@ -3,6 +3,7 @@
 
 #include "nesterovBase.h"
 
+#include <Kokkos_Core.hpp>
 #include <algorithm>
 #include <cassert>
 #include <climits>
@@ -13,9 +14,12 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -26,13 +30,14 @@
 #include "boost/random/normal_distribution.hpp"
 #include "boost/random/uniform_int_distribution.hpp"
 #include "densityGradientBackend.h"
+#include "erff.h"
 #include "fft.h"
 #include "gpl/Replace.h"
 #include "hpwlBackend.h"
 #include "ioPinBase.h"
+#include "kokkosRuntime.h"
 #include "nesterovPlace.h"
 #include "odb/db.h"
-#include "omp.h"
 #include "placerBase.h"
 #include "point.h"
 #include "utl/Logger.h"
@@ -62,21 +67,14 @@ using utl::GPL;
 
 static float calculateBiVariateNormalCDF(biNormalParameters i);
 
-static int64_t getOverlapArea(const Bin* bin,
-                              const Instance* inst,
-                              int dbu_per_micron);
+static int64_t getOverlapAreaBinormal(const Bin* bin,
+                                      const Instance* inst,
+                                      int dbu_per_micron);
 
 static float getDistance(const std::vector<FloatPoint>& a,
                          const std::vector<FloatPoint>& b);
 
 static float getSecondNorm(const std::vector<FloatPoint>& a);
-
-// Note that
-// int64_t is ideal in the following function, but
-// runtime is doubled compared with float.
-//
-// Choose to use "float" only in the following functions
-static float getOverlapDensityArea(const Bin& bin, const GCell* cell);
 
 static float fastExp(float exp);
 
@@ -260,9 +258,9 @@ void GCell::setDensitySize(int dDx, int dDy)
   dUy_ = dCenterY + dDy / 2;
 }
 
-void GCell::setDensityScale(float densityScale)
+void GCell::setSmoothingScale(const float smoothing_scale)
 {
-  densityScale_ = densityScale;
+  smoothing_scale_ = smoothing_scale;
 }
 
 void GCell::setGradientX(float gradientX)
@@ -322,8 +320,8 @@ void GCell::print(utl::Logger* logger, bool print_only_name = true) const
     logger->report("lx_: {} ly_: {} ux_: {} uy_: {}", lx_, ly_, ux_, uy_);
     logger->report(
         "dLx_: {} dLy_: {} dUx_: {} dUy_: {}", dLx_, dLy_, dUx_, dUy_);
-    logger->report("densityScale_: {} gradientX_: {} gradientY_: {}",
-                   densityScale_,
+    logger->report("smoothing_scale_: {} gradientX_: {} gradientY_: {}",
+                   smoothing_scale_,
                    gradientX_,
                    gradientY_);
   }
@@ -334,7 +332,7 @@ void GCell::writeAttributesToCSV(std::ostream& out) const
   out << "," << insts_.size() << "," << gPins_.size();
   out << "," << lx_ << "," << ly_ << "," << ux_ << "," << uy_;
   out << "," << dLx_ << "," << dLy_ << "," << dUx_ << "," << dUy_;
-  out << "," << densityScale_ << "," << gradientX_ << "," << gradientY_;
+  out << "," << smoothing_scale_ << "," << gradientX_ << "," << gradientY_;
 }
 
 ////////////////////////////////////////////////
@@ -584,64 +582,13 @@ void GPin::print(utl::Logger* log) const
 
 Bin::Bin(int x, int y, int lx, int ly, int ux, int uy, float targetDensity)
 {
-  x_ = x;
-  y_ = y;
+  (void) x;
+  (void) y;
   lx_ = lx;
   ly_ = ly;
   ux_ = ux;
   uy_ = uy;
   targetDensity_ = targetDensity;
-}
-
-int64_t Bin::getBinArea() const
-{
-  return static_cast<int64_t>(dx()) * static_cast<int64_t>(dy());
-}
-
-float Bin::getDensity() const
-{
-  return density_;
-}
-
-float Bin::getTargetDensity() const
-{
-  return targetDensity_;
-}
-
-float Bin::electroFieldX() const
-{
-  return electroFieldX_;
-}
-
-float Bin::electroFieldY() const
-{
-  return electroFieldY_;
-}
-
-float Bin::electroPhi() const
-{
-  return electroPhi_;
-}
-
-void Bin::setDensity(float density)
-{
-  density_ = density;
-}
-
-void Bin::setBinTargetDensity(float density)
-{
-  targetDensity_ = density;
-}
-
-void Bin::setElectroField(float electroFieldX, float electroFieldY)
-{
-  electroFieldX_ = electroFieldX;
-  electroFieldY_ = electroFieldY;
-}
-
-void Bin::setElectroPhi(float phi)
-{
-  electroPhi_ = phi;
 }
 
 ////////////////////////////////////////////////
@@ -683,71 +630,14 @@ void BinGrid::setBinCnt(int binCntX, int binCntY)
   binCntY_ = binCntY;
 }
 
-int BinGrid::lx() const
+int64_t BinGrid::getOverflowAreaBinormal() const
 {
-  return lx_;
-}
-int BinGrid::ly() const
-{
-  return ly_;
-}
-
-int BinGrid::ux() const
-{
-  return ux_;
-}
-
-int BinGrid::uy() const
-{
-  return uy_;
-}
-
-int BinGrid::cx() const
-{
-  return (ux_ + lx_) / 2;
-}
-
-int BinGrid::cy() const
-{
-  return (uy_ + ly_) / 2;
-}
-
-int BinGrid::dx() const
-{
-  return (ux_ - lx_);
-}
-int BinGrid::dy() const
-{
-  return (uy_ - ly_);
-}
-int BinGrid::getBinCntX() const
-{
-  return binCntX_;
-}
-
-int BinGrid::getBinCntY() const
-{
-  return binCntY_;
-}
-
-double BinGrid::getBinSizeX() const
-{
-  return binSizeX_;
-}
-
-double BinGrid::getBinSizeY() const
-{
-  return binSizeY_;
+  return sum_overflow_area_binormal_;
 }
 
 int64_t BinGrid::getOverflowArea() const
 {
-  return sumOverflowArea_;
-}
-
-int64_t BinGrid::getOverflowAreaUnscaled() const
-{
-  return sumOverflowAreaUnscaled_;
+  return sum_overflow_area_;
 }
 
 static unsigned int roundDownToPowerOfTwo(unsigned int x)
@@ -760,9 +650,8 @@ static unsigned int roundDownToPowerOfTwo(unsigned int x)
   return x ^ (x >> 1);
 }
 
-void BinGrid::initBins()
+void BinGrid::initBins(const KokkosContext& kokkos_ctx)
 {
-  assert(omp_get_thread_num() == 0);
   int64_t totalBinArea
       = static_cast<int64_t>(ux_ - lx_) * static_cast<int64_t>(uy_ - ly_);
 
@@ -842,31 +731,46 @@ void BinGrid::initBins()
              block->dbuToMicrons(binSizeX_),
              block->dbuToMicrons(binSizeY_));
 
+  // initialize 1D coordinate bounds for fast L1-cached coordinate lookups
+  binLx_.resize(binCntX_);
+  binUx_.resize(binCntX_);
+  for (int idxX = 0; idxX < binCntX_; ++idxX) {
+    binLx_[idxX] = lx_ + std::lround(idxX * binSizeX_);
+    binUx_[idxX] = lx_ + std::lround((idxX + 1) * binSizeX_);
+  }
+  binLy_.resize(binCntY_);
+  binUy_.resize(binCntY_);
+  for (int idxY = 0; idxY < binCntY_; ++idxY) {
+    binLy_[idxY] = ly_ + std::lround(idxY * binSizeY_);
+    binUy_[idxY] = ly_ + std::lround((idxY + 1) * binSizeY_);
+  }
+
   // initialize bins_ vector
   bins_.resize(binCntX_ * (size_t) binCntY_);
-#pragma omp parallel for num_threads(num_threads_)
-  for (int idxY = 0; idxY < binCntY_; ++idxY) {
-    for (int idxX = 0; idxX < binCntX_; ++idxX) {
-      const int bin_lx = lx_ + std::lround(idxX * binSizeX_);
-      const int bin_ly = ly_ + std::lround(idxY * binSizeY_);
-      const int bin_ux = lx_ + std::lround((idxX + 1) * binSizeX_);
-      const int bin_uy = ly_ + std::lround((idxY + 1) * binSizeY_);
-      const int bin_index = (idxY * binCntX_) + idxX;
-      bins_[bin_index]
-          = Bin(idxX, idxY, bin_lx, bin_ly, bin_ux, bin_uy, targetDensity_);
-      auto& bin = bins_[bin_index];
-      if (bin.dx() < 0 || bin.dy() < 0) {
-        log_->warn(GPL,
-                   34,
-                   "Bin (center: {},{}, index: {}) has negative size: {}, {}",
-                   bin.cx(),
-                   bin.cy(),
-                   bin_index,
-                   bin.dx(),
-                   bin.dy());
-      }
-    }
-  }
+  Kokkos::parallel_for(
+      "gpl::initBins", HostRange(kokkos_ctx.space, 0, binCntY_), [&](int idxY) {
+        const int bin_ly = binLy_[idxY];
+        const int bin_uy = binUy_[idxY];
+        for (int idxX = 0; idxX < binCntX_; ++idxX) {
+          const int bin_lx = binLx_[idxX];
+          const int bin_ux = binUx_[idxX];
+          const int bin_index = (idxY * binCntX_) + idxX;
+          bins_[bin_index]
+              = Bin(idxX, idxY, bin_lx, bin_ly, bin_ux, bin_uy, targetDensity_);
+          auto& bin = bins_[bin_index];
+          if (bin.dx() < 0 || bin.dy() < 0) {
+            log_->warn(
+                GPL,
+                34,
+                "Bin (center: {},{}, index: {}) has negative size: {}, {}",
+                bin.cx(),
+                bin.cy(),
+                bin_index,
+                bin.dx(),
+                bin.dy());
+          }
+        }
+      });
 
   log_->info(GPL, 30, "Number of bins:             {:10}", bins_.size());
 
@@ -877,8 +781,8 @@ void BinGrid::initBins()
 void BinGrid::updateBinsNonPlaceArea()
 {
   for (auto& bin : bins_) {
+    bin.setNonPlaceAreaBinormal(0);
     bin.setNonPlaceArea(0);
-    bin.setNonPlaceAreaUnscaled(0);
   }
 
   using Polygon90Set = boost::polygon::polygon_90_set_data<int>;
@@ -907,7 +811,7 @@ void BinGrid::updateBinsNonPlaceArea()
   }
 
   // Per-bin geometric union area (deduplicated across overlapping
-  // fixed instances). Drives nonPlaceAreaUnscaled and the cap below.
+  // fixed instances). Drives non_place_area_ and the cap below.
   std::vector<int64_t> unionArea(bins_.size(), 0);
   for (size_t i = 0; i < bins_.size(); ++i) {
     const auto& touching = bin_insts[i];
@@ -937,14 +841,14 @@ void BinGrid::updateBinsNonPlaceArea()
     }
     // Note that nonPlaceArea should have scale-down with target
     // density. See MS-replace paper.
-    bin.setNonPlaceAreaUnscaled(
+    bin.setNonPlaceArea(
         static_cast<int64_t>(unionArea[i] * bin.getTargetDensity()));
   }
 
-  // Per-macro Gaussian smoothing in getOverlapArea spreads density
+  // Per-macro Gaussian smoothing in getOverlapAreaBinormal spreads density
   // around the macro center; preserve that for non-overlapping cases
   // by accumulating per-instance, then clamp at union-area * 1.10
-  // (the same headroom getOverlapArea allows for a single macro) so
+  // (the same headroom getOverlapAreaBinormal allows for a single macro) so
   // overlapping macros cannot exceed a single-macro contribution.
   const int dbu_per_micron
       = pb_->db()->getChip()->getBlock()->getDbUnitsPerMicron();
@@ -956,7 +860,7 @@ void BinGrid::updateBinsNonPlaceArea()
       for (int x = pairX.first; x < pairX.second; x++) {
         Bin& bin = bins_[y * binCntX_ + x];
         nonPlaceAreaRaw[y * binCntX_ + x]
-            += getOverlapArea(&bin, inst, dbu_per_micron);
+            += getOverlapAreaBinormal(&bin, inst, dbu_per_micron);
       }
     }
   }
@@ -964,7 +868,7 @@ void BinGrid::updateBinsNonPlaceArea()
     if (nonPlaceAreaRaw[i] == 0) {
       continue;
     }
-    bins_[i].addNonPlaceArea(
+    bins_[i].addNonPlaceAreaBinormal(
         static_cast<int64_t>(nonPlaceAreaRaw[i] * bins_[i].getTargetDensity()));
   }
   for (size_t i = 0; i < bins_.size(); ++i) {
@@ -974,198 +878,255 @@ void BinGrid::updateBinsNonPlaceArea()
     Bin& bin = bins_[i];
     const int64_t cap
         = static_cast<int64_t>(unionArea[i] * bin.getTargetDensity() * 1.10f);
-    if (bin.getNonPlaceArea() > cap) {
-      bin.setNonPlaceArea(cap);
+    if (bin.getNonPlaceAreaBinormal() > cap) {
+      bin.setNonPlaceAreaBinormal(cap);
     }
   }
 }
 
-// The per-cell density scatter, in place. The bin accumulators are int64_t and
-// each addend is truncated before it is added, so the total is a sum over a
-// fixed multiset of integers -- associative and commutative, hence independent
-// of the order threads reach it, and bit-identical at any thread count.
-//
-// schedule(dynamic) because per-cell cost is its bin-overlap count, which
-// varies by an order of magnitude between a std cell and a macro.
-void BinGrid::scatterDensityAreaInPlace(const std::vector<GCellHandle>& cells,
-                                        int parallel_threads)
+static inline float getOverlap1D(int bin_l, int bin_u, int cell_l, int cell_u)
 {
-#pragma omp parallel for num_threads(parallel_threads) schedule(dynamic, 128)
-  for (const GCellHandle& cell : cells) {
-    const std::pair<int, int> pairX = getDensityMinMaxIdxX(cell);
-    const std::pair<int, int> pairY = getDensityMinMaxIdxY(cell);
+  const int l = std::max(bin_l, cell_l);
+  const int u = std::min(bin_u, cell_u);
+  return static_cast<float>(std::max(0, u - l));
+}
 
-    if (cell->isInstance()) {
-      const bool macro = cell->isMacroInstance();
-      if (!macro && !cell->isStdInstance()) {
-        continue;
-      }
-      for (int y = pairY.first; y < pairY.second; y++) {
-        for (int x = pairX.first; x < pairX.second; x++) {
-          Bin& bin = bins_[y * binCntX_ + x];
-          float scaledArea
-              = getOverlapDensityArea(bin, cell) * cell->getDensityScale();
-          if (macro) {
-            scaledArea *= bin.getTargetDensity();
-          }
-          bin.atomicAddInstPlacedAreaUnscaled(static_cast<int64_t>(scaledArea));
-        }
-      }
-    } else if (cell->isFiller()) {
-      for (int y = pairY.first; y < pairY.second; y++) {
-        for (int x = pairX.first; x < pairX.second; x++) {
-          Bin& bin = bins_[y * binCntX_ + x];
-          bin.atomicAddFillerArea(static_cast<int64_t>(
-              getOverlapDensityArea(bin, cell) * cell->getDensityScale()));
-        }
+namespace {
+
+// Stack-allocated 16x16 2D direct-mapped write-combining cache (4 KB in L1d).
+//
+// Maps 2D bin coordinates (x, y >= 0) to a wrap-around tile slot:
+//   slot = (y % 16) * 16 + (x % 16)
+// This 2D tile layout ensures:
+//   1. Any cell overlapping up to 16x16 bins never collides with itself.
+//   2. Spatially nearby cells and dense hotspots coalesce in L1 cache before
+//      evicting to shared `bins_` via relaxed atomic fetch_add.
+struct TileWriteCombiner
+{
+  static constexpr uint32_t kTileDim = 16;
+  static_assert((kTileDim & (kTileDim - 1)) == 0,
+                "kTileDim must be a power of 2");
+  static constexpr uint32_t kCoordMask = kTileDim - 1;
+  static constexpr size_t kNumSlots
+      = static_cast<size_t>(kTileDim) * kTileDim;  // 256 slots = 4 KB
+
+  struct Slot
+  {
+    int32_t bin_idx = -1;
+    int64_t area = 0;
+  };
+
+  Slot slots[kNumSlots];
+
+  template <typename FlushFn>
+  void add(int x, int y, int bin_idx, int64_t area, FlushFn&& flush_fn)
+  {
+    if (area == 0) {
+      return;
+    }
+    // Wrap 2D bin coordinates (x, y >= 0) into the 16x16 tile:
+    // `(coord & kCoordMask)` computes `coord % kTileDim` in a single bit-AND
+    // without signed-integer modulo fixup instructions.
+    const uint32_t ux = static_cast<uint32_t>(x);
+    const uint32_t uy = static_cast<uint32_t>(y);
+    const uint32_t slot_idx = (uy & kCoordMask) * kTileDim + (ux & kCoordMask);
+    Slot& slot = slots[slot_idx];
+    if (slot.bin_idx == bin_idx) {
+      slot.area += area;
+      return;
+    }
+    if (slot.bin_idx >= 0) {
+      flush_fn(slot.bin_idx, slot.area);
+    }
+    slot.bin_idx = bin_idx;
+    slot.area = area;
+  }
+
+  template <typename FlushFn>
+  void flush(FlushFn&& flush_fn) const
+  {
+    for (const Slot& slot : slots) {
+      if (slot.bin_idx >= 0) {
+        flush_fn(slot.bin_idx, slot.area);
       }
     }
   }
+};
+
+}  // namespace
+
+// In-place density scatter using 1D L1-cached bin bounds (binLx_/binLy_) and a
+// stack TileWriteCombiner per chunk of kScatterChunk cells.
+//
+// Avoids allocating O(threads * bins) scratch buffers (which spill L3 cache and
+// incur a costly O(threads * bins) reduction pass on large grids). Because each
+// overlap area is truncated to int64_t before accumulation, partial sums are
+// associative and commutative — giving bit-identical results at any thread
+// count.
+void BinGrid::scatterDensityAreaInPlace(const std::vector<GCellHandle>& cells,
+                                        const KokkosContext& kokkos_ctx)
+{
+  auto scatter_cell
+      = [this](const GCell* cell, auto&& add_inst, auto&& add_filler) {
+          const bool is_inst = cell->isInstance();
+          const bool is_filler = !is_inst && cell->isFiller();
+          if (!is_inst && !is_filler) {
+            return;
+          }
+          const bool macro = is_inst && cell->isMacroInstance();
+          if (is_inst && !macro && !cell->isStdInstance()) {
+            return;
+          }
+
+          const std::pair<int, int> pairX = getDensityMinMaxIdxX(cell);
+          const std::pair<int, int> pairY = getDensityMinMaxIdxY(cell);
+          const int c_dLx = cell->dLx();
+          const int c_dUx = cell->dUx();
+          const int c_dLy = cell->dLy();
+          const int c_dUy = cell->dUy();
+          const float smoothing_scale = cell->getSmoothingScale();
+
+          for (int y = pairY.first; y < pairY.second; ++y) {
+            const float dy = getOverlap1D(binLy_[y], binUy_[y], c_dLy, c_dUy);
+            if (dy == 0.0f) {
+              continue;
+            }
+            const int row_offset = y * binCntX_;
+            for (int x = pairX.first; x < pairX.second; ++x) {
+              const float dx = getOverlap1D(binLx_[x], binUx_[x], c_dLx, c_dUx);
+              float area = (dx * dy) * smoothing_scale;
+              const int bin_idx = row_offset + x;
+              if (is_inst) {
+                if (macro) {
+                  area *= bins_[bin_idx].getTargetDensity();
+                }
+                add_inst(x, y, bin_idx, static_cast<int64_t>(area));
+              } else {
+                add_filler(x, y, bin_idx, static_cast<int64_t>(area));
+              }
+            }
+          }
+        };
+
+  auto flush_inst = [this](int bin_idx, int64_t area) {
+    bins_[bin_idx].atomicAddInstPlacedArea(area);
+  };
+  auto flush_filler = [this](int bin_idx, int64_t area) {
+    bins_[bin_idx].atomicAddFillerArea(area);
+  };
+
+  // One combiner pair per chunk stands in for OpenMP's per-thread state; the
+  // dynamic schedule balances chunks holding macros against std-cell chunks.
+  constexpr std::size_t kScatterChunk = 1024;
+  const std::size_t num_chunks
+      = (cells.size() + kScatterChunk - 1) / kScatterChunk;
+  Kokkos::parallel_for(
+      "gpl::scatterDensityArea",
+      Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace,
+                          Kokkos::IndexType<std::size_t>,
+                          Kokkos::Schedule<Kokkos::Dynamic>>(
+          kokkos_ctx.space, 0, num_chunks),
+      [&](const std::size_t chunk) {
+        TileWriteCombiner inst_cache;
+        TileWriteCombiner filler_cache;
+        const std::size_t begin = chunk * kScatterChunk;
+        const std::size_t end = std::min(begin + kScatterChunk, cells.size());
+        for (std::size_t index = begin; index < end; ++index) {
+          scatter_cell(
+              cells[index],
+              [&](int x, int y, int bin_idx, int64_t area) {
+                inst_cache.add(x, y, bin_idx, area, flush_inst);
+              },
+              [&](int x, int y, int bin_idx, int64_t area) {
+                filler_cache.add(x, y, bin_idx, area, flush_filler);
+              });
+        }
+        inst_cache.flush(flush_inst);
+        filler_cache.flush(flush_filler);
+      });
 }
 
 // Core Part
 void BinGrid::updateBinsGCellDensityArea(const std::vector<GCellHandle>& cells,
-                                         int parallel_threads)
+                                         const KokkosContext& kokkos_ctx)
 {
   // clear the Bin-area info
-  for (Bin& bin : bins_) {
-    bin.setInstPlacedAreaUnscaled(0);
-    bin.setFillerArea(0);
-  }
+  Kokkos::parallel_for("gpl::clearBinDensityArea",
+                       HostRange(kokkos_ctx.space, 0, bins_.size()),
+                       [&](std::size_t index) {
+                         bins_[index].setInstPlacedArea(0);
+                         bins_[index].setFillerArea(0);
+                       });
 
-  // A single scatter implementation for every CPU case, threaded or not, so
-  // that every existing test exercises the code that threaded runs use.
-#ifdef ENABLE_GPU
-  // The device build keeps its pre-existing flat-buffer scatter for threaded
-  // runs: that one is thread-order-dependent, and this change cannot
-  // re-verify the device path.
-  if (parallel_threads > 1) {
-    const int nbins = static_cast<int>(bins_.size());
-    std::vector<float> inst_area(nbins, 0.0f);
-    std::vector<float> filler_area(nbins, 0.0f);
-#pragma omp parallel for num_threads(parallel_threads) schedule(dynamic, 128)
-    for (const GCellHandle& cell : cells) {
-      const std::pair<int, int> pairX = getDensityMinMaxIdxX(cell);
-      const std::pair<int, int> pairY = getDensityMinMaxIdxY(cell);
-      if (cell->isInstance()) {
-        const bool macro = cell->isMacroInstance();
-        if (!macro && !cell->isStdInstance()) {
-          continue;
-        }
-        for (int y = pairY.first; y < pairY.second; y++) {
-          for (int x = pairX.first; x < pairX.second; x++) {
-            const int bi = y * binCntX_ + x;
-            Bin& bin = bins_[bi];
-            float v
-                = getOverlapDensityArea(bin, cell) * cell->getDensityScale();
-            if (macro) {
-              v *= bin.getTargetDensity();
-            }
-#pragma omp atomic
-            inst_area[bi] += v;
-          }
-        }
-      } else if (cell->isFiller()) {
-        for (int y = pairY.first; y < pairY.second; y++) {
-          for (int x = pairX.first; x < pairX.second; x++) {
-            const int bi = y * binCntX_ + x;
-            const float v = getOverlapDensityArea(bins_[bi], cell)
-                            * cell->getDensityScale();
-#pragma omp atomic
-            filler_area[bi] += v;
-          }
-        }
-      }
-    }
-#pragma omp parallel for num_threads(parallel_threads)
-    for (int b = 0; b < nbins; b++) {
-      bins_[b].setInstPlacedAreaUnscaled(inst_area[b]);
-      bins_[b].setFillerArea(filler_area[b]);
-    }
-  } else {
-    scatterDensityAreaInPlace(cells, 1);
-  }
-#else
-  scatterDensityAreaInPlace(cells, parallel_threads);
-#endif
+  // A single scatter implementation for every case, threaded or not and with
+  // or without the GPU build, so that every existing test exercises the code
+  // that threaded runs use.
+  scatterDensityAreaInPlace(cells, kokkos_ctx);
 
   odb::dbBlock* block = pb_->db()->getChip()->getBlock();
-  sumOverflowArea_ = 0;
-  sumOverflowAreaUnscaled_ = 0;
+  sum_overflow_area_binormal_ = 0;
+  sum_overflow_area_ = 0;
   // update density and overflowArea
   // for nesterov use and FFT library
-#pragma omp parallel for num_threads(num_threads_) \
-    reduction(+ : sumOverflowArea_, sumOverflowAreaUnscaled_)
-  for (Bin& bin : bins_) {
-    // Copy unscaled to scaled
-    bin.setInstPlacedArea(bin.getInstPlacedAreaUnscaled());
+  overflowAreas_.resize(bins_.size());
+  overflowAreasUnscaled_.resize(bins_.size());
+  Kokkos::parallel_for(
+      "gpl::updateBinDensity",
+      HostRange(kokkos_ctx.space, 0, bins_.size()),
+      [&](std::size_t index) {
+        auto it = bins_.begin() + index;
+        Bin& bin = *it;  // Host iteration over the placement data
 
-    int64_t binArea = bin.getBinArea();
-    const float scaledBinArea
-        = static_cast<float>(binArea * bin.getTargetDensity());
-    bin.setDensity((static_cast<float>(bin.instPlacedArea())
-                    + static_cast<float>(bin.getFillerArea())
-                    + static_cast<float>(bin.getNonPlaceArea()))
-                   / scaledBinArea);
+        int64_t bin_area = bin.getBinArea();
+        const float scaled_bin_area = bin_area * bin.getTargetDensity();
+        bin.setDensity((static_cast<float>(bin.getInstPlacedArea())
+                        + static_cast<float>(bin.getFillerArea())
+                        + static_cast<float>(bin.getNonPlaceAreaBinormal()))
+                       / scaled_bin_area);
 
-    const float overflowArea = std::max(
-        0.0f,
-        static_cast<float>(bin.instPlacedArea())
-            + static_cast<float>(bin.getNonPlaceArea()) - scaledBinArea);
-    sumOverflowArea_ += overflowArea;  // NOLINT
+        const float overflow_area_binormal
+            = std::max(0.0f,
+                       static_cast<float>(bin.getInstPlacedArea())
+                           + static_cast<float>(bin.getNonPlaceAreaBinormal())
+                           - scaled_bin_area);
+        overflowAreas_[index] = overflow_area_binormal;
 
-    const float overflowAreaUnscaled
-        = std::max(0.0f,
-                   static_cast<float>(bin.getInstPlacedAreaUnscaled())
-                       + static_cast<float>(bin.getNonPlaceAreaUnscaled())
-                       - scaledBinArea);
-    sumOverflowAreaUnscaled_ += overflowAreaUnscaled;
-    if (overflowAreaUnscaled > 0) {
-      debugPrint(log_,
-                 GPL,
-                 "overflow",
-                 1,
-                 "overflow:{}, bin:{},{}",
-                 block->dbuAreaToMicrons(overflowAreaUnscaled),
-                 block->dbuToMicrons(bin.lx()),
-                 block->dbuToMicrons(bin.ly()));
-      debugPrint(log_,
-                 GPL,
-                 "overflow",
-                 1,
-                 "binArea:{}, scaledBinArea:{}",
-                 block->dbuAreaToMicrons(binArea),
-                 block->dbuAreaToMicrons(scaledBinArea));
-      debugPrint(
-          log_,
-          GPL,
-          "overflow",
-          1,
-          "bin.instPlacedAreaUnscaled():{}, bin.nonPlaceAreaUnscaled():{}",
-          block->dbuAreaToMicrons(bin.getInstPlacedAreaUnscaled()),
-          block->dbuAreaToMicrons(bin.getNonPlaceAreaUnscaled()));
-    }
+        const float overflow_area = std::max(
+            0.0f,
+            static_cast<float>(bin.getInstPlacedArea())
+                + static_cast<float>(bin.getNonPlaceArea()) - scaled_bin_area);
+        overflowAreasUnscaled_[index] = overflow_area;
+        if (overflow_area > 0) {
+          debugPrint(log_,
+                     GPL,
+                     "overflow",
+                     1,
+                     "overflow:{}, bin:{},{}",
+                     block->dbuAreaToMicrons(overflow_area),
+                     block->dbuToMicrons(bin.lx()),
+                     block->dbuToMicrons(bin.ly()));
+          debugPrint(log_,
+                     GPL,
+                     "overflow",
+                     1,
+                     "binArea:{}, scaledBinArea:{}",
+                     block->dbuAreaToMicrons(bin_area),
+                     block->dbuAreaToMicrons(scaled_bin_area));
+          debugPrint(log_,
+                     GPL,
+                     "overflow",
+                     1,
+                     "bin.getInstPlacedArea():{}, bin.getNonPlaceArea():{}",
+                     block->dbuAreaToMicrons(bin.getInstPlacedArea()),
+                     block->dbuAreaToMicrons(bin.getNonPlaceArea()));
+        }
+      });
+  for (float overflow_area_binormal : overflowAreas_) {
+    sum_overflow_area_binormal_ += overflow_area_binormal;
   }
-}
-
-std::pair<int, int> BinGrid::getDensityMinMaxIdxX(const GCell* gcell) const
-{
-  int lowerIdx = (gcell->dLx() - lx()) / binSizeX_;
-  int upperIdx = std::ceil((gcell->dUx() - lx()) / binSizeX_);
-
-  lowerIdx = std::max(lowerIdx, 0);
-  upperIdx = std::min(upperIdx, binCntX_);
-  return std::make_pair(lowerIdx, upperIdx);
-}
-
-std::pair<int, int> BinGrid::getDensityMinMaxIdxY(const GCell* gcell) const
-{
-  int lowerIdx = (gcell->dLy() - ly()) / binSizeY_;
-  int upperIdx = std::ceil((gcell->dUy() - ly()) / binSizeY_);
-
-  lowerIdx = std::max(lowerIdx, 0);
-  upperIdx = std::min(upperIdx, binCntY_);
-  return std::make_pair(lowerIdx, upperIdx);
+  for (float overflow_area : overflowAreasUnscaled_) {
+    sum_overflow_area_ += overflow_area;
+  }
 }
 
 std::pair<int, int> BinGrid::getMinMaxIdxX(const Instance* inst) const
@@ -1213,14 +1174,15 @@ NesterovPlaceVars::NesterovPlaceVars(const PlaceOptions& options,
                         : std::max(kReferenceHpwlFloor,
                                    kReferenceHpwlFraction
                                        * static_cast<float>(design_hpwl))),
-      routability_end_overflow(options.routabilityCheckOverflow),
-      routability_snapshot_overflow(options.routabilitySnapshotOverflow),
       keepResizeBelowOverflow(options.keepResizeBelowOverflow),
       timingDrivenMode(options.timingDrivenMode),
       timingDrivenRepairTiming(options.timingDrivenRepairTiming),
       timingDrivenRepairTnsEndPercent(options.timingDrivenRepairTnsEndPercent),
+      powerDrivenClockLeafOverflows(options.powerDrivenClockLeafOverflows),
       routability_driven_mode(options.routabilityDrivenMode),
-      disableRevertIfDiverge(options.disableRevertIfDiverge)
+      disableRevertIfDiverge(options.disableRevertIfDiverge),
+      routabilityInflationOverflows(options.routabilityInflationOverflows),
+      routabilityMaxInflationStep(options.routabilityMaxInflationStep)
 {
 }
 
@@ -1235,13 +1197,14 @@ NesterovBaseCommon::NesterovBaseCommon(
     utl::Logger* log,
     int num_threads,
     const Clusters& clusters)
-    : nbVars_(nbVars), num_threads_{num_threads}
+    : nbVars_(nbVars),
+      kokkos_context_(
+          std::make_unique<KokkosContext>(hostExecutionSpace(log, num_threads)))
 {
   // hpwl_backend_ and device_state_ are constructed at the end of this ctor
   // body, after gCellStor_ / gPinStor_ / gNetStor_ are populated — the GPU
   // backend needs the device state, and the device state initializer reads
   // those storage vectors.
-  assert(omp_get_thread_num() == 0);
   pbc_ = std::move(pbc);
   log_ = log;
   delta_area_ = 0;
@@ -1333,33 +1296,51 @@ NesterovBaseCommon::NesterovBaseCommon(
   }
 
   // gCellStor_'s pins_ fill
-#pragma omp parallel for num_threads(num_threads_)
-  for (auto& gCell : gCellStor_) {
-    if (gCell.isFiller()) {
-      continue;
-    }
+  const auto& kokkos_ctx = getKokkosContext();
+  Kokkos::parallel_for("gpl::connectCellPins",
+                       HostRange(kokkos_ctx.space, 0, gCellStor_.size()),
+                       [&](std::size_t index) {
+                         auto it = gCellStor_.begin() + index;
+                         auto& gCell
+                             = *it;  // Host iteration over the placement data
 
-    for (Instance* inst : gCell.insts()) {
-      for (auto& pin : inst->getPins()) {
-        gCell.addGPin(pbToNb(pin));
-      }
-    }
-  }
+                         if (gCell.isFiller()) {
+                           return;
+                         }
+
+                         for (Instance* inst : gCell.insts()) {
+                           for (auto& pin : inst->getPins()) {
+                             gCell.addGPin(pbToNb(pin));
+                           }
+                         }
+                       });
 
   // gPinStor_' GNet and GCell fill
-#pragma omp parallel for num_threads(num_threads_)
-  for (auto& gPin : gPinStor_) {
-    gPin.setGCell(pbToNb(gPin.getPbPin()->getInstance()));
-    gPin.setGNet(pbToNb(gPin.getPbPin()->getNet()));
-  }
+  Kokkos::parallel_for("gpl::connectPins",
+                       HostRange(kokkos_ctx.space, 0, gPinStor_.size()),
+                       [&](std::size_t index) {
+                         auto it = gPinStor_.begin() + index;
+                         auto& gPin
+                             = *it;  // Host iteration over the placement data
+
+                         gPin.setGCell(pbToNb(gPin.getPbPin()->getInstance()));
+                         gPin.setGNet(pbToNb(gPin.getPbPin()->getNet()));
+                       });
 
   // gNetStor_'s GPin fill
-#pragma omp parallel for num_threads(num_threads_)
-  for (auto& gNet : gNetStor_) {
-    for (auto& pin : gNet.getPbNet()->getPins()) {
-      gNet.addGPin(pbToNb(pin));
-    }
-  }
+  Kokkos::parallel_for("gpl::connectNetPins",
+                       HostRange(kokkos_ctx.space, 0, gNetStor_.size()),
+                       [&](std::size_t index) {
+                         auto it = gNetStor_.begin() + index;
+                         auto& gNet
+                             = *it;  // Host iteration over the placement data
+
+                         for (auto& pin : gNet.getPbNet()->getPins()) {
+                           gNet.addGPin(pbToNb(pin));
+                         }
+                       });
+
+  refreshWireLengthPreconditioners();
 
   // Construct the device-side coordinate pool (instance coords, per-pin
   // offsets, net→pin CSR) only when the GPU path is selected at run time.
@@ -1374,7 +1355,6 @@ NesterovBaseCommon::NesterovBaseCommon(
   BackendContext nbc_ctx;
   nbc_ctx.nbc = this;
   nbc_ctx.device_state = device_state_.get();
-  nbc_ctx.num_threads = num_threads_;
   nbc_ctx.place_ios_mode = nbVars_.placeIosMode;
   hpwl_backend_ = makeHpwlBackend(nbc_ctx);
   debugPrint(log_, GPL, "init", 1, "HPWL backend: {}", hpwl_backend_->name());
@@ -1438,121 +1418,215 @@ GNet* NesterovBaseCommon::dbToNb(odb::dbNet* net) const
 // * Note that wlCoeffX and wlCoeffY is 1/gamma
 // in ePlace paper.
 //
-// _native is the CPU OMP loop body; the public updateWireLengthForceWA
-// dispatcher lives in wirelengthGradient.cpp and routes through
+// _native runs these loops in Kokkos's host execution space. The public
+// updateWireLengthForceWA dispatcher lives in wirelengthGradient.cpp and uses
 // wl_grad_backend_ (CPU or GPU). CpuWirelengthGradientBackend calls into
 // this method.
 void NesterovBaseCommon::updateWireLengthForceWA_native(float wlCoeffX,
                                                         float wlCoeffY)
 {
-  assert(omp_get_thread_num() == 0);
+  invalidatePinGradients();
   // clear all WA variables.
-#pragma omp parallel for num_threads(num_threads_)
-  for (auto& gPin : gPinStor_) {
-    gPin.clearWaVars();
-  }
+  const auto& kokkos_ctx = getKokkosContext();
+  Kokkos::parallel_for("gpl::clearPinWirelength",
+                       HostRange(kokkos_ctx.space, 0, gPinStor_.size()),
+                       [&](std::size_t index) {
+                         auto gPin = gPinStor_.begin() + index;
+                         // Host iteration over the placement data
+                         gPin->clearWaVars();
+                       });
 
   // If checks are very expensive, so short circuit them if debug is not enabled
   bool debug_enabled = log_->debugCheck(GPL, "wlUpdateWA", 1);
-#pragma omp parallel for num_threads(num_threads_)
-  for (auto& gNet : gNetStor_) {
-    gNet.clearWaVars();
-    gNet.updateBox();
+  Kokkos::parallel_for(
+      "gpl::updateWirelengthForce",
+      HostRange(kokkos_ctx.space, 0, gNetStor_.size()),
+      [&](std::size_t index) {
+        auto gNet = gNetStor_.begin() + index;
+        // Host iteration over the placement data
 
-    for (auto& gPin : gNet.getGPins()) {
-      // The WA terms are shift invariant:
-      //
-      //   Sum(x_i * exp(x_i))    Sum(x_i * exp(x_i - C))
-      //   -----------------    = -----------------
-      //   Sum(exp(x_i))          Sum(exp(x_i - C))
-      //
-      // So we shift to keep the exponential from overflowing
-      float expMinX = (gNet.lx() - gPin->cx()) * wlCoeffX;
-      float expMaxX = (gPin->cx() - gNet.ux()) * wlCoeffX;
-      float expMinY = (gNet.ly() - gPin->cy()) * wlCoeffY;
-      float expMaxY = (gPin->cy() - gNet.uy()) * wlCoeffY;
+        gNet->clearWaVars();
+        gNet->updateBox();
 
-      // min x
-      if (expMinX > nbVars_.minWireLengthForceBar) {
-        gPin->setMinExpSumX(fastExp(expMinX));
-        gNet.addWaExpMinSumX(gPin->minExpSumX());
-        gNet.addWaXExpMinSumX(gPin->cx() * gPin->minExpSumX());
-        if (debug_enabled && gPin->getGCell()
-            && gPin->getGCell()->isInstance()) {
-          debugPrint(log_,
-                     GPL,
-                     "wlUpdateWA",
-                     1,
-                     "MinX updated: {} {:g}",
-                     gPin->getGCell()->getName(),
-                     gPin->minExpSumX());
+        for (auto& gPin : gNet->getGPins()) {
+          // The WA terms are shift invariant:
+          //
+          //   Sum(x_i * exp(x_i))    Sum(x_i * exp(x_i - C))
+          //   -----------------    = -----------------
+          //   Sum(exp(x_i))          Sum(exp(x_i - C))
+          //
+          // So we shift to keep the exponential from overflowing
+          float expMinX = (gNet->lx() - gPin->cx()) * wlCoeffX;
+          float expMaxX = (gPin->cx() - gNet->ux()) * wlCoeffX;
+          float expMinY = (gNet->ly() - gPin->cy()) * wlCoeffY;
+          float expMaxY = (gPin->cy() - gNet->uy()) * wlCoeffY;
+
+          // min x
+          if (expMinX > NesterovBaseVars::minWireLengthForceBar) {
+            gPin->setMinExpSumX(fastExp(expMinX));
+            gNet->addWaExpMinSumX(gPin->minExpSumX());
+            gNet->addWaXExpMinSumX(gPin->cx() * gPin->minExpSumX());
+            if (debug_enabled && gPin->getGCell()
+                && gPin->getGCell()->isInstance()) {
+              debugPrint(log_,
+                         GPL,
+                         "wlUpdateWA",
+                         1,
+                         "MinX updated: {} {:g}",
+                         gPin->getGCell()->getName(),
+                         gPin->minExpSumX());
+            }
+          }
+
+          // max x
+          if (expMaxX > NesterovBaseVars::minWireLengthForceBar) {
+            gPin->setMaxExpSumX(fastExp(expMaxX));
+            gNet->addWaExpMaxSumX(gPin->maxExpSumX());
+            gNet->addWaXExpMaxSumX(gPin->cx() * gPin->maxExpSumX());
+            if (debug_enabled && gPin->getGCell()
+                && gPin->getGCell()->isInstance()) {
+              debugPrint(log_,
+                         GPL,
+                         "wlUpdateWA",
+                         1,
+                         "MaxX updated: {} {:g}",
+                         gPin->getGCell()->getName(),
+                         gPin->maxExpSumX());
+            }
+          }
+
+          // min y
+          if (expMinY > NesterovBaseVars::minWireLengthForceBar) {
+            gPin->setMinExpSumY(fastExp(expMinY));
+            gNet->addWaExpMinSumY(gPin->minExpSumY());
+            gNet->addWaYExpMinSumY(gPin->cy() * gPin->minExpSumY());
+            if (debug_enabled && gPin->getGCell()
+                && gPin->getGCell()->isInstance()) {
+              debugPrint(log_,
+                         GPL,
+                         "wlUpdateWA",
+                         1,
+                         "MinY updated: {} {:g}",
+                         gPin->getGCell()->getName(),
+                         gPin->minExpSumY());
+            }
+          }
+
+          // max y
+          if (expMaxY > NesterovBaseVars::minWireLengthForceBar) {
+            gPin->setMaxExpSumY(fastExp(expMaxY));
+            gNet->addWaExpMaxSumY(gPin->maxExpSumY());
+            gNet->addWaYExpMaxSumY(gPin->cy() * gPin->maxExpSumY());
+            if (debug_enabled && gPin->getGCell()
+                && gPin->getGCell()->isInstance()) {
+              debugPrint(log_,
+                         GPL,
+                         "wlUpdateWA",
+                         1,
+                         "MaxY updated: {} {:g}",
+                         gPin->getGCell()->getName(),
+                         gPin->maxExpSumY());
+            }
+          }
         }
-      }
+      });
 
-      // max x
-      if (expMaxX > nbVars_.minWireLengthForceBar) {
-        gPin->setMaxExpSumX(fastExp(expMaxX));
-        gNet.addWaExpMaxSumX(gPin->maxExpSumX());
-        gNet.addWaXExpMaxSumX(gPin->cx() * gPin->maxExpSumX());
-        if (debug_enabled && gPin->getGCell()
-            && gPin->getGCell()->isInstance()) {
-          debugPrint(log_,
-                     GPL,
-                     "wlUpdateWA",
-                     1,
-                     "MaxX updated: {} {:g}",
-                     gPin->getGCell()->getName(),
-                     gPin->maxExpSumX());
-        }
-      }
+  // For power-driven virtual clock leaf nets
+  updateVirtualClockLeafNetForceWA(wlCoeffX, wlCoeffY);
+}
 
-      // min y
-      if (expMinY > nbVars_.minWireLengthForceBar) {
-        gPin->setMinExpSumY(fastExp(expMinY));
-        gNet.addWaExpMinSumY(gPin->minExpSumY());
-        gNet.addWaYExpMinSumY(gPin->cy() * gPin->minExpSumY());
-        if (debug_enabled && gPin->getGCell()
-            && gPin->getGCell()->isInstance()) {
-          debugPrint(log_,
-                     GPL,
-                     "wlUpdateWA",
-                     1,
-                     "MinY updated: {} {:g}",
-                     gPin->getGCell()->getName(),
-                     gPin->minExpSumY());
-        }
-      }
+void NesterovBaseCommon::setVirtualClockLeafNets(
+    std::vector<VirtualClockLeafNet> nets)
+{
+  virtual_clock_leaf_nets_ = std::move(nets);
+  virtual_clock_leaf_net_grads_.assign(gCellStor_.size(), FloatPoint());
+}
 
-      // max y
-      if (expMaxY > nbVars_.minWireLengthForceBar) {
-        gPin->setMaxExpSumY(fastExp(expMaxY));
-        gNet.addWaExpMaxSumY(gPin->maxExpSumY());
-        gNet.addWaYExpMaxSumY(gPin->cy() * gPin->maxExpSumY());
-        if (debug_enabled && gPin->getGCell()
-            && gPin->getGCell()->isInstance()) {
-          debugPrint(log_,
-                     GPL,
-                     "wlUpdateWA",
-                     1,
-                     "MaxY updated: {} {:g}",
-                     gPin->getGCell()->getName(),
-                     gPin->maxExpSumY());
-        }
-      }
+void NesterovBaseCommon::clearVirtualClockLeafNets()
+{
+  virtual_clock_leaf_nets_.clear();
+  virtual_clock_leaf_net_grads_.clear();
+}
+
+static void waAxisGradients(const std::vector<float>& pos,
+                            const float coef,
+                            const float bar,
+                            std::vector<float>& min_exp,
+                            std::vector<float>& max_exp,
+                            std::vector<float>& grads)
+{
+  const auto [lo, hi] = std::ranges::minmax_element(pos);
+  const float min_pos = *lo;
+  const float max_pos = *hi;
+  const size_t n = pos.size();
+  min_exp.assign(n, 0);
+  max_exp.assign(n, 0);
+  float min_sum = 0, pos_min_sum = 0, max_sum = 0, pos_max_sum = 0;
+  for (size_t i = 0; i < n; i++) {
+    const float exp_min = (min_pos - pos[i]) * coef;
+    const float exp_max = (pos[i] - max_pos) * coef;
+    if (exp_min > bar) {
+      min_exp[i] = fastExp(exp_min);
+      min_sum += min_exp[i];
+      pos_min_sum += pos[i] * min_exp[i];
+    }
+    if (exp_max > bar) {
+      max_exp[i] = fastExp(exp_max);
+      max_sum += max_exp[i];
+      pos_max_sum += pos[i] * max_exp[i];
+    }
+  }
+  grads.resize(n);
+  for (size_t i = 0; i < n; i++) {
+    float grad_min = 0, grad_max = 0;
+    if (min_exp[i] > 0) {
+      grad_min = (min_sum * (min_exp[i] * (1.0 - coef * pos[i]))
+                  + coef * min_exp[i] * pos_min_sum)
+                 / (min_sum * min_sum);
+    }
+    if (max_exp[i] > 0) {
+      grad_max = (max_sum * (max_exp[i] * (1.0 + coef * pos[i]))
+                  - coef * max_exp[i] * pos_max_sum)
+                 / (max_sum * max_sum);
+    }
+    grads[i] = grad_min - grad_max;
+  }
+}
+
+void NesterovBaseCommon::updateVirtualClockLeafNetForceWA(float wlCoeffX,
+                                                          float wlCoeffY)
+{
+  if (virtual_clock_leaf_nets_.empty()) {
+    return;
+  }
+  std::ranges::fill(virtual_clock_leaf_net_grads_, FloatPoint());
+  const float bar = NesterovBaseVars::minWireLengthForceBar;
+  std::vector<float> xs, ys, grad_x, grad_y, min_exp, max_exp;
+  for (const VirtualClockLeafNet& net : virtual_clock_leaf_nets_) {
+    xs.clear();
+    ys.clear();
+    for (const GPin* gPin : net.pins) {
+      xs.push_back(gPin->cx());
+      ys.push_back(gPin->cy());
+    }
+    waAxisGradients(xs, wlCoeffX, bar, min_exp, max_exp, grad_x);
+    waAxisGradients(ys, wlCoeffY, bar, min_exp, max_exp, grad_y);
+    for (size_t i = 0; i < net.pins.size(); i++) {
+      FloatPoint& grad = virtual_clock_leaf_net_grads_[getGCellIndex(
+          net.pins[i]->getGCell())];
+      grad.x += net.weight * grad_x[i];
+      grad.y += net.weight * grad_y[i];
     }
   }
 }
 
-GCell& NesterovBaseCommon::getGCell(size_t index)
+void NesterovBaseCommon::reportGCellIndexOutOfBounds(size_t index) const
 {
-  if (index >= gCellStor_.size()) {
-    log_->error(utl::GPL,
-                316,
-                "getGCell: index {} out of bounds (gCellStor_.size() = {}).",
-                index,
-                gCellStor_.size());
-  }
-  return gCellStor_[index];
+  log_->error(utl::GPL,
+              316,
+              "getGCell: index {} out of bounds (gCellStor_.size() = {}).",
+              index,
+              gCellStor_.size());
 }
 
 size_t NesterovBaseCommon::getGCellIndex(const GCell* gCell) const
@@ -1584,6 +1658,13 @@ FloatPoint NesterovBaseCommon::getWireLengthGradientWA(const GCell* gCell,
 
     gradientPair.x += tmpPair.x;
     gradientPair.y += tmpPair.y;
+  }
+
+  if (!virtual_clock_leaf_net_grads_.empty() && gCell->isInstance()) {
+    const FloatPoint& grad
+        = virtual_clock_leaf_net_grads_[getGCellIndex(gCell)];
+    gradientPair.x += grad.x;
+    gradientPair.y += grad.y;
   }
 
   if (gCell->isInstance()) {
@@ -1673,10 +1754,108 @@ FloatPoint NesterovBaseCommon::getWireLengthGradientPinWA(const GPin* gPin,
   return FloatPoint(gradientMinX - gradientMaxX, gradientMinY - gradientMaxY);
 }
 
+void NesterovBaseCommon::getWireLengthGradientsWA(
+    const std::vector<GCellHandle>& gCells,
+    std::vector<FloatPoint>& out,
+    float wlCoeffX,
+    float wlCoeffY)
+{
+  assert(out.size() == gCells.size());
+
+  const auto& kokkos_ctx = getKokkosContext();
+
+  if (needPinGradientsUpdate(wlCoeffX, wlCoeffY)) {
+    const size_t num_pins = gPinStor_.size();
+    if (pin_grads_.size() != num_pins) {
+      pin_grads_.resize(num_pins);
+    }
+
+    Kokkos::parallel_for("gpl::wirelengthPinGradients",
+                         HostRange(kokkos_ctx.space, 0, num_pins),
+                         [&](const std::size_t p) {
+                           const GPin& gPin = gPinStor_[p];
+                           const GNet* gNet = gPin.getGNet();
+                           if (!gNet) {
+                             pin_grads_[p] = FloatPoint(0.0f, 0.0f);
+                             return;
+                           }
+
+                           const FloatPoint grad = getWireLengthGradientPinWA(
+                               &gPin, wlCoeffX, wlCoeffY);
+                           const float weight = gNet->getTotalWeight();
+                           pin_grads_[p]
+                               = FloatPoint(grad.x * weight, grad.y * weight);
+                         });
+
+    pin_grads_valid_ = true;
+    pin_grads_wl_coeff_x_ = wlCoeffX;
+    pin_grads_wl_coeff_y_ = wlCoeffY;
+  }
+
+  const GPin* gPinStorBase = gPinStor_.data();
+  const size_t num_gcells = gCells.size();
+  const bool has_vclk_grads = !virtual_clock_leaf_net_grads_.empty();
+  Kokkos::parallel_for(
+      "gpl::wirelengthGradients",
+      HostRange(kokkos_ctx.space, 0, num_gcells),
+      [&](const std::size_t i) {
+        if (!gCells[i].isNesterovBaseCommon()) {
+          out[i] = FloatPoint();
+          return;
+        }
+        const GCell* gCell = gCells[i];
+        float gx = 0.0f;
+        float gy = 0.0f;
+        for (const GPin* gPin : gCell->gPins()) {
+          const size_t p = gPin - gPinStorBase;
+          gx += pin_grads_[p].x;
+          gy += pin_grads_[p].y;
+        }
+        if (has_vclk_grads && gCell->isInstance()) {
+          const FloatPoint& grad
+              = virtual_clock_leaf_net_grads_[getGCellIndex(gCell)];
+          gx += grad.x;
+          gy += grad.y;
+        }
+        out[i] = FloatPoint(gx, gy);
+      });
+
+  if (log_->debugCheck(GPL, "getGradientWA", 1)) {
+    for (size_t i = 0; i < num_gcells; ++i) {
+      const GCell* gCell = gCells[i];
+      if (gCell->isInstance()) {
+        debugPrint(log_,
+                   GPL,
+                   "getGradientWA",
+                   1,
+                   "{}, gradient: {:g} {:g}",
+                   gCell->getName(),
+                   out[i].x,
+                   out[i].y);
+      }
+    }
+  }
+}
+
 FloatPoint NesterovBaseCommon::getWireLengthPreconditioner(
     const GCell* gCell) const
 {
-  return FloatPoint(gCell->gPins().size(), gCell->gPins().size());
+  const float precond = gCell->wireLengthPreconditioner();
+  return FloatPoint(precond, precond);
+}
+
+void NesterovBaseCommon::refreshWireLengthPreconditioners()
+{
+  Kokkos::parallel_for("gpl::refreshWireLengthPreconditioners",
+                       HostRange(kokkos_context_->space, 0, gCellStor_.size()),
+                       [&](std::size_t i) {
+                         GCell& gCell = gCellStor_[i];
+                         float precond = 0.0f;
+                         for (const GPin* gPin : gCell.gPins()) {
+                           precond += gPin->getGNet()->getTotalWeight();
+                         }
+                         gCell.setWireLengthPreconditioner(precond);
+                       });
 }
 
 void NesterovBaseCommon::updateDbGCells()
@@ -1690,11 +1869,8 @@ void NesterovBaseCommon::updateDbGCells()
       for (Instance* inst : gCell->insts()) {
         odb::dbInst* db_inst = inst->dbInst();
         db_inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
-
-        // pad awareness on X coordinates
-        db_inst->setLocation(gCell->dCx() - inst->dx() / 2
-                                 + pbc_->siteSizeX() * pbc_->getPadLeft(),
-                             gCell->dCy() - inst->dy() / 2);
+        const odb::Point loc = inst->dbLocationAt(gCell->dCx(), gCell->dCy());
+        db_inst->setLocation(loc.x(), loc.y());
       }
     }
   }
@@ -1706,49 +1882,6 @@ void NesterovBaseCommon::updateDbGCells()
 
 // NesterovBaseCommon::getHpwl() is defined out-of-line in src/hpwl.cpp, where
 // it delegates to the HpwlBackend (CPU or GPU) chosen at construction.
-
-void NesterovBaseCommon::resetMinRcCellSize()
-{
-  minRcCellSize_.clear();
-  minRcCellSize_.shrink_to_fit();
-}
-
-void NesterovBaseCommon::resizeMinRcCellSize()
-{
-  minRcCellSize_.resize(nbc_gcells_.size(), odb::Rect(0, 0, 0, 0));
-}
-
-void NesterovBaseCommon::updateMinRcCellSize()
-{
-  for (auto& gCell : nbc_gcells_) {
-    if (!gCell->isStdInstance()) {
-      continue;
-    }
-
-    int idx = &gCell - nbc_gcells_.data();
-    minRcCellSize_[idx] = odb::Rect(0, 0, gCell->dx(), gCell->dy());
-  }
-}
-
-void NesterovBaseCommon::revertGCellSizeToMinRc()
-{
-  for (auto& gCell : nbc_gcells_) {
-    if (!gCell->isStdInstance()) {
-      continue;
-    }
-
-    int idx = &gCell - nbc_gcells_.data();
-    const odb::Rect& rect = minRcCellSize_[idx];
-    int dx = rect.dx();
-    int dy = rect.dy();
-
-    if (rect.area() > gCell->insts()[0]->getArea()) {
-      gCell->setSize(dx, dy, GCell::GCellChange::kRoutability);
-    } else {
-      gCell->setSize(dx, dy, GCell::GCellChange::kNone);
-    }
-  }
-}
 
 GCell* NesterovBaseCommon::getGCellByIndex(size_t idx)
 {
@@ -1769,6 +1902,7 @@ GCell* NesterovBaseCommon::getGCellByIndex(size_t idx)
 //
 void NesterovBaseCommon::fixPointers()
 {
+  invalidatePinGradients();
   nbc_gcells_.clear();
   gCellMap_.clear();
   db_inst_to_nbc_index_map_.clear();
@@ -1924,6 +2058,8 @@ void NesterovBaseCommon::fixPointers()
       }
     }
   }
+
+  refreshWireLengthPreconditioners();
 
 #ifdef ENABLE_GPU
   // gCellStor_ contents were rebuilt — any device coord copy is stale.
@@ -2209,8 +2345,8 @@ NesterovBase::NesterovBase(
              pb_->getGroup() ? pb_->getGroup()->getName() : "Top-level");
 
   // area update from pb
-  stdInstsArea_ = pb_->stdInstsArea();
-  macroInstsArea_ = pb_->macroInstsArea();
+  std_insts_area_ = pb_->stdInstsArea();
+  macro_insts_area_ = pb_->largeInstsArea();
 
   int dbu_per_micron = pb_->db()->getChip()->getBlock()->getDbUnitsPerMicron();
 
@@ -2218,6 +2354,7 @@ NesterovBase::NesterovBase(
   initFillerGCells();
 
   nb_gcells_.reserve(pb_->getInsts().size() + fillerStor_.size());
+  db_inst_to_nb_index_.reserve(pb_->placeInsts().size());
 
   // add place instances
   for (auto& pb_inst : pb_->placeInsts()) {
@@ -2241,10 +2378,10 @@ NesterovBase::NesterovBase(
     db_inst_to_nb_index_[pb_inst->dbInst()] = gcells_index;
   }
 
-  // add filler cells to gCells_
+  // add filler cells to nb_gcells_ (filler_stor_index_to_nb_index_ is
+  // populated lazily only if routability cuts fillers).
   for (size_t i = 0; i < fillerStor_.size(); ++i) {
     nb_gcells_.emplace_back(this, i);
-    filler_stor_index_to_nb_index_[i] = nb_gcells_.size() - 1;
   }
 
   debugPrint(log_,
@@ -2285,7 +2422,7 @@ NesterovBase::NesterovBase(
   bg_.setBinTargetDensity(targetDensity_);
 
   // update binGrid info
-  bg_.initBins();
+  bg_.initBins(nbc_->getKokkosContext());
 
   // Publish the bin size so the GUI placement density heat map can default its
   // grid to the one the placer optimized on. Region groups cover only part of
@@ -2337,7 +2474,7 @@ NesterovBase::NesterovBase(
   fft_ = std::move(fft);
   debugPrint(log_, GPL, "init", 1, "FFT backend: {}", fft_->getBackendName());
 
-  // update densitySize and densityScale in each gCell. With the GPU path on,
+  // update densitySize and smoothingScale in each gCell. With the GPU path on,
   // this also pushes the per-inst density params to the (now construction-time
   // allocated) DeviceState views.
   updateDensitySize();
@@ -2405,40 +2542,18 @@ void NesterovBase::initFillerGCells()
   fillerDx_ = static_cast<int>(dxSum / (maxIdx - minIdx));
   fillerDy_ = static_cast<int>(dySum / (maxIdx - minIdx));
 
-  int64_t region_area = pb_->getRegionArea();
-  whiteSpaceArea_ = region_area - pb_->nonPlaceInstsArea();
-
-  // if(pb_->group() == nullptr) {
-  //   // nonPlaceInstsArea should not have density downscaling!!!
-  //   whiteSpaceArea_ = coreArea - pb_->nonPlaceInstsArea();
-  // } else {
-  //   int64_t domainArea = 0;
-  //   for(auto boundary: pb_->group()->getRegion()->getBoundaries()) {
-  //     domainArea += boundary->getBox().area();
-  //   }
-  //   whiteSpaceArea_ = domainArea - pb_->nonPlaceInstsArea();
-  // }
-
-  float tmp_targetDensity
-      = static_cast<float>(stdInstsArea_)
-            / static_cast<float>(whiteSpaceArea_ - macroInstsArea_)
-        + 0.01;
-  // targetDensity initialize
-  if (nbVars_.useUniformTargetDensity) {
-    targetDensity_ = tmp_targetDensity;
-  } else {
-    targetDensity_ = nbVars_.targetDensity;
-  }
-
-  const int64_t nesterovInstanceArea = getNesterovInstsArea();
+  const int64_t region_area = pb_->getRegionArea();
+  const auto density_init = pb_->computeUniformTargetDensity(
+      nbVars_.useUniformTargetDensity, nbVars_.targetDensity);
+  whiteSpaceArea_ = density_init.white_space_area;
+  targetDensity_ = density_init.target_density;
+  const int64_t nesterovInstanceArea = density_init.nesterov_insts_area;
 
   // TODO density screening
   movableArea_ = whiteSpaceArea_ * targetDensity_;
 
   totalFillerArea_ = movableArea_ - nesterovInstanceArea;
-  uniformTargetDensity_ = static_cast<float>(nesterovInstanceArea)
-                          / static_cast<float>(whiteSpaceArea_);
-  uniformTargetDensity_ = ceilf(uniformTargetDensity_ * 100) / 100;
+  uniformTargetDensity_ = density_init.uniform_target_density;
 
   if (totalFillerArea_ < 0) {
     log_->warn(GPL,
@@ -2567,8 +2682,6 @@ void NesterovBase::initFillerGCells()
 
     fillerStor_.push_back(filler_gcell);
   }
-  // totalFillerArea_ = fillerStor_.size() * getFillerCellArea();
-  initial_filler_area_ = totalFillerArea_;
 }
 
 void NesterovBase::setIoPins(std::unique_ptr<IoPinBase> io_pins)
@@ -2596,9 +2709,13 @@ NesterovBase::~NesterovBase() = default;
 void NesterovBase::updateGCellCenterLocation(
     const std::vector<FloatPoint>& coordis)
 {
-  for (int idx = 0; idx < coordis.size(); ++idx) {
-    nb_gcells_[idx]->setCenterLocation(coordis[idx].x, coordis[idx].y);
-  }
+  const auto& kokkos_ctx = nbc_->getKokkosContext();
+  Kokkos::parallel_for("gpl::updateGCellCenterLocation",
+                       HostRange(kokkos_ctx.space, 0, coordis.size()),
+                       [&](std::size_t idx) {
+                         nb_gcells_[idx]->setCenterLocation(coordis[idx].x,
+                                                            coordis[idx].y);
+                       });
 #ifdef ENABLE_GPU
   if (nbc_->getDeviceState()) {
     nbc_->getDeviceState()->invalidateCoords();
@@ -2609,45 +2726,42 @@ void NesterovBase::updateGCellCenterLocation(
 void NesterovBase::updateGCellDensityCenterLocation(
     const std::vector<FloatPoint>& coordis)
 {
-  for (int idx = 0; idx < coordis.size(); ++idx) {
-    nb_gcells_[idx]->setDensityCenterLocation(coordis[idx].x, coordis[idx].y);
-  }
+  const auto& kokkos_ctx = nbc_->getKokkosContext();
+  Kokkos::parallel_for("gpl::updateGCellDensityCenterLocation",
+                       HostRange(kokkos_ctx.space, 0, coordis.size()),
+                       [&](std::size_t idx) {
+                         nb_gcells_[idx]->setDensityCenterLocation(
+                             coordis[idx].x, coordis[idx].y);
+                       });
   if (io_) {
     io_->placeGPins(&coordis == &prevSLPCoordi_   ? IoPinBase::Iterate::kPrev
                     : &coordis == &nextSLPCoordi_ ? IoPinBase::Iterate::kNext
                                                   : IoPinBase::Iterate::kCur);
   }
 #ifdef ENABLE_GPU
-  int scatter_threads = 1;
   // Host coords changed — the device copy is no longer authoritative until
   // the next commitCoordsToDeviceState (sticky-freshness contract).
   if (nbc_->getDeviceState()) {
     nbc_->getDeviceState()->invalidateCoords();
   }
-  // Only the device build takes the flat-buffer scatter, which is
-  // thread-order-dependent; without a device it stays serial.
-  if (nb_device_ctx_ != nullptr) {
-    scatter_threads = static_cast<int>(nbc_->getNumThreads());
-  }
-#else
-  // Order-independent in place (integer accumulators, truncated addends), so
-  // threading it does not change the result. nbc_ is the thread count every
-  // other parallel loop in gpl uses; BinGrid::num_threads_ is not it --
-  // BinGrid::setNumThreads() has no callers, so it is always 1.
-  const int scatter_threads = static_cast<int>(nbc_->getNumThreads());
 #endif
-  bg_.updateBinsGCellDensityArea(nb_gcells_, scatter_threads);
+  // Order-independent in place (integer accumulators, truncated addends), so
+  // threading it does not change the result.
+  bg_.updateBinsGCellDensityArea(nb_gcells_, kokkos_ctx);
 }
 
 void NesterovBase::setTargetDensity(float density)
 {
-  assert(omp_get_thread_num() == 0);
   targetDensity_ = density;
   bg_.setBinTargetDensity(density);
-#pragma omp parallel for num_threads(nbc_->getNumThreads())
-  for (auto& bin : getBins()) {
-    bin.setBinTargetDensity(density);
-  }
+  const auto& kokkos_ctx = nbc_->getKokkosContext();
+  Kokkos::parallel_for("gpl::setTargetDensity",
+                       HostRange(kokkos_ctx.space, 0, getBins().size()),
+                       [&](std::size_t index) {
+                         auto bin = getBins().begin() + index;
+                         // Host iteration over the placement data
+                         bin->setBinTargetDensity(density);
+                       });
   // update nonPlaceArea's target denstiy
   bg_.updateBinsNonPlaceArea();
 }
@@ -2731,14 +2845,14 @@ double NesterovBase::getBinSizeY() const
   return bg_.getBinSizeY();
 }
 
+int64_t NesterovBase::getOverflowAreaBinormal() const
+{
+  return bg_.getOverflowAreaBinormal();
+}
+
 int64_t NesterovBase::getOverflowArea() const
 {
   return bg_.getOverflowArea();
-}
-
-int64_t NesterovBase::getOverflowAreaUnscaled() const
-{
-  return bg_.getOverflowAreaUnscaled();
 }
 
 int NesterovBase::getFillerDx() const
@@ -2761,17 +2875,14 @@ int64_t NesterovBase::getFillerCellArea() const
   return static_cast<int64_t>(fillerDx_) * static_cast<int64_t>(fillerDy_);
 }
 
-GCell& NesterovBase::getFillerGCell(size_t index)
+void NesterovBase::reportFillerGCellIndexOutOfBounds(size_t index) const
 {
-  if (index >= fillerStor_.size()) {
-    log_->error(
-        utl::GPL,
-        314,
-        "getFillerGCell: index {} out of bounds (fillerStor_.size() = {}).",
-        index,
-        fillerStor_.size());
-  }
-  return fillerStor_[index];
+  log_->error(
+      utl::GPL,
+      314,
+      "getFillerGCell: index {} out of bounds (fillerStor_.size() = {}).",
+      index,
+      fillerStor_.size());
 }
 
 int64_t NesterovBase::getWhiteSpaceArea() const
@@ -2791,9 +2902,9 @@ int64_t NesterovBase::getTotalFillerArea() const
 
 int64_t NesterovBase::getNesterovInstsArea() const
 {
-  return stdInstsArea_
+  return std_insts_area_
          + static_cast<int64_t>(
-             std::round(pb_->macroInstsArea() * targetDensity_));
+             std::round(pb_->largeInstsArea() * targetDensity_));
 }
 
 int64_t NesterovBase::getInflationArea() const
@@ -2827,8 +2938,7 @@ float NesterovBase::estimateTargetDensity(float overflow)
   }
 
   // Populates each bin's placed-instance area
-  bg_.updateBinsGCellDensityArea(nb_gcells_,
-                                 static_cast<int>(nbc_->getNumThreads()));
+  bg_.updateBinsGCellDensityArea(nb_gcells_, nbc_->getKokkosContext());
 
   // Do a binary search to find the density value that results in the
   // target overflow.
@@ -2858,28 +2968,26 @@ float NesterovBase::estimateTargetDensity(float overflow)
                current_density,
                min_density,
                max_density);
-    float sum_overflow_area_unscaled = 0;
+    float sum_overflow_area = 0;
     for (auto& bin : bins) {
-      float non_place_area_unscaled = bin.getNonPlaceAreaUnscaled()
-                                      / bin.getTargetDensity()
-                                      * current_density;
-      float scaled_bin_area = bin.getBinArea() * current_density;
+      const float non_place_area
+          = bin.getNonPlaceArea() / bin.getTargetDensity() * current_density;
+      const float scaled_bin_area = bin.getBinArea() * current_density;
 
-      sum_overflow_area_unscaled
-          += std::max(0.0f,
-                      static_cast<float>(bin.getInstPlacedAreaUnscaled())
-                          + non_place_area_unscaled - scaled_bin_area);
+      sum_overflow_area += std::max(0.0f,
+                                    static_cast<float>(bin.getInstPlacedArea())
+                                        + non_place_area - scaled_bin_area);
     }
 
-    current_overflow = sum_overflow_area_unscaled / getNesterovInstsArea();
+    current_overflow = sum_overflow_area / getNesterovInstsArea();
     debugPrint(log_,
                GPL,
                "estimateTargetDensity",
                1,
-               "current_overflow {:10.9f}, sum_overflow_areaUnscaled "
+               "current_overflow {:10.9f}, sum_overflow_area "
                "{:13.9e}, getNesterovInstsArea(): {:13.9e}",
                current_overflow,
-               sum_overflow_area_unscaled,
+               sum_overflow_area,
                static_cast<float>(getNesterovInstsArea()));
     if (std::abs(current_overflow - overflow) < 1e-6) {
       return current_density;
@@ -2912,35 +3020,42 @@ float NesterovBase::getTargetDensity() const
   return targetDensity_;
 }
 
-// update densitySize and densityScale in each gCell
+// update densitySize and smoothingScale in each gCell
+// Density smoothing from ePlace paper: "4.5. Local Smoothness Over Discrete
+// Grids"
 void NesterovBase::updateDensitySize()
 {
-  assert(omp_get_thread_num() == 0);
-#pragma omp parallel for num_threads(nbc_->getNumThreads())
-  for (auto& gCell : nb_gcells_) {
-    float scaleX = 0, scaleY = 0;
-    float densitySizeX = 0, densitySizeY = 0;
-    if (gCell->dx() < REPLACE_SQRT2 * bg_.getBinSizeX()) {
-      scaleX = static_cast<float>(gCell->dx())
-               / static_cast<float>(REPLACE_SQRT2 * bg_.getBinSizeX());
-      densitySizeX = REPLACE_SQRT2 * static_cast<float>(bg_.getBinSizeX());
-    } else {
-      scaleX = 1.0;
-      densitySizeX = gCell->dx();
-    }
+  const auto& kokkos_ctx = nbc_->getKokkosContext();
+  Kokkos::parallel_for(
+      "gpl::updateDensitySize",
+      HostRange(kokkos_ctx.space, 0, nb_gcells_.size()),
+      [&](std::size_t index) {
+        auto it = nb_gcells_.begin() + index;
+        auto& gCell = *it;  // Host iteration over the placement data
+        constexpr double kSqrt2 = std::numbers::sqrt2;
+        float scaleX = 0, scaleY = 0;
+        float densitySizeX = 0, densitySizeY = 0;
+        if (gCell->dx() < kSqrt2 * bg_.getBinSizeX()) {
+          scaleX = static_cast<float>(gCell->dx())
+                   / static_cast<float>(kSqrt2 * bg_.getBinSizeX());
+          densitySizeX = kSqrt2 * static_cast<float>(bg_.getBinSizeX());
+        } else {
+          scaleX = 1.0;
+          densitySizeX = gCell->dx();
+        }
 
-    if (gCell->dy() < REPLACE_SQRT2 * bg_.getBinSizeY()) {
-      scaleY = static_cast<float>(gCell->dy())
-               / static_cast<float>(REPLACE_SQRT2 * bg_.getBinSizeY());
-      densitySizeY = REPLACE_SQRT2 * static_cast<float>(bg_.getBinSizeY());
-    } else {
-      scaleY = 1.0;
-      densitySizeY = gCell->dy();
-    }
+        if (gCell->dy() < kSqrt2 * bg_.getBinSizeY()) {
+          scaleY = static_cast<float>(gCell->dy())
+                   / static_cast<float>(kSqrt2 * bg_.getBinSizeY());
+          densitySizeY = kSqrt2 * static_cast<float>(bg_.getBinSizeY());
+        } else {
+          scaleY = 1.0;
+          densitySizeY = gCell->dy();
+        }
 
-    gCell->setDensitySize(densitySizeX, densitySizeY);
-    gCell->setDensityScale(scaleX * scaleY);
-  }
+        gCell->setDensitySize(densitySizeX, densitySizeY);
+        gCell->setSmoothingScale(scaleX * scaleY);
+      });
 
 #ifdef ENABLE_GPU
   // Keep the device-side per-cell density params (NB level and the
@@ -2963,11 +3078,12 @@ void NesterovBase::updateTimingDrivenDensity()
   updateAreas();
   // Macros contribute targetDensity * macro area to the density field.
   // Solve D * whitespace = std + fillers + D * macros for D.
-  const int64_t available_area = getWhiteSpaceArea() - pb_->macroInstsArea();
+  const int64_t available_area = getWhiteSpaceArea() - pb_->largeInstsArea();
   if (available_area <= 0) {
     // With only macros filling the region, the density equation holds for
     // the current density. Any other nonpositive-space case is unsatisfiable.
-    if (available_area < 0 || stdInstsArea_ != 0 || getTotalFillerArea() != 0) {
+    if (available_area < 0 || std_insts_area_ != 0
+        || getTotalFillerArea() != 0) {
       auto* block = pb_->db()->getChip()->getBlock();
       log_->error(GPL,
                   334,
@@ -2976,13 +3092,13 @@ void NesterovBase::updateTimingDrivenDensity()
                   "is {:.3f} um^2, and filler area is {:.3f} um^2.",
                   pb_->getGroup() ? pb_->getGroup()->getName() : "top-level",
                   block->dbuAreaToMicrons(available_area),
-                  block->dbuAreaToMicrons(stdInstsArea_),
+                  block->dbuAreaToMicrons(std_insts_area_),
                   block->dbuAreaToMicrons(getTotalFillerArea()));
     }
   } else {
     // Preserve the placer's existing float rounding when no macros are present.
     // A one-ULP target change perturbs the subsequent optimization trajectory.
-    setTargetDensity(static_cast<float>(stdInstsArea_ + getTotalFillerArea())
+    setTargetDensity(static_cast<float>(std_insts_area_ + getTotalFillerArea())
                      / static_cast<float>(available_area));
   }
   setMovableArea(getNesterovInstsArea() + getTotalFillerArea());
@@ -2992,19 +3108,19 @@ void NesterovBase::updateTimingDrivenDensity()
 void NesterovBase::updateAreas()
 {
   // bloating can change the following :
-  // stdInstsArea and macroInstsArea
-  stdInstsArea_ = macroInstsArea_ = 0;
+  // std_insts_area_ and macro_insts_area_
+  std_insts_area_ = macro_insts_area_ = 0;
   for (auto it = nb_gcells_.begin(); it < nb_gcells_.end(); ++it) {
     auto& gCell = *it;
     if (!gCell) {
       continue;
     }
     if (gCell->isMacroInstance()) {
-      macroInstsArea_ += static_cast<int64_t>(gCell->dx())
-                         * static_cast<int64_t>(gCell->dy());
+      macro_insts_area_ += static_cast<int64_t>(gCell->dx())
+                           * static_cast<int64_t>(gCell->dy());
     } else if (gCell->isStdInstance()) {
-      stdInstsArea_ += static_cast<int64_t>(gCell->dx())
-                       * static_cast<int64_t>(gCell->dy());
+      std_insts_area_ += static_cast<int64_t>(gCell->dx())
+                         * static_cast<int64_t>(gCell->dy());
     }
   }
 }
@@ -3066,32 +3182,6 @@ FloatPoint NesterovBase::getDensityPreconditioner(const GCell* gCell) const
   return FloatPoint(areaVal, areaVal);
 }
 
-// get GCells' electroFieldPair
-// i.e. get DensityGradient with given GCell
-FloatPoint NesterovBase::getDensityGradient(const GCell* gCell) const
-{
-  std::pair<int, int> pairX = bg_.getDensityMinMaxIdxX(gCell);
-  std::pair<int, int> pairY = bg_.getDensityMinMaxIdxY(gCell);
-
-  FloatPoint electroForce;
-
-  const int bin_cnt_x = getBinCntX();
-  const auto& bins = bg_.getBinsConst();
-  const float scale = gCell->getDensityScale();
-
-  for (int i = pairX.first; i < pairX.second; i++) {
-    for (int j = pairY.first; j < pairY.second; j++) {
-      const Bin& bin = bins[j * bin_cnt_x + i];
-      float overlapArea = getOverlapDensityArea(bin, gCell) * scale;
-
-      electroForce.x += overlapArea * bin.electroFieldX();
-      electroForce.y += overlapArea * bin.electroFieldY();
-    }
-  }
-
-  return electroForce;
-}
-
 void NesterovBase::fillFillerDensityGradients(
     const std::vector<GCellHandle>& gCells,
     std::vector<FloatPoint>& out) const
@@ -3100,25 +3190,32 @@ void NesterovBase::fillFillerDensityGradients(
   // earlier this iteration) and each cell writes a distinct out[] slot, so the
   // loop is trivially parallel. Only fillers are computed; instance entries are
   // supplied by the caller from the device gather.
-#pragma omp parallel for num_threads(nbc_->getNumThreads())
-  for (size_t i = 0; i < gCells.size(); ++i) {
-    if (gCells[i].isNesterovBaseCommon()) {
-      continue;  // instance — caller already filled it
-    }
-    const GCell* gc = gCells[i];
-    out[i] = getDensityGradient(gc);
-  }
+  const auto& kokkos_ctx = nbc_->getKokkosContext();
+  Kokkos::parallel_for("gpl::fillFillerDensityGradients",
+                       HostRange(kokkos_ctx.space, 0, gCells.size()),
+                       [&](size_t i) {
+                         if (gCells[i].isNesterovBaseCommon()) {
+                           return;  // Instance already filled by the caller
+                         }
+                         const GCell* gc = gCells[i];
+                         out[i] = getDensityGradient(gc);
+                       });
 }
 
 // Density field calls
 void NesterovBase::updateDensityFieldBin()
 {
-  assert(omp_get_thread_num() == 0);
+  const auto& kokkos_ctx = nbc_->getKokkosContext();
+  std::vector<Bin>& bins = getBins();
+  const int bin_cnt_x = getBinCntX();
   // copy density to utilize FFT
-#pragma omp parallel for num_threads(nbc_->getNumThreads())
-  for (auto& bin : getBins()) {
-    fft_->updateDensity(bin.x(), bin.y(), bin.getDensity());
-  }
+  Kokkos::parallel_for("gpl::copyFftDensity",
+                       HostRange(kokkos_ctx.space, 0, bins.size()),
+                       [&](std::size_t i) {
+                         const int x = static_cast<int>(i % bin_cnt_x);
+                         const int y = static_cast<int>(i / bin_cnt_x);
+                         fft_->updateDensity(x, y, bins[i].getDensity());
+                       });
 
   // do FFT
   fft_->doFFT();
@@ -3126,58 +3223,141 @@ void NesterovBase::updateDensityFieldBin()
   // update electroPhi and electroField
   // update sumPhi_ for nesterov loop
   sumPhi_ = 0;
-#pragma omp parallel for num_threads(nbc_->getNumThreads()) \
-    reduction(+ : sumPhi_)
-  for (auto& bin : getBins()) {
-    auto eFieldPair = fft_->getElectroField(bin.x(), bin.y());
-    bin.setElectroField(eFieldPair.first, eFieldPair.second);
+  Kokkos::parallel_reduce(
+      "gpl::updateElectrostaticField",
+      HostRange(kokkos_ctx.space, 0, bins.size()),
+      [&](std::size_t i, float& phi_sum) {
+        Bin& bin = bins[i];
+        const int x = static_cast<int>(i % bin_cnt_x);
+        const int y = static_cast<int>(i / bin_cnt_x);
+        auto eFieldPair = fft_->getElectroField(x, y);
+        bin.setElectroField(eFieldPair.first, eFieldPair.second);
 
-    float electroPhi = fft_->getElectroPhi(bin.x(), bin.y());
-    bin.setElectroPhi(electroPhi);
+        const float electroPhi = fft_->getElectroPhi(x, y);
 
-    sumPhi_ += electroPhi
-               * static_cast<float>(bin.getNonPlaceArea() + bin.instPlacedArea()
-                                    + bin.getFillerArea());
+        phi_sum += electroPhi
+                   * static_cast<float>(bin.getNonPlaceAreaBinormal()
+                                        + bin.getInstPlacedArea()
+                                        + bin.getFillerArea());
+      },
+      Kokkos::Sum<float>(sumPhi_));
+}
+
+void NesterovBase::spreadStackedGCells()
+{
+  // Cells get identical forces only when they share a location, a density
+  // size, and the same nets at the same pin offsets. A net with a single pin
+  // (an IO net under skip_io, for one) exerts no force, so it is ignored.
+  using PinKey = std::tuple<const GNet*, int, int>;
+  using StackKey = std::tuple<int, int, int, int, std::vector<PinKey>>;
+  std::map<StackKey, std::vector<GCell*>> stacks;
+  for (auto& handle : nb_gcells_) {
+    GCell* gCell = handle;
+    if (gCell->isInstance() && !gCell->isLocked()) {
+      updateDensityCoordiLayoutInside(gCell);
+      std::vector<PinKey> pins;
+      pins.reserve(gCell->gPins().size());
+      for (const GPin* gPin : gCell->gPins()) {
+        const GNet* gNet = gPin->getGNet();
+        if (gNet->getGPins().size() > 1) {
+          pins.emplace_back(gNet, gPin->offsetCx(), gPin->offsetCy());
+        }
+      }
+      std::ranges::sort(pins);
+      stacks[{gCell->dCx(),
+              gCell->dCy(),
+              gCell->dDx(),
+              gCell->dDy(),
+              std::move(pins)}]
+          .push_back(gCell);
+    }
+  }
+
+  int spread_count = 0;
+  for (const auto& [key, cells] : stacks) {
+    if (cells.size() < 2) {
+      continue;
+    }
+    const int center_x = std::get<0>(key);
+    const int center_y = std::get<1>(key);
+    spread_count += cells.size();
+
+    // A near-square grid of slots, one cell pitch apart, centered on the
+    // stack and shifted to fit the region; the pitch shrinks if the grid is
+    // wider or taller than the region.
+    const int count = cells.size();
+    const int cols = std::ceil(std::sqrt(count));
+    const int rows = (count + cols - 1) / cols;
+    const int region_dx = bg_.ux() - bg_.lx();
+    const int region_dy = bg_.uy() - bg_.ly();
+    const int pitch_x
+        = std::max(1, std::min(cells.front()->dDx(), region_dx / cols));
+    const int pitch_y
+        = std::max(1, std::min(cells.front()->dDy(), region_dy / rows));
+    const int grid_dx = cols * pitch_x;
+    const int grid_dy = rows * pitch_y;
+    // A region narrower than one DBU per slot cannot hold the grid; it then
+    // starts at the region's lower edge.
+    const int grid_lx = std::clamp(center_x - grid_dx / 2,
+                                   bg_.lx(),
+                                   std::max(bg_.lx(), bg_.ux() - grid_dx));
+    const int grid_ly = std::clamp(center_y - grid_dy / 2,
+                                   bg_.ly(),
+                                   std::max(bg_.ly(), bg_.uy() - grid_dy));
+
+    for (int i = 0; i < count; ++i) {
+      GCell* gCell = cells[i];
+      gCell->setDensityCenterLocation(
+          grid_lx + (i % cols) * pitch_x + pitch_x / 2,
+          grid_ly + (i / cols) * pitch_y + pitch_y / 2);
+      updateDensityCoordiLayoutInside(gCell);
+    }
+  }
+
+  if (spread_count > 0) {
+    log_->info(GPL,
+               132,
+               "Spread {} movable instances that started at the same location "
+               "as another.",
+               spread_count);
   }
 }
 
 void NesterovBase::initDensity1()
 {
-  assert(omp_get_thread_num() == 0);
   const int gCellSize = nb_gcells_.size();
   curSLPCoordi_.resize(gCellSize, FloatPoint());
-  curSLPWireLengthGrads_.resize(gCellSize, FloatPoint());
-  curSLPDensityGrads_.resize(gCellSize, FloatPoint());
   curSLPSumGrads_.resize(gCellSize, FloatPoint());
 
   nextSLPCoordi_.resize(gCellSize, FloatPoint());
-  nextSLPWireLengthGrads_.resize(gCellSize, FloatPoint());
-  nextSLPDensityGrads_.resize(gCellSize, FloatPoint());
   nextSLPSumGrads_.resize(gCellSize, FloatPoint());
 
   prevSLPCoordi_.resize(gCellSize, FloatPoint());
-  prevSLPWireLengthGrads_.resize(gCellSize, FloatPoint());
-  prevSLPDensityGrads_.resize(gCellSize, FloatPoint());
   prevSLPSumGrads_.resize(gCellSize, FloatPoint());
+
+  wireLengthGrads_.resize(gCellSize, FloatPoint());
+  densityGrads_.resize(gCellSize, FloatPoint());
 
   curCoordi_.resize(gCellSize, FloatPoint());
   nextCoordi_.resize(gCellSize, FloatPoint());
 
-  initCoordi_.resize(gCellSize, FloatPoint());
+  snapshot_saved_ = false;
+  snapshotCoordi_.clear();
+  snapshotSLPCoordi_.clear();
+  snapshotSLPSumGrads_.clear();
 
-  snapshotCoordi_.resize(gCellSize, FloatPoint());
-  snapshotSLPCoordi_.resize(gCellSize, FloatPoint());
-  snapshotSLPSumGrads_.resize(gCellSize, FloatPoint());
-  snapshotPrevSLPSumGrads_.resize(gCellSize, FloatPoint());
-
-#pragma omp parallel for num_threads(nbc_->getNumThreads())
-  for (auto& gCell : nb_gcells_) {
-    updateDensityCoordiLayoutInside(gCell);
-
-    size_t idx = &gCell - nb_gcells_.data();
-    curSLPCoordi_[idx] = prevSLPCoordi_[idx] = curCoordi_[idx]
-        = initCoordi_[idx] = FloatPoint(gCell->dCx(), gCell->dCy());
-  }
+  const auto& kokkos_ctx = nbc_->getKokkosContext();
+  Kokkos::parallel_for(
+      "gpl::initDensityCoordinates",
+      HostRange(kokkos_ctx.space, 0, nb_gcells_.size()),
+      [&](std::size_t index) {
+        auto it = nb_gcells_.begin() + index;
+        GCell* gCell = *it;  // Host iteration over the placement data
+        updateDensityCoordiLayoutInside(gCell);
+        int idx = it - nb_gcells_.begin();
+        curSLPCoordi_[idx] = prevSLPCoordi_[idx] = curCoordi_[idx]
+            = FloatPoint(gCell->dCx(), gCell->dCy());
+      });
 
   // bin
   updateGCellDensityCenterLocation(curSLPCoordi_);
@@ -3191,11 +3371,11 @@ void NesterovBase::initDensity1()
       = npVars_->initWireLengthCoef
         / (static_cast<float>(getBinSizeX() + getBinSizeY()) * 0.5);
 
+  sum_overflow_binormal_ = static_cast<float>(getOverflowAreaBinormal())
+                           / static_cast<float>(getNesterovInstsArea());
+
   sum_overflow_ = static_cast<float>(getOverflowArea())
                   / static_cast<float>(getNesterovInstsArea());
-
-  sum_overflow_unscaled_ = static_cast<float>(getOverflowAreaUnscaled())
-                           / static_cast<float>(getNesterovInstsArea());
 
   rebuildNbDeviceCtx();
 }
@@ -3231,9 +3411,9 @@ void NesterovBase::rebuildNbDeviceCtx()
     return;
   }
   // Always reconstruct: sized to nb_gcells_.size(). Cheap relative to the
-  // host-side resize work the callers already do, and cutFillerCells /
-  // restoreRemovedFillers depend on the rebuild to keep the GPU path live
-  // (otherwise the next nb_device_ctx_ guard falls through to CPU silently).
+  // host-side resize work the callers already do, and cutFillerCells depends on
+  // the rebuild to keep the GPU path live (otherwise the next nb_device_ctx_
+  // guard falls through to CPU silently).
   nb_device_ctx_ = std::make_unique<NesterovDeviceContext>(nb_gcells_, bg_);
   nb_device_ctx_->syncCoordsToDevice(curSLPCoordi_,
                                      prevSLPCoordi_,
@@ -3268,11 +3448,13 @@ void NesterovBase::pullCoordsFromDevice()
   nb_device_ctx_->syncPrevSLPToHost(prevSLPCoordi_);
   // Host GCell density centers follow the last scattered coords, which on
   // the CPU path are the curSLP coords after rotation.
-#pragma omp parallel for num_threads(nbc_->getNumThreads())
-  for (size_t idx = 0; idx < nb_gcells_.size(); ++idx) {
-    nb_gcells_[idx]->setDensityCenterLocation(curSLPCoordi_[idx].x,
-                                              curSLPCoordi_[idx].y);
-  }
+  const auto& kokkos_ctx = nbc_->getKokkosContext();
+  Kokkos::parallel_for("gpl::pullDeviceCoordinates",
+                       HostRange(kokkos_ctx.space, 0, nb_gcells_.size()),
+                       [&](size_t idx) {
+                         nb_gcells_[idx]->setDensityCenterLocation(
+                             curSLPCoordi_[idx].x, curSLPCoordi_[idx].y);
+                       });
   host_coords_fresh_ = true;
 #endif
 }
@@ -3323,11 +3505,11 @@ float NesterovBase::initDensity2(float wlCoeffX, float wlCoeffY)
     updateDensityPenaltyFromRatio(npVars_->initDensityPenalty);
   }
 
+  sum_overflow_binormal_ = static_cast<float>(getOverflowAreaBinormal())
+                           / static_cast<float>(getNesterovInstsArea());
+
   sum_overflow_ = static_cast<float>(getOverflowArea())
                   / static_cast<float>(getNesterovInstsArea());
-
-  sum_overflow_unscaled_ = static_cast<float>(getOverflowAreaUnscaled())
-                           / static_cast<float>(getNesterovInstsArea());
 
   stepLength_ = getStepLength(
       prevSLPCoordi_, prevSLPSumGrads_, curSLPCoordi_, curSLPSumGrads_);
@@ -3392,7 +3574,6 @@ void NesterovBase::updateGradients(std::vector<FloatPoint>& sumGrads,
                                    float wlCoeffX,
                                    float wlCoeffY)
 {
-  assert(omp_get_thread_num() == 0);
   if (isConverged_) {
     return;
   }
@@ -3465,28 +3646,34 @@ void NesterovBase::updateGradients(std::vector<FloatPoint>& sumGrads,
   // Two-phase: parallel per-cell compute, then deterministic serial reduce.
 
   const size_t numGCells = nb_gcells_.size();
-#pragma omp parallel for num_threads(nbc_->getNumThreads())
-  for (size_t i = 0; i < numGCells; i++) {
-    GCell* gCell = nb_gcells_[i];
+  const auto& kokkos_ctx = nbc_->getKokkosContext();
+  Kokkos::parallel_for(
+      "gpl::updateGradients",
+      HostRange(kokkos_ctx.space, 0, numGCells),
+      [&](size_t i) {
+        GCell* gCell = nb_gcells_[i];
 
-    sumGrads[i].x = wireLengthGrads[i].x + densityPenalty_ * densityGrads[i].x;
-    sumGrads[i].y = wireLengthGrads[i].y + densityPenalty_ * densityGrads[i].y;
+        sumGrads[i].x
+            = wireLengthGrads[i].x + densityPenalty_ * densityGrads[i].x;
+        sumGrads[i].y
+            = wireLengthGrads[i].y + densityPenalty_ * densityGrads[i].y;
 
-    FloatPoint wireLengthPreCondi = nbc_->getWireLengthPreconditioner(gCell);
-    FloatPoint densityPrecondi = getDensityPreconditioner(gCell);
+        FloatPoint wireLengthPreCondi
+            = nbc_->getWireLengthPreconditioner(gCell);
+        FloatPoint densityPrecondi = getDensityPreconditioner(gCell);
 
-    FloatPoint sumPrecondi(
-        wireLengthPreCondi.x + (densityPenalty_ * densityPrecondi.x),
-        wireLengthPreCondi.y + (densityPenalty_ * densityPrecondi.y));
+        FloatPoint sumPrecondi(
+            wireLengthPreCondi.x + (densityPenalty_ * densityPrecondi.x),
+            wireLengthPreCondi.y + (densityPenalty_ * densityPrecondi.y));
 
-    sumPrecondi.x
-        = std::max(sumPrecondi.x, NesterovPlaceVars::minPreconditioner);
-    sumPrecondi.y
-        = std::max(sumPrecondi.y, NesterovPlaceVars::minPreconditioner);
+        sumPrecondi.x
+            = std::max(sumPrecondi.x, NesterovPlaceVars::minPreconditioner);
+        sumPrecondi.y
+            = std::max(sumPrecondi.y, NesterovPlaceVars::minPreconditioner);
 
-    sumGrads[i].x /= sumPrecondi.x;
-    sumGrads[i].y /= sumPrecondi.y;
-  }
+        sumGrads[i].x /= sumPrecondi.x;
+        sumGrads[i].y /= sumPrecondi.y;
+      });
 
   // Serial reduce for determinism (float addition order).
   for (size_t i = 0; i < numGCells; i++) {
@@ -3512,35 +3699,24 @@ void NesterovBase::updateGradients(std::vector<FloatPoint>& sumGrads,
 
 void NesterovBase::nbUpdatePrevGradient(float wlCoeffX, float wlCoeffY)
 {
-  updateGradients(prevSLPSumGrads_,
-                  prevSLPWireLengthGrads_,
-                  prevSLPDensityGrads_,
-                  wlCoeffX,
-                  wlCoeffY);
+  updateGradients(
+      prevSLPSumGrads_, wireLengthGrads_, densityGrads_, wlCoeffX, wlCoeffY);
 }
 
 void NesterovBase::nbUpdateCurGradient(float wlCoeffX, float wlCoeffY)
 {
-  updateGradients(curSLPSumGrads_,
-                  curSLPWireLengthGrads_,
-                  curSLPDensityGrads_,
-                  wlCoeffX,
-                  wlCoeffY);
+  updateGradients(
+      curSLPSumGrads_, wireLengthGrads_, densityGrads_, wlCoeffX, wlCoeffY);
 }
 
 void NesterovBase::nbUpdateNextGradient(float wlCoeffX, float wlCoeffY)
 {
-  updateGradients(nextSLPSumGrads_,
-                  nextSLPWireLengthGrads_,
-                  nextSLPDensityGrads_,
-                  wlCoeffX,
-                  wlCoeffY);
+  updateGradients(
+      nextSLPSumGrads_, wireLengthGrads_, densityGrads_, wlCoeffX, wlCoeffY);
 }
 
 void NesterovBase::updateInitialPrevSLPCoordi()
 {
-  assert(omp_get_thread_num() == 0);
-
 #ifdef ENABLE_GPU
   if (nb_device_ctx_) {
     nb_device_ctx_->updateInitialPrevSLPCoordi(
@@ -3551,34 +3727,34 @@ void NesterovBase::updateInitialPrevSLPCoordi()
   }
 #endif
 
-#pragma omp parallel for num_threads(nbc_->getNumThreads())
-  for (size_t i = 0; i < nb_gcells_.size(); i++) {
-    GCell* curGCell = nb_gcells_[i];
+  const auto& kokkos_ctx = nbc_->getKokkosContext();
+  Kokkos::parallel_for(
+      "gpl::updateInitialCoordinates",
+      HostRange(kokkos_ctx.space, 0, nb_gcells_.size()),
+      [&](size_t i) {
+        GCell* curGCell = nb_gcells_[i];
 
-    if (curGCell->isLocked()) {
-      prevSLPCoordi_[i] = curSLPCoordi_[i];
-      continue;
-    }
+        if (curGCell->isLocked()) {
+          prevSLPCoordi_[i] = curSLPCoordi_[i];
+          return;
+        }
 
-    float prevCoordiX
-        = curSLPCoordi_[i].x
-          - (npVars_->initialPrevCoordiUpdateCoef * curSLPSumGrads_[i].x);
+        float prevCoordiX
+            = curSLPCoordi_[i].x
+              - (npVars_->initialPrevCoordiUpdateCoef * curSLPSumGrads_[i].x);
 
-    float prevCoordiY
-        = curSLPCoordi_[i].y
-          - (npVars_->initialPrevCoordiUpdateCoef * curSLPSumGrads_[i].y);
+        float prevCoordiY
+            = curSLPCoordi_[i].y
+              - (npVars_->initialPrevCoordiUpdateCoef * curSLPSumGrads_[i].y);
 
-    FloatPoint newCoordi(getDensityCoordiLayoutInsideX(curGCell, prevCoordiX),
-                         getDensityCoordiLayoutInsideY(curGCell, prevCoordiY));
+        FloatPoint newCoordi(
+            getDensityCoordiLayoutInsideX(curGCell, prevCoordiX),
+            getDensityCoordiLayoutInsideY(curGCell, prevCoordiY));
 
-    prevSLPCoordi_[i] = newCoordi;
-  }
+        prevSLPCoordi_[i] = newCoordi;
+      });
 }
 
-void NesterovBase::updateDensityCenterCur()
-{
-  updateGCellDensityCenterLocation(curCoordi_);
-}
 void NesterovBase::updateDensityCenterCurSLP()
 {
   updateGCellDensityCenterLocation(curSLPCoordi_);
@@ -3587,17 +3763,13 @@ void NesterovBase::updateDensityCenterPrevSLP()
 {
   updateGCellDensityCenterLocation(prevSLPCoordi_);
 }
-void NesterovBase::updateDensityCenterNextSLP()
-{
-  updateGCellDensityCenterLocation(nextSLPCoordi_);
-}
 
 void NesterovBase::resetMinSumOverflow()
 {
   // reset the divergence detect conditions
   minSumOverflow_ = 1e30;
   hpwlWithMinSumOverflow_ = 1e30;
-  prev_reported_overflow_unscaled_ = 0;
+  prev_reported_overflow_ = 0;
   prev_reported_hpwl_ = 0;
 }
 
@@ -3627,39 +3799,35 @@ float NesterovBase::getOverflowDenominator(const int iter) const
                   fractionOfMaxIters * pb_->nonPlaceInstsArea() * 0.05f);
 }
 
-float NesterovBase::getCurrentSumOverflowUnscaled(const int iter) const
+float NesterovBase::getCurrentSumOverflow(const int iter) const
 {
-  return getOverflowAreaUnscaled() / getOverflowDenominator(iter);
+  return getOverflowArea() / getOverflowDenominator(iter);
 }
 
 void NesterovBase::updateNextIter(const int iter)
 {
-  assert(omp_get_thread_num() == 0);
   if (isConverged_) {
     return;
   }
 
   // swap vector pointers
   std::swap(prevSLPCoordi_, curSLPCoordi_);
-  std::swap(prevSLPWireLengthGrads_, curSLPWireLengthGrads_);
-  std::swap(prevSLPDensityGrads_, curSLPDensityGrads_);
   std::swap(prevSLPSumGrads_, curSLPSumGrads_);
 
   // Prevent locked instances from moving
-#pragma omp parallel for num_threads(nbc_->getNumThreads())
-  for (size_t k = 0; k < nb_gcells_.size(); ++k) {
-    if (nb_gcells_[k]->isInstance() && nb_gcells_[k]->isLocked()) {
-      nextSLPCoordi_[k] = curSLPCoordi_[k];
-      nextSLPWireLengthGrads_[k] = curSLPWireLengthGrads_[k];
-      nextSLPDensityGrads_[k] = curSLPDensityGrads_[k];
-      nextSLPSumGrads_[k] = curSLPSumGrads_[k];
-      nextCoordi_[k] = curCoordi_[k];
-    }
-  }
+  const auto& kokkos_ctx = nbc_->getKokkosContext();
+  Kokkos::parallel_for(
+      "gpl::preserveLockedCoordinates",
+      HostRange(kokkos_ctx.space, 0, nb_gcells_.size()),
+      [&](size_t k) {
+        if (nb_gcells_[k]->isInstance() && nb_gcells_[k]->isLocked()) {
+          nextSLPCoordi_[k] = curSLPCoordi_[k];
+          nextSLPSumGrads_[k] = curSLPSumGrads_[k];
+          nextCoordi_[k] = curCoordi_[k];
+        }
+      });
 
   std::swap(curSLPCoordi_, nextSLPCoordi_);
-  std::swap(curSLPWireLengthGrads_, nextSLPWireLengthGrads_);
-  std::swap(curSLPDensityGrads_, nextSLPDensityGrads_);
   std::swap(curSLPSumGrads_, nextSLPSumGrads_);
 
   std::swap(curCoordi_, nextCoordi_);
@@ -3675,8 +3843,8 @@ void NesterovBase::updateNextIter(const int iter)
 
   const float overflowDenominator = getOverflowDenominator(iter);
 
+  sum_overflow_binormal_ = getOverflowAreaBinormal() / overflowDenominator;
   sum_overflow_ = getOverflowArea() / overflowDenominator;
-  sum_overflow_unscaled_ = getOverflowAreaUnscaled() / overflowDenominator;
 
   int64_t hpwl = nbc_->getHpwl();
 
@@ -3688,7 +3856,7 @@ void NesterovBase::updateNextIter(const int iter)
                             * 100.0;
     }
     prev_reported_hpwl_ = hpwl;
-    prev_reported_overflow_unscaled_ = sum_overflow_unscaled_;
+    prev_reported_overflow_ = sum_overflow_;
 
     std::string group_name;
     if (pb_->getGroup()) {
@@ -3719,7 +3887,7 @@ void NesterovBase::updateNextIter(const int iter)
     dbBlock* block = pb_->db()->getChip()->getBlock();
     log_->report("{:9d} | {:8.4f} | {:13.6e} | {:+7.2f}% | {:9.2e} | {:>5}",
                  iter,
-                 sum_overflow_unscaled_,
+                 sum_overflow_,
                  block->dbuToMicrons(hpwl),
                  hpwl_percent_change,
                  densityPenalty_,
@@ -3744,16 +3912,13 @@ void NesterovBase::updateNextIter(const int iter)
                getSecondNorm(curSLPSumGrads_));
   }
   debugPrint(log_, GPL, "updateNextIter", 1, "Phi: {:g}", getSumPhi());
-  debugPrint(
-      log_, GPL, "updateNextIter", 1, "Overflow: {:g}", sum_overflow_unscaled_);
+  debugPrint(log_, GPL, "updateNextIter", 1, "Overflow: {:g}", sum_overflow_);
 
   densityPenalty_ *= phiCoef;
   prev_hpwl_ = hpwl;
 
-  peak_coordi_distance_ = std::max(peak_coordi_distance_, coordiDistance_);
-
-  if (iter > 50 && minSumOverflow_ > sum_overflow_unscaled_) {
-    minSumOverflow_ = sum_overflow_unscaled_;
+  if (iter > 50 && minSumOverflow_ > sum_overflow_) {
+    minSumOverflow_ = sum_overflow_;
     hpwlWithMinSumOverflow_ = prev_hpwl_;
   }
 }
@@ -3811,8 +3976,8 @@ void NesterovBase::nesterovUpdateCoordinates(float coeff)
       const NesterovDeviceContext::DensityIterResult r
           = nb_device_ctx_->densitySolveIteration(
               region_density_field_.get(), SlpSlot::Next, want_sum_phi);
-      bg_.setOverflowAreas(static_cast<int64_t>(r.overflow_area),
-                           static_cast<int64_t>(r.overflow_area_unscaled));
+      bg_.setOverflowAreas(static_cast<int64_t>(r.overflow_area_binormal),
+                           static_cast<int64_t>(r.overflow_area));
       sumPhi_ = r.sum_phi;
       commitCoordsToDeviceState(SlpSlot::Next);
       host_coords_fresh_ = false;
@@ -3830,31 +3995,34 @@ void NesterovBase::nesterovUpdateCoordinates(float coeff)
   // Independent writes to nextCoordi_[k] / nextSLPCoordi_[k] — trivially
   // parallel, bit-identical to the serial version.
   const size_t numGCells = nb_gcells_.size();
-#pragma omp parallel for num_threads(nbc_->getNumThreads())
-  for (size_t k = 0; k < numGCells; k++) {
-    GCell* curGCell = nb_gcells_[k];
-    if (curGCell->isLocked()) {
-      nextCoordi_[k] = curCoordi_[k];
-      nextSLPCoordi_[k] = curSLPCoordi_[k];
-      continue;
-    }
+  const auto& kokkos_ctx = nbc_->getKokkosContext();
+  Kokkos::parallel_for(
+      "gpl::updateCoordinates",
+      HostRange(kokkos_ctx.space, 0, numGCells),
+      [&](size_t k) {
+        GCell* curGCell = nb_gcells_[k];
+        if (curGCell->isLocked()) {
+          nextCoordi_[k] = curCoordi_[k];
+          nextSLPCoordi_[k] = curSLPCoordi_[k];
+          return;
+        }
 
-    FloatPoint nextCoordi(
-        curSLPCoordi_[k].x + stepLength_ * curSLPSumGrads_[k].x,
-        curSLPCoordi_[k].y + stepLength_ * curSLPSumGrads_[k].y);
+        FloatPoint nextCoordi(
+            curSLPCoordi_[k].x + stepLength_ * curSLPSumGrads_[k].x,
+            curSLPCoordi_[k].y + stepLength_ * curSLPSumGrads_[k].y);
 
-    FloatPoint nextSLPCoordi(
-        nextCoordi.x + coeff * (nextCoordi.x - curCoordi_[k].x),
-        nextCoordi.y + coeff * (nextCoordi.y - curCoordi_[k].y));
+        FloatPoint nextSLPCoordi(
+            nextCoordi.x + coeff * (nextCoordi.x - curCoordi_[k].x),
+            nextCoordi.y + coeff * (nextCoordi.y - curCoordi_[k].y));
 
-    nextCoordi_[k]
-        = FloatPoint(getDensityCoordiLayoutInsideX(curGCell, nextCoordi.x),
-                     getDensityCoordiLayoutInsideY(curGCell, nextCoordi.y));
+        nextCoordi_[k]
+            = FloatPoint(getDensityCoordiLayoutInsideX(curGCell, nextCoordi.x),
+                         getDensityCoordiLayoutInsideY(curGCell, nextCoordi.y));
 
-    nextSLPCoordi_[k]
-        = FloatPoint(getDensityCoordiLayoutInsideX(curGCell, nextSLPCoordi.x),
-                     getDensityCoordiLayoutInsideY(curGCell, nextSLPCoordi.y));
-  }
+        nextSLPCoordi_[k] = FloatPoint(
+            getDensityCoordiLayoutInsideX(curGCell, nextSLPCoordi.x),
+            getDensityCoordiLayoutInsideY(curGCell, nextSLPCoordi.y));
+      });
 
   if (io_) {
     io_->computeNext();
@@ -3874,7 +4042,7 @@ void NesterovBase::nesterovAdjustPhi()
   // dynamic adjustment for
   // better convergence with
   // large designs
-  if (!nbVars_.isMaxPhiCoefChanged && sum_overflow_unscaled_ < 0.35f) {
+  if (!nbVars_.isMaxPhiCoefChanged && sum_overflow_ < 0.35f) {
     nbVars_.isMaxPhiCoefChanged = true;
     nbVars_.maxPhiCoef *= 0.99;
   }
@@ -3894,27 +4062,24 @@ void NesterovBase::saveSnapshot()
   // values, not zeros.
   pullSlpFromDevice();
 
-  // save snapshots for routability-driven
+  // Save snapshot for divergence recovery.
   snapshotCoordi_ = curCoordi_;
   snapshotSLPCoordi_ = curSLPCoordi_;
   snapshotSLPSumGrads_ = curSLPSumGrads_;
-  snapshotPrevSLPSumGrads_ = prevSLPSumGrads_;
   snapshotDensityPenalty_ = densityPenalty_;
   snapshotStepLength_ = stepLength_;
+  snapshot_saved_ = true;
   if (io_) {
     io_->saveSnapshot();
   }
 }
 
-bool NesterovBase::checkConvergence(int gpl_iter_count,
-                                    int routability_gpl_iter_count,
-                                    RouteBase* rb)
+bool NesterovBase::checkConvergence(int gpl_iter_count, RouteBase* rb)
 {
-  assert(omp_get_thread_num() == 0);
   if (isConverged_) {
     return true;
   }
-  if (sum_overflow_unscaled_ <= npVars_->targetOverflow) {
+  if (sum_overflow_ <= npVars_->targetOverflow) {
     const bool has_group = pb_->getGroup();
     const std::string group_name = has_group ? pb_->getGroup()->getName() : "";
     const int final_iter = gpl_iter_count;
@@ -3922,7 +4087,7 @@ bool NesterovBase::checkConvergence(int gpl_iter_count,
 
     log_->report("{:9d} | {:8.4f} | {:13.6e} | {:>8} | {:9.2e} | {:>5}",
                  final_iter,
-                 sum_overflow_unscaled_,
+                 sum_overflow_,
                  block->dbuToMicrons(nbc_->getHpwl()),
                  "",  // No % delta
                  densityPenalty_,
@@ -3940,13 +4105,6 @@ bool NesterovBase::checkConvergence(int gpl_iter_count,
       log_->info(
           GPL, 1001, "Global placement finished at iteration {}", final_iter);
       log_->metric("gpl__convergence__iteration", final_iter);
-      if (npVars_->routability_driven_mode) {
-        log_->info(GPL,
-                   1017,
-                   "Routability mode iteration count: {}",
-                   routability_gpl_iter_count);
-        log_->metric("gpl__routability__iteration", routability_gpl_iter_count);
-      }
     }
 
     if (npVars_->routability_driven_mode) {
@@ -4012,13 +4170,18 @@ bool NesterovBase::checkConvergence(int gpl_iter_count,
                  uniformTargetDensity_);
     }
 
-#pragma omp parallel for num_threads(nbc_->getNumThreads())
-    for (auto& gCell : nb_gcells_) {
-      if (!gCell->isInstance()) {
-        continue;
-      }
-      gCell->lock();
-    }
+    const auto& kokkos_ctx = nbc_->getKokkosContext();
+    Kokkos::parallel_for("gpl::lockConvergedCells",
+                         HostRange(kokkos_ctx.space, 0, nb_gcells_.size()),
+                         [&](std::size_t index) {
+                           auto it = nb_gcells_.begin() + index;
+                           auto& gCell
+                               = *it;  // Host iteration over the placement data
+                           if (!gCell->isInstance()) {
+                             return;
+                           }
+                           gCell->lock();
+                         });
 
     isConverged_ = true;
     return true;
@@ -4027,32 +4190,9 @@ bool NesterovBase::checkConvergence(int gpl_iter_count,
   return false;
 }
 
-// Displacement is not monotone over a run: it is small while the penalty is
-// still weak, peaks as the cells spread, and falls again as the placement
-// settles. So "settled" cannot mean "small" - it has to mean "down from the
-// peak". The quiet opening stretch also reads as settled by that test, which
-// is harmless because every caller conjoins this with an overflow gate that
-// the opening stretch cannot pass.
-bool NesterovBase::isSettled() const
-{
-  if (peak_coordi_distance_ <= 0) {
-    return false;
-  }
-  return coordiDistance_ <= kSettleFraction * peak_coordi_distance_;
-}
-
-float NesterovBase::getSettleRatio() const
-{
-  if (peak_coordi_distance_ <= 0) {
-    return 1.0f;
-  }
-  return coordiDistance_ / peak_coordi_distance_;
-}
-
 bool NesterovBase::checkDivergence()
 {
-  if (sum_overflow_unscaled_ < 0.2f
-      && sum_overflow_unscaled_ - minSumOverflow_ >= 0.02f
+  if (sum_overflow_ < 0.2f && sum_overflow_ - minSumOverflow_ >= 0.02f
       && hpwlWithMinSumOverflow_ * 1.2f < prev_hpwl_) {
     isDiverged_ = true;
     log_->warn(GPL, 323, "Divergence detected between consecutive iterations");
@@ -4067,9 +4207,8 @@ bool NesterovBase::checkDivergence()
   // itself, so the gate is no longer load bearing, and a design whose overflow
   // stalls above 0.2 is no longer left with divergence detection switched off
   // for the rest of the run.
-  if (prev_reported_overflow_unscaled_ > 0 && prev_reported_hpwl_ > 0) {
-    float overflow_change
-        = sum_overflow_unscaled_ - prev_reported_overflow_unscaled_;
+  if (prev_reported_overflow_ > 0 && prev_reported_hpwl_ > 0) {
+    const float overflow_change = sum_overflow_ - prev_reported_overflow_;
     float hpwl_increase = (static_cast<float>(prev_hpwl_ - prev_reported_hpwl_))
                           / static_cast<float>(prev_reported_hpwl_);
 
@@ -4090,20 +4229,19 @@ bool NesterovBase::checkDivergence()
   return isDiverged_;
 }
 
-bool NesterovBase::revertToSnapshot()
+void NesterovBase::revertToSnapshot()
 {
-  if (isConverged_) {
-    return true;
+  if (isConverged_ || !snapshot_saved_) {
+    return;
   }
-  // CPU semantics keep the pre-revert prevSLP coords (they are NOT part of
-  // the snapshot) and push them back to device below. With the
+  // CPU semantics keep the pre-revert prevSLP coords and grads (they are NOT
+  // part of the snapshot) and push them back to device below. With the
   // device-resident pipeline the host copies are stale — refresh first.
-  pullCoordsFromDevice();
+  pullSlpFromDevice();
   // revert back the current density penality
   curCoordi_ = snapshotCoordi_;
   curSLPCoordi_ = snapshotSLPCoordi_;
   curSLPSumGrads_ = snapshotSLPSumGrads_;
-  prevSLPSumGrads_ = snapshotPrevSLPSumGrads_;
   densityPenalty_ = snapshotDensityPenalty_;
   stepLength_ = snapshotStepLength_;
   if (io_) {
@@ -4133,9 +4271,7 @@ bool NesterovBase::revertToSnapshot()
   // clear the baseline so the next comparison starts from where the revert
   // landed.
   prev_reported_hpwl_ = 0;
-  prev_reported_overflow_unscaled_ = 0;
-
-  return true;
+  prev_reported_overflow_ = 0;
 }
 
 void NesterovBaseCommon::moveGCell(odb::dbInst* db_inst)
@@ -4266,14 +4402,16 @@ void NesterovBase::updateGCellState()
       }
 
       gcell->setDensitySize(densitySizeX, densitySizeY);
-      gcell->setDensityScale(scaleX * scaleY);
+      gcell->setSmoothingScale(scaleX * scaleY);
 
       // analogous to NesterovBase::initDensity1()
       updateDensityCoordiLayoutInside(gcell);
+      const FloatPoint pt(gcell->dCx(), gcell->dCy());
       curSLPCoordi_[gcells_index] = prevSLPCoordi_[gcells_index]
-          = curCoordi_[gcells_index] = initCoordi_[gcells_index]
-          = snapshotCoordi_[gcells_index] = snapshotSLPCoordi_[gcells_index]
-          = FloatPoint(gcell->dCx(), gcell->dCy());
+          = curCoordi_[gcells_index] = pt;
+      if (snapshot_saved_) {
+        snapshotCoordi_[gcells_index] = snapshotSLPCoordi_[gcells_index] = pt;
+      }
 
       // Gradients are left to NesterovPlace::refreshCurGradients(), which
       // evaluates every GCell once the whole repair has landed. The prev slot
@@ -4331,12 +4469,11 @@ size_t NesterovBaseCommon::createCbkGCell(odb::dbInst* db_inst)
 {
   debugPrint(
       log_, GPL, "callbacks", 2, "NBC createCbkGCell {}", db_inst->getName());
-  Instance pb_inst(db_inst, pbc_.get(), log_);
+  Instance pb_inst(db_inst, pbc_.get());
 
   pb_insts_stor_.push_back(pb_inst);
   GCell gcell(&pb_insts_stor_.back());
   gCellStor_.push_back(gcell);
-  minRcCellSize_.emplace_back(gcell.lx(), gcell.ly(), gcell.ux(), gcell.uy());
   GCell* gcell_ptr = &gCellStor_.back();
   gCellMap_[gcell_ptr->insts()[0]] = gcell_ptr;
   db_inst_to_nbc_index_map_[db_inst] = gCellStor_.size() - 1;
@@ -4477,7 +4614,6 @@ NesterovBaseCommon::destroyCbkGCell(odb::dbInst* db_inst)
   std::optional<std::pair<odb::dbInst*, size_t>> replacement = std::nullopt;
   if (index_remove != last_index) {
     std::swap(gCellStor_[index_remove], gCellStor_[last_index]);
-    std::swap(minRcCellSize_[index_remove], minRcCellSize_[last_index]);
 
     odb::dbInst* swapped_inst = gCellStor_[index_remove].insts()[0]->dbInst();
     db_inst_to_nbc_index_map_[swapped_inst] = index_remove;
@@ -4492,7 +4628,6 @@ NesterovBaseCommon::destroyCbkGCell(odb::dbInst* db_inst)
   deleted_gcells_count_++;
 
   gCellStor_.pop_back();
-  minRcCellSize_.pop_back();
   return replacement;
 }
 
@@ -4525,33 +4660,6 @@ void NesterovBase::cutFillerCells(int64_t inflation_area)
        i >= 0 && removed_count < max_fllers_to_remove;
        --i) {
     if (nb_gcells_[i]->isFiller()) {
-      const GCell& removed = fillerStor_[nb_gcells_[i].getStorageIndex()];
-      removed_fillers_.push_back(RemovedFillerState{
-          .gcell = removed,
-          .curSLPCoordi = curSLPCoordi_[i],
-          .curSLPWireLengthGrads = curSLPWireLengthGrads_[i],
-          .curSLPDensityGrads = curSLPDensityGrads_[i],
-          .curSLPSumGrads = curSLPSumGrads_[i],
-
-          .nextSLPCoordi = nextSLPCoordi_[i],
-          .nextSLPWireLengthGrads = nextSLPWireLengthGrads_[i],
-          .nextSLPDensityGrads = nextSLPDensityGrads_[i],
-          .nextSLPSumGrads = nextSLPSumGrads_[i],
-
-          .prevSLPCoordi = prevSLPCoordi_[i],
-          .prevSLPWireLengthGrads = prevSLPWireLengthGrads_[i],
-          .prevSLPDensityGrads = prevSLPDensityGrads_[i],
-          .prevSLPSumGrads = prevSLPSumGrads_[i],
-
-          .curCoordi = curCoordi_[i],
-          .nextCoordi = nextCoordi_[i],
-          .initCoordi = initCoordi_[i],
-
-          .snapshotCoordi = snapshotCoordi_[i],
-          .snapshotSLPCoordi = snapshotSLPCoordi_[i],
-          .snapshotSLPSumGrads = snapshotSLPSumGrads_[i],
-          .snapshotPrevSLPSumGrads = snapshotPrevSLPSumGrads_[i]});
-
       destroyFillerGCell(i);
       availableFillerArea -= single_filler_area;
       inflation_area -= single_filler_area;
@@ -4627,8 +4735,22 @@ void NesterovBase::cutFillerCells(int64_t inflation_area)
   rebuildNbDeviceCtx();
 }
 
+void NesterovBase::ensureFillerIndexMap()
+{
+  if (filler_stor_index_to_nb_index_.size() == fillerStor_.size()) {
+    return;
+  }
+  filler_stor_index_to_nb_index_.assign(fillerStor_.size(), 0);
+  for (size_t idx = 0; idx < nb_gcells_.size(); ++idx) {
+    if (!nb_gcells_[idx].isNesterovBaseCommon()) {
+      filler_stor_index_to_nb_index_[nb_gcells_[idx].getStorageIndex()] = idx;
+    }
+  }
+}
+
 void NesterovBase::destroyFillerGCell(size_t nb_index_remove)
 {
+  ensureFillerIndexMap();
   debugPrint(log_,
              GPL,
              "callbacks",
@@ -4666,120 +4788,18 @@ void NesterovBase::destroyFillerGCell(size_t nb_index_remove)
   }
   swapAndPopParallelVectors(nb_index_remove, nb_last_index);
   nb_gcells_.pop_back();
-  filler_stor_index_to_nb_index_.erase(stor_index_remove);
   if (nb_index_remove != nb_last_index) {
     rebindHandleIndex(nb_index_remove);
   }
 
   if (stor_index_remove != stor_last_index) {
-    size_t replacer_index
-        = filler_stor_index_to_nb_index_.find(stor_last_index)->second;
+    size_t replacer_index = filler_stor_index_to_nb_index_[stor_last_index];
     std::swap(fillerStor_[stor_index_remove], fillerStor_[stor_last_index]);
     nb_gcells_[replacer_index].updateHandle(this, stor_index_remove);
     filler_stor_index_to_nb_index_[stor_index_remove] = replacer_index;
   }
+  filler_stor_index_to_nb_index_.pop_back();
   fillerStor_.pop_back();
-}
-
-void NesterovBase::restoreRemovedFillers()
-{
-  pullCoordsFromDevice();
-  debugPrint(log_,
-             GPL,
-             "routability",
-             1,
-             "Restoring {} previously removed fillers.",
-             removed_fillers_.size());
-
-  if (removed_fillers_.empty()) {
-    return;
-  }
-
-  size_t num_fill_before = fillerStor_.size();
-  int64_t area_before = totalFillerArea_;
-
-  for (const auto& filler : removed_fillers_) {
-    fillerStor_.push_back(filler.gcell);
-    size_t new_index = fillerStor_.size() - 1;
-    nb_gcells_.emplace_back(this, new_index);
-    filler_stor_index_to_nb_index_[new_index] = nb_gcells_.size() - 1;
-
-    appendParallelVectors();
-    size_t idx = nb_gcells_.size() - 1;
-    debugPrint(log_, GPL, "callbacks", 2, "restore filler nb index:  {}", idx);
-    // Restore parallel vector data
-    curSLPCoordi_[idx] = filler.curSLPCoordi;
-    curSLPWireLengthGrads_[idx] = filler.curSLPWireLengthGrads;
-    curSLPDensityGrads_[idx] = filler.curSLPDensityGrads;
-    curSLPSumGrads_[idx] = filler.curSLPSumGrads;
-
-    nextSLPCoordi_[idx] = filler.nextSLPCoordi;
-    nextSLPWireLengthGrads_[idx] = filler.nextSLPWireLengthGrads;
-    nextSLPDensityGrads_[idx] = filler.nextSLPDensityGrads;
-    nextSLPSumGrads_[idx] = filler.nextSLPSumGrads;
-
-    prevSLPCoordi_[idx] = filler.prevSLPCoordi;
-    prevSLPWireLengthGrads_[idx] = filler.prevSLPWireLengthGrads;
-    prevSLPDensityGrads_[idx] = filler.prevSLPDensityGrads;
-    prevSLPSumGrads_[idx] = filler.prevSLPSumGrads;
-
-    curCoordi_[idx] = filler.curCoordi;
-    nextCoordi_[idx] = filler.nextCoordi;
-    initCoordi_[idx] = filler.initCoordi;
-
-    snapshotCoordi_[idx] = filler.snapshotCoordi;
-    snapshotSLPCoordi_[idx] = filler.snapshotSLPCoordi;
-    snapshotSLPSumGrads_[idx] = filler.snapshotSLPSumGrads;
-    snapshotPrevSLPSumGrads_[idx] = filler.snapshotPrevSLPSumGrads;
-
-    totalFillerArea_ += getFillerCellArea();
-  }
-
-  size_t num_fill_after = fillerStor_.size();
-  int64_t area_after = totalFillerArea_;
-
-  double rel_count_change
-      = (num_fill_before > 0)
-            ? (static_cast<double>(num_fill_after - num_fill_before)
-               / num_fill_before)
-                  * 100.0
-            : 0.0;
-
-  double rel_area_change = (area_before > 0)
-                               ? (static_cast<double>(area_after - area_before)
-                                  / static_cast<double>(area_before))
-                                     * 100.0
-                               : 0.0;
-
-  dbBlock* block = pb_->db()->getChip()->getBlock();
-  double area_before_um = block->dbuAreaToMicrons(area_before);
-  double area_after_um = block->dbuAreaToMicrons(area_after);
-
-  debugPrint(log_,
-             GPL,
-             "routability",
-             1,
-             "Number of fillers before restoration {} and after {} . Relative "
-             "change: {:+.2f}%%",
-             num_fill_before,
-             num_fill_after,
-             rel_count_change);
-
-  debugPrint(log_,
-             GPL,
-             "routability",
-             1,
-             "Total filler area before restoration {:.2f} and after {:.2f} "
-             "(um^2). Relative change: {:+.2f}%%",
-             area_before_um,
-             area_after_um,
-             rel_area_change);
-
-  removed_fillers_.clear();
-
-  // Symmetric with cutFillerCells: nb_gcells_ has grown back; rebuild the
-  // GPU device context against the new size.
-  rebuildNbDeviceCtx();
 }
 
 void NesterovBase::redistributeFillerCells()
@@ -4803,8 +4823,8 @@ void NesterovBase::redistributeFillerCells()
     const double scaled_bin_area
         = static_cast<double>(bin.getBinArea()) * bin.getTargetDensity();
     const double free = scaled_bin_area
-                        - static_cast<double>(bin.instPlacedArea())
-                        - static_cast<double>(bin.getNonPlaceArea());
+                        - static_cast<double>(bin.getInstPlacedArea())
+                        - static_cast<double>(bin.getNonPlaceAreaBinormal());
     free_capacity[b] = std::max(0.0, free);
     total_free_capacity += free_capacity[b];
   }
@@ -4904,13 +4924,14 @@ void NesterovBase::redistributeFillerCells()
     prevSLPCoordi_[i] = pos;
     nextCoordi_[i] = pos;
     nextSLPCoordi_[i] = pos;
-    initCoordi_[i] = pos;
-    snapshotCoordi_[i] = pos;
-    snapshotSLPCoordi_[i] = pos;
+    if (snapshot_saved_) {
+      snapshotCoordi_[i] = pos;
+      snapshotSLPCoordi_[i] = pos;
+    }
 
     // Reset the gradients
-    curSLPWireLengthGrads_[i] = FloatPoint();
-    curSLPDensityGrads_[i] = FloatPoint();
+    wireLengthGrads_[i] = FloatPoint();
+    densityGrads_[i] = FloatPoint();
     curSLPSumGrads_[i] = FloatPoint();
 
     --remaining_in_bin;
@@ -5052,27 +5073,21 @@ void NesterovBase::swapAndPopParallelVectors(size_t remove_index,
              last_index);
 
   // Avoid modifying this if snapshot has not been saved yet.
-  if (curSLPCoordi_.size() == snapshotCoordi_.size()) {
+  if (snapshot_saved_) {
     swapAndPop(snapshotCoordi_, remove_index, last_index);
     swapAndPop(snapshotSLPCoordi_, remove_index, last_index);
     swapAndPop(snapshotSLPSumGrads_, remove_index, last_index);
-    swapAndPop(snapshotPrevSLPSumGrads_, remove_index, last_index);
   }
   swapAndPop(curSLPCoordi_, remove_index, last_index);
-  swapAndPop(curSLPWireLengthGrads_, remove_index, last_index);
-  swapAndPop(curSLPDensityGrads_, remove_index, last_index);
   swapAndPop(curSLPSumGrads_, remove_index, last_index);
   swapAndPop(nextSLPCoordi_, remove_index, last_index);
-  swapAndPop(nextSLPWireLengthGrads_, remove_index, last_index);
-  swapAndPop(nextSLPDensityGrads_, remove_index, last_index);
   swapAndPop(nextSLPSumGrads_, remove_index, last_index);
   swapAndPop(prevSLPCoordi_, remove_index, last_index);
-  swapAndPop(prevSLPWireLengthGrads_, remove_index, last_index);
-  swapAndPop(prevSLPDensityGrads_, remove_index, last_index);
   swapAndPop(prevSLPSumGrads_, remove_index, last_index);
+  swapAndPop(wireLengthGrads_, remove_index, last_index);
+  swapAndPop(densityGrads_, remove_index, last_index);
   swapAndPop(curCoordi_, remove_index, last_index);
   swapAndPop(nextCoordi_, remove_index, last_index);
-  swapAndPop(initCoordi_, remove_index, last_index);
 }
 
 void NesterovBase::rebindHandleIndex(size_t nb_index)
@@ -5101,8 +5116,10 @@ void NesterovBase::rebindHandleIndex(size_t nb_index)
     return;
   }
 
-  auto it = filler_stor_index_to_nb_index_.find(stor_index);
-  if (it == filler_stor_index_to_nb_index_.end()) {
+  if (filler_stor_index_to_nb_index_.empty()) {
+    return;
+  }
+  if (stor_index >= filler_stor_index_to_nb_index_.size()) {
     debugPrint(log_,
                GPL,
                "callbacks",
@@ -5112,32 +5129,26 @@ void NesterovBase::rebindHandleIndex(size_t nb_index)
                stor_index);
     return;
   }
-  it->second = nb_index;
+  filler_stor_index_to_nb_index_[stor_index] = nb_index;
 }
 
 void NesterovBase::appendParallelVectors()
 {
-  if (curSLPCoordi_.size() == snapshotCoordi_.size()) {
+  if (snapshot_saved_) {
     snapshotCoordi_.emplace_back();
     snapshotSLPCoordi_.emplace_back();
     snapshotSLPSumGrads_.emplace_back();
-    snapshotPrevSLPSumGrads_.emplace_back();
   }
   curSLPCoordi_.emplace_back();
-  curSLPWireLengthGrads_.emplace_back();
-  curSLPDensityGrads_.emplace_back();
   curSLPSumGrads_.emplace_back();
   nextSLPCoordi_.emplace_back();
-  nextSLPWireLengthGrads_.emplace_back();
-  nextSLPDensityGrads_.emplace_back();
   nextSLPSumGrads_.emplace_back();
   prevSLPCoordi_.emplace_back();
-  prevSLPWireLengthGrads_.emplace_back();
-  prevSLPDensityGrads_.emplace_back();
   prevSLPSumGrads_.emplace_back();
+  wireLengthGrads_.emplace_back();
+  densityGrads_.emplace_back();
   curCoordi_.emplace_back();
   nextCoordi_.emplace_back();
-  initCoordi_.emplace_back();
 }
 
 void NesterovBaseCommon::printGCells()
@@ -5197,35 +5208,29 @@ void NesterovBase::writeGCellVectorsToCSV(const std::string& filename,
     file << ",insts_size,gPins_size";
     file << ",lx,ly,ux,uy";
     file << ",dLx,dLy,dUx,dUy";
-    file << ",densityScale,gradientX,gradientY";
+    file << ",smoothingScale,gradientX,gradientY";
 
     auto add_header = [&](const std::string& name) {
       file << "," << name << "_x" << "," << name << "_y";
     };
 
     add_header("curSLPCoordi");
-    add_header("curSLPWireLengthGrads");
-    add_header("curSLPDensityGrads");
+    add_header("wireLengthGrads");
+    add_header("densityGrads");
     add_header("curSLPSumGrads");
 
     add_header("nextSLPCoordi");
-    add_header("nextSLPWireLengthGrads");
-    add_header("nextSLPDensityGrads");
     add_header("nextSLPSumGrads");
 
     add_header("prevSLPCoordi");
-    add_header("prevSLPWireLengthGrads");
-    add_header("prevSLPDensityGrads");
     add_header("prevSLPSumGrads");
 
     add_header("curCoordi");
     add_header("nextCoordi");
-    add_header("initCoordi");
 
     add_header("snapshotCoordi");
     add_header("snapshotSLPCoordi");
     add_header("snapshotSLPSumGrads");
-    add_header("snapshotPrevSLPSumGrads");
 
     file << "\n";
   }
@@ -5244,29 +5249,29 @@ void NesterovBase::writeGCellVectorsToCSV(const std::string& filename,
     };
 
     add_value(curSLPCoordi_);
-    add_value(curSLPWireLengthGrads_);
-    add_value(curSLPDensityGrads_);
+    add_value(wireLengthGrads_);
+    add_value(densityGrads_);
     add_value(curSLPSumGrads_);
 
     add_value(nextSLPCoordi_);
-    add_value(nextSLPWireLengthGrads_);
-    add_value(nextSLPDensityGrads_);
     add_value(nextSLPSumGrads_);
 
     add_value(prevSLPCoordi_);
-    add_value(prevSLPWireLengthGrads_);
-    add_value(prevSLPDensityGrads_);
     add_value(prevSLPSumGrads_);
 
     add_value(curCoordi_);
     add_value(nextCoordi_);
-    add_value(initCoordi_);
 
-    if (snapshotCoordi_.size() == curSLPCoordi_.size()) {
+    if (snapshot_saved_) {
       add_value(snapshotCoordi_);
       add_value(snapshotSLPCoordi_);
       add_value(snapshotSLPSumGrads_);
-      add_value(snapshotPrevSLPSumGrads_);
+    } else {
+      // Snapshot vectors are allocated on the first snapshot; write zeros
+      // until then so every row matches the header.
+      for (int k = 0; k < 3; ++k) {
+        file << ",0,0";
+      }
     }
 
     file << "\n";
@@ -5275,23 +5280,9 @@ void NesterovBase::writeGCellVectorsToCSV(const std::string& filename,
   file.close();
 }
 
-static float getOverlapDensityArea(const Bin& bin, const GCell* cell)
-{
-  const int rectLx = std::max(bin.lx(), cell->dLx());
-  const int rectLy = std::max(bin.ly(), cell->dLy());
-  const int rectUx = std::min(bin.ux(), cell->dUx());
-  const int rectUy = std::min(bin.uy(), cell->dUy());
-
-  if (rectLx >= rectUx || rectLy >= rectUy) {
-    return 0;
-  }
-  return static_cast<float>(rectUx - rectLx)
-         * static_cast<float>(rectUy - rectLy);
-}
-
-static int64_t getOverlapArea(const Bin* bin,
-                              const Instance* inst,
-                              int dbu_per_micron)
+static int64_t getOverlapAreaBinormal(const Bin* bin,
+                                      const Instance* inst,
+                                      int dbu_per_micron)
 {
   int rectLx = std::max(bin->lx(), inst->lx()),
       rectLy = std::max(bin->ly(), inst->ly()),
@@ -5358,9 +5349,13 @@ static float calculateBiVariateNormalCDF(biNormalParameters i)
   const float y1 = (i.meanY - i.ly) / (std::sqrt(2) * i.sigmaY);
   const float y2 = (i.meanY - i.uy) / (std::sqrt(2) * i.sigmaY);
 
-  return 0.25
-         * (std::erf(x1) * std::erf(y1) + std::erf(x2) * std::erf(y2)
-            - std::erf(x1) * std::erf(y2) - std::erf(x2) * std::erf(y1));
+  // cr_erff rather than std::erf: libm's last bit varies with the host's
+  // glibc version, which would make placement depend on the host.
+  const float ex1 = cr_erff(x1);
+  const float ex2 = cr_erff(x2);
+  const float ey1 = cr_erff(y1);
+  const float ey2 = cr_erff(y2);
+  return 0.25 * (ex1 * ey1 + ex2 * ey2 - ex1 * ey2 - ex2 * ey1);
 }
 //
 // https://codingforspeed.com/using-faster-exponential-approximation/

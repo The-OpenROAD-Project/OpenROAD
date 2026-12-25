@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -501,6 +502,18 @@ class frLayer
   }
   void setAreaConstraint(frAreaConstraint* in) { areaConstraint_ = in; }
   frAreaConstraint* getAreaConstraint() { return areaConstraint_; }
+  // Only unconditional minimum area rules apply here. Conditional LEF58_AREA
+  // rules like RECTWIDTH and EXCEPTRECTANGLE are deliberately ignored.
+  int64_t getMinArea() const
+  {
+    int64_t min_area = areaConstraint_ ? areaConstraint_->getMinArea() : 0;
+    for (const auto* con : lef58AreaConstraints_) {
+      if (con->isUnconditional()) {
+        min_area = std::max(min_area, con->getMinArea());
+      }
+    }
+    return min_area;
+  }
   void setMinStepConstraint(frMinStepConstraint* in)
   {
     minStepConstraint_ = in;
@@ -693,6 +706,22 @@ class frLayer
   bool hasKeepOutZoneConstraints() const
   {
     return !keepOutZoneConstraints_.empty();
+  }
+
+  void addEnclosureTableConstraint(frLef58EnclosureTableConstraint* in)
+  {
+    enclosureTableConstraints_.push_back(in);
+  }
+
+  const std::vector<frLef58EnclosureTableConstraint*>&
+  getEnclosureTableConstraints() const
+  {
+    return enclosureTableConstraints_;
+  }
+
+  bool hasEnclosureTableConstraints() const
+  {
+    return !enclosureTableConstraints_.empty();
   }
 
   void addSpacingRangeConstraint(frSpacingRangeConstraint* in)
@@ -979,6 +1008,7 @@ class frLayer
   std::vector<frLef58AreaConstraint*> lef58AreaConstraints_;
   std::vector<frLef58AreaConstraint*> lef58AreaConstraintsRectWidth_;
   std::vector<frLef58KeepOutZoneConstraint*> keepOutZoneConstraints_;
+  std::vector<frLef58EnclosureTableConstraint*> enclosureTableConstraints_;
   std::vector<frSpacingRangeConstraint*> spacingRangeConstraints_;
   std::vector<frLef58TwoWiresForbiddenSpcConstraint*>
       twForbiddenSpcConstraints_;

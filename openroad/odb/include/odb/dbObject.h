@@ -110,6 +110,7 @@ enum dbObjectType
   dbTechLayerObj,
   dbTechLayerAreaRuleObj,
   dbTechLayerArraySpacingRuleObj,
+  dbTechLayerCoreEdgeLengthRuleObj,
   dbTechLayerCornerSpacingRuleObj,
   dbTechLayerCutClassRuleObj,
   dbTechLayerCutEnclosureRuleObj,
@@ -120,6 +121,8 @@ enum dbObjectType
   dbTechLayerEolExtensionRuleObj,
   dbTechLayerEolKeepOutRuleObj,
   dbTechLayerForbiddenSpacingRuleObj,
+  dbTechLayerImplantSpacingRuleObj,
+  dbTechLayerImplantWidthRuleObj,
   dbTechLayerKeepOutZoneRuleObj,
   dbTechLayerMaxSpacingRuleObj,
   dbTechLayerMinCutRuleObj,
@@ -169,9 +172,11 @@ class dbDatabase;
 class dbObject
 {
  public:
+  using ID = uint32_t;  // TODO: make a strong int and fix all uses.
+
   dbObjectType getObjectType() const;
   dbDatabase* getDb() const;
-  uint32_t getId() const;
+  ID getId() const;
   const char* getTypeName() const;
   std::string getName() const;
   bool isValid() const;

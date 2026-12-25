@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <string>
 #include <thread>
 #include <utility>
@@ -16,6 +17,7 @@
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "renderer_controls.h"
 #include "tile_generator.h"
 #include "web/core.h"
 #include "web_chart.h"
@@ -128,7 +130,7 @@ TEST(SessionRegistryTest, BroadcastAndWaitFencesComplete)
   auto token = registry.add(
       [&received](const std::string& json) { received = json; },
       [&received](const std::string& json, std::function<void()> fence) {
-        std::thread([&received, json, fence = std::move(fence)]() {
+        std::thread([&received, json, fence = std::move(fence)] {
           received = json;
           fence();
         }).detach();
@@ -203,8 +205,8 @@ TEST(SessionRegistryTest, WaitForClientCanBeInterrupted)
   std::atomic<bool> waiting{false};
   bool got_client = true;
 
-  std::thread waiter([&]() {
-    got_client = registry.waitForClient(/*timeout_seconds=*/30, [&]() {
+  std::thread waiter([&] {
+    got_client = registry.waitForClient(/*timeout_seconds=*/30, [&] {
       waiting.store(true);
       return interrupted.load();
     });
@@ -225,12 +227,62 @@ TEST(SessionRegistryTest, WaitForClientCanBeInterrupted)
   EXPECT_LT(elapsed, std::chrono::seconds(5));
 }
 
+// An interrupt can land between the waiter's predicate check and its wait; a
+// notify that skips the registry's mutex is lost there, and the wait runs to
+// its timeout.  The random delay sweeps the interrupt across that window.
+TEST(SessionRegistryTest, InterruptIsNeverLost)
+{
+  constexpr int kIterations = 1000;
+  constexpr int kStop = -1;
+  SessionRegistry registry;
+  std::atomic<bool> interrupted{false};
+  std::atomic<int> go{0};
+  std::atomic<int> done{0};
+  std::atomic<int> stalls{0};
+
+  std::thread waiter([&] {
+    for (int i = 1;; ++i) {
+      int turn = 0;
+      while ((turn = go.load()) != i && turn != kStop) {
+      }
+      if (turn == kStop) {
+        return;
+      }
+      const auto start = std::chrono::steady_clock::now();
+      registry.waitForClient(/*timeout_seconds=*/1,
+                             [&] { return interrupted.load(); });
+      if (std::chrono::steady_clock::now() - start >= std::chrono::seconds(1)) {
+        ++stalls;
+      }
+      done.store(i);
+    }
+  });
+
+  std::mt19937 rng(1);  // NOLINT(bugprone-random-generator-seed)
+  std::uniform_int_distribution<int> delay_ns(0, 2000);
+  for (int i = 1; i <= kIterations && stalls.load() == 0; ++i) {
+    interrupted.store(false);
+    go.store(i);
+    const auto until = std::chrono::steady_clock::now()
+                       + std::chrono::nanoseconds(delay_ns(rng));
+    while (std::chrono::steady_clock::now() < until) {
+    }
+    interrupted.store(true);
+    registry.notifyClientWaiters();
+    while (done.load() != i) {
+    }
+  }
+  go.store(kStop);
+  waiter.join();
+  EXPECT_EQ(stalls.load(), 0);
+}
+
 TEST(WebViewerHookTest, PauseUnblocksOnContinue)
 {
   WebViewerHook hook;
   auto token = registerDummyClient(hook);
   std::atomic<bool> resumed{false};
-  std::thread waiter([&]() {
+  std::thread waiter([&] {
     hook.pause(/*timeout_ms=*/0);
     resumed.store(true);
   });
@@ -254,7 +306,7 @@ TEST(WebViewerHookTest, PauseReturnsWhenNoClientsConnect)
   WebViewerHook hook;
   // No registered clients → pause waits for a client, then gives up.
   // Register a client after a short delay to unblock faster.
-  std::thread late_register([&]() {
+  std::thread late_register([&] {
     // Don't register — let the wait-for-client timeout expire.
     // The internal timeout is 30s but we can't speed that up in a
     // unit test without injecting it as a parameter, so just verify
@@ -265,7 +317,7 @@ TEST(WebViewerHookTest, PauseReturnsWhenNoClientsConnect)
   // before calling pause.  pause() sees no clients and waits, but
   // we add one quickly to unblock.
   std::atomic<bool> done{false};
-  std::thread pauser([&]() {
+  std::thread pauser([&] {
     hook.pause(/*timeout_ms=*/0);
     done.store(true);
   });
@@ -285,7 +337,7 @@ TEST(WebViewerHookTest, ContinueInterruptsWaitForClient)
 {
   WebViewerHook hook;
   std::atomic<bool> done{false};
-  std::thread pauser([&]() {
+  std::thread pauser([&] {
     hook.pause(/*timeout_ms=*/0);
     done.store(true);
   });
@@ -317,7 +369,7 @@ TEST(WebViewerHookTest, DestructorUnblocksPausedThread)
   {
     WebViewerHook hook;
     registerDummyClient(hook);
-    waiter = std::thread([&]() {
+    waiter = std::thread([&] {
       hook.pause(/*timeout_ms=*/0);
       resumed.store(true);
     });
@@ -340,7 +392,7 @@ TEST(WebViewerHookTest, DestructorWaitsForPauseLeaveHook)
   std::atomic<bool> release_leave{false};
   std::atomic<bool> destroyed{false};
   WebViewerHook::PauseHooks hooks;
-  hooks.leave = [&]() {
+  hooks.leave = [&] {
     leave_started.store(true);
     while (!release_leave.load()) {
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -349,7 +401,7 @@ TEST(WebViewerHookTest, DestructorWaitsForPauseLeaveHook)
   hook->setPauseHooks(std::move(hooks));
 
   WebViewerHook* hook_ptr = hook.get();
-  std::thread pauser([hook_ptr]() { hook_ptr->pause(/*timeout_ms=*/0); });
+  std::thread pauser([hook_ptr] { hook_ptr->pause(/*timeout_ms=*/0); });
   for (int i = 0; i < 200 && !hook->isPaused(); ++i) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
@@ -361,7 +413,7 @@ TEST(WebViewerHookTest, DestructorWaitsForPauseLeaveHook)
   }
 
   // Destruction must stay blocked until the unlocked leave callback finishes.
-  std::thread destroyer([&]() {
+  std::thread destroyer([&] {
     hook.reset();
     destroyed.store(true);
   });
@@ -384,11 +436,11 @@ TEST(WebViewerHookTest, ExitHookCanDestroyPausedHook)
   std::unique_ptr<WebViewerHook> hook = std::make_unique<WebViewerHook>();
   registerDummyClient(*hook);
   WebViewerHook::PauseHooks hooks;
-  hooks.exit = [&]() { hook.reset(); };
+  hooks.exit = [&] { hook.reset(); };
   hook->setPauseHooks(std::move(hooks));
 
   WebViewerHook* hook_ptr = hook.get();
-  std::thread pauser([hook_ptr]() { hook_ptr->pause(/*timeout_ms=*/0); });
+  std::thread pauser([hook_ptr] { hook_ptr->pause(/*timeout_ms=*/0); });
   for (int i = 0; i < 200 && !hook->isPaused(); ++i) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
@@ -426,14 +478,14 @@ TEST(WebViewerHookTest, SessionBroadcast)
   std::vector<std::string> seen;
   std::mutex m;
   const auto token = hook.sessions().add([&](const std::string& s) {
-    std::lock_guard<std::mutex> lock(m);
+    std::scoped_lock<std::mutex> lock(m);
     seen.push_back(s);
   });
   hook.redraw();
   hook.sessions().remove(token);
   hook.redraw();  // should not reach our callback
 
-  std::lock_guard<std::mutex> lock(m);
+  std::scoped_lock<std::mutex> lock(m);
   ASSERT_EQ(seen.size(), 1u);
   EXPECT_NE(seen[0].find("debug_refresh"), std::string::npos);
 }
@@ -449,7 +501,7 @@ TEST(WebViewerHookTest, RendererRegistrationIsNotedForLater)
   std::vector<std::string> seen;
   std::mutex m;
   const auto token = hook.sessions().add([&](const std::string& s) {
-    std::lock_guard<std::mutex> lock(m);
+    std::scoped_lock<std::mutex> lock(m);
     seen.push_back(s);
   });
   EXPECT_FALSE(hook.takeRenderersChanged());
@@ -460,7 +512,7 @@ TEST(WebViewerHookTest, RendererRegistrationIsNotedForLater)
   EXPECT_TRUE(hook.takeRenderersChanged());
   hook.sessions().remove(token);
 
-  std::lock_guard<std::mutex> lock(m);
+  std::scoped_lock<std::mutex> lock(m);
   EXPECT_TRUE(seen.empty());
 }
 
@@ -490,7 +542,11 @@ TEST(WebRasterizerTest, HonorsCosmeticPenWidth)
   TileGenerator gen(db.get(), /*sta=*/nullptr, /*logger=*/nullptr);
   const odb::Rect dbu_tile(0, 0, 256, 256);
   const TileFrame frame{
-      .origin_x = 0.0, .origin_y = 0.0, .scale = 1.0, .cull = dbu_tile};
+      .origin_x = 0.0,
+      .origin_y = 0.0,
+      .scale = 1.0,
+      .cull = dbu_tile,
+  };
 
   WebPainter narrow(dbu_tile, 1.0);
   narrow.setPen(web::Painter::kRed, /*cosmetic=*/true, /*width=*/1);
@@ -544,8 +600,8 @@ TEST(WebViewerHookTest, DisplayControlVisibilityRoundTrips)
 TEST(WebViewerHookTest, SeedInstallsTheRenderersOwnDefault)
 {
   WebViewerHook hook;
-  hook.seedDisplayControlVisible("Detailed Router/Graph edges", false);
-  hook.seedDisplayControlVisible("Detailed Router/Route guides", true);
+  hook.rendererControls().seed("Detailed Router/Graph edges", false);
+  hook.rendererControls().seed("Detailed Router/Route guides", true);
   EXPECT_FALSE(hook.checkDisplayControlVisible("Detailed Router/Graph edges"));
   EXPECT_TRUE(hook.checkDisplayControlVisible("Detailed Router/Route guides"));
 }
@@ -558,19 +614,19 @@ TEST(WebViewerHookTest, ARendererIsOfferedForSeedingOnlyOnce)
 {
   WebViewerHook hook;
   int marker = 0;
-  EXPECT_TRUE(hook.markRendererSeeded(&marker));
-  EXPECT_FALSE(hook.markRendererSeeded(&marker));
+  EXPECT_TRUE(hook.rendererControls().markSeeded(&marker));
+  EXPECT_FALSE(hook.rendererControls().markSeeded(&marker));
   int other = 0;
-  EXPECT_TRUE(hook.markRendererSeeded(&other))
+  EXPECT_TRUE(hook.rendererControls().markSeeded(&other))
       << "a second renderer is still seeded";
 }
 
 TEST(WebViewerHookTest, SeedDoesNotClobberAUserChoice)
 {
   WebViewerHook hook;
-  hook.seedDisplayControlVisible("PDN/Vias", false);
+  hook.rendererControls().seed("PDN/Vias", false);
   hook.setDisplayControlVisible("PDN/Vias", true);
-  hook.seedDisplayControlVisible("PDN/Vias", false);
+  hook.rendererControls().seed("PDN/Vias", false);
   EXPECT_TRUE(hook.checkDisplayControlVisible("PDN/Vias"))
       << "the second seed must not reset the control";
 }

@@ -1,0 +1,18 @@
+--- a/BUILD.bazel
++++ b/BUILD.bazel
+@@ -886,6 +886,15 @@
+         "@platforms//os:windows": ["windows"],
+         "//conditions:default": ["unix"],
+     }),
++    # Tcl calls dlopen and pthread functions, which glibc before 2.34 keeps in
++    # libdl and libpthread.
++    linkopts = select({
++        "@platforms//os:windows": [],
++        "//conditions:default": [
++            "-lpthread",
++            "-ldl",
++        ],
++    }),
+     local_defines = TCL_DEFINES,
+     textual_hdrs = [":all_headers"],
+     visibility = ["//visibility:public"],

@@ -8,12 +8,14 @@
 #include <fstream>
 #include <map>
 #include <optional>
+#include <ostream>
 #include <set>
 #include <string>
 #include <vector>
 
 #include "OptimizerTypes.hh"
 #include "RepairSetupMoveSnapshot.hh"
+#include "rsz/Resizer.hh"
 
 namespace rsz {
 

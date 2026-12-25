@@ -11,6 +11,7 @@
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "shapes.h"
 #include "utl/Logger.h"
 
 namespace odb {
@@ -30,7 +31,6 @@ class PartitionMgr;
 
 namespace mpl {
 
-class HierRTLMP;
 class MplObserver;
 
 // Every parameter accepted by the `rtl_macro_placer` command.
@@ -46,6 +46,7 @@ struct MacroPlacerOptions
   int large_net_threshold{50};
 
   odb::Rect global_fence;
+  Channel min_channel;
 
   float area_weight{0.1f};
   float outline_weight{100.0f};
@@ -97,9 +98,9 @@ class MacroPlacer
               par::PartitionMgr* tritonpart);
   ~MacroPlacer();
 
-  bool run(int threads, const MacroPlacerOptions& options = {});
+  void run(int threads, const MacroPlacerOptions& options = {});
 
-  void blockMacroChannels();
+  void blockMacroChannels(const Channel& min_channel = {});
 
   void placeMacro(odb::dbInst* inst,
                   const float& x_origin,
@@ -111,14 +112,16 @@ class MacroPlacer
   std::vector<odb::dbInst*> findOverlappedMacros(odb::dbInst* macro);
 
   void addGuidanceRegion(odb::dbInst* macro, odb::Rect region);
-  void setMinChannelSize(int width, int height);
 
   void configureDebug(MacroPlacerDebugOptions options);
 
  private:
-  std::unique_ptr<HierRTLMP> hier_rtlmp_;
-  utl::Logger* logger_ = nullptr;
-  odb::dbDatabase* db_ = nullptr;
+  std::unique_ptr<MplObserver> graphics_;
+  bool is_debug_only_final_result_{false};
+
+  utl::Logger* logger_{};
+  odb::dbDatabase* db_{};
+  par::PartitionMgr* tritonpart_{};
 
   odb::PtrMap<odb::dbInst, odb::Rect> guidance_regions_;
 };

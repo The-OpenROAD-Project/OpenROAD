@@ -5,6 +5,7 @@ source "helpers.tcl"
 read_lef Nangate45/Nangate45.lef
 read_lef multi_height_power_align.lef
 read_def multi_height_power_align.def
+set_debug_level DPL negotiation_check 1
 detailed_placement
 check_placement
 

@@ -4,6 +4,8 @@
 #include "CtsOptions.h"
 
 #include <algorithm>
+#include <string>
+#include <string_view>
 
 #include "odb/db.h"
 
@@ -11,8 +13,12 @@ namespace cts {
 
 CtsOptions::MasterType CtsOptions::getType(odb::dbInst* inst) const
 {
-  if (inst->getName().substr(0, dummyload_prefix_.size())
-      == dummyload_prefix_) {
+  // The name of an instance inside a module instance starts with the path
+  // of that module instance, so look at the last part of the name.
+  const std::string name = inst->getName();
+  const std::string_view local_name
+      = inst->getBlock()->getBaseName(name.c_str());
+  if (local_name.starts_with(dummyload_prefix_)) {
     return MasterType::DUMMY;
   }
 

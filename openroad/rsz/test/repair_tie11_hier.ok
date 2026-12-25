@@ -37,8 +37,8 @@ Hierarchical pins
  hier1/MI0 output
 
 [INFO RSZ-0042] Inserted 3 tie TIEHIx1_ASAP7_75t_R instances.
-0.0 0.0
-0.0 0.0
+0.0 0.1
+0.0 0.1
 0.0 0.1
 No differences found.
 No differences found.

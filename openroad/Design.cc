@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <istream>
+#include <optional>
 #include <ostream>
 #include <string>
 
@@ -335,6 +336,11 @@ psm::PDNSim* Design::getPDNSim()
 pdn::PdnGen* Design::getPdnGen()
 {
   return getOpenRoad()->getPdnGen();
+}
+
+pex::Pex* Design::getPex()
+{
+  return getOpenRoad()->getPex();
 }
 
 pad::ICeWall* Design::getICeWall()

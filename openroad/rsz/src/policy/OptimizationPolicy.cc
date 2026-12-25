@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -15,6 +16,7 @@
 #include "CloneGenerator.hh"
 #include "DelayEstimator.hh"
 #include "MoveCommitter.hh"
+#include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
 #include "Rebuffer.hh"
 #include "RepairSetupContext.hh"
@@ -102,7 +104,7 @@ bool OptimizationPolicy::start()
   // Start every phase with the progress table's area cache invalid. The
   // cache is keyed on MoveCommitter::netlistEdits(), which only counts
   // edits made through the committer; GlobalSizingPolicy replaces cells
-  // directly (applyPresize/applyDecisions), so a GLOBAL_SIZING phase
+  // directly (applyDecisions), so a GLOBAL_SIZING phase
   // between two legacy-derived phases would otherwise leave the later
   // phase printing the pre-sizing area. One area walk per phase.
   setup_context_.progress_area_at_edit = -1;
@@ -201,6 +203,15 @@ MoveGenerator* OptimizationPolicy::findGenerator(const MoveType type) const
   return nullptr;
 }
 
+bool OptimizationPolicy::hasGeneratorFor(const TargetViewMask view) const
+{
+  return std::ranges::any_of(
+      move_generators_,
+      [view](const std::unique_ptr<MoveGenerator>& generator) {
+        return generator->acceptsView(view);
+      });
+}
+
 void OptimizationPolicy::prepareTargets(std::vector<Target>& targets) const
 {
   const ProfileScope profile("prepare");
@@ -248,6 +259,24 @@ void OptimizationPolicy::prepareTarget(Target& target,
   }
 }
 
+SideSlackRules OptimizationPolicy::sideSlackRules(
+    Resizer& resizer,
+    const OptimizationPolicyConfig& policy_config)
+{
+  // Side paths may not be pushed below the current global worst slack.
+  return {
+      .side_slack_floor
+      = sta::delayAsFloat(resizer.sta()->worstSlack(resizer.maxAnalysisMode())),
+      .side_floor_margin = policy_config.side_floor_margin,
+      .fanin_side_loss_weight = policy_config.fanin_side_loss_weight,
+  };
+}
+
+SideSlackRules OptimizationPolicy::targetSideSlackRules() const
+{
+  return sideSlackRules(resizer_, policy_config_);
+}
+
 std::optional<EstimatorContext> OptimizationPolicy::buildPolicyContext(
     Resizer& resizer,
     const Target& target,
@@ -274,11 +303,8 @@ std::optional<EstimatorContext> OptimizationPolicy::buildPolicyContext(
   if ((policy_config.fanin_side_loss || policy_config.dual_rf_eval
        || policy_config.rebuffer_mt_side_loads)
       && context.has_value()) {
-    // Side paths may not be pushed below the current global worst slack.
-    context->side_slack_floor = sta::delayAsFloat(
-        resizer.sta()->worstSlack(resizer.maxAnalysisMode()));
-    context->side_floor_margin = policy_config.side_floor_margin;
-    context->fanin_side_loss_weight = policy_config.fanin_side_loss_weight;
+    SideSlackRules& rules = *context;
+    rules = sideSlackRules(resizer, policy_config);
   }
   return context;
 }
@@ -300,6 +326,12 @@ void OptimizationPolicy::prepareEstimatorContext(Target& target) const
                              /* include_latch_fanin */ true,
                              &estimator_cache_,
                              &fail_reason);
+    if ((policy_config_.fanin_side_loss || policy_config_.dual_rf_eval
+         || policy_config_.rebuffer_mt_side_loads)
+        && target.estimator_context.has_value()) {
+      SideSlackRules& rules = *target.estimator_context;
+      rules = targetSideSlackRules();
+    }
   }
 
   if (!target.estimator_context.has_value() && RepairSetupProfiler::enabled()) {
@@ -310,16 +342,47 @@ void OptimizationPolicy::prepareEstimatorContext(Target& target) const
 
 void OptimizationPolicy::prepareSequentialEstimator(Target& target) const
 {
-  // Only SizeUpMt and VtSwapMt read it, so a run without them skips the
-  // flip-flop snapshots.
-  if (target.sequential_timing_estimator != nullptr
-      || !target.estimator_context.has_value()) {
+  if (target.sequential_timing_estimator != nullptr) {
     return;
   }
 
-  target.sequential_timing_estimator
-      = SequentialTimingEstimator::prepare(resizer_, target);
-  if (target.sequential_timing_estimator != nullptr) {
+  // A flip-flop swap keeps the other loads of the cell's input nets above the
+  // side slack floor; they are selected like the fanin side loads of a
+  // path-driver move.
+  const FaninSideLoadOptions fanin_side_loads{
+      .critical_load_pins = &target_collector_->critPathLoadPins(),
+      .off_path_weight = policy_config_.fanin_side_offpath_weight,
+  };
+  const FaninSideLoadOptions* input_net_loads
+      = policy_config_.fanin_side_loss ? &fanin_side_loads : nullptr;
+
+  // Only SizeUpMt and VtSwapMt read a path-driver target's estimator, so a
+  // run without them skips the flip-flop snapshots.
+  const bool capture_cell = target.canBeCaptureCell();
+  if (!capture_cell && !target.estimator_context.has_value()) {
+    return;
+  }
+
+  // A capture-cell target has no estimator context: its input nets get the
+  // side slack rules of the path-driver moves.  The input nets of a launch
+  // flip-flop get the target's side slack rules.  Either kind counts a point
+  // below the setup margin as failing.
+  SideSlackRules rules
+      = capture_cell ? targetSideSlackRules() : *target.estimator_context;
+  rules.slack_margin = config_.setup_slack_margin;
+  target.sequential_timing_estimator = SequentialTimingEstimator::prepare(
+      resizer_,
+      target,
+      rules,
+      input_net_loads,
+      &target_collector_->clockSourceInstances());
+  if (target.sequential_timing_estimator == nullptr) {
+    return;
+  }
+  if (capture_cell) {
+    RepairSetupProfiler::event("capture_cell_targets_prepared");
+  } else {
+    target.estimator_context->skip_target_side_loads = true;
     RepairSetupProfiler::event("sequential_targets_prepared");
   }
 }
@@ -333,15 +396,16 @@ void OptimizationPolicy::prewarmTargetLibertyCaches(
     return;
   }
 
-  std::unordered_set<sta::LibertyCell*> cells_to_prewarm;
+  std::unordered_set<sta::LibertyCell*> seen_cells;
+  std::vector<sta::LibertyCell*> cells_to_prewarm;
   for (const Target& target : targets) {
     sta::Instance* inst = target.inst(resizer_);
     if (inst == nullptr) {
       continue;
     }
     sta::LibertyCell* current_cell = resizer_.network()->libertyCell(inst);
-    if (current_cell != nullptr) {
-      cells_to_prewarm.insert(current_cell);
+    if (current_cell != nullptr && seen_cells.insert(current_cell).second) {
+      cells_to_prewarm.push_back(current_cell);
     }
   }
 

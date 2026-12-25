@@ -28,20 +28,6 @@ void dbITermShapeItr::begin(dbITerm* iterm)
   state_ = kInit;
 }
 
-void dbITermShapeItr::getShape(dbBox* box, dbShape& shape)
-{
-  Rect r = box->getBox();
-  transform_.apply(r);
-
-  dbTechVia* via = box->getTechVia();
-
-  if (via) {
-    shape.setVia(via, r);
-  } else {
-    shape.setSegment(box->getTechLayer(), r);
-  }
-}
-
 bool dbITermShapeItr::next(dbShape& shape)
 {
 next_state:
@@ -75,7 +61,7 @@ next_state:
         ++box_itr_;
 
         if ((!expand_vias_) || (!box->isVia())) {
-          getShape(box, shape);
+          shape.setFromBox(box, transform_);
           return true;
         }
 

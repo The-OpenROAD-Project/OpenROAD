@@ -6,10 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <map>
 #include <memory>
-#include <string>
-#include <utility>
 #include <vector>
 
 #include "DelayEstimator.hh"
@@ -143,7 +140,8 @@ bool RebufferMtGenerator::isApplicable(const Target& target) const
   return MoveGenerator::isApplicable(target) && target.fanout >= 1
          && target.fanout < kRebufferMaxFanout
          && resizer_.okToBufferNet(target.driver_pin)
-         && target.estimator_context.has_value();
+         && target.estimator_context.has_value()
+         && resizer_.canMakeBufferedNet(target.driver_pin);
 }
 
 void RebufferMtGenerator::prepareInputs(Target& target) const
@@ -193,26 +191,7 @@ void RebufferMtGenerator::finishPhase()
 {
   // The worker planners counted their warnings, so the log does not depend
   // on the thread schedule.  One line reports the counts by message ID.
-  const std::map<int, int> warning_counts = planners_.workerWarningCounts();
-  if (!warning_counts.empty()) {
-    int total = 0;
-    std::string counts;
-    for (const std::pair<const int, int>& id_count : warning_counts) {
-      counts += fmt::format("{}RSZ-{:04d} x{}",
-                            counts.empty() ? "" : ", ",
-                            id_count.first,
-                            id_count.second);
-      total += id_count.second;
-    }
-    resizer_.logger()->warn(utl::RSZ,
-                            2034,
-                            "{} RebufferMt planning warnings on worker threads "
-                            "were not logged: {}. Run with set_thread_count 1 "
-                            "to log them.",
-                            total,
-                            counts);
-  }
-
+  planners_.reportWorkerWarnings();
   planners_.reset(resizer_.sta()->cmdScene(), 0);
 }
 

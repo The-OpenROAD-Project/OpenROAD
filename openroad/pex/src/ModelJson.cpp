@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "pex/ModelJson.h"
+#include "ModelJson.h"
 
-#include <charconv>
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <istream>
@@ -11,13 +13,12 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
 
+#include "Model.h"
 #include "boost/json.hpp"
-#include "pex/Model.h"
 
 namespace pex {
 
@@ -28,25 +29,21 @@ namespace json = boost::json;
 // Values are written to seven significant digits: the solves behind them
 // are good to a fraction of a percent, and the full digits of a double
 // would more than double the file.
-double rounded(const double v)
+double rounded(const double value)
 {
+  // snprintf and strtod rather than charconv, whose floating-point parse
+  // older macOS lacks; the two share the locale's decimal point.
   char text[32];
-  const auto [end, error] = std::to_chars(
-      text, text + sizeof text, v, std::chars_format::general, 7);
-  if (error != std::errc{}) {
-    return v;
-  }
-  double out = v;
-  std::from_chars(text, end, out);
-  return out;
+  std::snprintf(text, sizeof text, "%.7g", value);
+  return std::strtod(text, nullptr);
 }
 
 json::array numbers(const std::vector<double>& values)
 {
   json::array out;
   out.reserve(values.size());
-  for (const double v : values) {
-    out.push_back(rounded(v));
+  for (const double value : values) {
+    out.push_back(rounded(value));
   }
   return out;
 }
@@ -54,64 +51,81 @@ json::array numbers(const std::vector<double>& values)
 std::vector<double> numbers(const json::value& value)
 {
   std::vector<double> out;
-  for (const json::value& v : value.as_array()) {
-    out.push_back(v.to_number<double>());
+  for (const json::value& item : value.as_array()) {
+    out.push_back(item.to_number<double>());
   }
   return out;
 }
 
 json::object lateral(const LateralKey& key, const LateralTable& table)
 {
-  json::object o;
-  o["layer"] = key.layer;
-  o["below"] = key.below;
-  o["above"] = key.above;
-  o["widths"] = numbers(table.widths());
-  o["spacings"] = numbers(table.spacings());
+  json::object entry;
+  entry["layer"] = key.layer;
+  entry["below"] = key.below;
+  entry["above"] = key.above;
+  entry["widths"] = numbers(table.widths());
+  entry["spacings"] = numbers(table.spacings());
   // The table is its own mirror image, so only the points with left <=
   // right are written, flat in [width][left][right] order; each value is
   // [ground, left, right, below, above].
   json::array values;
-  const int n = table.spacingCount();
-  for (int w = 0; w < table.widthCount(); w++) {
-    for (int l = 0; l < n; l++) {
-      for (int r = l; r < n; r++) {
-        const LateralCap& c = table.at(w, l, r);
-        values.push_back(json::array{rounded(c.ground),
-                                     rounded(c.left),
-                                     rounded(c.right),
-                                     rounded(c.below),
-                                     rounded(c.above)});
+  const int spacing_count = table.spacingCount();
+  for (int width_index = 0; width_index < table.widthCount(); width_index++) {
+    for (int left_index = 0; left_index < spacing_count; left_index++) {
+      for (int right_index = left_index; right_index < spacing_count;
+           right_index++) {
+        const LateralCap& cap = table.at(width_index, left_index, right_index);
+        values.push_back(json::array{
+            rounded(cap.ground),
+            rounded(cap.left),
+            rounded(cap.right),
+            rounded(cap.below),
+            rounded(cap.above),
+        });
       }
     }
   }
-  o["values"] = std::move(values);
-  return o;
+  entry["values"] = std::move(values);
+  return entry;
 }
 
-void readLateral(const json::object& o, Model& model)
+void readLateral(const json::object& entry, Model& model)
 {
-  const LateralKey key{std::string(o.at("layer").as_string()),
-                       std::string(o.at("below").as_string()),
-                       std::string(o.at("above").as_string())};
-  LateralTable table(numbers(o.at("widths")), numbers(o.at("spacings")));
-  const json::array& values = o.at("values").as_array();
-  const int n = table.spacingCount();
-  const size_t points = table.widthCount() * n * (n + 1) / 2;
+  const LateralKey key{
+      .layer = std::string(entry.at("layer").as_string()),
+      .below = std::string(entry.at("below").as_string()),
+      .above = std::string(entry.at("above").as_string()),
+  };
+  LateralTable table(numbers(entry.at("widths")),
+                     numbers(entry.at("spacings")));
+  const json::array& values = entry.at("values").as_array();
+  const int spacing_count = table.spacingCount();
+  const size_t points
+      = table.widthCount() * spacing_count * (spacing_count + 1) / 2;
   if (values.size() != points) {
     throw std::runtime_error("lateral table of " + key.layer
                              + " has the wrong number of values");
   }
-  size_t i = 0;
-  for (int w = 0; w < table.widthCount(); w++) {
-    for (int l = 0; l < n; l++) {
-      for (int r = l; r < n; r++) {
-        const std::vector<double> v = numbers(values[i++]);
-        if (v.size() != 5) {
+  size_t next = 0;
+  for (int width_index = 0; width_index < table.widthCount(); width_index++) {
+    for (int left_index = 0; left_index < spacing_count; left_index++) {
+      for (int right_index = left_index; right_index < spacing_count;
+           right_index++) {
+        const std::vector<double> value = numbers(values[next++]);
+        if (value.size() != 5) {
           throw std::runtime_error("lateral table of " + key.layer
                                    + " has a malformed value");
         }
-        table.set(w, l, r, {v[0], v[1], v[2], v[3], v[4]});
+        table.set(width_index,
+                  left_index,
+                  right_index,
+                  {
+                      .ground = value[0],
+                      .left = value[1],
+                      .right = value[2],
+                      .below = value[3],
+                      .above = value[4],
+                  });
       }
     }
   }
@@ -120,55 +134,57 @@ void readLateral(const json::object& o, Model& model)
 
 json::object crossing(const CrossingKey& key, const CrossingTable& table)
 {
-  json::object o;
-  o["layer"] = key.layer;
-  o["cover"] = key.cover;
+  json::object entry;
+  entry["layer"] = key.layer;
+  entry["cover"] = key.cover;
   if (!key.opposite.empty()) {
-    o["opposite"] = key.opposite;
+    entry["opposite"] = key.opposite;
   }
-  o["gaps"] = numbers(table.gaps());
-  o["spacings"] = numbers(table.spacings());
+  entry["gaps"] = numbers(table.gaps());
+  entry["spacings"] = numbers(table.spacings());
   // Flat, in [spacing][gap] order with no neighbor last.
   json::array total;
   json::array cross;
-  for (const CrossingShare& s : table.values()) {
-    total.push_back(rounded(s.total));
-    cross.push_back(rounded(s.cross));
+  for (const CrossingShare& share : table.values()) {
+    total.push_back(rounded(share.total));
+    cross.push_back(rounded(share.cross));
   }
-  o["total"] = std::move(total);
-  o["cross"] = std::move(cross);
+  entry["total"] = std::move(total);
+  entry["cross"] = std::move(cross);
   if (table.hasReach()) {
-    const CrossingReach& r = table.reach();
+    const CrossingReach& table_reach = table.reach();
     json::object reach;
-    reach["width"] = rounded(r.width);
-    reach["past"] = numbers(r.past);
-    reach["extents"] = numbers(r.extents);
+    reach["width"] = rounded(table_reach.width);
+    reach["past"] = numbers(table_reach.past);
+    reach["extents"] = numbers(table_reach.extents);
     // Flat, in [past][extent] order.
     json::array reach_total;
     json::array reach_cross;
-    for (const CrossingShare& s : r.values) {
-      reach_total.push_back(rounded(s.total));
-      reach_cross.push_back(rounded(s.cross));
+    for (const CrossingShare& share : table_reach.values) {
+      reach_total.push_back(rounded(share.total));
+      reach_cross.push_back(rounded(share.cross));
     }
     reach["total"] = std::move(reach_total);
     reach["cross"] = std::move(reach_cross);
-    o["reach"] = std::move(reach);
+    entry["reach"] = std::move(reach);
   }
-  return o;
+  return entry;
 }
 
-void readCrossing(const json::object& o, Model& model)
+void readCrossing(const json::object& entry, Model& model)
 {
-  CrossingKey key{std::string(o.at("layer").as_string()),
-                  std::string(o.at("cover").as_string()),
-                  ""};
-  if (const json::value* opposite = o.if_contains("opposite")) {
+  CrossingKey key{
+      .layer = std::string(entry.at("layer").as_string()),
+      .cover = std::string(entry.at("cover").as_string()),
+      .opposite = "",
+  };
+  if (const json::value* opposite = entry.if_contains("opposite")) {
     key.opposite = std::string(opposite->as_string());
   }
-  const std::vector<double> gaps = numbers(o.at("gaps"));
-  const std::vector<double> spacings = numbers(o.at("spacings"));
-  const std::vector<double> total = numbers(o.at("total"));
-  const std::vector<double> cross = numbers(o.at("cross"));
+  const std::vector<double> gaps = numbers(entry.at("gaps"));
+  const std::vector<double> spacings = numbers(entry.at("spacings"));
+  const std::vector<double> total = numbers(entry.at("total"));
+  const std::vector<double> cross = numbers(entry.at("cross"));
   // The two are zipped into shares; the table checks the count against
   // the grids.
   if (total.size() != cross.size()) {
@@ -176,24 +192,26 @@ void readCrossing(const json::object& o, Model& model)
                              + " has total and cross arrays that differ");
   }
   std::vector<CrossingShare> values;
+  values.reserve(total.size());
   for (size_t i = 0; i < total.size(); i++) {
-    values.push_back({total[i], cross[i]});
+    values.push_back({.total = total[i], .cross = cross[i]});
   }
   CrossingTable table(gaps, values, spacings);
-  if (const json::value* found = o.if_contains("reach")) {
-    const json::object& r = found->as_object();
+  if (const json::value* found = entry.if_contains("reach")) {
+    const json::object& reach_entry = found->as_object();
     CrossingReach reach;
-    reach.width = r.at("width").to_number<double>();
-    reach.past = numbers(r.at("past"));
-    reach.extents = numbers(r.at("extents"));
-    const std::vector<double> reach_total = numbers(r.at("total"));
-    const std::vector<double> reach_cross = numbers(r.at("cross"));
+    reach.width = reach_entry.at("width").to_number<double>();
+    reach.past = numbers(reach_entry.at("past"));
+    reach.extents = numbers(reach_entry.at("extents"));
+    const std::vector<double> reach_total = numbers(reach_entry.at("total"));
+    const std::vector<double> reach_cross = numbers(reach_entry.at("cross"));
     if (reach_total.size() != reach_cross.size()) {
       throw std::runtime_error("crossing reach of " + key.layer
                                + " has total and cross arrays that differ");
     }
     for (size_t i = 0; i < reach_total.size(); i++) {
-      reach.values.push_back({reach_total[i], reach_cross[i]});
+      reach.values.push_back(
+          {.total = reach_total[i], .cross = reach_cross[i]});
     }
     table.setReach(std::move(reach));
   }
@@ -202,189 +220,236 @@ void readCrossing(const json::object& o, Model& model)
 
 json::object diagonal(const DiagonalKey& key, const DiagonalTable& table)
 {
-  json::object o;
-  o["layer"] = key.layer;
-  o["other"] = key.other;
+  json::object entry;
+  entry["layer"] = key.layer;
+  entry["other"] = key.other;
   if (!key.opposite.empty()) {
-    o["opposite"] = key.opposite;
+    entry["opposite"] = key.opposite;
   }
-  o["widths"] = numbers(table.widths());
-  o["gaps"] = numbers(table.gaps());
-  o["spacings"] = numbers(table.spacings());
-  o["far_spacings"] = numbers(table.farSpacings());
+  entry["widths"] = numbers(table.widths());
+  entry["gaps"] = numbers(table.gaps());
+  entry["spacings"] = numbers(table.spacings());
+  entry["far_spacings"] = numbers(table.farSpacings());
   // Flat, in [width][gap][spacing][far] order; each value is [coupling,
   // total_delta, lateral_delta], with plane_delta after them when the
   // table has an opposite plane.
   json::array values;
   values.reserve(table.values().size());
-  for (const DiagonalCap& c : table.values()) {
-    json::array v{
-        rounded(c.coupling), rounded(c.total_delta), rounded(c.lateral_delta)};
+  for (const DiagonalCap& cap : table.values()) {
+    json::array value{
+        rounded(cap.coupling),
+        rounded(cap.total_delta),
+        rounded(cap.lateral_delta),
+    };
     if (!key.opposite.empty()) {
-      v.push_back(rounded(c.plane_delta));
+      value.push_back(rounded(cap.plane_delta));
     }
-    values.push_back(std::move(v));
+    values.push_back(std::move(value));
   }
-  o["values"] = std::move(values);
-  return o;
+  entry["values"] = std::move(values);
+  return entry;
 }
 
-void readDiagonal(const json::object& o, Model& model)
+void readDiagonal(const json::object& entry, Model& model)
 {
-  DiagonalKey key{std::string(o.at("layer").as_string()),
-                  std::string(o.at("other").as_string()),
-                  ""};
-  if (const json::value* opposite = o.if_contains("opposite")) {
+  DiagonalKey key{
+      .layer = std::string(entry.at("layer").as_string()),
+      .other = std::string(entry.at("other").as_string()),
+      .opposite = "",
+  };
+  if (const json::value* opposite = entry.if_contains("opposite")) {
     key.opposite = std::string(opposite->as_string());
   }
-  DiagonalTable table(numbers(o.at("widths")),
-                      numbers(o.at("gaps")),
-                      numbers(o.at("spacings")),
-                      numbers(o.at("far_spacings")));
-  const json::array& values = o.at("values").as_array();
+  DiagonalTable table(numbers(entry.at("widths")),
+                      numbers(entry.at("gaps")),
+                      numbers(entry.at("spacings")),
+                      numbers(entry.at("far_spacings")));
+  const json::array& values = entry.at("values").as_array();
   if (values.size() != table.values().size()) {
     throw std::runtime_error("diagonal table of " + key.layer
                              + " has the wrong number of values");
   }
-  const int nf = table.farCount();
-  const int ns = table.spacingCount();
-  const int ng = table.gapCount();
+  const int far_count = table.farCount();
+  const int spacing_count = table.spacingCount();
+  const int gap_count = table.gapCount();
   for (size_t i = 0; i < values.size(); i++) {
-    const std::vector<double> v = numbers(values[i]);
-    if (v.size() != 3 && (v.size() != 4 || key.opposite.empty())) {
+    const std::vector<double> value = numbers(values[i]);
+    if (value.size() != 3 && (value.size() != 4 || key.opposite.empty())) {
       throw std::runtime_error("diagonal table of " + key.layer
                                + " has a malformed value");
     }
-    const int k = static_cast<int>(i);
-    table.set(k / nf / ns / ng,
-              (k / nf / ns) % ng,
-              (k / nf) % ns,
-              k % nf,
-              {v[0], v[1], v[2], v.size() > 3 ? v[3] : 0});
+    const int point = static_cast<int>(i);
+    table.set(point / far_count / spacing_count / gap_count,
+              (point / far_count / spacing_count) % gap_count,
+              (point / far_count) % spacing_count,
+              point % far_count,
+              {
+                  .coupling = value[0],
+                  .total_delta = value[1],
+                  .lateral_delta = value[2],
+                  .plane_delta = value.size() > 3 ? value[3] : 0,
+              });
   }
   model.addDiagonal(key, std::move(table));
 }
 
 json::object end(const LateralKey& key, const EndTable& table)
 {
-  json::object o;
-  o["layer"] = key.layer;
-  o["below"] = key.below;
-  o["above"] = key.above;
-  o["widths"] = numbers(table.widths());
-  o["spacings"] = numbers(table.spacings());
-  o["gaps"] = numbers(table.gaps());
+  json::object entry;
+  entry["layer"] = key.layer;
+  entry["below"] = key.below;
+  entry["above"] = key.above;
+  entry["widths"] = numbers(table.widths());
+  entry["spacings"] = numbers(table.spacings());
+  entry["gaps"] = numbers(table.gaps());
   // Flat, in [width][spacing][gap] order with the open spacing and the
   // missing facing wire last; each value is [total, to the plane below,
   // to the plane above, to the neighbors, to the facing wire].
   json::array values;
   values.reserve(table.values().size());
-  for (const EndValue& v : table.values()) {
-    values.push_back(json::array{rounded(v.total),
-                                 rounded(v.below),
-                                 rounded(v.above),
-                                 rounded(v.lateral),
-                                 rounded(v.facing)});
+  for (const EndValue& value : table.values()) {
+    values.push_back(json::array{
+        rounded(value.total),
+        rounded(value.below),
+        rounded(value.above),
+        rounded(value.lateral),
+        rounded(value.facing),
+    });
   }
-  o["values"] = std::move(values);
+  entry["values"] = std::move(values);
   if (table.hasSides()) {
     // Flat, in [width][left][right] order over the pairs with left <
     // right; each value is [total, to the plane below, to the plane above,
     // to the left neighbor, to the right neighbor].
     json::array sides;
-    const int ns = table.spacingCount();
-    for (int w = 0; w < static_cast<int>(table.widths().size()); w++) {
-      for (int l = 0; l < ns; l++) {
-        for (int r = l + 1; r < ns; r++) {
-          const EndSides v = table.sides(w, l, r);
-          sides.push_back(json::array{rounded(v.total),
-                                      rounded(v.below),
-                                      rounded(v.above),
-                                      rounded(v.left),
-                                      rounded(v.right)});
+    const int spacing_count = table.spacingCount();
+    for (int width_index = 0; std::cmp_less(width_index, table.widths().size());
+         width_index++) {
+      for (int left_index = 0; left_index < spacing_count; left_index++) {
+        for (int right_index = left_index + 1; right_index < spacing_count;
+             right_index++) {
+          const EndSides value
+              = table.sides(width_index, left_index, right_index);
+          sides.push_back(json::array{
+              rounded(value.total),
+              rounded(value.below),
+              rounded(value.above),
+              rounded(value.left),
+              rounded(value.right),
+          });
         }
       }
     }
-    o["sides"] = std::move(sides);
+    entry["sides"] = std::move(sides);
   }
   if (table.hasCorners()) {
     // By width: [inner total, to the plane below, to the plane above, outer
     // total, below, above].
     json::array corners;
-    for (int w = 0; w < static_cast<int>(table.widths().size()); w++) {
-      const Corners& c = table.corners(w);
-      corners.push_back(json::array{rounded(c.inner.total),
-                                    rounded(c.inner.below),
-                                    rounded(c.inner.above),
-                                    rounded(c.outer.total),
-                                    rounded(c.outer.below),
-                                    rounded(c.outer.above)});
+    for (int width_index = 0; std::cmp_less(width_index, table.widths().size());
+         width_index++) {
+      const Corners& value = table.corners(width_index);
+      corners.push_back(json::array{
+          rounded(value.inner.total),
+          rounded(value.inner.below),
+          rounded(value.inner.above),
+          rounded(value.outer.total),
+          rounded(value.outer.below),
+          rounded(value.outer.above),
+      });
     }
-    o["corners"] = std::move(corners);
+    entry["corners"] = std::move(corners);
   }
-  return o;
+  return entry;
 }
 
-void readEnd(const json::object& o, Model& model)
+void readEnd(const json::object& entry, Model& model)
 {
-  const LateralKey key{std::string(o.at("layer").as_string()),
-                       std::string(o.at("below").as_string()),
-                       std::string(o.at("above").as_string())};
-  EndTable table(numbers(o.at("widths")),
-                 numbers(o.at("spacings")),
-                 numbers(o.at("gaps")));
-  const json::array& values = o.at("values").as_array();
+  const LateralKey key{
+      .layer = std::string(entry.at("layer").as_string()),
+      .below = std::string(entry.at("below").as_string()),
+      .above = std::string(entry.at("above").as_string()),
+  };
+  EndTable table(numbers(entry.at("widths")),
+                 numbers(entry.at("spacings")),
+                 numbers(entry.at("gaps")));
+  const json::array& values = entry.at("values").as_array();
   if (values.size() != table.values().size()) {
     throw std::runtime_error("end table of " + key.layer
                              + " has the wrong number of values");
   }
-  const int ng = table.gapCount();
-  const int ns = table.spacingCount();
+  const int gap_count = table.gapCount();
+  const int spacing_count = table.spacingCount();
   for (size_t i = 0; i < values.size(); i++) {
-    const std::vector<double> v = numbers(values[i]);
-    if (v.size() != 5) {
+    const std::vector<double> value = numbers(values[i]);
+    if (value.size() != 5) {
       throw std::runtime_error("end table of " + key.layer
                                + " has a malformed value");
     }
-    const int k = static_cast<int>(i);
-    table.set(
-        k / ng / ns, (k / ng) % ns, k % ng, {v[0], v[1], v[2], v[3], v[4]});
+    const int point = static_cast<int>(i);
+    table.set(point / gap_count / spacing_count,
+              (point / gap_count) % spacing_count,
+              point % gap_count,
+              {
+                  .total = value[0],
+                  .below = value[1],
+                  .above = value[2],
+                  .lateral = value[3],
+                  .facing = value[4],
+              });
   }
-  if (const json::value* found = o.if_contains("sides")) {
+  if (const json::value* found = entry.if_contains("sides")) {
     const json::array& sides = found->as_array();
-    const int nw = static_cast<int>(table.widths().size());
-    if (static_cast<int>(sides.size()) != nw * ns * (ns - 1) / 2) {
+    const int width_count = static_cast<int>(table.widths().size());
+    if (static_cast<int>(sides.size())
+        != width_count * spacing_count * (spacing_count - 1) / 2) {
       throw std::runtime_error("end table of " + key.layer
                                + " has the wrong number of sides");
     }
-    size_t i = 0;
-    for (int w = 0; w < nw; w++) {
-      for (int l = 0; l < ns; l++) {
-        for (int r = l + 1; r < ns; r++) {
-          const std::vector<double> v = numbers(sides[i++]);
-          if (v.size() != 5) {
+    size_t next = 0;
+    for (int width_index = 0; width_index < width_count; width_index++) {
+      for (int left_index = 0; left_index < spacing_count; left_index++) {
+        for (int right_index = left_index + 1; right_index < spacing_count;
+             right_index++) {
+          const std::vector<double> value = numbers(sides[next++]);
+          if (value.size() != 5) {
             throw std::runtime_error("end table of " + key.layer
                                      + " has a malformed side");
           }
-          table.setSides(w, l, r, {v[0], v[1], v[2], v[3], v[4]});
+          table.setSides(width_index,
+                         left_index,
+                         right_index,
+                         {
+                             .total = value[0],
+                             .below = value[1],
+                             .above = value[2],
+                             .left = value[3],
+                             .right = value[4],
+                         });
         }
       }
     }
   }
-  if (const json::value* found = o.if_contains("corners")) {
+  if (const json::value* found = entry.if_contains("corners")) {
     const json::array& corners = found->as_array();
     if (corners.size() != table.widths().size()) {
       throw std::runtime_error("end table of " + key.layer
                                + " has the wrong number of corners");
     }
-    for (size_t w = 0; w < corners.size(); w++) {
-      const std::vector<double> v = numbers(corners[w]);
-      if (v.size() != 6) {
+    for (size_t width_index = 0; width_index < corners.size(); width_index++) {
+      const std::vector<double> value = numbers(corners[width_index]);
+      if (value.size() != 6) {
         throw std::runtime_error("end table of " + key.layer
                                  + " has a malformed corner");
       }
-      table.setCorners(static_cast<int>(w),
-                       {{v[0], v[1], v[2]}, {v[3], v[4], v[5]}});
+      table.setCorners(
+          static_cast<int>(width_index),
+          {
+              .inner
+              = {.total = value[0], .below = value[1], .above = value[2]},
+              .outer
+              = {.total = value[3], .below = value[4], .above = value[5]},
+          });
     }
   }
   model.addEnd(key, std::move(table));
@@ -402,6 +467,7 @@ void writeModel(const Model& model,
   root["technology"] = source.technology;
   root["source"] = source.file;
   root["fingerprint"] = source.fingerprint;
+  root["stack"] = source.stack;
   json::array laterals;
   for (const auto& [key, table] : model.laterals()) {
     laterals.push_back(lateral(key, table));
@@ -454,51 +520,53 @@ Model readModel(std::istream& in, ModelSource* source)
   json::value root;
   try {
     root = json::parse(buffer.str());
-  } catch (const std::exception& e) {
+  } catch (const std::exception& error) {
     throw std::runtime_error(std::string("cannot parse the model: ")
-                             + e.what());
+                             + error.what());
   }
   Model model;
   try {
-    const json::object& o = root.as_object();
-    if (o.at("format").as_string() != "pex model") {
+    const json::object& document = root.as_object();
+    if (document.at("format").as_string() != "pex model") {
       throw std::runtime_error("not a pex model");
     }
-    const int version = o.at("version").to_number<int>();
-    if (version != kModelFormatVersion) {
+    const int version = document.at("version").to_number<int>();
+    if (version != kModelFormatVersion && version != kModelFormatVersion - 1) {
       throw std::runtime_error("model format version " + std::to_string(version)
                                + "; this build reads "
                                + std::to_string(kModelFormatVersion));
     }
     if (source != nullptr) {
-      source->technology = std::string(o.at("technology").as_string());
-      source->file = std::string(o.at("source").as_string());
-      source->fingerprint = std::string(o.at("fingerprint").as_string());
+      source->technology = std::string(document.at("technology").as_string());
+      source->file = std::string(document.at("source").as_string());
+      source->fingerprint = std::string(document.at("fingerprint").as_string());
+      const json::value* stack = document.if_contains("stack");
+      source->stack = stack == nullptr ? "" : std::string(stack->as_string());
     }
     // A kind of table the file does not have is simply absent.
     auto tables = [&](const char* kind) -> const json::array& {
       static const json::array none;
-      const json::value* v = o.if_contains(kind);
-      return v == nullptr ? none : v->as_array();
+      const json::value* found = document.if_contains(kind);
+      return found == nullptr ? none : found->as_array();
     };
-    for (const json::value& v : tables("lateral")) {
-      readLateral(v.as_object(), model);
+    for (const json::value& entry : tables("lateral")) {
+      readLateral(entry.as_object(), model);
     }
-    for (const json::value& v : tables("crossing")) {
-      readCrossing(v.as_object(), model);
+    for (const json::value& entry : tables("crossing")) {
+      readCrossing(entry.as_object(), model);
     }
-    for (const json::value& v : tables("diagonal")) {
-      readDiagonal(v.as_object(), model);
+    for (const json::value& entry : tables("diagonal")) {
+      readDiagonal(entry.as_object(), model);
     }
-    for (const json::value& v : tables("end")) {
-      readEnd(v.as_object(), model);
+    for (const json::value& entry : tables("end")) {
+      readEnd(entry.as_object(), model);
     }
 
   } catch (const std::runtime_error&) {
     throw;
-  } catch (const std::exception& e) {
+  } catch (const std::exception& error) {
     // Boost.JSON's own errors included.
-    throw std::runtime_error(std::string("malformed model: ") + e.what());
+    throw std::runtime_error(std::string("malformed model: ") + error.what());
   }
   return model;
 }

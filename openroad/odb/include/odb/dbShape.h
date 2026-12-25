@@ -116,6 +116,10 @@ class dbShape
     via_ = nullptr;
   }
 
+  // Sets this shape from box, with box's rect transformed: a via shape
+  // for a tech or block via box, otherwise a segment on box's layer.
+  void setFromBox(const dbBox* box, const dbTransform& transform);
+
   void setViaBox(dbTechVia* via, dbTechLayer* layer, const Rect& r)
   {
     type_ = TECH_VIA_BOX;
@@ -259,14 +263,14 @@ class dbWireShapeItr
  public:
   dbWireShapeItr();
 
-  void begin(dbWire* wire);
+  void begin(const dbWire* wire);
   bool next(dbShape& shape);
   int getShapeId();
 
   unsigned char nextOp(int& value);
   unsigned char peekOp();
 
-  _dbWire* wire_;
+  const _dbWire* wire_;
   dbTech* tech_;
   dbBlock* block_;
   int idx_;
@@ -367,7 +371,6 @@ class dbInstShapeItr
     kViaBoxItr = 5,
     kPinsDone = 6
   };
-  void getShape(dbBox* box, dbShape& shape);
   void getViaBox(dbBox* box, dbShape& shape);
 
   dbSet<dbBox> boxes_;
@@ -411,7 +414,6 @@ class dbITermShapeItr
     kViaBoxItr
   };
 
-  void getShape(dbBox* box, dbShape& shape);
   void getViaBox(dbBox* box, dbShape& shape);
 
   dbSet<dbBox> boxes_;
@@ -471,7 +473,7 @@ class dbShapeItrCallback
 class dbHierInstShapeItr
 {
  public:
-  enum Filter
+  enum Filter : uint32_t
   {
     NONE = 0,
     BLOCK_PIN = 0x00001,
@@ -500,8 +502,6 @@ class dbHierInstShapeItr
 
  private:
   bool drawNet(unsigned filter, dbNet* net, bool& draw_via, bool& draw_segment);
-  void getShape(dbBox* box, dbShape& shape);
-  void getViaBox(dbBox* box, dbShape& shape);
   void push_transform(Point origin, dbTransform& transform);
   void pop_transform();
   bool iterate_inst(dbInst* inst, unsigned filter, int level);

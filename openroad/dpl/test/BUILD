@@ -1,9 +1,10 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("@rules_python//python:defs.bzl", "py_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2025, The OpenROAD Authors
 
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -25,11 +26,14 @@ COMPULSORY_TESTS = [
     "check8",
     "check9",
     "check_fixed_only",
+    "check_offrow_block_blocked_layers",
+    "check_offrow_block_padding",
     "check_placeable_only",
     "diamond01",
     "diamond_multi_height",
     "diamond_one_site_gap",
     "diamond_regions",
+    "diamond_ripup_order",
     "fence01",
     "fence02",
     "fence03",
@@ -92,6 +96,7 @@ COMPULSORY_TESTS = [
     "simple09",
     "simple10",
     "edge_spacing",
+    "edge_spacing_cellrow",
     "aes-opt",
     "blockage1-opt",
     "gcd-opt",
@@ -105,11 +110,18 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
+    "diamond_recovery_over_fixed",
+    "diamond_small_max_disp",
     "pdn_via",
     "pdn_via_array",
     "pdn_via_cut",
     "pdn_via_euclidean",
     "pdn_via_mirror",
+    "site_without_rows",
+    "window_supply_fence",
+    "window_supply_fence_full",
+    "window_supply_mixed_rows",
+    "window_supply_mixed_rows_full",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -176,6 +188,14 @@ filegroup(
             "check_fixed_only": [
                 "extra.lef",
             ],
+            "check_offrow_block_blocked_layers": [
+                "offrow_block.lef",
+                "offrow_block.tcl",
+            ],
+            "check_offrow_block_padding": [
+                "offrow_block.lef",
+                "offrow_block.tcl",
+            ],
             "check_placeable_only": [
                 "check_fixed_only.def",
                 "extra.lef",
@@ -190,8 +210,20 @@ filegroup(
             "diamond_one_site_gap": [
                 "one_site_gap_disallow.def",
             ],
+            "diamond_recovery_over_fixed": [
+                "cell_on_block2.def",
+                "cell_on_block2.lef",
+                "sky130hd/sky130hd.tlef",
+                "sky130hd/sky130hd_std_cell.lef",
+            ],
             "diamond_regions": [
                 "regions1.def",
+            ],
+            "diamond_ripup_order": [
+                "aes_cipher_top_replace.def",
+            ],
+            "diamond_small_max_disp": [
+                "gcd_replace.def",
             ],
             "edge_spacing": [
                 "multi_height_rows.def",
@@ -200,6 +232,10 @@ filegroup(
             "edge_spacing-opt": [
                 "edge_spacing.lef",
                 "multi_height_rows.def",
+                "Nangate45/fake_macros.lef",
+            ],
+            "edge_spacing_cellrow": [
+                "edge_spacing.lef",
                 "Nangate45/fake_macros.lef",
             ],
             "fillers1": [
@@ -333,6 +369,12 @@ filegroup(
             "regions3": [
                 "Nangate45/fake_macros.lef",
             ],
+            "window_supply_fence_full": [
+                "window_supply_fence.lef",
+            ],
+            "window_supply_mixed_rows_full": [
+                "window_supply_mixed_rows.lef",
+            ],
         }.get(test_name, []),
     )
     for test_name in ALL_TESTS
@@ -370,18 +412,12 @@ cc_test(
     ],
 )
 
-py_test(
+man_tcl_check_test(
     name = "dpl_man_tcl_check",
-    srcs = ["dpl_man_tcl_check.py"],
-    data = ["//openroad/dpl:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
-    ],
-    deps = ["//docs/src/scripts:extract_utils"],
+    module = "dpl",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "dpl_readme_msgs_check",
     data = [
         "//openroad/dpl:doc_files",

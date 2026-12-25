@@ -4,14 +4,17 @@
 #include "SetupCritVtSwapPolicy.hh"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
 #include <optional>
 #include <queue>
 #include <set>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -19,19 +22,33 @@
 #include "MoveCommitter.hh"
 #include "OptimizerTypes.hh"
 #include "PathGroupFilter.hh"
+#include "RepairSetupContext.hh"
 #include "RepairSetupProfiler.hh"
 #include "RepairTargetCollector.hh"
+#include "SequentialTimingEstimator.hh"
 #include "VtSwapCandidate.hh"
 #include "est/EstimateParasitics.h"
 #include "rsz/Resizer.hh"
+#include "sta/ClkNetwork.hh"
 #include "sta/Delay.hh"
 #include "sta/Fuzzy.hh"
+#include "sta/Graph.hh"
 #include "sta/GraphClass.hh"
+#include "sta/GraphDelayCalc.hh"
+#include "sta/Liberty.hh"
+#include "sta/MinMax.hh"
+#include "sta/Mode.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Path.hh"
+#include "sta/PathExpanded.hh"
+#include "sta/PocvMode.hh"
 #include "sta/PortDirection.hh"
+#include "sta/Scene.hh"
+#include "sta/TimingArc.hh"
+#include "sta/TimingModel.hh"
 #include "sta/TimingRole.hh"
+#include "sta/Transition.hh"
 #include "utl/Logger.h"
 #include "utl/timer.h"
 
@@ -41,16 +58,29 @@ using std::pair;
 using utl::RSZ;
 
 namespace {
-static constexpr size_t kMaxCritEndpoints = 100;
+static constexpr size_t kMaxCritEndpoints = 1000;
 static constexpr int kMaxCritInstancesPerEndpoint = 50;
 
 }  // namespace
+
+SetupCritVtSwapPolicy::SetupCritVtSwapPolicy(Resizer& resizer,
+                                             MoveCommitter& committer,
+                                             RepairSetupContext& setup_context,
+                                             const OptimizerRunConfig& config,
+                                             const bool capture_only)
+    : SetupLegacyBase(resizer, committer, setup_context, config),
+      capture_only_(capture_only)
+{
+}
 
 void SetupCritVtSwapPolicy::iterate()
 {
   int& num_viols = setup_context_.violation_count;
   // Critical VT swap runs as a separate phase because it is endpoint-agnostic.
-  if (config_.skip_crit_vt_swap || config_.skip_vt_swap || !hasVtSwapCells()) {
+  const bool skip = capture_only_
+                        ? config_.skip_vt_swap
+                        : config_.skip_crit_vt_swap || config_.skip_vt_swap;
+  if (skip || !hasVtSwapCells()) {
     RepairSetupProfiler::event("skip_crit_vt_swap");
     markRunComplete(true);
     return;
@@ -81,7 +111,7 @@ bool SetupCritVtSwapPolicy::swapVTCritCells(int& num_viols)
   bool changed = false;
   ViolatingEnds violating_ends
       = collectViolatingEndpoints(config_.setup_slack_margin);
-  if (violating_ends.size() > kMaxCritEndpoints) {
+  if (!capture_only_ && violating_ends.size() > kMaxCritEndpoints) {
     RepairSetupProfiler::event("skip_endpoint_limit",
                                violating_ends.size() - kMaxCritEndpoints);
     violating_ends.resize(kMaxCritEndpoints);
@@ -91,25 +121,68 @@ bool SetupCritVtSwapPolicy::swapVTCritCells(int& num_viols)
   // The instances are kept in the order they are found: a swap can be
   // rejected for max capacitance depending on the swaps before it.
   const size_t max_crit_insts
-      = violating_ends.size() * kMaxCritInstancesPerEndpoint;
+      = capture_only_ ? violating_ends.size()
+                      : violating_ends.size() * kMaxCritInstancesPerEndpoint;
   std::vector<std::pair<sta::Instance*, float>> crit_insts;
   crit_insts.reserve(max_crit_insts);
   std::unordered_set<sta::Instance*> crit_inst_set;
   crit_inst_set.reserve(max_crit_insts);
   std::unordered_set<sta::Vertex*> visited;
   std::unordered_set<sta::Instance*> notSwappable;
+  // Capture registers and the VT that shortens their setup check.
+  std::unordered_map<sta::Instance*, sta::LibertyCell*> capture_cells;
 
   {
     const ProfileScope profile("target_collection");
-    const std::optional<std::unordered_set<sta::Vertex*>> group_fanout
-        = findGroupFanout();
-    for (const auto& [endpoint, slack] : violating_ends) {
-      traverseFaninCone(endpoint,
-                        group_fanout.has_value() ? &*group_fanout : nullptr,
-                        crit_insts,
-                        crit_inst_set,
-                        visited,
-                        notSwappable);
+    if (capture_only_) {
+      // CAPTURE_VT_SWAP inspects every violating endpoint's capture register
+      // directly (including multi-bit registers whose outputs also violate and
+      // endpoints filtered by -path_group) without traversing fanin cones.
+      std::unordered_set<sta::Instance*> inspected_insts;
+      inspected_insts.reserve(violating_ends.size());
+      for (const auto& [endpoint, slack] : violating_ends) {
+        sta::Instance* inst = network_->instance(endpoint->pin());
+        if (inst == nullptr || !inspected_insts.insert(inst).second
+            || drivesClock(inst)) {
+          continue;
+        }
+        sta::LibertyCell* best_lib_cell = nullptr;
+        if (!resizer_.checkAndMarkVTSwappable(
+                inst, notSwappable, best_lib_cell)) {
+          continue;
+        }
+        sta::LibertyCell* capture_cell = bestCaptureVtCell(inst);
+        if (capture_cell != nullptr) {
+          crit_inst_set.insert(inst);
+          capture_cells[inst] = capture_cell;
+          crit_insts.emplace_back(inst, slack);
+        }
+      }
+    } else {
+      const PathGroupFilter path_group_filter(&resizer_);
+      if (path_group_filter.isSdcGroup()) {
+        // A group_path is defined by its paths, not by where they start: the
+        // fanin cone of its endpoints also feeds their paths outside it.
+        for (const auto& [endpoint, slack] : violating_ends) {
+          collectGroupPathInsts(endpoint,
+                                path_group_filter,
+                                crit_insts,
+                                crit_inst_set,
+                                notSwappable);
+        }
+      } else {
+        const std::optional<std::unordered_set<sta::Vertex*>> group_fanout
+            = findGroupFanout();
+        for (const auto& [endpoint, slack] : violating_ends) {
+          traverseFaninCone(endpoint,
+                            group_fanout.has_value() ? &*group_fanout : nullptr,
+                            crit_insts,
+                            crit_inst_set,
+                            visited,
+                            notSwappable,
+                            capture_cells);
+        }
+      }
     }
 
     RepairSetupProfiler::event("targets_collected", crit_insts.size());
@@ -126,6 +199,16 @@ bool SetupCritVtSwapPolicy::swapVTCritCells(int& num_viols)
     if (!resizer_.checkAndMarkVTSwappable(inst, notSwappable, best_cell)) {
       RepairSetupProfiler::event(
           "skip_not_swappable", 1, moveName(MoveType::kVtSwap));
+      continue;
+    }
+    const auto capture_cell = capture_cells.find(inst);
+    if (capture_cell != capture_cells.end()) {
+      best_cell = capture_cell->second;
+      if (!SequentialTimingEstimator::replacementKeepsOutputLimits(
+              resizer_, inst, best_cell)) {
+        continue;
+      }
+    } else if (capture_only_) {
       continue;
     }
     sta::LibertyCell* current_cell = network_->libertyCell(inst);
@@ -231,7 +314,8 @@ void SetupCritVtSwapPolicy::traverseFaninCone(
     std::vector<std::pair<sta::Instance*, float>>& crit_insts,
     std::unordered_set<sta::Instance*>& crit_inst_set,
     std::unordered_set<sta::Vertex*>& visited,
-    std::unordered_set<sta::Instance*>& notSwappable)
+    std::unordered_set<sta::Instance*>& notSwappable,
+    std::unordered_map<sta::Instance*, sta::LibertyCell*>& capture_cells)
 {
   if (visited.contains(endpoint)) {
     return;
@@ -266,7 +350,20 @@ void SetupCritVtSwapPolicy::traverseFaninCone(
       if (!drivesClock(inst)
           && resizer_.checkAndMarkVTSwappable(
               inst, notSwappable, best_lib_cell)) {
-        const sta::Slack inst_slack = getInstanceSlack(inst);
+        sta::Slack inst_slack = getInstanceSlack(inst);
+        // A register reached through its data pin is critical by its setup
+        // check; swap it only when the new VT shortens that check.
+        if (!sta::fuzzyLess(inst_slack, config_.setup_slack_margin)
+            && group_fanout == nullptr) {
+          const sta::Slack capture_slack = captureSlack(inst);
+          if (sta::fuzzyLess(capture_slack, config_.setup_slack_margin)) {
+            sta::LibertyCell* capture_cell = bestCaptureVtCell(inst);
+            if (capture_cell != nullptr) {
+              capture_cells[inst] = capture_cell;
+              inst_slack = capture_slack;
+            }
+          }
+        }
         if (sta::fuzzyLess(inst_slack, config_.setup_slack_margin)) {
           if (crit_inst_set.insert(inst).second) {
             crit_insts.emplace_back(inst, inst_slack);
@@ -323,6 +420,45 @@ void SetupCritVtSwapPolicy::traverseFaninCone(
   }
 }
 
+void SetupCritVtSwapPolicy::collectGroupPathInsts(
+    sta::Vertex* endpoint,
+    const PathGroupFilter& path_group_filter,
+    std::vector<std::pair<sta::Instance*, float>>& crit_insts,
+    std::unordered_set<sta::Instance*>& crit_inst_set,
+    std::unordered_set<sta::Instance*>& notSwappable)
+{
+  const sta::Path* path = path_group_filter.findWorstSlackPath(endpoint, max_);
+  if (path == nullptr) {
+    return;
+  }
+  const sta::PathExpanded expanded(path, sta_);
+  int endpoint_insts = 0;
+  sta::LibertyCell* best_lib_cell = nullptr;
+  // Walk back from the endpoint, so a capped endpoint keeps its cells
+  // nearest the endpoint, as the fanin cone walk does.
+  for (size_t i = expanded.size(); i > expanded.startIndex(); i--) {
+    if (endpoint_insts >= kMaxCritInstancesPerEndpoint) {
+      break;
+    }
+    const sta::Pin* pin = expanded.path(i - 1)->pin(sta_);
+    if (!network_->isDriver(pin)) {
+      continue;
+    }
+    sta::Instance* inst = network_->instance(pin);
+    if (inst == nullptr || drivesClock(inst)
+        || !resizer_.checkAndMarkVTSwappable(
+            inst, notSwappable, best_lib_cell)) {
+      continue;
+    }
+    const sta::Slack inst_slack = getInstanceSlack(inst);
+    if (sta::fuzzyLess(inst_slack, config_.setup_slack_margin)
+        && crit_inst_set.insert(inst).second) {
+      crit_insts.emplace_back(inst, inst_slack);
+      endpoint_insts++;
+    }
+  }
+}
+
 sta::Slack SetupCritVtSwapPolicy::getInstanceSlack(sta::Instance* inst)
 {
   sta::Slack worst_slack = std::numeric_limits<float>::max();
@@ -340,6 +476,309 @@ sta::Slack SetupCritVtSwapPolicy::getInstanceSlack(sta::Instance* inst)
   delete pin_iter;
 
   return worst_slack;
+}
+
+sta::Slack SetupCritVtSwapPolicy::captureSlack(sta::Instance* inst)
+{
+  // Any timing-checked data input counts: the cell need not be classified
+  // as a register (a statetable MBFF may not be), only checked.
+  sta::Slack worst_slack = std::numeric_limits<float>::max();
+  std::unique_ptr<sta::InstancePinIterator> pin_iter(
+      network_->pinIterator(inst));
+  while (pin_iter->hasNext()) {
+    sta::Pin* pin = pin_iter->next();
+    if (!network_->direction(pin)->isAnyInput()
+        || sta_->isClock(pin, sta_->cmdMode())) {
+      continue;
+    }
+    sta::Vertex* vertex = graph_->pinLoadVertex(pin);
+    if (vertex && vertex->hasChecks()) {
+      worst_slack = std::min(worst_slack, sta_->slack(vertex, max_));
+    }
+  }
+  return worst_slack;
+}
+
+float SetupCritVtSwapPolicy::captureSetupGain(sta::Instance* inst,
+                                              sta::LibertyCell* cell)
+{
+  sta::LibertyCell* current = network_->libertyCell(inst);
+  if (current == nullptr || cell == nullptr || cell == current) {
+    return 0.0f;
+  }
+
+  // Worst margin increase per checked pin, check type and data transition,
+  // over every scene and clock edge: the slack each check loses.
+  struct CheckKey
+  {
+    sta::Vertex* vertex;
+    bool setup;
+    bool operator==(const CheckKey&) const = default;
+  };
+  struct CheckKeyHash
+  {
+    size_t operator()(const CheckKey& key) const
+    {
+      return std::hash<sta::Vertex*>()(key.vertex) * 2 + key.setup;
+    }
+  };
+  using RfDelta = std::array<float, sta::RiseFall::index_count>;
+  std::unordered_map<CheckKey, RfDelta, CheckKeyHash> deltas;
+  std::vector<std::pair<sta::Vertex*, RfDelta>> out_deltas;
+  std::unordered_map<sta::Vertex*, size_t> out_delta_index;
+
+  for (sta::TimingArcSet* arc_set : current->timingArcSets()) {
+    const sta::TimingRole* role = arc_set->role()->genericRole();
+    if (!arc_set->role()->isTimingCheck()) {
+      if ((arc_set->role() == sta::TimingRole::regSetClr()
+           && !sta_->presetClrArcsEnabled())
+          || arc_set->from() == nullptr || arc_set->to() == nullptr
+          || !arc_set->to()->direction()->isAnyOutput()) {
+        continue;
+      }
+      sta::Pin* from_pin = network_->findPin(inst, arc_set->from());
+      sta::Pin* to_pin = network_->findPin(inst, arc_set->to());
+      if (from_pin == nullptr || to_pin == nullptr) {
+        continue;
+      }
+      sta::Vertex* from_vertex = graph_->pinLoadVertex(from_pin);
+      sta::Vertex* to_vertex = graph_->pinDrvrVertex(to_pin);
+      if (from_vertex == nullptr || to_vertex == nullptr) {
+        continue;
+      }
+      if (!std::isfinite(sta::delayAsFloat(sta_->slack(to_vertex, max_)))) {
+        continue;
+      }
+      sta::LibertyPort* cand_from
+          = cell->findLibertyPort(arc_set->from()->name());
+      sta::LibertyPort* cand_to = cell->findLibertyPort(arc_set->to()->name());
+      if (cand_from == nullptr || cand_to == nullptr) {
+        return 0.0f;
+      }
+      auto [idx_it, inserted]
+          = out_delta_index.try_emplace(to_vertex, out_deltas.size());
+      if (inserted) {
+        out_deltas.emplace_back(to_vertex,
+                                RfDelta{
+                                    -std::numeric_limits<float>::infinity(),
+                                    -std::numeric_limits<float>::infinity(),
+                                });
+      }
+      RfDelta& out_rf_delta = out_deltas[idx_it->second].second;
+      for (const sta::Scene* scene : sta_->scenes()) {
+        const sta::Pvt* pvt = sta_->pvt(inst, max_, scene->sdc());
+        const sta::DcalcAPIndex ap_index = scene->dcalcAnalysisPtIndex(max_);
+        const sta::ClkNetwork* clk_network = scene->mode()->clkNetwork();
+        for (sta::TimingArc* arc : arc_set->arcs()) {
+          const sta::RiseFall* from_rf = arc->fromEdge()->asRiseFall();
+          const sta::RiseFall* to_rf = arc->toEdge()->asRiseFall();
+          if (from_rf == nullptr || to_rf == nullptr) {
+            continue;
+          }
+          const sta::TimingArcSetSeq& cand_sets
+              = cell->timingArcSets(cand_from, cand_to);
+          const sta::TimingArc* cand_arc = nullptr;
+          for (const sta::TimingArcSet* cand_set : cand_sets) {
+            cand_arc = findMatchingTimingArc(
+                arc, cand_set, ArcMatchMode::kExact, nullptr);
+            if (cand_arc != nullptr) {
+              break;
+            }
+          }
+          if (cand_arc == nullptr) {
+            for (const sta::TimingArcSet* cand_set : cand_sets) {
+              cand_arc = findMatchingTimingArc(
+                  arc, cand_set, ArcMatchMode::kRelaxedCandidate, nullptr);
+              if (cand_arc != nullptr) {
+                break;
+              }
+            }
+          }
+          const sta::GateTimingModel* model = arc->gateModel(scene, max_);
+          const sta::GateTimingModel* cand_model
+              = cand_arc ? cand_arc->gateModel(scene, max_) : nullptr;
+          if (model == nullptr || cand_model == nullptr) {
+            return 0.0f;
+          }
+          const float from_slew
+              = clk_network->isIdealClock(from_pin)
+                    ? clk_network->idealClkSlew(from_pin, from_rf, max_)
+                    : sta::delayAsFloat(
+                          graph_->slew(from_vertex, from_rf, ap_index));
+          if (!std::isfinite(from_slew)) {
+            continue;
+          }
+          const float load_cap
+              = sta_->graphDelayCalc()->loadCap(to_pin, to_rf, scene, max_);
+          float cur_delay = 0.0f;
+          float cur_slew = 0.0f;
+          float cand_delay = 0.0f;
+          float cand_slew = 0.0f;
+          model->gateDelay(pvt, from_slew, load_cap, cur_delay, cur_slew);
+          cand_model->gateDelay(
+              pvt, from_slew, load_cap, cand_delay, cand_slew);
+          if (!std::isfinite(cur_delay) || !std::isfinite(cand_delay)) {
+            return 0.0f;
+          }
+          float& delta = out_rf_delta[to_rf->index()];
+          delta = std::max(delta, cand_delay - cur_delay);
+        }
+      }
+      continue;
+    }
+
+    const bool setup = role == sta::TimingRole::setup();
+    if (!setup && role != sta::TimingRole::hold()) {
+      continue;
+    }
+    sta::Pin* clk_pin = network_->findPin(inst, arc_set->from());
+    sta::Pin* data_pin = network_->findPin(inst, arc_set->to());
+    sta::LibertyPort* cand_from
+        = cell->findLibertyPort(arc_set->from()->name());
+    sta::LibertyPort* cand_to = cell->findLibertyPort(arc_set->to()->name());
+    if (clk_pin == nullptr || data_pin == nullptr || cand_from == nullptr
+        || cand_to == nullptr) {
+      return 0.0f;
+    }
+    sta::Vertex* data_vertex = graph_->pinLoadVertex(data_pin);
+    sta::Vertex* clk_vertex = graph_->pinLoadVertex(clk_pin);
+    if (data_vertex == nullptr || clk_vertex == nullptr) {
+      return 0.0f;
+    }
+    const sta::MinMax* min_max
+        = setup ? sta::MinMax::max() : sta::MinMax::min();
+    auto [entry, inserted]
+        = deltas.try_emplace(CheckKey{.vertex = data_vertex, .setup = setup},
+                             RfDelta{
+                                 -std::numeric_limits<float>::infinity(),
+                                 -std::numeric_limits<float>::infinity(),
+                             });
+
+    for (const sta::Scene* scene : sta_->scenes()) {
+      const sta::Pvt* pvt = sta_->pvt(inst, min_max, scene->sdc());
+      const sta::DcalcAPIndex ap_index = scene->dcalcAnalysisPtIndex(min_max);
+      const sta::ClkNetwork* clk_network = scene->mode()->clkNetwork();
+      for (sta::TimingArc* arc : arc_set->arcs()) {
+        const sta::RiseFall* clk_rf = arc->fromEdge()->asRiseFall();
+        const sta::RiseFall* data_rf = arc->toEdge()->asRiseFall();
+        if (clk_rf == nullptr || data_rf == nullptr) {
+          continue;
+        }
+        sta::TimingArc* cand_arc = nullptr;
+        for (sta::TimingArcSet* cand_set :
+             cell->timingArcSets(cand_from, cand_to)) {
+          if (cand_set->role()->genericRole() != role) {
+            continue;
+          }
+          for (sta::TimingArc* candidate : cand_set->arcs()) {
+            if (candidate->fromEdge() == arc->fromEdge()
+                && candidate->toEdge() == arc->toEdge()) {
+              cand_arc = candidate;
+            }
+          }
+        }
+        const sta::CheckTimingModel* model = arc->checkModel(scene, min_max);
+        const sta::CheckTimingModel* cand_model
+            = cand_arc ? cand_arc->checkModel(scene, min_max) : nullptr;
+        if (model == nullptr || cand_model == nullptr) {
+          return 0.0f;
+        }
+        const float clk_slew
+            = clk_network->isIdealClock(clk_pin)
+                  ? clk_network->idealClkSlew(clk_pin, clk_rf, min_max)
+                  : sta::delayAsFloat(
+                        graph_->slew(clk_vertex, clk_rf, ap_index));
+        const float data_slew
+            = sta::delayAsFloat(graph_->slew(data_vertex, data_rf, ap_index));
+        const float margin = sta::delayAsFloat(model->checkDelay(
+            pvt, clk_slew, data_slew, 0.0f, min_max, sta::PocvMode::scalar));
+        const float cand_margin = sta::delayAsFloat(cand_model->checkDelay(
+            pvt, clk_slew, data_slew, 0.0f, min_max, sta::PocvMode::scalar));
+        float& delta = entry->second[data_rf->index()];
+        delta = std::max(delta, cand_margin - margin);
+      }
+    }
+  }
+
+  // Legal when no check is pushed into, or deeper into, violation: a longer
+  // margin on a check with slack to spare is fine (e.g. an SE fall setup).
+  // The gain is the summed setup TNS recovered at the violating pins.
+  float gain = 0.0f;
+  for (const auto& [key, rf_delta] : deltas) {
+    const sta::MinMax* min_max = key.setup ? max_ : sta::MinMax::min();
+    float before = std::numeric_limits<float>::infinity();
+    float after = std::numeric_limits<float>::infinity();
+    for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+      const float delta = rf_delta[rf->index()];
+      if (!std::isfinite(delta)) {
+        continue;
+      }
+      const float slack
+          = sta::delayAsFloat(sta_->slack(key.vertex, rf, min_max));
+      if (!std::isfinite(slack)) {
+        continue;
+      }
+      before = std::min(before, slack);
+      after = std::min(after, slack - delta);
+    }
+    if (!std::isfinite(before)) {
+      continue;
+    }
+    if (sta::fuzzyLess(after, std::min(before, 0.0f))) {
+      return 0.0f;
+    }
+    if (key.setup) {
+      gain += std::min(after, 0.0f) - std::min(before, 0.0f);
+    }
+  }
+
+  // Legal only when no constrained output is pushed into, or deeper into,
+  // setup violation by a slower clk->Q or data-to-output delay.
+  for (const auto& [vertex, rf_delta] : out_deltas) {
+    float before = std::numeric_limits<float>::infinity();
+    float after = std::numeric_limits<float>::infinity();
+    for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+      const float delta = rf_delta[rf->index()];
+      if (!std::isfinite(delta)) {
+        continue;
+      }
+      const float slack = sta::delayAsFloat(sta_->slack(vertex, rf, max_));
+      if (!std::isfinite(slack)) {
+        continue;
+      }
+      before = std::min(before, slack);
+      after = std::min(after, slack - delta);
+    }
+    if (!std::isfinite(before)) {
+      continue;
+    }
+    if (sta::fuzzyLess(
+            after,
+            std::min(before, static_cast<float>(config_.setup_slack_margin)))) {
+      return 0.0f;
+    }
+  }
+  return gain;
+}
+
+sta::LibertyCell* SetupCritVtSwapPolicy::bestCaptureVtCell(sta::Instance* inst)
+{
+  sta::LibertyCell* current = network_->libertyCell(inst);
+  if (current == nullptr) {
+    return nullptr;
+  }
+  sta::LibertyCell* best = nullptr;
+  float best_gain = 0.0f;
+  for (sta::LibertyCell* candidate : resizer_.getVTEquivCells(current)) {
+    const float gain = captureSetupGain(inst, candidate);
+    if (gain > best_gain
+        && SequentialTimingEstimator::replacementKeepsOutputLimits(
+            resizer_, inst, candidate)) {
+      best_gain = gain;
+      best = candidate;
+    }
+  }
+  return best;
 }
 
 bool SetupCritVtSwapPolicy::drivesClock(sta::Instance* inst)

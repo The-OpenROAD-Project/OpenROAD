@@ -1,42 +1,40 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2023-2025, The OpenROAD Authors
 
-#include <unistd.h>
-
+#include <array>
 #include <cstddef>
 #include <cstdio>
-#include <filesystem>
 #include <memory>
 #include <sstream>
 #include <string>
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
-#include "gmock/gmock.h"
+#include "fmt/format.h"
 #include "gtest/gtest.h"
+#include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbSet.h"
 #include "odb/lefin.h"
-#include "sta/FuncExpr.hh"
 #include "sta/Liberty.hh"
 #include "sta/NetworkClass.hh"
-#include "sta/Search.hh"
-#include "sta/Sta.hh"
 #include "tst/fixture.h"
 #include "utl/Logger.h"
 #include "utl/deleter.h"
 
 namespace odb {
 
-static const std::string prefix("_main/openroad/dbSta/test/");
-static constexpr bool kDebugMsgs = false;
+namespace {
+
+constexpr const char* kPrefix = "_main/openroad/dbSta/test/";
+constexpr bool kDebugMsgs = false;
 
 /*
   Extract the hierarchical information in human readable format.
   Shows the dbNet and dbModNet view of the database.
 */
 
-static void DbStrDebugHierarchy(dbBlock* block, std::stringstream& str_db)
+void DbStrDebugHierarchy(dbBlock* block, std::stringstream& str_db)
 {
   str_db << fmt::format("Debug: Data base tables for block at {}:\n",
                         block->getName());
@@ -102,9 +100,9 @@ static void DbStrDebugHierarchy(dbBlock* block, std::stringstream& str_db)
       str_db << fmt::format(
           "\t\tPort {} Net {} ({})\n",
           module_port->getName(),
-          (module_port->getModNet()) ? (module_port->getModNet()->getName())
-                                     : "No-modnet",
-          (module_port->getModNet()) ? module_port->getModNet()->getId() : -1);
+          module_port->getModNet() ? module_port->getModNet()->getName()
+                                   : "No-modnet",
+          module_port->getModNet() ? module_port->getModNet()->getId() : -1);
       str_db << fmt::format("\t\tPort parent {}\n\n",
                             module_port->getParent()->getName());
     }
@@ -209,10 +207,11 @@ class TestHconn : public ::tst::Fixture
  protected:
   void SetUp() override
   {
+    using namespace std::string_literals;
     // this will be so much easier with read_def
-    library_ = readLiberty(prefix + "Nangate45/Nangate45_typ.lib");
+    library_ = readLiberty(kPrefix + "Nangate45/Nangate45_typ.lib"s);
     lib_ = loadTechAndLib(
-        "tech", "Nangate45", prefix + "Nangate45/Nangate45.lef");
+        "tech", "Nangate45", kPrefix + "Nangate45/Nangate45.lef"s);
 
     db_network_ = sta_->getDbNetwork();
     // turn on hierarchy
@@ -785,6 +784,8 @@ class TestHconn : public ::tst::Fixture
   dbITerm* inv4_4_op_;
 };
 
+}  // namespace
+
 TEST_F(TestHconn, ConnectionMade)
 {
   if (kDebugMsgs) {
@@ -1043,6 +1044,284 @@ TEST_F(TestHconn, SameModuleLoadsJoinSourceModNet)
   for (dbITerm* pin : {before_pin, below_pin, after_pin}) {
     EXPECT_EQ(pin->getNet(), source_pin->getNet());
   }
+}
+
+TEST_F(TestHconn, LoadInSecondModuleKeepsFirstLoadDriven)
+{
+  // The source is inside one module and its two loads are inside two
+  // others. The second connection has to go up the path that the first
+  // one made from the source. A new path would take the source off the
+  // hierarchical net that leads to the first load, which would then have
+  // no driver in the hierarchical view.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbInst* source = dbInst::create(
+      block_, inv, "inv1_mod_inst/two_mod_source", false, inv1_mod_master_);
+  dbInst* first = dbInst::create(block_,
+                                 inv,
+                                 "inv4_mod_level0_inst/two_mod_first",
+                                 false,
+                                 inv4_mod_level0_master_);
+  dbInst* second = dbInst::create(
+      block_,
+      inv,
+      "inv4_mod_level0_inst/inv4_mod_level1_inst/two_mod_second",
+      false,
+      inv4_mod_level1_master_);
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbITerm* first_pin = first->findITerm("A");
+  dbITerm* second_pin = second->findITerm("A");
+
+  db_network_->hierarchicalConnect(source_pin, first_pin, "two_mod_net");
+  db_network_->hierarchicalConnect(source_pin, second_pin, "two_mod_net");
+
+  dbNet* flat_net = source_pin->getNet();
+  ASSERT_NE(flat_net, nullptr);
+  EXPECT_EQ(first_pin->getNet(), flat_net);
+  EXPECT_EQ(second_pin->getNet(), flat_net);
+
+  // The paths of the three pins meet in the top module, on one net.
+  odb::PtrSet<dbModNet> mod_nets;
+  flat_net->findRelatedModNets(mod_nets);
+  int top_mod_net_count = 0;
+  for (dbModNet* mod_net : mod_nets) {
+    if (mod_net->getParent() == root_mod_) {
+      top_mod_net_count++;
+    }
+  }
+  EXPECT_EQ(top_mod_net_count, 1);
+
+  // The check of the flat net against its hierarchical nets is clean.
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
+TEST_F(TestHconn, LoadInSiblingModuleSharesThePortAbove)
+{
+  // The source is in one module. Its two loads are in two modules that are
+  // both inside a third. The second connection has to join the net where it
+  // already enters that third module. A path of its own from the load to the
+  // top would give the third module a second port for the same net.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbModule* sibling_master = dbModule::create(block_, "sibling_master");
+  dbModInst::create(inv4_mod_level0_master_, sibling_master, "sibling_inst");
+  dbInst* source = dbInst::create(
+      block_, inv, "inv1_mod_inst/share_source", false, inv1_mod_master_);
+  dbInst* first
+      = dbInst::create(block_,
+                       inv,
+                       "inv4_mod_level0_inst/inv4_mod_level1_inst/share_first",
+                       false,
+                       inv4_mod_level1_master_);
+  dbInst* second
+      = dbInst::create(block_,
+                       inv,
+                       "inv4_mod_level0_inst/sibling_inst/share_second",
+                       false,
+                       sibling_master);
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbITerm* first_pin = first->findITerm("A");
+  dbITerm* second_pin = second->findITerm("A");
+
+  const int ports_before = inv4_mod_level0_master_->getModBTerms().size();
+  db_network_->hierarchicalConnect(source_pin, first_pin, "share_net");
+  const int ports_after_first = inv4_mod_level0_master_->getModBTerms().size();
+  db_network_->hierarchicalConnect(source_pin, second_pin, "share_net");
+  const int ports_after_second = inv4_mod_level0_master_->getModBTerms().size();
+
+  // The first load adds one port to the module above it, and the second
+  // load adds none.
+  EXPECT_EQ(ports_after_first, ports_before + 1);
+  EXPECT_EQ(ports_after_second, ports_after_first);
+
+  dbNet* flat_net = source_pin->getNet();
+  ASSERT_NE(flat_net, nullptr);
+  EXPECT_EQ(first_pin->getNet(), flat_net);
+  EXPECT_EQ(second_pin->getNet(), flat_net);
+
+  // Both loads are on a hierarchical net, and the nets are connected.
+  EXPECT_NE(first_pin->getModNet(), nullptr);
+  EXPECT_NE(second_pin->getModNet(), nullptr);
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
+TEST_F(TestHconn, OdbConnectSharesThePortsOfTheNet)
+{
+  // dbNet::hierarchicalConnect with a driver in one module and three loads:
+  // two in one module and one in a sibling of the module above them.  A
+  // module gets one port for the net, named after the connection.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbModule* sibling_master = dbModule::create(block_, "odb_sibling_master");
+  dbModInst::create(
+      inv4_mod_level0_master_, sibling_master, "odb_sibling_inst");
+  dbInst* source = dbInst::create(
+      block_, inv, "inv1_mod_inst/odb_source", false, inv1_mod_master_);
+  dbInst* first
+      = dbInst::create(block_,
+                       inv,
+                       "inv4_mod_level0_inst/inv4_mod_level1_inst/odb_first",
+                       false,
+                       inv4_mod_level1_master_);
+  dbInst* second
+      = dbInst::create(block_,
+                       inv,
+                       "inv4_mod_level0_inst/inv4_mod_level1_inst/odb_second",
+                       false,
+                       inv4_mod_level1_master_);
+  dbInst* third
+      = dbInst::create(block_,
+                       inv,
+                       "inv4_mod_level0_inst/odb_sibling_inst/odb_third",
+                       false,
+                       sibling_master);
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbNet* flat_net = dbNet::create(block_, "inv1_mod_inst/odb_share_net");
+  source_pin->connect(flat_net);
+
+  auto ports = [&] {
+    return std::array<int, 3>{
+        static_cast<int>(inv4_mod_level0_master_->getModBTerms().size()),
+        static_cast<int>(inv4_mod_level1_master_->getModBTerms().size()),
+        static_cast<int>(sibling_master->getModBTerms().size()),
+    };
+  };
+  auto connect = [&](dbInst* load) {
+    dbITerm* load_pin = load->findITerm("A");
+    load_pin->connect(flat_net);
+    flat_net->hierarchicalConnect(source_pin, load_pin, "odb_share_net");
+    return ports();
+  };
+
+  const std::array<int, 3> before = ports();
+  const std::array<int, 3> after_first = connect(first);
+  const std::array<int, 3> after_second = connect(second);
+  const std::array<int, 3> after_third = connect(third);
+
+  // The first load adds a port to its module and to the module above it.
+  EXPECT_EQ(after_first[0], before[0] + 1);
+  EXPECT_EQ(after_first[1], before[1] + 1);
+  EXPECT_EQ(after_first[2], before[2]);
+  // The second load is in the module of the first and adds no port.
+  EXPECT_EQ(after_second, after_first);
+  // The third load adds a port to its module only.
+  EXPECT_EQ(after_third[0], after_second[0]);
+  EXPECT_EQ(after_third[1], after_second[1]);
+  EXPECT_EQ(after_third[2], after_second[2] + 1);
+
+  // The ports are named after the connection.
+  EXPECT_NE(inv4_mod_level0_master_->findModBTerm("odb_share_net"), nullptr);
+  EXPECT_NE(inv4_mod_level1_master_->findModBTerm("odb_share_net"), nullptr);
+  EXPECT_NE(sibling_master->findModBTerm("odb_share_net"), nullptr);
+
+  // The loads are on the flat net and on a hierarchical net, and the two
+  // views agree.
+  for (dbInst* load : {first, second, third}) {
+    EXPECT_EQ(load->findITerm("A")->getNet(), flat_net);
+    EXPECT_NE(load->findITerm("A")->getModNet(), nullptr);
+  }
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
+TEST_F(TestHconn, OdbConnectJoinsOnlyTheNetOfTheDriver)
+{
+  // The net already enters the module of the load for an earlier driver, and
+  // the new driver is on the flat net only.  The load must not join the
+  // hierarchical net left in its module and leave the driver off it: the
+  // driver gets a hierarchical net, and that net reaches the load.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbInst* old_source = dbInst::create(block_, inv, "odb_old_source");
+  dbInst* new_source = dbInst::create(block_, inv, "odb_new_source");
+  dbInst* first = dbInst::create(block_,
+                                 inv,
+                                 "inv4_mod_level0_inst/odb_join_first",
+                                 false,
+                                 inv4_mod_level0_master_);
+  dbInst* second = dbInst::create(block_,
+                                  inv,
+                                  "inv4_mod_level0_inst/odb_join_second",
+                                  false,
+                                  inv4_mod_level0_master_);
+  dbITerm* old_pin = old_source->findITerm("ZN");
+  dbITerm* new_pin = new_source->findITerm("ZN");
+  dbITerm* first_pin = first->findITerm("A");
+  dbITerm* second_pin = second->findITerm("A");
+
+  dbNet* flat_net = dbNet::create(block_, "odb_join_net");
+  old_pin->connect(flat_net);
+  first_pin->connect(flat_net);
+  flat_net->hierarchicalConnect(old_pin, first_pin, "odb_join_net");
+  ASSERT_NE(first_pin->getModNet(), nullptr);
+
+  old_pin->disconnect();
+  new_pin->connect(flat_net);
+  second_pin->connect(flat_net);
+  flat_net->hierarchicalConnect(new_pin, second_pin, "odb_join_net");
+
+  dbModNet* driver_mod_net = new_pin->getModNet();
+  dbModNet* load_mod_net = second_pin->getModNet();
+  ASSERT_NE(driver_mod_net, nullptr);
+  ASSERT_NE(load_mod_net, nullptr);
+  bool driver_reaches_load = false;
+  for (dbModBTerm* port : load_mod_net->getModBTerms()) {
+    dbModITerm* pin = port->getParentModITerm();
+    if (pin != nullptr && pin->getModNet() == driver_mod_net) {
+      driver_reaches_load = true;
+    }
+  }
+  EXPECT_TRUE(driver_reaches_load);
+}
+
+TEST_F(TestHconn, OdbConnectWithoutHierarchyIsFlat)
+{
+  // In a design without hierarchy dbNet::hierarchicalConnect makes the flat
+  // connection and no hierarchical net.
+  db_->setHierarchy(false);
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbInst* source = dbInst::create(block_, inv, "flat_source");
+  dbInst* load = dbInst::create(block_, inv, "flat_load");
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbITerm* load_pin = load->findITerm("A");
+  dbNet* flat_net = dbNet::create(block_, "flat_share_net");
+  source_pin->connect(flat_net);
+
+  const int mod_nets_before = block_->getTopModule()->getModNets().size();
+  flat_net->hierarchicalConnect(source_pin, load_pin, "flat_share_net");
+  db_->setHierarchy(true);
+
+  EXPECT_EQ(load_pin->getNet(), flat_net);
+  EXPECT_EQ(source_pin->getModNet(), nullptr);
+  EXPECT_EQ(load_pin->getModNet(), nullptr);
+  EXPECT_EQ(block_->getTopModule()->getModNets().size(), mod_nets_before);
+}
+
+TEST_F(TestHconn, OdbConnectInOneModuleMakesNoHierNet)
+{
+  // A driver and a load in one module, neither on a hierarchical net: the
+  // flat net connects them and no hierarchical net is made.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbInst* source = dbInst::create(
+      block_, inv, "inv1_mod_inst/local_source", false, inv1_mod_master_);
+  dbInst* load = dbInst::create(
+      block_, inv, "inv1_mod_inst/local_load", false, inv1_mod_master_);
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbITerm* load_pin = load->findITerm("A");
+  dbNet* flat_net = dbNet::create(block_, "inv1_mod_inst/local_net");
+  source_pin->connect(flat_net);
+
+  const int mod_nets_before = inv1_mod_master_->getModNets().size();
+  flat_net->hierarchicalConnect(source_pin, load_pin, "local_net");
+
+  EXPECT_EQ(load_pin->getNet(), flat_net);
+  EXPECT_EQ(source_pin->getModNet(), nullptr);
+  EXPECT_EQ(load_pin->getModNet(), nullptr);
+  EXPECT_EQ(inv1_mod_master_->getModNets().size(), mod_nets_before);
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
 }
 
 }  // namespace odb

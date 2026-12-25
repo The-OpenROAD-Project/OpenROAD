@@ -54,6 +54,7 @@ Recommended conclusion: use map for concrete cells. They are invariant.
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -899,7 +900,8 @@ Term* DbNetTermIterator::next()
 
 dbNetwork::dbNetwork()
     : top_instance_(reinterpret_cast<Instance*>(1)),
-      hierarchy_editor_(std::make_unique<dbEditHierarchy>(this, nullptr))
+      hierarchy_editor_(std::make_unique<dbEditHierarchy>(this, nullptr)),
+      no_drivers_(std::make_unique<PinSet>(this))
 {
 }
 
@@ -1296,6 +1298,14 @@ void dbNetwork::ensureUnfoldedMapsFresh() const
   // map emptiness: a design with zero chip-nets is validly "built" with empty
   // maps and must not rebuild on every accessor call.
   const size_t net_count = top_chip_->getChipNets().size();
+  if (unfolded_built_ && net_count == unfolded_cache_net_count_) {
+    return;
+  }
+  // Callers include delay calculation and threaded read_spef workers. The
+  // first thread to see stale maps rebuilds them; the others wait on the lock
+  // and then find the maps fresh. The count is stored after the maps, so a
+  // thread that passes the check above sees the rebuilt maps.
+  std::scoped_lock lock(unfolded_mutex_);
   if (unfolded_built_ && net_count == unfolded_cache_net_count_) {
     return;
   }
@@ -3144,6 +3154,27 @@ Port* dbNetwork::makeTopPort(dbBTerm* bterm)
   return port;
 }
 
+Port* dbNetwork::makeTopPortBeforeBusPorts(dbBTerm* bterm)
+{
+#ifdef STA_OPENROAD_FORK
+  // groupBusPorts in makeTopCell orders the top ports as scalar ports then
+  // bus ports. A bterm created after linking must take the same place,
+  // ahead of the bus ports, so write_verilog and write_timing_model order
+  // the ports identically in the building session and after read_db.
+  auto* cell = reinterpret_cast<ConcreteCell*>(top_cell_);
+  Port* port = reinterpret_cast<Port*>(
+      cell->makePortBeforeBusPorts(bterm->getConstName()));
+  const PortDirection* dir = dbToSta(bterm->getSigType(), bterm->getIoType());
+  setDirection(port, dir);
+  registerConcretePort(port);
+  return port;
+#else
+  // Stock OpenSTA has no makePortBeforeBusPorts; the port is appended after
+  // the bus ports, so the order differs from read_db until the next re-link.
+  return makeTopPort(bterm);
+#endif
+}
+
 void dbNetwork::setTopPortDirection(dbBTerm* bterm, const dbIoType& io_type)
 {
   Port* port = findPort(top_cell_, bterm->getConstName());
@@ -3389,26 +3420,20 @@ void dbNetwork::connectPin(Pin* pin,
   dbNet* flat_net_db = nullptr;
   odb::dbModNet* hier_net_db = nullptr;
 
-  // connect the flat net first
   if (flat_net) {
-    staToDb(flat_net, flat_net_db, hier_net_db);
-    if (hier_net_db) {
+    odb::dbModNet* flat_arg_mod_net = nullptr;
+    staToDb(flat_net, flat_net_db, flat_arg_mod_net);
+    if (flat_arg_mod_net) {
       logger_->error(ORD,
                      2025,
                      "Illegal net combination. hierarchical flat net supplied "
                      "as flat net argument to api:connectPin");
     }
-    if (flat_net_db) {
-      if (iterm) {
-        iterm->connect(flat_net_db);
-      } else if (bterm) {
-        bterm->connect(flat_net_db);
-      } else {
-        logger_->error(ORD,
-                       2026,
-                       "Illegal net/pin combination. flat nets can only hook "
-                       "to dbIterm, dbBTerm");
-      }
+    if (flat_net_db && !iterm && !bterm) {
+      logger_->error(ORD,
+                     2026,
+                     "Illegal net/pin combination. flat nets can only hook "
+                     "to dbIterm, dbBTerm");
     }
   }
 
@@ -3422,26 +3447,49 @@ void dbNetwork::connectPin(Pin* pin,
                      "Illegal net combination. flat net supplied as hier net "
                      "argument to api:connectPin");
     }
-
-    if (hier_net_db) {
-      if (iterm) {
-        iterm->connect(hier_net_db);
-      } else if (bterm) {
-        bterm->connect(hier_net_db);
-      } else if (moditerm) {
-        moditerm->connect(hier_net_db);
-      } else {
-        logger_->error(ORD,
-                       2028,
-                       "Illegal net combination. hier net expected to be "
-                       "hooked to one of iterm, bterm, moditerm, modbterm");
-      }
-      // Do the house keeping. A mod net must have the correct flat-net
-      // association when the caller is performing a hierarchy edit.
-      if (flat_net_db && reassociate_hier_flat) {
-        reassociateHierFlatNet(hier_net_db, flat_net_db, nullptr);
-      }
+    if (hier_net_db && !iterm && !bterm && !moditerm) {
+      logger_->error(ORD,
+                     2028,
+                     "Illegal net combination. hier net expected to be "
+                     "hooked to one of iterm, bterm, moditerm, modbterm");
     }
+  }
+
+  // If replacing an existing flat net while also connecting a hier net,
+  // disconnect the old flat net first so callbacks never observe the old flat
+  // net paired with the new hier net.
+  if (flat_net_db && hier_net_db) {
+    if (iterm && iterm->getNet() && iterm->getNet() != flat_net_db) {
+      iterm->disconnectDbNet();
+    } else if (bterm && bterm->getNet() && bterm->getNet() != flat_net_db) {
+      bterm->disconnectDbNet();
+    }
+  }
+
+  // Connect the hierarchical net before the flat net so inDb*PostConnect
+  // sees the complete (dbNet, dbModNet) state on the pin.
+  if (hier_net_db) {
+    if (iterm) {
+      iterm->connect(hier_net_db);
+    } else if (bterm) {
+      bterm->connect(hier_net_db);
+    } else if (moditerm) {
+      moditerm->connect(hier_net_db);
+    }
+  }
+
+  if (flat_net_db) {
+    if (iterm) {
+      iterm->connect(flat_net_db);
+    } else if (bterm) {
+      bterm->connect(flat_net_db);
+    }
+  }
+
+  // Do the house keeping. A mod net must have the correct flat-net
+  // association when the caller is performing a hierarchy edit.
+  if (hier_net_db && flat_net_db && reassociate_hier_flat) {
+    reassociateHierFlatNet(hier_net_db, flat_net_db, nullptr);
   }
 }
 
@@ -3488,7 +3536,7 @@ void dbNetwork::connectPin(Pin* pin, Net* net)
 Pin* dbNetwork::connect(Instance* inst, Port* port, Net* net)
 {
   Pin* pin = nullptr;
-  dbNet* dnet = staToDb(net);
+  dbNet* dnet = flatNetForConnect(net);
   if (inst == top_instance_) {
     const std::string port_name = name(port);
     dbBTerm* bterm = block_->findBTerm(port_name.c_str());
@@ -3518,20 +3566,86 @@ Pin* dbNetwork::connect(Instance* inst, Port* port, Net* net)
   return pin;
 }
 
+dbNet* dbNetwork::flatNetForConnect(const Net* net) const
+{
+  dbNet* dnet = staToDb(net);
+  if (!dnet) {
+    logger_->error(ORD,
+                   2064,
+                   "connect: net {} is not a flat net.",
+                   net ? pathName(net) : "(null)");
+  }
+  return dnet;
+}
+
 // Used by dbStaCbk
 // Incrementally update drivers.
 void dbNetwork::connectPinAfter(Pin* pin)
 {
   // Update only an existing cache entry; do not prime the cache here --
   // drivers() will lazily populate on the first read.
-  if (isDriver(pin) || (isHierarchical(pin) && direction(pin)->isAnyOutput())) {
-    addDriverToCacheIfPresent(net(pin), pin);
+  if (net_drvr_pin_map_.empty()) {
+    return;
   }
+
+  if (isHierarchical(pin)) {
+    dbITerm* iterm = nullptr;
+    dbBTerm* bterm = nullptr;
+    dbModITerm* moditerm = nullptr;
+    staToDb(pin, iterm, bterm, moditerm);
+    if (moditerm) {
+      auto evict_modnet = [this](odb::dbModNet* modnet) {
+        if (modnet == nullptr) {
+          return;
+        }
+        removeDriverFromCache(dbToSta(modnet));
+        if (dbNet* db_net = modnet->findRelatedNet()) {
+          removeDriverFromCache(dbToSta(db_net));
+          odb::PtrSet<odb::dbModNet> modnet_set;
+          db_net->findRelatedModNets(modnet_set);
+          for (odb::dbModNet* related_modnet : modnet_set) {
+            removeDriverFromCache(dbToSta(related_modnet));
+          }
+        }
+      };
+      evict_modnet(moditerm->getModNet());
+      if (odb::dbModBTerm* child_bterm = moditerm->getChildModBTerm()) {
+        evict_modnet(child_bterm->getModNet());
+      }
+    }
+    return;
+  }
+
+  dbNet* db_net = nullptr;
+  odb::dbModNet* mod_net = nullptr;
+  net(pin, db_net, mod_net);
+
+  if (isDriver(pin)) {
+    if (db_net) {
+      odb::PtrSet<odb::dbModNet> related_mod_nets;
+      db_net->findRelatedModNets(related_mod_nets);
+      for (odb::dbModNet* related_mod_net : related_mod_nets) {
+        addDriverToCacheIfPresent(dbToSta(related_mod_net), pin);
+      }
+      addDriverToCacheIfPresent(dbToSta(db_net), pin);
+    }
+    if (mod_net) {
+      if (db_net) {
+        addDriverToCacheIfPresent(dbToSta(mod_net), pin);
+      } else {
+        removeDriverFromCache(dbToSta(mod_net));
+      }
+    }
+    return;
+  }
+
+  // A load pin changes no cached driver set: drivers() does not cache a
+  // dbModNet until it resolves to a dbNet.
 }
 
 Pin* dbNetwork::connect(Instance* inst, LibertyPort* port, Net* net)
 {
-  dbNet* dnet = staToDb(net);
+  dbNet* dnet = flatNetForConnect(net);
   const char* port_name = port->name().c_str();
   Pin* pin = nullptr;
   if (inst == top_instance_) {
@@ -3555,6 +3669,13 @@ Pin* dbNetwork::connect(Instance* inst, LibertyPort* port, Net* net)
     if (db_inst) {
       dbMaster* master = db_inst->getMaster();
       dbMTerm* dterm = master->findMTerm(port_name);
+      if (!dterm) {
+        logger_->error(ORD,
+                       2065,
+                       "connect: master {} has no pin {}.",
+                       master->getName(),
+                       port_name);
+      }
       dbITerm* iterm = db_inst->getITerm(dterm);
       iterm->connect(dnet);
       pin = dbToSta(iterm);
@@ -3618,6 +3739,10 @@ void dbNetwork::disconnectPin(Pin* pin)
 
 void dbNetwork::disconnectPinBefore(const Pin* pin)
 {
+  if (net_drvr_pin_map_.empty()) {
+    return;
+  }
+
   // This function is called before a pin is disconnected to update (invalidate)
   // the internal driver cache (net_drvr_pin_map_).
   // 1. If load pin, nop because it is not managed by the driver cache
@@ -3689,6 +3814,70 @@ void dbNetwork::disconnectPinBefore(const Pin* pin)
 
   if (mod_net) {
     removeDriverFromCache(dbToSta(mod_net), pin);
+  }
+}
+
+void dbNetwork::disconnectModNetPinBefore(const Pin* pin)
+{
+  if (pin == nullptr || net_drvr_pin_map_.empty()) {
+    return;
+  }
+
+  if (isHierarchical(pin)) {
+    // A module pin detaching can split a hierarchical net from its dbNet:
+    // evict the dbNet and every dbModNet bridged through it.
+    auto evict_modnet_family = [this](odb::dbModNet* modnet) {
+      if (modnet == nullptr) {
+        return;
+      }
+      removeDriverFromCache(dbToSta(modnet));
+      if (dbNet* db_net = modnet->findRelatedNet()) {
+        removeDriverFromCache(dbToSta(db_net));
+        odb::PtrSet<odb::dbModNet> related_mod_nets;
+        db_net->findRelatedModNets(related_mod_nets);
+        for (odb::dbModNet* related_mod_net : related_mod_nets) {
+          removeDriverFromCache(dbToSta(related_mod_net));
+        }
+      }
+    };
+    dbITerm* iterm = nullptr;
+    dbBTerm* bterm = nullptr;
+    dbModITerm* moditerm = nullptr;
+    staToDb(pin, iterm, bterm, moditerm);
+    if (moditerm != nullptr) {
+      evict_modnet_family(moditerm->getModNet());
+      if (odb::dbModBTerm* child_bterm = moditerm->getChildModBTerm()) {
+        evict_modnet_family(child_bterm->getModNet());
+      }
+    }
+    return;
+  }
+
+  // Only the pin's dbModNet is detaching; its flat dbNet (if any) stays
+  // connected, so net_drvr_pin_map_[dbToSta(db_net)] remains valid and must
+  // not be mutated into an empty set. Only mod_net and the dbModNets joined to
+  // it through module ports can lose their path to db_net, so evict just those
+  // and leave the rest of db_net's fanout alone.
+  dbNet* db_net = nullptr;
+  odb::dbModNet* mod_net = nullptr;
+  net(pin, db_net, mod_net);
+  if (mod_net == nullptr) {
+    return;
+  }
+  odb::PtrSet<odb::dbModNet> visited{mod_net};
+  std::vector<odb::dbModNet*> worklist{mod_net};
+  while (!worklist.empty()) {
+    odb::dbModNet* modnet = worklist.back();
+    worklist.pop_back();
+    removeDriverFromCache(dbToSta(modnet));
+    for (const auto& next_modnets :
+         {modnet->getNextModNetsInFanin(), modnet->getNextModNetsInFanout()}) {
+      for (odb::dbModNet* next : next_modnets) {
+        if (visited.insert(next).second) {
+          worklist.push_back(next);
+        }
+      }
+    }
   }
 }
 
@@ -5038,6 +5227,8 @@ class PinModDbNetConnection : public PinVisitor
   dbNet* dbnet_;
   utl::Logger* logger_ = nullptr;
   bool db_net_search_ = false;
+  // The inconsistency of the searched net is reported once.
+  bool reported_ = false;
   const Net* search_net_;
   const dbNetwork* db_network_;
 };
@@ -5092,7 +5283,8 @@ void PinModDbNetConnection::operator()(const Pin* pin)
           = (const_cast<dbNetwork*>(db_network_))
                 ->getOwningInstanceParent(const_cast<Pin*>(pin));
       (void) owning_instance;
-      if (dbnet_ != nullptr && dbnet_ != candidate_flat_net) {
+      if (dbnet_ != nullptr && dbnet_ != candidate_flat_net && !reported_) {
+        reported_ = true;
         // Dump net connectivity
         logger_->warn(ORD,
                       2031,
@@ -5109,7 +5301,7 @@ void PinModDbNetConnection::operator()(const Pin* pin)
                         candidate_flat_net->getName());
         candidate_flat_net->dump(true);
 
-        logger_->error(
+        logger_->warn(
             ORD,
             2030,
             "Flat net logical inconsistency, badly formed hierarchical "
@@ -5240,28 +5432,52 @@ void dbNetwork::accumulateFlatLoadPinsOnNet(
 }
 
 // Use this API to check if flat & hier connectivities are ok
-int dbNetwork::checkAxioms(odb::dbObject* obj) const
+int dbNetwork::checkConsistencyRules(odb::dbObject* obj) const
 {
-  int pre_warn_cnt = logger_->getWarningCount();
-
-  // Check with an object if provided
+  const int pre_rule_cnt = logger_->getWarningCount();
   if (obj != nullptr) {
+    // Check with an object if provided
     checkSanityNetConnectivity(obj);
   } else {
     // Otherwise, check the whole design
     checkSanityModBTerms();
     checkSanityModITerms();
     checkSanityModInstTerms();
-    checkSanityUnusedModules();
     checkSanityTermConnectivity();
     checkSanityNetConnectivity();
     checkSanityInstNames();
     checkSanityNetNames();
     checkSanityModuleInsts();
   }
+  return logger_->getWarningCount() - pre_rule_cnt;
+}
 
-  int post_warn_cnt = logger_->getWarningCount();
-  return post_warn_cnt - pre_warn_cnt;
+int dbNetwork::checkAxioms(odb::dbObject* obj) const
+{
+  //
+  // 1. Consistency rules.  A warning from any of these is a defect.
+  //
+  const int violation_count = checkConsistencyRules(obj);
+  if (violation_count > 0) {
+    logger_->error(ORD,
+                   2066,
+                   "SanityCheck: the hierarchy consistency rules are violated "
+                   "({} warnings).",
+                   violation_count);
+  }
+
+  //
+  // 2. Lint.  These report constructs that a legal netlist can have.
+  //
+  const int pre_lint_cnt = logger_->getWarningCount();
+  if (obj != nullptr) {
+    checkSanityNetLint(obj);
+  } else {
+    checkSanityUnusedModules();
+    checkSanityNetLint();
+    checkSanityEmptyModules();
+  }
+  return logger_->getWarningCount() - pre_lint_cnt;
 }
 
 // Given a net that may be hierarchical, find the corresponding flat net.
@@ -5360,7 +5576,7 @@ void dbNetwork::checkSanityModBTerms() const
     for (odb::dbModBTerm* bterm : module->getModBTerms()) {
       const std::string bterm_name = bterm->getName();
       if (bterm_names.find(bterm_name) != bterm_names.end()) {
-        logger_->error(
+        logger_->warn(
             ORD,
             2036,
             "SanityCheck: Duplicate dbModBTerm name '{}' in module '{}'.",
@@ -5383,14 +5599,26 @@ void sta::dbNetwork::checkSanityModITerms() const
     for (odb::dbModITerm* iterm : mod_inst->getModITerms()) {
       const std::string iterm_name = iterm->getName();
       if (iterm_names.find(iterm_name) != iterm_names.end()) {
-        logger_->error(ORD,
-                       2037,
-                       "SanityCheck: Duplicate dbModITerm name '{}' in module "
-                       "instance '{}'.",
-                       iterm_name,
-                       mod_inst->getName());
+        logger_->warn(ORD,
+                      2037,
+                      "SanityCheck: Duplicate dbModITerm name '{}' in module "
+                      "instance '{}'.",
+                      iterm_name,
+                      mod_inst->getName());
       }
       iterm_names.insert(iterm_name);
+    }
+  }
+}
+
+void dbNetwork::checkSanityEmptyModules() const
+{
+  for (odb::dbModule* module : block_->getModules()) {
+    if (module->getModInsts().empty() && module->getInsts().empty()) {
+      logger_->warn(ORD,
+                    2038,
+                    "SanityCheck: Module '{}' has no instances.",
+                    module->getHierarchicalName());
     }
   }
 }
@@ -5399,24 +5627,18 @@ void dbNetwork::checkSanityModuleInsts() const
 {
   int inst_count = 0;
   for (odb::dbModule* module : block_->getModules()) {
-    if (module->getModInsts().empty() && module->getInsts().empty()) {
-      logger_->warn(ORD,
-                    2038,
-                    "SanityCheck: Module '{}' has no instances.",
-                    module->getHierarchicalName());
-    }
     inst_count += module->getInsts().size();
   }
 
   // Check for # of instances in the block and in all modules.
   if (inst_count != block_->getInsts().size()) {
-    logger_->error(ORD,
-                   2048,
-                   "SanityCheck: Total instance count in block '{}' is {} but "
-                   "sum of instance counts in all module is {}.",
-                   block_->getName(),
-                   block_->getInsts().size(),
-                   inst_count);
+    logger_->warn(ORD,
+                  2048,
+                  "SanityCheck: Total instance count in block '{}' is {} but "
+                  "sum of instance counts in all module is {}.",
+                  block_->getName(),
+                  block_->getInsts().size(),
+                  inst_count);
   }
 }
 
@@ -5544,7 +5766,7 @@ void dbNetwork::checkSanityTermConnectivity() const
 {
   for (odb::dbBTerm* bterm : block_->getBTerms()) {
     if (bterm->getIoType() != dbIoType::INPUT && bterm->getNet() == nullptr) {
-      logger_->error(
+      logger_->warn(
           ORD,
           2040,
           "SanityCheck: non-input BTerm '{}' is not connected to any net.",
@@ -5560,84 +5782,105 @@ void dbNetwork::checkSanityTermConnectivity() const
 
       if (iterm->getIoType() != dbIoType::OUTPUT
           && iterm->getNet() == nullptr) {
-        logger_->error(ORD,
-                       2041,
-                       "SanityCheck: non-output ITerm '{}/{}' is not connected "
-                       "to any net.",
-                       inst->getName(),
-                       iterm->getMTerm()->getName());
+        logger_->warn(ORD,
+                      2041,
+                      "SanityCheck: non-output ITerm '{}/{}' is not connected "
+                      "to any net.",
+                      inst->getName(),
+                      iterm->getMTerm()->getName());
       }
     }
   }
 }
 
-void dbNetwork::checkSanityNetConnectivity(odb::dbObject* obj) const
+// Collects the flat and hierarchical nets connected to obj.
+static void collectNetsOf(odb::dbObject* obj,
+                          odb::PtrSet<odb::dbNet>& nets_to_check,
+                          odb::PtrSet<odb::dbModNet>& mod_nets_to_check)
 {
-  //
-  // Check for a specific object if provided
-  //
-  if (obj != nullptr) {
-    // Collect relevant nets from the provided object
-    odb::PtrSet<odb::dbNet> nets_to_check;
-    odb::PtrSet<odb::dbModNet> mod_nets_to_check;
-
-    auto const obj_type = obj->getObjectType();
-    if (obj_type == odb::dbNetObj) {
-      nets_to_check.insert(static_cast<odb::dbNet*>(obj));
-    } else if (obj_type == odb::dbModNetObj) {
-      mod_nets_to_check.insert(static_cast<odb::dbModNet*>(obj));
-    } else if (obj_type == odb::dbInstObj) {
-      auto inst = static_cast<odb::dbInst*>(obj);
-      for (auto iterm : inst->getITerms()) {
-        if (iterm->getNet() != nullptr) {
-          nets_to_check.insert(iterm->getNet());
-        }
-        if (iterm->getModNet() != nullptr) {
-          mod_nets_to_check.insert(iterm->getModNet());
-        }
-      }
-    } else if (obj_type == odb::dbModInstObj) {
-      auto mod_inst = static_cast<odb::dbModInst*>(obj);
-      for (auto mod_iterm : mod_inst->getModITerms()) {
-        if (mod_iterm->getModNet() != nullptr) {
-          mod_nets_to_check.insert(mod_iterm->getModNet());
-        }
-      }
-    } else if (obj_type == odb::dbITermObj) {
-      auto iterm = static_cast<odb::dbITerm*>(obj);
+  auto const obj_type = obj->getObjectType();
+  if (obj_type == odb::dbNetObj) {
+    nets_to_check.insert(static_cast<odb::dbNet*>(obj));
+  } else if (obj_type == odb::dbModNetObj) {
+    mod_nets_to_check.insert(static_cast<odb::dbModNet*>(obj));
+  } else if (obj_type == odb::dbInstObj) {
+    auto inst = static_cast<odb::dbInst*>(obj);
+    for (auto iterm : inst->getITerms()) {
       if (iterm->getNet() != nullptr) {
         nets_to_check.insert(iterm->getNet());
       }
       if (iterm->getModNet() != nullptr) {
         mod_nets_to_check.insert(iterm->getModNet());
       }
-    } else if (obj_type == odb::dbBTermObj) {
-      auto bterm = static_cast<odb::dbBTerm*>(obj);
-      if (bterm->getNet() != nullptr) {
-        nets_to_check.insert(bterm->getNet());
-      }
-      if (bterm->getModNet() != nullptr) {
-        mod_nets_to_check.insert(bterm->getModNet());
-      }
-    } else if (obj_type == odb::dbModITermObj) {
-      auto mod_iterm = static_cast<odb::dbModITerm*>(obj);
+    }
+  } else if (obj_type == odb::dbModInstObj) {
+    auto mod_inst = static_cast<odb::dbModInst*>(obj);
+    for (auto mod_iterm : mod_inst->getModITerms()) {
       if (mod_iterm->getModNet() != nullptr) {
         mod_nets_to_check.insert(mod_iterm->getModNet());
       }
-    } else if (obj_type == odb::dbModBTermObj) {
-      auto mod_bterm = static_cast<odb::dbModBTerm*>(obj);
-      if (mod_bterm->getModNet() != nullptr) {
-        mod_nets_to_check.insert(mod_bterm->getModNet());
-      }
     }
+  } else if (obj_type == odb::dbITermObj) {
+    auto iterm = static_cast<odb::dbITerm*>(obj);
+    if (iterm->getNet() != nullptr) {
+      nets_to_check.insert(iterm->getNet());
+    }
+    if (iterm->getModNet() != nullptr) {
+      mod_nets_to_check.insert(iterm->getModNet());
+    }
+  } else if (obj_type == odb::dbBTermObj) {
+    auto bterm = static_cast<odb::dbBTerm*>(obj);
+    if (bterm->getNet() != nullptr) {
+      nets_to_check.insert(bterm->getNet());
+    }
+    if (bterm->getModNet() != nullptr) {
+      mod_nets_to_check.insert(bterm->getModNet());
+    }
+  } else if (obj_type == odb::dbModITermObj) {
+    auto mod_iterm = static_cast<odb::dbModITerm*>(obj);
+    if (mod_iterm->getModNet() != nullptr) {
+      mod_nets_to_check.insert(mod_iterm->getModNet());
+    }
+  } else if (obj_type == odb::dbModBTermObj) {
+    auto mod_bterm = static_cast<odb::dbModBTerm*>(obj);
+    if (mod_bterm->getModNet() != nullptr) {
+      mod_nets_to_check.insert(mod_bterm->getModNet());
+    }
+  }
+}
 
-    // Now run checks on the collected nets.
+// Warns if the base name of a flat net is the name of a hierarchical net or
+// port of the same module that is not the same signal.
+void dbNetwork::checkSanityNameCollision(const odb::dbNet* net) const
+{
+  if (net->hasNameCollision()) {
+    logger_->warn(ORD,
+                  2067,
+                  "SanityCheck: Flat net '{}' has a name collision with a "
+                  "ModNet or ModBTerm in module '{}'.",
+                  net->getConstName(),
+                  net->findMainParentModule()->getName());
+  }
+}
+
+// Checks that the flat and hierarchical views of each net agree.
+void dbNetwork::checkSanityNetConnectivity(odb::dbObject* obj) const
+{
+  //
+  // Check for a specific object if provided
+  //
+  if (obj != nullptr) {
+    odb::PtrSet<odb::dbNet> nets_to_check;
+    odb::PtrSet<odb::dbModNet> mod_nets_to_check;
+    collectNetsOf(obj, nets_to_check, mod_nets_to_check);
+
     for (odb::dbModNet* mod_net : mod_nets_to_check) {
       checkRelatedDbNet(mod_net);
     }
 
     for (odb::dbNet* net_db : nets_to_check) {
-      net_db->checkSanity();
+      net_db->checkSanityModNetConsistency();
+      checkSanityNameCollision(net_db);
     }
     return;
   }
@@ -5648,14 +5891,54 @@ void dbNetwork::checkSanityNetConnectivity(odb::dbObject* obj) const
 
   // Check for hier net and flat net connectivity
   dbSet<odb::dbModNet> mod_nets = block()->getModNets();
+  // dbModNet::checkSanityNameCollision looks for a flat net of the same
+  // module with the same base name by visiting every pin of the module, which
+  // makes this loop quadratic.  The loop over flat nets below finds the same
+  // pairs: dbNet::checkSanityNameCollision looks up the hierarchical net with
+  // the flat net's base name in its module and applies the same test.  That
+  // function does nothing when the database is not marked hierarchical, so
+  // the check from the hierarchical net side is kept for that case.
+  const bool flat_side_finds_collisions = db_->hasHierarchy();
   for (odb::dbModNet* mod_net : mod_nets) {
-    mod_net->checkSanity();
+    if (!flat_side_finds_collisions) {
+      if (odb::dbNet* flat_net = mod_net->findNameCollision()) {
+        logger_->warn(ORD,
+                      2069,
+                      "SanityCheck: ModNet '{}' in module '{}' has a name "
+                      "collision with flat net '{}'.",
+                      mod_net->getHierarchicalName(),
+                      mod_net->getParent()->getName(),
+                      flat_net->getConstName());
+      }
+    }
     checkRelatedDbNet(mod_net);
   }
 
   // Check for incomplete flat net connections
   for (odb::dbNet* net_db : block()->getNets()) {
-    net_db->checkSanity();
+    net_db->checkSanityModNetConsistency();
+    checkSanityNameCollision(net_db);
+  }
+}
+
+// Reports nets with no driver, several drivers or one connection.
+void dbNetwork::checkSanityNetLint(odb::dbObject* obj) const
+{
+  if (obj != nullptr) {
+    odb::PtrSet<odb::dbNet> nets_to_check;
+    odb::PtrSet<odb::dbModNet> mod_nets_to_check;
+    collectNetsOf(obj, nets_to_check, mod_nets_to_check);
+    for (odb::dbNet* net_db : nets_to_check) {
+      net_db->checkSanityDrivers();
+    }
+    return;
+  }
+
+  for (odb::dbModNet* mod_net : block()->getModNets()) {
+    mod_net->checkSanityDrivers();
+  }
+  for (odb::dbNet* net_db : block()->getNets()) {
+    net_db->checkSanityDrivers();
   }
 }
 
@@ -5670,11 +5953,11 @@ void dbNetwork::checkSanityInstNames() const
   for (odb::dbInst* inst : block_->getInsts()) {
     const std::string inst_name = inst->getName();
     if (inst_names.find(inst_name) != inst_names.end()) {
-      logger_->error(ORD,
-                     2044,
-                     "SanityCheck: Duplicate instance name '{}' in block '{}'.",
-                     inst_name,
-                     block_->getName());
+      logger_->warn(ORD,
+                    2044,
+                    "SanityCheck: Duplicate instance name '{}' in block '{}'.",
+                    inst_name,
+                    block_->getName());
     }
     inst_names.insert(inst_name);
   }
@@ -5683,12 +5966,12 @@ void dbNetwork::checkSanityInstNames() const
   for (odb::dbModInst* mod_inst : block_->getModInsts()) {
     const std::string mod_inst_name = mod_inst->getHierarchicalName();
     if (inst_names.find(mod_inst_name) != inst_names.end()) {
-      logger_->error(ORD,
-                     2045,
-                     "SanityCheck: Duplicate module instance name '{}' in "
-                     "block '{}'.",
-                     mod_inst_name,
-                     block_->getName());
+      logger_->warn(ORD,
+                    2045,
+                    "SanityCheck: Duplicate module instance name '{}' in "
+                    "block '{}'.",
+                    mod_inst_name,
+                    block_->getName());
     }
     inst_names.insert(mod_inst_name);
   }
@@ -5705,11 +5988,11 @@ void dbNetwork::checkSanityNetNames() const
   for (odb::dbNet* net : block_->getNets()) {
     const std::string net_name = net->getName();
     if (net_names.find(net_name) != net_names.end()) {
-      logger_->error(ORD,
-                     2046,
-                     "SanityCheck: Duplicate net name '{}' in block '{}'.",
-                     net_name,
-                     block_->getName());
+      logger_->warn(ORD,
+                    2046,
+                    "SanityCheck: Duplicate net name '{}' in block '{}'.",
+                    net_name,
+                    block_->getName());
     }
     net_names.insert(net_name);
   }
@@ -5803,7 +6086,7 @@ void dbNetwork::checkSanityModNetNamesInModule(odb::dbModule* module) const
                     get_full_name(mod_net),
                     mod_net->getId(),
                     get_terminals_str(mod_net));
-      logger_->error(
+      logger_->warn(
           ORD,
           2047,
           "SanityCheck: Duplicate module net name '{}' in module '{}'.",
@@ -6004,14 +6287,12 @@ PinSet* dbNetwork::drivers(const Net* net)
     return drvrs_entry->second;
   }
 
-  // Cache miss: populate
-  PinSet* drvrs = new PinSet(this);
-  net_drvr_pin_map_.insert({net, drvrs});
-
   // 3DIC: a chip-net's drivers are its pins -- the bump pad iterms are
   // bidirect (INOUT pads), so every one qualifies; without this branch
   // findFlatDbNet returns null and the chip-net silently reports no drivers.
   if (staToDbChipNet(net) != nullptr) {
+    PinSet* drvrs = new PinSet(this);
+    net_drvr_pin_map_.insert({net, drvrs});
     std::unique_ptr<NetPinIterator> pin_iter{pinIterator(net)};
     while (pin_iter->hasNext()) {
       drvrs->insert(pin_iter->next());
@@ -6019,10 +6300,16 @@ PinSet* dbNetwork::drivers(const Net* net)
     return drvrs;
   }
 
+  // A dbModNet with no flat dbNet has no drivers. Do not cache it, so a load
+  // that later links it to a dbNet does not have to find and evict the entry.
   dbNet* db_net = findFlatDbNet(net);
   if (db_net == nullptr) {
-    return drvrs;
+    return no_drivers_.get();
   }
+
+  // Cache miss: populate
+  PinSet* drvrs = new PinSet(this);
+  net_drvr_pin_map_.insert({net, drvrs});
 
   dbObject* drvr = db_net->getFirstDriverTerm();
   Pin* drvr_pin = dbToSta(drvr);

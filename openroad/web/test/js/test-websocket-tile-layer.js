@@ -44,15 +44,15 @@ globalThis.L = {
 // The tile-layer module references the Leaflet global `L` only inside
 // createWebSocketTileLayer's body, so importing it (for the pure helpers)
 // does not require Leaflet.
-const { buildMapOptions } = await import('../../src/ui-utils.js');
+const { buildMapOptions } = await import('../../out/ui-utils.js');
 const { floorClampZoom, buildTileRequest, currentDpr,
         createWebSocketTileLayer, createOverlayTileLayer }
-    = await import('../../src/websocket-tile-layer.js');
+    = await import('../../out/websocket-tile-layer.js');
 const { BLANK_TILE, TILE_SIZE_CSS, buildTileRequestFor, setTileSrc,
         watchDevicePixelRatio }
-    = await import('../../src/tile-request.js');
-const { WebSocketManager } = await import('../../src/websocket-manager.js');
-const { LayerExtents } = await import('../../src/layer-extents.js');
+    = await import('../../out/tile-request.js');
+const { WebSocketManager } = await import('../../out/websocket-manager.js');
+const { LayerExtents } = await import('../../out/layer-extents.js');
 
 // The seam the tile size exists to prevent: a tile whose CSS size is not a whole
 // number of device pixels has a fractional PITCH, so its boundaries cannot all
@@ -707,7 +707,7 @@ describe('the layer body must resolve every name it references', () => {
     });
 
     it('does not request a layer the extents rule out', async () => {
-        const { LayerExtents } = await import('../../src/layer-extents.js');
+        const { LayerExtents } = await import('../../out/layer-extents.js');
         const layerExtents = new LayerExtents();
         layerExtents.apply(layerExtents.invalidate(),
                            { supported: true, layers: { metal1: null } });

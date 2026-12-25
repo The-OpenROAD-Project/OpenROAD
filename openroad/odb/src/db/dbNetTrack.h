@@ -27,7 +27,7 @@ class _dbNetTrack : public _dbObject
   bool operator==(const _dbNetTrack& rhs) const;
   bool operator!=(const _dbNetTrack& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbNetTrack& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbId<_dbNet> net_;
   Rect box_;
@@ -36,5 +36,20 @@ class _dbNetTrack : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbNetTrack& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbNetTrack& obj);
+
+class dbNetTrack;
+
+template <>
+struct dbImplType<dbNetTrack>
+{
+  using type = _dbNetTrack;
+};
+
+template <>
+struct dbPublicType<_dbNetTrack>
+{
+  using type = dbNetTrack;
+};
+
 }  // namespace odb
    // Generator Code End Header

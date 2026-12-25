@@ -1,8 +1,8 @@
 module multi_sink (clk);
  input clk;
 
- wire clknet_1_1__leaf_clk_regs_12;
- wire clknet_1_0__leaf_clk_regs_11;
+ wire clknet_1_1__leaf_clk_regs;
+ wire clknet_1_0__leaf_clk_regs;
  wire gclk1;
  wire gclk3;
  wire gclk4;
@@ -28,9 +28,9 @@ module multi_sink (clk);
  CLKBUF_X3 clkbuf_1_0__f_clk (.A(clknet_0_clk),
     .Z(clknet_1_0__leaf_clk));
  CLKBUF_X3 clkbuf_1_0__f_clk_regs (.A(clknet_0_clk_regs),
-    .Z(clknet_1_0__leaf_clk_regs_11));
+    .Z(clknet_1_0__leaf_clk_regs));
  CLKBUF_X3 clkbuf_1_1__f_clk_regs (.A(clknet_0_clk_regs),
-    .Z(clknet_1_1__leaf_clk_regs_12));
+    .Z(clknet_1_1__leaf_clk_regs));
  CLKBUF_X3 clkbuf_2_0__f_gclk4 (.A(clknet_0_gclk4),
     .Z(clknet_2_0__leaf_gclk4));
  CLKBUF_X3 clkbuf_2_1__f_gclk4 (.A(clknet_0_gclk4),
@@ -41,7 +41,7 @@ module multi_sink (clk);
     .Z(clknet_2_3__leaf_gclk4));
  CLKBUF_X3 clkbuf_regs_0_core (.A(delaynet_0_core),
     .Z(clk_regs));
- INV_X4 clkload0 (.A(clknet_1_0__leaf_clk_regs_11));
+ INV_X4 clkload0 (.A(clknet_1_0__leaf_clk_regs));
  INV_X4 clkload1 (.A(clknet_2_0__leaf_gclk4));
  INV_X4 clkload2 (.A(clknet_2_1__leaf_gclk4));
  INV_X4 clkload3 (.A(clknet_2_2__leaf_gclk4));
@@ -155,23 +155,23 @@ module multi_sink (clk);
  DFF_X1 ff285 (.CK(gclk3));
  DFF_X1 ff286 (.CK(splitnet_gclk3_10));
  DFF_X1 ff287 (.CK(gclk3));
- CLKGATE_X2 gclk1 (.CK(clknet_1_1__leaf_clk_regs_12),
+ CLKGATE_X2 gclk1 (.CK(clknet_1_1__leaf_clk_regs),
     .GCK(gclk1));
  CLKGATE_X2 gclk3 (.CK(clknet_2_3__leaf_gclk4),
     .GCK(gclk3));
  CLKGATE_X1 gclk4 (.CK(clknet_1_0__leaf_clk),
     .GCK(gclk4));
- hier_block h1 (.clknet_1_1__leaf_clk_regs_i(clknet_1_1__leaf_clk_regs_12),
-    .clknet_1_0__leaf_clk_regs_i(clknet_1_0__leaf_clk_regs_11));
- CLKGATE_X2 splitgate_gclk1_1 (.CK(clknet_1_0__leaf_clk_regs_11),
+ hier_block h1 (.clknet_1_1__leaf_clk_regs(clknet_1_1__leaf_clk_regs),
+    .clknet_1_0__leaf_clk_regs(clknet_1_0__leaf_clk_regs));
+ CLKGATE_X2 splitgate_gclk1_1 (.CK(clknet_1_0__leaf_clk_regs),
     .GCK(splitnet_gclk1_1));
  CLKGATE_X2 splitgate_gclk3_10 (.CK(clknet_2_3__leaf_gclk4),
     .GCK(splitnet_gclk3_10));
 endmodule
-module hier_block (clknet_1_1__leaf_clk_regs_i,
-    clknet_1_0__leaf_clk_regs_i);
- input clknet_1_1__leaf_clk_regs_i;
- input clknet_1_0__leaf_clk_regs_i;
+module hier_block (clknet_1_1__leaf_clk_regs,
+    clknet_1_0__leaf_clk_regs);
+ input clknet_1_1__leaf_clk_regs;
+ input clknet_1_0__leaf_clk_regs;
 
  wire gclk2;
  wire gclk5;
@@ -354,24 +354,24 @@ module hier_block (clknet_1_1__leaf_clk_regs_i,
  DFF_X1 ff97 (.CK(splitnet_gclk5_3));
  DFF_X1 ff98 (.CK(splitnet_gclk5_9));
  DFF_X1 ff99 (.CK(splitnet_gclk5_8));
- CLKGATE_X2 gclk2 (.CK(clknet_1_1__leaf_clk_regs_i),
+ CLKGATE_X2 gclk2 (.CK(clknet_1_1__leaf_clk_regs),
     .GCK(gclk2));
- CLKGATE_X2 gclk5 (.CK(clknet_1_0__leaf_clk_regs_i),
+ CLKGATE_X2 gclk5 (.CK(clknet_1_0__leaf_clk_regs),
     .GCK(gclk5));
- CLKGATE_X2 splitgate_gclk2_2 (.CK(clknet_1_1__leaf_clk_regs_i),
+ CLKGATE_X2 splitgate_gclk2_2 (.CK(clknet_1_1__leaf_clk_regs),
     .GCK(splitnet_gclk2_2));
- CLKGATE_X2 splitgate_gclk5_3 (.CK(clknet_1_1__leaf_clk_regs_i),
+ CLKGATE_X2 splitgate_gclk5_3 (.CK(clknet_1_1__leaf_clk_regs),
     .GCK(splitnet_gclk5_3));
- CLKGATE_X2 splitgate_gclk5_4 (.CK(clknet_1_1__leaf_clk_regs_i),
+ CLKGATE_X2 splitgate_gclk5_4 (.CK(clknet_1_1__leaf_clk_regs),
     .GCK(splitnet_gclk5_4));
- CLKGATE_X2 splitgate_gclk5_5 (.CK(clknet_1_1__leaf_clk_regs_i),
+ CLKGATE_X2 splitgate_gclk5_5 (.CK(clknet_1_1__leaf_clk_regs),
     .GCK(splitnet_gclk5_5));
- CLKGATE_X2 splitgate_gclk5_6 (.CK(clknet_1_1__leaf_clk_regs_i),
+ CLKGATE_X2 splitgate_gclk5_6 (.CK(clknet_1_1__leaf_clk_regs),
     .GCK(splitnet_gclk5_6));
- CLKGATE_X2 splitgate_gclk5_7 (.CK(clknet_1_0__leaf_clk_regs_i),
+ CLKGATE_X2 splitgate_gclk5_7 (.CK(clknet_1_0__leaf_clk_regs),
     .GCK(splitnet_gclk5_7));
- CLKGATE_X2 splitgate_gclk5_8 (.CK(clknet_1_0__leaf_clk_regs_i),
+ CLKGATE_X2 splitgate_gclk5_8 (.CK(clknet_1_0__leaf_clk_regs),
     .GCK(splitnet_gclk5_8));
- CLKGATE_X2 splitgate_gclk5_9 (.CK(clknet_1_0__leaf_clk_regs_i),
+ CLKGATE_X2 splitgate_gclk5_9 (.CK(clknet_1_0__leaf_clk_regs),
     .GCK(splitnet_gclk5_9));
 endmodule

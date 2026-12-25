@@ -3,7 +3,9 @@
 
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -19,10 +21,14 @@ exports_files(
 COMPULSORY_TESTS = [
     "down_access_term",
     "drc_test",
+    "drc_tile_edge",
     "ispd18_sample",
     "ispd18_sample_incr",
     "ispd18_sample_reroute",
     "ispd18_sample_reroute_unrouted",
+    "layer_safe_dist",
+    "lef58_min_area",
+    "min_area_tile_edge",
     "ndr_vias1",
     "ndr_vias2",
     "ndr_vias3",
@@ -30,16 +36,22 @@ COMPULSORY_TESTS = [
     "obstruction",
     "pa_above_top_layer",
     "pa_single_pin",
+    "repair_pdn_unknown_layer",
     "single_cut_minimumcut",
     "single_step",
     "ta_ap_aligned",
     "ta_pin_aligned",
     "top_level_term",
     "top_level_term2",
+    "top_level_term_no_tech_via",
+    "via_above_grid",
     "via_access_layer",
+    "weak_port_feedthrough",
+    "weak_port_strong_path",
 ]
 
 PASSFAIL_TESTS = [
+    "eol_two_sides",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -126,7 +138,13 @@ filegroup(
             "ispd18_sample_reroute.input.def",
         ] if test_name == "ispd18_sample_reroute_unrouted" else []) + ([
             "gf180/gf180mcu_5LM_1TM_9K_9t_tech.lef",
-        ] if test_name == "pa_single_pin" else []),
+        ] if test_name == "pa_single_pin" else []) + ([
+            "top_level_term.def",
+            "top_level_term.guide",
+        ] if test_name in [
+            "repair_pdn_unknown_layer",
+            "top_level_term_no_tech_via",
+        ] else []),
     )
     for test_name in ALL_TESTS
 ]
@@ -135,6 +153,7 @@ filegroup(
     regression_test(
         name = test_name,
         size = "large" if test_name in BIG_TESTS else "small",
+        check_log = test_name not in PASSFAIL_TESTS,
         check_passfail = True if test_name in PASSFAIL_TESTS else False,
         data = [":" + test_name + "_resources"],
         visibility = ["//visibility:public"],
@@ -179,6 +198,7 @@ cc_test(
         "fixture.cpp",
         "fixture.h",
         "gcTest.cpp",
+        "gridGraphTest.cpp",
         "parserTest.cpp",
         "pathSegTest.cpp",
     ],
@@ -186,7 +206,35 @@ cc_test(
         "../src",
     ],
     deps = [
+        "//openroad/drc:engine",
         "//openroad/drt:base_types",
+        "//openroad/drt:db",
+        "//openroad/drt:drt_impl",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+test_suite(
+    name = "io_test",
+    tests = [":io_unittest"],
+)
+
+cc_test(
+    name = "io_unittest",
+    srcs = [
+        "fixture.cpp",
+        "fixture.h",
+        "ioWriterTest.cpp",
+    ],
+    includes = [
+        "../src",
+    ],
+    deps = [
+        "//openroad/drt:base_types",
+        "//openroad/drt:db",
         "//openroad/drt:drt_impl",
         "//openroad/odb/src/db",
         "//openroad/utl",
@@ -212,6 +260,7 @@ cc_test(
     ],
     deps = [
         "//openroad/drt:base_types",
+        "//openroad/drt:db",
         "//openroad/drt:drt_impl",
         "//openroad/odb/src/db",
         "//openroad/utl",
@@ -220,18 +269,12 @@ cc_test(
     ],
 )
 
-py_test(
+man_tcl_check_test(
     name = "drt_man_tcl_check",
-    srcs = ["drt_man_tcl_check.py"],
-    data = ["//openroad/drt:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
-    ],
-    deps = ["//docs/src/scripts:extract_utils"],
+    module = "drt",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "drt_readme_msgs_check",
     data = [
         "//openroad/drt:doc_files",
@@ -254,11 +297,22 @@ regression_test(
 )
 
 cc_test(
+    name = "FrTimeTest",
+    srcs = ["FrTimeTest.cpp"],
+    deps = [
+        "//openroad/drt:base_types",
+        "//openroad/drt:db",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "LookupTblTest",
     srcs = ["LookupTblTest.cpp"],
     deps = [
         "//openroad/drt:base_types",
-        "//openroad/drt:drt_impl",
+        "//openroad/drt:db",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -275,17 +329,49 @@ cc_test(
 )
 
 cc_test(
+    name = "TermPrintTest",
+    srcs = ["TermPrintTest.cpp"],
+    deps = [
+        "//openroad/drt:base_types",
+        "//openroad/drt:db",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "PinAccessTest",
     srcs = ["PinAccessTest.cpp"],
     data = ["Nangate45/Nangate45_tech.lef"],
     includes = ["../src"],
     deps = [
         "//openroad/drt",
+        "//openroad/drt:db",
         "//openroad/drt:drt_impl",
         "//openroad/dst",
         "//openroad/odb/src/db",
         "//openroad/tst:db_fixture",
         "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "ViaInPinTest",
+    srcs = [
+        "ViaInPinTest.cpp",
+        "fixture.cpp",
+        "fixture.h",
+    ],
+    includes = ["../src"],
+    deps = [
+        "//openroad/drt:base_types",
+        "//openroad/drt:db",
+        "//openroad/drt:drt_impl",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "@boost.polygon",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

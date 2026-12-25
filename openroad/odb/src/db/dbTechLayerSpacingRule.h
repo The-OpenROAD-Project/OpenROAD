@@ -57,7 +57,7 @@ class _dbTechLayerSpacingRule : public _dbObject
   {
     return !operator==(rhs);
   }
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   // PERSISTENT-MEMBERS
   Flags flags_;
@@ -128,7 +128,7 @@ class _dbTechV55InfluenceEntry : public _dbObject
   {
     return !operator==(rhs);
   }
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 };
 
 inline _dbTechV55InfluenceEntry::_dbTechV55InfluenceEntry(
@@ -149,5 +149,33 @@ inline _dbTechV55InfluenceEntry::_dbTechV55InfluenceEntry(
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechV55InfluenceEntry& infitem);
 dbIStream& operator>>(dbIStream& stream, _dbTechV55InfluenceEntry& infitem);
+
+class dbTechLayerSpacingRule;
+
+template <>
+struct dbImplType<dbTechLayerSpacingRule>
+{
+  using type = _dbTechLayerSpacingRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerSpacingRule>
+{
+  using type = dbTechLayerSpacingRule;
+};
+
+class dbTechV55InfluenceEntry;
+
+template <>
+struct dbImplType<dbTechV55InfluenceEntry>
+{
+  using type = _dbTechV55InfluenceEntry;
+};
+
+template <>
+struct dbPublicType<_dbTechV55InfluenceEntry>
+{
+  using type = dbTechV55InfluenceEntry;
+};
 
 }  // namespace odb

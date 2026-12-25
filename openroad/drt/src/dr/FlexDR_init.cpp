@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -82,6 +83,81 @@ std::tuple<int, std::string, int> getBlockObjectSortKey(frBlockObject* obj)
 
 }  // namespace
 
+odb::Rect FlexDRWorker::getExtBox(const frLayerNum layer_num) const
+{
+  odb::Rect box;
+  getRouteBox().bloat(router_cfg_->getExtDist(layer_num), box);
+  return box;
+}
+
+odb::Rect FlexDRWorker::getDrcBox(const frLayerNum layer_num) const
+{
+  odb::Rect box;
+  getRouteBox().bloat(router_cfg_->getDrcDist(layer_num), box);
+  return box;
+}
+
+bool FlexDRWorker::isInExtBox(const frBlockObject* obj) const
+{
+  switch (obj->typeId()) {
+    case frcPathSeg: {
+      const auto seg = static_cast<const frPathSeg*>(obj);
+      return seg->getBBox().intersects(getExtBox(seg->getLayerNum()));
+    }
+    case frcPatchWire: {
+      const auto patch = static_cast<const frPatchWire*>(obj);
+      return patch->getBBox().intersects(getExtBox(patch->getLayerNum()));
+    }
+    case frcVia: {
+      // A via is context for the rules of all three of its layers.
+      const auto via = static_cast<const frVia*>(obj);
+      const frViaDef* via_def = via->getViaDef();
+      const int dist = std::max({
+          router_cfg_->getExtDist(via_def->getLayer1Num()),
+          router_cfg_->getExtDist(via_def->getCutLayerNum()),
+          router_cfg_->getExtDist(via_def->getLayer2Num()),
+      });
+      odb::Rect box;
+      getRouteBox().bloat(dist, box);
+      return via->getBBox().intersects(box);
+    }
+    default:
+      return true;
+  }
+}
+
+bool FlexDRWorker::isInDrcBox(const frMarker& marker) const
+{
+  return getDrcBox(marker.getLayerNum()).intersects(marker.getBBox());
+}
+
+bool FlexDRWorker::isFixableMarker(const frMarker& marker) const
+{
+  const odb::Rect& route_box = getRouteBox();
+  if (route_box.intersects(marker.getBBox())) {
+    return true;
+  }
+  const auto touches = [&route_box](const auto& sources) {
+    return std::ranges::any_of(sources, [&route_box](const auto& source) {
+      return std::get<1>(source.second).intersects(route_box);
+    });
+  };
+  return touches(marker.getAggressors()) || touches(marker.getVictims());
+}
+
+int FlexDRWorker::countFixableMarkers(
+    const std::vector<frMarker>& markers) const
+{
+  return static_cast<int>(std::ranges::count_if(
+      markers,
+      [this](const frMarker& marker) { return isFixableMarker(marker); }));
+}
+
+int FlexDRWorker::getBestNumMarkers() const
+{
+  return countFixableMarkers(bestMarkers_);
+}
+
 bool FlexDRWorker::isRoutePatchWire(const frPatchWire* pwire) const
 {
   const auto& gridBBox = getRouteBox();
@@ -124,7 +200,10 @@ void FlexDRWorker::initNetObjs_pathSeg(
   const auto gridBBox = getRouteBox();
 
   if (pathSeg->isApPathSeg()) {
-    if (gridBBox.intersects(pathSeg->getApLoc())) {
+    const odb::Rect seg_box(begin, end);
+    if (isRouteApPathSeg(pathSeg)
+        || (isInitDR() ? gridBBox.overlaps(seg_box)
+                       : gridBBox.intersects(seg_box))) {
       netRouteObjs[net].push_back(std::make_unique<drPathSeg>(*pathSeg));
     } else {
       netExtObjs[net].push_back(std::make_unique<drPathSeg>(*pathSeg));
@@ -270,6 +349,9 @@ void FlexDRWorker::initNetObjs(
   std::vector<frBlockObject*> result;
   design->getRegionQuery()->queryDRObj(getExtBox(), result);
   for (auto rptr : result) {
+    if (!isInExtBox(rptr)) {
+      continue;
+    }
     if (rptr->typeId() == frcPathSeg) {
       auto cptr = static_cast<frPathSeg*>(rptr);
       if (cptr->hasNet()) {
@@ -742,6 +824,11 @@ void FlexDRWorker::initNets_initDR(
         const auto [bp, ep] = ps->getPoints();
         const auto& box = getRouteBox();
         const bool onBorder = segOnBorder(box, bp, ep);
+        if (ps->isApPathSeg()) {
+          auto& objs = isRouteApPathSeg(ps) ? vRouteObjs : vExtObjs;
+          objs.push_back(std::move(netRouteObjs[net][i]));
+          continue;
+        }
         if (box.intersects(bp) && box.intersects(ep)
             && (!onBorder
                 || (style.getBeginStyle() == frcTruncateEndStyle
@@ -819,12 +906,16 @@ void FlexDRWorker::initNets_searchRepair_pin2epMap(
       const auto [bp, ep] = obj->getPoints();
       const auto lNum = obj->getLayerNum();
       const frSegStyle style = obj->getStyle();
-      if (getRouteBox().intersects(bp)
+      const bool is_ap = obj->isApPathSeg();
+      if (is_ap && !isRouteApPathSeg(obj)) {
+        continue;
+      }
+      if ((is_ap || getRouteBox().intersects(bp))
           && style.getBeginStyle() == frEndStyle(frcTruncateEndStyle)) {
         initNets_searchRepair_pin2epMap_helper(
             design, net, bp, lNum, pin2epMap);
       }
-      if (getRouteBox().intersects(ep)
+      if ((is_ap || getRouteBox().intersects(ep))
           && style.getEndStyle() == frEndStyle(frcTruncateEndStyle)) {
         initNets_searchRepair_pin2epMap_helper(
             design, net, ep, lNum, pin2epMap);
@@ -1122,7 +1213,8 @@ void FlexDRWorker::initNets_searchRepair(
           auto ps = static_cast<drPathSeg*>(obj.get());
           auto [bp, ep] = ps->getPoints();
           auto& box = getRouteBox();
-          if (box.intersects(bp) && box.intersects(ep)) {
+          if (ps->isApPathSeg() ? isRouteApPathSeg(ps)
+                                : (box.intersects(bp) && box.intersects(ep))) {
             vRouteObjs[subNetIdx].push_back(std::move(netRouteObjs[net][i]));
           } else {
             vExtObjs[subNetIdx].push_back(std::move(netRouteObjs[net][i]));
@@ -1253,11 +1345,12 @@ void FlexDRWorker::initNet_term_helper(const frDesign* design,
   dNet->addFrNetTerm(term);
   auto dPin = std::make_unique<drPin>();
   dPin->setFrTerm(term);
-  int pinIdx = 0;
   const int pinAccessIdx = (inst) ? inst->getPinAccessIdx() : 0;
   bool hasApAboveTopLayer = false;
   bool hasApInRoutingLayers = false;
-  for (auto& pin : trueTerm->getPins()) {
+  const auto& pins = trueTerm->getPins();
+  for (int pinIdx = 0; pinIdx < std::ssize(pins); pinIdx++) {
+    const auto& pin = pins[pinIdx];
     frAccessPoint* prefAp = nullptr;
     if (inst) {
       prefAp = (static_cast<frInstTerm*>(term)->getAccessPoints())[pinIdx];
@@ -1279,6 +1372,9 @@ void FlexDRWorker::initNet_term_helper(const frDesign* design,
       auto dAp = std::make_unique<drAccessPattern>();
       dAp->setPoint(bp);
       dAp->setBeginLayerNum(bNum);
+      if (inst) {
+        dAp->setPortIdx(pinIdx);
+      }
       if (ap.get() == prefAp) {
         dAp->setPinCost(0);
       } else {
@@ -1286,10 +1382,10 @@ void FlexDRWorker::initNet_term_helper(const frDesign* design,
       }
       // set min area
       if (router_cfg_->ENABLE_BOUNDARY_MAR_FIX) {
-        auto minAreaConstraint = getTech()->getLayer(bNum)->getAreaConstraint();
-        if (minAreaConstraint) {
-          auto reqArea = minAreaConstraint->getMinArea();
-          dAp->setBeginArea(reqArea);
+        if (const int64_t reqArea = getTech()->getLayer(bNum)->getMinArea();
+            reqArea > 0) {
+          dAp->setBeginArea(static_cast<frCoord>(
+              std::min<int64_t>(reqArea, std::numeric_limits<frCoord>::max())));
         }
       }
       dAp->setValidAccess(ap->getAccess());
@@ -1307,7 +1403,6 @@ void FlexDRWorker::initNet_term_helper(const frDesign* design,
         dPin->addAccessPattern(std::move(dAp));
       }
     }
-    pinIdx++;
   }
 
   if (dPin->getAccessPatterns().empty()) {
@@ -1344,6 +1439,20 @@ void FlexDRWorker::initNet_boundary(
         auto ps = static_cast<drPathSeg*>(obj.get());
         const auto [begin, end] = ps->getPoints();
         const frLayerNum lNum = ps->getLayerNum();
+        if (ps->isApPathSeg()) {
+          // boundary pin wherever an external AP stub crosses the route box
+          const odb::Rect seg(begin, end);
+          if (gridBBox.intersects(seg)) {
+            const odb::Rect clip = gridBBox.intersect(seg);
+            if (clip.ll() != begin) {
+              extBounds[{clip.ll(), lNum}] = currArea;
+            }
+            if (clip.ur() != end) {
+              extBounds[{clip.ur(), lNum}] = currArea;
+            }
+          }
+          continue;
+        }
         // vert pathseg
         if (begin.x() == end.x() && begin.x() >= gridBBox.xMin()
             && end.x() <= gridBBox.xMax()) {
@@ -1843,7 +1952,8 @@ void FlexDRWorker::initMazeIdx_connFig(drConnFig* connFig)
       gridGraph_.getMazeIdx(ei, bp, layer2Num);
       obj->setMazeIdx(bi, ei);
       // std::cout <<"has idx via" <<std::endl;
-    } else {
+    } else if (gridGraph_.hasMazeZIdx(layer1Num)
+               && gridGraph_.hasMazeZIdx(layer2Num)) {
       std::cout << "Error: initMazeIdx_connFig via no idx (" << bp.x() << ", "
                 << bp.y() << ") "
                 << getTech()->getLayer(layer1Num + 1)->getName() << '\n';
@@ -2107,15 +2217,18 @@ void FlexDRWorker::initMazeCost_marker_route_queue_addHistoryCost(
       // add history cost
       // get points to mark up, markup up to "width" grid points to the left
       // and right of pathseg
+      const auto [objMIdx1, objMIdx2] = obj->getMazeIdx();
+      const bool isH = (objMIdx1.y() == objMIdx2.y());
       const frSegStyle segStyle = obj->getStyle();
       const frCoord width = segStyle.getWidth();
       odb::Rect bloatBox;
       mBox.bloat(width, bloatBox);
-      FlexMazeIdx mIdx1, mIdx2;
-      gridGraph_.getIdxBox(mIdx1, mIdx2, bloatBox);
+      auto [range_lo, range_hi]
+          = isH ? gridGraph_.getIdxRangeX(bloatBox.xMin(), bloatBox.xMax())
+                : gridGraph_.getIdxRangeY(bloatBox.yMin(), bloatBox.yMax());
+      const frMIdx obj_lo = isH ? objMIdx1.x() : objMIdx1.y();
+      const frMIdx obj_hi = isH ? objMIdx2.x() : objMIdx2.y();
 
-      const auto [objMIdx1, objMIdx2] = obj->getMazeIdx();
-      const bool isH = (objMIdx1.y() == objMIdx2.y());
       // temporarily bloat marker at most 4X width to find neighboring grid
       // point block at least two width grid points to ensure no matter where
       // the startpoint is
@@ -2178,37 +2291,27 @@ void FlexDRWorker::initMazeCost_marker_route_queue_addHistoryCost(
             }
           }
         }
-        if (isH
-            && std::max(objMIdx1.x(), mIdx1.x())
-                   >= std::min(objMIdx2.x(), mIdx2.x())) {
+        if (std::max(obj_lo, range_lo) >= std::min(obj_hi, range_hi)) {
           bloatBox.bloat(width, bloatBox);
-          // std::cout <<"i=" <<i <<" " <<width <<", " <<bloatBox <<std::endl;
-        } else if ((!isH)
-                   && std::max(objMIdx1.y(), mIdx1.y())
-                          >= std::min(objMIdx2.y(), mIdx2.y())) {
-          bloatBox.bloat(width, bloatBox);
-          // std::cout <<bloatBox <<std::endl;
         } else {
           break;
         }
-        gridGraph_.getIdxBox(mIdx1, mIdx2, bloatBox);
+        std::tie(range_lo, range_hi)
+            = isH ? gridGraph_.getIdxRangeX(bloatBox.xMin(), bloatBox.xMax())
+                  : gridGraph_.getIdxRangeY(bloatBox.yMin(), bloatBox.yMax());
       }
       if (isH) {
-        for (int i = std::max(objMIdx1.x(), mIdx1.x());
-             i <= std::min(objMIdx2.x(), mIdx2.x());
-             i++) {
-          gridGraph_.addMarkerCostPlanar(i, objMIdx1.y(), objMIdx1.z());
-          planarHistoryMarkers_.insert(
-              FlexMazeIdx(i, objMIdx1.y(), objMIdx1.z()));
-        }
+        gridGraph_.addMarkerCostPlanarRangeX(std::max(obj_lo, range_lo),
+                                             std::min(obj_hi, range_hi),
+                                             objMIdx1.y(),
+                                             objMIdx1.z(),
+                                             planarHistoryIdxs_);
       } else {
-        for (int i = std::max(objMIdx1.y(), mIdx1.y());
-             i <= std::min(objMIdx2.y(), mIdx2.y());
-             i++) {
-          gridGraph_.addMarkerCostPlanar(objMIdx1.x(), i, objMIdx1.z());
-          planarHistoryMarkers_.insert(
-              FlexMazeIdx(objMIdx1.x(), i, objMIdx1.z()));
-        }
+        gridGraph_.addMarkerCostPlanarRangeY(objMIdx1.x(),
+                                             std::max(obj_lo, range_lo),
+                                             std::min(obj_hi, range_hi),
+                                             objMIdx1.z(),
+                                             planarHistoryIdxs_);
       }
     } else if (connFig->typeId() == drcVia) {
       auto obj = static_cast<drVia*>(connFig);
@@ -2220,10 +2323,15 @@ void FlexDRWorker::initMazeCost_marker_route_queue_addHistoryCost(
       if (vioNets.find(obj->getNet()) == vioNets.end()) {
         // add history cost
         const auto [objMIdx1, objMIdx2] = obj->getMazeIdx();
-        if (viaHistoryMarkers_.find(objMIdx1) == viaHistoryMarkers_.end()) {
-          gridGraph_.addMarkerCostVia(objMIdx1.x(), objMIdx1.y(), objMIdx1.z());
-          viaHistoryMarkers_.insert(objMIdx1);
-
+        frMIdx v_idx = 0;
+        if (gridGraph_.getValidIdx(
+                objMIdx1.x(), objMIdx1.y(), objMIdx1.z(), v_idx)) {
+          if (gridGraph_.addMarkerCostViaByIdx(v_idx, viaHistoryIdxs_)) {
+            vioNets.insert(obj->getNet());
+          }
+        } else if (std::ranges::find(invalidViaHistoryMarkers_, objMIdx1)
+                   == invalidViaHistoryMarkers_.end()) {
+          invalidViaHistoryMarkers_.push_back(objMIdx1);
           vioNets.insert(obj->getNet());
         }
       }
@@ -2244,7 +2352,8 @@ void FlexDRWorker::initMazeCost_marker_route_queue_addHistoryCost(
       gridGraph_.getMazeIdx(endIdx, patchUR, lNum);
       for (auto xIdx = startIdx.x(); xIdx <= endIdx.x(); xIdx++) {
         for (auto yIdx = startIdx.y(); yIdx <= endIdx.y(); yIdx++) {
-          gridGraph_.addMarkerCostPlanar(xIdx, yIdx, startIdx.z());
+          gridGraph_.addMarkerCostPlanarTrack(
+              xIdx, yIdx, startIdx.z(), planarHistoryIdxs_);
           gridGraph_.addMarkerCost(
               xIdx,
               yIdx,
@@ -2255,8 +2364,6 @@ void FlexDRWorker::initMazeCost_marker_route_queue_addHistoryCost(
               yIdx,
               startIdx.z(),
               frDirEnum::D);  // always block upper via in case stack via
-          FlexMazeIdx objMIdx(xIdx, yIdx, startIdx.z());
-          planarHistoryMarkers_.insert(objMIdx);
         }
       }
     }
@@ -2278,25 +2385,25 @@ void FlexDRWorker::route_queue_resetRipup()
 
 void FlexDRWorker::route_queue_markerCostDecay()
 {
-  for (auto it = planarHistoryMarkers_.begin();
-       it != planarHistoryMarkers_.end();) {
-    auto currIt = it;
-    const auto& mi = *currIt;
-    ++it;
-    if (gridGraph_.decayMarkerCostPlanar(
-            mi.x(), mi.y(), mi.z(), workerMarkerDecay_)) {
-      planarHistoryMarkers_.erase(currIt);
+  for (size_t i = 0; i < planarHistoryIdxs_.size();) {
+    const frMIdx idx = planarHistoryIdxs_[i];
+    if (gridGraph_.decayMarkerCostPlanarByIdx(idx, workerMarkerDecay_)) {
+      planarHistoryIdxs_[i] = planarHistoryIdxs_.back();
+      planarHistoryIdxs_.pop_back();
+    } else {
+      ++i;
     }
   }
-  for (auto it = viaHistoryMarkers_.begin(); it != viaHistoryMarkers_.end();) {
-    auto currIt = it;
-    const auto& mi = *currIt;
-    ++it;
-    if (gridGraph_.decayMarkerCostVia(
-            mi.x(), mi.y(), mi.z(), workerMarkerDecay_)) {
-      viaHistoryMarkers_.erase(currIt);
+  for (size_t i = 0; i < viaHistoryIdxs_.size();) {
+    const frMIdx idx = viaHistoryIdxs_[i];
+    if (gridGraph_.decayMarkerCostViaByIdx(idx, workerMarkerDecay_)) {
+      viaHistoryIdxs_[i] = viaHistoryIdxs_.back();
+      viaHistoryIdxs_.pop_back();
+    } else {
+      ++i;
     }
   }
+  invalidViaHistoryMarkers_.clear();
 }
 
 void FlexDRWorker::route_queue_addMarkerCost(
@@ -2455,26 +2562,8 @@ void FlexDRWorker::route_queue_update_from_marker(
     std::vector<RouteQueueEntry>& routes,
     frBlockObject* checkingObj)
 {
-  // if shapes don't overlap routeBox, ignore violation
-  if (!getRouteBox().intersects(marker->getBBox())) {
-    bool overlaps = false;
-    for (auto& s : marker->getAggressors()) {
-      if (std::get<1>(s.second).intersects(getRouteBox())) {
-        overlaps = true;
-        break;
-      }
-    }
-    if (!overlaps) {
-      for (auto& s : marker->getVictims()) {
-        if (std::get<1>(s.second).intersects(getRouteBox())) {
-          overlaps = true;
-          break;
-        }
-      }
-      if (!overlaps) {
-        return;
-      }
-    }
+  if (!isFixableMarker(*marker)) {
+    return;
   }
   std::vector<frBlockObject*> uniqueVictimOwners;     // to maintain order
   std::vector<frBlockObject*> uniqueAggressorOwners;  // to maintain order
@@ -2638,26 +2727,8 @@ void FlexDRWorker::getRipUpNetsFromMarker(frMarker* marker,
                                           frOrderedIdSet<drNet*>& nets,
                                           const frCoord bloatDist)
 {
-  // if shapes don't overlap routeBox, ignore violation
-  if (!getRouteBox().intersects(marker->getBBox())) {
-    bool overlaps = false;
-    for (auto& s : marker->getAggressors()) {
-      if (std::get<1>(s.second).intersects(getRouteBox())) {
-        overlaps = true;
-        break;
-      }
-    }
-    if (!overlaps) {
-      for (auto& s : marker->getVictims()) {
-        if (std::get<1>(s.second).intersects(getRouteBox())) {
-          overlaps = true;
-          break;
-        }
-      }
-      if (!overlaps) {
-        return;
-      }
-    }
+  if (!isFixableMarker(*marker)) {
+    return;
   }
   auto bbox = marker->getBBox();
   bbox.bloat(bloatDist, bbox);
@@ -2765,7 +2836,7 @@ void FlexDRWorker::initMazeCost_fixedObj(const frDesign* design)
     } else {
       continue;
     }
-    design->getRegionQuery()->query(getExtBox(), layerNum, result);
+    design->getRegionQuery()->query(getExtBox(layerNum), layerNum, result);
     // process blockage first, then unblock based on pin shape
     for (auto& [box, obj] : result) {
       if ((obj->typeId() == frcBlockage)
@@ -3098,7 +3169,7 @@ void FlexDRWorker::initMazeCost_planarTerm(const frDesign* design)
       continue;
     }
     const frMIdx zIdx = gridGraph_.getMazeZIdx(layerNum);
-    design->getRegionQuery()->query(getExtBox(), layerNum, result);
+    design->getRegionQuery()->query(getExtBox(layerNum), layerNum, result);
     for (auto& [box, obj] : result) {
       // term no bloat
       switch (obj->typeId()) {
@@ -3235,17 +3306,22 @@ void FlexDRWorker::initMazeCost_minCut_helper(drNet* net, bool isAddPathCost)
       const auto l1Fig = (via->getViaDef()->getLayer1Figs()[0].get());
       odb::Rect l1Box = l1Fig->getBBox();
       xform.apply(l1Box);
-      modMinimumcutCostVia(l1Box, gridGraph_.getMazeZIdx(l1Num), modType, true);
-      modMinimumcutCostVia(
-          l1Box, gridGraph_.getMazeZIdx(l1Num), modType, false);
+      // A via reaching outside the grid has cost only on its layers in it.
+      if (gridGraph_.hasMazeZIdx(l1Num)) {
+        const frMIdx z1 = gridGraph_.getMazeZIdx(l1Num);
+        modMinimumcutCostVia(l1Box, z1, modType, true);
+        modMinimumcutCostVia(l1Box, z1, modType, false);
+      }
 
       const auto l2Num = via->getViaDef()->getLayer2Num();
       const auto l2Fig = (via->getViaDef()->getLayer2Figs()[0].get());
       odb::Rect l2Box = l2Fig->getBBox();
       xform.apply(l2Box);
-      modMinimumcutCostVia(l2Box, gridGraph_.getMazeZIdx(l2Num), modType, true);
-      modMinimumcutCostVia(
-          l2Box, gridGraph_.getMazeZIdx(l2Num), modType, false);
+      if (gridGraph_.hasMazeZIdx(l2Num)) {
+        const frMIdx z2 = gridGraph_.getMazeZIdx(l2Num);
+        modMinimumcutCostVia(l2Box, z2, modType, true);
+        modMinimumcutCostVia(l2Box, z2, modType, false);
+      }
     }
   }
 }
@@ -3268,18 +3344,22 @@ void FlexDRWorker::initMarkers(const frDesign* design)
   // get all markers within drc box
   design->getRegionQuery()->queryMarker(getDrcBox(), result);
   for (auto mptr : result) {
+    if (!isInDrcBox(*mptr)) {
+      continue;
+    }
     // check recheck  if true  then markers.clear(), set drWorker bit to check
     // drc at start
-    if (mptr->getConstraint()->typeId()
-        != frConstraintTypeEnum::frcRecheckConstraint) {
+    if (!mptr->getConstraint()
+        || mptr->getConstraint()->typeId()
+               != frConstraintTypeEnum::frcRecheckConstraint) {
       markers_.push_back(*mptr);
     } else {
       needRecheck_ = true;
     }
   }
-  setInitNumMarkers(getNumMarkers());
+  setInitNumMarkers(countFixableMarkers(markers_));
   if (getDRIter() <= 1) {
-    if (getNumMarkers() == 0) {
+    if (getInitNumMarkers() == 0) {
       setInitNumMarkers(1);
     }
   }
@@ -3297,9 +3377,8 @@ void FlexDRWorker::init(const frDesign* design)
   initGridGraph(design);
   initMazeIdx();
   std::unique_ptr<FlexGCWorker> gcWorker = std::make_unique<FlexGCWorker>(
-      design->getTech(), logger_, router_cfg_, this);
-  gcWorker->setExtBox(getExtBox());
-  gcWorker->setDrcBox(getDrcBox());
+      design->getTech(), logger_, router_cfg_, &gc_ctx_);
+  gcWorker->setRouteBox(getRouteBox());
   gcWorker->init(design);
   gcWorker->setEnableSurgicalFix(true);
   setGCWorker(std::move(gcWorker));

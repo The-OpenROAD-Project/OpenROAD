@@ -20,6 +20,7 @@ class dbInst;
 namespace sta {
 class dbSta;
 class Path;
+class PathEnd;
 }  // namespace sta
 
 namespace web {
@@ -54,6 +55,13 @@ struct TimingPathSummary
   std::string end_pin;
   std::vector<TimingNode> data_nodes;
   std::vector<TimingNode> capture_nodes;
+};
+
+// Which clock of a path the slack histogram's clock filter matches.
+enum class ClockMode
+{
+  kCapture,
+  kLaunch
 };
 
 struct SlackHistogramBin
@@ -159,25 +167,31 @@ struct TimingConeResult
 class TimingReport
 {
  public:
+  // The Qt GUI's path count spin box goes up to the same.
+  static constexpr int kMaxPaths = 10000;
+
   explicit TimingReport(sta::dbSta* sta);
 
-  // Matches the Qt GUI's option to include unconstrained path ends.
+  // With a slack range or a chart filter, the worst path of each endpoint the
+  // slack histogram counts there; otherwise the worst paths per path group.
   std::vector<TimingPathSummary> getReport(
       bool is_setup,
       int max_paths = 100,
       float slack_min = -std::numeric_limits<float>::max(),
       float slack_max = std::numeric_limits<float>::max(),
-      bool include_unconstrained = false) const;
+      bool include_unconstrained = false,
+      const std::vector<std::string>& path_groups = {},
+      const std::string& clock_name = "",
+      ClockMode clock_mode = ClockMode::kCapture) const;
 
-  // `path_groups` (optional) requests a per-group stacked breakdown: when it
-  // has entries, `result.series` is populated over the shared bin edges and the
-  // aggregate `bins` cover the union of those groups.  The single `path_group`
-  // arg is kept for the unfiltered / single-group case.
+  // The `bins` count the union of `path_groups` (every group when empty), each
+  // endpoint once in its worst group; several groups also stack in `series`.
+  // `clock_mode` picks the clock of a path that `clock_name` must match.
   SlackHistogramResult getSlackHistogram(
       bool is_setup,
-      const std::string& path_group = "",
       const std::string& clock_name = "",
-      const std::vector<std::string>& path_groups = {}) const;
+      const std::vector<std::string>& path_groups = {},
+      ClockMode clock_mode = ClockMode::kCapture) const;
 
   ChartFilters getChartFilters() const;
 
@@ -194,6 +208,16 @@ class TimingReport
                                      int fanout_depth) const;
 
  private:
+  // Endpoints whose counted slack is in [slack_min, slack_max), by slack.
+  std::vector<TimingPathSummary> endpointReport(
+      bool is_setup,
+      int max_paths,
+      float slack_min,
+      float slack_max,
+      const std::vector<std::string>& path_groups,
+      const std::string& clock_name,
+      ClockMode clock_mode) const;
+  TimingPathSummary summarizePathEnd(sta::PathEnd& path_end) const;
   void expandPath(sta::Path* path,
                   float offset,
                   bool clock_expanded,

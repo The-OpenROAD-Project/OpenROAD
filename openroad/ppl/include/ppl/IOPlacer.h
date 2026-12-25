@@ -108,7 +108,7 @@ struct SlotPosition
   bool blocked;
 };
 
-// Set by set_place_config, which stores it in block properties.
+// Set by set_placer_config, which stores it in block properties.
 struct PinPlacementSettings
 {
   std::set<int> hor_layers;
@@ -116,6 +116,8 @@ struct PinPlacementSettings
   int corner_avoidance = -1;
   int min_distance = 0;
   bool min_distance_in_tracks = false;
+  std::map<int, int> layer_min_distance;
+  bool layer_min_distance_in_tracks = false;
 };
 
 enum class Direction
@@ -177,6 +179,25 @@ class IOPlacer
  private:
   // temporary blocking state used by one place_pin call
   struct ManualPinBlocking;
+  class BoundaryBlockingObserver;
+  // private so SWIG doesn't wrap it: copying it needs the complete Interval
+  struct BoundaryBlocking
+  {
+    std::vector<Interval> intervals;
+    std::vector<odb::Rect> polygon_shapes;
+  };
+  struct BoundaryBlockingKey
+  {
+    int layer;
+    int pin_width;
+    int pin_height;
+
+    bool operator<(const BoundaryBlockingKey& other) const
+    {
+      return std::tie(layer, pin_width, pin_height)
+             < std::tie(other.layer, other.pin_width, other.pin_height);
+    }
+  };
 
   void applySettings();
   void checkPinPlacement();
@@ -184,6 +205,7 @@ class IOPlacer
   bool checkMirroredPins();
   void reportHPWL();
   void printConfig(bool annealing = false);
+  void reportMinDistances();
   void initNetlistAndCore(const std::set<int>& hor_layer_idx,
                           const std::set<int>& ver_layer_idx);
   std::vector<int> getValidSlots(int first, int last, bool top_layer);
@@ -299,6 +321,9 @@ class IOPlacer
                             odb::dbTechLayer* tech_layer,
                             const odb::Rect& die_area);
   void getBlockedRegions();
+  void addPlacePinBoundaryBlocking(odb::dbTechLayer* layer,
+                                   int width,
+                                   int height);
   void getBlockedRegionsFromPDN();
   void getBlockedRegionsFromMacros();
   void getBlockedRegionsFromDbObstructions();
@@ -308,6 +333,9 @@ class IOPlacer
                              int& new_begin,
                              int& new_end);
   int getMinDistanceForInterval(const Interval& interval);
+  int getTechMinDistance(int layer) const;
+  int getMinDistanceInTracks(int layer) const;
+  int getSlotPitch(int layer) const;
   int64_t computeIncrease(int min_dist, int64_t num_pins, int64_t curr_length);
 
   // db functions
@@ -349,6 +377,8 @@ class IOPlacer
   std::map<int, std::vector<odb::Rect>> layer_blocked_shapes_;
   // die edges for one place_pin call, which never runs initCore
   std::vector<odb::Line> place_pin_die_edges_;
+  std::map<BoundaryBlockingKey, BoundaryBlocking> place_pin_blocking_cache_;
+  std::unique_ptr<BoundaryBlockingObserver> blocking_observer_;
   // a pin size only depends on its layer, wrong way pins are rejected
   std::map<int, PinSize> pin_size_cache_;
   // dbTechLayer::getSpacing(w, l) copies the whole spacing table per call

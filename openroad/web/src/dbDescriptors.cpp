@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
@@ -1436,6 +1437,10 @@ std::set<odb::Line> DbNetDescriptor::convertGuidesToLines(
   if (guides.empty()) {
     return {};
   }
+  odb::dbGCellGrid* gcell_grid = net->getBlock()->getGCellGrid();
+  if (gcell_grid == nullptr) {
+    return {};
+  }
 
   std::set<odb::Line> lines;
 
@@ -1482,7 +1487,7 @@ std::set<odb::Line> DbNetDescriptor::convertGuidesToLines(
 
   // Build gcell grid centers
   std::vector<int> grid;
-  net->getBlock()->getGCellGrid()->getGridX(grid);
+  gcell_grid->getGridX(grid);
   grid.push_back(net->getBlock()->getDieArea().xMax());
   std::vector<int> x_grid;
   x_grid.reserve(grid.size() - 1);
@@ -1491,7 +1496,7 @@ std::set<odb::Line> DbNetDescriptor::convertGuidesToLines(
   }
 
   grid.clear();
-  net->getBlock()->getGCellGrid()->getGridY(grid);
+  gcell_grid->getGridY(grid);
   grid.push_back(net->getBlock()->getDieArea().yMax());
   std::vector<int> y_grid;
   y_grid.reserve(grid.size() - 1);
@@ -2012,7 +2017,8 @@ Selected DbNetDescriptor::makeSelected(const std::any& object) const
     return net_selected;
   }
 
-  if (auto net = std::any_cast<NetWithSink>(&object)) {
+  if (auto net = std::any_cast<NetWithSink>(&object);
+      net != nullptr && net->net != nullptr) {
     return Selected(*net, this);
   }
   return Selected();
@@ -2240,6 +2246,13 @@ Descriptor::Properties DbBTermDescriptor::getDBProperties(
       aps.insert(gui->makeSelected(bap));
     }
   }
+  odb::dbNet* const net = bterm->getNet();
+  std::any net_value;
+  if (net != nullptr) {
+    net_value = gui->makeSelected(net);
+  } else {
+    net_value = "<none>";
+  }
   auto mod_net = bterm->getModNet();
   std::any mod_net_value;
   if (mod_net != nullptr) {
@@ -2248,7 +2261,7 @@ Descriptor::Properties DbBTermDescriptor::getDBProperties(
     mod_net_value = "<none>";
   }
   Properties props{{"Block", gui->makeSelected(bterm->getBlock())},
-                   {"Net", gui->makeSelected(bterm->getNet())},
+                   {.name = "Net", .value = std::move(net_value)},
                    {"ModNet", std::move(mod_net_value)},
                    {"Signal type", bterm->getSigType().getString()},
                    {"IO type", bterm->getIoType().getString()},
@@ -2548,8 +2561,9 @@ Descriptor::Properties DbViaDescriptor::getDBProperties(odb::dbVia* via) const
     props.emplace_back("Pattern", via->getPattern());
   }
 
-  props.emplace_back("Tech Via Generate Rule",
-                     gui->makeSelected(via->getViaGenerateRule()));
+  if (auto* rule = via->getViaGenerateRule()) {
+    props.emplace_back("Tech Via Generate Rule", gui->makeSelected(rule));
+  }
 
   if (via->hasParams()) {
     const odb::dbViaParams via_params = via->getViaParams();
@@ -2842,28 +2856,32 @@ Descriptor::Actions DbObstructionDescriptor::getActions(
   auto obs = std::any_cast<odb::dbObstruction*>(object);
   Actions actions;
   if (Gui::get()->getDialogs() != nullptr) {
-    actions.push_back(
-        {"Copy to layer", [obs]() {
-           odb::dbBox* box = obs->getBBox();
-           odb::dbTechLayer* layer = getLayerSelection(
-               obs->getBlock()->getDataBase()->getTech(), box->getTechLayer());
-           auto gui = web::Gui::get();
-           if (layer == nullptr) {
-             return gui->makeSelected(obs);
-           }
-           auto new_obs = odb::dbObstruction::create(obs->getBlock(),
-                                                     layer,
-                                                     box->xMin(),
-                                                     box->yMin(),
-                                                     box->xMax(),
-                                                     box->yMax());
-           return gui->makeSelected(new_obs);
-         }});
+    actions.push_back({
+        .name = "Copy to layer",
+        .callback =
+            [obs] {
+              odb::dbBox* box = obs->getBBox();
+              odb::dbTechLayer* layer
+                  = getLayerSelection(obs->getBlock()->getDataBase()->getTech(),
+                                      box->getTechLayer());
+              auto gui = web::Gui::get();
+              if (layer == nullptr) {
+                return gui->makeSelected(obs);
+              }
+              auto new_obs = odb::dbObstruction::create(
+                  obs->getBlock(), layer, box->getBox());
+              return gui->makeSelected(new_obs);
+            },
+    });
   }
-  actions.push_back({"Delete", [obs]() {
-                       odb::dbObstruction::destroy(obs);
-                       return Selected();
-                     }});
+  actions.push_back({
+      .name = "Delete",
+      .callback =
+          [obs] {
+            odb::dbObstruction::destroy(obs);
+            return Selected();
+          },
+  });
   return actions;
 }
 
@@ -3293,9 +3311,9 @@ Descriptor::Properties DbTermAccessPointDescriptor::getProperties(
 
 Selected DbTermAccessPointDescriptor::makeSelected(const std::any& object) const
 {
-  if (object.type() == typeid(DbTermAccessPoint)) {
-    auto iterm_ap = std::any_cast<DbTermAccessPoint>(object);
-    return Selected(iterm_ap, this);
+  if (auto term_ap = std::any_cast<DbTermAccessPoint>(&object);
+      term_ap != nullptr && term_ap->ap != nullptr) {
+    return Selected(*term_ap, this);
   }
   return Selected();
 }
@@ -4764,7 +4782,8 @@ Selected DbSiteDescriptor::makeSelected(const std::any& object) const
     return site_selected;
   }
 
-  if (auto site = std::any_cast<SpecificSite>(&object)) {
+  if (auto site = std::any_cast<SpecificSite>(&object);
+      site != nullptr && site->site != nullptr) {
     return Selected(*site, this);
   }
   return Selected();
@@ -5078,6 +5097,20 @@ void DbMarkerDescriptor::visitAllObjects(
   for (auto* category : block->getMarkerCategories()) {
     for (odb::dbMarker* marker : category->getAllMarkers()) {
       func({marker, this});
+    }
+  }
+}
+
+void DbMarkerDescriptor::paintMarkers(odb::dbMarkerCategory* category,
+                                      Painter& painter) const
+{
+  Painter::Color brush = Painter::kWhite;
+  brush.a = 50;
+  painter.setPen(Painter::kWhite, true, 0);
+  painter.setBrush(brush, Painter::Brush::kDiagonal);
+  for (odb::dbMarker* marker : category->getAllMarkers()) {
+    if (marker->isVisible()) {
+      paintMarker(marker, painter);
     }
   }
 }
@@ -5480,7 +5513,8 @@ Selected DbBoxDescriptor::makeSelected(const std::any& object) const
     return box_selected;
   }
 
-  if (auto box = std::any_cast<BoxWithTransform>(&object)) {
+  if (auto box = std::any_cast<BoxWithTransform>(&object);
+      box != nullptr && box->box != nullptr) {
     return Selected(*box, this);
   }
   return Selected();

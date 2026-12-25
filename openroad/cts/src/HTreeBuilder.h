@@ -22,6 +22,7 @@
 
 namespace cts {
 class Graphics;
+class SinkClustering;
 
 class SegmentBuilder
 {
@@ -31,6 +32,7 @@ class SegmentBuilder
                  const Point<double>& root,
                  const Point<double>& target,
                  const std::vector<unsigned>& techCharWires,
+                 const LevelBuffering::Plan* modelPlan,
                  Clock& clock,
                  ClockSubNet& drivingSubNet,
                  const TechChar& techChar,
@@ -50,6 +52,7 @@ class SegmentBuilder
   const Point<double> root_;
   const Point<double> target_;
   const std::vector<unsigned> techCharWires_;
+  const LevelBuffering::Plan* modelPlan_ = nullptr;
   const TechChar* techChar_;
   const unsigned techCharDistUnit_;
   Clock* clock_;
@@ -130,6 +133,12 @@ class HTreeBuilder : public TreeBuilder
 
     double getLargestSinkRegionHPWL(unsigned wireSegmentUnit) const;
 
+    // Plan from LevelBuffering; when set, SegmentBuilder uses it instead of
+    // the wire segments.
+    void setModelPlan(const LevelBuffering::Plan& plan) { modelPlan_ = plan; }
+    const LevelBuffering::Plan& getModelPlan() const { return modelPlan_; }
+    bool hasModelPlan() const { return modelPlan_.feasible; }
+
     void setOutputSlew(unsigned slew) { outputSlew_ = slew; }
     unsigned getOutputSlew() const { return outputSlew_; }
     void setOutputCap(unsigned cap) { outputCap_ = cap; }
@@ -141,6 +150,7 @@ class HTreeBuilder : public TreeBuilder
 
    private:
     double length_;
+    LevelBuffering::Plan modelPlan_;
     unsigned outputSlew_ = 0;
     unsigned outputCap_ = 0;
     unsigned remainingLength_ = 0;
@@ -163,6 +173,9 @@ class HTreeBuilder : public TreeBuilder
   }
 
   void run() override;
+  std::vector<std::vector<const ClockInst*>> predictSinkClusters();
+  // Solves LevelBuffering over the laid-out levels and sets each level's plan.
+  void applyModelBuffering();
   Point<double> legalizeOneBuffer(Point<double> bufferLoc,
                                   const std::string& bufferName) override;
   void findLegalLocations(const Point<double>& parentPoint,
@@ -306,9 +319,9 @@ class HTreeBuilder : public TreeBuilder
   void createClockSubNets();
   void createSingleBufferClockNet();
   void initTopLevelSinks(std::vector<std::pair<float, float>>& sinkLocations,
-                         std::vector<const ClockInst*>& sinkInsts);
+                         std::vector<ClockInst*>& sinkInsts);
   void initSecondLevelSinks(std::vector<std::pair<float, float>>& sinkLocations,
-                            std::vector<const ClockInst*>& sinkInsts);
+                            std::vector<ClockInst*>& sinkInsts);
   void computeBranchSinks(
       const LevelTopology& topology,
       unsigned branchIdx,
@@ -341,10 +354,23 @@ class HTreeBuilder : public TreeBuilder
                         std::vector<std::pair<float, float>>& points,
                         std::vector<unsigned>& mapSinkToPoint);
   void preSinkClustering(const std::vector<std::pair<float, float>>& sinks,
-                         const std::vector<const ClockInst*>& sinkInsts,
+                         const std::vector<ClockInst*>& sinkInsts,
                          float maxDiameter,
                          unsigned clusterSize,
                          bool secondLevel = false);
+  bool clusterSinks(const std::vector<std::pair<float, float>>& sinks,
+                    const std::vector<ClockInst*>& sinkInsts,
+                    float maxDiameter,
+                    unsigned clusterSize,
+                    bool secondLevel,
+                    std::vector<std::pair<float, float>>& points,
+                    std::vector<ClockInst*>& pointInsts,
+                    std::vector<std::pair<float, float>>& gatePoints,
+                    SinkClustering& matching,
+                    unsigned& bestClusterSize,
+                    float& bestDiameter);
+  double sinkClusteringDiameter() const;
+  unsigned sinkClusteringSize() const;
   void assignSinksToBranches(
       LevelTopology& topology,
       unsigned branchPtIdx1,
@@ -379,12 +405,21 @@ class HTreeBuilder : public TreeBuilder
  private:
   Box<double> sinkRegion_;
   std::vector<LevelTopology> topologyForEachLevel_;
-  std::map<Point<double>, ClockInst*> mapLocationToSink_;
+  // Every sink and sink buffer at a location, in the order they were added.
+  // Two clock pins can share a location (two registers placed on top of
+  // each other), and each of them must still be connected.
+  std::map<Point<double>, std::vector<ClockInst*>> mapLocationToSink_;
   std::vector<std::pair<float, float>> topLevelSinksClustered_;
 
   int wireSegmentUnit_ = 0;
   unsigned minInputCap_ = 0;
   unsigned numMaxLeafSinks_ = 0;
+  // Per-cluster pin capacitance and star wirelength from preSinkClustering.
+  unsigned leafClusterCount_ = 0;
+  double leafClusterLoadSum_ = 0.0;
+  double leafClusterLoadSqSum_ = 0.0;
+  double leafClusterWireSum_ = 0.0;
+
   unsigned minLengthSinkRegion_ = 0;
   unsigned clockTreeMaxDepth_ = 0;
   static constexpr int min_clustering_sinks_ = 200;

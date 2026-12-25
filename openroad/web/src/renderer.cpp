@@ -8,6 +8,8 @@
 // definition of these.
 
 #include <algorithm>
+#include <cctype>
+#include <cstdint>
 #include <iterator>
 #include <map>
 #include <string>
@@ -32,12 +34,12 @@ void Renderer::redraw()
 
 bool Renderer::checkDisplayControl(const std::string& name)
 {
-  return Gui::get()->checkDisplayControlsVisible(displayControlPath(name));
+  return Gui::get()->checkRendererControl(displayControlPath(name));
 }
 
 void Renderer::setDisplayControl(const std::string& name, bool value)
 {
-  Gui::get()->setDisplayControlsVisible(displayControlPath(name), value);
+  Gui::get()->setRendererControl(displayControlPath(name), value);
 }
 
 void Renderer::addDisplayControl(
@@ -281,7 +283,8 @@ Painter::Color Painter::stringToColor(const std::string& color,
   if (color[0] == '#' && (color.size() == 7 || color.size() == 9)) {
     uint32_t hex_color = 0;
     for (int i = 1; i < color.size(); i++) {
-      const char c = std::tolower(color[i]);
+      const char c = static_cast<char>(
+          std::tolower(static_cast<unsigned char>(color[i])));
       hex_color *= 16;
       if (c >= '0' && c <= '9') {
         hex_color += c - '0';

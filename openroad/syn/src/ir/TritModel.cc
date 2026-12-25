@@ -174,7 +174,7 @@ Const TritModel::value(BundleView bundle) const
   for (auto bit : bundle) {
     ret.push_back(value(bit));
   }
-  return Const::from(ret);
+  return Const::from(std::move(ret));
 }
 
 void TritModel::encodeCone(BundleView support, BundleView roots)

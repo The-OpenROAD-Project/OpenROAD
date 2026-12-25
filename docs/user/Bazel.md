@@ -36,6 +36,17 @@ Run specific test:
 
     bazelisk test --test_output=errors //openroad/upf/test:levelshifter-tcl_test
 
+In a module test directory with a `regression` link, use it to run tests whose labels match a regex.
+
+    cd openroad/pdn/test
+    ./regression -R 'asap7' --test_output=errors
+
+`./regression` runs `bazelisk query` on `//openroad/<tool>/...` and then `bazelisk test` on the matching targets.
+Put `-R` and its regex before the Bazel test arguments.
+It passes all other arguments to `bazelisk test` and fails when no test matches.
+It does not select tests tagged `manual`; run them by label with `bazelisk test`.
+It skips targets that are not compatible with the platform, for example GPU-only tests.
+
 To run or list tests below a folder:
 
     bazelisk test openroad/gpl/...
@@ -65,9 +76,31 @@ It does not add `-O3` or Link Time Optimization (LTO).
 `--config=opt` (`build:opt` in `.bazelrc`) adds `-O3` and ThinLTO.
 ThinLTO improves runtime at the cost of a longer link step, which Bazel
 splits into parallel, cached actions. `--config=release` includes
-`--config=opt` and also stamps the git version. Use `--config=opt` or
-`--config=release` for production binaries shipped to end users; keep the
-default for the local edit-rebuild loop.
+`--config=opt` and stamps the OpenSTA commit and man page dates.
+Use `--config=opt` or `--config=release` for production builds.
+Keep the default for the local edit-rebuild loop.
+
+### Coverage
+
+To make an HTML line coverage report, install the `lcov` package (version 2.0 or later) and run the script from the root of the checkout:
+
+```shell
+./etc/CodeCoverage.sh dynamic //openroad/utl/...
+```
+
+Open `coverage-output/index.html` to see the report.
+The script passes its arguments to `bazelisk coverage --config=coverage`, and it covers `//openroad/...` when you give none.
+
+C++ unit tests (`cc_test`) and Tcl or Python regression tests (`regression_test`) both add data to the report.
+The coverage config in `.bazelrc` leaves out OpenSTA.
+
+When tests fail, the script still makes the report without their data, and it exits with the exit code of Bazel.
+On macOS, the `utl` tests `TestCFileUtils` and `utl_cfile_unittest` fail with or without coverage.
+
+The coverage config sets per-test limits of 15, 60, 100, and 120 minutes for the short, moderate, long, and eternal timeout categories.
+The limits allow for the runtime cost of instrumentation and fit the Buildbarn action limit of 120 minutes.
+Bazel uses the timeout category declared by a test, or derives it from the test size when the rule omits it.
+A `--test_timeout` flag after `--config=coverage` on the command line overrides the config.
 
 ## Is it compiling, or hitting the cache?
 
@@ -140,6 +173,14 @@ public API.
 
 ### Minimal MODULE.bazel for a downstream project
 
+See [`test/downstream/MODULE.bazel`](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/test/downstream/MODULE.bazel) for the downstream test example.
+The test uses a local checkout.
+To fetch OpenROAD from GitHub, replace `<commit-hash>` below with the OpenROAD commit you want to use.
+
+The Bazel Central Registry (BCR) does not include `qt-bazel`.
+Your project must repeat its `git_override` because Bazel applies overrides only in the root module.
+For `<qt-bazel-commit>`, copy the `qt-bazel` commit from OpenROAD's root `MODULE.bazel` at your chosen revision.
+
 ```starlark
 module(name = "my-project")
 
@@ -151,15 +192,17 @@ git_override(
     remote = "https://github.com/The-OpenROAD-Project/OpenROAD.git",
 )
 
-# qt-bazel is not in BCR; git_override is root-module-only,
-# so downstream consumers must repeat it.
 bazel_dep(name = "qt-bazel")
 git_override(
     module_name = "qt-bazel",
-    commit = "df022f4ebaa4130713692fffd2f519d49e9d0b97",
+    commit = "<qt-bazel-commit>",
     remote = "https://github.com/The-OpenROAD-Project/qt_bazel_prebuilts",
 )
 ```
+
+OpenROAD requires C++20 with any compiler.
+Bazel does not apply OpenROAD's `.bazelrc` to your project.
+In your project's `.bazelrc`, enable C++20 for target and host builds with the `--cxxopt` and `--host_cxxopt` settings from [`test/downstream/.bazelrc`](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/test/downstream/.bazelrc).
 
 ### Suggested: pin the C++ toolchain for reproducibility
 
@@ -167,15 +210,18 @@ OpenROAD uses [hermetic-llvm](https://github.com/hermeticbuild/hermetic-llvm)
 (BCR module `llvm`) internally to lock the compiler version and ensure
 reproducible builds across developers and CI: statically linked LLVM
 binaries and a zero-sysroot cc_toolchain, so no host compiler, headers
-or libraries are involved. Downstream consumers can use any
-C++20-capable compiler, but pinning the same toolchain is recommended
-to avoid compiler-specific issues:
+or libraries are involved.
+You can use any C++20 compiler.
+We recommend the same toolchain as OpenROAD to avoid compiler-specific issues.
+Replace `<llvm-version>` with the `llvm` version from OpenROAD's root `MODULE.bazel` at your chosen revision.
 
 ```starlark
-bazel_dep(name = "llvm", version = "0.8.14")
+bazel_dep(name = "llvm", version = "<llvm-version>")
 
 register_toolchains("@llvm//toolchain:all")
 ```
+
+If you build the Qt GUI on macOS with this toolchain, also copy the `osx` extension and its `osx.frameworks` list from OpenROAD's root `MODULE.bazel` at your chosen revision.
 
 ### Dev dependencies not leaked to consumers
 
@@ -216,37 +262,41 @@ Keep each `Tech` alive while its `Design` is in use.
 
 ## Version stamping
 
-By default, Bazel dev builds use a fixed placeholder version (`bazel-nostamp`) so that the build output is deterministic and fully cacheable across commits.
+Every build of `:openroad` in this repository embeds the git version (e.g. `26Q1-1486-g6fe48208e4`):
 
-To embed the real git version (e.g. `26Q1-1486-g6fe48208e4`), use `--config=release`:
-
-    bazelisk build --config=release :openroad
+    bazelisk build :openroad
     ./bazel-bin/openroad/openroad -version
 
-A release build reads the version with `git describe`, and gives `unknown` when
-the tree has no git metadata. Set `OPENROAD_VERSION` to supply the version
-directly:
+The version comes from `git describe --tags --match '[0-9][0-9]Q[0-9]' --always --dirty`.
+A build with uncommitted changes, including a changed submodule, gets a `-dirty` suffix.
+Without git metadata the version is `unknown`.
+Set `OPENROAD_VERSION` to supply the version directly:
 
-    OPENROAD_VERSION=26Q1 bazelisk build --config=release :openroad
+    OPENROAD_VERSION=26Q1 bazelisk build :openroad
 
 The Docker build needs this, because `.dockerignore` keeps `.git` out of the
 build context. Pass the version with `--build-arg orVersion=<version>`.
-
-`etc/Build.sh` always passes `--config=release` and forwards `OPENROAD_VERSION`,
-so installs made through it (including ORFS `build_openroad.sh` and the Docker
-build) carry the real version.
+`etc/Build.sh` forwards `OPENROAD_VERSION`, so callers such as ORFS
+`build_openroad.sh` and the Docker build can set it.
 
 The version is written into the binary after it is linked
 (`bazel/stamped_binary.bzl`). The version therefore changes no compile or link
-action, and a release build gets them from the remote cache that CI fills; only
+action, and a build gets them from the remote cache that CI fills; only
 the copy of the binary that carries the version is built locally.
+Regression tests use binaries with the fixed placeholder version
+`bazel-nostamp`, so changes to the version do not invalidate test results.
+Build `:openroad_unstamped` directly to get the binary with the placeholder version.
+
+When OpenROAD is an external Bazel module, the workspace status describes the
+main repository, not OpenROAD. There the binary keeps the placeholder unless
+the build uses `--stamp`.
 
 ## Platforms
 
 https://bazel.build/extending/platforms
 
-`bazelisk build :openroad` and the tests use the same `cfg=target` binary, so
-building first and testing afterwards does not rebuild OpenROAD. See
+`bazelisk build :openroad` and the tests use the same linked `cfg=target` binary, so
+building first and testing afterwards does not relink OpenROAD. See
 [Bazel targets](Bazel-targets.md).
 
 ## Can I force a rebuild?
@@ -468,16 +518,53 @@ The Tcl tests do get instrumented: they run the `cfg=target` `openroad`, which
 is what the sanitizer configs instrument. swig, bison and the other
 exec-configuration build tools stay uninstrumented.
 
+## Kokkos and the host parallel backend
+
+Every OpenROAD build compiles [Kokkos](https://github.com/kokkos/kokkos)
+5.2.2, taken from the Bazel Central Registry (`bazel_dep(name = "kokkos")` in
+`MODULE.bazel`) and built with the same hermetic LLVM toolchain as OpenROAD.
+`gpl` uses it for its parallel host loops (global placement and MBFF) and, on
+the GPU build, for its CUDA kernels.
+
+The host backend is a build setting:
+
+    bazelisk build :openroad --//bazel/kokkos:backend=openmp   # default
+    bazelisk build :openroad --//bazel/kokkos:backend=threads
+    bazelisk build :openroad --//bazel/kokkos:backend=serial
+
+- `openmp` (default): the thread count follows `-threads` / `set_thread_count`
+  for each placement run.
+- `threads`: Kokkos's own thread pool. Its size is fixed when Kokkos is first
+  initialized (the first `global_placement` or `cluster_flops`), so later
+  changes to the thread count do not resize it.
+- `serial`: single-threaded, whatever the thread count.
+
+The Serial backend is always compiled in alongside the selected one.
+`//bazel/kokkos:backend` is an alias of `@kokkos//:backend`; both spellings
+work.
+
+Placement results must not depend on the backend. `kokkos_backend_tests()`
+(`bazel/kokkos/defs.bzl`) rebuilds selected `gpl` regressions with `serial`
+and `threads` and checks them against the same golden logs. They are named
+`<test>-serial` / `<test>-threads` and tagged `kokkos_backend`:
+
+    bazelisk test //openroad/gpl/test/... --test_tag_filters=kokkos_backend
+
+These variants are skipped on the GPU build.
+
 ## GPU build (`--config=gpu`)
 
 `--config=gpu` compiles the Kokkos/CUDA backends of `gpl` (`openroad/gpl/src/gpu`).
-Kokkos 5.2.2 and
-KokkosFFT 2.0.0 are downloaded at pinned checksums and built with Bazel's
-hermetic LLVM toolchain, with the OpenMP, Serial, and CUDA backends enabled
-(`bazel/gpu/kokkos/configure.bzl`). Only the CUDA toolkit remains
-host-provided. Default CPU targets neither download nor compile Kokkos and do
-not compile or link against CUDA. Because the CUDA repository definition is loaded by shared Bazel
-configuration, CPU invocations still probe the configured toolkit path.
+It builds the same registry Kokkos as the CPU build (see
+[Kokkos and the host parallel backend](#kokkos-and-the-host-parallel-backend))
+with its CUDA device backend turned on (`--@kokkos//:device=cuda` and related
+flags in `.bazelrc`), and adds KokkosFFT 2.0.0, also from the Bazel Central
+Registry, with FFTW and cuFFT. Only the CUDA toolkit remains host-provided.
+
+CPU builds also fetch and compile Kokkos, for the host loops, but never
+KokkosFFT or anything CUDA related, and do not link against CUDA. Because the CUDA
+repository definition is loaded by shared Bazel configuration, CPU invocations
+still probe the configured toolkit path.
 
 Choose the configuration matching the device compute capability:
 
@@ -491,13 +578,17 @@ also set `OPENROAD_CUDA_PATH` to that toolkit (its libcu++ headers live in
 `include/cccl/`, which `--config=gpu` already adds to the search path).
 
 For another supported architecture, use `--config=gpu` together with
-`--//:cuda_arch=sm_XX`. The accepted values are `sm_60`, `sm_61`, `sm_70`,
-`sm_72`, `sm_75`, `sm_80`, `sm_86`, `sm_87`, `sm_89`, `sm_90`, `sm_100`,
-`sm_103`, `sm_120`, and `sm_121`. Plain `--config=gpu` intentionally requires
-this extra flag so Kokkos and OpenROAD's kernels use one explicit target. If the
-compiled target differs from the selected device, Kokkos prints a runtime
-warning; compatible code may still run, usually with reduced portability or
-performance.
+`--@kokkos//:cuda_arch=sm_XX`, for example:
+
+    bazelisk build --config=gpu --@kokkos//:cuda_arch=sm_89 //:openroad
+
+The accepted values are `sm_60`, `sm_61`, `sm_70`, `sm_72`, `sm_75`, `sm_80`,
+`sm_86`, `sm_87`, `sm_89`, `sm_90`, `sm_100`, `sm_103`, `sm_120`, and `sm_121`.
+This one flag sets the target for both Kokkos and OpenROAD's own CUDA sources,
+so they cannot diverge. Plain `--config=gpu` intentionally fails during
+analysis without it. If the compiled target differs from the selected device,
+Kokkos prints a runtime warning; compatible code may still run, usually with
+reduced portability or performance.
 
 `OPENROAD_CUDA_PATH` selects the full CUDA toolkit and defaults to
 `/usr/local/cuda-12.8`. The toolkit must contain `bin/ptxas`, `nvvm/libdevice`,
@@ -508,14 +599,14 @@ the CUDA toolkit used for the build.
 
 ### Dependency model
 
-The Bazel build does not use `KOKKOS_ROOT` or `KOKKOS_FFT_ROOT`. Its BUILD
-overlays compile Kokkos with the same clang, libc++, glibc headers, CUDA target,
-and C++ standard as OpenROAD. This avoids the C++ ABI and libc symbol mismatches
-caused by linking a host-built Kokkos into a hermetic OpenROAD binary. The
-configuration headers that Kokkos's and KokkosFFT's CMake builds generate
-(`KokkosCore_config.h`, the backend include lists, `desul/atomics/Config.hpp`,
-`KokkosFFT_config.hpp`) are written at build time from one backend list in
-`bazel/gpu/kokkos/configure.bzl`; none is checked in.
+Kokkos and KokkosFFT are registry modules compiled with the same clang, libc++,
+glibc headers, CUDA target, and C++ standard as OpenROAD. This avoids the C++
+ABI and libc symbol mismatches caused by linking a host-built Kokkos into a
+hermetic OpenROAD binary. The `kokkos` module writes its configuration headers
+(`KokkosCore_config.h` and the backend include lists) at build time from its
+`--@kokkos//:*` settings. `KokkosFFT_config.hpp` is written by
+`bazel/gpu/kokkos/configure.bzl` and passed in through
+`--@kokkos_fft//:config`. None of these headers is checked in.
 
 ### Notes
 
@@ -525,19 +616,18 @@ configuration headers that Kokkos's and KokkosFFT's CMake builds generate
   golden logs (`test/regression.bzl`); the GPU-only tests
   (`region01_gpu`, `region01_gpu_asym`, `fft_gpu_test`, `wl_gpu_test`) pin it
   to 1, are tagged `gpu`, and are reported as SKIPPED by plain CPU wildcard runs.
-- When the GPU path first initializes Kokkos, its OpenMP backend prints
-  `Kokkos::OpenMP::initialize WARNING: OMP_PROC_BIND environment variable not
-  set` on stderr unless `OMP_PROC_BIND` is set (for example to `false`). It
-  never reaches the golden logs: those tests pin `ENABLE_GPU=0`, so Kokkos is
-  not initialized, and the GPU-only tests are pass/fail. A Kokkos warning about
-  a CUDA architecture mismatch, by contrast, is worth acting on.
+- A `--config=gpu` binary needs a usable CUDA device even with `ENABLE_GPU=0`.
+  `global_placement` and `cluster_flops` always initialize Kokkos for their
+  host loops, and Kokkos starts every compiled backend, CUDA included. Without
+  a device they stop with `GPL-0339`. The `gcd-gpu-off` and
+  `mbff_clock_power_on-gpu-off` tests check this with `CUDA_VISIBLE_DEVICES=""`.
 - Host-side FFTs on the GPU path run on `Kokkos::Serial`. The Bazel `@fftw`
   has no threads library, so FFTW's threaded planner is unavailable.
 - `--config=gpu` binaries link libcudart/libcufft by absolute path with an
   rpath into the toolkit; they are not relocatable to another machine.
-- The first GPU build downloads the two pinned source archives and compiles
-  Kokkos's CUDA translation units. Changing `cuda_arch` rebuilds Kokkos and the
-  OpenROAD GPU sources for the new target.
+- The first GPU build fetches KokkosFFT and compiles Kokkos's CUDA translation
+  units. Changing `--@kokkos//:cuda_arch` rebuilds Kokkos and the OpenROAD GPU
+  sources for the new target.
 - After upgrading CUDA in place, run `bazelisk shutdown` (or change
   `OPENROAD_CUDA_PATH`) so the wrapped repository is refetched with the new
   file list.
@@ -574,6 +664,10 @@ Start an ORFS job that you want to profile:
 At this point, use your favorite preformance tool, such as the Linx Perf tool:
 
     perf top
+
+or VTune, which needs a `--config=profile` build on Linux:
+
+    OPENROAD_EXE=$(pwd)/bazel-bin/openroad/openroad vtune -collect hotspots make --dir ~/OpenROAD-flow-scripts/flow/ DESIGN_CONFIG=designs/asap7/gcd/config.mk clean_floorplan floorplan
 
 Perhaps attach gdb and use ctrl-c from the command line? Use gdb with an IDE, emacs, or vim?
 

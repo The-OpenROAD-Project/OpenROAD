@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-// Multi-threaded tests of the pools, in their own target so that
-// --config=tsan --test_tag_filters=tsan runs exactly these.
+// Multi-threaded tests of the design-wide pools (ConstPool, NameInterner,
+// LibCellTable, OperatorPool), tagged "tsan" for --config=tsan
+// --test_tag_filters=tsan.
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <thread>
@@ -11,76 +13,90 @@
 
 #include "absl/strings/str_cat.h"
 #include "gtest/gtest.h"
+#include "helpers/TestLiberty.h"
+#include "sta/Liberty.hh"
 #include "syn/lir/ConstPool.h"
 #include "syn/lir/Ids.h"
+#include "syn/lir/LibCellTable.h"
 #include "syn/lir/NameInterner.h"
+#include "syn/lir/Op.h"
+#include "syn/lir/OperatorPool.h"
+#include "syn/lir/OperatorSpec.h"
 
 namespace syn::test {
 namespace {
 
 using ::syn::lir::ConstId;
 using ::syn::lir::ConstPool;
+using ::syn::lir::LibCellId;
+using ::syn::lir::LibCellTable;
 using ::syn::lir::NameId;
 using ::syn::lir::NameInterner;
+using ::syn::lir::Op;
+using ::syn::lir::OperatorPool;
+using ::syn::lir::OpOperand;
+using ::syn::lir::OpSpec;
+using ::syn::lir::OpSpecId;
 using ::syn::lir::TableMode;
 
-TEST(ConstPoolTest, ParallelLookupsInReadOnlyMode)
+template <typename Fn>
+void runParallel(int num_threads, Fn&& fn)
 {
-  ConstPool pool;
-  pool.setMode(TableMode::kSingleWrite);
-  constexpr uint64_t kCount = 5000;
-  std::vector<ConstId> ids;
-  ids.reserve(kCount);
-  for (uint64_t i = 0; i < kCount; ++i) {
-    ids.push_back(pool.internUint(32, i));
-  }
-  pool.setMode(TableMode::kReadOnly);
   std::vector<std::thread> threads;
-  threads.reserve(8);
-  for (int t = 0; t < 8; ++t) {
-    threads.emplace_back([&] {
-      for (uint64_t i = 0; i < kCount; ++i) {
-        ASSERT_EQ(pool.get(ids[i]).toUint64(), i);
-        ASSERT_EQ(pool.internUint(32, i), ids[i]);
-      }
-    });
+  threads.reserve(num_threads);
+  for (int t = 0; t < num_threads; ++t) {
+    threads.emplace_back([&, t] { fn(t); });
   }
   for (std::thread& thread : threads) {
     thread.join();
   }
 }
 
-// Every thread interns the same pooled constants in its
-// own order; all agree on the ids and each constant is stored once.
+int permIndex(int k, int t, int count)
+{
+  return (k * 7919 + t * 104729) % count;
+}
+
+TEST(ConstPoolTest, ParallelLookupsInReadOnlyMode)
+{
+  ConstPool pool;
+  pool.setMode(TableMode::kExclusiveWrite);
+  constexpr int kCount = 5000;
+  std::vector<ConstId> ids;
+  ids.reserve(kCount);
+  for (int i = 0; i < kCount; ++i) {
+    ids.push_back(pool.internUint(32, static_cast<uint64_t>(i)));
+  }
+  pool.setMode(TableMode::kReadOnly);
+  runParallel(8, [&](int) {
+    for (int i = 0; i < kCount; ++i) {
+      const auto u = static_cast<uint64_t>(i);
+      ASSERT_EQ(pool.get(ids[i]).toUint64(), u);
+      ASSERT_EQ(pool.internUint(32, u), ids[i]);
+    }
+  });
+}
+
 TEST(ConstPoolTest, ConcurrentInterningAgrees)
 {
   constexpr int kThreads = 8;
-  constexpr uint64_t kCount = 5000;
+  constexpr int kCount = 5000;
   ConstPool pool;
-  pool.setMode(TableMode::kParallelWrite);
+  pool.setMode(TableMode::kConcurrentWrite);
   std::vector<std::vector<ConstId>> ids(kThreads);
-  std::vector<std::thread> threads;
-  threads.reserve(kThreads);
-  for (int t = 0; t < kThreads; ++t) {
-    threads.emplace_back([&, t] {
-      for (uint64_t k = 0; k < kCount; ++k) {
-        const uint64_t i
-            = (k * 7919 + static_cast<uint64_t>(t) * 104729) % kCount;
-        ids[t].push_back(pool.internUint(40, i));
-      }
-    });
-  }
-  for (std::thread& thread : threads) {
-    thread.join();
-  }
+  runParallel(kThreads, [&](int t) {
+    for (int k = 0; k < kCount; ++k) {
+      ids[t].push_back(
+          pool.internUint(40, static_cast<uint64_t>(permIndex(k, t, kCount))));
+    }
+  });
   pool.setMode(TableMode::kReadOnly);
-  EXPECT_EQ(pool.size(), kCount);
+  EXPECT_EQ(pool.size(), static_cast<size_t>(kCount));
   for (int t = 0; t < kThreads; ++t) {
-    for (uint64_t k = 0; k < kCount; ++k) {
-      const uint64_t i
-          = (k * 7919 + static_cast<uint64_t>(t) * 104729) % kCount;
-      ASSERT_EQ(pool.internUint(40, i), ids[t][k]);
-      ASSERT_EQ(pool.get(ids[t][k]).toUint64(), i);
+    for (int k = 0; k < kCount; ++k) {
+      const auto u = static_cast<uint64_t>(permIndex(k, t, kCount));
+      ASSERT_EQ(pool.internUint(40, u), ids[t][k]);
+      ASSERT_EQ(pool.get(ids[t][k]).toUint64(), u);
     }
   }
 }
@@ -90,23 +106,15 @@ TEST(NameInternerTest, ConcurrentInterningAgrees)
   constexpr int kThreads = 4;
   constexpr int kNames = 5000;
   NameInterner names;
-  names.setMode(TableMode::kParallelWrite);
+  names.setMode(TableMode::kConcurrentWrite);
   std::vector<std::vector<NameId>> ids(kThreads);
-  std::vector<std::thread> threads;
-  threads.reserve(kThreads);
-  for (int t = 0; t < kThreads; ++t) {
-    threads.emplace_back([&, t] {
-      // Every thread interns the same names, in a different order.
-      for (int k = 0; k < kNames; ++k) {
-        const int i = (k * 7919 + t * 104729) % kNames;
-        ids[t].push_back(names.intern(absl::StrCat("n", i)));
-      }
-    });
-  }
-  for (std::thread& thread : threads) {
-    thread.join();
-  }
-  EXPECT_EQ(names.size(), kNames);
+  runParallel(kThreads, [&](int t) {
+    for (int k = 0; k < kNames; ++k) {
+      ids[t].push_back(
+          names.intern(absl::StrCat("n", permIndex(k, t, kNames))));
+    }
+  });
+  EXPECT_EQ(names.size(), static_cast<size_t>(kNames));
   names.setMode(TableMode::kReadOnly);
   for (int i = 0; i < kNames; ++i) {
     const NameId id = names.find(absl::StrCat("n", i));
@@ -115,8 +123,8 @@ TEST(NameInternerTest, ConcurrentInterningAgrees)
   }
   for (int t = 0; t < kThreads; ++t) {
     for (int k = 0; k < kNames; ++k) {
-      const int i = (k * 7919 + t * 104729) % kNames;
-      ASSERT_EQ(ids[t][k], names.find(absl::StrCat("n", i)));
+      ASSERT_EQ(ids[t][k],
+                names.find(absl::StrCat("n", permIndex(k, t, kNames))));
     }
   }
 }
@@ -124,7 +132,7 @@ TEST(NameInternerTest, ConcurrentInterningAgrees)
 TEST(NameInternerTest, ParallelLookupsInReadOnlyMode)
 {
   NameInterner names;
-  names.setMode(TableMode::kSingleWrite);
+  names.setMode(TableMode::kExclusiveWrite);
   constexpr int kNames = 5000;
   std::vector<NameId> ids;
   ids.reserve(kNames);
@@ -132,23 +140,106 @@ TEST(NameInternerTest, ParallelLookupsInReadOnlyMode)
     ids.push_back(names.intern(absl::StrCat("n", i)));
   }
   names.setMode(TableMode::kReadOnly);
+  runParallel(8, [&](int) {
+    for (int i = 0; i < kNames; ++i) {
+      const std::string text = absl::StrCat("n", i);
+      ASSERT_EQ(names.name(ids[i]), text);
+      ASSERT_EQ(names.find(text), ids[i]);
+      ASSERT_EQ(names.intern(text), ids[i]);
+    }
+  });
+  names.setMode(TableMode::kExclusiveWrite);
+}
+
+TEST(LibCellTableTest, ConcurrentInterningAgrees)
+{
   constexpr int kThreads = 8;
-  std::vector<std::thread> threads;
-  threads.reserve(kThreads);
+  constexpr int kCells = 500;
+  TestLiberty lib("test_lib", "test.lib");
+  std::vector<sta::LibertyCell*> cells;
+  cells.reserve(kCells);
+  for (int i = 0; i < kCells; ++i) {
+    cells.push_back(lib.combinational(absl::StrCat("BUF_", i), {"A"}, {"Y"}));
+  }
+  LibCellTable table;
+  table.setMode(TableMode::kConcurrentWrite);
+  std::vector<std::vector<LibCellId>> ids(kThreads);
+  runParallel(kThreads, [&](int t) {
+    for (int k = 0; k < kCells; ++k) {
+      const int i = permIndex(k, t, kCells);
+      ids[t].push_back(table.intern(cells[i]));
+      ASSERT_EQ(table.cell(ids[t].back()), cells[i]);
+    }
+  });
+  table.setMode(TableMode::kReadOnly);
+  EXPECT_EQ(table.size(), static_cast<size_t>(kCells));
   for (int t = 0; t < kThreads; ++t) {
-    threads.emplace_back([&] {
-      for (int i = 0; i < kNames; ++i) {
-        const std::string text = absl::StrCat("n", i);
-        ASSERT_EQ(names.name(ids[i]), text);
-        ASSERT_EQ(names.find(text), ids[i]);
-        ASSERT_EQ(names.intern(text), ids[i]);
-      }
-    });
+    for (int k = 0; k < kCells; ++k) {
+      ASSERT_EQ(table.find(cells[permIndex(k, t, kCells)]), ids[t][k]);
+    }
   }
-  for (std::thread& thread : threads) {
-    thread.join();
+}
+
+TEST(OperatorPoolConcurrencyTest, ConcurrentInterningAgrees)
+{
+  auto adder_spec = [](int width) {
+    OpSpec spec;
+    spec.op = Op::kAdd;
+    spec.result_width = width;
+    spec.operands = {OpOperand{.width = width}, OpOperand{.width = width}};
+    return spec;
+  };
+  constexpr int kThreads = 8;
+  constexpr int kSpecs = 2000;
+  OperatorPool pool;
+  pool.setMode(TableMode::kConcurrentWrite);
+  std::vector<std::vector<OpSpecId>> ids(kThreads);
+  runParallel(kThreads, [&](int t) {
+    for (int k = 0; k < kSpecs; ++k) {
+      const int width = 1 + permIndex(k, t, kSpecs);
+      ids[t].push_back(pool.intern(adder_spec(width)));
+      ASSERT_EQ(pool.get(ids[t].back()).result_width, width);
+    }
+  });
+  pool.setMode(TableMode::kReadOnly);
+  EXPECT_EQ(pool.size(), static_cast<size_t>(kSpecs));
+  for (int t = 0; t < kThreads; ++t) {
+    for (int k = 0; k < kSpecs; ++k) {
+      ASSERT_EQ(pool.intern(adder_spec(1 + permIndex(k, t, kSpecs))),
+                ids[t][k]);
+    }
   }
-  names.setMode(TableMode::kSingleWrite);
+}
+
+TEST(NameInternerTest, ConcurrentInternPrefixedAgrees)
+{
+  constexpr int kThreads = 4;
+  constexpr int kLeaves = 1000;
+  NameInterner names;
+  names.setMode(TableMode::kExclusiveWrite);
+  std::vector<NameId> leaves;
+  leaves.reserve(kLeaves);
+  for (int i = 0; i < kLeaves; ++i) {
+    leaves.push_back(names.intern(absl::StrCat("leaf_", i)));
+  }
+
+  names.setMode(TableMode::kConcurrentWrite);
+  std::vector<std::vector<NameId>> ids(kThreads);
+  runParallel(kThreads, [&](int t) {
+    for (int k = 0; k < kLeaves; ++k) {
+      ids[t].push_back(
+          names.internPrefixed("top/sub/", leaves[permIndex(k, t, kLeaves)]));
+    }
+  });
+  names.setMode(TableMode::kReadOnly);
+  for (int t = 0; t < kThreads; ++t) {
+    for (int k = 0; k < kLeaves; ++k) {
+      const std::string expected
+          = absl::StrCat("top/sub/leaf_", permIndex(k, t, kLeaves));
+      ASSERT_EQ(names.name(ids[t][k]), expected);
+      ASSERT_EQ(names.find(expected), ids[t][k]);
+    }
+  }
 }
 
 }  // namespace

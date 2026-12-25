@@ -259,8 +259,9 @@ proc repair_tie_fanout { args } {
 
 # -max_passes is for developer debugging so intentionally not documented
 # in define_cmd_args
-sta::define_cmd_args "repair_timing" {[-setup] [-hold]\
+sta::define_cmd_args "repair_timing" {[-setup] [-hold] [-repair_power]\
                                         [-recover_power percent_of_paths_with_slack]\
+                                        [-vt_budget {lib_cells percent ...}]\
                                         [-setup_margin setup_margin]\
                                         [-hold_margin hold_margin]\
                                         [-slack_margin slack_margin]\
@@ -296,19 +297,24 @@ proc repair_timing { args } {
   # `-policy` and `-policies` are accepted-but-undocumented aliases for the
   # same phase sequence; only one of the three may be supplied per call.
   sta::parse_key_args "repair_timing" args \
-    keys {-setup_margin -hold_margin -slack_margin \
+    keys {-setup_margin -hold_margin -slack_margin -vt_budget \
             -libraries -max_utilization -max_buffer_percent -sequence \
             -phases -policy -policies -path_group -effort -profile_mode -profile_dir \
             -recover_power -repair_tns -max_passes -max_iterations -max_repairs_per_pass} \
-    flags {-setup -hold -allow_setup_violations -skip_pin_swap -skip_gate_cloning \
+    flags {-setup -hold -repair_power -allow_setup_violations -skip_pin_swap -skip_gate_cloning \
              -skip_size_down -skip_buffering -skip_buffer_removal -skip_buffer_to_inverters \
              -skip_last_gasp -skip_vt_swap -skip_crit_vt_swap -skip_crpr \
              -match_cell_footprint -verbose}
 
+  if { [info exists keys(-libraries)] } {
+    utl::warn RSZ 63 "-libraries is deprecated and its value is ignored."
+  }
+
   set setup [info exists flags(-setup)]
   set hold [info exists flags(-hold)]
+  set repair_power [info exists flags(-repair_power)]
 
-  if { !$setup && !$hold } {
+  if { !$setup && !$hold && !$repair_power } {
     set setup 1
     set hold 1
   }
@@ -407,6 +413,19 @@ proc repair_timing { args } {
     sta::check_percent "-recover_power" $recover_power_percent
     set recover_power_percent [expr $recover_power_percent / 100.0]
   }
+  if { $recover_power_percent >= 0 && $repair_power } {
+    utl::error RSZ 3273 "-recover_power and -repair_power cannot be used together."
+  }
+  set vt_budget_cells {}
+  set vt_budget_groups {}
+  set vt_budget_percents {}
+  if { [info exists keys(-vt_budget)] } {
+    if { !$repair_power } {
+      utl::warn RSZ 3274 "-vt_budget has no effect without -repair_power."
+    } else {
+      rsz::parse_vt_budget keys vt_budget_cells vt_budget_groups vt_budget_percents
+    }
+  }
 
   set verbose 0
   if { [info exists flags(-verbose)] } {
@@ -424,9 +443,6 @@ proc repair_timing { args } {
   }
 
   set match_cell_footprint [info exists flags(-match_cell_footprint)]
-  if { [design_is_routed] } {
-    est::set_parasitics_src "detailed_routing"
-  }
 
   set max_repairs_per_pass 1
   if { [info exists keys(-max_repairs_per_pass)] } {
@@ -479,6 +495,10 @@ proc repair_timing { args } {
           $allow_setup_violations $max_buffer_percent $max_passes \
           $max_iterations $match_cell_footprint $verbose $path_group]
       }
+      if { $repair_power } {
+        rsz::repair_power_cmd $setup_margin $hold_margin \
+          $vt_budget_cells $vt_budget_groups $vt_budget_percents $verbose
+      }
     } finally {
       if { [sta::crpr_enabled] != $entry_crpr_enabled } {
         sta::set_crpr_enabled $entry_crpr_enabled
@@ -498,6 +518,42 @@ proc report_design_area { args } {
   set util [format %.0f [expr [rsz::utilization] * 100]]
   set area [format %.0f [expr [rsz::design_area] * 1e6 * 1e6]]
   utl::report "Design area ${area} um^2 ${util}% utilization."
+}
+
+sta::define_cmd_args "report_placement_density" {[-region {x1 y1 x2 y2}]}
+
+proc report_placement_density { args } {
+  sta::parse_key_args "report_placement_density" args keys {-region} flags {}
+  sta::check_argc_eq0 "report_placement_density" $args
+
+  set block [ord::get_db_block]
+  if { $block == "NULL" } {
+    utl::error RSZ 3214 "No design block found."
+  }
+
+  if { [info exists keys(-region)] } {
+    set region $keys(-region)
+    if { [llength $region] != 4 } {
+      utl::error RSZ 3215 "-region requires 4 values: x1 y1 x2 y2."
+    }
+    lassign $region x1 y1 x2 y2
+    foreach { name value } [list x1 $x1 y1 $y1 x2 $x2 y2 $y2] {
+      sta::check_float $name $value
+    }
+    set x1 [ord::microns_to_dbu $x1]
+    set y1 [ord::microns_to_dbu $y1]
+    set x2 [ord::microns_to_dbu $x2]
+    set y2 [ord::microns_to_dbu $y2]
+  } else {
+    # The core, since that is the only place a cell can go.
+    set core [$block getCoreArea]
+    set x1 [$core xMin]
+    set y1 [$core yMin]
+    set x2 [$core xMax]
+    set y2 [$core yMax]
+  }
+
+  rsz::report_placement_density_cmd $x1 $y1 $x2 $y2
 }
 
 sta::define_cmd_args "report_floating_nets" {[-verbose] [> filename] [>> filename]}
@@ -633,17 +689,6 @@ proc clear_bool_prop { name } {
   set prop [odb::dbBoolProperty_find $block $name]
   if { $prop ne "NULL" && $prop ne "" } {
     odb::dbProperty_destroy $prop
-  }
-}
-
-proc set_double_prop { value opt_name prop_name } {
-  sta::check_float $opt_name $value
-  set block [get_block]
-  set prop [odb::dbDoubleProperty_find $block $prop_name]
-  if { $prop eq "NULL" } {
-    odb::dbDoubleProperty_create $block $prop_name $value
-  } else {
-    $prop setValue $value
   }
 }
 
@@ -919,104 +964,65 @@ proc report_opt_config { args } {
 # Global sizing (Lagrangian-Relaxation) configuration. Knobs only affect the
 # `repair_timing -phases GLOBAL_SIZING` policy; values persist as dbProperties
 # on the block (gs_* names on disk).
+namespace eval rsz {
+# {option prop_name type allowed}
+variable global_sizing_props {
+    {-max_iterations        gs_max_iterations        int    {}}
+    {-timing_bias           gs_timing_bias           double {}}
+    {-power_objective       gs_power_objective       string {leakage total}}
+    {-size_registers        gs_size_registers        bool   {}}
+    {-include_clock_network gs_include_clock_network bool   {}}
+  }
+}
+
 sta::define_cmd_args "set_global_sizing_config" { \
-    [-presize_mode mode] \
-    [-include_clock_network bool] \
-    [-setup_slack_margin margin] \
     [-max_iterations iterations] \
-    [-beta value] \
-    [-mu_exponent value] \
-    [-lambda_floor value] \
     [-timing_bias value] \
-    [-budget_safety_factor value] }
+    [-power_objective objective] \
+    [-size_registers bool] \
+    [-include_clock_network bool] }
 
 proc set_global_sizing_config { args } {
   sta::parse_key_args "set_global_sizing_config" args \
-    keys {-presize_mode -include_clock_network -setup_slack_margin \
-            -max_iterations -beta -mu_exponent -lambda_floor -timing_bias \
-            -budget_safety_factor} flags {}
+    keys {-max_iterations -timing_bias -power_objective \
+          -size_registers -include_clock_network} \
+    flags {}
+  sta::check_argc_eq0 "set_global_sizing_config" $args
 
-  if { [info exists keys(-presize_mode)] } {
-    rsz::set_string_prop $keys(-presize_mode) "-presize_mode" \
-      "gs_presize_mode" {disabled min_size_max_vt max_size_min_vt}
-  }
-  if { [info exists keys(-include_clock_network)] } {
-    rsz::set_boolean_prop $keys(-include_clock_network) \
-      "-include_clock_network" "gs_include_clock_network"
-  }
-  if { [info exists keys(-setup_slack_margin)] } {
-    rsz::set_double_prop $keys(-setup_slack_margin) \
-      "-setup_slack_margin" "gs_setup_slack_margin"
-  }
-  if { [info exists keys(-max_iterations)] } {
-    rsz::set_positive_int_prop $keys(-max_iterations) \
-      "-max_iterations" "gs_max_iterations"
-  }
-  if { [info exists keys(-beta)] } {
-    rsz::set_positive_double_prop $keys(-beta) "-beta" "gs_beta"
-  }
-  if { [info exists keys(-mu_exponent)] } {
-    rsz::set_positive_double_prop $keys(-mu_exponent) \
-      "-mu_exponent" "gs_mu_exponent"
-  }
-  if { [info exists keys(-lambda_floor)] } {
-    rsz::set_positive_double_prop $keys(-lambda_floor) \
-      "-lambda_floor" "gs_lambda_floor"
-  }
-  if { [info exists keys(-timing_bias)] } {
-    rsz::set_positive_double_prop $keys(-timing_bias) \
-      "-timing_bias" "gs_timing_bias"
-  }
-  if { [info exists keys(-budget_safety_factor)] } {
-    rsz::set_positive_double_prop $keys(-budget_safety_factor) \
-      "-budget_safety_factor" "gs_budget_safety_factor"
+  foreach entry $rsz::global_sizing_props {
+    lassign $entry opt prop type allowed
+    if { ![info exists keys($opt)] } {
+      continue
+    }
+    switch $type {
+      int { rsz::set_positive_int_prop $keys($opt) $opt $prop }
+      double { rsz::set_positive_double_prop $keys($opt) $opt $prop }
+      bool { rsz::set_boolean_prop $keys($opt) $opt $prop }
+      string { rsz::set_string_prop $keys($opt) $opt $prop $allowed }
+    }
   }
 }
 
 sta::define_cmd_args "reset_global_sizing_config" { \
-    [-presize_mode] \
-    [-include_clock_network] \
-    [-setup_slack_margin] \
     [-max_iterations] \
-    [-beta] \
-    [-mu_exponent] \
-    [-lambda_floor] \
     [-timing_bias] \
-    [-budget_safety_factor] }
+    [-power_objective] \
+    [-size_registers] \
+    [-include_clock_network] }
 
 proc reset_global_sizing_config { args } {
   sta::parse_key_args "reset_global_sizing_config" args \
-    keys {} flags {-presize_mode -include_clock_network -setup_slack_margin \
-                     -max_iterations -beta -mu_exponent -lambda_floor \
-                     -timing_bias -budget_safety_factor}
+    keys {} \
+    flags {-max_iterations -timing_bias -power_objective \
+           -size_registers -include_clock_network}
+  sta::check_argc_eq0 "reset_global_sizing_config" $args
   set reset_all [expr { [array size flags] == 0 }]
 
-  if { $reset_all || [info exists flags(-presize_mode)] } {
-    rsz::clear_string_prop "gs_presize_mode"
-  }
-  if { $reset_all || [info exists flags(-include_clock_network)] } {
-    rsz::clear_bool_prop "gs_include_clock_network"
-  }
-  if { $reset_all || [info exists flags(-setup_slack_margin)] } {
-    rsz::clear_double_prop "gs_setup_slack_margin"
-  }
-  if { $reset_all || [info exists flags(-max_iterations)] } {
-    rsz::clear_int_prop "gs_max_iterations"
-  }
-  if { $reset_all || [info exists flags(-beta)] } {
-    rsz::clear_double_prop "gs_beta"
-  }
-  if { $reset_all || [info exists flags(-mu_exponent)] } {
-    rsz::clear_double_prop "gs_mu_exponent"
-  }
-  if { $reset_all || [info exists flags(-lambda_floor)] } {
-    rsz::clear_double_prop "gs_lambda_floor"
-  }
-  if { $reset_all || [info exists flags(-timing_bias)] } {
-    rsz::clear_double_prop "gs_timing_bias"
-  }
-  if { $reset_all || [info exists flags(-budget_safety_factor)] } {
-    rsz::clear_double_prop "gs_budget_safety_factor"
+  foreach entry $rsz::global_sizing_props {
+    lassign $entry opt prop type _
+    if { $reset_all || [info exists flags($opt)] } {
+      rsz::clear_${type}_prop $prop
+    }
   }
 }
 
@@ -1024,75 +1030,28 @@ sta::define_cmd_args "report_global_sizing_config" {}
 
 proc report_global_sizing_config { args } {
   sta::parse_key_args "report_global_sizing_config" args keys {} flags {}
+  sta::check_argc_eq0 "report_global_sizing_config" $args
   set block [rsz::get_block]
 
-  set presize_mode_value "undefined"
-  set prop [odb::dbStringProperty_find $block "gs_presize_mode"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set presize_mode_value [$prop getValue]
+  utl::report "*******************************************"
+  utl::report "Global sizing config:"
+  foreach entry $rsz::global_sizing_props {
+    lassign $entry opt prop type _
+    set finder [dict get {
+      int    odb::dbIntProperty_find
+      double odb::dbDoubleProperty_find
+      string odb::dbStringProperty_find
+      bool   odb::dbBoolProperty_find
+    } $type]
+    set value "undefined"
+    set p [$finder $block $prop]
+    if { $p ne "NULL" && $p ne "" } {
+      set v [$p getValue]
+      set value [expr { $type eq "bool" ? ($v ? "true" : "false") : $v }]
+    }
+    utl::report [format "%-24s%s" "${opt}:" $value]
   }
-
-  set include_clock_network_value "undefined"
-  set prop [odb::dbBoolProperty_find $block "gs_include_clock_network"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set v [$prop getValue]
-    set include_clock_network_value [expr { $v ? "true" : "false" }]
-  }
-
-  set setup_slack_margin_value "undefined"
-  set prop [odb::dbDoubleProperty_find $block "gs_setup_slack_margin"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set setup_slack_margin_value [$prop getValue]
-  }
-
-  set max_iterations_value "undefined"
-  set prop [odb::dbIntProperty_find $block "gs_max_iterations"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set max_iterations_value [$prop getValue]
-  }
-
-  set beta_value "undefined"
-  set prop [odb::dbDoubleProperty_find $block "gs_beta"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set beta_value [$prop getValue]
-  }
-
-  set mu_exponent_value "undefined"
-  set prop [odb::dbDoubleProperty_find $block "gs_mu_exponent"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set mu_exponent_value [$prop getValue]
-  }
-
-  set lambda_floor_value "undefined"
-  set prop [odb::dbDoubleProperty_find $block "gs_lambda_floor"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set lambda_floor_value [$prop getValue]
-  }
-
-  set timing_bias_value "undefined"
-  set prop [odb::dbDoubleProperty_find $block "gs_timing_bias"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set timing_bias_value [$prop getValue]
-  }
-
-  set budget_safety_factor_value "undefined"
-  set prop [odb::dbDoubleProperty_find $block "gs_budget_safety_factor"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set budget_safety_factor_value [$prop getValue]
-  }
-
-  puts "*******************************************"
-  puts "Global sizing config:"
-  puts "-presize_mode:           $presize_mode_value"
-  puts "-include_clock_network:  $include_clock_network_value"
-  puts "-setup_slack_margin:     $setup_slack_margin_value"
-  puts "-max_iterations:         $max_iterations_value"
-  puts "-beta:                   $beta_value"
-  puts "-mu_exponent:            $mu_exponent_value"
-  puts "-lambda_floor:           $lambda_floor_value"
-  puts "-timing_bias:            $timing_bias_value"
-  puts "-budget_safety_factor:   $budget_safety_factor_value"
-  puts "*******************************************"
+  utl::report "*******************************************"
 }
 
 sta::define_cmd_args "report_equiv_cells" { -match_cell_footprint -all -vt }
@@ -1146,6 +1105,49 @@ proc report_buffers { args } {
   sta::parse_key_args "report_buffers" args keys {} flags {-filtered}
   set filtered [info exists flags(-filtered)]
   rsz::report_buffers_cmd $filtered
+}
+
+sta::define_cmd_args "report_vt_usage" {[-verbose] [-activity_weighted] \
+                                          [-vt_order vt_names] [module_inst]}
+
+proc report_vt_usage { args } {
+  sta::parse_key_args "report_vt_usage" args keys {-vt_order} \
+    flags {-verbose -activity_weighted}
+  sta::check_argc_eq0or1 "report_vt_usage" $args
+  set modinst_name [lindex $args 0]
+  set vt_order {}
+  if { [info exists keys(-vt_order)] } {
+    set vt_order $keys(-vt_order)
+  }
+  rsz::report_vt_usage_cmd $modinst_name $vt_order \
+    [info exists flags(-activity_weighted)] [info exists flags(-verbose)]
+}
+
+sta::define_cmd_args "repair_power" {[-setup_margin setup_margin]\
+                                     [-hold_margin hold_margin]\
+                                     [-vt_budget {lib_cells percent ...}]\
+                                     [-verbose]}
+
+proc repair_power { args } {
+  sta::parse_key_args "repair_power" args \
+    keys {-setup_margin -hold_margin -vt_budget} \
+    flags {-verbose}
+  sta::check_argc_eq0 "repair_power" $args
+  set setup_margin [rsz::parse_time_margin_arg "-setup_margin" keys]
+  set hold_margin [rsz::parse_time_margin_arg "-hold_margin" keys]
+  set vt_budget_cells {}
+  set vt_budget_groups {}
+  set vt_budget_percents {}
+  if { [info exists keys(-vt_budget)] } {
+    rsz::parse_vt_budget keys vt_budget_cells vt_budget_groups vt_budget_percents
+  }
+  if { [design_is_routed] } {
+    est::set_parasitics_src "detailed_routing"
+  }
+  est::check_parasitics
+  rsz::repair_power_cmd $setup_margin $hold_margin \
+    $vt_budget_cells $vt_budget_groups $vt_budget_percents \
+    [info exists flags(-verbose)]
 }
 
 sta::define_cmd_args "report_delay_estimator_accuracy" {\
@@ -1331,6 +1333,31 @@ proc report_swappable_pins { } {
 
 proc parse_time_margin_arg { key keys_var } {
   return [sta::time_ui_sta [parse_margin_arg $key $keys_var]]
+}
+
+proc parse_vt_budget { keys_var cells_var groups_var percents_var } {
+  upvar 1 $keys_var keys
+  upvar 1 $cells_var vt_budget_cells
+  upvar 1 $groups_var vt_budget_groups
+  upvar 1 $percents_var vt_budget_percents
+
+  set vt_budget $keys(-vt_budget)
+  if { [llength $vt_budget] == 0 || [llength $vt_budget] % 2 != 0 } {
+    utl::error RSZ 3271 \
+      "-vt_budget must be pairs of library cells and a percent."
+  }
+  foreach {cells percent} $vt_budget {
+    sta::check_percent "-vt_budget" $percent
+    set lib_cells [sta::get_lib_cells_arg "-vt_budget" $cells sta::sta_warn]
+    if { [llength $lib_cells] == 0 } {
+      utl::error RSZ 3272 "-vt_budget $cells matches no library cell."
+    }
+    foreach lib_cell $lib_cells {
+      lappend vt_budget_cells $lib_cell
+      lappend vt_budget_groups [llength $vt_budget_percents]
+    }
+    lappend vt_budget_percents $percent
+  }
 }
 
 proc parse_percent_margin_arg { key keys_var } {

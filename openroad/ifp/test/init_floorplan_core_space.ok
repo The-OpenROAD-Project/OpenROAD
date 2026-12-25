@@ -1,0 +1,20 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[ERROR IFP-0113] -core_space value '{1 2 10 20}' has extra braces or quotes around the margins.
+[ERROR IFP-0113] -core_space value '"1 2 10 20"' has extra braces or quotes around the margins.
+[ERROR STA-0572] -core_space 'x' is not a positive float.
+[ERROR STA-0572] -core_space '-1' is not a positive float.
+[ERROR IFP-0013] -core_space is either a list of 4 margins or one value for all margins.
+[INFO IFP-0107] Defining die area using utilization: 30.00% and aspect ratio: 1.
+[WARNING IFP-0028] Core area lower left (10.000, 1.000) snapped to (10.070, 1.400).
+[INFO IFP-0001] Added 4 rows of 37 site FreePDK45_38x28_10R_NP_162NW_34O.
+[INFO IFP-0100] Die BBox:  (  0.000  0.000 ) ( 37.170 10.170 ) um
+[INFO IFP-0101] Core BBox: ( 10.070  1.400 ) ( 17.100  7.000 ) um
+[INFO IFP-0102] Core area:                           39.368 um^2
+[INFO IFP-0103] Total instances area:                15.428 um^2
+[INFO IFP-0104] Effective utilization:                0.392
+[INFO IFP-0105] Number of instances:                      5
+[ERROR IFP-0113] -core_space value '{1 2 10 20}' has extra braces or quotes around the margins.
+[ERROR IFP-0113] -core_space value '"1 2 10 20"' has extra braces or quotes around the margins.
+[ERROR STA-0572] -core_space 'x' is not a positive float.
+[ERROR STA-0572] -core_space '-1' is not a positive float.
+[ERROR IFP-0013] -core_space is either a list of 4 margins or one value for all margins.

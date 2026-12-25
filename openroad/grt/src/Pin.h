@@ -11,22 +11,11 @@
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "odb/pinGeometry.h"
 
 namespace grt {
 
 class Net;
-
-// For iterm pins this is the edge on a macro/pad cell that the pin lies on.
-// For bterm pins this is the edge on block that the pin lies on.
-// It is none for standard cells.
-enum class PinEdge
-{
-  north,
-  south,
-  east,
-  west,
-  none
-};
 
 class Pin
 {
@@ -36,7 +25,8 @@ class Pin
       const std::vector<odb::dbTechLayer*>& layers,
       const odb::PtrMap<odb::dbTechLayer, std::vector<odb::Rect>>&
           boxes_per_layer,
-      bool connected_to_pad_or_macro);
+      bool connected_to_pad_or_macro,
+      odb::InstOutlines& inst_outlines);
   Pin(odb::dbBTerm* bterm,
       const odb::Point& position,
       const std::vector<odb::dbTechLayer*>& layers,
@@ -52,12 +42,14 @@ class Pin
   int getNumLayers() const { return layers_.size(); }
   int getConnectionLayer() const { return connection_layer_; }
   void setConnectionLayer(int layer) { connection_layer_ = layer; }
-  PinEdge getEdge() const { return edge_; }
+  odb::PinEdge getEdge() const { return edge_; }
   const std::map<int, std::vector<odb::Rect>>& getBoxes() const
   {
     return boxes_per_layer_;
   }
   bool isPort() const { return is_port_; }
+  // Same-net iterm whose metal covers this port, or nullptr.
+  odb::dbITerm* getCoveringITerm() const { return covering_iterm_; }
   bool isConnectedToPadOrMacro() const { return connected_to_pad_or_macro_; }
   const odb::Point& getOnGridPosition() const { return on_grid_position_; }
   void setOnGridPosition(odb::Point on_grid_pos)
@@ -70,7 +62,8 @@ class Pin
   bool isCorePin() const;
 
  private:
-  void determineEdge(const odb::Rect& bounds,
+  // Sets the edge of outline the pin lies on and the connection layer.
+  void determineEdge(const std::vector<odb::Rect>& outline,
                      const std::vector<odb::dbTechLayer*>& layers);
 
   union
@@ -82,10 +75,11 @@ class Pin
   odb::Point on_grid_position_;
   std::vector<int> layers_;
   int connection_layer_;
-  PinEdge edge_;
+  odb::PinEdge edge_;
   std::map<int, std::vector<odb::Rect>> boxes_per_layer_;
   bool is_port_;
   bool connected_to_pad_or_macro_;
+  odb::dbITerm* covering_iterm_ = nullptr;
 };
 
 }  // namespace grt

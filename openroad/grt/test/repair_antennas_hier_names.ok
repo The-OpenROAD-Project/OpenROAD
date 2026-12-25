@@ -1,0 +1,62 @@
+[INFO ODB-0227] LEF file: sky130hs/sky130hs.tlef, created 13 layers, 25 vias
+[INFO ODB-0227] LEF file: sky130hs/sky130hs_std_cell.lef, created 390 library cells
+[WARNING ORD-0011] Hierarchical flow (-hier) is currently in development and may cause multiple issues. Do not use in production environments.
+[WARNING IFP-0028] Core area lower left (10.000, 10.000) snapped to (10.080, 13.320).
+[INFO IFP-0001] Added 233 rows of 1624 site unit.
+[INFO IFP-0100] Die BBox:  (  0.000  0.000 ) ( 800.000 800.000 ) um
+[INFO IFP-0101] Core BBox: ( 10.080 13.320 ) ( 789.600 789.210 ) um
+[INFO IFP-0102] Core area:                       604821.773 um^2
+[INFO IFP-0103] Total instances area:                38.362 um^2
+[INFO IFP-0104] Effective utilization:                0.000
+[INFO IFP-0105] Number of instances:                      7
+[WARNING DPL-0387] BTerm in1 is unplaced.
+[WARNING DPL-0387] BTerm in2 is unplaced.
+[WARNING DPL-0387] BTerm in3 is unplaced.
+[WARNING DPL-0387] BTerm out1 is unplaced.
+[WARNING DPL-0387] BTerm out2 is unplaced.
+[WARNING DPL-0387] BTerm out3 is unplaced.
+[INFO DPL-0006] Core area: 604821.77 um^2
+[INFO DPL-0007] Movable instances area: 38.36 um^2
+[INFO DPL-0008] Fixed instances area within core: 0.00 um^2
+[INFO DPL-0009] Utilization: 0.0%
+[INFO DPL-0005] Diamond search max displacement: +/- 500 sites horizontally, +/- 100 rows vertically.
+[INFO DPL-1102] Legalizing using negotiation legalizer.
+[INFO DPL-1103] Negotiation base search window: +/-20 sites horizontally, +/-5 rows vertically 
+	Automatic search window extension enabled.
+	Search window extendable up to the max displacement cap of +/-500 sites, +/-100 rows near walls.
+[INFO DPL-1104] NegotiationLegalizer DRC penalty: 5.
+[INFO DPL-0392] Negotiation cell height distribution (1 unique row-count(s)):
+[INFO DPL-0393]   height 1 row(s): 7 cells
+Detailed Placement Analysis
+---------------------------------
+legalizer            negotiation
+total moves                   0
+total displacement          3.5 u
+average displacement        0.5 u
+max displacement            0.9 u
+original HPWL            2737.8 u
+legalized HPWL           2735.9 u
+delta HPWL                    0 %
+
+Found 0 macro blocks.
+Using 2 tracks default min distance between IO pins.
+[INFO PPL-0001] Number of available slots 2738
+[INFO PPL-0002] Number of I/O             6
+[INFO PPL-0003] Number of I/O w/sink      6
+[INFO PPL-0004] Number of I/O w/o sink    0
+[INFO PPL-0005] Slots per section         200
+[INFO PPL-0008] Successfully assigned pins to sections.
+[INFO PPL-0012] I/O nets HPWL: 944.09 um.
+[INFO ANT-0002] Found 2 net violations.
+[INFO ANT-0001] Found 2 pin violations.
+[INFO GRT-0012] Found 2 antenna violations.
+[INFO DPL-0009] Utilization: 0.0%
+[INFO DPL-0501] Legalized with 0 moves: displacement total 0.0 u, max 0.0 u; HPWL 3657.9 -> 3657.9 u (+0.0 %).
+[INFO GRT-0015] Inserted 2 diodes.
+[INFO ANT-0002] Found 0 net violations.
+[INFO ANT-0001] Found 0 pin violations.
+--- diodes and their modules
+ANTENNA_2 in module top
+u1/ANTENNA_1 in module sub
+ANTENNA_1 in module top
+ANTENNA_2_1 in module top

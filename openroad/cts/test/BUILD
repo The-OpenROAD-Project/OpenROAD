@@ -1,20 +1,20 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("@rules_python//python:defs.bzl", "py_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2025, The OpenROAD Authors
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
 COMPULSORY_TESTS = [
-    "array",
-    "array_ins_delay",
-    "array_max_wl",
-    "array_no_blockages",
-    "array_repair_clock_nets",
     "buffer_no_max_cap",
     "buffer_ports",
+    "buffering_model",
+    "buffering_model_clock_rc",
+    "buffering_model_interior",
+    "buffering_model_relaxed",
     "check_buffers",
     "check_buffers_blockages",
     "check_buffers_blockages_merge",
@@ -38,13 +38,15 @@ COMPULSORY_TESTS = [
     "gated_clock5",
     "gated_clock_ndr_full",
     "gated_clock_ndr_root",
+    "hier_clone_sinks",
     "hier_insertion_delay",
+    "hier_inst_names",
+    "hier_macro_regs",
     "insertion_delay",
     "inverter_sinks",
     "inverters",
     "lvt_lib",
     "max_cap",
-    "max_wl_two_sinks",
     "multi_mode",
     "no_clocks",
     "no_sinks",
@@ -58,15 +60,29 @@ COMPULSORY_TESTS = [
     "skip_nets",
     "twice",
     "useful_skew",
+    "useful_skew_clock_gate",
     "virtual_clock_latency",
 ]
 
 PASSFAIL_TESTS = [
+    "array",
+    "array_ins_delay",
+    "array_max_wl",
+    "array_no_blockages",
+    "array_repair_clock_nets",
+    "colocated_registers",
+    "combinational_clock_loop",
+    "combinational_clock_loop_subtree",
     "dangling_clock_inverter",
     "dont_touch_sink",
     "dont_touch_skipped_net",
     "dont_touch_timing_buffer",
     "hier_dummy_load",
+    "htree_stop_no_improvement",
+    "max_wl_two_sinks",
+    "multi_output_clock_root",
+    "multi_scene_char",
+    "undriven_clock_root",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -84,6 +100,7 @@ filegroup(
         "Nangate45/Nangate45_stdcell.lef",
         "Nangate45/Nangate45_tech.lef",
         "Nangate45/Nangate45_typ.lib",
+        "clock_tree_checks.tcl",
         "helpers.tcl",
         "ihp-sg13g2/setRC.tcl",
         "ihp-sg13g2/sg13g2_stdcell.lef",
@@ -127,11 +144,22 @@ filegroup(
             "array_repair_clock_nets": [
                 "array_tile.lef",
                 "array_tile.lib",
-                "array_max_wl.defok",
             ],
             "buffer_no_max_cap": [
                 "16sinks.def",
                 "Nangate45/Nangate45_typ_no_max_cap.lib",
+            ],
+            "buffering_model": [
+                "cts-helpers.tcl",
+            ],
+            "buffering_model_clock_rc": [
+                "cts-helpers.tcl",
+            ],
+            "buffering_model_interior": [
+                "cts-helpers.tcl",
+            ],
+            "buffering_model_relaxed": [
+                "cts-helpers.tcl",
             ],
             "check_buffer_inference1": [
                 "ModNangate45/ModNangate45_typ.lib",
@@ -171,6 +199,10 @@ filegroup(
                 "ihp-sg13g2/sg13g2_tech.lef",
                 "ihp-sg13g2/sg13g2_stdcell.lef",
                 "check_max_fanout3.def",
+            ],
+            "combinational_clock_loop_subtree": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
             ],
             "dont_touch_sink": [
                 "16sinks.def",
@@ -213,6 +245,10 @@ filegroup(
                 "array_tile_ins_delay.lef",
                 "array_tile_ins_delay.lib",
             ],
+            "hier_macro_regs": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
+            ],
             "insertion_delay": [
                 "array_tile_ins_delay.lef",
                 "array_tile_ins_delay.lib",
@@ -232,6 +268,15 @@ filegroup(
                 "sky130hs/sky130hs.tlef",
                 "sky130hs/sky130hs_std_cell.lef",
                 "sky130hs/sky130hs_tt.lib",
+            ],
+            "multi_output_clock_root": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
+            ],
+            "multi_scene_char": [
+                "16sinks.def",
+                "Nangate45/Nangate45_fast.lib",
+                "Nangate45/Nangate45_slow.lib",
             ],
             "no_clocks": [
                 "no_clock.def",
@@ -257,6 +302,10 @@ filegroup(
             ],
             "twice": [
                 "16sinks.def",
+            ],
+            "undriven_clock_root": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
             ],
             "useful_skew": [
                 "array_tile_ins_delay.lef",
@@ -302,6 +351,7 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -320,23 +370,37 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
 
-py_test(
-    name = "cts_man_tcl_check",
-    srcs = ["cts_man_tcl_check.py"],
-    data = ["//openroad/cts:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
+cc_test(
+    name = "TestPredictSinkClusters",
+    srcs = ["cpp/TestPredictSinkClusters.cc"],
+    data = ["check_buffers.def"],
+    deps = [
+        "//openroad/cts",
+        "//openroad/cts:cts_impl",
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/defin",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
-    deps = ["//docs/src/scripts:extract_utils"],
 )
 
-doc_check_test(
+man_tcl_check_test(
+    name = "cts_man_tcl_check",
+    module = "cts",
+)
+
+readme_msgs_check_test(
     name = "cts_readme_msgs_check",
     data = [
         "//openroad/cts:doc_files",

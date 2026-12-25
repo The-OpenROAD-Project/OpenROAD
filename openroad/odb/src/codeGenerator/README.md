@@ -31,18 +31,18 @@ custom logic, kept in clearly marked **User Code** blocks (see
 
 ```shell
 # Regenerate every odb file in place (writes into ../db and ../../include/odb):
-./generate          # wrapper for: python3 gen.py
+./generate          # wrapper for: bazelisk run //openroad/odb/src/codeGenerator:gen
 
 # Keep the intermediate rendered files for inspection:
-python3 gen.py --keep_generated   # leaves them in ./generated/
+./generate --keep_generated   # leaves them in ./generated/
 
 # Preserve empty User Code blocks (see "Adding to an empty section" below):
-python3 gen.py --keep_empty
+./generate --keep_empty
 ```
 
-The generator depends only on `jinja2` (CI pins `jinja2==3.1.6`) and
-`clang-format` (run on every generated C++ file). It must be run from this
-directory.
+The Bazel target supplies `jinja2` (pinned in `bazel/requirements_lock_3_13.txt`)
+and the `clang-format` that `//:fmt_cc_test` uses (run on every generated C++
+file). It works from any directory in the workspace.
 
 > **CI invariant:** running `./generate` on a clean checkout must produce **no
 > git diff**. The workflow `.github/workflows/github-actions-are-odb-files-generated.yml`
@@ -84,33 +84,33 @@ _merge_files()     splice generated sections into the real source files,
 | `schema/**/*.json` | One file per database class (grouped into `chip/`, `tech/`, `gds/`, `scan/` subdirectories). |
 | `templates/*.jinja` | The Jinja2 templates that emit C++. |
 | `test_*.py` | Unit tests (see [Testing](#testing)). |
-| `generate` | Thin shell wrapper: `python3 gen.py`. |
+| `generate` | Thin shell wrapper: `bazelisk run //openroad/odb/src/codeGenerator:gen`. |
 
 ## Schema format
 
 ### Top-level `schema.json`
 
-```jsonc
+```json5
 {
   "classes_dir": "schema",          // directory scanned recursively for class files
   "extern_enums": ["dbGDSSTrans"],  // enum types defined outside the generator;
                                     //   treated as pass-by-value like other enums
-  "iterators": [ ... ],             // see "Iterators"
-  "relations": [ ... ]              // see "Relations"
+  "iterators": [ /* ... */ ],       // see "Iterators"
+  "relations": [ /* ... */ ]        // see "Relations"
 }
 ```
 
 ### Per-class file (`schema/**/dbFoo.json`)
 
-```jsonc
+```json5
 {
   "name": "dbAccessPoint",          // public class name; private class is _dbAccessPoint
   "type": "dbObject",               // optional base class (default "dbObject")
   "description": ["A line ...",     // optional doc-comment lines emitted above the
                   "another line"],  //   public class in db.h
-  "fields": [ ... ],                // see "Fields"
-  "structs": [ ... ],               // optional nested structs (public or private)
-  "enums": [ ... ],                 // optional nested enums (public or private)
+  "fields": [ /* ... */ ],          // see "Fields"
+  "structs": [ /* ... */ ],         // optional nested structs (public or private)
+  "enums": [ /* ... */ ],           // optional nested enums (public or private)
   "h_includes":   ["dbVector.h"],   // extra headers for the generated .h
   "cpp_includes": ["odb/dbTypes.h"],// extra headers for the generated .cpp
   "do_not_generate_compare": false, // skip operator==/< (also drops the std::less<> in dbCompare.inc)
@@ -188,7 +188,7 @@ A relation declares a 1-to-many ownership: a `parent` class owns a table of
 owned `dbTable<_Child>*` field with a `dbSet<Child>` getter (and, for `hash`
 relations, a `dbHashTable` plus a `next_entry_` link on the child).
 
-```jsonc
+```json5
 {
   "parent": "dbTechLayer",
   "child":  "dbTechLayerCutClassRule",
@@ -213,7 +213,7 @@ with extra logic must keep its hand-written versions in User Code.
 Each iterator entry generates a `dbIterator` subclass that walks a parent's
 table:
 
-```jsonc
+```json5
 {
   "name": "dbModuleInstItr",
   "parentObject": "dbInst",         // element type the iterator yields

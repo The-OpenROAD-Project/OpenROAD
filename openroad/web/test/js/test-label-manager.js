@@ -24,7 +24,7 @@ globalThis.L = {
 };
 globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
 
-const { LabelManager } = await import('../../src/label-manager.js');
+const { LabelManager } = await import('../../out/label-manager.js');
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -213,7 +213,7 @@ describe('LabelManager', () => {
     });
 
     it('applyRemoteLabels adopts a pushed set and repaints', async () => {
-        const { mgr, app, requests, overlayRefreshes } = makeManager();
+        const { mgr, requests, overlayRefreshes } = makeManager();
         mgr.applyRemoteLabels([{ name: 'L9', x: 1, y: 2, text: 'from tcl' }]);
         assert.equal(mgr._labels.length, 1);
         assert.equal(mgr._labels[0].name, 'L9');

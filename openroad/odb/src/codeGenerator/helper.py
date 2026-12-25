@@ -96,10 +96,15 @@ def is_enum(type_name: str) -> bool:
 def components(structs: list[Struct], name: str, _type: str) -> list[str]:
     """Expand a field into its comparison sub-components.
 
-    A leaf/ref/enum type yields itself; a struct type recurses into its members;
-    anything else yields nothing (not compared).
+    A leaf/ref/enum/std::variant type yields itself; a struct type recurses into
+    its members; anything else yields nothing (not compared).
     """
-    if _stem(_type) in _comparable or is_ref(_type) or is_enum(_type):
+    if (
+        _stem(_type) in _comparable
+        or is_ref(_type)
+        or is_enum(_type)
+        or _type.startswith("std::variant<")
+    ):
         return [name]
     struct = _get_struct(_type.rstrip(" *"), structs)
     if struct is not None:

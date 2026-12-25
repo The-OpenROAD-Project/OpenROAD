@@ -1,0 +1,39 @@
+module top (out0,
+    out1,
+    out2);
+ output out0;
+ output out1;
+ output out2;
+
+ wire net;
+ wire net1;
+
+ MID mid (.mo2(out2));
+ TIEHIx1_ASAP7_75t_R out0_2 (.H(net));
+ TIEHIx1_ASAP7_75t_R out1_3 (.H(net1));
+ assign out0 = net;
+ assign out1 = net1;
+endmodule
+module LEAF (lo0,
+    lo1,
+    lo2);
+ output lo0;
+ output lo1;
+ output lo2;
+
+
+endmodule
+module MID (mo0,
+    mo1,
+    mo2);
+ output mo0;
+ output mo1;
+ output mo2;
+
+ wire net;
+
+ LEAF leaf ();
+ BUFx2_ASAP7_75t_R load0 (.A(net),
+    .Y(mo2));
+ TIEHIx1_ASAP7_75t_R load0_1 (.H(net));
+endmodule

@@ -19,7 +19,8 @@ class Instance;
 
 namespace rsz {
 
-// MT-safe size-up candidate scored from a prepared EstimatorContext.
+// MT-safe size-up candidate scored from a prepared EstimatorContext, or for
+// a flip-flop target from its prepared SequentialTimingEstimator.
 //
 // Unlike the legacy SizeUpCandidate which queries STA on the fly, this
 // variant receives a state of the timing arc (EstimatorContext) built on
@@ -31,7 +32,8 @@ class SizeUpMtCandidate : public MoveCandidate
 {
  public:
   // === Construction =========================================================
-  // Scores from target.estimator_context, which must be prepared.
+  // Scores from target.estimator_context, or for a flip-flop target from
+  // target.sequential_timing_estimator; the one used must be prepared.
   SizeUpMtCandidate(Resizer& resizer,
                     const Target& target,
                     sta::Instance* inst,
@@ -45,7 +47,7 @@ class SizeUpMtCandidate : public MoveCandidate
   MoveImpact impact() const override;
   std::vector<const sta::Pin*> guardedSidePins() const override
   {
-    return faninSidePins(target().estimator_context.value());
+    return cellSwapSidePins();
   }
 
  private:

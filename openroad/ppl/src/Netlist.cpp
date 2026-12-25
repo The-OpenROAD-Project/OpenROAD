@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <vector>
 
 #include "odb/geom.h"
@@ -163,11 +165,13 @@ void Netlist::reset()
   net_pointer_.push_back(0);
 }
 
-int IOPin::getArea() const
+int64_t IOPin::getArea() const
 {
-  int area = std::abs((upper_bound_.getX() - lower_bound_.getX())
-                      * (upper_bound_.getY() - lower_bound_.getY()));
-  return area;
+  const int64_t dx
+      = static_cast<int64_t>(upper_bound_.getX()) - lower_bound_.getX();
+  const int64_t dy
+      = static_cast<int64_t>(upper_bound_.getY()) - lower_bound_.getY();
+  return std::abs(dx * dy);
 }
 
 }  // namespace ppl

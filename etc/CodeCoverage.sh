@@ -6,50 +6,157 @@ cd "$(dirname $(readlink -f $0))/../"
 
 _help() {
     cat <<EOF
-usage: $0 static <TOKEN>
+usage: $0 dynamic [BAZEL_ARGS...]
+       $0 static <TOKEN>
        $0 upload <TOKEN> [VERSION]
        $0 test
 
+  dynamic [BAZEL_ARGS...]   Run the tests with line coverage and write an HTML
+                            report to coverage-output/index.html. BAZEL_ARGS
+                            are flags and targets for bazelisk coverage
+                            (default: //openroad/...). When tests fail, the
+                            report leaves out their data and the script exits
+                            with the exit code of Bazel. Needs lcov 2.0
+                            or later.
   static <TOKEN>            Capture a Coverity build of //:openroad with
                             Bazel and upload it. static-bazel is an alias.
+                            COVERITY_CC selects the host clang that records
+                            the commands (default /usr/lib/llvm-18/bin/clang).
+                            COVERITY_JOBS limits the replay processes
+                            (default: the CPU count).
   upload <TOKEN> [VERSION]  Upload an existing openroad.tgz capture.
   test                      Run the tests for this script.
-
-For line coverage, run: bazelisk coverage --config=coverage <targets>
 
 EOF
     exit "${1:-1}"
 }
 
+# Probe the feature, because some lcov packages print a wrong version. genhtml
+# also fails on an empty trace, so look for the error text.
+_genhtml_knows_category() {
+    local dir output
+    dir=$(mktemp -d)
+    echo "TN:" >"${dir}/empty.info"
+    output=$(genhtml "${dir}/empty.info" --output-directory "${dir}" \
+        --ignore-errors category 2>&1) || true
+    rm -rf "${dir}"
+    [[ "${output}" != *"unknown argument"* ]]
+}
+
+_render_line_coverage() {
+    local combined=$1
+    local info=coverage-output/main_coverage.info
+    if [[ ! -f "${combined}" ]]; then
+        echo "Bazel wrote no combined coverage data." >&2
+        return 1
+    fi
+    # Chain the steps, because the caller checks the exit code and that turns
+    # off errexit in this function.
+    mkdir -p coverage-output &&
+        cp "${combined}" "${info}" &&
+        # Bazel outputs are read-only, and lcov rewrites the copy in place.
+        chmod u+w "${info}" &&
+        # The sources of external dependencies are not in the workspace. The
+        # LLVM coverage data has no function end lines, and lcov 2 can stop
+        # with an "inconsistent" error when it derives them.
+        lcov --remove "${info}" 'external/*' '*/external/*' \
+            --output-file "${info}" \
+            --rc derive_function_end_line=0 --ignore-errors unused &&
+        # The Q_OBJECT macro of Qt adds a tr() function whose start line can have
+        # no line record. genhtml 2.4 stops with a "category" error on such a
+        # line.
+        genhtml "${info}" \
+            --output-directory coverage-output \
+            --rc derive_function_end_line=0 --ignore-errors source,category
+}
+
+# Do not print the arguments: a caller can pass a credential in a Bazel flag.
+_line_coverage() {
+    local tool
+    for tool in lcov genhtml; do
+        if ! command -v "${tool}" >/dev/null 2>&1; then
+            echo "${tool} is not on PATH. Install the lcov package." >&2
+            return 1
+        fi
+    done
+    if ! _genhtml_knows_category; then
+        echo "genhtml is too old. Install lcov 2.0 or later." >&2
+        return 1
+    fi
+    if [[ $# -eq 0 ]]; then
+        set -- //openroad/...
+    fi
+
+    # Remove the previous report and the data of Bazel first, so that a run
+    # that makes no new data cannot leave or render an old report.
+    rm -rf coverage-output
+    local output_path
+    output_path=$(bazelisk info output_path) || return
+    local combined="${output_path}/_coverage/_coverage_report.dat"
+    rm -f "${combined}"
+
+    local bazel_status=0
+    bazelisk coverage --config=coverage --test_output=errors "$@" || bazel_status=$?
+    # Bazel exits with 3 when the build passes and tests fail.
+    if [[ ${bazel_status} -ne 0 && ${bazel_status} -ne 3 ]]; then
+        return "${bazel_status}"
+    fi
+
+    local render_status=0
+    _render_line_coverage "${combined}" || render_status=$?
+    if [[ ${render_status} -ne 0 ]]; then
+        echo "The coverage report failed." >&2
+    else
+        echo "Coverage report: coverage-output/index.html"
+    fi
+    if [[ ${bazel_status} -ne 0 ]]; then
+        return "${bazel_status}"
+    fi
+    return "${render_status}"
+}
+
 _coverity_bazel() {
-    # Coverity captures compiler invocations, so cached or sandboxed Bazel
-    # actions can make the capture incomplete. Clear the local action cache,
-    # disable the persistent action caches, and execute spawns locally.
-    #
-    # cov-build --bazel adds --@rules_coverity//... flags to the build, so
-    # the rules_coverity module shipped with cov-analysis must be visible
-    # from the main repository.
-    local cov_build cov_rules
+    # cov-build --bazel loads @rules_coverity from the Coverity install. The
+    # helper extracts it, fixes it for Bazel 9, and prints the flags that make
+    # it visible. A failed helper stops the script through the assignment.
+    local cov_build cov_root rules_dir rules_flags flag
     cov_build=$(command -v cov-build) || {
         echo "cov-build is not on PATH." >&2
         exit 1
     }
-    cov_rules="$(dirname "$(dirname "$(readlink -f "${cov_build}")")")/bazel/rules_coverity"
-    if [[ ! -d ${cov_rules} ]]; then
-        echo "Coverity Bazel rules not found at ${cov_rules}." >&2
-        exit 1
-    fi
-    bazelisk clean
-    cov-build --dir cov-int --bazel bazelisk build \
-        --inject_repository=rules_coverity="${cov_rules}" \
-        --spawn_strategy=local \
-        --remote_cache= \
-        --disk_cache= \
-        --noremote_accept_cached \
-        --noremote_upload_local_results \
-        --jobs=$(nproc) \
+    cov_root=$(dirname "$(dirname "$(readlink -f "${cov_build}")")")
+    rules_dir=$(mktemp -d)
+    rules_flags=$(python3 etc/coverity_bazel_rules.py "${cov_root}" "${rules_dir}")
+    local -a rules_args=()
+    while IFS= read -r flag; do
+        rules_args+=("${flag}")
+    done <<< "${rules_flags}"
+
+    # The aspect records every compile command, and cov-build replays them
+    # with cov-emit after Bazel finishes. Nothing compiles natively, so the
+    # build keeps its normal caches. The aspect only follows deps, so the
+    # target is the cc_binary, not the stamped wrapper.
+    #
+    # cov-emit cannot parse the headers of the hermetic clang and libc++, so
+    # the capture records the commands of a host compiler that Coverity
+    # supports. Header parsing and the layering check add commands and
+    # module errors that cov-emit cannot handle, so the capture turns them
+    # off. The host compiler warns on flags that the hermetic one accepts.
+    local cc="${COVERITY_CC:-/usr/lib/llvm-18/bin/clang}"
+    # cov-build replays with one process per host CPU, which ignores a
+    # container CPU limit, and 48 replay processes need more than 64 GiB.
+    local jobs="${COVERITY_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
+    cov-build --dir cov-int "--replay-processes=${jobs}" --bazel bazelisk build \
+        "${rules_args[@]}" \
+        --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0 \
+        "--repo_env=CC=${cc}" \
+        "--repo_env=CXX=${cc}++" \
+        --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all \
+        --features=-parse_headers \
+        --features=-layering_check \
+        --config=no-werror \
         --//:platform=cli \
-        -- //:openroad
+        -- //:openroad_unstamped
 }
 
 _coverity_capture() {
@@ -173,7 +280,11 @@ case "${target}" in
         _help 0
         ;;
     test )
-        bazelisk test //etc:code_coverage_test
+        bazelisk test //etc:code_coverage_test //etc:coverity_bazel_rules_test
+        ;;
+    dynamic )
+        shift
+        _line_coverage "$@"
         ;;
     static | static-bazel )
         if [[ $# -ne 2 ]]; then

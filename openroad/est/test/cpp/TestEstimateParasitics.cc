@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <algorithm>
+#include <string>
+#include <tuple>
+#include <vector>
+
 #include "db_sta/dbNetwork.hh"
+#include "db_sta/dbSta.hh"
 #include "est/EstimateParasitics.h"
+#include "grt/GlobalRouter.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/geom.h"
 #include "rsz/Resizer.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
@@ -12,6 +20,7 @@
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Parasitics.hh"
+#include "sta/ParasiticsClass.hh"
 #include "sta/Scene.hh"
 #include "sta/SdcClass.hh"
 #include "sta/Search.hh"
@@ -20,6 +29,7 @@
 #include "tst/IntegratedFixture.h"
 
 namespace est {
+namespace {
 
 class TestEstimateParasitics : public tst::IntegratedFixture
 {
@@ -137,6 +147,39 @@ class TestEstimateParasitics : public tst::IntegratedFixture
         = sta_->scenes().front()->parasitics(sta::MinMax::max());
     return par->findPiElmore(drvr, sta::RiseFall::rise(), sta::MinMax::max())
            != nullptr;
+  }
+
+  std::vector<sta::Net*> setupPlacedBufferChain(const int count = 48)
+  {
+    readVerilogAndSetup("TestEstimateParasitics.v");
+    odb::dbMaster* buf = db_->findMaster("BUF_X1");
+    odb::dbNet* prev = block_->findNet("d");
+    std::vector<sta::Net*> nets;
+    for (int i = 0; i < count; ++i) {
+      const std::string idx = std::to_string(i);
+      auto* inst = odb::dbInst::create(block_, buf, ("par_buf_" + idx).c_str());
+      auto* out = odb::dbNet::create(block_, ("par_net_" + idx).c_str());
+      inst->findITerm("A")->connect(prev);
+      inst->findITerm("Z")->connect(out);
+      if (i > 0) {
+        nets.push_back(db_network_->dbToSta(prev));
+      }
+      prev = out;
+    }
+    placeDesign();
+    sta::Scene* scene = sta_->scenes().front();
+    ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+    ep_.setVWireSignalRC(nullptr, scene, 2.0e3, 1.5e-10);
+    return nets;
+  }
+
+  void updateNets(const std::vector<sta::Net*>& nets, const int threads)
+  {
+    sta_->setThreadCount(threads);
+    for (sta::Net* net : nets) {
+      ep_.parasiticsInvalid(net);
+    }
+    ep_.updateParasitics();
   }
 };
 
@@ -308,6 +351,42 @@ TEST_F(TestEstimateParasitics, IdealClockNetSkipsStaInvalidation)
   ep_.setIncrementalParasiticsEnabled(false);
 }
 
+// A supply net is never pending: removing or inserting a buffer touches its
+// power pins, and updateParasitics() would then invalidate delays from the
+// fanin of every power pin in the design, once per edit.
+TEST_F(TestEstimateParasitics, SupplyNetIsNotInvalidated)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+
+  odb::dbNet* vdd = odb::dbNet::create(block_, "VDD");
+  vdd->setSpecial();
+  vdd->setSigType(odb::dbSigType::POWER);
+  int power_pins = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    for (odb::dbITerm* iterm : inst->getITerms()) {
+      if (iterm->getSigType() == odb::dbSigType::POWER) {
+        iterm->connect(vdd);
+        power_pins++;
+      }
+    }
+  }
+  ASSERT_GT(power_pins, 0);
+  sta::Net* vdd_net = db_network_->dbToSta(vdd);
+  ASSERT_NE(vdd_net, nullptr);
+
+  ep_.setParasiticsSrc(ParasiticsSrc::kPlacement);
+  ep_.setIncrementalParasiticsEnabled(true);
+  ep_.parasiticsInvalid(vdd_net);
+  EXPECT_FALSE(ep_.hasParasiticsInvalid());
+
+  // A signal net is still pending.
+  sta::Net* d_net = flatNet(findTopPin("d"));
+  ASSERT_NE(d_net, nullptr);
+  ep_.parasiticsInvalid(d_net);
+  EXPECT_TRUE(ep_.hasParasiticsInvalid());
+  ep_.setIncrementalParasiticsEnabled(false);
+}
+
 // Verifies multi-mode ideal-clock classification for scan clocks.
 //
 // The original implementation rejected a pin if isIdealClock(pin, mode) was
@@ -455,4 +534,596 @@ TEST_F(TestEstimateParasitics, WireRcPerTech)
   EXPECT_DOUBLE_EQ(ep_.wireSignalVResistance(scene), 2.0e3);
 }
 
+// Verifies that restoring routing guides during ECO rollback (undoEco ->
+// inDbNetPostGuideRestore) invalidates the net in EstimateParasitics so
+// updateParasitics() re-extracts STA parasitics for the restored route rather
+// than leaving stale parasitics from the rolled-back reroute.
+TEST_F(TestEstimateParasitics, GuideRestoreUndoEcoUpdatesParasitics)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+
+  odb::dbTech* tech = block_->getTech();
+  const int dbu = tech->getDbUnitsPerMicron();
+  const int die_w = 60 * dbu;
+  const int die_h = 60 * dbu;
+  block_->setDieArea(odb::Rect(0, 0, die_w, die_h));
+
+  // Place instances far apart so routes have substantial wire resistance.
+  auto placeInst = [&](const char* name, int x_um, int y_um) {
+    odb::dbInst* inst = block_->findInst(name);
+    ASSERT_NE(inst, nullptr);
+    inst->setLocation(x_um * dbu, y_um * dbu);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  };
+  placeInst("reg0", 5, 5);
+  placeInst("reg1", 45, 45);
+  placeInst("scan_reg", 45, 5);
+
+  odb::dbTechLayer* m1 = tech->findRoutingLayer(1);
+  ASSERT_NE(m1, nullptr);
+  auto placePort = [&](const char* name, int x_um, int y_um) {
+    odb::dbBTerm* bterm = block_->findBTerm(name);
+    ASSERT_NE(bterm, nullptr);
+    odb::dbBPin* bpin = odb::dbBPin::create(bterm);
+    odb::dbBox::create(
+        bpin, m1, x_um * dbu, y_um * dbu, x_um * dbu + 200, y_um * dbu + 200);
+    bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  };
+  placePort("d", 5, 45);
+  placePort("q0", 50, 5);
+  placePort("q1", 50, 45);
+  placePort("qs", 50, 25);
+  placePort("clk", 25, 5);
+  placePort("scan_clk", 25, 45);
+
+  // Create routing tracks on metal1..metal6 so global_route can run.
+  for (int l = 1; l <= 6; ++l) {
+    odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+    ASSERT_NE(layer, nullptr);
+    const int pitch = std::max(layer->getPitch(), 280);
+    odb::dbTrackGrid* grid = odb::dbTrackGrid::create(block_, layer);
+    grid->addGridPatternX(pitch / 2, die_w / pitch, pitch);
+    grid->addGridPatternY(pitch / 2, die_h / pitch, pitch);
+  }
+
+  // Give lower layers 10x higher wire resistance than upper layers so
+  // rerouting onto upper layers produces an unambiguous change in STA Elmore.
+  sta::Scene* scene = sta_->scenes().front();
+  for (int l = 1; l <= 6; ++l) {
+    odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+    ASSERT_NE(layer, nullptr);
+    const double res = (l <= 4) ? 1.0e8 : 1.0e7;  // Ohm/m
+    ep_.setLayerRC(layer, scene, res, 1.0e-10);
+    if (odb::dbTechLayer* cut = layer->getUpperLayer()) {
+      ep_.setLayerRC(cut, scene, 1.0, 0.0);
+    }
+  }
+
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(6);
+  grt_.globalRoute(/*save_guides=*/true);
+  ep_.estimateParasitics(ParasiticsSrc::kGlobalRouting);
+
+  odb::dbNet* q0_db_net = block_->findNet("q0");
+  ASSERT_NE(q0_db_net, nullptr);
+  sta::Net* q0_sta_net = db_network_->dbToSta(q0_db_net);
+  ASSERT_NE(q0_sta_net, nullptr);
+  sta::PinSet* drivers = db_network_->drivers(q0_sta_net);
+  ASSERT_TRUE(drivers != nullptr && !drivers->empty());
+  const sta::Pin* drvr_pin = *drivers->begin();
+  const sta::Pin* load_pin = findTopPin("q0");
+  ASSERT_NE(load_pin, nullptr);
+
+  auto getElmore = [&]() -> float {
+    sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+    sta::Parasitic* pi = par->findPiElmore(
+        drvr_pin, sta::RiseFall::rise(), sta::MinMax::max());
+    EXPECT_NE(pi, nullptr);
+    if (pi == nullptr) {
+      return 0.0f;
+    }
+    float elmore = 0.0f;
+    bool exists = false;
+    par->findElmore(pi, load_pin, elmore, exists);
+    EXPECT_TRUE(exists);
+    return elmore;
+  };
+
+  const float elmore_orig = getElmore();
+  ASSERT_GT(elmore_orig, 0.0f);
+
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    odb::dbDatabase::beginEco(block_);
+
+    // Reroute q0 onto upper low-resistance layers inside the ECO transaction.
+    grt_.setResistanceAware(true);
+    grt_.addDirtyNet(q0_db_net);
+    grt_.setNetIsResAware(q0_db_net, true);
+    ep_.parasiticsInvalid(q0_db_net);
+    ep_.updateParasitics();
+
+    const float elmore_rerouted = getElmore();
+    ASSERT_GT(elmore_rerouted, 0.0f);
+    EXPECT_LT(elmore_rerouted, elmore_orig * 0.5f);
+
+    // Roll back the reroute via undoEco. The guide-restore callback must mark
+    // the net invalid in EstimateParasitics.
+    odb::dbDatabase::undoEco(block_);
+    EXPECT_TRUE(ep_.hasParasiticsInvalid());
+
+    // Re-extract parasitics from the restored guides and verify STA Elmore
+    // delay is the pre-ECO route's: the restored route is the same route,
+    // split into the same segments, so the estimate must not move.
+    ep_.updateParasitics();
+    EXPECT_FALSE(ep_.hasParasiticsInvalid());
+
+    const float elmore_restored = getElmore();
+    EXPECT_GT(elmore_restored, elmore_rerouted * 2.0f);
+    EXPECT_FLOAT_EQ(elmore_restored, elmore_orig);
+  }
+}
+
+// Verifies that makeWireParasitic() uses the clock layer RC when is_clk is set
+// and the signal layer RC otherwise.
+TEST_F(TestEstimateParasitics, MakeWireParasiticLayerRc)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.initChip(db_->getChip());
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setHWireClkRC(nullptr, scene, 2.0e2, 3.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 2.0e2, 3.0e-10);
+
+  sta::Pin* drvr = db_network_->findPin("reg0/Q");
+  ASSERT_NE(drvr, nullptr);
+  sta::Pin* load = findTopPin("q0");
+  ASSERT_NE(load, nullptr);
+  sta::Net* net = flatNet(load);
+  ASSERT_NE(net, nullptr);
+
+  constexpr double kLength = 1.0e-4;  // meters
+  sta::Parasitics* parasitics = scene->parasitics(sta::MinMax::max());
+
+  // Total ground capacitance and resistance of a parasitic network.
+  const auto totals
+      = [&](const sta::Parasitic* network, double& cap, double& res) {
+          cap = 0.0;
+          res = 0.0;
+          for (const sta::ParasiticNode* node : parasitics->nodes(network)) {
+            cap += parasitics->nodeGndCap(node);
+          }
+          for (const sta::ParasiticResistor* resistor :
+               parasitics->resistors(network)) {
+            res += parasitics->value(resistor);
+          }
+        };
+
+  double signal_cap = 0.0;
+  double signal_res = 0.0;
+  ep_.makeWireParasitic(net, drvr, load, kLength, scene);
+  const sta::Parasitic* signal_network = parasitics->findParasiticNetwork(net);
+  ASSERT_NE(signal_network, nullptr);
+  totals(signal_network, signal_cap, signal_res);
+  parasitics->deleteParasitics(net);
+
+  double clk_cap = 0.0;
+  double clk_res = 0.0;
+  ep_.makeWireParasitic(net, drvr, load, kLength, scene, /*is_clk=*/true);
+  const sta::Parasitic* clk_network = parasitics->findParasiticNetwork(net);
+  ASSERT_NE(clk_network, nullptr);
+  totals(clk_network, clk_cap, clk_res);
+  parasitics->deleteParasitics(net);
+
+  const double exp_signal_cap = kLength * ep_.wireSignalCapacitance(scene);
+  const double exp_signal_res = kLength * ep_.wireSignalResistance(scene);
+  const double exp_clk_cap = kLength * ep_.wireClkCapacitance(scene);
+  const double exp_clk_res = kLength * ep_.wireClkResistance(scene);
+  ASSERT_NE(exp_signal_cap, exp_clk_cap);
+  ASSERT_NE(exp_signal_res, exp_clk_res);
+
+  EXPECT_NEAR(signal_cap, exp_signal_cap, exp_signal_cap * 1e-6);
+  EXPECT_NEAR(signal_res, exp_signal_res, exp_signal_res * 1e-6);
+  EXPECT_NEAR(clk_cap, exp_clk_cap, exp_clk_cap * 1e-6);
+  EXPECT_NEAR(clk_res, exp_clk_res, exp_clk_res * 1e-6);
+}
+
+// Verifies parallel updateParasitics() matches single-threaded PiElmore values.
+TEST_F(TestEstimateParasitics, ParallelUpdateParasiticsMatchesSingleThreaded)
+{
+  const auto nets = setupPlacedBufferChain();
+  sta::Parasitics* par = sta_->scenes().front()->parasitics(sta::MinMax::max());
+  ep_.setParasiticsSrc(ParasiticsSrc::kPlacement);
+  ep_.setIncrementalParasiticsEnabled(true);
+  auto run = [&](const int threads) {
+    par->deleteParasitics();
+    updateNets(nets, threads);
+    std::vector<std::tuple<float, float, float>> pi_vals;
+    for (sta::Net* net : nets) {
+      const sta::Pin* drvr = *db_network_->drivers(net)->begin();
+      sta::Parasitic* pi
+          = par->findPiElmore(drvr, sta::RiseFall::rise(), sta::MinMax::max());
+      EXPECT_NE(pi, nullptr);
+      std::tuple<float, float, float> v{0.0f, 0.0f, 0.0f};
+      par->piModel(pi, std::get<0>(v), std::get<1>(v), std::get<2>(v));
+      pi_vals.push_back(v);
+    }
+    return pi_vals;
+  };
+  EXPECT_EQ(run(1), run(4));
+  ep_.setIncrementalParasiticsEnabled(false);
+}
+
+// A driver-only net must keep the same prima network serially and in parallel.
+TEST_F(TestEstimateParasitics, DriverOnlyNetSerialMatchesParallelPrima)
+{
+  const auto nets = setupPlacedBufferChain();
+  sta_->setArcDelayCalc("prima");
+  sta_->setThreadCount(1);
+  ep_.estimateWireParasitics();
+  sta::Parasitics* par = sta_->scenes().front()->parasitics(sta::MinMax::max());
+  ep_.setIncrementalParasiticsEnabled(true);
+  const sta::Pin* drvr
+      = db_network_->dbToSta(block_->findInst("par_buf_10")->findITerm("Z"));
+  block_->findInst("par_buf_11")->findITerm("A")->disconnect();
+  ASSERT_NE(par->findParasiticNetwork(drvr), nullptr);
+  updateNets(nets, 1);
+  const bool serial = par->findParasiticNetwork(drvr) != nullptr;
+  updateNets(nets, 4);
+  const bool parallel = par->findParasiticNetwork(drvr) != nullptr;
+  EXPECT_EQ(serial, parallel);
+  ep_.setIncrementalParasiticsEnabled(false);
+}
+
+TEST_F(TestEstimateParasitics, ClearLayersReplacesAndPreservesFallback)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  placeDesign();
+  sta_->setArcDelayCalc("prima");
+  ep_.setParasiticsSrc(ParasiticsSrc::kPlacement);
+
+  odb::dbTech* tech = block_->getTech();
+  odb::dbTechLayer* m1 = tech->findLayer("metal1");
+  odb::dbTechLayer* m2 = tech->findLayer("metal2");
+  odb::dbTechLayer* m3 = tech->findLayer("metal3");
+  odb::dbTechLayer* m4 = tech->findLayer("metal4");
+  ASSERT_NE(m1, nullptr);
+  ASSERT_NE(m2, nullptr);
+  ASSERT_NE(m3, nullptr);
+  ASSERT_NE(m4, nullptr);
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setLayerRC(m1, scene, 1.0e3, 1.0e-10);
+  ep_.setLayerRC(tech->findLayer("via1"), scene, 10.0, 0.0);
+  ep_.setLayerRC(tech->findLayer("via2"), scene, 100.0, 0.0);
+  ep_.setLayerRC(tech->findLayer("via3"), scene, 1000.0, 0.0);
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setHWireClkRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 1.0e3, 1.0e-10);
+
+  odb::dbNet* sig_db_net = block_->findNet("q0");
+  odb::dbNet* clk_db_net = block_->findNet("q1");
+  ASSERT_NE(sig_db_net, nullptr);
+  ASSERT_NE(clk_db_net, nullptr);
+  clk_db_net->setSigType(odb::dbSigType::CLOCK);
+  sta::Net* sig_net = db_network_->dbToSta(sig_db_net);
+  sta::Net* clk_net = db_network_->dbToSta(clk_db_net);
+  sta::Pin* sig_pin = findTopPin("q0");
+  sta::Pin* clk_pin = findTopPin("q1");
+
+  auto pin_via_res = [&](sta::Net* net, const sta::Pin* pin) {
+    ep_.estimateWireParasitics();
+    sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+    const sta::Parasitic* network = par->findParasiticNetwork(net);
+    EXPECT_NE(network, nullptr);
+    const sta::ParasiticNode* pin_node = par->findParasiticNode(network, pin);
+    EXPECT_NE(pin_node, nullptr);
+    for (const sta::ParasiticResistor* res : par->resistors(network)) {
+      if (par->node1(res) == pin_node || par->node2(res) == pin_node) {
+        return static_cast<double>(par->value(res));
+      }
+    }
+    return -1.0;
+  };
+
+  ep_.clearSignalLayers(nullptr);
+  ep_.clearClkLayers(nullptr);
+  ep_.clearSignalLayers(tech);
+  ep_.clearClkLayers(tech);
+
+  ep_.addSignalLayer(nullptr, m2);
+  ep_.addClkLayer(nullptr, m2);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 10.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 10.0);
+
+  ep_.clearSignalLayers(nullptr);
+  ep_.addSignalLayer(nullptr, m4);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 1110.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 10.0);
+
+  ep_.clearClkLayers(nullptr);
+  ep_.addClkLayer(nullptr, m3);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 1110.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 110.0);
+
+  ep_.addSignalLayer(tech, m2);
+  ep_.addClkLayer(tech, m2);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 10.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 10.0);
+  ep_.clearSignalLayers(tech);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 1110.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 10.0);
+  ep_.clearClkLayers(tech);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 1110.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 110.0);
+}
+
+// Verifies that estimateWireParasitics() estimates Steiner wire RC on ideal
+// clock nets (up to the high-fanout term cap) using the same isNonLeafClock()
+// RC selection as post-CTS (signal RC on leaf clock nets, clock RC on non-leaf
+// USE CLOCK nets), while preserving identical ideal-clock timing.
+TEST_F(TestEstimateParasitics, IdealClocksEstimateWireCapAndPreserveTiming)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+
+  // Insert a clock buffer so clk (USE CLOCK, non-leaf) and clk_leaf (leaf) can
+  // both be exercised as ideal clocks.
+  odb::dbNet* clk_db_net = block_->findNet("clk");
+  ASSERT_NE(clk_db_net, nullptr);
+  clk_db_net->setSigType(odb::dbSigType::CLOCK);
+  odb::dbNet* clk_leaf_db_net = odb::dbNet::create(block_, "clk_leaf");
+  clk_leaf_db_net->setSigType(odb::dbSigType::CLOCK);
+  for (const char* reg_name : {"reg0", "reg1"}) {
+    odb::dbITerm* ck = block_->findInst(reg_name)->findITerm("CK");
+    ck->disconnect();
+    ck->connect(clk_leaf_db_net);
+  }
+  odb::dbMaster* buf_master = db_->findMaster("BUF_X1");
+  ASSERT_NE(buf_master, nullptr);
+  odb::dbInst* clk_buf = odb::dbInst::create(block_, buf_master, "clk_buf");
+  clk_buf->findITerm("A")->connect(clk_db_net);
+  clk_buf->findITerm("Z")->connect(clk_leaf_db_net);
+
+  placeDesign();
+
+  sta::Scene* scene = sta_->scenes().front();
+  sta::Pin* clk_pin = findTopPin("clk");
+  sta::Pin* d_pin = findTopPin("d");
+  ASSERT_NE(clk_pin, nullptr);
+  ASSERT_NE(d_pin, nullptr);
+  sta::Net* clk_net = flatNet(clk_pin);
+  sta::Net* clk_leaf_net = db_network_->dbToSta(clk_leaf_db_net);
+  sta::Net* d_net = flatNet(d_pin);
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_NE(clk_leaf_net, nullptr);
+  ASSERT_NE(d_net, nullptr);
+
+  // Set distinct signal and clock wire capacitances so we can verify leaf ideal
+  // clock nets use signal RC and non-leaf USE CLOCK nets use clock RC.
+  const double sig_cap_per_m = 1.0e-10;
+  const double clk_cap_per_m = 3.0e-10;
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, sig_cap_per_m);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, sig_cap_per_m);
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, clk_cap_per_m);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, clk_cap_per_m);
+
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+  const float wns_initial = sta_->worstSlack(sta::MinMax::max());
+  EXPECT_TRUE(hasPi(clk_net));
+  EXPECT_TRUE(hasPi(clk_leaf_net));
+  EXPECT_TRUE(hasPi(d_net));
+
+  float trunk_pin_cap = 0.0f;
+  float trunk_wire_cap = 0.0f;
+  sta_->connectedCap(
+      clk_net, scene, sta::MinMax::max(), trunk_pin_cap, trunk_wire_cap);
+  EXPECT_GT(trunk_wire_cap, 0.0f);
+
+  float leaf_pin_cap = 0.0f;
+  float leaf_wire_cap = 0.0f;
+  sta_->connectedCap(
+      clk_leaf_net, scene, sta::MinMax::max(), leaf_pin_cap, leaf_wire_cap);
+  EXPECT_GT(leaf_wire_cap, 0.0f);
+
+  // Double clock wire cap: only the non-leaf USE CLOCK net's wire cap doubles;
+  // the leaf clock net keeps its signal RC wire cap, and ideal-clock timing is
+  // unchanged.
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0 * clk_cap_per_m);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0 * clk_cap_per_m);
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+  EXPECT_FLOAT_EQ(sta_->worstSlack(sta::MinMax::max()), wns_initial);
+
+  float trunk_wire_cap_2x = 0.0f;
+  sta_->connectedCap(
+      clk_net, scene, sta::MinMax::max(), trunk_pin_cap, trunk_wire_cap_2x);
+  EXPECT_NEAR(trunk_wire_cap_2x, 2.0 * trunk_wire_cap, trunk_wire_cap * 1e-6);
+
+  float leaf_wire_cap_after = 0.0f;
+  sta_->connectedCap(clk_leaf_net,
+                     scene,
+                     sta::MinMax::max(),
+                     leaf_pin_cap,
+                     leaf_wire_cap_after);
+  EXPECT_FLOAT_EQ(leaf_wire_cap_after, leaf_wire_cap);
+}
+
+// Verifies that incremental updateParasitics() re-estimates ideal clock wire RC
+// after a clock sink edit (so report_power after repair_design/repair_timing
+// still sees clock wire cap) while still skipping ideal clock STA delay
+// invalidation.
+TEST_F(TestEstimateParasitics,
+       IdealClocksUpdateParasiticsReestimatesAndSkipsStaInvalidation)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  placeDesign();
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+
+  sta::Pin* clk_pin = findTopPin("clk");
+  ASSERT_NE(clk_pin, nullptr);
+  sta::Net* clk_net = flatNet(clk_pin);
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_TRUE(hasPi(clk_net));
+
+  ep_.setIncrementalParasiticsEnabled(true);
+  resizeDff("reg0");
+  // Resizing a clock sink invalidates clk_net; updateParasitics() restores its
+  // reduced parasitics so subsequent report_power still counts clock wire cap.
+  ep_.updateParasitics();
+  EXPECT_TRUE(hasPi(clk_net));
+  sta_->updateTiming(true);
+  ASSERT_TRUE(sta_->search()->arrivalsValid());
+
+  ep_.parasiticsInvalid(clk_net);
+  ASSERT_TRUE(ep_.hasParasiticsInvalid());
+
+  ep_.updateParasitics();
+  EXPECT_TRUE(hasPi(clk_net));
+  EXPECT_TRUE(sta_->search()->arrivalsValid());
+  ep_.setIncrementalParasiticsEnabled(false);
+}
+
+// Verifies that inside IncrementalParasiticsGuard, intermediate
+// updateParasitics() calls defer ideal clock re-estimation (avoiding repeated
+// Steiner/RC rebuilds on every DFF resize) while flushing deferred ideal clock
+// nets once when the guard exits so subsequent report_power still counts clock
+// wire cap.
+TEST_F(TestEstimateParasitics, IdealClocksDeferInGuardAndFlushOnGuardExit)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  placeDesign();
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+
+  sta::Net* clk_net = flatNet(findTopPin("clk"));
+  sta::Net* d_net = flatNet(findTopPin("d"));
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_NE(d_net, nullptr);
+  ASSERT_TRUE(hasPi(clk_net));
+
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    resizeDff("reg0");
+    // Mid-pass update rebuilds signal nets immediately but defers clk_net.
+    guard.update();
+    EXPECT_TRUE(hasPi(d_net));
+    EXPECT_FALSE(hasPi(clk_net));
+  }
+  // Guard exit flushes deferred ideal clock nets once.
+  EXPECT_TRUE(hasPi(clk_net));
+}
+
+// Verifies that very high-fanout ideal clock nets (e.g., ungated pre-CTS clock
+// trunks) are skipped by estimateWireParasitics() to avoid Steiner/reduction
+// runtime blowups, while ordinary nets are still estimated.
+TEST_F(TestEstimateParasitics, IdealClocksSkipHighFanout)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+
+  odb::dbMaster* dff_master = db_->findMaster("DFF_X1");
+  ASSERT_NE(dff_master, nullptr);
+  odb::dbNet* clk_db_net = block_->findNet("clk");
+  ASSERT_NE(clk_db_net, nullptr);
+  for (int i = 0; i < 2001; ++i) {
+    odb::dbInst* inst = odb::dbInst::create(
+        block_, dff_master, ("hf_ff_" + std::to_string(i)).c_str());
+    inst->findITerm("CK")->connect(clk_db_net);
+  }
+  placeDesign();
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+
+  ep_.estimateWireParasitics();
+
+  sta::Net* clk_net = flatNet(findTopPin("clk"));
+  sta::Net* d_net = flatNet(findTopPin("d"));
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_NE(d_net, nullptr);
+  EXPECT_FALSE(hasPi(clk_net));
+  EXPECT_TRUE(hasPi(d_net));
+}
+
+TEST_F(TestEstimateParasitics, HasValidWireParasiticMatchesEnsureNoOp)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  placeDesign();
+  sta::Net* net = flatNet(findTopPin("q0"));
+  ASSERT_NE(net, nullptr);
+  const sta::Pin* drvr = *db_network_->drivers(net)->begin();
+
+  // Before estimation, parasitics are absent.
+  EXPECT_FALSE(ep_.hasValidWireParasitic(drvr, net));
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 2.0e3, 1.5e-10);
+  ep_.estimateParasitics(ParasiticsSrc::kPlacement);
+  ep_.setIncrementalParasiticsEnabled(true);
+  EXPECT_TRUE(ep_.hasValidWireParasitic(drvr, net));
+  EXPECT_FALSE(ep_.ensureWireParasitic(drvr, net));
+
+  // Clearing reduced parasitics keeps the container non-null without pi-Elmore.
+  sta_->scenes().front()->parasitics(sta::MinMax::max())->deleteParasitics();
+  EXPECT_FALSE(ep_.hasValidWireParasitic(drvr, net));
+  EXPECT_TRUE(ep_.ensureWireParasitic(drvr, net));
+  EXPECT_TRUE(ep_.hasValidWireParasitic(drvr, net));
+
+  // Observer-estimated nets still need ensureWireParasitic() to clear tracking.
+  ep_.parasiticsInvalid(net);
+  ep_.updateParasiticsForObserver();
+  EXPECT_FALSE(ep_.hasValidWireParasitic(drvr, net));
+  EXPECT_FALSE(ep_.ensureWireParasitic(drvr, net));
+  EXPECT_TRUE(ep_.hasValidWireParasitic(drvr, net));
+
+  // Invalidated nets are re-estimated by ensureWireParasitic().
+  ep_.parasiticsInvalid(net);
+  EXPECT_FALSE(ep_.hasValidWireParasitic(drvr, net));
+  EXPECT_TRUE(ep_.ensureWireParasitic(drvr, net));
+  EXPECT_TRUE(ep_.hasValidWireParasitic(drvr, net));
+  ep_.setIncrementalParasiticsEnabled(false);
+
+  // Deferred ideal clock nets keep their old pi-Elmore until flushed.
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+  sta::Pin* clk_pin = findTopPin("clk");
+  sta::Net* clk_net = flatNet(clk_pin);
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_TRUE(hasPi(clk_net));
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    ep_.parasiticsInvalid(clk_net);
+    guard.update();
+    ASSERT_TRUE(hasPi(clk_net));
+    EXPECT_FALSE(ep_.hasValidWireParasitic(clk_pin, clk_net));
+    EXPECT_TRUE(ep_.ensureWireParasitic(clk_pin, clk_net));
+    EXPECT_TRUE(ep_.hasValidWireParasitic(clk_pin, clk_net));
+  }
+}
+
+}  // namespace
 }  // namespace est

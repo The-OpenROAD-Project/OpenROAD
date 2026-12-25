@@ -29,6 +29,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <istream>
 #include <map>
 #include <optional>
 #include <ostream>
@@ -254,7 +255,7 @@ struct ParsedManifest
 // rather than leaving it to be dropped here.
 const ParsedManifest& expectedFailures()
 {
-  static const ParsedManifest all = []() {
+  static const ParsedManifest all = [] {
     ParsedManifest parsed;
     // A per-case target is handed its own rows in HIER_EXPECTED_FAIL, so it
     // depends on the netlist it runs and not on every other case's XFAIL
@@ -285,7 +286,9 @@ const ParsedManifest& expectedFailures()
       }
       const Path path = f[1] == "hier" ? Path::kHier : Path::kFlat;
       parsed.entries.emplace_back(
-          f[0], path, ExpectedFailure{f[2], f[3], f[4]});
+          f[0],
+          path,
+          ExpectedFailure{.mode = f[2], .issue = f[3], .symptom = f[4]});
     }
     return parsed;
   }();
@@ -344,7 +347,7 @@ CorpusEntry makeCorpusEntry(const std::filesystem::path& file,
     std::ifstream case_file(file);
     std::string case_line;
     while (std::getline(case_file, case_line)) {
-      if (case_line.rfind("// TARGETS:", 0) == 0) {
+      if (case_line.starts_with("// TARGETS:")) {
         // Comma-separated construct tags, normalized to a sorted set so
         // TargetsAreUnique below compares them order-independently.
         std::istringstream tags(splitFields(case_line).back());
@@ -356,10 +359,10 @@ CorpusEntry makeCorpusEntry(const std::filesystem::path& file,
             entry.targets.push_back(tag.substr(b, e - b + 1));
           }
         }
-        std::sort(entry.targets.begin(), entry.targets.end());
-      } else if (case_line.rfind("// ORIGIN:", 0) == 0) {
+        std::ranges::sort(entry.targets);
+      } else if (case_line.starts_with("// ORIGIN:")) {
         entry.origin = splitFields(case_line).back();
-      } else if (case_line.rfind("//", 0) != 0) {
+      } else if (!case_line.starts_with("//")) {
         break;  // header comments only
       }
     }
@@ -556,7 +559,7 @@ void checkPathAgainstInput(const CorpusEntry& entry, Path path)
   detail += toString(path);
   detail += "] is not provably equivalent to its input: ";
   detail += tst::toString(outcome.result);
-  detail += "\n";
+  detail += '\n';
   detail += outcome.detail;
   detail += "\n  emitted: " + out_v;
 
@@ -606,7 +609,7 @@ TEST(TestHierConformanceCorpus, TargetsAreUnique)
     std::string text;
     std::string line;
     while (std::getline(in, line)) {
-      if (line.rfind("//", 0) == 0) {
+      if (line.starts_with("//")) {
         continue;  // headers may differ while the netlist is a duplicate
       }
       text += line;
@@ -667,7 +670,7 @@ TEST(TestHierConformanceCorpus, ManifestIsWellFormed)
     names.insert(entry.name);
   }
   for (const auto& [netlist, path, failure] : expectedFailures().entries) {
-    EXPECT_TRUE(names.count(netlist) > 0)
+    EXPECT_TRUE(names.contains(netlist))
         << netlist << " [" << toString(path)
         << "] is listed in CONFORMANCE_EXPECTED_FAIL, but no such netlist is "
            "in the corpus. Remove the entry, or restore the case it names.";

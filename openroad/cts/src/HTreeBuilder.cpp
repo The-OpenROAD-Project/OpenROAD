@@ -9,7 +9,9 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -36,20 +38,19 @@ Point<double> HTreeBuilder::legalizeOneBuffer(Point<double> bufferLoc,
   return resolveLocationCollision(legalLoc);
 }
 
-void HTreeBuilder::preSinkClustering(
+bool HTreeBuilder::clusterSinks(
     const std::vector<std::pair<float, float>>& sinks,
-    const std::vector<const ClockInst*>& sinkInsts,
+    const std::vector<ClockInst*>& sinkInsts,
     const float maxDiameter,
     const unsigned clusterSize,
-    const bool secondLevel)
+    const bool secondLevel,
+    std::vector<std::pair<float, float>>& points,
+    std::vector<ClockInst*>& pointInsts,
+    std::vector<std::pair<float, float>>& gatePoints,
+    SinkClustering& matching,
+    unsigned& bestClusterSize,
+    float& bestDiameter)
 {
-  bool maxDiameterSet = (type_ == TreeType::MacroTree)
-                            ? options_->isMacroMaxDiameterSet()
-                            : options_->isMaxDiameterSet();
-  bool clusterSizeSet = (type_ == TreeType::MacroTree)
-                            ? options_->isMacroSinkClusteringSizeSet()
-                            : options_->isSinkClusteringSizeSet();
-
   unsigned min_clustering_sinks = (type_ == TreeType::MacroTree)
                                       ? min_clustering_macro_sinks_
                                       : min_clustering_sinks_;
@@ -58,7 +59,7 @@ void HTreeBuilder::preSinkClustering(
     clock_.forEachSink([&](ClockInst& inst) {
       const Point<double> normLocation((float) inst.getX() / wireSegmentUnit_,
                                        (float) inst.getY() / wireSegmentUnit_);
-      mapLocationToSink_[normLocation] = &inst;
+      mapLocationToSink_[normLocation].push_back(&inst);
       if (!fuzzyEqual(inst.getInsertionDelay(), 0.0, 1e-6)) {
         setSinkInsertionDelay(normLocation,
                               inst.getInsertionDelay() / wireSegmentUnit_);
@@ -73,14 +74,10 @@ void HTreeBuilder::preSinkClustering(
 
   if (sinks.size() <= min_clustering_sinks
       || !(options_->getSinkClustering())) {
-    topLevelSinksClustered_ = sinks;
-    return;
+    return false;
   }
 
   // The H-tree drives a clock gate sink directly in place of a leaf buffer.
-  std::vector<std::pair<float, float>> gatePoints;
-  std::vector<std::pair<float, float>> points;
-  std::vector<const ClockInst*> pointInsts;
   for (size_t i = 0; i < sinks.size(); i++) {
     if (!secondLevel && sinkInsts[i]->isClockGateSink()) {
       gatePoints.push_back(sinks[i]);
@@ -90,11 +87,9 @@ void HTreeBuilder::preSinkClustering(
     }
   }
   if (points.size() <= 1) {
-    topLevelSinksClustered_ = sinks;
-    return;
+    return false;
   }
 
-  SinkClustering matching(options_, techChar_, this);
   const unsigned numPoints = points.size();
 
   for (int pointIdx = 0; pointIdx < numPoints; ++pointIdx) {
@@ -108,8 +103,6 @@ void HTreeBuilder::preSinkClustering(
     }
   }
 
-  unsigned bestClusterSize = 0;
-  float bestDiameter = 0.0;
   // clang-format off
   debugPrint(logger_, CTS, "clustering", 1, "**** match.run({}, {}, {}) ****",
              clusterSize, maxDiameter, wireSegmentUnit_);
@@ -119,6 +112,44 @@ void HTreeBuilder::preSinkClustering(
                wireSegmentUnit_,
                bestClusterSize,
                bestDiameter);
+  return true;
+}
+
+void HTreeBuilder::preSinkClustering(
+    const std::vector<std::pair<float, float>>& sinks,
+    const std::vector<ClockInst*>& sinkInsts,
+    const float maxDiameter,
+    const unsigned clusterSize,
+    const bool secondLevel)
+{
+  bool maxDiameterSet = (type_ == TreeType::MacroTree)
+                            ? options_->isMacroMaxDiameterSet()
+                            : options_->isMaxDiameterSet();
+  bool clusterSizeSet = (type_ == TreeType::MacroTree)
+                            ? options_->isMacroSinkClusteringSizeSet()
+                            : options_->isSinkClusteringSizeSet();
+
+  std::vector<std::pair<float, float>> points;
+  std::vector<ClockInst*> pointInsts;
+  std::vector<std::pair<float, float>> gatePoints;
+  SinkClustering matching(options_, techChar_, this);
+  unsigned bestClusterSize = 0;
+  float bestDiameter = 0.0;
+  if (!clusterSinks(sinks,
+                    sinkInsts,
+                    maxDiameter,
+                    clusterSize,
+                    secondLevel,
+                    points,
+                    pointInsts,
+                    gatePoints,
+                    matching,
+                    bestClusterSize,
+                    bestDiameter)) {
+    topLevelSinksClustered_ = sinks;
+    return;
+  }
+
   std::string size_log, diameter_log;
   size_log = diameter_log = "";
   if (!maxDiameterSet) {
@@ -163,14 +194,11 @@ void HTreeBuilder::preSinkClustering(
       float ySum = 0;
       for (auto point_idx : cluster) {
         const std::pair<double, double>& point = points[point_idx];
-        const Point<double> mapPoint(point.first, point.second);
-        if (mapLocationToSink_.find(mapPoint) == mapLocationToSink_.end()) {
-          logger_->error(CTS, 79, "Sink not found.");
-        }
         xSum += point.first;
         ySum += point.second;
-        clusterClockInsts.push_back(mapLocationToSink_[mapPoint]);
-        // clock inst needs to be added to the new subnet
+        // clock inst needs to be added to the new subnet; taken by its index,
+        // not looked up by its location, which it may share with another sink
+        clusterClockInsts.push_back(pointInsts[point_idx]);
       }
       const unsigned pointCounter = cluster.size();
       const float normCenterX
@@ -204,6 +232,23 @@ void HTreeBuilder::preSinkClustering(
         addSecondLevelSinkDriver(&rootBuffer);
       }
 
+      // Accumulate the cluster's pin capacitance and star wirelength.
+      if (!secondLevel) {
+        double pinCap = 0.0;
+        double starLen = 0.0;
+        for (const ClockInst* sink : clusterClockInsts) {
+          pinCap += sink->getInputCap();
+          starLen
+              += std::abs(sink->getX() - rootBufLoc.getX() * wireSegmentUnit_)
+                 + std::abs(sink->getY()
+                            - rootBufLoc.getY() * wireSegmentUnit_);
+        }
+        leafClusterCount_++;
+        leafClusterLoadSum_ += pinCap;
+        leafClusterLoadSqSum_ += pinCap * pinCap;
+        leafClusterWireSum_ += starLen;
+      }
+
       baseName = secondLevel ? "clknet_leaf2_" : "clknet_leaf_";
       ClockSubNet& clockSubNet
           = clock_.addSubNet(baseName + std::to_string(clusterCount));
@@ -222,7 +267,7 @@ void HTreeBuilder::preSinkClustering(
       // Simulate the float conversion to ensure consistent map keys
       Point<double> mapKey(point.first, point.second);
 
-      mapLocationToSink_[mapKey] = &rootBuffer;
+      mapLocationToSink_[mapKey].push_back(&rootBuffer);
     }
     clusterCount++;
   }
@@ -282,12 +327,8 @@ void HTreeBuilder::initSinkRegion()
   const int dbUnits = options_->getDbUnits();
   wireSegmentUnit_ = wireSegmentUnitInDbu;
 
-  double clusterDiameter = (type_ == TreeType::MacroTree)
-                               ? options_->getMacroMaxDiameter()
-                               : options_->getMaxDiameter();
-  unsigned clusterSize = (type_ == TreeType::MacroTree)
-                             ? options_->getMacroSinkClusteringSize()
-                             : options_->getSinkClusteringSize();
+  double clusterDiameter = sinkClusteringDiameter();
+  unsigned clusterSize = sinkClusteringSize();
   unsigned min_clustering_sinks = (type_ == TreeType::MacroTree)
                                       ? min_clustering_macro_sinks_
                                       : min_clustering_sinks_;
@@ -319,7 +360,7 @@ void HTreeBuilder::initSinkRegion()
   }
 
   std::vector<std::pair<float, float>> topLevelSinks;
-  std::vector<const ClockInst*> sinkInsts;
+  std::vector<ClockInst*> sinkInsts;
   initTopLevelSinks(topLevelSinks, sinkInsts);
 
   const float maxDiameter = (clusterDiameter * dbUnits) / wireSegmentUnit_;
@@ -341,7 +382,7 @@ void HTreeBuilder::initSinkRegion()
     if (topLevelSinksClustered_.size() > 400
         && options_->getSinkClusteringLevels() > 0) {
       std::vector<std::pair<float, float>> secondLevelLocs;
-      std::vector<const ClockInst*> secondLevelInsts;
+      std::vector<ClockInst*> secondLevelInsts;
       initSecondLevelSinks(secondLevelLocs, secondLevelInsts);
       preSinkClustering(secondLevelLocs,
                         secondLevelInsts,
@@ -354,6 +395,60 @@ void HTreeBuilder::initSinkRegion()
   logger_->info(CTS, 24, " Normalized sink region: {}.", sinkRegion_);
   logger_->info(CTS, 25, "    Width:  {:.4f}.", sinkRegion_.getWidth());
   logger_->info(CTS, 26, "    Height: {:.4f}.", sinkRegion_.getHeight());
+}
+
+double HTreeBuilder::sinkClusteringDiameter() const
+{
+  return (type_ == TreeType::MacroTree) ? options_->getMacroMaxDiameter()
+                                        : options_->getMaxDiameter();
+}
+
+unsigned HTreeBuilder::sinkClusteringSize() const
+{
+  return (type_ == TreeType::MacroTree) ? options_->getMacroSinkClusteringSize()
+                                        : options_->getSinkClusteringSize();
+}
+
+std::vector<std::vector<const ClockInst*>> HTreeBuilder::predictSinkClusters()
+{
+  // As initSinkRegion up to its first preSinkClustering.
+  wireSegmentUnit_ = techChar_->getLengthUnit();
+  std::vector<std::pair<float, float>> topLevelSinks;
+  std::vector<ClockInst*> sinkInsts;
+  initTopLevelSinks(topLevelSinks, sinkInsts);
+  const float maxDiameter
+      = (sinkClusteringDiameter() * options_->getDbUnits()) / wireSegmentUnit_;
+
+  std::vector<std::vector<const ClockInst*>> clusters;
+  std::vector<std::pair<float, float>> points;
+  std::vector<ClockInst*> pointInsts;
+  std::vector<std::pair<float, float>> gatePoints;
+  SinkClustering matching(options_, techChar_, this);
+  unsigned bestClusterSize = 0;
+  float bestDiameter = 0.0;
+  if (!clusterSinks(topLevelSinks,
+                    sinkInsts,
+                    maxDiameter,
+                    sinkClusteringSize(),
+                    false,
+                    points,
+                    pointInsts,
+                    gatePoints,
+                    matching,
+                    bestClusterSize,
+                    bestDiameter)) {
+    return clusters;
+  }
+  for (const std::vector<unsigned>& cluster :
+       matching.sinkClusteringSolution()) {
+    if (!cluster.empty()) {
+      std::vector<const ClockInst*>& insts = clusters.emplace_back();
+      for (const unsigned idx : cluster) {
+        insts.push_back(pointInsts[idx]);
+      }
+    }
+  }
+  return clusters;
 }
 
 static void plotBlockage(std::ofstream& file,
@@ -1207,12 +1302,8 @@ void HTreeBuilder::legalize()
 
 void HTreeBuilder::run()
 {
-  double clusterDiameter = (type_ == TreeType::MacroTree)
-                               ? options_->getMacroMaxDiameter()
-                               : options_->getMaxDiameter();
-  unsigned clusterSize = (type_ == TreeType::MacroTree)
-                             ? options_->getMacroSinkClusteringSize()
-                             : options_->getSinkClusteringSize();
+  double clusterDiameter = sinkClusteringDiameter();
+  unsigned clusterSize = sinkClusteringSize();
   bool use_max_diameter = (type_ == TreeType::MacroTree)
                               ? options_->isMacroMaxDiameterSet()
                               : options_->isMaxDiameterSet();
@@ -1259,6 +1350,7 @@ void HTreeBuilder::run()
   clockTreeMaxDepth_ = options_->getClockTreeMaxDepth();
   minInputCap_ = techChar_->getActualMinInputCap();
   numMaxLeafSinks_ = options_->getNumMaxLeafSinks();
+  // Independent of the buffering mode.
   minLengthSinkRegion_ = techChar_->getMinSegmentLength() * 2;
 
   initSinkRegion();
@@ -1346,6 +1438,9 @@ void HTreeBuilder::run()
   if (options_->getObstructionAware()) {
     legalize();
   }
+  if (options_->isModelBuffering()) {
+    applyModelBuffering();
+  }
   createClockSubNets();
   // clang-format off
   debugPrint(logger_, CTS, "legalizer", 3, "Htree file {} has been generated",
@@ -1353,6 +1448,150 @@ void HTreeBuilder::run()
   debugPrint(logger_, CTS, "legalizer", 3, "Run 'obsAwareCts.py cts.clk.buffer'"
 	     "to produce cts.clk.buffer.png");
   // clang-format on
+}
+
+// Solves the level buffering from the levels' lengths, fanouts, and leaf load,
+// relaxing the limits if no buffering meets them, and sets each level's plan.
+// The geometry is unchanged.
+void HTreeBuilder::applyModelBuffering()
+{
+  if (levelBuffering_ == nullptr || topologyForEachLevel_.empty()) {
+    return;
+  }
+
+  std::vector<double> lengths;
+  std::vector<int> fanouts;
+  unsigned parentBranches = 1;
+  for (const LevelTopology& topology : topologyForEachLevel_) {
+    lengths.push_back(topology.getLength() * wireSegmentUnit_);
+    unsigned branches = 0;
+    topology.forEachBranchingPoint(
+        [&](unsigned, Point<double>) { ++branches; });
+    fanouts.push_back(
+        std::max<int>(1, static_cast<int>(branches / parentBranches)));
+    parentBranches = std::max(branches, 1u);
+  }
+
+  // Load of each deepest branch: its leaf buffers or sink pins, plus a wire
+  // estimated from its HPWL.
+  const LevelTopology& leafTopology = topologyForEachLevel_.back();
+  const double sinkBufCap = options_->getSinkBufferInputCap();
+  const double capPerDbu = levelBuffering_->wireCapPerDbu();
+  double loadSum = 0.0;
+  double loadSqSum = 0.0;
+  double loadMax = 0.0;
+  unsigned branchesWithSinks = 0;
+  // Co-located sinks are taken in order, as in createClockSubNets().
+  std::map<Point<double>, size_t> numTakenAt;
+  leafTopology.forEachBranchingPoint([&](unsigned idx, Point<double> branch) {
+    const std::vector<Point<double>>& locs
+        = leafTopology.getBranchSinksLocations(idx);
+    if (locs.empty()) {
+      return;
+    }
+    double xMin = branch.getX();
+    double xMax = xMin;
+    double yMin = branch.getY();
+    double yMax = yMin;
+    for (const Point<double>& loc : locs) {
+      xMin = std::min(xMin, loc.getX());
+      xMax = std::max(xMax, loc.getX());
+      yMin = std::min(yMin, loc.getY());
+      yMax = std::max(yMax, loc.getY());
+    }
+    const double wireCap
+        = capPerDbu * (xMax - xMin + yMax - yMin) * wireSegmentUnit_;
+    double load = wireCap;
+    for (const Point<double>& loc : locs) {
+      const auto sinks = mapLocationToSink_.find(loc);
+      size_t& numTaken = numTakenAt[loc];
+      if (sinks != mapLocationToSink_.end()
+          && numTaken < sinks->second.size()) {
+        // Leaf buffers have no input cap set yet.
+        const double cap = sinks->second[numTaken++]->getInputCap();
+        load += cap > 0.0 ? cap : sinkBufCap;
+      }
+    }
+    loadSum += load;
+    loadSqSum += load * load;
+    loadMax = std::max(loadMax, load);
+    ++branchesWithSinks;
+  });
+
+  double leafLoad = 0.0;
+  // Standard deviation of the leaf load across branches.
+  double leafLoadSigma = 0.0;
+  // Heaviest branch, for the feasibility checks.
+  double leafLoadMax = 0.0;
+  if (branchesWithSinks > 0 && loadSum > 0.0) {
+    leafLoad = loadSum / branchesWithSinks;
+    leafLoadSigma = std::sqrt(
+        std::max(0.0, loadSqSum / branchesWithSinks - leafLoad * leafLoad));
+    leafLoadMax = loadMax;
+  } else {
+    // No branch loads: sink buffer input cap times the cluster size.
+    const unsigned clusterSize = options_->getSinkClusteringSize() > 0
+                                     ? options_->getSinkClusteringSize()
+                                     : numMaxLeafSinks_;
+    leafLoad = sinkBufCap * clusterSize;
+  }
+  // Leaf stage from the cluster statistics.
+  LevelBuffering::LeafStage leaf;
+  if (leafClusterCount_ > 0) {
+    const double n = leafClusterCount_;
+    const double mean = leafClusterLoadSum_ / n;
+    const double var = std::max(0.0, leafClusterLoadSqSum_ / n - mean * mean);
+    leaf.cell = levelBuffering_->findCell(options_->getSinkBuffer());
+    leaf.load = mean;
+    leaf.load_sigma = std::sqrt(var);
+    leaf.wire_dbu = leafClusterWireSum_ / n;
+  }
+
+  const auto solve = [&](const bool relaxed) {
+    return levelBuffering_->solve(
+        lengths,
+        fanouts,
+        leafLoad,
+        leafLoadSigma,
+        std::max(leafLoadMax, leafLoad),
+        /* root_slew */ 0.0,
+        leaf,
+        levelBuffering_->findCell(options_->getRootBuffer()),
+        relaxed);
+  };
+  std::vector<LevelBuffering::Plan> plans = solve(/* relaxed */ false);
+  if (!plans.front().feasible) {
+    plans = solve(/* relaxed */ true);
+    // Report the level with the largest violation.
+    size_t worst = 0;
+    for (size_t k = 1; k < plans.size(); ++k) {
+      if (plans[k].violation > plans[worst].violation) {
+        worst = k;
+      }
+    }
+    logger_->warn(CTS,
+                  546,
+                  "No buffering of clock {} meets the slew, capacitance, and "
+                  "wire length limits; using the one with the smallest "
+                  "violation, where the {} on level {} exceeds its limit by "
+                  "{:.0f}%. Add stronger buffers to the buffer list or relax "
+                  "the limit.",
+                  clock_.getName(),
+                  LevelBuffering::limitName(plans[worst].violated),
+                  worst,
+                  plans[worst].violation * 100.0);
+  }
+
+  for (size_t k = 0; k < plans.size(); ++k) {
+    if (!plans[k].feasible) {
+      logger_->error(CTS,
+                     552,
+                     "No buffering found for level {} of clock {}.",
+                     k,
+                     clock_.getName());
+    }
+    topologyForEachLevel_[k].setModelPlan(plans[k]);
+  }
 }
 
 bool HTreeBuilder::isNumberOfSinksTooSmall(unsigned numSinksPerSubRegion) const
@@ -1413,7 +1652,11 @@ std::string HTreeBuilder::plotHTree()
             = leafTopology.getBranchSinksLocations(idx);
 
         for (const Point<double>& loc : sinkLocs) {
-          auto name2 = mapLocationToSink_[loc]->getName();
+          const auto sinks = mapLocationToSink_.find(loc);
+          if (sinks == mapLocationToSink_.end() || sinks->second.empty()) {
+            logger_->error(CTS, 139, "No sink at leaf location {}.", loc);
+          }
+          auto name2 = sinks->second.front()->getName();
 
           file << numSinks << " " << loc.getX() << " " << loc.getY();
           file << " " << px << " " << py << " leafbuffer " << name2;
@@ -1852,10 +2095,10 @@ void HTreeBuilder::computeBranchingPoints(const unsigned level,
 
 void HTreeBuilder::initTopLevelSinks(
     std::vector<std::pair<float, float>>& sinkLocations,
-    std::vector<const ClockInst*>& sinkInsts)
+    std::vector<ClockInst*>& sinkInsts)
 {
   sinkLocations.clear();
-  clock_.forEachSink([&](const ClockInst& sink) {
+  clock_.forEachSink([&](ClockInst& sink) {
     sinkLocations.emplace_back((float) sink.getX() / wireSegmentUnit_,
                                (float) sink.getY() / wireSegmentUnit_);
     sinkInsts.emplace_back(&sink);
@@ -1864,13 +2107,19 @@ void HTreeBuilder::initTopLevelSinks(
 
 void HTreeBuilder::initSecondLevelSinks(
     std::vector<std::pair<float, float>>& sinkLocations,
-    std::vector<const ClockInst*>& sinkInsts)
+    std::vector<ClockInst*>& sinkInsts)
 {
   sinkLocations.clear();
   for (const auto& buf : topLevelSinksClustered_) {
     sinkLocations.emplace_back(buf.first, buf.second);
     const Point<double> bufPos(buf.first, buf.second);
-    sinkInsts.emplace_back(mapLocationToSink_[bufPos]);
+    // A sink buffer's location is unique: legalizeOneBuffer resolves
+    // collisions with every location in the map.
+    const auto sinks = mapLocationToSink_.find(bufPos);
+    if (sinks == mapLocationToSink_.end() || sinks->second.empty()) {
+      logger_->error(CTS, 79, "No sink at clustered location {}.", bufPos);
+    }
+    sinkInsts.emplace_back(sinks->second.front());
   }
 }
 
@@ -2044,6 +2293,9 @@ void HTreeBuilder::createClockSubNets()
                                          // sinkRegion_.getCenter()
                            legalBranchPoint,
                            topLevelTopology.getWireSegments(),
+                           topLevelTopology.hasModelPlan()
+                               ? &topLevelTopology.getModelPlan()
+                               : nullptr,
                            clock_,
                            rootClockSubNet,
                            *techChar_,
@@ -2097,18 +2349,20 @@ void HTreeBuilder::createClockSubNets()
       }
       // clang-format on
 
-      SegmentBuilder builder("clkbuf_" + std::to_string(levelIdx + 1) + "_"
-                                 + std::to_string(idx) + "_",
-                             "clknet_" + std::to_string(levelIdx + 1) + "_"
-                                 + std::to_string(idx) + "_",
-                             parentPoint,
-                             legalBranchPoint,
-                             topology.getWireSegments(),
-                             clock_,
-                             *parentTopology.getBranchDrivingSubNet(parentIdx),
-                             *techChar_,
-                             wireSegmentUnit_,
-                             this);
+      SegmentBuilder builder(
+          "clkbuf_" + std::to_string(levelIdx + 1) + "_" + std::to_string(idx)
+              + "_",
+          "clknet_" + std::to_string(levelIdx + 1) + "_" + std::to_string(idx)
+              + "_",
+          parentPoint,
+          legalBranchPoint,
+          topology.getWireSegments(),
+          topology.hasModelPlan() ? &topology.getModelPlan() : nullptr,
+          clock_,
+          *parentTopology.getBranchDrivingSubNet(parentIdx),
+          *techChar_,
+          wireSegmentUnit_,
+          this);
 
       if (!options_->getTreeBuffer().empty()) {
         builder.build(options_->getTreeBuffer());
@@ -2128,6 +2382,9 @@ void HTreeBuilder::createClockSubNets()
 
   LevelTopology& leafTopology = topologyForEachLevel_.back();
   unsigned numSinks = 0;
+  // Sinks that share a location appear once each among the branches' sink
+  // locations: each appearance connects the next sink at that location.
+  std::map<Point<double>, size_t> numConnectedAt;
   leafTopology.forEachBranchingPoint(
       [&](unsigned idx, Point<double> branchPoint) {
         ClockSubNet* subNet = leafTopology.getBranchDrivingSubNet(idx);
@@ -2142,16 +2399,47 @@ void HTreeBuilder::createClockSubNets()
         const std::vector<Point<double>>& sinkLocs
             = leafTopology.getBranchSinksLocations(idx);
         for (const Point<double>& loc : sinkLocs) {
-          if (mapLocationToSink_.find(loc) == mapLocationToSink_.end()) {
+          const auto sinks = mapLocationToSink_.find(loc);
+          size_t& numConnected = numConnectedAt[loc];
+          if (sinks == mapLocationToSink_.end()
+              || numConnected == sinks->second.size()) {
             logger_->error(CTS, 80, "Sink not found.");
           }
 
-          subNet->addInst(*mapLocationToSink_[loc]);
+          subNet->addInst(*sinks->second[numConnected++]);
           ++numSinks;
         }
       });
 
   logger_->info(CTS, 35, " Number of sinks covered: {}.", numSinks);
+
+  // Writing the tree to the database takes every sink off the clock net and
+  // connects only the sinks of the subnets: a sink in no subnet would be
+  // left with its clock pin on no net.
+  std::unordered_set<const ClockInst*> connected;
+  clock_.forEachSubNet([&](const ClockSubNet& subNet) {
+    subNet.forEachSink([&](const ClockInst* inst) { connected.insert(inst); });
+  });
+  unsigned numLeftOut = 0;
+  const ClockInst* leftOut = nullptr;
+  clock_.forEachSink([&](const ClockInst& sink) {
+    if (!connected.contains(&sink)) {
+      if (leftOut == nullptr) {
+        leftOut = &sink;
+      }
+      ++numLeftOut;
+    }
+  });
+  if (numLeftOut > 0) {
+    logger_->error(CTS,
+                   138,
+                   "{} of the {} sinks of clock net {} are not in the clock "
+                   "tree, {} among them.",
+                   numLeftOut,
+                   clock_.getNumSinks(),
+                   clock_.getName(),
+                   leftOut->getName());
+  }
 }
 
 void HTreeBuilder::createSingleBufferClockNet()
@@ -2287,6 +2575,7 @@ SegmentBuilder::SegmentBuilder(const std::string& instPrefix,
                                const Point<double>& root,
                                const Point<double>& target,
                                const std::vector<unsigned>& techCharWires,
+                               const LevelBuffering::Plan* modelPlan,
                                Clock& clock,
                                ClockSubNet& drivingSubNet,
                                const TechChar& techChar,
@@ -2297,6 +2586,7 @@ SegmentBuilder::SegmentBuilder(const std::string& instPrefix,
       root_(root),
       target_(target),
       techCharWires_(techCharWires),
+      modelPlan_(modelPlan),
       techChar_(&techChar),
       techCharDistUnit_(techCharDistUnit),
       clock_(&clock),
@@ -2310,6 +2600,51 @@ void SegmentBuilder::build(const std::string& forceBuffer)
   const double lengthX = std::abs(root_.getX() - target_.getX());
   const bool isLowToHiX = root_.getX() < target_.getX();
   const bool isLowToHiY = root_.getY() < target_.getY();
+
+  // Model plan: buffers of the plan's master at its offsets along the segment.
+  if (modelPlan_ != nullptr && modelPlan_->feasible) {
+    // No offsets: the segment is plain wire.
+    if (modelPlan_->offsets.empty()) {
+      return;
+    }
+    const double totalLength
+        = lengthX + std::abs(root_.getY() - target_.getY());
+    const std::string master
+        = !forceBuffer.empty() ? forceBuffer : modelPlan_->master->name();
+
+    for (const double fraction : modelPlan_->offsets) {
+      const double connectionLength = fraction * totalLength;
+
+      double x = std::numeric_limits<double>::max();
+      double y = std::numeric_limits<double>::max();
+      if (connectionLength < lengthX) {
+        y = root_.getY();
+        x = isLowToHiX ? (root_.getX() + connectionLength)
+                       : (root_.getX() - connectionLength);
+      } else {
+        x = target_.getX();
+        y = isLowToHiY ? (root_.getY() + (connectionLength - lengthX))
+                       : (root_.getY() - (connectionLength - lengthX));
+      }
+
+      Point<double> bufferLoc(x, y);
+      Point<double> legalBufferLoc
+          = tree_->legalizeOneBuffer(bufferLoc, master);
+      tree_->commitMoveLoc(bufferLoc, legalBufferLoc);
+      ClockInst& newBuffer = clock_->addClockBuffer(
+          instPrefix_ + std::to_string(numBufferLevels_),
+          master,
+          legalBufferLoc.getX() * techCharDistUnit_,
+          legalBufferLoc.getY() * techCharDistUnit_);
+      tree_->addTreeLevelBuffer(&newBuffer);
+      drivingSubNet_->addInst(newBuffer);
+      drivingSubNet_
+          = &clock_->addSubNet(netPrefix_ + std::to_string(numBufferLevels_));
+      drivingSubNet_->addInst(newBuffer);
+      ++numBufferLevels_;
+    }
+    return;
+  }
 
   double connectionLength = 0.0;
   for (unsigned techCharWireIdx : techCharWires_) {

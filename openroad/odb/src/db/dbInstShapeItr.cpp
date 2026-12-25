@@ -18,6 +18,7 @@ dbInstShapeItr::dbInstShapeItr(bool expand_vias)
   type_ = ALL;
   via_ = nullptr;
   expand_vias_ = expand_vias;
+  prev_state_ = kInit;
 }
 
 void dbInstShapeItr::begin(dbInst* inst, IteratorType type)
@@ -47,20 +48,6 @@ void dbInstShapeItr::getViaBox(dbBox* box, dbShape& shape)
   b.moveDelta(via_pt_.getX(), via_pt_.getY());
   transform_.apply(b);
   shape.setViaBox(via_, box->getTechLayer(), b);
-}
-
-void dbInstShapeItr::getShape(dbBox* box, dbShape& shape)
-{
-  Rect r = box->getBox();
-  transform_.apply(r);
-
-  dbTechVia* via = box->getTechVia();
-
-  if (via) {
-    shape.setVia(via, r);
-  } else {
-    shape.setSegment(box->getTechLayer(), r);
-  }
 }
 
 bool dbInstShapeItr::next(dbShape& shape)
@@ -118,7 +105,7 @@ next_state:
         ++box_itr_;
 
         if ((!expand_vias_) || (!box->isVia())) {
-          getShape(box, shape);
+          shape.setFromBox(box, transform_);
           return true;
         }
 
@@ -142,7 +129,7 @@ next_state:
       ++box_itr_;
 
       if ((!expand_vias_) || (!box->isVia())) {
-        getShape(box, shape);
+        shape.setFromBox(box, transform_);
         return true;
       }
 

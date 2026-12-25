@@ -1,14 +1,16 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("@rules_python//python:defs.bzl", "py_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2025, The OpenROAD Authors
 
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
 COMPULSORY_TESTS = [
     "45_gcd",
+    "diff_spef",
     "dup_pattern_names",
     "ext_pattern",
     "gcd",
@@ -20,6 +22,7 @@ COMPULSORY_TESTS = [
     "colinear_vertices_inside_bpin",
     "perpendicular_route_touching_bterm",
     "perpendicular_route_touching_iterm",
+    "rc_estimate",
     "rules_without_layer_data",
     "rules_without_layer_resistance",
     "rules_without_layer_resistance_lef_res",
@@ -94,11 +97,20 @@ filegroup(
                 test_name + ".*",
             ],
         ) + {
+            "diff_spef": [
+                "net_name_consistency.def",
+                "net_name_consistency.v",
+            ],
             "ext_pattern": ["generate_pattern.defok"],
             "gcd": ["ext_pattern.rules"],
             "no_merging": [
                 "ext_pattern.rules",
                 "gcd.def",
+            ],
+            "rc_estimate": [
+                "rc_estimate_40corners.rcx.model",
+                "rc_estimate_no_layers.rcx.model",
+                "rcx_v2/data/3corners.rcx.model",
             ],
             "rules_without_layer_data": ["gcd.def"],
             "rules_without_layer_resistance": ["gcd.def"],
@@ -140,6 +152,7 @@ test_suite(
 cc_test(
     name = "rcx_unittest",
     srcs = [
+        "AthPoolTest.cpp",
         "TestExtractor.cpp",
         "ext2dBoxTest.cpp",
     ],
@@ -152,18 +165,12 @@ cc_test(
     ],
 )
 
-py_test(
+man_tcl_check_test(
     name = "rcx_man_tcl_check",
-    srcs = ["rcx_man_tcl_check.py"],
-    data = ["//openroad/rcx:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
-    ],
-    deps = ["//docs/src/scripts:extract_utils"],
+    module = "rcx",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "rcx_readme_msgs_check",
     data = [
         "//openroad/rcx:doc_files",

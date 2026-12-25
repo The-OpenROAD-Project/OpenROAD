@@ -281,7 +281,7 @@ Bazel is the supported build system.
 Install the dependencies, then build and install OpenROAD:
 
 ``` shell
-sudo ./etc/DependencyInstaller.sh -bazel
+sudo ./etc/DependencyInstaller.sh
 bazelisk run --//:platform=gui //:install
 ```
 
@@ -289,7 +289,7 @@ See [Installing OpenROAD](docs/user/Build.md) for the CLI-only build.
 To skip the build, use one of these options:
 
 - [Prebuilt binaries](docs/user/Build.md#build-with-prebuilt-binaries),
-  from [OpenROAD VaultLink](https://vaultlink.precisioninno.com/).
+  from [GitHub Releases](https://github.com/The-OpenROAD-Project/OpenROAD/releases).
 - [Docker](docs/user/Build.md#build-with-docker).
 
 See [Building and testing with Bazel](docs/user/Bazel.md) for tests and build configurations.
@@ -372,12 +372,12 @@ gcd_nangate45            368     564  8.8     0.112    -0.015     -0.1    0.004 
 
 To update a failing regression, follow the instructions below:
 
-```tcl
+```shell
 # update log files (i.e. *ok)
 save_ok <TEST_NAME>
 
 # update "*.metrics" for tests that use flow test
-save_flow_metrics <TEST_NAME> 
+save_flow_metrics <TEST_NAME>
 
 # update "*.metrics_limits" files
 save_flow_metrics_limits <TEST_NAME>

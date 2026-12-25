@@ -122,6 +122,7 @@ def make_design(tech):
     logger.suppressMessage(utl.RSZ, 505)
     logger.suppressMessage(utl.RSZ, 506)
     logger.suppressMessage(utl.RSZ, 507)
+    logger.suppressMessage(utl.RSZ, 508)
     logger.suppressMessage(utl.PDN, 500)
 
     return design

@@ -17,12 +17,12 @@
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -9.020 |     -341.5 |     48 | capture_66/D
-     180* |      40 |      59 |        9 |      3 |     9 |    +4.0% |   -6.234 |     -225.5 |     48 | capture_66/D
-    final |      40 |      59 |        9 |      3 |     9 |    +4.0% |   -6.234 |     -225.5 |     45 | capture_66/D
+     176* |      40 |      58 |        7 |      3 |     9 |    +3.4% |   -6.026 |     -221.6 |     48 | capture_53/D
+    final |      40 |      58 |        7 |      3 |     9 |    +3.4% |   -6.026 |     -221.6 |     45 | capture_53/D
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0059] Removed 40 buffers.
-[INFO RSZ-0040] Inserted 9 buffers.
-[INFO RSZ-0051] Resized 59 instances: 59 up, 0 up match, 0 down, 0 VT
+[INFO RSZ-0040] Inserted 7 buffers.
+[INFO RSZ-0051] Resized 58 instances: 58 up, 0 up match, 0 down, 0 VT
 [INFO RSZ-0043] Swapped pins on 9 instances.
 [INFO RSZ-0049] Cloned 3 instances.
 [WARNING RSZ-0062] Unable to repair all setup violations.
@@ -54,7 +54,7 @@ Path Type: max
 
 
 Startpoint: launch_50 (rising edge-triggered flip-flop clocked by core_clock)
-Endpoint: capture_66 (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: capture_53 (rising edge-triggered flip-flop clocked by core_clock)
 Path Group: core_clock
 Path Type: max
 
@@ -86,24 +86,24 @@ Path Type: max
    0.1755    8.9137 v inst20/ZN (gf180mcu_fd_sc_mcu9t5v0__oai21_4)
    0.4459    9.3596 ^ inst21/ZN (gf180mcu_fd_sc_mcu9t5v0__aoi221_4)
    0.6520   10.0116 v inst22/ZN (gf180mcu_fd_sc_mcu9t5v0__xnor2_2)
-   0.5416   10.5532 ^ inst23/ZN (gf180mcu_fd_sc_mcu9t5v0__aoi222_4)
-   0.4732   11.0264 ^ inst24/Z (gf180mcu_fd_sc_mcu9t5v0__and4_4)
-   0.3437   11.3701 v inst25/ZN (gf180mcu_fd_sc_mcu9t5v0__aoi211_4)
-   0.4283   11.7984 v rebuffer2/Z (gf180mcu_fd_sc_mcu9t5v0__buf_12)
-   0.6955   12.4939 v inst25_neighbor27/Z (gf180mcu_fd_sc_mcu9t5v0__mux2_4)
-   0.0000   12.4939 v capture_66/D (gf180mcu_fd_sc_mcu9t5v0__dffq_2)
-            12.4939   data arrival time
+   0.5429   10.5545 ^ inst23/ZN (gf180mcu_fd_sc_mcu9t5v0__aoi222_4)
+   0.4503   11.0048 ^ inst24/Z (gf180mcu_fd_sc_mcu9t5v0__and4_4)
+   0.2522   11.2570 ^ rebuffer10/Z (gf180mcu_fd_sc_mcu9t5v0__buf_12)
+   0.2396   11.4966 v clone2/ZN (gf180mcu_fd_sc_mcu9t5v0__aoi211_4)
+   0.7961   12.2928 v inst25_neighbor15/Z (gf180mcu_fd_sc_mcu9t5v0__mux2_4)
+   0.0000   12.2928 v capture_53/D (gf180mcu_fd_sc_mcu9t5v0__dffq_2)
+            12.2928   data arrival time
 
    6.5000    6.5000   clock core_clock (rise edge)
    0.0000    6.5000   clock network delay (ideal)
    0.0000    6.5000   clock reconvergence pessimism
-             6.5000 ^ capture_66/CLK (gf180mcu_fd_sc_mcu9t5v0__dffq_2)
-  -0.2396    6.2604   library setup time
-             6.2604   data required time
+             6.5000 ^ capture_53/CLK (gf180mcu_fd_sc_mcu9t5v0__dffq_2)
+  -0.2332    6.2668   library setup time
+             6.2668   data required time
 -------------------------------------------------------------
-             6.2604   data required time
-           -12.4939   data arrival time
+             6.2668   data required time
+           -12.2928   data arrival time
 -------------------------------------------------------------
-            -6.2336   slack (VIOLATED)
+            -6.0260   slack (VIOLATED)
 
 

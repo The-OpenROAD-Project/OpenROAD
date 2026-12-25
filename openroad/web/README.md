@@ -185,35 +185,47 @@ save_image
 | Switch Name | Description |
 | -------------- | ---------------------------------------------- |
 | `-web` | Use the web tile renderer instead of the GUI renderer. Does not require a display or a running web server. Implied when OpenROAD is built without Qt. |
-| `-area` | Bounding box in microns `{x0 y0 x1 y1}`. Default: the whole design -- the die area unioned with the block bounding box -- plus a 5% margin. |
+| `-area` | Bounding box in microns `{x0 y0 x1 y1}`. Default: the whole design -- the die area unioned with the block bounding box -- plus a 5% margin. An area outside the design holds only the background and any labels placed in it. |
 | `-width` | Output image width in pixels. Cannot be used with `-resolution`. |
 | `-resolution` | Resolution in microns per pixel. Minimum: 1 DBU per pixel. Cannot be used with `-width`. |
 | `-display_option` | Repeatable visibility overrides as `{control value}` pairs. See [Display option keys](#display-option-keys) below. |
-| `path` | Output PNG file path. |
+| `path` | Output PNG file path. With `-web`, a path that does not end in `.png` gets `.png` added. |
 
 When using `-web`, if neither `-width` nor `-resolution` is specified, the
 image defaults to 1024 pixels wide. The maximum image dimension is 16384
 pixels; larger requests are clamped automatically.
 
-The image is opaque: it is painted on the Background color of the browser that
-last synced its display state, and on black — the default of both GUIs — when
-none has, as with a plain headless run.
+With no Qt window open, `-web` draws what the `gui::set_display_controls`
+calls have chosen, with the same paths and defaults as the Qt display controls,
+and over it the DRC markers of `gui::select_marker_category` and the selection
+and highlight groups from `select`, as the Qt GUI does. That is how one script,
+such as ORFS's `save_images.tcl`, can save the same views with either renderer.
+
+The image is opaque: it is painted on the `Misc/Background` color a script has
+set, else on the Background color of the browser that last synced its display
+state, and on black — the default of both GUIs — when neither has, as with a
+plain headless run.
 
 #### Display option keys (web mode)
 
-Display options control which elements are rendered when using `-web`.
-Each option is a `{key value}` pair where the key matches a visibility
-field and the value is a Tcl boolean (`true`/`false`, `1`/`0`, `yes`/`no`,
-`on`/`off`); any other value is an error.
+Display options control which elements are rendered when using `-web`, for
+that image only. Each option is a `{key value}` pair where the value is a Tcl
+boolean (`true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off`); any other value is
+an error. The key is either one of the visibility fields below or a display
+control path such as `Nets/Power` or `Instances/*`, matched the way
+`gui::set_display_controls` matches it. Any other key is an error.
 
 | Key | Default | Description |
 | --- | ------- | ----------- |
 | `stdcells` | true | Standard cells |
+| `std_physical` | `stdcells` | Liberty cells with no ports, such as decaps |
+| `std_other` | `stdcells` | Cells with no Liberty cell that are not core masters |
 | `macros` | true | Macros |
 | `routing` | true | Signal routing |
 | `special_nets` | true | Power/ground straps |
-| `pins` | true | Instance pins |
+| `pins` | true | IO pin shapes |
 | `pin_markers` | true | IO pin direction markers |
+| `inst_pins` | true | Instance pins |
 | `blockages` | true | Blockages |
 | `net_signal` | true | Signal nets |
 | `net_power` | true | Power nets |
@@ -266,18 +278,17 @@ save_image -web -resolution 0.1 layout.png
 save_image -web -area {0 0 100 100} -width 2048 region.png
 
 # Hide routing and power nets
-save_image -web -display_option {routing false} \
-                -display_option {net_power false} \
-                layout.png
+save_image -web -display_option {routing false} -display_option {net_power false} layout.png
+
+# The same, by display-control paths
+save_image -web -display_option {{Shape Types/Routing/*} false} -display_option {Nets/Power false} layout.png
 
 # Save with RUDY congestion heatmap overlay
 save_image -web -display_option {rudy true} layout_rudy.png
 
 # Plot the instance groups, here MPL's clustering (one color per group)
 rtl_macro_placer -keep_clustering_data
-save_image -web -width 1200 \
-                -display_option {cluster_view true} \
-                clusters.png
+save_image -web -width 1200 -display_option {cluster_view true} clusters.png
 
 # Save with global routing congestion heatmap overlay
 save_image -web -display_option {routing_congestion true} layout_congestion.png
@@ -318,7 +329,7 @@ save_animated_gif
 | `-start` | Open a new GIF stream and return its key. Requires `path`; the frame options are ignored. |
 | `-add` | Capture the design's current state as one frame. Takes no `path`. |
 | `-end` | Finalize and close the GIF. Takes no `path`. |
-| `-area` | Bounding box in microns `{x0 y0 x1 y1}`. The default is the whole design -- the die area unioned with the block bounding box -- plus a 5% margin. |
+| `-area` | Bounding box in microns `{x0 y0 x1 y1}`. The default is the whole design -- the die area unioned with the block bounding box -- plus a 5% margin. An area outside the design holds only the background and any labels placed in it. |
 | `-width` | Frame width in pixels. The type is `int`, and must be positive. Cannot be used with `-resolution`. The default is `1024`. |
 | `-resolution` | Resolution in microns per pixel. The type is `float`, and must be positive; it is raised to 1 DBU per pixel if finer. Cannot be used with `-width`. |
 | `-delay` | Time each frame is shown, in hundredths of a second. The type is `int`, and must be positive. The default is `250`, i.e. 2.5 seconds. |
@@ -355,9 +366,7 @@ save_animated_gif -add -resolution 0.1
 save_animated_gif -end
 
 # Zoom in on a region and show only routing
-save_animated_gif -add -area {0 0 100 100} \
-                       -display_option {stdcells false} \
-                       -display_option {routing true}
+save_animated_gif -add -area {0 0 100 100} -display_option {stdcells false} -display_option {routing true}
 ```
 
 ### Save Report
@@ -377,8 +386,8 @@ web_save_report
 
 | Switch Name | Description |
 | ----------- | ------------------------------------------------- |
-| `-setup_paths` | Maximum number of setup timing paths to include. Default: `100`. |
-| `-hold_paths` | Maximum number of hold timing paths to include. Default: `100`. |
+| `-setup_paths` | Maximum number of setup timing paths per path group to include, at most 10000 in all. Default: `100`. |
+| `-hold_paths` | Maximum number of hold timing paths per path group to include, at most 10000 in all. Default: `100`. |
 | `path` | Output HTML file path. |
 
 The report includes:
@@ -467,6 +476,16 @@ whichever one synced last.
 
 Because Tcl commands typed into the browser console run on the server, this is
 normally invoked from the viewer's own console after arranging the panel.
+
+This command is not `gui::save_display_controls`. With no Qt window open,
+`gui::set_display_controls`, `gui::check_display_controls`,
+`gui::save_display_controls`, `gui::restore_display_controls` and `gui::fit`
+act on a copy of the Qt display-control tree kept on the server, with the
+same paths and defaults; `select`, `gui::clear_selections`,
+`gui::clear_highlights` and `gui::select_marker_category` act on a selection
+kept there too. That copy works in a build without Qt and needs no running
+server, but it is separate from what a browser shows. Of the colors, only
+`Misc/Background` is kept there.
 
 ### Restore Display Controls
 
@@ -617,22 +636,14 @@ remove_menu_item
 
 ```tcl
 # A button that reports the current worst slack
-create_toolbar_button -text "Worst slack" \
-                      -script {report_worst_slack} \
-                      -icon "⏱" \
-                      -tooltip "Report the worst setup slack" \
-                      -echo
+create_toolbar_button -text "Worst slack" -script {report_worst_slack} -icon "⏱" -tooltip "Report the worst setup slack" -echo
 
 # A two-state button, running one script when switched on and another off
-create_toolbar_button -name drt_debug -text "DRT maze" -toggle \
-                      -script {set_debug_level DRT maze 1} \
-                      -script_off {set_debug_level DRT maze 0}
+create_toolbar_button -name drt_debug -text "DRT maze" -toggle -script {set_debug_level DRT maze 1} -script_off {set_debug_level DRT maze 0}
 remove_toolbar_button drt_debug
 
 # A menu item under a submenu of its own
-create_menu_item -name checkpoint -path "Flow/Checkpoints" \
-                 -text "Write DB..." -shortcut "Ctrl+S" \
-                 -script {write_db checkpoint.odb}
+create_menu_item -name checkpoint -path "Flow/Checkpoints" -text "Write DB..." -shortcut "Ctrl+S" -script {write_db checkpoint.odb}
 remove_menu_item checkpoint
 ```
 
@@ -701,6 +712,14 @@ The viewer's JavaScript libraries come from npm, pinned in `package.json` and
 (`//openroad/web:app_bundle`), inlines the stylesheets into `index.html`, and embeds
 the result, so the browser only talks to the OpenROAD process.
 
+The sources go through `tsc` first (`//openroad/web:app_ts`, configured by
+`tsconfig.json`), which writes them to `out/` in the output tree: `.ts` modules
+are type-checked strictly and compiled, `.js` modules are copied, and esbuild
+bundles `out/`. The tests import the modules from there too. The `.js` modules
+are also type-checked loosely by `//openroad/web:checkjs`; a file that starts with
+`// @ts-nocheck` is skipped until it is converted
+([#11885](https://github.com/The-OpenROAD-Project/OpenROAD/issues/11885)).
+
 | Package | Used for |
 | --- | --- |
 | `leaflet` | the tiled layout view |
@@ -717,8 +736,19 @@ A saved report inlines a second bundle, `//openroad/web:report_bundle`, built fr
 `netlistsvg` and `three` reach the page.
 
 `netlistsvg` is bundled from its compiled sources rather than its prebuilt
-browser bundle. `package.json` drops its command-line dependencies through
-`pnpm.overrides`, and `esbuild.config.mjs` hands it `elkjs`'s browser build.
+browser bundle. `pnpm-workspace.yaml` drops its command-line dependencies
+through `overrides`, and `esbuild.config.mjs` hands it `elkjs`'s browser build.
+
+Bazel's ESLint formatter loads Chalk from ESLint's dependencies.
+ESLint 10 dropped Chalk, so `packageExtensions` in `pnpm-workspace.yaml` keeps
+Chalk 4 available to the formatter.
+
+Both Bazel (`MODULE.bazel`) and Dependabot read the pinned pnpm version from
+`"packageManager"` in `package.json` (kept in sync with
+`openroad/web/test/package.json`). Keep that version on a release listed in
+`aspect_rules_js`'s `versions.bzl` (including `@pnpm/exe.*` binaries for pnpm
+12+). pnpm 12 writes a two-document `pnpm-lock.yaml` whose leading document
+locks `packageManagerDependencies`.
 
 To add or upgrade a library:
 
@@ -751,6 +781,11 @@ There are a set of regression tests in `./test`.
 ```shell
 bazelisk test //openroad/web/test/...
 ```
+
+`//openroad/web/test:eslint_test` lints the viewer's sources, the tests, and
+`esbuild.config.mjs` with the rules in `eslint.config.mjs`, and is also part of
+`bazelisk test //:lint_test`. ESLint is a `devDependency` in `package.json`, so
+the bundle leaves it out.
 
 ## License
 

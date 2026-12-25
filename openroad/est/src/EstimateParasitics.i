@@ -145,6 +145,18 @@ add_signal_layer_cmd(odb::dbTech *tech,
   estimate_parasitics->addSignalLayer(tech, layer);
 }
 
+void
+clear_clk_layers_cmd(odb::dbTech *tech)
+{
+  getEstimateParasitics()->clearClkLayers(tech);
+}
+
+void
+clear_signal_layers_cmd(odb::dbTech *tech)
+{
+  getEstimateParasitics()->clearSignalLayers(tech);
+}
+
 double
 layer_resistance(odb::dbTechLayer *layer,
                  const Scene *corner)
@@ -249,6 +261,8 @@ estimate_parasitics_cmd(ParasiticsSrc src, const char* path)
 {
   ensureLinked();
   est::EstimateParasitics *estimate_parasitics = getEstimateParasitics();
+  // Reject the source before the SPEF files below are created and truncated.
+  estimate_parasitics->checkParasiticsSrc(src);
   std::map<Scene*, std::ostream*> spef_files;
   if (path != nullptr && std::strlen(path) > 0) {
     std::string file_path(path);

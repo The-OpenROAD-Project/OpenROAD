@@ -4,6 +4,7 @@
 #include "RepairHold.hh"
 
 #include <algorithm>
+#include <cstddef>
 #include <limits>
 #include <optional>
 #include <string>
@@ -240,9 +241,11 @@ void RepairHold::filterHoldBuffers(sta::LibertyCellSeq& hold_buffers)
   resizer_->getBufferList(buffer_list);
 
   // Pick the least leaky VT for multiple VTs
+  // One identified VT leaves nothing to choose between.  Filtering on it
+  // would drop the buffers without an implant layer in a mixed library.
   int best_vt_index = -1;
   int num_vt = resizer_->lib_data_->sorted_vt_categories.size();
-  if (num_vt > 0) {
+  if (num_vt > 1) {
     best_vt_index = resizer_->lib_data_->sorted_vt_categories[0].first.vt_index;
   }
 
@@ -412,6 +415,7 @@ bool RepairHold::repairHold(sta::VertexSeq& ends,
   findHoldViolations(ends, hold_margin, worst_slack, hold_failures);
   inserted_buffer_count_ = 0;
   resize_count_ = 0;
+  print_interval_ = printInterval(search_->endpoints().size());
   if (!hold_failures.empty()) {
     logger_->info(RSZ,
                   46,
@@ -482,6 +486,13 @@ bool RepairHold::repairHold(sta::VertexSeq& ends,
                   inserted_buffer_count_);
 
   return repaired;
+}
+
+int RepairHold::printInterval(const size_t endpoint_count)
+{
+  const int interval = static_cast<int>(
+      std::min<size_t>(endpoint_count / 1000, max_print_interval_ / 10) * 10);
+  return std::clamp(interval, min_print_interval_, max_print_interval_);
 }
 
 sta::Slack RepairHold::holdSlack(sta::Vertex* end) const

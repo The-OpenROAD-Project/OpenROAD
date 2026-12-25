@@ -12,8 +12,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -31,6 +33,7 @@
 
 #include "boost/asio/io_context.hpp"
 #include "boost/asio/ip/address.hpp"
+#include "boost/asio/ip/host_name.hpp"
 #include "boost/beast/core/string.hpp"
 #include "boost/beast/http/field.hpp"
 #include "boost/beast/http/message.hpp"
@@ -661,6 +664,19 @@ bool launchesThroughBrowserEnv(const BrowserEnv& env)
          && env.browser.ends_with("/helpers/browser.sh");
 }
 
+std::vector<std::string> browserLaunchCommand(const BrowserEnv& env,
+                                              const std::string& url)
+{
+  if (launchesThroughBrowserEnv(env)) {
+    return {env.browser, url};
+  }
+#ifdef __APPLE__
+  return {"open", url};
+#else
+  return {"xdg-open", url};
+#endif
+}
+
 LaunchSkip browserLaunchSkipReason(const BrowserLaunch mode,
                                    const BrowserEnv& env)
 {
@@ -1083,6 +1099,9 @@ static boost::json::object serializeProperty(
     boost::json::array children;
     children.reserve(sel_set->size());
     for (const auto& sel : *sel_set) {
+      if (!sel) {
+        continue;
+      }
       boost::json::object child;
       int id = storeSelectable(selectables, sel);
       child["name"] = sel.getName();
@@ -1927,6 +1946,7 @@ static boost::json::object serializeHeatMapOption(
 static boost::json::object serializeHeatMap(web::HeatMapDataSource& source,
                                             const bool active)
 {
+  const std::scoped_lock lock(source.useMutex());
   if (active) {
     source.ensureMap();
   }
@@ -2604,11 +2624,11 @@ WebSocketResponse SelectHandler::handleContextAction(
     };
     auto clearFocusNets = [&]() {
       std::lock_guard<std::mutex> flock(state.focus_nets_mutex);
-      state.focus_net_ids.clear();
+      state.focus_net_names.clear();
     };
     auto clearRouteGuides = [&]() {
       std::lock_guard<std::mutex> rlock(state.route_guides_mutex);
-      state.route_guide_net_ids.clear();
+      state.route_guide_net_names.clear();
     };
 
     int connected_count = 0;
@@ -3871,8 +3891,12 @@ WebSocketResponse SelectHandler::handleHover(const WebSocketRequest& req,
   return resp;
 }
 
-WebSocketResponse SelectHandler::handleSetFocusNets(const WebSocketRequest& req,
-                                                    SessionState& state)
+// Applies a set_focus_nets or set_route_guides request to `names`; "add" takes
+// only a net that exists.
+static WebSocketResponse updateNetNames(const WebSocketRequest& req,
+                                        const odb::dbBlock* block,
+                                        std::mutex& mutex,
+                                        std::set<std::string>& names)
 {
   WebSocketResponse resp;
   resp.id = req.id;
@@ -3881,23 +3905,21 @@ WebSocketResponse SelectHandler::handleSetFocusNets(const WebSocketRequest& req,
     const std::string action = std::string(req.json.at("action").as_string());
     const std::string net_name
         = std::string(req.json.at("net_name").as_string());
-    std::lock_guard<std::mutex> lock(state.focus_nets_mutex);
+    const std::scoped_lock lock(mutex);
     if (action == "clear") {
-      state.focus_net_ids.clear();
-    } else {
-      odb::dbBlock* block = gen_->getBlock();
-      odb::dbNet* net = block ? block->findNet(net_name.c_str()) : nullptr;
-      if (net) {
-        if (action == "add") {
-          state.focus_net_ids.insert(net->getId());
-        } else if (action == "remove") {
-          state.focus_net_ids.erase(net->getId());
-        }
+      names.clear();
+    } else if (action == "remove") {
+      names.erase(net_name);
+    } else if (action == "add" && block) {
+      // findNet reads up to the first NUL; keep only a net's exact name.
+      const odb::dbNet* net = block->findNet(net_name.c_str());
+      if (net && net->getName() == net_name) {
+        names.insert(net_name);
       }
     }
     boost::json::object root;
     root["ok"] = 1;
-    root["count"] = static_cast<int>(state.focus_net_ids.size());
+    root["count"] = static_cast<int>(names.size());
     writePayload(resp, root);
   } catch (const std::exception& e) {
     resp.type = WebSocketResponse::kError;
@@ -3905,6 +3927,13 @@ WebSocketResponse SelectHandler::handleSetFocusNets(const WebSocketRequest& req,
     resp.payload.assign(err.begin(), err.end());
   }
   return resp;
+}
+
+WebSocketResponse SelectHandler::handleSetFocusNets(const WebSocketRequest& req,
+                                                    SessionState& state)
+{
+  return updateNetNames(
+      req, gen_->getBlock(), state.focus_nets_mutex, state.focus_net_names);
 }
 
 WebSocketResponse SelectHandler::handleSelectFanoutBin(
@@ -4227,37 +4256,10 @@ WebSocketResponse SelectHandler::handleSetRouteGuides(
     const WebSocketRequest& req,
     SessionState& state)
 {
-  WebSocketResponse resp;
-  resp.id = req.id;
-  resp.type = WebSocketResponse::kJson;
-  try {
-    const std::string action = std::string(req.json.at("action").as_string());
-    const std::string net_name
-        = std::string(req.json.at("net_name").as_string());
-    std::lock_guard<std::mutex> lock(state.route_guides_mutex);
-    if (action == "clear") {
-      state.route_guide_net_ids.clear();
-    } else {
-      odb::dbBlock* block = gen_->getBlock();
-      odb::dbNet* net = block ? block->findNet(net_name.c_str()) : nullptr;
-      if (net) {
-        if (action == "add") {
-          state.route_guide_net_ids.insert(net->getId());
-        } else if (action == "remove") {
-          state.route_guide_net_ids.erase(net->getId());
-        }
-      }
-    }
-    boost::json::object root;
-    root["ok"] = 1;
-    root["count"] = static_cast<int>(state.route_guide_net_ids.size());
-    writePayload(resp, root);
-  } catch (const std::exception& e) {
-    resp.type = WebSocketResponse::kError;
-    const std::string err = std::string("server error: ") + e.what();
-    resp.payload.assign(err.begin(), err.end());
-  }
-  return resp;
+  return updateNetNames(req,
+                        gen_->getBlock(),
+                        state.route_guides_mutex,
+                        state.route_guide_net_names);
 }
 
 WebSocketResponse SelectHandler::handleSnap(const WebSocketRequest& req)
@@ -5495,6 +5497,13 @@ void TimingHandler::registerRequests(RequestDispatcher& d)
         });
 }
 
+static ClockMode requestedClockMode(const boost::json::object& json)
+{
+  return jsonOr<std::string>(json, "clock_mode", "capture") == "launch"
+             ? ClockMode::kLaunch
+             : ClockMode::kCapture;
+}
+
 // The report a request's options select.  A highlight reruns the report its
 // path came from, so both requests must read the options the same way.
 static std::vector<TimingPathSummary> requestedReport(
@@ -5509,7 +5518,10 @@ static std::vector<TimingPathSummary> requestedReport(
           json, "slack_min", -std::numeric_limits<float>::max())),
       static_cast<float>(
           jsonOr<double>(json, "slack_max", std::numeric_limits<float>::max())),
-      jsonOr(json, "unconstrained", false));
+      jsonOr(json, "unconstrained", false),
+      jsonOr<std::vector<std::string>>(json, "path_groups", {}),
+      jsonOr<std::string>(json, "clock_name", ""),
+      requestedClockMode(json));
 }
 
 WebSocketResponse TimingHandler::handleTimingReport(const WebSocketRequest& req)
@@ -5518,11 +5530,19 @@ WebSocketResponse TimingHandler::handleTimingReport(const WebSocketRequest& req)
   resp.id = req.id;
   resp.type = WebSocketResponse::kJson;
   try {
-    std::lock_guard<std::mutex> lock(tcl_eval_->mutex);
-    auto paths = requestedReport(
-        *timing_report_,
-        req.json,
-        static_cast<int>(req.json.at("max_paths").as_int64()));
+    const int64_t max_paths = req.json.at("max_paths").as_int64();
+    if (max_paths < 0 || max_paths > TimingReport::kMaxPaths) {
+      return errorResponse(req.id,
+                           "\"max_paths\" is outside [0, "
+                               + std::to_string(TimingReport::kMaxPaths) + "]");
+    }
+    std::vector<TimingPathSummary> paths;
+    {
+      // Only STA needs the lock; serializing up to kMaxPaths paths does not.
+      const std::scoped_lock lock(tcl_eval_->mutex);
+      paths = requestedReport(
+          *timing_report_, req.json, static_cast<int>(max_paths));
+    }
     writePayload(resp, serializeTimingPaths(paths));
   } catch (const std::exception& e) {
     resp.type = WebSocketResponse::kError;
@@ -5802,19 +5822,18 @@ WebSocketResponse TimingHandler::handleSlackHistogram(
   resp.type = WebSocketResponse::kJson;
   try {
     std::lock_guard<std::mutex> lock(tcl_eval_->mutex);
-    // `path_groups` (array) requests a stacked per-group breakdown; the scalar
-    // `path_group` remains for the single/unfiltered case.
-    std::vector<std::string> path_groups;
-    if (auto* v = req.json.if_contains("path_groups")) {
-      for (const auto& e : v->as_array()) {
-        path_groups.emplace_back(e.as_string());
-      }
+    // A scalar `path_group` is a one-group `path_groups`.
+    auto path_groups
+        = jsonOr<std::vector<std::string>>(req.json, "path_groups", {});
+    const auto path_group = jsonOr<std::string>(req.json, "path_group", "");
+    if (path_groups.empty() && !path_group.empty()) {
+      path_groups.push_back(path_group);
     }
     auto histogram = timing_report_->getSlackHistogram(
         req.json.at("is_setup").as_bool(),
-        jsonOr<std::string>(req.json, "path_group", ""),
         jsonOr<std::string>(req.json, "clock_name", ""),
-        path_groups);
+        path_groups,
+        requestedClockMode(req.json));
     writePayload(resp, serializeSlackHistogram(histogram));
   } catch (const std::exception& e) {
     resp.type = WebSocketResponse::kError;
@@ -6166,6 +6185,22 @@ void TileHandler::syncHeatMapsLocked(SessionState& state)
   }
 }
 
+// The IDs of the named nets that exist now; names of destroyed nets drop out.
+static std::set<uint32_t> liveNetIds(const odb::dbBlock* block,
+                                     const std::set<std::string>& names)
+{
+  std::set<uint32_t> ids;
+  if (block == nullptr) {
+    return ids;
+  }
+  for (const std::string& name : names) {
+    if (odb::dbNet* net = block->findNet(name.c_str())) {
+      ids.insert(net->getId());
+    }
+  }
+  return ids;
+}
+
 WebSocketResponse TileHandler::handleTile(const WebSocketRequest& req,
                                           SessionState& state)
 {
@@ -6259,14 +6294,17 @@ WebSocketResponse TileHandler::handleTile(const WebSocketRequest& req,
       = (modules_layer && has_inst_colors) ? overlay_colors.get() : nullptr;
   const std::map<uint32_t, Color>* group_ptr
       = (clusters_layer && has_inst_colors) ? overlay_colors.get() : nullptr;
-  // Snapshot focus nets
-  std::set<uint32_t> focus_nets;
+  // Snapshot focus nets.  A focus whose nets are all gone still filters: it
+  // hides every net, as the client still lists the focus.
+  std::set<std::string> focus_names;
   {
     std::lock_guard<std::mutex> lock(state.focus_nets_mutex);
-    focus_nets = state.focus_net_ids;
+    focus_names = state.focus_net_names;
   }
+  const std::set<uint32_t> focus_nets
+      = liveNetIds(gen_->getBlock(), focus_names);
   const std::set<uint32_t>* focus_ptr
-      = focus_nets.empty() ? nullptr : &focus_nets;
+      = focus_names.empty() ? nullptr : &focus_nets;
 
   // Base tiles no longer carry highlights — those are rendered by the
   // overlay tile layer.  Pass empty vectors so renderTileBuffer skips
@@ -6579,16 +6617,18 @@ WebSocketResponse TileHandler::handleOverlayTile(const WebSocketRequest& req,
     // draws the guides of all focused nets at once.
     const bool focused_nets_guides
         = jsonOr(req.json, "focused_nets_guides", false);
-    std::set<uint32_t> route_guides;
+    std::set<std::string> route_guide_names;
     {
       std::lock_guard<std::mutex> lock(state.route_guides_mutex);
-      route_guides = state.route_guide_net_ids;
+      route_guide_names = state.route_guide_net_names;
     }
     if (focused_nets_guides) {
       std::lock_guard<std::mutex> lock(state.focus_nets_mutex);
-      route_guides.insert(state.focus_net_ids.begin(),
-                          state.focus_net_ids.end());
+      route_guide_names.insert(state.focus_net_names.begin(),
+                               state.focus_net_names.end());
     }
+    const std::set<uint32_t> route_guides
+        = liveNetIds(gen_->getBlock(), route_guide_names);
     const std::set<uint32_t>* route_guide_ptr
         = route_guides.empty() ? nullptr : &route_guides;
 
@@ -7012,6 +7052,7 @@ WebSocketResponse TileHandler::handleSetActiveHeatMap(
     if (!state.active_heatmap.empty()) {
       auto current = state.heatmaps.find(state.active_heatmap);
       if (current != state.heatmaps.end()) {
+        const std::scoped_lock source_lock(current->second->useMutex());
         current->second->onHide();
       }
     }
@@ -7029,6 +7070,7 @@ WebSocketResponse TileHandler::handleSetActiveHeatMap(
 
     const std::string json = buildHeatMapsPayloadLocked(state);
     if (shown != nullptr) {
+      const std::scoped_lock source_lock(shown->useMutex());
       shown->onShow();
     }
     resp.payload.assign(json.begin(), json.end());
@@ -7056,6 +7098,7 @@ WebSocketResponse TileHandler::handleSetHeatMap(const WebSocketRequest& req,
     }
 
     auto& source = *source_itr->second;
+    std::unique_lock<std::mutex> source_lock(source.useMutex());
     if (option == "rebuild") {
       source.destroyMap();
       source.ensureMap();
@@ -7086,6 +7129,8 @@ WebSocketResponse TileHandler::handleSetHeatMap(const WebSocketRequest& req,
       }
       source.setSettings(settings);
     }
+    // The payload takes each source's lock again.
+    source_lock.unlock();
 
     const std::string json = buildHeatMapsPayloadLocked(state);
     resp.payload.assign(json.begin(), json.end());
@@ -7169,8 +7214,19 @@ WebSocketResponse handleListDir(const WebSocketRequest& req)
 
   try {
     const std::string dir_str = std::string(req.json.at("path").as_string());
-    fs::path dir_path
-        = dir_str.empty() ? fs::current_path() : fs::path(dir_str);
+    fs::path dir_path;
+    if (dir_str.empty()) {
+      // Under `bazel run`, cwd is the binary's runfiles directory while
+      // BUILD_WORKING_DIRECTORY holds the user's actual working directory.
+      if (const char* bwd = std::getenv("BUILD_WORKING_DIRECTORY");
+          bwd != nullptr && *bwd != '\0' && fs::is_directory(bwd)) {
+        dir_path = fs::path(bwd);
+      } else {
+        dir_path = fs::current_path();
+      }
+    } else {
+      dir_path = fs::path(dir_str);
+    }
     dir_path = fs::canonical(dir_path);
 
     struct Entry
@@ -7211,6 +7267,12 @@ WebSocketResponse handleListDir(const WebSocketRequest& req)
     boost::json::object root;
     root["path"] = dir_path.string();
     root["parent"] = dir_path.parent_path().string();
+    // The browser may run on another machine, behind an ssh tunnel.
+    boost::system::error_code host_ec;
+    const std::string host = boost::asio::ip::host_name(host_ec);
+    if (!host_ec && !host.empty()) {
+      root["host"] = host;
+    }
     boost::json::array arr;
     arr.reserve(entries.size());
     for (const auto& entry : entries) {
