@@ -28,6 +28,7 @@ test_suite(
         ":coverity_bazel_rules_test",
         ":find_messages_test",
         ":test_whittle",
+        ":workflow_permissions_test",
     ],
 )
 
@@ -70,6 +71,14 @@ py_test(
     size = "small",
     srcs = ["find_messages_test.py"],
     data = ["find_messages.py"],
+)
+
+py_test(
+    name = "workflow_permissions_test",
+    size = "small",
+    srcs = ["workflow_permissions_test.py"],
+    data = ["//:github_workflows"],
+    deps = ["@openroad-pip//pyyaml"],
 )
 
 py_test(

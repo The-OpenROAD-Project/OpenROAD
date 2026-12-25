@@ -191,10 +191,62 @@ Each release includes a `.deb` package, an `.rpm` package, a `.tar.gz` archive, 
 For daily pre-releases, the `.deb` and `.tar.gz` filenames keep hyphens in the version (for example, `openroad_26Q4-4713-gc17e13f496_amd64.deb`), while the `.rpm` filename uses a dot between the commit count and `g<sha>` (for example, `openroad-26Q4-4713.gc17e13f496.x86_64.rpm`).
 Quarterly `.rpm` packages append `-1` as the release number (for example, `openroad-26Q4-1.x86_64.rpm`).
 
+### Install with one command
+
+This command shows a menu that asks where to install the newest quarterly release:
+
+```shell
+curl -fsSL https://packages.openroad.tools/install.sh | bash
+```
+
+- Choice 1 (default) installs the package for all users, in `/usr`.
+  It uses `sudo`, and the package manager installs the system libraries that OpenROAD needs.
+  On Rocky Linux 8, it installs `epel-release` if no enabled repository provides `xcb-util-cursor`.
+  On RHEL 8, enable EPEL 8 (or a mirror that provides `xcb-util-cursor`) before you run the script.
+  It works on the systems in the "Prebuilt Binaries" column of [Supported Operating Systems](../index.md#supported-operating-systems).
+- Choice 2 installs only for you, in `~/.local`, without `sudo`.
+  It works on Linux x86_64 with glibc 2.28 or later.
+  If system libraries are missing, the script lists them and stops before the download.
+  On the supported systems, it also shows the command that installs them.
+
+To select choice 2 without the menu, run:
+
+```shell
+curl -fsSL https://packages.openroad.tools/install.sh | bash -s user
+```
+
+Add options after `bash -s user` or `bash -s --`:
+
+| Option | Effect |
+| --- | --- |
+| `--stable` | Install the newest quarterly release (default). |
+| `--nightly` | Install the newest daily pre-release. |
+| `--version <tag>` | Install one release, for example `27Q1`. |
+| `--yes` | Ask nothing, for example in CI. Without `user`, install for all users. |
+| `--dry-run` | Print the commands and install nothing. |
+
+In a container or a CI job, download the script first, so that a failed download is an error.
+For example, these commands install the newest daily pre-release for all users:
+
+```shell
+curl -fsSL https://packages.openroad.tools/install.sh -o install.sh
+bash install.sh --nightly --yes
+```
+
+Run the same commands again to upgrade.
+
+### Install a downloaded package
+
 Verify the download checksum with `SHA256SUMS` before installing (`--ignore-missing` lets you verify a single downloaded package):
 
 ```shell
 sha256sum -c --ignore-missing SHA256SUMS
+```
+
+To check that the OpenROAD repository built a package, use the [GitHub CLI](https://cli.github.com) (releases published before attestation support was added have no attestation):
+
+```shell
+gh attestation verify openroad_<version>_amd64.deb -R The-OpenROAD-Project/OpenROAD
 ```
 
 On Debian 12 and 13, and Ubuntu 22.04, 24.04, and 26.04, install the `.deb` package:
@@ -246,7 +298,7 @@ sudo dnf install -y \
   dbus-libs fontconfig libxkbcommon libxkbcommon-x11
 ```
 
-Check the installation:
+### Check the installation
 
 ```shell
 openroad -version
@@ -287,17 +339,13 @@ Start a clean `ubuntu:26.04` container in interactive mode:
 docker run -it ubuntu:26.04
 ```
 
-Inside the container (running as `root`, so `sudo` is not needed), fetch the latest release tag from [GitHub Releases](https://github.com/The-OpenROAD-Project/OpenROAD/releases), download and verify the `.deb` package, and install it:
+Inside the container (running as `root`, so `sudo` is not needed), install the newest daily pre-release:
 
 ```shell
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates
-VERSION=$(curl -fsSL "https://api.github.com/repos/The-OpenROAD-Project/OpenROAD/releases?per_page=1" | grep -oE '"tag_name": *"[^"]+"' | cut -d'"' -f4 | sed -n '1p')
-curl -fsSLO "https://github.com/The-OpenROAD-Project/OpenROAD/releases/download/${VERSION}/openroad_${VERSION}_amd64.deb"
-curl -fsSLO "https://github.com/The-OpenROAD-Project/OpenROAD/releases/download/${VERSION}/SHA256SUMS"
-sha256sum -c --ignore-missing SHA256SUMS
-DEBIAN_FRONTEND=noninteractive apt-get install -y "./openroad_${VERSION}_amd64.deb"
+curl -fsSL https://packages.openroad.tools/install.sh | bash -s -- --nightly --yes
 openroad -version
 ```
 
-Set `VERSION=<tag>` instead to pin a specific release.
+Use `--version <tag>` instead of `--nightly` to pin a specific release.

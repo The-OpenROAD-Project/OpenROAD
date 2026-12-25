@@ -53,7 +53,7 @@ permissions:
   contents: read
 jobs:
   build:
-    name: Build and smoke-test release packages
+    name: Build release packages
     if: >-
       github.repository == 'The-OpenROAD-Project/OpenROAD'
       || github.event_name == 'workflow_dispatch'
@@ -78,8 +78,14 @@ jobs:
                 || (github.event_name == 'schedule' && 'master')
                 || github.ref
             }}
+          # git describe needs all commits and tags, but no old file contents.
           fetch-depth: 0
+          filter: blob:none
           submodules: recursive
+      - name: Lint the installer
+        # Pull requests run on GitHub-hosted runners, which have shellcheck.
+        if: github.event_name == 'pull_request'
+        run: shellcheck -x packaging/release/install.sh packaging/release/install_smoke.sh
       - name: Determine release version and idle-day skip
         id: version
         env:
@@ -172,37 +178,49 @@ jobs:
         if: steps.version.outputs.skip != 'true'
         env:
           OPENROAD_VERSION: ${{ steps.version.outputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          # Split the build into two invocations so C++ and ThinLTO actions hit
-          # Jenkins CI's Buildbarn remote cache: --config=release sets --stamp,
-          # which writes STABLE_STA_GIT_SHA1 into include/sta/StaConfig.hh
-          # (CI populates Buildbarn with --nostamp / STA_GIT_SHA1="unknown").
-          # Only //docs:man_pages needs --config=release for stamped footer
-          # dates; bazel/stamped_binary.bzl still stamps OPENROAD_VERSION into
-          # //:openroad on every in-repo build without --stamp.
-          set -x
-          bazel build \
-            --config=release \
-            --disk_cache= \
-            --remote_download_outputs=toplevel \
-            //docs:man_pages
-          if [[ -e "${RUNNER_TEMP}/release-man" ]]; then
+          copy_man_pages() {
+            if [[ -e "${RUNNER_TEMP}/release-man" ]]; then
+              chmod -R u+w "${RUNNER_TEMP}/release-man"
+              rm -rf "${RUNNER_TEMP}/release-man"
+            fi
+            mkdir -p "${RUNNER_TEMP}/release-man"
+            command cp -rL bazel-bin/docs/cat "${RUNNER_TEMP}/release-man/cat"
+            command cp -rL bazel-bin/docs/html "${RUNNER_TEMP}/release-man/html"
             chmod -R u+w "${RUNNER_TEMP}/release-man"
-            rm -rf "${RUNNER_TEMP}/release-man"
+          }
+          targets=(//:openroad //openroad/gui:desktop_entry //openroad/web:third_party_licenses)
+          set -x
+          if [[ "${EVENT_NAME}" == "pull_request" ]]; then
+            # A pull request publishes nothing, so its man pages do not need the
+            # commit date. Without the date, they come from the remote cache.
+            targets+=(//docs:man_pages)
+          else
+            # Split the build into two invocations so C++ and ThinLTO actions hit
+            # Jenkins CI's Buildbarn remote cache: --config=release sets --stamp,
+            # which writes STABLE_STA_GIT_SHA1 into include/sta/StaConfig.hh
+            # (CI populates Buildbarn with --nostamp / STA_GIT_SHA1="unknown").
+            # Only //docs:man_pages needs --config=release for stamped footer
+            # dates; bazel/stamped_binary.bzl still stamps OPENROAD_VERSION into
+            # //:openroad on every in-repo build without --stamp.
+            bazel build \
+              --config=release \
+              --disk_cache= \
+              --remote_download_outputs=toplevel \
+              //docs:man_pages
+            copy_man_pages
           fi
-          mkdir -p "${RUNNER_TEMP}/release-man"
-          command cp -rL bazel-bin/docs/cat "${RUNNER_TEMP}/release-man/cat"
-          command cp -rL bazel-bin/docs/html "${RUNNER_TEMP}/release-man/html"
-          chmod -R u+w "${RUNNER_TEMP}/release-man"
           bazel build \
             --config=opt \
             --disk_cache= \
             --remote_download_outputs=toplevel \
             --//:platform=gui \
-            //:openroad \
-            //openroad/gui:desktop_entry \
-            //openroad/web:third_party_licenses
+            "${targets[@]}"
+          if [[ "${EVENT_NAME}" == "pull_request" ]]; then
+            copy_man_pages
+          fi
       - name: Ensure runtime XCB libraries for version check
         if: steps.version.outputs.skip != 'true'
         run: |
@@ -222,85 +240,126 @@ jobs:
           MAN_CAT_SRC: ${{ runner.temp }}/release-man/cat
           MAN_HTML_SRC: ${{ runner.temp }}/release-man/html
         run: bash packaging/release/stage-payload.sh
-      - name: Build .deb package
-        if: steps.version.outputs.skip != 'true'
-        run: bash packaging/release/package-deb.sh
-      - name: Build .rpm package
-        if: steps.version.outputs.skip != 'true'
-        run: >-
-          docker run --rm -v "$PWD":/work -w /work rockylinux:9
-          bash /work/packaging/release/package-rpm.sh
-      - name: Build .tar.gz archive and SHA256SUMS
+      - name: Build .deb, .rpm, and .tar.gz packages and SHA256SUMS
         if: steps.version.outputs.skip != 'true'
         run: |
           set -euo pipefail
-          bash packaging/release/package-tarball.sh
+          # The three packages read the same payload and write different files.
+          { bash packaging/release/package-deb.sh 2>&1 | sed -u 's/^/[deb] /'; } &
+          deb_pid=$!
+          {
+            docker run --rm -v "$PWD":/work -w /work rockylinux:9 \
+              bash /work/packaging/release/package-rpm.sh 2>&1 | sed -u 's/^/[rpm] /'
+          } &
+          rpm_pid=$!
+          # Let all three finish before a failure ends the step.
+          status=0
+          bash packaging/release/package-tarball.sh || status=$?
+          wait "${deb_pid}" || status=$?
+          wait "${rpm_pid}" || status=$?
+          if [[ "${status}" != 0 ]]; then
+            echo "ERROR: A package build failed." >&2
+            exit "${status}"
+          fi
           (
             cd dist
             sha256sum openroad_*.deb openroad-*.x86_64.rpm openroad-*-linux-x86_64.tar.gz > SHA256SUMS
             cat SHA256SUMS
           )
-      - name: Smoke-test .deb packages (CLI + GUI)
-        if: steps.version.outputs.skip != 'true'
-        run: |
-          set -euo pipefail
-          for image in ubuntu:22.04 ubuntu:24.04 ubuntu:26.04 debian:12 debian:13; do
-            echo "::group::Smoke-test .deb (CLI + GUI) on ${image}"
-            docker run --rm \
-              -v "$PWD/dist:/dist:ro" \
-              -v "$PWD/packaging/release:/pkg:ro" \
-              "${image}" sh /pkg/smoke.sh deb both
-            if [[ "${RUNNER_ENVIRONMENT:-}" != "self-hosted" && "${image}" != "ubuntu:24.04" ]]; then
-              docker rmi "${image}" >/dev/null 2>&1 || true
-            fi
-            echo "::endgroup::"
-          done
-      - name: Smoke-test .tar.gz archive on Ubuntu 24.04 (CLI + GUI)
-        if: steps.version.outputs.skip != 'true'
-        run: |
-          set -euo pipefail
-          docker run --rm \
-            -v "$PWD/dist:/dist:ro" \
-            -v "$PWD/packaging/release:/pkg:ro" \
-            ubuntu:24.04 sh /pkg/smoke.sh tar both
-          if [[ "${RUNNER_ENVIRONMENT:-}" != "self-hosted" ]]; then
-            docker rmi ubuntu:24.04 >/dev/null 2>&1 || true
-          fi
-      - name: Smoke-test .rpm packages (CLI + GUI)
-        if: steps.version.outputs.skip != 'true'
-        run: |
-          set -euo pipefail
-          # EL8 and EL9 are smoke-tested here; EL10 drops Xvfb in favor of
-          # xwayland-run (xwfb-run), which smoke.sh does not yet invoke.
-          for image in rockylinux:8 rockylinux:9; do
-            echo "::group::Smoke-test .rpm (CLI + GUI) on ${image}"
-            docker run --rm \
-              -v "$PWD/dist:/dist:ro" \
-              -v "$PWD/packaging/release:/pkg:ro" \
-              "${image}" sh /pkg/smoke.sh rpm both
-            if [[ "${RUNNER_ENVIRONMENT:-}" != "self-hosted" ]]; then
-              docker rmi "${image}" >/dev/null 2>&1 || true
-            fi
-            echo "::endgroup::"
-          done
       - name: Upload release artifacts
         if: steps.version.outputs.skip != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: release-packages
           path: dist/
-          retention-days: 1
+          # A rerun of only the failed test or publish jobs needs these files.
+          retention-days: 7
           if-no-files-found: error
+  test:
+    name: Test packages on ${{ matrix.image }}
+    needs: build
+    if: needs.build.outputs.skip != 'true'
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:22.04
+            packages: deb
+          - image: ubuntu:24.04
+            packages: deb tar
+          - image: ubuntu:26.04
+            packages: deb
+          - image: debian:12
+            packages: deb
+          - image: debian:13
+            packages: deb
+          - image: rockylinux:8
+            packages: rpm
+          - image: rockylinux:9
+            packages: rpm
+          # EL10 drops Xvfb in favor of xwayland-run (xwfb-run), which smoke.sh
+          # does not yet invoke, so only the installer test runs there.
+          - image: rockylinux/rockylinux:10
+            packages: ''
+    steps:
+      - name: Checkout the test scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ needs.build.outputs.target_sha }}
+          sparse-checkout: packaging/release
+          persist-credentials: false
+      - name: Download release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: release-packages
+          path: dist
+      - name: Smoke-test the packages (CLI + GUI)
+        if: matrix.packages != ''
+        env:
+          IMAGE: ${{ matrix.image }}
+          PACKAGES: ${{ matrix.packages }}
+        run: |
+          set -euo pipefail
+          for package in ${PACKAGES}; do
+            echo "::group::Smoke-test .${package} (CLI + GUI) on ${IMAGE}"
+            docker run --rm \
+              -v "$PWD/dist:/dist:ro" \
+              -v "$PWD/packaging/release:/pkg:ro" \
+              "${IMAGE}" sh /pkg/smoke.sh "${package}" both
+            echo "::endgroup::"
+          done
+      - name: Test the installer
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          # A manual run can build a ref that is older than the installer.
+          if [[ ! -f packaging/release/install_smoke.sh ]]; then
+            echo "::warning::This ref has no install_smoke.sh, so the installer was not tested on ${IMAGE}."
+            exit 0
+          fi
+          docker run --rm \
+            -v "$PWD/dist:/dist:ro" \
+            -v "$PWD/packaging/release:/pkg:ro" \
+            "${IMAGE}" bash /pkg/install_smoke.sh
   publish:
     name: Publish GitHub Release
-    needs: build
+    # Publish only when the tests passed on every system.
+    needs:
+      - build
+      - test
     if: >-
       github.repository == 'The-OpenROAD-Project/OpenROAD'
       && github.event_name != 'pull_request'
       && needs.build.outputs.should_publish == 'true'
     runs-on: ubuntu-26.04
+    # A workflow that calls this one must grant the same permissions, or GitHub
+    # rejects its run before any job starts.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Download release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
@@ -314,6 +373,11 @@ jobs:
             cd dist
             sha256sum -c SHA256SUMS
           )
+      # Attest before the release exists, so that no published package lacks an attestation.
+      - name: Attest the build provenance of the release files
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -350,6 +414,14 @@ jobs:
 
           ## Installation
 
+          ### One command (Linux x86_64)
+          \`\`\`sh
+          # Ask where to install:
+          curl -fsSL https://packages.openroad.tools/install.sh | bash -s -- --version ${VERSION}
+          # Install only for you, in ~/.local, without sudo:
+          curl -fsSL https://packages.openroad.tools/install.sh | bash -s user --version ${VERSION}
+          \`\`\`
+
           ### Debian / Ubuntu (amd64)
           \`\`\`sh
           sudo apt-get update
@@ -377,6 +449,10 @@ jobs:
           ### Verify checksums
           \`\`\`sh
           sha256sum -c --ignore-missing SHA256SUMS
+          \`\`\`
+          To check that this repository built a file, use the [GitHub CLI](https://cli.github.com):
+          \`\`\`sh
+          gh attestation verify ${DEB_BASENAME} -R The-OpenROAD-Project/OpenROAD
           \`\`\`
 
           ## License

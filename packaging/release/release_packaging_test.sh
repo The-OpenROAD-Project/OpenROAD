@@ -43,6 +43,7 @@ for f in \
   common.sh \
   copyright.template \
   deb-control.template \
+  install.sh \
   package-deb.sh \
   package-rpm.sh \
   package-tarball.sh \
@@ -381,6 +382,28 @@ for mode in cli gui both; do
   sh "${SMOKE_SH}" deb "${mode}" >/dev/null 2>&1 || rc=$?
   if [[ "${rc}" -eq 2 ]]; then
     echo "FAIL: smoke.sh deb '${mode}' rejected valid mode with exit 2" >&2
+    exit 1
+  fi
+done
+
+# 10. install.sh lists the same runtime packages as the package templates.
+# install_smoke.sh tests its behavior in a container of each supported system.
+INSTALL_SH="${REPO}/packaging/release/install.sh"
+sorted_words() { tr -s ' ' '\n' | sed '/^$/d' | LC_ALL=C sort; }
+list_in_installer() {
+  sed -n "/^readonly $1=\"/,/\"\$/p" "${INSTALL_SH}" | sed -e "s/^readonly $1=//" -e 's/"//g' | sorted_words
+}
+diff <(list_in_installer DEB_LIBS) <(sorted_words <<< "${XCB_PKGS}")
+diff <(list_in_installer RPM_LIBS) \
+  <(sed -n 's/^Requires: *//p' "${REPO}/packaging/release/rpm-spec.template" | sed '/^glibc /d' | sorted_words)
+
+# 11. A partial download of install.sh runs nothing.
+bash "${INSTALL_SH}" --help | grep -q 'bash -s user'
+INSTALL_SIZE="$(wc -c < "${INSTALL_SH}")"
+for cut in 2 8 100 5000; do
+  if CUT_OUT="$(head -c "$((INSTALL_SIZE - cut))" "${INSTALL_SH}" | bash -s -- --help 2>/dev/null)" \
+    || [[ -n "${CUT_OUT}" ]]; then
+    echo "FAIL: install.sh without its last ${cut} bytes ran" >&2
     exit 1
   fi
 done

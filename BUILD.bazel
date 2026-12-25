@@ -35,6 +35,12 @@ exports_files([
     "openroad/options.i",
 ])
 
+filegroup(
+    name = "github_workflows",
+    srcs = glob([".github/workflows/*.yml"]),
+    visibility = ["//etc:__pkg__"],
+)
+
 string_flag(
     name = "platform",
     build_setting_default = "cli",
