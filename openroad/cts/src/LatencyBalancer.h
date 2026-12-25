@@ -85,6 +85,11 @@ class LatencyBalancer
   int run();
   sta::ArcDelay computeBufferDelay(double extra_out_cap);
   std::optional<double> usefulSkewTarget(odb::dbInst* inst) const;
+  // Instances whose cts_latency_offset this balancer applied.
+  const std::unordered_set<odb::dbInst*>& latencyOffsetsApplied() const
+  {
+    return latency_offsets_applied_;
+  }
 
  private:
   void initSta();
@@ -137,6 +142,19 @@ class LatencyBalancer
       const std::vector<odb::dbITerm*>& sinksInput);
   bool propagateClock(odb::dbITerm* input);
   bool isSink(odb::dbITerm* iterm);
+  // The insertion delay a sink is balanced with: its clock pin's
+  // max_clock_tree_path, rise and fall averaged.
+  float sinkInsertionDelay(odb::dbITerm* iterm);
+  // The sink instance's "cts_latency_offset" double property (seconds), 0
+  // without one; the balancer subtracts it from the insertion delay. A
+  // positive offset lands the sink's internal clock that much later than
+  // the others; STA never reads the property. Records the instance in
+  // latency_offsets_applied_.
+  float sinkLatencyOffset(odb::dbITerm* iterm);
+  // A tree one of whose sinks, directly or behind clock gaters, inverters
+  // or buffers, carries a cts_latency_offset.
+  bool hasLatencyOffsetSink(TreeBuilder* builder);
+  bool reachesLatencyOffsetSink(odb::dbITerm* iterm);
 
   void showGraph();
 
@@ -154,6 +172,7 @@ class LatencyBalancer
   bool useful_skew_;
   double dpUnit_ = std::pow(10, 12);  // pico seconds
   float worseDelay_;
+  std::unordered_set<odb::dbInst*> latency_offsets_applied_;
   int delayBufIndex_{0};
   // Delay buffer candidates with a usable delay, and their delay in dpUnit_
   std::vector<std::string> dlyBuffers_;

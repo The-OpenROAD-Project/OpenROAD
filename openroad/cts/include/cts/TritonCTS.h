@@ -249,6 +249,9 @@ class TritonCTS
   // total number of delay buffers inserted. useful_skew selects classic vs.
   // useful-skew balancing.
   int runLatencyBalancers(double capPerDBU, double resPerDBU, bool useful_skew);
+  // Errors on the first instance whose cts_latency_offset no latency
+  // balancer applied to it as a sink of its own.
+  void checkLatencyOffsetsApplied(odb::dbBlock* block) const;
   // Largest usable delay across the delay-buffer list, used to size the
   // useful-skew max_skew before computeSkewBudget. Returns 0 when no buffer
   // has a usable delay.
@@ -313,6 +316,8 @@ class TritonCTS
 
   // root buffer and sink bufer candidates
   std::vector<std::string> rootBuffers_;
+  // Instances whose cts_latency_offset a latency balancer applied.
+  std::unordered_set<odb::dbInst*> latency_offsets_applied_;
   std::vector<std::string> sinkBuffers_;
 
   // register tree root buffer indices

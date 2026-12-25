@@ -116,6 +116,7 @@ void TritonCTS::runTritonCts()
     }
     balanceMacroRegisterLatencies();
   }
+  checkLatencyOffsetsApplied(block);
 
   // reset
   techChar_.reset();
@@ -129,6 +130,7 @@ void TritonCTS::runTritonCts()
   numFixedNets_ = 0;
   dummyLoadIndex_ = 0;
   rootBuffers_.clear();
+  latency_offsets_applied_.clear();
   sinkBuffers_.clear();
   regTreeRootBufIndex_ = 0;
   delayBufIndex_ = 0;
@@ -3472,11 +3474,9 @@ int TritonCTS::runLatencyBalancers(double capPerDBU,
 {
   int totalDelayBuff = 0;
   for (auto& builder : std::ranges::reverse_view(builders_)) {
-    // Classic balancing only matters between stacked trees. Useful skew also
-    // runs on a root tree without children (a flat tree, or one whose clock
-    // gates are sinks), since each register has its own delay target.
-    if (builder->getParent() == nullptr
-        && (useful_skew || !builder->getChildren().empty())) {
+    // LatencyBalancer::run decides whether a root tree without children
+    // needs balancing.
+    if (builder->getParent() == nullptr) {
       est::IncrementalParasiticsGuard parasitics_guard(estimate_parasitics_);
       LatencyBalancer balancer = LatencyBalancer(builder.get(),
                                                  options_,
@@ -3489,9 +3489,27 @@ int TritonCTS::runLatencyBalancers(double capPerDBU,
                                                  resPerDBU,
                                                  useful_skew);
       totalDelayBuff += balancer.run();
+      latency_offsets_applied_.insert(balancer.latencyOffsetsApplied().begin(),
+                                      balancer.latencyOffsetsApplied().end());
     }
   }
   return totalDelayBuff;
+}
+
+void TritonCTS::checkLatencyOffsetsApplied(odb::dbBlock* block) const
+{
+  for (odb::dbInst* inst : block->getInsts()) {
+    if (odb::dbDoubleProperty::find(inst, "cts_latency_offset")
+        && !latency_offsets_applied_.contains(inst)) {
+      logger_->error(CTS,
+                     611,
+                     "The cts_latency_offset of {} was not applied: no "
+                     "latency balancer reached it as a clock sink of its "
+                     "own. It is not a sink of a clock CTS built, or "
+                     "-no_insertion_delay is set.",
+                     inst->getName());
+    }
+  }
 }
 
 double TritonCTS::getMaxDelayBufferDelay(double extra_out_cap)
