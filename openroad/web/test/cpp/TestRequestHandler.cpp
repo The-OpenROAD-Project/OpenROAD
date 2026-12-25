@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <fstream>
 #include <functional>
 #include <future>
 #include <iterator>
@@ -6299,6 +6300,16 @@ class DRCHandlerTest : public tst::Nangate45Fixture
     return top;
   }
 
+  // The drc_markers request the viewer sends when it opens or reloads a
+  // category.
+  void openCategory(std::string_view category, bool reset_visibility = false)
+  {
+    WebSocketRequest req;
+    req.type = WebSocketRequest::kDrcMarkers;
+    req.json = {{"category", category}, {"reset_visibility", reset_visibility}};
+    handler_->handleDRCMarkers(req, state_);
+  }
+
   std::shared_ptr<TileGenerator> gen_;
   std::unique_ptr<DRCHandler> handler_;
   SessionState state_;
@@ -6430,18 +6441,11 @@ TEST_F(DRCHandlerTest, UpdateMarkerVisited)
   odb::dbMarker* marker = *all_markers.begin();
   EXPECT_FALSE(marker->isVisited());
 
-  // First select the category
-  {
-    WebSocketRequest cat_req;
-    cat_req.type = WebSocketRequest::kDrcMarkers;
-    cat_req.json = parseObj(R"({"category":"DRC"})");
-    handler_->handleDRCMarkers(cat_req, state_);
-  }
-
   WebSocketRequest req;
   req.id = 105;
   req.type = WebSocketRequest::kDrcUpdateMarker;
-  req.json = parseObj(R"({"marker_id":)" + std::to_string(marker->getId())
+  req.json = parseObj(R"({"path":["DRC","MinSpacing"],"marker_id":)"
+                      + std::to_string(marker->getId())
                       + R"(,"field":"visited","value":true})");
 
   auto resp = handler_->handleDRCUpdateMarker(req, state_);
@@ -6460,17 +6464,13 @@ TEST_F(DRCHandlerTest, UpdateMarkerVisible)
   EXPECT_TRUE(marker->isVisible());  // default is visible
 
   // First select the category
-  {
-    WebSocketRequest cat_req;
-    cat_req.type = WebSocketRequest::kDrcMarkers;
-    cat_req.json = parseObj(R"({"category":"DRC"})");
-    handler_->handleDRCMarkers(cat_req, state_);
-  }
+  openCategory("DRC");
 
   WebSocketRequest req;
   req.id = 106;
   req.type = WebSocketRequest::kDrcUpdateMarker;
-  req.json = parseObj(R"({"marker_id":)" + std::to_string(marker->getId())
+  req.json = parseObj(R"({"path":["DRC","MinSpacing"],"marker_id":)"
+                      + std::to_string(marker->getId())
                       + R"(,"field":"visible","value":false})");
 
   auto resp = handler_->handleDRCUpdateMarker(req, state_);
@@ -6488,19 +6488,11 @@ TEST_F(DRCHandlerTest, HighlightMarker)
   auto all_markers = top->getAllMarkers();
   odb::dbMarker* marker = *all_markers.begin();
 
-  // First select the category
-  {
-    WebSocketRequest cat_req;
-    cat_req.type = WebSocketRequest::kDrcMarkers;
-    cat_req.json = parseObj(R"({"category":"DRC"})");
-    handler_->handleDRCMarkers(cat_req, state_);
-  }
-
   WebSocketRequest req;
   req.id = 107;
   req.type = WebSocketRequest::kDrcHighlight;
-  req.json
-      = parseObj(R"({"marker_id":)" + std::to_string(marker->getId()) + "}");
+  req.json = parseObj(R"({"path":["DRC","MinSpacing"],"marker_id":)"
+                      + std::to_string(marker->getId()) + "}");
 
   auto resp = handler_->handleDRCHighlight(req, state_);
   EXPECT_EQ(resp.type, WebSocketResponse::kJson);
@@ -6573,18 +6565,130 @@ TEST_F(DRCHandlerTest, SelectCategoryStartsWithEmptyOverlay)
 {
   auto* top = createTestCategory("DRC", 3);
 
-  WebSocketRequest req;
-  req.type = WebSocketRequest::kDrcMarkers;
-  req.json = parseObj(R"({"category":"DRC"})");
-  handler_->handleDRCMarkers(req, state_);
+  openCategory("DRC", /*reset_visibility=*/true);
 
-  // Selecting a category clears all markers' visibility — the user must
+  // Choosing a category clears all markers' visibility — the user must
   // explicitly check individual markers (or use the batch toggle) to see them.
   for (odb::dbMarker* m : top->getAllMarkers()) {
     EXPECT_FALSE(m->isVisible());
   }
   std::scoped_lock<std::mutex> lock(state_.drc_mutex);
   EXPECT_TRUE(state_.drc_rects.empty());
+}
+
+// The viewer reloads the active category after every command and every marker
+// change, so a reload must keep the markers the user checked.
+TEST_F(DRCHandlerTest, MarkersKeepVisibilityWithoutReset)
+{
+  auto* top = createTestCategory("DRC", 2);
+
+  openCategory("DRC");
+
+  for (odb::dbMarker* m : top->getAllMarkers()) {
+    EXPECT_TRUE(m->isVisible());
+  }
+  std::scoped_lock<std::mutex> lock(state_.drc_mutex);
+  EXPECT_EQ(state_.drc_rects.size(), 2u);
+}
+
+// Marker ids restart in each category, so the first markers of "A" and "B"
+// share an id; only the category path tells them apart.
+class DRCHandlerSameIdTest : public DRCHandlerTest
+{
+ protected:
+  void SetUp() override
+  {
+    DRCHandlerTest::SetUp();
+    auto* top = odb::dbMarkerCategory::create(chip_, "DRC");
+    marker_a_ = odb::dbMarker::create(odb::dbMarkerCategory::create(top, "A"));
+    marker_a_->addShape(odb::Rect(0, 0, 500, 500));
+    marker_b_ = odb::dbMarker::create(odb::dbMarkerCategory::create(top, "B"));
+    marker_b_->addShape(odb::Rect(1000, 0, 1500, 500));
+    ASSERT_EQ(marker_a_->getId(), marker_b_->getId());
+
+    // The viewer has the category open.
+    openCategory("DRC");
+  }
+
+  std::string markerB() const { return std::to_string(marker_b_->getId()); }
+
+  odb::dbMarker* marker_a_ = nullptr;
+  odb::dbMarker* marker_b_ = nullptr;
+};
+
+TEST_F(DRCHandlerSameIdTest, UpdateMarkerAddressesItsSubcategory)
+{
+  WebSocketRequest req;
+  req.type = WebSocketRequest::kDrcUpdateMarker;
+  req.json = parseObj(R"({"path":["DRC","B"],"marker_id":)" + markerB()
+                      + R"(,"field":"visited","value":true})");
+
+  auto resp = handler_->handleDRCUpdateMarker(req, state_);
+  ASSERT_EQ(resp.type, WebSocketResponse::kJson) << payloadStr(resp);
+
+  EXPECT_TRUE(marker_b_->isVisited());
+  EXPECT_FALSE(marker_a_->isVisited());
+}
+
+TEST_F(DRCHandlerSameIdTest, HighlightAddressesItsSubcategory)
+{
+  WebSocketRequest req;
+  req.type = WebSocketRequest::kDrcHighlight;
+  req.json = parseObj(R"({"path":["DRC","B"],"marker_id":)" + markerB() + "}");
+
+  auto resp = handler_->handleDRCHighlight(req, state_);
+  ASSERT_EQ(resp.type, WebSocketResponse::kJson);
+
+  const boost::json::object root = parseObj(payloadStr(resp));
+  ASSERT_EQ(root.at("ok").as_int64(), 1);
+  const auto& bbox = root.at("bbox").as_array();
+  ASSERT_EQ(bbox.size(), 4u);
+  EXPECT_EQ(bbox[0].to_number<int>(), 1000);
+  EXPECT_EQ(bbox[2].to_number<int>(), 1500);
+  EXPECT_TRUE(marker_b_->isVisited());
+  EXPECT_FALSE(marker_a_->isVisited());
+}
+
+TEST_F(DRCHandlerSameIdTest, UpdateMarkerWithoutPathErrors)
+{
+  WebSocketRequest req;
+  req.type = WebSocketRequest::kDrcUpdateMarker;
+  req.json = parseObj(R"({"marker_id":)" + markerB()
+                      + R"(,"field":"visited","value":true})");
+
+  auto resp = handler_->handleDRCUpdateMarker(req, state_);
+  EXPECT_EQ(resp.type, WebSocketResponse::kError);
+  EXPECT_FALSE(marker_a_->isVisited());
+  EXPECT_FALSE(marker_b_->isVisited());
+}
+
+// The top of a 3DBlox design is a HIER chip with no block or tech to read a
+// report against: loading one is an error, not a crash.
+TEST_F(DRCHandlerTest, LoadReportIntoHierTopIsAnError)
+{
+  odb::dbChip* master = getDb()->getChip();
+  odb::dbChip* root = odb::dbChip::create(
+      getDb(), /*tech=*/nullptr, "root", odb::dbChip::ChipType::HIER);
+  odb::dbChipInst::create(root, master, "die0");
+  getDb()->setTopChip(root);
+
+  const std::string path = testing::TempDir() + "/hier_top.rpt";
+  {
+    std::ofstream report(path);
+    report << "violation type: Short\n"
+              "    srcs: net:a net:b\n"
+              "    bbox = ( 0.1, 0.1 ) - ( 0.2, 0.2 ) on Layer metal1\n";
+  }
+
+  WebSocketRequest req;
+  req.type = WebSocketRequest::kDrcLoadReport;
+  req.json = parseObj(R"({"path":")" + path + R"("})");
+
+  auto resp = handler_->handleDRCLoadReport(req, state_);
+  EXPECT_EQ(resp.type, WebSocketResponse::kError);
+  EXPECT_NE(payloadStr(resp).find("ODB-1225"), std::string::npos)
+      << payloadStr(resp);
+  EXPECT_EQ(root->findMarkerCategory("DRC"), nullptr);
 }
 
 TEST_F(DRCHandlerTest, SelectEmptyCategoryClearsOverlay)
@@ -6616,13 +6720,8 @@ TEST_F(DRCHandlerTest, UpdateCategoryVisibilityBatch)
 {
   auto* top = createTestCategory("DRC", 3);
 
-  // Select category — handleDRCMarkers starts every marker invisible.
-  {
-    WebSocketRequest req;
-    req.type = WebSocketRequest::kDrcMarkers;
-    req.json = parseObj(R"({"category":"DRC"})");
-    handler_->handleDRCMarkers(req, state_);
-  }
+  // Choose the category, which starts every marker invisible.
+  openCategory("DRC", /*reset_visibility=*/true);
 
   // Overlay starts empty (all markers invisible by design).
   {
@@ -6694,13 +6793,8 @@ TEST_F(DRCHandlerTest, UpdateCategoryVisibilityByPath)
     odb::dbMarker::create(vss_check)->addShape(odb::Rect(0, i, 500, i + 500));
   }
 
-  // Selecting the top-level category starts every marker invisible.
-  {
-    WebSocketRequest req;
-    req.type = WebSocketRequest::kDrcMarkers;
-    req.json = parseObj(R"({"category":"PSM"})");
-    handler_->handleDRCMarkers(req, state_);
-  }
+  // Choosing the top-level category starts every marker invisible.
+  openCategory("PSM", /*reset_visibility=*/true);
 
   WebSocketRequest req;
   req.id = 202;
@@ -6726,6 +6820,31 @@ TEST_F(DRCHandlerTest, UpdateCategoryVisibilityByPath)
 
   std::scoped_lock<std::mutex> lock(state_.drc_mutex);
   EXPECT_EQ(state_.drc_rects.size(), 2u);
+}
+
+// The viewer lists the markers directly on a category under a node of their
+// own, whose toggle leaves the subcategories alone.
+TEST_F(DRCHandlerTest, UpdateCategoryVisibilityDirectOnly)
+{
+  auto* top = createDirectMarkerCategory("DRC", 1);
+  odb::dbMarker* direct = *top->getMarkers().begin();
+  odb::dbMarker* nested
+      = odb::dbMarker::create(odb::dbMarkerCategory::create(top, "A"));
+  nested->addShape(odb::Rect(1000, 0, 1500, 500));
+  openCategory("DRC", /*reset_visibility=*/true);
+
+  WebSocketRequest req;
+  req.type = WebSocketRequest::kDrcUpdateCategoryVisibility;
+  req.json = parseObj(R"({"path":["DRC"],"visible":true,"direct_only":true})");
+
+  auto resp = handler_->handleDRCUpdateCategoryVisibility(req, state_);
+  ASSERT_EQ(resp.type, WebSocketResponse::kJson) << payloadStr(resp);
+
+  EXPECT_NE(payloadStr(resp).find("\"count\":1"), std::string::npos);
+  EXPECT_TRUE(direct->isVisible());
+  EXPECT_FALSE(nested->isVisible());
+  std::scoped_lock<std::mutex> lock(state_.drc_mutex);
+  EXPECT_EQ(state_.drc_rects.size(), 1u);
 }
 
 TEST_F(DRCHandlerTest, UpdateCategoryVisibilityUnknownPathErrors)

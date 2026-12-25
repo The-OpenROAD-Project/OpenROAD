@@ -475,6 +475,23 @@ void dbMarkerCategory::writeTR(std::ofstream& report) const
   obj->writeTR(report);
 }
 
+namespace {
+
+// A report gives coordinates in microns and names layers and nets, which are
+// resolved against the chip's block and tech. A HIER chip has neither.
+void checkChipCanLoadMarkers(const dbChip* chip, utl::Logger* logger)
+{
+  if (chip->getBlock() == nullptr || chip->getTech() == nullptr) {
+    logger->error(utl::ODB,
+                  1225,
+                  "Unable to load markers into chip '{}', which lacks a block "
+                  "or a tech.",
+                  chip->getName());
+  }
+}
+
+}  // namespace
+
 odb::PtrSet<dbMarkerCategory> dbMarkerCategory::fromJSON(
     dbChip* chip,
     const std::string& path)
@@ -501,6 +518,7 @@ odb::PtrSet<dbMarkerCategory> dbMarkerCategory::fromJSON(dbChip* chip,
 {
   _dbChip* _chip = impl(chip);
   utl::Logger* logger = _chip->getLogger();
+  checkChipCanLoadMarkers(chip, logger);
 
   _dbMarkerCategory::PropertyTree tree;
   try {
@@ -547,11 +565,12 @@ dbMarkerCategory* dbMarkerCategory::fromTR(dbChip* chip,
                                            const char* source,
                                            std::ifstream& report)
 {
-  dbMarkerCategory* marker_category = createOrReplace(chip, name);
-  marker_category->setSource(source);
-
   _dbChip* _chip = impl(chip);
   utl::Logger* logger = _chip->getLogger();
+  checkChipCanLoadMarkers(chip, logger);
+
+  dbMarkerCategory* marker_category = createOrReplace(chip, name);
+  marker_category->setSource(source);
 
   const std::regex violation_type("\\s*violation type: (.*)");
   const boost::regex srcs("\\s*srcs: (.*)");

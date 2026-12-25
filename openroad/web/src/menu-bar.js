@@ -3,7 +3,7 @@
 // @ts-nocheck
 
 import { showFindDialog, showGotoDialog } from './search-nav.js';
-import { runTclScript, tclQuote, titleOnHost } from './ui-utils.js';
+import { joinServerPath, runTclScript, tclQuote, titleOnHost } from './ui-utils.js';
 
 // The menu bar in #menu-bar: static menus merged with the custom items
 // registered from Tcl (`create_menu_item`, delivered in app.customMenu).
@@ -498,9 +498,10 @@ function showPathDialog(app, title, tclCmd) {
                 row.appendChild(size);
             }
 
+            const entryPath = joinServerPath(currentPath, entry.name);
             if (entry.is_dir) {
                 row.addEventListener('click', () => {
-                    navigate(currentPath + '/' + entry.name);
+                    navigate(entryPath);
                 });
             } else {
                 row.addEventListener('click', () => {
@@ -508,11 +509,11 @@ function showPathDialog(app, title, tclCmd) {
                     const prev = fileList.querySelector('.fb-selected');
                     if (prev) prev.classList.remove('fb-selected');
                     row.classList.add('fb-selected');
-                    pathInput.value = currentPath + '/' + entry.name;
+                    pathInput.value = entryPath;
                     updateOkState();
                 });
                 row.addEventListener('dblclick', () => {
-                    pathInput.value = currentPath + '/' + entry.name;
+                    pathInput.value = entryPath;
                     updateOkState();
                     submit();
                 });
@@ -537,13 +538,8 @@ function showPathDialog(app, title, tclCmd) {
             renderEntries(resp.entries);
             // For save mode, keep the filename if user typed one
             if (isSave) {
-                const existing = pathInput.value.trim();
-                const basename = existing.split('/').pop();
-                if (basename && !basename.includes('/')) {
-                    pathInput.value = currentPath + '/' + basename;
-                } else {
-                    pathInput.value = currentPath + '/';
-                }
+                const basename = pathInput.value.trim().split('/').pop();
+                pathInput.value = joinServerPath(currentPath, basename);
             } else {
                 pathInput.value = '';
             }

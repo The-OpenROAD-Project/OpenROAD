@@ -7400,28 +7400,25 @@ std::string joinCategoryPath(const std::vector<std::string>& path)
   return joined;
 }
 
-}  // namespace
-
-odb::dbMarker* DRCHandler::findMarkerById(SessionState& state,
-                                          odb::dbChip* chip,
-                                          int marker_id)
+// Marker ids restart in each category, so a marker is addressed by the path
+// of the category that holds it directly.
+odb::dbMarker* findMarker(odb::dbChip* chip,
+                          const std::vector<std::string>& path,
+                          const int marker_id)
 {
-  std::lock_guard<std::mutex> lock(state.drc_mutex);
-  if (state.active_drc_category.empty()) {
+  odb::dbMarkerCategory* category = findCategoryByPath(chip, path);
+  if (category == nullptr) {
     return nullptr;
   }
-  odb::dbMarkerCategory* category
-      = chip->findMarkerCategory(state.active_drc_category.c_str());
-  if (!category) {
-    return nullptr;
-  }
-  for (odb::dbMarker* marker : category->getAllMarkers()) {
+  for (odb::dbMarker* marker : category->getMarkers()) {
     if (static_cast<int>(marker->getId()) == marker_id) {
       return marker;
     }
   }
   return nullptr;
 }
+
+}  // namespace
 
 void DRCHandler::refreshDRCOverlay(SessionState& state)
 {
@@ -7697,20 +7694,20 @@ WebSocketResponse DRCHandler::handleDRCMarkers(const WebSocketRequest& req,
 
     const std::string cat_name
         = std::string(req.json.at("category").as_string());
+    const bool reset_visibility = jsonOr(req.json, "reset_visibility", false);
 
-    // Clear all markers' visibility so highlights start off.
-    // The user explicitly checks individual markers to see them.
+    // A category the user chooses starts with every marker hidden; the user
+    // checks the ones to see. A reload of the active category keeps them.
     odb::dbMarkerCategory* category = nullptr;
     if (!cat_name.empty()) {
       category = chip->findMarkerCategory(cat_name.c_str());
-      if (category) {
+      if (category && reset_visibility) {
         for (odb::dbMarker* marker : category->getAllMarkers()) {
           marker->setVisible(false);
         }
       }
     }
 
-    // Update active category and overlay (now empty since all invisible)
     {
       std::lock_guard<std::mutex> lock(state.drc_mutex);
       state.active_drc_category = cat_name;
@@ -7801,12 +7798,17 @@ WebSocketResponse DRCHandler::handleDRCUpdateMarker(const WebSocketRequest& req,
     const int marker_id = static_cast<int>(req.json.at("marker_id").as_int64());
     const std::string field = std::string(req.json.at("field").as_string());
     const bool field_value = req.json.at("value").as_bool();
+    const std::vector<std::string> path = categoryPathFromRequest(req.json);
+    if (path.empty()) {
+      throw std::runtime_error("No category given");
+    }
     auto [block, chip] = getBlockAndChip();
 
-    odb::dbMarker* target = findMarkerById(state, chip, marker_id);
+    odb::dbMarker* target = findMarker(chip, path, marker_id);
     if (!target) {
       throw std::runtime_error("Marker not found with id "
-                               + std::to_string(marker_id));
+                               + std::to_string(marker_id) + " in "
+                               + joinCategoryPath(path));
     }
 
     if (field == "visited") {
@@ -7847,6 +7849,7 @@ WebSocketResponse DRCHandler::handleDRCUpdateCategoryVisibility(
       throw std::runtime_error("No category given");
     }
     const bool visible = req.json.at("visible").as_bool();
+    const bool direct_only = jsonOr(req.json, "direct_only", false);
     auto [block, chip] = getBlockAndChip();
 
     std::lock_guard<std::mutex> lock(state.drc_mutex);
@@ -7857,6 +7860,9 @@ WebSocketResponse DRCHandler::handleDRCUpdateCategoryVisibility(
 
     int count = 0;
     for (odb::dbMarker* marker : category->getAllMarkers()) {
+      if (direct_only && marker->getCategory() != category) {
+        continue;
+      }
       marker->setVisible(visible);
       ++count;
     }
@@ -7898,7 +7904,8 @@ WebSocketResponse DRCHandler::handleDRCHighlight(const WebSocketRequest& req,
                                     : false;
     auto [block, chip] = getBlockAndChip();
 
-    odb::dbMarker* target = findMarkerById(state, chip, marker_id);
+    odb::dbMarker* target
+        = findMarker(chip, categoryPathFromRequest(req.json), marker_id);
 
     boost::json::object root;
     if (target) {
