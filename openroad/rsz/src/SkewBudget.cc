@@ -115,9 +115,11 @@ LpHandles buildScaledLp(MPSolver& solver,
     const SkewSetupEdge& e = setup_edges[k];
     const double slack_scaled = e.slack * kTimeScale;
     if (e.frozen) {
-      // Unhelpable edge (see SkewSetupEdge::frozen): don't worsen it,
-      // don't let it drive ε or the TNS objective.
-      MPConstraint* c = solver.MakeRowConstraint(-inf, 0.0);
+      // Frozen edge (see SkewSetupEdge::frozen): don't drive ε or the TNS
+      // objective, don't worsen negative slack, and don't drive positive
+      // slack negative.
+      const double rhs = std::max(0.0, slack_scaled);
+      MPConstraint* c = solver.MakeRowConstraint(-inf, rhs);
       c->SetCoefficient(h.t[e.i], 1.0);
       c->SetCoefficient(h.t[e.j], -1.0);
       continue;
@@ -177,15 +179,32 @@ SkewLPSolver::Result SkewLPSolver::solve()
   // solver per phase: re-using a solved model with a new objective
   // causes ABNORMAL returns.
 
-  // Phase 1: max ε. Reports the worst achievable per-edge slack.
-  double eps_scaled = 0.0;
-  {
+  // In one-sided mode (t >= 0), a negative-slack setup edge ending at a
+  // pinned capture (e.g. kGround: output port or clock-gate enable) can
+  // never improve past its initial slack (slack_new = slack - t_i <= slack).
+  // Freezing only those edges whose slack lies below the achievable WNS ε*
+  // prevents deep unimprovable endpoints from pinning phase-1 ε without
+  // over-constraining mildly negative boundary paths that lie above ε*.
+  std::vector<SkewSetupEdge> edges = setup_edges_;
+  std::vector<size_t> one_sided_pinned_candidates;
+  if (opts_.one_sided) {
+    for (size_t k = 0; k < edges.size(); ++k) {
+      const SkewSetupEdge& e = edges[k];
+      if (!e.frozen && pinned_[e.j] && e.slack < 0.0f) {
+        one_sided_pinned_candidates.push_back(k);
+        edges[k].frozen = true;
+      }
+    }
+  }
+
+  auto solve_phase1 = [&](const std::vector<SkewSetupEdge>& phase1_edges,
+                          double& eps_out) -> Status {
     MPSolver solver("skew_budget_p1", MPSolver::GLOP_LINEAR_PROGRAMMING);
     LpHandles h = buildScaledLp(solver,
                                 n_,
                                 pinned_,
                                 opts_,
-                                setup_edges_,
+                                phase1_edges,
                                 hold_edges_,
                                 /*include_eps=*/true,
                                 /*eps_fixed_scaled=*/0.0,
@@ -197,16 +216,110 @@ SkewLPSolver::Result SkewLPSolver::solve()
     MPSolver::ResultStatus status = solver.Solve();
 
     if (status == MPSolver::INFEASIBLE) {
-      result.status = Status::kHoldInfeasible;
-      return result;
+      return Status::kHoldInfeasible;
     }
     if (status != MPSolver::OPTIMAL && status != MPSolver::FEASIBLE) {
-      result.status = Status::kSolverFailure;
-      return result;
+      return Status::kSolverFailure;
     }
-    eps_scaled = h.eps->solution_value();
-    result.wns = static_cast<float>(eps_scaled / kTimeScale);
+    eps_out = h.eps->solution_value();
+    return Status::kOptimal;
+  };
+
+  // Phase 1: max ε. Reports the worst achievable per-edge slack.
+  double eps_scaled = 0.0;
+  const Status p1_status = solve_phase1(edges, eps_scaled);
+  if (p1_status != Status::kOptimal) {
+    result.status = p1_status;
+    return result;
   }
+
+  if (!one_sided_pinned_candidates.empty()) {
+    // Sort candidates into ascending distinct slack tiers s_0 < s_1 < ... <
+    // s_{K-1}. For prefix count m (freezing tiers [0, m) and leaving [m, K)
+    // unfrozen), let eps(m) be the Phase-1 optimum. The predicate P(m) =
+    // [eps(m) >= s_m - tol] is monotonically non-increasing in m: if m_1 < m_2
+    // and eps(m_2) >= s_{m_2} - tol, any optimal schedule for m_2 has t_i = 0
+    // on tiers [m_1, m_2), so keeping the same t with eps' = min(eps(m_2),
+    // s_{m_1}) is feasible for m_1 and proves eps(m_1) >= s_{m_1} - tol. Binary
+    // search finds the exact smallest m* with P(m*) false in O(log K) solves
+    // regardless of tier count.
+    std::ranges::sort(one_sided_pinned_candidates, [&](size_t a, size_t b) {
+      return edges[a].slack < edges[b].slack;
+    });
+    struct SlackTier
+    {
+      double slack_scaled;
+      std::vector<size_t> edge_indices;
+    };
+    std::vector<SlackTier> tiers;
+    for (size_t k : one_sided_pinned_candidates) {
+      const double slack_scaled = edges[k].slack * kTimeScale;
+      if (tiers.empty() || slack_scaled != tiers.back().slack_scaled) {
+        tiers.push_back({.slack_scaled = slack_scaled, .edge_indices = {k}});
+      } else {
+        tiers.back().edge_indices.push_back(k);
+      }
+    }
+
+    auto apply_freeze_count = [&](size_t frozen_tiers) {
+      for (size_t t = 0; t < tiers.size(); ++t) {
+        const bool freeze = t < frozen_tiers;
+        for (size_t k : tiers[t].edge_indices) {
+          edges[k].frozen = freeze;
+        }
+      }
+    };
+
+    // Numerical tolerance (1e-4 ps in scaled units): well above GLOP simplex
+    // noise and far below typical 1 ps WNS tolerance.
+    constexpr double kPinTolScaled = 1e-4;
+    const double eps_all_frozen = eps_scaled;
+    size_t lo = 0;
+    while (lo < tiers.size()
+           && tiers[lo].slack_scaled <= eps_all_frozen + kPinTolScaled) {
+      ++lo;
+    }
+
+    if (lo < tiers.size()) {
+      // Fast path: probe `lo` first; if no remaining candidate pins WNS,
+      // finish in a single extra Phase-1 solve.
+      apply_freeze_count(lo);
+      double probe_eps = 0.0;
+      const Status probe_status = solve_phase1(edges, probe_eps);
+      if (probe_status != Status::kOptimal) {
+        result.status = probe_status;
+        return result;
+      }
+      if (probe_eps < tiers[lo].slack_scaled - kPinTolScaled) {
+        eps_scaled = probe_eps;
+      } else {
+        size_t search_lo = lo + 1;
+        size_t search_hi = tiers.size();
+        // Loop invariant: best_eps == eps(search_hi).
+        double best_eps = eps_all_frozen;
+        while (search_lo < search_hi) {
+          const size_t mid = search_lo + (search_hi - search_lo) / 2;
+          apply_freeze_count(mid);
+          double mid_eps = 0.0;
+          const Status mid_status = solve_phase1(edges, mid_eps);
+          if (mid_status != Status::kOptimal) {
+            result.status = mid_status;
+            return result;
+          }
+          if (mid_eps >= tiers[mid].slack_scaled - kPinTolScaled) {
+            search_lo = mid + 1;
+          } else {
+            search_hi = mid;
+            best_eps = mid_eps;
+          }
+        }
+        apply_freeze_count(search_lo);
+        eps_scaled = best_eps;
+      }
+    }
+  }
+
+  result.wns = static_cast<float>(eps_scaled / kTimeScale);
 
   result.status = (result.wns >= opts_.target_wns - opts_.wns_tolerance)
                       ? Status::kOptimal
@@ -236,7 +349,7 @@ SkewLPSolver::Result SkewLPSolver::solve()
                                 n_,
                                 pinned_,
                                 opts_,
-                                setup_edges_,
+                                edges,
                                 hold_edges_,
                                 /*include_eps=*/false,
                                 eps_fixed_scaled,

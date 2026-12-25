@@ -38,7 +38,10 @@ configure_cts_characterization
 
 ### Clock Tree Synthesis
 
-Perform clock tree synthesis.
+Perform clock tree synthesis. When clock gates are cloned, split, or relocated
+during CTS, their non-clock input (enable) nets are repaired automatically
+(slew, capacitance, fanout, and long wires, including driver sizing and signal
+buffering) before latency balancing.
 
 ```tcl
 clock_tree_synthesis 
@@ -102,7 +105,7 @@ clock_tree_synthesis
 | `-buffering` | Selects how buffers are chosen for the H-tree levels. `lut` picks each level's buffers top-down from the wire segment characterization table. `model` picks them bottom-up from the load each level actually drives (its fanout's input capacitance plus wire capacitance), using the timer's delay calculator. Among the plans that respect the max capacitance, max slew, and max wire length limits, it takes the smallest buffer area whose delay is within a small tolerance of the best achievable. The max wire length of each buffer is derived from the signal wire RC (`set_wire_rc -signal`); without it, wire length is not limited. If no plan meets the limits, CTS issues a warning naming the limit with the largest excess and builds the plan with the smallest violation. `model` chooses among the cells in `-buf_list`, or only `-tree_buf` when that is set, and ignores `-distance_between_buffers` and `-branching_point_buffers_distance`. The default value is `lut`. |
 | `-repair_clock_nets` | This option includes fixing long wires inside CTS prior to latency adjustment with delay buffers. This can lead to a more balanced clock tree.  The default is not to perform clock net repair. |
 | `-no_insertion_delay` | Ignore sink insertion delay in clock tree construction and balancing. |
-| `-useful_skew` | Adds a second latency-balancing pass that inserts delay buffers to realize the per-register useful skew targets computed by the resizer, instead of only equalizing clock latencies. The default is `False` (disabled). |
+| `-useful_skew` | Adds a second latency-balancing pass that inserts delay buffers to realize the per-register useful skew targets computed by the resizer on both flat and hierarchical clock trees, instead of only equalizing clock latencies. The default is `False` (disabled). |
 
 #### Instance Name Prefixes
 

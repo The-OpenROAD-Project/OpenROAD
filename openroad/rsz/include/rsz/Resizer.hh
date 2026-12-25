@@ -570,6 +570,13 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                  double max_wire_length,  // meters
                  double slew_margin,
                  double cap_margin);
+  // Repair slew/cap/fanout/long-wire violations on the listed signal nets only;
+  // skips null, clock, constant, dont_touch, and special nets.
+  // max_wire_length is in meters (0 = no limit); margins are percentages.
+  void repairNets(const sta::NetSeq& nets,
+                  double max_wire_length,  // meters
+                  double slew_margin,
+                  double cap_margin);
 
   // Repair long wires from clock input pins to clock tree root buffer
   // because CTS ignores the issue.

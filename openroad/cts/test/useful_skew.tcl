@@ -9,8 +9,8 @@
 # pass realizes with delay buffers.
 #
 # An array_tile macro (with insertion delay) is added so CTS builds a
-# MacroTree/RegisterTree hierarchy; the useful-skew realization pass runs
-# only on such a hierarchical clock tree.
+# MacroTree/RegisterTree hierarchy and exercises both classic macro-register
+# latency balancing and the subsequent useful-skew realization pass.
 #
 # All timing paths are register-to-register, so the clock's common
 # insertion delay cancels and only the useful skew changes reg-to-reg

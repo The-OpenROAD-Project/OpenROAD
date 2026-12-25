@@ -5661,6 +5661,21 @@ void Resizer::repairNet(sta::Net* net,
   repair_design_->repairNet(net, max_wire_length, slew_margin, cap_margin);
 }
 
+void Resizer::repairNets(const sta::NetSeq& nets,
+                         double max_wire_length,
+                         double slew_margin,
+                         double cap_margin)
+{
+  if (nets.empty()) {
+    return;
+  }
+  resizePreamble();
+  if (shouldLegalize()) {
+    opendp_->initMacrosAndGrid();
+  }
+  repair_design_->repairNets(nets, max_wire_length, slew_margin, cap_margin);
+}
+
 void Resizer::repairClkNets(double max_wire_length)
 {
   resizePreamble();
@@ -6155,7 +6170,7 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
   while (inst_iter->hasNext()) {
     sta::Instance* inst = inst_iter->next();
     sta::LibertyCell* lib_cell = network_->libertyCell(inst);
-    if (!lib_cell || !lib_cell->hasSequentials()) {
+    if (!lib_cell || !lib_cell->isSequential() || lib_cell->isClockGate()) {
       continue;
     }
     // Locate a register clock pin on this instance.
@@ -6592,18 +6607,20 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
                            : 0.0f;
       const float adj = is_setup ? (tj - ti) : (ti - tj);
       const float slack_initial = static_cast<float>(slack_now) - adj;
-      // Setup endpoints that are neither ports nor sequential-cell pins
-      // are clock-network integrity checks (clock-gating setup at a
-      // combinational gate input). Their slack sits in a path group
-      // worstSlack doesn't report and no register schedule can fix it —
-      // freeze such edges to a don't-worsen constraint instead of
-      // letting one drag phase-1 ε hundreds of ps below the real WNS.
+      // Setup endpoints that are neither ports, sequential pins, nor integrated
+      // clock-gate cells (`isClockGate()`) -- e.g. inferred combinational
+      // clock-gating checks or non-sequential macro checks -- are frozen so
+      // they cannot drag phase-1 ε below the real WNS. Integrated clock-gate
+      // cells (modeled at kGround) and output ports remain regular setup edges;
+      // in one-sided mode SkewLPSolver automatically freezes only those
+      // pinned-capture edges whose slack sits below the achievable WNS.
       bool frozen = false;
       if (is_setup) {
         const bool is_port = network_->isTopLevelPort(end_pin);
         sta::LibertyCell* end_cell
             = end_inst ? network_->libertyCell(end_inst) : nullptr;
-        const bool is_seq = end_cell && end_cell->hasSequentials();
+        const bool is_seq
+            = end_cell && (end_cell->isSequential() || end_cell->isClockGate());
         frozen = !is_port && !is_seq;
       }
       EdgeKey key{launch_idx, cap_idx, is_setup, frozen};
