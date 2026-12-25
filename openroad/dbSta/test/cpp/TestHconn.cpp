@@ -899,7 +899,8 @@ TEST_F(TestHconn, ConnectionMade)
       inv1_2_inst_op0, inv4_4_ip_, hier_net_name.c_str());
 
   // A full flat-net path must produce local hierarchy port names.
-  EXPECT_NE(inv1_mod_master_->findModBTerm("A_o"), nullptr);
+  EXPECT_NE(inv1_mod_master_->findModBTerm("A"), nullptr);
+  EXPECT_NE(inv4_mod_level2_master_->findModBTerm("A"), nullptr);
 
   if (kDebugMsgs) {
     std::stringstream str_str_final;
@@ -1005,11 +1006,13 @@ TEST_F(TestHconn, BracketedConnectionName)
   db_network_->hierarchicalConnect(
       source_pin, inv4_4_ip_, "path\\/data\\[5\\]");
 
-  EXPECT_EQ(inv1_mod_master_->findModBTerm("path\\/data\\[5\\]_o"), nullptr);
-  EXPECT_NE(inv1_mod_master_->findModBTerm("path\\/data_5__o"), nullptr);
-  EXPECT_EQ(inv4_mod_level2_master_->findModBTerm("path\\/data\\[5\\]_i"),
+  // A port may not have brackets in its name: it would read as one bit
+  // of a bus.
+  EXPECT_EQ(inv1_mod_master_->findModBTerm("path\\/data\\[5\\]"), nullptr);
+  EXPECT_NE(inv1_mod_master_->findModBTerm("path\\/data_5_"), nullptr);
+  EXPECT_EQ(inv4_mod_level2_master_->findModBTerm("path\\/data\\[5\\]"),
             nullptr);
-  EXPECT_NE(inv4_mod_level2_master_->findModBTerm("path\\/data_5__i"), nullptr);
+  EXPECT_NE(inv4_mod_level2_master_->findModBTerm("path\\/data_5_"), nullptr);
 }
 
 TEST_F(TestHconn, SameModuleLoadsJoinSourceModNet)

@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -64,67 +63,6 @@ odb::dbModule* dbEditHierarchy::findLowestCommonModule(
     }
   }
   return common_module;  // default to top
-}
-
-class PinModuleConnection : public PinVisitor
-{
- public:
-  PinModuleConnection(const dbNetwork* nwk, const odb::dbModule* target_module);
-  void operator()(const Pin* pin) override;
-  odb::dbModBTerm* getModBTerm() const { return dest_modbterm_; }
-  odb::dbModITerm* getModITerm() const { return dest_moditerm_; }
-
- private:
-  const dbNetwork* db_network_;
-  const odb::dbModule* target_module_;
-  odb::dbModBTerm* dest_modbterm_{nullptr};
-  odb::dbModITerm* dest_moditerm_{nullptr};
-};
-
-PinModuleConnection::PinModuleConnection(const dbNetwork* nwk,
-                                         const odb::dbModule* target_module)
-    : db_network_(nwk), target_module_(target_module)
-{
-}
-
-void PinModuleConnection::operator()(const Pin* pin)
-{
-  odb::dbITerm* iterm;
-  odb::dbBTerm* bterm;
-  odb::dbModITerm* moditerm;
-
-  db_network_->staToDb(pin, iterm, bterm, moditerm);
-  (void) (iterm);
-  (void) (bterm);
-  if (moditerm) {
-    odb::dbModBTerm* modbterm = moditerm->getChildModBTerm();
-    if (modbterm && modbterm->getParent() == target_module_) {
-      dest_modbterm_ = modbterm;
-    }
-  }
-}
-
-bool dbEditHierarchy::connectionToModuleExists(
-    odb::dbITerm* source_pin,
-    odb::dbModule* dest_module,
-    odb::dbModBTerm*& dest_modbterm,
-    odb::dbModITerm*& dest_moditerm) const
-{
-  PinModuleConnection visitor(db_network_, dest_module);
-  NetSet visited_nets(db_network_);
-  db_network_->visitConnectedPins(
-      db_network_->net(db_network_->dbToSta(source_pin)),
-      visitor,
-      visited_nets);
-  if (visitor.getModBTerm() != nullptr) {
-    dest_modbterm = visitor.getModBTerm();
-    return true;
-  }
-  if (visitor.getModITerm() != nullptr) {
-    dest_moditerm = visitor.getModITerm();
-    return true;
-  }
-  return false;
 }
 
 // Create all intermediate hierarchical pin and net from the pin hierarchy to
@@ -369,176 +307,17 @@ void dbEditHierarchy::hierarchicalConnect(odb::dbITerm* source_pin,
   }
 
   //
-  // 3. Make the hierarchical connection.
-  // in case when pins in different modules
+  // 3. Make the hierarchical connection.  odb adds the ports and the
+  // hierarchical nets between the two pins, shares the ports the net
+  // already has, and removes the ports that are left without a use.
   //
+  const bool same_module
+      = source_pin->getInst()->getModule() == dest_pin->getInst()->getModule();
+  source_db_net->hierarchicalConnect(source_pin, dest_pin, connection_name);
 
-  // Get the scope (odb::dbModule*) of the source and destination pins
-  odb::dbModule* source_db_module = source_pin->getInst()->getModule();
-  odb::dbModule* dest_db_module = dest_pin->getInst()->getModule();
-  // it is possible that one or other of the pins is not involved
-  // in hierarchy, which is ok, and the source/dest modnet will be null
-  odb::dbModNet* source_db_mod_net = source_pin->getModNet();
-  if (source_db_module != dest_db_module) {
-    //
-    // 3.1. Attempt to factor connection (minimize punch through), and return
-    //
-    odb::dbModBTerm* dest_modbterm = nullptr;
-    odb::dbModITerm* dest_moditerm = nullptr;
-    // Check do we already have a connection between the source and destination
-    // pins? If so, reuse it.
-    if (connectionToModuleExists(
-            source_pin, dest_db_module, dest_modbterm, dest_moditerm)) {
-      odb::dbModNet* dest_mod_net = nullptr;
-      if (dest_modbterm) {
-        dest_mod_net = dest_modbterm->getModNet();
-      } else if (dest_moditerm) {
-        dest_mod_net = dest_moditerm->getModNet();
-      }
-      if (dest_mod_net) {
-        dlogHierConnReusingConnection(dest_db_module, dest_mod_net);
-        Pin* sta_dest_pin = db_network_->dbToSta(dest_pin);
-        odb::dbNet* dest_flat_net = db_network_->flatNet(sta_dest_pin);
-        db_network_->disconnectPin(sta_dest_pin);
-        db_network_->connectPin(
-            sta_dest_pin, (Net*) dest_flat_net, (Net*) dest_mod_net);
-        return;
-      }
-    }
-
-    // 3.2. No existing connection. Find lowest common module, traverse up
-    // adding pins/nets and make connection in lowest common module
-    std::vector<odb::dbModule*> source_parent_tree;
-    std::vector<odb::dbModule*> dest_parent_tree;
-    getParentHierarchy(source_db_module, source_parent_tree);
-    getParentHierarchy(dest_db_module, dest_parent_tree);
-
-    odb::dbModule* lowest_common_module
-        = findLowestCommonModule(source_parent_tree, dest_parent_tree);
-
-    // 3.3. The net may already enter a module above the destination, for
-    // an earlier load in another module below it.  The destination then
-    // joins the net inside the nearest such module.  A path of its own up
-    // to the lowest common module would give each module on the way a
-    // second port for the same net.
-    odb::dbModule* dest_top_module = lowest_common_module;
-    odb::dbModNet* top_source_mod_net = source_db_mod_net;
-    bool source_reaches_dest_top = false;
-    for (size_t i = 1; i < dest_parent_tree.size()
-                       && dest_parent_tree[i] != lowest_common_module;
-         i++) {
-      odb::dbModule* module = dest_parent_tree[i];
-      odb::dbModBTerm* module_modbterm = nullptr;
-      odb::dbModITerm* module_moditerm = nullptr;
-      if (connectionToModuleExists(
-              source_pin, module, module_modbterm, module_moditerm)
-          && module_modbterm != nullptr) {
-        odb::dbModNet* module_mod_net = module_modbterm->getModNet();
-        if (module_mod_net == nullptr) {
-          // The port has no net inside the module yet.
-          const std::string net_name
-              = makeUniqueName(module, connection_name, "i");
-          module_mod_net = odb::dbModNet::create(module, net_name.c_str());
-          module_modbterm->connect(module_mod_net);
-        }
-        dest_top_module = module;
-        top_source_mod_net = module_mod_net;
-        source_reaches_dest_top = true;
-        break;
-      }
-    }
-
-    // 3.4. Make source hierarchy (bottom to top).
-    // - source_pin -> lowest_common_module
-    // - Make output pins and nets intermediate hierarchies
-    // - Goes up from source hierarchy to lowest common hierarchy
-    odb::dbModITerm* top_source_mod_iterm = nullptr;
-    if (!source_reaches_dest_top && source_db_module != lowest_common_module) {
-      createSourceHierarchy(source_pin,
-                            lowest_common_module,
-                            connection_name,
-                            top_source_mod_net,
-                            top_source_mod_iterm);
-    }
-
-    // 3.5. Make dest hierarchy (bottom to top)
-    // - dest_top_module -> destination_pin
-    // - Make input pins and nets intermediate hierarchies
-    // - Goes up from the destination hierarchy to dest_top_module
-    odb::dbModNet* top_dest_mod_net = nullptr;
-    odb::dbModITerm* top_dest_mod_iterm = nullptr;
-    if (dest_db_module != dest_top_module) {
-      dlogHierConnCreatingDstHierarchy(db_network_->dbToSta(dest_pin),
-                                       dest_top_module);
-      createHierarchyBottomUp(db_network_->dbToSta(dest_pin),
-                              dest_top_module,
-                              odb::dbIoType::INPUT,
-                              connection_name,
-                              top_dest_mod_net,
-                              top_dest_mod_iterm);
-    }
-
-    // 3.6. Finally do the connection in the lowest common module, or in
-    // the module that the net already enters
-    if (top_dest_mod_iterm) {
-      dlogHierConnConnectingInCommon(connection_name, dest_top_module);
-
-      // if we don't have a top net (case when we are connecting source at top
-      // to hierarchically created pin), create one in the lowest module
-      if (!top_source_mod_net) {
-        dlogHierConnCreatingTopNet(connection_name, lowest_common_module);
-
-        // Get base name of source_pin_flat_net
-        Pin* sta_source_pin = db_network_->dbToSta(source_pin);
-        odb::dbNet* source_pin_flat_net = db_network_->flatNet(sta_source_pin);
-        std::string base_name = fmt::format(
-            "{}", db_network_->name(db_network_->dbToSta(source_pin_flat_net)));
-
-        // Decide a new unique net name to avoid collisions in the lowest common
-        // hierarchy
-        std::string unique_name
-            = makeUniqueName(lowest_common_module, base_name);
-
-        // Create and connect odb::dbModNet
-        source_db_mod_net
-            = odb::dbModNet::create(lowest_common_module, unique_name.c_str());
-        top_dest_mod_iterm->connect(source_db_mod_net);
-        db_network_->disconnectPin(sta_source_pin);
-        db_network_->connectPin(sta_source_pin,
-                                (Net*) source_pin_flat_net,
-                                (Net*) source_db_mod_net);
-        top_source_mod_net = source_db_mod_net;
-      } else {
-        top_dest_mod_iterm->connect(top_source_mod_net);
-      }
-      dlogHierConnConnectingTopDstPin(top_dest_mod_iterm, top_source_mod_net);
-    } else {
-      dest_pin->connect(top_source_mod_net);
-      dlogHierConnConnectingDstPin(dest_pin, top_source_mod_net);
-    }
-
-    // 3.7. What we are doing here is making sure that the
-    // hierarchical nets at the source and the destination
-    // are correctly associated. In the above code
-    // we are wiring/unwiring modnets without regard to the
-    // flat net association. We clean that up here.
-    // Note we cannot reassociate until after we have built
-    // the hiearchy tree
-    Pin* sta_source_pin = db_network_->dbToSta(source_pin);
-    Pin* sta_dest_pin = db_network_->dbToSta(dest_pin);
-    db_network_->reassociatePinConnection(sta_source_pin);
-    db_network_->reassociatePinConnection(sta_dest_pin);
-
-    // 3.8. Rename flat net name if needed
+  // 4. Rename flat net name if needed
+  if (!same_module) {
     source_db_net->renameWithModNetInHighestHier();
-
-    // 3.9. During the addition of new ports and new wiring we may
-    // leave orphaned pins, clean them up.
-    cleanUnusedHierPins(source_parent_tree, dest_parent_tree);
-  } else if (source_db_mod_net && dest_pin->getModNet() != source_db_mod_net) {
-    // Same module: the dest joins the source's hierarchical net, or the
-    // hierarchical view leaves it undriven.
-    dest_pin->connect(source_db_mod_net);
   }
 
   dlogHierConnDone();
@@ -786,19 +565,6 @@ void dbEditHierarchy::dlogHierConnConnectDstToFlatNet(
              source_db_net->getName());
 }
 
-void dbEditHierarchy::dlogHierConnReusingConnection(
-    odb::dbModule* dest_db_module,
-    odb::dbModNet* dest_mod_net) const
-{
-  debugPrint(logger_,
-             utl::ORD,
-             "hierarchicalConnect",
-             2,
-             "3.1. Reusing existing connection to module {} through net {}",
-             dest_db_module->getHierarchicalName(),
-             dest_mod_net->getName());
-}
-
 void dbEditHierarchy::dlogHierConnCreatingSrcHierarchy(
     odb::dbITerm* source_pin,
     odb::dbModule* lowest_common_module) const
@@ -824,87 +590,6 @@ void dbEditHierarchy::dlogHierConnCreatingDstHierarchy(
              "3.3. Creating hierarchy: common module '{}' -> dst '{}':",
              lowest_common_module->getHierarchicalName(),
              db_network_->pathName(dest_pin));
-}
-
-void dbEditHierarchy::dlogHierConnConnectingInCommon(
-    const char* connection_name,
-    odb::dbModule* lowest_common_module) const
-{
-  debugPrint(logger_,
-             utl::ORD,
-             "hierarchicalConnect",
-             2,
-             "3.4. Connecting net '{}' in common module '{}'",
-             connection_name,
-             lowest_common_module->getHierarchicalName());
-}
-
-void dbEditHierarchy::dlogHierConnCreatingTopNet(
-    const char* connection_name,
-    odb::dbModule* lowest_common_module) const
-{
-  debugPrint(logger_,
-             utl::ORD,
-             "hierarchicalConnect",
-             2,
-             "  Creating top net '{}' in common module '{}'",
-             connection_name,
-             lowest_common_module->getHierarchicalName());
-}
-
-void dbEditHierarchy::dlogHierConnConnectingTopDstPin(
-    odb::dbModITerm* top_mod_dest,
-    odb::dbModNet* net) const
-{
-  debugPrint(logger_,
-             utl::ORD,
-             "hierarchicalConnect",
-             2,
-             "  Connecting top dest pin '{}/{}' to top net '{}'",
-             top_mod_dest->getParent()->getHierarchicalName(),
-             top_mod_dest->getName(),
-             net->getName());
-}
-
-void dbEditHierarchy::dlogHierConnConnectingDstPin(odb::dbITerm* dest_pin,
-                                                   odb::dbModNet* top_net) const
-{
-  debugPrint(logger_,
-             utl::ORD,
-             "hierarchicalConnect",
-             2,
-             "  Connecting dest pin '{}/{}' to top net '{}'",
-             dest_pin->getInst()->getName(),
-             dest_pin->getMTerm()->getName(),
-             top_net->getName());
-}
-
-void dbEditHierarchy::dlogHierConnReassociatingDstPin(
-    odb::dbNet* dest_pin_flat_net,
-    odb::dbModNet* dest_pin_mod_net) const
-{
-  debugPrint(
-      logger_,
-      utl::ORD,
-      "hierarchicalConnect",
-      2,
-      "3.5. Re-associating dest pin with flat net '{}' and hier net '{}'",
-      dest_pin_flat_net ? dest_pin_flat_net->getName() : "null",
-      dest_pin_mod_net->getName());
-}
-
-void dbEditHierarchy::dlogHierConnReassociatingSrcPin(
-    odb::dbNet* source_pin_flat_net,
-    odb::dbModNet* source_pin_mod_net) const
-{
-  debugPrint(
-      logger_,
-      utl::ORD,
-      "hierarchicalConnect",
-      2,
-      "3.5. Re-associating source pin with flat net '{}' and hier net '{}'",
-      source_pin_flat_net ? source_pin_flat_net->getName() : "null",
-      source_pin_mod_net->getName());
 }
 
 void dbEditHierarchy::dlogHierConnCleaningUpSrc(odb::dbModInst* mi) const
