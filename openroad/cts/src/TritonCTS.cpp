@@ -29,9 +29,11 @@
 #include <vector>
 
 #include "Clock.h"
+#include "ClockDelayModel.h"
 #include "CtsOptions.h"
 #include "HTreeBuilder.h"
 #include "LatencyBalancer.h"
+#include "LevelBuffering.h"
 #include "TechChar.h"
 #include "TreeBuilder.h"
 #include "db_sta/dbNetwork.hh"
@@ -101,7 +103,10 @@ void TritonCTS::runTritonCts()
   if (builders_.empty()) {
     logger_->warn(CTS, 82, "No valid clock nets in the design.");
   } else {
-    checkCharacterization();
+    if (!options_->isModelBuffering()) {
+      // Walks the LUT, which model mode does not build.
+      checkCharacterization();
+    }
     buildClockTrees();
     writeDataToDb();
     setAllClocksPropagated();
@@ -272,7 +277,12 @@ void TritonCTS::setupCharacterization()
                                          estimate_parasitics_,
                                          network_,
                                          logger_);
-  techChar_->create();
+  if (options_->isModelBuffering()) {
+    // Model mode does not use the characterization table.
+    techChar_->createGeometryOnly();
+  } else {
+    techChar_->create();
+  }
 
   // Also resets metrics everytime the setup is done
   options_->setNumSinks(0);
@@ -494,10 +504,40 @@ void TritonCTS::findClockRoots()
 
 void TritonCTS::buildClockTrees()
 {
+  // One delay model and candidate list shared by all trees.
+  std::unique_ptr<ClockDelayModel> model;
+  std::unique_ptr<LevelBuffering> buffering;
+  if (options_->isModelBuffering()) {
+    // -tree_buf, when set, is the only candidate.
+    std::vector<std::string> names = options_->getBufferList();
+    if (!options_->getTreeBuffer().empty()) {
+      names = {options_->getTreeBuffer()};
+    }
+    std::vector<sta::LibertyCell*> buffers;
+    for (const std::string& name : names) {
+      sta::LibertyCell* cell = network_->findLibertyCell(name);
+      if (cell != nullptr && cell->isBuffer()) {
+        buffers.push_back(cell);
+      }
+    }
+    if (buffers.empty()) {
+      logger_->error(CTS, 547, "No usable clock buffers for -buffering model.");
+    }
+    model = std::make_unique<ClockDelayModel>(
+        resizer_, openSta_, estimate_parasitics_, logger_);
+    buffering = std::make_unique<LevelBuffering>(model.get(), buffers);
+    logger_->info(CTS,
+                  548,
+                  "Load-driven level buffering enabled with {} candidate "
+                  "buffer(s).",
+                  buffers.size());
+  }
+
   for (auto& builder : builders_) {
     builder->setTechChar(*techChar_);
     builder->setDb(db_);
     builder->setLogger(logger_);
+    builder->setLevelBuffering(buffering.get());
     builder->initBlockages();
     builder->run();
   }

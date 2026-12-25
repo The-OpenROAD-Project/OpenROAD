@@ -11,6 +11,10 @@ package(features = ["layering_check"])
 COMPULSORY_TESTS = [
     "buffer_no_max_cap",
     "buffer_ports",
+    "buffering_model",
+    "buffering_model_clock_rc",
+    "buffering_model_interior",
+    "buffering_model_relaxed",
     "check_buffers",
     "check_buffers_blockages",
     "check_buffers_blockages_merge",
@@ -141,6 +145,18 @@ filegroup(
             "buffer_no_max_cap": [
                 "16sinks.def",
                 "Nangate45/Nangate45_typ_no_max_cap.lib",
+            ],
+            "buffering_model": [
+                "cts-helpers.tcl",
+            ],
+            "buffering_model_clock_rc": [
+                "cts-helpers.tcl",
+            ],
+            "buffering_model_interior": [
+                "cts-helpers.tcl",
+            ],
+            "buffering_model_relaxed": [
+                "cts-helpers.tcl",
             ],
             "check_buffer_inference1": [
                 "ModNangate45/ModNangate45_typ.lib",
