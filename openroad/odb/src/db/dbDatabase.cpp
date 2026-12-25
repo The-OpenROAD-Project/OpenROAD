@@ -367,9 +367,14 @@ dbIStream& operator>>(dbIStream& stream, _dbDatabase& obj)
   // Fix area scaling
   if (!obj.isSchema(kSchemaStoreAreaAsInt64)) {
     const int64_t dbu_per_micron = obj.dbu_per_micron_;
-    const int64_t single_dbu_scale = 20000 / dbu_per_micron;
+    if (dbu_per_micron == 0) {
+      throw std::runtime_error(
+          "database has an invalid dbu_per_micron of 0; cannot migrate areas");
+    }
+    const int64_t single_dbu_scale = kAreaMigrationDbuScale / dbu_per_micron;
     const int64_t double_dbu_scaling
-        = (int64_t{20000} * 20000) / (dbu_per_micron * dbu_per_micron);
+        = (kAreaMigrationDbuScale * kAreaMigrationDbuScale)
+          / (dbu_per_micron * dbu_per_micron);
     // Fix techlayer area
     for (dbTech* tech : db->getTechs()) {
       for (dbTechLayer* layer : tech->getLayers()) {

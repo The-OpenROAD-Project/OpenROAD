@@ -240,6 +240,7 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
+    "area_migration_dbu8000",
     "lef_obs45_triangle",
     "read_3dbv_fail",
     "read_3dbx_fail",
