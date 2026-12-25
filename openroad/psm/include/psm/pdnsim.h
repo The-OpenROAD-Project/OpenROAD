@@ -111,7 +111,13 @@ class PDNSim : public odb::dbBlockCallBackObj
   void setGeneratedSourceSettings(const GeneratedSourceSettings& settings);
 
   // from dbBlockCallBackObj
+  void inDbInstDestroy(odb::dbInst*) override;
+  void inDbInstPlacementStatusBefore(odb::dbInst*,
+                                     const odb::dbPlacementStatus&) override;
+  void inDbInstSwapMasterAfter(odb::dbInst*) override;
   void inDbPostMoveInst(odb::dbInst*) override;
+  void inDbITermPostConnect(odb::dbITerm*) override;
+  void inDbITermPostDisconnect(odb::dbITerm*, odb::dbNet*) override;
   void inDbNetDestroy(odb::dbNet*) override;
   void inDbBTermPostConnect(odb::dbBTerm*) override;
   void inDbBTermPostDisConnect(odb::dbBTerm*, odb::dbNet*) override;
@@ -119,10 +125,19 @@ class PDNSim : public odb::dbBlockCallBackObj
   void inDbBPinAddBox(odb::dbBox*) override;
   void inDbBPinRemoveBox(odb::dbBox*) override;
   void inDbBPinDestroy(odb::dbBPin*) override;
+  void inDbBPinPlacementStatusBefore(odb::dbBPin*,
+                                     const odb::dbPlacementStatus&) override;
   void inDbSWireAddSBox(odb::dbSBox*) override;
   void inDbSWireRemoveSBox(odb::dbSBox*) override;
   void inDbSWirePostDestroySBoxes(odb::dbSWire*) override;
   void inDbFillCreate(odb::dbFill*) override;
+  void inDbObstructionCreate(odb::dbObstruction*) override;
+  void inDbObstructionDestroy(odb::dbObstruction*) override;
+  void inDbWireDestroy(odb::dbWire*) override;
+  void inDbWirePostModify(odb::dbWire*) override;
+  void inDbWirePostAttach(odb::dbWire*) override;
+  void inDbWirePostDetach(odb::dbWire*, odb::dbNet*) override;
+  void inDbWirePostAppend(odb::dbWire*, odb::dbWire*) override;
 
   void getIRDropForLayer(odb::dbNet* net,
                          odb::dbTechLayer* layer,
