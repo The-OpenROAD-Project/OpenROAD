@@ -2727,6 +2727,8 @@ class dbNet : public dbObject
   /// - The load may be a pin of a module instance (dbModITerm).  This kind
   ///   of load is moved: the pin leaves the hierarchical net it is on, and
   ///   the leaf pins that it leads to move to the flat net of the driver.
+  ///   The driver cannot be one, and neither can the load in a design
+  ///   without hierarchy: both are errors.
   ///
   void hierarchicalConnect(dbObject* driver,
                            dbObject* load,

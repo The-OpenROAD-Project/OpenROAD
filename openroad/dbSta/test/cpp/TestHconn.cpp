@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
 #include "db_sta/dbNetwork.hh"
@@ -1604,6 +1605,40 @@ TEST_F(TestHconn, OdbConnectToModulePinFollowsAFeedThrough)
   const int warning_count = getLogger()->getWarningCount();
   flat_net->checkSanityModNetConsistency();
   EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
+TEST_F(TestHconn, OdbConnectRejectsAModulePinAsTheDriver)
+{
+  // Only the load may be a pin of a module instance.
+  dbInst* load = dbInst::create(block_, lib_->findMaster("INV_X1"), "load");
+  dbITerm* load_pin = load->findITerm("A");
+  dbNet* flat_net = dbNet::create(block_, "modpin_driver_net");
+  load_pin->connect(flat_net);
+
+  EXPECT_THROW(
+      flat_net->hierarchicalConnect(inv1_mod_inst_o0_miterm_, load_pin),
+      std::runtime_error);
+  EXPECT_EQ(load_pin->getNet(), flat_net);
+  EXPECT_EQ(load_pin->getModNet(), nullptr);
+}
+
+TEST_F(TestHconn, OdbConnectRejectsAModulePinWithoutHierarchy)
+{
+  // A design without hierarchy has no hierarchical nets, so a pin of a
+  // module instance cannot be connected in it.
+  dbInst* source = dbInst::create(block_, lib_->findMaster("INV_X1"), "src");
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbNet* flat_net = dbNet::create(block_, "modpin_net");
+  source_pin->connect(flat_net);
+  dbNet* old_flat_net = inv4_1_ip_->getNet();
+
+  db_->setHierarchy(false);
+  EXPECT_THROW(flat_net->hierarchicalConnect(source_pin,
+                                             inv4_mod_level0_inst_i0_miterm_),
+               std::runtime_error);
+  db_->setHierarchy(true);
+
+  EXPECT_EQ(inv4_1_ip_->getNet(), old_flat_net);
 }
 
 }  // namespace odb

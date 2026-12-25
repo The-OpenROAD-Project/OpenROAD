@@ -1591,7 +1591,12 @@ void dbInsertBuffer::hierarchicalConnect(dbObject* driver,
   dbModule* driver_mod = getModule(driver);
   dbModule* load_mod = getModule(load);
 
-  if (driver_mod == nullptr || load_mod == nullptr) {
+  // A pin of a module instance can be the load, in a design with
+  // hierarchy.  It cannot be the driver.
+  const bool load_is_mod_pin = load->getObjectType() == dbModITermObj;
+  if (driver_mod == nullptr || load_mod == nullptr
+      || driver->getObjectType() == dbModITermObj
+      || (load_is_mod_pin && !block_->getDb()->hasHierarchy())) {
     logger_->error(
         utl::ODB, 1210, "hierarchicalConnect: Invalid driver or load object.");
     return;
@@ -1614,7 +1619,7 @@ void dbInsertBuffer::hierarchicalConnect(dbObject* driver,
 
   // A module pin as the load: the leaf pins it leads to are the loads of
   // the flat net.
-  if (load->getObjectType() == dbModITermObj) {
+  if (load_is_mod_pin) {
     connectModulePin(
         driver, static_cast<dbModITerm*>(load), driver_mod, load_mod);
     return;
