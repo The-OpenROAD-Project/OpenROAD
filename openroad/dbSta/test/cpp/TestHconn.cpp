@@ -1607,6 +1607,65 @@ TEST_F(TestHconn, OdbConnectToModulePinFollowsAFeedThrough)
   EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
 }
 
+TEST_F(TestHconn, ConnectToSecondModulePinKeepsTheFirstLoads)
+{
+  // Two dbSta calls with one source and two module pins.  The source keeps
+  // the flat net that the first call made, and the leaf pins below both
+  // module pins are on it.
+  dbInst* source = dbInst::create(block_, lib_->findMaster("INV_X1"), "src");
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbModITerm* first_pin = inv1_mod_inst_i0_miterm_;
+  dbModITerm* second_pin = inv4_mod_level0_inst_i0_miterm_;
+
+  db_network_->hierarchicalConnect(source_pin, first_pin, "modpin_net");
+  dbNet* first_net = source_pin->getNet();
+  ASSERT_NE(first_net, nullptr);
+  ASSERT_EQ(inv1_1_inst_ip0_->getNet(), first_net);
+
+  db_network_->hierarchicalConnect(source_pin, second_pin, "modpin_net");
+
+  dbNet* flat_net = source_pin->getNet();
+  ASSERT_NE(flat_net, nullptr);
+  EXPECT_EQ(flat_net, first_net);
+  EXPECT_EQ(inv1_1_inst_ip0_->getNet(), flat_net);
+  for (dbITerm* leaf : {inv4_1_ip_, inv4_2_ip_, inv4_3_ip_, inv4_4_ip_}) {
+    EXPECT_EQ(leaf->getNet(), flat_net);
+  }
+  ASSERT_NE(source_pin->getModNet(), nullptr);
+  EXPECT_EQ(first_pin->getModNet(), source_pin->getModNet());
+  EXPECT_EQ(second_pin->getModNet(), source_pin->getModNet());
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
+TEST_F(TestHconn, ConnectToModulePinKeepsTheLoadsOfTheSource)
+{
+  // The source has a flat net with a load next to it, and no hierarchical
+  // net.  The source keeps the flat net and the load stays on it.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbITerm* source_pin = dbInst::create(block_, inv, "src")->findITerm("ZN");
+  dbITerm* load_pin = dbInst::create(block_, inv, "src_load")->findITerm("A");
+  dbNet* flat_net = dbNet::create(block_, "src_net");
+  source_pin->connect(flat_net);
+  load_pin->connect(flat_net);
+  dbModITerm* mod_pin = inv4_mod_level0_inst_i0_miterm_;
+
+  db_network_->hierarchicalConnect(source_pin, mod_pin, "modpin_net");
+
+  EXPECT_EQ(source_pin->getNet(), flat_net);
+  EXPECT_EQ(load_pin->getNet(), flat_net);
+  for (dbITerm* leaf : {inv4_1_ip_, inv4_2_ip_, inv4_3_ip_, inv4_4_ip_}) {
+    EXPECT_EQ(leaf->getNet(), flat_net);
+  }
+  ASSERT_NE(source_pin->getModNet(), nullptr);
+  EXPECT_EQ(mod_pin->getModNet(), source_pin->getModNet());
+  EXPECT_EQ(load_pin->getModNet(), source_pin->getModNet());
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
 TEST_F(TestHconn, OdbConnectRejectsAModulePinAsTheDriver)
 {
   // Only the load may be a pin of a module instance.

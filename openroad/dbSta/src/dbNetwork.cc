@@ -4866,8 +4866,9 @@ void dbNetwork::hierarchicalConnect(dbITerm* source_pin,
   }
 }
 
-// Connect source_pin to a pin of a module instance.  The source drives a
-// new flat net, which takes the leaf pins that dest_pin leads to.
+// Connect source_pin to a pin of a module instance.  The source keeps its
+// flat net, or gets a new one, and that net takes the leaf pins that
+// dest_pin leads to.
 void dbNetwork::hierarchicalConnect(dbITerm* source_pin,
                                     dbModITerm* dest_pin,
                                     const char* connection_name)
@@ -4884,13 +4885,21 @@ void dbNetwork::hierarchicalConnect(dbITerm* source_pin,
              dest_pin->getHierarchicalName(),
              connection_name);
 
+  // A source that has a flat net keeps it, with the loads that are on it.
+  if (dbNet* source_net = source_pin->getNet()) {
+    const bool same_module = source_pin->getInst()->getModule()
+                             == dest_pin->getParent()->getParent();
+    source_net->hierarchicalConnect(source_pin, dest_pin, connection_name);
+    if (!same_module) {
+      source_net->renameWithModNetInHighestHier();
+    }
+    return;
+  }
+
+  // odb puts the source on the new net, between the leaf pins.
   const std::string net_name = block_->makeNewNetName(
       nullptr, connection_name, odb::dbNameUniquifyType::IF_NEEDED);
   dbNet* flat_net = dbNet::create(block_, net_name.c_str(), false);
-  // odb puts the source on the new net, between the leaf pins.
-  if (source_pin->getNet() != nullptr) {
-    source_pin->disconnectDbNet();
-  }
 
   // The hierarchical net of the source gets a name that no net has yet,
   // the new flat net included, and the flat net is then renamed after it.

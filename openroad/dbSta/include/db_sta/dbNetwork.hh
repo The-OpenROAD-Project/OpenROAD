@@ -278,8 +278,8 @@ class dbNetwork : public ConcreteNetwork
   void hierarchicalConnect(odb::dbITerm* source_pin,
                            odb::dbITerm* dest_pin,
                            const char* connection_name = "net");
-  // The source drives a new flat net, which takes the leaf pins that the
-  // pin of the module instance leads to.
+  // The source keeps its flat net, or gets a new one.  That net takes the
+  // leaf pins that the pin of the module instance leads to.
   void hierarchicalConnect(odb::dbITerm* source_pin,
                            odb::dbModITerm* dest_pin,
                            const char* connection_name = "net");
