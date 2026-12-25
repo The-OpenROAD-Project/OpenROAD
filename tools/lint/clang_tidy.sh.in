@@ -83,6 +83,21 @@ find_resource_dir() {
 }
 
 resource_dir=$(find_resource_dir "$@")
+
+# Many GoogleTest assertions multiply the paths that the static analyzer
+# explores, and two of these files need more than 10 minutes. Limit its work.
+for arg in "$@"; do
+  case ${arg} in
+    --) break ;;
+    openroad/web/test/cpp/*.cpp)
+      set -- --extra-arg=-Xclang --extra-arg=-analyzer-config \
+        --extra-arg=-Xclang --extra-arg=max-nodes=20000 "$@"
+      break
+      ;;
+    *) ;;
+  esac
+done
+
 if [ -n "${resource_dir}" ]; then
   exec "${clang_tidy}" --extra-arg-before="-resource-dir=${resource_dir}" "$@"
 fi
