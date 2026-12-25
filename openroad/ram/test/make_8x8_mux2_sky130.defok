@@ -918,8 +918,10 @@ NETS 156 ;
       NEW met1 ( 82415 4590 ) ( 82570 * )
       NEW met1 ( 82525 6290 ) ( 82570 * )
       NEW met2 ( 82570 4590 ) ( * 6290 )
-      NEW met1 ( 82525 10030 ) ( 82570 * )
-      NEW met2 ( 82570 6290 ) ( * 10030 )
+      NEW met1 ( 82110 10030 ) ( 82415 * )
+      NEW met2 ( 82110 9860 ) ( * 10030 )
+      NEW met2 ( 82110 9860 ) ( 82570 * )
+      NEW met2 ( 82570 6290 ) ( * 9860 )
       NEW li1 ( 71025 9690 ) L1M1_PR_MR
       NEW met1 ( 71070 9690 ) M1M2_PR
       NEW met1 ( 71070 11390 ) M1M2_PR
@@ -936,15 +938,14 @@ NETS 156 ;
       NEW met1 ( 82570 4590 ) M1M2_PR
       NEW li1 ( 82525 6290 ) L1M1_PR_MR
       NEW met1 ( 82570 6290 ) M1M2_PR
-      NEW li1 ( 82525 10030 ) L1M1_PR_MR
-      NEW met1 ( 82570 10030 ) M1M2_PR
+      NEW li1 ( 82415 10030 ) L1M1_PR_MR
+      NEW met1 ( 82110 10030 ) M1M2_PR
       NEW met1 ( 71025 9690 ) RECT ( -310 -70 0 70 ) 
       NEW met1 ( 71025 6630 ) RECT ( -310 -70 0 70 ) 
       NEW met1 ( 71025 4590 ) RECT ( -310 -70 0 70 ) 
-      NEW met1 ( 71025 850 ) RECT ( -310 -70 0 70 ) 
+      NEW met1 ( 71070 850 ) RECT ( 0 -70 310 70 ) 
       NEW met1 ( 82525 1190 ) RECT ( -310 -70 0 70 ) 
-      NEW met1 ( 82525 6290 ) RECT ( -310 -70 0 70 ) 
-      NEW met1 ( 82570 10030 ) RECT ( 0 -70 310 70 )  ;
+      NEW met1 ( 82525 6290 ) RECT ( -310 -70 0 70 )  ;
     - D_nets.b4 ( buffer.in[4] X ) ( storage_3_1_0.bit4.bit D ) ( storage_3_0_0.bit4.bit D ) ( storage_2_1_0.bit4.bit D ) ( storage_2_0_0.bit4.bit D ) ( storage_1_1_0.bit4.bit D ) ( storage_1_0_0.bit4.bit D )
       ( storage_0_1_0.bit4.bit D ) ( storage_0_0_0.bit4.bit D ) + USE SIGNAL
       + ROUTED met1 ( 94025 10030 ) ( 94070 * )
@@ -1138,9 +1139,10 @@ NETS 156 ;
       NEW li1 ( 61410 12410 ) L1M1_PR_MR
       NEW met1 ( 61410 12410 ) M1M2_PR ;
     - Q[3] ( PIN Q[3] ) ( mux_slice0_bit3_p0.inv Y ) + USE SIGNAL
-      + ROUTED met2 ( 84870 12070 ) ( * 13260 0 )
-      NEW li1 ( 84870 12070 ) L1M1_PR_MR
-      NEW met1 ( 84870 12070 ) M1M2_PR ;
+      + ROUTED met2 ( 84870 13090 ) ( * 13260 0 )
+      NEW met1 ( 84410 13090 ) ( 84870 * )
+      NEW met1 ( 84870 13090 ) M1M2_PR
+      NEW li1 ( 84410 13090 ) L1M1_PR_MR ;
     - Q[4] ( PIN Q[4] ) ( mux_slice0_bit4_p0.inv Y ) + USE SIGNAL
       + ROUTED met2 ( 107870 13090 ) ( * 13260 0 )
       NEW met1 ( 107410 13090 ) ( 107870 * )
@@ -1177,18 +1179,19 @@ NETS 156 ;
       NEW met1 ( 80730 12070 ) ( 81650 * )
       NEW met1 ( 80730 11730 ) ( * 12070 )
       NEW met1 ( 59570 11730 ) ( 80730 * )
-      NEW met1 ( 105570 12070 ) ( * 12750 )
-      NEW met1 ( 84410 12750 ) ( 105570 * )
-      NEW met1 ( 84410 12750 ) ( * 13090 )
-      NEW met1 ( 80730 13090 ) ( 84410 * )
-      NEW met1 ( 80730 12070 ) ( * 13090 )
-      NEW met1 ( 128570 12070 ) ( * 12750 )
-      NEW met1 ( 105570 12750 ) ( 128570 * )
-      NEW met1 ( 151570 12070 ) ( * 12410 )
-      NEW met1 ( 128570 12410 ) ( 151570 * )
-      NEW met2 ( 174570 11730 ) ( * 11900 )
-      NEW met3 ( 149270 11900 ) ( 174570 * )
-      NEW met2 ( 149270 11900 ) ( * 12410 )
+      NEW met2 ( 105570 11220 ) ( * 12070 )
+      NEW met3 ( 82570 11220 ) ( 105570 * )
+      NEW met2 ( 82570 11220 ) ( * 11730 )
+      NEW met2 ( 128570 11220 ) ( * 12070 )
+      NEW met3 ( 105570 11220 ) ( 128570 * )
+      NEW met1 ( 151525 12070 ) ( 151535 * )
+      NEW met1 ( 151525 12070 ) ( * 12410 )
+      NEW met1 ( 128570 12410 ) ( 151525 * )
+      NEW met1 ( 128570 12070 ) ( * 12410 )
+      NEW met1 ( 173650 12070 ) ( 174570 * )
+      NEW met1 ( 173650 12070 ) ( * 12410 )
+      NEW met1 ( 151525 12410 ) ( 173650 * )
+      NEW met1 ( 174570 11730 ) ( * 12070 )
       NEW met1 ( 174570 11730 ) ( 185150 * )
       NEW li1 ( 185150 11730 ) L1M1_PR_MR
       NEW li1 ( 192050 9690 ) L1M1_PR_MR
@@ -1205,13 +1208,15 @@ NETS 156 ;
       NEW li1 ( 59570 11730 ) L1M1_PR_MR
       NEW li1 ( 82570 11730 ) L1M1_PR_MR
       NEW li1 ( 105570 12070 ) L1M1_PR_MR
+      NEW met1 ( 105570 12070 ) M1M2_PR
+      NEW met2 ( 105570 11220 ) M2M3_PR
+      NEW met2 ( 82570 11220 ) M2M3_PR
+      NEW met1 ( 82570 11730 ) M1M2_PR
       NEW li1 ( 128570 12070 ) L1M1_PR_MR
-      NEW li1 ( 151570 12070 ) L1M1_PR_MR
-      NEW li1 ( 174570 11730 ) L1M1_PR_MR
-      NEW met1 ( 174570 11730 ) M1M2_PR
-      NEW met2 ( 174570 11900 ) M2M3_PR
-      NEW met2 ( 149270 11900 ) M2M3_PR
-      NEW met1 ( 149270 12410 ) M1M2_PR ;
+      NEW met1 ( 128570 12070 ) M1M2_PR
+      NEW met2 ( 128570 11220 ) M2M3_PR
+      NEW li1 ( 151535 12070 ) L1M1_PR_MR
+      NEW li1 ( 174570 12070 ) L1M1_PR_MR ;
     - addr_rw.inv_addr[1] ( decoder_p0.inv_p0_a0 Y ) ( decoder_p0.and_word2 A ) ( decoder_p0.and_word0 A ) + USE SIGNAL
       + ROUTED met1 ( 209990 6970 ) ( 213210 * )
       NEW met1 ( 209990 1870 ) ( 211370 * )
@@ -1244,26 +1249,25 @@ NETS 156 ;
       NEW met2 ( 35650 11730 ) ( * 12410 )
       NEW met1 ( 13110 12410 ) ( 35650 * )
       NEW met1 ( 13110 12070 ) ( * 12410 )
-      NEW met1 ( 59110 12070 ) ( * 12410 )
-      NEW met1 ( 57270 12410 ) ( 59110 * )
-      NEW met2 ( 57270 11900 ) ( * 12410 )
-      NEW met3 ( 35650 11900 ) ( 57270 * )
-      NEW met2 ( 82110 11900 ) ( * 12070 )
-      NEW met3 ( 57270 11900 ) ( 82110 * )
-      NEW met2 ( 105110 11900 ) ( * 12070 )
-      NEW met3 ( 82110 11900 ) ( 105110 * )
-      NEW met1 ( 106030 11730 ) ( 128110 * )
-      NEW met2 ( 106030 11730 ) ( * 11900 )
-      NEW met2 ( 105110 11900 ) ( 106030 * )
+      NEW met2 ( 59110 11900 ) ( * 12070 )
+      NEW met3 ( 35650 11900 ) ( 59110 * )
+      NEW met1 ( 82110 12070 ) ( * 12410 )
+      NEW met1 ( 80730 12410 ) ( 82110 * )
+      NEW met1 ( 80730 12410 ) ( * 12750 )
+      NEW met1 ( 59110 12750 ) ( 80730 * )
+      NEW met2 ( 59110 12070 ) ( * 12750 )
+      NEW met1 ( 105110 12070 ) ( * 12410 )
+      NEW met1 ( 82110 12410 ) ( 105110 * )
+      NEW met1 ( 105110 11730 ) ( 128110 * )
+      NEW met1 ( 105110 11730 ) ( * 12070 )
+      NEW met1 ( 151110 11730 ) ( * 12070 )
       NEW met1 ( 149730 12070 ) ( 151110 * )
       NEW met1 ( 149730 11730 ) ( * 12070 )
       NEW met1 ( 128110 11730 ) ( 149730 * )
-      NEW met1 ( 174110 11730 ) ( * 12070 )
-      NEW met1 ( 172730 12070 ) ( 174110 * )
-      NEW met1 ( 172730 11730 ) ( * 12070 )
-      NEW met1 ( 151110 11730 ) ( 172730 * )
-      NEW met1 ( 151110 11730 ) ( * 12070 )
       NEW met1 ( 174110 11390 ) ( * 11730 )
+      NEW met1 ( 172730 11390 ) ( 174110 * )
+      NEW met1 ( 172730 11390 ) ( * 11730 )
+      NEW met1 ( 151110 11730 ) ( 172730 * )
       NEW met1 ( 174110 11390 ) ( 184690 * )
       NEW met2 ( 209070 1700 ) M2M3_PR
       NEW met1 ( 209070 1870 ) M1M2_PR
@@ -1282,18 +1286,14 @@ NETS 156 ;
       NEW met1 ( 35650 12410 ) M1M2_PR
       NEW li1 ( 13110 12070 ) L1M1_PR_MR
       NEW li1 ( 59110 12070 ) L1M1_PR_MR
-      NEW met1 ( 57270 12410 ) M1M2_PR
-      NEW met2 ( 57270 11900 ) M2M3_PR
+      NEW met1 ( 59110 12070 ) M1M2_PR
+      NEW met2 ( 59110 11900 ) M2M3_PR
       NEW met2 ( 35650 11900 ) M2M3_PR
       NEW li1 ( 82110 12070 ) L1M1_PR_MR
-      NEW met1 ( 82110 12070 ) M1M2_PR
-      NEW met2 ( 82110 11900 ) M2M3_PR
+      NEW met1 ( 59110 12750 ) M1M2_PR
       NEW li1 ( 105110 12070 ) L1M1_PR_MR
-      NEW met1 ( 105110 12070 ) M1M2_PR
-      NEW met2 ( 105110 11900 ) M2M3_PR
       NEW li1 ( 128110 11730 ) L1M1_PR_MR
-      NEW met1 ( 106030 11730 ) M1M2_PR
-      NEW li1 ( 151110 12070 ) L1M1_PR_MR
+      NEW li1 ( 151110 11730 ) L1M1_PR_MR
       NEW li1 ( 174110 11730 ) L1M1_PR_MR ;
     - addr_rw[1] ( PIN addr_rw[1] ) ( decoder_p0.inv_p0_a0 A ) ( decoder_p0.and_word3 A ) ( decoder_p0.and_word1 A ) + USE SIGNAL
       + ROUTED met2 ( 212750 5780 ) ( * 5950 )
@@ -1401,13 +1401,12 @@ NETS 156 ;
       NEW met1 ( 83950 12750 ) M1M2_PR
       NEW li1 ( 81190 12750 ) L1M1_PR_MR ;
     - mux_slice0_bit4_p0.aoi_out ( mux_slice0_bit4_p0.inv A ) ( mux_slice0_bit4_p0.aoi Y ) + USE SIGNAL
-      + ROUTED met2 ( 106950 12070 ) ( * 12580 )
-      NEW met2 ( 104650 12580 ) ( 106950 * )
-      NEW met2 ( 104650 12410 ) ( * 12580 )
+      + ROUTED met2 ( 106950 12070 ) ( * 13090 )
+      NEW met1 ( 104190 13090 ) ( 106950 * )
       NEW li1 ( 106950 12070 ) L1M1_PR_MR
       NEW met1 ( 106950 12070 ) M1M2_PR
-      NEW li1 ( 104650 12410 ) L1M1_PR_MR
-      NEW met1 ( 104650 12410 ) M1M2_PR ;
+      NEW met1 ( 106950 13090 ) M1M2_PR
+      NEW li1 ( 104190 13090 ) L1M1_PR_MR ;
     - mux_slice0_bit5_p0.aoi_out ( mux_slice0_bit5_p0.inv A ) ( mux_slice0_bit5_p0.aoi Y ) + USE SIGNAL
       + ROUTED met1 ( 127650 11390 ) ( 129950 * )
       NEW met2 ( 127650 11390 ) ( * 12410 )
@@ -1903,9 +1902,9 @@ NETS 156 ;
       NEW met1 ( 36110 850 ) ( * 1190 )
       NEW met1 ( 35190 1190 ) ( 36110 * )
       NEW met1 ( 81190 510 ) ( * 1190 )
-      NEW met1 ( 70150 510 ) ( 81190 * )
-      NEW met1 ( 70150 510 ) ( * 850 )
-      NEW met1 ( 67390 850 ) ( 70150 * )
+      NEW met1 ( 70610 510 ) ( 81190 * )
+      NEW met1 ( 70610 510 ) ( * 850 )
+      NEW met1 ( 67390 850 ) ( 70610 * )
       NEW met1 ( 67390 850 ) ( * 1190 )
       NEW met1 ( 58190 1190 ) ( 67390 * )
       NEW met1 ( 104190 510 ) ( * 1190 )
@@ -2608,37 +2607,34 @@ NETS 156 ;
       NEW li1 ( 34270 1870 ) L1M1_PR_MR
       NEW met1 ( 34270 1870 ) M1M2_PR ;
     - word_q.w0_p0_b2 ( mux_slice0_bit2_p0.aoi A2 ) ( storage_3_0_0.bit2.obuf0 Z ) ( storage_2_0_0.bit2.obuf0 Z ) ( storage_1_0_0.bit2.obuf0 Z ) ( storage_0_0_0.bit2.obuf0 Z ) + USE SIGNAL
-      + ROUTED met1 ( 57270 9690 ) ( 57730 * )
-      NEW met2 ( 57730 9690 ) ( * 12750 )
-      NEW met1 ( 57730 12750 ) ( 60055 * )
-      NEW met1 ( 60055 12120 ) ( * 12750 )
-      NEW met1 ( 57270 7650 ) ( 57730 * )
-      NEW met2 ( 57730 7650 ) ( * 9690 )
+      + ROUTED met2 ( 57270 9690 ) ( * 12410 )
+      NEW met1 ( 57270 12410 ) ( 59525 * )
+      NEW met1 ( 59525 12070 ) ( * 12410 )
+      NEW met1 ( 59525 12070 ) ( 60055 * )
+      NEW met2 ( 57270 7650 ) ( * 9690 )
       NEW met2 ( 57270 3910 ) ( * 7650 )
-      NEW met2 ( 57270 7650 ) ( 57730 * )
       NEW met2 ( 57270 1870 ) ( * 3910 )
       NEW li1 ( 57270 9690 ) L1M1_PR_MR
-      NEW met1 ( 57730 9690 ) M1M2_PR
-      NEW met1 ( 57730 12750 ) M1M2_PR
-      NEW li1 ( 60055 12120 ) L1M1_PR_MR
+      NEW met1 ( 57270 9690 ) M1M2_PR
+      NEW met1 ( 57270 12410 ) M1M2_PR
+      NEW li1 ( 60055 12070 ) L1M1_PR_MR
       NEW li1 ( 57270 7650 ) L1M1_PR_MR
-      NEW met1 ( 57730 7650 ) M1M2_PR
+      NEW met1 ( 57270 7650 ) M1M2_PR
       NEW li1 ( 57270 3910 ) L1M1_PR_MR
       NEW met1 ( 57270 3910 ) M1M2_PR
       NEW li1 ( 57270 1870 ) L1M1_PR_MR
       NEW met1 ( 57270 1870 ) M1M2_PR ;
     - word_q.w0_p0_b3 ( mux_slice0_bit3_p0.aoi A2 ) ( storage_3_0_0.bit3.obuf0 Z ) ( storage_2_0_0.bit3.obuf0 Z ) ( storage_1_0_0.bit3.obuf0 Z ) ( storage_0_0_0.bit3.obuf0 Z ) + USE SIGNAL
-      + ROUTED met1 ( 80270 10030 ) ( 81650 * )
-      NEW met2 ( 81650 10030 ) ( * 12410 )
-      NEW met1 ( 81650 12410 ) ( 82525 * )
-      NEW met1 ( 82525 12070 ) ( * 12410 )
-      NEW met1 ( 82525 12070 ) ( 83055 * )
+      + ROUTED met1 ( 80270 9690 ) ( 83030 * )
+      NEW met1 ( 83030 9690 ) ( * 10030 )
+      NEW met2 ( 83030 10030 ) ( * 12070 )
+      NEW met1 ( 83030 12070 ) ( 83055 * )
       NEW met2 ( 78890 7310 ) ( * 8670 )
       NEW met2 ( 78890 3570 ) ( * 7310 )
       NEW met2 ( 78890 1870 ) ( * 3570 )
-      NEW li1 ( 80270 10030 ) L1M1_PR_MR
-      NEW met1 ( 81650 10030 ) M1M2_PR
-      NEW met1 ( 81650 12410 ) M1M2_PR
+      NEW li1 ( 80270 9690 ) L1M1_PR_MR
+      NEW met1 ( 83030 10030 ) M1M2_PR
+      NEW met1 ( 83030 12070 ) M1M2_PR
       NEW li1 ( 83055 12070 ) L1M1_PR_MR
       NEW li1 ( 78890 7310 ) L1M1_PR_MR
       NEW met1 ( 78890 7310 ) M1M2_PR
@@ -2649,23 +2645,24 @@ NETS 156 ;
       NEW li1 ( 78890 1870 ) L1M1_PR_MR
       NEW met1 ( 78890 1870 ) M1M2_PR ;
     - word_q.w0_p0_b4 ( mux_slice0_bit4_p0.aoi A2 ) ( storage_3_0_0.bit4.obuf0 Z ) ( storage_2_0_0.bit4.obuf0 Z ) ( storage_1_0_0.bit4.obuf0 Z ) ( storage_0_0_0.bit4.obuf0 Z ) + USE SIGNAL
-      + ROUTED met1 ( 103270 10370 ) ( 106490 * )
-      NEW met2 ( 106490 10370 ) ( * 12070 )
-      NEW met1 ( 106490 12070 ) ( * 12120 )
-      NEW met1 ( 106210 12120 ) ( 106490 * )
+      + ROUTED met1 ( 103270 9690 ) ( 104650 * )
+      NEW met2 ( 104650 9690 ) ( * 10540 )
+      NEW met2 ( 104650 10540 ) ( 106030 * )
+      NEW met2 ( 106030 10540 ) ( * 12070 )
+      NEW met1 ( 106030 12070 ) ( 106055 * )
       NEW met2 ( 103270 7310 ) ( * 8670 )
-      NEW met2 ( 103270 4930 ) ( * 7310 )
-      NEW met2 ( 103270 1870 ) ( * 4930 )
-      NEW li1 ( 103270 10370 ) L1M1_PR_MR
-      NEW met1 ( 106490 10370 ) M1M2_PR
-      NEW met1 ( 106490 12070 ) M1M2_PR
-      NEW li1 ( 106210 12120 ) L1M1_PR_MR
+      NEW met2 ( 103270 3910 ) ( * 7310 )
+      NEW met2 ( 103270 1870 ) ( * 3910 )
+      NEW li1 ( 103270 9690 ) L1M1_PR_MR
+      NEW met1 ( 104650 9690 ) M1M2_PR
+      NEW met1 ( 106030 12070 ) M1M2_PR
+      NEW li1 ( 106055 12070 ) L1M1_PR_MR
       NEW li1 ( 103270 7310 ) L1M1_PR_MR
       NEW met1 ( 103270 7310 ) M1M2_PR
       NEW li1 ( 103270 8670 ) L1M1_PR_MR
       NEW met1 ( 103270 8670 ) M1M2_PR
-      NEW li1 ( 103270 4930 ) L1M1_PR_MR
-      NEW met1 ( 103270 4930 ) M1M2_PR
+      NEW li1 ( 103270 3910 ) L1M1_PR_MR
+      NEW met1 ( 103270 3910 ) M1M2_PR
       NEW li1 ( 103270 1870 ) L1M1_PR_MR
       NEW met1 ( 103270 1870 ) M1M2_PR ;
     - word_q.w0_p0_b5 ( mux_slice0_bit5_p0.aoi A2 ) ( storage_3_0_0.bit5.obuf0 Z ) ( storage_2_0_0.bit5.obuf0 Z ) ( storage_1_0_0.bit5.obuf0 Z ) ( storage_0_0_0.bit5.obuf0 Z ) + USE SIGNAL
@@ -2769,8 +2766,9 @@ NETS 156 ;
       NEW met1 ( 44390 1870 ) M1M2_PR ;
     - word_q.w1_p0_b2 ( mux_slice0_bit2_p0.aoi B2 ) ( storage_3_1_0.bit2.obuf0 Z ) ( storage_2_1_0.bit2.obuf0 Z ) ( storage_1_1_0.bit2.obuf0 Z ) ( storage_0_1_0.bit2.obuf0 Z ) + USE SIGNAL
       + ROUTED met1 ( 59110 10370 ) ( 68770 * )
-      NEW met2 ( 59110 10370 ) ( * 12070 )
-      NEW met2 ( 58190 12070 ) ( 59110 * )
+      NEW met2 ( 58650 10370 ) ( 59110 * )
+      NEW met2 ( 58650 10370 ) ( * 12070 )
+      NEW met2 ( 58190 12070 ) ( 58650 * )
       NEW met2 ( 67390 7310 ) ( * 8670 )
       NEW met2 ( 67390 3570 ) ( * 7310 )
       NEW met2 ( 67390 2210 ) ( * 3570 )
@@ -2808,14 +2806,13 @@ NETS 156 ;
       NEW li1 ( 91770 1870 ) L1M1_PR_MR
       NEW met1 ( 91770 1870 ) M1M2_PR ;
     - word_q.w1_p0_b4 ( mux_slice0_bit4_p0.aoi B2 ) ( storage_3_1_0.bit4.obuf0 Z ) ( storage_2_1_0.bit4.obuf0 Z ) ( storage_1_1_0.bit4.obuf0 Z ) ( storage_0_1_0.bit4.obuf0 Z ) + USE SIGNAL
-      + ROUTED met1 ( 105570 11390 ) ( * 11730 )
-      NEW met1 ( 104190 11730 ) ( 105570 * )
+      + ROUTED met1 ( 104190 11390 ) ( * 11730 )
       NEW met2 ( 113390 9010 ) ( * 11390 )
       NEW met2 ( 113390 7310 ) ( * 9010 )
       NEW met1 ( 113390 4590 ) ( 114770 * )
       NEW met2 ( 113390 4590 ) ( * 7310 )
       NEW met2 ( 113390 1870 ) ( * 4590 )
-      NEW met1 ( 105570 11390 ) ( 113390 * )
+      NEW met1 ( 104190 11390 ) ( 113390 * )
       NEW li1 ( 104190 11730 ) L1M1_PR_MR
       NEW li1 ( 113390 9010 ) L1M1_PR_MR
       NEW met1 ( 113390 9010 ) M1M2_PR
@@ -2827,41 +2824,49 @@ NETS 156 ;
       NEW li1 ( 113390 1870 ) L1M1_PR_MR
       NEW met1 ( 113390 1870 ) M1M2_PR ;
     - word_q.w1_p0_b5 ( mux_slice0_bit5_p0.aoi B2 ) ( storage_3_1_0.bit5.obuf0 Z ) ( storage_2_1_0.bit5.obuf0 Z ) ( storage_1_1_0.bit5.obuf0 Z ) ( storage_0_1_0.bit5.obuf0 Z ) + USE SIGNAL
-      + ROUTED met2 ( 137770 10030 ) ( * 11220 )
-      NEW met3 ( 127190 11220 ) ( 137770 * )
-      NEW met2 ( 127190 11220 ) ( * 12070 )
+      + ROUTED met2 ( 137770 10030 ) ( * 12750 )
+      NEW met1 ( 129950 12750 ) ( 137770 * )
+      NEW met1 ( 129950 12750 ) ( * 13090 )
+      NEW met1 ( 128110 13090 ) ( 129950 * )
+      NEW met1 ( 128110 12070 ) ( * 13090 )
+      NEW met1 ( 127650 12070 ) ( 128110 * )
+      NEW met1 ( 127650 12050 ) ( * 12070 )
+      NEW met1 ( 127190 12050 ) ( 127650 * )
+      NEW met1 ( 127190 12050 ) ( * 12070 )
       NEW met2 ( 137770 7310 ) ( * 10030 )
-      NEW met2 ( 137770 4930 ) ( * 7310 )
-      NEW met2 ( 137770 1870 ) ( * 4930 )
+      NEW met2 ( 137770 4590 ) ( * 7310 )
+      NEW met2 ( 137770 1870 ) ( * 4590 )
       NEW li1 ( 137770 10030 ) L1M1_PR_MR
       NEW met1 ( 137770 10030 ) M1M2_PR
-      NEW met2 ( 137770 11220 ) M2M3_PR
-      NEW met2 ( 127190 11220 ) M2M3_PR
+      NEW met1 ( 137770 12750 ) M1M2_PR
       NEW li1 ( 127190 12070 ) L1M1_PR_MR
-      NEW met1 ( 127190 12070 ) M1M2_PR
       NEW li1 ( 137770 7310 ) L1M1_PR_MR
       NEW met1 ( 137770 7310 ) M1M2_PR
-      NEW li1 ( 137770 4930 ) L1M1_PR_MR
-      NEW met1 ( 137770 4930 ) M1M2_PR
+      NEW li1 ( 137770 4590 ) L1M1_PR_MR
+      NEW met1 ( 137770 4590 ) M1M2_PR
       NEW li1 ( 137770 1870 ) L1M1_PR_MR
       NEW met1 ( 137770 1870 ) M1M2_PR ;
     - word_q.w1_p0_b6 ( mux_slice0_bit6_p0.aoi B2 ) ( storage_3_1_0.bit6.obuf0 Z ) ( storage_2_1_0.bit6.obuf0 Z ) ( storage_1_1_0.bit6.obuf0 Z ) ( storage_0_1_0.bit6.obuf0 Z ) + USE SIGNAL
-      + ROUTED met2 ( 160770 9690 ) ( * 11390 )
-      NEW met2 ( 160770 7310 ) ( * 9690 )
-      NEW met2 ( 160770 4590 ) ( * 7310 )
-      NEW met2 ( 160770 1870 ) ( * 4590 )
+      + ROUTED met2 ( 159390 9010 ) ( * 9180 )
+      NEW met3 ( 149270 9180 ) ( 159390 * )
+      NEW met2 ( 149270 9180 ) ( * 11390 )
+      NEW met1 ( 149270 11390 ) ( 150190 * )
       NEW met1 ( 150190 11390 ) ( * 11730 )
-      NEW met1 ( 150190 11390 ) ( 160770 * )
-      NEW li1 ( 160770 9690 ) L1M1_PR_MR
-      NEW met1 ( 160770 9690 ) M1M2_PR
-      NEW met1 ( 160770 11390 ) M1M2_PR
-      NEW li1 ( 160770 7310 ) L1M1_PR_MR
-      NEW met1 ( 160770 7310 ) M1M2_PR
-      NEW li1 ( 160770 4590 ) L1M1_PR_MR
-      NEW met1 ( 160770 4590 ) M1M2_PR
-      NEW li1 ( 160770 1870 ) L1M1_PR_MR
-      NEW met1 ( 160770 1870 ) M1M2_PR
-      NEW li1 ( 150190 11730 ) L1M1_PR_MR ;
+      NEW met2 ( 159390 7310 ) ( * 9010 )
+      NEW met2 ( 159390 3570 ) ( * 7310 )
+      NEW met2 ( 159390 1870 ) ( * 3570 )
+      NEW li1 ( 159390 9010 ) L1M1_PR_MR
+      NEW met1 ( 159390 9010 ) M1M2_PR
+      NEW met2 ( 159390 9180 ) M2M3_PR
+      NEW met2 ( 149270 9180 ) M2M3_PR
+      NEW met1 ( 149270 11390 ) M1M2_PR
+      NEW li1 ( 150190 11730 ) L1M1_PR_MR
+      NEW li1 ( 159390 7310 ) L1M1_PR_MR
+      NEW met1 ( 159390 7310 ) M1M2_PR
+      NEW li1 ( 159390 3570 ) L1M1_PR_MR
+      NEW met1 ( 159390 3570 ) M1M2_PR
+      NEW li1 ( 159390 1870 ) L1M1_PR_MR
+      NEW met1 ( 159390 1870 ) M1M2_PR ;
     - word_q.w1_p0_b7 ( mux_slice0_bit7_p0.aoi B2 ) ( storage_3_1_0.bit7.obuf0 Z ) ( storage_2_1_0.bit7.obuf0 Z ) ( storage_1_1_0.bit7.obuf0 Z ) ( storage_0_1_0.bit7.obuf0 Z ) + USE SIGNAL
       + ROUTED met2 ( 183770 10030 ) ( * 12070 )
       NEW met1 ( 176410 12070 ) ( 183770 * )

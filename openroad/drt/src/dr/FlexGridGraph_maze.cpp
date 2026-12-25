@@ -153,8 +153,9 @@ FlexWavefrontGrid FlexGridGraph::expand(const FlexWavefrontGrid& currGrid,
     nextTLength += stepLength;
   }
   // if current is a turn, then reset tlength
-  if (currGrid.getLastDir() != frDirEnum::UNKNOWN
-      && currGrid.getLastDir() != dir) {
+  const frDirEnum lastDir = currGrid.getLastDir();
+  if (lastDir != frDirEnum::UNKNOWN && lastDir != dir && lastDir != frDirEnum::U
+      && lastDir != frDirEnum::D) {
     nextTLength = stepLength;
   }
   // if current is a via, then reset tlength
