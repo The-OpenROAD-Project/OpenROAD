@@ -161,6 +161,7 @@ cc_test(
         "Nangate45/Nangate45_tech.lef",
         "Nangate45/Nangate45_typ.lib",
         "aes_nangate45.v",
+        "ties_driving_output.v",
     ],
     deps = [
         "//openroad/cut",
@@ -188,6 +189,7 @@ cc_test(
         "Nangate45/Nangate45_tech.lef",
         "Nangate45/Nangate45_typ.lib",
         "aes_nangate45.v",
+        "ties_driving_output.v",
     ],
     deps = [
         "//openroad/cut",
