@@ -61,7 +61,6 @@ Recommended conclusion: use map for concrete cells. They are invariant.
 #include <unordered_set>
 #include <vector>
 
-#include "dbEditHierarchy.hh"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbObject.h"
@@ -69,6 +68,7 @@ Recommended conclusion: use map for concrete cells. They are invariant.
 #include "odb/dbTypes.h"
 #include "odb/dbUtil.h"
 #include "odb/geom.h"
+#include "odb/util.h"
 #include "sta/ConcreteLibrary.hh"
 #include "sta/ConcreteNetwork.hh"
 #include "sta/FuncExpr.hh"
@@ -900,7 +900,6 @@ Term* DbNetTermIterator::next()
 
 dbNetwork::dbNetwork()
     : top_instance_(reinterpret_cast<Instance*>(1)),
-      hierarchy_editor_(std::make_unique<dbEditHierarchy>(this, nullptr)),
       no_drivers_(std::make_unique<PinSet>(this))
 {
 }
@@ -911,7 +910,6 @@ void dbNetwork::init(dbDatabase* db, utl::Logger* logger)
 {
   db_ = db;
   logger_ = logger;
-  hierarchy_editor_->setLogger(logger);
 }
 
 void dbNetwork::setBlock(dbBlock* block)
@@ -2581,7 +2579,14 @@ std::string dbNetwork::pathName(const Net* net) const
     // Make a full hierarchical name
     fmt::memory_buffer full_path_buf;
     std::vector<dbModule*> parent_hierarchy;
-    hierarchy_editor_->getParentHierarchy(parent_module, parent_hierarchy);
+    for (dbModule* module = parent_module; module != nullptr;
+         module
+         = module->getModInst() ? module->getModInst()->getParent() : nullptr) {
+      parent_hierarchy.push_back(module);
+      if (module == block_->getTopModule()) {
+        break;
+      }
+    }
     std::ranges::reverse(parent_hierarchy);
     auto back_inserter = std::back_inserter(full_path_buf);
     for (dbModule* db_mod : parent_hierarchy) {
@@ -4792,18 +4797,110 @@ Instance* dbNetwork::getOwningInstanceParent(Pin* drvr_pin)
   return topInstance();
 }
 
+// A new flat net for a connection from pin, named in the parent instance
+// of pin.  That is the top instance in a design without hierarchy.
+dbNet* dbNetwork::makeFlatNetOf(dbITerm* pin, const char* base_name)
+{
+  return staToDb(makeNet(base_name,
+                         parent(dbToSta(pin->getInst())),
+                         odb::dbNameUniquifyType::IF_NEEDED));
+}
+
+// Connect source_pin to dest_pin.  The flat connection is made here; odb
+// adds the ports and hierarchical nets between the two pins.
+// connection_name is a base name, not a full name.
 void dbNetwork::hierarchicalConnect(dbITerm* source_pin,
                                     dbITerm* dest_pin,
                                     const char* connection_name)
 {
-  hierarchy_editor_->hierarchicalConnect(source_pin, dest_pin, connection_name);
+  assert(source_pin != nullptr);
+  assert(dest_pin != nullptr);
+  connection_name = block_->getBaseName(connection_name);
+  debugPrint(logger_,
+             ORD,
+             "hierarchicalConnect",
+             1,
+             "{} -> {} (net: {})",
+             source_pin->getName(),
+             dest_pin->getName(),
+             connection_name);
+
+  dbNet* source_net = source_pin->getNet();
+  dbNet* dest_net = dest_pin->getNet();
+  if (!hasHierarchy()) {
+    // The two pins go on the net that one of them has, or on a new net.
+    if (source_net == nullptr && dest_net == nullptr) {
+      source_net = makeFlatNetOf(source_pin, connection_name);
+      source_pin->connect(source_net);
+    }
+    if (source_net) {
+      dest_pin->connect(source_net);
+    } else {
+      source_pin->connect(dest_net);
+    }
+    return;
+  }
+
+  // The source keeps its flat net, or gets a new one.  The destination
+  // moves to it.
+  if (!source_net) {
+    source_net = makeFlatNetOf(source_pin, connection_name);
+    connection_name = source_net->getConstName();
+    source_pin->connect(source_net);
+  }
+  if (!isConnected(dbToSta(source_pin), dbToSta(dest_pin))) {
+    // A dest pin that is on another net leaves it in both views.  odb
+    // joins a hierarchical net that is left on the dest pin to the net of
+    // the source, which would short the two nets.
+    if (dest_pin->getNet() != source_net) {
+      dest_pin->disconnect();
+    }
+    dest_pin->connect(source_net);
+  }
+
+  const bool same_module
+      = source_pin->getInst()->getModule() == dest_pin->getInst()->getModule();
+  source_net->hierarchicalConnect(source_pin, dest_pin, connection_name);
+  if (!same_module) {
+    source_net->renameWithModNetInHighestHier();
+  }
 }
 
+// Connect source_pin to a pin of a module instance.  The source drives a
+// new flat net, which takes the leaf pins that dest_pin leads to.
 void dbNetwork::hierarchicalConnect(dbITerm* source_pin,
                                     dbModITerm* dest_pin,
                                     const char* connection_name)
 {
-  hierarchy_editor_->hierarchicalConnect(source_pin, dest_pin, connection_name);
+  assert(source_pin != nullptr);
+  assert(dest_pin != nullptr);
+  connection_name = block_->getBaseName(connection_name);
+  debugPrint(logger_,
+             ORD,
+             "hierarchicalConnect",
+             1,
+             "{} -> {} (net: {})",
+             source_pin->getName(),
+             dest_pin->getHierarchicalName(),
+             connection_name);
+
+  const std::string net_name = block_->makeNewNetName(
+      nullptr, connection_name, odb::dbNameUniquifyType::IF_NEEDED);
+  dbNet* flat_net = dbNet::create(block_, net_name.c_str(), false);
+  // odb puts the source on the new net, between the leaf pins.
+  if (source_pin->getNet() != nullptr) {
+    source_pin->disconnectDbNet();
+  }
+
+  // The hierarchical net of the source gets a name that no net has yet,
+  // the new flat net included, and the flat net is then renamed after it.
+  const std::string hier_net_name = block_->makeNewNetName(
+      source_pin->getInst()->getModule(),
+      odb::replaceBracketsWithUnderscores(flat_net->getName()).c_str(),
+      odb::dbNameUniquifyType::IF_NEEDED_WITH_UNDERSCORE);
+  flat_net->hierarchicalConnect(
+      source_pin, dest_pin, block_->getBaseName(hier_net_name.c_str()));
+  flat_net->renameWithModNetInHighestHier();
 }
 
 /*

@@ -1539,6 +1539,29 @@ TEST_F(TestHconn, OdbConnectToModulePinFromAnotherModule)
   EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
 }
 
+TEST_F(TestHconn, ConnectToModulePinGivesTheSourceANewFlatNet)
+{
+  // The dbSta call for a module pin: the source has no net, and gets a new
+  // flat net that takes the leaf pins below the module pin.
+  dbInst* source = dbInst::create(block_, lib_->findMaster("INV_X1"), "src");
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbModITerm* load_pin = inv4_mod_level0_inst_i0_miterm_;
+
+  db_network_->hierarchicalConnect(source_pin, load_pin, "modpin_net");
+
+  dbNet* flat_net = source_pin->getNet();
+  ASSERT_NE(flat_net, nullptr);
+  for (dbITerm* leaf : {inv4_1_ip_, inv4_2_ip_, inv4_3_ip_, inv4_4_ip_}) {
+    EXPECT_EQ(leaf->getNet(), flat_net);
+  }
+  ASSERT_NE(source_pin->getModNet(), nullptr);
+  EXPECT_EQ(load_pin->getModNet(), source_pin->getModNet());
+  EXPECT_EQ(flat_net->getName(), source_pin->getModNet()->getName());
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
 TEST_F(TestHconn, OdbConnectToModulePinFollowsAFeedThrough)
 {
   // A module that wires its input port to its output port.  A load on the

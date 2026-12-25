@@ -247,8 +247,6 @@ cc_library(
 cc_library(
     name = "dbNetwork",
     srcs = [
-        "src/dbEditHierarchy.cc",
-        "src/dbEditHierarchy.hh",
         "src/dbNetwork.cc",
     ],
     hdrs = [
