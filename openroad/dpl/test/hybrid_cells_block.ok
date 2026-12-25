@@ -27,7 +27,7 @@ Detailed Placement Analysis
 ---------------------------------
 legalizer            negotiation
 total moves                  10
-total displacement         20.8 u
+total displacement         20.6 u
 average displacement        1.9 u
 max displacement            4.2 u
 original HPWL               0.0 u
