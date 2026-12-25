@@ -1426,18 +1426,9 @@ void NesterovBaseCommon::updateWireLengthForceWA_native(float wlCoeffX,
                                                         float wlCoeffY)
 {
   invalidatePinGradients();
-  // clear all WA variables.
-  const auto& kokkos_ctx = getKokkosContext();
-  Kokkos::parallel_for("gpl::clearPinWirelength",
-                       HostRange(kokkos_ctx.space, 0, gPinStor_.size()),
-                       [&](std::size_t index) {
-                         auto gPin = gPinStor_.begin() + index;
-                         // Host iteration over the placement data
-                         gPin->clearWaVars();
-                       });
-
   // If checks are very expensive, so short circuit them if debug is not enabled
   bool debug_enabled = log_->debugCheck(GPL, "wlUpdateWA", 1);
+  const auto& kokkos_ctx = getKokkosContext();
   Kokkos::parallel_for(
       "gpl::updateWirelengthForce",
       HostRange(kokkos_ctx.space, 0, gNetStor_.size()),
@@ -1449,6 +1440,7 @@ void NesterovBaseCommon::updateWireLengthForceWA_native(float wlCoeffX,
         gNet->updateBox();
 
         for (auto& gPin : gNet->getGPins()) {
+          gPin->clearWaVars();
           // The WA terms are shift invariant:
           //
           //   Sum(x_i * exp(x_i))    Sum(x_i * exp(x_i - C))
@@ -2057,6 +2049,12 @@ void NesterovBaseCommon::fixPointers()
         }
       }
     }
+  }
+
+  // Clear WA flags on all pins once after netlist rebuild so any pin that left
+  // every net's gPins_ list cannot retain stale flags across iterations.
+  for (auto& gPin : gPinStor_) {
+    gPin.clearWaVars();
   }
 
   refreshWireLengthPreconditioners();
