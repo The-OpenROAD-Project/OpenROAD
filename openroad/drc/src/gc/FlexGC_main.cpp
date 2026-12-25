@@ -1684,6 +1684,20 @@ bool isConvex(gcSegment* s)
   return s->getLowCorner()->getType() == frCornerTypeEnum::CONVEX
          && s->getHighCorner()->getType() == frCornerTypeEnum::CONVEX;
 }
+namespace {
+bool allEdgesFixed(const gcPin* pin)
+{
+  for (const auto& edges : pin->getPolygonEdges()) {
+    for (const auto& edge : edges) {
+      if (!edge->isFixed()) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+}  // namespace
+
 void FlexGCWorker::Impl::checkMetalShape_minArea(gcPin* pin,
                                                  bool allow_patching)
 {
@@ -1714,12 +1728,11 @@ void FlexGCWorker::Impl::checkMetalShape_minArea(gcPin* pin,
   if (!getDrcBox(layerNum).contains(bbox2)) {
     return;
   }
-  for (auto& edges : pin->getPolygonEdges()) {
-    for (auto& edge : edges) {
-      if (edge->isFixed()) {
-        return;
-      }
-    }
+  // Do not patch or mark untouched fixed shapes (e.g. a library pin or macro
+  // metal with no protruding routed geometry). A merged polygon with non-fixed
+  // edges was altered by routed metal and must be checked/patched.
+  if (allEdgesFixed(pin)) {
+    return;
   }
 
   if (allow_patching) {
@@ -2215,15 +2228,11 @@ void FlexGCWorker::Impl::checkMetalShape_lef58Area(gcPin* pin,
   if (!getDrcBox(layer_idx).contains(bbox2)) {
     return;
   }
-  // Do not patch or mark shapes containing fixed geometry (e.g. a library pin
-  // or macro metal); the router must not modify foundry-clean fixed shapes.
-  // Mirrors the fixed-edge bail-out in checkMetalShape_minArea.
-  for (auto& edges : pin->getPolygonEdges()) {
-    for (auto& edge : edges) {
-      if (edge->isFixed()) {
-        return;
-      }
-    }
+  // Do not patch or mark untouched fixed shapes (e.g. a library pin or macro
+  // metal with no protruding routed geometry). A merged polygon with non-fixed
+  // edges was altered by routed metal and must be checked/patched.
+  if (allEdgesFixed(pin)) {
+    return;
   }
   const bool is_rect = poly->size() == 4;
   const auto curr_area = gtl::area(*poly);
