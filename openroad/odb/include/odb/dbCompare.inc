@@ -515,6 +515,13 @@ struct less<odb::dbMasterEdgeType*>
 };
 
 template <>
+struct less<odb::dbMasterTapCenterOffset*>
+{
+  bool operator()(const odb::dbMasterTapCenterOffset* lhs,
+                  const odb::dbMasterTapCenterOffset* rhs) const = delete;
+};
+
+template <>
 struct less<odb::dbMetalWidthViaMap*>
 {
   bool operator()(const odb::dbMetalWidthViaMap* lhs,
@@ -806,6 +813,20 @@ struct less<odb::dbTechLayerWrongDirSpacingRule*>
   bool operator()(const odb::dbTechLayerWrongDirSpacingRule* lhs,
                   const odb::dbTechLayerWrongDirSpacingRule* rhs) const
       = delete;
+};
+
+template <>
+struct less<odb::dbTechTapDistance*>
+{
+  bool operator()(const odb::dbTechTapDistance* lhs,
+                  const odb::dbTechTapDistance* rhs) const = delete;
+};
+
+template <>
+struct less<odb::dbTechTapDistanceRule*>
+{
+  bool operator()(const odb::dbTechTapDistanceRule* lhs,
+                  const odb::dbTechTapDistanceRule* rhs) const = delete;
 };
 
 template <>

@@ -139,6 +139,7 @@ class dbLogicPort;
 class dbMarker;
 class dbMarkerCategory;
 class dbMasterEdgeType;
+class dbMasterTapCenterOffset;
 class dbMetalWidthViaMap;
 class dbModBTerm;
 class dbModInst;
@@ -181,6 +182,8 @@ class dbTechLayerTwoWiresForbiddenSpcRule;
 class dbTechLayerVoltageSpacing;
 class dbTechLayerWidthTableRule;
 class dbTechLayerWrongDirSpacingRule;
+class dbTechTapDistance;
+class dbTechTapDistanceRule;
 class dbUnfoldedChipBumpInst;
 class dbUnfoldedChipConn;
 class dbUnfoldedChipInst;
@@ -5633,6 +5636,14 @@ class dbMaster : public dbObject
 
   bool isBacksideBridge() const;
 
+  void setTapWall(bool is_tap_wall);
+
+  bool isTapWall() const;
+
+  void setTapType(const std::string& tap_type);
+
+  const std::string& getTapType() const;
+
   ///
   /// Get the Logical equivalent of this master
   /// Returns nullptr if no equivalent was set.
@@ -5702,6 +5713,10 @@ class dbMaster : public dbObject
   /// Get the LEF58_EDGETYPE properties.
   ///
   dbSet<dbMasterEdgeType> getEdgeTypes() const;
+
+  dbSet<dbMasterTapCenterOffset> getTapCenterOffsets() const;
+
+  dbMasterTapCenterOffset* findTapCenterOffset(int half_row) const;
 
   ///
   /// Find a specific master-terminal
@@ -6217,6 +6232,14 @@ class dbTech : public dbObject
   /// Get the LEF58_CELLEDGESPACINGTABLE
   ///
   dbSet<dbCellEdgeSpacing> getCellEdgeSpacingTable() const;
+
+  dbSet<dbTechTapDistanceRule> getTapDistanceRules() const;
+
+  dbTechTapDistanceRule* findTapDistanceRule(const std::string& name) const;
+
+  dbSet<dbTechTapDistance> getTapDistances() const;
+
+  dbTechTapDistance* findTapDistance(const std::string& tap_type) const;
 
   ///
   ///
@@ -8780,6 +8803,36 @@ class dbMasterEdgeType : public dbObject
   static void destroy(dbMasterEdgeType* edge_type);
 
   // User Code End dbMasterEdgeType
+};
+
+class dbMasterTapCenterOffset : public dbObject
+{
+ public:
+  void setHalfRow(int half_row);
+
+  int getHalfRow() const;
+
+  void setLeftOffset(int left_offset);
+
+  int getLeftOffset() const;
+
+  void setRightOffset(int right_offset);
+
+  int getRightOffset() const;
+
+  void setLeftValid(bool left_valid);
+
+  bool isLeftValid() const;
+
+  void setRightValid(bool right_valid);
+
+  bool isRightValid() const;
+
+  // User Code Begin dbMasterTapCenterOffset
+  static dbMasterTapCenterOffset* create(dbMaster* master);
+
+  static void destroy(dbMasterTapCenterOffset* offset);
+  // User Code End dbMasterTapCenterOffset
 };
 
 class dbMetalWidthViaMap : public dbObject
@@ -11843,6 +11896,78 @@ class dbTechLayerWrongDirSpacingRule : public dbObject
       uint32_t dbid);
 
   // User Code End dbTechLayerWrongDirSpacingRule
+};
+
+class dbTechTapDistance : public dbObject
+{
+ public:
+  enum Side
+  {
+    LEFT,
+    RIGHT
+  };
+
+  void setTapType(const std::string& tap_type);
+
+  const std::string& getTapType() const;
+
+  // User Code Begin dbTechTapDistance
+  static constexpr int kIsolated = -1;
+  static constexpr int kBoundaryEnd = -2;
+
+  void addEntry(int half_row,
+                Side side,
+                int distance,
+                const std::string& rule_name = "");
+
+  size_t getEntryCount() const;
+
+  int getHalfRow(size_t idx) const;
+
+  Side getSide(size_t idx) const;
+
+  int getDistance(size_t idx) const;
+
+  const std::string& getRuleName(size_t idx) const;
+
+  bool isRule(size_t idx) const;
+
+  dbTechTapDistanceRule* getTapDistanceRule(size_t idx) const;
+
+  int findEntryIndex(int half_row, Side side) const;
+
+  static dbTechTapDistance* create(dbTech* tech);
+
+  static void destroy(dbTechTapDistance* td);
+  // User Code End dbTechTapDistance
+};
+
+class dbTechTapDistanceRule : public dbObject
+{
+ public:
+  void setName(const std::string& name);
+
+  const std::string& getName() const;
+
+  void setDefaultDistance(int default_distance);
+
+  int getDefaultDistance() const;
+
+  void setDefaultDistanceValid(bool default_distance_valid);
+
+  bool isDefaultDistanceValid() const;
+
+  // User Code Begin dbTechTapDistanceRule
+  void addLayerDistance(dbTechLayer* layer, int distance);
+
+  std::vector<std::pair<dbTechLayer*, int>> getLayerDistances() const;
+
+  bool findLayerDistance(const dbTechLayer* layer, int& distance) const;
+
+  static dbTechTapDistanceRule* create(dbTech* tech);
+
+  static void destroy(dbTechTapDistanceRule* rule);
+  // User Code End dbTechTapDistanceRule
 };
 
 class dbUnfoldedChipBumpInst : public dbObject

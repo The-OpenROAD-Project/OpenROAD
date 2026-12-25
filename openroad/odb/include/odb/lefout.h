@@ -107,6 +107,8 @@ class lefout
   void writeMTerm(std::ostream& out, dbMTerm* mterm);
   void writeSite(std::ostream& out, dbSite* site);
   void writeViaMap(std::ostream& out, dbTech* tech, bool use_via_cut_class);
+  void writeTapDistanceRules(std::ostream& out, dbTech* tech);
+  void writeTapDistances(std::ostream& out, dbTech* tech);
   void writeNonDefaultRule(std::ostream& out,
                            dbTech* tech,
                            dbTechNonDefaultRule* rule);
@@ -151,7 +153,7 @@ class lefout
   inline void writeObjectPropertyDefinitions(
       std::ostream& out,
       dbObject* obj,
-      std::unordered_map<std::string, int16_t>& propertiesMap);
+      std::unordered_map<std::string, uint16_t>& propertiesMap);
 
   int determineBloat(dbTechLayer* layer) const;
   void insertObstruction(dbTechLayer* layer,
