@@ -97,6 +97,23 @@ MoveResult SizeUpMtCandidate::apply()
     };
   }
 
+  // -pnr_aware may refuse to grow the instance where it stands.
+  if (!upsizeFits(inst_, replacement_)) {
+    debugPrint(resizer_.logger(),
+               RSZ,
+               "opt_moves",
+               1,
+               "REJECT size_up_mt {}: {} -> {} refused by -pnr_aware",
+               logName(),
+               current_cell_->name(),
+               replacement_->name());
+    return {
+        .accepted = false,
+        .type = MoveType::kSizeUp,
+        .touched_instances = {},
+    };
+  }
+
   const bool accepted = resizer_.replaceCell(inst_, replacement_);
   if (accepted) {
     const std::string& current_cell_name = current_cell_->name();

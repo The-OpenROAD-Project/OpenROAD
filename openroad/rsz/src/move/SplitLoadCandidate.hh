@@ -21,10 +21,11 @@ namespace rsz {
 // load subset to the buffer output.
 //
 // Unlike BufferCandidate (which uses the Rebuffer engine), SplitLoad
-// performs a simpler insertion: it creates one buffer at drvr_loc_, reconnects
-// the load pins in load_pins_ to the buffer output, and then optionally
-// resizes the inserted buffer.  Useful for high-fanout nets where the full
-// Rebuffer tree-search is too expensive.  Single-threaded only.
+// performs a simpler insertion: it creates one buffer at drvr_loc_ (sited from
+// there by -pnr_aware), reconnects the load pins in load_pins_ to the buffer
+// output, and then optionally resizes the inserted buffer.  Useful for
+// high-fanout nets where the full Rebuffer tree-search is too expensive.
+// Single-threaded only.
 class SplitLoadCandidate : public MoveCandidate
 {
  public:
@@ -43,7 +44,8 @@ class SplitLoadCandidate : public MoveCandidate
 
  private:
   // === Split-buffer application helpers ====================================
-  int resizeInsertedBuffer(sta::Instance* buffer) const;
+  void resizeInsertedBuffer(sta::Instance* buffer,
+                            sta::LibertyCell* sited_cell) const;
   void invalidateAffectedParasitics(sta::Instance* buffer) const;
   MoveResult applySplitBuffer();
 

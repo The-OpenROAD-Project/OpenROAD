@@ -287,7 +287,17 @@ class PlacementDensityGridTest : public tst::DbFixture
     return area;
   }
 
-  // Every bin holds what a count from scratch gives.
+  // Whether rect lies in the block's core, which a test may have changed,
+  // with nothing counted or blocked in it, from scratch.
+  bool expectedFree(const Rect& rect) const
+  {
+    return rect.area() > 0 && block_->getCoreArea().contains(rect)
+           && expectedArea(rect) == 0 && expectedBlockedArea(rect) == 0;
+  }
+
+  // Every bin holds what a count from scratch gives, and isFree() agrees
+  // with one for a two-site footprint at every site of every row, and half a
+  // row up from there, across two rows.
   void expectBinsMatchTheDb(PlacementDensityGrid& grid) const
   {
     grid.ensureBuilt();
@@ -299,6 +309,16 @@ class PlacementDensityGridTest : public tst::DbFixture
             << "bin " << x << ", " << y;
         EXPECT_EQ(grid.getBinBlockedArea(x, y), expectedBlockedArea(bin))
             << "bin " << x << ", " << y;
+      }
+    }
+    for (int row = 0; row < kRows; row++) {
+      for (int site = 0; site + 2 <= kRowSites; site++) {
+        for (const int dy : {0, kRowHeight / 2}) {
+          const Rect footprint(
+              siteX(site), rowY(row) + dy, siteX(site + 2), rowY(row + 1) + dy);
+          EXPECT_EQ(grid.isFree(footprint), expectedFree(footprint))
+              << "site " << site << ", row " << row << ", up " << dy;
+        }
       }
     }
   }
@@ -355,6 +375,7 @@ TEST_F(PlacementDensityGridTest, QueriesNeedAnUpToDateGrid)
   EXPECT_EQ(view.getBinCountX(), 0);
   // Unbuilt, a grid gives an error, not an empty core.
   EXPECT_THROW(view.getDensity(core()), std::runtime_error);
+  EXPECT_THROW(view.isFree(core()), std::runtime_error);
 
   // An edit before the build is read by it.
   place(cell_, siteX(50), rowY(5));
@@ -703,6 +724,66 @@ TEST_F(PlacementDensityGridTest, ANewCoreIsCutIntoBinsAfresh)
   EXPECT_EQ(grid.getBinCountX(), 5);
   EXPECT_EQ(density.region_area, left_half.area());
   EXPECT_DOUBLE_EQ(density.instance_area, static_cast<double>(area(cell_)));
+  expectBinsMatchTheDb(grid);
+}
+
+TEST_F(PlacementDensityGridTest, IsFreeIsExactBelowABin)
+{
+  // Bins ten sites wide.  Row 0 holds a cell at sites 2 and 3, a filler at
+  // site 6, and an unplaced cell at sites 8 and 9; row 1 a wide cell across
+  // the boundary of bins 1 and 2.
+  dbInst* cell = place(cell_, siteX(2), rowY(0));
+  place(filler_, siteX(6), rowY(0));
+  place(cell_, siteX(8), rowY(0), dbPlacementStatus::UNPLACED);
+  place(wide_cell_, siteX(18), rowY(1));
+  // A hard blockage over sites 0 to 5 of row 2, and a soft one of row 3.
+  odb::dbBlockage::create(block_, siteX(0), rowY(2), siteX(5), rowY(3));
+  odb::dbBlockage::create(block_, siteX(0), rowY(3), siteX(5), rowY(4))
+      ->setSoft();
+  PlacementDensityGrid grid(
+      block_, getLogger(), core().ll(), kBinWidth, kBinHeight);
+  grid.ensureBuilt();
+  // Two sites from site in row.
+  const auto footprint = [](const int site, const int row) {
+    return Rect(siteX(site), rowY(row), siteX(site + 2), rowY(row + 1));
+  };
+
+  // A bin with a cell in it still has free sites, among them the ones the
+  // cell abuts.
+  EXPECT_FALSE(grid.isFree(footprint(2, 0)));
+  EXPECT_FALSE(grid.isFree(footprint(1, 0)));
+  EXPECT_TRUE(grid.isFree(footprint(0, 0)));
+  EXPECT_TRUE(grid.isFree(footprint(4, 0)));
+  // A filler or an unplaced cell leaves its sites free.
+  EXPECT_TRUE(grid.isFree(footprint(6, 0)));
+  EXPECT_TRUE(grid.isFree(footprint(8, 0)));
+  // Each bin the wide cell reaches into sees it.
+  EXPECT_FALSE(grid.isFree(footprint(17, 1)));
+  EXPECT_FALSE(grid.isFree(footprint(20, 1)));
+  EXPECT_TRUE(grid.isFree(footprint(22, 1)));
+  // A hard blockage takes its sites; a soft one does not.
+  EXPECT_FALSE(grid.isFree(footprint(4, 2)));
+  EXPECT_TRUE(grid.isFree(footprint(5, 2)));
+  EXPECT_TRUE(grid.isFree(footprint(0, 3)));
+  // A region that hangs out of the core, or has no area, is not free.
+  EXPECT_FALSE(grid.isFree(Rect(0, rowY(5), siteX(2), rowY(6))));
+  EXPECT_FALSE(grid.isFree(Rect(siteX(30), rowY(5), siteX(30), rowY(6))));
+
+  // The callbacks keep it exact as the cell moves away and is destroyed.
+  cell->setLocation(siteX(50), rowY(0));
+  EXPECT_TRUE(grid.isFree(footprint(2, 0)));
+  EXPECT_FALSE(grid.isFree(footprint(50, 0)));
+  dbInst::destroy(cell);
+  EXPECT_TRUE(grid.isFree(footprint(50, 0)));
+  expectBinsMatchTheDb(grid);
+
+  // Sites off the rows are blocked, once the grid is built afresh.
+  cutRow(9, 80, kRowSites);
+  EXPECT_THROW(grid.isFree(footprint(85, 9)), std::runtime_error);
+  grid.ensureBuilt();
+  EXPECT_FALSE(grid.isFree(footprint(85, 9)));
+  EXPECT_FALSE(grid.isFree(footprint(79, 9)));
+  EXPECT_TRUE(grid.isFree(footprint(78, 9)));
   expectBinsMatchTheDb(grid);
 }
 

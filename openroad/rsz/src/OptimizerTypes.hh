@@ -463,6 +463,10 @@ struct Target
   // Fanin max-cap headroom of the target instance (the cell-swap
   // generators); the STA capacitance check behind it is main-thread only.
   std::optional<std::vector<Resizer::InputCapBudget>> input_cap_budgets;
+  // SizeUpMt with -pnr_aware: the replacements the congestion gate refuses
+  // for this instance, found before the batch so none is selected and then
+  // refused when it is applied.
+  std::vector<const sta::LibertyCell*> pnr_refused_upsizes;
   // RebufferMt: the driver net as a buffered-net tree and, with the
   // side-load model, the current timing of its loads (empty without it).
   BufferedNetPtr rebuffer_net;

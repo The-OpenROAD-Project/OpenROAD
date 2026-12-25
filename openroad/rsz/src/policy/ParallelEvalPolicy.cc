@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "BatchSelector.hh"
+#include "BufferSiteFinder.hh"
 #include "MoveCandidate.hh"
 #include "MoveCommitter.hh"
 #include "MoveGenerator.hh"
@@ -274,6 +275,9 @@ std::vector<TargetEvaluation> ParallelEvalPolicy::generateCandidates(
   for (Target* target : targets) {
     tasks.push_back(planGeneration(*target));
   }
+  // The last batch's edits may have made the siting grids stale, and the
+  // workers must not be the ones to rebuild them.
+  resizer_.bufferSiteFinder().prepareForPlanning();
 
   // Every generator runs on the pool; a task without generators stays out.
   std::vector<GenerationTask*> worker_tasks;

@@ -51,6 +51,19 @@ void SizeUpMatchCandidate::loadDriverCell()
 
 MoveResult SizeUpMatchCandidate::applyReplacement()
 {
+  // -pnr_aware may refuse to grow the instance where it stands.
+  if (!upsizeFits(inst_, replacement_)) {
+    debugPrint(resizer_.logger(),
+               RSZ,
+               "size_up_match_move",
+               2,
+               "REJECT SizeUpMatchMove {}: -pnr_aware refused {} -> {}",
+               resizer_.network()->pathName(drvr_pin_),
+               curr_cell_->name(),
+               replacement_->name());
+    return rejectedMove();
+  }
+
   if (!resizer_.replacementPreservesMaxCap(
           inst_, replacement_, target().mode(resizer_))
       || !resizer_.replaceCell(inst_, replacement_)) {
