@@ -290,6 +290,10 @@ To skip the build, use one of these options:
 
 - [Prebuilt binaries](docs/user/Build.md#build-with-prebuilt-binaries),
   from [GitHub Releases](https://github.com/The-OpenROAD-Project/OpenROAD/releases).
+  On Linux x86_64, install them with
+  `curl -fsSL https://packages.openroad.tools/install.sh | bash`
+  (or `curl -fsSL https://packages.openroad.tools/install.sh | bash -s user` without `sudo`).
+  See the prebuilt binaries guide for checksum and `gh attestation verify` instructions.
 - [Docker](docs/user/Build.md#build-with-docker).
 
 See [Building and testing with Bazel](docs/user/Bazel.md) for tests and build configurations.

@@ -24,6 +24,7 @@ sh_test(
         "common.sh",
         "copyright.template",
         "deb-control.template",
+        "install.sh",
         "package-deb.sh",
         "package-rpm.sh",
         "package-tarball.sh",
