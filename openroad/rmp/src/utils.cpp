@@ -5,6 +5,8 @@
 
 #include <fcntl.h>
 
+#include <map>
+#include <memory>
 #include <vector>
 
 #include "aig/aig/aig.h"
@@ -14,10 +16,14 @@
 #include "cut/logic_cut.h"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "odb/PtrSetMap.h"
+#include "odb/db.h"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
+#include "sta/GraphClass.hh"
 #include "sta/MinMax.hh"
+#include "sta/NetworkClass.hh"
 #include "sta/PortDirection.hh"
 #include "utl/deleter.h"
 
@@ -36,6 +42,39 @@ utl::UniquePtrWithDeleter<abc::Gia_Man_t> WrapUnique(abc::Gia_Man_t* gia)
   return {gia, &abc::Gia_ManStop};
 }
 
+// Returns input vertices of cells along the output edge of the module (i.e
+// inputs of cells whose outputs drive module outputs)
+static std::vector<sta::Vertex*> GetModuleCellInputsOnOutputEdge(
+    sta::dbSta* sta,
+    odb::dbModule* module)
+{
+  sta::dbNetwork* network = sta->getDbNetwork();
+  std::vector<sta::Vertex*> result;
+
+  // get output nets and pick input vertices of cells driving them
+  for (odb::dbModBTerm* port : module->getModBTerms()) {
+    if (port->getIoType() == odb::dbIoType::OUTPUT && port->getModNet()) {
+      if (odb::dbNet* net = port->getModNet()->findRelatedNet()) {
+        for (odb::dbITerm* iterm : net->getITerms()) {
+          if (iterm->getInst()->getModule() == module) {
+            std::unique_ptr<sta::InstancePinIterator> pin_iter(
+                network->pinIterator(network->dbToSta(iterm->getInst())));
+            while (pin_iter->hasNext()) {
+              sta::Pin* pin = pin_iter->next();
+              if (network->direction(pin)->isInput()
+                  && network->vertexId(pin)) {
+                result.push_back(
+                    network->graph()->vertex(network->vertexId(pin)));
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return result;
+}
+
 std::vector<sta::Vertex*> GetEndpoints(sta::dbSta* sta,
                                        rsz::Resizer* resizer,
                                        sta::Slack slack_threshold)
@@ -43,7 +82,19 @@ std::vector<sta::Vertex*> GetEndpoints(sta::dbSta* sta,
   std::vector<sta::Vertex*> result;
 
   sta::dbNetwork* network = sta->getDbNetwork();
-  for (sta::Vertex* vertex : sta->endpoints()) {
+  sta::VertexSet candidate_endpoints = sta->endpoints();
+  // In hierarchical mode module ports have no endpoints; instead use inputs
+  // of cells along the output edge of the module as endpoints.
+  // This allows pulling more cells into the cut (without this in some
+  // cases, e.g. module without DFFs, the cut would've been completely empty)
+  if (network->hasHierarchy()) {
+    for (odb::dbModule* module : network->block()->getModules()) {
+      std::vector<sta::Vertex*> mod_endpoints
+          = GetModuleCellInputsOnOutputEdge(sta, module);
+      candidate_endpoints.insert(mod_endpoints.begin(), mod_endpoints.end());
+    }
+  }
+  for (sta::Vertex* vertex : candidate_endpoints) {
     sta::Pin* pin = vertex->pin();
     const sta::PortDirection* direction = network->direction(vertex->pin());
     if (!direction->isInput()) {
@@ -61,6 +112,26 @@ std::vector<sta::Vertex*> GetEndpoints(sta::dbSta* sta,
 
     if (slack < slack_threshold) {
       result.push_back(vertex);
+    }
+  }
+
+  return result;
+}
+
+std::map<odb::dbModule*, std::vector<sta::Vertex*>, odb::ODBPtrLess>
+AssignVerticesToModules(sta::dbNetwork* network,
+                        const std::vector<sta::Vertex*>& vertices)
+{
+  std::map<odb::dbModule*, std::vector<sta::Vertex*>, odb::ODBPtrLess> result;
+
+  for (auto vertex : vertices) {
+    auto pin = vertex->pin();
+    odb::dbITerm* iterm = nullptr;
+    odb::dbBTerm* bterm = nullptr;
+    odb::dbModITerm* moditerm = nullptr;
+    network->staToDb(pin, iterm, bterm, moditerm);
+    if (iterm) {
+      result[iterm->getInst()->getModule()].push_back(vertex);
     }
   }
 

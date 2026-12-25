@@ -1,0 +1,281 @@
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_SS_nldm_211120.lib.gz line 13156, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_SS_nldm_211120.lib.gz line 13189, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_SS_nldm_211120.lib.gz line 13222, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_SS_nldm_211120.lib.gz line 13255, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_SS_nldm_211120.lib.gz line 13288, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_SS_nldm_211120.lib.gz line 13321, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_SS_nldm_211120.lib.gz line 13354, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_SS_nldm_211120.lib.gz line 14748, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_SS_nldm_211120.lib.gz line 14781, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_SS_nldm_211120.lib.gz line 14814, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13178, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13211, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13244, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13277, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13310, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13343, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13376, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 14772, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 14805, timing group from output port.
+[WARNING STA-1212] ./asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 14838, timing group from output port.
+[INFO ODB-0227] LEF file: ./asap7/asap7_tech_1x_201209.lef, created 30 layers, 9 vias
+[INFO ODB-0227] LEF file: ./asap7/asap7sc7p5t_28_R_1x_220121a.lef, created 212 library cells
+[WARNING ORD-0011] Hierarchical flow (-hier) is currently in development and may cause multiple issues. Do not use in production environments.
+[WARNING STA-0441] set_input_delay relative to a clock defined on the same port/pin not allowed.
+-- Before --
+
+Cell type report:                       Count       Area
+  Buffer                                   15       1.62
+  Inverter                                 83       3.85
+  Sequential cell                          34       9.91
+  Multi-Input combinational cell          280      30.24
+  Total                                   412      45.62
+[-345.691, -287.299): ************************************** (16)
+[-287.299, -228.907):  (0)
+[-228.907, -170.516):  (0)
+[-170.516, -112.124):  (0)
+[-112.124,  -53.732): ************************************************** (21)
+[ -53.732,    4.659): ***************** (7)
+[   4.659,   63.051): ***** (2)
+[  63.051,  121.442): ***** (2)
+[ 121.442,  179.834): ** (1)
+[ 179.834,  238.226]: ******* (3)
+Startpoint: dpath/b_reg/out[9]$_DFFE_PP_
+            (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: dpath/a_reg/out[6]$_DFFE_PP_
+          (rising edge-triggered flip-flop clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+Corner: slow
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock core_clock (rise edge)
+   0.00    0.00   clock network delay (ideal)
+   0.00    0.00 ^ dpath/b_reg/out[9]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_R)
+  76.15   76.15 v dpath/b_reg/out[9]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_R)
+  31.74  107.90 ^ dpath/b_reg/_063_/Y (INVx1_ASAP7_75t_R)
+  18.94  126.83 v dpath/a_lt_b/_076_/Y (INVx1_ASAP7_75t_R)
+  54.18  181.01 v dpath/a_lt_b/_115_/SN (HAxp5_ASAP7_75t_R)
+  39.91  220.92 v dpath/a_lt_b/_091_/Y (OA21x2_ASAP7_75t_R)
+  42.21  263.13 v dpath/a_lt_b/_092_/Y (OR3x1_ASAP7_75t_R)
+  52.13  315.26 v dpath/a_lt_b/_093_/Y (OA211x2_ASAP7_75t_R)
+  31.56  346.82 v dpath/a_lt_b/_098_/Y (AO21x1_ASAP7_75t_R)
+  60.20  407.03 v dpath/a_lt_b/_102_/Y (OA211x2_ASAP7_75t_R)
+  16.17  423.19 ^ ctrl/_13_/Y (INVx1_ASAP7_75t_R)
+  43.24  466.43 ^ ctrl/_14_/Y (AND3x1_ASAP7_75t_R)
+  17.37  483.80 v dpath/a_mux/_66_/Y (INVx1_ASAP7_75t_R)
+ 174.78  658.57 v dpath/a_mux/_70_/SN (HAxp5_ASAP7_75t_R)
+  34.72  693.29 ^ dpath/a_mux/_33_/Y (INVx4_ASAP7_75t_R)
+  35.92  729.21 ^ dpath/a_mux/_34_/Y (BUFx6f_ASAP7_75t_R)
+  28.61  757.82 ^ dpath/a_mux/_52_/Y (AO221x1_ASAP7_75t_R)
+  31.34  789.16 ^ dpath/a_mux/_53_/Y (OA21x2_ASAP7_75t_R)
+  28.40  817.56 ^ dpath/a_reg/_085_/Y (AO21x2_ASAP7_75t_R)
+   0.00  817.56 ^ dpath/a_reg/out[6]$_DFFE_PP_/D (DFFHQNx1_ASAP7_75t_R)
+         817.56   data arrival time
+
+ 500.00  500.00   clock core_clock (rise edge)
+   0.00  500.00   clock network delay (ideal)
+   0.00  500.00   clock reconvergence pessimism
+         500.00 ^ dpath/a_reg/out[6]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_R)
+ -28.13  471.87   library setup time
+         471.87   data required time
+---------------------------------------------------------
+         471.87   data required time
+        -817.56   data arrival time
+---------------------------------------------------------
+        -345.69   slack (VIOLATED)
+
+
+wns max -345.69
+tns max -7164.40
+-- After --
+
+Derived GENLIB library "asap7sc7p5t_AO_RVT_SS_nldm_211120" with 169 gates.
+[WARNING RMP-1032] Logic cut is empty after extraction, nothing to do.
+The number of nodes on the critical paths =      0  ( -nan %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+The number of nodes on the critical paths =      2  (100.00 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+[WARNING RMP-1032] Logic cut is empty after extraction, nothing to do.
+The number of nodes on the critical paths =     29  (74.36 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =     64  (100.00 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =     48  (100.00 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+[WARNING RMP-1032] Logic cut is empty after extraction, nothing to do.
+The number of nodes on the critical paths =     48  (100.00 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+[WARNING RMP-1032] Logic cut is empty after extraction, nothing to do.
+The number of nodes on the critical paths =     33  (29.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+[-379.203, -317.460): ******************************************** (16)
+[-317.460, -255.717):  (0)
+[-255.717, -193.974): *** (1)
+[-193.974, -132.231): ************************************************** (18)
+[-132.231,  -70.488): ************** (5)
+[ -70.488,   -8.746): ************** (5)
+[  -8.746,   52.997): *** (1)
+[  52.997,  114.740): ****** (2)
+[ 114.740,  176.483): *** (1)
+[ 176.483,  238.226]: ******** (3)
+Cell type report:                       Count       Area
+  Buffer                                   21       1.44
+  Inverter                                125       5.58
+  Sequential cell                          34       9.91
+  Multi-Input combinational cell          434      35.12
+  Total                                   614      52.07
+Startpoint: dpath/b_reg/out[7]$_DFFE_PP_
+            (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: dpath/a_reg/out[0]$_DFFE_PP_
+          (rising edge-triggered flip-flop clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+Corner: slow
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock core_clock (rise edge)
+   0.00    0.00   clock network delay (ideal)
+   0.00    0.00 ^ dpath/b_reg/out[7]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_R)
+  71.10   71.10 v dpath/b_reg/out[7]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_R)
+  28.85   99.95 ^ dpath/b_reg/_061_/Y (INVx1_ASAP7_75t_R)
+  18.18  118.14 v dpath/a_lt_b/_069_/Y (INVx1_ASAP7_75t_R)
+  58.73  176.87 v dpath/a_lt_b/_105_/SN (HAxp5_ASAP7_75t_R)
+  53.54  230.41 v dpath/a_lt_b/cut_34/Y (OR2x4_ASAP7_75t_R)
+  18.63  249.04 ^ dpath/a_lt_b/cut_38/Y (NOR2xp33_ASAP7_75t_R)
+  18.81  267.86 v dpath/a_lt_b/cut_39/Y (NOR2xp33_ASAP7_75t_R)
+  22.67  290.53 ^ dpath/a_lt_b/cut_40/Y (NOR2xp33_ASAP7_75t_R)
+  38.49  329.02 ^ dpath/a_lt_b/cut_41/Y (OR2x4_ASAP7_75t_R)
+  13.85  342.87 v dpath/a_lt_b/cut_42/Y (NAND2xp33_ASAP7_75t_R)
+  62.07  404.94 v dpath/a_lt_b/_102_/Y (OA211x2_ASAP7_75t_R)
+  24.89  429.83 ^ ctrl/cut_0/Y (INVxp33_ASAP7_75t_R)
+  45.79  475.62 ^ ctrl/_14_/Y (AND3x1_ASAP7_75t_R)
+  17.37  492.99 v dpath/a_mux/_66_/Y (INVx1_ASAP7_75t_R)
+ 121.20  614.19 v dpath/a_mux/_70_/SN (HAxp5_ASAP7_75t_R)
+  43.57  657.75 ^ dpath/a_mux/cut_92/Y (INVxp33_ASAP7_75t_R)
+  60.27  718.02 ^ dpath/a_mux/cut_93/Y (HB1xp67_ASAP7_75t_R)
+  27.77  745.79 v dpath/a_mux/cut_111/Y (NOR2xp33_ASAP7_75t_R)
+  27.93  773.72 ^ dpath/a_mux/cut_113/Y (NAND2xp33_ASAP7_75t_R)
+  34.62  808.34 ^ dpath/a_mux/_65_/Y (OA21x2_ASAP7_75t_R)
+  13.59  821.93 v dpath/a_reg/cut_293/Y (NAND2xp33_ASAP7_75t_R)
+  27.48  849.41 ^ dpath/a_reg/cut_295/Y (NAND2xp33_ASAP7_75t_R)
+   0.00  849.41 ^ dpath/a_reg/out[0]$_DFFE_PP_/D (DFFHQNx1_ASAP7_75t_R)
+         849.41   data arrival time
+
+ 500.00  500.00   clock core_clock (rise edge)
+   0.00  500.00   clock network delay (ideal)
+   0.00  500.00   clock reconvergence pessimism
+         500.00 ^ dpath/a_reg/out[0]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_R)
+ -29.79  470.21   library setup time
+         470.21   data required time
+---------------------------------------------------------
+         470.21   data required time
+        -849.41   data arrival time
+---------------------------------------------------------
+        -379.20   slack (VIOLATED)
+
+
+wns max -379.20
+tns max -9595.46
+Derived GENLIB library "asap7sc7p5t_AO_RVT_SS_nldm_211120" with 169 gates.
+[WARNING RMP-1032] Logic cut is empty after extraction, nothing to do.
+The number of nodes on the critical paths =      0  ( -nan %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+The number of nodes on the critical paths =      2  (100.00 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+[WARNING RMP-1032] Logic cut is empty after extraction, nothing to do.
+The number of nodes on the critical paths =     29  (65.91 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =     64  (100.00 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =     48  (100.00 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+[WARNING RMP-1032] Logic cut is empty after extraction, nothing to do.
+The number of nodes on the critical paths =     48  (100.00 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+[WARNING RMP-1032] Logic cut is empty after extraction, nothing to do.
+The number of nodes on the critical paths =    101  (66.45 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+[-378.141, -316.504): ****************************************** (16)
+[-316.504, -254.868):  (0)
+[-254.868, -193.231):  (0)
+[-193.231, -131.594): ************************************************** (19)
+[-131.594,  -69.958): ******** (3)
+[ -69.958,   -8.321): ****************** (7)
+[  -8.321,   53.316): *** (1)
+[  53.316,  114.952): ***** (2)
+[ 114.952,  176.589): *** (1)
+[ 176.589,  238.226]: ******** (3)
+Cell type report:                       Count       Area
+  Buffer                                   21       1.44
+  Inverter                                128       5.72
+  Sequential cell                          34       9.91
+  Multi-Input combinational cell          434      35.02
+  Total                                   617      52.09
+Startpoint: dpath/b_reg/out[7]$_DFFE_PP_
+            (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: dpath/a_reg/out[0]$_DFFE_PP_
+          (rising edge-triggered flip-flop clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+Corner: slow
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock core_clock (rise edge)
+   0.00    0.00   clock network delay (ideal)
+   0.00    0.00 ^ dpath/b_reg/out[7]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_R)
+  71.10   71.10 v dpath/b_reg/out[7]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_R)
+  28.85   99.95 ^ dpath/b_reg/_061_/Y (INVx1_ASAP7_75t_R)
+  18.18  118.14 v dpath/a_lt_b/_069_/Y (INVx1_ASAP7_75t_R)
+  58.73  176.87 v dpath/a_lt_b/_105_/SN (HAxp5_ASAP7_75t_R)
+  53.54  230.41 v dpath/a_lt_b/cut_726/Y (OR2x4_ASAP7_75t_R)
+  18.63  249.04 ^ dpath/a_lt_b/cut_730/Y (NOR2xp33_ASAP7_75t_R)
+  18.81  267.86 v dpath/a_lt_b/cut_731/Y (NOR2xp33_ASAP7_75t_R)
+  22.67  290.53 ^ dpath/a_lt_b/cut_732/Y (NOR2xp33_ASAP7_75t_R)
+  38.49  329.02 ^ dpath/a_lt_b/cut_733/Y (OR2x4_ASAP7_75t_R)
+  13.85  342.87 v dpath/a_lt_b/cut_734/Y (NAND2xp33_ASAP7_75t_R)
+  62.07  404.94 v dpath/a_lt_b/_102_/Y (OA211x2_ASAP7_75t_R)
+  24.89  429.83 ^ ctrl/cut_692/Y (INVxp33_ASAP7_75t_R)
+  45.79  475.62 ^ ctrl/_14_/Y (AND3x1_ASAP7_75t_R)
+  17.37  492.99 v dpath/a_mux/_66_/Y (INVx1_ASAP7_75t_R)
+ 121.20  614.19 v dpath/a_mux/_70_/SN (HAxp5_ASAP7_75t_R)
+  43.57  657.75 ^ dpath/a_mux/cut_784/Y (INVxp33_ASAP7_75t_R)
+  60.27  718.02 ^ dpath/a_mux/cut_785/Y (HB1xp67_ASAP7_75t_R)
+  27.77  745.79 v dpath/a_mux/cut_803/Y (NOR2xp33_ASAP7_75t_R)
+  27.93  773.72 ^ dpath/a_mux/cut_805/Y (NAND2xp33_ASAP7_75t_R)
+  34.62  808.34 ^ dpath/a_mux/_65_/Y (OA21x2_ASAP7_75t_R)
+  13.82  822.17 v dpath/a_reg/cut_986/Y (NAND2xp33_ASAP7_75t_R)
+  26.16  848.32 ^ dpath/a_reg/cut_987/Y (NAND2xp33_ASAP7_75t_R)
+   0.00  848.32 ^ dpath/a_reg/out[0]$_DFFE_PP_/D (DFFHQNx1_ASAP7_75t_R)
+         848.32   data arrival time
+
+ 500.00  500.00   clock core_clock (rise edge)
+   0.00  500.00   clock network delay (ideal)
+   0.00  500.00   clock reconvergence pessimism
+         500.00 ^ dpath/a_reg/out[0]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_R)
+ -29.82  470.18   library setup time
+         470.18   data required time
+---------------------------------------------------------
+         470.18   data required time
+        -848.32   data arrival time
+---------------------------------------------------------
+        -378.14   slack (VIOLATED)
+
+
+wns max -378.14
+tns max -9455.43
