@@ -503,6 +503,12 @@ bool dbBox::isVia() const
   return box->flags_.via_id != 0;
 }
 
+bool dbBox::isSubVia() const
+{
+  const _dbBox* box = impl(this);
+  return box->flags_.is_sub_via != 0;
+}
+
 dbTechVia* dbBox::getTechVia() const
 {
   const _dbBox* box = impl(this);
@@ -969,32 +975,25 @@ dbBox* dbBox::create(dbMPin* pin, dbTechLayer* layer, const Rect& rect)
 
 dbBox* dbBox::create(dbMPin* pin, dbTechVia* via, int x, int y)
 {
-  _dbMPin* pin_impl = impl(pin);
   _dbTechVia* via_impl = impl(via);
 
   if (via_impl->bbox_ == 0) {
     return nullptr;
   }
 
-  _dbMaster* master = static_cast<_dbMaster*>(pin_impl->getOwner());
-  _dbTech* tech = static_cast<_dbTech*>(via_impl->getOwner());
-  _dbBox* vbbox = tech->box_tbl_->getPtr(via_impl->bbox_);
-  int xmin = vbbox->shape_.rect.xMin() + x;
-  int ymin = vbbox->shape_.rect.yMin() + y;
-  int xmax = vbbox->shape_.rect.xMax() + x;
-  int ymax = vbbox->shape_.rect.yMax() + y;
-  _dbBox* box = master->box_tbl_->create();
-  box->flags_.octilinear = false;
-  box->flags_.owner_type = dbBoxOwner::MPIN;
-  box->owner_ = pin_impl->getOID();
-  box->shape_.rect.init(xmin, ymin, xmax, ymax);
-  box->flags_.is_tech_via = 1;
-  box->flags_.via_id = via_impl->getOID();
+  dbBox* sub_box = nullptr;
 
-  // link box to pin
-  box->next_box_ = pin_impl->geoms_;
-  pin_impl->geoms_ = box->getOID();
-  return pub(box);
+  for (dbBox* via_box : via->getBoxes()) {
+    sub_box = dbBox::create(pin,
+                            via_box->getTechLayer(),
+                            via_box->xMin() + x,
+                            via_box->yMin() + y,
+                            via_box->xMax() + x,
+                            via_box->yMax() + y);
+    impl(sub_box)->flags_.is_sub_via = 1;
+  }
+
+  return sub_box;
 }
 
 dbBox* dbBox::create(dbTechVia* via,
