@@ -14,7 +14,7 @@ class FindObjectDialog : public QDialog, public Ui::FindObjDialog
   Q_OBJECT
  public:
   FindObjectDialog(QWidget* parent = nullptr);
- public slots:
+ public slots:  // NOLINT(readability-redundant-access-specifiers)
   void accept() override;
   void reject() override;
   int exec() override;

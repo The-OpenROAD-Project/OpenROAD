@@ -25,7 +25,7 @@ class HelpWidget : public QDockWidget
   bool hasHelp() const { return has_help_; }
   void selectHelp(const std::string& item);
 
- public slots:
+ public slots:  // NOLINT(readability-redundant-access-specifiers)
   void changeCategory();
   void showHelpInformation(QListWidgetItem* item);
 

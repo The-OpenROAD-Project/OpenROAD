@@ -402,7 +402,6 @@ class HTreeBuilder : public TreeBuilder
   Point<double> resolveLocationCollision(
       const Point<double>& legalCenter) const;
 
- private:
   Box<double> sinkRegion_;
   std::vector<LevelTopology> topologyForEachLevel_;
   // Every sink and sink buffer at a location, in the order they were added.
