@@ -35,6 +35,41 @@ constexpr const char* kTimingPathRows[] = {
 
 constexpr const char* kBackground = "Misc/Background";
 
+// The tech layers RenderThread::drawLayer visits, in its order (the child
+// chips' techs, then the top one), that the image shows.
+std::vector<odb::dbTechLayer*> imageLayers(odb::dbDatabase* db,
+                                           const TileVisibility& vis)
+{
+  std::vector<odb::dbTechLayer*> layers;
+  odb::dbChip* chip = db != nullptr ? db->getChip() : nullptr;
+  odb::dbBlock* block = chip != nullptr ? chip->getBlock() : nullptr;
+  if (block == nullptr) {
+    return layers;
+  }
+  odb::dbTech* tech = block->getTech();
+  std::vector<odb::dbTech*> techs;
+  for (odb::dbBlock* child : block->getChildren()) {
+    odb::dbTech* child_tech = child->getTech();
+    if (child_tech != tech
+        && std::ranges::find(techs, child_tech) == techs.end()) {
+      techs.push_back(child_tech);
+    }
+  }
+  techs.push_back(tech);
+  for (odb::dbTech* layer_tech : techs) {
+    for (odb::dbTechLayer* layer : layer_tech->getLayers()) {
+      if (!vis.has_visible_layers
+          || vis.visible_layers.contains(layer->getName())) {
+        layers.push_back(layer);
+      }
+    }
+  }
+  return layers;
+}
+
+// The controls of the image being drawn on this thread, if any.
+thread_local const RendererControls* image_renderer_controls = nullptr;
+
 const char* columnName(const bool selectable)
 {
   return selectable ? "select" : "visible";
@@ -225,7 +260,32 @@ void ScriptView::restoreDisplayControls()
   renderer_controls_.restore(saved_->renderer_controls);
 }
 
+ScriptView::ImageRendererControls::ImageRendererControls(
+    const RendererControls* controls)
+    : previous_(image_renderer_controls)
+{
+  image_renderer_controls = controls;
+}
+
+ScriptView::ImageRendererControls::~ImageRendererControls()
+{
+  image_renderer_controls = previous_;
+}
+
 bool ScriptView::checkRendererControl(const std::string& path)
+{
+  if (image_renderer_controls != nullptr) {
+    return image_renderer_controls->check(path);
+  }
+  return checkSharedRendererControl(path);
+}
+
+bool ScriptView::isDrawingImage()
+{
+  return image_renderer_controls != nullptr;
+}
+
+bool ScriptView::checkSharedRendererControl(const std::string& path)
 {
   seedRendererControls(renderer_controls_);
   return renderer_controls_.check(path);
@@ -255,8 +315,15 @@ ScriptView::Frame ScriptView::frame(
   const std::scoped_lock lock(mutex_);
   refreshLocked();
 
-  // The patterns go on a copy, so an image's options do not stick.
+  // The patterns go on copies, so an image's options do not stick.
   DisplayControlTree tree = tree_;
+  // With a Qt window open, Qt's display controls and its RenderThread own the
+  // renderers.
+  const bool draw_renderers = !Gui::hasUI();
+  auto renderer_controls = std::make_shared<RendererControls>();
+  for (const auto& [path, value] : renderer_controls_.values()) {
+    renderer_controls->seed(path, value);
+  }
   std::map<std::string, bool> flags;
   for (const auto& [key, value] : overrides) {
     if (TileVisibility::isFlag(key)) {
@@ -271,19 +338,21 @@ ScriptView::Frame ScriptView::frame(
                      "{} is neither a display control nor a display option.",
                      key);
     }
-    bool renderer_matched = false;
+    bool renderer_ignored = false;
     for (const Match& match : matches) {
       if (match.leaf != nullptr) {
         match.leaf->visible = value;
+      } else if (draw_renderers) {
+        web::setRendererControl(*renderer_controls, match.path, value);
       } else {
-        renderer_matched = true;
+        renderer_ignored = true;
       }
     }
-    if (renderer_matched) {
+    if (renderer_ignored) {
       logger_->warn(utl::WEB,
                     135,
                     "Renderer controls matching {} cannot be set for one "
-                    "image; ignoring them.",
+                    "image while a Qt window is open; ignoring them.",
                     key);
     }
   }
@@ -300,6 +369,14 @@ ScriptView::Frame ScriptView::frame(
     frame.selection = selection_;
   }
   frame.highlights = highlights_;
+  // The image's own pass draws the renderers (buildImageOverlays), whatever
+  // thread or command draws the tiles, and draws none with a Qt window open.
+  frame.vis.debug_renderers = false;
+  frame.renderer_controls = std::move(renderer_controls);
+  frame.draw_renderers = draw_renderers;
+  if (draw_renderers) {
+    frame.renderer_layers = imageLayers(db_, frame.vis);
+  }
   odb::dbChip* chip = db_ != nullptr ? db_->getChip() : nullptr;
   if (!marker_category_.empty() && chip != nullptr) {
     frame.markers = chip->findMarkerCategory(marker_category_.c_str());

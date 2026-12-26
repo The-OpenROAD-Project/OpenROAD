@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "display_control_tree.h"
+#include "odb/db.h"
 #include "odb/dbBlockCallBackObj.h"
 #include "odb/dbChipCallBackObj.h"
 #include "renderer_controls.h"
@@ -54,6 +55,8 @@ class ScriptView : public GuiBackend
   // RendererControls, under its own lock.
   bool checkRendererControl(const std::string& path) override;
   void setRendererControl(const std::string& path, bool value) override;
+  bool isDrawingImage() override;
+  bool checkSharedRendererControl(const std::string& path) override;
 
   // The selection and highlight groups, by MainWindow's rules.
   void setSelected(const Selected& selection) override;
@@ -79,12 +82,39 @@ class ScriptView : public GuiBackend
     // Empty when Misc/Highlight selected is off.
     SelectionSet selection;
     HighlightSet highlights;
+    // The renderers' controls with the image's renderer options on top, by
+    // the rule set_display_controls follows (exclusivity included).  The
+    // shared controls are left as they were: the renderers read these only
+    // while they draw the image (ImageRendererControls).
+    std::shared_ptr<const RendererControls> renderer_controls;
+    // False with a Qt window open: the renderers answer to Qt's display
+    // controls then, and Qt's RenderThread draws them, so the image draws
+    // none of them and its renderer options are ignored (WEB-0135).
+    bool draw_renderers = true;
+    // The visible tech layers the renderers' drawLayer is called for, in
+    // RenderThread's order.
+    std::vector<odb::dbTechLayer*> renderer_layers;
     // The markers the DRC viewer would show, if any.
     odb::dbMarkerCategory* markers = nullptr;
   };
   // The current controls with `overrides` (TileVisibility JSON keys or
   // display-control patterns) on top, leaving the controls as they were.
   Frame frame(const std::map<std::string, bool>& overrides = {});
+
+  // While one lives, checkRendererControl answers from `controls` on this
+  // thread only, so the renderers drawn into a saved image see its options
+  // and a browser's tiles drawn meanwhile on other threads do not.
+  class ImageRendererControls
+  {
+   public:
+    explicit ImageRendererControls(const RendererControls* controls);
+    ~ImageRendererControls();
+    ImageRendererControls(const ImageRendererControls&) = delete;
+    ImageRendererControls& operator=(const ImageRendererControls&) = delete;
+
+   private:
+    const RendererControls* previous_;
+  };
 
  private:
   // A control a pattern can name: a leaf of the tree, or a registered

@@ -4,7 +4,9 @@
 #include "image_overlays.h"
 
 #include <algorithm>
+#include <set>
 #include <utility>
+#include <vector>
 
 #include "dbDescriptors.h"
 #include "odb/db.h"
@@ -17,6 +19,35 @@ namespace web {
 ImageOverlays buildImageOverlays(ScriptView::Frame frame)
 {
   ImageOverlays overlays;
+
+  // RenderThread::draw: the renderers' drawLayer for each visible layer, then
+  // their drawObjects, under the selection, each judging its own controls by
+  // the image's options.  Unlike Qt, every drawLayer lands above all the
+  // layers' shapes.  With a Qt window open, Qt draws them instead.
+  if (frame.draw_renderers) {
+    overlays.passes.emplace_back(
+        [controls = std::move(frame.renderer_controls),
+         layers = std::move(frame.renderer_layers)](Painter& painter) {
+          const ScriptView::ImageRendererControls scope(controls.get());
+          Gui* gui = Gui::get();
+          // A console session gets no MainWindow::setBlock: bring the heat maps
+          // onto the design loaded since.
+          gui->getHeatMaps();
+          const std::set<Renderer*>& renderers = gui->renderers();
+          for (odb::dbTechLayer* layer : layers) {
+            for (Renderer* renderer : renderers) {
+              painter.saveState();
+              renderer->drawLayer(layer, painter);
+              painter.restoreState();
+            }
+          }
+          for (Renderer* renderer : renderers) {
+            painter.saveState();
+            renderer->drawObjects(painter);
+            painter.restoreState();
+          }
+        });
+  }
 
   // DRCRenderer::drawObjects, which Qt draws among the renderers, before the
   // selection.
