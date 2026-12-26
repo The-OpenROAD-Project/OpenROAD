@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "db_sta/dbNetwork.hh"
@@ -1123,6 +1124,350 @@ TEST_F(TestEstimateParasitics, HasValidWireParasiticMatchesEnsureNoOp)
     EXPECT_TRUE(ep_.ensureWireParasitic(clk_pin, clk_net));
     EXPECT_TRUE(ep_.hasValidWireParasitic(clk_pin, clk_net));
   }
+}
+
+TEST_F(TestEstimateParasitics, ParallelUpdateParasiticsGlobalRouting)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+
+  odb::dbTech* tech = block_->getTech();
+  const int dbu = tech->getDbUnitsPerMicron();
+  const int die_w = 120 * dbu;
+  const int die_h = 120 * dbu;
+  block_->setDieArea(odb::Rect(0, 0, die_w, die_h));
+
+  odb::dbMaster* buf = db_->findMaster("BUF_X1");
+  ASSERT_NE(buf, nullptr);
+  odb::dbNet* prev = block_->findNet("d");
+  ASSERT_NE(prev, nullptr);
+  std::vector<sta::Net*> chain_nets;
+  constexpr int kChainLen = 40;
+  for (int i = 0; i < kChainLen; ++i) {
+    const std::string idx = std::to_string(i);
+    odb::dbInst* inst
+        = odb::dbInst::create(block_, buf, ("grt_buf_" + idx).c_str());
+    odb::dbNet* out = odb::dbNet::create(block_, ("grt_net_" + idx).c_str());
+    inst->findITerm("A")->connect(prev);
+    inst->findITerm("Z")->connect(out);
+    const int x_um = 10 + (i % 10) * 10;
+    const int y_um = 15 + (i / 10) * 20;
+    inst->setLocation(x_um * dbu, y_um * dbu);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    if (i > 0) {
+      chain_nets.push_back(db_network_->dbToSta(prev));
+    }
+    prev = out;
+  }
+
+  auto placeInst = [&](const char* name, int x_um, int y_um) {
+    odb::dbInst* inst = block_->findInst(name);
+    ASSERT_NE(inst, nullptr);
+    inst->setLocation(x_um * dbu, y_um * dbu);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  };
+  placeInst("reg0", 5, 5);
+  placeInst("reg1", 105, 105);
+  placeInst("scan_reg", 105, 5);
+
+  odb::dbTechLayer* m1 = tech->findRoutingLayer(1);
+  ASSERT_NE(m1, nullptr);
+  auto placePort = [&](const char* name, int x_um, int y_um) {
+    odb::dbBTerm* bterm = block_->findBTerm(name);
+    ASSERT_NE(bterm, nullptr);
+    odb::dbBPin* bpin = odb::dbBPin::create(bterm);
+    odb::dbBox::create(
+        bpin, m1, x_um * dbu, y_um * dbu, x_um * dbu + 200, y_um * dbu + 200);
+    bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  };
+  placePort("d", 5, 105);
+  placePort("q0", 110, 5);
+  placePort("q1", 110, 105);
+  placePort("qs", 110, 55);
+  placePort("clk", 55, 5);
+  placePort("scan_clk", 55, 105);
+
+  for (int l = 1; l <= 6; ++l) {
+    odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+    ASSERT_NE(layer, nullptr);
+    const int pitch = std::max(layer->getPitch(), 280);
+    odb::dbTrackGrid* grid = odb::dbTrackGrid::create(block_, layer);
+    grid->addGridPatternX(pitch / 2, die_w / pitch, pitch);
+    grid->addGridPatternY(pitch / 2, die_h / pitch, pitch);
+  }
+
+  sta::Scene* scene = sta_->scenes().front();
+  for (int l = 1; l <= 6; ++l) {
+    odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+    ASSERT_NE(layer, nullptr);
+    ep_.setLayerRC(layer, scene, 1.0e7, 1.0e-10);
+    if (odb::dbTechLayer* cut = layer->getUpperLayer()) {
+      ep_.setLayerRC(cut, scene, 1.0, 0.0);
+    }
+  }
+
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(6);
+  grt_.globalRoute(/*save_guides=*/true);
+  ep_.estimateParasitics(ParasiticsSrc::kGlobalRouting);
+
+  auto collectCaps = [&] {
+    std::vector<float> caps;
+    caps.reserve(chain_nets.size());
+    sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+    for (sta::Net* net : chain_nets) {
+      const sta::Pin* drvr = *db_network_->drivers(net)->begin();
+      sta::Parasitic* pi
+          = par->findPiElmore(drvr, sta::RiseFall::rise(), sta::MinMax::max());
+      EXPECT_NE(pi, nullptr);
+      float c2 = 0.0f;
+      float rpi = 0.0f;
+      float c1 = 0.0f;
+      if (pi != nullptr) {
+        par->piModel(pi, c2, rpi, c1);
+      }
+      caps.push_back(c1 + c2);
+    }
+    return caps;
+  };
+
+  sta_->setThreadCount(1);
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    for (sta::Net* net : chain_nets) {
+      ep_.parasiticsInvalid(net);
+    }
+    guard.update();
+  }
+  const std::vector<float> serial_caps = collectCaps();
+
+  sta_->setThreadCount(4);
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    for (sta::Net* net : chain_nets) {
+      ep_.parasiticsInvalid(net);
+    }
+    guard.update();
+  }
+  const std::vector<float> parallel_caps = collectCaps();
+  EXPECT_EQ(parallel_caps, serial_caps);
+}
+
+TEST_F(TestEstimateParasitics,
+       ParallelUpdateParasiticsHierarchicalAndMultiDriver)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  db_network_->setHierarchy();
+
+  odb::dbTech* tech = block_->getTech();
+  const int dbu = tech->getDbUnitsPerMicron();
+  const int die_w = 160 * dbu;
+  const int die_h = 160 * dbu;
+  block_->setDieArea(odb::Rect(0, 0, die_w, die_h));
+
+  odb::dbMaster* buf = db_->findMaster("BUF_X1");
+  odb::dbMaster* tbuf = db_->findMaster("TBUF_X1");
+  ASSERT_NE(buf, nullptr);
+  ASSERT_NE(tbuf, nullptr);
+
+  odb::dbModule* top_mod = block_->getTopModule();
+  odb::dbModule* sub_mod = odb::dbModule::create(block_, "SUB_MOD");
+  odb::dbModInst* sub_inst = odb::dbModInst::create(top_mod, sub_mod, "u_sub");
+  odb::dbNet* en_net = block_->findNet("d");
+  ASSERT_NE(en_net, nullptr);
+
+  constexpr int kNumNets = 40;
+  std::vector<odb::dbNet*> bus_nets;
+  std::vector<sta::Net*> bus_sta_nets;
+  std::vector<sta::Pin*> all_drvrs;
+  std::vector<std::pair<odb::dbInst*, odb::dbInst*>> spare_drvrs;
+  bus_nets.reserve(kNumNets);
+  bus_sta_nets.reserve(kNumNets);
+  spare_drvrs.reserve(kNumNets);
+
+  for (int i = 0; i < kNumNets; ++i) {
+    const std::string idx = std::to_string(i);
+    odb::dbNet* flat_net
+        = odb::dbNet::create(block_, ("hier_bus_" + idx).c_str());
+    odb::dbNet* sink_out
+        = odb::dbNet::create(block_, ("hier_out_" + idx).c_str());
+
+    // Create a hierarchical port crossing into SUB_MOD backed by flat_net.
+    odb::dbModBTerm* mb
+        = odb::dbModBTerm::create(sub_mod, ("p_" + idx).c_str());
+    mb->setIoType(odb::dbIoType::INPUT);
+    odb::dbModNet* sub_mnet
+        = odb::dbModNet::create(sub_mod, ("p_" + idx).c_str());
+    mb->connect(sub_mnet);
+    odb::dbModITerm* mi
+        = odb::dbModITerm::create(sub_inst, ("p_" + idx).c_str(), mb);
+    odb::dbModNet* top_mnet
+        = odb::dbModNet::create(top_mod, ("hier_bus_" + idx).c_str());
+    mi->connect(top_mnet);
+
+    // Primary tristate driver at top level.
+    odb::dbInst* drv1
+        = odb::dbInst::create(block_, tbuf, ("tbuf_a_" + idx).c_str());
+    drv1->findITerm("A")->connect(en_net);
+    drv1->findITerm("EN")->connect(en_net);
+    drv1->findITerm("Z")->connect(flat_net, top_mnet);
+
+    // Pre-existing spare tristate drivers whose Z pins stay unconnected during
+    // the initial estimateParasitics(kGlobalRouting) so drvr_parasitic_map_
+    // does not contain them yet when they are later connected to flat_net.
+    odb::dbInst* drv2
+        = odb::dbInst::create(block_, tbuf, ("tbuf_b_" + idx).c_str());
+    drv2->findITerm("A")->connect(en_net);
+    drv2->findITerm("EN")->connect(en_net);
+    odb::dbInst* drv3
+        = odb::dbInst::create(block_, tbuf, ("tbuf_c_" + idx).c_str());
+    drv3->findITerm("A")->connect(en_net);
+    drv3->findITerm("EN")->connect(en_net);
+
+    // Hierarchical load inside SUB_MOD.
+    odb::dbInst* load = odb::dbInst::create(
+        block_, buf, ("sub_load_" + idx).c_str(), false, sub_mod);
+    load->findITerm("A")->connect(flat_net, sub_mnet);
+    load->findITerm("Z")->connect(sink_out);
+
+    const int x_um = 12 + (i % 10) * 14;
+    const int y_um = 15 + (i / 10) * 32;
+    drv1->setLocation(x_um * dbu, y_um * dbu);
+    drv1->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    drv2->setLocation((x_um + 6) * dbu, y_um * dbu);
+    drv2->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    drv3->setLocation((x_um + 8) * dbu, y_um * dbu);
+    drv3->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    load->setLocation((x_um + 4) * dbu, (y_um + 10) * dbu);
+    load->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+
+    bus_nets.push_back(flat_net);
+    bus_sta_nets.push_back(db_network_->dbToSta(flat_net));
+    all_drvrs.push_back(db_network_->dbToSta(drv1->findITerm("Z")));
+    spare_drvrs.emplace_back(drv2, drv3);
+  }
+
+  auto placeInst = [&](const char* name, int x_um, int y_um) {
+    odb::dbInst* inst = block_->findInst(name);
+    ASSERT_NE(inst, nullptr);
+    inst->setLocation(x_um * dbu, y_um * dbu);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  };
+  placeInst("reg0", 5, 5);
+  placeInst("reg1", 145, 145);
+  placeInst("scan_reg", 145, 5);
+
+  odb::dbTechLayer* m1 = tech->findRoutingLayer(1);
+  ASSERT_NE(m1, nullptr);
+  auto placePort = [&](const char* name, int x_um, int y_um) {
+    odb::dbBTerm* bterm = block_->findBTerm(name);
+    ASSERT_NE(bterm, nullptr);
+    odb::dbBPin* bpin = odb::dbBPin::create(bterm);
+    odb::dbBox::create(
+        bpin, m1, x_um * dbu, y_um * dbu, x_um * dbu + 200, y_um * dbu + 200);
+    bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  };
+  placePort("d", 5, 145);
+  placePort("q0", 150, 5);
+  placePort("q1", 150, 145);
+  placePort("qs", 150, 75);
+  placePort("clk", 75, 5);
+  placePort("scan_clk", 75, 145);
+
+  for (int l = 1; l <= 6; ++l) {
+    odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+    ASSERT_NE(layer, nullptr);
+    const int pitch = std::max(layer->getPitch(), 280);
+    odb::dbTrackGrid* grid = odb::dbTrackGrid::create(block_, layer);
+    grid->addGridPatternX(pitch / 2, die_w / pitch, pitch);
+    grid->addGridPatternY(pitch / 2, die_h / pitch, pitch);
+  }
+
+  sta::Scene* scene = sta_->scenes().front();
+  for (int l = 1; l <= 6; ++l) {
+    odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+    ASSERT_NE(layer, nullptr);
+    ep_.setLayerRC(layer, scene, 1.0e7, 1.0e-10);
+    if (odb::dbTechLayer* cut = layer->getUpperLayer()) {
+      ep_.setLayerRC(cut, scene, 1.0, 0.0);
+    }
+  }
+
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(6);
+  grt_.globalRoute(/*save_guides=*/true);
+  ep_.estimateParasitics(ParasiticsSrc::kGlobalRouting);
+
+  // Connect the pre-existing spare tristate drivers onto each already-estimated
+  // hierarchical net inside a 4T incremental update, exercising the existing-
+  // parasitic-network branch of ensureParasiticsForThreads() with multiple
+  // driver pins absent from drvr_parasitic_map_. Also create brand-new nets to
+  // exercise the missing-parasitic-network branch in the same parallel pass.
+  sta_->setThreadCount(4);
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    for (int i = 0; i < kNumNets; ++i) {
+      auto [drv2, drv3] = spare_drvrs[i];
+      drv2->findITerm("Z")->connect(bus_nets[i]);
+      drv3->findITerm("Z")->connect(bus_nets[i]);
+      all_drvrs.push_back(db_network_->dbToSta(drv2->findITerm("Z")));
+      all_drvrs.push_back(db_network_->dbToSta(drv3->findITerm("Z")));
+    }
+    for (int i = 0; i < 8; ++i) {
+      const std::string idx = std::to_string(i);
+      odb::dbNet* new_net
+          = odb::dbNet::create(block_, ("hier_new_" + idx).c_str());
+      odb::dbNet* new_out
+          = odb::dbNet::create(block_, ("hier_new_out_" + idx).c_str());
+      odb::dbInst* ndrv
+          = odb::dbInst::create(block_, buf, ("new_drv_" + idx).c_str());
+      odb::dbInst* nload
+          = odb::dbInst::create(block_, buf, ("new_load_" + idx).c_str());
+      ndrv->findITerm("A")->connect(en_net);
+      ndrv->findITerm("Z")->connect(new_net);
+      nload->findITerm("A")->connect(new_net);
+      nload->findITerm("Z")->connect(new_out);
+      const int x_um = 15 + i * 16;
+      ndrv->setLocation(x_um * dbu, 140 * dbu);
+      ndrv->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+      nload->setLocation((x_um + 4) * dbu, 146 * dbu);
+      nload->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+      bus_sta_nets.push_back(db_network_->dbToSta(new_net));
+      all_drvrs.push_back(db_network_->dbToSta(ndrv->findITerm("Z")));
+    }
+    guard.update();
+  }
+
+  auto collectAllDrvrCaps = [&] {
+    std::vector<float> caps;
+    caps.reserve(all_drvrs.size());
+    sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+    for (const sta::Pin* drvr : all_drvrs) {
+      sta::Parasitic* pi
+          = par->findPiElmore(drvr, sta::RiseFall::rise(), sta::MinMax::max());
+      EXPECT_NE(pi, nullptr);
+      float c2 = 0.0f;
+      float rpi = 0.0f;
+      float c1 = 0.0f;
+      if (pi != nullptr) {
+        par->piModel(pi, c2, rpi, c1);
+      }
+      caps.push_back(c1 + c2);
+    }
+    return caps;
+  };
+
+  const std::vector<float> parallel_caps = collectAllDrvrCaps();
+
+  sta_->setThreadCount(1);
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    for (sta::Net* net : bus_sta_nets) {
+      ep_.parasiticsInvalid(net);
+    }
+    guard.update();
+  }
+  const std::vector<float> serial_caps = collectAllDrvrCaps();
+  EXPECT_EQ(parallel_caps, serial_caps);
 }
 
 }  // namespace
