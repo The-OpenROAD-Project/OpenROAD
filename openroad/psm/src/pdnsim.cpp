@@ -429,13 +429,60 @@ void PDNSim::clearSolutions(sta::Scene* corner)
   }
 }
 
+namespace {
+
+// A signal pin on a signal net changes neither the supply network nor what
+// the short check inspects, so leave the cache intact.
+bool involvesSupply(const odb::dbITerm* iterm, const odb::dbNet* net)
+{
+  return iterm->getSigType().isSupply()
+         || (net != nullptr && net->getSigType().isSupply());
+}
+
+}  // namespace
+
+void PDNSim::inDbInstDestroy(odb::dbInst* inst)
+{
+  user_powers_.erase(inst);
+  clearSolvers();
+}
+
+void PDNSim::inDbInstPlacementStatusBefore(odb::dbInst*,
+                                           const odb::dbPlacementStatus&)
+{
+  clearSolvers();
+}
+
+void PDNSim::inDbInstSwapMasterAfter(odb::dbInst*)
+{
+  clearSolvers();
+}
+
 void PDNSim::inDbPostMoveInst(odb::dbInst*)
 {
   clearSolvers();
 }
 
-void PDNSim::inDbNetDestroy(odb::dbNet*)
+void PDNSim::inDbITermPostConnect(odb::dbITerm* iterm)
 {
+  if (involvesSupply(iterm, iterm->getNet())) {
+    clearSolvers();
+  }
+}
+
+void PDNSim::inDbITermPostDisconnect(odb::dbITerm* iterm, odb::dbNet* net)
+{
+  if (involvesSupply(iterm, net)) {
+    clearSolvers();
+  }
+}
+
+void PDNSim::inDbNetDestroy(odb::dbNet* net)
+{
+  user_voltages_.erase(net);
+  if (last_net_ == net) {
+    last_net_ = nullptr;
+  }
   clearSolvers();
 }
 
@@ -469,6 +516,12 @@ void PDNSim::inDbBPinDestroy(odb::dbBPin*)
   clearSolvers();
 }
 
+void PDNSim::inDbBPinPlacementStatusBefore(odb::dbBPin*,
+                                           const odb::dbPlacementStatus&)
+{
+  clearSolvers();
+}
+
 void PDNSim::inDbSWireAddSBox(odb::dbSBox*)
 {
   clearSolvers();
@@ -485,6 +538,41 @@ void PDNSim::inDbSWirePostDestroySBoxes(odb::dbSWire*)
 }
 
 void PDNSim::inDbFillCreate(odb::dbFill*)
+{
+  clearSolvers();
+}
+
+void PDNSim::inDbObstructionCreate(odb::dbObstruction*)
+{
+  clearSolvers();
+}
+
+void PDNSim::inDbObstructionDestroy(odb::dbObstruction*)
+{
+  clearSolvers();
+}
+
+void PDNSim::inDbWireDestroy(odb::dbWire*)
+{
+  clearSolvers();
+}
+
+void PDNSim::inDbWirePostModify(odb::dbWire*)
+{
+  clearSolvers();
+}
+
+void PDNSim::inDbWirePostAttach(odb::dbWire*)
+{
+  clearSolvers();
+}
+
+void PDNSim::inDbWirePostDetach(odb::dbWire*, odb::dbNet*)
+{
+  clearSolvers();
+}
+
+void PDNSim::inDbWirePostAppend(odb::dbWire*, odb::dbWire*)
 {
   clearSolvers();
 }

@@ -1,0 +1,30 @@
+[INFO ODB-0227] LEF file: check_power_grid_after_edit.lef, created 3 layers, 1 vias, 2 library cells
+[INFO ODB-0128] Design: top
+[INFO ODB-0130]     Created 1 pins.
+[INFO ODB-0131]     Created 3 components and 12 component-terminals.
+[INFO ODB-0132]     Created 2 special nets and 4 connections.
+[INFO ODB-0133]     Created 1 nets and 2 connections.
+[INFO PSM-0040] All shapes on net VDD are connected.
+[WARNING PSM-0043] Shorted shape on net VDD to terminal u1/Z (net n1) at (2.400um, 2.600um) - (2.600um, 3.400um), layer: M2.
+[ERROR PSM-0069] Check connectivity failed on VDD.
+PSM-0069
+[INFO PSM-0040] All shapes on net VDD are connected.
+[WARNING PSM-0043] Shorted shape on net VDD to terminal u_unplaced/Z (net unconnected) at (2.400um, 2.600um) - (2.600um, 3.400um), layer: M2.
+[ERROR PSM-0069] Check connectivity failed on VDD.
+PSM-0069
+[INFO PSM-0040] All shapes on net VDD are connected.
+[WARNING PSM-0043] Shorted shape on net VDD to obstruction at (6.000um, 3.900um) - (7.000um, 4.100um), layer: M1.
+[ERROR PSM-0069] Check connectivity failed on VDD.
+PSM-0069
+[INFO PSM-0040] All shapes on net VDD are connected.
+[WARNING PSM-0043] Shorted shape on net VDD to net n1 at (2.300um, 4.950um) - (2.700um, 5.050um), layer: M2.
+[ERROR PSM-0069] Check connectivity failed on VDD.
+PSM-0069
+[INFO PSM-0040] All shapes on net VDD are connected.
+[WARNING PSM-0043] Shorted shape on net VDD to net n1 at (2.300um, 4.950um) - (2.700um, 5.050um), layer: M2.
+[ERROR PSM-0069] Check connectivity failed on VDD.
+PSM-0069
+[INFO PSM-0040] All shapes on net VDD are connected.
+[ERROR PSM-0025] VDD does not contain any terminals
+PSM-0025
+[INFO PSM-0040] All shapes on net VDD are connected.
