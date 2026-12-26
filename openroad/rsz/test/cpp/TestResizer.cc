@@ -47,6 +47,7 @@
 #include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Path.hh"
+#include "sta/PowerClass.hh"
 #include "sta/Scene.hh"
 #include "sta/Sdc.hh"
 #include "sta/SdcClass.hh"
@@ -631,6 +632,334 @@ TEST_F(TestResizer, BufferRemovalWithDisconnectedOutputPreservesInputNet)
   ASSERT_TRUE(resizer_.removeBuffer(buffer, /*honor_dont_touch_fixed=*/false));
   EXPECT_EQ(block_->findInst("b2"), nullptr);
   EXPECT_TRUE(db_input->isDoNotTouch());
+}
+
+TEST_F(TestResizer, BufferRemovalTransfersOutputActivityToDriver)
+{
+  readDefForTiming("remove_buffers3.def");
+  resizer_.initBlock();
+
+  odb::dbBTerm* in1 = block_->findBTerm("in1");
+  odb::dbInst* db_b1 = block_->findInst("b1");
+  odb::dbInst* db_b2 = block_->findInst("b2");
+  ASSERT_NE(in1, nullptr);
+  ASSERT_NE(db_b1, nullptr);
+  ASSERT_NE(db_b2, nullptr);
+
+  sta::Pin* in1_pin = db_network_->dbToSta(in1);
+  sta::Pin* b1_out = db_network_->dbToSta(db_b1->findITerm("Z"));
+  sta::Pin* b2_out = db_network_->dbToSta(db_b2->findITerm("Z"));
+  sta_->setUserActivity(
+      in1_pin, sta::PwrActivity(2.0e8f, 0.75f, sta::PwrActivityOrigin::saif));
+  sta_->setUserActivity(
+      b2_out, sta::PwrActivity(1.5e8f, 0.25f, sta::PwrActivityOrigin::saif));
+#ifdef STA_OPENROAD_FORK
+  // Only the OpenROAD fork caches ActivitySim results; the copy replaces one.
+  sta_->setUserActivity(
+      b1_out,
+      sta::PwrActivity(5.0e7f, 0.50f, sta::PwrActivityOrigin::simulation));
+#endif
+
+  // Removing b2 transfers b2/Z SAIF activity to driver b1/Z.
+  ASSERT_TRUE(resizer_.removeBuffer(db_network_->dbToSta(db_b2),
+                                    /*honor_dont_touch_fixed=*/false));
+  const auto transferred = sta_->userActivity(b1_out);
+  ASSERT_TRUE(transferred.has_value());
+  EXPECT_EQ(transferred->origin(), sta::PwrActivityOrigin::saif);
+  EXPECT_FLOAT_EQ(transferred->density(), 1.5e8f);
+  EXPECT_FLOAT_EQ(transferred->duty(), 0.25f);
+
+  // Removing b1 preserves in1's existing SAIF activity without overwriting it.
+  ASSERT_TRUE(resizer_.removeBuffer(db_network_->dbToSta(db_b1),
+                                    /*honor_dont_touch_fixed=*/false));
+  const auto preserved = sta_->userActivity(in1_pin);
+  ASSERT_TRUE(preserved.has_value());
+  EXPECT_EQ(preserved->origin(), sta::PwrActivityOrigin::saif);
+  EXPECT_FLOAT_EQ(preserved->density(), 2.0e8f);
+  EXPECT_FLOAT_EQ(preserved->duty(), 0.75f);
+}
+
+TEST_F(TestResizer, BufferRemovalSkipsUnsafeTransfers)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
+  auto make_port = [this](const char* name, odb::dbIoType type) {
+    odb::dbNet* net = odb::dbNet::create(block_, name);
+    odb::dbBTerm::create(net, name)->setIoType(type);
+    return net;
+  };
+  odb::dbNet* in1 = make_port("in1", odb::dbIoType::INPUT);
+  odb::dbNet* in2 = make_port("in2", odb::dbIoType::INPUT);
+  odb::dbNet* in3 = make_port("in3", odb::dbIoType::INPUT);
+  odb::dbNet* drvr_net = odb::dbNet::create(block_, "drvr_net");
+  odb::dbNet* inv_net = odb::dbNet::create(block_, "inv_net");
+  odb::dbInst* drvr = makePlacedBuf("drvr", "BUF_X1", 0, 20000, in3, drvr_net);
+  odb::dbMaster* inv_master = db_->findMaster("INV_X1");
+  ASSERT_NE(inv_master, nullptr);
+  odb::dbInst* inv = odb::dbInst::create(block_, inv_master, "inv");
+  inv->setLocation(10000, 20000);
+  inv->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  inv->findITerm("A")->connect(drvr_net);
+  inv->findITerm("ZN")->connect(inv_net);
+  makePlacedBuf("inv_load",
+                "BUF_X1",
+                20000,
+                20000,
+                inv_net,
+                make_port("out3", odb::dbIoType::OUTPUT));
+#ifdef STA_OPENROAD_FORK
+  odb::dbNet* port_net = odb::dbNet::create(block_, "port_net");
+  odb::dbInst* port_buf
+      = makePlacedBuf("port_buf", "BUF_X1", 0, 0, in1, port_net);
+  makePlacedBuf("port_load",
+                "BUF_X1",
+                10000,
+                0,
+                port_net,
+                make_port("out1", odb::dbIoType::OUTPUT));
+#endif
+  odb::dbNet* sink_out = odb::dbNet::create(block_, "sink_out");
+  MultiDriverFixture f
+      = buildTwoDriverNet(in1, in2, sink_out, 0, 10000, 20000, 10000);
+  makePlacedBuf("sink_load",
+                "BUF_X1",
+                30000,
+                10000,
+                sink_out,
+                make_port("out2", odb::dbIoType::OUTPUT));
+
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+  resizer_.initBlock();
+
+  // The inverter output has the opposite duty of its input, so its activity
+  // must not land on the input net's driver.
+  sta_->setUserActivity(
+      db_network_->dbToSta(inv->findITerm("ZN")),
+      sta::PwrActivity(1.5e8f, 0.25f, sta::PwrActivityOrigin::saif));
+  ASSERT_TRUE(resizer_.removeBuffer(db_network_->dbToSta(inv),
+                                    /*honor_dont_touch_fixed=*/false));
+  EXPECT_FALSE(sta_->userActivity(db_network_->dbToSta(drvr->findITerm("Z")))
+                   .has_value());
+
+#ifdef STA_OPENROAD_FORK
+  // A cached simulation entry stays off the unannotated input port, which
+  // ActivitySim leaves at the input default.
+  sta_->setUserActivity(
+      db_network_->dbToSta(port_buf->findITerm("Z")),
+      sta::PwrActivity(5.0e7f, 0.50f, sta::PwrActivityOrigin::simulation));
+  ASSERT_TRUE(resizer_.removeBuffer(db_network_->dbToSta(port_buf),
+                                    /*honor_dont_touch_fixed=*/false));
+  EXPECT_FALSE(
+      sta_->userActivity(db_network_->dbToSta(block_->findBTerm("in1")))
+          .has_value());
+#endif
+
+  // With two drivers on the input net, neither one carries the merged
+  // net's activity.
+  sta_->setUserActivity(
+      db_network_->dbToSta(f.sink->findITerm("Z")),
+      sta::PwrActivity(1.5e8f, 0.25f, sta::PwrActivityOrigin::saif));
+  ASSERT_TRUE(resizer_.removeBuffer(db_network_->dbToSta(f.sink),
+                                    /*honor_dont_touch_fixed=*/false));
+  EXPECT_FALSE(sta_->userActivity(db_network_->dbToSta(f.d1->findITerm("Z")))
+                   .has_value());
+  EXPECT_FALSE(sta_->userActivity(db_network_->dbToSta(f.d2->findITerm("Z")))
+                   .has_value());
+}
+
+TEST_F(TestResizer, SwapPinsSwapsExplicitUserActivity)
+{
+  readVerilogAndSetup("TestResizer_SwapPinsFeedthroughModNet_pre.v");
+
+  odb::dbInst* gate = block_->findInst("target");
+  ASSERT_NE(gate, nullptr);
+  sta::Instance* sta_gate = db_network_->dbToSta(gate);
+  sta::LibertyPort* port_a1 = findLibertyPort(sta_gate, "A1");
+  sta::LibertyPort* port_a2 = findLibertyPort(sta_gate, "A2");
+  ASSERT_NE(port_a1, nullptr);
+  ASSERT_NE(port_a2, nullptr);
+
+  sta::Pin* pin_a1 = db_network_->dbToSta(findITerm(gate, "A1"));
+  sta::Pin* pin_a2 = db_network_->dbToSta(findITerm(gate, "A2"));
+  sta_->setUserActivity(
+      pin_a1, sta::PwrActivity(3.0e8f, 0.40f, sta::PwrActivityOrigin::user));
+#ifdef STA_OPENROAD_FORK
+  // Only the OpenROAD fork caches ActivitySim results.
+  sta_->setUserActivity(
+      pin_a2,
+      sta::PwrActivity(1.0e8f, 0.60f, sta::PwrActivityOrigin::simulation));
+#endif
+
+  ASSERT_TRUE(resizer_.swapPins(sta_gate, port_a1, port_a2));
+
+  // Explicit pin-level user activity moves to the swapped pin, and a cached
+  // simulation entry on the peer pin is not moved onto pin_a1.
+  EXPECT_FALSE(sta_->userActivity(pin_a1).has_value());
+  const auto moved = sta_->userActivity(pin_a2);
+  ASSERT_TRUE(moved.has_value());
+  EXPECT_EQ(moved->origin(), sta::PwrActivityOrigin::user);
+  EXPECT_FLOAT_EQ(moved->density(), 3.0e8f);
+  EXPECT_FLOAT_EQ(moved->duty(), 0.40f);
+}
+
+TEST_F(TestResizer, BufferRemovalRollbackRestoresActivity)
+{
+  readDefForTiming("remove_buffers3.def");
+  resizer_.initBlock();
+
+  odb::dbInst* db_b1 = block_->findInst("b1");
+  odb::dbInst* db_b2 = block_->findInst("b2");
+  ASSERT_NE(db_b1, nullptr);
+  ASSERT_NE(db_b2, nullptr);
+  sta::Pin* b1_out = db_network_->dbToSta(db_b1->findITerm("Z"));
+  sta_->setUserActivity(
+      db_network_->dbToSta(db_b2->findITerm("Z")),
+      sta::PwrActivity(1.5e8f, 0.25f, sta::PwrActivityOrigin::saif));
+
+  {
+    est::IncrementalParasiticsGuard guard(&ep_);
+    resizer_.journalBeginTest();
+    ASSERT_TRUE(resizer_.removeBuffer(db_network_->dbToSta(db_b2),
+                                      /*honor_dont_touch_fixed=*/false));
+    ASSERT_TRUE(sta_->userActivity(b1_out).has_value());
+    resizer_.journalRestoreTest();
+  }
+
+  // The rollback recreates b2 with new pins carrying its activity, and the
+  // copy onto driver b1/Z is undone.
+  db_b2 = block_->findInst("b2");
+  ASSERT_NE(db_b2, nullptr);
+  const auto restored
+      = sta_->userActivity(db_network_->dbToSta(db_b2->findITerm("Z")));
+  ASSERT_TRUE(restored.has_value());
+  EXPECT_EQ(restored->origin(), sta::PwrActivityOrigin::saif);
+  EXPECT_FLOAT_EQ(restored->density(), 1.5e8f);
+  EXPECT_FLOAT_EQ(restored->duty(), 0.25f);
+  EXPECT_FALSE(sta_->userActivity(b1_out).has_value());
+}
+
+TEST_F(TestResizer, InsertedBufferCarriesDriverActivity)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
+  odb::dbNet* in = odb::dbNet::create(block_, "in");
+  odb::dbBTerm::create(in, "in")->setIoType(odb::dbIoType::INPUT);
+  odb::dbNet* drvr_net = odb::dbNet::create(block_, "drvr_net");
+  odb::dbInst* drvr = makePlacedBuf("drvr", "BUF_X1", 0, 0, in, drvr_net);
+  for (const char* name : {"out0", "out1"}) {
+    odb::dbNet* out = odb::dbNet::create(block_, name);
+    odb::dbBTerm::create(out, name)->setIoType(odb::dbIoType::OUTPUT);
+    makePlacedBuf((std::string("load_") + name).c_str(),
+                  "BUF_X1",
+                  20000,
+                  0,
+                  drvr_net,
+                  out);
+  }
+
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+  resizer_.initBlock();
+
+  sta_->setUserActivity(
+      db_network_->dbToSta(drvr->findITerm("Z")),
+      sta::PwrActivity(1.5e8f, 0.25f, sta::PwrActivityOrigin::saif));
+  sta::Network* network = sta_->network();
+
+  // A buffer drives the driver's signal, so its output takes its activity.
+  sta::Instance* buffer = resizer_.insertBufferBeforeLoad(
+      db_network_->dbToSta(block_->findITerm("load_out0/A")),
+      network->findLibertyCell("BUF_X1"));
+  ASSERT_NE(buffer, nullptr);
+  const auto buffer_activity
+      = sta_->userActivity(network->findPin(buffer, "Z"));
+  ASSERT_TRUE(buffer_activity.has_value());
+  EXPECT_EQ(buffer_activity->origin(), sta::PwrActivityOrigin::saif);
+  EXPECT_FLOAT_EQ(buffer_activity->density(), 1.5e8f);
+  EXPECT_FLOAT_EQ(buffer_activity->duty(), 0.25f);
+
+  // An inverter output has the opposite duty and gets no copy.
+  sta::Instance* inverter = resizer_.insertBufferBeforeLoad(
+      db_network_->dbToSta(block_->findITerm("load_out1/A")),
+      network->findLibertyCell("INV_X1"));
+  ASSERT_NE(inverter, nullptr);
+  EXPECT_FALSE(
+      sta_->userActivity(network->findPin(inverter, "ZN")).has_value());
+
+#ifdef STA_OPENROAD_FORK
+  // A cached simulation entry on the driver is not copied; propagation gives
+  // the buffer output the driver's activity anyway.
+  sta_->setUserActivity(
+      db_network_->dbToSta(drvr->findITerm("Z")),
+      sta::PwrActivity(5.0e7f, 0.50f, sta::PwrActivityOrigin::simulation));
+  sta::Instance* sim_buffer = resizer_.insertBufferBeforeLoad(
+      network->findPin(inverter, "A"), network->findLibertyCell("BUF_X1"));
+  ASSERT_NE(sim_buffer, nullptr);
+  EXPECT_FALSE(
+      sta_->userActivity(network->findPin(sim_buffer, "Z")).has_value());
+#endif
+}
+
+TEST_F(TestResizer, ClockInverterClonesCarryInverterActivity)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
+  auto make_port = [this](const char* name, odb::dbIoType type) {
+    odb::dbNet* net = odb::dbNet::create(block_, name);
+    odb::dbBTerm::create(net, name)->setIoType(type);
+    return net;
+  };
+  odb::dbNet* clk = make_port("clk", odb::dbIoType::INPUT);
+  odb::dbNet* d = make_port("d", odb::dbIoType::INPUT);
+  odb::dbNet* clk_n = odb::dbNet::create(block_, "clk_n");
+  odb::dbInst* inv
+      = odb::dbInst::create(block_, db_->findMaster("INV_X1"), "inv");
+  inv->findITerm("A")->connect(clk);
+  inv->findITerm("ZN")->connect(clk_n);
+  for (const char* name : {"q0", "q1"}) {
+    odb::dbNet* q = make_port(name, odb::dbIoType::OUTPUT);
+    odb::dbInst* ff = odb::dbInst::create(
+        block_, db_->findMaster("DFF_X1"), (std::string("ff_") + name).c_str());
+    ff->findITerm("D")->connect(d);
+    ff->findITerm("CK")->connect(clk_n);
+    ff->findITerm("Q")->connect(q);
+  }
+
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+  makeClock("clk", db_network_->dbToSta(block_->findBTerm("clk")));
+  resizer_.initBlock();
+  sta_->setUserActivity(
+      db_network_->dbToSta(inv->findITerm("ZN")),
+      sta::PwrActivity(1.0e9f, 0.40f, sta::PwrActivityOrigin::saif));
+
+  resizer_.repairClkInverters();
+
+  // Each register clock is now driven by a clone of the inverter, which
+  // drives the same signal the inverter drove.
+  ASSERT_EQ(block_->findInst("inv"), nullptr);
+  sta::Network* network = sta_->network();
+  for (const char* ck : {"ff_q0/CK", "ff_q1/CK"}) {
+    sta::PinSet* drivers = network->drivers(
+        network->net(db_network_->dbToSta(block_->findITerm(ck))));
+    ASSERT_NE(drivers, nullptr);
+    ASSERT_EQ(drivers->size(), 1u);
+    const sta::Pin* clone_out = *drivers->begin();
+    EXPECT_TRUE(
+        network->libertyCell(network->instance(clone_out))->isInverter());
+    const auto activity = sta_->userActivity(clone_out);
+    ASSERT_TRUE(activity.has_value()) << ck;
+    EXPECT_EQ(activity->origin(), sta::PwrActivityOrigin::saif);
+    EXPECT_FLOAT_EQ(activity->density(), 1.0e9f);
+    EXPECT_FLOAT_EQ(activity->duty(), 0.40f);
+  }
 }
 
 TEST_F(TestResizer, WeakerCellFirstOrdersHigherDriveResistanceFirst)

@@ -780,6 +780,7 @@ cc_test(
     srcs = [
         "cpp/TestCellSwapMt.cc",
         "cpp/TestDelayEstimatorMt.cc",
+        "cpp/TestMoveActivity.cc",
         "cpp/TestParallelEvalPolicy.cc",
         "cpp/TestRebufferMt.cc",
         "cpp/TestRepairPower.cc",
