@@ -141,7 +141,7 @@ void linkToModNetInFlatOrder(typename Links::Term& term,
                              _dbModNet& mod_net,
                              _dbBlock& block)
 {
-  using Term = typename Links::Term;
+  using Term = Links::Term;
   // The usual case: term has just gone to the head of its flat list, or has
   // no flat net.
   if (term.net_ == 0 || Links::flatPrev(term) == 0) {
@@ -191,7 +191,7 @@ void moveToModNetHead(typename Links::Term& term,
                       _dbModNet& mod_net,
                       _dbBlock& block)
 {
-  using Term = typename Links::Term;
+  using Term = Links::Term;
   const dbId<Term> predecessor = Links::hierPrev(term);
   if (predecessor == 0) {
     return;
@@ -209,7 +209,7 @@ template <typename Links>
 void relinkModNetsInFlatOrder(dbId<typename Links::Term> flat_head,
                               _dbBlock& block)
 {
-  using Term = typename Links::Term;
+  using Term = Links::Term;
   auto& table = Links::table(block);
   dbId<Term> flat_tail;
   for (dbId<Term> id = flat_head; id != 0;) {
