@@ -462,6 +462,15 @@ class dbNetwork : public ConcreteNetwork
   class ModDbNetAssociation;
   class DbModNetAssociation;
 
+  // Reset the block, 3DIC and cache state built from the database. Call only
+  // after the non-Liberty libraries are deleted: it drops the handles to them.
+  void resetDbState();
+  // Delete the concrete libraries built from the database (LEF libraries and
+  // the synthetic top cell libraries). Liberty libraries are kept.
+  void deleteDbLibraries();
+  // Unlink every Liberty cell and port from its dbMaster and dbMTerm. Leaves
+  // dont-use attributes alone.
+  void clearLibertyDbLinks();
   void readDbNetlistAfter();
   void checkLibertyCellsWithoutLef() const;
   void makeTopCell();
@@ -642,8 +651,8 @@ class dbNetwork : public ConcreteNetwork
   odb::PtrMap<odb::dbBlock, uint32_t> block_disc_;
   // One synthetic (non-Liberty) Cell per chiplet master, backing
   // cell()/port()/name() for chip-inst and chip-bump pins. Owned by
-  // chip_master_lib_. Reset in clear() (ConcreteNetwork::clear destroys the
-  // owning libraries).
+  // chip_master_lib_. Reset in resetDbState(), after the owning libraries are
+  // deleted.
   odb::PtrMap<odb::dbChip, Cell*> chip_master_cells_;
   Library* chip_master_lib_ = nullptr;
   // Reverse lookups derived from the unfolded model (lazily refreshed by

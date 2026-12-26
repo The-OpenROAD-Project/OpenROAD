@@ -876,16 +876,33 @@ void dbNetwork::clear()
 {
   ConcreteNetwork::clear();
   db_ = nullptr;
+  resetDbState();
+}
+
+void dbNetwork::resetDbState()
+{
+  block_ = nullptr;
+  // The owning libraries are already deleted; only drop the handles so they
+  // are not freed twice or left dangling.
+  top_cell_ = nullptr;
+  chip_master_lib_ = nullptr;
+  chip_master_cells_.clear();
+
+  // Registries and caches keyed by cells, ports and nets.
+  hier_modules_.clear();
+  concrete_ports_.clear();
+  clearConstantNets();
+  clearNetDrvrPinMap();
+
+  // 3DIC state, including the maps derived from the unfolded model.
   top_chip_ = nullptr;
   block_to_chip_inst_.clear();
   block_disc_.clear();
-  // ConcreteNetwork::clear() already destroyed the owning libraries; just
-  // drop our handles so we don't double-free or dangle.
-  chip_master_cells_.clear();
-  chip_master_lib_ = nullptr;
   bump_to_chip_net_.clear();
   net_to_chip_net_.clear();
   chip_net_to_unfolded_.clear();
+  unfolded_cache_net_count_ = 0;
+  unfolded_built_ = false;
 }
 
 ////////////////////////////////////////////////////////////////
@@ -2836,46 +2853,31 @@ void dbNetwork::readDefAfter(dbBlock* block)
   readDbNetlistAfter();
 }
 
-// Make ConcreteLibrary/Cell/Port objects for the
-// db library/master/MTerm objects.
-void dbNetwork::readDbAfter(odb::dbDatabase* db)
+void dbNetwork::deleteDbLibraries()
 {
-  db_ = db;
-  // dbDatabase::read() replaces the dbLib/dbMaster/dbMTerm tables, freeing any
-  // masters/mterms from earlier read_lef calls. Drop stale non-liberty concrete
-  // libraries, cached network state, and LibertyCell/LibertyPort external links
-  // before rebuilding from the newly loaded database.
-  std::vector<ConcreteLibrary*> stale_libs;
+  // Collect first because deleteLibrary() edits library_seq_.
+  std::vector<ConcreteLibrary*> db_libs;
   for (ConcreteLibrary* clib : library_seq_) {
     if (!clib->isLiberty()) {
-      stale_libs.push_back(clib);
+      db_libs.push_back(clib);
     }
   }
-  for (ConcreteLibrary* clib : stale_libs) {
+  for (ConcreteLibrary* clib : db_libs) {
     deleteLibrary(reinterpret_cast<Library*>(clib));
   }
+
+  // deleteLibrary() erases the map entry by name, which also drops a Liberty
+  // library of the same name. Put the Liberty entries back.
   for (ConcreteLibrary* clib : library_seq_) {
     library_map_[clib->name()] = clib;
   }
-  block_ = nullptr;
-  top_cell_ = nullptr;
-  hier_modules_.clear();
-  concrete_ports_.clear();
-  clearConstantNets();
-  clearNetDrvrPinMap();
-  top_chip_ = nullptr;
-  block_to_chip_inst_.clear();
-  block_disc_.clear();
-  chip_master_cells_.clear();
-  chip_master_lib_ = nullptr;
-  bump_to_chip_net_.clear();
-  net_to_chip_net_.clear();
-  chip_net_to_unfolded_.clear();
-  unfolded_cache_net_count_ = 0;
-  unfolded_built_ = false;
+}
 
-  const auto clear_liberty_ext = [](LibertyCell* cell) {
+void dbNetwork::clearLibertyDbLinks()
+{
+  const auto clear_links = [](LibertyCell* cell) {
     cell->setExtCell(nullptr);
+    // The port iterator visits buses but not their bits.
     LibertyCellPortIterator port_iter(cell);
     while (port_iter.hasNext()) {
       port_iter.next()->setExtPort(nullptr);
@@ -2885,19 +2887,41 @@ void dbNetwork::readDbAfter(odb::dbDatabase* db)
       bit_iter.next()->setExtPort(nullptr);
     }
   };
+
   std::unique_ptr<LibertyLibraryIterator> lib_iter{libertyLibraryIterator()};
   while (lib_iter->hasNext()) {
-    LibertyLibrary* lib = lib_iter->next();
-    LibertyCellIterator cell_iter(lib);
+    LibertyCellIterator cell_iter(lib_iter->next());
     while (cell_iter.hasNext()) {
       LibertyCell* lib_cell = cell_iter.next();
-      clear_liberty_ext(lib_cell);
+      clear_links(lib_cell);
+      // A test cell has its own ports, linked to the same mterms.
       if (TestCell* test_cell = lib_cell->testCell()) {
-        clear_liberty_ext(test_cell);
+        clear_links(test_cell);
       }
     }
   }
+}
 
+// Make ConcreteLibrary/Cell/Port objects for the
+// db library/master/MTerm objects.
+void dbNetwork::readDbAfter(odb::dbDatabase* db)
+{
+  db_ = db;
+
+  // Drop everything built from the previous database contents. After
+  // dbDatabase::read() the masters and mterms of earlier read_lef calls are
+  // freed, so a link left on a Liberty cell absent from the new database
+  // would dangle. link_design and design_created also get here, with the
+  // database objects still alive; for them this is a plain rebuild.
+  deleteDbLibraries();
+  resetDbState();
+  clearLibertyDbLinks();
+
+  // Build the libraries even when there is no block. A restored 3DIC top chip
+  // has no block, but its chiplet blocks' instances still need concrete cells
+  // for every LEF master (and the liberty linkage makeCell establishes) --
+  // without them, cell() on a restored interior instance is garbage and graph
+  // construction crashes. A LEF-only database has no chip at all.
   for (dbLib* lib : db_->getLibs()) {
     makeLibrary(lib);
   }
