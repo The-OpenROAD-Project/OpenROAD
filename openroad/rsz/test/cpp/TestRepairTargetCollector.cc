@@ -31,6 +31,7 @@
 #include "sta/Path.hh"
 #include "sta/Sdc.hh"
 #include "sta/Transition.hh"
+#include "sta/Units.hh"
 #include "utl/ThreadPool.h"
 #include "utl/scope.h"
 
@@ -116,6 +117,99 @@ TEST_F(TestResizerMt, CollectorParallelCritPathLoadPinsEmptyViolators)
 
   EXPECT_TRUE(collector.getViolatingEndpoints().empty());
   EXPECT_TRUE(collector.critPathLoadPins().empty());
+}
+
+TEST_F(TestResizerMt, CollectorTotalSetupDeficitCountsMarginBand)
+{
+  resizer_.runRepairSetupPreamble();
+  sta_->updateTiming(true);
+
+  const sta::MinMax* max = resizer_.maxAnalysisMode();
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Clock* clk = sdc->findClock("clk");
+  ASSERT_NE(clk, nullptr);
+  auto ns = [&](const float value) {
+    return sta_->units()->timeUnit()->userToSta(value);
+  };
+  struct OutputEndpoint
+  {
+    sta::Pin* pin;
+    sta::Vertex* vertex;
+    float base_slack;
+  };
+  std::vector<OutputEndpoint> outputs;
+  for (const char* name : {"out0", "out1", "out2", "path_out"}) {
+    sta::Pin* pin = db_network_->findPin(name);
+    ASSERT_NE(pin, nullptr) << name;
+    sta::Vertex* vertex = sta_->graph()->pinLoadVertex(pin);
+    ASSERT_NE(vertex, nullptr) << name;
+    outputs.push_back(
+        {pin, vertex, sta::delayAsFloat(sta_->slack(vertex, max))});
+  }
+  auto set_slack = [&](OutputEndpoint& out, const float slack) {
+    sta_->setOutputDelay(out.pin,
+                         sta::RiseFallBoth::riseFall(),
+                         clk,
+                         sta::RiseFall::rise(),
+                         nullptr,
+                         false,
+                         false,
+                         sta::MinMaxAll::all(),
+                         /*add=*/false,
+                         out.base_slack - slack,
+                         sdc);
+  };
+
+  const float margin = ns(0.05f);
+  set_slack(outputs[0], ns(0.10f));
+  set_slack(outputs[1], ns(0.20f));
+  set_slack(outputs[2], ns(0.30f));
+  set_slack(outputs[3], ns(0.15f));
+  sta_->updateTiming(true);
+  RepairTargetCollector collector(&resizer_);
+  collector.init(margin);
+  EXPECT_FLOAT_EQ(sta::delayAsFloat(collector.totalSetupDeficit(margin)),
+                  0.0f);
+
+  // out0 is above the margin, out1 and path_out have raw violations, and out2
+  // still has positive raw slack but sits below the margin.
+  set_slack(outputs[0], ns(0.10f));
+  set_slack(outputs[1], ns(-0.05f));
+  set_slack(outputs[2], ns(0.02f));
+  set_slack(outputs[3], ns(-0.20f));
+  sta_->updateTiming(true);
+  collector.init(margin);
+
+  float expected_deficit = 0.0f;
+  bool counted_positive_slack = false;
+  for (sta::Vertex* endpoint : sta_->endpoints()) {
+    const float slack = sta::delayAsFloat(
+        ResizerTestPeer::endpointPathSlack(collector, endpoint));
+    if (sta::fuzzyLess(slack, margin)) {
+      expected_deficit += slack - margin;
+      counted_positive_slack = counted_positive_slack || slack > 0.0f;
+    }
+  }
+  ASSERT_TRUE(counted_positive_slack);
+
+  const float deficit
+      = sta::delayAsFloat(collector.totalSetupDeficit(margin));
+  EXPECT_NEAR(deficit, expected_deficit, 1e-14f);
+  const float raw_tns
+      = sta::delayAsFloat(collector.totalNegativeSlack());
+  EXPECT_LT(deficit, raw_tns);
+  EXPECT_FLOAT_EQ(
+      sta::delayAsFloat(collector.totalSetupDeficit(0.0f)), raw_tns);
+  EXPECT_FLOAT_EQ(
+      sta::delayAsFloat(collector.totalSetupDeficit(-margin)), raw_tns);
+
+  utl::ThreadPool scan_pool(3);
+  RepairTargetCollector parallel(&resizer_);
+  parallel.setScanThreadPool(&scan_pool, 0);
+  parallel.init(margin);
+  EXPECT_NEAR(sta::delayAsFloat(parallel.totalSetupDeficit(margin)),
+              deficit,
+              1e-14f);
 }
 
 TEST_F(TestResizerMt, CollectorChunkedCritPathTargetsMatchFullCollection)
@@ -259,6 +353,16 @@ TEST_F(TestResizerMt, CollectorPathGroupParallelCritPathMatchesSerial)
   ASSERT_EQ(ResizerTestPeer::groupWorstPathCount(serial),
             static_cast<size_t>(cap_count));
 
+  float expected_deficit = 0.0f;
+  for (const auto& [endpoint_pin, slack] : serial.getViolatingEndpoints()) {
+    if (sta::fuzzyLess(slack, kMargin)) {
+      expected_deficit += sta::delayAsFloat(slack) - kMargin;
+    }
+  }
+  const float serial_deficit
+      = sta::delayAsFloat(serial.totalSetupDeficit(kMargin));
+  EXPECT_NEAR(serial_deficit, expected_deficit, 1e-5f);
+
   const sta::MinMax* max = resizer_.maxAnalysisMode();
   for (int i = 0; i < cap_count; ++i) {
     const std::string suffix = std::to_string(i);
@@ -288,6 +392,9 @@ TEST_F(TestResizerMt, CollectorPathGroupParallelCritPathMatchesSerial)
           << "threads=" << threads << " repeat=" << repeat;
       EXPECT_EQ(parallel.getViolatingEndpoints().size(),
                 serial.getViolatingEndpoints().size());
+      EXPECT_NEAR(sta::delayAsFloat(parallel.totalSetupDeficit(kMargin)),
+                  serial_deficit,
+                  1e-5f);
     }
   }
 

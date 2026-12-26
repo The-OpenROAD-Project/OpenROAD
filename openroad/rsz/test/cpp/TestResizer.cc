@@ -31,6 +31,7 @@
 #include "odb/dbTypes.h"
 #include "odb/defin.h"
 #include "odb/geom.h"
+#include "policy/SetupLastGaspPolicy.hh"
 #include "policy/SetupLegacyBase.hh"
 #include "policy/SetupLegacyPolicy.hh"
 #include "rsz/PlacementDensityGrid.hh"
@@ -103,10 +104,15 @@ namespace {
 class TestSetupLegacyPolicy : public SetupLegacyPolicy
 {
  public:
+  using SetupLegacyBase::collectViolatingEndpoints;
+  using SetupLegacyBase::EndpointBeginResult;
   using SetupLegacyBase::EndpointRepairState;
   using SetupLegacyBase::refreshEndpointSlacks;
   using SetupLegacyBase::repairBudget;
+  using SetupLegacyBase::setupDeficit;
   using SetupLegacyBase::terminateProgress;
+  using SetupLegacyBase::ViolatingEnds;
+  using SetupLegacyPolicy::beginEndpointRepair;
   using SetupLegacyPolicy::MainRepairState;
   using SetupLegacyPolicy::repairEndpoint;
   using SetupLegacyPolicy::SetupLegacyPolicy;
@@ -133,6 +139,32 @@ class TestSetupLegacyPolicy : public SetupLegacyPolicy
  private:
   std::function<bool()> repair_path_step_;
   std::vector<bool> recorded_force_single_repair_;
+};
+
+class TestSetupLastGaspPolicy : public SetupLastGaspPolicy
+{
+ public:
+  using SetupLastGaspPolicy::SetupLastGaspPolicy;
+
+  void setRepairPathStep(std::function<bool()> step)
+  {
+    repair_path_step_ = std::move(step);
+  }
+
+  int repairPathCalls() const { return repair_path_calls_; }
+
+ protected:
+  bool repairPath(sta::Path* /*path*/,
+                  sta::Slack /*path_slack*/,
+                  bool /*force_single_repair*/) override
+  {
+    ++repair_path_calls_;
+    return repair_path_step_ ? repair_path_step_() : false;
+  }
+
+ private:
+  std::function<bool()> repair_path_step_;
+  int repair_path_calls_{0};
 };
 
 class TestSizeUpGenerator : public SizeUpGenerator
@@ -1121,7 +1153,7 @@ TEST_F(TestResizer, TerminateProgressIgnoresFixRateWhenTnsIsZero)
   ASSERT_EQ(sta_->totalNegativeSlack(max), 0.0f);
   float prev_tns = 0.0f;
   EXPECT_FALSE(policy.terminateProgress(
-      kIteration, staTime(-0.20f), prev_tns, threshold, 0, 1, "TEST", 'a'));
+      kIteration, kIteration, prev_tns, threshold, 0, 1, "TEST", 'a'));
 
   // Without a margin, TNS 0 leaves no work, so the fix rate still ends it.
   run_config.setup_slack_margin = 0.0;
@@ -1130,13 +1162,401 @@ TEST_F(TestResizer, TerminateProgressIgnoresFixRateWhenTnsIsZero)
   ASSERT_TRUE(no_margin_policy.start());
   prev_tns = 0.0f;
   EXPECT_TRUE(no_margin_policy.terminateProgress(
-      kIteration, staTime(-0.20f), prev_tns, threshold, 0, 1, "TEST", 'a'));
+      kIteration, kIteration, prev_tns, threshold, 0, 1, "TEST", 'a'));
 
   // A true violation that stopped improving still ends the repair.
   set_out1_slack(-0.20f);
   prev_tns = sta_->totalNegativeSlack(max);
   EXPECT_TRUE(policy.terminateProgress(
-      kIteration, staTime(-0.20f), prev_tns, threshold, 0, 1, "TEST", 'a'));
+      kIteration, kIteration, prev_tns, threshold, 0, 1, "TEST", 'a'));
+}
+
+TEST_F(TestResizer, TerminateProgressUsesRemainingDeficitAsDenominator)
+{
+  readVerilogAndSetup("TestResizer_SwapPinsFeedthroughModNet_pre.v",
+                      /*init_default_sdc=*/true,
+                      /*hierarchy=*/false);
+  resizer_.initBlock();
+  sta_->updateTiming(true);
+
+  const sta::MinMax* max = sta::MinMax::max();
+  sta::Pin* out1_pin = findTopPin("out1");
+  ASSERT_NE(out1_pin, nullptr);
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Clock* clk = sdc->findClock("clk");
+  ASSERT_NE(clk, nullptr);
+  sta::Vertex* out1_vertex = sta_->graph()->pinLoadVertex(out1_pin);
+  ASSERT_NE(out1_vertex, nullptr);
+  const float out1_base_slack
+      = sta::delayAsFloat(sta_->slack(out1_vertex, max));
+  sta_->setOutputDelay(out1_pin,
+                       sta::RiseFallBoth::riseFall(),
+                       clk,
+                       sta::RiseFall::rise(),
+                       nullptr,
+                       false,
+                       false,
+                       sta::MinMaxAll::all(),
+                       /*add=*/false,
+                       out1_base_slack + staTime(0.20f),
+                       sdc);
+  sta_->updateTiming(true);
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig run_config;
+  run_config.setup_slack_margin = staTime(0.10f);
+  TestSetupLegacyPolicy policy(resizer_, committer, setup_context, run_config);
+  ASSERT_TRUE(policy.start());
+
+  // The raw TNS only sees the -0.20 ns violation, while the margin deficit
+  // also counts the 0.10 ns gap the setup margin must reserve.
+  const float raw_tns = sta_->totalNegativeSlack(max);
+  const float deficit = policy.setupDeficit();
+  ASSERT_LT(deficit, raw_tns);
+
+  // Relative progress is measured against the remaining deficit, not a fixed
+  // phase-start denominator.  prev is 10% worse than the current deficit, so
+  // the fix rate is 0.1 / 1.1 ~= 9.09%.
+  constexpr int kProgressIteration = 1500;
+  float threshold = 0.09f;
+  float prev_tns = deficit * 1.1f;
+  EXPECT_FALSE(policy.terminateProgress(kProgressIteration,
+                                        kProgressIteration,
+                                        prev_tns,
+                                        threshold,
+                                        0,
+                                        1,
+                                        "TEST",
+                                        'a'));
+  EXPECT_FLOAT_EQ(prev_tns, deficit);
+
+  threshold = 0.095f;
+  prev_tns = deficit * 1.1f;
+  EXPECT_TRUE(policy.terminateProgress(kProgressIteration,
+                                       kProgressIteration,
+                                       prev_tns,
+                                       threshold,
+                                       0,
+                                       1,
+                                       "TEST",
+                                       'a'));
+  EXPECT_FLOAT_EQ(prev_tns, deficit);
+}
+
+TEST_F(TestResizer, SetupDeficitReusesCollectedEndpointSlacks)
+{
+  readVerilogAndSetup("TestResizer_SwapPinsFeedthroughModNet_pre.v",
+                      /*init_default_sdc=*/true,
+                      /*hierarchy=*/false);
+  resizer_.initBlock();
+  sta_->updateTiming(true);
+
+  const sta::MinMax* max = sta::MinMax::max();
+  sta::Pin* out1_pin = findTopPin("out1");
+  ASSERT_NE(out1_pin, nullptr);
+  sta::Vertex* out1_vertex = sta_->graph()->pinLoadVertex(out1_pin);
+  ASSERT_NE(out1_vertex, nullptr);
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Clock* clk = sdc->findClock("clk");
+  ASSERT_NE(clk, nullptr);
+  const float out1_base_slack
+      = sta::delayAsFloat(sta_->slack(out1_vertex, max));
+  const float margin = staTime(0.10f);
+  sta_->setOutputDelay(out1_pin,
+                       sta::RiseFallBoth::riseFall(),
+                       clk,
+                       sta::RiseFall::rise(),
+                       nullptr,
+                       false,
+                       false,
+                       sta::MinMaxAll::all(),
+                       /*add=*/false,
+                       out1_base_slack + staTime(0.20f),
+                       sdc);
+  sta_->updateTiming(true);
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig run_config;
+  run_config.setup_slack_margin = margin;
+  TestSetupLegacyPolicy policy(resizer_, committer, setup_context, run_config);
+  ASSERT_TRUE(policy.start());
+
+  const TestSetupLegacyPolicy::ViolatingEnds violating_ends
+      = policy.collectViolatingEndpoints(margin);
+  ASSERT_FALSE(violating_ends.empty());
+  EXPECT_NEAR(
+      policy.setupDeficit(violating_ends), policy.setupDeficit(), 1e-14f);
+}
+
+TEST_F(TestResizer, TerminateProgressUsesPhaseLocalIteration)
+{
+  readVerilogAndSetup("TestResizer_SwapPinsFeedthroughModNet_pre.v",
+                      /*init_default_sdc=*/true,
+                      /*hierarchy=*/false);
+  resizer_.initBlock();
+  sta_->updateTiming(true);
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig run_config;
+  TestSetupLegacyPolicy policy(resizer_, committer, setup_context, run_config);
+  ASSERT_TRUE(policy.start());
+
+  float prev_tns = 0.0f;
+  float threshold = 0.0001f;
+
+  // Progress iteration zero is not a checkpoint and never scales the fix-rate
+  // threshold, regardless of the run-wide log iteration.
+  EXPECT_FALSE(policy.terminateProgress(
+      1000, 0, prev_tns, threshold, 0, 1, "TEST", 'a'));
+  EXPECT_FLOAT_EQ(threshold, 0.0001f);
+
+  // A low global iteration with a high phase-local progress iteration still
+  // performs the threshold scaling and termination checks.
+  prev_tns = 0.0f;
+  EXPECT_FALSE(policy.terminateProgress(
+      1100, 100, prev_tns, threshold, 0, 1, "TEST", 'a'));
+  EXPECT_FLOAT_EQ(threshold, 0.0001f);
+
+  prev_tns = 0.0f;
+  EXPECT_FALSE(policy.terminateProgress(
+      50, 1000, prev_tns, threshold, 0, 1, "TEST", 'a'));
+  EXPECT_FLOAT_EQ(threshold, 0.0002f);
+
+  prev_tns = 0.0f;
+  EXPECT_TRUE(policy.terminateProgress(
+      50, 1100, prev_tns, threshold, 0, 1, "TEST", 'a'));
+}
+
+TEST_F(TestResizer, SetupLegacyPolicySkipsSatisfiedEndpointWithoutIteration)
+{
+  readVerilogAndSetup("TestResizer_SwapPinsFeedthroughModNet_pre.v",
+                      /*init_default_sdc=*/true,
+                      /*hierarchy=*/false);
+  resizer_.initBlock();
+  sta_->updateTiming(true);
+
+  const sta::MinMax* max = sta::MinMax::max();
+  sta::Pin* out1_pin = findTopPin("out1");
+  sta::Pin* out2_pin = findTopPin("out2");
+  ASSERT_NE(out1_pin, nullptr);
+  ASSERT_NE(out2_pin, nullptr);
+  sta::Vertex* out1_vertex = sta_->graph()->pinLoadVertex(out1_pin);
+  sta::Vertex* out2_vertex = sta_->graph()->pinLoadVertex(out2_pin);
+  ASSERT_NE(out1_vertex, nullptr);
+  ASSERT_NE(out2_vertex, nullptr);
+  const float out1_base_slack
+      = sta::delayAsFloat(sta_->slack(out1_vertex, max));
+  const float out2_base_slack
+      = sta::delayAsFloat(sta_->slack(out2_vertex, max));
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Clock* clk = sdc->findClock("clk");
+  ASSERT_NE(clk, nullptr);
+  const float margin = staTime(0.10f);
+  auto set_output_slack = [&](sta::Pin* pin, const float base_slack,
+                              const float slack) {
+    sta_->setOutputDelay(pin,
+                         sta::RiseFallBoth::riseFall(),
+                         clk,
+                         sta::RiseFall::rise(),
+                         nullptr,
+                         false,
+                         false,
+                         sta::MinMaxAll::all(),
+                         /*add=*/false,
+                         base_slack - slack,
+                         sdc);
+    sta_->updateTiming(true);
+  };
+  set_output_slack(out1_pin, out1_base_slack, staTime(0.20f));
+  set_output_slack(out2_pin, out2_base_slack, 0.0f);
+  ASSERT_TRUE(sta::fuzzyGreaterEqual(
+      sta::delayAsFloat(sta_->slack(out1_vertex, max)), margin));
+  ASSERT_TRUE(sta::fuzzyLess(
+      sta::delayAsFloat(sta_->slack(out2_vertex, max)), margin));
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig run_config;
+  run_config.setup_slack_margin = margin;
+  run_config.max_passes = 2;
+  TestSetupLegacyPolicy policy(resizer_, committer, setup_context, run_config);
+  ASSERT_TRUE(policy.start());
+
+  TestSetupLegacyPolicy::MainRepairState main_state;
+  main_state.max_end_count = 2;
+  main_state.num_viols = 2;
+  main_state.fix_rate_threshold = 0.0001f;
+
+  TestSetupLegacyPolicy::EndpointRepairState clean_state;
+  const TestSetupLegacyPolicy::EndpointBeginResult clean_begin
+      = policy.beginEndpointRepair(
+          {out1_vertex, sta::Slack(0.0f)}, main_state, clean_state);
+  EXPECT_EQ(clean_begin,
+            TestSetupLegacyPolicy::EndpointBeginResult::kAlreadySatisfied);
+  EXPECT_TRUE(clean_state.violation_resolved);
+  EXPECT_FALSE(clean_state.journal_open);
+  EXPECT_EQ(main_state.end_index, 0);
+  EXPECT_EQ(main_state.opto_iteration, 0);
+  EXPECT_EQ(main_state.progress_iteration, 0);
+  EXPECT_EQ(main_state.num_viols, 1);
+
+  // Re-entering repairEndpoint must not decrement the resolved endpoint again.
+  policy.repairEndpoint(clean_state, main_state);
+  EXPECT_EQ(main_state.num_viols, 1);
+  EXPECT_EQ(main_state.opto_iteration, 0);
+  EXPECT_EQ(main_state.progress_iteration, 0);
+
+  TestSetupLegacyPolicy::EndpointRepairState violating_state;
+  const TestSetupLegacyPolicy::EndpointBeginResult violating_begin
+      = policy.beginEndpointRepair(
+          {out2_vertex, sta::Slack(0.0f)}, main_state, violating_state);
+  EXPECT_EQ(violating_begin,
+            TestSetupLegacyPolicy::EndpointBeginResult::kStarted);
+  EXPECT_TRUE(violating_state.journal_open);
+  EXPECT_FALSE(violating_state.violation_resolved);
+  EXPECT_EQ(main_state.end_index, 1);
+  EXPECT_EQ(main_state.num_viols, 1);
+
+  policy.setRepairPathStep([] { return false; });
+  {
+    est::IncrementalParasiticsGuard guard(&ep_);
+    policy.repairEndpoint(violating_state, main_state);
+  }
+  EXPECT_EQ(main_state.opto_iteration, 1);
+  EXPECT_EQ(main_state.progress_iteration, 1);
+  EXPECT_EQ(main_state.num_viols, 1);
+  EXPECT_FALSE(violating_state.journal_open);
+}
+
+TEST_F(TestResizer, SetupLegacyPolicyDecrementsCrossedMarginViolationOnce)
+{
+  readVerilogAndSetup("TestResizer_SwapPinsFeedthroughModNet_pre.v",
+                      /*init_default_sdc=*/true,
+                      /*hierarchy=*/false);
+  resizer_.initBlock();
+  sta_->updateTiming(true);
+
+  const sta::MinMax* max = sta::MinMax::max();
+  sta::Pin* out1_pin = findTopPin("out1");
+  ASSERT_NE(out1_pin, nullptr);
+  sta::Vertex* out1_vertex = sta_->graph()->pinLoadVertex(out1_pin);
+  ASSERT_NE(out1_vertex, nullptr);
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Clock* clk = sdc->findClock("clk");
+  ASSERT_NE(clk, nullptr);
+  const float out1_base_slack
+      = sta::delayAsFloat(sta_->slack(out1_vertex, max));
+  auto set_out1_slack = [&](const float slack) {
+    sta_->setOutputDelay(out1_pin,
+                         sta::RiseFallBoth::riseFall(),
+                         clk,
+                         sta::RiseFall::rise(),
+                         nullptr,
+                         false,
+                         false,
+                         sta::MinMaxAll::all(),
+                         /*add=*/false,
+                         out1_base_slack - slack,
+                         sdc);
+    sta_->updateTiming(true);
+  };
+  const float margin = staTime(0.10f);
+  set_out1_slack(staTime(-0.20f));
+  ASSERT_TRUE(sta::fuzzyLess(
+      sta::delayAsFloat(sta_->slack(out1_vertex, max)), margin));
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig run_config;
+  run_config.setup_slack_margin = margin;
+  run_config.max_passes = 2;
+  TestSetupLegacyPolicy policy(resizer_, committer, setup_context, run_config);
+  ASSERT_TRUE(policy.start());
+
+  TestSetupLegacyPolicy::EndpointRepairState endpoint_state;
+  endpoint_state.end = out1_vertex;
+  policy.refreshEndpointSlacks(endpoint_state);
+  ASSERT_TRUE(sta::fuzzyLess(endpoint_state.end_slack, margin));
+  endpoint_state.prev_end_slack = endpoint_state.end_slack;
+  endpoint_state.prev_worst_slack = endpoint_state.worst_slack;
+
+  TestSetupLegacyPolicy::MainRepairState main_state;
+  main_state.max_end_count = 1;
+  main_state.end_index = 1;
+  main_state.num_viols = 1;
+  main_state.fix_rate_threshold = 0.0001f;
+
+  int repair_path_calls = 0;
+  policy.setRepairPathStep([&] {
+    ++repair_path_calls;
+    set_out1_slack(staTime(0.20f));
+    return true;
+  });
+  {
+    est::IncrementalParasiticsGuard guard(&ep_);
+    policy.repairEndpoint(endpoint_state, main_state);
+  }
+
+  EXPECT_EQ(repair_path_calls, 1);
+  EXPECT_EQ(main_state.opto_iteration, 1);
+  EXPECT_EQ(main_state.progress_iteration, 1);
+  EXPECT_EQ(main_state.num_viols, 0);
+  EXPECT_TRUE(endpoint_state.violation_resolved);
+  EXPECT_TRUE(sta::fuzzyGreaterEqual(endpoint_state.end_slack, margin));
+  EXPECT_FALSE(endpoint_state.journal_open);
+}
+
+TEST_F(TestResizer, LastGaspPolicyUsesPhaseLocalProgressIteration)
+{
+  readVerilogAndSetup("TestResizer_SwapPinsFeedthroughModNet_pre.v",
+                      /*init_default_sdc=*/true,
+                      /*hierarchy=*/false);
+  resizer_.initBlock();
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 5.0e6, 1.6e-10);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 5.0e6, 1.6e-10);
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+
+  const sta::MinMax* max = sta::MinMax::max();
+  sta::Pin* out1_pin = findTopPin("out1");
+  ASSERT_NE(out1_pin, nullptr);
+  sta::Vertex* out1_vertex = sta_->graph()->pinLoadVertex(out1_pin);
+  ASSERT_NE(out1_vertex, nullptr);
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Clock* clk = sdc->findClock("clk");
+  ASSERT_NE(clk, nullptr);
+  const float out1_base_slack
+      = sta::delayAsFloat(sta_->slack(out1_vertex, max));
+  sta_->setOutputDelay(out1_pin,
+                       sta::RiseFallBoth::riseFall(),
+                       clk,
+                       sta::RiseFall::rise(),
+                       nullptr,
+                       false,
+                       false,
+                       sta::MinMaxAll::all(),
+                       /*add=*/false,
+                       out1_base_slack + staTime(0.20f),
+                       sdc);
+  sta_->updateTiming(true);
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  setup_context.phase_pipeline_active = true;
+  setup_context.phase_index = 0;
+  OptimizerRunConfig run_config;
+  TestSetupLastGaspPolicy policy(
+      resizer_, committer, setup_context, run_config);
+  ASSERT_TRUE(policy.start());
+  // Starting at a shared iteration whose first repair pass would land on a
+  // fix-rate checkpoint must not replace the phase-local progress check.
+  setup_context.iteration = 1199;
+  policy.setRepairPathStep([] { return false; });
+  policy.iterate();
+  EXPECT_EQ(policy.repairPathCalls(), 1);
 }
 
 TEST_F(TestResizer, GainBufferingBuffersOnlyNegativeSlackOutputPorts)

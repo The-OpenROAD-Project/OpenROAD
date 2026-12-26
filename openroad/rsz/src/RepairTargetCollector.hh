@@ -224,6 +224,11 @@ class RepairTargetCollector
   sta::Slack endpointSlack(sta::Vertex* endpoint) const;
   void worstSlack(sta::Slack& worst_slack, sta::Vertex*& worst_vertex) const;
   sta::Slack totalNegativeSlack() const;
+  // Sum of the setup deficits below slack_margin.  With a non-positive margin
+  // this is totalNegativeSlack(); otherwise every endpoint with slack below
+  // the margin contributes (slack - slack_margin), so slack moving from zero
+  // toward the margin is still progress.
+  sta::Slack totalSetupDeficit(float slack_margin) const;
   void worstAndTotalNegativeSlack(sta::Slack& worst_slack,
                                   sta::Vertex*& worst_vertex,
                                   sta::Slack& tns) const;
@@ -419,6 +424,10 @@ class RepairTargetCollector
   // Read-only setup slack over the paths stored at one endpoint vertex.  Safe
   // to call from worker threads once required times are current.
   sta::Slack endpointPathSlack(sta::Vertex* endpoint) const;
+  // Fill slacks with endpointPathSlack() for each endpoint, in parallel when a
+  // scan pool was installed.
+  void scanEndpointSlacks(const std::vector<sta::Vertex*>& endpoints,
+                          std::vector<sta::Slack>& slacks) const;
 
   // === Shared services ======================================================
   Resizer* resizer_;

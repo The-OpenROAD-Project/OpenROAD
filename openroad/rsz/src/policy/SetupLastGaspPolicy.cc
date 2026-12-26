@@ -82,18 +82,6 @@ bool SetupLastGaspPolicy::initializeLastGaspRepair(
 
   violating_ends = collectViolatingEndpoints(config_.setup_slack_margin);
   last_gasp_state.num_viols = violating_ends.size();
-  const float curr_tns = totalNegativeSlack();
-  if (sta::fuzzyGreaterEqual(curr_tns, 0)) {
-    RepairSetupProfiler::stop("nonnegative_tns");
-    debugPrint(logger_,
-               RSZ,
-               "repair_setup",
-               1,
-               "LAST_GASP{} Phase: TNS is {}, exiting",
-               last_gasp_state.phase_marker,
-               delayAsString(curr_tns, 1, sta_));
-    return false;
-  }
   if (violating_ends.empty()) {
     RepairSetupProfiler::stop("no_violating_endpoints");
     debugPrint(logger_,
@@ -107,8 +95,9 @@ bool SetupLastGaspPolicy::initializeLastGaspRepair(
 
   last_gasp_state.max_end_count = violating_ends.size();
   last_gasp_state.opto_iteration = setup_context_.iteration;
-  last_gasp_state.initial_tns = setup_context_.initial_tns;
-  last_gasp_state.prev_tns = curr_tns;
+  last_gasp_state.progress_iteration = 0;
+  last_gasp_state.prev_tns = setupDeficit(violating_ends);
+  last_gasp_state.progress_tns = last_gasp_state.prev_tns;
   last_gasp_state.prev_worst_slack = violating_ends.front().second;
   last_gasp_state.fix_rate_threshold = inc_fix_rate_threshold_;
 
@@ -124,15 +113,22 @@ bool SetupLastGaspPolicy::initializeLastGaspRepair(
   return true;
 }
 
-bool SetupLastGaspPolicy::beginLastGaspEndpoint(
+SetupLegacyBase::EndpointBeginResult
+SetupLastGaspPolicy::beginLastGaspEndpoint(
     const pair<sta::Vertex*, sta::Slack>& end_original_slack,
     SetupLastGaspPolicy::LastGaspState& last_gasp_state,
     SetupLegacyBase::EndpointRepairState& endpoint_state)
 {
-  if (!beginJournaledEndpointSearch(end_original_slack,
-                                    last_gasp_state.max_end_count,
-                                    last_gasp_state.end_index,
-                                    endpoint_state)) {
+  const EndpointBeginResult begin_result
+      = beginJournaledEndpointSearch(end_original_slack,
+                                     last_gasp_state.max_end_count,
+                                     last_gasp_state.end_index,
+                                     endpoint_state);
+  if (begin_result == EndpointBeginResult::kAlreadySatisfied) {
+    markViolationResolved(endpoint_state, last_gasp_state.num_viols);
+    return begin_result;
+  }
+  if (begin_result == EndpointBeginResult::kLimitReached) {
     debugPrint(logger_,
                RSZ,
                "repair_setup",
@@ -140,7 +136,7 @@ bool SetupLastGaspPolicy::beginLastGaspEndpoint(
                "LAST_GASP{} Phase: Hit maximum endpoint repairs of {}",
                last_gasp_state.phase_marker,
                last_gasp_state.max_end_count);
-    return false;
+    return begin_result;
   }
 
   debugPrint(logger_,
@@ -155,7 +151,7 @@ bool SetupLastGaspPolicy::beginLastGaspEndpoint(
              last_gasp_state.max_end_count,
              delayAsString(endpoint_state.end_slack, kDelayDigits, sta_),
              delayAsString(endpoint_state.worst_slack, kDelayDigits, sta_));
-  return true;
+  return begin_result;
 }
 
 bool SetupLastGaspPolicy::lastGaspImproved(const sta::Slack worst_slack,
@@ -215,7 +211,7 @@ bool SetupLastGaspPolicy::advanceLastGaspProgress(
   if (sta::fuzzyGreaterEqual(endpoint_state.end_slack,
                              config_.setup_slack_margin)) {
     RepairSetupProfiler::stop("endpoint_repaired");
-    --last_gasp_state.num_viols;
+    markViolationResolved(endpoint_state, last_gasp_state.num_viols);
     acceptEndpointState(endpoint_state);
     return false;
   }
@@ -228,12 +224,21 @@ void SetupLastGaspPolicy::repairLastGaspEndpoint(
     SetupLastGaspPolicy::LastGaspState& last_gasp_state)
 {
   while (endpoint_state.pass <= max_last_gasp_passes_) {
+    if (sta::fuzzyGreaterEqual(endpoint_state.end_slack,
+                               config_.setup_slack_margin)) {
+      RepairSetupProfiler::stop("endpoint_repaired");
+      markViolationResolved(endpoint_state, last_gasp_state.num_viols);
+      acceptEndpointState(endpoint_state);
+      break;
+    }
+
     const ProfileIteration iteration("last_gasp_pass");
     ++last_gasp_state.opto_iteration;
+    ++last_gasp_state.progress_iteration;
 
     if (terminateProgress(last_gasp_state.opto_iteration,
-                          last_gasp_state.initial_tns,
-                          last_gasp_state.prev_tns,
+                          last_gasp_state.progress_iteration,
+                          last_gasp_state.progress_tns,
                           last_gasp_state.fix_rate_threshold,
                           last_gasp_state.end_index,
                           last_gasp_state.max_end_count,
@@ -244,19 +249,12 @@ void SetupLastGaspPolicy::repairLastGaspEndpoint(
       acceptEndpointState(endpoint_state);
       break;
     }
-    if (last_gasp_state.opto_iteration % opto_small_interval_ == 0) {
+    if (last_gasp_state.progress_iteration % opto_small_interval_ == 0) {
       last_gasp_state.prev_termination = false;
     }
     if (config_.verbose || last_gasp_state.opto_iteration == 1) {
       printProgress(
           last_gasp_state.opto_iteration, false, last_gasp_state.phase_marker);
-    }
-    if (sta::fuzzyGreaterEqual(endpoint_state.end_slack,
-                               config_.setup_slack_margin)) {
-      RepairSetupProfiler::stop("endpoint_repaired");
-      --last_gasp_state.num_viols;
-      acceptEndpointState(endpoint_state);
-      break;
     }
 
     sta::Path* end_path = endpointWorstPath(endpoint_state.end);
@@ -271,7 +269,7 @@ void SetupLastGaspPolicy::repairLastGaspEndpoint(
 
     resizer_.updateParasiticsAndTiming();
     refreshEndpointSlacks(endpoint_state);
-    const float curr_tns = totalNegativeSlack();
+    const float curr_tns = setupDeficit();
     RepairSetupProfiler::qor(
         "pass_after", endpoint_state.worst_slack, curr_tns);
     if (!advanceLastGaspProgress(endpoint_state, last_gasp_state, curr_tns)) {
@@ -327,9 +325,13 @@ void SetupLastGaspPolicy::runLastGaspLoop(
     }
 
     EndpointRepairState endpoint_state;
-    if (!beginLastGaspEndpoint(
-            end_original_slack, last_gasp_state, endpoint_state)) {
+    const EndpointBeginResult begin_result = beginLastGaspEndpoint(
+        end_original_slack, last_gasp_state, endpoint_state);
+    if (begin_result == EndpointBeginResult::kLimitReached) {
       break;
+    }
+    if (begin_result == EndpointBeginResult::kAlreadySatisfied) {
+      continue;
     }
 
     repairLastGaspEndpoint(endpoint_state, last_gasp_state);

@@ -41,8 +41,6 @@ void SetupLegacyPolicy::iterate()
 
   MainRepairState main_state;
   main_state.opto_iteration = setup_context_.iteration;
-  main_state.initial_tns = setup_context_.initial_tns;
-  main_state.prev_tns = setup_context_.initial_tns;
   main_state.phase_marker = phaseMarkerForIndex(setup_context_.phase_index);
 
   ViolatingEnds violating_ends;
@@ -56,8 +54,6 @@ void SetupLegacyPolicy::iterate()
   // Propagate accumulator deltas back to the sequencer.
   setup_context_.iteration = main_state.opto_iteration;
   setup_context_.violation_count = main_state.num_viols;
-  setup_context_.initial_tns = main_state.initial_tns;
-  setup_context_.previous_tns = main_state.prev_tns;
   markRunComplete(true);
 }
 
@@ -93,8 +89,8 @@ bool SetupLegacyPolicy::initializeMainRepair(MainRepairState& main_state,
   main_state.max_end_count = std::max(
       static_cast<int>(violating_ends.size() * config_.repair_tns_end_percent),
       1);
-  main_state.initial_tns = totalNegativeSlack();
-  main_state.prev_tns = main_state.initial_tns;
+  main_state.progress_iteration = 0;
+  main_state.prev_tns = setupDeficit(violating_ends);
   main_state.num_viols = violating_ends.size();
   main_state.fix_rate_threshold = inc_fix_rate_threshold_;
 
@@ -105,16 +101,21 @@ bool SetupLegacyPolicy::initializeMainRepair(MainRepairState& main_state,
   return true;
 }
 
-bool SetupLegacyPolicy::beginEndpointRepair(
+SetupLegacyBase::EndpointBeginResult SetupLegacyPolicy::beginEndpointRepair(
     const pair<sta::Vertex*, sta::Slack>& end_original_slack,
     MainRepairState& main_state,
     EndpointRepairState& endpoint_state)
 {
-  if (!beginJournaledEndpointSearch(end_original_slack,
-                                    main_state.max_end_count,
-                                    main_state.end_index,
-                                    endpoint_state)) {
-    return false;
+  const EndpointBeginResult begin_result
+      = beginJournaledEndpointSearch(end_original_slack,
+                                     main_state.max_end_count,
+                                     main_state.end_index,
+                                     endpoint_state);
+  if (begin_result == EndpointBeginResult::kAlreadySatisfied) {
+    markViolationResolved(endpoint_state, main_state.num_viols);
+  }
+  if (begin_result != EndpointBeginResult::kStarted) {
+    return begin_result;
   }
 
   debugPrint(logger_,
@@ -134,7 +135,7 @@ bool SetupLegacyPolicy::beginEndpointRepair(
 
   endpoint_state.prev_end_slack = endpoint_state.end_slack;
   endpoint_state.prev_worst_slack = endpoint_state.worst_slack;
-  return true;
+  return EndpointBeginResult::kStarted;
 }
 
 void SetupLegacyPolicy::repairEndpoint(EndpointRepairState& endpoint_state,
@@ -142,14 +143,33 @@ void SetupLegacyPolicy::repairEndpoint(EndpointRepairState& endpoint_state,
 {
   const float setup_slack_margin = config_.setup_slack_margin;
   while (endpoint_state.pass <= config_.max_passes) {
+    // Exit early once the endpoint is clean or the move sequence stalls.
+    if (sta::fuzzyGreaterEqual(endpoint_state.end_slack, setup_slack_margin)) {
+      RepairSetupProfiler::stop("endpoint_repaired");
+      markViolationResolved(endpoint_state, main_state.num_viols);
+      debugPrint(logger_,
+                 RSZ,
+                 "repair_setup",
+                 1,
+                 "{}{} Phase: Endpoint slack {} meets slack margin {}, "
+                 "done",
+                 phaseName(),
+                 main_state.phase_marker,
+                 delayAsString(endpoint_state.worst_slack, kDelayDigits, sta_),
+                 delayAsString(setup_slack_margin, kDelayDigits, sta_));
+      finishEndpointSearch(endpoint_state);
+      break;
+    }
+
     const ProfileIteration iteration("legacy_pass");
     ++main_state.opto_iteration;
+    ++main_state.progress_iteration;
     if (config_.verbose || main_state.opto_iteration == 1) {
       printProgress(main_state.opto_iteration, false, main_state.phase_marker);
     }
 
     if (terminateProgress(main_state.opto_iteration,
-                          main_state.initial_tns,
+                          main_state.progress_iteration,
                           main_state.prev_tns,
                           main_state.fix_rate_threshold,
                           main_state.end_index,
@@ -172,26 +192,8 @@ void SetupLegacyPolicy::repairEndpoint(EndpointRepairState& endpoint_state,
       restoreEndpointState(endpoint_state);
       break;
     }
-    if (main_state.opto_iteration % opto_small_interval_ == 0) {
+    if (main_state.progress_iteration % opto_small_interval_ == 0) {
       main_state.prev_termination = false;
-    }
-
-    // Exit early once the endpoint is clean or the move sequence stalls.
-    if (sta::fuzzyGreaterEqual(endpoint_state.end_slack, setup_slack_margin)) {
-      RepairSetupProfiler::stop("endpoint_repaired");
-      --main_state.num_viols;
-      debugPrint(logger_,
-                 RSZ,
-                 "repair_setup",
-                 1,
-                 "{}{} Phase: Endpoint slack {} meets slack margin {}, "
-                 "done",
-                 phaseName(),
-                 main_state.phase_marker,
-                 delayAsString(endpoint_state.worst_slack, kDelayDigits, sta_),
-                 delayAsString(setup_slack_margin, kDelayDigits, sta_));
-      finishEndpointSearch(endpoint_state);
-      break;
     }
 
     const bool log_change_summary = logger_->debugCheck(RSZ, "repair_setup", 3);
@@ -280,7 +282,7 @@ void SetupLegacyPolicy::repairEndpoint(EndpointRepairState& endpoint_state,
     if (better) {
       if (sta::fuzzyGreaterEqual(endpoint_state.end_slack,
                                  setup_slack_margin)) {
-        --main_state.num_viols;
+        markViolationResolved(endpoint_state, main_state.num_viols);
       }
       endpoint_state.prev_end_slack = endpoint_state.end_slack;
       endpoint_state.prev_worst_slack = endpoint_state.worst_slack;
@@ -403,8 +405,13 @@ void SetupLegacyPolicy::runMainRepairLoop(const ViolatingEnds& violating_ends,
     }
 
     EndpointRepairState endpoint_state;
-    if (!beginEndpointRepair(end_original_slack, main_state, endpoint_state)) {
+    const EndpointBeginResult begin_result
+        = beginEndpointRepair(end_original_slack, main_state, endpoint_state);
+    if (begin_result == EndpointBeginResult::kLimitReached) {
       break;
+    }
+    if (begin_result == EndpointBeginResult::kAlreadySatisfied) {
+      continue;
     }
 
     repairEndpoint(endpoint_state, main_state);

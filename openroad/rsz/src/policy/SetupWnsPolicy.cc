@@ -72,8 +72,6 @@ void SetupWnsPolicy::repairSetupWns(const float setup_slack_margin,
                                     const rsz::ViolatorSortType sort_type)
 {
   int& opto_iteration = setup_context_.iteration;
-  const float initial_tns = setup_context_.initial_tns;
-  float& prev_tns = setup_context_.previous_tns;
   const char phase_marker = phaseMarkerForIndex(setup_context_.phase_index);
   const utl::DebugScopedTimer timer(
       logger_,
@@ -111,6 +109,9 @@ void SetupWnsPolicy::repairSetupWns(const float setup_slack_margin,
                phase_marker);
     return;
   }
+
+  int progress_iteration = 0;
+  float prev_tns = setupDeficit();
 
   debugPrint(logger_,
              RSZ,
@@ -214,7 +215,7 @@ void SetupWnsPolicy::repairSetupWns(const float setup_slack_margin,
       break;
     }
     if (terminateProgress(opto_iteration,
-                          initial_tns,
+                          progress_iteration,
                           prev_tns,
                           fix_rate_threshold,
                           0,
@@ -233,7 +234,7 @@ void SetupWnsPolicy::repairSetupWns(const float setup_slack_margin,
         break;
       }
     }
-    if (opto_iteration % opto_small_interval_ == 0) {
+    if (progress_iteration % opto_small_interval_ == 0) {
       setup_context_.overall_no_progress_count = 0;
     }
 
@@ -252,6 +253,7 @@ void SetupWnsPolicy::repairSetupWns(const float setup_slack_margin,
     }
 
     opto_iteration++;
+    progress_iteration++;
     if (verbose || opto_iteration % print_interval_ == 0) {
       printProgress(opto_iteration, false, phase_marker);
     }
