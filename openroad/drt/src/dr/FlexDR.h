@@ -3,11 +3,13 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <queue>
 #include <set>
 #include <string>
@@ -211,6 +213,7 @@ class FlexDR
                       IterationProgress& iter_prog);
   void optimizationFlow(const SearchRepairArgs& args,
                         IterationProgress& iter_prog);
+  friend class EndBatchTest;
 };
 
 class FlexDRFlow
@@ -489,6 +492,43 @@ class FlexDRWorker
   void writeUpdates(const std::string& file_name);
   void updateDesign(frDesign* design);
   std::string reloadedMain();
+  struct StagedAdd
+  {
+    std::unique_ptr<frShape> shape;
+    std::unique_ptr<frVia> via;
+    bool is_pwire{false};
+  };
+
+  struct StagedNet
+  {
+    drNet* dr_net{nullptr};
+    size_t begin{0};
+    size_t end{0};
+  };
+
+  struct EndPrepData
+  {
+    bool active{false};
+    frOrderedIdSet<frNet*> mod_nets;
+    frRegionQuery::NetPtrSet net_filter;
+    std::vector<StagedAdd> staged_adds;
+    std::vector<StagedNet> staged_nets;
+  };
+
+  struct EndBatchState
+  {
+    std::vector<frBlockObject*> hits;
+    frOrderedIdMap<frNet*, std::set<std::pair<odb::Point, frLayerNum>>>
+        bound_pts;
+  };
+
+  bool shouldEnd() const;
+  odb::Rect getEndQueryBox(const frDesign* design,
+                           const frRegionQuery::NetPtrSet& netFilter) const;
+  void prepareEnd(EndPrepData& prep);
+  void endCommitSerial(frDesign* design,
+                       EndPrepData& prep,
+                       EndBatchState& state);
   bool end(frDesign* design);
 
   utl::Logger* getLogger() { return logger_; }
@@ -620,15 +660,7 @@ class FlexDRWorker
   int worker_id_{0};
 
   // hellpers
-  bool isRoutePatchWire(const frPatchWire* pwire) const;
-  bool isRouteVia(const frVia* via) const;
-  template <typename T>
-  bool isRouteApPathSeg(const T* ps) const
-  {
-    return ps->isApPathSeg()
-           && (isInitDR() ? getRouteBox().overlaps(ps->getApLoc())
-                          : getRouteBox().intersects(ps->getApLoc()));
-  }
+  bool isRouteObj(const frBlockObject* obj) const;
   // init
   void init(const frDesign* design);
   void initNets(const frDesign* design);
@@ -1135,7 +1167,9 @@ class FlexDRWorker
   void endGetModNets(frOrderedIdSet<frNet*>& modNets);
   void endRemoveNets(
       frDesign* design,
-      frOrderedIdSet<frNet*>& modNets,
+      const frOrderedIdSet<frNet*>& modNets,
+      const frRegionQuery::NetPtrSet& netFilter,
+      std::vector<frBlockObject*>& hits,
       frOrderedIdMap<frNet*, std::set<std::pair<odb::Point, frLayerNum>>>&
           boundPts);
   void endRemoveNets_pathSeg(
@@ -1144,13 +1178,8 @@ class FlexDRWorker
       std::set<std::pair<odb::Point, frLayerNum>>& boundPts);
   void endRemoveNets_via(frDesign* design, frVia* via);
   void endRemoveNets_patchWire(frDesign* design, frPatchWire* pwire);
-  void endAddNets(
-      frDesign* design,
-      frOrderedIdMap<frNet*, std::set<std::pair<odb::Point, frLayerNum>>>&
-          boundPts);
-  void endAddNets_pathSeg(frDesign* design, drPathSeg* pathSeg);
-  void endAddNets_via(frDesign* design, drVia* via);
-  void endAddNets_patchWire(frDesign* design, drPatchWire* pwire);
+  static std::optional<StagedAdd> stageAdd(drConnFig* conn_fig);
+  void commitStagedAdd(frDesign* design, frNet* net, StagedAdd& sa);
   void endAddNets_merge(frDesign* design,
                         frNet* net,
                         std::set<std::pair<odb::Point, frLayerNum>>& boundPts);
@@ -1204,6 +1233,7 @@ class FlexDRWorker
   template <class Archive>
   void serialize(Archive& ar, unsigned int version);
   friend class boost::serialization::access;
+  friend class EndBatchTest;
   friend class InterLayerCutSpacingTest;
 };
 }  // namespace drt

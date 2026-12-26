@@ -2,23 +2,33 @@
 // Copyright (c) 2019-2025, The OpenROAD Authors
 
 #include <algorithm>
+#include <cassert>
+#include <cstddef>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
 
+#include "db/drObj/drFig.h"
+#include "db/drObj/drNet.h"
+#include "db/drObj/drShape.h"
+#include "db/drObj/drVia.h"
 #include "db/infra/frSegStyle.h"
 #include "db/obj/frBTerm.h"
 #include "db/obj/frBlockObject.h"
+#include "db/obj/frFig.h"
 #include "db/obj/frInstTerm.h"
 #include "db/obj/frMarker.h"
+#include "db/obj/frNet.h"
 #include "db/obj/frShape.h"
 #include "db/obj/frVia.h"
 #include "distributed/drUpdate.h"
 #include "dr/FlexDR.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
+#include "frRegionQuery.h"
 #include "gc/FlexGC.h"
 #include "odb/geom.h"
 
@@ -28,9 +38,7 @@ void FlexDRWorker::endGetModNets(frOrderedIdSet<frNet*>& modNets)
 {
   for (auto& net : nets_) {
     if (net->isModified()) {
-      auto fr_net = net->getFrNet();
-      fr_net->setModified(true);
-      modNets.insert(fr_net);
+      modNets.insert(net->getFrNet());
     }
   }
   // change modified flag to true if another subnet get routed
@@ -39,6 +47,41 @@ void FlexDRWorker::endGetModNets(frOrderedIdSet<frNet*>& modNets)
       net->setModified(true);
     }
   }
+}
+
+bool FlexDRWorker::shouldEnd() const
+{
+  if (skipRouting_) {
+    return false;
+  }
+  // skip if current clip does not have input DRCs
+  // ripupMode = 0 must have enableDRC = true in previous iteration
+  if (getDRIter() && getInitNumMarkers() == 0 && !needRecheck_) {
+    return false;
+    // do not write back if current clip is worse than input
+  }
+  if ((getRipupMode() == RipUpMode::DRC || getRipupMode() == RipUpMode::NEARDRC
+       || getRipupMode() == RipUpMode::VIASWAP)
+      && getBestNumMarkers() > getInitNumMarkers()) {
+    return false;
+  }
+  if (getDRIter() && getRipupMode() == RipUpMode::ALL
+      && getBestNumMarkers() > 5 * getInitNumMarkers()) {
+    return false;
+  }
+  return true;
+}
+
+odb::Rect FlexDRWorker::getEndQueryBox(
+    const frDesign* design,
+    const frRegionQuery::NetPtrSet& netFilter) const
+{
+  odb::Rect bloated;
+  getRouteBox().bloat(design->getRegionQuery()->getEndRemovePad(netFilter),
+                      bloated);
+  odb::Rect query_box;
+  bloated.intersection(getExtBox(), query_box);
+  return query_box;
 }
 
 void FlexDRWorker::endRemoveNets_pathSeg(
@@ -51,7 +94,7 @@ void FlexDRWorker::endRemoveNets_pathSeg(
   auto net = pathSeg->getNet();
   auto regionQuery = design->getRegionQuery();
   if (pathSeg->isApPathSeg()) {
-    if (isRouteApPathSeg(pathSeg)) {
+    if (isRouteObj(pathSeg)) {
       if (save_updates_) {
         drUpdate update(drUpdate::REMOVE_FROM_NET);
         update.setNet(net);
@@ -236,7 +279,7 @@ void FlexDRWorker::endRemoveNets_pathSeg(
 
 void FlexDRWorker::endRemoveNets_via(frDesign* design, frVia* via)
 {
-  if (isRouteVia(via)) {
+  if (isRouteObj(via)) {
     auto net = via->getNet();
     if (save_updates_) {
       drUpdate update(drUpdate::REMOVE_FROM_NET);
@@ -252,7 +295,7 @@ void FlexDRWorker::endRemoveNets_via(frDesign* design, frVia* via)
 
 void FlexDRWorker::endRemoveNets_patchWire(frDesign* design, frPatchWire* pwire)
 {
-  if (isRoutePatchWire(pwire)) {
+  if (isRouteObj(pwire)) {
     auto net = pwire->getNet();
     if (save_updates_) {
       drUpdate update(drUpdate::REMOVE_FROM_NET);
@@ -268,37 +311,52 @@ void FlexDRWorker::endRemoveNets_patchWire(frDesign* design, frPatchWire* pwire)
 
 void FlexDRWorker::endRemoveNets(
     frDesign* design,
-    frOrderedIdSet<frNet*>& modNets,
+    [[maybe_unused]] const frOrderedIdSet<frNet*>& modNets,
+    const frRegionQuery::NetPtrSet& netFilter,
+    std::vector<frBlockObject*>& hits,
     frOrderedIdMap<frNet*, std::set<std::pair<odb::Point, frLayerNum>>>&
         boundPts)
 {
-  std::vector<frBlockObject*> result;
-  design->getRegionQuery()->queryDRObj(getExtBox(), result);
-  for (auto rptr : result) {
+  const odb::Rect query_box = getEndQueryBox(design, netFilter);
+  hits.clear();
+  design->getRegionQuery()->queryDRObjFiltered(query_box, netFilter, hits);
+#ifndef NDEBUG
+  auto check_owned_in_query = [&](const frFig* fig) {
+    if (isRouteObj(fig) && fig->getBBox().intersects(getExtBox())) {
+      assert(fig->getBBox().intersects(query_box));
+    }
+  };
+  for (const frNet* net : modNets) {
+    for (const auto& shape : net->getShapes()) {
+      check_owned_in_query(shape.get());
+    }
+    for (const auto& via : net->getVias()) {
+      check_owned_in_query(via.get());
+    }
+    for (const auto& pwire : net->getPatchWires()) {
+      check_owned_in_query(pwire.get());
+    }
+  }
+#endif
+  for (frBlockObject* rptr : hits) {
     if (rptr->typeId() == frcPathSeg) {
       auto cptr = static_cast<frPathSeg*>(rptr);
       if (cptr->hasNet()) {
-        if (modNets.find(cptr->getNet()) != modNets.end()) {
-          endRemoveNets_pathSeg(design, cptr, boundPts[cptr->getNet()]);
-        }
+        endRemoveNets_pathSeg(design, cptr, boundPts[cptr->getNet()]);
       } else {
         std::cout << "Error: endRemoveNet hasNet() empty\n";
       }
     } else if (rptr->typeId() == frcVia) {
       auto cptr = static_cast<frVia*>(rptr);
       if (cptr->hasNet()) {
-        if (modNets.find(cptr->getNet()) != modNets.end()) {
-          endRemoveNets_via(design, cptr);
-        }
+        endRemoveNets_via(design, cptr);
       } else {
         std::cout << "Error: endRemoveNet hasNet() empty\n";
       }
     } else if (rptr->typeId() == frcPatchWire) {
       auto cptr = static_cast<frPatchWire*>(rptr);
       if (cptr->hasNet()) {
-        if (modNets.find(cptr->getNet()) != modNets.end()) {
-          endRemoveNets_patchWire(design, cptr);
-        }
+        endRemoveNets_patchWire(design, cptr);
       } else {
         std::cout << "Error: endRemoveNet hasNet() empty\n";
       }
@@ -306,50 +364,61 @@ void FlexDRWorker::endRemoveNets(
       std::cout << "Error: endRemoveNets unsupported type\n";
     }
   }
+  hits.clear();
 }
 
-void FlexDRWorker::endAddNets_pathSeg(frDesign* design, drPathSeg* pathSeg)
+std::optional<FlexDRWorker::StagedAdd> FlexDRWorker::stageAdd(
+    drConnFig* conn_fig)
 {
-  auto net = pathSeg->getNet()->getFrNet();
-  std::unique_ptr<frShape> uShape = std::make_unique<frPathSeg>(*pathSeg);
-  auto rptr = uShape.get();
-  net->addShape(std::move(uShape));
-  design->getRegionQuery()->addDRObj(rptr);
-  if (save_updates_) {
-    drUpdate update(drUpdate::ADD_SHAPE);
-    update.setNet(net);
-    update.setPathSeg(*pathSeg);
-    design_->addUpdate(update);
+  StagedAdd sa;
+  if (conn_fig->typeId() == drcPathSeg) {
+    sa.shape = std::make_unique<frPathSeg>(*static_cast<drPathSeg*>(conn_fig));
+  } else if (conn_fig->typeId() == drcVia) {
+    sa.via = std::make_unique<frVia>(*static_cast<drVia*>(conn_fig));
+  } else if (conn_fig->typeId() == drcPatchWire) {
+    sa.shape
+        = std::make_unique<frPatchWire>(*static_cast<drPatchWire*>(conn_fig));
+    sa.is_pwire = true;
+  } else {
+    std::cout << "Error: endAddNets unsupported type\n";
+    return std::nullopt;
   }
+  return sa;
 }
 
-void FlexDRWorker::endAddNets_via(frDesign* design, drVia* via)
+void FlexDRWorker::commitStagedAdd(frDesign* design, frNet* net, StagedAdd& sa)
 {
-  auto net = via->getNet()->getFrNet();
-  std::unique_ptr<frVia> uVia = std::make_unique<frVia>(*via);
-  auto rptr = uVia.get();
-  net->addVia(std::move(uVia));
-  design->getRegionQuery()->addDRObj(rptr);
-  if (save_updates_) {
-    drUpdate update(drUpdate::ADD_SHAPE);
-    update.setNet(net);
-    update.setVia(*via);
-    design_->addUpdate(update);
-  }
-}
-
-void FlexDRWorker::endAddNets_patchWire(frDesign* design, drPatchWire* pwire)
-{
-  auto net = pwire->getNet()->getFrNet();
-  std::unique_ptr<frShape> uShape = std::make_unique<frPatchWire>(*pwire);
-  auto rptr = uShape.get();
-  net->addPatchWire(std::move(uShape));
-  design->getRegionQuery()->addDRObj(rptr);
-  if (save_updates_) {
-    drUpdate update(drUpdate::ADD_SHAPE);
-    update.setNet(net);
-    update.setPatchWire(*pwire);
-    design_->addUpdate(update);
+  auto* rq = design->getRegionQuery();
+  if (sa.via) {
+    auto* rptr = sa.via.get();
+    net->addVia(std::move(sa.via));
+    rq->addDRObj(rptr);
+    if (save_updates_) {
+      drUpdate update(drUpdate::ADD_SHAPE);
+      update.setNet(net);
+      update.setVia(*rptr);
+      design_->addUpdate(update);
+    }
+  } else if (sa.is_pwire) {
+    auto* rptr = sa.shape.get();
+    net->addPatchWire(std::move(sa.shape));
+    rq->addDRObj(rptr);
+    if (save_updates_) {
+      drUpdate update(drUpdate::ADD_SHAPE);
+      update.setNet(net);
+      update.setPatchWire(*static_cast<const frPatchWire*>(rptr));
+      design_->addUpdate(update);
+    }
+  } else {
+    auto* rptr = sa.shape.get();
+    net->addShape(std::move(sa.shape));
+    rq->addDRObj(rptr);
+    if (save_updates_) {
+      drUpdate update(drUpdate::ADD_SHAPE);
+      update.setNet(net);
+      update.setPathSeg(*static_cast<const frPathSeg*>(rptr));
+      design_->addUpdate(update);
+    }
   }
 }
 
@@ -597,35 +666,6 @@ void FlexDRWorker::endAddNets_updateExtFigs(drNet* net)
     }
   }
 }
-void FlexDRWorker::endAddNets(
-    frDesign* design,
-    frOrderedIdMap<frNet*, std::set<std::pair<odb::Point, frLayerNum>>>&
-        boundPts)
-{
-  for (auto& net : nets_) {
-    if (!net->isModified()) {
-      continue;
-    }
-    for (auto& connFig : net->getBestRouteConnFigs()) {
-      if (connFig->typeId() == drcPathSeg) {
-        endAddNets_pathSeg(
-            design, static_cast<drPathSeg*>(connFig.get()) /*, cutSegs[fNet]*/);
-      } else if (connFig->typeId() == drcVia) {
-        endAddNets_via(design, static_cast<drVia*>(connFig.get()));
-      } else if (connFig->typeId() == drcPatchWire) {
-        endAddNets_patchWire(design, static_cast<drPatchWire*>(connFig.get()));
-      } else {
-        std::cout << "Error: endAddNets unsupported type\n";
-      }
-    }
-    if (net->hasExtFigUpdates()) {
-      endAddNets_updateExtFigs(net.get());
-    }
-  }
-  for (auto& [net, bPts] : boundPts) {
-    endAddNets_merge(design, net, bPts);
-  }
-}
 
 void FlexDRWorker::endRemoveMarkers(frDesign* design)
 {
@@ -691,39 +731,79 @@ void FlexDRWorker::cleanup()
   specialAccessAPs_.shrink_to_fit();
 }
 
-bool FlexDRWorker::end(frDesign* design)
+void FlexDRWorker::prepareEnd(EndPrepData& prep)
 {
-  if (skipRouting_) {
-    return false;
+  prep.active = shouldEnd();
+  if (!prep.active) {
+    return;
   }
-  // skip if current clip does not have input DRCs
-  // ripupMode = 0 must have enableDRC = true in previous iteration
-  if (getDRIter() && getInitNumMarkers() == 0 && !needRecheck_) {
-    return false;
-    // do not write back if current clip is worse than input
+  endGetModNets(prep.mod_nets);
+  prep.net_filter.reserve(prep.mod_nets.size());
+  prep.net_filter.insert(prep.mod_nets.begin(), prep.mod_nets.end());
+  size_t num_mod_nets = 0;
+  size_t total_figs = 0;
+  for (auto& net : nets_) {
+    if (!net->isModified()) {
+      continue;
+    }
+    ++num_mod_nets;
+    total_figs += net->getBestRouteConnFigs().size();
   }
-  if ((getRipupMode() == RipUpMode::DRC || getRipupMode() == RipUpMode::NEARDRC
-       || getRipupMode() == RipUpMode::VIASWAP)
-      && getBestNumMarkers() > getInitNumMarkers()) {
-    // cout <<"skip clip with #init/final = " <<getInitNumMarkers() <<"/"
-    // <<getNumMarkers() <<endl;
-    return false;
+  prep.staged_nets.reserve(num_mod_nets);
+  prep.staged_adds.reserve(total_figs);
+  for (auto& net : nets_) {
+    if (!net->isModified()) {
+      continue;
+    }
+    const size_t begin = prep.staged_adds.size();
+    for (auto& conn_fig : net->getBestRouteConnFigs()) {
+      if (auto staged = stageAdd(conn_fig.get())) {
+        prep.staged_adds.push_back(std::move(*staged));
+      }
+    }
+    prep.staged_nets.push_back(
+        {.dr_net = net.get(), .begin = begin, .end = prep.staged_adds.size()});
   }
-  if (getDRIter() && getRipupMode() == RipUpMode::ALL
-      && getBestNumMarkers() > 5 * getInitNumMarkers()) {
-    return false;
-  }
+}
+
+void FlexDRWorker::endCommitSerial(frDesign* design,
+                                   EndPrepData& prep,
+                                   EndBatchState& state)
+{
   save_updates_ = dist_on_;
-  frOrderedIdSet<frNet*> modNets;
-  endGetModNets(modNets);
-  // get lock
-  frOrderedIdMap<frNet*, std::set<std::pair<odb::Point, frLayerNum>>> boundPts;
-  endRemoveNets(design, modNets, boundPts);
-  endAddNets(design, boundPts);  // if two subnets have diff isModified()
-                                 // status, then should always write back
+  for (frNet* fr_net : prep.mod_nets) {
+    fr_net->setModified(true);
+  }
+  endRemoveNets(
+      design, prep.mod_nets, prep.net_filter, state.hits, state.bound_pts);
+  for (const auto& sn : prep.staged_nets) {
+    frNet* fr_net = sn.dr_net->getFrNet();
+    for (size_t i = sn.begin; i < sn.end; ++i) {
+      commitStagedAdd(design, fr_net, prep.staged_adds[i]);
+    }
+    if (sn.dr_net->hasExtFigUpdates()) {
+      endAddNets_updateExtFigs(sn.dr_net);
+    }
+  }
+  prep.staged_adds.clear();
+  prep.staged_nets.clear();
+  for (auto& [net, bPts] : state.bound_pts) {
+    endAddNets_merge(design, net, bPts);
+  }
+  state.bound_pts.clear();
   endRemoveMarkers(design);
   endAddMarkers(design);
-  // release lock
+}
+
+bool FlexDRWorker::end(frDesign* design)
+{
+  EndPrepData prep;
+  prepareEnd(prep);
+  if (!prep.active) {
+    return false;
+  }
+  EndBatchState state;
+  endCommitSerial(design, prep, state);
   return true;
 }
 

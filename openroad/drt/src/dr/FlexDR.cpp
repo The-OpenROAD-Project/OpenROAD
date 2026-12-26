@@ -809,14 +809,35 @@ void FlexDR::endWorkersBatch(
     std::vector<std::unique_ptr<FlexDRWorker>>& workers_batch)
 {
   ProfileTask profile("DR:end_batch");
-  // single thread
-  for (auto& worker : workers_batch) {
-    if (worker->end(getDesign())) {
-      numWorkUnits_ += 1;
-    }
-    if (worker->isCongested()) {
+  frDesign* design = getDesign();
+  const int n = static_cast<int>(workers_batch.size());
+  std::vector<FlexDRWorker::EndPrepData> prep(n);
+  const bool parallel = router_cfg_->MAX_THREADS > 1 && n > 1;
+  if (parallel) {
+    omp_set_num_threads(router_cfg_->MAX_THREADS);
+  }
+#pragma omp parallel for schedule(dynamic) if (parallel)
+  for (int i = 0; i < n; i++) {
+    workers_batch[i]->prepareEnd(prep[i]);
+  }
+
+  FlexDRWorker::EndBatchState state;
+  for (int i = 0; i < n; i++) {
+    if (workers_batch[i]->isCongested()) {
       increaseClipsize_ = true;
     }
+    if (prep[i].active) {
+      workers_batch[i]->endCommitSerial(design, prep[i], state);
+      numWorkUnits_ += 1;
+    }
+  }
+
+  if (parallel) {
+    omp_set_num_threads(router_cfg_->MAX_THREADS);
+  }
+#pragma omp parallel for schedule(dynamic) if (parallel)
+  for (int i = 0; i < n; i++) {
+    workers_batch[i].reset();
   }
   workers_batch.clear();
 }

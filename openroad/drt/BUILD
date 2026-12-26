@@ -143,6 +143,7 @@ cc_library(
         "@boost.io",
         "@boost.polygon",
         "@boost.serialization",
+        "@boost.unordered",
     ],
 )
 
@@ -234,6 +235,7 @@ cc_library(
         "@boost.io",
         "@boost.polygon",
         "@boost.serialization",
+        "@boost.unordered",
         "@openmp",
     ],
 )
