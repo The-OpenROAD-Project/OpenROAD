@@ -9,10 +9,10 @@
 [DEBUG RSZ-inferClockBufferList] CLKBUF_X1 has been inferred as clock buffer
 [DEBUG RSZ-inferClockBufferList] CLKBUF_X2 has been inferred as clock buffer
 [DEBUG RSZ-inferClockBufferList] CLKBUF_X3 has been inferred as clock buffer
-[DEBUG CTS-buffering] CLKBUF_X1 has cap limit:6.0729997e-16 vs. total cap:0, derate:0.01
-[DEBUG CTS-buffering] CLKBUF_X2 has cap limit:1.2145999e-15 vs. total cap:0, derate:0.01
-[DEBUG CTS-buffering] CLKBUF_X3 has cap limit:1.81885e-15 vs. total cap:0, derate:0.01
-[DEBUG CTS-buffering] CLKBUF_X1 has been selected as sink buffer to drive sink wire cap of 0.00e+00
+[DEBUG CTS-buffering] CLKBUF_X1 has cap limit:6.07e-14, derate:1, slew:2.61e-11 vs. total cap:1.01e-14
+[DEBUG CTS-buffering] CLKBUF_X2 has cap limit:1.21e-13, derate:1, slew:1.49e-11 vs. total cap:1.01e-14
+[DEBUG CTS-buffering] CLKBUF_X3 has cap limit:1.82e-13, derate:1, slew:1.20e-11 vs. total cap:1.01e-14
+[DEBUG CTS-buffering] CLKBUF_X1 has been selected as sink buffer to drive sink cluster cap of 1.01e-14 (target slew 2.98e-11)
 [INFO CTS-0050] Root buffer is CLKBUF_X3.
 [INFO CTS-0051] Sink buffer is CLKBUF_X1.
 [INFO CTS-0052] The following clock buffers will be used for CTS:

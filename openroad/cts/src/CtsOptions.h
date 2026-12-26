@@ -419,7 +419,7 @@ class CtsOptions : public odb::dbBlockCallBackObj
   bool sinkBufferInferred_ = false;
   bool rootBufferInferred_ = false;
   bool sinkBufferMaxCapDerateSet_ = false;
-  double sinkBufferMaxCapDerateDefault_ = 0.01;
+  double sinkBufferMaxCapDerateDefault_ = 1.0;
   double sinkBufferMaxCapDerate_ = sinkBufferMaxCapDerateDefault_;
   bool dummyLoad_ = true;
   bool usefulSkew_ = false;

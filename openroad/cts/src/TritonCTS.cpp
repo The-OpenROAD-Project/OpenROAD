@@ -4,6 +4,7 @@
 #include "cts/TritonCTS.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cctype>
 #include <cmath>
@@ -53,13 +54,19 @@
 #include "sta/GraphDelayCalc.hh"
 #include "sta/Liberty.hh"
 #include "sta/LibertyClass.hh"
+#include "sta/MinMax.hh"
 #include "sta/Mode.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/PathEnd.hh"
 #include "sta/PatternMatch.hh"
 #include "sta/PortDirection.hh"
+#include "sta/Scene.hh"
 #include "sta/Sdc.hh"
+#include "sta/SdcClass.hh"
+#include "sta/TimingArc.hh"
+#include "sta/TimingModel.hh"
+#include "sta/Transition.hh"
 #include "stt/SteinerTreeBuilder.h"
 #include "utl/Logger.h"
 #include "utl/timer.h"
@@ -1015,8 +1022,12 @@ std::string TritonCTS::selectRootBuffer(std::vector<std::string>& buffers)
   sta::Scene* corner = openSta_->cmdScene();
   float rootWireCap = estimate_parasitics_->wireSignalCapacitance(corner) * 1e-6
                       * sinkWireLength / 2.0;
-  std::string rootBuf = selectBestMaxCapBuffer(buffers, rootWireCap);
-  return rootBuf;
+  constexpr double kRootBufferMaxCapDerate = 0.01;
+  return selectBestMaxCapBuffer(
+      buffers,
+      rootWireCap,
+      kRootBufferMaxCapDerate * options_->getSinkBufferMaxCapDerate(),
+      std::numeric_limits<double>::infinity());
 }
 
 void TritonCTS::setSinkBuffer(const char* buffers)
@@ -1028,51 +1039,238 @@ void TritonCTS::setSinkBuffer(const char* buffers)
   sinkBuffers_ = std::move(bufferList);
 }
 
+namespace {
+
+sta::LibertyCell* maxSceneCell(sta::LibertyCell* cell, sta::Scene* corner)
+{
+  auto* sc = (cell && corner) ? cell->sceneCell(corner, sta::MinMax::max())
+                              : nullptr;
+  return sc ? sc : cell;
+}
+
+double steadyStateSlew(sta::LibertyCell* scCell,
+                       sta::LibertyPort* in,
+                       sta::LibertyPort* out,
+                       const sta::Pvt* pvt,
+                       double loadCap)
+{
+  if (!scCell || !in || !out) {
+    return std::numeric_limits<double>::infinity();
+  }
+  std::array<double, sta::RiseFall::index_count> slew{0.0, 0.0};
+  bool foundArc = false;
+  for (int iter = 0; iter < 3; ++iter) {
+    std::array<double, sta::RiseFall::index_count> nextSlew{0.0, 0.0};
+    for (sta::TimingArcSet* arcSet : scCell->timingArcSets(in, out)) {
+      for (sta::TimingArc* arc : arcSet->arcs()) {
+        auto* model = dynamic_cast<sta::GateTimingModel*>(arc->model());
+        const sta::RiseFall* inRf = arc->fromEdge()->asRiseFall();
+        const sta::RiseFall* outRf = arc->toEdge()->asRiseFall();
+        if (!model || !inRf || !outRf) {
+          continue;
+        }
+        float arcDelay = 0.0, arcSlew = 0.0;
+        model->gateDelay(pvt, slew[inRf->index()], loadCap, arcDelay, arcSlew);
+        nextSlew[outRf->index()]
+            = std::max<double>(nextSlew[outRf->index()], arcSlew);
+        foundArc = true;
+      }
+    }
+    slew = nextSlew;
+  }
+  return foundArc ? std::max(slew[0], slew[1])
+                  : std::numeric_limits<double>::infinity();
+}
+
+}  // namespace
+
+double TritonCTS::estimateSinkClusterCap(odb::dbBlock* block) const
+{
+  const odb::Rect coreArea = block->getCoreArea();
+  const double dbuPerUm = block->getDbUnitsPerMicron();
+  const double chipSpanUm
+      = static_cast<double>(std::max(coreArea.dx(), coreArea.dy())) / dbuPerUm;
+  sta::Scene* corner = openSta_->cmdScene();
+
+  std::unordered_map<odb::dbMaster*, std::pair<odb::dbMTerm*, double>> clkPins;
+  std::vector<odb::Rect> macroBoxes;
+  odb::Rect sinksBbox;
+  sinksBbox.mergeInit();
+  double totalPinCap = 0.0;
+  unsigned numSinks = 0, numPlacedSinks = 0;
+  for (odb::dbInst* inst : block->getInsts()) {
+    if (inst->isBlock()) {
+      if (inst->isPlaced()) {
+        macroBoxes.push_back(inst->getBBox()->getBox());
+      }
+      continue;
+    }
+    odb::dbMaster* master = inst->getMaster();
+    auto [it, inserted] = clkPins.try_emplace(master, nullptr, 0.0);
+    if (inserted) {
+      sta::LibertyCell* cell = maxSceneCell(
+          network_->libertyCell(network_->dbToSta(master)), corner);
+      if (cell && !cell->isBuffer() && !cell->isInverter()
+          && !cell->isClockGate()) {
+        for (odb::dbMTerm* mterm : master->getMTerms()) {
+          sta::LibertyPort* port
+              = mterm->getIoType() == odb::dbIoType::INPUT
+                    ? cell->findLibertyPort(mterm->getConstName())
+                    : nullptr;
+          if (port && port->isClock()) {
+            it->second = {mterm, port->capacitance()};
+            break;
+          }
+        }
+      }
+    }
+    const auto [mterm, pinCap] = it->second;
+    if (odb::dbITerm* iterm = mterm ? inst->getITerm(mterm) : nullptr;
+        iterm && iterm->getNet()) {
+      totalPinCap += pinCap;
+      ++numSinks;
+      if (inst->isPlaced()) {
+        sinksBbox.merge(inst->getLocation());
+        ++numPlacedSinks;
+      }
+    }
+  }
+  const unsigned clusterSize
+      = numSinks > 0 ? std::min(options_->getSinkClusteringSize(), numSinks)
+                     : options_->getSinkClusteringSize();
+
+  double clusterSpanUm = std::min(options_->getMaxDiameter(), chipSpanUm);
+  if (!options_->isMaxDiameterSet() && numPlacedSinks > 0) {
+    const odb::Rect region = sinksBbox.intersects(coreArea)
+                                 ? sinksBbox.intersect(coreArea)
+                                 : sinksBbox;
+    int64_t macroArea = 0;
+    for (const odb::Rect& box : macroBoxes) {
+      if (box.intersects(region)) {
+        macroArea += box.intersect(region).area();
+      }
+    }
+    const double availUm2
+        = static_cast<double>(std::max<int64_t>(0, region.area() - macroArea))
+          / (dbuPerUm * dbuPerUm);
+    if (availUm2 > 0.0) {
+      const double densitySpan
+          = 2.0 * std::sqrt(clusterSize * availUm2 / numPlacedSinks);
+      clusterSpanUm
+          = std::min(chipSpanUm, std::max(clusterSpanUm, densitySpan));
+    }
+  }
+
+  double wireCap = estimate_parasitics_->wireClkCapacitance(corner);
+  if (wireCap == 0.0) {
+    wireCap = estimate_parasitics_->wireSignalCapacitance(corner);
+  }
+  const double wireLenUm
+      = clusterSize >= 2
+            ? std::max(1.0, 0.5 * std::sqrt(static_cast<double>(clusterSize)))
+                  * clusterSpanUm
+            : 0.0;
+  return (numSinks > 0 ? clusterSize * (totalPinCap / numSinks) : 0.0)
+         + wireCap * 1e-6 * wireLenUm;
+}
+
+double TritonCTS::findSinkTargetSlew(
+    const std::vector<std::string>& buffers) const
+{
+  // Cap leaf clock slew at 15% of library max transition (for RC headroom) and
+  // clock period when no tighter SDC clock transition limit is set.
+  constexpr double kTargetSlewFraction = 0.15;
+  sta::Scene* corner = openSta_->cmdScene();
+  double targetSlew = options_->getMaxCharSlew() > 0.0
+                          ? options_->getMaxCharSlew() * kTargetSlewFraction
+                          : std::numeric_limits<double>::infinity();
+  if (!std::isfinite(targetSlew)) {
+    float libMaxSlew = 0.0;
+    for (const std::string& name : buffers) {
+      odb::dbMaster* m = db_->findMaster(name.c_str());
+      sta::LibertyCell* cell = maxSceneCell(
+          m ? network_->libertyCell(network_->dbToSta(m)) : nullptr, corner);
+      if (!cell) {
+        continue;
+      }
+      sta::LibertyPort *in = nullptr, *out = nullptr;
+      cell->bufferPorts(in, out);
+      float s = 0.0;
+      bool ok = false;
+      if (out) {
+        out->slewLimit(sta::MinMax::max(), s, ok);
+      }
+      if (!ok && in) {
+        in->slewLimit(sta::MinMax::max(), s, ok);
+      }
+      if (!ok) {
+        cell->libertyLibrary()->defaultMaxSlew(s, ok);
+      }
+      if (ok) {
+        libMaxSlew = std::max(libMaxSlew, s);
+      }
+    }
+    if (libMaxSlew > 0.0) {
+      targetSlew = libMaxSlew * kTargetSlewFraction;
+    }
+  }
+
+  sta::Sdc* sdc = corner->sdc();
+  float limit = 0.0;
+  bool ok = false;
+  sdc->slewLimit(
+      network_->cell(network_->topInstance()), sta::MinMax::max(), limit, ok);
+  if (ok && limit > 0.0) {
+    targetSlew = std::min<double>(targetSlew, limit);
+  }
+  for (const sta::Clock* clk : sdc->clocks()) {
+    for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+      sdc->slewLimit(
+          clk, rf, sta::PathClkOrData::clk, sta::MinMax::max(), limit, ok);
+      if (ok && limit > 0.0) {
+        targetSlew = std::min<double>(targetSlew, limit);
+      }
+    }
+    if (!clk->isVirtual() && clk->period() > 0.0) {
+      targetSlew = std::min(targetSlew, clk->period() * kTargetSlewFraction);
+    }
+  }
+  return targetSlew;
+}
+
 std::string TritonCTS::selectSinkBuffer(std::vector<std::string>& buffers)
 {
   // if -sink_clustering_buf is not specified, choose from the buffer list
   if (buffers.empty()) {
     buffers = options_->getBufferList();
   }
-
   if (buffers.size() == 1) {
     return buffers.front();
   }
-
   options_->setSinkBufferInferred(true);
-  // estimate wire cap for sink buffer
-  // assume sink buffer needs to drive clk buffers at two far ends of chip
-  // to account for unknown pin caps
-  //
-  //  --------------
-  //  |======x=====|
-  //  |      .     |
-  //  |----- .-----|
-  //  |      .     |
-  //  --------------
-  odb::dbBlock* block = db_->getChip()->getBlock();
-  odb::Rect coreArea = block->getCoreArea();
-  float sinkWireLength
-      = static_cast<float>(std::max(coreArea.dx(), coreArea.dy()))
-        / block->getDbUnitsPerMicron();
-  sta::Scene* corner = openSta_->cmdScene();
-  float sinkWireCap = estimate_parasitics_->wireSignalCapacitance(corner) * 1e-6
-                      * sinkWireLength;
-
-  std::string sinkBuf = selectBestMaxCapBuffer(buffers, sinkWireCap);
+  const double clusterCap = estimateSinkClusterCap(db_->getChip()->getBlock());
+  const double targetSlew = findSinkTargetSlew(buffers);
+  std::string sinkBuf = selectBestMaxCapBuffer(
+      buffers, clusterCap, options_->getSinkBufferMaxCapDerate(), targetSlew);
   // clang-format off
   debugPrint(logger_, CTS, "buffering", 1, "{} has been selected as sink "
-             "buffer to drive sink wire cap of {:0.2e}", sinkBuf, sinkWireCap);
+             "buffer to drive sink cluster cap of {:0.2e} (target slew {:0.2e})",
+             sinkBuf, clusterCap, targetSlew);
   // clang-format on
   return sinkBuf;
 }
 
-// pick the smallest buffer that can drive total cap
-// if no such buffer exists, pick one that has the largest max cap
+// pick the smallest buffer that can drive total cap (and meet targetSlew when
+// finite); if none qualifies, pick the one with the largest max cap
 std::string TritonCTS::selectBestMaxCapBuffer(
     const std::vector<std::string>& buffers,
-    float totalCap)
+    double totalCap,
+    double derate,
+    double targetSlew)
 {
+  sta::Scene* corner = openSta_->cmdScene();
+  const sta::Pvt* pvt = corner->sdc()->operatingConditions(sta::MinMax::max());
+  const bool checkSlew = std::isfinite(targetSlew);
   std::string bestBuf, nextBestBuf;
   float bestArea = std::numeric_limits<float>::max();
   float bestCap = 0.0;
@@ -1083,33 +1281,35 @@ std::string TritonCTS::selectBestMaxCapBuffer(
       logger_->error(
           CTS, 117, "Physical master could not be found for cell '{}'", name);
     }
-    sta::Cell* masterCell = network_->dbToSta(master);
-    sta::LibertyCell* libCell = network_->libertyCell(masterCell);
+    sta::LibertyCell* libCell
+        = network_->libertyCell(network_->dbToSta(master));
     if (libCell == nullptr) {
       logger_->error(
           CTS, 112, "Liberty cell could not be found for cell '{}'", name);
     }
-    sta::LibertyPort *in, *out;
-    libCell->bufferPorts(in, out);
-    float area = libCell->area();
+    sta::LibertyCell* scCell = maxSceneCell(libCell, corner);
+    sta::LibertyPort *in = nullptr, *out = nullptr;
+    scCell->bufferPorts(in, out);
     float maxCap = 0.0;
     bool maxCapExists = false;
-    out->capacitanceLimit(sta::MinMax::max(), maxCap, maxCapExists);
+    if (out != nullptr) {
+      out->capacitanceLimit(sta::MinMax::max(), maxCap, maxCapExists);
+    }
     if (!maxCapExists) {
-      // capacitanceLimit leaves maxCap undefined when there is no limit
       maxCap = 0.0;
     }
+    const double slew
+        = checkSlew ? steadyStateSlew(scCell, in, out, pvt, totalCap) : 0.0;
     // clang-format off
-    debugPrint(logger_, CTS, "buffering", 1, "{} has cap limit:{}"
-               " vs. total cap:{}, derate:{}", name,
-               maxCap * (float) options_->getSinkBufferMaxCapDerate(), totalCap,
-               options_->getSinkBufferMaxCapDerate());
+    debugPrint(logger_, CTS, "buffering", 1,
+               "{} has cap limit:{:0.2e}, derate:{}, slew:{:0.2e} vs. "
+               "total cap:{:0.2e}", name, maxCap * derate, derate, slew,
+               totalCap);
     // clang-format on
-    if (maxCapExists
-        && ((maxCap * options_->getSinkBufferMaxCapDerate()) > totalCap)
-        && area < bestArea) {
+    if (maxCapExists && maxCap * derate > totalCap
+        && (!checkSlew || slew <= targetSlew) && libCell->area() < bestArea) {
       bestBuf = name;
-      bestArea = area;
+      bestArea = libCell->area();
     }
     if (maxCap > bestCap) {
       nextBestBuf = name;
@@ -1123,11 +1323,7 @@ std::string TritonCTS::selectBestMaxCapBuffer(
                    "Characterization could not select a buffer: candidate "
                    "buffers lack max capacitance information.");
   }
-  if (bestBuf.empty()) {
-    bestBuf = std::move(nextBestBuf);
-  }
-
-  return bestBuf;
+  return bestBuf.empty() ? nextBestBuf : bestBuf;
 }
 
 // db functions
