@@ -2225,6 +2225,7 @@ void io::Parser::setCutLayerProperties(odb::dbTechLayer* layer,
     con->setDefaultSpacing(spc);
     con->setDefaultCenterToCenter(rule->isCenterToCenter(cutClass1, cutClass2));
     con->setDefaultCenterAndEdge(rule->isCenterAndEdge(cutClass1, cutClass2));
+    con->setDefaultPrl(rule->getPrlEntry(cutClass1, cutClass2));
     if (rule->isLayerValid()) {
       if (rule->isSameMetal()) {
         tmpLayer->setLef58SameMetalInterCutSpcTblConstraint(con.get());
