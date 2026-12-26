@@ -2,6 +2,7 @@
 # Copyright (c) 2025, Precision Innovations Inc.
 
 load("@bazel_skylib//rules:native_binary.bzl", "native_binary")
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
 package(default_visibility = ["//visibility:public"])
@@ -30,4 +31,18 @@ sh_binary(
     name = "clang_tidy",
     srcs = [":clang_tidy_sh"],
     data = [":clang_tidy_bin"],
+)
+
+# Picks the targets that the Clang-Tidy workflow lints. The workflow runs the
+# script directly, since it calls Bazel itself.
+py_library(
+    name = "clang_tidy_targets",
+    srcs = ["clang_tidy_targets.py"],
+    imports = ["."],
+)
+
+py_test(
+    name = "clang_tidy_targets_test",
+    srcs = ["clang_tidy_targets_test.py"],
+    deps = [":clang_tidy_targets"],
 )

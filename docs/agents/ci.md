@@ -29,7 +29,7 @@ git commit --allow-empty -s -m "retrigger CI"
 Exit code 8 means some checks are still pending -- not an error.
 
 ### Clang-Tidy CI
-Clang-Tidy CI fails on any clang-tidy finding in the lines the PR changes; reviewdog posts the findings as review comments. Fix them and push; reproduce locally as below.
+Clang-Tidy CI fails on any clang-tidy finding in the lines the PR changes; reviewdog posts the findings as review comments. Fix them and push; reproduce locally as below. It lints only the targets that `tools/lint/clang_tidy_targets.py` selects for the PR's changed files, or everything when the lint setup changes.
 
 ## What CI Runs
 
@@ -87,6 +87,10 @@ Run clang-tidy hermetically using the toolchain Bazel already uses to compile:
 ```bash
 # Single module:
 bazelisk build --config=lint //openroad/utl/...
+
+# The targets CI lints for this branch:
+python3 tools/lint/clang_tidy_targets.py origin/master HEAD > lint-targets.txt
+bazelisk build --config=lint --skip_incompatible_explicit_targets --target_pattern_file=lint-targets.txt
 
 # Full lint scope (excludes the upstream OpenSTA submodule):
 bazelisk build --config=lint -- //openroad/... //third-party/... -//openroad/sta/...
