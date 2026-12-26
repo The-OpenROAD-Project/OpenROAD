@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -2508,6 +2509,34 @@ bool dbNet::isInternalTo(const dbModule* module) const
   return true;
 }
 
+namespace {
+
+// Returns the first hierarchical net that does not list its pins in the
+// order flat_pins has them, or null.  Each pin of flat_pins that has a
+// hierarchical net has to be in the list pins_of gives for that net.
+template <typename Pin, typename PinsOf>
+dbModNet* findPinOrderMismatch(const dbSet<Pin>& flat_pins,
+                               const PinsOf& pins_of)
+{
+  // The pin that comes next in the list of each hierarchical net.
+  std::unordered_map<dbModNet*, typename dbSet<Pin>::iterator> next_pins;
+  for (Pin* pin : flat_pins) {
+    dbModNet* modnet = pin->getModNet();
+    if (modnet == nullptr) {
+      continue;
+    }
+    auto& next_pin
+        = next_pins.try_emplace(modnet, pins_of(modnet).begin()).first->second;
+    if (*next_pin != pin) {
+      return modnet;
+    }
+    ++next_pin;
+  }
+  return nullptr;
+}
+
+}  // namespace
+
 void dbNet::checkSanityModNetConsistency() const
 {
   bool issued_warning = false;
@@ -2720,6 +2749,27 @@ void dbNet::checkSanityModNetConsistency() const
                    491,
                    "  - BTerm: {} (in hier net, not in flat net)",
                    bterm->getName());
+    }
+  }
+
+  // 5. Each related dbModNet lists its pins in the order this net does.  A
+  // net is walked through its dbModNet when it has one, so with another
+  // order the tools that take pins in sequence would give a result that
+  // depends on whether the net has a dbModNet.
+  if (!issued_warning) {
+    dbModNet* out_of_order = findPinOrderMismatch(
+        getITerms(), [](dbModNet* modnet) { return modnet->getITerms(); });
+    if (out_of_order == nullptr) {
+      out_of_order = findPinOrderMismatch(
+          getBTerms(), [](dbModNet* modnet) { return modnet->getBTerms(); });
+    }
+    if (out_of_order != nullptr) {
+      logger->warn(utl::ODB,
+                   577,
+                   "SanityCheck: dbModNet '{}' lists its pins in a different "
+                   "order than dbNet '{}'.",
+                   out_of_order->getHierarchicalName(),
+                   getName());
     }
   }
 
