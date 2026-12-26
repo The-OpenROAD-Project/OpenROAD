@@ -37,13 +37,13 @@ Clang-Tidy CI fails on any clang-tidy finding in the lines the PR changes; revie
 `bazel-ci` and the flow steps run, in parallel. `bazel-docs`, `bazel-nogui`,
 and the Docker builds run alongside. Each step leaves a log named after it
 (see CI Artifacts). The build and test steps pass `--config=ci` (adds
-`--config=opt`, `--remote_download_minimal`, `--disk_cache=`, and
+`--remote_download_minimal`, `--disk_cache=`, and
 `--remote_upload_local_results=true`; uploads need a credential or Jenkins'
 internal Buildbarn endpoints) and `--//:platform=gui` (the local default is
 `cli`); `--force_pic` is set by default in `.bazelrc`. `.bazelrc` already reads
 the public Buildbarn cache anonymously. Drop `--config=ci` when reproducing
-locally, or keep `--config=opt` to hit CI's cached Linux results; keep
-`--//:platform=gui`.
+locally, keep `--//:platform=gui`, and add `--config=opt` only when
+reproducing ThinLTO (release) builds.
 
 | Step | Reproduce locally |
 |------|-------------------|

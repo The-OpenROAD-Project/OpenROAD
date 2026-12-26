@@ -40,9 +40,9 @@ jobs:
           # The anonymous, read-only Buildbarn cache comes from .bazelrc; this
           # job neither uploads nor uses a secret.
           # Note: do NOT use --config=ci here. That config sets
-          # --remote_download_minimal and --config=opt (LTO), but we need
+          # --remote_download_minimal and enables cache uploads, but we need
           # the .AspectRulesLintClangTidy.out files materialized locally
-          # to feed reviewdog, and LTO is wasted work for lint.
+          # to feed reviewdog and this fork-safe job is read-only.
           # Self-hosted runners keep the output base between jobs; drop lint
           # outputs from earlier builds so collection sees only this build's.
           # Bazel recreates or re-downloads the ones this build needs.

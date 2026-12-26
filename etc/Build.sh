@@ -21,6 +21,7 @@ fi
 cleanBefore=no
 bazelGpu=no
 noGui=no
+noLto=no
 installPrefix=""
 
 _help() {
@@ -32,6 +33,8 @@ bazel-bin/openroad/openroad.
 
 OPTIONS:
   -no-gui                   Disable GUI support
+  -no-lto                   Build without --config=opt (-O3 and ThinLTO); uses
+                             --stamp instead of --config=release.
   -gpu                      Build the opt-in GPU (Kokkos/CUDA) placement
                              backends (--config=gpu).
   -threads=NUM_THREADS      Number of threads to use during compile.
@@ -91,6 +94,9 @@ while [ "$#" -gt 0 ]; do
             ;;
         -no-gui)
             noGui=yes
+            ;;
+        -no-lto)
+            noLto=yes
             ;;
         -cpp20)
             echo "[WARNING] -cpp20 is deprecated and ignored: C++20 is already the default." >&2
@@ -176,12 +182,18 @@ echo -e "${GREEN}All pre-compilation checks passed! Proceeding...${NC}\n"
 echo "[INFO] Using ${numThreads} threads."
 # Build.sh is the install path (ORFS, Docker, packaging). Every build in
 # this repository writes the `git describe --dirty` string into openroad
-# (bazel/stamped_binary.bzl); --config=release adds --stamp for the OpenSTA
-# commit and the man page dates.
-# --config=release already includes --config=opt. Adding --config=opt
-# again repeats its flags (-O3 twice), which changes every compile
-# action key so no action hits the remote cache that CI fills.
-bazelArgs=("--jobs=${numThreads}" "--config=release")
+# (bazel/stamped_binary.bzl); --stamp adds the OpenSTA commit and the man
+# page dates, and --config=release combines --stamp with --config=opt (-O3
+# and ThinLTO) for production builds. -no-lto passes --stamp without
+# --config=opt so non-release builds skip -O3 and ThinLTO while still
+# stamping the OpenSTA commit and man page dates. Adding --config=opt again
+# alongside --config=release would repeat -O3 and change every compile
+# action key so no action hits the remote cache.
+if [[ "$noLto" == "yes" ]]; then
+    bazelArgs=("--jobs=${numThreads}" "--stamp")
+else
+    bazelArgs=("--jobs=${numThreads}" "--config=release")
+fi
 if [[ "$bazelGpu" == "yes" ]]; then
     bazelArgs+=("--config=gpu")
 fi

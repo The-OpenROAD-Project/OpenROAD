@@ -55,11 +55,11 @@ build -c opt
 # This changes no compile action. The hermetic LLVM toolchain declares
 # supports_pic and prefer_pic_for_opt_binaries, so rules_cc already compiles
 # every translation unit once as .pic.o in every mode. Setting the flag here
-# rather than on one command line is what lets CI (--config=ci) and
-# etc/Build.sh, which Docker runs (--config=release), share the executable link
-# and ThinLTO index actions of //:openroad_unstamped through the remote cache.
-# A plain `bazel build` still differs: it gets -c opt from the line above but
-# not --config=opt, and so misses -O3 and ThinLTO.
+# rather than on one command line keeps PIE consistent across configs so builds
+# of the same flavor share link actions through the remote cache. Non-LTO builds
+# (default, --config=ci) and ThinLTO builds (--config=opt, --config=release)
+# still use separate link actions, and --stamp splits actions in a git checkout
+# via StaConfig.hh.
 build --force_pic
 
 # Settings for --config=opt build: -O3 plus ThinLTO via the toolchain's thin_lto
@@ -319,8 +319,6 @@ build:ci --remote_download_minimal
 build:ci --remote_upload_local_results=true
 # Disable disk cache for CI builds
 build:ci --disk_cache=
-# Tell the 'ci' config to include 'opt'
-build:ci --config=opt
 
 # Launch py_binary via a shell stub instead of rules_python's legacy python
 # stub, whose '#!/usr/bin/env python3' shebang needs a host python3 before
