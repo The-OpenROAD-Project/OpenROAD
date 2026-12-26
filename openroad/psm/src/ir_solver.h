@@ -292,6 +292,7 @@ class IRSolver
   const PDNSim::GeneratedSourceSettings& generated_source_settings_;
 
   std::optional<bool> connected_;
+  bool checked_placed_{false};
 
   std::map<sta::Scene*, ValueNodeMap<Voltage>> voltages_;
   std::map<sta::Scene*, ValueNodeMap<Current>> currents_;

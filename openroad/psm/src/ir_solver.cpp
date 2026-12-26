@@ -264,40 +264,46 @@ bool IRSolver::check(bool check_bterms,
                      const odb::dbTransform& marker_transform)
 {
   const utl::DebugScopedTimer timer(logger_, utl::PSM, "timer", 1, "Check: {}");
-  if (connected_.has_value()) {
+  auto clear_markers = [this] {
+    odb::dbMarkerCategory* tool_category
+        = getBlock()->findMarkerCategory(kMarkerCategory);
+    if (tool_category != nullptr) {
+      odb::dbMarkerCategory* net_category
+          = tool_category->findMarkerCategory(net_->getName().c_str());
+      if (net_category != nullptr) {
+        odb::dbMarkerCategory::destroy(net_category);
+      }
+    }
+  };
+
+  if (network_->hasNodes() && check_bterms && !checkBTerms()) {
+    clear_markers();
+    connected_.reset();
+    reportMissingBTerm();
+  }
+
+  if (connected_.has_value() && checked_placed_ == check_placed) {
     return connected_.value();
   }
 
-  // Remove old markers
-  odb::dbMarkerCategory* tool_category
-      = getBlock()->findMarkerCategory(kMarkerCategory);
-  if (tool_category != nullptr) {
-    odb::dbMarkerCategory* net_category
-        = tool_category->findMarkerCategory(net_->getName().c_str());
-    if (net_category != nullptr) {
-      odb::dbMarkerCategory::destroy(net_category);
-    }
-  }
+  clear_markers();
 
+  bool connected = true;
   if (!network_->hasNodes()) {
-    connected_ = false;
+    connected = false;
   } else {
-    // set to true and unset if it failed
-    connected_ = true;
-    if (check_bterms && !checkBTerms()) {
-      reportMissingBTerm();
-      connected_ = false;
-    }
     if (!checkOpen()) {
       reportUnconnectedNodes(marker_transform);
-      connected_ = false;
+      connected = false;
     }
     if (!checkShort(check_placed)) {
       reportShortedNodes(marker_transform);
-      connected_ = false;
+      connected = false;
     }
   }
 
+  connected_ = connected;
+  checked_placed_ = check_placed;
   return connected_.value();
 }
 
@@ -2133,6 +2139,7 @@ void IRSolver::solve(sta::Scene* corner,
   if (network_->isFloorplanningOnly()) {
     network_->setFloorplanning(false);
     network_->construct();
+    connected_.reset();
   }
 
   // Reset; the previous solution voltage must not feed the source voltage
