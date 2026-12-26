@@ -29,7 +29,11 @@ git commit --allow-empty -s -m "retrigger CI"
 Exit code 8 means some checks are still pending -- not an error.
 
 ### Clang-Tidy CI
-Clang-Tidy CI fails on any clang-tidy finding in the lines the PR changes; reviewdog posts the findings as review comments. Fix them and push; reproduce locally as below.
+On PRs, reviewdog posts findings on changed lines and fails the check.
+PRs and the Jenkins cache warmer use `--config=lint`, which limits analyzer work in two slow web tests.
+Nightly runs on public `master` use `--config=lint-full --remote_executor=` to run cache misses locally with the default analyzer budget.
+They upload `clang-tidy.txt` in the `clang-tidy` artifact and skip reviewdog.
+The nightly job fails on analyzer findings in either test's report, including findings in headers.
 
 ## What CI Runs
 
@@ -79,7 +83,7 @@ locally, or keep `--config=opt` to hit CI's cached Linux results; keep
   docs, nogui, and the Docker image builds still run.
 
 **GitHub Actions:**
-- Clang-Tidy on the PR diff (see above).
+- Clang-Tidy on PRs and nightly on `master` (see above).
 - macOS Bazel build.
 
 ## Running clang-tidy Locally via Bazel
@@ -88,7 +92,7 @@ Run clang-tidy hermetically using the toolchain Bazel already uses to compile:
 # Single module:
 bazelisk build --config=lint //openroad/utl/...
 
-# Full lint scope (excludes the upstream OpenSTA submodule):
+# PR lint scope (excludes the upstream OpenSTA submodule):
 bazelisk build --config=lint -- //openroad/... //third-party/... -//openroad/sta/...
 ```
 - Uses `clang-tidy` from `@llvm//tools` (the same binary `etc/run-clang-tidy.sh` uses).
