@@ -532,11 +532,9 @@ Every kind (`FlipFlopKind`: the launch flip-flop of a path-driver target, the ca
 `TimingEstimatorReporter` is a diagnostic layer, not part of the MT contract. It compares an estimator prediction against a measured STA result:
 
 ```tcl
-report_delay_estimator_accuracy \
-  -inst u1 -lib_cell BUF_X4 -estimator stage_window -delay_levels 1
+report_delay_estimator_accuracy -inst u1 -lib_cell BUF_X4 -estimator stage_window -delay_levels 1
 
-report_delay_estimator_accuracy_for_rebuffering \
-  -inst u1 -delay_levels 1
+report_delay_estimator_accuracy_for_rebuffering -inst u1 -delay_levels 1
 ```
 
 The estimator names are `legacy` and `stage_window`. `-delay_levels` accepts `0`, `1`, or `2` for `stage_window`. The reporter runs on the main thread, finds the worst setup target for the instance, builds the requested estimator profile, applies the candidate inside an ECO journal, updates timing, records the STA "golden" result, and restores the original design. The rebuffering report plans and scores the trees as Rebuffer does in PARALLEL_EVAL, through `RebufferGenerator::prepareInputs()` and `generate()` and `RebufferCandidate::estimate()`, and reports the tree Rebuffer scores best.

@@ -372,12 +372,12 @@ gcd_nangate45            368     564  8.8     0.112    -0.015     -0.1    0.004 
 
 To update a failing regression, follow the instructions below:
 
-```tcl
+```shell
 # update log files (i.e. *ok)
 save_ok <TEST_NAME>
 
 # update "*.metrics" for tests that use flow test
-save_flow_metrics <TEST_NAME> 
+save_flow_metrics <TEST_NAME>
 
 # update "*.metrics_limits" files
 save_flow_metrics_limits <TEST_NAME>

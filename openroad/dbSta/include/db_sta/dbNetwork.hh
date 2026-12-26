@@ -29,7 +29,6 @@
 namespace sta {
 
 class dbNetwork;
-class dbEditHierarchy;
 
 // This class handles callbacks from the network to the listeners
 class dbNetworkObserver
@@ -49,8 +48,6 @@ class dbNetworkObserver
 // ConcreteNetwork is used for library/cell/port functions only.
 class dbNetwork : public ConcreteNetwork
 {
-  friend class dbEditHierarchy;
-
  public:
   dbNetwork();
   ~dbNetwork() override;
@@ -271,15 +268,18 @@ class dbNetwork : public ConcreteNetwork
   bool isConnected(const Net* net, const Pin* pin) const override;
   bool isConnected(const Net* net1, const Net* net2) const override;
   bool isConnected(const Pin* source_pin, const Pin* dest_pin) const;
-  // Get the flat net (odb::dbNet) with the Net*.
-  // - Use odb::dbNet::hierarchicalConnect(odb::dbObject* driver, odb::dbObject*
-  // load) instead.
-  // - The new API can handle both odb::dbBTerm and dbIterm.
+  // Connect source_pin to dest_pin through the hierarchy.  Both make the
+  // flat net when the source has none, and call
+  // odb::dbNet::hierarchicalConnect() for the ports and hierarchical nets.
+  // A dest pin that is on another net is moved off it, in the flat view and
+  // in the hierarchical view.
+  // A caller that has the flat net can call the odb function directly; it
+  // also takes a dbBTerm.
   void hierarchicalConnect(odb::dbITerm* source_pin,
                            odb::dbITerm* dest_pin,
                            const char* connection_name = "net");
-
-  // This API is still needed if odb::dbModITerm connection is required.
+  // The source keeps its flat net, or gets a new one.  That net takes the
+  // leaf pins that the pin of the module instance leads to.
   void hierarchicalConnect(odb::dbITerm* source_pin,
                            odb::dbModITerm* dest_pin,
                            const char* connection_name = "net");
@@ -569,6 +569,8 @@ class dbNetwork : public ConcreteNetwork
   ObjectId getDbNwkObjectId(const odb::dbObject* object) const;
   // The flat net of net for connect(); errors if net is not a flat net.
   odb::dbNet* flatNetForConnect(const Net* net) const;
+  // A new flat net for a connection from pin, named in its parent instance.
+  odb::dbNet* makeFlatNetOf(odb::dbITerm* pin, const char* base_name);
 
   ////////////////////////////////////////////////////////////////
   // Debug functions
@@ -628,7 +630,6 @@ class dbNetwork : public ConcreteNetwork
 
   std::set<const Cell*> hier_modules_;
   std::set<const Port*> concrete_ports_;
-  std::unique_ptr<dbEditHierarchy> hierarchy_editor_;
   // Returned by drivers() for a dbModNet with no flat dbNet. It is not
   // cached, so a load that links such a net to a dbNet needs no eviction.
   std::unique_ptr<PinSet> no_drivers_;

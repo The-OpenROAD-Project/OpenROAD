@@ -121,6 +121,14 @@ bool LegacyCloneCandidate::moveLoads()
                                                 load_iterm);
     } else {
       resizer_.sta()->connectPin(load, load_port, out_net_);
+      // Once a load in another module has given the net of the clone a
+      // hierarchical net in the module of the clone, every load in that
+      // module has to be on it.  This call puts the load on that net when
+      // there is one, and does nothing otherwise.
+      if (resizer_.dbNetwork()->hasHierarchy()) {
+        resizer_.dbNetwork()->hierarchicalConnect(clone_output_iterm_,
+                                                  load_iterm);
+      }
     }
   }
   return true;

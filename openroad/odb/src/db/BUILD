@@ -63,6 +63,17 @@ cc_library(
     ],
 )
 
+filegroup(
+    name = "db_srcs",
+    srcs = glob([
+        "*.cpp",
+        "*.h",
+        "*.hpp",
+        "*.inc",
+    ]),
+    visibility = ["//openroad/odb/src/codeGenerator:__pkg__"],
+)
+
 message_srcs(
     visibility = ["//openroad/odb:__pkg__"],
 )

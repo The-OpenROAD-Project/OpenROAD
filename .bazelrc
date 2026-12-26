@@ -262,7 +262,7 @@ build:profile --linkopt=-gz=zlib
 build:profile --//:profile
 
 # Settings for --config=coverage C++ coverage build (LLVM source-based).
-# Usage: bazel coverage --config=coverage //...
+# Usage: etc/CodeCoverage.sh dynamic, which also skips the OpenSTA tests.
 # `bazel coverage` already layers the `test` config on top of `build`, so this
 # only adds the coverage-specific bits. --combined_report=lcov merges every
 # test's per-target lcov into one file at

@@ -9,6 +9,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -102,11 +103,14 @@ class LatencyBalancer
   float getVertexClkArrival(sta::Vertex* sinkVertex,
                             odb::dbNet* topNet,
                             odb::dbITerm* iterm);
-  float computeAveSinkArrivals(TreeBuilder* builder);
+  float computeAveSinkArrivals(
+      TreeBuilder* builder,
+      const std::unordered_set<odb::dbNet*>& ancestorNets);
   void computeSinkArrivalRecur(odb::dbNet* topClokcNet,
                                odb::dbITerm* iterm,
                                float& sumArrivals,
-                               unsigned& numSinks);
+                               unsigned& numSinks,
+                               std::unordered_set<odb::dbNet*>& activeNets);
 
   static int backtrackCount(const std::vector<int>& dp_elements,
                             const std::vector<int64_t>& bufDelays,
