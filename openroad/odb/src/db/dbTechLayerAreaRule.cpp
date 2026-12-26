@@ -74,7 +74,7 @@ dbIStream& operator>>(dbIStream& stream, _dbTechLayerAreaRule& obj)
   } else {
     int area;
     stream >> area;
-    obj.area_ = static_cast<int64_t>(area) * 20000;
+    obj.area_ = static_cast<int64_t>(area) * kAreaMigrationDbuScale;
   }
   // User Code End >>area_
   stream >> obj.except_min_width_;

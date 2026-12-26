@@ -94,6 +94,14 @@ inline constexpr uint32_t kSchemaInstBump = 132;
 // Revision where all areas in the are switched to be stored as int64_t
 inline constexpr uint32_t kSchemaStoreAreaAsInt64 = 131;
 
+// Faux scale applied when streaming in areas from a database older than
+// kSchemaStoreAreaAsInt64: dbu_per_micron is not yet known at that point, so
+// areas are read at this fixed scale and converted to real DBUs once the
+// value is known (see operator>>(dbIStream&, _dbDatabase&)). It must be a
+// common multiple of every odb::lefinReader kValidDBUPerMicron value, or the
+// integer de-scale truncates (e.g. 20000 is not a multiple of 8000).
+inline constexpr int64_t kAreaMigrationDbuScale = 40000;
+
 // Revision where dbAlignmentMarkerRule was added
 inline constexpr uint32_t kSchemaChipAlignmentMarkerRule = 130;
 

@@ -235,6 +235,7 @@ COMPULSORY_TESTS = [
 
 PASSFAIL_TESTS = [
     # pass-fail
+    "area_migration_dbu8000",
     "read_3dbv_fail",
     "read_3dbx_fail",
     "read_def_virtual_invalid",

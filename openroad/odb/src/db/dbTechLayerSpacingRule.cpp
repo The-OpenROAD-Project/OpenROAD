@@ -152,7 +152,7 @@ dbIStream& operator>>(dbIStream& stream, _dbTechLayerSpacingRule& rule)
   } else {
     uint32_t cut_area;
     stream >> cut_area;
-    rule.cut_area_ = static_cast<int64_t>(cut_area) * 20000;
+    rule.cut_area_ = static_cast<int64_t>(cut_area) * kAreaMigrationDbuScale;
   }
   stream >> rule.layer_;
   stream >> rule.cut_layer_below_;
