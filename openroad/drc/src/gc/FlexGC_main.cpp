@@ -1337,7 +1337,11 @@ void FlexGCWorker::Impl::checkMetalCornerSpacing_main(
     gtl::generalized_intersect(markerRect, *rect);
     frCoord maxXY = gtl::delta(markerRect, gtl::guess_orientation(markerRect));
     if (con->hasSameXY()) {
-      frCoord reqSpcVal = con->find(objPtr->width());
+      const frCoord width = objPtr->width();
+      if (width < con->getMinWidth()) {
+        continue;
+      }
+      frCoord reqSpcVal = con->find(width);
       if (con->isCornerToCorner()) {
         // measure euclidean distance
         gtl::point_data<frCoord> point(cornerX, cornerY);
