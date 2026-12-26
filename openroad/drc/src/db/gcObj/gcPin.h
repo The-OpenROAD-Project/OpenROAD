@@ -13,6 +13,7 @@
 #include "frBaseTypes.h"
 
 namespace drt {
+class frViaDef;
 class gcNet;
 class gcPin : public gcBlockObject
 {
@@ -21,9 +22,11 @@ class gcPin : public gcBlockObject
   gcPin() = default;
   gcPin(const gtl::polygon_90_with_holes_data<frCoord>& shapeIn,
         frLayerNum layerNumIn,
-        gcNet* netIn)
+        gcNet* netIn,
+        const frViaDef* viaDef = nullptr)
       : polygon_(std::make_unique<gcPolygon>(shapeIn, layerNumIn, this, netIn)),
-        net_(netIn)
+        net_(netIn),
+        viaDef_(viaDef)
   {
   }
   // setters
@@ -59,12 +62,14 @@ class gcPin : public gcBlockObject
   }
 
   gcNet* getNet() { return net_; }
+  const frViaDef* getViaDef() const { return viaDef_; }
   // others
   frBlockObjectEnum typeId() const override { return gccPin; }
 
  private:
   std::unique_ptr<gcPolygon> polygon_;
   gcNet* net_{nullptr};
+  const frViaDef* viaDef_{nullptr};
   // assisting structures
   std::vector<std::vector<std::unique_ptr<gcSegment>>> polygon_edges_;
   std::vector<std::vector<std::unique_ptr<gcCorner>>> polygon_corners_;

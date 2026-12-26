@@ -20,9 +20,16 @@
 
 namespace drt {
 class frNet;
+class frViaDef;
 class gcNet : public gcBlockObject
 {
  public:
+  struct CutRectangle
+  {
+    gtl::rectangle_data<frCoord> rect;
+    const frViaDef* viaDef;
+  };
+
   // constructors
   gcNet(const int numLayers)
       : fixedPolygons_(numLayers),
@@ -54,14 +61,15 @@ class gcNet : public gcBlockObject
   }
   void addRectangle(const odb::Rect& box,
                     frLayerNum layerNum,
+                    const frViaDef* viaDef,
                     bool isFixed = false)
   {
     gtl::rectangle_data<frCoord> rect(
         box.xMin(), box.yMin(), box.xMax(), box.yMax());
     if (isFixed) {
-      fixedRectangles_[layerNum].push_back(rect);
+      fixedRectangles_[layerNum].push_back({rect, viaDef});
     } else {
-      routeRectangles_[layerNum].push_back(rect);
+      routeRectangles_[layerNum].push_back({rect, viaDef});
     }
   }
   void addPin(const gtl::polygon_90_with_holes_data<frCoord>& shape,
@@ -71,13 +79,14 @@ class gcNet : public gcBlockObject
     pin->setId(pins_[layerNum].size());
     pins_[layerNum].push_back(std::move(pin));
   }
-  void addPin(const gtl::rectangle_data<frCoord>& rect, frLayerNum layerNum)
+  void addPin(const CutRectangle& cut, frLayerNum layerNum)
   {
+    const auto& rect = cut.rect;
     gtl::polygon_90_with_holes_data<frCoord> shape;
     std::vector<frCoord> coords
         = {gtl::xl(rect), gtl::yl(rect), gtl::xh(rect), gtl::yh(rect)};
     shape.set_compact(coords.begin(), coords.end());
-    auto pin = std::make_unique<gcPin>(shape, layerNum, this);
+    auto pin = std::make_unique<gcPin>(shape, layerNum, this, cut.viaDef);
     pin->setId(pins_[layerNum].size());
     pins_[layerNum].push_back(std::move(pin));
   }
@@ -134,17 +143,16 @@ class gcNet : public gcBlockObject
     }
     return false;
   }
-  const std::vector<std::vector<gtl::rectangle_data<frCoord>>>& getRectangles(
-      bool isFixed = false) const
+  const std::vector<std::vector<CutRectangle>>& getRectangles(bool isFixed
+                                                              = false) const
   {
     if (isFixed) {
       return fixedRectangles_;
     }
     return routeRectangles_;
   }
-  const std::vector<gtl::rectangle_data<frCoord>>& getRectangles(
-      frLayerNum layerNum,
-      bool isFixed = false) const
+  const std::vector<CutRectangle>& getRectangles(frLayerNum layerNum,
+                                                 bool isFixed = false) const
   {
     if (isFixed) {
       return fixedRectangles_[layerNum];
@@ -282,10 +290,8 @@ class gcNet : public gcBlockObject
       routePolygons_;  // only routing layer
   // The boxes added to routePolygons_, kept for fast overlap tests.
   std::vector<std::vector<odb::Rect>> routePolygonBoxes_;
-  std::vector<std::vector<gtl::rectangle_data<frCoord>>>
-      fixedRectangles_;  // only cut layer
-  std::vector<std::vector<gtl::rectangle_data<frCoord>>>
-      routeRectangles_;  // only cut layer
+  std::vector<std::vector<CutRectangle>> fixedRectangles_;  // only cut layer
+  std::vector<std::vector<CutRectangle>> routeRectangles_;  // only cut layer
   std::vector<std::vector<std::unique_ptr<gcPin>>> pins_;
   frBlockObject* owner_{nullptr};
   std::vector<std::vector<odb::Rect>> taperedRects_;     //(only routing layer)

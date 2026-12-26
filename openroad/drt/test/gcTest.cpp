@@ -243,7 +243,8 @@ TEST_P(GCViaContextFixture, imports_intersecting_figures)
     const auto& rectangles = imported->getRectangles(layer);
     ASSERT_EQ(rectangles.size(), included ? 1 : 0);
     if (included) {
-      EXPECT_EQ(rectangles.front(), expected);
+      EXPECT_EQ(rectangles.front().rect, expected);
+      EXPECT_EQ(rectangles.front().viaDef, via);
     }
   } else {
     using gtl::operators::operator+=;

@@ -20,9 +20,6 @@ template class dbTable<_dbTechLayerMinCutRule>;
 
 bool _dbTechLayerMinCutRule::operator==(const _dbTechLayerMinCutRule& rhs) const
 {
-  if (flags_.per_cut_class != rhs.flags_.per_cut_class) {
-    return false;
-  }
   if (flags_.within_cut_dist_valid != rhs.flags_.within_cut_dist_valid) {
     return false;
   }
@@ -251,21 +248,6 @@ int dbTechLayerMinCutRule::getAreaWithinDist() const
   return obj->area_within_dist_;
 }
 
-void dbTechLayerMinCutRule::setPerCutClass(bool per_cut_class)
-{
-  _dbTechLayerMinCutRule* obj = reinterpret_cast<_dbTechLayerMinCutRule*>(this);
-
-  obj->flags_.per_cut_class = per_cut_class;
-}
-
-bool dbTechLayerMinCutRule::isPerCutClass() const
-{
-  const _dbTechLayerMinCutRule* obj
-      = reinterpret_cast<const _dbTechLayerMinCutRule*>(this);
-
-  return obj->flags_.per_cut_class;
-}
-
 void dbTechLayerMinCutRule::setWithinCutDistValid(bool within_cut_dist_valid)
 {
   _dbTechLayerMinCutRule* obj = reinterpret_cast<_dbTechLayerMinCutRule*>(this);
@@ -401,6 +383,11 @@ void dbTechLayerMinCutRule::destroy(dbTechLayerMinCutRule* obj)
       reinterpret_cast<_dbTechLayerMinCutRule*>(obj));
 }
 // User Code Begin dbTechLayerMinCutRulePublicMethods
+
+bool dbTechLayerMinCutRule::isPerCutClass() const
+{
+  return !getCutClassCutsMap().empty();
+}
 
 void dbTechLayerMinCutRule::setCutsPerCutClass(const std::string& cut_class,
                                                int num_cuts)
