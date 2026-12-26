@@ -34,6 +34,7 @@ TESTS = [
     "clone_flat",
     "clone_hier",
     "clone_hier_cross",
+    "clone_hier_mixed",
     "eliminate_dead_logic1",
     "eliminate_dead_logic2",
     "eqy_repair_setup2",
