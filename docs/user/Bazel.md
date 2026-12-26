@@ -92,7 +92,7 @@ Open `coverage-output/index.html` to see the report.
 The script passes its arguments to `bazelisk coverage --config=coverage`, and it covers `//openroad/...` when you give none.
 
 C++ unit tests (`cc_test`) and Tcl or Python regression tests (`regression_test`) both add data to the report.
-The coverage config in `.bazelrc` leaves out OpenSTA.
+The coverage config in `.bazelrc` leaves out OpenSTA, so the script skips the OpenSTA tests.
 
 When tests fail, the script still makes the report without their data, and it exits with the exit code of Bazel.
 On macOS, the `utl` tests `TestCFileUtils` and `utl_cfile_unittest` fail with or without coverage.
