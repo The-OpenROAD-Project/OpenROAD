@@ -2749,6 +2749,9 @@ void FlexGCWorker::Impl::checkMetalShape(bool allow_patching)
       if (currLayer->getType() != dbTechLayerType::ROUTING) {
         continue;
       }
+      if (targetNet_->getPolygons(i, false).empty()) {
+        continue;
+      }
       for (auto& pin : targetNet_->getPins(i)) {
         checkMetalShape_main(pin.get(), allow_patching);
       }
@@ -2763,6 +2766,9 @@ void FlexGCWorker::Impl::checkMetalShape(bool allow_patching)
         continue;
       }
       for (auto& net : getNets()) {
+        if (net->getPolygons(i, false).empty()) {
+          continue;
+        }
         for (auto& pin : net->getPins(i)) {
           checkMetalShape_main(pin.get(), allow_patching);
         }

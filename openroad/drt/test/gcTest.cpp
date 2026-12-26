@@ -2469,5 +2469,30 @@ TEST_F(Fixture, boundary_merge_resets_ap_pathseg)
   EXPECT_FALSE(seg->isApPathSeg());
 }
 
+TEST_F(GCFixture, fixed_only_layer_preserves_cross_net_and_mixed_checks)
+{
+  makeSpacingConstraint(2);
+  frNet* n1 = makeNet("n1");
+  frNet* n2 = makeNet("n2");
+
+  // Sub-min-width fixed-only macro pin on n1 (width 60 < 100): must not flag
+  // self min-width, but must still flag a spacing violation against routed n2.
+  auto [block, master] = makeMacro("PIN_ONLY");
+  makeMacroPin(block, "p", 0, 0, 60, 200, 2);
+  auto i1 = makeInst("i1", block, master);
+  auto* inst_term = i1->getInstTerms()[0].get();
+  inst_term->addToNet(n1);
+  n1->addInstTerm(inst_term);
+
+  makePathseg(n2, 2, {100, 100}, {300, 100});
+  runGC();
+
+  ASSERT_EQ(worker.getMarkers().size(), 1);
+  testMarker(worker.getMarkers()[0].get(),
+             2,
+             frConstraintTypeEnum::frcSpacingTablePrlConstraint,
+             odb::Rect(60, 50, 100, 150));
+}
+
 }  // namespace
 }  // namespace drt

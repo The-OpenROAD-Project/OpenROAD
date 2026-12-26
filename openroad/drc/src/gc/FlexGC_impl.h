@@ -207,22 +207,22 @@ class FlexGCWorker::Impl
   void initNet_pins_polygonEdges(gcNet* net);
   void initNet_pins_polygonEdges_getFixedPolygonEdges(
       gcNet* net,
-      std::vector<std::set<std::pair<odb::Point, odb::Point>>>&
-          fixedPolygonEdges);
+      frLayerNum i,
+      std::set<std::pair<odb::Point, odb::Point>>& fixedPolygonEdges);
   void initNet_pins_polygonEdges_helper_outer(
       gcNet* net,
       gcPin* pin,
       gcPolygon* poly,
       frLayerNum i,
-      const std::vector<std::set<std::pair<odb::Point, odb::Point>>>&
-          fixedPolygonEdges);
+      const std::set<std::pair<odb::Point, odb::Point>>* fixedPolygonEdges,
+      bool fixedOnly);
   void initNet_pins_polygonEdges_helper_inner(
       gcNet* net,
       gcPin* pin,
       const gtl::polygon_90_data<frCoord>& hole_poly,
       frLayerNum i,
-      const std::vector<std::set<std::pair<odb::Point, odb::Point>>>&
-          fixedPolygonEdges);
+      const std::set<std::pair<odb::Point, odb::Point>>* fixedPolygonEdges,
+      bool fixedOnly);
   void initNet_pins_polygonCorners(gcNet* net);
   // fixed_corner_cache is keyed by layer and owned by the caller so the
   // materialized fixed-polygon vertex set is shared across the net's pins.
@@ -233,15 +233,15 @@ class FlexGCWorker::Impl
   void initNet_pins_maxRectangles(gcNet* net);
   void initNet_pins_maxRectangles_getFixedMaxRectangles(
       gcNet* net,
-      std::vector<std::set<std::pair<odb::Point, odb::Point>>>&
-          fixedMaxRectangles);
+      frLayerNum i,
+      std::set<std::pair<odb::Point, odb::Point>>& fixedMaxRectangles);
   void initNet_pins_maxRectangles_helper(
       gcNet* net,
       gcPin* pin,
       const gtl::rectangle_data<frCoord>& rect,
       frLayerNum i,
-      const std::vector<std::set<std::pair<odb::Point, odb::Point>>>&
-          fixedMaxRectangles);
+      const std::set<std::pair<odb::Point, odb::Point>>* fixedMaxRectangles,
+      bool fixedOnly);
 
   void initRegionQuery();
 
