@@ -30,6 +30,7 @@ bool FlexGCWorker::Impl::checkMetalEndOfLine_eol_isEolEdge(
     frConstraint* constraint)
 {
   frCoord eolWidth;
+  bool exactWidth = false;
   switch (constraint->typeId()) {
     case frConstraintTypeEnum::frcSpacingEndOfLineConstraint: {
       auto con = (frSpacingEndOfLineConstraint*) constraint;
@@ -38,6 +39,7 @@ bool FlexGCWorker::Impl::checkMetalEndOfLine_eol_isEolEdge(
     case frConstraintTypeEnum::frcLef58SpacingEndOfLineConstraint: {
       auto con = (frLef58SpacingEndOfLineConstraint*) constraint;
       eolWidth = con->getEolWidth();
+      exactWidth = con->hasExactWidth();
     } break;
     case frConstraintTypeEnum::frcLef58EolKeepOutConstraint: {
       auto con = (frLef58EolKeepOutConstraint*) constraint;
@@ -51,8 +53,8 @@ bool FlexGCWorker::Impl::checkMetalEndOfLine_eol_isEolEdge(
       logger_->error(DRT, 269, "Unsupported endofline spacing rule.");
       break;
   }
-  // skip if >= eolWidth
-  if (gtl::length(*edge) >= eolWidth) {
+  if (exactWidth ? gtl::length(*edge) != eolWidth
+                 : gtl::length(*edge) >= eolWidth) {
     return false;
   }
   // skip if non convex edge
