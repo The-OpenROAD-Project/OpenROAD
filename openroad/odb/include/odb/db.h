@@ -2724,6 +2724,11 @@ class dbNet : public dbObject
   /// - A load that is on another net is not moved off it: the two nets are
   ///   joined, the flat ones and the hierarchical ones.  Disconnect the load
   ///   first to move it.
+  /// - The load may be a pin of a module instance (dbModITerm).  This kind
+  ///   of load is moved: the pin leaves the hierarchical net it is on, and
+  ///   the leaf pins that it leads to move to the flat net of the driver.
+  ///   The driver cannot be one, and neither can the load in a design
+  ///   without hierarchy: both are errors.
   ///
   void hierarchicalConnect(dbObject* driver,
                            dbObject* load,
