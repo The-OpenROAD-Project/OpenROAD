@@ -2867,18 +2867,70 @@ void dbNetwork::readDefAfter(dbBlock* block)
 void dbNetwork::readDbAfter(odb::dbDatabase* db)
 {
   db_ = db;
+  // dbDatabase::read() replaces the dbLib/dbMaster/dbMTerm tables, freeing any
+  // masters/mterms from earlier read_lef calls. Drop stale non-liberty concrete
+  // libraries, cached network state, and LibertyCell/LibertyPort external links
+  // before rebuilding from the newly loaded database.
+  std::vector<ConcreteLibrary*> stale_libs;
+  for (ConcreteLibrary* clib : library_seq_) {
+    if (!clib->isLiberty()) {
+      stale_libs.push_back(clib);
+    }
+  }
+  for (ConcreteLibrary* clib : stale_libs) {
+    deleteLibrary(reinterpret_cast<Library*>(clib));
+  }
+  for (ConcreteLibrary* clib : library_seq_) {
+    library_map_[clib->name()] = clib;
+  }
+  block_ = nullptr;
+  top_cell_ = nullptr;
+  hier_modules_.clear();
+  concrete_ports_.clear();
+  clearConstantNets();
+  clearNetDrvrPinMap();
+  top_chip_ = nullptr;
+  block_to_chip_inst_.clear();
+  block_disc_.clear();
+  chip_master_cells_.clear();
+  chip_master_lib_ = nullptr;
+  bump_to_chip_net_.clear();
+  net_to_chip_net_.clear();
+  chip_net_to_unfolded_.clear();
+  unfolded_cache_net_count_ = 0;
+  unfolded_built_ = false;
+
+  const auto clear_liberty_ext = [](LibertyCell* cell) {
+    cell->setExtCell(nullptr);
+    LibertyCellPortIterator port_iter(cell);
+    while (port_iter.hasNext()) {
+      port_iter.next()->setExtPort(nullptr);
+    }
+    LibertyCellPortBitIterator bit_iter(cell);
+    while (bit_iter.hasNext()) {
+      bit_iter.next()->setExtPort(nullptr);
+    }
+  };
+  std::unique_ptr<LibertyLibraryIterator> lib_iter{libertyLibraryIterator()};
+  while (lib_iter->hasNext()) {
+    LibertyLibrary* lib = lib_iter->next();
+    LibertyCellIterator cell_iter(lib);
+    while (cell_iter.hasNext()) {
+      LibertyCell* lib_cell = cell_iter.next();
+      clear_liberty_ext(lib_cell);
+      if (TestCell* test_cell = lib_cell->testCell()) {
+        clear_liberty_ext(test_cell);
+      }
+    }
+  }
+
+  for (dbLib* lib : db_->getLibs()) {
+    makeLibrary(lib);
+  }
+
   dbChip* chip = db_->getChip();
   if (chip) {
     block_ = chip->getBlock();
-    // A restored 3DIC top chip has no block, but its chiplet blocks'
-    // instances still need concrete cells for every LEF master (and the
-    // liberty linkage makeCell establishes) -- without them, cell() on a
-    // restored interior instance is garbage and graph construction crashes.
-    if (block_ != nullptr || is3DicTopChip(chip)) {
-      for (dbLib* lib : db_->getLibs()) {
-        makeLibrary(lib);
-      }
-    }
     if (block_) {
       for (dbModule* module : block_->getModules()) {
         // top_module is not a hierarchical module in this context.
