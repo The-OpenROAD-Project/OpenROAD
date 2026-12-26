@@ -1019,4 +1019,19 @@ TEST_F(TestDbSta, ReadDbWithoutChipRebuildsLibLinks)
   EXPECT_NE(db_network_->findLibrary("lef_only_lib"), nullptr);
 }
 
+// clear() deletes the concrete libraries, so it must also drop the handles
+// into them and the block they were built from.
+TEST_F(TestDbSta, ClearResetsDbState)
+{
+  readVerilogAndSetup("TestDbSta_0.v");
+  ASSERT_NE(db_network_->block(), nullptr);
+  ASSERT_TRUE(db_network_->isLinked());
+
+  sta_->clear();
+  db_network_->clear();
+
+  EXPECT_EQ(db_network_->block(), nullptr);
+  EXPECT_FALSE(db_network_->isLinked());
+}
+
 }  // namespace sta
