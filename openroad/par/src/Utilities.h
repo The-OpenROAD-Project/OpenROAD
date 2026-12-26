@@ -94,6 +94,9 @@ std::vector<float> operator*(const std::vector<float>& a,
 
 bool operator<(const std::vector<float>& a, const std::vector<float>& b);
 
+// Check resource bounds componentwise, including equality in any dimension.
+bool operator<=(const std::vector<float>& a, const std::vector<float>& b);
+
 bool operator<=(const Matrix<float>& a, const Matrix<float>& b);
 
 bool operator==(const std::vector<float>& a, const std::vector<float>& b);
