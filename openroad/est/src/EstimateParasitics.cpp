@@ -975,25 +975,26 @@ bool EstimateParasitics::ensureWireParasitic(const sta::Pin* drvr_pin,
     switch (parasitics_src_) {
       case ParasiticsSrc::kPlacement:
         estimateWireParasitic(drvr_pin, net);
-        parasitics_invalid_.erase(net);
-        deferred_ideal_clock_nets_.erase(net);
-        return true;
-      case ParasiticsSrc::kGlobalRouting: {
+        break;
+      case ParasiticsSrc::kGlobalRouting:
         // Other rerouted nets stay invalid until the next updateParasitics.
         for (odb::dbNet* db_net : incr_groute_->updateRoutes()) {
           parasiticsInvalid(db_net);
         }
         estimateGlobalRouteRC(db_network_->staToDb(net));
-        parasitics_invalid_.erase(net);
-        deferred_ideal_clock_nets_.erase(net);
-        return true;
-      }
+        break;
       case ParasiticsSrc::kDetailedRouting:
         // TODO: call incremental drt for the modified net
-        break;
+        return false;
       case ParasiticsSrc::kNone:
-        break;
+        return false;
     }
+    if (!isSkipNet(net, /*skip_all_ideal_clocks=*/true)) {
+      sta_->delaysInvalidFromFanin(net);
+    }
+    parasitics_invalid_.erase(net);
+    deferred_ideal_clock_nets_.erase(net);
+    return true;
   }
   return false;
 }
