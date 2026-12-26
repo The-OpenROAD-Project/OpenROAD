@@ -11,6 +11,10 @@ namespace sta {
 class Vertex;
 }  // namespace sta
 
+namespace utl {
+class ThreadPool;
+}  // namespace utl
+
 namespace rsz {
 
 // Mangiras et al., Eqs. 5-6: (max(0, num_time/den_time) * max(0,
@@ -29,7 +33,11 @@ void seedStateAdaptive(LrState& state);
 float sharmaArcSlackFactor(float arc_slack, float T, bool power_phase);
 
 // Updates state.lambda in place from each data arc's slack and previous phase.
-void updateLambdaSharmaArcSlack(LrState& state, bool power_phase);
+// When state.hasTimingCache() is true and thread_pool has workers, splits
+// vertices across threads once cached_vertices.size() >= kMinParallelVertices.
+void updateLambdaSharmaArcSlack(LrState& state,
+                                bool power_phase,
+                                utl::ThreadPool* thread_pool = nullptr);
 
 // STA-free timing graph view for KKT flow-balance projection (descending level
 // order; each vertex owns contiguous in/out index ranges into state.lambda).

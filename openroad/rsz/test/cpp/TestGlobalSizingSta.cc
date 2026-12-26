@@ -2,6 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <cstddef>
 #include <map>
 #include <string>
 #include <utility>
@@ -11,6 +12,7 @@
 #include "db_sta/dbSta.hh"
 #include "est/EstimateParasitics.h"
 #include "gtest/gtest.h"
+#include "lr/DualMultipliers.hh"
 #include "lr/LrState.hh"
 #include "lr/LrSubproblem.hh"
 #include "lr/ObjectivePower.hh"
@@ -20,6 +22,7 @@
 #include "odb/dbTypes.h"
 #include "rsz/Resizer.hh"
 #include "sta/ClkNetwork.hh"
+#include "sta/Clock.hh"
 #include "sta/Delay.hh"
 #include "sta/FuncExpr.hh"
 #include "sta/Fuzzy.hh"
@@ -33,6 +36,7 @@
 #include "sta/PortDirection.hh"
 #include "sta/PowerClass.hh"
 #include "sta/Scene.hh"
+#include "sta/Sdc.hh"
 #include "sta/Transition.hh"
 #include "tst/IntegratedFixture.h"
 #include "tst/fixture.h"
@@ -718,6 +722,176 @@ TEST_F(GlobalSizingStaTest, PositiveSetupMarginShiftsSlacksAndTns)
       {.wns = raw_wns - 10e-12f, .tns = eff_tns_pre - 10e-12f, .power = 1.0f});
   EXPECT_TRUE(tracker.restore(state));
   EXPECT_EQ(db_network_->libertyCell(inst("u_nand")), x2);
+}
+
+TEST_F(GlobalSizingStaTest, TimingCacheMatchesOpenStaAndInvalidatesOnSweep)
+{
+  resizer_.initBlock();
+  // Add an unconstrained cell so the cache also covers INF vertices.
+  odb::dbMaster* inv_master = db_->findMaster("INV_X1");
+  ASSERT_NE(inv_master, nullptr);
+  odb::dbInst::create(block_, inv_master, "u_free");
+
+  // Deliberately omit findRequireds() to verify refreshTimingCache() ensures
+  // required times exist before populating cached_requireds and slacks.
+  sta_->updateTiming(false);
+  sta_->checkCapacitancesPreamble(sta_->scenes());
+  sta_->checkSlewsPreamble();
+
+  GlobalSizingConfig cfg;
+  LrState state;
+  state.resizer = &resizer_;
+  state.sta = sta_.get();
+  state.network = db_network_;
+  state.graph = sta_->graph();
+  state.logger = &logger_;
+  state.config = &cfg;
+  state.max = sta::MinMax::max();
+  state.setup_slack_margin = 50e-12f;
+  state.allocate();
+  EXPECT_FALSE(state.hasTimingCache());
+
+  state.refreshTimingCache();
+  ASSERT_TRUE(state.hasTimingCache());
+  EXPECT_FALSE(state.has_generated_clocks);
+
+  const sta::SceneSeq& scenes = state.scene_queries[0].scenes;
+  sta::VertexIterator vit(state.graph);
+  while (vit.hasNext()) {
+    sta::Vertex* v = vit.next();
+    const sta::VertexId vid = state.graph->id(v);
+    for (const sta::RiseFall* rf : {
+             sta::RiseFall::rise(),
+             sta::RiseFall::fall(),
+             static_cast<const sta::RiseFall*>(nullptr),
+         }) {
+      const sta::RiseFallBoth* rfb = rf != nullptr
+                                         ? rf->asRiseFallBoth()
+                                         : sta::RiseFallBoth::riseFall();
+      EXPECT_EQ(state.cachedArrival(vid, 0, rf),
+                sta::delayAsFloat(sta_->arrival(v, rfb, scenes, state.max)));
+      EXPECT_EQ(state.cachedRequired(vid, 0, rf),
+                sta::delayAsFloat(sta_->required(v, rfb, scenes, state.max)));
+    }
+    const float raw_slack = sta::delayAsFloat(sta_->slack(v, state.max));
+    const float expected_slack = sta::fuzzyInf(raw_slack)
+                                     ? raw_slack
+                                     : raw_slack - state.setup_slack_margin;
+    EXPECT_EQ(state.cached_vertex_slacks[vid], expected_slack);
+  }
+
+  // Compare consistentArcRead, arcSlack, and seedStateAdaptive cached vs live.
+  seedStateAdaptive(state);
+  const std::vector<float> cached_seed = state.lambda;
+  std::vector<LrState::ConsistentArcRead> cached_reads;
+  std::vector<float> cached_arc_slacks;
+  {
+    sta::VertexIterator it(state.graph);
+    while (it.hasNext()) {
+      sta::Vertex* v = it.next();
+      sta::VertexOutEdgeIterator eit(v, state.graph);
+      while (eit.hasNext()) {
+        sta::Edge* e = eit.next();
+        if (LrState::isDataArc(e)) {
+          cached_reads.push_back(
+              state.consistentArcRead(e, v, e->to(state.graph)));
+          cached_arc_slacks.push_back(state.arcSlack(e, v, e->to(state.graph)));
+        }
+      }
+    }
+  }
+
+  state.invalidateTimingCache();
+  EXPECT_FALSE(state.hasTimingCache());
+  std::ranges::fill(state.lambda, 0.0f);
+  seedStateAdaptive(state);
+  EXPECT_EQ(state.lambda, cached_seed);
+  size_t edge_idx = 0;
+  {
+    sta::VertexIterator it(state.graph);
+    while (it.hasNext()) {
+      sta::Vertex* v = it.next();
+      sta::VertexOutEdgeIterator eit(v, state.graph);
+      while (eit.hasNext()) {
+        sta::Edge* e = eit.next();
+        if (LrState::isDataArc(e)) {
+          const LrState::ConsistentArcRead live_read
+              = state.consistentArcRead(e, v, e->to(state.graph));
+          EXPECT_EQ(cached_reads[edge_idx].a_from, live_read.a_from);
+          EXPECT_EQ(cached_reads[edge_idx].d, live_read.d);
+          EXPECT_EQ(cached_reads[edge_idx].a_to, live_read.a_to);
+          EXPECT_EQ(cached_arc_slacks[edge_idx],
+                    state.arcSlack(e, v, e->to(state.graph)));
+          ++edge_idx;
+        }
+      }
+    }
+  }
+  EXPECT_GT(edge_idx, 0);
+
+  // SweepEngine::sweep() invalidates the timing cache before mutating cells.
+  state.refreshTimingCache();
+  ASSERT_TRUE(state.hasTimingCache());
+  utl::ThreadPool pool(1);
+  SweepEngine engine(&resizer_, &pool);
+  {
+    est::IncrementalParasiticsGuard guard(&ep_);
+    engine.sweep(state, /*timing_weight=*/1.0f, /*power_phase=*/false);
+  }
+  EXPECT_FALSE(state.hasTimingCache());
+}
+
+TEST_F(GlobalSizingStaTest, TimingCacheMatchesOpenStaWithGeneratedClock)
+{
+  resizer_.initBlock();
+  sta::PinSet gen_pins(db_network_);
+  gen_pins.insert(db_network_->findPin(inst("u_ff"), "Q"));
+  sta::Clock* master = sta_->cmdMode()->sdc()->findClock("clk");
+  ASSERT_NE(master, nullptr);
+  sta_->makeGeneratedClock("gen_clk",
+                           gen_pins,
+                           /*add_to_pins=*/false,
+                           /*src_pin=*/db_network_->findPin("clk"),
+                           /*master_clk=*/master,
+                           /*divide_by=*/2,
+                           /*multiply_by=*/0,
+                           /*duty_cycle=*/0.0,
+                           /*invert=*/false,
+                           /*combinational=*/false,
+                           /*edges=*/{},
+                           /*edge_shifts=*/{},
+                           /*comment=*/"",
+                           sta_->cmdMode());
+  sta_->findRequireds();
+
+  LrState state;
+  state.sta = sta_.get();
+  state.network = db_network_;
+  state.graph = sta_->graph();
+  state.allocate();
+  EXPECT_TRUE(state.has_generated_clocks);
+  state.refreshTimingCache();
+  ASSERT_TRUE(state.hasTimingCache());
+
+  const sta::SceneSeq& scenes = state.scene_queries[0].scenes;
+  sta::VertexIterator vit(state.graph);
+  while (vit.hasNext()) {
+    sta::Vertex* v = vit.next();
+    const sta::VertexId vid = state.graph->id(v);
+    for (const sta::RiseFall* rf : {
+             sta::RiseFall::rise(),
+             sta::RiseFall::fall(),
+             static_cast<const sta::RiseFall*>(nullptr),
+         }) {
+      const sta::RiseFallBoth* rfb = rf != nullptr
+                                         ? rf->asRiseFallBoth()
+                                         : sta::RiseFallBoth::riseFall();
+      EXPECT_EQ(state.cachedArrival(vid, 0, rf),
+                sta::delayAsFloat(sta_->arrival(v, rfb, scenes, state.max)));
+      EXPECT_EQ(state.cachedRequired(vid, 0, rf),
+                sta::delayAsFloat(sta_->required(v, rfb, scenes, state.max)));
+    }
+  }
 }
 
 }  // namespace

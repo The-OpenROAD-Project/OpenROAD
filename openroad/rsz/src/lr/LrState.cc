@@ -4,9 +4,12 @@
 #include "LrState.hh"
 
 #include <algorithm>
+#include <array>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -24,6 +27,7 @@
 #include "sta/Mode.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
+#include "sta/Path.hh"
 #include "sta/Scene.hh"
 #include "sta/Sdc.hh"
 #include "sta/Sta.hh"
@@ -31,6 +35,7 @@
 #include "sta/TimingRole.hh"
 #include "sta/Transition.hh"
 #include "utl/Logger.h"
+#include "utl/ThreadPool.h"
 
 namespace rsz {
 
@@ -187,6 +192,77 @@ float LrState::internalDataLambdaSum(const sta::Graph* graph,
   return sum;
 }
 
+namespace {
+
+constexpr size_t kChunksPerThread = 4;
+
+template <typename ReadFromArrival, typename ReadToArrival>
+void accumulateConsistentArcRead(const LrState& state,
+                                 const sta::Edge* edge,
+                                 const sta::TimingArcSet* arc_set,
+                                 const sta::DcalcAPIndex dcalc_ap,
+                                 const ReadFromArrival& read_from,
+                                 const ReadToArrival& read_to,
+                                 LrState::ConsistentArcRead& out,
+                                 bool& any,
+                                 float& best_prop)
+{
+  const float a_to = read_to();
+  if (sta::fuzzyInf(a_to)) {
+    return;
+  }
+  if (arc_set == nullptr) {
+    const float a_from = read_from(nullptr);
+    if (sta::fuzzyInf(a_from)) {
+      return;
+    }
+    if (!any || a_from > best_prop) {
+      out = {.a_from = a_from, .d = 0.0f, .a_to = a_to};
+      best_prop = a_from;
+      any = true;
+    }
+    return;
+  }
+  for (const sta::TimingArc* arc : arc_set->arcs()) {
+    const float a_from = read_from(arc->fromEdge());
+    if (sta::fuzzyInf(a_from)) {
+      continue;
+    }
+    const float d
+        = sta::delayAsFloat(state.graph->arcDelay(edge, arc, dcalc_ap));
+    const float prop = a_from + d;
+    if (!any || prop > best_prop) {
+      out = {.a_from = a_from, .d = d, .a_to = a_to};
+      best_prop = prop;
+      any = true;
+    }
+  }
+}
+
+template <typename ReadFromArrival, typename ReadToRequired>
+float accumulateArcSlack(const LrState& state,
+                         const sta::Edge* edge,
+                         const sta::TimingArcSet* arc_set,
+                         const sta::DcalcAPIndex dcalc_ap,
+                         const ReadFromArrival& read_from,
+                         const ReadToRequired& read_to,
+                         float worst)
+{
+  for (const sta::TimingArc* arc : arc_set->arcs()) {
+    const float a_from = read_from(arc->fromEdge());
+    const float q_to = read_to(arc->toEdge());
+    if (sta::fuzzyInf(a_from) || sta::fuzzyInf(q_to)) {
+      continue;
+    }
+    const float d
+        = sta::delayAsFloat(state.graph->arcDelay(edge, arc, dcalc_ap));
+    worst = std::min(worst, q_to - state.setup_slack_margin - a_from - d);
+  }
+  return worst;
+}
+
+}  // namespace
+
 LrState::ConsistentArcRead LrState::consistentArcRead(sta::Edge* edge,
                                                       sta::Vertex* from_v,
                                                       sta::Vertex* to_v) const
@@ -195,42 +271,47 @@ LrState::ConsistentArcRead LrState::consistentArcRead(sta::Edge* edge,
   sta::TimingArcSet* arc_set = edge->timingArcSet();
   bool any = false;
   float best_prop = 0.0f;
+  if (timing_cache_valid) {
+    const sta::VertexId from_id = graph->id(from_v);
+    const sta::VertexId to_id = graph->id(to_v);
+    for (size_t scene_idx = 0; scene_idx < scene_queries.size(); ++scene_idx) {
+      accumulateConsistentArcRead(
+          *this,
+          edge,
+          arc_set,
+          scene_queries[scene_idx].dcalc_ap,
+          [&](const sta::Transition* tr) {
+            return cachedArrival(
+                from_id, scene_idx, tr != nullptr ? tr->asRiseFall() : nullptr);
+          },
+          [&] { return cachedArrival(to_id, scene_idx, nullptr); },
+          out,
+          any,
+          best_prop);
+    }
+    return out;
+  }
   forEachSceneQuery(
       *this,
       [&](const sta::SceneSeq& scenes, const sta::DcalcAPIndex dcalc_ap) {
-        const float a_to = sta::delayAsFloat(
-            sta->arrival(to_v, sta::RiseFallBoth::riseFall(), scenes, max));
-        if (sta::fuzzyInf(a_to)) {
-          return;
-        }
-        if (arc_set == nullptr) {
-          const float a_from = sta::delayAsFloat(
-              sta->arrival(from_v, sta::RiseFallBoth::riseFall(), scenes, max));
-          if (sta::fuzzyInf(a_from)) {
-            return;
-          }
-          if (!any || a_from > best_prop) {
-            out = {.a_from = a_from, .d = 0.0f, .a_to = a_to};
-            best_prop = a_from;
-            any = true;
-          }
-          return;
-        }
-        for (sta::TimingArc* arc : arc_set->arcs()) {
-          const float a_from = sta::delayAsFloat(sta->arrival(
-              from_v, toRiseFallBoth(arc->fromEdge()), scenes, max));
-          if (sta::fuzzyInf(a_from)) {
-            continue;
-          }
-          const float d
-              = sta::delayAsFloat(graph->arcDelay(edge, arc, dcalc_ap));
-          const float prop = a_from + d;
-          if (!any || prop > best_prop) {
-            out = {.a_from = a_from, .d = d, .a_to = a_to};
-            best_prop = prop;
-            any = true;
-          }
-        }
+        accumulateConsistentArcRead(
+            *this,
+            edge,
+            arc_set,
+            dcalc_ap,
+            [&](const sta::Transition* tr) {
+              const sta::RiseFallBoth* rf = tr != nullptr
+                                                ? toRiseFallBoth(tr)
+                                                : sta::RiseFallBoth::riseFall();
+              return sta::delayAsFloat(sta->arrival(from_v, rf, scenes, max));
+            },
+            [&] {
+              return sta::delayAsFloat(sta->arrival(
+                  to_v, sta::RiseFallBoth::riseFall(), scenes, max));
+            },
+            out,
+            any,
+            best_prop);
       });
   return out;
 }
@@ -244,21 +325,42 @@ float LrState::arcSlack(sta::Edge* edge,
   if (arc_set == nullptr) {
     return worst;
   }
+  if (timing_cache_valid) {
+    const sta::VertexId from_id = graph->id(from_v);
+    const sta::VertexId to_id = graph->id(to_v);
+    for (size_t scene_idx = 0; scene_idx < scene_queries.size(); ++scene_idx) {
+      worst = accumulateArcSlack(
+          *this,
+          edge,
+          arc_set,
+          scene_queries[scene_idx].dcalc_ap,
+          [&](const sta::Transition* tr) {
+            return cachedArrival(from_id, scene_idx, tr->asRiseFall());
+          },
+          [&](const sta::Transition* tr) {
+            return cachedRequired(to_id, scene_idx, tr->asRiseFall());
+          },
+          worst);
+    }
+    return worst;
+  }
   forEachSceneQuery(
       *this,
       [&](const sta::SceneSeq& scenes, const sta::DcalcAPIndex dcalc_ap) {
-        for (sta::TimingArc* arc : arc_set->arcs()) {
-          const float a_from = sta::delayAsFloat(sta->arrival(
-              from_v, toRiseFallBoth(arc->fromEdge()), scenes, max));
-          const float q_to = sta::delayAsFloat(
-              sta->required(to_v, toRiseFallBoth(arc->toEdge()), scenes, max));
-          if (sta::fuzzyInf(a_from) || sta::fuzzyInf(q_to)) {
-            continue;
-          }
-          const float d
-              = sta::delayAsFloat(graph->arcDelay(edge, arc, dcalc_ap));
-          worst = std::min(worst, q_to - setup_slack_margin - a_from - d);
-        }
+        worst = accumulateArcSlack(
+            *this,
+            edge,
+            arc_set,
+            dcalc_ap,
+            [&](const sta::Transition* tr) {
+              return sta::delayAsFloat(
+                  sta->arrival(from_v, toRiseFallBoth(tr), scenes, max));
+            },
+            [&](const sta::Transition* tr) {
+              return sta::delayAsFloat(
+                  sta->required(to_v, toRiseFallBoth(tr), scenes, max));
+            },
+            worst);
       });
   return worst;
 }
@@ -370,13 +472,31 @@ void LrState::allocate()
   lambda_ends.resize(n_edges);
   lambda.assign(n_edges, 0.0f);
   edge_carry = {};
+  timing_cache_valid = false;
+  timing_cache_vertices = 0;
 
   scene_queries.clear();
+  scene_to_query_idx.clear();
+  has_generated_clocks = false;
   for (sta::Scene* scene : sta->scenes()) {
+    const int query_idx = static_cast<int>(scene_queries.size());
+    const size_t sta_scene_idx = scene->index();
+    if (sta_scene_idx >= scene_to_query_idx.size()) {
+      scene_to_query_idx.resize(sta_scene_idx + 1, -1);
+    }
+    scene_to_query_idx[sta_scene_idx] = query_idx;
     scene_queries.push_back({
         .scenes = sta->makeSceneSeq(scene),
         .dcalc_ap = scene->dcalcAnalysisPtIndex(max),
     });
+    if (!has_generated_clocks) {
+      for (const sta::Clock* clk : scene->sdc()->clocks()) {
+        if (clk->isGenerated()) {
+          has_generated_clocks = true;
+          break;
+        }
+      }
+    }
   }
 
   T = 0.0f;
@@ -392,6 +512,187 @@ void LrState::refreshLiveEdges()
 {
   edge_carry += carryMultipliers(
       liveEdgeEnds(*this, lambda.size()), lambda_ends, lambda);
+}
+
+void parallelForRange(utl::ThreadPool* thread_pool,
+                      const size_t total,
+                      const size_t min_parallel,
+                      const std::function<void(size_t, size_t)>& fn)
+{
+  if (total == 0) {
+    return;
+  }
+  const size_t threads
+      = thread_pool != nullptr ? thread_pool->threadCount() : 0;
+  if (threads == 0 || total < min_parallel) {
+    fn(0, total);
+    return;
+  }
+  const size_t chunks = std::min(total, threads * kChunksPerThread);
+  std::vector<std::pair<size_t, size_t>> ranges;
+  ranges.reserve(chunks);
+  for (size_t c = 0; c < chunks; ++c) {
+    ranges.emplace_back((c * total) / chunks, ((c + 1) * total) / chunks);
+  }
+  thread_pool->parallelFor(ranges, [&](const std::pair<size_t, size_t>& range) {
+    fn(range.first, range.second);
+  });
+}
+
+void LrState::scanVertexTimingRange(const size_t begin, const size_t end)
+{
+  const size_t n_scenes = scene_queries.size();
+  const sta::MinMax* req_min_max = max->opposite();
+  const sta::MinMax* min_mm = sta::MinMax::min();
+  const float arrival_init = max->initValue();
+  const float required_init = req_min_max->initValue();
+  const size_t scene_map_size = scene_to_query_idx.size();
+  const int* scene_map = scene_to_query_idx.data();
+  const bool fast_arrivals = !has_generated_clocks;
+
+  std::vector<std::array<sta::Arrival, kRfSlots>> arrivals(n_scenes);
+  std::vector<std::array<sta::Required, kRfSlots>> requireds(n_scenes);
+  for (size_t idx = begin; idx < end; ++idx) {
+    sta::Vertex* v = cached_vertices[idx];
+    const size_t vertex_id = static_cast<size_t>(graph->id(v));
+    for (size_t scene_idx = 0; scene_idx < n_scenes; ++scene_idx) {
+      arrivals[scene_idx].fill(arrival_init);
+      requireds[scene_idx].fill(required_init);
+    }
+    sta::Slack min_slack = min_mm->initValue();
+
+    sta::VertexPathIterator path_iter(v, sta);
+    while (path_iter.hasNext()) {
+      const sta::Path* path = path_iter.next();
+      if (path->minMax(sta) != max) {
+        continue;
+      }
+      const size_t sta_scene_idx = path->scene(sta)->index();
+      // Skip paths from scenes not in scene_queries.
+      if (sta_scene_idx >= scene_map_size) {
+        continue;
+      }
+      const int mapped_idx = scene_map[sta_scene_idx];
+      if (mapped_idx < 0) {
+        continue;
+      }
+      const size_t scene_idx = static_cast<size_t>(mapped_idx);
+      const size_t rf_idx = static_cast<size_t>(path->rfIndex(sta));
+      if (fast_arrivals) {
+        const sta::Arrival& path_arrival = path->arrival();
+        if (sta::delayGreater(
+                path_arrival, arrivals[scene_idx][rf_idx], max, sta)) {
+          arrivals[scene_idx][rf_idx] = path_arrival;
+        }
+        if (sta::delayGreater(
+                path_arrival, arrivals[scene_idx][kRfBothSlot], max, sta)) {
+          arrivals[scene_idx][kRfBothSlot] = path_arrival;
+        }
+      }
+      const sta::Required& path_required = path->required();
+      if (sta::delayGreater(
+              path_required, requireds[scene_idx][rf_idx], req_min_max, sta)) {
+        requireds[scene_idx][rf_idx] = path_required;
+      }
+      if (sta::delayGreater(path_required,
+                            requireds[scene_idx][kRfBothSlot],
+                            req_min_max,
+                            sta)) {
+        requireds[scene_idx][kRfBothSlot] = path_required;
+      }
+      const sta::Slack path_slack = path->slack(sta);
+      if (sta::delayLess(path_slack, min_slack, sta)) {
+        min_slack = path_slack;
+      }
+    }
+
+    const size_t base = vertex_id * n_scenes * kRfSlots;
+    for (size_t scene_idx = 0; scene_idx < n_scenes; ++scene_idx) {
+      const size_t offset = base + scene_idx * kRfSlots;
+      for (size_t slot = 0; slot < kRfSlots; ++slot) {
+        if (fast_arrivals) {
+          cached_arrivals[offset + slot]
+              = sta::delayAsFloat(arrivals[scene_idx][slot]);
+        }
+        cached_requireds[offset + slot]
+            = sta::delayAsFloat(requireds[scene_idx][slot]);
+      }
+    }
+    const float slack = sta::delayAsFloat(min_slack);
+    cached_vertex_slacks[vertex_id]
+        = sta::fuzzyInf(slack) ? slack : slack - setup_slack_margin;
+  }
+}
+
+void LrState::populateGenClkArrivals()
+{
+  const size_t n_scenes = scene_queries.size();
+  const size_t rise_slot = sta::RiseFall::riseIndex();
+  const size_t fall_slot = sta::RiseFall::fallIndex();
+  for (sta::Vertex* v : cached_vertices) {
+    const size_t vertex_id = static_cast<size_t>(graph->id(v));
+    const size_t base = vertex_id * n_scenes * kRfSlots;
+    for (size_t scene_idx = 0; scene_idx < n_scenes; ++scene_idx) {
+      const size_t offset = base + scene_idx * kRfSlots;
+      const sta::SceneSeq& scenes = scene_queries[scene_idx].scenes;
+      const sta::Arrival rise_arrival
+          = sta->arrival(v, sta::RiseFallBoth::rise(), scenes, max);
+      const sta::Arrival fall_arrival
+          = sta->arrival(v, sta::RiseFallBoth::fall(), scenes, max);
+      const sta::Arrival& both_arrival
+          = sta::delayGreater(fall_arrival, rise_arrival, max, sta)
+                ? fall_arrival
+                : rise_arrival;
+      cached_arrivals[offset + rise_slot] = sta::delayAsFloat(rise_arrival);
+      cached_arrivals[offset + fall_slot] = sta::delayAsFloat(fall_arrival);
+      cached_arrivals[offset + kRfBothSlot] = sta::delayAsFloat(both_arrival);
+    }
+  }
+}
+
+void LrState::refreshTimingCache(utl::ThreadPool* thread_pool)
+{
+  timing_cache_valid = false;
+  assert(graph != nullptr);
+  assert(sta != nullptr);
+  if (scene_queries.empty()) {
+    return;
+  }
+  sta->findRequireds();
+
+  cached_vertices.clear();
+  cached_vertices.reserve(static_cast<size_t>(graph->vertexCount()));
+  size_t max_vertex_id = 0;
+  sta::VertexIterator vit(graph);
+  while (vit.hasNext()) {
+    sta::Vertex* v = vit.next();
+    cached_vertices.push_back(v);
+    max_vertex_id
+        = std::max<size_t>(max_vertex_id, static_cast<size_t>(graph->id(v)));
+  }
+
+  const size_t n_verts = cached_vertices.empty() ? 0 : max_vertex_id + 1;
+  const size_t n_scenes = scene_queries.size();
+  timing_cache_vertices = n_verts;
+  cached_arrivals.assign(n_verts * n_scenes * kRfSlots, max->initValue());
+  cached_requireds.assign(n_verts * n_scenes * kRfSlots,
+                          max->opposite()->initValue());
+  cached_vertex_slacks.assign(n_verts, 0.0f);
+
+  parallelForRange(thread_pool,
+                   cached_vertices.size(),
+                   kMinParallelVertices,
+                   [this](const size_t begin, const size_t end) {
+                     scanVertexTimingRange(begin, end);
+                   });
+
+  // When generated clocks exist, populate arrivals via Sta::arrival() so
+  // generated-clock source paths are filtered identically to Sta::arrival().
+  if (has_generated_clocks) {
+    populateGenClkArrivals();
+  }
+
+  timing_cache_valid = true;
 }
 
 }  // namespace rsz

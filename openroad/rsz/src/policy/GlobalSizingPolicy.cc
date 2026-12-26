@@ -208,6 +208,7 @@ void GlobalSizingPolicy::iterate()
   sta_->checkCapacitancesPreamble(sta_->scenes());
   sta_->checkSlewsPreamble();
   state.allocate();
+  state.refreshTimingCache(thread_pool_.get());
 
   FlowProjection projection;
   BestTracker best_tracker;
@@ -252,10 +253,12 @@ void GlobalSizingPolicy::iterate()
   for (int iter = 0; iter < gs_config_.max_iterations; ++iter) {
     if (iter > 0) {
       state.refreshLiveEdges();
+      state.refreshTimingCache(thread_pool_.get());
       // Update dual multipliers using the phase of the sweep that produced the
       // current slacks (so the first power-phase iteration finishes reacting to
       // the last timing-phase sweep before switching exponents).
-      updateLambdaSharmaArcSlack(state, prev_sweep_power_phase);
+      updateLambdaSharmaArcSlack(
+          state, prev_sweep_power_phase, thread_pool_.get());
       projection.project(state);
     }
 
