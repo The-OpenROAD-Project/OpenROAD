@@ -5,8 +5,8 @@
 // can read every endpoint, so a design with many endpoints gets fewer
 // rows, about 100 endpoints read an iteration, within 10 and 1,000.
 
-#include "RepairHold.hh"
 #include "gtest/gtest.h"
+#include "legacy/policy/RepairHold.hh"
 
 namespace rsz {
 namespace {

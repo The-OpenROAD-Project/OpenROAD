@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026-2026, The OpenROAD Authors
 
-#include "SizeDownFanoutGenerator.hh"
+#include "move/SizeDownFanoutGenerator.hh"
 
 #include <algorithm>
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
 
-#include "MoveCommitter.hh"
-#include "MoveGenerator.hh"
-#include "OptimizerTypes.hh"
-#include "SizeDownFanoutCandidate.hh"
 #include "db_sta/dbSta.hh"
+#include "engine/MoveCommitter.hh"
+#include "engine/OptimizerTypes.hh"
+#include "move/MoveCandidate.hh"
+#include "move/MoveGenerator.hh"
+#include "move/SizeDownFanoutCandidate.hh"
 #include "rsz/Resizer.hh"
 #include "sta/ContainerHelpers.hh"
 #include "sta/Delay.hh"
@@ -34,7 +36,10 @@ namespace rsz {
 namespace {
 
 using utl::RSZ;
+using RankedCellsCache
+    = std::map<std::pair<const sta::LibertyPort*, int>, sta::LibertyCellSeq>;
 
+// The target driver and the scene the load checks of prepareInputs() read.
 struct SizeDownFanoutContext
 {
   Resizer& resizer;
@@ -45,27 +50,17 @@ struct SizeDownFanoutContext
   sta::Vertex* drvr_vertex{nullptr};
   const sta::Scene* scene{nullptr};
   const sta::MinMax* min_max{nullptr};
-};
-
-struct SizeDownFanoutLoadContext
-{
-  sta::Pin* load_pin{nullptr};
-  sta::LibertyPort* load_port{nullptr};
-  sta::LibertyCell* load_cell{nullptr};
-  sta::Instance* load_inst{nullptr};
-  sta::Slack load_slack{0.0};
-  sta::Slack delay_budget{0.0};
   int lib_ap{0};
-  float input_cap{0.0f};
 };
 
-struct SizeDownFanoutOutputProfile
+// The current timing of one output of a fanout load.
+struct SizeDownOutput
 {
-  std::vector<const sta::Pin*> output_pins;
-  std::vector<float> output_caps;
-  std::vector<float> output_slew_factors;
-  std::vector<float> output_delays;
-  std::vector<std::string> output_port_names;
+  const sta::Pin* pin{nullptr};
+  std::string port_name;
+  float cap{0.0f};
+  float slew_factor{0.0f};
+  float delay{0.0f};
 };
 
 bool resolveDriverContext(SizeDownFanoutContext& ctx)
@@ -77,15 +72,16 @@ bool resolveDriverContext(SizeDownFanoutContext& ctx)
   }
 
   ctx.drvr_port = ctx.resizer.network()->libertyPort(ctx.drvr_pin);
-  // Use the Target accessors (as every other generator does) rather than
-  // dereferencing endpoint_path directly: activeScene() prefers the stable
-  // Target::scene field and minMax() falls back to the resizer's analysis mode,
-  // avoiding a SIGSEGV when endpoint_path is stale after earlier moves in the
-  // sequence have perturbed the timing graph.
+  // Use the Target accessors: endpoint_path can be stale after earlier moves,
+  // and reading it would crash.
   ctx.scene = ctx.target.activeScene(ctx.resizer);
   ctx.min_max = ctx.target.minMax(ctx.resizer);
-  return ctx.drvr_port != nullptr && ctx.scene != nullptr
-         && ctx.min_max != nullptr;
+  if (ctx.drvr_port == nullptr || ctx.scene == nullptr
+      || ctx.min_max == nullptr) {
+    return false;
+  }
+  ctx.lib_ap = ctx.scene->libertyIndex(ctx.min_max);
+  return true;
 }
 
 std::vector<std::pair<sta::Vertex*, sta::Slack>> sortedFanoutSlacks(
@@ -148,37 +144,36 @@ std::vector<const sta::Pin*> getOutputPins(const SizeDownFanoutContext& ctx,
   return outputs;
 }
 
-bool resolveLoadContext(const SizeDownFanoutContext& ctx,
-                        sta::Vertex* load_vertex,
-                        const sta::Slack load_slack,
-                        SizeDownFanoutLoadContext& load_ctx)
+// The load of load_vertex if its cell may change: its pin, port, cell,
+// instance and input capacitance.
+bool resolveLoad(const SizeDownFanoutContext& ctx,
+                 sta::Vertex* load_vertex,
+                 const sta::Slack load_slack,
+                 SizeDownFanoutLoad& load)
 {
-  load_ctx.load_pin = load_vertex->pin();
-  load_ctx.load_port = ctx.resizer.network()->libertyPort(load_ctx.load_pin);
-  if (load_ctx.load_port == nullptr) {
+  load.load_pin = load_vertex->pin();
+  load.load_port = ctx.resizer.network()->libertyPort(load.load_pin);
+  if (load.load_port == nullptr) {
     return false;
   }
 
-  load_ctx.load_cell = load_ctx.load_port->libertyCell();
-  load_ctx.load_inst = ctx.resizer.network()->instance(load_ctx.load_pin);
-  if (load_ctx.load_inst == nullptr || ctx.resizer.dontTouch(load_ctx.load_inst)
-      || ctx.resizer.isFixed(load_ctx.load_inst)
-      || !ctx.resizer.isLogicStdCell(load_ctx.load_inst)) {
+  load.current_cell = load.load_port->libertyCell();
+  load.load_inst = ctx.resizer.network()->instance(load.load_pin);
+  if (load.load_inst == nullptr || ctx.resizer.dontTouch(load.load_inst)
+      || ctx.resizer.isFixed(load.load_inst)
+      || !ctx.resizer.isLogicStdCell(load.load_inst)) {
     return false;
   }
 
-  load_ctx.load_slack = load_slack;
-  load_ctx.lib_ap = ctx.scene->libertyIndex(ctx.min_max);
-  // scenePort() is nullable (a port need not resolve at every liberty/corner
-  // index, e.g. multi-Vt libraries); guard it before dereferencing for the
-  // capacitance to avoid a SIGSEGV.
+  load.load_slack = load_slack;
+  // scenePort() can be null, for example in multi-VT libraries.
   const sta::LibertyPort* load_scene_port
-      = static_cast<const sta::LibertyPort*>(load_ctx.load_port)
-            ->scenePort(load_ctx.lib_ap);
+      = static_cast<const sta::LibertyPort*>(load.load_port)
+            ->scenePort(ctx.lib_ap);
   if (load_scene_port == nullptr) {
     return false;
   }
-  load_ctx.input_cap = load_scene_port->capacitance();
+  load.input_cap = load_scene_port->capacitance();
   return true;
 }
 
@@ -309,31 +304,40 @@ bool checkMaxSlewViolation(const SizeDownFanoutContext& ctx,
   return false;
 }
 
-sta::LibertyCellSeq rankSwappableCells(
+// Reuse the scene-specific ranking of replacement cells for this load port.
+const sta::LibertyCellSeq& rankSwappableCells(
     const SizeDownFanoutContext& ctx,
-    const SizeDownFanoutLoadContext& load_ctx)
+    const SizeDownFanoutLoad& load,
+    RankedCellsCache& ranked_cells_cache)
 {
-  const std::string& load_port_name = load_ctx.load_port->name();
-  sta::LibertyCellSeq swappable_cells
-      = load_ctx.load_cell->isBuffer()
-            ? ctx.resizer.getFastBufferSizes(load_ctx.load_cell)
-            : ctx.resizer.getSwappableCells(load_ctx.load_cell);
+  const std::pair<const sta::LibertyPort*, int> key{load.load_port, ctx.lib_ap};
+  const std::pair<RankedCellsCache::iterator, bool> cached
+      = ranked_cells_cache.try_emplace(key);
+  if (!cached.second) {           // bool insertion flag: false means cache hit.
+    return cached.first->second;  // iterator's LibertyCellSeq value.
+  }
+
+  const std::string& load_port_name = load.load_port->name();
+  sta::LibertyCellSeq& swappable_cells
+      = cached.first->second;  // iterator's LibertyCellSeq value.
+  swappable_cells = load.current_cell->isBuffer()
+                        ? ctx.resizer.getFastBufferSizes(load.current_cell)
+                        : ctx.resizer.getSwappableCells(load.current_cell);
 
   if (swappable_cells.size() > 1) {
     sort(&swappable_cells,
-         [&load_ctx, load_port_name](const sta::LibertyCell* cell1,
-                                     const sta::LibertyCell* cell2) {
-           // findLibertyPort() and scenePort() are both nullable (a swappable
-           // cell may lack the load port, or the port may not resolve at this
-           // liberty index); rank any such cell last so it's never chosen.
+         [&ctx, load_port_name](const sta::LibertyCell* cell1,
+                                const sta::LibertyCell* cell2) {
+           // A cell without the load port or its scene port ranks last and is
+           // never chosen.
            const sta::LibertyPort* raw1 = static_cast<const sta::LibertyPort*>(
                cell1->findLibertyPort(load_port_name));
            const sta::LibertyPort* raw2 = static_cast<const sta::LibertyPort*>(
                cell2->findLibertyPort(load_port_name));
            const sta::LibertyPort* port1
-               = raw1 != nullptr ? raw1->scenePort(load_ctx.lib_ap) : nullptr;
+               = raw1 != nullptr ? raw1->scenePort(ctx.lib_ap) : nullptr;
            const sta::LibertyPort* port2
-               = raw2 != nullptr ? raw2->scenePort(load_ctx.lib_ap) : nullptr;
+               = raw2 != nullptr ? raw2->scenePort(ctx.lib_ap) : nullptr;
            if (port1 == nullptr || port2 == nullptr) {
              return port1 != nullptr;
            }
@@ -349,7 +353,7 @@ sta::LibertyCellSeq rankSwappableCells(
 }
 
 void logSwappableCells(const SizeDownFanoutContext& ctx,
-                       const SizeDownFanoutLoadContext& load_ctx,
+                       const SizeDownFanoutLoad& load,
                        const sta::LibertyCellSeq& swappable_cells)
 {
   if (ctx.resizer.logger()->debugCheck(RSZ, "size_down_fanout_move", 3)) {
@@ -358,11 +362,11 @@ void logSwappableCells(const SizeDownFanoutContext& ctx,
       if (!swappable_names.empty()) {
         swappable_names += " ";
       }
-      if (swappable == load_ctx.load_cell) {
+      if (swappable == load.current_cell) {
         swappable_names += "*";
       }
       swappable_names += swappable->name();
-      if (swappable == load_ctx.load_cell) {
+      if (swappable == load.current_cell) {
         swappable_names += "*";
       }
     }
@@ -371,66 +375,59 @@ void logSwappableCells(const SizeDownFanoutContext& ctx,
                "size_down_fanout_move",
                3,
                "size_down_fanout fanout {} swaps={}",
-               ctx.resizer.network()->pathName(load_ctx.load_pin),
+               ctx.resizer.network()->pathName(load.load_pin),
                swappable_names.c_str());
   }
 }
 
-SizeDownFanoutOutputProfile buildOutputProfile(
-    const SizeDownFanoutContext& ctx,
-    const SizeDownFanoutLoadContext& load_ctx)
+std::vector<SizeDownOutput> measureOutputs(const SizeDownFanoutContext& ctx,
+                                           const SizeDownFanoutLoad& load)
 {
-  SizeDownFanoutOutputProfile profile;
-  profile.output_pins = getOutputPins(ctx, load_ctx.load_inst);
-  profile.output_caps.reserve(profile.output_pins.size());
-  profile.output_slew_factors.reserve(profile.output_pins.size());
-  profile.output_delays.reserve(profile.output_pins.size());
-  profile.output_port_names.reserve(profile.output_pins.size());
-
-  for (const sta::Pin* output_pin : profile.output_pins) {
+  std::vector<SizeDownOutput> outputs;
+  for (const sta::Pin* output_pin : getOutputPins(ctx, load.load_inst)) {
     sta::LibertyPort* output_port
         = ctx.resizer.network()->libertyPort(output_pin);
-    profile.output_port_names.push_back(output_port->name());
-
-    const float output_load_cap = ctx.resizer.sta()->graphDelayCalc()->loadCap(
+    SizeDownOutput& output = outputs.emplace_back();
+    output.pin = output_pin;
+    output.port_name = output_port->name();
+    output.cap = ctx.resizer.sta()->graphDelayCalc()->loadCap(
         output_pin, ctx.scene, ctx.min_max);
-    profile.output_caps.push_back(output_load_cap);
 
-    const float output_slew = ctx.resizer.sta()->slew(
-        ctx.resizer.graph()->pinLoadVertex(output_pin),
-        sta::RiseFallBoth::riseFall(),
-        ctx.resizer.sta()->scenes(),
-        ctx.resizer.maxAnalysisMode());
-    profile.output_slew_factors.push_back(
-        computeElmoreSlewFactor(ctx, output_pin, output_port, output_load_cap));
+    output.slew_factor
+        = computeElmoreSlewFactor(ctx, output_pin, output_port, output.cap);
+    output.delay = ctx.resizer.gateDelay(
+        output_port, output.cap, ctx.scene, ctx.min_max);
 
-    const float load_delay = ctx.resizer.gateDelay(
-        output_port, output_load_cap, ctx.scene, ctx.min_max);
-    profile.output_delays.push_back(load_delay);
-
+    // Query STA slew only when this debug message is enabled.
     debugPrint(ctx.resizer.logger(),
                RSZ,
                "size_down_fanout_move",
                4,
                " current {}->{} gate={} delay={} cap={} slew={} slack={}",
-               ctx.resizer.network()->pathName(load_ctx.load_pin),
+               ctx.resizer.network()->pathName(load.load_pin),
                ctx.resizer.network()->pathName(output_pin),
-               load_ctx.load_cell->name(),
-               delayAsString(load_delay, 3, ctx.resizer.staState()),
-               output_load_cap,
-               delayAsString(output_slew, 3, ctx.resizer.staState()),
-               delayAsString(load_ctx.load_slack, 3, ctx.resizer.staState()));
+               load.current_cell->name(),
+               delayAsString(output.delay, 3, ctx.resizer.staState()),
+               output.cap,
+               delayAsString(ctx.resizer.sta()->slew(
+                                 ctx.resizer.graph()->pinLoadVertex(output_pin),
+                                 sta::RiseFallBoth::riseFall(),
+                                 ctx.resizer.sta()->scenes(),
+                                 ctx.resizer.maxAnalysisMode()),
+                             3,
+                             ctx.resizer.staState()),
+               delayAsString(load.load_slack, 3, ctx.resizer.staState()));
   }
 
-  return profile;
+  return outputs;
 }
 
 sta::Slack computeDelayBudget(const SizeDownFanoutContext& ctx,
-                              const SizeDownFanoutLoadContext& load_ctx)
+                              const SizeDownFanoutLoad& load)
 {
-  if (load_ctx.load_cell->isSequential()) {
+  if (load.current_cell->isSequential()) {
     const sta::Slack worst_output_slack
-        = getWorstOutputSlack(ctx, load_ctx.load_inst);
+        = getWorstOutputSlack(ctx, load.load_inst);
     debugPrint(
         ctx.resizer.logger(),
         RSZ,
@@ -438,14 +435,12 @@ sta::Slack computeDelayBudget(const SizeDownFanoutContext& ctx,
         4,
         " Sequential element: using worst output slack: {} (pin slack: {})",
         delayAsString(worst_output_slack, 3, ctx.resizer.staState()),
-        delayAsString(load_ctx.load_slack, 3, ctx.resizer.staState()));
+        delayAsString(load.load_slack, 3, ctx.resizer.staState()));
     return worst_output_slack;
   }
 
-  const sta::Slack worst_input_slack
-      = getWorstInputSlack(ctx, load_ctx.load_inst);
-  const sta::Slack delay_budget
-      = std::min(load_ctx.load_slack, worst_input_slack);
+  const sta::Slack worst_input_slack = getWorstInputSlack(ctx, load.load_inst);
+  const sta::Slack delay_budget = std::min(load.load_slack, worst_input_slack);
   debugPrint(ctx.resizer.logger(),
              RSZ,
              "size_down_fanout_move",
@@ -453,23 +448,23 @@ sta::Slack computeDelayBudget(const SizeDownFanoutContext& ctx,
              " Combinational gate: using worst input slack: {} (pin slack: {}, "
              "worst input: {})",
              delayAsString(delay_budget, 3, ctx.resizer.staState()),
-             delayAsString(load_ctx.load_slack, 3, ctx.resizer.staState()),
+             delayAsString(load.load_slack, 3, ctx.resizer.staState()),
              delayAsString(worst_input_slack, 3, ctx.resizer.staState()));
   return delay_budget;
 }
 
-float candidateInputCap(const SizeDownFanoutLoadContext& load_ctx,
+float candidateInputCap(const SizeDownFanoutContext& ctx,
+                        const SizeDownFanoutLoad& load,
                         sta::LibertyCell* cell)
 {
-  // Both lookups are nullable; a cell that lacks the load port (or whose port
-  // doesn't resolve at this liberty index) is treated as maximally costly so it
-  // is never preferred as a replacement, rather than crashing.
+  // A cell without the load port or its scene port costs the most and is never
+  // preferred.
   const sta::LibertyPort* port = static_cast<const sta::LibertyPort*>(
-      cell->findLibertyPort(load_ctx.load_port->name()));
+      cell->findLibertyPort(load.load_port->name()));
   if (port == nullptr) {
     return sta::INF;
   }
-  const sta::LibertyPort* scene_port = port->scenePort(load_ctx.lib_ap);
+  const sta::LibertyPort* scene_port = port->scenePort(ctx.lib_ap);
   if (scene_port == nullptr) {
     return sta::INF;
   }
@@ -477,24 +472,19 @@ float candidateInputCap(const SizeDownFanoutLoadContext& load_ctx,
 }
 
 bool violatesOutputLimits(const SizeDownFanoutContext& ctx,
-                          const SizeDownFanoutOutputProfile& profile,
+                          const std::vector<SizeDownOutput>& outputs,
                           sta::LibertyCell* swappable)
 {
-  for (size_t i = 0; i < profile.output_pins.size(); ++i) {
+  for (const SizeDownOutput& output : outputs) {
     sta::LibertyPort* output_port
-        = swappable->findLibertyPort(profile.output_port_names[i]);
-    // A swappable cell lacking this output port can't be validated; reject it
-    // (findLibertyPort is nullable and is dereferenced in the cap/slew checks).
+        = swappable->findLibertyPort(output.port_name);
+    // A cell without this output port cannot be checked; reject it.
     if (output_port == nullptr) {
       return true;
     }
-    if (checkMaxCapViolation(
-            ctx, profile.output_pins[i], output_port, profile.output_caps[i])
-        || checkMaxSlewViolation(ctx,
-                                 profile.output_pins[i],
-                                 output_port,
-                                 profile.output_slew_factors[i],
-                                 profile.output_caps[i])) {
+    if (checkMaxCapViolation(ctx, output.pin, output_port, output.cap)
+        || checkMaxSlewViolation(
+            ctx, output.pin, output_port, output.slew_factor, output.cap)) {
       return true;
     }
   }
@@ -502,173 +492,147 @@ bool violatesOutputLimits(const SizeDownFanoutContext& ctx,
 }
 
 float computeDriverDelayDelta(const SizeDownFanoutContext& ctx,
-                              const SizeDownFanoutLoadContext& load_ctx,
+                              const SizeDownFanoutLoad& load,
                               sta::LibertyCell* swappable)
 {
   return -ctx.drvr_port->driveResistance()
-         * (load_ctx.input_cap - candidateInputCap(load_ctx, swappable));
+         * (load.input_cap - candidateInputCap(ctx, load, swappable));
 }
 
 float computeWorstDelayChange(const SizeDownFanoutContext& ctx,
-                              const SizeDownFanoutLoadContext& load_ctx,
-                              const SizeDownFanoutOutputProfile& profile,
+                              const SizeDownFanoutLoad& load,
+                              const std::vector<SizeDownOutput>& outputs,
                               sta::LibertyCell* swappable)
 {
-  const float drvr_delta_delay
-      = computeDriverDelayDelta(ctx, load_ctx, swappable);
+  const float drvr_delta_delay = computeDriverDelayDelta(ctx, load, swappable);
   float worst_delay_change = -sta::INF;
-  for (size_t output_index = 0; output_index < profile.output_pins.size();
-       ++output_index) {
+  for (const SizeDownOutput& output : outputs) {
     sta::LibertyPort* output_port
-        = swappable->findLibertyPort(profile.output_port_names[output_index]);
+        = swappable->findLibertyPort(output.port_name);
     const float new_load_delay = ctx.resizer.gateDelay(
-        output_port, profile.output_caps[output_index], ctx.scene, ctx.min_max);
+        output_port, output.cap, ctx.scene, ctx.min_max);
     const float delay_change
-        = load_ctx.load_cell->isSequential()
-              ? new_load_delay - profile.output_delays[output_index]
-              : new_load_delay + drvr_delta_delay
-                    - profile.output_delays[output_index];
+        = load.current_cell->isSequential()
+              ? new_load_delay - output.delay
+              : new_load_delay + drvr_delta_delay - output.delay;
     worst_delay_change = std::max(worst_delay_change, delay_change);
   }
   return worst_delay_change;
 }
 
-bool fitsDelayBudget(const SizeDownFanoutContext& ctx,
-                     const SizeDownFanoutLoadContext& load_ctx,
-                     const SizeDownFanoutOutputProfile& profile,
-                     sta::LibertyCell* swappable)
+// The measurements of one smaller cell: its output limits and the worst
+// delay change of its outputs, for generate() to judge against the budget.
+SizeDownFanoutCellOption measureCellOption(
+    const SizeDownFanoutContext& ctx,
+    const SizeDownFanoutLoad& load,
+    const std::vector<SizeDownOutput>& outputs,
+    const sta::LibertyPort* current_scene_port,
+    const SelectedArc& arc,
+    sta::LibertyCell* cell)
 {
-  const float drvr_delta_delay
-      = computeDriverDelayDelta(ctx, load_ctx, swappable);
-  const float worst_delay_change
-      = computeWorstDelayChange(ctx, load_ctx, profile, swappable);
-  sta::LibertyPort* first_output_port
-      = swappable->findLibertyPort(profile.output_port_names[0]);
-  const float first_new_load_delay = ctx.resizer.gateDelay(
-      first_output_port, profile.output_caps[0], ctx.scene, ctx.min_max);
-
-  debugPrint(
-      ctx.resizer.logger(),
-      RSZ,
-      "size_down_fanout_move",
-      4,
-      " new delay {}->{} gate={} drvr_delta {} + new_delay {} - old_delay "
-      "{} < slack {} ({} < {})",
-      ctx.resizer.network()->pathName(load_ctx.load_pin),
-      ctx.resizer.network()->pathName(profile.output_pins[0]),
-      swappable->name(),
-      delayAsString(drvr_delta_delay, 3, ctx.resizer.staState()),
-      delayAsString(first_new_load_delay, 3, ctx.resizer.staState()),
-      delayAsString(profile.output_delays[0], 3, ctx.resizer.staState()),
-      delayAsString(load_ctx.delay_budget, 3, ctx.resizer.staState()),
-      delayAsString(worst_delay_change, 3, ctx.resizer.staState()),
-      delayAsString(load_ctx.delay_budget, 3, ctx.resizer.staState()));
-
-  const bool violates_budget
-      = (load_ctx.delay_budget > 0
-         && worst_delay_change > load_ctx.delay_budget)
-        || (load_ctx.delay_budget < 0 && worst_delay_change > 0);
-  if (violates_budget) {
+  SizeDownFanoutCellOption option{
+      .cell = cell,
+      .input_cap = candidateInputCap(ctx, load, cell),
+      .violates_output_limits = violatesOutputLimits(ctx, outputs, cell),
+  };
+  // A cell past a limit is out whatever its delay.
+  if (!option.violates_output_limits) {
+    option.worst_delay_change
+        = computeWorstDelayChange(ctx, load, outputs, cell);
     debugPrint(
         ctx.resizer.logger(),
         RSZ,
         "size_down_fanout_move",
         4,
-        " skip based on delay {}->{} gate={} drvr_delta {} + new_delay {} "
-        "- old_delay {} < slack {} ({} < {})",
-        ctx.resizer.network()->pathName(load_ctx.load_pin),
-        ctx.resizer.network()->pathName(profile.output_pins[0]),
-        swappable->name(),
-        delayAsString(drvr_delta_delay, 3, ctx.resizer.staState()),
-        delayAsString(first_new_load_delay, 3, ctx.resizer.staState()),
-        delayAsString(profile.output_delays[0], 3, ctx.resizer.staState()),
-        delayAsString(load_ctx.delay_budget, 3, ctx.resizer.staState()),
-        delayAsString(worst_delay_change, 3, ctx.resizer.staState()),
-        delayAsString(load_ctx.delay_budget, 3, ctx.resizer.staState()));
+        " new delay {} gate={} drvr_delta {} worst change {} budget {}",
+        ctx.resizer.network()->pathName(load.load_pin),
+        cell->name(),
+        delayAsString(computeDriverDelayDelta(ctx, load, cell),
+                      3,
+                      ctx.resizer.staState()),
+        delayAsString(option.worst_delay_change, 3, ctx.resizer.staState()),
+        delayAsString(load.delay_budget, 3, ctx.resizer.staState()));
   }
-  return !violates_budget;
+
+  sta::LibertyCell* scene_cell = cell->sceneCell(arc.scene, arc.min_max);
+  const sta::LibertyPort* scene_port
+      = scene_cell != nullptr
+            ? scene_cell->findLibertyPort(load.load_port->name())
+            : nullptr;
+  if (current_scene_port != nullptr && scene_port != nullptr) {
+    option.target_load_delta
+        = scene_port->capacitance() - current_scene_port->capacitance();
+  }
+  return option;
 }
 
-sta::LibertyCell* selectReplacementCell(
+// The measurements of one load and of the cell it steps down to; null when
+// the load cannot change or no cell is smaller at no more area.
+std::shared_ptr<const SizeDownFanoutLoad> measureLoad(
     const SizeDownFanoutContext& ctx,
-    const SizeDownFanoutLoadContext& load_ctx,
-    const sta::LibertyCellSeq& swappable_cells,
-    const SizeDownFanoutOutputProfile& profile)
+    const SelectedArc& arc,
+    sta::Vertex* load_vertex,
+    const sta::Slack load_slack,
+    RankedCellsCache& ranked_cells_cache)
 {
-  // Step down a single drive strength: the largest cell still smaller than the
-  // current one, mirroring how size_up takes the next-stronger cell rather than
-  // the family maximum.  Taking one step (instead of jumping to the minimum-cap
-  // cell) keeps the per-load change small so it is more likely to fit the delay
-  // budget and commit.  The candidate is accepted only if it stays within the
-  // max-cap/slew output limits and the per-load delay budget; the full timing
-  // assessment is left to STA and the repair loop.
+  SizeDownFanoutLoad load;
+  if (!resolveLoad(ctx, load_vertex, load_slack, load)) {
+    return nullptr;
+  }
+
+  load.delay_budget = computeDelayBudget(ctx, load);
+  const sta::LibertyCellSeq& swappable_cells
+      = rankSwappableCells(ctx, load, ranked_cells_cache);
+  logSwappableCells(ctx, load, swappable_cells);
+
+  // Step down one drive strength: of the cells with a smaller input pin at no
+  // more area, the largest pin, as size-up takes the next stronger cell.  One
+  // step keeps the load change small, so it fits the delay budget more often.
+  // >= picks the last of equal-capacitance cells, the one with the lower
+  // intrinsic delay.
   sta::LibertyCell* step_down = nullptr;
-  float step_cap = -1.0f;
+  float step_down_cap = 0.0f;
   for (sta::LibertyCell* swappable : swappable_cells) {
-    if (swappable == load_ctx.load_cell) {
+    const float input_cap = candidateInputCap(ctx, load, swappable);
+    if (swappable == load.current_cell || input_cap >= load.input_cap
+        || swappable->area() > load.current_cell->area()) {
       continue;
     }
-    const float cap = candidateInputCap(load_ctx, swappable);
-    // Use >= so that among cells of equal input capacitance the last one wins:
-    // rankSwappableCells orders equal-cap cells with the smaller intrinsic
-    // delay last, so this keeps the better candidate for that capacitance step.
-    // Allow equal area (<=) so a Vt swap, which keeps the same footprint while
-    // lowering the input capacitance, is still accepted as a candidate.
-    if (cap < load_ctx.input_cap && cap >= step_cap
-        && swappable->area() <= load_ctx.load_cell->area()) {
-      step_cap = cap;
+    if (step_down == nullptr || input_cap >= step_down_cap) {
       step_down = swappable;
+      step_down_cap = input_cap;
     }
   }
-  if (step_down != nullptr
-      && (violatesOutputLimits(ctx, profile, step_down)
-          || !fitsDelayBudget(ctx, load_ctx, profile, step_down))) {
-    return nullptr;
-  }
-  return step_down;
-}
-
-std::unique_ptr<MoveCandidate> buildCandidate(const SizeDownFanoutContext& ctx,
-                                              sta::Vertex* load_vertex,
-                                              const sta::Slack load_slack)
-{
-  SizeDownFanoutLoadContext load_ctx;
-  if (!resolveLoadContext(ctx, load_vertex, load_slack, load_ctx)) {
-    return nullptr;
-  }
-
-  load_ctx.delay_budget = computeDelayBudget(ctx, load_ctx);
-  const sta::LibertyCellSeq swappable_cells = rankSwappableCells(ctx, load_ctx);
-  logSwappableCells(ctx, load_ctx, swappable_cells);
-  const SizeDownFanoutOutputProfile profile = buildOutputProfile(ctx, load_ctx);
-  sta::LibertyCell* replacement
-      = selectReplacementCell(ctx, load_ctx, swappable_cells, profile);
-  if (replacement == nullptr) {
+  if (step_down == nullptr) {
     debugPrint(ctx.resizer.logger(),
                RSZ,
                "size_down_fanout_move",
                3,
                "REJECT SizeDownFanoutMove {} -> {}: ({} -> {}) slack={}",
                ctx.resizer.network()->pathName(ctx.drvr_pin),
-               ctx.resizer.network()->pathName(load_ctx.load_pin),
-               load_ctx.load_cell->name(),
+               ctx.resizer.network()->pathName(load.load_pin),
+               load.current_cell->name(),
                "none",
-               delayAsString(load_ctx.load_slack, 3, ctx.resizer.staState()));
+               delayAsString(load.load_slack, 3, ctx.resizer.staState()));
     return nullptr;
   }
 
-  return std::make_unique<SizeDownFanoutCandidate>(ctx.resizer,
-                                                   ctx.target,
-                                                   ctx.drvr_pin,
-                                                   load_ctx.load_inst,
-                                                   load_ctx.load_pin,
-                                                   load_ctx.load_cell,
-                                                   replacement,
-                                                   load_ctx.load_slack);
+  const std::vector<SizeDownOutput> outputs = measureOutputs(ctx, load);
+  sta::LibertyCell* current
+      = load.current_cell->sceneCell(arc.scene, arc.min_max);
+  const sta::LibertyPort* current_scene_port
+      = current != nullptr ? current->findLibertyPort(load.load_port->name())
+                           : nullptr;
+
+  load.step_down = measureCellOption(
+      ctx, load, outputs, current_scene_port, arc, step_down);
+  return std::make_shared<const SizeDownFanoutLoad>(load);
 }
 
-std::vector<std::unique_ptr<MoveCandidate>> buildCandidates(
-    const SizeDownFanoutContext& ctx)
+std::vector<std::shared_ptr<const SizeDownFanoutLoad>> measureLoads(
+    const SizeDownFanoutContext& ctx,
+    const SelectedArc& arc,
+    RankedCellsCache& ranked_cells_cache)
 {
   debugPrint(ctx.resizer.logger(),
              RSZ,
@@ -677,26 +641,27 @@ std::vector<std::unique_ptr<MoveCandidate>> buildCandidates(
              "sizing down for crit fanout {}",
              ctx.resizer.network()->pathName(ctx.drvr_pin));
 
-  auto fanout_slacks = sortedFanoutSlacks(ctx);
+  const std::vector<std::pair<sta::Vertex*, sta::Slack>> fanout_slacks
+      = sortedFanoutSlacks(ctx);
 
-  std::vector<std::unique_ptr<MoveCandidate>> candidates;
+  std::vector<std::shared_ptr<const SizeDownFanoutLoad>> loads;
   for (const auto& [load_vertex, load_slack] : fanout_slacks) {
-    auto candidate = buildCandidate(ctx, load_vertex, load_slack);
-    if (!candidate) {
-      continue;
+    std::shared_ptr<const SizeDownFanoutLoad> load
+        = measureLoad(ctx, arc, load_vertex, load_slack, ranked_cells_cache);
+    if (load != nullptr) {
+      loads.push_back(std::move(load));
     }
+  }
+  return loads;
+}
 
-    candidates.push_back(std::move(candidate));
-  }
-  if (candidates.empty()) {
-    debugPrint(ctx.resizer.logger(),
-               RSZ,
-               "size_down_fanout_move",
-               2,
-               "REJECT SizeDownFanoutMove {}: Couldn't size down any gates",
-               ctx.resizer.network()->pathName(ctx.drvr_pin));
-  }
-  return candidates;
+// A positive budget bounds the delay change; zero or a negative one allows no
+// growth.
+bool fitsDelayBudget(const sta::Slack delay_budget,
+                     const float worst_delay_change)
+{
+  return delay_budget > 0 ? worst_delay_change <= delay_budget
+                          : worst_delay_change <= 0;
 }
 
 }  // namespace
@@ -707,16 +672,49 @@ SizeDownFanoutGenerator::SizeDownFanoutGenerator(
 {
 }
 
+bool SizeDownFanoutGenerator::isApplicable(const Target& target) const
+{
+  return MoveGenerator::isApplicable(target)
+         && target.estimator_context.has_value();
+}
+
+void SizeDownFanoutGenerator::prepareInputs(Target& target) const
+{
+  if (!target.estimator_context.has_value()) {
+    return;
+  }
+  SizeDownFanoutContext ctx{
+      .resizer = resizer_,
+      .committer = committer_,
+      .target = target,
+  };
+  if (!resolveDriverContext(ctx)) {
+    return;
+  }
+
+  target.size_down_fanout_loads = measureLoads(
+      ctx, target.estimator_context->target().arc, ranked_cells_cache_);
+}
+
 std::vector<std::unique_ptr<MoveCandidate>> SizeDownFanoutGenerator::generate(
     const Target& target)
 {
-  SizeDownFanoutContext ctx{
-      .resizer = resizer_, .committer = committer_, .target = target};
-  if (!resolveDriverContext(ctx)) {
-    return {};
-  }
+  // One drive step down per load, when it keeps the output limits and fits
+  // the load's delay budget.
+  std::vector<std::unique_ptr<MoveCandidate>> candidates;
+  for (const std::shared_ptr<const SizeDownFanoutLoad>& load :
+       target.size_down_fanout_loads) {
+    const SizeDownFanoutCellOption& step_down = load->step_down;
+    if (step_down.violates_output_limits
+        || !fitsDelayBudget(load->delay_budget, step_down.worst_delay_change)
+        || !step_down.target_load_delta.has_value()) {
+      continue;
+    }
 
-  return buildCandidates(ctx);
+    candidates.push_back(
+        std::make_unique<SizeDownFanoutCandidate>(resizer_, target, load));
+  }
+  return candidates;
 }
 
 }  // namespace rsz

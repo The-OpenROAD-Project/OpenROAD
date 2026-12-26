@@ -8,11 +8,11 @@
 #include <vector>
 
 #include "gtest/gtest.h"
-#include "lr/DualMultipliers.hh"
-#include "lr/LrState.hh"
-#include "lr/LrSubproblem.hh"
-#include "lr/SweepEngine.hh"
-#include "lr/Termination.hh"
+#include "policy/global/DualMultipliers.hh"
+#include "policy/global/LrState.hh"
+#include "policy/global/LrSubproblem.hh"
+#include "policy/global/SweepEngine.hh"
+#include "policy/global/Termination.hh"
 #include "utl/Logger.h"
 
 namespace rsz {

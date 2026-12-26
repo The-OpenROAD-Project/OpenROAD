@@ -1393,11 +1393,11 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   friend class Rebuffer;
   friend class OdbCallBack;
   friend class SetupLegacyBase;
-  friend class RepairTargetCollector;
+  friend class TargetCollector;
   friend class GlobalSizingPolicy;
   friend class LrSubproblem;
   friend class SweepEngine;
-  friend class DelayEstimatorReporter;
+  friend class TimingEstimatorReporter;
 };
 
 }  // namespace rsz

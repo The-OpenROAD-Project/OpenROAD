@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026-2026, The OpenROAD Authors
 
-// RepairTargetCollector endpoint scans and chunked target collection.
+// TargetCollector endpoint scans and chunked target collection.
 
 #include <cstddef>
 #include <functional>
@@ -10,17 +10,17 @@
 #include <utility>
 #include <vector>
 
-#include "OptimizerTypes.hh"
-#include "RepairSetupContext.hh"
-#include "RepairTargetCollector.hh"
-#include "SetupLegacyPolicy.hh"
-#include "SetupParallelEvalPolicy.hh"
 #include "TestResizerMtFixture.hh"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "engine/OptimizationContext.hh"
+#include "engine/OptimizerTypes.hh"
+#include "engine/TargetCollector.hh"
 #include "gtest/gtest.h"
+#include "legacy/policy/SetupLegacyPolicy.hh"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "policy/setup/SetupPolicy.hh"
 #include "sta/Clock.hh"
 #include "sta/Delay.hh"
 #include "sta/Fuzzy.hh"
@@ -39,7 +39,7 @@ namespace rsz {
 TEST_F(TestResizerMt, CollectorEndpointScanMatchesStaSlack)
 {
   resizer_.runRepairSetupPreamble();
-  RepairTargetCollector collector(&resizer_);
+  TargetCollector collector(&resizer_);
 
   // A one-second margin makes every constrained endpoint a violator.
   collector.init(1.0f);
@@ -66,13 +66,13 @@ TEST_F(TestResizerMt, CollectorEndpointScanMatchesStaSlack)
 TEST_F(TestResizerMt, CollectorParallelScanMatchesSerialScan)
 {
   resizer_.runRepairSetupPreamble();
-  RepairTargetCollector serial(&resizer_);
+  TargetCollector serial(&resizer_);
   serial.init(1.0f);
   ASSERT_EQ(ResizerTestPeer::scanThreadPool(serial), nullptr);
 
   // Force the worker path on the small test design.
   utl::ThreadPool scan_pool(3);
-  RepairTargetCollector parallel(&resizer_);
+  TargetCollector parallel(&resizer_);
   parallel.setScanThreadPool(&scan_pool, 0);
   parallel.init(1.0f);
 
@@ -91,13 +91,13 @@ TEST_F(TestResizerMt, CollectorParallelScanMatchesSerialScan)
 TEST_F(TestResizerMt, CollectorParallelCritPathLoadPinsMatchSerialScan)
 {
   resizer_.runRepairSetupPreamble();
-  RepairTargetCollector serial(&resizer_);
+  TargetCollector serial(&resizer_);
   serial.setRecordCritPathLoadPins(true);
   serial.init(1.0f);
   ASSERT_FALSE(serial.critPathLoadPins().empty());
 
   utl::ThreadPool scan_pool(3);
-  RepairTargetCollector parallel(&resizer_);
+  TargetCollector parallel(&resizer_);
   parallel.setRecordCritPathLoadPins(true);
   parallel.setScanThreadPool(&scan_pool, 0);
   parallel.init(1.0f);
@@ -109,7 +109,7 @@ TEST_F(TestResizerMt, CollectorParallelCritPathLoadPinsEmptyViolators)
 {
   resizer_.runRepairSetupPreamble();
   utl::ThreadPool scan_pool(3);
-  RepairTargetCollector collector(&resizer_);
+  TargetCollector collector(&resizer_);
   collector.setRecordCritPathLoadPins(true);
   collector.setScanThreadPool(&scan_pool, 0);
   collector.init(-1e9f);
@@ -121,7 +121,7 @@ TEST_F(TestResizerMt, CollectorParallelCritPathLoadPinsEmptyViolators)
 TEST_F(TestResizerMt, CollectorChunkedCritPathTargetsMatchFullCollection)
 {
   resizer_.runRepairSetupPreamble();
-  RepairTargetCollector collector(&resizer_);
+  TargetCollector collector(&resizer_);
   collector.init(1.0f);
   const std::function<bool(sta::Pin*)> valid = [this](sta::Pin* pin) {
     return resizer_.isEditableLogicStdCell(resizer_.network()->instance(pin));
@@ -249,7 +249,7 @@ TEST_F(TestResizerMt, CollectorPathGroupParallelCritPathMatchesSerial)
   // A wide margin makes all four reg2reg endpoints violate while the 500 ps
   // input delay on `in` keeps in2reg strictly worse.
   constexpr float kMargin = 1.0f;
-  RepairTargetCollector serial(&resizer_);
+  TargetCollector serial(&resizer_);
   serial.setRecordCritPathLoadPins(true);
   serial.setCacheGroupWorstPaths(true);
   serial.init(kMargin);
@@ -279,7 +279,7 @@ TEST_F(TestResizerMt, CollectorPathGroupParallelCritPathMatchesSerial)
   for (const int threads : {1, 3, 5, 7, 8, 16}) {
     utl::ThreadPool scan_pool(threads);
     for (int repeat = 0; repeat < 2; ++repeat) {
-      RepairTargetCollector parallel(&resizer_);
+      TargetCollector parallel(&resizer_);
       parallel.setRecordCritPathLoadPins(true);
       parallel.setCacheGroupWorstPaths(true);
       parallel.setScanThreadPool(&scan_pool, 0);
@@ -292,7 +292,7 @@ TEST_F(TestResizerMt, CollectorPathGroupParallelCritPathMatchesSerial)
   }
 
   utl::ThreadPool scan_pool(3);
-  RepairTargetCollector empty(&resizer_);
+  TargetCollector empty(&resizer_);
   empty.setRecordCritPathLoadPins(true);
   empty.setCacheGroupWorstPaths(true);
   empty.setScanThreadPool(&scan_pool, 0);
@@ -313,7 +313,7 @@ TEST_F(TestResizerMt, CollectorPathGroupTargetCacheClearAndFallback)
   sta_->updateTiming(true);
 
   constexpr float kMargin = 1.0f;
-  RepairTargetCollector collector(&resizer_);
+  TargetCollector collector(&resizer_);
   collector.setCacheGroupWorstPaths(true);
   {
     const utl::SetAndRestore<std::string> group_guard(
@@ -382,7 +382,7 @@ TEST_F(TestResizerMt, CollectorPathGroupTargetCacheClearAndFallback)
   EXPECT_EQ(ResizerTestPeer::groupWorstPathCount(collector), 0u);
 }
 
-TEST_F(TestResizerMt, SetupParallelEvalPolicyClearsGroupWorstPaths)
+TEST_F(TestResizerMt, SetupPolicyClearsGroupWorstPaths)
 {
   ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
   ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
@@ -397,10 +397,10 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyClearsGroupWorstPaths)
       ResizerTestPeer::pathGroup(resizer_), "reg2reg");
 
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
   config.setup_slack_margin = 1.0f;
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
   ASSERT_TRUE(policy.start());
   EXPECT_EQ(ResizerTestPeer::groupWorstPathCount(
                 ResizerTestPeer::targetCollector(policy)),
@@ -438,19 +438,19 @@ TEST_F(TestResizerMt, SetupLegacyPolicyLeavesGroupWorstPathsEmpty)
       ResizerTestPeer::pathGroup(resizer_), "reg2reg");
 
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
   config.setup_slack_margin = 1.0f;
 
   // Default collectors and standalone legacy phases must leave the cache empty,
-  // even after SetupParallelEvalPolicy finishes on the same RepairSetupContext.
+  // even after SetupPolicy finishes on the same OptimizationContext.
   setup_context.target_collector.init(config.setup_slack_margin);
   ASSERT_EQ(setup_context.target_collector.getViolatingEndpoints().size(),
             static_cast<size_t>(cap_count));
   EXPECT_EQ(
       ResizerTestPeer::groupWorstPathCount(setup_context.target_collector), 0u);
 
-  SetupParallelEvalPolicy parallel(resizer_, committer, setup_context, config);
+  SetupPolicy parallel(resizer_, committer, setup_context, config);
   ASSERT_TRUE(parallel.start());
   EXPECT_EQ(
       ResizerTestPeer::groupWorstPathCount(setup_context.target_collector),
@@ -502,14 +502,14 @@ TEST_F(TestResizerMtSequential, CollectorPathGroupParallelScanMatchesSerialScan)
   utl::SetAndRestore<std::string> group_guard(
       ResizerTestPeer::pathGroup(resizer_), "reg2reg");
 
-  RepairTargetCollector serial(&resizer_);
+  TargetCollector serial(&resizer_);
   serial.setRecordCritPathLoadPins(true);
   serial.init(1.0f);
   ASSERT_FALSE(serial.getViolatingEndpoints().empty());
   ASSERT_FALSE(serial.critPathLoadPins().empty());
 
   utl::ThreadPool scan_pool(3);
-  RepairTargetCollector parallel(&resizer_);
+  TargetCollector parallel(&resizer_);
   parallel.setRecordCritPathLoadPins(true);
   parallel.setScanThreadPool(&scan_pool, 0);
   parallel.init(1.0f);

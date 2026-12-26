@@ -9,12 +9,12 @@
 #include <string>
 #include <vector>
 
-#include "MoveCandidate.hh"
-#include "MoveCommitter.hh"
-#include "OptimizerTypes.hh"
-#include "RepairSetupProfiler.hh"
 #include "TestResizerMtFixture.hh"
+#include "engine/MoveCommitter.hh"
+#include "engine/OptimizerTypes.hh"
+#include "engine/profile/RepairSetupProfiler.hh"
 #include "gtest/gtest.h"
+#include "move/MoveCandidate.hh"
 #include "rsz/Resizer.hh"
 
 namespace rsz {
