@@ -932,6 +932,38 @@ sta::Slack RepairTargetCollector::endpointPathSlack(sta::Vertex* endpoint) const
   return slack;
 }
 
+void RepairTargetCollector::scanEndpointSlacks(
+    const std::vector<sta::Vertex*>& endpoints,
+    std::vector<sta::Slack>& slacks) const
+{
+  if (endpoints.empty()) {
+    return;
+  }
+  utl::ThreadPool* pool
+      = endpoints.size() < min_parallel_scan_endpoints_ ? nullptr
+                                                        : scan_thread_pool_;
+  if (pool == nullptr) {
+    for (size_t index = 0; index < endpoints.size(); ++index) {
+      slacks[index] = endpointPathSlack(endpoints[index]);
+    }
+  } else {
+    // Contiguous blocks keep task count small while balancing path counts.
+    const size_t block_count = std::min(
+        endpoints.size(), pool->threadCount() * kScanBlocksPerWorker);
+    const size_t block_size
+        = (endpoints.size() + block_count - 1) / block_count;
+    std::vector<size_t> blocks(block_count);
+    std::iota(blocks.begin(), blocks.end(), size_t{0});
+    pool->parallelFor(blocks, [&](const size_t& block) {
+      const size_t begin = block * block_size;
+      const size_t end = std::min(begin + block_size, endpoints.size());
+      for (size_t index = begin; index < end; ++index) {
+        slacks[index] = endpointPathSlack(endpoints[index]);
+      }
+    });
+  }
+}
+
 void RepairTargetCollector::clearGroupWorstPaths()
 {
   group_worst_paths_.clear();
@@ -1009,30 +1041,7 @@ void RepairTargetCollector::collectViolatingEndpoints()
                                         endpoint_set.end());
     std::vector<sta::Slack> slacks(endpoints.size(),
                                    sta::MinMax::min()->initValue());
-
-    utl::ThreadPool* pool = endpoints.size() < min_parallel_scan_endpoints_
-                                ? nullptr
-                                : scan_thread_pool_;
-    if (pool == nullptr) {
-      for (size_t index = 0; index < endpoints.size(); ++index) {
-        slacks[index] = endpointPathSlack(endpoints[index]);
-      }
-    } else {
-      // Contiguous blocks keep task count small while balancing path counts.
-      const size_t block_count = std::min(
-          endpoints.size(), pool->threadCount() * kScanBlocksPerWorker);
-      const size_t block_size
-          = (endpoints.size() + block_count - 1) / block_count;
-      std::vector<size_t> blocks(block_count);
-      std::iota(blocks.begin(), blocks.end(), size_t{0});
-      pool->parallelFor(blocks, [&](const size_t& block) {
-        const size_t begin = block * block_size;
-        const size_t end = std::min(begin + block_size, endpoints.size());
-        for (size_t index = begin; index < end; ++index) {
-          slacks[index] = endpointPathSlack(endpoints[index]);
-        }
-      });
-    }
+    scanEndpointSlacks(endpoints, slacks);
 
     for (size_t index = 0; index < endpoints.size(); ++index) {
       if (sta::fuzzyLess(slacks[index], slack_margin_)) {
@@ -1326,6 +1335,48 @@ sta::Slack RepairTargetCollector::totalNegativeSlack() const
     tns = sta::delayAsFloat(tns) + sta::delayAsFloat(slack);
   }
   return tns;
+}
+
+sta::Slack RepairTargetCollector::totalSetupDeficit(
+    const float slack_margin) const
+{
+  if (slack_margin <= 0.0f) {
+    return totalNegativeSlack();
+  }
+
+  sta::Slack deficit = 0.0;
+  if (restrictedToPathGroup()) {
+    const PathGroupFilter path_group_filter(resizer_);
+    const PathGroupFilter::GroupSlacks slacks
+        = path_group_filter.groupEndpointSlacks(
+            max_,
+            slack_margin,
+            /*max_endpoints=*/0,
+            scan_thread_pool_,
+            min_parallel_scan_endpoints_);
+    for (const auto& [endpoint_pin, slack] : slacks) {
+      if (sta::fuzzyLess(slack, slack_margin)) {
+        deficit = sta::delayAsFloat(deficit)
+                  + (sta::delayAsFloat(slack) - slack_margin);
+      }
+    }
+    return deficit;
+  }
+
+  sta_->findRequireds();
+  const sta::VertexSet& endpoint_set = sta_->endpoints();
+  std::vector<sta::Vertex*> endpoints(endpoint_set.begin(),
+                                      endpoint_set.end());
+  std::vector<sta::Slack> slacks(endpoints.size(),
+                                 sta::MinMax::min()->initValue());
+  scanEndpointSlacks(endpoints, slacks);
+  for (const sta::Slack slack : slacks) {
+    if (sta::fuzzyLess(slack, slack_margin)) {
+      deficit = sta::delayAsFloat(deficit)
+                + (sta::delayAsFloat(slack) - slack_margin);
+    }
+  }
+  return deficit;
 }
 
 void RepairTargetCollector::worstAndTotalNegativeSlack(

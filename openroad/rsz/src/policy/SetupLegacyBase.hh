@@ -71,6 +71,13 @@ class SetupLegacyBase : public OptimizationPolicy
 
   // === Phase state ==========================================================
 
+  enum class EndpointBeginResult
+  {
+    kStarted,
+    kAlreadySatisfied,
+    kLimitReached
+  };
+
   // Per-endpoint pass state managed under an ECO journal.
   // At the start of each endpoint the committer opens a journal
   // (journal_open=true).  Each pass records end_slack / worst_slack and
@@ -89,6 +96,7 @@ class SetupLegacyBase : public OptimizationPolicy
     int decreasing_slack_passes{0};
     bool journal_open{false};
     bool force_single_repair{false};
+    bool violation_resolved{false};
   };
 
   // === Run setup ============================================================
@@ -106,7 +114,7 @@ class SetupLegacyBase : public OptimizationPolicy
   ViolatingEnds collectViolatingEndpoints(float setup_slack_margin) const;
 
   // === Endpoint journal helpers ============================================
-  bool beginJournaledEndpointSearch(
+  EndpointBeginResult beginJournaledEndpointSearch(
       const std::pair<sta::Vertex*, sta::Slack>& end_original_slack,
       int max_end_count,
       int& end_index,
@@ -117,6 +125,9 @@ class SetupLegacyBase : public OptimizationPolicy
   void finishEndpointSearch(EndpointRepairState& endpoint_state);
   void saveImprovedCheckpoint(EndpointRepairState& endpoint_state);
   void refreshEndpointSlacks(EndpointRepairState& endpoint_state);
+  // Mark an endpoint as meeting the margin and account for its violation once.
+  void markViolationResolved(EndpointRepairState& endpoint_state,
+                             int& num_viols);
 
   bool reachedIterationLimit(int iteration, int max_iterations) const;
 
@@ -189,8 +200,15 @@ class SetupLegacyBase : public OptimizationPolicy
   void reportPhaseComplete(const char* phase_name, char phase_marker) const;
   // The worst setup path of an endpoint, under the target_collection scope.
   sta::Path* endpointWorstPath(sta::Vertex* endpoint) const;
+  // Phase-local setup deficit under the configured slack margin.
+  float setupDeficit() const;
+  // Reuse slacks from collectViolatingEndpoints() instead of rescanning the
+  // endpoints when the margin is positive.
+  float setupDeficit(const ViolatingEnds& violating_ends) const;
+  // iteration is the run-wide iteration used in logs; progress_iteration is
+  // phase-local and controls the fix-rate checkpoints.
   bool terminateProgress(int iteration,
-                         float initial_tns,
+                         int progress_iteration,
                          float& prev_tns,
                          float& fix_rate_threshold,
                          int endpt_index,

@@ -30,8 +30,6 @@ struct RepairSetupContext
   int phase_index{0};
   int iteration{0};
   int violation_count{0};
-  float initial_tns{0.0f};
-  float previous_tns{0.0f};
   // Remember the last progress layout so phase changes can update the header.
   bool progress_header_printed{false};
   bool progress_header_show_startpoint_metrics{false};

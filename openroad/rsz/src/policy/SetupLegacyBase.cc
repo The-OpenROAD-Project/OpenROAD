@@ -32,6 +32,7 @@
 #include "est/EstimateParasitics.h"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
+#include "sta/Fuzzy.hh"
 #include "sta/Graph.hh"
 #include "sta/GraphClass.hh"
 #include "sta/Liberty.hh"
@@ -238,20 +239,29 @@ SetupLegacyBase::ViolatingEnds SetupLegacyBase::collectViolatingEndpoints(
   return violating_ends;
 }
 
-bool SetupLegacyBase::beginJournaledEndpointSearch(
+SetupLegacyBase::EndpointBeginResult
+SetupLegacyBase::beginJournaledEndpointSearch(
     const pair<sta::Vertex*, sta::Slack>& end_original_slack,
     const int max_end_count,
     int& end_index,
     SetupLegacyBase::EndpointRepairState& endpoint_state)
 {
   endpoint_state.end = end_original_slack.first;
-  refreshEndpointSlacks(endpoint_state);
+  endpoint_state.end_slack
+      = target_collector_->endpointSlack(endpoint_state.end);
+  if (sta::fuzzyGreaterEqual(endpoint_state.end_slack,
+                             config_.setup_slack_margin)) {
+    return EndpointBeginResult::kAlreadySatisfied;
+  }
+
+  target_collector_->worstSlack(endpoint_state.worst_slack,
+                                endpoint_state.worst_vertex);
   target_collector_->useWorstEndpoint(endpoint_state.end);
   committer_.setCurrentEndpoint(endpoint_state.end->pin());
   ++end_index;
   if (end_index > max_end_count) {
     RepairSetupProfiler::stop("max_endpoints");
-    return false;
+    return EndpointBeginResult::kLimitReached;
   }
 
   endpoint_state.pass = 1;
@@ -259,7 +269,7 @@ bool SetupLegacyBase::beginJournaledEndpointSearch(
   endpoint_state.force_single_repair = false;
   committer_.beginJournal();
   endpoint_state.journal_open = true;
-  return true;
+  return EndpointBeginResult::kStarted;
 }
 
 void SetupLegacyBase::recordTermination(bool& prev_termination,
@@ -321,6 +331,16 @@ void SetupLegacyBase::refreshEndpointSlacks(
       = target_collector_->endpointSlack(endpoint_state.end);
   target_collector_->worstSlack(endpoint_state.worst_slack,
                                 endpoint_state.worst_vertex);
+}
+
+void SetupLegacyBase::markViolationResolved(
+    EndpointRepairState& endpoint_state,
+    int& num_viols)
+{
+  if (!endpoint_state.violation_resolved) {
+    endpoint_state.violation_resolved = true;
+    --num_viols;
+  }
 }
 
 bool SetupLegacyBase::reachedIterationLimit(const int iteration,
@@ -968,8 +988,29 @@ void SetupLegacyBase::printProgress(const int iteration,
                      /*worst_by_startpoint=*/show_startpoint_metrics);
 }
 
+float SetupLegacyBase::setupDeficit() const
+{
+  const ProfileScope profile("qor_collection");
+  return sta::delayAsFloat(
+      target_collector_->totalSetupDeficit(config_.setup_slack_margin));
+}
+
+float SetupLegacyBase::setupDeficit(const ViolatingEnds& violating_ends) const
+{
+  const float slack_margin = config_.setup_slack_margin;
+  if (slack_margin <= 0.0f) {
+    return setupDeficit();
+  }
+  const ProfileScope profile("qor_collection");
+  float deficit = 0.0f;
+  for (const auto& violating_end : violating_ends) {
+    deficit += sta::delayAsFloat(violating_end.second) - slack_margin;
+  }
+  return deficit;
+}
+
 bool SetupLegacyBase::terminateProgress(const int iteration,
-                                        const float initial_tns,
+                                        const int progress_iteration,
                                         float& prev_tns,
                                         float& fix_rate_threshold,
                                         const int endpt_index,
@@ -977,21 +1018,27 @@ bool SetupLegacyBase::terminateProgress(const int iteration,
                                         const std::string_view phase_name,
                                         const char phase_marker)
 {
-  if (iteration % opto_large_interval_ == 0) {
+  if (progress_iteration <= 0) {
+    return false;
+  }
+  if (progress_iteration % opto_large_interval_ == 0) {
     fix_rate_threshold *= 2.0;
   }
-  if (iteration % opto_small_interval_ == 0) {
-    const float curr_tns = totalNegativeSlack();
-    // TNS only sees true violations. Once it is 0, any remaining work targets
-    // the setup slack margin, which the fix rate cannot measure.
-    if (config_.setup_slack_margin > 0.0f
-        && (initial_tns >= 0.0f || curr_tns >= 0.0f)) {
+  if (progress_iteration % opto_small_interval_ == 0) {
+    const float curr_tns = setupDeficit();
+    // With a margin, the deficit is measured against the margin. If the last
+    // checkpoint had no deficit, there is no base for a relative fix rate.
+    if (config_.setup_slack_margin > 0.0f && prev_tns >= 0.0f) {
       prev_tns = curr_tns;
       return false;
     }
-    float inc_fix_rate = (prev_tns - curr_tns) / initial_tns;
+    float inc_fix_rate = 0.0f;
+    if (prev_tns < 0.0f) {
+      inc_fix_rate = (prev_tns - curr_tns) / prev_tns;
+    }
     prev_tns = curr_tns;
-    if (iteration > 1000 && inc_fix_rate < fix_rate_threshold) {
+    if (progress_iteration > opto_large_interval_
+        && inc_fix_rate < fix_rate_threshold) {
       RepairSetupProfiler::stop("low_incremental_fix_rate");
       debugPrint(logger_,
                  RSZ,
