@@ -1,0 +1,48 @@
+violation type: Metal Spacing
+	srcs: net:_126_ net:_178_
+	bbox = (58.6500, 31.3950) - (58.6850, 31.4650) on Layer metal1
+violation type: Metal Spacing
+	srcs: net:_090_ net:_146_
+	bbox = (63.8900, 44.1750) - (63.9400, 44.2050) on Layer metal1
+violation type: Metal Spacing
+	srcs: net:resp_msg[9] net:_090_
+	bbox = (64.0800, 44.1350) - (64.1100, 44.2050) on Layer metal1
+violation type: Short
+	srcs: net:_160_ net:_278_
+	bbox = (57.8200, 44.1000) - (57.8900, 44.1350) on Layer metal2
+violation type: Short
+	srcs: net:_160_ net:_278_
+	bbox = (57.8200, 44.1345) - (57.8900, 44.1355) on Layer metal2
+violation type: Short
+	srcs: net:_160_ net:_278_
+	bbox = (57.8200, 44.1345) - (58.0800, 44.1355) on Layer metal2
+violation type: Short
+	srcs: net:_160_ net:_278_
+	bbox = (58.0100, 44.1350) - (58.0800, 44.2050) on Layer metal2
+violation type: Short
+	srcs: net:_188_ net:dpath.a_lt_b$in0\[8\]
+	bbox = (63.3300, 50.9600) - (63.4000, 51.1000) on Layer metal2
+violation type: Short
+	srcs: net:_188_ net:dpath.a_lt_b$in0\[8\]
+	bbox = (63.3300, 50.9950) - (63.4000, 51.0650) on Layer metal2
+violation type: Short
+	srcs: net:req_rdy net:_240_
+	bbox = (66.3700, 31.3950) - (66.4400, 31.4650) on Layer metal2
+violation type: Short
+	srcs: net:_093_ net:_107_
+	bbox = (73.0200, 44.1000) - (73.0900, 44.1350) on Layer metal2
+violation type: Short
+	srcs: net:_017_ net:_188_
+	bbox = (73.9700, 29.3650) - (74.0400, 29.4350) on Layer metal2
+violation type: Short
+	srcs: net:_115_ net:_147_
+	bbox = (74.3500, 44.1000) - (74.4200, 44.2400) on Layer metal2
+violation type: Short
+	srcs: net:_115_ net:_147_
+	bbox = (74.3500, 44.1350) - (74.4200, 44.2050) on Layer metal2
+violation type: Short
+	srcs: net:_103_ net:_147_
+	bbox = (74.5400, 44.1345) - (74.6100, 44.1355) on Layer metal2
+violation type: Short
+	srcs: net:req_msg[30] net:_233_
+	bbox = (70.3400, 31.2550) - (70.4100, 31.3250) on Layer metal3

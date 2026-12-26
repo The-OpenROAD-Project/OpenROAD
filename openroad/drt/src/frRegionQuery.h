@@ -13,6 +13,7 @@
 #include "utl/Logger.h"
 
 namespace drt {
+struct FixedShapeIndex;
 class frBlockObject;
 class frDesign;
 class frGuide;
@@ -99,6 +100,8 @@ class frRegionQuery
   void print();
   void printGuide();
   void printDRObj();
+
+  std::shared_ptr<const FixedShapeIndex> sharedFixedSource() const;
 
  private:
   struct Impl;

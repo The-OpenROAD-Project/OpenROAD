@@ -2,9 +2,12 @@
 // Copyright (c) 2020-2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -12,6 +15,7 @@
 #include "db/drObj/drNet.h"
 #include "db/drObj/drShape.h"
 #include "db/gcObj/gcNet.h"
+#include "db/obj/frBlockObject.h"
 #include "db/obj/frMarker.h"
 #include "db/obj/frNet.h"
 #include "db/obj/frShape.h"
@@ -23,7 +27,10 @@
 #include "fixture.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
+#include "gc/FixedShapeSource.h"
+#include "gc/FixedShapeSourceBuilder.h"
 #include "gc/FlexGC.h"
+#include "gc/StandaloneLimits.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
@@ -60,14 +67,71 @@ struct GCFixture : public Fixture
 
     // Run the GC engine
     const odb::Rect work(0, 0, 2000, 2000);
-    worker.setExtBox(work);
-    worker.setDrcBox(work);
+    runWorker(work, work);
+  }
 
+  void ignoreRectMinStep()
+  {
+    worker.setIgnoreRectMinStep();
+    ignore_rect_min_step_ = true;
+  }
+
+  void runWorker(const odb::Rect& ext_box, const odb::Rect& drc_box)
+  {
+    worker.setExtBox(ext_box);
+    worker.setDrcBox(drc_box);
     worker.init(design.get());
     worker.main();
+    ext_box_ = ext_box;
+    drc_box_ = drc_box;
+    checked_ = true;
+  }
+
+ protected:
+  // Every case that ran the checker is checked again by a standalone
+  // check_drc worker on the same design and boxes. Both must report the same
+  // markers, with multiplicity.
+  void TearDown() override
+  {
+    if (!checked_ || HasFatalFailure()) {
+      return;
+    }
+    FlexGCWorker standalone(design->getTech(), logger.get(), router_cfg.get());
+    standalone.setExtBox(ext_box_);
+    standalone.setDrcBox(drc_box_);
+    if (ignore_rect_min_step_) {
+      standalone.setIgnoreRectMinStep();
+    }
+    standalone.setStandaloneCheck(true);
+    standalone.init(design.get());
+    standalone.main();
+    EXPECT_EQ(markerList(standalone.getMarkers()),
+              markerList(worker.getMarkers()));
+  }
+
+ public:
+  using MarkerKey = std::
+      tuple<odb::Rect, frLayerNum, frConstraint*, std::vector<frBlockObject*>>;
+  static std::vector<MarkerKey> markerList(
+      const std::vector<std::unique_ptr<frMarker>>& markers)
+  {
+    std::vector<MarkerKey> keys;
+    for (const auto& marker : markers) {
+      const auto& srcs = marker->getSrcs();
+      keys.emplace_back(marker->getBBox(),
+                        marker->getLayerNum(),
+                        marker->getConstraint(),
+                        std::vector<frBlockObject*>(srcs.begin(), srcs.end()));
+    }
+    std::ranges::sort(keys);
+    return keys;
   }
 
   FlexGCWorker worker;
+  odb::Rect ext_box_;
+  odb::Rect drc_box_;
+  bool ignore_rect_min_step_ = false;
+  bool checked_ = false;
 };
 
 template <typename T>
@@ -128,10 +192,8 @@ class GCWorkerBoundaryFixture : public FixtureWithParam<std::tuple<bool, bool>>
 
   void runBoundaryGC(int ext_min)
   {
-    worker.setExtBox(box(ext_min, -2000, 52000, 26000));
-    worker.setDrcBox(box(28900, -500, 50500, 24500));
-    worker.init(design.get());
-    worker.main();
+    runWorker(box(ext_min, -2000, 52000, 26000),
+              box(28900, -500, 50500, 24500));
   }
 };
 
@@ -161,11 +223,8 @@ TEST_P(GCWorkerBoundaryFixture, connected_metal_crossing_context)
 TEST_P(GCWorkerBoundaryFixture, real_gap)
 {
   makeBoundaryDesign(false);
-  worker.setExtBox(box(27000, 2500, 28000, 4000));
   // The genuine marker straddles the checking-region boundary.
-  worker.setDrcBox(box(27290, 2700, 27900, 3900));
-  worker.init(design.get());
-  worker.main();
+  runWorker(box(27000, 2500, 28000, 4000), box(27290, 2700, 27900, 3900));
   const auto& markers = worker.getMarkers();
   ASSERT_EQ(markers.size(), 1);
   testMarker(markers.front().get(),
@@ -807,7 +866,7 @@ TEST_F(GCFixture, min_step58_minadjlength_ignore_rect)
   makePathseg(n_step, 2, {0, 500}, {500, 500});
   makePathseg(n_step, 2, {200, 470}, {200, 570});
 
-  worker.setIgnoreRectMinStep();
+  ignoreRectMinStep();
   runGC();
 
   auto& markers = worker.getMarkers();
@@ -828,7 +887,7 @@ TEST_F(GCFixture, min_step_enforced_with_ignore_rect)
   makePathseg(n1, 2, {0, 0}, {200, 0});
   makePathseg(n1, 2, {100, 20}, {200, 20});
 
-  worker.setIgnoreRectMinStep();
+  ignoreRectMinStep();
   runGC();
 
   EXPECT_EQ(worker.getMarkers().size(), 1);
@@ -1225,6 +1284,103 @@ TEST_F(GCFixture, spacing_table_infl_horizontal)
              2,
              frConstraintTypeEnum::frcSpacingTableInfluenceConstraint,
              odb::Rect(150, 250, 250, 450));
+}
+
+// With a PRL spacing table, m1 meets every other condition of the geometry
+// index; its spacing table influence rule must keep it with the existing
+// FlexGC check. TearDown checks the layer again with a standalone worker.
+TEST_F(GCFixture, spacing_table_infl_with_prl_table)
+{
+  // Setup
+  fr2DLookupTbl<frCoord, frCoord, frCoord> tbl(
+      "WIDTH", {0}, "PARALLELRUNLENGTH", {0}, {{40}});
+  auto spacing = std::make_unique<frSpacingTablePrlConstraint>(tbl);
+  design->getTech()->getLayer(2)->setMinSpacing(spacing.get());
+  design->getTech()->addUConstraint(std::move(spacing));
+  makeSpacingTableInfluenceConstraint(2, {10}, {{200, 100}});
+
+  frNet* n1 = makeNet("n1");
+
+  makePathseg(n1, 2, {50, 0}, {50, 200});
+  makePathseg(n1, 2, {0, 100}, {350, 100});
+  makePathseg(n1, 2, {0, 250}, {350, 250});
+
+  runGC();
+
+  // Test the results
+  auto& markers = worker.getMarkers();
+
+  ASSERT_EQ(markers.size(), 1);
+  testMarker(markers[0].get(),
+             2,
+             frConstraintTypeEnum::frcSpacingTableInfluenceConstraint,
+             odb::Rect(100, 150, 300, 200));
+}
+
+// A PRL table whose last value is not its largest. FlexGC looks for spacing
+// partners as far as the table's last value (findMax), so it does not see
+// this pair 200 apart although the table asks 300 for it. The standalone
+// check must pair the same rectangles; TearDown compares the two workers.
+TEST_F(GCFixture, spacing_prl_last_value_not_largest)
+{
+  // Setup
+  fr2DLookupTbl<frCoord, frCoord, frCoord> tbl("WIDTH",
+                                               {0, 200},
+                                               "PARALLELRUNLENGTH",
+                                               {0, 400},
+                                               {{100, 300}, {200, 150}});
+  auto spacing = std::make_unique<frSpacingTablePrlConstraint>(tbl);
+  ASSERT_LT(spacing->findMax(), 300);
+  design->getTech()->getLayer(2)->setMinSpacing(spacing.get());
+  design->getTech()->addUConstraint(std::move(spacing));
+
+  frNet* n1 = makeNet("n1");
+  frNet* n2 = makeNet("n2");
+
+  makePathseg(n1, 2, {0, 0}, {1000, 0});
+  makePathseg(n2, 2, {0, 300}, {1000, 300});
+
+  runGC();
+
+  // Test the results
+  EXPECT_TRUE(worker.getMarkers().empty());
+}
+
+// Two pins of different nets overlap; n1's route only touches the overlap,
+// so FlexGC reports no short. A zero-length route segment of n1 inside the
+// overlap has no area and adds nothing to n1's route; the standalone check
+// must not treat it as route there either. TearDown compares the workers.
+TEST_F(GCFixture, short_zero_area_route_in_fixed_overlap)
+{
+  // Setup
+  fr2DLookupTbl<frCoord, frCoord, frCoord> tbl(
+      "WIDTH", {0}, "PARALLELRUNLENGTH", {0}, {{100}});
+  auto spacing = std::make_unique<frSpacingTablePrlConstraint>(tbl);
+  design->getTech()->getLayer(2)->setMinSpacing(spacing.get());
+  design->getTech()->addUConstraint(std::move(spacing));
+
+  frNet* n1 = makeNet("n1");
+  frNet* n2 = makeNet("n2");
+
+  auto [block, master] = makeMacro("PINS");
+  makeMacroPin(block, "a", 0, 0, 100, 100, 2);
+  makeMacroPin(block, "b", 0, 50, 100, 150, 2);
+  auto* inst = makeInst("i1", block, master);
+  auto* term_a = inst->getInstTerms()[0].get();
+  auto* term_b = inst->getInstTerms()[1].get();
+  term_a->addToNet(n1);
+  n1->addInstTerm(term_a);
+  term_b->addToNet(n2);
+  n2->addInstTerm(term_b);
+
+  makePathseg(n1, 2, {100, 50}, {200, 50});
+  // Zero length and truncated ends: its box is (40, 70) - (60, 70).
+  makePathseg(n1, 2, {50, 70}, {50, 70}, 20);
+
+  runGC();
+
+  // Test the results
+  EXPECT_TRUE(worker.getMarkers().empty());
 }
 
 // Check for a spacing table twowidths violation.
@@ -2467,6 +2623,104 @@ TEST_F(Fixture, boundary_merge_resets_ap_pathseg)
   w.end(design.get());
   seg = static_cast<frPathSeg*>(n1->getShapes().front().get());
   EXPECT_FALSE(seg->isApPathSeg());
+}
+
+// The fixed-template builder of a standalone check starts a new batch
+// before a batch would pass its shape limit. The expanded shapes, their
+// order and their owners must not depend on where the batches are cut.
+TEST_F(GCFixture, fixed_template_batch_split)
+{
+  auto [master, db_master] = makeMacro("TWO");
+  makeMacroPin(master, "a", 0, 0, 10, 10);
+  makeMacroPin(master, "b", 20, 0, 30, 10);
+  std::vector<frInst*> instances;
+  for (int i = 0; i < 5; ++i) {
+    const std::string name = "i" + std::to_string(i);
+    auto inst = makeInst(name.c_str(), master, db_master);
+    // The fixture gives every OpenDB instance the same name; rename it so
+    // the next one can be created.
+    inst->getDBInst()->rename(name.c_str());
+    inst->getDBInst()->setTransform(
+        odb::dbTransform(i % 2 ? odb::dbOrientType::MX : odb::dbOrientType::R0,
+                         odb::Point(100 * i, 50 * i)));
+    instances.push_back(inst);
+  }
+  using Shapes = std::vector<std::vector<std::pair<odb::Rect, frBlockObject*>>>;
+  auto add_shapes = [](frInst* inst, Shapes& output) {
+    const auto xform = inst->getDBTransform();
+    for (const auto& term : inst->getInstTerms()) {
+      for (const auto& pin : term->getTerm()->getPins()) {
+        for (const auto& fig : pin->getFigs()) {
+          const auto* shape = static_cast<frShape*>(fig.get());
+          odb::Rect box = shape->getBBox();
+          xform.apply(box);
+          output.at(shape->getLayerNum()).emplace_back(box, term.get());
+        }
+      }
+    }
+  };
+  const size_t layers = design->getTech()->getLayers().size();
+  auto build = [&](const StandaloneLimits& limits) {
+    Shapes output(layers);
+    FixedShapeSourceBuilder<Shapes> builder(output, limits);
+    for (auto* inst : instances) {
+      builder.add(inst, add_shapes);
+    }
+    builder.finish();
+    const auto shared = builder.completeShared(1);
+    return std::make_pair(shared->source->shapes, shared->owners);
+  };
+  // Two orientations give two templates of two shapes each. The five
+  // instances hold ten shapes, more than the three allowed per batch, but
+  // fewer instances than a batch holds: without the early cut the single
+  // batch would fail its shape limit.
+  StandaloneLimits split;
+  split.template_shapes = 3;
+  split.batch_shapes = 3;
+  const auto expected = build(StandaloneLimits{});
+  EXPECT_EQ(expected.first.size(), 10u);
+  EXPECT_EQ(build(split), expected);
+}
+
+namespace {
+
+// The limit that function exceeds, or kNone when it returns.
+template <typename Function>
+StandaloneLimit exceededLimit(Function function)
+{
+  try {
+    function();
+  } catch (const StandaloneLimitExceeded& e) {
+    return e.limit();
+  }
+  return StandaloneLimit::kNone;
+}
+
+}  // namespace
+
+// Limits that a small design cannot reach through check_drc.
+TEST(StandaloneLimitTest, fixed_coordinate_past_32_bits)
+{
+  EXPECT_EQ(exceededLimit([] {
+              FixedShapeSource::coordinate(
+                  int64_t{std::numeric_limits<int32_t>::max()} + 1);
+            }),
+            StandaloneLimit::kTemplateCoordinate);
+}
+
+TEST(StandaloneLimitTest, fixed_shape_on_missing_layer)
+{
+  FixedTemplateExpander expander(1);
+  const FixedShapeSource::Shape shape{
+      .layer = 1,
+      .slot = 0,
+      .xl = 0,
+      .yl = 0,
+      .xh = 10,
+      .yh = 10,
+  };
+  EXPECT_EQ(exceededLimit([&] { expander.append({shape}); }),
+            StandaloneLimit::kInputRange);
 }
 
 }  // namespace

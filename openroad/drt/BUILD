@@ -69,6 +69,9 @@ cc_library(
         "src/distributed/frArchive.cpp",
         "src/distributed/paUpdate.cpp",
         "src/frRegionQuery.cpp",
+        "src/gc/DrcDesignSource.cpp",
+        "src/gc/FixedShapeSource.cpp",
+        "src/gc/PerLayerBuild.cpp",
         "src/global.cpp",
     ],
     hdrs = [
@@ -128,8 +131,16 @@ cc_library(
         "src/frProfileTask.h",
         "src/frRTree.h",
         "src/frRegionQuery.h",
+        "src/gc/DrcDesignSource.h",
+        "src/gc/FixedShapeIndex.h",
+        "src/gc/FixedShapeSource.h",
+        "src/gc/FixedShapeSourceBuilder.h",
+        "src/gc/PackedRectIndex.h",
+        "src/gc/PerLayerBuild.h",
+        "src/gc/StandaloneLimits.h",
         "src/serialization.h",
     ],
+    copts = ["-fopenmp"],
     includes = ["src"],
     visibility = [
         "//openroad/drc:__subpackages__",
@@ -143,6 +154,7 @@ cc_library(
         "@boost.io",
         "@boost.polygon",
         "@boost.serialization",
+        "@openmp",
     ],
 )
 

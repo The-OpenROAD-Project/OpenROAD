@@ -40,6 +40,8 @@
 #include "frProfileTask.h"
 #include "frRTree.h"
 #include "gc/DRCCheck.h"
+#include "gc/DrcDesignSource.h"
+#include "gc/StandaloneLimits.h"
 #include "io/GuideProcessor.h"
 #include "io/io.h"
 #include "odb/db.h"
@@ -423,6 +425,7 @@ void TritonRoute::clearDesign()
   // pa_ holds pointers into design_, so it must not outlive it.
   pa_.reset();
   design_ = std::make_unique<frDesign>(logger_, router_cfg_.get());
+  top_level_bterms_done_ = false;
 }
 
 void TritonRoute::runPinAccess()
@@ -649,6 +652,14 @@ bool TritonRoute::initGuide()
 }
 void TritonRoute::initDesign()
 {
+  if (loadDesign()) {
+    db_callback_->addOwner(db_->getChip()->getBlock());
+    initGraphics();
+  }
+}
+
+bool TritonRoute::loadDesign()
+{
   if (db_ == nullptr || db_->getChip() == nullptr
       || db_->getChip()->getBlock() == nullptr) {
     logger_->error(utl::DRT, 151, "Database, chip or block not initialized.");
@@ -659,7 +670,7 @@ void TritonRoute::initDesign()
     parser.updateDesign();
   } else {
     parser.readTechAndLibs(db_);
-    parser.readDesign(db_);
+    parser.readDesign(db_, top_level_bterms_done_);
   }
   auto tech = getDesign()->getTech();
 
@@ -712,9 +723,8 @@ void TritonRoute::initDesign()
   }
   if (!design_exists) {
     parser.postProcess();
-    db_callback_->addOwner(db_->getChip()->getBlock());
-    initGraphics();
   }
+  return !design_exists;
 }
 
 void TritonRoute::initGraphics()
@@ -1265,6 +1275,30 @@ void TritonRoute::fixMaxSpacing(int num_threads)
   writer.updateDb(db_, router_cfg_.get());
 }
 
+namespace {
+
+// Puts a design in the slot for the lifetime of this object and restores
+// the previous one on destruction, also when an exception leaves the scope.
+class PrivateDesign
+{
+ public:
+  PrivateDesign(std::unique_ptr<frDesign>& slot,
+                std::unique_ptr<frDesign> check)
+      : slot_(slot), saved_(std::move(check))
+  {
+    slot_.swap(saved_);
+  }
+  ~PrivateDesign() { slot_.swap(saved_); }
+  PrivateDesign(const PrivateDesign&) = delete;
+  PrivateDesign& operator=(const PrivateDesign&) = delete;
+
+ private:
+  std::unique_ptr<frDesign>& slot_;
+  std::unique_ptr<frDesign> saved_;
+};
+
+}  // namespace
+
 void TritonRoute::getDRCMarkers(frList<std::unique_ptr<frMarker>>& markers,
                                 const odb::Rect& requiredDrcBox)
 {
@@ -1280,10 +1314,76 @@ void TritonRoute::checkDRC(const char* filename,
                            const std::string& marker_name,
                            int num_threads)
 {
+  checkDRCWithLimits(
+      filename, x1, y1, x2, y2, marker_name, num_threads, StandaloneLimits{});
+}
+
+CheckDRCStats TritonRoute::checkDRCWithLimits(const char* filename,
+                                              int x1,
+                                              int y1,
+                                              int x2,
+                                              int y2,
+                                              const std::string& marker_name,
+                                              int num_threads,
+                                              const StandaloneLimits& limits)
+{
+  StandaloneLimit rerun_limit = StandaloneLimit::kNone;
+  try {
+    return checkDRCOnce(
+        filename, x1, y1, x2, y2, marker_name, num_threads, &limits);
+  } catch (const StandaloneLimitExceeded& e) {
+    // Nothing has been reported yet. The rerun reads OpenDB as the first
+    // attempt left it: vias stacked to terms above the top routing layer are
+    // read, not stacked again (top_level_bterms_done_).
+    rerun_limit = e.limit();
+    logger_->warn(DRT,
+                  633,
+                  "check_drc exceeded a limit of the standalone check ({}); "
+                  "rerunning without the index.",
+                  e.what());
+  } catch (const StandaloneInternalError& e) {
+    // logger error throws, so an internal error is not rerun.
+    logger_->error(
+        DRT, 632, "An internal check of check_drc failed: {}.", e.what());
+  }
+  CheckDRCStats stats = checkDRCOnce(
+      filename, x1, y1, x2, y2, marker_name, num_threads, nullptr);
+  stats.rerun_limit = rerun_limit;
+  return stats;
+}
+
+CheckDRCStats TritonRoute::checkDRCOnce(
+    const char* filename,
+    int x1,
+    int y1,
+    int x2,
+    int y2,
+    const std::string& marker_name,
+    int num_threads,
+    const StandaloneLimits* standalone_limits)
+{
+  // Without a design source the routing is loaded as routing objects of the
+  // nets and checked by the routing flow's getDRCMarkers.
+  std::unique_ptr<DrcDesignSource> design_source;
+  if (standalone_limits) {
+    design_source
+        = std::make_unique<DrcDesignSource>(num_threads, *standalone_limits);
+  }
   router_cfg_->GC_IGNORE_PDN_LAYER_NUM = -1;
   router_cfg_->REPAIR_PDN_LAYER_NUM = -1;
   router_cfg_->MAX_THREADS = num_threads;
-  initDesign();
+  // The check reads the current OpenDB geometry into a private design that
+  // lives only for this call. The router's own design (and with it the
+  // region query, pin access and detailed routing state) is swapped out and
+  // put back on return or on error; the private design is released before
+  // the design source.
+  auto check_design = std::make_unique<frDesign>(logger_, router_cfg_.get());
+  check_design->setDrcDesignSource(design_source.get());
+  for (const auto& via : design_->getUserSelectedVias()) {
+    check_design->addUserSelectedVia(via);
+  }
+  PrivateDesign private_design(design_, std::move(check_design));
+  loadDesign();
   auto gcellGrid = db_->getChip()->getBlock()->getGCellGrid();
   if (gcellGrid != nullptr && gcellGrid->getNumGridPatternsX() == 1
       && gcellGrid->getNumGridPatternsY() == 1) {
@@ -1299,8 +1399,23 @@ void TritonRoute::checkDRC(const char* filename,
     requiredDrcBox = design_->getTopBlock()->getBBox();
   }
   frList<std::unique_ptr<frMarker>> markers;
-  getDRCMarkers(markers, requiredDrcBox);
+  CheckDRCStats stats;
+  if (standalone_limits) {
+    drt::getStandaloneDRCMarkers(design_.get(),
+                                 logger_,
+                                 router_cfg_.get(),
+                                 markers,
+                                 requiredDrcBox,
+                                 *standalone_limits,
+                                 stats);
+    stats.packed_primitives = design_source->packedPrimitives();
+    stats.unpacked_primitives = design_source->unpackedPrimitives();
+    stats.packed_bytes = design_source->packedBytes();
+  } else {
+    getDRCMarkers(markers, requiredDrcBox);
+  }
   reportDRC(filename, markers, marker_name, requiredDrcBox);
+  return stats;
 }
 
 void TritonRoute::addUserSelectedVia(const std::string& viaName)
