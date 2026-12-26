@@ -28,6 +28,14 @@ library (check_ip_liberty_pins) {
       pg_type : primary_power;
       voltage_name : VDD;
     }
+    pg_pin ("VSS[0]") {
+      pg_type : primary_ground;
+      voltage_name : VSS;
+    }
+    pg_pin (VPB) {
+      pg_type : nwell;
+      voltage_name : VPB;
+    }
   }
 
   cell (lef_lib_pin_missing) {
@@ -118,6 +126,24 @@ library (check_ip_liberty_pins) {
     pg_pin (VDD) {
       pg_type : primary_power;
       voltage_name : VDD;
+    }
+  }
+
+  cell (lef_lib_supply_mismatch) {
+    area : 1;
+    pg_pin (VDD) {
+      pg_type : primary_ground;
+      voltage_name : VDD;
+    }
+    pg_pin ("VSS[0]") {
+      pg_type : backup_power;
+      voltage_name : VSS;
+    }
+    pg_pin (VDDA) {
+      voltage_name : VDDA;
+    }
+    pin (VSSIO) {
+      direction : inout;
     }
   }
 }

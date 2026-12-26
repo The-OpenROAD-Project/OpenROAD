@@ -13,6 +13,7 @@
 #include <memory>
 #include <numeric>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "db_sta/dbNetwork.hh"
@@ -90,6 +91,69 @@ static const char* directionName(PinDirection direction)
       return "inout";
   }
   return "unknown";
+}
+
+static std::vector<LibertyCell*> findMatchingLibertyCells(
+    LibertyLibraryIterator& libraries,
+    std::string_view master_name)
+{
+  std::vector<LibertyCell*> cells;
+  while (libraries.hasNext()) {
+    if (LibertyCell* cell = libraries.next()->findLibertyCell(master_name)) {
+      cells.push_back(cell);
+    }
+  }
+  return cells;
+}
+
+static const LibertyPort* findLibertySupplyPort(const LibertyCell* cell,
+                                                std::string_view pin_name)
+{
+  const LibertyPort* port = cell->findLibertyPort(pin_name);
+  if (port == nullptr
+      && pin_name.find_first_of("[]") != std::string_view::npos) {
+    return cell->findLibertyPort(portLibertyToSta(pin_name));
+  }
+  return port;
+}
+
+static bool checkLibertySupplyPin(const odb::dbMTerm* mterm,
+                                  const LibertyCell* cell,
+                                  utl::Logger* logger)
+{
+  const std::string_view pin_name = mterm->getConstName();
+  const LibertyPort* port = findLibertySupplyPort(cell, pin_name);
+  const auto& library = cell->libertyLibrary()->name();
+  const odb::dbSigType sig_type = mterm->getSigType();
+  if (port == nullptr || !port->isPwrGnd()) {
+    logger->warn(utl::CHK,
+                 124,
+                 "LEF {} pin {}/{} requires a Liberty pg_pin with a pg_type in "
+                 "library {}.",
+                 sig_type.getString(),
+                 mterm->getMaster()->getName(),
+                 pin_name,
+                 library);
+    return false;
+  }
+
+  const PortDirection* direction = port->direction();
+  const bool reversed_polarity
+      = (sig_type == odb::dbSigType::POWER && direction->isGround())
+        || (sig_type == odb::dbSigType::GROUND && direction->isPower());
+  if (reversed_polarity) {
+    logger->warn(
+        utl::CHK,
+        125,
+        "Pin {}/{} supply mismatch (LEF {}, Liberty {}) in library {}.",
+        mterm->getMaster()->getName(),
+        pin_name,
+        sig_type.getString(),
+        pwrGndTypeName(port->pwrGndType()),
+        library);
+    return false;
+  }
+  return true;
 }
 
 }  // namespace
@@ -826,21 +890,22 @@ void IpChecker::checkLibertyPins(odb::dbMaster* master)
   }
 
   const std::string master_name = master->getName();
-  LibertyCell* liberty_cell = network->findLibertyCell(master_name);
-  if (liberty_cell == nullptr) {
+  const auto cells = findMatchingLibertyCells(*lib_iter, master_name);
+  if (cells.empty()) {
     logger_->warn(
         utl::CHK, 120, "LEF macro {} missing Liberty cell", master_name);
     warning_count_++;
     return;
   }
 
+  const LibertyCell* first_cell = cells.front();
   odb::dbTech* tech = db_->getTech();
   if (tech != nullptr) {
     const double dbu_per_micron = tech->getDbUnitsPerMicron();
     const double lef_area = static_cast<double>(master->getWidth())
                             * master->getHeight()
                             / (dbu_per_micron * dbu_per_micron);
-    const double liberty_area = liberty_cell->area();
+    const double liberty_area = first_cell->area();
     const double area_tolerance = std::max(1e-6, lef_area * 1e-3);
 
     if (std::abs(lef_area - liberty_area) > area_tolerance) {
@@ -857,17 +922,23 @@ void IpChecker::checkLibertyPins(odb::dbMaster* master)
 
   for (odb::dbMTerm* mterm : master->getMTerms()) {
     if (mterm->getSigType().isSupply()) {
+      for (const LibertyCell* cell : cells) {
+        if (!checkLibertySupplyPin(mterm, cell, logger_)) {
+          warning_count_++;
+        }
+      }
       continue;
     }
 
-    LibertyPort* liberty_port = liberty_cell->findLibertyPort(mterm->getName());
+    LibertyPort* liberty_port
+        = first_cell->findLibertyPort(mterm->getConstName());
     if (liberty_port == nullptr) {
       logger_->warn(utl::CHK,
                     121,
                     "Pin {}/{} missing from Liberty cell {}",
                     master_name,
                     mterm->getName(),
-                    liberty_cell->name());
+                    first_cell->name());
       warning_count_++;
       continue;
     }

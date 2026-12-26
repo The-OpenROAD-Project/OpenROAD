@@ -35,6 +35,7 @@ namespace sta {
 // 12. LEF macros and signal pins exist in Liberty
 // 13. LEF and Liberty cell areas match
 // 14. Every LEF signal pin has Liberty timing arcs
+// 15. LEF supply pins match Liberty pg_pins by name and role
 
 class IpChecker
 {
