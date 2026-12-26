@@ -710,6 +710,38 @@ TEST(FlexWavefrontTest, RandomizedInterleavedOpsAndFullTies)
   EXPECT_TRUE(wf.empty());
 }
 
+TEST(FlexDRSchedulingTest, BuildLptOrderIsDescendingAndStable)
+{
+  EXPECT_EQ(FlexDR::buildLptOrder({}), std::vector<size_t>{});
+  EXPECT_EQ(FlexDR::buildLptOrder({0, 0, 0}), (std::vector<size_t>{0, 1, 2}));
+  EXPECT_EQ(FlexDR::buildLptOrder({2, 10, 5, 10, 0, 5}),
+            (std::vector<size_t>{1, 3, 2, 5, 0, 4}));
+}
+
+TEST(FlexDRSchedulingTest, MarkerTileRangeCoversNegativeOffsetsAndBoundaries)
+{
+  // size=7, offset=-5 -> tiles span [-5..1], [2..8], [9..15], [16..22].
+  constexpr int kOffset = -5;
+  constexpr int kSize = 7;
+  constexpr int kNumTiles = 4;
+
+  // Marker at gcell 0 touches tile 0 (and conservatively widens by +/-1 gcell).
+  EXPECT_EQ(FlexDR::markerTileRange(0, 0, kOffset, kSize, kNumTiles),
+            std::make_pair(0, 0));
+  // Marker at gcell 1 is adjacent to tile 1's start (gcell 2): covers [0, 1].
+  EXPECT_EQ(FlexDR::markerTileRange(1, 1, kOffset, kSize, kNumTiles),
+            std::make_pair(0, 1));
+  // Marker strictly inside tile 2 ([11..13] in [9..15]): only tile 2.
+  EXPECT_EQ(FlexDR::markerTileRange(11, 13, kOffset, kSize, kNumTiles),
+            std::make_pair(2, 2));
+  // Marker spanning gcells [8..16] covers tiles 1..3.
+  EXPECT_EQ(FlexDR::markerTileRange(8, 16, kOffset, kSize, kNumTiles),
+            std::make_pair(1, 3));
+  // Out-of-range gcells clamp cleanly to [0, num_tiles - 1].
+  EXPECT_EQ(FlexDR::markerTileRange(-10, 50, kOffset, kSize, kNumTiles),
+            std::make_pair(0, 3));
+}
+
 TEST_F(Fixture, FlatMarkerHistoryStridedPlanarAndViaSet)
 {
   auto* tech = design->getTech();

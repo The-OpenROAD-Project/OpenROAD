@@ -671,6 +671,7 @@ void FlexDRWorker::cleanup()
 {
   gcWorker_.reset();
   apSVia_.clear();
+  boundaryPin_.clear();
   planarHistoryIdxs_.clear();
   planarHistoryIdxs_.shrink_to_fit();
   viaHistoryIdxs_.clear();
