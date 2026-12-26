@@ -60,13 +60,9 @@
 #include "utl/mem_stats.h"
 #include "utl/scope.h"
 
+using ::utl::RSZ;
+
 namespace rsz {
-
-using std::abs;
-using std::max;
-using std::min;
-
-using utl::RSZ;
 
 namespace {
 
@@ -1102,7 +1098,7 @@ void RepairDesign::checkDriverArcSlew(const sta::Scene* corner,
     model->gateDelay(pvt, in_slew, load_cap, arc_delay, arc_slew);
 
     if (arc_slew > limit) {
-      violation = max(arc_slew - limit, violation);
+      violation = std::max(arc_slew - limit, violation);
     }
   }
 }
@@ -1733,7 +1729,7 @@ double RepairDesign::findSlewLoadCap(sta::LibertyPort* drvr_port,
   double tol = .01;  // 1%
   double diff1 = gateSlewDiff(drvr_port, cap2, slew, corner, max_);
   // binary search for diff = 0.
-  while (abs(cap1 - cap2) > max(cap1, cap2) * tol) {
+  while (std::abs(cap1 - cap2) > std::max(cap1, cap2) * tol) {
     if (diff1 < 0.0) {
       cap1 = cap2;
       cap2 *= 2;
@@ -1762,8 +1758,8 @@ double RepairDesign::gateSlewDiff(sta::LibertyPort* drvr_port,
   sta::ArcDelay delays[sta::RiseFall::index_count];
   sta::Slew slews[sta::RiseFall::index_count];
   resizer_->gateDelays(drvr_port, load_cap, scene, min_max, delays, slews);
-  sta::Slew gate_slew = max(slews[sta::RiseFall::riseIndex()],
-                            slews[sta::RiseFall::fallIndex()]);
+  sta::Slew gate_slew = std::max(slews[sta::RiseFall::riseIndex()],
+                                 slews[sta::RiseFall::fallIndex()]);
   return gate_slew - slew;
 }
 
@@ -1980,7 +1976,8 @@ void RepairDesign::repairNetWire(
                  level,
                  units_->distanceUnit()->asString(dbuToMeters(wire_length), 1),
                  units_->distanceUnit()->asString(dbuToMeters(max_length_), 1));
-      split_length = min(max(max_length_ - wire_length_ref, 0), length / 2);
+      split_length
+          = std::min(std::max(max_length_ - wire_length_ref, 0), length / 2);
       split_wire = true;
     }
     if (wire_cap > 0.0 && load_cap > max_cap_) {
@@ -1993,8 +1990,9 @@ void RepairDesign::repairNetWire(
                  level,
                  units_->capacitanceUnit()->asString(load_cap, 3),
                  units_->capacitanceUnit()->asString(max_cap_, 3));
-      split_length = min(split_length,
-                         max(metersToDbu((max_cap_ - ref_cap) / wire_cap), 0));
+      split_length
+          = std::min(split_length,
+                     std::max(metersToDbu((max_cap_ - ref_cap) / wire_cap), 0));
       split_wire = true;
     }
     if (load_slew > max_load_slew_margined) {
@@ -2029,7 +2027,7 @@ void RepairDesign::repairNetWire(
         }
       }
       if (l >= 0.0) {
-        split_length = min(split_length, metersToDbu(l));
+        split_length = std::min(split_length, metersToDbu(l));
       } else {
         split_length = 0;
       }
@@ -2220,7 +2218,7 @@ void RepairDesign::repairNetJunc(
 
   wire_length = std::max(wire_length_left, wire_length_right);
   float load_cap = cap_left + cap_right;
-  float max_load_slew = min(max_load_slew_left, max_load_slew_right);
+  float max_load_slew = std::min(max_load_slew_left, max_load_slew_right);
   float max_load_slew_margined = maxSlewMargined(max_load_slew);
   sta::LibertyCell* buffer_cell = resizer_->findTargetCell(
       resizer_->buffer_lowest_drive_, load_cap, false);
@@ -2324,7 +2322,7 @@ void RepairDesign::repairNetJunc(
 
   bnet->setCapacitance(cap_left + cap_right);
   bnet->setFanout(fanout_right + fanout_left);
-  bnet->setMaxLoadSlew(min(max_load_slew_left, max_load_slew_right));
+  bnet->setMaxLoadSlew(std::min(max_load_slew_left, max_load_slew_right));
 
   // Union left/right load pins.
   for (const sta::Pin* load_pin : loads_left) {

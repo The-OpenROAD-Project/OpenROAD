@@ -15,7 +15,9 @@
 
 #include "OptimizationPolicyConfig.hh"
 #include "db_sta/dbSta.hh"
+#include "sta/Delay.hh"
 #include "sta/Graph.hh"
+#include "sta/GraphClass.hh"
 #include "sta/MinMax.hh"
 #include "sta/Network.hh"
 #include "sta/TimingRole.hh"

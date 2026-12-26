@@ -10,6 +10,7 @@
 #include "dbDescriptors.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "script_view.h"
 #include "tile_generator.h"
 #include "tst/nangate45_fixture.h"
