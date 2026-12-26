@@ -1,11 +1,13 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2022-2025, The OpenROAD Authors
+
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2022-2025, The OpenROAD Authors
-
 load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//bazel/gpu:defs.bzl", "GPU_ENV_OFF", "GPU_ONLY")
+load("//bazel/kokkos:defs.bzl", "kokkos_backend_tests")
 load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
@@ -87,6 +89,17 @@ test_suite(
         ":TestCFileUtils",
         ":TestCpuTopology",
         ":TestCsvParser",
+        ":TestGpuRuntime",
+        ":TestKokkosRuntime",
+        ":TestKokkosRuntimeEnvOverride",
+        ":TestKokkosRuntimeInvalidEnvEmpty",
+        ":TestKokkosRuntimeInvalidEnvOverflow",
+        ":TestKokkosRuntimeInvalidEnvTrailing",
+        ":TestKokkosRuntimeKokkosEnvClamped",
+        ":TestKokkosRuntimeOmpEnvClamped",
+        ":TestKokkosRuntimeOmpEnvCommaList",
+        ":TestKokkosRuntimeOmpEnvOverride",
+        ":TestKokkosRuntimeThreadLimit",
         ":TestMetrics",
         ":TestRandomBytes",
         ":TestStackTrace",
@@ -135,6 +148,125 @@ cc_test(
     srcs = ["cpp/TestCsvParser.cpp"],
     deps = [
         "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestGpuRuntime",
+    srcs = ["cpp/TestGpuRuntime.cpp"],
+    deps = [
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+KOKKOS_OPENMP_ONLY = select({
+    "@kokkos//:openmp": [],
+    "//conditions:default": ["@platforms//:incompatible"],
+})
+
+KOKKOS_BACKEND_DEFINES = select({
+    "@kokkos//:openmp": ["UTL_TEST_KOKKOS_OPENMP"],
+    "@kokkos//:threads": ["UTL_TEST_KOKKOS_THREADS"],
+    "//conditions:default": [],
+})
+
+KOKKOS_RUNTIME_TESTS = [
+    ("TestKokkosRuntime", {}, []),
+    (
+        "TestKokkosRuntimeEnvOverride",
+        {"KOKKOS_NUM_THREADS": "1"},
+        [],
+    ),
+    (
+        "TestKokkosRuntimeInvalidEnvEmpty",
+        {"KOKKOS_NUM_THREADS": ""},
+        [],
+    ),
+    (
+        "TestKokkosRuntimeInvalidEnvTrailing",
+        {
+            "KOKKOS_NUM_THREADS": "4x",
+            "OMP_THREAD_LIMIT": "1",
+        },
+        [],
+    ),
+    (
+        "TestKokkosRuntimeInvalidEnvOverflow",
+        {"KOKKOS_NUM_THREADS": "999999999999"},
+        [],
+    ),
+    (
+        "TestKokkosRuntimeThreadLimit",
+        {"OMP_THREAD_LIMIT": "1"},
+        KOKKOS_OPENMP_ONLY,
+    ),
+    (
+        "TestKokkosRuntimeKokkosEnvClamped",
+        {
+            "KOKKOS_NUM_THREADS": "4",
+            "OMP_THREAD_LIMIT": "1",
+        },
+        KOKKOS_OPENMP_ONLY,
+    ),
+    (
+        "TestKokkosRuntimeOmpEnvOverride",
+        {"OMP_NUM_THREADS": "1"},
+        KOKKOS_OPENMP_ONLY,
+    ),
+    (
+        "TestKokkosRuntimeOmpEnvCommaList",
+        {"OMP_NUM_THREADS": "1,2"},
+        KOKKOS_OPENMP_ONLY,
+    ),
+    (
+        "TestKokkosRuntimeOmpEnvClamped",
+        {
+            "OMP_NUM_THREADS": "4",
+            "OMP_THREAD_LIMIT": "1",
+        },
+        KOKKOS_OPENMP_ONLY,
+    ),
+]
+
+[
+    cc_test(
+        name = name,
+        srcs = ["cpp/TestKokkosRuntime.cpp"],
+        defines = KOKKOS_BACKEND_DEFINES,
+        env = GPU_ENV_OFF | extra_env,
+        target_compatible_with = compat,
+        deps = [
+            "//openroad/utl",
+            "//openroad/utl:kokkos_runtime",
+            "@googletest//:gtest",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for name, extra_env, compat in KOKKOS_RUNTIME_TESTS
+]
+
+kokkos_backend_tests(
+    tags = ["kokkos_backend"],
+    tests = [
+        ":TestKokkosRuntime",
+    ],
+)
+
+cc_test(
+    name = "TestKokkosRuntimeGpu",
+    srcs = ["cpp/TestKokkosRuntime.cpp"],
+    defines = KOKKOS_BACKEND_DEFINES,
+    env = {"ENABLE_GPU": "1"},
+    local_defines = ["ENABLE_GPU"],
+    tags = ["gpu"],
+    target_compatible_with = GPU_ONLY,
+    deps = [
+        "//openroad/utl",
+        "//openroad/utl:kokkos_runtime",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

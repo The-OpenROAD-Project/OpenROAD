@@ -40,9 +40,8 @@
 
 #include "gtest/gtest.h"
 #include "openroad/gpl/src/gpu/deviceState_kokkos.h"
-#include "openroad/gpl/src/gpu/gpuRuntime.h"
 #include "openroad/gpl/src/gpu/wirelengthOp.h"
-#include "openroad/gpl/src/kokkosRuntime.h"
+#include "utl/KokkosRuntime.h"
 
 namespace {
 
@@ -190,7 +189,7 @@ gpl::KokkosDeviceState makeDeviceState(const SyntheticNetlist& nl)
 
 TEST(WlGpuTest, NetBBoxMatchesHostReferenceExactly)
 {
-  gpl::ensureKokkosInitialized();
+  utl::ensureKokkosInitialized();
   const SyntheticNetlist nl = makeNetlist();
   gpl::KokkosDeviceState ds = makeDeviceState(nl);
 
@@ -225,7 +224,7 @@ TEST(WlGpuTest, NetBBoxMatchesHostReferenceExactly)
 
 TEST(WlGpuTest, ComputeBCMatchesHostReference)
 {
-  gpl::ensureKokkosInitialized();
+  utl::ensureKokkosInitialized();
   const SyntheticNetlist nl = makeNetlist();
   gpl::KokkosDeviceState ds = makeDeviceState(nl);
 

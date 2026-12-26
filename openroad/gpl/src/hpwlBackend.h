@@ -4,7 +4,7 @@
 // HpwlBackend — the Strategy interface for the HPWL (half-perimeter
 // wirelength) computation. CpuHpwlBackend (the OpenMP loop) is always
 // available; GpuHpwlBackend (a Kokkos kernel) is added on an ENABLE_GPU build.
-// makeHpwlBackend() picks one per process at run time (gpl::gpuEnabled()).
+// makeHpwlBackend() picks one per process at run time (utl::gpuEnabled()).
 //
 // This header is plain C++ — no Kokkos, no preprocessor branches — so
 // nesterovBase.h can hold a std::unique_ptr<HpwlBackend> member without

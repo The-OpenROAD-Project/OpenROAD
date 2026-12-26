@@ -5,6 +5,8 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//bazel:python_wrap_cc.bzl", "python_wrap_cc", "python_wrap_library")
 load("//bazel:tcl_encode_or.bzl", "tcl_encode")
 load("//bazel:tcl_wrap_cc.bzl", "tcl_wrap_cc")
+load("//bazel/gpu:copts.bzl", "CUDA_COPTS")
+load("//bazel/gpu:defs.bzl", "GPU_ONLY")
 load("//test:regression.bzl", "messages_txt")
 
 package(
@@ -22,6 +24,7 @@ cc_library(
         "src/CommandLineProgress.cpp",
         "src/CommandLineProgress.h",
         "src/CsvParser.cpp",
+        "src/GpuRuntime.cpp",
         "src/Logger.cpp",
         "src/Metrics.cpp",
         "src/Progress.cpp",
@@ -43,6 +46,7 @@ cc_library(
         "include/utl/CFileUtils.h",
         "include/utl/CsvParser.h",
         "include/utl/ExceptionMaskGuard.h",
+        "include/utl/GpuRuntime.h",
         "include/utl/Logger.h",
         "include/utl/Metrics.h",
         "include/utl/Progress.h",
@@ -107,6 +111,83 @@ cc_library(
         "@spdlog",
         "@tcl_lang//:tcl",
     ],
+)
+
+cc_library(
+    name = "kokkos_runtime_cpu",
+    srcs = [
+        "src/KokkosRuntime.cpp",
+    ],
+    hdrs = [
+        "include/utl/KokkosRuntime.h",
+    ],
+    copts = select({
+        "@kokkos//:openmp": ["-fopenmp"],
+        "//conditions:default": [],
+    }),
+    # Kokkos headers have no Bazel module maps.
+    features = [
+        "-layering_check",
+        "-parse_headers",
+    ],
+    includes = [
+        "include",
+    ],
+    target_compatible_with = select({
+        "//:gpu_cuda": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//visibility:private"],
+    deps = [
+        ":utl",
+        "@kokkos",
+    ] + select({
+        "@kokkos//:openmp": ["@openmp"],
+        "//conditions:default": [],
+    }),
+)
+
+cc_library(
+    name = "kokkos_runtime_gpu",
+    srcs = [
+        "src/KokkosRuntime.cpp",
+    ],
+    hdrs = [
+        "include/utl/KokkosRuntime.h",
+    ],
+    additional_compiler_inputs = [
+        "//bazel/gpu:cuda_placement_new.h",
+        "@cuda_local//:compiler_inputs",
+    ],
+    copts = CUDA_COPTS,
+    # Kokkos/CUDA headers have no module maps, and clang's CUDA mode does
+    # not support header parsing/modules.
+    features = [
+        "-layering_check",
+        "-parse_headers",
+    ],
+    includes = [
+        "include",
+    ],
+    local_defines = ["ENABLE_GPU"],
+    tags = ["manual"],
+    target_compatible_with = GPU_ONLY,
+    visibility = ["//visibility:private"],
+    deps = [
+        ":utl",
+        "@kokkos",
+    ] + select({
+        "@kokkos//:openmp": ["@openmp"],
+        "//conditions:default": [],
+    }),
+)
+
+alias(
+    name = "kokkos_runtime",
+    actual = select({
+        "//:gpu_cuda": ":kokkos_runtime_gpu",
+        "//conditions:default": ":kokkos_runtime_cpu",
+    }),
 )
 
 # The utl module is part of //:openroad_py.

@@ -17,8 +17,8 @@
 #ifdef ENABLE_GPU
 #include "gpu/deviceState.h"
 #include "gpu/gpuDensityGradientBackend.h"
-#include "gpu/gpuRuntime.h"
 #include "gpu/regionDensityField.h"
+#include "utl/GpuRuntime.h"
 #endif
 
 namespace gpl {
@@ -59,7 +59,7 @@ std::unique_ptr<DensityGradientBackend> makeDensityGradientBackend(
     const BackendContext& ctx)
 {
 #ifdef ENABLE_GPU
-  if (gpuEnabled() && ctx.device_state && ctx.region_field
+  if (utl::gpuEnabled() && ctx.device_state && ctx.region_field
       && ctx.region_field->numBins() > 0) {
     return std::make_unique<GpuDensityGradientBackend>(
         ctx.nb, ctx.device_state, ctx.region_field);

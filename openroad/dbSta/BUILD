@@ -117,6 +117,8 @@ cc_library(
     deps = [
         ":nldm_graph_builder",
         "//openroad/sta:opensta_lib",
+        "//openroad/utl",
+        "//openroad/utl:kokkos_runtime",
         "@kokkos",
         "@openmp",
     ],
@@ -153,6 +155,8 @@ cc_library(
     deps = [
         ":nldm_graph_builder",
         "//openroad/sta:opensta_lib",
+        "//openroad/utl",
+        "//openroad/utl:kokkos_runtime",
         "@kokkos",
         "@openmp",
     ],
