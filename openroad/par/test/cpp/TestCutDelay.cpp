@@ -91,6 +91,54 @@ TEST_F(CutDelayTest, PenaltyUsesEveryBoundary)
       evaluator->CalculatePathCost(0, hgraph_, {0, 1, 0, 1}), 1.92, 1e-6);
 }
 
+TEST_F(CutDelayTest, CountsBlockVisitsAfterMove)
+{
+  hgraph_ = MakeGraph({1, 0, 1, 2, 1});
+  constexpr float snaking_factor = 2;
+  struct PathCase
+  {
+    int num_parts;
+    float delay;
+    bool specified = true;
+  };
+  const PathCase cases[] = {
+      {.num_parts = 5, .delay = 0.1f},  // As many blocks as path vertices.
+      {.num_parts = 6, .delay = 0.1f},
+      {.num_parts = 2, .delay = 0.5f, .specified = false},
+      {.num_parts = 2, .delay = 0.0f},
+  };
+  for (const auto& [num_parts, delay, specified] : cases) {
+    SCOPED_TRACE(num_parts);
+    SCOPED_TRACE(delay);
+    auto evaluator = std::make_shared<GoldenEvaluator>(num_parts,
+                                                       std::vector<float>{1},
+                                                       std::vector<float>{1},
+                                                       std::vector<float>{},
+                                                       0,
+                                                       1,
+                                                       snaking_factor,
+                                                       2,
+                                                       delay,
+                                                       hgraph_,
+                                                       &logger_,
+                                                       specified);
+    evaluator->InitializeTiming(hgraph_);
+    CutDelayRefiner refiner(
+        num_parts, 2, 1, snaking_factor, 4, 25, evaluator, &logger_);
+    const int last = num_parts - 1;
+    const Partitions solution{0, last, 0, 1};
+    const Partitions collapsed{0, 0, 0, 1};
+    const Partitions merged{0, last, last, 1};
+    const float cost = evaluator->CalculatePathCost(0, hgraph_, solution);
+    EXPECT_FLOAT_EQ(refiner.CalculatePathCost(0, hgraph_, solution), cost);
+    EXPECT_FLOAT_EQ(refiner.CalculatePathCost(0, hgraph_, collapsed, 1, last),
+                    cost);
+    EXPECT_FLOAT_EQ(refiner.CalculatePathCost(0, hgraph_, solution, 1, 0), 0);
+    EXPECT_FLOAT_EQ(refiner.CalculatePathCost(0, hgraph_, solution, 2, last),
+                    evaluator->CalculatePathCost(0, hgraph_, merged));
+  }
+}
+
 TEST_F(CutDelayTest, DefaultExponentUsesCutDelay)
 {
   auto evaluator = MakeEvaluator(0.1f, 1);
