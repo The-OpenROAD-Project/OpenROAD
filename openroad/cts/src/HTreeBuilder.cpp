@@ -271,6 +271,21 @@ void HTreeBuilder::preSinkClustering(
     }
     clusterCount++;
   }
+  // Clustered sinks are already connected to their leaf subnets; remove them
+  // from mapLocationToSink_ so later location lookups match only unclustered
+  // clock-gate sinks and newly created leaf buffers. Keep empty entries so
+  // resolveLocationCollision still avoids original sink locations.
+  for (const std::vector<unsigned>& cluster :
+       matching.sinkClusteringSolution()) {
+    for (const unsigned point_idx : cluster) {
+      const Point<double> mapKey(points[point_idx].first,
+                                 points[point_idx].second);
+      if (auto it = mapLocationToSink_.find(mapKey);
+          it != mapLocationToSink_.end()) {
+        std::erase(it->second, pointInsts[point_idx]);
+      }
+    }
+  }
   newSinkLocations.insert(
       newSinkLocations.end(), gatePoints.begin(), gatePoints.end());
   topLevelSinksClustered_ = std::move(newSinkLocations);
@@ -2110,16 +2125,16 @@ void HTreeBuilder::initSecondLevelSinks(
     std::vector<ClockInst*>& sinkInsts)
 {
   sinkLocations.clear();
+  std::map<Point<double>, size_t> numUsedAt;
   for (const auto& buf : topLevelSinksClustered_) {
     sinkLocations.emplace_back(buf.first, buf.second);
     const Point<double> bufPos(buf.first, buf.second);
-    // A sink buffer's location is unique: legalizeOneBuffer resolves
-    // collisions with every location in the map.
     const auto sinks = mapLocationToSink_.find(bufPos);
-    if (sinks == mapLocationToSink_.end() || sinks->second.empty()) {
+    size_t& numUsed = numUsedAt[bufPos];
+    if (sinks == mapLocationToSink_.end() || numUsed == sinks->second.size()) {
       logger_->error(CTS, 79, "No sink at clustered location {}.", bufPos);
     }
-    sinkInsts.emplace_back(sinks->second.front());
+    sinkInsts.emplace_back(sinks->second[numUsed++]);
   }
 }
 
@@ -2399,14 +2414,7 @@ void HTreeBuilder::createClockSubNets()
         const std::vector<Point<double>>& sinkLocs
             = leafTopology.getBranchSinksLocations(idx);
         for (const Point<double>& loc : sinkLocs) {
-          const auto sinks = mapLocationToSink_.find(loc);
-          size_t& numConnected = numConnectedAt[loc];
-          if (sinks == mapLocationToSink_.end()
-              || numConnected == sinks->second.size()) {
-            logger_->error(CTS, 80, "Sink not found.");
-          }
-
-          subNet->addInst(*sinks->second[numConnected++]);
+          subNet->addInst(*nextSinkAt(loc, numConnectedAt));
           ++numSinks;
         }
       });
@@ -2442,6 +2450,19 @@ void HTreeBuilder::createClockSubNets()
   }
 }
 
+ClockInst* HTreeBuilder::nextSinkAt(
+    const Point<double>& loc,
+    std::map<Point<double>, size_t>& numConnectedAt) const
+{
+  const auto sinks = mapLocationToSink_.find(loc);
+  size_t& numConnected = numConnectedAt[loc];
+  if (sinks == mapLocationToSink_.end()
+      || numConnected == sinks->second.size()) {
+    logger_->error(CTS, 80, "Sink not found.");
+  }
+  return sinks->second[numConnected++];
+}
+
 void HTreeBuilder::createSingleBufferClockNet()
 {
   logger_->report(" Building single-buffer clock net.");
@@ -2470,7 +2491,10 @@ void HTreeBuilder::createSingleBufferClockNet()
   ClockSubNet& clockSubNet = clock_.addSubNet("clknet_0");
   clockSubNet.addInst(rootBuffer);
 
-  clock_.forEachSink([&](ClockInst& inst) { clockSubNet.addInst(inst); });
+  std::map<Point<double>, size_t> numConnectedAt;
+  for (const auto& [x, y] : topLevelSinksClustered_) {
+    clockSubNet.addInst(*nextSinkAt(Point<double>(x, y), numConnectedAt));
+  }
 }
 
 void HTreeBuilder::plotSolution()
