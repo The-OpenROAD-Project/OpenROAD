@@ -50,7 +50,6 @@ class IntegratedFixture : public tst::Fixture
                                         const std::string& golden_verilog_file,
                                         bool remove_file = true);
 
- protected:
   odb::dbLib* lib_{nullptr};
   odb::dbBlock* block_{nullptr};
   sta::dbNetwork* db_network_{nullptr};

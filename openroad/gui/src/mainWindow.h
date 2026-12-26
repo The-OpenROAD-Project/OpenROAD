@@ -305,7 +305,7 @@ class MainWindow : public QMainWindow, public odb::dbDatabaseObserver
  private slots:
   void setBlock(odb::dbBlock* block);
 
- private:
+ private:  // NOLINT(readability-redundant-access-specifiers)
   void createMenus();
   void createActions();
   void createToolbars();

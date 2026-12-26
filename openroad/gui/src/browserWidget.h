@@ -102,7 +102,7 @@ class BrowserWidget : public QDockWidget,
   void enableModuleView();
   void markModelModified();
 
- private:
+ private:  // NOLINT(readability-redundant-access-specifiers)
   void updateModel();
   void clearModel();
 

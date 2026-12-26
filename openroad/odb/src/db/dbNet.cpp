@@ -2517,7 +2517,102 @@ void dbNet::checkSanityModNetConsistency() const
   odb::PtrSet<dbModNet> related_modnets;
   findRelatedModNets(related_modnets);
   if (related_modnets.empty()) {
+    // 1.0. A net with no dbModNet has to keep its pins in one module.  The
+    // hierarchical netlist has no port for it, so there a pin in another
+    // module is not connected to the rest.  Supply nets are connected
+    // globally and are exempt.
+    if (getSigType().isSupply()) {
+      return;
+    }
+    dbModule* top_module = getBlock()->getTopModule();
+    dbModule* first_module = nullptr;
+    std::string first_pin;
+    auto sameModule = [&](dbModule* module, const std::string& pin) {
+      if (module == nullptr) {
+        module = top_module;
+      }
+      if (first_module == nullptr) {
+        first_module = module;
+        first_pin = pin;
+        return true;
+      }
+      if (module == first_module) {
+        return true;
+      }
+      logger->warn(utl::ODB,
+                   576,
+                   "SanityCheck: dbNet '{}' has no dbModNet and connects pins "
+                   "in different modules: '{}' in module '{}' and '{}' in "
+                   "module '{}'.",
+                   getName(),
+                   first_pin,
+                   first_module->getName(),
+                   pin,
+                   module->getName());
+      return false;
+    };
+    for (dbBTerm* bterm : getBTerms()) {
+      if (!sameModule(top_module, bterm->getName())) {
+        return;
+      }
+    }
+    for (dbITerm* iterm : getITerms()) {
+      if (!sameModule(iterm->getInst()->getModule(), iterm->getName())) {
+        return;
+      }
+    }
     return;
+  }
+
+  // 1.1. The related dbModNets have to be connected to each other through
+  // module pins.  A group that is apart from the one with the driver has no
+  // driver in the hierarchical netlist.
+  boost::container::small_vector<std::pair<dbModNet*, int>, 4> groups;
+  odb::PtrSet<dbModNet> grouped_modnets;
+  for (dbModNet* seed : related_modnets) {
+    if (!grouped_modnets.insert(seed).second) {
+      continue;
+    }
+    int group_size = 0;
+    boost::container::small_vector<dbModNet*, 16> modnets_to_visit{seed};
+    auto visitIfNew = [&](dbModNet* modnet) {
+      if (modnet && grouped_modnets.insert(modnet).second) {
+        modnets_to_visit.push_back(modnet);
+      }
+    };
+    while (!modnets_to_visit.empty()) {
+      dbModNet* modnet = modnets_to_visit.back();
+      modnets_to_visit.pop_back();
+      group_size++;
+      for (dbModITerm* mod_iterm : modnet->getModITerms()) {
+        if (dbModBTerm* mod_bterm = mod_iterm->getChildModBTerm()) {
+          visitIfNew(mod_bterm->getModNet());
+        }
+      }
+      for (dbModBTerm* mod_bterm : modnet->getModBTerms()) {
+        if (dbModITerm* mod_iterm = mod_bterm->getParentModITerm()) {
+          visitIfNew(mod_iterm->getModNet());
+        }
+      }
+    }
+    groups.emplace_back(seed, group_size);
+  }
+
+  if (groups.size() > 1) {
+    issued_warning = true;
+    logger->warn(utl::ODB,
+                 574,
+                 "SanityCheck: the related dbModNets of dbNet '{}' are in {} "
+                 "groups that are not connected to each other.",
+                 getName(),
+                 groups.size());
+    for (const auto& [modnet, group_size] : groups) {
+      logger->warn(utl::ODB,
+                   575,
+                   "  - group of {} with dbModNet: {}",
+                   group_size,
+                   modnet->getHierarchicalName());
+    }
   }
 
   // 2. Find all ITerms and BTerms connected with this dbNet.
@@ -3028,10 +3123,13 @@ dbInst* dbNet::insertBufferBeforeLoads(const std::vector<dbObject*>& load_pins,
                                  loads_on_diff_nets);
 }
 
-void dbNet::hierarchicalConnect(dbObject* driver, dbObject* load)
+void dbNet::hierarchicalConnect(dbObject* driver,
+                                dbObject* load,
+                                const char* connection_name)
 {
   dbInsertBuffer insert_buffer(this);
-  insert_buffer.hierarchicalConnect(driver, load);
+  insert_buffer.hierarchicalConnect(driver, load, connection_name);
+  insert_buffer.removeUnusedPortsAbove(driver, load);
 }
 
 }  // namespace odb

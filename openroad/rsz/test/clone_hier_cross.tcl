@@ -30,7 +30,7 @@ repair_timing -setup -sequence clone -skip_last_gasp
 report_worst_slack -max
 
 # Print the flat net and the module net of each load of b0 inside u1.
-# Loads moved to clone1 sit on the new submodule port net_i.
+# Loads moved to clone1 sit on the new submodule port net.
 set block [ord::get_db_block]
 foreach load {u1/A r3/D r4/D r5/D r6/D r7/D r8/D r9/D r10/D r11/D r12/D} {
   lassign [split $load "/"] inst_name term_name

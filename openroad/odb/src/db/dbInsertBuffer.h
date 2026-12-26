@@ -67,7 +67,23 @@ class dbInsertBuffer
   ///   names. If needed, flat net name can be renamed to the modnet name
   ///   connected to the driver pin.
   ///
-  void hierarchicalConnect(dbObject* driver, dbObject* load);
+  /// - A load in another module joins the net where it already enters that
+  ///   module or a module above it, and gets a port only where the net has
+  ///   none.
+  /// - connection_name, when given, names the hierarchical nets and ports
+  ///   that are created.  They are named "net" otherwise.
+  /// - A design without hierarchy gets the flat connection only.
+  ///
+  void hierarchicalConnect(dbObject* driver,
+                           dbObject* load,
+                           const char* connection_name = nullptr);
+
+  ///
+  /// Removes the ports left without a use inside their module, on the module
+  /// instances above the two pins.  An edit that takes a pin off a net can
+  /// leave such a port behind.
+  ///
+  void removeUnusedPortsAbove(const dbObject* driver, const dbObject* load);
 
  private:
   void resetMembers();
@@ -132,9 +148,16 @@ class dbInsertBuffer
   void connect(dbObject* obj, dbNet* net);
   void connect(dbObject* obj, dbModNet* net);
   void ensureFlatNetConnection(dbObject* driver, dbObject* load);
-  void connectSameModule(dbObject* driver,
-                         dbObject* load,
-                         dbModule* driver_mod);
+  void connectSameModule(dbObject* driver, dbObject* load);
+  // The leaf pins that the net inside the module of mod_pin leads to.
+  void leafTermsBelow(const dbModITerm* mod_pin,
+                      std::vector<dbITerm*>& iterms,
+                      std::vector<dbBTerm*>& bterms) const;
+  // hierarchicalConnect for a load that is a pin of a module instance.
+  void connectModulePin(dbObject* driver,
+                        dbModITerm* load,
+                        dbModule* driver_mod,
+                        dbModule* load_mod);
   dbModNet* ensureModNet(dbObject* obj,
                          dbModule* mod,
                          dbNet* corresponding_flat_net = nullptr,
@@ -164,6 +187,17 @@ class dbInsertBuffer
                     dbIoType io_type,
                     const char* suffix,
                     dbNet* corresponding_flat_net = nullptr);
+  // Connects the load to the hierarchical net that the driver already
+  // reaches in the module of the load, or in the nearest module above it
+  // below lca.  Only a net reached from the driver through the pins of the
+  // module instances counts.  Returns false, with nothing changed, when
+  // there is no such net.
+  bool joinExistingHierNet(dbObject* driver,
+                           dbModule* driver_mod,
+                           dbObject* load,
+                           dbModule* load_mod,
+                           dbModule* lca,
+                           dbNet* driver_net);
   void connectDifferentModule(dbObject* driver,
                               dbObject* load,
                               dbModule* driver_mod,
@@ -263,6 +297,10 @@ class dbInsertBuffer
   const char* new_buf_base_name_{kDefaultBufBaseName};
   const char* new_net_base_name_{kDefaultNetBaseName};
   dbNameUniquifyType uniquify_{dbNameUniquifyType::ALWAYS};
+  // The name and the way to make it unique for the hierarchical nets that
+  // hierarchicalConnect creates.
+  std::string hier_net_base_name_{kDefaultNetBaseName};
+  dbNameUniquifyType hier_uniquify_{dbNameUniquifyType::ALWAYS};
   dbObject* orig_drvr_pin_{nullptr};  // Original driver pin of net_
 
   // Caches for hierarchical connection

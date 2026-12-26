@@ -283,6 +283,8 @@ class DynamicCoverageTest(unittest.TestCase):
     """Runs `CodeCoverage.sh dynamic` with fake Bazel and lcov tools."""
 
     COVERAGE = "bazelisk [coverage] [--config=coverage] [--test_output=errors]"
+    SKIP_OPENSTA = "[-//openroad/sta/...]"
+    FULL_TREE = f"{COVERAGE} [//openroad/...] [--] {SKIP_OPENSTA}"
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -392,7 +394,7 @@ cat "$1" > coverage-output/index.html
             self._commands()[1:],
             [
                 "bazelisk [info] [output_path]",
-                f"{self.COVERAGE} [//openroad/...]",
+                self.FULL_TREE,
                 f"lcov [--remove] [{info}] [external/*] [*/external/*]"
                 f" [--output-file] [{info}]"
                 " [--rc] [derive_function_end_line=0] [--ignore-errors] [unused]",
@@ -407,13 +409,26 @@ cat "$1" > coverage-output/index.html
 
         self.assertEqual(result.returncode, 0, result.stderr)
         forwarded = " ".join(f"[{arg}]" for arg in args)
-        self.assertIn(f"{self.COVERAGE} {forwarded}", self._commands())
+        self.assertIn(
+            f"{self.COVERAGE} {forwarded} {self.SKIP_OPENSTA}", self._commands()
+        )
+
+    def test_adds_a_separator_before_the_opensta_exclusion(self):
+        # An argument that only contains " -- " is not a separator.
+        args = ["--test_arg=a -- b", "//a/..."]
+        result = self._run(*args)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(
+            f"{self.COVERAGE} [--test_arg=a -- b] [//a/...] [--] {self.SKIP_OPENSTA}",
+            self._commands(),
+        )
 
     def test_defaults_to_the_full_tree(self):
         result = self._run()
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"{self.COVERAGE} [//openroad/...]", self._commands())
+        self.assertIn(self.FULL_TREE, self._commands())
 
     def test_does_not_print_the_arguments(self):
         for bazel_exit in (0, 1, 3):
@@ -436,7 +451,7 @@ cat "$1" > coverage-output/index.html
 
         self.assertEqual(result.returncode, 1)
         self.assertFalse(self.report.exists())
-        self.assertEqual(self._commands()[-1], f"{self.COVERAGE} [//openroad/...]")
+        self.assertEqual(self._commands()[-1], self.FULL_TREE)
 
     def test_does_not_render_the_data_of_an_earlier_run(self):
         for bazel_exit, expected in ((0, 1), (3, 3)):

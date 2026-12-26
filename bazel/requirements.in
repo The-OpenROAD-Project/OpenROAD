@@ -11,7 +11,7 @@ yamlfix==1.19.1
 
 # Jenkins runs //:fmt_cc_test and pr-autofix.yml runs //:tidy_cc. Both
 # targets use this pin.
-clang-format==23.1.5
+clang-format==23.1.8
 
 # Template engine for the ODB code generator.
 jinja2==3.1.6
@@ -37,7 +37,7 @@ sphinx-copybutton==0.5.2
 sphinx-external-toc==1.1.0
 sphinx-tabs==3.5.0
 sphinxcontrib-mermaid==2.1.1
-myst-parser==5.2.0
-sphinx-llm==1.0.0
+myst-parser==5.2.1
+sphinx-llm==1.2.0
 # docutils before 0.23.1 has GHSA-c3cf-rq9c-2hg9 and GHSA-v94f-35v7-v735.
-docutils==0.23.1
+docutils==0.23.2

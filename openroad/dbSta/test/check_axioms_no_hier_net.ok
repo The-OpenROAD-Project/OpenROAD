@@ -1,0 +1,9 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[WARNING ORD-0011] Hierarchical flow (-hier) is currently in development and may cause multiple issues. Do not use in production environments.
+--- consistent design
+--- after a flat connection into s1: error
+[WARNING ODB-0576] SanityCheck: dbNet 'n1' has no dbModNet and connects pins in different modules: 's1/b1/A' in module 'sub' and 'u2/A' in module 'top'.
+[ERROR ORD-2066] SanityCheck: the hierarchy consistency rules are violated (1 warnings).
+status 1
+ORD-2066
+--- after putting it back: nothing fails

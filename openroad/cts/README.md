@@ -67,6 +67,7 @@ clock_tree_synthesis
     [-sink_buffer_max_cap_derate derate_value]
     [-delay_buffer_derate derate_value]
     [-library liberty_library_name]
+    [-buffering lut|model]
     [-repair_clock_nets]
     [-no_insertion_delay]
     [-useful_skew]
@@ -98,6 +99,7 @@ clock_tree_synthesis
 | `-sink_buffer_max_cap_derate` | Use this option to control automatic buffer selection. To favor strong(weak) drive strength buffers use a small(large) value.  The default value is `1.0` (sink buffers use `derate`, root buffer uses `0.01 * derate`).  |
 | `-delay_buffer_derate` | This option balances latencies between macro cells and registers by inserting delay buffers.  The default value is `1.0`, meaning all needed delay buffers are inserted.  A value of 0.5 means only half of necessary delay buffers are inserted.  A value of 0.0 means no insertion of delay buffers. |
 | `-library` | This option specifies the name of Liberty library from which clock buffers will be selected, such as the LVT or uLVT library.  It is assumed that the library has already been loaded using the read_liberty command.  If this option is not specified, clock buffers will be chosen from the currently loaded libraries, which may not include LVT or uLVT cells. |
+| `-buffering` | Selects how buffers are chosen for the H-tree levels. `lut` picks each level's buffers top-down from the wire segment characterization table. `model` picks them bottom-up from the load each level actually drives (its fanout's input capacitance plus wire capacitance), using the timer's delay calculator. Among the plans that respect the max capacitance, max slew, and max wire length limits, it takes the smallest buffer area whose delay is within a small tolerance of the best achievable. The max wire length of each buffer is derived from the signal wire RC (`set_wire_rc -signal`); without it, wire length is not limited. If no plan meets the limits, CTS issues a warning naming the limit with the largest excess and builds the plan with the smallest violation. `model` chooses among the cells in `-buf_list`, or only `-tree_buf` when that is set, and ignores `-distance_between_buffers` and `-branching_point_buffers_distance`. The default value is `lut`. |
 | `-repair_clock_nets` | This option includes fixing long wires inside CTS prior to latency adjustment with delay buffers. This can lead to a more balanced clock tree.  The default is not to perform clock net repair. |
 | `-no_insertion_delay` | Ignore sink insertion delay in clock tree construction and balancing. |
 | `-useful_skew` | Adds a second latency-balancing pass that inserts delay buffers to realize the per-register useful skew targets computed by the resizer, instead of only equalizing clock latencies. The default is `False` (disabled). |

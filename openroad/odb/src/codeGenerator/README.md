@@ -45,8 +45,8 @@ and the `clang-format` that `//:fmt_cc_test` uses (run on every generated C++
 file). It works from any directory in the workspace.
 
 > **CI invariant:** running `./generate` on a clean checkout must produce **no
-> git diff**. The workflow `.github/workflows/github-actions-are-odb-files-generated.yml`
-> fails the build otherwise. After editing any schema file, template, or the
+> git diff**. The Bazel test `//openroad/odb/src/codeGenerator:odb_generated_test`
+> fails Jenkins CI otherwise. After editing any schema file, template, or the
 > generator itself, re-run `./generate` and commit the regenerated C++ alongside
 > your change.
 
@@ -90,27 +90,27 @@ _merge_files()     splice generated sections into the real source files,
 
 ### Top-level `schema.json`
 
-```jsonc
+```json5
 {
   "classes_dir": "schema",          // directory scanned recursively for class files
   "extern_enums": ["dbGDSSTrans"],  // enum types defined outside the generator;
                                     //   treated as pass-by-value like other enums
-  "iterators": [ ... ],             // see "Iterators"
-  "relations": [ ... ]              // see "Relations"
+  "iterators": [ /* ... */ ],       // see "Iterators"
+  "relations": [ /* ... */ ]        // see "Relations"
 }
 ```
 
 ### Per-class file (`schema/**/dbFoo.json`)
 
-```jsonc
+```json5
 {
   "name": "dbAccessPoint",          // public class name; private class is _dbAccessPoint
   "type": "dbObject",               // optional base class (default "dbObject")
   "description": ["A line ...",     // optional doc-comment lines emitted above the
                   "another line"],  //   public class in db.h
-  "fields": [ ... ],                // see "Fields"
-  "structs": [ ... ],               // optional nested structs (public or private)
-  "enums": [ ... ],                 // optional nested enums (public or private)
+  "fields": [ /* ... */ ],          // see "Fields"
+  "structs": [ /* ... */ ],         // optional nested structs (public or private)
+  "enums": [ /* ... */ ],           // optional nested enums (public or private)
   "h_includes":   ["dbVector.h"],   // extra headers for the generated .h
   "cpp_includes": ["odb/dbTypes.h"],// extra headers for the generated .cpp
   "do_not_generate_compare": false, // skip operator==/< (also drops the std::less<> in dbCompare.inc)
@@ -188,7 +188,7 @@ A relation declares a 1-to-many ownership: a `parent` class owns a table of
 owned `dbTable<_Child>*` field with a `dbSet<Child>` getter (and, for `hash`
 relations, a `dbHashTable` plus a `next_entry_` link on the child).
 
-```jsonc
+```json5
 {
   "parent": "dbTechLayer",
   "child":  "dbTechLayerCutClassRule",
@@ -213,7 +213,7 @@ with extra logic must keep its hand-written versions in User Code.
 Each iterator entry generates a `dbIterator` subclass that walks a parent's
 table:
 
-```jsonc
+```json5
 {
   "name": "dbModuleInstItr",
   "parentObject": "dbInst",         // element type the iterator yields

@@ -59,7 +59,6 @@ class DmpCeffTwoPoleDelayCalc : public DmpCeffDelayCalc
                      double& wire_delay,
                      double& load_slew) override;
 
- protected:
   float loadDelay(double vth,
                   double p1,
                   double p2,
@@ -123,7 +122,6 @@ class DmpCeffLambertWDelayCalc : public DmpCeffTwoPoleDelayCalc
                            double rpi,
                            double c1);
 
- protected:
   float loadDelay(double vth,
                   double p1,
                   double k1,
@@ -133,7 +131,6 @@ class DmpCeffLambertWDelayCalc : public DmpCeffTwoPoleDelayCalc
                   double y_tt,
                   double arg);
 
- protected:
   float vth_lambert_{0.0F};
   float vl_lambert_{0.0F};
   float vh_lambert_{0.0F};

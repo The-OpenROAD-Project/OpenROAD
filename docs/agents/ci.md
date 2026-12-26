@@ -53,29 +53,33 @@ locally, or keep `--config=opt` to hit CI's cached Linux results; keep
 | `bazel-docs` | `bazelisk build //docs:man_pages` |
 | `bazel-nogui` | `bazelisk build --//:platform=cli //:openroad` |
 
+- `bazel-build-tests` first runs `Check Bazel Lockfile` to confirm that `MODULE.bazel.lock` matches `bazelisk mod deps --lockfile_mode=update` (log `bazel-build-tests-lockfile-attempt<k>.log`) before building the test targets.
 - `bazel-ci` checks C++, Python, Tcl, Bazel, and YAML formatting, lints
-  Tcl, Bazel, and web files, checks the web npm lock against `package.json`
-  (`//openroad/web/test:npm_lock_test`), and tests the generated web bundles
-  (`//openroad/web/test:bundle_test`). Run `bazelisk test //:lint_test` for
-  the lint checks, or `bazelisk test //openroad/web/test:npm_lock_test //openroad/web/test:bundle_test`
+  Tcl, Bazel, and web files, checks `.ok` files for `Differences found `
+  (`//:ok_files_test`), checks generated ODB files
+  (`//openroad/odb/src/codeGenerator:odb_generated_test`), checks the web npm
+  lock against `package.json` (`//openroad/web/test:npm_lock_test`), and tests
+  the generated web bundles (`//openroad/web/test:bundle_test`). Run
+  `bazelisk test //:lint_test` for the lint and `.ok` checks,
+  `bazelisk test //openroad/odb/src/codeGenerator:odb_generated_test` for ODB
+  generation, or
+  `bazelisk test //openroad/web/test:npm_lock_test //openroad/web/test:bundle_test`
   for the web checks.
 - Flow tests are tagged `manual`, so `...` skips them; name them
   explicitly. Each checks `test/<design>_<platform>.metrics_limits`.
 - Jenkins also builds the Docker image on seven Linux distros and
   smoke-tests the binary, which exercises `etc/DependencyInstaller.sh`.
   The `builder` stage accepts an optional `--secret id=bazelrc` holding a
-  temporary `user.bazelrc`, which lets a caller point the image build at a
-  remote executor or internal Buildbarn endpoints. It carries
-  configuration, not credentials. The comment above that mount in the
-  `Dockerfile` lists what a caller has to get right.
+  temporary `user.bazelrc`, plus optional `--secret id=bazel-cache-auth` and
+  `--secret id=bazel-cache-ca` mounts for authenticated private caches or custom
+  TLS CAs. Keep `user.bazelrc` free of credentials; the comment above those
+  mounts in the `Dockerfile` lists what a caller has to get right.
 - `[skip ci]` or `[ci skip]` in the latest commit message skips the
   Bazel build-tests, test, and flow steps and the Docker smoke tests;
   docs, nogui, and the Docker image builds still run.
 
 **GitHub Actions:**
 - Clang-Tidy on the PR diff (see above).
-- `MODULE.bazel.lock` is up to date, generated ODB files are in sync, and
-  no `.ok` file contains `Differences found`.
 - macOS Bazel build.
 
 ## Running clang-tidy Locally via Bazel

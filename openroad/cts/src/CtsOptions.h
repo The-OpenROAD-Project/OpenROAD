@@ -117,6 +117,18 @@ class CtsOptions : public odb::dbBlockCallBackObj
   int getSlewSteps() const { return slewSteps_; }
   void setClockTreeMaxDepth(unsigned depth) { clockTreeMaxDepth_ = depth; }
   unsigned getClockTreeMaxDepth() const { return clockTreeMaxDepth_; }
+  // Engine selecting the H-tree level buffering: kLut reads the
+  // characterization table, kModel uses LevelBuffering.
+  enum class BufferingMode
+  {
+    kLut,
+    kModel
+  };
+  void setBufferingMode(BufferingMode mode) { bufferingMode_ = mode; }
+  bool isModelBuffering() const
+  {
+    return bufferingMode_ == BufferingMode::kModel;
+  }
   void setEnableFakeLutEntries(bool enable) { enableFakeLutEntries_ = enable; }
   unsigned isFakeLutEntriesEnabled() const { return enableFakeLutEntries_; }
   void setForceBuffersOnLeafLevel(bool force)
@@ -377,6 +389,7 @@ class CtsOptions : public odb::dbBlockCallBackObj
   unsigned charWirelengthIterations_ = 4;
   double sinkBufferInputCap_ = 0;
   unsigned clockTreeMaxDepth_ = 100;
+  BufferingMode bufferingMode_ = BufferingMode::kLut;
   bool enableFakeLutEntries_ = true;
   bool forceBuffersOnLeafLevel_ = true;
   double bufDistRatio_ = 0.1;
