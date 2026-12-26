@@ -14,6 +14,7 @@
 #include "odb/db.h"
 #include "odb/dbBlockCallBackObj.h"
 #include "odb/dbTypes.h"
+#include "sta/ConcreteNetwork.hh"
 #include "sta/ExceptionPath.hh"
 #include "sta/Graph.hh"
 #include "sta/Liberty.hh"
@@ -319,6 +320,27 @@ TEST_F(TestDbSta, FindFlatDbNet)
 
   // 6. findFlatDbNet(Net*) on null returns null.
   EXPECT_EQ(db_network_->findFlatDbNet(static_cast<Net*>(nullptr)), nullptr);
+}
+
+// A deleted constant net must leave the constant net set, or a new net that
+// reuses its slot is treated as constant.
+TEST_F(TestDbSta, DeletedConstantNetIsForgotten)
+{
+  readVerilogAndSetup("TestDbSta_0.v");
+
+  odb::dbNet* tie = odb::dbNet::create(block_, "tie_lo");
+  ASSERT_NE(tie, nullptr);
+  tie->setSigType(odb::dbSigType::GROUND);
+  Net* tie_net = db_network_->dbToSta(tie);
+  db_network_->addConstantNet(tie_net, LogicValue::zero);
+  ASSERT_TRUE(db_network_->ConcreteNetwork::isGround(tie_net));
+
+  odb::dbNet::destroy(tie);
+  odb::dbNet* fresh = odb::dbNet::create(block_, "fresh");
+  ASSERT_NE(fresh, nullptr);
+  Net* fresh_net = db_network_->dbToSta(fresh);
+  ASSERT_EQ(fresh_net, tie_net);  // odb reused the freed slot
+  EXPECT_FALSE(db_network_->ConcreteNetwork::isGround(fresh_net));
 }
 
 // Characterization tests for dbNetwork::flatNet in the presence of

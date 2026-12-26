@@ -76,6 +76,34 @@ class TestDftExecutePlan : public tst::Fixture
                     sta_->cmdMode());
   }
 
+  // Expects every scan cell's scan enable and scan in to be on the logic 0 tie
+  // net and to simulate to 0, and returns the number of scan cells.
+  int expectScanPinsTiedLow()
+  {
+    int num_scan_cells = 0;
+    for (odb::dbInst* inst : block_->getInsts()) {
+      odb::dbITerm* scan_enable = db_network_->getScanEnable(inst);
+      odb::dbITerm* scan_in = db_network_->getScanIn(inst);
+      if (scan_enable == nullptr || scan_in == nullptr) {
+        continue;
+      }
+      ++num_scan_cells;
+      for (odb::dbITerm* iterm : {scan_enable, scan_in}) {
+        odb::dbNet* net = iterm->getNet();
+        EXPECT_NE(net, nullptr) << iterm->getName();
+        if (net == nullptr) {
+          continue;
+        }
+        EXPECT_EQ(net->getName(), "dft_scan_tie_lo");
+        EXPECT_EQ(
+            sta_->simLogicValue(db_network_->dbToSta(iterm), sta_->cmdMode()),
+            sta::LogicValue::zero)
+            << iterm->getName();
+      }
+    }
+    return num_scan_cells;
+  }
+
   odb::dbLib* lib_{nullptr};
   odb::dbBlock* block_{nullptr};
   sta::dbNetwork* db_network_{nullptr};
@@ -150,6 +178,22 @@ TEST_F(TestDftExecutePlan, ScanValidateSkeletonReturnsChainCountAndWritesReport)
   EXPECT_NE(report_contents.find("0/5 chain(s) verified (5 failed)."),
             std::string::npos);
   EXPECT_NE(report_contents.find("not yet implemented"), std::string::npos);
+}
+
+// scan_replace ties the scan enable and scan in of each new scan cell to logic
+// 0 so the design keeps working until stitching, and stitching then moves the
+// pins onto the chains and removes the unused tie net.
+TEST_F(TestDftExecutePlan, ScanReplaceTiesScanPinsUntilStitched)
+{
+  readDesign("max_chain_count_sky130.v", "max_chain_count");
+
+  Dft dft(db_.get(), sta_.get(), /*resizer=*/nullptr, &logger_);
+  dft.scanReplace();
+  EXPECT_EQ(expectScanPinsTiedLow(), 10);
+  EXPECT_EQ(block_->findNet("dft_scan_tie_hi"), nullptr);
+
+  dft.executeDftPlan();
+  EXPECT_EQ(block_->findNet("dft_scan_tie_lo"), nullptr);
 }
 
 }  // namespace

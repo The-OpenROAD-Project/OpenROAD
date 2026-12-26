@@ -23,12 +23,18 @@ namespace dft::utils {
 // <old_port_name, new_port_name>. Returns the new instance and deletes the old
 // one. The name of the new instance is going to be the same as the old one.
 // User/SAIF/VCD activity of the old pins is copied to the mapped new pins.
+// The scan enable and scan in of the new cell, which the old cell lacks, are
+// tied to their functional-mode values until scan stitching connects them.
 odb::dbInst* ReplaceCell(
     sta::dbSta* sta,
     odb::dbBlock* top_block,
     odb::dbInst* old_instance,
     odb::dbMaster* new_master,
     const std::unordered_map<std::string, std::string>& port_mapping);
+
+// Removes the scan tie nets made by ReplaceCell that no longer have any
+// loads, which happens once scan stitching has connected every scan pin.
+void RemoveUnusedTieNets(odb::dbBlock* block);
 
 // Returns true if the given instance cell's is a sequential cell, false
 // otherwise
