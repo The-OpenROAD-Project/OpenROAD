@@ -122,57 +122,6 @@ using odb::dbSet;
 using odb::dbSigType;
 
 namespace {
-
-// This struct contains common information about Pins
-// (dbITerm, dbBTerm or dbModITerm) for debugging purposes.
-struct PinInfo
-{
-  std::string name = "NOT_ALLOC";  // Pin hierarchical name
-  int id = 0;                      // dbObject ID
-  const char* type_name = "NULL";  // dbObject type name
-  bool valid = false;              // false if it is a freed dbObject
-  void* addr = nullptr;
-};
-
-PinInfo getPinInfo(const dbNetwork* network, const Pin* pin)
-{
-  PinInfo info{"NOT_ALLOC", 0, "NULL", false, nullptr};
-  dbITerm* iterm;
-  dbBTerm* bterm;
-  dbModITerm* moditerm;
-  network->staToDb(pin, iterm, bterm, moditerm);
-
-  if (iterm) {
-    info.id = iterm->getId();
-    info.type_name = iterm->getTypeName();
-    info.valid = iterm->isValid();
-    info.addr = static_cast<void*>(iterm);
-  } else if (bterm) {
-    info.id = bterm->getId();
-    info.type_name = bterm->getTypeName();
-    info.valid = bterm->isValid();
-    info.addr = static_cast<void*>(bterm);
-  } else if (moditerm) {
-    info.id = moditerm->getId();
-    info.type_name = moditerm->getTypeName();
-    info.valid = moditerm->isValid();
-    info.addr = static_cast<void*>(moditerm);
-  }
-
-  if (info.valid) {
-    info.name = network->pathName(pin);
-  } else {
-    network->getLogger()->error(
-        ORD,
-        2014,
-        "Attempted to access invalid pin {}({}). Check if it is "
-        "deleted.",
-        info.type_name,
-        info.id);
-  }
-
-  return info;
-}
 }  // namespace
 
 //
@@ -309,7 +258,7 @@ enum class PinPointerTags : std::uintptr_t
 
 ////////////////////////////////////////////////////////////////
 
-class DbInstanceChildIterator : public InstanceChildIterator
+class dbNetwork::DbInstanceChildIterator : public InstanceChildIterator
 {
  public:
   DbInstanceChildIterator(const Instance* instance, const dbNetwork* network);
@@ -335,8 +284,9 @@ class DbInstanceChildIterator : public InstanceChildIterator
   bool chip_children_ = false;
 };
 
-DbInstanceChildIterator::DbInstanceChildIterator(const Instance* instance,
-                                                 const dbNetwork* network)
+dbNetwork::DbInstanceChildIterator::DbInstanceChildIterator(
+    const Instance* instance,
+    const dbNetwork* network)
     : network_(network)
 {
   dbBlock* block = network->block();
@@ -405,7 +355,7 @@ DbInstanceChildIterator::DbInstanceChildIterator(const Instance* instance,
   }
 }
 
-bool DbInstanceChildIterator::hasNext()
+bool dbNetwork::DbInstanceChildIterator::hasNext()
 {
   if (chip_walk_) {
     if (top_) {
@@ -416,7 +366,7 @@ bool DbInstanceChildIterator::hasNext()
   return !((dbinst_iter_ == dbinst_end_) && (modinst_iter_ == modinst_end_));
 }
 
-Instance* DbInstanceChildIterator::next()
+Instance* dbNetwork::DbInstanceChildIterator::next()
 {
   if (chip_walk_) {
     if (top_) {
@@ -441,7 +391,7 @@ Instance* DbInstanceChildIterator::next()
   return ret;
 }
 
-class DbInstanceNetIterator : public InstanceNetIterator
+class dbNetwork::DbInstanceNetIterator : public InstanceNetIterator
 {
  public:
   DbInstanceNetIterator(const Instance* instance, const dbNetwork* network);
@@ -463,8 +413,9 @@ class DbInstanceNetIterator : public InstanceNetIterator
   bool chip_walk_ = false;
 };
 
-DbInstanceNetIterator::DbInstanceNetIterator(const Instance* instance,
-                                             const dbNetwork* network)
+dbNetwork::DbInstanceNetIterator::DbInstanceNetIterator(
+    const Instance* instance,
+    const dbNetwork* network)
     : network_(network)
 {
   // 3DIC: route every instance through the chip walk so the legacy
@@ -568,7 +519,7 @@ DbInstanceNetIterator::DbInstanceNetIterator(const Instance* instance,
   }
 }
 
-bool DbInstanceNetIterator::hasNext()
+bool dbNetwork::DbInstanceNetIterator::hasNext()
 {
   if (chip_walk_) {
     return chip_net_idx_ < chip_nets_.size()
@@ -583,7 +534,7 @@ bool DbInstanceNetIterator::hasNext()
   return iter_ != end_;
 }
 
-Net* DbInstanceNetIterator::next()
+Net* dbNetwork::DbInstanceNetIterator::next()
 {
   if (chip_walk_) {
     if (chip_net_idx_ < chip_nets_.size()) {
@@ -612,7 +563,7 @@ Net* DbInstanceNetIterator::next()
 }
 
 ////////////////////////////////////////////////////////////////
-class DbInstancePinIterator : public InstancePinIterator
+class dbNetwork::DbInstancePinIterator : public InstancePinIterator
 {
  public:
   DbInstancePinIterator(const Instance* inst, const dbNetwork* network);
@@ -637,8 +588,9 @@ class DbInstancePinIterator : public InstancePinIterator
   bool chip_inst_ = false;
 };
 
-DbInstancePinIterator::DbInstancePinIterator(const Instance* inst,
-                                             const dbNetwork* network)
+dbNetwork::DbInstancePinIterator::DbInstancePinIterator(
+    const Instance* inst,
+    const dbNetwork* network)
     : network_(network)
 {
   top_ = (inst == network->topInstance());
@@ -686,7 +638,7 @@ DbInstancePinIterator::DbInstancePinIterator(const Instance* inst,
   }
 }
 
-bool DbInstancePinIterator::hasNext()
+bool dbNetwork::DbInstancePinIterator::hasNext()
 {
   if (chip_inst_) {
     // Pin-less: the 3DIC top has no block, and a chip-inst's bumps expose
@@ -728,14 +680,14 @@ bool DbInstancePinIterator::hasNext()
   return false;
 }
 
-Pin* DbInstancePinIterator::next()
+Pin* dbNetwork::DbInstancePinIterator::next()
 {
   return next_;
 }
 
 ////////////////////////////////////////////////////////////////
 
-class DbNetPinIterator : public NetPinIterator
+class dbNetwork::DbNetPinIterator : public NetPinIterator
 {
  public:
   DbNetPinIterator(const Net* net, const dbNetwork* network);
@@ -757,7 +709,8 @@ class DbNetPinIterator : public NetPinIterator
   bool chip_walk_ = false;
 };
 
-DbNetPinIterator::DbNetPinIterator(const Net* net, const dbNetwork* network)
+dbNetwork::DbNetPinIterator::DbNetPinIterator(const Net* net,
+                                              const dbNetwork* network)
 {
   network_ = network;
   next_ = nullptr;
@@ -791,7 +744,7 @@ DbNetPinIterator::DbNetPinIterator(const Net* net, const dbNetwork* network)
   }
 }
 
-bool DbNetPinIterator::hasNext()
+bool dbNetwork::DbNetPinIterator::hasNext()
 {
   if (chip_walk_) {
     if (chip_bumps_idx_ < chip_bumps_.size()) {
@@ -817,14 +770,14 @@ bool DbNetPinIterator::hasNext()
   return false;
 }
 
-Pin* DbNetPinIterator::next()
+Pin* dbNetwork::DbNetPinIterator::next()
 {
   return next_;
 }
 
 ////////////////////////////////////////////////////////////////
 
-class DbNetTermIterator : public NetTermIterator
+class dbNetwork::DbNetTermIterator : public NetTermIterator
 {
  public:
   DbNetTermIterator(const Net* net, const dbNetwork* network);
@@ -841,7 +794,8 @@ class DbNetTermIterator : public NetTermIterator
   bool chip_walk_ = false;
 };
 
-DbNetTermIterator::DbNetTermIterator(const Net* net, const dbNetwork* network)
+dbNetwork::DbNetTermIterator::DbNetTermIterator(const Net* net,
+                                                const dbNetwork* network)
     : network_(network)
 {
   // 3DIC: a chip-net has no Terms (its boundary junctions are the bump pad
@@ -868,7 +822,7 @@ DbNetTermIterator::DbNetTermIterator(const Net* net, const dbNetwork* network)
   }
 }
 
-bool DbNetTermIterator::hasNext()
+bool dbNetwork::DbNetTermIterator::hasNext()
 {
   if (chip_walk_) {
     return false;
@@ -876,7 +830,7 @@ bool DbNetTermIterator::hasNext()
   return (mod_iter_ != mod_end_ || iter_ != end_);
 }
 
-Term* DbNetTermIterator::next()
+Term* dbNetwork::DbNetTermIterator::next()
 {
   while (iter_ != end_) {
     dbBTerm* bterm = *iter_;
@@ -931,7 +885,6 @@ void dbNetwork::clear()
   chip_master_lib_ = nullptr;
   bump_to_chip_net_.clear();
   net_to_chip_net_.clear();
-  chip_inst_to_unfolded_.clear();
   chip_net_to_unfolded_.clear();
 }
 
@@ -1075,7 +1028,6 @@ void dbNetwork::setTopChip(odb::dbChip* chip)
   block_disc_.clear();
   bump_to_chip_net_.clear();
   net_to_chip_net_.clear();
-  chip_inst_to_unfolded_.clear();
   chip_net_to_unfolded_.clear();
   unfolded_built_ = false;
   if (chip == nullptr) {
@@ -1254,17 +1206,9 @@ odb::dbChipNet* dbNetwork::chipNetAboveNet(const Net* net) const
 
 void dbNetwork::buildUnfoldedMaps() const
 {
-  chip_inst_to_unfolded_.clear();
   chip_net_to_unfolded_.clear();
   bump_to_chip_net_.clear();
   net_to_chip_net_.clear();
-  //   raw chip-inst -> unfolded chip-inst (single-level: path is one element)
-  for (odb::dbUnfoldedChipInst* uci : db_->getUnfoldedChipInsts()) {
-    std::vector<odb::dbChipInst*> path = uci->getChipInstPath();
-    if (!path.empty()) {
-      chip_inst_to_unfolded_[path.back()] = uci;
-    }
-  }
   //   raw chip-net -> unfolded chip-net, and bump pad iterm -> owning
   //   chip-net (the ascent key: an inner-net walk that meets a connected
   //   pad iterm crosses into its chip-net through this map)
@@ -1313,14 +1257,6 @@ void dbNetwork::ensureUnfoldedMapsFresh() const
   db_->constructUnfoldedModel();
   buildUnfoldedMaps();
   unfolded_cache_net_count_ = net_count;
-}
-
-odb::dbUnfoldedChipInst* dbNetwork::unfoldedChipInst(
-    odb::dbChipInst* chip_inst) const
-{
-  ensureUnfoldedMapsFresh();
-  auto it = chip_inst_to_unfolded_.find(chip_inst);
-  return it != chip_inst_to_unfolded_.end() ? it->second : nullptr;
 }
 
 odb::dbUnfoldedChipNet* dbNetwork::unfoldedChipNet(
@@ -1388,12 +1324,6 @@ double dbNetwork::dbuToMeters(int dist) const
   // ODB-432 on a multi-tech database.
   int dbu = db_->getDbuPerMicron();
   return dist / (dbu * 1e+6);
-}
-
-int dbNetwork::metersToDbu(double dist) const
-{
-  int dbu = db_->getDbuPerMicron();
-  return dist * dbu * 1e+6;
 }
 
 ObjectId dbNetwork::id(const Port* port) const
@@ -1946,46 +1876,6 @@ Pin* dbNetwork::findPin(const Instance* instance, const Port* port) const
 {
   std::string port_name = this->name(port);
   return findPin(instance, port_name);
-}
-
-//
-// Catch all see if a net exists anywhere in the design hierarchy
-//
-// TODO: remove this by removing flat net table so that all
-// net names stored in their scope (so dbNet in top dbModule not
-// in block).
-//
-Net* dbNetwork::findNetAllScopes(std::string_view net_name) const
-{
-  std::string net_sname(net_name);
-  const char* net_cname = net_sname.c_str();
-  // 3DIC: no top block; the scopes are the top-level chip-nets and each
-  // chiplet master block.
-  if (has3DicChip()) {
-    if (Net* chip_net = findNet(top_instance_, net_name)) {
-      return chip_net;
-    }
-    for (const auto& [chiplet_block, chip_inst] : block_to_chip_inst_) {
-      if (dbNet* dnet = chiplet_block->findNet(net_cname)) {
-        return dbToSta(dnet);
-      }
-    }
-    return nullptr;
-  }
-  if (block_ == nullptr) {
-    return nullptr;
-  }
-  for (dbModule* dbm : block_->getModules()) {
-    dbNet* dnet = block_->findNet(net_cname);
-    if (dnet) {
-      return dbToSta(dnet);
-    }
-    odb::dbModNet* modnet = dbm->getModNet(net_cname);
-    if (modnet) {
-      return dbToSta(modnet);
-    }
-  }
-  return nullptr;
 }
 
 Net* dbNetwork::findNet(const Instance* instance,
@@ -4106,39 +3996,6 @@ bool dbNetwork::isFlat(const Net* net) const
   return db_net;
 }
 
-dbModITerm* dbNetwork::hierPin(const Pin* pin) const
-{
-  odb::dbITerm* iterm;
-  odb::dbBTerm* bterm;
-  odb::dbModITerm* moditerm;
-  staToDb(pin, iterm, bterm, moditerm);
-  (void) iterm;
-  (void) bterm;
-  return moditerm;
-}
-
-dbBlock* dbNetwork::getBlockOf(const Pin* pin) const
-{
-  odb::dbITerm* iterm = nullptr;
-  odb::dbBTerm* bterm = nullptr;
-  odb::dbModITerm* moditerm = nullptr;
-  staToDb(pin, iterm, bterm, moditerm);
-
-  dbBlock* block = nullptr;
-  if (iterm) {
-    block = iterm->getInst()->getBlock();
-  } else if (bterm) {
-    block = bterm->getBlock();
-  } else if (moditerm) {
-    // moditerm->parent is odb::dbModInst
-    // moditerm->parent->parent is dbModule
-    // dbModule->owner is dbBlock
-    block = moditerm->getParent()->getParent()->getOwner();
-  }
-  assert(block != nullptr && "Pin must belong to a block.");
-  return block;
-}
-
 void dbNetwork::staToDb(const Pin* pin,
                         // Return values.
                         dbITerm*& iterm,
@@ -4272,21 +4129,6 @@ dbMTerm* dbNetwork::staToDb(const Port* port) const
   dbMTerm* mterm = reinterpret_cast<dbMTerm*>(cport->extPort());
   assert(!mterm || mterm->getObjectType() == odb::dbMTermObj);
   return mterm;
-}
-
-dbBTerm* dbNetwork::isTopPort(const Port* port) const
-{
-  std::unique_ptr<CellPortIterator> port_iter{portIterator(top_cell_)};
-  while (port_iter->hasNext()) {
-    if (port == port_iter->next()) {
-      const ConcretePort* cport = reinterpret_cast<const ConcretePort*>(port);
-      if (cport->isBus()) {
-        return block_->findBTerm(busName(port).c_str());
-      }
-      return block_->findBTerm(name(port).c_str());
-    }
-  }
-  return nullptr;
 }
 
 void dbNetwork::staToDb(const Port* port,
@@ -5108,7 +4950,7 @@ associated with it. When we make a new flat net we update its
 modnet.
 */
 
-class ModDbNetAssociation : public PinVisitor
+class dbNetwork::ModDbNetAssociation : public PinVisitor
 {
  public:
   ModDbNetAssociation(dbNetwork* nwk,
@@ -5124,10 +4966,10 @@ class ModDbNetAssociation : public PinVisitor
   dbNet* orig_flat_net_;
 };
 
-ModDbNetAssociation::ModDbNetAssociation(dbNetwork* nwk,
-                                         utl::Logger* logger,
-                                         dbNet* new_flat_net,
-                                         dbNet* orig_flat_net)
+dbNetwork::ModDbNetAssociation::ModDbNetAssociation(dbNetwork* nwk,
+                                                    utl::Logger* logger,
+                                                    dbNet* new_flat_net,
+                                                    dbNet* orig_flat_net)
     : logger_(logger),
       db_network_(nwk),
       new_flat_net_(new_flat_net),
@@ -5135,7 +4977,7 @@ ModDbNetAssociation::ModDbNetAssociation(dbNetwork* nwk,
 {
 }
 
-void ModDbNetAssociation::operator()(const Pin* pin)
+void dbNetwork::ModDbNetAssociation::operator()(const Pin* pin)
 {
   dbITerm* iterm;
   dbBTerm* bterm;
@@ -5179,7 +5021,7 @@ their modnet association.When we move modnets around
 connected dbNets).
 */
 
-class DbModNetAssociation : public PinVisitor
+class dbNetwork::DbModNetAssociation : public PinVisitor
 {
  public:
   DbModNetAssociation(dbNetwork* nwk, odb::dbModNet* mod_net);
@@ -5191,12 +5033,13 @@ class DbModNetAssociation : public PinVisitor
   dbModule* owning_module_;
 };
 
-DbModNetAssociation::DbModNetAssociation(dbNetwork* nwk, odb::dbModNet* mod_net)
+dbNetwork::DbModNetAssociation::DbModNetAssociation(dbNetwork* nwk,
+                                                    odb::dbModNet* mod_net)
     : db_network_(nwk), mod_net_(mod_net), owning_module_(mod_net->getParent())
 {
 }
 
-void DbModNetAssociation::operator()(const Pin* pin)
+void dbNetwork::DbModNetAssociation::operator()(const Pin* pin)
 {
   dbITerm* iterm;
   dbBTerm* bterm;
@@ -5282,18 +5125,6 @@ void dbNetwork::reassociateHierFlatNet(odb::dbModNet* mod_net,
   DbModNetAssociation visitordb(this, mod_net);
   NetSet visited_dbnets(this);
   visitConnectedPins(dbToSta(new_flat_net), visitordb, visited_dbnets);
-}
-
-void dbNetwork::reassociateFromDbNetView(dbNet* flat_net,
-                                         odb::dbModNet* mod_net)
-{
-  if (flat_net == nullptr || mod_net == nullptr) {
-    return;
-  }
-
-  DbModNetAssociation visitordb(this, mod_net);
-  NetSet visited_dbnets(this);
-  visitConnectedPins(dbToSta(flat_net), visitordb, visited_dbnets);
 }
 
 void dbNetwork::reassociatePinConnection(Pin* pin)
@@ -5438,103 +5269,6 @@ dbNet* dbNetwork::checkRelatedDbNet(const odb::dbModNet* net) const
   NetSet visited_nets(this);
   visitConnectedPins(dbToSta(net), visitor, visited_nets);
   return visitor.getNet();
-}
-
-/*
-Given a pin, find any modnets in anything is connected
-to at this level of hierarchy.
-*/
-
-class ModNetForPin : public PinVisitor
-{
- public:
-  ModNetForPin(dbNetwork* nwk) : db_network_(nwk) {}
-
-  void operator()(const Pin* pin) override;
-  odb::dbModNet* modnet() const { return modnet_; }
-
- private:
-  dbNetwork* db_network_;
-  odb::dbModNet* modnet_{nullptr};
-};
-
-void ModNetForPin::operator()(const Pin* pin)
-{
-  dbITerm* iterm;
-  dbBTerm* bterm;
-  dbModITerm* moditerm;
-  db_network_->staToDb(pin, iterm, bterm, moditerm);
-  if (iterm && iterm->getModNet()) {
-    modnet_ = iterm->getModNet();
-  } else if (bterm && bterm->getModNet()) {
-    modnet_ = bterm->getModNet();
-  } else if (moditerm && moditerm->getModNet()) {
-    modnet_ = moditerm->getModNet();
-  }
-}
-
-/*
-Given a driving pin, go through all the nets at the hierarhical
-level of the driving pin and return the modnet.
-*/
-odb::dbModNet* dbNetwork::findModNetForPin(const Pin* drvr_pin)
-{
-  // get all modnets associated with pin at this level
-  dbNet* flat_net = flatNet(drvr_pin);
-  // got through all the pins reachable from this flat_net at this level
-  // of hierarchy and return any modnet.
-  ModNetForPin mdfp_visitor(this);
-  NetSet visited_nets(this);
-  visitConnectedPins(dbToSta(flat_net), mdfp_visitor, visited_nets);
-  return mdfp_visitor.modnet();
-}
-
-bool dbNetwork::hasHierarchicalElements() const
-{
-  // 3DIC hierarchical top has no block.
-  return block() != nullptr && !block()->getModNets().empty();
-}
-
-class AccumulateNetFlatLoadPins : public PinVisitor
-{
- public:
-  AccumulateNetFlatLoadPins(dbNetwork* nwk,
-                            Pin* drvr_pin,
-                            std::unordered_set<const Pin*>& accumulated_pins)
-      : nwk_(nwk), drvr_pin_(drvr_pin), flat_load_pinset_(accumulated_pins)
-  {
-  }
-  void operator()(const Pin* pin) override;
-
- private:
-  dbNetwork* nwk_;
-  Pin* drvr_pin_;
-  std::unordered_set<const sta::Pin*>& flat_load_pinset_;
-};
-
-void AccumulateNetFlatLoadPins::operator()(const Pin* pin)
-{
-  if (pin != drvr_pin_) {
-    dbITerm* iterm = nullptr;
-    dbBTerm* bterm = nullptr;
-    dbModITerm* moditerm = nullptr;
-    // only stash the flat loads on instances (iterms)
-    nwk_->staToDb(pin, iterm, bterm, moditerm);
-    if (iterm /*|| bterm */) {
-      flat_load_pinset_.insert(pin);
-    }
-  }
-}
-
-void dbNetwork::accumulateFlatLoadPinsOnNet(
-    Net* net,
-    Pin* drvr_pin,
-    std::unordered_set<const Pin*>& accumulated_pins)
-{
-  NetSet visited_nets(this);
-  // just the flat load pins
-  AccumulateNetFlatLoadPins rp(this, drvr_pin, accumulated_pins);
-  visitConnectedPins(net, rp, visited_nets);
 }
 
 // Use this API to check if flat & hier connectivities are ok
@@ -6203,146 +5937,6 @@ void dbNetwork::checkSanityModNetNamesInModule(odb::dbModule* module) const
   }
 }
 
-void dbNetwork::checkSanityNetDrvrPinMapConsistency() const
-{
-  if (block_ == nullptr) {
-    logger_->error(ORD, 2000, "No block found.");
-    return;
-  }
-
-  // For each cache element
-  for (const auto& [net, cached_drivers_ptr] : net_drvr_pin_map_) {
-    dbNet* dbnet = nullptr;
-    odb::dbModNet* modnet = nullptr;
-    staToDb(net, dbnet, modnet);
-
-    if (dbnet == nullptr && modnet == nullptr) {
-      logger_->warn(ORD,
-                    2009,
-                    "Found net {} in cache that is not in the netlist.",
-                    pathName(net));
-      continue;
-    }
-
-    // Find drivers from the netlist for the current net
-    std::vector<odb::dbObject*> drivers;
-    if (dbnet) {
-      odb::dbUtil::findITermDrivers(dbnet, drivers);
-      odb::dbUtil::findBTermDrivers(dbnet, drivers);
-    } else if (modnet) {
-      odb::dbUtil::findITermDrivers(modnet, drivers);
-      odb::dbUtil::findBTermDrivers(modnet, drivers);
-      odb::dbUtil::findModITermDrivers(modnet, drivers);
-
-      // Also, find drivers from the related flat net
-      dbNet* related_dbnet = checkRelatedDbNet(modnet);
-      if (related_dbnet) {
-        odb::dbUtil::findITermDrivers(related_dbnet, drivers);
-        odb::dbUtil::findBTermDrivers(related_dbnet, drivers);
-      }
-
-      // Remove duplicates
-      utl::sort_and_unique(drivers);
-    }
-
-    // Convert to PinSet
-    PinSet netlist_drivers(this);
-    for (auto driver : drivers) {
-      Pin* pin = nullptr;
-      switch (driver->getObjectType()) {
-        case odb::dbITermObj:
-          pin = dbToSta(static_cast<odb::dbITerm*>(driver));
-          break;
-        case odb::dbBTermObj:
-          pin = dbToSta(static_cast<odb::dbBTerm*>(driver));
-          break;
-        case odb::dbModITermObj:
-          // Skip hierarchical pin.
-          break;
-        default:
-          // Should not be here
-          break;
-      }
-      if (pin != nullptr) {
-        netlist_drivers.insert(pin);
-      }
-    }
-
-    // Compare netlist drivers with cached drivers
-    bool consistent = true;
-    if (cached_drivers_ptr == nullptr
-        || netlist_drivers.size() != cached_drivers_ptr->size()) {
-      consistent = false;
-    } else {
-      for (const Pin* pin : netlist_drivers) {
-        if (cached_drivers_ptr->find(pin) == cached_drivers_ptr->end()) {
-          consistent = false;
-          break;
-        }
-      }
-    }
-
-    // Report inconsistent point details
-    if (!consistent) {
-      logger_->warn(ORD, 2006, "Inconsistency found for net {}", pathName(net));
-      logger_->report("  Netlist drivers:");
-      for (const Pin* pin : netlist_drivers) {
-        const PinInfo pin_info = getPinInfo(this, pin);
-        logger_->report("    - {} (type: {}, id: {})",
-                        pin_info.name,
-                        pin_info.type_name,
-                        pin_info.id);
-      }
-      logger_->report("  Cached drivers:");
-      if (cached_drivers_ptr) {
-        for (const Pin* pin : *cached_drivers_ptr) {
-          const PinInfo pin_info = getPinInfo(this, pin);
-          logger_->report("    - {} (type: {}, id: {})",
-                          pin_info.name,
-                          pin_info.type_name,
-                          pin_info.id);
-        }
-      }
-    }
-  }
-}
-
-void dbNetwork::dumpNetDrvrPinMap() const
-{
-  const auto& net_drvr_pin_map = net_drvr_pin_map_;
-  logger_->report("--------------------------------------------------");
-  logger_->report("Dumping net_drvr_pin_map_ cache (size: {})",
-                  net_drvr_pin_map.size());
-
-  for (auto const& [net, pin_set] : net_drvr_pin_map) {
-    // Get the underlying dbObject for the net to report its type and ID.
-    const dbObject* net_obj
-        = reinterpret_cast<const dbObject*>(const_cast<Net*>(net));
-    logger_->report("Net: {} {}({}, {:p})",
-                    pathName(net),
-                    net_obj->getTypeName(),
-                    net_obj->getId(),
-                    (void*) net_obj);
-    if (pin_set == nullptr) {
-      logger_->report("  Drivers: null pin set");
-      continue;
-    }
-    if (pin_set->empty()) {
-      logger_->report("  Drivers: empty pin set");
-      continue;
-    }
-    for (const Pin* pin : *pin_set) {
-      const PinInfo pin_info = getPinInfo(this, pin);
-      logger_->report("  - {} {}({}, {:p})",
-                      pin_info.name,
-                      pin_info.type_name,
-                      pin_info.id,
-                      pin_info.addr);
-    }
-  }
-  logger_->report("--------------------------------------------------");
-}
-
 PinSet* dbNetwork::drivers(const Pin* pin)
 {
   if (pin == nullptr) {
@@ -6457,15 +6051,6 @@ bool dbNetwork::isPGSupply(dbITerm* iterm) const
   }
 
   return isPGSupply(iterm->getNet());
-}
-
-bool dbNetwork::isPGSupply(dbBTerm* bterm) const
-{
-  if (bterm->getSigType().isSupply()) {
-    return true;
-  }
-
-  return isPGSupply(bterm->getNet());
 }
 
 // A BTerm whose own sig type is POWER/GROUND is a real supply port.  dbNetwork
@@ -6721,15 +6306,6 @@ bool dbNetwork::isInvertingQPin(odb::dbITerm* iterm) const
   return (invert.count(func_name));
 }
 
-int dbNetwork::getNumQ(odb::dbInst* inst) const
-{
-  int num_q = 0;
-  for (odb::dbITerm* iterm : inst->getITerms()) {
-    num_q += isQPin(iterm);
-  }
-  return num_q;
-}
-
 bool dbNetwork::hasClear(odb::dbInst* inst) const
 {
   const Cell* cell = dbToSta(inst->getMaster());
@@ -6818,17 +6394,6 @@ bool dbNetwork::isScanIn(odb::dbITerm* iterm) const
   return false;
 }
 
-odb::dbITerm* dbNetwork::getScanIn(odb::dbInst* inst) const
-{
-  const Cell* cell = dbToSta(inst->getMaster());
-  const LibertyCell* lib_cell = testCell(cell);
-  if (lib_cell && getLibertyScanIn(lib_cell)) {
-    odb::dbMTerm* mterm = staToDb(getLibertyScanIn(lib_cell));
-    return inst->getITerm(mterm);
-  }
-  return nullptr;
-}
-
 bool dbNetwork::isScanEnable(odb::dbITerm* iterm) const
 {
   const Cell* cell = dbToSta(iterm->getInst()->getMaster());
@@ -6838,17 +6403,6 @@ bool dbNetwork::isScanEnable(odb::dbITerm* iterm) const
     return (iterm->getInst()->getITerm(mterm) == iterm);
   }
   return false;
-}
-
-odb::dbITerm* dbNetwork::getScanEnable(odb::dbInst* inst) const
-{
-  const Cell* cell = dbToSta(inst->getMaster());
-  const LibertyCell* lib_cell = testCell(cell);
-  if (lib_cell && getLibertyScanEnable(lib_cell)) {
-    odb::dbMTerm* mterm = staToDb(getLibertyScanEnable(lib_cell));
-    return inst->getITerm(mterm);
-  }
-  return nullptr;
 }
 
 bool dbNetwork::isSupplyPin(odb::dbITerm* iterm) const

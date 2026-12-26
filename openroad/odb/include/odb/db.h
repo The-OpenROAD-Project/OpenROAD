@@ -1435,7 +1435,6 @@ class dbBlock : public dbObject
   ///
   void destroyRoutes();
 
- public:
   ///
   /// Create a chip's top-block. Returns nullptr of a top-block already
   /// exists.

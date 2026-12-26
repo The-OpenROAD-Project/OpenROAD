@@ -1681,7 +1681,6 @@ class FlexGridGraph
       const std::map<frLayerNum, frTrackPattern*>& xSubMap,
       const std::map<frLayerNum, frTrackPattern*>& ySubMap) const;
 
- private:
   void addMarkerCostPlanarByIdx(frMIdx idx, std::vector<frMIdx>& newly_marked)
   {
     Node& node = nodes_[idx];
