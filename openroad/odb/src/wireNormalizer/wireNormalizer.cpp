@@ -17,6 +17,7 @@
 #include "odb/dbShape.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
+#include "odb/dbWireCodec.h"
 #include "odb/geom.h"
 #include "odb/isotropy.h"
 #include "shapeSearch.h"
@@ -242,6 +243,7 @@ void WireNormalizer::clear()
   wire_points_.clear();
   terminals_.clear();
   shorts_.clear();
+  patches_.clear();
 
   candidate_sections_.clear();
   candidate_section_count_.clear();
@@ -360,7 +362,45 @@ void WireNormalizer::loadWire()
     }
   }
 
+  loadPatches(wire);
   loadSWire(wire->getNet());
+}
+
+void WireNormalizer::loadPatches(dbWire* wire)
+{
+  dbWireDecoder decoder;
+  decoder.begin(wire);
+  Point origin;
+  while (true) {
+    const dbWireDecoder::OpCode opcode = decoder.next();
+    if (opcode == dbWireDecoder::END_DECODE) {
+      break;
+    }
+    if (opcode == dbWireDecoder::POINT) {
+      int x;
+      int y;
+      decoder.getPoint(x, y);
+      origin = {x, y};
+    } else if (opcode == dbWireDecoder::POINT_EXT) {
+      int x;
+      int y;
+      int ext;
+      decoder.getPoint(x, y, ext);
+      origin = {x, y};
+    } else if (opcode == dbWireDecoder::RECT) {
+      int xlo;
+      int ylo;
+      int xhi;
+      int yhi;
+      decoder.getRect(xlo, ylo, xhi, yhi);
+      patches_.push_back({
+          .origin = origin,
+          .layer = decoder.getLayer(),
+          .offsets = Rect(xlo, ylo, xhi, yhi),
+      });
+    }
+  }
+  std::ranges::stable_sort(patches_, {}, &WirePatch::origin);
 }
 
 void WireNormalizer::splitBySj(const int j,
@@ -2176,6 +2216,7 @@ void WireNormalizer::writeNewEncoding(const bool no_convert)
   }
 
   if (!no_convert) {
+    writeRemainingPatches();
     encoder_.end();
   }
 }
@@ -2280,6 +2321,38 @@ void WireNormalizer::copyWireIdToVisitedShorts(const int j)
   }
 }
 
+void WireNormalizer::writePatchesAt(const int ipt)
+{
+  const WirePoint& point = wire_points_[ipt];
+  const auto at_point = std::ranges::equal_range(
+      patches_, Point(point.x, point.y), {}, &WirePatch::origin);
+  for (WirePatch& patch : at_point) {
+    if (!patch.written && patch.layer == point.layer) {
+      encoder_.addRect(patch.offsets.xMin(),
+                       patch.offsets.yMin(),
+                       patch.offsets.xMax(),
+                       patch.offsets.yMax());
+      patch.written = true;
+    }
+  }
+}
+
+void WireNormalizer::writeRemainingPatches()
+{
+  for (WirePatch& patch : patches_) {
+    if (patch.written) {
+      continue;
+    }
+    encoder_.newPath(patch.layer, dbWireType::ROUTED);
+    encoder_.addPoint(patch.origin.x(), patch.origin.y());
+    encoder_.addRect(patch.offsets.xMin(),
+                     patch.offsets.yMin(),
+                     patch.offsets.xMax(),
+                     patch.offsets.yMax());
+    patch.written = true;
+  }
+}
+
 void WireNormalizer::addToWire(const int fr,
                                const int to,
                                const int k,
@@ -2356,6 +2429,7 @@ void WireNormalizer::addToWire(const int fr,
         encoder_.addBTerm(x->bterm);
       }
     }
+    writePatchesAt(fr);
   } else if (fr_id != last_id_) {
     path_rule_ = wire_section->shape.getRule();
     if (wire_section->shape.isVia()) {
@@ -2478,6 +2552,7 @@ void WireNormalizer::addToWire(const int fr,
       encoder_.addBTerm(x->bterm);
     }
   }
+  writePatchesAt(to);
 
   wire_points_[to].id_on_new_encoding = to_id;
   last_id_ = to_id;

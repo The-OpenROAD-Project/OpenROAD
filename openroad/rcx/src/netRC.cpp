@@ -1661,7 +1661,7 @@ WidthsPerLevelMap extMain::findWidthsPerLevel() const
     odb::dbShape shape;
     shapes.begin(wire);
     while (shapes.next(shape)) {
-      if (shape.isVia()) {
+      if (shape.isVia() || shapes.isPatch()) {
         continue;
       }
 
