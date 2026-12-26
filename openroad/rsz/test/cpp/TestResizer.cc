@@ -2,12 +2,16 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -47,6 +51,7 @@
 #include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Path.hh"
+#include "sta/PortDirection.hh"
 #include "sta/Scene.hh"
 #include "sta/Sdc.hh"
 #include "sta/SdcClass.hh"
@@ -95,6 +100,21 @@ class RepairDesignTestPeer
   static int skippedDelayCalcCount(const Resizer& resizer)
   {
     return resizer.repair_design_->skippedDelayCalcCount();
+  }
+  static void collectForwardDirtyDrivers(
+      Resizer& resizer,
+      const sta::VertexSeq& load_vertices,
+      const std::vector<sta::Slew>& pre_fwd_slews,
+      const size_t slew_count,
+      const std::set<sta::Vertex*>& annotations_to_clean_up,
+      std::unordered_set<const sta::Vertex*>& dirty_drvrs)
+  {
+    resizer.repair_design_->init();
+    resizer.repair_design_->collectForwardDirtyDrivers(load_vertices,
+                                                       pre_fwd_slews,
+                                                       slew_count,
+                                                       annotations_to_clean_up,
+                                                       dirty_drvrs);
   }
 };
 
@@ -2922,6 +2942,312 @@ TEST_F(TestResizer, OrderedLoadPinVerticesSortsByLevelInVertexOrder)
   EXPECT_EQ(loads, expected);
   EXPECT_EQ(loads[0]->level(), loads[2]->level());
   EXPECT_LT(loads[2]->level(), loads[3]->level());
+}
+
+TEST_F(TestResizer, RepairDesignForwardPassDirtyExactness)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 400000, 100000));
+  auto port = [&](const char* nm, odb::dbIoType io) {
+    odb::dbNet* n = odb::dbNet::create(block_, nm);
+    odb::dbBTerm::create(n, nm)->setIoType(io);
+    return n;
+  };
+  auto buf = [&](const char* nm, const char* m, int x, odb::dbNet* a) {
+    auto* z = odb::dbNet::create(block_, nm);
+    makePlacedBuf(nm, m, x, 0, a, z);
+    return z;
+  };
+  auto* clk = port("clk", odb::dbIoType::INPUT);
+  auto* in = port("in", odb::dbIoType::INPUT);
+  auto* n1 = buf("b0", "BUF_X1", 1000, in);
+  for (int i = 0; i < 8; ++i) {
+    buf(("t" + std::to_string(i)).c_str(), "BUF_X4", 150000, n1);
+  }
+  auto* lq = odb::dbNet::create(block_, "lq");
+  auto* lat = odb::dbInst::create(block_, db_->findMaster("DLH_X1"), "l");
+  lat->setLocation(150000, 5000);
+  lat->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  lat->findITerm("G")->connect(clk);
+  lat->findITerm("D")->connect(n1);
+  lat->findITerm("Q")->connect(lq);
+  buf("ls", "BUF_X4", 170000, lq);
+  auto* o1 = port("out1", odb::dbIoType::OUTPUT);
+  makePlacedBuf("b2", "BUF_X1", 160000, 0, buf("b1", "BUF_X1", 150000, n1), o1);
+  auto* o3 = port("out3", odb::dbIoType::OUTPUT);
+  makePlacedBuf("b4", "BUF_X1", 160000, 0, buf("b3", "BUF_X1", 150000, n1), o3);
+  auto* p2 = buf("p2", "BUF_X4", 75000, buf("p1", "BUF_X4", 1000, in));
+  auto* o2 = port("out2", odb::dbIoType::OUTPUT);
+  auto md = buildTwoDriverNet(p2, n1, o2, 150000, 150000, 175000, 0);
+  for (int i = 0; i < 4; ++i) {
+    buf(("s" + std::to_string(i)).c_str(), "BUF_X4", 175000, md.shared_net);
+  }
+  initRepairDesignBlock({"in"}, 0.04f);
+  const sta::Pin* d2_pin = db_network_->dbToSta(md.d2->findITerm("Z"));
+  ASSERT_EQ(db_network_->drivers(d2_pin)->size(), 1u);
+  auto* g = sta_->graph();
+  auto* d1_v = g->pinDrvrVertex(db_network_->dbToSta(md.d1->findITerm("Z")));
+  auto* d2_v = g->pinDrvrVertex(d2_pin);
+  const sta::VertexSeq drvrs = sta_->levelizedDrvrVertices();
+  ASSERT_LT(std::ranges::find(drvrs, d2_v), std::ranges::find(drvrs, d1_v));
+  sta::Edge* d2_edge = findCellInEdge(d2_v);
+  ASSERT_NE(d2_edge, nullptr);
+  const auto ap = sta_->cmdScene()->dcalcAnalysisPtIndex(sta::MinMax::max());
+  const auto* arc = d2_edge->timingArcSet()->arcs()[0];
+  const float d2_before = sta::delayAsFloat(g->arcDelay(d2_edge, arc, ap));
+  resizer_.repairDesign(0.0, 0.0, 0.0, false, false, false, false);
+  EXPECT_GE(RepairDesignTestPeer::skippedDelayCalcCount(resizer_), 5);
+  EXPECT_GT(resizer_.repairDesignBufferCount(), 0);
+  EXPECT_LT(sta::delayAsFloat(g->arcDelay(d2_edge, arc, ap)), d2_before);
+  EXPECT_EQ(md.d1->getMaster(), db_->findMaster("BUF_X1"));
+  auto snap_slews = [&] {
+    std::vector<std::array<float, 4>> out;
+    for (sta::VertexIterator vi(g); vi.hasNext();) {
+      sta::Vertex* v = vi.next();
+      for (size_t s = 0; s < g->slewCount(); ++s) {
+        const sta::Slew sl = g->slew(v, s);
+        out.push_back({sl.mean(), sl.meanShift(), sl.stdDev2(), sl.skewness()});
+      }
+    }
+    return out;
+  };
+  sta_->findDelays();
+  sta_->graphDelayCalc()->findDelays(d1_v);
+  sta_->findDelays();
+  const auto slews_after_rd = snap_slews();
+  sta_->delaysInvalid();
+  sta_->findDelays();
+  EXPECT_EQ(slews_after_rd, snap_slews());
+  resizer_.repairDesign(0.0, 0.0, 0.0, false, false, false, false);
+  EXPECT_EQ(resizer_.repairDesignBufferCount(), 0);
+}
+
+TEST_F(TestResizer, CollectForwardDirtyDriversGuards)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
+  auto make_port = [&](const char* nm, odb::dbIoType io) {
+    odb::dbNet* n = odb::dbNet::create(block_, nm);
+    odb::dbBTerm::create(n, nm)->setIoType(io);
+    return n;
+  };
+  auto* clk = make_port("clk", odb::dbIoType::INPUT);
+  auto* in = make_port("in", odb::dbIoType::INPUT);
+  auto* out_b = make_port("out_b", odb::dbIoType::OUTPUT);
+  auto* out_l = make_port("out_l", odb::dbIoType::OUTPUT);
+  auto* out_m = make_port("out_m", odb::dbIoType::OUTPUT);
+  odb::dbInst* buf = makePlacedBuf("b1", "BUF_X1", 1000, 0, in, out_b);
+  odb::dbInst* lat
+      = odb::dbInst::create(block_, db_->findMaster("DLH_X1"), "l1");
+  lat->setLocation(1000, 5000);
+  lat->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  lat->findITerm("G")->connect(clk);
+  lat->findITerm("D")->connect(in);
+  lat->findITerm("Q")->connect(out_l);
+  auto md = buildTwoDriverNet(in, in, out_m, 1000, 1000, 10000, 0);
+
+  // This minimal cell tests isBidirectDriver() and bidirectional load pins.
+  // It also covers non-bidirectional driver pins used as internal loads.
+  odb::dbLib* bidir_db_lib
+      = odb::dbLib::create(db_.get(), "bidir_guard_lib", db_->getTech(), '/');
+  odb::dbMaster* bidir_m = odb::dbMaster::create(bidir_db_lib, "BIDIR_GUARD");
+  bidir_m->setWidth(1000);
+  bidir_m->setHeight(1400);
+  bidir_m->setType(odb::dbMasterType::CORE);
+  odb::dbTechLayer* m1 = db_->getTech()->findLayer("metal1");
+  ASSERT_NE(m1, nullptr);
+  auto add_mterm = [&](const char* nm, odb::dbIoType io) {
+    auto* mt = odb::dbMTerm::create(bidir_m, nm, io);
+    odb::dbBox::create(odb::dbMPin::create(mt), m1, 0, 0, 100, 100);
+  };
+  add_mterm("A", odb::dbIoType::INPUT);
+  add_mterm("P", odb::dbIoType::INOUT);
+  add_mterm("Z", odb::dbIoType::OUTPUT);
+  add_mterm("T", odb::dbIoType::OUTPUT);
+  add_mterm("Q", odb::dbIoType::OUTPUT);
+  bidir_m->setFrozen();
+  db_network_->readLefAfter(bidir_db_lib);
+  const std::string lib_path = testing::TempDir() + "/bidir_guard.lib";
+  {
+    std::ofstream out(lib_path);
+    out << "library(bidir_guard_lib) {\n"
+           "  time_unit : \"1ns\";\n"
+           "  capacitive_load_unit (1, pf);\n"
+           "  cell(BIDIR_GUARD) {\n"
+           "    pin(A) { direction : input; }\n"
+           "    pin(P) { direction : inout;\n"
+           "      timing() { related_pin : \"A\";\n"
+           "        cell_rise(scalar) { values(\"0.1\"); }\n"
+           "        cell_fall(scalar) { values(\"0.1\"); }\n"
+           "        rise_transition(scalar) { values(\"0.05\"); }\n"
+           "        fall_transition(scalar) { values(\"0.05\"); } }\n"
+           "    }\n"
+           "    pin(Z) { direction : output;\n"
+           "      timing() { related_pin : \"P\";\n"
+           "        cell_rise(scalar) { values(\"0.1\"); }\n"
+           "        cell_fall(scalar) { values(\"0.1\"); }\n"
+           "        rise_transition(scalar) { values(\"0.05\"); }\n"
+           "        fall_transition(scalar) { values(\"0.05\"); } }\n"
+           "    }\n"
+           "    pin(T) { direction : internal;\n"
+           "      timing() { related_pin : \"A\";\n"
+           "        cell_rise(scalar) { values(\"0.1\"); }\n"
+           "        cell_fall(scalar) { values(\"0.1\"); }\n"
+           "        rise_transition(scalar) { values(\"0.05\"); }\n"
+           "        fall_transition(scalar) { values(\"0.05\"); } }\n"
+           "    }\n"
+           "    pin(Q) { direction : output;\n"
+           "      timing() { related_pin : \"T\";\n"
+           "        cell_rise(scalar) { values(\"0.1\"); }\n"
+           "        cell_fall(scalar) { values(\"0.1\"); }\n"
+           "        rise_transition(scalar) { values(\"0.05\"); }\n"
+           "        fall_transition(scalar) { values(\"0.05\"); } }\n"
+           "    }\n"
+           "  }\n"
+           "}\n";
+  }
+  ASSERT_NE(sta_->readLiberty(lib_path, /*infer_latches=*/false), nullptr);
+  auto* pad_net = make_port("pad_io", odb::dbIoType::OUTPUT);
+  auto* pad_out = make_port("pad_out", odb::dbIoType::OUTPUT);
+  auto* tri_net = make_port("tri_io", odb::dbIoType::OUTPUT);
+  auto* tri_out = make_port("tri_out", odb::dbIoType::OUTPUT);
+  odb::dbInst* pad = odb::dbInst::create(block_, bidir_m, "p1");
+  pad->setLocation(1000, 10000);
+  pad->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  pad->findITerm("A")->connect(in);
+  pad->findITerm("P")->connect(pad_net);
+  pad->findITerm("Z")->connect(pad_out);
+  pad->findITerm("T")->connect(tri_net);
+  pad->findITerm("Q")->connect(tri_out);
+
+  initRepairDesignBlock({"in"}, 0.05f);
+  sta_->findDelays();
+  sta::Graph* g = sta_->graph();
+  const size_t sc = g->slewCount();
+  auto* b_a = g->pinLoadVertex(db_network_->dbToSta(buf->findITerm("A")));
+  auto* b_z = g->pinDrvrVertex(db_network_->dbToSta(buf->findITerm("Z")));
+  auto* l_d = g->pinLoadVertex(db_network_->dbToSta(lat->findITerm("D")));
+  auto* l_q = g->pinDrvrVertex(db_network_->dbToSta(lat->findITerm("Q")));
+  auto* d1_a = g->pinLoadVertex(db_network_->dbToSta(md.d1->findITerm("A")));
+  auto* d1_z = g->pinDrvrVertex(db_network_->dbToSta(md.d1->findITerm("Z")));
+  auto* d2_z = g->pinDrvrVertex(db_network_->dbToSta(md.d2->findITerm("Z")));
+  auto* p_a = g->pinLoadVertex(db_network_->dbToSta(pad->findITerm("A")));
+  auto* p_p_drv = g->pinDrvrVertex(db_network_->dbToSta(pad->findITerm("P")));
+  auto* p_p_load = g->pinLoadVertex(db_network_->dbToSta(pad->findITerm("P")));
+  auto* p_z = g->pinDrvrVertex(db_network_->dbToSta(pad->findITerm("Z")));
+  auto* p_t = g->pinLoadVertex(db_network_->dbToSta(pad->findITerm("T")));
+  auto* p_q = g->pinDrvrVertex(db_network_->dbToSta(pad->findITerm("Q")));
+  ASSERT_NE(l_d, nullptr);
+  ASSERT_NE(l_q, nullptr);
+  ASSERT_NE(p_a, nullptr);
+  ASSERT_NE(p_p_drv, nullptr);
+  ASSERT_NE(p_p_load, nullptr);
+  ASSERT_NE(p_z, nullptr);
+  ASSERT_NE(p_t, nullptr);
+  ASSERT_NE(p_q, nullptr);
+  ASSERT_GT(l_q->level(), l_d->level());
+  ASSERT_TRUE(p_p_drv->isBidirectDriver());
+  ASSERT_FALSE(p_p_load->isDriver(db_network_));
+  ASSERT_TRUE(db_network_->direction(p_p_load->pin())->isBidirect());
+  ASSERT_GT(p_z->level(), p_p_load->level());
+  ASSERT_TRUE(p_t->isDriver(db_network_));
+  ASSERT_FALSE(db_network_->direction(p_t->pin())->isBidirect());
+  ASSERT_GT(p_q->level(), p_t->level());
+
+  auto run = [&](sta::Vertex* lv,
+                 const float prev_delta,
+                 const bool ulp,
+                 const bool annotated) {
+    std::vector<sta::Slew> pre(sc);
+    for (size_t s = 0; s < sc; ++s) {
+      pre[s] = g->slew(lv, s);
+    }
+    const float cur0 = sta::delayAsFloat(pre[0]);
+    if (ulp) {
+      pre[0] = sta::Slew(std::nextafter(cur0, cur0 + 1.0f));
+      EXPECT_TRUE(sta::delayEqual(g->slew(lv, 0), pre[0], sta_.get()));
+    } else if (prev_delta != 0.0f) {
+      pre[0] = sta::Slew(cur0 + prev_delta);
+      EXPECT_FALSE(sta::delayEqual(g->slew(lv, 0), pre[0], sta_.get()));
+    }
+    std::set<sta::Vertex*> ann;
+    if (annotated) {
+      ann.insert(lv);
+    }
+    std::unordered_set<const sta::Vertex*> dirty;
+    RepairDesignTestPeer::collectForwardDirtyDrivers(
+        resizer_, {lv}, pre, sc, ann, dirty);
+    return dirty;
+  };
+
+  // Unchanged slew is skipped (even on a latch).
+  EXPECT_TRUE(run(l_d, 0.0f, false, false).empty());
+  // Large change on normal buffer was propagated -> skipped.
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).empty());
+  // Sub-delayEqual change without annotation -> marked dirty.
+  EXPECT_TRUE(run(b_a, 0.0f, true, false).contains(b_z));
+  // Sub-delayEqual change with annotation -> propagated -> skipped.
+  EXPECT_TRUE(run(b_a, 0.0f, true, true).empty());
+  // Multi-driver net marks both co-drivers dirty even when propagated.
+  const auto md_dirty = run(d1_a, 1.0e-10f, false, false);
+  EXPECT_TRUE(md_dirty.contains(d1_z) && md_dirty.contains(d2_z));
+  // Latch D->Q edge is marked dirty even with level(Q) > level(D).
+  EXPECT_TRUE(run(l_d, 1.0e-10f, false, false).contains(l_q));
+  // Non-increasing level edge is marked dirty even when propagated.
+  const sta::Level orig_lvl = b_z->level();
+  b_z->setLevel(b_a->level());
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).contains(b_z));
+  b_z->setLevel(orig_lvl);
+  // Bidirect driver fanout is marked dirty even when propagated.
+  EXPECT_TRUE(run(p_a, 1.0e-10f, false, false).contains(p_p_drv));
+  // The bidirectional load pin is marked dirty even when
+  // level(Z) > level(P_load).
+  EXPECT_TRUE(run(p_p_load, 1.0e-10f, false, false).contains(p_z));
+  // The non-bidirectional driver pin used as an internal load is marked dirty
+  // even when level(Q) > level(T).
+  EXPECT_TRUE(run(p_t, 1.0e-10f, false, false).contains(p_q));
+
+  // A disabled upstream driver or load pin, or a disabled or loop-disabled
+  // wire edge, must mark fanout drivers dirty.
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Edge* b_in_edge = nullptr;
+  {
+    sta::VertexInEdgeIterator in_iter(b_a, g);
+    while (in_iter.hasNext()) {
+      sta::Edge* edge = in_iter.next();
+      if (edge->isWire()) {
+        b_in_edge = edge;
+        break;
+      }
+    }
+  }
+  ASSERT_NE(b_in_edge, nullptr);
+  sta::Pin* in_drvr_pin = b_in_edge->from(g)->pin();
+
+  sta_->disable(in_drvr_pin, sdc);
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).contains(b_z));
+  sta_->removeDisable(in_drvr_pin, sdc);
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).empty());
+
+  sta_->disable(b_in_edge, sdc);
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).contains(b_z));
+  sta_->removeDisable(b_in_edge, sdc);
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).empty());
+
+  b_in_edge->setIsDisabledLoop(true);
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).contains(b_z));
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, true).contains(b_z));
+  b_in_edge->setIsDisabledLoop(false);
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).empty());
+
+  sta_->disable(b_a->pin(), sdc);
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).contains(b_z));
+  sta_->removeDisable(b_a->pin(), sdc);
+  EXPECT_TRUE(run(b_a, 1.0e-10f, false, false).empty());
 }
 
 }  // namespace rsz

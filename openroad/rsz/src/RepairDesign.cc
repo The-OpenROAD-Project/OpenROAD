@@ -82,6 +82,7 @@ class LoadSlewAnnotations
   LoadSlewAnnotations& operator=(const LoadSlewAnnotations&) = delete;
 
   void add(sta::Vertex* vertex) { vertices_.insert(vertex); }
+  const std::set<sta::Vertex*>& vertices() const { return vertices_; }
   size_t size() const { return vertices_.size(); }
   void unsetAll();
 
@@ -506,31 +507,16 @@ void RepairDesign::repairDesign(
                   repaired_net_count,
                   static_cast<int>(driver_vertices.size()));
     int max_length = resizer_->metersToDbu(max_wire_length);
-    // Delays are valid entering the reverse pass; only downstream repairs or
-    // forward-pass load slew changes can dirty a drvr.
+    // Delays are valid on entry to the reverse pass. Only downstream repairs
+    // or slew changes skipped by findDelays() in the forward pass dirty a
+    // driver.
     std::unordered_set<const sta::Vertex*> dirty_drvrs;
     if (track_dirty_delays && any_annotated) {
-      for (size_t i = 0; i < load_vertices.size(); ++i) {
-        sta::Vertex* load_vertex = load_vertices[i];
-        const size_t base = i * slew_count;
-        bool changed = false;
-        for (size_t s = 0; s < slew_count; ++s) {
-          const sta::Slew cur = graph_->slew(load_vertex, s);
-          const sta::Slew& prev = pre_fwd_slews[base + s];
-          if (cur.mean() != prev.mean() || cur.meanShift() != prev.meanShift()
-              || cur.stdDev2() != prev.stdDev2()
-              || cur.skewness() != prev.skewness()) {
-            changed = true;
-            break;
-          }
-        }
-        if (changed) {
-          sta::VertexOutEdgeIterator edge_iter(load_vertex, graph_);
-          while (edge_iter.hasNext()) {
-            dirty_drvrs.insert(edge_iter.next()->to(graph_));
-          }
-        }
-      }
+      collectForwardDirtyDrivers(load_vertices,
+                                 pre_fwd_slews,
+                                 slew_count,
+                                 annotations_to_clean_up.vertices(),
+                                 dirty_drvrs);
     }
     pre_fwd_slews = {};
     for (int i = driver_vertices.size() - 1; i >= 0; i--) {
@@ -1302,6 +1288,119 @@ void RepairDesign::repairDriver(sta::Vertex* drvr,
 
   if (debug) {
     logger_->setDebugLevel(RSZ, "repair_net", 0);
+  }
+}
+
+void RepairDesign::collectForwardDirtyDrivers(
+    const sta::VertexSeq& load_vertices,
+    const std::vector<sta::Slew>& pre_fwd_slews,
+    const size_t slew_count,
+    const std::set<sta::Vertex*>& annotations_to_clean_up,
+    std::unordered_set<const sta::Vertex*>& dirty_drvrs) const
+{
+  std::vector<const sta::Vertex*> net_drvrs;
+  for (size_t i = 0; i < load_vertices.size(); ++i) {
+    sta::Vertex* load_vertex = load_vertices[i];
+    const size_t base = i * slew_count;
+    bool bitwise_changed = false;
+    bool delay_changed = false;
+    for (size_t s = 0; s < slew_count; ++s) {
+      const sta::Slew cur = graph_->slew(load_vertex, s);
+      const sta::Slew& prev = pre_fwd_slews[base + s];
+      if (cur.mean() != prev.mean() || cur.meanShift() != prev.meanShift()
+          || cur.stdDev2() != prev.stdDev2()
+          || cur.skewness() != prev.skewness()) {
+        bitwise_changed = true;
+        if (!sta::delayEqual(cur, prev, sta_)) {
+          delay_changed = true;
+          break;
+        }
+      }
+    }
+    if (!bitwise_changed) {
+      continue;
+    }
+    // Because forward findDelays() runs by level, loads that are neither
+    // drivers nor bidirectional already updated their single-driver fanouts
+    // when annotated or past delayEqual. That does not hold if an incoming
+    // wire edge is loop-disabled or skipped by DcalcPred.
+    const bool annotated = annotations_to_clean_up.contains(load_vertex);
+    const sta::Pin* load_pin = load_vertex->pin();
+    const sta::Level load_level = load_vertex->level();
+    bool propagated = !load_vertex->isDriver(network_)
+                      && !network_->direction(load_pin)->isBidirect()
+                      && (delay_changed || annotated);
+    if (propagated) {
+      const sta::Net* load_net = network_->net(load_pin);
+      const bool load_pg
+          = load_net != nullptr
+            && (network_->isPower(load_net) || network_->isGround(load_net));
+      bool load_enabled = false;
+      if (!load_pg) {
+        for (const sta::Mode* mode : sta_->modes()) {
+          if (!mode->sdc()->isDisabledConstraint(load_pin)
+              && !sta_->isConstant(load_pin, mode)) {
+            load_enabled = true;
+            break;
+          }
+        }
+      }
+      propagated = load_enabled;
+    }
+    if (propagated) {
+      sta::VertexInEdgeIterator in_iter(load_vertex, graph_);
+      while (in_iter.hasNext()) {
+        const sta::Edge* in_edge = in_iter.next();
+        if (!in_edge->isWire()) {
+          continue;
+        }
+        const sta::Vertex* drvr_v = in_edge->from(graph_);
+        if (in_edge->isDisabledLoop() || drvr_v->level() >= load_level) {
+          propagated = false;
+          break;
+        }
+        if (!annotated) {
+          const sta::Pin* drvr_pin = drvr_v->pin();
+          const sta::Net* drvr_net = network_->net(drvr_pin);
+          const bool drvr_pg = drvr_net != nullptr
+                               && (network_->isPower(drvr_net)
+                                   || network_->isGround(drvr_net));
+          bool wire_enabled = false;
+          if (!drvr_pg) {
+            for (const sta::Mode* mode : sta_->modes()) {
+              const sta::Sdc* sdc = mode->sdc();
+              if (!sdc->isDisabledConstraint(drvr_pin)
+                  && !sta_->isConstant(drvr_pin, mode)
+                  && !sdc->isDisabledConstraint(in_edge)) {
+                wire_enabled = true;
+                break;
+              }
+            }
+          }
+          if (!wire_enabled) {
+            propagated = false;
+            break;
+          }
+        }
+      }
+    }
+    sta::VertexOutEdgeIterator edge_iter(load_vertex, graph_);
+    while (edge_iter.hasNext()) {
+      const sta::Edge* edge = edge_iter.next();
+      const sta::Vertex* to = edge->to(graph_);
+      if (!to->isDriver(network_)) {
+        continue;
+      }
+      collectNetDrivers(to->pin(), /*is_load=*/false, net_drvrs);
+      const bool multi_drvr = std::ranges::any_of(
+          net_drvrs, [&](const sta::Vertex* dv) { return dv != to; });
+      if (multi_drvr) {
+        dirty_drvrs.insert(net_drvrs.begin(), net_drvrs.end());
+      } else if (!propagated || edge->role()->isLatchDtoQ()
+                 || to->level() <= load_level || to->isBidirectDriver()) {
+        dirty_drvrs.insert(to);
+      }
+    }
   }
 }
 
