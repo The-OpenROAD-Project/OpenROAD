@@ -27,12 +27,30 @@ class TestManTclCheck(unittest.TestCase):
         help_dict, proc_dict, readme_dict = {}, {}, {}
 
         exclude = ["sta"]
-        include = ["./openroad/odb/src/swig/tcl/odb.tcl"]
+        include = [
+            p
+            for p in (
+                "./openroad/odb/swig/tcl/odb.tcl",
+                # TODO: remove after all modules drop the src/ subdirectory.
+                "./openroad/odb/src/swig/tcl/odb.tcl",
+            )
+            if os.path.exists(p)
+        ]
 
-        for path in sorted(glob.glob("./openroad/*/src/*tcl")) + include:
+        tcl_paths = sorted(
+            glob.glob("./openroad/*/*tcl")
+            # TODO: remove after all modules drop the src/ subdirectory.
+            + glob.glob("./openroad/*/src/*tcl")
+        )
+        for path in tcl_paths + include:
+            if not os.path.isfile(path):
+                continue
             if module not in path:
                 continue
-            tool_dir = os.path.dirname(os.path.dirname(path))
+            tool_dir = os.path.dirname(path)
+            # TODO: remove after all modules drop the src/ subdirectory.
+            if os.path.basename(tool_dir) == "src":
+                tool_dir = os.path.dirname(tool_dir)
             if module not in tool_dir:
                 continue
             if "odb" in tool_dir:

@@ -21,6 +21,7 @@ class TestManTclEntryPoint(unittest.TestCase):
             shutil.copyfile(Path(__file__).with_name(filename), scripts / filename)
         self.checker = scripts / "man_tcl_check.py"
 
+        # TODO: flatten src/ fixtures after all modules drop the src/ subdirectory.
         for module in ("selected", "unrelated"):
             module_dir = self.root / "openroad" / module
             (module_dir / "src").mkdir(parents=True)
@@ -94,6 +95,30 @@ class TestManTclEntryPoint(unittest.TestCase):
         result = self.run_check("--module", "selected")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("No Tcl sources found for module selected", result.stderr)
+
+    def test_flattened_module_layout(self):
+        module_dir = self.root / "openroad/flattened"
+        module_dir.mkdir(parents=True)
+        (module_dir / "commands.tcl").write_text(
+            'sta::define_cmd_args "example" {}\n'
+            "proc example { args } {\n"
+            '  sta::parse_key_args "example" args keys {} flags {}\n'
+            "}\n",
+            encoding="utf-8",
+        )
+        (module_dir / "README.md").write_text(
+            "### Example\n\n```tcl\nexample\n```\n",
+            encoding="utf-8",
+        )
+        result = self.run_check("--module", "flattened")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        (module_dir / "README.md").write_text(
+            "# Missing command documentation\n", encoding="utf-8"
+        )
+        result = self.run_check("--module", "flattened")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("help count (1) != readme count (0)", result.stderr)
 
 
 if __name__ == "__main__":
