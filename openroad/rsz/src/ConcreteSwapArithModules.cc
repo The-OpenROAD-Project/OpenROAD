@@ -8,6 +8,7 @@
 #include <cstring>
 #include <set>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -259,7 +260,31 @@ bool ConcreteSwapArithModules::doSwapInstances(odb::PtrSet<dbModInst>& insts,
   int swapped_count = 0;
   odb::PtrSet<dbModInst> swappedInsts;
 
+  // Swapping an instance deletes the instances inside it, so instances are
+  // swapped outermost first and one inside a replaced instance is skipped.
+  // Ancestors are recorded before any swap: a skipped instance is deleted.
+  std::vector<std::pair<dbModInst*, std::vector<dbModInst*>>> ordered;
   for (dbModInst* inst : insts) {
+    std::vector<dbModInst*> ancestors;
+    for (dbModInst* ancestor = inst->getParent()->getModInst();
+         ancestor != nullptr;
+         ancestor = ancestor->getParent()->getModInst()) {
+      ancestors.push_back(ancestor);
+    }
+    ordered.emplace_back(inst, std::move(ancestors));
+  }
+  std::ranges::stable_sort(
+      ordered, {}, [](const auto& entry) { return entry.second.size(); });
+  // By address, not odb::PtrSet: its comparator reads the instances, and
+  // replaced ones are deleted.
+  std::unordered_set<dbModInst*> replaced;
+
+  for (const auto& [inst, ancestors] : ordered) {
+    if (std::ranges::any_of(ancestors, [&](dbModInst* ancestor) {
+          return replaced.contains(ancestor);
+        })) {
+      continue;
+    }
     dbModule* old_master = inst->getMaster();
     if (!old_master) {
       logger_->warn(
@@ -292,6 +317,7 @@ bool ConcreteSwapArithModules::doSwapInstances(odb::PtrSet<dbModInst>& insts,
                     new_name);
       dbModInst* new_inst = inst->swapMaster(new_master);
       if (new_inst) {
+        replaced.insert(inst);
         swapped_count++;
         swappedInsts.insert(new_inst);
       }

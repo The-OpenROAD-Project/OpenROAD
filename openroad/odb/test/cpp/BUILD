@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2025, The OpenROAD Authors
 
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 package(
@@ -463,6 +464,35 @@ cc_test(
         "//openroad/odb/src/3dblox",
         "//openroad/odb/src/db",
         "//openroad/tst:db_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "replace_hier_fixture",
+    testonly = True,
+    hdrs = ["ReplaceHierFixture.h"],
+    deps = [
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "//openroad/utl",
+    ],
+)
+
+cc_test(
+    name = "TestReplaceHierModule",
+    srcs = ["TestReplaceHierModule.cpp"],
+    data = [
+        "replace_hier_children.v",
+        "replace_hier_feedthrough.v",
+        "//openroad/odb/test:regression_resources",
+    ],
+    deps = [
+        ":replace_hier_fixture",
+        "//openroad/odb/src/db",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

@@ -9040,6 +9040,16 @@ class dbModNet : public dbObject
   std::vector<dbModNet*> getNextModNetsInFanout() const;
 
   ///
+  /// Returns this dbModNet and every dbModNet connected to it through
+  /// dbModITerms and dbModBTerms, this one first, in either direction: down
+  /// into child module instances and back up out of them, e.g., through a
+  /// feedthrough.  With a root (this net's module or one above it), the walk
+  /// does not go up out of root.
+  ///
+  std::vector<dbModNet*> getConnectedModNets(const dbModule* root
+                                             = nullptr) const;
+
+  ///
   /// Returns the first connected dbModNet in the parent module hierarchy.
   ///
   dbModNet* getFirstParentModNet() const;

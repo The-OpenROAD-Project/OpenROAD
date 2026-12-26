@@ -34,24 +34,8 @@ int dbSwapMasterSanityChecker::run()
   warn_count_ = 0;
   error_count_ = 0;
 
-  checkStructuralIntegrity();
-  if (error_count_ > 0) {
-    // Structural integrity failed — remaining checks would dereference
-    // invalid pointers (e.g., null parent_ or new_master_).
-    logger_->error(utl::ODB,
-                   512,
-                   "swapMaster structural integrity failed: {} error(s) "
-                   "detected, aborting.",
-                   error_count_);
-  }
-
-  checkPortPinMatching();
-  checkHierNetConnectivity();
-  checkFlatNetConnectivity();
-  checkInstanceHierarchy();
-  checkHashTableIntegrity();
+  checkModule();
   checkNoDanglingObjects();
-  checkCombinationalLoops();
 
   const int total = warn_count_ + error_count_;
   if (total == 0) {
@@ -74,6 +58,48 @@ int dbSwapMasterSanityChecker::run()
   }
 
   return total;
+}
+
+void dbSwapMasterSanityChecker::checkModule()
+{
+  checkStructuralIntegrity();
+  if (error_count_ > 0) {
+    // Structural integrity failed — remaining checks would dereference
+    // invalid pointers (e.g., null parent_ or new_master_).
+    logger_->error(utl::ODB,
+                   512,
+                   "swapMaster structural integrity failed: {} error(s) "
+                   "detected, aborting.",
+                   error_count_);
+  }
+
+  checkPortPinMatching();
+  checkHierNetConnectivity();
+  checkFlatNetConnectivity();
+  checkInstanceHierarchy();
+  checkHashTableIntegrity();
+  checkCombinationalLoops();
+  checkChildren();
+}
+
+// 9. Child module instances: each copied child is checked against the
+//    source module's child of the same name.
+void dbSwapMasterSanityChecker::checkChildren()
+{
+  for (dbModInst* child : new_master_->getModInsts()) {
+    dbModInst* src_child = src_module_->findModInst(child->getName());
+    if (src_child == nullptr) {
+      error("{}: child ModInst '{}' has no source ModInst of that name",
+            masterContext(),
+            child->getName());
+      continue;
+    }
+    dbSwapMasterSanityChecker child_checker(
+        child, src_child->getMaster(), logger_);
+    child_checker.checkModule();
+    warn_count_ += child_checker.warn_count_;
+    error_count_ += child_checker.error_count_;
+  }
 }
 
 void dbSwapMasterSanityChecker::warnMsg(const std::string& msg)

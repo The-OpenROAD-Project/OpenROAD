@@ -21,6 +21,7 @@
 #include "dbTable.h"
 #include "odb/db.h"
 // User Code Begin Includes
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -35,6 +36,7 @@
 #include "dbModuleModBTermItr.h"  // IWYU pragma: keep
 #include "dbModuleModInstItr.h"   // IWYU pragma: keep
 #include "dbModuleModNetItr.h"    // IWYU pragma: keep
+#include "odb/PtrSetMap.h"
 #include "odb/dbBlockCallBackObj.h"
 #include "odb/dbObject.h"
 #include "odb/dbSet.h"
@@ -682,7 +684,8 @@ bool dbModule::isTop() const
 // Do a "deep" copy of old_module based on its instance context into new_module.
 // - NOTE: _dbModule::copyModulePorts needs to be called before this function
 //   to populate mod_bt_map.
-// - All instances, mod nets and parent/child IO will be copied.
+// - All instances, child module instances (recursively), mod nets and
+//   parent/child IO will be copied.
 // - Connections that span multiple modules needs to be done outside this API.
 // - new_mod_inst is needed to create module instances for instance name
 //   uniquification.
@@ -691,18 +694,68 @@ void _dbModule::copy(dbModule* old_module,
                      dbModInst* new_mod_inst,
                      modBTMap& mod_bt_map)
 {
-  // Copy module instances and create iterm map
+  // Copy child module instances and their modules, recursively
+  MITMap mit_map;  // map old mod iterm to new mod iterm
+  ModuleMap module_map{{old_module, new_module}};
+  copyModuleChildren(old_module, new_module, mod_bt_map, mit_map, module_map);
+
+  // Copy instances of every module and create iterm map
   ITMap it_map;  // map old iterm to new iterm
-  const ModuleMap module_map{{old_module, new_module}};
   copyModuleInsts(module_map, new_mod_inst, it_map);
 
-  // TODO: handle hierarchical child instances
-
-  // Copy mod nets and connect ports and iterms
-  copyModuleModNets(old_module, new_module, mod_bt_map, it_map);
+  // Copy mod nets and connect ports, iterms and mod iterms
+  for (const auto& [old_mod, new_mod] : module_map) {
+    copyModuleModNets(old_mod, new_mod, mod_bt_map, it_map, &mit_map);
+  }
 
   // Establish boundary IO between parent and child
   copyModuleBoundaryIO(old_module, new_module, new_mod_inst);
+}
+
+void _dbModule::copyModuleChildren(dbModule* old_module,
+                                   dbModule* new_module,
+                                   modBTMap& mod_bt_map,
+                                   MITMap& mit_map,
+                                   ModuleMap& module_map)
+{
+  dbBlock* block = new_module->getOwner();
+  utl::Logger* logger = old_module->getImpl()->getLogger();
+  for (dbModInst* old_child : old_module->getModInsts()) {
+    dbModule* old_master = old_child->getMaster();
+    // A fresh module per child: the old one is already instantiated.
+    dbModule* new_master = dbModule::makeUniqueDbModule(
+        old_master->getName(), old_child->getName(), block);
+    copyModulePorts(old_master, new_master, mod_bt_map);
+    dbModInst* new_child
+        = dbModInst::create(new_module, new_master, old_child->getName());
+    if (new_child == nullptr) {
+      logger->error(utl::ODB,
+                    574,
+                    "Mod instance {} cannot be created in module {}",
+                    old_child->getName(),
+                    new_module->getName());
+    }
+    debugPrint(logger,
+               utl::ODB,
+               "replace_design",
+               1,
+               "Created child mod inst {} of module {}",
+               new_child->getHierarchicalName(),
+               new_master->getName());
+    for (dbModITerm* old_mod_iterm : old_child->getModITerms()) {
+      dbModBTerm* new_mod_bterm = nullptr;
+      if (dbModBTerm* old_mod_bterm = old_mod_iterm->getChildModBTerm()) {
+        auto it = mod_bt_map.find(old_mod_bterm);
+        if (it != mod_bt_map.end()) {
+          new_mod_bterm = it->second;
+        }
+      }
+      mit_map[old_mod_iterm] = dbModITerm::create(
+          new_child, old_mod_iterm->getName(), new_mod_bterm);
+    }
+    module_map.emplace_back(old_master, new_master);
+    copyModuleChildren(old_master, new_master, mod_bt_map, mit_map, module_map);
+  }
 }
 
 // A bus with N members have N+1 modbterms.  The first one is the "bus port"
@@ -823,6 +876,49 @@ void _dbModule::copyModulePorts(dbModule* old_module,
              mod_bt_map.size());
 }
 
+// Whether every pin of net is in old_modules, once per net (internal_nets).
+static bool isInternal(dbNet* net,
+                       const odb::PtrSet<dbModule>& old_modules,
+                       odb::PtrMap<dbNet, bool>& internal_nets)
+{
+  auto [it, inserted] = internal_nets.try_emplace(net, false);
+  if (inserted) {
+    bool internal = net->getBTerms().empty();
+    for (dbITerm* net_iterm : net->getITerms()) {
+      if (!internal) {
+        break;
+      }
+      internal = old_modules.contains(net_iterm->getInst()->getModule());
+    }
+    it->second = internal;
+  }
+  return it->second;
+}
+
+// Whether mod_net reaches a port of old_module that is connected outside it,
+// by way of child modules.  Every mod net of a connected group has the same
+// answer, so a group is walked once (port_mod_nets).
+static bool reachesConnectedPort(dbModNet* mod_net,
+                                 dbModule* old_module,
+                                 odb::PtrMap<dbModNet, bool>& port_mod_nets)
+{
+  if (mod_net == nullptr) {
+    return false;
+  }
+  if (auto it = port_mod_nets.find(mod_net); it != port_mod_nets.end()) {
+    return it->second;
+  }
+  const std::vector<dbModNet*> group = mod_net->getConnectedModNets(old_module);
+  const bool reaches = std::ranges::any_of(group, [&](dbModNet* connected) {
+    return connected->getParent() == old_module
+           && connected->getFirstParentModNet() != nullptr;
+  });
+  for (dbModNet* connected : group) {
+    port_mod_nets[connected] = reaches;
+  }
+  return reaches;
+}
+
 void _dbModule::copyModuleInsts(const ModuleMap& module_map,
                                 dbModInst* new_mod_inst,
                                 ITMap& it_map)
@@ -835,13 +931,17 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
 
   // Net names are kept relative to the root of the copied hierarchy, so a
   // net named "u0/alu0/_013_" in old mod inst "u0" becomes "<new>/alu0/_013_".
-  // A module without a mod inst (uninstantiated, or whose mod inst was
-  // already destroyed) gives no prefix to strip; its nets keep their base
-  // name.
+  // - The top module of a block (e.g., an uninstantiated alternative linked
+  //   into a child block) names its nets relative to itself already.
+  // - A module that has no mod inst and is not a block's top module (the old
+  //   module, whose mod inst was destroyed before it is saved) gives no
+  //   prefix to strip; its nets keep their base name.
   std::string old_prefix;
   if (dbModInst* old_mod_inst = old_module->getModInst()) {
     old_prefix = old_mod_inst->getHierarchicalName() + hier_delimiter;
   }
+  const bool old_is_block_top
+      = old_module == old_module->getOwner()->getTopModule();
   std::string new_prefix;
   if (new_mod_inst) {
     new_prefix = new_mod_inst->getHierarchicalName() + hier_delimiter;
@@ -849,6 +949,15 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
 
   // Create a net name map (key: new net name, value: new dbNet*).
   std::map<std::string, dbNet*> new_net_name_map;
+
+  // Modules of the old hierarchy, to tell internal nets from nets that
+  // leave it, and the answers for nets already asked: each pin asks.
+  odb::PtrSet<dbModule> old_modules;
+  for (const auto& [old_mod, new_mod] : module_map) {
+    old_modules.insert(old_mod);
+  }
+  odb::PtrMap<dbNet, bool> internal_nets;
+  odb::PtrMap<dbModNet, bool> port_mod_nets;
 
   for (const auto& [old_mod, new_mod] : module_map) {
     // Decide the instance name prefix.
@@ -875,13 +984,13 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
                    utl::ODB,
                    "replace_design",
                    1,
-                   "Created module instance '{}' with master '{}'",
+                   "Created instance '{}' with master '{}'",
                    new_inst->getName(),
                    old_inst->getMaster()->getName());
       } else {
         logger->error(utl::ODB,
                       13,
-                      "Module instance '{}' with master '{}' cannot be created",
+                      "Instance '{}' with master '{}' cannot be created",
                       new_inst_name,
                       old_inst->getMaster()->getName());
       }
@@ -915,12 +1024,12 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
         // Create a local net only if it connects to iterms inside this module
         //
 
-        // Check if the flat net is an internal net within old_module
+        // Check if the flat net is an internal net within the old hierarchy
         // - If the old net is an internal net, a new net should be created.
         // - If the old net is an external net, a new net will be created
         //   later by boundary IO handling logic.
-        // - Note that if old modnet is connected to a dbModBTerm and its
-        //   corresponding dbModITerm is unconnected
+        // - Note that if old modnet, seen from old_module, is connected to a
+        //   dbModBTerm and its corresponding dbModITerm is unconnected
         //   (has_parent_modnet == false), a new net should be created.
         // - If old_module is uninstantiated module, every net in the module
         //   is an internal net.
@@ -936,8 +1045,9 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
         const std::string old_net_name = old_net->getName();
         dbModNet* old_mod_net = old_iterm->getModNet();
         const bool has_parent_modnet
-            = (old_mod_net && old_mod_net->getFirstParentModNet());
-        if (!old_net->isInternalTo(old_module) && has_parent_modnet) {
+            = reachesConnectedPort(old_mod_net, old_module, port_mod_nets);
+        if (!isInternal(old_net, old_modules, internal_nets)
+            && has_parent_modnet) {
           // Skip external net crossing module boundary.
           // It will be connected later.
           debugPrint(logger,
@@ -953,6 +1063,8 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
         std::string new_net_name = new_prefix;
         if (!old_prefix.empty() && old_net_name.starts_with(old_prefix)) {
           new_net_name += old_net_name.substr(old_prefix.size());
+        } else if (old_is_block_top) {
+          new_net_name += old_net_name;
         } else {
           new_net_name += block->getBaseName(old_net_name.c_str());
         }
@@ -1005,7 +1117,8 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
 void _dbModule::copyModuleModNets(dbModule* old_module,
                                   dbModule* new_module,
                                   modBTMap& mod_bt_map,
-                                  ITMap& it_map)
+                                  ITMap& it_map,
+                                  const MITMap* mit_map)
 {
   utl::Logger* logger = old_module->getImpl()->getLogger();
   debugPrint(logger,
@@ -1015,7 +1128,8 @@ void _dbModule::copyModuleModNets(dbModule* old_module,
              "copyModuleModNets: modBT_map has {} ports, it_map has {} iterms",
              mod_bt_map.size(),
              it_map.size());
-  // Make boundary port connections.
+  // Copy each mod net and connect it to the copied ports, iterms, and mod
+  // iterms.
   for (dbModNet* old_net : old_module->getModNets()) {
     dbModNet* new_net = dbModNet::create(new_module, old_net->getConstName());
     if (new_net) {
@@ -1089,6 +1203,30 @@ void _dbModule::copyModuleModNets(dbModule* old_module,
                       old_iterm->getName(),
                       new_net->getName());
       }
+    }
+
+    // Connect mod iterms of child module instances to new mod net
+    if (mit_map == nullptr) {
+      continue;
+    }
+    for (dbModITerm* old_mod_iterm : old_net->getModITerms()) {
+      auto it = mit_map->find(old_mod_iterm);
+      if (it == mit_map->end() || it->second == nullptr) {
+        logger->error(utl::ODB,
+                      575,
+                      "Module instance terminal {} cannot be connected to mod "
+                      "net {} because it does not exist",
+                      old_mod_iterm->getName(),
+                      new_net->getName());
+      }
+      it->second->connect(new_net);
+      debugPrint(logger,
+                 utl::ODB,
+                 "replace_design",
+                 1,
+                 "  connected mod iterm {} to mod net {}",
+                 it->second->getName(),
+                 new_net->getName());
     }
   }
 }
@@ -1172,7 +1310,17 @@ bool _dbModule::copyToChildBlock(dbModule* module)
     _dbModule::copyModulePorts(module, new_module, mod_bt_map);
     ITMap it_map;
     copyModuleInsts({{module, new_module}}, nullptr, it_map);
-    copyModuleModNets(module, new_module, mod_bt_map, it_map);
+    copyModuleModNets(module, new_module, mod_bt_map, it_map, nullptr);
+    if (!module->getModInsts().empty()) {
+      debugPrint(logger,
+                 utl::ODB,
+                 "replace_design",
+                 1,
+                 "Backup of {} lacks its {} child module instances",
+                 block_name,
+                 module->getModInsts().size());
+      dbBoolProperty::create(new_module, kChildrenDroppedProperty, true);
+    }
   }
   return true;
 }
