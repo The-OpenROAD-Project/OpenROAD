@@ -32,6 +32,7 @@
 #include "densityGradientBackend.h"
 #include "erff.h"
 #include "fft.h"
+#include "fmt/format.h"
 #include "gpl/Replace.h"
 #include "hpwlBackend.h"
 #include "ioPinBase.h"
@@ -534,6 +535,13 @@ void GPin::updateDensityLocation(const GCell* gCell)
 {
   cx_ = gCell->dCx() + offsetCx_;
   cy_ = gCell->dCy() + offsetCy_;
+}
+
+bool GPin::isMovableIo() const
+{
+  const Pin* pb_pin = getPbPin();
+  return pb_pin != nullptr && pb_pin->isBTerm()
+         && !pb_pin->getDbBTerm()->getFirstPinPlacementStatus().isFixed();
 }
 
 void GPin::updateCoordi()
@@ -1787,38 +1795,25 @@ void NesterovBaseCommon::getWireLengthGradientsWA(
                                = FloatPoint(grad.x * weight, grad.y * weight);
                          });
 
+    if (any_io_homotopy_active_ && !io_homotopy_nets_.empty()) {
+      applyIoHomotopyGradients(wlCoeffX, wlCoeffY);
+    }
+
     pin_grads_valid_ = true;
     pin_grads_wl_coeff_x_ = wlCoeffX;
     pin_grads_wl_coeff_y_ = wlCoeffY;
   }
 
-  const GPin* gPinStorBase = gPinStor_.data();
   const size_t num_gcells = gCells.size();
-  const bool has_vclk_grads = !virtual_clock_leaf_net_grads_.empty();
-  Kokkos::parallel_for(
-      "gpl::wirelengthGradients",
-      HostRange(kokkos_ctx.space, 0, num_gcells),
-      [&](const std::size_t i) {
-        if (!gCells[i].isNesterovBaseCommon()) {
-          out[i] = FloatPoint();
-          return;
-        }
-        const GCell* gCell = gCells[i];
-        float gx = 0.0f;
-        float gy = 0.0f;
-        for (const GPin* gPin : gCell->gPins()) {
-          const size_t p = gPin - gPinStorBase;
-          gx += pin_grads_[p].x;
-          gy += pin_grads_[p].y;
-        }
-        if (has_vclk_grads && gCell->isInstance()) {
-          const FloatPoint& grad
-              = virtual_clock_leaf_net_grads_[getGCellIndex(gCell)];
-          gx += grad.x;
-          gy += grad.y;
-        }
-        out[i] = FloatPoint(gx, gy);
-      });
+  Kokkos::parallel_for("gpl::wirelengthGradients",
+                       HostRange(kokkos_ctx.space, 0, num_gcells),
+                       [&](const std::size_t i) {
+                         if (!gCells[i].isNesterovBaseCommon()) {
+                           out[i] = FloatPoint();
+                           return;
+                         }
+                         out[i] = getCachedWireLengthGradientWA(gCells[i]);
+                       });
 
   if (log_->debugCheck(GPL, "getGradientWA", 1)) {
     for (size_t i = 0; i < num_gcells; ++i) {
@@ -1842,6 +1837,238 @@ FloatPoint NesterovBaseCommon::getWireLengthPreconditioner(
 {
   const float precond = gCell->wireLengthPreconditioner();
   return FloatPoint(precond, precond);
+}
+
+void NesterovBaseCommon::registerIoHomotopyRegions(
+    const std::vector<odb::dbGroup*>& groups)
+{
+  region_io_homotopy_alphas_.assign(groups.size(), 1.0f);
+  group_to_region_idx_.clear();
+  top_level_region_idx_.reset();
+  any_io_homotopy_active_ = false;
+  for (size_t r = 0; r < groups.size(); ++r) {
+    if (groups[r] != nullptr) {
+      group_to_region_idx_[groups[r]] = r;
+    } else {
+      top_level_region_idx_ = r;
+    }
+  }
+}
+
+bool NesterovBaseCommon::setRegionIoHomotopyAlpha(const size_t region_idx,
+                                                  const float alpha,
+                                                  const bool invalidate)
+{
+  if (region_idx >= region_io_homotopy_alphas_.size()) {
+    return false;
+  }
+  if (region_io_homotopy_alphas_[region_idx] == alpha) {
+    return false;
+  }
+  region_io_homotopy_alphas_[region_idx] = alpha;
+  any_io_homotopy_active_ = std::ranges::any_of(
+      region_io_homotopy_alphas_, [](float a) { return a < 1.0f; });
+  if (invalidate) {
+    invalidatePinGradients();
+  }
+  return true;
+}
+
+void NesterovBaseCommon::resetIoHomotopyAlphas()
+{
+  if (any_io_homotopy_active_) {
+    std::ranges::fill(region_io_homotopy_alphas_, 1.0f);
+    any_io_homotopy_active_ = false;
+    invalidatePinGradients();
+  }
+}
+
+float NesterovBaseCommon::netIoHomotopyAlpha(const GNet* gNet) const
+{
+  if (!any_io_homotopy_active_ || region_io_homotopy_alphas_.empty()) {
+    return 1.0f;
+  }
+  if (region_io_homotopy_alphas_.size() == 1) {
+    return region_io_homotopy_alphas_[0];
+  }
+  float alpha = 1.0f;
+  for (const GPin* gPin : gNet->getGPins()) {
+    if (gPin->isMovableIo()) {
+      continue;
+    }
+    const GCell* gCell = gPin->getGCell();
+    if (!gCell || !gCell->isInstance() || gCell->insts().empty()) {
+      continue;
+    }
+    odb::dbGroup* group = gCell->insts()[0]->dbInst()->getGroup();
+    const auto it = group_to_region_idx_.find(group);
+    std::optional<size_t> region_idx;
+    if (it != group_to_region_idx_.end()) {
+      region_idx = it->second;
+    } else if (group == nullptr) {
+      region_idx = top_level_region_idx_;
+    }
+    if (region_idx && *region_idx < region_io_homotopy_alphas_.size()) {
+      alpha = std::min(alpha, region_io_homotopy_alphas_[*region_idx]);
+    }
+  }
+  return alpha;
+}
+
+FloatPoint NesterovBaseCommon::getCachedWireLengthGradientWA(
+    const GCell* gCell) const
+{
+  const GPin* gPinStorBase = gPinStor_.data();
+  float gx = 0.0f;
+  float gy = 0.0f;
+  for (const GPin* gPin : gCell->gPins()) {
+    const size_t p = gPin - gPinStorBase;
+    gx += pin_grads_[p].x;
+    gy += pin_grads_[p].y;
+  }
+  if (!virtual_clock_leaf_net_grads_.empty() && gCell->isInstance()) {
+    const FloatPoint& grad
+        = virtual_clock_leaf_net_grads_[getGCellIndex(gCell)];
+    gx += grad.x;
+    gy += grad.y;
+  }
+  return FloatPoint(gx, gy);
+}
+
+bool NesterovBaseCommon::updateIoNetPinGradientsWA(
+    const float wlCoeffX,
+    const float wlCoeffY,
+    const std::vector<const GNet*>& dirty_nets)
+{
+  if (needPinGradientsUpdate(wlCoeffX, wlCoeffY)) {
+    return false;
+  }
+  const GPin* gPinStorBase = gPinStor_.data();
+  const float min_bar = NesterovBaseVars::minWireLengthForceBar;
+  const size_t num_nets = dirty_nets.size();
+  const auto& kokkos_ctx = getKokkosContext();
+  const std::size_t num_chunks = std::max<std::size_t>(
+      1, std::min<std::size_t>(kokkos_ctx.space.concurrency(), num_nets));
+
+  Kokkos::parallel_for(
+      "gpl::updateIoNetPinGradientsWA",
+      HostRange(kokkos_ctx.space, 0, num_chunks),
+      [&](const std::size_t chunk) {
+        const std::size_t begin = chunk * num_nets / num_chunks;
+        const std::size_t end = (chunk + 1) * num_nets / num_chunks;
+        std::vector<const GPin*> int_pins;
+        std::vector<float> xs, ys, grad_x, grad_y, min_exp, max_exp;
+        for (size_t idx = begin; idx < end; ++idx) {
+          const GNet* gNet = dirty_nets[idx];
+          if (gNet == nullptr || gNet->isDontCare()) {
+            continue;
+          }
+          const auto& pins = gNet->getGPins();
+          const float alpha = netIoHomotopyAlpha(gNet);
+          const float total_weight = gNet->getTotalWeight();
+
+          // Full-net WA gradient scaled by alpha.
+          xs.clear();
+          ys.clear();
+          xs.reserve(pins.size());
+          ys.reserve(pins.size());
+          for (const GPin* gPin : pins) {
+            xs.push_back(static_cast<float>(gPin->cx()));
+            ys.push_back(static_cast<float>(gPin->cy()));
+          }
+          waAxisGradients(xs, wlCoeffX, min_bar, min_exp, max_exp, grad_x);
+          waAxisGradients(ys, wlCoeffY, min_bar, min_exp, max_exp, grad_y);
+          const float w_full = alpha * total_weight;
+          int_pins.clear();
+          for (size_t i = 0; i < pins.size(); ++i) {
+            const size_t p = pins[i] - gPinStorBase;
+            pin_grads_[p] = FloatPoint(w_full * grad_x[i], w_full * grad_y[i]);
+            if (alpha < 1.0f && !pins[i]->isMovableIo()) {
+              int_pins.push_back(pins[i]);
+            }
+          }
+
+          // Internal-only WA gradient scaled by (1 - alpha).
+          if (alpha < 1.0f && int_pins.size() >= 2) {
+            xs.clear();
+            ys.clear();
+            for (const GPin* gPin : int_pins) {
+              xs.push_back(static_cast<float>(gPin->cx()));
+              ys.push_back(static_cast<float>(gPin->cy()));
+            }
+            waAxisGradients(xs, wlCoeffX, min_bar, min_exp, max_exp, grad_x);
+            waAxisGradients(ys, wlCoeffY, min_bar, min_exp, max_exp, grad_y);
+            const float w_int = (1.0f - alpha) * total_weight;
+            for (size_t i = 0; i < int_pins.size(); ++i) {
+              const size_t p = int_pins[i] - gPinStorBase;
+              pin_grads_[p].x += w_int * grad_x[i];
+              pin_grads_[p].y += w_int * grad_y[i];
+            }
+          }
+        }
+      });
+  return true;
+}
+
+void NesterovBaseCommon::applyIoHomotopyGradients(const float wlCoeffX,
+                                                  const float wlCoeffY)
+{
+  const GPin* gPinStorBase = gPinStor_.data();
+  const float min_bar = NesterovBaseVars::minWireLengthForceBar;
+  const size_t num_nets = io_homotopy_nets_.size();
+  if (num_nets == 0) {
+    return;
+  }
+  const auto& kokkos_ctx = getKokkosContext();
+  const std::size_t num_chunks = std::max<std::size_t>(
+      1, std::min<std::size_t>(kokkos_ctx.space.concurrency(), num_nets));
+
+  Kokkos::parallel_for(
+      "gpl::applyIoHomotopyGradients",
+      HostRange(kokkos_ctx.space, 0, num_chunks),
+      [&](const std::size_t chunk) {
+        const std::size_t begin = chunk * num_nets / num_chunks;
+        const std::size_t end = (chunk + 1) * num_nets / num_chunks;
+        std::vector<const GPin*> int_pins;
+        std::vector<float> xs, ys, grad_x, grad_y, min_exp, max_exp;
+        for (size_t idx = begin; idx < end; ++idx) {
+          const GNet* gNet = io_homotopy_nets_[idx];
+          if (gNet == nullptr || gNet->isDontCare()) {
+            continue;
+          }
+          const float alpha = netIoHomotopyAlpha(gNet);
+          if (alpha >= 1.0f) {
+            continue;
+          }
+          const float one_minus_alpha = 1.0f - alpha;
+          int_pins.clear();
+          for (const GPin* gPin : gNet->getGPins()) {
+            const size_t p = gPin - gPinStorBase;
+            pin_grads_[p].x *= alpha;
+            pin_grads_[p].y *= alpha;
+            if (!gPin->isMovableIo()) {
+              int_pins.push_back(gPin);
+            }
+          }
+          if (int_pins.size() < 2) {
+            continue;
+          }
+          xs.clear();
+          ys.clear();
+          for (const GPin* gPin : int_pins) {
+            xs.push_back(static_cast<float>(gPin->cx()));
+            ys.push_back(static_cast<float>(gPin->cy()));
+          }
+          waAxisGradients(xs, wlCoeffX, min_bar, min_exp, max_exp, grad_x);
+          waAxisGradients(ys, wlCoeffY, min_bar, min_exp, max_exp, grad_y);
+          const float w = one_minus_alpha * gNet->getTotalWeight();
+          for (size_t i = 0; i < int_pins.size(); ++i) {
+            const size_t p = int_pins[i] - gPinStorBase;
+            pin_grads_[p].x += w * grad_x[i];
+            pin_grads_[p].y += w * grad_y[i];
+          }
+        }
+      });
 }
 
 void NesterovBaseCommon::refreshWireLengthPreconditioners()
@@ -1903,6 +2130,8 @@ GCell* NesterovBaseCommon::getGCellByIndex(size_t idx)
 void NesterovBaseCommon::fixPointers()
 {
   invalidatePinGradients();
+  io_homotopy_nets_.clear();
+  ++io_homotopy_nets_version_;
   nbc_gcells_.clear();
   gCellMap_.clear();
   db_inst_to_nbc_index_map_.clear();
@@ -2734,9 +2963,8 @@ void NesterovBase::updateGCellDensityCenterLocation(
                              coordis[idx].x, coordis[idx].y);
                        });
   if (io_) {
-    io_->placeGPins(&coordis == &prevSLPCoordi_   ? IoPinBase::Iterate::kPrev
-                    : &coordis == &nextSLPCoordi_ ? IoPinBase::Iterate::kNext
-                                                  : IoPinBase::Iterate::kCur);
+    io_->placeGPins(&coordis == &prevSLPCoordi_ ? IoPinBase::Iterate::kPrev
+                                                : IoPinBase::Iterate::kCur);
   }
 #ifdef ENABLE_GPU
   // Host coords changed — the device copy is no longer authoritative until
@@ -3386,13 +3614,17 @@ void NesterovBase::rebuildNbDeviceCtx()
   if (!nbc_->getDeviceState()) {
     return;
   }
-  // The IO pin step reads the host pin positions every iteration. Stay
-  // host-resident.
-  if (io_) {
-    log_->warn(GPL,
-               176,
-               "Concurrent IO placement is not supported on the GPU "
-               "coordinate path; keeping placement coordinates host-resident.");
+  // The IO pin step reads the host pin positions every iteration. Keep every
+  // region host-resident under -place_ios so multi-region builds never scatter
+  // unpopulated device WL gradients on nbVec_[1..].
+  if (io_ || nbVars_.placeIosMode) {
+    if (io_) {
+      log_->warn(
+          GPL,
+          176,
+          "Concurrent IO placement is not supported on the GPU "
+          "coordinate path; keeping placement coordinates host-resident.");
+    }
     nb_device_ctx_.reset();
     use_device_density_ = false;
     host_coords_fresh_ = true;
@@ -3715,6 +3947,121 @@ void NesterovBase::nbUpdateNextGradient(float wlCoeffX, float wlCoeffY)
       nextSLPSumGrads_, wireLengthGrads_, densityGrads_, wlCoeffX, wlCoeffY);
 }
 
+void NesterovBase::initIoHomotopyAlpha(const float target_overflow)
+{
+  io_homotopy_alpha_
+      = IoPinBase::boundaryAlphaForOverflow(sum_overflow_, target_overflow);
+  snapshot_io_homotopy_alpha_ = io_homotopy_alpha_;
+}
+
+void NesterovBase::updateIoHomotopyAlpha(const float target_overflow)
+{
+  io_homotopy_alpha_ = std::max(
+      io_homotopy_alpha_,
+      IoPinBase::boundaryAlphaForOverflow(sum_overflow_, target_overflow));
+}
+
+void NesterovBase::refreshIoCellCurGradients(
+    const std::vector<const GNet*>& dirty_nets)
+{
+  if (isConverged_ || dirty_nets.empty()) {
+    return;
+  }
+
+  std::vector<size_t> subset_indices;
+  const std::vector<size_t>* indices = nullptr;
+  if (&dirty_nets == &nbc_->getIoHomotopyNets()) {
+    const uint64_t ver = nbc_->ioHomotopyNetsVersion();
+    if (io_cell_indices_dirty_ || io_cell_indices_version_ != ver) {
+      io_cell_indices_.clear();
+      std::unordered_set<const GCell*> io_cells;
+      for (const GNet* gNet : dirty_nets) {
+        if (gNet == nullptr || gNet->isDontCare()) {
+          continue;
+        }
+        for (const GPin* gPin : gNet->getGPins()) {
+          if (!gPin->isMovableIo()) {
+            if (const GCell* gCell = gPin->getGCell()) {
+              io_cells.insert(gCell);
+            }
+          }
+        }
+      }
+      if (!io_cells.empty()) {
+        for (size_t i = 0; i < nb_gcells_.size(); ++i) {
+          if (nb_gcells_[i].isNesterovBaseCommon()
+              && io_cells.contains(nb_gcells_[i])) {
+            io_cell_indices_.push_back(i);
+          }
+        }
+      }
+      io_cell_indices_version_ = ver;
+      io_cell_indices_dirty_ = false;
+    }
+    indices = &io_cell_indices_;
+  } else {
+    // Only a subset of IO nets moved: resolve live nb_gcells_ indices via
+    // db_inst_to_nb_index_ so untouched high-fanout nets (e.g. clk) are
+    // skipped completely.
+    for (const GNet* gNet : dirty_nets) {
+      if (gNet == nullptr || gNet->isDontCare()) {
+        continue;
+      }
+      for (const GPin* gPin : gNet->getGPins()) {
+        if (gPin->isMovableIo()) {
+          continue;
+        }
+        const GCell* gCell = gPin->getGCell();
+        if (!gCell || !gCell->isInstance() || gCell->insts().empty()) {
+          continue;
+        }
+        const auto it = db_inst_to_nb_index_.find(gCell->insts()[0]->dbInst());
+        if (it != db_inst_to_nb_index_.end()) {
+          subset_indices.push_back(it->second);
+        }
+      }
+    }
+    if (subset_indices.size() > 1) {
+      std::ranges::sort(subset_indices);
+      subset_indices.erase(std::ranges::unique(subset_indices).begin(),
+                           subset_indices.end());
+    }
+    indices = &subset_indices;
+  }
+
+  // Only IO-incident cells need their WL and combined gradients updated;
+  // curSLPDensityGrads_ is unchanged since cell/filler coordinates did not
+  // move.
+  const size_t n = indices->size();
+  const auto& kokkos_ctx = nbc_->getKokkosContext();
+  Kokkos::parallel_for(
+      "gpl::refreshIoCellCurGradients",
+      HostRange(kokkos_ctx.space, 0, n),
+      [&](const std::size_t k) {
+        const size_t i = (*indices)[k];
+        GCell* gCell = nb_gcells_[i];
+        wireLengthGrads_[i] = nbc_->getCachedWireLengthGradientWA(gCell);
+        curSLPSumGrads_[i].x
+            = wireLengthGrads_[i].x + densityPenalty_ * densityGrads_[i].x;
+        curSLPSumGrads_[i].y
+            = wireLengthGrads_[i].y + densityPenalty_ * densityGrads_[i].y;
+
+        const FloatPoint wireLengthPreCondi
+            = nbc_->getWireLengthPreconditioner(gCell);
+        const FloatPoint densityPrecondi = getDensityPreconditioner(gCell);
+        FloatPoint sumPrecondi(
+            wireLengthPreCondi.x + (densityPenalty_ * densityPrecondi.x),
+            wireLengthPreCondi.y + (densityPenalty_ * densityPrecondi.y));
+        sumPrecondi.x
+            = std::max(sumPrecondi.x, NesterovPlaceVars::minPreconditioner);
+        sumPrecondi.y
+            = std::max(sumPrecondi.y, NesterovPlaceVars::minPreconditioner);
+
+        curSLPSumGrads_[i].x /= sumPrecondi.x;
+        curSLPSumGrads_[i].y /= sumPrecondi.y;
+      });
+}
+
 void NesterovBase::updateInitialPrevSLPCoordi()
 {
 #ifdef ENABLE_GPU
@@ -3804,7 +4151,7 @@ float NesterovBase::getCurrentSumOverflow(const int iter) const
   return getOverflowArea() / getOverflowDenominator(iter);
 }
 
-void NesterovBase::updateNextIter(const int iter)
+void NesterovBase::rotateIter(const int iter)
 {
   if (isConverged_) {
     return;
@@ -3831,25 +4178,29 @@ void NesterovBase::updateNextIter(const int iter)
   std::swap(curSLPSumGrads_, nextSLPSumGrads_);
 
   std::swap(curCoordi_, nextCoordi_);
-  if (io_) {
-    io_->commitNext(iter);
-  }
-
-#ifdef ENABLE_GPU
-  if (nb_device_ctx_) {
-    nb_device_ctx_->rotateForNextIter();
-  }
-#endif
 
   const float overflowDenominator = getOverflowDenominator(iter);
 
   sum_overflow_binormal_ = getOverflowAreaBinormal() / overflowDenominator;
   sum_overflow_ = getOverflowArea() / overflowDenominator;
 
+#ifdef ENABLE_GPU
+  if (nb_device_ctx_) {
+    nb_device_ctx_->rotateForNextIter();
+  }
+#endif
+}
+
+void NesterovBase::finishNextIter(const int iter)
+{
+  if (isConverged_) {
+    return;
+  }
+
   int64_t hpwl = nbc_->getHpwl();
 
   float hpwl_percent_change = 0.0;
-  if (iter == 0 || (iter) % 10 == 0) {
+  if (iter == 0 || iter % 10 == 0) {
     if (prev_reported_hpwl_ != 0) {
       hpwl_percent_change = (static_cast<double>(hpwl - prev_reported_hpwl_)
                              / static_cast<double>(prev_reported_hpwl_))
@@ -4024,10 +4375,6 @@ void NesterovBase::nesterovUpdateCoordinates(float coeff)
             getDensityCoordiLayoutInsideY(curGCell, nextSLPCoordi.y));
       });
 
-  if (io_) {
-    io_->computeNext();
-  }
-
   // Update Density
   updateGCellDensityCenterLocation(nextSLPCoordi_);
   updateDensityFieldBin();
@@ -4054,6 +4401,12 @@ void NesterovBase::nesterovAdjustPhi()
 
 void NesterovBase::saveSnapshot()
 {
+  // IO pins continue advancing while any region is unconverged, so always
+  // snapshot IoPinBase even if nbVec_[0] itself has already converged.
+  if (io_) {
+    io_->saveSnapshot();
+    io_snapshot_saved_ = true;
+  }
   if (isConverged_) {
     return;
   }
@@ -4068,13 +4421,13 @@ void NesterovBase::saveSnapshot()
   snapshotSLPSumGrads_ = curSLPSumGrads_;
   snapshotDensityPenalty_ = densityPenalty_;
   snapshotStepLength_ = stepLength_;
+  snapshot_io_homotopy_alpha_ = io_homotopy_alpha_;
   snapshot_saved_ = true;
-  if (io_) {
-    io_->saveSnapshot();
-  }
 }
 
-bool NesterovBase::checkConvergence(int gpl_iter_count, RouteBase* rb)
+bool NesterovBase::checkConvergence(int gpl_iter_count,
+                                    RouteBase* rb,
+                                    IoPinBase* io)
 {
   if (isConverged_) {
     return true;
@@ -4108,7 +4461,11 @@ bool NesterovBase::checkConvergence(int gpl_iter_count, RouteBase* rb)
     }
 
     if (npVars_->routability_driven_mode) {
-      updateDbIoPins();
+      if (io) {
+        io->updateDb();
+      } else {
+        updateDbIoPins();
+      }
       rb->calculateRudyTiles();
       rb->updateRudyAverage(false);
       log_->info(GPL,
@@ -4231,6 +4588,10 @@ bool NesterovBase::checkDivergence()
 
 void NesterovBase::revertToSnapshot()
 {
+  if (io_ && io_snapshot_saved_) {
+    io_->revertToSnapshot();
+    io_->placeGPins(IoPinBase::Iterate::kCur);
+  }
   if (isConverged_ || !snapshot_saved_) {
     return;
   }
@@ -4244,9 +4605,8 @@ void NesterovBase::revertToSnapshot()
   curSLPSumGrads_ = snapshotSLPSumGrads_;
   densityPenalty_ = snapshotDensityPenalty_;
   stepLength_ = snapshotStepLength_;
-  if (io_) {
-    io_->revertToSnapshot();
-  }
+  io_homotopy_alpha_ = snapshot_io_homotopy_alpha_;
+  nbc_->setRegionIoHomotopyAlpha(region_idx_, io_homotopy_alpha_);
 
   updateGCellDensityCenterLocation(curCoordi_);
   updateDensityFieldBin();
@@ -4456,6 +4816,7 @@ void NesterovBase::createCbkGCell(odb::dbInst* db_inst, size_t stor_index)
                gcells_index);
     db_inst_to_nb_index_[db_inst] = gcells_index;
     appendParallelVectors();
+    io_cell_indices_dirty_ = true;
   } else {
     debugPrint(log_,
                GPL,
@@ -4569,6 +4930,7 @@ std::optional<std::pair<odb::dbInst*, size_t>> NesterovBase::destroyCbkGCell(
   if (replacer_index != last_index) {
     rebindHandleIndex(replacer_index);
   }
+  io_cell_indices_dirty_ = true;
 
   return nbc_->destroyCbkGCell(db_inst);
 }
@@ -4791,6 +5153,7 @@ void NesterovBase::destroyFillerGCell(size_t nb_index_remove)
   if (nb_index_remove != nb_last_index) {
     rebindHandleIndex(nb_index_remove);
   }
+  io_cell_indices_dirty_ = true;
 
   if (stor_index_remove != stor_last_index) {
     size_t replacer_index = filler_stor_index_to_nb_index_[stor_last_index];

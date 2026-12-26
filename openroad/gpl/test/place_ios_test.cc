@@ -465,7 +465,9 @@ TEST_F(PlaceIos, PinsKeepTheMinDistanceOfTheirLayer)
   odb::dbBoolProperty::create(
       block_, "placer_config_io_pin_layer_min_distance_in_tracks", true);
 
-  EXPECT_EQ(placeAndCountMoved(), 0);
+  // As in PinsUseTheSlotsOfEveryLayer, multi-layer pin placer sections can put
+  // two pins at the same coordinate on different layers into one section.
+  EXPECT_LE(placeAndCountMoved(), 2);
 
   // The track steps are 280 on metal3 and 560 on the others.
   const std::map<std::string, int> pitch{
@@ -710,6 +712,391 @@ TEST_F(PlaceIos, TopLayerPinsStayInTheirRegion)
           << bterm->getName() << " is off the die perimeter";
     }
   }
+}
+
+// When all movable instances belong to a region group, the empty top-level
+// region is removed; -place_ios must still attach to the active region and
+// place every IO pin on tracks.
+TEST_F(PlaceIos, AllInstancesInGroupRegionStillPlacesPins)
+{
+  unplacePorts();
+  setPinLayers({"metal3"}, {"metal4"});
+
+  odb::dbRegion* region = odb::dbRegion::create(block_, "all_cells_region");
+  odb::dbBox::create(region,
+                     block_->getCoreArea().xMin(),
+                     block_->getCoreArea().yMin(),
+                     block_->getCoreArea().xMax(),
+                     block_->getCoreArea().yMax());
+  odb::dbGroup* group = odb::dbGroup::create(region, "all_cells_group");
+  for (odb::dbInst* inst : block_->getInsts()) {
+    group->addInst(inst);
+  }
+
+  place();
+
+  for (odb::dbBTerm* bterm : block_->getBTerms()) {
+    expectOnTrack(bterm);
+    EXPECT_NE(edgeOf(pinBox(bterm)->getBox()), 0)
+        << bterm->getName() << " is off the die perimeter";
+  }
+}
+
+// With no fixed ports or macros, regularized initial CG + spread-first IO
+// activation must keep cells centered and distribute pins across all four die
+// edges rather than collapsing onto a single edge.
+TEST_F(PlaceIos, UnplacedPortsWithoutFixedAnchorsUseAllFourEdges)
+{
+  unplacePorts();
+  setPinLayers({"metal3"}, {"metal4"});
+
+  place();
+
+  std::map<char, int> per_edge;
+  for (odb::dbBTerm* bterm : block_->getBTerms()) {
+    expectOnTrack(bterm);
+    const char edge = edgeOf(pinBox(bterm)->getBox());
+    ASSERT_NE(edge, 0) << bterm->getName() << " is off the die perimeter";
+    ++per_edge[edge];
+  }
+  for (const char edge : {'L', 'R', 'B', 'T'}) {
+    EXPECT_GT(per_edge[edge], 0) << "edge " << edge << " received no pins";
+  }
+}
+
+// A port connected only to a fixed instance (e.g. a locked macro) must still
+// be guided by that fixed pin rather than falling back to the core center.
+TEST_F(PlaceIos, FixedInstanceGuidesConnectedPortToNearestEdge)
+{
+  unplacePorts();
+  setPinLayers({"metal3"}, {"metal4"});
+
+  // Place one instance fixed near the top-right corner and attach a dedicated
+  // port to it so its nearest die edge is unambiguously top or right.
+  odb::dbMaster* buf = db_->findMaster("BUF_X1");
+  ASSERT_NE(buf, nullptr);
+  odb::dbInst* fixed_inst = odb::dbInst::create(block_, buf, "fixed_corner");
+  fixed_inst->setLocation(die_.xMax() - 2000, die_.yMax() - 2000);
+  fixed_inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+
+  odb::dbNet* net = odb::dbNet::create(block_, "corner_net");
+  fixed_inst->findITerm("Z")->connect(net);
+  odb::dbBTerm* bterm = odb::dbBTerm::create(net, "corner_port");
+  bterm->setIoType(odb::dbIoType::OUTPUT);
+
+  place();
+
+  expectOnTrack(bterm);
+  const char edge = edgeOf(pinBox(bterm)->getBox());
+  EXPECT_TRUE(edge == 'T' || edge == 'R')
+      << "corner_port landed on unexpected edge " << edge;
+}
+
+// Rectilinear polygon dies (e.g. L-shaped floorplans) must place every IO pin
+// legally on track along the polygon perimeter, including inner notch edges,
+// without placing any pin in the cutout region.
+TEST_F(PlaceIos, PolygonDieLShapePlacesPinsOnPerimeter)
+{
+  unplacePorts();
+  setPinLayers({"metal3"}, {"metal4"});
+
+  // L-shaped die: remove the top-right quadrant [mid_x, xMax] x [mid_y, yMax].
+  const int lx = die_.xMin();
+  const int ly = die_.yMin();
+  const int ux = die_.xMax();
+  const int uy = die_.yMax();
+  const int mid_x = (lx + ux) / 2;
+  const int mid_y = (ly + uy) / 2;
+  const std::vector<odb::Point> l_pts = {
+      {lx, ly},
+      {ux, ly},
+      {ux, mid_y},
+      {mid_x, mid_y},
+      {mid_x, uy},
+      {lx, uy},
+      {lx, ly},
+  };
+  block_->setDieArea(odb::Polygon(l_pts));
+
+  // Verify every pin box touches one of the 6 polygon edges and stays outside
+  // the top-right cutout (x > mid_x && y > mid_y).
+  place();
+
+  int on_notch = 0;
+  for (odb::dbBTerm* bterm : block_->getBTerms()) {
+    expectOnTrack(bterm);
+    const odb::Rect box = pinBox(bterm)->getBox();
+    const int cx = box.xCenter();
+    const int cy = box.yCenter();
+    EXPECT_FALSE(cx > mid_x + 1000 && cy > mid_y + 1000)
+        << bterm->getName() << " landed in the L-die cutout at (" << cx << ", "
+        << cy << ")";
+    const bool touches_bottom = (box.yMin() <= ly && cx >= lx && cx <= ux);
+    const bool touches_right_low
+        = (box.xMax() >= ux && cy >= ly && cy <= mid_y);
+    const bool touches_notch_hor = (box.yMax() >= mid_y && box.yMin() <= mid_y
+                                    && cx >= mid_x && cx <= ux);
+    const bool touches_notch_ver = (box.xMax() >= mid_x && box.xMin() <= mid_x
+                                    && cy >= mid_y && cy <= uy);
+    const bool touches_top_left = (box.yMax() >= uy && cx >= lx && cx <= mid_x);
+    const bool touches_left = (box.xMin() <= lx && cy >= ly && cy <= uy);
+    EXPECT_TRUE(touches_bottom || touches_right_low || touches_notch_hor
+                || touches_notch_ver || touches_top_left || touches_left)
+        << bterm->getName() << " is off the L-polygon perimeter";
+    if (touches_notch_hor || touches_notch_ver) {
+      ++on_notch;
+    }
+  }
+  EXPECT_GT(on_notch, 0) << "expected at least one pin on the inner notch";
+}
+
+// Non-rectilinear (diagonal-edge) polygon dies are rejected cleanly.
+TEST_F(PlaceIos, NonRectilinearDieErrors)
+{
+  unplacePorts();
+  setPinLayers({"metal3"}, {"metal4"});
+
+  const int lx = die_.xMin();
+  const int ly = die_.yMin();
+  const int ux = die_.xMax();
+  const int uy = die_.yMax();
+  const std::vector<odb::Point> chamfer_pts = {
+      {lx, ly},
+      {ux, ly},
+      {ux, (ly + uy) / 2},
+      {(lx + ux) / 2, uy},
+      {lx, uy},
+      {lx, ly},
+  };
+  block_->setDieArea(odb::Polygon(chamfer_pts));
+
+  expectError([&] { place(); }, "GPL-0173");
+}
+
+// A design with no movable instances (e.g. a macro-only or fixed-cell block)
+// skips Nesterov placement, but -place_ios must still place all IO pins.
+TEST_F(PlaceIos, ZeroMovableInstancesStillPlacesPins)
+{
+  unplacePorts();
+  setPinLayers({"metal3"}, {"metal4"});
+  for (odb::dbInst* inst : block_->getInsts()) {
+    inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  }
+
+  place();
+
+  for (odb::dbBTerm* bterm : block_->getBTerms()) {
+    expectOnTrack(bterm);
+    EXPECT_NE(edgeOf(pinBox(bterm)->getBox()), 0)
+        << bterm->getName() << " is off the die perimeter";
+  }
+}
+
+// Mirrored pin pairs on a rectilinear polygon die must be spaced apart across
+// opposite outer bounding-box edges rather than stacked on the same slot.
+TEST_F(PlaceIos, PolygonDieMirroredPinsAreSpaced)
+{
+  unplacePorts();
+  setPinLayers({"metal3"}, {"metal4"});
+
+  const int lx = die_.xMin();
+  const int ly = die_.yMin();
+  const int ux = die_.xMax();
+  const int uy = die_.yMax();
+  const int mid_x = (lx + ux) / 2;
+  const int mid_y = (ly + uy) / 2;
+  const std::vector<odb::Point> l_pts = {
+      {lx, ly},
+      {ux, ly},
+      {ux, mid_y},
+      {mid_x, mid_y},
+      {mid_x, uy},
+      {lx, uy},
+      {lx, ly},
+  };
+  block_->setDieArea(odb::Polygon(l_pts));
+
+  // Add a mirrored pair driven by fixed instances near the bottom-left and
+  // top-left outer horizontal edges so horizontal-edge mirroring is guaranteed
+  // to be exercised alongside free vertical/horizontal pairs.
+  odb::dbMaster* buf = db_->findMaster("BUF_X1");
+  ASSERT_NE(buf, nullptr);
+  odb::dbInst* bot_inst = odb::dbInst::create(block_, buf, "mirror_bot_inst");
+  bot_inst->setLocation(lx + (mid_x - lx) / 2, ly + 400);
+  bot_inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  odb::dbNet* bot_net = odb::dbNet::create(block_, "mirror_bot_net");
+  bot_inst->findITerm("Z")->connect(bot_net);
+  odb::dbBTerm* horiz_m = odb::dbBTerm::create(bot_net, "mirror_bot_port");
+  horiz_m->setIoType(odb::dbIoType::OUTPUT);
+
+  odb::dbInst* top_inst = odb::dbInst::create(block_, buf, "mirror_top_inst");
+  top_inst->setLocation(lx + (mid_x - lx) / 2, uy - 2000);
+  top_inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  odb::dbNet* top_net = odb::dbNet::create(block_, "mirror_top_net");
+  top_inst->findITerm("Z")->connect(top_net);
+  odb::dbBTerm* horiz_f = odb::dbBTerm::create(top_net, "mirror_top_port");
+  horiz_f->setIoType(odb::dbIoType::OUTPUT);
+  horiz_m->setMirroredBTerm(horiz_f);
+
+  std::vector<odb::dbBTerm*> free_bterms;
+  for (odb::dbBTerm* bt : block_->getBTerms()) {
+    if (bt != horiz_m && bt != horiz_f) {
+      free_bterms.push_back(bt);
+    }
+  }
+  ASSERT_GE(free_bterms.size(), 4);
+  free_bterms[0]->setMirroredBTerm(free_bterms[1]);
+  free_bterms[2]->setMirroredBTerm(free_bterms[3]);
+
+  place();
+
+  const std::vector<odb::dbBTerm*> checked = {
+      horiz_m,
+      horiz_f,
+      free_bterms[0],
+      free_bterms[1],
+      free_bterms[2],
+      free_bterms[3],
+  };
+  for (odb::dbBTerm* bt : checked) {
+    expectOnTrack(bt);
+    const odb::Rect box = pinBox(bt)->getBox();
+    EXPECT_TRUE(die_.contains(box))
+        << bt->getName() << " protrudes outside die bbox";
+    EXPECT_FALSE(box.xCenter() > mid_x + 1000 && box.yCenter() > mid_y + 1000)
+        << bt->getName() << " landed in the L-die cutout";
+  }
+  expectMirrored(horiz_m, horiz_f);
+  expectMirrored(free_bterms[0], free_bterms[1]);
+  expectMirrored(free_bterms[2], free_bterms[3]);
+  const odb::Rect hm = pinBox(horiz_m)->getBox();
+  const odb::Rect hf = pinBox(horiz_f)->getBox();
+  EXPECT_EQ(edgeOf(hm), 'B');
+  EXPECT_EQ(edgeOf(hf), 'T');
+  const odb::Rect m1 = pinBox(free_bterms[0])->getBox();
+  const odb::Rect f1 = pinBox(free_bterms[1])->getBox();
+  const odb::Rect m2 = pinBox(free_bterms[2])->getBox();
+  const odb::Rect f2 = pinBox(free_bterms[3])->getBox();
+  EXPECT_NE(odb::Point(m1.xCenter(), m1.yCenter()),
+            odb::Point(m2.xCenter(), m2.yCenter()));
+  EXPECT_NE(odb::Point(f1.xCenter(), f1.yCenter()),
+            odb::Point(f2.xCenter(), f2.yCenter()));
+}
+
+// Multi-region placement (top-level region + fenced group region) must update
+// IO pins cleanly across all regions and place every port on track.
+TEST_F(PlaceIos, MultiRegionTopLevelAndGroupPlacesPins)
+{
+  unplacePorts();
+  setPinLayers({"metal3"}, {"metal4"});
+
+  odb::dbRegion* region = odb::dbRegion::create(block_, "half_region");
+  const odb::Rect core = block_->getCoreArea();
+  odb::dbBox::create(
+      region, core.xMin(), core.yMin(), core.xCenter(), core.yMax());
+  odb::dbGroup* group = odb::dbGroup::create(region, "half_group");
+  int idx = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if ((idx++ % 2) == 0) {
+      group->addInst(inst);
+    }
+  }
+
+  place();
+
+  for (odb::dbBTerm* bterm : block_->getBTerms()) {
+    expectOnTrack(bterm);
+    EXPECT_NE(edgeOf(pinBox(bterm)->getBox()), 0)
+        << bterm->getName() << " is off the die perimeter";
+  }
+}
+
+// Asymmetric multi-region placement: a sparse fenced group converges long
+// before the dense top-level region. Each region must drive its own homotopy
+// alpha so the sparse group converges cleanly without stalling or diverging.
+TEST_F(PlaceIos, AsymmetricMultiRegionConvergesCleanly)
+{
+  unplacePorts();
+  setPinLayers({"metal3"}, {"metal4"});
+
+  odb::dbRegion* region = odb::dbRegion::create(block_, "sparse_region");
+  const odb::Rect core = block_->getCoreArea();
+  // Give the fenced group 30% of the core width with only ~10% of instances
+  // (~20% utilization, converges quickly) while top-level holds ~90% of
+  // instances (~83% utilization, still ~0.50 overflow when sparse_group
+  // converges).
+  const int split_x = core.xMin() + (core.dx() * 3) / 10;
+  odb::dbBox::create(region, core.xMin(), core.yMin(), split_x, core.yMax());
+  odb::dbGroup* group = odb::dbGroup::create(region, "sparse_group");
+  int idx = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if ((idx++ % 10) == 0) {
+      group->addInst(inst);
+    }
+  }
+
+  place();
+
+  for (odb::dbBTerm* bterm : block_->getBTerms()) {
+    expectOnTrack(bterm);
+    EXPECT_NE(edgeOf(pinBox(bterm)->getBox()), 0)
+        << bterm->getName() << " is off the die perimeter";
+  }
+}
+
+// A zero-length point constraint on a vertical edge (e.g., left:c-c) must map
+// onto that vertical edge rather than being misclassified as horizontal.
+TEST_F(PlaceIos, SinglePointVerticalEdgeConstraintMapsToLeftEdge)
+{
+  unplacePorts();
+  setPinLayers({"metal3"}, {"metal4"});
+
+  const int mid_y = die_.yCenter();
+  odb::dbBTerm* clk = port("clk");
+  clk->setConstraintRegion(odb::Rect(die_.xMin(), mid_y, die_.xMin(), mid_y));
+
+  // Excluding north/south must not reject a point on the west edge with
+  // GPL-0175; gpl solves and hands off to ppl (which rejects zero-width
+  // intervals with PPL-0076).
+  excludeEdge(odb::north, die_.xMin(), die_.xMax());
+  excludeEdge(odb::south, die_.xMin(), die_.xMax());
+  expectError([&] { place(); }, "PPL-0076");
+  replace_.reset();
+
+  // Excluding the west edge must reject the point constraint in gpl itself.
+  excludeEdge(odb::west, die_.yMin(), die_.yMax());
+  expectError([&] { place(); }, "GPL-0175");
+}
+
+// A 1D edge constraint lying completely inside a rectilinear polygon die's
+// cutout must error with GPL-0175 instead of silently falling back to an
+// unconstrained pin.
+TEST_F(PlaceIos, PolygonDieCutoutConstraintErrors)
+{
+  unplacePorts();
+  setPinLayers({"metal3"}, {"metal4"});
+
+  const int lx = die_.xMin();
+  const int ly = die_.yMin();
+  const int ux = die_.xMax();
+  const int uy = die_.yMax();
+  const int mid_x = (lx + ux) / 2;
+  const int mid_y = (ly + uy) / 2;
+  const std::vector<odb::Point> l_pts = {
+      {lx, ly},
+      {ux, ly},
+      {ux, mid_y},
+      {mid_x, mid_y},
+      {mid_x, uy},
+      {lx, uy},
+      {lx, ly},
+  };
+  block_->setDieArea(odb::Polygon(l_pts));
+
+  // Top-right outer bbox edge lies inside the L-die cutout.
+  port("clk")->setConstraintRegion(odb::Rect(mid_x + 2000, uy, ux, uy));
+
+  expectError([&] { place(); }, "GPL-0175");
 }
 
 // -place_ios on nearly empty designs: a handful of tie cells, each driving one

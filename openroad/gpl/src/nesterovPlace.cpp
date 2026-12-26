@@ -21,6 +21,7 @@
 #include "AbstractGraphics.h"
 #include "clockBase.h"
 #include "gpl/Replace.h"
+#include "ioPinBase.h"
 #include "nesterovBase.h"
 #include "odb/db.h"
 #include "placerBase.h"
@@ -187,13 +188,32 @@ void NesterovPlace::init()
 {
   // foreach nesterovbase call init
   total_sum_overflow_binormal_ = 0;
+  total_sum_overflow_ = 0;
   float totalBaseWireLengthCoeff = 0;
-  for (auto& nb : nbVec_) {
+  std::vector<odb::dbGroup*> region_groups;
+  region_groups.reserve(nbVec_.size());
+  for (size_t r = 0; r < nbVec_.size(); ++r) {
+    auto& nb = nbVec_[r];
+    nb->setRegionIndex(r);
+    region_groups.push_back(nb->getGroup());
     nb->setNpVars(&npVars_);
     nb->spreadStackedGCells();
     nb->initDensity1();
     total_sum_overflow_binormal_ += nb->getSumOverflowBinormal();
+    total_sum_overflow_ += nb->getSumOverflow();
     totalBaseWireLengthCoeff += nb->getBaseWireLengthCoef();
+  }
+  nbc_->registerIoHomotopyRegions(region_groups);
+
+  average_overflow_binormal_ = total_sum_overflow_binormal_ / nbVec_.size();
+  average_overflow_ = total_sum_overflow_ / nbVec_.size();
+
+  if (IoPinBase* io = nbVec_[0]->getIoPins()) {
+    for (size_t r = 0; r < nbVec_.size(); ++r) {
+      nbVec_[r]->initIoHomotopyAlpha(npVars_.targetOverflow);
+      nbc_->setRegionIoHomotopyAlpha(r, nbVec_[r]->getIoHomotopyAlpha());
+    }
+    io->placeGPins(IoPinBase::Iterate::kCur);
   }
 
   std::shared_ptr<utl::PrometheusRegistry> registry = log_->getRegistry();
@@ -205,7 +225,6 @@ void NesterovPlace::init()
   auto& hpwl_gauge = hpwl_gauge_family.Add({});
   hpwl_gauge_ = &hpwl_gauge;
 
-  average_overflow_binormal_ = total_sum_overflow_binormal_ / nbVec_.size();
   baseWireLengthCoef_ = totalBaseWireLengthCoeff / nbVec_.size();
   updateWireLengthCoef(average_overflow_binormal_);
 
@@ -963,9 +982,10 @@ bool NesterovPlace::isRoutabilityStepPending(const int iter) const
 bool NesterovPlace::isConverged(int gpl_iter_count)
 {
   // check each for converge and if all are converged then stop
+  IoPinBase* io = nbVec_.empty() ? nullptr : nbVec_[0]->getIoPins();
   int num_region_converge = 0;
   for (auto& nb : nbVec_) {
-    num_region_converge += nb->checkConvergence(gpl_iter_count, rb_.get());
+    num_region_converge += nb->checkConvergence(gpl_iter_count, rb_.get(), io);
   }
 
   if (num_region_converge == nbVec_.size()) {
@@ -1383,6 +1403,7 @@ PlaceResult NesterovPlace::doNesterovPlace(int start_iter)
     cb_->removeVirtualCts();
   }
   nbc_->clearVirtualClockLeafNets();
+  nbc_->resetIoHomotopyAlphas();
 
   // The GPU HPWL backend keeps per-net boxes device-resident during the
   // loop (no host reader exists there — see hpwlBackend.h). Materialize
@@ -1456,15 +1477,11 @@ void NesterovPlace::updateNextIter(int iter)
 
   // The penalty before this update is the one the iteration table reports.
   const float density_penalty = nbVec_[0]->getDensityPenalty();
-  // Each region measures HPWL in its update.  Converged regions skip the
-  // update and move nothing, so the last region that does update measures
-  // the HPWL of the whole placement after this iteration.
-  std::optional<int64_t> updated_hpwl;
+  bool any_unconverged = false;
   for (auto& nb : nbVec_) {
-    const bool updates = !nb->isConverged();
-    nb->updateNextIter(iter);
-    if (updates) {
-      updated_hpwl = nb->getIterHpwl();
+    nb->rotateIter(iter);
+    if (!nb->isConverged()) {
+      any_unconverged = true;
     }
     total_sum_overflow_binormal_ += nb->getSumOverflowBinormal();
     total_sum_overflow_ += nb->getSumOverflow();
@@ -1472,6 +1489,62 @@ void NesterovPlace::updateNextIter(int iter)
 
   average_overflow_binormal_ = total_sum_overflow_binormal_ / nbVec_.size();
   average_overflow_ = total_sum_overflow_ / nbVec_.size();
+
+  if (any_unconverged) {
+    if (IoPinBase* io = nbVec_[0]->getIoPins()) {
+      // Update IO pins once per accepted cell step rather than inside
+      // backtracking, so Lipschitz step-length estimation sees fixed IO pins
+      // and rejected backtrack trials never pollute IO pin positions.
+      bool alpha_changed = false;
+      for (size_t r = 0; r < nbVec_.size(); ++r) {
+        if (!nbVec_[r]->isConverged()) {
+          nbVec_[r]->updateIoHomotopyAlpha(npVars_.targetOverflow);
+          if (nbc_->setRegionIoHomotopyAlpha(
+                  r, nbVec_[r]->getIoHomotopyAlpha(), /*invalidate=*/false)) {
+            alpha_changed = true;
+          }
+        }
+      }
+      io->computeNext();
+      io->commitNext(iter);
+      std::vector<const GNet*> moved_nets;
+      io->placeGPins(IoPinBase::Iterate::kCur, &moved_nets);
+      const std::vector<const GNet*>& dirty_nets
+          = alpha_changed ? nbc_->getIoHomotopyNets() : moved_nets;
+      // Incrementally refresh WA/sum gradients only for changed IO nets and
+      // their incident cells (reusing the already-rotated curSLPDensityGrads_)
+      // BEFORE densityPenalty_ *= phiCoef.
+      if (!dirty_nets.empty()) {
+        if (nbc_->updateIoNetPinGradientsWA(
+                wireLengthCoefX_, wireLengthCoefY_, dirty_nets)) {
+          for (auto& nb : nbVec_) {
+            if (!nb->isConverged()) {
+              nb->refreshIoCellCurGradients(dirty_nets);
+            }
+          }
+        } else {
+          nbc_->updateWireLengthForceWA(wireLengthCoefX_, wireLengthCoefY_);
+          for (auto& nb : nbVec_) {
+            if (!nb->isConverged()) {
+              nb->nbUpdateCurGradient(wireLengthCoefX_, wireLengthCoefY_);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Each region measures HPWL in its update.  Converged regions skip the
+  // update and move nothing, so the last region that does update measures
+  // the HPWL of the whole placement after this iteration.
+  std::optional<int64_t> updated_hpwl;
+  for (auto& nb : nbVec_) {
+    const bool updates = !nb->isConverged();
+    nb->finishNextIter(iter);
+    if (updates) {
+      updated_hpwl = nb->getIterHpwl();
+    }
+  }
 
   // For coefficient, using average regions' overflow
   updateWireLengthCoef(average_overflow_binormal_);
