@@ -358,6 +358,23 @@ cc_test(
 )
 
 cc_test(
+    name = "AdaptiveStrategyTest",
+    srcs = ["AdaptiveStrategyTest.cpp"],
+    includes = [
+        "../src",
+    ],
+    deps = [
+        "//openroad/drt:base_types",
+        "//openroad/drt:db",
+        "//openroad/drt:drt_impl",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "ViaInPinTest",
     srcs = [
         "ViaInPinTest.cpp",
