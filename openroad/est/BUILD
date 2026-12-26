@@ -51,6 +51,7 @@ cc_library(
         "//openroad/dbSta",
         "//openroad/dbSta:SpefWriter",
         "//openroad/dbSta:dbNetwork",
+        "//openroad/drt:pin_access_service",
         "//openroad/grt",
         "//openroad/grt:groute",
         "//openroad/grt:route_pt",

@@ -169,7 +169,8 @@ std::vector<CUGRPin> Design::makeNetPins(odb::dbNet* db_net)
     for (odb::dbMPin* mpin : db_iterm->getMTerm()->getMPins()) {
       for (odb::dbBox* box : mpin->getGeometry()) {
         odb::dbTechLayer* tech_layer = box->getTechLayer();
-        if (tech_layer->getType() != odb::dbTechLayerType::ROUTING) {
+        if (tech_layer == nullptr
+            || tech_layer->getType() != odb::dbTechLayerType::ROUTING) {
           continue;
         }
 

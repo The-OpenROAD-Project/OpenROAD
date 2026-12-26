@@ -8,6 +8,7 @@
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "drt/PinAccessService.h"
 #include "est/EstimateParasitics.h"
 #include "grt/GlobalRouter.h"
 #include "gtest/gtest.h"
@@ -27,6 +28,7 @@
 #include "sta/Transition.hh"
 #include "sta/Units.hh"
 #include "tst/IntegratedFixture.h"
+#include "utl/ServiceRegistry.h"
 
 namespace est {
 namespace {
@@ -775,6 +777,73 @@ TEST_F(TestEstimateParasitics, DriverOnlyNetSerialMatchesParallelPrima)
   const bool parallel = par->findParasiticNetwork(drvr) != nullptr;
   EXPECT_EQ(serial, parallel);
   ep_.setIncrementalParasiticsEnabled(false);
+}
+
+// Verifies spefRead() resets stale parasitics_src_ and clears any nets marked
+// invalid by netlist edits after an earlier estimate_parasitics call, so the
+// next IncrementalParasiticsGuard does not fail with EST-0104.
+TEST_F(TestEstimateParasitics, SpefReadClearsSourceAndInvalidNets)
+{
+  setupPlacedBufferChain();
+  ep_.estimateParasitics(ParasiticsSrc::kPlacement);
+  ASSERT_EQ(ep_.getParasiticsSrc(), ParasiticsSrc::kPlacement);
+
+  // Trigger OdbCallBack::inDbITermPostDisconnect/Connect while db_cbk_ is
+  // attached after estimateParasitics().
+  odb::dbITerm* load_iterm = block_->findInst("par_buf_11")->findITerm("A");
+  odb::dbNet* net = load_iterm->getNet();
+  ASSERT_NE(net, nullptr);
+  load_iterm->disconnect();
+  load_iterm->connect(net);
+  ASSERT_TRUE(ep_.hasParasiticsInvalid());
+
+  // Also defer an ideal clock net via IncrementalParasiticsGuard so spefRead()
+  // must clear deferred_ideal_clock_nets_ as well.
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+  sta::Pin* clk_pin = findTopPin("clk");
+  sta::Net* clk_net = flatNet(clk_pin);
+  ASSERT_NE(clk_net, nullptr);
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    ep_.parasiticsInvalid(clk_net);
+    guard.update();
+    ASSERT_FALSE(ep_.hasValidWireParasitic(clk_pin, clk_net));
+    ep_.spefRead();
+    EXPECT_TRUE(ep_.hasValidWireParasitic(clk_pin, clk_net));
+  }
+  EXPECT_EQ(ep_.getParasiticsSrc(), ParasiticsSrc::kNone);
+  EXPECT_FALSE(ep_.hasParasiticsInvalid());
+  EXPECT_EQ(ep_.pendingNetCount(), 0);
+  EXPECT_TRUE(ep_.hasValidWireParasitic(clk_pin, clk_net));
+  EXPECT_STREQ(ep_.parasiticsSource(), "spef");
+
+  // IncrementalParasiticsGuard after spefRead() (no IncrementalGRoute) must
+  // still flush dirty pin access on exit so post-DRT swaps do not leave
+  // pin_access_idx_ == -1.
+  struct StubPinAccessService : public drt::PinAccessService
+  {
+    int updates = 0;
+    void updateDirtyPinAccess() override { ++updates; }
+  } stub_pa;
+  service_registry_.provide<drt::PinAccessService>(&stub_pa);
+  EXPECT_NO_THROW({ IncrementalParasiticsGuard guard(&ep_); });
+  EXPECT_EQ(stub_pa.updates, 1);
+
+  // If spefRead() resets parasitics_src_ while an IncrementalParasiticsGuard
+  // owns an IncrementalGRoute, the guard destructor must still free it.
+  ep_.setParasiticsSrc(ParasiticsSrc::kDetailedRouting);
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    ASSERT_NE(ep_.getIncrementalGRT(), nullptr);
+    ep_.spefRead();
+  }
+  EXPECT_EQ(ep_.getIncrementalGRT(), nullptr);
+  EXPECT_EQ(stub_pa.updates, 2);
+  service_registry_.withdraw<drt::PinAccessService>(&stub_pa);
 }
 
 TEST_F(TestEstimateParasitics, ClearLayersReplacesAndPreservesFallback)

@@ -15,21 +15,29 @@
 #include <utility>
 #include <vector>
 
+#include "ant/AntennaChecker.hh"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "dpl/Opendp.h"
+#include "grt/GRoute.h"
 #include "grt/GlobalRouter.h"
+#include "grt/PinGridLocation.h"
 #include "grt/Rudy.h"
 #include "gtest/gtest.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "odb/dbWireCodec.h"
 #include "odb/defin.h"
 #include "odb/geom.h"
 #include "sta/NetworkClass.hh"
 #include "sta/SdcClass.hh"
 #include "sta/Units.hh"
+#include "stt/SteinerTreeBuilder.h"
 #include "tst/IntegratedFixture.h"
+#include "tst/fixture.h"
 #include "utl/Logger.h"
+#include "utl/ServiceRegistry.h"
 
 namespace grt {
 namespace {
@@ -974,6 +982,438 @@ TEST(RegionAdjustmentTest, EdgeTilesFollowLayerDirectionAndRespectCap)
   EXPECT_EQ(layered->freeCap("metal2", 2, 3), mid_cap);
   EXPECT_EQ(layered->freeCap("metal2", 4, 3), mid_cap);
 }
+
+odb::dbMaster* cloneMaster(odb::dbLib* lib,
+                           odb::dbMaster* src,
+                           const char* name,
+                           const int pin_dx = 0,
+                           const bool add_extra_obs = false,
+                           odb::dbTechVia* add_pin_via = nullptr)
+{
+  odb::dbMaster* dst = odb::dbMaster::create(lib, name);
+  dst->setType(src->getType());
+  dst->setWidth(src->getWidth());
+  dst->setHeight(src->getHeight());
+  const odb::Point origin = src->getOrigin();
+  dst->setOrigin(origin.getX(), origin.getY());
+  if (src->getSite() != nullptr) {
+    dst->setSite(src->getSite());
+  }
+  for (odb::dbBox* obs :
+       src->getObstructions(/*include_decomposed_polygons=*/false)) {
+    const odb::Rect r = obs->getBox();
+    odb::dbBox::create(
+        dst, obs->getTechLayer(), r.xMin(), r.yMin(), r.xMax(), r.yMax());
+  }
+  if (add_extra_obs) {
+    odb::dbTechLayer* metal2 = lib->getTech()->findLayer("metal2");
+    odb::dbBox::create(dst, metal2, 0, 0, 200, 200);
+  }
+  bool added_via = false;
+  for (odb::dbMTerm* src_mterm : src->getMTerms()) {
+    odb::dbMTerm* dst_mterm = odb::dbMTerm::create(dst,
+                                                   src_mterm->getConstName(),
+                                                   src_mterm->getIoType(),
+                                                   src_mterm->getSigType());
+    for (odb::dbMPin* src_mpin : src_mterm->getMPins()) {
+      odb::dbMPin* dst_mpin = odb::dbMPin::create(dst_mterm);
+      for (odb::dbBox* box :
+           src_mpin->getGeometry(/*include_decomposed_polygons=*/false)) {
+        const odb::Rect r = box->getBox();
+        const int dx = src_mterm->getSigType().isSupply() ? 0 : pin_dx;
+        odb::dbBox::create(dst_mpin,
+                           box->getTechLayer(),
+                           r.xMin() + dx,
+                           r.yMin(),
+                           r.xMax() + dx,
+                           r.yMax());
+      }
+      if (add_pin_via != nullptr && !added_via
+          && !src_mterm->getSigType().isSupply()) {
+        odb::dbBox::create(dst_mpin, add_pin_via, 100, 100);
+        added_via = true;
+      }
+    }
+  }
+  dst->setFrozen();
+  return dst;
+}
+
+void attachDummyWire(odb::dbNet* net, odb::dbTechLayer* layer)
+{
+  if (net->getWire() != nullptr) {
+    return;
+  }
+  odb::dbWire* wire = odb::dbWire::create(net);
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire);
+  encoder.newPath(layer, odb::dbWireType::ROUTED);
+  encoder.addPoint(1000, 1000);
+  encoder.addPoint(2000, 1000);
+  encoder.end();
+}
+
+class IncrementalSwapMasterWireTest : public tst::Fixture,
+                                      public testing::WithParamInterface<bool>
+{
+ protected:
+  void SetUp() override
+  {
+    odb::dbLib* lib = loadTechAndLib(
+        "nangate45", "nangate45", "_main/test/Nangate45/Nangate45.lef");
+    ASSERT_NE(lib, nullptr);
+    odb::dbChip* chip = odb::dbChip::create(db_.get(), lib->getTech());
+    odb::defin def_reader(db_.get(), &logger_, odb::defin::DEFAULT);
+    std::vector<odb::dbLib*> search_libs{lib};
+    const std::string def = getFilePath("_main/openroad/grt/test/gcd.def");
+    ASSERT_TRUE(def_reader.readChip(search_libs, def.c_str(), chip));
+    block_ = chip->getBlock();
+
+    grt_.setMinRoutingLayer(2);
+    grt_.setMaxRoutingLayer(10);
+  }
+
+  odb::dbBlock* block_ = nullptr;
+  utl::ServiceRegistry registry_{&logger_};
+  stt::SteinerTreeBuilder stt_{&logger_};
+  ant::AntennaChecker ant_{db_.get(), &logger_};
+  dpl::Opendp dpl_{db_.get(), &logger_};
+  GlobalRouter
+      grt_{&logger_, &registry_, &stt_, db_.get(), sta_.get(), &ant_, &dpl_};
+};
+
+TEST_P(IncrementalSwapMasterWireTest, PreservesWiresAcrossSameGeometrySwaps)
+{
+  grt_.setUseCUGR(GetParam());
+  grt_.globalRoute(/*save_guides=*/true);
+
+  // Pick a placed standard-cell instance connected to at least two signal nets.
+  odb::dbInst* target = nullptr;
+  std::vector<odb::dbNet*> target_nets;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    std::vector<odb::dbNet*> nets;
+    for (odb::dbITerm* iterm : inst->getITerms()) {
+      odb::dbNet* net = iterm->getNet();
+      if (net != nullptr && !net->isSpecial()
+          && !net->getSigType().isSupply()) {
+        nets.push_back(net);
+      }
+    }
+    if (nets.size() >= 2) {
+      target = inst;
+      target_nets = std::move(nets);
+      break;
+    }
+  }
+  ASSERT_NE(target, nullptr);
+
+  odb::dbMaster* orig_master = target->getMaster();
+  odb::dbLib* lib = orig_master->getLib();
+  odb::dbMaster* same_geom = cloneMaster(lib, orig_master, "CLONE_SAME_GEOM");
+  odb::dbMaster* diff_obs = cloneMaster(
+      lib, orig_master, "CLONE_DIFF_OBS", /*pin_dx=*/0, /*add_extra_obs=*/true);
+  odb::dbTechVia* tech_via = *db_->getTech()->getVias().begin();
+  ASSERT_NE(tech_via, nullptr);
+  odb::dbMaster* diff_pin = cloneMaster(lib,
+                                        orig_master,
+                                        "CLONE_DIFF_PIN",
+                                        /*pin_dx=*/200,
+                                        /*add_extra_obs=*/false);
+  odb::dbMaster* diff_via = cloneMaster(lib,
+                                        orig_master,
+                                        "CLONE_DIFF_VIA",
+                                        /*pin_dx=*/0,
+                                        /*add_extra_obs=*/false,
+                                        tech_via);
+  sta_->postReadLef(nullptr, lib);
+
+  odb::dbTechLayer* metal2 = db_->getTech()->findLayer("metal2");
+  ASSERT_NE(metal2, nullptr);
+  for (odb::dbNet* net : target_nets) {
+    attachDummyWire(net, metal2);
+    ASSERT_NE(net->getWire(), nullptr);
+  }
+
+  IncrementalGRoute incr(&grt_, block_);
+
+  // 1. Same-geometry master swap (e.g. VT swap) must not dirty nets or drop
+  // detailed wires.
+  ASSERT_TRUE(target->swapMaster(same_geom));
+  EXPECT_TRUE(incr.updateRoutes(/*save_guides=*/false).empty());
+  for (odb::dbNet* net : target_nets) {
+    EXPECT_NE(net->getWire(), nullptr) << net->getName();
+  }
+
+  // 2. Access-point update on a net that still has detailed wires must not
+  // dirty the net or destroy its wire.
+  odb::dbITerm* routed_iterm = nullptr;
+  for (odb::dbITerm* iterm : target->getITerms()) {
+    odb::dbNet* net = iterm->getNet();
+    if (net != nullptr && !net->isSpecial() && net->getWire() != nullptr) {
+      routed_iterm = iterm;
+      break;
+    }
+  }
+  ASSERT_NE(routed_iterm, nullptr);
+  odb::dbMPin* mpin = *routed_iterm->getMTerm()->getMPins().begin();
+  odb::dbAccessPoint* ap = odb::dbAccessPoint::create(block_, mpin, 0);
+  ap->setPoint(odb::Point(1000, 1000));
+  ap->setLayer(metal2);
+  routed_iterm->setAccessPoint(mpin, ap);
+  EXPECT_TRUE(incr.updateRoutes(/*save_guides=*/false).empty());
+  for (odb::dbNet* net : target_nets) {
+    EXPECT_NE(net->getWire(), nullptr) << net->getName();
+  }
+
+  // 3. Swapping to a master with different routing obstructions must dirty the
+  // nets and drop their stale detailed wires.
+  ASSERT_TRUE(target->swapMaster(diff_obs));
+  incr.updateRoutes(/*save_guides=*/false);
+  for (odb::dbNet* net : target_nets) {
+    EXPECT_EQ(net->getWire(), nullptr) << net->getName();
+  }
+
+  // 4. Restore orig_master first so the next swap differs only in pin geometry
+  // (not obstructions), then verify shifted pin geometry drops stale wires.
+  ASSERT_TRUE(target->swapMaster(orig_master));
+  incr.updateRoutes(/*save_guides=*/false);
+  for (odb::dbNet* net : target_nets) {
+    attachDummyWire(net, metal2);
+    ASSERT_NE(net->getWire(), nullptr);
+  }
+  ASSERT_TRUE(target->swapMaster(diff_pin));
+  incr.updateRoutes(/*save_guides=*/false);
+  for (odb::dbNet* net : target_nets) {
+    EXPECT_EQ(net->getWire(), nullptr) << net->getName();
+  }
+
+  // 5. Swapping to a master that adds a LEF tech-via box on a pin must also
+  // drop stale detailed wires.
+  ASSERT_TRUE(target->swapMaster(orig_master));
+  incr.updateRoutes(/*save_guides=*/false);
+  for (odb::dbNet* net : target_nets) {
+    attachDummyWire(net, metal2);
+    ASSERT_NE(net->getWire(), nullptr);
+  }
+  ASSERT_TRUE(target->swapMaster(diff_via));
+  incr.updateRoutes(/*save_guides=*/false);
+  for (odb::dbNet* net : target_nets) {
+    EXPECT_EQ(net->getWire(), nullptr) << net->getName();
+  }
+}
+
+TEST_P(IncrementalSwapMasterWireTest,
+       GlobalRoutedSwapMasterKeepsPinAndGuidesInSync)
+{
+  // Pick a placed standard-cell instance on a multi-pin signal net whose
+  // routing spans multiple gcells (non-empty global route).
+  grt_.setUseCUGR(GetParam());
+  grt_.globalRoute(/*save_guides=*/true);
+
+  odb::dbInst* target = nullptr;
+  odb::dbITerm* target_iterm = nullptr;
+  odb::dbNet* target_net = nullptr;
+  odb::dbInst* peer = nullptr;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    for (odb::dbITerm* iterm : inst->getITerms()) {
+      odb::dbNet* net = iterm->getNet();
+      if (net == nullptr || net->isSpecial() || net->getSigType().isSupply()
+          || net->getTermCount() < 3) {
+        continue;
+      }
+      const auto it = grt_.getRoutes().find(net);
+      if (it == grt_.getRoutes().end() || it->second.empty()
+          || net->getGuides().empty()) {
+        continue;
+      }
+      // Require target_iterm to be the sole pin of `net` in its gcell so no
+      // sibling pin accidentally covers its grid point after guide restore.
+      const auto locs = grt_.getPinGridPositions(net);
+      odb::Point iterm_grid;
+      bool found = false;
+      for (const PinGridLocation& loc : locs) {
+        if (loc.iterm == iterm) {
+          iterm_grid = loc.grid_pt;
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        continue;
+      }
+      int same_gcell = 0;
+      for (const PinGridLocation& loc : locs) {
+        if (loc.grid_pt == iterm_grid) {
+          ++same_gcell;
+        }
+      }
+      if (same_gcell != 1) {
+        continue;
+      }
+      for (odb::dbITerm* other : net->getITerms()) {
+        if (other->getInst() != inst
+            && other->getInst()->getPlacementStatus()
+                   == odb::dbPlacementStatus::PLACED) {
+          target = inst;
+          target_iterm = iterm;
+          target_net = net;
+          peer = other->getInst();
+          break;
+        }
+      }
+      if (target != nullptr) {
+        break;
+      }
+    }
+    if (target != nullptr) {
+      break;
+    }
+  }
+  ASSERT_NE(target, nullptr);
+  ASSERT_NE(peer, nullptr);
+  ASSERT_EQ(target_net->getWire(), nullptr);
+
+  // Give target_iterm a preferred access point in an adjacent gcell and on
+  // metal4 (different from its metal1 LEF pin geometry), mimicking pin_access
+  // before global_route, and re-run globalRoute so guides anchor to that AP.
+  odb::dbTechLayer* metal4 = db_->getTech()->findLayer("metal4");
+  ASSERT_NE(metal4, nullptr);
+  odb::dbMPin* mpin = *target_iterm->getMTerm()->getMPins().begin();
+  odb::dbAccessPoint* ap = odb::dbAccessPoint::create(block_, mpin, 0);
+  ap->setPoint(odb::Point(12000, 12000));
+  ap->setLayer(metal4);
+  target->setPinAccessIdx(0);
+  target_iterm->setAccessPoint(mpin, ap);
+  grt_.globalRoute(/*save_guides=*/true);
+
+  auto get_target_layer = [&]() -> int {
+    for (const PinGridLocation& loc : grt_.getPinGridPositions(target_net)) {
+      if (loc.iterm == target_iterm) {
+        return loc.conn_layer;
+      }
+    }
+    return -1;
+  };
+  ASSERT_EQ(get_target_layer(), 4);
+
+  odb::dbMaster* orig_master = target->getMaster();
+  odb::dbLib* lib = orig_master->getLib();
+  odb::dbMaster* same_geom = cloneMaster(lib, orig_master, "CLONE_SAME_GEOM_2");
+  sta_->postReadLef(nullptr, lib);
+
+  IncrementalGRoute incr(&grt_, block_);
+
+  // 1. Same-geometry swap (e.g. VT swap) clears preferred APs in odb. Because
+  // target_net has no detailed wire, GRT must still sync its pins and guides.
+  ASSERT_TRUE(target->swapMaster(same_geom));
+  const auto r1 = incr.updateRoutes(/*save_guides=*/true);
+  EXPECT_FALSE(r1.empty());
+  EXPECT_EQ(get_target_layer(), 1);
+
+  // 2. Try and undo an ECO edit on target_net that stays in the same gcell.
+  // With guides already resynced in step 1, undo restores valid guides with
+  // no GRT-0304 warning and every pin covered.
+  logger_.redirectStringBegin();
+  odb::dbDatabase::beginEco(block_);
+  int px = 0;
+  int py = 0;
+  peer->getLocation(px, py);
+  peer->setLocation(px + 1, py);
+  incr.updateRoutes(/*save_guides=*/true);
+  odb::dbDatabase::undoEco(block_);
+  incr.updateRoutes(/*save_guides=*/true);
+  const std::string undo_log = logger_.redirectStringEnd();
+  EXPECT_EQ(undo_log.find("GRT-0304"), std::string::npos) << undo_log;
+
+  // Every pin grid position must be covered by the net's global route (the
+  // invariant rsz::makeBufferedNetGroute checks before throwing RSZ-0074).
+  const auto pin_locs = grt_.getPinGridPositions(target_net);
+  const auto& route = grt_.getRoutes().at(target_net);
+  ASSERT_FALSE(route.empty());
+  for (const PinGridLocation& pin_loc : pin_locs) {
+    bool covered = false;
+    for (const GSegment& seg : route) {
+      const int x = pin_loc.grid_pt.getX();
+      const int y = pin_loc.grid_pt.getY();
+      const int layer = pin_loc.conn_layer;
+      if ((seg.init_x == x && seg.init_y == y && seg.init_layer == layer)
+          || (seg.final_x == x && seg.final_y == y
+              && seg.final_layer == layer)) {
+        covered = true;
+        break;
+      }
+    }
+    EXPECT_TRUE(covered) << "Pin grid (" << pin_loc.grid_pt.getX() << ", "
+                         << pin_loc.grid_pt.getY() << ", L"
+                         << pin_loc.conn_layer << ") not covered on net "
+                         << target_net->getName();
+  }
+}
+
+TEST_P(IncrementalSwapMasterWireTest, FailedGuideRestoreFallsBackToReroute)
+{
+  grt_.setUseCUGR(GetParam());
+  grt_.globalRoute(/*save_guides=*/true);
+
+  odb::dbNet* target_net = nullptr;
+  for (odb::dbNet* net : block_->getNets()) {
+    if (net->isSpecial() || net->getSigType().isSupply()
+        || net->getTermCount() < 3) {
+      continue;
+    }
+    const auto it = grt_.getRoutes().find(net);
+    if (it != grt_.getRoutes().end() && !it->second.empty()
+        && net->getGuides().size() >= 2) {
+      target_net = net;
+      break;
+    }
+  }
+  ASSERT_NE(target_net, nullptr);
+
+  // Drop guides from target_net before the ECO until only one remains, so that
+  // undoing a subsequent guide clear restores incomplete guides without
+  // changing pin positions (triggering GRT-0304 and requiring reroute
+  // fallback).
+  while (target_net->getGuides().size() > 1) {
+    odb::dbGuide::destroy(*target_net->getGuides().begin());
+  }
+
+  IncrementalGRoute incr(&grt_, block_);
+  odb::dbDatabase::beginEco(block_);
+  target_net->clearGuides();
+  odb::dbDatabase::undoEco(block_);
+  const auto rerouted = incr.updateRoutes(/*save_guides=*/true);
+  EXPECT_NE(std::ranges::find(rerouted, target_net), rerouted.end());
+
+  const auto pin_locs = grt_.getPinGridPositions(target_net);
+  const auto& route = grt_.getRoutes().at(target_net);
+  ASSERT_FALSE(route.empty());
+  for (const PinGridLocation& pin_loc : pin_locs) {
+    bool covered = false;
+    for (const GSegment& seg : route) {
+      const int x = pin_loc.grid_pt.getX();
+      const int y = pin_loc.grid_pt.getY();
+      const int layer = pin_loc.conn_layer;
+      if ((seg.init_x == x && seg.init_y == y && seg.init_layer == layer)
+          || (seg.final_x == x && seg.final_y == y
+              && seg.final_layer == layer)) {
+        covered = true;
+        break;
+      }
+    }
+    EXPECT_TRUE(covered) << "Pin grid (" << pin_loc.grid_pt.getX() << ", "
+                         << pin_loc.grid_pt.getY() << ", L"
+                         << pin_loc.conn_layer << ") not covered on net "
+                         << target_net->getName();
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(RouterEngines,
+                         IncrementalSwapMasterWireTest,
+                         testing::Values(false, true),
+                         [](const testing::TestParamInfo<bool>& info) {
+                           return info.param ? "CUGR" : "FastRoute";
+                         });
 
 TEST_F(GlobalRouterTest, CugrPersistentWireCostViewMatchesFullExtraction)
 {

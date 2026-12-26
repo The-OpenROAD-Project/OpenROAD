@@ -26,6 +26,7 @@
 #include "db_sta/SpefWriter.hh"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "drt/PinAccessService.h"
 #include "est/ParasiticsService.h"
 #include "est/SteinerTree.h"
 #include "grt/GRoute.h"
@@ -1997,6 +1998,9 @@ IncrementalParasiticsGuard::IncrementalParasiticsGuard(
 void EstimateParasitics::finishIncrementalRoutes()
 {
   if (incr_groute_ == nullptr) {
+    if (auto* pa = service_registry_->find<drt::PinAccessService>()) {
+      pa->updateDirtyPinAccess();
+    }
     return;
   }
   for (odb::dbNet* db_net : incr_groute_->updateRoutes(
@@ -2028,18 +2032,8 @@ IncrementalParasiticsGuard::~IncrementalParasiticsGuard()
           EST, 166, "Unknown exception during parasitic update.");
     }
 
-    switch (estimate_parasitics_->getParasiticsSrc()) {
-      case ParasiticsSrc::kPlacement:
-        break;
-      case ParasiticsSrc::kGlobalRouting:
-      case ParasiticsSrc::kDetailedRouting:
-        // TODO: add IncrementalDRoute
-        delete estimate_parasitics_->getIncrementalGRT();
-        estimate_parasitics_->setIncrementalGRT(nullptr);
-        break;
-      case ParasiticsSrc::kNone:
-        break;
-    }
+    delete estimate_parasitics_->getIncrementalGRT();
+    estimate_parasitics_->setIncrementalGRT(nullptr);
 
     estimate_parasitics_->setIncrementalParasiticsEnabled(false);
   }
