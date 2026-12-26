@@ -18,7 +18,7 @@ class GotoLocationDialog : public QDialog, public Ui::GotoLocDialog
 
  public:
   GotoLocationDialog(QWidget* parent = nullptr, LayoutTabs* viewers = nullptr);
- public slots:
+ public slots:  // NOLINT(readability-redundant-access-specifiers)
   void updateLocation();
   void showInit();
   void goTo();

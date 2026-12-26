@@ -54,7 +54,6 @@ class definComponent : public definBase
   dbMaster* getMaster(const char* name);
   dbSite* getSite(const char* name);
 
- public:
   definComponent();
   ~definComponent() override;
 

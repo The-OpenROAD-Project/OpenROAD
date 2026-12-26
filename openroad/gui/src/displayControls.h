@@ -94,7 +94,7 @@ class DisplayColorDialog : public QDialog
   QColor getSelectedColor() const { return color_; }
   Qt::BrushStyle getSelectedPattern() const;
 
- public slots:
+ public slots:  // NOLINT(readability-redundant-access-specifiers)
   void acceptDialog();
   void rejectDialog();
 
@@ -289,7 +289,7 @@ class DisplayControls : public QDockWidget,
  private slots:
   void itemContextMenu(const QPoint& point);
 
- private:
+ private:  // NOLINT(readability-redundant-access-specifiers)
   // The columns in the tree view
   enum Column
   {

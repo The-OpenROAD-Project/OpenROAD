@@ -21,7 +21,6 @@ Checks: >
   -readability-math-missing-parentheses,
   -readability-named-parameter,
   -readability-qualified-auto,
-  -readability-redundant-access-specifiers,
   -readability-static-definition-in-anonymous-namespace,
   -readability-uppercase-literal-suffix,
   -readability-use-anyofallof,

@@ -29,7 +29,6 @@ class extViaModel
   uint32_t _topMet;
   uint32_t _botMet;
 
- public:
   extViaModel(const char* name,
               double R,
               uint32_t cCnt,

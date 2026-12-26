@@ -104,7 +104,6 @@ class extRulesPat
 
   int _dbunit = 0;
 
- public:
   extRulesPat(const char* pat,
               bool over,
               bool under,
