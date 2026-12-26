@@ -412,21 +412,26 @@ struct OpOperand
   ConstId constant = ConstId::invalid();  // valid => specialized constant, not a port
 };
 
-struct DatapathTerm  // +/- operands[a] (* operands[b])
+struct DatapathTerm
 {
   static constexpr int16_t kNone = -1;
   int16_t a = kNone;
-  int16_t b = kNone;                      // kNone => linear term operands[a]
-  bool negate = false;
+  int16_t b = kNone;       // kNone => linear term operands[a]
+  int16_t en = kNone;      // kNone => unconditional; else 1-bit unsigned port
+  bool negate = false;     // subtract this term from S
+  bool invert_en = false;  // gate on !operands[en] (requires en != kNone)
+  int32_t shift = 0;       // non-negative power-of-2 weight (2^shift)
 };
 
 struct OpSpec  // interned in OperatorPool -> OpSpecId
 {
   OpSpecKind kind = OpSpecKind::kSingleOp;
-  Op op = Op::kAdd;                       // kDatapath: kAdd, kSlt (S < 0), or kEq (S == 0)
+  Op op = Op::kAdd;                       // kDatapath: kAdd, kSlt, or kEq
   int result_width = 0;
   std::vector<OpOperand> operands;
   std::vector<DatapathTerm> terms;        // kDatapath only
+  int32_t result_lsb = 0;                 // kDatapath + kAdd only
+  int32_t mod_width = 0;                  // kDatapath + kEq only (0 = exact)
 };
 
 struct OperatorKey  // cache key in OperatorPool
@@ -444,6 +449,46 @@ struct OperatorImpl
   bool modified = false;                  // set on copies of edited implementations
 };
 ```
+
+For `OpSpecKind::kDatapath`, the terms define the exact (unbounded) integer sum:
+
+```text
+S = sum_i (-1)^negate_i * e_i * 2^shift_i * A_i * B_i
+```
+
+where `A_i = operands[a_i]` and `B_i = operands[b_i]` (or `1` when
+`b_i == kNone`) are extended to exact integers per `OpOperand::is_signed`, and
+`e_i` is `1` when `en == kNone`, `operands[en]` when `!invert_en`, or
+`!operands[en]` when `invert_en` (supporting 2-way mutually exclusive terms
+sharing one select port). Output port 0 is determined by `op`:
+
+* **`Op::kAdd`:** bits `[result_lsb + result_width - 1 : result_lsb]` of exact
+  two's-complement `S` (`floor(S / 2^result_lsb) mod 2^result_width`). Carrying
+  `result_lsb` preserves `OperatorImpl` across cross-boundary dead-lower-bit
+  pruning while the datapath remains grouped through timing regeneration.
+* **`Op::kSlt`:** 1-bit `(S < 0)` on exact untruncated `S`.
+* **`Op::kEq`:** 1-bit `(S == 0)` when `mod_width == 0`, or 1-bit
+  `(S mod 2^mod_width) == 0` when `mod_width > 0` (enabling wrapping
+  `(a * b + c) == d` to lower to a CPA-free carry-save zero-sum detector).
+
+**`checkOpSpec()` invariants:**
+
+* `result_width > 0`, `result_lsb >= 0`, `mod_width >= 0`;
+  `1 <= operands.size() <= INT16_MAX`, every operand has `width > 0`, and at
+  least one operand is a port.
+* `kSingleOp` requires `terms.empty()`, `result_lsb == 0`, and `mod_width == 0`.
+* `kDatapath` requires `op` in `{kAdd, kSlt, kEq}`, non-empty `terms`, and every
+  operand referenced by at least one term (as `a`, `b`, or `en`).
+* Per-op output/modulus bounds: `kAdd` requires `mod_width == 0` and
+  `result_lsb <= INT32_MAX - result_width`; `kEq` requires `result_width == 1`
+  and `result_lsb == 0`; `kSlt` requires `result_width == 1`, `result_lsb == 0`,
+  and `mod_width == 0`.
+* Per-term bounds: `a` (and `b` when `!= kNone`) must be in range; `shift >= 0`,
+  with dead shifted terms rejected (`shift < result_lsb + result_width` for
+  `kAdd`, `shift < mod_width` for `kEq` with `mod_width > 0`; any `shift >= 0`
+  is valid for `kSlt` and exact `kEq`); `en == kNone` requires `!invert_en`;
+  `en != kNone` must refer to a 1-bit unsigned port operand (constants are
+  rejected).
 
 `Design::findOperatorModule(key)` returns a cached module only while `isPristineOperator()` holds, guaranteeing that context-specific edits to one module never silently affect other callers. Swapping an instance's architecture (e.g., for timing-driven synthesis) is an O(1) `Editor::setInstModule()` call.
 
