@@ -4023,6 +4023,16 @@ class dbTrackGrid : public dbObject
                        bool samemask = false);
 
   ///
+  /// Returns true if the grid already has this "X" grid pattern.
+  ///
+  bool hasGridPatternX(int origin_x, int line_count, int step) const;
+
+  ///
+  /// Returns true if the grid already has this "Y" grid pattern.
+  ///
+  bool hasGridPatternY(int origin_y, int line_count, int step) const;
+
+  ///
   /// Get the number of "X" grid patterns.
   ///
   int getNumGridPatternsX() const;
