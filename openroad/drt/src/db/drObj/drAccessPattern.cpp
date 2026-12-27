@@ -11,25 +11,25 @@ namespace drt {
 bool drAccessPattern::hasValidAccess(const frDirEnum& dir)
 {
   switch (dir) {
-    case (frDirEnum::E):
+    case frDirEnum::E:
       return validAccess_[0];
       break;
-    case (frDirEnum::S):
+    case frDirEnum::S:
       return validAccess_[1];
       break;
-    case (frDirEnum::W):
+    case frDirEnum::W:
       return validAccess_[2];
       break;
-    case (frDirEnum::N):
+    case frDirEnum::N:
       return validAccess_[3];
       break;
-    case (frDirEnum::U):
+    case frDirEnum::U:
       return validAccess_[4];
       break;
-    case (frDirEnum::D):
+    case frDirEnum::D:
       return validAccess_[5];
       break;
-    case (frDirEnum::UNKNOWN):
+    case frDirEnum::UNKNOWN:
       return false;
   }
   return false;

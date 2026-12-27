@@ -873,7 +873,7 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
         tmpP->setLayerNum(layerNum);
         auto layer = getTech()->name2layer_[layerName];
         auto styleWidth = width;
-        if (!(styleWidth)) {
+        if (!styleWidth) {
           if ((layer->isHorizontal() && beginY != endY)
               || (!layer->isHorizontal() && beginX != endX)) {
             styleWidth = layer->getWrongDirWidth();
@@ -952,8 +952,7 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
           tmpP->setPoints(odb::Point(beginX, beginY), odb::Point(endX, endY));
           tmpP->addToNet(netIn);
           tmpP->setLayerNum(layerNum);
-          width
-              = (width) ? width : getTech()->name2layer_[layerName]->getWidth();
+          width = width ? width : getTech()->name2layer_[layerName]->getWidth();
           auto defaultExt = width / 2;
 
           frEndStyleEnum tmpBeginEnum;
@@ -1923,7 +1922,7 @@ void io::Parser::setCutLayerProperties(odb::dbTechLayer* layer,
     } else {
       cutClass->setNumCut(1);
     }
-    getTech()->addCutClass(tmpLayer->getLayerNum(), std::move((cutClass)));
+    getTech()->addCutClass(tmpLayer->getLayerNum(), std::move(cutClass));
   }
   for (auto rule : layer->getTechLayerCutSpacingRules()) {
     switch (rule->getType()) {

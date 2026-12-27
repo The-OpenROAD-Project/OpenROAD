@@ -54,7 +54,7 @@ class frShape : public frPinFig
 
   bool hasPin() const override
   {
-    return (owner_)
+    return owner_
            && ((owner_->typeId() == frcBPin) || owner_->typeId() == frcMPin);
   }
 
@@ -142,7 +142,7 @@ class frRect : public frShape
    */
   bool hasNet() const override
   {
-    return (owner_) && (owner_->typeId() == frcNet);
+    return owner_ && (owner_->typeId() == frcNet);
   }
 
   frNet* getNet() const override { return reinterpret_cast<frNet*>(owner_); }
@@ -251,7 +251,7 @@ class frPatchWire : public frShape
    */
   bool hasNet() const override
   {
-    return (owner_) && (owner_->typeId() == frcNet);
+    return owner_ && (owner_->typeId() == frcNet);
   }
 
   frNet* getNet() const override { return reinterpret_cast<frNet*>(owner_); }
@@ -364,7 +364,7 @@ class frPolygon : public frShape
    */
   bool hasNet() const override
   {
-    return (owner_) && (owner_->typeId() == frcNet);
+    return owner_ && (owner_->typeId() == frcNet);
   }
 
   frNet* getNet() const override { return reinterpret_cast<frNet*>(owner_); }
@@ -551,7 +551,7 @@ class frPathSeg : public frShape
    */
   bool hasNet() const override
   {
-    return (owner_) && (owner_->typeId() == frcNet);
+    return owner_ && (owner_->typeId() == frcNet);
   }
 
   frNet* getNet() const override { return reinterpret_cast<frNet*>(owner_); }

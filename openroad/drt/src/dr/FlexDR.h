@@ -461,7 +461,7 @@ class FlexDRWorker
     }
     auto it = owner2nets_.find(net);
     if (it != owner2nets_.end()) {
-      return &(it->second);
+      return &it->second;
     }
     return nullptr;
   }
