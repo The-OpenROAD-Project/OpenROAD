@@ -193,7 +193,6 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   void parasiticsInvalid(const odb::dbNet* net);
   bool canDeferGrtUpdates() const;
   bool isDeferringGrtUpdates() const { return defer_grt_updates_; }
-  void setDeferGrtUpdates(bool defer);
   bool hasDeferredGrtUpdate(const sta::Net* net) const;
   void eraseParasitics(const sta::Net* net);
   bool parasiticsValid() const;
@@ -318,6 +317,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   {
     defer_ideal_clock_parasitics_ = defer;
   }
+  void setDeferGrtUpdates(bool defer);
   bool isSkipPin(const sta::Pin* pin, bool skip_all_ideal_clocks = false) const;
   bool hasIdealClocks(const sta::Mode* mode) const;
   bool hasIdealClocks() const;
