@@ -2244,7 +2244,7 @@ void FlexDRWorker::route_queue_main(std::queue<RouteQueueEntry>& rerouteQueue)
   }
 }
 
-void FlexDRWorker::modEolCosts_poly(gcPin* shape,
+void FlexDRWorker::modEolCosts_poly(drc::gcPin* shape,
                                     frLayer* layer,
                                     ModCostType modType)
 {
@@ -2315,7 +2315,7 @@ void FlexDRWorker::modEolCost(frCoord low,
   modEolSpacingCost_helper(testBox, z, modType, 2);
 }
 
-void FlexDRWorker::cleanUnneededPatches_poly(gcNet* drcNet, drNet* net)
+void FlexDRWorker::cleanUnneededPatches_poly(drc::gcNet* drcNet, drNet* net)
 {
   std::vector<std::vector<float>> areaMap(getTech()->getTopLayerNum() + 1);
   std::vector<drPatchWire*> patchesToRemove;
@@ -2352,7 +2352,7 @@ void FlexDRWorker::cleanUnneededPatches_poly(gcNet* drcNet, drNet* net)
   }
 }
 
-void FlexDRWorker::modEolCosts_poly(gcNet* net, ModCostType modType)
+void FlexDRWorker::modEolCosts_poly(drc::gcNet* net, ModCostType modType)
 {
   for (int lNum = getTech()->getBottomLayerNum();
        lNum <= getTech()->getTopLayerNum();

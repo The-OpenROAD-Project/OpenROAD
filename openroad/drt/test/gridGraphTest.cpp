@@ -1043,7 +1043,7 @@ class GCPatchCostTest : public Fixture
   {
     worker.subPathCost(fig, false, true);
   }
-  FlexGCWorker* getGCWorker(FlexDRWorker& worker)
+  drc::FlexGCWorker* getGCWorker(FlexDRWorker& worker)
   {
     return worker.getGCWorker();
   }
@@ -1091,7 +1091,7 @@ TEST_F(GCPatchCostTest, WriteGCPatchesAddsAndRipupRemovesShapeCostSymmetrically)
   ASSERT_NE(dn1, nullptr);
   ASSERT_NE(dn2, nullptr);
 
-  FlexGCWorker* gc = getGCWorker(worker);
+  drc::FlexGCWorker* gc = getGCWorker(worker);
   gc->setTargetNet(dn1);
   gc->setEnableSurgicalFix(true);
   gc->main();
