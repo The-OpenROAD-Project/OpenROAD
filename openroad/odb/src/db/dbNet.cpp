@@ -2770,6 +2770,7 @@ void dbNet::checkSanityModNetConsistency() const
                    "order than dbNet '{}'.",
                    out_of_order->getHierarchicalName(),
                    getName());
+      issued_warning = true;
     }
   }
 

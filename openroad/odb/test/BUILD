@@ -161,6 +161,7 @@ COMPULSORY_TESTS = [
     "all_pins_placed2",
     "bterm_hier_create",
     "check_3dblox",
+    "check_modnet_pin_order",
     "check_routing_tracks",
     "create_blockage",
     "create_obstruction",
