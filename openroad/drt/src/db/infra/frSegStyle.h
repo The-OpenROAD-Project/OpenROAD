@@ -26,7 +26,7 @@ class frEndStyle
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & style_;
+    ar & style_;
   }
 
   friend class boost::serialization::access;
@@ -70,11 +70,11 @@ class frSegStyle
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & beginExt_;
-    (ar) & endExt_;
-    (ar) & width_;
-    (ar) & beginStyle_;
-    (ar) & endStyle_;
+    ar & beginExt_;
+    ar & endExt_;
+    ar & width_;
+    ar & beginStyle_;
+    ar & endStyle_;
   }
 
   friend class boost::serialization::access;

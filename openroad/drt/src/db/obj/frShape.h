@@ -188,9 +188,9 @@ class frRect : public frShape
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & boost::serialization::base_object<frShape>(*this);
-    (ar) & box_;
-    (ar) & layer_;
+    ar& boost::serialization::base_object<frShape>(*this);
+    ar & box_;
+    ar & layer_;
     // iter is handled by the owner
   }
 
@@ -301,10 +301,10 @@ class frPatchWire : public frShape
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & boost::serialization::base_object<frShape>(*this);
-    (ar) & offsetBox_;
-    (ar) & origin_;
-    (ar) & layer_;
+    ar& boost::serialization::base_object<frShape>(*this);
+    ar & offsetBox_;
+    ar & origin_;
+    ar & layer_;
     // iter is handled by the owner
   }
 
@@ -426,9 +426,9 @@ class frPolygon : public frShape
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & boost::serialization::base_object<frShape>(*this);
-    (ar) & points_;
-    (ar) & layer_;
+    ar& boost::serialization::base_object<frShape>(*this);
+    ar & points_;
+    ar & layer_;
     // iter is handled by the owner
   }
 
@@ -634,14 +634,14 @@ class frPathSeg : public frShape
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & boost::serialization::base_object<frShape>(*this);
-    (ar) & begin_;
-    (ar) & end_;
-    (ar) & layer_;
-    (ar) & style_;
-    (ar) & tapered_;
-    (ar) & is_ap_pathseg_;
-    (ar) & ap_loc_;
+    ar& boost::serialization::base_object<frShape>(*this);
+    ar & begin_;
+    ar & end_;
+    ar & layer_;
+    ar & style_;
+    ar & tapered_;
+    ar & is_ap_pathseg_;
+    ar & ap_loc_;
     // iter is handled by the owner
   }
 

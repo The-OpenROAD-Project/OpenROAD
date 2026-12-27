@@ -52,7 +52,7 @@ class drShape : public drPinFig
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & boost::serialization::base_object<drPinFig>(*this);
+    ar& boost::serialization::base_object<drPinFig>(*this);
   }
 
   friend class boost::serialization::access;
@@ -214,18 +214,18 @@ class drPathSeg : public drShape
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & boost::serialization::base_object<drShape>(*this);
-    (ar) & begin_;
-    (ar) & end_;
-    (ar) & layer_;
-    (ar) & style_;
-    (ar) & owner_;
-    (ar) & beginMazeIdx_;
-    (ar) & endMazeIdx_;
-    (ar) & patchSeg_;
-    (ar) & isTapered_;
-    (ar) & is_ap_pathseg_;
-    (ar) & ap_loc_;
+    ar& boost::serialization::base_object<drShape>(*this);
+    ar & begin_;
+    ar & end_;
+    ar & layer_;
+    ar & style_;
+    ar & owner_;
+    ar & beginMazeIdx_;
+    ar & endMazeIdx_;
+    ar & patchSeg_;
+    ar & isTapered_;
+    ar & is_ap_pathseg_;
+    ar & ap_loc_;
   }
 
   friend class boost::serialization::access;
@@ -315,11 +315,11 @@ class drPatchWire : public drShape
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & boost::serialization::base_object<drShape>(*this);
-    (ar) & offsetBox_;
-    (ar) & origin_;
-    (ar) & layer_;
-    (ar) & owner_;
+    ar& boost::serialization::base_object<drShape>(*this);
+    ar & offsetBox_;
+    ar & origin_;
+    ar & layer_;
+    ar & owner_;
   }
 
   friend class boost::serialization::access;

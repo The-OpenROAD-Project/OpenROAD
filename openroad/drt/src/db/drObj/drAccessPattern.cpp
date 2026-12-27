@@ -88,18 +88,18 @@ bool drAccessPattern::prevAccessViaDef(const frDirEnum& dir)
 template <class Archive>
 void drAccessPattern::serialize(Archive& ar, const unsigned int version)
 {
-  (ar) & boost::serialization::base_object<drBlockObject>(*this);
-  (ar) & beginPoint_;
-  (ar) & beginLayerNum_;
-  (ar) & beginArea_;
-  (ar) & mazeIdx_;
-  (ar) & pin_;
-  (ar) & validAccess_;
-  (ar) & vUIdx_;
-  (ar) & vDIdx_;
-  (ar) & onTrackX_;
-  (ar) & onTrackY_;
-  (ar) & pinCost_;
+  ar& boost::serialization::base_object<drBlockObject>(*this);
+  ar & beginPoint_;
+  ar & beginLayerNum_;
+  ar & beginArea_;
+  ar & mazeIdx_;
+  ar & pin_;
+  ar & validAccess_;
+  ar & vUIdx_;
+  ar & vDIdx_;
+  ar & onTrackX_;
+  ar & onTrackY_;
+  ar & pinCost_;
   ar & portIdx_;
   // vU_ and vD_ are initialized at init and never used in end.(No Need to
   // serialize)

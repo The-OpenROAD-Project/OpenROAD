@@ -61,10 +61,10 @@ class drMazeMarker : public drBlockObject
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & boost::serialization::base_object<drBlockObject>(*this);
-    (ar) & constraint_;
-    (ar) & trigNets_;
-    (ar) & cnt_;
+    ar& boost::serialization::base_object<drBlockObject>(*this);
+    ar & constraint_;
+    ar & trigNets_;
+    ar & cnt_;
   }
 
   friend class boost::serialization::access;

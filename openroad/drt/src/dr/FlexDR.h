@@ -71,7 +71,7 @@ struct FlexDRViaData
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & halfViaEncArea;
+    ar & halfViaEncArea;
   }
   friend class boost::serialization::access;
 };
