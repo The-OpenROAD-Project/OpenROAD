@@ -90,21 +90,21 @@ void FlexRP::prep_minStepViasCheck()
     }
 
     gtl::polygon_90_with_holes_data<frCoord> poly = *polys.begin();
-    std::unique_ptr<gcNet> uTestNet = std::make_unique<gcNet>(0);
-    gcNet* testNet = uTestNet.get();
-    auto uTestPin = std::make_unique<gcPin>(poly, lNum, testNet);
-    gcPin* testPin = uTestPin.get();
+    std::unique_ptr<drc::gcNet> uTestNet = std::make_unique<drc::gcNet>(0);
+    drc::gcNet* testNet = uTestNet.get();
+    auto uTestPin = std::make_unique<drc::gcPin>(poly, lNum, testNet);
+    drc::gcPin* testPin = uTestPin.get();
     testPin->setNet(testNet);
 
     bool first = true;
-    std::vector<std::unique_ptr<gcSegment>> tmpEdges;
+    std::vector<std::unique_ptr<drc::gcSegment>> tmpEdges;
     gtl::point_data<frCoord> prev;
     for (const gtl::point_data<frCoord>& cur : poly) {
       if (first) {
         prev = cur;
         first = false;
       } else {
-        auto edge = std::make_unique<gcSegment>();
+        auto edge = std::make_unique<drc::gcSegment>();
         edge->setLayerNum(lNum);
         edge->addToPin(testPin);
         edge->addToNet(testNet);
@@ -118,7 +118,7 @@ void FlexRP::prep_minStepViasCheck()
       }
     }
     // last edge
-    auto edge = std::make_unique<gcSegment>();
+    auto edge = std::make_unique<drc::gcSegment>();
     edge->setLayerNum(lNum);
     edge->addToPin(testPin);
     edge->addToNet(testNet);
@@ -132,7 +132,7 @@ void FlexRP::prep_minStepViasCheck()
     // add to polygon edges
     testPin->addPolygonEdges(tmpEdges);
     // check gc minstep violations
-    FlexGCWorker worker(tech_, logger_, router_cfg_);
+    drc::FlexGCWorker worker(tech_, logger_, router_cfg_);
     worker.checkMinStep(testPin);
     const auto& markers = worker.getMarkers();
     if (!markers.empty()) {
@@ -761,22 +761,22 @@ bool FlexRP::hasMinStepViol(const odb::Rect& r1,
   }
 
   gtl::polygon_90_with_holes_data<frCoord> poly = *polys.begin();
-  std::unique_ptr<gcNet> uTestNet = std::make_unique<gcNet>(0);
-  gcNet* testNet = uTestNet.get();
-  std::unique_ptr<gcPin> uTestPin
-      = std::make_unique<gcPin>(poly, lNum, testNet);
-  gcPin* testPin = uTestPin.get();
+  std::unique_ptr<drc::gcNet> uTestNet = std::make_unique<drc::gcNet>(0);
+  drc::gcNet* testNet = uTestNet.get();
+  std::unique_ptr<drc::gcPin> uTestPin
+      = std::make_unique<drc::gcPin>(poly, lNum, testNet);
+  drc::gcPin* testPin = uTestPin.get();
   testPin->setNet(testNet);
 
   bool first = true;
-  std::vector<std::unique_ptr<gcSegment>> tmpEdges;
+  std::vector<std::unique_ptr<drc::gcSegment>> tmpEdges;
   gtl::point_data<frCoord> prev;
   for (const gtl::point_data<frCoord>& cur : poly) {
     if (first) {
       prev = cur;
       first = false;
     } else {
-      auto edge = std::make_unique<gcSegment>();
+      auto edge = std::make_unique<drc::gcSegment>();
       edge->setLayerNum(lNum);
       edge->addToPin(testPin);
       edge->addToNet(testNet);
@@ -790,7 +790,7 @@ bool FlexRP::hasMinStepViol(const odb::Rect& r1,
     }
   }
   // last edge
-  auto edge = std::make_unique<gcSegment>();
+  auto edge = std::make_unique<drc::gcSegment>();
   edge->setLayerNum(lNum);
   edge->addToPin(testPin);
   edge->addToNet(testNet);
@@ -804,7 +804,7 @@ bool FlexRP::hasMinStepViol(const odb::Rect& r1,
   // add to polygon edges
   testPin->addPolygonEdges(tmpEdges);
   // check gc minstep violations
-  FlexGCWorker worker(tech_, logger_, router_cfg_);
+  drc::FlexGCWorker worker(tech_, logger_, router_cfg_);
   worker.checkMinStep(testPin);
   return !worker.getMarkers().empty();
 }

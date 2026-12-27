@@ -3376,8 +3376,9 @@ void FlexDRWorker::init(const frDesign* design)
   }
   initGridGraph(design);
   initMazeIdx();
-  std::unique_ptr<FlexGCWorker> gcWorker = std::make_unique<FlexGCWorker>(
-      design->getTech(), logger_, router_cfg_, &gc_ctx_);
+  std::unique_ptr<drc::FlexGCWorker> gcWorker
+      = std::make_unique<drc::FlexGCWorker>(
+          design->getTech(), logger_, router_cfg_, &gc_ctx_);
   gcWorker->setRouteBox(getRouteBox());
   gcWorker->init(design);
   gcWorker->setEnableSurgicalFix(true);
