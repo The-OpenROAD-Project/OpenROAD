@@ -568,6 +568,7 @@ PlaceResult Replace::doNesterovPlace(const int threads,
     fr_->setCongestionIterations(0);
     fr_->setCriticalNetsPercentage(0);
     fr_->globalRoute();
+    fr_->clear();
   }
   return result;
 }

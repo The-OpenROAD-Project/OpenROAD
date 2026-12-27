@@ -4,8 +4,8 @@
 // Routability-driven global placement, with congestion from RUDY and from the
 // global router:
 //  - A congestion target already met inflates nothing and leaves the placement
-//    exactly as a plain run makes it. GRT mode routes the design to measure
-//    congestion; RUDY mode doesn't.
+//    exactly as a plain run makes it. GRT mode routes the design to populate
+//    the congestion grid and clears those routes afterward; RUDY mode doesn't.
 //  - Congestion above the target inflates cells in congested tiles, and the
 //    placement still converges, with lower final RUDY congestion than without
 //    inflation.
@@ -18,12 +18,16 @@
 #include <string>
 #include <vector>
 
+#include "db_sta/dbSta.hh"
+#include "dpl/Opendp.h"
+#include "est/EstimateParasitics.h"
 #include "gpl/Replace.h"
 #include "grt/GlobalRouter.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "sta/Scene.hh"
 #include "tst/IntegratedFixture.h"
 #include "tst/logger_checks.h"
 #include "utl/Logger.h"
@@ -124,6 +128,15 @@ class RoutabilityDrivenTest
 
   bool routed() { return grt_.haveRoutes() || grt_.haveCongestedRoutes(); }
 
+  static bool hasCongestionMap(odb::dbBlock* block)
+  {
+    odb::dbGCellGrid* grid = block->getGCellGrid();
+    return grid != nullptr
+           && grid->getDirectionCongestionMap(odb::dbTechLayerDir::HORIZONTAL)
+                      .numElems()
+                  > 0;
+  }
+
   std::vector<CellState> input_;
 };
 
@@ -139,6 +152,7 @@ TEST_P(RoutabilityDrivenTest, MetTargetLeavesThePlacementUnchanged)
   place(PlaceOptions{});
   const std::vector<CellState> plain = cells();
   ASSERT_FALSE(routed());
+  ASSERT_FALSE(hasCongestionMap(block_));
 
   PlaceOptions options = routabilityDriven();
   options.routabilityTargetRcMetric = 1.25;
@@ -152,7 +166,9 @@ TEST_P(RoutabilityDrivenTest, MetTargetLeavesThePlacementUnchanged)
   EXPECT_EQ(metric(metrics, "gpl__area__routability_inflation"), 0);
   EXPECT_EQ(result.stop, PlaceStop::kConverged);
   EXPECT_TRUE(cells() == plain);
-  EXPECT_EQ(routed(), GetParam().use_grt);
+  EXPECT_EQ(hasCongestionMap(block_), GetParam().use_grt);
+  EXPECT_FALSE(routed());
+  EXPECT_FALSE(ep_.canEstimateFromGlobalRoutes());
 }
 
 TEST_P(RoutabilityDrivenTest, InflatesCellsWhenCongestionIsAboveTarget)
@@ -229,6 +245,76 @@ TEST_P(RoutabilityDrivenTest, InflationStaysWithinTheBudget)
   EXPECT_LE(metric(metrics, "gpl__area__routability_inflation__percent"),
             budget + 0.01);
   EXPECT_EQ(result.stop, PlaceStop::kConverged);
+}
+
+TEST_P(RoutabilityDrivenTest, PostPlacementParasiticsDoNotUseStaleRoutes)
+{
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+  odb::dbTech* tech = db_->getTech();
+  const sta::Scene* scene = sta_->cmdScene();
+  double res = 0;
+  double cap = 0;
+  ep_.layerRC(tech->findLayer("metal3"), res, cap);
+  ep_.setHWireSignalRC(tech, scene, res, cap);
+  ep_.setVWireSignalRC(tech, scene, res, cap);
+  ep_.layerRC(tech->findLayer("metal5"), res, cap);
+  ep_.setHWireClkRC(tech, scene, res, cap);
+  ep_.setVWireClkRC(tech, scene, res, cap);
+
+  PlaceOptions options = routabilityDriven();
+  options.routabilityTargetRcMetric = GetParam().target_rc;
+  options.routabilityMinCongestionForInflation
+      = GetParam().min_congestion_for_inflation;
+  place(options);
+
+  EXPECT_EQ(hasCongestionMap(block_), GetParam().use_grt);
+  EXPECT_FALSE(routed());
+  EXPECT_FALSE(ep_.canEstimateFromGlobalRoutes());
+
+  dp_.detailedPlacement(0, 0);
+  EXPECT_EQ(ep_.designParasiticsSrc(), est::ParasiticsSrc::kPlacement);
+  logger_.redirectStringBegin();
+  ep_.estimateParasitics(ep_.designParasiticsSrc());
+  const std::string est_log = logger_.redirectStringEnd();
+  EXPECT_EQ(est_log.find("EST-0026"), std::string::npos) << est_log;
+}
+
+class RoutingCongestionHeatmapTest : public tst::IntegratedFixture
+{
+ protected:
+  RoutingCongestionHeatmapTest() : IntegratedFixture(Technology::kNangate45, "")
+  {
+  }
+};
+
+TEST_F(RoutingCongestionHeatmapTest, PopulatesGridWithoutLeavingRoutes)
+{
+  block_ = readDef(getFilePath("_main/openroad/gpl/test/gcd.def"), {lib_});
+  ASSERT_NE(block_, nullptr);
+  ASSERT_FALSE(
+      block_->getGCellGrid() != nullptr
+      && block_->getGCellGrid()
+                 ->getDirectionCongestionMap(odb::dbTechLayerDir::HORIZONTAL)
+                 .numElems()
+             > 0);
+
+  PlaceOptions options;
+  options.enable_routing_congestion = true;
+  Replace replace(
+      db_.get(), sta_.get(), &resizer_, &grt_, nullptr, nullptr, &logger_);
+  logger_.redirectStringBegin();
+  replace.doPlace(1, options);
+  logger_.redirectStringEnd();
+
+  odb::dbGCellGrid* grid = block_->getGCellGrid();
+  ASSERT_NE(grid, nullptr);
+  EXPECT_GT(grid->getDirectionCongestionMap(odb::dbTechLayerDir::HORIZONTAL)
+                .numElems(),
+            0);
+  EXPECT_FALSE(grt_.haveRoutes());
+  EXPECT_FALSE(grt_.haveCongestedRoutes());
+  EXPECT_FALSE(ep_.canEstimateFromGlobalRoutes());
 }
 
 }  // namespace

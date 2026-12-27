@@ -961,6 +961,7 @@ int64_t RouteBase::inflateInDescent(const float step_fraction,
   } else {
     getGrtResult();
     rc = getGrtRC();
+    grouter_->clear();
   }
   log_->info(GPL,
              41,

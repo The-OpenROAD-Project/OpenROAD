@@ -295,9 +295,13 @@ cc_test(
     data = ["gcd.def"],
     env = GPU_ENV_OFF,
     deps = [
+        "//openroad/dbSta",
+        "//openroad/dpl",
+        "//openroad/est",
         "//openroad/gpl",
         "//openroad/grt",
         "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
         "//openroad/tst:db_fixture",
         "//openroad/tst:integrated_fixture",
         "//openroad/utl",
