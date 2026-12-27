@@ -164,6 +164,7 @@ class PDNSim : public odb::dbBlockCallBackObj
                                  const std::string& error_file);
 
   IRSolver* getIRSolver(odb::dbNet* net, bool floorplanning);
+  void invalidateITerm(odb::dbITerm* iterm, odb::dbNet* net);
 
   odb::dbDatabase* db_ = nullptr;
   sta::dbSta* sta_ = nullptr;

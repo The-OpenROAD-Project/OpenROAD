@@ -429,17 +429,47 @@ void PDNSim::clearSolutions(sta::Scene* corner)
   }
 }
 
-namespace {
-
-// A signal pin on a signal net changes neither the supply network nor what
-// the short check inspects, so leave the cache intact.
-bool involvesSupply(const odb::dbITerm* iterm, const odb::dbNet* net)
+void PDNSim::invalidateITerm(odb::dbITerm* iterm, odb::dbNet* net)
 {
-  return iterm->getSigType().isSupply()
-         || (net != nullptr && net->getSigType().isSupply());
-}
+  const odb::dbBlock* block = iterm->getInst()->getBlock();
+  const odb::dbSigType sig_type = iterm->getSigType();
+  auto affects_net = [block, net, sig_type](odb::dbNet* solved_net) {
+    // A solved net is affected when the pin connects to/from it, or when a
+    // same-block pin of the same supply type connects to/from another net
+    // (changing the abutment exemption in IRSolver::checkShorts).
+    return solved_net == net
+           || (solved_net->getBlock() == block
+               && sig_type == solved_net->getSigType());
+  };
 
-}  // namespace
+  for (auto it = solvers_.begin(); it != solvers_.end();) {
+    if (affects_net(it->first)) {
+      it = solvers_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+
+  for (auto it = assembly_solvers_.begin(); it != assembly_solvers_.end();) {
+    bool affected = false;
+    for (const auto& [scene, solver] : it->second) {
+      for (odb::dbNet* local_net : solver->getNetwork()->getNets()) {
+        if (affects_net(local_net)) {
+          affected = true;
+          break;
+        }
+      }
+      if (affected) {
+        break;
+      }
+    }
+    if (affected) {
+      it = assembly_solvers_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
 
 void PDNSim::inDbInstDestroy(odb::dbInst* inst)
 {
@@ -465,16 +495,12 @@ void PDNSim::inDbPostMoveInst(odb::dbInst*)
 
 void PDNSim::inDbITermPostConnect(odb::dbITerm* iterm)
 {
-  if (involvesSupply(iterm, iterm->getNet())) {
-    clearSolvers();
-  }
+  invalidateITerm(iterm, iterm->getNet());
 }
 
 void PDNSim::inDbITermPostDisconnect(odb::dbITerm* iterm, odb::dbNet* net)
 {
-  if (involvesSupply(iterm, net)) {
-    clearSolvers();
-  }
+  invalidateITerm(iterm, net);
 }
 
 void PDNSim::inDbNetDestroy(odb::dbNet* net)

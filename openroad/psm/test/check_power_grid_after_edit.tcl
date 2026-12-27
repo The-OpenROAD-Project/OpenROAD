@@ -65,3 +65,18 @@ catch { check_power_grid -net VDD } err
 puts $err
 $vdd_bpin setPlacementStatus FIRM
 check_power_grid -net VDD
+
+# 7. Unconnected POWER pin connecting to another POWER net (VDD2) invalidates VDD short check
+set u1_vdd [$u1 findITerm VDD]
+set vdd_net [$block findNet VDD]
+$u1_vdd disconnect
+check_power_grid -net VDD
+set vdd2 [odb::dbNet_create $block VDD2]
+$vdd2 setSigType POWER
+$u1_vdd connect $vdd2
+catch { check_power_grid -net VDD } err
+puts $err
+$u1_vdd disconnect
+check_power_grid -net VDD
+$u1_vdd connect $vdd_net
+odb::dbNet_destroy $vdd2

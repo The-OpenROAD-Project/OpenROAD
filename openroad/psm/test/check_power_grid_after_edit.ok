@@ -28,3 +28,8 @@ PSM-0069
 [ERROR PSM-0025] VDD does not contain any terminals
 PSM-0025
 [INFO PSM-0040] All shapes on net VDD are connected.
+[INFO PSM-0040] All shapes on net VDD are connected.
+[WARNING PSM-0043] Shorted shape on net VDD to terminal u1/VDD (net VDD2) at (2.000um, 3.900um) - (3.000um, 4.100um), layer: M1.
+[ERROR PSM-0069] Check connectivity failed on VDD.
+PSM-0069
+[INFO PSM-0040] All shapes on net VDD are connected.
