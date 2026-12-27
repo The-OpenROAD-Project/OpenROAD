@@ -345,7 +345,7 @@ class FlexGridGraph
         }
       }
     }
-    return (sol);
+    return sol;
   }
   bool hasFixedShapeCostAdj(frMIdx x,
                             frMIdx y,
@@ -391,7 +391,7 @@ class FlexGridGraph
         sol = nodes_[idx].routeShapeCostVia;
       }
     }
-    return (sol);
+    return sol;
   }
   bool hasRouteShapeCostAdj(frMIdx x,
                             frMIdx y,
@@ -415,7 +415,7 @@ class FlexGridGraph
       auto idx = getIdx(x, y, z);
       sol += nodes_[idx].markerCostVia;
     }
-    return (sol);
+    return sol;
   }
   bool hasMarkerCostAdj(frMIdx x, frMIdx y, frMIdx z, frDirEnum dir) const
   {

@@ -1539,7 +1539,7 @@ class frCutSpacingConstraint : public frConstraint
   frCutSpacingConstraint* getSameNetConstraint() { return sameNetConstraint_; }
   bool getStack() const { return stack_; }
   bool hasStack() const { return stack_; }
-  bool isLayer() const { return !(secondLayerName_.empty()); }
+  bool isLayer() const { return !secondLayerName_.empty(); }
   const frString& getSecondLayerName() const { return secondLayerName_; }
   bool hasSecondLayer() const { return (secondLayerNum_ != -1); }
   frLayerNum getSecondLayerNum() const { return secondLayerNum_; }
