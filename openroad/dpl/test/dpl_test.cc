@@ -2262,6 +2262,39 @@ TEST_F(CheckPlacementTest, BackToBackEdgeSpacing)
   EXPECT_EQ(runCheck(/*check_fixed=*/false, /*check_placeable=*/true), "");
 }
 
+TEST_F(CheckPlacementTest, EdgeTypeRange)
+{
+  odb::dbCellEdgeSpacing* rule = odb::dbCellEdgeSpacing::create(db_->getTech());
+  rule->setFirstEdgeType("E");
+  rule->setSecondEdgeType("E");
+  rule->setSpacing(kSiteWidth);
+  // INV_X1 is 2 sites wide; its TOP edge type covers only the second site.
+  odb::dbMaster* master = lib_->findMaster("INV_X1");
+  ASSERT_NE(master, nullptr);
+  master->setFrozen();
+  odb::dbMasterEdgeType* edge = odb::dbMasterEdgeType::create(master);
+  edge->setEdgeDir(odb::dbMasterEdgeType::TOP);
+  edge->setEdgeType("E");
+  edge->setRangeBegin(kSiteWidth);
+  edge->setRangeEnd(2 * kSiteWidth);
+
+  std::shared_ptr<Padding> padding = std::make_shared<Padding>();
+  Grid grid(&logger_);
+  grid.setCore(block_->getCoreArea());
+  grid.examineRows(block_);
+  grid.initGrid(db_.get(), block_, padding, 0, 0);
+  PlacementDRC drc(&logger_, &grid, db_->getTech(), padding.get(), true);
+  Network net(&logger_);
+  net.setCore(block_->getCoreArea());
+  const Master* dpl_master = net.addMaster(master, &grid, &drc);
+
+  const std::vector<MasterEdge>& edges
+      = dpl_master->getEdges(odb::dbOrientType::R0);
+  ASSERT_EQ(edges.size(), 1);
+  EXPECT_EQ(edges[0].getBBox().xMin(), kSiteWidth);
+  EXPECT_EQ(edges[0].getBBox().xMax(), 2 * kSiteWidth);
+}
+
 class SmallDisplacementHopelessTest : public tst::Nangate45Fixture
 {
  protected:
