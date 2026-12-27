@@ -721,7 +721,7 @@ void dbJournal::redo_connectObject()
                    "REDO ECO: connect {} to {}",
                    iterm->getDebugName(),
                    mod_net->getDebugName());
-        iterm->connect(mod_net);
+        impl(iterm)->connectModNetOnly(impl(mod_net));
       }
       break;
     }
@@ -2391,7 +2391,7 @@ void dbJournal::undo_disconnectObject()
       dbModNet* mod_net = nullptr;
       if (mnet_id != 0) {
         mod_net = dbModNet::getModNet(block_, mnet_id);
-        iterm->connect(mod_net);
+        impl(iterm)->connectModNetOnly(impl(mod_net));
       }
       debugPrint(logger_,
                  utl::ODB,
@@ -2424,7 +2424,7 @@ void dbJournal::undo_disconnectObject()
                  bterm->getDebugName());
       if (mnet_id != 0) {
         dbModNet* mnet = dbModNet::getModNet(block_, mnet_id);
-        bterm->connect(mnet);
+        impl(bterm)->connectModNetOnly(impl(mnet));
       }
       break;
     }

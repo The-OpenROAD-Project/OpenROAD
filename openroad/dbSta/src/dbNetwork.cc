@@ -3350,20 +3350,18 @@ void dbNetwork::connectPin(Pin* pin,
     }
   }
 
-  // If replacing an existing flat net while also connecting a hier net,
-  // disconnect the old flat net first so callbacks never observe the old flat
-  // net paired with the new hier net.
-  if (flat_net_db && hier_net_db) {
-    if (iterm && iterm->getNet() && iterm->getNet() != flat_net_db) {
-      iterm->disconnectDbNet();
-    } else if (bterm && bterm->getNet() && bterm->getNet() != flat_net_db) {
-      bterm->disconnectDbNet();
+  if (flat_net_db && hier_net_db && (iterm || bterm)) {
+    // The pin takes exactly this pair of nets. odb drops a different flat net
+    // first, so callbacks never observe the old flat net paired with the new
+    // hier net, and connects the hierarchical net before the flat net, so
+    // inDb*PostConnect sees the complete (dbNet, dbModNet) state on the pin.
+    if (iterm) {
+      iterm->connect(flat_net_db, hier_net_db);
+    } else {
+      bterm->connect(flat_net_db, hier_net_db);
     }
-  }
-
-  // Connect the hierarchical net before the flat net so inDb*PostConnect
-  // sees the complete (dbNet, dbModNet) state on the pin.
-  if (hier_net_db) {
+  } else if (hier_net_db) {
+    // odb also puts the pin on the flat net of the hierarchical net.
     if (iterm) {
       iterm->connect(hier_net_db);
     } else if (bterm) {
@@ -3371,9 +3369,7 @@ void dbNetwork::connectPin(Pin* pin,
     } else if (moditerm) {
       moditerm->connect(hier_net_db);
     }
-  }
-
-  if (flat_net_db) {
+  } else if (flat_net_db) {
     if (iterm) {
       iterm->connect(flat_net_db);
     } else if (bterm) {

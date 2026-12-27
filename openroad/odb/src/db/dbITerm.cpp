@@ -337,7 +337,9 @@ void dbITerm::connect(dbNet* db_net, dbModNet* db_mod_net)
       disconnectDbNet();
     }
   }
-  connect(db_mod_net);
+  if (db_mod_net != nullptr) {
+    impl(this)->connectModNetOnly(impl(db_mod_net));
+  }
   connect(db_net);
 }
 
@@ -454,14 +456,25 @@ void dbITerm::connect(dbModNet* net)
     return;
   }
 
-  _dbITerm* iterm = impl(this);
-  _dbModNet* _mod_net = impl(net);
-  _dbBlock* block = static_cast<_dbBlock*>(iterm->getOwner());
-  _dbInst* inst = iterm->getInst();
+  // A hierarchical net that no pin has given a flat net yet has none, and
+  // the pin keeps its own.
+  if (dbNet* flat_net = net->findRelatedNet();
+      flat_net != nullptr && flat_net != getNet()) {
+    connect(flat_net);
+  }
+  impl(this)->connectModNetOnly(impl(net));
+}
 
-  if (iterm->mnet_ == _mod_net->getId()) {
+void _dbITerm::connectModNetOnly(_dbModNet* mod_net)
+{
+  if (mnet_ == mod_net->getId()) {
     return;
   }
+
+  dbITerm* iterm = pub(this);
+  dbModNet* net = pub(mod_net);
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  _dbInst* inst = getInst();
 
   if (inst->flags_.dont_touch) {
     inst->getLogger()->error(
@@ -474,20 +487,20 @@ void dbITerm::connect(dbModNet* net)
   // If already connected, disconnect just the modnet (so we don't
   // accidentally blow away prior flat net connections)
 
-  if (iterm->mnet_ != 0) {
-    disconnectDbModNet();
+  if (mnet_ != 0) {
+    iterm->disconnectDbModNet();
   }
 
   for (auto callback : block->callbacks_) {
-    callback->inDbITermPreConnectModNet(this, net);
+    callback->inDbITermPreConnectModNet(iterm, net);
   }
 
-  debugPrint(iterm->getImpl()->getLogger(),
+  debugPrint(getImpl()->getLogger(),
              utl::ODB,
              "DB_EDIT",
              1,
              "EDIT: connect {} to {}",
-             iterm->getDebugName(),
+             getDebugName(),
              net->getDebugName());
 
   if (block->journal_) {
@@ -495,15 +508,15 @@ void dbITerm::connect(dbModNet* net)
                             dbITermObj,
                             getId(),
                             0U,  // empty slot for dbNet, just dbModNet
-                            _mod_net->getId());
+                            mod_net->getId());
   }
 
-  iterm->mnet_ = _mod_net->getId();
+  mnet_ = mod_net->getId();
 
-  linkToModNetInFlatOrder<ITermPinLinks>(*iterm, *_mod_net, *block);
+  linkToModNetInFlatOrder<ITermPinLinks>(*this, *mod_net, *block);
 
   for (auto callback : block->callbacks_) {
-    callback->inDbITermPostConnectModNet(this);
+    callback->inDbITermPostConnectModNet(iterm);
   }
 }
 

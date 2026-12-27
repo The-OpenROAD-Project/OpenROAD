@@ -409,7 +409,9 @@ void dbBTerm::connect(dbNet* db_net, dbModNet* modnet)
       disconnectDbNet();
     }
   }
-  connect(modnet);
+  if (modnet != nullptr) {
+    impl(this)->connectModNetOnly(impl(modnet));
+  }
   connect(db_net);
 }
 
@@ -419,17 +421,25 @@ void dbBTerm::connect(dbModNet* mod_net)
     return;
   }
 
-  dbModule* parent_module = mod_net->getParent();
-  _dbBlock* block = impl(parent_module->getOwner());
-  _dbModNet* _mod_net = impl(mod_net);
-  _dbBTerm* bterm = impl(this);
-  if (bterm->mnet_ == _mod_net->getId()) {
+  // A hierarchical net that no pin has given a flat net yet has none, and
+  // the port keeps its own.
+  if (dbNet* flat_net = mod_net->findRelatedNet();
+      flat_net != nullptr && flat_net != getNet()) {
+    connect(flat_net);
+  }
+  impl(this)->connectModNetOnly(impl(mod_net));
+}
+
+void _dbBTerm::connectModNetOnly(_dbModNet* mod_net)
+{
+  if (mnet_ == mod_net->getId()) {
     return;
   }
-  if (bterm->mnet_) {
-    bterm->disconnectModNet(bterm, block);
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  if (mnet_ != 0) {
+    disconnectModNet(this, block);
   }
-  bterm->connectModNet(_mod_net, block);
+  connectModNet(mod_net, block);
 }
 
 void dbBTerm::connect(dbNet* net)
