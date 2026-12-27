@@ -11,9 +11,9 @@
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frMarker.h"
 #include "db/tech/frTechObject.h"
+#include "drcBaseTypes.h"
 #include "drt-global.h"
 #include "drt_compat.h"
-#include "frBaseTypes.h"
 #include "frDesign.h"
 #include "utl/Logger.h"
 
