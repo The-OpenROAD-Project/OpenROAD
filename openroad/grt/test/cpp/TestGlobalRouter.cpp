@@ -6,18 +6,23 @@
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
+#include <map>
 #include <memory>
 #include <optional>
 #include <regex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "est/EstimateParasitics.h"
+#include "grt/GRoute.h"
 #include "grt/GlobalRouter.h"
+#include "grt/PinGridLocation.h"
 #include "grt/Rudy.h"
 #include "gtest/gtest.h"
 #include "odb/PtrSetMap.h"
@@ -26,6 +31,7 @@
 #include "odb/defin.h"
 #include "odb/geom.h"
 #include "sta/NetworkClass.hh"
+#include "sta/Scene.hh"
 #include "sta/SdcClass.hh"
 #include "sta/Units.hh"
 #include "tst/IntegratedFixture.h"
@@ -78,6 +84,101 @@ class GlobalRouterTest : public tst::IntegratedFixture
       bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
     }
     return net;
+  }
+
+  odb::dbNet* setupBufferedClockAndTopPorts(const int clk_layer,
+                                            const int sig_layer)
+  {
+    odb::dbTech* tech = db_->getTech();
+    sta::Scene* scene = sta_->scenes().front();
+    for (int l = 1; l <= 10; ++l) {
+      odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+      EXPECT_NE(layer, nullptr);
+      ep_.setLayerRC(layer, scene, 1.0e5, 1.0e-10);
+      if (odb::dbTechLayer* cut = layer->getUpperLayer()) {
+        ep_.setLayerRC(cut, scene, 5.0, 0.0);
+      }
+    }
+    ep_.setHWireSignalRC(nullptr, scene, 1.0e5, 1.0e-10);
+    ep_.setVWireSignalRC(nullptr, scene, 1.0e5, 1.0e-10);
+    ep_.setHWireClkRC(nullptr, scene, 1.0e5, 1.0e-10);
+    ep_.setVWireClkRC(nullptr, scene, 1.0e5, 1.0e-10);
+
+    const std::vector<std::pair<const char*, int>> ports = {
+        {"clk", clk_layer},
+        {"req_val", sig_layer},
+    };
+    for (const auto& [name, level] : ports) {
+      odb::dbBTerm* bterm = block_->findBTerm(name);
+      odb::dbTechLayer* layer = tech->findRoutingLayer(level);
+      odb::dbBPin* old_bpin = *bterm->getBPins().begin();
+      const odb::Rect box = (*old_bpin->getBoxes().begin())->getBox();
+      const odb::dbPlacementStatus status = old_bpin->getPlacementStatus();
+      odb::dbBPin::destroy(old_bpin);
+      odb::dbBPin* new_bpin = odb::dbBPin::create(bterm);
+      odb::dbBox::create(
+          new_bpin, layer, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+      new_bpin->setPlacementStatus(status);
+    }
+
+    // Buffer clk so clk_root is a non-leaf CLOCK net subject to the clock
+    // ceiling (clk connects straight to DFF_X1/CK in gcd.def).
+    odb::dbBTerm* clk_bterm = block_->findBTerm("clk");
+    odb::dbNet* clk_leaf = block_->findNet("clk");
+    odb::dbNet* clk_root = odb::dbNet::create(block_, "clk_root");
+    clk_bterm->disconnect();
+    clk_bterm->connect(clk_root);
+    odb::dbInst* buf
+        = odb::dbInst::create(block_, db_->findMaster("BUF_X1"), "clk_buf");
+    const odb::Rect die = block_->getDieArea();
+    buf->setLocation(die.xMin() + 20000, die.yMin() + 20000);
+    buf->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    buf->findITerm("A")->connect(clk_root);
+    buf->findITerm("Z")->connect(clk_leaf);
+    sta_->postReadDef(block_);
+
+    sta::PinSet clk_pins(db_network_);
+    clk_pins.insert(db_network_->dbToSta(clk_bterm));
+    sta::FloatSeq waveform;
+    waveform.push_back(0.0);
+    waveform.push_back(1.0e-9);
+    sta_->makeClock(
+        "core_clock", clk_pins, false, 2.0e-9, waveform, "", sta_->cmdMode());
+    clk_root->setSigType(odb::dbSigType::CLOCK);
+    clk_leaf->setSigType(odb::dbSigType::CLOCK);
+    return clk_root;
+  }
+
+  void expectSingleViaStack(odb::dbNet* net,
+                            odb::dbBTerm* bterm,
+                            const int low_layer,
+                            const int high_layer)
+  {
+    const NetRouteMap& routes = grt_.getRoutes();
+    ASSERT_TRUE(routes.contains(net));
+    std::map<std::tuple<int, int, int, int>, int> via_counts;
+    for (const GSegment& seg : routes.at(net)) {
+      if (seg.isVia() && seg.init_layer != seg.final_layer) {
+        const auto [lo, hi] = std::minmax(seg.init_layer, seg.final_layer);
+        via_counts[{seg.init_x, seg.init_y, lo, hi}]++;
+      }
+    }
+    odb::Point target_grid;
+    bool found = false;
+    for (const PinGridLocation& loc : grt_.getPinGridPositions(net)) {
+      if (loc.bterm == bterm) {
+        target_grid = loc.grid_pt;
+        found = true;
+        break;
+      }
+    }
+    ASSERT_TRUE(found);
+    for (int l = low_layer; l < high_layer; ++l) {
+      const std::tuple<int, int, int, int> key{
+          target_grid.x(), target_grid.y(), l, l + 1};
+      EXPECT_EQ(via_counts[key], 1)
+          << "missing/duplicate via " << l << "->" << (l + 1);
+    }
   }
 };
 
@@ -1097,6 +1198,46 @@ TEST_F(GlobalRouterTest, CugrPersistentWireCostViewMatchesFullExtraction)
   EXPECT_LE(round4.rebuilds, 6);
   EXPECT_GT(round4.refreshes, 0);
   EXPECT_GT(round4.view_checks, 0);
+}
+
+TEST_F(GlobalRouterTest, ConnectsTopLevelClockAndPartialPinsAboveCeiling)
+{
+  // clk sits above both the clock ceiling (5) and signal ceiling (8); req_val
+  // sits above the signal ceiling (8) to exercise mid-route 3D partial routes.
+  odb::dbNet* clk_root = setupBufferedClockAndTopPorts(9, 10);
+  grt_.setAllowCongestion(true);
+  grt_.setResistanceAware(true);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(8);
+  grt_.setMinLayerForClock(3);
+  grt_.setMaxLayerForClock(5);
+
+  logger_.redirectStringBegin();
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/true));
+  ASSERT_NO_THROW(ep_.estimateParasitics(est::ParasiticsSrc::kGlobalRouting));
+  const std::string log = logger_.redirectStringEnd();
+  EXPECT_EQ(log.find("EST-0026"), std::string::npos) << log;
+  expectSingleViaStack(clk_root, block_->findBTerm("clk"), 5, 9);
+}
+
+TEST_F(GlobalRouterTest, CugrClockPinAboveClockCeilingHasNoDuplicateVias)
+{
+  // clk sits above the clock ceiling (5) but within the signal ceiling (9);
+  // req_val sits above 9 so CUGR's partial-route path is also checked.
+  odb::dbNet* clk_root = setupBufferedClockAndTopPorts(9, 10);
+  grt_.setUseCUGR(true);
+  grt_.setAllowCongestion(true);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(9);
+  grt_.setMinLayerForClock(3);
+  grt_.setMaxLayerForClock(5);
+
+  logger_.redirectStringBegin();
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/true));
+  ASSERT_NO_THROW(ep_.estimateParasitics(est::ParasiticsSrc::kGlobalRouting));
+  const std::string log = logger_.redirectStringEnd();
+  EXPECT_EQ(log.find("EST-0026"), std::string::npos) << log;
+  expectSingleViaStack(clk_root, block_->findBTerm("clk"), 5, 9);
 }
 
 }  // namespace

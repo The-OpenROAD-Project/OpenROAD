@@ -393,6 +393,11 @@ NetRouteMap GlobalRouter::getPartialRoutes()
         partial_routes_ = cugr_->getRoutes();
         updatePinAccessPoints();
       }
+      for (auto& [db_net, route] : partial_routes_) {
+        if (!route.empty() && route.front().is3DRoute()) {
+          connectTopLevelPins(db_net, route);
+        }
+      }
       net_routes = partial_routes_;
     }
   }
@@ -4743,11 +4748,15 @@ void GlobalRouter::addGuidesForLocalNets(odb::dbNet* db_net,
 
 void GlobalRouter::connectTopLevelPins(odb::dbNet* db_net, GRoute& route)
 {
-  std::vector<Pin>& pins = db_net_map_[db_net]->getPins();
-  for (Pin& pin : pins) {
-    if (pin.getConnectionLayer() > getMaxRoutingLayer()) {
+  Net* net = db_net_map_.at(db_net);
+  // FastRoute clamps clock pins to the clock ceiling (findFastRoutePins);
+  // CUGR clamps pins only to the signal ceiling (Design::clampPinLayerIdx).
+  const int max_layer
+      = use_cugr_ ? getMaxRoutingLayer() : getNetMaxRoutingLayer(net);
+  for (Pin& pin : net->getPins()) {
+    if (pin.getConnectionLayer() > max_layer) {
       odb::Point pin_pos = pin.getOnGridPosition();
-      for (int l = getMaxRoutingLayer(); l < pin.getConnectionLayer(); l++) {
+      for (int l = max_layer; l < pin.getConnectionLayer(); l++) {
         GSegment segment = GSegment(
             pin_pos.x(), pin_pos.y(), l, pin_pos.x(), pin_pos.y(), l + 1);
         route.push_back(segment);
