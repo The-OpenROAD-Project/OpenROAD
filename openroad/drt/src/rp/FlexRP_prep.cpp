@@ -20,6 +20,7 @@
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
 #include "gc/FlexGC.h"
+#include "makeGCOptions.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -132,7 +133,7 @@ void FlexRP::prep_minStepViasCheck()
     // add to polygon edges
     testPin->addPolygonEdges(tmpEdges);
     // check gc minstep violations
-    FlexGCWorker worker(tech_, logger_, router_cfg_);
+    FlexGCWorker worker(tech_, logger_, makeGCOptions(*router_cfg_));
     worker.checkMinStep(testPin);
     const auto& markers = worker.getMarkers();
     if (!markers.empty()) {
@@ -804,7 +805,7 @@ bool FlexRP::hasMinStepViol(const odb::Rect& r1,
   // add to polygon edges
   testPin->addPolygonEdges(tmpEdges);
   // check gc minstep violations
-  FlexGCWorker worker(tech_, logger_, router_cfg_);
+  FlexGCWorker worker(tech_, logger_, makeGCOptions(*router_cfg_));
   worker.checkMinStep(testPin);
   return !worker.getMarkers().empty();
 }

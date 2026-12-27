@@ -38,6 +38,7 @@
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "frRTree.h"
+#include "makeGCOptions.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -3377,7 +3378,7 @@ void FlexDRWorker::init(const frDesign* design)
   initGridGraph(design);
   initMazeIdx();
   std::unique_ptr<FlexGCWorker> gcWorker = std::make_unique<FlexGCWorker>(
-      design->getTech(), logger_, router_cfg_, &gc_ctx_);
+      design->getTech(), logger_, makeGCOptions(*router_cfg_), &gc_ctx_);
   gcWorker->setRouteBox(getRouteBox());
   gcWorker->init(design);
   gcWorker->setEnableSurgicalFix(true);

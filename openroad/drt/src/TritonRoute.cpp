@@ -42,6 +42,7 @@
 #include "gc/DRCCheck.h"
 #include "io/GuideProcessor.h"
 #include "io/io.h"
+#include "makeGCOptions.h"
 #include "odb/db.h"
 #include "odb/dbId.h"
 #include "odb/dbShape.h"
@@ -1268,8 +1269,12 @@ void TritonRoute::fixMaxSpacing(int num_threads)
 void TritonRoute::getDRCMarkers(frList<std::unique_ptr<frMarker>>& markers,
                                 const odb::Rect& requiredDrcBox)
 {
-  drt::getDRCMarkers(
-      design_.get(), logger_, router_cfg_.get(), markers, requiredDrcBox);
+  const DRCCheckOptions options{
+      .gc = makeGCOptions(*router_cfg_),
+      .batch_size = router_cfg_->BATCHSIZE,
+      .max_threads = router_cfg_->MAX_THREADS,
+  };
+  drt::getDRCMarkers(design_.get(), logger_, options, markers, requiredDrcBox);
 }
 
 void TritonRoute::checkDRC(const char* filename,
@@ -1408,11 +1413,11 @@ void TritonRoute::reportDRC(const std::string& file_name,
   drt::reportDRC(design_.get(),
                  db_,
                  logger_,
-                 router_cfg_.get(),
                  file_name,
                  markers,
                  marker_name,
-                 drcBox);
+                 drcBox,
+                 /*warn_no_file=*/router_cfg_->VERBOSE > 0);
 }
 
 std::vector<int> TritonRoute::routeLayerLengths(odb::dbWire* wire) const
