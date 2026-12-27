@@ -72,6 +72,7 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
+    "corner_voltage",
     "inst_power_override",
 ]
 
