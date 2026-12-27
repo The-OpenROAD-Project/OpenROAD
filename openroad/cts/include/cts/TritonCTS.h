@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <memory>
@@ -128,6 +129,8 @@ class TritonCTS
   bool masterExists(const std::string& master) const;
   void populateTritonCTS();
   void destroyClockModNet(sta::Pin* pin_driver);
+  std::string driverModulePath(odb::dbNet* net) const;
+  odb::dbNet* makeClockNet(const std::string& name, odb::dbModule* module);
   void writeClockNetsToDb(TreeBuilder* builder,
                           odb::PtrSet<odb::dbNet>& clkLeafNets);
   void writeClockNDRsToDb();

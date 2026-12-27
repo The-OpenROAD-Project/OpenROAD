@@ -8,7 +8,7 @@ import {
     canonicalShortcut,
     createMenuBar,
     eventShortcut,
-} from '../../src/menu-bar.js';
+} from '../../out/menu-bar.js';
 
 const kDir = '/work/proj[0]';
 const kFile = 'chip $x;y.odb';

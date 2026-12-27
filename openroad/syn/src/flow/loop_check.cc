@@ -6,6 +6,7 @@
 // the state such a loop holds, so loops are rejected rather than mapped.
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <unordered_map>

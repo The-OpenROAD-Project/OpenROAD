@@ -71,7 +71,7 @@ struct FlexDRViaData
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & halfViaEncArea;
+    ar & halfViaEncArea;
   }
   friend class boost::serialization::access;
 };
@@ -360,6 +360,7 @@ class FlexDRWorker
   void setMazeEndIter(int in) { mazeEndIter_ = in; }
   void setRipupMode(RipUpMode in) { ripupMode_ = in; }
   void setFollowGuide(bool in) { followGuide_ = in; }
+  void setStopOnMarkerGrowth(bool in) { stopOnMarkerGrowth_ = in; }
   void setCost(frUInt4 drcCostIn,
                frUInt4 markerCostIn,
                frUInt4 workerFixedShapeCostIn,
@@ -460,7 +461,7 @@ class FlexDRWorker
     }
     auto it = owner2nets_.find(net);
     if (it != owner2nets_.end()) {
-      return &(it->second);
+      return &it->second;
     }
     return nullptr;
   }
@@ -581,9 +582,13 @@ class FlexDRWorker
       boundaryPin_;
   int pinCnt_{0};
   int initNumMarkers_{0};
+  // stop routing once the markers grow far past initNumMarkers_ (stubborn
+  // tiles only, see route_queue_markersGrew)
+  bool stopOnMarkerGrowth_{false};
   std::map<FlexMazeIdx, drAccessPattern*> apSVia_;
-  std::set<FlexMazeIdx> planarHistoryMarkers_;
-  std::set<FlexMazeIdx> viaHistoryMarkers_;
+  std::vector<frMIdx> planarHistoryIdxs_;
+  std::vector<frMIdx> viaHistoryIdxs_;
+  std::vector<FlexMazeIdx> invalidViaHistoryMarkers_;
   std::vector<std::set<FlexMazeIdx>> historyMarkers_;
 
   // local storage
@@ -821,6 +826,7 @@ class FlexDRWorker
   // route_queue
   void route_queue();
   void route_queue_main(std::queue<RouteQueueEntry>& rerouteQueue);
+  bool route_queue_markersGrew(int num_routed);
   void addMinAreaPatches_poly(gcNet* drcNet, drNet* net);
   void cleanUnneededPatches_poly(gcNet* drcNet, drNet* net);
   void modEolCosts_poly(gcNet* net, ModCostType modType);
@@ -988,7 +994,8 @@ class FlexDRWorker
       std::vector<FlexMazeIdx>& connComps,
       FlexMazeIdx& ccMazeIdx1,
       FlexMazeIdx& ccMazeIdx2,
-      odb::Point& centerPt);
+      odb::Point& centerPt,
+      drPin*& srcPin);
   void mazePinInit();
   drPin* routeNet_getNextDst(
       FlexMazeIdx& ccMazeIdx1,
@@ -1000,7 +1007,14 @@ class FlexDRWorker
       std::vector<FlexMazeIdx>& connComps,
       frOrderedIdSet<drPin*>& unConnPins,
       std::map<FlexMazeIdx, frOrderedIdSet<drPin*>>& mazeIdx2unConnPins,
-      bool isFirstConn);
+      bool isFirstConn,
+      drPin* srcPin);
+  // Maze indices of the access points of pin that are strongly connected to
+  // its access point at mi: those on a port that has an access point at mi.
+  // The ports of a pin are only weakly connected, so a route may pass through
+  // the shapes of one port but never from one port to another.
+  std::set<FlexMazeIdx> routeNet_strongApMazeIdx(drPin* pin,
+                                                 const FlexMazeIdx& mi);
   void routeNet_postAstarWritePath(
       drNet* net,
       std::vector<FlexMazeIdx>& points,

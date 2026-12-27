@@ -3,8 +3,12 @@
 
 // lir/HierarchicalNames.h: escaping, splitting and round trips.
 
+#include <array>
+#include <cstddef>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "gmock/gmock.h"
@@ -25,29 +29,24 @@ using ::syn::lir::splitPath;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 
-TEST(HierarchicalNamesTest, MatchesOpenStaDefaults)
+TEST(HierarchicalNamesTest, EscapesDefaultsAndAppendedBrackets)
 {
   EXPECT_EQ(kHierSeparator, '/');
   EXPECT_EQ(kNameEscape, '\\');
-}
 
-TEST(HierarchicalNamesTest, EscapesSeparatorAndEscape)
-{
   EXPECT_EQ(escapeName("q"), "q");
   EXPECT_EQ(escapeName("q[3]"), "q\\[3\\]");
   EXPECT_EQ(escapeName("a/b"), "a\\/b");
   EXPECT_EQ(escapeName("a\\b"), "a\\\\b");
   EXPECT_EQ(escapeName(""), "");
+
   std::string path = "u1/";
   appendEscapedName(path, "x/y");
   EXPECT_EQ(path, "u1/x\\/y");
   std::string path2 = "u1/";
   appendEscapedName(path2, "x[0]");
   EXPECT_EQ(path2, "u1/x\\[0\\]");
-}
 
-TEST(HierarchicalNamesTest, EscapedBracketsDistinctFromAppendedBusSubscripts)
-{
   const std::string escaped = escapeName("w/esc[0]");
   EXPECT_EQ(escaped, R"(w\/esc\[0\])");
   EXPECT_EQ(findValidTrailingBusBracket(escaped), std::nullopt);
@@ -62,73 +61,86 @@ TEST(HierarchicalNamesTest, FormatRegInstNameAppliesTemplateToLeafOnly)
 {
   EXPECT_EQ(formatRegInstName("q"), "q_reg");
   EXPECT_EQ(formatRegInstName("r[4]"), "r_reg[4]");
-  EXPECT_EQ(formatRegInstName("u/q", "ff_%s_inst%s"), "u/ff_q_inst");
-  EXPECT_EQ(formatRegInstName("u/q[3]", "ff_%s_inst%s"), "u/ff_q_inst[3]");
-  EXPECT_EQ(formatRegInstName("u/sub/mem[3][2]", "ff_%s_inst%s"),
-            "u/sub/ff_mem_inst[3][2]");
-  // Escaped '/' inside the leaf component is NOT a hierarchy separator,
-  // whereas an escaped backslash immediately before '/' leaves '/' unescaped.
-  EXPECT_EQ(formatRegInstName(R"(u_a/u_leaf/n\/x\[0\])", "ff_%s_inst%s"),
-            R"(u_a/u_leaf/ff_n\/x\[0\]_inst)");
-  EXPECT_EQ(formatRegInstName(R"(u_a/n\/x\[0\][2])", "ff_%s_inst%s"),
-            R"(u_a/ff_n\/x\[0\]_inst[2])");
-  EXPECT_EQ(formatRegInstName(R"(a\\/q)", "ff_%s_inst%s"), R"(a\\/ff_q_inst)");
-  EXPECT_EQ(formatRegInstName(R"(a\\\/q)", "ff_%s_inst%s"),
-            R"(ff_a\\\/q_inst)");
-  EXPECT_EQ(formatRegInstName(R"(a\\[0])", "ff_%s_inst%s"),
-            R"(ff_a\\_inst[0])");
-  EXPECT_EQ(formatRegInstName(R"(a\\\[0\])", "ff_%s_inst%s"),
-            R"(ff_a\\\[0\]_inst)");
-  // Non-empty suffix after the second %s, single-%s, and literal-suffix
-  // templates also preserve parent prefix and subscripts.
+  EXPECT_EQ(formatRegInstName("q[-4]"), "q_reg[-4]");
+  EXPECT_EQ(formatRegInstName("q[-0]"), "q[-0]_reg");
+  EXPECT_EQ(formatRegInstName("q[-]"), "q[-]_reg");
+  EXPECT_EQ(formatRegInstName("u/"), "u/");
+  EXPECT_EQ(formatRegInstName("u/[0]"), "u/[0]_reg");
+  EXPECT_EQ(formatRegInstName(R"(a\/)"), R"(a\/_reg)");
+
+  constexpr auto kCustom
+      = std::to_array<std::pair<std::string_view, std::string_view>>({
+          {"u/q", "u/ff_q_inst"},
+          {"u/q[3]", "u/ff_q_inst[3]"},
+          {"u/sub/mem[3][2]", "u/sub/ff_mem_inst[3][2]"},
+          {R"(u_a/u_leaf/n\/x\[0\])", R"(u_a/u_leaf/ff_n\/x\[0\]_inst)"},
+          {R"(u_a/n\/x\[0\][2])", R"(u_a/ff_n\/x\[0\]_inst[2])"},
+          {R"(a\\/q)", R"(a\\/ff_q_inst)"},
+          {R"(a\\\/q)", R"(ff_a\\\/q_inst)"},
+          {R"(a\\[0])", R"(ff_a\\_inst[0])"},
+          {R"(a\\\[0\])", R"(ff_a\\\[0\]_inst)"},
+          {"u/a[-1][-2]", "u/ff_a_inst[-1][-2]"},
+      });
+  for (const auto [input, expected] : kCustom) {
+    EXPECT_EQ(formatRegInstName(input, "ff_%s_inst%s"), expected) << input;
+  }
+  EXPECT_EQ(formatRegInstName("", "ff_%s_inst%s"), "");
   EXPECT_EQ(formatRegInstName("u/q[3]", "ff_%s%s_q"), "u/ff_q[3]_q");
   EXPECT_EQ(formatRegInstName("u/q[3]", "ff_%s_inst"), "u/ff_q_inst[3]");
   EXPECT_EQ(formatRegInstName("u/q", "_ff"), "u/q_ff");
   EXPECT_EQ(formatRegInstName("u/q[3]", "_ff"), "u/q_ff[3]");
-  EXPECT_EQ(formatRegInstName("", "ff_%s_inst%s"), "");
-  // Negative bus indices are valid subscripts, while [-], [-0], [-01], etc.
-  // are rejected.
-  EXPECT_EQ(findValidTrailingBusBracket("q[-4]"), 1u);
-  EXPECT_EQ(formatRegInstName("q[-4]"), "q_reg[-4]");
-  EXPECT_EQ(formatRegInstName("u/a[-1][-2]", "ff_%s_inst%s"),
-            "u/ff_a_inst[-1][-2]");
-  EXPECT_EQ(findValidTrailingBusBracket("q[-]"), std::nullopt);
-  EXPECT_EQ(findValidTrailingBusBracket("q[-0]"), std::nullopt);
-  EXPECT_EQ(findValidTrailingBusBracket("q[-01]"), std::nullopt);
-  EXPECT_EQ(findValidTrailingBusBracket("q[--4]"), std::nullopt);
-  EXPECT_EQ(findValidTrailingBusBracket("[-4]"), std::nullopt);
-  EXPECT_EQ(findValidTrailingBusBracket("q[-123456789]"), 1u);
-  EXPECT_EQ(findValidTrailingBusBracket("q[-1234567890]"), std::nullopt);
-  EXPECT_EQ(formatRegInstName("q[-0]"), "q[-0]_reg");
-  EXPECT_EQ(formatRegInstName("q[-]"), "q[-]_reg");
-  // Positive malformed brackets, empty leaf after '/', and trailing '/' cases.
-  EXPECT_EQ(findValidTrailingBusBracket("q[]"), std::nullopt);
-  EXPECT_EQ(findValidTrailingBusBracket("q[01]"), std::nullopt);
-  EXPECT_EQ(findValidTrailingBusBracket("q[abc]"), std::nullopt);
-  EXPECT_EQ(findValidTrailingBusBracket("q[123456789]"), 1u);
-  EXPECT_EQ(findValidTrailingBusBracket("q[1234567890]"), std::nullopt);
-  EXPECT_EQ(findValidTrailingBusBracket("u/[0]"), std::nullopt);
-  EXPECT_EQ(findValidTrailingBusBracket(R"(u\/[0])"), 3u);
-  EXPECT_EQ(formatRegInstName("u/"), "u/");
-  EXPECT_EQ(formatRegInstName("u/[0]"), "u/[0]_reg");
+  // Defense-in-depth: literal template segments escape L-IR metacharacters
+  // without altering parent hierarchy prefixes or trailing bus subscripts.
+  EXPECT_EQ(formatRegInstName("u/q[3]", R"(p/1%s_m\2[0]%s_e])"),
+            R"(u/p\/1q_m\\2\[0\][3]_e\])");
 }
 
-TEST(HierarchicalNamesTest, LeafNameRespectsEscapes)
+TEST(HierarchicalNamesTest, TrailingBusBracketValidationAndBoundaries)
 {
-  EXPECT_EQ(leafName(""), "");
-  EXPECT_EQ(leafName("q"), "q");
-  EXPECT_EQ(leafName("u0/q[3]"), "q[3]");
-  EXPECT_EQ(leafName("u0/sub/_42_"), "_42_");
-  EXPECT_EQ(leafName("u0/"), "");
-  // Escaped '/' belongs to the leaf; escaped '\\' before '/' leaves '/' active.
-  EXPECT_EQ(leafName(R"(foo\/_0_)"), R"(foo\/_0_)");
-  EXPECT_EQ(leafName(R"(u0/foo\/_0_)"), R"(foo\/_0_)");
-  EXPECT_EQ(leafName(R"(a\\/_0_)"), "_0_");
-  EXPECT_EQ(leafName(R"(a\\\/_0_)"), R"(a\\\/_0_)");
+  constexpr auto kValid = std::to_array<std::pair<std::string_view, size_t>>({
+      {"a[0]", 1u},
+      {"a[9]", 1u},
+      {"a[-1]", 1u},
+      {"q[-4]", 1u},
+      {"q[-123456789]", 1u},
+      {"q[123456789]", 1u},
+      {R"(u\/[0])", 3u},
+      {R"(a\\\\[0])", 5u},
+  });
+  for (const auto [text, pos] : kValid) {
+    EXPECT_EQ(findValidTrailingBusBracket(text), pos) << text;
+  }
+
+  constexpr auto kInvalid = std::to_array<std::string_view>({
+      "",         "[0]",      "ab[]",          "ab0]",
+      "a[/]",     "a[:]",     "a[-/]",         "a[-:]",
+      R"(a[0\])", R"(a\[0])", "q[-]",          "q[-0]",
+      "q[-01]",   "q[--4]",   "[-4]",          "q[-1234567890]",
+      "q[01]",    "q[abc]",   "q[1234567890]", "u/[0]",
+  });
+  for (const std::string_view text : kInvalid) {
+    EXPECT_EQ(findValidTrailingBusBracket(text), std::nullopt) << text;
+  }
 }
 
-TEST(HierarchicalNamesTest, SplitsAndUnescapes)
+TEST(HierarchicalNamesTest, LeafNameSplitAndComposedPathRoundTrip)
 {
+  constexpr auto kLeaves
+      = std::to_array<std::pair<std::string_view, std::string_view>>({
+          {"", ""},
+          {"q", "q"},
+          {"u0/q[3]", "q[3]"},
+          {"u0/sub/_42_", "_42_"},
+          {"u0/", ""},
+          {R"(foo\/_0_)", R"(foo\/_0_)"},
+          {R"(u0/foo\/_0_)", R"(foo\/_0_)"},
+          {R"(a\\/_0_)", "_0_"},
+          {R"(a\\\/_0_)", R"(a\\\/_0_)"},
+      });
+  for (const auto [path, expected] : kLeaves) {
+    EXPECT_EQ(leafName(path), expected) << path;
+  }
+
   EXPECT_THAT(splitPath(""), IsEmpty());
   EXPECT_THAT(splitPath("q"), ElementsAre("q"));
   EXPECT_THAT(splitPath("u1/u2/q[3]"), ElementsAre("u1", "u2", "q[3]"));
@@ -139,11 +151,8 @@ TEST(HierarchicalNamesTest, SplitsAndUnescapes)
   EXPECT_THAT(splitPath(R"(a\\\/b)"), ElementsAre(R"(a\/b)"));
   EXPECT_THAT(splitPath(R"(a\\\\/b)"), ElementsAre(R"(a\\)", "b"));
   EXPECT_THAT(splitPath("a/"), ElementsAre("a", ""));
-  EXPECT_THAT(splitPath("a\\"), ElementsAre("a\\"));  // trailing escape
-}
+  EXPECT_THAT(splitPath("a\\"), ElementsAre("a\\"));
 
-TEST(HierarchicalNamesTest, ComposedPathsRoundTrip)
-{
   const std::vector<std::string> segments
       = {"top", "u/0", "plain", "back\\slash", "q[7]"};
   std::string path;

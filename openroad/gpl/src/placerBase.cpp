@@ -56,29 +56,11 @@ static int64_t getOverlapWithCoreArea(Die& die, Instance& inst);
 Instance::Instance() = default;
 
 // for movable real instances
-Instance::Instance(odb::dbInst* db_inst,
-                   PlacerBaseCommon* pbc,
-                   utl::Logger* logger)
-    : Instance()
+Instance::Instance(odb::dbInst* db_inst, PlacerBaseCommon* pbc) : Instance()
 {
   inst_ = db_inst;
   copyDbLocation(pbc);
-
-  // Masters more than row_limit rows tall are treated as macros
-  constexpr int row_limit = 6;
-  dbBox* bbox = db_inst->getBBox();
-
-  if (db_inst->getMaster()->getType().isBlock()) {
-    is_macro_ = true;
-  } else if (bbox->getDY() > row_limit * pbc->siteSizeY()) {
-    is_macro_ = true;
-    logger->warn(GPL,
-                 134,
-                 "Master {} is not marked as a BLOCK in LEF but is more "
-                 "than {} rows tall.  It will be treated as a macro.",
-                 db_inst->getMaster()->getName(),
-                 row_limit);
-  }
+  is_macro_ = db_inst->isBlock();
 }
 
 // for dummy instances
@@ -515,14 +497,13 @@ odb::Point Pin::computeOffset(odb::dbMTerm* mterm, const int orient)
 
 void Pin::updateCoordi(odb::dbITerm* iTerm, const odb::Point& offset)
 {
-  odb::dbInst* inst = iTerm->getInst();
-  odb::dbMaster* master = inst->getMaster();
-  const int instCenterX = master->getWidth() / 2;
-  const int instCenterY = master->getHeight() / 2;
+  // The offset is from the placed instance's center, which for a 90-degree
+  // rotation is not xMin + master width / 2.
+  const Rect inst_bbox = iTerm->getInst()->getBBox()->getBox();
   offsetCx_ = offset.x();
   offsetCy_ = offset.y();
-  cx_ = inst->getBBox()->xMin() + instCenterX + offsetCx_;
-  cy_ = inst->getBBox()->yMin() + instCenterY + offsetCy_;
+  cx_ = inst_bbox.xCenter() + offsetCx_;
+  cy_ = inst_bbox.yCenter() + offsetCy_;
 }
 
 //
@@ -842,7 +823,7 @@ void PlacerBaseCommon::init()
       continue;
     }
 
-    Instance temp_inst(db_inst, this, log_);
+    Instance temp_inst(db_inst, this);
     odb::dbBox* inst_bbox = db_inst->getBBox();
     if (inst_bbox->getDY() > die_.coreDy()) {
       log_->error(GPL,
@@ -1220,11 +1201,9 @@ void PlacerBase::init(bool check_density)
       placeInsts_.push_back(inst);
       int64_t instArea = inst->getArea();
       placeInstsArea_ += instArea;
-      // ePlace macros are defined as taller than 6 rows
-      if (inst->dy() > siteSizeY_ * 6) {
+      if (inst->isMacro()) {
         large_insts_area_ += instArea;
       } else {
-        // smaller or equal height cells go into std_insts_area_
         std_insts_area_ += instArea;
       }
     }

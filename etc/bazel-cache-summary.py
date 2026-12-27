@@ -156,9 +156,9 @@ def summarize_log(path, top):
         "  execution log; the build's 'INFO: N processes:' line counts those too."
     )
 
-    if executed and top != 0:
+    if executed:
         executed.sort(reverse=True)
-        shown = executed if top < 0 else executed[:top]
+        shown = executed[:top] if top > 0 else executed
         print(f"\nSlowest of the {len(executed):,} spawns that ran for real:")
         for wall, mnemonic, name in shown:
             print(f"  {wall:>8.1f}s  {mnemonic:<14} {name}")

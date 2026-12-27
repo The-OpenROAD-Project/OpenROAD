@@ -41,6 +41,7 @@
 #include "MoveGenerator.hh"
 #include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
+#include "ParallelEvalState.hh"
 #include "Rebuffer.hh"
 #include "RebufferMtCandidate.hh"
 #include "RebufferMtGenerator.hh"
@@ -64,6 +65,7 @@
 #include "est/EstimateParasitics.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "policy/OptimizationPolicy.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/Fuzzy.hh"
@@ -352,11 +354,13 @@ class ResizerTestPeer
   }
 
   // === BottleneckAnalysis ===================================================
-  // The vertex deficit and accumulated downstream endpoint deficits.
+  // The vertex deficit, the accumulated downstream endpoint deficits and the
+  // accumulated upstream startpoint deficits.
   struct ConeDeficits
   {
     float slack_deficit;
     float endpoint_deficit_sum;
+    float startpoint_deficit_sum;
   };
   static std::optional<ConeDeficits> coneDeficits(
       const BottleneckAnalysis& analysis,
@@ -368,7 +372,8 @@ class ResizerTestPeer
     }
     const BottleneckAnalysis::Node& node = analysis.nodes_[node_index];
     return ConeDeficits{.slack_deficit = node.slack_deficit,
-                        .endpoint_deficit_sum = node.endpoint_deficit_sum};
+                        .endpoint_deficit_sum = node.endpoint_deficit_sum,
+                        .startpoint_deficit_sum = node.startpoint_deficit_sum};
   }
 };
 

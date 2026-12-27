@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -1098,6 +1099,9 @@ static boost::json::object serializeProperty(
     boost::json::array children;
     children.reserve(sel_set->size());
     for (const auto& sel : *sel_set) {
+      if (!sel) {
+        continue;
+      }
       boost::json::object child;
       int id = storeSelectable(selectables, sel);
       child["name"] = sel.getName();
@@ -1942,6 +1946,7 @@ static boost::json::object serializeHeatMapOption(
 static boost::json::object serializeHeatMap(web::HeatMapDataSource& source,
                                             const bool active)
 {
+  const std::scoped_lock lock(source.useMutex());
   if (active) {
     source.ensureMap();
   }
@@ -5492,6 +5497,13 @@ void TimingHandler::registerRequests(RequestDispatcher& d)
         });
 }
 
+static ClockMode requestedClockMode(const boost::json::object& json)
+{
+  return jsonOr<std::string>(json, "clock_mode", "capture") == "launch"
+             ? ClockMode::kLaunch
+             : ClockMode::kCapture;
+}
+
 // The report a request's options select.  A highlight reruns the report its
 // path came from, so both requests must read the options the same way.
 static std::vector<TimingPathSummary> requestedReport(
@@ -5508,7 +5520,8 @@ static std::vector<TimingPathSummary> requestedReport(
           jsonOr<double>(json, "slack_max", std::numeric_limits<float>::max())),
       jsonOr(json, "unconstrained", false),
       jsonOr<std::vector<std::string>>(json, "path_groups", {}),
-      jsonOr<std::string>(json, "clock_name", ""));
+      jsonOr<std::string>(json, "clock_name", ""),
+      requestedClockMode(json));
 }
 
 WebSocketResponse TimingHandler::handleTimingReport(const WebSocketRequest& req)
@@ -5819,7 +5832,8 @@ WebSocketResponse TimingHandler::handleSlackHistogram(
     auto histogram = timing_report_->getSlackHistogram(
         req.json.at("is_setup").as_bool(),
         jsonOr<std::string>(req.json, "clock_name", ""),
-        path_groups);
+        path_groups,
+        requestedClockMode(req.json));
     writePayload(resp, serializeSlackHistogram(histogram));
   } catch (const std::exception& e) {
     resp.type = WebSocketResponse::kError;
@@ -7038,6 +7052,7 @@ WebSocketResponse TileHandler::handleSetActiveHeatMap(
     if (!state.active_heatmap.empty()) {
       auto current = state.heatmaps.find(state.active_heatmap);
       if (current != state.heatmaps.end()) {
+        const std::scoped_lock source_lock(current->second->useMutex());
         current->second->onHide();
       }
     }
@@ -7055,6 +7070,7 @@ WebSocketResponse TileHandler::handleSetActiveHeatMap(
 
     const std::string json = buildHeatMapsPayloadLocked(state);
     if (shown != nullptr) {
+      const std::scoped_lock source_lock(shown->useMutex());
       shown->onShow();
     }
     resp.payload.assign(json.begin(), json.end());
@@ -7082,6 +7098,7 @@ WebSocketResponse TileHandler::handleSetHeatMap(const WebSocketRequest& req,
     }
 
     auto& source = *source_itr->second;
+    std::unique_lock<std::mutex> source_lock(source.useMutex());
     if (option == "rebuild") {
       source.destroyMap();
       source.ensureMap();
@@ -7112,6 +7129,8 @@ WebSocketResponse TileHandler::handleSetHeatMap(const WebSocketRequest& req,
       }
       source.setSettings(settings);
     }
+    // The payload takes each source's lock again.
+    source_lock.unlock();
 
     const std::string json = buildHeatMapsPayloadLocked(state);
     resp.payload.assign(json.begin(), json.end());

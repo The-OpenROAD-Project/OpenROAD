@@ -13,6 +13,7 @@ TESTS = [
     "make_parasitics5",
     "make_parasitics6",
     "make_parasitics7",
+    "make_parasitics8",
     "prima_net_recycle",
     "set_wire_rc_tech",
     "set_wire_rc_tech_errors",

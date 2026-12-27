@@ -20,6 +20,7 @@
 #include "syn/lir/Ids.h"
 #include "syn/lir/Module.h"
 #include "syn/lir/ModuleBuilder.h"
+#include "syn/lir/ModuleEditObserver.h"
 #include "syn/lir/NameInterner.h"
 #include "syn/lir/ObjAttributes.h"
 #include "syn/lir/Op.h"
@@ -37,13 +38,16 @@ using ::syn::lir::checkWellFormed;
 using ::syn::lir::ConstId;
 using ::syn::lir::Design;
 using ::syn::lir::FanoutIndex;
+using ::syn::lir::IdRemap;
 using ::syn::lir::LibCellId;
 using ::syn::lir::ModId;
 using ::syn::lir::Module;
 using ::syn::lir::ModuleAttributes;
 using ::syn::lir::ModuleBuilder;
+using ::syn::lir::ModuleEditObserver;
 using ::syn::lir::NameId;
 using ::syn::lir::NameInterner;
+using ::syn::lir::NameKind;
 using ::syn::lir::ObjAttributes;
 using ::syn::lir::ObjId;
 using ::syn::lir::Op;
@@ -703,7 +707,7 @@ TEST(DesignTest, SetModuleAttributesInPlace)
             absl::StatusCode::kFailedPrecondition);
 }
 
-TEST(DesignTest, LoggerAccessorAndOpenRoadLogCall)
+TEST(DesignTest, LoggerAccessorAndRegNameTemplate)
 {
   Design design(kCheckWellFormed);
   EXPECT_EQ(design.logger(), utl::Logger::defaultLogger());  // never null
@@ -716,6 +720,49 @@ TEST(DesignTest, LoggerAccessorAndOpenRoadLogCall)
 
   Design with_logger(kCheckWellFormed, &logger);
   EXPECT_EQ(with_logger.logger(), &logger);
+
+  EXPECT_EQ(design.regNameTemplate(), "%s_reg%s");
+  const uint64_t default_checksum = design.checksum();
+  for (const std::string_view valid : {"reg_%s%s", "%s_ff", "_ff", "%s_ff%s"}) {
+    const absl::Status status = design.setRegNameTemplate(valid);
+    ASSERT_TRUE(status.ok()) << valid << ": " << status;
+    EXPECT_EQ(design.regNameTemplate(), valid);
+    EXPECT_NE(design.checksum(), default_checksum) << valid;
+  }
+
+  // Invalid templates leave the active non-default template and checksum
+  // intact.
+  const uint64_t custom_checksum = design.checksum();
+  for (const std::string_view invalid : {
+           std::string_view(""),         std::string_view("a\0b", 3),
+           std::string_view("%s_%s_%s"), std::string_view("%s%s%s"),
+           std::string_view("%d_reg"),   std::string_view("%%_reg"),
+           std::string_view("reg_%"),    std::string_view("%s _reg"),
+           std::string_view("%s\t_reg"), std::string_view("%s\n"),
+           std::string_view("\x01%s"),   std::string_view("\x7f%s"),
+           std::string_view("\x80%s"),   std::string_view("u/%s_reg"),
+           std::string_view("a\\%s"),    std::string_view("%s[0]"),
+           std::string_view("%s]"),      std::string_view("%s{"),
+           std::string_view("%s}"),
+       }) {
+    const absl::Status status = design.setRegNameTemplate(invalid);
+    EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument) << invalid;
+    EXPECT_EQ(design.regNameTemplate(), "%s_ff%s");
+    EXPECT_EQ(design.checksum(), custom_checksum);
+  }
+  ASSERT_TRUE(design.setRegNameTemplate("%s_reg%s").ok());
+  EXPECT_EQ(design.checksum(), default_checksum);
+}
+
+TEST(ModuleEditObserverTest, DefaultCallbacksAreNoOps)
+{
+  ModuleEditObserver observer;
+  observer.onRename(ObjId(0), NameKind::kNet, NameId(1), NameId(2));
+  observer.onAliasDropped(ObjId(0), NameId(1), NameId(2));
+  observer.onReplace(ObjId(0), ObjId(1));
+  observer.onRemove(ObjId(0));
+  observer.onUngroup(ObjId(0), NameId(1));
+  observer.onRemap(IdRemap::identity());
 }
 
 // Object, module, and design checksums do not depend on the unordered pool

@@ -4,9 +4,9 @@
 import './setup-dom.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { showFindDialog, showGotoDialog } from '../../src/search-nav.js';
-import { dbuToLatLng, dbuRectToBounds } from '../../src/coordinates.js';
-import { formatDbu, parseDbu, unitLabel } from '../../src/ui-utils.js';
+import { showFindDialog, showGotoDialog } from '../../out/search-nav.js';
+import { dbuToLatLng, dbuRectToBounds } from '../../out/coordinates.js';
+import { formatDbu, parseDbu, unitLabel } from '../../out/ui-utils.js';
 
 const wait = () => new Promise((r) => setTimeout(r, 0));
 

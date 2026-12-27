@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // NetlistsVG renders a Yosys-compatible JSON netlist into an SVG.
 

@@ -20,6 +20,8 @@
 #include "TestResizerMtFixture.hh"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/geom.h"
+#include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
@@ -215,6 +217,77 @@ TEST_F(TestSplitLoadMt, ApplyMovesTheLoadsOfTheSplit)
   std::ranges::sort(buffer_loads);
   std::ranges::sort(moved);
   EXPECT_EQ(buffer_loads, moved);
+}
+
+// The split moves the far loads, so the target net loses the wire to them and
+// the new net gains its own, both by the half perimeters of the pin boxes.
+TEST_F(TestSplitLoadMt, PrepareInputsMeasuresWiresInBothDirections)
+{
+  placeInst("split_drv", 10000, 10000);
+  for (int i = 0; i < kLoadCount; ++i) {
+    // The first five loads move; they sit far up and right of the others.
+    const bool moves = i < 5;
+    const std::string load = "load" + std::to_string(i);
+    placeInst(load.c_str(),
+              (moves ? 40000 : 12000) + 1000 * i,
+              (moves ? 90000 : 11000) + 2000 * i);
+  }
+  resizer_.updateParasiticsAndTiming();
+  Target target = makeSplitTarget();
+  ASSERT_TRUE(target.estimator_context.has_value());
+  MoveCommitter committer(resizer_);
+  const OptimizerRunConfig run_config;
+  const OptimizationPolicyConfig policy_config;
+  SplitLoadMtGenerator generator(
+      makeGeneratorContext(resizer_, committer, run_config, policy_config));
+  generator.prepareInputs(target);
+  ASSERT_NE(target.split_load_input, nullptr);
+  const SplitLoadMtInput& input = *target.split_load_input;
+  ASSERT_EQ(input.load_pins.size(), 5u);
+
+  // The box of the driver and the pins of net fan that `use_moved` selects.
+  const sta::Network* network = sta_->network();
+  const auto box = [&](const bool use_kept, const bool use_moved) {
+    const odb::Point drvr = db_network_->location(target.driver_pin);
+    odb::Rect rect(drvr, drvr);
+    std::unique_ptr<sta::PinConnectedPinIterator> pins(
+        network->connectedPinIterator(target.driver_pin));
+    while (pins->hasNext()) {
+      const sta::Pin* pin = pins->next();
+      const bool moved
+          = std::ranges::find(input.load_pins, pin) != input.load_pins.end();
+      if (network->isLoad(pin) && !network->isHierarchical(pin)
+          && (moved ? use_moved : use_kept)) {
+        rect.merge(db_network_->location(pin));
+      }
+    }
+    return rect;
+  };
+  const odb::Rect all_box = box(true, true);
+  const odb::Rect kept_box = box(true, false);
+  const odb::Rect moved_box = box(false, true);
+  ASSERT_GT(all_box.dx(), kept_box.dx());
+  ASSERT_GT(all_box.dy(), kept_box.dy());
+
+  const double cap_per_dbu = 1.0e-10 * resizer_.dbuToMeters(1);
+  const double saved
+      = cap_per_dbu
+        * (all_box.dx() + all_box.dy() - kept_box.dx() - kept_box.dy());
+  const double moved_wire = cap_per_dbu * (moved_box.dx() + moved_box.dy());
+  EXPECT_NEAR(input.target_wire_cap_saved, saved, 1e-3 * saved);
+  EXPECT_NEAR(input.moved_wire_cap, moved_wire, 1e-3 * moved_wire);
+
+  // The target trades the moved pins and their wire for one buffer input.
+  const float pin_cap = db_network_->findLibertyCell("BUF_X1")
+                            ->findLibertyPort("A")
+                            ->capacitance();
+  EXPECT_NEAR(input.moved_pin_cap, 5 * pin_cap, 1e-3 * pin_cap);
+  sta::LibertyPort* buffer_in = nullptr;
+  sta::LibertyPort* buffer_out = nullptr;
+  input.resized_cell->bufferPorts(buffer_in, buffer_out);
+  EXPECT_NEAR(input.target_load_delta,
+              buffer_in->capacitance() - input.moved_pin_cap - saved,
+              1e-3 * saved);
 }
 
 }  // namespace rsz

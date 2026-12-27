@@ -352,27 +352,20 @@ void IpChecker::checkPinRoutingGridAlignment(odb::dbMaster* master)
 
     bool is_horizontal
         = (layer->getDirection() == odb::dbTechLayerDir::HORIZONTAL);
-    int num_patterns = is_horizontal ? track_grid->getNumGridPatternsY()
-                                     : track_grid->getNumGridPatternsX();
-    if (num_patterns == 0) {
+    const std::vector<odb::dbTrackGrid::Pattern> patterns
+        = track_grid->getGridPatterns(is_horizontal
+                                          ? odb::dbTechLayerDir::HORIZONTAL
+                                          : odb::dbTechLayerDir::VERTICAL);
+    if (patterns.empty()) {
       continue;
     }
 
     std::vector<int> origins;
     int effective_pitch = 0;
-    for (int i = 0; i < num_patterns; i++) {
-      int origin = 0;
-      int line_count = 0;
-      int pitch = 0;
-      if (is_horizontal) {
-        track_grid->getGridPatternY(i, origin, line_count, pitch);
-      } else {
-        track_grid->getGridPatternX(i, origin, line_count, pitch);
-      }
-
-      if (pitch > 0) {
-        effective_pitch = std::gcd(effective_pitch, pitch);
-        origins.push_back(origin);
+    for (const odb::dbTrackGrid::Pattern& pattern : patterns) {
+      if (pattern.step > 0) {
+        effective_pitch = std::gcd(effective_pitch, pattern.step);
+        origins.push_back(pattern.origin);
       }
     }
 

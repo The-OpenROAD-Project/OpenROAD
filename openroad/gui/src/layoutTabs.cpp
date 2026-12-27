@@ -17,6 +17,7 @@
 #include "layoutViewer.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "options.h"
 #include "utl/Logger.h"
 #include "web/core.h"
 

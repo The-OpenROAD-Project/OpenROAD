@@ -41,7 +41,7 @@ class InsertBufferDialog : public QDialog
   void toggleOkButton();
   void handlePinClicked(QListWidgetItem* item);
 
- private:
+ private:  // NOLINT(readability-redundant-access-specifiers)
   void populatePins();
   void populateMasters();
 

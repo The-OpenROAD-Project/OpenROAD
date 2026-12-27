@@ -583,7 +583,7 @@ dbNet* dbModNet::findRelatedNet() const
   return nullptr;
 }
 
-void dbModNet::checkSanity() const
+void dbModNet::checkSanityDrivers() const
 {
   std::vector<std::string> drvr_info_list;
   dbUtil::findBTermDrivers(this, drvr_info_list);
@@ -592,12 +592,17 @@ void dbModNet::checkSanity() const
   dbUtil::findModITermDrivers(this, drvr_info_list);
 
   dbUtil::checkNetSanity(this, drvr_info_list);
+}
+
+void dbModNet::checkSanity() const
+{
+  checkSanityDrivers();
 
   // Check name collision with flat nets
   checkSanityNameCollision();
 }
 
-void dbModNet::checkSanityNameCollision() const
+dbNet* dbModNet::findNameCollision() const
 {
   dbModule* module = getParent();
   dbBlock* block = module->getOwner();
@@ -645,17 +650,27 @@ void dbModNet::checkSanityNameCollision() const
                 || !getModITerms().empty() || !getModBTerms().empty())) {
           continue;
         }
-        utl::Logger* logger = getImpl()->getLogger();
-        logger->error(utl::ODB,
-                      494,
-                      "SanityCheck: ModNet '{}' in module '{}' has a name "
-                      "collision with flat net '{}'.",
-                      getHierarchicalName(),
-                      module->getName(),
-                      net->getConstName());
+        return net;
       }
     }
   }
+  return nullptr;
+}
+
+void dbModNet::checkSanityNameCollision() const
+{
+  dbNet* net = findNameCollision();
+  if (net == nullptr) {
+    return;
+  }
+  utl::Logger* logger = getImpl()->getLogger();
+  logger->error(utl::ODB,
+                494,
+                "SanityCheck: ModNet '{}' in module '{}' has a name "
+                "collision with flat net '{}'.",
+                getHierarchicalName(),
+                getParent()->getName(),
+                net->getConstName());
 }
 
 void dbModNet::mergeModNet(dbModNet* in_modnet)

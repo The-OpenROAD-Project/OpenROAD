@@ -3,6 +3,8 @@
 
 #include "SizeUpMtGenerator.hh"
 
+#include <cstddef>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>

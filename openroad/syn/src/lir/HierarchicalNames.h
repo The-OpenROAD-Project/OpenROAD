@@ -46,7 +46,8 @@ std::optional<size_t> findValidTrailingBusBracket(std::string_view name);
 // Formats an inferred register instance name by applying `reg_template` to the
 // leaf base of `q_name`, preserving parent paths and trailing bus subscripts.
 // Up to two "%s" placeholders map to (leaf base, trailing subscripts); a
-// template with no "%s" is inserted between base and subscripts.
+// template with no "%s" is inserted between base and subscripts. Literal
+// template segments are escaped via appendEscapedName().
 std::string formatRegInstName(std::string_view q_name,
                               std::string_view reg_template
                               = kDefaultRegNameTemplate);

@@ -30,13 +30,14 @@ full-chip integration tests (which may need special handling in Step 2).
 
 ## 2. Run Mull across the module's test suite
 
-Always scope `MULL_INCLUDE_PATH` to `openroad/MODULE` — without it, Mull also
-mutates transitive dependencies (`odb`, `utl`, etc.), multiplying runtime by
-5–10x and flooding the report with out-of-scope survivors.
+Mull mutates only the module's own code by default: the runner wrapper sets
+`MULL_INCLUDE_PATH` to `openroad/MODULE/` for tests under `//openroad/MODULE/`.
+Leave it unset here. Setting it empty also mutates transitive dependencies
+(`odb`, `utl`, etc.), multiplying runtime by 5–10x and flooding the report with
+out-of-scope survivors.
 
 ```bash
 bazelisk test --config=mull-report \
-  --test_env=MULL_INCLUDE_PATH=openroad/MODULE \
   --test_output=errors --keep_going --nocache_test_results \
   <all cc_test targets from step 1>
 ```

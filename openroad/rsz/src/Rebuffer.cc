@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "BufferedNet.hh"
+#include "OptimizerTypes.hh"
 #include "RebufferPlannerPool.hh"
 #include "RepairSetupProfiler.hh"
 #include "boost/functional/hash.hpp"

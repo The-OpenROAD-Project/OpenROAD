@@ -27,8 +27,8 @@ import {
     TILE_SIZE_CSS, STATIC_TILE_SIZE_CSS, quantizeDpr, tileDevicePx,
     tileSizeCss, useStaticTileSize, useDeviceExactTileSize,
     withDeviceExactTileSize, buildTileRequestFor, tileSizeFields,
-} from '../../src/tile-request.js';
-import { deviceResidualCss } from '../../src/device-pixels.js';
+} from '../../out/tile-request.js';
+import { deviceResidualCss } from '../../out/device-pixels.js';
 
 // What browsers report. 1.6666666269302368 is verbatim from the display this
 // bug was found on: a float32 5/3, which is why nothing here is bit-exact.

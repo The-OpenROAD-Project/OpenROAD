@@ -1521,33 +1521,29 @@ NETS 179 ;
       NEW metal3 ( 101650 4340 ) ( 102110 * )
       NEW metal3 ( 102110 4340 ) ( * 4620 )
       NEW metal3 ( 102110 4620 ) ( 112190 * )
-      NEW metal3 ( 111910 12180 ) ( 112190 * )
-      NEW metal2 ( 111910 12180 ) ( * 12460 )
       NEW metal3 ( 101650 12460 ) ( 102410 * )
       NEW metal2 ( 101650 12460 ) ( * 15540 )
+      NEW metal3 ( 111910 12180 ) ( 112190 * )
+      NEW metal2 ( 111910 12180 ) ( * 12460 )
       NEW metal2 ( 102410 4620 ) ( * 12460 )
       NEW metal4 ( 112190 4620 ) ( * 12180 )
       NEW metal3 ( 112190 4620 ) via3_2
       NEW metal1 ( 101650 4340 ) via1_4
       NEW metal2 ( 101650 4340 ) via2_5
       NEW metal2 ( 102410 4620 ) via2_5
-      NEW metal3 ( 112190 12180 ) via3_2
-      NEW metal2 ( 111910 12180 ) via2_5
-      NEW metal1 ( 111910 12460 ) via1_4
       NEW metal2 ( 102410 12460 ) via2_5
       NEW metal2 ( 101650 12460 ) via2_5
-      NEW metal1 ( 101650 15540 ) via1_4 ;
+      NEW metal1 ( 101650 15540 ) via1_4
+      NEW metal3 ( 112190 12180 ) via3_2
+      NEW metal2 ( 111910 12180 ) via2_5
+      NEW metal1 ( 111910 12460 ) via1_4 ;
     - addr_w[1] ( PIN addr_w[1] ) ( decoder_p0.inv_p0_a1 A ) ( decoder_p0.and_pre_a1_0_3 A2 ) ( decoder_p0.and_pre_a1_0_2 A2 ) + USE SIGNAL
       + ROUTED metal3 ( 110770 6860 ) ( 111910 * )
       NEW metal2 ( 110770 6860 ) ( * 8540 )
       NEW metal3 ( 102030 8540 ) ( 110770 * )
       NEW metal2 ( 102030 8540 ) ( * 9940 )
       NEW metal3 ( 111910 6860 ) ( 113170 * 0 )
-      NEW metal2 ( 102030 12180 ) ( 102090 * )
-      NEW metal2 ( 102090 12180 ) ( * 12740 )
-      NEW metal2 ( 102030 12740 ) ( 102090 * )
-      NEW metal2 ( 102030 12740 ) ( * 15540 )
-      NEW metal2 ( 102030 9940 ) ( * 12180 )
+      NEW metal2 ( 102030 9940 ) ( * 15540 )
       NEW metal1 ( 102030 9940 ) via1_4
       NEW metal1 ( 111910 6860 ) via1_4
       NEW metal2 ( 111910 6860 ) via2_5
@@ -1594,14 +1590,15 @@ NETS 179 ;
       + ROUTED metal2 ( 99370 1260 ) ( 100130 * )
       NEW metal3 ( 100130 1260 ) ( 102790 * )
       NEW metal3 ( 99370 12460 ) ( 100130 * )
+      NEW metal2 ( 100130 12460 ) ( * 12600 )
       NEW metal2 ( 99370 1260 ) ( * 12460 )
       NEW metal1 ( 100130 1260 ) via1_4
       NEW metal1 ( 102790 1260 ) via1_4
       NEW metal2 ( 102790 1260 ) via2_5
       NEW metal2 ( 100130 1260 ) via2_5
       NEW metal2 ( 99370 12460 ) via2_5
-      NEW metal1 ( 100130 12460 ) via1_4
-      NEW metal2 ( 100130 12460 ) via2_5 ;
+      NEW metal2 ( 100130 12460 ) via2_5
+      NEW metal1 ( 100130 12600 ) via1_4 ;
     - decoder_p0.pre_a1_0_1 ( decoder_p0.and_pre_a1_0_1 ZN ) ( decoder_p0.and_word5 A1 ) ( decoder_p0.and_word1 A1 ) + USE SIGNAL
       + ROUTED metal2 ( 100130 4340 ) ( * 6020 )
       NEW metal2 ( 99750 6020 ) ( 100130 * )
@@ -1609,10 +1606,14 @@ NETS 179 ;
       NEW metal2 ( 99750 7140 ) ( 100130 * )
       NEW metal2 ( 100130 7140 ) ( * 9380 )
       NEW metal2 ( 99750 9380 ) ( 100130 * )
+      NEW metal2 ( 99750 9380 ) ( * 10500 )
+      NEW metal2 ( 99750 10500 ) ( 100130 * )
       NEW metal3 ( 100130 5180 ) ( 102790 * )
+      NEW metal2 ( 100130 10500 ) ( * 11400 )
+      NEW metal2 ( 99750 11400 ) ( 100130 * )
+      NEW metal2 ( 99750 11400 ) ( * 13020 )
       NEW metal2 ( 99750 13020 ) ( 100130 * )
       NEW metal2 ( 100130 13020 ) ( * 15540 )
-      NEW metal2 ( 99750 9380 ) ( * 13020 )
       NEW metal1 ( 100130 4340 ) via1_4
       NEW metal1 ( 102790 5180 ) via1_7
       NEW metal2 ( 102790 5180 ) via2_5
@@ -2015,8 +2016,9 @@ NETS 179 ;
     - storage_0_0_0.bit0.storage ( storage_0_0_0.bit0.obuf1 A ) ( storage_0_0_0.bit0.obuf0 A ) ( storage_0_0_0.bit0.bit Q ) + USE SIGNAL
       + ROUTED metal2 ( 6650 1260 ) ( 8550 * )
       NEW metal2 ( 11210 980 ) ( * 1260 )
-      NEW metal2 ( 8550 980 ) ( 11210 * )
-      NEW metal2 ( 8550 980 ) ( * 1260 )
+      NEW metal2 ( 8930 980 ) ( 11210 * )
+      NEW metal2 ( 8930 980 ) ( * 1260 )
+      NEW metal2 ( 8550 1260 ) ( 8930 * )
       NEW metal2 ( 11210 1260 ) ( 11590 * )
       NEW metal1 ( 8550 1260 ) via1_4
       NEW metal1 ( 6650 1260 ) via1_4

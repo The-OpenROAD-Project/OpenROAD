@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <stdlib.h>  // NOLINT(modernize-deprecated-headers): for setenv/unsetenv
+
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <limits>
 #include <map>
 #include <memory>
@@ -34,6 +38,7 @@
 #include "timing_report.h"
 #include "tst/nangate45_fixture.h"
 #include "tst/physical_builder.h"
+#include "utl/Logger.h"
 #include "web/heatMap.h"
 
 namespace web {
@@ -417,6 +422,17 @@ class TileGeneratorTest : public tst::Nangate45Fixture
       }
     }
     return false;
+  }
+
+  // Whether the z=0 tile of layer draws anything.
+  bool tileDrawn(const char* layer,
+                 const TileVisibility& vis,
+                 const std::set<uint32_t>* focus_net_ids = nullptr)
+  {
+    const auto png = tile_gen_->generateTile(
+        layer, 0, 0, 0, vis, {}, {}, {}, {}, nullptr, nullptr, focus_net_ids);
+    unsigned w = 0, h = 0;
+    return hasNonTransparentPixel(decodePng(png, w, h));
   }
 
   static size_t countNonTransparentPixels(
@@ -4395,6 +4411,77 @@ TEST_F(TileGeneratorTest, PinMarkersRespectNetVisibility)
   auto pixels_none = decodePng(png_none, w, h);
   EXPECT_FALSE(hasNonTransparentPixel(pixels_none))
       << "Both net types hidden → no pin markers";
+}
+
+// A port left with no net, as disconnect_pin leaves it: no net type hides it,
+// a focus does, a click picks no net, and the snap still finds its edges.
+TEST_F(TileGeneratorTest, UnconnectedPortIsDrawnButNotPicked)
+{
+  makeBTermAtEdge("open", "metal1", 40000, 40000, 5000, 5000);
+  odb::dbBTerm* const port = block_->findBTerm("open");
+  port->disconnect();
+  ASSERT_EQ(port->getNet(), nullptr);
+  const odb::dbNet* const other = odb::dbNet::create(block_, "other");
+  makeTileGen();
+  tile_gen_->eagerInit();
+
+  TileVisibility vis;
+  vis.stdcells = false;
+  TileVisibility no_net_types = vis;
+  no_net_types.net_signal = false;
+  no_net_types.net_power = false;
+  no_net_types.net_ground = false;
+  no_net_types.net_clock = false;
+  no_net_types.net_reset = false;
+  no_net_types.net_tieoff = false;
+  no_net_types.net_scan = false;
+  no_net_types.net_analog = false;
+  for (const char* layer : {"_pins", "metal1"}) {
+    SCOPED_TRACE(layer);
+    EXPECT_TRUE(tileDrawn(layer, vis));
+    EXPECT_TRUE(tileDrawn(layer, no_net_types));
+  }
+
+  const std::set<uint32_t> focus{other->getId()};
+  EXPECT_FALSE(tileDrawn("metal1", vis, &focus))
+      << "a focus on another net draws the port";
+
+  EXPECT_TRUE(tile_gen_->selectAt(42500, 42500, /*zoom=*/0, vis).empty());
+
+  const auto snap
+      = tile_gen_->snapAt(45100, 42500, 500, 50, true, true, vis, {"metal1"});
+  ASSERT_TRUE(snap.found);
+  EXPECT_EQ(snap.edge.first, odb::Point(45000, 40000));
+  EXPECT_EQ(snap.edge.second, odb::Point(45000, 45000));
+}
+
+// The index keeps each pin box with its port's net, so a disconnect or a
+// connect after it was built has to reach it.
+TEST_F(TileGeneratorTest, PortNetChangesReachTheIndex)
+{
+  makeBTermAtEdge("p", "metal1", 40000, 40000, 5000, 5000);
+  odb::dbBTerm* const port = block_->findBTerm("p");
+  odb::dbNet* const other = odb::dbNet::create(block_, "other");
+  makeTileGen();
+  tile_gen_->eagerInit();
+
+  TileVisibility vis;
+  vis.stdcells = false;
+  const auto pick = [&] { return tile_gen_->selectAt(42500, 42500, 0, vis); };
+  const auto first = pick();
+  ASSERT_EQ(first.size(), 1u);
+  ASSERT_EQ(first[0].name, "p");
+
+  port->disconnect();
+  EXPECT_TRUE(pick().empty()) << "picked the net the port left";
+
+  port->connect(other);
+  const auto picks = pick();
+  ASSERT_EQ(picks.size(), 1u);
+  EXPECT_EQ(picks[0].name, "other");
+  const std::set<uint32_t> focus{other->getId()};
+  EXPECT_TRUE(tileDrawn("metal1", vis, &focus))
+      << "a focus on the port's new net hides it";
 }
 
 TEST_F(TileGeneratorTest, PinNamesGatesBTermLabels)
@@ -8407,6 +8494,56 @@ TEST_F(LayerExtentsTest, ResponseIsOnTheTileGrid)
   EXPECT_DOUBLE_EQ(e[1].as_double(), 1.0 - (22000 - bounds.yMin()) / side);
   EXPECT_DOUBLE_EQ(e[2].as_double(), (60000 - bounds.xMin()) / side);
   EXPECT_DOUBLE_EQ(e[3].as_double(), 1.0 - (20000 - bounds.yMin()) / side);
+}
+
+// `set_debug_level WEB tile_generator 1` dumps each tile to a file named after
+// the client's layer.  A "../" in that name must not lead out of the private
+// directory the dumps go to under $TMPDIR.  That directory is made once per
+// $TMPDIR, so a repeat of this test finds it already there and clears the old
+// dump first.
+TEST_F(TileGeneratorTest, DebugTileDumpStaysInAPrivateDirectory)
+{
+  namespace fs = std::filesystem;
+  const fs::path tmp = fs::path(::testing::TempDir()) / "tile_dumps";
+  const std::string dump = "tile_.._escape_0_0_0.png";
+  fs::create_directories(tmp);
+  for (const fs::directory_entry& dir : fs::directory_iterator(tmp)) {
+    fs::remove(dir.path() / dump);
+  }
+
+  // TMPDIR is the whole process's, so it goes back however the test ends; the
+  // logger, and so the debug level, is this test's own.
+  struct RestoreTmpdir
+  {
+    std::optional<std::string> value;
+    ~RestoreTmpdir()
+    {
+      if (value.has_value()) {
+        setenv("TMPDIR", value->c_str(), /*overwrite=*/1);
+      } else {
+        unsetenv("TMPDIR");
+      }
+    }
+  };
+  const char* const old_tmpdir = std::getenv("TMPDIR");
+  const RestoreTmpdir restore{
+      old_tmpdir != nullptr ? std::optional<std::string>(old_tmpdir)
+                            : std::nullopt,
+  };
+  setenv("TMPDIR", tmp.c_str(), /*overwrite=*/1);
+  getLogger()->setDebugLevel(utl::WEB, "tile_generator", 1);
+
+  makeTileGen();
+  tile_gen_->generateTile("../escape", 0, 0, 0, TileVisibility{});
+
+  const std::vector<fs::path> entries{fs::directory_iterator(tmp),
+                                      fs::directory_iterator()};
+  ASSERT_EQ(entries.size(), 1u);
+  const fs::path& dir = entries.front();
+  EXPECT_TRUE(dir.filename().string().starts_with("openroad-tiles-")) << dir;
+  EXPECT_EQ(fs::status(dir).permissions() & fs::perms::all,
+            fs::perms::owner_all);
+  EXPECT_TRUE(fs::exists(dir / dump)) << dir;
 }
 
 }  // namespace

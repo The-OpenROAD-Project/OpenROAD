@@ -13,8 +13,6 @@
 #include <utility>
 #include <vector>
 
-#include "absl/strings/str_cat.h"
-
 namespace syn::lir {
 namespace {
 
@@ -151,7 +149,15 @@ std::string formatRegInstName(std::string_view q_name,
       tmpl_mid = rest;
     }
   }
-  return absl::StrCat(prefix, tmpl_pre, base, tmpl_mid, indices, tmpl_post);
+  std::string out;
+  out.reserve(q_name.size() + reg_template.size());
+  out.append(prefix);
+  appendEscapedName(out, tmpl_pre);
+  out.append(base);
+  appendEscapedName(out, tmpl_mid);
+  out.append(indices);
+  appendEscapedName(out, tmpl_post);
+  return out;
 }
 
 }  // namespace syn::lir

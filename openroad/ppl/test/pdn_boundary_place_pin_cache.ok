@@ -1,0 +1,17 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: gcd
+[INFO ODB-0130]     Created 54 pins.
+[INFO ODB-0131]     Created 53 components and 333 component-terminals.
+[INFO ODB-0133]     Created 54 nets and 54 connections.
+[DEBUG PPL-place_pin] Scanning the PDN and obstructions for layer metal2 and pin size (0.070um, 0.070um).
+[INFO PPL-0070] Pin req_msg\[0\] placed at (49.81um, 147.97um) instead of (51.00um, 148.00um). Pin was snapped to a routing track, to the manufacturing grid or moved away from blocked region.
+[INFO PPL-0070] Pin req_msg\[1\] placed at (49.62um, 147.97um) instead of (50.50um, 148.00um). Pin was snapped to a routing track, to the manufacturing grid or moved away from blocked region.
+[DEBUG PPL-place_pin] Scanning the PDN and obstructions for layer metal2 and pin size (2.000um, 1.000um).
+[INFO PPL-0070] Pin VDDP placed at (60.08um, 147.50um) instead of (60.00um, 148.00um). Pin was snapped to a routing track, to the manufacturing grid or moved away from blocked region.
+[INFO PPL-0070] Pin req_msg\[2\] placed at (61.41um, 147.97um) instead of (60.00um, 148.00um). Pin was snapped to a routing track, to the manufacturing grid or moved away from blocked region.
+Found 0 macro blocks.
+[ERROR PPL-0024] Number of IO pins (51) exceeds maximum number of available positions (8). Increase the die perimeter from 592.00um to 5106.63um.
+[DEBUG PPL-place_pin] Scanning the PDN and obstructions for layer metal2 and pin size (0.070um, 0.070um).
+[INFO PPL-0070] Pin req_msg\[3\] placed at (52.28um, 147.97um) instead of (52.00um, 148.00um). Pin was snapped to a routing track, to the manufacturing grid or moved away from blocked region.
+pin to stripe violations: 0
+pin violations against PG pins: 0

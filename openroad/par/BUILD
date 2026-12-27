@@ -13,46 +13,49 @@ package(
 )
 
 cc_library(
-    name = "par",
+    name = "par_impl",
     srcs = [
         "src/ArtNetSpec.cpp",
-        "src/ArtNetSpec.h",
         "src/Coarsener.cpp",
-        "src/Coarsener.h",
         "src/Evaluator.cpp",
-        "src/Evaluator.h",
         "src/GreedyRefine.cpp",
-        "src/GreedyRefine.h",
         "src/Hypergraph.cpp",
-        "src/Hypergraph.h",
         "src/ILPRefine.cpp",
-        "src/ILPRefine.h",
         "src/KWayFMRefine.cpp",
-        "src/KWayFMRefine.h",
         "src/KWayPMRefine.cpp",
-        "src/KWayPMRefine.h",
         "src/Multilevel.cpp",
-        "src/Multilevel.h",
         "src/PartitionMgr.cpp",
         "src/Partitioner.cpp",
-        "src/Partitioner.h",
         "src/PriorityQueue.cpp",
-        "src/PriorityQueue.h",
         "src/Refiner.cpp",
-        "src/Refiner.h",
         "src/TritonPart.cpp",
-        "src/TritonPart.h",
         "src/Utilities.cpp",
-        "src/Utilities.h",
     ],
     hdrs = [
         "include/par/PartitionMgr.h",
+        "src/ArtNetSpec.h",
+        "src/Coarsener.h",
+        "src/Evaluator.h",
+        "src/GreedyRefine.h",
+        "src/Hypergraph.h",
+        "src/ILPRefine.h",
+        "src/KWayFMRefine.h",
+        "src/KWayPMRefine.h",
+        "src/Multilevel.h",
+        "src/Partitioner.h",
+        "src/PriorityQueue.h",
+        "src/Refiner.h",
+        "src/TritonPart.h",
+        "src/Utilities.h",
     ],
     copts = [
         "-fopenmp",
     ],
     includes = [
         "include",
+    ],
+    visibility = [
+        "//openroad/par:__subpackages__",
     ],
     deps = [
         "//openroad/dbSta",
@@ -62,9 +65,22 @@ cc_library(
         "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "@boost.range",
-        "@openmp",  # buildcleaner: keep as we use pragma omp and -fopenmp
+        "@openmp",
         "@or-tools//ortools/linear_solver",
         "@or-tools//ortools/linear_solver:linear_solver_base",
+    ],
+)
+
+cc_library(
+    name = "par",
+    hdrs = [
+        "include/par/PartitionMgr.h",
+    ],
+    includes = [
+        "include",
+    ],
+    deps = [
+        ":par_impl",
     ],
 )
 
@@ -85,7 +101,7 @@ cc_library(
         "include",
     ],
     deps = [
-        ":par",
+        ":par_impl",
         "//:ord",
         "//openroad/utl",
         "@tcl_lang//:tcl",

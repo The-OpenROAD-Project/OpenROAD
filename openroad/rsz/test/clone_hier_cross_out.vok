@@ -3,25 +3,25 @@ module reg1 (clk,
  input clk;
  input in;
 
- wire net1_2;
+ wire net;
  wire b0z;
  wire r1q;
 
  BUF_X1 b0 (.A(r1q),
     .Z(b0z));
  BUF_X1 clone1 (.A(r1q),
-    .Z(net1_2));
+    .Z(net));
  DFF_X1 r1 (.D(in),
     .CK(clk),
     .Q(r1q));
- submodule u1 (.net_i(net1_2),
+ submodule u1 (.net(net),
     .r1q(b0z),
     .clk(clk));
 endmodule
-module submodule (net_i,
+module submodule (net,
     r1q,
     clk);
- input net_i;
+ input net;
  input r1q;
  input clk;
 
@@ -33,23 +33,23 @@ module submodule (net_i,
 
  DFF_X1 r10 (.D(r1q),
     .CK(clk));
- DFF_X1 r11 (.D(net_i),
+ DFF_X1 r11 (.D(net),
     .CK(clk));
  DFF_X1 r12 (.D(r1q),
     .CK(clk));
  DFF_X1 r2 (.D(u5z),
     .CK(clk));
- DFF_X1 r3 (.D(net_i),
+ DFF_X1 r3 (.D(net),
     .CK(clk));
- DFF_X1 r4 (.D(net_i),
+ DFF_X1 r4 (.D(net),
     .CK(clk));
  DFF_X1 r5 (.D(r1q),
     .CK(clk));
  DFF_X1 r6 (.D(r1q),
     .CK(clk));
- DFF_X1 r7 (.D(net_i),
+ DFF_X1 r7 (.D(net),
     .CK(clk));
- DFF_X1 r8 (.D(net_i),
+ DFF_X1 r8 (.D(net),
     .CK(clk));
  DFF_X1 r9 (.D(r1q),
     .CK(clk));
