@@ -754,7 +754,7 @@ void FlexDRWorker::modMinSpacingCostViaHelper(const odb::Rect& box,
   // via prl should check min area patch metal if not fat via
   auto lNum = gridGraph_.getLayerNum(z);
   bool isH = getTech()->getLayer(lNum)->isHorizontal();
-  bool isFatVia = (isH) ? (viaBox.dy() > width) : (viaBox.dx() > width);
+  bool isFatVia = isH ? (viaBox.dy() > width) : (viaBox.dx() > width);
 
   frCoord length2_mar = length2;
   frCoord patchLength = 0;
@@ -769,7 +769,7 @@ void FlexDRWorker::modMinSpacingCostViaHelper(const odb::Rect& box,
   // spacing value needed
   frCoord width1 = box.minDXDY();
   frCoord length1 = box.maxDXDY();
-  frCoord prl = isCurrPs ? (length2_mar) : std::min(length1, length2_mar);
+  frCoord prl = isCurrPs ? length2_mar : std::min(length1, length2_mar);
   bool use_min_spacing
       = isBlockage && router_cfg_->USEMINSPACING_OBS && !isFatVia;
   frCoord bloatDist = getTech()->getLayer(lNum)->getMinSpacingValue(
@@ -1627,7 +1627,7 @@ bool FlexDRWorker::mazeIterInit_sortRerouteNets(
       std::uniform_int_distribution<int> distribution(0,
                                                       rerouteNets.size() - 1);
       std::mt19937 generator(router_cfg_->OR_SEED);
-      int numSwap = (double) (rerouteNets.size()) * router_cfg_->OR_K;
+      int numSwap = static_cast<double>(rerouteNets.size()) * router_cfg_->OR_K;
       for (int i = 0; i < numSwap; i++) {
         int idx = distribution(generator);
         std::swap(rerouteNets[idx],
@@ -2240,7 +2240,7 @@ void FlexDRWorker::route_queue_main(std::queue<RouteQueueEntry>& rerouteQueue)
   }
 }
 
-void FlexDRWorker::modEolCosts_poly(gcPin* shape,
+void FlexDRWorker::modEolCosts_poly(drc::gcPin* shape,
                                     frLayer* layer,
                                     ModCostType modType)
 {
@@ -2311,7 +2311,7 @@ void FlexDRWorker::modEolCost(frCoord low,
   modEolSpacingCost_helper(testBox, z, modType, 2);
 }
 
-void FlexDRWorker::cleanUnneededPatches_poly(gcNet* drcNet, drNet* net)
+void FlexDRWorker::cleanUnneededPatches_poly(drc::gcNet* drcNet, drNet* net)
 {
   std::vector<std::vector<float>> areaMap(getTech()->getTopLayerNum() + 1);
   std::vector<drPatchWire*> patchesToRemove;
@@ -2348,7 +2348,7 @@ void FlexDRWorker::cleanUnneededPatches_poly(gcNet* drcNet, drNet* net)
   }
 }
 
-void FlexDRWorker::modEolCosts_poly(gcNet* net, ModCostType modType)
+void FlexDRWorker::modEolCosts_poly(drc::gcNet* net, ModCostType modType)
 {
   for (int lNum = getTech()->getBottomLayerNum();
        lNum <= getTech()->getTopLayerNum();
@@ -2554,7 +2554,7 @@ drPin* FlexDRWorker::routeNet_getNextDst(
                            0});
     if (dx + dy + dz < currDist) {
       currDist = dx + dy + dz;
-      nextDst = *(setS.begin());
+      nextDst = *setS.begin();
     }
     if (currDist == 0) {
       break;
@@ -2692,7 +2692,7 @@ void FlexDRWorker::routeNet_postAstarUpdate(
     if (isFirstConn && !router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH) {
       connComps.push_back(mi);
     } else {
-      if (!(mi == *(path.cbegin()))) {
+      if (!(mi == *path.cbegin())) {
         connComps.push_back(mi);
       }
     }

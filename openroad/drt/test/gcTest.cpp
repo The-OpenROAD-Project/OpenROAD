@@ -70,7 +70,7 @@ struct GCFixture : public Fixture
     worker.main();
   }
 
-  FlexGCWorker worker;
+  drc::FlexGCWorker worker;
 };
 
 template <typename T>
@@ -2472,7 +2472,7 @@ TEST_F(Fixture, boundary_merge_resets_ap_pathseg)
   EXPECT_FALSE(seg->isApPathSeg());
 }
 
-class FakeRouteContext : public GCRouteContext
+class FakeRouteContext : public drc::GCRouteContext
 {
  public:
   FakeRouteContext(const frDesign* design, const odb::Rect& route_box)
@@ -2607,7 +2607,7 @@ TEST_P(FixedPinMinAreaFixture, fixed_pin_min_area_patching)
   d_mixed->addRoute(std::move(seg));
 
   // Untouched fixed pin must not be patched or marked.
-  FlexGCWorker gc_fixed(
+  drc::FlexGCWorker gc_fixed(
       design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
   gc_fixed.setExtBox(box);
   gc_fixed.setDrcBox(box);
@@ -2620,7 +2620,7 @@ TEST_P(FixedPinMinAreaFixture, fixed_pin_min_area_patching)
 
   // Mixed fixed+routed polygon must be patched cleanly, clearing both min-area
   // and min-step.
-  FlexGCWorker gc_mixed(
+  drc::FlexGCWorker gc_mixed(
       design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
   gc_mixed.setExtBox(box);
   gc_mixed.setDrcBox(box);
@@ -2684,7 +2684,7 @@ TEST_P(FixedPinMinAreaObsFixture, fixed_pin_min_area_patch_avoids_macro_obs)
   seg->addToNet(dnet);
   dnet->addRoute(std::move(seg));
 
-  FlexGCWorker gc(
+  drc::FlexGCWorker gc(
       design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
   gc.setExtBox(box);
   gc.setDrcBox(box);

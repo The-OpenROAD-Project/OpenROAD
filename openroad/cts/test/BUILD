@@ -11,6 +11,10 @@ package(features = ["layering_check"])
 COMPULSORY_TESTS = [
     "buffer_no_max_cap",
     "buffer_ports",
+    "buffering_model",
+    "buffering_model_clock_rc",
+    "buffering_model_interior",
+    "buffering_model_relaxed",
     "check_buffers",
     "check_buffers_blockages",
     "check_buffers_blockages_merge",
@@ -34,7 +38,10 @@ COMPULSORY_TESTS = [
     "gated_clock5",
     "gated_clock_ndr_full",
     "gated_clock_ndr_root",
+    "hier_clone_sinks",
     "hier_insertion_delay",
+    "hier_inst_names",
+    "hier_macro_regs",
     "insertion_delay",
     "inverter_sinks",
     "inverters",
@@ -64,6 +71,8 @@ PASSFAIL_TESTS = [
     "array_no_blockages",
     "array_repair_clock_nets",
     "colocated_registers",
+    "combinational_clock_loop",
+    "combinational_clock_loop_subtree",
     "dangling_clock_inverter",
     "dont_touch_sink",
     "dont_touch_skipped_net",
@@ -71,6 +80,7 @@ PASSFAIL_TESTS = [
     "hier_dummy_load",
     "htree_stop_no_improvement",
     "max_wl_two_sinks",
+    "multi_output_clock_root",
     "multi_scene_char",
     "undriven_clock_root",
 ]
@@ -139,6 +149,18 @@ filegroup(
                 "16sinks.def",
                 "Nangate45/Nangate45_typ_no_max_cap.lib",
             ],
+            "buffering_model": [
+                "cts-helpers.tcl",
+            ],
+            "buffering_model_clock_rc": [
+                "cts-helpers.tcl",
+            ],
+            "buffering_model_interior": [
+                "cts-helpers.tcl",
+            ],
+            "buffering_model_relaxed": [
+                "cts-helpers.tcl",
+            ],
             "check_buffer_inference1": [
                 "ModNangate45/ModNangate45_typ.lib",
                 "check_buffers.def",
@@ -177,6 +199,10 @@ filegroup(
                 "ihp-sg13g2/sg13g2_tech.lef",
                 "ihp-sg13g2/sg13g2_stdcell.lef",
                 "check_max_fanout3.def",
+            ],
+            "combinational_clock_loop_subtree": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
             ],
             "dont_touch_sink": [
                 "16sinks.def",
@@ -219,6 +245,10 @@ filegroup(
                 "array_tile_ins_delay.lef",
                 "array_tile_ins_delay.lib",
             ],
+            "hier_macro_regs": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
+            ],
             "insertion_delay": [
                 "array_tile_ins_delay.lef",
                 "array_tile_ins_delay.lib",
@@ -238,6 +268,10 @@ filegroup(
                 "sky130hs/sky130hs.tlef",
                 "sky130hs/sky130hs_std_cell.lef",
                 "sky130hs/sky130hs_tt.lib",
+            ],
+            "multi_output_clock_root": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
             ],
             "multi_scene_char": [
                 "16sinks.def",

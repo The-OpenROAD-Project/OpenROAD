@@ -13,6 +13,7 @@
 
 #include "Clock.h"
 #include "CtsOptions.h"
+#include "LevelBuffering.h"
 #include "TechChar.h"
 #include "Util.h"
 #include "boost/functional/hash.hpp"
@@ -78,6 +79,11 @@ class TreeBuilder
   void mergeBlockages();
   void initBlockages();
   void setTechChar(TechChar& techChar) { techChar_ = &techChar; }
+  // Owned by TritonCTS; null unless -buffering model is in effect.
+  void setLevelBuffering(const LevelBuffering* buffering)
+  {
+    levelBuffering_ = buffering;
+  }
   const Clock& getClock() const { return clock_; }
   Clock& getClock() { return clock_; }
   void addChild(TreeBuilder* child) { children_.emplace_back(child); }
@@ -233,6 +239,7 @@ class TreeBuilder
   CtsOptions* options_ = nullptr;
   Clock clock_;
   TechChar* techChar_ = nullptr;
+  const LevelBuffering* levelBuffering_ = nullptr;
   TreeBuilder* parent_;
   std::vector<TreeBuilder*> children_;
   // Tree buffer levels. Number of buffers inserted in first leg of the HTree

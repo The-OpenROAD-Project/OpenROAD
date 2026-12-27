@@ -1435,7 +1435,6 @@ class dbBlock : public dbObject
   ///
   void destroyRoutes();
 
- public:
   ///
   /// Create a chip's top-block. Returns nullptr of a top-block already
   /// exists.
@@ -2713,8 +2712,26 @@ class dbNet : public dbObject
   ///
   /// Connect a driver iterm to a load iterm, punching ports through hierarchy
   /// as needed.
+  /// - A load in another module joins the net where it already enters that
+  ///   module or a module above it, and gets a port only where the net has
+  ///   none.
+  /// - connection_name, when given, names the hierarchical nets and ports
+  ///   that are created.  They are named "net" otherwise.
+  /// - A design without hierarchy gets the flat connection only.
+  /// - Ports left without a use inside their module are removed from the
+  ///   module instances above the two pins.
+  /// - A load that is on another net is not moved off it: the two nets are
+  ///   joined, the flat ones and the hierarchical ones.  Disconnect the load
+  ///   first to move it.
+  /// - The load may be a pin of a module instance (dbModITerm).  This kind
+  ///   of load is moved: the pin leaves the hierarchical net it is on, and
+  ///   the leaf pins that it leads to move to the flat net of the driver.
+  ///   The driver cannot be one, and neither can the load in a design
+  ///   without hierarchy: both are errors.
   ///
-  void hierarchicalConnect(dbObject* driver, dbObject* load);
+  void hierarchicalConnect(dbObject* driver,
+                           dbObject* load,
+                           const char* connection_name = nullptr);
 };
 
 ///////////////////////////////////////////////////////////////////////////////

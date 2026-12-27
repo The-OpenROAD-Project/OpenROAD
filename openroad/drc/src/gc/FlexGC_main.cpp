@@ -38,7 +38,7 @@
 
 using odb::dbTechLayerType;
 
-namespace drt {
+namespace drc {
 
 using polygon_t = bg::model::polygon<point_t>;
 using mpolygon_t = bg::model::multi_polygon<polygon_t>;
@@ -4428,4 +4428,4 @@ int FlexGCWorker::Impl::main()
   return 0;
 }
 
-}  // namespace drt
+}  // namespace drc

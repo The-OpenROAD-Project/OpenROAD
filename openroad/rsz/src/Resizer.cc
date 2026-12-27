@@ -4474,8 +4474,13 @@ void Resizer::repairTieFanout(sta::LibertyPort* tie_port,
     for (const sta::Pin* load_pin : load_pins) {
       sta::Instance* load_inst = network_->instance(load_pin);
 
-      // Create a new tie cell instance
-      std::string tie_inst_name = network_->name(load_inst);
+      // Create a new tie cell instance, named after the instance it drives.
+      // A port of the design has no instance of its own: its instance is the
+      // top instance, whose name is the name of the design.  Use the name of
+      // the port.
+      std::string tie_inst_name = network_->isTopLevelPort(load_pin)
+                                      ? network_->portName(load_pin)
+                                      : network_->name(load_inst);
       createNewTieCellForLoadPin(load_pin,
                                  loc_pins.at(load_pin),
                                  tie_inst_name.c_str(),
@@ -4641,10 +4646,9 @@ sta::Instance* Resizer::createNewTieCellForLoadPin(const sta::Pin* load_pin,
 
   // load_pin is a hier pin
   if (load_mod_iterm) {
-    // Should not disconnect load_mod_iterm first. hierarchicalConnect() will
-    // handle it. If load_mod_iterm is disconnected first,
-    // hierarchicalConnect() cannot find the matching flat net with the
-    // load_mod_iterm.
+    // No disconnect of load_mod_iterm first: hierarchicalConnect() takes
+    // it off its hierarchical net and moves the leaf pins below it to the
+    // net of the tie cell.
     debugPrint(
         logger_, RSZ, "repair_tie_fanout", 1, "  connect hier mod_iterm");
     db_network_->hierarchicalConnect(

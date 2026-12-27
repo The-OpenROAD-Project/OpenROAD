@@ -35,7 +35,7 @@
 
 using odb::dbTechLayerType;
 
-namespace drt {
+namespace drc {
 
 void getDRCMarkers(frDesign* design,
                    utl::Logger* logger,
@@ -294,4 +294,4 @@ void reportDRC(const frDesign* design,
   tool_category->writeTR(file_name);
 }
 
-}  // namespace drt
+}  // namespace drc
