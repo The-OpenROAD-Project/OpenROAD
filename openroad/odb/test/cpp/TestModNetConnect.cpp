@@ -226,7 +226,7 @@ TEST_F(ModNetConnectFixture, TwoNetConnectTakesThePairAsGiven)
   EXPECT_EQ(pin->getNet(), other);
 }
 
-TEST_F(ModNetConnectFixture, UndoAndRedoCoverBothNets)
+TEST_F(ModNetConnectFixture, UndoCoversBothNets)
 {
   dbNet* other = dbNet::create(block_, "other");
   dbITerm* pin = makePin(top_, "i");
@@ -242,6 +242,44 @@ TEST_F(ModNetConnectFixture, UndoAndRedoCoverBothNets)
 
   EXPECT_EQ(pin->getNet(), other);
   EXPECT_EQ(pin->getModNet(), nullptr);
+}
+
+// Replaying a recorded connect puts the pin back on both nets.
+TEST_F(ModNetConnectFixture, RedoCoversBothNets)
+{
+  dbNet* other = dbNet::create(block_, "other");
+  dbITerm* pin = makePin(top_, "i");
+  pin->connect(other);
+  const std::string eco_file = testing::TempDir() + "/modnet_connect_pin.eco";
+  dbDatabase::beginEco(block_);
+  pin->connect(mod_net_);
+  dbDatabase::writeEco(block_, eco_file.c_str());
+  dbDatabase::undoEco(block_);
+  ASSERT_EQ(pin->getNet(), other);
+  ASSERT_EQ(pin->getModNet(), nullptr);
+
+  dbDatabase::readEco(block_, eco_file.c_str());
+
+  EXPECT_EQ(pin->getNet(), net_);
+  EXPECT_EQ(pin->getModNet(), mod_net_);
+}
+
+TEST_F(ModNetConnectFixture, RedoCoversBothNetsOfPort)
+{
+  dbNet* port_net = dbNet::create(block_, "port_net");
+  dbBTerm* port = dbBTerm::create(port_net, "port");
+  const std::string eco_file = testing::TempDir() + "/modnet_connect_port.eco";
+  dbDatabase::beginEco(block_);
+  port->connect(mod_net_);
+  dbDatabase::writeEco(block_, eco_file.c_str());
+  dbDatabase::undoEco(block_);
+  ASSERT_EQ(port->getNet(), port_net);
+  ASSERT_EQ(port->getModNet(), nullptr);
+
+  dbDatabase::readEco(block_, eco_file.c_str());
+
+  EXPECT_EQ(port->getNet(), net_);
+  EXPECT_EQ(port->getModNet(), mod_net_);
 }
 
 }  // namespace
