@@ -379,6 +379,37 @@ TEST_F(DefaultViaTest, RejectOffCenterOrRotatedUnclassedCandidate)
   EXPECT_EQ(design->getTech()->getLayer(3)->getDefaultViaDef(), def);
 }
 
+TEST_F(DefaultViaTest, RejectAsymmetricEnclosureOrRotatedClassedCut)
+{
+  design->getTech()->getLayer(2)->setWidth(38);
+  design->getTech()->getLayer(4)->setWidth(62);
+  router_cfg->ENABLE_VIA_GEN = false;
+
+  const frViaDef* def = makeVia("misaligned_default",
+                                odb::Rect(-38, -57, 38, 57),
+                                odb::Rect(-20, -30, 20, 30),
+                                odb::Rect(-31, -58, 31, 58),
+                                true,
+                                0);
+  // Cut is centered at (0, 0), but m1 enclosure is asymmetric/off-center.
+  makeVia("asymmetric_enclosure_aligned",
+          odb::Rect(-60, -28, 100, 48),
+          odb::Rect(-20, -30, 20, 30),
+          odb::Rect(-31, -58, 31, 58),
+          false,
+          0);
+  // Same cutClassIdx (0), but rectangular cut rotated 90 degrees.
+  makeVia("rotated_classed_cut_aligned",
+          odb::Rect(-81, -38, 81, 38),
+          odb::Rect(-30, -20, 30, 20),
+          odb::Rect(-31, -58, 31, 58),
+          false,
+          0);
+
+  initDefaultVias();
+  EXPECT_EQ(design->getTech()->getLayer(3)->getDefaultViaDef(), def);
+}
+
 class NdrSafeDistTest : public Fixture
 {
  protected:

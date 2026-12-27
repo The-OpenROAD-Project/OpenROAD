@@ -76,6 +76,11 @@ frCoord crossTrackSpan(const frLayer* layer, const odb::Rect& box)
   return box.minDXDY();
 }
 
+bool isCentered(const odb::Rect& box)
+{
+  return box.xMin() == -box.xMax() && box.yMin() == -box.yMax();
+}
+
 // A single-cut via enclosure on a routing layer is misaligned when its
 // cross-track span exceeds both its along-track span and the layer's default
 // routing width.
@@ -156,16 +161,15 @@ void io::Parser::initDefaultVias()
           std::pair<frCoord, frCoord> bestCross = rank(defCross1, defCross2);
           for (const auto& [priority, cand] : iter_1cut->second) {
             const odb::Rect& candCut = cand->getCutShapeBox();
-            if (candCut.xCenter() != 0 || candCut.yCenter() != 0) {
-              continue;
-            }
-            const bool sameCut = defCutClass != -1
-                                     ? cand->getCutClassIdx() == defCutClass
-                                     : (cand->getCutClassIdx() == -1
-                                        && candCut.dx() == defCut.dx()
-                                        && candCut.dy() == defCut.dy());
             const odb::Rect& box1 = cand->getLayer1ShapeBox();
             const odb::Rect& box2 = cand->getLayer2ShapeBox();
+            if (!isCentered(candCut) || !isCentered(box1)
+                || !isCentered(box2)) {
+              continue;
+            }
+            const bool sameCut = cand->getCutClassIdx() == defCutClass
+                                 && candCut.dx() == defCut.dx()
+                                 && candCut.dy() == defCut.dy();
             if (!sameCut || isEnclosureMisaligned(layer1, box1)
                 || isEnclosureMisaligned(layer2, box2)) {
               continue;
