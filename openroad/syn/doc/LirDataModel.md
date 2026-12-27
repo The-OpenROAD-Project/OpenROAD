@@ -603,6 +603,7 @@ Shared rules enforced by `Editor` and `ModuleBuilder` and verified per module by
 7. **Name and range:** A net's name and bit range are one value and are set together.
    * A protected net keeps its name and range. If it has no name yet, it can still get its first one.
    * An unprotected net can be renamed, including an input or output port.
+   * The name of a `kLoopOut` is only an alias of its net. Without attributes of its own, a `kLoopOut` can be renamed even if its driver is protected: the net keeps the name of the driver.
 8. **Aliases:** An alias is another way to reach an existing net: a placeholder, a plain `kBuf`, a loop pair, or an object replaced by another one.
    * An alias can give its name to a net that has no name and no protection. It never renames a net and never names a `kTriNet`. In `Editor`, only a `kRegOut` can give its name to a `kRegOut`.
    * If several aliases offer a name in `ModuleBuilder`, the closest one wins, plain `kBuf`s included, then the best one (`NetNamePriority.h`). After that, a register that is still unnamed takes the name of a bus bit that it drives.
@@ -612,7 +613,7 @@ Shared rules enforced by `Editor` and `ModuleBuilder` and verified per module by
    * Declare a protected net once: name and protect either the object or one placeholder. A second declaration makes a second net with the same name, which `checkWellFormed()` rejects.
    * Example: a protected placeholder `a` is driven by a register. If the register has no name and no other reader, it becomes net `a`. If it is named `b`, `a` is a separate net on a new `kBuf`.
 9. **Register instance name:** A locked register keeps its instance name, explicit or derived.
-10. **Buffers and uniqueness:** Every live `kBuf` must carry protection before `commit()` (an edit may add a plain `kBuf` if it protects it before `commit()`). A `kBuf` cannot carry `frozen_locked`. Net names of protected nets are unique, also bit by bit after bit blasting. Explicit instance names are unique; derived register instance names are not checked.
+10. **Buffers and uniqueness:** Every live `kBuf` must carry protection before `commit()` (an edit may add a plain `kBuf` if it protects it before `commit()`). A `kBuf` cannot carry `frozen_locked`. Net names of protected nets are unique, also bit by bit after bit blasting. Explicit instance names are unique. Derived register instance names are not checked, because legal RTL can have an instance `q_reg` next to a register `q`. Code that writes a netlist must resolve such a clash, and explicit names win.
 11. **Unchecked attributes:** `Editor::setObjAttributes()` is unchecked (callers grant or lift protection; `checkWellFormed()` verifies placement).
 
 ### Read-Only Queries
@@ -629,7 +630,7 @@ Shared rules enforced by `Editor` and `ModuleBuilder` and verified per module by
 2. **Ports & names:** Valid, unique interned names across `inputs()`, `outputs()`, and `triPorts()`; port indices match list positions; unique net names of protected nets and unique explicit instance names; bit ranges match the width of their net.
 3. **Op arity & widths:** Exact per-op fanin counts, width rules, slice bounds, shift/mux dimensions, and normalized 3-state constant bit planes.
 4. **Multi-output & registers:** Bidirectional state-pair links, `RegClass` pin counts, mandatory `kData` and `kClock`, generic reset normal form, mapped cell pin counts, valid `kFan` owners/indices/widths, and 1-to-1 cell pin `kFan`s.
-5. **Attributes & tri-states:** Consistent `ObjAttributes` placement, `frozenLocked`/`pinsFrozen` witness matching, valid loop-pair attributes (`isValidLoopPairAttrs`), live `TriPort` nets, sorted/disjoint/in-bounds `TriPin`s on live `kInst`s, and matching `kTriDrive` widths.
+5. **Attributes & tri-states:** Consistent `ObjAttributes` placement, `frozenLocked`/`pinsFrozen` witness matching, valid loop-pair attributes (the rules of `isValidLoopPairAttrs()`, checked independently), live `TriPort` nets, sorted/disjoint/in-bounds `TriPin`s on live `kInst`s, and matching `kTriDrive` widths.
 6. **Hierarchy & acyclicity:** Live child `ModId`s with matching port widths, acyclic instance hierarchy, consistent `frozen_by_parent` and `top()`, and no uncut combinational cycles (or strict `ObjId` ordering when `isOrdered()` is claimed).
 
 ---

@@ -100,6 +100,22 @@ std::string finishError(ModuleBuilder&& builder)
   return module.ok() ? "" : std::string(module.status().message());
 }
 
+// A rebuild of `src` with every object copied. `src` must be ordered and have
+// no dead objects.
+ModuleBuilder copyAll(const Module& src)
+{
+  ModuleBuilder rb(src);
+  std::vector<ObjId> fanins;
+  for (const ObjId id : src.objects()) {
+    fanins.clear();
+    for (const ObjId fanin : src.fanins(id)) {
+      fanins.push_back(rb.copyOf(fanin));
+    }
+    rb.copy(id, fanins);
+  }
+  return rb;
+}
+
 // The object capacities of a module and of its builder follow the id width.
 TEST(ModuleBuilderTest, CapacityFollowsObjectIdWidth)
 {
@@ -976,6 +992,181 @@ TEST(ModuleBuilderTest, ReportsTheFirstPortNameClash)
 }
 
 // setNetName on a port renames it, fixing or creating a collision.
+TEST(ModuleBuilderTest, TriPortsAndTriPinsBuildSortQueryAndRebuild)
+{
+  Design design(kCheckWellFormed);
+  const Design::ExclusiveWriteScope write(design);
+  NameInterner& names = design.names();
+
+  // Child with two tri_ports: pin 0 (width 4, kInout) and pin 1 (width 2,
+  // kTristateOutput).
+  ModuleBuilder child_b(names.intern("pad_sub"));
+  child_b.addTriPort(names.intern("dq"), child_b.addTriNet(4));
+  child_b.addTriPort(names.intern("oe_out"),
+                     child_b.addTriNet(2),
+                     lir::TriPortDir::kTristateOutput);
+  EXPECT_EQ(child_b.numTriPorts(), 2);
+  const ModId child = addModuleOrFail(design, std::move(child_b));
+  ASSERT_TRUE(child.isValid());
+
+  {
+    ModuleBuilder b(names.intern("top"));
+    const ObjId bus = b.addTriNet(4, lir::TriNetKind::kTri1);
+    const ObjId aux = b.addTriNet(2);
+    const ObjId u0 = b.add(Op::kInst, 0, {}, child.value());
+    const ObjId u1 = b.add(Op::kInst, 0, {}, child.value());
+    b.addTriPort(names.intern("bus_a"), bus);
+    b.addTriPort(names.intern("bus_b"), bus);
+    b.addTriPort(names.intern("aux"), aux, lir::TriPortDir::kTristateOutput);
+    EXPECT_EQ(b.numTriPorts(), 3);
+    // Add TriPins out of (owner, pin, pin_lsb) order.
+    b.addTriPin(u1, 0, bus);
+    b.addTriPin(u0, 1, aux);
+    b.addTriPin(u0, 0, bus, 2, 2, 2);
+    b.addTriPin(u0, 0, bus, 0, 0, 2);
+    const Module m = finishOrDie(std::move(b));
+
+    ASSERT_EQ(m.numTriPorts(), 3);
+    EXPECT_TRUE(m.hasTriPorts());
+    EXPECT_EQ(m.triPort(0).net, bus);
+    EXPECT_EQ(m.triPort(0).name, names.intern("bus_a"));
+    EXPECT_EQ(m.triPort(0).dir, lir::TriPortDir::kInout);
+    EXPECT_EQ(m.triPort(1).net, bus);
+    EXPECT_EQ(m.triPort(2).dir, lir::TriPortDir::kTristateOutput);
+    ASSERT_EQ(m.numTriPins(), 4);
+    EXPECT_TRUE(m.hasTriPins());
+    const std::span<const lir::TriPin> pins = m.triPins();
+    EXPECT_EQ(pins[0], (lir::TriPin{u0, bus, 0, 0, 0, 2}));
+    EXPECT_EQ(pins[1], (lir::TriPin{u0, bus, 0, 2, 2, 2}));
+    EXPECT_EQ(pins[2], (lir::TriPin{u0, aux, 1, 0, 0, 2}));
+    EXPECT_EQ(pins[3], (lir::TriPin{u1, bus, 0, 0, 0, 4}));
+    EXPECT_EQ(m.triPinsOf(u0).size(), 3u);
+    EXPECT_EQ(m.triPinsOf(u1).size(), 1u);
+    EXPECT_TRUE(m.triPinsOf(bus).empty());
+    EXPECT_GE(m.memoryBytes(),
+              3 * sizeof(lir::TriPort) + 4 * sizeof(lir::TriPin));
+    EXPECT_TRUE(checkWellFormed(design, m).ok()) << checkWellFormed(design, m);
+  }
+
+  // Rebuild carrying aliased tri_ports, ranges, metadata, and TriPins.
+  ModuleBuilder tc_b(names.intern("tri_child"));
+  tc_b.addTriPort(names.intern("io"), tc_b.addTriNet(4));
+  const ModId tc = addModuleOrFail(design, std::move(tc_b));
+  ASSERT_TRUE(tc.isValid());
+
+  ModuleBuilder src_b(names.intern("parent"));
+  const ObjId port_net = src_b.addTriNet(4, lir::TriNetKind::kTri0);
+  src_b.setNetName(
+      port_net, names.intern("port_net"), BitRange::descending(0, 4));
+  src_b.addObjAttributes(port_net, ObjAttributes().setKeepValue());
+  src_b.addTriPort(names.intern("p0"),
+                   port_net,
+                   lir::TriPortDir::kInout,
+                   BitRange::descending(0, 4));
+  src_b.addTriPort(names.intern("p1"),
+                   port_net,
+                   lir::TriPortDir::kInout,
+                   BitRange::ascending(7, 4));
+  const ObjId u_before = src_b.add(Op::kInst, 0, {}, tc.value());
+  const ObjId int_net = src_b.addTriNet(4, lir::TriNetKind::kWor);
+  const ObjId u_port = src_b.add(Op::kInst, 0, {}, tc.value());
+  src_b.addTriPin(u_before, 0, int_net);
+  src_b.addTriPin(u_port, 0, port_net);
+  const ModId parent = addModuleOrFail(design, std::move(src_b));
+  ASSERT_TRUE(parent.isValid());
+
+  // 1. Standard copy + install carries TriPorts, metadata, and TriPins.
+  {
+    ModuleBuilder rb = copyAll(design.module(parent));
+    const absl::StatusOr<IdRemap> remap = std::move(rb).install(design, parent);
+    ASSERT_TRUE(remap.ok()) << remap.status();
+    const Module& dst = design.module(parent);
+    ASSERT_EQ(dst.numTriPorts(), 2);
+    EXPECT_EQ(dst.triPort(0).net, dst.triPort(1).net);
+    EXPECT_EQ(dst.triPort(0).range, BitRange::descending(0, 4));
+    EXPECT_EQ(dst.triPort(1).range, BitRange::ascending(7, 4));
+    EXPECT_EQ(dst.bitRange(dst.triPort(0).net), BitRange::descending(0, 4));
+    EXPECT_TRUE(dst.objAttributes(dst.triPort(0).net).keepValue());
+    ASSERT_EQ(dst.numTriPins(), 2);
+    EXPECT_EQ(dst.triPinsOf((*remap)(u_before)).size(), 1u);
+    EXPECT_EQ(dst.triPinsOf((*remap)(u_before))[0].net, (*remap)(int_net));
+    EXPECT_EQ(dst.triPinsOf((*remap)(u_port)).size(), 1u);
+    EXPECT_EQ(dst.triPinsOf((*remap)(u_port))[0].net, (*remap)(port_net));
+    EXPECT_TRUE(checkWellFormed(design).ok()) << checkWellFormed(design);
+  }
+  // 2. Explicit addTriPin() overrides auto-carry.
+  {
+    ModuleBuilder rb(design.module(parent));
+    rb.copy(port_net, {});
+    const ObjId new_u = rb.copy(u_before, {});
+    const ObjId replacement = rb.addTriNet(4);
+    rb.addTriPin(new_u, 0, replacement);
+    const Module dst = finishOrDie(std::move(rb));
+    ASSERT_EQ(dst.triPinsOf(new_u).size(), 1u);
+    EXPECT_EQ(dst.triPinsOf(new_u)[0].net, replacement);
+  }
+  // 3-5. Uncopied TriPin net, uncopied TriPort net, changed tri_ports count.
+  {
+    ModuleBuilder rb(design.module(parent));
+    rb.copy(port_net, {});
+    rb.copy(u_before, {});
+    EXPECT_THAT(finishError(std::move(rb)), HasSubstr("was not copied"));
+  }
+  EXPECT_THAT(finishError(ModuleBuilder(design.module(parent))),
+              HasSubstr("tri_port 0"));
+  {
+    ModuleBuilder rb(design.module(parent));
+    rb.addTriPort(names.intern("extra"), rb.addTriNet(4));
+    const absl::StatusOr<IdRemap> remap = std::move(rb).install(design, parent);
+    ASSERT_FALSE(remap.ok());
+    EXPECT_THAT(remap.status().message(), HasSubstr("tri_ports of module"));
+  }
+}
+
+TEST(ModuleBuilderTest, RebuiltPortThatKeepsItsNameKeepsItsRange)
+{
+  constexpr BitRange kRange = BitRange::descending(1, 8);  // [8:1]
+  const NameId y = pn();
+  const NameId pad = pn();
+  ModuleBuilder b;
+  const ObjId a = b.addPi(pn(), 8);
+  b.setNetName(b.addPo(y, a), y, kRange);
+  b.addTriPort(pad, b.addTriNet(8), lir::TriPortDir::kInout, kRange);
+  const Module src = finishOrDie(std::move(b));
+
+  {
+    ModuleBuilder rb(src);
+    rb.addPo(NameId(), rb.add(Op::kNot, 8, {rb.input(0)}));
+    rb.addTriPort(NameId(), rb.addTriNet(8));
+    const Module m = finishOrDie(std::move(rb));
+    EXPECT_EQ(m.outputName(0), y);
+    EXPECT_EQ(m.bitRange(m.outputs()[0]), kRange);
+    EXPECT_EQ(m.triPort(0).name, pad);
+    EXPECT_EQ(m.triPort(0).range, kRange);
+  }
+  {
+    // A name given by the caller comes with its own range, here none. So does
+    // a range given for a tri_port.
+    constexpr BitRange kOther = BitRange::ascending(0, 8);
+    ModuleBuilder rb(src);
+    rb.addPo(y, rb.input(0));
+    rb.addTriPort(NameId(), rb.addTriNet(8), lir::TriPortDir::kInout, kOther);
+    const Module m = finishOrDie(std::move(rb));
+    EXPECT_FALSE(m.bitRange(m.outputs()[0]).has_value());
+    EXPECT_EQ(m.triPort(0).range, kOther);
+  }
+  {
+    // A port of another width cannot keep the range.
+    ModuleBuilder rb(src);
+    rb.addPo(NameId(), rb.add(Op::kSlice, 4, {rb.input(0)}, 0));
+    rb.addTriPort(NameId(), rb.addTriNet(4));
+    const Module m = finishOrDie(std::move(rb));
+    EXPECT_EQ(m.outputName(0), y);
+    EXPECT_FALSE(m.bitRange(m.outputs()[0]).has_value());
+    EXPECT_FALSE(m.triPort(0).range.has_value());
+  }
+}
+
 TEST(ModuleBuilderTest, SetNetNameRenamesAPort)
 {
   ModuleBuilder b;

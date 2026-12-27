@@ -317,7 +317,8 @@ class Editor
   // Sets the net name and bit range of `id` (width > 0) as one value: without a
   // range, the net has none. On a kPi or kPo, renames the port; a TriPort keeps
   // its own name. A range needs a name, and so does a kPi or kPo. Setting the
-  // same value does nothing.
+  // same value does nothing. The name of a kLoopOut is only an alias: the net
+  // has the name of its driver.
   // A kRegOut that has a net name but no instance name first gets the instance
   // name derived from the old net name and range, so that it does not change.
   // This is refused without a Design, or if the Design cannot provide the name.

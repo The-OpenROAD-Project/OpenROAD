@@ -288,6 +288,19 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "tri_state_edits_test",
+    srcs = ["TestTriStateEdits.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Fixtures shared by well_formed_test and well_formed_edits_test.
 cc_library(
     name = "well_formed_fixtures",

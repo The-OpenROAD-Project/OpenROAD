@@ -88,15 +88,16 @@ class ModuleBuilder
 
   // Adds a module output driven by `driver` (real object or placeholder) at the
   // next port index, inheriting its width from `driver`. In a rebuild, an
-  // invalid `name` keeps the source output's name at the same port index (when
-  // in range).
+  // invalid `name` keeps the name of the source output at the same port index,
+  // if there is one, and also its bit range if the width is the same.
   ObjId addPo(NameId name, ObjId driver);
 
   // Adds an inout or tristate port at the next tri_port index, on an existing
   // Op::kTriNet (not a placeholder). Port names must be valid and unique across
   // inputs, outputs, and tri_ports; in a rebuild, an invalid `name` keeps the
-  // name of the source port at that index. `range` is the declared range of the
-  // port; the name and range of the net itself are separate.
+  // name of the source port at that index, and also its range if none is given
+  // and the width is the same. `range` is the declared range of the port; the
+  // name and range of the net itself are separate.
   void addTriPort(NameId name,
                   ObjId tri_net,
                   TriPortDir dir = TriPortDir::kInout,

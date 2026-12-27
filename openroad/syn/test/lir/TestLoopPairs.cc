@@ -838,5 +838,37 @@ TEST_F(LoopPairTest, SetFaninsOnLoopInAllowsUnchangedFanin)
   }
 }
 
+// The name of a kLoopOut is an alias. The protected net has its driver's name.
+TEST_F(LoopPairTest, LoopOutCanBeRenamedOnAProtectedNet)
+{
+  for (const bool protect_loop_out : {false, true}) {
+    ModuleBuilder b(design_.names().intern(absl::StrCat("alias", next_++)));
+    const ObjId driver = b.add(Op::kBuf, 1, {b.addPi(port(), 1)});
+    const ObjId loop_out = b.addLoopOut(1);
+    b.addLoopIn(loop_out, driver);
+    b.addPo(port(), loop_out);
+    const NameId net = design_.names().intern("net");
+    const NameId alias = design_.names().intern("alias");
+    b.setNetName(driver, net);
+    b.setNetName(loop_out, alias);
+    b.addObjAttributes(driver, ObjAttributes().setKeepValue());
+    if (protect_loop_out) {
+      b.addObjAttributes(loop_out, ObjAttributes().setKeepValue());
+    }
+    const ModId id = addModuleOrFail(design_, std::move(b));
+    ASSERT_TRUE(id.isValid());
+    Module& m = design_.module(id);
+
+    const NameId other = design_.names().intern("other");
+    Editor e(design_, m);
+    e.setNetName(loop_out, other);
+    EXPECT_EQ(e.ok(), !protect_loop_out);
+    EXPECT_EQ(m.netName(loop_out), protect_loop_out ? alias : other);
+    EXPECT_EQ(m.netName(driver), net);
+    EXPECT_TRUE(checkWellFormed(design_, m).ok())
+        << checkWellFormed(design_, m);
+  }
+}
+
 }  // namespace
 }  // namespace syn::test

@@ -3,6 +3,7 @@
 
 // Editor::compact() and the ModuleBuilder rebuild path (copy + install).
 
+#include <algorithm>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -24,6 +25,7 @@
 #include "syn/lir/RegClassPool.h"
 #include "syn/lir/RegPinTypes.h"
 #include "syn/lir/Traversal.h"
+#include "syn/lir/TriTypes.h"
 #include "syn/lir/WellFormed.h"
 
 namespace syn::test {
@@ -277,6 +279,50 @@ TEST_F(CompactTest, UsesAreRebuiltAfterCompaction)
   e.transferFanouts(new_x, e.add(Op::kOr, 8, {a, a}));
   EXPECT_EQ(e.sweep(), 1);
   EXPECT_TRUE(e.commit(design_).ok()) << e.commit(design_);
+}
+
+TEST_F(CompactTest, CompactsAndRemapsTriTablesAndDrives)
+{
+  ModuleBuilder child_b(name("tri_leaf"));
+  child_b.addTriPort(name("io"), child_b.addTriNet(4));
+  const ModId child = addModuleOrFail(design_, std::move(child_b));
+  ASSERT_TRUE(child.isValid());
+
+  ModuleBuilder b(name("tri_compact"));
+  const ObjId en = b.addPi(pn(design_), 4);
+  const ObjId d = b.addPi(pn(design_), 4);
+  const ObjId dead_obj = b.add(Op::kNot, 4, {d});
+  const ObjId port_net = b.addTriNet(4, lir::TriNetKind::kTri1);
+  b.addTriPort(name("pad"), port_net);
+  const ObjId int_net = b.addTriNet(4);
+  const ObjId u0 = b.add(Op::kInst, 0, {}, child.value());
+  const ObjId u1 = b.add(Op::kInst, 0, {}, child.value());
+  b.addTriPin(u0, 0, port_net, /*net_lsb=*/0, /*pin_lsb=*/0, /*width=*/2);
+  b.addTriPin(u0, 0, int_net, /*net_lsb=*/2, /*pin_lsb=*/2, /*width=*/2);
+  b.addTriPin(u1, 0, port_net);
+  const ObjId drv = b.addTriDrive(int_net, en, d);
+  b.addPo(pn(design_), int_net);
+  Module& m = design_.module(addModuleOrFail(design_, std::move(b)));
+
+  Editor e(design_, m);
+  e.remove(dead_obj);
+  const ObjId late_data = e.add(Op::kNot, 4, {d});
+  e.setFanin(drv, 1, late_data);
+  ASSERT_FALSE(m.isOrdered());
+
+  const IdRemap remap = e.compact();
+  EXPECT_TRUE(m.isOrdered());
+  EXPECT_TRUE(e.commit(design_).ok());
+  ASSERT_EQ(m.numTriPorts(), 1);
+  EXPECT_EQ(m.triPort(0).net, remap(port_net));
+  EXPECT_EQ(m.triNetKind(remap(port_net)), lir::TriNetKind::kTri1);
+  EXPECT_EQ(m.triDriveNet(remap(drv)), remap(int_net));
+  EXPECT_THAT(m.fanins(remap(drv)), ElementsAre(remap(en), remap(late_data)));
+  ASSERT_EQ(m.numTriPins(), 3);
+  EXPECT_TRUE(std::ranges::is_sorted(m.triPins(), lir::triPinLess));
+  EXPECT_EQ(m.triPinsOf(remap(u0)).size(), 2u);
+  EXPECT_EQ(m.triPinsOf(remap(u1)).size(), 1u);
+  EXPECT_EQ(m.triPinsOf(remap(u1))[0].net, remap(port_net));
 }
 
 // Rebuild ---------------------------------------------------------------------

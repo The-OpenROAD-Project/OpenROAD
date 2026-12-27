@@ -180,9 +180,11 @@ ObjId ModuleBuilder::addPo(NameId name, ObjId driver)
   assert(module_.outputs_.size()
          < static_cast<size_t>(std::numeric_limits<int>::max()));
   const int port = static_cast<int>(module_.outputs_.size());
+  std::optional<BitRange> range;
   if (!name.isValid() && src_ != nullptr
       && port < std::ssize(src_->outputs())) {
     name = src_->outputName(port);
+    range = src_->bitRange(src_->outputs()[port]);
   }
   const ObjId id = append(Op::kPo,
                           width(driver),
@@ -191,6 +193,9 @@ ObjId ModuleBuilder::addPo(NameId name, ObjId driver)
   if (id.isValid()) {
     module_.outputs_.push_back(id);
     module_.output_names_.push_back(name);
+    if (range.has_value() && range->width() == module_.width(id)) {
+      module_.assignBitRange(id, range);
+    }
   }
   return id;
 }
@@ -213,7 +218,12 @@ void ModuleBuilder::addTriPort(NameId name,
          < static_cast<size_t>(std::numeric_limits<int>::max()));
   const int port = static_cast<int>(module_.tri_ports_.size());
   if (!name.isValid() && src_ != nullptr && port < src_->numTriPorts()) {
-    name = src_->triPort(port).name;
+    const TriPort& src_port = src_->triPort(port);
+    name = src_port.name;
+    if (!range.has_value() && src_port.range.has_value()
+        && src_port.range->width() == module_.width(tri_net)) {
+      range = src_port.range;
+    }
   }
   module_.tri_ports_.push_back(
       TriPort{.net = tri_net, .name = name, .dir = dir, .range = range});
