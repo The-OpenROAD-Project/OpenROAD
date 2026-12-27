@@ -366,10 +366,14 @@ void RepairDesign::repairDesign(
   // global/detailed routing parasitics (incr_groute_->updateRoutes() can
   // invalidate unrelated nets and tryRerouteNet() re-estimates parasitics
   // internally).
+  const bool defer_grt
+      = !rerouteEnabled()
+        && !estimate_parasitics_->isIncrementalParasiticsEnabled()
+        && estimate_parasitics_->canDeferGrtUpdates();
   const bool track_dirty_delays
       = !initial_sizing
         && (parasitics_src_ == est::ParasiticsSrc::kPlacement
-            || parasitics_src_ == est::ParasiticsSrc::kNone)
+            || parasitics_src_ == est::ParasiticsSrc::kNone || defer_grt)
         && estimate_parasitics_->parasiticsValid();
   if (track_dirty_delays) {
     // Incremental STA prunes slew changes below delayEqual (1e-6), so delays
@@ -494,7 +498,10 @@ void RepairDesign::repairDesign(
   const sta::VertexSeq driver_vertices = sta_->levelizedDrvrVertices();
   {
     // Fix violations from outputs to inputs
-    est::IncrementalParasiticsGuard guard(estimate_parasitics_);
+    est::IncrementalParasiticsGuard guard(estimate_parasitics_,
+                                          rerouteEnabled()
+                                              ? est::GrtUpdateMode::kImmediate
+                                              : est::GrtUpdateMode::kDeferred);
     if (driver_vertices.size() > size_t(5) * max_print_interval_) {
       print_interval_ = max_print_interval_;
     } else {
@@ -569,7 +576,9 @@ void RepairDesign::repairDesign(
         markRepairDirtyDrivers(drvr, resize_count_ > prev_resizes, dirty_drvrs);
       }
     }
-    estimate_parasitics_->updateParasitics();
+    if (!estimate_parasitics_->isDeferringGrtUpdates()) {
+      estimate_parasitics_->updateParasitics();
+    }
   }
   debugPrint(logger_,
              RSZ,
