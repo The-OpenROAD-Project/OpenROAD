@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "db/drObj/drFig.h"
 #include "db/drObj/drNet.h"
 #include "db/drObj/drShape.h"
 #include "db/gcObj/gcNet.h"
