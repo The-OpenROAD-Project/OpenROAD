@@ -2404,9 +2404,9 @@ void GlobalRouter::updatePinAccessPoints(Net* net, odb::dbNet* db_net)
   auto updatePinPos = [&](Pin& pin, auto* term, const auto& ap_map) {
     if (auto it = ap_map.find(term); it != ap_map.end()) {
       const auto& ap = it->second;
-      // CUGR clamps its APs to the ceiling; keep a top-metal pin's real layer
-      // so connectTopLevelPins still stacks the vias above it.
-      if (pin.getConnectionLayer() <= max_layer) {
+      // CUGR clamps top-metal APs to max_layer; preserve a port's upper layer
+      // only when CUGR picked an AP at max_layer, not a lower-layer shape.
+      if (pin.getConnectionLayer() <= max_layer || ap.z() < max_layer) {
         pin.setConnectionLayer(ap.z());
       }
       pin.setOnGridPosition(

@@ -1314,5 +1314,44 @@ TEST_F(GlobalRouterTest, CugrClockCeilingAboveSignalAndDirtyParasitics)
   expectSingleViaStack(req_val, block_->findBTerm("req_val"), 8, 10);
 }
 
+TEST_F(GlobalRouterTest,
+       CugrMultiLayerPortUsesLowerAccessPointWithoutFloatingVias)
+{
+  // Give req_val a metal9 shape on the east die edge (horizontal, above
+  // max_layer 8) and a metal3 shape shifted inward toward the core (below
+  // max_layer 8). Pin picks metal9 as the highest horizontal edge layer, while
+  // CUGR picks the closer metal3 access point, so updatePinAccessPoints must
+  // adopt ap.z() instead of keeping metal9 and emitting a floating 8->9 via.
+  setupClockAndTopPorts(5, 9);
+  odb::dbBTerm* req_bterm = block_->findBTerm("req_val");
+  odb::dbNet* req_val = block_->findNet("req_val");
+  odb::dbBPin* bpin = *req_bterm->getBPins().begin();
+  const odb::Rect box = (*bpin->getBoxes().begin())->getBox();
+  constexpr int kInwardShift = 10000;
+  odb::dbBox::create(bpin,
+                     db_->getTech()->findRoutingLayer(3),
+                     box.xMin() - kInwardShift,
+                     box.yMin(),
+                     box.xMax() - kInwardShift,
+                     box.yMax());
+
+  grt_.setUseCUGR(true);
+  grt_.setAllowCongestion(true);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(8);
+  grt_.setMinLayerForClock(3);
+  grt_.setMaxLayerForClock(5);
+
+  logger_.redirectStringBegin();
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/true));
+  ASSERT_NO_THROW(ep_.estimateParasitics(est::ParasiticsSrc::kGlobalRouting));
+  const std::string log = logger_.redirectStringEnd();
+  EXPECT_EQ(log.find("EST-0026"), std::string::npos) << log;
+  ASSERT_TRUE(grt_.getRoutes().contains(req_val));
+  for (const GSegment& seg : grt_.getRoutes().at(req_val)) {
+    EXPECT_LE(std::max(seg.init_layer, seg.final_layer), 8);
+  }
+}
+
 }  // namespace
 }  // namespace grt
