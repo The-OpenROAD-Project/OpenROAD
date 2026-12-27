@@ -1020,6 +1020,9 @@ bool PlacementDRC::checkEdgeSpacing(const Node* cell,
           // Generalized intersection between the two edges.
           test_rect.merge(edge2_box);
           int dist = is_vertical_edge ? test_rect.dx() : test_rect.dy();
+          if (dist == 0 && spc_entry.except_abutted) {
+            continue;
+          }
           if (spc_entry.is_exact) {
             if (dist == spc) {
               // Violation only if the distance between the edges is exactly the

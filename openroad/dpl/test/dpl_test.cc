@@ -2295,6 +2295,38 @@ TEST_F(CheckPlacementTest, EdgeTypeRange)
   EXPECT_EQ(edges[0].getBBox().xMax(), 2 * kSiteWidth);
 }
 
+TEST_F(CheckPlacementTest, EdgeSpacingExceptAbutted)
+{
+  odb::dbCellEdgeSpacing* rule = odb::dbCellEdgeSpacing::create(db_->getTech());
+  rule->setFirstEdgeType("E");
+  rule->setSecondEdgeType("E");
+  rule->setSpacing(2 * kSiteWidth);
+  rule->setExceptAbutted(true);
+  odb::dbMaster* master = lib_->findMaster("INV_X1");
+  ASSERT_NE(master, nullptr);
+  master->setFrozen();
+  for (const odb::dbMasterEdgeType::EdgeDir dir :
+       {odb::dbMasterEdgeType::LEFT, odb::dbMasterEdgeType::RIGHT}) {
+    odb::dbMasterEdgeType* edge = odb::dbMasterEdgeType::create(master);
+    edge->setEdgeDir(dir);
+    edge->setEdgeType("E");
+  }
+
+  // Abutted cells are allowed; a 1-site gap is not.
+  makeCell("INV_X1",
+           "u_left",
+           {kCoreX + 2 * kSiteWidth, kCoreY + kRowHeight},
+           odb::dbPlacementStatus::PLACED);
+  odb::dbInst* right = makeCell("INV_X1",
+                                "u_right",
+                                {kCoreX + 4 * kSiteWidth, kCoreY + kRowHeight},
+                                odb::dbPlacementStatus::PLACED);
+  EXPECT_EQ(runCheck(/*check_fixed=*/false, /*check_placeable=*/true), "");
+  right->setLocation(kCoreX + 5 * kSiteWidth, kCoreY + kRowHeight);
+  EXPECT_EQ(runCheck(/*check_fixed=*/false, /*check_placeable=*/true),
+            "DPL-0033");
+}
+
 class SmallDisplacementHopelessTest : public tst::Nangate45Fixture
 {
  protected:
