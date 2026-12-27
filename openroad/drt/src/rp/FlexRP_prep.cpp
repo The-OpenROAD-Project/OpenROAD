@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <cassert>
 #include <climits>
+#include <cstddef>
 #include <memory>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -13,6 +15,7 @@
 #include "db/gcObj/gcPin.h"
 #include "db/gcObj/gcShape.h"
 #include "db/infra/frTime.h"
+#include "db/obj/frMarker.h"
 #include "db/obj/frVia.h"
 #include "db/tech/frConstraint.h"
 #include "db/tech/frLayer.h"
@@ -740,11 +743,12 @@ void FlexRP::prep_via2viaForbiddenLen_helper(const frLayerNum& lNum,
   }
 }
 
-bool FlexRP::hasMinStepViol(const odb::Rect& r1,
-                            const odb::Rect& r2,
-                            const frLayerNum lNum,
-                            const bool checkLef58,
-                            const odb::Rect* bridge)
+std::set<const frConstraint*> FlexRP::getMinStepViolConstraints(
+    const odb::Rect& r1,
+    const odb::Rect& r2,
+    const frLayerNum lNum,
+    const bool checkLef58,
+    const odb::Rect* bridge)
 {
   const gtl::rectangle_data<frCoord> rect1(
       r1.xMin(), r1.yMin(), r1.xMax(), r1.yMax());
@@ -763,7 +767,7 @@ bool FlexRP::hasMinStepViol(const odb::Rect& r1,
   std::vector<gtl::polygon_90_with_holes_data<frCoord>> polys;
   set.get_polygons(polys);
   if (polys.size() != 1) {
-    return false;
+    return {};
   }
 
   gtl::polygon_90_with_holes_data<frCoord> poly = *polys.begin();
@@ -817,7 +821,11 @@ bool FlexRP::hasMinStepViol(const odb::Rect& r1,
   } else {
     worker.checkMinStep(testPin);
   }
-  return !worker.getMarkers().empty();
+  std::set<const frConstraint*> viols;
+  for (const auto& marker : worker.getMarkers()) {
+    viols.insert(marker->getConstraint());
+  }
+  return viols;
 }
 
 void FlexRP::prep_via2viaForbiddenLen_minStep(const frLayerNum& lNum,
@@ -881,11 +889,11 @@ void FlexRP::prep_via2viaForbiddenLen_minStep(const frLayerNum& lNum,
     const odb::Rect bridge
         = isVertical ? odb::Rect(shifting->xMin(), 0, shifting->xMax(), d)
                      : odb::Rect(0, shifting->yMin(), d, shifting->yMax());
-    return hasMinStepViol(shifted,
-                          *other,
-                          lNum,
-                          checkLef58,
-                          (checkLef58 && d > 0) ? &bridge : nullptr);
+    return getMinStepViolConstraints(shifted,
+                                     *other,
+                                     lNum,
+                                     checkLef58,
+                                     (checkLef58 && d > 0) ? &bridge : nullptr);
   };
   for (const bool checkLef58 : {false, true}) {
     if (checkLef58 ? lef58Cons.empty() : !con) {
@@ -903,14 +911,19 @@ void FlexRP::prep_via2viaForbiddenLen_minStep(const frLayerNum& lNum,
         }
       }
     }
-    if (eval(maxD + 1, checkLef58)) {
+    const std::set<const frConstraint*> intrinsic = eval(maxD + 1, checkLef58);
+    const std::size_t totalCons = checkLef58 ? lef58Cons.size() : 1;
+    if (intrinsic.size() >= totalCons) {
       continue;
     }
     // Preserve the legacy path's 1-DBU boundary padding.
     const frCoord pad = checkLef58 ? 0 : 1;
     frCoord runLo = -1;
     for (frCoord d = 0; d <= maxD; ++d) {
-      if (eval(d, checkLef58)) {
+      const std::set<const frConstraint*> viols = eval(d, checkLef58);
+      const bool hasViol = std::ranges::any_of(
+          viols, [&](const frConstraint* c) { return !intrinsic.contains(c); });
+      if (hasViol) {
         if (runLo < 0) {
           runLo = d;
         }

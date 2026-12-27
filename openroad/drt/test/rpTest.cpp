@@ -282,5 +282,49 @@ TEST_F(FlexRPTest, Lef58MinStepEqualWidthViasNotForbidden)
   EXPECT_FALSE(tech->isVia2ViaForbiddenLen(1, true, false, false, 80));
 }
 
+TEST_F(FlexRPTest, Lef58MinStepIntrinsicRuleDoesNotSuppressOtherRules)
+{
+  frTechObject* tech = design->getTech();
+  frLayer* m2 = tech->getLayer(4);
+  m2->setWidth(38);
+  m2->setMinWidth(38);
+
+  // Narrow via (38x168) and wide via (76x162): step edge = 19, wide side = 162.
+  addViaDef("v1_narrow",
+            2,
+            odb::Rect(-84, -19, 84, 19),
+            3,
+            odb::Rect(-19, -19, 19, 19),
+            4,
+            odb::Rect(-19, -84, 19, 84));
+  addViaDef("v2_wide",
+            4,
+            odb::Rect(-38, -81, 38, 81),
+            5,
+            odb::Rect(-31, -31, 31, 31),
+            6,
+            odb::Rect(-58, -31, 58, 31));
+
+  // Rule 1 has finite forbidden range [0, 110].
+  auto finiteCon = std::make_unique<frLef58MinStepConstraint>();
+  finiteCon->setMinStepLength(38);
+  finiteCon->setMinAdjacentLength(114);
+  m2->addLef58MinStepConstraint(finiteCon.get());
+  tech->addUConstraint(std::move(finiteCon));
+
+  // Rule 2 violates intrinsically at every separation (wide side 162 < 200).
+  auto intrinsicCon = std::make_unique<frLef58MinStepConstraint>();
+  intrinsicCon->setMinStepLength(40);
+  intrinsicCon->setMinAdjacentLength(200);
+  m2->addLef58MinStepConstraint(intrinsicCon.get());
+  tech->addUConstraint(std::move(intrinsicCon));
+
+  runPrep();
+
+  EXPECT_TRUE(tech->isVia2ViaForbiddenLen(1, true, false, false, 0));
+  EXPECT_TRUE(tech->isVia2ViaForbiddenLen(1, true, false, false, 110));
+  EXPECT_FALSE(tech->isVia2ViaForbiddenLen(1, true, false, false, 111));
+}
+
 }  // namespace
 }  // namespace drt

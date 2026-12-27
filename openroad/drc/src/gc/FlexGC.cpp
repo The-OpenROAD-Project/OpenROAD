@@ -18,6 +18,7 @@
 #include "db/drObj/drShape.h"
 #include "db/gcObj/gcNet.h"
 #include "db/gcObj/gcPin.h"
+#include "db/gcObj/gcShape.h"
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frMarker.h"
 #include "db/tech/frTechObject.h"
@@ -186,10 +187,19 @@ void FlexGCWorker::checkMinStep(gcPin* pin)
 
 void FlexGCWorker::checkLef58MinStep(gcPin* pin)
 {
+  if (pin == nullptr || pin->getPolygon() == nullptr
+      || pin->getNet() == nullptr) {
+    return;
+  }
+  gcNet* net = pin->getNet();
+  const frLayerNum layerNum = pin->getPolygon()->getLayerNum();
   if (pin->getPolygonCorners().empty()) {
+    if (layerNum < 0
+        || std::cmp_greater_equal(layerNum, net->getPolygons(true).size())) {
+      return;
+    }
     std::map<frLayerNum, std::unordered_set<odb::Point>> fixed_corner_cache;
-    impl_->initNet_pins_polygonCorners_helper(
-        pin->getNet(), pin, fixed_corner_cache);
+    impl_->initNet_pins_polygonCorners_helper(net, pin, fixed_corner_cache);
   }
   impl_->checkMetalShape_lef58MinStep(pin);
 }
