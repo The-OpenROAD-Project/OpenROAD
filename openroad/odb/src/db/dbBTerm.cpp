@@ -28,6 +28,7 @@
 #include "dbMTerm.h"
 #include "dbMaster.h"
 #include "dbModNet.h"
+#include "dbModNetPinOrder.h"
 #include "dbNet.h"
 #include "dbTable.h"
 #include "odb/db.h"
@@ -752,15 +753,7 @@ void _dbBTerm::connectModNet(_dbModNet* mod_net, _dbBlock* block)
                             mod_net->getId());
   }
 
-  if (mod_net->bterms_ != 0) {
-    _dbBTerm* head = block->bterm_tbl_->getPtr(mod_net->bterms_);
-    next_modnet_bterm_ = mod_net->bterms_;
-    head->prev_modnet_bterm_ = getOID();
-  } else {
-    next_modnet_bterm_ = 0;
-  }
-  prev_modnet_bterm_ = 0;
-  mod_net->bterms_ = getOID();
+  linkToModNetInFlatOrder<BTermPinLinks>(*this, *mod_net, *block);
 
   for (auto callback : block->callbacks_) {
     callback->inDbBTermPostConnectModNet(reinterpret_cast<dbBTerm*>(this));
@@ -801,6 +794,12 @@ void _dbBTerm::connectNet(_dbNet* net, _dbBlock* block)
   }
   prev_bterm_ = 0;
   net->bterms_ = getOID();
+  // The port is now first in the flat list, so it is first in the list of its
+  // hierarchical net too.
+  if (mnet_ != 0) {
+    moveToModNetHead<BTermPinLinks>(
+        *this, *block->modnet_tbl_->getPtr(mnet_), *block);
+  }
   for (auto callback : block->callbacks_) {
     callback->inDbBTermPostConnect(pub(this));
   }
