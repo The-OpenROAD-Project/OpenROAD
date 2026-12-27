@@ -529,12 +529,8 @@ void CUGR::refreshDirtyParasitics(est::ParasiticsService& estimator)
     if (net == nullptr || net->getNumPins() < 2 || net->isLocal()) {
       continue;
     }
-    GRoute& route = routes.emplace_back();
-    buildNetRoute(net, route);
-    if (route_post_process_ && !route.empty()) {
-      route_post_process_(net->getDbNet(), route);
-    }
-    work.emplace_back(net->getDbNet(), &route);
+    buildNetRoute(net, routes.emplace_back());
+    work.emplace_back(net->getDbNet(), &routes.back());
   }
   estimator.updateGlobalRouteParasitics(work, num_threads_);
 }

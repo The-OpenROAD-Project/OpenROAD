@@ -88,8 +88,7 @@ class GlobalRouterTest : public tst::IntegratedFixture
 
   odb::dbNet* setupClockAndTopPorts(const int clk_layer,
                                     const int sig_layer,
-                                    const bool buffer_clk = true,
-                                    const float clk_period = 2.0e-9f)
+                                    const bool buffer_clk = true)
   {
     odb::dbTech* tech = db_->getTech();
     sta::Scene* scene = sta_->scenes().front();
@@ -146,14 +145,9 @@ class GlobalRouterTest : public tst::IntegratedFixture
     clk_pins.insert(db_network_->dbToSta(clk_bterm));
     sta::FloatSeq waveform;
     waveform.push_back(0.0);
-    waveform.push_back(clk_period * 0.5f);
-    sta_->makeClock("core_clock",
-                    clk_pins,
-                    false,
-                    clk_period,
-                    waveform,
-                    "",
-                    sta_->cmdMode());
+    waveform.push_back(1.0e-9);
+    sta_->makeClock(
+        "core_clock", clk_pins, false, 2.0e-9, waveform, "", sta_->cmdMode());
     clk_root->setSigType(odb::dbSigType::CLOCK);
     clk_leaf->setSigType(odb::dbSigType::CLOCK);
     return clk_root;
@@ -1286,71 +1280,6 @@ TEST_F(GlobalRouterTest, CugrClockPinAboveClockCeilingHasNoDuplicateVias)
   const std::string log = logger_.redirectStringEnd();
   EXPECT_EQ(log.find("EST-0026"), std::string::npos) << log;
   expectSingleViaStack(clk_root, block_->findBTerm("clk"), 5, 9);
-}
-
-TEST_F(GlobalRouterTest, CugrClockCeilingAboveSignalAndDirtyParasitics)
-{
-  // Clock ceiling (8) exceeds signal ceiling (5): clk on metal7 is already
-  // within CUGR's max(signal, clock) layer stack, while req_val on metal10 is
-  // above it and rerouted under congestion (refreshDirtyParasitics).
-  odb::dbNet* clk_root = setupClockAndTopPorts(
-      7, 10, /*buffer_clk=*/true, /*clk_period=*/1e-10f);
-  odb::dbNet* req_val = block_->findNet("req_val");
-  grt_.setUseCUGR(true);
-  grt_.setAllowCongestion(true);
-  grt_.setAdjustment(0.95f);
-  grt_.setMinRoutingLayer(2);
-  grt_.setMaxRoutingLayer(5);
-  grt_.setMinLayerForClock(3);
-  grt_.setMaxLayerForClock(8);
-
-  logger_.redirectStringBegin();
-  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/true));
-  ASSERT_NO_THROW(ep_.estimateParasitics(est::ParasiticsSrc::kGlobalRouting));
-  const std::string log = logger_.redirectStringEnd();
-  EXPECT_EQ(log.find("EST-0026"), std::string::npos) << log;
-  expectNoDuplicateVias(clk_root);
-  expectNoDuplicateVias(req_val);
-  expectSingleViaStack(req_val, block_->findBTerm("req_val"), 8, 10);
-}
-
-TEST_F(GlobalRouterTest,
-       CugrMultiLayerPortUsesLowerAccessPointWithoutFloatingVias)
-{
-  // Give req_val a metal9 shape on the east die edge (horizontal, above
-  // max_layer 8) and a metal3 shape shifted inward toward the core (below
-  // max_layer 8). Pin picks metal9 as the highest horizontal edge layer, while
-  // CUGR picks the closer metal3 access point, so updatePinAccessPoints must
-  // adopt ap.z() instead of keeping metal9 and emitting a floating 8->9 via.
-  setupClockAndTopPorts(5, 9);
-  odb::dbBTerm* req_bterm = block_->findBTerm("req_val");
-  odb::dbNet* req_val = block_->findNet("req_val");
-  odb::dbBPin* bpin = *req_bterm->getBPins().begin();
-  const odb::Rect box = (*bpin->getBoxes().begin())->getBox();
-  constexpr int kInwardShift = 10000;
-  odb::dbBox::create(bpin,
-                     db_->getTech()->findRoutingLayer(3),
-                     box.xMin() - kInwardShift,
-                     box.yMin(),
-                     box.xMax() - kInwardShift,
-                     box.yMax());
-
-  grt_.setUseCUGR(true);
-  grt_.setAllowCongestion(true);
-  grt_.setMinRoutingLayer(2);
-  grt_.setMaxRoutingLayer(8);
-  grt_.setMinLayerForClock(3);
-  grt_.setMaxLayerForClock(5);
-
-  logger_.redirectStringBegin();
-  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/true));
-  ASSERT_NO_THROW(ep_.estimateParasitics(est::ParasiticsSrc::kGlobalRouting));
-  const std::string log = logger_.redirectStringEnd();
-  EXPECT_EQ(log.find("EST-0026"), std::string::npos) << log;
-  ASSERT_TRUE(grt_.getRoutes().contains(req_val));
-  for (const GSegment& seg : grt_.getRoutes().at(req_val)) {
-    EXPECT_LE(std::max(seg.init_layer, seg.final_layer), 8);
-  }
 }
 
 }  // namespace

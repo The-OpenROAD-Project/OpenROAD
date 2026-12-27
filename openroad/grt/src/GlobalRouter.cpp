@@ -250,12 +250,6 @@ std::vector<Net*> GlobalRouter::initCUGR(int min_routing_layer,
   cugr_->setSelectedNets(nets_to_route_);
   // Set before init so Design::read() gates its statistics on verbosity.
   cugr_->setVerbose(verbose_);
-  cugr_->setRoutePostProcess([this](odb::dbNet* db_net, GRoute& route) {
-    if (auto it = db_net_map_.find(db_net); it != db_net_map_.end()) {
-      updatePinAccessPoints(it->second, db_net);
-      connectTopLevelPins(db_net, route);
-    }
-  });
   cugr_->init(min_routing_layer, max_routing_layer, clock_nets);
   return nets;
 }
@@ -2400,13 +2394,12 @@ void GlobalRouter::updatePinAccessPoints(Net* net, odb::dbNet* db_net)
   cugr_->getITermsAccessPoints(db_net, iterm_to_aps);
   cugr_->getBTermsAccessPoints(db_net, bterm_to_aps);
 
-  const int max_layer = std::max(getMaxRoutingLayer(), getMaxLayerForClock());
   auto updatePinPos = [&](Pin& pin, auto* term, const auto& ap_map) {
     if (auto it = ap_map.find(term); it != ap_map.end()) {
       const auto& ap = it->second;
-      // CUGR clamps top-metal APs to max_layer; preserve a port's upper layer
-      // only when CUGR picked an AP at max_layer, not a lower-layer shape.
-      if (pin.getConnectionLayer() <= max_layer || ap.z() < max_layer) {
+      // CUGR clamps its APs to the ceiling; keep a top-metal pin's real layer
+      // so connectTopLevelPins still stacks the vias above it.
+      if (pin.getConnectionLayer() <= getMaxRoutingLayer()) {
         pin.setConnectionLayer(ap.z());
       }
       pin.setOnGridPosition(
@@ -4757,10 +4750,9 @@ void GlobalRouter::connectTopLevelPins(odb::dbNet* db_net, GRoute& route)
 {
   Net* net = db_net_map_.at(db_net);
   // FastRoute clamps clock pins to the clock ceiling (findFastRoutePins);
-  // CUGR clamps pins to max(signal, clock) (Design::clampPinLayerIdx).
+  // CUGR clamps pins only to the signal ceiling (Design::clampPinLayerIdx).
   const int max_layer
-      = use_cugr_ ? std::max(getMaxRoutingLayer(), getMaxLayerForClock())
-                  : getNetMaxRoutingLayer(net);
+      = use_cugr_ ? getMaxRoutingLayer() : getNetMaxRoutingLayer(net);
   for (Pin& pin : net->getPins()) {
     if (pin.getConnectionLayer() > max_layer) {
       odb::Point pin_pos = pin.getOnGridPosition();
