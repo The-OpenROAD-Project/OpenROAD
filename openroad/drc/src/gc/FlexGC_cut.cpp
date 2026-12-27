@@ -18,6 +18,7 @@
 #include "frProfileTask.h"
 #include "gc/FlexGC.h"
 #include "gc/FlexGC_impl.h"
+#include "gc/GCOptions.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -363,26 +364,30 @@ void FlexGCWorker::Impl::checkLef58CutSpacingTbl_main(
   }
 }
 
+namespace {
+
 inline bool isSupplyVia(gcRect* rect)
 {
   return rect->isFixed() && rect->hasNet() && rect->getNet()->getFrNet()
          && rect->getNet()->getFrNet()->getType().isSupply();
 }
 
-inline bool isSkipVia(gcRect* rect, RouterConfiguration* router_cfg)
+inline bool isSkipVia(gcRect* rect, const GCOptions& options)
 {
-  return rect->getLayerNum() == router_cfg->GC_IGNORE_PDN_LAYER_NUM
+  return rect->getLayerNum() == options.ignore_pdn_layer_num
          && isSupplyVia(rect);
 }
 
-inline bool isFixedVia(gcRect* rect, RouterConfiguration* router_cfg)
+inline bool isFixedVia(gcRect* rect, const GCOptions& options)
 {
-  if (rect->getLayerNum() == router_cfg->REPAIR_PDN_LAYER_NUM
+  if (rect->getLayerNum() == options.repair_pdn_layer_num
       && isSupplyVia(rect)) {
     return false;
   }
   return rect->isFixed();
 }
+
+}  // namespace
 
 void FlexGCWorker::Impl::checkLef58CutSpacingTbl(
     gcRect* viaRect,
@@ -399,7 +404,7 @@ void FlexGCWorker::Impl::checkLef58CutSpacingTbl(
   }
 
   auto dbRule = con->getODBRule();
-  if (isSkipVia(viaRect, router_cfg_)) {
+  if (isSkipVia(viaRect, options_)) {
     return;
   }
 
@@ -436,13 +441,13 @@ void FlexGCWorker::Impl::checkLef58CutSpacingTbl(
   auto& workerRegionQuery = getWorkerRegionQuery();
   workerRegionQuery.queryMaxRectangle(queryBox, queryLayerNum, results);
   for (auto& [box, ptr] : results) {
-    if (isFixedVia(ptr, router_cfg_) && isFixedVia(viaRect, router_cfg_)) {
+    if (isFixedVia(ptr, options_) && isFixedVia(viaRect, options_)) {
       continue;
     }
     if (ptr->getPin() == viaRect->getPin()) {
       continue;
     }
-    if (isSkipVia(ptr, router_cfg_)) {
+    if (isSkipVia(ptr, options_)) {
       continue;
     }
     if (isUpperVia) {
@@ -456,7 +461,7 @@ void FlexGCWorker::Impl::checKeepOutZone_main(gcRect* rect,
                                               frLef58KeepOutZoneConstraint* con)
 {
   auto layer = getTech()->getLayer(rect->getLayerNum());
-  if (isSkipVia(rect, router_cfg_)) {
+  if (isSkipVia(rect, options_)) {
     return;
   }
   auto dbRule = con->getODBRule();
@@ -506,13 +511,13 @@ void FlexGCWorker::Impl::checKeepOutZone_main(gcRect* rect,
     allResults.insert(allResults.end(), results.begin(), results.end());
   }
   for (auto& [box, ptr] : allResults) {
-    if (isFixedVia(ptr, router_cfg_) && isFixedVia(rect, router_cfg_)) {
+    if (isFixedVia(ptr, options_) && isFixedVia(rect, options_)) {
       continue;
     }
     if (ptr->getPin() == rect->getPin()) {
       continue;
     }
-    if (isSkipVia(ptr, router_cfg_)) {
+    if (isSkipVia(ptr, options_)) {
       continue;
     }
     auto via2CutClass = layer->getCutClass(ptr->width(), ptr->length());
@@ -550,7 +555,7 @@ void FlexGCWorker::Impl::checKeepOutZone_main(gcRect* rect,
 
 void FlexGCWorker::Impl::checkMetalWidthViaTable_main(gcRect* rect)
 {
-  if (rect->getLayerNum() > router_cfg_->TOP_ROUTING_LAYER) {
+  if (rect->getLayerNum() > options_.top_routing_layer) {
     return;
   }
   for (auto con : getTech()

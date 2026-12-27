@@ -32,6 +32,7 @@ cc_library(
         "src/db/gcObj/gcShape.h",
         "src/drt_compat.h",
         "src/gc/FlexGC.h",
+        "src/gc/GCOptions.h",
         "src/gc/GCRouteContext.h",
     ],
     includes = ["src"],
