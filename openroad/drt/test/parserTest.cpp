@@ -410,6 +410,31 @@ TEST_F(DefaultViaTest, RejectAsymmetricEnclosureOrRotatedClassedCut)
   EXPECT_EQ(design->getTech()->getLayer(3)->getDefaultViaDef(), def);
 }
 
+TEST_F(DefaultViaTest, OffOriginDefaultViaUsesExactBBox)
+{
+  // Horizontal m1 width=20. Default m1 rect (10,-17,40,18) has dx=30, dy=35
+  // (misaligned), whereas frViaDef::getLayer1ShapeBox() merges (0,0) -> dx=40.
+  design->getTech()->getLayer(2)->setWidth(20);
+  design->getTech()->getLayer(4)->setWidth(20);
+  router_cfg->ENABLE_VIA_GEN = false;
+
+  makeVia("off_origin_misaligned_default",
+          odb::Rect(10, -17, 40, 18),
+          odb::Rect(15, -10, 35, 10),
+          odb::Rect(15, -20, 35, 20),
+          true,
+          0);
+  const frViaDef* aligned = makeVia("centered_aligned",
+                                    odb::Rect(-20, -10, 20, 10),
+                                    odb::Rect(-10, -10, 10, 10),
+                                    odb::Rect(-10, -20, 10, 20),
+                                    false,
+                                    0);
+
+  initDefaultVias();
+  EXPECT_EQ(design->getTech()->getLayer(3)->getDefaultViaDef(), aligned);
+}
+
 class NdrSafeDistTest : public Fixture
 {
  protected:

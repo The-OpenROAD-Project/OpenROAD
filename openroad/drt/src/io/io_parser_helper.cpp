@@ -145,14 +145,15 @@ void io::Parser::initDefaultVias()
             = getTech()->getLayer(defaultSingleCutVia->getLayer1Num());
         const frLayer* layer2
             = getTech()->getLayer(defaultSingleCutVia->getLayer2Num());
-        const odb::Rect& defBox1 = defaultSingleCutVia->getLayer1ShapeBox();
-        const odb::Rect& defBox2 = defaultSingleCutVia->getLayer2ShapeBox();
+        const frVia defVia(defaultSingleCutVia);
+        const odb::Rect defBox1 = defVia.getLayer1BBox();
+        const odb::Rect defBox2 = defVia.getLayer2BBox();
         const bool mis1 = isEnclosureMisaligned(layer1, defBox1);
         const bool mis2 = isEnclosureMisaligned(layer2, defBox2);
         if (layerNum <= router_cfg_->TOP_ROUTING_LAYER && (mis1 || mis2)) {
           const frCoord defCross1 = crossTrackSpan(layer1, defBox1);
           const frCoord defCross2 = crossTrackSpan(layer2, defBox2);
-          const odb::Rect& defCut = defaultSingleCutVia->getCutShapeBox();
+          const odb::Rect defCut = defVia.getCutBBox();
           const int defCutClass = defaultSingleCutVia->getCutClassIdx();
           const auto rank = [mis1](const frCoord c1, const frCoord c2) {
             return mis1 ? std::pair<frCoord, frCoord>(c1, c2)
@@ -160,9 +161,10 @@ void io::Parser::initDefaultVias()
           };
           std::pair<frCoord, frCoord> bestCross = rank(defCross1, defCross2);
           for (const auto& [priority, cand] : iter_1cut->second) {
-            const odb::Rect& candCut = cand->getCutShapeBox();
-            const odb::Rect& box1 = cand->getLayer1ShapeBox();
-            const odb::Rect& box2 = cand->getLayer2ShapeBox();
+            const frVia candVia(cand);
+            const odb::Rect candCut = candVia.getCutBBox();
+            const odb::Rect box1 = candVia.getLayer1BBox();
+            const odb::Rect box2 = candVia.getLayer2BBox();
             if (!isCentered(candCut) || !isCentered(box1)
                 || !isCentered(box2)) {
               continue;
