@@ -2459,34 +2459,8 @@ std::string dbNetwork::pathName(const Net* net) const
   }
 
   if (modnet) {
-    std::string modnet_name = modnet->getName();
-    // if a top net, don't prefix with top module name
-    dbModule* parent_module = modnet->getParent();
-    if (parent_module == block_->getTopModule()) {
-      return modnet_name;
-    }
-
-    // Make a full hierarchical name
-    fmt::memory_buffer full_path_buf;
-    std::vector<dbModule*> parent_hierarchy;
-    for (dbModule* module = parent_module; module != nullptr;
-         module
-         = module->getModInst() ? module->getModInst()->getParent() : nullptr) {
-      parent_hierarchy.push_back(module);
-      if (module == block_->getTopModule()) {
-        break;
-      }
-    }
-    std::ranges::reverse(parent_hierarchy);
-    auto back_inserter = std::back_inserter(full_path_buf);
-    for (dbModule* db_mod : parent_hierarchy) {
-      fmt::format_to(back_inserter,
-                     "{}{}",
-                     db_mod->getName(),
-                     block_->getHierarchyDelimiter());
-    }
-    full_path_buf.append(modnet_name);
-    return fmt::to_string(full_path_buf);
+    // The path is the names of the module instances down to the net's module.
+    return modnet->getHierarchicalName();
   }
   return "";
 }
