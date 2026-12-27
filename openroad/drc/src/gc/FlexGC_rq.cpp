@@ -15,7 +15,7 @@
 #include "gc/FlexGC_impl.h"
 #include "odb/geom.h"
 
-namespace drt {
+namespace drc {
 
 struct FlexGCWorkerRegionQuery::Impl
 {
@@ -257,4 +257,4 @@ void FlexGCWorkerRegionQuery::removeFromRegionQuery(gcNet* net)
   }
 }
 
-}  // namespace drt
+}  // namespace drc
