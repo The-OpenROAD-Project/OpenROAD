@@ -2565,6 +2565,8 @@ void RepairDesign::makeFanoutRepeater(sta::PinSeq& repeater_loads,
                     repeater_out_pin)) {
     return;
   }
+  // Levelize the new repeater so findDelays() computes its gate delay.
+  sta_->ensureLevelized();
   sta::Vertex* repeater_out_vertex = graph_->pinDrvrVertex(repeater_out_pin);
   int repaired_net_count = 0, slew_violations = 0, cap_violations = 0;
   int fanout_violations = 0, length_violations = 0;
