@@ -1,0 +1,14 @@
+{
+  "name": "dbTechLayerBoundaryBlockageRule",
+  "type": "dbObject",
+  "fields": [
+    {
+      "name": "size_",
+      "type": "int",
+      "default": 0
+    }
+  ],
+  "cpp_includes": [
+    "dbTechLayer.h"
+  ]
+}

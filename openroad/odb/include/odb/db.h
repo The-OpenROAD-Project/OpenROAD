@@ -158,6 +158,7 @@ class dbScanPin;
 class dbTechLayer;
 class dbTechLayerAreaRule;
 class dbTechLayerArraySpacingRule;
+class dbTechLayerBoundaryBlockageRule;
 class dbTechLayerCoreEdgeLengthRule;
 class dbTechLayerCornerSpacingRule;
 class dbTechLayerCutClassRule;
@@ -9573,6 +9574,9 @@ class dbTechLayer : public dbObject
 
   dbSet<dbTechLayerCoreEdgeLengthRule> getTechLayerCoreEdgeLengthRules() const;
 
+  dbSet<dbTechLayerBoundaryBlockageRule> getTechLayerBoundaryBlockageRules()
+      const;
+
   void setRectOnly(bool rect_only);
 
   bool isRectOnly() const;
@@ -10009,6 +10013,17 @@ class dbTechLayerArraySpacingRule : public dbObject
       uint32_t dbid);
 
   // User Code End dbTechLayerArraySpacingRule
+};
+
+class dbTechLayerBoundaryBlockageRule : public dbObject
+{
+ public:
+  void setSize(int size);
+
+  int getSize() const;
+
+  static dbTechLayerBoundaryBlockageRule* create(dbTechLayer* parent);
+  static void destroy(dbTechLayerBoundaryBlockageRule* obj);
 };
 
 class dbTechLayerCoreEdgeLengthRule : public dbObject

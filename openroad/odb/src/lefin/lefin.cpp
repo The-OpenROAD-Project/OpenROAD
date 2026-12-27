@@ -783,6 +783,9 @@ void lefinReader::layer(LefParser::lefiLayer* layer)
       } else if (!strcmp(layer->propName(iii), "LEF58_VOLTAGESPACING")) {
         lefTechLayerVoltageSpacing parser(l, this);
         parser.parse(layer->propValue(iii));
+      } else if (!strcmp(layer->propName(iii), "LEF58_BOUNDARYBLOCKAGE")) {
+        valid = lefTechLayerBoundaryBlockageParser::parse(
+            layer->propValue(iii), l, this);
       } else {
         supported = false;
       }

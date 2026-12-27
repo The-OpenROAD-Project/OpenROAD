@@ -1268,6 +1268,15 @@ void lefout::writeLayer(std::ostream& out, dbTechLayer* layer)
   }
 
   fmt::print(out, "{}", dbProperty::writeProperties(layer));
+  if (!layer->getTechLayerBoundaryBlockageRules().empty()
+      && dbStringProperty::find(layer, "LEF58_BOUNDARYBLOCKAGE") == nullptr) {
+    fmt::print(out, "    PROPERTY LEF58_BOUNDARYBLOCKAGE \"");
+    for (dbTechLayerBoundaryBlockageRule* r :
+         layer->getTechLayerBoundaryBlockageRules()) {
+      fmt::print(out, "BOUNDARYBLOCKAGE {:.11g} ; ", lefdist(r->getSize()));
+    }
+    fmt::print(out, "\" ;\n");
+  }
 
   fmt::print(out, "END {}\n", name.c_str());
 }
@@ -2006,6 +2015,12 @@ void lefout::writePropertyDefinitions(std::ostream& out, dbLib* lib)
 
   // writing property definitions of objectType LAYER
   for (dbTechLayer* layer : tech->getLayers()) {
+    if (!layer->getTechLayerBoundaryBlockageRules().empty()
+        && dbStringProperty::find(layer, "LEF58_BOUNDARYBLOCKAGE") == nullptr
+        && !(propertiesMap["LEF58_BOUNDARYBLOCKAGE"] & 0x1)) {
+      propertiesMap["LEF58_BOUNDARYBLOCKAGE"] |= 0x1;
+      fmt::print(out, "    LAYER LEF58_BOUNDARYBLOCKAGE STRING ;\n");
+    }
     writeObjectPropertyDefinitions(out, layer, propertiesMap);
   }
 
