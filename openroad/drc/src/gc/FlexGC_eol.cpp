@@ -23,7 +23,7 @@
 
 using odb::dbTechLayerType;
 
-namespace drt {
+namespace drc {
 
 bool FlexGCWorker::Impl::checkMetalEndOfLine_eol_isEolEdge(
     gcSegment* edge,
@@ -1355,4 +1355,4 @@ void FlexGCWorker::Impl::checkMetalEndOfLine()
   }
 }
 
-}  // namespace drt
+}  // namespace drc

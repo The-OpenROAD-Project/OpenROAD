@@ -25,6 +25,7 @@
 #include "db/tech/frLayer.h"
 #include "db/tech/frTechObject.h"
 #include "drt-global.h"
+#include "drt_compat.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "gc/FlexGC.h"
@@ -35,7 +36,7 @@ namespace odb {
 class dbTechLayerCutSpacingTableDefRule;
 }
 
-namespace drt {
+namespace drc {
 class FlexGCWorkerRegionQuery
 {
  public:
@@ -613,4 +614,4 @@ class FlexGCWorker::Impl
   bool isOppositeDir(gcCorner* corner, gcSegment* seg);
   bool isWrongDir(gcSegment* edge);
 };
-}  // namespace drt
+}  // namespace drc

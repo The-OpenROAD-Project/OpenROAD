@@ -395,7 +395,7 @@ bool FlexPA::genPatternsGC(
     return true;
   }
 
-  FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
+  drc::FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
   design_rule_checker.setIgnoreMinArea();
   design_rule_checker.setIgnoreRectMinStep();
   design_rule_checker.setIgnoreLongSideEOL();
