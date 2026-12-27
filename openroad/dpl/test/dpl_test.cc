@@ -3766,5 +3766,47 @@ TEST_F(NegotiationRowSnapTest, SkipsBlockedAndOutOfFenceRows)
   EXPECT_EQ(u_fence->getLocation().y(), kRowHeight);
 }
 
+TEST_F(NegotiationRowSnapTest, DoesNotCrossBlockagesOrExceedRowCap)
+{
+  buildHalfRowBlock("neg_snap_blocked_both");
+  odb::dbMaster* half_blk = odb::dbMaster::create(lib_, "NEG_HALF_BLK");
+  half_blk->setType(odb::dbMasterType::CORE);
+  half_blk->setWidth(kSiteWidth);
+  half_blk->setHeight(kHalfHeight);
+  half_blk->setSite(lib_->findSite("NEG_HALF_SITE"));
+  half_blk->setOrigin(0, 0);
+  half_blk->setFrozen();
+  auto add_blk = [&](const char* name, int half_row) {
+    odb::dbInst* blk = odb::dbInst::create(block_, half_blk, name);
+    blk->setLocation(6 * kSiteWidth, half_row * kHalfHeight);
+    blk->setOrient(odb::dbOrientType::R0);
+    blk->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  };
+  // Block both adjacent hosting rows around u at half-row 1 (rows 1..2 free)
+  // while leaving (6, 3 * kRowHeight) open above and (5, 0)/(7, 0) adjacent.
+  add_blk("blk_lo", 0);
+  add_blk("blk_hi3", 3);
+  add_blk("blk_hi4", 4);
+  add_blk("blk_hi5", 5);
+  odb::dbInst* u = addInv("u", 6, kHalfHeight);
+
+  dp_.detailedPlacement(0, 0);
+  EXPECT_NO_THROW(dp_.checkPlacement(false));
+  EXPECT_LE(u->getLocation().y(), kRowHeight);
+  EXPECT_NE(u->getLocation().x(), 6 * kSiteWidth);
+
+  // Without FULL_1, half-row 2 is 2 grid rows from the nearest hosting row,
+  // so max_displacement_y = 1 must stop the snap instead of exceeding the cap.
+  odb::dbInst::destroy(u);
+  for (odb::dbRow* row : block_->getRows()) {
+    if (row->getName() == "FULL_1") {
+      odb::dbRow::destroy(row);
+      break;
+    }
+  }
+  addInv("u_cap", 12, kRowHeight);
+  EXPECT_THROW(dp_.detailedPlacement(10, 1), std::runtime_error);
+}
+
 }  // namespace
 }  // namespace dpl
