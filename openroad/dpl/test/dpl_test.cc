@@ -2234,6 +2234,34 @@ TEST_F(CheckPlacementTest, MirroredOrientEdgeSpacing)
   EXPECT_EQ(runCheck(/*check_fixed=*/false, /*check_placeable=*/true), "");
 }
 
+TEST_F(CheckPlacementTest, BackToBackEdgeSpacing)
+{
+  odb::dbTech* tech = db_->getTech();
+  odb::dbCellEdgeSpacing* rule = odb::dbCellEdgeSpacing::create(tech);
+  rule->setFirstEdgeType("ETYPE_LEFT_ONLY");
+  rule->setSecondEdgeType("ETYPE_LEFT_ONLY");
+  rule->setSpacing(3 * kSiteWidth);
+
+  odb::dbMaster* master = lib_->findMaster("INV_X1");
+  ASSERT_NE(master, nullptr);
+  master->setFrozen();
+  odb::dbMasterEdgeType* left_edge = odb::dbMasterEdgeType::create(master);
+  left_edge->setEdgeDir(odb::dbMasterEdgeType::LEFT);
+  left_edge->setEdgeType("ETYPE_LEFT_ONLY");
+
+  // The two LEFT edges are 2 sites apart but both point left, so they are
+  // back to back and the rule does not apply.
+  makeCell("INV_X1",
+           "u_left",
+           {kCoreX + 2 * kSiteWidth, kCoreY + kRowHeight},
+           odb::dbPlacementStatus::PLACED);
+  makeCell("INV_X1",
+           "u_right",
+           {kCoreX + 4 * kSiteWidth, kCoreY + kRowHeight},
+           odb::dbPlacementStatus::PLACED);
+  EXPECT_EQ(runCheck(/*check_fixed=*/false, /*check_placeable=*/true), "");
+}
+
 class SmallDisplacementHopelessTest : public tst::Nangate45Fixture
 {
  protected:

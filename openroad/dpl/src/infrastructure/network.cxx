@@ -478,7 +478,7 @@ Master* Network::addMaster(odb::dbMaster* db_master,
     const auto edge_type_idx = drc_engine->getEdgeTypeIdx(edge->getEdgeType());
     if (edge_type_idx != -1) {
       // consider only edge types defined in the spacing table
-      master->addEdge(dpl::MasterEdge(edge_type_idx, edge_rect));
+      master->addEdge(dpl::MasterEdge(edge_type_idx, edge_rect, dir));
     }
   }
   const auto default_edge_type_idx = drc_engine->getEdgeTypeIdx("DEFAULT");
@@ -491,7 +491,7 @@ Master* Network::addMaster(odb::dbMaster* db_master,
     const auto parent_seg = getBoundarySegment(bbox, dir);
     const auto default_segs = difference(parent_seg, typed_segs[dir]);
     for (const auto& seg : default_segs) {
-      master->addEdge(dpl::MasterEdge(default_edge_type_idx, seg));
+      master->addEdge(dpl::MasterEdge(default_edge_type_idx, seg, dir));
     }
   }
   return master;
