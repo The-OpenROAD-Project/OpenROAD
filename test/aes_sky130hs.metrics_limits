@@ -15,7 +15,7 @@
  ,"DRT::worst_slack_min" : "-0.2123226808800383"
  ,"DRT::worst_slack_max" : "-0.7640212721957181"
  ,"DRT::tns_max" : "-499.74168663758405"
- ,"DRT::clock_skew" : "0.17123929425784865"
+ ,"DRT::clock_skew" : "0.23128846159610772"
  ,"DRT::max_slew_slack" : "0"
  ,"DRT::max_capacitance_slack" : "0"
  ,"DRT::max_fanout_slack" : "0"

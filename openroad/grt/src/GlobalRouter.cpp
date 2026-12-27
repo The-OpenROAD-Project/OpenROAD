@@ -3231,8 +3231,15 @@ void GlobalRouter::applyObstructionAdjustment(const odb::Rect& obstruction,
     // LEF parallel-run-length tables key on the narrower rectangle side.
     const int obs_width = std::min(obstruction.dx(), obstruction.dy());
     const int obs_length = vertical ? obstruction.dy() : obstruction.dx();
-    const int spacing = tech_layer->getSpacing(obs_width, obs_length);
     const int wire_width = tech_layer->getWidth();
+    int spacing = 0;
+    if (tech_layer->hasTwoWidthsSpacingRules()) {
+      spacing = tech_layer->findTwSpacing(obs_width, wire_width, obs_length);
+    } else if (tech_layer->hasV55SpacingRules()) {
+      spacing = tech_layer->findV55Spacing(obs_width, obs_length);
+    } else {
+      spacing = tech_layer->getSpacing(obs_width, obs_length);
+    }
     // Inclusive DBU keepout: |track - edge| < spacing + wire_width / 2.
     const int halo = std::max(0, spacing + (wire_width - 1) / 2);
     if (vertical) {

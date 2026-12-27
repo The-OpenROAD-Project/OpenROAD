@@ -1185,6 +1185,36 @@ TEST(BlockedTracksTest, ReleaseRestoresWidePreroutedWireCapacity)
   EXPECT_EQ(c->freeCap("metal3", 3, 3), base_cap);
 }
 
+TEST(BlockedTracksTest, UsesTwoWidthsSpacingTableAgainstWireWidth)
+{
+  auto make_tw = [] {
+    auto c = std::make_unique<RegionAdjustmentCase>();
+    odb::dbTechLayer* m3 = c->layer("metal3");
+    m3->initTwoWidths(2);
+    m3->addTwoWidthsIndexEntry(0, -1);
+    m3->addTwoWidthsIndexEntry(150, -1);
+    m3->addTwoWidthsSpacingTableEntry(0, 0, 140);
+    m3->addTwoWidthsSpacingTableEntry(0, 1, 500);
+    m3->addTwoWidthsSpacingTableEntry(1, 0, 500);
+    m3->addTwoWidthsSpacingTableEntry(1, 1, 800);
+    return c;
+  };
+  auto base = make_tw();
+  base->route();
+  const int ts = base->grt_.getGridTileSize();
+  const int base_cap = base->freeCap("metal3", 3, 3);
+  base.reset();
+
+  // obs_width=160 (row 1) vs wire_width=140 (col 0) gives spacing=500,
+  // halo=569 -> 80+569=649 blocks 5 tracks (140 gives 3; 800 gives 7).
+  auto c = make_tw();
+  const int yc = firstTrackInTile(3 * ts, 140, 280) + 5 * 280;
+  odb::dbObstruction::create(
+      c->block(), c->layer("metal3"), 2 * ts, yc - 80, 5 * ts, yc + 80);
+  c->route();
+  EXPECT_EQ(c->freeCap("metal3", 3, 3), base_cap - 5);
+}
+
 TEST_F(GlobalRouterTest, CugrPersistentWireCostViewMatchesFullExtraction)
 {
   grt_.setUseCUGR(true);
