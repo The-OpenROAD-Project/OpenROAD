@@ -86,8 +86,10 @@ class GlobalRouterTest : public tst::IntegratedFixture
     return net;
   }
 
-  odb::dbNet* setupBufferedClockAndTopPorts(const int clk_layer,
-                                            const int sig_layer)
+  odb::dbNet* setupClockAndTopPorts(const int clk_layer,
+                                    const int sig_layer,
+                                    const bool buffer_clk = true,
+                                    const float clk_period = 2.0e-9f)
   {
     odb::dbTech* tech = db_->getTech();
     sta::Scene* scene = sta_->scenes().front();
@@ -121,32 +123,57 @@ class GlobalRouterTest : public tst::IntegratedFixture
       new_bpin->setPlacementStatus(status);
     }
 
-    // Buffer clk so clk_root is a non-leaf CLOCK net subject to the clock
-    // ceiling (clk connects straight to DFF_X1/CK in gcd.def).
     odb::dbBTerm* clk_bterm = block_->findBTerm("clk");
     odb::dbNet* clk_leaf = block_->findNet("clk");
-    odb::dbNet* clk_root = odb::dbNet::create(block_, "clk_root");
-    clk_bterm->disconnect();
-    clk_bterm->connect(clk_root);
-    odb::dbInst* buf
-        = odb::dbInst::create(block_, db_->findMaster("BUF_X1"), "clk_buf");
-    const odb::Rect die = block_->getDieArea();
-    buf->setLocation(die.xMin() + 20000, die.yMin() + 20000);
-    buf->setPlacementStatus(odb::dbPlacementStatus::PLACED);
-    buf->findITerm("A")->connect(clk_root);
-    buf->findITerm("Z")->connect(clk_leaf);
-    sta_->postReadDef(block_);
+    odb::dbNet* clk_root = clk_leaf;
+    if (buffer_clk) {
+      // Buffer clk so clk_root is a non-leaf CLOCK net subject to the clock
+      // ceiling (clk connects straight to DFF_X1/CK in gcd.def).
+      clk_root = odb::dbNet::create(block_, "clk_root");
+      clk_bterm->disconnect();
+      clk_bterm->connect(clk_root);
+      odb::dbInst* buf
+          = odb::dbInst::create(block_, db_->findMaster("BUF_X1"), "clk_buf");
+      const odb::Rect die = block_->getDieArea();
+      buf->setLocation(die.xMin() + 20000, die.yMin() + 20000);
+      buf->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+      buf->findITerm("A")->connect(clk_root);
+      buf->findITerm("Z")->connect(clk_leaf);
+      sta_->postReadDef(block_);
+    }
 
     sta::PinSet clk_pins(db_network_);
     clk_pins.insert(db_network_->dbToSta(clk_bterm));
     sta::FloatSeq waveform;
     waveform.push_back(0.0);
-    waveform.push_back(1.0e-9);
-    sta_->makeClock(
-        "core_clock", clk_pins, false, 2.0e-9, waveform, "", sta_->cmdMode());
+    waveform.push_back(clk_period * 0.5f);
+    sta_->makeClock("core_clock",
+                    clk_pins,
+                    false,
+                    clk_period,
+                    waveform,
+                    "",
+                    sta_->cmdMode());
     clk_root->setSigType(odb::dbSigType::CLOCK);
     clk_leaf->setSigType(odb::dbSigType::CLOCK);
     return clk_root;
+  }
+
+  void expectNoDuplicateVias(odb::dbNet* net)
+  {
+    const NetRouteMap& routes = grt_.getRoutes();
+    ASSERT_TRUE(routes.contains(net));
+    std::map<std::tuple<int, int, int, int>, int> via_counts;
+    for (const GSegment& seg : routes.at(net)) {
+      if (seg.isVia() && seg.init_layer != seg.final_layer) {
+        const auto [lo, hi] = std::minmax(seg.init_layer, seg.final_layer);
+        const std::tuple<int, int, int, int> key{
+            seg.init_x, seg.init_y, lo, hi};
+        EXPECT_EQ(++via_counts[key], 1)
+            << "duplicate via " << lo << "->" << hi << " at (" << seg.init_x
+            << ", " << seg.init_y << ")";
+      }
+    }
   }
 
   void expectSingleViaStack(odb::dbNet* net,
@@ -1204,7 +1231,7 @@ TEST_F(GlobalRouterTest, ConnectsTopLevelClockAndPartialPinsAboveCeiling)
 {
   // clk sits above both the clock ceiling (5) and signal ceiling (8); req_val
   // sits above the signal ceiling (8) to exercise mid-route 3D partial routes.
-  odb::dbNet* clk_root = setupBufferedClockAndTopPorts(9, 10);
+  odb::dbNet* clk_root = setupClockAndTopPorts(9, 10);
   grt_.setAllowCongestion(true);
   grt_.setResistanceAware(true);
   grt_.setMinRoutingLayer(2);
@@ -1220,11 +1247,32 @@ TEST_F(GlobalRouterTest, ConnectsTopLevelClockAndPartialPinsAboveCeiling)
   expectSingleViaStack(clk_root, block_->findBTerm("clk"), 5, 9);
 }
 
+TEST_F(GlobalRouterTest, FastRouteLeafClockAboveCeilingHasNoDuplicateVias)
+{
+  // Unbuffered leaf clock routes up to the signal ceiling (8) while
+  // findFastRoutePins clamps the port to the clock ceiling (5).
+  odb::dbNet* clk = setupClockAndTopPorts(9, 10, /*buffer_clk=*/false);
+  grt_.setAllowCongestion(true);
+  grt_.setResistanceAware(true);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(8);
+  grt_.setMinLayerForClock(3);
+  grt_.setMaxLayerForClock(5);
+
+  logger_.redirectStringBegin();
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/true));
+  ASSERT_NO_THROW(ep_.estimateParasitics(est::ParasiticsSrc::kGlobalRouting));
+  const std::string log = logger_.redirectStringEnd();
+  EXPECT_EQ(log.find("EST-0026"), std::string::npos) << log;
+  expectSingleViaStack(clk, block_->findBTerm("clk"), 5, 9);
+  expectNoDuplicateVias(clk);
+}
+
 TEST_F(GlobalRouterTest, CugrClockPinAboveClockCeilingHasNoDuplicateVias)
 {
   // clk sits above the clock ceiling (5) but within the signal ceiling (9);
   // req_val sits above 9 so CUGR's partial-route path is also checked.
-  odb::dbNet* clk_root = setupBufferedClockAndTopPorts(9, 10);
+  odb::dbNet* clk_root = setupClockAndTopPorts(9, 10);
   grt_.setUseCUGR(true);
   grt_.setAllowCongestion(true);
   grt_.setMinRoutingLayer(2);
@@ -1238,6 +1286,32 @@ TEST_F(GlobalRouterTest, CugrClockPinAboveClockCeilingHasNoDuplicateVias)
   const std::string log = logger_.redirectStringEnd();
   EXPECT_EQ(log.find("EST-0026"), std::string::npos) << log;
   expectSingleViaStack(clk_root, block_->findBTerm("clk"), 5, 9);
+}
+
+TEST_F(GlobalRouterTest, CugrClockCeilingAboveSignalAndDirtyParasitics)
+{
+  // Clock ceiling (8) exceeds signal ceiling (5): clk on metal7 is already
+  // within CUGR's max(signal, clock) layer stack, while req_val on metal10 is
+  // above it and rerouted under congestion (refreshDirtyParasitics).
+  odb::dbNet* clk_root = setupClockAndTopPorts(
+      7, 10, /*buffer_clk=*/true, /*clk_period=*/1e-10f);
+  odb::dbNet* req_val = block_->findNet("req_val");
+  grt_.setUseCUGR(true);
+  grt_.setAllowCongestion(true);
+  grt_.setAdjustment(0.95f);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(5);
+  grt_.setMinLayerForClock(3);
+  grt_.setMaxLayerForClock(8);
+
+  logger_.redirectStringBegin();
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/true));
+  ASSERT_NO_THROW(ep_.estimateParasitics(est::ParasiticsSrc::kGlobalRouting));
+  const std::string log = logger_.redirectStringEnd();
+  EXPECT_EQ(log.find("EST-0026"), std::string::npos) << log;
+  expectNoDuplicateVias(clk_root);
+  expectNoDuplicateVias(req_val);
+  expectSingleViaStack(req_val, block_->findBTerm("req_val"), 8, 10);
 }
 
 }  // namespace

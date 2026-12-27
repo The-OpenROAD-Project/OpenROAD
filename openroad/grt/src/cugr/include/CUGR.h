@@ -2,6 +2,7 @@
 
 #include <array>
 #include <csignal>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -151,6 +152,10 @@ class CUGR
   }
   void setVerbose(bool verbose) { verbose_ = verbose; }
   void setNumThreads(int num_threads) { num_threads_ = num_threads; }
+  void setRoutePostProcess(std::function<void(odb::dbNet*, GRoute&)> fn)
+  {
+    route_post_process_ = std::move(fn);
+  }
   void updateNet(odb::dbNet* net);
   void removeNet(odb::dbNet* net);
   // Transfer removed net tree ownership to preserved net without removing
@@ -450,6 +455,7 @@ class CUGR
   std::unique_ptr<ReliefIndex> relief_index_;
 
   std::vector<int> nets_to_route_;
+  std::function<void(odb::dbNet*, GRoute&)> route_post_process_;
   // Reusable sparse-graph and Dijkstra scratch buffers across mazeRoute calls.
   std::unique_ptr<MazeRouteScratch> maze_scratch_;
 };
