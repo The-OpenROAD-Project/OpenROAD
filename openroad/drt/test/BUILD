@@ -249,6 +249,27 @@ test_suite(
 )
 
 cc_test(
+    name = "rp_unittest",
+    srcs = [
+        "fixture.cpp",
+        "fixture.h",
+        "rpTest.cpp",
+    ],
+    includes = [
+        "../src",
+    ],
+    deps = [
+        "//openroad/drt:base_types",
+        "//openroad/drt:db",
+        "//openroad/drt:drt_impl",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "ta_unittest",
     srcs = [
         "fixture.cpp",

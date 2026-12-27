@@ -37,7 +37,9 @@ class FlexRP
   void prep_minStepViasCheck();
   bool hasMinStepViol(const odb::Rect& r1,
                       const odb::Rect& r2,
-                      frLayerNum lNum);
+                      frLayerNum lNum,
+                      bool checkLef58,
+                      const odb::Rect* bridge);
   void prep_viaForbiddenThrough_helper(const frLayerNum& lNum,
                                        const int& tableLayerIdx,
                                        const int& tableEntryIdx,

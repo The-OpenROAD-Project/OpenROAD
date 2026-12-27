@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -23,6 +25,7 @@
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "gc/FlexGC_impl.h"
+#include "odb/geom.h"
 #include "utl/Logger.h"
 
 namespace drt {
@@ -179,6 +182,16 @@ int FlexGCWorker::main()
 void FlexGCWorker::checkMinStep(gcPin* pin)
 {
   impl_->checkMetalShape_minStep(pin);
+}
+
+void FlexGCWorker::checkLef58MinStep(gcPin* pin)
+{
+  if (pin->getPolygonCorners().empty()) {
+    std::map<frLayerNum, std::unordered_set<odb::Point>> fixed_corner_cache;
+    impl_->initNet_pins_polygonCorners_helper(
+        pin->getNet(), pin, fixed_corner_cache);
+  }
+  impl_->checkMetalShape_lef58MinStep(pin);
 }
 
 void FlexGCWorker::updateGCWorker()
