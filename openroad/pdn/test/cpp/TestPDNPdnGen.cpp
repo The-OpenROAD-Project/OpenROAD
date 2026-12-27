@@ -29,8 +29,10 @@
 #include "odb/lefin.h"
 #include "pdn/PdnGen.hh"
 #include "power_cells.h"
+#include "rings.h"
 #include "shape.h"
 #include "spdlog/sinks/ostream_sink.h"
+#include "straps.h"
 #include "tst/logger_checks.h"
 #include "tst/physical_builder.h"
 
@@ -2168,6 +2170,140 @@ TEST_F(TestPdnGenSuite, PdnGenCoverageGapsTrimVerticalWriteToDbCleanupAndRipUp)
     EXPECT_EQ((*vdd_->getBTerms().begin())->getBPins().size(), 1u);
     m(2)->setArea(0);
   }
+}
+
+// Mutation-audit property test: trimShapes min-area shift containment on ALL
+// four edges (H xMin/xMax and V yMin/yMax), plus StartsWith overrides on
+// CoreGrid / makeRing / makeStrap.
+TEST_F(TestPdnGenSuite, TrimShapesMinAreaAllFourEdgesAndStartsWithOverrides)
+{
+  // 1) Min-area trim on both horizontal M3 (near xMin=2200 & xMax=17800) and
+  //    vertical M2 (near yMin=2200 & yMax=17800). With width=200 and
+  //    min_area=400000 (min len=2000), a 200x200 crossing near an edge expands
+  //    symmetrically past core [2000..18000] and must be shifted back inside
+  //    without overshooting the original strap!
+  m(2)->setArea(400000);
+  m(3)->setArea(400000);
+  pdn_->setCoreDomain(vdd_, nullptr, vss_, {});
+  VoltageDomain* core = pdn_->findDomain("Core");
+  pdn_->makeCoreGrid(
+      core, "trim4", StartsWith::kPower, {}, {}, nullptr, nullptr, "", {});
+  Grid* cg = pdn_->findGrid("trim4")[0];
+
+  // Two M2 vertical straps at x=2200 and x=17800 (offset=200, pitch=15600),
+  // and two M3 horizontal straps at y=2200 and y=17800 (offset=200,
+  // pitch=15600), plus M4 at x=2200 and x=17800 so all 4 corners get single
+  // vias near xMin, xMax, yMin, yMax!
+  pdn_->makeStrap(cg,
+                  m(2),
+                  200,
+                  200,
+                  15600,
+                  200,
+                  0,
+                  false,
+                  StartsWith::kPower,
+                  ExtensionMode::kCore,
+                  {vdd_},
+                  false);
+  pdn_->makeStrap(cg,
+                  m(3),
+                  200,
+                  200,
+                  15600,
+                  200,
+                  0,
+                  false,
+                  StartsWith::kPower,
+                  ExtensionMode::kCore,
+                  {vdd_},
+                  false);
+  pdn_->makeConnect(cg, m(2), m(3), 0, 0, {}, {}, 0, 0, {}, {}, {}, "");
+
+  pdn_->buildGrids(/*trim=*/true);
+  pdn_->writeToDb(/*add_pins=*/false);
+
+  int m2_shapes = 0;
+  int m3_shapes = 0;
+  for (auto* sw : vdd_->getSWires()) {
+    for (auto* sb : sw->getWires()) {
+      if (sb->isVia()) {
+        continue;
+      }
+      const odb::Rect r = sb->getBox();
+      if (sb->getTechLayer() == m(2)) {
+        ++m2_shapes;
+        EXPECT_GE(r.yMin(), 2000);
+        EXPECT_LE(r.yMax(), 18000);
+        EXPECT_GE(r.area(), 400000);
+      } else if (sb->getTechLayer() == m(3)) {
+        ++m3_shapes;
+        EXPECT_GE(r.xMin(), 2000);
+        EXPECT_LE(r.xMax(), 18000);
+        EXPECT_GE(r.area(), 400000);
+      }
+    }
+  }
+  EXPECT_GE(m2_shapes, 2);
+  EXPECT_GE(m3_shapes, 2);
+  m(2)->setArea(0);
+  m(3)->setArea(0);
+
+  // 2) StartsWith override test: CoreGrid defaults to kGround, while makeRing
+  //    and makeStrap override to kPower (and a second strap keeps kGrid).
+  pdn_->ripUp(nullptr);
+  pdn_->reset();
+  pdn_->setCoreDomain(vdd_, nullptr, vss_, {});
+  core = pdn_->findDomain("Core");
+  pdn_->makeCoreGrid(
+      core, "sw_gnd", StartsWith::kGround, {}, {}, nullptr, nullptr, "", {});
+  Grid* sg = pdn_->findGrid("sw_gnd")[0];
+  EXPECT_FALSE(sg->startsWithPower());
+
+  pdn_->makeRing(sg,
+                 m(3),
+                 400,
+                 200,
+                 m(4),
+                 400,
+                 200,
+                 StartsWith::kPower,
+                 {200, 200, 200, 200},
+                 {0, 0, 0, 0},
+                 false,
+                 {},
+                 {},
+                 false);
+  pdn_->makeStrap(sg,
+                  m(2),
+                  200,
+                  200,
+                  4000,
+                  400,
+                  0,
+                  false,
+                  StartsWith::kPower,
+                  ExtensionMode::kCore,
+                  {},
+                  false);
+  pdn_->makeStrap(sg,
+                  m(1),
+                  200,
+                  200,
+                  4000,
+                  400,
+                  0,
+                  false,
+                  StartsWith::kGrid,
+                  ExtensionMode::kCore,
+                  {},
+                  false);
+
+  ASSERT_EQ(sg->getRings().size(), 1u);
+  EXPECT_EQ(sg->getRings()[0]->getNets().front(), vdd_);
+  ASSERT_EQ(sg->getStraps().size(), 2u);
+  EXPECT_EQ(sg->getStraps()[0]->getNets().front(), vdd_);
+  EXPECT_EQ(sg->getStraps()[1]->getNets().front(), vss_);
 }
 
 }  // namespace

@@ -1057,5 +1057,54 @@ TEST_F(TestDomain, WriteToDbWithoutPinsCreatesNoBTerms)
   EXPECT_EQ(ground_->getBTermCount(), 0u);
 }
 
+// Mutation-audit boundary test: pads flush-abutting the core boundary (==)
+// vs 1 DBU outside core pin all 8 inequalities in getPadRingInnerArea.
+TEST_F(TestDomain, PadRingInnerAreaExactCoreTouchingBoundaries)
+{
+  block()->setDieArea(odb::Rect(0, 0, 10000, 10000));
+  block()->setCoreArea(odb::Rect(2000, 2000, 8000, 8000));
+
+  odb::dbLib* lib = *db_->getLibs().begin();
+  auto make_pad = [&](const char* name, int x, int y, int w, int h) {
+    odb::dbMaster* m = odb::dbMaster::create(lib, name);
+    m->setType(odb::dbMasterType::PAD);
+    m->setWidth(w);
+    m->setHeight(h);
+    m->setFrozen();
+    odb::dbInst* inst = odb::dbInst::create(block(), m, name);
+    inst->setLocation(x, y);
+    inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+    return inst;
+  };
+
+  // Pads flush with core edges (yMin == core.yMax, yMax == core.yMin,
+  // xMax == core.xMin, xMin == core.xMax) are NOT strictly outside core ->
+  // ignored, so pad ring inner area stays at die area [0..10000, 0..10000].
+  auto* p_n = make_pad("PAD_FLUSH_N", 2000, 8000, 6000, 1000);
+  auto* p_s = make_pad("PAD_FLUSH_S", 2000, 1000, 6000, 1000);
+  auto* p_w = make_pad("PAD_FLUSH_W", 1000, 2000, 1000, 6000);
+  auto* p_e = make_pad("PAD_FLUSH_E", 8000, 2000, 1000, 6000);
+
+  VoltageDomain d(pdngen_.get(), block(), power_, ground_, {}, getLogger());
+  EXPECT_FALSE(d.getPadRingInnerArea().has_value());
+
+  // Shift each pad 1 DBU outward while keeping its span flush with core
+  // [2000..8000] (pins >= and <= on is_ns_with_core / is_ew_with_core AND
+  // > and < on is_north / is_south / is_west / is_east).
+  for (auto* p : {p_n, p_s, p_w, p_e}) {
+    p->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  }
+  p_n->setLocation(2000, 8001);
+  p_s->setLocation(2000, 999);
+  p_w->setLocation(999, 2000);
+  p_e->setLocation(8001, 2000);
+  for (auto* p : {p_n, p_s, p_w, p_e}) {
+    p->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  }
+  VoltageDomain d2(pdngen_.get(), block(), power_, ground_, {}, getLogger());
+  ASSERT_TRUE(d2.getPadRingInnerArea().has_value());
+  EXPECT_EQ(*d2.getPadRingInnerArea(), odb::Rect(1999, 1999, 8001, 8001));
+}
+
 }  // namespace
 }  // namespace pdn

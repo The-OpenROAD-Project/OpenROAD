@@ -2454,5 +2454,94 @@ TEST_F(TestGridSuite, CoreAndInstanceGridDirectConnectDetailedObsAndHalo)
   EXPECT_THAT(setup_log, HasSubstr("PDN-0007"));
 }
 
+// Mutation-audit property test: CoreGrid ring-level obstructions with
+// asymmetric offsets (+ vs -), Grid::getRingReach across all 4 cardinal
+// directions (including band exclusion and square corners), and
+// InstanceGrid::suggestHalo with exact-abutting (gap == 0) rows.
+TEST_F(TestGridSuite,
+       CoreGridRingObsAsymmetricOffsetsGetRingReachAndAbuttingRowsHalo)
+{
+  // 1) Region-domain CoreGrid [4000..16000, 4000..16000] with asymmetric ring
+  //    offsets and different H/V ring widths (2 nets VDD/VSS):
+  //    M3 (H): w=400, s=200 -> hor_size = 2*400 + 200 = 1000
+  //    M4 (V): w=600, s=200 -> ver_size = 2*600 + 200 = 1400
+  //    offset = {left=100, bottom=200, right=300, top=400}
+  //    ring_region = [4000 - (1400+100), 4000 - (1000+200),
+  //                   16000 + (1400+300), 16000 + (1000+400)]
+  //                = [2500, 2800, 17700, 17400].
+  odb::dbRegion* reg = odb::dbRegion::create(block(), "AsymRingReg");
+  odb::dbBox::create(reg, 4000, 4000, 16000, 16000);
+  VoltageDomain reg_dom(
+      pdngen_.get(), "AsymRegDom", block(), vdd_, vss_, {}, reg, getLogger());
+  CoreGrid cg(&reg_dom, "AsymRingObs", true, {});
+  auto ring = std::make_unique<Rings>(
+      &cg,
+      Rings::Layer{.layer = m(3), .width = 400, .spacing = 200},
+      Rings::Layer{.layer = m(4), .width = 600, .spacing = 200});
+  ring->setOffset({.left = 100, .bottom = 200, .right = 300, .top = 400});
+  ring->makeShapes({});
+  cg.addRing(std::move(ring));
+
+  ShapeVectorMap gobs;
+  cg.getGridLevelObstructions(gobs);
+  const odb::Rect expected_ring_obs(2500, 2800, 17700, 17400);
+  ASSERT_EQ(gobs[m(3)].size(), 1u);
+  ASSERT_EQ(gobs[m(4)].size(), 1u);
+  EXPECT_EQ(gobs[m(3)][0]->getRect(), expected_ring_obs);
+  EXPECT_EQ(gobs[m(4)][0]->getRect(), expected_ring_obs);
+
+  // Restore core area for sq_cg below.
+  block()->setCoreArea(odb::Rect(4000, 4000, 16000, 16000));
+
+  // 2) getRingReach in all 4 cardinal directions from a band overlapping the
+  //    ring vs a band outside the ring's orthogonal span.
+  const odb::Rect core_band(4000, 4000, 16000, 16000);
+  EXPECT_EQ(cg.getRingReach(core_band, odb::Point(1, 0)), 17700);
+  EXPECT_EQ(cg.getRingReach(core_band, odb::Point(-1, 0)), 2500);
+  EXPECT_EQ(cg.getRingReach(core_band, odb::Point(0, 1)), 17400);
+  EXPECT_EQ(cg.getRingReach(core_band, odb::Point(0, -1)), 2800);
+
+  // Band outside the ring's Y span [18000..19000] must NOT reach the ring in X.
+  const odb::Rect off_y_band(4000, 18000, 16000, 19000);
+  EXPECT_EQ(cg.getRingReach(off_y_band, odb::Point(1, 0)), 16000);
+  EXPECT_EQ(cg.getRingReach(off_y_band, odb::Point(-1, 0)), 4000);
+  // Band outside the ring's X span [18000..19000] must NOT reach the ring in Y.
+  const odb::Rect off_x_band(18000, 4000, 19000, 16000);
+  EXPECT_EQ(cg.getRingReach(off_x_band, odb::Point(0, 1)), 16000);
+  EXPECT_EQ(cg.getRingReach(off_x_band, odb::Point(0, -1)), 4000);
+
+  // Square corner piece (dx == dy) bounds both X and Y in getRingArea() and
+  // getRingReach().
+  CoreGrid sq_cg(domain_.get(), "SqCorner", true, {});
+  auto tr = std::make_unique<TestableRing>(
+      &sq_cg,
+      Rings::Layer{.layer = m(3), .width = 400, .spacing = 200},
+      Rings::Layer{.layer = m(4), .width = 400, .spacing = 200});
+  tr->setOffset({.left = 200, .bottom = 200, .right = 200, .top = 200});
+  tr->addShape(std::make_unique<Shape>(m(3),
+                                       vdd_,
+                                       odb::Rect(16200, 16200, 16600, 16600),
+                                       odb::dbWireShapeType::RING));
+  sq_cg.addRing(std::move(tr));
+  EXPECT_EQ(sq_cg.getRingArea(), odb::Rect(4000, 4000, 16600, 16600));
+  const odb::Rect corner_band(4000, 16200, 16000, 16600);
+  EXPECT_EQ(sq_cg.getRingReach(corner_band, odb::Point(1, 0)), 16600);
+
+  // 3) InstanceGrid::suggestHalo with rows abutting all 4 macro edges (gap==0):
+  //    every side's suggested halo must shrink cleanly to 0.0000.
+  odb::dbInst* inst = makeMacroInst(
+      "M_ABUT", "u_abut", 8000, 8000, 2000, 2000, m(3), odb::dbOrientType::R0);
+  addCoreRow("R_ABUT_L", 6000, 8500, 2000, 1000);   // xMax == 8000
+  addCoreRow("R_ABUT_R", 10000, 8500, 2000, 1000);  // xMin == 10000
+  addCoreRow("R_ABUT_B", 8500, 7000, 1000, 1000);   // yMax == 8000
+  addCoreRow("R_ABUT_T", 8500, 10000, 1000, 1000);  // yMin == 10000
+
+  InstanceGrid ig_abut(domain_.get(), "AbutHalo", true, inst, {});
+  ig_abut.addHalo({.left = 200, .bottom = 200, .right = 200, .top = 200});
+  const std::string abut_log = captureLog(
+      [&] { EXPECT_LOGGER_ERROR(ig_abut.checkSetup(), "PDN-0008"); });
+  EXPECT_THAT(abut_log, HasSubstr("0.0000 0.0000 0.0000 0.0000"));
+}
+
 }  // namespace
 }  // namespace pdn

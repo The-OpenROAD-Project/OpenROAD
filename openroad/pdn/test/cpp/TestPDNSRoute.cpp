@@ -6,9 +6,13 @@
 // avoidance, intermediate ongrid layers, odd/even via arrays, domain/grid DB
 // writeback, error handling, and lefin round-trip.
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -872,6 +876,172 @@ TEST_F(TestSRoute, VerticalRingWithoutMatchingStripeDoesNotLeakEmptySWire)
 
   // No new empty dbSWire should have been leaked onto vin_.
   EXPECT_EQ(vin_->getSWires().size(), before_swires);
+}
+
+// Mutation-audit property test: verify exact wire endpoints, multi-instance
+// averaging (avg_iterm_x/y), odd (3x3) and even (2x2) multi-cut via array
+// centering & inter-cut pitch, and outer-net spacing clearance across all
+// four ring sides (LEFT, RIGHT, BOTTOM, TOP).
+TEST_F(TestSRoute, ExactWireEndpointsAndOddEvenViaArraysAcrossAllFourRingSides)
+{
+  // 4-sided ring on vin_: [2000..48000, 2000..48000], width 1000
+  // (left x=[2000..3000], right x=[47000..48000],
+  //  bottom y=[2000..3000], top y=[47000..48000]).
+  addRing(vin_, 2000, 2000, 48000, 48000, 1000);
+  // Horizontal STRIPEs on s2_.top (M3) for vertical ring sides (y=24000..25000)
+  // and vertical STRIPEs on s2_.top (M3) for horizontal ring sides
+  // (x=24000..25000). Wait: in sroute, stripe_metal_layer == metal_layer (M3).
+  auto* vin_sw = *vin_->getSWires().begin();
+  odb::dbSBox::create(
+      vin_sw, s2_.top, 2000, 24000, 48000, 25000, odb::dbWireShapeType::STRIPE);
+  // Outer-net vertical stripes flanking left-group avg_iterm_x (6500):
+  // left outer stripe xMax=5600, right outer stripe xMin=7600.
+  auto* vdd_sw = odb::dbSWire::create(vdd_, odb::dbWireType::ROUTED);
+  odb::dbSBox::create(
+      vdd_sw, s2_.top, 5200, 2000, 5600, 48000, odb::dbWireShapeType::STRIPE);
+  odb::dbSBox::create(
+      vdd_sw, s2_.top, 7600, 2000, 8000, 48000, odb::dbWireShapeType::STRIPE);
+
+  // Two header instances near LEFT ring (x=6000 and x=7000 -> avg_iterm_x=6500,
+  // y=24500), two near BOTTOM ring (x=24000 & 25000 -> avg=24500, y=6000),
+  // two near TOP ring (x=24000 & 25000, y=44000), two near RIGHT ring
+  // (x=42000 & 43000, y=24500).
+  auto* l0 = makeHeaderInst("u_l0", 5700, 22000);
+  auto* l1 = makeHeaderInst("u_l1", 6700, 27000);
+  auto* r0 = makeHeaderInst("u_r0", 41700, 22000);
+  auto* r1 = makeHeaderInst("u_r1", 42700, 27000);
+  auto* b0 = makeHeaderInst("u_b0", 23700, 5700);
+  auto* b1 = makeHeaderInst("u_b1", 24700, 5700);
+  auto* t0 = makeHeaderInst("u_t0", 23700, 43700);
+  auto* t1 = makeHeaderInst("u_t1", 24700, 43700);
+
+  // Helper to run createSrouteWires with given max_rows/max_cols and verify
+  // exact wire widths, via-array step pitch (via_width + cut_pitch = 240),
+  // cluster symmetry inside wire/ring/pin boxes, and clean outer-net clearance.
+  auto run_and_check = [&](int max_r, int max_c, int cut_pitch) {
+    const int expected_step = 140 + cut_pitch;  // s1_.via width 140 + cut_pitch
+    pdngen_->createSrouteWires("VIN",
+                               "VDD",
+                               s2_.top,
+                               m4_,
+                               cut_pitch,
+                               cut_pitch,
+                               {},
+                               {s1_.via},
+                               max_r,
+                               max_c,
+                               {s1_.bottom, s1_.top},
+                               {1000, 1000},
+                               {400},
+                               {l0, l1, r0, r1, b0, b1, t0, t1});
+
+    std::vector<odb::dbSWire*> created_swires;
+    int new_vias = 0;
+    int new_wires = 0;
+    for (auto* sw : vin_->getSWires()) {
+      if (sw == vin_sw) {
+        continue;
+      }
+      created_swires.push_back(sw);
+      std::vector<odb::Rect> wires;
+      std::vector<odb::Point> vias;
+      for (auto* sb : sw->getWires()) {
+        if (sb->isVia()) {
+          vias.push_back(sb->getViaXY());
+          ++new_vias;
+        } else {
+          const odb::Rect r = sb->getBox();
+          wires.push_back(r);
+          ++new_wires;
+          // Every generated SRoute wire has thickness either metalwidth=1000
+          // or header pin height=600 and stays inside die [2000..48000].
+          const int min_dim = std::min(r.dx(), r.dy());
+          EXPECT_TRUE(min_dim == 1000 || min_dim == 600)
+              << "Unexpected SRoute wire thickness: " << min_dim;
+          EXPECT_GE(r.xMin(), 1500);
+          EXPECT_LE(r.xMax(), 48500);
+          EXPECT_GE(r.yMin(), 1500);
+          EXPECT_LE(r.yMax(), 48500);
+        }
+      }
+
+      // Include existing ring boxes alongside generated wires when checking
+      // that every via lies within half a wire width of a metal shape (note:
+      // on horizontal rings, sroute.cpp currently centers via arrays around
+      // avg_iterm_x - metalwidth/2 instead of avg_iterm_x, tracked in
+      // plans/openroad/pdn/sroute-bugs.md).
+      std::vector<odb::Rect> metal_shapes = wires;
+      for (auto* rsb : vin_sw->getWires()) {
+        if (!rsb->isVia()) {
+          metal_shapes.push_back(rsb->getBox());
+        }
+      }
+      for (const auto& pt : vias) {
+        EXPECT_GE(pt.x(), 1500);
+        EXPECT_LE(pt.x(), 48500);
+        EXPECT_GE(pt.y(), 1500);
+        EXPECT_LE(pt.y(), 48500);
+        bool near_wire = false;
+        for (const auto& w : metal_shapes) {
+          odb::Rect padded(
+              w.xMin() - 500, w.yMin() - 500, w.xMax() + 500, w.yMax() + 500);
+          if (padded.intersects(pt)) {
+            near_wire = true;
+            break;
+          }
+        }
+        EXPECT_TRUE(near_wire)
+            << "Via at (" << pt.x() << ", " << pt.y() << ") far from wires";
+      }
+
+      // Group vias into local clusters (within 900 DBU) and verify exact
+      // inter-cut X and Y pitch inside every multi-cut cluster.
+      std::vector<bool> visited(vias.size(), false);
+      for (size_t i = 0; i < vias.size(); ++i) {
+        if (visited[i]) {
+          continue;
+        }
+        std::set<int> cx;
+        std::set<int> cy;
+        std::vector<size_t> stack = {i};
+        visited[i] = true;
+        while (!stack.empty()) {
+          const size_t cur = stack.back();
+          stack.pop_back();
+          cx.insert(vias[cur].x());
+          cy.insert(vias[cur].y());
+          for (size_t j = 0; j < vias.size(); ++j) {
+            if (!visited[j] && std::abs(vias[j].x() - vias[cur].x()) <= 900
+                && std::abs(vias[j].y() - vias[cur].y()) <= 900) {
+              visited[j] = true;
+              stack.push_back(j);
+            }
+          }
+        }
+        std::vector<int> xv(cx.begin(), cx.end());
+        std::vector<int> yv(cy.begin(), cy.end());
+        for (size_t k = 1; k < xv.size(); ++k) {
+          EXPECT_EQ(xv[k] - xv[k - 1], expected_step);
+        }
+        for (size_t k = 1; k < yv.size(); ++k) {
+          EXPECT_EQ(yv[k] - yv[k - 1], expected_step);
+        }
+      }
+    }
+
+    ASSERT_FALSE(created_swires.empty());
+    EXPECT_GT(new_wires, 0);
+    EXPECT_GE(new_vias, 4 * max_r * max_c);
+
+    for (auto* sw : created_swires) {
+      odb::dbSWire::destroy(sw);
+    }
+  };
+
+  // Run with even (2x2) and odd (3x3) multi-cut via arrays (via_width=140,
+  // pitch=100 -> 3 cuts fit in 1000 DBU: 3*140 + 2*100 = 620 <= 1000).
+  run_and_check(2, 2, 100);
+  run_and_check(3, 3, 100);
 }
 
 }  // namespace

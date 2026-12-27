@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -2541,6 +2542,8 @@ TEST_F(TestConnect,
     ASSERT_FALSE(yp.empty());
     ASSERT_FALSE(yg.empty());
     EXPECT_NE(yp, yg);
+    // Ground split-cut vias are staggered by exactly pitch_y / 2 = 200 DBU.
+    EXPECT_EQ(std::abs(*yg.begin() - *yp.begin()), 200);
   }
 
   // 4) getMaxEnclosureFromCutLayer generate_via_rules_ loop: r12 has 60

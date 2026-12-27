@@ -1509,5 +1509,51 @@ END LIBRARY
           ShapeTuple(m2, vss, odb::Rect(8900, 800, 9300, 9200), kRing)));
 }
 
+// Mutation-audit property test: exact X and Y micron deficit reported in
+// PDN-0351 for asymmetric overruns and for a corner-only overhang (where
+// xbounds == 0 && ybounds == 0 triggers the outside-bbox fallback).
+TEST_F(TestRings, DieAreaDeficitReportsExactXYMicronsAndCornerFallback)
+{
+  // Case A: Asymmetric X (left 0.3 um, right 0.1 um -> max 0.3) and Y
+  // (bottom 0.2 um, top fits -> max 0.2).
+  // Core [1000..9000, 1000..9000], Die [400..9500, 200..9700].
+  // 1 net (VDD) -> hor_width=400, ver_width=400.
+  block()->setDieArea(odb::Rect(400, 200, 9500, 9700));
+  block()->setCoreArea(odb::Rect(1000, 1000, 9000, 9000));
+  Rings asym(core_grid_.get(),
+             Rings::Layer{.layer = h_layer_, .width = 400, .spacing = 200},
+             Rings::Layer{.layer = v_layer_, .width = 400, .spacing = 200});
+  asym.setNets({vdd_});
+  asym.setOffset({.left = 500, .bottom = 600, .right = 200, .top = 100});
+  const std::string asym_log = captureLog([&] {
+    EXPECT_LOGGER_ERROR(asym.checkLayerSpecifications(), "PDN-0351");
+  });
+  EXPECT_THAT(asym_log, HasSubstr("0.3 um in X and 0.2 um in Y"));
+
+  // Case B: Corner-only overhang on an L-shaped die with notch
+  // [10200..12000, 10200..12000]. Every core edge [2000..10000] has 2000 DBU
+  // margin (>= offset 100 + width 400 = 500), so edge deficits are (0, 0),
+  // while the top-right ring corner [10100..10500, 10100..10500] protrudes
+  // 300 DBU (0.3 um) into the notch in both X and Y.
+  block()->setDieArea(odb::Polygon({
+      {0, 0},
+      {12000, 0},
+      {12000, 10200},
+      {10200, 10200},
+      {10200, 12000},
+      {0, 12000},
+  }));
+  block()->setCoreArea(odb::Rect(2000, 2000, 10000, 10000));
+  Rings corner(core_grid_.get(),
+               Rings::Layer{.layer = h_layer_, .width = 400, .spacing = 200},
+               Rings::Layer{.layer = v_layer_, .width = 400, .spacing = 200});
+  corner.setNets({vdd_});
+  corner.setOffset({.left = 100, .bottom = 100, .right = 100, .top = 100});
+  const std::string corner_log = captureLog([&] {
+    EXPECT_LOGGER_ERROR(corner.checkLayerSpecifications(), "PDN-0351");
+  });
+  EXPECT_THAT(corner_log, HasSubstr("0.3 um in X and 0.3 um in Y"));
+}
+
 }  // namespace
 }  // namespace pdn

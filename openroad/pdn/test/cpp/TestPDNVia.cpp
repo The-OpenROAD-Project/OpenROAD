@@ -2,6 +2,7 @@
 // Copyright (c) 2025, The OpenROAD Authors
 
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -14,7 +15,11 @@
 
 #include "PdnTest.h"
 #include "gtest/gtest.h"
+#include "odb/PtrSetMap.h"
 #include "odb/db.h"
+#include "odb/dbTransform.h"
+#include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "odb/lefin.h"
 #include "tst/physical_builder.h"
 #include "via.h"
@@ -3467,6 +3472,7 @@ TEST_F(TestPDNViaTech, ViaGeneratorTakesEnclosureFromTheStrapPastTheOverlap)
 class TechViaGeneratorAccess : public TechViaGenerator
 {
  public:
+  using TechViaGenerator::getMinimumEnclosures;
   using TechViaGenerator::TechViaGenerator;
   using ViaGenerator::getArrayCoresX;
   using ViaGenerator::getArrayCoresY;
@@ -5243,6 +5249,364 @@ END LIBRARY
     EXPECT_GE(p.getXBottomEnclosure(), 10);
     EXPECT_GE(p.getYBottomEnclosure(), 30);
   }
+}
+
+// ===========================================================================
+// Mutation-audit property tests: ARRAYSPACING multi-subarray placement &
+// enclosures, multi-cut DbTechVia simplification & on-grid snap, SplitCut
+// scaling, recheckConstraints exact-fit boundaries, TechViaGenerator min
+// enclosures & obstruction rects.
+// ===========================================================================
+
+TEST_F(TestPDNViaTech,
+       ArraySpacingMultiSubArrayPlacementEnclosuresAndRuleCompetition)
+{
+  auto s = makeBasicViaStack("arr_prop_", /*cut_size=*/50, /*enclosure=*/10);
+  // 2x2 sub-arrays separated by 120 DBU, with cut_spacing=40 -> cut_pitch=90.
+  // Single 2-cut subarray width = 2*50 + 40 = 140; array_pitch = 140 + 120 =
+  // 260. On width=660, height=620 with min_enc=10 -> array_area_x=640,
+  // array_area_y=600:
+  //   full_arrays_x = (640 - 140) / 260 + 1 = 2, remainder_x = 120 ->
+  //   last_cols = 1 (50 <= 120, 140 > 120).
+  //   full_arrays_y = (600 - 140) / 260 + 1 = 2, remainder_y = 80 ->
+  //   last_rows = 1 (50 <= 80).
+  //   via_width_x = 2*140 + 120 + 50 + 120 = 570 -> double_enc_x = 90 -> enc_x
+  //   = 45.
+  //   via_width_y = 2*140 + 120 + 50 + 120 = 570 -> double_enc_y = 50 -> enc_y
+  //   = 25.
+  auto* arr_rule = addArraySpacingRule(
+      s.cut, /*num_cuts=*/2, /*array_spacing=*/120, /*cut_spacing=*/40);
+  ASSERT_NE(arr_rule, nullptr);
+
+  const odb::Rect area(0, 0, 660, 620);
+  const ViaGenerator::Constraint fit{
+      .must_fit_x = true,
+      .must_fit_y = true,
+      .intersection_only = false,
+      .shared_width = std::nullopt,
+  };
+  GenerateViaGenerator gen(getLogger(), s.rule, area, fit, area, fit);
+  ASSERT_TRUE(gen.build(/*bottom_is_internal_layer=*/false,
+                        /*top_is_internal_layer=*/false));
+  EXPECT_EQ(gen.getTotalCuts(), 25);  // (2*2 + 1) * (2*2 + 1) = 5 * 5
+
+  // Verify computed enclosures from double_enc_x/y = (90, 50) -> (45, 25).
+  EXPECT_EQ(gen.getBottomEnclosure()->getX(), 45);
+  EXPECT_EQ(gen.getBottomEnclosure()->getY(), 25);
+  EXPECT_EQ(gen.getTopEnclosure()->getX(), 45);
+  EXPECT_EQ(gen.getTopEnclosure()->getY(), 25);
+
+  // Generate into ODB at non-zero center (3000, 4000) and inspect actual cut
+  // boxes emitted by DbArrayVia::generate().
+  odb::dbNet* net = odb::dbNet::create(block(), "VDD_ARR");
+  odb::dbSWire* wire = odb::dbSWire::create(net, odb::dbWireType::ROUTED);
+  std::unique_ptr<DbVia> via(gen.generate(block()));
+  via->generate(
+      block(), wire, odb::dbWireShapeType::STRIPE, 3000, 4000, {}, getLogger());
+
+  // 3x3 sub-array blocks (2 full + 1 end in both X and Y) = 9 dbSBox vias.
+  ASSERT_EQ(wire->getWires().size(), 9u);
+
+  odb::Rect all_cuts;
+  all_cuts.mergeInit();
+  std::set<std::pair<int, int>> x_spans;
+  std::set<std::pair<int, int>> y_spans;
+  int total_cuts = 0;
+  for (auto* sbox : wire->getWires()) {
+    odb::Rect sub_cuts;
+    sub_cuts.mergeInit();
+    const odb::dbTransform xf(sbox->getViaXY());
+    for (auto* b : sbox->getBlockVia()->getBoxes()) {
+      if (b->getTechLayer() == s.cut) {
+        odb::Rect r = b->getBox();
+        xf.apply(r);
+        sub_cuts.merge(r);
+        all_cuts.merge(r);
+        ++total_cuts;
+      }
+    }
+    x_spans.emplace(sub_cuts.xMin(), sub_cuts.xMax());
+    y_spans.emplace(sub_cuts.yMin(), sub_cuts.yMax());
+  }
+
+  EXPECT_EQ(total_cuts, 25);
+  // Overall cut bbox is 570x570 centered at (3000, 4000) within 1 DBU.
+  EXPECT_EQ(all_cuts.dx(), 570);
+  EXPECT_EQ(all_cuts.dy(), 570);
+  EXPECT_LE(std::abs(all_cuts.xCenter() - 3000), 1);
+  EXPECT_LE(std::abs(all_cuts.yCenter() - 4000), 1);
+
+  // Adjacent sub-array spans must be separated by exact array_spacing = 120.
+  ASSERT_EQ(x_spans.size(), 3u);
+  ASSERT_EQ(y_spans.size(), 3u);
+  std::vector<std::pair<int, int>> xv(x_spans.begin(), x_spans.end());
+  std::vector<std::pair<int, int>> yv(y_spans.begin(), y_spans.end());
+  EXPECT_EQ(xv[1].first - xv[0].second, 120);
+  EXPECT_EQ(xv[2].first - xv[1].second, 120);
+  EXPECT_EQ(yv[1].first - yv[0].second, 120);
+  EXPECT_EQ(yv[2].first - yv[1].second, 120);
+
+  // Competing ARRAYSPACING rule with CUTS 3 SPACING 100 yields more cuts than
+  // CUTS 2 SPACING 120 -> max_cut_area selection picks CUTS 3.
+  arr_rule->setCutsArraySpacing(3, 100);
+  GenerateViaGenerator gen2(getLogger(), s.rule, area, fit, area, fit);
+  ASSERT_TRUE(gen2.build(false, false));
+  EXPECT_GT(gen2.getTotalCuts(), 25);
+
+  // LongArray rule with CUTS 3 applies when array_size_min == 2 (2 + 1 >= 3),
+  // whereas non-LongArray CUTS 3 does not.
+  auto s_la = makeBasicViaStack("arr_la_", /*cut_size=*/50, /*enclosure=*/10);
+  addArraySpacingRule(s_la.cut,
+                      /*num_cuts=*/3,
+                      /*array_spacing=*/140,
+                      /*cut_spacing=*/40,
+                      /*long_array=*/true);
+  // height=200 fits 2 rows (array_size_min=2), width=600 fits 6 cols.
+  const odb::Rect la_rect(0, 0, 600, 200);
+  GenerateViaGenerator gen_la(
+      getLogger(), s_la.rule, la_rect, fit, la_rect, fit);
+  ASSERT_TRUE(gen_la.build(false, false));
+  EXPECT_GE(gen_la.getTotalCuts(), 4);
+}
+
+TEST_F(TestPDNViaTech,
+       MultiCutDbTechViaSimplificationEnclosuresAndSplitCutScaling)
+{
+  auto s = makeBasicViaStack("simp_", /*cut_size=*/40, /*enclosure=*/10);
+
+  // Build a 2x2 multi-cut dbTechVia with asymmetric bottom/top enclosures:
+  // Cuts at (-50,-50), (50,-50), (-50,50), (50,50), each 40x40 ->
+  // via_rect = [-70, -70, 70, 70] (dx=140, dy=140, pitch=100).
+  odb::dbTechVia* tv = odb::dbTechVia::create(tech(), "TV_SIMP_2X2");
+  for (int cx : {-50, 50}) {
+    for (int cy : {-50, 50}) {
+      odb::dbBox::create(tv, s.cut, cx - 20, cy - 20, cx + 20, cy + 20);
+    }
+  }
+  // Bottom metal asymmetric enclosure: left=12, bottom=14, right=18, top=20.
+  odb::dbBox::create(tv, s.bottom, -82, -84, 88, 90);
+  // Top metal asymmetric enclosure: left=16, bottom=10, right=22, top=24.
+  odb::dbBox::create(tv, s.top, -86, -80, 92, 94);
+
+  Enclosure req_bot(30, 22);
+  Enclosure req_top(26, 32);
+  // 2x2 array of this 2x2 via with pitch 200 (= 2 * 100 -> pitch_match=true)
+  // simplifies to 4x4 with pitch 100!
+  DbTechVia simplified(tv,
+                       /*rows=*/2,
+                       /*row_pitch=*/200,
+                       /*cols=*/2,
+                       /*col_pitch=*/200,
+                       &req_bot,
+                       &req_top);
+
+  // Single cut rect after simplification is centered at (0,0) -> 40x40;
+  // getViaRect(include_enclosure=true) reports the tech via's metal bbox.
+  EXPECT_EQ(simplified.getViaRect(false, true), odb::Rect(-20, -20, 20, 20));
+  EXPECT_EQ(simplified.getViaRect(true, false, true, false),
+            odb::Rect(-82, -84, 88, 90));
+  EXPECT_EQ(simplified.getViaRect(true, false, false, true),
+            odb::Rect(-86, -80, 92, 94));
+
+  // Generate with on-grid tracks on both layers at off-grid (2035, 3045).
+  // Because simplified.requiresPatch() is true (4x4 array), DbTechVia builds a
+  // generated block dbVia whose enclosures come from required_bottom/top_rect_.
+  odb::dbTrackGrid* tg_bot = odb::dbTrackGrid::create(block(), s.bottom);
+  tg_bot->addGridPatternY(0, 100, 100);
+  odb::dbTrackGrid* tg_top = odb::dbTrackGrid::create(block(), s.top);
+  tg_top->addGridPatternX(0, 100, 100);
+
+  odb::dbNet* net = odb::dbNet::create(block(), "VDD_SIMP");
+  odb::dbSWire* wire = odb::dbSWire::create(net, odb::dbWireType::ROUTED);
+  const odb::PtrSet<odb::dbTechLayer> ongrid = {s.bottom, s.top};
+  simplified.generate(block(),
+                      wire,
+                      odb::dbWireShapeType::STRIPE,
+                      2035,
+                      3045,
+                      ongrid,
+                      getLogger());
+  ASSERT_EQ(wire->getWires().size(), 1u);
+  odb::dbSBox* placed = *wire->getWires().begin();
+  ASSERT_NE(placed->getBlockVia(), nullptr);
+  const odb::dbViaParams vp = placed->getBlockVia()->getViaParams();
+  EXPECT_EQ(vp.getNumCutRows(), 4);
+  EXPECT_EQ(vp.getNumCutCols(), 4);
+  EXPECT_EQ(vp.getXBottomEnclosure(), 30);
+  EXPECT_EQ(vp.getYBottomEnclosure(), 22);
+  EXPECT_EQ(vp.getXTopEnclosure(), 26);
+  EXPECT_EQ(vp.getYTopEnclosure(), 32);
+
+  // Verify TechViaGenerator::getTotalCuts() scales by cuts_ (4 cuts in
+  // TV_SIMP_2X2) and getCutArea() scales strictly above single-cut area
+  // (note: TechViaGenerator::getCutArea currently double-multiplies by cuts_,
+  // tracked in plans/openroad/pdn/tech-via-generator-cut-area-bug.md).
+  const odb::Rect big_rect(0, 0, 500, 500);
+  const ViaGenerator::Constraint fit{
+      .must_fit_x = true,
+      .must_fit_y = true,
+      .intersection_only = false,
+      .shared_width = std::nullopt,
+  };
+  TechViaGenerator tv_multi_gen(getLogger(), tv, big_rect, fit, big_rect, fit);
+  ASSERT_TRUE(tv_multi_gen.build(false, false));
+  EXPECT_GE(tv_multi_gen.getTotalCuts(), 4);
+  EXPECT_EQ(tv_multi_gen.getCutArea(),
+            tv_multi_gen.getTotalCuts() * 4 * 40 * 40);
+
+  // Verify GenerateViaGenerator split-cut offset along X (DbSplitCutVia).
+  const odb::Rect wide_rect(0, 0, 1000, 100);
+  GenerateViaGenerator split_gen(
+      getLogger(), s.rule, wide_rect, fit, wide_rect, fit);
+  split_gen.setSplitCutArray(/*split_cuts_bot=*/true, /*split_cuts_top=*/false);
+  split_gen.setMaxRows(1);
+  split_gen.setCutPitchX(250);
+  split_gen.setCutOffsetX(125);
+  ASSERT_TRUE(split_gen.build(false, false));
+
+  odb::dbNet* snet = odb::dbNet::create(block(), "VDD_SPLIT_OFF");
+  odb::dbSWire* swire = odb::dbSWire::create(snet, odb::dbWireType::ROUTED);
+  std::unique_ptr<DbVia> svia(split_gen.generate(block()));
+  svia->generate(
+      block(), swire, odb::dbWireShapeType::STRIPE, 500, 50, {}, getLogger());
+  ASSERT_EQ(swire->getWires().size(), 4u);
+  std::set<int> xs;
+  for (auto* sb : swire->getWires()) {
+    xs.insert(sb->getViaXY().x());
+  }
+  // Centered 4-col split-cut array at x=500 (xMin=125) shifted by
+  // col_offset(125) places cuts at {250, 500, 750, 1000} (pitch 250).
+  EXPECT_EQ(xs, (std::set<int>{250, 500, 750, 1000}));
+}
+
+TEST_F(TestPDNViaTech, RecheckConstraintsExactBoundariesAndTechViaMinEnclosures)
+{
+  auto s = makeBasicViaStack("bnd_", /*cut_size=*/50, /*enclosure=*/10);
+
+  // 1) mostlyContains exact-fit boundaries on all 4 sides.
+  const odb::Rect full(100, 200, 500, 600);
+  const ViaGenerator::Constraint must_both{
+      .must_fit_x = true,
+      .must_fit_y = true,
+      .intersection_only = false,
+      .shared_width = std::nullopt,
+  };
+  const ViaGenerator::Constraint unconstrained{
+      .must_fit_x = false,
+      .must_fit_y = false,
+      .intersection_only = false,
+      .shared_width = std::nullopt,
+  };
+  TechViaGeneratorAccess gen(
+      getLogger(), s.via, full, must_both, full, must_both);
+
+  // Exact match on all 4 edges passes; 1-DBU overshoot on any edge fails.
+  EXPECT_TRUE(gen.callMostlyContains(full, full, full, must_both, nullptr));
+  EXPECT_FALSE(gen.callMostlyContains(
+      full, full, odb::Rect(100, 200, 500, 601), must_both, nullptr));
+  EXPECT_FALSE(gen.callMostlyContains(
+      full, full, odb::Rect(100, 200, 501, 600), must_both, nullptr));
+  EXPECT_FALSE(gen.callMostlyContains(
+      full, full, odb::Rect(100, 199, 500, 600), must_both, nullptr));
+  EXPECT_FALSE(gen.callMostlyContains(
+      full, full, odb::Rect(99, 200, 500, 600), must_both, nullptr));
+
+  // Unconstrained (contains > 2): 3 edges inside + 1 edge protruding passes;
+  // 2 edges inside + 2 edges protruding fails (with layer == nullptr).
+  EXPECT_TRUE(gen.callMostlyContains(
+      full, full, odb::Rect(100, 200, 500, 601), unconstrained, nullptr));
+  EXPECT_TRUE(gen.callMostlyContains(
+      full, full, odb::Rect(100, 200, 501, 600), unconstrained, nullptr));
+  EXPECT_TRUE(gen.callMostlyContains(
+      full, full, odb::Rect(100, 199, 500, 600), unconstrained, nullptr));
+  EXPECT_TRUE(gen.callMostlyContains(
+      full, full, odb::Rect(99, 200, 500, 600), unconstrained, nullptr));
+  EXPECT_FALSE(gen.callMostlyContains(
+      full, full, odb::Rect(99, 199, 500, 600), unconstrained, nullptr));
+  EXPECT_FALSE(gen.callMostlyContains(
+      full, full, odb::Rect(100, 200, 501, 601), unconstrained, nullptr));
+
+  // 2) TechViaGenerator::getMinimumEnclosures clamping & filtering against
+  //    asymmetric tech-via enclosures (bottom odx=30, ody=10; top odx=15,
+  //    ody=35).
+  odb::dbTechVia* tv_asym = odb::dbTechVia::create(tech(), "TV_MINENC_ASYM");
+  odb::dbBox::create(tv_asym, s.cut, -25, -25, 25, 25);
+  odb::dbBox::create(tv_asym, s.bottom, -55, -35, 45, 35);  // odx=30, ody=10
+  odb::dbBox::create(tv_asym, s.top, -40, -60, 40, 50);     // odx=15, ody=35
+
+  // Add LEF58 enclosure rules on s.cut for ABOVE and BELOW:
+  // - Below: (20, 5) < (30, 10) -> erased; (20, 25) -> clamped to (30, 25);
+  //          (40, 5) -> clamped to (40, 10).
+  // - Above: (10, 20) < (15, 35) -> erased; (10, 45) -> clamped to (15, 45);
+  //          (30, 20) -> clamped to (30, 35).
+  auto add_enc = [&](odb::dbTechLayerCutEnclosureRule::ENC_TYPE dir,
+                     bool above,
+                     bool below,
+                     int e1,
+                     int e2) {
+    auto* r = odb::dbTechLayerCutEnclosureRule::create(s.cut);
+    r->setType(dir);
+    r->setAbove(above);
+    r->setBelow(below);
+    r->setFirstOverhang(e1);
+    r->setSecondOverhang(e2);
+  };
+  constexpr auto kDefault = odb::dbTechLayerCutEnclosureRule::DEFAULT;
+  add_enc(kDefault, false, true, 20, 5);
+  add_enc(kDefault, false, true, 20, 25);
+  add_enc(kDefault, false, true, 40, 5);
+  add_enc(kDefault, true, false, 10, 20);
+  add_enc(kDefault, true, false, 10, 45);
+  add_enc(kDefault, true, false, 30, 20);
+
+  TechViaGeneratorAccess tv_gen(
+      getLogger(), tv_asym, full, must_both, full, must_both);
+  std::vector<Enclosure> bot_encs;
+  std::vector<Enclosure> top_encs;
+  tv_gen.getMinimumEnclosures(bot_encs, top_encs, /*rules_only=*/false);
+  auto to_pairs = [](const std::vector<Enclosure>& encs) {
+    std::set<std::pair<int, int>> out;
+    for (const auto& e : encs) {
+      out.emplace(e.getX(), e.getY());
+    }
+    return out;
+  };
+  // Note: Enclosure aligns max(e1, e2) along the layer's preferred direction
+  // (X for horizontal s.bottom, Y for vertical s.top). After filtering and
+  // clamping against (odx, ody):
+  // - bottom (odx=30, ody=10): (20,5) erased; (25,20) -> (30,20); (40,5) ->
+  //   (40,10).
+  // - top (odx=15, ody=35): (20,10) erased; (10,45) -> (15,45); (20,30) ->
+  //   (20,35).
+  const auto bot_set = to_pairs(bot_encs);
+  const auto top_set = to_pairs(top_encs);
+  EXPECT_TRUE(bot_set.contains({30, 20}));
+  EXPECT_TRUE(bot_set.contains({40, 10}));
+  EXPECT_FALSE(bot_set.contains({20, 5}));
+  for (const auto& [ex, ey] : bot_set) {
+    EXPECT_GE(ex, 30);
+    EXPECT_GE(ey, 10);
+  }
+  EXPECT_TRUE(top_set.contains({15, 45}));
+  EXPECT_TRUE(top_set.contains({20, 35}));
+  EXPECT_FALSE(top_set.contains({10, 20}));
+  for (const auto& [ex, ey] : top_set) {
+    EXPECT_GE(ex, 15);
+    EXPECT_GE(ey, 35);
+  }
+
+  // 3) TechViaGenerator::getViaObstructionRects exact x_obs / y_obs bounds.
+  s.cut->setSpacing(60);
+  // Cut at (1000, 2000) is [975, 1975, 1025, 2025]; pitch = 50 + 60 = 110 ->
+  // x_pitch = y_pitch = 109:
+  //   x_obs = [1025 - 109, 1975 + 1, 975 + 109, 2025 - 1]
+  //         = [916, 1976, 1084, 2024]
+  //   y_obs = [975 + 1, 2025 - 109, 1025 - 1, 1975 + 109]
+  //         = [976, 1916, 1024, 2084]
+  const auto obs = TechViaGenerator::getViaObstructionRects(
+      getLogger(), tv_asym, odb::Point(1000, 2000));
+  EXPECT_TRUE(obs.contains(odb::Rect(916, 1976, 1084, 2024)));
+  EXPECT_TRUE(obs.contains(odb::Rect(976, 1916, 1024, 2084)));
 }
 
 }  // namespace

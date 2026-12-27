@@ -4008,5 +4008,240 @@ TEST_F(TestStrapsSuite, RepairChannelStrapsYTrimPieceOrderAndSnapFallback)
   }
 }
 
+// ===========================================================================
+// Mutation-audit property tests: FollowPin overhang & rail boundary math,
+// PadDirectConnectionStraps multi-lane over-pad offsets, and
+// RepairChannelStraps multi-level bisection & channel trim bounds.
+// ===========================================================================
+
+TEST_F(TestStrapsSuite, FollowPinOverhangAndPadDirectOverPadMultiLaneGeometry)
+{
+  // 1) FollowPins::getMaxBoundaryOverhang: verify exact overhang against core
+  //    and row bounds when a cell's supply pin protrudes outside the row/core.
+  //    Core [2000..18000, 2000..18000], row at y=[2000..3000], rail width=100
+  //    (half-width=50). Place bottom VSS pin centered at y=-40 ([-90..10]) so
+  //    rail y_lo = 1960 - 50 = 1910 -> overhang below core/row yMin(2000) = 90!
+  odb::dbSite* ov_site = getOrCreateSite("ov_site", 200, 1000);
+  addRow("r_ov0", ov_site, 2000, 2000, 80);
+  makeStdCellMaster("CELL_OV", ov_site, 400, 1000, m(1), -90, 10, 950, 1050);
+
+  CoreGrid cg(domain_.get(), "ov_cg", true, {});
+  FollowPins fp(&cg, m(1), /*width=*/100);
+  EXPECT_EQ(fp.getMaxBoundaryOverhang(), 90);
+
+  // 2) PadDirectConnectionStraps over-pad multi-lane (index=0 and index=1) on
+  //    both a South pad (vertical M2 straps -> M3 ring) and a West pad
+  //    (horizontal M3 straps -> M4 ring) with an obstacle blocking lane 0's
+  //    preferred position, forcing lane walking inside [lane_min, lane_max].
+  CoreGrid pad_cg(domain_.get(), "pad_ml_cg", true, {});
+  pad_cg.addConnect(std::make_unique<Connect>(&pad_cg, m(2), m(3)));
+  pad_cg.addConnect(std::make_unique<Connect>(&pad_cg, m(3), m(4)));
+
+  auto* pad_s = makePadInst("PAD_ML_S",
+                            "u_pad_ml_s",
+                            6000,
+                            0,
+                            4000,
+                            1000,
+                            {
+                                {
+                                    "VDD",
+                                    odb::dbSigType::POWER,
+                                    m(2),
+                                    odb::Rect(0, 200, 4000, 500),
+                                    vdd_,
+                                },
+                                {
+                                    "VSS",
+                                    odb::dbSigType::GROUND,
+                                    m(2),
+                                    odb::Rect(0, 500, 4000, 800),
+                                    vss_,
+                                },
+                            });
+  auto* pad_w = makePadInst("PAD_ML_W",
+                            "u_pad_ml_w",
+                            0,
+                            6000,
+                            1000,
+                            4000,
+                            {
+                                {
+                                    "VDD",
+                                    odb::dbSigType::POWER,
+                                    m(3),
+                                    odb::Rect(200, 0, 500, 4000),
+                                    vdd_,
+                                },
+                                {
+                                    "VSS",
+                                    odb::dbSigType::GROUND,
+                                    m(3),
+                                    odb::Rect(500, 0, 800, 4000),
+                                    vss_,
+                                },
+                            });
+
+  Shape::ShapeTreeMap ring_shapes;
+  ring_shapes[m(3)].insert(
+      std::make_shared<Shape>(m(3),
+                              vdd_,
+                              odb::Rect(2000, 1400, 18000, 1800),
+                              odb::dbWireShapeType::RING));
+  ring_shapes[m(3)].insert(
+      std::make_shared<Shape>(m(3),
+                              vss_,
+                              odb::Rect(2000, 2000, 18000, 2400),
+                              odb::dbWireShapeType::RING));
+  ring_shapes[m(4)].insert(
+      std::make_shared<Shape>(m(4),
+                              vdd_,
+                              odb::Rect(1400, 2000, 1800, 18000),
+                              odb::dbWireShapeType::RING));
+  ring_shapes[m(4)].insert(
+      std::make_shared<Shape>(m(4),
+                              vss_,
+                              odb::Rect(2000, 2000, 2400, 18000),
+                              odb::dbWireShapeType::RING));
+
+  auto pin_counts = std::make_shared<odb::PtrMap<odb::dbNet, int>>();
+
+  auto sp_s_vdd = std::make_unique<PadDirectConnectionStraps>(
+      &pad_cg,
+      pad_s->findITerm("VDD"),
+      std::vector<odb::dbTechLayer*>{},
+      pin_counts);
+  auto sp_s_vss = std::make_unique<PadDirectConnectionStraps>(
+      &pad_cg,
+      pad_s->findITerm("VSS"),
+      std::vector<odb::dbTechLayer*>{},
+      pin_counts);
+  auto sp_w_vdd = std::make_unique<PadDirectConnectionStraps>(
+      &pad_cg,
+      pad_w->findITerm("VDD"),
+      std::vector<odb::dbTechLayer*>{},
+      pin_counts);
+  auto sp_w_vss = std::make_unique<PadDirectConnectionStraps>(
+      &pad_cg,
+      pad_w->findITerm("VSS"),
+      std::vector<odb::dbTechLayer*>{},
+      pin_counts);
+  ASSERT_TRUE(sp_s_vdd->canConnect());
+  ASSERT_TRUE(sp_s_vss->canConnect());
+  ASSERT_TRUE(sp_w_vdd->canConnect());
+  ASSERT_TRUE(sp_w_vss->canConnect());
+
+  PadDirectConnectionStraps* sp_s0 = sp_s_vdd.get();
+  PadDirectConnectionStraps* sp_s1 = sp_s_vss.get();
+  PadDirectConnectionStraps* sp_w0 = sp_w_vdd.get();
+  PadDirectConnectionStraps* sp_w1 = sp_w_vss.get();
+  pad_cg.addStrap(std::move(sp_s_vdd));
+  pad_cg.addStrap(std::move(sp_s_vss));
+  pad_cg.addStrap(std::move(sp_w_vdd));
+  pad_cg.addStrap(std::move(sp_w_vss));
+
+  // Block South pad's first preferred lane on sp_s0's routing layer so
+  // buildOverPad walks to a non-preferred valid lane inside [6000..10000].
+  Shape::ObstructionTreeMap obs;
+  auto blk_s = std::make_shared<Shape>(
+      sp_s0->getLayer(), odb::Rect(6000, 1000, 7400, 1500), Shape::kFixed);
+  blk_s->setObstruction(blk_s->getRect());
+  obs[sp_s0->getLayer()].insert(blk_s);
+
+  ASSERT_TRUE(sp_s0->make(ring_shapes, obs));
+  ASSERT_TRUE(sp_w0->make(ring_shapes, obs));
+
+  // Verify both South over-pad straps (index 0 & 1) stay strictly inside pin X
+  // [6000..10000], avoid blk_s, and are non-overlapping along X.
+  ASSERT_EQ(sp_s0->getShapeCount(), 1);
+  ASSERT_EQ(sp_s1->getShapeCount(), 1);
+  const odb::Rect s0_r
+      = (*sp_s0->getShapes().at(sp_s0->getLayer()).begin())->getRect();
+  const odb::Rect s1_r
+      = (*sp_s1->getShapes().at(sp_s1->getLayer()).begin())->getRect();
+  for (const odb::Rect& r : {s0_r, s1_r}) {
+    EXPECT_GE(r.xMin(), 6000);
+    EXPECT_LE(r.xMax(), 10000);
+    EXPECT_FALSE(r.overlaps(blk_s->getRect()));
+  }
+  EXPECT_FALSE(s0_r.overlaps(s1_r));
+
+  // Verify both West over-pad straps (index 0 & 1) stay strictly inside pin Y
+  // [6000..10000], reach the M4 ring at x>=1400, and are non-overlapping in Y.
+  ASSERT_EQ(sp_w0->getShapeCount(), 1);
+  ASSERT_EQ(sp_w1->getShapeCount(), 1);
+  const odb::Rect w0_r
+      = (*sp_w0->getShapes().at(sp_w0->getLayer()).begin())->getRect();
+  const odb::Rect w1_r
+      = (*sp_w1->getShapes().at(sp_w1->getLayer()).begin())->getRect();
+  for (const odb::Rect& r : {w0_r, w1_r}) {
+    EXPECT_GE(r.yMin(), 6000);
+    EXPECT_LE(r.yMax(), 10000);
+    EXPECT_GE(r.xMax(), 1400);
+  }
+  EXPECT_FALSE(w0_r.overlaps(w1_r));
+}
+
+TEST_F(TestStrapsSuite, RepairChannelBisectionBothDirectionsAndTrimExactBounds)
+{
+  // Vertical repair channel on M2 connecting M1 followpins across
+  // area [4000..12000, 2000..18000] (center x=8000, width=200, spacing=200,
+  // 2 nets -> group_width=600, centered at [7700..8300]).
+  odb::dbSite* rc_site = getOrCreateSite("rc_bisect_site", 200, 1000);
+  addRow("r_rc_bisect0", rc_site, 2000, 2000, 80);
+  CoreGrid cg(domain_.get(), "rc_bisect_cg", true, {});
+  auto* m1_fp = new FollowPins(&cg, m(1), /*width=*/100);
+  cg.addStrap(std::unique_ptr<Straps>(m1_fp));
+  auto* m2_target = new Straps(&cg, m(2), /*width=*/200, /*pitch=*/8000, 200);
+  cg.addStrap(std::unique_ptr<Straps>(m2_target));
+  cg.addConnect(std::make_unique<Connect>(&cg, m(1), m(2)));
+
+  const odb::Rect area(4000, 2000, 12000, 18000);
+
+  // Case A: Obstacles block center (x=8000) AND lower bisect (x=6000, 5000,
+  // 7000 -> [4000..8600]), forcing determineOffset to recurse into the UPPER
+  // half (extra_offset + new_bisect_dist -> around x=10000).
+  {
+    Shape::ObstructionTreeMap obs;
+    auto blk_low_and_mid = std::make_shared<Shape>(
+        m(2), odb::Rect(4000, 2000, 8600, 18000), Shape::kFixed);
+    blk_low_and_mid->setObstruction(blk_low_and_mid->getRect());
+    obs[m(2)].insert(blk_low_and_mid);
+
+    RepairChannelStraps rc(
+        &cg, m2_target, m(1), obs, {vdd_, vss_}, area, area, area);
+    Shape::ShapeTreeMap shapes;
+    ASSERT_TRUE(rc.make(shapes, obs));
+    ASSERT_EQ(rc.getShapeCount(), 2);
+    for (const auto& sh : rc.getShapes().at(m(2))) {
+      EXPECT_GE(sh->getRect().xMin(), 8600);
+      EXPECT_LE(sh->getRect().xMax(), 12000);
+      EXPECT_EQ(sh->getRect().dx(), 200);
+    }
+  }
+
+  // Case B: Obstacles block center and upper half ([7400..12000]), forcing
+  // determineOffset to recurse into the LOWER half (extra_offset -
+  // new_bisect_dist -> around x=6000).
+  {
+    Shape::ObstructionTreeMap obs;
+    auto blk_mid_and_high = std::make_shared<Shape>(
+        m(2), odb::Rect(7400, 2000, 12000, 18000), Shape::kFixed);
+    blk_mid_and_high->setObstruction(blk_mid_and_high->getRect());
+    obs[m(2)].insert(blk_mid_and_high);
+
+    RepairChannelStraps rc(
+        &cg, m2_target, m(1), obs, {vdd_, vss_}, area, area, area);
+    Shape::ShapeTreeMap shapes;
+    ASSERT_TRUE(rc.make(shapes, obs));
+    ASSERT_EQ(rc.getShapeCount(), 2);
+    for (const auto& sh : rc.getShapes().at(m(2))) {
+      EXPECT_GE(sh->getRect().xMin(), 4000);
+      EXPECT_LE(sh->getRect().xMax(), 7400);
+      EXPECT_EQ(sh->getRect().dx(), 200);
+    }
+  }
+}
+
 }  // namespace
 }  // namespace pdn
