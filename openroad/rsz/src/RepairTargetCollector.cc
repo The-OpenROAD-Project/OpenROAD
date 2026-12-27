@@ -1365,10 +1365,25 @@ sta::Slack RepairTargetCollector::totalSetupDeficit(
 
   sta_->findRequireds();
   const sta::VertexSet& endpoint_set = sta_->endpoints();
+  const bool use_parallel_scan = scan_thread_pool_ != nullptr
+                                 && endpoint_set.size()
+                                        >= min_parallel_scan_endpoints_;
+  if (!use_parallel_scan) {
+    // Stream the serial scan so the per-pass LAST_GASP deficit check does not
+    // allocate endpoint and slack vectors.
+    for (sta::Vertex* endpoint : endpoint_set) {
+      const sta::Slack slack = endpointPathSlack(endpoint);
+      if (sta::fuzzyLess(slack, slack_margin)) {
+        deficit = sta::delayAsFloat(deficit)
+                  + (sta::delayAsFloat(slack) - slack_margin);
+      }
+    }
+    return deficit;
+  }
+
   std::vector<sta::Vertex*> endpoints(endpoint_set.begin(),
                                       endpoint_set.end());
-  std::vector<sta::Slack> slacks(endpoints.size(),
-                                 sta::MinMax::min()->initValue());
+  std::vector<sta::Slack> slacks(endpoints.size());
   scanEndpointSlacks(endpoints, slacks);
   for (const sta::Slack slack : slacks) {
     if (sta::fuzzyLess(slack, slack_margin)) {
