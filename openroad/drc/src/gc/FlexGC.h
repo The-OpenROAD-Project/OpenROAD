@@ -14,6 +14,7 @@
 #include "drt-global.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
+#include "gc/StandaloneLimits.h"
 #include "utl/Logger.h"
 
 namespace drt {
@@ -51,13 +52,24 @@ class FlexGCWorker
   void setIgnoreLongSideEOL();
   void setIgnoreCornerSpacing();
   void setEnableSurgicalFix(bool in);
+  // Marks a worker of a standalone check_drc run. Set before init().
+  // Standalone mode is used only by check_drc: shapes are loaded once and
+  // never updated incrementally, and the checks moved to DrcGeometryIndex are
+  // meant to report the same markers as the existing FlexGC checks. Layers and
+  // rules the index cannot handle keep the existing FlexGC checks unchanged.
+  void setStandaloneCheck(bool in, const StandaloneLimits& limits = {});
   void addPAObj(frConnFig* obj, frBlockObject* owner);
   // getters
+  bool isStandaloneCheck() const;
   std::vector<std::unique_ptr<gcNet>>& getNets();
   gcNet* getNet(frNet* net);
   frDesign* getDesign() const;
   const std::vector<std::unique_ptr<frMarker>>& getMarkers() const;
   const std::vector<std::unique_ptr<drPatchWire>>& getPWires() const;
+  // Standalone check: the cut and routing layers whose geometry stayed in
+  // the geometry index in the last init(), in increasing order. Empty for
+  // other workers.
+  std::vector<frLayerNum> getIndexedLayers() const;
   // others
   void init(const frDesign* design);
   int main();

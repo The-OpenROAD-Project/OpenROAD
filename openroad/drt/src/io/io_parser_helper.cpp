@@ -20,6 +20,7 @@
 #include "drt-global.h"
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
+#include "gc/DrcDesignSource.h"
 #include "io/io.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
@@ -1210,6 +1211,10 @@ std::set<const frViaDef*> routedViaDefs(frTechObject* tech,
     for (const auto& via : net->getVias()) {
       via_defs.insert(via->getViaDef());
     }
+  }
+  // Packed vias are absent from frNet::getVias() during standalone checks.
+  if (const auto* source = design->getDrcDesignSource()) {
+    source->addRoutedViaDefs(via_defs);
   }
   return via_defs;
 }

@@ -4,8 +4,10 @@
 #include "frRegionQuery.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -18,6 +20,9 @@
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "frRTree.h"
+#include "gc/DrcDesignSource.h"
+#include "gc/FixedShapeSourceBuilder.h"
+#include "gc/PerLayerBuild.h"
 #include "odb/dbTransform.h"
 #include "utl/Logger.h"
 #include "utl/algorithms.h"
@@ -42,6 +47,7 @@ struct frRegionQuery::Impl
   RouterConfiguration* router_cfg;
   // only for pin shapes, obs and snet
   RTreesByLayer<frBlockObject*> shapes;
+  std::shared_ptr<FixedShapeIndex> shared_source;
   RTreesByLayer<frGuide*> guides;
   RTreesByLayer<frNet*> origGuides;  // non-processed guides;
   RTree<frBlockObject*> grPins;
@@ -55,6 +61,29 @@ struct frRegionQuery::Impl
   void initGuide();
   void initGRPin(std::vector<std::pair<frBlockObject*, odb::Point>>& in);
   void initDRObj();
+  void addInstanceShapes(
+      std::optional<FixedShapeSourceBuilder<ObjectsByLayer<frBlockObject>>>&
+          templates,
+      ObjectsByLayer<frBlockObject>& allShapes);
+  // Shapes of one layer that intersect box: from the shared fixed-shape
+  // index when the standalone check built one, otherwise from the R-tree.
+  template <typename Box>
+  void queryShapes(const Box& box,
+                   frLayerNum layerNum,
+                   Objects<frBlockObject>& result) const
+  {
+    if (shared_source && shared_source->valid) {
+      shared_source->decode(shared_source->query(box, layerNum), result);
+      return;
+    }
+    shapes.at(layerNum).query(bgi::intersects(box), back_inserter(result));
+  }
+  void finishShapeTrees(
+      bool standalone,
+      std::optional<FixedShapeSourceBuilder<ObjectsByLayer<frBlockObject>>>&
+          templates,
+      ObjectsByLayer<frBlockObject>& allShapes,
+      frLayerNum numLayers);
 
   void add(frShape* shape, ObjectsByLayer<frBlockObject>& allShapes);
   void add(frVia* via, ObjectsByLayer<frBlockObject>& allShapes);
@@ -145,6 +174,9 @@ void frRegionQuery::removeDRObj(frShape* shape)
 std::vector<std::pair<frBlockObject*, odb::Rect>> frRegionQuery::getVias(
     frLayerNum layer_num)
 {
+  if (impl_->shared_source) {
+    impl_->shared_source->restore(impl_->shapes);
+  }
   std::vector<std::pair<frBlockObject*, odb::Rect>> result;
   result.reserve(impl_->shapes.at(layer_num).size()
                  + impl_->drObjs.at(layer_num).size());
@@ -159,6 +191,9 @@ std::vector<std::pair<frBlockObject*, odb::Rect>> frRegionQuery::getVias(
 
 void frRegionQuery::addBlockObj(frBlockObject* obj)
 {
+  if (impl_->shared_source) {
+    impl_->shared_source->restore(impl_->shapes);
+  }
   switch (obj->typeId()) {
     case frcInstTerm: {
       auto instTerm = static_cast<frInstTerm*>(obj);
@@ -232,6 +267,9 @@ void frRegionQuery::addBlockObj(frBlockObject* obj)
 
 void frRegionQuery::removeBlockObj(frBlockObject* obj)
 {
+  if (impl_->shared_source) {
+    impl_->shared_source->restore(impl_->shapes);
+  }
   switch (obj->typeId()) {
     case frcInstTerm: {
       auto instTerm = static_cast<frInstTerm*>(obj);
@@ -485,15 +523,14 @@ void frRegionQuery::query(const box_t& boostb,
                           const frLayerNum layerNum,
                           Objects<frBlockObject>& result) const
 {
-  impl_->shapes.at(layerNum).query(bgi::intersects(boostb),
-                                   back_inserter(result));
+  impl_->queryShapes(boostb, layerNum, result);
 }
 
 void frRegionQuery::query(const odb::Rect& box,
                           const frLayerNum layerNum,
                           Objects<frBlockObject>& result) const
 {
-  impl_->shapes.at(layerNum).query(bgi::intersects(box), back_inserter(result));
+  impl_->queryShapes(box, layerNum, result);
 }
 
 void frRegionQuery::queryGuide(const odb::Rect& box,
@@ -620,28 +657,17 @@ void frRegionQuery::Impl::init()
 
   ObjectsByLayer<frBlockObject> allShapes(numLayers);
 
-  int cnt = 0;
-  for (auto& inst : design->getTopBlock()->getInsts()) {
-    for (auto& instTerm : inst->getInstTerms()) {
-      add(instTerm.get(), allShapes);
-    }
-    for (auto& instBlk : inst->getInstBlockages()) {
-      add(instBlk.get(), allShapes);
-    }
-    cnt++;
-    if (router_cfg->VERBOSE > 0) {
-      if (cnt < 1000000) {
-        if (cnt % 100000 == 0) {
-          logger->info(DRT, 18, "  Complete {} insts.", cnt);
-        }
-      } else {
-        if (cnt % 1000000 == 0) {
-          logger->info(DRT, 19, "  Complete {} insts.", cnt);
-        }
-      }
-    }
+  // Fixed templates and the fixed shape source are used only by a standalone
+  // check_drc, which is the only caller whose design has a design source.
+  DrcDesignSource* design_source = design->getDrcDesignSource();
+  const bool standalone = design_source != nullptr;
+  std::optional<FixedShapeSourceBuilder<ObjectsByLayer<frBlockObject>>>
+      templates;
+  if (standalone) {
+    templates.emplace(allShapes, design_source->limits());
   }
-  cnt = 0;
+  addInstanceShapes(templates, allShapes);
+  int cnt = 0;
   for (auto& term : design->getTopBlock()->getTerms()) {
     add(term.get(), allShapes);
     cnt++;
@@ -685,8 +711,65 @@ void frRegionQuery::Impl::init()
     }
   }
 
+  finishShapeTrees(standalone, templates, allShapes, numLayers);
+}
+
+void frRegionQuery::Impl::addInstanceShapes(
+    std::optional<FixedShapeSourceBuilder<ObjectsByLayer<frBlockObject>>>&
+        templates,
+    ObjectsByLayer<frBlockObject>& allShapes)
+{
+  auto add_instance_shapes = [this](frInst* instance, auto& output) {
+    for (const auto& term : instance->getInstTerms()) {
+      add(term.get(), output);
+    }
+    for (const auto& blockage : instance->getInstBlockages()) {
+      add(blockage.get(), output);
+    }
+  };
+  int cnt = 0;
+  for (auto& inst : design->getTopBlock()->getInsts()) {
+    if (templates) {
+      templates->add(inst.get(), add_instance_shapes);
+    } else {
+      add_instance_shapes(inst.get(), allShapes);
+    }
+    cnt++;
+    if (router_cfg->VERBOSE > 0) {
+      if (cnt < 1000000) {
+        if (cnt % 100000 == 0) {
+          logger->info(DRT, 18, "  Complete {} insts.", cnt);
+        }
+      } else {
+        if (cnt % 1000000 == 0) {
+          logger->info(DRT, 19, "  Complete {} insts.", cnt);
+        }
+      }
+    }
+  }
+  if (templates) {
+    templates->finish();
+  }
+}
+
+void frRegionQuery::Impl::finishShapeTrees(
+    bool standalone,
+    std::optional<FixedShapeSourceBuilder<ObjectsByLayer<frBlockObject>>>&
+        templates,
+    ObjectsByLayer<frBlockObject>& allShapes,
+    frLayerNum numLayers)
+{
+  // In a standalone check the fixed shape source replaces the per-layer shape
+  // trees.
+  if (templates) {
+    shared_source = templates->completeShared(router_cfg->MAX_THREADS);
+  } else {
+    shared_source.reset();
+  }
   for (auto i = 0; i < numLayers; i++) {
-    shapes.at(i) = boost::move(RTree<frBlockObject*>(allShapes.at(i)));
+    if (!standalone) {
+      shapes.at(i) = boost::move(RTree<frBlockObject*>(allShapes.at(i)));
+    }
     allShapes.at(i).clear();
     allShapes.at(i).shrink_to_fit();
     if (router_cfg->VERBOSE > 0) {
@@ -809,6 +892,11 @@ void frRegionQuery::initDRObj()
 
 void frRegionQuery::Impl::initDRObj()
 {
+  DrcDesignSource* design_source = design->getDrcDesignSource();
+  const bool standalone = design_source != nullptr;
+  if (standalone) {
+    design_source->publish();
+  }
   const frLayerNum numLayers = design->getTech()->getLayers().size();
   drObjs.clear();
   drObjs.shrink_to_fit();
@@ -828,24 +916,41 @@ void frRegionQuery::Impl::initDRObj()
     }
   }
 
-  for (auto i = 0; i < numLayers; i++) {
+  if (!standalone) {
+    for (auto i = 0; i < numLayers; i++) {
+      drObjs.at(i) = boost::move(RTree<frBlockObject*>(allShapes.at(i)));
+      allShapes.at(i).clear();
+      allShapes.at(i).shrink_to_fit();
+    }
+    return;
+  }
+  size_t items = 0;
+  for (const auto& layer : allShapes) {
+    items += layer.size();
+  }
+  buildPerLayer(numLayers, router_cfg->MAX_THREADS, items, [&](int i) {
     drObjs.at(i) = boost::move(RTree<frBlockObject*>(allShapes.at(i)));
     allShapes.at(i).clear();
     allShapes.at(i).shrink_to_fit();
-  }
+  });
 }
 
 void frRegionQuery::print()
 {
+  // In a standalone check_drc the shapes are held by the fixed shape index
+  // instead of the per-layer object trees; report what that index holds.
+  const auto& source = impl_->shared_source;
+  const bool shared = source && source->valid;
   auto& layers = impl_->design->getTech()->getLayers();
   for (auto [i, layer] : enumerate(layers)) {
     frString layerName;
     layer->getName(layerName);
-    impl_->logger->info(DRT,
-                        33,
-                        "{} shape region query size = {}.",
-                        layerName,
-                        impl_->shapes.at(i).size());
+    impl_->logger->info(
+        DRT,
+        33,
+        "{} shape region query size = {}.",
+        layerName,
+        shared ? source->trees.at(i).size() : impl_->shapes.at(i).size());
   }
 }
 
@@ -882,6 +987,13 @@ void frRegionQuery::clearGuides()
   for (auto& m : impl_->guides) {
     m.clear();
   }
+}
+
+std::shared_ptr<const FixedShapeIndex> frRegionQuery::sharedFixedSource() const
+{
+  return impl_->shared_source && impl_->shared_source->valid
+             ? impl_->shared_source
+             : nullptr;
 }
 
 }  // namespace drt

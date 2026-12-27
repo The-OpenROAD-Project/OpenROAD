@@ -61,6 +61,10 @@ class frLayer
   void setUnidirectional(bool in) { unidirectional_ = in; }
   // getters
   odb::dbTechLayer* getDbLayer() const { return db_layer_; }
+  const std::vector<frConstraint*>& getConstraints() const
+  {
+    return constraints_;
+  }
   bool isFakeCut() const { return fakeCut_; }
   bool isFakeMasterslice() const { return fakeMasterslice_; }
   frUInt4 getNumMasks() const

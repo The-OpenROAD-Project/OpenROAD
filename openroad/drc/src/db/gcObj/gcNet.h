@@ -3,7 +3,10 @@
 
 #pragma once
 
+#include <map>
 #include <memory>
+#include <span>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -16,6 +19,8 @@
 #include "db/obj/frInstBlockage.h"
 #include "db/obj/frNet.h"
 #include "frBaseTypes.h"
+#include "gc/DrcNetShapes.h"
+#include "gc/StandaloneLimits.h"
 #include "odb/geom.h"
 
 namespace drt {
@@ -40,6 +45,8 @@ class gcNet : public gcBlockObject
                   frLayerNum layerNum,
                   bool isFixed = false)
   {
+    recordShape(
+        layerNum, isFixed ? NetShapeOp::kFixed : NetShapeOp::kRoute, box);
     gtl::rectangle_data<frCoord> rect(
         box.xMin(), box.yMin(), box.xMax(), box.yMax());
     using gtl::operators::operator+=;
@@ -56,6 +63,8 @@ class gcNet : public gcBlockObject
                     frLayerNum layerNum,
                     bool isFixed = false)
   {
+    recordShape(
+        layerNum, isFixed ? NetShapeOp::kFixedCut : NetShapeOp::kRouteCut, box);
     gtl::rectangle_data<frCoord> rect(
         box.xMin(), box.yMin(), box.xMax(), box.yMax());
     if (isFixed) {
@@ -84,6 +93,7 @@ class gcNet : public gcBlockObject
   void setOwner(frBlockObject* in) { owner_ = in; }
   void clear()
   {
+    drc_shapes_.clearRoute();
     auto size = routePolygons_.size();
     routePolygons_.clear();
     routePolygons_.resize(size);
@@ -99,8 +109,48 @@ class gcNet : public gcBlockObject
     for (auto& layerPins : pins_) {
       layerPins.clear();
     }
+    geometry_storage_.reset();
+  }
+  void createGeometryStorage(size_t count, size_t limit)
+  {
+    requireInvariant(!geometry_storage_, "net geometry storage created twice");
+    if (count) {
+      geometry_storage_ = std::make_unique<GeometryStorage>(
+          std::piecewise_construct,
+          std::forward_as_tuple(count, limit),
+          std::forward_as_tuple(count, limit));
+    }
+  }
+  std::pair<std::span<gcSegment>, std::span<gcCorner>> addGeometryRing(
+      gcPin* pin,
+      size_t count)
+  {
+    if (!geometry_storage_) {
+      return pin->addContiguousRing(count);
+    }
+    auto& [edges, corners] = *geometry_storage_;
+    return pin->addGeometryRing(edges.take(count), corners.take(count));
   }
   // getters
+  DrcNetShapes& getDrcShapes() { return drc_shapes_; }
+  std::map<int, std::vector<gtl::polygon_90_with_holes_data<frCoord>>>&
+  getIndexFixedPolygons()
+  {
+    return index_fixed_polygons_;
+  }
+  std::map<int, std::vector<gtl::rectangle_data<frCoord>>>&
+  getIndexFixedRectangles()
+  {
+    return index_fixed_rectangles_;
+  }
+  std::map<int, std::vector<DrcFixedMembership>>& getIndexMemberships()
+  {
+    return index_memberships_;
+  }
+  std::map<uint32_t, uint32_t>& getIndexOmittedLayers()
+  {
+    return index_omitted_layers_;
+  }
   const std::vector<gtl::polygon_90_set_data<frCoord>>& getPolygons(
       bool isFixed = false) const
   {
@@ -218,6 +268,7 @@ class gcNet : public gcBlockObject
   }
   void addTaperedRect(const odb::Rect& bx, int zIdx)
   {
+    recordShape(zIdx, NetShapeOp::kTaperedPatch, bx);
     taperedRects_[zIdx].push_back(bx);
   }
   const std::vector<odb::Rect>& getTaperedRects(int z) const
@@ -226,6 +277,7 @@ class gcNet : public gcBlockObject
   }
   void addNonTaperedRect(const odb::Rect& bx, int zIdx)
   {
+    recordShape(zIdx, NetShapeOp::kNonTaperedPatch, bx);
     nonTaperedRects_[zIdx].push_back(bx);
   }
   const std::vector<odb::Rect>& getNonTaperedRects(int z) const
@@ -286,6 +338,10 @@ class gcNet : public gcBlockObject
       fixedRectangles_;  // only cut layer
   std::vector<std::vector<gtl::rectangle_data<frCoord>>>
       routeRectangles_;  // only cut layer
+  using GeometryStorage
+      = std::pair<GeometrySlab<gcSegment>, GeometrySlab<gcCorner>>;
+  // Declared before pins: borrowed views are destroyed before their owner.
+  std::unique_ptr<GeometryStorage> geometry_storage_;
   std::vector<std::vector<std::unique_ptr<gcPin>>> pins_;
   frBlockObject* owner_{nullptr};
   std::vector<std::vector<odb::Rect>> taperedRects_;     //(only routing layer)
@@ -293,7 +349,30 @@ class gcNet : public gcBlockObject
   // A non-tapered rect within a tapered max rectangle still require nondefault
   // spacing. This list hold these rectangles
   std::vector<std::unique_ptr<gcRect>> specialSpacingRects_;
+  // Shapes recorded for the DrcGeometryIndex of a standalone check tile.
+  DrcNetShapes drc_shapes_;
+  // What the DrcGeometryIndex returned for this net: the fixed polygons and
+  // maximal rectangles of the layers with both fixed and routed shapes, the
+  // fixed memberships of the pin geometry, and the layers whose geometry
+  // stays in the index.
+  std::map<int, std::vector<gtl::polygon_90_with_holes_data<frCoord>>>
+      index_fixed_polygons_;
+  std::map<int, std::vector<gtl::rectangle_data<frCoord>>>
+      index_fixed_rectangles_;
+  std::map<int, std::vector<DrcFixedMembership>> index_memberships_;
+  std::map<uint32_t, uint32_t> index_omitted_layers_;
 
+  void recordShape(int layer, NetShapeOp op, const odb::Rect& box)
+  {
+    drc_shapes_.add({
+        .layer = uint32_t(layer),
+        .op = op,
+        .xl = box.xMin(),
+        .yl = box.yMin(),
+        .xh = box.xMax(),
+        .yh = box.yMax(),
+    });
+  }
   void init();
 };
 }  // namespace drt

@@ -4,9 +4,12 @@
 #include "gc/DRCCheck.h"
 
 #include <algorithm>
+#include <atomic>
+#include <exception>
 #include <iterator>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -27,6 +30,7 @@
 #include "frDesign.h"
 #include "frRTree.h"  // IWYU pragma: keep (boost.geometry traits for odb::Rect)
 #include "gc/FlexGC.h"
+#include "gc/StandaloneLimits.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -37,13 +41,16 @@ using odb::dbTechLayerType;
 
 namespace drt {
 
-void getDRCMarkers(frDesign* design,
-                   utl::Logger* logger,
-                   RouterConfiguration* router_cfg,
-                   frList<std::unique_ptr<frMarker>>& markers,
-                   const odb::Rect& requiredDrcBox)
+namespace {
+
+// Visit the 7x7 GCell tiles in column order. The last cell is capped at
+// count - 1 in x but at count in y. Workers derive their per-layer boxes.
+template <class Fn>
+void forEachDrcTile(frDesign* design,
+                    const RouterConfiguration* router_cfg,
+                    const odb::Rect& requiredDrcBox,
+                    Fn fn)
 {
-  std::vector<std::vector<std::unique_ptr<FlexGCWorker>>> workersBatches(1);
   auto size = 7;
   auto offset = 0;
   auto gCellPatterns = design->getTopBlock()->getGCellPatterns();
@@ -68,15 +75,30 @@ void getDRCMarkers(frDesign* design,
       if (!drcBox.intersects(requiredDrcBox)) {
         continue;
       }
-      auto gcWorker = std::make_unique<FlexGCWorker>(
-          design->getTech(), logger, router_cfg);
-      gcWorker->setRouteBox(routeBox);
-      if (workersBatches.back().size() >= router_cfg->BATCHSIZE) {
-        workersBatches.emplace_back();
-      }
-      workersBatches.back().push_back(std::move(gcWorker));
+      fn(routeBox);
     }
   }
+}
+
+}  // namespace
+
+void getDRCMarkers(frDesign* design,
+                   utl::Logger* logger,
+                   RouterConfiguration* router_cfg,
+                   frList<std::unique_ptr<frMarker>>& markers,
+                   const odb::Rect& requiredDrcBox)
+{
+  std::vector<std::vector<std::unique_ptr<FlexGCWorker>>> workersBatches(1);
+  forEachDrcTile(
+      design, router_cfg, requiredDrcBox, [&](const odb::Rect& routeBox) {
+        auto gcWorker = std::make_unique<FlexGCWorker>(
+            design->getTech(), logger, router_cfg);
+        gcWorker->setRouteBox(routeBox);
+        if (workersBatches.back().size() >= router_cfg->BATCHSIZE) {
+          workersBatches.emplace_back();
+        }
+        workersBatches.back().push_back(std::move(gcWorker));
+      });
   std::map<MarkerId, frMarker*> mapMarkers;
   omp_set_num_threads(router_cfg->MAX_THREADS);
   for (auto& workers : workersBatches) {
@@ -113,6 +135,103 @@ void getDRCMarkers(frDesign* design,
       }
     }
     workers.clear();
+  }
+}
+
+// Standalone check_drc: the same tiles and the same merge order as
+// getDRCMarkers, but every tile is one task taken in turn by the next free
+// thread, and a tile's worker is released before its thread takes the next
+// tile. The workers run the standalone check path (FlexGCWorker::
+// setStandaloneCheck). Routing callers keep getDRCMarkers.
+void getStandaloneDRCMarkers(frDesign* design,
+                             utl::Logger* logger,
+                             RouterConfiguration* router_cfg,
+                             frList<std::unique_ptr<frMarker>>& markers,
+                             const odb::Rect& requiredDrcBox,
+                             const StandaloneLimits& limits,
+                             CheckDRCStats& stats)
+{
+  struct Work
+  {
+    std::unique_ptr<FlexGCWorker> worker;
+    std::vector<std::unique_ptr<frMarker>> results;
+    std::vector<frLayerNum> indexed_layers;
+  };
+  std::vector<Work> work;
+  forEachDrcTile(
+      design, router_cfg, requiredDrcBox, [&](const odb::Rect& routeBox) {
+        auto gcWorker = std::make_unique<FlexGCWorker>(
+            design->getTech(), logger, router_cfg);
+        gcWorker->setRouteBox(routeBox);
+        gcWorker->setStandaloneCheck(true, limits);
+        work.push_back({
+            .worker = std::move(gcWorker),
+            .results = {},
+            .indexed_layers = {},
+        });
+      });
+  std::mutex error_mutex;
+  std::exception_ptr failure;
+  // Set by the first failing tile; the remaining tiles are skipped.
+  std::atomic<bool> stop{false};
+  const auto runTile = [&](Work& item) {
+    item.worker->init(design);
+    item.worker->main();
+    item.indexed_layers = item.worker->getIndexedLayers();
+    for (const auto& marker : item.worker->getMarkers()) {
+      const auto bbox = marker->getBBox();
+      if (bbox.intersects(requiredDrcBox)
+          && bbox.intersects(item.worker->getDrcBox(marker->getLayerNum()))) {
+        item.results.push_back(std::make_unique<frMarker>(*marker));
+      }
+    }
+  };
+  // The first exception is rethrown after all threads finish.
+  const auto tryTile = [&](Work& item) {
+    try {
+      runTile(item);
+    } catch (...) {
+      std::scoped_lock lock(error_mutex);
+      if (!failure) {
+        failure = std::current_exception();
+      }
+      stop.store(true, std::memory_order_relaxed);
+    }
+  };
+  omp_set_num_threads(router_cfg->MAX_THREADS);
+#pragma omp parallel for schedule(dynamic, 1)
+  for (auto& item : work) {
+    if (!stop.load(std::memory_order_relaxed)) {
+      tryTile(item);
+    }
+    // Release this tile's worker and its index before taking the next tile.
+    item.worker.reset();
+  }
+  if (failure) {
+    std::rethrow_exception(failure);
+  }
+  stats.tiles = work.size();
+  for (const auto& item : work) {
+    for (const auto layer : item.indexed_layers) {
+      ++stats
+            .indexed_layer_tiles[design->getTech()->getLayer(layer)->getName()];
+    }
+  }
+  std::map<MarkerId, frMarker*> mapMarkers;
+  for (auto& item : work) {
+    // Merge in original tile order, independent of completion order.
+    for (auto& marker : item.results) {
+      MarkerId key{
+          .box = marker->getBBox(),
+          .lNum = marker->getLayerNum(),
+          .con = marker->getConstraint(),
+          .srcs = marker->getSrcs(),
+      };
+      if (!mapMarkers.contains(key)) {
+        markers.push_back(std::move(marker));
+        mapMarkers.emplace(key, markers.back().get());
+      }
+    }
   }
 }
 

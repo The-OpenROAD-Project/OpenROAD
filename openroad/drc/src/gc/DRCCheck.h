@@ -10,6 +10,7 @@
 #include "drt-global.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
+#include "gc/StandaloneLimits.h"
 #include "odb/db.h"
 #include "odb/geom.h"
 #include "utl/Logger.h"
@@ -23,6 +24,15 @@ void getDRCMarkers(frDesign* design,
                    RouterConfiguration* router_cfg,
                    frList<std::unique_ptr<frMarker>>& markers,
                    const odb::Rect& requiredDrcBox);
+
+// Also sets stats.tiles and stats.indexed_layer_tiles.
+void getStandaloneDRCMarkers(frDesign* design,
+                             utl::Logger* logger,
+                             RouterConfiguration* router_cfg,
+                             frList<std::unique_ptr<frMarker>>& markers,
+                             const odb::Rect& requiredDrcBox,
+                             const StandaloneLimits& limits,
+                             CheckDRCStats& stats);
 
 // Records markers inside drcBox (all of them when drcBox is empty) as odb
 // markers under the category marker_name, and writes them to file_name in

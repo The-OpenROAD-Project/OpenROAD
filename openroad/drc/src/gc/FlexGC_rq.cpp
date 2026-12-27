@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2019-2025, The OpenROAD Authors
 
+#include <cstddef>
 #include <iterator>
 #include <memory>
 #include <utility>
@@ -11,8 +12,11 @@
 #include "db/gcObj/gcShape.h"
 #include "frBaseTypes.h"
 #include "frRTree.h"
+#include "gc/DrcTileSession.h"
+#include "gc/EolEdgeQuery.h"
 #include "gc/FlexGC.h"
 #include "gc/FlexGC_impl.h"
+#include "gc/MetalQueryTask.h"
 #include "odb/geom.h"
 
 namespace drt {
@@ -28,9 +32,13 @@ struct FlexGCWorkerRegionQuery::Impl
   void addSpcRectangle(
       gcRect* rect,
       std::vector<std::vector<rq_box_value_t<gcRect>>>& allShapes);
-  void init(int numLayers);
+  void init(int numLayers, std::shared_ptr<DrcTileSession> session);
 
   FlexGCWorker* gcWorker;
+  std::shared_ptr<DrcTileSession> drc_session;
+  // Set for standalone check workers: max-rectangle queries go to the
+  // geometry index and FlexGC's max-rectangle trees stay empty.
+  bool index_rectangles = false;
   std::vector<RTree<gcSegment*, segment_t>> polygon_edges;  // merged
   std::vector<RTree<gcRect*>> max_rectangles;               // merged
   std::vector<RTree<gcRect>>
@@ -118,6 +126,16 @@ void FlexGCWorkerRegionQuery::removeSpcRectangle(gcRect* rect)
   impl_->spc_rectangles[rect->getLayerNum()].remove(std::make_pair(r, *rect));
 }
 
+void FlexGCWorkerRegionQuery::queryEolEdges(
+    const box_t& box,
+    frLayerNum layer,
+    gcSegment* source,
+    const gtl::rectangle_data<frCoord>& rect,
+    std::vector<gcSegment*>& result) const
+{
+  EolEdgeQuery::query(impl_->polygon_edges[layer], box, source, rect, result);
+}
+
 void FlexGCWorkerRegionQuery::queryPolygonEdge(
     const box_t& box,
     const frLayerNum layerNum,
@@ -142,8 +160,45 @@ void FlexGCWorkerRegionQuery::queryMaxRectangle(
     const frLayerNum layerNum,
     std::vector<rq_box_value_t<gcRect*>>& result) const
 {
+  if (impl_->index_rectangles) {
+    impl_->drc_session->queryRectangles(box, layerNum, result);
+    return;
+  }
+
   impl_->max_rectangles[layerNum].query(bgi::intersects(box),
                                         back_inserter(result));
+}
+
+size_t FlexGCWorkerRegionQuery::queryMaxRectangles(
+    const std::vector<MetalQueryTask>& tasks,
+    size_t begin,
+    frLayerNum layer,
+    std::vector<std::vector<rq_box_value_t<gcRect*>>>& results,
+    std::vector<bool>& ready) const
+{
+  const auto tree_size = impl_->drc_session->rectangle_counts.at(layer);
+  size_t used = 0;
+  size_t end = begin;
+  for (; end < tasks.size(); ++end) {
+    const auto& task = tasks[end];
+    // The layer's rectangle count bounds what one query can return. A task
+    // on a layer with more than kMetalQueryCandidates rectangles is left not
+    // ready, and the caller queries it when it checks the rectangle.
+    if (task.rect && tree_size <= kMetalQueryCandidates) {
+      if (tree_size > kMetalQueryCandidates - used) {
+        break;
+      }
+      queryMaxRectangle(task.box, layer, results[end]);
+      ready[end] = true;
+      used += results[end].size();
+    }
+  }
+  return end;
+}
+
+bool FlexGCWorkerRegionQuery::indexQueriesActive() const
+{
+  return impl_->index_rectangles;
 }
 
 void FlexGCWorkerRegionQuery::querySpcRectangle(
@@ -175,12 +230,15 @@ void FlexGCWorkerRegionQuery::queryMaxRectangle(
   queryMaxRectangle(boostb, layerNum, result);
 }
 
-void FlexGCWorkerRegionQuery::init(int numLayers)
+void FlexGCWorkerRegionQuery::init(int numLayers,
+                                   std::shared_ptr<DrcTileSession> drc_session)
 {
-  impl_->init(numLayers);
+  impl_->init(numLayers, std::move(drc_session));
 }
 
-void FlexGCWorkerRegionQuery::Impl::init(int numLayers)
+void FlexGCWorkerRegionQuery::Impl::init(
+    int numLayers,
+    std::shared_ptr<DrcTileSession> session)
 {
   polygon_edges.clear();
   polygon_edges.resize(numLayers);
@@ -188,6 +246,11 @@ void FlexGCWorkerRegionQuery::Impl::init(int numLayers)
   max_rectangles.resize(numLayers);
   spc_rectangles.clear();
   spc_rectangles.resize(numLayers);
+  // A worker without nets builds no index, so its queries use FlexGC's own
+  // trees.
+  drc_session = gcWorker->getNets().empty() ? nullptr : std::move(session);
+  index_rectangles
+      = gcWorker->isStandaloneCheck() && static_cast<bool>(drc_session);
   std::vector<std::vector<std::pair<segment_t, gcSegment*>>> allPolygonEdges(
       numLayers);
   std::vector<std::vector<rq_box_value_t<gcRect*>>> allMaxRectangles(numLayers);
@@ -202,7 +265,9 @@ void FlexGCWorkerRegionQuery::Impl::init(int numLayers)
           }
         }
         for (auto& rect : pin->getMaxRectangles()) {
-          addMaxRectangle(rect.get(), allMaxRectangles);
+          if (!index_rectangles) {
+            addMaxRectangle(rect.get(), allMaxRectangles);
+          }
         }
       }
     }

@@ -24,6 +24,7 @@ namespace drt {
 namespace io {
 class Parser;
 }
+class DrcDesignSource;
 class frDesign
 {
  public:
@@ -51,6 +52,8 @@ class frDesign
   {
     return user_selected_vias_;
   }
+  // The design source of a standalone check_drc; null otherwise.
+  DrcDesignSource* getDrcDesignSource() const { return drc_design_source_; }
   // setters
   void setTopBlock(std::unique_ptr<frBlock> in) { topBlock_ = std::move(in); }
   void setTech(std::unique_ptr<frTechObject> in) { tech_ = std::move(in); }
@@ -62,6 +65,10 @@ class frDesign
   void addUserSelectedVia(const std::string& viaName)
   {
     user_selected_vias_.push_back(viaName);
+  }
+  void setDrcDesignSource(DrcDesignSource* source)
+  {
+    drc_design_source_ = source;
   }
   // others
   friend class io::Parser;
@@ -115,5 +122,6 @@ class frDesign
   std::vector<std::string> user_selected_vias_;
   int version_;
   RouterConfiguration* router_cfg_;
+  DrcDesignSource* drc_design_source_ = nullptr;
 };
 }  // namespace drt
