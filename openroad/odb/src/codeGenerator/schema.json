@@ -461,6 +461,15 @@
       "destroy":true
     },
     {
+      "parent":"dbTechLayer",
+      "child":"dbTechLayerBoundaryEolBlockageRule",
+      "type":"1_n",
+      "tbl_name":"boundary_eol_blockage_rules_tbl_",
+      "schema":"kSchemaLef58BoundaryBlockageRules",
+      "create":true,
+      "destroy":true
+    },
+    {
       "parent": "dbDft",
       "child": "dbScanPin",
       "type": "1_n",

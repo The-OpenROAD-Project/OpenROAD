@@ -1277,6 +1277,27 @@ void lefout::writeLayer(std::ostream& out, dbTechLayer* layer)
     }
     fmt::print(out, "\" ;\n");
   }
+  if (!layer->getTechLayerBoundaryEolBlockageRules().empty()
+      && dbStringProperty::find(layer, "LEF58_BOUNDARYEOLBLOCKAGE")
+             == nullptr) {
+    fmt::print(out, "    PROPERTY LEF58_BOUNDARYEOLBLOCKAGE \"");
+    for (dbTechLayerBoundaryEolBlockageRule* r :
+         layer->getTechLayerBoundaryEolBlockageRules()) {
+      fmt::print(out,
+                 "BOUNDARYEOLBLOCKAGE {:.11g} OFFSET {:.11g}",
+                 lefdist(r->getSize()),
+                 lefdist(r->getOffset()));
+      if (r->isParallelValid()) {
+        fmt::print(out,
+                   " PARALLEL {:.11g} WITHIN {:.11g} SPACING {:.11g}",
+                   lefdist(r->getParLength()),
+                   lefdist(r->getParWithin()),
+                   lefdist(r->getSpacing()));
+      }
+      fmt::print(out, " ; ");
+    }
+    fmt::print(out, "\" ;\n");
+  }
 
   fmt::print(out, "END {}\n", name.c_str());
 }
@@ -2020,6 +2041,12 @@ void lefout::writePropertyDefinitions(std::ostream& out, dbLib* lib)
         && !(propertiesMap["LEF58_BOUNDARYBLOCKAGE"] & 0x1)) {
       propertiesMap["LEF58_BOUNDARYBLOCKAGE"] |= 0x1;
       fmt::print(out, "    LAYER LEF58_BOUNDARYBLOCKAGE STRING ;\n");
+    }
+    if (!layer->getTechLayerBoundaryEolBlockageRules().empty()
+        && dbStringProperty::find(layer, "LEF58_BOUNDARYEOLBLOCKAGE") == nullptr
+        && !(propertiesMap["LEF58_BOUNDARYEOLBLOCKAGE"] & 0x1)) {
+      propertiesMap["LEF58_BOUNDARYEOLBLOCKAGE"] |= 0x1;
+      fmt::print(out, "    LAYER LEF58_BOUNDARYEOLBLOCKAGE STRING ;\n");
     }
     writeObjectPropertyDefinitions(out, layer, propertiesMap);
   }

@@ -15,6 +15,7 @@
 #include "dbTechLayerAreaRule.h"
 #include "dbTechLayerArraySpacingRule.h"
 #include "dbTechLayerBoundaryBlockageRule.h"
+#include "dbTechLayerBoundaryEolBlockageRule.h"
 #include "dbTechLayerCoreEdgeLengthRule.h"
 #include "dbTechLayerCornerSpacingRule.h"
 #include "dbTechLayerCutClassRule.h"
@@ -205,6 +206,10 @@ bool _dbTechLayer::operator==(const _dbTechLayer& rhs) const
     return false;
   }
   if (*boundary_blockage_rules_tbl_ != *rhs.boundary_blockage_rules_tbl_) {
+    return false;
+  }
+  if (*boundary_eol_blockage_rules_tbl_
+      != *rhs.boundary_eol_blockage_rules_tbl_) {
     return false;
   }
 
@@ -490,6 +495,12 @@ _dbTechLayer::_dbTechLayer(_dbDatabase* db)
       this,
       &_dbTechLayer::getObjectTable,
       dbTechLayerBoundaryBlockageRuleObj);
+  boundary_eol_blockage_rules_tbl_
+      = new dbTable<_dbTechLayerBoundaryEolBlockageRule>(
+          db,
+          this,
+          &_dbTechLayer::getObjectTable,
+          dbTechLayerBoundaryEolBlockageRuleObj);
   // User Code Begin Constructor
   flags_.type = dbTechLayerType::ROUTING;
   flags_.direction = dbTechLayerDir::NONE;
@@ -599,6 +610,9 @@ dbIStream& operator>>(dbIStream& stream, _dbTechLayer& obj)
   if (obj.getDatabase()->isSchema(kSchemaLef58BoundaryBlockageRules)) {
     stream >> *obj.boundary_blockage_rules_tbl_;
   }
+  if (obj.getDatabase()->isSchema(kSchemaLef58BoundaryBlockageRules)) {
+    stream >> *obj.boundary_eol_blockage_rules_tbl_;
+  }
   // User Code Begin >>
   if (obj.getDatabase()->isSchema(kSchemaLayerAdjustment)) {
     stream >> obj.layer_adjustment_;
@@ -702,6 +716,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechLayer& obj)
   stream << *obj.implant_spacing_rules_tbl_;
   stream << *obj.core_edge_length_rules_tbl_;
   stream << *obj.boundary_blockage_rules_tbl_;
+  stream << *obj.boundary_eol_blockage_rules_tbl_;
   // User Code Begin <<
   stream << obj.layer_adjustment_;
   stream << obj.pitch_x_;
@@ -803,6 +818,8 @@ dbObjectTable* _dbTechLayer::getObjectTable(dbObjectType type)
       return core_edge_length_rules_tbl_;
     case dbTechLayerBoundaryBlockageRuleObj:
       return boundary_blockage_rules_tbl_;
+    case dbTechLayerBoundaryEolBlockageRuleObj:
+      return boundary_eol_blockage_rules_tbl_;
       // User Code Begin getObjectTable
     case dbTechLayerSpacingRuleObj:
       return spacing_rules_tbl_;
@@ -874,6 +891,8 @@ void _dbTechLayer::collectMemInfo(MemInfo& info) const
       info.children["core_edge_length_rules_tbl_"]);
   boundary_blockage_rules_tbl_->collectMemInfo(
       info.children["boundary_blockage_rules_tbl_"]);
+  boundary_eol_blockage_rules_tbl_->collectMemInfo(
+      info.children["boundary_eol_blockage_rules_tbl_"]);
 
   // User Code Begin collectMemInfo
   info.children["name"].add(name_);
@@ -919,6 +938,7 @@ _dbTechLayer::~_dbTechLayer()
   delete implant_spacing_rules_tbl_;
   delete core_edge_length_rules_tbl_;
   delete boundary_blockage_rules_tbl_;
+  delete boundary_eol_blockage_rules_tbl_;
   // User Code Begin Destructor
   if (name_) {
     free(name_);
@@ -1256,6 +1276,15 @@ dbTechLayer::getTechLayerBoundaryBlockageRules() const
       = reinterpret_cast<_dbTechLayer*>(const_cast<dbTechLayer*>(this));
   return dbSet<dbTechLayerBoundaryBlockageRule>(
       obj, obj->boundary_blockage_rules_tbl_);
+}
+
+dbSet<dbTechLayerBoundaryEolBlockageRule>
+dbTechLayer::getTechLayerBoundaryEolBlockageRules() const
+{
+  _dbTechLayer* obj
+      = reinterpret_cast<_dbTechLayer*>(const_cast<dbTechLayer*>(this));
+  return dbSet<dbTechLayerBoundaryEolBlockageRule>(
+      obj, obj->boundary_eol_blockage_rules_tbl_);
 }
 
 void dbTechLayer::setRectOnly(bool rect_only)

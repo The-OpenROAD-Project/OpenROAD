@@ -111,6 +111,7 @@ enum dbObjectType
   dbTechLayerAreaRuleObj,
   dbTechLayerArraySpacingRuleObj,
   dbTechLayerBoundaryBlockageRuleObj,
+  dbTechLayerBoundaryEolBlockageRuleObj,
   dbTechLayerCoreEdgeLengthRuleObj,
   dbTechLayerCornerSpacingRuleObj,
   dbTechLayerCutClassRuleObj,

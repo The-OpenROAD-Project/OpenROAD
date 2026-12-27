@@ -1,0 +1,38 @@
+{
+  "name": "dbTechLayerBoundaryEolBlockageRule",
+  "type": "dbObject",
+  "fields": [
+    {
+      "name": "parallel_valid",
+      "type": "bit"
+    },
+    {
+      "name": "size_",
+      "type": "int",
+      "default": 0
+    },
+    {
+      "name": "offset_",
+      "type": "int",
+      "default": 0
+    },
+    {
+      "name": "par_length_",
+      "type": "int",
+      "default": 0
+    },
+    {
+      "name": "par_within_",
+      "type": "int",
+      "default": 0
+    },
+    {
+      "name": "spacing_",
+      "type": "int",
+      "default": 0
+    }
+  ],
+  "cpp_includes": [
+    "dbTechLayer.h"
+  ]
+}

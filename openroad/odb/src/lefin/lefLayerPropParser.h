@@ -496,6 +496,12 @@ class lefTechLayerBoundaryBlockageParser
   static bool parse(const std::string&, dbTechLayer*, lefinReader*);
 };
 
+class lefTechLayerBoundaryEolBlockageParser
+{
+ public:
+  static bool parse(const std::string&, dbTechLayer*, lefinReader*);
+};
+
 template <typename Rule>
 void deferLayer(std::vector<lefinReader::PendingLayerRef>& pending,
                 Rule* rule,

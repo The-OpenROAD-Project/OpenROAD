@@ -649,6 +649,14 @@ struct less<odb::dbTechLayerBoundaryBlockageRule*>
 };
 
 template <>
+struct less<odb::dbTechLayerBoundaryEolBlockageRule*>
+{
+  bool operator()(const odb::dbTechLayerBoundaryEolBlockageRule* lhs,
+                  const odb::dbTechLayerBoundaryEolBlockageRule* rhs) const
+      = delete;
+};
+
+template <>
 struct less<odb::dbTechLayerCoreEdgeLengthRule*>
 {
   bool operator()(const odb::dbTechLayerCoreEdgeLengthRule* lhs,
