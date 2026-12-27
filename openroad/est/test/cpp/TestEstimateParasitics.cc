@@ -1173,18 +1173,19 @@ void setupSmallRoutedDesign(odb::dbBlock* block,
     grid->addGridPatternY(pitch / 2, die_h / pitch, pitch);
   }
 
-  sta::Scene* scene = sta->scenes().front();
-  for (int l = 1; l <= 6; ++l) {
-    odb::dbTechLayer* layer = tech->findRoutingLayer(l);
-    ASSERT_NE(layer, nullptr);
-    ep.setLayerRC(layer, scene, 1.0e7, 1.0e-10);
-    if (odb::dbTechLayer* cut = layer->getUpperLayer()) {
-      ep.setLayerRC(cut, scene, 1.0, 0.0);
+  for (sta::Scene* scene : sta->scenes()) {
+    for (int l = 1; l <= 6; ++l) {
+      odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+      ASSERT_NE(layer, nullptr);
+      ep.setLayerRC(layer, scene, 1.0e7, 1.0e-10);
+      if (odb::dbTechLayer* cut = layer->getUpperLayer()) {
+        ep.setLayerRC(cut, scene, 1.0, 0.0);
+      }
     }
-  }
-  if (set_wire_signal_rc) {
-    ep.setHWireSignalRC(nullptr, scene, 1.0e7, 1.0e-10);
-    ep.setVWireSignalRC(nullptr, scene, 1.0e7, 1.0e-10);
+    if (set_wire_signal_rc) {
+      ep.setHWireSignalRC(nullptr, scene, 1.0e7, 1.0e-10);
+      ep.setVWireSignalRC(nullptr, scene, 1.0e7, 1.0e-10);
+    }
   }
 
   grt.setMinRoutingLayer(2);
@@ -1201,6 +1202,50 @@ TEST_F(TestEstimateParasitics, DeferredGrtGuardRequiresWireSignalRc)
 
   IncrementalParasiticsGuard guard(&ep_, GrtUpdateMode::kDeferred);
   EXPECT_FALSE(ep_.isDeferringGrtUpdates());
+}
+
+TEST_F(TestEstimateParasitics, DeferredGrtGuardRequiresWireSignalRcOnAllScenes)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  sta_->makeScene("fast", "default", {}, {}, "", "");
+  sta_->makeScene("slow", "default", {}, {}, "", "");
+  ASSERT_EQ(sta_->scenes().size(), 2u);
+  setupSmallRoutedDesign(
+      block_, sta_.get(), grt_, ep_, /*set_wire_signal_rc=*/false);
+
+  // Setting wire signal RC only on cmdScene() must not enable deferral.
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e7, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e7, 1.0e-10);
+  EXPECT_FALSE(ep_.canDeferGrtUpdates());
+  {
+    IncrementalParasiticsGuard guard(&ep_, GrtUpdateMode::kDeferred);
+    EXPECT_FALSE(ep_.isDeferringGrtUpdates());
+  }
+
+  // Once every scene has wire signal RC, deferral activates.
+  for (sta::Scene* scene : sta_->scenes()) {
+    ep_.setHWireSignalRC(nullptr, scene, 1.0e7, 1.0e-10);
+    ep_.setVWireSignalRC(nullptr, scene, 1.0e7, 1.0e-10);
+  }
+  EXPECT_TRUE(ep_.canDeferGrtUpdates());
+}
+
+TEST_F(TestEstimateParasitics, DeferredGrtGuardTracksDeferredIdealClockNets)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  setupSmallRoutedDesign(
+      block_, sta_.get(), grt_, ep_, /*set_wire_signal_rc=*/true);
+
+  sta::Pin* clk_pin = findTopPin("clk");
+  ASSERT_NE(clk_pin, nullptr);
+  sta::Net* clk_net = flatNet(clk_pin);
+  ASSERT_NE(clk_net, nullptr);
+
+  IncrementalParasiticsGuard guard(&ep_, GrtUpdateMode::kDeferred);
+  ASSERT_TRUE(ep_.isDeferringGrtUpdates());
+  ep_.parasiticsInvalid(clk_net);
+  guard.update();
+  EXPECT_TRUE(ep_.hasDeferredGrtUpdate(clk_net));
 }
 
 TEST_F(TestEstimateParasitics, DeferredGrtGuardDefersRoutesUntilExit)

@@ -1790,16 +1790,21 @@ void EstimateParasitics::parasiticsInvalid(const odb::dbNet* net)
 
 bool EstimateParasitics::canDeferGrtUpdates() const
 {
-  return parasitics_src_ == ParasiticsSrc::kGlobalRouting
-         && !sta_->scenes().empty()
-         && wireSignalCapacitance(sta_->cmdScene()) > 0.0;
+  if (parasitics_src_ != ParasiticsSrc::kGlobalRouting
+      || sta_->scenes().empty()) {
+    return false;
+  }
+  return std::ranges::all_of(sta_->scenes(), [this](const sta::Scene* scene) {
+    return wireSignalCapacitance(scene) > 0.0;
+  });
 }
 
 bool EstimateParasitics::hasDeferredGrtUpdate(const sta::Net* net) const
 {
   return defer_grt_updates_
          && (parasitics_invalid_.contains(net)
-             || deferred_grt_nets_.contains(net));
+             || deferred_grt_nets_.contains(net)
+             || deferred_ideal_clock_nets_.contains(net));
 }
 
 void EstimateParasitics::setDeferGrtUpdates(bool defer)
