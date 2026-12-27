@@ -2,13 +2,40 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <string>
+#include <vector>
 
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbBlockCallBackObj.h"
 #include "openroad/odb/test/cpp/helper/helper.h"
 
 namespace odb {
 namespace {
+
+// Records the flat net and the hierarchical net that a pin is on when the
+// callback after a flat connect runs, as "<flat net> <hierarchical net>".
+class FlatConnectRecorder : public dbBlockCallBackObj
+{
+ public:
+  void inDbITermPostConnect(dbITerm* iterm) override
+  {
+    record(iterm->getNet(), iterm->getModNet());
+  }
+  void inDbBTermPostConnect(dbBTerm* bterm) override
+  {
+    record(bterm->getNet(), bterm->getModNet());
+  }
+
+  std::vector<std::string> pairs;
+
+ private:
+  void record(dbNet* net, dbModNet* mod_net)
+  {
+    pairs.push_back(net->getName() + " "
+                    + (mod_net ? mod_net->getName() : "none"));
+  }
+};
 
 // Connecting a pin to a hierarchical net also puts it on the flat net of
 // that hierarchical net.
@@ -156,6 +183,36 @@ TEST_F(ModNetConnectFixture, PortJoinsFlatNetOfHierNet)
   EXPECT_EQ(port->getModNet(), mod_net_);
   EXPECT_EQ(port->getNet(), net_);
   EXPECT_TRUE(port_net->getBTerms().empty());
+}
+
+TEST_F(ModNetConnectFixture, FlatConnectCallbackSeesPinOnBothNewNets)
+{
+  dbNet* other = dbNet::create(block_, "other");
+  dbModNet* other_mod_net = dbModNet::create(top_, "other");
+  dbITerm* pin = makePin(top_, "i");
+  pin->connect(other, other_mod_net);
+  FlatConnectRecorder recorder;
+  recorder.addOwner(block_);
+
+  pin->connect(mod_net_);
+
+  recorder.removeOwner();
+  EXPECT_THAT(recorder.pairs, testing::ElementsAre("n n"));
+}
+
+TEST_F(ModNetConnectFixture, FlatConnectCallbackSeesPortOnBothNewNets)
+{
+  dbNet* other = dbNet::create(block_, "other");
+  dbModNet* other_mod_net = dbModNet::create(top_, "other");
+  dbBTerm* port = dbBTerm::create(other, "port");
+  port->connect(other, other_mod_net);
+  FlatConnectRecorder recorder;
+  recorder.addOwner(block_);
+
+  port->connect(mod_net_);
+
+  recorder.removeOwner();
+  EXPECT_THAT(recorder.pairs, testing::ElementsAre("n n"));
 }
 
 TEST_F(ModNetConnectFixture, TwoNetConnectTakesThePairAsGiven)

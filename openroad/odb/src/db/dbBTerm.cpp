@@ -423,11 +423,13 @@ void dbBTerm::connect(dbModNet* mod_net)
 
   // A hierarchical net that no pin has given a flat net yet has none, and
   // the port keeps its own.
-  if (dbNet* flat_net = mod_net->findRelatedNet();
-      flat_net != nullptr && flat_net != getNet()) {
-    connect(flat_net);
+  if (dbNet* flat_net = mod_net->findRelatedNet()) {
+    // The two-net form connects the hierarchical net first, so a callback on
+    // the flat connect sees the two nets that belong together.
+    connect(flat_net, mod_net);
+  } else {
+    impl(this)->connectModNetOnly(impl(mod_net));
   }
-  impl(this)->connectModNetOnly(impl(mod_net));
 }
 
 void _dbBTerm::connectModNetOnly(_dbModNet* mod_net)
