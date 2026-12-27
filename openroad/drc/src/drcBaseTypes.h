@@ -42,7 +42,7 @@ enum gcBlockObjectEnum
   gccPin,
   gccEdge,
   gccRect,
-  gccPolygon
+  gccPolygon,
 };
 
 enum class frCornerDirEnum
@@ -51,7 +51,7 @@ enum class frCornerDirEnum
   NE,
   SE,
   SW,
-  NW
+  NW,
 };
 
 constexpr int OPPOSITEDIR = 7;
@@ -64,7 +64,7 @@ enum class frDirEnum
   W = 3,
   E = 4,
   N = 5,
-  U = 6
+  U = 6,
 };
 
 }  // namespace drc
