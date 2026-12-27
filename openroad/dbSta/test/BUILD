@@ -32,6 +32,8 @@ ALL_TESTS = [
     "3dic_spef",
     "block_sta1",
     "check_axioms",
+    "check_axioms_no_hier_net",
+    "check_axioms_split",
     "check_axioms_strict",
     "check_ip_liberty_pins",
     "check_ip_multilayer_alignment",
@@ -52,6 +54,7 @@ ALL_TESTS = [
     "hierwrite",
     "hier_deep",
     "hier_highest_connected_net",
+    "hier_net_path_name",
     "hier_weird_port",
     "levelize_drvr_vertices1",
     "make_port",
@@ -204,6 +207,9 @@ _3DIC_CROSS_FIXTURES = [
             "hier_deep": [
                 "example1_typ.lib",
                 "example1.lef",
+            ],
+            "hier_net_path_name": [
+                "hier1.v",
             ],
             "hierclock": [
                 "hierclock_gate.v",

@@ -24,7 +24,7 @@ class drMazeMarker : public drBlockObject
     if (it == trigNets_.end()) {
       trigNets_[in] = 1;
     } else {
-      ++(trigNets_[in]);
+      ++trigNets_[in];
     }
     cnt_++;
   }
@@ -35,11 +35,11 @@ class drMazeMarker : public drBlockObject
       if (it->second == 1) {
         trigNets_.erase(it);
       } else {
-        --(it->second);
+        --it->second;
       }
       --cnt_;
     }
-    return (cnt_) != 0;
+    return cnt_ != 0;
   }
   // getters
   frConstraint* getConstraint() const { return constraint_; }
@@ -61,10 +61,10 @@ class drMazeMarker : public drBlockObject
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & boost::serialization::base_object<drBlockObject>(*this);
-    (ar) & constraint_;
-    (ar) & trigNets_;
-    (ar) & cnt_;
+    ar& boost::serialization::base_object<drBlockObject>(*this);
+    ar & constraint_;
+    ar & trigNets_;
+    ar & cnt_;
   }
 
   friend class boost::serialization::access;

@@ -26,6 +26,7 @@
 #include "dbMTerm.h"
 #include "dbMaster.h"
 #include "dbModNet.h"
+#include "dbModNetPinOrder.h"
 #include "dbNet.h"
 #include "dbTable.h"
 #include "odb/PtrSetMap.h"
@@ -424,6 +425,13 @@ void dbITerm::connect(dbNet* net)
 
   net_impl->iterms_ = iterm->getOID();
 
+  // The pin is now first in the flat list, so it is first in the list of its
+  // hierarchical net too.
+  if (iterm->mnet_ != 0) {
+    moveToModNetHead<ITermPinLinks>(
+        *iterm, *block->modnet_tbl_->getPtr(iterm->mnet_), *block);
+  }
+
   for (auto callback : block->callbacks_) {
     callback->inDbITermPostConnect(this);
   }
@@ -492,16 +500,7 @@ void dbITerm::connect(dbModNet* net)
 
   iterm->mnet_ = _mod_net->getId();
 
-  if (_mod_net->iterms_ != 0) {
-    _dbITerm* head = block->iterm_tbl_->getPtr(_mod_net->iterms_);
-    iterm->next_modnet_iterm_ = _mod_net->iterms_;
-    // prev is this one
-    head->prev_modnet_iterm_ = iterm->getOID();
-  } else {
-    iterm->next_modnet_iterm_ = 0;
-  }
-  iterm->prev_modnet_iterm_ = 0;
-  _mod_net->iterms_ = iterm->getOID();
+  linkToModNetInFlatOrder<ITermPinLinks>(*iterm, *_mod_net, *block);
 
   for (auto callback : block->callbacks_) {
     callback->inDbITermPostConnectModNet(this);

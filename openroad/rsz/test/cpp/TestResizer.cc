@@ -2924,4 +2924,66 @@ TEST_F(TestResizer, OrderedLoadPinVerticesSortsByLevelInVertexOrder)
   EXPECT_LT(loads[2]->level(), loads[3]->level());
 }
 
+TEST_F(TestResizer, FanoutRepeaterResizesNewBufferWithPropagatedClock)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  const int dbu = db_->getTech()->getDbUnitsPerMicron();
+  block_->setDieArea(odb::Rect(0, 0, 120 * dbu, 120 * dbu));
+
+  auto make_in = [&](const char* name) {
+    odb::dbNet* n = odb::dbNet::create(block_, name);
+    odb::dbBTerm::create(n, name)->setIoType(odb::dbIoType::INPUT);
+    return n;
+  };
+  make_in("clk");
+  odb::dbNet* in_net = make_in("in");
+  odb::dbNet* mid_net = odb::dbNet::create(block_, "mid_net");
+  makePlacedBuf("drv", "BUF_X1", 10 * dbu, 10 * dbu, in_net, mid_net);
+
+  for (int i = 0; i < 12; ++i) {
+    const std::string idx = std::to_string(i);
+    odb::dbNet* out_i = odb::dbNet::create(block_, ("out_" + idx).c_str());
+    odb::dbBTerm::create(out_i, ("out_" + idx).c_str())
+        ->setIoType(odb::dbIoType::OUTPUT);
+    makePlacedBuf(("ld_" + idx).c_str(),
+                  "BUF_X8",
+                  (20 + (i % 4) * 20) * dbu,
+                  (20 + (i / 4) * 25) * dbu,
+                  mid_net,
+                  out_i);
+  }
+
+  initRepairDesignBlock({"in"}, 0.06f);
+  sta::Cell* top_cell = db_network_->cell(db_network_->topInstance());
+  sta_->setFanoutLimit(top_cell, sta::MinMax::max(), 6.0f, sta_->cmdSdc());
+  // Propagated clocks match post-CTS/post-GRT flows where isSkipPin() does not
+  // incidentally trigger relevelization via hasIdealClocks().
+  for (sta::Clock* clk : sta_->cmdSdc()->clocks()) {
+    sta_->setPropagatedClock(clk, sta_->cmdMode());
+  }
+
+  resizer_.repairDesign(/*max_wire_length=*/0.0,
+                        /*slew_margin=*/0.0,
+                        /*cap_margin=*/0.0,
+                        /*buffer_gain=*/0.0,
+                        /*match_cell_footprint=*/false,
+                        /*reroute=*/false,
+                        /*verbose=*/false);
+
+  int fanout_repeaters = 0;
+  int resized_fanout_repeaters = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getName().starts_with("fanout")) {
+      ++fanout_repeaters;
+      if (inst->getMaster()->getName() != "BUF_X1") {
+        ++resized_fanout_repeaters;
+      }
+    }
+  }
+  EXPECT_GT(fanout_repeaters, 0);
+  EXPECT_GT(resized_fanout_repeaters, 0);
+}
+
 }  // namespace rsz

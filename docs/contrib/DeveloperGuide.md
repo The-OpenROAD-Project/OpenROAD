@@ -679,8 +679,19 @@ required, and the toolchain matches what CI will use:
 # Single module:
 bazelisk build --config=lint //openroad/<module>/...
 
-# Full lint scope (excludes the upstream OpenSTA submodule):
+# PR lint scope (excludes the upstream OpenSTA submodule):
 bazelisk build --config=lint -- //openroad/... //third-party/... -//openroad/sta/...
+```
+
+PRs and the Jenkins cache warmer use `--config=lint`.
+It limits Clang Static Analyzer to 20,000 nodes per function in `TestRequestHandler.cpp` and `TestTileGenerator.cpp` to stay within the 600-second remote execution limit.
+This can miss findings on deep paths in those two tests.
+The nightly run on `master` uses `--config=lint-full` to keep the default analyzer budget for every file.
+It uploads all findings and fails if either test reports a `clang-analyzer-*` finding.
+To reproduce the full analysis of the two tests locally, run
+
+```shell
+bazelisk build --config=lint-full --remote_executor= //openroad/web/test:request_handler_test //openroad/web/test:tile_generator_test
 ```
 
 Reports land under `bazel-bin/<pkg>/<target>_rules_lint/` as
