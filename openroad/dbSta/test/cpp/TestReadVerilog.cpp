@@ -3,6 +3,7 @@
 
 #include <string>
 
+#include "db_sta/dbNetwork.hh"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
@@ -67,6 +68,35 @@ TEST_F(TestReadVerilog, TopPortsStayOnLocalNetsThroughFeedthrough)
   odb::dbBTerm* direct = block_->findBTerm("direct");
   ASSERT_NE(direct, nullptr);
   EXPECT_EQ(direct->getModNet(), block_->findBTerm("ti[0]")->getModNet());
+}
+
+// A port of the top module joins its own hierarchical net when a child
+// instance has the name of the top module and a port with the same name.
+TEST_F(TestReadVerilog, ChildInstanceNamedLikeTopModule)
+{
+  readVerilogAndSetup("TestReadVerilog_ChildInstanceNamedLikeTopModule.v",
+                      /*init_default_sdc=*/false);
+
+  odb::dbModule* top = block_->getTopModule();
+  odb::dbBTerm* input = block_->findBTerm("in1");
+  odb::dbBTerm* output = block_->findBTerm("out1");
+  odb::dbModITerm* child_input = findChildModITerm(top, "top", "in1");
+  odb::dbModITerm* child_output = findChildModITerm(top, "top", "out1");
+  ASSERT_NE(input, nullptr);
+  ASSERT_NE(output, nullptr);
+  ASSERT_NE(child_input, nullptr);
+  ASSERT_NE(child_output, nullptr);
+
+  // in1 goes into the child instance.
+  ASSERT_NE(input->getModNet(), nullptr);
+  EXPECT_EQ(input->getModNet(), child_input->getModNet());
+
+  // out1 is driven by u3, and the child instance drives n1.
+  ASSERT_NE(output->getModNet(), nullptr);
+  EXPECT_EQ(output->getModNet(), top->getModNet("out1"));
+  EXPECT_EQ(child_output->getModNet(), top->getModNet("n1"));
+
+  EXPECT_NO_THROW(db_network_->checkAxioms());
 }
 
 TEST_F(TestReadVerilog, FeedThrough)

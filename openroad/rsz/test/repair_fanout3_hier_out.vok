@@ -68,7 +68,7 @@ module hi_fanout_child (net11_15,
 
  BUF_X1 fanout2 (.A(a_6),
     .Z(net4));
- DFF_X1 load0 (.D(net4),
+ DFF_X1 load0 (.D(a_6),
     .CK(clk1));
  DFF_X1 load1 (.D(net11),
     .CK(clk1));
@@ -80,7 +80,7 @@ module hi_fanout_child (net11_15,
     .CK(clk1));
  DFF_X1 load13 (.D(net4),
     .CK(clk1));
- DFF_X1 load14 (.D(net11),
+ DFF_X1 load14 (.D(net11_13),
     .CK(clk1));
  DFF_X1 load15 (.D(net4),
     .CK(clk1));
@@ -90,7 +90,7 @@ module hi_fanout_child (net11_15,
     .CK(clk1));
  DFF_X1 load18 (.D(net11),
     .CK(clk1));
- DFF_X1 load19 (.D(a_6),
+ DFF_X1 load19 (.D(net4),
     .CK(clk1));
  DFF_X1 load2 (.D(net11),
     .CK(clk1));
@@ -128,7 +128,7 @@ module hi_fanout_child (net11_15,
     .CK(clk1));
  DFF_X1 load4 (.D(net4),
     .CK(clk1));
- DFF_X1 load5 (.D(net11_13),
+ DFF_X1 load5 (.D(net11),
     .CK(clk1));
  DFF_X1 load6 (.D(a_6),
     .CK(clk1));
@@ -169,7 +169,7 @@ module hi_fanout_child_hi_fanout_inst2 (net11_18,
     .CK(clk1));
  DFF_X1 load13 (.D(net11),
     .CK(clk1));
- DFF_X1 load14 (.D(a_10),
+ DFF_X1 load14 (.D(a),
     .CK(clk1));
  DFF_X1 load15 (.D(net11_18),
     .CK(clk1));
@@ -177,7 +177,7 @@ module hi_fanout_child_hi_fanout_inst2 (net11_18,
     .CK(clk1));
  DFF_X1 load17 (.D(net11_16),
     .CK(clk1));
- DFF_X1 load18 (.D(a_10),
+ DFF_X1 load18 (.D(a),
     .CK(clk1));
  DFF_X1 load19 (.D(a_3),
     .CK(clk1));
@@ -215,9 +215,9 @@ module hi_fanout_child_hi_fanout_inst2 (net11_18,
     .CK(clk1));
  DFF_X1 load34 (.D(net11_16),
     .CK(clk1));
- DFF_X1 load4 (.D(a),
+ DFF_X1 load4 (.D(a_10),
     .CK(clk1));
- DFF_X1 load5 (.D(a),
+ DFF_X1 load5 (.D(a_10),
     .CK(clk1));
  DFF_X1 load6 (.D(net11_16),
     .CK(clk1));

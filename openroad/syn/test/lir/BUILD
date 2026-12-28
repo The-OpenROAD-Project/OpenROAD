@@ -155,6 +155,7 @@ cc_test(
         "//openroad/syn/src/lir",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -281,6 +282,19 @@ cc_test(
         "//openroad/syn/src/lir",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "tri_state_edits_test",
+    srcs = ["TestTriStateEdits.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

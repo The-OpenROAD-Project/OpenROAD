@@ -1345,7 +1345,7 @@ void FlexDRWorker::initNet_term_helper(const frDesign* design,
   dNet->addFrNetTerm(term);
   auto dPin = std::make_unique<drPin>();
   dPin->setFrTerm(term);
-  const int pinAccessIdx = (inst) ? inst->getPinAccessIdx() : 0;
+  const int pinAccessIdx = inst ? inst->getPinAccessIdx() : 0;
   bool hasApAboveTopLayer = false;
   bool hasApInRoutingLayers = false;
   const auto& pins = trueTerm->getPins();
@@ -1353,7 +1353,7 @@ void FlexDRWorker::initNet_term_helper(const frDesign* design,
     const auto& pin = pins[pinIdx];
     frAccessPoint* prefAp = nullptr;
     if (inst) {
-      prefAp = (static_cast<frInstTerm*>(term)->getAccessPoints())[pinIdx];
+      prefAp = static_cast<frInstTerm*>(term)->getAccessPoints()[pinIdx];
     }
     if (!pin->hasPinAccess()) {
       continue;
@@ -1391,12 +1391,12 @@ void FlexDRWorker::initNet_term_helper(const frDesign* design,
       dAp->setValidAccess(ap->getAccess());
       if (ap->hasAccess(frDirEnum::U)) {
         // prefer UP via access over DOWN via access
-        if (!(ap->getViaDefs().empty())) {
-          dAp->setAccessViaDef(frDirEnum::U, &(ap->getViaDefs()));
+        if (!ap->getViaDefs().empty()) {
+          dAp->setAccessViaDef(frDirEnum::U, &ap->getViaDefs());
         }
       } else if (ap->hasAccess(frDirEnum::D)) {
-        if (!(ap->getViaDefs().empty())) {
-          dAp->setAccessViaDef(frDirEnum::D, &(ap->getViaDefs()));
+        if (!ap->getViaDefs().empty()) {
+          dAp->setAccessViaDef(frDirEnum::D, &ap->getViaDefs());
         }
       }
       if (getRouteBox().intersects(bp)) {
@@ -2579,7 +2579,7 @@ void FlexDRWorker::route_queue_update_from_marker(
       if (!fNet->getType().isSupply()) {
         movableAggressorNets.insert(fNet);
         if (getDRNets(fNet)) {
-          for (auto dNet : *(getDRNets(fNet))) {
+          for (auto dNet : *getDRNets(fNet)) {
             if (!canRipup(dNet)) {
               continue;
             }
@@ -2596,7 +2596,7 @@ void FlexDRWorker::route_queue_update_from_marker(
     for (auto& fNet : movableAggressorNets) {
       if (getDRNets(fNet)) {
         // int subNetIdx = -1;
-        for (auto dNet : *(getDRNets(fNet))) {
+        for (auto dNet : *getDRNets(fNet)) {
           // subNetIdx++;
           if (!canRipup(dNet)) {
             continue;
@@ -2648,7 +2648,7 @@ void FlexDRWorker::route_queue_update_from_marker(
         if (!fNet->getType().isSupply()) {
           if (getDRNets(fNet)) {
             // int subNetIdx = -1;
-            for (auto dNet : *(getDRNets(fNet))) {
+            for (auto dNet : *getDRNets(fNet)) {
               if (!canRipup(dNet)) {
                 continue;
               }
@@ -2690,7 +2690,7 @@ void FlexDRWorker::route_queue_update_from_marker(
       auto fNet = static_cast<frNet*>(aggressorOwner);
       if (!fNet->getType().isSupply()) {
         if (getDRNets(fNet)) {
-          for (auto dNet : *(getDRNets(fNet))) {
+          for (auto dNet : *getDRNets(fNet)) {
             if (!canRipup(dNet)) {
               continue;
             }
@@ -3303,7 +3303,7 @@ void FlexDRWorker::initMazeCost_minCut_helper(drNet* net, bool isAddPathCost)
       const odb::dbTransform xform = via->getTransform();
 
       const auto l1Num = via->getViaDef()->getLayer1Num();
-      const auto l1Fig = (via->getViaDef()->getLayer1Figs()[0].get());
+      const auto l1Fig = via->getViaDef()->getLayer1Figs()[0].get();
       odb::Rect l1Box = l1Fig->getBBox();
       xform.apply(l1Box);
       // A via reaching outside the grid has cost only on its layers in it.
@@ -3314,7 +3314,7 @@ void FlexDRWorker::initMazeCost_minCut_helper(drNet* net, bool isAddPathCost)
       }
 
       const auto l2Num = via->getViaDef()->getLayer2Num();
-      const auto l2Fig = (via->getViaDef()->getLayer2Figs()[0].get());
+      const auto l2Fig = via->getViaDef()->getLayer2Figs()[0].get();
       odb::Rect l2Box = l2Fig->getBBox();
       xform.apply(l2Box);
       if (gridGraph_.hasMazeZIdx(l2Num)) {
@@ -3376,8 +3376,9 @@ void FlexDRWorker::init(const frDesign* design)
   }
   initGridGraph(design);
   initMazeIdx();
-  std::unique_ptr<FlexGCWorker> gcWorker = std::make_unique<FlexGCWorker>(
-      design->getTech(), logger_, router_cfg_, &gc_ctx_);
+  std::unique_ptr<drc::FlexGCWorker> gcWorker
+      = std::make_unique<drc::FlexGCWorker>(
+          design->getTech(), logger_, router_cfg_, &gc_ctx_);
   gcWorker->setRouteBox(getRouteBox());
   gcWorker->init(design);
   gcWorker->setEnableSurgicalFix(true);

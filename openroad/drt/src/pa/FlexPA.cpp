@@ -889,7 +889,7 @@ void FlexPinAccessPattern::serialize(Archive& ar, const unsigned int version)
 {
   if (is_loading(ar)) {
     int sz = 0;
-    (ar) & sz;
+    ar & sz;
     while (sz--) {
       frBlockObject* obj;
       serializeBlockObject(ar, obj);
@@ -897,7 +897,7 @@ void FlexPinAccessPattern::serialize(Archive& ar, const unsigned int version)
     }
   } else {
     int sz = pattern_.size();
-    (ar) & sz;
+    ar & sz;
     for (auto ap : pattern_) {
       frBlockObject* obj = (frBlockObject*) ap;
       serializeBlockObject(ar, obj);
@@ -909,7 +909,7 @@ void FlexPinAccessPattern::serialize(Archive& ar, const unsigned int version)
   obj = (frBlockObject*) left_;
   serializeBlockObject(ar, obj);
   left_ = (frAccessPoint*) obj;
-  (ar) & cost_;
+  ar & cost_;
 }
 
 template void FlexPinAccessPattern::serialize<frIArchive>(

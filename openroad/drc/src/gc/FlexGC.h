@@ -12,13 +12,12 @@
 #include "db/obj/frMarker.h"
 #include "db/tech/frTechObject.h"
 #include "drt-global.h"
+#include "drt_compat.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "utl/Logger.h"
 
-namespace drt {
-class drNet;
-class drPatchWire;
+namespace drc {
 class GCRouteContext;
 class gcNet;
 class gcPin;
@@ -86,4 +85,4 @@ struct MarkerId
            < std::tie(rhs.box, rhs.lNum, rhs.con, rhs.srcs);
   }
 };
-}  // namespace drt
+}  // namespace drc

@@ -23,7 +23,7 @@
 
 using odb::dbTechLayerType;
 
-namespace drt {
+namespace drc {
 
 void FlexGCWorker::Impl::checkRectMetSpcTblInf_queryBox(
     const gtl::rectangle_data<frCoord>& rect,
@@ -264,4 +264,4 @@ void FlexGCWorker::Impl::checkMetalSpacingTableInfluence()
   }
 }
 
-}  // namespace drt
+}  // namespace drc

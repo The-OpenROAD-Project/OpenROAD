@@ -2,8 +2,8 @@ module top (in);
  input in;
 
  wire net1;
- wire n2;
  wire n1;
+ wire n2;
 
  BUF_X1 buf (.A(n1),
     .Z(n2));
