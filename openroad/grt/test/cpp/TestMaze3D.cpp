@@ -126,7 +126,8 @@ class Maze3DTestPeer
                     const std::vector<int>& net_ids,
                     int expand = 3,
                     int ripup_ub = 10,
-                    std::vector<PendingGraphUpdate>* pending = nullptr)
+                    std::vector<PendingGraphUpdate>* pending = nullptr,
+                    int ripup_lb = 0)
   {
     router.getOverflow3D();
     router.clearCongestionDirtyTiles();
@@ -137,7 +138,7 @@ class Maze3DTestPeer
       router.tree_order_pv_.push_back(order);
     }
     router.maze_3d_scratch_.pending_updates = pending;
-    router.mazeRouteMSMDOrder3D(expand, /*ripupTHlb=*/0, ripup_ub);
+    router.mazeRouteMSMDOrder3D(expand, ripup_lb, ripup_ub);
     router.maze_3d_scratch_.pending_updates = nullptr;
     if (pending == nullptr) {
       router.getOverflow3D();
@@ -2071,27 +2072,36 @@ std::unique_ptr<FastRouteCore> makeParallelRouter(
     utl::ServiceRegistry* registry,
     stt::SteinerTreeBuilder* stt_builder,
     const int grid,
-    const int threads)
+    const int threads,
+    const int num_layers = 2)
 {
   auto router = std::make_unique<FastRouteCore>(
       db, logger, registry, stt_builder, nullptr);
   router->setTileSize(100);
-  router->setGridsAndLayers(grid, grid, 2);
-  router->addLayerDirection(0, odb::dbTechLayerDir::HORIZONTAL);
-  router->addLayerDirection(1, odb::dbTechLayerDir::VERTICAL);
+  router->setGridsAndLayers(grid, grid, num_layers);
+  for (int layer = 0; layer < num_layers; layer++) {
+    router->addLayerDirection(layer,
+                              (layer % 2 == 0) ? odb::dbTechLayerDir::HORIZONTAL
+                                               : odb::dbTechLayerDir::VERTICAL);
+  }
   router->initEdges();
   router->initAuxVar();
   router->setIncrementalGrt(true);
   router->setNumThreads(threads);
   Maze3DTestPeer::setViaCost(*router, 1);
-  for (int y = 0; y < grid; y++) {
-    for (int x = 0; x < grid - 1; x++) {
-      router->setEdgeCapacity(x, y, x + 1, y, 1, 10);
-    }
-  }
-  for (int y = 0; y < grid - 1; y++) {
-    for (int x = 0; x < grid; x++) {
-      router->setEdgeCapacity(x, y, x, y + 1, 2, 10);
+  for (int layer = 0; layer < num_layers; layer++) {
+    if (layer % 2 == 0) {
+      for (int y = 0; y < grid; y++) {
+        for (int x = 0; x < grid - 1; x++) {
+          router->setEdgeCapacity(x, y, x + 1, y, layer + 1, 10);
+        }
+      }
+    } else {
+      for (int y = 0; y < grid - 1; y++) {
+        for (int x = 0; x < grid; x++) {
+          router->setEdgeCapacity(x, y, x, y + 1, layer + 1, 10);
+        }
+      }
     }
   }
   return router;
@@ -2102,10 +2112,12 @@ int addCustomNet(FastRouteCore& router,
                  const char* name,
                  const std::vector<GPoint3D>& pins,
                  const std::vector<GPoint3D>& pts,
-                 const std::vector<RoutedEdge>& edges)
+                 const std::vector<RoutedEdge>& edges,
+                 const int max_layer = 1)
 {
   auto* db_net = odb::dbNet::create(block, name);
-  FrNet* fr_net = router.addNet(db_net, false, false, 0, 1, 0, 1, 0, nullptr);
+  FrNet* fr_net
+      = router.addNet(db_net, false, false, 0, 1, 0, max_layer, 0, nullptr);
   int net_id = 0;
   bool exists = false;
   router.getNetId(db_net, net_id, exists);
@@ -2725,6 +2737,160 @@ TEST_F(Maze3DTest, ParallelPrefixRollbackAcrossMultipleEscapes)
     EXPECT_EQ(got_rec, 2);
     expectSameResult(got, ref);
   }
+}
+
+TEST_F(Maze3DTest, UpdateRouteType23DBridgesToFirstPointOfSecondEdge)
+{
+  auto run_case = [&](const char* name,
+                      const std::vector<GPoint3D>& edge_n1_s3,
+                      const std::vector<GPoint3D>& expected_merged) {
+    auto* block = odb::dbBlock::create(block_, name);
+    auto router = makeParallelRouter(db_.get(),
+                                     &logger_,
+                                     &registry_,
+                                     &stt_builder_,
+                                     /*grid=*/6,
+                                     /*threads=*/1,
+                                     /*num_layers=*/3);
+
+    // Four pins (0..3) and two Steiner nodes (4 = n1, 5 = s3). Rerouting edge 0
+    // (n1 -> p0) shifts n1 onto edge 3 (s3 -> p2) at (4, 2), triggering
+    // updateRouteType23D to merge edge 1 (p1 -> n1, ending on layer 2) with
+    // edge 2 (n1 -> s3, starting on a lower layer and stepping by via).
+    const std::vector<GPoint3D> pins{
+        makeGridPt(4, 3, 1),
+        makeGridPt(0, 0, 2),
+        makeGridPt(5, 2, 0),
+        makeGridPt(2, 4, 0),
+    };
+    const std::vector<GPoint3D> pts{
+        pins[0],
+        pins[1],
+        pins[2],
+        pins[3],
+        makeGridPt(1, 0, 2),
+        makeGridPt(2, 2, 0),
+    };
+    const std::vector<RoutedEdge> edges{
+        {
+            .n1 = 4,
+            .n2 = 0,
+            .grids = {
+                makeGridPt(1, 0, 0),
+                makeGridPt(2, 0, 0),
+                makeGridPt(3, 0, 0),
+                makeGridPt(4, 0, 0),
+                makeGridPt(4, 0, 1),
+                makeGridPt(4, 1, 1),
+                makeGridPt(4, 2, 1),
+                makeGridPt(4, 3, 1),
+            },
+        },
+        {
+            .n1 = 1,
+            .n2 = 4,
+            .grids = {makeGridPt(0, 0, 2), makeGridPt(1, 0, 2)},
+        },
+        {
+            .n1 = 4,
+            .n2 = 5,
+            .grids = edge_n1_s3,
+        },
+        {
+            .n1 = 5,
+            .n2 = 2,
+            .grids = {
+                makeGridPt(2, 2, 0),
+                makeGridPt(3, 2, 0),
+                makeGridPt(4, 2, 0),
+                makeGridPt(5, 2, 0),
+            },
+        },
+        {
+            .n1 = 5,
+            .n2 = 3,
+            .grids = {
+                makeGridPt(2, 2, 0),
+                makeGridPt(2, 2, 1),
+                makeGridPt(2, 3, 1),
+                makeGridPt(2, 4, 1),
+                makeGridPt(2, 4, 0),
+            },
+        },
+    };
+
+    const int net_id
+        = addCustomNet(*router, block, name, pins, pts, edges, /*max_layer=*/2);
+    // Only edge 0 has len > 4 (merged edge 3 has len 4), so routing stops after
+    // shifting n1.
+    const int skip_id = addTwoPinNet(*router, block, "skip", 0, 5, 1, 5);
+    Maze3DTestPeer::route(
+        *router, {net_id, skip_id}, /*expand=*/3, /*ripup_ub=*/10, nullptr, 4);
+
+    const StTree result = Maze3DTestPeer::getTree(*router, net_id);
+    // updateRouteType23D reuses edge 3 (former C1-C2) for the merged A1-A2.
+    const auto& merged = result.edges[3];
+    EXPECT_EQ(merged.n1, 1);
+    EXPECT_EQ(merged.n2, 5);
+    EXPECT_EQ(merged.route.routelen,
+              static_cast<int>(expected_merged.size()) - 1);
+    ASSERT_EQ(merged.route.grids.size(), expected_merged.size());
+    for (size_t i = 0; i < expected_merged.size(); i++) {
+      SCOPED_TRACE(i);
+      EXPECT_EQ(merged.route.grids[i].x, expected_merged[i].x);
+      EXPECT_EQ(merged.route.grids[i].y, expected_merged[i].y);
+      EXPECT_EQ(merged.route.grids[i].layer, expected_merged[i].layer);
+    }
+    EXPECT_EQ(router->totalOverflow(), 0);
+    odb::dbBlock::destroy(block);
+  };
+
+  // Upward via at start of (n1, s3): layer 2 -> layer 0 -> layer 1.
+  // Previously omitted (1, 0, 0) and left a trailing (0, 0, 0) grid point.
+  run_case("type23d_up_via",
+           {
+               makeGridPt(1, 0, 0),
+               makeGridPt(1, 0, 1),
+               makeGridPt(1, 1, 1),
+               makeGridPt(1, 2, 1),
+               makeGridPt(1, 2, 0),
+               makeGridPt(2, 2, 0),
+           },
+           {
+               makeGridPt(0, 0, 2),
+               makeGridPt(1, 0, 2),
+               makeGridPt(1, 0, 1),
+               makeGridPt(1, 0, 0),
+               makeGridPt(1, 0, 1),
+               makeGridPt(1, 1, 1),
+               makeGridPt(1, 2, 1),
+               makeGridPt(1, 2, 0),
+               makeGridPt(2, 2, 0),
+           });
+
+  // Downward via at start of (n1, s3): layer 2 -> layer 1 -> layer 0.
+  // Previously wrote one element past merged.route.grids.end().
+  run_case("type23d_down_via",
+           {
+               makeGridPt(1, 0, 1),
+               makeGridPt(1, 0, 0),
+               makeGridPt(2, 0, 0),
+               makeGridPt(2, 0, 1),
+               makeGridPt(2, 1, 1),
+               makeGridPt(2, 2, 1),
+               makeGridPt(2, 2, 0),
+           },
+           {
+               makeGridPt(0, 0, 2),
+               makeGridPt(1, 0, 2),
+               makeGridPt(1, 0, 1),
+               makeGridPt(1, 0, 0),
+               makeGridPt(2, 0, 0),
+               makeGridPt(2, 0, 1),
+               makeGridPt(2, 1, 1),
+               makeGridPt(2, 2, 1),
+               makeGridPt(2, 2, 0),
+           });
 }
 
 }  // namespace

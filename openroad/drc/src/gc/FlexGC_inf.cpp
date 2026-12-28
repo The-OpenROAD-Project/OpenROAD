@@ -14,8 +14,7 @@
 #include "db/gcObj/gcShape.h"
 #include "db/obj/frMarker.h"
 #include "db/tech/frConstraint.h"
-#include "frBaseTypes.h"
-#include "frProfileTask.h"
+#include "drcBaseTypes.h"
 #include "gc/FlexGC.h"
 #include "gc/FlexGC_impl.h"
 #include "odb/dbTypes.h"
@@ -23,7 +22,7 @@
 
 using odb::dbTechLayerType;
 
-namespace drt {
+namespace drc {
 
 void FlexGCWorker::Impl::checkRectMetSpcTblInf_queryBox(
     const gtl::rectangle_data<frCoord>& rect,
@@ -264,4 +263,4 @@ void FlexGCWorker::Impl::checkMetalSpacingTableInfluence()
   }
 }
 
-}  // namespace drt
+}  // namespace drc

@@ -50,7 +50,7 @@ class Instance
 {
  public:
   Instance();
-  Instance(odb::dbInst* inst, PlacerBaseCommon* pbc, utl::Logger* logger);
+  Instance(odb::dbInst* inst, PlacerBaseCommon* pbc);
   Instance(int lx, int ly, int ux, int uy);  // dummy instance
   ~Instance();
 

@@ -96,7 +96,7 @@ class CombinedProgressWidget : public ProgressWidget
  public:
   CombinedProgressWidget(utl::Progress* progress, QWidget* parent = nullptr);
 
- public slots:
+ public slots:  // NOLINT(readability-redundant-access-specifiers)
   void interrupt();
 
   void toggleProgress();

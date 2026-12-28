@@ -106,7 +106,7 @@ class taPathSeg : public taShape
    */
   bool hasNet() const override
   {
-    return (owner_) && (owner_->typeId() == frcNet);
+    return owner_ && (owner_->typeId() == frcNet);
   }
 
   void addToNet(frNet* in) override
