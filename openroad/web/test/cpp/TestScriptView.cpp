@@ -13,6 +13,7 @@
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbBlockCallBackObj.h"
+#include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "script_view.h"
 #include "tile_generator.h"
