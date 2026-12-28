@@ -1113,12 +1113,16 @@ struct RectOnlyViaPadFixture : public GCFixture
     return boxes;
   }
 
-  const MarkerBoxes wire_tee_boxes{{50, -50, 250, 50},
-                                   {150, -50, 250, 100},
-                                   {150, -50, 350, 50}};
-  const MarkerBoxes via_pad_boxes{{300, -50, 500, 50},
-                                  {400, -100, 500, 50},
-                                  {400, -50, 500, 100}};
+  const MarkerBoxes wire_tee_boxes{
+      {50, -50, 250, 50},
+      {150, -50, 250, 100},
+      {150, -50, 350, 50},
+  };
+  const MarkerBoxes via_pad_boxes{
+      {300, -50, 500, 50},
+      {400, -100, 500, 50},
+      {400, -50, 500, 100},
+  };
 };
 
 // Without EXCEPTVIA both Ts are violations.
