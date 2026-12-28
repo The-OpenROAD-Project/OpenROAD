@@ -56,19 +56,23 @@ void SimulatedAnnealingCore<T>::reportLocations() const
 
   logger_->report("-----------------------------------------------------");
 
-  // First the moveable macros. I.e., those from the sequence pair.
+  // First the annealed objects. I.e., those from the sequence pair.
   for (const int macro_id : pos_seq_) {
-    int display_id;
+    std::string display_id;
     if constexpr (std::is_same_v<T, SoftMacro>) {
       const SoftMacro& soft_macro = macros_[macro_id];
-      Cluster* cluster = soft_macro.getCluster();
-      display_id = cluster->getId();
+
+      if (soft_macro.isBlockage()) {
+        display_id = "blockage";
+      } else {
+        display_id = std::to_string(soft_macro.getCluster()->getId());
+      }
     } else {
-      display_id = macro_id;
+      display_id = std::to_string(macro_id);
     }
 
     const T& macro = macros_[macro_id];
-    logger_->report("{:>11d} | ({:^8.2f} {:^8.2f}) ({:^8.2f} {:^8.2f})",
+    logger_->report("{:>11s} | ({:^8.2f} {:^8.2f}) ({:^8.2f} {:^8.2f})",
                     display_id,
                     block_->dbuToMicrons(macro.getX()),
                     block_->dbuToMicrons(macro.getY()),
@@ -77,8 +81,8 @@ void SimulatedAnnealingCore<T>::reportLocations() const
   }
 
   // Then, the fixed terminals.
-  const int number_of_moveable_macros = static_cast<int>(pos_seq_.size());
-  for (int i = number_of_moveable_macros; i < macros_.size(); ++i) {
+  const int number_of_annealed_objects = static_cast<int>(pos_seq_.size());
+  for (int i = number_of_annealed_objects; i < macros_.size(); ++i) {
     const T& macro = macros_[i];
     logger_->report("{:>11s} | ({:^8.2f} {:^8.2f}) ({:^8.2f} {:^8.2f})",
                     "fixed",

@@ -20,6 +20,9 @@ jobs:
     if: github.repository == 'The-OpenROAD-Project/OpenROAD'
     permissions:
       contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      created: ${{ steps.push.outputs.created }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -45,12 +48,24 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: Create and push tag
+        id: push
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
           if git ls-remote --tags origin "refs/tags/$TAG" | grep -q .; then
           echo "Tag $TAG already exists, skipping."
+          echo "created=false" >> "$GITHUB_OUTPUT"
           exit 0
           fi
           git tag --annotate "$TAG" -m "Quarterly release $TAG"
           git push origin "$TAG"
+          echo "created=true" >> "$GITHUB_OUTPUT"
+
+  release-packages:
+    needs: create-tag
+    if: github.repository == 'The-OpenROAD-Project/OpenROAD' && needs.create-tag.outputs.created == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/github-actions-release-packages.yml
+    with:
+      tag: ${{ needs.create-tag.outputs.tag }}

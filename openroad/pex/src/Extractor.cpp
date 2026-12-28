@@ -30,6 +30,7 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/normalizeWireConnectivity.h"
+#include "pex/ExtractOptions.h"
 #include "utl/ThreadPool.h"
 
 namespace pex {

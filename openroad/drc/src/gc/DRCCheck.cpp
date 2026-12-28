@@ -22,11 +22,11 @@
 #include "db/obj/frNet.h"
 #include "db/tech/frConstraint.h"
 #include "db/tech/frLayer.h"
+#include "drcBaseTypes.h"
 #include "drt-global.h"
-#include "frBaseTypes.h"
 #include "frDesign.h"
-#include "frRTree.h"  // IWYU pragma: keep (boost.geometry traits for odb::Rect)
 #include "gc/FlexGC.h"
+#include "gc/GCOptions.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -35,11 +35,13 @@
 
 using odb::dbTechLayerType;
 
-namespace drt {
+namespace drc {
 
 void getDRCMarkers(frDesign* design,
                    utl::Logger* logger,
-                   RouterConfiguration* router_cfg,
+                   const GCOptions& gc_options,
+                   const int batch_size,
+                   const int max_threads,
                    frList<std::unique_ptr<frMarker>>& markers,
                    const odb::Rect& requiredDrcBox)
 {
@@ -64,21 +66,21 @@ void getDRCMarkers(frDesign* design,
                          routeBox2.xMax(),
                          routeBox2.yMax());
       odb::Rect drcBox;
-      routeBox.bloat(router_cfg->DRCSAFEDIST, drcBox);
+      routeBox.bloat(gc_options.drc_dist, drcBox);
       if (!drcBox.intersects(requiredDrcBox)) {
         continue;
       }
       auto gcWorker = std::make_unique<FlexGCWorker>(
-          design->getTech(), logger, router_cfg);
+          design->getTech(), logger, gc_options);
       gcWorker->setRouteBox(routeBox);
-      if (workersBatches.back().size() >= router_cfg->BATCHSIZE) {
+      if (workersBatches.back().size() >= batch_size) {
         workersBatches.emplace_back();
       }
       workersBatches.back().push_back(std::move(gcWorker));
     }
   }
   std::map<MarkerId, frMarker*> mapMarkers;
-  omp_set_num_threads(router_cfg->MAX_THREADS);
+  omp_set_num_threads(max_threads);
   for (auto& workers : workersBatches) {
 #pragma omp parallel for schedule(dynamic)
     for (int i = 0; i < workers.size(); i++) {  // NOLINT
@@ -119,11 +121,11 @@ void getDRCMarkers(frDesign* design,
 void reportDRC(const frDesign* design,
                odb::dbDatabase* db,
                utl::Logger* logger,
-               const RouterConfiguration* router_cfg,
                const std::string& file_name,
                const frList<std::unique_ptr<frMarker>>& markers,
                const std::string& marker_name,
-               odb::Rect drcBox)
+               odb::Rect drcBox,
+               const bool warn_no_file)
 {
   odb::dbBlock* block = db->getChip()->getBlock();
   odb::dbMarkerCategory* tool_category
@@ -282,7 +284,7 @@ void reportDRC(const frDesign* design,
   }
 
   if (file_name.empty()) {
-    if (router_cfg->VERBOSE > 0) {
+    if (warn_no_file) {
       logger->warn(
           DRT,
           290,
@@ -294,4 +296,4 @@ void reportDRC(const frDesign* design,
   tool_category->writeTR(file_name);
 }
 
-}  // namespace drt
+}  // namespace drc

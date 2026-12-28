@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+#include "OptimizationPolicyConfig.hh"
+
 namespace rsz {
 
 namespace {

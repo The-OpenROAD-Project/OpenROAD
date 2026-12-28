@@ -3,15 +3,20 @@
 
 #include "tile_generator.h"
 
+#include <stdlib.h>  // NOLINT(modernize-deprecated-headers): for mkdtemp
+
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cassert>
+#include <cerrno>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <functional>
 #include <initializer_list>
 #include <iterator>
@@ -27,6 +32,8 @@
 #include <span>  // NOLINT(build/c++20)
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
@@ -112,6 +119,27 @@ std::string dbuToMicronString(const int dbu, const double dbu_per_micron)
   }
   return utl::to_numeric_string(dbu / dbu_per_micron,
                                 dbuPrecision(dbu_per_micron));
+}
+
+bool spanFitsInt(const odb::Rect& rect)
+{
+  constexpr int64_t kMaxSpan = std::numeric_limits<int>::max();
+  return int64_t{rect.xMax()} - rect.xMin() <= kMaxSpan
+         && int64_t{rect.yMax()} - rect.yMin() <= kMaxSpan;
+}
+
+std::string fileSafeName(const std::string_view name)
+{
+  std::string safe(name);
+  for (char& c : safe) {
+    const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+                    || (c >= '0' && c <= '9') || c == '.' || c == '_'
+                    || c == '-';
+    if (!ok) {
+      c = '_';
+    }
+  }
+  return safe;
 }
 
 namespace {
@@ -932,6 +960,40 @@ void compositeTile(std::span<const unsigned char> tile,
   }
 }
 
+// A private directory for the tile dumps under $TMPDIR, made on first use and
+// again when $TMPDIR changes or the last attempt failed; empty when it cannot
+// be made, and then nothing is dumped.
+std::string debugTileDir(utl::Logger* logger)
+{
+  static std::mutex mutex;
+  static std::filesystem::path made_in;
+  static std::string dir;
+  std::error_code ec;
+  const std::filesystem::path tmp = std::filesystem::temp_directory_path(ec);
+  const std::scoped_lock lock(mutex);
+  if (!ec && !dir.empty() && tmp == made_in) {
+    return dir;
+  }
+  std::string path = (tmp / "openroad-tiles-XXXXXX").string();
+  if (!ec && mkdtemp(path.data()) == nullptr) {
+    ec.assign(errno, std::generic_category());
+  }
+  if (ec) {
+    debugPrint(logger,
+               utl::WEB,
+               "tile_generator",
+               1,
+               "Cannot make a directory for the tile dumps: {}.",
+               ec.message());
+    return std::string();
+  }
+  debugPrint(
+      logger, utl::WEB, "tile_generator", 1, "Tile dumps go to {}.", path);
+  made_in = tmp;
+  dir = path;
+  return dir;
+}
+
 // Splits [0, n) into up to `threads` contiguous ranges and runs
 // fn(begin, end) on each, on `pool` when given and on the calling thread
 // otherwise.  The first exception thrown by a worker is rethrown after all
@@ -990,6 +1052,9 @@ constexpr float kPinMarkerSizeRatio = 0.02;
 constexpr int kMinPinMarkerSize = 8;
 constexpr int kMinPinNameSizePixels = 20;
 constexpr int kPinLabelFontHeight = 14;  // pre-baked atlas size for pin labels
+// About the height Qt's default application font draws at, for the text in
+// a saved image's overlays.
+constexpr int kImageFontPx = 20;
 constexpr int kItermLabelFontHeight = 10;  // atlas size for ITerm pin labels
 constexpr int kInstNameFontHeight = 12;    // atlas size for instance names
 // The least an instance's longest side must measure on screen, in CSS px,
@@ -1424,6 +1489,9 @@ bool TileVisibility::isSiteVisible(const std::string& site_name) const
 
 bool TileVisibility::isNetVisible(odb::dbNet* net) const
 {
+  if (net == nullptr) {
+    return true;
+  }
   switch (net->getSigType().getValue()) {
     case odb::dbSigType::SIGNAL:
       return net_signal;
@@ -1447,6 +1515,9 @@ bool TileVisibility::isNetVisible(odb::dbNet* net) const
 
 bool TileVisibility::isNetSelectable(odb::dbNet* net) const
 {
+  if (net == nullptr) {
+    return false;
+  }
   switch (net->getSigType().getValue()) {
     case odb::dbSigType::SIGNAL:
       return net_signal_selectable;
@@ -1744,7 +1815,7 @@ TileGenerator::TileGenerator(odb::dbDatabase* db,
     : db_(db),
       sta_(sta),
       logger_(logger),
-      search_(std::make_unique<Search>(logger))
+      search_(std::make_unique<Search>(logger, effectiveThreadCount()))
 {
   odb::dbChip* chip = db_->getChip();
   if (chip) {
@@ -1758,6 +1829,20 @@ TileGenerator::TileGenerator(odb::dbDatabase* db,
 }
 
 TileGenerator::~TileGenerator() = default;
+
+void TileGenerator::setThreadCount(const int num_threads)
+{
+  num_threads_ = num_threads;
+  search_->setThreadCount(effectiveThreadCount());
+}
+
+int TileGenerator::effectiveThreadCount() const
+{
+  if (num_threads_ > 0) {
+    return num_threads_;
+  }
+  return sta_ ? sta_->threadCount() : 1;
+}
 
 void TileGenerator::eagerInit()
 {
@@ -1859,7 +1944,7 @@ void TileGenerator::onDesignChanged()
   // overlay blank until a page reload — so they poll the revision too.
 
   // Tell connected clients to re-request (mirrors Qt's fullRepaint).  The
-  // Search-level debounce (announceModified fires only on a valid→invalid
+  // Search-level debounce (invalidate() fires only on a valid→invalid
   // transition) keeps this from flooding during batch edits.
   std::function<void()> cb;
   {
@@ -1886,9 +1971,15 @@ bool TileGenerator::tileCacheGet(const std::string& key,
 }
 
 void TileGenerator::tileCachePut(std::string key,
-                                 std::vector<unsigned char> png) const
+                                 std::vector<unsigned char> png,
+                                 const uint64_t rendered_at) const
 {
-  std::lock_guard lock(tile_cache_mutex_);
+  std::scoped_lock lock(tile_cache_mutex_);
+  // An edit moves the revision before onDesignChanged() clears under this
+  // lock, so either this sees it or that clear drops the entry.
+  if (search_->revision() != rendered_at) {
+    return;
+  }
   const auto it = tile_cache_index_.find(key);
   if (it != tile_cache_index_.end()) {
     // Already present: refresh contents and promote to most-recent.
@@ -2011,7 +2102,8 @@ void TileGenerator::noticeChipletEdits()
 {
   const uint64_t generation = chipletsGeneration();
   if (announced_chiplets_generation_.exchange(generation) != generation) {
-    onDesignChanged();
+    // Through Search, so the revision moves before the tile cache is cleared.
+    search_->notifyModified();
   }
 }
 
@@ -2102,6 +2194,8 @@ void TileGenerator::drawImageOverlays(std::vector<unsigned char>& image,
   auto record = [&](const std::vector<ImagePass>& passes) {
     // Not culled below a pixel: Qt's cosmetic pen still marks a small object.
     WebPainter painter(bounds, scale, /*cull_subpixel=*/false);
+    // Text a pass does not size itself comes out as Qt's default font does.
+    painter.setFont(Painter::Font("sans-serif", kImageFontPx));
     for (const ImagePass& pass : passes) {
       painter.saveState();
       pass(painter);
@@ -2110,10 +2204,12 @@ void TileGenerator::drawImageOverlays(std::vector<unsigned char>& image,
     return painter.takeOps();
   };
   std::vector<DrawOp> ops;
+  std::vector<DrawOp> legend_ops;
   if (overlays != nullptr) {
     ops = record(overlays->passes);
+    legend_ops = record(overlays->legends);
   }
-  if (ops.empty() && labels.empty()) {
+  if (ops.empty() && labels.empty() && legend_ops.empty()) {
     return;
   }
 
@@ -2146,10 +2242,12 @@ void TileGenerator::drawImageOverlays(std::vector<unsigned char>& image,
     return tiles;
   };
   const std::vector<std::vector<int>> ops_by_tile = by_tile(ops);
+  const std::vector<std::vector<int>> legends_by_tile = by_tile(legend_ops);
   auto draw_tiles = [&](const int start, const int end) {
     std::vector<unsigned char> tile(4UL * kDim * kDim);
     for (int i = start; i < end; ++i) {
-      if (ops_by_tile[i].empty() && labels.empty()) {
+      if (ops_by_tile[i].empty() && legends_by_tile[i].empty()
+          && labels.empty()) {
         continue;
       }
       const int ox = (i % tiles_x) * kDim;
@@ -2168,6 +2266,9 @@ void TileGenerator::drawImageOverlays(std::vector<unsigned char>& image,
         rasterizeWebPainterOp(tile, ops[op], frame, kDim);
       }
       drawTextLabels(tile, labels, frame);
+      for (const int op : legends_by_tile[i]) {
+        rasterizeWebPainterOp(tile, legend_ops[op], frame, kDim);
+      }
       compositeTile(tile,
                     kDim,
                     image.data(),
@@ -2505,9 +2606,11 @@ void TileGenerator::fillPolygon(std::vector<unsigned char>& image,
 
 odb::Rect TileGenerator::getFitBounds() const
 {
-  // Union of every reachable chiplet's block bbox AND die area, in world
-  // coordinates.  Mirrors LayoutViewer::getBounds() in the Qt GUI, and this is
-  // what the client frames on: the Qt Fit zooms to exactly this rect.
+  // Union of every reachable chiplet's die area AND, when it has any extent,
+  // block bbox, in world coordinates.  This is what the client frames on, and
+  // the rect Gui::saveImage frames.  It follows LayoutViewer::getBounds() in
+  // the Qt GUI but for empty rects: that viewer starts from {0, 0, w, h} and
+  // merges the bbox regardless, so its Fit always takes in the origin.
   //
   // The die area must be in the union: dbBlock::getBBox() covers the placed
   // SHAPES, not the die, so a design whose content sits in a corner of a much
@@ -2519,24 +2622,21 @@ odb::Rect TileGenerator::getFitBounds() const
   }
   odb::Rect bounds;
   bounds.mergeInit();
-  bool any = false;
-  const std::vector<ChipletNode>& nodes = chiplets();
-  for (const ChipletNode& node : nodes) {
+  for (const ChipletNode& node : chiplets()) {
     if (!node.block) {
       continue;
     }
-    odb::Rect b = node.block->getBBox()->getBox();
-    node.world_xfm.apply(b);
-    bounds.merge(b);
-    const odb::Rect die = node.block->getDieArea();
-    if (die.area() > 0) {
-      odb::Rect d = die;
-      node.world_xfm.apply(d);
-      bounds.merge(d);
+    // A block with nothing in it reports an empty bbox at its origin.
+    for (odb::Rect rect :
+         {node.block->getBBox()->getBox(), node.block->getDieArea()}) {
+      if (rect.area() > 0) {
+        node.world_xfm.apply(rect);
+        bounds.merge(rect);
+      }
     }
-    any = true;
   }
-  if (!any) {
+  // Nothing with an extent leaves bounds as mergeInit() made it.
+  if (bounds.isInverted()) {
     return {};
   }
   return bounds;
@@ -3902,10 +4002,14 @@ std::vector<unsigned char> TileGenerator::generateTile(
   }
 
   if (logger_->debugCheck(utl::WEB, "tile_generator", 1)) {
-    const std::string filename = "/tmp/tile_" + layer + "_" + std::to_string(z)
-                                 + "_" + std::to_string(x) + "_"
-                                 + std::to_string(y) + ".png";
-    lodepng::save_file(png_data, filename);
+    const std::string dir = debugTileDir(logger_);
+    if (!dir.empty()) {
+      // The layer comes from the client: no '/' may reach the path.
+      const std::string filename = dir + "/tile_" + fileSafeName(layer) + "_"
+                                   + std::to_string(z) + "_" + std::to_string(x)
+                                   + "_" + std::to_string(y) + ".png";
+      lodepng::save_file(png_data, filename);
+    }
   }
 
   return png_data;
@@ -4496,8 +4600,8 @@ void TileGenerator::drawAccessPointsLayer(std::vector<unsigned char>& image,
   // keeps the list alive across a concurrent cache clear.
   const BpinApList bpin_aps = bpinAccessPoints(block);
   for (const BpinAp& ap : *bpin_aps) {
-    if (ap.net && !vis.isNetVisible(ap.net)) {
-      continue;  // null-safe net filter
+    if (!vis.isNetVisible(ap.net)) {
+      continue;
     }
     draw_ap(ap.point, ap.layer, ap.has_access);
   }
@@ -5992,8 +6096,9 @@ std::vector<unsigned char> TileGenerator::renderTileBuffer(
             if (!vis.isNetVisible(net)) {
               continue;
             }
+            // A pin with no net belongs to no focused net.
             if (focus_net_ids != nullptr
-                && !focus_net_ids->contains(net->getId())) {
+                && (net == nullptr || !focus_net_ids->contains(net->getId()))) {
               continue;
             }
             const odb::Rect& box = std::get<0>(shape);
@@ -6680,9 +6785,30 @@ void TileGenerator::drawHeatMap(std::vector<unsigned char>& image_buffer,
       1,
       static_cast<int>(std::lround(kHeatmapFontHeightCss * frame.px_per_css)));
   const auto heatmap_font = fontAtlasGetFont(heatmap_font_px);
+  const int text_height = getTextHeight(heatmap_font);
   const Color text_color{.r = 255, .g = 255, .b = 255, .a = 255};
 
-  for (const auto& map_point : source.getVisibleMap(dbu_tile, scale)) {
+  // Requests and other tiles can rebuild the map or change its settings, so
+  // the bins and their labels are read under the source's lock.
+  std::vector<web::HeatMapDataSource::MapColor> visible;
+  std::vector<std::string> labels;
+  {
+    const std::scoped_lock lock(source.useMutex());
+    visible = source.getVisibleMap(dbu_tile, scale);
+    if (source.getShowNumbers()) {
+      for (size_t i = 0; i < visible.size(); ++i) {
+        const auto& map_point = visible[i];
+        if (map_point.has_value && map_point.rect.overlaps(dbu_tile)
+            && text_height < kTextRectMargin * map_point.rect.dy() * scale) {
+          labels.resize(visible.size());
+          labels[i] = source.formatValue(map_point.value, false);
+        }
+      }
+    }
+  }
+
+  for (size_t i = 0; i < visible.size(); ++i) {
+    const auto& map_point = visible[i];
     if (!map_point.rect.overlaps(dbu_tile)) {
       continue;
     }
@@ -6703,17 +6829,15 @@ void TileGenerator::drawHeatMap(std::vector<unsigned char>& image_buffer,
       }
     }
 
-    if (!source.getShowNumbers() || !map_point.has_value) {
+    // A bin without a label has no value or is too short for a line of text.
+    if (labels.empty() || labels[i].empty()) {
       continue;
     }
 
-    const std::string text = source.formatValue(map_point.value, false);
+    const std::string& text = labels[i];
     const int text_width = getTextWidth(text, heatmap_font);
-    const int text_height = getTextHeight(heatmap_font);
     const double rect_width = map_point.rect.dx() * scale;
-    const double rect_height = map_point.rect.dy() * scale;
-    if (text_width >= kTextRectMargin * rect_width
-        || text_height >= kTextRectMargin * rect_height) {
+    if (text_width >= kTextRectMargin * rect_width) {
       continue;
     }
 
@@ -7003,8 +7127,7 @@ std::vector<unsigned char> TileGenerator::renderImageBuffer(
 
   // Render each tile.  Each (tx, ty) tile maps to a disjoint rectangle of
   // `output`, so tiles render concurrently without locking.
-  const int num_threads
-      = num_threads_ > 0 ? num_threads_ : (sta_ ? sta_->threadCount() : 1);
+  const int num_threads = effectiveThreadCount();
   std::unique_ptr<utl::ThreadPool> thread_pool;
   if (num_threads > 1 && total_tiles > 1) {
     thread_pool = std::make_unique<utl::ThreadPool>(num_threads);

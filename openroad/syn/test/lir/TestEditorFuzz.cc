@@ -90,8 +90,8 @@ bool carriesValue(Op op)
 bool isGate(Op op)
 {
   switch (op) {
-    case Op::kBuf:
     case Op::kNot:
+    case Op::kNeg:
     case Op::kAnd:
     case Op::kOr:
     case Op::kXor:
@@ -135,7 +135,7 @@ class Evaluator
       }
       for (const ObjId id : module_.objects()) {
         if (!module_.isDead(id) && module_.op(id) == Op::kRegIn) {
-          const NameId name = module_.objName(module_.stateOut(id));
+          const NameId name = module_.netName(module_.stateOut(id));
           s.registers[name.rawIndex()].push_back(value(module_.fanin(id, 0)));
         }
       }
@@ -158,17 +158,19 @@ class Evaluator
         v = mix(salt ^ static_cast<uint64_t>(module_.portIndex(id)));
         break;
       case Op::kRegOut:
-        v = mix(salt ^ (uint64_t{1} << 32u) ^ module_.objName(id).rawIndex());
+        v = mix(salt ^ (uint64_t{1} << 32u) ^ module_.netName(id).rawIndex());
         break;
       case Op::kConst:
         v = r.data;  // inline, 2-state
         break;
       case Op::kPo:
-      case Op::kBuf:
         v = in(0);
         break;
       case Op::kNot:
         v = ~in(0);
+        break;
+      case Op::kNeg:
+        v = uint64_t{0} - in(0);
         break;
       case Op::kAnd:
         v = ~uint64_t{0};
@@ -222,7 +224,7 @@ class Evaluator
         break;
       }
       default:
-        v = 0xbad;  // not created by the fuzzer
+        ADD_FAILURE() << "the fuzzer does not create " << opName(r.op);
         break;
     }
     v &= widthMask(r.width);
@@ -255,7 +257,7 @@ ObjId addRandomGate(Sink& sink, std::mt19937_64& rng, Pick&& pick)
       }
       case 1: {
         const ObjId a = pick(8);
-        return sink.add(Op::kBuf, 8, {a});
+        return sink.add(Op::kNeg, 8, {a});
       }
       case 2:
       case 3: {
@@ -378,7 +380,7 @@ ModId buildRandomModule(Design& design,
   std::vector<ObjId> regs;
   for (const NameId reg_name : reg_names) {
     const ObjId q = b.addRegisterOut(8, reg_class);
-    b.setName(q, reg_name);
+    b.setNetName(q, reg_name);
     regs.push_back(q);
     by_width[1].push_back(q);
   }
@@ -898,7 +900,7 @@ class Fuzzer
       before.push_back({
           .op = m.op(id),
           .width = m.width(id),
-          .name = m.objName(id),
+          .name = m.netName(id),
           .dead = m.isDead(id),
       });
     }
@@ -917,7 +919,7 @@ class Fuzzer
       }
       if (!m.isValid(now) || m.op(now) != before[i].op
           || m.width(now) != before[i].width
-          || m.objName(now) != before[i].name) {
+          || m.netName(now) != before[i].name) {
         return absl::InternalError(absl::StrCat(
             "object ", i, " maps to a different object ", now.value()));
       }
@@ -1051,7 +1053,8 @@ class Fuzzer
           || r0.width != r1.width || r0.data != r1.data
           || r0.fanin_count != r1.fanin_count
           || r0.fanin_begin != r1.fanin_begin || !std::ranges::equal(f0, f1)
-          || before.objName(id) != after.objName(id)) {
+          || before.netName(id) != after.netName(id)
+          || before.instName(id) != after.instName(id)) {
         return absl::InternalError(
             absl::StrCat("the rebuild changed object ", id.value()));
       }

@@ -10,9 +10,12 @@
 #include <cstddef>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -33,6 +36,7 @@
 #include "TestResizerMtFixture.hh"
 #include "UnbufferMtCandidate.hh"
 #include "VtSwapMtCandidate.hh"
+#include "est/EstimateParasitics.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/geom.h"
@@ -1018,6 +1022,7 @@ TEST(TestParallelEvalRules, ParallelEvalStallWindowFollowsThePeriod)
   EXPECT_TRUE(windowStallsAfterGains(config, period, -100e-12f, 0.5f * step));
   EXPECT_FALSE(windowStallsAfterGains(config, period, -0.5e-12f, 2.0f * step));
   EXPECT_FALSE(windowStallsAfterGains(config, period, -100e-12f, 2.0f * step));
+  EXPECT_FALSE(windowStallsAfterGains(config, period, -100e-12f, 1.2f * step));
 }
 
 // A tail batch is WNS progress only when it gains a share of the reference
@@ -1241,6 +1246,81 @@ TEST_F(TestResizerMt, RebufferMtDropsTreeWithDontTouchLoadBehindBuffer)
   EXPECT_EQ(std::ranges::count(buffered_after, load_pin), 0);
 }
 
+// Resizer::makeBufferedNet() returns nullptr without a parasitics source, and
+// in placement mode whenever any flat pin on the driver net is unplaced.  Both
+// BufferGenerator and RebufferMtGenerator must reject such targets in
+// isApplicable() instead of calling makeBufferedNet() and warning RSZ-0075.
+TEST_F(TestResizerMt, BufferGeneratorsRejectNetWithoutBufferedNet)
+{
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+  ep_.estimateWireParasitics();
+  resizer_.runRepairSetupPreamble();
+
+  MoveCommitter committer(resizer_);
+  committer.init();
+  OptimizerRunConfig run_config;
+  const OptimizationPolicyConfig legacy_config;
+  const OptimizationPolicyConfig pe_config
+      = OptimizationPolicyConfig::forParallelEval(RepairEffort::kHigh);
+  BufferGenerator legacy_generator(
+      makeGeneratorContext(resizer_, committer, run_config, legacy_config));
+  RebufferMtGenerator pe_generator(
+      makeGeneratorContext(resizer_, committer, run_config, pe_config));
+
+  Target target = makeTarget("out0", "target", "Z");
+  target.fanout = 3;
+  target.estimator_context = DelayEstimator::buildContext(resizer_, target, 0);
+
+  // 1. All instances unplaced (pre-place netlist).
+  for (odb::dbInst* inst : block_->getInsts()) {
+    inst->setPlacementStatus(odb::dbPlacementStatus::NONE);
+  }
+  EXPECT_FALSE(legacy_generator.isApplicable(target));
+  EXPECT_FALSE(pe_generator.isApplicable(target));
+
+  // 2. Driver placed, but a load on the same flat net is still unplaced.
+  odb::dbNet* db_net = db_network_->findFlatDbNet(target.driver_pin);
+  ASSERT_NE(db_net, nullptr);
+  odb::dbInst* driver_inst = db_network_->staToDb(target.inst(resizer_));
+  ASSERT_NE(driver_inst, nullptr);
+  driver_inst->setLocation(1000, 1000);
+  driver_inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  EXPECT_FALSE(legacy_generator.isApplicable(target));
+  EXPECT_FALSE(pe_generator.isApplicable(target));
+
+  // 3. Once every pin on the net is placed, both generators accept the target.
+  int x = 1000;
+  for (odb::dbITerm* iterm : db_net->getITerms()) {
+    odb::dbInst* inst = iterm->getInst();
+    inst->setLocation(x, 1000);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    x += 200000;
+  }
+  EXPECT_TRUE(legacy_generator.isApplicable(target));
+  EXPECT_TRUE(pe_generator.isApplicable(target));
+
+  // 4. An unplaced port rejects the net even when its instances are placed.
+  Target port_target = makeTarget("out0", "load0", "Z");
+  port_target.fanout = 1;
+  port_target.estimator_context
+      = DelayEstimator::buildContext(resizer_, port_target, 0);
+  EXPECT_FALSE(legacy_generator.isApplicable(port_target));
+  EXPECT_FALSE(pe_generator.isApplicable(port_target));
+
+  odb::dbBPin* bpin = odb::dbBPin::create(block_->findBTerm("out0"));
+  odb::dbBox::create(
+      bpin, db_->getTech()->findLayer("metal1"), 0, 0, 1000, 1000);
+  bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  EXPECT_TRUE(legacy_generator.isApplicable(port_target));
+  EXPECT_TRUE(pe_generator.isApplicable(port_target));
+
+  // 5. Without a parasitics source, even a fully placed net is rejected.
+  ep_.setParasiticsSrc(est::ParasiticsSrc::kNone);
+  EXPECT_FALSE(legacy_generator.isApplicable(target));
+  EXPECT_FALSE(pe_generator.isApplicable(target));
+}
+
 TEST_F(TestResizerMt, BottleneckAnalysisWeighsTheViolatingCone)
 {
   resizer_.runRepairSetupPreamble();
@@ -1316,6 +1396,213 @@ TEST_F(TestResizerMt, BottleneckAnalysisWeighsTheNewestVertex)
       .bottleneck_exponent = 2.0f,
   };
   EXPECT_GT(analysis.bottleneckPriorityScore(1.0f, newest, priority), 1.0f);
+}
+
+namespace {
+
+// kWide registers src<i> meet in one buffer, "shared", which drives kWide
+// registers dst<i>.  Next to them, src_alone drives dst_alone directly.  kWide
+// is above the 64 endpoints or startpoints that one bitset word holds.
+class TestResizerMtWideCone : public TestResizerMt
+{
+ protected:
+  static constexpr int kWide = 70;
+  // Above every slack, so every vertex violates.
+  static constexpr float kMargin = 10e-9f;
+
+  void SetUp() override
+  {
+    TestResizerMt::SetUp();
+    std::vector<std::string> level;
+    for (int i = 0; i < kWide; ++i) {
+      const std::string id = std::to_string(i);
+      makeInst("src" + id, "DFF_X1", {{"CK", "clk"}, {"Q", "q" + id}});
+      level.push_back("q" + id);
+    }
+    // An OR tree brings the launched paths together.
+    int gates = 0;
+    while (level.size() > 1) {
+      std::vector<std::string> next;
+      for (size_t i = 0; i + 1 < level.size(); i += 2) {
+        const std::string gate = "or" + std::to_string(gates++);
+        makeInst(gate,
+                 "OR2_X1",
+                 {{"A1", level[i]}, {"A2", level[i + 1]}, {"ZN", gate + "_z"}});
+        next.push_back(gate + "_z");
+      }
+      if (level.size() % 2 == 1) {
+        next.push_back(level.back());
+      }
+      level = next;
+    }
+    makeInst("shared", "BUF_X16", {{"A", level.front()}, {"Z", "wide"}});
+    for (int i = 0; i < kWide; ++i) {
+      makeInst(
+          "dst" + std::to_string(i), "DFF_X1", {{"CK", "clk"}, {"D", "wide"}});
+    }
+    makeInst(
+        "src_alone", "DFF_X1", {{"CK", "clk"}, {"D", "q0"}, {"Q", "alone"}});
+    makeInst("dst_alone", "DFF_X1", {{"CK", "clk"}, {"D", "alone"}});
+    sta_->updateTiming(true);
+    sta_->findRequireds();
+
+    // Distinct endpoint slacks tell the endpoints apart in the sums.
+    for (int i = 0; i < kWide; ++i) {
+      endpoints_.emplace_back(pin("dst" + std::to_string(i) + "/D"),
+                              i * -10e-12f);
+    }
+    endpoints_.emplace_back(pin("dst_alone/D"), -3e-9f);
+  }
+
+  // Key of `pins`: Master pin name. Value: Name of the net to connect.
+  void makeInst(const std::string& name,
+                const char* master,
+                const std::map<std::string, std::string>& pins)
+  {
+    odb::dbInst* inst
+        = odb::dbInst::create(block_, db_->findMaster(master), name.c_str());
+    for (const std::pair<const std::string, std::string>& pin : pins) {
+      odb::dbNet* net = block_->findNet(pin.second.c_str());
+      if (net == nullptr) {
+        net = odb::dbNet::create(block_, pin.second.c_str());
+      }
+      inst->findITerm(pin.first.c_str())->connect(net);
+    }
+  }
+
+  const sta::Pin* pin(const std::string& name) const
+  {
+    const sta::Pin* found = db_network_->findPin(name);
+    EXPECT_NE(found, nullptr) << name;
+    return found;
+  }
+
+  sta::Vertex* driver(const std::string& name) const
+  {
+    return sta_->graph()->pinDrvrVertex(pin(name));
+  }
+
+  sta::Vertex* load(const std::string& name) const
+  {
+    return sta_->graph()->pinLoadVertex(pin(name));
+  }
+
+  // The deficit the analysis reads from STA at a launching register.
+  float launchDeficit(const std::string& name) const
+  {
+    return kMargin
+           - sta::delayAsFloat(sta_->slack(driver(name), sta::MinMax::max()));
+  }
+
+  static float sumDeficits(
+      const std::span<const BottleneckAnalysis::EndpointSlack> endpoints)
+  {
+    float sum = 0.0f;
+    for (const BottleneckAnalysis::EndpointSlack& endpoint : endpoints) {
+      sum += kMargin - sta::delayAsFloat(endpoint.second);
+    }
+    return sum;
+  }
+
+  void expectDeficits(const BottleneckAnalysis& analysis,
+                      const sta::Vertex* vertex,
+                      const float startpoint_sum,
+                      const float endpoint_sum) const
+  {
+    const std::optional<ResizerTestPeer::ConeDeficits> deficits
+        = ResizerTestPeer::coneDeficits(analysis, vertex);
+    ASSERT_TRUE(deficits.has_value());
+    EXPECT_NEAR(deficits->startpoint_deficit_sum,
+                startpoint_sum,
+                1e-4f * startpoint_sum);
+    EXPECT_NEAR(
+        deficits->endpoint_deficit_sum, endpoint_sum, 1e-4f * endpoint_sum);
+  }
+
+  // dst0 to dst<kWide - 1>, then dst_alone.
+  std::vector<BottleneckAnalysis::EndpointSlack> endpoints_;
+};
+
+}  // namespace
+
+// Every vertex sums the distinct endpoints it reaches and the distinct
+// startpoints that reach it, also past the first bitset word.
+TEST_F(TestResizerMtWideCone, BottleneckAnalysisSumsOverManyEndpoints)
+{
+  BottleneckAnalysis analysis(sta_.get(), sta::MinMax::max());
+  // A repeated endpoint counts once and one above the margin not at all.
+  std::vector<BottleneckAnalysis::EndpointSlack> endpoints = endpoints_;
+  endpoints.push_back(endpoints_.front());
+  endpoints.emplace_back(pin("src_alone/D"), 2 * kMargin);
+  analysis.analyze(endpoints, kMargin, 1024, 1024);
+
+  float all_starts = 0.0f;
+  for (int i = 0; i < kWide; ++i) {
+    all_starts += launchDeficit("src" + std::to_string(i) + "/Q");
+  }
+  const float all_ends = sumDeficits(std::span(endpoints_).first(kWide));
+  expectDeficits(analysis, driver("shared/Z"), all_starts, all_ends);
+  for (const int i : {0, 1, 63, 64, kWide - 1}) {
+    const std::string id = std::to_string(i);
+    expectDeficits(analysis,
+                   driver("src" + id + "/Q"),
+                   launchDeficit("src" + id + "/Q"),
+                   all_ends);
+    expectDeficits(analysis,
+                   load("dst" + id + "/D"),
+                   all_starts,
+                   sumDeficits(std::span(endpoints_).subspan(i, 1)));
+  }
+
+  // The lone path shares nothing, and the cone stops at its register.
+  const float lone_end = sumDeficits(std::span(endpoints_).last(1));
+  expectDeficits(
+      analysis, driver("src_alone/Q"), launchDeficit("src_alone/Q"), lone_end);
+  EXPECT_FALSE(
+      ResizerTestPeer::coneDeficits(analysis, load("src_alone/D")).has_value());
+
+  // The shared buffer is the worst bottleneck; the others rank by the square
+  // root of their two sums against it.
+  const BatchPriorityConfig priority{
+      .bottleneck_scale = 2.0f,
+      .bottleneck_exponent = 1.0f,
+  };
+  EXPECT_NEAR(
+      analysis.bottleneckPriorityScore(5.0f, driver("shared/Z"), priority),
+      5.0f * 3.0f,
+      1e-3f);
+  const float lone_ratio = std::sqrt(launchDeficit("src_alone/Q") * lone_end
+                                     / (all_starts * all_ends));
+  EXPECT_NEAR(
+      analysis.bottleneckPriorityScore(5.0f, driver("src_alone/Q"), priority),
+      5.0f * (1.0f + 2.0f * lone_ratio),
+      1e-3f);
+}
+
+// The caps keep the first endpoints of the list and the worst startpoints.
+TEST_F(TestResizerMtWideCone, BottleneckAnalysisCapsEndpointsAndStartpoints)
+{
+  BottleneckAnalysis analysis(sta_.get(), sta::MinMax::max());
+  analysis.analyze(std::span(endpoints_).first(kWide),
+                   kMargin,
+                   /*max_endpoints=*/66,
+                   /*max_startpoints=*/10);
+  std::vector<float> starts;
+  starts.reserve(kWide);
+  for (int i = 0; i < kWide; ++i) {
+    starts.push_back(launchDeficit("src" + std::to_string(i) + "/Q"));
+  }
+  std::ranges::sort(starts, std::greater<float>());
+  float worst_starts = 0.0f;
+  for (int i = 0; i < 10; ++i) {
+    worst_starts += starts[i];
+  }
+  expectDeficits(analysis,
+                 driver("shared/Z"),
+                 worst_starts,
+                 sumDeficits(std::span(endpoints_).first(66)));
+  EXPECT_FALSE(
+      ResizerTestPeer::coneDeficits(analysis, load("dst66/D")).has_value());
 }
 
 // Levelization skips a disabled preset/clear arc, so RN can sit above Q.  The
@@ -1461,6 +1748,232 @@ TEST(TestParallelEvalRules, ParallelEvalWnsTailStopPrecedence)
   ResizerTestPeer::batches(tail) = 0;
   ResizerTestPeer::endpoints(tail) = config.wns_tail_max_endpoints;
   EXPECT_EQ(tail.nextStep(1, 100.0, reason), WnsTail::Step::kStop);
+}
+
+// Work is the weighted sum of the five counts.
+TEST(TestParallelEvalRules, ParallelEvalWorkMeterWeighsEveryCount)
+{
+  const ParallelEvalPolicyConfig config{
+      .priority = {},
+      .work_sta_per_vertex = 0.5f,
+      .work_per_pending_net = 2.0f,
+      .work_per_estimate = 3.0f,
+      .work_per_plan = 5.0f,
+      .work_per_endpoint = 7.0f,
+  };
+  WorkMeter meter;
+  meter.reset(/*graph_vertices=*/8);
+  EXPECT_DOUBLE_EQ(meter.seconds(config), 0.0);
+  meter.addTimingUpdate(/*pending_nets=*/3);
+  meter.addTimingUpdate(/*pending_nets=*/4);
+  meter.addEstimates(5);
+  meter.addPlanRequest();
+  meter.addPlanRequest();
+  meter.addEndpoints(6);
+  EXPECT_DOUBLE_EQ(meter.seconds(config),
+                   0.5 * 8 * 2 + 2 * (3 + 4) + 3 * 5 + 5 * 2 + 7 * 6);
+}
+
+// Without WNS gains, a batch is progress when TNS moves by its share of the
+// initial TNS.
+TEST(TestParallelEvalRules, ParallelEvalStallProgressFollowsTheInitialTns)
+{
+  const ParallelEvalPolicyConfig config{.priority = {}, .stall_max_batches = 2};
+  const float initial_tns = -10e-9f;
+  const float step = 10e-9f * config.progress_tns_pct / 100.0f;
+  StallMonitor stall(config);
+  const auto stalls_after_two_gains = [&](const float gain) {
+    stall.reset(initial_tns, 500e-12f);
+    stall.beginBatch(config.min_batch_cap, 10);
+    for (int save = 0; save < 2; ++save) {
+      EXPECT_EQ(stall.stall(), StallMonitor::Stall::kNone);
+      stall.onSaved(-5e-9f, -1e-10f, -1e-10f, -5e-9f + gain, 0.0);
+    }
+    return stall.stall() == StallMonitor::Stall::kBatches;
+  };
+  EXPECT_TRUE(stalls_after_two_gains(0.7f * step));
+  EXPECT_FALSE(stalls_after_two_gains(1.4f * step));
+}
+
+// Moves without progress add up over missed and saved batches.
+TEST(TestParallelEvalRules, ParallelEvalStallCountsTheMovesOfEveryBatch)
+{
+  const ParallelEvalPolicyConfig config{
+      .min_batch_cap = 10,
+      .priority = {},
+      .stall_batches = 2,
+  };
+  StallMonitor stall(config);
+  stall.reset(-1e-9f, 500e-12f);
+  stall.beginBatch(/*batch_cap=*/5, 10);
+  ASSERT_EQ(stall.moveBudget(), 20);
+  stall.endBatch(12);
+  stall.onMissed();
+  EXPECT_EQ(stall.stall(), StallMonitor::Stall::kNone);
+  stall.endBatch(8);
+  stall.onSaved(-1e-9f, -1e-10f, -1e-10f, -1e-9f, 0.0);
+  EXPECT_EQ(stall.stall(), StallMonitor::Stall::kMoves);
+
+  // A saved batch with progress clears both counts.
+  stall.endBatch(8);
+  stall.onSaved(-1e-9f, -1e-10f, 0.0f, -1e-9f, 0.0);
+  EXPECT_EQ(stall.stall(), StallMonitor::Stall::kNone);
+}
+
+// The cone weight ranks the targets for the first stalled batches only.
+TEST(TestParallelEvalRules, ParallelEvalConeWeightLastsForItsBatches)
+{
+  ParallelEvalPolicyConfig config;
+  config.priority.bottleneck_max_wns_stall_batches = 3;
+  StallMonitor stall(config);
+  stall.reset(-1e-9f, 500e-12f);
+  EXPECT_FALSE(stall.weightsPriority());
+  for (int save = 1; save <= 4; ++save) {
+    stall.onSaved(-1e-9f, -1e-10f, -1e-10f, -1e-9f, 0.0);
+    EXPECT_EQ(stall.weightsPriority(), save <= 3) << save;
+  }
+}
+
+// With WNS and TNS flat, the window keeps the batches going while they are
+// cheap or while the failing endpoint count falls fast enough.
+TEST(TestParallelEvalRules, ParallelEvalStallWindowWeighsWorkAndEndpoints)
+{
+  const ParallelEvalPolicyConfig config{
+      .priority = {},
+      .stall_window = 3,
+      .stall_failing_endpoint_pct = 10.0f,
+      .stall_window_min_work = 30.0f,
+  };
+  // Four saves; the window compares the last three.
+  const auto stalls = [&](const std::vector<int>& failing_endpoints,
+                          const double work_per_save) {
+    StallMonitor stall(config);
+    stall.reset(-1e-9f, 500e-12f);
+    double work = 1000.0;
+    for (const int failing : failing_endpoints) {
+      EXPECT_FALSE(stall.windowStalled());
+      stall.beginBatch(config.min_batch_cap, failing);
+      stall.onSaved(-1e-9f, -1e-10f, -1e-10f, -1e-9f, work);
+      work += work_per_save;
+    }
+    return stall.windowStalled();
+  };
+  // Two intervals of 14 and 16 around the minimum of 30.
+  EXPECT_FALSE(stalls({100, 100, 100, 100}, 14.0));
+  EXPECT_TRUE(stalls({100, 100, 100, 100}, 16.0));
+  // An average drop of 10 and of 7 per save against 10% of the last count.
+  EXPECT_FALSE(stalls({100, 100, 90, 80}, 100.0));
+  EXPECT_TRUE(stalls({100, 100, 90, 86}, 100.0));
+}
+
+// The tail starts once, unless it is off, and its work budget is a share of
+// the batch stage's work above a floor.
+TEST(TestParallelEvalRules, ParallelEvalTailStartsOnceWithItsBudget)
+{
+  const ParallelEvalPolicyConfig off{.priority = {}, .wns_tail_endpoints = 0};
+  WnsTail no_tail(off);
+  EXPECT_FALSE(no_tail.start(100.0, 500e-12f));
+  EXPECT_FALSE(no_tail.active());
+
+  const ParallelEvalPolicyConfig config{
+      .priority = {},
+      .wns_tail_work_pct = 50.0f,
+      .wns_tail_min_work = 60.0f,
+  };
+  WnsTail tail(config);
+  ASSERT_TRUE(tail.start(400.0, 500e-12f));
+  EXPECT_TRUE(tail.active());
+  EXPECT_DOUBLE_EQ(tail.workBudget(), 200.0);
+  EXPECT_FALSE(tail.start(400.0, 500e-12f));
+
+  // The budget counts from the start of the tail and may be used up.
+  const char* reason = nullptr;
+  EXPECT_EQ(tail.nextStep(1, 600.0, reason), WnsTail::Step::kContinue);
+  EXPECT_EQ(tail.nextStep(1, 601.0, reason), WnsTail::Step::kStop);
+
+  WnsTail floored(config);
+  ASSERT_TRUE(floored.start(10.0, 500e-12f));
+  EXPECT_DOUBLE_EQ(floored.workBudget(), 60.0);
+}
+
+// Saves double the tail batch up to its cap, a miss drops it to one move and
+// widening raises the endpoints and the cap.
+TEST(TestParallelEvalRules, ParallelEvalTailBatchCapFollowsTheSaves)
+{
+  const ParallelEvalPolicyConfig config{
+      .priority = {},
+      .wns_tail_endpoints = 8,
+      .wns_tail_batch = 4,
+      .wns_tail_grow = 3,
+      .wns_tail_max_endpoints = 30,
+  };
+  WnsTail tail(config);
+  ASSERT_TRUE(tail.start(0.0, 500e-12f));
+  EXPECT_EQ(tail.batchCap(), 1);
+  const auto cap_after_saves = [&tail](const int saves) {
+    for (int save = 0; save < saves; ++save) {
+      tail.afterBatch(-1e-10f, -1e-10f, true);
+    }
+    return tail.batchCap();
+  };
+  EXPECT_EQ(cap_after_saves(1), 2);
+  EXPECT_EQ(cap_after_saves(1), 4);
+  EXPECT_EQ(cap_after_saves(1), 4);
+  tail.afterBatch(-1e-10f, -1e-10f, false);
+  EXPECT_EQ(tail.batchCap(), 1);
+  EXPECT_EQ(tail.batches(), 4);
+
+  tail.widen();
+  EXPECT_EQ(tail.endpoints(), 24);
+  EXPECT_EQ(cap_after_saves(5), 12);
+  tail.widen();
+  EXPECT_EQ(tail.endpoints(), 30);
+}
+
+// Speculation needs a stalled greedy stage, keeps a limited number of missed
+// batches and is judged only when it ends.
+TEST(TestParallelEvalRules, ParallelEvalTailLimitsSpeculation)
+{
+  const ParallelEvalPolicyConfig config{
+      .priority = {},
+      .wns_tail_speculate = 2,
+  };
+  WnsTail tail(config);
+  ASSERT_TRUE(tail.start(0.0, 500e-12f));
+  EXPECT_FALSE(tail.maySpeculate());
+  tail.beginSpeculativeStage();
+  EXPECT_TRUE(tail.maySpeculate());
+  tail.keepSpeculative({{.inst = nullptr, .name = "a"}});
+  EXPECT_TRUE(tail.speculating());
+  EXPECT_TRUE(tail.maySpeculate());
+  tail.afterBatch(-1e-10f, -1e-10f, false);
+  EXPECT_EQ(ResizerTestPeer::batchesWithoutGain(tail), 0);
+  tail.keepSpeculative({{.inst = nullptr, .name = "b"}});
+  EXPECT_FALSE(tail.maySpeculate());
+
+  const std::vector<InstanceRecord> kept = tail.endSpeculation();
+  ASSERT_EQ(kept.size(), 2);
+  EXPECT_EQ(kept[0].name, "a");
+  EXPECT_EQ(kept[1].name, "b");
+  EXPECT_FALSE(tail.speculating());
+  EXPECT_TRUE(tail.endSpeculation().empty());
+  tail.afterBatch(-1e-10f, -1e-10f, false);
+  EXPECT_EQ(ResizerTestPeer::batchesWithoutGain(tail), 1);
+}
+
+// A tabu set at batch 2 for 3 batches ends at batch 5.
+TEST_F(TestResizerMt, ParallelEvalTabuEndsAfterItsBatches)
+{
+  const ParallelEvalPolicyConfig config{.priority = {}, .miss_tabu_batches = 3};
+  MissTabu tabu(config);
+  tabu.reset(db_network_);
+  sta::Instance* inst = db_network_->findInstance("target");
+  tabu.addTabu(inst, /*now=*/2);
+  tabu.expire(4);
+  EXPECT_TRUE(tabu.isTabu(inst));
+  EXPECT_FALSE(tabu.isExcluded(inst));
+  tabu.expire(5);
+  EXPECT_FALSE(tabu.isTabu(inst));
 }
 
 TEST(TestParallelEvalRules, ParallelEvalAdaptiveBatchSize)
@@ -1861,6 +2374,592 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyEvaluationEndpointLimit)
   EXPECT_EQ(SetupParallelEvalPolicy::evaluationEndpointLimit(8, 4, 0), 32u);
   EXPECT_EQ(SetupParallelEvalPolicy::evaluationEndpointLimit(512, 2, 256),
             1024u);
+}
+
+namespace {
+
+class PendingNetProbeCandidate : public MoveCandidate
+{
+ public:
+  PendingNetProbeCandidate(Resizer& resizer,
+                           const Target& target,
+                           size_t* out,
+                           const odb::dbInst* watch_inst = nullptr,
+                           odb::dbMaster** master_out = nullptr)
+      : MoveCandidate(resizer, target),
+        out_(out),
+        watch_inst_(watch_inst),
+        master_out_(master_out)
+  {
+  }
+
+  MoveResult apply() override
+  {
+    *out_ = resizer_.estimateParasitics()->pendingNetCount();
+    if (watch_inst_ != nullptr && master_out_ != nullptr) {
+      *master_out_ = watch_inst_->getMaster();
+    }
+    return rejectedMove();
+  }
+
+  MoveType type() const override { return MoveType::kBuffer; }
+
+ private:
+  size_t* out_;
+  const odb::dbInst* watch_inst_;
+  odb::dbMaster** master_out_;
+};
+
+}  // namespace
+
+TEST_F(TestResizerMtSequential,
+       CommitBatchDefersFlipFlopLimitsAndRevertsLaterSharedFaninViolator)
+{
+  prepareSequential("DFF_X1", "CK");
+  ASSERT_FALSE(HasFatalFailure());
+
+  odb::dbInst* ff2
+      = odb::dbInst::create(block_, db_->findMaster("DFF_X1"), "dq_seq2");
+  odb::dbNet* q2_net = odb::dbNet::create(block_, "dq_q2");
+  ff2->findITerm("D")->connect(block_->findNet("n1"));
+  ff2->findITerm("CK")->connect(block_->findNet("dq_clock"));
+  ff2->findITerm("Q")->connect(q2_net);
+  ff2->setLocation(20000, 1000);
+  ff2->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  // Use a distinct cell from BUF_X1 for the clock driver because the timer
+  // reads pin capacitance limits from the cell rather than the instance pin.
+  sta::LibertyCell* buf_x2 = db_network_->findLibertyCell("BUF_X2");
+  ASSERT_NE(buf_x2, nullptr);
+  ASSERT_TRUE(resizer_.replaceCell(
+      db_network_->findInstance("dq_clock_driver"), buf_x2, false));
+  ep_.estimateParasitics(est::ParasiticsSrc::kPlacement);
+  ASSERT_TRUE(ep_.haveEstimatedParasitics());
+  sta_->updateTiming(true);
+
+  sta::LibertyCell* base_cell = db_network_->findLibertyCell("DFF_X1");
+  sta::LibertyCell* low_vt = db_network_->findLibertyCell("DFF_X1_L");
+  ASSERT_NE(base_cell, nullptr);
+  ASSERT_NE(low_vt, nullptr);
+  copyFlipFlopChecks(base_cell, low_vt);
+  ASSERT_FALSE(HasFatalFailure());
+
+  // Raise CK pin capacitance by 5 fF so one swap fits and two overload
+  // dq_clock_driver.
+  // Keep D pin capacitance unchanged so an existing violation on n1 is ignored.
+  constexpr float kClkDelta = 5.0e-15f;
+  for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+    for (const sta::MinMax* mm : sta::MinMax::range()) {
+      const float base_ck
+          = base_cell->findLibertyPort("CK")->capacitance(rf, mm);
+      low_vt->findLibertyPort("CK")->setCapacitance(
+          rf, mm, base_ck + kClkDelta);
+      const float base_d = base_cell->findLibertyPort("D")->capacitance(rf, mm);
+      low_vt->findLibertyPort("D")->setCapacitance(rf, mm, base_d);
+    }
+  }
+
+  sta::Pin* clk_drvr = db_network_->findPin("dq_clock_driver/Z");
+  sta::Pin* n1_drvr
+      = db_network_->dbToSta(block_->findNet("n1")->getFirstOutput());
+  ASSERT_NE(clk_drvr, nullptr);
+  ASSERT_NE(n1_drvr, nullptr);
+  sta::Cell* clk_cell = db_network_->cell(db_network_->instance(clk_drvr));
+  sta::Cell* n1_cell = db_network_->cell(db_network_->instance(n1_drvr));
+  ASSERT_NE(clk_cell, n1_cell);
+  const sta::Scene* scene = sta_->scenes().front();
+  const float base_clk_cap
+      = sta_->graphDelayCalc()->loadCap(clk_drvr, scene, sta::MinMax::max());
+  const float base_n1_cap
+      = sta_->graphDelayCalc()->loadCap(n1_drvr, scene, sta::MinMax::max());
+  sta_->setCapacitanceLimit(clk_cell,
+                            sta::MinMax::max(),
+                            base_clk_cap + 1.5f * kClkDelta,
+                            sta_->cmdMode()->sdc());
+  sta_->setCapacitanceLimit(
+      n1_cell, sta::MinMax::max(), base_n1_cap * 0.5f, sta_->cmdMode()->sdc());
+  sta_->updateTiming(true);
+  ASSERT_FALSE(resizer_.skipsFaninMaxCap(db_network_->findPin("dq_seq/CK"),
+                                         sta_->cmdMode()));
+  ASSERT_NEAR(resizer_.maxCapIncrease(clk_drvr), 1.5f * kClkDelta, 1.0e-17f);
+  ASSERT_EQ(resizer_.maxCapIncrease(n1_drvr), 0.0f);
+
+  std::optional<Target> t1 = makeCaptureCellTarget("dq_seq/D");
+  std::optional<Target> t2 = makeCaptureCellTarget("dq_seq2/D");
+  ASSERT_TRUE(t1.has_value());
+  ASSERT_TRUE(t2.has_value());
+  t1->sequential_timing_estimator
+      = SequentialTimingEstimator::prepare(resizer_, *t1, SideSlackRules{});
+  t2->sequential_timing_estimator
+      = SequentialTimingEstimator::prepare(resizer_, *t2, SideSlackRules{});
+  ASSERT_NE(t1->sequential_timing_estimator, nullptr);
+  ASSERT_NE(t2->sequential_timing_estimator, nullptr);
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig config;
+  config.sequence = {MoveType::kVtSwap};
+  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  ASSERT_TRUE(policy.start());
+
+  // Non-incremental mode checks limits eagerly because deferral requires
+  // incremental parasitics.
+  size_t probe_mid = 0;
+  size_t probe_end = 0;
+  odb::dbMaster* ff2_mid_master = nullptr;
+  auto build_batch = [&] {
+    std::vector<TargetEvaluation> evals(4);
+    evals[0].candidates.push_back(std::make_unique<VtSwapMtCandidate>(
+        resizer_, *t1, db_network_->findInstance("dq_seq"), low_vt, 1.0f));
+    evals[1].candidates.push_back(
+        std::make_unique<PendingNetProbeCandidate>(resizer_, *t1, &probe_mid));
+    evals[2].candidates.push_back(std::make_unique<VtSwapMtCandidate>(
+        resizer_, *t2, db_network_->findInstance("dq_seq2"), low_vt, 1.0f));
+    evals[3].candidates.push_back(std::make_unique<PendingNetProbeCandidate>(
+        resizer_, *t2, &probe_end, ff2, &ff2_mid_master));
+    BatchSelection sel;
+    for (size_t i = 0; i < evals.size(); ++i) {
+      evals[i].best_candidate = evals[i].candidates.front().get();
+      sel.evaluation_indices.push_back(i);
+    }
+    return std::pair{std::move(evals), std::move(sel)};
+  };
+
+  {
+    ff2_mid_master = nullptr;
+    auto [evals, sel] = build_batch();
+    ResizerTestPeer::openBatchJournal(policy);
+    ASSERT_EQ(ResizerTestPeer::commitBatch(policy, evals, sel), 1);
+    EXPECT_EQ(ff2_mid_master, db_->findMaster("DFF_X1"));
+    EXPECT_EQ(block_->findInst("dq_seq")->getMaster(),
+              db_->findMaster("DFF_X1_L"));
+    EXPECT_EQ(block_->findInst("dq_seq2")->getMaster(),
+              db_->findMaster("DFF_X1"));
+    ResizerTestPeer::undoBatch(policy);
+    ASSERT_EQ(block_->findInst("dq_seq")->getMaster(),
+              db_->findMaster("DFF_X1"));
+  }
+
+  // Incremental mode defers ff2 so dq_clock stays pending until the batch
+  // flush, which then reverts only the later swap (dq_seq2).
+  ep_.setIncrementalParasiticsEnabled(true);
+  ep_.updateParasitics();
+  {
+    probe_mid = 0;
+    probe_end = 0;
+    ff2_mid_master = nullptr;
+    auto [evals, sel] = build_batch();
+    ResizerTestPeer::openBatchJournal(policy);
+    ASSERT_EQ(ResizerTestPeer::commitBatch(policy, evals, sel), 1);
+    EXPECT_EQ(ff2_mid_master, db_->findMaster("DFF_X1_L"));
+    EXPECT_GT(probe_mid, 0u);
+    EXPECT_GT(probe_end, probe_mid);
+    EXPECT_EQ(ep_.pendingNetCount(), 0u);
+    EXPECT_EQ(block_->findInst("dq_seq")->getMaster(),
+              db_->findMaster("DFF_X1_L"));
+    EXPECT_EQ(block_->findInst("dq_seq2")->getMaster(),
+              db_->findMaster("DFF_X1"));
+    EXPECT_EQ(ResizerTestPeer::batchInstances(policy),
+              std::vector<sta::Instance*>{db_network_->findInstance("dq_seq")});
+    ResizerTestPeer::undoBatch(policy);
+    ASSERT_EQ(block_->findInst("dq_seq")->getMaster(),
+              db_->findMaster("DFF_X1"));
+  }
+
+  // Without an open journal, incremental mode checks eagerly because deferral
+  // needs a journal for reverts.
+  ep_.updateParasitics();
+  {
+    probe_mid = 0;
+    probe_end = 0;
+    ff2_mid_master = nullptr;
+    auto [evals, sel] = build_batch();
+    ASSERT_EQ(ResizerTestPeer::commitBatch(policy, evals, sel), 1);
+    EXPECT_EQ(ff2_mid_master, db_->findMaster("DFF_X1"));
+    EXPECT_GT(probe_mid, 0u);
+    EXPECT_LE(probe_end, probe_mid);
+    EXPECT_EQ(block_->findInst("dq_seq")->getMaster(),
+              db_->findMaster("DFF_X1_L"));
+    EXPECT_EQ(block_->findInst("dq_seq2")->getMaster(),
+              db_->findMaster("DFF_X1"));
+    ep_.updateParasitics();
+  }
+  ep_.setIncrementalParasiticsEnabled(false);
+}
+
+TEST_F(TestResizerMtSequential,
+       CommitBatchRevertsSingleDeferredOutputLimitViolator)
+{
+  prepareSequential("DFF_X1", "CK");
+  ASSERT_FALSE(HasFatalFailure());
+
+  sta::LibertyCell* base_cell = db_network_->findLibertyCell("DFF_X1");
+  sta::LibertyCell* low_vt = db_network_->findLibertyCell("DFF_X1_L");
+  ASSERT_NE(base_cell, nullptr);
+  ASSERT_NE(low_vt, nullptr);
+  copyFlipFlopChecks(base_cell, low_vt);
+  ASSERT_FALSE(HasFatalFailure());
+
+  sta::Pin* q_pin = db_network_->findPin("dq_seq/Q");
+  const sta::Scene* scene = sta_->scenes().front();
+  const float q_load
+      = sta_->graphDelayCalc()->loadCap(q_pin, scene, sta::MinMax::max());
+  base_cell->findLibertyPort("Q")->setCapacitanceLimit(q_load * 2.0f,
+                                                       sta::MinMax::max());
+  low_vt->findLibertyPort("Q")->setCapacitanceLimit(q_load * 0.5f,
+                                                    sta::MinMax::max());
+  ep_.estimateParasitics(est::ParasiticsSrc::kPlacement);
+  ASSERT_TRUE(ep_.haveEstimatedParasitics());
+  sta_->updateTiming(true);
+
+  std::optional<Target> t1 = makeCaptureCellTarget("dq_seq/D");
+  ASSERT_TRUE(t1.has_value());
+  t1->sequential_timing_estimator
+      = SequentialTimingEstimator::prepare(resizer_, *t1, SideSlackRules{});
+  ASSERT_NE(t1->sequential_timing_estimator, nullptr);
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig config;
+  config.sequence = {MoveType::kVtSwap};
+  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  ASSERT_TRUE(policy.start());
+
+  ep_.setIncrementalParasiticsEnabled(true);
+  std::vector<TargetEvaluation> evals(1);
+  evals[0].candidates.push_back(std::make_unique<VtSwapMtCandidate>(
+      resizer_, *t1, db_network_->findInstance("dq_seq"), low_vt, 1.0f));
+  evals[0].best_candidate = evals[0].candidates.front().get();
+  BatchSelection sel;
+  sel.evaluation_indices = {0};
+
+  ResizerTestPeer::openBatchJournal(policy);
+  EXPECT_EQ(ResizerTestPeer::commitBatch(policy, evals, sel), 0);
+  EXPECT_EQ(ep_.pendingNetCount(), 0u);
+  EXPECT_EQ(block_->findInst("dq_seq")->getMaster(), db_->findMaster("DFF_X1"));
+  EXPECT_TRUE(ResizerTestPeer::batchInstances(policy).empty());
+  ep_.setIncrementalParasiticsEnabled(false);
+}
+
+TEST_F(TestResizerMtSequential,
+       CommitBatchBatchesDisjointDeferredViolatorsInOnePass)
+{
+  prepareSequential("DFF_X1", "CK");
+  ASSERT_FALSE(HasFatalFailure());
+
+  // Disjoint nets place this flip-flop in a separate component so both
+  // deferred swaps can revert in one pass.
+  odb::dbNet* clk2_in = odb::dbNet::create(block_, "disj_clk_in");
+  odb::dbBTerm::create(clk2_in, "disj_clk_in")->setIoType(odb::dbIoType::INPUT);
+  odb::dbNet* clk2_net = odb::dbNet::create(block_, "disj_clk");
+  odb::dbInst* clk2_drv
+      = odb::dbInst::create(block_, db_->findMaster("BUF_X1"), "disj_clk_drv");
+  clk2_drv->findITerm("A")->connect(clk2_in);
+  clk2_drv->findITerm("Z")->connect(clk2_net);
+  clk2_drv->setLocation(30000, 1000);
+  clk2_drv->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+
+  odb::dbNet* d2_in = odb::dbNet::create(block_, "disj_d_in");
+  odb::dbBTerm::create(d2_in, "disj_d_in")->setIoType(odb::dbIoType::INPUT);
+  odb::dbNet* d2_net = odb::dbNet::create(block_, "disj_d");
+  odb::dbInst* d2_drv
+      = odb::dbInst::create(block_, db_->findMaster("BUF_X1"), "disj_d_drv");
+  d2_drv->findITerm("A")->connect(d2_in);
+  d2_drv->findITerm("Z")->connect(d2_net);
+  d2_drv->setLocation(32000, 1000);
+  d2_drv->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+
+  odb::dbNet* q2_net = odb::dbNet::create(block_, "disj_q");
+  odb::dbInst* ff2
+      = odb::dbInst::create(block_, db_->findMaster("DFF_X1"), "disj_seq");
+  ff2->findITerm("D")->connect(d2_net);
+  ff2->findITerm("CK")->connect(clk2_net);
+  ff2->findITerm("Q")->connect(q2_net);
+  ff2->setLocation(35000, 1000);
+  ff2->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  odb::dbInst* q2_load
+      = odb::dbInst::create(block_, db_->findMaster("BUF_X1"), "disj_q_load");
+  q2_load->findITerm("A")->connect(q2_net);
+  q2_load->findITerm("Z")->connect(odb::dbNet::create(block_, "disj_q_out"));
+  q2_load->setLocation(38000, 1000);
+  q2_load->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Pin* clk2_port = db_network_->findPin("disj_clk_in");
+  ASSERT_NE(clk2_port, nullptr);
+  sta::PinSet clk2_pins(db_network_);
+  clk2_pins.insert(clk2_port);
+  sta_->makeClock("disj_clk",
+                  clk2_pins,
+                  /*add_to_pins=*/false,
+                  10.0e-9f,
+                  {0.0f, 5.0e-9f},
+                  "",
+                  sta_->cmdMode());
+  sta_->setPropagatedClock(sdc->findClock("disj_clk"), sta_->cmdMode());
+  sta_->setInputDelay(db_network_->findPin("disj_d_in"),
+                      sta::RiseFallBoth::riseFall(),
+                      sdc->findClock("disj_clk"),
+                      sta::RiseFall::rise(),
+                      nullptr,
+                      false,
+                      false,
+                      sta::MinMaxAll::all(),
+                      false,
+                      0.10e-9,
+                      sdc);
+
+  sta::LibertyCell* base_cell = db_network_->findLibertyCell("DFF_X1");
+  sta::LibertyCell* low_vt = db_network_->findLibertyCell("DFF_X1_L");
+  ASSERT_NE(base_cell, nullptr);
+  ASSERT_NE(low_vt, nullptr);
+  copyFlipFlopChecks(base_cell, low_vt);
+  ASSERT_FALSE(HasFatalFailure());
+
+  ep_.estimateParasitics(est::ParasiticsSrc::kPlacement);
+  ASSERT_TRUE(ep_.haveEstimatedParasitics());
+  sta_->updateTiming(true);
+
+  const sta::Scene* scene = sta_->scenes().front();
+  const float q1_load = sta_->graphDelayCalc()->loadCap(
+      db_network_->findPin("dq_seq/Q"), scene, sta::MinMax::max());
+  const float q2_load_cap = sta_->graphDelayCalc()->loadCap(
+      db_network_->findPin("disj_seq/Q"), scene, sta::MinMax::max());
+  const float max_q = std::max(q1_load, q2_load_cap);
+  const float min_q = std::min(q1_load, q2_load_cap);
+  base_cell->findLibertyPort("Q")->setCapacitanceLimit(max_q * 2.0f,
+                                                       sta::MinMax::max());
+  low_vt->findLibertyPort("Q")->setCapacitanceLimit(min_q * 0.5f,
+                                                    sta::MinMax::max());
+  sta_->updateTiming(true);
+
+  std::optional<Target> t1 = makeCaptureCellTarget("dq_seq/D");
+  std::optional<Target> t2 = makeCaptureCellTarget("disj_seq/D");
+  ASSERT_TRUE(t1.has_value());
+  ASSERT_TRUE(t2.has_value());
+  t1->sequential_timing_estimator
+      = SequentialTimingEstimator::prepare(resizer_, *t1, SideSlackRules{});
+  t2->sequential_timing_estimator
+      = SequentialTimingEstimator::prepare(resizer_, *t2, SideSlackRules{});
+  ASSERT_NE(t1->sequential_timing_estimator, nullptr);
+  ASSERT_NE(t2->sequential_timing_estimator, nullptr);
+
+  class ProbeTimingPolicy : public SetupParallelEvalPolicy
+  {
+   public:
+    using SetupParallelEvalPolicy::SetupParallelEvalPolicy;
+    size_t pending_at_update_timing = 0;
+    int update_timing_calls = 0;
+
+   protected:
+    void updateTiming() override
+    {
+      ++update_timing_calls;
+      pending_at_update_timing
+          = resizer_.estimateParasitics()->pendingNetCount();
+      SetupParallelEvalPolicy::updateTiming();
+    }
+  };
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig config;
+  config.sequence = {MoveType::kVtSwap};
+  ProbeTimingPolicy policy(resizer_, committer, setup_context, config);
+  ASSERT_TRUE(policy.start());
+
+  ep_.setIncrementalParasiticsEnabled(true);
+  std::vector<TargetEvaluation> evals(2);
+  evals[0].candidates.push_back(std::make_unique<VtSwapMtCandidate>(
+      resizer_, *t1, db_network_->findInstance("dq_seq"), low_vt, 1.0f));
+  evals[0].best_candidate = evals[0].candidates.front().get();
+  evals[1].candidates.push_back(std::make_unique<VtSwapMtCandidate>(
+      resizer_, *t2, db_network_->findInstance("disj_seq"), low_vt, 1.0f));
+  evals[1].best_candidate = evals[1].candidates.front().get();
+  BatchSelection sel;
+  sel.evaluation_indices = {0, 1};
+
+  ResizerTestPeer::openBatchJournal(policy);
+  EXPECT_EQ(ResizerTestPeer::commitBatch(policy, evals, sel), 0);
+  // Both disjoint violators revert in one pass and exit straight into
+  // updateTiming(), so all 6 reverted incident nets remain pending there.
+  EXPECT_EQ(policy.update_timing_calls, 1);
+  EXPECT_EQ(policy.pending_at_update_timing, 6u);
+  EXPECT_EQ(ep_.pendingNetCount(), 0u);
+  EXPECT_EQ(block_->findInst("dq_seq")->getMaster(), db_->findMaster("DFF_X1"));
+  EXPECT_EQ(block_->findInst("disj_seq")->getMaster(),
+            db_->findMaster("DFF_X1"));
+  ep_.setIncrementalParasiticsEnabled(false);
+}
+
+TEST_F(TestResizerMtSequential,
+       CommitBatchPreservesReverseOrderAcrossSharedNetChain)
+{
+  prepareSequential("DFF_X1", "CK");
+  ASSERT_FALSE(HasFatalFailure());
+
+  // Both n1 (ff1, ff2) and dq_clock (ff2, ff3) fit one swap but not two.
+  // Reverse commit order must revert ff3 then ff2 so ff1 can remain.
+  odb::dbNet* clk1_in = odb::dbNet::create(block_, "chain_clk1_in");
+  odb::dbBTerm::create(clk1_in, "chain_clk1_in")
+      ->setIoType(odb::dbIoType::INPUT);
+  odb::dbNet* clk1_net = odb::dbNet::create(block_, "chain_clk1");
+  odb::dbInst* clk1_drv = odb::dbInst::create(
+      block_, db_->findMaster("BUF_X1"), "chain_clk1_drv");
+  clk1_drv->findITerm("A")->connect(clk1_in);
+  clk1_drv->findITerm("Z")->connect(clk1_net);
+  clk1_drv->setLocation(1000, 10000);
+  clk1_drv->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+
+  odb::dbInst* ff1 = block_->findInst("dq_seq");
+  ff1->findITerm("CK")->disconnect();
+  ff1->findITerm("CK")->connect(clk1_net);
+
+  odb::dbInst* ff2
+      = odb::dbInst::create(block_, db_->findMaster("DFF_X1"), "chain_ff2");
+  ff2->findITerm("D")->connect(block_->findNet("n1"));
+  ff2->findITerm("CK")->connect(block_->findNet("dq_clock"));
+  ff2->findITerm("Q")->connect(odb::dbNet::create(block_, "chain_q2"));
+  ff2->setLocation(20000, 1000);
+  ff2->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+
+  odb::dbNet* d3_in = odb::dbNet::create(block_, "chain_d3_in");
+  odb::dbBTerm::create(d3_in, "chain_d3_in")->setIoType(odb::dbIoType::INPUT);
+  odb::dbNet* d3_net = odb::dbNet::create(block_, "chain_d3");
+  odb::dbInst* d3_drv
+      = odb::dbInst::create(block_, db_->findMaster("BUF_X1"), "chain_d3_drv");
+  d3_drv->findITerm("A")->connect(d3_in);
+  d3_drv->findITerm("Z")->connect(d3_net);
+  d3_drv->setLocation(25000, 1000);
+  d3_drv->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+
+  odb::dbInst* ff3
+      = odb::dbInst::create(block_, db_->findMaster("DFF_X1"), "chain_ff3");
+  ff3->findITerm("D")->connect(d3_net);
+  ff3->findITerm("CK")->connect(block_->findNet("dq_clock"));
+  ff3->findITerm("Q")->connect(odb::dbNet::create(block_, "chain_q3"));
+  ff3->setLocation(28000, 1000);
+  ff3->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+
+  // Distinct driver cells give n1 and dq_clock independent max capacitance
+  // limits that allow one swap on each net but not two.
+  ASSERT_TRUE(resizer_.replaceCell(db_network_->findInstance("dq_clock_driver"),
+                                   db_network_->findLibertyCell("BUF_X2"),
+                                   false));
+  odb::dbInst* n1_inst = block_->findNet("n1")->getFirstOutput()->getInst();
+  ASSERT_TRUE(resizer_.replaceCell(db_network_->dbToSta(n1_inst),
+                                   db_network_->findLibertyCell("BUF_X4"),
+                                   false));
+
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Pin* clk1_port = db_network_->findPin("chain_clk1_in");
+  ASSERT_NE(clk1_port, nullptr);
+  sta::PinSet clk1_pins(db_network_);
+  clk1_pins.insert(clk1_port);
+  sta_->makeClock("chain_clk1",
+                  clk1_pins,
+                  /*add_to_pins=*/false,
+                  10.0e-9f,
+                  {0.0f, 5.0e-9f},
+                  "",
+                  sta_->cmdMode());
+  sta_->setPropagatedClock(sdc->findClock("chain_clk1"), sta_->cmdMode());
+  sta_->setInputDelay(db_network_->findPin("chain_d3_in"),
+                      sta::RiseFallBoth::riseFall(),
+                      sdc->findClock("clk"),
+                      sta::RiseFall::rise(),
+                      nullptr,
+                      false,
+                      false,
+                      sta::MinMaxAll::all(),
+                      false,
+                      0.10e-9,
+                      sdc);
+
+  ep_.estimateParasitics(est::ParasiticsSrc::kPlacement);
+  ASSERT_TRUE(ep_.haveEstimatedParasitics());
+  sta_->updateTiming(true);
+
+  sta::LibertyCell* base_cell = db_network_->findLibertyCell("DFF_X1");
+  sta::LibertyCell* low_vt = db_network_->findLibertyCell("DFF_X1_L");
+  ASSERT_NE(base_cell, nullptr);
+  ASSERT_NE(low_vt, nullptr);
+  copyFlipFlopChecks(base_cell, low_vt);
+  ASSERT_FALSE(HasFatalFailure());
+
+  constexpr float kDelta = 5.0e-15f;
+  for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+    for (const sta::MinMax* mm : sta::MinMax::range()) {
+      const float base_ck
+          = base_cell->findLibertyPort("CK")->capacitance(rf, mm);
+      low_vt->findLibertyPort("CK")->setCapacitance(rf, mm, base_ck + kDelta);
+      const float base_d = base_cell->findLibertyPort("D")->capacitance(rf, mm);
+      low_vt->findLibertyPort("D")->setCapacitance(rf, mm, base_d + kDelta);
+    }
+  }
+
+  sta::Pin* clk_drvr = db_network_->findPin("dq_clock_driver/Z");
+  sta::Pin* n1_drvr
+      = db_network_->dbToSta(block_->findNet("n1")->getFirstOutput());
+  const sta::Scene* scene = sta_->scenes().front();
+  const float base_clk_cap
+      = sta_->graphDelayCalc()->loadCap(clk_drvr, scene, sta::MinMax::max());
+  const float base_n1_cap
+      = sta_->graphDelayCalc()->loadCap(n1_drvr, scene, sta::MinMax::max());
+  sta_->setCapacitanceLimit(db_network_->cell(db_network_->instance(clk_drvr)),
+                            sta::MinMax::max(),
+                            base_clk_cap + 1.5f * kDelta,
+                            sta_->cmdMode()->sdc());
+  sta_->setCapacitanceLimit(db_network_->cell(db_network_->instance(n1_drvr)),
+                            sta::MinMax::max(),
+                            base_n1_cap + 1.5f * kDelta,
+                            sta_->cmdMode()->sdc());
+  sta_->updateTiming(true);
+
+  std::optional<Target> t1 = makeCaptureCellTarget("dq_seq/D");
+  std::optional<Target> t2 = makeCaptureCellTarget("chain_ff2/D");
+  std::optional<Target> t3 = makeCaptureCellTarget("chain_ff3/D");
+  ASSERT_TRUE(t1.has_value());
+  ASSERT_TRUE(t2.has_value());
+  ASSERT_TRUE(t3.has_value());
+  t1->sequential_timing_estimator
+      = SequentialTimingEstimator::prepare(resizer_, *t1, SideSlackRules{});
+  t2->sequential_timing_estimator
+      = SequentialTimingEstimator::prepare(resizer_, *t2, SideSlackRules{});
+  t3->sequential_timing_estimator
+      = SequentialTimingEstimator::prepare(resizer_, *t3, SideSlackRules{});
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig config;
+  config.sequence = {MoveType::kVtSwap};
+  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  ASSERT_TRUE(policy.start());
+
+  ep_.setIncrementalParasiticsEnabled(true);
+  std::vector<TargetEvaluation> evals(3);
+  evals[0].candidates.push_back(std::make_unique<VtSwapMtCandidate>(
+      resizer_, *t1, db_network_->findInstance("dq_seq"), low_vt, 1.0f));
+  evals[0].best_candidate = evals[0].candidates.front().get();
+  evals[1].candidates.push_back(std::make_unique<VtSwapMtCandidate>(
+      resizer_, *t2, db_network_->findInstance("chain_ff2"), low_vt, 1.0f));
+  evals[1].best_candidate = evals[1].candidates.front().get();
+  evals[2].candidates.push_back(std::make_unique<VtSwapMtCandidate>(
+      resizer_, *t3, db_network_->findInstance("chain_ff3"), low_vt, 1.0f));
+  evals[2].best_candidate = evals[2].candidates.front().get();
+  BatchSelection sel;
+  sel.evaluation_indices = {0, 1, 2};
+
+  ResizerTestPeer::openBatchJournal(policy);
+  EXPECT_EQ(ResizerTestPeer::commitBatch(policy, evals, sel), 1);
+  EXPECT_EQ(ep_.pendingNetCount(), 0u);
+  EXPECT_EQ(block_->findInst("dq_seq")->getMaster(),
+            db_->findMaster("DFF_X1_L"));
+  EXPECT_EQ(block_->findInst("chain_ff2")->getMaster(),
+            db_->findMaster("DFF_X1"));
+  EXPECT_EQ(block_->findInst("chain_ff3")->getMaster(),
+            db_->findMaster("DFF_X1"));
+  ResizerTestPeer::undoBatch(policy);
+  ep_.setIncrementalParasiticsEnabled(false);
 }
 
 }  // namespace rsz

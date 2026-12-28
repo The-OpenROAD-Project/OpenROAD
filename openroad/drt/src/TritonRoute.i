@@ -96,27 +96,26 @@ void detailed_route_cmd(const char* outputMazeFile,
 {
   auto* router = ord::OpenRoad::openRoad()->getTritonRoute();
   const int num_threads = ord::OpenRoad::openRoad()->getThreadCount();
-  router->setParams({outputMazeFile,
-                    outputDrcFile,
-                    drcReportIterStep,
-                    outputGuideCoverageFile,
-                    dbProcessNode,
-                    enableViaGen,
-                    drouteEndIter,
-                    viaInPinBottomLayer,
-                    viaInPinTopLayer,
-                    viaAccessLayer,
-                    orSeed,
-                    orK,
-                    verbose,
-                    cleanPatches,
-                    !noPa,
-                    singleStepDR,
-                    minAccessPoints,
-                    saveGuideUpdates,
-                    repairPDNLayerName,
-                    num_threads});
-  router->main();
+  router->detailedRoute({outputMazeFile,
+                         outputDrcFile,
+                         drcReportIterStep,
+                         outputGuideCoverageFile,
+                         dbProcessNode,
+                         enableViaGen,
+                         drouteEndIter,
+                         viaInPinBottomLayer,
+                         viaInPinTopLayer,
+                         viaAccessLayer,
+                         orSeed,
+                         orK,
+                         verbose,
+                         cleanPatches,
+                         !noPa,
+                         singleStepDR,
+                         minAccessPoints,
+                         saveGuideUpdates,
+                         repairPDNLayerName,
+                         num_threads});
   router->setDistributed(false);
 }
 

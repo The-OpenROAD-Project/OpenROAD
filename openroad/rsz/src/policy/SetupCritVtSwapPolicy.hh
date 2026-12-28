@@ -9,6 +9,9 @@
 #include <utility>
 #include <vector>
 
+#include "MoveCommitter.hh"
+#include "OptimizerTypes.hh"
+#include "RepairSetupContext.hh"
 #include "SetupLegacyBase.hh"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
