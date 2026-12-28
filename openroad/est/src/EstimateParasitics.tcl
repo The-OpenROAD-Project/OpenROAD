@@ -214,6 +214,7 @@ proc set_wire_rc { args } {
   set h_wire_cap 0.0
   set v_wire_res 0.0
   set v_wire_cap 0.0
+  set selected_layers {}
 
   if { [info exists keys(-layers)] } {
     if {
@@ -267,8 +268,7 @@ proc set_wire_rc { args } {
         incr v_layers
       }
 
-      est::add_wire_rc_layers $tech_args [info exists flags(-clock)] \
-        [info exists flags(-signal)] $tec_layer
+      lappend selected_layers $tec_layer
     }
     if { $h_layers == 0 } {
       utl::error EST 16 "No horizontal layer specified."
@@ -298,8 +298,7 @@ proc set_wire_rc { args } {
       set v_wire_cap [est::layer_capacitance $tec_layer $corner]
     }
 
-    est::add_wire_rc_layers $tech_args [info exists flags(-clock)] \
-      [info exists flags(-signal)] $tec_layer
+    set selected_layers [list $tec_layer]
   } else {
     ord::ensure_units_initialized
     if { [info exists keys(-resistance)] } {
@@ -384,6 +383,23 @@ proc set_wire_rc { args } {
       if { $clk } {
         est::set_h_wire_clk_rc_cmd $tech $corner $h_wire_res $h_wire_cap
         est::set_v_wire_clk_rc_cmd $tech $corner $v_wire_res $v_wire_cap
+      }
+    }
+  }
+
+  if { [llength $selected_layers] > 0 } {
+    foreach tech $tech_args {
+      if { $clk } {
+        est::clear_clk_layers_cmd $tech
+        foreach layer $selected_layers {
+          est::add_clk_layer_cmd $tech $layer
+        }
+      }
+      if { $signal } {
+        est::clear_signal_layers_cmd $tech
+        foreach layer $selected_layers {
+          est::add_signal_layer_cmd $tech $layer
+        }
       }
     }
   }
@@ -512,17 +528,6 @@ proc wire_rc_tech { techs } {
     return [lindex $techs 0]
   }
   return [est::get_db_tech_checked]
-}
-
-proc add_wire_rc_layers { techs clk signal layer } {
-  foreach tech $techs {
-    if { $clk || !$signal } {
-      est::add_clk_layer_cmd $tech $layer
-    }
-    if { $signal || !$clk } {
-      est::add_signal_layer_cmd $tech $layer
-    }
-  }
 }
 
 # namespace

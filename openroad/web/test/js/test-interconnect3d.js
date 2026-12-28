@@ -4,11 +4,11 @@
 import './setup-dom.js';
 import {it} from 'node:test';
 import assert from 'node:assert/strict';
-import * as THREE from '../../src/three-subset.js';
-import {createInterconnectMeshes} from '../../src/interconnect3d.js';
+import * as THREE from '../../out/three-subset.js';
+import {createInterconnectMeshes} from '../../out/interconnect3d.js';
 
 globalThis.THREE = THREE;
-const {ThreeDViewerWidget} = await import('../../src/3d-viewer-widget.js');
+const {ThreeDViewerWidget} = await import('../../out/3d-viewer-widget.js');
 
 const data = {
   bumps: [[0, 10, 20, 30, 60, 100],

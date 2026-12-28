@@ -628,7 +628,7 @@ static bool foldSequentials(Graph& g)
       }
 
       g.replace(out,
-                Bundle::fromVec(new_out),
+                Bundle::fromVec(std::move(new_out)),
                 Graph::Equivalence::Refinement,
                 Bundle::fromVec(std::move(support)));
       changed = true;

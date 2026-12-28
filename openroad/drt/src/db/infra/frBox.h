@@ -46,9 +46,9 @@ class frBox3D
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & rect_;
-    (ar) & zl_;
-    (ar) & zh_;
+    ar & rect_;
+    ar & zl_;
+    ar & zh_;
   }
 
   friend class boost::serialization::access;

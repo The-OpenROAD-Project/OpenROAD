@@ -55,22 +55,22 @@ class frAccessPoint : public frBlockObject
   bool hasAccess(const frDirEnum& dir) const
   {
     switch (dir) {
-      case (frDirEnum::E):
+      case frDirEnum::E:
         return accesses_[0];
         break;
-      case (frDirEnum::S):
+      case frDirEnum::S:
         return accesses_[1];
         break;
-      case (frDirEnum::W):
+      case frDirEnum::W:
         return accesses_[2];
         break;
-      case (frDirEnum::N):
+      case frDirEnum::N:
         return accesses_[3];
         break;
-      case (frDirEnum::U):
+      case frDirEnum::U:
         return accesses_[4];
         break;
-      case (frDirEnum::D):
+      case frDirEnum::D:
         return accesses_[5];
         break;
       default:
@@ -109,7 +109,7 @@ class frAccessPoint : public frBlockObject
   {
     return viaDefs_;
   }
-  void sortViaDefs(const std::map<const frViaDef*, int> cost_map)
+  void sortViaDefs(const std::map<const frViaDef*, int>& cost_map)
   {
     auto cmp = [&](const frViaDef* a, const frViaDef* b) {
       return cost_map.at(a) < cost_map.at(b);
@@ -143,22 +143,22 @@ class frAccessPoint : public frBlockObject
   void setAccess(const frDirEnum& dir, bool isValid = true)
   {
     switch (dir) {
-      case (frDirEnum::E):
+      case frDirEnum::E:
         accesses_[0] = isValid;
         break;
-      case (frDirEnum::S):
+      case frDirEnum::S:
         accesses_[1] = isValid;
         break;
-      case (frDirEnum::W):
+      case frDirEnum::W:
         accesses_[2] = isValid;
         break;
-      case (frDirEnum::N):
+      case frDirEnum::N:
         accesses_[3] = isValid;
         break;
-      case (frDirEnum::U):
+      case frDirEnum::U:
         accesses_[4] = isValid;
         break;
-      case (frDirEnum::D):
+      case frDirEnum::D:
         accesses_[5] = isValid;
         break;
       default:

@@ -20,7 +20,6 @@ cc_library(
         "src/FillerPlacement.cpp",
         "src/LegalSiteFinder.cpp",
         "src/NegotiationLegalizer.cpp",
-        "src/NegotiationLegalizer.h",
         "src/NegotiationLegalizerPass.cpp",
         "src/Opendp.cpp",
         "src/OptMirror.cpp",
@@ -72,6 +71,7 @@ cc_library(
         "include/dpl/Opendp.h",
         "include/dpl/OptMirror.h",
         "src/LegalSiteFinder.h",
+        "src/NegotiationLegalizer.h",
         "src/PlacementDRC.h",
         "src/graphics/DplObserver.h",
         "src/infrastructure/Coordinates.h",
@@ -83,6 +83,9 @@ cc_library(
         "src/optimization/detailed_manager.h",
         "src/util/journal.h",
         "src/util/utility.h",
+    ],
+    copts = [
+        "-fopenmp",
     ],
     includes = [
         "include",
@@ -104,6 +107,7 @@ cc_library(
         "@boost.utility",
         "@coin-or-lemon//:lemon",
         "@fmt",
+        "@openmp",
     ],
 )
 

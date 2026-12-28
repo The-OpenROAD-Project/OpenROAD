@@ -36,8 +36,8 @@ module block1 (in,
  output out;
  output out2;
 
- wire r1q;
  wire u1out;
+ wire r1q;
 
  DFF_X1 r1 (.Q(r1q),
     .D(u1out),
@@ -58,8 +58,8 @@ module block2 (in,
  output out;
  output out2;
 
- wire r1q;
  wire u1out;
+ wire r1q;
 
  DFF_X1 r1 (.Q(r1q),
     .D(u1out),
@@ -78,8 +78,8 @@ module block3 (in,
  input clk;
  output [3:0] bus_out;
 
- wire r1q;
  wire u1out;
+ wire r1q;
 
  DFF_X1 r1 (.Q(r1q),
     .D(u1out),

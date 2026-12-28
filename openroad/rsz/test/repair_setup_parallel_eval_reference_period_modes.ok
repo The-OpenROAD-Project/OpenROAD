@@ -11,10 +11,10 @@
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.212 |       -7.0 |     45 | _869_/D
 [DEBUG RSZ-repair_setup] PARALLEL_EVAL WNS tail after no_committed_moves at batch 16 (WNS -1.207e-10)
-    final |      59 |     109 |       36 |      0 |     3 |    +8.2% |   -0.108 |       -3.4 |     44 | resp_msg[15]
+    final |      58 |     117 |       38 |      0 |     3 |    +7.3% |   -0.105 |       -3.3 |     44 | resp_msg[15]
 ------------------------------------------------------------------------------------------------------------------------------
-[INFO RSZ-0059] Removed 59 buffers.
-[INFO RSZ-0040] Inserted 36 buffers.
-[INFO RSZ-0051] Resized 109 instances: 107 up, 0 up match, 2 down, 0 VT
+[INFO RSZ-0059] Removed 58 buffers.
+[INFO RSZ-0040] Inserted 38 buffers.
+[INFO RSZ-0051] Resized 117 instances: 108 up, 0 up match, 9 down, 0 VT
 [INFO RSZ-0043] Swapped pins on 3 instances.
 [WARNING RSZ-0062] Unable to repair all setup violations.

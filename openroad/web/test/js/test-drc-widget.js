@@ -4,7 +4,7 @@
 import { waitForMicrotasks } from './setup-dom.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { DrcWidget } from '../../src/drc-widget.js';
+import { DrcWidget } from '../../out/drc-widget.js';
 
 // Mock app with a fake WebSocket manager.
 function createMockApp(responses = {}) {

@@ -468,7 +468,7 @@ TEST_F(PowerDrivenPlacement, WorksWithTimingAndRoutabilityDriven)
   const std::string log = logger_.redirectStringEnd();
 
   EXPECT_NE(log.find("Timing-driven iteration"), std::string::npos) << log;
-  EXPECT_NE(log.find("Routability pass"), std::string::npos) << log;
+  EXPECT_NE(log.find("Routability step"), std::string::npos) << log;
   const std::regex re(R"(net:(\S+)\s+toggles:(\S+)\s+power weight:(\S+))");
   int weighted_new_nets = 0;
   for (auto it = std::sregex_iterator(log.begin(), log.end(), re);

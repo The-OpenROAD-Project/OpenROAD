@@ -1,0 +1,71 @@
+# repairDriverSlew bails out gracefully when a sizing limit leaves only
+# smaller-area candidates, instead of aborting with RSZ-0144.
+#
+# drvr (BUFx4 RVT) violates a 17 ps clock -data_path limit driving eight INVx1
+# loads.  With -sizing_area_limit 0.5 the swappable-cell set is filtered to
+# cells no larger than half the driver's area, so every candidate is smaller
+# than the driver.  The no-downsize guard skips all of them, leaving the sizes
+# list empty.  Before the fix repairDriverSlew called logger_->critical(RSZ,
+# 144) and aborted; now it returns false so repair_design falls back to
+# repeater insertion.
+source "helpers.tcl"
+read_liberty asap7/asap7sc7p5t_INVBUF_RVT_FF_nldm_220122.lib.gz
+read_liberty asap7/asap7sc7p5t_INVBUF_LVT_FF_nldm_220122.lib.gz
+read_liberty asap7/asap7sc7p5t_INVBUF_SLVT_FF_nldm_220122.lib.gz
+read_liberty asap7/asap7sc7p5t_SEQ_RVT_FF_nldm_220123.lib
+read_lef asap7/asap7_tech_1x_201209.lef
+read_lef asap7/asap7sc7p5t_28_R_1x_220121a.lef
+read_lef asap7/asap7sc7p5t_28_L_1x_220121a.lef
+read_lef asap7/asap7sc7p5t_28_SL_1x_220121a.lef
+
+set db [ord::get_db]
+set tech [$db getTech]
+set chip [odb::dbChip_create $db $tech]
+set block [odb::dbBlock_create $chip top]
+$block setDefUnits [$tech getDbUnitsPerMicron]
+
+proc make_inst { master name conns x y } {
+  global block db
+  set inst [odb::dbInst_create $block [$db findMaster $master] $name]
+  foreach { term net } $conns {
+    [$inst findITerm $term] connect $net
+  }
+  $inst setLocation [ord::microns_to_dbu $x] [ord::microns_to_dbu $y]
+  $inst setPlacementStatus PLACED
+  return $inst
+}
+
+set clk [odb::dbNet_create $block clk]
+set ckport [odb::dbBTerm_create $clk clk]
+$ckport setIoType INPUT
+set qn [odb::dbNet_create $block qn]
+set dn [odb::dbNet_create $block dn]
+make_inst DFFHQNx1_ASAP7_75t_R ff [list CLK $clk QN $qn] 0 0
+make_inst BUFx4_ASAP7_75t_R drvr [list A $qn Y $dn] 2 0
+for { set i 0 } { $i < 8 } { incr i } {
+  make_inst INVx1_ASAP7_75t_R l$i [list A $dn] [expr { 5 + $i }] $i
+}
+ord::design_created
+
+create_clock -period 500 -name clk [get_ports clk]
+set_max_transition 17 -data_path [get_clocks clk]
+source asap7/setRC.tcl
+estimate_parasitics -placement
+
+proc master { inst_name } {
+  return [[[[ord::get_db_block] findInst $inst_name] getMaster] getName]
+}
+
+check "drvr/Y violates the clock data-path limit before repair" \
+  { expr { [get_property [get_pins drvr/Y] slew_max] > 17 } } 1
+
+# The 0.9 limit excludes the driver's own footprint (and its same-area VT swap)
+# but keeps smaller swappable cells, so every candidate is smaller than the
+# driver -- all skipped by the no-downsize guard, leaving the sizes list empty.
+set_opt_config -keep_sizing_vt true -sizing_area_limit 0.9
+repair_design
+
+check "repair_design completed without aborting (driver still a buffer)" \
+  { string match BUFx* [master drvr] } 1
+
+exit_summary

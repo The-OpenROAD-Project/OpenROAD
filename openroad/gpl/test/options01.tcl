@@ -40,6 +40,22 @@ check "uniform density with padding" {
   near [gpl::get_global_placement_uniform_density -pad_left 1 -pad_right 1] 0.85
 } 1
 
+# A movable macro over about a third of the core. The density arithmetic is
+# covered by placer_base_test.
+set macro_master [odb::dbMaster_create [lindex [[ord::get_db] getLibs] 0] macro]
+$macro_master setType BLOCK
+$macro_master setWidth 40000
+$macro_master setHeight 30000
+$macro_master setFrozen
+set macro [odb::dbInst_create $block $macro_master macro]
+check "uniform density with a movable macro" {
+  near [gpl::get_global_placement_uniform_density] 0.87
+} 1
+check "uniform density with the macro area in the denominator" {
+  near [gpl::get_global_placement_uniform_density -macro_area_in_denominator] 0.95
+} 1
+odb::dbInst_destroy $macro
+
 set log [place -skip_initial_place]
 set default_iterations [iterations $log]
 check "initial place skipped" {
@@ -98,9 +114,10 @@ check "skip_io skips initial place" {
   regexp {\[InitialPlace\]  Iter:} $log
 } 0
 
-# The first routability pass logs its congestion and target (GPL-0040).
+# The first routability step logs its congestion and target (GPL-0041).
 proc first_pass { log } {
-  set pattern {GPL-0040\] Routability pass 1: weighted congestion ([0-9.]+)}
+  set pattern {GPL-0041\] Routability step 1 at overflow [0-9.]+: weighted}
+  append pattern { congestion ([0-9.]+)}
   append pattern { \(target ([0-9.]+)\)}
   if { ![regexp $pattern $log -> congestion target] } {
     return { -1 -1 }
@@ -123,7 +140,7 @@ set log [place -routability_driven -routability_target_rc_metric 0.1 \
   -routability_min_congestion_for_inflation 0.2 \
   -routability_max_inflation_total 0.02]
 set inflation 0
-regexp {GPL-0086\] Inflation \+([0-9.]+)} $log -> inflation
+regexp {GPL-0042\] Inflation \+([0-9.]+)} $log -> inflation
 check "routability inflates cells" { expr { $inflation > 0 } } 1
 check "inflation budget" { regexp {of the 2.00% budget} $log } 1
 

@@ -440,7 +440,7 @@ class frBlock : public frBlockObject
   {
     auto rptr = in.get();
     markers_.push_back(std::move(in));
-    rptr->setIter(--(markers_.end()));
+    rptr->setIter(--markers_.end());
     rptr->setIndexInOwner(all_markers_.size());
     all_markers_.push_back(rptr);
   }

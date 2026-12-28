@@ -3,6 +3,7 @@
 
 #include "initialPlace.h"
 
+#include <Kokkos_Core.hpp>
 #include <algorithm>
 #include <array>
 #include <climits>
@@ -15,8 +16,8 @@
 #include <vector>
 
 #include "AbstractGraphics.h"
+#include "kokkosRuntime.h"
 #include "odb/dbTypes.h"
-#include "omp.h"
 #include "placerBase.h"
 #include "solver.h"
 #include "utl/Logger.h"
@@ -73,9 +74,10 @@ void InitialPlace::doConjugateGradientPlace(int threads)
     gif_key_ = graphics_->gifStart("initPlacement.gif");
   }
 
+  const KokkosContext kokkos_ctx{hostExecutionSpace(log_, threads)};
   for (size_t iter = 1; iter <= ipVars_.maxIter; iter++) {
     updatePinInfo();
-    createSparseMatrix(threads);
+    createSparseMatrix(kokkos_ctx);
     error = cpuSparseSolve(ipVars_.maxSolverIter,
                            iter,
                            placeInstForceMatrixX_,
@@ -204,7 +206,7 @@ static bool isMovableIoPin(const Pin* pin, bool place_ios_mode)
 }
 
 namespace {
-// Per-thread B2B buffers merged in thread order for deterministic assembly.
+// Per-chunk B2B buffers merged in chunk order for deterministic assembly.
 struct alignas(64) AxisAccum
 {
   std::vector<T> triplets;
@@ -391,7 +393,7 @@ void InitialPlace::updatePinInfo()
 
 // solve placeInstForceMatrixX_ * xcg_x_ = xcg_b_ and placeInstForceMatrixY_ *
 // ycg_x_ = ycg_b_ eq.
-void InitialPlace::createSparseMatrix(const int threads)
+void InitialPlace::createSparseMatrix(const KokkosContext& kokkos_ctx)
 {
   const int placeCnt = pbc_->placeInsts().size();
   instLocVecX_.resize(placeCnt);
@@ -418,26 +420,38 @@ void InitialPlace::createSparseMatrix(const int threads)
     }
   }
 
-  const int num_threads = std::max(1, threads);
   const auto& nets = pbc_->getNets();
-  std::vector<std::array<AxisAccum, 2>> local(num_threads);
-#pragma omp parallel num_threads(num_threads)
-  {
-    const int tid = omp_get_thread_num();
-    std::vector<Pin*> solve_pins;
-#pragma omp for schedule(static)
-    for (const Net* net : nets) {
-      accumulateNetB2b(net, ipVars_, solve_pins, local[tid]);
-    }
-  }
+  // Contiguous net chunks merged in chunk order reproduce the serial triplet
+  // order, so setFromTriplets' float sums match at any thread count.
+  const std::size_t num_nets = nets.size();
+  const std::size_t num_chunks = std::max<std::size_t>(
+      1, std::min<std::size_t>(kokkos_ctx.space.concurrency(), num_nets));
+  std::vector<std::array<AxisAccum, 2>> local(num_chunks);
+  Kokkos::parallel_for(
+      "gpl::accumulateNetB2b",
+      HostRange(kokkos_ctx.space, 0, num_chunks),
+      [&](const std::size_t chunk) {
+        const std::size_t begin = chunk * num_nets / num_chunks;
+        const std::size_t end = (chunk + 1) * num_nets / num_chunks;
+        std::vector<Pin*> solve_pins;
+        for (std::size_t i = begin; i < end; ++i) {
+          accumulateNetB2b(nets[i], ipVars_, solve_pins, local[chunk]);
+        }
+      });
 
-#pragma omp parallel sections num_threads(std::min(2, num_threads))
-  {
-#pragma omp section
-    finalizeAxis(listX, local, 0, fixedInstForceVecX_, placeInstForceMatrixX_);
-#pragma omp section
-    finalizeAxis(listY, local, 1, fixedInstForceVecY_, placeInstForceMatrixY_);
-  }
+  // The X and Y systems are independent.
+  Kokkos::parallel_for(
+      "gpl::finalizeB2bAxes",
+      HostRange(kokkos_ctx.space, 0, 2),
+      [&](const std::size_t axis) {
+        if (axis == 0) {
+          finalizeAxis(
+              listX, local, 0, fixedInstForceVecX_, placeInstForceMatrixX_);
+        } else {
+          finalizeAxis(
+              listY, local, 1, fixedInstForceVecY_, placeInstForceMatrixY_);
+        }
+      });
 }
 
 void InitialPlace::updateCoordi()

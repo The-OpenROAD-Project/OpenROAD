@@ -517,11 +517,13 @@ struct SessionState
   // selection_mutex, rebuilt with highlight_group_rects.
   std::vector<FlightLine> highlight_group_lines;
 
+  // Net names, as the client keeps them: a destroyed net's ID can name a later
+  // net, and an undo recreates a net under its old name.
   std::mutex focus_nets_mutex;
-  std::set<uint32_t> focus_net_ids;  // dbNet ODB IDs
+  std::set<std::string> focus_net_names;
 
   std::mutex route_guides_mutex;
-  std::set<uint32_t> route_guide_net_ids;  // dbNet ODB IDs
+  std::set<std::string> route_guide_net_names;
 
   std::mutex drc_mutex;
   std::string active_drc_category;     // name of active top-level category

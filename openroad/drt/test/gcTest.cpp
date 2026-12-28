@@ -9,7 +9,15 @@
 #include <utility>
 #include <vector>
 
+#include "db/drObj/drFig.h"
+#include "db/drObj/drNet.h"
+#include "db/drObj/drShape.h"
 #include "db/gcObj/gcNet.h"
+#include "db/infra/frSegStyle.h"
+#include "db/obj/frBPin.h"
+#include "db/obj/frBTerm.h"
+#include "db/obj/frBoundary.h"
+#include "db/obj/frInstTerm.h"
 #include "db/obj/frMarker.h"
 #include "db/obj/frNet.h"
 #include "db/obj/frShape.h"
@@ -17,11 +25,16 @@
 #include "db/tech/frLayer.h"
 #include "db/tech/frLookupTbl.h"
 #include "db/tech/frViaDef.h"
+#include "dr/FlexDR.h"
+#include "drt-global.h"
 #include "fixture.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "gc/FlexGC.h"
+#include "gc/GCOptions.h"
+#include "gc/GCRouteContext.h"
 #include "gtest/gtest.h"
+#include "makeGCOptions.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -31,10 +44,44 @@ using odb::dbTechLayerType;
 namespace drt {
 namespace {
 
+// The engine only sees these copies, so a field that is not mapped would
+// silently fall back to its default.
+TEST(GCOptionsTest, matches_router_configuration)
+{
+  RouterConfiguration router_cfg;
+  router_cfg.MTSAFEDIST = 11;
+  router_cfg.DRCSAFEDIST = 12;
+  router_cfg.TOP_ROUTING_LAYER = 13;
+  router_cfg.AUTO_TAPER_NDR_NETS = false;
+  router_cfg.USEMINSPACING_OBS = false;
+  router_cfg.REPAIR_PDN_LAYER_NUM = 14;
+  router_cfg.GC_IGNORE_PDN_LAYER_NUM = 15;
+
+  const drc::GCOptions same_margins = makeGCOptions(router_cfg);
+  EXPECT_EQ(same_margins.getExtDist(1), 11);
+  EXPECT_EQ(same_margins.getDrcDist(1), 12);
+  EXPECT_EQ(same_margins.top_routing_layer, 13);
+  EXPECT_FALSE(same_margins.auto_taper_ndr_nets);
+  EXPECT_FALSE(same_margins.use_min_spacing_obs);
+  EXPECT_EQ(same_margins.repair_pdn_layer_num, 14);
+  EXPECT_EQ(same_margins.ignore_pdn_layer_num, 15);
+
+  router_cfg.LAYER_MTSAFEDIST = {21, 22};
+  router_cfg.LAYER_DRCSAFEDIST = {31, 32};
+  const drc::GCOptions layer_margins = makeGCOptions(router_cfg);
+  EXPECT_EQ(layer_margins.ext_dist, 11);
+  EXPECT_EQ(layer_margins.drc_dist, 12);
+  EXPECT_EQ(layer_margins.getExtDist(1), 22);
+  EXPECT_EQ(layer_margins.getDrcDist(0), 31);
+}
+
 // Fixture for GC tests
 struct GCFixture : public Fixture
 {
-  GCFixture() : worker(design->getTech(), logger.get(), router_cfg.get()) {}
+  GCFixture()
+      : worker(design->getTech(), logger.get(), makeGCOptions(*router_cfg))
+  {
+  }
 
   void testMarker(frMarker* marker,
                   frLayerNum layer_num,
@@ -64,7 +111,7 @@ struct GCFixture : public Fixture
     worker.main();
   }
 
-  FlexGCWorker worker;
+  drc::FlexGCWorker worker;
 };
 
 template <typename T>
@@ -761,6 +808,224 @@ TEST_F(GCFixture, min_step58_minadjlength)
              odb::Rect(0, 50, 250, 70));
 }
 
+// Verify that LEF58_MINSTEP MINADJACENTLENGTH without EXCEPTRECTANGLE flags
+// a short 4-edge rectangle by default.
+TEST_F(GCFixture, min_step58_minadjlength_rect_enforced_by_default)
+{
+  auto con = makeMinStep58Constraint(2);
+  con->setMinStepLength(150);
+  con->setMinAdjacentLength(200);
+  con->setMaxEdges(1);
+
+  frNet* n_rect = makeNet("n_rect");
+  makePathseg(n_rect, 2, {100, 100}, {250, 100});
+
+  runGC();
+
+  auto& markers = worker.getMarkers();
+  ASSERT_FALSE(markers.empty());
+  for (const auto& marker : markers) {
+    EXPECT_EQ(marker->getConstraint()->typeId(),
+              frConstraintTypeEnum::frcLef58MinStepConstraint);
+    EXPECT_EQ(marker->getSrcs().count(n_rect), 1);
+  }
+}
+
+// Verify that setIgnoreRectMinStep() skips 4-edge rectangles for LEF58_MINSTEP
+// MINADJACENTLENGTH while still enforcing it on stepped (> 4-vertex) polygons.
+TEST_F(GCFixture, min_step58_minadjlength_ignore_rect)
+{
+  auto con = makeMinStep58Constraint(2);
+  con->setMinStepLength(150);
+  con->setMinAdjacentLength(200);
+  con->setMaxEdges(1);
+
+  // Pure 4-edge rectangle (150 x 100): violates without ignore, skipped with
+  // setIgnoreRectMinStep().
+  frNet* n_rect = makeNet("n_rect");
+  makePathseg(n_rect, 2, {100, 100}, {250, 100});
+
+  // Stepped polygon (> 4 vertices): must still be flagged with
+  // setIgnoreRectMinStep().
+  frNet* n_step = makeNet("n_step");
+  makePathseg(n_step, 2, {0, 500}, {500, 500});
+  makePathseg(n_step, 2, {200, 470}, {200, 570});
+
+  worker.setIgnoreRectMinStep();
+  runGC();
+
+  auto& markers = worker.getMarkers();
+  ASSERT_FALSE(markers.empty());
+  for (const auto& marker : markers) {
+    EXPECT_EQ(marker->getConstraint()->typeId(),
+              frConstraintTypeEnum::frcLef58MinStepConstraint);
+    EXPECT_EQ(marker->getSrcs().count(n_step), 1);
+    EXPECT_EQ(marker->getSrcs().count(n_rect), 0);
+  }
+}
+
+// Verify that setIgnoreRectMinStep() does not disable LEF 5.7 MINSTEP checks.
+TEST_F(GCFixture, min_step_enforced_with_ignore_rect)
+{
+  makeMinStepConstraint(2);
+  frNet* n1 = makeNet("n1");
+  makePathseg(n1, 2, {0, 0}, {200, 0});
+  makePathseg(n1, 2, {100, 20}, {200, 20});
+
+  worker.setIgnoreRectMinStep();
+  runGC();
+
+  EXPECT_EQ(worker.getMarkers().size(), 1);
+}
+
+// NOADJACENTEOL with MINADJACENTLENGTH skips a pure rectangle because no
+// concave corner is adjacent to the step edge.
+TEST_F(GCFixture, min_step58_noadj_eol_rect_clean)
+{
+  auto con = makeMinStep58Constraint(2);
+  con->setMinStepLength(240);
+  con->setMinAdjacentLength(120);
+  con->setNoAdjEol(200);
+  con->setMaxEdges(1);
+
+  frNet* n1 = makeNet("n1");
+  makePathseg(n1, 2, {0, 0}, {150, 0});
+
+  runGC();
+
+  EXPECT_TRUE(worker.getMarkers().empty());
+}
+
+// Verify NOADJACENTEOL with MINADJACENTLENGTH when the next edge is EOL.
+TEST_F(GCFixture, min_step58_noadj_eol_concave_boundary)
+{
+  auto con = makeMinStep58Constraint(2);
+  con->setMinStepLength(240);
+  con->setMinAdjacentLength(120);
+  con->setNoAdjEol(200);
+  con->setMaxEdges(1);
+
+  frNet* n1 = makeNet("n1");
+  // Step (100,100)-(100,150) is 50 long with an EOL top of 100 and a concave
+  // neighbor of 120, which equals the threshold and passes.
+  makePathseg(n1, 2, {0, 0}, {220, 0}, 200);
+  makePathseg(n1, 2, {50, 0}, {50, 150}, 100);
+  runGC();
+  EXPECT_TRUE(worker.getMarkers().empty());
+
+  // Extending the right end by 10 makes the concave neighbor 130, which flags.
+  makePathseg(n1, 2, {220, 0}, {230, 0}, 200);
+  runGC();
+  ASSERT_EQ(worker.getMarkers().size(), 1);
+  EXPECT_EQ(worker.getMarkers()[0]->getConstraint()->typeId(),
+            frConstraintTypeEnum::frcLef58MinStepConstraint);
+}
+
+// Verify NOADJACENTEOL with MINADJACENTLENGTH when the previous edge is EOL.
+TEST_F(GCFixture, min_step58_noadj_eol_prev_concave_boundary)
+{
+  auto con = makeMinStep58Constraint(2);
+  con->setMinStepLength(240);
+  con->setMinAdjacentLength(120);
+  con->setNoAdjEol(200);
+  con->setMaxEdges(1);
+
+  frNet* n1 = makeNet("n1");
+  // Step (120,150)-(120,100) is 50 long with a previous EOL top of 100 and a
+  // concave next neighbor of 120, which equals the threshold and passes.
+  makePathseg(n1, 2, {0, 0}, {220, 0}, 200);
+  makePathseg(n1, 2, {170, 0}, {170, 150}, 100);
+  runGC();
+  EXPECT_TRUE(worker.getMarkers().empty());
+
+  // Extending the left end by 10 makes the concave neighbor 130, which flags.
+  makePathseg(n1, 2, {-10, 0}, {0, 0}, 200);
+  runGC();
+  ASSERT_EQ(worker.getMarkers().size(), 1);
+  EXPECT_EQ(worker.getMarkers()[0]->getConstraint()->typeId(),
+            frConstraintTypeEnum::frcLef58MinStepConstraint);
+}
+
+// Single-value MINADJACENTLENGTH without NOADJACENTEOL still flags short
+// adjacent edges.
+TEST_F(GCFixture, min_step58_minadjlength_single_flags)
+{
+  auto con = makeMinStep58Constraint(2);
+  con->setMinStepLength(240);
+  con->setMinAdjacentLength(200);
+  con->setMaxEdges(1);
+
+  frNet* n1 = makeNet("n1");
+  makePathseg(n1, 2, {0, 0}, {150, 0}, 100);
+  runGC();
+  ASSERT_FALSE(worker.getMarkers().empty());
+  EXPECT_EQ(worker.getMarkers()[0]->getConstraint()->typeId(),
+            frConstraintTypeEnum::frcLef58MinStepConstraint);
+}
+
+// Two-value MINADJACENTLENGTH requires one neighbor >= max(d1, d2) and the
+// other >= min(d1, d2), regardless of argument order.
+TEST_F(GCFixture, min_step58_minadjlength2)
+{
+  auto con = makeMinStep58Constraint(2);
+  con->setMinStepLength(300);
+  con->setMinAdjacentLength(150);
+  con->setMinAdjacentLength2(350);
+  con->setMaxEdges(1);
+
+  frNet* n1 = makeNet("n1");
+  // Inner step of length 200 has neighbors (350, 150) and top of length 150 has
+  // (200, 500). Both pairs meet the exact thresholds.
+  makePathseg(n1, 2, {0, 0}, {500, 0}, 300);
+  makePathseg(n1, 2, {75, 0}, {75, 350}, 150);
+
+  runGC();
+  EXPECT_TRUE(worker.getMarkers().empty());
+
+  con->setMinAdjacentLength(350);
+  con->setMinAdjacentLength2(150);
+  runGC();
+  EXPECT_TRUE(worker.getMarkers().empty());
+}
+
+TEST_F(GCFixture, min_step58_minadjlength2_violation_min)
+{
+  auto con = makeMinStep58Constraint(2);
+  con->setMinStepLength(300);
+  con->setMinAdjacentLength(350);
+  con->setMinAdjacentLength2(150);
+  con->setMaxEdges(1);
+
+  frNet* n1 = makeNet("n1");
+  // Inner step of length 200 has neighbors (440, 100), so 100 < 150 flags.
+  makePathseg(n1, 2, {0, 0}, {540, 0}, 300);
+  makePathseg(n1, 2, {50, 0}, {50, 350}, 100);
+
+  runGC();
+  ASSERT_FALSE(worker.getMarkers().empty());
+  EXPECT_EQ(worker.getMarkers()[0]->getConstraint()->typeId(),
+            frConstraintTypeEnum::frcLef58MinStepConstraint);
+}
+
+TEST_F(GCFixture, min_step58_minadjlength2_violation_max)
+{
+  auto con = makeMinStep58Constraint(2);
+  con->setMinStepLength(300);
+  con->setMinAdjacentLength(350);
+  con->setMinAdjacentLength2(150);
+  con->setMaxEdges(1);
+
+  frNet* n1 = makeNet("n1");
+  // Inner step of length 200 has neighbors (340, 160), so 340 < 350 flags.
+  makePathseg(n1, 2, {0, 0}, {500, 0}, 300);
+  makePathseg(n1, 2, {80, 0}, {80, 350}, 160);
+
+  runGC();
+  ASSERT_FALSE(worker.getMarkers().empty());
+  EXPECT_EQ(worker.getMarkers()[0]->getConstraint()->typeId(),
+            frConstraintTypeEnum::frcLef58MinStepConstraint);
+}
+
 // Check for a lef58 rect only violation.  The markers are
 // the concave corners expanded by min-width and intersected
 // with the metal shapes.
@@ -918,6 +1183,47 @@ TEST_P(Lef58AreaExceptRectRectFixture, lef58_area_except_rectangle_rect)
 INSTANTIATE_TEST_SUITE_P(Lef58AreaExceptRectRectSuite,
                          Lef58AreaExceptRectRectFixture,
                          testing::Bool());
+
+TEST_F(GCFixture, layer_min_area_includes_unconditional_lef58)
+{
+  frLayer* layer = design->getTech()->getLayer(2);
+  odb::dbTechLayer* trim
+      = odb::dbTechLayer::create(db_tech, "m2_trim", odb::dbTechLayerType::CUT);
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 100000, -1, true);
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 110000)->setRectWidth(200);
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 120000)->setExceptMinWidth(100);
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 130000)->setExceptEdgeLength(234);
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 140000)->setExceptEdgeLengths({100, 200});
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 150000)->setExceptMinSize({100, 260});
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 160000)->setExceptStep({50, 100});
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 170000)->setOverlap(1);
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 180000)->setTrimLayer(trim);
+  EXPECT_EQ(layer->getMinArea(), 0);
+
+  makeLef58AreaConstraint(2, 30000);
+  EXPECT_EQ(layer->getMinArea(), 30000);
+  makeLef58AreaConstraint(2, 50000);
+  EXPECT_EQ(layer->getMinArea(), 50000);
+  auto legacy_small = std::make_unique<frAreaConstraint>(40000);
+  layer->setAreaConstraint(legacy_small.get());
+  EXPECT_EQ(layer->getMinArea(), 50000);
+  auto legacy_large = std::make_unique<frAreaConstraint>(60000);
+  layer->setAreaConstraint(legacy_large.get());
+  EXPECT_EQ(layer->getMinArea(), 60000);
+  constexpr int64_t kLargeArea = 3000000000;
+  makeLef58AreaConstraint(2, kLargeArea);
+  EXPECT_EQ(layer->getMinArea(), kLargeArea);
+  layer->setAreaConstraint(nullptr);
+}
 
 // Check for a spacing table influence violation.
 TEST_F(GCFixture, spacing_table_infl_vertical)
@@ -2152,6 +2458,477 @@ TEST_P(ShortObsMinSpacingFixture, short_obs_min_spacing)
 INSTANTIATE_TEST_SUITE_P(ShortObsMinSpacingSuite,
                          ShortObsMinSpacingFixture,
                          testing::Bool());
+
+TEST_F(GCFixture, metal_width_via_map_cut_class)
+{
+  addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
+  addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
+  frViaDef* vd = makeViaDef("V2_BAR", 3, {0, 0}, {100, 100});
+  auto* rule = odb::dbMetalWidthViaMap::create(db_tech);
+  rule->setCutLayer(db_tech->findLayer("v2"));
+  rule->setViaName("CUTCLASS_SINGLE");
+  rule->setViaCutClass(true);
+  makeMetalWidthViaMap(3, rule);
+  frNet* n1 = makeNet("n1");
+  makeVia(vd, n1, {100, 0});
+  runGC();
+  EXPECT_TRUE(worker.getMarkers().empty());
+}
+
+TEST_F(Fixture, null_constraint_marker)
+{
+  initRegionQuery();
+  auto marker = std::make_unique<frMarker>();
+  marker->setBBox(odb::Rect(0, 0, 100, 100));
+  marker->setLayerNum(2);
+  design->getRegionQuery()->addMarker(marker.get());
+  design->getTopBlock()->addMarker(std::move(marker));
+  frDebugSettings debug;
+  FlexDRWorker dr(nullptr, design.get(), logger.get(), router_cfg.get());
+  dr.setDebugSettings(&debug);
+  dr.setDRIter(2);
+  dr.setDrcBox(odb::Rect(0, 0, 1000, 1000));
+  dr.main(design.get());
+  EXPECT_EQ(dr.getInitNumMarkers(), 1);
+}
+
+TEST_F(Fixture, boundary_merge_resets_ap_pathseg)
+{
+  frNet* n1 = makeNet("n1");
+  makePathseg(n1, 2, {0, 0}, {1500, 0});
+  auto* seg = static_cast<frPathSeg*>(n1->getShapes().front().get());
+  auto dps = std::make_unique<drPathSeg>(*seg);
+  dps->setPoints({0, 0}, {1000, 0});
+  dps->setApPathSeg({0, 0});
+  initRegionQuery();
+  FlexDRWorker w(nullptr, design.get(), logger.get(), router_cfg.get());
+  w.setRouteBox({0, -500, 1000, 500});
+  auto dnet = std::make_unique<drNet>(n1, router_cfg.get());
+  dnet->clear();
+  dnet->addRoute(std::move(dps));
+  dnet->setBestRouteConnFigs();
+  w.getNets().push_back(std::move(dnet));
+  w.end(design.get());
+  seg = static_cast<frPathSeg*>(n1->getShapes().front().get());
+  EXPECT_FALSE(seg->isApPathSeg());
+}
+
+class FakeRouteContext : public drc::GCRouteContext
+{
+ public:
+  FakeRouteContext(const frDesign* design, const odb::Rect& route_box)
+      : design_(design), route_box_(route_box)
+  {
+  }
+
+  drNet* addNet(std::unique_ptr<drNet> net)
+  {
+    drNet* ptr = net.get();
+    net_map_[ptr->getFrNet()].push_back(ptr);
+    nets_.push_back(std::move(net));
+    return ptr;
+  }
+
+  const frDesign* getDesign() const override { return design_; }
+  const odb::Rect& getRouteBox() const override { return route_box_; }
+  RipUpMode getRipupMode() const override { return RipUpMode::DRC; }
+  const std::vector<std::unique_ptr<drNet>>& getNets() const override
+  {
+    return nets_;
+  }
+  const std::vector<drNet*>* getDRNets(frNet* net) const override
+  {
+    auto it = net_map_.find(net);
+    return it == net_map_.end() ? nullptr : &it->second;
+  }
+  void queryRouteObjs(const odb::Rect& /*box*/,
+                      frLayerNum /*layer_num*/,
+                      std::vector<drConnFig*>& /*result*/) const override
+  {
+  }
+
+ private:
+  const frDesign* design_;
+  odb::Rect route_box_;
+  std::vector<std::unique_ptr<drNet>> nets_;
+  std::map<frNet*, std::vector<drNet*>> net_map_;
+};
+
+// Parameterized over legacy AREA (false) vs LEF58_AREA (true).
+using FixedPinMinAreaFixture = FixtureWithParam<bool>;
+
+TEST_P(FixedPinMinAreaFixture, fixed_pin_min_area_marking)
+{
+  const bool use_lef58 = GetParam();
+  // Require 40000 DBU^2 on m1 (layer 2). Fixed pin is 200 x 100 = 20000 DBU^2.
+  if (use_lef58) {
+    makeLef58AreaConstraint(2, 40000);
+  } else {
+    auto con = std::make_unique<frAreaConstraint>(40000);
+    design->getTech()->getLayer(2)->setAreaConstraint(con.get());
+    design->getTech()->addUConstraint(std::move(con));
+  }
+
+  auto [macro, db_master] = makeMacro("M_PINS");
+  makeMacroPin(macro, "p_untouched", 200, 200, 400, 300, 2);
+  makeMacroPin(macro, "p_contained", 200, 600, 400, 700, 2);
+  makeMacroPin(macro, "p_protruding", 200, 1000, 400, 1100, 2);
+  auto* inst = makeInst("i1", macro, db_master);
+
+  frNet* n1 = makeNet("n1");
+  inst->getInstTerms()[0]->addToNet(n1);
+
+  frNet* n2 = makeNet("n2");
+  inst->getInstTerms()[1]->addToNet(n2);
+  // Routed metal fully contained inside the fixed pin leaves all edges fixed.
+  makePathseg(n2, 2, {250, 650}, {350, 650}, 100);
+
+  frNet* n3 = makeNet("n3");
+  inst->getInstTerms()[2]->addToNet(n3);
+  // Routed metal protruding past the pin forms a 250 x 100 = 25000 DBU^2 shape.
+  makePathseg(n3, 2, {300, 1050}, {450, 1050}, 100);
+
+  runGC();
+
+  const auto& markers = worker.getMarkers();
+  ASSERT_EQ(markers.size(), 1);
+  testMarker(markers[0].get(),
+             2,
+             use_lef58 ? frConstraintTypeEnum::frcLef58AreaConstraint
+                       : frConstraintTypeEnum::frcAreaConstraint,
+             odb::Rect(200, 1000, 450, 1100));
+}
+
+TEST_P(FixedPinMinAreaFixture, fixed_pin_min_area_patching)
+{
+  const bool use_lef58 = GetParam();
+  // m1 (layer 2) is HORIZONTAL with width 100 and mfg grid 10.
+  // Require 40000 DBU^2 (400 x 100) and a matching LEF58_MINSTEP rule.
+  if (use_lef58) {
+    makeLef58AreaConstraint(2, 40000);
+  } else {
+    auto con = std::make_unique<frAreaConstraint>(40000);
+    design->getTech()->getLayer(2)->setAreaConstraint(con.get());
+    design->getTech()->addUConstraint(std::move(con));
+  }
+  auto* min_step = makeMinStep58Constraint(2);
+  min_step->setMinStepLength(200);
+  min_step->setMinAdjacentLength(400);
+  min_step->setMaxEdges(1);
+
+  auto [macro, db_master] = makeMacro("M_PATCH");
+  makeMacroPin(macro, "p_fixed", 500, 200, 700, 300, 2);
+  makeMacroPin(macro, "p_mixed", 500, 800, 700, 900, 2);
+  auto* inst = makeInst("i1", macro, db_master);
+  frNet* n_fixed = makeNet("n_fixed");
+  inst->getInstTerms()[0]->addToNet(n_fixed);
+  frNet* n_mixed = makeNet("n_mixed");
+  inst->getInstTerms()[1]->addToNet(n_mixed);
+
+  initRegionQuery();
+
+  const odb::Rect box(0, 0, 2000, 2000);
+  FakeRouteContext route_ctx(design.get(), box);
+  drNet* d_fixed
+      = route_ctx.addNet(std::make_unique<drNet>(n_fixed, router_cfg.get()));
+  drNet* d_mixed
+      = route_ctx.addNet(std::make_unique<drNet>(n_mixed, router_cfg.get()));
+
+  // Add a protruding routed segment on n_mixed so the merged polygon is
+  // 250 x 100 = 25000 DBU^2 (< 40000) with non-fixed edges.
+  auto seg = std::make_unique<drPathSeg>();
+  seg->setLayerNum(2);
+  seg->setPoints({600, 850}, {750, 850});
+  frSegStyle style;
+  style.setWidth(100);
+  style.setBeginStyle(frcTruncateEndStyle, 0);
+  style.setEndStyle(frcTruncateEndStyle, 0);
+  seg->setStyle(style);
+  seg->addToNet(d_mixed);
+  d_mixed->addRoute(std::move(seg));
+
+  // Untouched fixed pin must not be patched or marked.
+  drc::FlexGCWorker gc_fixed(
+      design->getTech(), logger.get(), makeGCOptions(*router_cfg), &route_ctx);
+  gc_fixed.setExtBox(box);
+  gc_fixed.setDrcBox(box);
+  gc_fixed.setEnableSurgicalFix(true);
+  gc_fixed.init(design.get());
+  ASSERT_TRUE(gc_fixed.setTargetNet(d_fixed));
+  gc_fixed.main();
+  EXPECT_TRUE(gc_fixed.getPWires().empty());
+  EXPECT_TRUE(gc_fixed.getMarkers().empty());
+
+  // Mixed fixed+routed polygon must be patched cleanly, clearing both min-area
+  // and min-step.
+  drc::FlexGCWorker gc_mixed(
+      design->getTech(), logger.get(), makeGCOptions(*router_cfg), &route_ctx);
+  gc_mixed.setExtBox(box);
+  gc_mixed.setDrcBox(box);
+  gc_mixed.setEnableSurgicalFix(true);
+  gc_mixed.init(design.get());
+  ASSERT_TRUE(gc_mixed.setTargetNet(d_mixed));
+  gc_mixed.main();
+  ASSERT_EQ(gc_mixed.getPWires().size(), 1);
+  EXPECT_EQ(gc_mixed.getPWires()[0]->getBBox().area(), 15000);
+  EXPECT_TRUE(gc_mixed.getMarkers().empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(FixedPinMinAreaSuite,
+                         FixedPinMinAreaFixture,
+                         testing::Bool());
+
+// Parameterized over (use_lef58, obs_on_east).
+using FixedPinMinAreaObsFixture = FixtureWithParam<std::tuple<bool, bool>>;
+
+TEST_P(FixedPinMinAreaObsFixture, fixed_pin_min_area_patch_avoids_macro_obs)
+{
+  const auto [use_lef58, obs_on_east] = GetParam();
+  makeSimpleSpacingConstraint(2, 100);
+  if (use_lef58) {
+    makeLef58AreaConstraint(2, 40000);
+  } else {
+    auto con = std::make_unique<frAreaConstraint>(40000);
+    design->getTech()->getLayer(2)->setAreaConstraint(con.get());
+    design->getTech()->addUConstraint(std::move(con));
+  }
+
+  auto [macro, db_macro] = makeMacro("M_BLOCK");
+  makeMacroPin(macro, "p", 600, 800, 800, 900, 2);
+  // Macro OBS clears the merged shape (600..850) by >100 spacing, but blocks
+  // a 150-DBU patch on that side.
+  if (obs_on_east) {
+    makeMacroObs(macro, 980, 700, 1300, 1000, 2);
+  } else {
+    makeMacroObs(macro, 100, 700, 470, 1000, 2);
+  }
+  auto* inst = makeInst("i1", macro, db_macro);
+  frNet* net = makeNet("n1");
+  inst->getInstTerms()[0]->addToNet(net);
+
+  initRegionQuery();
+
+  const odb::Rect box(0, 0, 2000, 2000);
+  FakeRouteContext route_ctx(design.get(), box);
+  drNet* dnet
+      = route_ctx.addNet(std::make_unique<drNet>(net, router_cfg.get()));
+
+  // Routed metal protrudes 50 DBU east (600..850 = 250 x 100 = 25000 DBU^2).
+  auto seg = std::make_unique<drPathSeg>();
+  seg->setLayerNum(2);
+  seg->setPoints({700, 850}, {850, 850});
+  frSegStyle style;
+  style.setWidth(100);
+  style.setBeginStyle(frcTruncateEndStyle, 0);
+  style.setEndStyle(frcTruncateEndStyle, 0);
+  seg->setStyle(style);
+  seg->addToNet(dnet);
+  dnet->addRoute(std::move(seg));
+
+  drc::FlexGCWorker gc(
+      design->getTech(), logger.get(), makeGCOptions(*router_cfg), &route_ctx);
+  gc.setExtBox(box);
+  gc.setDrcBox(box);
+  gc.setEnableSurgicalFix(true);
+  gc.init(design.get());
+  ASSERT_TRUE(gc.setTargetNet(dnet));
+  gc.main();
+
+  ASSERT_EQ(gc.getPWires().size(), 1);
+  // Patch must extend away from the macro OBS.
+  const odb::Rect expected = obs_on_east ? odb::Rect(450, 800, 600, 900)
+                                         : odb::Rect(850, 800, 1000, 900);
+  EXPECT_EQ(gc.getPWires()[0]->getBBox(), expected);
+  EXPECT_TRUE(gc.getMarkers().empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(FixedPinMinAreaObsSuite,
+                         FixedPinMinAreaObsFixture,
+                         testing::Combine(testing::Bool(), testing::Bool()));
+
+TEST_F(GCFixture, fixed_pin_min_area_odd_edge_patch)
+{
+  auto* tech = design->getTech();
+  tech->setManufacturingGrid(5);
+  addLayer(tech, "v1", dbTechLayerType::CUT);
+  addLayer(tech, "m2", dbTechLayerType::ROUTING, odb::dbTechLayerDir::VERTICAL);
+  // Layer 2 (horizontal m1): odd-length vertical fixed edge [100, 275] (175).
+  makeLef58AreaConstraint(2, 40000);
+  // Layer 4 (vertical m2): odd-length horizontal fixed edge [85, 260] (175).
+  makeLef58AreaConstraint(4, 40000);
+
+  auto [macro, db_macro] = makeMacro("M_ODD");
+  makeMacroPin(macro, "p_m1", 500, 100, 700, 275, 2);
+  makeMacroPin(macro, "p_m2", 85, 500, 260, 700, 4);
+  makeMacroPin(macro, "p_m2_n", 485, 500, 660, 700, 4);
+  auto* inst = makeInst("i1", macro, db_macro);
+  frNet* n_m1 = makeNet("n_m1");
+  inst->getInstTerms()[0]->addToNet(n_m1);
+  frNet* n_m2 = makeNet("n_m2");
+  inst->getInstTerms()[1]->addToNet(n_m2);
+  frNet* n_m2_n = makeNet("n_m2_n");
+  inst->getInstTerms()[2]->addToNet(n_m2_n);
+  initRegionQuery();
+
+  const odb::Rect box(0, 0, 2000, 2000);
+  FakeRouteContext route_ctx(design.get(), box);
+
+  drNet* d_m1
+      = route_ctx.addNet(std::make_unique<drNet>(n_m1, router_cfg.get()));
+  {
+    auto seg = std::make_unique<drPathSeg>();
+    seg->setLayerNum(2);
+    seg->setPoints({600, 150}, {725, 150});
+    frSegStyle style;
+    style.setWidth(100);
+    style.setBeginStyle(frcTruncateEndStyle, 0);
+    style.setEndStyle(frcTruncateEndStyle, 0);
+    seg->setStyle(style);
+    seg->addToNet(d_m1);
+    d_m1->addRoute(std::move(seg));
+  }
+
+  drNet* d_m2
+      = route_ctx.addNet(std::make_unique<drNet>(n_m2, router_cfg.get()));
+  {
+    auto seg = std::make_unique<drPathSeg>();
+    seg->setLayerNum(4);
+    seg->setPoints({135, 600}, {135, 725});
+    frSegStyle style;
+    style.setWidth(100);
+    style.setBeginStyle(frcTruncateEndStyle, 0);
+    style.setEndStyle(frcTruncateEndStyle, 0);
+    seg->setStyle(style);
+    seg->addToNet(d_m2);
+    d_m2->addRoute(std::move(seg));
+  }
+
+  drNet* d_m2_n
+      = route_ctx.addNet(std::make_unique<drNet>(n_m2_n, router_cfg.get()));
+  {
+    auto seg = std::make_unique<drPathSeg>();
+    seg->setLayerNum(4);
+    seg->setPoints({535, 475}, {535, 600});
+    frSegStyle style;
+    style.setWidth(100);
+    style.setBeginStyle(frcTruncateEndStyle, 0);
+    style.setEndStyle(frcTruncateEndStyle, 0);
+    seg->setStyle(style);
+    seg->addToNet(d_m2_n);
+    d_m2_n->addRoute(std::move(seg));
+  }
+
+  // West edge runs South (low.y > high.y).
+  drc::FlexGCWorker gc_m1(
+      design->getTech(), logger.get(), makeGCOptions(*router_cfg), &route_ctx);
+  gc_m1.setExtBox(box);
+  gc_m1.setDrcBox(box);
+  gc_m1.setEnableSurgicalFix(true);
+  gc_m1.init(design.get());
+  ASSERT_TRUE(gc_m1.setTargetNet(d_m1));
+  gc_m1.main();
+  ASSERT_EQ(gc_m1.getPWires().size(), 1);
+  EXPECT_EQ(gc_m1.getPWires()[0]->getOrigin(), odb::Point(500, 187));
+  EXPECT_EQ(gc_m1.getPWires()[0]->getOffsetBox(), odb::Rect(-15, -87, 0, 88));
+  EXPECT_EQ(gc_m1.getPWires()[0]->getBBox(), odb::Rect(485, 100, 500, 275));
+
+  // South edge runs East (low.x < high.x).
+  drc::FlexGCWorker gc_m2(
+      design->getTech(), logger.get(), makeGCOptions(*router_cfg), &route_ctx);
+  gc_m2.setExtBox(box);
+  gc_m2.setDrcBox(box);
+  gc_m2.setEnableSurgicalFix(true);
+  gc_m2.init(design.get());
+  ASSERT_TRUE(gc_m2.setTargetNet(d_m2));
+  gc_m2.main();
+  ASSERT_EQ(gc_m2.getPWires().size(), 1);
+  EXPECT_EQ(gc_m2.getPWires()[0]->getOrigin(), odb::Point(172, 500));
+  EXPECT_EQ(gc_m2.getPWires()[0]->getOffsetBox(), odb::Rect(-87, -15, 88, 0));
+  EXPECT_EQ(gc_m2.getPWires()[0]->getBBox(), odb::Rect(85, 485, 260, 500));
+
+  // North edge runs West (low.x > high.x).
+  drc::FlexGCWorker gc_m2_n(
+      design->getTech(), logger.get(), makeGCOptions(*router_cfg), &route_ctx);
+  gc_m2_n.setExtBox(box);
+  gc_m2_n.setDrcBox(box);
+  gc_m2_n.setEnableSurgicalFix(true);
+  gc_m2_n.init(design.get());
+  ASSERT_TRUE(gc_m2_n.setTargetNet(d_m2_n));
+  gc_m2_n.main();
+  ASSERT_EQ(gc_m2_n.getPWires().size(), 1);
+  EXPECT_EQ(gc_m2_n.getPWires()[0]->getOrigin(), odb::Point(572, 700));
+  EXPECT_EQ(gc_m2_n.getPWires()[0]->getOffsetBox(), odb::Rect(-87, 0, 88, 15));
+  EXPECT_EQ(gc_m2_n.getPWires()[0]->getBBox(), odb::Rect(485, 700, 660, 715));
+}
+
+TEST_F(GCFixture, fixed_pin_min_area_die_edge_bterm_patch)
+{
+  makeSimpleSpacingConstraint(2, 100);
+  makeLef58AreaConstraint(2, 40000);
+
+  auto set_die = [&](frCoord xhi, frCoord yhi) {
+    frBoundary bound;
+    bound.setPoints({{0, 0}, {xhi, 0}, {xhi, yhi}, {0, yhi}});
+    design->getTopBlock()->setBoundaries({bound});
+  };
+  set_die(2000, 2000);
+
+  auto bterm_uptr = std::make_unique<frBTerm>("p_west");
+  frBTerm* bterm = bterm_uptr.get();
+  bterm->setId(numTerms++);
+  auto bpin = std::make_unique<frBPin>();
+  bpin->addPinFig(std::make_unique<frRect>(0, 600, 200, 700, 2, bpin.get()));
+  bterm->addPin(std::move(bpin));
+  frNet* net = makeNet("n_bterm");
+  bterm->addToNet(net);
+  net->addBTerm(bterm);
+  design->getTopBlock()->addTerm(std::move(bterm_uptr));
+
+  // Block inward East patch so unpatched code would choose outward West edge.
+  auto [obs_macro, db_obs] = makeMacro("M_OBS");
+  makeMacroObs(obs_macro, 450, 600, 550, 700, 2);
+  makeInst("u_obs", obs_macro, db_obs);
+  initRegionQuery();
+
+  const odb::Rect box(0, 0, 2000, 2000);
+  FakeRouteContext route_ctx(design.get(), box);
+  drNet* dnet
+      = route_ctx.addNet(std::make_unique<drNet>(net, router_cfg.get()));
+  auto seg = std::make_unique<drPathSeg>();
+  seg->setLayerNum(2);
+  seg->setPoints({100, 650}, {250, 650});
+  frSegStyle style;
+  style.setWidth(100);
+  style.setBeginStyle(frcTruncateEndStyle, 0);
+  style.setEndStyle(frcTruncateEndStyle, 0);
+  seg->setStyle(style);
+  seg->addToNet(dnet);
+  dnet->addRoute(std::move(seg));
+
+  // Inward patch fits inside DIEAREA (0..2000); must not patch West (< 0).
+  drc::FlexGCWorker gc_in(
+      design->getTech(), logger.get(), makeGCOptions(*router_cfg), &route_ctx);
+  gc_in.setExtBox(box);
+  gc_in.setDrcBox(box);
+  gc_in.setEnableSurgicalFix(true);
+  gc_in.init(design.get());
+  ASSERT_TRUE(gc_in.setTargetNet(dnet));
+  gc_in.main();
+  ASSERT_EQ(gc_in.getPWires().size(), 1);
+  EXPECT_EQ(gc_in.getPWires()[0]->getBBox(), odb::Rect(250, 600, 400, 700));
+
+  // Narrow die (0..300): neither side fits inside DIEAREA; emit no patch.
+  set_die(300, 2000);
+  drc::FlexGCWorker gc_none(
+      design->getTech(), logger.get(), makeGCOptions(*router_cfg), &route_ctx);
+  gc_none.setExtBox(box);
+  gc_none.setDrcBox(box);
+  gc_none.setEnableSurgicalFix(true);
+  gc_none.init(design.get());
+  ASSERT_TRUE(gc_none.setTargetNet(dnet));
+  gc_none.main();
+  EXPECT_TRUE(gc_none.getPWires().empty());
+}
 
 }  // namespace
 }  // namespace drt

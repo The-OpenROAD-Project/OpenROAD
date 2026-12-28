@@ -3,7 +3,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { dbuToLatLng, dbuRectToBounds, latLngToDbu } from '../../src/coordinates.js';
+import { dbuToLatLng, dbuRectToBounds, latLngToDbu } from '../../out/coordinates.js';
 
 describe('dbuToLatLng', () => {
     const scale = 1e-6;

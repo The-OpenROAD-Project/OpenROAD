@@ -810,22 +810,11 @@ void GraphicsImpl::addTimingDrivenIter(const int iter)
   }
 }
 
-void GraphicsImpl::addRoutabilitySnapshot(int iter)
+void GraphicsImpl::addRoutabilityIter(const int iter)
 {
-  main_chart_->addVerticalMarker(iter, web::Painter::kYellow);
+  main_chart_->addVerticalMarker(iter, web::Painter::kGreen);
   if (routing_chart_) {
-    routing_chart_->addVerticalMarker(iter, web::Painter::kYellow);
-  }
-}
-
-void GraphicsImpl::addRoutabilityIter(const int iter, const bool revert)
-{
-  web::Painter::Color color
-      = revert ? web::Painter::kRed : web::Painter::kGreen;
-  main_chart_->addVerticalMarker(iter, color);
-  if (routing_chart_ && rb_) {
-    routing_chart_->addVerticalMarker(
-        iter, rb_->isMinRc() ? web::Painter::kMagenta : web::Painter::kBlack);
+    routing_chart_->addVerticalMarker(iter, web::Painter::kBlack);
   }
 }
 

@@ -128,6 +128,14 @@ int dbuPrecision(double dbu_per_micron);
 // before any LEF has been read.
 std::string dbuToMicronString(int dbu, double dbu_per_micron);
 
+// True when both sides of `rect` fit an int, so its dx() and dy() cannot
+// overflow.
+bool spanFitsInt(const odb::Rect& rect);
+
+// `name` with every character outside [A-Za-z0-9._-] replaced by '_', so it
+// can go into a file name or a header.
+std::string fileSafeName(std::string_view name);
+
 // Where one tile sits in DBU space, and how DBU map to its pixels.
 //
 // The tile grid step is maxDXDY / 2^z — a FRACTIONAL number of DBU — so a
@@ -531,6 +539,7 @@ struct TileVisibility
   // Leaves *this unchanged when a value in json has the wrong type.
   void parseFromJson(const boost::json::object& json);
 
+  // True for a null net: a pin with no net has no net type to hide.
   bool isNetVisible(odb::dbNet* net) const;
   bool isInstVisible(odb::dbInst* inst, sta::dbSta* sta) const;
   // Pin names show only together with the pins they name.
@@ -546,6 +555,7 @@ struct TileVisibility
   // computed the category (e.g. the tile render loop) avoid reclassifying.
   bool isCategoryVisible(InstCategory cat) const;
 
+  // False for a null net: a pin with no net has no net to select.
   bool isNetSelectable(odb::dbNet* net) const;
   bool isInstSelectable(odb::dbInst* inst, sta::dbSta* sta) const;
   bool isSiteSelectable(const std::string& site_name) const;
@@ -582,7 +592,8 @@ class TileGenerator
   OwnerColorMap defaultGroupColors() const;
 
   int getThreadCount() const { return num_threads_; }
-  void setThreadCount(const int num_threads) { num_threads_ = num_threads; }
+  // Also sizes the pool that builds the spatial index.
+  void setThreadCount(int num_threads);
 
   // The tile grid's georeference: getFitBounds() grown by the pin-label
   // margin, so the labels hanging outward from the die edge fall inside tiles
@@ -843,6 +854,8 @@ class TileGenerator
       const std::vector<FlightLine>& flight_lines = {},
       const std::map<uint32_t, Color>* module_colors = nullptr,
       const std::map<uint32_t, Color>* group_colors = nullptr,
+      // nullptr: no focus; otherwise only these nets, so an empty set hides
+      // them all.
       const std::set<uint32_t>* focus_net_ids = nullptr,
       const std::set<uint32_t>* route_guide_net_ids = nullptr,
       double dpr = 1.0,
@@ -1053,7 +1066,11 @@ class TileGenerator
   // reload via eagerInit().  Thread-safe (mirrors chiplets_mutex_).
   bool tileCacheGet(const std::string& key,
                     std::vector<unsigned char>& out) const;
-  void tileCachePut(std::string key, std::vector<unsigned char> png) const;
+  // Stores nothing once searchRevision() has moved from `rendered_at`, read
+  // before the tile was drawn: an edit may have landed in the drawing.
+  void tileCachePut(std::string key,
+                    std::vector<unsigned char> png,
+                    uint64_t rendered_at) const;
 
   // Install (or clear with `{}`) a callback invoked after a design edit has
   // invalidated the tile cache — WebServer wires this to broadcast a
@@ -1262,6 +1279,8 @@ class TileGenerator
                         double scale,
                         double tile_scale) const;
   void computePinLabelMargin();
+  // num_threads_ if set, else the timer's thread count.
+  int effectiveThreadCount() const;
 
   odb::dbDatabase* db_;
   sta::dbSta* sta_;

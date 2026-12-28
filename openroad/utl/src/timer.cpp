@@ -68,8 +68,7 @@ DebugScopedTimer::DebugScopedTimer(double& aggregate,
 {
 }
 
-DebugScopedTimer::DebugScopedTimer(double& aggregate)
-    : Timer(), logger_(nullptr), aggregate_(&aggregate)
+DebugScopedTimer::DebugScopedTimer(double& aggregate) : aggregate_(&aggregate)
 {
 }
 

@@ -1,5 +1,4 @@
 #pragma once
-#include <array>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -37,17 +36,54 @@ struct SparseGrid
   PointT offset;
 };
 
+// Flat search-tree node stored in MazeRouteScratch::arena.
+struct SolutionNode
+{
+  CostT cost = 0;
+  int vertex = -1;
+  int prev = -1;
+};
+
+// Reusable buffers across nets in a maze pass to avoid per-net allocations.
+struct MazeRouteScratch
+{
+  // Priority-queue entry ordered by (cost, vertex) to match exact tie-breaking.
+  struct HeapEntry
+  {
+    CostT cost;
+    int vertex;
+    int node_idx;
+  };
+
+  // Sorted sparse grid coordinates and temporary per-net pin coordinates.
+  std::vector<int> xs;
+  std::vector<int> ys;
+  std::vector<int> pxs;
+  std::vector<int> pys;
+  // Maps yi * nx + xi to a pseudo-pin index, or -1 when empty. Tracks occupied
+  // indices so clearing before the next net takes O(|pins|) time.
+  std::vector<int> local_pin;
+  std::vector<int> pin_locals;
+  // Generation-stamped per-vertex Dijkstra best cost.
+  std::vector<CostT> min_costs;
+  std::vector<int> min_cost_stamp;
+  int current_stamp = 0;
+  // Flat Dijkstra solution arena and binary min-heap storage.
+  std::vector<SolutionNode> arena;
+  std::vector<HeapEntry> heap;
+};
+
 class SparseGraph
 {
  public:
-  SparseGraph(GRNet* net, const GridGraph* graph)
-      : net_(net), grid_graph_(graph)
+  SparseGraph(GRNet* net, const GridGraph* graph, MazeRouteScratch* scratch)
+      : net_(net), grid_graph_(graph), scratch_(scratch)
   {
   }
 
   void init(const GridGraphView<CostT>& wire_cost_view, const SparseGrid& grid);
-  int getNumVertices() const { return vertices_.size(); }
-  int getNumPseudoPins() const { return pseudo_pins_.size(); }
+  int getNumVertices() const { return 2 * plane_size_; }
+  int getNumPseudoPins() const { return static_cast<int>(pseudo_pins_.size()); }
   AccessPoint getPseudoPin(int pin_index) const
   {
     return pseudo_pins_[pin_index];
@@ -56,62 +92,37 @@ class SparseGraph
   int getPinVertex(const int pin_index) const { return pin_vertex_[pin_index]; }
   int getVertexPin(const int vertex) const
   {
-    auto it = vertex_pin_.find(vertex);
-    return it == vertex_pin_.end() ? -1 : it->second;
+    return vertex < plane_size_ ? scratch_->local_pin[vertex] : -1;
   }
 
-  int getNextVertex(const int vertex, const int edge_index) const
-  {
-    return edges_[vertex][edge_index];
-  }
+  GRPoint getPoint(int vertex) const;
 
-  CostT getEdgeCost(const int vertex, const int edge_index) const
-  {
-    return costs_[vertex][edge_index];
-  }
-
-  GRPoint getPoint(const int vertex) const { return vertices_[vertex]; }
+  // Evaluates the 3 incident edges of `vertex` lazily, skipping `prev_vertex`.
+  template <typename Func>
+  void forEachNeighbor(int vertex, int prev_vertex, Func&& fn) const;
 
  private:
-  int getVertexIndex(int direction, int xi, int yi) const
-  {
-    return direction * xs_.size() * ys_.size() + yi * xs_.size() + xi;
-  }
-
   GRNet* net_;
   const GridGraph* grid_graph_;
+  MazeRouteScratch* scratch_;
 
   std::vector<AccessPoint> pseudo_pins_;
-
-  std::vector<int> xs_;
-  std::vector<int> ys_;
-
-  std::vector<GRPoint> vertices_;
-  std::vector<std::array<int, 3>> edges_;
-  std::vector<std::array<CostT, 3>> costs_;
-  robin_hood::unordered_map<int, int> vertex_pin_;
   std::vector<int> pin_vertex_;
-};
 
-struct Solution
-{
-  Solution(CostT c, int v, const std::shared_ptr<Solution>& p)
-      : cost(c), vertex(v), prev(p)
-  {
-  }
-
-  const CostT cost;
-  const int vertex;
-  const std::shared_ptr<Solution> prev;
+  const GridGraphView<CostT>* wire_cost_view_ = nullptr;
+  CostT unit_via_cost_ = 0;
+  int nx_ = 0;
+  int ny_ = 0;
+  int plane_size_ = 0;
 };
 
 class MazeRoute
 {
  public:
-  MazeRoute(GRNet* net, const GridGraph* graph, utl::Logger* logger)
-      : net_(net), graph_(net, graph), logger_(logger)
-  {
-  }
+  MazeRoute(GRNet* net,
+            const GridGraph* graph,
+            utl::Logger* logger,
+            MazeRouteScratch* scratch = nullptr);
 
   void run();
   void constructSparsifiedGraph(const GridGraphView<CostT>& wire_cost_view,
@@ -123,10 +134,12 @@ class MazeRoute
 
  private:
   const GRNet* net_;
+  std::unique_ptr<MazeRouteScratch> owned_scratch_;
+  MazeRouteScratch* scratch_;
   SparseGraph graph_;
   utl::Logger* logger_;
 
-  std::vector<std::shared_ptr<Solution>> solutions_;
+  std::vector<int> solution_indices_;
 };
 
 }  // namespace grt

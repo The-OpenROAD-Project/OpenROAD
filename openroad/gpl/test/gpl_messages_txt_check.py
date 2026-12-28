@@ -17,8 +17,6 @@ expected_messages = [
     "Placed Cell Area",
     "GPL 1003",
     "Available Free Area",
-    "GPL 1017",
-    "Routability mode iteration count:",
 ]
 
 missing = [message for message in expected_messages if message not in messages]

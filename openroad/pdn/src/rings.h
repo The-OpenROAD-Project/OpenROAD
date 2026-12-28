@@ -10,6 +10,7 @@
 #include "grid.h"
 #include "grid_component.h"
 #include "odb/geom.h"
+#include "polygon.h"
 #include "shape.h"
 
 namespace odb {

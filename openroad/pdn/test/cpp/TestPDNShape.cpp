@@ -10,6 +10,7 @@
 
 #include "PdnTest.h"
 #include "connect.h"
+#include "grid.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
@@ -1288,6 +1289,43 @@ TEST_F(TestShape, PopulateMapFromDbSkipsUnfixedBPins)
   EXPECT_TRUE(map.empty());
 }
 
+// A FIXED supply-only CLASS CORE cell contributes only its non-pin routing/cut
+// OBS as blocking keepouts; pin-coincident OBS, cell pins, and non-routing/cut
+// OBS layers are omitted.
+TEST_F(TestShape, MakeInitialObstructionsReadsFixedSupplyOnlyCoreCell)
+{
+  odb::dbTechLayer* feol = odb::dbTechLayer::create(
+      tech(), "masterslice", odb::dbTechLayerType::MASTERSLICE);
+  odb::dbLib* lib
+      = odb::dbLib::create(block()->getDb(), "phys_lib", tech(), '/');
+  odb::dbMaster* cap = odb::dbMaster::create(lib, "ENDCAP_CORE");
+  cap->setType(odb::dbMasterType::CORE);
+  cap->setWidth(100);
+  cap->setHeight(200);
+  odb::dbMTerm* vss_pin = odb::dbMTerm::create(
+      cap, "VSS", odb::dbIoType::INOUT, odb::dbSigType::GROUND);
+  odb::dbMPin* mpin = odb::dbMPin::create(vss_pin);
+  odb::dbBox::create(mpin, metal1_, 0, 0, 100, 40);
+  // OBS covers both the VSS pin [0, 40] and a top keepout [160, 200].
+  odb::dbBox::create(cap, metal1_, 0, 0, 100, 40);
+  odb::dbBox::create(cap, metal1_, 0, 160, 100, 200);
+  odb::dbBox::create(cap, feol, 0, 0, 100, 200);
+  cap->setFrozen();
+
+  odb::dbInst* inst = odb::dbInst::create(block(), cap, "cap0");
+  inst->setOrigin(0, 0);
+  inst->setPlacementStatus(odb::dbPlacementStatus::LOCKED);
+  inst->findITerm("VSS")->connect(ground_);
+
+  ShapeVectorMap obs;
+  Grid::makeInitialObstructions(block(), obs, {}, {}, getLogger());
+  EXPECT_EQ(obs.count(feol), 0u);
+  ASSERT_EQ(obs.count(metal1_), 1u);
+  ASSERT_EQ(obs[metal1_].size(), 1u);
+  EXPECT_EQ(obs[metal1_][0]->getRect(), odb::Rect(0, 160, 100, 200));
+  EXPECT_EQ(obs[metal1_][0]->getNet(), nullptr);
+}
+
 // -------- generateObstruction with spacing rules --------
 
 // A layer spacing on the layer drives the dbspacing branch.
@@ -1497,10 +1535,10 @@ TEST_F(TestShape, CutAgainstSameNetPadObsOnlyCutsInsideItsSpacing)
   Shape s(metal1_, power_, odb::Rect(0, 0, 300, 50));
   s.setObstruction(odb::Rect(-20, -20, 320, 70));
 
-  auto cut_by_pad = [&](const odb::Rect& pad_rect) {
+  auto cut_by_pad = [&](const odb::Rect& pad_rect, int pad_spacing = 20) {
     auto pad = std::make_shared<Shape>(metal1_, pad_rect, Shape::kPadObs);
     pad->setNet(power_);
-    pad->setObstruction(pad_rect.bloat(20, odb::vertical));
+    pad->setObstruction(pad_rect.bloat(pad_spacing, odb::vertical));
     Shape::ObstructionTree obstructions;
     obstructions.insert(pad);
     std::vector<std::unique_ptr<Shape>> replacements;
@@ -1513,6 +1551,94 @@ TEST_F(TestShape, CutAgainstSameNetPadObsOnlyCutsInsideItsSpacing)
   EXPECT_FALSE(cut_by_pad(odb::Rect(100, 80, 200, 130)));
   // The shape reaches into the pad's spacing: a violation.
   EXPECT_TRUE(cut_by_pad(odb::Rect(100, 60, 200, 110)));
+  // When S1 (20) > S2 (10), a gap of 15 (S2 < g < S1) still violates
+  // max(S1, S2) and must cut, while a gap of 20 is legal.
+  EXPECT_TRUE(cut_by_pad(odb::Rect(100, 65, 200, 115), 10));
+  EXPECT_FALSE(cut_by_pad(odb::Rect(100, 70, 200, 120), 10));
+}
+
+// Pad metal that belongs to no net (e.g. the OBS of a fixed endcap) cuts the
+// shape only when it comes strictly within the spacing.  The two obstruction
+// boxes meet for any gap up to twice the spacing, which is legal.
+TEST_F(TestShape, CutAgainstNetlessPadObsAllowsExactSpacing)
+{
+  Shape s(metal1_, power_, odb::Rect(0, 0, 300, 50));
+  s.setObstruction(odb::Rect(-20, -20, 320, 70));
+
+  auto cut_by_pad = [&](const odb::Rect& pad_rect) {
+    auto pad = std::make_shared<Shape>(metal1_, pad_rect, Shape::kPadObs);
+    pad->setObstruction(pad_rect.bloat(20, odb::vertical));
+    Shape::ObstructionTree obstructions;
+    obstructions.insert(pad);
+    std::vector<std::unique_ptr<Shape>> replacements;
+    return s.cut(obstructions, nullptr, replacements);
+  };
+
+  // Exactly one spacing away.
+  EXPECT_FALSE(cut_by_pad(odb::Rect(100, 70, 200, 120)));
+  // Between one and two spacings away: the obstruction boxes overlap.
+  EXPECT_FALSE(cut_by_pad(odb::Rect(100, 80, 200, 130)));
+  // One unit inside the spacing.
+  EXPECT_TRUE(cut_by_pad(odb::Rect(100, 69, 200, 119)));
+}
+
+// The obstruction R-tree query compares both shapes' bloated obstruction boxes
+// (up to S1 + S2 apart), but the spacing requirement is only max(S1, S2).
+// An obstruction whose own obstruction box intersects the shape's obstruction
+// box must not cut the shape when the actual gap meets max(S1, S2).
+TEST_F(TestShape, CutSkipsObstructionWhenGapMeetsMaxSpacing)
+{
+  Shape s(metal1_, power_, odb::Rect(0, 0, 300, 50));
+  s.setObstruction(odb::Rect(-20, -20, 320, 70));  // S1 = 20
+
+  auto cut_by_obs = [&](const odb::Rect& obs_rect,
+                        int obs_spacing,
+                        std::vector<std::unique_ptr<Shape>>& replacements) {
+    auto obs = std::make_shared<Shape>(metal1_, obs_rect, Shape::kObs);
+    odb::Rect bloated;
+    obs_rect.bloat(obs_spacing, bloated);
+    obs->setObstruction(bloated);
+    Shape::ObstructionTree obstructions;
+    obstructions.insert(obs);
+    replacements.clear();
+    return s.cut(obstructions, nullptr, replacements);
+  };
+
+  std::vector<std::unique_ptr<Shape>> replacements;
+  // S2 = 30 > S1 = 20 -> max(S1, S2) = 30, S1 + S2 = 50.
+  // Perpendicular gap 35: obstruction boxes overlap (55 <= 70), but 35 >= 30.
+  EXPECT_FALSE(cut_by_obs(odb::Rect(100, 85, 200, 135), 30, replacements));
+  EXPECT_TRUE(replacements.empty());
+
+  // Perpendicular gap 30: exactly meets max(S1, S2).
+  EXPECT_FALSE(cut_by_obs(odb::Rect(100, 80, 200, 130), 30, replacements));
+  EXPECT_TRUE(replacements.empty());
+
+  // Longitudinal gap 35: obstruction boxes overlap (305 <= 320), but 35 >= 30.
+  EXPECT_FALSE(cut_by_obs(odb::Rect(335, 0, 435, 50), 30, replacements));
+  EXPECT_TRUE(replacements.empty());
+
+  // Perpendicular gap 29: 1 dbu inside max(S1, S2), so cut is required.
+  EXPECT_TRUE(cut_by_obs(odb::Rect(100, 79, 200, 129), 30, replacements));
+  std::set<odb::Rect> rects;
+  for (const auto& r : replacements) {
+    rects.insert(r->getRect());
+  }
+  EXPECT_EQ(rects,
+            (std::set<odb::Rect>{odb::Rect(0, 0, 70, 50),
+                                 odb::Rect(230, 0, 300, 50)}));
+
+  // S2 = 10 < S1 = 20 -> max(S1, S2) = 20, S1 + S2 = 30.
+  // Perpendicular gap 25: obstruction boxes overlap (65 <= 70), but 25 >= 20.
+  EXPECT_FALSE(cut_by_obs(odb::Rect(100, 75, 200, 125), 10, replacements));
+  EXPECT_TRUE(replacements.empty());
+
+  // Perpendicular gap 20: exactly meets max(S1, S2).
+  EXPECT_FALSE(cut_by_obs(odb::Rect(100, 70, 200, 120), 10, replacements));
+  EXPECT_TRUE(replacements.empty());
+
+  // Perpendicular gap 19: 1 dbu inside max(S1, S2), so cut is required.
+  EXPECT_TRUE(cut_by_obs(odb::Rect(100, 69, 200, 119), 10, replacements));
 }
 
 // A violation that spans the whole shape leaves only the obstruction's halo

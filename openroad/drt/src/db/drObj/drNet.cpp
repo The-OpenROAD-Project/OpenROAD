@@ -17,7 +17,6 @@
 #include "db/obj/frInstTerm.h"
 #include "db/obj/frNet.h"
 #include "distributed/frArchive.h"
-#include "dr/FlexDR.h"
 #include "frBaseTypes.h"
 #include "serialization.h"
 
@@ -124,29 +123,29 @@ bool drNet::isFixed() const
 template <class Archive>
 void drNet::ExtFigUpdate::serialize(Archive& ar, const unsigned int version)
 {
-  (ar) & updated_style;
-  (ar) & is_bottom_connected;
-  (ar) & is_top_connected;
-  (ar) & is_via;
+  ar & updated_style;
+  ar & is_bottom_connected;
+  ar & is_top_connected;
+  ar & is_via;
 }
 
 template <class Archive>
 void drNet::serialize(Archive& ar, const unsigned int version)
 {
-  (ar) & boost::serialization::base_object<drBlockObject>(*this);
-  (ar) & bestRouteConnFigs_;
-  (ar) & modified_;
-  (ar) & numMarkers_;
-  (ar) & numPinsIn_;
-  (ar) & markerDist_;
-  (ar) & allowRipup_;
-  (ar) & pinBox_;
-  (ar) & ripup_;
-  (ar) & numReroutes_;
-  (ar) & nRipupAvoids_;
-  (ar) & maxRipupAvoids_;
-  (ar) & inQueue_;
-  (ar) & routed_;
+  ar& boost::serialization::base_object<drBlockObject>(*this);
+  ar & bestRouteConnFigs_;
+  ar & modified_;
+  ar & numMarkers_;
+  ar & numPinsIn_;
+  ar & markerDist_;
+  ar & allowRipup_;
+  ar & pinBox_;
+  ar & ripup_;
+  ar & numReroutes_;
+  ar & nRipupAvoids_;
+  ar & maxRipupAvoids_;
+  ar & inQueue_;
+  ar & routed_;
   if (is_loading(ar)) {
     frBlockObject* obj;
     serializeBlockObject(ar, obj);
@@ -155,7 +154,7 @@ void drNet::serialize(Archive& ar, const unsigned int version)
     frBlockObject* obj = (frBlockObject*) fNet_;
     serializeBlockObject(ar, obj);
   }
-  (ar) & ext_figs_updates_;
+  ar & ext_figs_updates_;
 }
 
 // Explicit instantiations

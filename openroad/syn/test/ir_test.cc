@@ -7,6 +7,7 @@
 
 #include "gtest/gtest.h"
 #include "syn/ir/Bundle.h"
+#include "syn/ir/Const.h"
 #include "syn/ir/Graph.h"
 #include "syn/ir/Instance.h"
 #include "syn/ir/Net.h"
@@ -209,6 +210,36 @@ TEST(ValueViewTest, SliceOfSlice)
   EXPECT_EQ(s2.width(), 2u);
   EXPECT_EQ(NetTestAccess::id(s2[0]), 13u);
   EXPECT_EQ(NetTestAccess::id(s2[1]), 14u);
+}
+
+static Const constFromUint(const uint32_t value, const uint32_t width)
+{
+  std::vector<Trit> bits;
+  bits.reserve(width);
+  for (uint32_t i = 0; i < width; i++) {
+    bits.push_back(((value >> i) & 1) != 0 ? Trit::One : Trit::Zero);
+  }
+  return Const::from(std::move(bits));
+}
+
+TEST(ConstTest, UnsignedDivisionAndModulo)
+{
+  constexpr uint32_t kWidth = 4;
+  for (uint32_t a = 0; a < (1 << kWidth); a++) {
+    const Const dividend = constFromUint(a, kWidth);
+    for (uint32_t b = 1; b < (1 << kWidth); b++) {
+      const Const divisor = constFromUint(b, kWidth);
+      EXPECT_EQ(dividend.udiv(divisor).bits(),
+                constFromUint(a / b, kWidth).bits())
+          << a << " / " << b;
+      EXPECT_EQ(dividend.umod(divisor).bits(),
+                constFromUint(a % b, kWidth).bits())
+          << a << " % " << b;
+    }
+    const Const by_zero = constFromUint(0, kWidth);
+    EXPECT_EQ(dividend.udiv(by_zero).bits(), Const::undef(kWidth).bits());
+    EXPECT_EQ(dividend.umod(by_zero).bits(), Const::undef(kWidth).bits());
+  }
 }
 
 }  // namespace syn

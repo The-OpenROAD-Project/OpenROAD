@@ -50,6 +50,7 @@ class GRNet;
 class GRTreeNode;
 class BoxT;
 class PointT;
+struct MazeRouteScratch;
 
 struct Constants
 {
@@ -199,8 +200,10 @@ class CUGR
   // True if (layer_0, tile_x, tile_y) indexes an existing grid edge.
   bool isEdgeInGrid(int layer_0, int tile_x, int tile_y) const;
   // Refresh net slacks and criticalities, and demote non-critical nets so
-  // the next stage routes critical nets first.
-  void updateCriticalNets(const std::vector<int>& net_indices);
+  // the next stage routes critical nets first. Incremental routing skips this
+  // because setInitialNetSlacks() refreshes once and later stages do not
+  // update parasitics.
+  void updateCriticalNets();
   // Set each net's criticality from its slack relative to the worst slack;
   // call before demotion overwrites the slacks.
   void updateCriticality();
@@ -209,7 +212,7 @@ class CUGR
   void initLayerRC();
   // Refresh every net's slack; runs the full parasitics estimate once per
   // route(), then re-estimates only the collected rerouted nets.
-  void updateNetSlacks(const std::vector<int>& net_indices);
+  void updateNetSlacks();
   // Collect nets a stage rerouted so the next slack sweep re-estimates
   // their parasitics; call after the stage's reroute loop.
   void collectReroutedNets(const std::vector<int>& net_indices);
@@ -280,8 +283,6 @@ class CUGR
     // Per net index, finite for a relief neighbor: the longest planar route,
     // in gcells, its reroute may leave; it also must lower overflow.
     std::vector<double> relief_max_length;
-    // Refresh slacks and the critical set before a maze pass.
-    bool refresh_critical = true;
   };
   // iterativeRRR re-enters this stage, so the caller labels the debug dump.
   // Rolls back the reroutes its accept test rejects; returns the accepted
@@ -328,6 +329,17 @@ class CUGR
   double sumAddedOverflow(const std::vector<EdgeId>& edges) const;
   // Routed nets outside the candidates that use an edge, near its gcell.
   std::vector<int> findNetsOnCongestedEdges(
+      const std::vector<EdgeId>& edges,
+      const std::vector<char>& is_candidate);
+  // Marks a net's routing tree for tile index refresh before the next
+  // findNetsOnCongestedEdges() lookup.
+  void markReliefIndexDirty(int net_index);
+  // Builds or incrementally refreshes the coarse-tile relief index.
+  void refreshReliefIndex();
+  // Inserts one net's routing tree into the coarse-tile relief index.
+  void indexNetIntoReliefTiles(int net_index);
+  // Brute-force reference for findNetsOnCongestedEdges (debug self-check).
+  std::vector<int> findNetsOnCongestedEdgesBruteForce(
       const std::vector<EdgeId>& edges,
       const std::vector<char>& is_candidate) const;
   // Worst slack first, then smallest bounding box.
@@ -432,7 +444,14 @@ class CUGR
   // Per-edge overflow at the last captureOverflowBaseline; relief ignores it.
   std::vector<std::pair<EdgeId, double>> overflow_baseline_;
 
+  // Indexes routed net trees in 2x2 gcell tiles for findNetsOnCongestedEdges().
+  // Built lazily on the first overflow relief entry.
+  struct ReliefIndex;
+  std::unique_ptr<ReliefIndex> relief_index_;
+
   std::vector<int> nets_to_route_;
+  // Reusable sparse-graph and Dijkstra scratch buffers across mazeRoute calls.
+  std::unique_ptr<MazeRouteScratch> maze_scratch_;
 };
 
 }  // namespace grt

@@ -127,8 +127,10 @@ alive while its `Design` or the module-level functions (`set_thread_count`,
 
 ### The openroad wheel
 
-`bazelisk build //python/openroad:openroad_wheel` builds an abi3 wheel (CPython
-3.10 or later) that installs into any virtualenv with `pip install`.
+`bazelisk build //python/openroad:openroad_wheel` builds an abi3 wheel.
+Use `pip install` to install it in a compatible CPython virtual environment.
+For the minimum Python version and target platform, see `python_requires` and `platform` in `python/openroad/BUILD`.
+`PYTHON_STABLE_API_DEFINE` in `bazel/python_wrap_cc.bzl` sets `Py_LIMITED_API` for the C++ bindings.
 `//python/openroad:wheel_test` checks that it imports in a fresh interpreter
 without the Bazel runfiles.
 

@@ -43,6 +43,7 @@
 #include <cstring>
 
 #include "lefiDebug.hpp"
+#include "lefiDefs.hpp"
 #include "lefiKRDefs.hpp"
 
 BEGIN_LEF_PARSER_NAMESPACE

@@ -40,8 +40,8 @@ int io::Parser::getTopPinLayer()
       if (bTerm->getNet() && !bTerm->getNet()->isSpecial()) {
         for (const auto& pin : bTerm->getPins()) {
           for (const auto& fig : pin->getFigs()) {
-            topPinLayer = std::max(topPinLayer,
-                                   ((frShape*) (fig.get()))->getLayerNum());
+            topPinLayer = std::max(
+                topPinLayer, static_cast<frShape*>(fig.get())->getLayerNum());
           }
         }
       }
@@ -51,8 +51,8 @@ int io::Parser::getTopPinLayer()
         if (iTerm->getNet() && !iTerm->getNet()->isSpecial()) {
           for (const auto& pin : iTerm->getTerm()->getPins()) {
             for (const auto& fig : pin->getFigs()) {
-              topPinLayer = std::max(topPinLayer,
-                                     ((frShape*) (fig.get()))->getLayerNum());
+              topPinLayer = std::max(
+                  topPinLayer, static_cast<frShape*>(fig.get())->getLayerNum());
             }
           }
         }
@@ -491,7 +491,7 @@ void io::Parser::initCutLayerWidth()
 void io::Parser::getViaRawPriority(const frViaDef* viaDef,
                                    viaRawPriorityTuple& priority)
 {
-  bool isNotDefaultVia = !(viaDef->getDefault());
+  bool isNotDefaultVia = !viaDef->getDefault();
   bool isNotUpperAlign = false;
   bool isNotLowerAlign = false;
   using PolygonSet = std::vector<boost::polygon::polygon_90_data<int>>;
@@ -1094,8 +1094,8 @@ frCoord maxCutTableSpacing(const frLef58CutSpacingTableConstraint* con)
     }
   }
   // The table's classes may carry a side suffix, as in "VA/SIDE".
-  for (const auto& names : {rows, cols}) {
-    for (const auto& [name, idx] : names) {
+  for (const auto* names : {&rows, &cols}) {
+    for (const auto& [name, idx] : *names) {
       spc = std::max(
           spc, rule->getExactAlignedSpacing(name.substr(0, name.find('/'))));
     }

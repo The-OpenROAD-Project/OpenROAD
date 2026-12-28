@@ -28,6 +28,7 @@
 #include "ord/OpenRoad.hh"
 #include "ruler.h"
 #include "utl/Progress.h"
+#include "web/core.h"
 
 namespace odb {
 class dbDatabase;
@@ -304,7 +305,7 @@ class MainWindow : public QMainWindow, public odb::dbDatabaseObserver
  private slots:
   void setBlock(odb::dbBlock* block);
 
- private:
+ private:  // NOLINT(readability-redundant-access-specifiers)
   void createMenus();
   void createActions();
   void createToolbars();

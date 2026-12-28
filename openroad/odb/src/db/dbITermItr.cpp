@@ -8,6 +8,7 @@
 #include "dbBlock.h"
 #include "dbITerm.h"
 #include "dbInst.h"
+#include "dbModNetPinOrder.h"
 #include "dbNet.h"
 #include "dbTable.h"
 #include "odb/dbId.h"
@@ -56,6 +57,8 @@ void dbNetITermItr::reverse(dbObject* parent)
   }
 
   net->iterms_ = list;
+  relinkModNetsInFlatOrder<ITermPinLinks>(
+      list, *static_cast<_dbBlock*>(net->getOwner()));
 }
 
 uint32_t dbNetITermItr::sequential() const

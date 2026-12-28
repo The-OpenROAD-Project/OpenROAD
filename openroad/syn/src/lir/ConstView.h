@@ -2,10 +2,10 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 // The value of a 3-state constant (0, 1, x), pooled or inline. z is not a
-// constant: it comes from kTribuf and kTriJoin, and floating wires are
-// kUndriven. Encoding: bit planes (bits, x_mask) with 0 = (0, 0), 1 = (1, 0),
-// x = (0, 1); (1, 1) is normalized to x. Bit i is bit i % 64 of word i / 64;
-// bits above the width are 0.
+// constant: it is modeled structurally with kTriNet and kTriDrive, and
+// floating wires are kUndriven. Encoding: bit planes (bits, x_mask) with
+// 0 = (0, 0), 1 = (1, 0), x = (0, 1); (1, 1) is normalized to x. Bit i is bit
+// i % 64 of word i / 64; bits above the width are 0.
 
 #pragma once
 
@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "absl/base/attributes.h"
 
@@ -46,6 +47,10 @@ constexpr uint64_t constLastWordMask(int width)
   const uint32_t rem = static_cast<uint32_t>(width % 64);
   return rem == 0 ? ~uint64_t{0} : (uint64_t{1} << rem) - 1;
 }
+
+// Packs LSB-first 3-state bits into ConstView's two-plane layout
+// (`constNumWords(bits.size())` bits words followed by as many x_mask words).
+std::vector<uint64_t> packConstWords(std::span<const LogicValue> bits);
 
 // kConst objects of at most this width hold their value in the object record
 // instead of the ConstPool (Module.h, ObjFlags::inline_const).

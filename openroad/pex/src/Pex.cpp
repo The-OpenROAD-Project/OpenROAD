@@ -23,6 +23,7 @@
 #include "fsv/Stack.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "pex/ExtractOptions.h"
 #include "utl/Logger.h"
 
 namespace pex {

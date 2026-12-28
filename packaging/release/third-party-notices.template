@@ -1,0 +1,362 @@
+Third-Party Notices for OpenROAD @VERSION@
+========================================================================
+
+Source repository: @SOURCE_URL@
+
+This binary distribution of OpenROAD is distributed as a combined work
+under GPL-3.0-only because it statically links OpenSTA (GPL-3.0-or-later),
+GLPK (GPL-3.0-or-later), and Qt Charts (GPL-3.0-only). Full license texts
+are installed alongside this file in /usr/share/licenses/openroad/:
+
+  - /usr/share/licenses/openroad/copyright
+  - /usr/share/licenses/openroad/LICENSE.GPL-3.0
+  - /usr/share/licenses/openroad/LICENSE.BSD-3-Clause
+  - /usr/share/licenses/openroad/LICENSE.Apache-2.0
+  - /usr/share/licenses/openroad/LICENSE.MIT
+  - /usr/share/licenses/openroad/LICENSE.MPL-2.0
+  - /usr/share/licenses/openroad/LICENSE.Unicode-3.0
+  - /usr/share/licenses/openroad/LICENSE.Tcl
+  - /usr/share/licenses/openroad/LICENSE.ABC
+  - /usr/share/licenses/openroad/LICENSE.HarfBuzz
+  - /usr/share/licenses/openroad/LICENSE.webp
+  - /usr/share/licenses/openroad/LICENSE.CUDD
+  - /usr/share/licenses/openroad/LICENSE.yosys-slang
+  - /usr/share/licenses/openroad/LICENSE.png
+  - /usr/share/licenses/openroad/LICENSE.bzip2
+  - /usr/share/licenses/openroad/LICENSE.PCRE2
+  - /usr/share/licenses/openroad/LICENSE.DejaVu-Bitstream-Vera
+  - /usr/share/licenses/openroad/LICENSE.linenoise
+  - /usr/share/licenses/openroad/LICENSE.munkres
+  - /usr/share/licenses/openroad/LICENSE.gif-h
+  - /usr/share/licenses/openroad/LICENSE.google-icons
+  - /usr/share/licenses/openroad/LICENSE.def-lef
+  - /usr/share/licenses/openroad/THIRD-PARTY-LICENSES-WEB.txt
+
+OpenROAD includes, embeds, or statically links the following third-party
+software:
+
+------------------------------------------------------------------------
+OpenSTA (openroad/sta/*)
+License: GPL-3.0-or-later (see LICENSE.GPL-3.0)
+Website: https://github.com/The-OpenROAD-Project/OpenSTA
+Copyright (c) Parallax Software, Inc.
+
+------------------------------------------------------------------------
+GLPK (5.0)
+License: GPL-3.0-or-later (see LICENSE.GPL-3.0)
+Website: https://www.gnu.org/software/glpk/
+Copyright (C) Andrew Makhorin, Free Software Foundation, Inc.
+
+------------------------------------------------------------------------
+Qt Charts
+License: GPL-3.0-only (see LICENSE.GPL-3.0)
+Website: https://www.qt.io/
+Copyright (c) The Qt Company Ltd.
+
+------------------------------------------------------------------------
+Qt Base (Qt 6)
+License: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only (see LICENSE.GPL-3.0)
+Website: https://www.qt.io/
+Copyright (c) The Qt Company Ltd.
+Note: Qt Base also compiles bundled permissive third-party helper
+libraries from qtbase/src/3rdparty/ (double-conversion, md4c, blake2,
+forkfd, easing, rfc6234, tinycbor, siphash, emoji-segmenter).
+
+------------------------------------------------------------------------
+FreeType
+License: FTL OR GPL-2.0-or-later
+Website: https://freetype.org/
+Portions of this software are copyright (c) The FreeType Project
+(www.freetype.org). All rights reserved.
+
+------------------------------------------------------------------------
+HarfBuzz (11.0.1)
+License: Old MIT (see LICENSE.HarfBuzz)
+Website: https://harfbuzz.github.io/
+Copyright (c) HarfBuzz contributors.
+
+------------------------------------------------------------------------
+libpng (1.6.48)
+License: libpng-2.0 (see LICENSE.png)
+Website: https://www.libpng.org/pub/png/libpng.html
+Copyright (c) 1995-2025 The PNG Reference Library Authors.
+
+------------------------------------------------------------------------
+libwebp (1.6.0, Qt qwebp imageformat plugin)
+License: BSD-3-Clause (see LICENSE.webp)
+Website: https://chromium.googlesource.com/webm/libwebp
+Copyright (c) 2010 Google Inc.
+
+------------------------------------------------------------------------
+PCRE2 (10.46-DEV)
+License: BSD-3-Clause WITH PCRE2-exception (see LICENSE.PCRE2)
+Website: https://github.com/PCRE2Project/pcre2
+Copyright (c) 1997-2007 University of Cambridge; Copyright (c) 2007-2024 Philip Hazel; Copyright (c) 2009-2024 Zoltan Herczeg.
+
+------------------------------------------------------------------------
+libxcb (1.17.0)
+License: MIT (see LICENSE.MIT)
+Website: https://xcb.freedesktop.org/
+Copyright (C) 2001-2006 Bart Massey, Jamey Sharp, and Josh Triplett.
+
+------------------------------------------------------------------------
+libXau (1.0.12)
+License: MIT-open-group (see LICENSE.MIT)
+Website: https://gitlab.freedesktop.org/xorg/lib/libxau
+Copyright 1988, 1993, 1994, 1998 The Open Group.
+
+------------------------------------------------------------------------
+GLib
+License: LGPL-2.1-or-later
+Website: https://gitlab.gnome.org/GNOME/glib
+Copyright (c) The GLib Authors.
+
+------------------------------------------------------------------------
+ICU (International Components for Unicode, 76.1)
+License: Unicode-3.0 (see LICENSE.Unicode-3.0)
+Website: https://icu.unicode.org/
+Copyright (c) 2016-2024 Unicode, Inc. and others.
+
+------------------------------------------------------------------------
+TCMalloc
+License: Apache-2.0 (see LICENSE.Apache-2.0)
+Website: https://github.com/google/tcmalloc
+Copyright (c) Google LLC.
+
+------------------------------------------------------------------------
+Abseil C++
+License: Apache-2.0 (see LICENSE.Apache-2.0)
+Website: https://abseil.io/
+Copyright (c) The Abseil Authors.
+
+------------------------------------------------------------------------
+Google OR-Tools
+License: Apache-2.0 (see LICENSE.Apache-2.0)
+Website: https://developers.google.com/optimization
+Copyright (c) Google LLC.
+
+------------------------------------------------------------------------
+Protocol Buffers (33.4, including utf8_range)
+License: BSD-3-Clause and MIT (see LICENSE.BSD-3-Clause and LICENSE.MIT)
+Website: https://protobuf.dev/
+Copyright 2008 Google Inc.; Copyright (c) 2019 Yibo Cai; Copyright 2022 Google LLC.
+
+------------------------------------------------------------------------
+HiGHS (1.11.0)
+License: MIT (see LICENSE.MIT)
+Website: https://highs.dev/
+Copyright (c) 2024 HiGHS.
+
+------------------------------------------------------------------------
+SCIP Optimization Suite
+License: Apache-2.0 (see LICENSE.Apache-2.0)
+Website: https://www.scipopt.org/
+Copyright (c) Zuse Institute Berlin (ZIB).
+
+------------------------------------------------------------------------
+SoPlex (7.1.4)
+License: Apache-2.0 (see LICENSE.Apache-2.0)
+Website: https://soplex.zib.de/
+Copyright (c) Zuse Institute Berlin (ZIB).
+
+------------------------------------------------------------------------
+Kokkos (5.2.2)
+License: Apache-2.0 WITH LLVM-exception (see LICENSE.Apache-2.0)
+Website: https://github.com/kokkos/kokkos
+Copyright Contributors to the Kokkos Project.
+
+------------------------------------------------------------------------
+bliss
+License: LGPL-3.0-only
+Website: https://users.aalto.fi/~tjunttil/bliss/
+Copyright (c) Tommi Junttila and Petteri Kaski.
+
+------------------------------------------------------------------------
+COIN-OR LEMON
+License: BSL-1.0
+Website: https://lemon.cs.elte.hu/
+Copyright (c) Egervary Jeno Kombinatorikus Optimalizalasi Kutatocsoport
+(EGRES).
+
+------------------------------------------------------------------------
+Eigen (3.4.0)
+License: MPL-2.0 (see LICENSE.MPL-2.0)
+Website: https://eigen.tuxfamily.org/
+Pinned Source: https://github.com/eigen-mirror/eigen/archive/refs/tags/3.4.0.zip
+Upstream Source: https://gitlab.com/libeigen/eigen/-/tree/3.4.0
+Copyright (c) Eigen contributors.
+
+------------------------------------------------------------------------
+CUDD (3.0.0)
+License: BSD-3-Clause (see LICENSE.CUDD)
+Website: https://github.com/cuddorg/cudd
+Copyright (c) 1995-2004 Regents of the University of Colorado.
+
+------------------------------------------------------------------------
+ABC (v0.64)
+License: MIT-like UC Berkeley (see LICENSE.ABC)
+Pinned Source: https://github.com/YosysHQ/abc/archive/refs/tags/v0.64.tar.gz
+Copyright (c) The Regents of the University of California.
+
+------------------------------------------------------------------------
+yosys-slang (sv-elab 2026-11-24)
+License: ISC (see LICENSE.yosys-slang); vendored hashlib is in the public domain
+Website: https://github.com/povik/sv-elab
+Copyright (c) Martin Poviser (sv-elab); vendored hashlib by Claire Xenia Wolf (public domain).
+
+------------------------------------------------------------------------
+slang (sv-lang 12.1.0)
+License: MIT (see LICENSE.MIT)
+Website: https://sv-lang.com/
+Copyright (c) 2015-2026 Michael Popoloski.
+
+------------------------------------------------------------------------
+Tcl (9.0.4)
+License: Tcl/Tk License (see LICENSE.Tcl)
+Website: https://www.tcl-lang.org/
+Copyright (c) The Regents of the University of California, Sun
+Microsystems, Inc., Scriptics Corporation, ActiveState Corporation, and
+other parties.
+
+------------------------------------------------------------------------
+Boost C++ Libraries
+License: BSL-1.0
+Website: https://www.boost.org/
+Copyright (c) Boost contributors.
+
+------------------------------------------------------------------------
+fmt
+License: MIT (see LICENSE.MIT)
+Website: https://fmt.dev/
+Copyright (c) Victor Zverovich.
+
+------------------------------------------------------------------------
+spdlog
+License: MIT (see LICENSE.MIT)
+Website: https://github.com/gabime/spdlog
+Copyright (c) Gabi Melman.
+
+------------------------------------------------------------------------
+yaml-cpp
+License: MIT (see LICENSE.MIT)
+Website: https://github.com/jbeder/yaml-cpp
+Copyright (c) Jesse Beder.
+
+------------------------------------------------------------------------
+toml++ (tomlplusplus 3.4.0)
+License: MIT (see LICENSE.MIT)
+Website: https://marzer.github.io/tomlplusplus/
+Copyright (c) Mark Gillard.
+
+------------------------------------------------------------------------
+zlib
+License: Zlib
+Website: https://zlib.net/
+Copyright (c) Jean-loup Gailly and Mark Adler.
+
+------------------------------------------------------------------------
+bzip2 (1.0.8)
+License: bzip2-1.0.6 (see LICENSE.bzip2)
+Website: https://sourceware.org/bzip2/
+Copyright (C) 1996-2019 Julian R Seward.
+
+------------------------------------------------------------------------
+Zstandard (1.5.7)
+License: BSD-3-Clause OR GPL-2.0-only (see LICENSE.BSD-3-Clause)
+Website: https://facebook.github.io/zstd/
+Copyright (c) Meta Platforms, Inc. and affiliates.
+
+------------------------------------------------------------------------
+zstr (1.1.0)
+License: MIT (see LICENSE.MIT)
+Website: https://github.com/mateidavid/zstr
+Copyright (c) 2015 Matei David, Ontario Institute for Cancer Research.
+
+------------------------------------------------------------------------
+libdeflate (1.26)
+License: MIT (see LICENSE.MIT)
+Website: https://github.com/ebiggers/libdeflate
+Copyright (c) 2016 Eric Biggers; 2024 Google LLC.
+
+------------------------------------------------------------------------
+LLVM libc++ and OpenMP Runtime
+License: Apache-2.0 WITH LLVM-exception (see LICENSE.Apache-2.0)
+Website: https://llvm.org/
+Copyright (c) LLVM Project contributors.
+
+------------------------------------------------------------------------
+Google Material Icons (openroad/gui/resources/google_icons)
+License: Apache-2.0 (see LICENSE.google-icons and LICENSE.Apache-2.0)
+Copyright (c) 2021 Google, Inc.
+
+------------------------------------------------------------------------
+DejaVu Sans Fonts (openroad/web/fonts)
+License: Bitstream Vera Fonts License (see LICENSE.DejaVu-Bitstream-Vera)
+Website: https://dejavu-fonts.github.io/
+Copyright (c) 2003 Bitstream, Inc.
+
+------------------------------------------------------------------------
+OpenROAD Web Viewer Bundled Packages (//openroad/web:third_party_licenses)
+Full per-package license texts for the embedded browser bundle
+(golden-layout, leaflet, lit, netlistsvg, three, and dependencies) are
+installed in /usr/share/licenses/openroad/THIRD-PARTY-LICENSES-WEB.txt.
+
+------------------------------------------------------------------------
+Si2 / Cadence DEF and LEF Parsers (openroad/odb/src/def, openroad/odb/src/lef)
+License: Apache-2.0 (see LICENSE.def-lef and LICENSE.Apache-2.0)
+Copyright (c) 2012-2017 Cadence Design Systems.
+
+------------------------------------------------------------------------
+Munkres Assignment Algorithm (openroad/ppl/src/munkres)
+License: BSD-2-Clause (see LICENSE.munkres)
+Copyright (c) 2014 Markus Buehren; 2016 mcximing.
+
+------------------------------------------------------------------------
+CUGR 2.0 (openroad/grt/src/cugr)
+READ THIS LICENSE AGREEMENT CAREFULLY BEFORE USING THIS PRODUCT. BY USING THIS PRODUCT YOU INDICATE YOUR ACCEPTANCE OF THE TERMS OF THE FOLLOWING AGREEMENT. THESE TERMS APPLY TO YOU AND ANY SUBSEQUENT LICENSEE OF THIS PRODUCT.
+
+License Agreement for CUGR 2.0
+
+Copyright (c) 2023 by The Chinese University of Hong Kong
+
+All rights reserved
+
+CU-SD LICENSE (adapted from the original BSD license) Redistribution of the any code, with or without modification, are permitted provided that the conditions below are met.
+
+Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+Neither the name nor trademark of the copyright holder or the author may be used to endorse or promote products derived from this software without specific prior written permission.
+
+Users are entirely responsible, to the exclusion of the author, for compliance with (a) regulations set by owners or administrators of employed equipment, (b) licensing terms of any other software, and (c) local, national, and international regulations regarding use, including those regarding import, export, and use of encryption software.
+
+------------------------------------------------------------------------
+linenoise (third-party/linenoise)
+License: BSD-2-Clause (see LICENSE.linenoise)
+Website: https://github.com/antirez/linenoise
+Copyright (c) 2010-2023 Salvatore Sanfilippo; 2010-2013 Pieter Noordhuis.
+
+------------------------------------------------------------------------
+LodePNG (third-party/lodepng)
+License: Zlib
+Website: https://lodev.org/lodepng/
+Copyright (c) Lode Vandevenne.
+
+------------------------------------------------------------------------
+stb_truetype (third-party/stb_truetype)
+License: MIT OR Unlicense (see LICENSE.MIT)
+Website: https://github.com/nothings/stb
+Copyright (c) Sean Barrett.
+
+------------------------------------------------------------------------
+gif-h (third-party/gif-h)
+License: Unlicense (see LICENSE.gif-h)
+Website: https://github.com/charlietangora/gif-h
+Copyright (c) Charlie Tangora.
+
+------------------------------------------------------------------------
+CORE-MATH (third-party/core-math)
+License: MIT (see LICENSE.MIT)
+Website: https://core-math.gitlabpages.inria.fr/
+Copyright (c) 2022-2025 Alexei Sibidanov; CORE-MATH project (INRIA).

@@ -22,6 +22,7 @@
 #include "sta/GraphClass.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
+#include "sta/Mode.hh"
 #include "sta/Sta.hh"
 #include "utl/Logger.h"
 
@@ -230,6 +231,8 @@ class dbSta : public Sta, public odb::dbDatabaseObserver
   utl::Logger* getLogger() { return logger_; }
 
   // Sanity checkers
+  // Checks the timing graph against the database and raises an error if
+  // they disagree.
   int checkSanity();
   void checkSanityNetlistConsistency() const;
   void checkSanityDrvrVertexEdges(const Pin* pin) const;
