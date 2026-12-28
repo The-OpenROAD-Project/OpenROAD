@@ -1070,6 +1070,86 @@ TEST(RelaxDPNodeTest, DetectsOverPruningFromInadmissibleBound)
   EXPECT_EQ(curr_overpruned.getPrevNode(), prev_nodes[1].get());
 }
 
+TEST_F(MasterSwapPinAccessTest,
+       RetriesViaAccessAboveViaAccessLayerWhenPlanarExists)
+{
+  odb::dbMetalWidthViaMap* via_map = odb::dbMetalWidthViaMap::create(tech_);
+  via_map->setCutLayer(tech_->findLayer("via2"));
+  via_map->setBelowLayerWidthLow(0);
+  via_map->setBelowLayerWidthHigh(10000);
+  via_map->setAboveLayerWidthLow(0);
+  via_map->setAboveLayerWidthHigh(10000);
+  via_map->setViaName("via2_5");
+
+  odb::dbMaster* master = odb::dbMaster::create(lib_, "EDGE_M2");
+  master->setType(odb::dbMasterType::CORE);
+  master->setWidth(760);
+  master->setHeight(2800);
+  odb::dbTechLayer* m2 = tech_->findLayer("metal2");
+  odb::dbMTerm* y_term = odb::dbMTerm::create(
+      master, "Y", odb::dbIoType::OUTPUT, odb::dbSigType::SIGNAL);
+  odb::dbMPin* y_pin = odb::dbMPin::create(y_term);
+  odb::dbBox::create(y_pin, m2, 30, 500, 170, 2300);
+  master->setFrozen();
+
+  // metal2 track x=9690 sits 100 DBU from xMin=9590: via2_5 metal2 half-width
+  // (70) fits inside the cell while metal3 half-width (140) overhangs.
+  odb::dbNet::create(block_, "edge_net");
+  odb::dbInst* inst
+      = makeInst(block_,
+                 master,
+                 "edge_u",
+                 {
+                     .location = odb::Point(9590, 8400),
+                     .status = odb::dbPlacementStatus::PLACED,
+                     .iterms = {{.net_name = "edge_net", .term_name = "Y"}},
+                 });
+  makeBTerm(block_,
+            "edge_net",
+            {
+                .bpins = {
+                    {
+                        .layer_name = "metal3",
+                        .rect = odb::Rect(19800, 9600, 20000, 9740),
+                        .status = odb::dbPlacementStatus::FIRM,
+                    },
+                },
+            });
+
+  registry_ = std::make_unique<utl::ServiceRegistry>(&logger_);
+  dist_ = std::make_unique<dst::Distributed>(&logger_);
+  TritonRoute router(
+      db_.get(), &logger_, registry_.get(), dist_.get(), nullptr);
+  router.initGraphics(std::make_unique<NoGraphicsFactory>());
+  ParamStruct params;
+  params.verbose = 0;
+  params.enableViaGen = false;
+  params.viaAccessLayer = "metal1";
+  router.setParams(params);
+  router.pinAccess();
+
+  const std::vector<std::vector<odb::dbAccessPoint*>> pin_access
+      = y_pin->getPinAccess();
+  const int idx = inst->getPinAccessIdx();
+  ASSERT_GE(idx, 0);
+  ASSERT_TRUE(std::cmp_less(idx, pin_access.size()));
+
+  bool has_planar = false;
+  bool has_up = false;
+  for (odb::dbAccessPoint* ap : pin_access.at(idx)) {
+    has_planar |= ap->hasAccess(odb::dbDirection::NORTH)
+                  || ap->hasAccess(odb::dbDirection::SOUTH);
+    if (ap->hasAccess(odb::dbDirection::UP)) {
+      has_up = true;
+      const int y = ap->getPoint().y();
+      EXPECT_GE(y, 140);
+      EXPECT_LE(y, 2660);
+    }
+  }
+  EXPECT_TRUE(has_planar);
+  EXPECT_TRUE(has_up);
+}
+
 }  // namespace
 
 class GetEdgeCostLowerBoundTest : public ::testing::Test
