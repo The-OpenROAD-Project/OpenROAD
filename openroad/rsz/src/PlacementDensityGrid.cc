@@ -115,15 +115,19 @@ PlacementDensity PlacementDensityGrid::getDensity(const Point& point) const
   return getDensity(cellHolding(point));
 }
 
-PlacementDensity PlacementDensityGrid::getDensity(const Rect& region) const
+void PlacementDensityGrid::checkBuilt() const
 {
-  // Building here would race with the other threads querying.
   if (stale_) {
     logger_->error(utl::RSZ,
                    3218,
                    "The placement density grid is out of date; ensureBuilt() "
                    "must bring it up to date before a query.");
   }
+}
+
+PlacementDensity PlacementDensityGrid::getDensity(const Rect& region) const
+{
+  checkBuilt();
 
   PlacementDensity density;
   if (occupied_area_.empty() || !region.overlaps(core_)) {
@@ -139,6 +143,37 @@ PlacementDensity PlacementDensityGrid::getDensity(const Rect& region) const
     density.blocked_area = sumBins(blocked_area_, inside);
   }
   return density;
+}
+
+bool PlacementDensityGrid::isFree(const Rect& region) const
+{
+  checkBuilt();
+
+  if (occupied_area_.empty() || region.area() == 0 || !core_.contains(region)) {
+    return false;
+  }
+  // Rect::overlaps() takes a shared edge for no overlap, so a cell may abut
+  // its neighbors.
+  const BinRange range = binsCovering(region);
+  for (int y = range.y_lo; y <= range.y_hi; y++) {
+    for (int x = range.x_lo; x <= range.x_hi; x++) {
+      const size_t bin = binIndex(x, y);
+      for (const uint32_t inst_id : bin_insts_[bin]) {
+        if (inst_boxes_[inst_id].overlaps(region)) {
+          return false;
+        }
+      }
+      if (blocked_begin_.empty()) {
+        continue;
+      }
+      for (uint32_t i = blocked_begin_[bin]; i < blocked_begin_[bin + 1]; i++) {
+        if (blocked_rects_[i].overlaps(region)) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
 }
 
 double PlacementDensityGrid::sumBins(const std::vector<int64_t>& bins,
@@ -239,6 +274,9 @@ void PlacementDensityGrid::build()
   occupied_area_.clear();
   blocked_area_.clear();
   inst_boxes_.clear();
+  bin_insts_.clear();
+  blocked_begin_.clear();
+  blocked_rects_.clear();
   if (core_.dx() <= 0 || core_.dy() <= 0) {
     return;
   }
@@ -260,6 +298,7 @@ void PlacementDensityGrid::build()
       (int64_t{core_.yMax()} - bin_origin_.y() + bin_height_ - 1)
       / bin_height_);
   occupied_area_.assign(static_cast<size_t>(bin_count_x_) * bin_count_y_, 0);
+  bin_insts_.resize(occupied_area_.size());
 
   // Room for every instance id, and some to spare for the ones to come.
   const size_t inst_count = block_->getInsts().size();
@@ -327,6 +366,34 @@ void PlacementDensityGrid::buildBlockedArea(const std::vector<Rect>& halos,
   for (const Rect& rect : blocked_rects) {
     addBox(blocked_area_, rect, 1);
   }
+  fileBlockedRects(blocked_rects);
+}
+
+void PlacementDensityGrid::fileBlockedRects(const std::vector<Rect>& rects)
+{
+  // The pieces of rects, bin by bin, counted on a first pass and placed on a
+  // second.
+  const auto for_each_piece = [&](const auto& visit) {
+    for (const Rect& rect : rects) {
+      const BinRange range = binsCovering(rect);
+      for (int y = range.y_lo; y <= range.y_hi; y++) {
+        for (int x = range.x_lo; x <= range.x_hi; x++) {
+          visit(binIndex(x, y), rect.intersect(getBinRect(x, y)));
+        }
+      }
+    }
+  };
+  blocked_begin_.assign(occupied_area_.size() + 1, 0);
+  for_each_piece(
+      [this](const size_t bin, const Rect&) { blocked_begin_[bin + 1]++; });
+  for (size_t bin = 1; bin < blocked_begin_.size(); bin++) {
+    blocked_begin_[bin] += blocked_begin_[bin - 1];
+  }
+  blocked_rects_.resize(blocked_begin_.back());
+  std::vector<uint32_t> next(blocked_begin_.begin(), blocked_begin_.end() - 1);
+  for_each_piece([&](const size_t bin, const Rect& piece) {
+    blocked_rects_[next[bin]++] = piece;
+  });
 }
 
 void PlacementDensityGrid::instEdited(dbInst* inst,
@@ -357,12 +424,40 @@ void PlacementDensityGrid::updateInst(dbInst* inst,
   if (id < inst_boxes_.size()) {
     Rect& added = inst_boxes_[id];
     addBox(occupied_area_, added, -1);
+    listInst(id, added, -1);
     added = Rect();
   }
   if (status.isPlaced() && countsMaster(master)) {
     Rect& added = recordFor(id);
     added = inst->getBBox()->getBox();
     addBox(occupied_area_, added, 1);
+    listInst(id, added, 1);
+  }
+}
+
+void PlacementDensityGrid::listInst(const uint32_t inst_id,
+                                    const Rect& box,
+                                    const int sign)
+{
+  // As addBox() skips them.
+  if (box.area() == 0 || !box.overlaps(core_)) {
+    return;
+  }
+  const BinRange range = binsCovering(box.intersect(core_));
+  for (int y = range.y_lo; y <= range.y_hi; y++) {
+    for (int x = range.x_lo; x <= range.x_hi; x++) {
+      std::vector<uint32_t>& ids = bin_insts_[binIndex(x, y)];
+      if (sign > 0) {
+        ids.push_back(inst_id);
+        continue;
+      }
+      // The order means nothing, so the last id fills the hole.
+      const auto it = std::ranges::find(ids, inst_id);
+      if (it != ids.end()) {
+        *it = ids.back();
+        ids.pop_back();
+      }
+    }
   }
 }
 

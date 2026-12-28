@@ -1,0 +1,44 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: reg1
+[INFO ODB-0130]     Created 1 pins.
+[INFO ODB-0131]     Created 17 components and 92 component-terminals.
+[INFO ODB-0132]     Created 2 special nets and 34 connections.
+[INFO ODB-0133]     Created 7 nets and 30 connections.
+[INFO IFP-0001] Added 815 rows of 210 site FreePDK45_38x28_10R_NP_162NW_34O.
+[INFO IFP-0100] Die BBox:  (  0.000  0.000 ) ( 40.000 1200.000 ) um
+[INFO IFP-0101] Core BBox: (  0.000  0.000 ) ( 39.900 1141.000 ) um
+[INFO IFP-0102] Core area:                        45525.900 um^2
+[INFO IFP-0103] Total instances area:                58.254 um^2
+[INFO IFP-0104] Effective utilization:                0.001
+[INFO IFP-0105] Number of instances:                     17
+[INFO DPL-0006] Core area: 45525.90 um^2
+[INFO DPL-0007] Movable instances area: 58.25 um^2
+[INFO DPL-0008] Fixed instances area within core: 0.00 um^2
+[INFO DPL-0009] Utilization: 0.1%
+[INFO DPL-0005] Diamond search max displacement: +/- 500 sites horizontally, +/- 100 rows vertically.
+[INFO DPL-1102] Legalizing using negotiation legalizer.
+[INFO DPL-1103] Negotiation base search window: +/-20 sites horizontally, +/-5 rows vertically 
+	Automatic search window extension enabled.
+	Search window extendable up to the max displacement cap of +/-500 sites, +/-100 rows near walls.
+[INFO DPL-1104] NegotiationLegalizer DRC penalty: 5.
+[INFO DPL-0392] Negotiation cell height distribution (1 unique row-count(s)):
+[INFO DPL-0393]   height 1 row(s): 17 cells
+Detailed Placement Analysis
+---------------------------------
+legalizer            negotiation
+total moves                   0
+total displacement         11.8 u
+average displacement        0.7 u
+max displacement            2.1 u
+original HPWL            3025.8 u
+legalized HPWL           3027.6 u
+delta HPWL                    0 %
+
+Inserted 1 buffers.
+pnr_aware siting: 153 sited, 16 kept as costed, 137 moved, 110 declined; displacement mean 6535 max 9800 dbu
+pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.500 over 263 new cells (263 at the floor, 0 at the cap, 0 with no loads), 0.000 over 0 upsizes (0 at the floor, 0 at the cap)
+pnr_aware stacked sites: 0 moved within their GCell, 0 left stacked with the GCell full
+pnr_aware upsizes: 0 accepted, 0 declined for congestion, 0 declined for room
+rebuffer1  net r1q        at   19.95  996.80  congestion 0.12  clear
+added 1 cells: mean congestion 0.12, 0 in a starved band, 0 at or above 0.50, 0 illegal
+  rebuffer      1 cells, mean congestion 0.12

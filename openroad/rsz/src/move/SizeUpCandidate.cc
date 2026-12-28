@@ -52,6 +52,19 @@ void SizeUpCandidate::resolveCurrentCell()
 
 MoveResult SizeUpCandidate::applyReplacement()
 {
+  // -pnr_aware may refuse to grow the instance where it stands.
+  if (!upsizeFits(inst_, replacement_)) {
+    debugPrint(resizer_.logger(),
+               RSZ,
+               "size_up_move",
+               2,
+               "REJECT SizeUpMove {}: -pnr_aware refused {} -> {}",
+               resizer_.network()->pathName(drvr_pin_),
+               current_cell_->name(),
+               replacement_->name());
+    return rejectedMove();
+  }
+
   // Replace the current cell only after the generator has already filtered
   // legal candidates.
   if (!resizer_.replaceCell(inst_, replacement_)) {

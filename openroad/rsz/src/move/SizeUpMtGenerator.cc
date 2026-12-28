@@ -3,6 +3,7 @@
 
 #include "SizeUpMtGenerator.hh"
 
+#include <algorithm>
 #include <cstddef>
 #include <map>
 #include <memory>
@@ -10,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "BufferSiteFinder.hh"
 #include "MoveCandidate.hh"
 #include "MoveGenerator.hh"
 #include "OptimizerTypes.hh"
@@ -46,8 +48,25 @@ void SizeUpMtGenerator::prepareInputs(Target& target) const
   // Build the replacement options of the target arc here, so generate() on a
   // worker only reads the cache.
   const SelectedArc& target_arc = target.estimator_context->target().arc;
-  findSizeUpOptions(
+  const SizeUpOptions& options = findSizeUpOptions(
       target_arc.outputPort(), target_arc.scene, target_arc.min_max);
+
+  // -pnr_aware refuses an upsize where it does not fit only when it is
+  // applied. An upsize that is refused after it won its target would win
+  // again in every batch and keep the target's other moves out, so screen
+  // the replacements here.
+  target.pnr_refused_upsizes.clear();
+  if (!resizer_.pnrAware()) {
+    return;
+  }
+  sta::dbNetwork* network = resizer_.dbNetwork();
+  odb::dbInst* db_inst = network->staToDb(target.inst(resizer_));
+  BufferSiteFinder& finder = resizer_.bufferSiteFinder();
+  for (sta::LibertyCell* replacement : options.cells) {
+    if (!finder.upsizeAllowed(db_inst, network->staToDb(replacement))) {
+      target.pnr_refused_upsizes.push_back(replacement);
+    }
+  }
 }
 
 std::vector<std::unique_ptr<MoveCandidate>> SizeUpMtGenerator::generate(
@@ -73,6 +92,12 @@ std::vector<std::unique_ptr<MoveCandidate>> SizeUpMtGenerator::generate(
   std::vector<float> cost_ratios;
   for (size_t i = 0; i < replacements.size(); ++i) {
     sta::LibertyCell* replacement = replacements[i];
+    if (std::ranges::find(target.pnr_refused_upsizes, replacement)
+        != target.pnr_refused_upsizes.end()) {
+      RepairSetupProfiler::event(
+          "pnr_refused_upsizes", 1, moveName(MoveType::kSizeUp));
+      continue;
+    }
     if (!resizer_.replacementFitsInputCapBudgets(budgets, replacement)) {
       RepairSetupProfiler::event(
           "max_cap_rejects", 1, moveName(MoveType::kSizeUp));

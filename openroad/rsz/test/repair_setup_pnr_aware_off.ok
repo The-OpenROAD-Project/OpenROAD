@@ -1,0 +1,107 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: gcd
+[INFO ODB-0130]     Created 54 pins.
+[INFO ODB-0131]     Created 571 components and 2554 component-terminals.
+[INFO ODB-0132]     Created 5 special nets and 1142 connections.
+[INFO ODB-0133]     Created 528 nets and 1412 connections.
+[WARNING DPL-0037] Use remove_fillers before detailed placement.
+[INFO DPL-0006] Core area: 6398.36 um^2
+[INFO DPL-0007] Movable instances area: 669.79 um^2
+[INFO DPL-0008] Fixed instances area within core: 30.32 um^2
+[INFO DPL-0009] Utilization: 10.9%
+[INFO DPL-0005] Diamond search max displacement: +/- 500 sites horizontally, +/- 100 rows vertically.
+[INFO DPL-1102] Legalizing using negotiation legalizer.
+[INFO DPL-1103] Negotiation base search window: +/-20 sites horizontally, +/-5 rows vertically 
+	Automatic search window extension enabled.
+	Search window extendable up to the max displacement cap of +/-500 sites, +/-100 rows near walls.
+[INFO DPL-1104] NegotiationLegalizer DRC penalty: 5.
+[INFO DPL-0392] Negotiation cell height distribution (1 unique row-count(s)):
+[INFO DPL-0393]   height 1 row(s): 571 cells
+          |      Total |  Illegal |  Illegal
+Iteration | Violations |    Cells |    Sites
+---------------------------------------------
+        0 |         10 |         4 |         6
+        1 |          0 |         0 |         0
+Negotiation phase 1 converged at iteration 1.
+Detailed Placement Analysis
+---------------------------------
+legalizer            negotiation
+total moves                 432
+total displacement        496.4 u
+average displacement        0.9 u
+max displacement            3.5 u
+original HPWL            6355.6 u
+legalized HPWL           6484.5 u
+delta HPWL                    2 %
+
+pack_core: added 18784 taps, core now 89% full
+starved 7 GCell rows
+core congestion: mean 0.35 over 784 gcells
+worst slack max -0.28
+[INFO RSZ-0100] Repair move sequence: UnbufferMove SizeUpMove SwapPinsMove BufferMove CloneMove SplitLoadMove 
+[INFO RSZ-0094] Found 32 endpoints with setup violations.
+[INFO RSZ-0099] Repairing 32 out of 32 (100.00%) violating endpoints...
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.276 |       -7.3 |     32 | _869_/D
+[DEBUG RSZ-pnr_aware] the design is legalized
+[DEBUG RSZ-pnr_aware] routing congestion considered: the design is globally routed
+[DEBUG RSZ-pnr_aware] insert rebuffer1 BUF_X1 rebuffering net dpath.a_lt_b$in0\[7\] at (47.03, 47.03), congestion 0.45, density 1.00 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer2 BUF_X1 rebuffering net dpath.a_lt_b$in1\[6\] at (44.18, 38.47), congestion 1.00, density 1.00 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer3 BUF_X1 rebuffering net dpath.a_lt_b$in1\[5\] at (35.62, 52.73), congestion 0.43, density 1.00 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer4 BUF_X1 rebuffering net dpath.a_lt_b$in1\[4\] at (27.08, 55.58), congestion 0.40, density 0.98 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer5 BUF_X1 rebuffering net _187_ at (32.77, 38.47), congestion 1.00, density 1.00 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer6 BUF_X2 rebuffering net _246_ at (47.03, 55.58), congestion 0.25, density 0.95 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer7 BUF_X1 rebuffering net _246_ at (61.28, 35.62), congestion 0.38, density 0.97 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer8 BUF_X1 rebuffering net dpath.a_lt_b$in1\[13\] at (38.47, 66.97), congestion 0.33, density 0.97 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer9 BUF_X1 rebuffering net _329_ at (44.18, 61.28), congestion 1.00, density 0.91 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer10 BUF_X1 rebuffering net _175_ at (47.03, 44.18), congestion 0.15, density 0.97 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer11 BUF_X1 rebuffering net _298_ at (58.43, 49.88), congestion 1.00, density 0.91 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer12 BUF_X4 rebuffering net _187_ at (35.62, 38.47), congestion 1.00, density 1.00 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer14 BUF_X1 rebuffering net _240_ at (44.18, 55.58), congestion 0.25, density 1.00 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer16 BUF_X4 rebuffering net _354_ at (52.73, 55.58), congestion 0.25, density 1.00 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer17 BUF_X1 rebuffering net _354_ at (41.33, 58.43), congestion 0.50, density 1.00 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer19 BUF_X2 rebuffering net _354_ at (41.33, 55.58), congestion 0.40, density 1.00 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer20 BUF_X2 rebuffering net _354_ at (41.33, 55.58), congestion 0.40, density 1.00 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer21 BUF_X4 rebuffering net _354_ at (47.03, 55.58), congestion 0.40, density 1.00 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer22 BUF_X4 rebuffering net _354_ at (47.03, 55.58), congestion 0.40, density 1.00 (unsited)
+[DEBUG RSZ-pnr_aware] insert rebuffer23 BUF_X8 rebuffering net _354_ at (41.33, 55.58), congestion 0.40, density 1.00 (unsited)
+     204* |      55 |      72 |       17 |      3 |     7 |    +1.2% |   -0.150 |       -4.0 |     32 | _877_/D
+    final |      55 |      73 |       17 |      3 |     7 |    +1.2% |   -0.150 |       -4.0 |     32 | _877_/D
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0059] Removed 55 buffers.
+[INFO RSZ-0040] Inserted 17 buffers.
+[INFO RSZ-0051] Resized 73 instances: 73 up, 0 up match, 0 down, 0 VT
+[INFO RSZ-0043] Swapped pins on 7 instances.
+[INFO RSZ-0049] Cloned 3 instances.
+[WARNING RSZ-0062] Unable to repair all setup violations.
+worst slack max -0.15
+pnr_aware siting: 0 sited, 0 kept as costed, 0 moved, 0 declined; displacement mean 0 max 0 dbu
+pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.000 over 0 new cells (0 at the floor, 0 at the cap, 0 with no loads), 0.000 over 0 upsizes (0 at the floor, 0 at the cap)
+pnr_aware stacked sites: 0 moved within their GCell, 0 left stacked with the GCell full
+pnr_aware upsizes: 0 accepted, 0 declined for congestion, 0 declined for room
+clone13    net _246_      at   39.14   37.80  congestion 1.00  starved
+clone15    net _240_      at   43.32   50.40  congestion 1.00  starved
+clone18    net net20      at   26.60   51.80  congestion 0.57  clear
+rebuffer1  net dpath.a_lt_b$in0\[7\] at   47.12   47.60  congestion 0.35  clear
+rebuffer2  net dpath.a_lt_b$in1\[6\] at   44.27   37.80  congestion 1.00  starved
+rebuffer3  net dpath.a_lt_b$in1\[5\] at   35.72   53.20  congestion 0.48  clear
+rebuffer4  net dpath.a_lt_b$in1\[4\] at   27.17   56.00  congestion 0.45  clear
+rebuffer5  net _187_      at   32.87   37.80  congestion 1.00  starved
+rebuffer6  net _246_      at   47.12   56.00  congestion 0.40  clear
+rebuffer7  net _246_      at   61.37   35.00  congestion 0.43  clear
+rebuffer8  net dpath.a_lt_b$in1\[13\] at   38.57   67.20  congestion 0.29  clear
+rebuffer9  net _329_      at   44.27   61.60  congestion 1.00  starved
+rebuffer10 net _175_      at   47.12   44.80  congestion 0.19  clear
+rebuffer11 net _298_      at   58.52   50.40  congestion 1.00  starved
+rebuffer12 net _187_      at   35.72   37.80  congestion 1.00  starved
+rebuffer14 net _240_      at   44.27   56.00  congestion 0.30  clear
+rebuffer16 net net22      at   52.82   56.00  congestion 0.20  clear
+rebuffer17 net _354_      at   41.42   58.80  congestion 0.45  clear
+rebuffer20 net _354_      at   41.42   56.00  congestion 0.40  clear
+rebuffer22 net _354_      at   47.12   56.00  congestion 0.40  clear
+added 20 cells: mean congestion 0.60, 7 in a starved band, 8 at or above 0.50, 0 illegal
+  clone         3 cells, mean congestion 0.86
+  rebuffer     17 cells, mean congestion 0.55
+worst slack max -0.16

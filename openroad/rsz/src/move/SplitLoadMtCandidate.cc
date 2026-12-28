@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
+#include "BufferSiteFinder.hh"
 #include "DelayEstimator.hh"
 #include "MoveCandidate.hh"
 #include "OptimizerTypes.hh"
@@ -97,13 +99,33 @@ sta::Pin* SplitLoadMtCandidate::bufferOutputPin(sta::Instance* buffer) const
 
 MoveResult SplitLoadMtCandidate::apply()
 {
+  // Sited like the serial move, for the cell the buffer is resized to:
+  // declined when -pnr_aware finds no GCell.
+  sta::LibertyCell* sited_cell = input_->buffer_cell;
+  const std::optional<BufferSiteFinder::Site> site
+      = siteResizedBuffer(target().driver_pin,
+                          input_->drvr_loc,
+                          input_->buffer_cell,
+                          input_->resized_cell,
+                          input_->load_pins,
+                          sited_cell);
+  if (!site) {
+    debugPrint(resizer_.logger(),
+               RSZ,
+               "split_load_move",
+               2,
+               "REJECT SplitLoadMove {}: no site for the buffer",
+               resizer_.network()->pathName(target().driver_pin));
+    return rejectedMove();
+  }
+
   // The insertion takes a mutable load list, so it works on a copy.
   sta::PinSeq load_pins = input_->load_pins;
   sta::Instance* buffer
       = resizer_.insertBufferBeforeLoads(input_->drvr_net,
                                          &load_pins,
                                          input_->buffer_cell,
-                                         &input_->drvr_loc,
+                                         &site->location,
                                          "split",
                                          nullptr,
                                          odb::dbNameUniquifyType::IF_NEEDED);
@@ -125,10 +147,15 @@ MoveResult SplitLoadMtCandidate::apply()
              resizer_.network()->pathName(target().driver_pin),
              resizer_.network()->pathName(buffer));
 
+  reportSitedCell(
+      buffer,
+      "splitting net "
+          + std::string(resizer_.network()->pathName(input_->drvr_net)),
+      *site);
   // The new buffer takes the target slew of its load, and both nets drop
   // their stale parasitics.  The resize keeps the instance pins.
   sta::Pin* buffer_output = bufferOutputPin(buffer);
-  static_cast<void>(resizer_.resizeToTargetSlew(buffer_output));
+  resizeNewBuffer(buffer_output, sited_cell);
   resizer_.invalidateParasitics(input_->drvr_net);
   resizer_.invalidateParasitics(resizer_.network()->net(buffer_output));
 

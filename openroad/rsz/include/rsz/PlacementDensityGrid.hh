@@ -81,6 +81,8 @@ struct PlacementDensity
 // odb callbacks then keep the bins current through every instance create,
 // destroy, move, resize and placement status change.  So a query only costs
 // a walk over the bins it covers, however much changed since the last one.
+// Each bin also lists the counted instances and the blocked area that reach
+// into it, so isFree() can answer exactly for a region smaller than a bin.
 //
 // The box each instance added is recorded, and an update takes back exactly
 // that rather than what the db holds by then.  So the bins cannot drift,
@@ -136,6 +138,14 @@ class PlacementDensityGrid : public odb::dbBlockCallBackObj
   // A point off the die counts as in the nearest gcell.  With bins other
   // than gcells, the area covered inside the bin holding point.
   PlacementDensity getDensity(const odb::Point& point) const;
+  // Whether region, given in block coordinates, lies inside the core with
+  // no counted instance and no blocked area in it: room for a cell of that
+  // footprint as the db stands.  Exact at any size, where getDensity() of a
+  // region smaller than a bin gives only the bin's average; it costs a walk
+  // over the instances and blocked rects listed in the bins region covers.  A
+  // region with no area holds no cell, so it is not free.  A query on a grid
+  // that is out of date is an error.
+  bool isFree(const odb::Rect& region) const;
 
   // The bins as of the last build.
   int getBinWidth() const { return bin_width_; }
@@ -180,11 +190,18 @@ class PlacementDensityGrid : public odb::dbBlockCallBackObj
     int y_hi;
   };
 
+  // Errors out when the grid is out of date: building it in a query would
+  // race with the other threads querying.
+  void checkBuilt() const;
   void build();
-  // Fills blocked_area_, given the hard halos of the placed instances, and
-  // the area of the counted ones that is their own, not blocked.
+  // Fills blocked_area_ and the blocked rects of each bin, given the hard
+  // halos of the placed instances, and the area of the counted ones that is
+  // their own, not blocked.
   void buildBlockedArea(const std::vector<odb::Rect>& halos,
                         const std::vector<odb::Rect>& own_areas);
+  // Files rects, which must lie in the core and not overlap, by the bins they
+  // reach into, clipped to each.
+  void fileBlockedRects(const std::vector<odb::Rect>& rects);
 
   // Brings the grid up to date after an edit to inst, whose placement
   // status is or is about to be status.  An edit that moves the blocked area
@@ -197,6 +214,9 @@ class PlacementDensityGrid : public odb::dbBlockCallBackObj
   // Adds the area box covers in each bin to bins, or takes it away for a
   // sign of -1.
   void addBox(std::vector<int64_t>& bins, const odb::Rect& box, int sign);
+  // Lists inst_id in the bins box reaches into, the bins addBox() adds it
+  // to, or takes it off them for a sign of -1.
+  void listInst(uint32_t inst_id, const odb::Rect& box, int sign);
   // The sum of bins over region, which must lie in the core and have area.
   // A bin partly inside it adds that share of its value.
   double sumBins(const std::vector<int64_t>& bins,
@@ -246,6 +266,14 @@ class PlacementDensityGrid : public odb::dbBlockCallBackObj
   // By dbInst id, the box each instance added to the bins; empty for the
   // instances the grid does not count.
   std::vector<odb::Rect> inst_boxes_;
+  // By bin, the ids of the instances whose box in inst_boxes_ reaches into
+  // it, in no order.
+  std::vector<std::vector<uint32_t>> bin_insts_;
+  // The blocked area as rects clipped to the bins, bin after bin: bin i holds
+  // blocked_rects_[blocked_begin_[i]] up to blocked_rects_[blocked_begin_[i +
+  // 1]].  Both are empty when there is no blocked area anywhere.
+  std::vector<uint32_t> blocked_begin_;
+  std::vector<odb::Rect> blocked_rects_;
 };
 
 }  // namespace rsz

@@ -290,6 +290,7 @@ sta::define_cmd_args "repair_timing" {[-setup] [-hold] [-repair_power]\
                                         [-max_utilization util] \
                                         [-match_cell_footprint] \
                                         [-max_repairs_per_pass max_repairs_per_pass]\
+                                        [-pnr_aware]\
                                         [-verbose]}
 
 proc repair_timing { args } {
@@ -304,7 +305,7 @@ proc repair_timing { args } {
     flags {-setup -hold -repair_power -allow_setup_violations -skip_pin_swap -skip_gate_cloning \
              -skip_size_down -skip_buffering -skip_buffer_removal -skip_buffer_to_inverters \
              -skip_last_gasp -skip_vt_swap -skip_crit_vt_swap -skip_crpr \
-             -match_cell_footprint -verbose}
+             -match_cell_footprint -verbose -pnr_aware}
 
   if { [info exists keys(-libraries)] } {
     utl::warn RSZ 63 "-libraries is deprecated and its value is ignored."
@@ -464,11 +465,15 @@ proc repair_timing { args } {
   set repaired_setup 0
   set repaired_hold 0
   if { $recover_power_percent >= 0 } {
+    # Power recovery adds no cells, so -pnr_aware does not apply.
+    rsz::set_pnr_aware 0
     set recovered_power [rsz::recover_power $recover_power_percent $match_cell_footprint $verbose]
   } else {
     # Restore the command-entry CRPR setting after setup and hold repair.
     set entry_crpr_enabled [sta::crpr_enabled]
     set repair_crpr_enabled [expr { $entry_crpr_enabled && !$skip_crpr }]
+    # Placement/routing-aware optimization, for this call only.
+    rsz::set_pnr_aware [info exists flags(-pnr_aware)]
     try {
       if { $setup } {
         if { $skip_crpr } {
@@ -500,6 +505,7 @@ proc repair_timing { args } {
           $vt_budget_cells $vt_budget_groups $vt_budget_percents $verbose
       }
     } finally {
+      rsz::set_pnr_aware 0
       if { [sta::crpr_enabled] != $entry_crpr_enabled } {
         sta::set_crpr_enabled $entry_crpr_enabled
       }

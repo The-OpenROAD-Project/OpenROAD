@@ -4,8 +4,11 @@
 #include "SplitLoadCandidate.hh"
 
 #include <memory>
+#include <optional>
+#include <string>
 #include <utility>
 
+#include "BufferSiteFinder.hh"
 #include "MoveCandidate.hh"
 #include "OptimizerTypes.hh"
 #include "db_sta/dbSta.hh"
@@ -41,12 +44,13 @@ MoveResult SplitLoadCandidate::apply()
   return applySplitBuffer();
 }
 
-int SplitLoadCandidate::resizeInsertedBuffer(sta::Instance* buffer) const
+void SplitLoadCandidate::resizeInsertedBuffer(
+    sta::Instance* buffer,
+    sta::LibertyCell* sited_cell) const
 {
   sta::LibertyPort *input, *output;
   buffer_cell_->bufferPorts(input, output);
-  sta::Pin* buffer_out_pin = resizer_.network()->findPin(buffer, output);
-  return resizer_.resizeToTargetSlew(buffer_out_pin);
+  resizeNewBuffer(resizer_.network()->findPin(buffer, output), sited_cell);
 }
 
 void SplitLoadCandidate::invalidateAffectedParasitics(
@@ -61,11 +65,32 @@ void SplitLoadCandidate::invalidateAffectedParasitics(
 
 MoveResult SplitLoadCandidate::applySplitBuffer()
 {
+  // Splitting a load is discretionary, like rebuffering: with -pnr_aware the
+  // buffer is sited the same way, and the move is declined when no GCell
+  // qualifies. The buffer is resized to its load afterwards, so it is sited
+  // for the cell it should end with.
+  const sta::PinSeq loads(load_pins_->begin(), load_pins_->end());
+  sta::LibertyCell* resized
+      = resizer_.pnrAware() ? resizedBufferCell(buffer_cell_, drvr_loc_, loads)
+                            : buffer_cell_;
+  sta::LibertyCell* sited_cell = buffer_cell_;
+  const std::optional<BufferSiteFinder::Site> site = siteResizedBuffer(
+      target_.driver_pin, drvr_loc_, buffer_cell_, resized, loads, sited_cell);
+  if (!site) {
+    debugPrint(resizer_.logger(),
+               RSZ,
+               "split_load_move",
+               2,
+               "REJECT SplitLoadMove {}: no site for the buffer",
+               resizer_.network()->pathName(target_.driver_pin));
+    return rejectedMove();
+  }
+
   sta::Instance* buffer
       = resizer_.insertBufferBeforeLoads(drvr_net_,
                                          load_pins_.get(),
                                          buffer_cell_,
-                                         &drvr_loc_,
+                                         &site->location,
                                          "split",
                                          nullptr,
                                          odb::dbNameUniquifyType::IF_NEEDED);
@@ -87,7 +112,12 @@ MoveResult SplitLoadCandidate::applySplitBuffer()
              resizer_.network()->pathName(target_.driver_pin),
              resizer_.network()->pathName(buffer));
 
-  static_cast<void>(resizeInsertedBuffer(buffer));
+  reportSitedCell(
+      buffer,
+      "splitting net " + std::string(resizer_.network()->pathName(drvr_net_)),
+      *site);
+  // The buffer is not moved after it is resized, as with an upsize.
+  resizeInsertedBuffer(buffer, sited_cell);
   invalidateAffectedParasitics(buffer);
 
   return {

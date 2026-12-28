@@ -10,10 +10,12 @@
 #include <utility>
 #include <vector>
 
+#include "BufferSiteFinder.hh"
 #include "DelayEstimator.hh"
 #include "MoveCandidate.hh"
 #include "MoveGenerator.hh"
 #include "OptimizerTypes.hh"
+#include "RepairSetupProfiler.hh"
 #include "SplitLoadMtCandidate.hh"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
@@ -30,8 +32,11 @@
 #include "sta/NetworkClass.hh"
 #include "sta/Path.hh"
 #include "sta/Transition.hh"
+#include "utl/Logger.h"
 
 namespace rsz {
+
+using utl::RSZ;
 
 namespace {
 
@@ -234,8 +239,28 @@ void SplitLoadMtGenerator::prepareInputs(Target& target) const
     return;
   }
 
-  // The split model charges the moved loads their new arrival.
   input.drvr_loc = resizer.dbNetwork()->location(drvr_pin);
+
+  // -pnr_aware declines a buffer that apply() finds no GCell for.  A split
+  // that is declined after it won its target would win again in every batch
+  // and keep the target's other moves out, so screen it here with the siting
+  // apply() uses.
+  if (!resizer.bufferSiteFinder().newCellAllowed(
+          input.drvr_loc,
+          resizer.dbNetwork()->staToDb(input.buffer_cell),
+          pnrDriverLoadBoxes(resizer, drvr_pin, input.load_pins))) {
+    RepairSetupProfiler::event(
+        "pnr_refused_splits", 1, moveName(MoveType::kSplitLoad));
+    debugPrint(resizer.logger(),
+               RSZ,
+               "split_load_move",
+               2,
+               "SKIP SplitLoadMove {}: no site for the buffer",
+               resizer.network()->pathName(drvr_pin));
+    return;
+  }
+
+  // The split model charges the moved loads their new arrival.
   const SelectedArc& arc = target.estimator_context->target().arc;
   buildLoadSplitModel(resizer,
                       arc,

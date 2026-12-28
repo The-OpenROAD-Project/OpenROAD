@@ -27,7 +27,8 @@ namespace rsz {
 // apply() creates the clone, copies all input connections, rewires the
 // selected load pins to the clone output, and updates parasitic estimates.
 // The clone placement (clone_loc_) is pre-computed by the generator as the
-// centroid of the moved loads.  Single-threaded only; mutates OpenDB.
+// centroid of the moved loads; -pnr_aware sites the clone from there.
+// Single-threaded only; mutates OpenDB.
 class CloneCandidate : public MoveCandidate
 {
  public:

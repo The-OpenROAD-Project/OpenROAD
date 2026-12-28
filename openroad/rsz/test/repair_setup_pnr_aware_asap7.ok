@@ -1,0 +1,64 @@
+[INFO ODB-0227] LEF file: asap7/asap7_tech_1x_201209.lef, created 30 layers, 9 vias
+[INFO ODB-0227] LEF file: asap7/asap7sc7p5t_28_R_1x_220121a.lef, created 212 library cells
+[INFO ODB-0394] Duplicate site asap7sc7p5t in asap7sc7p5t_28_L_1x_220121a already seen in asap7sc7p5t_28_R_1x_220121a
+[INFO ODB-0227] LEF file: asap7/asap7sc7p5t_28_L_1x_220121a.lef, created 212 library cells
+[INFO ODB-0394] Duplicate site asap7sc7p5t in asap7sc7p5t_28_SL_1x_220121a already seen in asap7sc7p5t_28_R_1x_220121a
+[INFO ODB-0227] LEF file: asap7/asap7sc7p5t_28_SL_1x_220121a.lef, created 212 library cells
+[INFO ODB-0128] Design: gcd
+[INFO ODB-0130]     Created 54 pins.
+[INFO ODB-0131]     Created 316 components and 1738 component-terminals.
+[INFO ODB-0133]     Created 375 nets and 1106 connections.
+worst slack max -172.67
+[INFO RSZ-0100] Repair move sequence: BufferMove SplitLoadMove 
+[INFO RSZ-0094] Found 40 endpoints with setup violations.
+[INFO RSZ-0099] Repairing 40 out of 40 (100.00%) violating endpoints...
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% | -172.671 |    -5016.9 |     40 | dpath.b_reg.out\[3\]$_DFFE_PP_/D
+[DEBUG RSZ-pnr_aware] the design is legalized
+[DEBUG RSZ-pnr_aware] routing congestion considered: the design is globally routed
+[DEBUG RSZ-pnr_aware] insert split HB3xp67_ASAP7_75t_R splitting net _036_ at (6.37, 3.51), congestion 0.09, density 0.69
+[DEBUG RSZ-pnr_aware] insert split1 HB3xp67_ASAP7_75t_R splitting net _036_ at (5.02, 1.62), congestion 0.14, density 0.69
+[DEBUG RSZ-pnr_aware] insert rebuffer2 BUFx3_ASAP7_75t_R rebuffering net _036_ at (3.13, 4.05), congestion 0.11, density 0.73
+      43* |       0 |       0 |        3 |      0 |     0 |    +0.6% |  -65.563 |    -1775.4 |     40 | dpath.b_reg.out\[10\]$_DFFE_PP_/D
+    final |       0 |       0 |        3 |      0 |     0 |    +0.6% |  -65.563 |    -1775.4 |     40 | dpath.b_reg.out\[10\]$_DFFE_PP_/D
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0045] Inserted 3 buffers, 2 to split loads.
+[WARNING RSZ-0062] Unable to repair all setup violations.
+worst slack max -65.56
+rebuffer2                    BUFx3_ASAP7_75t_R        at   3.132   4.050  overlaps _215_/_149_
+split                        BUFx2_ASAP7_75t_R        at   6.372   3.510  overlaps dpath.a_reg.out\[14\]$_DFFE_PP_
+split1                       BUFx2_ASAP7_75t_R        at   5.022   1.620  overlaps dpath.b_reg.out\[9\]$_DFFE_PP_
+added 3 cells: 0 off a row origin, 0 off the site grid, 3 overlapping an existing cell, 0 sharing an origin with another new cell
+  rebuffer      1 cells, 1 not in empty space
+  split         2 cells, 2 not in empty space
+[INFO DPL-0006] Core area: 43.39 um^2
+[INFO DPL-0007] Movable instances area: 38.80 um^2
+[INFO DPL-0008] Fixed instances area within core: 0.00 um^2
+[INFO DPL-0009] Utilization: 89.4%
+[INFO DPL-0005] Diamond search max displacement: +/- 500 sites horizontally, +/- 100 rows vertically.
+[INFO DPL-1102] Legalizing using negotiation legalizer.
+[INFO DPL-1103] Negotiation base search window: +/-20 sites horizontally, +/-5 rows vertically 
+	Automatic search window extension enabled.
+	Search window extendable up to the max displacement cap of +/-500 sites, +/-100 rows near walls.
+[INFO DPL-1104] NegotiationLegalizer DRC penalty: 5.
+[INFO DPL-0392] Negotiation cell height distribution (1 unique row-count(s)):
+[INFO DPL-0393]   height 1 row(s): 319 cells
+          |      Total |  Illegal |  Illegal
+Iteration | Violations |    Cells |    Sites
+---------------------------------------------
+        0 |         36 |         6 |        30
+        1 |          0 |         0 |         0
+Negotiation phase 1 converged at iteration 1.
+Detailed Placement Analysis
+---------------------------------
+legalizer            negotiation
+total moves                 183
+total displacement          1.9 u
+average displacement        0.0 u
+max displacement            0.7 u
+original HPWL             679.5 u
+legalized HPWL            679.7 u
+delta HPWL                    0 %
+

@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "BufferSiteFinder.hh"
 #include "BufferedNet.hh"
 #include "OptimizerTypes.hh"
 #include "absl/container/flat_hash_map.h"
@@ -705,8 +706,9 @@ class Rebuffer : public sta::dbStaState
   sta::Delay characterizationDelay(BufferSize& size, float load_cap);
   void findLongWireAsymptotics(int layer, Rebuffer::BufferSize& size);
 
-  // `size` at `location` driving `head` through a wire on `layer`; nullptr
-  // when it cannot drive that load.
+  // `size` at `location`, or where -pnr_aware sites it (see
+  // adjustBufferLocation()), driving `head` through a wire on `layer`; nullptr
+  // when it cannot drive that load or -pnr_aware declines it.
   BufferedNetPtr bufferAt(const BufferedNetPtr& head,
                           odb::Point location,
                           int layer,
@@ -714,7 +716,7 @@ class Rebuffer : public sta::dbStaState
   // `count` buffers of `size` evenly spaced from `head` toward
   // `target_location`, except that the stage reaching `target_location` is
   // `upstream_fraction` of the others; nullptr when a buffer cannot drive
-  // its stage.
+  // its stage or -pnr_aware declines one.
   BufferedNetPtr evenlySpacedChain(const BufferedNetPtr& head,
                                    odb::Point target_location,
                                    int layer,
@@ -728,6 +730,30 @@ class Rebuffer : public sta::dbStaState
   bool hasTopLevelOutputPort(sta::Net* net);
   int rebufferPin(const sta::Pin* drvr_pin,
                   std::vector<sta::Instance*>* inserted_buffers = nullptr);
+
+  ////////////////////////////////////////////////////////////////
+  // PNR-aware rebuffering.  All of this is inert unless
+  // `repair_timing -pnr_aware` is given on a globally routed design.
+
+  // Site for a buffer costed at `desired` that drives `driven`: the emptiest
+  // GCell near it inside driverLoadBoxes(`driven`) at or under the ceiling
+  // their mean congestion sets, with room for it (see
+  // BufferSiteFinder::siteInBox()). Nothing when no GCell qualifies, and the
+  // caller drops the candidate.
+  std::optional<odb::Point> adjustBufferLocation(const odb::Point& desired,
+                                                 sta::LibertyCell* buffer_cell,
+                                                 const BufferedNetPtr& driven);
+
+  // The boxes between the net's driver and the pins a buffer driving `driven`
+  // would drive: its loads, and the inputs of the buffers below it. Nothing
+  // without a driver location or a pin.
+  std::optional<BufferSiteFinder::DriverLoadBoxes> driverLoadBoxes(
+      const BufferedNetPtr& driven) const;
+
+  // Whether a pin left with no buffering solution is expected rather than worth
+  // a warning: true under -pnr_aware, which declines candidates with nowhere
+  // acceptable to stand.
+  bool pnrDeclinesCandidates() const;
 
   utl::Logger* logger_ = nullptr;
   sta::dbNetwork* db_network_ = nullptr;
@@ -763,6 +789,9 @@ class Rebuffer : public sta::dbStaState
   std::array<sta::ArcDelay, sta::RiseFall::index_count> uncached_gate_delays_;
 
   sta::Pin* pin_ = nullptr;
+  // Where pin_ stands, one corner of driverLoadBoxes(). Held per planner, since
+  // worker planners plan different nets at the same time.
+  std::optional<odb::Point> siting_drvr_loc_;
   float fanout_limit_ = 0.0f;
   float drvr_pin_max_slew_ = 0.0f;
   // The net's clock -data_path/-clock_path slew limit (INF if none), applied to
