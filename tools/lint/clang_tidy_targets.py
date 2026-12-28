@@ -46,8 +46,11 @@ SETUP_DIR = "tools/lint/"
 
 # The extensions that aspect_rules_lint passes to clang-tidy.
 SOURCE_EXTS = {".c", ".cc", ".cpp", ".cxx"}
-HEADER_EXTS = {".h", ".hh", ".hpp", ".inl"}
+HEADER_EXTS = {".h", ".hh", ".hpp", ".inc", ".inl"}
 LINT_KINDS = {"cc_binary", "cc_library", "cc_test"}
+
+# The clang-tidy action of aspect_rules_lint, also the suffix of its report.
+LINT_MNEMONIC = "AspectRulesLintClangTidy"
 
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.MULTILINE)
 
@@ -73,11 +76,43 @@ def label_to_path(label):
     return label.removeprefix("//").replace(":", "/").lstrip("/")
 
 
-def parse_targets(query_output):
+def parse_lint_actions(aquery_output):
+    """Read the clang-tidy actions from `bazel aquery` jsonproto output.
+
+    Returns {target: the source files clang-tidy runs on}. Bazel has already
+    resolved select() and aliases here, and left out incompatible targets.
+    """
+    graph = json.loads(aquery_output)
+    labels = {t["id"]: t["label"] for t in graph.get("targets", [])}
+    artifacts = {a["id"]: a["pathFragmentId"] for a in graph.get("artifacts", [])}
+    fragments = {f["id"]: f for f in graph.get("pathFragments", [])}
+
+    def path_of(artifact):
+        parts = []
+        fragment = artifacts[artifact]
+        while fragment:
+            parts.append(fragments[fragment]["label"])
+            fragment = fragments[fragment].get("parentId")
+        return "/".join(reversed(parts))
+
+    linted = collections.defaultdict(set)
+    for action in graph.get("actions", []):
+        label = labels[action["targetId"]]
+        # A report is at <package>/<name>_rules_lint/<source>.<mnemonic>.out.
+        report_dir = f"/{label.split(':')[1]}_rules_lint/"
+        report = path_of(action["primaryOutputId"]).partition(report_dir)[2]
+        source = report.partition(f".{LINT_MNEMONIC}.")[0]
+        if source:
+            linted[label].add(source)
+    return dict(linted)
+
+
+def parse_targets(query_output, linted):
     """Read `bazel query` streamed_jsonproto output.
 
-    Returns ({lintable target: its files}, {include path: file}). The second
-    covers headers that include_prefix gives a path unlike their real one.
+    linted is the result of parse_lint_actions. Returns ({linted target: its
+    linted sources and its headers}, {include path: file}). The second covers
+    headers that include_prefix gives a path unlike their real one.
     """
     rules = {}
     for line in query_output.splitlines():
@@ -86,7 +121,13 @@ def parse_targets(query_output):
         rules[rule["name"]] = (rule["ruleClass"], attrs)
 
     def values(attrs, name):
-        return attrs.get(name, {}).get("stringListValue", [])
+        attr = attrs.get(name, {})
+        result = list(attr.get("stringListValue", []))
+        # A select() has its values here, for every branch.
+        for element in attr.get("selectorList", {}).get("elements", []):
+            for entry in element.get("entries", []):
+                result += entry.get("stringListValue", [])
+        return result
 
     def expand(labels, seen):
         files = set()
@@ -101,14 +142,14 @@ def parse_targets(query_output):
     targets = {}
     aliases = {}
     for name, (kind, attrs) in rules.items():
-        tags = values(attrs, "tags")
-        # `...` leaves out manual targets, and the aspect no-lint ones.
-        if kind not in LINT_KINDS or "manual" in tags or "no-lint" in tags:
+        if kind not in LINT_KINDS:
             continue
-        labels = []
-        for attr in ("srcs", "hdrs", "textual_hdrs"):
-            labels += values(attrs, attr)
-        targets[name] = expand(labels, set())
+        if name in linted:
+            labels = []
+            for attr in ("srcs", "hdrs", "textual_hdrs"):
+                labels += values(attrs, attr)
+            headers = filter(is_header, expand(labels, set()))
+            targets[name] = linted[name].union(headers)
 
         prefix = attrs.get("include_prefix", {}).get("stringValue")
         if prefix:
@@ -165,10 +206,8 @@ def select_targets(changed, targets, aliases, contents):
     """Return (targets to lint, changed files that no target can lint)."""
     owners = collections.defaultdict(set)
     for name, files in targets.items():
-        # clang-tidy has nothing to run on in a header-only target.
-        if any(is_source(path) for path in files):
-            for path in files:
-                owners[path].add(name)
+        for path in files:
+            owners[path].add(name)
 
     selected = set()
     for path in changed:
@@ -231,15 +270,24 @@ def main():
         print("No C++ changes to lint", file=sys.stderr)
         return
 
+    bazel = shutil.which("bazelisk") or "bazel"
     kinds = "|".join(sorted(LINT_KINDS | {"filegroup"}))
     scope = "//openroad/... + //third-party/... - //openroad/sta/..."
+    aquery = run(
+        bazel,
+        "aquery",
+        "--config=lint",
+        "--output=jsonproto",
+        "--noinclude_commandline",
+        f'mnemonic("{LINT_MNEMONIC}", {scope})',
+    )
     query = run(
-        shutil.which("bazelisk") or "bazel",
+        bazel,
         "query",
         "--output=streamed_jsonproto",
         f'kind("({kinds}) rule", {scope})',
     )
-    targets, aliases = parse_targets(query)
+    targets, aliases = parse_targets(query, parse_lint_actions(aquery))
     selected, unlinted = select_targets(changed, targets, aliases, read_sources())
     for path in unlinted:
         print(f"::warning::No lint target covers {path}", file=sys.stderr)

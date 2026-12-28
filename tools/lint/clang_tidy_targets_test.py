@@ -10,18 +10,47 @@ import clang_tidy_targets as ctt
 
 
 def rule(name, kind="cc_library", **attrs):
-    attributes = [
-        {"name": k, "stringValue" if isinstance(v, str) else "stringListValue": v}
-        for k, v in attrs.items()
-    ]
+    keys = {str: "stringValue", list: "stringListValue", dict: "selectorList"}
+    attributes = [{"name": k, keys[type(v)]: v} for k, v in attrs.items()]
     return json.dumps(
         {"rule": {"name": name, "ruleClass": kind, "attribute": attributes}}
     )
 
 
+class ParseLintActionsTest(unittest.TestCase):
+    def test_reads_sources_from_report_paths(self):
+        directories = ["bazel-out", "m", "a_rules_lint", "m", "src"]
+        fragments = [{"id": 1, "label": directories[0]}]
+        for i, label in enumerate(directories[1:], 2):
+            fragments.append({"id": i, "label": label, "parentId": i - 1})
+        artifacts = []
+        for i, name in enumerate(("x.cc", "y.cc"), 6):
+            label = f"{name}.AspectRulesLintClangTidy.out"
+            fragments.append({"id": i, "label": label, "parentId": 5})
+            artifacts.append({"id": i, "pathFragmentId": i})
+        graph = {
+            "targets": [{"id": 1, "label": "//m:a"}],
+            "artifacts": artifacts,
+            "pathFragments": fragments,
+            "actions": [
+                {"targetId": 1, "primaryOutputId": 6},
+                {"targetId": 1, "primaryOutputId": 7},
+            ],
+        }
+        self.assertEqual(
+            ctt.parse_lint_actions(json.dumps(graph)),
+            {"//m:a": {"m/src/x.cc", "m/src/y.cc"}},
+        )
+
+    def test_no_actions(self):
+        self.assertEqual(ctt.parse_lint_actions("{}"), {})
+
+
 class ParseTargetsTest(unittest.TestCase):
+    LINTED = {"//m:a": {"m/src/a.cc"}}
+
     def parse(self, *rules):
-        return ctt.parse_targets("\n".join(rules))[0]
+        return ctt.parse_targets("\n".join(rules), self.LINTED)[0]
 
     def test_collects_sources_and_headers(self):
         targets = self.parse(
@@ -33,15 +62,29 @@ class ParseTargetsTest(unittest.TestCase):
         targets = self.parse(
             rule("//m:a", srcs=["//m:outer"]),
             rule("//m:outer", "filegroup", srcs=["//m:inner"]),
-            rule("//m:inner", "filegroup", srcs=["//m:a.cc"]),
+            rule("//m:inner", "filegroup", srcs=["//m:a.hh"]),
         )
-        self.assertEqual(targets, {"//m:a": {"m/a.cc"}})
+        self.assertEqual(targets, {"//m:a": {"m/src/a.cc", "m/a.hh"}})
 
-    def test_skips_manual_and_no_lint(self):
-        targets = self.parse(
-            rule("//m:a", srcs=["//m:a.cc"], tags=["manual"]),
-            rule("//m:b", srcs=["//m:a.cc"], tags=["no-lint"]),
+    def test_reads_headers_in_select(self):
+        srcs = {
+            "elements": [
+                {"entries": [{"stringListValue": ["//m:a.hh"]}]},
+                {
+                    "entries": [
+                        {"stringListValue": ["//m:gpu.hh", "//m:gpu.cc"]},
+                        {"stringListValue": ["//m:cpu.hh"]},
+                    ]
+                },
+            ]
+        }
+        self.assertEqual(
+            self.parse(rule("//m:a", srcs=srcs)),
+            {"//m:a": {"m/src/a.cc", "m/a.hh", "m/gpu.hh", "m/cpu.hh"}},
         )
+
+    def test_skips_targets_without_lint_actions(self):
+        targets = self.parse(rule("//m:gpu", srcs=["//m:gpu.cc"], hdrs=["//m:a.hh"]))
         self.assertEqual(targets, {})
 
     def test_include_prefix(self):
@@ -52,7 +95,8 @@ class ParseTargetsTest(unittest.TestCase):
                     hdrs=["//m:src/ir/net.hh"],
                     include_prefix="syn/ir",
                     strip_include_prefix=strip,
-                )
+                ),
+                {},
             )
             self.assertEqual(aliases, {"syn/ir/net.hh": "m/src/ir/net.hh"})
 
@@ -63,7 +107,6 @@ class ParseTargetsTest(unittest.TestCase):
 class SelectTargetsTest(unittest.TestCase):
     TARGETS = {
         "//m:lib": {"m/lib.cc", "m/lib.hh", "m/private.hh"},
-        "//m:hdr": {"m/only.hh"},
         "//m:user": {"m/user.cc"},
         "//n:far": {"n/far.cc"},
     }
@@ -119,6 +162,10 @@ class PathTest(unittest.TestCase):
         self.assertTrue(ctt.in_scope("openroad/odb/a.cc"))
         self.assertFalse(ctt.in_scope("openroad/sta/a.cc"))
         self.assertFalse(ctt.in_scope("test/a.cc"))
+
+    def test_header_extensions(self):
+        self.assertTrue(ctt.is_header("openroad/odb/src/db/dbTable.inc"))
+        self.assertFalse(ctt.is_header("openroad/odb/src/db/dbTable.cpp"))
 
     def test_setup(self):
         self.assertTrue(ctt.is_setup(".clang-tidy"))
