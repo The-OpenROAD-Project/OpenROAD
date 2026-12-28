@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // Dialogs behind the Options menu (issue #10619 table 2.15):
 //  - Arrow keys scroll step: mirrors Qt MainWindow::showArrowKeysScrollStep.

@@ -1,0 +1,45 @@
+[ERROR RCX-0542] rc_estimate needs a technology; read a LEF.
+[INFO ODB-0227] LEF file: sky130hs/sky130hs.tlef, created 13 layers, 25 vias
+li1 Metal 1 Corner 0 LO_Bound
+li1 Metal 1 Corner 0 HI_Bound
+li1 Metal 1 Corner 1 LO_Bound
+li1 Metal 1 Corner 1 HI_Bound
+li1 Metal 1 Corner 2 LO_Bound
+li1 Metal 1 Corner 2 HI_Bound
+met1 Metal 2 Corner 0 LO_Bound
+met1 Metal 2 Corner 0 HI_Bound
+met1 Metal 2 Corner 1 LO_Bound
+met1 Metal 2 Corner 1 HI_Bound
+met1 Metal 2 Corner 2 LO_Bound
+met1 Metal 2 Corner 2 HI_Bound
+met2 Metal 3 Corner 0 LO_Bound
+met2 Metal 3 Corner 0 HI_Bound
+met2 Metal 3 Corner 1 LO_Bound
+met2 Metal 3 Corner 1 HI_Bound
+met2 Metal 3 Corner 2 LO_Bound
+met2 Metal 3 Corner 2 HI_Bound
+met3 Metal 4 Corner 0 LO_Bound
+met3 Metal 4 Corner 0 HI_Bound
+met3 Metal 4 Corner 1 LO_Bound
+met3 Metal 4 Corner 1 HI_Bound
+met3 Metal 4 Corner 2 LO_Bound
+met3 Metal 4 Corner 2 HI_Bound
+met4 Metal 5 Corner 0 LO_Bound
+met4 Metal 5 Corner 0 HI_Bound
+met4 Metal 5 Corner 1 LO_Bound
+met4 Metal 5 Corner 1 HI_Bound
+met4 Metal 5 Corner 2 LO_Bound
+met4 Metal 5 Corner 2 HI_Bound
+met5 Metal 6 Corner 0 LO_Bound
+met5 Metal 6 Corner 0 HI_Bound
+met5 Metal 6 Corner 1 LO_Bound
+met5 Metal 6 Corner 1 HI_Bound
+met5 Metal 6 Corner 2 LO_Bound
+met5 Metal 6 Corner 2 HI_Bound
+[ERROR RCX-0541] No process corners found in extraction model file sky130hs/sky130hs.rcx_rules.
+[WARNING RCX-0226] There were 40 extraction models defined but only 3 exists in the extraction rules file rc_estimate_40corners.rcx.model
+[ERROR RCX-0543] Failed to read extraction model file rc_estimate_40corners.rcx.model.
+[ERROR RCX-0546] Extraction model rc_estimate_no_layers.rcx.model has no routing layer data.
+[ERROR RCX-0544] Cannot open file /nonexistent/rc_estimate.estimate.wire.rc for writing.
+[WARNING RCX-0545] Extraction model has data for 6 routing layers; skipped routing layers from met6 up.
+36 bound lines

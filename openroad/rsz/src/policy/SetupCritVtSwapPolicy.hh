@@ -9,6 +9,9 @@
 #include <utility>
 #include <vector>
 
+#include "MoveCommitter.hh"
+#include "OptimizerTypes.hh"
+#include "RepairSetupContext.hh"
 #include "SetupLegacyBase.hh"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
@@ -21,8 +24,9 @@ class PathGroupFilter;
 class SetupCritVtSwapPolicy : public SetupLegacyBase
 {
  public:
-  // capture_only: the CAPTURE_VT_SWAP phase, which swaps only registers whose
-  // failing checks are at their data inputs, to the VT that shortens them.
+  // capture_only: the CAPTURE_VT_SWAP phase, which swaps capture registers
+  // whose data inputs violate setup to the VT that shortens setup without
+  // worsening output setup timing.
   SetupCritVtSwapPolicy(Resizer& resizer,
                         MoveCommitter& committer,
                         RepairSetupContext& setup_context,

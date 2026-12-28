@@ -4,6 +4,47 @@ set cap_margin 0
 set power_corner "default"
 # Scene names; each needs a liberty file in $liberty_files.
 set corners {}
+# 1 keeps the module hierarchy of the netlist (link_design -hier) and checks
+# the hierarchy consistency rules after each stage.
+set hierarchical 0
+# The stages after which the hierarchy consistency rules are known to be
+# violated in a hierarchical flow: a dict of stage name and the most rule
+# warnings allowed after that stage.  A stage listed here that has no
+# warnings is an error, so the list cannot go stale.
+set hier_check_expected_fail {}
+
+# Checks the hierarchy consistency rules in a hierarchical flow and compares
+# the number of warnings with hier_check_expected_fail.  Does nothing in a
+# flat flow.
+proc check_hier_rules { stage } {
+  global hierarchical hier_check_expected_fail
+
+  if { !$hierarchical } {
+    return
+  }
+  set warnings [sta::hier_rule_warning_count]
+  set expected [dict exists $hier_check_expected_fail $stage]
+  if { $warnings == 0 } {
+    # The rules hold.  Run the rest of check_axioms: lint and the timing
+    # graph check.
+    check_axioms
+    if { $expected } {
+      error "The hierarchy rules hold after $stage, where they are expected\
+        to be violated.  Remove $stage from hier_check_expected_fail."
+    }
+    puts "hierarchy rules after $stage: hold"
+    return
+  }
+  if { !$expected } {
+    error "The hierarchy rules are violated after $stage ($warnings warnings)."
+  }
+  set limit [dict get $hier_check_expected_fail $stage]
+  if { $warnings > $limit } {
+    error "$warnings hierarchy rule warnings after $stage, more than the\
+      $limit allowed."
+  }
+  puts "hierarchy rules after $stage: $warnings warnings, $limit allowed"
+}
 
 proc read_libraries { } {
   global tech_lef std_cell_lef extra_lef

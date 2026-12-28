@@ -26,8 +26,8 @@ class BroadcastJobDescription : public JobDescription
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & boost::serialization::base_object<dst::JobDescription>(*this);
-    (ar) & workers_count_;
+    ar& boost::serialization::base_object<dst::JobDescription>(*this);
+    ar & workers_count_;
   }
   friend class boost::serialization::access;
 };

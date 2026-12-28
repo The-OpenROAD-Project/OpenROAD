@@ -5,11 +5,11 @@ import './setup-dom.js';
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from '../../src/grid-layout.js';
+import { EventEmitter } from '../../out/grid-layout.js';
 import {
     SchematicWidget, canonicalizeCell, canonicalizeForSkin, scopeCssSelector,
-} from '../../src/schematic-widget.js';
-import { beginSelection } from '../../src/ui-utils.js';
+} from '../../out/schematic-widget.js';
+import { beginSelection } from '../../out/ui-utils.js';
 
 globalThis.CSS = globalThis.CSS || { escape: (value) => String(value) };
 

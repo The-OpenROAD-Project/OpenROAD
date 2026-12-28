@@ -129,4 +129,19 @@ void report_chain_metrics()
   getDft()->reportChainMetrics();
 }
 
+bool scan_validate_cmd(const char* shift_constraints_path,
+                       const char* report_path)
+{
+  dft::ScanValidateConfig config;
+  config.shift_constraints_path
+      = shift_constraints_path != nullptr ? shift_constraints_path : "";
+  config.report_path = report_path != nullptr ? report_path : "";
+  return getDft()->scanValidate(config).passed();
+}
+
+void scan_report_cmd(const char* report_path)
+{
+  getDft()->scanReport(report_path != nullptr ? report_path : "");
+}
+
 %}  // inline

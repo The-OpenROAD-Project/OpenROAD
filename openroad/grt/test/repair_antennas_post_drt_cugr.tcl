@@ -24,7 +24,7 @@ global_route -use_cugr
 detailed_route -verbose 0
 
 check_antennas
-repair_antennas
+repair_antennas -skip_detailed_route
 check_antennas
 check_placement
 

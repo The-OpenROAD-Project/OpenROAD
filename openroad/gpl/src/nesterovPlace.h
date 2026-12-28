@@ -220,9 +220,6 @@ class NesterovPlace
   static constexpr int kMaxDivergeReverts = 3;
   int diverge_revert_count_ = 0;
 
-  // densityPenalty stor
-  std::vector<float> densityPenaltyStor_;
-
   // base_wcof
   float baseWireLengthCoef_ = 0;
 
@@ -232,9 +229,6 @@ class NesterovPlace
 
   // observability metrics
   utl::Gauge<double>* hpwl_gauge_ = nullptr;
-
-  // half-parameter-wire-length
-  int64_t prevHpwl_ = 0;
 
   int num_region_diverged_ = 0;
   bool is_routability_need_ = true;

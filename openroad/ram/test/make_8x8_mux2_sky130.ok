@@ -58,7 +58,7 @@ Using 2 tracks default min distance between IO pins.
 [INFO DRT-0036] FR_VIA guide region query size = 0.
 [INFO DRT-0036] li1 guide region query size = 351.
 [INFO DRT-0036] mcon guide region query size = 0.
-[INFO DRT-0036] met1 guide region query size = 217.
+[INFO DRT-0036] met1 guide region query size = 218.
 [INFO DRT-0036] via guide region query size = 0.
 [INFO DRT-0036] met2 guide region query size = 21.
 [INFO DRT-0036] via2 guide region query size = 0.
@@ -69,10 +69,10 @@ Using 2 tracks default min distance between IO pins.
 [INFO DRT-0036] met5 guide region query size = 0.
 [INFO DRT-0179] Init gr pin query.
 [INFO RAM-0044] RAM maximum path delay: 1.259 ns
-[INFO RAM-0045] RAM minimum path delay: 0.072 ns
+[INFO RAM-0045] RAM minimum path delay: 0.073 ns
 [INFO RAM-0047] Using maximum path delay of 1.259 ns as the clock period for power estimation
-[INFO RAM-0046] RAM estimated power at maximum frequency: 529679.125 nW
-[INFO RAM-0048] RAM estimated energy efficiency: 83.384 fJ/bit
+[INFO RAM-0046] RAM estimated power at maximum frequency: 529676.062 nW
+[INFO RAM-0048] RAM estimated energy efficiency: 83.383 fJ/bit
 No differences found.
 No differences found.
 No differences found.

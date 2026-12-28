@@ -114,20 +114,14 @@ bash .agents/skills/run-web-viewer/stop.sh $O/other
 
 ## Unit tests
 
-jsdom tests for most widgets run directly with `node`, which is faster
-than Bazel, once `openroad/web/test/node_modules` (gitignored) exists:
+The jsdom tests import the viewer's modules from `out/`, which `tsc`
+(`//openroad/web:app_ts`) writes under `bazel-bin` only, so they run
+through Bazel:
 
 ```bash
-(cd openroad/web/test && npm install --no-package-lock --no-audit --no-fund)
-node --test openroad/web/test/js/test-timing-widget.js
-bazelisk test //openroad/web/test/...      # all, including ones needing `three`
+bazelisk test --test_output=errors //openroad/web/test:timing_widget_test   # one widget
+bazelisk test //openroad/web/test/...                                       # all
 ```
-
-Bazel installs these dependencies from `openroad/web/test/pnpm-lock.yaml`,
-which `npm` does not read; `--no-package-lock` keeps `npm` from writing
-a `package-lock.json` (gitignored) that nothing else uses. An old
-`node_modules` can hold an older jsdom than Bazel's; rerun the install
-when a test passes under `node` but fails under Bazel, or the reverse.
 
 ## Gotchas
 

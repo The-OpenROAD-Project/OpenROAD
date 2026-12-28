@@ -19,14 +19,14 @@ worst slack max -0.65
 [WARNING RSZ-0062] Unable to repair all setup violations.
 worst slack max -0.63
 u1/u1/A flat: b0z mod: r1q
-u1/r3/D flat: net1_2 mod: net_i
-u1/r4/D flat: net1_2 mod: net_i
+u1/r3/D flat: net mod: net
+u1/r4/D flat: net mod: net
 u1/r5/D flat: b0z mod: r1q
 u1/r6/D flat: b0z mod: r1q
-u1/r7/D flat: net1_2 mod: net_i
-u1/r8/D flat: net1_2 mod: net_i
+u1/r7/D flat: net mod: net
+u1/r8/D flat: net mod: net
 u1/r9/D flat: b0z mod: r1q
 u1/r10/D flat: b0z mod: r1q
-u1/r11/D flat: net1_2 mod: net_i
+u1/r11/D flat: net mod: net
 u1/r12/D flat: b0z mod: r1q
 No differences found.

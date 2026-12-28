@@ -179,6 +179,25 @@ class IOPlacer
  private:
   // temporary blocking state used by one place_pin call
   struct ManualPinBlocking;
+  class BoundaryBlockingObserver;
+  // private so SWIG doesn't wrap it: copying it needs the complete Interval
+  struct BoundaryBlocking
+  {
+    std::vector<Interval> intervals;
+    std::vector<odb::Rect> polygon_shapes;
+  };
+  struct BoundaryBlockingKey
+  {
+    int layer;
+    int pin_width;
+    int pin_height;
+
+    bool operator<(const BoundaryBlockingKey& other) const
+    {
+      return std::tie(layer, pin_width, pin_height)
+             < std::tie(other.layer, other.pin_width, other.pin_height);
+    }
+  };
 
   void applySettings();
   void checkPinPlacement();
@@ -302,6 +321,9 @@ class IOPlacer
                             odb::dbTechLayer* tech_layer,
                             const odb::Rect& die_area);
   void getBlockedRegions();
+  void addPlacePinBoundaryBlocking(odb::dbTechLayer* layer,
+                                   int width,
+                                   int height);
   void getBlockedRegionsFromPDN();
   void getBlockedRegionsFromMacros();
   void getBlockedRegionsFromDbObstructions();
@@ -355,6 +377,8 @@ class IOPlacer
   std::map<int, std::vector<odb::Rect>> layer_blocked_shapes_;
   // die edges for one place_pin call, which never runs initCore
   std::vector<odb::Line> place_pin_die_edges_;
+  std::map<BoundaryBlockingKey, BoundaryBlocking> place_pin_blocking_cache_;
+  std::unique_ptr<BoundaryBlockingObserver> blocking_observer_;
   // a pin size only depends on its layer, wrong way pins are rejected
   std::map<int, PinSize> pin_size_cache_;
   // dbTechLayer::getSpacing(w, l) copies the whole spacing table per call

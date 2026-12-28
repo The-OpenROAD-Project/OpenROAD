@@ -19,13 +19,13 @@
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frMarker.h"
 #include "db/tech/frTechObject.h"
+#include "drcBaseTypes.h"
 #include "drt-global.h"
-#include "frBaseTypes.h"
 #include "frDesign.h"
 #include "gc/FlexGC_impl.h"
 #include "utl/Logger.h"
 
-namespace drt {
+namespace drc {
 
 namespace {
 
@@ -99,6 +99,7 @@ FlexGCWorker::Impl::Impl(frTechObject* techIn,
       maxLayerNum_(std::numeric_limits<frLayerNum>::max()),
       ignoreDB_(false),
       ignoreMinArea_(false),
+      ignoreRectMinStep_(false),
       ignoreLongSideEOL_(false),
       ignoreCornerSpacing_(false),
       surgicalFixEnabled_(false)
@@ -321,6 +322,11 @@ void FlexGCWorker::setIgnoreMinArea()
   impl_->ignoreMinArea_ = true;
 }
 
+void FlexGCWorker::setIgnoreRectMinStep()
+{
+  impl_->ignoreRectMinStep_ = true;
+}
+
 void FlexGCWorker::setIgnoreCornerSpacing()
 {
   impl_->ignoreCornerSpacing_ = true;
@@ -341,4 +347,4 @@ gcNet* FlexGCWorker::getNet(frNet* net)
   return impl_->getNet(net);
 }
 
-}  // namespace drt
+}  // namespace drc

@@ -4,7 +4,7 @@
 import './setup-dom.js';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { captureLayout } from '../../src/capture.js';
+import { captureLayout } from '../../out/capture.js';
 
 // capture.js reads `layer instanceof L.GridLayer` / `L.ImageOverlay`; provide a
 // stub L whose classes nothing matches (the mock map has no real layers).
