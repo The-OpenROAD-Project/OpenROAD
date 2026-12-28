@@ -7712,6 +7712,100 @@ TEST_F(DecomposeTest, ProtectsHierarchicalInputAndOutputDelayLeafPins)
   EXPECT_FALSE(decomposer.planInstance(aoi_inst, 0.5e-12f).valid());
 }
 
+TEST_F(DecomposeTest, CatalogRejectsForeignDbMaster)
+{
+  // Mark existing inverters dont-use so only FOREIGN_INV could populate kInv
+  // and move fo4TimeScale() above the 1.0f empty-catalog default.
+  std::unique_ptr<sta::LibertyLibraryIterator> lib_iter(
+      db_network_->libertyLibraryIterator());
+  while (lib_iter->hasNext()) {
+    sta::LibertyCellIterator cell_iter(lib_iter->next());
+    while (cell_iter.hasNext()) {
+      sta::LibertyCell* cell = cell_iter.next();
+      if (cell != nullptr && cell->isInverter()) {
+        cell->setDontUse(true);
+      }
+    }
+  }
+
+  const std::filesystem::path lib_path
+      = std::filesystem::path(testing::TempDir()) / "foreign_inv.lib";
+  {
+    std::ofstream lib_os(lib_path);
+    lib_os << R"(library (ForeignInvLib) {
+  technology (cmos); delay_model : table_lookup;
+  time_unit : "1ns"; leakage_power_unit : "1nW"; voltage_unit : "1V";
+  current_unit : "1mA"; pulling_resistance_unit : "1kohm";
+  capacitive_load_unit (1,ff);
+  nom_process : 1.0; nom_temperature : 25.0; nom_voltage : 1.1;
+  default_max_transition : 0.50;
+  lu_table_template(T2) {
+    variable_1 : input_net_transition;
+    variable_2 : total_output_net_capacitance;
+    index_1 ("0.001, 0.500"); index_2 ("0.100, 60.000");
+  }
+  cell (FOREIGN_INV) {
+    area : 0.532; cell_leakage_power : 1.0;
+    pin (A) { direction : input; capacitance : 1.0; }
+    pin (ZN) { direction : output; max_capacitance : 90.0;
+      function : "!A";
+      timing () { related_pin : "A"; timing_sense : negative_unate;
+        cell_rise(T2) { values ("0.16, 0.16", "0.16, 0.16"); }
+        cell_fall(T2) { values ("0.16, 0.16", "0.16, 0.16"); }
+        rise_transition(T2) { values ("0.02, 0.02", "0.02, 0.02"); }
+        fall_transition(T2) { values ("0.02, 0.02", "0.02, 0.02"); }
+      }
+    }
+  }
+}
+)";
+  }
+  ASSERT_NE(readLiberty(lib_path.string()), nullptr);
+  sta::LibertyCell* foreign_cell = db_network_->findLibertyCell("FOREIGN_INV");
+  ASSERT_NE(foreign_cell, nullptr);
+  ASSERT_EQ(db_->findMaster("FOREIGN_INV"), nullptr);
+
+  // Clear placement rows so allowed_sites is empty and site filtering does not
+  // mask the active-database master lookup check.
+  while (!block_->getRows().empty()) {
+    odb::dbRow::destroy(*block_->getRows().begin());
+  }
+
+  std::unique_ptr<odb::dbDatabase, decltype(&odb::dbDatabase::destroy)>
+      foreign_db(odb::dbDatabase::create(), &odb::dbDatabase::destroy);
+  odb::dbTech* foreign_tech = odb::dbTech::create(foreign_db.get(), "foreign");
+  odb::dbLib* foreign_lib
+      = odb::dbLib::create(foreign_db.get(), "foreign_lib", foreign_tech);
+  odb::dbSite* foreign_site = odb::dbSite::create(foreign_lib, "foreign_site");
+  foreign_site->setClass(odb::dbSiteClass::CORE);
+  foreign_site->setWidth(380);
+  foreign_site->setHeight(2800);
+
+  odb::dbMaster* foreign_master
+      = odb::dbMaster::create(foreign_lib, "FOREIGN_INV");
+  foreign_master->setType(odb::dbMasterType::CORE);
+  foreign_master->setSite(foreign_site);
+  foreign_master->setWidth(760);
+  foreign_master->setHeight(2800);
+  odb::dbMTerm::create(
+      foreign_master, "A", odb::dbIoType::INPUT, odb::dbSigType::SIGNAL);
+  odb::dbMTerm::create(
+      foreign_master, "ZN", odb::dbIoType::OUTPUT, odb::dbSigType::SIGNAL);
+  foreign_master->setFrozen();
+
+  // Bind the Liberty cell to a master from a different dbDatabase. The catalog
+  // must look up by name in the active database rather than calling
+  // master->getDb()->findMaster(), and reject the foreign master.
+  foreign_cell->setExtCell(foreign_master);
+
+  LogicDecomposer decomposer(resizer_);
+  decomposer.prepareForPhase();
+
+  foreign_cell->setExtCell(nullptr);
+
+  EXPECT_FLOAT_EQ(decomposer.fo4TimeScale(), 1.0f);
+}
+
 }  // namespace
 
 }  // namespace rsz

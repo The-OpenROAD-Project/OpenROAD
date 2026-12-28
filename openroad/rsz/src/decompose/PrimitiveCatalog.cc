@@ -1186,11 +1186,12 @@ void PrimitiveCatalog::registerCellInCatalog(
     return;
   }
   sta::dbNetwork* db_network = resizer_.dbNetwork();
-  odb::dbMaster* master = db_network->staToDb(cell);
-  // Replacements are created by cell name (dbDatabase::findMaster), so the
-  // master validated here must be the one that name lookup returns.
-  if (master == nullptr
-      || master->getDb()->findMaster(cell->name().c_str()) != master
+  odb::dbDatabase* db = resizer_.sta()->db();
+  odb::dbMaster* master
+      = db != nullptr ? db->findMaster(cell->name().c_str()) : nullptr;
+  // Replacements are created by cell name (dbDatabase::findMaster), so look up
+  // in the active database first and verify it matches dbNetwork's link.
+  if (master == nullptr || db_network->staToDb(cell) != master
       || !isLogicStdCellMaster(master) || master->getSite() == nullptr
       || (!allowed_sites.empty()
           && !allowed_sites.contains(master->getSite()))) {
