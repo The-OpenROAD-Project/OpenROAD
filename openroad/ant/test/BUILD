@@ -170,3 +170,17 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "TestPolygon",
+    size = "small",
+    srcs = ["cpp/TestPolygon.cpp"],
+    deps = [
+        "//openroad/ant",
+        "//openroad/ant:ant_internal",
+        "//openroad/odb/src/db",
+        "@boost.polygon",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)

@@ -51,14 +51,19 @@ cc_library(
     name = "ant_internal",
     testonly = True,
     hdrs = [
+        "src/AntennaCheckerImpl.hh",
         "src/AntennaReport.hh",
         "src/AntennaRules.hh",
+        "src/PinType.hh",
+        "src/Polygon.hh",
     ],
     strip_include_prefix = "src",
     visibility = ["//openroad/ant/test:__pkg__"],
     deps = [
         ":ant",
         "//openroad/odb/src/db",
+        "@boost.container_hash",
+        "@boost.polygon",
     ],
 )
 
