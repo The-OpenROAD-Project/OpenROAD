@@ -11,7 +11,7 @@ import {
     partitionIntoGroups, mergeOntoContext, closeAll, describePlan,
     MERGED_PANE_OPACITY, mergedPaneOptions, blendOver, compositeStack,
     renderMergedTile,
-} from '../../src/tile-merge.js';
+} from '../../out/tile-merge.js';
 
 // The measured figures this module is sized against: 97 panes, 24 tiles/pane,
 // dpr 1, 1240x999 window => 582 MB of decoded tile images, against a ~458 MB
@@ -727,7 +727,7 @@ describe('dpr must match the server and honour the display', () => {
     // it resamples (the moiré beat the pipeline avoids) and the memory budget
     // reserves one bitmap size while holding another.
     it('honours the display ratio instead of snapping to a ladder', async () => {
-        const { quantizeDpr } = await import('../../src/tile-request.js');
+        const { quantizeDpr } = await import('../../out/tile-request.js');
         // 1.75 and 2.5 are ordinary Windows scale factors. A 5-step ladder
         // served them 1.5 and 2.0, i.e. tiles 17% and 25% too small, upscaled
         // by the browser — exactly what the tile sizing exists to prevent.
@@ -741,14 +741,14 @@ describe('dpr must match the server and honour the display', () => {
     it('rounds to two decimals to bound the cache key space', async () => {
         // dpr is part of the server's tile-cache key, so an unrounded
         // 1.3333333 would fork its own set of cached tiles.
-        const { quantizeDpr } = await import('../../src/tile-request.js');
+        const { quantizeDpr } = await import('../../out/tile-request.js');
         assert.equal(quantizeDpr(4 / 3), 1.33);
         assert.equal(quantizeDpr(1.666666), 1.67);
         assert.equal(quantizeDpr(1.005), 1.0);
     });
 
     it('clamps and degrades exactly as the server does', async () => {
-        const { quantizeDpr } = await import('../../src/tile-request.js');
+        const { quantizeDpr } = await import('../../out/tile-request.js');
         assert.equal(quantizeDpr(8), 3);
         assert.equal(quantizeDpr(3.0001), 3);
         assert.equal(quantizeDpr(1), 1);
@@ -760,7 +760,7 @@ describe('dpr must match the server and honour the display', () => {
     });
 
     it('makes the byte estimate match the pixels actually rendered', async () => {
-        const { quantizeDpr } = await import('../../src/tile-request.js');
+        const { quantizeDpr } = await import('../../out/tile-request.js');
         // The budget must reserve what the tile really costs.
         assert.equal(tileBytes(256, quantizeDpr(1.75)), 448 * 448 * 4);
         assert.equal(tileBytes(256, quantizeDpr(2.5)), 640 * 640 * 4);

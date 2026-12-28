@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -26,6 +27,7 @@
 #include "grt/GlobalRouter.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "sta/ArcDelayCalc.hh"
 #include "sta/Hash.hh"
 #include "sta/MinMax.hh"
 #include "sta/NetworkClass.hh"
@@ -208,6 +210,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   {
     parasitics_invalid_.erase(net);
     observer_estimated_nets_.erase(net);
+    deferred_ideal_clock_nets_.erase(net);
   }
 
   bool hasParasiticsInvalid() const { return !parasitics_invalid_.empty(); }
@@ -241,6 +244,10 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   // Returns true if the net's wire parasitics were estimated or updated.
   bool ensureWireParasitic(const sta::Pin* drvr_pin);
   bool ensureWireParasitic(const sta::Pin* drvr_pin, const sta::Net* net);
+  // Pure check that returns true when drvr_pin has valid wire parasitics
+  // and ensureWireParasitic(drvr_pin, net) would do nothing.
+  bool hasValidWireParasitic(const sta::Pin* drvr_pin,
+                             const sta::Net* net) const;
   void highlightSteiner(const sta::Pin* drvr);
 
   sta::dbNetwork* getDbNetwork() { return db_network_; }
@@ -273,6 +280,8 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   size_t pendingNetCount() const;
 
  private:
+  friend class IncrementalParasiticsGuard;
+
   // The nets updateParasiticsForObserver() estimated since the last
   // updateParasitics().
   std::unordered_set<const sta::Net*, NetHash> observer_estimated_nets_;
@@ -294,10 +303,20 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   // unset for a tech falls back to the defaults (nullptr entry) independently.
   template <typename T>
   const std::vector<T>& resolveWireRC(std::vector<T> WireRC::* category) const;
-  bool isSkipPin(const sta::Pin* pin) const;
+
+  // Cap Steiner RC estimation on ideal clock nets to avoid excessive runtime
+  // on very large ungated pre-CTS clock trunks (measured by dbNet term count,
+  // including the driver).
+  static constexpr uint32_t kMaxIdealClockTermCount = 2000;
+
+  void setDeferIdealClockParasitics(bool defer)
+  {
+    defer_ideal_clock_parasitics_ = defer;
+  }
+  bool isSkipPin(const sta::Pin* pin, bool skip_all_ideal_clocks = false) const;
   bool hasIdealClocks(const sta::Mode* mode) const;
   bool hasIdealClocks() const;
-  bool isSkipNet(const sta::Net* net) const;
+  bool isSkipNet(const sta::Net* net, bool skip_all_ideal_clocks = false) const;
   void updatePlacementParasitics();
   void estimateWireParasiticSteiner(const sta::Pin* drvr_pin,
                                     const sta::Net* net,
@@ -358,12 +377,17 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   bool spef_read_ = false;
 
   std::unordered_set<const sta::Net*, NetHash> parasitics_invalid_;
+  // Ideal clock nets invalidated during an IncrementalParasiticsGuard; deferred
+  // past intermediate updateParasitics() calls and re-estimated once on guard
+  // exit so mid-pass optimizations avoid redundant Steiner/RC rebuilds.
+  std::unordered_set<const sta::Net*, NetHash> deferred_ideal_clock_nets_;
 
   std::unique_ptr<AbstractSteinerRenderer> steiner_renderer_;
 
   int dbu_ = 0;
 
   bool incremental_parasitics_enabled_ = false;
+  bool defer_ideal_clock_parasitics_ = false;
 
   // constants
   const sta::MinMax* min_ = sta::MinMax::min();

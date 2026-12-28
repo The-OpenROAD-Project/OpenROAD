@@ -60,6 +60,7 @@
 #include "sta/ParasiticsClass.hh"
 #include "sta/Path.hh"
 #include "sta/PortDirection.hh"
+#include "sta/PowerClass.hh"
 #include "sta/Property.hh"
 #include "sta/ReportTcl.hh"
 #include "sta/Sdc.hh"
@@ -1024,11 +1025,17 @@ int dbSta::checkSanity()
   ensureGraph();
   ensureLevelized();
 
-  int pre_warn_cnt = logger_->getWarningCount();
+  const int pre_warn_cnt = logger_->getWarningCount();
   checkSanityNetlistConsistency();
-  int post_warn_cnt = logger_->getWarningCount();
-
-  return post_warn_cnt - pre_warn_cnt;
+  const int violation_count = logger_->getWarningCount() - pre_warn_cnt;
+  if (violation_count > 0) {
+    logger_->error(utl::ORD,
+                   2068,
+                   "SanityCheck: {} inconsistencies between the timing graph "
+                   "and the database.",
+                   violation_count);
+  }
+  return violation_count;
 }
 
 void dbSta::checkSanityDrvrVertexEdges(const odb::dbObject* term) const

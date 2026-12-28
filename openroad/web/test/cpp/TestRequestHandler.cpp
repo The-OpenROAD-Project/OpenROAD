@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <fstream>
 #include <functional>
 #include <future>
 #include <iterator>
@@ -36,8 +37,10 @@
 #include "boost/json/parse.hpp"
 #include "boost/json/serialize.hpp"
 #include "color.h"
+#include "dbDescriptors.h"
 #include "db_sta/dbNetwork.hh"
 #include "gtest/gtest.h"
+#include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -485,6 +488,76 @@ class OptionHeatMap : public web::HeatMapDataSource
   std::string layer_ = "metal1";
 };
 
+// One bin at 0 and the rest at 2 milli-units, so the legend has units; counts
+// its builds and hides, and can hold a tile inside getVisibleMap(), which reads
+// the grid size after ensureMap().
+class GatedHeatMap : public web::RealValueHeatMapDataSource
+{
+ public:
+  explicit GatedHeatMap(utl::Logger* logger)
+      : web::RealValueHeatMapDataSource(logger,
+                                        "W",
+                                        "Gated Heat Map",
+                                        "Gated",
+                                        "Gated")
+  {
+  }
+
+  // The next getGridXSize() call waits for `release`; the future returned is
+  // ready once that call is waiting.
+  std::future<void> holdNextGridRead(std::shared_future<void> release)
+  {
+    entered_ = std::promise<void>();
+    release_ = std::move(release);
+    held_ = true;
+    return entered_.get_future();
+  }
+
+  double getGridXSize() const override
+  {
+    if (held_.exchange(false)) {
+      entered_.set_value();
+      release_.wait();
+    }
+    return web::RealValueHeatMapDataSource::getGridXSize();
+  }
+
+  void onHide() override
+  {
+    ++hide_calls;
+    web::RealValueHeatMapDataSource::onHide();
+  }
+
+  std::atomic<int> populate_calls = 0;
+  std::atomic<int> hide_calls = 0;
+
+ protected:
+  bool populateMap() override
+  {
+    ++populate_calls;
+    addToMap(getBounds(), 2e-3);
+    addToMap(odb::Rect(1, 1, 2, 2), 0.0);
+    return true;
+  }
+
+  void combineMapData(bool,
+                      double& base,
+                      const double new_data,
+                      double,
+                      double,
+                      double) override
+  {
+    base = new_data;
+  }
+
+  bool destroyMapOnNotVisible() const override { return true; }
+
+ private:
+  mutable std::atomic<bool> held_ = false;
+  mutable std::promise<void> entered_;
+  std::shared_future<void> release_;
+};
+
 // Helper to extract payload as string.
 std::string payloadStr(const WebSocketResponse& resp)
 {
@@ -496,6 +569,49 @@ boost::json::object parseObj(std::string_view json)
 {
   return boost::json::parse(json).as_object();
 }
+
+// A tile of a GatedHeatMap rendering on its own thread, held inside
+// getVisibleMap() until release() or destruction.
+class HeldTile
+{
+ public:
+  HeldTile(TileHandler& handler, SessionState& state, GatedHeatMap& source)
+  {
+    entered_ = source.holdNextGridRead(release_.get_future().share());
+    request_.type = WebSocketRequest::kHeatmapTile;
+    request_.json = parseObj(R"({"name":"Gated","z":0,"x":0,"y":0})");
+    tile_ = std::async(std::launch::async, [this, &handler, &state] {
+      return handler.handleHeatMapTile(request_, state);
+    });
+  }
+
+  // Lets the tile go before tile_ joins its thread.
+  ~HeldTile()
+  {
+    if (tile_.valid()) {
+      release_.set_value();
+    }
+  }
+
+  // Whether the tile reached the hold.
+  bool held() const
+  {
+    return entered_.wait_for(std::chrono::seconds(10))
+           == std::future_status::ready;
+  }
+
+  WebSocketResponse release()
+  {
+    release_.set_value();
+    return tile_.get();
+  }
+
+ private:
+  std::promise<void> release_;
+  std::future<void> entered_;
+  WebSocketRequest request_;
+  std::future<WebSocketResponse> tile_;
+};
 
 //------------------------------------------------------------------------------
 // jsonOr<T> template tests (optional-field accessor)
@@ -692,6 +808,48 @@ class TileHandlerTest : public tst::Nangate45Fixture
                             ? R"({"z":0,"x":0,"y":0,"flywires_only":true})"
                             : R"({"z":0,"x":0,"y":0,"flywires_only":false})");
     return req;
+  }
+
+  // Adds a GatedHeatMap to the session and shows it, which builds its map.
+  std::shared_ptr<GatedHeatMap> showGatedHeatMap()
+  {
+    auto source = std::make_shared<GatedHeatMap>(getLogger());
+    source->setChip(chip_);
+    {
+      std::scoped_lock<std::mutex> lock(state_.heatmap_mutex);
+      state_.heatmaps["Gated"] = source;
+    }
+    WebSocketRequest show_req;
+    show_req.type = WebSocketRequest::kSetActiveHeatmap;
+    show_req.json = parseObj(R"({"name":"Gated"})");
+    EXPECT_EQ(handler_->handleSetActiveHeatMap(show_req, state_).type,
+              WebSocketResponse::kJson);
+    return source;
+  }
+
+  // Runs `request` while a tile of `source` is held inside getVisibleMap(),
+  // and checks that it waits for the tile: `calls` moves only once the tile
+  // is released.
+  void expectWaitsForAHeldTile(
+      GatedHeatMap& source,
+      const std::function<WebSocketResponse()>& request,
+      const std::atomic<int>& calls)
+  {
+    const int before = calls.load();
+    // Declared before `tile`, so it is destroyed after the tile lets the
+    // request go.
+    std::future<WebSocketResponse> waiting;
+    HeldTile tile(*handler_, state_, source);
+    ASSERT_TRUE(tile.held());
+
+    waiting = std::async(std::launch::async, request);
+    EXPECT_EQ(waiting.wait_for(std::chrono::milliseconds(200)),
+              std::future_status::timeout);
+    EXPECT_EQ(calls.load(), before) << "the request ran under the tile";
+
+    EXPECT_EQ(tile.release().type, WebSocketResponse::kPng);
+    EXPECT_EQ(waiting.get().type, WebSocketResponse::kJson);
+    EXPECT_EQ(calls.load(), before + 1);
   }
 
   std::shared_ptr<TileGenerator> gen_;
@@ -2533,7 +2691,7 @@ TEST_F(TileHandlerTest, FocusedNetsGuidesTogglesGuides)
   odb::dbNet* net = makeNetWithGuide(block_, lib_, getDb());
   {
     std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-    state_.focus_net_ids.insert(net->getId());  // net is focused
+    state_.focus_net_names.insert(net->getName());  // net is focused
   }
   gen_->eagerInit();
 
@@ -2570,7 +2728,7 @@ TEST_F(TileHandlerTest, PerNetGuidesIgnoreGlobalToggle)
   odb::dbNet* net = makeNetWithGuide(block_, lib_, getDb());
   {
     std::scoped_lock<std::mutex> lock(state_.route_guides_mutex);
-    state_.route_guide_net_ids.insert(net->getId());  // explicit per-net
+    state_.route_guide_net_names.insert(net->getName());  // explicit per-net
   }
   gen_->eagerInit();
 
@@ -2590,6 +2748,42 @@ TEST_F(TileHandlerTest, PerNetGuidesIgnoreGlobalToggle)
   const auto out = handler_->handleOverlayTile(req, state_).payload;
   EXPECT_NE(out, blank)
       << "per-net route guides must render regardless of the global toggle";
+}
+
+// The client still holds a focus whose nets are all gone, so the tiles keep
+// filtering: no net is drawn, not even one that took a gone net's ID.
+TEST_F(TileHandlerTest, FocusOnAVanishedNetHidesEveryNet)
+{
+  odb::dbNet::create(block_, "idle");
+  odb::dbNet* gone = odb::dbNet::create(block_, "gone");
+  const uint32_t gone_id = gone->getId();
+  odb::dbNet::destroy(gone);
+  odb::dbNet* b = odb::dbNet::create(block_, "b");
+  ASSERT_EQ(b->getId(), gone_id);
+  b->setSpecial();
+  b->setSigType(odb::dbSigType::POWER);
+  odb::dbSWire* swire = odb::dbSWire::create(b, odb::dbWireType::ROUTED);
+  odb::dbSBox::create(swire,
+                      getDb()->getTech()->findLayer("metal1"),
+                      10000,
+                      10000,
+                      90000,
+                      20000,
+                      odb::dbWireShapeType::STRIPE);
+  gen_->eagerInit();
+
+  const auto tile = [&](const std::set<std::string>& focus) {
+    SessionState state;
+    state.focus_net_names = focus;
+    WebSocketRequest req;
+    req.id = 35;
+    req.type = WebSocketRequest::kTile;
+    req.json = parseObj(R"({"layer":"metal1","z":0,"x":0,"y":0})");
+    return handler_->handleTile(req, state).payload;
+  };
+  const auto focused_elsewhere = tile({"idle"});
+  ASSERT_NE(tile({}), focused_elsewhere) << "the strap is drawn with no focus";
+  EXPECT_EQ(tile({"gone"}), focused_elsewhere);
 }
 
 TEST_F(TileHandlerTest, HighlightSelectedTogglesSelectionHighlight)
@@ -3076,6 +3270,101 @@ TEST_F(TileHandlerTest, HeatMapOptionChangeRebuildsMap)
   EXPECT_EQ(source->populate_calls, 2);
 }
 
+// A set_heatmap waits for a tile that is reading the same source, so the map
+// isn't rebuilt under the tile.
+TEST_F(TileHandlerTest, HeatMapSettingWaitsForATileReadingTheMap)
+{
+  const auto source = showGatedHeatMap();
+  EXPECT_EQ(source->populate_calls.load(), 1);
+
+  WebSocketRequest set_req;
+  set_req.type = WebSocketRequest::kSetHeatmap;
+  set_req.json = parseObj(R"({"name":"Gated","option":"rebuild"})");
+  expectWaitsForAHeldTile(
+      *source,
+      [&] { return handler_->handleSetHeatMap(set_req, state_); },
+      source->populate_calls);
+}
+
+// Hiding a heat map waits for a tile that is reading it.
+TEST_F(TileHandlerTest, HeatMapHideWaitsForATileReadingTheMap)
+{
+  const auto source = showGatedHeatMap();
+
+  WebSocketRequest hide_req;
+  hide_req.type = WebSocketRequest::kSetActiveHeatmap;
+  hide_req.json = parseObj(R"({"name":""})");
+  expectWaitsForAHeldTile(
+      *source,
+      [&] { return handler_->handleSetActiveHeatMap(hide_req, state_); },
+      source->hide_calls);
+}
+
+// Tiles, settings, showing and hiding, and invalidations from another thread
+// all use one source.  Under TSan this catches any access that skips its lock.
+TEST_F(TileHandlerTest, HeatMapTilesAndSettingsShareTheSource)
+{
+  const auto source = showGatedHeatMap();
+
+  constexpr int kRounds = 100;
+  std::atomic<int> errors = 0;
+  const auto count_error = [&errors](const WebSocketResponse& resp) {
+    if (resp.type == WebSocketResponse::kError) {
+      ++errors;
+    }
+  };
+
+  std::thread tiles([&] {
+    WebSocketRequest req;
+    req.type = WebSocketRequest::kHeatmapTile;
+    // The name is explicit: the source is hidden every other round.
+    req.json = parseObj(R"({"name":"Gated","z":1,"x":0,"y":0})");
+    for (int i = 0; i < kRounds; ++i) {
+      count_error(handler_->handleHeatMapTile(req, state_));
+    }
+  });
+  std::thread settings([&] {
+    const std::vector<std::string_view> changes = {
+        R"({"name":"Gated","option":"Alpha","value":120})",
+        R"({"name":"Gated","option":"DisplayMin","value":10})",
+        R"({"name":"Gated","option":"LogScale","value":true})",
+        R"({"name":"Gated","option":"ShowNumbers","value":true})",
+        R"({"name":"Gated","option":"GridX","value":5})",
+        R"({"name":"Gated","option":"rebuild"})",
+        R"({"name":"Gated","option":"Alpha","value":200})",
+        R"({"name":"Gated","option":"DisplayMin","value":0})",
+        R"({"name":"Gated","option":"LogScale","value":false})",
+        R"({"name":"Gated","option":"ShowNumbers","value":false})",
+        R"({"name":"Gated","option":"GridX","value":10})",
+    };
+    WebSocketRequest set_req;
+    set_req.type = WebSocketRequest::kSetHeatmap;
+    WebSocketRequest show_req;
+    show_req.type = WebSocketRequest::kSetActiveHeatmap;
+    for (int i = 0; i < kRounds; ++i) {
+      set_req.json = parseObj(changes[i % changes.size()]);
+      count_error(handler_->handleSetHeatMap(set_req, state_));
+      show_req.json
+          = parseObj(i % 2 == 0 ? R"({"name":""})" : R"({"name":"Gated"})");
+      count_error(handler_->handleSetActiveHeatMap(show_req, state_));
+    }
+  });
+  // As the global router or the IR drop solver do after a run, for as long as
+  // the other threads run.
+  std::atomic<bool> done = false;
+  std::thread invalidations([&] {
+    while (!done) {
+      source->update();
+      std::this_thread::yield();
+    }
+  });
+  tiles.join();
+  settings.join();
+  done = true;
+  invalidations.join();
+  EXPECT_EQ(errors.load(), 0);
+}
+
 //------------------------------------------------------------------------------
 // Cluster (dbGroup) tests
 //------------------------------------------------------------------------------
@@ -3518,8 +3807,8 @@ class GroupSelectTest : public tst::Nangate45Fixture
     tcl_eval_ = std::make_shared<TclEvaluator>(/*interp=*/nullptr, getLogger());
     handler_ = std::make_unique<SelectHandler>(gen_, tcl_eval_);
 
-    web::DescriptorRegistry::instance()->registerDescriptor(
-        typeid(odb::dbGroup*), new FakeGroupDescriptor(block_));
+    web::DescriptorRegistry::instance()->registerDescriptor<odb::dbGroup*>(
+        new FakeGroupDescriptor(block_));
   }
 
   void TearDown() override
@@ -4213,6 +4502,34 @@ TEST_F(SelectHandlerTest, InspectSerializesValueList)
       << json;
 }
 
+// A set lists only its non-empty selections.
+TEST_F(SelectHandlerTest, InspectSkipsEmptySelectionsInASet)
+{
+  const web::SelectionSet selections
+      = {web::Selected(), makeFakeSelected(&fake_previous_)};
+  fake_current_.properties = {{.name = "Objects", .value = selections}};
+
+  {
+    std::scoped_lock<std::mutex> lock(state_.selectables_mutex);
+    state_.selectables = {makeFakeSelected(&fake_current_)};
+  }
+
+  WebSocketRequest req;
+  req.id = 32;
+  req.type = WebSocketRequest::kInspect;
+  req.json = parseObj(R"({"select_id":0})");
+
+  const auto root = parseObj(payloadStr(handler_->handleInspect(req, state_)));
+  const auto& props = root.at("properties").as_array();
+  const auto objects = std::ranges::find_if(props, [](const auto& p) {
+    return p.as_object().at("name").as_string() == "Objects";
+  });
+  ASSERT_NE(objects, props.end()) << boost::json::serialize(root);
+  const auto& children = objects->as_object().at("children").as_array();
+  ASSERT_EQ(children.size(), 1U) << boost::json::serialize(root);
+  EXPECT_EQ(children[0].as_object().at("name").as_string(), "previous");
+}
+
 //------------------------------------------------------------------------------
 // Focus nets tests
 //------------------------------------------------------------------------------
@@ -4236,7 +4553,7 @@ TEST_F(SelectHandlerTest, FocusNetAddValid)
   EXPECT_NE(json.find("\"count\":1"), std::string::npos);
 
   std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-  EXPECT_EQ(state_.focus_net_ids.size(), 1u);
+  EXPECT_EQ(state_.focus_net_names.size(), 1u);
 }
 
 TEST_F(SelectHandlerTest, FocusNetAddInvalidNetReturnsZeroCount)
@@ -4253,7 +4570,7 @@ TEST_F(SelectHandlerTest, FocusNetAddInvalidNetReturnsZeroCount)
   EXPECT_NE(json.find("\"count\":0"), std::string::npos);
 
   std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-  EXPECT_TRUE(state_.focus_net_ids.empty());
+  EXPECT_TRUE(state_.focus_net_names.empty());
 }
 
 TEST_F(SelectHandlerTest, FocusNetRemove)
@@ -4263,7 +4580,7 @@ TEST_F(SelectHandlerTest, FocusNetRemove)
   // Add first
   {
     std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-    state_.focus_net_ids.insert(net->getId());
+    state_.focus_net_names.insert(net->getName());
   }
 
   WebSocketRequest req;
@@ -4278,7 +4595,44 @@ TEST_F(SelectHandlerTest, FocusNetRemove)
   EXPECT_NE(json.find("\"count\":0"), std::string::npos);
 
   std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-  EXPECT_TRUE(state_.focus_net_ids.empty());
+  EXPECT_TRUE(state_.focus_net_names.empty());
+}
+
+// The client can still drop a focus on a net that has been destroyed.
+TEST_F(SelectHandlerTest, FocusNetRemovesANetThatNoLongerExists)
+{
+  odb::dbNet* net = odb::dbNet::create(block_, "data");
+  WebSocketRequest req;
+  req.id = 22;
+  req.type = WebSocketRequest::kSetFocusNets;
+  req.json = parseObj(R"({"action":"add","net_name":"data"})");
+  EXPECT_NE(payloadStr(handler_->handleSetFocusNets(req, state_))
+                .find(R"("count":1)"),
+            std::string::npos);
+
+  odb::dbNet::destroy(net);
+  req.json = parseObj(R"({"action":"remove","net_name":"data"})");
+  EXPECT_NE(payloadStr(handler_->handleSetFocusNets(req, state_))
+                .find(R"("count":0)"),
+            std::string::npos);
+}
+
+// A name cut short by a NUL finds a net, but is not that net's name.
+TEST_F(SelectHandlerTest, RouteGuidesTakeOnlyAnExactNetName)
+{
+  odb::dbNet::create(block_, "clk");
+  WebSocketRequest req;
+  req.id = 22;
+  req.type = WebSocketRequest::kSetRouteGuides;
+  req.json = parseObj(R"({"action":"add","net_name":"clk\u0000x"})");
+  EXPECT_NE(payloadStr(handler_->handleSetRouteGuides(req, state_))
+                .find(R"("count":0)"),
+            std::string::npos);
+
+  req.json = parseObj(R"({"action":"add","net_name":"clk"})");
+  EXPECT_NE(payloadStr(handler_->handleSetRouteGuides(req, state_))
+                .find(R"("count":1)"),
+            std::string::npos);
 }
 
 TEST_F(SelectHandlerTest, FocusNetClear)
@@ -4288,8 +4642,8 @@ TEST_F(SelectHandlerTest, FocusNetClear)
 
   {
     std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-    state_.focus_net_ids.insert(n1->getId());
-    state_.focus_net_ids.insert(n2->getId());
+    state_.focus_net_names.insert(n1->getName());
+    state_.focus_net_names.insert(n2->getName());
   }
 
   WebSocketRequest req;
@@ -4304,7 +4658,7 @@ TEST_F(SelectHandlerTest, FocusNetClear)
   EXPECT_NE(json.find("\"count\":0"), std::string::npos);
 
   std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-  EXPECT_TRUE(state_.focus_net_ids.empty());
+  EXPECT_TRUE(state_.focus_net_names.empty());
 }
 
 TEST_F(SelectHandlerTest, FocusNetAddMultiple)
@@ -4328,7 +4682,7 @@ TEST_F(SelectHandlerTest, FocusNetAddMultiple)
   EXPECT_NE(json.find("\"count\":2"), std::string::npos);
 
   std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-  EXPECT_EQ(state_.focus_net_ids.size(), 2u);
+  EXPECT_EQ(state_.focus_net_names.size(), 2u);
 }
 
 TEST_F(SelectHandlerTest, FocusNetAddDuplicateNoop)
@@ -4353,7 +4707,7 @@ TEST_F(SelectHandlerTest, TileHandlerSnapshotsFocusNets)
   odb::dbNet* net = odb::dbNet::create(block_, "focused_net");
   {
     std::scoped_lock<std::mutex> lock(state_.focus_nets_mutex);
-    state_.focus_net_ids.insert(net->getId());
+    state_.focus_net_names.insert(net->getName());
   }
 
   auto tile_handler = std::make_unique<TileHandler>(gen_);
@@ -4974,6 +5328,61 @@ TEST_F(FindHandlerTest, FindDropsAStaleSelection)
   std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_FALSE(
       state_.selection_set.contains(makeFakeSelected(&fake_preselected_)));
+}
+
+// The real port and net descriptors, so a find reaches the inspector payload
+// as it does in the viewer.
+class FindPortTest : public FindHandlerTest
+{
+ protected:
+  void SetUp() override
+  {
+    FindHandlerTest::SetUp();
+    auto* const registry = web::DescriptorRegistry::instance();
+    registry->registerDescriptor<odb::dbBTerm*>(
+        new web::DbBTermDescriptor(getDb()));
+    registry->registerDescriptor<odb::dbNet*>(new web::DbNetDescriptor(
+        getDb(), getSta(), no_nets_, no_nets_, no_nets_));
+  }
+
+  void TearDown() override
+  {
+    auto* const registry = web::DescriptorRegistry::instance();
+    registry->unregisterDescriptor<odb::dbBTerm*>();
+    registry->unregisterDescriptor<odb::dbNet*>();
+    FindHandlerTest::TearDown();
+  }
+
+  const odb::PtrSet<odb::dbNet> no_nets_;
+};
+
+// A port inspects with its net as a link, and with "<none>" once
+// disconnect_pin leaves it without one.
+TEST_F(FindPortTest, UnconnectedPortHasNoNet)
+{
+  odb::dbBTerm* const port = makeBTerm(block_, "open");
+  const auto net_property = [&] {
+    runFind("port", "open");
+    EXPECT_EQ(last_resp_.type, WebSocketResponse::kJson);
+    const auto root = parseObj(payloadStr(last_resp_));
+    EXPECT_EQ(root.at("count").as_int64(), 1);
+    for (const auto& prop : root.at("properties").as_array()) {
+      if (prop.as_object().at("name").as_string() == "Net") {
+        return prop.as_object();
+      }
+    }
+    ADD_FAILURE() << "no Net property";
+    return boost::json::object{};
+  };
+
+  const auto connected = net_property();
+  EXPECT_EQ(connected.at("value").as_string(), "open");
+  EXPECT_TRUE(connected.contains("value_select_id"));
+
+  port->disconnect();
+  const auto open = net_property();
+  EXPECT_EQ(open.at("value").as_string(), "<none>");
+  EXPECT_FALSE(open.contains("value_select_id"));
 }
 
 // set_property tests (descriptor editors)
@@ -5891,6 +6300,16 @@ class DRCHandlerTest : public tst::Nangate45Fixture
     return top;
   }
 
+  // The drc_markers request the viewer sends when it opens or reloads a
+  // category.
+  void openCategory(std::string_view category, bool reset_visibility = false)
+  {
+    WebSocketRequest req;
+    req.type = WebSocketRequest::kDrcMarkers;
+    req.json = {{"category", category}, {"reset_visibility", reset_visibility}};
+    handler_->handleDRCMarkers(req, state_);
+  }
+
   std::shared_ptr<TileGenerator> gen_;
   std::unique_ptr<DRCHandler> handler_;
   SessionState state_;
@@ -6022,18 +6441,11 @@ TEST_F(DRCHandlerTest, UpdateMarkerVisited)
   odb::dbMarker* marker = *all_markers.begin();
   EXPECT_FALSE(marker->isVisited());
 
-  // First select the category
-  {
-    WebSocketRequest cat_req;
-    cat_req.type = WebSocketRequest::kDrcMarkers;
-    cat_req.json = parseObj(R"({"category":"DRC"})");
-    handler_->handleDRCMarkers(cat_req, state_);
-  }
-
   WebSocketRequest req;
   req.id = 105;
   req.type = WebSocketRequest::kDrcUpdateMarker;
-  req.json = parseObj(R"({"marker_id":)" + std::to_string(marker->getId())
+  req.json = parseObj(R"({"path":["DRC","MinSpacing"],"marker_id":)"
+                      + std::to_string(marker->getId())
                       + R"(,"field":"visited","value":true})");
 
   auto resp = handler_->handleDRCUpdateMarker(req, state_);
@@ -6052,17 +6464,13 @@ TEST_F(DRCHandlerTest, UpdateMarkerVisible)
   EXPECT_TRUE(marker->isVisible());  // default is visible
 
   // First select the category
-  {
-    WebSocketRequest cat_req;
-    cat_req.type = WebSocketRequest::kDrcMarkers;
-    cat_req.json = parseObj(R"({"category":"DRC"})");
-    handler_->handleDRCMarkers(cat_req, state_);
-  }
+  openCategory("DRC");
 
   WebSocketRequest req;
   req.id = 106;
   req.type = WebSocketRequest::kDrcUpdateMarker;
-  req.json = parseObj(R"({"marker_id":)" + std::to_string(marker->getId())
+  req.json = parseObj(R"({"path":["DRC","MinSpacing"],"marker_id":)"
+                      + std::to_string(marker->getId())
                       + R"(,"field":"visible","value":false})");
 
   auto resp = handler_->handleDRCUpdateMarker(req, state_);
@@ -6080,19 +6488,11 @@ TEST_F(DRCHandlerTest, HighlightMarker)
   auto all_markers = top->getAllMarkers();
   odb::dbMarker* marker = *all_markers.begin();
 
-  // First select the category
-  {
-    WebSocketRequest cat_req;
-    cat_req.type = WebSocketRequest::kDrcMarkers;
-    cat_req.json = parseObj(R"({"category":"DRC"})");
-    handler_->handleDRCMarkers(cat_req, state_);
-  }
-
   WebSocketRequest req;
   req.id = 107;
   req.type = WebSocketRequest::kDrcHighlight;
-  req.json
-      = parseObj(R"({"marker_id":)" + std::to_string(marker->getId()) + "}");
+  req.json = parseObj(R"({"path":["DRC","MinSpacing"],"marker_id":)"
+                      + std::to_string(marker->getId()) + "}");
 
   auto resp = handler_->handleDRCHighlight(req, state_);
   EXPECT_EQ(resp.type, WebSocketResponse::kJson);
@@ -6165,18 +6565,130 @@ TEST_F(DRCHandlerTest, SelectCategoryStartsWithEmptyOverlay)
 {
   auto* top = createTestCategory("DRC", 3);
 
-  WebSocketRequest req;
-  req.type = WebSocketRequest::kDrcMarkers;
-  req.json = parseObj(R"({"category":"DRC"})");
-  handler_->handleDRCMarkers(req, state_);
+  openCategory("DRC", /*reset_visibility=*/true);
 
-  // Selecting a category clears all markers' visibility — the user must
+  // Choosing a category clears all markers' visibility — the user must
   // explicitly check individual markers (or use the batch toggle) to see them.
   for (odb::dbMarker* m : top->getAllMarkers()) {
     EXPECT_FALSE(m->isVisible());
   }
   std::scoped_lock<std::mutex> lock(state_.drc_mutex);
   EXPECT_TRUE(state_.drc_rects.empty());
+}
+
+// The viewer reloads the active category after every command and every marker
+// change, so a reload must keep the markers the user checked.
+TEST_F(DRCHandlerTest, MarkersKeepVisibilityWithoutReset)
+{
+  auto* top = createTestCategory("DRC", 2);
+
+  openCategory("DRC");
+
+  for (odb::dbMarker* m : top->getAllMarkers()) {
+    EXPECT_TRUE(m->isVisible());
+  }
+  std::scoped_lock<std::mutex> lock(state_.drc_mutex);
+  EXPECT_EQ(state_.drc_rects.size(), 2u);
+}
+
+// Marker ids restart in each category, so the first markers of "A" and "B"
+// share an id; only the category path tells them apart.
+class DRCHandlerSameIdTest : public DRCHandlerTest
+{
+ protected:
+  void SetUp() override
+  {
+    DRCHandlerTest::SetUp();
+    auto* top = odb::dbMarkerCategory::create(chip_, "DRC");
+    marker_a_ = odb::dbMarker::create(odb::dbMarkerCategory::create(top, "A"));
+    marker_a_->addShape(odb::Rect(0, 0, 500, 500));
+    marker_b_ = odb::dbMarker::create(odb::dbMarkerCategory::create(top, "B"));
+    marker_b_->addShape(odb::Rect(1000, 0, 1500, 500));
+    ASSERT_EQ(marker_a_->getId(), marker_b_->getId());
+
+    // The viewer has the category open.
+    openCategory("DRC");
+  }
+
+  std::string markerB() const { return std::to_string(marker_b_->getId()); }
+
+  odb::dbMarker* marker_a_ = nullptr;
+  odb::dbMarker* marker_b_ = nullptr;
+};
+
+TEST_F(DRCHandlerSameIdTest, UpdateMarkerAddressesItsSubcategory)
+{
+  WebSocketRequest req;
+  req.type = WebSocketRequest::kDrcUpdateMarker;
+  req.json = parseObj(R"({"path":["DRC","B"],"marker_id":)" + markerB()
+                      + R"(,"field":"visited","value":true})");
+
+  auto resp = handler_->handleDRCUpdateMarker(req, state_);
+  ASSERT_EQ(resp.type, WebSocketResponse::kJson) << payloadStr(resp);
+
+  EXPECT_TRUE(marker_b_->isVisited());
+  EXPECT_FALSE(marker_a_->isVisited());
+}
+
+TEST_F(DRCHandlerSameIdTest, HighlightAddressesItsSubcategory)
+{
+  WebSocketRequest req;
+  req.type = WebSocketRequest::kDrcHighlight;
+  req.json = parseObj(R"({"path":["DRC","B"],"marker_id":)" + markerB() + "}");
+
+  auto resp = handler_->handleDRCHighlight(req, state_);
+  ASSERT_EQ(resp.type, WebSocketResponse::kJson);
+
+  const boost::json::object root = parseObj(payloadStr(resp));
+  ASSERT_EQ(root.at("ok").as_int64(), 1);
+  const auto& bbox = root.at("bbox").as_array();
+  ASSERT_EQ(bbox.size(), 4u);
+  EXPECT_EQ(bbox[0].to_number<int>(), 1000);
+  EXPECT_EQ(bbox[2].to_number<int>(), 1500);
+  EXPECT_TRUE(marker_b_->isVisited());
+  EXPECT_FALSE(marker_a_->isVisited());
+}
+
+TEST_F(DRCHandlerSameIdTest, UpdateMarkerWithoutPathErrors)
+{
+  WebSocketRequest req;
+  req.type = WebSocketRequest::kDrcUpdateMarker;
+  req.json = parseObj(R"({"marker_id":)" + markerB()
+                      + R"(,"field":"visited","value":true})");
+
+  auto resp = handler_->handleDRCUpdateMarker(req, state_);
+  EXPECT_EQ(resp.type, WebSocketResponse::kError);
+  EXPECT_FALSE(marker_a_->isVisited());
+  EXPECT_FALSE(marker_b_->isVisited());
+}
+
+// The top of a 3DBlox design is a HIER chip with no block or tech to read a
+// report against: loading one is an error, not a crash.
+TEST_F(DRCHandlerTest, LoadReportIntoHierTopIsAnError)
+{
+  odb::dbChip* master = getDb()->getChip();
+  odb::dbChip* root = odb::dbChip::create(
+      getDb(), /*tech=*/nullptr, "root", odb::dbChip::ChipType::HIER);
+  odb::dbChipInst::create(root, master, "die0");
+  getDb()->setTopChip(root);
+
+  const std::string path = testing::TempDir() + "/hier_top.rpt";
+  {
+    std::ofstream report(path);
+    report << "violation type: Short\n"
+              "    srcs: net:a net:b\n"
+              "    bbox = ( 0.1, 0.1 ) - ( 0.2, 0.2 ) on Layer metal1\n";
+  }
+
+  WebSocketRequest req;
+  req.type = WebSocketRequest::kDrcLoadReport;
+  req.json = parseObj(R"({"path":")" + path + R"("})");
+
+  auto resp = handler_->handleDRCLoadReport(req, state_);
+  EXPECT_EQ(resp.type, WebSocketResponse::kError);
+  EXPECT_NE(payloadStr(resp).find("ODB-1226"), std::string::npos)
+      << payloadStr(resp);
+  EXPECT_EQ(root->findMarkerCategory("DRC"), nullptr);
 }
 
 TEST_F(DRCHandlerTest, SelectEmptyCategoryClearsOverlay)
@@ -6208,13 +6720,8 @@ TEST_F(DRCHandlerTest, UpdateCategoryVisibilityBatch)
 {
   auto* top = createTestCategory("DRC", 3);
 
-  // Select category — handleDRCMarkers starts every marker invisible.
-  {
-    WebSocketRequest req;
-    req.type = WebSocketRequest::kDrcMarkers;
-    req.json = parseObj(R"({"category":"DRC"})");
-    handler_->handleDRCMarkers(req, state_);
-  }
+  // Choose the category, which starts every marker invisible.
+  openCategory("DRC", /*reset_visibility=*/true);
 
   // Overlay starts empty (all markers invisible by design).
   {
@@ -6286,13 +6793,8 @@ TEST_F(DRCHandlerTest, UpdateCategoryVisibilityByPath)
     odb::dbMarker::create(vss_check)->addShape(odb::Rect(0, i, 500, i + 500));
   }
 
-  // Selecting the top-level category starts every marker invisible.
-  {
-    WebSocketRequest req;
-    req.type = WebSocketRequest::kDrcMarkers;
-    req.json = parseObj(R"({"category":"PSM"})");
-    handler_->handleDRCMarkers(req, state_);
-  }
+  // Choosing the top-level category starts every marker invisible.
+  openCategory("PSM", /*reset_visibility=*/true);
 
   WebSocketRequest req;
   req.id = 202;
@@ -6318,6 +6820,31 @@ TEST_F(DRCHandlerTest, UpdateCategoryVisibilityByPath)
 
   std::scoped_lock<std::mutex> lock(state_.drc_mutex);
   EXPECT_EQ(state_.drc_rects.size(), 2u);
+}
+
+// The viewer lists the markers directly on a category under a node of their
+// own, whose toggle leaves the subcategories alone.
+TEST_F(DRCHandlerTest, UpdateCategoryVisibilityDirectOnly)
+{
+  auto* top = createDirectMarkerCategory("DRC", 1);
+  odb::dbMarker* direct = *top->getMarkers().begin();
+  odb::dbMarker* nested
+      = odb::dbMarker::create(odb::dbMarkerCategory::create(top, "A"));
+  nested->addShape(odb::Rect(1000, 0, 1500, 500));
+  openCategory("DRC", /*reset_visibility=*/true);
+
+  WebSocketRequest req;
+  req.type = WebSocketRequest::kDrcUpdateCategoryVisibility;
+  req.json = parseObj(R"({"path":["DRC"],"visible":true,"direct_only":true})");
+
+  auto resp = handler_->handleDRCUpdateCategoryVisibility(req, state_);
+  ASSERT_EQ(resp.type, WebSocketResponse::kJson) << payloadStr(resp);
+
+  EXPECT_NE(payloadStr(resp).find("\"count\":1"), std::string::npos);
+  EXPECT_TRUE(direct->isVisible());
+  EXPECT_FALSE(nested->isVisible());
+  std::scoped_lock<std::mutex> lock(state_.drc_mutex);
+  EXPECT_EQ(state_.drc_rects.size(), 1u);
 }
 
 TEST_F(DRCHandlerTest, UpdateCategoryVisibilityUnknownPathErrors)

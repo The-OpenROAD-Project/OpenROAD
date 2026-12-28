@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "gui/gui.h"
+#include "web/core.h"
 
 namespace gui {
 HighlightGroupDialog::HighlightGroupDialog(QWidget* parent) : QDialog(parent)

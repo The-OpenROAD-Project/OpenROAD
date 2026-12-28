@@ -177,6 +177,7 @@ class InitFloorplan
                                                  const odb::Polygon& polygon);
 
   void makeUniformRowsPolygon(odb::dbSite* site,
+                              odb::dbSite* base_site,
                               const odb::Polygon& core_polygon,
                               const odb::Rect& core_bbox,
                               RowParity row_parity,

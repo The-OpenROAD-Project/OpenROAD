@@ -9,7 +9,7 @@
 [INFO ODB-0131]     Created 470 components and 2159 component-terminals.
 [INFO ODB-0133]     Created 416 nets and 1216 connections.
 slvt before: 305
-[INFO RSZ-3260] Power before: internal 0.000371 W, switching 0.0001484 W, leakage 2.772e-06 W, total 0.0005222 W.
+[INFO RSZ-3260] Power before: internal 0.0003697 W, switching 0.0001613 W, leakage 2.772e-06 W, total 0.0005337 W.
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
@@ -49,9 +49,9 @@ Power batch   33: kept      2 moves,     594 in total, 0 missed, saved 1.928e-07
     final |       0 |     594 |        0 |      0 |     0 |    +0.0% |   57.805 |        0.0 |      0 | resp_msg[13]
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0051] Resized 594 instances: 0 up, 0 up match, 0 down, 594 VT
-[INFO RSZ-3261] Power after: internal 0.0003086 W, switching 0.0001336 W, leakage 2.226e-07 W, total 0.0004424 W.
+[INFO RSZ-3261] Power after: internal 0.000307 W, switching 0.0001465 W, leakage 2.226e-07 W, total 0.0004537 W.
 slvt after repair_power: 13
-[INFO RSZ-3260] Power before: internal 0.0003086 W, switching 0.0001336 W, leakage 2.226e-07 W, total 0.0004424 W.
+[INFO RSZ-3260] Power before: internal 0.000307 W, switching 0.0001465 W, leakage 2.226e-07 W, total 0.0004537 W.
 [INFO RSZ-3265] VT budget 1: 13 of 366 logic cells (3.55%), limit 3%.
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint

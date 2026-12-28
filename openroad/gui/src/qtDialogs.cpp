@@ -19,6 +19,7 @@
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbObject.h"
+#include "web/heatMap.h"
 
 namespace gui {
 

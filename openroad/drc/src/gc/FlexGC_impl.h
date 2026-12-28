@@ -24,10 +24,12 @@
 #include "db/tech/frConstraint.h"
 #include "db/tech/frLayer.h"
 #include "db/tech/frTechObject.h"
+#include "drcBaseTypes.h"
 #include "drt-global.h"
-#include "frBaseTypes.h"
+#include "drt_compat.h"
 #include "frDesign.h"
 #include "gc/FlexGC.h"
+#include "gc/GCOptions.h"
 #include "gc/GCRouteContext.h"
 #include "odb/db.h"
 
@@ -35,7 +37,7 @@ namespace odb {
 class dbTechLayerCutSpacingTableDefRule;
 }
 
-namespace drt {
+namespace drc {
 class FlexGCWorkerRegionQuery
 {
  public:
@@ -86,7 +88,7 @@ class FlexGCWorker::Impl
   Impl();  // for serialization
   Impl(frTechObject* techIn,
        utl::Logger* logger,
-       RouterConfiguration* router_cfg,
+       GCOptions options,
        const GCRouteContext* route_ctx,
        FlexGCWorker* gcWorkerIn);
   frLayerNum getMinLayerNum()  // inclusive
@@ -140,7 +142,7 @@ class FlexGCWorker::Impl
  private:
   frTechObject* tech_;
   utl::Logger* logger_;
-  RouterConfiguration* router_cfg_;
+  const GCOptions options_;
   const GCRouteContext* route_ctx_;
 
   odb::Rect extBox_;
@@ -207,22 +209,22 @@ class FlexGCWorker::Impl
   void initNet_pins_polygonEdges(gcNet* net);
   void initNet_pins_polygonEdges_getFixedPolygonEdges(
       gcNet* net,
-      std::vector<std::set<std::pair<odb::Point, odb::Point>>>&
-          fixedPolygonEdges);
+      frLayerNum i,
+      std::set<std::pair<odb::Point, odb::Point>>& fixedPolygonEdges);
   void initNet_pins_polygonEdges_helper_outer(
       gcNet* net,
       gcPin* pin,
       gcPolygon* poly,
       frLayerNum i,
-      const std::vector<std::set<std::pair<odb::Point, odb::Point>>>&
-          fixedPolygonEdges);
+      const std::set<std::pair<odb::Point, odb::Point>>* fixedPolygonEdges,
+      bool fixedOnly);
   void initNet_pins_polygonEdges_helper_inner(
       gcNet* net,
       gcPin* pin,
       const gtl::polygon_90_data<frCoord>& hole_poly,
       frLayerNum i,
-      const std::vector<std::set<std::pair<odb::Point, odb::Point>>>&
-          fixedPolygonEdges);
+      const std::set<std::pair<odb::Point, odb::Point>>* fixedPolygonEdges,
+      bool fixedOnly);
   void initNet_pins_polygonCorners(gcNet* net);
   // fixed_corner_cache is keyed by layer and owned by the caller so the
   // materialized fixed-polygon vertex set is shared across the net's pins.
@@ -233,15 +235,15 @@ class FlexGCWorker::Impl
   void initNet_pins_maxRectangles(gcNet* net);
   void initNet_pins_maxRectangles_getFixedMaxRectangles(
       gcNet* net,
-      std::vector<std::set<std::pair<odb::Point, odb::Point>>>&
-          fixedMaxRectangles);
+      frLayerNum i,
+      std::set<std::pair<odb::Point, odb::Point>>& fixedMaxRectangles);
   void initNet_pins_maxRectangles_helper(
       gcNet* net,
       gcPin* pin,
       const gtl::rectangle_data<frCoord>& rect,
       frLayerNum i,
-      const std::vector<std::set<std::pair<odb::Point, odb::Point>>>&
-          fixedMaxRectangles);
+      const std::set<std::pair<odb::Point, odb::Point>>* fixedMaxRectangles,
+      bool fixedOnly);
 
   void initRegionQuery();
 
@@ -435,6 +437,12 @@ class FlexGCWorker::Impl
       frCoord& endPrl,
       bool isEolEdge = true);
 
+  // Cheap checks of hasEol_check that need neither the parallel-edge
+  // queries nor route overlap: false when (edge, ptr) cannot violate.
+  bool checkMetalEndOfLine_eol_isPairCandidate(
+      gcSegment* edge,
+      gcSegment* ptr,
+      const gtl::rectangle_data<frCoord>& queryRect);
   void checkMetalEndOfLine_eol_hasEol_check(
       gcSegment* edge,
       gcSegment* ptr,
@@ -607,4 +615,4 @@ class FlexGCWorker::Impl
   bool isOppositeDir(gcCorner* corner, gcSegment* seg);
   bool isWrongDir(gcSegment* edge);
 };
-}  // namespace drt
+}  // namespace drc

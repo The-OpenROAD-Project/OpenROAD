@@ -9,6 +9,8 @@
 
 #include "gui/gui.h"
 #include "odb/db.h"
+#include "web/core.h"
+#include "web/heatMap.h"
 
 namespace sta {
 class dbSta;

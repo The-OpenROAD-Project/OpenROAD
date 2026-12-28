@@ -5,11 +5,11 @@
 
 #include <algorithm>
 #include <any>
-#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -21,7 +21,6 @@
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/geom.h"
-#include "sta/ClkNetwork.hh"
 #include "sta/FuncExpr.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
@@ -262,6 +261,9 @@ void LibertyCellDescriptor::highlight(const std::any& object,
   auto cell = std::any_cast<sta::LibertyCell*>(object);
   auto* network = sta_->getDbNetwork();
   odb::dbMaster* master = network->staToDb(cell);
+  if (master == nullptr) {
+    return;
+  }
 
   auto* master_desc = Gui::get()->getDescriptor<odb::dbMaster*>();
   master_desc->highlight(master, painter);
@@ -300,7 +302,7 @@ Descriptor::Properties LibertyCellDescriptor::getProperties(
   add_if_true(props, "Is Pad", cell->isPad());
   props.push_back({"Library", gui->makeSelected(library)});
 
-  std::array<SelectionSet, 8> ports;
+  std::map<const sta::PortDirection*, SelectionSet> ports;
   sta::LibertyCellPortIterator port_iter(cell);
   SelectionSet pg_ports;
   while (port_iter.hasNext()) {
@@ -308,7 +310,7 @@ Descriptor::Properties LibertyCellDescriptor::getProperties(
     if (port->isPwrGnd()) {
       pg_ports.insert(gui->makeSelected(port));
     } else {
-      ports[port->direction()->index()].insert(gui->makeSelected(port));
+      ports[port->direction()].insert(gui->makeSelected(port));
     }
   }
   for (auto dir : {sta::PortDirection::input(),
@@ -318,12 +320,13 @@ Descriptor::Properties LibertyCellDescriptor::getProperties(
                    sta::PortDirection::internal(),
                    sta::PortDirection::ground(),
                    sta::PortDirection::power(),
+                   sta::PortDirection::well(),
                    sta::PortDirection::unknown()}) {
-    if (!ports[dir->index()].empty()) {
+    if (const auto it = ports.find(dir); it != ports.end()) {
       std::string direction_str(dir->name());
       capitalize(direction_str);
       props.push_back(
-          {fmt::format("{} Ports", direction_str), ports[dir->index()]});
+          {.name = direction_str + " Ports", .value = std::move(it->second)});
     }
   }
 
@@ -451,7 +454,7 @@ Descriptor::Properties LibertyPortDescriptor::getProperties(
   }
 
   add_limit<sta::MinMax>(
-      props, port, "Slew Limit", &sta::LibertyPort::slewLimit, "S");
+      props, port, "Slew Limit", &sta::LibertyPort::slewLimit, "s");
   add_limit<sta::MinMax>(props,
                          port,
                          "Capacitance Limit",
@@ -614,6 +617,9 @@ void StaInstanceDescriptor::highlight(const std::any& object,
 {
   auto inst = std::any_cast<sta::Instance*>(object);
   odb::dbInst* db_inst = sta_->getDbNetwork()->staToDb(inst);
+  if (db_inst == nullptr) {
+    return;
+  }
 
   auto* inst_desc = Gui::get()->getDescriptor<odb::dbInst*>();
   inst_desc->highlight(db_inst, painter);
@@ -659,6 +665,9 @@ Descriptor::Properties StaInstanceDescriptor::getProperties(
   while (port_itr->hasNext()) {
     sta::Port* port = port_itr->next();
     sta::Pin* pin = network->findPin(inst, port);
+    if (pin == nullptr) {
+      continue;
+    }
 
     for (sta::Mode* mode : sta_->modes()) {
       has_sdc_constraint |= mode->sdc()->isConstrained(inst);
@@ -740,8 +749,9 @@ Descriptor::Properties StaInstanceDescriptor::getProperties(
 
 Selected StaInstanceDescriptor::makeSelected(const std::any& object) const
 {
-  if (auto inst = std::any_cast<sta::Instance*>(object)) {
-    return Selected(inst, this);
+  if (auto inst = std::any_cast<sta::Instance*>(&object);
+      inst != nullptr && *inst != nullptr) {
+    return Selected(*inst, this);
   }
   return Selected();
 }
@@ -822,7 +832,7 @@ void ClockDescriptor::highlight(const std::any& object, Painter& painter) const
 
 std::set<const sta::Pin*> ClockDescriptor::getClockPins(sta::Clock* clock) const
 {
-  auto pins = sta_->cmdMode()->clkNetwork()->pins(clock);
+  const sta::PinSet* pins = sta_->pins(clock, sta_->cmdMode());
   if (!pins) {
     return {};
   }

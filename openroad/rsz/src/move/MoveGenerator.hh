@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "MoveCandidate.hh"
+#include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
 #include "rsz/Resizer.hh"
 

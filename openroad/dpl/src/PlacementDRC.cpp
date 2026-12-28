@@ -89,6 +89,9 @@ class PlacementDRC::FixedSupplyVias
             for (const odb::dbShape& shape : shapes) {
               addFixedShape(shape.getTechLayer(), shape.getBox(), net);
             }
+          } else if (sbox->getWireShapeType()
+                     == odb::dbWireShapeType::DRCFILL) {
+            addFixedShape(sbox->getTechLayer(), sbox->getBox(), net);
           }
         }
       }
@@ -1364,14 +1367,16 @@ bool PlacementDRC::checkOneSiteGap(const Node* cell,
   const GridY y_finish
       = grid_->gridEndY(grid_->gridYToDbu(y) + cell->getHeight());
 
-  auto isAbutted = [this](const GridX x, const GridY y) {
+  auto isAbutted = [this, cell](const GridX x, const GridY y) {
     const Pixel* pixel = grid_->gridPixel(x, y);
-    return (pixel == nullptr || pixel->cell);
+    return (pixel == nullptr
+            || (pixel->cell != nullptr && pixel->cell != cell));
   };
 
-  auto cellAtSite = [this](const GridX x, const GridY y) {
+  auto cellAtSite = [this, cell](const GridX x, const GridY y) {
     const Pixel* pixel = grid_->gridPixel(x, y);
-    return (pixel == nullptr || pixel->cell);
+    return (pixel == nullptr
+            || (pixel->cell != nullptr && pixel->cell != cell));
   };
   for (GridY y = y_begin; y < y_finish; ++y) {
     // left side

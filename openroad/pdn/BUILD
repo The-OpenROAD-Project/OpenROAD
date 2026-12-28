@@ -15,7 +15,6 @@ package(
 cc_library(
     name = "pdn",
     srcs = [
-        "src/MakePdnGen.cc",
         "src/PdnGen.cc",
         "src/connect.cpp",
         "src/connect.h",
@@ -45,27 +44,44 @@ cc_library(
         "src/via.h",
         "src/via_repair.cpp",
         "src/via_repair.h",
-        ":swig",
-        ":tcl",
     ],
     hdrs = [
-        "include/pdn/MakePdnGen.hh",
         "include/pdn/PdnGen.hh",
-    ],
-    copts = [
-        "-Wno-missing-braces",  # from TCL swigging
     ],
     includes = [
         "include",
         "src",
     ],
     deps = [
-        "//:ord",
         "//openroad/odb/src/db",
         "//openroad/utl",
         "//openroad/web:core",
         "@boost.geometry",
         "@boost.polygon",
+    ],
+)
+
+cc_library(
+    name = "ui",
+    srcs = [
+        "src/MakePdnGen.cc",
+        ":swig",
+        ":tcl",
+    ],
+    hdrs = [
+        "include/pdn/MakePdnGen.hh",
+    ],
+    copts = [
+        "-Wno-missing-braces",  # from TCL swigging
+    ],
+    includes = [
+        "include",
+    ],
+    deps = [
+        ":pdn",
+        "//:ord",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
         "@tcl_lang//:tcl",
     ],
 )

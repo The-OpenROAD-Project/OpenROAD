@@ -84,6 +84,7 @@
 #include "dbModITerm.h"
 #include "dbModInst.h"
 #include "dbModNet.h"
+#include "dbModNetPinOrder.h"
 #include "dbModule.h"
 #include "dbModuleBusPortModBTermItr.h"
 #include "dbModuleInstItr.h"
@@ -1131,6 +1132,16 @@ dbIStream& operator>>(dbIStream& stream, _dbBlock& block)
   dbSet<dbITerm> iterms(pub(&block), block.iterm_tbl_);
   for (dbITerm* iterm : iterms) {
     impl(iterm)->resolveMTerm();
+  }
+
+  // An older database can list the pins of a dbModNet in another order than
+  // the dbNet does.
+  if (!db->isSchema(kSchemaModNetPinOrder)
+      && !pub(&block)->getModNets().empty()) {
+    for (dbNet* net : pub(&block)->getNets()) {
+      relinkModNetsInFlatOrder<ITermPinLinks>(impl(net)->iterms_, block);
+      relinkModNetsInFlatOrder<BTermPinLinks>(impl(net)->bterms_, block);
+    }
   }
 
   return stream;
