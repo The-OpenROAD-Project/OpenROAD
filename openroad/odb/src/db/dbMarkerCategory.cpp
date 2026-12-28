@@ -483,7 +483,7 @@ void checkChipCanLoadMarkers(const dbChip* chip, utl::Logger* logger)
 {
   if (chip->getBlock() == nullptr || chip->getTech() == nullptr) {
     logger->error(utl::ODB,
-                  1225,
+                  1226,
                   "Unable to load markers into chip '{}', which lacks a block "
                   "or a tech.",
                   chip->getName());

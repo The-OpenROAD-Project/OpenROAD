@@ -6686,7 +6686,7 @@ TEST_F(DRCHandlerTest, LoadReportIntoHierTopIsAnError)
 
   auto resp = handler_->handleDRCLoadReport(req, state_);
   EXPECT_EQ(resp.type, WebSocketResponse::kError);
-  EXPECT_NE(payloadStr(resp).find("ODB-1225"), std::string::npos)
+  EXPECT_NE(payloadStr(resp).find("ODB-1226"), std::string::npos)
       << payloadStr(resp);
   EXPECT_EQ(root->findMarkerCategory("DRC"), nullptr);
 }
