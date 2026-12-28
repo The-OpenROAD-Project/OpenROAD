@@ -6,14 +6,11 @@
 #include <memory>
 #include <vector>
 
+#include "drt_compat.h"
 #include "frBaseTypes.h"
 #include "odb/geom.h"
 
-namespace drt {
-class drConnFig;
-class drNet;
-class frDesign;
-class frNet;
+namespace drc {
 
 // What the checker needs from a detailed-routing worker for incremental
 // checking and patching. Null when checking outside detailed routing.
@@ -31,4 +28,4 @@ class GCRouteContext
                               std::vector<drConnFig*>& result) const = 0;
 };
 
-}  // namespace drt
+}  // namespace drc

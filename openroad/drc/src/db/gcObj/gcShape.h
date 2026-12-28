@@ -8,34 +8,35 @@
 
 #include "boost/polygon/polygon.hpp"
 #include "db/gcObj/gcFig.h"
+#include "drt_compat.h"
 #include "frBaseTypes.h"
 #include "odb/geom.h"
 
 namespace gtl = boost::polygon;
 
-namespace drt {
+namespace drc {
 class gcSegment;
 class gcRect;
 class gcPolygon;
-}  // namespace drt
+}  // namespace drc
 
 template <>
-struct gtl::geometry_concept<drt::gcSegment>
+struct gtl::geometry_concept<drc::gcSegment>
 {
   using type = segment_concept;
 };
 template <>
-struct gtl::geometry_concept<drt::gcRect>
+struct gtl::geometry_concept<drc::gcRect>
 {
   using type = gtl::rectangle_concept;
 };
 template <>
-struct gtl::geometry_concept<drt::gcPolygon>
+struct gtl::geometry_concept<drc::gcPolygon>
 {
   using type = polygon_90_with_holes_concept;
 };
 
-namespace drt {
+namespace drc {
 
 class gcShape : public gcPinFig
 {
@@ -420,4 +421,4 @@ class gcPolygon : public gtl::polygon_90_with_holes_data<frCoord>,
   gcNet* net_{nullptr};
 };
 
-}  // namespace drt
+}  // namespace drc

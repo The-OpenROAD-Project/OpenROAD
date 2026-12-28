@@ -91,7 +91,7 @@ class drVia : public drRef
    */
   bool hasPin() const override
   {
-    return (owner_) && (owner_->typeId() == drcPin);
+    return owner_ && (owner_->typeId() == drcPin);
   }
   drPin* getPin() const override { return reinterpret_cast<drPin*>(owner_); }
   void addToPin(drPin* in) override
@@ -108,7 +108,7 @@ class drVia : public drRef
    */
   bool hasNet() const override
   {
-    return (owner_) && (owner_->typeId() == drcNet);
+    return owner_ && (owner_->typeId() == drcNet);
   }
   drNet* getNet() const override { return reinterpret_cast<drNet*>(owner_); }
   void addToNet(drNet* in) override

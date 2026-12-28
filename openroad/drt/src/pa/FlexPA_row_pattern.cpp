@@ -407,8 +407,7 @@ void FlexPA::genInstRowPatternPrint(
 
         // for (auto &pin: inst_term->getTerm()->getPins()) {
         //  to avoid unused variable warning in GCC
-        for (int i = 0; i < (int) (inst_term->getTerm()->getPins().size());
-             i++) {
+        for (int i = 0; i < std::ssize(inst_term->getTerm()->getPins()); i++) {
           auto& access_point = access_points[access_point_idx];
           if (access_point) {
             const odb::Point& pt(access_point->getPoint());
@@ -502,7 +501,7 @@ void FlexPA::addAccessPatternObj(
     }
 
     // to avoid unused variable warning in GCC
-    for (int i = 0; i < (int) (inst_term->getTerm()->getPins().size()); i++) {
+    for (int i = 0; i < std::ssize(inst_term->getTerm()->getPins()); i++) {
       auto& access_point = access_points[access_point_idx];
       if (!access_point
           || (isPrev && access_point != access_pattern->getBoundaryAP(false))) {
