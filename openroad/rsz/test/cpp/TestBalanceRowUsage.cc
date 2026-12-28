@@ -663,7 +663,7 @@ TEST_F(TestBalanceRowUsage, ChecksSlewLimitOnEveryLoadPin)
     // Alternate the limited port so the result does not depend on pin order.
     const std::string limited = name + (i % 2 == 0 ? "_out" : "_out2");
     sta::Port* port = db_network_->findPort(
-        db_network_->cell(db_network_->topInstance()), limited.c_str());
+        db_network_->cell(db_network_->topInstance()), limited);
     ASSERT_NE(port, nullptr);
     sta_->setSlewLimit(
         port, sta::MinMax::max(), 0.030e-9f, sta_->cmdMode()->sdc());
@@ -734,6 +734,7 @@ TEST_F(TestBalanceRowUsage, RollsBackEveryReconvergentPath)
   constexpr int kStages = 8;
   makePort("clk", odb::dbIoType::INPUT);
   std::vector<odb::dbNet*> tails;
+  tails.reserve(kChains);
   for (int c = 0; c < kChains; ++c) {
     tails.push_back(
         makePort("in" + std::to_string(c), odb::dbIoType::INPUT)->getNet());
