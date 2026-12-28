@@ -866,16 +866,24 @@ void AntennaChecker::Impl::buildLayerMaps(odb::dbNet* db_net,
 {
   odb::dbWire* wires = db_net->getWire();
 
-  odb::PtrMap<odb::dbTechLayer, PolygonSet> set_by_layer;
+  odb::PtrMap<odb::dbTechLayer, PolygonSetData> set_by_layer;
 
   wiresToPolygonSetMap(wires, set_by_layer);
   addPinShapes(db_net, set_by_layer);
 
   int node_count = 0;
-  for (const auto& layer_it : set_by_layer) {
-    for (const auto& pol_it : layer_it.second) {
-      bool is_via = layer_it.first->getRoutingLevel() == 0;
-      node_by_layer_map[layer_it.first].push_back(
+  PolygonSet layer_polys;
+  for (auto& [layer, pol_set] : set_by_layer) {
+    layer_polys.clear();
+    pol_set.get(layer_polys);
+    if (layer_polys.empty()) {
+      continue;
+    }
+    const bool is_via = layer->getRoutingLevel() == 0;
+    auto& layer_nodes = node_by_layer_map[layer];
+    layer_nodes.reserve(layer_polys.size());
+    for (const auto& pol_it : layer_polys) {
+      layer_nodes.push_back(
           std::make_unique<GraphNode>(node_count, is_via, pol_it));
       node_count++;
     }
@@ -883,25 +891,28 @@ void AntennaChecker::Impl::buildLayerMaps(odb::dbNet* db_net,
 
   // set connections between Polygons ( wire -> via -> wire)
   std::vector<int> upper_index, lower_index;
-  for (const auto& layer_it : set_by_layer) {
+  for (const auto& [layer, pol_set] : set_by_layer) {
     // iterate only via layers
-    if (layer_it.first->getRoutingLevel() == 0) {
+    if (layer->getRoutingLevel() == 0) {
+      auto via_layer_it = node_by_layer_map.find(layer);
+      if (via_layer_it == node_by_layer_map.end()) {
+        continue;
+      }
       int via_index = 0;
-      for (const auto& via_it : layer_it.second) {
+      for (const auto& via_node : via_layer_it->second) {
         lower_index = findNodesWithIntersection(
-            node_by_layer_map[layer_it.first->getLowerLayer()], via_it);
+            node_by_layer_map[layer->getLowerLayer()], via_node->pol);
         upper_index = findNodesWithIntersection(
-            node_by_layer_map[layer_it.first->getUpperLayer()], via_it);
+            node_by_layer_map[layer->getUpperLayer()], via_node->pol);
 
         // connect upper -> via
         for (int& up_index : upper_index) {
-          node_by_layer_map[layer_it.first->getUpperLayer()][up_index]
+          node_by_layer_map[layer->getUpperLayer()][up_index]
               ->low_adj.push_back(via_index);
         }
         // connect via -> lower
         for (int& low_index : lower_index) {
-          node_by_layer_map[layer_it.first][via_index]->low_adj.push_back(
-              low_index);
+          via_node->low_adj.push_back(low_index);
         }
         via_index++;
       }

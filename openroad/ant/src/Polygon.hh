@@ -22,6 +22,7 @@ namespace gtl = boost::polygon;
 
 using Polygon = gtl::polygon_90_data<int>;
 using PolygonSet = std::vector<Polygon>;
+using PolygonSetData = gtl::polygon_90_set_data<int>;
 using Point = gtl::polygon_traits<Polygon>::point_type;
 
 using GtlRect = gtl::rectangle_data<int>;
@@ -46,7 +47,7 @@ std::vector<int> findNodesWithIntersection(const GraphNodes& graph_nodes,
                                            const Polygon& pol);
 void wiresToPolygonSetMap(
     odb::dbWire* wires,
-    odb::PtrMap<odb::dbTechLayer, PolygonSet>& set_by_layer);
+    odb::PtrMap<odb::dbTechLayer, PolygonSetData>& set_by_layer);
 // Adds the shapes of db_net's pins to its routed metal.  A pin's own metal
 // is antenna area: LEF gives a pin's metal area as its shape plus its
 // ANTENNAPARTIALMETALAREA (LEF/DEF 5.8, p. 144), and the area values in LEF
@@ -55,6 +56,6 @@ void wiresToPolygonSetMap(
 // shape there is often an abstract of the block, not its metal, so only the
 // routed metal over it counts.
 void addPinShapes(odb::dbNet* db_net,
-                  odb::PtrMap<odb::dbTechLayer, PolygonSet>& set_by_layer);
+                  odb::PtrMap<odb::dbTechLayer, PolygonSetData>& set_by_layer);
 
 }  // namespace ant
