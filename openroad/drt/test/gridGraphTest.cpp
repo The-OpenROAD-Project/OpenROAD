@@ -7,6 +7,7 @@
 #include <memory>
 #include <queue>
 #include <random>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -29,8 +30,10 @@
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "gtest/gtest.h"
+#include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "rp/FlexRP.h"
 
 namespace drt {
 
@@ -145,6 +148,8 @@ class InterLayerCutSpacingTest : public Fixture
 
     for (frLayerNum l = 0; l <= tech->getTopLayerNum(); ++l) {
       tech->getLayer(l)->getInterLayerCutSpacingConstraintRef(false).assign(
+          tech->getTopLayerNum() + 1, nullptr);
+      tech->getLayer(l)->getInterLayerCutSpacingConstraintRef(true).assign(
           tech->getTopLayerNum() + 1, nullptr);
     }
     addInterLayerCutSpacing(7, 5, 200);
@@ -263,6 +268,192 @@ TEST_F(InterLayerCutSpacingTest, LowerCutBelowBottomGridLayerDoesNotUnderflow)
   FlexMazeIdx far_idx;
   ASSERT_TRUE(worker.getGridGraph().hasMazeIdx({800, 800}, 4));
   worker.getGridGraph().getMazeIdx(far_idx, {800, 800}, 4);
+  EXPECT_FALSE(worker.getGridGraph().hasFixedShapeCostAdj(
+      far_idx.x(), far_idx.y(), far_idx.z(), frDirEnum::U));
+}
+
+TEST_F(InterLayerCutSpacingTest, CutSpacingTableNegativePrlAppliesSecondSpacing)
+{
+  router_cfg->TOP_ROUTING_LAYER = 4;  // m2
+  makeCutClass(3, "VA", 100, 100);
+  auto* db_rule = odb::dbTechLayerCutSpacingTableDefRule::create(
+      db_tech->findLayer("v1"));
+  db_rule->setDefault(50);
+  db_rule->setPrlValid(true);
+  db_rule->setPrl(-120);
+  std::map<std::string, uint32_t> row_map{{"VA/END", 0}, {"VA/SIDE", 1}};
+  std::map<std::string, uint32_t> col_map{{"VA/END", 0}, {"VA/SIDE", 1}};
+  std::vector<std::vector<std::pair<int, int>>> table{
+      {{50, 250}, {50, 250}},
+      {{50, 250}, {50, 250}},
+  };
+  db_rule->setSpacingTable(table, row_map, col_map);
+  makeLef58CutSpcTbl(3, db_rule);
+
+  FlexRP rp(design.get(), logger.get(), router_cfg.get());
+  rp.main();
+
+  auto [macro, db_macro] = makeMacro("OBS_NEG_PRL", 0, 0, 1000, 1000);
+  makeMacroObs(macro, 350, 350, 450, 450, /*lNum=*/3);  // v1 cut at (400, 400)
+  makeInst("obs_neg_prl_inst", macro, db_macro);
+  initRegionQuery();
+
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  const odb::Rect box(0, 0, 1000, 1000);
+  worker.setRouteBox(box);
+  worker.setExtBox(box);
+  worker.setDrcBox(box);
+  worker.setRipupMode(RipUpMode::DRC);
+  initWorker(worker);
+
+  // Diagonal via at (600, 600) has dx=100, dy=100 => prl=-100 > -120 and
+  // dist^2 = 20000 in [50^2, 250^2), so SECOND spacing (250) must add cost.
+  FlexMazeIdx diag_idx;
+  ASSERT_TRUE(worker.getGridGraph().hasMazeIdx({600, 600}, 2));
+  worker.getGridGraph().getMazeIdx(diag_idx, {600, 600}, 2);
+  EXPECT_TRUE(worker.getGridGraph().hasFixedShapeCostAdj(
+      diag_idx.x(), diag_idx.y(), diag_idx.z(), frDirEnum::U));
+
+  // Diagonal via at (800, 800) has prl=-300 <= -120 => FIRST spacing (50).
+  FlexMazeIdx far_idx;
+  ASSERT_TRUE(worker.getGridGraph().hasMazeIdx({800, 800}, 2));
+  worker.getGridGraph().getMazeIdx(far_idx, {800, 800}, 2);
+  EXPECT_FALSE(worker.getGridGraph().hasFixedShapeCostAdj(
+      far_idx.x(), far_idx.y(), far_idx.z(), frDirEnum::U));
+}
+
+TEST_F(InterLayerCutSpacingTest,
+       CutSpacingTablePositivePrlUsesFirstSpacingBelowThreshold)
+{
+  router_cfg->TOP_ROUTING_LAYER = 4;  // m2
+  makeCutClass(3, "VA", 100, 100);
+  auto* db_rule = odb::dbTechLayerCutSpacingTableDefRule::create(
+      db_tech->findLayer("v1"));
+  db_rule->setDefault(50);
+  db_rule->setPrlValid(true);
+  db_rule->setPrl(60);
+  std::map<std::string, uint32_t> row_map{{"VA/END", 0}, {"VA/SIDE", 1}};
+  std::map<std::string, uint32_t> col_map{{"VA/END", 0}, {"VA/SIDE", 1}};
+  std::vector<std::vector<std::pair<int, int>>> table{
+      {{50, 250}, {50, 250}},
+      {{50, 250}, {50, 250}},
+  };
+  db_rule->setSpacingTable(table, row_map, col_map);
+  makeLef58CutSpcTbl(3, db_rule);
+
+  FlexRP rp(design.get(), logger.get(), router_cfg.get());
+  rp.main();
+
+  auto [macro, db_macro] = makeMacro("OBS_POS_PRL", 0, 0, 1000, 1000);
+  makeMacroObs(macro, 350, 410, 450, 510, /*lNum=*/3);
+  makeInst("obs_pos_prl_inst", macro, db_macro);
+  initRegionQuery();
+
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  const odb::Rect box(0, 0, 1000, 1000);
+  worker.setRouteBox(box);
+  worker.setExtBox(box);
+  worker.setDrcBox(box);
+  worker.setRipupMode(RipUpMode::DRC);
+  initWorker(worker);
+
+  // Via at (600, 400) has dx=100, dy=-40 => prl=40 <= 60 (positive but below
+  // rule PRL), so FIRST spacing (50) applies and dist=100 must not add cost.
+  FlexMazeIdx below_prl_idx;
+  ASSERT_TRUE(worker.getGridGraph().hasMazeIdx({600, 400}, 2));
+  worker.getGridGraph().getMazeIdx(below_prl_idx, {600, 400}, 2);
+  EXPECT_FALSE(worker.getGridGraph().hasFixedShapeCostAdj(
+      below_prl_idx.x(), below_prl_idx.y(), below_prl_idx.z(), frDirEnum::U));
+
+  // Via at (400, 200) has dx=-100, dy=160 => prl=100 > 60, so SECOND spacing
+  // (250) applies and dist=160 must add cost.
+  FlexMazeIdx above_prl_idx;
+  ASSERT_TRUE(worker.getGridGraph().hasMazeIdx({400, 200}, 2));
+  worker.getGridGraph().getMazeIdx(above_prl_idx, {400, 200}, 2);
+  EXPECT_TRUE(worker.getGridGraph().hasFixedShapeCostAdj(
+      above_prl_idx.x(), above_prl_idx.y(), above_prl_idx.z(), frDirEnum::U));
+}
+
+TEST_F(InterLayerCutSpacingTest,
+       InterLayerCutSpacingTableUsesSecondLayerViaCutClassAndPrl)
+{
+  router_cfg->TOP_ROUTING_LAYER = 6;  // m3
+  auto* tech = design->getTech();
+  // Remove legacy inter-layer spacing on v2->v1 so only LEF58 table applies.
+  tech->getLayer(5)->getInterLayerCutSpacingConstraintRef(false)[3] = nullptr;
+
+  // v1 (secondLayer) default via is 100x100 (VSML), while v2 default via is
+  // 200x200 (VLRG). Both cut classes exist on v1 so using v2's bbox on v1
+  // misclassifies v1 as VLRG instead of VSML.
+  makeCutClass(3, "VSML", 100, 100);
+  makeCutClass(3, "VLRG", 200, 200);
+  makeCutClass(5, "VLRG", 200, 200);
+  const auto* via2_large
+      = makeViaDef("via2_large", 5, {-100, -100}, {100, 100});
+  tech->getLayer(5)->setDefaultViaDef(via2_large);
+
+  auto* db_rule = odb::dbTechLayerCutSpacingTableDefRule::create(
+      db_tech->findLayer("v2"));
+  db_rule->setLayerValid(true);
+  db_rule->setSecondLayer(db_tech->findLayer("v1"));
+  db_rule->setDefault(50);
+  db_rule->setPrlValid(true);
+  db_rule->setPrl(0);
+  db_rule->addPrlEntry("VLRG", "VSML", -120);
+  std::map<std::string, uint32_t> col_map{{"VLRG/END", 0}, {"VLRG/SIDE", 1}};
+  std::map<std::string, uint32_t> row_map{
+      {"VSML/END", 0},
+      {"VSML/SIDE", 1},
+      {"VLRG/END", 2},
+      {"VLRG/SIDE", 3},
+  };
+  std::vector<std::vector<std::pair<int, int>>> table{
+      {{50, 250}, {50, 250}},  // (VLRG, VSML/END)
+      {{50, 250}, {50, 250}},  // (VLRG, VSML/SIDE)
+      {{50, 50}, {50, 50}},    // (VLRG, VLRG/END)
+      {{50, 50}, {50, 50}},    // (VLRG, VLRG/SIDE)
+  };
+  db_rule->setSpacingTable(table, row_map, col_map);
+  makeLef58CutSpcTbl(5, db_rule);
+
+  FlexRP rp(design.get(), logger.get(), router_cfg.get());
+  rp.main();
+
+  const auto* con
+      = tech->getLayer(5)->getLef58DefaultInterCutSpcTblConstraint();
+  ASSERT_NE(con, nullptr);
+  EXPECT_EQ(con->getDefaultSpacing(), (std::pair<frCoord, frCoord>{50, 250}));
+  EXPECT_EQ(con->getDefaultPrl(), -120);
+
+  auto [macro, db_macro] = makeMacro("OBS_INTER_TBL", 0, 0, 1000, 1000);
+  makeMacroObs(
+      macro, 300, 300, 500, 500, /*lNum=*/5);  // v2 200x200 at (400,400)
+  makeInst("obs_inter_tbl_inst", macro, db_macro);
+  initRegionQuery();
+
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  const odb::Rect box(0, 0, 1000, 1000);
+  worker.setRouteBox(box);
+  worker.setExtBox(box);
+  worker.setDrcBox(box);
+  worker.setRipupMode(RipUpMode::DRC);
+  initWorker(worker);
+
+  // v1 cut at (600, 600) is (550, 550)-(650, 650): dx=50, dy=50 => prl=-50
+  // (> -120) and dist^2=5000 in [50^2, 250^2), so cost must be added on v1.
+  FlexMazeIdx diag_idx;
+  ASSERT_TRUE(worker.getGridGraph().hasMazeIdx({600, 600}, 2));
+  worker.getGridGraph().getMazeIdx(diag_idx, {600, 600}, 2);
+  EXPECT_TRUE(worker.getGridGraph().hasFixedShapeCostAdj(
+      diag_idx.x(), diag_idx.y(), diag_idx.z(), frDirEnum::U));
+
+  // v1 cut at (800, 800) has dx=250, dy=250 => prl=-250 <= -120 => FIRST (50).
+  FlexMazeIdx far_idx;
+  ASSERT_TRUE(worker.getGridGraph().hasMazeIdx({800, 800}, 2));
+  worker.getGridGraph().getMazeIdx(far_idx, {800, 800}, 2);
   EXPECT_FALSE(worker.getGridGraph().hasFixedShapeCostAdj(
       far_idx.x(), far_idx.y(), far_idx.z(), frDirEnum::U));
 }

@@ -335,6 +335,7 @@ void FlexRP::prep_cutSpcTbl()
             dbRule->isCenterToCenter(cutClass1, cutClass1));
         con->setDefaultCenterAndEdge(
             dbRule->isCenterAndEdge(cutClass1, cutClass1));
+        con->setDefaultPrl(dbRule->getPrlEntry(cutClass1, cutClass1));
       }
       if (layer->hasLef58DefaultInterCutSpcTblConstraint()) {
         const auto con = layer->getLef58DefaultInterCutSpcTblConstraint();
@@ -343,7 +344,7 @@ void FlexRP::prep_cutSpcTbl()
             = tech_->getLayer(dbRule->getSecondLayer()->getName());
         viaDef = secondLayer->getDefaultViaDef();
         if (viaDef != nullptr) {
-          tmpBx = via.getCutBBox();
+          tmpBx = frVia(viaDef).getCutBBox();
           frString cutClass2;
           const auto cutClassIdx2
               = secondLayer->getCutClassIdx(tmpBx.minDXDY(), tmpBx.maxDXDY());
@@ -363,6 +364,7 @@ void FlexRP::prep_cutSpcTbl()
               dbRule->isCenterToCenter(cutClass1, cutClass2));
           con->setDefaultCenterAndEdge(
               dbRule->isCenterAndEdge(cutClass1, cutClass2));
+          con->setDefaultPrl(dbRule->getPrlEntry(cutClass1, cutClass2));
         }
       }
     }
