@@ -25,6 +25,7 @@
 #include "db/tech/frLayer.h"
 #include "db/tech/frTechObject.h"
 #include "drt-global.h"
+#include "drt_compat.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "gc/FlexGC.h"
@@ -35,7 +36,7 @@ namespace odb {
 class dbTechLayerCutSpacingTableDefRule;
 }
 
-namespace drt {
+namespace drc {
 class FlexGCWorkerRegionQuery
 {
  public:
@@ -435,6 +436,12 @@ class FlexGCWorker::Impl
       frCoord& endPrl,
       bool isEolEdge = true);
 
+  // Cheap checks of hasEol_check that need neither the parallel-edge
+  // queries nor route overlap: false when (edge, ptr) cannot violate.
+  bool checkMetalEndOfLine_eol_isPairCandidate(
+      gcSegment* edge,
+      gcSegment* ptr,
+      const gtl::rectangle_data<frCoord>& queryRect);
   void checkMetalEndOfLine_eol_hasEol_check(
       gcSegment* edge,
       gcSegment* ptr,
@@ -607,4 +614,4 @@ class FlexGCWorker::Impl
   bool isOppositeDir(gcCorner* corner, gcSegment* seg);
   bool isWrongDir(gcSegment* edge);
 };
-}  // namespace drt
+}  // namespace drc

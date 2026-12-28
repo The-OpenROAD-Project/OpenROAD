@@ -24,6 +24,7 @@
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -769,10 +770,10 @@ Search::Search(utl::Logger* logger,
   for (size_t i = 0; i < classified.size(); i++) {
     int class_ = classified[i].second;
     size_t size = 1;
-    for (;
-         i + size < classified.size() && classified[i + size].second == class_;
-         size++)
-      ;
+    while (i + size < classified.size()
+           && classified[i + size].second == class_) {
+      size++;
+    }
     // only classes with more than one member require noting down
     if (size > 1) {
       for (int j = 0; j < size; j++) {

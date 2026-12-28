@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -87,7 +88,7 @@ class IOPin
   Direction getDirection() const { return direction_; }
   odb::Point getLowerBound() const { return lower_bound_; };
   odb::Point getUpperBound() const { return upper_bound_; };
-  int getArea() const;
+  int64_t getArea() const;
   std::string getNetName() const { return bterm_->getNet()->getName(); }
   odb::dbPlacementStatus getPlacementStatus() const
   {

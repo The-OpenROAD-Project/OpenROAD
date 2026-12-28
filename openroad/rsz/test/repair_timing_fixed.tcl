@@ -88,6 +88,19 @@ proc run { cmd } {
   return $log
 }
 
+proc restore_masters { snap } {
+  set db [ord::get_db]
+  set block [ord::get_db_block]
+  dict for {name info} $snap {
+    set inst [$block findInst $name]
+    set master [$db findMaster [lindex $info 0]]
+    if { [$inst getMaster] ne $master } {
+      $inst swapMaster $master
+    }
+  }
+  estimate_parasitics -placement
+}
+
 set snap [snapshot]
 run {repair_timing -setup -phases GLOBAL_SIZING}
 check "global sizing sizes no FIRM instance" { changed $snap width FIRM } 0
@@ -95,6 +108,7 @@ check "global sizing still VT swaps FIRM instances" \
   { expr { [changed $snap master FIRM] > 0 } } 1
 check "global sizing still sizes PLACED instances" \
   { expr { [changed $snap width PLACED] > 0 } } 1
+restore_masters $snap
 
 set snap [snapshot]
 run {repair_timing -setup -skip_last_gasp -max_iterations 20 \

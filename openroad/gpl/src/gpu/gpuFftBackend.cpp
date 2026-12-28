@@ -15,6 +15,7 @@
 #include <memory>
 
 #include "gpuRuntime.h"
+#include "kokkosRuntime.h"
 #include "poissonSolver.h"
 #include "regionDensityField.h"
 #include "regionDensityField_kokkos.h"

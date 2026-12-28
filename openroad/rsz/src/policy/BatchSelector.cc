@@ -4,11 +4,14 @@
 #include "BatchSelector.hh"
 
 #include <algorithm>
+#include <cstddef>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
+
+#include "OptimizationPolicyConfig.hh"
 
 namespace rsz {
 

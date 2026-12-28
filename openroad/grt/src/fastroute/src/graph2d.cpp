@@ -4,11 +4,13 @@
 #include "Graph2D.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -16,7 +18,9 @@
 
 #include "DataType.h"
 #include "FastRoute.h"
+#include "Overflow.h"
 #include "odb/db.h"
+#include "utl/Logger.h"
 
 namespace grt {
 

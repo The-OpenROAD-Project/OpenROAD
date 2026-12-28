@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // Canvas right-click context menu.  Mirrors the Qt GUI LayoutViewer
 // Select / Highlight / View / Save / Clear submenus; the backend replicates

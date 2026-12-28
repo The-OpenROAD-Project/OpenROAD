@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // DRC viewer widget — category selector, violation tree, load/highlight.
 // Matches the capabilities of the Qt GUI DRCWidget.

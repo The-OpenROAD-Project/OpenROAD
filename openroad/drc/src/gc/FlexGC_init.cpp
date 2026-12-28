@@ -37,7 +37,7 @@
 
 using odb::dbTechLayerType;
 
-namespace drt {
+namespace drc {
 
 gcNet* FlexGCWorker::Impl::getNet(frBlockObject* obj)
 {
@@ -1101,4 +1101,4 @@ void FlexGCWorker::updateDRNet(drNet* net)
   impl_->modifiedDRNets_.push_back(net);
 }
 
-}  // namespace drt
+}  // namespace drc

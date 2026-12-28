@@ -16,6 +16,7 @@
 #include "odb/db.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "sta/ClkNetwork.hh"
 #include "sta/DisabledPorts.hh"
 #include "sta/Graph.hh"

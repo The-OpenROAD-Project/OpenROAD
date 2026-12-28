@@ -91,51 +91,52 @@ Power-driven arguments
 
 ```tcl
 global_placement
-    [-skip_initial_place]\
-    [-force_center_initial_place]\
-    [-skip_nesterov_place]\
-    [-timing_driven]\
-    [-power_driven]\
-    [-routability_driven]\
-    [-incremental]\
-    [-skip_io]\
-    [-place_ios]\
-    [-bin_grid_count grid_count]\
-    [-density target_density]\
-    [-init_density_penalty init_density_penalty]\
-    [-init_wirelength_coef init_wirelength_coef]\
-    [-min_phi_coef min_phi_coef]\
-    [-max_phi_coef max_phi_coef]\
-    [-reference_hpwl reference_hpwl]\
-    [-overflow overflow]\
-    [-initial_place_max_iter initial_place_max_iter]\
-    [-initial_place_max_fanout initial_place_max_fanout]\
-    [-routability_use_grt]\
-    [-routability_target_rc_metric routability_target_rc_metric]\
-    [-routability_max_density routability_max_density]\
-    [-routability_inflation_ratio_coef routability_inflation_ratio_coef]\
-    [-routability_max_inflation_ratio routability_max_inflation_ratio]\
-    [-routability_min_congestion_for_inflation routability_min_congestion_for_inflation]\
-    [-routability_max_inflation_total routability_max_inflation_total]\
-    [-routability_inflation_overflow routability_inflation_overflow]\
-    [-routability_max_inflation_step routability_max_inflation_step]\
-    [-routability_rc_coefficients routability_rc_coefficients]\
-    [-keep_resize_below_overflow keep_resize_below_overflow]\
-    [-timing_driven_net_reweight_overflow timing_driven_net_reweight_overflow]\
-    [-timing_driven_net_weight_max timing_driven_net_weight_max]\
-    [-timing_driven_nets_percentage timing_driven_nets_percentage]\
-    [-timing_driven_repair_timing]\
-    [-timing_driven_repair_tns_end_percent timing_driven_repair_tns_end_percent]\
-    [-power_driven_net_weight power_driven_net_weight]\
-    [-power_driven_clock_leaf_overflow power_driven_clock_leaf_overflow]\
-    [-pad_left pad_left]\
-    [-pad_right pad_right]\
-    [-disable_revert_if_diverge]\
-    [-disable_pin_density_adjust]\
-    [-enable_routing_congestion]\
-    [-virtual_cts]\
-    [-virtual_cts_max_skew_fraction virtual_cts_max_skew_fraction]\
-    [-random_seed random_seed]\
+    [-skip_initial_place]
+    [-force_center_initial_place]
+    [-skip_nesterov_place]
+    [-timing_driven]
+    [-power_driven]
+    [-routability_driven]
+    [-incremental]
+    [-skip_io]
+    [-place_ios]
+    [-bin_grid_count grid_count]
+    [-density target_density]
+    [-init_density_penalty init_density_penalty]
+    [-init_wirelength_coef init_wirelength_coef]
+    [-min_phi_coef min_phi_coef]
+    [-max_phi_coef max_phi_coef]
+    [-reference_hpwl reference_hpwl]
+    [-overflow overflow]
+    [-initial_place_max_iter initial_place_max_iter]
+    [-initial_place_max_fanout initial_place_max_fanout]
+    [-routability_use_grt]
+    [-routability_target_rc_metric routability_target_rc_metric]
+    [-routability_max_density routability_max_density]
+    [-routability_inflation_ratio_coef routability_inflation_ratio_coef]
+    [-routability_max_inflation_ratio routability_max_inflation_ratio]
+    [-routability_min_congestion_for_inflation routability_min_congestion_for_inflation]
+    [-routability_max_inflation_total routability_max_inflation_total]
+    [-routability_inflation_overflow routability_inflation_overflow]
+    [-routability_max_inflation_step routability_max_inflation_step]
+    [-routability_rc_coefficients routability_rc_coefficients]
+    [-keep_resize_below_overflow keep_resize_below_overflow]
+    [-timing_driven_net_reweight_overflow timing_driven_net_reweight_overflow]
+    [-timing_driven_net_weight_max timing_driven_net_weight_max]
+    [-timing_driven_nets_percentage timing_driven_nets_percentage]
+    [-timing_driven_repair_timing]
+    [-timing_driven_repair_tns_end_percent timing_driven_repair_tns_end_percent]
+    [-power_driven_net_weight power_driven_net_weight]
+    [-power_driven_clock_leaf_overflow power_driven_clock_leaf_overflow]
+    [-custom_net_weights custom_net_weights]
+    [-pad_left pad_left]
+    [-pad_right pad_right]
+    [-disable_revert_if_diverge]
+    [-disable_pin_density_adjust]
+    [-enable_routing_congestion]
+    [-virtual_cts]
+    [-virtual_cts_max_skew_fraction virtual_cts_max_skew_fraction]
+    [-random_seed random_seed]
     [-perturb_dist perturb_dist]
 ```
 
@@ -168,6 +169,7 @@ global_placement
 | `-virtual_cts` | Flag to build a lightweight virtual clock tree during global placement. Clock tree is used to compute clock network latency per clock sink to model clock skew during timing-driven placement. Virtual CTS runs before each timing-driven iteration. |
 | `-virtual_cts_max_skew_fraction` | Set max insertion delay as fraction of clock period. Valid range is [0, 1]; out-of-range values are clamped. Default is 0.10 (10%). |
 | `-random_seed` | Set random seed for placement perturbation. Perturbation shifts standard cells by random offsets drawn from a 2D circular Gaussian distribution at the start of global placement to explore layout variations. Default is `1`. |
+| `-custom_net_weights` | Multiply the wirelength weight of the given nets during Nesterov placement, as a Tcl list of net name and weight pairs, e.g. `{net1 2.0 net2 0.5}`. The weight stacks with the timing-driven and power-driven weights; nets not listed keep `1`. Allowed weights are positive floats. |
 | `-perturb_dist` | Set the perturbation distance (radius) in nanometers. Under a 2D circular Gaussian distribution, 99.5% of the cell perturbations will fall within this radius. If not provided (or <= 0), it defaults to 0.5 microns or one standard cell height (row height), whichever is smaller. |
 
 #### Initial-Placement Arguments
@@ -281,10 +283,10 @@ This command does flop clustering based on parameters.
 
 ```tcl
 cluster_flops
-    [-tray_weight tray_weight]\
-    [-timing_weight timing_weight]\
-    [-max_split_size max_split_size]\
-    [-num_paths num_paths]\
+    [-tray_weight tray_weight]
+    [-timing_weight timing_weight]
+    [-max_split_size max_split_size]
+    [-num_paths num_paths]
     [-clock_power_weight clock_power_weight]
 ```
 
@@ -356,9 +358,9 @@ The returned density is always between the design's uniform target density (the 
 
 ```tcl
 estimate_target_density
-    [-bin_grid_count grid_count]\
-    [-overflow overflow]\
-    [-pad_left pad_left]\
+    [-bin_grid_count grid_count]
+    [-overflow overflow]
+    [-pad_left pad_left]
     [-pad_right pad_right]
 ```
 
@@ -377,8 +379,8 @@ This command returns the lowest target density at which the movable instances fi
 
 ```tcl
 get_global_placement_uniform_density
-    [-pad_left pad_left]\
-    [-pad_right pad_right]\
+    [-pad_left pad_left]
+    [-pad_right pad_right]
     [-macro_area_in_denominator]
 ```
 

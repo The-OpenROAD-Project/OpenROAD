@@ -14,6 +14,7 @@
 #include "gui/gui.h"
 #include "odb/db.h"
 #include "options.h"
+#include "web/core.h"
 
 namespace gui {
 

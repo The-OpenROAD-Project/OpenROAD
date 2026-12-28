@@ -3,8 +3,10 @@
 
 #include "RepairSetupAnalysisTarget.hh"
 
+#include <cstddef>
 #include <optional>
 
+#include "OptimizerTypes.hh"
 #include "RepairSetupProfiler.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"

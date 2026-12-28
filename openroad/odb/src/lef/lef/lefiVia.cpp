@@ -37,6 +37,7 @@
 
 #include "lefiDebug.hpp"
 #include "lefiKRDefs.hpp"
+#include "lefiMisc.hpp"
 #include "lefiUtil.hpp"
 #include "lex.h"
 

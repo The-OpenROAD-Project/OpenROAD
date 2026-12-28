@@ -39,27 +39,27 @@ metal9     Horizontal    3898440       3898440          0.00%
 metal10    Vertical      3898440       3898440          0.00%
 ---------------------------------------------------------------
 
-[INFO GRT-0197] Via related to pin nodes: 2686
-[INFO GRT-0198] Via related Steiner nodes: 44
+[INFO GRT-0197] Via related to pin nodes: 2790
+[INFO GRT-0198] Via related Steiner nodes: 45
 [INFO GRT-0199] Via filling finished.
-[INFO GRT-0111] Final number of vias: 3505
-[INFO GRT-0112] Final usage 3D: 13039
+[INFO GRT-0111] Final number of vias: 3633
+[INFO GRT-0112] Final usage 3D: 13415
 
 [INFO GRT-0096] Final congestion report:
 Layer         Resource        Demand        Usage (%)    Max H / Max V / Total Congestion
 ---------------------------------------------------------------------------------------
 metal1         3898440             0            0.00%             0 /  0 /  0
-metal2         3898440          1172            0.03%             0 /  0 /  0
-metal3         3898440          1212            0.03%             0 /  0 /  0
-metal4         3898440            41            0.00%             0 /  0 /  0
-metal5         3898440            51            0.00%             0 /  0 /  0
-metal6         3898440            48            0.00%             0 /  0 /  0
+metal2         3898440          1161            0.03%             0 /  0 /  0
+metal3         3898440          1214            0.03%             0 /  0 /  0
+metal4         3898440            13            0.00%             0 /  0 /  0
+metal5         3898440            50            0.00%             0 /  0 /  0
+metal6         3898440            78            0.00%             0 /  0 /  0
 metal7         3898440             0            0.00%             0 /  0 /  0
 metal8         3898440             0            0.00%             0 /  0 /  0
 metal9         3898440             0            0.00%             0 /  0 /  0
 metal10        3898440             0            0.00%             0 /  0 /  0
 ---------------------------------------------------------------------------------------
-Total         38984400          2524            0.01%             0 /  0 /  0
+Total         38984400          2516            0.01%             0 /  0 /  0
 
-[INFO GRT-0018] Total wirelength: 10767 um
+[INFO GRT-0018] Total wirelength: 10596 um
 [INFO GRT-0014] Routed nets: 563

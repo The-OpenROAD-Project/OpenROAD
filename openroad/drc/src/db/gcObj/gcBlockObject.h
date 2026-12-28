@@ -4,10 +4,11 @@
 #pragma once
 
 #include "db/obj/frBlockObject.h"
+#include "drt_compat.h"
 #include "frBaseTypes.h"
 
-namespace drt {
+namespace drc {
 class gcBlockObject : public frBlockObject
 {
 };
-}  // namespace drt
+}  // namespace drc

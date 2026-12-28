@@ -25,6 +25,7 @@
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbBlockCallBackObj.h"
+#include "web/core.h"
 
 namespace sta {
 class dbSta;
@@ -101,7 +102,7 @@ class BrowserWidget : public QDockWidget,
   void enableModuleView();
   void markModelModified();
 
- private:
+ private:  // NOLINT(readability-redundant-access-specifiers)
   void updateModel();
   void clearModel();
 

@@ -42,6 +42,7 @@
 #include "openroad/gpl/src/gpu/deviceState_kokkos.h"
 #include "openroad/gpl/src/gpu/gpuRuntime.h"
 #include "openroad/gpl/src/gpu/wirelengthOp.h"
+#include "openroad/gpl/src/kokkosRuntime.h"
 
 namespace {
 

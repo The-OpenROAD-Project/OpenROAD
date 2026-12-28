@@ -9,7 +9,7 @@ set_global_routing_layer_adjustment * 0.20
 foreach layer {metal2 metal3 metal4 metal5} {
   set_global_routing_region_adjustment {7.8 2.8 10.2 140.0} \
     -layer $layer \
-    -adjustment 0.20
+    -adjustment 0.80
 }
 
 set output ""

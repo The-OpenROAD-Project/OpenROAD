@@ -30,6 +30,7 @@ cc_library(
         "src/db/gcObj/gcNet.h",
         "src/db/gcObj/gcPin.h",
         "src/db/gcObj/gcShape.h",
+        "src/drt_compat.h",
         "src/gc/FlexGC.h",
         "src/gc/GCRouteContext.h",
     ],
@@ -42,6 +43,26 @@ cc_library(
         "//openroad/utl",
         "@boost.geometry",
         "@boost.polygon",
+    ],
+)
+
+# Full-design DRC built on the engine: tiles the design into GC workers,
+# collects their markers, and reports them to odb and to a file.
+cc_library(
+    name = "check",
+    srcs = ["src/gc/DRCCheck.cpp"],
+    hdrs = ["src/gc/DRCCheck.h"],
+    copts = ["-fopenmp"],
+    includes = ["src"],
+    visibility = ["//openroad/drt:__subpackages__"],
+    deps = [
+        ":engine",
+        "//openroad/drt:base_types",
+        "//openroad/drt:db",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "@boost.geometry",
+        "@openmp",
     ],
 )
 
