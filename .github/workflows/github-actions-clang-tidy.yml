@@ -24,9 +24,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           submodules: 'recursive'
-          # Need full history so the post workflow's reviewdog can diff
-          # against the PR base via the API.
-          fetch-depth: 0
+          # Depth 2 fetches the pull_request merge commit and its parents so
+          # HEAD^1..HEAD has the PR diff without cloning 1+ GiB of history.
+          # The post workflow uses the GitHub API with fetch-depth: 1.
+          fetch-depth: 2
 
       - name: Set up bazel
         # GitHub-hosted ubuntu-latest preinstalls bazelisk, but self-hosted
@@ -37,6 +38,10 @@ jobs:
         with:
           bazelisk-version: 1.x
           bazelisk-cache: true
+          repository-cache: true
+          # Only scheduled master runs save caches so PRs share them while
+          # limiting eviction of Mac-Build entries from the 10 GB cache limit.
+          cache-save: ${{ github.event_name == 'schedule' }}
 
       - name: Run clang-tidy
         shell: bash
@@ -122,16 +127,13 @@ jobs:
         # Uses -reporter=local because the fork-PR token is read-only here;
         # local mode just prints to stdout and exits with -fail-level=any if
         # findings exist. The post workflow does the actual review posting.
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           reviewdog \
             -efm="%E%f:%l:%c: error: %m" \
             -efm="%W%f:%l:%c: warning: %m" \
             -name="clang-tidy" \
             -reporter=local \
-            -diff="git diff ${BASE_SHA}...${HEAD_SHA}" \
+            -diff="git diff HEAD^1 HEAD" \
             -filter-mode=added \
             -fail-level=any \
             < clang-tidy.txt
