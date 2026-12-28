@@ -3,9 +3,11 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -239,6 +241,48 @@ TEST_F(AbcTest, HierarchicalResynthesisStrategyDoesNotThrow)
   ZeroSlackStrategy zero_slack;
   EXPECT_NO_THROW(
       zero_slack.OptimizeDesign(sta_.get(), name_generator, nullptr, &logger_));
+}
+
+/* In hierarchical mode module ports are not listed as endpoints by sta (and
+  they have no vertices). To compensate for that inputs of cells driving module
+  outputs are added to endpoint list in GetEndpoints(). Ensure that those are
+  added correctly */
+TEST_F(AbcTest, HierarchicalEndpointSelection)
+{
+  using namespace std::string_literals;
+  LoadVerilog(kPrefix + "hierarchical_endpoints.v"s,
+              "top",
+              /*hierarchy=*/true);
+
+  const auto endpoints = GetEndpoints(
+      sta_.get(), nullptr, std::numeric_limits<float>::infinity());
+  sta::dbNetwork* network = sta_->getDbNetwork();
+
+  // clock pins must not be included
+  std::set<std::string> endpoint_names;
+  for (const sta::Vertex* endpoint : endpoints) {
+    EXPECT_FALSE(endpoint->isRegClk());
+    endpoint_names.insert(endpoint->name(network));
+  }
+
+  std::set<std::string> sta_endpoint_names;
+  for (const sta::Vertex* endpoint : sta_->endpoints()) {
+    sta_endpoint_names.insert(endpoint->name(network));
+  }
+  for (const char* pin_name :
+       {"child/gate/A1", "child/gate/A2", "child/buf/A"}) {
+    EXPECT_FALSE(sta_endpoint_names.contains(pin_name));
+    EXPECT_TRUE(endpoint_names.contains(pin_name));
+  }
+
+  const std::set<std::string> expected_endpoints{
+      "child/gate/A1",
+      "child/gate/A2",
+      "child/buf/A",
+      "child/flop/D",
+  };
+  EXPECT_EQ(endpoint_names, expected_endpoints);
+  EXPECT_EQ(endpoints.size(), expected_endpoints.size());
 }
 
 }  // namespace rmp

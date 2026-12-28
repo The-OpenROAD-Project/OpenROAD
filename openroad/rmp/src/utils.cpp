@@ -42,29 +42,32 @@ utl::UniquePtrWithDeleter<abc::Gia_Man_t> WrapUnique(abc::Gia_Man_t* gia)
   return {gia, &abc::Gia_ManStop};
 }
 
-// Returns input vertices of cells along the output edge of the module (i.e
-// inputs of cells whose outputs drive module outputs)
-static std::vector<sta::Vertex*> GetModuleCellInputsOnOutputEdge(
-    sta::dbSta* sta,
-    odb::dbModule* module)
+// Adds input vertices of cells along the output edge of the module (i.e
+// inputs of cells whose outputs drive module outputs), omitting clock inputs
+static void AppendModuleCellInputsOnOutputEdge(sta::VertexSet& endpoints,
+                                               sta::dbSta* sta,
+                                               odb::dbModule* module)
 {
   sta::dbNetwork* network = sta->getDbNetwork();
-  std::vector<sta::Vertex*> result;
 
   // get output nets and pick input vertices of cells driving them
   for (odb::dbModBTerm* port : module->getModBTerms()) {
     if (port->getIoType() == odb::dbIoType::OUTPUT && port->getModNet()) {
       if (odb::dbNet* net = port->getModNet()->findRelatedNet()) {
         for (odb::dbITerm* iterm : net->getITerms()) {
-          if (iterm->getInst()->getModule() == module) {
+          if (iterm->getInst()->getModule() == module
+              && iterm->isOutputSignal()) {
             std::unique_ptr<sta::InstancePinIterator> pin_iter(
                 network->pinIterator(network->dbToSta(iterm->getInst())));
             while (pin_iter->hasNext()) {
               sta::Pin* pin = pin_iter->next();
               if (network->direction(pin)->isInput()
                   && network->vertexId(pin)) {
-                result.push_back(
-                    network->graph()->vertex(network->vertexId(pin)));
+                sta::Vertex* vertex
+                    = network->graph()->vertex(network->vertexId(pin));
+                if (!vertex->isRegClk()) {
+                  endpoints.insert(vertex);
+                }
               }
             }
           }
@@ -72,7 +75,6 @@ static std::vector<sta::Vertex*> GetModuleCellInputsOnOutputEdge(
       }
     }
   }
-  return result;
 }
 
 std::vector<sta::Vertex*> GetEndpoints(sta::dbSta* sta,
@@ -89,9 +91,7 @@ std::vector<sta::Vertex*> GetEndpoints(sta::dbSta* sta,
   // cases, e.g. module without DFFs, the cut would've been completely empty)
   if (network->hasHierarchy()) {
     for (odb::dbModule* module : network->block()->getModules()) {
-      std::vector<sta::Vertex*> mod_endpoints
-          = GetModuleCellInputsOnOutputEdge(sta, module);
-      candidate_endpoints.insert(mod_endpoints.begin(), mod_endpoints.end());
+      AppendModuleCellInputsOnOutputEdge(candidate_endpoints, sta, module);
     }
   }
   for (sta::Vertex* vertex : candidate_endpoints) {

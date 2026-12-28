@@ -171,6 +171,7 @@ cc_test(
         "Nangate45/Nangate45_typ.lib",
         "aes_nangate45.v",
         "aes_nangate45_hier.v",
+        "hierarchical_endpoints.v",
     ],
     deps = [
         "//openroad/cut",
@@ -200,6 +201,7 @@ cc_test(
         "Nangate45/Nangate45_typ.lib",
         "aes_nangate45.v",
         "aes_nangate45_hier.v",
+        "hierarchical_endpoints.v",
     ],
     deps = [
         "//openroad/cut",
