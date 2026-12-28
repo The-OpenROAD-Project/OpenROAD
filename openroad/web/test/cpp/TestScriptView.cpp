@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <any>
+#include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -10,11 +12,15 @@
 #include "dbDescriptors.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbBlockCallBackObj.h"
+#include "odb/geom.h"
 #include "script_view.h"
 #include "tile_generator.h"
 #include "tst/nangate45_fixture.h"
 #include "web/core.h"
 #include "web/descriptor_registry.h"
+#include "web/heatMap.h"
+#include "web_painter.h"
 #include "web_viewer_hook.h"
 
 namespace web {
@@ -281,6 +287,228 @@ TEST_F(ScriptViewTest, StdcellsTakesThePhysicalAndOtherCells)
   vis = view_.frame({{"stdcells", false}, {"std_physical", true}}).vis;
   EXPECT_TRUE(vis.std_physical);
   EXPECT_FALSE(vis.std_other);
+}
+
+// Counts the show and hide hooks its viewers' calls lead to.
+class CountingHeatMap : public HeatMapDataSource
+{
+ public:
+  explicit CountingHeatMap(utl::Logger* logger)
+      : HeatMapDataSource(logger, "Counting", "Counting")
+  {
+  }
+
+  void onShow() override { ++shows; }
+  void onHide() override { ++hides; }
+
+  int shows = 0;
+  int hides = 0;
+
+ protected:
+  bool populateMap() override { return true; }
+  void combineMapData(bool /* base_has_value */,
+                      double& base,
+                      const double new_data,
+                      double /* data_area */,
+                      double /* intersection_area */,
+                      double /* rect_area */) override
+  {
+    base = new_data;
+  }
+};
+
+// A script view is one of a heat map's viewers: going, it hides the map it
+// shows.
+TEST_F(ScriptViewTest, GoingHidesTheHeatMapItShows)
+{
+  CountingHeatMap heat_map(getLogger());
+  heat_map.setChip(chip_);
+  Gui::get()->registerHeatMap(&heat_map);
+  {
+    ScriptView view(getDb(), getLogger());
+    view.setDisplayControlVisible("Heat Maps/Counting", true);
+    EXPECT_EQ(view.frame().heat_map, &heat_map);
+    EXPECT_EQ(heat_map.shows, 1);
+    EXPECT_EQ(heat_map.hides, 0);
+  }
+  EXPECT_EQ(heat_map.hides, 1);
+  Gui::get()->unregisterHeatMap(&heat_map);
+}
+
+// So is the renderer the map is registered with, once it has drawn it.
+TEST_F(ScriptViewTest, UnregisteringAHeatMapHidesWhatItsRendererShowed)
+{
+  CountingHeatMap heat_map(getLogger());
+  heat_map.setChip(chip_);
+  Gui* gui = Gui::get();
+  GuiBackend* previous = gui->getScriptView();
+  gui->setScriptView(&view_);
+  const std::set<Renderer*> before = gui->renderers();
+  gui->registerHeatMap(&heat_map);
+  Renderer* renderer = nullptr;
+  for (Renderer* added : gui->renderers()) {
+    if (!before.contains(added)) {
+      renderer = added;
+    }
+  }
+  ASSERT_NE(renderer, nullptr);
+  view_.setDisplayControlVisible("Heat Maps/Counting", true);
+  WebPainter painter(block_->getDieArea(), 1.0);
+  renderer->drawObjects(painter);
+  EXPECT_EQ(heat_map.shows, 1);
+  gui->unregisterHeatMap(&heat_map);
+  EXPECT_EQ(heat_map.hides, 1);
+  gui->setScriptView(previous);
+}
+
+// A map Gui drops is no longer the one shown, so another of the same name, as
+// a debug renderer makes on each run, is shown afresh.
+TEST_F(ScriptViewTest, ADroppedHeatMapIsNoLongerShown)
+{
+  Gui* gui = Gui::get();
+  GuiBackend* previous = gui->getScriptView();
+  gui->setScriptView(&view_);
+  auto first = std::make_unique<CountingHeatMap>(getLogger());
+  first->setChip(chip_);
+  gui->registerHeatMap(first.get());
+  view_.setDisplayControlVisible("Heat Maps/Counting", true);
+  EXPECT_EQ(view_.frame().heat_map, first.get());
+  gui->unregisterHeatMap(first.get());
+  EXPECT_EQ(first->hides, 1);
+  first.reset();
+
+  CountingHeatMap second(getLogger());
+  second.setChip(chip_);
+  gui->registerHeatMap(&second);
+  view_.setDisplayControlVisible("Heat Maps/Counting", true);
+  EXPECT_EQ(view_.frame().heat_map, &second);
+  EXPECT_EQ(second.shows, 1);
+  gui->unregisterHeatMap(&second);
+  gui->setScriptView(previous);
+}
+
+// Counts the instances created in the block it is added to.
+class CreateCounter : public odb::dbBlockCallBackObj
+{
+ public:
+  void inDbInstCreate(odb::dbInst* /* inst */) override { ++creates; }
+
+  int creates = 0;
+};
+
+// Follows its block only while shown, as the density and RUDY maps do.
+class OwnerHeatMap : public CountingHeatMap
+{
+ public:
+  using CountingHeatMap::CountingHeatMap;
+
+  void onShow() override
+  {
+    CountingHeatMap::onShow();
+    block_events.addOwner(getBlock());
+  }
+  void onHide() override
+  {
+    CountingHeatMap::onHide();
+    block_events.removeOwner();
+  }
+
+  CreateCounter block_events;
+};
+
+// Another design: the map shown on the old one is shown afresh, so it follows
+// the new block.
+TEST_F(ScriptViewTest, AHeatMapFollowsANewDesign)
+{
+  Gui* gui = Gui::get();
+  GuiBackend* previous = gui->getScriptView();
+  gui->setScriptView(&view_);
+  OwnerHeatMap heat_map(getLogger());
+  heat_map.setChip(chip_);
+  gui->registerHeatMap(&heat_map);
+  view_.setDisplayControlVisible("Heat Maps/Counting", true);
+  EXPECT_EQ(view_.frame().heat_map, &heat_map);
+  EXPECT_TRUE(heat_map.block_events.hasOwner());
+
+  odb::dbChip::destroy(chip_);
+  chip_ = odb::dbChip::create(getDb(), getDb()->getTech());
+  block_ = odb::dbBlock::create(chip_, "next");
+  block_->setDefUnits(lib_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
+  heat_map.setChip(chip_);
+  EXPECT_FALSE(heat_map.block_events.hasOwner()) << "the old block dropped it";
+
+  EXPECT_EQ(view_.frame().heat_map, &heat_map);
+  EXPECT_EQ(heat_map.shows, 2);
+  EXPECT_EQ(heat_map.hides, 1);
+  EXPECT_TRUE(heat_map.block_events.hasOwner());
+  odb::dbInst::create(block_, lib_->findMaster("BUF_X1"), "b1");
+  EXPECT_EQ(heat_map.block_events.creates, 1)
+      << "edits to the new block reach the map";
+
+  gui->unregisterHeatMap(&heat_map);
+  gui->setScriptView(previous);
+}
+
+// However its control goes off, the map is hidden at once; turned on, it waits
+// for an image.
+TEST_F(ScriptViewTest, TurningAHeatMapOffHidesIt)
+{
+  Gui* gui = Gui::get();
+  GuiBackend* previous = gui->getScriptView();
+  gui->setScriptView(&view_);
+  CountingHeatMap heat_map(getLogger());
+  heat_map.setChip(chip_);
+  gui->registerHeatMap(&heat_map);
+  const std::string control = "Heat Maps/Counting";
+
+  view_.setDisplayControlVisible(control, true);
+  EXPECT_EQ(heat_map.shows, 0);
+  view_.frame();
+  view_.setDisplayControlVisible(control, false);
+  EXPECT_EQ(heat_map.hides, 1);
+
+  view_.saveDisplayControls();
+  view_.setDisplayControlVisible(control, true);
+  view_.frame();
+  view_.restoreDisplayControls();
+  EXPECT_EQ(heat_map.hides, 2);
+
+  view_.setRendererControl(control, true);
+  view_.frame();
+  view_.setRendererControl(control, false);
+  EXPECT_EQ(heat_map.shows, 3);
+  EXPECT_EQ(heat_map.hides, 3);
+
+  gui->unregisterHeatMap(&heat_map);
+  gui->setScriptView(previous);
+}
+
+// A map only an image's options turn on is hidden once the image is drawn; one
+// its control turns on stays shown for the next image.
+TEST_F(ScriptViewTest, AnImagesHeatMapIsHiddenAfterIt)
+{
+  Gui* gui = Gui::get();
+  GuiBackend* previous = gui->getScriptView();
+  gui->setScriptView(&view_);
+  CountingHeatMap heat_map(getLogger());
+  heat_map.setChip(chip_);
+  gui->registerHeatMap(&heat_map);
+  const std::string control = "Heat Maps/Counting";
+
+  EXPECT_EQ(view_.frame({{control, true}}).heat_map, &heat_map);
+  view_.endImage();
+  EXPECT_EQ(heat_map.shows, 1);
+  EXPECT_EQ(heat_map.hides, 1);
+
+  view_.setDisplayControlVisible(control, true);
+  view_.frame();
+  view_.endImage();
+  EXPECT_EQ(heat_map.shows, 2);
+  EXPECT_EQ(heat_map.hides, 1);
+
+  gui->unregisterHeatMap(&heat_map);
+  gui->setScriptView(previous);
 }
 
 class ScriptViewSelectionTest : public ScriptViewTest
