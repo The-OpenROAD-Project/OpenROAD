@@ -14,7 +14,9 @@ usage: $0 dynamic [BAZEL_ARGS...]
   dynamic [BAZEL_ARGS...]   Run the tests with line coverage and write an HTML
                             report to coverage-output/index.html. BAZEL_ARGS
                             are flags and targets for bazelisk coverage
-                            (default: //openroad/...). When tests fail, the
+                            (default: //openroad/...). The script skips the
+                            OpenSTA tests with a target pattern, so Bazel
+                            rejects --target_pattern_file. When tests fail, the
                             report leaves out their data and the script exits
                             with the exit code of Bazel. Needs lcov 2.0
                             or later.
@@ -86,6 +88,20 @@ _line_coverage() {
     if [[ $# -eq 0 ]]; then
         set -- //openroad/...
     fi
+
+    # .bazelrc filters OpenSTA out of the coverage data. Collection can fail for
+    # a test without coverage data, so skip the OpenSTA tests too. Bazel reads
+    # an argument that starts with "-" as a target only after "--".
+    local arg has_separator=false
+    for arg in "$@"; do
+        if [[ "${arg}" == "--" ]]; then
+            has_separator=true
+        fi
+    done
+    if [[ "${has_separator}" == false ]]; then
+        set -- "$@" --
+    fi
+    set -- "$@" -//openroad/sta/...
 
     # Remove the previous report and the data of Bazel first, so that a run
     # that makes no new data cannot leave or render an old report.

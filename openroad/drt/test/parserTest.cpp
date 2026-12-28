@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <cstdint>
+#include <map>
 #include <memory>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "db/obj/frBlock.h"
 #include "db/obj/frShape.h"
@@ -531,6 +535,30 @@ TEST_F(WrongDirMinWidthUnidirectionalTest,
   ASSERT_NE(fr_m1, nullptr);
   EXPECT_FALSE(fr_m1->isUnidirectional());
   EXPECT_EQ(logger->getWarningCount() - warns_before, 0);
+}
+
+TEST_F(MaskedAreaFallbackTest, CutSpacingTableDefaultPrlInitializedOnParse)
+{
+  odb::dbTechLayer* v0 = db_tech->findLayer("v0");
+  ASSERT_NE(v0, nullptr);
+  auto* rule = odb::dbTechLayerCutSpacingTableDefRule::create(v0);
+  rule->setDefault(50);
+  rule->setPrlValid(true);
+  rule->setPrl(-120);
+  std::map<std::string, uint32_t> row_map{{"VA/END", 0}, {"VA/SIDE", 1}};
+  std::map<std::string, uint32_t> col_map{{"VA/END", 0}, {"VA/SIDE", 1}};
+  std::vector<std::vector<std::pair<int, int>>> table{
+      {{50, 250}, {50, 250}},
+      {{50, 250}, {50, 250}},
+  };
+  rule->setSpacingTable(table, row_map, col_map);
+
+  ASSERT_NE(parseM1(), nullptr);
+  frLayer* fr_v0 = parsed_design_->getTech()->getLayer("v0");
+  ASSERT_NE(fr_v0, nullptr);
+  const auto* con = fr_v0->getLef58DiffNetCutSpcTblConstraint();
+  ASSERT_NE(con, nullptr);
+  EXPECT_EQ(con->getDefaultPrl(), -120);
 }
 
 }  // namespace

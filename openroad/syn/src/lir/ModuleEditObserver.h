@@ -34,8 +34,12 @@ class ModuleEditObserver
                         NameKind kind,
                         NameId old_name,
                         NameId new_name);
-  // Called when a redundant alias name is dropped; `kept_name` may be invalid
-  // when `survivor` cannot receive the net name.
+  // Called when a net or register had two names and one of them disappears.
+  // Example: buffer `w` of net `q` is bypassed. Then `survivor` is the driver
+  // of `q`, `dropped_name` is "w", and `kept_name` is "q". `kept_name` is
+  // invalid if `survivor` has no name, or is a register that keeps an instance
+  // name derived from its net name. Not called if both names are equal. Bit
+  // ranges are not compared.
   virtual void onAliasDropped(ObjId survivor,
                               NameId dropped_name,
                               NameId kept_name);

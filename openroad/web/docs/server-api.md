@@ -271,7 +271,7 @@ Return the design's bounding box and shape-cache readiness.
 No request fields beyond the envelope.
 
 **Response (JSON):**
-```json
+```text
 {
   "bounds": [[yMin, xMin], [yMax, xMax]],
   "shapes_ready": true,
@@ -292,7 +292,7 @@ can skip requesting tiles that would come back empty.
 No request fields beyond the envelope.
 
 **Response (JSON):**
-```json
+```text
 {
   "supported": true,
   "layers": {
@@ -326,7 +326,7 @@ requests every tile.
 A multi-chiplet design leaves `layers` and `gated` empty and describes each
 die under `chiplets`, keyed by chiplet path, for the tiles a `chiplet` scopes
 to that die:
-```json
+```text
 "chiplets": {
   "top/die0": {
     "outline": [[x0, y0, x1, y1], …],
@@ -343,7 +343,7 @@ always be requested.
 A layer in `sized` draws only on features long enough on screen — the
 instance and pin names of `_inst_labels` need an instance at least
 `min_css_px` CSS pixels at its longest side:
-```json
+```text
 "sized": {
   "_inst_labels": {
     "min_css_px": 14,
@@ -368,7 +368,7 @@ Return tech-layer metadata, sites, and block info.
 No request fields.
 
 **Response (JSON):**
-```json
+```text
 {
   "layers": ["metal1", "via1", "metal2", "..."],
   "layer_colors": [[r, g, b], ...],
@@ -419,7 +419,7 @@ overlapping objects on repeated calls at the same point.
 **Response (JSON):** the inspect payload (see `inspect` below) plus a
 top-level `selected` array listing every overlapping candidate:
 
-```json
+```text
 {
   "selected": [
     {"name": "buf1", "type": "Inst", "bbox": [xMin, yMin, xMax, yMax]},
@@ -448,7 +448,7 @@ a prior `select`.
 **Response (JSON):** same shape as the inspect portion of `select`'s
 response, *without* the `selected` array:
 
-```json
+```text
 {
   "can_navigate_back": 1,
   "name": "buf1/Z",
@@ -491,7 +491,7 @@ Highlight an object's shapes (mouseover preview) without selecting it.
 | `select_id` | `int` |    ✓     | Selectable id; pass `-1` to clear hover (mouseleave).      |
 
 **Response (JSON):**
-```json
+```text
 {"ok": 1, "count": 3, "rects": [[xMin, yMin, xMax, yMax], ...]}
 ```
 
@@ -515,7 +515,7 @@ crosshair tool).
 | *visibility flags*| `bool`      |  per-flag default | Same as `tile`. |
 
 **Response (JSON):**
-```json
+```text
 {
   "found": true,
   "is_point": false,
@@ -552,7 +552,7 @@ as well.
 ([schema](https://yosyshq.readthedocs.io/projects/yosys/en/latest/cmd/write_json.html))
 limited to one module named `top`:
 
-```json
+```text
 {
   "modules": {
     "top": {
@@ -661,7 +661,7 @@ reports candidate completions plus the replacement range.
 | `cursor_pos` | `int`    |    ✓     | Cursor offset into `line` (0-based).     |
 
 **Response (JSON):**
-```json
+```text
 {
   "completions":   ["...", "..."],
   "mode":          "commands" | "variables" | "arguments",
@@ -703,7 +703,7 @@ A design with no SDC constraints has no constrained path ends, so
 Qt GUI's "Unconstrained" checkbox in `TimingControlsDialog`.
 
 **Response (JSON):**
-```json
+```text
 {
   "paths": [
     {
@@ -776,7 +776,7 @@ to the earlier group). A `timing_report` with a bin's `lower` and
 `clock_name`, and `clock_mode`, lists that bin's endpoints.
 
 **Response (JSON):**
-```json
+```text
 {
   "bins": [{"lower": -1.0, "upper": 0.0, "count": 12, "negative": true}, ...],
   "unconstrained_count": 5,
@@ -802,7 +802,7 @@ List the path groups and clocks available for the slack histogram
 filter dropdowns. No request fields.
 
 **Response (JSON):**
-```json
+```text
 {"path_groups": ["**default**", ...], "clocks": ["clk1", "clk2", ...]}
 ```
 
@@ -813,7 +813,7 @@ Compute the clock tree (CTS view).
 No request fields.
 
 **Response (JSON):**
-```json
+```text
 {
   "clocks": [
     {
@@ -854,7 +854,7 @@ Return the `dbModule` tree (Verilog Modules view of the Hierarchy panel).
 No request fields.
 
 **Response (JSON):**
-```json
+```text
 {
   "nodes": [
     {
@@ -894,7 +894,7 @@ precedes its children.
 No request fields.
 
 **Response (JSON):**
-```json
+```text
 {
   "nodes": [
     {
@@ -979,7 +979,7 @@ Return metadata for every registered heat map.
 No request fields.
 
 **Response (JSON):**
-```json
+```text
 {
   "active":  "Pin",                    // empty when none active
   "heatmaps": [
@@ -1058,7 +1058,7 @@ List top-level DRC categories.
 No request fields.
 
 **Response (JSON):**
-```json
+```text
 {
   "categories": [
     {"name": "DRC", "count": 42, "description": "...", "source": "..."},
@@ -1079,7 +1079,7 @@ Drill into one DRC category and return its subcategories + markers.
 | `category` | `string` |    ✓     | Top-level category name. Empty string clears the active category and returns `{"subcategories":[]}`. |
 
 **Response (JSON):**
-```json
+```text
 {
   "name":        "DRC",
   "total_count": 42,
@@ -1163,7 +1163,7 @@ Center the layout viewport on a marker and set the highlight rect.
 | `marker_id` | `int` |    ✓     | Marker id; pass `-1` to clear the highlight.           |
 
 **Response (JSON):** on hit:
-```json
+```text
 {"ok": 1, "bbox": [xMin, yMin, xMax, yMax], "name": "...", "visited": true, "layer": "metal1"}
 ```
 
@@ -1183,7 +1183,7 @@ Server-side directory listing (used by the file-open dialog).
 | `path` | `string` |    ✓     | Absolute path. Empty string ⇒ current working directory of the server. |
 
 **Response (JSON):**
-```json
+```text
 {
   "path":   "/canonical/absolute",
   "parent": "/canonical",
@@ -1220,7 +1220,7 @@ Snapshot the registered debug charts. Inline-dispatched. No request
 fields.
 
 **Response (JSON):**
-```json
+```text
 {
   "charts": [
     {
@@ -1288,7 +1288,7 @@ wire.
 | `max_walks`    | `int`      |          | `500000` | Maximum FRW walks. |
 
 **Response (JSON):**
-```json
+```text
 {
   "total": 0.1694,
   "total_sigma": 0.0011,

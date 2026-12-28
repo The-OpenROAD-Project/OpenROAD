@@ -177,10 +177,10 @@ This command selects object based on options.
 Returns: number of objects selected.
 
 ```tcl
-select 
+select
     -type object_type
     [-name glob_pattern]
-    [-filter attribute=value]
+    [-filter "attribute=value"]
     [-case_insensitive]
     [-highlight group]
 ```

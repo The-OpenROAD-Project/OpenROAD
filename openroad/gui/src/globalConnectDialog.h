@@ -36,7 +36,7 @@ class GlobalConnectDialog : public QDialog
   void announceConnections(int connections);
   void addRegexTextChanged(const QString& text);
 
- private:
+ private:  // NOLINT(readability-redundant-access-specifiers)
   odb::dbBlock* block_;
 
   QGridLayout* layout_;

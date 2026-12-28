@@ -1268,7 +1268,7 @@ void TritonRoute::fixMaxSpacing(int num_threads)
 void TritonRoute::getDRCMarkers(frList<std::unique_ptr<frMarker>>& markers,
                                 const odb::Rect& requiredDrcBox)
 {
-  drt::getDRCMarkers(
+  drc::getDRCMarkers(
       design_.get(), logger_, router_cfg_.get(), markers, requiredDrcBox);
 }
 
@@ -1405,7 +1405,7 @@ void TritonRoute::reportDRC(const std::string& file_name,
                             const std::string& marker_name,
                             const odb::Rect drcBox) const
 {
-  drt::reportDRC(design_.get(),
+  drc::reportDRC(design_.get(),
                  db_,
                  logger_,
                  router_cfg_.get(),
