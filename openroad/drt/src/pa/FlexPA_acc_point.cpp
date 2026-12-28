@@ -720,7 +720,7 @@ bool FlexPA::isPlanarViolationFree(frAccessPoint* ap,
                                    frLayer* layer)
 {
   // Runs the DRC Engine to check for any violations
-  FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
+  drc::FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
   design_rule_checker.setIgnoreMinArea();
   design_rule_checker.setIgnoreRectMinStep();
   design_rule_checker.setIgnoreCornerSpacing();
@@ -1079,7 +1079,7 @@ bool FlexPA::isViaViolationFree(frAccessPoint* ap,
                                 const odb::Point point)
 {
   // Runs the DRC Engine to check for any violations
-  FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
+  drc::FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
   design_rule_checker.setIgnoreMinArea();
   design_rule_checker.setIgnoreRectMinStep();
   design_rule_checker.setIgnoreLongSideEOL();

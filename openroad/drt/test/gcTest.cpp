@@ -67,7 +67,7 @@ struct GCFixture : public Fixture
     worker.main();
   }
 
-  FlexGCWorker worker;
+  drc::FlexGCWorker worker;
 };
 
 template <typename T>
