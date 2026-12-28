@@ -333,9 +333,8 @@ void SetupLegacyBase::refreshEndpointSlacks(
                                 endpoint_state.worst_vertex);
 }
 
-void SetupLegacyBase::markViolationResolved(
-    EndpointRepairState& endpoint_state,
-    int& num_viols)
+void SetupLegacyBase::markViolationResolved(EndpointRepairState& endpoint_state,
+                                            int& num_viols)
 {
   if (!endpoint_state.violation_resolved) {
     endpoint_state.violation_resolved = true;

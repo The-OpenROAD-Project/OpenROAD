@@ -168,8 +168,7 @@ TEST_F(TestResizerMt, CollectorTotalSetupDeficitCountsMarginBand)
   sta_->updateTiming(true);
   RepairTargetCollector collector(&resizer_);
   collector.init(margin);
-  EXPECT_FLOAT_EQ(sta::delayAsFloat(collector.totalSetupDeficit(margin)),
-                  0.0f);
+  EXPECT_FLOAT_EQ(sta::delayAsFloat(collector.totalSetupDeficit(margin)), 0.0f);
 
   // out0 is above the margin, out1 and path_out have raw violations, and out2
   // still has positive raw slack but sits below the margin.
@@ -192,24 +191,21 @@ TEST_F(TestResizerMt, CollectorTotalSetupDeficitCountsMarginBand)
   }
   ASSERT_TRUE(counted_positive_slack);
 
-  const float deficit
-      = sta::delayAsFloat(collector.totalSetupDeficit(margin));
+  const float deficit = sta::delayAsFloat(collector.totalSetupDeficit(margin));
   EXPECT_NEAR(deficit, expected_deficit, 1e-14f);
-  const float raw_tns
-      = sta::delayAsFloat(collector.totalNegativeSlack());
+  const float raw_tns = sta::delayAsFloat(collector.totalNegativeSlack());
   EXPECT_LT(deficit, raw_tns);
-  EXPECT_FLOAT_EQ(
-      sta::delayAsFloat(collector.totalSetupDeficit(0.0f)), raw_tns);
-  EXPECT_FLOAT_EQ(
-      sta::delayAsFloat(collector.totalSetupDeficit(-margin)), raw_tns);
+  EXPECT_FLOAT_EQ(sta::delayAsFloat(collector.totalSetupDeficit(0.0f)),
+                  raw_tns);
+  EXPECT_FLOAT_EQ(sta::delayAsFloat(collector.totalSetupDeficit(-margin)),
+                  raw_tns);
 
   utl::ThreadPool scan_pool(3);
   RepairTargetCollector parallel(&resizer_);
   parallel.setScanThreadPool(&scan_pool, 0);
   parallel.init(margin);
-  EXPECT_NEAR(sta::delayAsFloat(parallel.totalSetupDeficit(margin)),
-              deficit,
-              1e-14f);
+  EXPECT_NEAR(
+      sta::delayAsFloat(parallel.totalSetupDeficit(margin)), deficit, 1e-14f);
 }
 
 TEST_F(TestResizerMt, CollectorChunkedCritPathTargetsMatchFullCollection)

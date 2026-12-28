@@ -1355,27 +1355,27 @@ TEST_F(TestResizer, SetupLegacyPolicySkipsSatisfiedEndpointWithoutIteration)
   sta::Clock* clk = sdc->findClock("clk");
   ASSERT_NE(clk, nullptr);
   const float margin = staTime(0.10f);
-  auto set_output_slack = [&](sta::Pin* pin, const float base_slack,
-                              const float slack) {
-    sta_->setOutputDelay(pin,
-                         sta::RiseFallBoth::riseFall(),
-                         clk,
-                         sta::RiseFall::rise(),
-                         nullptr,
-                         false,
-                         false,
-                         sta::MinMaxAll::all(),
-                         /*add=*/false,
-                         base_slack - slack,
-                         sdc);
-    sta_->updateTiming(true);
-  };
+  auto set_output_slack
+      = [&](sta::Pin* pin, const float base_slack, const float slack) {
+          sta_->setOutputDelay(pin,
+                               sta::RiseFallBoth::riseFall(),
+                               clk,
+                               sta::RiseFall::rise(),
+                               nullptr,
+                               false,
+                               false,
+                               sta::MinMaxAll::all(),
+                               /*add=*/false,
+                               base_slack - slack,
+                               sdc);
+          sta_->updateTiming(true);
+        };
   set_output_slack(out1_pin, out1_base_slack, staTime(0.20f));
   set_output_slack(out2_pin, out2_base_slack, 0.0f);
   ASSERT_TRUE(sta::fuzzyGreaterEqual(
       sta::delayAsFloat(sta_->slack(out1_vertex, max)), margin));
-  ASSERT_TRUE(sta::fuzzyLess(
-      sta::delayAsFloat(sta_->slack(out2_vertex, max)), margin));
+  ASSERT_TRUE(
+      sta::fuzzyLess(sta::delayAsFloat(sta_->slack(out2_vertex, max)), margin));
 
   MoveCommitter committer(resizer_);
   RepairSetupContext setup_context(resizer_);
@@ -1465,8 +1465,8 @@ TEST_F(TestResizer, SetupLegacyPolicyDecrementsCrossedMarginViolationOnce)
   };
   const float margin = staTime(0.10f);
   set_out1_slack(staTime(-0.20f));
-  ASSERT_TRUE(sta::fuzzyLess(
-      sta::delayAsFloat(sta_->slack(out1_vertex, max)), margin));
+  ASSERT_TRUE(
+      sta::fuzzyLess(sta::delayAsFloat(sta_->slack(out1_vertex, max)), margin));
 
   MoveCommitter committer(resizer_);
   RepairSetupContext setup_context(resizer_);

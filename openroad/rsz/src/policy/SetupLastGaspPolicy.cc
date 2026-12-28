@@ -113,8 +113,7 @@ bool SetupLastGaspPolicy::initializeLastGaspRepair(
   return true;
 }
 
-SetupLegacyBase::EndpointBeginResult
-SetupLastGaspPolicy::beginLastGaspEndpoint(
+SetupLegacyBase::EndpointBeginResult SetupLastGaspPolicy::beginLastGaspEndpoint(
     const pair<sta::Vertex*, sta::Slack>& end_original_slack,
     SetupLastGaspPolicy::LastGaspState& last_gasp_state,
     SetupLegacyBase::EndpointRepairState& endpoint_state)
