@@ -2130,6 +2130,23 @@ void IRSolver::solve(sta::Scene* corner,
   Voltage src_voltage
       = generateSourceNodes(source_type, source_file, corner, real_src_nodes);
 
+  if (!source_file.empty() && net_->getSigType() == odb::dbSigType::POWER) {
+    const Voltage supply_voltage = getPowerNetVoltage(corner);
+    // The file is parsed in single precision, so ignore differences below 1 mV
+    if (std::abs(src_voltage - supply_voltage) > 1e-3) {
+      logger_->warn(utl::PSM,
+                    183,
+                    "The source voltage for {} in {} is {:.3f} V, but the "
+                    "instance currents use {:.3f} V. Use "
+                    "set_pdnsim_net_voltage to change the voltage used for the "
+                    "currents.",
+                    net_->getName(),
+                    source_file,
+                    src_voltage,
+                    supply_voltage);
+    }
+  }
+
   SourceNodes src_nodes;
   Connections src_conns;
   // If resistance is set, add connection from source nodes to new source and

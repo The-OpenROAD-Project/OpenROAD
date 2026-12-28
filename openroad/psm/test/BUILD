@@ -67,6 +67,7 @@ COMPULSORY_TESTS = [
     "report_writers_require_solution",
     "switch_top_grid",
     "top_grid_settings",
+    "vsrc_voltage_mismatch",
     "zerosoc_pads",
     "zerosoc_pads_check_only",
     "zerosoc_pads_check_only_disconnected",
