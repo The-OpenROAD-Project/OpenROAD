@@ -81,8 +81,10 @@ class GateContextBuilder
     bool has_driver{false};
     odb::Point drvr_loc{0, 0};
     float base_drive_res{0.0f};
-    std::array<float, sta::RiseFall::index_count> max_cap_increase_rf{1.0e30f,
-                                                                      1.0e30f};
+    std::array<float, sta::RiseFall::index_count> max_cap_increase_rf{
+        1.0e30f,
+        1.0e30f,
+    };
     float max_fanout_increase{1.0e30f};
     bool siblings_ready{false};
     int num_siblings{0};

@@ -31,9 +31,9 @@ namespace rsz {
 struct InstanceRecord
 {
   sta::Instance* inst{nullptr};
-  std::string name{};
+  std::string name;
   // Additional victims modified or removed by a multi-instance move.
-  std::vector<std::pair<sta::Instance*, std::string>> extra_victims{};
+  std::vector<std::pair<sta::Instance*, std::string>> extra_victims;
 };
 
 // The instances of `records` that are still there after a rollback.  The

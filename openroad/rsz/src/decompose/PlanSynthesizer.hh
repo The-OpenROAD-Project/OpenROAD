@@ -54,7 +54,7 @@ class PlanSynthesizer
       kNot,
       kAnd,
       kOr,
-      kXor
+      kXor,
     };
     Kind kind{Kind::kVar};
     int var_index{-1};
@@ -65,7 +65,7 @@ class PlanSynthesizer
   {
     kSkewPairs = 0,
     kBalancedPairs,
-    kUseTriples
+    kUseTriples,
   };
 
   // A signal in tree synthesis in both polarities. A reference below

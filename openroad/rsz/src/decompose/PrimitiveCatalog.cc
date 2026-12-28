@@ -695,7 +695,9 @@ float PrimitiveCatalog::computeNetExternalFanoutLoad(
   if (out_pin == nullptr) {
     return 0.0f;
   }
-  const sta::Net* net = db_network->net(out_pin);
+  odb::dbNet* flat_net = db_network->flatNet(out_pin);
+  const sta::Net* net = flat_net != nullptr ? db_network->dbToSta(flat_net)
+                                            : db_network->net(out_pin);
   if (net == nullptr) {
     return 0.0f;
   }

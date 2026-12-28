@@ -638,6 +638,7 @@ int ParallelEvalPolicy::commitBatch(
     InstanceRecord record{
         .inst = inst,
         .name = resizer_.dbNetwork()->staToDb(inst)->getName(),
+        .extra_victims = {},
     };
     for (size_t v = 1; v < victims.size(); ++v) {
       record.extra_victims.emplace_back(

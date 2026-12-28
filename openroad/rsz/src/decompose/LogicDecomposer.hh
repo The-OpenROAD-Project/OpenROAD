@@ -54,7 +54,7 @@ class LogicDecomposer
   {
     kNone,
     kDetailedRouting,
-    kSpef
+    kSpef,
   };
   static UnsupportedParasitics unsupportedParasitics(const Resizer& resizer);
   // Warns (RSZ-0113/0115) and returns true when the current parasitics are

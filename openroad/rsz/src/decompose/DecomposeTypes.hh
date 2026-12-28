@@ -66,7 +66,7 @@ enum class PrimOp : uint8_t
   kAnd4,   // x0 && x1 && x2 && x3
   kAoi22,  // !((x0 && x1) || (x2 && x3))
   kOai22,  // !((x0 || x1) && (x2 || x3))
-  kCount
+  kCount,
 };
 
 // One primitive gate of a plan; nodes are in topological order and the last

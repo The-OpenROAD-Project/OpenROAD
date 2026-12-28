@@ -1148,8 +1148,16 @@ TEST_F(TestResizerMt, ParallelEvalKeptInstancesSkipDeletedOnes)
       = odb::dbInst::create(block_, db_->findMaster("BUF_X1"), "deleted_probe");
   ASSERT_NE(deleted_db_inst, nullptr);
   const std::vector<InstanceRecord> records{
-      {.inst = db_network_->dbToSta(kept_db_inst), .name = "target"},
-      {.inst = db_network_->dbToSta(deleted_db_inst), .name = "deleted_probe"},
+      {
+          .inst = db_network_->dbToSta(kept_db_inst),
+          .name = "target",
+          .extra_victims = {},
+      },
+      {
+          .inst = db_network_->dbToSta(deleted_db_inst),
+          .name = "deleted_probe",
+          .extra_victims = {},
+      },
   };
 
   // The next instance may take the address of the deleted one.
@@ -1957,12 +1965,12 @@ TEST(TestParallelEvalRules, ParallelEvalTailLimitsSpeculation)
   EXPECT_FALSE(tail.maySpeculate());
   tail.beginSpeculativeStage();
   EXPECT_TRUE(tail.maySpeculate());
-  tail.keepSpeculative({{.inst = nullptr, .name = "a"}});
+  tail.keepSpeculative({{.inst = nullptr, .name = "a", .extra_victims = {}}});
   EXPECT_TRUE(tail.speculating());
   EXPECT_TRUE(tail.maySpeculate());
   tail.afterBatch(-1e-10f, -1e-10f, false);
   EXPECT_EQ(ResizerTestPeer::batchesWithoutGain(tail), 0);
-  tail.keepSpeculative({{.inst = nullptr, .name = "b"}});
+  tail.keepSpeculative({{.inst = nullptr, .name = "b", .extra_victims = {}}});
   EXPECT_FALSE(tail.maySpeculate());
 
   const std::vector<InstanceRecord> kept = tail.endSpeculation();

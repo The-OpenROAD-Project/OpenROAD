@@ -87,6 +87,14 @@ class SetupParallelEvalPolicy : public ParallelEvalPolicy
       std::unordered_set<sta::Pin*>& visited_pins) const override;
   // The conflict-free batch over the whole pool.
   void selectBatch(BatchPool& pool, int batch_cap) override;
+  float preferCellSwapMarginSec() const override;
+  // Enforce per-batch worst-slack-first decompose cap and fall back capped or
+  // salvage-skipped decompose targets to legal VtSwap/SizeUp candidates.
+  std::vector<MoveCandidate*> selectCommittedBatchMoves(
+      const std::vector<TargetEvaluation>& evaluations,
+      const BatchSelection& selection,
+      const std::unordered_set<const MoveCandidate*>* skip,
+      bool allow_swap_fallback) const override;
   // batchImprovesCheckpoint() plus the tail's limit on the TNS a WNS gain may
   // cost.
   virtual bool acceptsBatch(sta::Slack wns_after, sta::Slack tns_after) const;
@@ -189,14 +197,6 @@ class SetupParallelEvalPolicy : public ParallelEvalPolicy
   {
     return tail_.active() ? "wns_tail_permissive" : nullptr;
   }
-  float preferCellSwapMarginSec() const override;
-  // Enforce per-batch worst-slack-first decompose cap and fall back capped or
-  // salvage-skipped decompose targets to legal VtSwap/SizeUp candidates.
-  std::vector<MoveCandidate*> selectCommittedBatchMoves(
-      const std::vector<TargetEvaluation>& evaluations,
-      const BatchSelection& selection,
-      const std::unordered_set<const MoveCandidate*>* skip,
-      bool allow_swap_fallback) const override;
   // Candidates know their Target, so the pool alone identifies each entry.
   std::vector<BatchCandidate> makeBatchCandidates(
       const std::vector<TargetEvaluation>& evaluations) const;

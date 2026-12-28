@@ -113,8 +113,10 @@ struct PinTimingCtx
   float best_single_pin_delay{0.0f};
   float orig_cap{0.0f};
   std::array<float, sta::RiseFall::index_count> orig_cap_rf{0.0f, 0.0f};
-  std::array<float, sta::RiseFall::index_count> max_cap_increase_rf{1.0e30f,
-                                                                    1.0e30f};
+  std::array<float, sta::RiseFall::index_count> max_cap_increase_rf{
+      1.0e30f,
+      1.0e30f,
+  };
   float orig_fanout_load{0.0f};
   float max_fanout_increase{1.0e30f};
   float stretch_wire_cap{0.0f};
@@ -131,8 +133,10 @@ struct ScenePinElecCtx
 {
   std::array<float, sta::RiseFall::index_count> slew{0.0f, 0.0f};
   std::array<float, sta::RiseFall::index_count> orig_cap_rf{0.0f, 0.0f};
-  std::array<float, sta::RiseFall::index_count> max_cap_increase_rf{1.0e30f,
-                                                                    1.0e30f};
+  std::array<float, sta::RiseFall::index_count> max_cap_increase_rf{
+      1.0e30f,
+      1.0e30f,
+  };
   float stretch_wire_cap{0.0f};
   float stretch_wire_res{0.0f};
   float up_drive_res{0.0f};

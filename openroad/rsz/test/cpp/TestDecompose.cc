@@ -5576,7 +5576,11 @@ END LIBRARY
   u_lef->setPlacementStatus(odb::dbPlacementStatus::PLACED);
   odb::dbNet* n_aoi_db = block_->findNet("n_aoi");
   ASSERT_NE(n_aoi_db, nullptr);
-  u_lef->findITerm("A")->connect(n_aoi_db);
+  if (odb::dbModNet* n_aoi_mod = block_->getTopModule()->getModNet("n_aoi")) {
+    u_lef->findITerm("A")->connect(n_aoi_db, n_aoi_mod);
+  } else {
+    u_lef->findITerm("A")->connect(n_aoi_db);
+  }
   ASSERT_EQ(
       db_network_->libertyPort(db_network_->dbToSta(u_lef->findITerm("A"))),
       nullptr);
@@ -7141,8 +7145,16 @@ TEST_F(DecomposeTest, RejectsMissingMaxSceneCellDisabledCondDefaultAndChipBump)
 TEST_F(DecomposeTest, ParallelEvalSlewMissBlamesOnlyTheViolatingDecompose)
 {
   const std::vector<InstanceRecord> records{
-      {.inst = db_network_->findInstance("u_aoi"), .name = "u_aoi"},
-      {.inst = db_network_->findInstance("u_oai"), .name = "u_oai"},
+      {
+          .inst = db_network_->findInstance("u_aoi"),
+          .name = "u_aoi",
+          .extra_victims = {},
+      },
+      {
+          .inst = db_network_->findInstance("u_oai"),
+          .name = "u_oai",
+          .extra_victims = {},
+      },
   };
   MoveCommitter committer(resizer_);
   committer.init();
