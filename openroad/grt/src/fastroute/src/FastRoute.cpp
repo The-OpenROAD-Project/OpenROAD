@@ -1597,42 +1597,44 @@ void FastRouteCore::applySnapshotBatchRoute(const int net_id, StTree&& sttree)
   updatePlanarNetUsage(sttrees_[net_id], net, edge_cost);
 }
 
-NetRouteMap FastRouteCore::getRoutes()
+void FastRouteCore::extractNetRoute(const int netID, GRoute& route) const
 {
-  NetRouteMap routes;
-  for (const int& netID : net_ids_) {
-    odb::dbNet* db_net = nets_[netID]->getDbNet();
-    GRoute& route = routes[db_net];
-    std::unordered_set<GSegment, GSegmentHash> net_segs;
+  std::unordered_set<GSegment, GSegmentHash> net_segs;
 
-    const auto& treeedges = sttrees_[netID].edges;
-    const int num_edges = sttrees_[netID].num_edges();
+  const auto& treeedges = sttrees_[netID].edges;
+  const int num_edges = sttrees_[netID].num_edges();
 
-    for (int edgeID = 0; edgeID < num_edges; edgeID++) {
-      const TreeEdge* treeedge = &(treeedges[edgeID]);
-      if (treeedge->len > 0 || treeedge->route.routelen > 0) {
-        int routeLen = treeedge->route.routelen;
-        const std::vector<GPoint3D>& grids = treeedge->route.grids;
-        int lastX = tile_size_ * (grids[0].x + 0.5) + x_corner_;
-        int lastY = tile_size_ * (grids[0].y + 0.5) + y_corner_;
-        int lastL = grids[0].layer;
-        for (int i = 1; i <= routeLen; i++) {
-          const int xreal = tile_size_ * (grids[i].x + 0.5) + x_corner_;
-          const int yreal = tile_size_ * (grids[i].y + 0.5) + y_corner_;
-          addSegment(
-              GSegment(
-                  lastX, lastY, lastL + 1, xreal, yreal, grids[i].layer + 1),
-              net_segs,
-              route);
-          lastX = xreal;
-          lastY = yreal;
-          lastL = grids[i].layer;
-        }
+  for (int edgeID = 0; edgeID < num_edges; edgeID++) {
+    const TreeEdge* treeedge = &(treeedges[edgeID]);
+    if (treeedge->len > 0 || treeedge->route.routelen > 0) {
+      const int routeLen = treeedge->route.routelen;
+      const std::vector<GPoint3D>& grids = treeedge->route.grids;
+      int lastX = tile_size_ * (grids[0].x + 0.5) + x_corner_;
+      int lastY = tile_size_ * (grids[0].y + 0.5) + y_corner_;
+      int lastL = grids[0].layer;
+      for (int i = 1; i <= routeLen; i++) {
+        const int xreal = tile_size_ * (grids[i].x + 0.5) + x_corner_;
+        const int yreal = tile_size_ * (grids[i].y + 0.5) + y_corner_;
+        addSegment(
+            GSegment(lastX, lastY, lastL + 1, xreal, yreal, grids[i].layer + 1),
+            net_segs,
+            route);
+        lastX = xreal;
+        lastY = yreal;
+        lastL = grids[i].layer;
       }
     }
   }
+}
 
-  return routes;
+void FastRouteCore::forEachRoute(const RouteConsumer& on_route) const
+{
+  GRoute route;
+  for (const int netID : net_ids_) {
+    route.clear();
+    extractNetRoute(netID, route);
+    on_route(nets_[netID]->getDbNet(), route);
+  }
 }
 
 // Updates the layer assignment for specific route segments after repair
@@ -2325,8 +2327,18 @@ void FastRouteCore::getCapacityReductionData(
 
 NetRouteMap FastRouteCore::run()
 {
+  NetRouteMap routes;
+  run([&routes](odb::dbNet* db_net, GRoute& route) {
+    routes[db_net] = GRoute(route.begin(), route.end());
+  });
+  return routes;
+}
+
+void FastRouteCore::run(const RouteConsumer& on_route)
+{
   if (netCount() == 0) {
-    return getRoutes();
+    forEachRoute(on_route);
+    return;
   }
 
   resetSnapshotBatchStats();
@@ -2446,7 +2458,7 @@ NetRouteMap FastRouteCore::run()
     has_2D_overflow_ = total_overflow_ > 0;
     reportRunMetrics(timings, 0, 0);
     net_ids_.clear();
-    return NetRouteMap{};
+    return;
   }
 
   // Rip-up and reroute using spiral route
@@ -2994,9 +3006,8 @@ NetRouteMap FastRouteCore::run()
     }
   }
 
-  NetRouteMap routes = getRoutes();
+  forEachRoute(on_route);
   net_ids_.clear();
-  return routes;
 }
 
 void FastRouteCore::applySoftNDR(const std::vector<int>& net_ids)

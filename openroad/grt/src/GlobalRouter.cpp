@@ -1258,8 +1258,8 @@ int GlobalRouter::repairAntennasPasses(odb::dbMTerm* diode_mterm,
 }
 
 NetRouteMap GlobalRouter::findRouting(std::vector<Net*>& nets,
-                                      int min_routing_layer,
-                                      int max_routing_layer)
+                                      const int min_routing_layer,
+                                      const int max_routing_layer)
 {
   NetRouteMap routes;
   if (!nets.empty()) {
@@ -1267,13 +1267,34 @@ NetRouteMap GlobalRouter::findRouting(std::vector<Net*>& nets,
     if (congestion_only_) {
       return fastroute_->run();
     }
-    routes = fastroute_->run();
-    addRemainingGuides(routes, nets, min_routing_layer, max_routing_layer);
-    connectPadPins(routes);
-    for (auto& net_route : routes) {
-      std::vector<Pin>& pins = db_net_map_[net_route.first]->getPins();
-      GRoute& route = net_route.second;
-      mergeSegments(pins, route);
+    fastroute_->run([&](odb::dbNet* db_net, GRoute& route) {
+      Net* net = db_net_map_[db_net];
+      const bool needs_guides = needsRemainingGuides(net);
+      if (!route.empty()) {
+        if (needs_guides) {
+          connectTopLevelPins(db_net, route);
+        }
+        connectPadPins(db_net, net, route);
+        mergeSegments(net->getPins(), route, /*shrink_to_fit=*/false);
+      } else if (!needs_guides) {
+        connectPadPins(db_net, net, route);
+        mergeSegments(net->getPins(), route, /*shrink_to_fit=*/false);
+      }
+      routes[db_net] = GRoute(route.begin(), route.end());
+    });
+
+    for (Net* net : nets) {
+      if (needsRemainingGuides(net)) {
+        odb::dbNet* db_net = net->getDbNet();
+        const auto it = routes.find(db_net);
+        if (it == routes.end() || it->second.empty()) {
+          GRoute& route = (it == routes.end()) ? routes[db_net] : it->second;
+          addGuidesForLocalNets(
+              db_net, route, min_routing_layer, max_routing_layer);
+          connectPadPins(db_net, net, route);
+          mergeSegments(net->getPins(), route);
+        }
+      }
     }
   }
 
@@ -4759,18 +4780,24 @@ void GlobalRouter::connectTopLevelPins(odb::dbNet* db_net, GRoute& route)
 // Synthesize via-stack routes for local nets (neither engine exports them)
 // and connect pins above the max routing layer; nets left route-less here
 // have no guides and antenna checking fails design-wide (ANT-0008).
+bool GlobalRouter::needsRemainingGuides(Net* net)
+{
+  int min_layer;
+  int max_layer;
+  getNetLayerRange(net->getDbNet(), min_layer, max_layer);
+  odb::dbTechLayer* max_tech_layer
+      = db_->getTech()->findRoutingLayer(max_layer);
+  return net->getNumPins() > 1
+         && (!net->hasWires() || net->hasStackedVias(max_tech_layer));
+}
+
 void GlobalRouter::addRemainingGuides(NetRouteMap& routes,
                                       std::vector<Net*>& nets,
-                                      int min_routing_layer,
-                                      int max_routing_layer)
+                                      const int min_routing_layer,
+                                      const int max_routing_layer)
 {
   for (Net* net : nets) {
-    int min_layer, max_layer;
-    getNetLayerRange(net->getDbNet(), min_layer, max_layer);
-    odb::dbTechLayer* max_tech_layer
-        = db_->getTech()->findRoutingLayer(max_layer);
-    if (net->getNumPins() > 1
-        && (!net->hasWires() || net->hasStackedVias(max_tech_layer))) {
+    if (needsRemainingGuides(net)) {
       odb::dbNet* db_net = net->getDbNet();
       GRoute& route = routes[db_net];
       if (route.empty()) {
@@ -4783,16 +4810,14 @@ void GlobalRouter::addRemainingGuides(NetRouteMap& routes,
   }
 }
 
-void GlobalRouter::connectPadPins(NetRouteMap& routes)
+void GlobalRouter::connectPadPins(odb::dbNet* db_net,
+                                  const Net* net,
+                                  GRoute& route)
 {
-  for (auto& net_route : routes) {
-    odb::dbNet* db_net = net_route.first;
-    GRoute& route = net_route.second;
-    Net* net = getNet(db_net);
-    if (pad_pins_connections_.contains(db_net) && net->getNumPins() > 1) {
-      for (GSegment& segment : pad_pins_connections_[db_net]) {
-        route.push_back(segment);
-      }
+  const auto it = pad_pins_connections_.find(db_net);
+  if (it != pad_pins_connections_.end() && net->getNumPins() > 1) {
+    for (const GSegment& segment : it->second) {
+      route.push_back(segment);
     }
   }
 }
@@ -5685,7 +5710,9 @@ void GlobalRouter::reportNetDetours(int top_n, const char* file_name)
   }
 }
 
-void GlobalRouter::mergeSegments(const std::vector<Pin>& pins, GRoute& route)
+void GlobalRouter::mergeSegments(const std::vector<Pin>& pins,
+                                 GRoute& route,
+                                 const bool shrink_to_fit)
 {
   if (route.empty()) {
     return;
@@ -5734,8 +5761,10 @@ void GlobalRouter::mergeSegments(const std::vector<Pin>& pins, GRoute& route)
   segments[write] = segments[read];
 
   segments.resize(write + 1);
-  // The route arrives with a segment per GCell; keep only the merged ones.
-  segments.shrink_to_fit();
+  if (shrink_to_fit) {
+    // The route arrives with a segment per GCell; keep only the merged ones.
+    segments.shrink_to_fit();
+  }
 }
 
 bool GlobalRouter::segmentsConnect(const GSegment& seg0,

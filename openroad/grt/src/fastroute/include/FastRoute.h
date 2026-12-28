@@ -442,8 +442,14 @@ class FastRouteCore
                               bool is_horizontal,
                               int& adjustment);
   void initBlockedIntervals(std::vector<int>& track_space);
+  using RouteConsumer = std::function<void(odb::dbNet*, GRoute&)>;
+
   void initAuxVar();
   NetRouteMap run();
+  // Streams each routed net's segments through `on_route` into a reused
+  // scratch buffer so callers can merge segments net by net without holding
+  // all unmerged segments in memory at once.
+  void run(const RouteConsumer& on_route);
   int totalOverflow() const { return total_overflow_; }
   // Recomputes totalOverflow() from the edge usage, also from demand added
   // without a run.
@@ -641,7 +647,8 @@ class FastRouteCore
   void clearNets();
   double dbuToMicrons(int dbu);
   odb::Rect globalRoutingToBox(const GSegment& route);
-  NetRouteMap getRoutes();
+  void extractNetRoute(int netID, GRoute& route) const;
+  void forEachRoute(const RouteConsumer& on_route) const;
   void updateSlacks();
   void preProcessTechLayers();
   odb::dbTechLayer* getTechLayer(int layer, bool is_via);

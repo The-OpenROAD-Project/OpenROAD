@@ -17,6 +17,7 @@
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "grt/GRoute.h"
 #include "grt/GlobalRouter.h"
 #include "grt/Rudy.h"
 #include "gtest/gtest.h"
@@ -1097,6 +1098,86 @@ TEST_F(GlobalRouterTest, CugrPersistentWireCostViewMatchesFullExtraction)
   EXPECT_LE(round4.rebuilds, 6);
   EXPECT_GT(round4.refreshes, 0);
   EXPECT_GT(round4.view_checks, 0);
+}
+
+TEST_F(GlobalRouterTest, FastRouteStreamsAndMergesRoutesPerNet)
+{
+  // Local net whose two pins share a GCell (routed via addGuidesForLocalNets).
+  odb::dbNet* local_net
+      = makeTwoPinNet("stream_local_net", {20002, 20002}, {20003, 20002});
+  ASSERT_NE(local_net, nullptr);
+
+  // Multi-GCell net with a pin above max_routing_layer (connectTopLevelPins
+  // must append its via stack before mergeSegments runs).
+  odb::dbTechLayer* metal8 = db_->getTech()->findLayer("metal8");
+  ASSERT_NE(metal8, nullptr);
+  odb::dbNet* top_pin_net = odb::dbNet::create(block_, "stream_top_pin_net");
+  ASSERT_NE(top_pin_net, nullptr);
+  const struct
+  {
+    const char* name;
+    odb::dbTechLayer* layer;
+    odb::Point pos;
+  } top_pins[] = {
+      {.name = "p_lo",
+       .layer = db_->getTech()->findLayer("metal3"),
+       .pos = {15000, 15000}},
+      {.name = "p_hi", .layer = metal8, .pos = {75000, 75000}},
+  };
+  for (const auto& [pin_name, layer, pos] : top_pins) {
+    odb::dbBTerm* bterm = odb::dbBTerm::create(top_pin_net, pin_name);
+    odb::dbBPin* bpin = odb::dbBPin::create(bterm);
+    odb::dbBox::create(bpin,
+                       layer,
+                       pos.x() - 100,
+                       pos.y() - 100,
+                       pos.x() + 100,
+                       pos.y() + 100);
+    bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  }
+
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(6);
+  grt_.setAllowCongestion(true);
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/true));
+
+  const NetRouteMap& routes = grt_.getRoutes();
+  ASSERT_FALSE(routes.empty());
+  for (const auto& [db_net, route] : routes) {
+    EXPECT_EQ(route.capacity(), route.size()) << db_net->getConstName();
+  }
+
+  const auto local_it = routes.find(local_net);
+  ASSERT_NE(local_it, routes.end());
+  ASSERT_FALSE(local_it->second.empty());
+  for (const GSegment& seg : local_it->second) {
+    EXPECT_TRUE(seg.isVia());
+  }
+
+  const auto top_it = routes.find(top_pin_net);
+  ASSERT_NE(top_it, routes.end());
+  ASSERT_FALSE(top_it->second.empty());
+  const bool has_upper_via
+      = std::ranges::any_of(top_it->second, [](const GSegment& seg) {
+          return seg.isVia() && seg.init_layer == 7 && seg.final_layer == 8;
+        });
+  EXPECT_TRUE(has_upper_via);
+
+  // Exercise the streaming path during incremental rerouting as well.
+  grt_.startIncremental();
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getPlacementStatus() == odb::dbPlacementStatus::PLACED) {
+      int x = 0;
+      int y = 0;
+      inst->getLocation(x, y);
+      inst->setLocation(x + 4000, y + 4000);
+      break;
+    }
+  }
+  ASSERT_NO_THROW(grt_.endIncremental(/*save_guides=*/true));
+  for (const auto& [db_net, route] : grt_.getRoutes()) {
+    EXPECT_EQ(route.capacity(), route.size()) << db_net->getConstName();
+  }
 }
 
 }  // namespace
