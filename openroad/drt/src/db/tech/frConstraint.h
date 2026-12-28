@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -183,6 +184,8 @@ class frLef58MinStepConstraint : public frConstraint
   int getMaxEdges() const { return maxEdges_; }
   bool hasMinAdjacentLength() const { return (minAdjLength_ != -1); }
   frCoord getMinAdjacentLength() const { return minAdjLength_; }
+  bool hasMinAdjacentLength2() const { return (minAdjLength2_ != -1); }
+  frCoord getMinAdjacentLength2() const { return minAdjLength2_; }
   bool hasEolWidth() const { return (eolWidth_ != -1); }
   frCoord getEolWidth() const { return eolWidth_; }
   frCoord getNoAdjEol() const { return noAdjEol_; }
@@ -192,6 +195,7 @@ class frLef58MinStepConstraint : public frConstraint
   void setMinStepLength(frCoord in) { minStepLength_ = in; }
   void setMaxEdges(int in) { maxEdges_ = in; }
   void setMinAdjacentLength(frCoord in) { minAdjLength_ = in; }
+  void setMinAdjacentLength2(frCoord in) { minAdjLength2_ = in; }
   void setEolWidth(frCoord in) { eolWidth_ = in; }
 
   frConstraintTypeEnum typeId() const override
@@ -1177,6 +1181,7 @@ class frLef58CutSpacingTableConstraint : public frConstraint
   }
   void setDefaultCenterToCenter(bool value) { default_center2center_ = value; }
   void setDefaultCenterAndEdge(bool value) { default_centerAndEdge_ = value; }
+  void setDefaultPrl(frCoord value) { default_prl_ = value; }
   // getter
   odb::dbTechLayerCutSpacingTableDefRule* getODBRule() const
   {
@@ -1195,6 +1200,7 @@ class frLef58CutSpacingTableConstraint : public frConstraint
   }
   bool getDefaultCenterToCenter() const { return default_center2center_; }
   bool getDefaultCenterAndEdge() const { return default_centerAndEdge_; }
+  frCoord getDefaultPrl() const { return default_prl_; }
   // others
   frConstraintTypeEnum typeId() const override
   {
@@ -1206,6 +1212,7 @@ class frLef58CutSpacingTableConstraint : public frConstraint
   std::pair<frCoord, frCoord> default_spacing_{0, 0};
   bool default_center2center_{false};
   bool default_centerAndEdge_{false};
+  frCoord default_prl_{0};
 };
 
 // new SPACINGTABLE Constraints
@@ -1535,7 +1542,7 @@ class frCutSpacingConstraint : public frConstraint
   frCutSpacingConstraint* getSameNetConstraint() { return sameNetConstraint_; }
   bool getStack() const { return stack_; }
   bool hasStack() const { return stack_; }
-  bool isLayer() const { return !(secondLayerName_.empty()); }
+  bool isLayer() const { return !secondLayerName_.empty(); }
   const frString& getSecondLayerName() const { return secondLayerName_; }
   bool hasSecondLayer() const { return (secondLayerNum_ != -1); }
   frLayerNum getSecondLayerNum() const { return secondLayerNum_; }
@@ -2168,6 +2175,17 @@ class frLef58AreaConstraint : public frConstraint
   frLef58AreaConstraint(odb::dbTechLayerAreaRule* dbRule) : db_rule_(dbRule) {}
   // getter
   odb::dbTechLayerAreaRule* getODBRule() const { return db_rule_; }
+  int64_t getMinArea() const { return db_rule_->getArea(); }
+  bool isUnconditional() const { return isUnconditional(db_rule_); }
+  static bool isUnconditional(const odb::dbTechLayerAreaRule* rule)
+  {
+    return !rule->isExceptRectangle() && rule->getRectWidth() == 0
+           && rule->getExceptMinWidth() == 0 && rule->getExceptEdgeLength() == 0
+           && rule->getExceptEdgeLengths() == std::pair<int, int>{0, 0}
+           && rule->getExceptMinSize() == std::pair<int, int>{0, 0}
+           && rule->getExceptStep() == std::pair<int, int>{0, 0}
+           && rule->getOverlap() == 0 && rule->getTrimLayer() == nullptr;
+  }
 
   // others
   frConstraintTypeEnum typeId() const override

@@ -4,6 +4,7 @@
 #include "tst/logger_checks.h"
 
 #include <atomic>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iterator>

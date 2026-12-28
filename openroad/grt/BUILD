@@ -193,6 +193,7 @@ cc_library(
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/dpl",
+        "//openroad/drt:detailed_route_service",
         "//openroad/drt:pin_access_service",
         "//openroad/odb/src/db",
         "//openroad/odb/src/pinGeometry",

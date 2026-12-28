@@ -5,6 +5,7 @@
 
 #include <Kokkos_Core.hpp>
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <cmath>
 #include <cstddef>
@@ -20,6 +21,7 @@
 #include "kokkosRuntime.h"
 #include "nesterovBase.h"
 #include "odb/db.h"
+#include "odb/dbSet.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "placerBase.h"

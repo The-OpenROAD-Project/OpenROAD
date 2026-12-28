@@ -1,0 +1,89 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Precision Innovations Inc.
+
+# Runs clang-tidy with the toolchain's -resource-dir also on its own
+# command line, so it finds the compiler builtin headers (stddef.h, ...)
+# on remote executors.
+#
+# aspect_rules_lint passes the compiler flags, including the toolchain's
+# -resource-dir=<dir>, in a params file: `clang-tidy ... -- --config <file>`.
+# Clang's Tooling.cpp injectResourceDir() scans only the literal argv for
+# -resource-dir. It misses the one inside the --config file and injects
+# -resource-dir=<realpath(clang-tidy)>/../lib/clang/<version>, which
+# overrides the one from the file. That path exists only when clang-tidy is
+# a symlink into the toolchain repository. A remote executor uploads
+# clang-tidy as a regular file in bazel-out/, where ../lib/clang/<version>
+# does not exist, so every file fails with "'stddef.h' file not found"
+# (hermeticbuild/hermetic-llvm#858).
+#
+# Read the directory from the --config file and pass it as an explicit
+# --extra-arg-before, which injectResourceDir() does see.
+#
+# The multicall llvm binary picks its tool from argv[0], so the binary is
+# executed under its original name, clang-tidy.
+
+set -eu
+
+# Runfiles path of clang-tidy, substituted by the genrule in BUILD.bazel.
+clang_tidy_rlocation='@CLANG_TIDY_RLOCATION@'
+
+runfiles="$0.runfiles"
+if [ ! -d "${runfiles}" ]; then
+  runfiles=${RUNFILES_DIR:?clang-tidy runfiles directory not found}
+fi
+clang_tidy="${runfiles}/${clang_tidy_rlocation}"
+
+# Print the -resource-dir value from the params file of the first
+# --config <file> or --config=<file> after the "--" separator.
+find_resource_dir() {
+  after_separator=false
+  expect_file=false
+  config_file=
+  for arg in "$@"; do
+    if ${expect_file}; then
+      config_file=${arg}
+      break
+    fi
+    if ${after_separator}; then
+      case ${arg} in
+        --config) expect_file=true ;;
+        --config=*)
+          config_file=${arg#--config=}
+          break
+          ;;
+        *) ;;
+      esac
+    elif [ "${arg}" = "--" ]; then
+      after_separator=true
+    fi
+  done
+  if [ -z "${config_file}" ] || [ ! -f "${config_file}" ]; then
+    return 0
+  fi
+
+  # The params file has one shell-quoted argument per line.
+  expect_value=false
+  while IFS= read -r line; do
+    line=${line#\'}
+    line=${line%\'}
+    if ${expect_value}; then
+      printf '%s\n' "${line}"
+      return 0
+    fi
+    case ${line} in
+      -resource-dir=*)
+        printf '%s\n' "${line#-resource-dir=}"
+        return 0
+        ;;
+      -resource-dir) expect_value=true ;;
+      *) ;;
+    esac
+  done <"${config_file}"
+}
+
+resource_dir=$(find_resource_dir "$@")
+if [ -n "${resource_dir}" ]; then
+  exec "${clang_tidy}" --extra-arg-before="-resource-dir=${resource_dir}" "$@"
+fi
+exec "${clang_tidy}" "$@"

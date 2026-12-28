@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "DelayEstimator.hh"
+#include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
 #include "ProgressReporter.hh"
 #include "rsz/Resizer.hh"

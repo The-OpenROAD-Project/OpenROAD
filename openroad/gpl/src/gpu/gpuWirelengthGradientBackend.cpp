@@ -25,6 +25,7 @@
 #include "deviceState.h"
 #include "deviceState_kokkos.h"
 #include "gpuRuntime.h"
+#include "kokkosRuntime.h"
 #include "nesterovBase.h"
 #include "point.h"
 #include "wirelengthOp.h"

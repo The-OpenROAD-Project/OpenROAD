@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <initializer_list>
 #include <iostream>
@@ -116,8 +117,7 @@ bool FlexGridGraph::isAccessPointLocation(frLayerNum layer_num,
 void FlexGridGraph::initGrids(const frLayerCoordTrackPatternMap& xMap,
                               const frLayerCoordTrackPatternMap& yMap,
                               const frLayerDirMap& zMap,
-                              const odb::Rect& routeBBox,
-                              bool followGuide)
+                              const odb::Rect& routeBBox)
 {
   // initialize coord vectors
   initCoords(xMap, xCoords_);
@@ -140,27 +140,116 @@ void FlexGridGraph::initGrids(const frLayerCoordTrackPatternMap& xMap,
       = nodeIndexRange(xCoords_, routeBBox.xMin(), routeBBox.xMax());
   std::tie(node_y_lo_, node_y_hi_)
       = nodeIndexRange(yCoords_, routeBBox.yMin(), routeBBox.yMax());
-  // initialize all grids
-  const frMIdx zDim = zCoords_.size();
-  const int capacity
-      = (node_x_hi_ - node_x_lo_ + 1) * (node_y_hi_ - node_y_lo_ + 1) * zDim;
+}
+
+void FlexGridGraph::initLineTables()
+{
+  const frMIdx x_size = node_x_hi_ - node_x_lo_ + 1;
+  const frMIdx y_size = node_y_hi_ - node_y_lo_ + 1;
+  const frMIdx z_dim = zCoords_.size();
+  line_base_.assign(z_dim, 0);
+  frMIdx num_lines = 0;
+  for (frMIdx z = 0; z < z_dim; z++) {
+    line_base_[z] = num_lines;
+    num_lines += getZDir(z) == dbTechLayerDir::HORIZONTAL ? y_size : x_size;
+  }
+  line_start_.assign(num_lines, -1);
+}
+
+void FlexGridGraph::markLineStored(const frMIdx x,
+                                   const frMIdx y,
+                                   const frMIdx z)
+{
+  const bool horz = getZDir(z) == dbTechLayerDir::HORIZONTAL;
+  line_start_[line_base_[z] + (horz ? y - node_y_lo_ : x - node_x_lo_)] = 0;
+}
+
+void FlexGridGraph::markStoredLines(const frLayerCoordTrackPatternMap& xMap,
+                                    const frLayerCoordTrackPatternMap& yMap,
+                                    const frLayerDirMap& zMap)
+{
+  frMIdx z = 0;
+  frLayerNum below_num = -1;
+  for (const auto& [layer_num, dir] : zMap) {
+    const frLayer* layer = getTech()->getLayer(layer_num);
+    const bool horz = dir == dbTechLayerDir::HORIZONTAL;
+    const frMIdx lo = horz ? node_y_lo_ : node_x_lo_;
+    const frMIdx hi = horz ? node_y_hi_ : node_x_hi_;
+    const frVector<frCoord>& coords = horz ? yCoords_ : xCoords_;
+    const frLayerCoordTrackPatternMap& line_map = horz ? yMap : xMap;
+    // Wrong-way edges cross every line of the layer.
+    const bool all_lines = router_cfg_->USENONPREFTRACKS
+                           && !layer->isUnidirectional()
+                           && layer_num >= router_cfg_->BOTTOM_ROUTING_LAYER
+                           && layer_num <= router_cfg_->TOP_ROUTING_LAYER;
+    // Planar and up edges lie on the layer's own tracks; a via edge from the
+    // layer below ends on one of that layer's tracks in this orientation.
+    const auto own_it = line_map.find(layer_num);
+    const auto below_it = line_map.find(below_num);
+    for (frMIdx line = lo; line <= hi; line++) {
+      const frCoord coord = coords[line];
+      const bool stored
+          = all_lines
+            || (own_it != line_map.end() && own_it->second.contains(coord))
+            || (below_it != line_map.end() && below_it->second.contains(coord));
+      if (stored) {
+        line_start_[line_base_[z] + line - lo] = 0;
+      }
+    }
+    below_num = layer_num;
+    ++z;
+  }
+}
+
+void FlexGridGraph::initNodes(const frDesign* design,
+                              const frLayerCoordTrackPatternMap& xMap,
+                              const frLayerCoordTrackPatternMap& yMap,
+                              const frLayerDirMap& zMap,
+                              const odb::Rect& routeBBox,
+                              const bool initDR,
+                              const bool followGuide)
+{
+  initLineTables();
+  markStoredLines(xMap, yMap, zMap);
+  if (!drWorker_->getSpecialAccessAPs().empty()) {
+    // initSpecialAccessEdges adds track entries, so it runs on copies here.
+    auto x_map = xMap;
+    auto y_map = yMap;
+    marking_lines_ = true;
+    initSpecialAccessEdges(design, x_map, y_map, routeBBox, initDR);
+    marking_lines_ = false;
+  }
+
+  const frMIdx x_size = node_x_hi_ - node_x_lo_ + 1;
+  const frMIdx y_size = node_y_hi_ - node_y_lo_ + 1;
+  const frMIdx z_dim = zCoords_.size();
+  frMIdx capacity = 0;
+  for (frMIdx z = 0; z < z_dim; z++) {
+    const bool horz = getZDir(z) == dbTechLayerDir::HORIZONTAL;
+    const frMIdx num_lines = horz ? y_size : x_size;
+    const frMIdx line_size = horz ? x_size : y_size;
+    for (frMIdx line = 0; line < num_lines; line++) {
+      frMIdx& start = line_start_[line_base_[z] + line];
+      if (start == 0 || kStoreAllLines) {
+        start = capacity;
+        capacity += line_size;
+      }
+    }
+  }
+  spare_line_start_ = capacity;
+  capacity += std::max(x_size, y_size);
+  for (frMIdx& start : line_start_) {
+    if (start < 0) {
+      start = spare_line_start_;
+    }
+  }
 
   nodes_.clear();
   nodes_.resize(capacity, Node());
-  // new
-  prevDirs_.clear();
-  srcs_.clear();
-  dsts_.clear();
-
-  prevDirs_.resize(static_cast<std::size_t>(capacity) * 3, false);
-  srcs_.resize(capacity, false);
-  dsts_.resize(capacity, false);
-  guides_.clear();
-  if (followGuide) {
-    guides_.resize(capacity, false);
-  } else {
-    guides_.resize(capacity, true);
-  }
+  dirtyPrevDirs_.clear();
+  dirtySrcs_.clear();
+  dirtyDsts_.clear();
+  defaultGuide_ = !followGuide;
 }
 
 bool FlexGridGraph::outOfDieVia(frMIdx x,
@@ -423,6 +512,15 @@ void FlexGridGraph::initEdges(const frDesign* design,
     }
     ++zIdx;
   }
+  initSpecialAccessEdges(design, xMap, yMap, bbox, initDR);
+}
+
+void FlexGridGraph::initSpecialAccessEdges(const frDesign* design,
+                                           frLayerCoordTrackPatternMap& xMap,
+                                           frLayerCoordTrackPatternMap& yMap,
+                                           const odb::Rect& bbox,
+                                           const bool initDR)
+{
   // this creates via edges over each ap until reaching a default track or a
   // layer with normal routing; in this case it creates jogs connections to the
   // neighboring tracks
@@ -511,10 +609,22 @@ void FlexGridGraph::init(const frDesign* design,
   zMap.reserve(layerCount);
 
   initTracks(design, xMap, yMap, zMap, extBBox);
-  initGrids(xMap, yMap, zMap, routeBBox, followGuide);  // buildGridGraph
+  initGrids(xMap, yMap, zMap, routeBBox);  // buildGridGraph
+  initNodes(design, xMap, yMap, zMap, routeBBox, initDR, followGuide);
   initEdges(
       design, xMap, yMap, zMap, routeBBox, initDR);  // add edges and edgeCost
+  initPassThrough();
   ap_locs_.clear();
+}
+
+void FlexGridGraph::initPassThrough()
+{
+  constexpr uint8_t kHorzPair = kEdgeE | kEdgeW;
+  constexpr uint8_t kVertPair = kEdgeN | kEdgeS;
+  for (Node& node : nodes_) {
+    node.isPassThrough
+        = node.adjEdgeMask == kHorzPair || node.adjEdgeMask == kVertPair;
+  }
 }
 
 // initialization helpers
@@ -589,17 +699,26 @@ void FlexGridGraph::resetStatus()
 
 void FlexGridGraph::resetSrc()
 {
-  srcs_.assign(srcs_.size(), false);
+  for (const frMIdx idx : dirtySrcs_) {
+    nodes_[idx].isSrc = 0;
+  }
+  dirtySrcs_.clear();
 }
 
 void FlexGridGraph::resetDst()
 {
-  dsts_.assign(dsts_.size(), false);
+  for (const frMIdx idx : dirtyDsts_) {
+    nodes_[idx].isDst = 0;
+  }
+  dirtyDsts_.clear();
 }
 
 void FlexGridGraph::resetPrevNodeDir()
 {
-  prevDirs_.assign(prevDirs_.size(), false);
+  for (const frMIdx idx : dirtyPrevDirs_) {
+    nodes_[idx].prevDir = 0;
+  }
+  dirtyPrevDirs_.clear();
 }
 
 // print the grid graph with edge and vertex for debug purpose

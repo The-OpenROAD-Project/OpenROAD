@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "boost/container/small_vector.hpp"
+#include "dbBTerm.h"
 #include "dbCommon.h"
 #include "dbModuleModNetBTermItr.h"     // IWYU pragma: keep
 #include "dbModuleModNetITermItr.h"     // IWYU pragma: keep
@@ -583,7 +584,7 @@ dbNet* dbModNet::findRelatedNet() const
   return nullptr;
 }
 
-void dbModNet::checkSanity() const
+void dbModNet::checkSanityDrivers() const
 {
   std::vector<std::string> drvr_info_list;
   dbUtil::findBTermDrivers(this, drvr_info_list);
@@ -592,12 +593,17 @@ void dbModNet::checkSanity() const
   dbUtil::findModITermDrivers(this, drvr_info_list);
 
   dbUtil::checkNetSanity(this, drvr_info_list);
+}
+
+void dbModNet::checkSanity() const
+{
+  checkSanityDrivers();
 
   // Check name collision with flat nets
   checkSanityNameCollision();
 }
 
-void dbModNet::checkSanityNameCollision() const
+dbNet* dbModNet::findNameCollision() const
 {
   dbModule* module = getParent();
   dbBlock* block = module->getOwner();
@@ -645,17 +651,27 @@ void dbModNet::checkSanityNameCollision() const
                 || !getModITerms().empty() || !getModBTerms().empty())) {
           continue;
         }
-        utl::Logger* logger = getImpl()->getLogger();
-        logger->error(utl::ODB,
-                      494,
-                      "SanityCheck: ModNet '{}' in module '{}' has a name "
-                      "collision with flat net '{}'.",
-                      getHierarchicalName(),
-                      module->getName(),
-                      net->getConstName());
+        return net;
       }
     }
   }
+  return nullptr;
+}
+
+void dbModNet::checkSanityNameCollision() const
+{
+  dbNet* net = findNameCollision();
+  if (net == nullptr) {
+    return;
+  }
+  utl::Logger* logger = getImpl()->getLogger();
+  logger->error(utl::ODB,
+                494,
+                "SanityCheck: ModNet '{}' in module '{}' has a name "
+                "collision with flat net '{}'.",
+                getHierarchicalName(),
+                getParent()->getName(),
+                net->getConstName());
 }
 
 void dbModNet::mergeModNet(dbModNet* in_modnet)
@@ -673,14 +689,14 @@ void dbModNet::mergeModNet(dbModNet* in_modnet)
   boost::container::small_vector<dbITerm*, 16> iterms(iterms_set.begin(),
                                                       iterms_set.end());
   for (dbITerm* iterm : iterms) {
-    iterm->connect(this);
+    impl(iterm)->connectModNetOnly(impl(this));
   }
 
   auto bterms_set = in_modnet->getBTerms();
   boost::container::small_vector<dbBTerm*, 16> bterms(bterms_set.begin(),
                                                       bterms_set.end());
   for (dbBTerm* bterm : bterms) {
-    bterm->connect(this);
+    impl(bterm)->connectModNetOnly(impl(this));
   }
 
   auto moditerms_set = in_modnet->getModITerms();
@@ -718,7 +734,7 @@ void dbModNet::connectTermsOf(dbNet* in_net)
   for (dbITerm* iterm : iterms) {
     // Only connect terminals that are in the same module as the modnet
     if (iterm->getInst()->getModule() == modnet_parent) {
-      iterm->connect(this);
+      impl(iterm)->connectModNetOnly(impl(this));
     }
   }
 
@@ -729,7 +745,7 @@ void dbModNet::connectTermsOf(dbNet* in_net)
     // Only connect terminals that are in the same module as the modnet
     // BTerms are considered to be in the top module of the block.
     if (bterm->getBlock()->getTopModule() == modnet_parent) {
-      bterm->connect(this);
+      impl(bterm)->connectModNetOnly(impl(this));
     }
   }
 }

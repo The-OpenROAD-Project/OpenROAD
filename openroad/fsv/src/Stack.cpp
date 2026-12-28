@@ -4,6 +4,7 @@
 #include "fsv/Stack.h"
 
 #include <cmath>
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 #include <string_view>

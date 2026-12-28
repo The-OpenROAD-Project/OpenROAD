@@ -26,9 +26,8 @@
 #include "db/obj/frShape.h"
 #include "db/obj/frTerm.h"
 #include "db/obj/frVia.h"
-#include "frBaseTypes.h"
+#include "drcBaseTypes.h"
 #include "frDesign.h"
-#include "frProfileTask.h"
 #include "frRegionQuery.h"
 #include "gc/FlexGC_impl.h"
 #include "odb/dbTransform.h"
@@ -37,7 +36,7 @@
 
 using odb::dbTechLayerType;
 
-namespace drt {
+namespace drc {
 
 gcNet* FlexGCWorker::Impl::getNet(frBlockObject* obj)
 {
@@ -1094,4 +1093,4 @@ void FlexGCWorker::updateDRNet(drNet* net)
   impl_->modifiedDRNets_.push_back(net);
 }
 
-}  // namespace drt
+}  // namespace drc

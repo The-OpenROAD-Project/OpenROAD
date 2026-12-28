@@ -241,6 +241,9 @@ bool LegalSiteFinder::checkRegionOverlap(const Node* cell,
                                          const GridX x_end,
                                          const GridY y_end) const
 {
+  if (regions_rtree_->empty()) {
+    return cell->getRegion() == nullptr;
+  }
   // TODO: Investigate the caching of this function
   // it is called with the same cell and x,y,x_end,y_end multiple times
   debugPrint(logger_,

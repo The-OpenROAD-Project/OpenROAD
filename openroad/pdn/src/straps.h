@@ -5,9 +5,11 @@
 
 #include <array>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "grid_component.h"
@@ -137,18 +139,33 @@ class FollowPins : public Straps
   FollowPins(Grid* grid, odb::dbTechLayer* layer, int width);
 
   void makeShapes(const Shape::ShapeTreeMap& other_shapes) override;
+  void clearShapes() override
+  {
+    GridComponent::clearShapes();
+    max_boundary_overhang_.reset();
+  }
 
   Type type() const override { return GridComponent::kFollowpin; }
 
   void checkLayerSpecifications() const override;
+  int getMaxBoundaryOverhang() const;
 
  private:
+  struct RowRails
+  {
+    odb::dbRow* row;
+    bool from_pins;
+    std::vector<std::pair<int, bool>> rails;
+  };
+
   int row_height_;
+  mutable std::optional<int> max_boundary_overhang_;
 
   // search for the shape of the power pins in the standard cells to determine
   // the width if possible
   void determineWidth();
   void determinePitch();
+  std::vector<RowRails> collectRowRails() const;
 };
 
 class PadDirectConnectionStraps : public Straps

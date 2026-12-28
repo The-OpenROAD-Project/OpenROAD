@@ -15,14 +15,10 @@ package(
 cc_library(
     name = "ram",
     srcs = [
-        "src/MakeRam.cpp",
         "src/layout.cpp",
         "src/ram.cpp",
-        ":swig",
-        ":tcl",
     ],
     hdrs = [
-        "include/ram/MakeRam.h",
         "include/ram/layout.h",
         "include/ram/ram.h",
     ],
@@ -30,7 +26,6 @@ cc_library(
         "include",
     ],
     deps = [
-        "//:ord",
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/dpl",
@@ -42,6 +37,26 @@ cc_library(
         "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "@fmt",
+    ],
+)
+
+cc_library(
+    name = "ui",
+    srcs = [
+        "src/MakeRam.cpp",
+        ":swig",
+        ":tcl",
+    ],
+    hdrs = [
+        "include/ram/MakeRam.h",
+    ],
+    includes = [
+        "include",
+    ],
+    deps = [
+        ":ram",
+        "//:ord",
+        "//openroad/utl",
         "@tcl_lang//:tcl",
     ],
 )

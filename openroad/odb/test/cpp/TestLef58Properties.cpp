@@ -792,6 +792,53 @@ TEST_F(Fixture, TestLef58MinWidthWrongDirectionTrailingSpace)
   EXPECT_EQ(logger_.getWarningCount(), 0);
 }
 
+TEST_F(Fixture, TestLef58RectOnlyExceptVia)
+{
+  const char* libname = "lef58_rectonly_exceptvia.lef";
+  loadTechAndLib(
+      "tech", libname, kPrefix + "data/lef58_rectonly_exceptvia.lef"s);
+
+  dbTech* tech = db_->getTech();
+  auto m1 = tech->findLayer("M1");
+  auto m2 = tech->findLayer("M2");
+  auto m3 = tech->findLayer("M3");
+  auto m4 = tech->findLayer("M4");
+  auto m5 = tech->findLayer("M5");
+  auto m6 = tech->findLayer("M6");
+  ASSERT_NE(m1, nullptr);
+  ASSERT_NE(m2, nullptr);
+  ASSERT_NE(m3, nullptr);
+  ASSERT_NE(m4, nullptr);
+  ASSERT_NE(m5, nullptr);
+  ASSERT_NE(m6, nullptr);
+
+  EXPECT_TRUE(m1->isRectOnly());
+  EXPECT_FALSE(m1->isRectOnlyExceptNonCorePins());
+  EXPECT_FALSE(m1->isRectOnlyExceptVia());
+
+  EXPECT_TRUE(m2->isRectOnly());
+  EXPECT_FALSE(m2->isRectOnlyExceptNonCorePins());
+  EXPECT_TRUE(m2->isRectOnlyExceptVia());
+
+  EXPECT_TRUE(m3->isRectOnly());
+  EXPECT_TRUE(m3->isRectOnlyExceptNonCorePins());
+  EXPECT_TRUE(m3->isRectOnlyExceptVia());
+
+  // The keywords may come in any order.
+  EXPECT_TRUE(m4->isRectOnly());
+  EXPECT_TRUE(m4->isRectOnlyExceptNonCorePins());
+  EXPECT_TRUE(m4->isRectOnlyExceptVia());
+
+  // A statement that fails to parse (M5: repeated keyword, M6: trailing
+  // tokens) leaves the layer unchanged.
+  for (const dbTechLayer* layer : {m5, m6}) {
+    EXPECT_FALSE(layer->isRectOnly());
+    EXPECT_FALSE(layer->isRectOnlyExceptNonCorePins());
+    EXPECT_FALSE(layer->isRectOnlyExceptVia());
+  }
+  EXPECT_EQ(logger_.getWarningCount(), 2);
+}
+
 TEST_F(Fixture, TestLef58SpacingTablePrlMultipleStatements)
 {
   const char* libname = "lef58_spacingtable_prl_multi.lef";
@@ -1293,6 +1340,101 @@ TEST_F(Fixture, TestLef58CoreEdgeLength)
     EXPECT_EQ(r->getMinLength(), 2.5 * 1000);
     EXPECT_EQ(r->getMaxLength(), 45.0 * 1000);
   }
+}
+
+TEST_F(Fixture, TestLef58CutSpacingTablePrlUseDefault)
+{
+  const std::filesystem::path lef_path
+      = std::filesystem::path(testing::TempDir())
+        / "cut_spacing_table_usedefault.lef";
+  {
+    std::ofstream out(lef_path);
+    out << R"(
+VERSION 5.8 ;
+BUSBITCHARS "[]" ;
+DIVIDERCHAR "/" ;
+UNITS
+  DATABASE MICRONS 1000 ;
+END UNITS
+PROPERTYDEFINITIONS
+  LAYER LEF58_CUTCLASS STRING ;
+  LAYER LEF58_SPACINGTABLE STRING ;
+END PROPERTYDEFINITIONS
+LAYER V1
+  TYPE CUT ;
+  PROPERTY LEF58_CUTCLASS "CUTCLASS C1 WIDTH 0.012 LENGTH 0.012 ; CUTCLASS C2 WIDTH 0.016 LENGTH 0.016 ;" ;
+END V1
+LAYER V2
+  TYPE CUT ;
+  PROPERTY LEF58_CUTCLASS "CUTCLASS C1 WIDTH 0.012 LENGTH 0.012 ; CUTCLASS C2 WIDTH 0.016 LENGTH 0.016 ; CUTCLASS C3 WIDTH 0.018 LENGTH 0.018 ;" ;
+  PROPERTY LEF58_SPACINGTABLE "
+    SPACINGTABLE LAYER V1 PRL USEDEFAULT MAXXY
+    C2 TO C1 -0.003
+    CUTCLASS C1 C2 C3
+    C1 0.014 0.018 0.014 0.018 0.015 0.019
+    C2 0.014 0.018 0.014 0.018 0.015 0.019
+  ;" ;
+  PROPERTY LEF58_SPACINGTABLE "
+    SPACINGTABLE SAMENET PRL USEDEFAULT HORIZONTAL
+    C3 TO C1 -0.004
+    CUTCLASS C1 C3
+    C1 0.010 0.012 0.010 0.012
+    C3 0.010 0.012 0.010 0.012
+  ;" ;
+END V2
+LAYER V3
+  TYPE CUT ;
+  PROPERTY LEF58_CUTCLASS "CUTCLASS C1 WIDTH 0.012 LENGTH 0.012 ;" ;
+  PROPERTY LEF58_SPACINGTABLE "
+    SPACINGTABLE PRL USEDEFAULT MAXXY
+    CUTCLASS C1
+    C1 0.014 0.018
+  ;" ;
+END V3
+END LIBRARY
+)";
+  }
+  loadTechAndLib("tech", "usedefault.lef", lef_path.string());
+
+  dbTech* tech = db_->getTech();
+  dbTechLayer* v2 = tech->findLayer("V2");
+  ASSERT_NE(v2, nullptr);
+  auto v2_rules = v2->getTechLayerCutSpacingTableDefRules();
+  ASSERT_EQ(v2_rules.size(), 2);
+  auto it = v2_rules.begin();
+
+  dbTechLayerCutSpacingTableDefRule* r0 = *it++;
+  EXPECT_TRUE(r0->isLayerValid());
+  ASSERT_NE(r0->getSecondLayer(), nullptr);
+  EXPECT_EQ(r0->getSecondLayer()->getName(), "V1");
+  EXPECT_TRUE(r0->isPrlValid());
+  EXPECT_EQ(r0->getPrl(), 0);
+  EXPECT_TRUE(r0->isMaxXY());
+  EXPECT_FALSE(r0->isPrlHorizontal());
+  EXPECT_EQ(r0->getPrlEntry("C2", "C1"), -3);
+  EXPECT_EQ(r0->getPrlEntry("C1", "C1"), 0);
+  EXPECT_EQ(
+      r0->getSpacing(
+          "C1", false, "C1", false, dbTechLayerCutSpacingTableDefRule::FIRST),
+      14);
+  EXPECT_EQ(
+      r0->getSpacing(
+          "C3", false, "C2", false, dbTechLayerCutSpacingTableDefRule::SECOND),
+      19);
+
+  dbTechLayerCutSpacingTableDefRule* r1 = *it++;
+  EXPECT_TRUE(r1->isSameNet());
+  EXPECT_TRUE(r1->isPrlValid());
+  EXPECT_EQ(r1->getPrl(), 0);
+  EXPECT_TRUE(r1->isPrlHorizontal());
+  EXPECT_FALSE(r1->isMaxXY());
+  EXPECT_EQ(r1->getPrlEntry("C3", "C1"), -4);
+  EXPECT_EQ(r1->getPrlEntry("C1", "C1"), 0);
+
+  dbTechLayer* v3 = tech->findLayer("V3");
+  ASSERT_NE(v3, nullptr);
+  EXPECT_EQ(v3->getTechLayerCutSpacingTableDefRules().size(), 0);
+  EXPECT_EQ(logger_.getWarningCount(), 1);
 }
 
 }  // namespace odb

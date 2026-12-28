@@ -36,6 +36,7 @@
 #include "tcl_readline_setup.h"
 #include "utl/Logger.h"
 #include "utl/StackTrace.h"
+#include "web/core.h"
 #include "web/web.h"
 
 using sta::findCmdLineFlag;

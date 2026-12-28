@@ -148,7 +148,6 @@ std::string FlexDRWorker::reloadedMain()
   if (!skipRouting_) {
     route_queue();
   }
-  setGCWorker(nullptr);
   cleanup();
   std::string workerStr;
   serializeWorker(this, workerStr);
@@ -1182,6 +1181,7 @@ void FlexDR::stubbornTilesFlow(const SearchRepairArgs& args,
             workers_batches[batch_id].emplace_back(
                 createWorker(0, 0, worker_args, route_box));
             workers_batches[batch_id].back()->setWorkerId(worker_id);
+            workers_batches[batch_id].back()->setStopOnMarkerGrowth(true);
             iter_prog.total_num_workers++;
           }
         }
@@ -2348,33 +2348,34 @@ void FlexDRWorker::serialize(Archive& ar, const unsigned int version)
     frDesign* design = ar.getDesign();
     design_ = design;
   }
-  (ar) & routeBox_;
-  (ar) & extBox_;
-  (ar) & drcBox_;
-  (ar) & drIter_;
-  (ar) & mazeEndIter_;
-  (ar) & followGuide_;
-  (ar) & needRecheck_;
-  (ar) & skipRouting_;
-  (ar) & ripupMode_;
-  (ar) & workerDRCCost_;
-  (ar) & workerMarkerCost_;
-  (ar) & workerFixedShapeCost_;
-  (ar) & workerMarkerDecay_;
-  (ar) & initNumMarkers_;
-  (ar) & nets_;
-  (ar) & markers_;
-  (ar) & bestMarkers_;
-  (ar) & isCongested_;
+  ar & routeBox_;
+  ar & extBox_;
+  ar & drcBox_;
+  ar & drIter_;
+  ar & mazeEndIter_;
+  ar & followGuide_;
+  ar & needRecheck_;
+  ar & skipRouting_;
+  ar & ripupMode_;
+  ar & workerDRCCost_;
+  ar & workerMarkerCost_;
+  ar & workerFixedShapeCost_;
+  ar & workerMarkerDecay_;
+  ar & initNumMarkers_;
+  ar & nets_;
+  ar & markers_;
+  ar & bestMarkers_;
+  ar & isCongested_;
+  ar & stopOnMarkerGrowth_;
   if (is_loading(ar)) {
     // boundaryPin_
     int sz = 0;
-    (ar) & sz;
+    ar & sz;
     while (sz--) {
       frBlockObject* obj;
       serializeBlockObject(ar, obj);
       std::set<std::pair<odb::Point, frLayerNum>> val;
-      (ar) & val;
+      ar & val;
       boundaryPin_[(frNet*) obj] = std::move(val);
     }
     // owner2nets_
@@ -2385,11 +2386,11 @@ void FlexDRWorker::serialize(Archive& ar, const unsigned int version)
   } else {
     // boundaryPin_
     int sz = boundaryPin_.size();
-    (ar) & sz;
+    ar & sz;
     for (auto& [net, value] : boundaryPin_) {
       frBlockObject* obj = (frBlockObject*) net;
       serializeBlockObject(ar, obj);
-      (ar) & value;
+      ar & value;
     }
   }
 }
