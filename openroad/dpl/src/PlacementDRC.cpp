@@ -72,6 +72,18 @@ static odb::Rect getQueryRect(const odb::Rect& edge_box,
 }
 // True if edge2 faces edge1: it points the opposite way and lies on the
 // outward side of edge1, so the cells are side by side, not back to back.
+//
+//   rule: EDGETYPE E E 3 sites, E on the LEFT side of both cells
+//
+//   x=2       x=4       x=6
+//   +---------+---------+
+//   |E<  A    |E<  B    |      E< : type E edge, pointing left
+//   +---------+---------+
+//   |<------->|                A.E and B.E both point left, back to
+//     2 sites                  back: not facing, so not checked.
+//
+// An E edge on the RIGHT side of A would face the LEFT edge of B, at
+// distance 0, and that pair is checked.
 static bool isFacing(const odb::dbMasterEdgeType::EdgeDir dir1,
                      const odb::Rect& edge1_box,
                      const odb::dbMasterEdgeType::EdgeDir dir2,
