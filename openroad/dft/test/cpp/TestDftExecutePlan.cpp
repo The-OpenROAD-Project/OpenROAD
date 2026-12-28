@@ -82,13 +82,15 @@ class TestDftExecutePlan : public tst::Fixture
   {
     int num_scan_cells = 0;
     for (odb::dbInst* inst : block_->getInsts()) {
-      odb::dbITerm* scan_enable = db_network_->getScanEnable(inst);
-      odb::dbITerm* scan_in = db_network_->getScanIn(inst);
-      if (scan_enable == nullptr || scan_in == nullptr) {
+      if (!db_network_->isScanCell(inst)) {
         continue;
       }
       ++num_scan_cells;
-      for (odb::dbITerm* iterm : {scan_enable, scan_in}) {
+      for (odb::dbITerm* iterm : inst->getITerms()) {
+        if (!db_network_->isScanEnable(iterm)
+            && !db_network_->isScanIn(iterm)) {
+          continue;
+        }
         odb::dbNet* net = iterm->getNet();
         EXPECT_NE(net, nullptr) << iterm->getName();
         if (net == nullptr) {

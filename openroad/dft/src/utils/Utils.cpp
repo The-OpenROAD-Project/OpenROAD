@@ -246,25 +246,30 @@ void TieScanPins(sta::dbNetwork* db_network,
                  odb::dbBlock* block,
                  odb::dbInst* instance)
 {
-  odb::dbITerm* scan_enable = db_network->getScanEnable(instance);
-  if (scan_enable != nullptr && scan_enable->getNet() == nullptr) {
-    // The scan signal type lives on the test cell's port, not the cell's.
-    const sta::LibertyCell* lib_cell
-        = db_network->libertyCell(db_network->dbToSta(instance->getMaster()));
-    const sta::TestCell* test_cell
-        = lib_cell != nullptr ? lib_cell->testCell() : nullptr;
-    const sta::LibertyPort* port
-        = test_cell != nullptr ? db_network->getLibertyScanEnable(test_cell)
-                               : nullptr;
-    const bool active_low
-        = port != nullptr
-          && port->scanSignalType() == sta::ScanSignalType::enable_inverted;
-    scan_enable->connect(FindOrCreateTieNet(db_network, block, active_low));
+  // The scan pins and their signal types live on the test cell's ports.
+  const sta::LibertyCell* lib_cell
+      = db_network->libertyCell(db_network->dbToSta(instance->getMaster()));
+  const sta::TestCell* test_cell
+      = lib_cell != nullptr ? lib_cell->testCell() : nullptr;
+  if (test_cell == nullptr) {
+    return;
   }
-  odb::dbITerm* scan_in = db_network->getScanIn(instance);
-  if (scan_in != nullptr && scan_in->getNet() == nullptr) {
-    scan_in->connect(FindOrCreateTieNet(db_network, block, false));
-  }
+  const auto tie = [&](const sta::LibertyPort* port, const bool one) {
+    if (port == nullptr) {
+      return;
+    }
+    odb::dbITerm* iterm = instance->getITerm(db_network->staToDb(port));
+    if (iterm != nullptr && iterm->getNet() == nullptr) {
+      iterm->connect(FindOrCreateTieNet(db_network, block, one));
+    }
+  };
+  const sta::LibertyPort* scan_enable
+      = db_network->getLibertyScanEnable(test_cell);
+  tie(scan_enable,
+      scan_enable != nullptr
+          && scan_enable->scanSignalType()
+                 == sta::ScanSignalType::enable_inverted);
+  tie(db_network->getLibertyScanIn(test_cell), false);
 }
 
 }  // namespace
