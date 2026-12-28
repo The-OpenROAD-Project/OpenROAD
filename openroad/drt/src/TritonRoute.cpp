@@ -1269,12 +1269,13 @@ void TritonRoute::fixMaxSpacing(int num_threads)
 void TritonRoute::getDRCMarkers(frList<std::unique_ptr<frMarker>>& markers,
                                 const odb::Rect& requiredDrcBox)
 {
-  const drc::DRCCheckOptions options{
-      .gc = makeGCOptions(*router_cfg_),
-      .batch_size = router_cfg_->BATCHSIZE,
-      .max_threads = router_cfg_->MAX_THREADS,
-  };
-  drc::getDRCMarkers(design_.get(), logger_, options, markers, requiredDrcBox);
+  drc::getDRCMarkers(design_.get(),
+                     logger_,
+                     makeGCOptions(*router_cfg_),
+                     router_cfg_->BATCHSIZE,
+                     router_cfg_->MAX_THREADS,
+                     markers,
+                     requiredDrcBox);
 }
 
 void TritonRoute::checkDRC(const char* filename,

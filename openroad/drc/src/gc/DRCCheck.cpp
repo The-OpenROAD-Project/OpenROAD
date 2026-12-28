@@ -40,7 +40,9 @@ namespace drc {
 
 void getDRCMarkers(frDesign* design,
                    utl::Logger* logger,
-                   const DRCCheckOptions& options,
+                   const GCOptions& gc_options,
+                   const int batch_size,
+                   const int max_threads,
                    frList<std::unique_ptr<frMarker>>& markers,
                    const odb::Rect& requiredDrcBox)
 {
@@ -65,21 +67,21 @@ void getDRCMarkers(frDesign* design,
                          routeBox2.xMax(),
                          routeBox2.yMax());
       odb::Rect drcBox;
-      routeBox.bloat(options.gc.drc_dist, drcBox);
+      routeBox.bloat(gc_options.drc_dist, drcBox);
       if (!drcBox.intersects(requiredDrcBox)) {
         continue;
       }
       auto gcWorker = std::make_unique<FlexGCWorker>(
-          design->getTech(), logger, options.gc);
+          design->getTech(), logger, gc_options);
       gcWorker->setRouteBox(routeBox);
-      if (workersBatches.back().size() >= options.batch_size) {
+      if (workersBatches.back().size() >= batch_size) {
         workersBatches.emplace_back();
       }
       workersBatches.back().push_back(std::move(gcWorker));
     }
   }
   std::map<MarkerId, frMarker*> mapMarkers;
-  omp_set_num_threads(options.max_threads);
+  omp_set_num_threads(max_threads);
   for (auto& workers : workersBatches) {
 #pragma omp parallel for schedule(dynamic)
     for (int i = 0; i < workers.size(); i++) {  // NOLINT

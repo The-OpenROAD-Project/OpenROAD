@@ -18,19 +18,14 @@
 
 namespace drc {
 
-struct DRCCheckOptions
-{
-  GCOptions gc;
-  // Number of tiles whose workers are held in memory at once.
-  int batch_size = 1024;
-  int max_threads = 1;
-};
-
 // Runs GC over the design in tiles of GCells and appends to markers each
-// distinct violation that intersects requiredDrcBox.
+// distinct violation that intersects requiredDrcBox. batch_size is the number
+// of tiles whose workers are held in memory at once.
 void getDRCMarkers(frDesign* design,
                    utl::Logger* logger,
-                   const DRCCheckOptions& options,
+                   const GCOptions& gc_options,
+                   int batch_size,
+                   int max_threads,
                    frList<std::unique_ptr<frMarker>>& markers,
                    const odb::Rect& requiredDrcBox);
 
