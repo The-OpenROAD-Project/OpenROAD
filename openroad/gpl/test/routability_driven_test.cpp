@@ -317,5 +317,42 @@ TEST_F(RoutingCongestionHeatmapTest, PopulatesGridWithoutLeavingRoutes)
   EXPECT_FALSE(ep_.canEstimateFromGlobalRoutes());
 }
 
+TEST_F(RoutingCongestionHeatmapTest, ClearsCongestedStateAfterOverflow)
+{
+  block_ = readDef(getFilePath("_main/openroad/gpl/test/gcd.def"), {lib_});
+  ASSERT_NE(block_, nullptr);
+
+  // Force overflow during the 0-iteration congestion estimate so GlobalRouter
+  // marks the temporary route congested before clear() runs.
+  grt_.setAdjustment(0.95F);
+  PlaceOptions options;
+  options.enable_routing_congestion = true;
+  Replace replace(
+      db_.get(), sta_.get(), &resizer_, &grt_, nullptr, nullptr, &logger_);
+  logger_.redirectStringBegin();
+  replace.doPlace(1, options);
+  const std::string log = logger_.redirectStringEnd();
+  ASSERT_NE(log.find("GRT-0115"), std::string::npos) << log;
+
+  EXPECT_FALSE(grt_.isCongested());
+  EXPECT_FALSE(grt_.haveRoutes());
+  EXPECT_FALSE(grt_.haveCongestedRoutes());
+
+  // Loading clean guides later must not inherit stale congestion from gpl.
+  odb::dbTechLayer* metal2 = db_->getTech()->findLayer("metal2");
+  odb::dbTechLayer* metal3 = db_->getTech()->findLayer("metal3");
+  ASSERT_NE(metal2, nullptr);
+  ASSERT_NE(metal3, nullptr);
+  for (odb::dbNet* net : block_->getNets()) {
+    if (!net->isSpecial()
+        && net->getITerms().size() + net->getBTerms().size() >= 2) {
+      odb::dbGuide::create(
+          net, metal2, metal3, odb::Rect(0, 0, 5000, 5000), false);
+    }
+  }
+  EXPECT_TRUE(grt_.haveRoutes());
+  EXPECT_FALSE(grt_.haveCongestedRoutes());
+}
+
 }  // namespace
 }  // namespace gpl

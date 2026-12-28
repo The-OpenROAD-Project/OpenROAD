@@ -173,6 +173,7 @@ void GlobalRouter::clear()
   horizontal_capacities_.clear();
   initialized_ = false;
   edges_3d_released_ = false;
+  is_congested_ = false;
   congestion_accepted_ = false;
   resetIncrementalPartial();
 }
