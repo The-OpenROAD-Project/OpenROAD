@@ -67,9 +67,9 @@ class FlexMazeIdx
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & xIdx_;
-    (ar) & yIdx_;
-    (ar) & zIdx_;
+    ar & xIdx_;
+    ar & yIdx_;
+    ar & zIdx_;
   }
   friend class boost::serialization::access;
 };

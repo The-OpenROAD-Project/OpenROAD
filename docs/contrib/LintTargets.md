@@ -140,10 +140,10 @@ request check. The same step runs the Bazel documentation checks and
 `//:dup_id_test`.
 
 The ODB generator check in `//openroad/odb/src/codeGenerator:odb_generated_test`
-imports `ODBGenerator` from `openroad/odb/src/codeGenerator/gen.py` and checks a
-temporary copy using the same pinned `clang-format` as
-`//openroad/odb/src/codeGenerator:gen` and
-`github-actions-are-odb-files-generated.yml`.
+runs as part of Jenkins `bazel-ci` (`bazel test ...`).
+It imports `ODBGenerator` from `openroad/odb/src/codeGenerator/gen.py` and checks
+a temporary copy using the same pinned `clang-format` as
+`//openroad/odb/src/codeGenerator:gen`.
 
 C++ clang-tidy is provided via a separate Bazel aspect (`--config=lint`)
 rather than the `//:lint_test` umbrella. Aspects participate in Bazel's

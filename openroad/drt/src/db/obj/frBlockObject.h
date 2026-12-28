@@ -27,7 +27,7 @@ class frBlockObject
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & id_;
+    ar & id_;
   }
 
   friend class boost::serialization::access;

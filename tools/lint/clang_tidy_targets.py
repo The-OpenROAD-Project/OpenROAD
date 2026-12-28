@@ -5,6 +5,7 @@
 """Print the Bazel target patterns clang-tidy must lint to cover a diff.
 
 Usage: clang_tidy_targets.py <base> <head>
+       clang_tidy_targets.py --all
 
 <base>...<head> is compared like a pull request diff. The output has one
 target pattern per line, and is empty when the diff has no C++ to lint:
@@ -14,6 +15,8 @@ target pattern per line, and is empty when the diff has no C++ to lint:
   more target whose source does include it. Headers are only linted through
   a source file.
 - The full lint scope when the lint setup itself changes.
+
+--all prints the full lint scope without looking at a diff.
 
 A target downstream of a changed header is left out. CI reports findings on
 the changed lines only, so linting it again reports nothing new.
@@ -203,8 +206,11 @@ def read_sources():
 
 
 def main():
+    if sys.argv[1:] == ["--all"]:
+        print("\n".join(FULL_SCOPE))
+        return
     if len(sys.argv) != 3:
-        sys.exit(f"Usage: {sys.argv[0]} <base> <head>")
+        sys.exit(f"Usage: {sys.argv[0]} <base> <head> | --all")
     diff = f"{sys.argv[1]}...{sys.argv[2]}"
 
     # Include deleted files here: dropping a setup file is a setup change.

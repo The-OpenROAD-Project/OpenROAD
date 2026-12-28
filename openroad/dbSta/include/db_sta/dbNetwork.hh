@@ -11,7 +11,6 @@
 #include <set>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
@@ -29,7 +28,6 @@
 namespace sta {
 
 class dbNetwork;
-class dbEditHierarchy;
 
 // This class handles callbacks from the network to the listeners
 class dbNetworkObserver
@@ -49,8 +47,6 @@ class dbNetworkObserver
 // ConcreteNetwork is used for library/cell/port functions only.
 class dbNetwork : public ConcreteNetwork
 {
-  friend class dbEditHierarchy;
-
  public:
   dbNetwork();
   ~dbNetwork() override;
@@ -70,21 +66,6 @@ class dbNetwork : public ConcreteNetwork
   // The consistency rule checks of checkAxioms alone.  Reports each violation
   // as a warning and returns the number of warnings.  Raises no error.
   int checkConsistencyRules(odb::dbObject* obj = nullptr) const;
-  odb::dbNet* checkRelatedDbNet(const odb::dbModNet*) const;
-  void checkSanityModBTerms() const;
-  void checkSanityModITerms() const;
-  void checkSanityModuleInsts() const;
-  void checkSanityEmptyModules() const;
-  void checkSanityModInstTerms() const;
-  void checkSanityUnusedModules() const;
-  void checkSanityTermConnectivity() const;
-  void checkSanityNetConnectivity(odb::dbObject* obj = nullptr) const;
-  void checkSanityNameCollision(const odb::dbNet* net) const;
-  void checkSanityNetLint(odb::dbObject* obj = nullptr) const;
-  void checkSanityInstNames() const;
-  void checkSanityNetNames() const;
-  void checkSanityModNetNamesInModule(odb::dbModule* module) const;
-  void checkSanityNetDrvrPinMapConsistency() const;
 
   void readLefAfter(odb::dbLib* lib);
   void readDefAfter(odb::dbBlock* block);
@@ -96,9 +77,6 @@ class dbNetwork : public ConcreteNetwork
 
   odb::dbBlock* block() const { return block_; }
   utl::Logger* getLogger() const { return logger_; }
-  void makeLibrary(odb::dbLib* lib);
-  void makeCell(Library* library, odb::dbMaster* master);
-  void makeVerilogCell(Library* library, odb::dbModInst*);
   void location(const Pin* pin,
                 // Return values.
                 double& x,
@@ -125,15 +103,7 @@ class dbNetwork : public ConcreteNetwork
   odb::dbNet* staToDb(const Net* net) const;
   void staToDb(const Net* net, odb::dbNet*& dnet, odb::dbModNet*& modnet) const;
 
-  odb::dbBTerm* staToDb(const Term* term) const;
-  void staToDb(const Term* term,
-               odb::dbITerm*& iterm,
-               odb::dbBTerm*& bterm,
-               odb::dbModBTerm*& modbterm) const;
   odb::dbMaster* staToDb(const Cell* cell) const;
-  void staToDb(const Cell* cell,
-               odb::dbMaster*& master,
-               odb::dbModule*& module) const;
   odb::dbMaster* staToDb(const LibertyCell* cell) const;
   odb::dbMTerm* staToDb(const Port* port) const;
   odb::dbMTerm* staToDb(const LibertyPort* port) const;
@@ -141,10 +111,6 @@ class dbNetwork : public ConcreteNetwork
                odb::dbBTerm*& bterm,
                odb::dbMTerm*& mterm,
                odb::dbModBTerm*& modbterm) const;
-
-  void staToDb(const PortDirection* dir,
-               odb::dbSigType& sig_type,
-               odb::dbIoType& io_type) const;
 
   Pin* dbToSta(odb::dbBTerm* bterm) const;
   Term* dbToStaTerm(odb::dbBTerm* bterm) const;
@@ -167,18 +133,6 @@ class dbNetwork : public ConcreteNetwork
   Pin* dbToSta(odb::dbModITerm* mod_iterm) const;
   Net* dbToSta(odb::dbModNet* net) const;
   Port* dbToSta(odb::dbModBTerm* modbterm) const;
-  Term* dbToStaTerm(odb::dbModBTerm* modbterm) const;
-
-  const PortDirection* dbToSta(const odb::dbSigType& sig_type,
-                               const odb::dbIoType& io_type) const;
-
-  bool isPGSupply(odb::dbITerm* iterm) const;
-  bool isPGSupply(odb::dbBTerm* bterm) const;
-  bool isPGSupply(odb::dbNet* net) const;
-  // True when the only thing making bterm look like supply is the net it sits
-  // on, i.e. it is a signal-typed port connected to a supply net.  Used to
-  // hide those while keeping real (POWER/GROUND) supply ports visible.
-  bool isSupplyOnlyByNet(odb::dbBTerm* bterm) const;
 
   // ---- 3DIC (3DBlox) cross-chiplet STA ----
   // Top dbChip when a 3Dbx design is active; null otherwise.
@@ -205,46 +159,9 @@ class dbNetwork : public ConcreteNetwork
   // the block is not a chiplet master of the installed top chip.
   odb::dbChipInst* chipInstOf(odb::dbBlock* block) const;
 
-  // Encode/decode chip db objects as STA handles. A bump's Pin is its pad
-  // inst's single dbITerm (ordinary iterm encoding). A dbChipInst (Instance)
-  // / dbChipNet (Net) is a plain reinterpret_cast, discriminated at decode
-  // by dbObject::getObjectType().
-  Instance* dbToSta(odb::dbChipInst* chip_inst) const;
-  Net* dbToSta(odb::dbChipNet* chip_net) const;
-  odb::dbChipInst* staToDbChipInst(const Instance* instance) const;
-  odb::dbChipNet* staToDbChipNet(const Net* net) const;
-  // A bump's timing pin is its pad inst's single dbITerm (flat model);
-  // nullptr for spare (unbound) bumps.
-  odb::dbITerm* bumpPadITerm(odb::dbUnfoldedChipBumpInst* bump) const;
-  // The chip-net above a chiplet boundary, reached from the boundary port, the
-  // die-side net, or the bump's pad iterm. Null if the boundary is unbonded.
-  // This is the net a cross-die parasitic network is keyed on, and the net the
-  // 3D RCX bonds SPEF is written at.
-  //
-  // Read the bonds SPEF before the per-die SPEFs. A top-scope read replaces a
-  // net's parasitic network where a -path read merges into it, so the other
-  // order discards the die contributions without warning.
-  odb::dbChipNet* chipNetAbove(odb::dbBTerm* bterm) const;
-  odb::dbChipNet* chipNetAboveNet(const Net* net) const;
-  odb::dbChipNet* chipNetOfPadITerm(odb::dbITerm* iterm) const;
-  // Raw chip-inst / chip-net -> their per-unfold-path objects (built in
-  // setTopChip). Used by the chip-aware iterators to enumerate unfolded bumps.
-  odb::dbUnfoldedChipInst* unfoldedChipInst(odb::dbChipInst* chip_inst) const;
-  odb::dbUnfoldedChipNet* unfoldedChipNet(odb::dbChipNet* chip_net) const;
-
-  // Synthesize the top Cell for a hierarchical chip plus one plain Cell per
-  // chiplet master (a descriptive Port per bound chip-bump bterm), so
-  // cell(chip_inst) is non-null for naming, and as the binding point for a
-  // vendor ETM LibertyCell later. Bump timing pins are the bumps' pad
-  // iterms, not these ports.
-  void makeTopCellForChip(odb::dbChip* chip);
-
-  // makeTopCell
-  Port* makeTopPort(odb::dbBTerm* bterm);
   // Port for a bterm created after linking, placed ahead of the bus ports as
   // groupBusPorts places scalar ports. dbStaCbk::inDbBTermCreate
   Port* makeTopPortBeforeBusPorts(odb::dbBTerm* bterm);
-  odb::dbBTerm* isTopPort(const Port*) const;
   void setTopPortDirection(odb::dbBTerm* bterm, const odb::dbIoType& io_type);
   ObjectId id(const Port* port) const override;
   ObjectId id(const Cell* cell) const override;
@@ -271,19 +188,21 @@ class dbNetwork : public ConcreteNetwork
   bool isConnected(const Net* net, const Pin* pin) const override;
   bool isConnected(const Net* net1, const Net* net2) const override;
   bool isConnected(const Pin* source_pin, const Pin* dest_pin) const;
-  // Get the flat net (odb::dbNet) with the Net*.
-  // - Use odb::dbNet::hierarchicalConnect(odb::dbObject* driver, odb::dbObject*
-  // load) instead.
-  // - The new API can handle both odb::dbBTerm and dbIterm.
+  // Connect source_pin to dest_pin through the hierarchy.  Both make the
+  // flat net when the source has none, and call
+  // odb::dbNet::hierarchicalConnect() for the ports and hierarchical nets.
+  // A dest pin that is on another net is moved off it, in the flat view and
+  // in the hierarchical view.
+  // A caller that has the flat net can call the odb function directly; it
+  // also takes a dbBTerm.
   void hierarchicalConnect(odb::dbITerm* source_pin,
                            odb::dbITerm* dest_pin,
                            const char* connection_name = "net");
-
-  // This API is still needed if odb::dbModITerm connection is required.
+  // The source keeps its flat net, or gets a new one.  That net takes the
+  // leaf pins that the pin of the module instance leads to.
   void hierarchicalConnect(odb::dbITerm* source_pin,
                            odb::dbModITerm* dest_pin,
                            const char* connection_name = "net");
-  Instance* findHierInstance(const char* name);
   void replaceHierModule(odb::dbModInst* mod_inst, odb::dbModule* module);
   void removeUnusedPortsAndPinsOnModuleInstances();
 
@@ -302,7 +221,6 @@ class dbNetwork : public ConcreteNetwork
   // Instance functions
   // Top level instance of the design (defined after link).
   Instance* topInstance() const override;
-  bool isTopInstanceOrNull(const Instance* instance) const;
   // Name local to containing cell/instance.
   std::string name(const Instance* instance) const override;
   std::string name(const Port* port) const override;
@@ -324,7 +242,6 @@ class dbNetwork : public ConcreteNetwork
   InstanceChildIterator* childIterator(const Instance* instance) const override;
   InstancePinIterator* pinIterator(const Instance* instance) const override;
   InstanceNetIterator* netIterator(const Instance* instance) const override;
-  odb::dbModNet* findModNetForPin(const Pin*);
   odb::dbModInst* getModInst(Instance* inst) const;
 
   ////////////////////////////////////////////////////////////////
@@ -360,8 +277,6 @@ class dbNetwork : public ConcreteNetwork
   odb::dbModNet* hierNet(const Pin* pin) const;
 
   odb::dbITerm* flatPin(const Pin* pin) const;
-  odb::dbModITerm* hierPin(const Pin* pin) const;
-  odb::dbBlock* getBlockOf(const Pin* pin) const;
 
   bool isFlat(const Pin* pin) const;
   bool isFlat(const Net* net) const;
@@ -384,17 +299,14 @@ class dbNetwork : public ConcreteNetwork
   // Cell functions
   std::string name(const Cell* cell) const override;
 
-  bool isConcreteCell(const Cell*) const;
   void registerHierModule(const Cell* cell);
   void unregisterHierModule(const Cell* cell);
 
   ////////////////////////////////////////////////////////////////
   // Port functions
   Cell* cell(const Port* port) const override;
-  void registerConcretePort(const Port*);
 
   bool isConcretePort(const Port*) const;
-  bool isLibertyPort(const Port*) const;
 
   LibertyPort* libertyPort(const Port* port) const override;
   const PortDirection* direction(const Port* port) const override;
@@ -404,7 +316,6 @@ class dbNetwork : public ConcreteNetwork
   ObjectId id(const Net* net) const override;
   Net* findNet(const Instance* instance,
                std::string_view net_name) const override;
-  Net* findNetAllScopes(std::string_view net_name) const;
   void findInstNetsMatching(const Instance* instance,
                             const PatternMatch* pattern,
                             // Return value.
@@ -461,7 +372,6 @@ class dbNetwork : public ConcreteNetwork
   Pin* connect(Instance* inst, LibertyPort* port, Net* net) override;
   void connectPinAfter(Pin* pin);
   void disconnectPin(Pin* pin) override;
-  void disconnectPin(Pin* pin, Net*);
   void disconnectPinBefore(const Pin* pin);
   void disconnectModNetPinBefore(const Pin* pin);
   void deletePin(Pin* pin) override;
@@ -476,8 +386,6 @@ class dbNetwork : public ConcreteNetwork
   void deleteNetBefore(const Net* net);
   void mergeInto(Net* net, Net* into_net) override;
   Net* mergedInto(Net* net) override;
-  double dbuToMeters(int dist) const;
-  int metersToDbu(double dist) const;
 
   ////////////////////////////////////////////////////////////////
   // Sequential / Flop / Scan flop utility functions
@@ -492,7 +400,6 @@ class dbNetwork : public ConcreteNetwork
   // q(n) pin functions
   bool isQPin(odb::dbITerm* iterm) const;
   bool isInvertingQPin(odb::dbITerm* iterm) const;
-  int getNumQ(odb::dbInst* inst) const;
 
   // clear/preset pin functions
   bool hasClear(odb::dbInst* inst) const;
@@ -503,9 +410,7 @@ class dbNetwork : public ConcreteNetwork
   // scan cell/pin functions
   bool isScanCell(odb::dbInst* inst) const;
   bool isScanIn(odb::dbITerm* iterm) const;
-  odb::dbITerm* getScanIn(odb::dbInst* inst) const;
   bool isScanEnable(odb::dbITerm* iterm) const;
-  odb::dbITerm* getScanEnable(odb::dbInst* inst) const;
   LibertyPort* getLibertyScanEnable(const LibertyCell* lib_cell) const;
   LibertyPort* getLibertyScanIn(const LibertyCell* lib_cell) const;
   LibertyPort* getLibertyScanOut(const LibertyCell* lib_cell) const;
@@ -521,18 +426,7 @@ class dbNetwork : public ConcreteNetwork
   void setHierarchy() { db_->setHierarchy(true); }
   void disableHierarchy() { db_->setHierarchy(false); }
   bool hasHierarchy() const { return db_->hasHierarchy(); }
-  bool hasHierarchicalElements() const;
-  void reassociateHierFlatNet(odb::dbModNet* mod_net,
-                              odb::dbNet* new_flat_net,
-                              odb::dbNet* orig_flat_net);
-
-  void reassociateFromDbNetView(odb::dbNet* flat_net, odb::dbModNet* mod_net);
   void reassociatePinConnection(Pin* pin);
-
-  void accumulateFlatLoadPinsOnNet(
-      Net* net,
-      Pin* drvr_pin,
-      std::unordered_set<const Pin*>& accumulated_pins);
 
   int fromIndex(const Port* port) const override;
   int toIndex(const Port* port) const override;
@@ -559,20 +453,129 @@ class dbNetwork : public ConcreteNetwork
   using NetworkReader::makeCell;
   using NetworkReader::makeLibrary;
 
- protected:
+ private:
+  class DbInstanceChildIterator;
+  class DbInstanceNetIterator;
+  class DbInstancePinIterator;
+  class DbNetPinIterator;
+  class DbNetTermIterator;
+  class ModDbNetAssociation;
+  class DbModNetAssociation;
+
   void readDbNetlistAfter();
   void checkLibertyCellsWithoutLef() const;
   void makeTopCell();
+  Port* makeTopPort(odb::dbBTerm* bterm);
+  void makeLibrary(odb::dbLib* lib);
+  void makeCell(Library* library, odb::dbMaster* master);
   void findConstantNets();
-  void makeAccessHashes();
   bool portMsbFirst(std::string_view port_name, std::string_view cell_name);
   ObjectId getDbNwkObjectId(const odb::dbObject* object) const;
   // The flat net of net for connect(); errors if net is not a flat net.
   odb::dbNet* flatNetForConnect(const Net* net) const;
+  // A new flat net for a connection from pin, named in its parent instance.
+  odb::dbNet* makeFlatNetOf(odb::dbITerm* pin, const char* base_name);
+  double dbuToMeters(int dist) const;
 
-  ////////////////////////////////////////////////////////////////
-  // Debug functions
-  void dumpNetDrvrPinMap() const;
+  bool isTopInstanceOrNull(const Instance* instance) const;
+  bool isConcreteCell(const Cell*) const;
+  void registerConcretePort(const Port*);
+  void disconnectPin(Pin* pin, Net*);
+  void reassociateHierFlatNet(odb::dbModNet* mod_net,
+                              odb::dbNet* new_flat_net,
+                              odb::dbNet* orig_flat_net);
+
+  odb::dbBTerm* staToDb(const Term* term) const;
+  void staToDb(const Term* term,
+               odb::dbITerm*& iterm,
+               odb::dbBTerm*& bterm,
+               odb::dbModBTerm*& modbterm) const;
+  void staToDb(const Cell* cell,
+               odb::dbMaster*& master,
+               odb::dbModule*& module) const;
+  void staToDb(const PortDirection* dir,
+               odb::dbSigType& sig_type,
+               odb::dbIoType& io_type) const;
+  Term* dbToStaTerm(odb::dbModBTerm* modbterm) const;
+  const PortDirection* dbToSta(const odb::dbSigType& sig_type,
+                               const odb::dbIoType& io_type) const;
+
+  bool isPGSupply(odb::dbITerm* iterm) const;
+  bool isPGSupply(odb::dbNet* net) const;
+  // True when the only thing making bterm look like supply is the net it sits
+  // on, i.e. it is a signal-typed port connected to a supply net.  Used to
+  // hide those while keeping real (POWER/GROUND) supply ports visible.
+  bool isSupplyOnlyByNet(odb::dbBTerm* bterm) const;
+
+  // Sanity checkers
+  odb::dbNet* checkRelatedDbNet(const odb::dbModNet*) const;
+  void checkSanityModBTerms() const;
+  void checkSanityModITerms() const;
+  void checkSanityModuleInsts() const;
+  void checkSanityEmptyModules() const;
+  void checkSanityModInstTerms() const;
+  void checkSanityUnusedModules() const;
+  void checkSanityTermConnectivity() const;
+  void checkSanityNetConnectivity(odb::dbObject* obj = nullptr) const;
+  void checkSanityNameCollision(const odb::dbNet* net) const;
+  void checkSanityNetLint(odb::dbObject* obj = nullptr) const;
+  void checkSanityInstNames() const;
+  void checkSanityNetNames() const;
+  void checkSanityModNetNamesInModule(odb::dbModule* module) const;
+
+  // 3DIC internal helpers
+  // Encode/decode chip db objects as STA handles. A bump's Pin is its pad
+  // inst's single dbITerm (ordinary iterm encoding). A dbChipInst (Instance)
+  // / dbChipNet (Net) is a plain reinterpret_cast, discriminated at decode
+  // by dbObject::getObjectType().
+  Instance* dbToSta(odb::dbChipInst* chip_inst) const;
+  Net* dbToSta(odb::dbChipNet* chip_net) const;
+  odb::dbChipInst* staToDbChipInst(const Instance* instance) const;
+  odb::dbChipNet* staToDbChipNet(const Net* net) const;
+  // A bump's timing pin is its pad inst's single dbITerm (flat model);
+  // nullptr for spare (unbound) bumps.
+  odb::dbITerm* bumpPadITerm(odb::dbUnfoldedChipBumpInst* bump) const;
+  // The chip-net above a chiplet boundary, reached from the boundary port, the
+  // die-side net, or the bump's pad iterm. Null if the boundary is unbonded.
+  // This is the net a cross-die parasitic network is keyed on, and the net the
+  // 3D RCX bonds SPEF is written at.
+  //
+  // Read the bonds SPEF before the per-die SPEFs. A top-scope read replaces a
+  // net's parasitic network where a -path read merges into it, so the other
+  // order discards the die contributions without warning.
+  odb::dbChipNet* chipNetAbove(odb::dbBTerm* bterm) const;
+  odb::dbChipNet* chipNetAboveNet(const Net* net) const;
+  odb::dbChipNet* chipNetOfPadITerm(odb::dbITerm* iterm) const;
+  // Raw chip-net -> its per-unfold-path object (built in setTopChip).
+  // Used by the chip-aware iterators to enumerate unfolded bumps.
+  odb::dbUnfoldedChipNet* unfoldedChipNet(odb::dbChipNet* chip_net) const;
+  // Synthesize the top Cell for a hierarchical chip plus one plain Cell per
+  // chiplet master (a descriptive Port per bound chip-bump bterm), so
+  // cell(chip_inst) is non-null for naming, and as the binding point for a
+  // vendor ETM LibertyCell later. Bump timing pins are the bumps' pad
+  // iterms, not these ports.
+  void makeTopCellForChip(odb::dbChip* chip);
+
+  // Stamp the per-block discriminator into the top bits of an ObjectId for
+  // iterm/bterm/inst/net so identically-numbered objects in different chiplet
+  // blocks don't collide as NetSet/PinSet keys. 0 when not in 3DIC mode.
+  ObjectId blockDiscBits(const odb::dbObject* obj, odb::dbObjectType typ) const;
+
+  void addDriverToCacheIfPresent(const Net* net, const Pin* drvr);
+  void removeDriverFromCache(const Net* net);
+  void removeDriverFromCache(const Net* net, const Pin* drvr);
+
+  // Strip the parent-instance prefix from a hierarchical name, treating
+  // backslash-escaped slashes (\/) as literal name characters rather than
+  // hierarchy separators.  Used to recover an in-module name from a
+  // path-qualified one stored in ODB.
+  static std::string stripParentPrefix(const std::string& name);
+  // Length of the path of `module`'s instance plus the divider after it
+  // when db_name starts with it, 0 for the top module, std::string::npos
+  // otherwise. Matches dbModInst::getHierarchicalName() without building
+  // it, as this runs for every name() of a dbInst or dbNet.
+  size_t modulePrefixLength(std::string_view db_name,
+                            const odb::dbModule* module) const;
 
   odb::dbDatabase* db_ = nullptr;
   utl::Logger* logger_ = nullptr;
@@ -604,31 +607,9 @@ class dbNetwork : public ConcreteNetwork
   static constexpr unsigned kBlockTagWidth = 8;
   static constexpr unsigned kBlockTagShift = 32 - kBlockTagWidth;        // 24
   static constexpr uint32_t kBlockTagMask = (1U << kBlockTagWidth) - 1;  // 0xFF
-  // Stamp the per-block discriminator into the top bits of an ObjectId for
-  // iterm/bterm/inst/net so identically-numbered objects in different chiplet
-  // blocks don't collide as NetSet/PinSet keys. 0 when not in 3DIC mode.
-  ObjectId blockDiscBits(const odb::dbObject* obj, odb::dbObjectType typ) const;
-
- private:
-  void addDriverToCacheIfPresent(const Net* net, const Pin* drvr);
-  void removeDriverFromCache(const Net* net);
-  void removeDriverFromCache(const Net* net, const Pin* drvr);
-
-  // Strip the parent-instance prefix from a hierarchical name, treating
-  // backslash-escaped slashes (\/) as literal name characters rather than
-  // hierarchy separators.  Used to recover an in-module name from a
-  // path-qualified one stored in ODB.
-  static std::string stripParentPrefix(const std::string& name);
-  // Length of the path of `module`'s instance plus the divider after it
-  // when db_name starts with it, 0 for the top module, std::string::npos
-  // otherwise. Matches dbModInst::getHierarchicalName() without building
-  // it, as this runs for every name() of a dbInst or dbNet.
-  size_t modulePrefixLength(std::string_view db_name,
-                            const odb::dbModule* module) const;
 
   std::set<const Cell*> hier_modules_;
   std::set<const Port*> concrete_ports_;
-  std::unique_ptr<dbEditHierarchy> hierarchy_editor_;
   // Returned by drivers() for a dbModNet with no flat dbNet. It is not
   // cached, so a load that links such a net to a dbNet needs no eviction.
   std::unique_ptr<PinSet> no_drivers_;
@@ -656,13 +637,10 @@ class dbNetwork : public ConcreteNetwork
   // Tcl-created chip-nets after read_3dbx):
   //   bump pad iterm -> owning chip-net (the ascent key: an inner-net walk
   //     that meets a connected pad iterm crosses into its chip-net)
-  //   raw chip-inst -> its unfolded chip-inst (for the pin iterator)
   //   raw chip-net  -> its unfolded chip-net  (for the net-pin iterator)
   mutable odb::PtrMap<odb::dbITerm, odb::dbChipNet*> bump_to_chip_net_;
   // Die-side net -> the chip-net it reaches through one of its bump pads.
   mutable odb::PtrMap<odb::dbNet, odb::dbChipNet*> net_to_chip_net_;
-  mutable odb::PtrMap<odb::dbChipInst, odb::dbUnfoldedChipInst*>
-      chip_inst_to_unfolded_;
   mutable odb::PtrMap<odb::dbChipNet, odb::dbUnfoldedChipNet*>
       chip_net_to_unfolded_;
   mutable std::atomic<size_t> unfolded_cache_net_count_{0};

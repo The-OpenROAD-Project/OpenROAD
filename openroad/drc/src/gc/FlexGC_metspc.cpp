@@ -16,7 +16,7 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 
-namespace drt {
+namespace drc {
 
 odb::Rect FlexGCWorker::Impl::checkForbiddenSpc_queryBox(gcRect* rect,
                                                          frCoord minSpc,
@@ -211,4 +211,4 @@ void FlexGCWorker::Impl::checkForbiddenSpc_main(
   }
 }
 
-}  // namespace drt
+}  // namespace drc

@@ -71,7 +71,7 @@ struct FlexDRViaData
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & halfViaEncArea;
+    ar & halfViaEncArea;
   }
   friend class boost::serialization::access;
 };
@@ -312,7 +312,6 @@ class FlexDRMinAreaVio
   frCoord gapArea_ = 0;
 };
 
-class FlexGCWorker;
 class FlexDRWorker
 {
  public:
@@ -412,7 +411,7 @@ class FlexDRWorker
   void setBestMarkers() { bestMarkers_ = markers_; }
   void clearMarkers() { markers_.clear(); }
   void setInitNumMarkers(int in) { initNumMarkers_ = in; }
-  void setGCWorker(std::unique_ptr<FlexGCWorker> in)
+  void setGCWorker(std::unique_ptr<drc::FlexGCWorker> in)
   {
     gcWorker_ = std::move(in);
   }
@@ -461,7 +460,7 @@ class FlexDRWorker
     }
     auto it = owner2nets_.find(net);
     if (it != owner2nets_.end()) {
-      return &(it->second);
+      return &it->second;
     }
     return nullptr;
   }
@@ -477,7 +476,7 @@ class FlexDRWorker
   int getNumMarkers() const { return markers_.size(); }
   // The number of best markers the worker can fix.
   int getBestNumMarkers() const;
-  FlexGCWorker* getGCWorker() { return gcWorker_.get(); }
+  drc::FlexGCWorker* getGCWorker() { return gcWorker_.get(); }
   const FlexDRViaData* getViaData() const { return via_data_; }
   const FlexGridGraph& getGridGraph() const { return gridGraph_; }
   frUInt4 getWorkerMarkerCost() const { return workerMarkerCost_; }
@@ -604,7 +603,7 @@ class FlexDRWorker
   // gcWorker_ so it outlives it.
   DRWorkerGCContext gc_ctx_;
   // persistent gc worker
-  std::unique_ptr<FlexGCWorker> gcWorker_;
+  std::unique_ptr<drc::FlexGCWorker> gcWorker_;
 
   // on-the-fly access points that require adding access edges in the grid graph
   std::vector<odb::Point3D> specialAccessAPs_;
@@ -827,10 +826,10 @@ class FlexDRWorker
   void route_queue();
   void route_queue_main(std::queue<RouteQueueEntry>& rerouteQueue);
   bool route_queue_markersGrew(int num_routed);
-  void addMinAreaPatches_poly(gcNet* drcNet, drNet* net);
-  void cleanUnneededPatches_poly(gcNet* drcNet, drNet* net);
-  void modEolCosts_poly(gcNet* net, ModCostType modType);
-  void modEolCosts_poly(gcPin* shape, frLayer* layer, ModCostType modType);
+  void addMinAreaPatches_poly(drc::gcNet* drcNet, drNet* net);
+  void cleanUnneededPatches_poly(drc::gcNet* drcNet, drNet* net);
+  void modEolCosts_poly(drc::gcNet* net, ModCostType modType);
+  void modEolCosts_poly(drc::gcPin* shape, frLayer* layer, ModCostType modType);
   void modEolCost(frCoord low,
                   frCoord high,
                   frCoord line,

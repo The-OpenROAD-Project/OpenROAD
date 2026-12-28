@@ -4,6 +4,8 @@ on:
   pull_request:
     branches:
       - master
+  schedule:
+    - cron: '17 4 * * *'
 
 # Read-only by design: fork PRs get a read-only GITHUB_TOKEN regardless of
 # what this block requests, so this workflow only builds clang-tidy and
@@ -15,7 +17,8 @@ permissions:
 
 jobs:
   Clang-Tidy:
-    runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && 'self-hosted-ubuntu-26.04' || 'ubuntu-26.04' }}
+    if: github.event_name == 'pull_request' || github.repository == 'The-OpenROAD-Project/OpenROAD'
+    runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && 'self-hosted-ubuntu-26.04-xlarge' || 'ubuntu-26.04' }}
     steps:
       - name: Check out repository code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -41,10 +44,14 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # Only findings on the PR's changed lines are reported, so lint only
-          # the targets that can produce them.
-          python3 tools/lint/clang_tidy_targets.py \
-            "${BASE_SHA}" "${HEAD_SHA}" > lint-targets.txt
+          if [ "${GITHUB_EVENT_NAME}" = schedule ]; then
+            python3 tools/lint/clang_tidy_targets.py --all > lint-targets.txt
+          else
+            # Only findings on the PR's changed lines are reported, so lint
+            # only the targets that can produce them.
+            python3 tools/lint/clang_tidy_targets.py \
+              "${BASE_SHA}" "${HEAD_SHA}" > lint-targets.txt
+          fi
           cat lint-targets.txt
           if [ -s lint-targets.txt ]; then
             echo "any=true" >> "$GITHUB_OUTPUT"
@@ -55,6 +62,7 @@ jobs:
 
       - name: Run clang-tidy
         if: steps.targets.outputs.any == 'true'
+        shell: bash
         run: |
           # The anonymous, read-only Buildbarn cache comes from .bazelrc; this
           # job neither uploads nor uses a secret.
@@ -69,9 +77,14 @@ jobs:
           if [ -d "${BAZEL_BIN}" ]; then
             find "${BAZEL_BIN}" -name '*.AspectRulesLintClangTidy.out*' -delete
           fi
+          lint_flags=(--config=lint)
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            # Keep cache reads, but run misses here. Full analysis of two web
+            # tests takes longer than the remote executor's 600 s limit.
+            lint_flags=(--config=lint-full --remote_executor=)
+          fi
           set -x
-          bazel build \
-            --config=lint \
+          bazel build "${lint_flags[@]}" \
             --skip_incompatible_explicit_targets \
             --target_pattern_file=lint-targets.txt
 
@@ -87,6 +100,7 @@ jobs:
           echo "::endgroup::"
 
       - name: Save PR metadata for post workflow
+        if: github.event_name == 'pull_request'
         run: |
           # workflow_run.event.pull_requests[] is empty for fork PRs, so the
           # post workflow needs the PR number and head SHA delivered via the
@@ -109,12 +123,25 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      - name: Check nightly analyzer findings in the two slow web tests
+        if: github.event_name == 'schedule'
+        shell: bash
+        run: |
+          # Read each test's report so findings in included headers count too.
+          cd "$(bazel info bazel-bin)/openroad/web/test"
+          awk '
+            /:[0-9]+:[0-9]+: (warning|error): .*\[clang-analyzer-/ { print; found = 1 }
+            END { if (found) exit 1 }
+          ' {request_handler,tile_generator}_test_rules_lint/openroad/web/test/cpp/*.AspectRulesLintClangTidy.out
+
       - name: Set up reviewdog
+        if: github.event_name == 'pull_request'
         uses: reviewdog/action-setup@v1
         with:
           reviewdog_version: latest
 
       - name: Fail check on clang-tidy findings in PR diff
+        if: github.event_name == 'pull_request'
         # Runs after the artifact upload so the post workflow always has the
         # findings to comment on, even when this step exits non-zero.
         # Uses -reporter=local because the fork-PR token is read-only here;

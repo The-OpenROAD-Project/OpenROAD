@@ -4646,10 +4646,9 @@ sta::Instance* Resizer::createNewTieCellForLoadPin(const sta::Pin* load_pin,
 
   // load_pin is a hier pin
   if (load_mod_iterm) {
-    // Should not disconnect load_mod_iterm first. hierarchicalConnect() will
-    // handle it. If load_mod_iterm is disconnected first,
-    // hierarchicalConnect() cannot find the matching flat net with the
-    // load_mod_iterm.
+    // No disconnect of load_mod_iterm first: hierarchicalConnect() takes
+    // it off its hierarchical net and moves the leaf pins below it to the
+    // net of the tie cell.
     debugPrint(
         logger_, RSZ, "repair_tie_fanout", 1, "  connect hier mod_iterm");
     db_network_->hierarchicalConnect(

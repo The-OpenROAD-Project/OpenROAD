@@ -149,7 +149,7 @@ frAccessPoint* getPrefAp(const frInstTerm* iterm, const int pin_idx)
   if (!pin->hasPinAccess()) {
     return nullptr;
   }
-  frAccessPoint* pref_ap = (iterm->getAccessPoints())[pin_idx];
+  frAccessPoint* pref_ap = iterm->getAccessPoints()[pin_idx];
 
   if (!pref_ap) {
     auto pa = pin->getPinAccess(pin_access_idx);
@@ -1318,7 +1318,7 @@ void GuideProcessor::genGuides_split(
                            getTech()->getLayer(layer_num)->getName());
           }
           if (split_indices.size() == 1) {
-            auto split_idx = *(split_indices.begin());
+            auto split_idx = *split_indices.begin();
             split::addSplitRect(track_idx,
                                 split_idx,
                                 split_idx,
@@ -1708,7 +1708,7 @@ void GuidePathFinder::clipGuides(std::vector<frRect>& rects)
     if (num_indices != 1) {
       continue;
     }
-    const auto idx = *(indices.begin());
+    const auto idx = *indices.begin();
     if (isPinIdx(idx)) {
       const double dbu_per_uu = design_->getTopBlock()->getDBUPerUU();
       logger_->error(DRT,
@@ -1751,7 +1751,7 @@ void GuidePathFinder::mergeGuides(std::vector<frRect>& rects)
     std::vector<int> visited_indices = getVisitedIndices(indices, visited_);
     const auto num_indices = visited_indices.size();
     if (num_indices == 2) {
-      const auto first_idx = *(visited_indices.begin());
+      const auto first_idx = *visited_indices.begin();
       const auto second_idx = *std::prev(visited_indices.end());
       if (!isGuideIdx(first_idx) || !isGuideIdx(second_idx)) {
         continue;

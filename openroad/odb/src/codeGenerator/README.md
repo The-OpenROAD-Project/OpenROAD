@@ -45,8 +45,8 @@ and the `clang-format` that `//:fmt_cc_test` uses (run on every generated C++
 file). It works from any directory in the workspace.
 
 > **CI invariant:** running `./generate` on a clean checkout must produce **no
-> git diff**. The workflow `.github/workflows/github-actions-are-odb-files-generated.yml`
-> fails the build otherwise. After editing any schema file, template, or the
+> git diff**. The Bazel test `//openroad/odb/src/codeGenerator:odb_generated_test`
+> fails Jenkins CI otherwise. After editing any schema file, template, or the
 > generator itself, re-run `./generate` and commit the regenerated C++ alongside
 > your change.
 
