@@ -561,5 +561,177 @@ TEST_F(PinGeometryTest, PinsMatchOdbInEveryOrientation)
   }
 }
 
+class MacroClassificationTest : public tst::DbFixture
+{
+ protected:
+  static constexpr int kDbuPerMicron = 1000;
+  static constexpr int kSiteWidth = 100;
+  static constexpr int kRowHeight = 1000;
+  static constexpr int kRowSites = 100;
+  static constexpr int kCoreRows = 20;
+
+  void SetUp() override
+  {
+    db_->setDbuPerMicron(kDbuPerMicron);
+    odb::dbTech* tech = odb::dbTech::create(db_.get(), "tech");
+    m1_ = odb::dbTechLayer::create(
+        tech, "metal1", odb::dbTechLayerType::ROUTING);
+    lib_ = odb::dbLib::create(db_.get(), "lib", tech);
+
+    core_site_ = odb::dbSite::create(lib_, "core");
+    core_site_->setWidth(kSiteWidth);
+    core_site_->setHeight(kRowHeight);
+    core_site_->setClass(odb::dbSiteClass::CORE);
+
+    odb::dbChip* chip = odb::dbChip::create(db_.get(), tech);
+    block_ = odb::dbBlock::create(chip, "top");
+    block_->setDieArea(odb::Rect(
+        0, 0, (kRowSites + 2) * kSiteWidth, (kCoreRows + 2) * kRowHeight));
+    for (int row = 0; row < kCoreRows; ++row) {
+      odb::dbRow::create(block_,
+                         ("core_row" + std::to_string(row)).c_str(),
+                         core_site_,
+                         kSiteWidth,
+                         (row + 1) * kRowHeight,
+                         odb::dbOrientType::R0,
+                         odb::dbRowDir::HORIZONTAL,
+                         kRowSites,
+                         kSiteWidth);
+    }
+    block_->setCoreArea(block_->computeCoreArea());
+
+    base_inst_ = addInst("base", odb::dbMasterType::CORE, kRowHeight);
+  }
+
+  odb::dbInst* addInst(const char* name,
+                       odb::dbMasterType::Value type,
+                       int height,
+                       odb::dbSite* site = nullptr)
+  {
+    odb::dbMaster* master = odb::dbMaster::create(lib_, name);
+    master->setType(odb::dbMasterType(type));
+    master->setWidth(4 * kSiteWidth);
+    master->setHeight(height);
+    if (site != nullptr) {
+      master->setSite(site);
+    }
+    master->setFrozen();
+    odb::dbInst* inst = odb::dbInst::create(
+        block_, master, (std::string("u_") + name).c_str());
+    inst->setLocation(kSiteWidth * 10, kRowHeight);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    return inst;
+  }
+
+  struct PlacerSummary
+  {
+    std::shared_ptr<PlacerBaseCommon> pbc;
+    std::unique_ptr<PlacerBase> pb;
+  };
+
+  PlacerSummary buildPlacer(bool disable_pin_density_adjust = true)
+  {
+    PlaceOptions options;
+    options.disablePinDensityAdjust = disable_pin_density_adjust;
+    const PlacerBaseVars vars(options);
+    auto pbc = std::make_shared<PlacerBaseCommon>(db_.get(), vars, &logger_);
+    auto pb = std::make_unique<PlacerBase>(
+        db_.get(), pbc, &logger_, /*check_density=*/false);
+    return {.pbc = std::move(pbc), .pb = std::move(pb)};
+  }
+
+  odb::dbTechLayer* m1_ = nullptr;
+  odb::dbLib* lib_ = nullptr;
+  odb::dbSite* core_site_ = nullptr;
+  odb::dbBlock* block_ = nullptr;
+  odb::dbInst* base_inst_ = nullptr;
+};
+
+TEST_F(MacroClassificationTest, TallNonBlockMastersStayStdCells)
+{
+  odb::dbInst* tall_core = addInst(
+      "tall_core", odb::dbMasterType::CORE, 8 * kRowHeight, core_site_);
+  odb::dbInst* no_site
+      = addInst("no_site", odb::dbMasterType::CORE, 10 * kRowHeight);
+  const PlacerSummary s = buildPlacer();
+
+  const Instance* pb_base = s.pbc->dbToPb(base_inst_);
+  const Instance* pb_tall = s.pbc->dbToPb(tall_core);
+  const Instance* pb_no_site = s.pbc->dbToPb(no_site);
+  ASSERT_NE(pb_tall, nullptr);
+  ASSERT_NE(pb_no_site, nullptr);
+  EXPECT_FALSE(pb_tall->isMacro());
+  EXPECT_FALSE(pb_no_site->isMacro());
+  EXPECT_EQ(s.pb->largeInstsArea(), 0);
+  EXPECT_EQ(s.pb->stdInstsArea(),
+            pb_base->getArea() + pb_tall->getArea() + pb_no_site->getArea());
+}
+
+TEST_F(MacroClassificationTest, BlockMastersAreMacrosRegardlessOfHeight)
+{
+  odb::dbInst* short_blk
+      = addInst("short_blk", odb::dbMasterType::BLOCK, 2 * kRowHeight);
+  odb::dbInst* bbox_blk
+      = addInst("bbox_blk", odb::dbMasterType::BLOCK_BLACKBOX, 2 * kRowHeight);
+  odb::dbInst* soft_blk
+      = addInst("soft_blk", odb::dbMasterType::BLOCK_SOFT, 2 * kRowHeight);
+  odb::dbInst* tall_blk
+      = addInst("tall_blk", odb::dbMasterType::BLOCK, 10 * kRowHeight);
+  const PlacerSummary s = buildPlacer();
+
+  const Instance* pb_base = s.pbc->dbToPb(base_inst_);
+  const Instance* pb_short = s.pbc->dbToPb(short_blk);
+  const Instance* pb_bbox = s.pbc->dbToPb(bbox_blk);
+  const Instance* pb_soft = s.pbc->dbToPb(soft_blk);
+  const Instance* pb_tall = s.pbc->dbToPb(tall_blk);
+  ASSERT_NE(pb_short, nullptr);
+  ASSERT_NE(pb_bbox, nullptr);
+  ASSERT_NE(pb_soft, nullptr);
+  ASSERT_NE(pb_tall, nullptr);
+  EXPECT_TRUE(pb_short->isMacro());
+  EXPECT_TRUE(pb_bbox->isMacro());
+  EXPECT_TRUE(pb_soft->isMacro());
+  EXPECT_TRUE(pb_tall->isMacro());
+  EXPECT_EQ(s.pb->largeInstsArea(),
+            pb_short->getArea() + pb_bbox->getArea() + pb_soft->getArea()
+                + pb_tall->getArea());
+  EXPECT_EQ(s.pb->stdInstsArea(), pb_base->getArea());
+}
+
+TEST_F(MacroClassificationTest, PinDensityScaledTallCoreCellStaysInStdArea)
+{
+  odb::dbMaster* dense = odb::dbMaster::create(lib_, "dense_6row");
+  dense->setType(odb::dbMasterType::CORE);
+  dense->setWidth(4 * kSiteWidth);
+  dense->setHeight(6 * kRowHeight);
+  dense->setSite(core_site_);
+  for (int i = 0; i < 64; ++i) {
+    odb::dbMTerm* term = odb::dbMTerm::create(dense,
+                                              ("p" + std::to_string(i)).c_str(),
+                                              odb::dbIoType::INPUT,
+                                              odb::dbSigType::SIGNAL);
+    odb::dbMPin* pin = odb::dbMPin::create(term);
+    odb::dbBox::create(pin, m1_, 0, i * 10, 10, i * 10 + 5);
+  }
+  dense->setFrozen();
+  odb::dbInst* cell = odb::dbInst::create(block_, dense, "u_dense");
+  cell->setLocation(kSiteWidth * 10, kRowHeight);
+  cell->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+
+  for (int i = 0; i < 16; ++i) {
+    odb::dbInst* lp = odb::dbInst::create(
+        block_, base_inst_->getMaster(), ("u_lp_" + std::to_string(i)).c_str());
+    lp->setLocation(kSiteWidth * (20 + i * 2), kRowHeight);
+    lp->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  }
+
+  const PlacerSummary s = buildPlacer(/*disable_pin_density_adjust=*/false);
+  const Instance* pb_cell = s.pbc->dbToPb(cell);
+  ASSERT_NE(pb_cell, nullptr);
+  EXPECT_GT(pb_cell->dy(), 6 * kRowHeight);
+  EXPECT_FALSE(pb_cell->isMacro());
+  EXPECT_EQ(s.pb->largeInstsArea(), 0);
+}
+
 }  // namespace
 }  // namespace gpl

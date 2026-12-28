@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -341,6 +342,67 @@ TEST_F(TestDbSta, DeletedConstantNetIsForgotten)
   Net* fresh_net = db_network_->dbToSta(fresh);
   ASSERT_EQ(fresh_net, tie_net);  // odb reused the freed slot
   EXPECT_FALSE(db_network_->ConcreteNetwork::isGround(fresh_net));
+}
+
+// connect() given a hierarchical net puts the pin on that net and on its flat
+// net.
+TEST_F(TestDbSta, ConnectToHierarchicalNetJoinsItsFlatNet)
+{
+  readVerilogAndSetup("TestDbSta_0.v");
+
+  odb::dbNet* flat_net = block_->findNet("net1");
+  odb::dbModNet* mod_net = block_->getTopModule()->getModNet("net1");
+  ASSERT_NE(flat_net, nullptr);
+  ASSERT_NE(mod_net, nullptr);
+
+  // load/A is on net2.
+  odb::dbInst* load = block_->findInst("load");
+  odb::dbITerm* load_input = load->findITerm("A");
+  ASSERT_NE(load_input->getNet(), flat_net);
+
+  Pin* pin = db_network_->connect(db_network_->dbToSta(load),
+                                  db_network_->dbToSta(load_input->getMTerm()),
+                                  db_network_->dbToSta(mod_net));
+
+  EXPECT_EQ(pin, db_network_->dbToSta(load_input));
+  EXPECT_EQ(load_input->getModNet(), mod_net);
+  EXPECT_EQ(load_input->getNet(), flat_net);
+  EXPECT_NO_THROW(db_network_->checkAxioms());
+}
+
+// deleteNet() given a hierarchical net that stays inside its module deletes
+// that net and its flat net.
+TEST_F(TestDbSta, DeleteHierarchicalNetDeletesItsFlatNet)
+{
+  readVerilogAndSetup("TestDbSta_0.v");
+
+  odb::dbModNet* mod_net = block_->getTopModule()->getModNet("net1");
+  ASSERT_NE(mod_net, nullptr);
+  ASSERT_NE(block_->findNet("net1"), nullptr);
+  odb::dbITerm* driver = block_->findInst("drvr")->findITerm("Z");
+
+  db_network_->deleteNet(db_network_->dbToSta(mod_net));
+
+  EXPECT_EQ(block_->getTopModule()->getModNet("net1"), nullptr);
+  EXPECT_EQ(block_->findNet("net1"), nullptr);
+  EXPECT_EQ(driver->getNet(), nullptr);
+  EXPECT_EQ(driver->getModNet(), nullptr);
+}
+
+// A hierarchical net on a module port is one part of a net that goes on in
+// another module, so deleteNet() refuses it.
+TEST_F(TestDbSta, DeleteHierarchicalNetOnAModulePortIsAnError)
+{
+  readVerilogAndSetup("TestDbSta_0.v");
+
+  odb::dbModNet* mod_net = block_->getTopModule()->getModNet("net2");
+  ASSERT_NE(mod_net, nullptr);
+  ASSERT_FALSE(mod_net->getModITerms().empty());
+
+  EXPECT_THROW(db_network_->deleteNet(db_network_->dbToSta(mod_net)),
+               std::runtime_error);
+  EXPECT_NE(block_->getTopModule()->getModNet("net2"), nullptr);
+  EXPECT_NE(block_->findNet("net2"), nullptr);
 }
 
 // Characterization tests for dbNetwork::flatNet in the presence of

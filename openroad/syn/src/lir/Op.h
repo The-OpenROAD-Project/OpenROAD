@@ -128,10 +128,10 @@ enum class Op : uint8_t
   kCell,  // Mapped cell (output 0 on owner); data = LibCellId
 
   // Tri-state.
-  kTribuf,   // [en(1), a(W)] -> a when en = 1, z when en = 0, x when en = x
-  kTriJoin,  // resolved bus [d0(W), d1(W), ...], n >= 2; per bit: z drivers
-             // are ignored, agreeing drivers give their value, 0 vs 1 or
-             // any x gives x, all z gives z
+  kTriNet,    // multi-driver/bidirectional net (source); 0 fanins,
+              // data = TriNetKind
+  kTriDrive,  // conditional driver (sink); fanins = [en, d] (same width),
+              // data = target kTriNet
 
   kNumOps,  // must stay last
 };
@@ -183,15 +183,52 @@ constexpr bool isInstanceOp(Op op)
 }
 
 // Ops whose driver can carry net protection (keep_value / frozen) directly:
-// surviving structural drivers (kPi, kRegOut, kCell, kFan) and Op::kBuf
-// anchors. Excludes combinational/wiring ops, constants, kLut, and kLoopOut
-// (which only relays its driver's protection). For Op::kFan, call
+// surviving structural drivers (kPi, kTriNet, kRegOut, kCell, kFan) and
+// Op::kBuf anchors. Excludes combinational/wiring ops, constants, kLut, and
+// kLoopOut (which only relays its driver's protection). For Op::kFan, call
 // Module::driverCarriesNetProtection(ObjId) to exclude generic register
 // QN/scan-out fans.
 constexpr bool driverCarriesNetProtection(Op op)
 {
-  return op == Op::kPi || op == Op::kRegOut || op == Op::kCell || op == Op::kFan
-         || op == Op::kBuf;
+  return op == Op::kPi || op == Op::kTriNet || op == Op::kRegOut
+         || op == Op::kCell || op == Op::kFan || op == Op::kBuf;
+}
+
+// Kinds whose enum value is reserved but which no code may create yet.
+constexpr bool isReserved(Op op)
+{
+  return op == Op::kMemOut || op == Op::kMemIn || op == Op::kMemRead
+         || op == Op::kMemWrite;
+}
+
+// Ops that only read values. Nothing can read them.
+constexpr bool isSink(Op op)
+{
+  return op == Op::kPo || op == Op::kTriDrive || isStateIn(op);
+}
+
+// Ops whose net an alias (merge or plain Op::kBuf bypass) may name. Ports and
+// tri-state nets keep their own names; instances, constants, undriven values,
+// loop pairs, sinks, reserved ops, and kRegOut return false (callers that
+// intentionally preserve register identity, such as kRegOut -> kRegOut merges
+// or plain kBuf bypasses, handle Op::kRegOut explicitly).
+constexpr bool aliasMayNameNet(Op to_op)
+{
+  switch (to_op) {
+    case Op::kPi:
+    case Op::kPo:
+    case Op::kInst:
+    case Op::kConst:
+    case Op::kUndriven:
+    case Op::kRegOut:
+    case Op::kLoopOut:
+    case Op::kTriNet:
+    case Op::kTriDrive:
+      return false;
+    default:
+      return static_cast<int>(to_op) < kNumOps && !isStateIn(to_op)
+             && !isReserved(to_op);
+  }
 }
 
 // Signedness argument for value-resizing utilities and signed/unsigned helpers.
@@ -211,29 +248,6 @@ constexpr bool isSignedOp(Op op)
 constexpr Signedness signednessOf(Op op)
 {
   return isSignedOp(op) ? Signedness::kSigned : Signedness::kUnsigned;
-}
-
-// Kinds whose enum value is reserved but which no code may create yet.
-constexpr bool isReserved(Op op)
-{
-  return op == Op::kMemOut || op == Op::kMemIn || op == Op::kMemRead
-         || op == Op::kMemWrite;
-}
-
-// Kinds that lowering (bit-blasting, operator implementation) keeps, so their
-// object attributes survive; an attribute on any other kind forbids lowering.
-constexpr bool attributesSurviveLowering(Op op)
-{
-  return op == Op::kPi || op == Op::kPo || op == Op::kRegOut
-         || op == Op::kLoopOut || op == Op::kBuf || op == Op::kFan
-         || op == Op::kInst || op == Op::kLut || op == Op::kCell;
-}
-
-// Kinds that can produce z. Two-state engines (ABC blasting, simulation)
-// treat them as cut points or reject them.
-constexpr bool isTriState(Op op)
-{
-  return op == Op::kTribuf || op == Op::kTriJoin;
 }
 
 }  // namespace syn::lir

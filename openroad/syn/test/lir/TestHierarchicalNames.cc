@@ -5,6 +5,8 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -13,19 +15,23 @@
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "syn/lir/BitRange.h"
 #include "syn/lir/HierarchicalNames.h"
 
 namespace syn::test {
 namespace {
 
 using ::syn::lir::appendEscapedName;
+using ::syn::lir::BitRange;
 using ::syn::lir::escapeName;
 using ::syn::lir::findValidTrailingBusBracket;
 using ::syn::lir::formatRegInstName;
+using ::syn::lir::kDefaultRegNameTemplate;
 using ::syn::lir::kHierSeparator;
 using ::syn::lir::kNameEscape;
 using ::syn::lir::leafName;
 using ::syn::lir::splitPath;
+using ::syn::lir::unescapeName;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 
@@ -39,6 +45,13 @@ TEST(HierarchicalNamesTest, EscapesDefaultsAndAppendedBrackets)
   EXPECT_EQ(escapeName("a/b"), "a\\/b");
   EXPECT_EQ(escapeName("a\\b"), "a\\\\b");
   EXPECT_EQ(escapeName(""), "");
+
+  for (const std::string_view name :
+       {"", "q", "q[3]", "a/b", R"(a\b)", R"(\[/])"}) {
+    EXPECT_EQ(unescapeName(escapeName(name)), name);
+  }
+  EXPECT_EQ(unescapeName(R"(a\[0\][3])"), "a[0][3]");
+  EXPECT_EQ(unescapeName(R"(a\)"), R"(a\)");
 
   std::string path = "u1/";
   appendEscapedName(path, "x/y");
@@ -95,6 +108,54 @@ TEST(HierarchicalNamesTest, FormatRegInstNameAppliesTemplateToLeafOnly)
             R"(u/p\/1q_m\\2\[0\][3]_e\])");
 }
 
+TEST(HierarchicalNamesTest, FormatRegInstNameHandlesBitRange)
+{
+  EXPECT_EQ(formatRegInstName("q", kDefaultRegNameTemplate, std::nullopt),
+            "q_reg");
+  EXPECT_EQ(formatRegInstName("q", kDefaultRegNameTemplate, BitRange(3, 3)),
+            "q_reg[3]");
+  EXPECT_EQ(formatRegInstName("u/q", kDefaultRegNameTemplate, BitRange(3, 3)),
+            "u/q_reg[3]");
+  EXPECT_EQ(formatRegInstName("u/q", "ff_%s_inst%s", BitRange(3, 3)),
+            "u/ff_q_inst[3]");
+  EXPECT_EQ(formatRegInstName("u/q", "ff_%s%s_q", BitRange(3, 3)),
+            "u/ff_q[3]_q");
+  EXPECT_EQ(formatRegInstName("q", kDefaultRegNameTemplate, BitRange(-4, -4)),
+            "q_reg[-4]");
+  constexpr int32_t kMin = std::numeric_limits<int32_t>::min();
+  constexpr int32_t kMax = std::numeric_limits<int32_t>::max();
+  EXPECT_EQ(
+      formatRegInstName("q", kDefaultRegNameTemplate, BitRange(kMin, kMin)),
+      "q_reg[-2147483648]");
+  EXPECT_EQ(
+      formatRegInstName("q", kDefaultRegNameTemplate, BitRange(kMax, kMax)),
+      "q_reg[2147483647]");
+  // Already-subscripted names also append a 1-bit declared range.
+  EXPECT_EQ(formatRegInstName("q[3]", kDefaultRegNameTemplate, BitRange(3, 3)),
+            "q_reg[3][3]");
+  EXPECT_EQ(
+      formatRegInstName("mem[2]", kDefaultRegNameTemplate, BitRange(0, 0)),
+      "mem_reg[2][0]");
+  EXPECT_EQ(
+      formatRegInstName("mem[2]", kDefaultRegNameTemplate, BitRange(1, 1)),
+      "mem_reg[2][1]");
+  EXPECT_EQ(
+      formatRegInstName("mem[2][3]", kDefaultRegNameTemplate, BitRange(3, 3)),
+      "mem_reg[2][3][3]");
+  // Multi-bit declared ranges do not append a scalar subscript.
+  EXPECT_EQ(formatRegInstName("q", kDefaultRegNameTemplate, BitRange(7, 0)),
+            "q_reg");
+  EXPECT_EQ(formatRegInstName("q", kDefaultRegNameTemplate, BitRange(0, 7)),
+            "q_reg");
+  // Empty names, empty leaves, and escaped brackets.
+  EXPECT_EQ(formatRegInstName("", kDefaultRegNameTemplate, BitRange(3, 3)), "");
+  EXPECT_EQ(formatRegInstName("u/", kDefaultRegNameTemplate, BitRange(3, 3)),
+            "u/");
+  EXPECT_EQ(formatRegInstName(
+                R"(w\/esc\[0\])", kDefaultRegNameTemplate, BitRange(5, 5)),
+            R"(w\/esc\[0\]_reg[5])");
+}
+
 TEST(HierarchicalNamesTest, TrailingBusBracketValidationAndBoundaries)
 {
   constexpr auto kValid = std::to_array<std::pair<std::string_view, size_t>>({
@@ -104,6 +165,10 @@ TEST(HierarchicalNamesTest, TrailingBusBracketValidationAndBoundaries)
       {"q[-4]", 1u},
       {"q[-123456789]", 1u},
       {"q[123456789]", 1u},
+      {"q[-1234567890]", 1u},
+      {"q[1234567890]", 1u},
+      {"q[2147483647]", 1u},
+      {"q[-2147483648]", 1u},
       {R"(u\/[0])", 3u},
       {R"(a\\\\[0])", 5u},
   });
@@ -115,8 +180,8 @@ TEST(HierarchicalNamesTest, TrailingBusBracketValidationAndBoundaries)
       "",         "[0]",      "ab[]",          "ab0]",
       "a[/]",     "a[:]",     "a[-/]",         "a[-:]",
       R"(a[0\])", R"(a\[0])", "q[-]",          "q[-0]",
-      "q[-01]",   "q[--4]",   "[-4]",          "q[-1234567890]",
-      "q[01]",    "q[abc]",   "q[1234567890]", "u/[0]",
+      "q[-01]",   "q[--4]",   "[-4]",          "q[-2147483649]",
+      "q[01]",    "q[abc]",   "q[2147483648]", "u/[0]",
   });
   for (const std::string_view text : kInvalid) {
     EXPECT_EQ(findValidTrailingBusBracket(text), std::nullopt) << text;

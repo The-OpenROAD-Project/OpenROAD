@@ -61,12 +61,14 @@ class Design
   // Modules.
   // Adds a module. Named modules must have unique names; anonymous modules
   // (invalid name) are allowed and are not found by findModule(). Fails with
-  // FailedPrecondition in read-only mode.
+  // FailedPrecondition in read-only mode, and with InvalidArgument if `module`
+  // is a copy of a removed module.
   absl::StatusOr<ModId> addModule(Module&& module);
   // Replaces the contents of a module (e.g. after a ModuleBuilder rebuild),
   // keeping its ModId, address and name. The revision becomes the old one
-  // plus one. Fails with FailedPrecondition if the module is removed. The
-  // caller must own the module; allowed in every mode.
+  // plus one. Fails with FailedPrecondition if module `id` is removed, and with
+  // InvalidArgument if `module` is a copy of a removed module. The caller must
+  // own the module; allowed in every mode.
   absl::Status replaceModule(ModId id, Module&& module);
   // Adds a copy of module `src` named `name`, with revision 0. Fails like
   // addModule(), and with FailedPrecondition if `src` is removed.
@@ -171,10 +173,11 @@ class Design
   // Template register name.
   // Used to derive inferred register instance names from Q net names
   // (default kDefaultRegNameTemplate, "%s_reg%s"). Accepts non-empty printable
-  // ASCII templates with at most two "%s" placeholders and no whitespace or
-  // L-IR/Tcl metacharacters ('/', '\\', '[', ']', '{', '}'); returns
-  // InvalidArgument without mutating the current template on error. Call
-  // setRegNameTemplate() only while no other thread uses the design.
+  // ASCII templates with at most two "%s" placeholders (ending with the second
+  // one, if present) and no whitespace or L-IR/Tcl metacharacters ('/', '\\',
+  // '[', ']', '{', '}'); returns InvalidArgument without mutating the current
+  // template on error. Call setRegNameTemplate() only while no other thread
+  // uses the design.
   std::string_view regNameTemplate() const { return reg_name_template_; }
   absl::Status setRegNameTemplate(std::string_view tmpl);
 

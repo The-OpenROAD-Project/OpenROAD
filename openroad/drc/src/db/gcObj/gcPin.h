@@ -10,9 +10,10 @@
 #include "boost/polygon/polygon.hpp"
 #include "db/gcObj/gcBlockObject.h"
 #include "db/gcObj/gcShape.h"
+#include "drt_compat.h"
 #include "frBaseTypes.h"
 
-namespace drt {
+namespace drc {
 class gcNet;
 class gcPin : public gcBlockObject
 {
@@ -70,4 +71,4 @@ class gcPin : public gcBlockObject
   std::vector<std::vector<std::unique_ptr<gcCorner>>> polygon_corners_;
   std::vector<std::unique_ptr<gcRect>> max_rectangles_;
 };
-}  // namespace drt
+}  // namespace drc

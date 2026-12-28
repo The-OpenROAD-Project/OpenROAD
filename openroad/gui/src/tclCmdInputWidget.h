@@ -53,7 +53,7 @@ class TclCmdInputWidget : public CmdInputWidget
   // Bring the overloads into scope.
   using CmdInputWidget::executeCommand;
 
- public slots:
+ public slots:  // NOLINT(readability-redundant-access-specifiers)
   void executeCommand(const QString& cmd, bool echo, bool silent) override;
 
  private slots:
