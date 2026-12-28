@@ -127,6 +127,7 @@ alias(
 cc_library(
     name = "rsz_impl",
     srcs = [
+        "src/BalanceRowUsage.cc",
         "src/BufferedNet.cc",
         "src/ConcreteSwapArithModules.cc",
         "src/ConcreteSwapArithModules.hh",
@@ -258,6 +259,7 @@ cc_library(
         "include/rsz/OdbCallBack.hh",
         "include/rsz/PlacementDensityGrid.hh",
         "include/rsz/Resizer.hh",
+        "src/BalanceRowUsage.hh",
         "src/BufferedNet.hh",
         "src/PreChecks.hh",
         "src/Rebuffer.hh",
@@ -340,7 +342,6 @@ cc_library(
         "@abseil-cpp//absl/container:flat_hash_map",
         "@boost.container",
         "@boost.container_hash",
-        "@boost.multi_array",
         "@boost.polygon",
         "@fmt",
         "@or-tools//ortools/linear_solver",

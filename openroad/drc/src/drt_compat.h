@@ -62,7 +62,6 @@ class frSpacingTablePrlConstraint;
 class frSpacingTableTwConstraint;
 class frTechObject;
 class frViaDef;
-struct RouterConfiguration;
 }  // namespace drt
 
 namespace drc {
@@ -123,9 +122,6 @@ using drt::frSpacingTablePrlConstraint;
 using drt::frSpacingTableTwConstraint;
 using drt::frTechObject;
 using drt::frViaDef;
-
-// Router
-using drt::RouterConfiguration;
 
 // Base types
 using drt::frOrderedIdSet;

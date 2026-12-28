@@ -7,7 +7,5 @@ read_lef "./testcases/macro_only.lef"
 
 read_def "./testcases/no_unfixed_macros.def"
 
-set_thread_count 0
-
 place_inst -cell BUF_X1 -name fixed_buf -orient R0 -status FIRM -loc "20 20"
-rtl_macro_placer
+check_macro_placement

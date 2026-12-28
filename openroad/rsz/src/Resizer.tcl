@@ -157,12 +157,27 @@ proc remove_buffers { args } {
   rsz::remove_buffers_cmd $insts
 }
 
-sta::define_cmd_args "balance_row_usage" {}
+sta::define_cmd_args "balance_row_usage" {[-target_utilization util]\
+                                          [-verbose]}
 
 proc balance_row_usage { args } {
-  sta::parse_key_args "balance_row_usage" args keys {} flags {}
+  sta::parse_key_args "balance_row_usage" args \
+    keys {-target_utilization} \
+    flags {-verbose}
+
+  set target_utilization 0.85
+  if { [info exists keys(-target_utilization)] } {
+    set util $keys(-target_utilization)
+    if { !([string is double -strict $util] && $util > 0.0 && $util <= 100.0) } {
+      utl::error RSZ 3284 "-target_utilization must be between 0 and 100%."
+    }
+    set target_utilization [expr { $util / 100.0 }]
+  }
+
+  set verbose [info exists flags(-verbose)]
+
   sta::check_argc_eq0 "balance_row_usage" $args
-  rsz::balance_row_usage_cmd
+  rsz::balance_row_usage_cmd $target_utilization $verbose
 }
 
 sta::define_cmd_args "repair_design" {[-max_wire_length max_wire_length] \
