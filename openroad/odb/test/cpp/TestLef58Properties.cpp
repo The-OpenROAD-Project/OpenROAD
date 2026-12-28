@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1292,6 +1293,214 @@ TEST_F(Fixture, TestLef58CoreEdgeLength)
     dbTechLayerCoreEdgeLengthRule* r = *ce_it++;
     EXPECT_EQ(r->getMinLength(), 2.5 * 1000);
     EXPECT_EQ(r->getMaxLength(), 45.0 * 1000);
+  }
+}
+
+TEST_F(Fixture, TestLef58BoundaryBlockage)
+{
+  loadTechAndLib("tech",
+                 "lef58_boundary_blockage.lef",
+                 kPrefix + "data/lef58_boundary_blockage.lef"s);
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+
+  auto check_bb = [](dbDatabase* db) {
+    dbTech* tech = db->getTech();
+    ASSERT_NE(tech, nullptr);
+
+    dbTechLayer* m1 = tech->findLayer("M1");
+    ASSERT_NE(m1, nullptr);
+    EXPECT_TRUE(m1->getTechLayerBoundaryBlockageRules().empty());
+
+    dbTechLayer* m2 = tech->findLayer("M2");
+    ASSERT_NE(m2, nullptr);
+    ASSERT_EQ(m2->getTechLayerBoundaryBlockageRules().size(), 1);
+    dbTechLayerBoundaryBlockageRule* r2
+        = *m2->getTechLayerBoundaryBlockageRules().begin();
+    EXPECT_EQ(r2->getSize(), 200);
+
+    dbTechLayer* m3 = tech->findLayer("M3");
+    ASSERT_NE(m3, nullptr);
+    ASSERT_EQ(m3->getTechLayerBoundaryBlockageRules().size(), 1);
+    dbTechLayerBoundaryBlockageRule* r3
+        = *m3->getTechLayerBoundaryBlockageRules().begin();
+    EXPECT_EQ(r3->getSize(), 300);
+  };
+
+  check_bb(db_.get());
+
+  // Verify .odb binary serialization round-trip.
+  std::filesystem::create_directory("results");
+  const std::string odb_path = "results/TestLef58BoundaryBlockage.odb";
+  {
+    std::ofstream out(odb_path, std::ios::binary);
+    ASSERT_TRUE(out.is_open());
+    db_->write(out);
+  }
+  {
+    dbDatabase* db2 = dbDatabase::create();
+    db2->setLogger(&logger_);
+    std::ifstream in(odb_path, std::ios::binary);
+    ASSERT_TRUE(in.is_open());
+    db2->read(in);
+    check_bb(db2);
+    dbDatabase::destroy(db2);
+  }
+
+  // Verify lefout -> lefin round-trip through the C++ API fallback, with the
+  // raw dbStringProperty removed from every layer.
+  for (dbTechLayer* layer : db_->getTech()->getLayers()) {
+    if (dbProperty* p
+        = dbStringProperty::find(layer, "LEF58_BOUNDARYBLOCKAGE")) {
+      dbProperty::destroy(p);
+    }
+  }
+  const std::string lef_path = "results/TestLef58BoundaryBlockage.lef";
+  {
+    std::ofstream out(lef_path);
+    ASSERT_TRUE(out.is_open());
+    lefout writer(&logger_, out);
+    writer.writeTechAndLib(db_->findLib("lef58_boundary_blockage.lef"));
+  }
+  {
+    std::ifstream in(lef_path);
+    std::stringstream text;
+    text << in.rdbuf();
+    EXPECT_NE(text.str().find("LAYER LEF58_BOUNDARYBLOCKAGE STRING ;"),
+              std::string::npos);
+  }
+  {
+    dbDatabase* db3 = dbDatabase::create();
+    db3->setLogger(&logger_);
+    lefin reader(db3, &logger_, false);
+    ASSERT_NE(reader.createTechAndLib("tech", "roundtrip", lef_path.c_str()),
+              nullptr);
+    check_bb(db3);
+    dbDatabase::destroy(db3);
+  }
+}
+
+TEST_F(Fixture, TestLef58BoundaryEolBlockage)
+{
+  loadTechAndLib("tech",
+                 "lef58_boundary_blockage.lef",
+                 kPrefix + "data/lef58_boundary_blockage.lef"s);
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+
+  auto check_beol = [](dbDatabase* db) {
+    dbTech* tech = db->getTech();
+    ASSERT_NE(tech, nullptr);
+
+    // Short form: BOUNDARYEOLBLOCKAGE 0.3 OFFSET 0.2 ;
+    dbTechLayer* m1 = tech->findLayer("M1");
+    ASSERT_NE(m1, nullptr);
+    ASSERT_EQ(m1->getTechLayerBoundaryEolBlockageRules().size(), 1);
+    dbTechLayerBoundaryEolBlockageRule* r1
+        = *m1->getTechLayerBoundaryEolBlockageRules().begin();
+    EXPECT_EQ(r1->getSize(), 600);
+    EXPECT_EQ(r1->getOffset(), 400);
+    EXPECT_FALSE(r1->isParallelValid());
+
+    dbTechLayer* m2 = tech->findLayer("M2");
+    ASSERT_NE(m2, nullptr);
+    EXPECT_TRUE(m2->getTechLayerBoundaryEolBlockageRules().empty());
+
+    // Long form:
+    // BOUNDARYEOLBLOCKAGE 0.4 OFFSET 0.1 PARALLEL 0.5 WITHIN 0.6 SPACING 0.7 ;
+    dbTechLayer* m3 = tech->findLayer("M3");
+    ASSERT_NE(m3, nullptr);
+    ASSERT_EQ(m3->getTechLayerBoundaryEolBlockageRules().size(), 1);
+    dbTechLayerBoundaryEolBlockageRule* r3
+        = *m3->getTechLayerBoundaryEolBlockageRules().begin();
+    EXPECT_EQ(r3->getSize(), 800);
+    EXPECT_EQ(r3->getOffset(), 200);
+    EXPECT_TRUE(r3->isParallelValid());
+    EXPECT_EQ(r3->getParLength(), 1000);
+    EXPECT_EQ(r3->getParWithin(), 1200);
+    EXPECT_EQ(r3->getSpacing(), 1400);
+  };
+
+  check_beol(db_.get());
+
+  // Verify .odb binary serialization round-trip.
+  std::filesystem::create_directory("results");
+  const std::string odb_path = "results/TestLef58BoundaryEolBlockage.odb";
+  {
+    std::ofstream out(odb_path, std::ios::binary);
+    ASSERT_TRUE(out.is_open());
+    db_->write(out);
+  }
+  {
+    dbDatabase* db2 = dbDatabase::create();
+    db2->setLogger(&logger_);
+    std::ifstream in(odb_path, std::ios::binary);
+    ASSERT_TRUE(in.is_open());
+    db2->read(in);
+    check_beol(db2);
+    dbDatabase::destroy(db2);
+  }
+
+  // Verify lefout -> lefin round-trip through the C++ API fallback, with the
+  // raw dbStringProperty removed from every layer.
+  for (dbTechLayer* layer : db_->getTech()->getLayers()) {
+    if (dbProperty* p
+        = dbStringProperty::find(layer, "LEF58_BOUNDARYEOLBLOCKAGE")) {
+      dbProperty::destroy(p);
+    }
+  }
+  const std::string lef_path = "results/TestLef58BoundaryEolBlockage.lef";
+  {
+    std::ofstream out(lef_path);
+    ASSERT_TRUE(out.is_open());
+    lefout writer(&logger_, out);
+    writer.writeTechAndLib(db_->findLib("lef58_boundary_blockage.lef"));
+  }
+  {
+    std::ifstream in(lef_path);
+    std::stringstream text;
+    text << in.rdbuf();
+    EXPECT_NE(text.str().find("LAYER LEF58_BOUNDARYEOLBLOCKAGE STRING ;"),
+              std::string::npos);
+  }
+  {
+    dbDatabase* db3 = dbDatabase::create();
+    db3->setLogger(&logger_);
+    lefin reader(db3, &logger_, false);
+    ASSERT_NE(reader.createTechAndLib("tech", "roundtrip", lef_path.c_str()),
+              nullptr);
+    check_beol(db3);
+    dbDatabase::destroy(db3);
+  }
+
+  // PARALLEL, WITHIN and SPACING come together, so a partial rule is
+  // rejected with a warning.
+  const std::string partial_path
+      = "results/TestLef58BoundaryEolBlockagePartial.lef";
+  {
+    std::ofstream out(partial_path);
+    ASSERT_TRUE(out.is_open());
+    out << "VERSION 5.8 ;\n"
+           "UNITS\n  DATABASE MICRONS 2000 ;\nEND UNITS\n"
+           "PROPERTYDEFINITIONS\n"
+           "  LAYER LEF58_BOUNDARYEOLBLOCKAGE STRING ;\n"
+           "END PROPERTYDEFINITIONS\n"
+           "LAYER M1\n  TYPE ROUTING ;\n  DIRECTION HORIZONTAL ;\n"
+           "  PITCH 0.2 ;\n  WIDTH 0.1 ;\n"
+           "  PROPERTY LEF58_BOUNDARYEOLBLOCKAGE \"BOUNDARYEOLBLOCKAGE 0.1 "
+           "OFFSET 0.1 PARALLEL 0.2 ; \" ;\n"
+           "END M1\nEND LIBRARY\n";
+  }
+  {
+    dbDatabase* db4 = dbDatabase::create();
+    db4->setLogger(&logger_);
+    const int warnings = logger_.getWarningCount();
+    lefin reader(db4, &logger_, false);
+    dbTech* tech = reader.createTech("tech", partial_path.c_str());
+    ASSERT_NE(tech, nullptr);
+    dbTechLayer* m1 = tech->findLayer("M1");
+    ASSERT_NE(m1, nullptr);
+    EXPECT_TRUE(m1->getTechLayerBoundaryEolBlockageRules().empty());
+    EXPECT_GT(logger_.getWarningCount(), warnings);
+    dbDatabase::destroy(db4);
   }
 }
 

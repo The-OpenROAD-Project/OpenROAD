@@ -1268,6 +1268,36 @@ void lefout::writeLayer(std::ostream& out, dbTechLayer* layer)
   }
 
   fmt::print(out, "{}", dbProperty::writeProperties(layer));
+  if (!layer->getTechLayerBoundaryBlockageRules().empty()
+      && dbStringProperty::find(layer, "LEF58_BOUNDARYBLOCKAGE") == nullptr) {
+    fmt::print(out, "    PROPERTY LEF58_BOUNDARYBLOCKAGE \"");
+    for (dbTechLayerBoundaryBlockageRule* r :
+         layer->getTechLayerBoundaryBlockageRules()) {
+      fmt::print(out, "BOUNDARYBLOCKAGE {:.11g} ; ", lefdist(r->getSize()));
+    }
+    fmt::print(out, "\" ;\n");
+  }
+  if (!layer->getTechLayerBoundaryEolBlockageRules().empty()
+      && dbStringProperty::find(layer, "LEF58_BOUNDARYEOLBLOCKAGE")
+             == nullptr) {
+    fmt::print(out, "    PROPERTY LEF58_BOUNDARYEOLBLOCKAGE \"");
+    for (dbTechLayerBoundaryEolBlockageRule* r :
+         layer->getTechLayerBoundaryEolBlockageRules()) {
+      fmt::print(out,
+                 "BOUNDARYEOLBLOCKAGE {:.11g} OFFSET {:.11g}",
+                 lefdist(r->getSize()),
+                 lefdist(r->getOffset()));
+      if (r->isParallelValid()) {
+        fmt::print(out,
+                   " PARALLEL {:.11g} WITHIN {:.11g} SPACING {:.11g}",
+                   lefdist(r->getParLength()),
+                   lefdist(r->getParWithin()),
+                   lefdist(r->getSpacing()));
+      }
+      fmt::print(out, " ; ");
+    }
+    fmt::print(out, "\" ;\n");
+  }
 
   fmt::print(out, "END {}\n", name.c_str());
 }
@@ -1957,7 +1987,7 @@ void lefout::writePropertyDefinition(std::ostream& out, dbProperty* prop)
 inline void lefout::writeObjectPropertyDefinitions(
     std::ostream& out,
     dbObject* obj,
-    std::unordered_map<std::string, int16_t>& propertiesMap)
+    std::unordered_map<std::string, uint16_t>& propertiesMap)
 {
   int bitNumber;
   switch (obj->getObjectType()) {
@@ -1999,13 +2029,25 @@ inline void lefout::writeObjectPropertyDefinitions(
 
 void lefout::writePropertyDefinitions(std::ostream& out, dbLib* lib)
 {
-  std::unordered_map<std::string, int16_t> propertiesMap;
+  std::unordered_map<std::string, uint16_t> propertiesMap;
   dbTech* tech = lib->getTech();
 
   fmt::print(out, "{}", "\nPROPERTYDEFINITIONS\n");
 
   // writing property definitions of objectType LAYER
   for (dbTechLayer* layer : tech->getLayers()) {
+    if (!layer->getTechLayerBoundaryBlockageRules().empty()
+        && dbStringProperty::find(layer, "LEF58_BOUNDARYBLOCKAGE") == nullptr
+        && !(propertiesMap["LEF58_BOUNDARYBLOCKAGE"] & 1U)) {
+      propertiesMap["LEF58_BOUNDARYBLOCKAGE"] |= 1U;
+      fmt::print(out, "    LAYER LEF58_BOUNDARYBLOCKAGE STRING ;\n");
+    }
+    if (!layer->getTechLayerBoundaryEolBlockageRules().empty()
+        && dbStringProperty::find(layer, "LEF58_BOUNDARYEOLBLOCKAGE") == nullptr
+        && !(propertiesMap["LEF58_BOUNDARYEOLBLOCKAGE"] & 1U)) {
+      propertiesMap["LEF58_BOUNDARYEOLBLOCKAGE"] |= 1U;
+      fmt::print(out, "    LAYER LEF58_BOUNDARYEOLBLOCKAGE STRING ;\n");
+    }
     writeObjectPropertyDefinitions(out, layer, propertiesMap);
   }
 

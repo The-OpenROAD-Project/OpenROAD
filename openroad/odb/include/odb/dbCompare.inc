@@ -641,6 +641,22 @@ struct less<odb::dbTechLayerArraySpacingRule*>
 };
 
 template <>
+struct less<odb::dbTechLayerBoundaryBlockageRule*>
+{
+  bool operator()(const odb::dbTechLayerBoundaryBlockageRule* lhs,
+                  const odb::dbTechLayerBoundaryBlockageRule* rhs) const
+      = delete;
+};
+
+template <>
+struct less<odb::dbTechLayerBoundaryEolBlockageRule*>
+{
+  bool operator()(const odb::dbTechLayerBoundaryEolBlockageRule* lhs,
+                  const odb::dbTechLayerBoundaryEolBlockageRule* rhs) const
+      = delete;
+};
+
+template <>
 struct less<odb::dbTechLayerCoreEdgeLengthRule*>
 {
   bool operator()(const odb::dbTechLayerCoreEdgeLengthRule* lhs,

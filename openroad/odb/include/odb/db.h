@@ -158,6 +158,8 @@ class dbScanPin;
 class dbTechLayer;
 class dbTechLayerAreaRule;
 class dbTechLayerArraySpacingRule;
+class dbTechLayerBoundaryBlockageRule;
+class dbTechLayerBoundaryEolBlockageRule;
 class dbTechLayerCoreEdgeLengthRule;
 class dbTechLayerCornerSpacingRule;
 class dbTechLayerCutClassRule;
@@ -9581,6 +9583,12 @@ class dbTechLayer : public dbObject
 
   dbSet<dbTechLayerCoreEdgeLengthRule> getTechLayerCoreEdgeLengthRules() const;
 
+  dbSet<dbTechLayerBoundaryBlockageRule> getTechLayerBoundaryBlockageRules()
+      const;
+
+  dbSet<dbTechLayerBoundaryEolBlockageRule>
+  getTechLayerBoundaryEolBlockageRules() const;
+
   void setRectOnly(bool rect_only);
 
   bool isRectOnly() const;
@@ -10017,6 +10025,48 @@ class dbTechLayerArraySpacingRule : public dbObject
       uint32_t dbid);
 
   // User Code End dbTechLayerArraySpacingRule
+};
+
+class dbTechLayerBoundaryBlockageRule : public dbObject
+{
+ public:
+  void setSize(int size);
+
+  int getSize() const;
+
+  static dbTechLayerBoundaryBlockageRule* create(dbTechLayer* parent);
+  static void destroy(dbTechLayerBoundaryBlockageRule* obj);
+};
+
+class dbTechLayerBoundaryEolBlockageRule : public dbObject
+{
+ public:
+  void setSize(int size);
+
+  int getSize() const;
+
+  void setOffset(int offset);
+
+  int getOffset() const;
+
+  void setParLength(int par_length);
+
+  int getParLength() const;
+
+  void setParWithin(int par_within);
+
+  int getParWithin() const;
+
+  void setSpacing(int spacing);
+
+  int getSpacing() const;
+
+  void setParallelValid(bool parallel_valid);
+
+  bool isParallelValid() const;
+
+  static dbTechLayerBoundaryEolBlockageRule* create(dbTechLayer* parent);
+  static void destroy(dbTechLayerBoundaryEolBlockageRule* obj);
 };
 
 class dbTechLayerCoreEdgeLengthRule : public dbObject

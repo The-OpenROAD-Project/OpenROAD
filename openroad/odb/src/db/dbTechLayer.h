@@ -47,6 +47,8 @@ class _dbTechLayerVoltageSpacing;
 class _dbTechLayerImplantWidthRule;
 class _dbTechLayerImplantSpacingRule;
 class _dbTechLayerCoreEdgeLengthRule;
+class _dbTechLayerBoundaryBlockageRule;
+class _dbTechLayerBoundaryEolBlockageRule;
 // User Code Begin Classes
 class _dbTechLayerSpacingRule;
 class _dbTechMinCutRule;
@@ -128,6 +130,9 @@ class _dbTechLayer : public _dbObject
   dbTable<_dbTechLayerImplantWidthRule>* implant_width_rules_tbl_;
   dbTable<_dbTechLayerImplantSpacingRule>* implant_spacing_rules_tbl_;
   dbTable<_dbTechLayerCoreEdgeLengthRule>* core_edge_length_rules_tbl_;
+  dbTable<_dbTechLayerBoundaryBlockageRule>* boundary_blockage_rules_tbl_;
+  dbTable<_dbTechLayerBoundaryEolBlockageRule>*
+      boundary_eol_blockage_rules_tbl_;
 
   // User Code Begin Fields
 
