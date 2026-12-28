@@ -72,6 +72,7 @@ py_test(
         "ant_check.lef",
     ],
     main = "ant_api.py",
+    tags = ["py"],
     deps = ["//python/openroad:openroadpy"],
 )
 

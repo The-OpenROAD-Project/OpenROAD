@@ -178,7 +178,8 @@ alias(
 # LEC via kepler-formal, invoked as a subprocess and never linked (GPL-3.0 vs
 # BSD-3-Clause). The binary is resolved at run time -- from the runfiles of the
 # test that declares :kepler_formal_bin in data, or from $KEPLER_FORMAL / $PATH
-# -- so this library links nothing of it.
+# -- so this library links nothing of it. Test targets that depend on :lec
+# should carry `tags = ["kepler"]` so sanitizer sweeps can filter them cleanly.
 cc_library(
     name = "lec",
     testonly = 1,
@@ -218,6 +219,7 @@ cc_test(
         "test/cpp/TestLec.cpp",
         "test/cpp/TestNetlists.h",
     ],
+    tags = ["kepler"],
     deps = [
         ":db_fixture",
         ":lec",
