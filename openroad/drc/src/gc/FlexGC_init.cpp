@@ -555,18 +555,14 @@ void FlexGCWorker::Impl::initNet_pins_polygonEdges_getFixedPolygonEdges(
   }
   // for rectangles input --> non-merge scenario
   for (auto& rect : net->getRectangles(i, true)) {
-    fixedPolygonEdges.insert(
-        std::make_pair(odb::Point(gtl::xl(rect), gtl::yl(rect)),
-                       odb::Point(gtl::xh(rect), gtl::yl(rect))));
-    fixedPolygonEdges.insert(
-        std::make_pair(odb::Point(gtl::xh(rect), gtl::yl(rect)),
-                       odb::Point(gtl::xh(rect), gtl::yh(rect))));
-    fixedPolygonEdges.insert(
-        std::make_pair(odb::Point(gtl::xh(rect), gtl::yh(rect)),
-                       odb::Point(gtl::xl(rect), gtl::yh(rect))));
-    fixedPolygonEdges.insert(
-        std::make_pair(odb::Point(gtl::xl(rect), gtl::yh(rect)),
-                       odb::Point(gtl::xl(rect), gtl::yl(rect))));
+    const auto xl = gtl::xl(rect);
+    const auto yl = gtl::yl(rect);
+    const auto xh = gtl::xh(rect);
+    const auto yh = gtl::yh(rect);
+    fixedPolygonEdges.insert({{xl, yl}, {xh, yl}});
+    fixedPolygonEdges.insert({{xh, yl}, {xh, yh}});
+    fixedPolygonEdges.insert({{xh, yh}, {xl, yh}});
+    fixedPolygonEdges.insert({{xl, yh}, {xl, yl}});
   }
 }
 
