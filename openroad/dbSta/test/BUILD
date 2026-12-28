@@ -77,6 +77,7 @@ ALL_TESTS = [
     "read_verilog10_no_prop",
     "read_verilog11",
     "readdb_hier",
+    "relink_hier",
     "report_cell_usage",
     "report_cell_usage_file",
     "report_cell_usage_modinsts",
@@ -264,6 +265,10 @@ _3DIC_CROSS_FIXTURES = [
             ],
             "readdb_hier": [
                 "hier1.v",
+            ],
+            "relink_hier": [
+                "relink_hier1.v",
+                "relink_hier2.v",
             ],
             "report_cell_usage_file": [
                 "report_cell_usage.def",
@@ -673,6 +678,7 @@ cc_test(
     srcs = ["cpp/TestReadVerilog.cpp"],
     data = glob(["cpp/TestReadVerilog*.v"]),
     deps = [
+        "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",

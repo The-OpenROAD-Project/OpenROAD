@@ -4,8 +4,8 @@ module reg1 (clk,
  input in;
 
  wire net;
- wire b0z;
  wire r1q;
+ wire b0z;
 
  BUF_X1 b0 (.A(r1q),
     .Z(b0z));
@@ -33,11 +33,11 @@ module submodule (net,
  input r1q;
  input clk;
 
- wire u1z;
- wire u2z;
- wire u3z;
- wire u4z;
  wire u5z;
+ wire u4z;
+ wire u3z;
+ wire u2z;
+ wire u1z;
 
  DFF_X1 r10 (.D(r1q),
     .CK(clk));

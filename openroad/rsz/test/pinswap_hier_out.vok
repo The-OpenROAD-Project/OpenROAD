@@ -17,8 +17,8 @@ module td1 (a1,
  output y1;
  output y2;
 
- wire net1;
  wire n1;
+ wire net1;
  wire net2;
 
  NAND2_X4 U3 (.A1(a2),
