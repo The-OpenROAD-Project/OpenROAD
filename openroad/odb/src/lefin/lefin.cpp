@@ -20,6 +20,8 @@
 #include <vector>
 
 #include "CellEdgeSpacingTableParser.h"
+#include "TapDistanceParser.h"
+#include "TapDistanceRuleParser.h"
 #include "absl/base/attributes.h"
 #include "absl/base/const_init.h"
 #include "absl/synchronization/mutex.h"
@@ -97,6 +99,8 @@ void lefinReader::init()
   rounding_dbu_candidates_.clear();
   incomplete_props_.clear();
   pending_layer_refs_.clear();
+  pending_tap_distance_rules_.clear();
+  pending_tap_distances_.clear();
 
   if (!override_lef_dbu_) {
     lef_units_ = 0;
@@ -1355,6 +1359,9 @@ void lefinReader::macro(LefParser::lefiMacro* macro)
       valid = lefMacroClassTypeParser::parse(macro->propValue(i), master_);
     } else if (!strcmp(macro->propName(i), "LEF58_EDGETYPE")) {
       lefMacroEdgeTypeParser(master_, this).parse(macro->propValue(i));
+    } else if (!strcmp(macro->propName(i), "LEF58_TAPCENTEROFFSET")) {
+      valid = lefMacroTapCenterOffsetParser(master_, this)
+                  .parse(macro->propValue(i));
     } else if (!strcmp(macro->propName(i), "LEF58_BACKSIDE_BRIDGE")) {
       valid = lefMacroBacksideBridgeParser::parse(macro->propValue(i), master_);
     } else {
@@ -1879,6 +1886,12 @@ void lefinReader::propDef(LefParser::lefiProp* prop)
   } else if (std::string(prop->propName()) == "LEF58_CELLEDGESPACINGTABLE") {
     auto parser = CellEdgeSpacingTableParser(tech_, this);
     parser.parse(prop->string());
+  } else if (std::string(prop->propName()) == "LEF58_TAPDISTANCERULE"
+             && tech_ != nullptr && prop->hasString()) {
+    pending_tap_distance_rules_.emplace_back(prop->string());
+  } else if (std::string(prop->propName()) == "LEF58_TAPDISTANCE"
+             && tech_ != nullptr && prop->hasString()) {
+    pending_tap_distances_.emplace_back(prop->string());
   }
 }
 
@@ -2559,6 +2572,19 @@ bool lefinReader::readLefInner(const char* lef_file)
     }
   }
   pending_layer_refs_.clear();
+
+  if (tech_ != nullptr) {
+    TapDistanceRuleParser tap_rule_parser(tech_, this);
+    for (const std::string& prop_str : pending_tap_distance_rules_) {
+      tap_rule_parser.parse(prop_str);
+    }
+    TapDistanceParser tap_dist_parser(tech_, this);
+    for (const std::string& prop_str : pending_tap_distances_) {
+      tap_dist_parser.parse(prop_str);
+    }
+  }
+  pending_tap_distance_rules_.clear();
+  pending_tap_distances_.clear();
 
   std::string p = lef_file;
   std::vector<std::string> parts;

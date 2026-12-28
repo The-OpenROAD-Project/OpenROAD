@@ -1,0 +1,32 @@
+{
+  "name": "dbMasterTapCenterOffset",
+  "type": "dbObject",
+  "fields": [
+    {
+      "type": "bit",
+      "name": "left_valid"
+    },
+    {
+      "type": "bit",
+      "name": "right_valid"
+    },
+    {
+      "type": "int",
+      "name": "half_row_",
+      "default": 0
+    },
+    {
+      "type": "int",
+      "name": "left_offset_",
+      "default": 0
+    },
+    {
+      "type": "int",
+      "name": "right_offset_",
+      "default": 0
+    }
+  ],
+  "cpp_includes": [
+    "dbMaster.h"
+  ]
+}

@@ -243,6 +243,8 @@ class lefinReader
 
  private:
   std::vector<PendingLayerRef> pending_layer_refs_;
+  std::vector<std::string> pending_tap_distance_rules_;
+  std::vector<std::string> pending_tap_distances_;
 };
 
 class lefin
