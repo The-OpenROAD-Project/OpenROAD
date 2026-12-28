@@ -79,6 +79,8 @@ struct ParallelEvalPolicyConfig
 
   // Targets per batch that may plan buffer trees, worst slack first.
   int rebuffer_max_targets{128};
+  // Targets per batch that may extract Shannon cones, worst slack first.
+  int shannon_max_targets{32};
 
   // --- Batch selection ------------------------------------------------------
 
@@ -278,6 +280,14 @@ struct OptimizationPolicyConfig
   // model ignores the wire change.  SwapPinsMt keeps 1.
   float split_load_mt_score_scale{0.50f};
   float size_down_fanout_mt_score_scale{0.75f};
+
+  // --- ShannonMuxMt ---------------------------------------------------------
+
+  // Weight of the ShannonMuxMt score in the shared pool, below SizeUpMt so
+  // cheaper in-place moves win unless Shannon expansion yields a larger gain.
+  float shannon_mux_mt_score_scale{0.50f};
+  // Minimum raw arrival gain (in seconds) to avoid area churn on tiny gains.
+  float shannon_mux_mt_min_gain{3.0e-12f};
 };
 
 }  // namespace rsz

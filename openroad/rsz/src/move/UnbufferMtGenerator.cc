@@ -350,10 +350,13 @@ bool UnbufferMtGenerator::isApplicable(const Target& target) const
 
   // The moves that block the serial removal, except a resize: batches size
   // most buffers on the worst paths, and the batch STA judges their removal.
-  for (const MoveType type : {MoveType::kSwapPins,
-                              MoveType::kClone,
-                              MoveType::kSplitLoad,
-                              MoveType::kBuffer}) {
+  for (const MoveType type : {
+           MoveType::kSwapPins,
+           MoveType::kClone,
+           MoveType::kSplitLoad,
+           MoveType::kBuffer,
+           MoveType::kShannonMux,
+       }) {
     if (committer_.hasMoves(type, buffer)) {
       return false;
     }

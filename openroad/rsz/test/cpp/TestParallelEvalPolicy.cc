@@ -112,11 +112,13 @@ TEST_F(TestResizerMt, OptimizationPolicyConfigScoreScaleMapsMoveWeights)
   config.rebuffer_mt_score_scale = 0.125f;
   config.split_load_mt_score_scale = 0.5f;
   config.size_down_fanout_mt_score_scale = 0.75f;
+  config.shannon_mux_mt_score_scale = 0.4f;
   EXPECT_FLOAT_EQ(config.scoreScale(MoveType::kVtSwap), 1.5f);
   EXPECT_FLOAT_EQ(config.scoreScale(MoveType::kSizeUp), 0.25f);
   EXPECT_FLOAT_EQ(config.scoreScale(MoveType::kBuffer), 0.125f);
   EXPECT_FLOAT_EQ(config.scoreScale(MoveType::kSplitLoad), 0.5f);
   EXPECT_FLOAT_EQ(config.scoreScale(MoveType::kSizeDownFanout), 0.75f);
+  EXPECT_FLOAT_EQ(config.scoreScale(MoveType::kShannonMux), 0.4f);
   // SwapPinsMt and UnbufferMt keep their scores.
   EXPECT_FLOAT_EQ(config.scoreScale(MoveType::kSwapPins), 1.0f);
   EXPECT_FLOAT_EQ(config.scoreScale(MoveType::kUnbuffer), 1.0f);
@@ -400,7 +402,8 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyWnsTailHonorsSequenceAndSkips)
   base.skip_buffering = true;
   const std::vector<MoveType> size_up_only{MoveType::kSizeUp};
 
-  // Under the default sequence the tail adds its pin swaps and size down.
+  // Under the default sequence the tail adds pin swaps, size down, and Shannon
+  // MUX expansion.
   SetupParallelEvalPolicy default_policy(
       resizer_, committer, setup_context, base);
   ASSERT_TRUE(default_policy.start());
@@ -410,6 +413,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyWnsTailHonorsSequenceAndSkips)
       MoveType::kSizeUp,
       MoveType::kSwapPins,
       MoveType::kSizeDownFanout,
+      MoveType::kShannonMux,
   };
   EXPECT_EQ(generatorTypes(default_policy), default_tail);
 
@@ -418,6 +422,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyWnsTailHonorsSequenceAndSkips)
   skipped.skip_pin_swap = true;
   skipped.skip_buffer_removal = true;
   skipped.skip_size_down_fanout = true;
+  skipped.skip_shannon_mux = true;
   SetupParallelEvalPolicy skipped_policy(
       resizer_, committer, setup_context, skipped);
   ASSERT_TRUE(skipped_policy.start());

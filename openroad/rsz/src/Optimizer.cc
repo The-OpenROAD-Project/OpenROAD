@@ -281,6 +281,8 @@ bool Optimizer::reportRepairSummary(
       = committer_.summaryCommittedMoves(MoveType::kReroute);
   const int buffer_to_inverters_moves
       = committer_.summaryCommittedMoves(MoveType::kBufferToInverters);
+  const int shannon_mux_moves
+      = committer_.summaryCommittedMoves(MoveType::kShannonMux);
 
   if (unbuffer_moves > 0) {
     repaired = true;
@@ -304,6 +306,11 @@ bool Optimizer::reportRepairSummary(
                  109,
                  "Replaced {} buffers with inverters.",
                  buffer_to_inverters_moves);
+  }
+  if (shannon_mux_moves > 0) {
+    repaired = true;
+    logger->info(
+        utl::RSZ, 111, "Applied {} Shannon MUX expansions.", shannon_mux_moves);
   }
   // repair_power inserts no buffers; the metric is repair_timing's.
   if (!config_.repair_power) {

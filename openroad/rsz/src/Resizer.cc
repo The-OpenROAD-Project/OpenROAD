@@ -43,6 +43,7 @@
 #include "RepairSetupProfiler.hh"
 #include "RepairTargetCollector.hh"
 #include "ResizerObserver.hh"
+#include "ShannonCellIndex.hh"
 #include "SkewBudget.hh"
 #include "SwapPinsEquivalence.hh"
 #include "VtBudget.hh"
@@ -228,6 +229,7 @@ Resizer::Resizer(utl::Logger* logger,
   repair_design_ = std::make_unique<RepairDesign>(this);
   repair_hold_ = std::make_unique<RepairHold>(this);
   rebuffer_ = std::make_unique<Rebuffer>(this);
+  shannon_cell_index_ = std::make_unique<ShannonCellIndex>();
 }
 
 Resizer::~Resizer() = default;
@@ -544,6 +546,7 @@ void Resizer::init()
   sta_->ensureLevelized();
   graph_ = sta_->graph();
   swappable_cells_cache_.clear();
+  shannon_cell_index_->clear();
 }
 
 // remove all buffers if no buffers are specified
@@ -2779,6 +2782,7 @@ void Resizer::makeEquivCells()
     return;
   }
   clearEquivCells();
+  shannon_cell_index_->clear();
 
   std::unordered_map<unsigned, sta::LibertyCellSeq> buckets;
   std::unique_ptr<sta::LibertyLibraryIterator> lib_iter(
@@ -3636,8 +3640,9 @@ void Resizer::findResizeSlacks(
         /*skip_buffering=*/false,
         /*skip_buffer_removal=*/false,
         /*skip_buffer_to_inverters=*/false,
-        /*skip_last_gasp=*/true,  // skip aggressive last-resort passes
-        /*skip_vt_swap=*/true,    // post-placement optimization
+        /*skip_shannon_mux=*/true,  // restructures logic cones during placement
+        /*skip_last_gasp=*/true,    // skip aggressive last-resort passes
+        /*skip_vt_swap=*/true,      // post-placement optimization
         /*skip_crit_vt_swap=*/true);
 
     // Re-estimate parasitics after repair_setup
@@ -4012,6 +4017,7 @@ void Resizer::setDontUse(sta::LibertyCell* cell, bool dont_use)
   // unset_dont_use would otherwise keep a target load of zero and be ranked
   // worst by findTargetCell.
   target_load_map_ = nullptr;
+  shannon_cell_index_->clear();
 }
 
 void Resizer::resetDontUse()
@@ -4027,6 +4033,7 @@ void Resizer::resetDontUse()
   swappable_cells_cache_.clear();
   vt_equiv_cells_cache_.clear();
   target_load_map_ = nullptr;
+  shannon_cell_index_->clear();
 
   // recopy in liberty cell dont uses
   copyDontUseFromLiberty();
@@ -5860,6 +5867,7 @@ bool Resizer::repairSetup(double setup_margin,
                           bool skip_buffering,
                           bool skip_buffer_removal,
                           bool skip_buffer_to_inverters,
+                          bool skip_shannon_mux,
                           bool skip_last_gasp,
                           bool skip_vt_swap,
                           bool skip_crit_vt_swap,
@@ -5890,6 +5898,7 @@ bool Resizer::repairSetup(double setup_margin,
   config.skip_buffering = skip_buffering;
   config.skip_buffer_removal = skip_buffer_removal;
   config.skip_buffer_to_inverters = skip_buffer_to_inverters;
+  config.skip_shannon_mux = skip_shannon_mux;
   config.skip_last_gasp = skip_last_gasp;
   config.skip_vt_swap = skip_vt_swap;
   config.skip_crit_vt_swap = skip_crit_vt_swap;
@@ -7554,6 +7563,17 @@ sta::Instance* Resizer::makeInstance(sta::LibertyCell* cell,
   return inst;
 }
 
+void Resizer::deleteInstance(sta::Instance* inst)
+{
+  if (odb::dbInst* db_inst = db_network_->staToDb(inst)) {
+    odb::dbMaster* master = db_inst->getMaster();
+    if (!master->isFiller()) {
+      designAreaIncr(-area(master));
+    }
+  }
+  sta_->deleteInstance(inst);
+}
+
 void Resizer::insertBufferPostProcess(dbInst* buffer_inst)
 {
   if (buffer_inst->isPlaced()) {
@@ -8154,7 +8174,18 @@ void Resizer::postReadLiberty()
   copyDontUseFromLiberty();
   swappable_cells_cache_.clear();
   target_load_map_ = nullptr;
+  shannon_cell_index_->clear();
   clearEquivCells();
+}
+
+void Resizer::ensureShannonCellIndex()
+{
+  shannon_cell_index_->ensureBuilt(*this);
+}
+
+const ShannonCellIndex& Resizer::shannonCellIndex() const
+{
+  return *shannon_cell_index_;
 }
 
 void Resizer::copyDontUseFromLiberty()
@@ -8231,6 +8262,9 @@ MoveType Resizer::moveTypeFromString(const std::string& s) const
   }
   if (lower == "buffer_to_inverters") {
     return MoveType::kBufferToInverters;
+  }
+  if (lower == "shannon_mux" || lower == "shannon") {
+    return MoveType::kShannonMux;
   }
   // The Tcl and Python commands both parse -sequence here.
   logger_->error(RSZ, 3282, "-sequence: Invalid move type: {}.", s);
@@ -8412,6 +8446,7 @@ void Resizer::setClockBufferString(const std::string& clk_str)
   clock_buffer_string_ = clk_str;
   clock_buffer_footprint_.clear();
   swappable_cells_cache_.clear();
+  shannon_cell_index_->clear();
   logger_->info(RSZ, 205, "Clock buffer string set to '{}'", clk_str);
 }
 
@@ -8420,6 +8455,7 @@ void Resizer::setClockBufferFootprint(const std::string& footprint)
   clock_buffer_footprint_ = footprint;
   clock_buffer_string_.clear();
   swappable_cells_cache_.clear();
+  shannon_cell_index_->clear();
   logger_->info(RSZ, 206, "Clock buffer footprint set to '{}'", footprint);
 }
 
@@ -8428,6 +8464,7 @@ void Resizer::resetClockBufferPattern()
   clock_buffer_string_.clear();
   clock_buffer_footprint_.clear();
   swappable_cells_cache_.clear();
+  shannon_cell_index_->clear();
   logger_->info(RSZ, 207, "Clock buffer string and footprint have been reset");
 }
 

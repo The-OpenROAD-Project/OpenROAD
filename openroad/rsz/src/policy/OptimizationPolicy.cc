@@ -24,6 +24,7 @@
 #include "RepairTargetCollector.hh"
 #include "RerouteGenerator.hh"
 #include "SequentialTimingEstimator.hh"
+#include "ShannonMuxGenerator.hh"
 #include "SizeDownFanoutGenerator.hh"
 #include "SizeUpGenerator.hh"
 #include "SizeUpMatchGenerator.hh"
@@ -171,6 +172,9 @@ void OptimizationPolicy::buildMoveGenerators(
         break;
       case MoveType::kReroute:
         generator = std::make_unique<RerouteGenerator>(context);
+        break;
+      case MoveType::kShannonMux:
+        generator = std::make_unique<ShannonMuxGenerator>(context);
         break;
       case MoveType::kCount:
         break;

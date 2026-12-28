@@ -46,6 +46,7 @@ class BufferedNet;
 class MoveCandidate;
 class Resizer;
 class SequentialTimingEstimator;
+struct ShannonConeSnapshot;
 struct SizeDownFanoutMtLoad;
 struct SplitLoadMtInput;
 struct SwapPinsMtInput;
@@ -475,11 +476,13 @@ struct Target
   // save, unset when the buffer cannot be removed.
   // SizeDownFanoutMt: the measured loads generate() decides from, empty when no
   // load has a smaller cell.  The candidates share these.
+  // ShannonMuxMt: extracted cone snapshots for worker-safe cofactor planning.
   std::shared_ptr<const SplitLoadMtInput> split_load_input;
   std::shared_ptr<const SwapPinsMtInput> swap_pins_input;
   std::optional<float> unbuffer_gain;
   std::vector<std::shared_ptr<const SizeDownFanoutMtLoad>>
       size_down_fanout_loads;
+  std::vector<std::shared_ptr<const ShannonConeSnapshot>> shannon_mux_inputs;
 
   // === Field validation ====================================================
   bool canBePathDriver() const;
@@ -675,6 +678,7 @@ struct OptimizerRunConfig
   bool skip_buffering{false};
   bool skip_buffer_removal{false};
   bool skip_buffer_to_inverters{false};
+  bool skip_shannon_mux{false};
   bool skip_last_gasp{false};
   bool skip_vt_swap{false};
   bool skip_crit_vt_swap{false};
@@ -716,6 +720,8 @@ inline const char* moveName(const MoveType move_type)
       return "RerouteMove";
     case MoveType::kBufferToInverters:
       return "BufferToInvertersMove";
+    case MoveType::kShannonMux:
+      return "ShannonMuxMove";
     case MoveType::kCount:
       break;
   }

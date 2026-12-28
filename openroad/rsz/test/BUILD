@@ -405,6 +405,7 @@ PASSFAIL_TESTS = [
     "repair_slew_input_drive_mode",
     "gain_buffering_top_port_hier",
     "repair_setup_crit_vt_clock_gate",
+    "repair_setup_shannon_mux",
     "report_vt_usage",
 ]
 
@@ -421,6 +422,7 @@ SELF_CHECKING_TESTS = [
     "repair_slew_input_drive_mode",
     "gain_buffering_top_port_hier",
     "repair_setup_crit_vt_clock_gate",
+    "repair_setup_shannon_mux",
     "report_vt_usage",
 ]
 
@@ -1251,6 +1253,27 @@ cc_test(
         "//openroad/tst",
         "//openroad/tst:integrated_fixture",
         "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestShannonMux",
+    size = "small",
+    srcs = ["cpp/TestShannonMux.cc"],
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+    ],
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/est",
+        "//openroad/odb/src/db",
+        "//openroad/rsz:rsz_impl",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

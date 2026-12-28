@@ -75,6 +75,7 @@ class RszDesignFixture : public tst::Fixture
     bool skip_buffering = false;
     bool skip_buffer_removal = false;
     bool skip_buffer_to_inverters = false;
+    bool skip_shannon_mux = false;
     bool skip_last_gasp = false;
     bool skip_vt_swap = false;
     bool skip_crit_vt_swap = false;
@@ -454,6 +455,7 @@ class RszDesignFixture : public tst::Fixture
                                 args.skip_buffering,
                                 args.skip_buffer_removal,
                                 args.skip_buffer_to_inverters,
+                                args.skip_shannon_mux,
                                 args.skip_last_gasp,
                                 args.skip_vt_swap,
                                 args.skip_crit_vt_swap,

@@ -372,6 +372,7 @@ TEST_F(NestedJournalTest, RejectPendingCellMoveMatchesIsRevertibleCellMove)
       MoveType::kSplitLoad,
       MoveType::kReroute,
       MoveType::kBufferToInverters,
+      MoveType::kShannonMux,
   };
 
   for (const MoveType type : all_types) {

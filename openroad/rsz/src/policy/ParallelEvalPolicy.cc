@@ -766,10 +766,11 @@ bool ParallelEvalPolicy::canSalvageBatch() const
   if (!batch_journal_open_ || batch_candidates_.empty()) {
     return false;
   }
-  // A removed buffer comes back as a new instance when the journal rolls
-  // back, so a batch with a removal is not re-committed in part.
+  // A removed buffer or Shannon cone comes back as new instances when the
+  // journal rolls back, so a batch containing either is not salvaged in part.
   if (std::ranges::any_of(batch_candidates_, [](const MoveCandidate* move) {
-        return move->type() == MoveType::kUnbuffer;
+        return move->type() == MoveType::kUnbuffer
+               || move->type() == MoveType::kShannonMux;
       })) {
     RepairSetupProfiler::event("batch_salvage_skipped_removal");
     return false;

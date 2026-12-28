@@ -244,6 +244,7 @@ repair_timing
     [-skip_buffering]
     [-skip_buffer_removal]
     [-skip_buffer_to_inverters]
+    [-skip_shannon_mux]
     [-skip_last_gasp]
     [-skip_vt_swap]
     [-skip_crit_vt_swap]
@@ -274,7 +275,7 @@ repair_timing
 | `-hold_margin` | Add additional hold slack margin. |
 | `-libraries` | Deprecated. The passed value is ignored. |
 | `-allow_setup_violations` | While repairing hold violations, buffers are not inserted that will cause setup violations unless `-allow_setup_violations` is specified. |
-| `-sequence` | Specify a particular order of setup timing optimization moves. The default is "unbuffer vt_swap sizeup swap buffer clone split". Obeys skip flags also. |
+| `-sequence` | Specify a particular order of setup timing optimization moves. The default is "unbuffer vt_swap sizeup swap buffer clone split". Optional moves include `shannon_mux` (alias `shannon`). Obeys skip flags also. |
 | `-phases` | Specify a particular order of setup timing optimization phases. The default is "LEGACY LAST_GASP CRIT_VT_SWAP". The experimental `PARALLEL_EVAL` policy is described in [PARALLEL_EVAL Policy](#parallel_eval-policy). `CAPTURE_VT_SWAP` VT-swaps capture registers with failing data-input setup checks to the VT that shortens setup without worsening output setup timing. `PARALLEL_EVAL` VT-swaps the capture flip-flops of its violating data-input setup checks itself, including multi-bit and statetable flip-flops, so it needs no `CAPTURE_VT_SWAP` after it for them. It does not swap capture latches or registers whose only violations are recovery checks; list `CAPTURE_VT_SWAP` after it for those. |
 | `-path_group` | Restrict setup and hold repair to one path group: `reg2reg`, `in2reg`, `reg2out`, `in2out`, `gated_clock`, or a group the SDC defines with `group_path`. Any other name warns and repairs every path group, which is the default. A built-in group that the SDC has no `group_path` for is created, so timing reports group paths the same way `repair_timing` optimizes them. |
 | `-skip_pin_swap` | Flag to skip pin swap. The default is to perform pin swap transform during setup fixing. |
@@ -283,6 +284,7 @@ repair_timing
 | `-skip_buffering` | Flag to skip rebuffering and load splitting. The default is to perform rebuffering and load splitting transforms during setup fixing. |
 | `-skip_buffer_removal` | Flag to skip buffer removal.  The default is to perform buffer removal transform during setup fixing. |
 | `-skip_buffer_to_inverters` | Flag to skip buffer-inverters swap.  The default is to perform buffer-to-double inverter replacement transform during setup fixing. |
+| `-skip_shannon_mux` | Flag to skip Shannon expansion / MUX-based critical signal isolation during setup fixing. Enabled by default in the `PARALLEL_EVAL` WNS tail, and available in main batches or `LEGACY` when `shannon_mux` (alias `shannon`) is listed in `-sequence`. |
 | `-skip_last_gasp` | Flag to skip final ("last gasp") optimizations.  The default is to perform greedy sizing at the end of optimization. |
 | `-skip_vt_swap` | Flag to skip threshold voltage (VT) swap optimizations.  The default is to perform VT swap optimization to improve timing QoR. |
 | `-skip_crit_vt_swap` | Flag to skip critical threshold voltage (VT) swap optimizations at the end of optimization.  The default is to perform critical VT swap optimization to improve timing QoR beyond repairing just the worst path per each violating endpoint. |
@@ -362,7 +364,8 @@ then works on the worst endpoints one batch at a time. The policy differs from
 - Effort: `-effort` tunes the stall and WNS tail limits.
 - Moves: `-sequence` lists the moves of the batches; the default is
   `vt_swap sizeup buffer split`, and the `-skip_*` options apply. Without
-  `-sequence` the WNS tail also tries `swap`, `unbuffer` and `size_down`.
+  `-sequence` the WNS tail also tries `swap`, `unbuffer`, `size_down`, and
+  `shannon_mux`.
   Buffering plans up to three buffer trees per driver with fewer than 20
   loads, for at most 128 targets per batch, worst slack first.
 - Endpoints: `-repair_tns` limits each batch to that share of the violating

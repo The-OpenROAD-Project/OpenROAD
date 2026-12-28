@@ -276,6 +276,7 @@ sta::define_cmd_args "repair_timing" {[-setup] [-hold] [-repair_power]\
                                         [-skip_buffering]\
                                         [-skip_buffer_removal]\
                                         [-skip_buffer_to_inverters]\
+                                        [-skip_shannon_mux]\
                                         [-skip_last_gasp]\
                                         [-skip_vt_swap]\
                                         [-skip_crit_vt_swap]\
@@ -303,7 +304,7 @@ proc repair_timing { args } {
             -recover_power -repair_tns -max_passes -max_iterations -max_repairs_per_pass} \
     flags {-setup -hold -repair_power -allow_setup_violations -skip_pin_swap -skip_gate_cloning \
              -skip_size_down -skip_buffering -skip_buffer_removal -skip_buffer_to_inverters \
-             -skip_last_gasp -skip_vt_swap -skip_crit_vt_swap -skip_crpr \
+             -skip_shannon_mux -skip_last_gasp -skip_vt_swap -skip_crit_vt_swap -skip_crpr \
              -match_cell_footprint -verbose}
 
   if { [info exists keys(-libraries)] } {
@@ -368,6 +369,7 @@ proc repair_timing { args } {
   set skip_buffering [info exists flags(-skip_buffering)]
   set skip_buffer_removal [info exists flags(-skip_buffer_removal)]
   set skip_buffer_to_inverters [info exists flags(-skip_buffer_to_inverters)]
+  set skip_shannon_mux [info exists flags(-skip_shannon_mux)]
   set skip_last_gasp [info exists flags(-skip_last_gasp)]
   set skip_vt_swap [info exists flags(-skip_vt_swap)]
   set skip_crit_vt_swap [info exists flags(-skip_crit_vt_swap)]
@@ -481,8 +483,9 @@ proc repair_timing { args } {
           $max_iterations $max_repairs_per_pass $match_cell_footprint $verbose \
           $sequence $phases $path_group \
           $skip_pin_swap $skip_gate_cloning $skip_size_down_fanout $skip_buffering \
-          $skip_buffer_removal $skip_buffer_to_inverters $skip_last_gasp $skip_vt_swap \
-          $skip_crit_vt_swap $effort $profile_mode $profile_dir]
+          $skip_buffer_removal $skip_buffer_to_inverters $skip_shannon_mux \
+          $skip_last_gasp $skip_vt_swap $skip_crit_vt_swap \
+          $effort $profile_mode $profile_dir]
       }
       if { $hold } {
         if { $skip_crpr } {

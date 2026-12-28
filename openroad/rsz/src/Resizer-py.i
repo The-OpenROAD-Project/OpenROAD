@@ -17,6 +17,7 @@ using namespace rsz;
 %ignore rsz::Resizer::Resizer;
 %ignore rsz::Resizer::init;
 %ignore rsz::Resizer::postReadLiberty;
+%ignore rsz::Resizer::deleteInstance;
 
 %ignore rsz::Resizer::setDebugGraphics;
 
@@ -36,7 +37,7 @@ using namespace rsz;
 %ignore rsz::Resizer::repairSetup(double, double, int, int, int, bool, bool,
                                   const std::vector<rsz::MoveType>&,
                                   const char*, const char*,
-                                  bool, bool, bool, bool, bool, bool, bool, bool, bool,
+                                  bool, bool, bool, bool, bool, bool, bool, bool, bool, bool,
                                   rsz::RepairEffort, int, const char*);
 
 %ignore rsz::Resizer::computeNewDelaysSlews;
@@ -50,6 +51,8 @@ using namespace rsz;
 // These return rsz types this module does not wrap.
 %ignore rsz::Resizer::placementDensity;
 %ignore rsz::Resizer::placementDensityGrid;
+%ignore rsz::Resizer::ensureShannonCellIndex;
+%ignore rsz::Resizer::shannonCellIndex;
 
 // removeBuffers(InstanceSeq) requires sta::InstanceSeq which has no Python
 // typemap; %extend below exposes the "remove all" case via an empty sequence.
@@ -95,6 +98,7 @@ using namespace rsz;
                    bool skip_buffering,
                    bool skip_buffer_removal,
                    bool skip_buffer_to_inverters,
+                   bool skip_shannon_mux,
                    bool skip_last_gasp,
                    bool skip_vt_swap,
                    bool skip_crit_vt_swap,
@@ -110,6 +114,7 @@ using namespace rsz;
                               path_group ? path_group : "",
                               skip_pin_swap, skip_gate_cloning, skip_size_down_fanout,
                               skip_buffering, skip_buffer_removal, skip_buffer_to_inverters,
+                              skip_shannon_mux,
                               skip_last_gasp, skip_vt_swap, skip_crit_vt_swap,
                               $self->repairEffortFromString(
                                   effort ? effort : "high"),

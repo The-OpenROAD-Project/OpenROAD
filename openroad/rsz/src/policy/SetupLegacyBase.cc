@@ -199,6 +199,9 @@ void SetupLegacyBase::buildMainMoveSequence(const bool log_sequence)
           pushMoveIfEnabled(!config_.skip_buffer_to_inverters,
                             MoveType::kBufferToInverters);
           break;
+        case MoveType::kShannonMux:
+          pushMoveIfEnabled(!config_.skip_shannon_mux, MoveType::kShannonMux);
+          break;
         case MoveType::kCount:
           break;
       }
@@ -653,6 +656,7 @@ int SetupLegacyBase::repairProgressIncrement(const MoveType type,
   switch (type) {
     case MoveType::kUnbuffer:
     case MoveType::kBufferToInverters:
+    case MoveType::kShannonMux:
       return repairs_per_pass;
     default:
       return 1;

@@ -964,6 +964,7 @@ TEST_F(TestResizerMtBankCapture,
                          /*skip_buffering=*/false,
                          /*skip_buffer_removal=*/false,
                          /*skip_buffer_to_inverters=*/false,
+                         /*skip_shannon_mux=*/false,
                          /*skip_last_gasp=*/false,
                          /*skip_vt_swap=*/false,
                          /*skip_crit_vt_swap=*/false);

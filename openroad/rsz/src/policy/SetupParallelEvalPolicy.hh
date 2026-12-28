@@ -247,6 +247,9 @@ class SetupParallelEvalPolicy : public ParallelEvalPolicy
   // RebufferMt targets planned in the current batch, against
   // rebuffer_max_targets.
   int rebuffer_targets_in_batch_{0};
+  // ShannonMuxMt targets planned in the current batch, against
+  // shannon_max_targets.
+  int shannon_targets_in_batch_{0};
 
   StallMonitor stall_;
   WnsTail tail_;
