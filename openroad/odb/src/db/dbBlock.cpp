@@ -1144,6 +1144,18 @@ dbIStream& operator>>(dbIStream& stream, _dbBlock& block)
     }
   }
 
+  // An older database does not store the flat net of a dbModNet.
+  if (!db->isSchema(kSchemaModNetFlatNet)
+      && !pub(&block)->getModNets().empty()) {
+    odb::PtrSet<dbModNet> modnets;
+    for (dbNet* net : pub(&block)->getNets()) {
+      net->findRelatedModNets(modnets);
+      for (dbModNet* modnet : modnets) {
+        impl(modnet)->setNet(impl(net));
+      }
+    }
+  }
+
   return stream;
 }
 

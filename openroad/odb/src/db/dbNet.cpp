@@ -162,6 +162,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbNet& net)
   stream << net.groups_;
   stream << net.guides_;
   stream << net.tracks_;
+  stream << net.modnets_;
   return stream;
 }
 
@@ -190,6 +191,9 @@ dbIStream& operator>>(dbIStream& stream, _dbNet& net)
   _dbDatabase* db = net.getImpl()->getDatabase();
   if (db->isSchema(kSchemaNetTracks)) {
     stream >> net.tracks_;
+  }
+  if (db->isSchema(kSchemaModNetFlatNet)) {
+    stream >> net.modnets_;
   }
 
   return stream;
@@ -2095,6 +2099,11 @@ void dbNet::destroy(dbNet* net)
     bitr = dbBTerm::destroy(bitr);
   }
 
+  // The hierarchical nets of this net are left with no flat net.
+  while (net_impl->modnets_ != 0) {
+    block->modnet_tbl_->getPtr(net_impl->modnets_)->setNet(nullptr);
+  }
+
   dbSet<dbSWire> swires = net->getSWires();
   for (auto sitr = swires.begin(); sitr != swires.end();) {
     sitr = dbSWire::destroy(sitr);
@@ -2218,7 +2227,12 @@ void dbNet::mergeNet(dbNet* in_net)
     callback->inDbNetPostMerge(this, in_net);
   }
 
-  // 2. Destroy in_net
+  // 2. The hierarchical nets of in_net become those of this net.
+  while (impl(in_net)->modnets_ != 0) {
+    block->modnet_tbl_->getPtr(impl(in_net)->modnets_)->setNet(net);
+  }
+
+  // 3. Destroy in_net
   destroy(in_net);
 }
 
@@ -2388,6 +2402,15 @@ bool dbNet::findRelatedModNets(odb::PtrSet<dbModNet>& modnet_set) const
   }
 
   return !modnet_set.empty();
+}
+
+void _dbNet::claimRelatedModNets()
+{
+  odb::PtrSet<dbModNet> modnets;
+  pub(this)->findRelatedModNets(modnets);
+  for (dbModNet* modnet : modnets) {
+    impl(modnet)->setNet(this);
+  }
 }
 
 void dbNet::dump(bool show_modnets) const
@@ -2641,6 +2664,26 @@ void dbNet::checkSanityModNetConsistency() const
                    "  - group of {} with dbModNet: {}",
                    group_size,
                    modnet->getHierarchicalName());
+    }
+  }
+
+  // 1.2. Each related dbModNet stores this net as its flat net.
+  for (dbModNet* modnet : related_modnets) {
+    const uint32_t stored_net_id = impl(modnet)->net_;
+    if (stored_net_id != getId()) {
+      issued_warning = true;
+      logger->warn(
+          utl::ODB,
+          578,
+          "SanityCheck: dbModNet '{}' is related to dbNet '{}' and "
+          "stores {} as its flat net.",
+          modnet->getHierarchicalName(),
+          getName(),
+          stored_net_id == 0
+              ? "none"
+              : fmt::format(
+                    "dbNet '{}'",
+                    dbNet::getNet(getBlock(), stored_net_id)->getName()));
     }
   }
 

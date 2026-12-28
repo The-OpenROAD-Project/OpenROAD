@@ -196,6 +196,7 @@ COMPULSORY_TESTS = [
     "read_3dbv",
     "read_3dbx",
     "read_db",
+    "read_db_modnet_flat_net",
     "read_db_modnet_pin_order",
     "read_def",
     "read_def_units_not_divisor",

@@ -430,8 +430,9 @@ void dbITerm::connect(dbNet* net)
   // The pin is now first in the flat list, so it is first in the list of its
   // hierarchical net too.
   if (iterm->mnet_ != 0) {
-    moveToModNetHead<ITermPinLinks>(
-        *iterm, *block->modnet_tbl_->getPtr(iterm->mnet_), *block);
+    _dbModNet* mod_net = block->modnet_tbl_->getPtr(iterm->mnet_);
+    moveToModNetHead<ITermPinLinks>(*iterm, *mod_net, *block);
+    mod_net->adoptNet(net_impl);
   }
 
   for (auto callback : block->callbacks_) {
@@ -516,6 +517,9 @@ void _dbITerm::connectModNetOnly(_dbModNet* mod_net)
   mnet_ = mod_net->getId();
 
   linkToModNetInFlatOrder<ITermPinLinks>(*this, *mod_net, *block);
+  if (net_ != 0) {
+    mod_net->adoptNet(block->net_tbl_->getPtr(net_));
+  }
 
   for (auto callback : block->callbacks_) {
     callback->inDbITermPostConnectModNet(iterm);
@@ -630,6 +634,7 @@ void dbITerm::disconnect()
     iterm->next_modnet_iterm_ = 0;
     iterm->prev_modnet_iterm_ = 0;
     iterm->mnet_ = 0;
+    mod_net_impl->dropNetIfDetached();
     for (auto callback : block->callbacks_) {
       callback->inDbITermPostDisconnectModNet(this, mod_net);
     }
@@ -765,6 +770,7 @@ void dbITerm::disconnectDbModNet()
     iterm->next_modnet_iterm_ = 0;
     iterm->prev_modnet_iterm_ = 0;
     iterm->mnet_ = 0;
+    mod_net->dropNetIfDetached();
 
     for (auto callback : block->callbacks_) {
       callback->inDbITermPostDisconnectModNet(
