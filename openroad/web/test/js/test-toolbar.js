@@ -4,7 +4,7 @@
 import './setup-dom.js';
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createToolbar } from '../../src/toolbar.js';
+import { createToolbar } from '../../out/toolbar.js';
 
 function makeApp() {
     const requests = [];

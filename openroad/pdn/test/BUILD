@@ -53,6 +53,7 @@ COMPULSORY_TESTS = [
     "core_grid_mirrored_rows",
     "core_grid_multiheight_rows",
     "core_grid_multiheight_rows_pitch",
+    "core_grid_multiheight_site_followpins",
     "core_grid_multiheight_site_order",
     "core_grid_no_trim",
     "core_grid_obstruction",

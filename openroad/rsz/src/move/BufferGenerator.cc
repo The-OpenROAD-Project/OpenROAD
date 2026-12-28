@@ -29,7 +29,8 @@ bool BufferGenerator::isApplicable(const Target& target) const
 {
   return MoveGenerator::isApplicable(target) && target.fanout >= 1
          && target.fanout < kRebufferMaxFanout
-         && resizer_.okToBufferNet(target.driver_pin);
+         && resizer_.okToBufferNet(target.driver_pin)
+         && resizer_.canMakeBufferedNet(target.driver_pin);
 }
 
 std::vector<std::unique_ptr<MoveCandidate>> BufferGenerator::generate(

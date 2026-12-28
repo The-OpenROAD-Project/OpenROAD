@@ -4,7 +4,7 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { CheckboxTreeModel } = await import('../../src/checkbox-tree-model.js');
+const { CheckboxTreeModel } = await import('../../out/checkbox-tree-model.js');
 
 describe('CheckboxTreeModel', () => {
     let changes, model;

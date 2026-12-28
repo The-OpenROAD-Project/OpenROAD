@@ -27,6 +27,7 @@ COMPULSORY_TESTS = [
     "ispd18_sample_reroute",
     "ispd18_sample_reroute_unrouted",
     "layer_safe_dist",
+    "lef58_min_area",
     "min_area_tile_edge",
     "ndr_vias1",
     "ndr_vias2",
@@ -45,6 +46,8 @@ COMPULSORY_TESTS = [
     "top_level_term_no_tech_via",
     "via_above_grid",
     "via_access_layer",
+    "weak_port_feedthrough",
+    "weak_port_strong_path",
 ]
 
 PASSFAIL_TESTS = [

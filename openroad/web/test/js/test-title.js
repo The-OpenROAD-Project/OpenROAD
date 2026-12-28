@@ -3,7 +3,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { updateDocumentTitle } from '../../src/title.js';
+import { updateDocumentTitle } from '../../out/title.js';
 
 describe('updateDocumentTitle', () => {
     it('uses bare "OpenROAD" when no block name given', () => {

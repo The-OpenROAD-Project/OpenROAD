@@ -3,5 +3,4 @@
 # netlist as the serial golden (global_sizing.vok).
 source "helpers.tcl"
 set global_sizing_threads 8
-set global_sizing_result "global_sizing_threads"
 source "global_sizing.tcl"

@@ -13,6 +13,7 @@
 #include <span>
 #include <vector>
 
+#include "OptimizationPolicyConfig.hh"
 #include "db_sta/dbSta.hh"
 #include "sta/Graph.hh"
 #include "sta/MinMax.hh"

@@ -52,7 +52,7 @@ class DropdownCheckboxes : public QComboBox
   bool isAllSelected() { return all_item_->checkState() == Qt::Checked; };
   std::vector<QString> selectedItems();
 
- public slots:
+ public slots:  // NOLINT(readability-redundant-access-specifiers)
   void itemChanged(QStandardItem* item);
 
  private:

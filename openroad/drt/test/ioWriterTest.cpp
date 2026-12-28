@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "fixture.h"
@@ -10,6 +11,7 @@
 #include "io/io.h"
 #include "odb/db.h"
 #include "odb/dbWireCodec.h"
+#include "odb/geom.h"
 
 namespace drt {
 

@@ -721,7 +721,7 @@ void dbJournal::redo_connectObject()
                    "REDO ECO: connect {} to {}",
                    iterm->getDebugName(),
                    mod_net->getDebugName());
-        iterm->connect(mod_net);
+        impl(iterm)->connectModNetOnly(impl(mod_net));
       }
       break;
     }
@@ -732,15 +732,30 @@ void dbJournal::redo_connectObject()
       dbBTerm* bterm = dbBTerm::getBTerm(block_, bterm_id);
       uint32_t net_id;
       log_.pop(net_id);
-      dbNet* net = dbNet::getNet(block_, net_id);
-      debugPrint(logger_,
-                 utl::ODB,
-                 "DB_ECO",
-                 2,
-                 "REDO ECO: connect {} to {}",
-                 bterm->getDebugName(),
-                 net->getDebugName());
-      bterm->connect(net);
+      if (net_id != 0) {
+        dbNet* net = dbNet::getNet(block_, net_id);
+        debugPrint(logger_,
+                   utl::ODB,
+                   "DB_ECO",
+                   2,
+                   "REDO ECO: connect {} to {}",
+                   bterm->getDebugName(),
+                   net->getDebugName());
+        bterm->connect(net);
+      }
+      uint32_t mod_net_id;
+      log_.pop(mod_net_id);
+      if (mod_net_id != 0) {
+        dbModNet* mod_net = dbModNet::getModNet(block_, mod_net_id);
+        debugPrint(logger_,
+                   utl::ODB,
+                   "DB_ECO",
+                   2,
+                   "REDO ECO: connect {} to {}",
+                   bterm->getDebugName(),
+                   mod_net->getDebugName());
+        impl(bterm)->connectModNetOnly(impl(mod_net));
+      }
       break;
     }
 
@@ -2391,7 +2406,7 @@ void dbJournal::undo_disconnectObject()
       dbModNet* mod_net = nullptr;
       if (mnet_id != 0) {
         mod_net = dbModNet::getModNet(block_, mnet_id);
-        iterm->connect(mod_net);
+        impl(iterm)->connectModNetOnly(impl(mod_net));
       }
       debugPrint(logger_,
                  utl::ODB,
@@ -2424,7 +2439,7 @@ void dbJournal::undo_disconnectObject()
                  bterm->getDebugName());
       if (mnet_id != 0) {
         dbModNet* mnet = dbModNet::getModNet(block_, mnet_id);
-        bterm->connect(mnet);
+        impl(bterm)->connectModNetOnly(impl(mnet));
       }
       break;
     }

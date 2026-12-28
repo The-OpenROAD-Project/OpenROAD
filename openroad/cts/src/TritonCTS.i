@@ -271,6 +271,17 @@ set_delay_buffer_derate(float derate)
 }
 
 void
+set_buffering_mode(const char* mode)
+{
+  cts::CtsOptions* opts = getTritonCts()->getParms();
+  if (strcmp(mode, "model") == 0) {
+    opts->setBufferingMode(cts::CtsOptions::BufferingMode::kModel);
+  } else {
+    opts->setBufferingMode(cts::CtsOptions::BufferingMode::kLut);
+  }
+}
+
+void
 set_cts_library(const char* name)
 {
   getTritonCts()->getParms()->setCtsLibrary(name);

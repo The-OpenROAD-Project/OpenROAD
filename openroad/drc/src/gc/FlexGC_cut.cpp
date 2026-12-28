@@ -13,9 +13,8 @@
 #include "db/obj/frMarker.h"
 #include "db/obj/frVia.h"
 #include "db/tech/frConstraint.h"
+#include "drcBaseTypes.h"
 #include "drt-global.h"
-#include "frBaseTypes.h"
-#include "frProfileTask.h"
 #include "gc/FlexGC.h"
 #include "gc/FlexGC_impl.h"
 #include "odb/db.h"
@@ -24,7 +23,7 @@
 
 using odb::dbTechLayerType;
 
-namespace drt {
+namespace drc {
 using LOOKUP_STRATEGY = odb::dbTechLayerCutSpacingTableDefRule::LOOKUP_STRATEGY;
 
 inline frSquaredDistance getC2CDistSquare(
@@ -928,4 +927,4 @@ void FlexGCWorker::Impl::checkCutSpacingTableOrthogonal(gcRect* rect)
     }
   }
 }
-}  // namespace drt
+}  // namespace drc

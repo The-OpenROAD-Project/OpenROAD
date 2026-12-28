@@ -26,6 +26,7 @@
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
 #include "spdlog/fmt/ostr.h"
+#include "utl/Logger.h"
 #include "utl/scope.h"
 
 namespace odb {

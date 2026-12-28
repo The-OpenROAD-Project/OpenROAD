@@ -2,13 +2,25 @@
 // Copyright (c) 2021-2025, The OpenROAD Authors
 
 %{
+#include <tuple>
+
 #include "ord/OpenRoad.hh"
 #include "mpl/rtl_mp.h"
 #include "MplObserver.h"
 #include "graphics.h"
 #include "odb/db.h"
 #include "utl/options.h"
+%}
 
+// Inlined so that SWIG also sees the alias and applies the keys and flags
+// typemap of options.i to it.
+%inline %{
+namespace mpl {
+using StringToStringMap = std::map<std::string, std::string>;
+}
+%}
+
+%{
 namespace ord {
 // Defined in OpenRoad.i
 mpl::MacroPlacer*
@@ -18,8 +30,8 @@ utl::Logger* getLogger();
 
 static mpl::MacroPlacerOptions getOptions(
     odb::dbBlock* block,
-    const std::map<std::string, std::string>& keys,
-    const std::map<std::string, std::string>& flags)
+    const mpl::StringToStringMap& keys,
+    const mpl::StringToStringMap& flags)
 {
   using utl::checkFlag;
   using utl::checkKey;
@@ -35,14 +47,18 @@ static mpl::MacroPlacerOptions getOptions(
   checkKey(keys, "-large_net_threshold", options.large_net_threshold);
 
   float fence_lx = 0.0f, fence_ly = 0.0f, fence_ux = 0.0f, fence_uy = 0.0f;
-  checkKey(keys, "-fence_lx", fence_lx);
-  checkKey(keys, "-fence_ly", fence_ly);
-  checkKey(keys, "-fence_ux", fence_ux);
-  checkKey(keys, "-fence_uy", fence_uy);
+  checkKey(keys, "-fence", std::tie(fence_lx, fence_ly, fence_ux, fence_uy));
   options.global_fence = odb::Rect(block->micronsToDbu(fence_lx),
                                   block->micronsToDbu(fence_ly),
                                   block->micronsToDbu(fence_ux),
                                   block->micronsToDbu(fence_uy));
+
+  float min_channel_width = 0.0f, min_channel_height = 0.0f;
+  checkKey(keys,
+           "-min_channel_size",
+           std::tie(min_channel_width, min_channel_height));
+  options.min_channel = mpl::Channel(block->micronsToDbu(min_channel_width),
+                                     block->micronsToDbu(min_channel_height));
 
   checkKey(keys, "-area_weight", options.area_weight);
   checkKey(keys, "-outline_weight", options.outline_weight);
@@ -66,8 +82,8 @@ static mpl::MacroPlacerOptions getOptions(
 
 static mpl::MacroPlacerDebugOptions getDebugOptions(
     odb::dbBlock* block,
-    const std::map<std::string, std::string>& keys,
-    const std::map<std::string, std::string>& flags)
+    const mpl::StringToStringMap& keys,
+    const mpl::StringToStringMap& flags)
 {
   using utl::checkFlag;
   using utl::checkKey;
@@ -105,19 +121,19 @@ using ord::getMacroPlacer;
 
 namespace mpl {
 
-bool rtl_macro_placer_cmd(const std::map<std::string, std::string>& keys,
-                          const std::map<std::string, std::string>& flags) {
+void place_macros(const StringToStringMap& keys,
+                  const StringToStringMap& flags) {
   auto macro_placer = getMacroPlacer();
   auto block = ord::OpenRoad::openRoad()->getDb()->getChip()->getBlock();
   const int threads = ord::OpenRoad::openRoad()->getThreadCount();
 
   mpl::MacroPlacerOptions options = getOptions(block, keys, flags);
 
-  return macro_placer->run(threads, options);
+  macro_placer->run(threads, options);
 }
 
-void set_debug_cmd(const std::map<std::string, std::string>& keys,
-                   const std::map<std::string, std::string>& flags)
+void set_debug(const StringToStringMap& keys,
+               const StringToStringMap& flags)
 {
   auto macro_placer = getMacroPlacer();
   auto block = ord::OpenRoad::openRoad()->getDb()->getChip()->getBlock();
@@ -161,17 +177,13 @@ add_guidance_region(odb::dbInst* macro,
 }
 
 void
-set_min_channel(float width,
-                float height)
+block_macro_channels(float min_channel_width,
+                     float min_channel_height)
 {
   odb::dbBlock* block = ord::OpenRoad::openRoad()->getDb()->getChip()->getBlock();
-  getMacroPlacer()->setMinChannelSize(block->micronsToDbu(width), block->micronsToDbu(height));
-}
-
-void
-block_macro_channels()
-{
-  getMacroPlacer()->blockMacroChannels();
+  const mpl::Channel min_channel(block->micronsToDbu(min_channel_width),
+                                 block->micronsToDbu(min_channel_height));
+  getMacroPlacer()->blockMacroChannels(min_channel);
 }
 
 } // namespace

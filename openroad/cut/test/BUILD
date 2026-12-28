@@ -22,6 +22,7 @@ cc_test(
         "asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz",
         "combinational_endpoint.v",
         "empty_cut_set.v",
+        "internal_net_extract.v",
         "side_outputs_extract.v",
         "side_outputs_extract_logic_depth.v",
         "simple_and_gate_extract.v",
@@ -33,6 +34,7 @@ cc_test(
     deps = [
         "//openroad/cut",
         "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
         "//openroad/dbSta:dbReadVerilog",
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
@@ -62,6 +64,7 @@ cc_test(
         "asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz",
         "combinational_endpoint.v",
         "empty_cut_set.v",
+        "internal_net_extract.v",
         "side_outputs_extract.v",
         "side_outputs_extract_logic_depth.v",
         "simple_and_gate_extract.v",
@@ -73,6 +76,7 @@ cc_test(
     deps = [
         "//openroad/cut",
         "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
         "//openroad/dbSta:dbReadVerilog",
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",

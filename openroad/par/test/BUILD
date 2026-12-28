@@ -94,9 +94,8 @@ filegroup(
 cc_test(
     name = "TestCutDelay",
     srcs = ["cpp/TestCutDelay.cpp"],
-    features = ["-layering_check"],
     deps = [
-        "//openroad/par",
+        "//openroad/par:par_impl",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -106,9 +105,8 @@ cc_test(
 cc_test(
     name = "TestILPFixedVertices",
     srcs = ["cpp/TestILPFixedVertices.cpp"],
-    features = ["-layering_check"],
     deps = [
-        "//openroad/par",
+        "//openroad/par:par_impl",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

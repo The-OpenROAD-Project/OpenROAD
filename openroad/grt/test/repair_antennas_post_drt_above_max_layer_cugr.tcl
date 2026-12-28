@@ -41,6 +41,6 @@ detailed_route -verbose 0
 
 set_debug_level GRT repair_antennas 1
 check_antennas
-repair_antennas
+repair_antennas -skip_detailed_route
 check_antennas
 check_placement
