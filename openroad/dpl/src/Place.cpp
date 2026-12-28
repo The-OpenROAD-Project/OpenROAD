@@ -342,8 +342,10 @@ void Opendp::checkWindowSupply(const bool fatal)
       if (cell_site != nullptr) {
         const auto s_it = base_site_idx.find(cell_site);
         if (s_it != base_site_idx.end()) {
+          // Only the bottom row of a taller cell has to match its site.
           site_demand[s_it->second][b_idx]
-              += static_cast<int64_t>(width) * height;
+              += static_cast<int64_t>(width)
+                 * std::min(height, cell_site->getHeight());
         } else if (cell_site->hasRowPattern() && cell_site->getHeight() > 0) {
           const auto p_it = pattern_counts.find(cell_site);
           if (p_it != pattern_counts.end()) {

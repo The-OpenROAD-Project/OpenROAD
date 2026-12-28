@@ -3633,6 +3633,37 @@ TEST_F(HybridMultiRowTest, PerSiteWindowSupplyAccountsForMultiRowPatternCells)
                std::runtime_error);
 }
 
+TEST_F(HybridMultiRowTest, PerSiteWindowSupplyCountsOnlyBottomRowWithoutPattern)
+{
+  // A four-row cell on the short site without a ROWPATTERN only needs the
+  // short site under its bottom row. 30 of them, legally placed in one window
+  // covering the core, use 120 of the 480 short sites; charging their whole
+  // height to the short site (1200000 > 960000) would throw DPL-1107.
+  odb::dbMaster* master = makePowerMaster("HYB_NO_PATTERN_4ROW",
+                                          short_site_,
+                                          4 * kSiteWidth,
+                                          2 * kPairHeight,
+                                          /*bot_vdd=*/false,
+                                          /*top_vdd=*/false);
+  for (int i = 0; i < 30; ++i) {
+    makeInst(
+        block_,
+        master,
+        ("no_pattern_" + std::to_string(i)).c_str(),
+        {
+            .location = {(i % 10) * 4 * kSiteWidth, (i / 10) * 2 * kPairHeight},
+            .status = odb::dbPlacementStatus::PLACED,
+        });
+  }
+
+  Opendp dp(db_.get(), &logger_);
+  EXPECT_NO_THROW(dp.detailedPlacement(/*max_displacement_x=*/kSites,
+                                       /*max_displacement_y=*/2 * kRowPairs,
+                                       /*report_file_name=*/"",
+                                       /*incremental=*/false,
+                                       /*use_diamond_legalizer=*/true));
+}
+
 TEST_F(CheckPlacementTest, CheckOneSiteGapIgnoresSelfOnGrid)
 {
   const int row1 = kCoreY + kRowHeight;

@@ -26,6 +26,7 @@
 #include "db_sta/dbSta.hh"
 #include "est/EstimateParasitics.h"
 #include "odb/db.h"
+#include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
@@ -78,7 +79,8 @@ constexpr float kTnsDegradeTolerance = 0.005f;
 constexpr float kSlewToDelayFactor = 0.3f;
 constexpr float kFaninDelaySafetyFactor = 1.3f;
 constexpr float kFaninSlewHeadroomSafety = 0.98f;
-constexpr int kMaxRollbackIters = 3;
+// Surgical rollbacks before the rest of a pass is reverted.
+constexpr int kMaxRollbackIters = 10;
 
 bool isFiniteTiming(const float value)
 {
@@ -89,6 +91,15 @@ bool countsStandardCellMaster(dbMaster* master)
 {
   return master != nullptr && !master->isFiller() && !master->isPad()
          && !master->isCover() && !master->isBlock();
+}
+
+// dbInst::swapMaster() fails unless both masters have the same pin names.
+bool haveSamePins(dbMaster* master, dbMaster* other)
+{
+  return master->getMTermCount() == other->getMTermCount()
+         && std::ranges::all_of(master->getMTerms(), [&](odb::dbMTerm* mterm) {
+              return other->findMTerm(mterm->getConstName()) != nullptr;
+            });
 }
 
 bool hasHardHalo(dbInst* inst)
@@ -900,7 +911,7 @@ const std::vector<sta::LibertyCell*>& BalanceRowUsage::targetSiteCandidates(
           continue;
         }
         dbMaster* cand_master = resizer_.db_network_->staToDb(cand);
-        if (cand_master == nullptr) {
+        if (cand_master == nullptr || !haveSamePins(cur_master, cand_master)) {
           continue;
         }
         const auto site_it = base_site_index_.find(cand_master->getSite());
@@ -1134,23 +1145,25 @@ void BalanceRowUsage::computeNetSlewLimits(sta::Net* sta_net,
   sta::dbSta* sta = resizer_.sta_;
   sta::Graph* graph = sta->graph();
   const sta::MinMax* max = sta::MinMax::max();
-  const sta::Scene* cmd_scene = sta->cmdScene();
-  const sta::DcalcAPIndex ap_max = cmd_scene->dcalcAnalysisPtIndex(max);
   const bool check_clks = resizer_.haveClkSlewLimits();
 
+  // The limits differ by pin and scene, so the pin with the largest slew need
+  // not have the smallest margin.
   auto check_pin = [&](const sta::Pin* pin) {
-    sta::Slew slew = 0.0;
-    float limit = 0.0f;
-    float slack = 0.0f;
-    const sta::RiseFall* rf = nullptr;
-    const sta::Scene* scene = nullptr;
-    sta->checkSlew(
-        pin, sta->scenes(), max, check_clks, slew, limit, slack, rf, scene);
-    const float slew_val = sta::delayAsFloat(slew);
-    if (scene != nullptr && limit > 0.0f && isFiniteTiming(slew_val)) {
-      slew_margin = std::min(slew_margin, limit - slew_val);
-      if (slew_val > 0.0f) {
-        slew_headroom = std::min(slew_headroom, limit / slew_val);
+    for (sta::Scene* pin_scene : sta->scenes()) {
+      sta::Slew slew = 0.0;
+      float limit = 0.0f;
+      float slack = 0.0f;
+      const sta::RiseFall* rf = nullptr;
+      const sta::Scene* scene = nullptr;
+      sta->checkSlew(
+          pin, {pin_scene}, max, check_clks, slew, limit, slack, rf, scene);
+      const float slew_val = sta::delayAsFloat(slew);
+      if (scene != nullptr && limit > 0.0f && isFiniteTiming(slew_val)) {
+        slew_margin = std::min(slew_margin, limit - slew_val);
+        if (slew_val > 0.0f) {
+          slew_headroom = std::min(slew_headroom, limit / slew_val);
+        }
       }
     }
   };
@@ -1159,8 +1172,6 @@ void BalanceRowUsage::computeNetSlewLimits(sta::Net* sta_net,
     check_pin(driver_pin);
   }
 
-  const sta::Pin* worst_load = nullptr;
-  float worst_load_slew = -1.0f;
   std::unique_ptr<sta::NetConnectedPinIterator> pin_iter(
       resizer_.network_->connectedPinIterator(sta_net));
   while (pin_iter->hasNext()) {
@@ -1169,18 +1180,9 @@ void BalanceRowUsage::computeNetSlewLimits(sta::Net* sta_net,
       continue;
     }
     ++fanout;
-    if (sta::Vertex* v = graph->pinLoadVertex(pin)) {
-      for (const sta::RiseFall* rf : sta::RiseFall::range()) {
-        const float s = sta::delayAsFloat(graph->slew(v, rf, ap_max));
-        if (isFiniteTiming(s) && s > worst_load_slew) {
-          worst_load_slew = s;
-          worst_load = pin;
-        }
-      }
+    if (graph->pinLoadVertex(pin) != nullptr) {
+      check_pin(pin);
     }
-  }
-  if (worst_load != nullptr) {
-    check_pin(worst_load);
   }
 }
 
@@ -1913,11 +1915,10 @@ int BalanceRowUsage::runPass(const int shift_x,
       }
 
       const Rect old_bbox = item.inst->getBBox()->getBox();
-      const odb::Point origin = item.inst->getOrigin();
-      const Rect new_bbox(origin.x(),
-                          origin.y(),
-                          origin.x() + new_master->getWidth(),
-                          origin.y() + new_master->getHeight());
+      // swapMaster() keeps the instance transform.
+      Rect new_bbox;
+      new_master->getPlacementBoundary(new_bbox);
+      item.inst->getTransform().apply(new_bbox);
       addMasterDemand(grid, old_bbox, orig_master, -1.0);
       addMasterDemand(grid, new_bbox, new_master, 1.0);
 
@@ -2240,7 +2241,8 @@ int BalanceRowUsage::verifyAndRollbackTiming(std::vector<PlannedSwap>& applied,
   }
 
   int total_reverted = 0;
-  for (int iter = 0; iter < kMaxRollbackIters; ++iter) {
+  // Every iteration but the last reverts at least one swap, so this ends.
+  for (int iter = 0;; ++iter) {
     const TimingContract now = measureTimingContract();
     const bool setup_ok = wsKept(now.setup_wns, contract.setup_wns)
                           && tnsKept(now.setup_tns, contract.setup_tns);
@@ -2263,6 +2265,18 @@ int BalanceRowUsage::verifyAndRollbackTiming(std::vector<PlannedSwap>& applied,
       }
     }
     collectDrvCulprits(applied, culprits);
+
+    // STA exposes only the worst path to each endpoint, so reverting it can
+    // uncover another. When that takes too long, or no swap can be blamed,
+    // revert the rest of the pass rather than leave the contract broken.
+    if ((!setup_ok || !hold_ok)
+        && (iter >= kMaxRollbackIters || culprits.empty())) {
+      for (size_t i = 0; i < applied.size(); ++i) {
+        if (!applied[i].reverted) {
+          culprits.insert(i);
+        }
+      }
+    }
 
     if (culprits.empty()) {
       break;

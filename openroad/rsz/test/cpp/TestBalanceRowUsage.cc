@@ -627,5 +627,192 @@ TEST_F(TestBalanceRowUsage, ProtectsOutputMaxCapDrv)
   EXPECT_LE(widthBySite(tall_site_), static_cast<int64_t>(68 * kSiteWidth));
 }
 
+TEST_F(TestBalanceRowUsage, ChecksSlewLimitOnEveryLoadPin)
+{
+  // Tall-overloaded bin. Each guarded driver has two output port loads with
+  // equal slew, only one of them limited to 0.030 ns. HYB_INV_T1_LVT meets the
+  // limit (~0.018 ns) while HYB_INV_S1_LVT (~0.036 ns) does not. The free
+  // cells alone cannot relieve the overflow.
+  makePort("clk", odb::dbIoType::INPUT);
+  constexpr int kGuarded = 40;
+  constexpr int kFree = 5;
+  std::vector<odb::dbInst*> guarded;
+  for (int i = 0; i < kGuarded; ++i) {
+    const std::string name = "g" + std::to_string(i);
+    odb::dbInst* inv = makeInst(name, "HYB_INV_T1_LVT", 0, kShortHeight);
+    connectNewChain(inv, name, "A", "ZN");
+    odb::dbBTerm* second = odb::dbBTerm::create(inv->findITerm("ZN")->getNet(),
+                                                (name + "_out2").c_str());
+    second->setIoType(odb::dbIoType::OUTPUT);
+    guarded.push_back(inv);
+  }
+  for (int i = 0; i < kFree; ++i) {
+    const std::string name = "f" + std::to_string(i);
+    connectNewChain(
+        makeInst(name, "HYB_INV_T1_LVT", 0, kShortHeight), name, "A", "ZN");
+  }
+
+  sta::Clock* clk = createClock("clk", 2.0e-9f);
+  auto constrain = [&](const std::string& name) {
+    setInputDelay(name + "_in", clk, 0.0f);
+    setOutputDelay(name + "_out", clk, 0.0f);
+  };
+  for (int i = 0; i < kGuarded; ++i) {
+    const std::string name = "g" + std::to_string(i);
+    constrain(name);
+    // Alternate the limited port so the result does not depend on pin order.
+    const std::string limited = name + (i % 2 == 0 ? "_out" : "_out2");
+    sta::Port* port = db_network_->findPort(
+        db_network_->cell(db_network_->topInstance()), limited.c_str());
+    ASSERT_NE(port, nullptr);
+    sta_->setSlewLimit(
+        port, sta::MinMax::max(), 0.030e-9f, sta_->cmdMode()->sdc());
+  }
+  for (int i = 0; i < kFree; ++i) {
+    constrain("f" + std::to_string(i));
+  }
+
+  resizer_.balanceRowUsage(singleBinOptions(0.85));
+
+  EXPECT_EQ(countBySite(short_site_), kFree);
+  for (odb::dbInst* inv : guarded) {
+    EXPECT_EQ(inv->getMaster()->getSite(), tall_site_) << inv->getName();
+  }
+}
+
+TEST_F(TestBalanceRowUsage, TracksMirroredSwapsInTheirOwnBin)
+{
+  // One bin per row pair. Pair 0 has 15 tall inverters (150%) and a short row
+  // that is 70% full, so only 3 more short inverters fit there. The MX tall
+  // cells have their origin at the top of the pair, on the bin boundary.
+  constexpr int kTall = 15;
+  for (int i = 0; i < kTall; ++i) {
+    odb::dbInst* inv
+        = makeInst("t" + std::to_string(i), "HYB_INV_T1_LVT", 0, 0);
+    inv->setOrient(odb::dbOrientType::MX);
+    inv->setLocation(0, kShortHeight);
+    connectNewChain(inv, "t" + std::to_string(i), "A", "ZN");
+  }
+  for (int i = 0; i < 7; ++i) {
+    makeInst("s" + std::to_string(i),
+             "HYB_INV_S1_LVT",
+             0,
+             0,
+             odb::dbPlacementStatus::FIRM);
+  }
+  // Fill the next pair's short row so the half-bin-shifted pass sees no room.
+  for (int i = 0; i < 10; ++i) {
+    makeInst("n" + std::to_string(i),
+             "HYB_INV_S1_LVT",
+             0,
+             kPairHeight,
+             odb::dbPlacementStatus::FIRM);
+  }
+
+  BalanceRowUsageOptions opts = singleBinOptions(0.85);
+  opts.bin_size_dbu = kPairHeight;
+  resizer_.balanceRowUsage(opts);
+
+  EXPECT_LT(countBySite(tall_site_), kTall);
+
+  int64_t short_width = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getMaster()->getSite() == short_site_
+        && inst->getBBox()->getBox().yMin() < kPairHeight) {
+      short_width += inst->getMaster()->getWidth();
+    }
+  }
+  EXPECT_LE(short_width, static_cast<int64_t>(kSitesPerRow * kSiteWidth));
+}
+
+TEST_F(TestBalanceRowUsage, RollsBackEveryReconvergentPath)
+{
+  // Several inverter chains reconverge on one endpoint. Each swap fits its
+  // own stage budget, but the swaps along a chain add up to more than the
+  // path slack, and STA reports only the worst chain at a time.
+  constexpr int kChains = 4;
+  constexpr int kStages = 8;
+  makePort("clk", odb::dbIoType::INPUT);
+  std::vector<odb::dbNet*> tails;
+  for (int c = 0; c < kChains; ++c) {
+    tails.push_back(
+        makePort("in" + std::to_string(c), odb::dbIoType::INPUT)->getNet());
+  }
+  // Create stage by stage so that equal-score swaps spread over the chains.
+  for (int s = 0; s < kStages; ++s) {
+    for (int c = 0; c < kChains; ++c) {
+      const std::string name
+          = "u" + std::to_string(c) + "_" + std::to_string(s);
+      odb::dbInst* inv = makeInst(name, "HYB_INV_T1_LVT", 0, kShortHeight);
+      odb::dbNet* out = odb::dbNet::create(block_, (name + "_n").c_str());
+      connect(inv, "A", tails[c]);
+      connect(inv, "ZN", out);
+      tails[c] = out;
+    }
+  }
+  // A balanced tree gives every chain the same slack.
+  auto merge = [&](const std::string& name,
+                   odb::dbNet* lhs,
+                   odb::dbNet* rhs,
+                   odb::dbNet* out) {
+    odb::dbInst* gate = makeInst(name, "HYB_WIDE_T_LVT", 0, kShortHeight);
+    connect(gate, "A", lhs);
+    connect(gate, "B", rhs);
+    connect(gate, "Z", out);
+    gate->setDoNotTouch(true);
+  };
+  odb::dbNet* left = odb::dbNet::create(block_, "left");
+  odb::dbNet* right = odb::dbNet::create(block_, "right");
+  merge("and_left", tails[0], tails[1], left);
+  merge("and_right", tails[2], tails[3], right);
+  merge(
+      "and_end", left, right, makePort("end", odb::dbIoType::OUTPUT)->getNet());
+
+  // Fixed tall cells keep the row overloaded until most chains are swapped.
+  for (int i = 0; i < 24; ++i) {
+    makeInst("fixed" + std::to_string(i),
+             "HYB_INV_T1_LVT",
+             0,
+             kShortHeight,
+             odb::dbPlacementStatus::FIRM);
+  }
+
+  constexpr float kPeriod = 2.0e-9f;
+  constexpr float kSlack = 0.17e-9f;
+  sta::Clock* clk = createClock("clk", kPeriod);
+  for (int c = 0; c < kChains; ++c) {
+    setInputDelay("in" + std::to_string(c), clk, 0.0f);
+  }
+  setOutputDelay("end", clk, 0.0f);
+  sta_->updateTiming(false);
+  const float raw_slack
+      = sta::delayAsFloat(sta_->worstSlack(sta::MinMax::max()));
+  ASSERT_GT(raw_slack, kSlack);
+  setOutputDelay("end", clk, raw_slack - kSlack);
+
+  resizer_.balanceRowUsage(singleBinOptions(0.85));
+
+  sta_->updateTiming(false);
+  EXPECT_GE(sta::delayAsFloat(sta_->worstSlack(sta::MinMax::max())), -1.0e-13f);
+}
+
+TEST_F(TestBalanceRowUsage, SkipsMastersWithDifferentPins)
+{
+  // HYB_OR_T_LVT is Liberty-equivalent to HYB_OR_S_LVT but has an extra LEF
+  // well pin, so swapMaster() between them fails. It must not be counted as a
+  // swap that relieves the overloaded short row.
+  for (int i = 0; i < 9; ++i) {
+    makeInst("or" + std::to_string(i), "HYB_OR_S_LVT", 0, 0);
+  }
+
+  testing::internal::CaptureStdout();
+  resizer_.balanceRowUsage(singleBinOptions(0.85));
+  const std::string output = testing::internal::GetCapturedStdout();
+
+  EXPECT_EQ(output.find("ODB-0045"), std::string::npos) << output;
+  EXPECT_EQ(output.find("RSZ-3283"), std::string::npos) << output;
+  EXPECT_EQ(countBySite(short_site_), 9);
+}
+
 }  // namespace
 }  // namespace rsz
