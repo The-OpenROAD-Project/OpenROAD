@@ -14,6 +14,9 @@
 #include "db/drObj/drShape.h"
 #include "db/gcObj/gcNet.h"
 #include "db/infra/frSegStyle.h"
+#include "db/obj/frBPin.h"
+#include "db/obj/frBTerm.h"
+#include "db/obj/frBoundary.h"
 #include "db/obj/frInstTerm.h"
 #include "db/obj/frMarker.h"
 #include "db/obj/frNet.h"
@@ -2705,6 +2708,152 @@ TEST_P(FixedPinMinAreaObsFixture, fixed_pin_min_area_patch_avoids_macro_obs)
 INSTANTIATE_TEST_SUITE_P(FixedPinMinAreaObsSuite,
                          FixedPinMinAreaObsFixture,
                          testing::Combine(testing::Bool(), testing::Bool()));
+
+TEST_F(GCFixture, fixed_pin_min_area_odd_edge_patch)
+{
+  auto* tech = design->getTech();
+  tech->setManufacturingGrid(5);
+  addLayer(tech, "v1", dbTechLayerType::CUT);
+  addLayer(tech, "m2", dbTechLayerType::ROUTING, odb::dbTechLayerDir::VERTICAL);
+  // Layer 2 (horizontal m1): odd-length vertical fixed edge [100, 275] (175).
+  makeLef58AreaConstraint(2, 40000);
+  // Layer 4 (vertical m2): odd-length horizontal fixed edge [85, 260] (175).
+  makeLef58AreaConstraint(4, 40000);
+
+  auto [macro, db_macro] = makeMacro("M_ODD");
+  makeMacroPin(macro, "p_m1", 500, 100, 700, 275, 2);
+  makeMacroPin(macro, "p_m2", 85, 500, 260, 700, 4);
+  auto* inst = makeInst("i1", macro, db_macro);
+  frNet* n_m1 = makeNet("n_m1");
+  inst->getInstTerms()[0]->addToNet(n_m1);
+  frNet* n_m2 = makeNet("n_m2");
+  inst->getInstTerms()[1]->addToNet(n_m2);
+  initRegionQuery();
+
+  const odb::Rect box(0, 0, 2000, 2000);
+  FakeRouteContext route_ctx(design.get(), box);
+
+  drNet* d_m1
+      = route_ctx.addNet(std::make_unique<drNet>(n_m1, router_cfg.get()));
+  {
+    auto seg = std::make_unique<drPathSeg>();
+    seg->setLayerNum(2);
+    seg->setPoints({600, 150}, {725, 150});
+    frSegStyle style;
+    style.setWidth(100);
+    style.setBeginStyle(frcTruncateEndStyle, 0);
+    style.setEndStyle(frcTruncateEndStyle, 0);
+    seg->setStyle(style);
+    seg->addToNet(d_m1);
+    d_m1->addRoute(std::move(seg));
+  }
+
+  drNet* d_m2
+      = route_ctx.addNet(std::make_unique<drNet>(n_m2, router_cfg.get()));
+  {
+    auto seg = std::make_unique<drPathSeg>();
+    seg->setLayerNum(4);
+    seg->setPoints({135, 600}, {135, 725});
+    frSegStyle style;
+    style.setWidth(100);
+    style.setBeginStyle(frcTruncateEndStyle, 0);
+    style.setEndStyle(frcTruncateEndStyle, 0);
+    seg->setStyle(style);
+    seg->addToNet(d_m2);
+    d_m2->addRoute(std::move(seg));
+  }
+
+  drc::FlexGCWorker gc_m1(
+      design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
+  gc_m1.setExtBox(box);
+  gc_m1.setDrcBox(box);
+  gc_m1.setEnableSurgicalFix(true);
+  gc_m1.init(design.get());
+  ASSERT_TRUE(gc_m1.setTargetNet(d_m1));
+  gc_m1.main();
+  ASSERT_EQ(gc_m1.getPWires().size(), 1);
+  EXPECT_EQ(gc_m1.getPWires()[0]->getBBox(), odb::Rect(485, 100, 500, 275));
+
+  drc::FlexGCWorker gc_m2(
+      design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
+  gc_m2.setExtBox(box);
+  gc_m2.setDrcBox(box);
+  gc_m2.setEnableSurgicalFix(true);
+  gc_m2.init(design.get());
+  ASSERT_TRUE(gc_m2.setTargetNet(d_m2));
+  gc_m2.main();
+  ASSERT_EQ(gc_m2.getPWires().size(), 1);
+  EXPECT_EQ(gc_m2.getPWires()[0]->getBBox(), odb::Rect(85, 485, 260, 500));
+}
+
+TEST_F(GCFixture, fixed_pin_min_area_die_edge_bterm_patch)
+{
+  makeSimpleSpacingConstraint(2, 100);
+  makeLef58AreaConstraint(2, 40000);
+
+  auto set_die = [&](frCoord xhi, frCoord yhi) {
+    frBoundary bound;
+    bound.setPoints({{0, 0}, {xhi, 0}, {xhi, yhi}, {0, yhi}});
+    design->getTopBlock()->setBoundaries({bound});
+  };
+  set_die(2000, 2000);
+
+  auto bterm_uptr = std::make_unique<frBTerm>("p_west");
+  frBTerm* bterm = bterm_uptr.get();
+  bterm->setId(numTerms++);
+  auto bpin = std::make_unique<frBPin>();
+  bpin->addPinFig(std::make_unique<frRect>(0, 600, 200, 700, 2, bpin.get()));
+  bterm->addPin(std::move(bpin));
+  frNet* net = makeNet("n_bterm");
+  bterm->addToNet(net);
+  net->addBTerm(bterm);
+  design->getTopBlock()->addTerm(std::move(bterm_uptr));
+
+  // Block inward East patch so unpatched code would choose outward West edge.
+  auto [obs_macro, db_obs] = makeMacro("M_OBS");
+  makeMacroObs(obs_macro, 450, 600, 550, 700, 2);
+  makeInst("u_obs", obs_macro, db_obs);
+  initRegionQuery();
+
+  const odb::Rect box(0, 0, 2000, 2000);
+  FakeRouteContext route_ctx(design.get(), box);
+  drNet* dnet
+      = route_ctx.addNet(std::make_unique<drNet>(net, router_cfg.get()));
+  auto seg = std::make_unique<drPathSeg>();
+  seg->setLayerNum(2);
+  seg->setPoints({100, 650}, {250, 650});
+  frSegStyle style;
+  style.setWidth(100);
+  style.setBeginStyle(frcTruncateEndStyle, 0);
+  style.setEndStyle(frcTruncateEndStyle, 0);
+  seg->setStyle(style);
+  seg->addToNet(dnet);
+  dnet->addRoute(std::move(seg));
+
+  // Inward patch fits inside DIEAREA (0..2000); must not patch West (< 0).
+  drc::FlexGCWorker gc_in(
+      design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
+  gc_in.setExtBox(box);
+  gc_in.setDrcBox(box);
+  gc_in.setEnableSurgicalFix(true);
+  gc_in.init(design.get());
+  ASSERT_TRUE(gc_in.setTargetNet(dnet));
+  gc_in.main();
+  ASSERT_EQ(gc_in.getPWires().size(), 1);
+  EXPECT_EQ(gc_in.getPWires()[0]->getBBox(), odb::Rect(250, 600, 400, 700));
+
+  // Narrow die (0..300): neither side fits inside DIEAREA; emit no patch.
+  set_die(300, 2000);
+  drc::FlexGCWorker gc_none(
+      design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
+  gc_none.setExtBox(box);
+  gc_none.setDrcBox(box);
+  gc_none.setEnableSurgicalFix(true);
+  gc_none.init(design.get());
+  ASSERT_TRUE(gc_none.setTargetNet(dnet));
+  gc_none.main();
+  EXPECT_TRUE(gc_none.getPWires().empty());
+}
 
 }  // namespace
 }  // namespace drt

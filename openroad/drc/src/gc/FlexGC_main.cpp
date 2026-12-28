@@ -21,6 +21,7 @@
 #include "db/drObj/drVia.h"
 #include "db/gcObj/gcShape.h"
 #include "db/obj/frBTerm.h"
+#include "db/obj/frBlock.h"
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frInstTerm.h"
 #include "db/obj/frMarker.h"
@@ -2383,6 +2384,18 @@ static bool isPatchValid(drPatchWire* pwire, const odb::Rect& boundary_box)
   return isPatchValid(pwire->getOrigin(), pwire->getOffsetBox(), boundary_box);
 }
 
+static bool isPatchInDie(const odb::Point& origin,
+                         const odb::Rect& offset_box,
+                         const odb::Rect& die_box)
+{
+  if (die_box.area() == 0) {
+    return true;
+  }
+  odb::Rect bbox = offset_box;
+  bbox.moveDelta(origin.x(), origin.y());
+  return die_box.contains(bbox);
+}
+
 static bool intersectsOnLayer(const drConnFig* fig,
                               const odb::Rect& box,
                               const frLayerNum layer_num)
@@ -2442,10 +2455,10 @@ FlexGCWorker::Impl::checkMetalShape_addPatch_getBox(gcSegment* edge,
   odb::Rect offset_box;
   odb::Point origin;  // the middle of edge
   if (!edge->isVertical()) {
-    offset_box.set_xlo(-edge->length() / 2);
-    offset_box.set_xhi(edge->length() / 2);
-    origin.setX((edge->low().x() + edge->high().x()) / 2);
+    origin.setX(edge->low().x() + edge->length() / 2);
     origin.setY(edge->low().y());
+    offset_box.set_xlo(edge->low().x() - origin.x());
+    offset_box.set_xhi(edge->high().x() - origin.x());
     if (edge->getOuterDir() == frDirEnum::N) {
       offset_box.set_yhi(length);
     } else if (edge->getOuterDir() == frDirEnum::S) {
@@ -2455,10 +2468,10 @@ FlexGCWorker::Impl::checkMetalShape_addPatch_getBox(gcSegment* edge,
           DRT, 4500, "Edge outer dir should be either North or South");
     }
   } else {
-    offset_box.set_ylo(-edge->length() / 2);
-    offset_box.set_yhi(edge->length() / 2);
     origin.setX(edge->low().x());
-    origin.setY((edge->low().y() + edge->high().y()) / 2);
+    origin.setY(edge->low().y() + edge->length() / 2);
+    offset_box.set_ylo(edge->low().y() - origin.y());
+    offset_box.set_yhi(edge->high().y() - origin.y());
     if (edge->getOuterDir() == frDirEnum::E) {
       offset_box.set_xhi(length);
     } else if (edge->getOuterDir() == frDirEnum::W) {
@@ -2572,6 +2585,8 @@ gcSegment* FlexGCWorker::Impl::checkMetalShape_addPatch_chooseEdge(
       = getRouteContext()->getDesign()->isVerticalLayer(layer_idx);
   const frCoord mfg_grid = getTech()->getManufacturingGrid();
   const odb::Rect& route_box = getRouteContext()->getRouteBox();
+  const odb::Rect& die_box
+      = getRouteContext()->getDesign()->getTopBlock()->getDieBox();
   gcSegment* chosen = nullptr;
   // convex, valid, clear of other shapes, and edge length, compared in order
   std::tuple<bool, bool, bool, frCoord> chosen_rank;
@@ -2585,7 +2600,8 @@ gcSegment* FlexGCWorker::Impl::checkMetalShape_addPatch_chooseEdge(
       const auto [origin, offset_box]
           = checkMetalShape_addPatch_getBox(e, length);
       const bool convex = isConvex(e);
-      const bool valid = gc_patch::isPatchValid(origin, offset_box, route_box);
+      const bool valid = gc_patch::isPatchValid(origin, offset_box, route_box)
+                         && gc_patch::isPatchInDie(origin, offset_box, die_box);
       // skip the blockage query when the edge cannot win even if clear
       if (chosen
           && std::make_tuple(convex, valid, true, e->length()) <= chosen_rank) {
@@ -2646,7 +2662,11 @@ void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
     return;
   }
 
-  if (!gc_patch::isPatchValid(patch.get(), getRouteContext()->getRouteBox())) {
+  if (!gc_patch::isPatchValid(patch.get(), getRouteContext()->getRouteBox())
+      || !gc_patch::isPatchInDie(
+          origin,
+          offset_box,
+          getRouteContext()->getDesign()->getTopBlock()->getDieBox())) {
     return;
   }
   pwires_.push_back(std::move(patch));
