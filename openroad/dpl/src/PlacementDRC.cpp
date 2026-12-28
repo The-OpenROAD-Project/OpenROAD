@@ -89,6 +89,9 @@ class PlacementDRC::FixedSupplyVias
             for (const odb::dbShape& shape : shapes) {
               addFixedShape(shape.getTechLayer(), shape.getBox(), net);
             }
+          } else if (sbox->getWireShapeType()
+                     == odb::dbWireShapeType::DRCFILL) {
+            addFixedShape(sbox->getTechLayer(), sbox->getBox(), net);
           }
         }
       }

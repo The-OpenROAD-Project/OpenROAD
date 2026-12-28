@@ -1803,6 +1803,22 @@ TEST_F(FixedSupplyViaTest, ZeroSpacingCutOverlap)
   expectOneSiteMove(inst_, kCellX);
 }
 
+TEST_F(FixedSupplyViaTest, DrcFillPadBlocksConflictingCellShape)
+{
+  makeCell(routing_);
+  odb::dbSWire* wire = odb::dbSWire::create(supply_, odb::dbWireType::ROUTED);
+  ASSERT_NE(odb::dbSBox::create(wire,
+                                routing_,
+                                kCellX + 50,
+                                100,
+                                kCellX + 150,
+                                200,
+                                odb::dbWireShapeType::DRCFILL),
+            nullptr);
+  legalizePdn();
+  expectOneSiteMove(inst_, kCellX);
+}
+
 TEST_F(FixedSupplyViaTest, ZeroSpacingRoutingOverlap)
 {
   makeCell(routing_);
