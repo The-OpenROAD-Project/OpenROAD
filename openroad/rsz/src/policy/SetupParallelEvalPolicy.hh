@@ -16,6 +16,7 @@
 #include "ParallelEvalPolicy.hh"
 #include "ParallelEvalState.hh"
 #include "RepairSetupContext.hh"
+#include "move/MoveGenerator.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 

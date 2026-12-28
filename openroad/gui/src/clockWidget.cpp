@@ -54,6 +54,7 @@
 #include "sta/Units.hh"
 #include "staGuiInterface.h"
 #include "utl/Logger.h"
+#include "web/core.h"
 
 Q_DECLARE_METATYPE(odb::dbBTerm*);
 Q_DECLARE_METATYPE(odb::dbITerm*);

@@ -103,7 +103,7 @@ class frVia : public frRef
    */
   bool hasPin() const override
   {
-    return (owner_)
+    return owner_
            && ((owner_->typeId() == frcBPin) || owner_->typeId() == frcMPin);
   }
   frPin* getPin() const override { return reinterpret_cast<frPin*>(owner_); }
@@ -125,7 +125,7 @@ class frVia : public frRef
    */
   bool hasNet() const override
   {
-    return (owner_) && (owner_->typeId() == frcNet);
+    return owner_ && (owner_->typeId() == frcNet);
   }
   frNet* getNet() const override { return reinterpret_cast<frNet*>(owner_); }
   void addToNet(frNet* in) override

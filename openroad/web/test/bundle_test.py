@@ -14,7 +14,7 @@ _PAGE = {
 # Inlined into every saved report, which opens with no server at all.
 _REPORT_JS = "openroad/web/bundle/report.min.js"
 _LICENSES = "openroad/web/bundle/THIRD_PARTY_LICENSES.txt"
-_ENTRIES = ("openroad/web/src/entry-app.js", "openroad/web/src/entry-report.js")
+_ENTRIES = ("openroad/web/out/entry-app.js", "openroad/web/out/entry-report.js")
 
 # Absolute URLs the bundle quotes as names rather than fetches, each matched
 # whole and in lower case: XML namespaces, ELK's model URIs, links in comments

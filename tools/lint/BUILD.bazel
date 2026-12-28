@@ -2,13 +2,32 @@
 # Copyright (c) 2025, Precision Innovations Inc.
 
 load("@bazel_skylib//rules:native_binary.bzl", "native_binary")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
 package(default_visibility = ["//visibility:public"])
 
 native_binary(
-    name = "clang_tidy",
+    name = "clang_tidy_bin",
     src = "@llvm//tools:clang-tidy",
     # The multicall llvm binary picks its tool from argv[0], so out must
     # be exactly "clang-tidy"; any other name runs it as plain clang.
     out = "clang-tidy",
+)
+
+# The runfiles path of clang-tidy is only known to Bazel, so substitute it
+# into the wrapper instead of hard-coding the repository name.
+genrule(
+    name = "clang_tidy_sh",
+    srcs = ["clang_tidy.sh.in"],
+    outs = ["clang_tidy.sh"],
+    cmd = "sed 's|@CLANG_TIDY_RLOCATION@|$(rlocationpath :clang_tidy_bin)|' $< > $@",
+    executable = True,
+    tools = [":clang_tidy_bin"],
+)
+
+# The clang-tidy executable run by the lint aspect. See clang_tidy.sh.in.
+sh_binary(
+    name = "clang_tidy",
+    srcs = [":clang_tidy_sh"],
+    data = [":clang_tidy_bin"],
 )

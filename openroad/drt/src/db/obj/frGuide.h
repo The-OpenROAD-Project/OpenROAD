@@ -53,7 +53,7 @@ class frGuide : public frConnFig
    * addToNet
    * removeFromNet
    */
-  bool hasNet() const override { return (net_); }
+  bool hasNet() const override { return net_; }
   frNet* getNet() const override { return net_; }
   void addToNet(frNet* in) override { net_ = in; }
   void removeFromNet() override { net_ = nullptr; }

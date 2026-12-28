@@ -12,6 +12,7 @@ tcl_wrap_cc(name = "tcl_foo", srcs=["exception.i"],...)
 
 load(
     "//bazel:swig_common.bzl",
+    "get_local_includes",
     "get_transitive_includes",
     "get_transitive_options",
     "get_transitive_srcs",
@@ -38,12 +39,6 @@ def _tcl_wrap_cc_impl(ctx):
     outfile_name = ctx.attr.out or (ctx.attr.name + ".cc")
     output_file = ctx.actions.declare_file(outfile_name)
 
-    include_root_directory = ""
-    if ctx.label.workspace_root:
-        include_root_directory = ctx.label.workspace_root + "/"
-    if ctx.label.package:
-        include_root_directory += ctx.label.package + "/"
-
     src_inputs = get_transitive_srcs(
         TclSwigInfo,
         ctx.files.srcs + ctx.files.root_swig_src,
@@ -51,7 +46,7 @@ def _tcl_wrap_cc_impl(ctx):
     )
     includes_paths = get_transitive_includes(
         TclSwigInfo,
-        ["{}{}".format(include_root_directory, include) for include in ctx.attr.swig_includes],
+        get_local_includes(ctx),
         ctx.attr.deps,
     )
     swig_options = get_transitive_options(TclSwigInfo, ctx.attr.swig_options, ctx.attr.deps)

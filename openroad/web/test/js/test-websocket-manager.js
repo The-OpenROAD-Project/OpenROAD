@@ -30,7 +30,7 @@ class MockWebSocket {
 }
 globalThis.WebSocket = MockWebSocket;
 
-const { WebSocketManager } = await import('../../src/websocket-manager.js');
+const { WebSocketManager } = await import('../../out/websocket-manager.js');
 
 // Helper: build a binary response frame.
 // Format: [4B id (big-endian)][1B type][3B reserved][payload]

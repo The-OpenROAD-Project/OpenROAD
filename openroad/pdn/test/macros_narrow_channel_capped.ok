@@ -1,0 +1,13 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0227] LEF file: nangate_macros/fakeram45_64x32.lef, created 1 library cells
+[INFO ODB-0227] LEF file: nangate_macros/fakeram45_256x16.lef, created 1 library cells
+[INFO ODB-0128] Design: capped_channel
+[INFO ODB-0131]     Created 3 components and 275 component-terminals.
+[INFO ODB-0133]     Created 2 nets and 0 connections.
+[INFO PDN-0001] Inserting grid: Core
+[INFO PDN-0001] Inserting grid: sram - sram_cap
+[INFO PDN-0001] Inserting grid: sram - sram_left
+[INFO PDN-0001] Inserting grid: sram - sram_right
+[INFO PSM-0040] All shapes on net VDD are connected.
+[INFO PSM-0040] All shapes on net VSS are connected.
+No differences found.

@@ -19,13 +19,13 @@
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frMarker.h"
 #include "db/tech/frTechObject.h"
+#include "drcBaseTypes.h"
 #include "drt-global.h"
-#include "frBaseTypes.h"
 #include "frDesign.h"
 #include "gc/FlexGC_impl.h"
 #include "utl/Logger.h"
 
-namespace drt {
+namespace drc {
 
 namespace {
 
@@ -347,4 +347,4 @@ gcNet* FlexGCWorker::getNet(frNet* net)
   return impl_->getNet(net);
 }
 
-}  // namespace drt
+}  // namespace drc

@@ -8,34 +8,35 @@
 
 #include "boost/polygon/polygon.hpp"
 #include "db/gcObj/gcFig.h"
-#include "frBaseTypes.h"
+#include "drcBaseTypes.h"
+#include "drt_compat.h"
 #include "odb/geom.h"
 
 namespace gtl = boost::polygon;
 
-namespace drt {
+namespace drc {
 class gcSegment;
 class gcRect;
 class gcPolygon;
-}  // namespace drt
+}  // namespace drc
 
 template <>
-struct gtl::geometry_concept<drt::gcSegment>
+struct gtl::geometry_concept<drc::gcSegment>
 {
   using type = segment_concept;
 };
 template <>
-struct gtl::geometry_concept<drt::gcRect>
+struct gtl::geometry_concept<drc::gcRect>
 {
   using type = gtl::rectangle_concept;
 };
 template <>
-struct gtl::geometry_concept<drt::gcPolygon>
+struct gtl::geometry_concept<drc::gcPolygon>
 {
   using type = polygon_90_with_holes_concept;
 };
 
-namespace drt {
+namespace drc {
 
 class gcShape : public gcPinFig
 {
@@ -173,7 +174,7 @@ class gcSegment : public gtl::segment_data<frCoord>, public gcShape
   int isVertical() { return low().x() == high().x(); }
   void setFixed(bool in) { fixed_ = in; }
   // others
-  frBlockObjectEnum typeId() const override { return gccEdge; }
+  gcBlockObjectEnum typeId() const override { return gccEdge; }
   /* from gcShape
    * setLayerNum
    * getLayerNum
@@ -281,7 +282,7 @@ class gcRect : public gtl::rectangle_data<frCoord>, public gcShape
   bool isFixed() const { return fixed_; }
 
   // others
-  frBlockObjectEnum typeId() const override { return gccRect; }
+  gcBlockObjectEnum typeId() const override { return gccRect; }
   /* from gcShape
    * setLayerNum
    * getLayerNum
@@ -377,7 +378,7 @@ class gcPolygon : public gtl::polygon_90_with_holes_data<frCoord>,
     setPolygon(polys[0]);
   }
   // getters
-  frBlockObjectEnum typeId() const override { return gccPolygon; }
+  gcBlockObjectEnum typeId() const override { return gccPolygon; }
   /* from gcShape
    * setLayerNum
    * getLayerNum
@@ -420,4 +421,4 @@ class gcPolygon : public gtl::polygon_90_with_holes_data<frCoord>,
   gcNet* net_{nullptr};
 };
 
-}  // namespace drt
+}  // namespace drc

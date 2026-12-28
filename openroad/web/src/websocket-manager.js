@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // WebSocket manager with request/response tracking and auto-reconnect.
 // Supports a cache mode for static reports where pre-computed responses

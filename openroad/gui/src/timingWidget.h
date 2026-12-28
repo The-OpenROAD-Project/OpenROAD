@@ -27,6 +27,7 @@
 #include "sta/Clock.hh"
 #include "sta/SdcClass.hh"
 #include "staGuiInterface.h"
+#include "web/core.h"
 
 namespace sta {
 class Pin;

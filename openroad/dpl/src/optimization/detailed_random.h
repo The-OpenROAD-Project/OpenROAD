@@ -40,7 +40,6 @@ class DetailedRandom
     MoveSource_Unknown
   };
 
- public:
   DetailedRandom(Architecture* arch, Network* network);
 
   void run(DetailedMgr* mgrPtr, const std::string& command);
@@ -91,7 +90,6 @@ class RandomGenerator : public DetailedGenerator
  public:
   RandomGenerator();
 
- public:
   bool generate(DetailedMgr* mgr, std::vector<Node*>& candidates) override;
   void stats() override;
   void init(DetailedMgr*) override {}
@@ -111,7 +109,6 @@ class DisplacementGenerator : public DetailedGenerator
  public:
   DisplacementGenerator();
 
- public:
   bool generate(DetailedMgr* mgr, std::vector<Node*>& candidates) override;
   void stats() override;
   void init(DetailedMgr*) override {}

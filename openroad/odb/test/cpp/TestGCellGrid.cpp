@@ -74,5 +74,29 @@ TEST_F(SimpleDbFixture, test_merged_patterns)
   dbDatabase::destroy(db2);
 }
 
+// VERTICAL gives the "X" grid patterns and HORIZONTAL the "Y" ones.
+TEST_F(SimpleDbFixture, test_track_grid_patterns_by_direction)
+{
+  createSimpleDB();
+  dbTrackGrid* tracks = dbTrackGrid::create(db_->getChip()->getBlock(),
+                                            db_->getTech()->findLayer("L1"));
+  tracks->addGridPatternX(9, 4, 36);
+  tracks->addGridPatternY(45, 3, 270);
+
+  const std::vector<dbTrackGrid::Pattern> vertical
+      = tracks->getGridPatterns(dbTechLayerDir::VERTICAL);
+  ASSERT_EQ(vertical.size(), 1u);
+  EXPECT_EQ(vertical[0].origin, 9);
+  EXPECT_EQ(vertical[0].line_count, 4);
+  EXPECT_EQ(vertical[0].step, 36);
+
+  const std::vector<dbTrackGrid::Pattern> horizontal
+      = tracks->getGridPatterns(dbTechLayerDir::HORIZONTAL);
+  ASSERT_EQ(horizontal.size(), 1u);
+  EXPECT_EQ(horizontal[0].origin, 45);
+  EXPECT_EQ(horizontal[0].line_count, 3);
+  EXPECT_EQ(horizontal[0].step, 270);
+}
+
 }  // namespace
 }  // namespace odb
