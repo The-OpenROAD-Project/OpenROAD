@@ -358,6 +358,27 @@ cc_test(
 )
 
 cc_test(
+    name = "incremental_pin_access_unittest",
+    srcs = ["IncrementalPinAccessTest.cpp"],
+    data = [
+        "incremental_pin_access.def",
+        "incremental_pin_access.lef",
+        "incremental_pin_access_tech.lef",
+    ],
+    deps = [
+        "//openroad/drt:db",
+        "//openroad/drt:drt_impl",
+        "//openroad/dst",
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/defin",
+        "//openroad/tst:db_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "ViaInPinTest",
     srcs = [
         "ViaInPinTest.cpp",

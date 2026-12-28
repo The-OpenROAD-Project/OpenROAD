@@ -280,11 +280,13 @@ bool LegalSiteFinder::checkRegionOverlap(const Node* cell,
 }
 
 // Check all pixels are empty.
-bool LegalSiteFinder::checkPixels(const Node* cell,
-                                  const GridX x,
-                                  const GridY y,
-                                  const GridX x_end,
-                                  const GridY y_end) const
+bool LegalSiteFinder::checkPixels(
+    const Node* cell,
+    const GridX x,
+    const GridY y,
+    const GridX x_end,
+    const GridY y_end,
+    const odb::dbOrientType* candidate_orient) const
 {
   if (x_end > grid_->getRowSiteCount()) {
     return false;
@@ -360,15 +362,17 @@ bool LegalSiteFinder::checkPixels(const Node* cell,
     }
   }
 
-  const auto orient = grid_->getSiteOrientation(x, y, site);
-  if (!orient) {
+  const auto site_orient = grid_->getSiteOrientation(x, y, site);
+  if (!site_orient) {
     return false;
   }
+  const odb::dbOrientType orient
+      = candidate_orient == nullptr ? *site_orient : *candidate_orient;
 
   // Check for symmetry
   auto* const dbMaster = cell->getDbMaster();
   const unsigned masterSym = dpl::DetailedOrient::getMasterSymmetry(dbMaster);
-  if (!checkMasterSym(masterSym, *orient)) {
+  if (!checkMasterSym(masterSym, orient)) {
     return false;
   }
 
@@ -379,7 +383,7 @@ bool LegalSiteFinder::checkPixels(const Node* cell,
     return false;
   }
 
-  return drc_engine_->checkDRC(cell, x, y, *orient);
+  return drc_engine_->checkDRC(cell, x, y, orient);
 }
 
 bool LegalSiteFinder::checkRowPowerCompatible(const Node* cell,
