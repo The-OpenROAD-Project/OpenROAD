@@ -18,7 +18,7 @@ class HighlightGroupDialog : public QDialog, private Ui::HighlightGroupDlg
   HighlightGroupDialog(QWidget* parent = nullptr);
   int getSelectedHighlightGroup() const;
 
- public slots:
+ public slots:  // NOLINT(readability-redundant-access-specifiers)
   void accept() override;
 
  private:

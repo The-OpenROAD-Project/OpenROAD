@@ -424,6 +424,17 @@ class TileGeneratorTest : public tst::Nangate45Fixture
     return false;
   }
 
+  // Whether the z=0 tile of layer draws anything.
+  bool tileDrawn(const char* layer,
+                 const TileVisibility& vis,
+                 const std::set<uint32_t>* focus_net_ids = nullptr)
+  {
+    const auto png = tile_gen_->generateTile(
+        layer, 0, 0, 0, vis, {}, {}, {}, {}, nullptr, nullptr, focus_net_ids);
+    unsigned w = 0, h = 0;
+    return hasNonTransparentPixel(decodePng(png, w, h));
+  }
+
   static size_t countNonTransparentPixels(
       const std::vector<unsigned char>& rgba)
   {
@@ -4400,6 +4411,77 @@ TEST_F(TileGeneratorTest, PinMarkersRespectNetVisibility)
   auto pixels_none = decodePng(png_none, w, h);
   EXPECT_FALSE(hasNonTransparentPixel(pixels_none))
       << "Both net types hidden → no pin markers";
+}
+
+// A port left with no net, as disconnect_pin leaves it: no net type hides it,
+// a focus does, a click picks no net, and the snap still finds its edges.
+TEST_F(TileGeneratorTest, UnconnectedPortIsDrawnButNotPicked)
+{
+  makeBTermAtEdge("open", "metal1", 40000, 40000, 5000, 5000);
+  odb::dbBTerm* const port = block_->findBTerm("open");
+  port->disconnect();
+  ASSERT_EQ(port->getNet(), nullptr);
+  const odb::dbNet* const other = odb::dbNet::create(block_, "other");
+  makeTileGen();
+  tile_gen_->eagerInit();
+
+  TileVisibility vis;
+  vis.stdcells = false;
+  TileVisibility no_net_types = vis;
+  no_net_types.net_signal = false;
+  no_net_types.net_power = false;
+  no_net_types.net_ground = false;
+  no_net_types.net_clock = false;
+  no_net_types.net_reset = false;
+  no_net_types.net_tieoff = false;
+  no_net_types.net_scan = false;
+  no_net_types.net_analog = false;
+  for (const char* layer : {"_pins", "metal1"}) {
+    SCOPED_TRACE(layer);
+    EXPECT_TRUE(tileDrawn(layer, vis));
+    EXPECT_TRUE(tileDrawn(layer, no_net_types));
+  }
+
+  const std::set<uint32_t> focus{other->getId()};
+  EXPECT_FALSE(tileDrawn("metal1", vis, &focus))
+      << "a focus on another net draws the port";
+
+  EXPECT_TRUE(tile_gen_->selectAt(42500, 42500, /*zoom=*/0, vis).empty());
+
+  const auto snap
+      = tile_gen_->snapAt(45100, 42500, 500, 50, true, true, vis, {"metal1"});
+  ASSERT_TRUE(snap.found);
+  EXPECT_EQ(snap.edge.first, odb::Point(45000, 40000));
+  EXPECT_EQ(snap.edge.second, odb::Point(45000, 45000));
+}
+
+// The index keeps each pin box with its port's net, so a disconnect or a
+// connect after it was built has to reach it.
+TEST_F(TileGeneratorTest, PortNetChangesReachTheIndex)
+{
+  makeBTermAtEdge("p", "metal1", 40000, 40000, 5000, 5000);
+  odb::dbBTerm* const port = block_->findBTerm("p");
+  odb::dbNet* const other = odb::dbNet::create(block_, "other");
+  makeTileGen();
+  tile_gen_->eagerInit();
+
+  TileVisibility vis;
+  vis.stdcells = false;
+  const auto pick = [&] { return tile_gen_->selectAt(42500, 42500, 0, vis); };
+  const auto first = pick();
+  ASSERT_EQ(first.size(), 1u);
+  ASSERT_EQ(first[0].name, "p");
+
+  port->disconnect();
+  EXPECT_TRUE(pick().empty()) << "picked the net the port left";
+
+  port->connect(other);
+  const auto picks = pick();
+  ASSERT_EQ(picks.size(), 1u);
+  EXPECT_EQ(picks[0].name, "other");
+  const std::set<uint32_t> focus{other->getId()};
+  EXPECT_TRUE(tileDrawn("metal1", vis, &focus))
+      << "a focus on the port's new net hides it";
 }
 
 TEST_F(TileGeneratorTest, PinNamesGatesBTermLabels)

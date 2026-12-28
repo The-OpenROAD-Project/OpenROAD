@@ -16,6 +16,7 @@
 #include "ScanStitchConfig.hh"
 #include "Utils.hh"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 
 namespace dft {
 

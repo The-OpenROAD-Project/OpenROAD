@@ -18,6 +18,7 @@
 #include "RepairSetupContext.hh"
 #include "SetupParallelEvalPolicy.hh"
 #include "VtBudget.hh"
+#include "move/MoveGenerator.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 

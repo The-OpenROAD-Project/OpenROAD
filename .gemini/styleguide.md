@@ -35,11 +35,10 @@ is broken, with a message that names it.
   it breaks.
 - Compare eligibility checks with their mutations. For buffer removal, distinguish
   flat nets from hierarchical ModNets and preserve protection and feedthrough semantics.
-- Verify language assumptions against the active target's build configuration,
-  including [.bazelrc](../.bazelrc) and its BUILD file. OpenROAD uses C++20;
-  do not apply a generic prohibition against valid C++20 features (`std::ranges`,
-  `std::span`, concepts). OpenROAD builds on Linux with GCC and Clang; Windows,
-  MSVC, RHEL 7/CentOS 7 and paths with spaces are not supported.
+- Check the C++ standard set by `--cxxopt` (`-std=`) in [.bazelrc](../.bazelrc) and any overrides in the target's BUILD file.
+  Do not flag features such as `std::ranges`, `std::span`, or concepts when the target's standard permits them.
+  OpenROAD builds on Linux with GCC and Clang.
+  OpenROAD does not support Windows, MSVC, RHEL 7/CentOS 7 or paths with spaces.
 - Before suggesting a Bazel change, check the rule's documented semantics
   (`genrule` `$(@D)`, `copts` quoting) and whether the BUILD file is in a
   deliberate transitional state.

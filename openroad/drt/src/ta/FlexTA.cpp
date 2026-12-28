@@ -113,7 +113,7 @@ int FlexTA::initTA_helper(int iter,
     for (int i = offset; i < (int) ygp.getCount(); i += size) {
       auto uworker = std::make_unique<FlexTAWorker>(
           getDesign(), logger_, router_cfg_, save_updates_);
-      auto& worker = *(uworker.get());
+      auto& worker = *uworker;
       odb::Rect beginBox
           = getDesign()->getTopBlock()->getGCellBox(odb::Point(0, i));
       odb::Rect endBox = getDesign()->getTopBlock()->getGCellBox(
@@ -137,7 +137,7 @@ int FlexTA::initTA_helper(int iter,
     for (int i = offset; i < (int) xgp.getCount(); i += size) {
       auto uworker = std::make_unique<FlexTAWorker>(
           getDesign(), logger_, router_cfg_, save_updates_);
-      auto& worker = *(uworker.get());
+      auto& worker = *uworker;
       odb::Rect beginBox
           = getDesign()->getTopBlock()->getGCellBox(odb::Point(i, 0));
       odb::Rect endBox = getDesign()->getTopBlock()->getGCellBox(
@@ -202,7 +202,7 @@ void FlexTA::initTA(int size)
     bottomLNum++;
     bottomLayer = getDesign()->getTech()->getLayer(bottomLNum);
   }
-  bool isBottomLayerH = (bottomLayer->isHorizontal());
+  bool isBottomLayerH = bottomLayer->isHorizontal();
 
   // H first
   if (isBottomLayerH) {
@@ -268,7 +268,7 @@ void FlexTA::searchRepair(int iter, int size, int offset)
     bottomLNum++;
     bottomLayer = getDesign()->getTech()->getLayer(bottomLNum);
   }
-  bool isBottomLayerH = (bottomLayer->isHorizontal());
+  bool isBottomLayerH = bottomLayer->isHorizontal();
 
   // H first
   if (isBottomLayerH) {

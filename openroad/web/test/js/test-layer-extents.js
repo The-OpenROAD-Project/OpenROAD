@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 import {
     LayerExtents, tileMayHaveContent,
-} from '../../src/layer-extents.js';
+} from '../../out/layer-extents.js';
 
 // metal1 fills the left half of the grid, metal9 has nothing, and _instances
 // is a pseudo layer the server does not list.

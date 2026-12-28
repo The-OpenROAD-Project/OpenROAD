@@ -398,6 +398,80 @@ TEST_F(KnownAnswerTest, UnanchoredClusterUnderPlaceIos)
   }
 }
 
+// The center of one of an instance's pins.
+odb::Point pinCenter(odb::dbInst* inst, const char* pin)
+{
+  return inst->findITerm(pin)->getBBox().center();
+}
+
+// Two chains of two movable cells between fixed cells: one joins E pins to
+// W pins left to right, the other N pins to S pins bottom to top.  The gap
+// between each chain's fixed ends fits its movable cells exactly, so the only
+// placement with zero wirelength puts every pair of joined pins on top of
+// each other.  Any positive-weighted quadratic model has that same minimum,
+// so initial placement must reach it, as long as it accounts for where each
+// pin sits on its cell.
+TEST_F(KnownAnswerTest, InitialPlaceLinesUpPinsOnFixedEnds)
+{
+  DesignBuilder builder(db_.get());
+  const odb::Rect core = builder.core();
+  const auto fixed = [&](const std::string& name, const int x, const int y) {
+    odb::dbInst* inst = builder.addCell(name);
+    inst->setLocation(core.xMin() + x, core.yMin() + y);
+    inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+    return inst;
+  };
+  const auto join = [&](odb::dbInst* from,
+                        const char* from_pin,
+                        odb::dbInst* to,
+                        const char* to_pin,
+                        const std::string& net) {
+    builder.connect(from, from_pin, net);
+    builder.connect(to, to_pin, net);
+  };
+
+  // A cell is 800 x 2000 with 100-wide pins at the middle of each side, so
+  // its W and E pins are 700 apart and its S and N pins 1900.
+  odb::dbInst* left = fixed("left", 2000, 8000);
+  odb::dbInst* right = fixed("right", 2000 + 3 * 700, 8000);
+  odb::dbInst* bottom = fixed("bottom", 14000, 2000);
+  odb::dbInst* top = fixed("top", 14000, 2000 + 3 * 1900);
+  odb::dbInst* h0 = builder.addCell("h0");
+  odb::dbInst* h1 = builder.addCell("h1");
+  odb::dbInst* v0 = builder.addCell("v0");
+  odb::dbInst* v1 = builder.addCell("v1");
+  join(left, "E", h0, "W", "h_a");
+  join(h0, "E", h1, "W", "h_b");
+  join(h1, "E", right, "W", "h_c");
+  join(bottom, "N", v0, "S", "v_a");
+  join(v0, "N", v1, "S", "v_b");
+  join(v1, "N", top, "S", "v_c");
+
+  Replace replace{
+      db_.get(), sta_.get(), nullptr, nullptr, nullptr, nullptr, &logger_};
+  replace.doInitialPlace(1, PlaceOptions{});
+
+  // The solve stops at a tolerance and positions round to DBU.
+  constexpr int kTolerance = 10;
+  const auto expect_joined =
+      [](odb::dbInst* a, const char* a_pin, odb::dbInst* b, const char* b_pin) {
+        const odb::Point pa = pinCenter(a, a_pin);
+        const odb::Point pb = pinCenter(b, b_pin);
+        EXPECT_NEAR(pa.x(), pb.x(), kTolerance)
+            << a->getName() << "/" << a_pin << " to " << b->getName() << "/"
+            << b_pin;
+        EXPECT_NEAR(pa.y(), pb.y(), kTolerance)
+            << a->getName() << "/" << a_pin << " to " << b->getName() << "/"
+            << b_pin;
+      };
+  expect_joined(left, "E", h0, "W");
+  expect_joined(h0, "E", h1, "W");
+  expect_joined(h1, "E", right, "W");
+  expect_joined(bottom, "N", v0, "S");
+  expect_joined(v0, "N", v1, "S");
+  expect_joined(v1, "N", top, "S");
+}
+
 // Cells on no nets have empty rows in the initial placement matrix. They
 // stay at the core center and do not disturb the solve for the chain.
 TEST_F(KnownAnswerTest, InitialPlaceKeepsCellsOnNoNets)

@@ -27,6 +27,7 @@ COMPULSORY_TESTS = [
     "ispd18_sample_reroute",
     "ispd18_sample_reroute_unrouted",
     "layer_safe_dist",
+    "lef58_min_area",
     "min_area_tile_edge",
     "ndr_vias1",
     "ndr_vias2",

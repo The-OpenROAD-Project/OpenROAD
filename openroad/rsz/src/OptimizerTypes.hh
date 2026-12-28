@@ -20,6 +20,7 @@
 #include "OptimizationPolicyConfig.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
+#include "sta/Mode.hh"
 
 namespace sta {
 class dbSta;

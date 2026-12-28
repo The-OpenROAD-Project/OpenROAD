@@ -343,7 +343,13 @@ bool IRSolver::checkOpen()
 
     node->setVisited(true);
 
-    for (const auto* conn : connections_map.at(node)) {
+    // a shape with nothing else on it has a node without connections
+    const auto find_connections = connections_map.find(node);
+    if (find_connections == connections_map.end()) {
+      continue;
+    }
+
+    for (const auto* conn : find_connections->second) {
       Node* next = conn->getOtherNode(node);
       if (next->isVisited()) {
         // already been here, so we do not need to add it to the queue
@@ -1682,29 +1688,6 @@ IRSolver::Power IRSolver::buildNodeCurrentMap(
     }
   }
 
-  for (const auto& [inst, powers] : user_powers_) {
-    auto find_inst = inst_nodes.find(inst);
-    if (find_inst == inst_nodes.end()) {
-      continue;
-    }
-
-    auto find_power = powers.find(corner);
-    if (find_power == powers.end()) {
-      find_power = powers.find(nullptr);
-    }
-
-    if (find_power == powers.end()) {
-      continue;
-    }
-
-    instance_powers[inst] = find_power->second;
-    const Current current = find_power->second / power_voltage;
-    const auto& nodes = find_inst->second;
-    for (auto* node : nodes) {
-      currents[node] += current / nodes.size();
-    }
-  }
-
   Power total_power = 0.0;
   for (const auto& [inst, power] : instance_powers) {
     total_power += power;
@@ -2181,6 +2164,13 @@ void IRSolver::solve(sta::Scene* corner,
 
   std::map<Node*, Connection::ConnectionSet> node_connections
       = getNodeConnectionMap(conductance);
+  // a shape with nothing else on it has a node without connections, which
+  // still needs a voltage
+  for (const auto& [layer, layer_nodes] : network_->getNodes()) {
+    for (const auto& node : layer_nodes) {
+      node_connections.try_emplace(node.get());
+    }
+  }
   Node::NodeSet all_nodes;
   for (const auto& [node, conns] : node_connections) {
     all_nodes.insert(node);
@@ -2312,6 +2302,16 @@ odb::PtrMap<odb::dbInst, IRSolver::Power> IRSolver::getInstancePower(
                  "Power of instance {} is {}",
                  db_inst->getName(),
                  power.total());
+    }
+  }
+
+  for (const auto& [inst, user_power] : user_powers_) {
+    auto power = user_power.find(corner);
+    if (power == user_power.end()) {
+      power = user_power.find(nullptr);
+    }
+    if (power != user_power.end()) {
+      inst_power[inst] = power->second;
     }
   }
 
@@ -2513,16 +2513,7 @@ void IRSolver::solveAssembly(sta::Scene* corner, const std::string& source_file)
     addAssemblyVoltageSourcesFromFile(source_file);
   }
 
-  auto powers = getInstancePower(corner);
-  for (const auto& [inst, user_power] : user_powers_) {
-    auto power = user_power.find(corner);
-    if (power == user_power.end()) {
-      power = user_power.find(nullptr);
-    }
-    if (power != user_power.end()) {
-      powers[inst] = power->second;
-    }
-  }
+  const auto powers = getInstancePower(corner);
   for (auto* local_net : network_->getNets()) {
     const Voltage voltage = getNominalVoltage(corner, local_net);
     addAssemblyLoads(local_net, powers, voltage);

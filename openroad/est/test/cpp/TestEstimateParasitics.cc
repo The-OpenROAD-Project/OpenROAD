@@ -868,7 +868,11 @@ TEST_F(TestEstimateParasitics, ClearLayersReplacesAndPreservesFallback)
 // USE CLOCK nets), while preserving identical ideal-clock timing.
 TEST_F(TestEstimateParasitics, IdealClocksEstimateWireCapAndPreserveTiming)
 {
-  readVerilogAndSetup("TestEstimateParasitics.v");
+  // Linked without hierarchy, because the clock buffer is added through the
+  // flat nets alone.
+  readVerilogAndSetup("TestEstimateParasitics.v",
+                      /* init_default_sdc */ true,
+                      /* hierarchy */ false);
 
   // Insert a clock buffer so clk (USE CLOCK, non-leaf) and clk_leaf (leaf) can
   // both be exercised as ideal clocks.

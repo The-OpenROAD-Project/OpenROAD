@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <limits>
@@ -37,7 +38,8 @@
 
 namespace odb {
 class dbDatabase;
-}
+class InstOutlines;
+}  // namespace odb
 
 namespace dst {
 class Distributed;
@@ -813,8 +815,9 @@ class FlexPA
    * edge than another pin of the same term gets no preferred access point.
    *
    * @param inst pad or macro instance
+   * @param outlines cache of instance outlines
    */
-  void setEdgePrefAccessPoints(frInst* inst);
+  void setEdgePrefAccessPoints(frInst* inst, odb::InstOutlines& outlines);
 
   /**
    * @brief generates valid access patterns for the unique inst, considers both
@@ -907,7 +910,8 @@ class FlexPA
                   const std::set<std::pair<int, int>>& used_access_points,
                   const std::set<std::pair<int, int>>& viol_access_points,
                   int max_access_point_size,
-                  bool allow_planar = false);
+                  bool allow_planar,
+                  bool lower_bound);
 
   /**
    * @brief Extracts the access patterns given the graph nodes composing the
@@ -1059,7 +1063,8 @@ class FlexPA
    */
   int getEdgeCost(FlexDPNode* prev_node,
                   FlexDPNode* curr_node,
-                  const std::vector<frInst*>& insts);
+                  const std::vector<frInst*>& insts,
+                  bool lower_bound);
 
   /**
    * @brief Auxilary to determine DRVs.
@@ -1079,6 +1084,7 @@ class FlexPA
 
   friend class ViaInPinTest;
   friend class RoutingCallBack;
+  friend class GetEdgeCostLowerBoundTest;
 };
 
 class FlexPinAccessPattern
@@ -1154,4 +1160,55 @@ class FlexDPNode
   std::pair<int, int> idx_ = {-1, -1};
   FlexDPNode* prev_node_ = nullptr;
 };
+
+template <typename MinEdgeCostFn, typename EvalEdgeCostFn>
+void relaxDPNodeWithLowerBound(
+    const std::vector<std::unique_ptr<FlexDPNode>>& prev_nodes,
+    FlexDPNode* curr_node,
+    MinEdgeCostFn&& min_edge_cost,
+    EvalEdgeCostFn&& eval_edge_cost)
+{
+  struct Candidate
+  {
+    int min_cost;
+    int prev_idx;
+    FlexDPNode* node;
+  };
+  std::vector<Candidate> candidates;
+  candidates.reserve(prev_nodes.size());
+  for (int prev_idx = 0; prev_idx < static_cast<int>(prev_nodes.size());
+       ++prev_idx) {
+    FlexDPNode* prev_node = prev_nodes[prev_idx].get();
+    if (prev_node->getPathCost() == std::numeric_limits<int>::max()) {
+      continue;
+    }
+    candidates.push_back(
+        {prev_node->getPathCost() + min_edge_cost(prev_idx, prev_node),
+         prev_idx,
+         prev_node});
+  }
+  std::sort(candidates.begin(),
+            candidates.end(),
+            [](const Candidate& a, const Candidate& b) {
+              return std::tie(a.min_cost, a.prev_idx)
+                     < std::tie(b.min_cost, b.prev_idx);
+            });
+
+  int best_cost = std::numeric_limits<int>::max();
+  int best_prev_idx = std::numeric_limits<int>::max();
+  for (const Candidate& cand : candidates) {
+    if (cand.min_cost > best_cost
+        || (cand.min_cost == best_cost && cand.prev_idx >= best_prev_idx)) {
+      break;
+    }
+    const int total_cost = cand.node->getPathCost() + eval_edge_cost(cand.node);
+    if (total_cost < best_cost
+        || (total_cost == best_cost && cand.prev_idx < best_prev_idx)) {
+      best_cost = total_cost;
+      best_prev_idx = cand.prev_idx;
+      curr_node->setPathCost(total_cost);
+      curr_node->setPrevNode(cand.node);
+    }
+  }
+}
 }  // namespace drt

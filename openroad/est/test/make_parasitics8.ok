@@ -1,0 +1,37 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0227] LEF file: make_parasitics8.lef, created 1 library cells
+[INFO ODB-0128] Design: top
+[INFO ODB-0130]     Created 2 pins.
+[INFO ODB-0131]     Created 2 components and 8 component-terminals.
+[INFO ODB-0133]     Created 3 nets and 4 connections.
+Net n1
+ Pin capacitance: 1.00
+ Wire capacitance: 1.28
+ Total capacitance: 2.28
+ Number of drivers: 1
+ Number of loads: 1
+ Number of pins: 2
+
+Driver pins
+ u1/ZN output (PINVIA_INV) (2, 4)
+
+Load pins
+ u2/A input (PINVIA_INV) 1.00 (15, 8)
+
+Startpoint: in (input port)
+Endpoint: out (output port)
+Path Group: unconstrained
+Path Type: max
+
+   Delay     Time   Description
+-----------------------------------------------------------
+   0.000    0.000 ^ input external delay
+   0.000    0.000 ^ in (in)
+   0.010    0.010 v u1/ZN (PINVIA_INV)
+   0.010    0.020 ^ u2/ZN (PINVIA_INV)
+   0.000    0.020 ^ out (out)
+            0.020   data arrival time
+-----------------------------------------------------------
+(Path is unconstrained)
+
+

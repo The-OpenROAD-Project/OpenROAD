@@ -6,6 +6,8 @@
 #include <qbarset.h>
 #include <qchar.h>
 
+#include <QChart>
+#include <QChartView>
 #include <QColor>
 #include <QComboBox>
 #include <QFrame>

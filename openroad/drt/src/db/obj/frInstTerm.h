@@ -26,7 +26,7 @@ class frInstTerm : public frBlockObject
   frInstTerm(frInst* inst, frMTerm* term) : inst_(inst), term_(term) {}
   frInstTerm(const frInstTerm& in) = delete;
   // getters
-  bool hasNet() const { return (net_); }
+  bool hasNet() const { return net_; }
   frNet* getNet() const { return net_; }
   frInst* getInst() const { return inst_; }
   frMTerm* getTerm() const { return term_; }

@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "MoveCandidate.hh"
+#include "OptimizerTypes.hh"
 #include "RepairSetupAnalysisReport.hh"
 #include "RepairSetupMoveSampler.hh"
 #include "db_sta/dbNetwork.hh"
