@@ -1,0 +1,26 @@
+[WARNING ODB-0577] SanityCheck: dbModNet 'n' lists its pins in a different order than dbNet 'n'.
+--------------------------------------------------
+dbNet: n (id=1)
+  Parent Block: top (id=1)
+  SigType: SIGNAL
+  WireType: ROUTED
+  ITerms (4):
+    - i3/a (SIGNAL, INPUT, id=10)
+    - i2/a (SIGNAL, INPUT, id=7)
+    - i1/a (SIGNAL, INPUT, id=4)
+    - i0/a (SIGNAL, INPUT, id=1)
+  BTerms (0):
+--------------------------------------------------
+--------------------------------------------------
+dbModNet: n (id=1)
+  Parent Module: top (id=1)
+  Related dbNet: n (id=1)
+  ModITerms (0):
+  ModBTerms (0):
+  ITerms (4):
+    - i1/a (SIGNAL, INPUT, id=4)
+    - i3/a (SIGNAL, INPUT, id=10)
+    - i2/a (SIGNAL, INPUT, id=7)
+    - i0/a (SIGNAL, INPUT, id=1)
+  BTerms (0):
+--------------------------------------------------

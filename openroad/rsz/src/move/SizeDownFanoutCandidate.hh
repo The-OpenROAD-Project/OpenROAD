@@ -32,7 +32,7 @@ struct SizeDownFanoutCellOption
   float worst_delay_change{0.0f};
   // The input pin capacitance of this cell less the current one, both on the
   // target scene; nullopt when either scene cell lacks the load port.
-  std::optional<float> target_load_delta{};
+  std::optional<float> target_load_delta;
 };
 
 // One fanout load of the target driver and the cell it steps down to,

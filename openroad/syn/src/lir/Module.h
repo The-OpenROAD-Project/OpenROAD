@@ -19,6 +19,7 @@
 
 #include "absl/base/attributes.h"
 #include "absl/container/flat_hash_map.h"
+#include "syn/lir/BitRange.h"
 #include "syn/lir/ConstView.h"
 #include "syn/lir/Ids.h"
 #include "syn/lir/ObjAttributes.h"
@@ -27,6 +28,8 @@
 #include "syn/lir/RegClassPool.h"
 #include "syn/lir/RegPinTypes.h"
 #include "syn/lir/SourceLoc.h"
+#include "syn/lir/TriTypes.h"
+#include "syn/utils/SparseDenseMap.h"
 
 namespace syn::lir {
 
@@ -191,7 +194,7 @@ class Module
   int width(ObjId id) const { return record(id).width; }
   // The raw payload. Prefer the typed accessors below; raw access is for
   // checks and copies. ObjIndex wide; only a state input's link to its
-  // output (an ObjId) can exceed 32 bits.
+  // output or a kTriDrive's target kTriNet (an ObjId) can exceed 32 bits.
   ObjIndex data(ObjId id) const { return record(id).data; }
   bool isInlineConst(ObjId id) const { return record(id).flags.inline_const; }
 
@@ -227,6 +230,10 @@ class Module
   int fanOutput(ObjId fan) const;
   // Output (QN or scan-out) that a kFan of a generic kRegOut carries.
   RegOutput fanRegOutput(ObjId fan) const;
+  // Resolution kind of a kTriNet.
+  TriNetKind triNetKind(ObjId tri_net) const;
+  // Target kTriNet driven by a kTriDrive.
+  ObjId triDriveNet(ObjId tri_drive) const;
 
   // Ports.
   // Pi objects in port order; portIndex(pi) is the index in this list.
@@ -234,27 +241,48 @@ class Module
   // Po objects in port order; portIndex(po) is the index in this list.
   std::span<const ObjId> outputs() const ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // Port names are part of the interface: every port of a well-formed module
-  // has one, unique among the module's inputs and outputs.
+  // has one, unique among the module's inputs, outputs, and tri_ports.
   NameId inputName(int port) const;
   NameId outputName(int port) const;
+  // Bidirectional and tristate ports in port order (empty when unused).
+  std::span<const TriPort> triPorts() const ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  int numTriPorts() const { return static_cast<int>(tri_ports_.size()); }
+  const TriPort& triPort(int port) const ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  bool hasTriPorts() const { return !tri_ports_.empty(); }
+  // Child bidirectional / tristate pin attachments, sorted by
+  // (owner, pin, pin_lsb) (empty when unused).
+  std::span<const TriPin> triPins() const ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  int numTriPins() const { return static_cast<int>(tri_pins_.size()); }
+  bool hasTriPins() const { return !tri_pins_.empty(); }
+  // Contiguous sub-span of triPins() belonging to `owner` (empty in O(1) when
+  // triPins() is empty).
+  std::span<const TriPin> triPinsOf(ObjId owner) const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
-  // Object names, attributes and source locations.
-  // Name of an object, or invalid if anonymous: a port's name; the instance
-  // name of a kInst, kCell or mapped kRegOut (else a net name); otherwise the
-  // net it drives (Q for a generic kRegOut). Best-effort paths, not checked
-  // for uniqueness; names that must survive carry ObjAttributes.
-  NameId objName(ObjId id) const;
-  // True if the name of object `id` names a net: false for kInst, kCell and
-  // a mapped kRegOut, whose names are instance names.
-  bool nameIsNetName(ObjId id) const;
-  // True if object `id` may take a net name carried over from another object:
-  // its name names a net and is not its identity (not a kPi, kPo, kRegOut or
-  // kLoopOut).
-  bool takesNetName(ObjId id) const;
+  // Typed names, declared bit ranges, attributes and source locations.
+  // Net name driven by `id` (port name for kPi/kPo, else stored net name; valid
+  // only on width > 0 objects), or invalid if anonymous.
+  NameId netName(ObjId id) const;
+  // Explicit instance name of `id` (valid only on isInstanceOp(op)), or invalid
+  // if anonymous / derived from netName() on export (inferred kRegOut).
+  NameId instName(ObjId id) const;
+  // hasAnyNetNames()/numNetNames() cover non-port objects only; all four
+  // include dead entries until compact().
+  bool hasAnyNetNames() const { return !net_names_.empty(); }
+  bool hasAnyInstNames() const { return !inst_names_.empty(); }
+  size_t numNetNames() const { return net_names_.size(); }
+  size_t numInstNames() const { return inst_names_.size(); }
+
+  // Declared RTL bit range [left:right] for a port or named vector signal.
+  std::optional<BitRange> bitRange(ObjId id) const;
+  bool hasBitRanges() const { return !bit_ranges_.empty(); }
+  int64_t numBitRanges() const { return std::ssize(bit_ranges_); }
+  size_t bitRangesMemoryBytes() const;
   // Attributes of object `id` (ObjAttributes.h); none for most objects.
   ObjAttributes objAttributes(ObjId id) const;
   // True if `id` (and its paired kRegOut, for Op::kRegIn) permits
-  // restructuring its non-frozen fanins and non-master data.
+  // restructuring its non-frozen fanins and its data other than the library
+  // cell or register class.
   bool canRestructure(ObjId id) const;
   // True if `id` (or its paired state input, for Op::kRegOut / Op::kLoopOut)
   // carries pinsFrozen() (reads at least one frozen_locked driver).
@@ -264,7 +292,7 @@ class Module
   // Number of objects that have attributes, dead ones included.
   int64_t numObjAttributes() const { return std::ssize(obj_attrs_); }
   // True if `id` can carry net protection (keep_value / frozen) directly:
-  // surviving structural drivers (kPi, kRegOut, kCell, and kFan of
+  // surviving structural drivers (kPi, kTriNet, kRegOut, kCell, and kFan of
   // kCell / kInst / mapped kRegOut) and Op::kBuf anchors.
   bool driverCarriesNetProtection(ObjId id) const;
   // Source location of object `id`; invalid for most objects.
@@ -281,6 +309,10 @@ class Module
   ObjId stateIn(ObjId out) const;
   // The output of a state input (kRegIn, kLoopIn).
   ObjId stateOut(ObjId in) const;
+  // The single-hop driver of a kLoopOut (fanin 0 of its paired kLoopIn), or an
+  // invalid id if the pair is unlinked, dead, or non-unary. `loop_out` must be
+  // a valid kLoopOut.
+  ObjId loopInputDriver(ObjId loop_out) const;
 
   // Module name, attributes, revision and operator status.
   NameId name() const { return name_; }
@@ -290,9 +322,9 @@ class Module
   bool isFrozen() const;
   SourceLoc sourceLoc() const { return source_loc_; }
   // Id order is topological: every fanin of an object has a smaller id (a
-  // state output's pair link, stateIn(), is not a fanin). Set by
-  // ModuleBuilder::finish() and compact(); cleared by an edit that breaks
-  // it.
+  // state output's pair link, stateIn(), is not a fanin). Computed by
+  // ModuleBuilder::finish() (left false when cutCombinationalLoops() runs) and
+  // compact(); cleared by an edit that breaks it.
   bool isOrdered() const { return ordered_; }
   // Removed by Design::removeModule(): empty and anonymous; its ModId stays
   // reserved and no instance may refer to it.
@@ -328,6 +360,13 @@ class Module
   friend class Design;
   friend class Editor;
   friend class ModuleBuilder;
+  friend class WellFormedChecker;
+
+  struct LockStamps
+  {
+    int64_t stamped = 0;  // readers that newly got pins_frozen
+    bool changed = false;
+  };
 
   Module(const Module&) = default;
 
@@ -362,14 +401,24 @@ class Module
   static void appendFaninHeader(ObjRecord& r,
                                 std::vector<ObjId>& arena,
                                 size_t count);
-  // Names object `id`: the port name of a Pi or Po, else the name column
-  // entry (growing the column if needed).
-  void assignName(ObjId id, NameId name);
+  // Assigns the net name of `id`: the port name of a Pi or Po, else the
+  // net_names_ entry (clearing any declared bit range when `name` is invalid).
+  void assignNetName(ObjId id, NameId name);
+  // Assigns (or clears when invalid) the explicit instance name of `id`.
+  void assignInstName(ObjId id, NameId name);
+  // Assigns (or clears when nullopt) the declared bit range of `id`.
+  void assignBitRange(ObjId id, std::optional<BitRange> range);
+  // Repacks net_names_, inst_names_, and obj_locs_ between sparse and dense
+  // storage.
+  void repackTables();
   // Map entry of `id`, which must have one (has_attr).
   ObjAttributes findObjAttributes(ObjId id) const;
   // Sets (or, with no attribute set, removes) the entry of `id`, keeping
   // has_attr in step.
   void assignObjAttributes(ObjId id, ObjAttributes attrs);
+  // Copies frozen_locked onto the kLoopOuts relaying a locked net, then stamps
+  // pins_frozen on every live non-kFan reader of a locked net.
+  LockStamps stampLockedNets();
   // Map entry of `id`, which must have one (has_loc).
   SourceLoc findObjSourceLoc(ObjId id) const;
   // Sets (or, when `!loc.isValid()`, removes) the source location of `id`,
@@ -389,12 +438,26 @@ class Module
   std::vector<ObjId> outputs_;
   std::vector<NameId> input_names_;   // by input port
   std::vector<NameId> output_names_;  // by output port
-  std::vector<NameId> obj_names_;  // cold; may be shorter than objs_; no ports
-  // By object id; never iterated (see ObjAttributes and SourceLoc).
+  std::vector<TriPort> tri_ports_;    // by tri_port index
+  std::vector<TriPin> tri_pins_;      // sorted by (owner, pin, pin_lsb)
+  syn::SparseDenseMap<ObjIndex, NameId> net_names_;   // non-port net names
+  syn::SparseDenseMap<ObjIndex, NameId> inst_names_;  // explicit instance names
+  absl::flat_hash_map<ObjIndex, BitRange> bit_ranges_;
+  // By object id; never iterated in an order-dependent way (see ObjAttributes).
   absl::flat_hash_map<ObjIndex, ObjAttributes> obj_attrs_;
-  absl::flat_hash_map<ObjIndex, SourceLoc> obj_locs_;
+  syn::SparseDenseMap<ObjIndex, SourceLoc> obj_locs_;
   RegClassPool reg_classes_;  // empty (no allocation) without registers
 };
+
+// True if `a_ports` of `a` and `b_ports` of `b` are equally many and have, port
+// by port, the same widths.
+bool samePortWidths(const Module& a,
+                    std::span<const ObjId> a_ports,
+                    const Module& b,
+                    std::span<const ObjId> b_ports);
+// Same for the tri_ports of `a` and `b`, which must also have the same
+// directions.
+bool sameTriPorts(const Module& a, const Module& b);
 
 // Inline definitions.
 
@@ -514,6 +577,18 @@ inline RegOutput Module::fanRegOutput(ObjId fan) const
   return static_cast<RegOutput>(record(fan).data);
 }
 
+inline TriNetKind Module::triNetKind(ObjId tri_net) const
+{
+  assert(op(tri_net) == Op::kTriNet);
+  return static_cast<TriNetKind>(record(tri_net).data);
+}
+
+inline ObjId Module::triDriveNet(ObjId tri_drive) const
+{
+  assert(op(tri_drive) == Op::kTriDrive);
+  return ObjId(record(tri_drive).data);
+}
+
 inline std::span<const ObjId> Module::inputs() const
     ABSL_ATTRIBUTE_LIFETIME_BOUND
 {
@@ -538,7 +613,26 @@ inline NameId Module::outputName(int port) const
   return output_names_[port];
 }
 
-inline NameId Module::objName(ObjId id) const
+inline std::span<const TriPort> Module::triPorts() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND
+{
+  return tri_ports_;
+}
+
+inline const TriPort& Module::triPort(int port) const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND
+{
+  assert(port >= 0 && port < std::ssize(tri_ports_));
+  return tri_ports_[port];
+}
+
+inline std::span<const TriPin> Module::triPins() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND
+{
+  return tri_pins_;
+}
+
+inline NameId Module::netName(ObjId id) const
 {
   const ObjRecord& r = record(id);
   if (r.op == Op::kPi) {
@@ -547,7 +641,33 @@ inline NameId Module::objName(ObjId id) const
   if (r.op == Op::kPo) {
     return r.data < output_names_.size() ? output_names_[r.data] : NameId();
   }
-  return id.value() < obj_names_.size() ? obj_names_[id.value()] : NameId();
+  return net_names_.get(id.value());
+}
+
+inline NameId Module::instName(ObjId id) const
+{
+  assert(isValid(id));
+  return inst_names_.get(id.value());
+}
+
+inline std::optional<BitRange> Module::bitRange(ObjId id) const
+{
+  assert(isValid(id));
+  if (bit_ranges_.empty()) {
+    return std::nullopt;
+  }
+  const auto it = bit_ranges_.find(id.value());
+  return it != bit_ranges_.end() ? std::optional<BitRange>(it->second)
+                                 : std::nullopt;
+}
+
+inline size_t Module::bitRangesMemoryBytes() const
+{
+  const size_t empty_buckets = decltype(bit_ranges_)().bucket_count();
+  const size_t buckets = bit_ranges_.bucket_count();
+  return buckets > empty_buckets
+             ? buckets * (sizeof(std::pair<const ObjIndex, BitRange>) + 1)
+             : 0;
 }
 
 inline ObjAttributes Module::objAttributes(ObjId id) const
@@ -602,6 +722,16 @@ inline ObjId Module::stateOut(ObjId in) const
 {
   assert(isStateIn(op(in)));
   return ObjId(record(in).data);
+}
+
+inline ObjId Module::loopInputDriver(ObjId loop_out) const
+{
+  assert(op(loop_out) == Op::kLoopOut);
+  const ObjId loop_in = stateIn(loop_out);
+  return isValid(loop_in) && !isDead(loop_in) && op(loop_in) == Op::kLoopIn
+                 && faninCount(loop_in) == 1
+             ? fanin(loop_in, 0)
+             : ObjId();
 }
 
 inline bool Module::isFrozen() const

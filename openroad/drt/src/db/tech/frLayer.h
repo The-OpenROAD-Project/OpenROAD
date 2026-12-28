@@ -73,7 +73,7 @@ class frLayer
     if (fakeCut_) {
       nameIn = "FR_VIA";
     } else {
-      nameIn = (fakeMasterslice_) ? "FR_MASTERSLICE" : db_layer_->getName();
+      nameIn = fakeMasterslice_ ? "FR_MASTERSLICE" : db_layer_->getName();
     }
   }
   frString getName() const
@@ -81,7 +81,7 @@ class frLayer
     if (fakeCut_) {
       return "Fr_VIA";
     }
-    return (fakeMasterslice_) ? "FR_MASTERSLICE" : db_layer_->getName();
+    return fakeMasterslice_ ? "FR_MASTERSLICE" : db_layer_->getName();
   }
   frUInt4 getPitch() const
   {
@@ -374,14 +374,14 @@ class frLayer
 
   void addCutSpacingConstraint(frCutSpacingConstraint* in)
   {
-    if (!(in->isLayer())) {
+    if (!in->isLayer()) {
       if (in->hasSameNet()) {
         cutSpacingSamenetConstraints_.push_back(in);
       } else {
         cutConstraints_.push_back(in);
       }
     } else {
-      if (!(in->hasSameNet())) {
+      if (!in->hasSameNet()) {
         if (interLayerCutSpacingConstraintsMap_.find(in->getSecondLayerName())
             != interLayerCutSpacingConstraintsMap_.end()) {
           std::cout << "Error: Up to one diff-net inter-layer cut spacing rule "

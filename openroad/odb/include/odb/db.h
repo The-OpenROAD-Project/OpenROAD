@@ -1435,7 +1435,6 @@ class dbBlock : public dbObject
   ///
   void destroyRoutes();
 
- public:
   ///
   /// Create a chip's top-block. Returns nullptr of a top-block already
   /// exists.
@@ -1593,8 +1592,13 @@ class dbBTerm : public dbObject
 
   /// Connect the block-terminal to net.
   ///
+  /// The two nets are taken as given, with no check that they belong
+  /// together.
   void connect(dbNet* db_net, dbModNet* modnet);
   void connect(dbNet* net);
+  /// Connect the block-terminal to a hierarchical net, and to the flat net
+  /// of that hierarchical net (dbModNet::findRelatedNet) when it is not on
+  /// it already.
   void connect(dbModNet* mod_net);
 
   ///
@@ -3505,12 +3509,15 @@ class dbITerm : public dbObject
   ///
   void connect(dbNet* net);
 
-  // connect this iterm to a single dbmodNet
-
+  // Connect this iterm to a hierarchical net, and to the flat net of that
+  // hierarchical net (dbModNet::findRelatedNet) when the iterm is not on it
+  // already. A hierarchical net that no pin has given a flat net yet has
+  // none; the iterm then keeps the flat net it has.
   void connect(dbModNet* net);
 
   // simultaneously connect this iterm to both a dbnet and a mod net.
-  // but do not do a reassociate (that is done by higher level api
+  // The two nets are taken as given, with no check that they belong
+  // together, and no reassociate is done (that is done by higher level api
   // call in dbNetwork::connectPin)
   //
   void connect(dbNet* db_net, dbModNet* db_mod_net);
@@ -9589,6 +9596,10 @@ class dbTechLayer : public dbObject
   void setRectOnlyExceptNonCorePins(bool rect_only_except_non_core_pins);
 
   bool isRectOnlyExceptNonCorePins() const;
+
+  void setRectOnlyExceptVia(bool rect_only_except_via);
+
+  bool isRectOnlyExceptVia() const;
 
   // User Code Begin dbTechLayer
   int findV55Spacing(int width, int prl) const;

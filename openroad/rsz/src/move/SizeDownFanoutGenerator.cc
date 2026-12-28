@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -534,6 +535,8 @@ SizeDownFanoutCellOption measureCellOption(
       .cell = cell,
       .input_cap = candidateInputCap(ctx, load, cell),
       .violates_output_limits = violatesOutputLimits(ctx, outputs, cell),
+      .worst_delay_change = 0.0f,
+      .target_load_delta = std::nullopt,
   };
   // A cell past a limit is out whatever its delay.
   if (!option.violates_output_limits) {

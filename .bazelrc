@@ -336,10 +336,15 @@ common --remote_cache_compression=true
 common --remote_upload_local_results=false
 
 # clang-tidy via aspect_rules_lint, using clang-tidy from the LLVM toolchain.
+build:lint-full --aspects=//tools/lint:linters.bzl%clang_tidy
+build:lint-full --output_groups=rules_lint_human
+build:lint-full --remote_download_outputs=all
+
+# PRs and the Jenkins cache warmer use the same budget for slow web tests.
 # Usage: bazel build --config=lint //openroad/utl/...
-build:lint --aspects=//tools/lint:linters.bzl%clang_tidy
-build:lint --output_groups=rules_lint_human
-build:lint --remote_download_outputs=all
+build:lint --config=lint-full
+# --features also changes toolchain paths and cache keys for unrelated files.
+build:lint --define=quick_clang_tidy=true
 
 # Telling real work from cache hits.
 #
