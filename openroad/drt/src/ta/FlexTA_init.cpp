@@ -194,7 +194,7 @@ bool FlexTAWorker::initIroute_helper_pin(frGuide* guide,
             continue;
           }
           frAccessPoint* ap
-              = (static_cast<frInstTerm*>(term)->getAccessPoints())[pinIdx];
+              = static_cast<frInstTerm*>(term)->getAccessPoints()[pinIdx];
           if (ap == nullptr) {
             pinIdx++;
             continue;
@@ -315,7 +315,7 @@ void FlexTAWorker::initIroute_helper_generic_helper(frGuide* guide,
             continue;
           }
           frAccessPoint* ap
-              = (static_cast<frInstTerm*>(term)->getAccessPoints())[pinIdx];
+              = static_cast<frInstTerm*>(term)->getAccessPoints()[pinIdx];
           if (ap == nullptr) {
             // if ap is nullptr, get first PA from frMPin
             frPinAccess* pa = pin->getPinAccess(0);
@@ -478,7 +478,7 @@ void FlexTAWorker::initIroute(frGuide* guide)
   iroute->setGuide(guide);
   odb::Rect guideBox = guide->getBBox();
   auto layerNum = guide->getLayerNum();
-  bool isExt = !(getRouteBox().contains(guideBox));
+  bool isExt = !getRouteBox().contains(guideBox);
   if (isExt) {
     // extIroute empty, skip
     if (guide->getRoutes().empty()) {

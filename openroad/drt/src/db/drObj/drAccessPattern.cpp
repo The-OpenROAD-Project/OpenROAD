@@ -11,25 +11,25 @@ namespace drt {
 bool drAccessPattern::hasValidAccess(const frDirEnum& dir)
 {
   switch (dir) {
-    case (frDirEnum::E):
+    case frDirEnum::E:
       return validAccess_[0];
       break;
-    case (frDirEnum::S):
+    case frDirEnum::S:
       return validAccess_[1];
       break;
-    case (frDirEnum::W):
+    case frDirEnum::W:
       return validAccess_[2];
       break;
-    case (frDirEnum::N):
+    case frDirEnum::N:
       return validAccess_[3];
       break;
-    case (frDirEnum::U):
+    case frDirEnum::U:
       return validAccess_[4];
       break;
-    case (frDirEnum::D):
+    case frDirEnum::D:
       return validAccess_[5];
       break;
-    case (frDirEnum::UNKNOWN):
+    case frDirEnum::UNKNOWN:
       return false;
   }
   return false;
@@ -88,18 +88,18 @@ bool drAccessPattern::prevAccessViaDef(const frDirEnum& dir)
 template <class Archive>
 void drAccessPattern::serialize(Archive& ar, const unsigned int version)
 {
-  (ar) & boost::serialization::base_object<drBlockObject>(*this);
-  (ar) & beginPoint_;
-  (ar) & beginLayerNum_;
-  (ar) & beginArea_;
-  (ar) & mazeIdx_;
-  (ar) & pin_;
-  (ar) & validAccess_;
-  (ar) & vUIdx_;
-  (ar) & vDIdx_;
-  (ar) & onTrackX_;
-  (ar) & onTrackY_;
-  (ar) & pinCost_;
+  ar& boost::serialization::base_object<drBlockObject>(*this);
+  ar & beginPoint_;
+  ar & beginLayerNum_;
+  ar & beginArea_;
+  ar & mazeIdx_;
+  ar & pin_;
+  ar & validAccess_;
+  ar & vUIdx_;
+  ar & vDIdx_;
+  ar & onTrackX_;
+  ar & onTrackY_;
+  ar & pinCost_;
   ar & portIdx_;
   // vU_ and vD_ are initialized at init and never used in end.(No Need to
   // serialize)

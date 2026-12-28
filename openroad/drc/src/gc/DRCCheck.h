@@ -7,14 +7,15 @@
 #include <string>
 
 #include "db/obj/frMarker.h"
+#include "drcBaseTypes.h"
 #include "drt-global.h"
-#include "frBaseTypes.h"
+#include "drt_compat.h"
 #include "frDesign.h"
 #include "odb/db.h"
 #include "odb/geom.h"
 #include "utl/Logger.h"
 
-namespace drt {
+namespace drc {
 
 // Runs GC over the design in tiles of GCells and appends to markers each
 // distinct violation that intersects requiredDrcBox.
@@ -36,4 +37,4 @@ void reportDRC(const frDesign* design,
                const std::string& marker_name,
                odb::Rect drcBox);
 
-}  // namespace drt
+}  // namespace drc

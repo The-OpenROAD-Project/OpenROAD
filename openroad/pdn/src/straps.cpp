@@ -622,7 +622,8 @@ std::map<int, bool> extractMasterSupplyRails(odb::dbMaster* master,
       }
     }
   }
-  return (has_power && has_ground) ? rails_by_y : std::map<int, bool>{};
+  return (has_power && has_ground) ? std::move(rails_by_y)
+                                   : std::map<int, bool>{};
 }
 
 // Pick the qualifying site-height core master with the fewest rails (and

@@ -10,7 +10,7 @@ Let us use `check_antennas` command for an example.
 
 ## Specification
 
-```tcl
+```text
 sta::define_cmd_args "check_antennas" { [-verbose]\
                                           [-net net]}
 
@@ -29,7 +29,7 @@ If you add `;# checker off` behind the command's
 the function will not be compiled in the Manpages and
 included in the doctests.
 
-```tcl
+```text
 sta::define_cmd_args "check_antennas" { [-verbose]\
                                           [-net net]} ;# checker off
 

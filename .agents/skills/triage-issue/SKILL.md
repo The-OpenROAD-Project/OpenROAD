@@ -73,8 +73,9 @@ cd /tmp/triage-$ARGUMENTS/<extracted-dir>
 grep -c "<error-string>" reproduce.log
 ```
 
-If the bug does NOT reproduce with the latest OpenROAD, report this
-on the issue -- the bug may have been fixed.
+If the bug does NOT reproduce with the latest OpenROAD, it may have been
+fixed. Stop here and draft a comment saying so, with the commit you
+tested (see step 7 for posting).
 
 ## 6. Run whittle.py
 
@@ -107,7 +108,7 @@ Watch the `[whittle]` lines. Key things to check:
 - If the step itself takes >10 minutes, consider whether the error
   string is specific enough (avoid generic strings like "ERROR").
 
-## 7. Upload results
+## 7. Share results
 
 Create a new tarball with the whittled .odb:
 
@@ -116,13 +117,15 @@ cp whittle_base_result_*.odb <original-odb-path>
 tar czf whittled-$ARGUMENTS.tar.gz <extracted-dir>/
 ```
 
-Comment on the issue with before/after stats:
+Draft a comment with before/after stats and show it to the user. Post it
+only after they approve that text:
 
 ```bash
 gh issue comment $ARGUMENTS --repo The-OpenROAD-Project/OpenROAD \
-  --body "Whittled test case: original NNN insts -> MMM insts, \
-.odb size: XXX MB -> YYY MB. Attached whittled tarball."
+  --body "AI:
+Whittled test case: original NNN insts -> MMM insts, \
+.odb size: XXX MB -> YYY MB."
 ```
 
-Upload the tarball to the issue comment via the GitHub web UI
-(gh CLI does not support file attachments on comments).
+The gh CLI can't attach files, so give the user the tarball's path to
+upload to the issue in the GitHub web UI.

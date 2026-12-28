@@ -5,12 +5,18 @@ chip design. It was originally developed by Athena Design Systems.
 Nefelus, Inc. acquired the rights to the code and open-sourced it with BSD-3 license
 in 2019 to support the DARPA OpenROAD project.
 
-The structure of OpenDB is based on the text file formats LEF
-(library) and DEF (design) formats version 5.6.  OpenDB supports a
-binary file format to save and load the design much faster than using
-LEF and DEF.
+The original OpenDB data model was based on version 5.6 of the LEF (library) and DEF (design) formats.
+OpenDB also has a binary format that saves and loads designs much faster than LEF and DEF.
 
-OpenDB is written in C++ 98 with standard library style iterators.
+The Si2 parser releases are listed in `src/lef/README.md` and `src/def/README.md`.
+OpenDB supports a subset of the syntax these parsers accept.
+For example, the DEF parser accepts `MASK` on routing blockages, but the OpenDB reader reports it as unsupported.
+
+The DEF writer defaults to version 5.8.
+The LEF writer uses version 5.8 for abstract LEF and the technology's LEF version for library LEF.
+
+OpenDB uses the C++ standard set by `--cxxopt` (`-std=`) in the repository's `.bazelrc`.
+Its iterators follow the C++ standard library conventions.
 The classes are designed to be fast enough to base an application on without
 having to copy them into application-specific structures.
 
