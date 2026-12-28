@@ -99,7 +99,7 @@ class taVia : public taRef
    */
   bool hasPin() const override
   {
-    return (owner_) && (owner_->typeId() == tacPin);
+    return owner_ && (owner_->typeId() == tacPin);
   }
   taPin* getPin() const override { return reinterpret_cast<taPin*>(owner_); }
   void addToPin(taPin* in) override
@@ -116,7 +116,7 @@ class taVia : public taRef
    */
   bool hasNet() const override
   {
-    return (owner_) && (owner_->typeId() == frcNet);
+    return owner_ && (owner_->typeId() == frcNet);
   }
 
   void addToNet(frNet* in) override

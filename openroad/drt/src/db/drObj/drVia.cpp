@@ -87,28 +87,28 @@ odb::Rect drVia::getBBox() const
 template <class Archive>
 void drVia::serialize(Archive& ar, const unsigned int version)
 {
-  (ar) & boost::serialization::base_object<drRef>(*this);
-  (ar) & origin_;
-  (ar) & owner_;
-  (ar) & beginMazeIdx_;
-  (ar) & endMazeIdx_;
+  ar& boost::serialization::base_object<drRef>(*this);
+  ar & origin_;
+  ar & owner_;
+  ar & beginMazeIdx_;
+  ar & endMazeIdx_;
   serializeViaDef(ar, viaDef_);
   bool tmp = false;
   if (is_loading(ar)) {
-    (ar) & tmp;
+    ar & tmp;
     tapered_ = tmp;
-    (ar) & tmp;
+    ar & tmp;
     bottomConnected_ = tmp;
-    (ar) & tmp;
+    ar & tmp;
     topConnected_ = tmp;
 
   } else {
     tmp = tapered_;
-    (ar) & tmp;
+    ar & tmp;
     tmp = bottomConnected_;
-    (ar) & tmp;
+    ar & tmp;
     tmp = topConnected_;
-    (ar) & tmp;
+    ar & tmp;
   }
 }
 

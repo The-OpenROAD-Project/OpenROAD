@@ -30,9 +30,9 @@ class BalancerJobDescription : public JobDescription
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & boost::serialization::base_object<dst::JobDescription>(*this);
-    (ar) & worker_ip_;
-    (ar) & worker_port_;
+    ar& boost::serialization::base_object<dst::JobDescription>(*this);
+    ar & worker_ip_;
+    ar & worker_port_;
   }
   friend class boost::serialization::access;
 };

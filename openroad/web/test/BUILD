@@ -559,9 +559,27 @@ cc_test(
     ],
 )
 
+# GoogleTest assertions multiply analyzer paths in these two tests. Bound
+# exploration so each lint action fits the remote worker's 600 s limit.
+config_setting(
+    name = "quick_clang_tidy",
+    define_values = {"quick_clang_tidy": "true"},
+)
+
+ANALYZER_COPTS = select({
+    ":quick_clang_tidy": [
+        "-Xclang",
+        "-analyzer-config",
+        "-Xclang",
+        "max-nodes=20000",
+    ],
+    "//conditions:default": [],
+})
+
 cc_test(
     name = "request_handler_test",
     srcs = ["cpp/TestRequestHandler.cpp"],
+    copts = ANALYZER_COPTS,
     data = [
         "//test:nangate45_data",
     ],
@@ -602,6 +620,7 @@ cc_test(
 cc_test(
     name = "tile_generator_test",
     srcs = ["cpp/TestTileGenerator.cpp"],
+    copts = ANALYZER_COPTS,
     data = [
         "//test:nangate45_data",
     ],

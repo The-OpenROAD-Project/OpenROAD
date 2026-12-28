@@ -25,7 +25,7 @@
 #include "gc/FlexGC_impl.h"
 #include "utl/Logger.h"
 
-namespace drt {
+namespace drc {
 
 namespace {
 
@@ -347,4 +347,4 @@ gcNet* FlexGCWorker::getNet(frNet* net)
   return impl_->getNet(net);
 }
 
-}  // namespace drt
+}  // namespace drc

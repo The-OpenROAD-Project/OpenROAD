@@ -71,8 +71,8 @@ constexpr std::array<std::string_view, kNumOps> kOpNames = {
     "lut",
     "cell",
     // Tri-state.
-    "tribuf",
-    "tri_join",
+    "tri_net",
+    "tri_drive",
 };
 
 constexpr bool allNamed()
