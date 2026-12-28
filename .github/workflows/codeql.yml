@@ -13,7 +13,9 @@ permissions:
 jobs:
   analyze:
     name: Analyze ${{ matrix.language }}
-    if: github.repository_owner != 'The-OpenROAD-Project-private'
+    if: >-
+      github.event.repository.visibility == 'public' ||
+      (github.event_name == 'schedule' && github.repository == 'The-OpenROAD-Project/OpenROAD')
     runs-on: ubuntu-26.04
     permissions:
       actions: read

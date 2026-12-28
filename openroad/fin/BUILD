@@ -18,28 +18,44 @@ cc_library(
         "src/DensityFill.cpp",
         "src/DensityFill.h",
         "src/Finale.cpp",
-        "src/MakeFinale.cpp",
         "src/graphics.cpp",
         "src/graphics.h",
         "src/polygon.h",
-        ":swig",
-        ":tcl",
     ],
     hdrs = [
         "include/fin/Finale.h",
-        "include/fin/MakeFinale.h",
     ],
     includes = [
         "include",
     ],
     deps = [
-        "//:ord",
         "//openroad/odb/src/db",
         "//openroad/utl",
         "//openroad/web:core",
         "@boost.lexical_cast",
         "@boost.polygon",
         "@boost.property_tree",
+    ],
+)
+
+cc_library(
+    name = "ui",
+    srcs = [
+        "src/MakeFinale.cpp",
+        ":swig",
+        ":tcl",
+    ],
+    hdrs = [
+        "include/fin/MakeFinale.h",
+    ],
+    includes = [
+        "include",
+    ],
+    deps = [
+        ":fin",
+        "//:ord",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
         "@tcl_lang//:tcl",
     ],
 )

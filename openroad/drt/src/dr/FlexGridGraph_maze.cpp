@@ -6,6 +6,7 @@
 #include <bitset>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -78,41 +79,55 @@ void FlexGridGraph::printExpansion(const FlexWavefrontGrid& currGrid,
       "id {} parent_id {}\n", currGrid.getId(), currGrid.getParentId());
   dump_file_.flush();
 }
-std::optional<FlexWavefrontGrid> FlexGridGraph::expand(
-    FlexWavefrontGrid& currGrid,
-    const Node& currNode,
-    const Node& nextNode,
-    frMIdx gridX,
-    frMIdx gridY,
-    frMIdx gridZ,
-    frCoord edgeLength,
-    frLayer* layer,
-    const frDirEnum& dir,
-    const FlexMazeIdx& dstMazeIdx1,
-    const FlexMazeIdx& dstMazeIdx2,
-    const odb::Point& centerPt,
-    bool route_with_jumpers)
+FlexWavefrontGrid FlexGridGraph::expand(const FlexWavefrontGrid& currGrid,
+                                        const Node& currNode,
+                                        const Node& nextNode,
+                                        frMIdx gridX,
+                                        frMIdx gridY,
+                                        frMIdx gridZ,
+                                        frCoord edgeLength,
+                                        frLayer* layer,
+                                        const frDirEnum& dir,
+                                        const EstCostContext& estCtx,
+                                        const odb::Point& centerPt,
+                                        bool route_with_jumpers)
 {
   FlexMazeIdx nextIdx(gridX, gridY, gridZ);
+  // A planar step may cross pass-through nodes: stepLength spans the whole
+  // step and lastEdgeLength is the length of its last edge.
+  frCoord stepLength = edgeLength;
+  frCoord lastEdgeLength = edgeLength;
+  if (dir == frDirEnum::E || dir == frDirEnum::W) {
+    stepLength = std::abs(xCoords_[gridX] - xCoords_[currGrid.x()]);
+    lastEdgeLength = dir == frDirEnum::E
+                         ? xCoords_[gridX] - xCoords_[gridX - 1]
+                         : xCoords_[gridX + 1] - xCoords_[gridX];
+  } else if (dir == frDirEnum::N || dir == frDirEnum::S) {
+    stepLength = std::abs(yCoords_[gridY] - yCoords_[currGrid.y()]);
+    lastEdgeLength = dir == frDirEnum::N
+                         ? yCoords_[gridY] - yCoords_[gridY - 1]
+                         : yCoords_[gridY + 1] - yCoords_[gridY];
+  }
   // get cost
   const frCost nextEstCost
-      = getEstCost(FlexMazeIdx(currGrid.x(), currGrid.y(), currGrid.z()),
-                   dstMazeIdx1,
-                   dstMazeIdx2,
-                   dir,
-                   edgeLength);
-  const frCost nextPathCost = getNextPathCost(
-      currGrid, currNode, nextNode, dir, edgeLength, layer, route_with_jumpers);
-  odb::Point currPt;
-  getPoint(currPt, gridX, gridY);
-  frCoord currDist = odb::Point::manhattanDistance(currPt, centerPt);
+      = getEstCost(gridX, gridY, gridZ, dir, lastEdgeLength, estCtx);
+  const frCost nextPathCost = getNextPathCost(currGrid,
+                                              currNode,
+                                              nextNode,
+                                              dir,
+                                              nextIdx,
+                                              edgeLength,
+                                              layer,
+                                              route_with_jumpers);
+  const frCoord currDist = std::abs(xCoords_[gridX] - centerPt.x())
+                           + std::abs(yCoords_[gridY] - centerPt.y());
 
   // vlength calculation
   frCoord currVLengthX = 0;
   frCoord currVLengthY = 0;
   currGrid.getVLength(currVLengthX, currVLengthY);
-  auto nextVLengthX = currVLengthX;
-  auto nextVLengthY = currVLengthY;
+  frCoord nextVLengthX = currVLengthX;
+  frCoord nextVLengthY = currVLengthY;
   bool nextIsPrevViaUp = currGrid.isPrevViaUp();
   if (dir == frDirEnum::U || dir == frDirEnum::D) {
     nextVLengthX = 0;
@@ -123,24 +138,24 @@ std::optional<FlexWavefrontGrid> FlexGridGraph::expand(
     if (currVLengthX != std::numeric_limits<frCoord>::max()
         && currVLengthY != std::numeric_limits<frCoord>::max()) {
       if (dir == frDirEnum::W || dir == frDirEnum::E) {
-        nextVLengthX += edgeLength;
+        nextVLengthX += stepLength;
       } else {
-        nextVLengthY += edgeLength;
+        nextVLengthY += stepLength;
       }
     }
   }
 
   // tlength calculation
-  auto currTLength = currGrid.getTLength();
-  auto nextTLength = currTLength;
+  const frCoord currTLength = currGrid.getTLength();
+  frCoord nextTLength = currTLength;
   // if there was a turn, then add tlength
   if (currTLength != std::numeric_limits<frCoord>::max()) {
-    nextTLength += edgeLength;
+    nextTLength += stepLength;
   }
   // if current is a turn, then reset tlength
   if (currGrid.getLastDir() != frDirEnum::UNKNOWN
       && currGrid.getLastDir() != dir) {
-    nextTLength = edgeLength;
+    nextTLength = stepLength;
   }
   // if current is a via, then reset tlength
   if (dir == frDirEnum::U || dir == frDirEnum::D) {
@@ -161,38 +176,14 @@ std::optional<FlexWavefrontGrid> FlexGridGraph::expand(
           ? addWatermarkCosts(nextPathCost, nextEstCost)
           : nextPathCost + nextEstCost,
       currGrid.getBackTraceBuffer());
-  if (dir == frDirEnum::U || dir == frDirEnum::D) {
-    nextWavefrontGrid.resetLength();
-    if (dir == frDirEnum::U) {
-      nextWavefrontGrid.setPrevViaUp(false);
-    } else {
-      nextWavefrontGrid.setPrevViaUp(true);
-    }
-  }
   if (currGrid.getSrcTaperBox()
-      && currGrid.getSrcTaperBox()->contains(nextWavefrontGrid.x(),
-                                             nextWavefrontGrid.y(),
-                                             nextWavefrontGrid.z())) {
+      && currGrid.getSrcTaperBox()->contains(gridX, gridY, gridZ)) {
     nextWavefrontGrid.setSrcTaperBox(currGrid.getSrcTaperBox());
   }
-  // update wavefront buffer
-  auto tailDir = nextWavefrontGrid.shiftAddBuffer(dir);
-  // non-buffer enablement is faster for ripup all
-  // commit grid prev direction if needed
-  bool accepted = true;
-  if (tailDir != frDirEnum::UNKNOWN) {
-    const auto tailIdx = getTailIdx(nextIdx, nextWavefrontGrid);
-    const frMIdx tailNodeIdx = getIdx(tailIdx.x(), tailIdx.y(), tailIdx.z());
-    const frDirEnum existing
-        = static_cast<frDirEnum>(nodes_[tailNodeIdx].prevDir);
-    if (existing == frDirEnum::UNKNOWN) {
-      nodes_[tailNodeIdx].prevDir = static_cast<uint8_t>(tailDir);
-      dirtyPrevDirs_.push_back(tailNodeIdx);
-    } else if (existing != tailDir) {
-      accepted = false;
-    }
-  }
-  if (accepted && debug_) {
+  // update wavefront buffer (tail commitment is handled once in
+  // expandWavefront)
+  nextWavefrontGrid.shiftAddBuffer(dir);
+  if (debug_) {
     nextWavefrontGrid.setId(curr_id_++);
     nextWavefrontGrid.setParentId(currGrid.getId());
     printExpansion(nextWavefrontGrid, "Pushing");
@@ -205,24 +196,21 @@ std::optional<FlexWavefrontGrid> FlexGridGraph::expand(
               << nextWavefrontGrid.getCost() << " g "
               << nextWavefrontGrid.getPathCost() << "\n";
   }
-  if (!accepted) {
-    return std::nullopt;
-  }
   return nextWavefrontGrid;
 }
 
-std::optional<FlexWavefrontGrid> FlexGridGraph::expandWavefront(
-    FlexWavefrontGrid& currGrid,
-    frMIdx currNodeIdx,
-    const FlexMazeIdx& dstMazeIdx1,
-    const FlexMazeIdx& dstMazeIdx2,
-    const odb::Point& centerPt,
-    bool route_with_jumpers)
+bool FlexGridGraph::expandWavefront(const FlexWavefrontGrid& currGrid,
+                                    frMIdx currNodeIdx,
+                                    const EstCostContext& estCtx,
+                                    const odb::Point& centerPt,
+                                    bool route_with_jumpers,
+                                    FlexWavefrontGrid& nextOut)
 {
+  Node* const nodes = nodes_.data();
   const frMIdx currX = currGrid.x();
   const frMIdx currY = currGrid.y();
   const frMIdx currZ = currGrid.z();
-  const Node& currNode = nodes_[currNodeIdx];
+  const Node& currNode = nodes[currNodeIdx];
   uint8_t dirs = currNode.adjEdgeMask;
   const frDirEnum lastDir = currGrid.getLastDir();
   if (lastDir != frDirEnum::UNKNOWN) {
@@ -231,21 +219,45 @@ std::optional<FlexWavefrontGrid> FlexGridGraph::expandWavefront(
     dirs = static_cast<uint8_t>(dirs & ~oppBit);
   }
   if (dirs == 0) {
-    return std::nullopt;
+    return false;
   }
 
-  const frMIdx xSize = node_x_hi_ - node_x_lo_ + 1;
-  const frMIdx ySize = node_y_hi_ - node_y_lo_ + 1;
+  // The tail node and direction shifted out of the 2-step backtrace buffer
+  // depend only on currGrid, not the outgoing direction. Reject early if
+  // claimed, and commit an unclaimed tail only if a neighbor survives
+  // filtering.
+  static_assert(WAVEFRONTBUFFERSIZE == 2,
+                "Tail early-reject assumes 2-step wavefront backtrace buffer");
+  const frDirEnum tailDir = static_cast<frDirEnum>(
+      static_cast<unsigned int>(currGrid.getBackTraceBuffer())
+      >> static_cast<unsigned int>(WAVEFRONTBITSIZE - DIRBITSIZE));
+  frMIdx tailNodeIdx = -1;
+  bool tailCommitted = true;
+  if (tailDir != frDirEnum::UNKNOWN) {
+    frMIdx tailX = currX;
+    frMIdx tailY = currY;
+    frMIdx tailZ = currZ;
+    getPrevSearchGrid(tailX, tailY, tailZ, lastDir);
+    tailNodeIdx = getIdx(tailX, tailY, tailZ);
+    const frDirEnum existing
+        = static_cast<frDirEnum>(nodes[tailNodeIdx].prevDir);
+    if (existing == frDirEnum::UNKNOWN) {
+      tailCommitted = false;
+    } else if (existing != tailDir) {
+      return false;
+    }
+  }
+
   const bool isHorz = (getZDir(currZ) == dbTechLayerDir::HORIZONTAL);
   frLayer* const layer = getTech()->getLayer(getLayerNum(currZ));
-  const bool checkNdrDieBorder
-      = ndr_ != nullptr && !currNode.isSrc
+  const bool wideNdr
+      = ndr_ != nullptr
         && ndr_->getWidth(currZ) > static_cast<frCoord>(layer->getWidth());
-  const frCoord ndrHalfWidth
-      = checkNdrDieBorder ? ndr_->getWidth(currZ) / 2 : 0;
+  const frCoord ndrHalfWidth = wideNdr ? ndr_->getWidth(currZ) / 2 : 0;
 
   // The highest-ranked successor so far; the others are queued.
-  std::optional<FlexWavefrontGrid> best;
+  bool hasBest = false;
+  FlexWavefrontGrid best(0, 0, 0, 0, 0, false, 0, 0, 0, 0);
   while (dirs != 0) {
     const int bit = std::countr_zero(dirs);
     dirs = static_cast<uint8_t>(static_cast<unsigned int>(dirs)
@@ -263,24 +275,26 @@ std::optional<FlexWavefrontGrid> FlexGridGraph::expandWavefront(
         nextNodeIdx = getIdx(currX, currY, nextZ);
         edgeLength = zHeights_[currZ] - zHeights_[nextZ];
         break;
+      // A neighbor along the layer's line is the adjacent index; one on
+      // another line is looked up, since lines are stored apart.
       case frDirEnum::S:
         nextY = currY - 1;
-        nextNodeIdx = currNodeIdx - (isHorz ? xSize : 1);
+        nextNodeIdx = isHorz ? getIdx(currX, nextY, currZ) : currNodeIdx - 1;
         edgeLength = yCoords_[currY] - yCoords_[nextY];
         break;
       case frDirEnum::W:
         nextX = currX - 1;
-        nextNodeIdx = currNodeIdx - (isHorz ? 1 : ySize);
+        nextNodeIdx = isHorz ? currNodeIdx - 1 : getIdx(nextX, currY, currZ);
         edgeLength = xCoords_[currX] - xCoords_[nextX];
         break;
       case frDirEnum::E:
         nextX = currX + 1;
-        nextNodeIdx = currNodeIdx + (isHorz ? 1 : ySize);
+        nextNodeIdx = isHorz ? currNodeIdx + 1 : getIdx(nextX, currY, currZ);
         edgeLength = xCoords_[nextX] - xCoords_[currX];
         break;
       case frDirEnum::N:
         nextY = currY + 1;
-        nextNodeIdx = currNodeIdx + (isHorz ? xSize : 1);
+        nextNodeIdx = isHorz ? getIdx(currX, nextY, currZ) : currNodeIdx + 1;
         edgeLength = yCoords_[nextY] - yCoords_[currY];
         break;
       case frDirEnum::U:
@@ -292,11 +306,22 @@ std::optional<FlexWavefrontGrid> FlexGridGraph::expandWavefront(
         continue;
     }
 
-    const Node& nextNode = nodes_[nextNodeIdx];
-    if (nextNode.isSrc || nextNode.prevDir != 0) {
+    const Node& nextNode = nodes[nextNodeIdx];
+    // A planar step crosses pass-through nodes up to the next search stop.
+    frMIdx stopX = nextX;
+    frMIdx stopY = nextY;
+    const Node* stopNode = &nextNode;
+    if (!isSearchStop(nextNode)) {
+      getNextSearchGrid(stopX, stopY, nextZ, dir);
+      stopNode = &nodes[getIdx(stopX, stopY, nextZ)];
+    }
+    if (stopNode->isSrc || stopNode->prevDir != 0) {
       continue;
     }
-    if (checkNdrDieBorder) {
+    // A step that crosses pass-through nodes leaves a source on the same
+    // track, so it gets the same check as a step from a non-source node.
+    const bool crossed = stopNode != &nextNode;
+    if (wideNdr && (crossed || !currNode.isSrc)) {
       if ((dir == frDirEnum::N || dir == frDirEnum::S)
           && (xCoords_[currX] - ndrHalfWidth < dieBox_.xMin()
               || xCoords_[currX] + ndrHalfWidth > dieBox_.xMax())) {
@@ -309,133 +334,98 @@ std::optional<FlexWavefrontGrid> FlexGridGraph::expandWavefront(
       }
     }
 
-    const std::optional<FlexWavefrontGrid> next = expand(currGrid,
-                                                         currNode,
-                                                         nextNode,
-                                                         nextX,
-                                                         nextY,
-                                                         nextZ,
-                                                         edgeLength,
-                                                         layer,
-                                                         dir,
-                                                         dstMazeIdx1,
-                                                         dstMazeIdx2,
-                                                         centerPt,
-                                                         route_with_jumpers);
-    if (!next) {
-      continue;
+    if (!tailCommitted) {
+      nodes[tailNodeIdx].prevDir = static_cast<uint8_t>(tailDir);
+      dirtyPrevDirs_.push_back(tailNodeIdx);
+      tailCommitted = true;
     }
-    if (best && *next < *best) {
-      wavefront_.push(*next);
+
+    const FlexWavefrontGrid next = expand(currGrid,
+                                          currNode,
+                                          nextNode,
+                                          stopX,
+                                          stopY,
+                                          nextZ,
+                                          edgeLength,
+                                          layer,
+                                          dir,
+                                          estCtx,
+                                          centerPt,
+                                          route_with_jumpers);
+    if (hasBest && next < best) {
+      wavefront_.push(next);
     } else {
-      if (best) {
-        wavefront_.push(*best);
+      if (hasBest) {
+        wavefront_.push(best);
       }
       best = next;
+      hasBest = true;
     }
+  }
+  if (!hasBest) {
+    return false;
   }
   // Queuing the best successor would only have it popped next when it
-  // outranks the queue top. On a tie it is queued, so the queue decides.
-  if (best && !wavefront_.empty() && !(wavefront_.top() < *best)) {
-    wavefront_.push(*best);
-    best.reset();
+  // outranks the queue top. Otherwise replace the queue top in place and
+  // return the previous top directly as the next node to process.
+  if (!wavefront_.empty() && !wavefront_.outranksTop(best)) {
+    nextOut = wavefront_.replaceTop(best);
+    return true;
   }
-  return best;
+  nextOut = best;
+  return true;
 }
 
-frCost FlexGridGraph::getEstCost(const FlexMazeIdx& src,
-                                 const FlexMazeIdx& dstMazeIdx1,
-                                 const FlexMazeIdx& dstMazeIdx2,
-                                 const frDirEnum& dir,
-                                 frCoord edgeLength) const
+frCost FlexGridGraph::getEstCost(frMIdx nextX,
+                                 frMIdx nextY,
+                                 frMIdx nextZ,
+                                 frDirEnum dir,
+                                 frCoord edgeLength,
+                                 const EstCostContext& estCtx) const
 {
-  int gridX = src.x();
-  int gridY = src.y();
-  int gridZ = src.z();
-  getNextGrid(gridX, gridY, gridZ, dir);
+  const frCoord nextXCoord = xCoords_[nextX];
+  const frCoord nextYCoord = yCoords_[nextY];
+  const frCoord nextZHeight = zHeights_[nextZ];
+  const frCoord minCostX
+      = std::max({estCtx.dstX1 - nextXCoord, nextXCoord - estCtx.dstX2, 0});
+  const frCoord minCostY
+      = std::max({estCtx.dstY1 - nextYCoord, nextYCoord - estCtx.dstY2, 0});
+  const frCoord minCostZ = std::max({
+      estCtx.dstZHeight1 - nextZHeight,
+      nextZHeight - estCtx.dstZHeight2,
+      0,
+  });
+
   // bend cost
   int bendCnt = 0;
-  int forbiddenPenalty = 0;
-  odb::Point srcPoint, dstPoint1, dstPoint2;
-  getPoint(srcPoint, gridX, gridY);
-  getPoint(dstPoint1, dstMazeIdx1.x(), dstMazeIdx1.y());
-  getPoint(dstPoint2, dstMazeIdx2.x(), dstMazeIdx2.y());
-  frCoord minCostX = std::max(
-      {dstPoint1.x() - srcPoint.x(), srcPoint.x() - dstPoint2.x(), 0});
-  frCoord minCostY = std::max(
-      {dstPoint1.y() - srcPoint.y(), srcPoint.y() - dstPoint2.y(), 0});
-  frCoord minCostZ = std::max({getZHeight(dstMazeIdx1.z()) - getZHeight(gridZ),
-                               getZHeight(gridZ) - getZHeight(dstMazeIdx2.z()),
-                               0});
-
-  bendCnt += (minCostX && dir != frDirEnum::UNKNOWN && dir != frDirEnum::E
-              && dir != frDirEnum::W)
-                 ? 1
-                 : 0;
-  bendCnt += (minCostY && dir != frDirEnum::UNKNOWN && dir != frDirEnum::S
-              && dir != frDirEnum::N)
-                 ? 1
-                 : 0;
-  bendCnt += (minCostZ && dir != frDirEnum::UNKNOWN && dir != frDirEnum::U
-              && dir != frDirEnum::D)
-                 ? 1
-                 : 0;
-
-  // If we are on the destination layer we will have to wrong way jog or
-  // via up/down or down/up so add the cheapest of those to the estimate
-  if (src.z() == dstMazeIdx1.z() && dstMazeIdx1.z() == dstMazeIdx2.z()) {
+  if (dir != frDirEnum::UNKNOWN) {
+    bendCnt += (minCostX && dir != frDirEnum::E && dir != frDirEnum::W) ? 1 : 0;
+    bendCnt += (minCostY && dir != frDirEnum::S && dir != frDirEnum::N) ? 1 : 0;
+    bendCnt += (minCostZ && dir != frDirEnum::U && dir != frDirEnum::D) ? 1 : 0;
   }
 
-  odb::Point nextPoint;
-  getPoint(nextPoint, gridX, gridY);
   // avoid propagating to location that will cause forbidden via spacing to
   // boundary pin
-  bool isForbidden = false;
-  if (dstMazeIdx1.z() == dstMazeIdx2.z() && gridZ == dstMazeIdx1.z()) {
-    auto layerNum = (gridZ + 1) * 2;
-    auto layer = getTech()->getLayer(layerNum);
-    if (!router_cfg_->USENONPREFTRACKS || layer->isUnidirectional()) {
-      bool isH = layer->isHorizontal();
-      if (isH && dstMazeIdx1.y() == dstMazeIdx2.y()) {
-        auto gap = abs(nextPoint.y() - dstPoint1.y());
-        if (gap
-            && (layerNum - 2 < router_cfg_->BOTTOM_ROUTING_LAYER
-                || getTech()->isVia2ViaForbiddenLen(
-                    gridZ - 1, false, false, false, gap, ndr_))
-            && (layerNum + 2 > getTech()->getTopLayerNum()
-                || getTech()->isVia2ViaForbiddenLen(
-                    gridZ + 1, true, true, false, gap, ndr_))) {
-          isForbidden = true;
-        }
-      } else if (!isH && dstMazeIdx1.x() == dstMazeIdx2.x()) {
-        auto gap = abs(nextPoint.x() - dstPoint1.x());
-        if (gap
-            && (layerNum - 2 < router_cfg_->BOTTOM_ROUTING_LAYER
-                || getTech()->isVia2ViaForbiddenLen(
-                    gridZ - 1, false, false, true, gap, ndr_))
-            && (layerNum + 2 > getTech()->getTopLayerNum()
-                || getTech()->isVia2ViaForbiddenLen(
-                    gridZ + 1, true, true, true, gap, ndr_))) {
-          isForbidden = true;
-        }
-      }
-    }
-  }
-  if (isForbidden) {
-    if (drWorker_->getDRIter() >= 3) {
-      forbiddenPenalty = 2 * ggMarkerCost_ * edgeLength;
-    } else {
-      forbiddenPenalty = 2 * ggDRCCost_ * edgeLength;
+  int forbiddenPenalty = 0;
+  if (nextZ == estCtx.forbiddenZ) {
+    const frCoord gap = std::abs((estCtx.forbiddenIsH ? nextYCoord : nextXCoord)
+                                 - estCtx.forbiddenDstCoord);
+    if (gap != 0
+        && (!estCtx.checkLowerVia
+            || getTech()->isVia2ViaForbiddenLen(
+                nextZ - 1, false, false, !estCtx.forbiddenIsH, gap, ndr_))
+        && (!estCtx.checkUpperVia
+            || getTech()->isVia2ViaForbiddenLen(
+                nextZ + 1, true, true, !estCtx.forbiddenIsH, gap, ndr_))) {
+      forbiddenPenalty = estCtx.forbiddenMult * edgeLength;
     }
   }
   return (minCostX + minCostY + minCostZ + bendCnt + forbiddenPenalty);
 }
 
-frDirEnum FlexGridGraph::getLastDir(
-    const std::bitset<WAVEFRONTBITSIZE>& buffer) const
+frDirEnum FlexGridGraph::getLastDir(uint8_t buffer) const
 {
-  auto currDirVal = buffer.to_ulong() & 0b111u;
-  return static_cast<frDirEnum>(currDirVal);
+  return static_cast<frDirEnum>(buffer & 0b111u);
 }
 
 void FlexGridGraph::getNextGrid(frMIdx& gridX,
@@ -458,10 +448,39 @@ void FlexGridGraph::getPrevGrid(frMIdx& gridX,
   gridZ -= (dir == frDirEnum::U) - (dir == frDirEnum::D);
 }
 
+void FlexGridGraph::getNextSearchGrid(frMIdx& gridX,
+                                      frMIdx& gridY,
+                                      frMIdx& gridZ,
+                                      const frDirEnum dir) const
+{
+  getNextGrid(gridX, gridY, gridZ, dir);
+  if (dir == frDirEnum::U || dir == frDirEnum::D || dir == frDirEnum::UNKNOWN) {
+    return;
+  }
+  while (!isSearchStop(gridX, gridY, gridZ)) {
+    getNextGrid(gridX, gridY, gridZ, dir);
+  }
+}
+
+void FlexGridGraph::getPrevSearchGrid(frMIdx& gridX,
+                                      frMIdx& gridY,
+                                      frMIdx& gridZ,
+                                      const frDirEnum dir) const
+{
+  getPrevGrid(gridX, gridY, gridZ, dir);
+  if (dir == frDirEnum::U || dir == frDirEnum::D || dir == frDirEnum::UNKNOWN) {
+    return;
+  }
+  while (!isSearchStop(gridX, gridY, gridZ)) {
+    getPrevGrid(gridX, gridY, gridZ, dir);
+  }
+}
+
 frCost FlexGridGraph::getNextPathCost(const FlexWavefrontGrid& currGrid,
                                       const Node& currNode,
                                       const Node& nextNode,
                                       const frDirEnum& dir,
+                                      const FlexMazeIdx& stop,
                                       frCoord edgeLength,
                                       frLayer* layer,
                                       bool route_with_jumpers) const
@@ -472,12 +491,19 @@ frCost FlexGridGraph::getNextPathCost(const FlexWavefrontGrid& currGrid,
                                      currNode,
                                      nextNode,
                                      dir,
+                                     stop,
                                      edgeLength,
                                      layer,
                                      route_with_jumpers);
   }
-  return getNextPathCostImpl<false>(
-      currGrid, currNode, nextNode, dir, edgeLength, layer, route_with_jumpers);
+  return getNextPathCostImpl<false>(currGrid,
+                                    currNode,
+                                    nextNode,
+                                    dir,
+                                    stop,
+                                    edgeLength,
+                                    layer,
+                                    route_with_jumpers);
 }
 
 template <bool kWatermark>
@@ -485,6 +511,7 @@ frCost FlexGridGraph::getNextPathCostImpl(const FlexWavefrontGrid& currGrid,
                                           const Node& currNode,
                                           const Node& nextNode,
                                           const frDirEnum& dir,
+                                          const FlexMazeIdx& stop,
                                           frCoord edgeLength,
                                           frLayer* layer,
                                           bool route_with_jumpers) const
@@ -513,7 +540,7 @@ frCost FlexGridGraph::getNextPathCostImpl(const FlexWavefrontGrid& currGrid,
     if (currVLengthX == 0 && currVLengthY > 0) {
       isForbiddenVia2Via
           = getTech()->isVia2ViaForbiddenLen(gridZ,
-                                             !(currGrid.isPrevViaUp()),
+                                             !currGrid.isPrevViaUp(),
                                              !isCurrViaUp,
                                              false,
                                              currVLengthY,
@@ -522,32 +549,29 @@ frCost FlexGridGraph::getNextPathCostImpl(const FlexWavefrontGrid& currGrid,
     } else if (currVLengthX > 0 && currVLengthY == 0) {
       isForbiddenVia2Via
           = getTech()->isVia2ViaForbiddenLen(gridZ,
-                                             !(currGrid.isPrevViaUp()),
+                                             !currGrid.isPrevViaUp(),
                                              !isCurrViaUp,
                                              true,
                                              currVLengthX,
                                              ndr_);
       // check both x and y
     } else {
-      if (getTech()->isVia2ViaPRL(gridZ,
-                                  !(currGrid.isPrevViaUp()),
-                                  !isCurrViaUp,
-                                  false,
-                                  currVLengthY)
+      if (getTech()->isVia2ViaPRL(
+              gridZ, !currGrid.isPrevViaUp(), !isCurrViaUp, false, currVLengthY)
           || getTech()->isVia2ViaPRL(gridZ,
-                                     !(currGrid.isPrevViaUp()),
+                                     !currGrid.isPrevViaUp(),
                                      !isCurrViaUp,
                                      true,
                                      currVLengthX)) {
         isForbiddenVia2Via
             = getTech()->isVia2ViaForbiddenLen(gridZ,
-                                               !(currGrid.isPrevViaUp()),
+                                               !currGrid.isPrevViaUp(),
                                                !isCurrViaUp,
                                                false,
                                                currVLengthY,
                                                ndr_)
               || getTech()->isVia2ViaForbiddenLen(gridZ,
-                                                  !(currGrid.isPrevViaUp()),
+                                                  !currGrid.isPrevViaUp(),
                                                   !isCurrViaUp,
                                                   true,
                                                   currVLengthX,
@@ -555,13 +579,13 @@ frCost FlexGridGraph::getNextPathCostImpl(const FlexWavefrontGrid& currGrid,
       } else {
         isForbiddenVia2Via
             = getTech()->isVia2ViaForbiddenLen(gridZ,
-                                               !(currGrid.isPrevViaUp()),
+                                               !currGrid.isPrevViaUp(),
                                                !isCurrViaUp,
                                                false,
                                                currVLengthY,
                                                ndr_)
               && getTech()->isVia2ViaForbiddenLen(gridZ,
-                                                  !(currGrid.isPrevViaUp()),
+                                                  !currGrid.isPrevViaUp(),
                                                   !isCurrViaUp,
                                                   true,
                                                   currVLengthX,
@@ -644,12 +668,54 @@ frCost FlexGridGraph::getNextPathCostImpl(const FlexWavefrontGrid& currGrid,
                                               layer,
                                               useNDRCosts(currGrid),
                                               route_with_jumpers);
+  if (dir != frDirEnum::U && dir != frDirEnum::D) {
+    addPassThroughCosts<kWatermark>(
+        nextPathCost, currGrid, dir, stop, layer, route_with_jumpers);
+  }
 
   if constexpr (kWatermark) {
     // A saturated watermark edge must not wrap when added to the path.
     return saturateWatermarkCost(nextPathCost);
   } else {
     return nextPathCost;
+  }
+}
+
+template <bool kWatermark>
+void FlexGridGraph::addPassThroughCosts(
+    std::conditional_t<kWatermark, uint64_t, frCost>& pathCost,
+    const FlexWavefrontGrid& currGrid,
+    const frDirEnum dir,
+    const FlexMazeIdx& stop,
+    frLayer* layer,
+    const bool route_with_jumpers) const
+{
+  const frBox3D* src_taper = currGrid.getSrcTaperBox();
+  frMIdx x = currGrid.x();
+  frMIdx y = currGrid.y();
+  frMIdx z = currGrid.z();
+  getNextGrid(x, y, z, dir);
+  while (x != stop.x() || y != stop.y()) {
+    const Node& node = nodes_[getIdx(x, y, z)];
+    const bool use_ndr = ndr_ != nullptr
+                         && !(src_taper && src_taper->contains(x, y, z))
+                         && !(dstTaperBox_ && dstTaperBox_->contains(x, y, z));
+    const frMIdx prev_x = x;
+    const frMIdx prev_y = y;
+    getNextGrid(x, y, z, dir);
+    const frCoord length = std::abs(xCoords_[x] - xCoords_[prev_x])
+                           + std::abs(yCoords_[y] - yCoords_[prev_y]);
+    if constexpr (kWatermark) {
+      pathCost = saturateWatermarkCost(pathCost);
+    }
+    pathCost += getNodeEdgeCost<kWatermark>(node,
+                                            nodes_[getIdx(x, y, z)],
+                                            dir,
+                                            z,
+                                            length,
+                                            layer,
+                                            use_ndr,
+                                            route_with_jumpers);
   }
 }
 
@@ -820,24 +886,6 @@ frMIdx FlexGridGraph::getUpperBoundIndex(const frVector<frCoord>& tracks,
   return it - tracks.begin();
 }
 
-FlexMazeIdx FlexGridGraph::getTailIdx(const FlexMazeIdx& currIdx,
-                                      const FlexWavefrontGrid& currGrid) const
-{
-  int gridX = currIdx.x();
-  int gridY = currIdx.y();
-  int gridZ = currIdx.z();
-  auto backTraceBuffer = currGrid.getBackTraceBuffer();
-  for (int i = 0; i < WAVEFRONTBUFFERSIZE; ++i) {
-    int currDirVal
-        = backTraceBuffer.to_ulong()
-          - ((backTraceBuffer.to_ulong() >> DIRBITSIZE) << DIRBITSIZE);
-    frDirEnum currDir = static_cast<frDirEnum>(currDirVal);
-    backTraceBuffer >>= DIRBITSIZE;
-    getPrevGrid(gridX, gridY, gridZ, currDir);
-  }
-  return FlexMazeIdx(gridX, gridY, gridZ);
-}
-
 void FlexGridGraph::traceBackPath(const FlexWavefrontGrid& currGrid,
                                   std::vector<FlexMazeIdx>& path,
                                   std::vector<FlexMazeIdx>& root,
@@ -865,7 +913,7 @@ void FlexGridGraph::traceBackPath(const FlexWavefrontGrid& currGrid,
     if (currDir != prevDir) {
       path.emplace_back(currX, currY, currZ);
     }
-    getPrevGrid(currX, currY, currZ, currDir);
+    getPrevSearchGrid(currX, currY, currZ, currDir);
     prevDir = currDir;
   }
   // trace back according to grid prev dir
@@ -880,7 +928,7 @@ void FlexGridGraph::traceBackPath(const FlexWavefrontGrid& currGrid,
     if (currDir != prevDir) {
       path.emplace_back(currX, currY, currZ);
     }
-    getPrevGrid(currX, currY, currZ, currDir);
+    getPrevSearchGrid(currX, currY, currZ, currDir);
     prevDir = currDir;
   }
   // add final path to src, only add when path exists; no path exists (src =
@@ -896,19 +944,6 @@ void FlexGridGraph::traceBackPath(const FlexWavefrontGrid& currGrid,
                    std::max(ccMazeIdx2.y(), mi.y()),
                    std::max(ccMazeIdx2.z(), mi.z()));
   }
-}
-
-FlexWavefrontGrid FlexGridGraph::takeNext(
-    std::optional<FlexWavefrontGrid>& bypass)
-{
-  if (bypass) {
-    const FlexWavefrontGrid next = *bypass;
-    bypass.reset();
-    return next;
-  }
-  const FlexWavefrontGrid next = wavefront_.top();
-  wavefront_.pop();
-  return next;
 }
 
 bool FlexGridGraph::search(std::vector<FlexMazeIdx>& connComps,
@@ -948,6 +983,32 @@ bool FlexGridGraph::search(std::vector<FlexMazeIdx>& connComps,
                     std::max(dstMazeIdx2.z(), mi.z()));
   }
 
+  EstCostContext estCtx;
+  estCtx.dstX1 = xCoords_[dstMazeIdx1.x()];
+  estCtx.dstY1 = yCoords_[dstMazeIdx1.y()];
+  estCtx.dstX2 = xCoords_[dstMazeIdx2.x()];
+  estCtx.dstY2 = yCoords_[dstMazeIdx2.y()];
+  estCtx.dstZHeight1 = zHeights_[dstMazeIdx1.z()];
+  estCtx.dstZHeight2 = zHeights_[dstMazeIdx2.z()];
+  if (dstMazeIdx1.z() == dstMazeIdx2.z()) {
+    const frLayerNum layerNum = (dstMazeIdx1.z() + 1) * 2;
+    const frLayer* layer = getTech()->getLayer(layerNum);
+    if (!router_cfg_->USENONPREFTRACKS || layer->isUnidirectional()) {
+      const bool isH = layer->isHorizontal();
+      if ((isH && dstMazeIdx1.y() == dstMazeIdx2.y())
+          || (!isH && dstMazeIdx1.x() == dstMazeIdx2.x())) {
+        estCtx.forbiddenZ = dstMazeIdx1.z();
+        estCtx.forbiddenIsH = isH;
+        estCtx.forbiddenDstCoord = isH ? estCtx.dstY1 : estCtx.dstX1;
+        estCtx.checkLowerVia
+            = layerNum - 2 >= router_cfg_->BOTTOM_ROUTING_LAYER;
+        estCtx.checkUpperVia = layerNum + 2 <= getTech()->getTopLayerNum();
+        estCtx.forbiddenMult
+            = 2 * (drWorker_->getDRIter() >= 3 ? ggMarkerCost_ : ggDRCCost_);
+      }
+    }
+  }
+
   wavefront_.cleanup();
   // init wavefront
   odb::Point currPt;
@@ -968,7 +1029,7 @@ bool FlexGridGraph::search(std::vector<FlexMazeIdx>& connComps,
         std::numeric_limits<frCoord>::max(),
         currDist,
         0,
-        getEstCost(idx, dstMazeIdx1, dstMazeIdx2, frDirEnum::UNKNOWN, 0));
+        getEstCost(idx.x(), idx.y(), idx.z(), frDirEnum::UNKNOWN, 0, estCtx));
     if (ndr_ && router_cfg_->AUTO_TAPER_NDR_NETS) {
       auto it = mazeIdx2TaperBox.find(idx);
       if (it != mazeIdx2TaperBox.end()) {
@@ -981,16 +1042,22 @@ bool FlexGridGraph::search(std::vector<FlexMazeIdx>& connComps,
     }
     wavefront_.push(currGrid);
   }
-  // The successor to process next when it bypasses the queue.
-  std::optional<FlexWavefrontGrid> bypass;
-  while (bypass || !wavefront_.empty()) {
-    auto currGrid = takeNext(bypass);
+  // Next wavefront entry returned directly by expandWavefront (either a
+  // bypassing successor or the previous queue top from replaceTop).
+  FlexWavefrontGrid currGrid(0, 0, 0, 0, 0, false, 0, 0, 0, 0);
+  bool hasNext = false;
+  const Node* const nodes = nodes_.data();
+  while (hasNext || !wavefront_.empty()) {
+    if (!hasNext) {
+      currGrid = wavefront_.popTop();
+    }
     if (debug_) {
       printExpansion(currGrid, "Popping");
     }
     const frMIdx currNodeIdx = getIdx(currGrid.x(), currGrid.y(), currGrid.z());
-    const Node& currNode = nodes_[currNodeIdx];
+    const Node& currNode = nodes[currNodeIdx];
     if (currNode.prevDir != 0) {
+      hasNext = false;
       continue;
     }
     if (graphics_) {
@@ -1007,12 +1074,8 @@ bool FlexGridGraph::search(std::vector<FlexMazeIdx>& connComps,
       return true;
     }
     // expand and update wavefront
-    bypass = expandWavefront(currGrid,
-                             currNodeIdx,
-                             dstMazeIdx1,
-                             dstMazeIdx2,
-                             centerPt,
-                             route_with_jumpers);
+    hasNext = expandWavefront(
+        currGrid, currNodeIdx, estCtx, centerPt, route_with_jumpers, currGrid);
   }
   return false;
 }

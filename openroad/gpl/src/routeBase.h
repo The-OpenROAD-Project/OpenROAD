@@ -153,6 +153,18 @@ struct RouteBaseVars
   const float rcK1, rcK2, rcK3, rcK4;
 };
 
+// Mean congestion of the most congested 0.5%, 1%, 2% and 5% of a set of
+// ratios. Each share is rounded up to a whole number of ratios; all are zero
+// for an empty set.
+struct TopCongestion
+{
+  double top_half_percent = 0;
+  double top_one_percent = 0;
+  double top_two_percent = 0;
+  double top_five_percent = 0;
+};
+TopCongestion averageTopCongestion(std::vector<double> ratios);
+
 class RouteBase
 {
  public:

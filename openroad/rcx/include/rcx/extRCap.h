@@ -133,7 +133,6 @@ class extDistRCTable
 
   // -------------------------------------------------------------
 
- public:
   extDistRCTable(uint32_t distCnt);
   ~extDistRCTable();
 
@@ -331,7 +330,6 @@ class extDistWidthRCTable
   extDistRC* getRC_99(uint32_t mou, uint32_t w, uint32_t dw, uint32_t ds);
   extDistRCTable* getRuleTable(uint32_t mou, uint32_t w);
 
- public:
   bool _ouReadReverse = false;
   bool _over = false;
   uint32_t _layerCnt = 0;
@@ -449,7 +447,6 @@ class extMetRCTable
   extDistRC* getOverFringeRC_last(int met, int width);
   AthPool<extDistRC>* getRCPool();
 
- public:
   uint32_t _layerCnt;
   uint32_t _wireCnt;
   char _name[128];
@@ -970,7 +967,6 @@ class extLenOU  // assume cross-section on the z-direction
   void addOverOrUnderLen(int met, bool over, uint32_t len);
   void addOULen(int underMet, int overMet, uint32_t len);
 
- public:
   int _met;
   int _underMet;
   int _overMet;
@@ -1874,7 +1870,6 @@ class extMain
                        double totCC);
   uint32_t DefWires(extMainOptions* opt);
 
- public:
   // v2 ------------------------------------------------------------
   uint32_t _debug_net_id = 0;
 

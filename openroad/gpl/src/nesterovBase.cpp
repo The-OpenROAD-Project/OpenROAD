@@ -4469,7 +4469,7 @@ size_t NesterovBaseCommon::createCbkGCell(odb::dbInst* db_inst)
 {
   debugPrint(
       log_, GPL, "callbacks", 2, "NBC createCbkGCell {}", db_inst->getName());
-  Instance pb_inst(db_inst, pbc_.get(), log_);
+  Instance pb_inst(db_inst, pbc_.get());
 
   pb_insts_stor_.push_back(pb_inst);
   GCell gcell(&pb_insts_stor_.back());

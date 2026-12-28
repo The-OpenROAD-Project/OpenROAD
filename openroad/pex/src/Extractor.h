@@ -19,6 +19,7 @@
 #include "Network.h"
 #include "fsv/BlockShapes.h"
 #include "fsv/Stack.h"
+#include "odb/geom.h"
 #include "pex/ExtractOptions.h"
 
 namespace odb {

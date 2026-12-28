@@ -1,0 +1,38 @@
+VERSION 5.8 ;
+DIVIDERCHAR "/" ;
+BUSBITCHARS "[]" ;
+DESIGN lef58_min_area ;
+UNITS DISTANCE MICRONS 2000 ;
+DIEAREA ( 0 0 ) ( 40000 40000 ) ;
+PINS 6 ;
+    - a1 + NET n1 + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal2 ( -70 -70 ) ( 70 70 )
+        + FIXED ( 19190 5000 ) N ;
+    - b1 + NET n1 + DIRECTION OUTPUT + USE SIGNAL
+      + PORT
+        + LAYER metal4 ( -140 -140 ) ( 140 140 )
+        + FIXED ( 19190 30000 ) N ;
+    - a2 + NET n2 + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal2 ( -70 -70 ) ( 70 70 )
+        + FIXED ( 19950 5000 ) N ;
+    - b2 + NET n2 + DIRECTION OUTPUT + USE SIGNAL
+      + PORT
+        + LAYER metal4 ( -140 -140 ) ( 140 140 )
+        + FIXED ( 19950 30000 ) N ;
+    - a3 + NET n3 + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal2 ( -70 -70 ) ( 70 70 )
+        + FIXED ( 20710 5000 ) N ;
+    - b3 + NET n3 + DIRECTION OUTPUT + USE SIGNAL
+      + PORT
+        + LAYER metal4 ( -140 -140 ) ( 140 140 )
+        + FIXED ( 20710 30000 ) N ;
+END PINS
+NETS 3 ;
+    - n1 ( PIN a1 ) ( PIN b1 ) + USE SIGNAL ;
+    - n2 ( PIN a2 ) ( PIN b2 ) + USE SIGNAL ;
+    - n3 ( PIN a3 ) ( PIN b3 ) + USE SIGNAL ;
+END NETS
+END DESIGN

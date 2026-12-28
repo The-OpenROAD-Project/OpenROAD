@@ -11,5 +11,6 @@ cc_library(
     # `third-party/linenoise/` path prefix, so they write
     # `#include "linenoise.h"`.
     includes = ["."],
+    tags = ["no-lint"],
     visibility = ["//visibility:public"],
 )
