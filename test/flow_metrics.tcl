@@ -125,8 +125,6 @@ set metric_invariants {
 # is a bug in the flow, not in the check; the metric is held to its saved limit
 # until it is fixed, and the exception is removed with the fix.
 set metric_invariant_exceptions {
-  {ibex_sky130hd DRT::ANT::errors}
-  "one antenna violation survives the post-route antenna repair loop"
   {aes_nangate45 DRT::max_capacitance_slack}
   "max capacitance violated after routing"
 }
@@ -320,8 +318,8 @@ proc compare_metrics_files { test metrics_file metrics_limits_file } {
         lassign [dict get $metric_invariants $name] cmp_op limit
         # tclint-disable-next-line redundant-expr
         if { ![expr $value $cmp_op $limit] } {
-          fail "$name [format [metric_format $name] $value]\
-                [cmp_op_negated $cmp_op] $limit (sign-off invariant)"
+          # The raw value: a small violation would round to zero.
+          fail "$name $value [cmp_op_negated $cmp_op] $limit (sign-off invariant)"
         }
       } elseif { [dict exists $metrics_limits_dict $json_key] } {
         set limit [dict get $metrics_limits_dict $json_key]
@@ -619,18 +617,13 @@ proc save_flow_metric_limits_main { } {
 
 proc save_metric_limits { test lang } {
   global test_langs
-  # Don't require json until it is really needed.
-  package require json
 
   set metrics_file [test_metrics_result_file $test $test_langs($test)]
   set metrics_limits [test_metrics_limits_file $test]
   if { ![file exists $metrics_file] } {
     puts "Error: metrics file $metrics_file not found."
   } else {
-    set stream [open $metrics_file r]
-    set json_string [read $stream]
-    close $stream
-    if { ![catch { json::json2dict $json_string } metrics_dict] } {
+    if { ![catch { read_flat_json $metrics_file } metrics_dict] } {
       set limits_stream [open $metrics_limits w]
       puts $limits_stream "{"
       set first 1

@@ -69,5 +69,28 @@ check design "setup past its limit" {DRT::worst_slack_max -0.3}
 check design "antenna violation the limits accepted" {DRT::ANT::errors 1}
 check design "hold violation the limits accepted" {DRT::worst_slack_min -0.05}
 check design "max slew violated" {DRT::max_slew_slack -1}
-check ibex_sky130hd "named exception within its limit" {DRT::ANT::errors 1}
-check ibex_sky130hd "named exception past its limit" {DRT::ANT::errors 2}
+check design "small hold violation" {DRT::worst_slack_min -0.0014}
+
+# A made-up design, so the test does not depend on the real exceptions.
+dict set metric_invariant_exceptions {excepted DRT::ANT::errors} "for this test"
+check excepted "named exception within its limit" {DRT::ANT::errors 1}
+check excepted "named exception past its limit" {DRT::ANT::errors 2}
+
+# Saving limits from a run with violations writes the QoR limits and the named
+# exception, and never an invariant or an intermediate.
+proc check_save { test } {
+  global clean test_dir test_langs
+  set test_dir [make_result_test_dir "save_limits"]
+  file mkdir [file join $test_dir "results"]
+  set test_langs($test) "tcl"
+  write_json [test_metrics_result_file $test "tcl"] \
+    [dict merge $clean {DRT::ANT::errors 1 DRT::worst_slack_min -0.05}]
+  save_metric_limits $test "tcl"
+  puts "$test saved limits:"
+  dict for { key value } [read_flat_json [test_metrics_limits_file $test]] {
+    puts "  $key [format %.4g $value]"
+  }
+}
+
+check_save design
+check_save excepted
