@@ -4,11 +4,13 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <queue>
 #include <set>
 #include <string>
@@ -72,7 +74,7 @@ struct FlexDRViaData
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & halfViaEncArea;
+    ar & halfViaEncArea;
   }
   friend class boost::serialization::access;
 };
@@ -223,6 +225,7 @@ class FlexDR
                       IterationProgress& iter_prog);
   void optimizationFlow(const SearchRepairArgs& args,
                         IterationProgress& iter_prog);
+  friend class EndBatchTest;
 };
 
 class FlexDRFlow
@@ -324,7 +327,6 @@ class FlexDRMinAreaVio
   frCoord gapArea_ = 0;
 };
 
-class FlexGCWorker;
 class FlexDRWorker
 {
  public:
@@ -424,7 +426,7 @@ class FlexDRWorker
   void setBestMarkers() { bestMarkers_ = markers_; }
   void clearMarkers() { markers_.clear(); }
   void setInitNumMarkers(int in) { initNumMarkers_ = in; }
-  void setGCWorker(std::unique_ptr<FlexGCWorker> in)
+  void setGCWorker(std::unique_ptr<drc::FlexGCWorker> in)
   {
     gcWorker_ = std::move(in);
   }
@@ -474,7 +476,7 @@ class FlexDRWorker
     }
     auto it = owner2nets_.find(net);
     if (it != owner2nets_.end()) {
-      return &(it->second);
+      return &it->second;
     }
     return nullptr;
   }
@@ -490,7 +492,7 @@ class FlexDRWorker
   int getNumMarkers() const { return markers_.size(); }
   // The number of best markers the worker can fix.
   int getBestNumMarkers() const;
-  FlexGCWorker* getGCWorker() { return gcWorker_.get(); }
+  drc::FlexGCWorker* getGCWorker() { return gcWorker_.get(); }
   const FlexDRViaData* getViaData() const { return via_data_; }
   const FlexGridGraph& getGridGraph() const { return gridGraph_; }
   frUInt4 getWorkerMarkerCost() const { return workerMarkerCost_; }
@@ -503,6 +505,43 @@ class FlexDRWorker
   void writeUpdates(const std::string& file_name);
   void updateDesign(frDesign* design);
   std::string reloadedMain();
+  struct StagedAdd
+  {
+    std::unique_ptr<frShape> shape;
+    std::unique_ptr<frVia> via;
+    bool is_pwire{false};
+  };
+
+  struct StagedNet
+  {
+    drNet* dr_net{nullptr};
+    size_t begin{0};
+    size_t end{0};
+  };
+
+  struct EndPrepData
+  {
+    bool active{false};
+    frOrderedIdSet<frNet*> mod_nets;
+    frRegionQuery::NetPtrSet net_filter;
+    std::vector<StagedAdd> staged_adds;
+    std::vector<StagedNet> staged_nets;
+  };
+
+  struct EndBatchState
+  {
+    std::vector<frBlockObject*> hits;
+    frOrderedIdMap<frNet*, std::set<std::pair<odb::Point, frLayerNum>>>
+        bound_pts;
+  };
+
+  bool shouldEnd() const;
+  odb::Rect getEndQueryBox(const frDesign* design,
+                           const frRegionQuery::NetPtrSet& netFilter) const;
+  void prepareEnd(EndPrepData& prep);
+  void endCommitSerial(frDesign* design,
+                       EndPrepData& prep,
+                       EndBatchState& state);
   bool end(frDesign* design);
 
   utl::Logger* getLogger() { return logger_; }
@@ -618,7 +657,7 @@ class FlexDRWorker
   // gcWorker_ so it outlives it.
   DRWorkerGCContext gc_ctx_;
   // persistent gc worker
-  std::unique_ptr<FlexGCWorker> gcWorker_;
+  std::unique_ptr<drc::FlexGCWorker> gcWorker_;
 
   // on-the-fly access points that require adding access edges in the grid graph
   std::vector<odb::Point3D> specialAccessAPs_;
@@ -635,15 +674,7 @@ class FlexDRWorker
   int work_weight_{0};
 
   // hellpers
-  bool isRoutePatchWire(const frPatchWire* pwire) const;
-  bool isRouteVia(const frVia* via) const;
-  template <typename T>
-  bool isRouteApPathSeg(const T* ps) const
-  {
-    return ps->isApPathSeg()
-           && (isInitDR() ? getRouteBox().overlaps(ps->getApLoc())
-                          : getRouteBox().intersects(ps->getApLoc()));
-  }
+  bool isRouteObj(const frBlockObject* obj) const;
   // init
   void init(const frDesign* design);
   void initNets(const frDesign* design);
@@ -842,10 +873,10 @@ class FlexDRWorker
   void route_queue();
   void route_queue_main(std::queue<RouteQueueEntry>& rerouteQueue);
   bool route_queue_markersGrew(int num_routed);
-  void addMinAreaPatches_poly(gcNet* drcNet, drNet* net);
-  void cleanUnneededPatches_poly(gcNet* drcNet, drNet* net);
-  void modEolCosts_poly(gcNet* net, ModCostType modType);
-  void modEolCosts_poly(gcPin* shape, frLayer* layer, ModCostType modType);
+  void addMinAreaPatches_poly(drc::gcNet* drcNet, drNet* net);
+  void cleanUnneededPatches_poly(drc::gcNet* drcNet, drNet* net);
+  void modEolCosts_poly(drc::gcNet* net, ModCostType modType);
+  void modEolCosts_poly(drc::gcPin* shape, frLayer* layer, ModCostType modType);
   void modEolCost(frCoord low,
                   frCoord high,
                   frCoord line,
@@ -1150,7 +1181,9 @@ class FlexDRWorker
   void endGetModNets(frOrderedIdSet<frNet*>& modNets);
   void endRemoveNets(
       frDesign* design,
-      frOrderedIdSet<frNet*>& modNets,
+      const frOrderedIdSet<frNet*>& modNets,
+      const frRegionQuery::NetPtrSet& netFilter,
+      std::vector<frBlockObject*>& hits,
       frOrderedIdMap<frNet*, std::set<std::pair<odb::Point, frLayerNum>>>&
           boundPts);
   void endRemoveNets_pathSeg(
@@ -1159,13 +1192,8 @@ class FlexDRWorker
       std::set<std::pair<odb::Point, frLayerNum>>& boundPts);
   void endRemoveNets_via(frDesign* design, frVia* via);
   void endRemoveNets_patchWire(frDesign* design, frPatchWire* pwire);
-  void endAddNets(
-      frDesign* design,
-      frOrderedIdMap<frNet*, std::set<std::pair<odb::Point, frLayerNum>>>&
-          boundPts);
-  void endAddNets_pathSeg(frDesign* design, drPathSeg* pathSeg);
-  void endAddNets_via(frDesign* design, drVia* via);
-  void endAddNets_patchWire(frDesign* design, drPatchWire* pwire);
+  static std::optional<StagedAdd> stageAdd(drConnFig* conn_fig);
+  void commitStagedAdd(frDesign* design, frNet* net, StagedAdd& sa);
   void endAddNets_merge(frDesign* design,
                         frNet* net,
                         std::set<std::pair<odb::Point, frLayerNum>>& boundPts);
@@ -1219,6 +1247,8 @@ class FlexDRWorker
   template <class Archive>
   void serialize(Archive& ar, unsigned int version);
   friend class boost::serialization::access;
+  friend class EndBatchTest;
   friend class InterLayerCutSpacingTest;
+  friend class GCPatchCostTest;
 };
 }  // namespace drt

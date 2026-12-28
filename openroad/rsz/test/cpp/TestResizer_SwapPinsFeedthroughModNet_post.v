@@ -7,9 +7,9 @@ module top (clk,
  output out1;
  output out2;
 
+ wire c0;
  wire tap_out;
  wire src_net;
- wire c0;
 
  DFF_X1 drv_ff (.D(in1),
     .CK(clk),

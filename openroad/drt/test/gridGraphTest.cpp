@@ -7,12 +7,16 @@
 #include <memory>
 #include <queue>
 #include <random>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
 
 #include "db/drObj/drAccessPattern.h"
+#include "db/drObj/drFig.h"
+#include "db/drObj/drNet.h"
 #include "db/drObj/drPin.h"
+#include "db/drObj/drShape.h"
 #include "db/infra/frBox.h"
 #include "db/obj/frBlock.h"
 #include "db/obj/frBoundary.h"
@@ -28,9 +32,12 @@
 #include "fixture.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
+#include "gc/FlexGC.h"
 #include "gtest/gtest.h"
+#include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "rp/FlexRP.h"
 
 namespace drt {
 
@@ -145,6 +152,8 @@ class InterLayerCutSpacingTest : public Fixture
 
     for (frLayerNum l = 0; l <= tech->getTopLayerNum(); ++l) {
       tech->getLayer(l)->getInterLayerCutSpacingConstraintRef(false).assign(
+          tech->getTopLayerNum() + 1, nullptr);
+      tech->getLayer(l)->getInterLayerCutSpacingConstraintRef(true).assign(
           tech->getTopLayerNum() + 1, nullptr);
     }
     addInterLayerCutSpacing(7, 5, 200);
@@ -263,6 +272,192 @@ TEST_F(InterLayerCutSpacingTest, LowerCutBelowBottomGridLayerDoesNotUnderflow)
   FlexMazeIdx far_idx;
   ASSERT_TRUE(worker.getGridGraph().hasMazeIdx({800, 800}, 4));
   worker.getGridGraph().getMazeIdx(far_idx, {800, 800}, 4);
+  EXPECT_FALSE(worker.getGridGraph().hasFixedShapeCostAdj(
+      far_idx.x(), far_idx.y(), far_idx.z(), frDirEnum::U));
+}
+
+TEST_F(InterLayerCutSpacingTest, CutSpacingTableNegativePrlAppliesSecondSpacing)
+{
+  router_cfg->TOP_ROUTING_LAYER = 4;  // m2
+  makeCutClass(3, "VA", 100, 100);
+  auto* db_rule = odb::dbTechLayerCutSpacingTableDefRule::create(
+      db_tech->findLayer("v1"));
+  db_rule->setDefault(50);
+  db_rule->setPrlValid(true);
+  db_rule->setPrl(-120);
+  std::map<std::string, uint32_t> row_map{{"VA/END", 0}, {"VA/SIDE", 1}};
+  std::map<std::string, uint32_t> col_map{{"VA/END", 0}, {"VA/SIDE", 1}};
+  std::vector<std::vector<std::pair<int, int>>> table{
+      {{50, 250}, {50, 250}},
+      {{50, 250}, {50, 250}},
+  };
+  db_rule->setSpacingTable(table, row_map, col_map);
+  makeLef58CutSpcTbl(3, db_rule);
+
+  FlexRP rp(design.get(), logger.get(), router_cfg.get());
+  rp.main();
+
+  auto [macro, db_macro] = makeMacro("OBS_NEG_PRL", 0, 0, 1000, 1000);
+  makeMacroObs(macro, 350, 350, 450, 450, /*lNum=*/3);  // v1 cut at (400, 400)
+  makeInst("obs_neg_prl_inst", macro, db_macro);
+  initRegionQuery();
+
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  const odb::Rect box(0, 0, 1000, 1000);
+  worker.setRouteBox(box);
+  worker.setExtBox(box);
+  worker.setDrcBox(box);
+  worker.setRipupMode(RipUpMode::DRC);
+  initWorker(worker);
+
+  // Diagonal via at (600, 600) has dx=100, dy=100 => prl=-100 > -120 and
+  // dist^2 = 20000 in [50^2, 250^2), so SECOND spacing (250) must add cost.
+  FlexMazeIdx diag_idx;
+  ASSERT_TRUE(worker.getGridGraph().hasMazeIdx({600, 600}, 2));
+  worker.getGridGraph().getMazeIdx(diag_idx, {600, 600}, 2);
+  EXPECT_TRUE(worker.getGridGraph().hasFixedShapeCostAdj(
+      diag_idx.x(), diag_idx.y(), diag_idx.z(), frDirEnum::U));
+
+  // Diagonal via at (800, 800) has prl=-300 <= -120 => FIRST spacing (50).
+  FlexMazeIdx far_idx;
+  ASSERT_TRUE(worker.getGridGraph().hasMazeIdx({800, 800}, 2));
+  worker.getGridGraph().getMazeIdx(far_idx, {800, 800}, 2);
+  EXPECT_FALSE(worker.getGridGraph().hasFixedShapeCostAdj(
+      far_idx.x(), far_idx.y(), far_idx.z(), frDirEnum::U));
+}
+
+TEST_F(InterLayerCutSpacingTest,
+       CutSpacingTablePositivePrlUsesFirstSpacingBelowThreshold)
+{
+  router_cfg->TOP_ROUTING_LAYER = 4;  // m2
+  makeCutClass(3, "VA", 100, 100);
+  auto* db_rule = odb::dbTechLayerCutSpacingTableDefRule::create(
+      db_tech->findLayer("v1"));
+  db_rule->setDefault(50);
+  db_rule->setPrlValid(true);
+  db_rule->setPrl(60);
+  std::map<std::string, uint32_t> row_map{{"VA/END", 0}, {"VA/SIDE", 1}};
+  std::map<std::string, uint32_t> col_map{{"VA/END", 0}, {"VA/SIDE", 1}};
+  std::vector<std::vector<std::pair<int, int>>> table{
+      {{50, 250}, {50, 250}},
+      {{50, 250}, {50, 250}},
+  };
+  db_rule->setSpacingTable(table, row_map, col_map);
+  makeLef58CutSpcTbl(3, db_rule);
+
+  FlexRP rp(design.get(), logger.get(), router_cfg.get());
+  rp.main();
+
+  auto [macro, db_macro] = makeMacro("OBS_POS_PRL", 0, 0, 1000, 1000);
+  makeMacroObs(macro, 350, 410, 450, 510, /*lNum=*/3);
+  makeInst("obs_pos_prl_inst", macro, db_macro);
+  initRegionQuery();
+
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  const odb::Rect box(0, 0, 1000, 1000);
+  worker.setRouteBox(box);
+  worker.setExtBox(box);
+  worker.setDrcBox(box);
+  worker.setRipupMode(RipUpMode::DRC);
+  initWorker(worker);
+
+  // Via at (600, 400) has dx=100, dy=-40 => prl=40 <= 60 (positive but below
+  // rule PRL), so FIRST spacing (50) applies and dist=100 must not add cost.
+  FlexMazeIdx below_prl_idx;
+  ASSERT_TRUE(worker.getGridGraph().hasMazeIdx({600, 400}, 2));
+  worker.getGridGraph().getMazeIdx(below_prl_idx, {600, 400}, 2);
+  EXPECT_FALSE(worker.getGridGraph().hasFixedShapeCostAdj(
+      below_prl_idx.x(), below_prl_idx.y(), below_prl_idx.z(), frDirEnum::U));
+
+  // Via at (400, 200) has dx=-100, dy=160 => prl=100 > 60, so SECOND spacing
+  // (250) applies and dist=160 must add cost.
+  FlexMazeIdx above_prl_idx;
+  ASSERT_TRUE(worker.getGridGraph().hasMazeIdx({400, 200}, 2));
+  worker.getGridGraph().getMazeIdx(above_prl_idx, {400, 200}, 2);
+  EXPECT_TRUE(worker.getGridGraph().hasFixedShapeCostAdj(
+      above_prl_idx.x(), above_prl_idx.y(), above_prl_idx.z(), frDirEnum::U));
+}
+
+TEST_F(InterLayerCutSpacingTest,
+       InterLayerCutSpacingTableUsesSecondLayerViaCutClassAndPrl)
+{
+  router_cfg->TOP_ROUTING_LAYER = 6;  // m3
+  auto* tech = design->getTech();
+  // Remove legacy inter-layer spacing on v2->v1 so only LEF58 table applies.
+  tech->getLayer(5)->getInterLayerCutSpacingConstraintRef(false)[3] = nullptr;
+
+  // v1 (secondLayer) default via is 100x100 (VSML), while v2 default via is
+  // 200x200 (VLRG). Both cut classes exist on v1 so using v2's bbox on v1
+  // misclassifies v1 as VLRG instead of VSML.
+  makeCutClass(3, "VSML", 100, 100);
+  makeCutClass(3, "VLRG", 200, 200);
+  makeCutClass(5, "VLRG", 200, 200);
+  const auto* via2_large
+      = makeViaDef("via2_large", 5, {-100, -100}, {100, 100});
+  tech->getLayer(5)->setDefaultViaDef(via2_large);
+
+  auto* db_rule = odb::dbTechLayerCutSpacingTableDefRule::create(
+      db_tech->findLayer("v2"));
+  db_rule->setLayerValid(true);
+  db_rule->setSecondLayer(db_tech->findLayer("v1"));
+  db_rule->setDefault(50);
+  db_rule->setPrlValid(true);
+  db_rule->setPrl(0);
+  db_rule->addPrlEntry("VLRG", "VSML", -120);
+  std::map<std::string, uint32_t> col_map{{"VLRG/END", 0}, {"VLRG/SIDE", 1}};
+  std::map<std::string, uint32_t> row_map{
+      {"VSML/END", 0},
+      {"VSML/SIDE", 1},
+      {"VLRG/END", 2},
+      {"VLRG/SIDE", 3},
+  };
+  std::vector<std::vector<std::pair<int, int>>> table{
+      {{50, 250}, {50, 250}},  // (VLRG, VSML/END)
+      {{50, 250}, {50, 250}},  // (VLRG, VSML/SIDE)
+      {{50, 50}, {50, 50}},    // (VLRG, VLRG/END)
+      {{50, 50}, {50, 50}},    // (VLRG, VLRG/SIDE)
+  };
+  db_rule->setSpacingTable(table, row_map, col_map);
+  makeLef58CutSpcTbl(5, db_rule);
+
+  FlexRP rp(design.get(), logger.get(), router_cfg.get());
+  rp.main();
+
+  const auto* con
+      = tech->getLayer(5)->getLef58DefaultInterCutSpcTblConstraint();
+  ASSERT_NE(con, nullptr);
+  EXPECT_EQ(con->getDefaultSpacing(), (std::pair<frCoord, frCoord>{50, 250}));
+  EXPECT_EQ(con->getDefaultPrl(), -120);
+
+  auto [macro, db_macro] = makeMacro("OBS_INTER_TBL", 0, 0, 1000, 1000);
+  makeMacroObs(
+      macro, 300, 300, 500, 500, /*lNum=*/5);  // v2 200x200 at (400,400)
+  makeInst("obs_inter_tbl_inst", macro, db_macro);
+  initRegionQuery();
+
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  const odb::Rect box(0, 0, 1000, 1000);
+  worker.setRouteBox(box);
+  worker.setExtBox(box);
+  worker.setDrcBox(box);
+  worker.setRipupMode(RipUpMode::DRC);
+  initWorker(worker);
+
+  // v1 cut at (600, 600) is (550, 550)-(650, 650): dx=50, dy=50 => prl=-50
+  // (> -120) and dist^2=5000 in [50^2, 250^2), so cost must be added on v1.
+  FlexMazeIdx diag_idx;
+  ASSERT_TRUE(worker.getGridGraph().hasMazeIdx({600, 600}, 2));
+  worker.getGridGraph().getMazeIdx(diag_idx, {600, 600}, 2);
+  EXPECT_TRUE(worker.getGridGraph().hasFixedShapeCostAdj(
+      diag_idx.x(), diag_idx.y(), diag_idx.z(), frDirEnum::U));
+
+  // v1 cut at (800, 800) has dx=250, dy=250 => prl=-250 <= -120 => FIRST (50).
+  FlexMazeIdx far_idx;
+  ASSERT_TRUE(worker.getGridGraph().hasMazeIdx({800, 800}, 2));
+  worker.getGridGraph().getMazeIdx(far_idx, {800, 800}, 2);
   EXPECT_FALSE(worker.getGridGraph().hasFixedShapeCostAdj(
       far_idx.x(), far_idx.y(), far_idx.z(), frDirEnum::U));
 }
@@ -1015,6 +1210,198 @@ TEST_F(Fixture, PlanarRangeAndViaLookupOnSparseLines)
 #endif
   EXPECT_TRUE(graph.getValidIdx(1, 0, 0, v_idx));
   EXPECT_TRUE(graph.getValidIdx(0, 2, 1, v_idx));
+}
+
+class GCPatchCostTest : public Fixture
+{
+ protected:
+  void SetUp() override
+  {
+    auto* tech = design->getTech();
+    addLayer(tech, "v1", odb::dbTechLayerType::CUT);
+    addLayer(tech,
+             "m2",
+             odb::dbTechLayerType::ROUTING,
+             odb::dbTechLayerDir::VERTICAL);
+    addLayer(tech, "v2", odb::dbTechLayerType::CUT);
+    addLayer(tech,
+             "m3",
+             odb::dbTechLayerType::ROUTING,
+             odb::dbTechLayerDir::HORIZONTAL);
+
+    via1_ = makeViaDef("via1", 3, {-50, -50}, {50, 50});
+    tech->getLayer(3)->setDefaultViaDef(via1_);
+    const auto* via2 = makeViaDef("via2", 5, {-50, -50}, {50, 50});
+    tech->getLayer(5)->setDefaultViaDef(via2);
+    makeSimpleSpacingConstraint(2, 50);
+
+    for (frLayerNum l = 0; l <= tech->getTopLayerNum(); ++l) {
+      tech->getLayer(l)->getInterLayerCutSpacingConstraintRef(false).assign(
+          tech->getTopLayerNum() + 1, nullptr);
+    }
+    frBoundary boundary;
+    boundary.setPoints({{0, 0}, {2000, 0}, {2000, 2000}, {0, 2000}});
+    design->getTopBlock()->setBoundaries({boundary});
+
+    for (const frLayerNum lnum : {2, 4, 6}) {
+      design->getTopBlock()->addTrackPattern(
+          std::make_unique<frTrackPattern>(true, 0, 11, 200, lnum));
+      design->getTopBlock()->addTrackPattern(
+          std::make_unique<frTrackPattern>(false, 0, 11, 200, lnum));
+    }
+    router_cfg->BOTTOM_ROUTING_LAYER = 2;
+    router_cfg->TOP_ROUTING_LAYER = 6;
+  }
+
+  void initWorker(FlexDRWorker& worker) { worker.init(design.get()); }
+  void writeGCPatches(FlexDRWorker& worker)
+  {
+    worker.writeGCPatchesToDRWorker();
+  }
+  void addPathCost(FlexDRWorker& worker, drConnFig* fig)
+  {
+    worker.addPathCost(fig);
+  }
+  void subPathCost(FlexDRWorker& worker, drConnFig* fig)
+  {
+    worker.subPathCost(fig, false, true);
+  }
+  drc::FlexGCWorker* getGCWorker(FlexDRWorker& worker)
+  {
+    return worker.getGCWorker();
+  }
+  const std::vector<std::unique_ptr<drNet>>& getNets(const FlexDRWorker& worker)
+  {
+    return worker.getNets();
+  }
+
+  frViaDef* via1_{nullptr};
+};
+
+TEST_F(GCPatchCostTest, WriteGCPatchesAddsAndRipupRemovesShapeCostSymmetrically)
+{
+  // Give m1 a min-area constraint so FlexGC surgically adds a patch extending
+  // net1's 100x100 via enclosure (area 10,000 < 50,000) across adjacent tracks.
+  auto* tech = design->getTech();
+  auto min_area = std::make_unique<frAreaConstraint>(50000);
+  tech->getLayer(2)->setAreaConstraint(min_area.get());
+  tech->addUConstraint(std::move(min_area));
+
+  frNet* n1 = makeNet("n1");
+  makeVia(via1_, n1, {400, 400});
+  frNet* n2 = makeNet("n2");
+  makeVia(via1_, n2, {1600, 1600});
+  initRegionQuery();
+
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  const odb::Rect box(0, 0, 2000, 2000);
+  worker.setRouteBox(box);
+  worker.setExtBox(box);
+  worker.setDrcBox(box);
+  worker.setRipupMode(RipUpMode::DRC);
+  initWorker(worker);
+
+  drNet* dn1 = nullptr;
+  drNet* dn2 = nullptr;
+  for (const auto& u_net : getNets(worker)) {
+    if (u_net->getFrNet() == n1) {
+      dn1 = u_net.get();
+    } else if (u_net->getFrNet() == n2) {
+      dn2 = u_net.get();
+    }
+  }
+  ASSERT_NE(dn1, nullptr);
+  ASSERT_NE(dn2, nullptr);
+
+  drc::FlexGCWorker* gc = getGCWorker(worker);
+  gc->setTargetNet(dn1);
+  gc->setEnableSurgicalFix(true);
+  gc->main();
+  ASSERT_FALSE(gc->getPWires().empty());
+  const odb::Rect patch_bbox = gc->getPWires().front()->getBBox();
+
+  // Sample a grid node inside the surgical patch that was NOT covered by n1's
+  // original via enclosure.
+  FlexMazeIdx probe_idx;
+  bool found_probe = false;
+  const FlexGridGraph& graph = worker.getGridGraph();
+  frMIdx x_dim = 0;
+  frMIdx y_dim = 0;
+  frMIdx z_dim = 0;
+  graph.getDim(x_dim, y_dim, z_dim);
+  const frMIdx z0 = graph.getMazeZIdx(2);
+  auto planar_cost = [&](const FlexMazeIdx& idx) {
+    return idx.x() > 0
+               ? graph.getRouteShapeCostAdj(
+                     idx.x() - 1, idx.y(), idx.z(), frDirEnum::E, false)
+               : graph.getRouteShapeCostAdj(
+                     idx.x() + 1, idx.y(), idx.z(), frDirEnum::W, false);
+  };
+  for (frMIdx x = 0; x < x_dim && !found_probe; ++x) {
+    for (frMIdx y = 0; y < y_dim && !found_probe; ++y) {
+      odb::Point pt;
+      graph.getPoint(pt, x, y);
+      if (patch_bbox.intersects(pt) && planar_cost({x, y, z0}) == 0) {
+        probe_idx = {x, y, z0};
+        found_probe = true;
+      }
+    }
+  }
+  ASSERT_TRUE(found_probe);
+
+  writeGCPatches(worker);
+  gc->clearPWires();
+  EXPECT_EQ(planar_cost(probe_idx), 1);
+
+  // Add an overlapping n2 shape at probe_idx, then rip up n1: n1's subPathCost
+  // must remove only n1's patch cost without wiping out n2's cost.
+  odb::Point probe_pt;
+  graph.getPoint(probe_pt, probe_idx.x(), probe_idx.y());
+  auto n2_patch = std::make_unique<drPatchWire>();
+  n2_patch->setLayerNum(2);
+  n2_patch->setOrigin(probe_pt);
+  n2_patch->setOffsetBox({-50, -50, 50, 50});
+  n2_patch->addToNet(dn2);
+  addPathCost(worker, n2_patch.get());
+  ASSERT_EQ(planar_cost(probe_idx), 2);
+
+  for (const auto& fig : dn1->getRouteConnFigs()) {
+    subPathCost(worker, fig.get());
+  }
+  EXPECT_EQ(planar_cost(probe_idx), 1);
+
+  subPathCost(worker, n2_patch.get());
+  EXPECT_EQ(planar_cost(probe_idx), 0);
+}
+
+TEST_F(GCPatchCostTest, PatchWireOutsideGridLayersIsIgnoredInModPathCost)
+{
+  router_cfg->TOP_ROUTING_LAYER = 4;  // m2 (m3 layer 6 is outside grid)
+  frNet* n1 = makeNet("n1");
+  makeVia(via1_, n1, {400, 400});
+  initRegionQuery();
+
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  const odb::Rect box(0, 0, 2000, 2000);
+  worker.setRouteBox(box);
+  worker.setExtBox(box);
+  worker.setDrcBox(box);
+  worker.setRipupMode(RipUpMode::DRC);
+  initWorker(worker);
+
+  ASSERT_EQ(getNets(worker).size(), 1);
+  drNet* dn1 = getNets(worker).front().get();
+
+  auto pwire = std::make_unique<drPatchWire>();
+  pwire->setLayerNum(6);  // m3 > TOP_ROUTING_LAYER
+  pwire->setOrigin({400, 400});
+  pwire->setOffsetBox({-50, -50, 50, 50});
+  pwire->addToNet(dn1);
+
+  addPathCost(worker, pwire.get());
+  subPathCost(worker, pwire.get());
 }
 
 }  // namespace drt

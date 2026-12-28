@@ -1356,9 +1356,9 @@ void FlexDRConnectivityChecker::check(int iter)
         for (int idx = 0; idx < (int) adjVisited.size(); idx++) {
           if (!adjVisited[idx]) {
             if (idx < (int) netRouteObjs.size()) {
-              std::cout << *(netRouteObjs[idx]) << "\n";
+              std::cout << *netRouteObjs[idx] << "\n";
             } else if (idx - netRouteObjs.size() < netPins.size()) {
-              std::cout << *(netPins[idx - netRouteObjs.size()]) << "\n";
+              std::cout << *netPins[idx - netRouteObjs.size()] << "\n";
             }
           }
         }

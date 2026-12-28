@@ -14,6 +14,9 @@
   move-assignable.
 - Don't return by `const` value; it prevents moves.
 - Use C++ casts, not C-style casts.
+- Don't keep mutable state in globals, function-scope `static`s, or
+  `thread_local`: one process can host several OpenROAD instances. Make
+  it a member of the owning object.
 - In new code, name fields, locals, and parameters for what they hold
   (`overlap_lo`, `spacing_left`), not with a letter and a digit (`o1`,
   `a0`). A bound says which end it is: `xlo`/`xhi`, or `xl`/`xh` when

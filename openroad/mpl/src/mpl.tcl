@@ -10,6 +10,7 @@ sta::define_cmd_args "rtl_macro_placer" { -max_num_macro  max_num_macro \
                                           -coarsening_ratio coarsening_ratio \
                                           -large_net_threshold large_net_threshold \
                                           -min_channel_size min_channel_size \
+                                          -fence fence \
                                           -fence_lx   fence_lx \
                                           -fence_ly   fence_ly \
                                           -fence_ux   fence_ux \
@@ -21,7 +22,6 @@ sta::define_cmd_args "rtl_macro_placer" { -max_num_macro  max_num_macro \
                                           -fence_weight fence_weight \
                                           -boundary_weight boundary_weight \
                                           -notch_weight notch_weight \
-                                          -macro_blockage_weight macro_blockage_weight \
                                           -soft_blockage_weight soft_blockage_weight \
                                           -target_util   target_util \
                                           -min_ar  min_ar \
@@ -36,10 +36,9 @@ proc rtl_macro_placer { args } {
     keys {-max_num_macro -min_num_macro -max_num_inst -min_num_inst -tolerance \
          -max_num_level -coarsening_ratio -large_net_threshold \
          -min_channel_size \
-         -fence_lx -fence_ly -fence_ux -fence_uy \
+         -fence -fence_lx -fence_ly -fence_ux -fence_uy \
          -area_weight -outline_weight -wirelength_weight -guidance_weight -fence_weight \
          -boundary_weight -notch_weight \
-         -macro_blockage_weight \
          -soft_blockage_weight -target_util \
          -min_ar \
          -report_directory \
@@ -61,29 +60,72 @@ proc rtl_macro_placer { args } {
     set keys(-min_channel_size) [mpl::parse_min_channel_size $keys(-min_channel_size)]
   }
 
-  if {
-    [info exists flags(-pin_aware_channels)]
-    && ![info exists keys(-min_channel_size)]
-  } {
-    utl::error MPL 79 "-pin_aware_channels requires -min_channel_size to be set."
-  }
+  mpl::check_pin_aware_channels \
+    [info exists flags(-pin_aware_channels)] \
+    [info exists keys(-min_channel_size)]
 
-  if { [info exists keys(-macro_blockage_weight)] } {
-    if { [info exists keys(-soft_blockage_weight)] } {
-      utl::error MPL 69 "Cannot set -macro_blockage_weight along with\
-                         -soft_blockage_weight. Use only one of those keys."
+  if {
+    [info exists keys(-fence_lx)] || [info exists keys(-fence_ly)]
+    || [info exists keys(-fence_ux)] || [info exists keys(-fence_uy)]
+  } {
+    if { [info exists keys(-fence)] } {
+      utl::error MPL 90 "Cannot set -fence_lx/-fence_ly/-fence_ux/-fence_uy along\
+                         with -fence. Use only -fence."
     }
 
-    utl::warn MPL 70 "-macro_blockage_weight is deprecated, use\
-                      -soft_blockage_weight instead."
-    set keys(-soft_blockage_weight) $keys(-macro_blockage_weight)
+    utl::warn MPL 91 "-fence_lx/-fence_ly/-fence_ux/-fence_uy are deprecated, use\
+                      -fence instead."
+    set keys(-fence) {}
+
+    foreach key {-fence_lx -fence_ly -fence_ux -fence_uy} {
+      if { [info exists keys($key)] } {
+        lappend keys(-fence) $keys($key)
+      } else {
+        lappend keys(-fence) 0.0
+      }
+    }
   }
 
-  if { ![mpl::rtl_macro_placer_cmd [array get keys] [array get flags]] } {
-    return false
+  if { [info exists keys(-fence)] } {
+    set keys(-fence) [mpl::parse_fence $keys(-fence)]
   }
 
-  return true
+  mpl::place_macros [array get keys] [array get flags]
+}
+
+sta::define_cmd_args "check_macro_placement" { -min_channel_size min_channel_size \
+                                               -fence fence \
+                                               -target_util target_util \
+                                               -pin_aware_channels \
+                                             }
+proc check_macro_placement { args } {
+  sta::parse_key_args "check_macro_placement" args \
+    keys {-min_channel_size -fence -target_util} \
+    flags {-pin_aware_channels}
+
+  sta::check_argc_eq0 "check_macro_placement" $args
+
+  if { [ord::get_db_block] == "NULL" } {
+    utl::error MPL 87 "Could not check macro placement. No block found."
+  }
+
+  if { [info exists keys(-target_util)] } {
+    sta::check_positive_float "-target_util" $keys(-target_util)
+  }
+
+  if { [info exists keys(-min_channel_size)] } {
+    set keys(-min_channel_size) [mpl::parse_min_channel_size $keys(-min_channel_size)]
+  }
+
+  mpl::check_pin_aware_channels \
+    [info exists flags(-pin_aware_channels)] \
+    [info exists keys(-min_channel_size)]
+
+  if { [info exists keys(-fence)] } {
+    set keys(-fence) [mpl::parse_fence $keys(-fence)]
+  }
+
+  mpl::check_macro_placement [array get keys] [array get flags]
 }
 
 sta::define_cmd_args "place_macro" {-macro_name macro_name \
@@ -216,7 +258,27 @@ proc parse_min_channel_size { min_channel_size } {
     lassign $min_channel_size width height
   }
 
-  return [list $width $height]
+  # C++ reads the values as plain numbers, so return them without the braces a list could add.
+  return "$width $height"
+}
+
+proc check_pin_aware_channels { has_pin_aware has_min_channel } {
+  if { $has_pin_aware && !$has_min_channel } {
+    utl::error MPL 79 "-pin_aware_channels requires -min_channel_size to be set."
+  }
+}
+
+proc parse_fence { fence } {
+  if { [llength $fence] != 4 } {
+    utl::error MPL 92 "-fence must be a list of 4 values."
+  }
+
+  foreach value $fence {
+    sta::check_positive_float "-fence" $value
+  }
+
+  # C++ reads the values as plain numbers, so remove any quotes or braces around them.
+  return [join $fence]
 }
 
 proc parse_macro_name { cmd macro_name } {
@@ -239,6 +301,6 @@ proc mpl_debug { args } {
            -show_clusters_ids \
            -skip_steps -only_final_result} ;# checker off
 
-  mpl::set_debug_cmd [array get keys] [array get flags]
+  mpl::set_debug [array get keys] [array get flags]
 }
 }

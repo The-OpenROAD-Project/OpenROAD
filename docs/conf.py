@@ -89,6 +89,10 @@ exclude_patterns = [
     # `docs/main/docs` *is* this directory. Without this entry Sphinx
     # discovers every page twice. Do not remove.
     "main/docs",
+    # Read the Docs writes its HTML to `_readthedocs` in the repo root before
+    # it builds the PDF. sphinx-llm puts Markdown copies of the pages there,
+    # and the PDF build would read them as source pages through `docs/main`.
+    "main/_readthedocs",
     "md",  # manpage dir
     "man",  # manpage dir
     "cat",  # manpage dir

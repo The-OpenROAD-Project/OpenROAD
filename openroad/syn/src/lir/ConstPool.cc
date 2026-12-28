@@ -120,7 +120,7 @@ absl::StatusOr<ConstId> ConstPool::internBitString(std::string_view msb_first)
         return absl::InvalidArgumentError(
             absl::StrCat("z is not a constant value in '",
                          msb_first,
-                         "' (high-Z is modeled with kTribuf)"));
+                         "' (high-Z is modeled with kTriNet/kTriDrive)"));
       default:
         return absl::InvalidArgumentError(
             absl::StrCat("invalid binary digit in '", msb_first, "'"));

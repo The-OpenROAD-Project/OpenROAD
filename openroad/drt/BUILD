@@ -143,6 +143,7 @@ cc_library(
         "@boost.io",
         "@boost.polygon",
         "@boost.serialization",
+        "@boost.unordered",
     ],
 )
 
@@ -171,6 +172,7 @@ cc_library(
         "src/io/io.cpp",
         "src/io/io_parser_helper.cpp",
         "src/io/io_pin.cpp",
+        "src/makeGCOptions.cpp",
         "src/pa/FlexPA.cpp",
         "src/pa/FlexPA_acc_pattern.cpp",
         "src/pa/FlexPA_acc_point.cpp",
@@ -178,7 +180,6 @@ cc_library(
         "src/pa/FlexPA_row_pattern.cpp",
         "src/pa/FlexPA_unique.cpp",
         "src/rp/FlexRP.cpp",
-        "src/rp/FlexRP.h",
         "src/rp/FlexRP_init.cpp",
         "src/rp/FlexRP_prep.cpp",
         "src/ta/FlexTA.cpp",
@@ -196,9 +197,11 @@ cc_library(
         "src/dr/FlexGridGraph.h",
         "src/dr/FlexWavefront.h",
         "src/io/io.h",
+        "src/makeGCOptions.h",
         "src/pa/AbstractPAGraphics.h",
         "src/pa/FlexPA.h",
         "src/pa/FlexPA_unique.h",
+        "src/rp/FlexRP.h",
         "src/ta/AbstractTAGraphics.h",
         "src/ta/FlexTA.h",
     ],
@@ -234,6 +237,7 @@ cc_library(
         "@boost.io",
         "@boost.polygon",
         "@boost.serialization",
+        "@boost.unordered",
         "@openmp",
     ],
 )

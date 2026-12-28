@@ -23,6 +23,7 @@
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
 #include "gc/FlexGC.h"
+#include "makeGCOptions.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -206,22 +207,22 @@ void FlexPA::genAPCosted(
   const int rect_max = is_curr_layer_horz ? gtl::yh(rect) : gtl::xh(rect);
 
   switch (cost) {
-    case (frAccessPointEnum::OnGrid):
+    case frAccessPointEnum::OnGrid:
       genAPOnTrack(coords, track_coords, rect_min + offset, rect_max - offset);
       break;
 
       // frAccessPointEnum::Halfgrid not defined
 
-    case (frAccessPointEnum::Center):
+    case frAccessPointEnum::Center:
       genAPCentered(
           coords, base_layer_num, rect_min + offset, rect_max - offset);
       break;
 
-    case (frAccessPointEnum::EncOpt):
+    case frAccessPointEnum::EncOpt:
       genAPEnclosedBoundary(coords, rect, base_layer_num, is_curr_layer_horz);
       break;
 
-    case (frAccessPointEnum::NearbyGrid):
+    case frAccessPointEnum::NearbyGrid:
       genAPOnTrack(
           coords, track_coords, rect_min - nearby_dist, rect_min, true);
       genAPOnTrack(
@@ -607,28 +608,28 @@ odb::Point FlexPA::genEndPoint(
     }
   }
   switch (dir) {
-    case (frDirEnum::W):
+    case frDirEnum::W:
       if (is_block) {
         x = gtl::xl(rect) - pitch;
       } else {
         x -= step_size;
       }
       break;
-    case (frDirEnum::E):
+    case frDirEnum::E:
       if (is_block) {
         x = gtl::xh(rect) + pitch;
       } else {
         x += step_size;
       }
       break;
-    case (frDirEnum::S):
+    case frDirEnum::S:
       if (is_block) {
         y = gtl::yl(rect) - pitch;
       } else {
         y -= step_size;
       }
       break;
-    case (frDirEnum::N):
+    case frDirEnum::N:
       if (is_block) {
         y = gtl::yh(rect) + pitch;
       } else {
@@ -720,7 +721,8 @@ bool FlexPA::isPlanarViolationFree(frAccessPoint* ap,
                                    frLayer* layer)
 {
   // Runs the DRC Engine to check for any violations
-  FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
+  drc::FlexGCWorker design_rule_checker(
+      getTech(), logger_, makeGCOptions(*router_cfg_));
   design_rule_checker.setIgnoreMinArea();
   design_rule_checker.setIgnoreRectMinStep();
   design_rule_checker.setIgnoreCornerSpacing();
@@ -1079,7 +1081,8 @@ bool FlexPA::isViaViolationFree(frAccessPoint* ap,
                                 const odb::Point point)
 {
   // Runs the DRC Engine to check for any violations
-  FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
+  drc::FlexGCWorker design_rule_checker(
+      getTech(), logger_, makeGCOptions(*router_cfg_));
   design_rule_checker.setIgnoreMinArea();
   design_rule_checker.setIgnoreRectMinStep();
   design_rule_checker.setIgnoreLongSideEOL();

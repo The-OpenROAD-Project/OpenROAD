@@ -57,11 +57,12 @@ Legend:
 | --- | --- | --- | --- | --- |
 | Debian 12            | `Y` | `Y` | `Y` | `-` |
 | Debian 13            | `Y` | `Y` | `Y` | `-` |
+| Ubuntu 22.04         | `-` | `Y` | `Y` | `-` |
 | Ubuntu 24.04         | `Y` | `Y` | `Y` | `-` |
 | Ubuntu 26.04 (default) | `Y` | `Y` | `Y` | `-` |
 | RHEL / Rocky 8       | `Y` | `Y` | `Y` | `-` |
 | RHEL / Rocky 9       | `Y` | `Y` | `Y` | `-` |
-| RHEL / Rocky 10      | `Y` | `-` | `Y` | `-` |
+| RHEL / Rocky 10      | `Y` | `Y` | `Y` | `-` |
 | macOS                | `Y` | `-` | `Y` | `-` |
 | Windows 10 and above | `-` | `-` | `Y` | `Y` |
 
