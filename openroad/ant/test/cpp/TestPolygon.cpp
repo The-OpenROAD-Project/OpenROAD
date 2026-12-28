@@ -2,8 +2,10 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <memory>
+#include <utility>
 #include <vector>
 
+#include "AntennaCheckerImpl.hh"
 #include "Polygon.hh"
 #include "boost/polygon/polygon.hpp"
 #include "gtest/gtest.h"
@@ -44,10 +46,12 @@ std::vector<int> referenceFindNodesWithIntersection(const GraphNodes& nodes,
   }
   const Polygon& scaled_pol = obj[0];
   std::vector<int> ids;
-  for (int i = 0; i < static_cast<int>(nodes.size()); ++i) {
-    if (gtl::area(nodes[i]->pol & scaled_pol) > 0) {
-      ids.push_back(i);
+  int index = 0;
+  for (const auto& node : nodes) {
+    if (gtl::area(node->pol & scaled_pol) > 0) {
+      ids.push_back(index);
     }
+    ++index;
   }
   return ids;
 }
@@ -142,8 +146,9 @@ TEST(PolygonIntersectionTest, PolygonWithHole)
   ASSERT_EQ(extracted.size(), 1);
 
   GraphNodes nodes;
-  for (int i = 0; i < static_cast<int>(extracted.size()); ++i) {
-    nodes.push_back(std::make_unique<GraphNode>(i, false, extracted[i]));
+  int id = 0;
+  for (const Polygon& poly : extracted) {
+    nodes.push_back(std::make_unique<GraphNode>(id++, false, poly));
   }
 
   expectMatchesReference(nodes, makeRect(12, 12, 18, 18), {});
@@ -155,18 +160,20 @@ TEST(PolygonIntersectionTest, PolygonWithHole)
   EXPECT_FALSE(actual.empty());
   EXPECT_EQ(actual, ref);
 
-  Polygon keyhole = makePoly({{0, 0},
-                              {30, 0},
-                              {30, 30},
-                              {0, 30},
-                              {0, 15},
-                              {10, 15},
-                              {10, 20},
-                              {20, 20},
-                              {20, 10},
-                              {10, 10},
-                              {10, 15},
-                              {0, 15}});
+  Polygon keyhole = makePoly({
+      {0, 0},
+      {30, 0},
+      {30, 30},
+      {0, 30},
+      {0, 15},
+      {10, 15},
+      {10, 20},
+      {20, 20},
+      {20, 10},
+      {10, 10},
+      {10, 15},
+      {0, 15},
+  });
   GraphNodes keyhole_nodes;
   keyhole_nodes.push_back(std::make_unique<GraphNode>(0, false, keyhole));
   expectMatchesReference(keyhole_nodes, makeRect(12, 12, 18, 18), {});
