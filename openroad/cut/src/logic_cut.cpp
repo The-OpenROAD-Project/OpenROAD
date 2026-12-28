@@ -417,19 +417,10 @@ class StaNetlistInserter
   StaNetlistInserter(abc::Abc_Ntk_t* abc_network,
                      sta::dbNetwork* network,
                      sta::Instance* parent_instance,
-                     std::vector<sta::Net*>& primary_inputs,
-                     std::vector<sta::Net*>& primary_outputs,
+                     const std::vector<sta::Net*>& primary_inputs,
+                     const std::vector<sta::Net*>& primary_outputs,
                      utl::UniqueName& unique_name,
-                     utl::Logger* logger)
-      : abc_network_(abc_network),
-        network_(network),
-        parent_instance_(parent_instance),
-        primary_inputs_(primary_inputs),
-        primary_outputs_(primary_outputs),
-        unique_name_(unique_name),
-        logger_(logger)
-  {
-  }
+                     utl::Logger* logger);
 
   // Creates one sta instance per ABC node.
   void CreateInstances();
@@ -458,14 +449,37 @@ class StaNetlistInserter
   abc::Abc_Ntk_t* abc_network_;
   sta::dbNetwork* network_;
   sta::Instance* parent_instance_;
-  std::vector<sta::Net*>& primary_inputs_;
-  std::vector<sta::Net*>& primary_outputs_;
+  // The primary input and output nets of the cut by path name, which is the
+  // name their ABC nets carry.
+  std::unordered_map<std::string, sta::Net*> primary_nets_;
   utl::UniqueName& unique_name_;
   utl::Logger* logger_;
   std::unordered_map<abc::Abc_Obj_t*, sta::Instance*> instances_;
   std::unordered_map<abc::Abc_Obj_t*, sta::Net*> nets_;
   std::unordered_map<sta::Net*, odb::dbNet*> mod_net_to_flat_net_;
 };
+
+StaNetlistInserter::StaNetlistInserter(
+    abc::Abc_Ntk_t* abc_network,
+    sta::dbNetwork* network,
+    sta::Instance* parent_instance,
+    const std::vector<sta::Net*>& primary_inputs,
+    const std::vector<sta::Net*>& primary_outputs,
+    utl::UniqueName& unique_name,
+    utl::Logger* logger)
+    : abc_network_(abc_network),
+      network_(network),
+      parent_instance_(parent_instance),
+      unique_name_(unique_name),
+      logger_(logger)
+{
+  for (sta::Net* net : primary_inputs) {
+    primary_nets_[network_->pathName(net)] = net;
+  }
+  for (sta::Net* net : primary_outputs) {
+    primary_nets_[network_->pathName(net)] = net;
+  }
+}
 
 void StaNetlistInserter::CreateInstances()
 {
@@ -502,20 +516,6 @@ void StaNetlistInserter::CreateInstances()
 
 void StaNetlistInserter::CreateNets()
 {
-  std::unordered_map<std::string, sta::Net*> path_name_to_pi;
-  std::unordered_map<std::string, sta::Net*> path_name_to_po;
-
-  if (network_->hasHierarchy()) {
-    // In hierarchical designs `network->findNet(network->pathName(net))` might
-    // return nullptr due to name differences between `network->pathName(net)`
-    // and what `network->findNet()` expects. Use separate map instead
-    for (sta::Net* pi_net : primary_inputs_) {
-      path_name_to_pi[network_->pathName(pi_net)] = pi_net;
-    }
-    for (sta::Net* po_net : primary_outputs_) {
-      path_name_to_po[network_->pathName(po_net)] = po_net;
-    }
-  }
   // Get primary input and output nets
   for (int i = 0; i < abc::Abc_NtkObjNumMax(abc_network_); i++) {
     abc::Abc_Obj_t* node_obj = abc::Abc_NtkObj(abc_network_, i);
@@ -539,28 +539,14 @@ void StaNetlistInserter::CreateNets()
                      "PI/PO, please report this internal error");
     }
 
+    // The net the cut was extracted with, so that a new pin joins the same
+    // net, hierarchical or flat, as the pin it replaces.
     const std::string net_name = abc::Abc_ObjName(net_obj);
-    sta::Net* net = nullptr;
-    if (network_->hasHierarchy()) {
-      if (abc::Abc_ObjIsPo(node_obj)) {
-        if (auto po_it = path_name_to_po.find(net_name);
-            po_it != path_name_to_po.end()) {
-          net = po_it->second;
-        }
-      } else if (abc::Abc_ObjIsPi(node_obj)) {
-        if (auto pi_it = path_name_to_pi.find(net_name);
-            pi_it != path_name_to_pi.end()) {
-          net = pi_it->second;
-        }
-      }
-    } else {
-      net = network_->findNet(net_name);
-    }
-
-    if (!net) {
+    const auto primary_net = primary_nets_.find(net_name);
+    if (primary_net == primary_nets_.end()) {
       logger_->error(utl::CUT, 34, "Cannot find primary net {}", net_name);
     }
-    nets_[net_obj] = net;
+    nets_[net_obj] = primary_net->second;
   }
 
   for (int i = 0; i < abc::Abc_NtkObjNumMax(abc_network_); i++) {
@@ -759,12 +745,14 @@ void DeleteExistingLogicCut(sta::dbNetwork* network,
       }
     }
   }
-  for (const sta::Instance* instance : cut_instances) {
-    network->deleteInstance(const_cast<sta::Instance*>(instance));
-  }
-
+  // The nets go before the instances: a hierarchical net leads to its flat
+  // net through its pins.
   for (const sta::Net* net : nets_to_be_deleted) {
     network->deleteNet(const_cast<sta::Net*>(net));
+  }
+
+  for (const sta::Instance* instance : cut_instances) {
+    network->deleteInstance(const_cast<sta::Instance*>(instance));
   }
 }
 

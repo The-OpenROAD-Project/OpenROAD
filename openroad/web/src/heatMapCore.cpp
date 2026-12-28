@@ -738,14 +738,13 @@ void HeatMapDataSource::setXYMapGrid(const std::vector<int>& x_grid,
 
 void HeatMapDataSource::destroyMap()
 {
-  if (destroy_map_) {
+  if (destroy_map_.exchange(true)) {
     return;
   }
 
   debugPrint(
       logger_, utl::WEB, "HeatMap", 1, "{} - destroy map requested", name_);
 
-  destroy_map_ = true;
   redraw();
 }
 
@@ -770,10 +769,9 @@ void HeatMapDataSource::ensureMap()
 {
   absl::MutexLock lock(&ensure_mutex_);
 
-  if (destroy_map_) {
+  if (destroy_map_.exchange(false)) {
     debugPrint(logger_, utl::WEB, "HeatMap", 1, "{} - Destroying map", name_);
     clearMap();
-    destroy_map_ = false;
   }
 
   const bool build_map = map_[0][0] == nullptr;
@@ -935,9 +933,8 @@ void HeatMapDataSource::onShow()
 void HeatMapDataSource::onHide()
 {
   if (destroyMapOnNotVisible()) {
-    setIssueRedraw(false);
-    destroyMap();
-    setIssueRedraw(true);
+    // Not destroyMap(): a hidden map needs no redraw.
+    destroy_map_ = true;
   }
 }
 

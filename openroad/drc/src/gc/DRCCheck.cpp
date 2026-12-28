@@ -22,10 +22,9 @@
 #include "db/obj/frNet.h"
 #include "db/tech/frConstraint.h"
 #include "db/tech/frLayer.h"
+#include "drcBaseTypes.h"
 #include "drt-global.h"
-#include "frBaseTypes.h"
 #include "frDesign.h"
-#include "frRTree.h"  // IWYU pragma: keep (boost.geometry traits for odb::Rect)
 #include "gc/FlexGC.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
@@ -35,7 +34,7 @@
 
 using odb::dbTechLayerType;
 
-namespace drt {
+namespace drc {
 
 void getDRCMarkers(frDesign* design,
                    utl::Logger* logger,
@@ -294,4 +293,4 @@ void reportDRC(const frDesign* design,
   tool_category->writeTR(file_name);
 }
 
-}  // namespace drt
+}  // namespace drc

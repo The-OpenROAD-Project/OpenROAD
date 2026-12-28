@@ -5,7 +5,7 @@ import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { dom } from './setup-dom.js';
 
-const { TclCompleter } = await import('../../src/tcl-completer.js');
+const { TclCompleter } = await import('../../out/tcl-completer.js');
 
 // Mock WebSocketManager that returns canned responses.
 class MockWsManager {

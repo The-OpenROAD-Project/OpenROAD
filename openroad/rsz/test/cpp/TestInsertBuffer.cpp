@@ -3487,9 +3487,10 @@ TEST_F(TestInsertBuffer, BusBitTracePortName)
   ASSERT_NE(driver_pin, nullptr);
   dbModule* driver_module = driver_pin->getInst()->getModule();
   ASSERT_NE(driver_module, nullptr);
-  dbModNet* driver_mod_net = dbModNet::create(driver_module, "path\\/data[5]");
+  dbModNet* driver_mod_net = driver_pin->getModNet();
+  ASSERT_NE(driver_mod_net, nullptr);
   ASSERT_TRUE(driver_mod_net->getModBTerms().empty());
-  driver_pin->connect(driver_mod_net);
+  driver_mod_net->rename("path\\/data[5]");
 
   // Reserve the sanitized name in the module's Verilog namespace.
   dbInst* name_collision = dbInst::create(

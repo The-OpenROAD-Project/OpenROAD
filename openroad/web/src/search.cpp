@@ -110,6 +110,20 @@ void Search::inDbBPinDestroy(odb::dbBPin* pin)
   clearShapes();
 }
 
+void Search::inDbBTermPostConnect(odb::dbBTerm* bterm)
+{
+  if (!bterm->getBPins().empty()) {
+    clearShapes();
+  }
+}
+
+void Search::inDbBTermPostDisConnect(odb::dbBTerm* bterm, odb::dbNet* net)
+{
+  if (!bterm->getBPins().empty()) {
+    clearShapes();
+  }
+}
+
 void Search::inDbFillCreate(odb::dbFill* fill)
 {
   clearFills();

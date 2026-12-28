@@ -18,6 +18,7 @@
 #include "cut/abc_library_factory.h"
 #include "cut/logic_cut.h"
 #include "cut/logic_extractor.h"
+#include "db_sta/dbNetwork.hh"
 #include "db_sta/dbReadVerilog.hh"
 #include "db_sta/dbSta.hh"
 #include "gmock/gmock.h"
@@ -118,13 +119,10 @@ class AbcTest : public tst::Fixture
 
   void LoadVerilog(const std::string& file_name,
                    const std::string& top = "top",
-                   bool hierarchy = false)
+                   const bool hierarchy = false)
   {
     // Assumes module name is "top" and clock name is "clk"
     sta::dbNetwork* network = sta_->getDbNetwork();
-    if (hierarchy) {
-      network->setHierarchy();
-    }
     ord::dbVerilogNetwork verilog_network(sta_.get());
 
     sta::VerilogReader verilog_reader(&verilog_network);
@@ -132,6 +130,9 @@ class AbcTest : public tst::Fixture
 
     ord::dbLinkDesign(
         top.c_str(), &verilog_network, db_.get(), &logger_, hierarchy);
+    if (hierarchy) {
+      sta_->getDbNetwork()->setHierarchy();
+    }
 
     sta_->postReadDb(db_.get());
 
@@ -746,6 +747,70 @@ TEST_F(AbcTest, InsertingMappedLogicCutDoesNotThrow)
   utl::UniqueName unique_name;
   EXPECT_NO_THROW(cut.InsertMappedAbcNetwork(
       mapped_abc_network.get(), abc_library, network, unique_name, &logger_));
+}
+
+// In a design linked with hierarchy every net of the cut is a hierarchical
+// net with a flat net.  The new cells join both, and a net inside the cut is
+// deleted in both.
+TEST_F(AbcTest, InsertingMappedLogicCutKeepsHierarchicalNetsConsistent)
+{
+  AbcLibraryFactory factory(&logger_);
+  factory.AddDbSta(sta_.get());
+  AbcLibrary abc_library = factory.Build();
+
+  LoadVerilog(
+      testPath("internal_net_extract.v"), /*top=*/"top", /*hierarchy=*/true);
+
+  sta::dbNetwork* network = sta_->getDbNetwork();
+  sta::Vertex* flop_input_vertex = nullptr;
+  for (sta::Vertex* vertex : sta_->endpoints()) {
+    if (std::string(vertex->name(network)) == "output_flop/D") {
+      flop_input_vertex = vertex;
+    }
+  }
+  ASSERT_NE(flop_input_vertex, nullptr);
+
+  odb::dbBlock* block = db_->getChip()->getBlock();
+  ASSERT_NE(block->findNet("and_output"), nullptr);
+  ASSERT_NE(block->getTopModule()->getModNet("and_output"), nullptr);
+
+  LogicExtractorFactory logic_extractor(sta_.get(), &logger_);
+  logic_extractor.AppendEndpoint(flop_input_vertex);
+  LogicCut cut = logic_extractor.BuildLogicCut(abc_library);
+
+  utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> mapped_abc_network
+      = cut.BuildMappedAbcNetwork(abc_library, network, &logger_);
+
+  utl::UniqueName unique_name;
+  cut.InsertMappedAbcNetwork(
+      mapped_abc_network.get(), abc_library, network, unique_name, &logger_);
+
+  // The net inside the cut is gone in both views.
+  EXPECT_EQ(block->findNet("and_output"), nullptr);
+  EXPECT_EQ(block->getTopModule()->getModNet("and_output"), nullptr);
+
+  // The cell that now drives the flop is on the hierarchical net and the flat
+  // net of the cell it replaced.
+  odb::dbITerm* flop_input = block->findITerm("output_flop/D");
+  ASSERT_NE(flop_input, nullptr);
+  odb::dbNet* flop_net = flop_input->getNet();
+  odb::dbModNet* flop_mod_net = flop_input->getModNet();
+  ASSERT_NE(flop_net, nullptr);
+  ASSERT_NE(flop_mod_net, nullptr);
+  odb::dbITerm* driver = flop_net->getFirstOutput();
+  ASSERT_NE(driver, nullptr);
+  EXPECT_EQ(driver->getModNet(), flop_mod_net);
+
+  // The inputs of the cut have a new load each, on both nets.
+  for (const char* input : std::array{"a", "b"}) {
+    odb::dbModNet* input_mod_net = block->getTopModule()->getModNet(input);
+    ASSERT_NE(input_mod_net, nullptr);
+    ASSERT_EQ(input_mod_net->getITerms().size(), 1);
+    odb::dbITerm* load = *input_mod_net->getITerms().begin();
+    EXPECT_EQ(load->getNet(), block->findNet(input));
+  }
+
+  EXPECT_NO_THROW(network->checkAxioms());
 }
 
 TEST_F(AbcTest,

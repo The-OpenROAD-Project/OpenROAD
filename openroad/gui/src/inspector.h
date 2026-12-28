@@ -231,7 +231,7 @@ class Inspector : public QDockWidget
 
   void showCommandsMenu(const QPoint& pos);
 
- private:
+ private:  // NOLINT(readability-redundant-access-specifiers)
   void handleAction(QWidget* action);
 
   void adjustHeaders();

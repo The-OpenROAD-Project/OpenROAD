@@ -4,7 +4,7 @@
 import './setup-dom.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { TimingWidget } from '../../src/timing-widget.js';
+import { TimingWidget } from '../../out/timing-widget.js';
 
 // Build an app stub that records every websocketManager.request call and lets
 // each test control the response per message type, plus a mutable selection.

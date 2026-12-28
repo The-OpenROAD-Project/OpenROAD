@@ -12,16 +12,16 @@
 namespace syn::test {
 namespace {
 
-using ::syn::lir::attributesSurviveLowering;
+using ::syn::lir::aliasMayNameNet;
 using ::syn::lir::driverCarriesNetProtection;
 using ::syn::lir::isInstanceOp;
 using ::syn::lir::isLoopPair;
 using ::syn::lir::isReserved;
 using ::syn::lir::isSignedOp;
+using ::syn::lir::isSink;
 using ::syn::lir::isStateIn;
 using ::syn::lir::isStateOut;
 using ::syn::lir::isStorageOut;
-using ::syn::lir::isTriState;
 using ::syn::lir::isWiring;
 using ::syn::lir::kNumOps;
 using ::syn::lir::Op;
@@ -45,8 +45,8 @@ TEST(OpTest, EveryOpHasAUniqueName)
   EXPECT_EQ(opName(Op::kAnd), "and");
   EXPECT_EQ(opName(Op::kRegOut), "reg_out");
   EXPECT_EQ(opName(Op::kCell), "cell");
-  EXPECT_EQ(opName(Op::kTribuf), "tribuf");
-  EXPECT_EQ(opName(Op::kTriJoin), "tri_join");
+  EXPECT_EQ(opName(Op::kTriNet), "tri_net");
+  EXPECT_EQ(opName(Op::kTriDrive), "tri_drive");
 }
 
 TEST(OpTest, ExhaustivePredicateSetsAcrossAllOps)
@@ -55,26 +55,29 @@ TEST(OpTest, ExhaustivePredicateSetsAcrossAllOps)
   const std::set<Op> state_in = {Op::kRegIn, Op::kLoopIn, Op::kMemIn};
   const std::set<Op> storage_out = {Op::kRegOut, Op::kMemOut};
   const std::set<Op> loop_pair = {Op::kLoopOut, Op::kLoopIn};
-  const std::set<Op> reserved = {
+  const std::set<Op> reserved
+      = {Op::kMemOut, Op::kMemIn, Op::kMemRead, Op::kMemWrite};
+  const std::set<Op> wiring
+      = {Op::kSlice, Op::kConcat, Op::kReplicate, Op::kZext, Op::kSext};
+  const std::set<Op> instance = {Op::kInst, Op::kCell, Op::kRegOut, Op::kLut};
+  const std::set<Op> net_prot
+      = {Op::kPi, Op::kTriNet, Op::kRegOut, Op::kCell, Op::kFan, Op::kBuf};
+  const std::set<Op> no_alias_name = {
+      Op::kPi,
+      Op::kPo,
+      Op::kInst,
+      Op::kConst,
+      Op::kUndriven,
+      Op::kRegOut,
+      Op::kRegIn,
+      Op::kLoopOut,
+      Op::kLoopIn,
+      Op::kTriNet,
+      Op::kTriDrive,
       Op::kMemOut,
       Op::kMemIn,
       Op::kMemRead,
       Op::kMemWrite,
-  };
-  const std::set<Op> wiring = {
-      Op::kSlice,
-      Op::kConcat,
-      Op::kReplicate,
-      Op::kZext,
-      Op::kSext,
-  };
-  const std::set<Op> instance = {Op::kInst, Op::kCell, Op::kRegOut, Op::kLut};
-  const std::set<Op> net_prot = {
-      Op::kPi,
-      Op::kRegOut,
-      Op::kCell,
-      Op::kFan,
-      Op::kBuf,
   };
   const std::set<Op> signed_ops = {
       Op::kSext,
@@ -85,22 +88,10 @@ TEST(OpTest, ExhaustivePredicateSetsAcrossAllOps)
       Op::kAshr,
       Op::kSpow,
   };
-  const std::set<Op> survives_lowering = {
-      Op::kPi,
-      Op::kPo,
-      Op::kRegOut,
-      Op::kLoopOut,
-      Op::kBuf,
-      Op::kFan,
-      Op::kInst,
-      Op::kLut,
-      Op::kCell,
-  };
-  const std::set<Op> tri_state = {Op::kTribuf, Op::kTriJoin};
 
   int signed_count = 0;
   for (int i = 0; i < kNumOps; ++i) {
-    const auto op = static_cast<Op>(i);
+    const Op op = static_cast<Op>(i);
     SCOPED_TRACE(opName(op));
     signed_count += isSignedOp(op) ? 1 : 0;
     EXPECT_EQ(isStateOut(op), state_out.contains(op));
@@ -111,14 +102,16 @@ TEST(OpTest, ExhaustivePredicateSetsAcrossAllOps)
     EXPECT_EQ(isWiring(op), wiring.contains(op));
     EXPECT_EQ(isInstanceOp(op), instance.contains(op));
     EXPECT_EQ(driverCarriesNetProtection(op), net_prot.contains(op));
+    EXPECT_EQ(aliasMayNameNet(op), !no_alias_name.contains(op));
     EXPECT_EQ(isSignedOp(op), signed_ops.contains(op));
+    EXPECT_EQ(isSink(op),
+              isStateIn(op) || op == Op::kPo || op == Op::kTriDrive);
     EXPECT_EQ(
         signednessOf(op),
         signed_ops.contains(op) ? Signedness::kSigned : Signedness::kUnsigned);
-    EXPECT_EQ(attributesSurviveLowering(op), survives_lowering.contains(op));
-    EXPECT_EQ(isTriState(op), tri_state.contains(op));
   }
   EXPECT_EQ(signed_count, 7);
+  EXPECT_FALSE(aliasMayNameNet(Op::kNumOps));
 }
 
 }  // namespace

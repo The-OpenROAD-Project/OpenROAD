@@ -24,6 +24,7 @@ cc_test(
         "empty_cut_set.v",
         "hierarchical_cut.v",
         "hierarchical_cut_const_across_modules.v",
+        "internal_net_extract.v",
         "side_outputs_extract.v",
         "side_outputs_extract_logic_depth.v",
         "simple_and_gate_extract.v",
@@ -35,6 +36,7 @@ cc_test(
     deps = [
         "//openroad/cut",
         "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
         "//openroad/dbSta:dbReadVerilog",
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
@@ -66,6 +68,7 @@ cc_test(
         "empty_cut_set.v",
         "hierarchical_cut.v",
         "hierarchical_cut_const_across_modules.v",
+        "internal_net_extract.v",
         "side_outputs_extract.v",
         "side_outputs_extract_logic_depth.v",
         "simple_and_gate_extract.v",
@@ -77,6 +80,7 @@ cc_test(
     deps = [
         "//openroad/cut",
         "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
         "//openroad/dbSta:dbReadVerilog",
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
