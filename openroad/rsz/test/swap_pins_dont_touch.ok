@@ -30,12 +30,10 @@ Iteration |   Area    | Resized | Buffers | Nets repaired | Remaining
 [DEBUG RSZ-swap_pins_move] REJECT SwapPinsMove U4: Net net1 is "don't touch"
 [DEBUG RSZ-swap_pins_move] REJECT SwapPinsMove U3/ZN: Already swapped U3
        9* |       0 |       5 |        0 |      0 |     1 |   +46.2% |   -0.019 |       -0.0 |      2 | y2
-      10* |       0 |       5 |        0 |      0 |     1 |   +46.2% |   -0.019 |       -0.0 |      2 | y2
-      10* |       0 |       5 |        0 |      0 |     1 |   +46.2% |   -0.019 |       -0.0 |      2 | y2
-      10* |       0 |       5 |        0 |      0 |     1 |   +46.2% |   -0.019 |       -0.0 |      2 | y2
+       9* |       0 |       5 |        0 |      0 |     1 |   +46.2% |   -0.019 |       -0.0 |      2 | y2
       10+ |       0 |       5 |        0 |      0 |     1 |   +46.2% |   -0.019 |       -0.0 |      1 | y2
 [DEBUG RSZ-swap_pins_move] REJECT SwapPinsMove U5/ZN: Already swapped U5
-      11+ |       0 |       5 |        0 |      0 |     1 |   +46.2% |   -0.019 |       -0.0 |      1 | y2
+      10+ |       0 |       5 |        0 |      0 |     1 |   +46.2% |   -0.019 |       -0.0 |      1 | y2
     final |       0 |       5 |        0 |      0 |     1 |   +46.2% |   -0.019 |       -0.0 |      1 | y2
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0051] Resized 5 instances: 5 up, 0 up match, 0 down, 0 VT
