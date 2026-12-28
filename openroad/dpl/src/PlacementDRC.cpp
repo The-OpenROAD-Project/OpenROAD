@@ -56,9 +56,9 @@ odb::Rect transformEdgeRect(const odb::Rect& edge_rect,
   transform.apply(result);
   return result;
 }
-odb::Rect getQueryRect(const odb::Rect& edge_box,
-                       const int spc,
-                       const bool is_vertical_edge)
+static odb::Rect getQueryRect(const odb::Rect& edge_box,
+                              const int spc,
+                              const bool is_vertical_edge)
 {
   odb::Rect query_rect(edge_box);
   if (is_vertical_edge) {
@@ -72,10 +72,10 @@ odb::Rect getQueryRect(const odb::Rect& edge_box,
 }
 // True if edge2 faces edge1: it points the opposite way and lies on the
 // outward side of edge1, so the cells are side by side, not back to back.
-bool isFacing(const odb::dbMasterEdgeType::EdgeDir dir1,
-              const odb::Rect& edge1_box,
-              const odb::dbMasterEdgeType::EdgeDir dir2,
-              const odb::Rect& edge2_box)
+static bool isFacing(const odb::dbMasterEdgeType::EdgeDir dir1,
+                     const odb::Rect& edge1_box,
+                     const odb::dbMasterEdgeType::EdgeDir dir2,
+                     const odb::Rect& edge2_box)
 {
   switch (dir1) {
     case odb::dbMasterEdgeType::RIGHT:
