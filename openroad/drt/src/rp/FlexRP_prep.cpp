@@ -23,6 +23,7 @@
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
 #include "gc/FlexGC.h"
+#include "makeGCOptions.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -135,7 +136,7 @@ void FlexRP::prep_minStepViasCheck()
     // add to polygon edges
     testPin->addPolygonEdges(tmpEdges);
     // check gc minstep violations
-    drc::FlexGCWorker worker(tech_, logger_, router_cfg_);
+    drc::FlexGCWorker worker(tech_, logger_, makeGCOptions(*router_cfg_));
     worker.checkMinStep(testPin);
     const auto& markers = worker.getMarkers();
     if (!markers.empty()) {
@@ -338,6 +339,7 @@ void FlexRP::prep_cutSpcTbl()
             dbRule->isCenterToCenter(cutClass1, cutClass1));
         con->setDefaultCenterAndEdge(
             dbRule->isCenterAndEdge(cutClass1, cutClass1));
+        con->setDefaultPrl(dbRule->getPrlEntry(cutClass1, cutClass1));
       }
       if (layer->hasLef58DefaultInterCutSpcTblConstraint()) {
         const auto con = layer->getLef58DefaultInterCutSpcTblConstraint();
@@ -346,7 +348,7 @@ void FlexRP::prep_cutSpcTbl()
             = tech_->getLayer(dbRule->getSecondLayer()->getName());
         viaDef = secondLayer->getDefaultViaDef();
         if (viaDef != nullptr) {
-          tmpBx = via.getCutBBox();
+          tmpBx = frVia(viaDef).getCutBBox();
           frString cutClass2;
           const auto cutClassIdx2
               = secondLayer->getCutClassIdx(tmpBx.minDXDY(), tmpBx.maxDXDY());
@@ -366,6 +368,7 @@ void FlexRP::prep_cutSpcTbl()
               dbRule->isCenterToCenter(cutClass1, cutClass2));
           con->setDefaultCenterAndEdge(
               dbRule->isCenterAndEdge(cutClass1, cutClass2));
+          con->setDefaultPrl(dbRule->getPrlEntry(cutClass1, cutClass2));
         }
       }
     }
@@ -815,7 +818,7 @@ std::set<const frConstraint*> FlexRP::getMinStepViolConstraints(
   // add to polygon edges
   testPin->addPolygonEdges(tmpEdges);
   // check gc minstep violations
-  drc::FlexGCWorker worker(tech_, logger_, router_cfg_);
+  drc::FlexGCWorker worker(tech_, logger_, makeGCOptions(*router_cfg_));
   if (checkLef58) {
     worker.checkLef58MinStep(testPin);
   } else {

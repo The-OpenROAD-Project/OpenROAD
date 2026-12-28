@@ -471,8 +471,22 @@ class dbNetwork : public ConcreteNetwork
   void findConstantNets();
   bool portMsbFirst(std::string_view port_name, std::string_view cell_name);
   ObjectId getDbNwkObjectId(const odb::dbObject* object) const;
-  // The flat net of net for connect(); errors if net is not a flat net.
-  odb::dbNet* flatNetForConnect(const Net* net) const;
+  // The flat net or the hierarchical net that net is, for connect(); errors
+  // if it is neither.
+  void netsForConnect(const Net* net,
+                      odb::dbNet*& flat_net,
+                      odb::dbModNet*& mod_net) const;
+  // Connects term to mod_net, which also puts it on the flat net of mod_net,
+  // or to flat_net when mod_net is null.
+  template <typename Term>
+  void connectToNets(Term* term,
+                     odb::dbNet* flat_net,
+                     odb::dbModNet* mod_net) const;
+  // A new top-level port on flat_net, or on mod_net and its flat net when
+  // mod_net is not null.
+  odb::dbBTerm* makeBTermForConnect(const char* port_name,
+                                    odb::dbNet* flat_net,
+                                    odb::dbModNet* mod_net) const;
   // A new flat net for a connection from pin, named in its parent instance.
   odb::dbNet* makeFlatNetOf(odb::dbITerm* pin, const char* base_name);
   double dbuToMeters(int dist) const;

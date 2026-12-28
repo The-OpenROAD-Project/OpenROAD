@@ -24,11 +24,12 @@
 #include "db/tech/frConstraint.h"
 #include "db/tech/frLayer.h"
 #include "db/tech/frTechObject.h"
+#include "drcBaseTypes.h"
 #include "drt-global.h"
 #include "drt_compat.h"
-#include "frBaseTypes.h"
 #include "frDesign.h"
 #include "gc/FlexGC.h"
+#include "gc/GCOptions.h"
 #include "gc/GCRouteContext.h"
 #include "odb/db.h"
 
@@ -87,7 +88,7 @@ class FlexGCWorker::Impl
   Impl();  // for serialization
   Impl(frTechObject* techIn,
        utl::Logger* logger,
-       RouterConfiguration* router_cfg,
+       GCOptions options,
        const GCRouteContext* route_ctx,
        FlexGCWorker* gcWorkerIn);
   frLayerNum getMinLayerNum()  // inclusive
@@ -141,7 +142,7 @@ class FlexGCWorker::Impl
  private:
   frTechObject* tech_;
   utl::Logger* logger_;
-  RouterConfiguration* router_cfg_;
+  const GCOptions options_;
   const GCRouteContext* route_ctx_;
 
   odb::Rect extBox_;

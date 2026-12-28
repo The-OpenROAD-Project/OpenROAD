@@ -26,9 +26,8 @@
 #include "db/obj/frShape.h"
 #include "db/obj/frTerm.h"
 #include "db/obj/frVia.h"
-#include "frBaseTypes.h"
+#include "drcBaseTypes.h"
 #include "frDesign.h"
-#include "frProfileTask.h"
 #include "frRegionQuery.h"
 #include "gc/FlexGC_impl.h"
 #include "odb/dbTransform.h"
@@ -297,7 +296,7 @@ gcNet* FlexGCWorker::Impl::initDRObj(drConnFig* obj, gcNet* currNet)
     if (pathSeg->isTapered()) {
       currNet->addTaperedRect(box, pathSeg->getLayerNum() / 2 - 1);
     } else if (pathSeg->hasNet() && pathSeg->getNet()->hasNDR()
-               && router_cfg_->AUTO_TAPER_NDR_NETS) {
+               && options_.auto_taper_ndr_nets) {
       currNet->addNonTaperedRect(box, pathSeg->getLayerNum() / 2 - 1);
     }
   } else if (obj->typeId() == drcVia) {
@@ -310,7 +309,7 @@ gcNet* FlexGCWorker::Impl::initDRObj(drConnFig* obj, gcNet* currNet)
       if (via->isTapered()) {
         currNet->addTaperedRect(box, layerNum / 2 - 1);
       } else if (via->hasNet() && via->getNet()->hasNDR()
-                 && router_cfg_->AUTO_TAPER_NDR_NETS) {
+                 && options_.auto_taper_ndr_nets) {
         currNet->addNonTaperedRect(box, layerNum / 2 - 1);
       }
       currNet->addPolygon(box, layerNum, via->getNet()->isFixed());
@@ -330,7 +329,7 @@ gcNet* FlexGCWorker::Impl::initDRObj(drConnFig* obj, gcNet* currNet)
       if (via->isTapered()) {
         currNet->addTaperedRect(box, layerNum / 2 - 1);
       } else if (via->hasNet() && via->getNet()->hasNDR()
-                 && router_cfg_->AUTO_TAPER_NDR_NETS) {
+                 && options_.auto_taper_ndr_nets) {
         currNet->addNonTaperedRect(box, layerNum / 2 - 1);
       }
       currNet->addPolygon(box, layerNum, via->getNet()->isFixed());
@@ -355,7 +354,7 @@ gcNet* FlexGCWorker::Impl::initRouteObj(frBlockObject* obj, gcNet* currNet)
     if (pathSeg->isTapered()) {
       currNet->addTaperedRect(box, pathSeg->getLayerNum() / 2 - 1);
     } else if (pathSeg->hasNet() && pathSeg->getNet()->hasNDR()
-               && router_cfg_->AUTO_TAPER_NDR_NETS) {
+               && options_.auto_taper_ndr_nets) {
       currNet->addNonTaperedRect(box, pathSeg->getLayerNum() / 2 - 1);
     }
   } else if (obj->typeId() == frcVia) {
@@ -374,7 +373,7 @@ gcNet* FlexGCWorker::Impl::initRouteObj(frBlockObject* obj, gcNet* currNet)
       if (via->isTapered()) {
         currNet->addTaperedRect(box, layerNum / 2 - 1);
       } else if (via->hasNet() && via->getNet()->hasNDR()
-                 && router_cfg_->AUTO_TAPER_NDR_NETS) {
+                 && options_.auto_taper_ndr_nets) {
         currNet->addNonTaperedRect(box, layerNum / 2 - 1);
       }
       currNet->addPolygon(box, layerNum);
@@ -400,7 +399,7 @@ gcNet* FlexGCWorker::Impl::initRouteObj(frBlockObject* obj, gcNet* currNet)
       if (via->isTapered()) {
         currNet->addTaperedRect(box, layerNum / 2 - 1);
       } else if (via->hasNet() && via->getNet()->hasNDR()
-                 && router_cfg_->AUTO_TAPER_NDR_NETS) {
+                 && options_.auto_taper_ndr_nets) {
         currNet->addNonTaperedRect(box, layerNum / 2 - 1);
       }
       currNet->addPolygon(box, layerNum);
