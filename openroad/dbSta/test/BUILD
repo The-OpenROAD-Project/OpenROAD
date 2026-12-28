@@ -678,6 +678,7 @@ cc_test(
     srcs = ["cpp/TestReadVerilog.cpp"],
     data = glob(["cpp/TestReadVerilog*.v"]),
     deps = [
+        "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",

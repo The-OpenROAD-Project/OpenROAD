@@ -692,7 +692,11 @@ bool Verilog2db::staToDb(dbModule* module,
   // 4. A port on a module (modbterm).
   //
 
-  if (cur_inst) {
+  // A pin of the top instance is a port of the block.  It is not looked up as
+  // a pin of a module instance, because a child instance can have the name of
+  // the top instance and a port with the name of this one.
+  const bool is_top_pin = cur_inst == network_->topInstance();
+  if (cur_inst && !is_top_pin) {
     const std::string local_name = network_->name(cur_inst);
     dbModInst* mod_inst = module->findModInst(local_name.c_str());
     if (mod_inst) {
@@ -702,7 +706,7 @@ bool Verilog2db::staToDb(dbModule* module,
 
   if (!mod_iterm) {
     // a pin on the top level. Use the port name
-    if (cur_inst == network_->topInstance()) {
+    if (is_top_pin) {
       bterm = block_->findBTerm(port_name.c_str());
     } else {
       // a pin on an instance
