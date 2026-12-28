@@ -8,25 +8,25 @@
 [INFO PSM-0073] Using bump pattern on metal7 with x-pitch 140.0000um, y-pitch 140.0000um, and size 70.0000um with a reduction factor of 3x.
 ########## IR report #################
 Net              : VDD
-Corner           : min
+Corner           : fast
 Total power      : 1.37e-04 W
 Supply voltage   : 1.25e+00 V
-Worstcase voltage: 1.15e+00 V
-Average voltage  : 1.16e+00 V
-Average IR drop  : 9.07e-02 V
-Worstcase IR drop: 9.84e-02 V
-Percentage drop  : 7.87 %
+Worstcase voltage: 1.25e+00 V
+Average voltage  : 1.25e+00 V
+Average IR drop  : 2.22e-04 V
+Worstcase IR drop: 3.96e-04 V
+Percentage drop  : 0.03 %
 ######################################
 [INFO PSM-0040] All shapes on net VDD are connected.
 [INFO PSM-0073] Using bump pattern on metal7 with x-pitch 140.0000um, y-pitch 140.0000um, and size 70.0000um with a reduction factor of 3x.
 ########## IR report #################
 Net              : VDD
-Corner           : max
+Corner           : slow
 Total power      : 5.69e-05 W
 Supply voltage   : 9.50e-01 V
-Worstcase voltage: 8.42e-01 V
-Average voltage  : 8.51e-01 V
-Average IR drop  : 9.93e-02 V
-Worstcase IR drop: 1.08e-01 V
-Percentage drop  : 11.34 %
+Worstcase voltage: 9.50e-01 V
+Average voltage  : 9.50e-01 V
+Average IR drop  : 1.22e-04 V
+Worstcase IR drop: 2.22e-04 V
+Percentage drop  : 0.02 %
 ######################################
