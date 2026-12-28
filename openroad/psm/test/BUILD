@@ -41,6 +41,7 @@ COMPULSORY_TESTS = [
     "check_power_grid_short_45",
     "check_power_grid_short_iterms",
     "check_power_grid_short_obstructions",
+    "corner_voltage",
     "corners",
     "corners_assign_power",
     "gcd_all_vss_source_res",
@@ -71,7 +72,11 @@ COMPULSORY_TESTS = [
     "zerosoc_pads_check_only_disconnected",
 ]
 
-ALL_TESTS = COMPULSORY_TESTS
+PASSFAIL_TESTS = [
+    "inst_power_override",
+]
+
+ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
 
 filegroup(
     name = "regression_resources",
@@ -232,8 +237,9 @@ filegroup(
 [
     regression_test(
         name = test_name,
+        check_log = test_name not in PASSFAIL_TESTS,
+        check_passfail = test_name in PASSFAIL_TESTS,
         data = [":" + test_name + "_resources"],
-        tags = [] if test_name in COMPULSORY_TESTS else ["manual"],
         visibility = ["//visibility:public"],
     )
     for test_name in ALL_TESTS

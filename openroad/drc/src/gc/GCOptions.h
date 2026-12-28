@@ -6,8 +6,7 @@
 #include <limits>
 #include <vector>
 
-#include "drt_compat.h"
-#include "frBaseTypes.h"
+#include "drcBaseTypes.h"
 
 namespace drc {
 

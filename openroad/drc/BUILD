@@ -30,6 +30,7 @@ cc_library(
         "src/db/gcObj/gcNet.h",
         "src/db/gcObj/gcPin.h",
         "src/db/gcObj/gcShape.h",
+        "src/drcBaseTypes.h",
         "src/drt_compat.h",
         "src/gc/FlexGC.h",
         "src/gc/GCOptions.h",

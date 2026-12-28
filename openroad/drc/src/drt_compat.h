@@ -9,8 +9,6 @@
 // file is deleted once it is empty. Do not add other drt names to drc code.
 
 #include "db/obj/frBlockObject.h"
-#include "frBaseTypes.h"
-#include "frRTree.h"
 
 namespace drt {
 class frBTerm;
@@ -126,24 +124,11 @@ using drt::frTechObject;
 using drt::frViaDef;
 
 // Base types
-using drt::box_t;
-using drt::frCoord;
-using drt::frLayerNum;
-using drt::frList;
 using drt::frOrderedIdSet;
-using drt::frSquaredDistance;
-using drt::frString;
-using drt::point_t;
-using drt::rq_box_value_t;
-using drt::RTree;
-using drt::segment_t;
 
 // Enums
-using drt::frBlockObjectEnum;
 using drt::frConstraintTypeEnum;
-using drt::frCornerDirEnum;
 using drt::frCornerTypeEnum;
-using drt::frDirEnum;
 using drt::frMinimumcutConnectionEnum;
 using drt::frMinstepTypeEnum;
 using drt::RipUpMode;
@@ -161,18 +146,8 @@ using drt::frcNet;
 using drt::frcPatchWire;
 using drt::frcPathSeg;
 using drt::frcVia;
-using drt::gccEdge;
-using drt::gccNet;
-using drt::gccPin;
-using drt::gccPolygon;
-using drt::gccRect;
-
-// Constants
-using drt::OPPOSITEDIR;
 
 // drc logs under drt's tool ID until it has its own.
 using drt::DRT;
-
-namespace bg = drt::bg;
 
 }  // namespace drc

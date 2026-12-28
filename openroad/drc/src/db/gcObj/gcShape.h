@@ -8,8 +8,8 @@
 
 #include "boost/polygon/polygon.hpp"
 #include "db/gcObj/gcFig.h"
+#include "drcBaseTypes.h"
 #include "drt_compat.h"
-#include "frBaseTypes.h"
 #include "odb/geom.h"
 
 namespace gtl = boost::polygon;
@@ -174,7 +174,7 @@ class gcSegment : public gtl::segment_data<frCoord>, public gcShape
   int isVertical() { return low().x() == high().x(); }
   void setFixed(bool in) { fixed_ = in; }
   // others
-  frBlockObjectEnum typeId() const override { return gccEdge; }
+  gcBlockObjectEnum typeId() const override { return gccEdge; }
   /* from gcShape
    * setLayerNum
    * getLayerNum
@@ -282,7 +282,7 @@ class gcRect : public gtl::rectangle_data<frCoord>, public gcShape
   bool isFixed() const { return fixed_; }
 
   // others
-  frBlockObjectEnum typeId() const override { return gccRect; }
+  gcBlockObjectEnum typeId() const override { return gccRect; }
   /* from gcShape
    * setLayerNum
    * getLayerNum
@@ -378,7 +378,7 @@ class gcPolygon : public gtl::polygon_90_with_holes_data<frCoord>,
     setPolygon(polys[0]);
   }
   // getters
-  frBlockObjectEnum typeId() const override { return gccPolygon; }
+  gcBlockObjectEnum typeId() const override { return gccPolygon; }
   /* from gcShape
    * setLayerNum
    * getLayerNum
