@@ -1,0 +1,13 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[WARNING ORD-0011] Hierarchical flow (-hier) is currently in development and may cause multiple issues. Do not use in production environments.
+--- first netlist
+nets: in1 n1 n2 n3 out1 s1/a s1/w1 s1/w2 s1/z
+flat nets: in1 n1 n2 n3 out1 s1/w1 s1/w2
+module top hierarchical nets: in1 n1 n2 n3 out1
+module sub hierarchical nets: a w1 w2 z
+[WARNING ORD-0011] Hierarchical flow (-hier) is currently in development and may cause multiple issues. Do not use in production environments.
+--- second netlist
+nets: in1 m1 m2 out1 s1/a s1/v1 s1/z
+flat nets: in1 m1 m2 out1 s1/v1
+module top hierarchical nets: in1 m1 m2 out1
+module sub hierarchical nets: a v1 z

@@ -280,9 +280,24 @@ void Verilog2db::makeBlock()
     for (auto iter = bterms.begin(); iter != bterms.end();) {
       iter = dbBTerm::destroy(iter);
     }
-    auto mod_insts = block_->getTopModule()->getChildren();
+    // A module instance goes before the module it is an instance of.
+    auto mod_insts = block_->getModInsts();
     for (auto iter = mod_insts.begin(); iter != mod_insts.end();) {
       iter = dbModInst::destroy(iter);
+    }
+    dbModule* top_module = block_->getTopModule();
+    std::vector<dbModule*> modules;
+    for (dbModule* module : block_->getModules()) {
+      if (module != top_module) {
+        modules.push_back(module);
+      }
+    }
+    for (dbModule* module : modules) {
+      dbModule::destroy(module);
+    }
+    auto mod_nets = top_module->getModNets();
+    for (auto iter = mod_nets.begin(); iter != mod_nets.end();) {
+      iter = dbModNet::destroy(iter);
     }
   } else {
     std::string design
