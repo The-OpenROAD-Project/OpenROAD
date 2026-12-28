@@ -81,8 +81,7 @@ std::vector<LayerPins> findLayerPins(dbBlock* block,
   return layers;
 }
 
-bool areAllPinsOnTracks(const std::vector<LayerPins>& layers,
-                        const int64_t shift)
+bool pinsAreOnTracks(const std::vector<LayerPins>& layers, const int64_t shift)
 {
   for (const LayerPins& layer : layers) {
     for (const int pin_center : layer.pin_centers) {
@@ -102,7 +101,7 @@ bool areAllPinsOnTracks(const std::vector<LayerPins>& layers,
   return true;
 }
 
-bool canAlignAllPins(const std::vector<LayerPins>& layers)
+bool pinsAreAlignable(const std::vector<LayerPins>& layers)
 {
   if (layers.empty()) {
     return true;
@@ -142,18 +141,18 @@ bool canAlignAllPins(const std::vector<LayerPins>& layers)
   }
 
   return std::ranges::any_of(shifts, [&layers](const int64_t shift) {
-    return areAllPinsOnTracks(layers, shift);
+    return pinsAreOnTracks(layers, shift);
   });
 }
 
 }  // namespace
 
-bool orientAllowsRightWayOnGridAlignment(dbBlock* block,
-                                         const dbOrientType& orientation)
+bool rightWayOnGridPinsAreAlignable(dbBlock* block,
+                                    const dbOrientType& orientation)
 {
-  return canAlignAllPins(
+  return pinsAreAlignable(
              findLayerPins(block, orientation, dbTechLayerDir::VERTICAL))
-         && canAlignAllPins(
+         && pinsAreAlignable(
              findLayerPins(block, orientation, dbTechLayerDir::HORIZONTAL));
 }
 

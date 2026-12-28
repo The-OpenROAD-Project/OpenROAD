@@ -618,9 +618,9 @@ void lefout::writeBlock(std::ostream& out, dbBlock* db_block)
   fmt::print(macro_stream, "  SIZE {:.11g} BY {:.11g} ;\n", size_x, size_y);
 
   const bool symmetry_x
-      = orientAllowsRightWayOnGridAlignment(db_block, dbOrientType::MX);
+      = rightWayOnGridPinsAreAlignable(db_block, dbOrientType::MX);
   const bool symmetry_y
-      = orientAllowsRightWayOnGridAlignment(db_block, dbOrientType::MY);
+      = rightWayOnGridPinsAreAlignable(db_block, dbOrientType::MY);
 
   if (symmetry_x || symmetry_y) {
     fmt::print(macro_stream,
