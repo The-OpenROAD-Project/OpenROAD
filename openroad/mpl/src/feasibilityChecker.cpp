@@ -44,6 +44,7 @@ void FeasibilityChecker::run()
 
   checkMacrosFitInCore();
   checkMovableCellsFit();
+  checkNoFixedCellsInFloorplan();
 
   // Inflating the std cell area needs a valid target utilization.
   if (validTargetUtilization()) {
@@ -60,8 +61,6 @@ void FeasibilityChecker::run()
   if (!feasible_) {
     logger_->error(MPL, 48, "The macro placement problem is infeasible.");
   }
-
-  checkNoFixedCellsInFloorplan();
 }
 
 void FeasibilityChecker::checkUnfixedMacros()
@@ -223,16 +222,18 @@ void FeasibilityChecker::checkVirtualUtilization()
   }
 }
 
-void FeasibilityChecker::checkNoFixedCellsInFloorplan() const
+void FeasibilityChecker::checkNoFixedCellsInFloorplan()
 {
   for (odb::dbInst* inst : block_->getInsts()) {
     if (!inst->isBlock() && inst->isFixed() && !inst->getMaster()->isCover()
         && inst->getBBox()->getBox().overlaps(floorplan_shape_)) {
-      logger_->error(MPL,
-                     50,
-                     "Found fixed non-macro instance {} inside the macro "
-                     "placement area.",
-                     inst->getName());
+      logger_->warn(MPL,
+                    50,
+                    "Found fixed non-macro instance {} inside the macro "
+                    "placement area.",
+                    inst->getName());
+
+      feasible_ = false;
     }
   }
 }
