@@ -1987,7 +1987,7 @@ void lefout::writePropertyDefinition(std::ostream& out, dbProperty* prop)
 inline void lefout::writeObjectPropertyDefinitions(
     std::ostream& out,
     dbObject* obj,
-    std::unordered_map<std::string, int16_t>& propertiesMap)
+    std::unordered_map<std::string, uint16_t>& propertiesMap)
 {
   int bitNumber;
   switch (obj->getObjectType()) {
@@ -2029,7 +2029,7 @@ inline void lefout::writeObjectPropertyDefinitions(
 
 void lefout::writePropertyDefinitions(std::ostream& out, dbLib* lib)
 {
-  std::unordered_map<std::string, int16_t> propertiesMap;
+  std::unordered_map<std::string, uint16_t> propertiesMap;
   dbTech* tech = lib->getTech();
 
   fmt::print(out, "{}", "\nPROPERTYDEFINITIONS\n");
@@ -2038,14 +2038,14 @@ void lefout::writePropertyDefinitions(std::ostream& out, dbLib* lib)
   for (dbTechLayer* layer : tech->getLayers()) {
     if (!layer->getTechLayerBoundaryBlockageRules().empty()
         && dbStringProperty::find(layer, "LEF58_BOUNDARYBLOCKAGE") == nullptr
-        && !(propertiesMap["LEF58_BOUNDARYBLOCKAGE"] & 0x1)) {
-      propertiesMap["LEF58_BOUNDARYBLOCKAGE"] |= 0x1;
+        && !(propertiesMap["LEF58_BOUNDARYBLOCKAGE"] & 1U)) {
+      propertiesMap["LEF58_BOUNDARYBLOCKAGE"] |= 1U;
       fmt::print(out, "    LAYER LEF58_BOUNDARYBLOCKAGE STRING ;\n");
     }
     if (!layer->getTechLayerBoundaryEolBlockageRules().empty()
         && dbStringProperty::find(layer, "LEF58_BOUNDARYEOLBLOCKAGE") == nullptr
-        && !(propertiesMap["LEF58_BOUNDARYEOLBLOCKAGE"] & 0x1)) {
-      propertiesMap["LEF58_BOUNDARYEOLBLOCKAGE"] |= 0x1;
+        && !(propertiesMap["LEF58_BOUNDARYEOLBLOCKAGE"] & 1U)) {
+      propertiesMap["LEF58_BOUNDARYEOLBLOCKAGE"] |= 1U;
       fmt::print(out, "    LAYER LEF58_BOUNDARYEOLBLOCKAGE STRING ;\n");
     }
     writeObjectPropertyDefinitions(out, layer, propertiesMap);
