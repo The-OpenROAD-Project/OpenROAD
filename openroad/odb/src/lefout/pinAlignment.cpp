@@ -39,17 +39,22 @@ std::vector<LayerPins> findLayerPins(dbBlock* block,
 
   for (dbBTerm* bterm : block->getBTerms()) {
     if (!bterm->getSigType().isSupply()) {
-      Rect bbox = bterm->getBBox();
-      transform.apply(bbox);
-
       for (dbBPin* bpin : bterm->getBPins()) {
         dbTechLayer* layer = (*bpin->getBoxes().begin())->getTechLayer();
 
         if (layer->getDirection() == direction
             && layer->isRightWayOnGridOnly()) {
+          // Mirrored here, as a terminal without pins has an inverted box
+          // whose mirroring overflows.
+          Rect bbox = bterm->getBBox();
+          transform.apply(bbox);
+
+          // Rounded down, as the macro placer's centers in positive
+          // coordinates are; xCenter() rounds mirrored (negative) ones up.
           layer_to_pin_centers[layer].push_back(
-              direction == dbTechLayerDir::VERTICAL ? bbox.xCenter()
-                                                    : bbox.yCenter());
+              direction == dbTechLayerDir::VERTICAL
+                  ? bbox.xMin() + bbox.dx() / 2
+                  : bbox.yMin() + bbox.dy() / 2);
         }
       }
     }
