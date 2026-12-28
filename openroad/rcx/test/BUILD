@@ -10,6 +10,8 @@ package(features = ["layering_check"])
 
 COMPULSORY_TESTS = [
     "45_gcd",
+    "coupling_split",
+    "coupling_split_v2",
     "diff_spef",
     "diff_spef_escaped_names",
     "dup_pattern_names",
@@ -95,6 +97,9 @@ filegroup(
                 test_name + ".*",
             ],
         ) + {
+            "coupling_split_v2": [
+                "rcx_v2/data/3corners.rcx.model",
+            ],
             "diff_spef": [
                 "net_name_consistency.def",
                 "net_name_consistency.v",
@@ -155,6 +160,7 @@ cc_test(
     name = "rcx_unittest",
     srcs = [
         "AthPoolTest.cpp",
+        "CouplingCapsTest.cpp",
         "TestExtractor.cpp",
         "ext2dBoxTest.cpp",
     ],

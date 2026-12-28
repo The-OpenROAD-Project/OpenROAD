@@ -15,10 +15,10 @@
 [INFO RCX-0440] Coupling threshhold is 0.1000 fF, coupling capacitance less than 0.1000 fF will be grounded.
 [INFO RCX-0442] 50% of 2368 wires extracted
 [INFO RCX-0442] 100% of 2368 wires extracted
-[INFO RCX-0045] Extract 411 nets, 1986 rsegs, 1986 caps, 2072 ccs
+[INFO RCX-0045] Extract 411 nets, 1986 rsegs, 1986 caps, 3927 ccs
 [INFO RCX-0443] 411 nets finished
 [INFO RCX-0019] diffing spef escaped_names.spef
-[INFO RCX-0463] Have read 411 D_NET nets, 1575 resistors, 1986 gnd caps 4144 coupling caps
+[INFO RCX-0463] Have read 411 D_NET nets, 1575 resistors, 1986 gnd caps 7854 coupling caps
 [WARNING RCX-0447] Db inst 12 PHY_10 not read from spef file!
 [WARNING RCX-0447] Db inst 13 PHY_9 not read from spef file!
 [WARNING RCX-0447] Db inst 184 PHY_8 not read from spef file!

@@ -1,0 +1,23 @@
+VERSION 5.8 ;
+DIVIDERCHAR "/" ;
+BUSBITCHARS "[]" ;
+DESIGN two_wires ;
+UNITS DISTANCE MICRONS 2000 ;
+DIEAREA ( 0 0 ) ( 240000 20000 ) ;
+PINS 4 ;
+    - e_in + NET e + DIRECTION INPUT + USE SIGNAL
+      + LAYER metal3 ( -70 -35 ) ( 70 35 ) + PLACED ( 20000 10220 ) N ;
+    - e_out + NET e + DIRECTION OUTPUT + USE SIGNAL
+      + LAYER metal3 ( -70 -35 ) ( 70 35 ) + PLACED ( 220000 10220 ) N ;
+    - f_in + NET f + DIRECTION INPUT + USE SIGNAL
+      + LAYER metal3 ( -70 -35 ) ( 70 35 ) + PLACED ( 20000 10500 ) N ;
+    - f_out + NET f + DIRECTION OUTPUT + USE SIGNAL
+      + LAYER metal3 ( -70 -35 ) ( 70 35 ) + PLACED ( 220000 10500 ) N ;
+END PINS
+NETS 2 ;
+    - e ( PIN e_in ) ( PIN e_out ) + USE SIGNAL
+      + ROUTED metal3 ( 20000 10220 ) ( 220000 * ) ;
+    - f ( PIN f_in ) ( PIN f_out ) + USE SIGNAL
+      + ROUTED metal3 ( 20000 10500 ) ( 120000 * ) ( 220000 * ) ;
+END NETS
+END DESIGN

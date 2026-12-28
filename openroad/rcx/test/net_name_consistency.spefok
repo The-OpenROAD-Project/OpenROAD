@@ -1,9 +1,9 @@
 *SPEF "ieee 1481-1999"
 *DESIGN "top"
-*DATE "21:21:51 Tuesday April 28, 2026"
+*DATE "11:40:42 Thursday December 31, 2026"
 *VENDOR "The OpenROAD Project"
 *PROGRAM "OpenROAD"
-*VERSION "26Q2-620-gda443a6e2c"
+*VERSION "bazel-nostamp"
 *DESIGN_FLOW "NAME_SCOPE LOCAL" "PIN_CAP NONE"
 *DIVIDER /
 *DELIMITER :
@@ -33,7 +33,7 @@
 1 *6:A 9.10068e-05
 2 *7:Z 9.10068e-05
 *RES
-1 *7:Z *6:A 30.4286
+1 *7:Z *6:A 30.4286 
 *END
 
 *D_NET *2 8.26554e-05
@@ -46,11 +46,12 @@
 2 *8:A 1.33728e-05
 3 *6:ZN 1.22834e-05
 4 *2:8 2.56562e-05
-5 *2:8 *10:A 3.1343e-05
+5 *6:ZN *5:Z 1.56715e-05
+6 *2:8 *10:A 1.56715e-05
 *RES
-1 *6:ZN *2:8 8.17857
-2 *2:8 *8:A 7
-3 *2:8 *9:A 5
+1 *6:ZN *2:8 8.17857 
+2 *2:8 *8:A 7 
+3 *2:8 *9:A 5 
 *END
 
 *D_NET *3 0.000150118
@@ -60,7 +61,8 @@
 *CAP
 1 *10:A 5.93874e-05
 2 *5:Z 5.93874e-05
-3 *2:8 *10:A 3.1343e-05
+3 *6:ZN *5:Z 1.56715e-05
+4 *2:8 *10:A 1.56715e-05
 *RES
-1 *5:Z *10:A 17.6964
+1 *5:Z *10:A 17.6964 
 *END

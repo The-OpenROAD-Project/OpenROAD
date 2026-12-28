@@ -1733,6 +1733,11 @@ void dbNet::getGndTotalCap(double* gndcap,
       first = false;
     }
   } else {
+    dbRSeg* zero_rseg = getZeroRSeg();
+    if (zero_rseg != nullptr) {
+      zero_rseg->getGndTotalCap(gndcap, totalcap, miller_mult);
+      first = false;
+    }
     for (dbRSeg* rc : rSet) {
       if (first) {
         rc->getGndTotalCap(gndcap, totalcap, miller_mult);

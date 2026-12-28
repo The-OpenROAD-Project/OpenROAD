@@ -14,6 +14,6 @@
 [INFO RCX-0440] Coupling threshhold is 0.1000 fF, coupling capacitance less than 0.1000 fF will be grounded.
 [INFO RCX-0442] 50% of 2368 wires extracted
 [INFO RCX-0442] 100% of 2368 wires extracted
-[INFO RCX-0045] Extract 411 nets, 1986 rsegs, 1986 caps, 2072 ccs
+[INFO RCX-0045] Extract 411 nets, 1986 rsegs, 1986 caps, 3927 ccs
 [INFO RCX-0443] 411 nets finished
 No differences found.

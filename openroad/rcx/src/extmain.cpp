@@ -23,6 +23,55 @@ using odb::dbTechLayer;
 using utl::RCX;
 
 namespace rcx {
+namespace {
+
+bool getCapNodePoint(dbCapNode* node, int& x, int& y)
+{
+  if (node == nullptr) {
+    return false;
+  }
+  if (node->isITerm() || node->isBTerm()) {
+    return node->getTermCoords(x, y);
+  }
+  if (!node->isInternal()) {
+    return false;
+  }
+  dbNet* net = node->getNet();
+  odb::dbWire* wire = net != nullptr ? net->getWire() : nullptr;
+  if (wire == nullptr) {
+    return false;
+  }
+  const odb::Point pt = wire->getCoord(node->getNode());
+  x = pt.x();
+  y = pt.y();
+  return true;
+}
+
+// True when two straight segments run in opposite directions.
+bool oppositeDirections(dbCapNode* src1,
+                        dbCapNode* trg1,
+                        dbCapNode* src2,
+                        dbCapNode* trg2)
+{
+  int x1s, y1s, x1t, y1t, x2s, y2s, x2t, y2t;
+  if (!getCapNodePoint(src1, x1s, y1s) || !getCapNodePoint(trg1, x1t, y1t)
+      || !getCapNodePoint(src2, x2s, y2s) || !getCapNodePoint(trg2, x2t, y2t)) {
+    return false;
+  }
+  const bool h1 = y1s == y1t && x1s != x1t;
+  const bool h2 = y2s == y2t && x2s != x2t;
+  if (h1 && h2) {
+    return (x1t > x1s) != (x2t > x2s);
+  }
+  const bool v1 = x1s == x1t && y1s != y1t;
+  const bool v2 = x2s == x2t && y2s != y2t;
+  if (v1 && v2) {
+    return (y1t > y1s) != (y2t > y2s);
+  }
+  return false;
+}
+
+}  // namespace
 
 void extMain::init(odb::dbDatabase* db, utl::Logger* logger)
 {
@@ -502,11 +551,67 @@ void extMain::updateTotalCap(dbRSeg* rseg,
 
 void extMain::updateCCCap(dbRSeg* rseg1, dbRSeg* rseg2, double ccCap)
 {
-  dbCCSeg* ccap
-      = dbCCSeg::create(dbCapNode::getCapNode(_block, rseg1->getTargetNode()),
-                        dbCapNode::getCapNode(_block, rseg2->getTargetNode()),
-                        true);
-  ccap->addCapacitance(ccCap, 0);
+  addCouplingCaps(rseg1, rseg2, 0, ccCap);
+}
+
+CouplingCaps extMain::createCouplingCaps(dbRSeg* rseg1, dbRSeg* rseg2)
+{
+  CouplingCaps caps;
+  if (rseg1 == nullptr || rseg2 == nullptr) {
+    return caps;
+  }
+
+  dbCapNode* src1 = rseg1->getSourceCapNode();
+  dbCapNode* trg1 = rseg1->getTargetCapNode();
+  dbCapNode* src2 = rseg2->getSourceCapNode();
+  dbCapNode* trg2 = rseg2->getTargetCapNode();
+  if (trg1 == nullptr || trg2 == nullptr) {
+    return caps;
+  }
+
+  // Same-net coupling (omitted by write_spef) and degenerate segments keep
+  // the original single target-to-target coupling capacitance.
+  if (rseg1->getNet() == rseg2->getNet() || src1 == nullptr || src2 == nullptr
+      || src1 == trg1 || src2 == trg2) {
+    caps.target = dbCCSeg::create(trg1, trg2, true);
+    return caps;
+  }
+
+  dbCapNode* pair_src2 = src2;
+  dbCapNode* pair_trg2 = trg2;
+  if (oppositeDirections(src1, trg1, src2, trg2)) {
+    pair_src2 = trg2;
+    pair_trg2 = src2;
+  }
+  caps.source = dbCCSeg::create(src1, pair_src2, true);
+  caps.target = dbCCSeg::create(trg1, pair_trg2, true);
+  return caps;
+}
+
+double extMain::addCouplingCaps(const CouplingCaps& caps,
+                                int corner,
+                                double cap)
+{
+  if (caps.empty()) {
+    return 0.0;
+  }
+  if (caps.source != nullptr) {
+    caps.source->addCapacitance(cap / 2, corner);
+    caps.target->addCapacitance(cap / 2, corner);
+    return caps.source->getCapacitance(corner)
+           + caps.target->getCapacitance(corner);
+  }
+
+  caps.target->addCapacitance(cap, corner);
+  return caps.target->getCapacitance(corner);
+}
+
+double extMain::addCouplingCaps(dbRSeg* rseg1,
+                                dbRSeg* rseg2,
+                                int corner,
+                                double cap)
+{
+  return addCouplingCaps(createCouplingCaps(rseg1, rseg2), corner, cap);
 }
 
 void extMain::ccReportProgress()

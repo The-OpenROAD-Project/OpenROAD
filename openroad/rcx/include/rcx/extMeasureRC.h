@@ -993,6 +993,14 @@ class extMeasureRC : public extMeasure
                  int metOver,
                  FILE* segFP);
 
+  CouplingCaps getCouplingCaps(odb::dbRSeg* rseg1, odb::dbRSeg* rseg2);
+
+  // Cached coupling caps for repeated corner updates of the same segment pair.
+  odb::dbRSeg* _coupling_rseg1 = nullptr;
+  odb::dbRSeg* _coupling_rseg2 = nullptr;
+  CouplingCaps _coupling_caps;
+  bool _coupling_cache_valid = false;
+
   // dkf 10242023
   extDistRC* OverUnderRC(extMetRCTable* rcModel,
                          int open,
