@@ -12,7 +12,6 @@
 #include "odb/db.h"
 #include "odb/dbObject.h"
 #include "odb/dbSet.h"
-#include "odb/dbTypes.h"
 
 namespace odb {
 template class dbTable<_dbGDSLib>;
@@ -45,11 +44,8 @@ bool _dbGDSLib::operator==(const _dbGDSLib& rhs) const
 
 dbObjectTable* _dbGDSLib::getObjectTable(dbObjectType type)
 {
-  switch (type) {
-    case dbGDSStructureObj:
-      return gdsstructure_tbl_;
-    default:
-      break;
+  if (type == dbGDSStructureObj) {
+    return gdsstructure_tbl_;
   }
   return getTable()->getObjectTable(type);
 }
@@ -60,7 +56,7 @@ _dbGDSLib::_dbGDSLib(_dbDatabase* db)
   dbu_per_meter_ = 1e9;
 
   gdsstructure_tbl_ = new dbTable<_dbGDSStructure>(
-      db, this, (GetObjTbl_t) &_dbGDSLib::getObjectTable, dbGDSStructureObj);
+      db, this, &_dbGDSLib::getObjectTable, dbGDSStructureObj);
 
   gdsstructure_hash_.setTable(gdsstructure_tbl_);
 }
@@ -112,20 +108,20 @@ _dbGDSStructure* _dbGDSLib::findStructure(const char* name)
 
 void dbGDSLib::setLibname(std::string libname)
 {
-  _dbGDSLib* obj = (_dbGDSLib*) this;
+  _dbGDSLib* obj = impl(this);
 
   obj->lib_name_ = std::move(libname);
 }
 
 std::string dbGDSLib::getLibname() const
 {
-  _dbGDSLib* obj = (_dbGDSLib*) this;
+  const _dbGDSLib* obj = impl(this);
   return obj->lib_name_;
 }
 
 void dbGDSLib::setUnits(double uu_per_dbu, double dbu_per_meter)
 {
-  _dbGDSLib* obj = (_dbGDSLib*) this;
+  _dbGDSLib* obj = impl(this);
 
   obj->uu_per_dbu_ = uu_per_dbu;
   obj->dbu_per_meter_ = dbu_per_meter;
@@ -133,38 +129,38 @@ void dbGDSLib::setUnits(double uu_per_dbu, double dbu_per_meter)
 
 std::pair<double, double> dbGDSLib::getUnits() const
 {
-  _dbGDSLib* obj = (_dbGDSLib*) this;
+  const _dbGDSLib* obj = impl(this);
   return std::make_pair(obj->uu_per_dbu_, obj->dbu_per_meter_);
 }
 
 dbGDSStructure* dbGDSLib::findGDSStructure(const char* name) const
 {
-  _dbGDSLib* obj = (_dbGDSLib*) this;
-  return (dbGDSStructure*) obj->gdsstructure_hash_.find(name);
+  const _dbGDSLib* obj = impl(this);
+  return pub(obj->gdsstructure_hash_.find(name));
 }
 
-dbSet<dbGDSStructure> dbGDSLib::getGDSStructures()
+dbSet<dbGDSStructure> dbGDSLib::getGDSStructures() const
 {
-  _dbGDSLib* obj = (_dbGDSLib*) this;
+  const _dbGDSLib* obj = impl(this);
   return dbSet<dbGDSStructure>(obj, obj->gdsstructure_tbl_);
 }
 
 dbGDSLib* dbGDSLib::create(dbDatabase* db, const std::string& name)
 {
-  auto* obj = (_dbDatabase*) db;
-  auto lib = (dbGDSLib*) obj->gds_lib_tbl_->create();
+  auto* obj = impl(db);
+  auto lib = pub(obj->gds_lib_tbl_->create());
   lib->setLibname(name);
   return lib;
 }
 
 void dbGDSLib::destroy(dbGDSLib* lib)
 {
-  auto* obj = (_dbGDSLib*) lib;
-  auto* db = (_dbDatabase*) obj->getOwner();
+  auto* obj = impl(lib);
+  auto* db = static_cast<_dbDatabase*>(obj->getOwner());
   db->gds_lib_tbl_->destroy(obj);
 }
 
-void _dbGDSLib::collectMemInfo(MemInfo& info)
+void _dbGDSLib::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);

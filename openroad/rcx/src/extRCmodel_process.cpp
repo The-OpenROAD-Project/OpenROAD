@@ -98,15 +98,16 @@ uint32_t extRCModel::measureWithVar(extMeasure* measure)
           }
           res = measureResistance(
               measure, ro, top_widthR, bot_widthR, thicknessR);
-        } else if (xvar != nullptr && !_maxMinFlag) {
+        } else if (xvar != nullptr && !_maxMinFlag && dIndex > 0) {
+          // The variation tables are indexed by dIndex - 1.
           uint32_t ss;
           if (measure->_diag) {
             ss = 5;
           } else {
-            if (sIndex < scnt - 1) {
+            if (sIndex + 1 < scnt) {
               ss = sIndex;
             } else {
-              ss = scnt - 2;
+              ss = scnt >= 2 ? scnt - 2 : 0;
             }
           }
           /*

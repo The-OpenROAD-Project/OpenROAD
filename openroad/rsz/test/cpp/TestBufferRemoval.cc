@@ -11,7 +11,6 @@
 #include "grt/GlobalRouter.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
-#include "odb/dbSet.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/lefin.h"
@@ -28,8 +27,7 @@
 #include "utl/deleter.h"
 
 namespace rsz {
-
-static const std::string prefix("_main/openroad/rsz/test/");
+namespace {
 
 class BufRemTest : public tst::Nangate45Fixture
 {
@@ -50,6 +48,7 @@ class BufRemTest : public tst::Nangate45Fixture
         ep_(&logger_, &service_registry_, db_.get(), sta_.get(), &stt_, &grt_),
         resizer_(&logger_, db_.get(), sta_.get(), &stt_, &grt_, &dp_, &ep_)
   {
+    const std::string prefix("_main/openroad/rsz/test/");
     library_ = readLiberty(prefix + "Nangate45/Nangate45_typ.lib");
     db_network_ = sta_->getDbNetwork();
     db_network_->setBlock(block_);
@@ -67,14 +66,18 @@ class BufRemTest : public tst::Nangate45Fixture
     odb::dbBTerm* outPort = makeBTerm(
         block_,
         "out1",
-        {.io_type = odb::dbIoType::OUTPUT,
-         .bpins = {{.layer_name = layer, .rect = {990, 990, 1000, 1000}}}});
+        {
+            .io_type = odb::dbIoType::OUTPUT,
+            .bpins = {{.layer_name = layer, .rect = {990, 990, 1000, 1000}}},
+        });
 
     makeBTerm(
         block_,
         "out2",
-        {.io_type = odb::dbIoType::OUTPUT,
-         .bpins = {{.layer_name = layer, .rect = {980, 980, 1000, 990}}}});
+        {
+            .io_type = odb::dbIoType::OUTPUT,
+            .bpins = {{.layer_name = layer, .rect = {980, 980, 1000, 990}}},
+        });
 
     auto makeInst = [&](const char* master_name,
                         const char* inst_name,
@@ -89,7 +92,7 @@ class BufRemTest : public tst::Nangate45Fixture
           {.location = location,
            .status = odb::dbPlacementStatus::PLACED,
            .iterms = {{.net_name = in_net, .term_name = "A"},
-                      {.net_name = out_net, .term_name = "Z"}}});
+                      {.net_name = out_net, .term_name = "Z"},},});
     };
 
     makeInst("BUF_X1", "b1", {100, 100}, "in1", "n1");
@@ -115,6 +118,8 @@ class BufRemTest : public tst::Nangate45Fixture
   sta::dbNetwork* db_network_{nullptr};
   sta::Vertex* outVertex_{nullptr};
 };
+
+}  // namespace
 
 TEST_F(BufRemTest, SlackImproves)
 {

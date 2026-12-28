@@ -3,7 +3,8 @@
 
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -23,6 +24,8 @@ COMPULSORY_TESTS = [
     "scan_replace_clock_mismatch_sky130",
     "scan_replace_dont_use_sky130",
     "scan_replace_inverted_data_sky130",
+    "scan_replace_renamed_port_sky130",
+    "scan_replace_sdc_sky130",
     "scan_replace_state_binding_sky130",
     "scandef_core_sky130",
     "scandef_sky130",
@@ -87,6 +90,9 @@ filegroup(
                 "one_cell_reset_sky130.def",
             ],
             "scan_replace_dont_use_sky130": [
+                "one_cell_sky130.def",
+            ],
+            "scan_replace_sdc_sky130": [
                 "one_cell_sky130.def",
             ],
             "scan_replace_state_binding_sky130": [
@@ -203,12 +209,33 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "dft_scan_validate_unittest",
+    srcs = [
+        "cpp/TestScanValidate.cpp",
+        "cpp/TestStaticPropagator.cpp",
+    ],
+    data = [":regression_resources"],
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/dft/src/clock_domain",
+        "//openroad/dft/src/validate",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 man_tcl_check_test(
     name = "dft_man_tcl_check",
     module = "dft",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "dft_readme_msgs_check",
     data = [
         "//openroad/dft:doc_files",

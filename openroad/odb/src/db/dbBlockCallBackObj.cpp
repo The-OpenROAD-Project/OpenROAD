@@ -4,6 +4,7 @@
 #include "odb/dbBlockCallBackObj.h"
 
 #include "dbBlock.h"
+#include "dbCore.h"
 
 namespace odb {
 
@@ -23,7 +24,7 @@ void dbBlockCallBackObj::addOwner(dbBlock* new_owner)
     removeOwner();
   }
 
-  _dbBlock* block = (_dbBlock*) new_owner;
+  _dbBlock* block = impl(new_owner);
   block->callbacks_.insert(block->callbacks_.end(), this);
   owner_ = new_owner;
 }
@@ -31,7 +32,7 @@ void dbBlockCallBackObj::addOwner(dbBlock* new_owner)
 void dbBlockCallBackObj::removeOwner()
 {
   if (owner_) {
-    _dbBlock* block = (_dbBlock*) owner_;
+    _dbBlock* block = impl(owner_);
     block->callbacks_.remove(this);
     owner_ = nullptr;
   }

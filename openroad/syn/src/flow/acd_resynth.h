@@ -196,9 +196,6 @@ class Resynthesis : public sta::dbStaState
   // Worst slack in the design, which criticality is measured against
   float wns_ = 0.0f;
 
-  // Counts up to keep the names of what we build apart
-  int made_ = 0;
-
   // Where the work goes.  Reported at the end of a `resynthesize` call.
   struct Stats
   {

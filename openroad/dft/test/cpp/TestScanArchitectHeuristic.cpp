@@ -64,8 +64,7 @@ TEST(TestScanArchitectHeuristic, ArchitectWithOneClockDomainNoMix)
   }
 
   for (const std::string& name : scan_cell_names) {
-    const bool test = scan_cells_in_chains_names.find(name)
-                      != scan_cells_in_chains_names.end();
+    const bool test = scan_cells_in_chains_names.contains(name);
     EXPECT_TRUE(test);  // Was the cell included?
   }
 }

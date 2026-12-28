@@ -124,6 +124,19 @@ class SnapshotTest(unittest.TestCase):
             "dbTechLayer", "impl.cpp.jinja", "if (flags_.type != rhs.flags_.type) {"
         )
 
+    # --- single-field comparisons return the comparison directly ---
+    def test_single_field_comparison_returns_directly(self):
+        self.assertLine(
+            "dbUnfoldedChipNet", "impl.cpp.jinja", "return chip_net_ == rhs.chip_net_;"
+        )
+        self.assertLine("dbChip", "impl.cpp.jinja", "return top_ < rhs.top_;")
+        # std::variant is a comparison leaf.
+        self.assertLine("dbScanPin", "impl.cpp.jinja", "return pin_ == rhs.pin_;")
+        for klass in ("dbUnfoldedChipNet", "dbChip", "dbScanPin", "dbAccessPoint"):
+            self.assertNotIn(
+                "simplify-boolean-expr", self.render(klass, "impl.cpp.jinja")
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

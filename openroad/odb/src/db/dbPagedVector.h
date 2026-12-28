@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 
@@ -73,13 +74,13 @@ class dbPagedVector
   void resizePageTbl();
   void newPage();
 
-  T** pages_;
-  unsigned int page_cnt_;
-  unsigned int page_tbl_size_;
-  unsigned int next_idx_;
+  T** pages_{nullptr};
+  unsigned int page_cnt_{0};
+  unsigned int page_tbl_size_{0};
+  unsigned int next_idx_{0};
 
-  int freed_idx_head_;
-  int freed_idx_tail_;
+  int freed_idx_head_{-1};
+  int freed_idx_tail_{-1};
 };
 
 template <class T, const uint32_t P, const uint32_t S>
@@ -141,17 +142,22 @@ dbPagedVector<T, P, S>::dbPagedVector()
 
 template <class T, const uint32_t P, const uint32_t S>
 dbPagedVector<T, P, S>::dbPagedVector(const dbPagedVector<T, P, S>& V)
+    : page_cnt_(V.page_cnt_),
+      page_tbl_size_(V.page_cnt_),
+      next_idx_(V.next_idx_),
+      freed_idx_head_(V.freed_idx_head_),
+      freed_idx_tail_(V.freed_idx_tail_)
 {
-  pages_ = nullptr;
-  page_cnt_ = 0;
-  page_tbl_size_ = 0;
-  next_idx_ = 0;
-  freed_idx_head_ = -1;
-  uint32_t sz = V.size();
-
-  uint32_t i;
-  for (i = 0; i < sz; ++i) {
-    push_back(V[i]);
+  if (page_cnt_ == 0) {
+    return;
+  }
+  pages_ = new T*[page_tbl_size_];
+  for (unsigned int i = 0; i < page_cnt_; ++i) {
+    pages_[i] = new T[P];
+    // Copy every slot below next_idx_, live or freed (freed slots hold the
+    // free-list links); the rest of the last page was never written.
+    const unsigned int used = std::min(P, next_idx_ - i * P);
+    std::copy(V.pages_[i], V.pages_[i] + used, pages_[i]);
   }
 }
 
@@ -187,10 +193,10 @@ void dbPagedVector<T, P, S>::resizePageTbl()
   T** old_tbl = pages_;
   unsigned int old_tbl_size = page_tbl_size_;
 
-  if (page_tbl_size_ == 1) {
+  if (page_tbl_size_ < 2) {
     ++page_tbl_size_;
   } else {
-    page_tbl_size_ += (unsigned int) ((float) page_tbl_size_ * (0.5));
+    page_tbl_size_ += page_tbl_size_ / 2;
   }
 
   pages_ = new T*[page_tbl_size_];
@@ -213,10 +219,7 @@ void dbPagedVector<T, P, S>::newPage()
 {
   T* page = new T[P];
 
-  if (page_tbl_size_ == 0) {
-    pages_ = new T*[1];
-    page_tbl_size_ = 1;
-  } else if (page_tbl_size_ == page_cnt_) {
+  if (page_cnt_ == page_tbl_size_) {
     resizePageTbl();
   }
 

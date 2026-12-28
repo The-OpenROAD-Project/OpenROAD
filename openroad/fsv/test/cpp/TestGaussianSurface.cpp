@@ -3,6 +3,8 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <vector>
 
 #include "Dielectric.h"
@@ -77,7 +79,7 @@ bool exposedAt(const std::vector<AlignedBox<D>>& boxes,
 
 TEST(GaussianSurface, SingleBoxIsItsFaces)
 {
-  const std::vector<Box> boxes{{{0, 0, 0}, {1, 2, 3}}};
+  const std::vector<Box> boxes{{.lo = {0, 0, 0}, .hi = {1, 2, 3}}};
   const Pieces<3> pieces = allPieces(boxes);
   EXPECT_EQ(pieces.size(), 6u);
   EXPECT_DOUBLE_EQ(totalArea<3>(pieces), 2 * (1 * 2 + 2 * 3 + 1 * 3));
@@ -86,14 +88,20 @@ TEST(GaussianSurface, SingleBoxIsItsFaces)
 // Boxes meeting face to face: the shared face is inside the union.
 TEST(GaussianSurface, AbuttingBoxesDropTheSharedFace)
 {
-  const std::vector<Box> boxes{{{0, 0, 0}, {1, 1, 1}}, {{1, 0, 0}, {2, 1, 1}}};
+  const std::vector<Box> boxes{
+      {.lo = {0, 0, 0}, .hi = {1, 1, 1}},
+      {.lo = {1, 0, 0}, .hi = {2, 1, 1}},
+  };
   EXPECT_DOUBLE_EQ(totalArea<3>(allPieces(boxes)), 10);
 }
 
 // Overlapping boxes of the same height: their coplanar faces count once.
 TEST(GaussianSurface, OverlappingBoxesCountCoplanarFacesOnce)
 {
-  const std::vector<Box> boxes{{{0, 0, 0}, {2, 1, 1}}, {{1, 0, 0}, {3, 1, 1}}};
+  const std::vector<Box> boxes{
+      {.lo = {0, 0, 0}, .hi = {2, 1, 1}},
+      {.lo = {1, 0, 0}, .hi = {3, 1, 1}},
+  };
   EXPECT_DOUBLE_EQ(totalArea<3>(allPieces(boxes)), 14);
 }
 
@@ -102,7 +110,11 @@ TEST(GaussianSurface, OverlappingBoxesCountCoplanarFacesOnce)
 TEST(GaussianSurface, RingHasAnInnerBoundary)
 {
   const std::vector<Rect> rects{
-      {{0, 0}, {4, 1}}, {{0, 3}, {4, 4}}, {{0, 0}, {1, 4}}, {{3, 0}, {4, 4}}};
+      {.lo = {0, 0}, .hi = {4, 1}},
+      {.lo = {0, 3}, .hi = {4, 4}},
+      {.lo = {0, 0}, .hi = {1, 4}},
+      {.lo = {3, 0}, .hi = {4, 4}},
+  };
   EXPECT_DOUBLE_EQ(totalArea<2>(allPieces(rects)), 16 + 8);
 }
 
@@ -259,8 +271,10 @@ TEST(GaussianSurface, MatchesThePointRule2D)
 // a net of a wide box and a thin one, whose offset is smaller.
 TEST(GaussianSurface, StartProbabilityTimesScaleIsArea)
 {
-  const std::vector<Box> boxes{{{0, 0, 1}, {4, 4, 2}},
-                               {{4, 1.8, 1.4}, {8, 2.2, 1.6}}};
+  const std::vector<Box> boxes{
+      {.lo = {0, 0, 1}, .hi = {4, 4, 2}},
+      {.lo = {4, 1.8, 1.4}, .hi = {8, 2.2, 1.6}},
+  };
   const SpatialIndex<3> conductors(boxes);
   const Dielectric<3> dielectric(1.0, {}, {});
   const GaussianSurface<3> g = makeGaussianSurface<3>(
@@ -288,10 +302,10 @@ TEST(GaussianSurface, StartProbabilityTimesScaleIsArea)
 // grid point along x. Every piece still gets a finite, positive scale.
 TEST(GaussianSurface, InterfacesCrossingAtAGridPoint)
 {
-  const std::vector<Box> boxes{{{0, 0, 1}, {4, 1, 2}}};
+  const std::vector<Box> boxes{{.lo = {0, 0, 1}, .hi = {4, 1, 2}}};
   const SpatialIndex<3> conductors(boxes);
   Shell<3> shell{};
-  shell.outer = {{1.375, -1, 2}, {3, 2, 3}};
+  shell.outer = {.lo = {1.375, -1, 2}, .hi = {3, 2, 3}};
   shell.inner = shell.outer;
   shell.eps = 7;
   shell.depth = 1;
@@ -313,11 +327,11 @@ TEST(GaussianSurface, InterfacesCrossingAtAGridPoint)
 // cubes of exactly its offset.
 TEST(GaussianSurface, InsidePlacementStaysShortOfShellFaces)
 {
-  const std::vector<Box> boxes{{{0, 0, 1}, {4, 1, 2}}};
+  const std::vector<Box> boxes{{.lo = {0, 0, 1}, .hi = {4, 1, 2}}};
   const SpatialIndex<3> conductors(boxes);
   const auto own = [](int) { return 0; };
   Shell<3> shell{};
-  shell.outer = {{-0.15, -0.15, 0.85}, {4.15, 1.15, 2.15}};
+  shell.outer = {.lo = {-0.15, -0.15, 0.85}, .hi = {4.15, 1.15, 2.15}};
   shell.inner = boxes[0];
   shell.eps = 7;
   shell.depth = 1;
@@ -331,9 +345,9 @@ TEST(GaussianSurface, InsidePlacementStaysShortOfShellFaces)
     EXPECT_NEAR(piece.rect.lo[piece.axis], c, 1e-12);
   }
   // A neighbour's shell alone leaves the box where it is.
-  const std::vector<Box> pair{boxes[0], {{0, 1.2, 1}, {4, 2.2, 2}}};
+  const std::vector<Box> pair{boxes[0], {.lo = {0, 1.2, 1}, .hi = {4, 2.2, 2}}};
   Shell<3> neighbour = shell;
-  neighbour.outer = {{-0.05, 1.15, 0.95}, {4.05, 2.25, 2.05}};
+  neighbour.outer = {.lo = {-0.05, 1.15, 0.95}, .hi = {4.05, 2.25, 2.05}};
   neighbour.inner = pair[1];
   neighbour.box = 1;
   const GaussianSurface<3> beside = makeGaussianSurface<3>(
@@ -348,8 +362,10 @@ TEST(GaussianSurface, InsidePlacementStaysShortOfShellFaces)
 
   // A shell face a rounding error from the box leaves it where it is.
   Shell<3> touching = shell;
-  touching.outer
-      = {{-1e-15, -1e-15, 1 - 1e-15}, {4 + 1e-15, 1 + 1e-15, 2 + 1e-15}};
+  touching.outer = {
+      .lo = {-1e-15, -1e-15, 1 - 1e-15},
+      .hi = {4 + 1e-15, 1 + 1e-15, 2 + 1e-15},
+  };
   const GaussianSurface<3> thin
       = makeGaussianSurface<3>(boxes,
                                own,
@@ -363,12 +379,15 @@ TEST(GaussianSurface, InsidePlacementStaysShortOfShellFaces)
   // Two fingers of the master: the second finger's shell comes nearer the
   // first (0.15) than the first's own shell face (0.2), and only the own
   // one places the first finger, at 0.4 * 0.2.
-  const std::vector<Box> fingers{boxes[0], {{0, 1.5, 1}, {4, 2.5, 2}}};
+  const std::vector<Box> fingers{
+      boxes[0],
+      {.lo = {0, 1.5, 1}, .hi = {4, 2.5, 2}},
+  };
   Shell<3> first = shell;
-  first.outer = {{-0.2, -0.2, 1}, {4.2, 1.2, 2.2}};
+  first.outer = {.lo = {-0.2, -0.2, 1}, .hi = {4.2, 1.2, 2.2}};
   first.box = 0;
   Shell<3> second = shell;
-  second.outer = {{-0.35, 1.15, 1}, {4.35, 2.85, 2.35}};
+  second.outer = {.lo = {-0.35, 1.15, 1}, .hi = {4.35, 2.85, 2.35}};
   second.inner = fingers[1];
   second.box = 1;
   const GaussianSurface<3> pair_inside
@@ -393,6 +412,36 @@ TEST(GaussianSurface, InsidePlacementStaysShortOfShellFaces)
       boxes, own, conductors, uniform, 0, 0.5, SurfacePlacement::kInsideShells);
   EXPECT_FALSE(lone.inside_shells);
   EXPECT_NEAR(lone.first_cube_shrink, 1, 1e-12);
+}
+
+// An offset already clear of every face stays.
+TEST(ClearOfFaces, ClearOffsetStays)
+{
+  EXPECT_EQ(clearOfFaces(1.0, {}, 5.0), 1.0);
+  EXPECT_EQ(clearOfFaces(1.0, {0.5, 3.0}, 5.0), 1.0);
+}
+
+// A face just above the offset pushes it down to the nearest clear point.
+TEST(ClearOfFaces, MovesToNearestClearPoint)
+{
+  // Clearance 0.25: below the face the offset may reach 1.1 - 0.25.
+  EXPECT_DOUBLE_EQ(clearOfFaces(1.0, {1.1}, 5.0), 0.85);
+}
+
+// Moving away from a face shrinks or grows the clearance with the offset,
+// so the moves repeat toward the fixed point d - x = x / 4 (x = 1.2).
+TEST(ClearOfFaces, RepeatsAsClearanceGrows)
+{
+  const double offset = clearOfFaces(1.0, {0.9}, 5.0);
+  EXPECT_GT(offset, 1.15);
+  EXPECT_NEAR(offset, 1.2, 1e-3);
+}
+
+// With no room clear of the faces it goes to the middle of the widest gap.
+TEST(ClearOfFaces, CrowdedFacesTakeTheWidestGap)
+{
+  // Clearance 0.25 fits in no gap; the widest is (0.5, 0.875).
+  EXPECT_EQ(clearOfFaces(1.0, {0.25, 0.5, 0.875, 1.0, 1.25}, 1.375), 0.6875);
 }
 
 }  // namespace

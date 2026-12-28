@@ -21,18 +21,20 @@ jobs:
         with:
           submodules: 'recursive'
 
-      # 1. RESTORE: All jobs (PRs, manual runs, master) get to read the cache
+      # 1. RESTORE: All jobs (PRs, manual runs, master) get to read the cache.
+      # The v2 key prefix starts fresh so the first master push seeds Buildbarn
+      # instead of serving old disk-cache hits without uploading them.
       - name: Restore Bazel Disk Cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.cache/bazel-disk-cache
-          key: ${{ runner.os }}-bazel-${{ github.sha }}
+          key: ${{ runner.os }}-bazel-v2-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-bazel-
+            ${{ runner.os }}-bazel-v2-
 
       # Downloaded external archives (tcl, boost, ...) live in the repository
-      # cache, separate from the disk cache. Fork PRs have no access to the
-      # remote downloader, so without this every fetch goes to upstream hosts.
+      # cache, separate from the disk cache. The anonymous Remote Asset
+      # endpoint only serves cached hits, so a miss goes to the upstream host.
       - name: Restore Bazel Repository Cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
@@ -46,30 +48,20 @@ jobs:
 
       - name: Build OpenROAD
         env:
-          BAZEL_CACHE_LOGIN: ${{ secrets.BAZEL_CACHE_LOGIN }}
+          # Only a push to master receives the token; PR runs, including PRs
+          # from branches of this repo, never see it in their environment.
+          BUILDBARN_CACHE_WRITE_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && secrets.BUILDBARN_CACHE_WRITE_TOKEN || '' }}
         run: |
-          # When BAZEL_CACHE_LOGIN is set (push, dispatch, or a PR from a
-          # branch of this repo), add authed gRPC + Remote Asset API +
-          # uploads on top of the .bazelrc anon HTTPS read-only cache. Fork
-          # PRs have no secret and just use the anon read path.
-          # BAZEL_CACHE_LOGIN is "user:password"; the cache accepts two
-          # write users so the login can rotate without a 401 window.
-          LOGIN="${BAZEL_CACHE_LOGIN}"
+          # The anonymous read-only cache comes from .bazelrc. Linux results
+          # never match macOS action keys, so master pushes upload macOS ones.
           REMOTE_FLAGS=()
-          if [ -n "${LOGIN}" ]; then
-            TOKEN_B64=$(printf '%s' "${LOGIN}" | base64 | tr -d '\n')
-            # Mask the derived token so it cannot leak in build logs.
-            # GH auto-masks the raw secret but not base64-of-secret.
-            echo "::add-mask::${TOKEN_B64}"
+          if [ -n "${BUILDBARN_CACHE_WRITE_TOKEN}" ]; then
             REMOTE_FLAGS=(
-              --remote_cache=grpcs://bazel.precisioninno.com:443
-              --experimental_remote_downloader=grpcs://bazel.precisioninno.com:443
               --remote_upload_local_results=true
-              --remote_header="Authorization=Basic ${TOKEN_B64}"
+              --remote_header="Authorization=Bearer ${BUILDBARN_CACHE_WRITE_TOKEN}"
             )
           fi
-          # Trace the bazelisk invocation so we can confirm remote flags are
-          # present. TOKEN_B64 is already masked above, so it prints as ***.
+          # GitHub masks secrets automatically, so the trace prints the token as ***.
           set -x
           bazelisk build \
             "${REMOTE_FLAGS[@]}" \
@@ -83,7 +75,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.cache/bazel-disk-cache
-          key: ${{ runner.os }}-bazel-${{ github.sha }}
+          key: ${{ runner.os }}-bazel-v2-${{ github.sha }}
 
       - name: Save Bazel Repository Cache
         if: github.ref == 'refs/heads/master' && github.event_name == 'push'

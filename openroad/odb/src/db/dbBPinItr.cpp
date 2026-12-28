@@ -34,7 +34,7 @@ bool dbBPinItr::orderReversed() const
 
 void dbBPinItr::reverse(dbObject* parent)
 {
-  _dbBTerm* bterm = (_dbBTerm*) parent;
+  _dbBTerm* bterm = static_cast<_dbBTerm*>(parent);
   uint32_t id = bterm->bpins_;
   uint32_t list = 0;
 
@@ -60,7 +60,7 @@ uint32_t dbBPinItr::size(dbObject* parent) const
   uint32_t cnt = 0;
 
   for (id = dbBPinItr::begin(parent); id != dbBPinItr::end(parent);
-       id = dbBPinItr::next(id)) {
+       id = dbBPinItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -69,7 +69,7 @@ uint32_t dbBPinItr::size(dbObject* parent) const
 
 uint32_t dbBPinItr::begin(dbObject* parent) const
 {
-  _dbBTerm* bterm = (_dbBTerm*) parent;
+  _dbBTerm* bterm = static_cast<_dbBTerm*>(parent);
   return bterm->bpins_;
 }
 
@@ -78,13 +78,13 @@ uint32_t dbBPinItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbBPinItr::next(uint32_t id, ...) const
+uint32_t dbBPinItr::next(uint32_t id, dbObject* /* parent */) const
 {
   _dbBPin* bpin = bpin_tbl_->getPtr(id);
   return bpin->next_bpin_;
 }
 
-dbObject* dbBPinItr::getObject(uint32_t id, ...)
+dbObject* dbBPinItr::getObject(uint32_t id, dbObject* /* parent */)
 {
   return bpin_tbl_->getPtr(id);
 }

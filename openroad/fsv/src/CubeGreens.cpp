@@ -5,9 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <numbers>
 #include <utility>
 #include <vector>
@@ -16,6 +14,7 @@
 #include "BoxFace.h"
 #include "CubePanels.h"
 #include "Philox.h"
+#include "SharedTables.h"
 #include "fsv/Geometry.h"
 
 namespace fsv {
@@ -78,15 +77,7 @@ CubeGreens::CubeGreens(const int panels) : CubeGreens(panels, tabulate(panels))
 
 std::shared_ptr<const CubeGreens> CubeGreens::shared(const int panels)
 {
-  static std::mutex mutex;
-  static std::map<int, std::weak_ptr<const CubeGreens>> cache;
-  const std::lock_guard lock(mutex);
-  std::shared_ptr<const CubeGreens> tables = cache[panels].lock();
-  if (!tables) {
-    tables = std::make_shared<const CubeGreens>(panels);
-    cache[panels] = tables;
-  }
-  return tables;
+  return sharedTables<CubeGreens>(panels);
 }
 
 CubeGreens::CubeGreens(const int panels, Tables tables)

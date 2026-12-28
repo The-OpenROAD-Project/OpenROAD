@@ -6,19 +6,17 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <numbers>
 #include <stdexcept>
 #include <string>
-#include <tuple>
 #include <vector>
 
 #include "AliasTable.h"
 #include "CubePanels.h"
 #include "LayerModes.h"
 #include "Philox.h"
+#include "SharedTables.h"
 #include "fsv/Geometry.h"
 
 namespace fsv {
@@ -162,19 +160,7 @@ std::shared_ptr<const LayeredSquareGreens> LayeredSquareGreens::shared(
     const int position,
     const double ratio)
 {
-  static std::mutex mutex;
-  static std::map<std::tuple<int, int, double>,
-                  std::weak_ptr<const LayeredSquareGreens>>
-      cache;
-  const std::lock_guard lock(mutex);
-  auto& slot = cache[{panels, position, ratio}];
-  std::shared_ptr<const LayeredSquareGreens> tables = slot.lock();
-  if (!tables) {
-    tables
-        = std::make_shared<const LayeredSquareGreens>(panels, position, ratio);
-    slot = tables;
-  }
-  return tables;
+  return sharedTables<LayeredSquareGreens>(panels, position, ratio);
 }
 
 Vec2 LayeredSquareGreens::sampleTransition(Philox& rng) const

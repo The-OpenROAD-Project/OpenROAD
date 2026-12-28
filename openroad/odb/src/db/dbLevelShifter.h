@@ -30,7 +30,7 @@ class _dbLevelShifter : public _dbObject
   bool operator==(const _dbLevelShifter& rhs) const;
   bool operator!=(const _dbLevelShifter& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbLevelShifter& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   char* name_;
   dbId<_dbLevelShifter> next_entry_;
@@ -59,5 +59,20 @@ class _dbLevelShifter : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbLevelShifter& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbLevelShifter& obj);
+
+class dbLevelShifter;
+
+template <>
+struct dbImplType<dbLevelShifter>
+{
+  using type = _dbLevelShifter;
+};
+
+template <>
+struct dbPublicType<_dbLevelShifter>
+{
+  using type = dbLevelShifter;
+};
+
 }  // namespace odb
    // Generator Code End Header

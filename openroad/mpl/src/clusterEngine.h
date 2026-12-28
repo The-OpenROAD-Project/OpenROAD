@@ -17,6 +17,7 @@
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "shapes.h"
 
 namespace par {
 class PartitionMgr;
@@ -57,8 +58,7 @@ struct PhysicalHierarchy
 
   int64_t macro_with_halo_area{0};
 
-  // The constraints set by the user.
-  odb::Rect global_fence;
+  // Set by the user, only used in the design report.
   Channel min_channel;
 
   // The actual area used by MPL - computed using the dimensions

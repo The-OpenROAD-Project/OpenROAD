@@ -24,17 +24,17 @@ template class dbTable<_dbBlockage>;
 
 _dbBox* _dbBlockage::getBBox() const
 {
-  _dbBlock* block = (_dbBlock*) getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
   return block->box_tbl_->getPtr(bbox_);
 }
 
-_dbInst* _dbBlockage::getInst()
+_dbInst* _dbBlockage::getInst() const
 {
   if (inst_ == 0) {
     return nullptr;
   }
 
-  _dbBlock* block = (_dbBlock*) getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
   return block->inst_tbl_->getPtr(inst_);
 }
 
@@ -74,8 +74,8 @@ bool _dbBlockage::operator<(const _dbBlockage& rhs) const
 
   if (b0->equal(*b1)) {
     if (inst_ && rhs.inst_) {
-      _dbBlock* lhs_blk = (_dbBlock*) getOwner();
-      _dbBlock* rhs_blk = (_dbBlock*) rhs.getOwner();
+      _dbBlock* lhs_blk = static_cast<_dbBlock*>(getOwner());
+      _dbBlock* rhs_blk = static_cast<_dbBlock*>(rhs.getOwner());
       _dbInst* lhs_inst = lhs_blk->inst_tbl_->getPtr(inst_);
       _dbInst* rhs_inst = rhs_blk->inst_tbl_->getPtr(rhs.inst_);
       int r = strcmp(lhs_inst->name_, rhs_inst->name_);
@@ -127,106 +127,112 @@ bool _dbBlockage::operator<(const _dbBlockage& rhs) const
 //
 ////////////////////////////////////////////////////////////////////
 
-dbBox* dbBlockage::getBBox()
+dbBox* dbBlockage::getBBox() const
 {
-  _dbBlockage* bkg = (_dbBlockage*) this;
-  return (dbBox*) bkg->getBBox();
+  const _dbBlockage* bkg = impl(this);
+  return pub(bkg->getBBox());
 }
 
-dbInst* dbBlockage::getInstance()
+dbInst* dbBlockage::getInstance() const
 {
-  _dbBlockage* bkg = (_dbBlockage*) this;
-  return (dbInst*) bkg->getInst();
+  const _dbBlockage* bkg = impl(this);
+  return pub(bkg->getInst());
 }
 
 void dbBlockage::setPushedDown()
 {
-  _dbBlockage* bkg = (_dbBlockage*) this;
+  _dbBlockage* bkg = impl(this);
   bkg->flags_.pushed_down = 1;
 }
 
-bool dbBlockage::isPushedDown()
+bool dbBlockage::isPushedDown() const
 {
-  _dbBlockage* bkg = (_dbBlockage*) this;
+  const _dbBlockage* bkg = impl(this);
   return bkg->flags_.pushed_down == 1;
 }
 
 void dbBlockage::setSoft()
 {
-  _dbBlockage* bkg = (_dbBlockage*) this;
+  _dbBlockage* bkg = impl(this);
   bkg->flags_.soft = 1;
 }
 
-bool dbBlockage::isSoft()
+bool dbBlockage::isSoft() const
 {
-  _dbBlockage* bkg = (_dbBlockage*) this;
+  const _dbBlockage* bkg = impl(this);
   return bkg->flags_.soft == 1;
 }
 
 void dbBlockage::setMaxDensity(float max_density)
 {
-  _dbBlockage* bkg = (_dbBlockage*) this;
+  _dbBlockage* bkg = impl(this);
   bkg->max_density_ = max_density;
 }
 
-float dbBlockage::getMaxDensity()
+float dbBlockage::getMaxDensity() const
 {
-  _dbBlockage* bkg = (_dbBlockage*) this;
+  const _dbBlockage* bkg = impl(this);
   return bkg->max_density_;
 }
 
-dbBlock* dbBlockage::getBlock()
+dbBlock* dbBlockage::getBlock() const
 {
-  return (dbBlock*) getImpl()->getOwner();
+  return static_cast<dbBlock*>(getImpl()->getOwner());
 }
 
-bool dbBlockage::isSystemReserved()
+bool dbBlockage::isSystemReserved() const
 {
-  _dbBlockage* bkg = (_dbBlockage*) this;
+  const _dbBlockage* bkg = impl(this);
   return bkg->flags_.is_system_reserved;
 }
 
 void dbBlockage::setIsSystemReserved(bool is_system_reserved)
 {
-  _dbBlockage* bkg = (_dbBlockage*) this;
+  _dbBlockage* bkg = impl(this);
   bkg->flags_.is_system_reserved = is_system_reserved;
 }
 
-dbBlockage* dbBlockage::create(dbBlock* block_,
+dbBlockage* dbBlockage::create(dbBlock* block,
                                int x1,
                                int y1,
                                int x2,
                                int y2,
-                               dbInst* inst_)
+                               dbInst* inst)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  _dbInst* inst = (_dbInst*) inst_;
+  _dbBlock* block_impl = impl(block);
+  _dbInst* inst_impl = impl(inst);
 
-  _dbBlockage* bkg = block->blockage_tbl_->create();
+  _dbBlockage* bkg = block_impl->blockage_tbl_->create();
 
-  if (inst) {
-    bkg->inst_ = inst->getOID();
+  if (inst_impl) {
+    bkg->inst_ = inst_impl->getOID();
   }
 
-  _dbBox* box = block->box_tbl_->create();
+  _dbBox* box = block_impl->box_tbl_->create();
   box->shape_.rect.init(x1, y1, x2, y2);
   box->flags_.owner_type = dbBoxOwner::BLOCKAGE;
   box->owner_ = bkg->getOID();
   bkg->bbox_ = box->getOID();
 
   // Update bounding box of block
-  _dbBox* bbox = (_dbBox*) block->box_tbl_->getPtr(block->bbox_);
+  _dbBox* bbox = block_impl->box_tbl_->getPtr(block_impl->bbox_);
   bbox->shape_.rect.merge(box->shape_.rect);
-  for (auto callback : block->callbacks_) {
-    callback->inDbBlockageCreate((dbBlockage*) bkg);
+  for (auto callback : block_impl->callbacks_) {
+    callback->inDbBlockageCreate(pub(bkg));
   }
-  return (dbBlockage*) bkg;
+  return pub(bkg);
+}
+
+dbBlockage* dbBlockage::create(dbBlock* block, const Rect& rect, dbInst* inst)
+{
+  return create(
+      block, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax(), inst);
 }
 
 void dbBlockage::destroy(dbBlockage* blockage)
 {
-  _dbBlockage* bkg = (_dbBlockage*) blockage;
-  _dbBlock* block = (_dbBlock*) blockage->getBlock();
+  _dbBlockage* bkg = impl(blockage);
+  _dbBlock* block = impl(blockage->getBlock());
 
   if (blockage->isSystemReserved()) {
     utl::Logger* logger = block->getLogger();
@@ -248,13 +254,13 @@ void dbBlockage::destroy(dbBlockage* blockage)
   block->blockage_tbl_->destroy(bkg);
 }
 
-dbBlockage* dbBlockage::getBlockage(dbBlock* block_, uint32_t dbid_)
+dbBlockage* dbBlockage::getBlockage(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbBlockage*) block->blockage_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->blockage_tbl_->getPtr(oid));
 }
 
-void _dbBlockage::collectMemInfo(MemInfo& info)
+void _dbBlockage::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);

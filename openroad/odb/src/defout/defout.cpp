@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cstdio>
 #include <memory>
+#include <ostream>
 
 #include "defout_impl.h"
 #include "odb/db.h"
@@ -37,6 +38,11 @@ void DefOut::setVersion(Version v)
 bool DefOut::writeBlock(dbBlock* block, const char* def_file)
 {
   return writer_->writeBlock(block, def_file);
+}
+
+bool DefOut::writeBlock(dbBlock* block, std::ostream& stream)
+{
+  return writer_->writeBlock(block, stream);
 }
 
 }  // namespace odb

@@ -1,0 +1,24 @@
+VERSION 5.8 ;
+DIVIDERCHAR "/" ;
+BUSBITCHARS "[]" ;
+DESIGN weak_port_feedthrough ;
+UNITS DISTANCE MICRONS 2000 ;
+DIEAREA ( 0 0 ) ( 40000 11200 ) ;
+ROW ROW_0 FreePDK45_38x28_10R_NP_162NW_34O 1140 2800 N DO 198 BY 1 STEP 380 0 ;
+COMPONENTS 1 ;
+    - u1 TWO_PORT_X1 + PLACED ( 14060 2800 ) N ;
+END COMPONENTS
+PINS 2 ;
+    - a + NET n1 + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal2 ( -70 -70 ) ( 70 70 )
+        + FIXED ( 1330 4200 ) N ;
+    - b + NET n1 + DIRECTION OUTPUT + USE SIGNAL
+      + PORT
+        + LAYER metal2 ( -70 -70 ) ( 70 70 )
+        + FIXED ( 38570 4200 ) N ;
+END PINS
+NETS 1 ;
+    - n1 ( PIN a ) ( PIN b ) ( u1 A ) + USE SIGNAL ;
+END NETS
+END DESIGN

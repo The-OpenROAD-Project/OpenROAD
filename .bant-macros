@@ -87,3 +87,17 @@ genyacc = genrule(
     srcs = [src],
     outs = [header_out, source_out] + extra_outs,
 )
+
+# The wrapper is the package's ":swig-py"; deps gets the macro's common deps
+# (_PYTHON_WRAP_COMMON_DEPS in bazel/python_wrap_cc.bzl).
+python_wrap_library = cc_library(
+    name = name,
+    srcs = srcs + [":swig-py"],
+    includes = includes,
+    deps = deps + [
+        "//:ord",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "@rules_python//python/cc:current_py_cc_headers",
+    ],
+)

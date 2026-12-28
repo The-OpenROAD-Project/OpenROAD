@@ -39,7 +39,7 @@ class _dbAccessPoint : public _dbObject
   bool operator==(const _dbAccessPoint& rhs) const;
   bool operator!=(const _dbAccessPoint& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbAccessPoint& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
   // User Code Begin Methods
   void setMPin(_dbMPin* mpin);
   // User Code End Methods
@@ -61,5 +61,20 @@ class _dbAccessPoint : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbAccessPoint& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbAccessPoint& obj);
+
+class dbAccessPoint;
+
+template <>
+struct dbImplType<dbAccessPoint>
+{
+  using type = _dbAccessPoint;
+};
+
+template <>
+struct dbPublicType<_dbAccessPoint>
+{
+  using type = dbAccessPoint;
+};
+
 }  // namespace odb
    // Generator Code End Header

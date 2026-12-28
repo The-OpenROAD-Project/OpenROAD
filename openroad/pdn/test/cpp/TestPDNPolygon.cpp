@@ -31,7 +31,13 @@ using TestRegion = PdnTest;
 odb::Polygon lShape()
 {
   return odb::Polygon(std::vector<odb::Point>{
-      {0, 0}, {4000, 0}, {4000, 2000}, {2000, 2000}, {2000, 4000}, {0, 4000}});
+      {0, 0},
+      {4000, 0},
+      {4000, 2000},
+      {2000, 2000},
+      {2000, 4000},
+      {0, 4000},
+  });
 }
 
 using EdgeTuple = std::tuple<odb::Point, odb::Point, odb::Point, bool, bool>;
@@ -56,10 +62,12 @@ std::vector<EdgeTuple> edgeTuples(const Region& region)
 // comes back empty.
 TEST_F(TestRegion, AnEmptyRegionHasNothingInIt)
 {
-  for (const Region& empty : {Region(),
-                              Region(odb::Rect(0, 0, 0, 100)),
-                              Region(odb::Rect(0, 0, 100, 0)),
-                              Region(odb::Polygon())}) {
+  for (const Region& empty : {
+           Region(),
+           Region(odb::Rect(0, 0, 0, 100)),
+           Region(odb::Rect(0, 0, 100, 0)),
+           Region(odb::Polygon()),
+       }) {
     EXPECT_TRUE(empty.isEmpty());
     EXPECT_EQ(empty.getEnclosingRect(), odb::Rect());
     EXPECT_TRUE(empty.getRects().empty());
@@ -85,8 +93,10 @@ TEST_F(TestRegion, ARegionCanBeBuiltFromRectsOrPolygons)
   EXPECT_EQ(from_polygon.getEnclosingRect(), odb::Rect(0, 0, 4000, 4000));
   EXPECT_EQ(from_polygon.getPolygons().size(), 1u);
 
-  const Region from_rects(std::vector<odb::Rect>{odb::Rect(0, 0, 4000, 2000),
-                                                 odb::Rect(0, 0, 2000, 4000)});
+  const Region from_rects(std::vector<odb::Rect>{
+      odb::Rect(0, 0, 4000, 2000),
+      odb::Rect(0, 0, 2000, 4000),
+  });
   const Region from_polygons(std::vector<odb::Polygon>{lShape()});
   for (const Region& l : {from_rects, from_polygons}) {
     EXPECT_TRUE(l.contains(from_polygon));
@@ -193,9 +203,17 @@ TEST_F(TestRegion, GetEdgesMarksTheConcaveCornerOfAnL)
 TEST_F(TestRegion, GetEdgesMergesCollinearVertices)
 {
   const Region outline(odb::Polygon(std::vector<odb::Point>{
-      {0, 0}, {2000, 0}, {4000, 0}, {4000, 1000}, {4000, 2000}, {0, 2000}}));
-  const Region rows(std::vector<odb::Rect>{odb::Rect(0, 0, 4000, 1000),
-                                           odb::Rect(0, 1000, 4000, 2000)});
+      {0, 0},
+      {2000, 0},
+      {4000, 0},
+      {4000, 1000},
+      {4000, 2000},
+      {0, 2000},
+  }));
+  const Region rows(std::vector<odb::Rect>{
+      odb::Rect(0, 0, 4000, 1000),
+      odb::Rect(0, 1000, 4000, 2000),
+  });
   const Region rect(odb::Rect(0, 0, 4000, 2000));
 
   EXPECT_THAT(edgeTuples(outline), UnorderedElementsAreArray(edgeTuples(rect)));

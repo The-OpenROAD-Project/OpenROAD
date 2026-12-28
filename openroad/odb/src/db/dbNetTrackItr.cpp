@@ -8,9 +8,9 @@
 
 #include "dbNetTrack.h"
 #include "dbTable.h"
+#include "odb/dbObject.h"
 // User Code Begin Includes
 #include "dbNet.h"
-#include "odb/dbObject.h"
 // User Code End Includes
 
 namespace odb {
@@ -34,7 +34,7 @@ bool dbNetTrackItr::orderReversed() const
 void dbNetTrackItr::reverse(dbObject* parent)
 {
   // User Code Begin reverse
-  _dbNet* _parent = (_dbNet*) parent;
+  _dbNet* _parent = static_cast<_dbNet*>(parent);
   uint32_t id = _parent->tracks_;
   uint32_t list = 0;
 
@@ -60,7 +60,7 @@ uint32_t dbNetTrackItr::size(dbObject* parent) const
   uint32_t cnt = 0;
 
   for (id = dbNetTrackItr::begin(parent); id != dbNetTrackItr::end(parent);
-       id = dbNetTrackItr::next(id)) {
+       id = dbNetTrackItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -70,7 +70,7 @@ uint32_t dbNetTrackItr::size(dbObject* parent) const
 uint32_t dbNetTrackItr::begin(dbObject* parent) const
 {
   // User Code Begin begin
-  _dbNet* _parent = (_dbNet*) parent;
+  _dbNet* _parent = static_cast<_dbNet*>(parent);
   return _parent->tracks_;
   // User Code End begin
 }
@@ -80,7 +80,7 @@ uint32_t dbNetTrackItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbNetTrackItr::next(uint32_t id, ...) const
+uint32_t dbNetTrackItr::next(uint32_t id, dbObject* /* parent */) const
 {
   // User Code Begin next
   _dbNetTrack* _track = net_tracks_tbl_->getPtr(id);
@@ -88,7 +88,7 @@ uint32_t dbNetTrackItr::next(uint32_t id, ...) const
   // User Code End next
 }
 
-dbObject* dbNetTrackItr::getObject(uint32_t id, ...)
+dbObject* dbNetTrackItr::getObject(uint32_t id, dbObject* /* parent */)
 {
   return net_tracks_tbl_->getPtr(id);
 }

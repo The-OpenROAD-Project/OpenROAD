@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2023-2025, The OpenROAD Authors
 
-#include <string.h>  // NOLINT(modernize-deprecated-headers): for strdup()
-#include <unistd.h>
+#include <string.h>  // NOLINT(modernize-deprecated-headers,misc-include-cleaner): for strdup()
 
 #include <array>
-#include <cstddef>
 #include <cstdlib>
-#include <cstring>
 #include <map>
 #include <mutex>
 #include <set>
@@ -21,6 +18,7 @@
 #include "cut/abc_library_factory.h"
 #include "cut/logic_cut.h"
 #include "cut/logic_extractor.h"
+#include "db_sta/dbNetwork.hh"
 #include "db_sta/dbReadVerilog.hh"
 #include "db_sta/dbSta.hh"
 #include "gmock/gmock.h"
@@ -57,6 +55,7 @@ void* Abc_FrameReadLibGen();
 }
 
 namespace cut {
+namespace {
 
 using cut::AbcLibrary;
 using cut::AbcLibraryFactory;
@@ -64,22 +63,27 @@ using cut::LogicCut;
 using cut::LogicExtractorFactory;
 using ::testing::Contains;
 
-static std::once_flag init_abc_flag;
+std::once_flag init_abc_flag;
 
-static const std::string kPrefix("_main/openroad/cut/test/");
+constexpr const char* kPrefix = "_main/openroad/cut/test/";
+
+std::string testPath(const char* path)
+{
+  return std::string(kPrefix) + path;
+}
 
 class AbcTest : public tst::Fixture
 {
  protected:
   void SetUp() override
   {
-    std::call_once(init_abc_flag, []() { abc::Abc_Start(); });
-    library_ = readLiberty(kPrefix + "Nangate45/Nangate45_typ.lib");
+    std::call_once(init_abc_flag, [] { abc::Abc_Start(); });
+    library_ = readLiberty(testPath("Nangate45/Nangate45_typ.lib"));
 
     odb::dbTech* tech
-        = loadTechLef("nangate45", kPrefix + "Nangate45/Nangate45_tech.lef");
+        = loadTechLef("nangate45", testPath("Nangate45/Nangate45_tech.lef"));
     loadLibaryLef(
-        tech, "nangate45", kPrefix + "Nangate45/Nangate45_stdcell.lef");
+        tech, "nangate45", testPath("Nangate45/Nangate45_stdcell.lef"));
 
     sta::Units* units = library_->units();
     power_unit_ = units->powerUnit();
@@ -112,19 +116,21 @@ class AbcTest : public tst::Fixture
                     /*mode=*/sta_->cmdMode());
   }
 
-  void LoadVerilog(const std::string& file_name, const std::string& top = "top")
+  void LoadVerilog(const std::string& file_name,
+                   const std::string& top = "top",
+                   const bool hierarchy = false)
   {
     // Assumes module name is "top" and clock name is "clk"
     ord::dbVerilogNetwork verilog_network(sta_.get());
 
     sta::VerilogReader verilog_reader(&verilog_network);
-    verilog_reader.read(getFilePath(file_name).c_str());
+    verilog_reader.read(getFilePath(file_name));
 
-    ord::dbLinkDesign(top.c_str(),
-                      &verilog_network,
-                      db_.get(),
-                      &logger_,
-                      /*hierarchy = */ false);
+    ord::dbLinkDesign(
+        top.c_str(), &verilog_network, db_.get(), &logger_, hierarchy);
+    if (hierarchy) {
+      sta_->getDbNetwork()->setHierarchy();
+    }
 
     sta_->postReadDb(db_.get());
 
@@ -152,16 +158,17 @@ class AbcTest : public tst::Fixture
 
 class AbcTestSky130 : public AbcTest
 {
+ protected:
   void SetUp() override
   {
-    std::call_once(init_abc_flag, []() { abc::Abc_Start(); });
+    std::call_once(init_abc_flag, [] { abc::Abc_Start(); });
 
     library_
-        = readLiberty(kPrefix + "sky130/sky130_fd_sc_hd__ss_n40C_1v40.lib");
+        = readLiberty(testPath("sky130/sky130_fd_sc_hd__ss_n40C_1v40.lib"));
 
-    odb::dbTech* tech = loadTechLef("sky130", kPrefix + "sky130/sky130hd.tlef");
+    odb::dbTech* tech = loadTechLef("sky130", testPath("sky130/sky130hd.tlef"));
     odb::dbLib* lib = loadLibaryLef(
-        tech, "sky130", kPrefix + "sky130/sky130hd_std_cell.lef");
+        tech, "sky130", testPath("sky130/sky130hd_std_cell.lef"));
 
     sta_->postReadLef(tech, lib);
 
@@ -172,25 +179,27 @@ class AbcTestSky130 : public AbcTest
 
 class AbcTestAsap7 : public AbcTest
 {
+ protected:
   void SetUp() override
   {
-    std::call_once(init_abc_flag, []() { abc::Abc_Start(); });
+    std::call_once(init_abc_flag, [] { abc::Abc_Start(); });
 
-    std::array<const char*, 5> liberty_paths
-        = {"asap7/asap7sc7p5t_AO_RVT_FF_nldm_211120.lib.gz",
-           "asap7/asap7sc7p5t_INVBUF_RVT_FF_nldm_220122.lib.gz",
-           "asap7/asap7sc7p5t_OA_RVT_FF_nldm_211120.lib.gz",
-           "asap7/asap7sc7p5t_SEQ_RVT_FF_nldm_220123.lib",
-           "asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz"};
+    std::array<const char*, 5> liberty_paths = {
+        "asap7/asap7sc7p5t_AO_RVT_FF_nldm_211120.lib.gz",
+        "asap7/asap7sc7p5t_INVBUF_RVT_FF_nldm_220122.lib.gz",
+        "asap7/asap7sc7p5t_OA_RVT_FF_nldm_211120.lib.gz",
+        "asap7/asap7sc7p5t_SEQ_RVT_FF_nldm_220123.lib",
+        "asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz",
+    };
 
     for (const char* liberty_path : liberty_paths) {
-      library_ = readLiberty(kPrefix + liberty_path);
+      library_ = readLiberty(testPath(liberty_path));
     }
 
     odb::dbTech* tech
-        = loadTechLef("asap7", kPrefix + "asap7/asap7_tech_1x_201209.lef");
+        = loadTechLef("asap7", testPath("asap7/asap7_tech_1x_201209.lef"));
     odb::dbLib* lib = loadLibaryLef(
-        tech, "asap7", kPrefix + "asap7/asap7sc7p5t_28_R_1x_220121a.lef");
+        tech, "asap7", testPath("asap7/asap7sc7p5t_28_R_1x_220121a.lef"));
 
     sta_->postReadLef(tech, lib);
 
@@ -205,7 +214,7 @@ TEST_F(AbcTest, CellPropertiesMatchOpenSta)
   factory.AddDbSta(sta_.get());
   AbcLibrary abc_library = factory.Build();
 
-  for (size_t i = 0; i < Vec_PtrSize(&abc_library.abc_library()->vCells); i++) {
+  for (int i = 0; i < Vec_PtrSize(&abc_library.abc_library()->vCells); i++) {
     abc::SC_Cell* abc_cell = static_cast<abc::SC_Cell*>(
         abc::Vec_PtrEntry(&abc_library.abc_library()->vCells, i));
     sta::LibertyCell* sta_cell = library_->findLibertyCell(abc_cell->pName);
@@ -232,7 +241,7 @@ TEST_F(AbcTest, DoesNotContainPhysicalCells)
   using ::testing::Contains;
   using ::testing::Not;
 
-  for (size_t i = 0; i < Vec_PtrSize(&abc_library.abc_library()->vCells); i++) {
+  for (int i = 0; i < Vec_PtrSize(&abc_library.abc_library()->vCells); i++) {
     abc::SC_Cell* abc_cell = static_cast<abc::SC_Cell*>(
         abc::Vec_PtrEntry(&abc_library.abc_library()->vCells, i));
     abc_cells.emplace(abc_cell->pName);
@@ -259,7 +268,7 @@ TEST_F(AbcTest, DoesNotContainSequentialCells)
   using ::testing::Contains;
   using ::testing::Not;
 
-  for (size_t i = 0; i < Vec_PtrSize(&abc_library.abc_library()->vCells); i++) {
+  for (int i = 0; i < Vec_PtrSize(&abc_library.abc_library()->vCells); i++) {
     abc::SC_Cell* abc_cell = static_cast<abc::SC_Cell*>(
         abc::Vec_PtrEntry(&abc_library.abc_library()->vCells, i));
     abc_cells.emplace(abc_cell->pName);
@@ -278,7 +287,7 @@ TEST_F(AbcTest, ContainsLogicCells)
   using ::testing::Contains;
   using ::testing::Not;
 
-  for (size_t i = 0; i < Vec_PtrSize(&abc_library.abc_library()->vCells); i++) {
+  for (int i = 0; i < Vec_PtrSize(&abc_library.abc_library()->vCells); i++) {
     abc::SC_Cell* abc_cell = static_cast<abc::SC_Cell*>(
         abc::Vec_PtrEntry(&abc_library.abc_library()->vCells, i));
     abc_cells.emplace(abc_cell->pName);
@@ -367,7 +376,7 @@ TEST_F(AbcTest, ExtractsAndGateCorrectly)
   factory.AddDbSta(sta_.get());
   AbcLibrary abc_library = factory.Build();
 
-  LoadVerilog(kPrefix + "simple_and_gate_extract.v");
+  LoadVerilog(testPath("simple_and_gate_extract.v"));
 
   sta::dbNetwork* network = sta_->getDbNetwork();
   sta::Vertex* flop_input_vertex = nullptr;
@@ -393,7 +402,7 @@ TEST_F(AbcTest, ExtractsCutWithCombinationalEndpointCorrectly)
   AbcLibrary abc_library = factory.Build();
   sta::dbNetwork* network = sta_->getDbNetwork();
 
-  LoadVerilog(kPrefix + "combinational_endpoint.v");
+  LoadVerilog(testPath("combinational_endpoint.v"));
   CreateClock("clk2", "clock2", 0.5);
   sta_->setDataCheck(network->findPin("and_gate/ZN"),
                      sta::RiseFallBoth::riseFall(),
@@ -451,7 +460,7 @@ TEST_F(AbcTest, ExtractsEmptyCutSetCorrectly)
   factory.AddDbSta(sta_.get());
   AbcLibrary abc_library = factory.Build();
 
-  LoadVerilog(kPrefix + "empty_cut_set.v");
+  LoadVerilog(testPath("empty_cut_set.v"));
 
   sta::dbNetwork* network = sta_->getDbNetwork();
   sta::Vertex* flop_input_vertex = nullptr;
@@ -475,7 +484,7 @@ TEST_F(AbcTest, ExtractSideOutputsCorrectly)
   factory.AddDbSta(sta_.get());
   AbcLibrary abc_library = factory.Build();
 
-  LoadVerilog(kPrefix + "side_outputs_extract.v");
+  LoadVerilog(testPath("side_outputs_extract.v"));
 
   sta::dbNetwork* network = sta_->getDbNetwork();
   sta::Vertex* flop_input_vertex = nullptr;
@@ -506,7 +515,7 @@ TEST_F(AbcTest, BuildAbcMappedNetworkFromLogicCut)
   factory.AddDbSta(sta_.get());
   AbcLibrary abc_library = factory.Build();
 
-  LoadVerilog(kPrefix + "side_outputs_extract_logic_depth.v");
+  LoadVerilog(testPath("side_outputs_extract_logic_depth.v"));
 
   sta::dbNetwork* network = sta_->getDbNetwork();
   sta::Vertex* flop_input_vertex = nullptr;
@@ -552,7 +561,7 @@ TEST_F(AbcTest, BuildComplexLogicCone)
   factory.AddDbSta(sta_.get());
   AbcLibrary abc_library = factory.Build();
 
-  LoadVerilog(kPrefix + "aes_nangate45.v", /*top=*/"aes_cipher_top");
+  LoadVerilog(testPath("aes_nangate45.v"), /*top=*/"aes_cipher_top");
 
   sta::dbNetwork* network = sta_->getDbNetwork();
   sta::Vertex* flop_input_vertex = nullptr;
@@ -576,7 +585,7 @@ TEST_F(AbcTest, InsertingMappedLogicCutDoesNotThrow)
   factory.AddDbSta(sta_.get());
   AbcLibrary abc_library = factory.Build();
 
-  LoadVerilog(kPrefix + "aes_nangate45.v", /*top=*/"aes_cipher_top");
+  LoadVerilog(testPath("aes_nangate45.v"), /*top=*/"aes_cipher_top");
 
   sta::dbNetwork* network = sta_->getDbNetwork();
   sta::Vertex* flop_input_vertex = nullptr;
@@ -599,6 +608,70 @@ TEST_F(AbcTest, InsertingMappedLogicCutDoesNotThrow)
       mapped_abc_network.get(), abc_library, network, unique_name, &logger_));
 }
 
+// In a design linked with hierarchy every net of the cut is a hierarchical
+// net with a flat net.  The new cells join both, and a net inside the cut is
+// deleted in both.
+TEST_F(AbcTest, InsertingMappedLogicCutKeepsHierarchicalNetsConsistent)
+{
+  AbcLibraryFactory factory(&logger_);
+  factory.AddDbSta(sta_.get());
+  AbcLibrary abc_library = factory.Build();
+
+  LoadVerilog(
+      testPath("internal_net_extract.v"), /*top=*/"top", /*hierarchy=*/true);
+
+  sta::dbNetwork* network = sta_->getDbNetwork();
+  sta::Vertex* flop_input_vertex = nullptr;
+  for (sta::Vertex* vertex : sta_->endpoints()) {
+    if (std::string(vertex->name(network)) == "output_flop/D") {
+      flop_input_vertex = vertex;
+    }
+  }
+  ASSERT_NE(flop_input_vertex, nullptr);
+
+  odb::dbBlock* block = db_->getChip()->getBlock();
+  ASSERT_NE(block->findNet("and_output"), nullptr);
+  ASSERT_NE(block->getTopModule()->getModNet("and_output"), nullptr);
+
+  LogicExtractorFactory logic_extractor(sta_.get(), &logger_);
+  logic_extractor.AppendEndpoint(flop_input_vertex);
+  LogicCut cut = logic_extractor.BuildLogicCut(abc_library);
+
+  utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> mapped_abc_network
+      = cut.BuildMappedAbcNetwork(abc_library, network, &logger_);
+
+  utl::UniqueName unique_name;
+  cut.InsertMappedAbcNetwork(
+      mapped_abc_network.get(), abc_library, network, unique_name, &logger_);
+
+  // The net inside the cut is gone in both views.
+  EXPECT_EQ(block->findNet("and_output"), nullptr);
+  EXPECT_EQ(block->getTopModule()->getModNet("and_output"), nullptr);
+
+  // The cell that now drives the flop is on the hierarchical net and the flat
+  // net of the cell it replaced.
+  odb::dbITerm* flop_input = block->findITerm("output_flop/D");
+  ASSERT_NE(flop_input, nullptr);
+  odb::dbNet* flop_net = flop_input->getNet();
+  odb::dbModNet* flop_mod_net = flop_input->getModNet();
+  ASSERT_NE(flop_net, nullptr);
+  ASSERT_NE(flop_mod_net, nullptr);
+  odb::dbITerm* driver = flop_net->getFirstOutput();
+  ASSERT_NE(driver, nullptr);
+  EXPECT_EQ(driver->getModNet(), flop_mod_net);
+
+  // The inputs of the cut have a new load each, on both nets.
+  for (const char* input : std::array{"a", "b"}) {
+    odb::dbModNet* input_mod_net = block->getTopModule()->getModNet(input);
+    ASSERT_NE(input_mod_net, nullptr);
+    ASSERT_EQ(input_mod_net->getITerms().size(), 1);
+    odb::dbITerm* load = *input_mod_net->getITerms().begin();
+    EXPECT_EQ(load->getNet(), block->findNet(input));
+  }
+
+  EXPECT_NO_THROW(network->checkAxioms());
+}
+
 TEST_F(AbcTest,
        AfterExtractingAndReinsertingCuttingAgainResultsInCorrectSimulation)
 {
@@ -606,7 +679,7 @@ TEST_F(AbcTest,
   factory.AddDbSta(sta_.get());
   AbcLibrary abc_library = factory.Build();
 
-  LoadVerilog(kPrefix + "side_outputs_extract_logic_depth.v");
+  LoadVerilog(testPath("side_outputs_extract_logic_depth.v"));
 
   sta::dbNetwork* network = sta_->getDbNetwork();
   sta::Vertex* flop_input_vertex = nullptr;
@@ -668,7 +741,7 @@ TEST_F(AbcTestSky130, EnsureThatSky130MultiOutputConstCellsAreMapped)
   factory.AddDbSta(sta_.get());
   AbcLibrary abc_library = factory.Build();
 
-  LoadVerilog(kPrefix + "sky130_const_cells.v");
+  LoadVerilog(testPath("sky130_const_cells.v"));
 
   sta::dbNetwork* network = sta_->getDbNetwork();
   sta::Instance* tie_hi = network->findInstance("tie_hi");
@@ -763,7 +836,7 @@ TEST_F(AbcTestSky130,
   factory.AddDbSta(sta_.get());
   AbcLibrary abc_library = factory.Build();
 
-  LoadVerilog(kPrefix + "sky130_const_cells.v");
+  LoadVerilog(testPath("sky130_const_cells.v"));
 
   sta::dbNetwork* network = sta_->getDbNetwork();
   sta::Instance* tie_hi = network->findInstance("tie_hi");
@@ -807,4 +880,5 @@ TEST_F(AbcTestSky130,
             abc::Mio_LibraryReadConst0(mio_library));
 }
 
+}  // namespace
 }  // namespace cut

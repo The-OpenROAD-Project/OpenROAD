@@ -292,8 +292,7 @@ TEST_F(ChipHierarchyFixture, test_chip_regions)
 
 TEST_F(ChipHierarchyFixture, test_chip_conns)
 {
-  dbChipRegionInst* cache_region_inst_r1
-      = (dbChipRegionInst*) (*cache_inst->getRegions().begin());
+  dbChipRegionInst* cache_region_inst_r1 = *cache_inst->getRegions().begin();
   dbChipRegionInst* memory_region_inst_r1 = nullptr;
   for (auto region : memory_inst->getRegions()) {
     if (region->getChipRegion() == memory_chip_region_r1) {

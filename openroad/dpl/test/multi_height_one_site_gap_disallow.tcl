@@ -2,6 +2,7 @@ source "helpers.tcl"
 read_lef Nangate45_data/Nangate45.lef
 read_lef Nangate45_data/fake_macros.lef
 read_def multi_height_one_site_gap_disallow.def
+set_debug_level DPL negotiation_check 1
 detailed_placement -disallow_one_site_gaps
 check_placement
 

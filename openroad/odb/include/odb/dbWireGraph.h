@@ -354,6 +354,20 @@ class dbWireGraph
                   dbWireType::Value cur_type,
                   dbTechLayerRule* cur_rule);
   void encodePath(dbWireEncoder& encoder, std::vector<Edge*>& path);
+  // Adds node's point with the given end style; returns its junction id.
+  static int addPoint(dbWireEncoder& encoder,
+                      const Node* node,
+                      const EndStyle& style);
+  // Adds node's point as its junction and attaches node's object, if any.
+  static void addJunction(dbWireEncoder& encoder,
+                          Node* node,
+                          const EndStyle& style);
+  // Starts a path at e's source node, whose end takes src_style.
+  static void beginPath(dbWireEncoder& encoder,
+                        const Edge* e,
+                        const EndStyle& src_style);
+  // Adds e's via and makes its target node a junction.
+  static void addVia(dbWireEncoder& encoder, const Edge* e);
 
   std::vector<Node*> junction_map_;
   DList<Node, &Node::nodeEntry> nodes_;

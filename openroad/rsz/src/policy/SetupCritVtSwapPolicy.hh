@@ -9,6 +9,9 @@
 #include <utility>
 #include <vector>
 
+#include "MoveCommitter.hh"
+#include "OptimizerTypes.hh"
+#include "RepairSetupContext.hh"
 #include "SetupLegacyBase.hh"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
@@ -16,11 +19,14 @@
 
 namespace rsz {
 
+class PathGroupFilter;
+
 class SetupCritVtSwapPolicy : public SetupLegacyBase
 {
  public:
-  // capture_only: the CAPTURE_VT_SWAP phase, which swaps only registers whose
-  // failing checks are at their data inputs, to the VT that shortens them.
+  // capture_only: the CAPTURE_VT_SWAP phase, which swaps capture registers
+  // whose data inputs violate setup to the VT that shortens setup without
+  // worsening output setup timing.
   SetupCritVtSwapPolicy(Resizer& resizer,
                         MoveCommitter& committer,
                         RepairSetupContext& setup_context,
@@ -49,6 +55,14 @@ class SetupCritVtSwapPolicy : public SetupLegacyBase
       std::unordered_set<sta::Vertex*>& visited,
       std::unordered_set<sta::Instance*>& notSwappable,
       std::unordered_map<sta::Instance*, sta::LibertyCell*>& capture_cells);
+  // The cells on the group's worst path to `endpoint`, for a group the SDC
+  // defines: its fanin cone also feeds the endpoint's paths outside it.
+  void collectGroupPathInsts(
+      sta::Vertex* endpoint,
+      const PathGroupFilter& path_group_filter,
+      std::vector<std::pair<sta::Instance*, float>>& crit_insts,
+      std::unordered_set<sta::Instance*>& crit_inst_set,
+      std::unordered_set<sta::Instance*>& notSwappable);
   sta::Slack getInstanceSlack(sta::Instance* inst);
   // Worst setup slack over the timing-checked data inputs of a register,
   // INF for other cells.  A capture-only register's outputs show none of it.

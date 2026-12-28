@@ -80,7 +80,7 @@ bool _dbFill::operator<(const _dbFill& rhs) const
 
 _dbTechLayer* _dbFill::getTechLayer() const
 {
-  _dbBlock* block = (_dbBlock*) getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
   _dbTech* tech = block->getTech();
   return tech->layer_tbl_->getPtr(flags_.layer_id);
 }
@@ -91,28 +91,28 @@ _dbTechLayer* _dbFill::getTechLayer() const
 //
 ////////////////////////////////////////////////////////////////////
 
-void dbFill::getRect(Rect& rect)
+void dbFill::getRect(Rect& rect) const
 {
-  _dbFill* fill = (_dbFill*) this;
+  const _dbFill* fill = impl(this);
   rect = fill->rect_;
 }
 
-bool dbFill::needsOPC()
+bool dbFill::needsOPC() const
 {
-  _dbFill* fill = (_dbFill*) this;
+  const _dbFill* fill = impl(this);
   return fill->flags_.opc;
 }
 
-uint32_t dbFill::maskNumber()
+uint32_t dbFill::maskNumber() const
 {
-  _dbFill* fill = (_dbFill*) this;
+  const _dbFill* fill = impl(this);
   return fill->flags_.mask_id;
 }
 
-dbTechLayer* dbFill::getTechLayer()
+dbTechLayer* dbFill::getTechLayer() const
 {
-  _dbFill* fill = (_dbFill*) this;
-  return (dbTechLayer*) fill->getTechLayer();
+  const _dbFill* fill = impl(this);
+  return pub(fill->getTechLayer());
 }
 
 dbFill* dbFill::create(dbBlock* block,
@@ -124,7 +124,7 @@ dbFill* dbFill::create(dbBlock* block,
                        int x2,
                        int y2)
 {
-  _dbBlock* block_internal = (_dbBlock*) block;
+  _dbBlock* block_internal = impl(block);
   _dbFill* fill = block_internal->fill_tbl_->create();
   fill->flags_.opc = needs_opc;
   fill->flags_.mask_id = mask_number;
@@ -132,18 +132,34 @@ dbFill* dbFill::create(dbBlock* block,
   fill->rect_.init(x1, y1, x2, y2);
 
   for (auto cb : block_internal->callbacks_) {
-    cb->inDbFillCreate((dbFill*) fill);
+    cb->inDbFillCreate(pub(fill));
   }
 
-  return (dbFill*) fill;
+  return pub(fill);
 }
 
-void dbFill::destroy(dbFill* fill_)
+dbFill* dbFill::create(dbBlock* block,
+                       const bool needs_opc,
+                       const uint32_t mask_number,
+                       dbTechLayer* layer,
+                       const Rect& rect)
 {
-  _dbFill* fill = (_dbFill*) fill_;
-  _dbBlock* block = (_dbBlock*) fill->getOwner();
-  dbProperty::destroyProperties(fill);
-  block->fill_tbl_->destroy(fill);
+  return create(block,
+                needs_opc,
+                mask_number,
+                layer,
+                rect.xMin(),
+                rect.yMin(),
+                rect.xMax(),
+                rect.yMax());
+}
+
+void dbFill::destroy(dbFill* fill)
+{
+  _dbFill* fill_impl = impl(fill);
+  _dbBlock* block = static_cast<_dbBlock*>(fill_impl->getOwner());
+  dbProperty::destroyProperties(fill_impl);
+  block->fill_tbl_->destroy(fill_impl);
 }
 
 dbSet<dbFill>::iterator dbFill::destroy(dbSet<dbFill>::iterator& itr)
@@ -154,13 +170,13 @@ dbSet<dbFill>::iterator dbFill::destroy(dbSet<dbFill>::iterator& itr)
   return next;
 }
 
-dbFill* dbFill::getFill(dbBlock* block_, uint32_t dbid_)
+dbFill* dbFill::getFill(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbFill*) block->fill_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->fill_tbl_->getPtr(oid));
 }
 
-void _dbFill::collectMemInfo(MemInfo& info)
+void _dbFill::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);

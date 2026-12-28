@@ -46,7 +46,12 @@ for bad in (-0.1, 1.5):
     else:
         raise AssertionError(f"coupling_ratio={bad!r} accepted")
 extractor.compareFsv("_042_", halo=4, tol=0.02)
-for kwargs in ({}, {"nets": "_042_", "sample": 2}, {"sample": 0}):
+for kwargs in (
+    {},
+    {"nets": "_042_", "sample": 2},
+    {"sample": 0},
+    {"nets": "_042_", "floor": -1},
+):
     try:
         extractor.compareFsv(**kwargs)
     except ValueError as e:

@@ -22,8 +22,10 @@ TEST(WatermarkTiming, UnconstrainedSlackIsNotATimingMeasurement)
 
 TEST(WatermarkTiming, UnrelatedClockCannotHideSkewDegradation)
 {
-  const ClockSkews before{{{{0, 1}, 0, 0}, 100e-12f},
-                          {{{0, 2}, 0, 0}, 10e-12f}};
+  const ClockSkews before{
+      {{{0, 1}, 0, 0}, 100e-12f},
+      {{{0, 2}, 0, 0}, 10e-12f},
+  };
   const ClockSkews after{{{{0, 1}, 0, 0}, 100e-12f}, {{{0, 2}, 0, 0}, 60e-12f}};
   EXPECT_FALSE(clockSkewsWithin(before, after, 20e-12f));
   EXPECT_TRUE(clockSkewsWithin(before, before, 0.0f));
@@ -31,9 +33,11 @@ TEST(WatermarkTiming, UnrelatedClockCannotHideSkewDegradation)
 
 TEST(WatermarkTiming, EverySceneAndSourceEdgeHasItsOwnBudget)
 {
-  const ClockSkews before{{{{0, 1}, 0, 0}, 100e-12f},
-                          {{{0, 1}, 1, 0}, 10e-12f},
-                          {{{0, 1}, 1, 1}, 5e-12f}};
+  const ClockSkews before{
+      {{{0, 1}, 0, 0}, 100e-12f},
+      {{{0, 1}, 1, 0}, 10e-12f},
+      {{{0, 1}, 1, 1}, 5e-12f},
+  };
   auto after = before;
   after[{{0, 1}, 1, 0}] = 60e-12f;
   EXPECT_FALSE(clockSkewsWithin(before, after, 20e-12f));

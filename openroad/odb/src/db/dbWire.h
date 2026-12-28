@@ -38,11 +38,11 @@ class _dbWire : public _dbObject
   {
   }
 
-  uint32_t length() { return opcodes_.size(); }
+  uint32_t length() const { return opcodes_.size(); }
 
   bool operator==(const _dbWire& rhs) const;
   bool operator!=(const _dbWire& rhs) const { return !operator==(rhs); }
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   _dbWireFlags flags_;
   dbVector<int> data_;
@@ -52,5 +52,19 @@ class _dbWire : public _dbObject
 
 dbOStream& operator<<(dbOStream& stream, const _dbWire& wire);
 dbIStream& operator>>(dbIStream& stream, _dbWire& wire);
+
+class dbWire;
+
+template <>
+struct dbImplType<dbWire>
+{
+  using type = _dbWire;
+};
+
+template <>
+struct dbPublicType<_dbWire>
+{
+  using type = dbWire;
+};
 
 }  // namespace odb

@@ -457,7 +457,7 @@ bool gs::getSeqRow(const int y,
   int sto = stpix / PIXMAPGRID;
   const int str = stpix - (sto * PIXMAPGRID);
 
-  const int64_t offset = y * plc.pixstride + sto;
+  const int64_t offset = static_cast<int64_t>(y) * plc.pixstride + sto;
   pixmap* pl = pldata_[plane].plane + offset;
 
   seqcol = GS_NONE;
@@ -573,7 +573,7 @@ bool gs::getSeqCol(const int x,
   const int sto = x / PIXMAPGRID;
   const int stc = x - (sto * PIXMAPGRID);
 
-  const int64_t offset = sto + stpix * plc.pixstride;
+  const int64_t offset = sto + static_cast<int64_t>(stpix) * plc.pixstride;
   const pixint bitmask = middle_[stc];
   pixmap* pl = pldata_[plane].plane + offset;
 

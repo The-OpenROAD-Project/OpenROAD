@@ -1,7 +1,7 @@
-# PARALLEL_EVAL is followed by CAPTURE_VT_SWAP, which swaps a capture-only
-# register to the VT with the shorter setup time.  cap's only failing path
-# ends at its D pin and its QN is unloaded, so no PARALLEL_EVAL target covers
-# it and the run used to end without touching it.  In
+# PARALLEL_EVAL swaps a capture-only register to the VT with the shorter
+# setup time.  cap's only failing path ends at its D pin, driven straight
+# from a port, and its QN is unloaded, so only its capture-cell target covers
+# it.  In
 # the asap7 FF libraries DFFHQNx1 LVT has a *longer* setup time than RVT and
 # SLVT a shorter one, so the swap must pick the VT by setup margin, not by
 # drive strength.
@@ -35,6 +35,11 @@ proc d_slack { } {
 
 set slack_before [d_slack]
 check "cap/D violates setup" { expr { $slack_before < 0 } } 1
+
+# No VT sweep follows PARALLEL_EVAL: without VT swaps the run leaves cap
+# alone.
+repair_timing -setup -phases PARALLEL_EVAL -sequence sizeup
+puts "cap after PARALLEL_EVAL without VT swaps: [master cap]"
 
 repair_timing -setup -phases PARALLEL_EVAL
 

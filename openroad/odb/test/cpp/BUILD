@@ -65,6 +65,17 @@ cc_test(
 )
 
 cc_test(
+    name = "TestCutRows",
+    srcs = ["TestCutRows.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestDbSet",
     srcs = ["TestDbSet.cpp"],
     deps = [
@@ -86,6 +97,18 @@ cc_test(
         "//openroad/odb/src/lefin",
         "//openroad/tst",
         "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestDefBlockages",
+    srcs = ["TestDefBlockages.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/defout",
+        "//openroad/tst:db_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -180,6 +203,18 @@ cc_test(
     deps = [
         "//openroad/odb/src/db",
         "//openroad/odb/test/cpp/helper",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestLefDefUnusedCallbacks",
+    srcs = ["TestLefDefUnusedCallbacks.cpp"],
+    deps = [
+        "//openroad/odb/src/def",
+        "//openroad/odb/src/lef",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -216,8 +251,52 @@ cc_test(
 )
 
 cc_test(
+    name = "TestMarkerCategory",
+    srcs = ["TestMarkerCategory.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/test/cpp/helper",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestMaster",
     srcs = ["TestMaster.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/test/cpp/helper",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestMasterPowerRails",
+    srcs = ["TestMasterPowerRails.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestModNetConnect",
+    srcs = ["TestModNetConnect.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/test/cpp/helper",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestModNetPinOrder",
+    srcs = ["TestModNetPinOrder.cpp"],
     deps = [
         "//openroad/odb/src/db",
         "//openroad/odb/test/cpp/helper",
@@ -303,6 +382,19 @@ cc_test(
 )
 
 cc_test(
+    name = "TestPinGeometry",
+    srcs = ["TestPinGeometry.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/pinGeometry",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestPolygonalFloorplan",
     srcs = [
         "TestPolygonalFloorplan.cc",
@@ -315,6 +407,17 @@ cc_test(
         "//openroad/odb/src/defin",
         "//openroad/tst:nangate45_fixture",
         "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestRebuildInPlace",
+    srcs = ["TestRebuildInPlace.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/test/cpp/helper",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

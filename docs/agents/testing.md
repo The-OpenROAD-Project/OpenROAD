@@ -31,8 +31,22 @@ bazelisk test --test_output=errors //openroad/rsz/test/...                      
 bazelisk query 'filter("repair.*hier", //openroad/rsz/test:all)'                # find tests by regex
 ```
 
-Bazel has no regex filter for test targets.
-Run `bazelisk query 'filter(...)'` to list the matching targets, then pass them to `bazelisk test`.
+In a module test directory with a `regression` link, use `./regression -R` to run tests whose labels match a regex.
+You can also run the link by path from the repository root.
+
+```bash
+cd openroad/rsz/test
+./regression -R 'repair.*hier' --test_output=errors
+```
+
+The script queries the test targets below `//openroad/<module>/...` whose label matches the regex, then runs them in one `bazelisk test` call.
+Put `-R` and its regex before the Bazel test arguments.
+It passes all other arguments to `bazelisk test`.
+Without `-R`, it runs all tests of the module.
+It fails when no test matches.
+It does not select tests tagged `manual`; run them by label with `bazelisk test`.
+It skips targets that are not compatible with the platform, for example GPU-only tests.
+The regex cannot contain both `"` and `'`.
 `--test_filter` selects gtest cases in a C++ test only.
 
 ### Creating a New Integration Test
@@ -113,8 +127,10 @@ alive while its `Design` or the module-level functions (`set_thread_count`,
 
 ### The openroad wheel
 
-`bazelisk build //python/openroad:openroad_wheel` builds an abi3 wheel (CPython
-3.10 or later) that installs into any virtualenv with `pip install`.
+`bazelisk build //python/openroad:openroad_wheel` builds an abi3 wheel.
+Use `pip install` to install it in a compatible CPython virtual environment.
+For the minimum Python version and target platform, see `python_requires` and `platform` in `python/openroad/BUILD`.
+`PYTHON_STABLE_API_DEFINE` in `bazel/python_wrap_cc.bzl` sets `Py_LIMITED_API` for the C++ bindings.
 `//python/openroad:wheel_test` checks that it imports in a fresh interpreter
 without the Bazel runfiles.
 
@@ -122,7 +138,7 @@ without the Bazel runfiles.
 
 Bazel builds `-c opt` by default, locally and in CI. To reproduce a
 failure that shows only in a Debug build, use `bazelisk test -c dbg ...`.
-`--config=release` only stamps the version and implies `opt`; it is not
+`--config=release` only adds `--stamp` and implies `opt`; it is not
 a Debug/Release switch.
 
 When a test passes in one mode and fails in the other, check for:

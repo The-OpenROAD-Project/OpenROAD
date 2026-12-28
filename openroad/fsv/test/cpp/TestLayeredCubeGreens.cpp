@@ -2,10 +2,10 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <stdexcept>
-#include <vector>
 
 #include "BoxFace.h"
 #include "CubeGreens.h"
@@ -25,7 +25,7 @@ constexpr int kK = LayeredCubeGreens::kPositions;
 // 130's largest contrasts (TOPNIT 7.5 / PI1 2.94, PI1 2.94 / air 1.0) and
 // extreme ones (35, 1 / 35), whose side-face roots crowd the poles of the
 // eigenvalue condition.
-const std::vector<double> kRatios
+constexpr std::array<double, 7> kRatios
     = {1.0, 7.5 / 2.94, 2.94 / 7.5, 1 / 2.94, 10.0, 35.0, 1 / 35.0};
 
 double probability(const LayeredCubeGreens& g,
@@ -238,10 +238,10 @@ Field sineField(const double t, const double ratio)
 TEST(LayeredCubeGreens, EqualPermittivityFluxMatchesHomogeneous)
 {
   const CubeGreens h(32);
-  const BoxFace x_low{Axis::kX, false};
-  const BoxFace y_low{Axis::kY, false};
-  const BoxFace z_low{Axis::kZ, false};
-  const BoxFace z_high{Axis::kZ, true};
+  const BoxFace x_low{.axis = Axis::kX, .high = false};
+  const BoxFace y_low{.axis = Axis::kY, .high = false};
+  const BoxFace z_low{.axis = Axis::kZ, .high = false};
+  const BoxFace z_high{.axis = Axis::kZ, .high = true};
   for (const int k : {-3, 0, 5}) {
     const LayeredCubeGreens g(32, k, 1.0);
     for (int i = 0; i < 32; i++) {

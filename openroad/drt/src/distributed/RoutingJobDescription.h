@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "boost/serialization/base_object.hpp"
-#include "dst/JobMessage.h"
+#include "openroad/dst/JobMessage.h"
 namespace boost::serialization {
 class access;
 }
@@ -58,16 +58,16 @@ class RoutingJobDescription : public dst::JobDescription
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & boost::serialization::base_object<dst::JobDescription>(*this);
-    (ar) & router_cfg_path_;
-    (ar) & design_path_;
-    (ar) & shared_dir_;
-    (ar) & guide_path_;
-    (ar) & workers_;
-    (ar) & updates_;
-    (ar) & via_data_;
-    (ar) & design_update_;
-    (ar) & send_every_;
+    ar& boost::serialization::base_object<dst::JobDescription>(*this);
+    ar & router_cfg_path_;
+    ar & design_path_;
+    ar & shared_dir_;
+    ar & guide_path_;
+    ar & workers_;
+    ar & updates_;
+    ar & via_data_;
+    ar & design_update_;
+    ar & send_every_;
   }
   friend class boost::serialization::access;
 };

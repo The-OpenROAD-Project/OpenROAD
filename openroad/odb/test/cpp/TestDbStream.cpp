@@ -5,7 +5,11 @@
 
 #include <cstdint>
 #include <cstring>
+#include <ios>
 #include <map>
+#include <memory>
+#include <numbers>
+#include <ostream>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -39,7 +43,7 @@ TEST_F(DbStreamTest, BasicTypes)
 
   int32_t i32 = -12345;
   uint32_t u32 = 12345U;
-  double d = 3.14159;
+  double d = std::numbers::pi;
   bool b1 = true;
   bool b2 = false;
   std::string s = "hello";
@@ -152,6 +156,21 @@ TEST_F(DbStreamTest, BufferFlushing)
     out.writeValueAsBytes(blob);
     EXPECT_EQ(ss.str().size(), sizeof(LargeBlob));
   }
+}
+
+TEST_F(DbStreamTest, DatabaseWriteReportsFinalFlushFailure)
+{
+  class FailingSyncBuffer : public std::stringbuf
+  {
+   protected:
+    int sync() override { return -1; }
+  } buffer;
+  std::ostream output(&buffer);
+  output.exceptions(std::ios::badbit);
+
+  EXPECT_THROW(getDb()->write(output), std::ios_base::failure);
+  EXPECT_FALSE(buffer.str().empty());
+  EXPECT_TRUE(output.bad());
 }
 
 /// Tests the pos() method of dbOStream.

@@ -15,10 +15,10 @@
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/defin.h"
-#include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Scene.hh"
 #include "tst/IntegratedFixture.h"
+#include "tst/loaded_design.h"
 
 namespace cts {
 
@@ -26,8 +26,6 @@ namespace {
 
 // Sink instance names of each leaf cluster.
 using SinkGroups = std::set<std::vector<std::string>>;
-
-}  // namespace
 
 // check_buffers.def: 288 placed flops on clk, enough for sink clustering.
 class PredictSinkClustersTest : public tst::IntegratedFixture
@@ -77,6 +75,7 @@ class PredictSinkClustersTest : public tst::IntegratedFixture
     for (const std::vector<odb::dbITerm*>& cluster :
          cts_->predictSinkClusters({block_->findNet("clk")})) {
       std::vector<std::string> names;
+      names.reserve(cluster.size());
       for (odb::dbITerm* sink : cluster) {
         names.push_back(sink->getInst()->getName());
       }
@@ -131,5 +130,7 @@ TEST_F(PredictSinkClustersTest, MatchesCtsWithCapBudget)
   ASSERT_GT(prediction.size(), 1);
   EXPECT_EQ(prediction, built());
 }
+
+}  // namespace
 
 }  // namespace cts

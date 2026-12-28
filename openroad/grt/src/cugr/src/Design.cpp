@@ -94,8 +94,7 @@ void Design::readNetlist()
 {
   int net_index = 0;
   for (odb::dbNet* db_net : block_->getNets()) {
-    if (db_net->isSpecial() || db_net->getSigType().isSupply()
-        || !db_net->getSWires().empty() || db_net->isConnectedByAbutment()) {
+    if (!db_net->needsSignalRouting()) {
       continue;
     }
     // Same selection as GlobalRouter::findNets: the timing update estimates
@@ -193,8 +192,7 @@ std::vector<CUGRPin> Design::makeNetPins(odb::dbNet* db_net)
 
 int Design::updateNet(odb::dbNet* db_net)
 {
-  if (db_net->isSpecial() || db_net->getSigType().isSupply()
-      || !db_net->getSWires().empty() || db_net->isConnectedByAbutment()) {
+  if (!db_net->needsSignalRouting()) {
     return -1;
   }
 
@@ -383,9 +381,12 @@ void Design::setUnitCosts()
   unit_length_short_costs_.resize(layers_.size());
   const CostT unit_area_short_cost
       = constants_.weight_short_area / (m2_pitch * m2_pitch);
+  // A short costs one track on any layer: the logistic already measures free
+  // tracks by their share of the layer (GridGraph::congestion_scale_).
+  const CostT unit_length_short_cost
+      = unit_area_short_cost * layers_[1].getWidth();
   for (int layer_index = 0; layer_index < layers_.size(); layer_index++) {
-    unit_length_short_costs_[layer_index]
-        = unit_area_short_cost * layers_[layer_index].getWidth();
+    unit_length_short_costs_[layer_index] = unit_length_short_cost;
   }
 }
 

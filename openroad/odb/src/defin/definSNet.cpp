@@ -193,13 +193,7 @@ void definSNet::polygon(const char* layer_name, std::vector<defPoint>& points)
 
   for (itr = R.begin(); itr != R.end(); ++itr) {
     Rect& r = *itr;
-    dbSBox::create(_swire,
-                   layer,
-                   r.xMin(),
-                   r.yMin(),
-                   r.xMax(),
-                   r.yMax(),
-                   dbWireShapeType::NONE);
+    dbSBox::create(_swire, layer, r, dbWireShapeType::NONE);
   }
 }
 

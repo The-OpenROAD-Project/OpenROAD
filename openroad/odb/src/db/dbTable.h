@@ -28,6 +28,8 @@ class dbTable final : public dbObjectTable, public dbIterator
   static_assert((page_size & (page_size - 1)) == 0,
                 "page_size must be a power of two");
 
+  dbTable(_dbDatabase* db, dbObject* owner, GetObjTbl_t m, dbObjectType type);
+
   // number of bits to shift to determine page number
   static constexpr int kPageShift = boost::static_log2<page_size>::value;
 
@@ -35,10 +37,15 @@ class dbTable final : public dbObjectTable, public dbIterator
   static constexpr uint32_t kPageMask = page_size - 1;
 
  public:
+  // m is owner's getObjectTable; tying both to Owner keeps them consistent.
+  template <class Owner>
   dbTable(_dbDatabase* db,
-          dbObject* owner,
-          dbObjectTable* (dbObject::*m)(dbObjectType),
+          Owner* owner,
+          dbObjectTable* (Owner::*m)(dbObjectType),
           dbObjectType type);
+
+  // A table with no owner: the root database table, or a scratch table.
+  explicit dbTable(dbObjectType type);
 
   ~dbTable() override;
 
@@ -61,7 +68,7 @@ class dbTable final : public dbObjectTable, public dbIterator
 
   bool validId(dbId<T> id) const;
 
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   bool operator==(const dbTable<T, page_size>& rhs) const;
   bool operator!=(const dbTable<T, page_size>& table) const;
@@ -74,9 +81,13 @@ class dbTable final : public dbObjectTable, public dbIterator
   uint32_t size(dbObject* parent) const override;
   uint32_t begin(dbObject* parent) const override;
   uint32_t end(dbObject* parent) const override;
-  uint32_t next(uint32_t id, ...) const override;
-  dbObject* getObject(uint32_t id, ...) override;
-  bool validObject(uint32_t id, ...) override { return validId(id); }
+  uint32_t next(uint32_t id, dbObject* parent) const override;
+  dbObject* getObject(uint32_t id) override;
+  dbObject* getObject(uint32_t id, dbObject* /* parent */) override
+  {
+    return getObject(id);
+  }
+  bool validObject(uint32_t id) override { return validId(id); }
 
  private:
   void resizePageTbl();

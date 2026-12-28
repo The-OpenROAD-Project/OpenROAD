@@ -42,15 +42,14 @@
     }
     std::memcpy(key_bytes.data(), PyBytes_AsString($input), 32);
   } else if (PyUnicode_Check($input)) {
-    // PyUnicode_AsUTF8 is outside the limited API that the Bazel build
-    // compiles against, so go through a bytes object, which is inside it.
-    PyObject* utf8 = PyUnicode_AsUTF8String($input);
-    bool parsed = false;
-    if (utf8 != nullptr) {
-      parsed = wmk::parse_hex_key32(
-          std::string(PyBytes_AsString(utf8), PyBytes_Size(utf8)), key_bytes);
-      Py_DECREF(utf8);
+    Py_ssize_t hexstr_size;
+    const char* str = PyUnicode_AsUTF8AndSize($input, &hexstr_size);
+    if (str == nullptr) {
+      PyErr_Clear();
+      SWIG_exception_fail(SWIG_TypeError, "failed to represent input value as utf-8 string");
     }
+    std::string hexstr(str, hexstr_size);
+    bool parsed = wmk::parse_hex_key32(hexstr, key_bytes);
     if (!parsed) {
       SWIG_exception_fail(
           SWIG_ValueError,

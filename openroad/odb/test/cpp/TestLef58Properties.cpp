@@ -1,5 +1,4 @@
-#include <libgen.h>
-
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -19,18 +18,20 @@
 
 namespace odb {
 
-using Fixture = tst::Fixture;
+using tst::Fixture;
 
-static const std::string prefix("_main/openroad/odb/test/");
+using std::string_literals::operator""s;
+
+constexpr char kPrefix[] = "_main/openroad/odb/test/";
 
 TEST_F(Fixture, lef58_class)
 {
   const char* libname = "gscl45nm.lef";
-  loadTechAndLib("tech", libname, prefix + "data/gscl45nm.lef");
+  loadTechAndLib("tech", libname, kPrefix + "data/gscl45nm.lef"s);
 
   odb::dbLib* dbLib = db_->findLib(libname);
 
-  updateLib(dbLib, prefix + "data/lef58class_gscl45nm.lef");
+  updateLib(dbLib, kPrefix + "data/lef58class_gscl45nm.lef"s);
 
   odb::dbMaster* endcap = db_->findMaster("ENDCAP_BOTTOMEDGE_NOT_A_REAL_CELL");
   EXPECT_TRUE(endcap);
@@ -52,7 +53,7 @@ TEST_F(Fixture, test_default)
 {
   const char* libname = "gscl45nm.lef";
 
-  std::string path = prefix + "data/gscl45nm.lef";
+  std::string path = kPrefix + "data/gscl45nm.lef"s;
 
   loadTechAndLib("tech", libname, path);
 
@@ -82,8 +83,7 @@ TEST_F(Fixture, test_default)
   EXPECT_EQ(layer->getLef58Type(), odb::dbTechLayer::LEF58_TYPE::MIMCAP);
   auto rules = layer->getTechLayerSpacingEolRules();
   EXPECT_EQ(rules.size(), 1);
-  odb::dbTechLayerSpacingEolRule* rule
-      = (odb::dbTechLayerSpacingEolRule*) *rules.begin();
+  odb::dbTechLayerSpacingEolRule* rule = *rules.begin();
   EXPECT_EQ(rule->getEolSpace(), 1.3 * distFactor);
   EXPECT_EQ(rule->getEolWidth(), 1.5 * distFactor);
   EXPECT_EQ(rule->isWithinValid(), 1);
@@ -104,8 +104,7 @@ TEST_F(Fixture, test_default)
 
   auto wrongDir_rules = layer->getTechLayerWrongDirSpacingRules();
   EXPECT_EQ(wrongDir_rules.size(), 1);
-  odb::dbTechLayerWrongDirSpacingRule* wrongDir_rule
-      = (odb::dbTechLayerWrongDirSpacingRule*) *wrongDir_rules.begin();
+  odb::dbTechLayerWrongDirSpacingRule* wrongDir_rule = *wrongDir_rules.begin();
   EXPECT_EQ(wrongDir_rule->getWrongdirSpace(), 0.12 * distFactor);
   EXPECT_EQ(wrongDir_rule->isNoneolValid(), 1);
   EXPECT_EQ(wrongDir_rule->getNoneolWidth(), 0.15 * distFactor);
@@ -116,7 +115,7 @@ TEST_F(Fixture, test_default)
   auto minStepRules = layer->getTechLayerMinStepRules();
   EXPECT_EQ(minStepRules.size(), 4);
   auto itr = minStepRules.begin();
-  odb::dbTechLayerMinStepRule* step_rule = (odb::dbTechLayerMinStepRule*) *itr;
+  odb::dbTechLayerMinStepRule* step_rule = *itr;
   EXPECT_EQ(step_rule->getMinStepLength(), 0.6 * distFactor);
   EXPECT_EQ(step_rule->getMaxEdges(), 1);
   EXPECT_TRUE(step_rule->isMinAdjLength1Valid());
@@ -124,23 +123,22 @@ TEST_F(Fixture, test_default)
   EXPECT_EQ(step_rule->getMinAdjLength1(), 1.0 * distFactor);
   EXPECT_TRUE(step_rule->isConvexCorner());
   itr++;
-  step_rule = (odb::dbTechLayerMinStepRule*) *itr;
+  step_rule = *itr;
   EXPECT_TRUE(step_rule->isMinAdjLength2Valid());
   EXPECT_EQ(step_rule->getMinAdjLength2(), 0.15 * distFactor);
   itr++;
-  step_rule = (odb::dbTechLayerMinStepRule*) *itr;
+  step_rule = *itr;
   EXPECT_TRUE(step_rule->isMinBetweenLengthValid());
   EXPECT_TRUE(step_rule->isExceptSameCorners());
   EXPECT_EQ(step_rule->getMinBetweenLength(), 0.13 * distFactor);
   itr++;
-  step_rule = (odb::dbTechLayerMinStepRule*) *itr;
+  step_rule = *itr;
   EXPECT_TRUE(step_rule->isNoBetweenEol());
   EXPECT_EQ(step_rule->getEolWidth(), 0.5 * distFactor);
 
   auto corner_rules = layer->getTechLayerCornerSpacingRules();
   EXPECT_EQ(corner_rules.size(), 1);
-  odb::dbTechLayerCornerSpacingRule* corner_rule
-      = (odb::dbTechLayerCornerSpacingRule*) *corner_rules.begin();
+  odb::dbTechLayerCornerSpacingRule* corner_rule = *corner_rules.begin();
   EXPECT_EQ(corner_rule->getType(),
             odb::dbTechLayerCornerSpacingRule::CONVEXCORNER);
   EXPECT_TRUE(corner_rule->isExceptEol());
@@ -158,7 +156,7 @@ TEST_F(Fixture, test_default)
   auto spacingTables = layer->getTechLayerSpacingTablePrlRules();
   EXPECT_EQ(spacingTables.size(), 1);
   odb::dbTechLayerSpacingTablePrlRule* spacing_tbl_rule
-      = (odb::dbTechLayerSpacingTablePrlRule*) *spacingTables.begin();
+      = *spacingTables.begin();
   EXPECT_TRUE(spacing_tbl_rule->isWrongDirection());
   EXPECT_FALSE(spacing_tbl_rule->isSameMask());
   EXPECT_TRUE(spacing_tbl_rule->isExceeptEol());
@@ -182,8 +180,7 @@ TEST_F(Fixture, test_default)
 
   auto eolextrules = layer->getTechLayerEolExtensionRules();
   EXPECT_EQ(eolextrules.size(), 1);
-  odb::dbTechLayerEolExtensionRule* eolextrule
-      = (odb::dbTechLayerEolExtensionRule*) *eolextrules.begin();
+  odb::dbTechLayerEolExtensionRule* eolextrule = *eolextrules.begin();
   EXPECT_TRUE(eolextrule->isParallelOnly());
   EXPECT_EQ(eolextrule->getSpacing(), 0.1 * distFactor);
   std::vector<std::pair<int, int>> ext_tbl;
@@ -194,7 +191,7 @@ TEST_F(Fixture, test_default)
 
   auto keepoutRules = layer->getTechLayerEolKeepOutRules();
   EXPECT_EQ(keepoutRules.size(), 1);
-  auto keepoutRule = (odb::dbTechLayerEolKeepOutRule*) *(keepoutRules.begin());
+  auto keepoutRule = *keepoutRules.begin();
   EXPECT_EQ(keepoutRule->getEolWidth(), 0.2 * distFactor);
   EXPECT_EQ(keepoutRule->getBackwardExt(), 0.03 * distFactor);
   EXPECT_EQ(keepoutRule->getForwardExt(), 0.1 * distFactor);
@@ -207,8 +204,7 @@ TEST_F(Fixture, test_default)
 
   auto widthTableRules = layer->getTechLayerWidthTableRules();
   EXPECT_EQ(widthTableRules.size(), 1);
-  auto widthTableRule
-      = (odb::dbTechLayerWidthTableRule*) *(widthTableRules.begin());
+  auto widthTableRule = *widthTableRules.begin();
   EXPECT_TRUE(widthTableRule->isOrthogonal());
   EXPECT_TRUE(!widthTableRule->isWrongDirection());
   EXPECT_EQ(widthTableRule->getWidthTable().size(), 5);
@@ -216,7 +212,7 @@ TEST_F(Fixture, test_default)
 
   auto minCutRules = layer->getTechLayerMinCutRules();
   EXPECT_EQ(minCutRules.size(), 1);
-  auto minCutRule = (odb::dbTechLayerMinCutRule*) *(minCutRules.begin());
+  auto minCutRule = *minCutRules.begin();
   EXPECT_TRUE(!minCutRule->isPerCutClass());
   EXPECT_TRUE(minCutRule->isFromAbove());
   EXPECT_TRUE(!minCutRule->isFromBelow());
@@ -235,8 +231,7 @@ TEST_F(Fixture, test_default)
 
   auto cutRules = cutLayer->getTechLayerCutClassRules();
   EXPECT_EQ(cutRules.size(), 5);
-  odb::dbTechLayerCutClassRule* cut_rule
-      = (odb::dbTechLayerCutClassRule*) *cutRules.begin();
+  odb::dbTechLayerCutClassRule* cut_rule = *cutRules.begin();
   EXPECT_EQ(std::string(cut_rule->getName()), "VA");
   EXPECT_EQ(cut_rule->getWidth(), 0.15 * distFactor);
   EXPECT_EQ(cutLayer->findTechLayerCutClassRule("VA"), cut_rule);
@@ -270,10 +265,8 @@ TEST_F(Fixture, test_default)
   auto defs = cutLayer->getTechLayerCutSpacingTableDefRules();
   EXPECT_EQ(orths.size(), 1);
   EXPECT_EQ(defs.size(), 1);
-  odb::dbTechLayerCutSpacingTableOrthRule* orth
-      = (odb::dbTechLayerCutSpacingTableOrthRule*) *orths.begin();
-  odb::dbTechLayerCutSpacingTableDefRule* def
-      = (odb::dbTechLayerCutSpacingTableDefRule*) *defs.begin();
+  odb::dbTechLayerCutSpacingTableOrthRule* orth = *orths.begin();
+  odb::dbTechLayerCutSpacingTableDefRule* def = *defs.begin();
   std::vector<std::pair<int, int>> table;
   orth->getSpacingTable(table);
   EXPECT_EQ(table[0].first, 0.2 * distFactor);
@@ -391,8 +384,7 @@ TEST_F(Fixture, test_default)
 
   auto maxSpacingRules = cutLayer->getTechLayerMaxSpacingRules();
   EXPECT_EQ(maxSpacingRules.size(), 1);
-  auto maxSpcRule
-      = (odb::dbTechLayerMaxSpacingRule*) *(maxSpacingRules.begin());
+  auto maxSpcRule = *maxSpacingRules.begin();
   EXPECT_EQ(maxSpcRule->getMaxSpacing(), 2 * distFactor);
   EXPECT_TRUE(maxSpcRule->hasCutClass());
   EXPECT_EQ(maxSpcRule->getCutClass(), "VA");
@@ -404,7 +396,7 @@ TEST_F(Fixture, test_default)
 
   auto viaMaps = dbTech->getMetalWidthViaMap();
   EXPECT_EQ(viaMaps.size(), 1);
-  auto viaMap = (dbMetalWidthViaMap*) (*viaMaps.begin());
+  auto viaMap = *viaMaps.begin();
   EXPECT_EQ(viaMap->getCutLayer()->getName(), "via1");
   EXPECT_TRUE(!viaMap->isPgVia());
   EXPECT_TRUE(!viaMap->isViaCutClass());
@@ -419,8 +411,7 @@ TEST_F(Fixture, test_default)
   auto minStepRules_57 = layer->getTechLayerMinStepRules();
   EXPECT_EQ(minStepRules_57.size(), 7);
   auto itr_57 = minStepRules_57.begin();
-  odb::dbTechLayerMinStepRule* step_rule_57
-      = (odb::dbTechLayerMinStepRule*) *itr_57;
+  odb::dbTechLayerMinStepRule* step_rule_57 = *itr_57;
   EXPECT_EQ(step_rule_57->getMinStepLength(), 0.6 * distFactor);
   EXPECT_EQ(step_rule_57->getMaxEdges(), 1);
   EXPECT_TRUE(step_rule_57->isMinAdjLength1Valid());
@@ -428,16 +419,16 @@ TEST_F(Fixture, test_default)
   EXPECT_EQ(step_rule_57->getMinAdjLength1(), 1.0 * distFactor);
   EXPECT_TRUE(step_rule_57->isConvexCorner());
   itr_57++;
-  step_rule_57 = (odb::dbTechLayerMinStepRule*) *itr_57;
+  step_rule_57 = *itr_57;
   EXPECT_TRUE(step_rule_57->isMinAdjLength2Valid());
   EXPECT_EQ(step_rule_57->getMinAdjLength2(), 0.15 * distFactor);
   itr_57++;
-  step_rule_57 = (odb::dbTechLayerMinStepRule*) *itr_57;
+  step_rule_57 = *itr_57;
   EXPECT_TRUE(step_rule_57->isMinBetweenLengthValid());
   EXPECT_TRUE(step_rule_57->isExceptSameCorners());
   EXPECT_EQ(step_rule_57->getMinBetweenLength(), 0.13 * distFactor);
   itr_57++;
-  step_rule_57 = (odb::dbTechLayerMinStepRule*) *itr_57;
+  step_rule_57 = *itr_57;
   EXPECT_TRUE(step_rule_57->isNoBetweenEol());
   EXPECT_EQ(step_rule_57->getEolWidth(), 0.5 * distFactor);
 
@@ -677,11 +668,11 @@ TEST_F(Fixture, test_default)
 TEST_F(Fixture, lef58_mustjoinallports)
 {
   const char* libname = "gscl45nm.lef";
-  loadTechAndLib("tech", libname, prefix + "data/gscl45nm.lef");
+  loadTechAndLib("tech", libname, kPrefix + "data/gscl45nm.lef"s);
 
   odb::dbLib* dbLib = db_->findLib(libname);
 
-  updateLib(dbLib, prefix + "data/lef58_mustjoinallports.lef");
+  updateLib(dbLib, kPrefix + "data/lef58_mustjoinallports.lef"s);
 
   odb::dbMaster* master = db_->findMaster("my_cell");
   EXPECT_TRUE(master);
@@ -695,7 +686,7 @@ TEST_F(Fixture, TestLef58AntennaGatePlusDiff)
 {
   const char* libname = "lef58_antennagateplusdiff.lef";
   loadTechAndLib(
-      "tech", libname, prefix + "data/lef58_antennagateplusdiff.lef");
+      "tech", libname, kPrefix + "data/lef58_antennagateplusdiff.lef"s);
 
   dbTech* tech = db_->getTech();
   auto layer = tech->findLayer("metal1");
@@ -722,7 +713,7 @@ TEST_F(Fixture, TestLef58CellEdgeSpacingNumericEdgeType)
 {
   const char* libname = "lef58_celledgespacing_numeric.lef";
   loadTechAndLib(
-      "tech", libname, prefix + "data/lef58_celledgespacing_numeric.lef");
+      "tech", libname, kPrefix + "data/lef58_celledgespacing_numeric.lef"s);
 
   dbTech* tech = db_->getTech();
   auto cell_edge_spacing_tbl = tech->getCellEdgeSpacingTable();
@@ -754,7 +745,7 @@ TEST_F(Fixture, TestLef58MacroNumericEdgeType)
 {
   const char* libname = "lef58_macro_edgetype_numeric.lef";
   loadTechAndLib(
-      "tech", libname, prefix + "data/lef58_macro_edgetype_numeric.lef");
+      "tech", libname, kPrefix + "data/lef58_macro_edgetype_numeric.lef"s);
 
   odb::dbMaster* master = db_->findMaster("CELL_NUMERIC_EDGE");
   ASSERT_NE(master, nullptr);
@@ -787,7 +778,7 @@ TEST_F(Fixture, TestLef58MinWidthWrongDirectionTrailingSpace)
 {
   const char* libname = "lef58_minwidth_wrongdirection.lef";
   loadTechAndLib(
-      "tech", libname, prefix + "data/lef58_minwidth_wrongdirection.lef");
+      "tech", libname, kPrefix + "data/lef58_minwidth_wrongdirection.lef"s);
 
   dbTech* tech = db_->getTech();
   auto layer = tech->findLayer("M4");
@@ -801,11 +792,58 @@ TEST_F(Fixture, TestLef58MinWidthWrongDirectionTrailingSpace)
   EXPECT_EQ(logger_.getWarningCount(), 0);
 }
 
+TEST_F(Fixture, TestLef58RectOnlyExceptVia)
+{
+  const char* libname = "lef58_rectonly_exceptvia.lef";
+  loadTechAndLib(
+      "tech", libname, kPrefix + "data/lef58_rectonly_exceptvia.lef"s);
+
+  dbTech* tech = db_->getTech();
+  auto m1 = tech->findLayer("M1");
+  auto m2 = tech->findLayer("M2");
+  auto m3 = tech->findLayer("M3");
+  auto m4 = tech->findLayer("M4");
+  auto m5 = tech->findLayer("M5");
+  auto m6 = tech->findLayer("M6");
+  ASSERT_NE(m1, nullptr);
+  ASSERT_NE(m2, nullptr);
+  ASSERT_NE(m3, nullptr);
+  ASSERT_NE(m4, nullptr);
+  ASSERT_NE(m5, nullptr);
+  ASSERT_NE(m6, nullptr);
+
+  EXPECT_TRUE(m1->isRectOnly());
+  EXPECT_FALSE(m1->isRectOnlyExceptNonCorePins());
+  EXPECT_FALSE(m1->isRectOnlyExceptVia());
+
+  EXPECT_TRUE(m2->isRectOnly());
+  EXPECT_FALSE(m2->isRectOnlyExceptNonCorePins());
+  EXPECT_TRUE(m2->isRectOnlyExceptVia());
+
+  EXPECT_TRUE(m3->isRectOnly());
+  EXPECT_TRUE(m3->isRectOnlyExceptNonCorePins());
+  EXPECT_TRUE(m3->isRectOnlyExceptVia());
+
+  // The keywords may come in any order.
+  EXPECT_TRUE(m4->isRectOnly());
+  EXPECT_TRUE(m4->isRectOnlyExceptNonCorePins());
+  EXPECT_TRUE(m4->isRectOnlyExceptVia());
+
+  // A statement that fails to parse (M5: repeated keyword, M6: trailing
+  // tokens) leaves the layer unchanged.
+  for (const dbTechLayer* layer : {m5, m6}) {
+    EXPECT_FALSE(layer->isRectOnly());
+    EXPECT_FALSE(layer->isRectOnlyExceptNonCorePins());
+    EXPECT_FALSE(layer->isRectOnlyExceptVia());
+  }
+  EXPECT_EQ(logger_.getWarningCount(), 2);
+}
+
 TEST_F(Fixture, TestLef58SpacingTablePrlMultipleStatements)
 {
   const char* libname = "lef58_spacingtable_prl_multi.lef";
   loadTechAndLib(
-      "tech", libname, prefix + "data/lef58_spacingtable_prl_multi.lef");
+      "tech", libname, kPrefix + "data/lef58_spacingtable_prl_multi.lef"s);
 
   dbTech* tech = db_->getTech();
 
@@ -869,9 +907,29 @@ TEST_F(Fixture, TestEnclosureTableDefRuleApi)
   rule->setCutClass(cutClass);
   EXPECT_EQ(rule->getCutClass(), cutClass);
 
-  rule->addDefaultRow({dbCutEnclosureAboveBelow::kBoth, 40, 40, 60, 60});
-  rule->addWidthRow({300, dbCutEnclosureAboveBelow::kAbove, 20, 20, 40, 40});
-  rule->addWidthRow({300, dbCutEnclosureAboveBelow::kBelow, 50, 60, 0, 0});
+  rule->addDefaultRow({
+      .above_below = dbCutEnclosureAboveBelow::kBoth,
+      .overhang1 = 40,
+      .overhang2 = 40,
+      .overhang3 = 60,
+      .overhang4 = 60,
+  });
+  rule->addWidthRow({
+      .width = 300,
+      .above_below = dbCutEnclosureAboveBelow::kAbove,
+      .overhang1 = 20,
+      .overhang2 = 20,
+      .overhang3 = 40,
+      .overhang4 = 40,
+  });
+  rule->addWidthRow({
+      .width = 300,
+      .above_below = dbCutEnclosureAboveBelow::kBelow,
+      .overhang1 = 50,
+      .overhang2 = 60,
+      .overhang3 = 0,
+      .overhang4 = 0,
+  });
 
   std::vector<dbTechLayerCutEnclosureTableDefRule::DefaultRow> defaultRows;
   rule->getDefaultRows(defaultRows);
@@ -962,7 +1020,7 @@ TEST_F(Fixture, TestLef58VoltageSpacingMultipleStatements)
 {
   const char* libname = "lef58_voltagespacing_multi.lef";
   loadTechAndLib(
-      "tech", libname, prefix + "data/lef58_voltagespacing_multi.lef");
+      "tech", libname, kPrefix + "data/lef58_voltagespacing_multi.lef"s);
 
   dbTech* tech = db_->getTech();
 
@@ -998,7 +1056,7 @@ TEST_F(Fixture, TestImplantMinWidthFromWidth)
 {
   loadTechAndLib("tech",
                  "lef58_implant_rules.lef",
-                 prefix + "data/lef58_implant_rules.lef");
+                 kPrefix + "data/lef58_implant_rules.lef"s);
   EXPECT_EQ(logger_.getWarningCount(), 0);
 
   dbTechLayer* layer = db_->getTech()->findLayer("IMP1");
@@ -1013,7 +1071,7 @@ TEST_F(Fixture, TestLef58MinStepImplant)
 {
   loadTechAndLib("tech",
                  "lef58_implant_rules.lef",
-                 prefix + "data/lef58_implant_rules.lef");
+                 kPrefix + "data/lef58_implant_rules.lef"s);
   EXPECT_EQ(logger_.getWarningCount(), 0);
 
   dbTechLayer* layer = db_->getTech()->findLayer("IMP1");
@@ -1031,7 +1089,7 @@ TEST_F(Fixture, TestLef58CornerSpacingImplant)
 {
   loadTechAndLib("tech",
                  "lef58_implant_rules.lef",
-                 prefix + "data/lef58_implant_rules.lef");
+                 kPrefix + "data/lef58_implant_rules.lef"s);
   EXPECT_EQ(logger_.getWarningCount(), 0);
 
   dbTechLayer* layer = db_->getTech()->findLayer("IMP1");
@@ -1064,7 +1122,7 @@ TEST_F(Fixture, TestLef58MaxSpacingImplant)
 {
   loadTechAndLib("tech",
                  "lef58_implant_rules.lef",
-                 prefix + "data/lef58_implant_rules.lef");
+                 kPrefix + "data/lef58_implant_rules.lef"s);
   EXPECT_EQ(logger_.getWarningCount(), 0);
 
   dbTechLayer* layer = db_->getTech()->findLayer("IMP1");
@@ -1082,7 +1140,7 @@ TEST_F(Fixture, TestLef58MinEnclosedAreaImplant)
 {
   loadTechAndLib("tech",
                  "lef58_implant_rules.lef",
-                 prefix + "data/lef58_implant_rules.lef");
+                 kPrefix + "data/lef58_implant_rules.lef"s);
   EXPECT_EQ(logger_.getWarningCount(), 0);
 
   dbTechLayer* layer = db_->getTech()->findLayer("IMP1");
@@ -1114,7 +1172,7 @@ TEST_F(Fixture, TestLef58ImplantWidth)
 {
   loadTechAndLib("tech",
                  "lef58_implant_rules.lef",
-                 prefix + "data/lef58_implant_rules.lef");
+                 kPrefix + "data/lef58_implant_rules.lef"s);
   EXPECT_EQ(logger_.getWarningCount(), 0);
 
   dbTechLayer* layer = db_->getTech()->findLayer("IMP1");
@@ -1174,7 +1232,7 @@ TEST_F(Fixture, TestLef58ImplantSpacing)
 {
   loadTechAndLib("tech",
                  "lef58_implant_rules.lef",
-                 prefix + "data/lef58_implant_rules.lef");
+                 kPrefix + "data/lef58_implant_rules.lef"s);
   EXPECT_EQ(logger_.getWarningCount(), 0);
 
   dbTechLayer* layer = db_->getTech()->findLayer("IMP1");
@@ -1230,7 +1288,7 @@ TEST_F(Fixture, TestLef58CoreEdgeLength)
 {
   loadTechAndLib("tech",
                  "lef58_implant_rules.lef",
-                 prefix + "data/lef58_implant_rules.lef");
+                 kPrefix + "data/lef58_implant_rules.lef"s);
   EXPECT_EQ(logger_.getWarningCount(), 0);
 
   dbTechLayer* layer = db_->getTech()->findLayer("IMP1");
@@ -1282,6 +1340,101 @@ TEST_F(Fixture, TestLef58CoreEdgeLength)
     EXPECT_EQ(r->getMinLength(), 2.5 * 1000);
     EXPECT_EQ(r->getMaxLength(), 45.0 * 1000);
   }
+}
+
+TEST_F(Fixture, TestLef58CutSpacingTablePrlUseDefault)
+{
+  const std::filesystem::path lef_path
+      = std::filesystem::path(testing::TempDir())
+        / "cut_spacing_table_usedefault.lef";
+  {
+    std::ofstream out(lef_path);
+    out << R"(
+VERSION 5.8 ;
+BUSBITCHARS "[]" ;
+DIVIDERCHAR "/" ;
+UNITS
+  DATABASE MICRONS 1000 ;
+END UNITS
+PROPERTYDEFINITIONS
+  LAYER LEF58_CUTCLASS STRING ;
+  LAYER LEF58_SPACINGTABLE STRING ;
+END PROPERTYDEFINITIONS
+LAYER V1
+  TYPE CUT ;
+  PROPERTY LEF58_CUTCLASS "CUTCLASS C1 WIDTH 0.012 LENGTH 0.012 ; CUTCLASS C2 WIDTH 0.016 LENGTH 0.016 ;" ;
+END V1
+LAYER V2
+  TYPE CUT ;
+  PROPERTY LEF58_CUTCLASS "CUTCLASS C1 WIDTH 0.012 LENGTH 0.012 ; CUTCLASS C2 WIDTH 0.016 LENGTH 0.016 ; CUTCLASS C3 WIDTH 0.018 LENGTH 0.018 ;" ;
+  PROPERTY LEF58_SPACINGTABLE "
+    SPACINGTABLE LAYER V1 PRL USEDEFAULT MAXXY
+    C2 TO C1 -0.003
+    CUTCLASS C1 C2 C3
+    C1 0.014 0.018 0.014 0.018 0.015 0.019
+    C2 0.014 0.018 0.014 0.018 0.015 0.019
+  ;" ;
+  PROPERTY LEF58_SPACINGTABLE "
+    SPACINGTABLE SAMENET PRL USEDEFAULT HORIZONTAL
+    C3 TO C1 -0.004
+    CUTCLASS C1 C3
+    C1 0.010 0.012 0.010 0.012
+    C3 0.010 0.012 0.010 0.012
+  ;" ;
+END V2
+LAYER V3
+  TYPE CUT ;
+  PROPERTY LEF58_CUTCLASS "CUTCLASS C1 WIDTH 0.012 LENGTH 0.012 ;" ;
+  PROPERTY LEF58_SPACINGTABLE "
+    SPACINGTABLE PRL USEDEFAULT MAXXY
+    CUTCLASS C1
+    C1 0.014 0.018
+  ;" ;
+END V3
+END LIBRARY
+)";
+  }
+  loadTechAndLib("tech", "usedefault.lef", lef_path.string());
+
+  dbTech* tech = db_->getTech();
+  dbTechLayer* v2 = tech->findLayer("V2");
+  ASSERT_NE(v2, nullptr);
+  auto v2_rules = v2->getTechLayerCutSpacingTableDefRules();
+  ASSERT_EQ(v2_rules.size(), 2);
+  auto it = v2_rules.begin();
+
+  dbTechLayerCutSpacingTableDefRule* r0 = *it++;
+  EXPECT_TRUE(r0->isLayerValid());
+  ASSERT_NE(r0->getSecondLayer(), nullptr);
+  EXPECT_EQ(r0->getSecondLayer()->getName(), "V1");
+  EXPECT_TRUE(r0->isPrlValid());
+  EXPECT_EQ(r0->getPrl(), 0);
+  EXPECT_TRUE(r0->isMaxXY());
+  EXPECT_FALSE(r0->isPrlHorizontal());
+  EXPECT_EQ(r0->getPrlEntry("C2", "C1"), -3);
+  EXPECT_EQ(r0->getPrlEntry("C1", "C1"), 0);
+  EXPECT_EQ(
+      r0->getSpacing(
+          "C1", false, "C1", false, dbTechLayerCutSpacingTableDefRule::FIRST),
+      14);
+  EXPECT_EQ(
+      r0->getSpacing(
+          "C3", false, "C2", false, dbTechLayerCutSpacingTableDefRule::SECOND),
+      19);
+
+  dbTechLayerCutSpacingTableDefRule* r1 = *it++;
+  EXPECT_TRUE(r1->isSameNet());
+  EXPECT_TRUE(r1->isPrlValid());
+  EXPECT_EQ(r1->getPrl(), 0);
+  EXPECT_TRUE(r1->isPrlHorizontal());
+  EXPECT_FALSE(r1->isMaxXY());
+  EXPECT_EQ(r1->getPrlEntry("C3", "C1"), -4);
+  EXPECT_EQ(r1->getPrlEntry("C1", "C1"), 0);
+
+  dbTechLayer* v3 = tech->findLayer("V3");
+  ASSERT_NE(v3, nullptr);
+  EXPECT_EQ(v3->getTechLayerCutSpacingTableDefRules().size(), 0);
+  EXPECT_EQ(logger_.getWarningCount(), 1);
 }
 
 }  // namespace odb

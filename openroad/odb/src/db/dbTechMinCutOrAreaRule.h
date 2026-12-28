@@ -43,7 +43,7 @@ class _dbTechMinCutRule : public _dbObject
   {
     return !operator==(rhs);
   }
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   Flags flags_;
   uint32_t num_cuts_;
@@ -102,7 +102,7 @@ class _dbTechMinEncRule : public _dbObject
   {
     return !operator==(rhs);
   }
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 };
 
 inline _dbTechMinEncRule::_dbTechMinEncRule(_dbDatabase* /* unused: db */,
@@ -121,5 +121,33 @@ inline _dbTechMinEncRule::_dbTechMinEncRule(_dbDatabase* /* unused: db */)
 
 dbOStream& operator<<(dbOStream& stream, const _dbTechMinEncRule& rule);
 dbIStream& operator>>(dbIStream& stream, _dbTechMinEncRule& rule);
+
+class dbTechMinCutRule;
+
+template <>
+struct dbImplType<dbTechMinCutRule>
+{
+  using type = _dbTechMinCutRule;
+};
+
+template <>
+struct dbPublicType<_dbTechMinCutRule>
+{
+  using type = dbTechMinCutRule;
+};
+
+class dbTechMinEncRule;
+
+template <>
+struct dbImplType<dbTechMinEncRule>
+{
+  using type = _dbTechMinEncRule;
+};
+
+template <>
+struct dbPublicType<_dbTechMinEncRule>
+{
+  using type = dbTechMinEncRule;
+};
 
 }  // namespace odb

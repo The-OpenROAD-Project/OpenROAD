@@ -22,7 +22,6 @@ template class dbTable<_dbTechLayerImplantSpacingRule>;
 bool _dbTechLayerImplantSpacingRule::operator==(
     const _dbTechLayerImplantSpacingRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.horizontal != rhs.flags_.horizontal) {
     return false;
   }
@@ -57,7 +56,6 @@ bool _dbTechLayerImplantSpacingRule::operator==(
   }
   // User Code End ==
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerImplantSpacingRule::operator<(
@@ -103,7 +101,7 @@ dbOStream& operator<<(dbOStream& stream,
   return stream;
 }
 
-void _dbTechLayerImplantSpacingRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerImplantSpacingRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);

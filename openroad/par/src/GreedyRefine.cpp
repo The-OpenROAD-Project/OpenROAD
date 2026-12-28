@@ -5,6 +5,7 @@
 
 #include <memory>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "Evaluator.h"
@@ -81,7 +82,7 @@ float GreedyRefine::Pass(
             hyperedge_id, to_pid, hgraph, solution, cur_paths_cost, net_degs);
         if (!best_gain_hyperedge
             || compare_hyperedge_gain(gain_hyperedge, best_gain_hyperedge)) {
-          best_gain_hyperedge = gain_hyperedge;
+          best_gain_hyperedge = std::move(gain_hyperedge);
         }
       }
     }

@@ -3,7 +3,29 @@
 
 // Setup repair profiler mode 3: the per-move analysis.
 
+#include <cstddef>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "DelayEstimator.hh"
+#include "MoveCommitter.hh"
+#include "OptimizerTypes.hh"
+#include "RepairSetupAnalysisTarget.hh"
+#include "RepairSetupMoveSampler.hh"
+#include "RepairSetupMoveSnapshot.hh"
+#include "RepairSetupProfiler.hh"
+#include "SizeUpCandidate.hh"
 #include "TestResizerMtFixture.hh"
+#include "est/EstimateParasitics.h"
+#include "gtest/gtest.h"
+#include "odb/db.h"
+#include "sta/Liberty.hh"
+#include "sta/MinMax.hh"
+#include "sta/NetworkClass.hh"
+#include "sta/Scene.hh"
+#include "sta/Transition.hh"
 
 namespace rsz {
 
@@ -361,13 +383,15 @@ TEST_F(TestResizerMt, AnalysisWritesBadMoveReportAndRevertedOutcome)
   EXPECT_EQ(move.at("after_master"), "NAND2_X1");
   EXPECT_NE(move.at("findings").find("target_rf_slack_loss"),
             std::string::npos);
-  for (const char* column : {"weighted_score",
-                             "wns_before_s",
-                             "wns_after_s",
-                             "wns_delta_s",
-                             "tns_delta_s",
-                             "target_before_s",
-                             "target_after_s"}) {
+  for (const char* column : {
+           "weighted_score",
+           "wns_before_s",
+           "wns_after_s",
+           "wns_delta_s",
+           "tns_delta_s",
+           "target_before_s",
+           "target_after_s",
+       }) {
     EXPECT_FALSE(move.at(column).empty()) << column;
   }
   // A serial candidate has no prepared window and its estimate no raw gain,

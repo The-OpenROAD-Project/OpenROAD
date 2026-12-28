@@ -77,8 +77,7 @@ void BmapParser::parseBumpMapLine(BumpMapData& data,
     const double y = std::stod(tokens[3]);
 
     // Create bump map entry
-    BumpMapEntry entry(tokens[0], tokens[1], x, y, tokens[4], tokens[5]);
-    data.entries.push_back(entry);
+    data.entries.emplace_back(tokens[0], tokens[1], x, y, tokens[4], tokens[5]);
 
   } catch (const std::exception& e) {
     logger_->error(utl::ODB,

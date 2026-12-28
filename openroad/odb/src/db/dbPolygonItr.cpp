@@ -27,7 +27,7 @@ void dbPolygonItr::reverse(dbObject* parent)
 {
   switch (parent->getImpl()->getType()) {
     case dbMasterObj: {
-      _dbMaster* master = (_dbMaster*) parent;
+      _dbMaster* master = static_cast<_dbMaster*>(parent);
       uint32_t id = master->poly_obstructions_;
       uint32_t list = 0;
 
@@ -44,7 +44,7 @@ void dbPolygonItr::reverse(dbObject* parent)
     }
 
     case dbMPinObj: {
-      _dbMPin* pin = (_dbMPin*) parent;
+      _dbMPin* pin = static_cast<_dbMPin*>(parent);
       uint32_t id = pin->poly_geoms_;
       uint32_t list = 0;
 
@@ -76,7 +76,7 @@ uint32_t dbPolygonItr::size(dbObject* parent) const
   uint32_t cnt = 0;
 
   for (id = dbPolygonItr::begin(parent); id != dbPolygonItr::end(parent);
-       id = dbPolygonItr::next(id)) {
+       id = dbPolygonItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -87,12 +87,12 @@ uint32_t dbPolygonItr::begin(dbObject* parent) const
 {
   switch (parent->getImpl()->getType()) {
     case dbMasterObj: {
-      _dbMaster* master = (_dbMaster*) parent;
+      _dbMaster* master = static_cast<_dbMaster*>(parent);
       return master->poly_obstructions_;
     }
 
     case dbMPinObj: {
-      _dbMPin* pin = (_dbMPin*) parent;
+      _dbMPin* pin = static_cast<_dbMPin*>(parent);
       return pin->poly_geoms_;
     }
 
@@ -108,13 +108,13 @@ uint32_t dbPolygonItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbPolygonItr::next(uint32_t id, ...) const
+uint32_t dbPolygonItr::next(uint32_t id, dbObject* /* parent */) const
 {
   _dbPolygon* box = pbox_tbl_->getPtr(id);
   return box->next_pbox_;
 }
 
-dbObject* dbPolygonItr::getObject(uint32_t id, ...)
+dbObject* dbPolygonItr::getObject(uint32_t id, dbObject* /* parent */)
 {
   return pbox_tbl_->getPtr(id);
 }

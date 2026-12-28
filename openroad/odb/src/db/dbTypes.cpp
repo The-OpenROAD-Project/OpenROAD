@@ -12,7 +12,6 @@
 #include <optional>
 #include <string>
 
-#include "odb/dbId.h"
 #include "odb/dbStream.h"
 
 namespace odb {
@@ -243,7 +242,7 @@ std::string dbGDSSTrans::to_string() const
   s += std::to_string(mag_);
   s += " ANGLE ";
   s += std::to_string(angle_);
-  s += " ";
+  s += ' ';
   return s;
 }
 
@@ -1115,15 +1114,15 @@ const char* dbTechLayerType::getString() const
   return "";
 }
 
-dbTechLayerDir::dbTechLayerDir(const char* value)
+dbTechLayerDir::dbTechLayerDir(const char* direction)
 {
-  if (strcasecmp(value, "NONE") == 0) {
+  if (strcasecmp(direction, "NONE") == 0) {
     value_ = NONE;
 
-  } else if (strcasecmp(value, "HORIZONTAL") == 0) {
+  } else if (strcasecmp(direction, "HORIZONTAL") == 0) {
     value_ = HORIZONTAL;
 
-  } else if (strcasecmp(value, "VERTICAL") == 0) {
+  } else if (strcasecmp(direction, "VERTICAL") == 0) {
     value_ = VERTICAL;
 
   } else {
@@ -1147,15 +1146,15 @@ const char* dbTechLayerDir::getString() const
   return "";
 }
 
-dbTechLayerMinStepType::dbTechLayerMinStepType(const char* value)
+dbTechLayerMinStepType::dbTechLayerMinStepType(const char* type)
 {
-  if (strcasecmp(value, "INSIDECORNER") == 0) {
+  if (strcasecmp(type, "INSIDECORNER") == 0) {
     value_ = INSIDE_CORNER;
 
-  } else if (strcasecmp(value, "OUTSIDECORNER") == 0) {
+  } else if (strcasecmp(type, "OUTSIDECORNER") == 0) {
     value_ = OUTSIDE_CORNER;
 
-  } else if (strcasecmp(value, "STEP") == 0) {
+  } else if (strcasecmp(type, "STEP") == 0) {
     value_ = STEP;
 
   } else {
@@ -1547,12 +1546,12 @@ const char* dbClMeasureType::getString() const
 //
 //  dbRowDir methods here
 //
-dbRowDir::dbRowDir(const char* value)
+dbRowDir::dbRowDir(const char* direction)
 {
-  if (strcasecmp(value, "HORIZONTAL") == 0) {
+  if (strcasecmp(direction, "HORIZONTAL") == 0) {
     _value = HORIZONTAL;
 
-  } else if (strcasecmp(value, "VERTICAL") == 0) {
+  } else if (strcasecmp(direction, "VERTICAL") == 0) {
     _value = VERTICAL;
 
   } else {

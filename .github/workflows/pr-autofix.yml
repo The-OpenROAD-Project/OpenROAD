@@ -1,0 +1,106 @@
+name: PR autofix
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - labeled
+permissions: {}
+concurrency:
+  group: >-
+    pr-autofix-${{ github.event.number }}-${{
+      (github.event.action == 'labeled'
+        && (github.event.label.name != 'autofix'
+          || github.event.pull_request.head.repo.full_name != github.repository)
+        || github.event.action != 'labeled'
+          && github.event.pull_request.user.login != 'dependabot[bot]'
+          && github.event.pull_request.head.repo.full_name == github.repository)
+      && 'skip' || 'fix' }}
+  cancel-in-progress: true
+jobs:
+  fix:
+    name: Autofix-Fix
+    if: >-
+      github.repository == 'The-OpenROAD-Project/OpenROAD' &&
+      (github.event.action == 'labeled'
+        && github.event.label.name == 'autofix'
+        && github.event.pull_request.head.repo.full_name == github.repository
+      || github.event.action != 'labeled'
+        && (github.event.pull_request.user.login == 'dependabot[bot]'
+          || github.event.pull_request.head.repo.full_name != github.repository))
+    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && vars.USE_SELF_HOSTED == 'true' && 'self-hosted-ubuntu-26.04' || 'ubuntu-26.04' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab  # 0.19.2
+        with:
+          bazelisk-version: 1.x
+          bazelisk-cache: true
+      - name: Format and regenerate the lockfile
+        id: format
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed="$RUNNER_TEMP/autofix-changed"
+          git diff --name-only -z --diff-filter=d "$BASE_SHA...$HEAD_SHA" -- > "$changed"
+          paths=(MODULE.bazel.lock)
+          declare -A targets=()
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              .github/*|MODULE.bazel.lock) continue ;;
+              *.h|*.hh|*.hpp|*.hxx|*.c|*.cc|*.cpp|*.cxx) targets[tidy_cc]=1 ;;
+              *.py) targets[tidy_py]=1 ;;
+              *.bzl|*.bazel|BUILD|*/BUILD|WORKSPACE|*/WORKSPACE) targets[tidy_bzl]=1 ;;
+              *.tcl) targets[tidy_tcl]=1 ;;
+              *) continue ;;
+            esac
+            paths+=("$path")
+          done < "$changed"
+          for target in tidy_cc tidy_py tidy_bzl tidy_tcl; do
+            if [[ ${targets[$target]:-} ]]; then
+              bazel run "//:$target"
+            fi
+          done
+          bazel mod deps --lockfile_mode=update
+
+          # The Bazel targets format across the checkout. Export changes to PR paths only.
+          patch="$RUNNER_TEMP/autofix.patch"
+          git --literal-pathspecs diff --binary --no-color --no-ext-diff --no-textconv HEAD -- "${paths[@]}" > "$patch"
+          if [[ -s "$patch" ]]; then
+            echo 'has_patch=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload the patch
+        if: steps.format.outputs.has_patch == 'true' || github.event.pull_request.head.repo.full_name
+          == github.repository
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: autofix-patch
+          path: ${{ runner.temp }}/autofix.patch
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+      - name: Show the fork patch command
+        if: steps.format.outputs.has_patch == 'true' && github.event.pull_request.head.repo.full_name
+          != github.repository
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |-
+          {
+            echo 'Review the autofix patch before committing. Maintainers can push if the fork permits edits.'
+            echo
+            echo '```sh'
+            # shellcheck disable=SC2016
+            printf 'test -z "$(git status --porcelain)" && d=$(mktemp -d) && gh pr checkout %s -R %s && test "$(git rev-parse HEAD)" = %s && gh run download %s -R %s -n autofix-patch -D "$d" && git apply --index "$d/autofix.patch"\n' \
+              "$PR_NUMBER" "$GITHUB_REPOSITORY" "$HEAD_SHA" "$GITHUB_RUN_ID" "$GITHUB_REPOSITORY"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

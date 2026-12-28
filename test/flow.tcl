@@ -4,7 +4,12 @@
 # Assumes flow_helpers.tcl has been read.
 read_libraries
 read_verilog $synth_verilog
-link_design $top_module
+if { $hierarchical } {
+  link_design -hier $top_module
+} else {
+  link_design $top_module
+}
+check_hier_rules "link"
 read_sdc $sdc_file
 
 set_thread_count [cpu_count]
@@ -23,6 +28,7 @@ source $tracks_file
 
 # remove buffers inserted by synthesis
 remove_buffers
+check_hier_rules "remove_buffers"
 
 if { $pre_placed_macros_file != "" } {
   source $pre_placed_macros_file
@@ -32,9 +38,9 @@ if { $pre_placed_macros_file != "" } {
 # Macro Placement
 if { [have_macros] } {
   lassign $macro_place_halo halo_x halo_y
-  set_macro_base_halo $halo_x $halo_y
+  set min_channel_size [list [expr { 2 * $halo_x }] [expr { 2 * $halo_y }]]
   set report_dir [make_result_file ${design}_${platform}_rtlmp]
-  rtl_macro_placer -report_directory $report_dir
+  rtl_macro_placer -min_channel_size $min_channel_size -report_directory $report_dir
 }
 
 ################################################################
@@ -68,6 +74,8 @@ place_pins -hor_layers $io_placer_hor_layer -ver_layers $io_placer_ver_layer
 global_placement -routability_driven -density $global_place_density \
   -pad_left $global_place_pad -pad_right $global_place_pad
 
+check_hier_rules "global_place"
+
 # checkpoint
 set global_place_db [make_result_file ${design}_${platform}_global_place.db]
 write_db $global_place_db
@@ -88,6 +96,7 @@ repair_tie_fanout -separation $tie_separation $tiehi_port
 
 set_placement_padding -global -left $detail_place_pad -right $detail_place_pad
 detailed_placement
+check_hier_rules "repair_design"
 
 # post resize timing report (ideal clocks)
 report_worst_slack -min -digits 3
@@ -117,6 +126,7 @@ repair_clock_nets
 
 # place clock buffers
 detailed_placement
+check_hier_rules "cts"
 
 # checkpoint
 set cts_db [make_result_file ${design}_${platform}_cts.db]
@@ -127,18 +137,10 @@ write_db $cts_db
 
 set_propagated_clock [all_clocks]
 
-# Global routing is fast enough for the flow regressions.
-# It is NOT FAST ENOUGH FOR PRODUCTION USE.
-set repair_timing_use_grt_parasitics 0
-if { $repair_timing_use_grt_parasitics } {
-  # Global route for parasitics - no guide file requied
-  global_route -congestion_iterations 100
-  estimate_parasitics -global_routing
-} else {
-  estimate_parasitics -placement
-}
+estimate_parasitics -placement
 
 repair_timing -skip_gate_cloning
+check_hier_rules "repair_timing"
 
 # Post timing repair.
 report_worst_slack -min -digits 3
@@ -167,14 +169,33 @@ write_db $dpl_db
 set verilog_file [make_result_file ${design}_${platform}.v]
 write_verilog $verilog_file
 
+check_hier_rules "detailed_place"
+
 ################################################################
 # Global routing
 
 pin_access
 
 set route_guide [make_result_file ${design}_${platform}.route_guide]
-global_route -guide_file $route_guide \
-  -congestion_iterations 100 -verbose
+global_route -congestion_iterations 100 -verbose
+
+################################################################
+# Repair design and timing on global routing parasitics
+
+estimate_parasitics -global_routing
+repair_design -slew_margin $slew_margin -cap_margin $cap_margin
+global_route -start_incremental
+detailed_placement
+global_route -end_incremental -congestion_iterations 100
+
+estimate_parasitics -global_routing
+repair_timing -skip_gate_cloning
+global_route -start_incremental
+detailed_placement
+global_route -end_incremental -congestion_iterations 100 \
+  -guide_file $route_guide
+
+check_hier_rules "global_route"
 
 set verilog_file [make_result_file ${design}_${platform}.v]
 write_verilog -remove_cells $filler_cells $verilog_file
@@ -188,6 +209,7 @@ repair_antennas -iterations 5
 check_antennas
 utl::clear_metrics_stage
 utl::metric "GRT::ANT::errors" [ant::antenna_violation_count]
+check_hier_rules "repair_antennas"
 
 ################################################################
 # Detailed routing
@@ -213,19 +235,17 @@ write_def $routed_def
 ################################################################
 # Repair antennas post-DRT
 
-set repair_antennas_iters 0
+# A diode protects a gate only if it connects at or below the violating layer,
+# so it has to be close to the gate. All other cells are fixed here, and the
+# placement padding would block the gaps next to them.
+set_placement_padding -global -left 0 -right 0
+
 utl::set_metrics_stage "drt__repair_antennas__pre_repair__{}"
-while { [check_antennas] && $repair_antennas_iters < 5 } {
-  utl::set_metrics_stage "drt__repair_antennas__iter_${repair_antennas_iters}__{}"
-
-  repair_antennas
-
-  detailed_route -output_drc [make_result_file "${design}_${platform}_ant_fix_drc.rpt"] \
-    -output_maze [make_result_file "${design}_${platform}_ant_fix_maze.log"] \
-    -no_pin_access \
-    -verbose 0
-
-  incr repair_antennas_iters
+if { [check_antennas] } {
+  utl::set_metrics_stage "drt__repair_antennas__{}"
+  # repair_antennas reruns detailed_route, with the options of the last
+  # detailed_route call, after each iteration that inserts diodes.
+  repair_antennas -iterations 5
 }
 
 utl::set_metrics_stage "drt__{}"
@@ -238,6 +258,8 @@ if { ![design_is_routed] } {
   error "Design has unrouted nets."
 }
 
+check_hier_rules "detailed_route"
+
 set repair_antennas_db [make_result_file ${design}_${platform}_repaired_route.odb]
 write_db $repair_antennas_db
 
@@ -246,6 +268,7 @@ write_db $repair_antennas_db
 
 filler_placement $filler_cells
 check_placement -verbose
+check_hier_rules "fill"
 
 # checkpoint
 set fill_db [make_result_file ${design}_${platform}_fill.db]

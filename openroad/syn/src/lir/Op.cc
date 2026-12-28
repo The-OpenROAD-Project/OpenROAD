@@ -20,7 +20,8 @@ constexpr std::array<std::string_view, kNumOps> kOpNames = {
     "slice",
     "concat",
     "replicate",
-    "cast",
+    "zext",
+    "sext",
     "inst",
     "fan",
     // State.
@@ -45,16 +46,22 @@ constexpr std::array<std::string_view, kNumOps> kOpNames = {
     "neg",
     "add",
     "sub",
-    "mul",
-    "div",
-    "mod",
-    "pow",
+    "umul",
+    "smul",
+    "udiv",
+    "sdiv",
+    "umod",
+    "smod",
+    "upow",
+    "spow",
     // Comparison.
     "eq",
-    "lt",
+    "ult",
+    "slt",
     // Shifts.
     "shl",
-    "shr",
+    "lshr",
+    "ashr",
     "shiftx",
     // Reductions.
     "reduce_and",
@@ -64,8 +71,8 @@ constexpr std::array<std::string_view, kNumOps> kOpNames = {
     "lut",
     "cell",
     // Tri-state.
-    "tribuf",
-    "tri_join",
+    "tri_net",
+    "tri_drive",
 };
 
 constexpr bool allNamed()

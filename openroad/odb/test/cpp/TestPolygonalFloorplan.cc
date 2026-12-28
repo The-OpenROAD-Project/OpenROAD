@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2025-2025, The OpenROAD Authors
 
-#include <unistd.h>
-
-#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -13,7 +10,6 @@
 #include "odb/defin.h"
 #include "odb/geom.h"
 #include "tst/nangate45_fixture.h"
-#include "utl/Logger.h"
 
 namespace odb {
 
@@ -22,12 +18,14 @@ using tst::Nangate45Fixture;
 TEST_F(Nangate45Fixture, PolygonalFloorplanCreatesBlockagesInNegativeSpace)
 {
   // Act
-  Polygon area({{0, 0},
-                {0, 300000},
-                {400000, 300000},
-                {400000, 150000},
-                {300000, 150000},
-                {300000, 0}});
+  Polygon area({
+      {0, 0},
+      {0, 300000},
+      {400000, 300000},
+      {400000, 150000},
+      {300000, 150000},
+      {300000, 0},
+  });
 
   block_->setDieArea(area);
 
@@ -63,20 +61,24 @@ TEST_F(Nangate45Fixture, PolygonalFloorplanCreatesBlockagesInNegativeSpace)
 TEST_F(Nangate45Fixture, SettingTheFloorplanTwiceClearsSystemBlockages)
 {
   // Act
-  Polygon area({{0, 0},
-                {0, 300000},
-                {400000, 300000},
-                {400000, 150000},
-                {300000, 150000},
-                {300000, 0}});
+  Polygon area({
+      {0, 0},
+      {0, 300000},
+      {400000, 300000},
+      {400000, 150000},
+      {300000, 150000},
+      {300000, 0},
+  });
   block_->setDieArea(area);
 
-  odb::Polygon new_die_area({{0, 0},
-                             {0, 300000},
-                             {400000, 300000},
-                             {400000, 160000},
-                             {300000, 160000},
-                             {300000, 0}});
+  odb::Polygon new_die_area({
+      {0, 0},
+      {0, 300000},
+      {400000, 300000},
+      {400000, 160000},
+      {300000, 160000},
+      {300000, 0},
+  });
 
   block_->setDieArea(new_die_area);
 
@@ -112,12 +114,14 @@ TEST_F(Nangate45Fixture, SettingTheFloorplanTwiceClearsSystemBlockages)
 TEST_F(Nangate45Fixture, DeletingSystemBlockagesThrows)
 {
   // Arrange
-  Polygon area({{0, 0},
-                {0, 300000},
-                {400000, 300000},
-                {400000, 150000},
-                {300000, 150000},
-                {300000, 0}});
+  Polygon area({
+      {0, 0},
+      {0, 300000},
+      {400000, 300000},
+      {400000, 150000},
+      {300000, 150000},
+      {300000, 0},
+  });
 
   block_->setDieArea(area);
 
@@ -141,12 +145,14 @@ TEST_F(Nangate45Fixture, DeletingSystemBlockagesThrows)
 TEST_F(Nangate45Fixture, DeletingSystemObstructionsThrows)
 {
   // Arrange
-  Polygon area({{0, 0},
-                {0, 300000},
-                {400000, 300000},
-                {400000, 150000},
-                {300000, 150000},
-                {300000, 0}});
+  Polygon area({
+      {0, 0},
+      {0, 300000},
+      {400000, 300000},
+      {400000, 150000},
+      {300000, 150000},
+      {300000, 0},
+  });
 
   block_->setDieArea(area);
 

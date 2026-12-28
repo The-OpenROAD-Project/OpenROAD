@@ -28,7 +28,7 @@ class _dbModBTerm : public _dbObject
   bool operator==(const _dbModBTerm& rhs) const;
   bool operator!=(const _dbModBTerm& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbModBTerm& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   char* name_;
   uint32_t flags_;
@@ -47,5 +47,20 @@ class _dbModBTerm : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbModBTerm& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbModBTerm& obj);
+
+class dbModBTerm;
+
+template <>
+struct dbImplType<dbModBTerm>
+{
+  using type = _dbModBTerm;
+};
+
+template <>
+struct dbPublicType<_dbModBTerm>
+{
+  using type = dbModBTerm;
+};
+
 }  // namespace odb
    // Generator Code End Header

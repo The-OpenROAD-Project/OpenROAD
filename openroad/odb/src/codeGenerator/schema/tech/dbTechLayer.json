@@ -1,5 +1,6 @@
 {
   "name": "dbTechLayer",
+  "cpp_sys_includes": ["utility"],
   "type": "dbObject",
   "fields": [
     {
@@ -126,6 +127,10 @@
         "no-set",
         "no-get"
       ]
+    },
+    {
+      "type": "bit",
+      "name": "rect_only_except_via"
     },
     {
       "type": "uint32_t",

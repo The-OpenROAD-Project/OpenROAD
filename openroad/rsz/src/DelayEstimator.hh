@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -32,6 +33,18 @@ struct Target;
 // Negative-region slack lost by the opposite output transition when its delay
 // grows by delay_delta; zero when the transition stays non-critical.
 float oppositeRfSideLoss(float opposite_slack, float delay_delta);
+// The target's opposite output transition with candidate_scene_cell: the
+// largest growth of its delay and output slew, and its largest output slew.
+struct OppositeRfChange
+{
+  float delay_delta{0.0f};
+  float slew_delta{0.0f};
+  float output_slew{0.0f};
+};
+// None without dual rise/fall arcs in context.
+std::optional<OppositeRfChange> oppositeRfChange(
+    const EstimatorContext& context,
+    const sta::LibertyCell* candidate_scene_cell);
 
 // Weights of the fanin side loads in buildContext().  Loads in
 // critical_load_pins, the worst paths of all violating endpoints, keep weight
@@ -257,6 +270,37 @@ class DelayEstimator
                                const std::vector<SideLoad>& loads,
                                float delay_delta,
                                DelayEstimate& estimate);
+
+  // === Fanin side loads ======================================================
+  // What a new cell's input capacitances cost the other loads of its input
+  // nets.
+  struct FaninSideLoss
+  {
+    // The weighted negative-region slack loss, an estimate of the TNS change.
+    float loss{0.0f};
+    // The lowest load slack after the change.
+    float worst_slack_after{std::numeric_limits<float>::infinity()};
+    // The number of charged loads.
+    int side_paths{0};
+  };
+  // The other loads of each non-clock input net of inst, for charging a new
+  // cell's input capacitance to them.  No input is on a scored arc, so each
+  // net's driver takes its drive resistance.
+  static std::vector<FaninSideNet> collectFaninSideNets(
+      Resizer& resizer,
+      sta::Instance* inst,
+      const sta::MinMax* min_max,
+      const FaninSideLoadOptions& options);
+  // The FaninSideLoss of the input capacitances of candidate_scene_cell on
+  // the loads of side_nets.  A net on the scored arc takes the selected fanin
+  // deltas.  skip_target_loads skips the loads on the cell itself, whose
+  // checks a SequentialTimingEstimator scores.
+  static FaninSideLoss faninSideLoss(
+      const std::vector<FaninSideNet>& side_nets,
+      const sta::LibertyCell* candidate_scene_cell,
+      float selected_fanin_delay_delta,
+      float selected_fanin_slew_delta,
+      bool skip_target_loads);
 
   // === Buffer-tree estimation (DelayEstimatorBufferTree.cc) =================
   // The target path through the tree, less the summed negative-region slack

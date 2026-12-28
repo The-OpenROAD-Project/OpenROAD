@@ -6,6 +6,8 @@
 #include <qchar.h>
 #include <qstackedbarseries.h>
 
+#include <QChart>
+#include <QChartView>
 #include <QComboBox>
 #include <QDockWidget>
 #include <QLabel>
@@ -26,6 +28,7 @@
 #include "sta/SdcClass.hh"
 #include "staGuiInterface.h"
 #include "utl/histogram.h"
+#include "web/core.h"
 
 namespace sta {
 class Pin;
@@ -62,7 +65,7 @@ class HistogramView : public QChartView
       sta::ClockSet* clocks);
   void save(const QString& path);
 
- public slots:
+ public slots:  // NOLINT(readability-redundant-access-specifiers)
   void saveImage();
 
  signals:
@@ -112,7 +115,6 @@ class HistogramView : public QChartView
   std::unique_ptr<utl::Histogram<float>> all_histogram_;
 
   // stacked data
-  std::vector<std::unique_ptr<utl::Histogram<float>>> histograms_;
   std::vector<QString> path_groups_;
   std::vector<PinBuckets> pins_bucket_;
 
@@ -162,7 +164,7 @@ class ChartsWidget : public QDockWidget
   void updateFilters(QStandardItem* item);
   void updateFilters();
 
- private:
+ private:  // NOLINT(readability-redundant-access-specifiers)
   void setSlackHistogram();
   void setSlackHistogramLayout();
   void setModeMenu();

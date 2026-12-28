@@ -1,0 +1,5 @@
+[INFO ODB-0227] LEF file: backside_data/backside_macro.lef, created 6 layers, 2 library cells
+[INFO ODB-0128] Design: backside_macro_top
+[INFO ODB-0131]     Created 2 components and 4 component-terminals.
+[ERROR PDN-0006] vdd on B1 is blocked by obstructions on B2 for u_blocked
+PDN-0006

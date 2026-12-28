@@ -9,19 +9,19 @@
 %template(vector_str) std::vector<std::string>;
 
 %typemap(typecheck,precedence=SWIG_TYPECHECK_INTEGER) uint, uint32_t {
-   $1 = PyInt_Check($input) ? 1 : 0;
+   $1 = PyLong_Check($input) ? 1 : 0;
 }
 
 // DB specital types
 %typemap(out) odb::dbStringProperty {
-    PyObject *obj = PyString_FromString($1.getValue().c_str());
+    PyObject *obj = PyUnicode_FromString($1.getValue().c_str());
     $result = obj;
 }
 
 %typemap(out) odb::Point, Point {
     PyObject *list = PyList_New(2);
-    PyObject *x = PyInt_FromLong($1.getX());
-    PyObject *y = PyInt_FromLong($1.getY());
+    PyObject *x = PyLong_FromLong($1.getX());
+    PyObject *y = PyLong_FromLong($1.getY());
     PyList_SetItem(list, 0, x);
     PyList_SetItem(list, 1, y);
     $result = list;
@@ -29,9 +29,9 @@
 
 %typemap(out) odb::Point3D, Point3D {
     PyObject *list = PyList_New(3);
-    PyObject *x = PyInt_FromLong($1.x());
-    PyObject *y = PyInt_FromLong($1.y());
-    PyObject *z = PyInt_FromLong($1.z());
+    PyObject *x = PyLong_FromLong($1.x());
+    PyObject *y = PyLong_FromLong($1.y());
+    PyObject *z = PyLong_FromLong($1.z());
     PyList_SetItem(list, 0, x);
     PyList_SetItem(list, 1, y);
     PyList_SetItem(list, 2, z);
@@ -73,8 +73,8 @@
 
 %typemap(out) std::pair< int, int > {
     PyObject *list = PyList_New(2);
-    PyList_SetItem(list, 0, PyInt_FromLong((long)$1.first));
-    PyList_SetItem(list, 1, PyInt_FromLong((long)$1.second));
+    PyList_SetItem(list, 0, PyLong_FromLong((long)$1.first));
+    PyList_SetItem(list, 1, PyLong_FromLong((long)$1.second));
     $result = list;
 }
 
@@ -84,7 +84,7 @@
 
 %typemap(out) std::optional<uint8_t> {
     if ($1.has_value()) {
-        $result = PyInt_FromLong((long)$1.value());
+        $result = PyLong_FromLong((long)$1.value());
     } else {
         Py_INCREF(Py_None);
         $result = Py_None;
@@ -100,7 +100,7 @@
         int num = p.second;
         PyObject *obj = SWIG_NewInstanceObj(ptr1, $descriptor(T *), 0);
         PyList_SetItem(sub_list, 0, obj);
-        PyList_SetItem(sub_list, 1, PyInt_FromLong((long)num));
+        PyList_SetItem(sub_list, 1, PyLong_FromLong((long)num));
         PyList_SetItem(list, i, sub_list);
     }
     $result = list;
@@ -118,7 +118,7 @@
         PyObject *obj2 = SWIG_NewInstanceObj(ptr2, $descriptor(T *), 0);
         PyList_SetItem(sub_list, 0, obj1);
         PyList_SetItem(sub_list, 1, obj2);
-        PyList_SetItem(sub_list, 2, PyInt_FromLong((long)num));
+        PyList_SetItem(sub_list, 2, PyLong_FromLong((long)num));
         PyList_SetItem(list, i, sub_list);
     }
     $result = list;
@@ -135,9 +135,9 @@
         int num3 = std::get<3>(p);
         PyObject *obj = SWIG_NewInstanceObj(ptr, $descriptor(T *), 0);
         PyList_SetItem(sub_list, 0, obj);
-        PyList_SetItem(sub_list, 1, PyInt_FromLong((long)num1));
-        PyList_SetItem(sub_list, 2, PyInt_FromLong((long)num2));
-        PyList_SetItem(sub_list, 3, PyInt_FromLong((long)num3));
+        PyList_SetItem(sub_list, 1, PyLong_FromLong((long)num1));
+        PyList_SetItem(sub_list, 2, PyLong_FromLong((long)num2));
+        PyList_SetItem(sub_list, 3, PyLong_FromLong((long)num3));
         PyList_SetItem(list, i, sub_list);
     }
     $result = list;
@@ -303,7 +303,7 @@ WRAP_OBJECT_RETURN_REF(odb::dbViaParams, params_return)
 
 %typemap(argout) std::vector<int> &OUTPUT {
   for(auto it = $1->begin(); it != $1->end(); it++) {
-    PyObject *obj = PyInt_FromLong((long)*it);
+    PyObject *obj = PyLong_FromLong((long)*it);
     $result = SWIG_AppendOutput($result, obj);
   }
 }

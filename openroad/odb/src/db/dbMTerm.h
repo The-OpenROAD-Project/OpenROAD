@@ -38,7 +38,7 @@ class _dbMTerm : public _dbObject
 
   bool operator==(const _dbMTerm& rhs) const;
   bool operator!=(const _dbMTerm& rhs) const { return !operator==(rhs); }
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   friend dbOStream& operator<<(dbOStream& stream, const _dbMTerm& mterm);
   friend dbIStream& operator>>(dbIStream& stream, _dbMTerm& mterm);
@@ -78,5 +78,19 @@ inline _dbMTerm::_dbMTerm(_dbDatabase*)
   diffarea_.clear();
   sta_port_ = nullptr;
 }
+
+class dbMTerm;
+
+template <>
+struct dbImplType<dbMTerm>
+{
+  using type = _dbMTerm;
+};
+
+template <>
+struct dbPublicType<_dbMTerm>
+{
+  using type = dbMTerm;
+};
 
 }  // namespace odb

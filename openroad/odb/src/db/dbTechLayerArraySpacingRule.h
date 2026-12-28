@@ -36,7 +36,7 @@ class _dbTechLayerArraySpacingRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerArraySpacingRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbTechLayerArraySpacingRuleFlags flags_;
   int via_width_;
@@ -49,5 +49,20 @@ class _dbTechLayerArraySpacingRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerArraySpacingRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerArraySpacingRule& obj);
+
+class dbTechLayerArraySpacingRule;
+
+template <>
+struct dbImplType<dbTechLayerArraySpacingRule>
+{
+  using type = _dbTechLayerArraySpacingRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerArraySpacingRule>
+{
+  using type = dbTechLayerArraySpacingRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

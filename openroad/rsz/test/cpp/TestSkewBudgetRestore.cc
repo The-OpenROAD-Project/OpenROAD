@@ -25,6 +25,7 @@
 #include "tst/IntegratedFixture.h"
 
 namespace rsz {
+namespace {
 
 class SkewBudgetRestoreTest : public tst::IntegratedFixture
 {
@@ -78,6 +79,8 @@ class SkewBudgetRestoreTest : public tst::IntegratedFixture
     return latency;
   }
 };
+
+}  // namespace
 
 TEST_F(SkewBudgetRestoreTest, AsymmetricPinLatencyPreserved)
 {

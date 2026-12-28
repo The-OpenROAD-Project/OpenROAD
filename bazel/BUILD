@@ -101,7 +101,9 @@ exports_files(
         "fix_lint.sh",
         "git_ls_files.sh",
         "install.sh",
+        "ok_files_test.sh",
         "py_fmt_test.sh",
+        "python_extension.lds",
         "py_tidy.sh",
         "tcl_fmt_test.sh",
         "tcl_lint_test.sh",
@@ -157,6 +159,21 @@ compile_pip_requirements(
     src = "requirements_black.in",
     python_version = "3.13",
     requirements_txt = "requirements_black_lock_3_13.txt",
+)
+
+py_binary(
+    name = "bump_python_requirements",
+    srcs = ["bump_python_requirements.py"],
+)
+
+py_test(
+    name = "bump_python_requirements_test",
+    size = "small",
+    srcs = [
+        "bump_python_requirements.py",
+        "bump_python_requirements_test.py",
+    ],
+    imports = ["."],
 )
 
 # Various tcl libraries that we want to embed into the binary.

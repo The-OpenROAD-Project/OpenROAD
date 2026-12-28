@@ -80,19 +80,37 @@ cc_library(
         ":model",
         ":options",
         ":patterns",
+        ":surroundings",
         "//openroad/fsv:geometry",
         "//openroad/fsv:stack",
         "//openroad/odb/src/db",
     ],
 )
 
-# The block's boxes in an rtree per layer.
+# The questions extraction asks about the boxes around one.
 cc_library(
-    name = "index",
-    srcs = ["src/Index.cpp"],
-    hdrs = ["src/Index.h"],
+    name = "surroundings",
+    hdrs = ["src/Surroundings.h"],
     includes = ["src"],
     deps = [
+        "//openroad/odb/src/db",
+    ],
+)
+
+# The block's boxes by track or in an rtree, per layer.
+cc_library(
+    name = "index",
+    srcs = [
+        "src/Index.cpp",
+        "src/Tracks.cpp",
+    ],
+    hdrs = [
+        "src/Index.h",
+        "src/Tracks.h",
+    ],
+    includes = ["src"],
+    deps = [
+        ":surroundings",
         "//openroad/odb/src/db",
         "//openroad/utl",
         "@boost.geometry",
@@ -138,6 +156,7 @@ cc_library(
         ":options",
         ":patterns",
         ":resistance",
+        ":surroundings",
         "//openroad/fsv:geometry",
         "//openroad/fsv:net_window",
         "//openroad/fsv:stack",

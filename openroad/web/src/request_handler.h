@@ -362,6 +362,10 @@ struct WebSocketRequest
     kPolyDecomp,
     kRendererControls,
     kSetRendererControl,
+    kFsvSolve2D,
+    kFsvGetItf,
+    kFsvLoadItf,
+    kFsvClearItf,
     kUnknown
   };
 
@@ -513,11 +517,13 @@ struct SessionState
   // selection_mutex, rebuilt with highlight_group_rects.
   std::vector<FlightLine> highlight_group_lines;
 
+  // Net names, as the client keeps them: a destroyed net's ID can name a later
+  // net, and an undo recreates a net under its old name.
   std::mutex focus_nets_mutex;
-  std::set<uint32_t> focus_net_ids;  // dbNet ODB IDs
+  std::set<std::string> focus_net_names;
 
   std::mutex route_guides_mutex;
-  std::set<uint32_t> route_guide_net_ids;  // dbNet ODB IDs
+  std::set<std::string> route_guide_net_names;
 
   std::mutex drc_mutex;
   std::string active_drc_category;     // name of active top-level category
@@ -644,11 +650,6 @@ bool consumeStaleSelection(SessionState& state);
 // type/string/assign dance is easy to get subtly wrong (the payload is bytes,
 // not a string), so it lives in one place.
 WebSocketResponse errorResponse(uint32_t id, std::string_view message);
-
-// Deepest tile zoom the server will address.  2^kMaxTileZoom must stay inside
-// an int, since the grid size is computed as an int in several renderers.
-// The client mirrors this ceiling in maxUsefulZoom() (ui-utils.js).
-constexpr int kMaxTileZoom = 30;
 
 // Read the z/x/y grid coordinates of a tile request into `z`/`x`/`y`.
 // Returns false, with `error` describing the offending field, when a

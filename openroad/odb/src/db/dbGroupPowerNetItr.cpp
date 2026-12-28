@@ -4,7 +4,6 @@
 #include "dbGroupPowerNetItr.h"
 
 #include <algorithm>
-#include <cstdarg>
 #include <cstdint>
 
 #include "dbBlock.h"
@@ -27,7 +26,7 @@ bool dbGroupPowerNetItr::orderReversed() const
 
 void dbGroupPowerNetItr::reverse(dbObject* parent)
 {
-  _dbGroup* group = (_dbGroup*) parent;
+  _dbGroup* group = static_cast<_dbGroup*>(parent);
   std::ranges::reverse(group->power_nets_);
 }
 
@@ -38,7 +37,7 @@ uint32_t dbGroupPowerNetItr::sequential() const
 
 uint32_t dbGroupPowerNetItr::size(dbObject* parent) const
 {
-  _dbGroup* group = (_dbGroup*) parent;
+  _dbGroup* group = static_cast<_dbGroup*>(parent);
   return group->power_nets_.size();
 }
 
@@ -49,22 +48,18 @@ uint32_t dbGroupPowerNetItr::begin(dbObject*) const
 
 uint32_t dbGroupPowerNetItr::end(dbObject* parent) const
 {
-  _dbGroup* group = (_dbGroup*) parent;
+  _dbGroup* group = static_cast<_dbGroup*>(parent);
   return group->power_nets_.size();
 }
 
-uint32_t dbGroupPowerNetItr::next(uint32_t id, ...) const
+uint32_t dbGroupPowerNetItr::next(uint32_t id, dbObject* /* parent */) const
 {
   return ++id;
 }
 
-dbObject* dbGroupPowerNetItr::getObject(uint32_t id, ...)
+dbObject* dbGroupPowerNetItr::getObject(uint32_t id, dbObject* parent)
 {
-  va_list ap;
-  va_start(ap, id);
-  _dbGroup* parent = (_dbGroup*) va_arg(ap, dbObject*);
-  va_end(ap);
-  uint32_t nid = parent->power_nets_[id];
+  uint32_t nid = static_cast<_dbGroup*>(parent)->power_nets_[id];
   return net_tbl_->getPtr(nid);
 }
 

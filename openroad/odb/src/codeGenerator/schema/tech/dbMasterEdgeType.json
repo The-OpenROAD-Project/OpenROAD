@@ -1,5 +1,6 @@
 {
   "name": "dbMasterEdgeType",
+  "cpp_sys_includes": ["cstdint"],
   "type": "dbObject",
   "enums": [
     {
@@ -17,6 +18,7 @@
     {
       "type": "uint32_t",
       "name": "edge_dir_",
+      "default": 0,
       "flags":[
         "no-set",
         "no-get"

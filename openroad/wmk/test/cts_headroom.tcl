@@ -47,24 +47,28 @@ foreach mode { mode_a mode_b } limit { 0.01 0.1 } {
   set_mode $mode
   set_max_transition $limit [all_clocks]
 }
-set_assigned_transition -scene scene_a 0.007 [get_pins {leaf_a/Z leaf_b/Z}]
-set_assigned_transition -scene scene_b 0.085 [get_pins {leaf_a/Z leaf_b/Z}]
+set_mode mode_a
+set_assigned_transition 0.007 [get_pins {leaf_a/Z leaf_b/Z}]
+set_mode mode_b
+set_assigned_transition 0.085 [get_pins {leaf_a/Z leaf_b/Z}]
 attempt "second scene lacks 20% slew reserve" clock_b
-set_assigned_transition -scene scene_b 0.070 [get_pins {leaf_a/Z leaf_b/Z}]
+set_mode mode_b
+set_assigned_transition 0.070 [get_pins {leaf_a/Z leaf_b/Z}]
 attempt "both scenes have 30% slew reserve" clock_a
 
 # The same trap exists within one scene: rise has the smallest absolute slack
 # while fall has the smallest percentage reserve. Both must be examined.
-foreach mode { mode_a mode_b } scene { scene_a scene_b } {
+foreach mode { mode_a mode_b } {
   set_mode $mode
   set_max_transition -rise 0.01 [all_clocks]
   set_max_transition -fall 0.1 [all_clocks]
-  set_assigned_transition -scene $scene -rise 0.007 [get_pins {leaf_a/Z leaf_b/Z}]
-  set_assigned_transition -scene $scene -fall 0.085 [get_pins {leaf_a/Z leaf_b/Z}]
+  set_assigned_transition -rise 0.007 [get_pins {leaf_a/Z leaf_b/Z}]
+  set_assigned_transition -fall 0.085 [get_pins {leaf_a/Z leaf_b/Z}]
 }
 attempt "fall lacks 20% slew reserve" clock_b
-foreach scene { scene_a scene_b } {
-  set_assigned_transition -scene $scene -fall 0.070 [get_pins {leaf_a/Z leaf_b/Z}]
+foreach mode { mode_a mode_b } {
+  set_mode $mode
+  set_assigned_transition -fall 0.070 [get_pins {leaf_a/Z leaf_b/Z}]
 }
 attempt "both edges have 30% slew reserve" clock_a
 

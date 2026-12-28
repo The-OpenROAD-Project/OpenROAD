@@ -2,10 +2,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, The OpenROAD Authors
 #
-# List the C/C++ files that clang-format owns, NUL-separated. Submodules
-# (e.g. openroad/sta) are already left out by git_ls_files.sh; generator templates
-# and vendored third-party code are excluded here, as in the clang-format
-# GitHub workflows.
+# List the C/C++ files for the Bazel clang-format targets, NUL-separated.
+# git_ls_files.sh excludes submodules such as openroad/sta.
+# This script also excludes generator templates and vendored third-party code.
 
 set -euo pipefail
 

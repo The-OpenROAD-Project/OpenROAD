@@ -23,7 +23,6 @@ template class dbTable<_dbTechLayerCutSpacingRule>;
 bool _dbTechLayerCutSpacingRule::operator==(
     const _dbTechLayerCutSpacingRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.center_to_center != rhs.flags_.center_to_center) {
     return false;
   }
@@ -216,7 +215,6 @@ bool _dbTechLayerCutSpacingRule::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerCutSpacingRule::operator<(
@@ -323,7 +321,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechLayerCutSpacingRule& obj)
   return stream;
 }
 
-void _dbTechLayerCutSpacingRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerCutSpacingRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -1300,54 +1298,52 @@ void dbTechLayerCutSpacingRule::destroy(dbTechLayerCutSpacingRule* obj)
 // User Code Begin dbTechLayerCutSpacingRulePublicMethods
 dbTechLayerCutClassRule* dbTechLayerCutSpacingRule::getCutClass() const
 {
-  _dbTechLayerCutSpacingRule* obj = (_dbTechLayerCutSpacingRule*) this;
+  const _dbTechLayerCutSpacingRule* obj = impl(this);
   if (obj->cut_class_ == 0) {
     return nullptr;
   }
-  _dbTechLayer* layer = (_dbTechLayer*) obj->getOwner();
-  return (dbTechLayerCutClassRule*) layer->cut_class_rules_tbl_->getPtr(
-      obj->cut_class_);
+  _dbTechLayer* layer = static_cast<_dbTechLayer*>(obj->getOwner());
+  return pub(layer->cut_class_rules_tbl_->getPtr(obj->cut_class_));
 }
 
 dbTechLayer* dbTechLayerCutSpacingRule::getSecondLayer() const
 {
-  _dbTechLayerCutSpacingRule* obj = (_dbTechLayerCutSpacingRule*) this;
+  const _dbTechLayerCutSpacingRule* obj = impl(this);
   if (obj->second_layer_ == 0) {
     return nullptr;
   }
-  _dbTechLayer* layer = (_dbTechLayer*) obj->getOwner();
-  _dbTech* _tech = (_dbTech*) layer->getOwner();
-  return (dbTechLayer*) _tech->layer_tbl_->getPtr(obj->second_layer_);
+  _dbTechLayer* layer = static_cast<_dbTechLayer*>(obj->getOwner());
+  _dbTech* _tech = static_cast<_dbTech*>(layer->getOwner());
+  return pub(_tech->layer_tbl_->getPtr(obj->second_layer_));
 }
 
 dbTechLayer* dbTechLayerCutSpacingRule::getTechLayer() const
 {
-  _dbTechLayerCutSpacingRule* obj = (_dbTechLayerCutSpacingRule*) this;
-  return (odb::dbTechLayer*) obj->getOwner();
+  const _dbTechLayerCutSpacingRule* obj = impl(this);
+  return static_cast<odb::dbTechLayer*>(obj->getOwner());
 }
 
 void dbTechLayerCutSpacingRule::setType(CutSpacingType _type)
 {
-  _dbTechLayerCutSpacingRule* obj = (_dbTechLayerCutSpacingRule*) this;
+  _dbTechLayerCutSpacingRule* obj = impl(this);
 
-  obj->flags_.cut_spacing_type = (uint32_t) _type;
+  obj->flags_.cut_spacing_type = static_cast<uint32_t>(_type);
 }
 
 dbTechLayerCutSpacingRule::CutSpacingType dbTechLayerCutSpacingRule::getType()
     const
 {
-  _dbTechLayerCutSpacingRule* obj = (_dbTechLayerCutSpacingRule*) this;
+  const _dbTechLayerCutSpacingRule* obj = impl(this);
 
-  return (dbTechLayerCutSpacingRule::CutSpacingType)
-      obj->flags_.cut_spacing_type;
+  return static_cast<dbTechLayerCutSpacingRule::CutSpacingType>(
+      obj->flags_.cut_spacing_type);
 }
 dbTechLayerCutSpacingRule*
 dbTechLayerCutSpacingRule::getTechLayerCutSpacingRule(dbTechLayer* inly,
                                                       uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerCutSpacingRule*) layer->cut_spacing_rules_tbl_->getPtr(
-      dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->cut_spacing_rules_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerCutSpacingRulePublicMethods
 }  // namespace odb

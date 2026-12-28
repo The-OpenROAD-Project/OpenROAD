@@ -47,12 +47,12 @@ class SpatialIndex
     stack[top++] = 0;
     while (top > 0) {
       const Node& node = nodes_[stack[--top]];
-      if (!intersects(node.bounds, query)) {
+      if (!node.bounds.overlapsClosed(query)) {
         continue;
       }
       if (node.count > 0) {
         for (int i = node.first; i < node.first + node.count; i++) {
-          if (!intersects(boxes_[order_[i]], query)) {
+          if (!boxes_[order_[i]].overlapsClosed(query)) {
             continue;
           }
           if constexpr (std::is_void_v<std::invoke_result_t<Visit, int>>) {
@@ -84,16 +84,6 @@ class SpatialIndex
   // Below this depth splits are chosen by cost; deeper ones are medians,
   // which bounds the depth at kMaxCostDepth + log2(#boxes).
   static constexpr int kMaxCostDepth = 64;
-
-  static bool intersects(const AlignedBox<D>& a, const AlignedBox<D>& b)
-  {
-    for (int k = 0; k < D; k++) {
-      if (a.hi[k] < b.lo[k] || b.hi[k] < a.lo[k]) {
-        return false;
-      }
-    }
-    return true;
-  }
 
   int build(int first, int last, int depth);
   // Reorders order_[first, last) into two non-empty halves and returns the

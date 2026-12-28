@@ -1,0 +1,1512 @@
+VERSION 5.8 ;
+DIVIDERCHAR "/" ;
+BUSBITCHARS "[]" ;
+DESIGN soc_bsg_black_parrot ;
+UNITS DISTANCE MICRONS 2000 ;
+DIEAREA ( 0 0 ) ( 6000000 6000000 ) ;
+ROW IO_CORNER_NORTH_WEST IOSITE 30000 5690000 FS DO 140 BY 1 STEP 2000 0 ;
+ROW IO_CORNER_NORTH_EAST IOSITE 5690000 5690000 S DO 140 BY 1 STEP 2000 0 ;
+ROW IO_CORNER_SOUTH_EAST IOSITE 5690000 30000 FN DO 140 BY 1 STEP 2000 0 ;
+ROW IO_CORNER_SOUTH_WEST IOSITE 30000 30000 N DO 140 BY 1 STEP 2000 0 ;
+ROW IO_NORTH IOSITE 310000 5690000 FS DO 2690 BY 1 STEP 2000 0 ;
+ROW IO_EAST IOSITE 5690000 310000 W DO 1 BY 2690 STEP 0 2000 ;
+ROW IO_SOUTH IOSITE 310000 30000 N DO 2690 BY 1 STEP 2000 0 ;
+ROW IO_WEST IOSITE 30000 310000 FW DO 1 BY 2690 STEP 0 2000 ;
+TRACKS X 190 DO 21428 STEP 280 LAYER metal1 ;
+TRACKS Y 140 DO 21428 STEP 280 LAYER metal1 ;
+TRACKS X 190 DO 15789 STEP 380 LAYER metal2 ;
+TRACKS Y 140 DO 15789 STEP 380 LAYER metal2 ;
+TRACKS X 190 DO 21428 STEP 280 LAYER metal3 ;
+TRACKS Y 140 DO 21428 STEP 280 LAYER metal3 ;
+TRACKS X 190 DO 10714 STEP 560 LAYER metal4 ;
+TRACKS Y 140 DO 10714 STEP 560 LAYER metal4 ;
+TRACKS X 190 DO 10714 STEP 560 LAYER metal5 ;
+TRACKS Y 140 DO 10714 STEP 560 LAYER metal5 ;
+TRACKS X 190 DO 10714 STEP 560 LAYER metal6 ;
+TRACKS Y 140 DO 10714 STEP 560 LAYER metal6 ;
+TRACKS X 1790 DO 3749 STEP 1600 LAYER metal7 ;
+TRACKS Y 1740 DO 3749 STEP 1600 LAYER metal7 ;
+TRACKS X 1790 DO 3749 STEP 1600 LAYER metal8 ;
+TRACKS Y 1740 DO 3749 STEP 1600 LAYER metal8 ;
+TRACKS X 3390 DO 1874 STEP 3200 LAYER metal9 ;
+TRACKS Y 3340 DO 1874 STEP 3200 LAYER metal9 ;
+TRACKS X 3390 DO 1874 STEP 3200 LAYER metal10 ;
+TRACKS Y 3340 DO 1874 STEP 3200 LAYER metal10 ;
+COMPONENTS 510 ;
+    - north_0 PADCELL_SIG_V + FIXED ( 310000 5690000 ) FS ;
+    - north_0_0 DUMMY_BUMP + FIXED ( 290000 5480000 ) N ;
+    - north_1 PADCELL_SIG_V + FIXED ( 360000 5690000 ) FS ;
+    - north_10 PADCELL_SIG_V + FIXED ( 818000 5690000 ) FS ;
+    - north_10_0 DUMMY_BUMP + FIXED ( 798000 5480000 ) N ;
+    - north_11 PADCELL_SIG_V + FIXED ( 868000 5690000 ) FS ;
+    - north_11_0 DUMMY_BUMP + FIXED ( 848800 5480000 ) N ;
+    - north_12 PADCELL_SIG_V + FIXED ( 920000 5690000 ) FS ;
+    - north_12_0 DUMMY_BUMP + FIXED ( 899600 5480000 ) N ;
+    - north_13 PADCELL_SIG_V + FIXED ( 970000 5690000 ) FS ;
+    - north_13_0 DUMMY_BUMP + FIXED ( 950400 5480000 ) N ;
+    - north_14 PADCELL_SIG_V + FIXED ( 1022000 5690000 ) FS ;
+    - north_14_0 DUMMY_BUMP + FIXED ( 1001200 5480000 ) N ;
+    - north_15 PADCELL_SIG_V + FIXED ( 1072000 5690000 ) FS ;
+    - north_15_0 DUMMY_BUMP + FIXED ( 1052000 5480000 ) N ;
+    - north_16 PADCELL_SIG_V + FIXED ( 1122000 5690000 ) FS ;
+    - north_16_0 DUMMY_BUMP + FIXED ( 1102800 5480000 ) N ;
+    - north_17 PADCELL_SIG_V + FIXED ( 1174000 5690000 ) FS ;
+    - north_17_0 DUMMY_BUMP + FIXED ( 1153600 5480000 ) N ;
+    - north_18 PADCELL_SIG_V + FIXED ( 1224000 5690000 ) FS ;
+    - north_18_0 DUMMY_BUMP + FIXED ( 1204400 5480000 ) N ;
+    - north_19 PADCELL_SIG_V + FIXED ( 1276000 5690000 ) FS ;
+    - north_19_0 DUMMY_BUMP + FIXED ( 1255200 5480000 ) N ;
+    - north_1_0 DUMMY_BUMP + FIXED ( 340800 5480000 ) N ;
+    - north_2 PADCELL_SIG_V + FIXED ( 412000 5690000 ) FS ;
+    - north_20 PADCELL_SIG_V + FIXED ( 1326000 5690000 ) FS ;
+    - north_20_0 DUMMY_BUMP + FIXED ( 1306000 5480000 ) N ;
+    - north_21 PADCELL_SIG_V + FIXED ( 1376000 5690000 ) FS ;
+    - north_21_0 DUMMY_BUMP + FIXED ( 1356800 5480000 ) N ;
+    - north_22 PADCELL_SIG_V + FIXED ( 1428000 5690000 ) FS ;
+    - north_22_0 DUMMY_BUMP + FIXED ( 1407600 5480000 ) N ;
+    - north_23 PADCELL_SIG_V + FIXED ( 1478000 5690000 ) FS ;
+    - north_23_0 DUMMY_BUMP + FIXED ( 1458400 5480000 ) N ;
+    - north_24 PADCELL_SIG_V + FIXED ( 1530000 5690000 ) FS ;
+    - north_24_0 DUMMY_BUMP + FIXED ( 1509200 5480000 ) N ;
+    - north_25 PADCELL_SIG_V + FIXED ( 1580000 5690000 ) FS ;
+    - north_25_0 DUMMY_BUMP + FIXED ( 1560000 5480000 ) N ;
+    - north_26 PADCELL_SIG_V + FIXED ( 1630000 5690000 ) FS ;
+    - north_26_0 DUMMY_BUMP + FIXED ( 1610800 5480000 ) N ;
+    - north_27 PADCELL_SIG_V + FIXED ( 1682000 5690000 ) FS ;
+    - north_27_0 DUMMY_BUMP + FIXED ( 1661600 5480000 ) N ;
+    - north_28 PADCELL_SIG_V + FIXED ( 1732000 5690000 ) FS ;
+    - north_28_0 DUMMY_BUMP + FIXED ( 1712400 5480000 ) N ;
+    - north_29 PADCELL_SIG_V + FIXED ( 1784000 5690000 ) FS ;
+    - north_29_0 DUMMY_BUMP + FIXED ( 1763200 5480000 ) N ;
+    - north_2_0 DUMMY_BUMP + FIXED ( 391600 5480000 ) N ;
+    - north_3 PADCELL_SIG_V + FIXED ( 462000 5690000 ) FS ;
+    - north_30 PADCELL_SIG_V + FIXED ( 1834000 5690000 ) FS ;
+    - north_30_0 DUMMY_BUMP + FIXED ( 1814000 5480000 ) N ;
+    - north_31 PADCELL_SIG_V + FIXED ( 1884000 5690000 ) FS ;
+    - north_31_0 DUMMY_BUMP + FIXED ( 1864800 5480000 ) N ;
+    - north_32 PADCELL_SIG_V + FIXED ( 1936000 5690000 ) FS ;
+    - north_32_0 DUMMY_BUMP + FIXED ( 1915600 5480000 ) N ;
+    - north_33 PADCELL_SIG_V + FIXED ( 1986000 5690000 ) FS ;
+    - north_33_0 DUMMY_BUMP + FIXED ( 1966400 5480000 ) N ;
+    - north_34 PADCELL_SIG_V + FIXED ( 2038000 5690000 ) FS ;
+    - north_34_0 DUMMY_BUMP + FIXED ( 2017200 5480000 ) N ;
+    - north_35 PADCELL_SIG_V + FIXED ( 2088000 5690000 ) FS ;
+    - north_35_0 DUMMY_BUMP + FIXED ( 2068000 5480000 ) N ;
+    - north_36 PADCELL_SIG_V + FIXED ( 2138000 5690000 ) FS ;
+    - north_36_0 DUMMY_BUMP + FIXED ( 2118800 5480000 ) N ;
+    - north_37 PADCELL_SIG_V + FIXED ( 2190000 5690000 ) FS ;
+    - north_37_0 DUMMY_BUMP + FIXED ( 2169600 5480000 ) N ;
+    - north_38 PADCELL_SIG_V + FIXED ( 2240000 5690000 ) FS ;
+    - north_38_0 DUMMY_BUMP + FIXED ( 2220400 5480000 ) N ;
+    - north_39 PADCELL_SIG_V + FIXED ( 2292000 5690000 ) FS ;
+    - north_39_0 DUMMY_BUMP + FIXED ( 2271200 5480000 ) N ;
+    - north_3_0 DUMMY_BUMP + FIXED ( 442400 5480000 ) N ;
+    - north_4 PADCELL_SIG_V + FIXED ( 514000 5690000 ) FS ;
+    - north_40 PADCELL_SIG_V + FIXED ( 2342000 5690000 ) FS ;
+    - north_40_0 DUMMY_BUMP + FIXED ( 2322000 5480000 ) N ;
+    - north_41 PADCELL_SIG_V + FIXED ( 2392000 5690000 ) FS ;
+    - north_41_0 DUMMY_BUMP + FIXED ( 2372800 5480000 ) N ;
+    - north_42 PADCELL_SIG_V + FIXED ( 2444000 5690000 ) FS ;
+    - north_42_0 DUMMY_BUMP + FIXED ( 2423600 5480000 ) N ;
+    - north_43 PADCELL_SIG_V + FIXED ( 2494000 5690000 ) FS ;
+    - north_43_0 DUMMY_BUMP + FIXED ( 2474400 5480000 ) N ;
+    - north_44 PADCELL_SIG_V + FIXED ( 2546000 5690000 ) FS ;
+    - north_44_0 DUMMY_BUMP + FIXED ( 2525200 5480000 ) N ;
+    - north_45 PADCELL_SIG_V + FIXED ( 2596000 5690000 ) FS ;
+    - north_45_0 DUMMY_BUMP + FIXED ( 2576000 5480000 ) N ;
+    - north_46 PADCELL_SIG_V + FIXED ( 2646000 5690000 ) FS ;
+    - north_46_0 DUMMY_BUMP + FIXED ( 2626800 5480000 ) N ;
+    - north_47 PADCELL_SIG_V + FIXED ( 2698000 5690000 ) FS ;
+    - north_47_0 DUMMY_BUMP + FIXED ( 2677600 5480000 ) N ;
+    - north_48 PADCELL_SIG_V + FIXED ( 2748000 5690000 ) FS ;
+    - north_48_0 DUMMY_BUMP + FIXED ( 2728400 5480000 ) N ;
+    - north_49 PADCELL_SIG_V + FIXED ( 2800000 5690000 ) FS ;
+    - north_49_0 DUMMY_BUMP + FIXED ( 2779200 5480000 ) N ;
+    - north_4_0 DUMMY_BUMP + FIXED ( 493200 5480000 ) N ;
+    - north_5 PADCELL_SIG_V + FIXED ( 564000 5690000 ) FS ;
+    - north_50 PADCELL_SIG_V + FIXED ( 2850000 5690000 ) FS ;
+    - north_50_0 DUMMY_BUMP + FIXED ( 2830000 5480000 ) N ;
+    - north_51 PADCELL_SIG_V + FIXED ( 2900000 5690000 ) FS ;
+    - north_51_0 DUMMY_BUMP + FIXED ( 2880800 5480000 ) N ;
+    - north_52 PADCELL_SIG_V + FIXED ( 2952000 5690000 ) FS ;
+    - north_52_0 DUMMY_BUMP + FIXED ( 2931600 5480000 ) N ;
+    - north_53 PADCELL_SIG_V + FIXED ( 3002000 5690000 ) FS ;
+    - north_53_0 DUMMY_BUMP + FIXED ( 2982400 5480000 ) N ;
+    - north_54 PADCELL_SIG_V + FIXED ( 3054000 5690000 ) FS ;
+    - north_54_0 DUMMY_BUMP + FIXED ( 3033200 5480000 ) N ;
+    - north_55 PADCELL_SIG_V + FIXED ( 3104000 5690000 ) FS ;
+    - north_55_0 DUMMY_BUMP + FIXED ( 3084000 5480000 ) N ;
+    - north_56 PADCELL_SIG_V + FIXED ( 3154000 5690000 ) FS ;
+    - north_56_0 DUMMY_BUMP + FIXED ( 3134800 5480000 ) N ;
+    - north_57 PADCELL_SIG_V + FIXED ( 3206000 5690000 ) FS ;
+    - north_57_0 DUMMY_BUMP + FIXED ( 3185600 5480000 ) N ;
+    - north_58 PADCELL_SIG_V + FIXED ( 3256000 5690000 ) FS ;
+    - north_58_0 DUMMY_BUMP + FIXED ( 3236400 5480000 ) N ;
+    - north_59 PADCELL_SIG_V + FIXED ( 3308000 5690000 ) FS ;
+    - north_59_0 DUMMY_BUMP + FIXED ( 3287200 5480000 ) N ;
+    - north_5_0 DUMMY_BUMP + FIXED ( 544000 5480000 ) N ;
+    - north_6 PADCELL_SIG_V + FIXED ( 614000 5690000 ) FS ;
+    - north_6_0 DUMMY_BUMP + FIXED ( 594800 5480000 ) N ;
+    - north_7 PADCELL_SIG_V + FIXED ( 666000 5690000 ) FS ;
+    - north_7_0 DUMMY_BUMP + FIXED ( 645600 5480000 ) N ;
+    - north_8 PADCELL_SIG_V + FIXED ( 716000 5690000 ) FS ;
+    - north_8_0 DUMMY_BUMP + FIXED ( 696400 5480000 ) N ;
+    - north_9 PADCELL_SIG_V + FIXED ( 768000 5690000 ) FS ;
+    - north_9_0 DUMMY_BUMP + FIXED ( 747200 5480000 ) N ;
+    - south_0 PADCELL_SIG_V + FIXED ( 390000 30000 ) N ;
+    - south_0_0 DUMMY_BUMP + FIXED ( 420000 430000 ) N ;
+    - south_1 PADCELL_SIG_V + FIXED ( 440000 30000 ) N ;
+    - south_10 PADCELL_SIG_V + FIXED ( 890000 30000 ) N ;
+    - south_100 PADCELL_SIG_V + FIXED ( 5390000 30000 ) N ;
+    - south_101 PADCELL_SIG_V + FIXED ( 5440000 30000 ) N ;
+    - south_102 PADCELL_SIG_V + FIXED ( 5490000 30000 ) N ;
+    - south_103 PADCELL_SIG_V + FIXED ( 5540000 30000 ) N ;
+    - south_104 PADCELL_SIG_V + FIXED ( 5590000 30000 ) N ;
+    - south_105 PADCELL_SIG_V + FIXED ( 5640000 30000 ) N ;
+    - south_10_0 DUMMY_BUMP + FIXED ( 3620000 430000 ) N ;
+    - south_11 PADCELL_SIG_V + FIXED ( 940000 30000 ) N ;
+    - south_11_0 DUMMY_BUMP + FIXED ( 3940000 430000 ) N ;
+    - south_12 PADCELL_SIG_V + FIXED ( 990000 30000 ) N ;
+    - south_12_0 DUMMY_BUMP + FIXED ( 4260000 430000 ) N ;
+    - south_13 PADCELL_SIG_V + FIXED ( 1040000 30000 ) N ;
+    - south_13_0 DUMMY_BUMP + FIXED ( 4580000 430000 ) N ;
+    - south_14 PADCELL_SIG_V + FIXED ( 1090000 30000 ) N ;
+    - south_14_0 DUMMY_BUMP + FIXED ( 4900000 430000 ) N ;
+    - south_15 PADCELL_SIG_V + FIXED ( 1140000 30000 ) N ;
+    - south_15_0 DUMMY_BUMP + FIXED ( 5220000 430000 ) N ;
+    - south_16 PADCELL_SIG_V + FIXED ( 1190000 30000 ) N ;
+    - south_16_0 DUMMY_BUMP + FIXED ( 5540000 430000 ) N ;
+    - south_17 PADCELL_SIG_V + FIXED ( 1240000 30000 ) N ;
+    - south_18 PADCELL_SIG_V + FIXED ( 1290000 30000 ) N ;
+    - south_19 PADCELL_SIG_V + FIXED ( 1340000 30000 ) N ;
+    - south_1_0 DUMMY_BUMP + FIXED ( 740000 430000 ) N ;
+    - south_2 PADCELL_SIG_V + FIXED ( 490000 30000 ) N ;
+    - south_20 PADCELL_SIG_V + FIXED ( 1390000 30000 ) N ;
+    - south_21 PADCELL_SIG_V + FIXED ( 1440000 30000 ) N ;
+    - south_22 PADCELL_SIG_V + FIXED ( 1490000 30000 ) N ;
+    - south_23 PADCELL_SIG_V + FIXED ( 1540000 30000 ) N ;
+    - south_24 PADCELL_SIG_V + FIXED ( 1590000 30000 ) N ;
+    - south_25 PADCELL_SIG_V + FIXED ( 1640000 30000 ) N ;
+    - south_26 PADCELL_SIG_V + FIXED ( 1690000 30000 ) N ;
+    - south_27 PADCELL_SIG_V + FIXED ( 1740000 30000 ) N ;
+    - south_28 PADCELL_SIG_V + FIXED ( 1790000 30000 ) N ;
+    - south_29 PADCELL_SIG_V + FIXED ( 1840000 30000 ) N ;
+    - south_2_0 DUMMY_BUMP + FIXED ( 1060000 430000 ) N ;
+    - south_3 PADCELL_SIG_V + FIXED ( 540000 30000 ) N ;
+    - south_30 PADCELL_SIG_V + FIXED ( 1890000 30000 ) N ;
+    - south_31 PADCELL_SIG_V + FIXED ( 1940000 30000 ) N ;
+    - south_32 PADCELL_SIG_V + FIXED ( 1990000 30000 ) N ;
+    - south_33 PADCELL_SIG_V + FIXED ( 2040000 30000 ) N ;
+    - south_34 PADCELL_SIG_V + FIXED ( 2090000 30000 ) N ;
+    - south_35 PADCELL_SIG_V + FIXED ( 2140000 30000 ) N ;
+    - south_36 PADCELL_SIG_V + FIXED ( 2190000 30000 ) N ;
+    - south_37 PADCELL_SIG_V + FIXED ( 2240000 30000 ) N ;
+    - south_38 PADCELL_SIG_V + FIXED ( 2290000 30000 ) N ;
+    - south_39 PADCELL_SIG_V + FIXED ( 2340000 30000 ) N ;
+    - south_3_0 DUMMY_BUMP + FIXED ( 1380000 430000 ) N ;
+    - south_4 PADCELL_SIG_V + FIXED ( 590000 30000 ) N ;
+    - south_40 PADCELL_SIG_V + FIXED ( 2390000 30000 ) N ;
+    - south_41 PADCELL_SIG_V + FIXED ( 2440000 30000 ) N ;
+    - south_42 PADCELL_SIG_V + FIXED ( 2490000 30000 ) N ;
+    - south_43 PADCELL_SIG_V + FIXED ( 2540000 30000 ) N ;
+    - south_44 PADCELL_SIG_V + FIXED ( 2590000 30000 ) N ;
+    - south_45 PADCELL_SIG_V + FIXED ( 2640000 30000 ) N ;
+    - south_46 PADCELL_SIG_V + FIXED ( 2690000 30000 ) N ;
+    - south_47 PADCELL_SIG_V + FIXED ( 2740000 30000 ) N ;
+    - south_48 PADCELL_SIG_V + FIXED ( 2790000 30000 ) N ;
+    - south_49 PADCELL_SIG_V + FIXED ( 2840000 30000 ) N ;
+    - south_4_0 DUMMY_BUMP + FIXED ( 1700000 430000 ) N ;
+    - south_5 PADCELL_SIG_V + FIXED ( 640000 30000 ) N ;
+    - south_50 PADCELL_SIG_V + FIXED ( 2890000 30000 ) N ;
+    - south_51 PADCELL_SIG_V + FIXED ( 2940000 30000 ) N ;
+    - south_52 PADCELL_SIG_V + FIXED ( 2990000 30000 ) N ;
+    - south_53 PADCELL_SIG_V + FIXED ( 3040000 30000 ) N ;
+    - south_54 PADCELL_SIG_V + FIXED ( 3090000 30000 ) N ;
+    - south_55 PADCELL_SIG_V + FIXED ( 3140000 30000 ) N ;
+    - south_56 PADCELL_SIG_V + FIXED ( 3190000 30000 ) N ;
+    - south_57 PADCELL_SIG_V + FIXED ( 3240000 30000 ) N ;
+    - south_58 PADCELL_SIG_V + FIXED ( 3290000 30000 ) N ;
+    - south_59 PADCELL_SIG_V + FIXED ( 3340000 30000 ) N ;
+    - south_5_0 DUMMY_BUMP + FIXED ( 2020000 430000 ) N ;
+    - south_6 PADCELL_SIG_V + FIXED ( 690000 30000 ) N ;
+    - south_60 PADCELL_SIG_V + FIXED ( 3390000 30000 ) N ;
+    - south_61 PADCELL_SIG_V + FIXED ( 3440000 30000 ) N ;
+    - south_62 PADCELL_SIG_V + FIXED ( 3490000 30000 ) N ;
+    - south_63 PADCELL_SIG_V + FIXED ( 3540000 30000 ) N ;
+    - south_64 PADCELL_SIG_V + FIXED ( 3590000 30000 ) N ;
+    - south_65 PADCELL_SIG_V + FIXED ( 3640000 30000 ) N ;
+    - south_66 PADCELL_SIG_V + FIXED ( 3690000 30000 ) N ;
+    - south_67 PADCELL_SIG_V + FIXED ( 3740000 30000 ) N ;
+    - south_68 PADCELL_SIG_V + FIXED ( 3790000 30000 ) N ;
+    - south_69 PADCELL_SIG_V + FIXED ( 3840000 30000 ) N ;
+    - south_6_0 DUMMY_BUMP + FIXED ( 2340000 430000 ) N ;
+    - south_7 PADCELL_SIG_V + FIXED ( 740000 30000 ) N ;
+    - south_70 PADCELL_SIG_V + FIXED ( 3890000 30000 ) N ;
+    - south_71 PADCELL_SIG_V + FIXED ( 3940000 30000 ) N ;
+    - south_72 PADCELL_SIG_V + FIXED ( 3990000 30000 ) N ;
+    - south_73 PADCELL_SIG_V + FIXED ( 4040000 30000 ) N ;
+    - south_74 PADCELL_SIG_V + FIXED ( 4090000 30000 ) N ;
+    - south_75 PADCELL_SIG_V + FIXED ( 4140000 30000 ) N ;
+    - south_76 PADCELL_SIG_V + FIXED ( 4190000 30000 ) N ;
+    - south_77 PADCELL_SIG_V + FIXED ( 4240000 30000 ) N ;
+    - south_78 PADCELL_SIG_V + FIXED ( 4290000 30000 ) N ;
+    - south_79 PADCELL_SIG_V + FIXED ( 4340000 30000 ) N ;
+    - south_7_0 DUMMY_BUMP + FIXED ( 2660000 430000 ) N ;
+    - south_8 PADCELL_SIG_V + FIXED ( 790000 30000 ) N ;
+    - south_80 PADCELL_SIG_V + FIXED ( 4390000 30000 ) N ;
+    - south_81 PADCELL_SIG_V + FIXED ( 4440000 30000 ) N ;
+    - south_82 PADCELL_SIG_V + FIXED ( 4490000 30000 ) N ;
+    - south_83 PADCELL_SIG_V + FIXED ( 4540000 30000 ) N ;
+    - south_84 PADCELL_SIG_V + FIXED ( 4590000 30000 ) N ;
+    - south_85 PADCELL_SIG_V + FIXED ( 4640000 30000 ) N ;
+    - south_86 PADCELL_SIG_V + FIXED ( 4690000 30000 ) N ;
+    - south_87 PADCELL_SIG_V + FIXED ( 4740000 30000 ) N ;
+    - south_88 PADCELL_SIG_V + FIXED ( 4790000 30000 ) N ;
+    - south_89 PADCELL_SIG_V + FIXED ( 4840000 30000 ) N ;
+    - south_8_0 DUMMY_BUMP + FIXED ( 2980000 430000 ) N ;
+    - south_9 PADCELL_SIG_V + FIXED ( 840000 30000 ) N ;
+    - south_90 PADCELL_SIG_V + FIXED ( 4890000 30000 ) N ;
+    - south_91 PADCELL_SIG_V + FIXED ( 4940000 30000 ) N ;
+    - south_92 PADCELL_SIG_V + FIXED ( 4990000 30000 ) N ;
+    - south_93 PADCELL_SIG_V + FIXED ( 5040000 30000 ) N ;
+    - south_94 PADCELL_SIG_V + FIXED ( 5090000 30000 ) N ;
+    - south_95 PADCELL_SIG_V + FIXED ( 5140000 30000 ) N ;
+    - south_96 PADCELL_SIG_V + FIXED ( 5190000 30000 ) N ;
+    - south_97 PADCELL_SIG_V + FIXED ( 5240000 30000 ) N ;
+    - south_98 PADCELL_SIG_V + FIXED ( 5290000 30000 ) N ;
+    - south_99 PADCELL_SIG_V + FIXED ( 5340000 30000 ) N ;
+    - south_9_0 DUMMY_BUMP + FIXED ( 3300000 430000 ) N ;
+    - u_bsg_tag_clk_i PADCELL_SIG_H ;
+    - u_bsg_tag_clk_o PADCELL_SIG_H ;
+    - u_bsg_tag_data_i PADCELL_SIG_H ;
+    - u_bsg_tag_data_o PADCELL_SIG_H ;
+    - u_bsg_tag_en_i PADCELL_SIG_H ;
+    - u_ci2_0_o PADCELL_SIG_V ;
+    - u_ci2_1_o PADCELL_SIG_V ;
+    - u_ci2_2_o PADCELL_SIG_V ;
+    - u_ci2_3_o PADCELL_SIG_V ;
+    - u_ci2_4_o PADCELL_SIG_V ;
+    - u_ci2_5_o PADCELL_SIG_V ;
+    - u_ci2_6_o PADCELL_SIG_V ;
+    - u_ci2_7_o PADCELL_SIG_V ;
+    - u_ci2_8_o PADCELL_SIG_V ;
+    - u_ci2_clk_o PADCELL_SIG_V ;
+    - u_ci2_tkn_i PADCELL_SIG_V ;
+    - u_ci2_v_o PADCELL_SIG_V ;
+    - u_ci_0_i PADCELL_SIG_H ;
+    - u_ci_1_i PADCELL_SIG_H ;
+    - u_ci_2_i PADCELL_SIG_H ;
+    - u_ci_3_i PADCELL_SIG_H ;
+    - u_ci_4_i PADCELL_SIG_H ;
+    - u_ci_5_i PADCELL_SIG_H ;
+    - u_ci_6_i PADCELL_SIG_H ;
+    - u_ci_7_i PADCELL_SIG_H ;
+    - u_ci_8_i PADCELL_SIG_H ;
+    - u_ci_clk_i PADCELL_SIG_H ;
+    - u_ci_tkn_o PADCELL_SIG_H ;
+    - u_ci_v_i PADCELL_SIG_H ;
+    - u_clk_A_i PADCELL_SIG_V ;
+    - u_clk_B_i PADCELL_SIG_V ;
+    - u_clk_C_i PADCELL_SIG_V ;
+    - u_clk_async_reset_i PADCELL_SIG_V ;
+    - u_clk_o PADCELL_SIG_V ;
+    - u_co2_0_o PADCELL_SIG_H ;
+    - u_co2_1_o PADCELL_SIG_H ;
+    - u_co2_2_o PADCELL_SIG_H ;
+    - u_co2_3_o PADCELL_SIG_H ;
+    - u_co2_4_o PADCELL_SIG_H ;
+    - u_co2_5_o PADCELL_SIG_H ;
+    - u_co2_6_o PADCELL_SIG_H ;
+    - u_co2_7_o PADCELL_SIG_H ;
+    - u_co2_8_o PADCELL_SIG_H ;
+    - u_co2_clk_o PADCELL_SIG_H ;
+    - u_co2_tkn_i PADCELL_SIG_H ;
+    - u_co2_v_o PADCELL_SIG_H ;
+    - u_co_0_i PADCELL_SIG_V ;
+    - u_co_1_i PADCELL_SIG_V ;
+    - u_co_2_i PADCELL_SIG_V ;
+    - u_co_3_i PADCELL_SIG_V ;
+    - u_co_4_i PADCELL_SIG_V ;
+    - u_co_5_i PADCELL_SIG_V ;
+    - u_co_6_i PADCELL_SIG_V ;
+    - u_co_7_i PADCELL_SIG_V ;
+    - u_co_8_i PADCELL_SIG_V ;
+    - u_co_clk_i PADCELL_SIG_V ;
+    - u_co_tkn_o PADCELL_SIG_V ;
+    - u_co_v_i PADCELL_SIG_V ;
+    - u_core_async_reset_i PADCELL_SIG_V ;
+    - u_ddr_addr_0_o PADCELL_SIG_V ;
+    - u_ddr_addr_10_o PADCELL_SIG_V ;
+    - u_ddr_addr_11_o PADCELL_SIG_V ;
+    - u_ddr_addr_12_o PADCELL_SIG_V ;
+    - u_ddr_addr_13_o PADCELL_SIG_V ;
+    - u_ddr_addr_14_o PADCELL_SIG_V ;
+    - u_ddr_addr_15_o PADCELL_SIG_V ;
+    - u_ddr_addr_1_o PADCELL_SIG_V ;
+    - u_ddr_addr_2_o PADCELL_SIG_V ;
+    - u_ddr_addr_3_o PADCELL_SIG_V ;
+    - u_ddr_addr_4_o PADCELL_SIG_V ;
+    - u_ddr_addr_5_o PADCELL_SIG_V ;
+    - u_ddr_addr_6_o PADCELL_SIG_V ;
+    - u_ddr_addr_7_o PADCELL_SIG_V ;
+    - u_ddr_addr_8_o PADCELL_SIG_V ;
+    - u_ddr_addr_9_o PADCELL_SIG_V ;
+    - u_ddr_ba_0_o PADCELL_SIG_V ;
+    - u_ddr_ba_1_o PADCELL_SIG_V ;
+    - u_ddr_ba_2_o PADCELL_SIG_V ;
+    - u_ddr_cas_n_o PADCELL_SIG_V ;
+    - u_ddr_ck_n_o PADCELL_SIG_V ;
+    - u_ddr_ck_p_o PADCELL_SIG_V ;
+    - u_ddr_cke_o PADCELL_SIG_V ;
+    - u_ddr_cs_n_o PADCELL_SIG_V ;
+    - u_ddr_dm_0_o PADCELL_SIG_H ;
+    - u_ddr_dm_1_o PADCELL_SIG_V ;
+    - u_ddr_dm_2_o PADCELL_SIG_V ;
+    - u_ddr_dm_3_o PADCELL_SIG_H ;
+    - u_ddr_dq_0_io PADCELL_SIG_H ;
+    - u_ddr_dq_10_io PADCELL_SIG_H ;
+    - u_ddr_dq_11_io PADCELL_SIG_H ;
+    - u_ddr_dq_12_io PADCELL_SIG_H ;
+    - u_ddr_dq_13_io PADCELL_SIG_H ;
+    - u_ddr_dq_14_io PADCELL_SIG_H ;
+    - u_ddr_dq_15_io PADCELL_SIG_H ;
+    - u_ddr_dq_16_io PADCELL_SIG_H ;
+    - u_ddr_dq_17_io PADCELL_SIG_H ;
+    - u_ddr_dq_18_io PADCELL_SIG_H ;
+    - u_ddr_dq_19_io PADCELL_SIG_H ;
+    - u_ddr_dq_1_io PADCELL_SIG_H ;
+    - u_ddr_dq_20_io PADCELL_SIG_H ;
+    - u_ddr_dq_21_io PADCELL_SIG_H ;
+    - u_ddr_dq_22_io PADCELL_SIG_H ;
+    - u_ddr_dq_23_io PADCELL_SIG_H ;
+    - u_ddr_dq_24_io PADCELL_SIG_H ;
+    - u_ddr_dq_25_io PADCELL_SIG_H ;
+    - u_ddr_dq_26_io PADCELL_SIG_H ;
+    - u_ddr_dq_27_io PADCELL_SIG_H ;
+    - u_ddr_dq_28_io PADCELL_SIG_H ;
+    - u_ddr_dq_29_io PADCELL_SIG_H ;
+    - u_ddr_dq_2_io PADCELL_SIG_H ;
+    - u_ddr_dq_30_io PADCELL_SIG_H ;
+    - u_ddr_dq_31_io PADCELL_SIG_H ;
+    - u_ddr_dq_3_io PADCELL_SIG_H ;
+    - u_ddr_dq_4_io PADCELL_SIG_H ;
+    - u_ddr_dq_5_io PADCELL_SIG_H ;
+    - u_ddr_dq_6_io PADCELL_SIG_H ;
+    - u_ddr_dq_7_io PADCELL_SIG_H ;
+    - u_ddr_dq_8_io PADCELL_SIG_H ;
+    - u_ddr_dq_9_io PADCELL_SIG_H ;
+    - u_ddr_dqs_n_0_io PADCELL_SIG_H ;
+    - u_ddr_dqs_n_1_io PADCELL_SIG_V ;
+    - u_ddr_dqs_n_2_io PADCELL_SIG_V ;
+    - u_ddr_dqs_n_3_io PADCELL_SIG_H ;
+    - u_ddr_dqs_p_0_io PADCELL_SIG_H ;
+    - u_ddr_dqs_p_1_io PADCELL_SIG_V ;
+    - u_ddr_dqs_p_2_io PADCELL_SIG_V ;
+    - u_ddr_dqs_p_3_io PADCELL_SIG_H ;
+    - u_ddr_odt_o PADCELL_SIG_V ;
+    - u_ddr_ras_n_o PADCELL_SIG_V ;
+    - u_ddr_reset_n_o PADCELL_SIG_V ;
+    - u_ddr_we_n_o PADCELL_SIG_V ;
+    - u_misc_o PADCELL_SIG_V ;
+    - u_sel_0_i PADCELL_SIG_V ;
+    - u_sel_1_i PADCELL_SIG_V ;
+    - u_sel_2_i PADCELL_SIG_V ;
+    - u_v18_1 PADCELL_VDDIO_V ;
+    - u_v18_10 PADCELL_VDDIO_H ;
+    - u_v18_11 PADCELL_VDDIO_H ;
+    - u_v18_12 PADCELL_VDDIO_H ;
+    - u_v18_13 PADCELL_VDDIO_H ;
+    - u_v18_14 PADCELL_VDDIO_H ;
+    - u_v18_15 PADCELL_VDDIO_H ;
+    - u_v18_16 PADCELL_VDDIO_H ;
+    - u_v18_17 PADCELL_VDDIO_V ;
+    - u_v18_18 PADCELL_VDDIO_V ;
+    - u_v18_19 PADCELL_VDDIO_V ;
+    - u_v18_2 PADCELL_VDDIO_V ;
+    - u_v18_20 PADCELL_VDDIO_V ;
+    - u_v18_21 PADCELL_VDDIO_V ;
+    - u_v18_22 PADCELL_VDDIO_V ;
+    - u_v18_23 PADCELL_VDDIO_V ;
+    - u_v18_24 PADCELL_VDDIO_V ;
+    - u_v18_25 PADCELL_VDDIO_H ;
+    - u_v18_26 PADCELL_VDDIO_H ;
+    - u_v18_27 PADCELL_VDDIO_H ;
+    - u_v18_28 PADCELL_VDDIO_H ;
+    - u_v18_29 PADCELL_VDDIO_H ;
+    - u_v18_3 PADCELL_VDDIO_V ;
+    - u_v18_30 PADCELL_VDDIO_H ;
+    - u_v18_31 PADCELL_VDDIO_H ;
+    - u_v18_32 PADCELL_VDDIO_H ;
+    - u_v18_4 PADCELL_VDDIO_V ;
+    - u_v18_5 PADCELL_VDDIO_V ;
+    - u_v18_6 PADCELL_VDDIO_V ;
+    - u_v18_7 PADCELL_VDDIO_V ;
+    - u_v18_8 PADCELL_VDDIO_V ;
+    - u_v18_9 PADCELL_VDDIO_H ;
+    - u_vdd_1 PADCELL_VDD_V ;
+    - u_vdd_10 PADCELL_VDD_H ;
+    - u_vdd_11 PADCELL_VDD_H ;
+    - u_vdd_12 PADCELL_VDD_H ;
+    - u_vdd_13 PADCELL_VDD_H ;
+    - u_vdd_14 PADCELL_VDD_H ;
+    - u_vdd_15 PADCELL_VDD_H ;
+    - u_vdd_16 PADCELL_VDD_H ;
+    - u_vdd_17 PADCELL_VDD_V ;
+    - u_vdd_18 PADCELL_VDD_V ;
+    - u_vdd_19 PADCELL_VDD_V ;
+    - u_vdd_2 PADCELL_VDD_V ;
+    - u_vdd_20 PADCELL_VDD_V ;
+    - u_vdd_21 PADCELL_VDD_V ;
+    - u_vdd_22 PADCELL_VDD_V ;
+    - u_vdd_23 PADCELL_VDD_V ;
+    - u_vdd_24 PADCELL_VDD_V ;
+    - u_vdd_25 PADCELL_VDD_H ;
+    - u_vdd_26 PADCELL_VDD_H ;
+    - u_vdd_27 PADCELL_VDD_H ;
+    - u_vdd_28 PADCELL_VDD_H ;
+    - u_vdd_29 PADCELL_VDD_H ;
+    - u_vdd_3 PADCELL_VDD_V ;
+    - u_vdd_30 PADCELL_VDD_H ;
+    - u_vdd_31 PADCELL_VDD_H ;
+    - u_vdd_32 PADCELL_VDD_H ;
+    - u_vdd_4 PADCELL_VDD_V ;
+    - u_vdd_5 PADCELL_VDD_V ;
+    - u_vdd_6 PADCELL_VDD_V ;
+    - u_vdd_7 PADCELL_VDD_V ;
+    - u_vdd_8 PADCELL_VDD_H ;
+    - u_vdd_9 PADCELL_VDD_H ;
+    - u_vdd_pll PADCELL_VDD_V ;
+    - u_vss_0 PADCELL_VSS_V ;
+    - u_vss_1 PADCELL_VSS_V ;
+    - u_vss_10 PADCELL_VSS_H ;
+    - u_vss_11 PADCELL_VSS_H ;
+    - u_vss_12 PADCELL_VSS_H ;
+    - u_vss_13 PADCELL_VSS_H ;
+    - u_vss_14 PADCELL_VSS_H ;
+    - u_vss_15 PADCELL_VSS_H ;
+    - u_vss_16 PADCELL_VSS_H ;
+    - u_vss_17 PADCELL_VSS_V ;
+    - u_vss_18 PADCELL_VSS_V ;
+    - u_vss_19 PADCELL_VSS_V ;
+    - u_vss_2 PADCELL_VSS_V ;
+    - u_vss_20 PADCELL_VSS_V ;
+    - u_vss_21 PADCELL_VSS_V ;
+    - u_vss_22 PADCELL_VSS_V ;
+    - u_vss_23 PADCELL_VSS_V ;
+    - u_vss_24 PADCELL_VSS_V ;
+    - u_vss_25 PADCELL_VSS_H ;
+    - u_vss_26 PADCELL_VSS_H ;
+    - u_vss_27 PADCELL_VSS_H ;
+    - u_vss_28 PADCELL_VSS_H ;
+    - u_vss_29 PADCELL_VSS_H ;
+    - u_vss_3 PADCELL_VSS_V ;
+    - u_vss_30 PADCELL_VSS_H ;
+    - u_vss_31 PADCELL_VSS_H ;
+    - u_vss_32 PADCELL_VSS_H ;
+    - u_vss_4 PADCELL_VSS_V ;
+    - u_vss_5 PADCELL_VSS_V ;
+    - u_vss_6 PADCELL_VSS_V ;
+    - u_vss_7 PADCELL_VSS_V ;
+    - u_vss_8 PADCELL_VSS_H ;
+    - u_vss_9 PADCELL_VSS_H ;
+    - u_vss_pll PADCELL_VSS_V ;
+    - u_vzz_0 PADCELL_VSSIO_V ;
+    - u_vzz_1 PADCELL_VSSIO_V ;
+    - u_vzz_10 PADCELL_VSSIO_H ;
+    - u_vzz_11 PADCELL_VSSIO_H ;
+    - u_vzz_12 PADCELL_VSSIO_H ;
+    - u_vzz_13 PADCELL_VSSIO_H ;
+    - u_vzz_14 PADCELL_VSSIO_H ;
+    - u_vzz_15 PADCELL_VSSIO_H ;
+    - u_vzz_16 PADCELL_VSSIO_H ;
+    - u_vzz_17 PADCELL_VSSIO_V ;
+    - u_vzz_18 PADCELL_VSSIO_V ;
+    - u_vzz_19 PADCELL_VSSIO_V ;
+    - u_vzz_2 PADCELL_VSSIO_V ;
+    - u_vzz_20 PADCELL_VSSIO_V ;
+    - u_vzz_21 PADCELL_VSSIO_V ;
+    - u_vzz_22 PADCELL_VSSIO_V ;
+    - u_vzz_23 PADCELL_VSSIO_V ;
+    - u_vzz_24 PADCELL_VSSIO_V ;
+    - u_vzz_25 PADCELL_VSSIO_H ;
+    - u_vzz_26 PADCELL_VSSIO_H ;
+    - u_vzz_27 PADCELL_VSSIO_H ;
+    - u_vzz_28 PADCELL_VSSIO_H ;
+    - u_vzz_29 PADCELL_VSSIO_H ;
+    - u_vzz_3 PADCELL_VSSIO_V ;
+    - u_vzz_30 PADCELL_VSSIO_H ;
+    - u_vzz_31 PADCELL_VSSIO_H ;
+    - u_vzz_32 PADCELL_VSSIO_H ;
+    - u_vzz_4 PADCELL_VSSIO_V ;
+    - u_vzz_5 PADCELL_VSSIO_V ;
+    - u_vzz_6 PADCELL_VSSIO_V ;
+    - u_vzz_7 PADCELL_VSSIO_V ;
+    - u_vzz_8 PADCELL_VSSIO_V ;
+    - u_vzz_9 PADCELL_VSSIO_H ;
+END COMPONENTS
+PINS 212 ;
+    - north_net_0 + NET north_net_0 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 335000 5525000 ) N ;
+    - north_net_1 + NET north_net_1 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 385800 5525000 ) N ;
+    - north_net_10 + NET north_net_10 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 843000 5525000 ) N ;
+    - north_net_11 + NET north_net_11 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 893800 5525000 ) N ;
+    - north_net_12 + NET north_net_12 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 944600 5525000 ) N ;
+    - north_net_13 + NET north_net_13 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 995400 5525000 ) N ;
+    - north_net_14 + NET north_net_14 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1046200 5525000 ) N ;
+    - north_net_15 + NET north_net_15 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1097000 5525000 ) N ;
+    - north_net_16 + NET north_net_16 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1147800 5525000 ) N ;
+    - north_net_17 + NET north_net_17 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1198600 5525000 ) N ;
+    - north_net_18 + NET north_net_18 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1249400 5525000 ) N ;
+    - north_net_19 + NET north_net_19 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1300200 5525000 ) N ;
+    - north_net_2 + NET north_net_2 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 436600 5525000 ) N ;
+    - north_net_20 + NET north_net_20 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1351000 5525000 ) N ;
+    - north_net_21 + NET north_net_21 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1401800 5525000 ) N ;
+    - north_net_22 + NET north_net_22 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1452600 5525000 ) N ;
+    - north_net_23 + NET north_net_23 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1503400 5525000 ) N ;
+    - north_net_24 + NET north_net_24 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1554200 5525000 ) N ;
+    - north_net_25 + NET north_net_25 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1605000 5525000 ) N ;
+    - north_net_26 + NET north_net_26 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1655800 5525000 ) N ;
+    - north_net_27 + NET north_net_27 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1706600 5525000 ) N ;
+    - north_net_28 + NET north_net_28 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1757400 5525000 ) N ;
+    - north_net_29 + NET north_net_29 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1808200 5525000 ) N ;
+    - north_net_3 + NET north_net_3 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 487400 5525000 ) N ;
+    - north_net_30 + NET north_net_30 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1859000 5525000 ) N ;
+    - north_net_31 + NET north_net_31 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1909800 5525000 ) N ;
+    - north_net_32 + NET north_net_32 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1960600 5525000 ) N ;
+    - north_net_33 + NET north_net_33 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2011400 5525000 ) N ;
+    - north_net_34 + NET north_net_34 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2062200 5525000 ) N ;
+    - north_net_35 + NET north_net_35 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2113000 5525000 ) N ;
+    - north_net_36 + NET north_net_36 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2163800 5525000 ) N ;
+    - north_net_37 + NET north_net_37 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2214600 5525000 ) N ;
+    - north_net_38 + NET north_net_38 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2265400 5525000 ) N ;
+    - north_net_39 + NET north_net_39 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2316200 5525000 ) N ;
+    - north_net_4 + NET north_net_4 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 538200 5525000 ) N ;
+    - north_net_40 + NET north_net_40 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2367000 5525000 ) N ;
+    - north_net_41 + NET north_net_41 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2417800 5525000 ) N ;
+    - north_net_42 + NET north_net_42 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2468600 5525000 ) N ;
+    - north_net_43 + NET north_net_43 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2519400 5525000 ) N ;
+    - north_net_44 + NET north_net_44 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2570200 5525000 ) N ;
+    - north_net_45 + NET north_net_45 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2621000 5525000 ) N ;
+    - north_net_46 + NET north_net_46 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2671800 5525000 ) N ;
+    - north_net_47 + NET north_net_47 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2722600 5525000 ) N ;
+    - north_net_48 + NET north_net_48 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2773400 5525000 ) N ;
+    - north_net_49 + NET north_net_49 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2824200 5525000 ) N ;
+    - north_net_5 + NET north_net_5 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 589000 5525000 ) N ;
+    - north_net_50 + NET north_net_50 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2875000 5525000 ) N ;
+    - north_net_51 + NET north_net_51 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2925800 5525000 ) N ;
+    - north_net_52 + NET north_net_52 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2976600 5525000 ) N ;
+    - north_net_53 + NET north_net_53 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 3027400 5525000 ) N ;
+    - north_net_54 + NET north_net_54 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 3078200 5525000 ) N ;
+    - north_net_55 + NET north_net_55 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 3129000 5525000 ) N ;
+    - north_net_56 + NET north_net_56 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 3179800 5525000 ) N ;
+    - north_net_57 + NET north_net_57 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 3230600 5525000 ) N ;
+    - north_net_58 + NET north_net_58 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 3281400 5525000 ) N ;
+    - north_net_59 + NET north_net_59 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 3332200 5525000 ) N ;
+    - north_net_6 + NET north_net_6 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 639800 5525000 ) N ;
+    - north_net_7 + NET north_net_7 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 690600 5525000 ) N ;
+    - north_net_8 + NET north_net_8 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 741400 5525000 ) N ;
+    - north_net_9 + NET north_net_9 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 792200 5525000 ) N ;
+    - p_bsg_tag_clk_i + NET p_bsg_tag_clk_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_bsg_tag_clk_o + NET p_bsg_tag_clk_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_bsg_tag_data_i + NET p_bsg_tag_data_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_bsg_tag_data_o + NET p_bsg_tag_data_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_bsg_tag_en_i + NET p_bsg_tag_en_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_ci2_0_o + NET p_ci2_0_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ci2_1_o + NET p_ci2_1_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ci2_2_o + NET p_ci2_2_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ci2_3_o + NET p_ci2_3_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ci2_4_o + NET p_ci2_4_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ci2_5_o + NET p_ci2_5_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ci2_6_o + NET p_ci2_6_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ci2_7_o + NET p_ci2_7_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ci2_8_o + NET p_ci2_8_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ci2_clk_o + NET p_ci2_clk_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ci2_tkn_i + NET p_ci2_tkn_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_ci2_v_o + NET p_ci2_v_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ci_0_i + NET p_ci_0_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_ci_1_i + NET p_ci_1_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_ci_2_i + NET p_ci_2_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_ci_3_i + NET p_ci_3_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_ci_4_i + NET p_ci_4_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_ci_5_i + NET p_ci_5_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_ci_6_i + NET p_ci_6_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_ci_7_i + NET p_ci_7_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_ci_8_i + NET p_ci_8_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_ci_clk_i + NET p_ci_clk_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_ci_tkn_o + NET p_ci_tkn_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ci_v_i + NET p_ci_v_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_clk_A_i + NET p_clk_A_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_clk_B_i + NET p_clk_B_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_clk_C_i + NET p_clk_C_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_clk_async_reset_i + NET p_clk_async_reset_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_clk_o + NET p_clk_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_co2_0_o + NET p_co2_0_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_co2_1_o + NET p_co2_1_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_co2_2_o + NET p_co2_2_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_co2_3_o + NET p_co2_3_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_co2_4_o + NET p_co2_4_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_co2_5_o + NET p_co2_5_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_co2_6_o + NET p_co2_6_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_co2_7_o + NET p_co2_7_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_co2_8_o + NET p_co2_8_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_co2_clk_o + NET p_co2_clk_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_co2_tkn_i + NET p_co2_tkn_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_co2_v_o + NET p_co2_v_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_co_0_i + NET p_co_0_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_co_1_i + NET p_co_1_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_co_2_i + NET p_co_2_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_co_3_i + NET p_co_3_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_co_4_i + NET p_co_4_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_co_5_i + NET p_co_5_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_co_6_i + NET p_co_6_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_co_7_i + NET p_co_7_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_co_8_i + NET p_co_8_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_co_clk_i + NET p_co_clk_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_co_tkn_o + NET p_co_tkn_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_co_v_i + NET p_co_v_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_core_async_reset_i + NET p_core_async_reset_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_ddr_addr_0_o + NET p_ddr_addr_0_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_addr_10_o + NET p_ddr_addr_10_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_addr_11_o + NET p_ddr_addr_11_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_addr_12_o + NET p_ddr_addr_12_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_addr_13_o + NET p_ddr_addr_13_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_addr_14_o + NET p_ddr_addr_14_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_addr_15_o + NET p_ddr_addr_15_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_addr_1_o + NET p_ddr_addr_1_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_addr_2_o + NET p_ddr_addr_2_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_addr_3_o + NET p_ddr_addr_3_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_addr_4_o + NET p_ddr_addr_4_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_addr_5_o + NET p_ddr_addr_5_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_addr_6_o + NET p_ddr_addr_6_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_addr_7_o + NET p_ddr_addr_7_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_addr_8_o + NET p_ddr_addr_8_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_addr_9_o + NET p_ddr_addr_9_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_ba_0_o + NET p_ddr_ba_0_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_ba_1_o + NET p_ddr_ba_1_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_ba_2_o + NET p_ddr_ba_2_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_cas_n_o + NET p_ddr_cas_n_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_ck_n_o + NET p_ddr_ck_n_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_ck_p_o + NET p_ddr_ck_p_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_cke_o + NET p_ddr_cke_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_cs_n_o + NET p_ddr_cs_n_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_dm_0_o + NET p_ddr_dm_0_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_dm_1_o + NET p_ddr_dm_1_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_dm_2_o + NET p_ddr_dm_2_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_dm_3_o + NET p_ddr_dm_3_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_dq_0_io + NET p_ddr_dq_0_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_10_io + NET p_ddr_dq_10_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_11_io + NET p_ddr_dq_11_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_12_io + NET p_ddr_dq_12_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_13_io + NET p_ddr_dq_13_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_14_io + NET p_ddr_dq_14_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_15_io + NET p_ddr_dq_15_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_16_io + NET p_ddr_dq_16_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_17_io + NET p_ddr_dq_17_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_18_io + NET p_ddr_dq_18_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_19_io + NET p_ddr_dq_19_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_1_io + NET p_ddr_dq_1_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_20_io + NET p_ddr_dq_20_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_21_io + NET p_ddr_dq_21_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_22_io + NET p_ddr_dq_22_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_23_io + NET p_ddr_dq_23_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_24_io + NET p_ddr_dq_24_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_25_io + NET p_ddr_dq_25_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_26_io + NET p_ddr_dq_26_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_27_io + NET p_ddr_dq_27_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_28_io + NET p_ddr_dq_28_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_29_io + NET p_ddr_dq_29_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_2_io + NET p_ddr_dq_2_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_30_io + NET p_ddr_dq_30_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_31_io + NET p_ddr_dq_31_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_3_io + NET p_ddr_dq_3_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_4_io + NET p_ddr_dq_4_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_5_io + NET p_ddr_dq_5_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_6_io + NET p_ddr_dq_6_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_7_io + NET p_ddr_dq_7_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_8_io + NET p_ddr_dq_8_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dq_9_io + NET p_ddr_dq_9_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dqs_n_0_io + NET p_ddr_dqs_n_0_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dqs_n_1_io + NET p_ddr_dqs_n_1_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dqs_n_2_io + NET p_ddr_dqs_n_2_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dqs_n_3_io + NET p_ddr_dqs_n_3_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dqs_p_0_io + NET p_ddr_dqs_p_0_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dqs_p_1_io + NET p_ddr_dqs_p_1_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dqs_p_2_io + NET p_ddr_dqs_p_2_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_dqs_p_3_io + NET p_ddr_dqs_p_3_io + DIRECTION INOUT + USE SIGNAL ;
+    - p_ddr_odt_o + NET p_ddr_odt_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_ras_n_o + NET p_ddr_ras_n_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_reset_n_o + NET p_ddr_reset_n_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_ddr_we_n_o + NET p_ddr_we_n_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_misc_o + NET p_misc_o + DIRECTION OUTPUT + USE SIGNAL ;
+    - p_sel_0_i + NET p_sel_0_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_sel_1_i + NET p_sel_1_i + DIRECTION INPUT + USE SIGNAL ;
+    - p_sel_2_i + NET p_sel_2_i + DIRECTION INPUT + USE SIGNAL ;
+    - south_net_0 + NET south_net_0 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 465000 475000 ) N ;
+    - south_net_12 + NET south_net_12 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1425000 475000 ) N ;
+    - south_net_16 + NET south_net_16 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1745000 475000 ) N ;
+    - south_net_20 + NET south_net_20 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2065000 475000 ) N ;
+    - south_net_24 + NET south_net_24 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2385000 475000 ) N ;
+    - south_net_28 + NET south_net_28 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 2705000 475000 ) N ;
+    - south_net_32 + NET south_net_32 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 3025000 475000 ) N ;
+    - south_net_36 + NET south_net_36 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 3345000 475000 ) N ;
+    - south_net_4 + NET south_net_4 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 785000 475000 ) N ;
+    - south_net_40 + NET south_net_40 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 3665000 475000 ) N ;
+    - south_net_44 + NET south_net_44 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 3985000 475000 ) N ;
+    - south_net_48 + NET south_net_48 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 4305000 475000 ) N ;
+    - south_net_52 + NET south_net_52 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 4625000 475000 ) N ;
+    - south_net_56 + NET south_net_56 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 4945000 475000 ) N ;
+    - south_net_60 + NET south_net_60 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 5265000 475000 ) N ;
+    - south_net_64 + NET south_net_64 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 5585000 475000 ) N ;
+    - south_net_8 + NET south_net_8 + SPECIAL + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal10 ( -45000 -45000 ) ( 45000 45000 )
+        + FIXED ( 1105000 475000 ) N ;
+END PINS
+SPECIALNETS 77 ;
+    - north_net_0 ( PIN north_net_0 ) ( north_0_0 PAD ) ( north_0 PAD ) + USE SIGNAL ;
+    - north_net_1 ( PIN north_net_1 ) ( north_1_0 PAD ) ( north_1 PAD ) + USE SIGNAL ;
+    - north_net_10 ( PIN north_net_10 ) ( north_10_0 PAD ) ( north_10 PAD ) + USE SIGNAL ;
+    - north_net_11 ( PIN north_net_11 ) ( north_11_0 PAD ) ( north_11 PAD ) + USE SIGNAL ;
+    - north_net_12 ( PIN north_net_12 ) ( north_12_0 PAD ) ( north_12 PAD ) + USE SIGNAL ;
+    - north_net_13 ( PIN north_net_13 ) ( north_13_0 PAD ) ( north_13 PAD ) + USE SIGNAL ;
+    - north_net_14 ( PIN north_net_14 ) ( north_14_0 PAD ) ( north_14 PAD ) + USE SIGNAL ;
+    - north_net_15 ( PIN north_net_15 ) ( north_15_0 PAD ) ( north_15 PAD ) + USE SIGNAL ;
+    - north_net_16 ( PIN north_net_16 ) ( north_16_0 PAD ) ( north_16 PAD ) + USE SIGNAL ;
+    - north_net_17 ( PIN north_net_17 ) ( north_17_0 PAD ) ( north_17 PAD ) + USE SIGNAL ;
+    - north_net_18 ( PIN north_net_18 ) ( north_18_0 PAD ) ( north_18 PAD ) + USE SIGNAL ;
+    - north_net_19 ( PIN north_net_19 ) ( north_19_0 PAD ) ( north_19 PAD ) + USE SIGNAL ;
+    - north_net_2 ( PIN north_net_2 ) ( north_2_0 PAD ) ( north_2 PAD ) + USE SIGNAL ;
+    - north_net_20 ( PIN north_net_20 ) ( north_20_0 PAD ) ( north_20 PAD ) + USE SIGNAL ;
+    - north_net_21 ( PIN north_net_21 ) ( north_21_0 PAD ) ( north_21 PAD ) + USE SIGNAL ;
+    - north_net_22 ( PIN north_net_22 ) ( north_22_0 PAD ) ( north_22 PAD ) + USE SIGNAL ;
+    - north_net_23 ( PIN north_net_23 ) ( north_23_0 PAD ) ( north_23 PAD ) + USE SIGNAL ;
+    - north_net_24 ( PIN north_net_24 ) ( north_24_0 PAD ) ( north_24 PAD ) + USE SIGNAL ;
+    - north_net_25 ( PIN north_net_25 ) ( north_25_0 PAD ) ( north_25 PAD ) + USE SIGNAL ;
+    - north_net_26 ( PIN north_net_26 ) ( north_26_0 PAD ) ( north_26 PAD ) + USE SIGNAL ;
+    - north_net_27 ( PIN north_net_27 ) ( north_27_0 PAD ) ( north_27 PAD ) + USE SIGNAL ;
+    - north_net_28 ( PIN north_net_28 ) ( north_28_0 PAD ) ( north_28 PAD ) + USE SIGNAL ;
+    - north_net_29 ( PIN north_net_29 ) ( north_29_0 PAD ) ( north_29 PAD ) + USE SIGNAL ;
+    - north_net_3 ( PIN north_net_3 ) ( north_3_0 PAD ) ( north_3 PAD ) + USE SIGNAL ;
+    - north_net_30 ( PIN north_net_30 ) ( north_30_0 PAD ) ( north_30 PAD ) + USE SIGNAL ;
+    - north_net_31 ( PIN north_net_31 ) ( north_31_0 PAD ) ( north_31 PAD ) + USE SIGNAL ;
+    - north_net_32 ( PIN north_net_32 ) ( north_32_0 PAD ) ( north_32 PAD ) + USE SIGNAL ;
+    - north_net_33 ( PIN north_net_33 ) ( north_33_0 PAD ) ( north_33 PAD ) + USE SIGNAL ;
+    - north_net_34 ( PIN north_net_34 ) ( north_34_0 PAD ) ( north_34 PAD ) + USE SIGNAL ;
+    - north_net_35 ( PIN north_net_35 ) ( north_35_0 PAD ) ( north_35 PAD ) + USE SIGNAL ;
+    - north_net_36 ( PIN north_net_36 ) ( north_36_0 PAD ) ( north_36 PAD ) + USE SIGNAL ;
+    - north_net_37 ( PIN north_net_37 ) ( north_37_0 PAD ) ( north_37 PAD ) + USE SIGNAL ;
+    - north_net_38 ( PIN north_net_38 ) ( north_38_0 PAD ) ( north_38 PAD ) + USE SIGNAL ;
+    - north_net_39 ( PIN north_net_39 ) ( north_39_0 PAD ) ( north_39 PAD ) + USE SIGNAL ;
+    - north_net_4 ( PIN north_net_4 ) ( north_4_0 PAD ) ( north_4 PAD ) + USE SIGNAL ;
+    - north_net_40 ( PIN north_net_40 ) ( north_40_0 PAD ) ( north_40 PAD ) + USE SIGNAL ;
+    - north_net_41 ( PIN north_net_41 ) ( north_41_0 PAD ) ( north_41 PAD ) + USE SIGNAL ;
+    - north_net_42 ( PIN north_net_42 ) ( north_42_0 PAD ) ( north_42 PAD ) + USE SIGNAL ;
+    - north_net_43 ( PIN north_net_43 ) ( north_43_0 PAD ) ( north_43 PAD ) + USE SIGNAL ;
+    - north_net_44 ( PIN north_net_44 ) ( north_44_0 PAD ) ( north_44 PAD ) + USE SIGNAL ;
+    - north_net_45 ( PIN north_net_45 ) ( north_45_0 PAD ) ( north_45 PAD ) + USE SIGNAL ;
+    - north_net_46 ( PIN north_net_46 ) ( north_46_0 PAD ) ( north_46 PAD ) + USE SIGNAL ;
+    - north_net_47 ( PIN north_net_47 ) ( north_47_0 PAD ) ( north_47 PAD ) + USE SIGNAL ;
+    - north_net_48 ( PIN north_net_48 ) ( north_48_0 PAD ) ( north_48 PAD ) + USE SIGNAL ;
+    - north_net_49 ( PIN north_net_49 ) ( north_49_0 PAD ) ( north_49 PAD ) + USE SIGNAL ;
+    - north_net_5 ( PIN north_net_5 ) ( north_5_0 PAD ) ( north_5 PAD ) + USE SIGNAL ;
+    - north_net_50 ( PIN north_net_50 ) ( north_50_0 PAD ) ( north_50 PAD ) + USE SIGNAL ;
+    - north_net_51 ( PIN north_net_51 ) ( north_51_0 PAD ) ( north_51 PAD ) + USE SIGNAL ;
+    - north_net_52 ( PIN north_net_52 ) ( north_52_0 PAD ) ( north_52 PAD ) + USE SIGNAL ;
+    - north_net_53 ( PIN north_net_53 ) ( north_53_0 PAD ) ( north_53 PAD ) + USE SIGNAL ;
+    - north_net_54 ( PIN north_net_54 ) ( north_54_0 PAD ) ( north_54 PAD ) + USE SIGNAL ;
+    - north_net_55 ( PIN north_net_55 ) ( north_55_0 PAD ) ( north_55 PAD ) + USE SIGNAL ;
+    - north_net_56 ( PIN north_net_56 ) ( north_56_0 PAD ) ( north_56 PAD ) + USE SIGNAL ;
+    - north_net_57 ( PIN north_net_57 ) ( north_57_0 PAD ) ( north_57 PAD ) + USE SIGNAL ;
+    - north_net_58 ( PIN north_net_58 ) ( north_58_0 PAD ) ( north_58 PAD ) + USE SIGNAL ;
+    - north_net_59 ( PIN north_net_59 ) ( north_59_0 PAD ) ( north_59 PAD ) + USE SIGNAL ;
+    - north_net_6 ( PIN north_net_6 ) ( north_6_0 PAD ) ( north_6 PAD ) + USE SIGNAL ;
+    - north_net_7 ( PIN north_net_7 ) ( north_7_0 PAD ) ( north_7 PAD ) + USE SIGNAL ;
+    - north_net_8 ( PIN north_net_8 ) ( north_8_0 PAD ) ( north_8 PAD ) + USE SIGNAL ;
+    - north_net_9 ( PIN north_net_9 ) ( north_9_0 PAD ) ( north_9 PAD ) + USE SIGNAL ;
+    - south_net_0 ( PIN south_net_0 ) ( south_0_0 PAD ) ( south_0 PAD ) + USE SIGNAL ;
+    - south_net_12 ( PIN south_net_12 ) ( south_3_0 PAD ) ( south_12 PAD ) + USE SIGNAL ;
+    - south_net_16 ( PIN south_net_16 ) ( south_4_0 PAD ) ( south_16 PAD ) + USE SIGNAL ;
+    - south_net_20 ( PIN south_net_20 ) ( south_5_0 PAD ) ( south_20 PAD ) + USE SIGNAL ;
+    - south_net_24 ( PIN south_net_24 ) ( south_6_0 PAD ) ( south_24 PAD ) + USE SIGNAL ;
+    - south_net_28 ( PIN south_net_28 ) ( south_7_0 PAD ) ( south_28 PAD ) + USE SIGNAL ;
+    - south_net_32 ( PIN south_net_32 ) ( south_8_0 PAD ) ( south_32 PAD ) + USE SIGNAL ;
+    - south_net_36 ( PIN south_net_36 ) ( south_9_0 PAD ) ( south_36 PAD ) + USE SIGNAL ;
+    - south_net_4 ( PIN south_net_4 ) ( south_1_0 PAD ) ( south_4 PAD ) + USE SIGNAL ;
+    - south_net_40 ( PIN south_net_40 ) ( south_10_0 PAD ) ( south_40 PAD ) + USE SIGNAL ;
+    - south_net_44 ( PIN south_net_44 ) ( south_11_0 PAD ) ( south_44 PAD ) + USE SIGNAL ;
+    - south_net_48 ( PIN south_net_48 ) ( south_12_0 PAD ) ( south_48 PAD ) + USE SIGNAL ;
+    - south_net_52 ( PIN south_net_52 ) ( south_13_0 PAD ) ( south_52 PAD ) + USE SIGNAL ;
+    - south_net_56 ( PIN south_net_56 ) ( south_14_0 PAD ) ( south_56 PAD ) + USE SIGNAL ;
+    - south_net_60 ( PIN south_net_60 ) ( south_15_0 PAD ) ( south_60 PAD ) + USE SIGNAL ;
+    - south_net_64 ( PIN south_net_64 ) ( south_16_0 PAD ) ( south_64 PAD ) + USE SIGNAL ;
+    - south_net_8 ( PIN south_net_8 ) ( south_2_0 PAD ) ( south_8 PAD ) + USE SIGNAL ;
+END SPECIALNETS
+NETS 439 ;
+    - core_bsg_tag_clk_i ( u_bsg_tag_clk_i Y ) + USE SIGNAL ;
+    - core_bsg_tag_clk_o ( u_bsg_tag_clk_o A ) + USE SIGNAL ;
+    - core_bsg_tag_data_i ( u_bsg_tag_data_i Y ) + USE SIGNAL ;
+    - core_bsg_tag_data_o ( u_bsg_tag_data_o A ) + USE SIGNAL ;
+    - core_bsg_tag_en_i ( u_bsg_tag_en_i Y ) + USE SIGNAL ;
+    - core_ci2_0_o ( u_ci2_0_o A ) + USE SIGNAL ;
+    - core_ci2_1_o ( u_ci2_1_o A ) + USE SIGNAL ;
+    - core_ci2_2_o ( u_ci2_2_o A ) + USE SIGNAL ;
+    - core_ci2_3_o ( u_ci2_3_o A ) + USE SIGNAL ;
+    - core_ci2_4_o ( u_ci2_4_o A ) + USE SIGNAL ;
+    - core_ci2_5_o ( u_ci2_5_o A ) + USE SIGNAL ;
+    - core_ci2_6_o ( u_ci2_6_o A ) + USE SIGNAL ;
+    - core_ci2_7_o ( u_ci2_7_o A ) + USE SIGNAL ;
+    - core_ci2_8_o ( u_ci2_8_o A ) + USE SIGNAL ;
+    - core_ci2_clk_o ( u_ci2_clk_o A ) + USE SIGNAL ;
+    - core_ci2_tkn_i ( u_ci2_tkn_i Y ) + USE SIGNAL ;
+    - core_ci2_v_o ( u_ci2_v_o A ) + USE SIGNAL ;
+    - core_ci_0_i ( u_ci_0_i Y ) + USE SIGNAL ;
+    - core_ci_1_i ( u_ci_1_i Y ) + USE SIGNAL ;
+    - core_ci_2_i ( u_ci_2_i Y ) + USE SIGNAL ;
+    - core_ci_3_i ( u_ci_3_i Y ) + USE SIGNAL ;
+    - core_ci_4_i ( u_ci_4_i Y ) + USE SIGNAL ;
+    - core_ci_5_i ( u_ci_5_i Y ) + USE SIGNAL ;
+    - core_ci_6_i ( u_ci_6_i Y ) + USE SIGNAL ;
+    - core_ci_7_i ( u_ci_7_i Y ) + USE SIGNAL ;
+    - core_ci_8_i ( u_ci_8_i Y ) + USE SIGNAL ;
+    - core_ci_clk_i ( u_ci_clk_i Y ) + USE SIGNAL ;
+    - core_ci_tkn_o ( u_ci_tkn_o A ) + USE SIGNAL ;
+    - core_ci_v_i ( u_ci_v_i Y ) + USE SIGNAL ;
+    - core_clk_A_i ( u_clk_A_i Y ) + USE SIGNAL ;
+    - core_clk_B_i ( u_clk_B_i Y ) + USE SIGNAL ;
+    - core_clk_C_i ( u_clk_C_i Y ) + USE SIGNAL ;
+    - core_clk_async_reset_i ( u_clk_async_reset_i Y ) + USE SIGNAL ;
+    - core_clk_o ( u_clk_o A ) + USE SIGNAL ;
+    - core_co2_0_o ( u_co2_0_o A ) + USE SIGNAL ;
+    - core_co2_1_o ( u_co2_1_o A ) + USE SIGNAL ;
+    - core_co2_2_o ( u_co2_2_o A ) + USE SIGNAL ;
+    - core_co2_3_o ( u_co2_3_o A ) + USE SIGNAL ;
+    - core_co2_4_o ( u_co2_4_o A ) + USE SIGNAL ;
+    - core_co2_5_o ( u_co2_5_o A ) + USE SIGNAL ;
+    - core_co2_6_o ( u_co2_6_o A ) + USE SIGNAL ;
+    - core_co2_7_o ( u_co2_7_o A ) + USE SIGNAL ;
+    - core_co2_8_o ( u_co2_8_o A ) + USE SIGNAL ;
+    - core_co2_clk_o ( u_co2_clk_o A ) + USE SIGNAL ;
+    - core_co2_tkn_i ( u_co2_tkn_i Y ) + USE SIGNAL ;
+    - core_co2_v_o ( u_co2_v_o A ) + USE SIGNAL ;
+    - core_co_0_i ( u_co_0_i Y ) + USE SIGNAL ;
+    - core_co_1_i ( u_co_1_i Y ) + USE SIGNAL ;
+    - core_co_2_i ( u_co_2_i Y ) + USE SIGNAL ;
+    - core_co_3_i ( u_co_3_i Y ) + USE SIGNAL ;
+    - core_co_4_i ( u_co_4_i Y ) + USE SIGNAL ;
+    - core_co_5_i ( u_co_5_i Y ) + USE SIGNAL ;
+    - core_co_6_i ( u_co_6_i Y ) + USE SIGNAL ;
+    - core_co_7_i ( u_co_7_i Y ) + USE SIGNAL ;
+    - core_co_8_i ( u_co_8_i Y ) + USE SIGNAL ;
+    - core_co_clk_i ( u_co_clk_i Y ) + USE SIGNAL ;
+    - core_co_tkn_o ( u_co_tkn_o A ) + USE SIGNAL ;
+    - core_co_v_i ( u_co_v_i Y ) + USE SIGNAL ;
+    - core_core_async_reset_i ( u_core_async_reset_i Y ) + USE SIGNAL ;
+    - core_ddr_addr_0_o ( u_ddr_addr_0_o A ) + USE SIGNAL ;
+    - core_ddr_addr_10_o ( u_ddr_addr_10_o A ) + USE SIGNAL ;
+    - core_ddr_addr_11_o ( u_ddr_addr_11_o A ) + USE SIGNAL ;
+    - core_ddr_addr_12_o ( u_ddr_addr_12_o A ) + USE SIGNAL ;
+    - core_ddr_addr_13_o ( u_ddr_addr_13_o A ) + USE SIGNAL ;
+    - core_ddr_addr_14_o ( u_ddr_addr_14_o A ) + USE SIGNAL ;
+    - core_ddr_addr_15_o ( u_ddr_addr_15_o A ) + USE SIGNAL ;
+    - core_ddr_addr_1_o ( u_ddr_addr_1_o A ) + USE SIGNAL ;
+    - core_ddr_addr_2_o ( u_ddr_addr_2_o A ) + USE SIGNAL ;
+    - core_ddr_addr_3_o ( u_ddr_addr_3_o A ) + USE SIGNAL ;
+    - core_ddr_addr_4_o ( u_ddr_addr_4_o A ) + USE SIGNAL ;
+    - core_ddr_addr_5_o ( u_ddr_addr_5_o A ) + USE SIGNAL ;
+    - core_ddr_addr_6_o ( u_ddr_addr_6_o A ) + USE SIGNAL ;
+    - core_ddr_addr_7_o ( u_ddr_addr_7_o A ) + USE SIGNAL ;
+    - core_ddr_addr_8_o ( u_ddr_addr_8_o A ) + USE SIGNAL ;
+    - core_ddr_addr_9_o ( u_ddr_addr_9_o A ) + USE SIGNAL ;
+    - core_ddr_ba_0_o ( u_ddr_ba_0_o A ) + USE SIGNAL ;
+    - core_ddr_ba_1_o ( u_ddr_ba_1_o A ) + USE SIGNAL ;
+    - core_ddr_ba_2_o ( u_ddr_ba_2_o A ) + USE SIGNAL ;
+    - core_ddr_cas_n_o ( u_ddr_cas_n_o A ) + USE SIGNAL ;
+    - core_ddr_ck_n_o ( u_ddr_ck_n_o A ) + USE SIGNAL ;
+    - core_ddr_ck_p_o ( u_ddr_ck_p_o A ) + USE SIGNAL ;
+    - core_ddr_cke_o ( u_ddr_cke_o A ) + USE SIGNAL ;
+    - core_ddr_cs_n_o ( u_ddr_cs_n_o A ) + USE SIGNAL ;
+    - core_ddr_dm_0_o ( u_ddr_dm_0_o A ) + USE SIGNAL ;
+    - core_ddr_dm_1_o ( u_ddr_dm_1_o A ) + USE SIGNAL ;
+    - core_ddr_dm_2_o ( u_ddr_dm_2_o A ) + USE SIGNAL ;
+    - core_ddr_dm_3_o ( u_ddr_dm_3_o A ) + USE SIGNAL ;
+    - core_ddr_dq_0_i ( u_ddr_dq_0_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_0_o ( u_ddr_dq_0_io A ) + USE SIGNAL ;
+    - core_ddr_dq_0_sel ( u_ddr_dq_0_io PU ) ( u_ddr_dq_0_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_10_i ( u_ddr_dq_10_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_10_o ( u_ddr_dq_10_io A ) + USE SIGNAL ;
+    - core_ddr_dq_10_sel ( u_ddr_dq_10_io PU ) ( u_ddr_dq_10_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_11_i ( u_ddr_dq_11_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_11_o ( u_ddr_dq_11_io A ) + USE SIGNAL ;
+    - core_ddr_dq_11_sel ( u_ddr_dq_11_io PU ) ( u_ddr_dq_11_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_12_i ( u_ddr_dq_12_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_12_o ( u_ddr_dq_12_io A ) + USE SIGNAL ;
+    - core_ddr_dq_12_sel ( u_ddr_dq_12_io PU ) ( u_ddr_dq_12_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_13_i ( u_ddr_dq_13_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_13_o ( u_ddr_dq_13_io A ) + USE SIGNAL ;
+    - core_ddr_dq_13_sel ( u_ddr_dq_13_io PU ) ( u_ddr_dq_13_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_14_i ( u_ddr_dq_14_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_14_o ( u_ddr_dq_14_io A ) + USE SIGNAL ;
+    - core_ddr_dq_14_sel ( u_ddr_dq_14_io PU ) ( u_ddr_dq_14_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_15_i ( u_ddr_dq_15_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_15_o ( u_ddr_dq_15_io A ) + USE SIGNAL ;
+    - core_ddr_dq_15_sel ( u_ddr_dq_15_io PU ) ( u_ddr_dq_15_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_16_i ( u_ddr_dq_16_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_16_o ( u_ddr_dq_16_io A ) + USE SIGNAL ;
+    - core_ddr_dq_16_sel ( u_ddr_dq_16_io PU ) ( u_ddr_dq_16_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_17_i ( u_ddr_dq_17_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_17_o ( u_ddr_dq_17_io A ) + USE SIGNAL ;
+    - core_ddr_dq_17_sel ( u_ddr_dq_17_io PU ) ( u_ddr_dq_17_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_18_i ( u_ddr_dq_18_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_18_o ( u_ddr_dq_18_io A ) + USE SIGNAL ;
+    - core_ddr_dq_18_sel ( u_ddr_dq_18_io PU ) ( u_ddr_dq_18_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_19_i ( u_ddr_dq_19_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_19_o ( u_ddr_dq_19_io A ) + USE SIGNAL ;
+    - core_ddr_dq_19_sel ( u_ddr_dq_19_io PU ) ( u_ddr_dq_19_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_1_i ( u_ddr_dq_1_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_1_o ( u_ddr_dq_1_io A ) + USE SIGNAL ;
+    - core_ddr_dq_1_sel ( u_ddr_dq_1_io PU ) ( u_ddr_dq_1_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_20_i ( u_ddr_dq_20_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_20_o ( u_ddr_dq_20_io A ) + USE SIGNAL ;
+    - core_ddr_dq_20_sel ( u_ddr_dq_20_io PU ) ( u_ddr_dq_20_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_21_i ( u_ddr_dq_21_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_21_o ( u_ddr_dq_21_io A ) + USE SIGNAL ;
+    - core_ddr_dq_21_sel ( u_ddr_dq_21_io PU ) ( u_ddr_dq_21_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_22_i ( u_ddr_dq_22_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_22_o ( u_ddr_dq_22_io A ) + USE SIGNAL ;
+    - core_ddr_dq_22_sel ( u_ddr_dq_22_io PU ) ( u_ddr_dq_22_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_23_i ( u_ddr_dq_23_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_23_o ( u_ddr_dq_23_io A ) + USE SIGNAL ;
+    - core_ddr_dq_23_sel ( u_ddr_dq_23_io PU ) ( u_ddr_dq_23_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_24_i ( u_ddr_dq_24_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_24_o ( u_ddr_dq_24_io A ) + USE SIGNAL ;
+    - core_ddr_dq_24_sel ( u_ddr_dq_24_io PU ) ( u_ddr_dq_24_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_25_i ( u_ddr_dq_25_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_25_o ( u_ddr_dq_25_io A ) + USE SIGNAL ;
+    - core_ddr_dq_25_sel ( u_ddr_dq_25_io PU ) ( u_ddr_dq_25_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_26_i ( u_ddr_dq_26_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_26_o ( u_ddr_dq_26_io A ) + USE SIGNAL ;
+    - core_ddr_dq_26_sel ( u_ddr_dq_26_io PU ) ( u_ddr_dq_26_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_27_i ( u_ddr_dq_27_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_27_o ( u_ddr_dq_27_io A ) + USE SIGNAL ;
+    - core_ddr_dq_27_sel ( u_ddr_dq_27_io PU ) ( u_ddr_dq_27_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_28_i ( u_ddr_dq_28_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_28_o ( u_ddr_dq_28_io A ) + USE SIGNAL ;
+    - core_ddr_dq_28_sel ( u_ddr_dq_28_io PU ) ( u_ddr_dq_28_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_29_i ( u_ddr_dq_29_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_29_o ( u_ddr_dq_29_io A ) + USE SIGNAL ;
+    - core_ddr_dq_29_sel ( u_ddr_dq_29_io PU ) ( u_ddr_dq_29_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_2_i ( u_ddr_dq_2_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_2_o ( u_ddr_dq_2_io A ) + USE SIGNAL ;
+    - core_ddr_dq_2_sel ( u_ddr_dq_2_io PU ) ( u_ddr_dq_2_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_30_i ( u_ddr_dq_30_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_30_o ( u_ddr_dq_30_io A ) + USE SIGNAL ;
+    - core_ddr_dq_30_sel ( u_ddr_dq_30_io PU ) ( u_ddr_dq_30_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_31_i ( u_ddr_dq_31_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_31_o ( u_ddr_dq_31_io A ) + USE SIGNAL ;
+    - core_ddr_dq_31_sel ( u_ddr_dq_31_io PU ) ( u_ddr_dq_31_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_3_i ( u_ddr_dq_3_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_3_o ( u_ddr_dq_3_io A ) + USE SIGNAL ;
+    - core_ddr_dq_3_sel ( u_ddr_dq_3_io PU ) ( u_ddr_dq_3_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_4_i ( u_ddr_dq_4_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_4_o ( u_ddr_dq_4_io A ) + USE SIGNAL ;
+    - core_ddr_dq_4_sel ( u_ddr_dq_4_io PU ) ( u_ddr_dq_4_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_5_i ( u_ddr_dq_5_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_5_o ( u_ddr_dq_5_io A ) + USE SIGNAL ;
+    - core_ddr_dq_5_sel ( u_ddr_dq_5_io PU ) ( u_ddr_dq_5_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_6_i ( u_ddr_dq_6_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_6_o ( u_ddr_dq_6_io A ) + USE SIGNAL ;
+    - core_ddr_dq_6_sel ( u_ddr_dq_6_io PU ) ( u_ddr_dq_6_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_7_i ( u_ddr_dq_7_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_7_o ( u_ddr_dq_7_io A ) + USE SIGNAL ;
+    - core_ddr_dq_7_sel ( u_ddr_dq_7_io PU ) ( u_ddr_dq_7_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_8_i ( u_ddr_dq_8_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_8_o ( u_ddr_dq_8_io A ) + USE SIGNAL ;
+    - core_ddr_dq_8_sel ( u_ddr_dq_8_io PU ) ( u_ddr_dq_8_io OE ) + USE SIGNAL ;
+    - core_ddr_dq_9_i ( u_ddr_dq_9_io Y ) + USE SIGNAL ;
+    - core_ddr_dq_9_o ( u_ddr_dq_9_io A ) + USE SIGNAL ;
+    - core_ddr_dq_9_sel ( u_ddr_dq_9_io PU ) ( u_ddr_dq_9_io OE ) + USE SIGNAL ;
+    - core_ddr_dqs_n_0_i ( u_ddr_dqs_n_0_io Y ) + USE SIGNAL ;
+    - core_ddr_dqs_n_0_o ( u_ddr_dqs_n_0_io A ) + USE SIGNAL ;
+    - core_ddr_dqs_n_0_sel ( u_ddr_dqs_n_0_io PU ) ( u_ddr_dqs_n_0_io OE ) + USE SIGNAL ;
+    - core_ddr_dqs_n_1_i ( u_ddr_dqs_n_1_io Y ) + USE SIGNAL ;
+    - core_ddr_dqs_n_1_o ( u_ddr_dqs_n_1_io A ) + USE SIGNAL ;
+    - core_ddr_dqs_n_1_sel ( u_ddr_dqs_n_1_io PU ) ( u_ddr_dqs_n_1_io OE ) + USE SIGNAL ;
+    - core_ddr_dqs_n_2_i ( u_ddr_dqs_n_2_io Y ) + USE SIGNAL ;
+    - core_ddr_dqs_n_2_o ( u_ddr_dqs_n_2_io A ) + USE SIGNAL ;
+    - core_ddr_dqs_n_2_sel ( u_ddr_dqs_n_2_io PU ) ( u_ddr_dqs_n_2_io OE ) + USE SIGNAL ;
+    - core_ddr_dqs_n_3_i ( u_ddr_dqs_n_3_io Y ) + USE SIGNAL ;
+    - core_ddr_dqs_n_3_o ( u_ddr_dqs_n_3_io A ) + USE SIGNAL ;
+    - core_ddr_dqs_n_3_sel ( u_ddr_dqs_n_3_io PU ) ( u_ddr_dqs_n_3_io OE ) + USE SIGNAL ;
+    - core_ddr_dqs_p_0_i ( u_ddr_dqs_p_0_io Y ) + USE SIGNAL ;
+    - core_ddr_dqs_p_0_o ( u_ddr_dqs_p_0_io A ) + USE SIGNAL ;
+    - core_ddr_dqs_p_0_sel ( u_ddr_dqs_p_0_io PU ) ( u_ddr_dqs_p_0_io OE ) + USE SIGNAL ;
+    - core_ddr_dqs_p_1_i ( u_ddr_dqs_p_1_io Y ) + USE SIGNAL ;
+    - core_ddr_dqs_p_1_o ( u_ddr_dqs_p_1_io A ) + USE SIGNAL ;
+    - core_ddr_dqs_p_1_sel ( u_ddr_dqs_p_1_io PU ) ( u_ddr_dqs_p_1_io OE ) + USE SIGNAL ;
+    - core_ddr_dqs_p_2_i ( u_ddr_dqs_p_2_io Y ) + USE SIGNAL ;
+    - core_ddr_dqs_p_2_o ( u_ddr_dqs_p_2_io A ) + USE SIGNAL ;
+    - core_ddr_dqs_p_2_sel ( u_ddr_dqs_p_2_io PU ) ( u_ddr_dqs_p_2_io OE ) + USE SIGNAL ;
+    - core_ddr_dqs_p_3_i ( u_ddr_dqs_p_3_io Y ) + USE SIGNAL ;
+    - core_ddr_dqs_p_3_o ( u_ddr_dqs_p_3_io A ) + USE SIGNAL ;
+    - core_ddr_dqs_p_3_sel ( u_ddr_dqs_p_3_io PU ) ( u_ddr_dqs_p_3_io OE ) + USE SIGNAL ;
+    - core_ddr_odt_o ( u_ddr_odt_o A ) + USE SIGNAL ;
+    - core_ddr_ras_n_o ( u_ddr_ras_n_o A ) + USE SIGNAL ;
+    - core_ddr_reset_n_o ( u_ddr_reset_n_o A ) + USE SIGNAL ;
+    - core_ddr_we_n_o ( u_ddr_we_n_o A ) + USE SIGNAL ;
+    - core_misc_o ( u_misc_o A ) + USE SIGNAL ;
+    - core_sel_0_i ( u_sel_0_i Y ) + USE SIGNAL ;
+    - core_sel_1_i ( u_sel_1_i Y ) + USE SIGNAL ;
+    - core_sel_2_i ( u_sel_2_i Y ) + USE SIGNAL ;
+    - p_bsg_tag_clk_i ( PIN p_bsg_tag_clk_i ) ( u_bsg_tag_clk_i PAD ) + USE SIGNAL ;
+    - p_bsg_tag_clk_o ( PIN p_bsg_tag_clk_o ) ( u_bsg_tag_clk_o PAD ) + USE SIGNAL ;
+    - p_bsg_tag_data_i ( PIN p_bsg_tag_data_i ) ( u_bsg_tag_data_i PAD ) + USE SIGNAL ;
+    - p_bsg_tag_data_o ( PIN p_bsg_tag_data_o ) ( u_bsg_tag_data_o PAD ) + USE SIGNAL ;
+    - p_bsg_tag_en_i ( PIN p_bsg_tag_en_i ) ( u_bsg_tag_en_i PAD ) + USE SIGNAL ;
+    - p_ci2_0_o ( PIN p_ci2_0_o ) ( u_ci2_0_o PAD ) + USE SIGNAL ;
+    - p_ci2_1_o ( PIN p_ci2_1_o ) ( u_ci2_1_o PAD ) + USE SIGNAL ;
+    - p_ci2_2_o ( PIN p_ci2_2_o ) ( u_ci2_2_o PAD ) + USE SIGNAL ;
+    - p_ci2_3_o ( PIN p_ci2_3_o ) ( u_ci2_3_o PAD ) + USE SIGNAL ;
+    - p_ci2_4_o ( PIN p_ci2_4_o ) ( u_ci2_4_o PAD ) + USE SIGNAL ;
+    - p_ci2_5_o ( PIN p_ci2_5_o ) ( u_ci2_5_o PAD ) + USE SIGNAL ;
+    - p_ci2_6_o ( PIN p_ci2_6_o ) ( u_ci2_6_o PAD ) + USE SIGNAL ;
+    - p_ci2_7_o ( PIN p_ci2_7_o ) ( u_ci2_7_o PAD ) + USE SIGNAL ;
+    - p_ci2_8_o ( PIN p_ci2_8_o ) ( u_ci2_8_o PAD ) + USE SIGNAL ;
+    - p_ci2_clk_o ( PIN p_ci2_clk_o ) ( u_ci2_clk_o PAD ) + USE SIGNAL ;
+    - p_ci2_tkn_i ( PIN p_ci2_tkn_i ) ( u_ci2_tkn_i PAD ) + USE SIGNAL ;
+    - p_ci2_v_o ( PIN p_ci2_v_o ) ( u_ci2_v_o PAD ) + USE SIGNAL ;
+    - p_ci_0_i ( PIN p_ci_0_i ) ( u_ci_0_i PAD ) + USE SIGNAL ;
+    - p_ci_1_i ( PIN p_ci_1_i ) ( u_ci_1_i PAD ) + USE SIGNAL ;
+    - p_ci_2_i ( PIN p_ci_2_i ) ( u_ci_2_i PAD ) + USE SIGNAL ;
+    - p_ci_3_i ( PIN p_ci_3_i ) ( u_ci_3_i PAD ) + USE SIGNAL ;
+    - p_ci_4_i ( PIN p_ci_4_i ) ( u_ci_4_i PAD ) + USE SIGNAL ;
+    - p_ci_5_i ( PIN p_ci_5_i ) ( u_ci_5_i PAD ) + USE SIGNAL ;
+    - p_ci_6_i ( PIN p_ci_6_i ) ( u_ci_6_i PAD ) + USE SIGNAL ;
+    - p_ci_7_i ( PIN p_ci_7_i ) ( u_ci_7_i PAD ) + USE SIGNAL ;
+    - p_ci_8_i ( PIN p_ci_8_i ) ( u_ci_8_i PAD ) + USE SIGNAL ;
+    - p_ci_clk_i ( PIN p_ci_clk_i ) ( u_ci_clk_i PAD ) + USE SIGNAL ;
+    - p_ci_tkn_o ( PIN p_ci_tkn_o ) ( u_ci_tkn_o PAD ) + USE SIGNAL ;
+    - p_ci_v_i ( PIN p_ci_v_i ) ( u_ci_v_i PAD ) + USE SIGNAL ;
+    - p_clk_A_i ( PIN p_clk_A_i ) ( u_clk_A_i PAD ) + USE SIGNAL ;
+    - p_clk_B_i ( PIN p_clk_B_i ) ( u_clk_B_i PAD ) + USE SIGNAL ;
+    - p_clk_C_i ( PIN p_clk_C_i ) ( u_clk_C_i PAD ) + USE SIGNAL ;
+    - p_clk_async_reset_i ( PIN p_clk_async_reset_i ) ( u_clk_async_reset_i PAD ) + USE SIGNAL ;
+    - p_clk_o ( PIN p_clk_o ) ( u_clk_o PAD ) + USE SIGNAL ;
+    - p_co2_0_o ( PIN p_co2_0_o ) ( u_co2_0_o PAD ) + USE SIGNAL ;
+    - p_co2_1_o ( PIN p_co2_1_o ) ( u_co2_1_o PAD ) + USE SIGNAL ;
+    - p_co2_2_o ( PIN p_co2_2_o ) ( u_co2_2_o PAD ) + USE SIGNAL ;
+    - p_co2_3_o ( PIN p_co2_3_o ) ( u_co2_3_o PAD ) + USE SIGNAL ;
+    - p_co2_4_o ( PIN p_co2_4_o ) ( u_co2_4_o PAD ) + USE SIGNAL ;
+    - p_co2_5_o ( PIN p_co2_5_o ) ( u_co2_5_o PAD ) + USE SIGNAL ;
+    - p_co2_6_o ( PIN p_co2_6_o ) ( u_co2_6_o PAD ) + USE SIGNAL ;
+    - p_co2_7_o ( PIN p_co2_7_o ) ( u_co2_7_o PAD ) + USE SIGNAL ;
+    - p_co2_8_o ( PIN p_co2_8_o ) ( u_co2_8_o PAD ) + USE SIGNAL ;
+    - p_co2_clk_o ( PIN p_co2_clk_o ) ( u_co2_clk_o PAD ) + USE SIGNAL ;
+    - p_co2_tkn_i ( PIN p_co2_tkn_i ) ( u_co2_tkn_i PAD ) + USE SIGNAL ;
+    - p_co2_v_o ( PIN p_co2_v_o ) ( u_co2_v_o PAD ) + USE SIGNAL ;
+    - p_co_0_i ( PIN p_co_0_i ) ( u_co_0_i PAD ) + USE SIGNAL ;
+    - p_co_1_i ( PIN p_co_1_i ) ( u_co_1_i PAD ) + USE SIGNAL ;
+    - p_co_2_i ( PIN p_co_2_i ) ( u_co_2_i PAD ) + USE SIGNAL ;
+    - p_co_3_i ( PIN p_co_3_i ) ( u_co_3_i PAD ) + USE SIGNAL ;
+    - p_co_4_i ( PIN p_co_4_i ) ( u_co_4_i PAD ) + USE SIGNAL ;
+    - p_co_5_i ( PIN p_co_5_i ) ( u_co_5_i PAD ) + USE SIGNAL ;
+    - p_co_6_i ( PIN p_co_6_i ) ( u_co_6_i PAD ) + USE SIGNAL ;
+    - p_co_7_i ( PIN p_co_7_i ) ( u_co_7_i PAD ) + USE SIGNAL ;
+    - p_co_8_i ( PIN p_co_8_i ) ( u_co_8_i PAD ) + USE SIGNAL ;
+    - p_co_clk_i ( PIN p_co_clk_i ) ( u_co_clk_i PAD ) + USE SIGNAL ;
+    - p_co_tkn_o ( PIN p_co_tkn_o ) ( u_co_tkn_o PAD ) + USE SIGNAL ;
+    - p_co_v_i ( PIN p_co_v_i ) ( u_co_v_i PAD ) + USE SIGNAL ;
+    - p_core_async_reset_i ( PIN p_core_async_reset_i ) ( u_core_async_reset_i PAD ) + USE SIGNAL ;
+    - p_ddr_addr_0_o ( PIN p_ddr_addr_0_o ) ( u_ddr_addr_0_o PAD ) + USE SIGNAL ;
+    - p_ddr_addr_10_o ( PIN p_ddr_addr_10_o ) ( u_ddr_addr_10_o PAD ) + USE SIGNAL ;
+    - p_ddr_addr_11_o ( PIN p_ddr_addr_11_o ) ( u_ddr_addr_11_o PAD ) + USE SIGNAL ;
+    - p_ddr_addr_12_o ( PIN p_ddr_addr_12_o ) ( u_ddr_addr_12_o PAD ) + USE SIGNAL ;
+    - p_ddr_addr_13_o ( PIN p_ddr_addr_13_o ) ( u_ddr_addr_13_o PAD ) + USE SIGNAL ;
+    - p_ddr_addr_14_o ( PIN p_ddr_addr_14_o ) ( u_ddr_addr_14_o PAD ) + USE SIGNAL ;
+    - p_ddr_addr_15_o ( PIN p_ddr_addr_15_o ) ( u_ddr_addr_15_o PAD ) + USE SIGNAL ;
+    - p_ddr_addr_1_o ( PIN p_ddr_addr_1_o ) ( u_ddr_addr_1_o PAD ) + USE SIGNAL ;
+    - p_ddr_addr_2_o ( PIN p_ddr_addr_2_o ) ( u_ddr_addr_2_o PAD ) + USE SIGNAL ;
+    - p_ddr_addr_3_o ( PIN p_ddr_addr_3_o ) ( u_ddr_addr_3_o PAD ) + USE SIGNAL ;
+    - p_ddr_addr_4_o ( PIN p_ddr_addr_4_o ) ( u_ddr_addr_4_o PAD ) + USE SIGNAL ;
+    - p_ddr_addr_5_o ( PIN p_ddr_addr_5_o ) ( u_ddr_addr_5_o PAD ) + USE SIGNAL ;
+    - p_ddr_addr_6_o ( PIN p_ddr_addr_6_o ) ( u_ddr_addr_6_o PAD ) + USE SIGNAL ;
+    - p_ddr_addr_7_o ( PIN p_ddr_addr_7_o ) ( u_ddr_addr_7_o PAD ) + USE SIGNAL ;
+    - p_ddr_addr_8_o ( PIN p_ddr_addr_8_o ) ( u_ddr_addr_8_o PAD ) + USE SIGNAL ;
+    - p_ddr_addr_9_o ( PIN p_ddr_addr_9_o ) ( u_ddr_addr_9_o PAD ) + USE SIGNAL ;
+    - p_ddr_ba_0_o ( PIN p_ddr_ba_0_o ) ( u_ddr_ba_0_o PAD ) + USE SIGNAL ;
+    - p_ddr_ba_1_o ( PIN p_ddr_ba_1_o ) ( u_ddr_ba_1_o PAD ) + USE SIGNAL ;
+    - p_ddr_ba_2_o ( PIN p_ddr_ba_2_o ) ( u_ddr_ba_2_o PAD ) + USE SIGNAL ;
+    - p_ddr_cas_n_o ( PIN p_ddr_cas_n_o ) ( u_ddr_cas_n_o PAD ) + USE SIGNAL ;
+    - p_ddr_ck_n_o ( PIN p_ddr_ck_n_o ) ( u_ddr_ck_n_o PAD ) + USE SIGNAL ;
+    - p_ddr_ck_p_o ( PIN p_ddr_ck_p_o ) ( u_ddr_ck_p_o PAD ) + USE SIGNAL ;
+    - p_ddr_cke_o ( PIN p_ddr_cke_o ) ( u_ddr_cke_o PAD ) + USE SIGNAL ;
+    - p_ddr_cs_n_o ( PIN p_ddr_cs_n_o ) ( u_ddr_cs_n_o PAD ) + USE SIGNAL ;
+    - p_ddr_dm_0_o ( PIN p_ddr_dm_0_o ) ( u_ddr_dm_0_o PAD ) + USE SIGNAL ;
+    - p_ddr_dm_1_o ( PIN p_ddr_dm_1_o ) ( u_ddr_dm_1_o PAD ) + USE SIGNAL ;
+    - p_ddr_dm_2_o ( PIN p_ddr_dm_2_o ) ( u_ddr_dm_2_o PAD ) + USE SIGNAL ;
+    - p_ddr_dm_3_o ( PIN p_ddr_dm_3_o ) ( u_ddr_dm_3_o PAD ) + USE SIGNAL ;
+    - p_ddr_dq_0_io ( PIN p_ddr_dq_0_io ) ( u_ddr_dq_0_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_10_io ( PIN p_ddr_dq_10_io ) ( u_ddr_dq_10_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_11_io ( PIN p_ddr_dq_11_io ) ( u_ddr_dq_11_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_12_io ( PIN p_ddr_dq_12_io ) ( u_ddr_dq_12_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_13_io ( PIN p_ddr_dq_13_io ) ( u_ddr_dq_13_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_14_io ( PIN p_ddr_dq_14_io ) ( u_ddr_dq_14_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_15_io ( PIN p_ddr_dq_15_io ) ( u_ddr_dq_15_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_16_io ( PIN p_ddr_dq_16_io ) ( u_ddr_dq_16_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_17_io ( PIN p_ddr_dq_17_io ) ( u_ddr_dq_17_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_18_io ( PIN p_ddr_dq_18_io ) ( u_ddr_dq_18_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_19_io ( PIN p_ddr_dq_19_io ) ( u_ddr_dq_19_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_1_io ( PIN p_ddr_dq_1_io ) ( u_ddr_dq_1_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_20_io ( PIN p_ddr_dq_20_io ) ( u_ddr_dq_20_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_21_io ( PIN p_ddr_dq_21_io ) ( u_ddr_dq_21_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_22_io ( PIN p_ddr_dq_22_io ) ( u_ddr_dq_22_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_23_io ( PIN p_ddr_dq_23_io ) ( u_ddr_dq_23_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_24_io ( PIN p_ddr_dq_24_io ) ( u_ddr_dq_24_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_25_io ( PIN p_ddr_dq_25_io ) ( u_ddr_dq_25_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_26_io ( PIN p_ddr_dq_26_io ) ( u_ddr_dq_26_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_27_io ( PIN p_ddr_dq_27_io ) ( u_ddr_dq_27_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_28_io ( PIN p_ddr_dq_28_io ) ( u_ddr_dq_28_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_29_io ( PIN p_ddr_dq_29_io ) ( u_ddr_dq_29_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_2_io ( PIN p_ddr_dq_2_io ) ( u_ddr_dq_2_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_30_io ( PIN p_ddr_dq_30_io ) ( u_ddr_dq_30_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_31_io ( PIN p_ddr_dq_31_io ) ( u_ddr_dq_31_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_3_io ( PIN p_ddr_dq_3_io ) ( u_ddr_dq_3_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_4_io ( PIN p_ddr_dq_4_io ) ( u_ddr_dq_4_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_5_io ( PIN p_ddr_dq_5_io ) ( u_ddr_dq_5_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_6_io ( PIN p_ddr_dq_6_io ) ( u_ddr_dq_6_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_7_io ( PIN p_ddr_dq_7_io ) ( u_ddr_dq_7_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_8_io ( PIN p_ddr_dq_8_io ) ( u_ddr_dq_8_io PAD ) + USE SIGNAL ;
+    - p_ddr_dq_9_io ( PIN p_ddr_dq_9_io ) ( u_ddr_dq_9_io PAD ) + USE SIGNAL ;
+    - p_ddr_dqs_n_0_io ( PIN p_ddr_dqs_n_0_io ) ( u_ddr_dqs_n_0_io PAD ) + USE SIGNAL ;
+    - p_ddr_dqs_n_1_io ( PIN p_ddr_dqs_n_1_io ) ( u_ddr_dqs_n_1_io PAD ) + USE SIGNAL ;
+    - p_ddr_dqs_n_2_io ( PIN p_ddr_dqs_n_2_io ) ( u_ddr_dqs_n_2_io PAD ) + USE SIGNAL ;
+    - p_ddr_dqs_n_3_io ( PIN p_ddr_dqs_n_3_io ) ( u_ddr_dqs_n_3_io PAD ) + USE SIGNAL ;
+    - p_ddr_dqs_p_0_io ( PIN p_ddr_dqs_p_0_io ) ( u_ddr_dqs_p_0_io PAD ) + USE SIGNAL ;
+    - p_ddr_dqs_p_1_io ( PIN p_ddr_dqs_p_1_io ) ( u_ddr_dqs_p_1_io PAD ) + USE SIGNAL ;
+    - p_ddr_dqs_p_2_io ( PIN p_ddr_dqs_p_2_io ) ( u_ddr_dqs_p_2_io PAD ) + USE SIGNAL ;
+    - p_ddr_dqs_p_3_io ( PIN p_ddr_dqs_p_3_io ) ( u_ddr_dqs_p_3_io PAD ) + USE SIGNAL ;
+    - p_ddr_odt_o ( PIN p_ddr_odt_o ) ( u_ddr_odt_o PAD ) + USE SIGNAL ;
+    - p_ddr_ras_n_o ( PIN p_ddr_ras_n_o ) ( u_ddr_ras_n_o PAD ) + USE SIGNAL ;
+    - p_ddr_reset_n_o ( PIN p_ddr_reset_n_o ) ( u_ddr_reset_n_o PAD ) + USE SIGNAL ;
+    - p_ddr_we_n_o ( PIN p_ddr_we_n_o ) ( u_ddr_we_n_o PAD ) + USE SIGNAL ;
+    - p_misc_o ( PIN p_misc_o ) ( u_misc_o PAD ) + USE SIGNAL ;
+    - p_sel_0_i ( PIN p_sel_0_i ) ( u_sel_0_i PAD ) + USE SIGNAL ;
+    - p_sel_1_i ( PIN p_sel_1_i ) ( u_sel_1_i PAD ) + USE SIGNAL ;
+    - p_sel_2_i ( PIN p_sel_2_i ) ( u_sel_2_i PAD ) + USE SIGNAL ;
+    - south_net_1 ( south_1 PAD ) + USE SIGNAL ;
+    - south_net_10 ( south_10 PAD ) + USE SIGNAL ;
+    - south_net_100 ( south_100 PAD ) + USE SIGNAL ;
+    - south_net_101 ( south_101 PAD ) + USE SIGNAL ;
+    - south_net_102 ( south_102 PAD ) + USE SIGNAL ;
+    - south_net_103 ( south_103 PAD ) + USE SIGNAL ;
+    - south_net_104 ( south_104 PAD ) + USE SIGNAL ;
+    - south_net_105 ( south_105 PAD ) + USE SIGNAL ;
+    - south_net_11 ( south_11 PAD ) + USE SIGNAL ;
+    - south_net_13 ( south_13 PAD ) + USE SIGNAL ;
+    - south_net_14 ( south_14 PAD ) + USE SIGNAL ;
+    - south_net_15 ( south_15 PAD ) + USE SIGNAL ;
+    - south_net_17 ( south_17 PAD ) + USE SIGNAL ;
+    - south_net_18 ( south_18 PAD ) + USE SIGNAL ;
+    - south_net_19 ( south_19 PAD ) + USE SIGNAL ;
+    - south_net_2 ( south_2 PAD ) + USE SIGNAL ;
+    - south_net_21 ( south_21 PAD ) + USE SIGNAL ;
+    - south_net_22 ( south_22 PAD ) + USE SIGNAL ;
+    - south_net_23 ( south_23 PAD ) + USE SIGNAL ;
+    - south_net_25 ( south_25 PAD ) + USE SIGNAL ;
+    - south_net_26 ( south_26 PAD ) + USE SIGNAL ;
+    - south_net_27 ( south_27 PAD ) + USE SIGNAL ;
+    - south_net_29 ( south_29 PAD ) + USE SIGNAL ;
+    - south_net_3 ( south_3 PAD ) + USE SIGNAL ;
+    - south_net_30 ( south_30 PAD ) + USE SIGNAL ;
+    - south_net_31 ( south_31 PAD ) + USE SIGNAL ;
+    - south_net_33 ( south_33 PAD ) + USE SIGNAL ;
+    - south_net_34 ( south_34 PAD ) + USE SIGNAL ;
+    - south_net_35 ( south_35 PAD ) + USE SIGNAL ;
+    - south_net_37 ( south_37 PAD ) + USE SIGNAL ;
+    - south_net_38 ( south_38 PAD ) + USE SIGNAL ;
+    - south_net_39 ( south_39 PAD ) + USE SIGNAL ;
+    - south_net_41 ( south_41 PAD ) + USE SIGNAL ;
+    - south_net_42 ( south_42 PAD ) + USE SIGNAL ;
+    - south_net_43 ( south_43 PAD ) + USE SIGNAL ;
+    - south_net_45 ( south_45 PAD ) + USE SIGNAL ;
+    - south_net_46 ( south_46 PAD ) + USE SIGNAL ;
+    - south_net_47 ( south_47 PAD ) + USE SIGNAL ;
+    - south_net_49 ( south_49 PAD ) + USE SIGNAL ;
+    - south_net_5 ( south_5 PAD ) + USE SIGNAL ;
+    - south_net_50 ( south_50 PAD ) + USE SIGNAL ;
+    - south_net_51 ( south_51 PAD ) + USE SIGNAL ;
+    - south_net_53 ( south_53 PAD ) + USE SIGNAL ;
+    - south_net_54 ( south_54 PAD ) + USE SIGNAL ;
+    - south_net_55 ( south_55 PAD ) + USE SIGNAL ;
+    - south_net_57 ( south_57 PAD ) + USE SIGNAL ;
+    - south_net_58 ( south_58 PAD ) + USE SIGNAL ;
+    - south_net_59 ( south_59 PAD ) + USE SIGNAL ;
+    - south_net_6 ( south_6 PAD ) + USE SIGNAL ;
+    - south_net_61 ( south_61 PAD ) + USE SIGNAL ;
+    - south_net_62 ( south_62 PAD ) + USE SIGNAL ;
+    - south_net_63 ( south_63 PAD ) + USE SIGNAL ;
+    - south_net_65 ( south_65 PAD ) + USE SIGNAL ;
+    - south_net_66 ( south_66 PAD ) + USE SIGNAL ;
+    - south_net_67 ( south_67 PAD ) + USE SIGNAL ;
+    - south_net_68 ( south_68 PAD ) + USE SIGNAL ;
+    - south_net_69 ( south_69 PAD ) + USE SIGNAL ;
+    - south_net_7 ( south_7 PAD ) + USE SIGNAL ;
+    - south_net_70 ( south_70 PAD ) + USE SIGNAL ;
+    - south_net_71 ( south_71 PAD ) + USE SIGNAL ;
+    - south_net_72 ( south_72 PAD ) + USE SIGNAL ;
+    - south_net_73 ( south_73 PAD ) + USE SIGNAL ;
+    - south_net_74 ( south_74 PAD ) + USE SIGNAL ;
+    - south_net_75 ( south_75 PAD ) + USE SIGNAL ;
+    - south_net_76 ( south_76 PAD ) + USE SIGNAL ;
+    - south_net_77 ( south_77 PAD ) + USE SIGNAL ;
+    - south_net_78 ( south_78 PAD ) + USE SIGNAL ;
+    - south_net_79 ( south_79 PAD ) + USE SIGNAL ;
+    - south_net_80 ( south_80 PAD ) + USE SIGNAL ;
+    - south_net_81 ( south_81 PAD ) + USE SIGNAL ;
+    - south_net_82 ( south_82 PAD ) + USE SIGNAL ;
+    - south_net_83 ( south_83 PAD ) + USE SIGNAL ;
+    - south_net_84 ( south_84 PAD ) + USE SIGNAL ;
+    - south_net_85 ( south_85 PAD ) + USE SIGNAL ;
+    - south_net_86 ( south_86 PAD ) + USE SIGNAL ;
+    - south_net_87 ( south_87 PAD ) + USE SIGNAL ;
+    - south_net_88 ( south_88 PAD ) + USE SIGNAL ;
+    - south_net_89 ( south_89 PAD ) + USE SIGNAL ;
+    - south_net_9 ( south_9 PAD ) + USE SIGNAL ;
+    - south_net_90 ( south_90 PAD ) + USE SIGNAL ;
+    - south_net_91 ( south_91 PAD ) + USE SIGNAL ;
+    - south_net_92 ( south_92 PAD ) + USE SIGNAL ;
+    - south_net_93 ( south_93 PAD ) + USE SIGNAL ;
+    - south_net_94 ( south_94 PAD ) + USE SIGNAL ;
+    - south_net_95 ( south_95 PAD ) + USE SIGNAL ;
+    - south_net_96 ( south_96 PAD ) + USE SIGNAL ;
+    - south_net_97 ( south_97 PAD ) + USE SIGNAL ;
+    - south_net_98 ( south_98 PAD ) + USE SIGNAL ;
+    - south_net_99 ( south_99 PAD ) + USE SIGNAL ;
+END NETS
+END DESIGN

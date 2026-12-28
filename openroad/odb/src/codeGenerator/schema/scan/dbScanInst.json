@@ -1,5 +1,6 @@
 {
   "name": "dbScanInst",
+  "cpp_sys_includes": ["cstdint"],
   "type": "dbObject",
   "description":
     ["A scan inst is a cell with a scan in, scan out and an optional scan enable. If",

@@ -25,6 +25,7 @@
 #include "utl/ServiceRegistry.h"
 
 namespace rsz {
+namespace {
 
 class BufRemTest2 : public tst::Nangate45Fixture
 {
@@ -152,6 +153,8 @@ class BufRemTest2 : public tst::Nangate45Fixture
   sta::LibertyLibrary* library_{nullptr};
   sta::dbNetwork* db_network_{nullptr};
 };
+
+}  // namespace
 
 TEST_F(BufRemTest2, RemoveBuf)
 {

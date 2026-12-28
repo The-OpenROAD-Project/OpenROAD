@@ -7,9 +7,11 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <utility>
 
 #include "Rebuffer.hh"
+#include "fmt/format.h"
 #include "rsz/Resizer.hh"
 #include "utl/Logger.h"
 
@@ -43,6 +45,30 @@ std::map<int, int> RebufferPlannerPool::workerWarningCounts() const
     }
   }
   return counts;
+}
+
+void RebufferPlannerPool::reportWorkerWarnings() const
+{
+  const std::map<int, int> warning_counts = workerWarningCounts();
+  if (warning_counts.empty()) {
+    return;
+  }
+  int total = 0;
+  std::string counts;
+  for (const std::pair<const int, int>& id_count : warning_counts) {
+    counts += fmt::format("{}RSZ-{:04d} x{}",
+                          counts.empty() ? "" : ", ",
+                          id_count.first,
+                          id_count.second);
+    total += id_count.second;
+  }
+  resizer_.logger()->warn(utl::RSZ,
+                          2034,
+                          "{} RebufferMt planning warnings on worker threads "
+                          "were not logged: {}. Run with set_thread_count 1 "
+                          "to log them.",
+                          total,
+                          counts);
 }
 
 Rebuffer& RebufferPlannerPool::acquire()

@@ -11,7 +11,6 @@
 
 #include "TestNetlists.h"
 #include "gtest/gtest.h"
-#include "tst/db_fixture.h"
 #include "tst/loaded_design.h"
 
 namespace tst {

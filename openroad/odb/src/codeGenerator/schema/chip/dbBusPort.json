@@ -1,6 +1,5 @@
 {
     "name":"dbBusPort",
-    "needs_non_default_destructor" : "true",
     "fields": [
         {
             "name":"flags_",
@@ -50,5 +49,5 @@
             "parent":"dbBlock"
         }
     ],
-    "cpp_includes":[ "dbVector.h","dbBlock.h","dbModBTerm.h","dbModule.h","dbModNet.h","dbHashTable.hpp","dbModITerm.h","dbModuleBusPortModBTermItr.h"]
+    "cpp_includes":["dbBlock.h","dbModBTerm.h","dbModule.h","dbModNet.h","dbHashTable.hpp","dbModITerm.h","dbModuleBusPortModBTermItr.h"]
 }

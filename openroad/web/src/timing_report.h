@@ -57,6 +57,13 @@ struct TimingPathSummary
   std::vector<TimingNode> capture_nodes;
 };
 
+// Which clock of a path the slack histogram's clock filter matches.
+enum class ClockMode
+{
+  kCapture,
+  kLaunch
+};
+
 struct SlackHistogramBin
 {
   float lower;       // bin lower edge (user units)
@@ -160,6 +167,9 @@ struct TimingConeResult
 class TimingReport
 {
  public:
+  // The Qt GUI's path count spin box goes up to the same.
+  static constexpr int kMaxPaths = 10000;
+
   explicit TimingReport(sta::dbSta* sta);
 
   // With a slack range or a chart filter, the worst path of each endpoint the
@@ -171,14 +181,17 @@ class TimingReport
       float slack_max = std::numeric_limits<float>::max(),
       bool include_unconstrained = false,
       const std::vector<std::string>& path_groups = {},
-      const std::string& clock_name = "") const;
+      const std::string& clock_name = "",
+      ClockMode clock_mode = ClockMode::kCapture) const;
 
-  // The `bins` count the union of `path_groups` (every group when empty);
-  // several groups are also stacked in `result.series` over the same bins.
+  // The `bins` count the union of `path_groups` (every group when empty), each
+  // endpoint once in its worst group; several groups also stack in `series`.
+  // `clock_mode` picks the clock of a path that `clock_name` must match.
   SlackHistogramResult getSlackHistogram(
       bool is_setup,
       const std::string& clock_name = "",
-      const std::vector<std::string>& path_groups = {}) const;
+      const std::vector<std::string>& path_groups = {},
+      ClockMode clock_mode = ClockMode::kCapture) const;
 
   ChartFilters getChartFilters() const;
 
@@ -202,7 +215,8 @@ class TimingReport
       float slack_min,
       float slack_max,
       const std::vector<std::string>& path_groups,
-      const std::string& clock_name) const;
+      const std::string& clock_name,
+      ClockMode clock_mode) const;
   TimingPathSummary summarizePathEnd(sta::PathEnd& path_end) const;
   void expandPath(sta::Path* path,
                   float offset,

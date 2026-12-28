@@ -20,8 +20,8 @@ struct KokkosRegionDensityField;
 
 namespace densop {
 
-// Per-inst density gradient gather: reads the region's d_bin_elec_x/y (solver
-// convention) from `rdf`, applies axis swap + 0.5× scale, accumulates
+// Per-inst density gradient gather: reads the region's d_bin_elec_x/y from
+// `rdf`, applies the 0.5× scale, accumulates
 // overlap × field per overlapping bin using the per-inst params in `ds`.
 // Writes ds.d_inst_density_grad_x/y.
 void launchDensityGather(KokkosDeviceState& ds,
@@ -44,8 +44,8 @@ void launchNbDensityScatter(KokkosNesterovState& ns,
                             KokkosRegionDensityField& rdf,
                             int n_cells,
                             SlpSlot src,
-                            float& overflow_area,
-                            float& overflow_area_unscaled);
+                            float& overflow_area_binormal,
+                            float& overflow_area);
 
 // NB-level density gradient gather for all nb cells (fillers included):
 // overlap-weighted sum of the region bin electric field at the `src` coords.

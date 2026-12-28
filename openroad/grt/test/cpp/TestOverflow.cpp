@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "DataType.h"
 #include "FastRoute.h"
 #include "Graph2D.h"
 #include "Overflow.h"
@@ -51,7 +52,12 @@ class OverflowTestPeer
       overflow = reference ? router.scanOverflow2Dmaze(&maximum, &usage)
                            : router.getOverflow2Dmaze(&maximum, &usage);
     }
-    return {overflow, maximum, usage, router.ahth_};
+    return {
+        .overflow = overflow,
+        .maximum = maximum,
+        .usage = usage,
+        .threshold = router.ahth_,
+    };
   }
   static Graph2D& graph(FastRouteCore& router) { return router.graph2d_; }
   static bool cacheValid(const FastRouteCore& router)
@@ -66,8 +72,10 @@ class OverflowTestPeer
   static std::array<OverflowStatistics, 2> totals(FastRouteCore& router)
   {
     router.getOverflow3D();
-    return {router.h_overflow_3d_.statistics(),
-            router.v_overflow_3d_.statistics()};
+    return {
+        router.h_overflow_3d_.statistics(),
+        router.v_overflow_3d_.statistics(),
+    };
   }
   static auto reference(const FastRouteCore& router)
   {
@@ -270,7 +278,7 @@ TEST_F(OverflowTest, ResetAndCopyInvalidateTheOwnersCache)
 
 TEST_F(OverflowTest, RepeatedMutationsMatchIndependentScan)
 {
-  std::mt19937 random(9876);
+  std::mt19937 random(9876);  // NOLINT(bugprone-random-generator-seed)
   auto& graph = OverflowTestPeer::graph(*router_);
   for (int i = 0; i < 2000; i++) {
     const int x = random() % (kSize - 1);
@@ -309,7 +317,7 @@ TEST_F(OverflowTest, DebugCheckDetectsCounterDriftInRelease)
 TEST_F(OverflowTest, TwoDimensionalCountersMatchLegacyScans)
 {
   auto& graph = OverflowTestPeer::graph(*router_);
-  std::mt19937 random(2345);
+  std::mt19937 random(2345);  // NOLINT(bugprone-random-generator-seed)
   for (int i = 0; i < 1000; i++) {
     const int x = random() % (kSize - 1);
     const int y = random() % (kSize - 1);

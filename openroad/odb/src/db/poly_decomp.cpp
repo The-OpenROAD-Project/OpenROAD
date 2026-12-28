@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2019-2025, The OpenROAD Authors
 
+#include "odb/poly_decomp.h"
+
 #include <limits>
 #include <vector>
 
 #include "boost/polygon/polygon.hpp"
 #include "odb/geom.h"
-#include "odb/geom_boost.h"
+#include "odb/geom_boost.h"  // IWYU pragma: keep
 
 namespace gtl = boost::polygon;
 

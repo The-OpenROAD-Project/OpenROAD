@@ -46,7 +46,7 @@ class _dbRSeg : public _dbObject
 
   bool operator==(const _dbRSeg& rhs) const;
   bool operator!=(const _dbRSeg& rhs) const { return !operator==(rhs); }
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
   bool operator<(const _dbRSeg& rhs) const
   {
     _dbRSeg* o1 = (_dbRSeg*) this;
@@ -109,5 +109,19 @@ inline dbIStream& operator>>(dbIStream& stream, _dbRSeg& seg)
   stream >> seg.next_;
   return stream;
 }
+
+class dbRSeg;
+
+template <>
+struct dbImplType<dbRSeg>
+{
+  using type = _dbRSeg;
+};
+
+template <>
+struct dbPublicType<_dbRSeg>
+{
+  using type = dbRSeg;
+};
 
 }  // namespace odb

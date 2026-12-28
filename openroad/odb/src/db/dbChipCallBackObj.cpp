@@ -4,6 +4,7 @@
 #include "odb/dbChipCallBackObj.h"
 
 #include "dbChip.h"
+#include "dbCore.h"
 
 namespace odb {
 
@@ -23,7 +24,7 @@ void dbChipCallBackObj::addOwner(dbChip* new_owner)
     removeOwner();
   }
 
-  _dbChip* chip = (_dbChip*) new_owner;
+  _dbChip* chip = impl(new_owner);
   chip->callbacks_.insert(chip->callbacks_.end(), this);
   _owner = new_owner;
 }
@@ -31,7 +32,7 @@ void dbChipCallBackObj::addOwner(dbChip* new_owner)
 void dbChipCallBackObj::removeOwner()
 {
   if (_owner) {
-    _dbChip* chip = (_dbChip*) _owner;
+    _dbChip* chip = impl(_owner);
     chip->callbacks_.remove(this);
     _owner = nullptr;
   }

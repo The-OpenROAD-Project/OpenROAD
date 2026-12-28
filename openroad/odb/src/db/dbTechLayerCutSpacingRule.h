@@ -71,7 +71,7 @@ class _dbTechLayerCutSpacingRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerCutSpacingRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbTechLayerCutSpacingRuleFlags flags_;
   int cut_spacing_;
@@ -103,5 +103,20 @@ class _dbTechLayerCutSpacingRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerCutSpacingRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerCutSpacingRule& obj);
+
+class dbTechLayerCutSpacingRule;
+
+template <>
+struct dbImplType<dbTechLayerCutSpacingRule>
+{
+  using type = _dbTechLayerCutSpacingRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerCutSpacingRule>
+{
+  using type = dbTechLayerCutSpacingRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

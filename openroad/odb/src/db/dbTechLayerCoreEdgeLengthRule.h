@@ -27,7 +27,7 @@ class _dbTechLayerCoreEdgeLengthRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerCoreEdgeLengthRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   int min_length_;
   int max_length_;
@@ -42,5 +42,20 @@ class _dbTechLayerCoreEdgeLengthRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerCoreEdgeLengthRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerCoreEdgeLengthRule& obj);
+
+class dbTechLayerCoreEdgeLengthRule;
+
+template <>
+struct dbImplType<dbTechLayerCoreEdgeLengthRule>
+{
+  using type = _dbTechLayerCoreEdgeLengthRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerCoreEdgeLengthRule>
+{
+  using type = dbTechLayerCoreEdgeLengthRule;
+};
+
 }  // namespace odb
 // Generator Code End Header

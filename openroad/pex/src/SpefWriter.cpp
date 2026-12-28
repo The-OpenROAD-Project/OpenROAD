@@ -31,9 +31,9 @@ std::string number(const double value)
 
 std::string now()
 {
-  const std::time_t t = std::time(nullptr);
+  const std::time_t timestamp = std::time(nullptr);
   std::tm local{};
-  localtime_r(&t, &local);
+  localtime_r(&timestamp, &local);
   char text[64];
   std::strftime(text, sizeof(text), "%H:%M:%S %A %B %d, %Y", &local);
   return text;
@@ -46,14 +46,15 @@ std::string escaped(const std::string& name, const char divider)
 {
   std::string result;
   for (size_t i = 0; i < name.size(); i++) {
-    const char c = name[i];
-    const bool plain = std::isalnum(static_cast<unsigned char>(c)) != 0
-                       || c == '_' || c == '\\' || c == divider || c == '['
-                       || c == ']';
+    const char character = name[i];
+    const bool plain = std::isalnum(static_cast<unsigned char>(character)) != 0
+                       || character == '_' || character == '\\'
+                       || character == divider || character == '['
+                       || character == ']';
     if (!plain && (i == 0 || name[i - 1] != '\\')) {
       result += '\\';
     }
-    result += c;
+    result += character;
   }
   return result;
 }
@@ -190,8 +191,8 @@ class Writer
     double total = 0;
     for (odb::dbCapNode* node : net->getCapNodes()) {
       total += node->getCapacitance(corner);
-      for (odb::dbCCSeg* cc : node->getCCSegs()) {
-        total += cc->getCapacitance(corner);
+      for (odb::dbCCSeg* coupling_seg : node->getCCSegs()) {
+        total += coupling_seg->getCapacitance(corner);
       }
     }
     out_ << "*D_NET *" << net_ids_.at(net) << ' ' << number(total) << '\n';
@@ -217,26 +218,27 @@ class Writer
       }
     }
     out_ << "*CAP\n";
-    int k = 1;
+    int entry_number = 1;
     for (odb::dbCapNode* node : net->getCapNodes()) {
-      out_ << k++ << ' ' << nodeName(node) << ' '
+      out_ << entry_number++ << ' ' << nodeName(node) << ' '
            << number(node->getCapacitance(corner)) << '\n';
     }
     for (odb::dbCapNode* node : net->getCapNodes()) {
-      for (odb::dbCCSeg* cc : node->getCCSegs()) {
+      for (odb::dbCCSeg* coupling_seg : node->getCCSegs()) {
         uint32_t unused;
-        odb::dbCapNode* other = cc->getTheOtherCapn(node, unused);
-        out_ << k++ << ' ' << nodeName(node) << ' ' << nodeName(other) << ' '
-             << number(cc->getCapacitance(corner)) << '\n';
+        odb::dbCapNode* other = coupling_seg->getTheOtherCapn(node, unused);
+        out_ << entry_number++ << ' ' << nodeName(node) << ' '
+             << nodeName(other) << ' '
+             << number(coupling_seg->getCapacitance(corner)) << '\n';
       }
     }
     // Like *CONN, left out when empty: a net on one node has no resistors.
-    k = 1;
+    entry_number = 1;
     for (odb::dbRSeg* seg : net->getRSegs()) {
-      if (k == 1) {
+      if (entry_number == 1) {
         out_ << "*RES\n";
       }
-      out_ << k++ << ' ' << nodeName(seg->getSourceCapNode()) << ' '
+      out_ << entry_number++ << ' ' << nodeName(seg->getSourceCapNode()) << ' '
            << nodeName(seg->getTargetCapNode()) << ' '
            << number(seg->getResistance(corner)) << '\n';
     }

@@ -66,7 +66,7 @@ void importBlackboxesFromLiberty(SourceManager& mgr,
   BumpAllocator alloc;
 
   auto token = [&](TokenKind kind,
-                   std::string text = "",
+                   std::string_view text = "",
                    bool space = false,
                    bool eol = false) {
     char* ptr = (char*) alloc.allocate(text.size(), 1);
@@ -257,7 +257,7 @@ void importBlackboxesFromLiberty(SourceManager& mgr,
   auto tree = std::make_shared<SyntaxTree>(
       unit_syntax, mgr, std::move(alloc), &target.getDefaultLibrary(), nullptr);
   tree->isLibraryUnit = true;
-  target.addSyntaxTree(tree);
+  target.addSyntaxTree(std::move(tree));
 }
 
 }  // namespace syn

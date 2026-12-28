@@ -2,6 +2,8 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -10,6 +12,7 @@
 #include "gtest/gtest.h"
 #include "sta/Liberty.hh"
 #include "tst/IntegratedFixture.h"
+#include "tst/loaded_design.h"
 
 namespace cts {
 
@@ -57,7 +60,7 @@ class DelayBufListTest : public tst::IntegratedFixture
 
   float driveResistance(const std::string& buf)
   {
-    sta::LibertyCell* cell = db_network_->findLibertyCell(buf.c_str());
+    sta::LibertyCell* cell = db_network_->findLibertyCell(buf);
     if (cell == nullptr) {
       ADD_FAILURE() << buf << " has no liberty cell";
       return 0.0f;
@@ -73,7 +76,7 @@ class DelayBufListTest : public tst::IntegratedFixture
 
   float intrinsicDelay(const std::string& buf)
   {
-    sta::LibertyCell* cell = db_network_->findLibertyCell(buf.c_str());
+    sta::LibertyCell* cell = db_network_->findLibertyCell(buf);
     if (cell == nullptr) {
       ADD_FAILURE() << buf << " has no liberty cell";
       return 0.0f;
@@ -114,15 +117,17 @@ TEST_F(DelayBufListTest, ListIsSortedByAscendingDriveResistance)
 // closer buffers are redundant for delay insertion.
 TEST_F(DelayBufListTest, KeptBuffersAreMoreThan10PercentApart)
 {
-  const std::vector<std::string> all = {"BUF_X1",
-                                        "BUF_X2",
-                                        "BUF_X4",
-                                        "BUF_X8",
-                                        "BUF_X16",
-                                        "BUF_X32",
-                                        "CLKBUF_X1",
-                                        "CLKBUF_X2",
-                                        "CLKBUF_X3"};
+  const std::vector<std::string> all = {
+      "BUF_X1",
+      "BUF_X2",
+      "BUF_X4",
+      "BUF_X8",
+      "BUF_X16",
+      "BUF_X32",
+      "CLKBUF_X1",
+      "CLKBUF_X2",
+      "CLKBUF_X3",
+  };
   const std::vector<std::string> result = delayBufList(all);
 
   ASSERT_FALSE(result.empty());
@@ -182,6 +187,8 @@ TEST_F(DelayBufListTest, NoDedicatedDelayCellsInNangate45)
   EXPECT_EQ(delayBufList({"BUF_X8"}, /*inferred=*/true),
             delayBufList({"BUF_X8"}, /*inferred=*/false));
 }
+
+namespace {
 
 // The ihp-sg13g2 library provides sg13g2_dlygate4sd*_1 delay cells, tagged
 // with a DLY* cell_footprint. They are generic delay cells, not clock delay
@@ -282,5 +289,7 @@ TEST_F(DelayBufListClkDlyNameTest, InfersClockDelayCellsByName)
   // DLY alone does not make a clock delay cell.
   EXPECT_FALSE(contains(result, "TSTNM_DLY_X1"));
 }
+
+}  // namespace
 
 }  // namespace cts

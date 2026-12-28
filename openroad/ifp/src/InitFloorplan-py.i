@@ -17,16 +17,22 @@
 
 %typemap(typecheck,precedence=SWIG_TYPECHECK_STRING) ifp::RowParity {
   Py_ssize_t size;
-  // Part of stable abi3 for >=3.10
   const char *str = PyUnicode_AsUTF8AndSize($input, &size);
+  if (str == nullptr) {
+    PyErr_Clear();
+    SWIG_exception_fail(SWIG_TypeError, "failed to represent input string as utf-8");
+  }
   $1 = strcasecmp(str, "NONE") != 0 || strcasecmp(str, "EVEN") != 0 || strcasecmp(str, "ODD") != 0;
 }
 
 %typemap(in) ifp::RowParity
 {
   Py_ssize_t size;
-  // Part of stable abi3 for >=3.10
   const char *str = PyUnicode_AsUTF8AndSize($input, &size);
+  if (str == nullptr) {
+    PyErr_Clear();
+    SWIG_exception_fail(SWIG_TypeError, "failed to represent input value as utf-8 string");
+  }
 
   if (strcasecmp(str, "NONE") == 0) {
     $1 = ifp::RowParity::kNone;

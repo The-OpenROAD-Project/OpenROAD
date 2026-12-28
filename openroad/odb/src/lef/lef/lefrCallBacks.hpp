@@ -101,6 +101,7 @@ class lefrCallbacks
   lefrStringCbkFnType VersionStrCbk{nullptr};
   lefrViaCbkFnType ViaCbk{nullptr};
   lefrViaRuleCbkFnType ViaRuleCbk{nullptr};
+  lefrVoidCbkFnType UnusedCbk{nullptr};
 };
 
 extern lefrCallbacks* lefCallbacks;

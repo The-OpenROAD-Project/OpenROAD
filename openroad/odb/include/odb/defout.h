@@ -4,6 +4,7 @@
 #pragma once
 
 #include <memory>
+#include <ostream>
 
 namespace utl {
 class Logger;
@@ -37,6 +38,7 @@ class DefOut
   void setVersion(Version v);  // default is 5.8
 
   bool writeBlock(dbBlock* block, const char* def_file);
+  bool writeBlock(dbBlock* block, std::ostream& stream);
 
  private:
   class Impl;

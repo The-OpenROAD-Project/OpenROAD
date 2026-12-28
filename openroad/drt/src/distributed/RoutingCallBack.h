@@ -22,10 +22,10 @@
 #include "dr/FlexDR.h"
 #include "drt-global.h"
 #include "drt/TritonRoute.h"
-#include "dst/Distributed.h"
-#include "dst/JobCallBack.h"
-#include "dst/JobMessage.h"
 #include "omp.h"
+#include "openroad/dst/Distributed.h"
+#include "openroad/dst/JobCallBack.h"
+#include "openroad/dst/JobMessage.h"
 #include "pa/FlexPA.h"
 #include "utl/Logger.h"
 #include "utl/exception.h"
@@ -75,7 +75,7 @@ class RoutingCallBack : public dst::JobCallBack
              router_->runDRWorker(workers.at(i).second, &via_data_)};
 #pragma omp critical
       {
-        results.push_back(result);
+        results.push_back(std::move(result));
         ++cnt;
         if (cnt * 1.0 / size >= prev_perc / 100.0 + 0.1 && prev_perc < 90) {
           prev_perc += 10;

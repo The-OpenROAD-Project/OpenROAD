@@ -411,7 +411,7 @@ void ThreeDBlox::createChiplet(const ChipletDef& chiplet)
           529,
           "3DBV Parser Error: Multiple tech LEF files are not supported");
     }
-    auto tech_file = chiplet.external.tech_lef_files[0];
+    const auto& tech_file = chiplet.external.tech_lef_files[0];
     auto tech_name = getFileName(tech_file);
     odb::lefin lef_reader(db_, logger_, false);
     tech = db_->findTech(tech_name.c_str());
@@ -765,7 +765,7 @@ dbChipRegionInst* ThreeDBlox::resolvePath(const std::string& path,
   std::string region_name = last_part.substr(regions_pos + 9);
 
   // Replace the last part with just the chip instance name
-  path_parts.back() = last_chip_inst;
+  path_parts.back() = std::move(last_chip_inst);
 
   // Traverse hierarchy and find region
   path_insts.reserve(path_parts.size());
@@ -796,8 +796,8 @@ dbChipRegionInst* ThreeDBlox::resolvePath(const std::string& path,
 }
 void ThreeDBlox::createConnection(const Connection& connection)
 {
-  auto top_path = connection.top;
-  auto bottom_path = connection.bot;
+  const auto& top_path = connection.top;
+  const auto& bottom_path = connection.bot;
   std::vector<dbChipInst*> top_region_path;
   std::vector<dbChipInst*> bottom_region_path;
   auto top_region = resolvePath(top_path, top_region_path);
@@ -898,12 +898,7 @@ void ThreeDBlox::readBMap(const std::string& bmap_file)
     dbBPin* pin = dbBPin::create(bterm);
     Rect shape = pin_info.rect;
     xform.apply(shape);
-    dbBox::create(pin,
-                  pin_info.layer,
-                  shape.xMin(),
-                  shape.yMin(),
-                  shape.xMax(),
-                  shape.yMax());
+    dbBox::create(pin, pin_info.layer, shape);
     pin->setPlacementStatus(odb::dbPlacementStatus::FIRM);
   }
 }

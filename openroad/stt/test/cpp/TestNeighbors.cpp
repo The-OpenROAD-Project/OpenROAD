@@ -24,7 +24,7 @@ vector<Neighbors> bruteForceNeighbors(const vector<Point>& pts)
   const int count = pts.size();
   vector<int> rep(count);
   for (int i = 0; i < count; ++i) {
-    rep[i] = std::find(pts.begin(), pts.end(), pts[i]) - pts.begin();
+    rep[i] = std::ranges::find(pts, pts[i]) - pts.begin();
   }
 
   vector<Neighbors> neighbors(count);
@@ -52,7 +52,7 @@ vector<Neighbors> bruteForceNeighbors(const vector<Point>& pts)
     }
   }
   for (Neighbors& pt_neighbors : neighbors) {
-    std::sort(pt_neighbors.begin(), pt_neighbors.end());
+    std::ranges::sort(pt_neighbors);
   }
   return neighbors;
 }
@@ -68,12 +68,13 @@ size_t countEntries(const vector<Neighbors>& neighbors)
 
 TEST(Neighbors, MatchesBruteForceWithTies)
 {
-  std::mt19937 rng(1);
+  std::mt19937 rng(1);  // NOLINT(bugprone-random-generator-seed)
   for (int trial = 0; trial < 20000; ++trial) {
     const int count = 1 + rng() % 14;
     const int x_range = 1 + rng() % 6;
     const int y_range = 1 + rng() % 6;
     vector<Point> pts;
+    pts.reserve(count);
     for (int i = 0; i < count; ++i) {
       pts.emplace_back(rng() % x_range, rng() % y_range);
     }
@@ -84,7 +85,7 @@ TEST(Neighbors, MatchesBruteForceWithTies)
 
 TEST(Neighbors, MatchesBruteForceGeneralPosition)
 {
-  std::mt19937 rng(2);
+  std::mt19937 rng(2);  // NOLINT(bugprone-random-generator-seed)
   for (int trial = 0; trial < 500; ++trial) {
     const int count = 2 + rng() % 60;
     vector<int> xs(count);
@@ -96,6 +97,7 @@ TEST(Neighbors, MatchesBruteForceGeneralPosition)
     std::shuffle(xs.begin(), xs.end(), rng);
     std::shuffle(ys.begin(), ys.end(), rng);
     vector<Point> pts;
+    pts.reserve(count);
     for (int i = 0; i < count; ++i) {
       pts.emplace_back(xs[i] * 7, ys[i] * 3);
     }
@@ -136,6 +138,7 @@ TEST(Neighbors, ColumnBesideStaircase)
   // staircase point only sees the column point in its row.
   constexpr int kCount = 500;
   vector<Point> pts;
+  pts.reserve(2 * static_cast<size_t>(kCount));
   for (int i = 0; i < kCount; ++i) {
     pts.emplace_back(0, i);
   }

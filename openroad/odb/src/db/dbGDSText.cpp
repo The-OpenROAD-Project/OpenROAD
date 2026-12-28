@@ -23,7 +23,6 @@ template class dbTable<_dbGDSText>;
 
 bool _dbGDSText::operator==(const _dbGDSText& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (layer_ != rhs.layer_) {
     return false;
   }
@@ -38,7 +37,6 @@ bool _dbGDSText::operator==(const _dbGDSText& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbGDSText::operator<(const _dbGDSText& rhs) const
@@ -76,7 +74,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbGDSText& obj)
   return stream;
 }
 
-void _dbGDSText::collectMemInfo(MemInfo& info)
+void _dbGDSText::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -179,26 +177,26 @@ const std::string& dbGDSText::getText() const
 const std::vector<std::pair<std::int16_t, std::string>>&
 dbGDSText::getPropattr() const
 {
-  auto* obj = (_dbGDSText*) this;
+  auto* obj = impl(this);
   return obj->propattr_;
 }
 
 void dbGDSText::addPropattr(std::int16_t type, const std::string& value)
 {
-  auto* obj = (_dbGDSText*) this;
+  auto* obj = impl(this);
   obj->propattr_.emplace_back(type, value);
 }
 
 dbGDSText* dbGDSText::create(dbGDSStructure* structure)
 {
-  auto* obj = (_dbGDSStructure*) structure;
-  return (dbGDSText*) obj->texts_->create();
+  auto* obj = impl(structure);
+  return pub(obj->texts_->create());
 }
 
 void dbGDSText::destroy(dbGDSText* text)
 {
-  auto* obj = (_dbGDSText*) text;
-  auto* structure = (_dbGDSStructure*) obj->getOwner();
+  auto* obj = impl(text);
+  auto* structure = static_cast<_dbGDSStructure*>(obj->getOwner());
   structure->texts_->destroy(obj);
 }
 // User Code End dbGDSTextPublicMethods

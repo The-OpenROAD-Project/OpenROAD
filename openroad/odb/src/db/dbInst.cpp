@@ -50,6 +50,7 @@ namespace odb {
 
 template class dbTable<_dbInst>;
 
+namespace {
 class sortMTerm
 {
  public:
@@ -64,7 +65,7 @@ class sortITerm
   _dbBlock* block_;
 
  public:
-  sortITerm(_dbBlock* block) { block_ = block; }
+  explicit sortITerm(_dbBlock* block) { block_ = block; }
 
   bool operator()(uint32_t it1, uint32_t it2)
   {
@@ -73,14 +74,15 @@ class sortITerm
     return iterm1->flags_.mterm_idx < iterm2->flags_.mterm_idx;
   }
 };
+}  // namespace
 
 void _dbInst::setInstBBox(_dbInst* inst)
 {
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   _dbBox* box = block->box_tbl_->getPtr(inst->bbox_);
   block->remove_rect(box->shape_.rect);
 
-  dbMaster* master = ((dbInst*) inst)->getMaster();
+  dbMaster* master = pub(inst)->getMaster();
   master->getPlacementBoundary(box->shape_.rect);
   dbTransform transform(inst->flags_.orient, Point(inst->x_, inst->y_));
   transform.apply(box->shape_.rect);
@@ -141,13 +143,13 @@ _dbInst::_dbInst(_dbDatabase*, const _dbInst& i)
 _dbInst::~_dbInst()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
 dbOStream& operator<<(dbOStream& stream, const _dbInst& inst)
 {
-  uint32_t* bit_field = (uint32_t*) &inst.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&inst.flags_);
   stream << *bit_field;
   stream << inst.name_;
   stream << inst.x_;
@@ -175,7 +177,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbInst& inst)
 
 dbIStream& operator>>(dbIStream& stream, _dbInst& inst)
 {
-  uint32_t* bit_field = (uint32_t*) &inst.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&inst.flags_);
   stream >> *bit_field;
   stream >> inst.name_;
   stream >> inst.x_;
@@ -341,26 +343,26 @@ bool _dbInst::operator==(const _dbInst& rhs) const
 
 std::string dbInst::getName() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return inst->name_;
 }
 
 const char* dbInst::getConstName() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return inst->name_;
 }
 
-bool dbInst::isNamed(const char* name)
+bool dbInst::isNamed(const char* name) const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return strcmp(inst->name_, name) == 0;
 }
 
 bool dbInst::rename(const char* name)
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
 
   if (block->inst_hash_.hasMember(name)) {
     return false;
@@ -380,16 +382,9 @@ bool dbInst::rename(const char* name)
 
   std::string old_name(inst->name_);
   block->inst_hash_.remove(inst);
-  dbModule* module = getModule();
-  if (module) {
-    ((_dbModule*) module)->dbinst_hash_.erase(old_name);
-  }
-  free((void*) inst->name_);
+  free(inst->name_);
   inst->name_ = safe_strdup(name);
   block->inst_hash_.insert(inst);
-  if (module) {
-    ((_dbModule*) module)->dbinst_hash_[name] = dbId<_dbInst>(inst->getOID());
-  }
 
   for (dbBlockCallBackObj* cb : block->callbacks_) {
     cb->inDbPostInstRename(this, old_name.c_str());
@@ -398,16 +393,16 @@ bool dbInst::rename(const char* name)
   return true;
 }
 
-Point dbInst::getOrigin()
+Point dbInst::getOrigin() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return {inst->x_, inst->y_};
 }
 
 void dbInst::setOrigin(int x, int y)
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   int prev_x = inst->x_;
   int prev_y = inst->y_;
   const auto placement_status = getPlacementStatus();
@@ -440,18 +435,17 @@ void dbInst::setOrigin(int x, int y)
              y);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(inst->getObjectType());
-    block->journal_->pushParam(inst->getId());
-    block->journal_->pushParam(_dbInst::kOrigin);
-    block->journal_->pushParam(prev_x);
-    block->journal_->pushParam(prev_y);
-    block->journal_->pushParam(inst->x_);
-    block->journal_->pushParam(inst->y_);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            inst->getObjectType(),
+                            inst->getId(),
+                            _dbInst::kOrigin,
+                            prev_x,
+                            prev_y,
+                            inst->x_,
+                            inst->y_);
   }
 
-  block->flags_.valid_bbox = 0;
+  block->invalidate_bbox();
   for (auto callback : block->callbacks_) {
     callback->inDbPostMoveInst(this);
   }
@@ -467,8 +461,8 @@ void dbInst::setLocationOrient(dbOrientType orient)
 
 void dbInst::getLocation(int& x, int& y) const
 {
-  const _dbInst* inst = (const _dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  const _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   _dbBox* bbox = block->box_tbl_->getPtr(inst->bbox_);
   x = bbox->shape_.rect.xMin();
   y = bbox->shape_.rect.yMin();
@@ -492,16 +486,16 @@ void dbInst::setLocation(int x, int y)
   setOrigin(x - bbox.xMin(), y - bbox.yMin());
 }
 
-dbBox* dbInst::getBBox()
+dbBox* dbInst::getBBox() const
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
-  return (dbBox*) block->box_tbl_->getPtr(inst->bbox_);
+  const _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
+  return pub(block->box_tbl_->getPtr(inst->bbox_));
 }
 
-dbOrientType dbInst::getOrient()
+dbOrientType dbInst::getOrient() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return dbOrientType(inst->flags_.orient);
 }
 
@@ -510,8 +504,8 @@ void dbInst::setOrient(dbOrientType orient)
   if (orient == getOrient()) {
     return;
   }
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
 
   if (getPlacementStatus().isFixed()) {
     inst->getLogger()->error(
@@ -541,22 +535,22 @@ void dbInst::setOrient(dbOrientType orient)
         this, _dbInst::kFlags, prev_flags, flagsToUInt(inst));
   }
 
-  block->flags_.valid_bbox = 0;
+  block->invalidate_bbox();
   for (auto callback : block->callbacks_) {
     callback->inDbPostMoveInst(this);
   }
 }
 
-dbPlacementStatus dbInst::getPlacementStatus()
+dbPlacementStatus dbInst::getPlacementStatus() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return dbPlacementStatus(inst->flags_.status);
 }
 
 void dbInst::setPlacementStatus(dbPlacementStatus status)
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
 
   if (inst->flags_.status == status) {
     return;
@@ -568,7 +562,7 @@ void dbInst::setPlacementStatus(dbPlacementStatus status)
 
   uint32_t prev_flags = flagsToUInt(inst);
   inst->flags_.status = status.getValue();
-  block->flags_.valid_bbox = 0;
+  block->invalidate_bbox();
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -584,9 +578,9 @@ void dbInst::setPlacementStatus(dbPlacementStatus status)
   }
 }
 
-dbTransform dbInst::getTransform()
+dbTransform dbInst::getTransform() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return dbTransform(inst->flags_.orient, Point(inst->x_, inst->y_));
 }
 
@@ -597,7 +591,7 @@ void dbInst::setTransform(const dbTransform& t)
   setOrigin(offset.x(), offset.y());
 }
 
-static void getParentTransform(dbInst* inst, dbTransform& t)
+static void getParentTransform(const dbInst* inst, dbTransform& t)
 {
   dbInst* parent = inst->getParent();
 
@@ -611,7 +605,7 @@ static void getParentTransform(dbInst* inst, dbTransform& t)
   }
 }
 
-void dbInst::getHierTransform(dbTransform& t)
+void dbInst::getHierTransform(dbTransform& t) const
 {
   getParentTransform(this, t);
   dbTransform x = getTransform();
@@ -619,14 +613,14 @@ void dbInst::getHierTransform(dbTransform& t)
   t = x;
 }
 
-bool dbInst::getEcoCreate()
+bool dbInst::getEcoCreate() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return inst->flags_.eco_create;
 }
 void dbInst::setEcoCreate(bool v)
 {
-  _dbInst* inst = (_dbInst*) this;
+  _dbInst* inst = impl(this);
   // _dbBlock * block = (_dbBlock *) getOwner();
   // uint32_t prev_flags = flagsToUInt(inst);
   if (v) {
@@ -635,14 +629,14 @@ void dbInst::setEcoCreate(bool v)
     inst->flags_.eco_create = 0;
   }
 }
-bool dbInst::getEcoDestroy()
+bool dbInst::getEcoDestroy() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return inst->flags_.eco_destroy;
 }
 void dbInst::setEcoDestroy(bool v)
 {
-  _dbInst* inst = (_dbInst*) this;
+  _dbInst* inst = impl(this);
   // _dbBlock * block = (_dbBlock *) getOwner();
   // uint32_t prev_flags = flagsToUInt(inst);
   if (v) {
@@ -651,14 +645,14 @@ void dbInst::setEcoDestroy(bool v)
     inst->flags_.eco_destroy = 0;
   }
 }
-bool dbInst::getEcoModify()
+bool dbInst::getEcoModify() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return inst->flags_.eco_modify;
 }
 void dbInst::setEcoModify(bool v)
 {
-  _dbInst* inst = (_dbInst*) this;
+  _dbInst* inst = impl(this);
   // _dbBlock * block = (_dbBlock *) getOwner();
   // uint32_t prev_flags = flagsToUInt(inst);
   if (v) {
@@ -667,16 +661,16 @@ void dbInst::setEcoModify(bool v)
     inst->flags_.eco_modify = 0;
   }
 }
-bool dbInst::getUserFlag1()
+bool dbInst::getUserFlag1() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return inst->flags_.user_flag_1 == 1;
 }
 
 void dbInst::setUserFlag1()
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   uint32_t prev_flags = flagsToUInt(inst);
   inst->flags_.user_flag_1 = 1;
 
@@ -688,8 +682,8 @@ void dbInst::setUserFlag1()
 
 void dbInst::clearUserFlag1()
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   uint32_t prev_flags = flagsToUInt(inst);
   inst->flags_.user_flag_1 = 0;
 
@@ -699,16 +693,16 @@ void dbInst::clearUserFlag1()
   }
 }
 
-bool dbInst::getUserFlag2()
+bool dbInst::getUserFlag2() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return inst->flags_.user_flag_2 == 1;
 }
 
 void dbInst::setUserFlag2()
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   uint32_t prev_flags = flagsToUInt(inst);
   inst->flags_.user_flag_2 = 1;
 
@@ -720,8 +714,8 @@ void dbInst::setUserFlag2()
 
 void dbInst::clearUserFlag2()
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   uint32_t prev_flags = flagsToUInt(inst);
   inst->flags_.user_flag_2 = 0;
 
@@ -731,16 +725,16 @@ void dbInst::clearUserFlag2()
   }
 }
 
-bool dbInst::getUserFlag3()
+bool dbInst::getUserFlag3() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return inst->flags_.user_flag_3 == 1;
 }
 
 void dbInst::setUserFlag3()
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   uint32_t prev_flags = flagsToUInt(inst);
   inst->flags_.user_flag_3 = 1;
 
@@ -752,8 +746,8 @@ void dbInst::setUserFlag3()
 
 void dbInst::clearUserFlag3()
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   uint32_t prev_flags = flagsToUInt(inst);
   inst->flags_.user_flag_3 = 0;
 
@@ -765,29 +759,29 @@ void dbInst::clearUserFlag3()
 
 void dbInst::setDoNotTouch(bool v)
 {
-  _dbInst* inst = (_dbInst*) this;
+  _dbInst* inst = impl(this);
   inst->flags_.dont_touch = v;
 }
 
-bool dbInst::isDoNotTouch()
+bool dbInst::isDoNotTouch() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return inst->flags_.dont_touch == 1;
 }
 
 dbBlock* dbInst::getBlock() const
 {
-  return (dbBlock*) getImpl()->getOwner();
+  return static_cast<dbBlock*>(getImpl()->getOwner());
 }
 
 dbMaster* dbInst::getMaster() const
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  const _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   _dbInstHdr* inst_hdr = block->inst_hdr_tbl_->getPtr(inst->inst_hdr_);
   _dbDatabase* db = inst->getDatabase();
   _dbLib* lib = db->lib_tbl_->getPtr(inst_hdr->lib_);
-  return (dbMaster*) lib->master_tbl_->getPtr(inst_hdr->master_);
+  return pub(lib->master_tbl_->getPtr(inst_hdr->master_));
 }
 
 bool dbInst::isBlock() const
@@ -812,8 +806,8 @@ bool dbInst::isEndCap() const
 
 dbScanInst* dbInst::getScanInst() const
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  const _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   auto itr = block->inst_scan_inst_map_.find(inst->getId());
 
   if (itr == block->inst_scan_inst_map_.end()) {
@@ -823,22 +817,22 @@ dbScanInst* dbInst::getScanInst() const
   dbId<_dbScanInst> scan_inst_id = itr->second;
   _dbScanInst* scan_inst = block->scan_inst_tbl_->getPtr(scan_inst_id);
 
-  return (dbScanInst*) scan_inst;
+  return pub(scan_inst);
 }
 
 dbSet<dbITerm> dbInst::getITerms() const
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  const _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   return dbSet<dbITerm>(inst, block->inst_iterm_itr_);
 }
 
-dbITerm* dbInst::findITerm(const char* name)
+dbITerm* dbInst::findITerm(const char* terminal_name) const
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  const _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   dbMaster* master = getMaster();
-  _dbMTerm* mterm = (_dbMTerm*) master->findMTerm((dbBlock*) block, name);
+  _dbMTerm* mterm = impl(master->findMTerm(pub(block), terminal_name));
 
   if (mterm == nullptr) {
     return nullptr;
@@ -853,72 +847,72 @@ dbITerm* dbInst::findITerm(const char* name)
   if (!id.isValid()) {
     return nullptr;
   }
-  return (dbITerm*) block->iterm_tbl_->getPtr(id);
+  return pub(block->iterm_tbl_->getPtr(id));
 }
 
-dbRegion* dbInst::getRegion()
+dbRegion* dbInst::getRegion() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
 
   if (inst->region_ == 0) {
     return nullptr;
   }
 
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   _dbRegion* r = block->region_tbl_->getPtr(inst->region_);
-  return (dbRegion*) r;
+  return pub(r);
 }
 
-dbModule* dbInst::getModule()
+dbModule* dbInst::getModule() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
 
   if (inst->module_ == 0) {
     return nullptr;
   }
 
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   _dbModule* module = block->module_tbl_->getPtr(inst->module_);
-  return (dbModule*) module;
+  return pub(module);
 }
 
-dbGroup* dbInst::getGroup()
+dbGroup* dbInst::getGroup() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
 
   if (inst->group_ == 0) {
     return nullptr;
   }
 
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   _dbGroup* group = block->group_tbl_->getPtr(inst->group_);
-  return (dbGroup*) group;
+  return pub(group);
 }
 
-dbBox* dbInst::getHalo()
+dbBox* dbInst::getHalo() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
 
   if (inst->halo_ == 0) {
     return nullptr;
   }
 
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   _dbBox* b = block->box_tbl_->getPtr(inst->halo_);
 
-  return (dbBox*) b;
+  return pub(b);
 }
 
-Rect dbInst::getTransformedHalo()
+Rect dbInst::getTransformedHalo() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   Rect halo = Rect();
 
   if (inst->halo_ == 0) {
     return halo;
   }
 
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   _dbBox* b = block->box_tbl_->getPtr(inst->halo_);
 
   Rect rect = b->shape_.rect;
@@ -948,8 +942,8 @@ void dbInst::setHalo(int left, int bottom, int right, int top, bool is_soft)
   halo->setSoft(is_soft);
 }
 
-void dbInst::getConnectivity(std::vector<dbInst*>& result,
-                             dbSigType::Value type)
+void dbInst::getConnectivity(std::vector<dbInst*>& neighbors,
+                             dbSigType::Value value) const
 {
   for (dbITerm* iterm : getITerms()) {
     dbNet* net = iterm->getNet();
@@ -958,7 +952,7 @@ void dbInst::getConnectivity(std::vector<dbInst*>& result,
       continue;
     }
 
-    if ((net != nullptr) && (((_dbNet*) net)->flags_.sig_type != type)) {
+    if ((net != nullptr) && (impl(net)->flags_.sig_type != value)) {
       continue;
     }
 
@@ -966,17 +960,17 @@ void dbInst::getConnectivity(std::vector<dbInst*>& result,
       dbInst* inst = net_iterm->getInst();
 
       if (inst != this) {
-        result.push_back(inst);
+        neighbors.push_back(inst);
       }
     }
   }
 
-  utl::sort_and_unique(result);
+  utl::sort_and_unique(neighbors);
 }
 
 bool dbInst::resetHierarchy(bool verbose)
 {
-  _dbInst* inst = (_dbInst*) this;
+  _dbInst* inst = impl(this);
 
   if (inst->hierarchy_) {
     if (verbose) {
@@ -996,10 +990,10 @@ bool dbInst::resetHierarchy(bool verbose)
   */
   return false;
 }
-bool dbInst::bindBlock(dbBlock* block_, bool force)
+bool dbInst::bindBlock(dbBlock* block, bool force)
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) block_;
+  _dbInst* inst = impl(this);
+  _dbBlock* block_impl = impl(block);
 
   if (inst->hierarchy_) {
     getImpl()->getLogger()->warn(utl::ODB,
@@ -1014,26 +1008,26 @@ bool dbInst::bindBlock(dbBlock* block_, bool force)
     }
   }
 
-  if (block->parent_inst_) {
+  if (block_impl->parent_inst_) {
     getImpl()->getLogger()->warn(utl::ODB,
                                  40,
                                  "block already bound to an instance {}",
-                                 block->parent_inst_.id());
+                                 block_impl->parent_inst_.id());
     if (force) {
       getImpl()->getLogger()->warn(utl::ODB, 41, "Forced Initialize to 0");
-      block->parent_inst_ = 0;
+      block_impl->parent_inst_ = 0;
     } else {
       return false;
     }
   }
 
-  if (block_->getParent() != getBlock()) {
+  if (block->getParent() != getBlock()) {
     getImpl()->getLogger()->warn(
         utl::ODB, 42, "block not a direct child of instance owner");
     return false;
   }
 
-  _dbHier* hier = _dbHier::create(this, block_);
+  _dbHier* hier = _dbHier::create(this, block);
 
   // _dbHier::create fails if bterms cannot be mapped (1-to-1) to mterms
   if (hier == nullptr) {
@@ -1045,50 +1039,50 @@ bool dbInst::bindBlock(dbBlock* block_, bool force)
 
 void dbInst::unbindBlock()
 {
-  _dbInst* inst = (_dbInst*) this;
+  _dbInst* inst = impl(this);
 
   if (inst->hierarchy_) {
-    _dbBlock* block = (_dbBlock*) inst->getOwner();
+    _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
     _dbHier* hier = block->hier_tbl_->getPtr(inst->hierarchy_);
     _dbHier::destroy(hier);
   }
 }
 
-dbBlock* dbInst::getChild()
+dbBlock* dbInst::getChild() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
 
   if (inst->hierarchy_ == 0) {
     return nullptr;
   }
 
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
-  _dbChip* chip = (_dbChip*) block->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
+  _dbChip* chip = static_cast<_dbChip*>(block->getOwner());
   _dbHier* hier = block->hier_tbl_->getPtr(inst->hierarchy_);
   _dbBlock* child = chip->block_tbl_->getPtr(hier->child_block_);
-  return (dbBlock*) child;
+  return pub(child);
 }
 
-bool dbInst::isHierarchical()
+bool dbInst::isHierarchical() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return inst->hierarchy_ != 0;
 }
 
-bool dbInst::isPhysicalOnly()
+bool dbInst::isPhysicalOnly() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
 
   return inst->module_ == 0;
 }
 
-dbInst* dbInst::getParent()
+dbInst* dbInst::getParent() const
 {
-  dbBlock* block = (dbBlock*) getImpl()->getOwner();
+  dbBlock* block = static_cast<dbBlock*>(getImpl()->getOwner());
   return block->getParentInst();
 }
 
-dbSet<dbInst> dbInst::getChildren()
+dbSet<dbInst> dbInst::getChildren() const
 {
   dbBlock* child = getChild();
 
@@ -1099,53 +1093,54 @@ dbSet<dbInst> dbInst::getChildren()
   return child->getInsts();
 }
 
-int dbInst::getWeight()
+int dbInst::getWeight() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return inst->weight_;
 }
 
 void dbInst::setWeight(int weight)
 {
-  _dbInst* inst = (_dbInst*) this;
+  _dbInst* inst = impl(this);
   inst->weight_ = weight;
 }
 
-dbSourceType dbInst::getSourceType()
+dbSourceType dbInst::getSourceType() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   dbSourceType t(inst->flags_.source);
   return t;
 }
 
 void dbInst::setSourceType(dbSourceType type)
 {
-  _dbInst* inst = (_dbInst*) this;
+  _dbInst* inst = impl(this);
   inst->flags_.source = type;
 }
 
-dbITerm* dbInst::getITerm(dbMTerm* mterm_)
+dbITerm* dbInst::getITerm(dbMTerm* mterm) const
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
-  _dbMTerm* mterm = (_dbMTerm*) mterm_;
-  _dbITerm* iterm = block->iterm_tbl_->getPtr(inst->iterms_[mterm->order_id_]);
-  return (dbITerm*) iterm;
+  const _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
+  _dbMTerm* mterm_impl = impl(mterm);
+  _dbITerm* iterm
+      = block->iterm_tbl_->getPtr(inst->iterms_[mterm_impl->order_id_]);
+  return pub(iterm);
 }
-dbITerm* dbInst::getITerm(uint32_t mterm_order_id)
+dbITerm* dbInst::getITerm(uint32_t mterm_order_id) const
 {
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  const _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   _dbITerm* iterm = block->iterm_tbl_->getPtr(inst->iterms_[mterm_order_id]);
-  return (dbITerm*) iterm;
+  return pub(iterm);
 }
-bool dbInst::swapMaster(dbMaster* new_master_)
+bool dbInst::swapMaster(dbMaster* master)
 {
-  const char* newMasterName = new_master_->getConstName();
+  const char* newMasterName = master->getConstName();
   const char* oldMasterName = this->getMaster()->getConstName();
 
-  _dbInst* inst = (_dbInst*) this;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbInst* inst = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
   dbMaster* old_master_ = getMaster();
 
   if (inst->flags_.dont_touch) {
@@ -1177,20 +1172,19 @@ bool dbInst::swapMaster(dbMaster* new_master_)
 
   if (block->journal_) {
     dbLib* old_lib = old_master_->getLib();
-    dbLib* new_lib = new_master_->getLib();
-    block->journal_->beginAction(dbJournal::kSwapObject);
-    block->journal_->pushParam(dbInstObj);
-    block->journal_->pushParam(inst->getId());
-    block->journal_->pushParam(old_lib->getId());
-    block->journal_->pushParam(old_master_->getId());
-    block->journal_->pushParam(new_lib->getId());
-    block->journal_->pushParam(new_master_->getId());
-    block->journal_->pushAccessPoints(dbJournal::getAccessPoints(this));
-    block->journal_->endAction();
+    dbLib* new_lib = master->getLib();
+    block->journal_->record(dbJournal::kSwapObject,
+                            dbInstObj,
+                            inst->getId(),
+                            old_lib->getId(),
+                            old_master_->getId(),
+                            new_lib->getId(),
+                            master->getId(),
+                            dbJournal::getAccessPoints(this));
   }
 
   for (auto cb : block->callbacks_) {
-    cb->inDbInstSwapMasterBefore(this, new_master_);
+    cb->inDbInstSwapMasterBefore(this, master);
   }
 
   //
@@ -1198,14 +1192,14 @@ bool dbInst::swapMaster(dbMaster* new_master_)
   //
   std::vector<_dbMTerm*> new_terms;
 
-  for (dbMTerm* mterm : new_master_->getMTerms()) {
-    new_terms.push_back((_dbMTerm*) mterm);
+  for (dbMTerm* mterm : master->getMTerms()) {
+    new_terms.push_back(impl(mterm));
   }
 
   std::vector<_dbMTerm*> old_terms;
 
   for (dbMTerm* mterm : old_master_->getMTerms()) {
-    old_terms.push_back((_dbMTerm*) mterm);
+    old_terms.push_back(impl(mterm));
   }
 
   if (old_terms.size() != new_terms.size()) {
@@ -1248,29 +1242,26 @@ bool dbInst::swapMaster(dbMaster* new_master_)
 
   // Clear preferred APs before the ITerms are remapped to the new master.
   for (const uint32_t iterm_id : inst->iterms_) {
-    dbITerm* iterm = (dbITerm*) block->iterm_tbl_->getPtr(iterm_id);
+    dbITerm* iterm = pub(block->iterm_tbl_->getPtr(iterm_id));
     iterm->clearPrefAccessPoints();
   }
   inst->pin_access_idx_ = -1;
 
   // remove reference to inst_hdr
-  _dbInstHdr* old_inst_hdr
-      = block->inst_hdr_hash_.find(((_dbMaster*) old_master_)->id_);
+  _dbInstHdr* old_inst_hdr = block->inst_hdr_hash_.find(impl(old_master_)->id_);
   old_inst_hdr->inst_cnt_--;
 
   // delete the old-inst-hdr if required
   if (old_inst_hdr->inst_cnt_ == 0) {
-    dbInstHdr::destroy((dbInstHdr*) old_inst_hdr);
+    dbInstHdr::destroy(pub(old_inst_hdr));
   }
 
   // add reference to new inst_hdr
-  _dbInstHdr* new_inst_hdr
-      = block->inst_hdr_hash_.find(((_dbMaster*) new_master_)->id_);
+  _dbInstHdr* new_inst_hdr = block->inst_hdr_hash_.find(impl(master)->id_);
 
   // create a new inst-hdr if needed
   if (new_inst_hdr == nullptr) {
-    new_inst_hdr
-        = (_dbInstHdr*) dbInstHdr::create((dbBlock*) block, new_master_);
+    new_inst_hdr = impl(dbInstHdr::create(pub(block), master));
   }
 
   new_inst_hdr->inst_cnt_++;
@@ -1282,7 +1273,7 @@ bool dbInst::swapMaster(dbMaster* new_master_)
   // The next two steps invalidates any dbSet<dbITerm> iterators.
 
   // 1) update the iterm-mterm-idx and cached mterm pointer
-  _dbMaster* new_master = (_dbMaster*) new_master_;
+  _dbMaster* new_master = impl(master);
   uint32_t cnt = inst->iterms_.size();
 
   uint32_t i;
@@ -1308,26 +1299,26 @@ bool dbInst::swapMaster(dbMaster* new_master_)
 
 void dbInst::setPinAccessIdx(uint32_t idx)
 {
-  _dbInst* inst = (_dbInst*) this;
+  _dbInst* inst = impl(this);
   inst->pin_access_idx_ = idx;
 }
 
 uint32_t dbInst::getPinAccessIdx() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   return inst->pin_access_idx_;
 }
 
 dbChipBump* dbInst::getChipBump() const
 {
-  _dbInst* inst = (_dbInst*) this;
+  const _dbInst* inst = impl(this);
   if (inst->bump_ == 0) {
     return nullptr;
   }
-  _dbChip* chip = (_dbChip*) getBlock()->getChip();
+  _dbChip* chip = impl(getBlock()->getChip());
   _dbChipRegion* chip_region
-      = (_dbChipRegion*) chip->chip_region_tbl_->getPtr(inst->chip_region_);
-  return (dbChipBump*) chip_region->chip_bump_tbl_->getPtr(inst->bump_);
+      = chip->chip_region_tbl_->getPtr(inst->chip_region_);
+  return pub(chip_region->chip_bump_tbl_->getPtr(inst->bump_));
 }
 
 dbInst* dbInst::create(dbBlock* block,
@@ -1339,73 +1330,71 @@ dbInst* dbInst::create(dbBlock* block,
   return create(block, master, name, nullptr, physical_only, parent_module);
 }
 
-dbInst* dbInst::create(dbBlock* block_,
-                       dbMaster* master_,
-                       const char* name_,
+dbInst* dbInst::create(dbBlock* block,
+                       dbMaster* master,
+                       const char* name,
                        dbRegion* region,
                        bool physical_only,
                        dbModule* parent_module)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  if (block->inst_hash_.hasMember(name_)) {
+  _dbBlock* block_impl = impl(block);
+  if (block_impl->inst_hash_.hasMember(name)) {
     return nullptr;
   }
 
-  _dbMaster* master = (_dbMaster*) master_;
-  _dbInstHdr* inst_hdr = block->inst_hdr_hash_.find(master->id_);
+  _dbMaster* master_impl = impl(master);
+  _dbInstHdr* inst_hdr = block_impl->inst_hdr_hash_.find(master_impl->id_);
   if (inst_hdr == nullptr) {
-    inst_hdr
-        = (_dbInstHdr*) dbInstHdr::create((dbBlock*) block, (dbMaster*) master);
+    inst_hdr = impl(dbInstHdr::create(pub(block_impl), pub(master_impl)));
   }
 
-  _dbInst* inst_impl = block->inst_tbl_->create();
+  _dbInst* inst_impl = block_impl->inst_tbl_->create();
   dbInst* inst = reinterpret_cast<dbInst*>(inst_impl);
 
-  if (block->journal_) {
-    dbLib* lib = master_->getLib();
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbInstObj);
-    block->journal_->pushParam(lib->getId());
-    block->journal_->pushParam(master_->getId());
-    block->journal_->pushParam(name_);
-    // need to add dbModNet
-    // dbModule (scope)
-    block->journal_->pushParam(inst_impl->getOID());
-    block->journal_->endAction();
+  if (block_impl->journal_) {
+    dbLib* lib = master->getLib();
+    block_impl->journal_->record(dbJournal::kCreateObject,
+                                 dbInstObj,
+                                 lib->getId(),
+                                 master->getId(),
+                                 name,
+                                 // need to add dbModNet
+                                 // dbModule (scope)
+                                 inst_impl->getOID());
   }
 
-  inst_impl->name_ = safe_strdup(name_);
+  inst_impl->name_ = safe_strdup(name);
   inst_impl->inst_hdr_ = inst_hdr->getOID();
-  block->inst_hash_.insert(inst_impl);
+  block_impl->inst_hash_.insert(inst_impl);
   inst_hdr->inst_cnt_++;
 
-  debugPrint(block->getImpl()->getLogger(),
+  debugPrint(block_impl->getImpl()->getLogger(),
              utl::ODB,
              "DB_EDIT",
              1,
              "EDIT: create {} master '{}'",
              inst->getDebugName(),
-             master_->getName());
+             master->getName());
 
   // create the iterms
   uint32_t mterm_cnt = inst_hdr->mterms_.size();
   inst_impl->iterms_.resize(mterm_cnt);
 
-  for (int i = 0; i < mterm_cnt; ++i) {
-    _dbITerm* iterm = block->iterm_tbl_->create();
+  for (uint32_t i = 0; i < mterm_cnt; ++i) {
+    _dbITerm* iterm = block_impl->iterm_tbl_->create();
     inst_impl->iterms_[i] = iterm->getOID();
     iterm->flags_.mterm_idx = i;
     iterm->inst_ = inst_impl->getOID();
-    iterm->mterm_ = master->mterm_tbl_->getPtr(inst_hdr->mterms_[i]);
+    iterm->mterm_ = master_impl->mterm_tbl_->getPtr(inst_hdr->mterms_[i]);
   }
 
-  _dbBox* box = block->box_tbl_->create();
-  box->shape_.rect.init(0, 0, master->width_, master->height_);
+  _dbBox* box = block_impl->box_tbl_->create();
+  box->shape_.rect.init(0, 0, master_impl->width_, master_impl->height_);
   box->flags_.owner_type = dbBoxOwner::INST;
   box->owner_ = inst_impl->getOID();
   inst_impl->bbox_ = box->getOID();
 
-  block->add_rect(box->shape_.rect);
+  block_impl->add_rect(box->shape_.rect);
 
   inst_impl->flags_.physical_only = physical_only;
 
@@ -1413,27 +1402,27 @@ dbInst* dbInst::create(dbBlock* block_,
   bool parent_is_top = parent_module == nullptr || parent_module->isTop();
   if (!physical_only || parent_is_top) {
     if (parent_module) {
-      parent_module->addInst((dbInst*) inst_impl);
+      parent_module->addInst(pub(inst_impl));
     } else {
-      block_->getTopModule()->addInst((dbInst*) inst_impl);
+      block->getTopModule()->addInst(pub(inst_impl));
     }
   }
 
   if (region) {
-    region->addInst((dbInst*) inst_impl);
+    region->addInst(pub(inst_impl));
   }
-  for (dbBlockCallBackObj* cb : block->callbacks_) {
-    cb->inDbInstCreate((dbInst*) inst_impl);
+  for (dbBlockCallBackObj* cb : block_impl->callbacks_) {
+    cb->inDbInstCreate(pub(inst_impl));
   }
 
-  for (int i = 0; i < mterm_cnt; ++i) {
-    _dbITerm* iterm = block->iterm_tbl_->getPtr(inst_impl->iterms_[i]);
-    for (dbBlockCallBackObj* cb : block->callbacks_) {
-      cb->inDbITermCreate((dbITerm*) iterm);
+  for (uint32_t i = 0; i < mterm_cnt; ++i) {
+    _dbITerm* iterm = block_impl->iterm_tbl_->getPtr(inst_impl->iterms_[i]);
+    for (dbBlockCallBackObj* cb : block_impl->callbacks_) {
+      cb->inDbITermCreate(pub(iterm));
     }
   }
 
-  return (dbInst*) inst_impl;
+  return pub(inst_impl);
 }
 
 dbInst* dbInst::create(dbBlock* top_block,
@@ -1503,7 +1492,7 @@ dbInst* dbInst::makeUniqueDbInst(dbBlock* block,
   }
 
   std::unordered_map<std::string, int>& name_id_map
-      = ((_dbBlock*) block)->inst_name_id_map_;
+      = impl(block)->inst_name_id_map_;
   std::string inst_base_name(name);
   do {
     std::string full_name = inst_base_name;
@@ -1519,130 +1508,129 @@ dbInst* dbInst::makeUniqueDbInst(dbBlock* block,
   return inst;
 }
 
-void dbInst::destroy(dbInst* inst_)
+void dbInst::destroy(dbInst* inst)
 {
-  _dbInst* inst = (_dbInst*) inst_;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  _dbInst* inst_impl = impl(inst);
+  _dbBlock* block = static_cast<_dbBlock*>(inst_impl->getOwner());
 
-  if (inst->flags_.dont_touch) {
-    inst->getLogger()->error(utl::ODB,
-                             362,
-                             "Attempt to destroy dont_touch instance {}",
-                             inst->name_);
+  if (inst_impl->flags_.dont_touch) {
+    inst_impl->getLogger()->error(utl::ODB,
+                                  362,
+                                  "Attempt to destroy dont_touch instance {}",
+                                  inst_impl->name_);
   }
-  if (inst->bump_.isValid()) {
-    inst->getLogger()->error(
+  if (inst_impl->bump_.isValid()) {
+    inst_impl->getLogger()->error(
         utl::ODB,
         546,
         "Cannot destroy instance {} with an associated chip bump",
-        inst->name_);
+        inst_impl->name_);
   }
 
-  dbScanInst* scan_inst = inst_->getScanInst();
+  dbScanInst* scan_inst = inst->getScanInst();
   if (scan_inst) {
-    inst->getLogger()->error(
+    inst_impl->getLogger()->error(
         utl::ODB,
         505,
         "Attempt to destroy instance {} with an associated scan inst.",
-        inst->name_);
+        inst_impl->name_);
   }
 
   // The iterms and their preferred access points are destroyed before the
   // journal entry is written, so capture the access points first.
   const dbJournal::InstAccessPoints access_points
-      = block->journal_ ? dbJournal::getAccessPoints(inst_)
+      = block->journal_ ? dbJournal::getAccessPoints(inst)
                         : dbJournal::InstAccessPoints{};
 
   uint32_t i;
-  uint32_t n = inst->iterms_.size();
+  uint32_t n = inst_impl->iterms_.size();
 
   // Delete these in reverse order so undo creates the in
   // the correct order.
   for (i = 0; i < n; ++i) {
     const int index = n - 1 - i;
-    dbId<_dbITerm> id = inst->iterms_[index];
+    dbId<_dbITerm> id = inst_impl->iterms_[index];
     _dbITerm* _iterm = block->iterm_tbl_->getPtr(id);
-    dbITerm* iterm = (dbITerm*) _iterm;
+    dbITerm* iterm = pub(_iterm);
     iterm->disconnect();
     iterm->clearPrefAccessPoints();
 
     // Notify when pins are deleted (assumption: pins are destroyed only when
     // the related instance is destroyed)
     for (auto cb : block->callbacks_) {
-      cb->inDbITermDestroy((dbITerm*) _iterm);
+      cb->inDbITermDestroy(pub(_iterm));
     }
 
     dbProperty::destroyProperties(_iterm);
     block->iterm_tbl_->destroy(_iterm);
-    inst->iterms_[index] = dbId<_dbITerm>();  // clear
+    inst_impl->iterms_[index] = dbId<_dbITerm>();  // clear
   }
-  inst->iterms_.clear();
+  inst_impl->iterms_.clear();
 
-  dbModule* module = inst_->getModule();
+  dbModule* module = inst->getModule();
 
   debugPrint(block->getImpl()->getLogger(),
              utl::ODB,
              "DB_EDIT",
              1,
              "EDIT: delete {}",
-             inst->getDebugName());
+             inst_impl->getDebugName());
 
   if (block->journal_) {
-    auto master = inst_->getMaster();
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbInstObj);
-    block->journal_->pushParam(master->getLib()->getId());
-    block->journal_->pushParam(master->getId());
-    block->journal_->pushParam(inst_->getName().c_str());
-    block->journal_->pushParam(inst_->getId());
-    uint32_t* flags = (uint32_t*) &inst->flags_;
-    block->journal_->pushParam(*flags);
-    block->journal_->pushParam(inst->x_);
-    block->journal_->pushParam(inst->y_);
-    block->journal_->pushParam(inst->group_);
-    block->journal_->pushParam(inst->module_);
-    block->journal_->pushParam(inst->region_);
-    block->journal_->pushAccessPoints(access_points);
-    block->journal_->endAction();
+    auto master = inst->getMaster();
+    uint32_t* flags = reinterpret_cast<uint32_t*>(&inst_impl->flags_);
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbInstObj,
+                            master->getLib()->getId(),
+                            master->getId(),
+                            inst->getName().c_str(),
+                            inst->getId(),
+                            *flags,
+                            inst_impl->x_,
+                            inst_impl->y_,
+                            inst_impl->group_,
+                            inst_impl->module_,
+                            inst_impl->region_,
+                            access_points);
   }
 
-  dbRegion* region = inst_->getRegion();
+  dbRegion* region = inst->getRegion();
 
   if (region) {
-    region->removeInst(inst_);
+    region->removeInst(inst);
   }
 
   if (module) {
-    ((_dbModule*) module)->removeInst(inst_);
+    impl(module)->removeInst(inst);
   }
 
-  if (inst->group_) {
-    inst_->getGroup()->removeInst(inst_);
+  if (inst_impl->group_) {
+    inst->getGroup()->removeInst(inst);
   }
 
   for (auto cb : block->callbacks_) {
-    cb->inDbInstDestroy(inst_);
+    cb->inDbInstDestroy(inst);
   }
 
-  _dbMaster* master = (_dbMaster*) inst_->getMaster();
+  _dbMaster* master = impl(inst->getMaster());
   _dbInstHdr* inst_hdr = block->inst_hdr_hash_.find(master->id_);
   inst_hdr->inst_cnt_--;
 
   if (inst_hdr->inst_cnt_ == 0) {
-    dbInstHdr::destroy((dbInstHdr*) inst_hdr);
+    dbInstHdr::destroy(pub(inst_hdr));
   }
 
-  if (inst->halo_) {
-    _dbBox* halo = block->box_tbl_->getPtr(inst->halo_);
+  if (inst_impl->halo_) {
+    _dbBox* halo = block->box_tbl_->getPtr(inst_impl->halo_);
     dbProperty::destroyProperties(halo);
     block->box_tbl_->destroy(halo);
   }
 
-  _dbBox* box = block->box_tbl_->getPtr(inst->bbox_);
+  _dbBox* box = block->box_tbl_->getPtr(inst_impl->bbox_);
   block->remove_rect(box->shape_.rect);
-  block->inst_hash_.remove(inst);
-  dbProperty::destroyProperties(inst);
-  block->inst_tbl_->destroy(inst);
+  block->inst_hash_.remove(inst_impl);
+  dbProperty::destroyProperties(inst_impl);
+  block->inst_tbl_->destroy(inst_impl);
   dbProperty::destroyProperties(box);
   block->box_tbl_->destroy(box);
 }
@@ -1655,19 +1643,19 @@ dbSet<dbInst>::iterator dbInst::destroy(dbSet<dbInst>::iterator& itr)
   return next;
 }
 
-dbInst* dbInst::getInst(dbBlock* block_, uint32_t dbid_)
+dbInst* dbInst::getInst(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbInst*) block->inst_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->inst_tbl_->getPtr(oid));
 }
 
-dbInst* dbInst::getValidInst(dbBlock* block_, uint32_t dbid_)
+dbInst* dbInst::getValidInst(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  if (!block->inst_tbl_->validId(dbid_)) {
+  _dbBlock* block_impl = impl(block);
+  if (!block_impl->inst_tbl_->validId(oid)) {
     return nullptr;
   }
-  return (dbInst*) block->inst_tbl_->getPtr(dbid_);
+  return pub(block_impl->inst_tbl_->getPtr(oid));
 }
 
 dbITerm* dbInst::getFirstInput() const
@@ -1706,7 +1694,7 @@ dbITerm* dbInst::getFirstOutput() const
   return nullptr;
 }
 
-void _dbInst::collectMemInfo(MemInfo& info)
+void _dbInst::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);

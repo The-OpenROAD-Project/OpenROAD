@@ -34,7 +34,7 @@ class _dbTechLayerEolExtensionRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerEolExtensionRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbTechLayerEolExtensionRuleFlags flags_;
   int spacing_;
@@ -43,5 +43,20 @@ class _dbTechLayerEolExtensionRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerEolExtensionRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerEolExtensionRule& obj);
+
+class dbTechLayerEolExtensionRule;
+
+template <>
+struct dbImplType<dbTechLayerEolExtensionRule>
+{
+  using type = _dbTechLayerEolExtensionRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerEolExtensionRule>
+{
+  using type = dbTechLayerEolExtensionRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

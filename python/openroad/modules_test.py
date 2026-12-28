@@ -4,6 +4,7 @@
 """The per-tool modules keep separate namespaces while sharing one library,
 and so one copy of the C++ state."""
 
+import ctypes
 import os
 import sys
 import unittest
@@ -43,6 +44,15 @@ class ModulesTest(unittest.TestCase):
                 if line.rstrip().endswith(".so") and "openroad" in line.lower()
             }
         self.assertEqual(libraries, {"_openroad.so"})
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "ELF version script")
+    def test_bundled_libraries_stay_hidden(self):
+        # dlsym on this handle searches _openroad.so and its own
+        # dependencies only, not the libz the interpreter loaded.
+        library = ctypes.CDLL(_openroad_loader.LIBRARY)
+        self.assertTrue(hasattr(library, "PyInit__odb_py"))
+        for name in ("gzread", "inflate"):
+            self.assertFalse(hasattr(library, name), name)
 
     def test_finder_only_claims_openroad_modules(self):
         finder = next(f for f in sys.meta_path if type(f).__name__ == "_OpenRoadFinder")

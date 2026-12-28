@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "odb/db.h"
 #include "odb/dbSet.h"
@@ -394,7 +395,7 @@ void definNet::getUniqueViaName(std::string& viaName)
 
     if ((_tech->findVia(vn.c_str()) == nullptr)
         && (_block->findVia(vn.c_str()) == nullptr)) {
-      viaName = vn;
+      viaName = std::move(vn);
       return;
     }
   }

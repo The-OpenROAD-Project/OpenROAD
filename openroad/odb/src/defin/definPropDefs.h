@@ -37,8 +37,8 @@ class dbProperty;
 
 class definPropDefs : public definBase
 {
-  dbProperty* _defs;
-  dbProperty* _prop;
+  dbProperty* _defs{nullptr};
+  dbProperty* _prop{nullptr};
 
  public:
   virtual void beginDefinitions();

@@ -102,7 +102,7 @@ class WirelengthGradientTest : public ::testing::Test
     }
     master->setFrozen();
 
-    std::mt19937 rng(1);
+    std::mt19937 rng(1);  // NOLINT(bugprone-random-generator-seed)
     std::vector<int> x_slots(kCellCount);
     std::vector<int> y_slots(kCellCount);
     std::iota(x_slots.begin(), x_slots.end(), 0);
@@ -120,7 +120,7 @@ class WirelengthGradientTest : public ::testing::Test
       inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
       insts.push_back(inst);
       cell_index_[name] = i;
-      centers_.push_back(odb::Point(lx + kCellWidth / 2, ly + kRowHeight / 2));
+      centers_.emplace_back(lx + kCellWidth / 2, ly + kRowHeight / 2);
     }
 
     std::uniform_int_distribution<int> degree(2, kMaxPinsPerNet);
@@ -203,6 +203,7 @@ class WirelengthGradientTest : public ::testing::Test
   std::vector<double> xs() const
   {
     std::vector<double> v;
+    v.reserve(centers_.size());
     for (const odb::Point& p : centers_) {
       v.push_back(p.x());
     }
@@ -212,6 +213,7 @@ class WirelengthGradientTest : public ::testing::Test
   std::vector<double> ys() const
   {
     std::vector<double> v;
+    v.reserve(centers_.size());
     for (const odb::Point& p : centers_) {
       v.push_back(p.y());
     }
@@ -262,10 +264,8 @@ TEST_F(WirelengthGradientTest, SmallGammaApproachesHpwlSubgradient)
         = [this](int a, int b) { return centers_[a].x() < centers_[b].x(); };
     auto by_y
         = [this](int a, int b) { return centers_[a].y() < centers_[b].y(); };
-    const auto [min_x, max_x]
-        = std::minmax_element(net.cells.begin(), net.cells.end(), by_x);
-    const auto [min_y, max_y]
-        = std::minmax_element(net.cells.begin(), net.cells.end(), by_y);
+    const auto [min_x, max_x] = std::ranges::minmax_element(net.cells, by_x);
+    const auto [min_y, max_y] = std::ranges::minmax_element(net.cells, by_y);
     // gpl returns -dW/dx.
     expected[*min_x].x += 1;
     expected[*max_x].x -= 1;

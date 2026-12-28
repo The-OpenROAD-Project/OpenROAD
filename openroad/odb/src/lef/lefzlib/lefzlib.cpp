@@ -37,8 +37,9 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "lefiDefs.hpp"
 #include "lefrReader.hpp"
-#include "zlib/include/zlib.h"
+#include "zlib.h"
 
 /*
  * Private functions:

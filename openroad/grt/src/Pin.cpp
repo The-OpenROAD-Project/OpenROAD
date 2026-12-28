@@ -8,12 +8,12 @@
 #include <string>
 #include <vector>
 
-#include "PinGeometry.h"
 #include "grt/GlobalRouter.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "odb/pinGeometry.h"
 
 namespace grt {
 
@@ -22,10 +22,11 @@ Pin::Pin(odb::dbITerm* iterm,
          const std::vector<odb::dbTechLayer*>& layers,
          const odb::PtrMap<odb::dbTechLayer, std::vector<odb::Rect>>&
              boxes_per_layer,
-         bool connected_to_pad_or_macro)
+         bool connected_to_pad_or_macro,
+         odb::InstOutlines& inst_outlines)
     : iterm(iterm),
       position_(position),
-      edge_(PinEdge::none),
+      edge_(odb::PinEdge::none),
       is_port_(false),
       connected_to_pad_or_macro_(connected_to_pad_or_macro)
 {
@@ -39,7 +40,7 @@ Pin::Pin(odb::dbITerm* iterm,
   }
 
   if (connected_to_pad_or_macro) {
-    determineEdge(iterm->getInst()->getBBox()->getBox(), layers);
+    determineEdge(inst_outlines.find(iterm->getInst()), layers);
   } else {
     connection_layer_ = layers_.back();
   }
@@ -53,10 +54,10 @@ Pin::Pin(odb::dbBTerm* bterm,
          const odb::Point& die_center)
     : bterm(bterm),
       position_(position),
-      edge_(PinEdge::none),
+      edge_(odb::PinEdge::none),
       is_port_(true),
       connected_to_pad_or_macro_(false),
-      covering_iterm_(findCoveringITerm(bterm))
+      covering_iterm_(odb::findCoveringITerm(bterm))
 {
   for (auto layer : layers) {
     layers_.push_back(layer->getRoutingLevel());
@@ -67,17 +68,17 @@ Pin::Pin(odb::dbBTerm* bterm,
     boxes_per_layer_[layer->getRoutingLevel()] = boxes;
   }
 
-  determineEdge(bterm->getBlock()->getDieArea(), layers);
+  determineEdge(odb::findDieOutline(bterm->getBlock()), layers);
 }
 
-void Pin::determineEdge(const odb::Rect& bounds,
+void Pin::determineEdge(const std::vector<odb::Rect>& outline,
                         const std::vector<odb::dbTechLayer*>& layers)
 {
   std::vector<odb::Rect> boxes;
   for (const auto& [layer, layer_boxes] : boxes_per_layer_) {
     boxes.insert(boxes.end(), layer_boxes.begin(), layer_boxes.end());
   }
-  edge_ = findPinEdge(bounds, boxes);
+  edge_ = odb::findPinEdge(outline, boxes);
 
   // Only layers with a shape at the edge connect from outside the cell.
   std::vector<odb::dbTechLayer*> edge_layers;
@@ -85,7 +86,7 @@ void Pin::determineEdge(const odb::Rect& bounds,
     const std::vector<odb::Rect>& layer_boxes
         = boxes_per_layer_.at(layer->getRoutingLevel());
     if (std::ranges::any_of(layer_boxes, [&](const odb::Rect& box) {
-          return isClosestEdge(bounds, box, edge_);
+          return odb::isClosestEdge(outline, box, edge_);
         })) {
       edge_layers.push_back(layer);
     }
@@ -95,9 +96,10 @@ void Pin::determineEdge(const odb::Rect& bounds,
 
   // Find the best connection layer as the top layer may not be in the
   // right direction (eg horizontal layer for a south pin).
-  odb::dbTechLayerDir dir = (edge_ == PinEdge::north || edge_ == PinEdge::south)
-                                ? odb::dbTechLayerDir::VERTICAL
-                                : odb::dbTechLayerDir::HORIZONTAL;
+  odb::dbTechLayerDir dir
+      = (edge_ == odb::PinEdge::north || edge_ == odb::PinEdge::south)
+            ? odb::dbTechLayerDir::VERTICAL
+            : odb::dbTechLayerDir::HORIZONTAL;
   odb::dbTechLayer* best_layer = nullptr;
   odb::dbTechLayer* top_layer = nullptr;
   for (auto layer : candidate_layers) {
@@ -159,13 +161,13 @@ odb::Point Pin::getPositionNearInstEdge(const odb::Rect& pin_box,
                                         const odb::Point& rect_middle) const
 {
   odb::Point pin_pos = rect_middle;
-  if (getEdge() == PinEdge::north) {
+  if (getEdge() == odb::PinEdge::north) {
     pin_pos.setY(pin_box.yMax());
-  } else if (getEdge() == PinEdge::south) {
+  } else if (getEdge() == odb::PinEdge::south) {
     pin_pos.setY(pin_box.yMin());
-  } else if (getEdge() == PinEdge::east) {
+  } else if (getEdge() == odb::PinEdge::east) {
     pin_pos.setX(pin_box.xMax());
-  } else if (getEdge() == PinEdge::west) {
+  } else if (getEdge() == odb::PinEdge::west) {
     pin_pos.setX(pin_box.xMin());
   }
 

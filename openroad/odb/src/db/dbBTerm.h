@@ -54,6 +54,9 @@ class _dbBTerm : public _dbObject
 
   void connectNet(_dbNet* net, _dbBlock* block);
   void connectModNet(_dbModNet* net, _dbBlock* block);
+  // Connects the port to a hierarchical net, in place of the one it is on,
+  // and leaves its flat net as it is.
+  void connectModNetOnly(_dbModNet* mod_net);
   void disconnectNet(_dbBTerm* bterm, _dbBlock* block);
   void disconnectModNet(_dbBTerm* bterm, _dbBlock* block);
   void setMirroredConstraintRegion(const Rect& region, _dbBlock* block);
@@ -61,7 +64,7 @@ class _dbBTerm : public _dbObject
   bool operator==(const _dbBTerm& rhs) const;
   bool operator!=(const _dbBTerm& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbBTerm& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   // PERSISTANT-MEMBERS
   _dbBTermFlags flags_;
@@ -82,12 +85,26 @@ class _dbBTerm : public _dbObject
   std::uint32_t sta_vertex_id_;  // not saved
   Rect constraint_region_;
   dbId<_dbBTerm> mirrored_bterm_;
-  bool is_mirrored_;
+  bool is_mirrored_{false};
   dbId<_dbChipRegion> chip_region_;
   dbId<_dbChipBump> chip_bump_;
 };
 
 dbOStream& operator<<(dbOStream& stream, const _dbBTerm& bterm);
 dbIStream& operator>>(dbIStream& stream, _dbBTerm& bterm);
+
+class dbBTerm;
+
+template <>
+struct dbImplType<dbBTerm>
+{
+  using type = _dbBTerm;
+};
+
+template <>
+struct dbPublicType<_dbBTerm>
+{
+  using type = dbBTerm;
+};
 
 }  // namespace odb

@@ -18,5 +18,5 @@
       "odb/db.h",
       "dbTable.h"
     ],
-    "cpp_includes": ["odb/dbTypes.h", "dbGDSLib.h","dbHashTable.hpp"]
+    "cpp_includes": ["dbGDSLib.h","dbHashTable.hpp"]
 }

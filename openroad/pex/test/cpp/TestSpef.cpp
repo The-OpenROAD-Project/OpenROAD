@@ -17,6 +17,7 @@
 #include "fsv/Stack.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "pex/ExtractOptions.h"
 #include "tst/db_fixture.h"
 
 namespace pex {
@@ -29,30 +30,31 @@ Model openContexts()
   Model model;
   for (const char* layer : {"li1", "met1", "met2", "met3", "met4", "met5"}) {
     const LateralKey key{.layer = layer, .below = "", .above = ""};
-    LateralTable& t
+    LateralTable& lateral_table
         = model.addLateral(key, LateralTable({0.14, 1.6}, {0.14, 1.6}));
-    for (int w = 0; w < 2; w++) {
-      for (int l = 0; l < 3; l++) {
-        for (int r = 0; r < 3; r++) {
-          t.set(w,
-                l,
-                r,
-                {
-                    .ground = 0.03,
-                    .left = l == 2 ? 0.0 : 0.02,
-                    .right = r == 2 ? 0.0 : 0.02,
-                    .below = 0,
-                    .above = 0,
-                });
+    for (int width_index = 0; width_index < 2; width_index++) {
+      for (int left_index = 0; left_index < 3; left_index++) {
+        for (int right_index = 0; right_index < 3; right_index++) {
+          lateral_table.set(width_index,
+                            left_index,
+                            right_index,
+                            {
+                                .ground = 0.03,
+                                .left = left_index == 2 ? 0.0 : 0.02,
+                                .right = right_index == 2 ? 0.0 : 0.02,
+                                .below = 0,
+                                .above = 0,
+                            });
         }
       }
     }
-    EndTable& e = model.addEnd(key, EndTable({0.14, 1.6}, {}, {}));
-    for (int w = 0; w < 2; w++) {
-      e.set(w,
-            0,
-            0,
-            {.total = 0.01, .below = 0, .above = 0, .lateral = 0, .facing = 0});
+    EndTable& end_table = model.addEnd(key, EndTable({0.14, 1.6}, {}, {}));
+    for (int width_index = 0; width_index < 2; width_index++) {
+      end_table.set(
+          width_index,
+          0,
+          0,
+          {.total = 0.01, .below = 0, .above = 0, .lateral = 0, .facing = 0});
     }
   }
   return model;
@@ -92,26 +94,27 @@ std::map<std::string, SpefNet> parse(const std::string& text)
   SpefNet* net = nullptr;
   while (std::getline(in, line)) {
     std::istringstream words(line);
-    std::vector<std::string> w;
-    for (std::string s; words >> s;) {
-      w.push_back(s);
+    std::vector<std::string> tokens;
+    for (std::string word; words >> word;) {
+      tokens.push_back(word);
     }
-    if (w.empty()) {
+    if (tokens.empty()) {
       continue;
     }
-    if (w[0][0] == '*' && !std::isdigit(static_cast<unsigned char>(w[0][1]))) {
-      section = w[0];
+    if (tokens[0][0] == '*'
+        && !std::isdigit(static_cast<unsigned char>(tokens[0][1]))) {
+      section = tokens[0];
       if (section == "*D_NET") {
-        net = &nets[names.at(w[1])];
-        net->total = std::stod(w[2]);
+        net = &nets[names.at(tokens[1])];
+        net->total = std::stod(tokens[2]);
       }
       continue;
     }
     if (section == "*NAME_MAP") {
-      names[w[0]] = unescaped(w[1]);
+      names[tokens[0]] = unescaped(tokens[1]);
     } else if (section == "*CAP") {
-      net->sum += std::stod(w.back());
-      net->couplings += w.size() == 4 ? 1 : 0;
+      net->sum += std::stod(tokens.back());
+      net->couplings += tokens.size() == 4 ? 1 : 0;
     } else if (section == "*RES") {
       net->resistors++;
     }
@@ -140,10 +143,10 @@ class SpefTest : public tst::DbFixture
     ExtractOptions options;
     options.threads = threads;
     Extractor(block_, stack_, model_, getLogger(), options).extract();
-    SpefOptions o = spef;
-    o.date = "today";
+    SpefOptions spef_options = spef;
+    spef_options.date = "today";
     std::ostringstream out;
-    writeSpef(block_, out, o);
+    writeSpef(block_, out, spef_options);
     return out.str();
   }
 
@@ -165,21 +168,21 @@ TEST_F(SpefTest, MatchesOdb)
       continue;
     }
     written++;
-    const SpefNet& s = nets.at(net->getName());
+    const SpefNet& spef_net = nets.at(net->getName());
     double total = 0;
-    int cc = 0;
+    int net_couplings = 0;
     for (odb::dbCapNode* node : net->getCapNodes()) {
       total += node->getCapacitance(0);
       for (odb::dbCCSeg* seg : node->getCCSegs()) {
         total += seg->getCapacitance(0);
-        cc++;
+        net_couplings++;
       }
     }
-    EXPECT_NEAR(s.total, total, 1e-6 * total) << net->getName();
-    EXPECT_NEAR(s.sum, total, 1e-6 * total) << net->getName();
-    EXPECT_EQ(s.couplings, cc) << net->getName();
-    EXPECT_EQ(s.resistors, net->getRSegs().size()) << net->getName();
-    couplings += cc;
+    EXPECT_NEAR(spef_net.total, total, 1e-6 * total) << net->getName();
+    EXPECT_NEAR(spef_net.sum, total, 1e-6 * total) << net->getName();
+    EXPECT_EQ(spef_net.couplings, net_couplings) << net->getName();
+    EXPECT_EQ(spef_net.resistors, net->getRSegs().size()) << net->getName();
+    couplings += net_couplings;
   }
   EXPECT_EQ(written, nets.size());
   EXPECT_GT(written, 100);
@@ -211,11 +214,11 @@ TEST_F(SpefTest, Nets)
   extractAndWrite(0);
   odb::dbNet* net = nullptr;
   odb::dbNet* bare = nullptr;
-  for (odb::dbNet* n : block_->getNets()) {
-    if (n->isRCgraph() && net == nullptr) {
-      net = n;
-    } else if (!n->isRCgraph() && bare == nullptr) {
-      bare = n;
+  for (odb::dbNet* candidate : block_->getNets()) {
+    if (candidate->isRCgraph() && net == nullptr) {
+      net = candidate;
+    } else if (!candidate->isRCgraph() && bare == nullptr) {
+      bare = candidate;
     }
   }
   ASSERT_NE(net, nullptr);

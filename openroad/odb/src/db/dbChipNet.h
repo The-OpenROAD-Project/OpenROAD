@@ -30,7 +30,7 @@ class _dbChipNet : public _dbObject
   bool operator==(const _dbChipNet& rhs) const;
   bool operator!=(const _dbChipNet& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbChipNet& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   std::string name_;
   dbId<_dbChip> chip_;
@@ -42,5 +42,20 @@ class _dbChipNet : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChipNet& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChipNet& obj);
+
+class dbChipNet;
+
+template <>
+struct dbImplType<dbChipNet>
+{
+  using type = _dbChipNet;
+};
+
+template <>
+struct dbPublicType<_dbChipNet>
+{
+  using type = dbChipNet;
+};
+
 }  // namespace odb
 // Generator Code End Header

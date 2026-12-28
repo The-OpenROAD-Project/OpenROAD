@@ -6,7 +6,6 @@
 // they depend on the key, that they depend on nothing but the key and the
 // names, and that naming a pair either way round changes nothing.
 
-#include <array>
 #include <cstdint>
 #include <set>
 #include <string>

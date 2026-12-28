@@ -105,13 +105,13 @@ using OpSpecId = Id<OpSpecTag>;
 // Access mode of a design-wide table (Design, NameInterner, ConstPool,
 // OperatorPool, LibCellTable):
 //   - kReadOnly (default): no additions; lock-free parallel reads.
-//   - kSingleWrite: one thread may add entries; no locking.
-//   - kParallelWrite: many threads may add entries; every access locks.
+//   - kExclusiveWrite: one thread may add entries; no locking.
+//   - kConcurrentWrite: many threads may add entries; every access locks.
 enum class TableMode : uint8_t
 {
   kReadOnly,
-  kSingleWrite,
-  kParallelWrite,
+  kExclusiveWrite,
+  kConcurrentWrite,
 };
 
 }  // namespace syn::lir

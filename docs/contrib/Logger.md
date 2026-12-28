@@ -385,6 +385,38 @@ tool.
 Debug messages are enabled with the tcl command:
 `set_debug_level <tool> <group> <level>`
 
+#### List debug calls
+
+Run this command in a tool's source directory (`openroad/<tool>/src`) to list `debugPrint` calls with a literal group name.
+The output gives the file, line, and group name.
+It includes calls that span multiple lines:
+
+```shell
+find . -type f \( -name '*.c' -o -name '*.cc' -o -name '*.cpp' -o -name '*.cxx' -o -name '*.h' -o -name '*.hh' -o -name '*.hpp' -o -name '*.hxx' \) -exec perl -0777 -ne 'while (/\bdebugPrint\s*\([^,]*,\s*[^,]*,\s*"([^"]+)"/g) { my $group = $1; my $line = 1 + (substr($_, 0, $-[0]) =~ tr/\n//); print "$ARGV:$line:$group\n"; }' {} + | sort -u
+```
+
+Use the group name with `set_debug_level` to enable those messages; quote group names that contain spaces in Tcl (for example `set_debug_level CTS "tech char" 1`).
+Calls that use a variable for the group name need source inspection.
+
+To see the messages, write a short script outside the repository (here `/tmp/debug_init.tcl`) that enables the group and then runs the tool on a test design:
+
+```tcl
+set_debug_level GPL init 1
+read_lef nangate45.lef
+read_def gcd.def
+global_placement
+```
+
+Run the script from the test directory with an OpenROAD binary from `bazelisk build //:openroad`; a debug build is not needed:
+
+```shell
+cd openroad/gpl/test
+../../../bazel-bin/openroad/openroad -no_init -no_splash -exit -threads 1 /tmp/debug_init.tcl
+```
+
+A group prints only when the test reaches its `debugPrint` calls at the given level or lower.
+`set_debug_level` accepts any group name, so no output can also mean that the group name is wrong.
+
 ## Metrics
 
 The metrics logging uses a more restricted API since JSON only supports

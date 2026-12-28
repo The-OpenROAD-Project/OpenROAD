@@ -27,14 +27,14 @@ req_msg[7] (input)                   dpath.b_reg.out[7]$_DFFE_PP_/D (DFFHQNx1_AS
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
-    final |       0 |     153 |        0 |      0 |     0 |    +0.0% |  -43.095 |    -1195.8 |     34 | dpath.a_reg.out\[7\]$_DFFE_PP_/D
+    final |       0 |     153 |        0 |      0 |     0 |    +0.0% |  -42.210 |    -1181.6 |     34 | dpath.a_reg.out\[2\]$_DFFE_PP_/D
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0051] Resized 153 instances: 0 up, 0 up match, 0 down, 153 VT
 [WARNING RSZ-0062] Unable to repair all setup violations.
 -- reg2reg after
 Startpoint                           Endpoint                                Slack
 ---------------------------------------------------------------------------------
-dpath.a_reg.out[13]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL) dpath.a_reg.out[7]$_DFFE_PP_/D (DFFHQNx1_ASAP7_75t_SL)  -43.095
+dpath.a_reg.out[7]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL) dpath.a_reg.out[2]$_DFFE_PP_/D (DFFHQNx1_ASAP7_75t_SL)  -42.210
 
 -- in2reg after
 Startpoint                           Endpoint                                Slack

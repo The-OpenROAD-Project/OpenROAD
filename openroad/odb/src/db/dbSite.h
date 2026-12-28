@@ -48,7 +48,7 @@ class _dbSite : public _dbObject
 
   bool operator==(const _dbSite& rhs) const;
   bool operator!=(const _dbSite& rhs) const { return !operator==(rhs); }
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   // PERSISTANT-MEMBERS
   dbSiteFlags flags_;
@@ -61,4 +61,18 @@ class _dbSite : public _dbObject
 
 dbOStream& operator<<(dbOStream& stream, const _dbSite& site);
 dbIStream& operator>>(dbIStream& stream, _dbSite& site);
+class dbSite;
+
+template <>
+struct dbImplType<dbSite>
+{
+  using type = _dbSite;
+};
+
+template <>
+struct dbPublicType<_dbSite>
+{
+  using type = dbSite;
+};
+
 }  // namespace odb

@@ -29,7 +29,7 @@ class dbInstHdr : public _dbObject
   dbMaster* getMaster();
 
   static dbInstHdr* create(dbBlock* block, dbMaster* master);
-  static void destroy(dbInstHdr* hdr);
+  static void destroy(dbInstHdr* inst_hdr);
 };
 
 class _dbInstHdr : public _dbObject
@@ -40,7 +40,7 @@ class _dbInstHdr : public _dbObject
 
   bool operator==(const _dbInstHdr& rhs) const;
   bool operator!=(const _dbInstHdr& rhs) const { return !operator==(rhs); }
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   int mterm_cnt_;
   uint32_t id_;
@@ -53,5 +53,17 @@ class _dbInstHdr : public _dbObject
 
 dbOStream& operator<<(dbOStream& stream, const _dbInstHdr& inst_hdr);
 dbIStream& operator>>(dbIStream& stream, _dbInstHdr& inst_hdr);
+
+template <>
+struct dbImplType<dbInstHdr>
+{
+  using type = _dbInstHdr;
+};
+
+template <>
+struct dbPublicType<_dbInstHdr>
+{
+  using type = dbInstHdr;
+};
 
 }  // namespace odb

@@ -1,0 +1,120 @@
+VERSION 5.8 ;
+MACRO MBFF_X1
+  CLASS CORE ;
+  ORIGIN 0 0 ;
+  SIZE 3.23 BY 1.4 ;
+  SITE FreePDK45_38x28_10R_NP_162NW_34O ;
+  PIN CK
+    DIRECTION INPUT ;
+    PORT
+      LAYER metal1 ;
+      RECT 0.30 0.3 0.40 0.4 ;
+    END
+  END CK
+  PIN D0
+    DIRECTION INPUT ;
+    PORT
+      LAYER metal1 ;
+      RECT 0.60 0.3 0.70 0.4 ;
+    END
+  END D0
+  PIN D1
+    DIRECTION INPUT ;
+    PORT
+      LAYER metal1 ;
+      RECT 0.90 0.3 1.00 0.4 ;
+    END
+  END D1
+  PIN Q0
+    DIRECTION OUTPUT ;
+    PORT
+      LAYER metal1 ;
+      RECT 1.20 0.3 1.30 0.4 ;
+    END
+  END Q0
+  PIN QN0
+    DIRECTION OUTPUT ;
+    PORT
+      LAYER metal1 ;
+      RECT 1.50 0.3 1.60 0.4 ;
+    END
+  END QN0
+  PIN Q1
+    DIRECTION OUTPUT ;
+    PORT
+      LAYER metal1 ;
+      RECT 1.80 0.3 1.90 0.4 ;
+    END
+  END Q1
+  PIN QN1
+    DIRECTION OUTPUT ;
+    PORT
+      LAYER metal1 ;
+      RECT 2.10 0.3 2.20 0.4 ;
+    END
+  END QN1
+  OBS
+    LAYER MBFF_SVT ;
+    RECT 0 0 3.23 1.4 ;
+  END
+END MBFF_X1
+MACRO MBFF_X1_L
+  CLASS CORE ;
+  ORIGIN 0 0 ;
+  SIZE 3.23 BY 1.4 ;
+  SITE FreePDK45_38x28_10R_NP_162NW_34O ;
+  PIN CK
+    DIRECTION INPUT ;
+    PORT
+      LAYER metal1 ;
+      RECT 0.30 0.3 0.40 0.4 ;
+    END
+  END CK
+  PIN D0
+    DIRECTION INPUT ;
+    PORT
+      LAYER metal1 ;
+      RECT 0.60 0.3 0.70 0.4 ;
+    END
+  END D0
+  PIN D1
+    DIRECTION INPUT ;
+    PORT
+      LAYER metal1 ;
+      RECT 0.90 0.3 1.00 0.4 ;
+    END
+  END D1
+  PIN Q0
+    DIRECTION OUTPUT ;
+    PORT
+      LAYER metal1 ;
+      RECT 1.20 0.3 1.30 0.4 ;
+    END
+  END Q0
+  PIN QN0
+    DIRECTION OUTPUT ;
+    PORT
+      LAYER metal1 ;
+      RECT 1.50 0.3 1.60 0.4 ;
+    END
+  END QN0
+  PIN Q1
+    DIRECTION OUTPUT ;
+    PORT
+      LAYER metal1 ;
+      RECT 1.80 0.3 1.90 0.4 ;
+    END
+  END Q1
+  PIN QN1
+    DIRECTION OUTPUT ;
+    PORT
+      LAYER metal1 ;
+      RECT 2.10 0.3 2.20 0.4 ;
+    END
+  END QN1
+  OBS
+    LAYER MBFF_LVT ;
+    RECT 0 0 3.23 1.4 ;
+  END
+END MBFF_X1_L
+END LIBRARY

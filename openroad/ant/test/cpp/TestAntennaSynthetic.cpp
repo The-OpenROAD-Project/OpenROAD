@@ -5,6 +5,7 @@
 // pin with one M1 wire whose area and side area are round numbers, so the
 // expected ratios can be worked out by hand.
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
@@ -24,7 +25,6 @@
 namespace ant::test {
 namespace {
 
-using tst::AntennaRuleSpec;
 using tst::constantPwl;
 using tst::Pwl;
 
@@ -56,10 +56,14 @@ class AntennaSyntheticTest : public tst::DbFixture
                             "GATE",
                             100,
                             100,
-                            {{.name = "A",
-                              .layer = m1(),
-                              .rect = {0, 0, 100, 100},
-                              .gate_area = kGateArea}});
+                            {
+                                {
+                                    .name = "A",
+                                    .layer = m1(),
+                                    .rect = {0, 0, 100, 100},
+                                    .gate_area = kGateArea,
+                                },
+                            });
   }
 
   // Lets a fixture add layers below M1.
@@ -76,11 +80,15 @@ class AntennaSyntheticTest : public tst::DbFixture
                            name.c_str(),
                            100,
                            100,
-                           {{.name = "X",
-                             .io_type = odb::dbIoType::OUTPUT,
-                             .layer = m1(),
-                             .rect = {0, 0, 100, 100},
-                             .diff_area = diff_area}});
+                           {
+                               {
+                                   .name = "X",
+                                   .io_type = odb::dbIoType::OUTPUT,
+                                   .layer = m1(),
+                                   .rect = {0, 0, 100, 100},
+                                   .diff_area = diff_area,
+                               },
+                           });
   }
 
   // Makes later gateNet calls place a new master like GATE whose pin A has
@@ -103,12 +111,15 @@ class AntennaSyntheticTest : public tst::DbFixture
   void addFarGate(odb::dbNet* net, odb::dbMaster* master)
   {
     const std::string name = net->getName() + "_far";
-    makeInst(block_,
-             master,
-             name.c_str(),
-             {.location = {10100, 0},
-              .status = odb::dbPlacementStatus::PLACED,
-              .iterms = {{net->getConstName(), "A"}}});
+    makeInst(
+        block_,
+        master,
+        name.c_str(),
+        {
+            .location = {10100, 0},
+            .status = odb::dbPlacementStatus::PLACED,
+            .iterms = {{.net_name = net->getConstName(), .term_name = "A"}},
+        });
   }
 
   // Extends gateNet's wire from its far end up through V1 to a 10 um M2
@@ -153,17 +164,21 @@ class AntennaSyntheticTest : public tst::DbFixture
     makeInst(block_,
              gate_,
              gate_name.c_str(),
-             {.location = {0, y},
-              .status = odb::dbPlacementStatus::PLACED,
-              .iterms = {{name, "A"}}});
+             {
+                 .location = {0, y},
+                 .status = odb::dbPlacementStatus::PLACED,
+                 .iterms = {{.net_name = name, .term_name = "A"}},
+             });
     if (driver_master) {
       const std::string driver_name = std::string(name) + "_d";
       makeInst(block_,
                driver_master,
                driver_name.c_str(),
-               {.location = {10100, y},
-                .status = odb::dbPlacementStatus::PLACED,
-                .iterms = {{name, "X"}}});
+               {
+                   .location = {10100, y},
+                   .status = odb::dbPlacementStatus::PLACED,
+                   .iterms = {{.net_name = name, .term_name = "X"}},
+               });
     }
     odb::dbNet* net = block_->findNet(name);
     tst::RoutePath(net).on(m1(), {50, y + 50}).to({10050, y + 50});
@@ -253,9 +268,11 @@ TEST_F(AntennaSyntheticTest, DiffuseOnlyAreaFactorIgnoredWithoutDiffusion)
 TEST_F(AntennaSyntheticTest, DiffuseOnlyAreaFactorAppliedWithDiffusion)
 {
   tst::applyAntennaRule(m1(),
-                        {.diff_par = constantPwl(100),
-                         .area_factor = 3,
-                         .area_factor_diffuse_only = true});
+                        {
+                            .diff_par = constantPwl(100),
+                            .area_factor = 3,
+                            .area_factor_diffuse_only = true,
+                        });
   const LayerCheck check
       = layerCheck(gateNet("n1", 0, driver(/*diff_area=*/0.5)), m1());
   EXPECT_NEAR(check.par.actual, 3 * kTwoPinPar, 1e-9);
@@ -273,7 +290,8 @@ TEST_F(AntennaSyntheticTest, SideAreaFactor)
 // PWL, evaluated at the net's diffusion area.
 TEST_F(AntennaSyntheticTest, DiffusionRequiredRatioFromPwl)
 {
-  tst::applyAntennaRule(m1(), {.par = 1, .diff_par = Pwl{{0, 1}, {10, 30}}});
+  tst::applyAntennaRule(
+      m1(), {.par = 1, .diff_par = Pwl{.indices = {0, 1}, .ratios = {10, 30}}});
   const LayerCheck check
       = layerCheck(gateNet("n1", 0, driver(/*diff_area=*/0.5)), m1());
 
@@ -286,7 +304,8 @@ TEST_F(AntennaSyntheticTest, DiffusionRequiredRatioFromPwl)
 // zero diffusion is the limit.
 TEST_F(AntennaSyntheticTest, DiffusionPwlUsedWithoutPlainLimit)
 {
-  tst::applyAntennaRule(m1(), {.diff_par = Pwl{{0, 10}, {1.5, 30}}});
+  tst::applyAntennaRule(
+      m1(), {.diff_par = Pwl{.indices = {0, 10}, .ratios = {1.5, 30}}});
   const LayerCheck check = layerCheck(gateNet("n1"), m1());
 
   EXPECT_NEAR(check.par.required, 1.5, 1e-9);
@@ -318,8 +337,11 @@ TEST_F(AntennaSyntheticTest, AreaDiffReduce)
 {
   // area * reduce(0.5) / gate, with reduce(0.5) = 0.5
   tst::applyAntennaRule(m1(),
-                        {.diff_par = constantPwl(100),
-                         .area_diff_reduce = Pwl{{0, 0.4, 10}, {1, 0.5, 0.5}}});
+                        {
+                            .diff_par = constantPwl(100),
+                            .area_diff_reduce = Pwl{.indices = {0, 0.4, 10},
+                                                    .ratios = {1, 0.5, 0.5},},
+                        });
   const LayerCheck check
       = layerCheck(gateNet("n1", 0, driver(/*diff_area=*/0.5)), m1());
   EXPECT_NEAR(check.par.actual, kTwoPinPar * 0.5, 1e-9);
@@ -440,9 +462,11 @@ TEST_F(AntennaSyntheticTest, UnroutedNetHasNoChecks)
   makeInst(block_,
            gate_,
            "u",
-           {.location = {0, 5000},
-            .status = odb::dbPlacementStatus::PLACED,
-            .iterms = {{"unrouted", "A"}}});
+           {
+               .location = {0, 5000},
+               .status = odb::dbPlacementStatus::PLACED,
+               .iterms = {{.net_name = "unrouted", .term_name = "A"}},
+           });
 
   const NetCheck net_check = checker_.checkNet(block_->findNet("unrouted"));
   EXPECT_TRUE(net_check.pins.empty());
@@ -472,9 +496,11 @@ TEST_F(AntennaSyntheticTest, NoRoutingIsAnError)
     makeInst(block_,
              gate_,
              name,
-             {.location = {0, 0},
-              .status = odb::dbPlacementStatus::PLACED,
-              .iterms = {{"n1", "A"}}});
+             {
+                 .location = {0, 0},
+                 .status = odb::dbPlacementStatus::PLACED,
+                 .iterms = {{.net_name = "n1", .term_name = "A"}},
+             });
   }
   EXPECT_LOGGER_ERROR(checker_.check(), "ANT-0008");
 }
@@ -694,10 +720,14 @@ TEST_F(AntennaSyntheticTest, DiffusionOnlyFromItsLayerUp)
                                        "BLOCK_DRV",
                                        100,
                                        100,
-                                       {{.name = "X",
-                                         .io_type = odb::dbIoType::OUTPUT,
-                                         .layer = m1(),
-                                         .rect = {0, 0, 100, 100}}});
+                                       {
+                                           {
+                                               .name = "X",
+                                               .io_type = odb::dbIoType::OUTPUT,
+                                               .layer = m1(),
+                                               .rect = {0, 0, 100, 100},
+                                           },
+                                       });
   drv->findMTerm("X")->addDiffAreaEntry(1.0, m2());
 
   const LayerCheck check = layerCheck(gateNet("n1", 0, drv), m1());
@@ -717,10 +747,14 @@ class AntennaPinShapeTest : public AntennaSyntheticTest
                             "TALL",
                             100,
                             4000,
-                            {{.name = "A",
-                              .layer = m1(),
-                              .rect = {0, 0, 100, 4000},
-                              .gate_area = kGateArea}},
+                            {
+                                {
+                                    .name = "A",
+                                    .layer = m1(),
+                                    .rect = {0, 0, 100, 4000},
+                                    .gate_area = kGateArea,
+                                },
+                            },
                             type);
   }
 };

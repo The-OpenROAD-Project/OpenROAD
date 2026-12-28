@@ -17,8 +17,8 @@ module block (i,
  input i;
  output [1:0] o;
 
- wire net1;
  wire net2;
+ wire net1;
 
  LOGIC0_X1 buf0_1 (.Z(net1));
  INV_X1 leaf (.A(net2),

@@ -258,8 +258,7 @@ void createSBoxes(odb::dbSWire* swire,
                   odb::dbWireShapeType type)
 {
   for (odb::Rect rect : rects) {
-    odb::dbSBox::create(
-        swire, layer, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax(), type);
+    odb::dbSBox::create(swire, layer, rect, type);
   }
 }
 

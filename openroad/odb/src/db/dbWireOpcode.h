@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cassert>
+#include <cstdint>
 
 #include "odb/db.h"
 
@@ -13,12 +14,12 @@ namespace odb {
 /// dbWireCodec: - Opcode definitions
 ///
 #define WOP_NON_DEFAULT_WIDTH_POINT_CNT \
-  16  // Count of points before a "width" is inserted. Optimization for
-      // searching data-structure. This count is always a power of 2.
+  16U  // Count of points before a "width" is inserted. Optimization for
+       // searching data-structure. This count is always a power of 2.
 
 #define WOP_OPCODE_MASK \
-  0x1F  // Mask to determine opcode from op-byte. Currently the opcode is 5
-        // bits. There are 3 bits for various flags.
+  0x1FU  // Mask to determine opcode from op-byte. Currently the opcode is 5
+         // bits. There are 3 bits for various flags.
 
 //
 // opcodes               BIT: 7 6 5 4 3 2 1 0 ---- (W W W) ==  WOP_<WIRE_TYPE>,
@@ -27,7 +28,7 @@ namespace odb {
 //                                               D == WOP_DEFAULT_WIDTH,
 //                                               B == WOP_BLOCK_RULE
 //                                               X == unused bit
-enum WireOp
+enum WireOp : uint32_t
 {
   kPath = 0,       //  W W W 0 0 0 0 0 :  operand = layer-id
   kShort = 1,      //  W W W 0 0 0 0 1 :  operand = junction-id
@@ -51,15 +52,15 @@ enum WireOp
 
 // opcode-flags
 #define WOP_VIA_EXIT_TOP \
-  0x80  // This flag indicates the path exited through the top or bottom via
-        // layer.
+  0x80U  // This flag indicates the path exited through the top or bottom via
+         // layer.
 #define WOP_DEFAULT_WIDTH \
-  0x40  // This flag indicates the path-width at this point is the default
-        // layer-width.
+  0x40U  // This flag indicates the path-width at this point is the default
+         // layer-width.
 #define WOP_EXTENSION \
-  0x80  // This flag indicates the point/via has an extension operand
+  0x80U  // This flag indicates the point/via has an extension operand
 #define WOP_BLOCK_RULE \
-  0x80  // This flag indicates non-default-rule is a block rule
+  0x80U  // This flag indicates non-default-rule is a block rule
 
 // wire-type-flags
 #define WOP_WIRE_TYPE_MASK 0xE0

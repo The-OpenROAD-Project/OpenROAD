@@ -5,8 +5,10 @@
 // final values match the placement written back to odb, and the trace
 // holds every Nesterov iteration without graphics or debug enabled.
 
+#include <cstddef>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gpl/Replace.h"
@@ -14,6 +16,7 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/defin.h"
+#include "odb/geom.h"
 #include "odb/util.h"
 #include "tst/fixture.h"
 
@@ -117,12 +120,19 @@ TEST_F(PlaceResultTest, IterationLimitStopsOnePastTheTrace)
 TEST_F(PlaceResultTest, IncrementalWithEverythingPlacedGivesAnEmptyResult)
 {
   replace_.doPlace(1, PlaceOptions{});
+  std::vector<std::pair<odb::dbInst*, odb::Point>> placed;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    placed.emplace_back(inst, inst->getLocation());
+  }
 
   const PlaceResult result = freshPlacer().doIncrementalPlace(1);
 
   EXPECT_EQ(result.stop, PlaceStop::kNotRun);
   EXPECT_EQ(result.final_iteration, 0);
   EXPECT_TRUE(result.trace.empty());
+  for (const auto& [inst, location] : placed) {
+    EXPECT_EQ(inst->getLocation(), location) << inst->getName();
+  }
 }
 
 // Incremental placement places the unplaced cells, and its result describes
@@ -149,6 +159,118 @@ TEST_F(PlaceResultTest, IncrementalReportsTheFinalPlacement)
   }
   EXPECT_LE(result.overflow, options.overflow);
   EXPECT_EQ(result.hpwl, odb::WireLengthEvaluator(block_).hpwl());
+}
+
+// Incremental placement locks the placed cells while it places the rest. When
+// that first phase converges, the placed cells end exactly where they were,
+// with or without padding, even though gpl resizes cells for pin density
+// around a center other than the master's.
+TEST_F(PlaceResultTest, IncrementalLeavesPlacedCellsInPlace)
+{
+  for (const auto& [pad_left, pad_right] : {std::pair{0, 0}, std::pair{1, 2}}) {
+    SCOPED_TRACE("pad " + std::to_string(pad_left) + " "
+                 + std::to_string(pad_right));
+    PlaceOptions options;
+    options.padLeft = pad_left;
+    options.padRight = pad_right;
+    freshPlacer().doPlace(1, options);
+    std::vector<std::pair<odb::dbInst*, odb::Point>> placed;
+    int unplaced = 0;
+    for (odb::dbInst* inst : block_->getInsts()) {
+      if (unplaced < 20) {
+        inst->setPlacementStatus(odb::dbPlacementStatus::NONE);
+        ++unplaced;
+      } else {
+        placed.emplace_back(inst, inst->getLocation());
+      }
+    }
+
+    logger_.redirectStringBegin();
+    const PlaceResult result = freshPlacer().doIncrementalPlace(1, options);
+    const std::string log = logger_.redirectStringEnd();
+
+    EXPECT_EQ(result.stop, PlaceStop::kConverged);
+    // One Nesterov run: the first phase converged and the second never ran.
+    const size_t first = log.find("GPL-0084");
+    ASSERT_NE(first, std::string::npos);
+    ASSERT_EQ(log.find("GPL-0084", first + 1), std::string::npos);
+    for (const auto& [inst, location] : placed) {
+      EXPECT_EQ(inst->getLocation(), location) << inst->getName();
+    }
+    for (odb::dbInst* inst : block_->getInsts()) {
+      EXPECT_TRUE(inst->isPlaced()) << inst->getName();
+    }
+  }
+}
+
+// When the first phase of incremental placement runs out of iterations, the
+// second phase unlocks every cell and finishes; fixed cells stay put through
+// both phases. Cells placed at full density keep the bins over a lower target
+// while they are locked, so the first phase cannot converge.
+TEST_F(PlaceResultTest, IncrementalFinishesWhenTheFirstPhaseRunsOut)
+{
+  PlaceOptions packed;
+  packed.density = 1.0;
+  freshPlacer().doPlace(1, packed);
+  std::vector<std::pair<odb::dbInst*, odb::Point>> fixed;
+  int count = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (count < 20) {
+      inst->setPlacementStatus(odb::dbPlacementStatus::NONE);
+    } else if (count < 40) {
+      inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+      fixed.emplace_back(inst, inst->getLocation());
+    }
+    ++count;
+  }
+
+  const PlaceOptions options;
+  logger_.redirectStringBegin();
+  const PlaceResult result = freshPlacer().doIncrementalPlace(4, options);
+  const std::string log = logger_.redirectStringEnd();
+
+  EXPECT_NE(log.find("GPL-1010"), std::string::npos);
+  EXPECT_EQ(log.find("GPL-0195"), std::string::npos);
+  EXPECT_NE(log.find("GPL-0133"), std::string::npos);
+  EXPECT_EQ(result.stop, PlaceStop::kConverged);
+  EXPECT_LE(result.overflow, options.overflow);
+  for (odb::dbInst* inst : block_->getInsts()) {
+    EXPECT_TRUE(inst->isPlaced()) << inst->getName();
+  }
+  for (const auto& [inst, location] : fixed) {
+    EXPECT_EQ(inst->getLocation(), location) << inst->getName();
+    EXPECT_TRUE(inst->isFixed()) << inst->getName();
+  }
+}
+
+// When the first phase of incremental placement diverges, it warns and hands
+// off to the second phase, which still places every cell. A steep density
+// penalty ramp drives the first phase to diverge.
+TEST_F(PlaceResultTest, IncrementalRecoversFromAFirstPhaseDivergence)
+{
+  PlaceOptions options;
+  freshPlacer().doPlace(1, options);
+  int unplaced = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (unplaced < 20) {
+      inst->setPlacementStatus(odb::dbPlacementStatus::NONE);
+      ++unplaced;
+    }
+  }
+  options.maxPhiCoef = 50;
+
+  logger_.redirectStringBegin();
+  const PlaceResult result = freshPlacer().doIncrementalPlace(1, options);
+  const std::string log = logger_.redirectStringEnd();
+
+  EXPECT_NE(log.find("[WARNING GPL-0305]"), std::string::npos);
+  EXPECT_EQ(log.find("[ERROR GPL-0305]"), std::string::npos);
+  EXPECT_NE(log.find("[WARNING GPL-0195]"), std::string::npos);
+  EXPECT_EQ(result.stop, PlaceStop::kConverged);
+  EXPECT_LE(result.overflow, options.overflow);
+  for (odb::dbInst* inst : block_->getInsts()) {
+    EXPECT_TRUE(inst->isPlaced()) << inst->getName();
+  }
 }
 
 TEST_F(PlaceResultTest, NoPlaceableInstancesGivesAnEmptyResult)

@@ -5,7 +5,6 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "openroad/odb/test/cpp/helper/helper.h"
-#include "tst/db_fixture.h"
 
 namespace odb {
 namespace {

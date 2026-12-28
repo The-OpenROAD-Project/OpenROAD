@@ -7,12 +7,14 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <limits>  // IWYU pragma: keep (used in asserts)
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "absl/strings/str_cat.h"
-#include "syn/lir/Checksum.h"
+#include "syn/utils/Checksum.h"
 
 namespace syn::lir {
 
@@ -27,6 +29,23 @@ char logicValueChar(LogicValue value)
       return 'x';
   }
   return '?';
+}
+
+std::vector<uint64_t> packConstWords(std::span<const LogicValue> bits)
+{
+  const size_t width = bits.size();
+  assert(width <= static_cast<size_t>(std::numeric_limits<int>::max()));
+  const size_t num_words = width == 0 ? 0 : (width - 1) / 64 + 1;
+  std::vector<uint64_t> words(2 * num_words, 0);
+  for (size_t i = 0; i < width; ++i) {
+    const uint64_t bit = uint64_t{1} << static_cast<uint32_t>(i % 64);
+    if (bits[i] == LogicValue::kOne) {
+      words[i / 64] |= bit;
+    } else if (bits[i] == LogicValue::kX) {
+      words[num_words + i / 64] |= bit;
+    }
+  }
+  return words;
 }
 
 ConstView ConstView::fromInline(int width, uint32_t bits, uint32_t x_mask)

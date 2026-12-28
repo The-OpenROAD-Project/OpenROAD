@@ -9,6 +9,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "objects.h"
@@ -101,7 +102,7 @@ void BaseParser::parseDefines(std::string& content)
         std::string value = define_statement.substr(space_pos + 1);
         key = trim(key);
         value = trim(value);
-        defines[key] = value;
+        defines[std::move(key)] = std::move(value);
       }
       // Don't include define statements in processed content
     } else {
@@ -116,7 +117,7 @@ void BaseParser::parseDefines(std::string& content)
       processed_content += resolved_line + "\n";
     }
   }
-  content = processed_content;
+  content = std::move(processed_content);
 }
 
 std::string BaseParser::resolvePath(const std::string& path)

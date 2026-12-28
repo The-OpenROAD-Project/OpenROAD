@@ -45,7 +45,7 @@ class _dbTechViaLayerRule : public _dbObject
   {
     return !operator==(rhs);
   }
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   // PERSISTANT-MEMBERS
   _dbTechViaLayerRuleFlags flags_;
@@ -64,5 +64,19 @@ class _dbTechViaLayerRule : public _dbObject
 
 dbOStream& operator<<(dbOStream& stream, const _dbTechViaLayerRule& v);
 dbIStream& operator>>(dbIStream& stream, _dbTechViaLayerRule& v);
+
+class dbTechViaLayerRule;
+
+template <>
+struct dbImplType<dbTechViaLayerRule>
+{
+  using type = _dbTechViaLayerRule;
+};
+
+template <>
+struct dbPublicType<_dbTechViaLayerRule>
+{
+  using type = dbTechViaLayerRule;
+};
 
 }  // namespace odb

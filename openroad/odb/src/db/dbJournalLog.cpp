@@ -3,6 +3,8 @@
 
 #include "dbJournalLog.h"
 
+#include <fmt/format.h>
+
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -50,7 +52,7 @@ void dbJournalLog::clear()
 void dbJournalLog::push(bool value)
 {
   set_type(kLogBool);
-  data_.push_back((value) ? 1 : 0);
+  data_.push_back(value ? 1 : 0);
 }
 
 void dbJournalLog::push(char value)
@@ -68,7 +70,7 @@ void dbJournalLog::push(unsigned char value)
 void dbJournalLog::push(int value)
 {
   set_type(kLogInt);
-  unsigned char* v = (unsigned char*) &value;
+  unsigned char* v = reinterpret_cast<unsigned char*>(&value);
   data_.push_back(v[0]);
   data_.push_back(v[1]);
   data_.push_back(v[2]);
@@ -78,7 +80,7 @@ void dbJournalLog::push(int value)
 void dbJournalLog::push(unsigned int value)
 {
   set_type(kLogUInt);
-  unsigned char* v = (unsigned char*) &value;
+  unsigned char* v = reinterpret_cast<unsigned char*>(&value);
   data_.push_back(v[0]);
   data_.push_back(v[1]);
   data_.push_back(v[2]);
@@ -88,7 +90,7 @@ void dbJournalLog::push(unsigned int value)
 void dbJournalLog::push(float value)
 {
   set_type(kLogFloat);
-  unsigned char* v = (unsigned char*) &value;
+  unsigned char* v = reinterpret_cast<unsigned char*>(&value);
   data_.push_back(v[0]);
   data_.push_back(v[1]);
   data_.push_back(v[2]);
@@ -98,7 +100,7 @@ void dbJournalLog::push(float value)
 void dbJournalLog::push(double value)
 {
   set_type(kLogDouble);
-  unsigned char* v = (unsigned char*) &value;
+  unsigned char* v = reinterpret_cast<unsigned char*>(&value);
   data_.push_back(v[0]);
   data_.push_back(v[1]);
   data_.push_back(v[2]);
@@ -158,7 +160,7 @@ void dbJournalLog::pop(unsigned char& value)
 void dbJournalLog::pop(int& value)
 {
   check_type(kLogInt);
-  unsigned char* v = (unsigned char*) &value;
+  unsigned char* v = reinterpret_cast<unsigned char*>(&value);
   v[0] = next();
   v[1] = next();
   v[2] = next();
@@ -168,7 +170,7 @@ void dbJournalLog::pop(int& value)
 void dbJournalLog::pop(unsigned int& value)
 {
   check_type(kLogUInt);
-  unsigned char* v = (unsigned char*) &value;
+  unsigned char* v = reinterpret_cast<unsigned char*>(&value);
   v[0] = next();
   v[1] = next();
   v[2] = next();
@@ -178,7 +180,7 @@ void dbJournalLog::pop(unsigned int& value)
 void dbJournalLog::pop(float& value)
 {
   check_type(kLogFloat);
-  unsigned char* v = (unsigned char*) &value;
+  unsigned char* v = reinterpret_cast<unsigned char*>(&value);
   v[0] = next();
   v[1] = next();
   v[2] = next();
@@ -188,7 +190,7 @@ void dbJournalLog::pop(float& value)
 void dbJournalLog::pop(double& value)
 {
   check_type(kLogDouble);
-  unsigned char* v = (unsigned char*) &value;
+  unsigned char* v = reinterpret_cast<unsigned char*>(&value);
   v[0] = next();
   v[1] = next();
   v[2] = next();
@@ -210,7 +212,7 @@ void dbJournalLog::pop(char*& value)
     return;
   }
 
-  value = (char*) safe_malloc(len + 1);
+  value = static_cast<char*>(safe_malloc(len + 1));
 
   int i;
   for (i = 0; i < len; ++i) {
@@ -245,7 +247,7 @@ void dbJournalLog::append(dbJournalLog& other)
   if (debug_ != other.debug_) {
     logger_->error(utl::ODB, 429, "Journal debug mode mismatch.");
   }
-  if (other.size() == 0) {
+  if (other.empty()) {
     return;
   }
   // Scan from the end to find all action indices

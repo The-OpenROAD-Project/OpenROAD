@@ -46,6 +46,24 @@ struct NetComparison
   std::vector<Coupling> couplings;
 };
 
+// How many of the compared nets meet the accuracy target's measures.
+struct CompareScore
+{
+  int totals = 0;              // nets
+  int totals_relative = 0;     // of them, within 5% of the field solver's
+  int totals_accurate = 0;     // within 5% or the floor
+  double p90 = 0;              // 90th percentile of the totals' relative error
+  int couplings = 0;           // the nets' couplings
+  int couplings_relative = 0;  // of them, within 20% of the field solver's
+  int couplings_accurate = 0;  // within 20% or the floor
+};
+
+// Scores `nets`, which is not empty and whose field solver totals are
+// positive. An error of at most `floor` fF counts as accurate whatever its
+// share of the value: on a small net it changes the load its driver sees by
+// little next to the pins' capacitance.
+CompareScore score(const std::vector<NetComparison>& nets, double floor);
+
 // `count` of the N nets with parasitics: every (N/count)-th in the
 // block's net order, starting with the first; all N when count >= N.
 std::vector<odb::dbNet*> sampleNets(odb::dbBlock* block, int count);

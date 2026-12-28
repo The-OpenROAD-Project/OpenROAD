@@ -15,7 +15,6 @@
 #include "odb/db.h"
 // User Code Begin Includes
 #include "dbTech.h"
-#include "dbTechLayer.h"
 // User Code End Includes
 namespace odb {
 template class dbTable<_dbTechLayerSpacingEolRule>;
@@ -23,7 +22,6 @@ template class dbTable<_dbTechLayerSpacingEolRule>;
 bool _dbTechLayerSpacingEolRule::operator==(
     const _dbTechLayerSpacingEolRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.exact_width_valid != rhs.flags_.exact_width_valid) {
     return false;
   }
@@ -253,7 +251,6 @@ bool _dbTechLayerSpacingEolRule::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerSpacingEolRule::operator<(
@@ -419,7 +416,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechLayerSpacingEolRule& obj)
   return stream;
 }
 
-void _dbTechLayerSpacingEolRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerSpacingEolRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -1618,9 +1615,8 @@ dbTechLayerSpacingEolRule*
 dbTechLayerSpacingEolRule::getTechLayerSpacingEolRule(dbTechLayer* inly,
                                                       uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerSpacingEolRule*) layer->spacing_eol_rules_tbl_->getPtr(
-      dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->spacing_eol_rules_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerSpacingEolRulePublicMethods
 }  // namespace odb

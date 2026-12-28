@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // Editing-utility dialogs (Global Connect, Insert Buffer) for the web GUI.
 //
@@ -9,6 +10,8 @@
 // global_connect_info/global_connect_delete handler; Insert Buffer uses the
 // buffer_info / insert_buffer handlers (odb API).  The dialogs reuse the same
 // modal scaffold and CSS as menu-bar.js's file dialog.
+
+import { tclQuote } from './ui-utils.js';
 
 // ── Shared modal scaffold ────────────────────────────────────────────────────
 function makeModal(title, extraClass = '') {
@@ -51,11 +54,6 @@ function addButton(parent, label, { primary = false } = {}) {
     btn.className = 'or-btn' + (primary ? ' or-btn-primary' : '');
     parent.appendChild(btn);
     return btn;
-}
-
-// Tcl-quote a value as a brace-delimited word (safe for regex patterns).
-function tclBrace(s) {
-    return '{' + String(s) + '}';
 }
 
 // ── Global Connect ───────────────────────────────────────────────────────────
@@ -137,11 +135,11 @@ export function showGlobalConnectDialog(app) {
 
     addBtn.addEventListener('click', () => {
         const pg = form.querySelector('input[name="gc-pg"]:checked').value;
-        let cmd = `add_global_connection -net ${tclBrace(netSelect.value)}`
-            + ` -inst_pattern ${tclBrace(instInput.value || '.*')}`
-            + ` -pin_pattern ${tclBrace(pinInput.value)} -${pg}`;
+        let cmd = `add_global_connection -net ${tclQuote(netSelect.value)}`
+            + ` -inst_pattern ${tclQuote(instInput.value || '.*')}`
+            + ` -pin_pattern ${tclQuote(pinInput.value)} -${pg}`;
         if (regionSelect.value && regionSelect.value !== 'All') {
-            cmd += ` -region ${tclBrace(regionSelect.value)}`;
+            cmd += ` -region ${tclQuote(regionSelect.value)}`;
         }
         runTcl(app, cmd, m.errorDiv, 'Rule added.', reload);
     });

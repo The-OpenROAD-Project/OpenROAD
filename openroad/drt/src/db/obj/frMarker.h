@@ -27,6 +27,8 @@ class frMarker : public frFig
         bbox_(in.bbox_),
         layerNum_(in.layerNum_),
         srcs_(in.srcs_),
+        victims_(in.victims_),
+        aggressors_(in.aggressors_),
         vioHasDir_(in.vioHasDir_),
         vioIsH_(in.vioIsH_)
   {
@@ -74,10 +76,22 @@ class frMarker : public frFig
   {
     return aggressors_;
   }
+  const std::vector<
+      std::pair<frBlockObject*, std::tuple<frLayerNum, odb::Rect, bool>>>&
+  getAggressors() const
+  {
+    return aggressors_;
+  }
 
   std::vector<
       std::pair<frBlockObject*, std::tuple<frLayerNum, odb::Rect, bool>>>&
   getVictims()
+  {
+    return victims_;
+  }
+  const std::vector<
+      std::pair<frBlockObject*, std::tuple<frLayerNum, odb::Rect, bool>>>&
+  getVictims() const
   {
     return victims_;
   }

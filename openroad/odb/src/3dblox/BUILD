@@ -27,6 +27,7 @@ cc_library(
         "//openroad/odb/src/lefout",
         "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "@fmt",
         "@spdlog",
         "@yaml-cpp",
     ],

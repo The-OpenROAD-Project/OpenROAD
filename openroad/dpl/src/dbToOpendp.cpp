@@ -168,7 +168,7 @@ std::optional<bool> orientFlipsY(const odb::dbOrientType& orient)
 
 }  // namespace
 
-void Opendp::importDb(const bool fixed_only)
+void Opendp::importDb(const ImportMode mode)
 {
   block_ = db_->getChip()->getBlock();
   core_ = block_->getCoreArea();
@@ -184,7 +184,7 @@ void Opendp::importDb(const bool fixed_only)
   importClear();
   grid_->examineRows(block_);
   initPlacementDRC();
-  createNetwork(fixed_only);
+  createNetwork(mode);
   createArchitecture();
   setUpPlacementGroups();
 
@@ -221,44 +221,11 @@ void Opendp::initPlacementDRC()
                                                !odb::hasOneSiteMaster(db_));
 }
 
-static bool swapWidthHeight(const dbOrientType& orient)
+void Opendp::createNetwork(const ImportMode mode)
 {
-  switch (orient.getValue()) {
-    case dbOrientType::R90:
-    case dbOrientType::MXR90:
-    case dbOrientType::R270:
-    case dbOrientType::MYR90:
-      return true;
-    case dbOrientType::R0:
-    case dbOrientType::R180:
-    case dbOrientType::MY:
-    case dbOrientType::MX:
-      return false;
-  }
-  // gcc warning
-  return false;
-}
-
-Rect Opendp::getBbox(odb::dbInst* inst)
-{
-  dbMaster* master = inst->getMaster();
-
-  int loc_x, loc_y;
-  inst->getLocation(loc_x, loc_y);
-  // Shift by core lower left.
-  loc_x -= core_.xMin();
-  loc_y -= core_.yMin();
-
-  int width = master->getWidth();
-  int height = master->getHeight();
-  if (swapWidthHeight(inst->getOrient())) {
-    std::swap(width, height);
-  }
-
-  return Rect(loc_x, loc_y, loc_x + width, loc_y + height);
-}
-void Opendp::createNetwork(const bool fixed_only)
-{
+  const bool fixed_only = (mode == ImportMode::kFixedOnly);
+  const bool import_connectivity
+      = (mode == ImportMode::kAllCellsWithConnectivity);
   odb::dbBlock* block = db_->getChip()->getBlock();
   network_->setCore(core_);
   const auto row_outer_shell_rects
@@ -355,18 +322,23 @@ void Opendp::createNetwork(const bool fixed_only)
             utl::DPL, 386, "BTerm {} has no shapes.", bterm->getName());
       }
 
-      network_->addNode(bterm);
+      if (import_connectivity) {
+        network_->addNode(bterm);
+      }
     }
 
-    auto nets = block->getNets();
-    for (odb::dbNet* net : nets) {
-      // Skip supply nets.
-      if (net->getSigType().isSupply()) {
-        continue;
+    if (import_connectivity) {
+      auto nets = block->getNets();
+      for (odb::dbNet* net : nets) {
+        // Skip supply nets.
+        if (net->getSigType().isSupply()) {
+          continue;
+        }
+        network_->addEdge(net);
       }
-      network_->addEdge(net);
     }
   }
+  network_->setHasConnectivity(import_connectivity);
 
   for (odb::dbBlockage* blockage : block->getBlockages()) {
     if (!blockage->isSoft()) {

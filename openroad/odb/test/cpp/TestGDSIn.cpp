@@ -1,8 +1,5 @@
-#include <libgen.h>
-
 #include <cstdio>
 #include <filesystem>
-#include <memory>
 #include <string>
 #include <vector>
 
@@ -13,19 +10,19 @@
 #include "odb/gdsout.h"
 #include "odb/geom.h"
 #include "tst/db_fixture.h"
-#include "utl/Logger.h"
 
 namespace odb::gds {
 namespace {
 
-static const std::string prefix("_main/openroad/odb/test/");
+constexpr char kPrefix[] = "_main/openroad/odb/test/";
 
+using std::string_literals::operator""s;
 using tst::DbFixture;
 
 TEST_F(DbFixture, reader)
 {
   GDSReader reader(&logger_);
-  std::string path = getFilePath(prefix + "data/sky130_fd_sc_hd__inv_1.gds");
+  std::string path = getFilePath(kPrefix + "data/sky130_fd_sc_hd__inv_1.gds"s);
 
   printf("Running GDS reader test on file: %s\n", path.c_str());
 
@@ -83,7 +80,7 @@ TEST_F(DbFixture, reader)
 TEST_F(DbFixture, writer)
 {
   GDSReader reader(&logger_);
-  std::string path = getFilePath(prefix + "data/sky130_fd_sc_hd__inv_1.gds");
+  std::string path = getFilePath(kPrefix + "data/sky130_fd_sc_hd__inv_1.gds"s);
 
   printf("Running GDS Writer Test on GDS: %s\n", path.c_str());
 

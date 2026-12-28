@@ -120,7 +120,7 @@ absl::StatusOr<ConstId> ConstPool::internBitString(std::string_view msb_first)
         return absl::InvalidArgumentError(
             absl::StrCat("z is not a constant value in '",
                          msb_first,
-                         "' (high-Z is modeled with kTribuf)"));
+                         "' (high-Z is modeled with kTriNet/kTriDrive)"));
       default:
         return absl::InvalidArgumentError(
             absl::StrCat("invalid binary digit in '", msb_first, "'"));
@@ -204,20 +204,20 @@ ConstId ConstPool::internNormalized(int width, const uint64_t* words)
   if (isReadOnly()) {
     return lookup(key);  // invalid if new: callers check
   }
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return internUnlocked(key);
 }
 
 ConstView ConstPool::get(ConstId id) const
 {
   assert(id.isValid());
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return viewAt(id);
 }
 
 size_t ConstPool::size() const
 {
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return count();
 }
 

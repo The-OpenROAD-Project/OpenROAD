@@ -8,6 +8,7 @@
 #include "AliasTable.h"
 #include "BoxFace.h"
 #include "CubeGreens.h"
+#include "CubePanels.h"
 #include "Philox.h"
 #include "fsv/Geometry.h"
 #include "gtest/gtest.h"
@@ -66,14 +67,14 @@ double gradientOverSurface(const CubeGreens& g, const Harmonic& f)
     for (int j = 0; j < n; j++) {
       // Faces normal to z.
       sum += g.normalFaceGradient(i, j)
-             * panelAverage(f, n, {Axis::kZ, false}, i, j);
+             * panelAverage(f, n, {.axis = Axis::kZ, .high = false}, i, j);
       sum -= g.normalFaceGradient(i, j)
-             * panelAverage(f, n, {Axis::kZ, true}, i, j);
+             * panelAverage(f, n, {.axis = Axis::kZ, .high = true}, i, j);
       // Faces parallel to z (normal to x and y); z is their second tangent.
       for (const Axis axis : {Axis::kX, Axis::kY}) {
         for (const bool high : {false, true}) {
           sum += g.parallelFaceGradient(i, j)
-                 * panelAverage(f, n, {axis, high}, i, j);
+                 * panelAverage(f, n, {.axis = axis, .high = high}, i, j);
         }
       }
     }

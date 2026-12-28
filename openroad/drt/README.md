@@ -153,7 +153,9 @@ detailed_route_debug
 
 ### Check Pin Access
 
-This function checks pin access.
+This function checks pin access. Each pin of a pad or macro prefers the
+access points closest to the cell edge the pin lies on, where global
+routing connects it.
 
 ```tcl
 pin_access

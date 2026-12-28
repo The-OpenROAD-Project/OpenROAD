@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "boost/geometry/geometry.hpp"
-#include "odb/geom_boost.h"
+#include "odb/geom_boost.h"  // IWYU pragma: keep
 
 namespace odb {
 

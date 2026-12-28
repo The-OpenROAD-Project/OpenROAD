@@ -128,12 +128,14 @@ python_wrap_cc(
 exports_files(["README.md"])
 
 # Synthesis keeps most of its logger calls below src/: flow/ is covered by the
-# macro's recursive glob, elab/ and ir/ are their own packages.
+# macro's recursive glob, while elab/, ir/, lir/, and utils/ are their own
+# packages.
 messages_txt(
     extra_srcs = [
         "//openroad/syn/src/elab:message_srcs",
         "//openroad/syn/src/ir:message_srcs",
         "//openroad/syn/src/lir:message_srcs",
+        "//openroad/syn/src/utils:message_srcs",
     ],
     visibility = ["//docs:__pkg__"],
 )

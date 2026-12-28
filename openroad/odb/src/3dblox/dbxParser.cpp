@@ -8,6 +8,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <utility>
 
 #include "baseParser.h"
 #include "objects.h"
@@ -278,8 +279,8 @@ void DbxParser::parsePath(PathAssertion& path, const YAML::Node& path_node)
                + "' must contain '.regions.' (e.g. HBM_1.regions.r1)");
     }
 
-    entry.region = raw;
-    path.entries.push_back(entry);
+    entry.region = std::move(raw);
+    path.entries.push_back(std::move(entry));
   }
 
   if (path.entries.empty()) {

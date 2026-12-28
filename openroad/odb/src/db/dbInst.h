@@ -60,7 +60,7 @@ class _dbInst : public _dbObject
   bool operator==(const _dbInst& rhs) const;
   bool operator!=(const _dbInst& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbInst& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
   static void setInstBBox(_dbInst* inst);
 
   _dbInstFlags flags_;
@@ -96,5 +96,19 @@ class _dbInst : public _dbObject
 
 dbOStream& operator<<(dbOStream& stream, const _dbInst& inst);
 dbIStream& operator>>(dbIStream& stream, _dbInst& inst);
+
+class dbInst;
+
+template <>
+struct dbImplType<dbInst>
+{
+  using type = _dbInst;
+};
+
+template <>
+struct dbPublicType<_dbInst>
+{
+  using type = dbInst;
+};
 
 }  // namespace odb

@@ -159,8 +159,7 @@ odb::dbBTerm* DbFixture::makeBTerm(odb::dbBlock* block,
     const odb::Rect rect = info.rect;
     odb::dbTechLayer* layer = tech->findLayer(info.layer_name);
     EXPECT_NE(layer, nullptr);
-    odb::dbBox::create(
-        pin, layer, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
+    odb::dbBox::create(pin, layer, rect);
     pin->setPlacementStatus(info.status);
   }
 

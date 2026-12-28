@@ -73,10 +73,15 @@ void write_spef_cmd(const char* path, const std::vector<std::string>& nets)
 void compare_cmd(const std::vector<std::string>& nets,
                  int sample,
                  double halo,
-                 double tol)
+                 double tol,
+                 double floor)
 {
-  getPex()->compare(
-      nets, sample, halo, tol, ord::OpenRoad::openRoad()->getThreadCount());
+  getPex()->compare(nets,
+                    sample,
+                    halo,
+                    tol,
+                    floor,
+                    ord::OpenRoad::openRoad()->getThreadCount());
 }
 
 }  // namespace pex

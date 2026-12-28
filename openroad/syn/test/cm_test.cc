@@ -23,6 +23,8 @@ int main(int argc, char** argv)
 
 namespace syn {
 
+namespace {
+
 struct CmTestCase
 {
   std::string_view name;
@@ -32,47 +34,56 @@ struct CmTestCase
 };
 
 // Net IDs 0/1/2 are the constant tie-off slots; instance IDs start at %3.
-static const CmTestCase kCmTestCases[] = {
-    {.name = "SingleAnd",
-     .ir = R"(
+constexpr CmTestCase kCmTestCases[] = {
+    {
+        .name = "SingleAnd",
+        .ir = R"(
 %3:1 = input "a"
 %4:1 = input "b"
 %5:1 = and %3 %4
 %6:0 = output "y" %5
 )",
-     .area_threshold = 3.6f},
+        .area_threshold = 3.6f,
+    },
 
-    {.name = "NandFromAndThenNot",
-     .ir = R"(
+    {
+        .name = "NandFromAndThenNot",
+        .ir = R"(
 %3:1 = input "a"
 %4:1 = input "b"
 %5:1 = and %3 %4
 %6:1 = not %5
 %7:0 = output "y" %6
 )",
-     .area_threshold = 2.4f},
+        .area_threshold = 2.4f,
+    },
 
-    {.name = "NorFromOrThenNot",
-     .ir = R"(
+    {
+        .name = "NorFromOrThenNot",
+        .ir = R"(
 %3:1 = input "a"
 %4:1 = input "b"
 %5:1 = or %3 %4
 %6:1 = not %5
 %7:0 = output "y" %6
 )",
-     .area_threshold = 2.4f},
+        .area_threshold = 2.4f,
+    },
 
-    {.name = "Andnot",
-     .ir = R"(
+    {
+        .name = "Andnot",
+        .ir = R"(
 %3:1 = input "a"
 %4:1 = input "b"
 %5:1 = andnot %3 %4
 %6:0 = output "y" %5
 )",
-     .area_threshold = 3.6f},
+        .area_threshold = 3.6f,
+    },
 
-    {.name = "AoiPattern",
-     .ir = R"(
+    {
+        .name = "AoiPattern",
+        .ir = R"(
 %3:1 = input "a"
 %4:1 = input "b"
 %5:1 = input "c"
@@ -81,10 +92,12 @@ static const CmTestCase kCmTestCases[] = {
 %8:1 = not %7
 %9:0 = output "y" %8
 )",
-     .area_threshold = 4.8f},
+        .area_threshold = 4.8f,
+    },
 
-    {.name = "OrOfAnds",
-     .ir = R"(
+    {
+        .name = "OrOfAnds",
+        .ir = R"(
 %3:1 = input "a"
 %4:1 = input "b"
 %5:1 = input "c"
@@ -94,10 +107,12 @@ static const CmTestCase kCmTestCases[] = {
 %9:1 = or %7 %8
 %10:0 = output "y" %9
 )",
-     .area_threshold = 7.2f},
+        .area_threshold = 7.2f,
+    },
 
-    {.name = "SharedFanin",
-     .ir = R"(
+    {
+        .name = "SharedFanin",
+        .ir = R"(
 %3:1 = input "a"
 %4:1 = input "b"
 %5:1 = input "c"
@@ -106,10 +121,12 @@ static const CmTestCase kCmTestCases[] = {
 %8:0 = output "y1" %6
 %9:0 = output "y2" %7
 )",
-     .area_threshold = 7.2f},
+        .area_threshold = 7.2f,
+    },
 
-    {.name = "FourInputAndTree",
-     .ir = R"(
+    {
+        .name = "FourInputAndTree",
+        .ir = R"(
 %3:1 = input "a"
 %4:1 = input "b"
 %5:1 = input "c"
@@ -119,11 +136,13 @@ static const CmTestCase kCmTestCases[] = {
 %9:1 = and %7 %8
 %10:0 = output "y" %9
 )",
-     .area_threshold = 7.2f},
+        .area_threshold = 7.2f,
+    },
 
     // y = (a & !s) | (b & s)
-    {.name = "MuxFromAig",
-     .ir = R"(
+    {
+        .name = "MuxFromAig",
+        .ir = R"(
 %3:1 = input "a"
 %4:1 = input "b"
 %5:1 = input "s"
@@ -132,44 +151,53 @@ static const CmTestCase kCmTestCases[] = {
 %8:1 = or %6 %7
 %9:0 = output "y" %8
 )",
-     .area_threshold = 8.4f},
+        .area_threshold = 8.4f,
+    },
 
-    {.name = "ConstantOutput",
-     .ir = R"(
+    {
+        .name = "ConstantOutput",
+        .ir = R"(
 %3:0 = output "y0" 0
 %4:0 = output "y1" 1
 )",
-     .area_threshold = 2.4f},
+        .area_threshold = 2.4f,
+    },
 
-    {.name = "InverterOnly",
-     .ir = R"(
+    {
+        .name = "InverterOnly",
+        .ir = R"(
 %3:1 = input "a"
 %4:1 = not %3
 %5:0 = output "y" %4
 )",
-     .area_threshold = 1.2f},
+        .area_threshold = 1.2f,
+    },
 
     // 12-bit adder: bitblast lowers `adc` to Han-Carlson AIG. Output is
     // the 12-bit sum, dropping the carry-out at bit 12.
-    {.name = "Adder12",
-     .ir = R"(
+    {
+        .name = "Adder12",
+        .ir = R"(
 %3:12 = input "a"
 %15:12 = input "b"
 %27:13 = adc %3:12 %15:12 0
 %40:0 = output "y" %27+0:12
 )",
-     .area_threshold = 280.8f},
+        .area_threshold = 280.8f,
+    },
 
     // Truncated 6x6 unsigned multiplier (syn::Mul outputWidth = a.width()).
     // bitblast lowers it to a Wallace tree feeding a Han-Carlson adder.
-    {.name = "Multiplier6",
-     .ir = R"(
+    {
+        .name = "Multiplier6",
+        .ir = R"(
 %3:6 = input "a"
 %9:6 = input "b"
 %15:6 = mul %3:6 %9:6
 %21:0 = output "y" %15:6
 )",
-     .area_threshold = 265.2f},
+        .area_threshold = 265.2f,
+    },
 };
 
 class CmTest : public tst::Fixture,
@@ -243,5 +271,7 @@ INSTANTIATE_TEST_SUITE_P(Cm,
                          [](const ::testing::TestParamInfo<CmTestCase>& info) {
                            return std::string(info.param.name);
                          });
+
+}  // namespace
 
 }  // namespace syn

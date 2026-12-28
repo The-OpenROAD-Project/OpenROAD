@@ -48,7 +48,7 @@ class _dbTechLayerCornerSpacingRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerCornerSpacingRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbTechLayerCornerSpacingRuleFlags flags_;
   int within_;
@@ -66,5 +66,20 @@ class _dbTechLayerCornerSpacingRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerCornerSpacingRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerCornerSpacingRule& obj);
+
+class dbTechLayerCornerSpacingRule;
+
+template <>
+struct dbImplType<dbTechLayerCornerSpacingRule>
+{
+  using type = _dbTechLayerCornerSpacingRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerCornerSpacingRule>
+{
+  using type = dbTechLayerCornerSpacingRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

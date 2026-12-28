@@ -10,11 +10,15 @@
 // and the complex-stacked-via path they interact with.
 
 #include <algorithm>
+#include <cstdint>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "PdnTest.h"
@@ -25,14 +29,18 @@
 #include "gtest/gtest.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "pdn/PdnGen.hh"
+#include "shape.h"
 #include "spdlog/sinks/ostream_sink.h"
 // Connect's via map holds unique_ptr<DbGenerateStackedVia>, which in turn
 // holds a unique_ptr<TechLayer>; both need to be complete here.
 #include "techlayer.h"
 #include "tst/logger_checks.h"
+#include "tst/physical_builder.h"
 #include "utl/Logger.h"
+#include "via.h"
 
 namespace pdn {
 namespace {
@@ -195,7 +203,7 @@ class TestConnect : public PdnTest
     addGenerateRule(2, "RULE23");
     Connect connect(grid_, m(1), m(3));
     odb::PtrMap<odb::dbTechLayer, Connect::SplitCut> splits;
-    splits[m(2)] = {pitch, /*stagger=*/false};
+    splits[m(2)] = {.pitch = pitch, .stagger = false};
     connect.setSplitCuts(splits);
     if (ongrid) {
       connect.setOnGrid({m(2)});
@@ -747,9 +755,9 @@ TEST_F(TestConnect, SplitCutsAreKeptOnlyForIntermediateLayers)
   TestableConnect connect(grid_, m(1), m(4));
 
   odb::PtrMap<odb::dbTechLayer, Connect::SplitCut> splits;
-  splits[m(1)] = {/*pitch=*/200, /*stagger=*/false};
-  splits[m(2)] = {/*pitch=*/300, /*stagger=*/true};
-  splits[m(4)] = {/*pitch=*/400, /*stagger=*/false};
+  splits[m(1)] = {.pitch = 200, .stagger = false};
+  splits[m(2)] = {.pitch = 300, .stagger = true};
+  splits[m(4)] = {.pitch = 400, .stagger = false};
   connect.setSplitCuts(splits);
 
   EXPECT_EQ(connect.getSplitCutPitch(m(1)), 0);
@@ -770,14 +778,14 @@ TEST_F(TestConnect, SplitCutPitchBelowTheLayerPitchIsRejected)
   TestableConnect connect(grid_, m(1), m(4));
 
   odb::PtrMap<odb::dbTechLayer, Connect::SplitCut> splits;
-  splits[m(2)] = {/*pitch=*/150, /*stagger=*/false};
+  splits[m(2)] = {.pitch = 150, .stagger = false};
   const std::string log = captureLog(
       [&] { EXPECT_LOGGER_ERROR(connect.setSplitCuts(splits), "PDN-0243"); });
   EXPECT_THAT(log,
               ::testing::HasSubstr("Split cut pitch 0.1500 um on M2 is less "
                                    "than the layer pitch 0.2000 um."));
 
-  splits[m(2)] = {/*pitch=*/200, /*stagger=*/false};
+  splits[m(2)] = {.pitch = 200, .stagger = false};
   EXPECT_NO_THROW(connect.setSplitCuts(splits));
   EXPECT_EQ(connect.getSplitCutPitch(m(2)), 200);
 }
@@ -792,8 +800,8 @@ TEST_F(TestConnect, SplitCutPitchIsCheckedAcrossTheRoutingDirection)
   m(3)->setPitchXY(/*pitch_x=*/400, /*pitch_y=*/200);
 
   odb::PtrMap<odb::dbTechLayer, Connect::SplitCut> splits;
-  splits[m(2)] = {/*pitch=*/300, /*stagger=*/false};
-  splits[m(3)] = {/*pitch=*/300, /*stagger=*/false};
+  splits[m(2)] = {.pitch = 300, .stagger = false};
+  splits[m(3)] = {.pitch = 300, .stagger = false};
   EXPECT_NO_THROW(connect.setSplitCuts(splits));
 }
 
@@ -926,7 +934,7 @@ TEST_F(TestConnect, ReportListsEveryOption)
   connect.setMaxRows(3);
   connect.setMaxColumns(5);
   odb::PtrMap<odb::dbTechLayer, Connect::SplitCut> splits;
-  splits[m(2)] = {/*pitch=*/300, /*stagger=*/true};
+  splits[m(2)] = {.pitch = 300, .stagger = true};
   connect.setSplitCuts(splits);
 
   const std::string report = captureReport(connect);
@@ -1175,7 +1183,7 @@ TEST_F(TestConnect, MakeViaPutsSplitCutRowsOnTheNextOngridTrack)
   odb::dbTrackGrid::create(block(), m(3))->addGridPatternY(0, 50, 200);
   Connect connect(grid_, m(2), m(4));
   odb::PtrMap<odb::dbTechLayer, Connect::SplitCut> splits;
-  splits[m(3)] = {/*pitch=*/250, /*stagger=*/false};
+  splits[m(3)] = {.pitch = 250, .stagger = false};
   connect.setSplitCuts(splits);
   connect.setOnGrid({m(3)});
   connect.setMaxRows(4);
@@ -1421,7 +1429,7 @@ TEST_F(TestConnect, MakeViaStaggersSplitCutsOnTheGroundNet)
   addGenerateRule(2, "RULE23");
   Connect connect(grid_, m(1), m(3));
   odb::PtrMap<odb::dbTechLayer, Connect::SplitCut> splits;
-  splits[m(2)] = {/*pitch=*/200, /*stagger=*/true};
+  splits[m(2)] = {.pitch = 200, .stagger = true};
   connect.setSplitCuts(splits);
 
   auto cut_positions = [&](odb::dbNet* net) {
@@ -1496,6 +1504,58 @@ TEST_F(TestConnect, AFixedTechViaIsTheOnlyViaUsed)
   EXPECT_EQ(vias[0]->getTechVia(), fixed);
 }
 
+// Fixing a tech via on one layer pair of a multi-layer stack leaves generate
+// rules available for the remaining pairs.
+TEST_F(TestConnect, FixedViaScopesSuppressionPerLayerPair)
+{
+  odb::dbTechVia* via12 = addTechVia(1, "VIA12");
+  addGenerateRule(1, "RULE12");
+  odb::dbTechViaGenerateRule* rule23 = addGenerateRule(2, "RULE23");
+
+  Connect connect(grid_, m(1), m(3));
+  connect.addFixedVia(via12);
+  odb::dbSWire* wire = makeWire();
+
+  DbVia::ViaLayerShape shapes;
+  connect.makeVia(wire,
+                  makeShape(1, kM1Strap),
+                  makeShape(3, odb::Rect(2000, 1000, 2200, 1200)),
+                  odb::dbWireShapeType::STRIPE,
+                  shapes);
+  const std::vector<odb::dbSBox*> vias = placedVias(wire);
+  ASSERT_EQ(vias.size(), 2u);
+  EXPECT_TRUE(std::ranges::any_of(
+      vias, [&](odb::dbSBox* v) { return v->getTechVia() == via12; }));
+  ASSERT_EQ(block()->getVias().size(), 1u);
+  EXPECT_EQ((*block()->getVias().begin())->getViaGenerateRule(), rule23);
+}
+
+// Mirror case: fixing a generate rule on one layer pair leaves tech vias
+// available for the remaining pairs.
+TEST_F(TestConnect, FixedGenerateRuleScopesSuppressionPerLayerPair)
+{
+  odb::dbTechVia* via12 = addTechVia(1, "VIA12");
+  addTechVia(2, "VIA23");
+  odb::dbTechViaGenerateRule* rule23 = addGenerateRule(2, "RULE23");
+
+  Connect connect(grid_, m(1), m(3));
+  connect.addFixedVia(rule23);
+  odb::dbSWire* wire = makeWire();
+
+  DbVia::ViaLayerShape shapes;
+  connect.makeVia(wire,
+                  makeShape(1, kM1Strap),
+                  makeShape(3, odb::Rect(2000, 1000, 2200, 1200)),
+                  odb::dbWireShapeType::STRIPE,
+                  shapes);
+  const std::vector<odb::dbSBox*> vias = placedVias(wire);
+  ASSERT_EQ(vias.size(), 2u);
+  EXPECT_TRUE(std::ranges::any_of(
+      vias, [&](odb::dbSBox* v) { return v->getTechVia() == via12; }));
+  ASSERT_EQ(block()->getVias().size(), 1u);
+  EXPECT_EQ((*block()->getVias().begin())->getViaGenerateRule(), rule23);
+}
+
 // A generate rule has to describe exactly a bottom metal, a cut and a top
 // metal to be used; one missing its cut layer is ignored.
 TEST_F(TestConnect, AGenerateRuleWithoutThreeLayersIsIgnored)
@@ -1559,12 +1619,14 @@ TEST_F(TestConnect, RecordFailedViasFilesAMarkerPerReason)
 {
   Connect connect(grid_, m(1), m(2));
   const odb::Rect area(0, 0, 100, 100);
-  for (const FailedViaReason reason : {FailedViaReason::kObstructed,
-                                       FailedViaReason::kOverlapping,
-                                       FailedViaReason::kBuild,
-                                       FailedViaReason::kRipup,
-                                       FailedViaReason::kRecheck,
-                                       FailedViaReason::kOther}) {
+  for (const FailedViaReason reason : {
+           FailedViaReason::kObstructed,
+           FailedViaReason::kOverlapping,
+           FailedViaReason::kBuild,
+           FailedViaReason::kRipup,
+           FailedViaReason::kRecheck,
+           FailedViaReason::kOther,
+       }) {
     connect.addFailedVia(reason, area, power_);
   }
   connect.recordFailedVias();
@@ -2021,6 +2083,215 @@ TEST_F(TestConnect, WriteToDbRipsUpAStackEndingInATechVia)
   via.writeToDb(wire, block(), obstructions);
   EXPECT_TRUE(via.isFailed());
   EXPECT_TRUE(wire->getWires().empty());
+}
+
+// Parallel offset end straps only move end vias onto their own straps when
+// the stack is tapered; non-tapered stacks stay concentric with no patch.
+TEST_F(TestConnect, ParallelOffsetEndStrapsOnlyMoveViasWhenTapered)
+{
+  addGenerateRule(1, "RULE12");
+  addGenerateRule(2, "RULE23");
+  Connect connect(grid_, m(1), m(3));
+
+  // Non-tapered: overlap height is 100 (>= M2 minWidth 100).
+  {
+    ShapePtr lower = makeShape(1, odb::Rect(0, 1000, 5000, 1140));
+    ShapePtr upper = makeShape(3, odb::Rect(0, 1040, 5000, 1180));
+    Via via(&connect,
+            power_,
+            lower->getRect().intersect(upper->getRect()),
+            lower,
+            upper);
+    odb::dbSWire* wire = makeWire();
+    via.writeToDb(wire, block(), {});
+    ASSERT_FALSE(via.isFailed());
+    std::vector<odb::dbSBox*> vias = placedVias(wire);
+    ASSERT_EQ(vias.size(), 2);
+    EXPECT_EQ(vias[0]->getViaXY().y(), 1090);
+    EXPECT_EQ(vias[1]->getViaXY().y(), 1090);
+    for (odb::dbSBox* box : wire->getWires()) {
+      EXPECT_NE(box->getWireShapeType(), odb::dbWireShapeType::DRCFILL);
+    }
+  }
+
+  // Tapered: overlap height is 40 (< M2 minWidth 100).
+  {
+    ShapePtr lower = makeShape(1, odb::Rect(0, 1000, 5000, 1100));
+    ShapePtr upper = makeShape(3, odb::Rect(0, 1060, 5000, 1160));
+    Via via(&connect,
+            power_,
+            lower->getRect().intersect(upper->getRect()),
+            lower,
+            upper);
+    odb::dbSWire* wire = makeWire();
+    via.writeToDb(wire, block(), {});
+    ASSERT_FALSE(via.isFailed());
+    std::vector<odb::dbSBox*> vias = placedVias(wire);
+    ASSERT_EQ(vias.size(), 2);
+    std::vector<int> ys{vias[0]->getViaXY().y(), vias[1]->getViaXY().y()};
+    std::ranges::sort(ys);
+    EXPECT_EQ(ys, (std::vector<int>{1060, 1100}));
+  }
+}
+
+// When shifting parallel end vias onto their own strap centerlines separates
+// the shared-layer pads so they no longer overlap, the stack is ripped up and
+// marked failed instead of leaving a silent open.
+TEST_F(TestConnect, ParallelOffsetEndStrapsRipUpWhenSharedLayerPadsDoNotOverlap)
+{
+  addGenerateRule(1, "RULE12");
+  addGenerateRule(2, "RULE23");
+  m(2)->setMinWidth(150);
+  Connect connect(grid_, m(1), m(3));
+
+  // M1 is 1000..1200 (center 1100, pad y 1065..1135).  For upper_y_min of
+  // 1100, 1080, and 1070 the M3 via lands at 1200, 1180, and 1170, leaving a
+  // gap of 30, 10, and 0 (edge-only touch) on M2.
+  for (const int upper_y_min : {1100, 1080, 1070}) {
+    SCOPED_TRACE(upper_y_min);
+    ShapePtr lower = makeShape(1, odb::Rect(0, 1000, 5000, 1200));
+    ShapePtr upper
+        = makeShape(3, odb::Rect(0, upper_y_min, 5000, upper_y_min + 200));
+    Via via(&connect,
+            power_,
+            lower->getRect().intersect(upper->getRect()),
+            lower,
+            upper);
+    odb::dbSWire* wire = makeWire();
+    const std::string log
+        = captureLog([&] { via.writeToDb(wire, block(), {}); });
+    EXPECT_TRUE(via.isFailed());
+    EXPECT_TRUE(wire->getWires().empty());
+    EXPECT_THAT(log, ::testing::HasSubstr("PDN-0227"));
+  }
+}
+
+// Shifting parallel end vias off-center can widen the merged metal on the
+// shared layer beyond what updateSharedLayerWidths saw for concentric pads;
+// recheckConstraints rejects stacks that violate width-conditioned enclosure
+// rules on the upper via.
+TEST_F(TestConnect,
+       ParallelOffsetEndStrapsRecheckMergedSharedLayerUpperViaEnclosure)
+{
+  auto* r12 = addGenerateRule(1, "RULE12");
+  auto* r23 = addGenerateRule(2, "RULE23");
+  // 110 x 50 cut + 10 enc -> 130 x 70 M2 pad (minDXDY = 70 concentric,
+  // 110 after the 40 DBU y shift between strap centers 1050 and 1090).
+  r12->getViaLayerRule(1)->setRect(odb::Rect(-55, -25, 55, 25));
+  r23->getViaLayerRule(1)->setRect(odb::Rect(-55, -25, 55, 25));
+
+  auto* enc_rule = odb::dbTechLayerCutEnclosureRule::create(stack_.cuts[1]);
+  enc_rule->setType(odb::dbTechLayerCutEnclosureRule::DEFAULT);
+  enc_rule->setBelow(true);
+  enc_rule->setWidthValid(true);
+  enc_rule->setFirstOverhang(50);
+  enc_rule->setSecondOverhang(50);
+
+  for (const int rule_min_width : {120, 100}) {
+    SCOPED_TRACE(rule_min_width);
+    enc_rule->setMinWidth(rule_min_width);
+    Connect connect(grid_, m(1), m(3));
+    connect.setMaxColumns(1);
+    ShapePtr lower = makeShape(1, odb::Rect(0, 1000, 5000, 1100));
+    ShapePtr upper = makeShape(3, odb::Rect(0, 1040, 5000, 1140));
+    Via via(&connect,
+            power_,
+            lower->getRect().intersect(upper->getRect()),
+            lower,
+            upper);
+    odb::dbSWire* wire = makeWire();
+    const std::string log
+        = captureLog([&] { via.writeToDb(wire, block(), {}); });
+    if (rule_min_width == 120) {
+      EXPECT_FALSE(via.isFailed());
+      EXPECT_EQ(placedVias(wire).size(), 2u);
+    } else {
+      EXPECT_TRUE(via.isFailed());
+      EXPECT_TRUE(wire->getWires().empty());
+      EXPECT_THAT(log, ::testing::HasSubstr("PDN-0227"));
+    }
+  }
+}
+
+// Same merged-metal enclosure recheck for the lower via landing on the shared
+// layer from below.
+TEST_F(TestConnect,
+       ParallelOffsetEndStrapsRecheckMergedSharedLayerLowerViaEnclosure)
+{
+  auto* r12 = addGenerateRule(1, "RULE12");
+  auto* r23 = addGenerateRule(2, "RULE23");
+  r12->getViaLayerRule(1)->setRect(odb::Rect(-55, -25, 55, 25));
+  r23->getViaLayerRule(1)->setRect(odb::Rect(-55, -25, 55, 25));
+
+  auto* enc_rule = odb::dbTechLayerCutEnclosureRule::create(stack_.cuts[0]);
+  enc_rule->setType(odb::dbTechLayerCutEnclosureRule::DEFAULT);
+  enc_rule->setAbove(true);
+  enc_rule->setWidthValid(true);
+  enc_rule->setFirstOverhang(50);
+  enc_rule->setSecondOverhang(50);
+
+  for (const int rule_min_width : {120, 100}) {
+    SCOPED_TRACE(rule_min_width);
+    enc_rule->setMinWidth(rule_min_width);
+    Connect connect(grid_, m(1), m(3));
+    connect.setMaxColumns(1);
+    ShapePtr lower = makeShape(1, odb::Rect(0, 1000, 5000, 1100));
+    ShapePtr upper = makeShape(3, odb::Rect(0, 1040, 5000, 1140));
+    Via via(&connect,
+            power_,
+            lower->getRect().intersect(upper->getRect()),
+            lower,
+            upper);
+    odb::dbSWire* wire = makeWire();
+    const std::string log
+        = captureLog([&] { via.writeToDb(wire, block(), {}); });
+    if (rule_min_width == 120) {
+      EXPECT_FALSE(via.isFailed());
+      EXPECT_EQ(placedVias(wire).size(), 2u);
+    } else {
+      EXPECT_TRUE(via.isFailed());
+      EXPECT_TRUE(wire->getWires().empty());
+      EXPECT_THAT(log, ::testing::HasSubstr("PDN-0227"));
+    }
+  }
+}
+
+// Shifting parallel end vias off-center also rechecks width-conditioned
+// minimum-cut rules against the actual merged shared-layer metal.
+TEST_F(TestConnect, ParallelOffsetEndStrapsRecheckMergedSharedLayerMinCut)
+{
+  auto* r12 = addGenerateRule(1, "RULE12");
+  auto* r23 = addGenerateRule(2, "RULE23");
+  r12->getViaLayerRule(1)->setRect(odb::Rect(-55, -25, 55, 25));
+  r23->getViaLayerRule(1)->setRect(odb::Rect(-55, -25, 55, 25));
+
+  auto* min_cut = odb::dbTechLayerMinCutRule::create(m(2));
+  min_cut->setNumCuts(2);
+
+  for (const int rule_width : {120, 100}) {
+    SCOPED_TRACE(rule_width);
+    min_cut->setWidth(rule_width);
+    Connect connect(grid_, m(1), m(3));
+    connect.setMaxColumns(1);
+    ShapePtr lower = makeShape(1, odb::Rect(0, 1000, 5000, 1100));
+    ShapePtr upper = makeShape(3, odb::Rect(0, 1040, 5000, 1140));
+    Via via(&connect,
+            power_,
+            lower->getRect().intersect(upper->getRect()),
+            lower,
+            upper);
+    odb::dbSWire* wire = makeWire();
+    const std::string log
+        = captureLog([&] { via.writeToDb(wire, block(), {}); });
+    if (rule_width == 120) {
+      EXPECT_FALSE(via.isFailed());
+      EXPECT_EQ(placedVias(wire).size(), 2u);
+    } else {
+      EXPECT_TRUE(via.isFailed());
+      EXPECT_TRUE(wire->getWires().empty());
+      EXPECT_THAT(log, ::testing::HasSubstr("PDN-0227"));
+    }
+  }
 }
 
 }  // namespace

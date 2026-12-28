@@ -22,9 +22,6 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "shape.h"
-// Connect's via map holds stacked vias, which hold TechLayers; both need to
-// be complete here.
-#include "techlayer.h"
 #include "tst/physical_builder.h"
 #include "via.h"
 
@@ -202,6 +199,7 @@ TEST_F(TestPDNGridComponent, TypeToStringNamesEveryType)
             "Macro edge connect");
   EXPECT_EQ(GridComponent::typeToString(GridComponent::kRepairChannel),
             "Repair channel");
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
   EXPECT_EQ(GridComponent::typeToString(static_cast<GridComponent::Type>(99)),
             "Unknown");
 }
@@ -365,12 +363,14 @@ TEST_F(TestPDNGridComponent, AddShapeAddsAPinWhereAShapeReachesTheDieEdge)
 // a 10000 square with its top-right 5000 square cut away.
 TEST_F(TestPDNGridComponent, AddShapeAddsAPinAtTheWallOfANotch)
 {
-  block()->setDieArea(odb::Polygon(std::vector<odb::Point>{{0, 0},
-                                                           {10000, 0},
-                                                           {10000, 5000},
-                                                           {5000, 5000},
-                                                           {5000, 10000},
-                                                           {0, 10000}}));
+  block()->setDieArea(odb::Polygon(std::vector<odb::Point>{
+      {0, 0},
+      {10000, 0},
+      {10000, 5000},
+      {5000, 5000},
+      {5000, 10000},
+      {0, 10000},
+  }));
   QueuedComponent component(grid_.get());
 
   const ShapePtr to_wall

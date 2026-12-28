@@ -6,6 +6,7 @@
 // mapping with NPN canonicalization.
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -167,7 +168,7 @@ class Mapping
  public:
   using Literal = ControlNet;
 
-  Mapping(utl::Logger* logger, const Subject& subject);
+  Mapping(utl::Logger* logger, Subject subject);
 
   ClassMatch* reserveMatches(int n);
 
@@ -214,8 +215,8 @@ class Mapping
   static constexpr int kArenaChunk = 2048;
 };
 
-Mapping::Mapping(utl::Logger* logger, const Subject& subject)
-    : logger_(logger), subject_(subject)
+Mapping::Mapping(utl::Logger* logger, Subject subject)
+    : logger_(logger), subject_(std::move(subject))
 {
   nodes_.resize(subject_.graph.tableSize());
 }
@@ -353,7 +354,7 @@ void Mapping::prepareMatches(const int npriority_cuts,
 
   subject_.graph.forEachInstanceReversed([&](const Instance* inst) {
     if (isMappable(inst)) {
-      for (uint32_t i = inst->outputWidth() - 1;; i--) {
+      for (int i = static_cast<int>(inst->outputWidth()) - 1; i >= 0; i--) {
         Net onet = subject_.graph.output(inst)[i];
         inst->visitSlice(i, [&](Net fanin) { assignFid(*node(fanin)); });
         auto* cur = node(onet);
@@ -361,20 +362,14 @@ void Mapping::prepareMatches(const int npriority_cuts,
         if (cur->fid != 0) {
           freeSlots.push_back(cur->fid);
         }
-        if (i == 0) {
-          break;
-        }
       }
-    } else if (inst->outputWidth() > 0) {
-      for (uint32_t i = inst->outputWidth() - 1;; i--) {
+    } else {
+      for (int i = static_cast<int>(inst->outputWidth()) - 1; i >= 0; i--) {
         Net onet = subject_.graph.output(inst)[i];
         auto* cur = node(onet);
         assignFid(*cur);
         if (cur->fid != 0) {
           freeSlots.push_back(cur->fid);
-        }
-        if (i == 0) {
-          break;
         }
       }
     }
@@ -445,7 +440,7 @@ void Mapping::prepareMatches(const int npriority_cuts,
       return kCutMaximum;
     };
 
-    std::set<uint64_t> seenCuts;
+    std::set<std::array<Net, kCutMaximum>> seenCuts;
 
     int matchSlot = 0;
     int psSlot = 0;
@@ -494,7 +489,7 @@ void Mapping::prepareMatches(const int npriority_cuts,
         }
 
         // Remove unsupported variables
-        Net reducedCut[kCutMaximum] = {
+        std::array<Net, kCutMaximum> reducedCut = {
             Net::sentinel(),
             Net::sentinel(),
             Net::sentinel(),
@@ -510,20 +505,17 @@ void Mapping::prepareMatches(const int npriority_cuts,
         }
 
         if (reducedLen < workingLen) {
-          cutFunction = recode6(
-              cutFunction, workingCut, workingLen, reducedCut, reducedLen);
+          cutFunction = recode6(cutFunction,
+                                workingCut,
+                                workingLen,
+                                reducedCut.data(),
+                                reducedLen);
         }
 
         // Dedup cuts
-        uint64_t cutHash = reducedLen;
-        for (int k = 0; k < reducedLen; k++) {
-          cutHash
-              = cutHash * 6364136223846793005ULL + Graph::netId(reducedCut[k]);
-        }
-        if (seenCuts.contains(cutHash)) {
+        if (!seenCuts.insert(reducedCut).second) {
           continue;
         }
-        seenCuts.insert(cutHash);
 
         // Try to match against library
         NPN npn;
@@ -898,9 +890,7 @@ void Mapping::integrate()
       for (int i = 0; i < ninputs; i++) {
         Net inet = match->cut[localMap.permutation[i]];
         if (localMap.input_complement[i]) {
-          auto cit = complements.find(inet);
-          assert(cit != complements.end());
-          inet = cit->second;
+          inet = complements.at(inet);
         }
         inputNets.push_back(inet);
       }
@@ -931,10 +921,8 @@ void Mapping::integrate()
     assert(node(underlying.net())->pol[!underlying.isPositive()].map_fouts
            != 0);  // `underlying` exists in the mapping
     if (underlying.isNegative()) {
-      auto cit = complements.find(underlying.net());
-      assert(cit != complements.end());
       subject_.graph.forceReplace(BundleView(original),
-                                  BundleView(cit->second));
+                                  BundleView(complements.at(underlying.net())));
     } else {
       subject_.graph.forceReplace(BundleView(original),
                                   BundleView(underlying.net()));
@@ -993,7 +981,7 @@ void mapCombinationals(Graph& g,
 
   g.normalize();
 
-  cm::Mapping state{logger, {.target_index = index, .graph = g}};
+  cm::Mapping state{logger, {.target_index = std::move(index), .graph = g}};
   state.collectPrimaryOutputs();
   state.computeFanouts();
   state.prepareMatches(/*npriority_cuts=*/64,

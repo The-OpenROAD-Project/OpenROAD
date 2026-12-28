@@ -258,6 +258,8 @@ TEST(ElabTest, UniqueCaseOneHot)
 // Parameterized SAT-equivalence check: slang frontend vs golden IR.
 namespace syn {
 
+namespace {
+
 class ElabSlangTest : public ::testing::TestWithParam<
                           std::pair<std::string_view, std::string_view>>
 {
@@ -369,5 +371,7 @@ TEST_F(ElabWithMacrosTest, BlackboxImport)
 }
 )");
 }
+
+}  // namespace
 
 }  // namespace syn

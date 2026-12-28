@@ -14,6 +14,10 @@
 #include <string>
 #include <vector>
 
+namespace odb {
+class dbObject;
+}  // namespace odb
+
 namespace par {
 
 // Matrix is a two-dimensional vectors
@@ -100,6 +104,11 @@ std::vector<float> abs(const std::vector<float>& a);
 float norm2(const std::vector<float>& a);
 
 float norm2(const std::vector<float>& a, const std::vector<float>& factor);
+
+// Set an integer property on object, creating it if absent.
+// dbIntProperty::create does nothing when the property already exists, so
+// a plain create would leave a stale value from an earlier command.
+void SetIntProperty(odb::dbObject* object, const char* name, int value);
 
 // Stable comparator for ODB objects ordered first by name, then by id. Uses
 // getConstName() to avoid std::string allocation. The id tiebreaker ensures a

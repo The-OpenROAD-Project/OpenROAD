@@ -23,7 +23,6 @@ template class dbTable<_dbTechLayerCornerSpacingRule>;
 bool _dbTechLayerCornerSpacingRule::operator==(
     const _dbTechLayerCornerSpacingRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.corner_type != rhs.flags_.corner_type) {
     return false;
   }
@@ -90,7 +89,6 @@ bool _dbTechLayerCornerSpacingRule::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerCornerSpacingRule::operator<(
@@ -149,7 +147,7 @@ dbOStream& operator<<(dbOStream& stream,
   return stream;
 }
 
-void _dbTechLayerCornerSpacingRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerCornerSpacingRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -502,45 +500,45 @@ void dbTechLayerCornerSpacingRule::addSpacing(uint32_t width,
                                               uint32_t spacing1,
                                               uint32_t spacing2)
 {
-  _dbTechLayerCornerSpacingRule* obj = (_dbTechLayerCornerSpacingRule*) this;
+  _dbTechLayerCornerSpacingRule* obj = impl(this);
   obj->width_tbl_.push_back(width);
   obj->spacing_tbl_.push_back(std::make_pair(spacing1, spacing2));
 }
 
 void dbTechLayerCornerSpacingRule::getSpacingTable(
-    std::vector<std::pair<int, int>>& tbl)
+    std::vector<std::pair<int, int>>& tbl) const
 {
-  _dbTechLayerCornerSpacingRule* obj = (_dbTechLayerCornerSpacingRule*) this;
+  const _dbTechLayerCornerSpacingRule* obj = impl(this);
   tbl = obj->spacing_tbl_;
 }
 
-void dbTechLayerCornerSpacingRule::getWidthTable(std::vector<int>& tbl)
+void dbTechLayerCornerSpacingRule::getWidthTable(std::vector<int>& tbl) const
 {
-  _dbTechLayerCornerSpacingRule* obj = (_dbTechLayerCornerSpacingRule*) this;
+  const _dbTechLayerCornerSpacingRule* obj = impl(this);
   tbl = obj->width_tbl_;
 }
 
 void dbTechLayerCornerSpacingRule::setType(CornerType _type)
 {
-  _dbTechLayerCornerSpacingRule* obj = (_dbTechLayerCornerSpacingRule*) this;
+  _dbTechLayerCornerSpacingRule* obj = impl(this);
 
-  obj->flags_.corner_type = (uint32_t) _type;
+  obj->flags_.corner_type = static_cast<uint32_t>(_type);
 }
 
 dbTechLayerCornerSpacingRule::CornerType dbTechLayerCornerSpacingRule::getType()
     const
 {
-  _dbTechLayerCornerSpacingRule* obj = (_dbTechLayerCornerSpacingRule*) this;
+  const _dbTechLayerCornerSpacingRule* obj = impl(this);
 
-  return (dbTechLayerCornerSpacingRule::CornerType) obj->flags_.corner_type;
+  return static_cast<dbTechLayerCornerSpacingRule::CornerType>(
+      obj->flags_.corner_type);
 }
 dbTechLayerCornerSpacingRule*
 dbTechLayerCornerSpacingRule::getTechLayerCornerSpacingRule(dbTechLayer* inly,
                                                             uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerCornerSpacingRule*)
-      layer->corner_spacing_rules_tbl_->getPtr(dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->corner_spacing_rules_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerCornerSpacingRulePublicMethods
 }  // namespace odb

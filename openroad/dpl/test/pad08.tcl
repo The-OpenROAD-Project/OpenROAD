@@ -6,6 +6,7 @@ read_def simple01.def
 set_placement_padding -masters BUF_X4 -left 5
 set_placement_padding -masters {BUF_X1 BUF_X4} -left 5
 set_placement_padding -masters BUF_X* -left 5
+set_debug_level DPL negotiation_check 1
 detailed_placement
 check_placement
 

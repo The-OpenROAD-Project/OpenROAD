@@ -39,10 +39,10 @@ globalThis.L = {
 };
 
 const { createMergedTileLayer, buildMergedPanes, decodeTilePayload }
-    = await import('../../src/merged-tile-layer.js');
+    = await import('../../out/merged-tile-layer.js');
 const { partitionIntoGroups, MERGED_PANE_OPACITY }
-    = await import('../../src/tile-merge.js');
-const { LayerExtents } = await import('../../src/layer-extents.js');
+    = await import('../../out/tile-merge.js');
+const { LayerExtents } = await import('../../out/layer-extents.js');
 
 // Fake websocket manager: records requests, resolves with a marker payload,
 // and records cancels so cancellation can be asserted.
@@ -943,8 +943,8 @@ describe('cache-invalidation and refresh paths must reach a merged pane', () => 
         // The two layer types must not drift on the wire, or the server's tile
         // cache keys diverge and one path silently misses the cache entirely.
         const { buildTileRequest }
-            = await import('../../src/websocket-tile-layer.js');
-        const { buildTileRequestFor } = await import('../../src/tile-request.js');
+            = await import('../../out/websocket-tile-layer.js');
+        const { buildTileRequestFor } = await import('../../out/tile-request.js');
         const app = { layerPatterns: { metal1: 3 },
                       visibleChiplets: new Set(['top']) };
         const ctx = { ...CTX, app };

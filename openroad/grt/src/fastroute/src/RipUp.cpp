@@ -240,7 +240,10 @@ bool FastRouteCore::newRipupCheck(const TreeEdge* treeedge,
   return needRipup;
 }
 
-bool FastRouteCore::newRipup3DType3(const int netID, const int edgeID)
+bool FastRouteCore::newRipup3DType3(
+    const int netID,
+    const int edgeID,
+    std::vector<PendingGraphUpdate>* pending_updates)
 {
   FrNet* net = nets_[netID];
 
@@ -320,20 +323,22 @@ bool FastRouteCore::newRipup3DType3(const int netID, const int edgeID)
     if (grids[i].layer == grids[i + 1].layer) {
       if (grids[i].x == grids[i + 1].x) {  // a vertical edge
         const int ymin = std::min(grids[i].y, grids[i + 1].y);
-        graph2d_.updateUsageV(grids[i].x, ymin, net, -net->getEdgeCost());
-        updateEdge3DUsage(grids[i].x,
-                          ymin,
-                          grids[i].layer,
-                          EdgeDirection::Vertical,
-                          -(net->getLayerEdgeCost(grids[i].layer)));
+        applyUsageUpdate(grids[i].x,
+                         ymin,
+                         grids[i].layer,
+                         EdgeDirection::Vertical,
+                         net,
+                         -1,
+                         pending_updates);
       } else if (grids[i].y == grids[i + 1].y) {  // a horizontal edge
         const int xmin = std::min(grids[i].x, grids[i + 1].x);
-        graph2d_.updateUsageH(xmin, grids[i].y, net, -net->getEdgeCost());
-        updateEdge3DUsage(xmin,
-                          grids[i].y,
-                          grids[i].layer,
-                          EdgeDirection::Horizontal,
-                          -(net->getLayerEdgeCost(grids[i].layer)));
+        applyUsageUpdate(xmin,
+                         grids[i].y,
+                         grids[i].layer,
+                         EdgeDirection::Horizontal,
+                         net,
+                         -1,
+                         pending_updates);
       } else {
         logger_->error(
             GRT, 122, "Maze ripup wrong for net {}.", nets_[netID]->getName());

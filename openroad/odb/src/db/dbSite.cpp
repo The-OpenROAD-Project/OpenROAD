@@ -32,7 +32,7 @@ dbOStream& operator<<(dbOStream& stream, const OrientedSiteInternal& s)
 {
   stream << s.lib;
   stream << s.site;
-  stream << int(s.orientation.getValue());
+  stream << static_cast<int>(s.orientation.getValue());
   return stream;
 }
 
@@ -128,7 +128,7 @@ _dbSite::_dbSite(_dbDatabase*)
 _dbSite::~_dbSite()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
@@ -140,117 +140,119 @@ _dbSite::~_dbSite()
 
 std::string dbSite::getName() const
 {
-  _dbSite* site = (_dbSite*) this;
+  const _dbSite* site = impl(this);
   return site->name_;
 }
 
-const char* dbSite::getConstName()
+const char* dbSite::getConstName() const
 {
-  _dbSite* site = (_dbSite*) this;
+  const _dbSite* site = impl(this);
   return site->name_;
 }
 
-int dbSite::getWidth()
+int dbSite::getWidth() const
 {
-  _dbSite* site = (_dbSite*) this;
+  const _dbSite* site = impl(this);
   return site->width_;
 }
 
-void dbSite::setWidth(int w)
+void dbSite::setWidth(int width)
 {
-  _dbSite* site = (_dbSite*) this;
-  site->width_ = w;
+  _dbSite* site = impl(this);
+  site->width_ = width;
 }
 
 int dbSite::getHeight() const
 {
-  _dbSite* site = (_dbSite*) this;
+  const _dbSite* site = impl(this);
   return site->height_;
 }
 
-void dbSite::setHeight(int h)
+void dbSite::setHeight(int height)
 {
-  _dbSite* site = (_dbSite*) this;
-  site->height_ = h;
+  _dbSite* site = impl(this);
+  site->height_ = height;
 }
 
 void dbSite::setSymmetryX()
 {
-  _dbSite* site = (_dbSite*) this;
+  _dbSite* site = impl(this);
   site->flags_.x_symmetry = 1;
 }
 
-bool dbSite::getSymmetryX()
+bool dbSite::getSymmetryX() const
 {
-  _dbSite* site = (_dbSite*) this;
+  const _dbSite* site = impl(this);
   return site->flags_.x_symmetry != 0;
 }
 
 void dbSite::setSymmetryY()
 {
-  _dbSite* site = (_dbSite*) this;
+  _dbSite* site = impl(this);
   site->flags_.y_symmetry = 1;
 }
 
-bool dbSite::getSymmetryY()
+bool dbSite::getSymmetryY() const
 {
-  _dbSite* site = (_dbSite*) this;
+  const _dbSite* site = impl(this);
   return site->flags_.y_symmetry != 0;
 }
 
 void dbSite::setSymmetryR90()
 {
-  _dbSite* site = (_dbSite*) this;
+  _dbSite* site = impl(this);
   site->flags_.R90_symmetry = 1;
 }
 
-bool dbSite::getSymmetryR90()
+bool dbSite::getSymmetryR90() const
 {
-  _dbSite* site = (_dbSite*) this;
+  const _dbSite* site = impl(this);
   return site->flags_.R90_symmetry != 0;
 }
 
-dbSiteClass dbSite::getClass()
+dbSiteClass dbSite::getClass() const
 {
-  _dbSite* site = (_dbSite*) this;
+  const _dbSite* site = impl(this);
   return dbSiteClass(site->flags_.site_class);
 }
 
-void dbSite::setClass(dbSiteClass type)
+void dbSite::setClass(dbSiteClass site_class)
 {
-  _dbSite* site = (_dbSite*) this;
-  site->flags_.site_class = type.getValue();
+  _dbSite* site = impl(this);
+  site->flags_.site_class = site_class.getValue();
 }
 
 void dbSite::setRowPattern(const RowPattern& row_pattern)
 {
-  _dbSite* site = (_dbSite*) this;
+  _dbSite* site = impl(this);
   site->flags_.is_hybrid = true;
   site->row_pattern_.reserve(row_pattern.size());
   for (auto& row : row_pattern) {
-    auto child_site = (_dbSite*) row.site;
-    site->row_pattern_.push_back({child_site->getOwner()->getId(),
-                                  child_site->getId(),
-                                  row.orientation});
+    auto child_site = impl(row.site);
+    site->row_pattern_.push_back({
+        .lib = child_site->getOwner()->getId(),
+        .site = child_site->getId(),
+        .orientation = row.orientation,
+    });
   }
 }
 
 bool dbSite::hasRowPattern() const
 {
-  _dbSite* site = (_dbSite*) this;
+  const _dbSite* site = impl(this);
   return !site->row_pattern_.empty();
 }
 
 bool dbSite::isHybrid() const
 {
-  _dbSite* site = (_dbSite*) this;
+  const _dbSite* site = impl(this);
   return site->flags_.is_hybrid != 0;
 }
 
-dbSite::RowPattern dbSite::getRowPattern()
+dbSite::RowPattern dbSite::getRowPattern() const
 {
-  _dbSite* site = (_dbSite*) this;
-  dbDatabase* db = (dbDatabase*) site->getDatabase();
+  const _dbSite* site = impl(this);
+  dbDatabase* db = pub(site->getDatabase());
   auto& rp = site->row_pattern_;
 
   std::vector<OrientedSite> row_pattern;
@@ -259,36 +261,36 @@ dbSite::RowPattern dbSite::getRowPattern()
     dbLib* lib = dbLib::getLib(db, oriented_site.lib);
     dbSite* site = dbSite::getSite(lib, oriented_site.site);
     auto orientation = oriented_site.orientation;
-    row_pattern.push_back({site, orientation});
+    row_pattern.push_back({.site = site, .orientation = orientation});
   }
   return row_pattern;
 }
 
-dbLib* dbSite::getLib()
+dbLib* dbSite::getLib() const
 {
-  return (dbLib*) getImpl()->getOwner();
+  return static_cast<dbLib*>(getImpl()->getOwner());
 }
 
-dbSite* dbSite::create(dbLib* lib_, const char* name_)
+dbSite* dbSite::create(dbLib* lib, const char* name)
 {
-  if (lib_->findSite(name_)) {
+  if (lib->findSite(name)) {
     return nullptr;
   }
 
-  _dbLib* lib = (_dbLib*) lib_;
-  _dbSite* site = lib->site_tbl_->create();
-  site->name_ = safe_strdup(name_);
-  lib->site_hash_.insert(site);
-  return (dbSite*) site;
+  _dbLib* lib_impl = impl(lib);
+  _dbSite* site = lib_impl->site_tbl_->create();
+  site->name_ = safe_strdup(name);
+  lib_impl->site_hash_.insert(site);
+  return pub(site);
 }
 
 dbSite* dbSite::getSite(dbLib* lib, uint32_t oid)
 {
-  _dbLib* lib_impl = (_dbLib*) lib;
-  return (dbSite*) lib_impl->site_tbl_->getPtr(oid);
+  _dbLib* lib_impl = impl(lib);
+  return pub(lib_impl->site_tbl_->getPtr(oid));
 }
 
-void _dbSite::collectMemInfo(MemInfo& info)
+void _dbSite::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -299,7 +301,7 @@ void _dbSite::collectMemInfo(MemInfo& info)
 
 dbOStream& operator<<(dbOStream& stream, const _dbSite& site)
 {
-  uint32_t* bit_field = (uint32_t*) &site.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&site.flags_);
   stream << *bit_field;
   stream << site.name_;
   stream << site.height_;
@@ -311,7 +313,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbSite& site)
 
 dbIStream& operator>>(dbIStream& stream, _dbSite& site)
 {
-  uint32_t* bit_field = (uint32_t*) &site.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&site.flags_);
   stream >> *bit_field;
   stream >> site.name_;
   stream >> site.height_;

@@ -5,6 +5,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "BufferedNet.hh"
@@ -128,8 +129,11 @@ MoveImpact RebufferMtCandidate::impact() const
 
 MoveResult RebufferMtCandidate::apply()
 {
-  const int inserted_count
-      = resizer_.rebuffer().applyRebufferTreePlan(plan_, "rebuffer_mt");
+  sta::Instance* driver_inst
+      = resizer_.network()->instance(target().driver_pin);
+  std::vector<sta::Instance*> touched = {driver_inst};
+  const int inserted_count = resizer_.rebuffer().applyRebufferTreePlan(
+      plan_, "rebuffer_mt", &touched);
   if (inserted_count <= 0) {
     debugPrint(resizer_.logger(),
                RSZ,
@@ -140,9 +144,6 @@ MoveResult RebufferMtCandidate::apply()
 
     return rejectedMove();
   }
-
-  sta::Instance* driver_inst
-      = resizer_.network()->instance(target().driver_pin);
 
   debugPrint(resizer_.logger(),
              RSZ,
@@ -159,7 +160,7 @@ MoveResult RebufferMtCandidate::apply()
       .accepted = true,
       .type = MoveType::kBuffer,
       .move_count = inserted_count,
-      .touched_instances = {driver_inst},
+      .touched_instances = std::move(touched),
   };
 }
 

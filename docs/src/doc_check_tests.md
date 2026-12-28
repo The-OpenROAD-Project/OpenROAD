@@ -35,11 +35,13 @@ Each module has two documentation tests:
 
 ## How it works
 
-The README/messages tests use the `doc_check_test` Bazel macro defined in
-`test/regression.bzl`. This is a lightweight variant of
-`regression_test` that does not depend on `//:openroad`, so no C++
-compilation is triggered. All doc check tests are automatically tagged
-with `doc_check`, which allows tag-based discovery via
+The README/messages tests use `readme_msgs_check_test` from
+`bazel/readme_msgs_checker.bzl`. It supplies the shared checker and helpers
+through Bazel runfiles, so modules do not need their own copies of the
+checker. The existing regression harness still compares each check's log
+against `{module}_readme_msgs_check.ok`. Neither test type depends on
+`//:openroad`, so no C++ compilation is triggered. Both are tagged with
+`doc_check`, which allows tag-based discovery via
 `--test_tag_filters=doc_check`.
 
 The command-count tests use `man_tcl_check_test` from
@@ -70,19 +72,30 @@ When adding documentation tests for a new module:
 1. Add `filegroup(name = "doc_files")` and `messages_txt()` macro call
    to `openroad/{module}/BUILD` (load `messages_txt` from
    `//test:regression.bzl`)
-2. Add a `doc_check_test` for the README/messages check and a
+2. Add a `readme_msgs_check_test` for the README/messages check and a
    `man_tcl_check_test` for the command-count check to
-   `openroad/{module}/test/BUILD`. For example:
+   `openroad/{module}/test/BUILD`. Pass the module's `doc_files` and
+   `messages_txt` targets as the README/messages check's `data`, and add
+   the expected `{module}_readme_msgs_check.ok` log. For example:
 
    ```starlark
    load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
+   load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
 
    man_tcl_check_test(
        name = "cts_man_tcl_check",
        module = "cts",
    )
+
+   readme_msgs_check_test(
+       name = "cts_readme_msgs_check",
+       data = [
+           "//openroad/cts:doc_files",
+           "//openroad/cts:messages_txt",
+       ],
+   )
    ```
 
-The `doc_check` tag is automatically added by the macro, so
+The `doc_check` tag is automatically added by both macros, so
 `--test_tag_filters=doc_check` picks up new tests without any changes
 to the root `BUILD.bazel`.

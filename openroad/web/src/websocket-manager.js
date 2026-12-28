@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // WebSocket manager with request/response tracking and auto-reconnect.
 // Supports a cache mode for static reports where pre-computed responses
@@ -172,13 +173,13 @@ export class WebSocketManager {
         this._inFlightIds.clear();
         this._bufStuckSince = 0;
         this.onStatusChange();
-        for (const [id, handler] of this.pending) {
+        for (const handler of this.pending.values()) {
             handler.reject(new Error('WebSocket closed'));
         }
         this.pending.clear();
         // Drop anything still queued — it never reached the wire. Reject so
         // callers settle; tile callers .catch() and re-request on reconnect.
-        for (const [id, entry] of this._queue) {
+        for (const entry of this._queue.values()) {
             entry.reject(new Error('WebSocket closed'));
         }
         this._queue.clear();

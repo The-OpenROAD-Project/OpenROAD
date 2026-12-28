@@ -1,5 +1,6 @@
 {
   "name": "dbChip",
+  "cpp_sys_includes": ["cstdint"],
   "type": "dbObject",
   "ostream_scope": true,
   "hash" : "0x1",

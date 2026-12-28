@@ -1,6 +1,7 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -52,6 +53,7 @@ COMPULSORY_TESTS = [
     "core_grid_mirrored_rows",
     "core_grid_multiheight_rows",
     "core_grid_multiheight_rows_pitch",
+    "core_grid_multiheight_site_followpins",
     "core_grid_multiheight_site_order",
     "core_grid_no_trim",
     "core_grid_obstruction",
@@ -104,6 +106,8 @@ COMPULSORY_TESTS = [
     "macro_edge_connect_no_via",
     "macros",
     "macros_add_twice",
+    "macros_backside_pin_blocked",
+    "macros_backside_pin_front_obs",
     "macro_channel_with_secondary_repair",
     "macros_channel_recursive_repair",
     "macros_cells",
@@ -131,6 +135,7 @@ COMPULSORY_TESTS = [
     "macros_grid_through",
     "macros_grid_through_without_middle",
     "macros_narrow_channel",
+    "macros_narrow_channel_capped",
     "macros_narrow_channel_jog",
     "macros_narrow_channel_large_spacing",
     "macros_narrow_channel_overlap",
@@ -397,6 +402,14 @@ filegroup(
                 "generated_via_enclosure/edge_macro.lef",
                 "generated_via_enclosure/floorplan.def",
             ],
+            "macros_backside_pin_blocked": [
+                "backside_data/backside_macro.def",
+                "backside_data/backside_macro.lef",
+            ],
+            "macros_backside_pin_front_obs": [
+                "backside_data/backside_macro.def",
+                "backside_data/backside_macro.lef",
+            ],
             "macros_channel_recursive_repair": [
                 "ihp_ethmac/tech.lef",
                 "ihp_ethmac/sg13g2.lef",
@@ -450,7 +463,7 @@ man_tcl_check_test(
     module = "pdn",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "pdn_readme_msgs_check",
     data = [
         "//openroad/pdn:doc_files",

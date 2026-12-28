@@ -53,11 +53,12 @@ class Pex
   void writeSpef(const std::string& path, const std::vector<std::string>& nets);
   // Reports the extracted totals and couplings of `names`, or of `sample`
   // nets taken through the block's net order (sampleNets), against the
-  // field solver's.
+  // field solver's. An error of at most `floor` fF counts as accurate.
   void compare(const std::vector<std::string>& names,
                int sample,
                double halo,
                double tol,
+               double floor,
                int threads);
 
  private:

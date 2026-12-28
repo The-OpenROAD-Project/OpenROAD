@@ -32,12 +32,27 @@ class _dbTechLayerVoltageSpacing : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerVoltageSpacing& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbTechLayerVoltageSpacingFlags flags_;
   std::map<float, int> table_;
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerVoltageSpacing& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerVoltageSpacing& obj);
+
+class dbTechLayerVoltageSpacing;
+
+template <>
+struct dbImplType<dbTechLayerVoltageSpacing>
+{
+  using type = _dbTechLayerVoltageSpacing;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerVoltageSpacing>
+{
+  using type = dbTechLayerVoltageSpacing;
+};
+
 }  // namespace odb
 // Generator Code End Header

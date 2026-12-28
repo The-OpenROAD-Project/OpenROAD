@@ -15,13 +15,14 @@
 #include <memory>
 
 #include "gpuRuntime.h"
+#include "kokkosRuntime.h"
 #include "poissonSolver.h"
 #include "regionDensityField.h"
 #include "regionDensityField_kokkos.h"
 
 namespace gpl {
 
-// The solver→gpl axis swap + 0.5× field scale go through
+// The 0.5× field scale goes through
 // poissonSolver.h::solverToGplField (shared with the device density gather
 // in densityOp.cpp) — single source of truth. Pinned by GpuFFTTest in
 // openroad/gpl/test/fft_gpu_test.cc.
@@ -35,11 +36,7 @@ struct GpuFftBackend::Impl
        RegionDensityField* region_field)
       : bin_cnt_x(bin_cnt_x),
         bin_cnt_y(bin_cnt_y),
-        // The Poisson solver's binCntX axis is gpl's fast (y) axis, so the
-        // flat layout [h*binCntX + w] equals gpl's [x][y] when binCntX =
-        // bin_cnt_y. The bin-size axes swap with the count axes (only the
-        // ratio is used).
-        solver(bin_cnt_y, bin_cnt_x, bin_size_y, bin_size_x),
+        solver(bin_cnt_x, bin_cnt_y, bin_size_x, bin_size_y),
         region_field(region_field),
         d_density("fft_gpu_density",
                   static_cast<size_t>(bin_cnt_x) * bin_cnt_y),
@@ -69,10 +66,10 @@ struct GpuFftBackend::Impl
   Kokkos::View<float*> d_phi;
   Kokkos::View<float*> d_elec_x;
   Kokkos::View<float*> d_elec_y;
-  Kokkos::View<float*>::HostMirror h_density;
-  Kokkos::View<float*>::HostMirror h_phi;
-  Kokkos::View<float*>::HostMirror h_elec_x;
-  Kokkos::View<float*>::HostMirror h_elec_y;
+  Kokkos::View<float*>::host_mirror_type h_density;
+  Kokkos::View<float*>::host_mirror_type h_phi;
+  Kokkos::View<float*>::host_mirror_type h_elec_x;
+  Kokkos::View<float*>::host_mirror_type h_elec_y;
 };
 
 GpuFftBackend::GpuFftBackend(int bin_cnt_x,

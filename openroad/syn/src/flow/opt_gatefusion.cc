@@ -205,6 +205,7 @@ static std::optional<SOP> sop_union(const std::optional<SOP>& a,
 
 // Recursively convert FuncExpr to SOP
 // `ins` maps LibertyPort* -> bit index in the cube bitmasks.
+// Returns nullopt if the expression can't be represented over `ins`.
 static std::optional<SOP> fexprToSop(sta::FuncExpr* expr,
                                      bool negated,
                                      const std::vector<sta::LibertyPort*>& ins)
@@ -212,22 +213,19 @@ static std::optional<SOP> fexprToSop(sta::FuncExpr* expr,
   using Op = sta::FuncExpr::Op;
   switch (expr->op()) {
     case Op::port: {
-      int idx = -1;
-      for (int i = 0; i < ins.size(); i++) {
-        if (ins[i] == expr->port()) {
-          idx = i;
-          break;
-        }
+      const auto it = std::ranges::find(ins, expr->port());
+      if (it == ins.end()) {
+        // The function reads something other than an input, e.g. a power pin
+        return {};
       }
-      assert(idx >= 0);  // sentinel -1 is excluded by the assert above
+      const auto idx = static_cast<uint32_t>(std::distance(ins.begin(), it));
+      const uint32_t bit = 1u << idx;
       Cube c;
-      // NOLINTBEGIN(clang-analyzer-core.BitwiseShift) — idx >= 0 per assert
       if (negated) {
-        c.neg = 1u << idx;
+        c.neg = bit;
       } else {
-        c.pos = 1u << idx;
+        c.pos = bit;
       }
-      // NOLINTEND(clang-analyzer-core.BitwiseShift)
       return SOP{.cubes = {c}};
     }
     case Op::not_:

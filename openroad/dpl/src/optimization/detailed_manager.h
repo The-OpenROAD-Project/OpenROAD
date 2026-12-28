@@ -66,7 +66,8 @@ class DetailedMgr
   DetailedMgr(Architecture* arch,
               Network* network,
               Grid* grid,
-              PlacementDRC* drc_engine);
+              PlacementDRC* drc_engine,
+              utl::Logger* logger);
   virtual ~DetailedMgr();
 
   void cleanup();
@@ -74,7 +75,6 @@ class DetailedMgr
   Architecture* getArchitecture() const { return arch_; }
   Network* getNetwork() const { return network_; }
 
-  void setLogger(utl::Logger* logger) { logger_ = logger; }
   utl::Logger* getLogger() const { return logger_; }
 
   Grid* getGrid() const { return grid_; }
@@ -129,6 +129,11 @@ class DetailedMgr
   int checkSiteAlignment();
   int checkRowAlignment();
   int checkRegionAssignment();
+  // Runs every segment-level check above; each reports its own count.
+  void checkAll();
+  // When one-site gaps are disallowed, fixes the remaining gaps and warns
+  // about each segment that still has some.
+  void repairOneSiteGaps();
   void getOneSiteGapViolationsPerSegment(
       std::vector<std::vector<int>>& violating_cells,
       bool fix_violations);
@@ -252,8 +257,6 @@ class DetailedMgr
 
   // For help aligning cells to sites.
   bool alignPos(const Node* ndi, DbuX& xi, DbuX xl, DbuX xr);
-  int getMoveLimit() { return moveLimit_; }
-  void setMoveLimit(unsigned int newMoveLimit) { moveLimit_ = newMoveLimit; }
   void addAttempts(int n) { total_attempts_ += n; }
   int getTotalAttempts() const { return total_attempts_; }
 
@@ -349,7 +352,7 @@ class DetailedMgr
   Journal journal_;
 
   // For output.
-  utl::Logger* logger_ = nullptr;
+  utl::Logger* logger_;
 
   // Info about rows.
   int numSingleHeightRows_;

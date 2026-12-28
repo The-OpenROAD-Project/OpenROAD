@@ -46,7 +46,8 @@ class Interconnect3DTest : public tst::Nangate45Fixture
     const std::vector<odb::dbChipRegion::Side> sides{
         odb::dbChipRegion::Side::FRONT,
         odb::dbChipRegion::Side::BACK,
-        odb::dbChipRegion::Side::INTERNAL};
+        odb::dbChipRegion::Side::INTERNAL,
+    };
     for (int i = 0; i < 4; ++i) {
       auto* region = odb::dbChipRegion::create(
           die_, "r" + std::to_string(i), sides[i % 3], nullptr);
@@ -135,20 +136,24 @@ class Interconnect3DTest : public tst::Nangate45Fixture
       for (auto* chip : parent->getChipInstPath()) {
         path += "/" + chip->getName();
       }
-      const auto chip
-          = std::find_if(chips.begin(), chips.end(), [&](const auto& c) {
-              return c.as_object().at("name").as_string() == path;
-            });
+      const auto chip = std::ranges::find_if(chips, [&](const auto& c) {
+        return c.as_object().at("name").as_string() == path;
+      });
       ASSERT_NE(chip, chips.end());
       const auto index = std::distance(chips.begin(), chip);
       auto box = inst->getBBox()->getBox();
       parent->getTransform().apply(box);
       const auto position = unfolded->getGlobalPosition();
       const boost::json::array expected{
-          index, box.xMin(), box.yMin(), box.xMax(), box.yMax(), position.z()};
-      EXPECT_NE(
-          std::find(bumps.begin(), bumps.end(), boost::json::value(expected)),
-          bumps.end());
+          index,
+          box.xMin(),
+          box.yMin(),
+          box.xMax(),
+          box.yMax(),
+          position.z(),
+      };
+      EXPECT_NE(std::ranges::find(bumps, boost::json::value(expected)),
+                bumps.end());
       ++checked;
     }
     EXPECT_EQ(checked, bumps.size());
@@ -373,7 +378,7 @@ TEST_F(Interconnect3DTest, RootNetSpansRepeatedGroupOccurrences)
   const auto result = data();
   const auto& nets = result.at("nets").as_array();
   ASSERT_EQ(nets.size(), 3);
-  const auto found = std::find_if(nets.begin(), nets.end(), [](const auto& n) {
+  const auto found = std::ranges::find_if(nets, [](const auto& n) {
     return n.as_object().at("name").as_string() == "stack/root_bus";
   });
   ASSERT_NE(found, nets.end());

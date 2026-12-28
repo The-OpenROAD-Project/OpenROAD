@@ -1,0 +1,30 @@
+VERSION 5.8 ;
+DIVIDERCHAR "/" ;
+BUSBITCHARS "[]" ;
+DESIGN eol_two_sides ;
+UNITS DISTANCE MICRONS 2000 ;
+DIEAREA ( 0 0 ) ( 10000 10000 ) ;
+GCELLGRID X 0 DO 6 STEP 2000 ;
+GCELLGRID Y 0 DO 6 STEP 2000 ;
+NETS 15 ;
+- min_one + ROUTED metal1 ( 2000 2000 ) ( 2000 3000 0 )
+    NEW metal1 ( 1400 2600 ) ( 2000 2600 ) ;
+- min_one_neighbor + ROUTED metal1 ( 1400 3420 ) ( 2600 3420 ) ;
+- min_both + ROUTED metal1 ( 7000 2000 ) ( 7000 3000 0 ) ;
+- min_both_neighbor + ROUTED metal1 ( 6400 3420 ) ( 7600 3420 ) ;
+- max_one + ROUTED metal2 ( 2000 2000 ) ( 2000 3000 0 )
+    NEW metal2 ( 1400 2600 ) ( 2000 2600 ) ;
+- max_one_neighbor + ROUTED metal2 ( 1400 3420 ) ( 2600 3420 ) ;
+- one_trigger + ROUTED metal2 ( 7000 2000 ) ( 7000 3000 0 )
+    NEW metal2 ( 6400 2600 ) ( 7000 2600 ) ;
+- one_trigger_neighbor + ROUTED metal2 ( 6400 3420 ) ( 7600 3420 ) ;
+- max_one_left + ROUTED metal2 ( 1690 2920 0 ) ( 1690 3130 0 ) ;
+- max_one_right + ROUTED metal2 ( 2310 2920 0 ) ( 2310 3130 0 ) ;
+- one_trigger_left + ROUTED metal2 ( 6690 2920 0 ) ( 6690 3130 0 ) ;
+- min_parallel + ROUTED metal3 ( 2000 2000 ) ( 2000 3000 0 )
+    NEW metal3 ( 1400 2600 ) ( 2000 2600 ) ;
+- min_parallel_neighbor + ROUTED metal3 ( 1400 3420 ) ( 2600 3420 ) ;
+- min_parallel_left + ROUTED metal3 ( 1690 2920 0 ) ( 1690 3130 0 ) ;
+- min_parallel_right + ROUTED metal3 ( 2310 2920 0 ) ( 2310 3130 0 ) ;
+END NETS
+END DESIGN

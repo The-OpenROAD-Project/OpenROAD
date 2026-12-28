@@ -196,7 +196,7 @@ void Dielectric<D>::shellPieces(const Vec<D>& p,
   for (int n = 0; n < count; n++) {
     const int i = kAll ? n : list->index[n];
     const Shell<D>& s = shells_[i];
-    if (linfDistance(p, s.outer) >= max_half_size) {
+    if (s.outer.linfDistance(p) >= max_half_size) {
       continue;
     }
     for (int a = 0; a < D; a++) {

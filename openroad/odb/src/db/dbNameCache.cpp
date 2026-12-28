@@ -14,7 +14,6 @@
 #include "dbName.h"
 #include "dbTable.h"
 #include "odb/dbObject.h"
-#include "odb/dbSet.h"
 
 namespace odb {
 
@@ -41,7 +40,7 @@ _dbName::_dbName(_dbDatabase*)
 _dbName::~_dbName()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
@@ -67,7 +66,7 @@ bool _dbName::operator<(const _dbName& rhs) const
   return strcmp(name_, rhs.name_) < 0;
 }
 
-void _dbName::collectMemInfo(MemInfo& info)
+void _dbName::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -94,15 +93,6 @@ dbIStream& operator>>(dbIStream& stream, _dbName& name)
 /////////////////
 // _dbNameCache
 /////////////////
-
-_dbNameCache::_dbNameCache(_dbDatabase* db,
-                           dbObject* owner,
-                           dbObjectTable* (dbObject::*m)(dbObjectType))
-{
-  name_tbl_ = new dbTable<_dbName>(db, owner, m, dbNameObj);
-
-  name_hash_.setTable(name_tbl_);
-}
 
 _dbNameCache::~_dbNameCache()
 {
@@ -178,7 +168,7 @@ dbIStream& operator>>(dbIStream& stream, _dbNameCache& cache)
   return stream;
 }
 
-void _dbNameCache::collectMemInfo(MemInfo& info)
+void _dbNameCache::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);

@@ -25,7 +25,7 @@ class _dbMasterEdgeType : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbMasterEdgeType& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   uint32_t edge_dir_;
   std::string edge_type_;
@@ -36,5 +36,20 @@ class _dbMasterEdgeType : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbMasterEdgeType& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbMasterEdgeType& obj);
+
+class dbMasterEdgeType;
+
+template <>
+struct dbImplType<dbMasterEdgeType>
+{
+  using type = _dbMasterEdgeType;
+};
+
+template <>
+struct dbPublicType<_dbMasterEdgeType>
+{
+  using type = dbMasterEdgeType;
+};
+
 }  // namespace odb
    // Generator Code End Header

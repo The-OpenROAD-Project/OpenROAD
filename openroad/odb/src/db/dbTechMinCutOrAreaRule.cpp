@@ -18,13 +18,13 @@ namespace odb {
 template class dbTable<_dbTechMinCutRule>;
 template class dbTable<_dbTechMinEncRule>;
 
-void _dbTechMinCutRule::collectMemInfo(MemInfo& info)
+void _dbTechMinCutRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
 }
 
-void _dbTechMinEncRule::collectMemInfo(MemInfo& info)
+void _dbTechMinEncRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -88,7 +88,7 @@ bool _dbTechMinEncRule::operator==(const _dbTechMinEncRule& rhs) const
 
 dbOStream& operator<<(dbOStream& stream, const _dbTechMinCutRule& rule)
 {
-  uint32_t* bit_field = (uint32_t*) &rule.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&rule.flags_);
   stream << *bit_field;
   stream << rule.num_cuts_;
   stream << rule.width_;
@@ -100,7 +100,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechMinCutRule& rule)
 
 dbIStream& operator>>(dbIStream& stream, _dbTechMinCutRule& rule)
 {
-  uint32_t* bit_field = (uint32_t*) &rule.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&rule.flags_);
   stream >> *bit_field;
   stream >> rule.num_cuts_;
   stream >> rule.width_;
@@ -118,7 +118,7 @@ dbIStream& operator>>(dbIStream& stream, _dbTechMinCutRule& rule)
 
 dbOStream& operator<<(dbOStream& stream, const _dbTechMinEncRule& rule)
 {
-  uint32_t* bit_field = (uint32_t*) &rule.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&rule.flags_);
   stream << *bit_field;
   stream << rule.area_;
   stream << rule.width_;
@@ -127,7 +127,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechMinEncRule& rule)
 
 dbIStream& operator>>(dbIStream& stream, _dbTechMinEncRule& rule)
 {
-  uint32_t* bit_field = (uint32_t*) &rule.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&rule.flags_);
   stream >> *bit_field;
   if (rule.getDatabase()->isSchema(kSchemaStoreAreaAsInt64)) {
     stream >> rule.area_;
@@ -148,7 +148,7 @@ dbIStream& operator>>(dbIStream& stream, _dbTechMinEncRule& rule)
 
 bool dbTechMinCutRule::getMinimumCuts(uint32_t& numcuts, uint32_t& width) const
 {
-  _dbTechMinCutRule* _lsm = (_dbTechMinCutRule*) this;
+  const _dbTechMinCutRule* _lsm = impl(this);
 
   if (_lsm->flags_.rule == _dbTechMinCutRule::kNone) {
     return false;
@@ -164,7 +164,7 @@ void dbTechMinCutRule::setMinimumCuts(uint32_t numcuts,
                                       bool above_only,
                                       bool below_only)
 {
-  _dbTechMinCutRule* _lsm = (_dbTechMinCutRule*) this;
+  _dbTechMinCutRule* _lsm = impl(this);
 
   _lsm->num_cuts_ = numcuts;
   _lsm->width_ = width;
@@ -186,23 +186,23 @@ void dbTechMinCutRule::setMinimumCuts(uint32_t numcuts,
 
 bool dbTechMinCutRule::isAboveOnly() const
 {
-  _dbTechMinCutRule* _lsm = (_dbTechMinCutRule*) this;
+  const _dbTechMinCutRule* _lsm = impl(this);
   return (_lsm->flags_.rule == _dbTechMinCutRule::kMinimumCutAbove);
 }
 
 bool dbTechMinCutRule::isBelowOnly() const
 {
-  _dbTechMinCutRule* _lsm = (_dbTechMinCutRule*) this;
+  const _dbTechMinCutRule* _lsm = impl(this);
   return (_lsm->flags_.rule == _dbTechMinCutRule::kMinimumCutBelow);
 }
 
 bool dbTechMinCutRule::getLengthForCuts(uint32_t& length,
                                         uint32_t& distance) const
 {
-  _dbTechMinCutRule* _lsm = (_dbTechMinCutRule*) this;
+  const _dbTechMinCutRule* _lsm = impl(this);
 
   if ((_lsm->flags_.rule == _dbTechMinCutRule::kNone)
-      || !(_lsm->flags_.cuts_length)) {
+      || !_lsm->flags_.cuts_length) {
     return false;
   }
 
@@ -213,7 +213,7 @@ bool dbTechMinCutRule::getLengthForCuts(uint32_t& length,
 
 bool dbTechMinCutRule::getCutDistance(uint32_t& cut_distance) const
 {
-  _dbTechMinCutRule* _lsm = (_dbTechMinCutRule*) this;
+  const _dbTechMinCutRule* _lsm = impl(this);
   if (_lsm->cut_distance_ < 0) {
     return false;
   }
@@ -224,7 +224,7 @@ bool dbTechMinCutRule::getCutDistance(uint32_t& cut_distance) const
 
 void dbTechMinCutRule::setCutDistance(uint32_t cut_distance)
 {
-  _dbTechMinCutRule* _lsm = (_dbTechMinCutRule*) this;
+  _dbTechMinCutRule* _lsm = impl(this);
   _lsm->cut_distance_ = cut_distance;
 }
 
@@ -233,7 +233,7 @@ void dbTechMinCutRule::setCutDistance(uint32_t cut_distance)
 //
 void dbTechMinCutRule::setLengthForCuts(uint32_t length, uint32_t distance)
 {
-  _dbTechMinCutRule* _lsm = (_dbTechMinCutRule*) this;
+  _dbTechMinCutRule* _lsm = impl(this);
 
   assert((_lsm->flags_.rule == _dbTechMinCutRule::kMinimumCut)
          || (_lsm->flags_.rule == _dbTechMinCutRule::kMinimumCutAbove)
@@ -246,16 +246,16 @@ void dbTechMinCutRule::setLengthForCuts(uint32_t length, uint32_t distance)
 
 dbTechMinCutRule* dbTechMinCutRule::create(dbTechLayer* inly)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
+  _dbTechLayer* layer = impl(inly);
   _dbTechMinCutRule* newrule = layer->min_cut_rules_tbl_->create();
-  return ((dbTechMinCutRule*) newrule);
+  return pub(newrule);
 }
 
 dbTechMinCutRule* dbTechMinCutRule::getMinCutRule(dbTechLayer* inly,
                                                   uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechMinCutRule*) layer->min_cut_rules_tbl_->getPtr(dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->min_cut_rules_tbl_->getPtr(dbid));
 }
 
 ////////////////////////////////////////////////////////////////////
@@ -266,7 +266,7 @@ dbTechMinCutRule* dbTechMinCutRule::getMinCutRule(dbTechLayer* inly,
 
 bool dbTechMinEncRule::getEnclosure(int64_t& area) const
 {
-  _dbTechMinEncRule* _lsm = (_dbTechMinEncRule*) this;
+  const _dbTechMinEncRule* _lsm = impl(this);
 
   area = _lsm->area_;
   return true;
@@ -274,16 +274,16 @@ bool dbTechMinEncRule::getEnclosure(int64_t& area) const
 
 void dbTechMinEncRule::setEnclosure(int64_t area)
 {
-  _dbTechMinEncRule* _lsm = (_dbTechMinEncRule*) this;
+  _dbTechMinEncRule* _lsm = impl(this);
 
   _lsm->area_ = area;
 }
 
 bool dbTechMinEncRule::getEnclosureWidth(uint32_t& width) const
 {
-  _dbTechMinEncRule* _lsm = (_dbTechMinEncRule*) this;
+  const _dbTechMinEncRule* _lsm = impl(this);
 
-  if (!(_lsm->flags_.has_width)) {
+  if (!_lsm->flags_.has_width) {
     return false;
   }
 
@@ -293,7 +293,7 @@ bool dbTechMinEncRule::getEnclosureWidth(uint32_t& width) const
 
 void dbTechMinEncRule::setEnclosureWidth(uint32_t width)
 {
-  _dbTechMinEncRule* _lsm = (_dbTechMinEncRule*) this;
+  _dbTechMinEncRule* _lsm = impl(this);
 
   _lsm->flags_.has_width = 1;
   _lsm->width_ = width;
@@ -301,9 +301,9 @@ void dbTechMinEncRule::setEnclosureWidth(uint32_t width)
 
 dbTechMinEncRule* dbTechMinEncRule::create(dbTechLayer* inly)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
+  _dbTechLayer* layer = impl(inly);
   _dbTechMinEncRule* newrule = layer->min_enc_rules_tbl_->create();
-  return ((dbTechMinEncRule*) newrule);
+  return pub(newrule);
 }
 
 void dbTechMinEncRule::destroy(dbTechMinEncRule* rule)
@@ -316,8 +316,8 @@ void dbTechMinEncRule::destroy(dbTechMinEncRule* rule)
 dbTechMinEncRule* dbTechMinEncRule::getMinEncRule(dbTechLayer* inly,
                                                   uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechMinEncRule*) layer->min_enc_rules_tbl_->getPtr(dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->min_enc_rules_tbl_->getPtr(dbid));
 }
 
 }  // namespace odb

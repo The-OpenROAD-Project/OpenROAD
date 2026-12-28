@@ -35,7 +35,7 @@ class _dbTechLayerKeepOutZoneRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerKeepOutZoneRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbTechLayerKeepOutZoneRuleFlags flags_;
   std::string first_cut_class_;
@@ -52,5 +52,20 @@ class _dbTechLayerKeepOutZoneRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerKeepOutZoneRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerKeepOutZoneRule& obj);
+
+class dbTechLayerKeepOutZoneRule;
+
+template <>
+struct dbImplType<dbTechLayerKeepOutZoneRule>
+{
+  using type = _dbTechLayerKeepOutZoneRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerKeepOutZoneRule>
+{
+  using type = dbTechLayerKeepOutZoneRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

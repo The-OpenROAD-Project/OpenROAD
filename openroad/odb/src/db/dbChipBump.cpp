@@ -22,7 +22,6 @@ template class dbTable<_dbChipBump>;
 
 bool _dbChipBump::operator==(const _dbChipBump& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (inst_ != rhs.inst_) {
     return false;
   }
@@ -40,7 +39,6 @@ bool _dbChipBump::operator==(const _dbChipBump& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbChipBump::operator<(const _dbChipBump& rhs) const
@@ -72,7 +70,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbChipBump& obj)
   return stream;
 }
 
-void _dbChipBump::collectMemInfo(MemInfo& info)
+void _dbChipBump::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -88,59 +86,59 @@ void _dbChipBump::collectMemInfo(MemInfo& info)
 
 dbChip* dbChipBump::getChip() const
 {
-  _dbChipBump* obj = (_dbChipBump*) this;
+  const _dbChipBump* obj = impl(this);
   _dbDatabase* db = obj->getDatabase();
-  return (dbChip*) db->chip_tbl_->getPtr(obj->chip_);
+  return pub(db->chip_tbl_->getPtr(obj->chip_));
 }
 
 dbChipRegion* dbChipBump::getChipRegion() const
 {
-  _dbChipBump* obj = (_dbChipBump*) this;
-  _dbChip* chip = (_dbChip*) getChip();
-  return (dbChipRegion*) chip->chip_region_tbl_->getPtr(obj->chip_region_);
+  const _dbChipBump* obj = impl(this);
+  _dbChip* chip = impl(getChip());
+  return pub(chip->chip_region_tbl_->getPtr(obj->chip_region_));
 }
 
 dbInst* dbChipBump::getInst() const
 {
-  _dbChipBump* obj = (_dbChipBump*) this;
+  const _dbChipBump* obj = impl(this);
   if (obj->inst_ == 0) {
     return nullptr;
   }
-  _dbBlock* block = (_dbBlock*) getChip()->getBlock();
-  return (dbInst*) block->inst_tbl_->getPtr(obj->inst_);
+  _dbBlock* block = impl(getChip()->getBlock());
+  return pub(block->inst_tbl_->getPtr(obj->inst_));
 }
 
 dbNet* dbChipBump::getNet() const
 {
-  _dbChipBump* obj = (_dbChipBump*) this;
+  const _dbChipBump* obj = impl(this);
   if (obj->net_ == 0) {
     return nullptr;
   }
-  _dbBlock* block = (_dbBlock*) getChip()->getBlock();
-  return (dbNet*) block->net_tbl_->getPtr(obj->net_);
+  _dbBlock* block = impl(getChip()->getBlock());
+  return pub(block->net_tbl_->getPtr(obj->net_));
 }
 
 dbBTerm* dbChipBump::getBTerm() const
 {
-  _dbChipBump* obj = (_dbChipBump*) this;
+  const _dbChipBump* obj = impl(this);
   if (obj->bterm_ == 0) {
     return nullptr;
   }
-  _dbBlock* block = (_dbBlock*) getChip()->getBlock();
-  return (dbBTerm*) block->bterm_tbl_->getPtr(obj->bterm_);
+  _dbBlock* block = impl(getChip()->getBlock());
+  return pub(block->bterm_tbl_->getPtr(obj->bterm_));
 }
 
 void dbChipBump::setNet(dbNet* net)
 {
-  _dbChipBump* obj = (_dbChipBump*) this;
+  _dbChipBump* obj = impl(this);
   obj->net_ = net->getId();
 }
 
 void dbChipBump::setBTerm(dbBTerm* bterm)
 {
-  _dbChipBump* obj = (_dbChipBump*) this;
+  _dbChipBump* obj = impl(this);
   obj->bterm_ = bterm->getId();
-  _dbBTerm* _bterm = (_dbBTerm*) bterm;
+  _dbBTerm* _bterm = impl(bterm);
   _bterm->chip_region_ = obj->chip_region_;
   _bterm->chip_bump_ = obj->getOID();
 }
@@ -152,9 +150,9 @@ dbChipBump* dbChipBump::create(dbChipRegion* chip_region, dbInst* inst)
       || chip_region->getChip()->getBlock() == nullptr) {
     return nullptr;
   }
-  _dbChipRegion* _chip_region = (_dbChipRegion*) chip_region;
-  _dbChip* _chip = (_dbChip*) chip_region->getChip();
-  _dbInst* _inst = (_dbInst*) inst;
+  _dbChipRegion* _chip_region = impl(chip_region);
+  _dbChip* _chip = impl(chip_region->getChip());
+  _dbInst* _inst = impl(inst);
   utl::Logger* logger = _chip->getLogger();
   if (inst->getBlock() != chip_region->getChip()->getBlock()) {
     logger->error(utl::ODB,
@@ -178,7 +176,7 @@ dbChipBump* dbChipBump::create(dbChipRegion* chip_region, dbInst* inst)
   obj->chip_region_ = _chip_region->getOID();
   _inst->chip_region_ = _chip_region->getOID();
   _inst->bump_ = obj->getOID();
-  return (dbChipBump*) obj;
+  return pub(obj);
 }
 
 // User Code End dbChipBumpPublicMethods

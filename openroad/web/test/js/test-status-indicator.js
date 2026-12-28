@@ -209,7 +209,7 @@ describe('Status Indicator (updateStatus)', () => {
 
             const timeouts = updateStatus._getTimeouts();
             assert.equal(timeouts.size, 1);
-            const [id, timeout] = [...timeouts.entries()][0];
+            const [, timeout] = [...timeouts.entries()][0];
             assert.equal(timeout.delay, DISCONNECT_DELAY_MS);
         });
 

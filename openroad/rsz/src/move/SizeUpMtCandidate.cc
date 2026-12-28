@@ -34,6 +34,10 @@ SizeUpMtCandidate::SizeUpMtCandidate(Resizer& resizer,
 
 Estimate SizeUpMtCandidate::estimate()
 {
+  if (std::optional<Estimate> estimate = sequentialSwapEstimate(replacement_)) {
+    estimate->score = costScaled(estimate->score);
+    return *estimate;
+  }
   // Score one size-up replacement from immutable inputs prepared before the
   // worker pool runs candidate estimation.
   const DelayEstimate delay_est = DelayEstimator::estimate(
@@ -55,7 +59,7 @@ Estimate SizeUpMtCandidate::estimate()
                            && estimate.score > 0.0f};
   }
 
-  chargeCellSwapSideCosts(delay_est, replacement_, estimate);
+  chargeCellSwapSideCosts(delay_est, estimate);
   // Rank the gain per unit of cost, as SizeUpGenerator::upsizeCell does, so a
   // larger cell must buy its extra leakage or area with extra slack.
   estimate.score = costScaled(estimate.score);
@@ -75,14 +79,14 @@ MoveResult SizeUpMtCandidate::apply()
   // Re-validate max-cap against state mutated earlier in this commit batch.
   // Candidates were screened on a pre-batch snapshot, so two accepted
   // size-ups on different sinks of the same fanin net could each pass
-  // independently yet combine past the driver's max-cap limit.
-  if (!resizer_.replacementPreservesMaxCap(
-          inst_, replacement_, target().mode(resizer_))) {
+  // independently yet combine past the driver's max-cap limit.  A flip-flop
+  // bank's own outputs are rechecked the same way, for max slew too.
+  if (!replacementKeepsLimits(inst_, replacement_)) {
     debugPrint(resizer_.logger(),
                RSZ,
                "opt_moves",
                1,
-               "REJECT size_up_mt {}: {} -> {} max-cap re-check failed",
+               "REJECT size_up_mt {}: {} -> {} limit re-check failed",
                logName(),
                current_cell_->name(),
                replacement_->name());

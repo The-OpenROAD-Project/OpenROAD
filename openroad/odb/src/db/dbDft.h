@@ -30,7 +30,7 @@ class _dbDft : public _dbObject
   bool operator!=(const _dbDft& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbDft& rhs) const;
   dbObjectTable* getObjectTable(dbObjectType type);
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
   // User Code Begin Methods
   void initialize();
   // User Code End Methods
@@ -41,5 +41,20 @@ class _dbDft : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbDft& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbDft& obj);
+
+class dbDft;
+
+template <>
+struct dbImplType<dbDft>
+{
+  using type = _dbDft;
+};
+
+template <>
+struct dbPublicType<_dbDft>
+{
+  using type = dbDft;
+};
+
 }  // namespace odb
 // Generator Code End Header

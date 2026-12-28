@@ -35,5 +35,5 @@
     "h_includes": [
       "dbGDSStructure.h"
     ],
-    "cpp_includes": ["odb/dbTypes.h", "odb/geom.h"]
+    "cpp_includes": ["odb/geom.h"]
 }

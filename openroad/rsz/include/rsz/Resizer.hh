@@ -33,7 +33,6 @@
 #include "odb/dbObject.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
-#include "rsz/GlobalSizingConfig.hh"
 #include "rsz/OdbCallBack.hh"
 #include "rsz/PlacementDensityGrid.hh"
 #include "sta/ArcDelayCalc.hh"
@@ -44,6 +43,7 @@
 #include "sta/Liberty.hh"
 #include "sta/LibertyClass.hh"
 #include "sta/MinMax.hh"
+#include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Parasitics.hh"
 #include "sta/ParasiticsClass.hh"
@@ -155,6 +155,14 @@ struct VTCategory
   bool operator!=(const VTCategory& other) const { return !(*this == other); }
 };
 
+// repair_power: instances of these cells may be at most max_percent of the
+// logic cells.
+struct VtBudget
+{
+  sta::LibertyCellSeq cells;
+  float max_percent{100.0f};
+};
+
 // Leakage statistics for cells in a single VT category
 struct VTLeakageStats
 {
@@ -222,6 +230,20 @@ struct LibraryAnalysisData
 };
 
 class OdbCallBack;
+
+// Options for surgical hybrid row-height balancing.
+struct BalanceRowUsageOptions
+{
+  // Per-site local utilization threshold (0..1) above which an overloaded bin
+  // swaps movable cells to another base site with headroom.
+  double target_utilization = 0.85;
+  // Optional physical bin size in DBU (0 selects automatically from row cycle).
+  int bin_size_dbu = 0;
+  // Allow swapping to a higher-VT (lower-leakage) equivalent on the target
+  // site when timing is active and setup slack permits.
+  bool allow_higher_vt = true;
+  bool verbose = false;
+};
 
 // Owns timing-driven netlist repair and its OpenDB/STA services.
 class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
@@ -293,10 +315,6 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   // Validates a -path_group name, defining the matching OpenSTA group_path
   // if the SDC has none.  Returns "" to repair every group.
   std::string resolvePathGroup(const char* path_group);
-  const GlobalSizingConfig& globalSizingConfig() const
-  {
-    return global_sizing_config_;
-  }
   Rebuffer& rebuffer() const { return *rebuffer_; }
   bool isRegister(sta::Vertex* vertex);
 
@@ -410,6 +428,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
 
   // Balance the usage of hybrid rows
   void balanceRowUsage();
+  void balanceRowUsage(const BalanceRowUsageOptions& options);
 
   // Resize drvr_pin instance to target slew.
   void resizeDrvrToTargetSlew(const sta::Pin* drvr_pin);
@@ -442,6 +461,15 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                    RepairEffort effort = RepairEffort::kHigh,
                    int profile_mode = 0,
                    const char* profile_dir = "");
+  // Swaps cells for lower power where setup slack allows, keeping setup and
+  // hold WS above their margins (or no worse than at the start below them)
+  // and their TNS within 1% of the start.  VT budgets are brought down first,
+  // at the cost of TNS and then WNS where the setup slack does not cover them,
+  // and no later swap breaks them.
+  void repairPower(double setup_margin,
+                   double hold_margin,
+                   bool verbose,
+                   const std::vector<VtBudget>& vt_budgets = {});
   // For testing.
   void repairSetup(const sta::Pin* end_pin);
   // For testing.
@@ -756,8 +784,6 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   MoveType moveTypeFromString(const std::string& str) const;
   sta::LibertyCell* selectBufferCell(sta::LibertyCell* buffer_cell = nullptr);
   void findTargetLoads();
-  void balanceBin(const std::vector<odb::dbInst*>& bin,
-                  const odb::PtrSet<odb::dbSite>& base_sites);
 
  public:
   //==============================
@@ -804,6 +830,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   void resizePreamble();
   void runRepairSetupPreamble();
   sta::LibertyCellSeq getSwappableCells(sta::LibertyCell* source_cell);
+  // getSwappableCells() without the sizing leakage limit, for callers that
+  // limit the leakage of a whole net instead of a single cell.
+  sta::LibertyCellSeq getSwappableCellsAnyLeakage(
+      sta::LibertyCell* source_cell);
   sta::LibertyCellSeq getFastBufferSizes(sta::LibertyCell* source_cell) const;
   sta::LibertyCellSeq getVTEquivCells(sta::LibertyCell* source_cell);
 
@@ -822,7 +852,13 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   void findLongWires(sta::VertexSeq& drvrs);
   int findMaxSteinerDist(sta::Vertex* drvr, const sta::Scene* corner);
   float driveResistance(const sta::Pin* drvr_pin) const;
+  // Drive resistance from the scene's liberty models. A null scene uses the
+  // linked liberty models, the same as driveResistance(drvr_pin).
+  float driveResistance(const sta::Pin* drvr_pin,
+                        const sta::Scene* scene) const;
   float bufferDriveResistance(const sta::LibertyCell* buffer) const;
+  float bufferDriveResistance(const sta::LibertyCell* buffer,
+                              const sta::Scene* scene) const;
   // Number of VT categories among the usable (non-dont_use) buffers.
   int vtCategoryCount();
   // True when a VT swap can apply to cell: more than one usable VT, or the
@@ -1016,7 +1052,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   void deleteTieCellAndNet(const sta::Instance* tie_inst,
                            sta::LibertyPort* tie_port);
   const sta::Pin* findArithBoundaryPin(const sta::Pin* load_pin);
+  // loc_pin is the leaf pin that the new tie cell is placed next to.  It is
+  // load_pin unless load_pin is a hierarchical pin.
   sta::Instance* createNewTieCellForLoadPin(const sta::Pin* load_pin,
+                                            const sta::Pin* loc_pin,
                                             const char* new_inst_name,
                                             sta::Instance* parent,
                                             sta::LibertyPort* tie_port,
@@ -1039,8 +1078,17 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                                    bool revisiting_inst);
   bool removeBufferIfPossible(sta::Instance* buffer,
                               bool honor_dont_touch_fixed = true);
+  // estimate_wires first estimates the wire parasitics an earlier move
+  // dropped from each fanin net it checks, which would otherwise leave only
+  // pin capacitances in the driver's load.
   bool replacementPreservesMaxCap(sta::Instance* inst,
                                   const sta::LibertyCell* replacement,
+                                  const sta::Mode* mode = nullptr,
+                                  bool estimate_wires = false);
+  // Requires inst to be swapped from before_cell and wire parasitics to be
+  // current.
+  bool swappedInputPinsKeepMaxCap(sta::Instance* inst,
+                                  const sta::LibertyCell* before_cell,
                                   const sta::Mode* mode = nullptr);
   // An input pin whose fanin max-cap check a cell swap skips: a register
   // clock pin of an ideal clock, or a scan-enable/scan-in pin.
@@ -1093,6 +1141,9 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                                 float* buffer_delay_saved_out = nullptr);
 
   // === Buffered-net construction ==========================================
+  // False when makeBufferedNet() is known to return nullptr: no parasitics
+  // source, or a net without a Steiner tree in placement mode.
+  bool canMakeBufferedNet(const sta::Pin* drvr_pin) const;
   BufferedNetPtr makeBufferedNet(const sta::Pin* drvr_pin,
                                  const sta::Scene* scene);
   BufferedNetPtr makeBufferedNetSteiner(const sta::Pin* drvr_pin,
@@ -1109,13 +1160,19 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                    const sta::MinMax* min_max);
   float maxInputSlew(const sta::LibertyPort* input,
                      const sta::Scene* scene) const;
-  // maxInputSlew(port) tightened by the set_max_transition
+  // maxInputSlew(port), or for a top-level port the design's and the
+  // port's set_max_transition, tightened by the set_max_transition
   // -clock_path/-data_path limits of the clocks whose paths reach pin.
   float maxInputSlew(const sta::Pin* pin, const sta::Scene* scene) const;
   // Tightest clock -clock_path/-data_path slew limit at pin, INF when none.
   // Uses the paths already found at pin (no arrival search), so a pin
   // created since the last arrival update has none.
   float clockSlewLimit(const sta::Pin* pin, const sta::Scene* scene) const;
+  // The same limit for the rf transition at pin, as CheckSlews finds it for
+  // each transition.
+  float clockSlewLimit(const sta::Pin* pin,
+                       const sta::Scene* scene,
+                       const sta::RiseFall* rf) const;
   // True when any scene constrains clock slew (set_max_transition with
   // -clock_path/-data_path or a [get_clocks] object).  The slew checks do
   // the per-pin clock-domain lookup (check_clks) only when it is true.
@@ -1134,6 +1191,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   bool okToBufferNet(const sta::Pin* driver_pin) const;
   // False for a net outside the placer's nets during findResizeSlacks.
   bool isPlacedNet(const odb::dbNet* net) const;
+  // True when the block has logic standard cells and none of them is placed,
+  // as in a netlist straight from synthesis. Placed well taps, tie cells,
+  // and other non-logic cells do not count.
+  bool isUnplacedNetlist() const;
   sta::LibertyCell* lowestDriveBufferCell() const;
   sta::LibertyCell* selectBetterRfDriveVtCell(sta::LibertyCell* curr_cell);
   bool checkAndMarkVTSwappable(sta::Instance* inst,
@@ -1164,6 +1225,12 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   int rejectedLegacyMoveCount() const;
 
  protected:
+  bool inputPinsKeepMaxCap(sta::Instance* inst,
+                           const sta::LibertyCell* before_cell,
+                           const sta::LibertyCell* after_cell,
+                           const sta::Mode* mode,
+                           bool estimate_wires,
+                           bool already_applied);
   ////////////////////////////////////////////////////////////////
   // API for logic resynthesis
   sta::VertexSet findFaninFanouts(sta::VertexSet& ends);
@@ -1173,6 +1240,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   ////////////////////////////////////////////////////////////////
 
   void computeSlewShapeFactor();
+  // Whether moves keep cells on legal sites: under global or detailed
+  // routing parasitics, and on a detail-routed design whatever the
+  // parasitics source.
+  bool shouldLegalize() const;
   ////////////////////////////////////////////////////////////////
 
   // Components
@@ -1200,6 +1271,11 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
 
   odb::Rect core_;
   bool core_exists_ = false;
+  // A rectilinear core decomposed into rectangles; empty when the core is
+  // a rectangle.
+  std::vector<odb::Rect> core_rects_;
+  // Refreshed by resizePreamble(); read by shouldLegalize().
+  bool have_detailed_routes_ = false;
 
   double design_area_ = 0.0;
   const sta::MinMax* min_ = sta::MinMax::min();
@@ -1212,9 +1288,16 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   // exact same buffers when reparing clock nets.
   sta::LibertyCellSeq clk_buffers_;
 
-  // Cache results of getSwappableCells() as this is expensive for large PDKs.
-  std::unordered_map<sta::LibertyCell*, sta::LibertyCellSeq>
-      swappable_cells_cache_;
+  struct SwappableCells
+  {
+    sta::LibertyCellSeq cells;
+    // Also the cells only the sizing leakage limit excludes.
+    sta::LibertyCellSeq any_leakage;
+  };
+  const SwappableCells& findSwappableCells(sta::LibertyCell* source_cell);
+  // Cache results of findSwappableCells() as this is expensive for large
+  // PDKs.
+  std::unordered_map<sta::LibertyCell*, SwappableCells> swappable_cells_cache_;
   // Cache VT equivalent cells for each cell, equivalent cells are sorted in
   // increasing order of leakage
   // BUF_X1_RVT : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
@@ -1284,11 +1367,6 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   bool sizing_keep_vt_ = false;
   bool disable_buffer_pruning_ = false;
 
-  // Global sizing config consumed by GlobalSizingPolicy. Populated by
-  // initBlock() from `set_global_sizing_config` dbProperties; in-struct
-  // defaults apply when no property is present.
-  GlobalSizingConfig global_sizing_config_;
-
   // Clock buffer pattern configuration
   std::string clock_buffer_string_;
   std::string clock_buffer_footprint_;
@@ -1315,11 +1393,14 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   // For Elmore slew modeling, see computeSlewShapeFactor()
   float slew_shape_factor_ = 0.0;
 
+  friend class BalanceRowUsage;
   friend class BufferedNet;
   friend class GateCloner;
   friend class PreChecks;
   friend class RecoverPower;
   friend class RepairDesign;
+  friend class RepairDesignTestPeer;
+  friend class ResizerTestPeer;
   friend class RepairHold;
   friend class SwapArithModules;
   friend class ConcreteSwapArithModules;
@@ -1327,7 +1408,9 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   friend class OdbCallBack;
   friend class SetupLegacyBase;
   friend class RepairTargetCollector;
-  friend class LRSubproblem;
+  friend class GlobalSizingPolicy;
+  friend class LrSubproblem;
+  friend class SweepEngine;
   friend class DelayEstimatorReporter;
 };
 

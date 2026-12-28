@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <any>
 #include <functional>
+#include <memory>
 #include <set>
 #include <string>
 
@@ -228,70 +229,86 @@ void BufferTreeDescriptor::visitAllObjects(
 Descriptor::Actions BufferTreeDescriptor::getActions(
     const std::any& object) const
 {
-  BufferTree bnet = *std::any_cast<BufferTree>(&object);
+  // One copy, shared by the actions that outlive this call.
+  const auto bnet
+      = std::make_shared<const BufferTree>(*std::any_cast<BufferTree>(&object));
 
   auto* gui = Gui::get();
   Descriptor::Actions actions;
   bool is_focus = true;
-  for (auto* net : bnet.getNets()) {
+  for (auto* net : bnet->getNets()) {
     is_focus &= focus_nets_.contains(net);
   }
   if (!is_focus) {
-    actions.push_back(Descriptor::Action{"Focus", [this, gui, &bnet]() {
-                                           for (auto* net : bnet.getNets()) {
-                                             gui->addFocusNet(net);
-                                           }
-                                           return makeSelected(bnet);
-                                         }});
+    actions.push_back(Descriptor::Action{
+        .name = "Focus",
+        .callback =
+            [this, gui, bnet] {
+              for (auto* net : bnet->getNets()) {
+                gui->addFocusNet(net);
+              }
+              return makeSelected(*bnet);
+            },
+    });
   } else {
-    actions.push_back(Descriptor::Action{"De-focus", [this, gui, &bnet]() {
-                                           for (auto* net : bnet.getNets()) {
-                                             gui->removeFocusNet(net);
-                                           }
-                                           return makeSelected(bnet);
-                                         }});
+    actions.push_back(Descriptor::Action{
+        .name = "De-focus",
+        .callback =
+            [this, gui, bnet] {
+              for (auto* net : bnet->getNets()) {
+                gui->removeFocusNet(net);
+              }
+              return makeSelected(*bnet);
+            },
+    });
   }
   bool has_guides = false;
-  for (auto* net : bnet.getNets()) {
+  for (auto* net : bnet->getNets()) {
     has_guides |= !net->getGuides().empty();
   }
   if (has_guides) {
-    actions.push_back(Descriptor::Action{"Route Guides", [this, gui, &bnet]() {
-                                           bool guides_on = false;
-                                           for (auto* net : bnet.getNets()) {
-                                             guides_on
-                                                 |= guide_nets_.contains(net);
-                                           }
-                                           for (auto* net : bnet.getNets()) {
-                                             if (!guides_on) {
-                                               gui->addRouteGuides(net);
-                                             } else {
-                                               gui->removeRouteGuides(net);
-                                             }
-                                           }
-                                           return makeSelected(bnet);
-                                         }});
+    actions.push_back(Descriptor::Action{
+        .name = "Route Guides",
+        .callback =
+            [this, gui, bnet] {
+              bool guides_on = false;
+              for (auto* net : bnet->getNets()) {
+                guides_on |= guide_nets_.contains(net);
+              }
+              for (auto* net : bnet->getNets()) {
+                if (!guides_on) {
+                  gui->addRouteGuides(net);
+                } else {
+                  gui->removeRouteGuides(net);
+                }
+              }
+              return makeSelected(*bnet);
+            },
+    });
   }
   bool has_net_tracks = false;
-  for (auto* net : bnet.getNets()) {
+  for (auto* net : bnet->getNets()) {
     has_net_tracks |= !net->getTracks().empty();
   }
   if (has_net_tracks) {
-    actions.push_back(Descriptor::Action{"Tracks", [this, gui, &bnet]() {
-                                           bool tracks_on = false;
-                                           for (auto* net : bnet.getNets()) {
-                                             tracks_on
-                                                 |= tracks_nets_.contains(net);
-                                           }
-                                           for (auto* net : bnet.getNets()) {
-                                             if (!tracks_on) {
-                                               gui->addNetTracks(net);
-                                             } else {
-                                               gui->removeNetTracks(net);
-                                             }
-                                           }
-                                           return makeSelected(bnet);
-                                         }});
+    actions.push_back(Descriptor::Action{
+        .name = "Tracks",
+        .callback =
+            [this, gui, bnet] {
+              bool tracks_on = false;
+              for (auto* net : bnet->getNets()) {
+                tracks_on |= tracks_nets_.contains(net);
+              }
+              for (auto* net : bnet->getNets()) {
+                if (!tracks_on) {
+                  gui->addNetTracks(net);
+                } else {
+                  gui->removeNetTracks(net);
+                }
+              }
+              return makeSelected(*bnet);
+            },
+    });
   }
   return actions;
 }

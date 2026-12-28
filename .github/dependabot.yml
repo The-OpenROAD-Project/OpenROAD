@@ -1,6 +1,7 @@
 version: 2
 
 # MODULE.bazel is not covered: Dependabot has no Bazel ecosystem.
+# workflows/pr-autofix.yml regenerates MODULE.bazel.lock after dependency updates.
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -18,9 +19,11 @@ updates:
         patterns:
           - "*"
 
+  # /bazel Python lockfiles are updated by workflows/bazel-python-deps-bump.yml
+  # using rules_python's //bazel:requirements*.update targets so transitive
+  # constraints and Bazel lock headers stay valid.
   - package-ecosystem: "pip"
     directories:
-      - "/bazel"
       - "/docs"
     schedule:
       interval: "daily"
@@ -41,7 +44,14 @@ updates:
     open-pull-requests-limit: 5
     cooldown:
       default-days: 7
+    # typescript-eslint does not accept TypeScript 7 yet (its peer range is
+    # typescript <6.1.0). A dependency joins the first group it matches, so
+    # "npm-blocked" gives typescript a PR of its own that cannot block "npm".
+    # Move it back to "npm" when typescript-eslint accepts TypeScript 7.
     groups:
+      npm-blocked:
+        patterns:
+          - "typescript"
       npm:
         patterns:
           - "*"

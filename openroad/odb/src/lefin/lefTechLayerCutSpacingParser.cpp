@@ -256,7 +256,7 @@ void setParWithinEnclosure(
     odb::lefTechLayerCutSpacingParser* parser,
     odb::lefinReader* lefinReader)
 {
-  auto aboveBelow = at_c<1>(params);
+  const auto& aboveBelow = at_c<1>(params);
   if (aboveBelow == "ABOVE") {
     parser->curRule->setAbove(true);
   } else {

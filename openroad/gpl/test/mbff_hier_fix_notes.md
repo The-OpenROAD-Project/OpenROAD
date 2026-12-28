@@ -222,8 +222,8 @@ could opt back into the old behavior if desired.
 
 ## Regression Test
 
-`openroad/gpl/test/mbff_hier.{v,tcl,ok}`, registered in
-`BUILD`.
+`TraysStayInTheModulesOfTheirFlops` in `openroad/gpl/test/mbff_test.cpp`,
+on `openroad/gpl/test/mbff_hier.v`.
 
 The Verilog defines a 3-level hierarchy (`top → mid → leaf`) with
 two `leaf` instances under one `mid`, four flops per leaf:
@@ -237,43 +237,21 @@ mbff_hier
         │     ├── ff0..ff3
 ```
 
-The driver script `mbff_hier.tcl`:
+The test links it hierarchically, places the 8 flops on a 4×2 grid,
+runs `cluster_flops`, and checks that:
 
-1. Reads LEF/lib for asap7 single-bit + 2-bit + 4-bit tray cells.
-2. `link_design -hier mbff_hier`.
-3. Spreads the 8 flops on a 4×2 grid and places them.
-4. Creates a clock.
-5. Runs `cluster_flops`.
-6. Runs `set_wire_rc` + `estimate_parasitics -placement`.
-7. Prints `ESTIMATE_PARASITICS_OK`.
-
-Expected golden output (`mbff_hier.ok`):
-
-```
-...
-Sizes used
-  4-bit: 2
-...
-ESTIMATE_PARASITICS_OK
-```
-
-Two 4-bit trays are formed (one per leaf), and `estimate_parasitics`
-completes cleanly — both proving that:
-
-- Trays are placed inside their respective `leaf` modules (not at
-  the top), and
-- `dbModNet` topology is consistent enough that the post-cluster
-  Steiner-tree build doesn't trip the crash signature seen in cva6.
-
-Existing flat regression `mbff_orig_name` continues to pass with
-identical output.
+- Every flop moved into a tray in its own `leaf` module, the trays
+  cover both leaves, and each tray pin is on its flop's `dbNet` and
+  `dbModNet`.
+- With the ports placed and wire RC set, placement parasitic
+  estimation builds a Steiner tree and a wire model for every data
+  net on a tray pin, so the post-cluster Steiner-tree build doesn't
+  trip the crash signature seen in cva6.
 
 ## Files Changed
 
 ```
 openroad/gpl/src/mbff.cpp                  fix (5 changes + 1 shared helper)
 openroad/gpl/test/mbff_hier.v              regression (new hier design)
-openroad/gpl/test/mbff_hier.tcl            regression driver
-openroad/gpl/test/mbff_hier.ok             regression golden
-openroad/gpl/test/BUILD                    register mbff_hier
+openroad/gpl/test/mbff_test.cpp            regression test
 ```

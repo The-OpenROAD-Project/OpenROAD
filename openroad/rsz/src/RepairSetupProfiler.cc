@@ -6,17 +6,24 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <iomanip>
+#include <map>
 #include <memory>
+#include <optional>
 #include <sstream>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include "MoveCandidate.hh"
+#include "OptimizerTypes.hh"
 #include "RepairSetupAnalysisReport.hh"
 #include "RepairSetupMoveSampler.hh"
 #include "db_sta/dbNetwork.hh"
@@ -626,10 +633,6 @@ void RepairSetupProfiler::beginApply(MoveCandidate& candidate)
 
     if (estimate.sequential_penalty.has_value()) {
       values["sequential_penalty_s"] = *estimate.sequential_penalty;
-    }
-
-    if (estimate.sequential_side_loss.has_value()) {
-      values["sequential_side_loss_s"] = *estimate.sequential_side_loss;
     }
 
     if (estimate.side_loss.has_value()) {

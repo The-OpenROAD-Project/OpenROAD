@@ -721,3 +721,29 @@ proc ram_sim::words_of_flops { } {
   }
   return $out
 }
+
+# Drives every address 0..words-1 onto the `addr` bus and checks that the
+# row decoder of port `port` raises exactly that address's word line
+# (decoder_p<port>.word<n>).
+proc ram_sim::check_word_lines { addr words port } {
+  variable value
+  set abits [expr { max(1, int(ceil(log($words) / log(2)))) }]
+  set block [ord::get_db_block]
+  set lines {}
+  for { set w 0 } { $w < $words } { incr w } {
+    set net [$block findNet "decoder_p$port.word$w"]
+    check { $net ne "NULL" } "no word line decoder_p$port.word$w"
+    lappend lines [net_name $net]
+  }
+  for { set a 0 } { $a < $words } { incr a } {
+    set_bus $addr $abits $a
+    settle
+    set w 0
+    foreach line $lines {
+      set want [expr { $w == $a }]
+      check { $value($line) == $want } \
+        "address $a: word line $w is $value($line), expected $want"
+      incr w
+    }
+  }
+}

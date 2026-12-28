@@ -7,7 +7,7 @@ source helpers.tcl
 read_liberty ./library/nangate45/NangateOpenCellLibrary_typical.lib
 
 read_lef ./nangate45.lef
-read_def ./simple01-td-repair.def
+read_def ./simple01-td.def
 
 create_clock -name core_clock -period 0.5 clk
 

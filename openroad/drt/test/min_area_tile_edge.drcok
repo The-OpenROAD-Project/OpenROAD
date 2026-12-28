@@ -1,0 +1,3 @@
+violation type: Min Area
+	srcs: net:n1
+	bbox = (29.1300, 10.3000) - (29.6700, 10.4400) on Layer met1

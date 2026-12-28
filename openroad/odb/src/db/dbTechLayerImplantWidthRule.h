@@ -36,7 +36,7 @@ class _dbTechLayerImplantWidthRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerImplantWidthRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbTechLayerImplantWidthRuleFlags flags_;
   int min_width_;
@@ -50,5 +50,20 @@ class _dbTechLayerImplantWidthRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerImplantWidthRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerImplantWidthRule& obj);
+
+class dbTechLayerImplantWidthRule;
+
+template <>
+struct dbImplType<dbTechLayerImplantWidthRule>
+{
+  using type = _dbTechLayerImplantWidthRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerImplantWidthRule>
+{
+  using type = dbTechLayerImplantWidthRule;
+};
+
 }  // namespace odb
 // Generator Code End Header

@@ -17,7 +17,6 @@ template class dbTable<_dbChipRSeg>;
 
 bool _dbChipRSeg::operator==(const _dbChipRSeg& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (chip_net_ != rhs.chip_net_) {
     return false;
   }
@@ -35,7 +34,6 @@ bool _dbChipRSeg::operator==(const _dbChipRSeg& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbChipRSeg::operator<(const _dbChipRSeg& rhs) const
@@ -68,7 +66,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbChipRSeg& obj)
   return stream;
 }
 
-void _dbChipRSeg::collectMemInfo(MemInfo& info)
+void _dbChipRSeg::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -94,69 +92,69 @@ float dbChipRSeg::getResistance() const
 }
 
 // User Code Begin dbChipRSegPublicMethods
-dbChipRSeg* dbChipRSeg::create(dbChipNet* chip_net_,
-                               dbChipCapNode* source_cap_node_,
-                               dbChipCapNode* target_cap_node_)
+dbChipRSeg* dbChipRSeg::create(dbChipNet* chip_net,
+                               dbChipCapNode* source_cap_node,
+                               dbChipCapNode* target_cap_node)
 {
-  if (!chip_net_) {
+  if (!chip_net) {
     return nullptr;
   }
 
-  _dbChipNet* chip_net = (_dbChipNet*) chip_net_;
-  _dbChip* chip = (_dbChip*) chip_net_->getChip();
+  _dbChipNet* chip_net_impl = impl(chip_net);
+  _dbChip* chip = impl(chip_net->getChip());
   utl::Logger* logger = chip->getLogger();
 
-  if (!source_cap_node_ || !target_cap_node_) {
+  if (!source_cap_node || !target_cap_node) {
     logger->error(utl::ODB,
                   552,
                   "Cannot create chip r-seg on net {} with a null cap node.",
-                  chip_net_->getName());
+                  chip_net->getName());
   }
 
-  if (source_cap_node_ == target_cap_node_) {
+  if (source_cap_node == target_cap_node) {
     logger->error(
         utl::ODB,
         553,
         "Cannot create chip r-seg on net {} between a cap node and itself.",
-        chip_net_->getName());
+        chip_net->getName());
   }
 
-  if (source_cap_node_->getChipNet() != chip_net_
-      || target_cap_node_->getChipNet() != chip_net_) {
+  if (source_cap_node->getChipNet() != chip_net
+      || target_cap_node->getChipNet() != chip_net) {
     logger->error(utl::ODB,
                   554,
                   "Cannot create chip r-seg on net {}: its source and target "
                   "cap nodes must belong to that net.",
-                  chip_net_->getName());
+                  chip_net->getName());
   }
 
   _dbChipRSeg* r_seg = chip->chip_r_seg_tbl_->create();
-  r_seg->chip_net_ = chip_net->getOID();
-  r_seg->source_cap_node_ = source_cap_node_->getImpl()->getOID();
-  r_seg->target_cap_node_ = target_cap_node_->getImpl()->getOID();
+  r_seg->chip_net_ = chip_net_impl->getOID();
+  r_seg->source_cap_node_ = source_cap_node->getImpl()->getOID();
+  r_seg->target_cap_node_ = target_cap_node->getImpl()->getOID();
 
   // Add to the chip net's r-seg list
-  r_seg->next_chip_net_r_seg_ = chip_net->first_r_seg_;
-  chip_net->first_r_seg_ = r_seg->getOID();
+  r_seg->next_chip_net_r_seg_ = chip_net_impl->first_r_seg_;
+  chip_net_impl->first_r_seg_ = r_seg->getOID();
 
-  return (dbChipRSeg*) r_seg;
+  return pub(r_seg);
 }
 
-void dbChipRSeg::destroy(dbChipRSeg* r_seg_)
+void dbChipRSeg::destroy(dbChipRSeg* r_seg)
 {
-  _dbChipRSeg* r_seg = (_dbChipRSeg*) r_seg_;
-  _dbChip* chip = (_dbChip*) r_seg->getOwner();
+  _dbChipRSeg* r_seg_impl = impl(r_seg);
+  _dbChip* chip = static_cast<_dbChip*>(r_seg_impl->getOwner());
   _dbDatabase* db = chip->getDatabase();
-  _dbChipNet* chip_net = db->chip_net_tbl_->getPtr(r_seg->chip_net_);
+  _dbChipNet* chip_net = db->chip_net_tbl_->getPtr(r_seg_impl->chip_net_);
 
   // Remove the deleted r-seg from the chip net's r-seg list
-  if (chip_net->first_r_seg_ == r_seg->getOID()) {
-    chip_net->first_r_seg_ = r_seg->next_chip_net_r_seg_;
+  if (chip_net->first_r_seg_ == r_seg_impl->getOID()) {
+    chip_net->first_r_seg_ = r_seg_impl->next_chip_net_r_seg_;
   } else {
     _dbChipRSeg* previous_r_seg = nullptr;
     _dbChipRSeg* current_r_seg
         = chip->chip_r_seg_tbl_->getPtr(chip_net->first_r_seg_);
-    while (current_r_seg && current_r_seg != r_seg) {
+    while (current_r_seg && current_r_seg != r_seg_impl) {
       previous_r_seg = current_r_seg;
       current_r_seg
           = chip->chip_r_seg_tbl_->getPtr(current_r_seg->next_chip_net_r_seg_);
@@ -167,34 +165,34 @@ void dbChipRSeg::destroy(dbChipRSeg* r_seg_)
     }
   }
 
-  chip->chip_r_seg_tbl_->destroy(r_seg);
+  chip->chip_r_seg_tbl_->destroy(r_seg_impl);
 }
 
 dbChipCapNode* dbChipRSeg::getSourceCapNode() const
 {
-  _dbChipRSeg* r_seg = (_dbChipRSeg*) this;
-  _dbChip* chip = (_dbChip*) r_seg->getOwner();
+  const _dbChipRSeg* r_seg = impl(this);
+  _dbChip* chip = static_cast<_dbChip*>(r_seg->getOwner());
   _dbChipCapNode* source_cap_node
       = chip->chip_cap_node_tbl_->getPtr(r_seg->source_cap_node_);
-  return (dbChipCapNode*) source_cap_node;
+  return pub(source_cap_node);
 }
 
 dbChipCapNode* dbChipRSeg::getTargetCapNode() const
 {
-  _dbChipRSeg* r_seg = (_dbChipRSeg*) this;
-  _dbChip* chip = (_dbChip*) r_seg->getOwner();
+  const _dbChipRSeg* r_seg = impl(this);
+  _dbChip* chip = static_cast<_dbChip*>(r_seg->getOwner());
   _dbChipCapNode* target_cap_node
       = chip->chip_cap_node_tbl_->getPtr(r_seg->target_cap_node_);
-  return (dbChipCapNode*) target_cap_node;
+  return pub(target_cap_node);
 }
 
 dbChipNet* dbChipRSeg::getChipNet() const
 {
-  _dbChipRSeg* r_seg = (_dbChipRSeg*) this;
-  _dbChip* chip = (_dbChip*) r_seg->getOwner();
+  const _dbChipRSeg* r_seg = impl(this);
+  _dbChip* chip = static_cast<_dbChip*>(r_seg->getOwner());
   _dbDatabase* db = chip->getDatabase();
   _dbChipNet* chip_net = db->chip_net_tbl_->getPtr(r_seg->chip_net_);
-  return (dbChipNet*) chip_net;
+  return pub(chip_net);
 }
 // User Code End dbChipRSegPublicMethods
 }  // namespace odb

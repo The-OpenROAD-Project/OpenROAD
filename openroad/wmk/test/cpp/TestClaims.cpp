@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+#include <cstddef>
 #include <ios>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Claims.h"
@@ -67,12 +69,14 @@ TEST(Claims, RejectsEmptyAndDuplicateHeaderNames)
 
 TEST(Claims, RejectsEmptyNamesAndInvalidBits)
 {
-  for (const std::string row : {",a,b,0,",
-                                "pair,,b,0,",
-                                "pair,a,,0,",
-                                "pair,a,b,,",
-                                "pair,a,b,2,",
-                                "pair,a,b,0junk,"}) {
+  for (const std::string row : {
+           ",a,b,0,",
+           "pair,,b,0,",
+           "pair,a,,0,",
+           "pair,a,b,,",
+           "pair,a,b,2,",
+           "pair,a,b,0junk,",
+       }) {
     std::istringstream in(std::string(kPlacementHeader) + row + "\n");
     std::vector<ClaimRow> rows;
     std::string error;
@@ -112,14 +116,16 @@ constexpr const char* kCtsHeader
 
 TEST(Claims, ValidatesCtsSchemaAndRows)
 {
-  for (const std::string& text :
-       {std::string("other_lcb,target_bit,skipped_reason\nleaf,1,\n"),
-        std::string("target_lcb,target_bit,skipped_reason\nleaf,1,\n"),
-        std::string(kCtsHeader) + ",peer,1,\n",
-        std::string(kCtsHeader) + "leaf,,1,\n",
-        std::string(kCtsHeader) + "leaf,peer,2,\n",
-        std::string(kCtsHeader) + "leaf,peer,1\n",
-        std::string(kCtsHeader) + "leaf,leaf,1,\n"}) {
+  using namespace std::string_literals;
+  for (const std::string& text : {
+           "other_lcb,target_bit,skipped_reason\nleaf,1,\n"s,
+           "target_lcb,target_bit,skipped_reason\nleaf,1,\n"s,
+           kCtsHeader + ",peer,1,\n"s,
+           kCtsHeader + "leaf,,1,\n"s,
+           kCtsHeader + "leaf,peer,2,\n"s,
+           kCtsHeader + "leaf,peer,1\n"s,
+           kCtsHeader + "leaf,leaf,1,\n"s,
+       }) {
     std::istringstream in(text);
     std::vector<ClaimRow> rows;
     std::string error;
@@ -194,10 +200,12 @@ TEST(Claims, RejectsNulInEveryRequiredInstanceNameAtomically)
 
 TEST(Claims, RejectsNulInHeadersAndSkippedRows)
 {
+  using namespace std::string_literals;
   const std::string nul(1, '\0');
-  for (const std::string& text :
-       {std::string(kPlacementHeader) + "pair,,,,hpwl" + nul + "_reject\n",
-        "extra" + nul + "," + kPlacementHeader + "metadata,pair,a,b,0,\n"}) {
+  for (const std::string& text : {
+           kPlacementHeader + "pair,,,,hpwl"s + nul + "_reject\n",
+           "extra" + nul + "," + kPlacementHeader + "metadata,pair,a,b,0,\n",
+       }) {
     std::istringstream in(text);
     std::vector<ClaimRow> rows;
     std::string error;
@@ -233,10 +241,12 @@ TEST(Claims, RejectsPlacementSelfPairs)
 
 TEST(Claims, RejectsIdenticalConflictingAndReversedPlacementDuplicates)
 {
-  for (const char* duplicate : {"pair,a,b,0,",
-                                "pair,a,b,1,",
-                                "pair,b,a,1,",
-                                "pair,b,a,0,already_satisfied"}) {
+  for (const char* duplicate : {
+           "pair,a,b,0,",
+           "pair,a,b,1,",
+           "pair,b,a,1,",
+           "pair,b,a,0,already_satisfied",
+       }) {
     std::istringstream in(std::string(kPlacementHeader)
                           + "pair,a,b,0,\npair,c,d,1,\n" + duplicate + "\n");
     std::vector<ClaimRow> rows{{{"previous", "result"}}};

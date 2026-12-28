@@ -21,8 +21,9 @@ class dbIterator
   virtual uint32_t size(dbObject* parent) const = 0;
   virtual uint32_t begin(dbObject* parent) const = 0;
   virtual uint32_t end(dbObject* parent) const = 0;
-  virtual uint32_t next(uint32_t id, ...) const = 0;
-  virtual dbObject* getObject(uint32_t id, ...) = 0;
+  // parent is the object whose set is iterated, as passed to begin().
+  virtual uint32_t next(uint32_t id, dbObject* parent) const = 0;
+  virtual dbObject* getObject(uint32_t id, dbObject* parent) = 0;
 };
 
 }  // namespace odb
