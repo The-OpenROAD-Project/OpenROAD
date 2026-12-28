@@ -11,6 +11,7 @@
 #include "driver.h"
 #include "elab_testcases.h"
 #include "equivalence_check.h"
+#include "flow/constant_fold.h"
 #include "flow/import.h"
 #include "gtest/gtest.h"
 #include "syn/ir/Bundle.h"
@@ -24,6 +25,224 @@ int main(int argc, char** argv)
 {
   testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
+}
+
+namespace {
+
+// Elaborates `gate_sv` and `gold_sv` (both must define a module named `top`)
+// and checks that the gate is bit-for-bit equivalent to the reference, both
+// before and after bitblasting the gate.
+void expectEquivalentToReference(std::string_view gate_sv,
+                                 std::string_view gold_sv)
+{
+  auto gate = syn::elaborateText(std::string(gate_sv), {"--top", "top"});
+  ASSERT_TRUE(gate) << "Gate elaboration failed";
+  auto gold = syn::elaborateText(std::string(gold_sv), {"--top", "top"});
+  ASSERT_TRUE(gold) << "Reference elaboration failed";
+  gate->normalize();
+  gold->normalize();
+  EXPECT_TRUE(syn::equivalenceCheck(*gold,
+                                    *gate,
+                                    /*inputsDefined=*/true,
+                                    /*allowRefinement=*/false));
+
+  syn::constantFold(*gate);
+  gate->normalize();
+  syn::bitblast(*gate, /*blast_arith=*/true);
+  gate->normalize();
+  EXPECT_TRUE(syn::equivalenceCheck(*gold,
+                                    *gate,
+                                    /*inputsDefined=*/true,
+                                    /*allowRefinement=*/false));
+}
+
+}  // namespace
+
+// Regression for issue #12730: a write to a variable part select must not be
+// dropped for non-zero indices. The frontend emits the write as a shift by the
+// negated (signed) index.
+TEST(ElabTest, VariablePartSelectWrite)
+{
+  expectEquivalentToReference(
+      R"(
+module top(input [3:0] d, input [1:0] i, output reg [15:0] y);
+  always_comb begin y = 16'h0; y[i*4 +: 4] = d; end
+endmodule
+)",
+      R"(
+module top(input [3:0] d, input [1:0] i, output reg [15:0] y);
+  always_comb begin
+    case (i)
+      2'd0: y = {12'h000, d};
+      2'd1: y = {8'h00, d, 4'h0};
+      2'd2: y = {4'h0, d, 8'h00};
+      2'd3: y = {d, 12'h000};
+    endcase
+  end
+endmodule
+)");
+}
+
+TEST(ElabTest, VariablePartSelectReadDescending)
+{
+  expectEquivalentToReference(
+      R"(
+module top(input [15:0] data, input [1:0] i, output [3:0] y);
+  assign y = data[i*4 +: 4];
+endmodule
+)",
+      R"(
+module top(input [15:0] data, input [1:0] i, output reg [3:0] y);
+  always_comb begin
+    case (i)
+      2'd0: y = data[3:0];
+      2'd1: y = data[7:4];
+      2'd2: y = data[11:8];
+      2'd3: y = data[15:12];
+    endcase
+  end
+endmodule
+)");
+}
+
+TEST(ElabTest, VariablePartSelectWriteAscending)
+{
+  expectEquivalentToReference(
+      R"(
+module top(input [3:0] d, input [1:0] i, output reg [0:15] y);
+  always_comb begin y = 16'h0; y[i*4 +: 4] = d; end
+endmodule
+)",
+      R"(
+module top(input [3:0] d, input [1:0] i, output reg [0:15] y);
+  always_comb begin
+    case (i)
+      2'd0: y = {d, 12'h000};
+      2'd1: y = {4'h0, d, 8'h00};
+      2'd2: y = {8'h00, d, 4'h0};
+      2'd3: y = {12'h000, d};
+    endcase
+  end
+endmodule
+)");
+}
+
+TEST(ElabTest, VariablePartSelectReadAscending)
+{
+  expectEquivalentToReference(
+      R"(
+module top(input [0:15] data, input [1:0] i, output [3:0] y);
+  assign y = data[i*4 +: 4];
+endmodule
+)",
+      R"(
+module top(input [0:15] data, input [1:0] i, output reg [3:0] y);
+  always_comb begin
+    case (i)
+      2'd0: y = data[0:3];
+      2'd1: y = data[4:7];
+      2'd2: y = data[8:11];
+      2'd3: y = data[12:15];
+    endcase
+  end
+endmodule
+)");
+}
+
+TEST(ElabTest, VariablePackedArrayRead)
+{
+  expectEquivalentToReference(
+      R"(
+module top(input [3:0][7:0] data, input [1:0] i, output [7:0] y);
+  assign y = data[i];
+endmodule
+)",
+      R"(
+module top(input [3:0][7:0] data, input [1:0] i, output reg [7:0] y);
+  always_comb begin
+    case (i)
+      2'd0: y = data[0];
+      2'd1: y = data[1];
+      2'd2: y = data[2];
+      2'd3: y = data[3];
+    endcase
+  end
+endmodule
+)");
+}
+
+TEST(ElabTest, VariablePackedArrayWrite)
+{
+  expectEquivalentToReference(
+      R"(
+module top(input [7:0] d, input [1:0] i, output reg [3:0][7:0] y);
+  always_comb begin y = '0; y[i] = d; end
+endmodule
+)",
+      R"(
+module top(input [7:0] d, input [1:0] i, output reg [3:0][7:0] y);
+  always_comb begin
+    case (i)
+      2'd0: y = {8'h00, 8'h00, 8'h00, d};
+      2'd1: y = {8'h00, 8'h00, d, 8'h00};
+      2'd2: y = {8'h00, d, 8'h00, 8'h00};
+      2'd3: y = {d, 8'h00, 8'h00, 8'h00};
+    endcase
+  end
+endmodule
+)");
+}
+
+TEST(ElabTest, VariablePartSelectWriteOutOfRange)
+{
+  expectEquivalentToReference(
+      R"(
+module top(input [3:0] d, input [3:0] i, output reg [15:0] y);
+  always_comb begin y = 16'h0; y[i*4 +: 4] = d; end
+endmodule
+)",
+      R"(
+module top(input [3:0] d, input [3:0] i, output reg [15:0] y);
+  always_comb begin
+    case (i)
+      4'd0: y = {12'h000, d};
+      4'd1: y = {8'h00, d, 4'h0};
+      4'd2: y = {4'h0, d, 8'h00};
+      4'd3: y = {d, 12'h000};
+      default: y = 16'h0000;
+    endcase
+  end
+endmodule
+)");
+}
+
+// Wide shift amounts must saturate on any high amount bit; the barrel
+// shifter must not stop after checking only the first out-of-range bit.
+TEST(ElabTest, WideShiftAmountBitblast)
+{
+  expectEquivalentToReference(
+      R"(
+module top(input [7:0] data, input [4:0] sh, output [7:0] y);
+  assign y = data >> sh;
+endmodule
+)",
+      R"(
+module top(input [7:0] data, input [4:0] sh, output reg [7:0] y);
+  always_comb begin
+    case (sh)
+      5'd0: y = data;
+      5'd1: y = {1'b0, data[7:1]};
+      5'd2: y = {2'b0, data[7:2]};
+      5'd3: y = {3'b0, data[7:3]};
+      5'd4: y = {4'b0, data[7:4]};
+      5'd5: y = {5'b0, data[7:5]};
+      5'd6: y = {6'b0, data[7:6]};
+      5'd7: y = {7'b0, data[7]};
+      default: y = 8'h00;
+    endcase
+  end
+endmodule
+)");
 }
 
 // Regression test for unique case (1'b1) with non-constant case items.
