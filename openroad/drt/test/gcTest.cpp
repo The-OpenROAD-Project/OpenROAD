@@ -2723,11 +2723,14 @@ TEST_F(GCFixture, fixed_pin_min_area_odd_edge_patch)
   auto [macro, db_macro] = makeMacro("M_ODD");
   makeMacroPin(macro, "p_m1", 500, 100, 700, 275, 2);
   makeMacroPin(macro, "p_m2", 85, 500, 260, 700, 4);
+  makeMacroPin(macro, "p_m2_n", 485, 500, 660, 700, 4);
   auto* inst = makeInst("i1", macro, db_macro);
   frNet* n_m1 = makeNet("n_m1");
   inst->getInstTerms()[0]->addToNet(n_m1);
   frNet* n_m2 = makeNet("n_m2");
   inst->getInstTerms()[1]->addToNet(n_m2);
+  frNet* n_m2_n = makeNet("n_m2_n");
+  inst->getInstTerms()[2]->addToNet(n_m2_n);
   initRegionQuery();
 
   const odb::Rect box(0, 0, 2000, 2000);
@@ -2763,6 +2766,22 @@ TEST_F(GCFixture, fixed_pin_min_area_odd_edge_patch)
     d_m2->addRoute(std::move(seg));
   }
 
+  drNet* d_m2_n
+      = route_ctx.addNet(std::make_unique<drNet>(n_m2_n, router_cfg.get()));
+  {
+    auto seg = std::make_unique<drPathSeg>();
+    seg->setLayerNum(4);
+    seg->setPoints({535, 475}, {535, 600});
+    frSegStyle style;
+    style.setWidth(100);
+    style.setBeginStyle(frcTruncateEndStyle, 0);
+    style.setEndStyle(frcTruncateEndStyle, 0);
+    seg->setStyle(style);
+    seg->addToNet(d_m2_n);
+    d_m2_n->addRoute(std::move(seg));
+  }
+
+  // West edge runs South (low.y > high.y).
   drc::FlexGCWorker gc_m1(
       design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
   gc_m1.setExtBox(box);
@@ -2772,8 +2791,11 @@ TEST_F(GCFixture, fixed_pin_min_area_odd_edge_patch)
   ASSERT_TRUE(gc_m1.setTargetNet(d_m1));
   gc_m1.main();
   ASSERT_EQ(gc_m1.getPWires().size(), 1);
+  EXPECT_EQ(gc_m1.getPWires()[0]->getOrigin(), odb::Point(500, 187));
+  EXPECT_EQ(gc_m1.getPWires()[0]->getOffsetBox(), odb::Rect(-15, -87, 0, 88));
   EXPECT_EQ(gc_m1.getPWires()[0]->getBBox(), odb::Rect(485, 100, 500, 275));
 
+  // South edge runs East (low.x < high.x).
   drc::FlexGCWorker gc_m2(
       design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
   gc_m2.setExtBox(box);
@@ -2783,7 +2805,23 @@ TEST_F(GCFixture, fixed_pin_min_area_odd_edge_patch)
   ASSERT_TRUE(gc_m2.setTargetNet(d_m2));
   gc_m2.main();
   ASSERT_EQ(gc_m2.getPWires().size(), 1);
+  EXPECT_EQ(gc_m2.getPWires()[0]->getOrigin(), odb::Point(172, 500));
+  EXPECT_EQ(gc_m2.getPWires()[0]->getOffsetBox(), odb::Rect(-87, -15, 88, 0));
   EXPECT_EQ(gc_m2.getPWires()[0]->getBBox(), odb::Rect(85, 485, 260, 500));
+
+  // North edge runs West (low.x > high.x).
+  drc::FlexGCWorker gc_m2_n(
+      design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
+  gc_m2_n.setExtBox(box);
+  gc_m2_n.setDrcBox(box);
+  gc_m2_n.setEnableSurgicalFix(true);
+  gc_m2_n.init(design.get());
+  ASSERT_TRUE(gc_m2_n.setTargetNet(d_m2_n));
+  gc_m2_n.main();
+  ASSERT_EQ(gc_m2_n.getPWires().size(), 1);
+  EXPECT_EQ(gc_m2_n.getPWires()[0]->getOrigin(), odb::Point(572, 700));
+  EXPECT_EQ(gc_m2_n.getPWires()[0]->getOffsetBox(), odb::Rect(-87, 0, 88, 15));
+  EXPECT_EQ(gc_m2_n.getPWires()[0]->getBBox(), odb::Rect(485, 700, 660, 715));
 }
 
 TEST_F(GCFixture, fixed_pin_min_area_die_edge_bterm_patch)

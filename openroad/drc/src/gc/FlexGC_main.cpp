@@ -2455,10 +2455,12 @@ FlexGCWorker::Impl::checkMetalShape_addPatch_getBox(gcSegment* edge,
   odb::Rect offset_box;
   odb::Point origin;  // the middle of edge
   if (!edge->isVertical()) {
-    origin.setX(edge->low().x() + edge->length() / 2);
+    const frCoord xlo = std::min(edge->low().x(), edge->high().x());
+    const frCoord xhi = std::max(edge->low().x(), edge->high().x());
+    origin.setX(xlo + edge->length() / 2);
     origin.setY(edge->low().y());
-    offset_box.set_xlo(edge->low().x() - origin.x());
-    offset_box.set_xhi(edge->high().x() - origin.x());
+    offset_box.set_xlo(xlo - origin.x());
+    offset_box.set_xhi(xhi - origin.x());
     if (edge->getOuterDir() == frDirEnum::N) {
       offset_box.set_yhi(length);
     } else if (edge->getOuterDir() == frDirEnum::S) {
@@ -2468,10 +2470,12 @@ FlexGCWorker::Impl::checkMetalShape_addPatch_getBox(gcSegment* edge,
           DRT, 4500, "Edge outer dir should be either North or South");
     }
   } else {
+    const frCoord ylo = std::min(edge->low().y(), edge->high().y());
+    const frCoord yhi = std::max(edge->low().y(), edge->high().y());
     origin.setX(edge->low().x());
-    origin.setY(edge->low().y() + edge->length() / 2);
-    offset_box.set_ylo(edge->low().y() - origin.y());
-    offset_box.set_yhi(edge->high().y() - origin.y());
+    origin.setY(ylo + edge->length() / 2);
+    offset_box.set_ylo(ylo - origin.y());
+    offset_box.set_yhi(yhi - origin.y());
     if (edge->getOuterDir() == frDirEnum::E) {
       offset_box.set_xhi(length);
     } else if (edge->getOuterDir() == frDirEnum::W) {
