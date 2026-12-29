@@ -51,6 +51,11 @@ Logger::Logger(const char* log_filename, const char* metrics_filename)
 
   metrics_policies_ = MetricsPolicy::makeDefaultPolicies();
 
+  for (auto& suppressed : message_suppressed_) {
+    for (auto& flag : suppressed) {
+      flag.store(false, std::memory_order_relaxed);
+    }
+  }
   for (auto& counters : message_counters_) {
     for (auto& counter : counters) {
       counter = 0;
@@ -225,12 +230,12 @@ void Logger::finalizeMetrics()
 
 void Logger::suppressMessage(ToolId tool, int id)
 {
-  message_counters_[tool][id] = max_message_print + 1;
+  message_suppressed_[tool][id].store(true, std::memory_order_relaxed);
 }
 
 void Logger::unsuppressMessage(ToolId tool, int id)
 {
-  message_counters_[tool][id] = 0;
+  message_suppressed_[tool][id].store(false, std::memory_order_relaxed);
 }
 
 void Logger::redirectFileBegin(const std::string& filename)

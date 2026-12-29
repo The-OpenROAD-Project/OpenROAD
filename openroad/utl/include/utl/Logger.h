@@ -163,6 +163,10 @@ class Logger
             const std::string& message,
             const Args&... args)
   {
+    assert(id >= 0 && id <= max_message_id);
+    if (message_suppressed_[tool][id].load(std::memory_order_relaxed)) {
+      return;
+    }
     warning_count_++;
     log(tool, spdlog::level::level_enum::warn, id, message, args...);
   }
@@ -290,6 +294,9 @@ class Logger
            const Args&... args)
   {
     assert(id >= 0 && id <= max_message_id);
+    if (message_suppressed_[tool][id].load(std::memory_order_relaxed)) {
+      return;
+    }
     message_levels_[tool][id].store(level, std::memory_order_relaxed);
     auto& counter = message_counters_[tool][id];
     auto count = counter++;
@@ -376,6 +383,8 @@ class Logger
   using MessageLevel
       = std::array<std::atomic<spdlog::level::level_enum>, max_message_id + 1>;
   std::array<MessageLevel, ToolId::SIZE> message_levels_;
+  using MessageSuppressed = std::array<std::atomic_bool, max_message_id + 1>;
+  std::array<MessageSuppressed, ToolId::SIZE> message_suppressed_;
   std::array<DebugGroups, ToolId::SIZE> debug_group_level_;
   bool debug_on_{false};
   bool metrics_finalized_{false};
