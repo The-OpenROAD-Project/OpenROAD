@@ -24,6 +24,8 @@ stage1__stage_int         : 42
 stage1__stage_float       : 2.500000
 stage1__stage_str         : in_stage1
 stage2__nested            : 99
+policy_first              : 10
+policy_last__b            : 2
 flow__warnings__count     : 0
 flow__errors__count       : 0
 flow__warnings__type_count: 0
@@ -38,4 +40,9 @@ No differences found.
 [ERROR UTL-0211] Metrics filename cannot be empty.
 [ERROR UTL-0212] Invalid float value '1.5abc' for metric 'bad_float'.
 [ERROR UTL-0212] Invalid float value 'not_a_number' for metric 'bad_float'.
+[ERROR UTL-0214] Invalid metrics policy 'invalid_policy'. Expected 'keep_first', 'keep_last', or 'remove'.
+[ERROR UTL-0215] Metrics policy pattern cannot be empty.
+[ERROR UTL-0216] Invalid metrics policy regex '[unclosed'.
+[ERROR UTL-0207] Could not find metric policy_last__a.
+[ERROR UTL-0207] Could not find metric policy_drop__x.
 [ERROR UTL-0011] not_open.json is not a metrics file

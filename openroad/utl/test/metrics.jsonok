@@ -17,6 +17,8 @@
 	"stage1__stage_float": 2.5E0,
 	"stage1__stage_str": "in_stage1",
 	"stage2__nested": 99,
+	"policy_first": 10,
+	"policy_last__b": 2,
 	"flow__warnings__count": 0,
 	"flow__errors__count": 0,
 	"flow__warnings__type_count": 0

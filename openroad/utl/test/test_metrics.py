@@ -61,6 +61,18 @@ assert utl.get_metric_integer("integer3") == 2307209767
 assert utl.get_metric_string("string1") == "one"
 assert utl.get_metric_string("string_escaped") == escaped_val
 
+utl.add_metrics_policy("policy_first", "keep_first", False)
+utl.add_metrics_policy("policy_last__.*", "KeepLast", True)
+utl.add_metrics_policy("policy_drop__.*", "remove", True)
+utl.metric_integer("policy_first", 10)
+utl.metric_integer("policy_first", 20)
+utl.metric_integer("policy_last__a", 1)
+utl.metric_integer("policy_last__b", 2)
+utl.metric_integer("policy_drop__x", 99)
+
+assert utl.get_metric_integer("policy_first") == 10
+assert utl.get_metric_integer("policy_last__b") == 2
+
 utl.report_metrics("stage1__*")
 utl.report_metrics("integer*")
 utl.report_metrics()
@@ -87,6 +99,11 @@ expect_error("UTL-0210", lambda: utl.metric("", "val"))
 expect_error("UTL-0211", lambda: utl.open_metrics(""))
 expect_error("UTL-0212", lambda: utl.metric_float("bad_float", "1.5abc"))
 expect_error("UTL-0212", lambda: utl.metric_float("bad_float", "not_a_number"))
+expect_error("UTL-0214", lambda: utl.add_metrics_policy("k", "invalid_policy", False))
+expect_error("UTL-0215", lambda: utl.add_metrics_policy("", "remove", False))
+expect_error("UTL-0216", lambda: utl.add_metrics_policy("[unclosed", "remove", True))
+expect_error("UTL-0207", lambda: utl.get_metric_integer("policy_last__a"))
+expect_error("UTL-0207", lambda: utl.get_metric_integer("policy_drop__x"))
 expect_error("UTL-0011", lambda: utl.close_metrics("not_open.json"))
 
 # Verify None inputs through Python SWIG bindings fail cleanly without crashing.
@@ -97,6 +114,8 @@ expect_error("UTL-0210", lambda: utl.metric(None, "val"))
 expect_error("UTL-0211", lambda: utl.open_metrics(None))
 expect_error("UTL-0209", lambda: utl.set_metrics_stage(None))
 expect_error("UTL-0207", lambda: utl.get_metric_string(None))
+expect_error("UTL-0215", lambda: utl.add_metrics_policy(None, "remove", False))
+expect_error("UTL-0214", lambda: utl.add_metrics_policy("k", None, False))
 utl.report_metrics(None)
 logger.redirectStringEnd()
 

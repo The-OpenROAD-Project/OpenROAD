@@ -7,11 +7,13 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <regex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 
 #include "utl/Logger.h"
+#include "utl/Metrics.h"
 
 #ifndef BAZEL
 namespace ord {
@@ -161,6 +163,45 @@ void report_metrics(const char* filter)
 {
   Logger* logger = getLogger();
   logger->getMetrics()->report(std::string(toStringView(filter)));
+}
+
+void add_metrics_policy(const char* key_pattern,
+                        const char* policy,
+                        const bool repeating_use_regex)
+{
+  Logger* logger = getLogger();
+  const std::string_view pattern = toStringView(key_pattern);
+  if (pattern.empty()) {
+    logger->error(UTL, 215, "Metrics policy pattern cannot be empty.");
+  }
+
+  const std::string_view policy_raw = toStringView(policy);
+  std::string normalized(policy_raw);
+  std::ranges::transform(normalized, normalized.begin(), [](unsigned char ch) {
+    return static_cast<char>(std::tolower(ch));
+  });
+
+  MetricsPolicyType policy_type = MetricsPolicyType::Remove;
+  if (normalized == "keep_first" || normalized == "keepfirst") {
+    policy_type = MetricsPolicyType::KeepFirst;
+  } else if (normalized == "keep_last" || normalized == "keeplast") {
+    policy_type = MetricsPolicyType::KeepLast;
+  } else if (normalized == "remove") {
+    policy_type = MetricsPolicyType::Remove;
+  } else {
+    logger->error(UTL,
+                  214,
+                  "Invalid metrics policy '{}'. Expected 'keep_first', "
+                  "'keep_last', or 'remove'.",
+                  policy_raw);
+  }
+
+  try {
+    logger->getMetrics()->addPolicy(
+        MetricsPolicy(std::string(pattern), policy_type, repeating_use_regex));
+  } catch (const std::regex_error&) {
+    logger->error(UTL, 216, "Invalid metrics policy regex '{}'.", pattern);
+  }
 }
 
 std::string get_metric_string(const char* metric)

@@ -79,6 +79,22 @@ if { [utl::get_metric_string "string_escaped"] ne "say \"hi\" \\ line1\n\tindent
   error "Unexpected string_escaped value"
 }
 
+utl::add_metrics_policy "policy_first" "keep_first" false
+utl::add_metrics_policy "policy_last__.*" "KeepLast" true
+utl::add_metrics_policy "policy_drop__.*" "remove" true
+utl::metric_integer "policy_first" 10
+utl::metric_integer "policy_first" 20
+utl::metric_integer "policy_last__a" 1
+utl::metric_integer "policy_last__b" 2
+utl::metric_integer "policy_drop__x" 99
+
+if { [utl::get_metric_integer "policy_first"] != 10 } {
+  error "Expected KeepFirst policy to keep 10"
+}
+if { [utl::get_metric_integer "policy_last__b"] != 2 } {
+  error "Expected KeepLast policy to keep policy_last__b"
+}
+
 utl::report_metrics "stage1__*"
 utl::report_metrics "integer*"
 utl::report_metrics
@@ -96,4 +112,9 @@ expect_error "UTL-0210" { utl::metric "" "val" }
 expect_error "UTL-0211" { utl::open_metrics "" }
 expect_error "UTL-0212" { utl::metric_float "bad_float" "1.5abc" }
 expect_error "UTL-0212" { utl::metric_float "bad_float" "not_a_number" }
+expect_error "UTL-0214" { utl::add_metrics_policy "k" "invalid_policy" false }
+expect_error "UTL-0215" { utl::add_metrics_policy "" "remove" false }
+expect_error "UTL-0216" { utl::add_metrics_policy "\[unclosed" "remove" true }
+expect_error "UTL-0207" { utl::get_metric_integer "policy_last__a" }
+expect_error "UTL-0207" { utl::get_metric_integer "policy_drop__x" }
 expect_error "UTL-0011" { utl::close_metrics "not_open.json" }
