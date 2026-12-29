@@ -3,8 +3,10 @@
 
 #pragma once
 
-#include <vector>
+#include <cstddef>
+#include <span>
 
+#include "boost/container/small_vector.hpp"
 #include "odb/geom.h"
 
 namespace pdr {
@@ -19,11 +21,20 @@ namespace pdr {
 // (alpha - 1) * d(u,w) <= 0.  This keeps the neighbor count small when
 // many nodes share an x or y, as with pins on rows and sites.
 
-using Neighbors = std::vector<int>;
+inline constexpr std::size_t kInlineNodes = 64;
 
-// Returns the neighbors of each point, sorted by index.  Coincident
-// points are only neighbors of the lowest indexed point at their
+// CSR adjacency list: neighbors of point i are adj[offsets[i]..offsets[i + 1]),
+// sorted by point index.
+struct FlatNeighbors
+{
+  boost::container::small_vector<int, kInlineNodes + 1> offsets;
+  boost::container::small_vector<int, kInlineNodes * 4> adj;
+};
+
+// Populates `out` with each point's neighbors sorted by point index.
+// Coincident points are only neighbors of the lowest-indexed point at their
 // location.
-std::vector<Neighbors> getNearestNeighbors(const std::vector<odb::Point>& pts);
+void getNearestNeighborsFlat(std::span<const odb::Point> pts,
+                             FlatNeighbors& out);
 
 }  // namespace pdr

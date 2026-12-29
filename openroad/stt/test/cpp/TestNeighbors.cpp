@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <random>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -15,6 +16,24 @@ namespace {
 
 using odb::Point;
 using std::vector;
+using Neighbors = vector<int>;
+
+vector<Neighbors> unpackNeighbors(const FlatNeighbors& flat, const int count)
+{
+  vector<Neighbors> out(count);
+  for (int i = 0; i < count; ++i) {
+    out[i].assign(flat.adj.begin() + flat.offsets[i],
+                  flat.adj.begin() + flat.offsets[i + 1]);
+  }
+  return out;
+}
+
+vector<Neighbors> getNearestNeighbors(const vector<Point>& pts)
+{
+  FlatNeighbors flat;
+  getNearestNeighborsFlat(pts, flat);
+  return unpackNeighbors(flat, static_cast<int>(pts.size()));
+}
 
 // Reference definition: coincident points link to the lowest indexed
 // point at their location and other pairs are neighbors when their
@@ -164,6 +183,67 @@ TEST(Neighbors, CoincidentPointsLinkToFirst)
 TEST(Neighbors, SinglePoint)
 {
   EXPECT_EQ(getNearestNeighbors({{4, 2}}), vector<Neighbors>{{}});
+}
+
+TEST(Neighbors, MatchesBruteForceAcrossRowMaxTreeBoundary)
+{
+  // Exercise LinearRowMax (> 64 points), the 32/33 row boundary, RowMaxTree
+  // with coordinate ties, and negative coordinates.
+  std::mt19937 rng(3);  // NOLINT(bugprone-random-generator-seed)
+  for (const auto [num_rows, count] :
+       vector<std::pair<int, int>>{{20, 80}, {32, 57}, {33, 58}, {50, 75}}) {
+    for (int trial = 0; trial < 20; ++trial) {
+      vector<Point> pts;
+      pts.reserve(count);
+      // Guarantee every row in [0, num_rows) is present at least once.
+      for (int row = 0; row < num_rows; ++row) {
+        pts.emplace_back(static_cast<int>(rng() % 12) - 6, (row - 10) * 5);
+      }
+      for (int i = num_rows; i < count; ++i) {
+        pts.emplace_back(static_cast<int>(rng() % 12) - 6,
+                         (static_cast<int>(rng() % num_rows) - 10) * 5);
+      }
+      ASSERT_EQ(getNearestNeighbors(pts), bruteForceNeighbors(pts))
+          << "num_rows=" << num_rows << " trial=" << trial;
+    }
+  }
+}
+
+TEST(Neighbors, FlatEmptyPreSortedAndBufferReuse)
+{
+  FlatNeighbors flat;
+
+  // Large net (> 32 rows, > 64 points) with ties.
+  std::mt19937 rng(4);  // NOLINT(bugprone-random-generator-seed)
+  vector<Point> large_pts;
+  large_pts.reserve(75);
+  for (int i = 0; i < 75; ++i) {
+    large_pts.emplace_back(static_cast<int>(rng() % 15),
+                           static_cast<int>(rng() % 40));
+  }
+  getNearestNeighborsFlat(large_pts, flat);
+  ASSERT_EQ(flat.offsets.size(), large_pts.size() + 1);
+  EXPECT_EQ(unpackNeighbors(flat, static_cast<int>(large_pts.size())),
+            bruteForceNeighbors(large_pts));
+
+  // Shrink reuse into pre-sorted small net with coincident points.
+  const vector<Point> sorted_pts{{0, 0}, {0, 5}, {2, 2}, {2, 2}, {4, 1}};
+  getNearestNeighborsFlat(sorted_pts, flat);
+  ASSERT_EQ(flat.offsets.size(), sorted_pts.size() + 1);
+  EXPECT_EQ(unpackNeighbors(flat, static_cast<int>(sorted_pts.size())),
+            bruteForceNeighbors(sorted_pts));
+
+  // Empty reuse clears offsets/adj cleanly.
+  const vector<Point> empty_pts;
+  getNearestNeighborsFlat(empty_pts, flat);
+  EXPECT_EQ(flat.offsets.size(), 1);
+  EXPECT_EQ(flat.offsets[0], 0);
+  EXPECT_TRUE(flat.adj.empty());
+
+  // Grow back into a medium net.
+  getNearestNeighborsFlat(large_pts, flat);
+  EXPECT_EQ(unpackNeighbors(flat, static_cast<int>(large_pts.size())),
+            bruteForceNeighbors(large_pts));
 }
 
 }  // namespace

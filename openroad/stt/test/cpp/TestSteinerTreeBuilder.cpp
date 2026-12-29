@@ -2,6 +2,8 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <cstdlib>
+#include <random>
+#include <stdexcept>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -179,6 +181,198 @@ TEST_F(SteinerTreeBuilderTest, CheckTreeSkipsHighFanout)
       {.x = 5, .y = 10, .n = 3},
   };
   EXPECT_TRUE(builder_.checkTree(tree));
+}
+
+TEST_F(SteinerTreeBuilderTest, PrimDijkstraSingleAndTwoPinDrivers)
+{
+  const Tree one = pdr::primDijkstra({15}, {25}, 0, 0.3f, &logger_);
+  ASSERT_EQ(one.deg, 1);
+  ASSERT_EQ(one.length, 0);
+  ASSERT_EQ(one.branchCount(), 1);
+  EXPECT_EQ(one.branch[0].x, 15);
+  EXPECT_EQ(one.branch[0].y, 25);
+  EXPECT_EQ(one.branch[0].n, 0);
+
+  const vector<int> x = {10, 40};
+  const vector<int> y = {20, 60};
+  for (const int driver : {0, 1}) {
+    const Tree two = pdr::primDijkstra(x, y, driver, 0.3f, &logger_);
+    ASSERT_EQ(two.deg, 2);
+    EXPECT_EQ(two.length, 70);
+    EXPECT_EQ(treeLength(two), 70);
+    ASSERT_EQ(two.branchCount(), 2);
+    EXPECT_EQ(two.branch[driver].n, driver);
+    EXPECT_EQ(two.branch[1 - driver].n, driver);
+  }
+
+  const Tree coincident
+      = pdr::primDijkstra({10, 10}, {20, 20}, 1, 0.3f, &logger_);
+  EXPECT_EQ(coincident.deg, 2);
+  EXPECT_EQ(coincident.length, 0);
+  EXPECT_EQ(coincident.branch[1].n, 1);
+  EXPECT_EQ(coincident.branch[0].n, 1);
+}
+
+void expectValidDegree3Tree(const Tree& tree,
+                            const vector<int>& x,
+                            const vector<int>& y,
+                            const int driver_index)
+{
+  const int pin_count = static_cast<int>(x.size());
+  const int node_count = tree.branchCount();
+  EXPECT_EQ(tree.deg, pin_count);
+  EXPECT_EQ(treeLength(tree), tree.length);
+  ASSERT_GE(node_count, pin_count);
+  EXPECT_EQ(tree.branch[driver_index].n, driver_index);
+  for (int i = 0; i < pin_count; ++i) {
+    EXPECT_EQ(tree.branch[i].x, x[i]);
+    EXPECT_EQ(tree.branch[i].y, y[i]);
+  }
+  vector<int> degree(node_count, 0);
+  for (int i = 0; i < node_count; ++i) {
+    const int parent = tree.branch[i].n;
+    ASSERT_GE(parent, 0);
+    ASSERT_LT(parent, node_count);
+    if (parent != i) {
+      ++degree[i];
+      ++degree[parent];
+    }
+    // Every node must reach driver_index in at most node_count steps (connected
+    // and acyclic).
+    int node = i;
+    int steps = 0;
+    while (node != driver_index && steps < node_count) {
+      node = tree.branch[node].n;
+      ++steps;
+    }
+    EXPECT_EQ(node, driver_index) << "node " << i << " does not reach driver";
+  }
+  for (const int deg : degree) {
+    EXPECT_LE(deg, 3);
+  }
+}
+
+TEST_F(SteinerTreeBuilderTest, PrimDijkstraRejectsInvalidDriverIndex)
+{
+  EXPECT_THROW(pdr::primDijkstra({10}, {20}, -1, 0.3f, &logger_),
+               std::runtime_error);
+  EXPECT_THROW(pdr::primDijkstra({10}, {20}, 1, 0.3f, &logger_),
+               std::runtime_error);
+  EXPECT_THROW(pdr::primDijkstra({10, 20}, {30, 40}, -1, 0.3f, &logger_),
+               std::runtime_error);
+  EXPECT_THROW(pdr::primDijkstra({10, 20}, {30, 40}, 2, 0.3f, &logger_),
+               std::runtime_error);
+  EXPECT_THROW(pdr::primDijkstra({10, 20, 30}, {40, 50, 60}, 3, 0.3f, &logger_),
+               std::runtime_error);
+}
+
+TEST_F(SteinerTreeBuilderTest, PrimDijkstraEqualGainTieBreak)
+{
+  // Triggers equal (gain, steiner_point) heap ties during steinerize.
+  const vector<int> x = {1, 2, 3, 4, 0, 1, 0, 0, 4, 3, 2, 3, 5, 13, 12};
+  const vector<int> y = {5, 5, 5, 5, 3, 1, 5, 2, 1, 4, 0, 4, 4, 4, 7};
+  const Tree tree = pdr::primDijkstra(x, y, 8, 0.3f, &logger_);
+  const Tree expected{
+      .deg = 15,
+      .length = 29,
+      .branch = {
+          {.x = 1, .y = 5, .n = 6},
+          {.x = 2, .y = 5, .n = 0},
+          {.x = 3, .y = 5, .n = 1},
+          {.x = 4, .y = 5, .n = 16},
+          {.x = 0, .y = 3, .n = 7},
+          {.x = 1, .y = 1, .n = 17},
+          {.x = 0, .y = 5, .n = 4},
+          {.x = 0, .y = 2, .n = 5},
+          {.x = 4, .y = 1, .n = 8},
+          {.x = 3, .y = 4, .n = 16},
+          {.x = 2, .y = 0, .n = 17},
+          {.x = 3, .y = 4, .n = 9},
+          {.x = 5, .y = 4, .n = 18},
+          {.x = 13, .y = 4, .n = 15},
+          {.x = 12, .y = 7, .n = 15},
+          {.x = 12, .y = 4, .n = 12},
+          {.x = 4, .y = 4, .n = 18},
+          {.x = 2, .y = 1, .n = 8},
+          {.x = 4, .y = 4, .n = 8},
+      },
+  };
+  expectSameTree(tree, expected);
+}
+
+TEST_F(SteinerTreeBuilderTest, PrimDijkstraHighDegreeAndLargeNet)
+{
+  // Center pin surrounded by 6 neighbors forces multi-pass degree-4 splitting.
+  const vector<int> star_x = {0, 10, -10, 0, 0, 5, -5};
+  const vector<int> star_y = {0, 0, 0, 10, -10, 5, -5};
+  const Tree star = pdr::primDijkstra(star_x, star_y, 0, 0.3f, &logger_);
+  expectValidDegree3Tree(star, star_x, star_y, 0);
+
+  // > 64 pins exercises small_vector heap spill across FlatGraph/IndexedHeap.
+  std::mt19937 rng(5);  // NOLINT(bugprone-random-generator-seed)
+  constexpr int kPinCount = 75;
+  vector<int> x(kPinCount);
+  vector<int> y(kPinCount);
+  for (int i = 0; i < kPinCount; ++i) {
+    x[i] = static_cast<int>(rng() % 50) * 10;
+    y[i] = static_cast<int>(rng() % 45) * 10;
+  }
+  const Tree large = pdr::primDijkstra(x, y, 0, 0.3f, &logger_);
+  expectValidDegree3Tree(large, x, y, 0);
+}
+
+TEST_F(SteinerTreeBuilderTest, CheckTreeEdgeCases)
+{
+  // Zero-length branch strictly inside a non-zero branch bbox is ignored.
+  Tree with_zero_len;
+  with_zero_len.deg = 3;
+  with_zero_len.length = 20;
+  with_zero_len.branch = {
+      {.x = 0, .y = 0, .n = 1},
+      {.x = 10, .y = 10, .n = 1},
+      {.x = 5, .y = 5, .n = 2},
+  };
+  EXPECT_TRUE(builder_.checkTree(with_zero_len));
+
+  // Collinear overlapping segments sharing only one axis (T-junction) fail.
+  Tree t_junction;
+  t_junction.deg = 4;
+  t_junction.length = 20;
+  t_junction.branch = {
+      {.x = 0, .y = 5, .n = 1},
+      {.x = 10, .y = 5, .n = 1},
+      {.x = 5, .y = 5, .n = 3},
+      {.x = 5, .y = 10, .n = 3},
+  };
+  EXPECT_FALSE(builder_.checkTree(t_junction));
+
+  // 2D rects with interior overlap (no shared corner) fail.
+  Tree interior_overlap;
+  interior_overlap.deg = 4;
+  interior_overlap.length = 40;
+  interior_overlap.branch = {
+      {.x = 0, .y = 0, .n = 1},
+      {.x = 10, .y = 10, .n = 1},
+      {.x = 5, .y = 5, .n = 3},
+      {.x = 15, .y = 15, .n = 3},
+  };
+  EXPECT_FALSE(builder_.checkTree(interior_overlap));
+
+  // > 64 non-zero branches exercises small_vector<RectEntry, 64> heap spill.
+  Tree many_disjoint;
+  many_disjoint.deg = 70;
+  many_disjoint.length = 700;
+  for (int i = 0; i < 70; ++i) {
+    const int xlo = (69 - i) * 20;  // unsorted order
+    many_disjoint.branch.push_back({.x = xlo, .y = 0, .n = i * 2 + 1});
+    many_disjoint.branch.push_back({.x = xlo + 10, .y = 10, .n = i * 2 + 1});
+  }
+  EXPECT_TRUE(builder_.checkTree(many_disjoint));
+
+  // Add a crossing branch inside the first box.
+  many_disjoint.branch.push_back({.x = 5, .y = -5, .n = 141});
+  many_disjoint.branch.push_back({.x = 5, .y = 15, .n = 141});
+  EXPECT_FALSE(builder_.checkTree(many_disjoint));
 }
 
 }  // namespace

@@ -55,9 +55,8 @@ cc_library(
         ":pdr_neighbors",
         "//openroad/odb/src/db",
         "//openroad/utl",
-        "@boost.heap",
+        "@boost.container",
         "@boost.multi_array",
-        "@coin-or-lemon//:lemon",
     ],
 )
 
@@ -66,7 +65,10 @@ cc_library(
     srcs = ["src/pdr/src/neighbors.cpp"],
     hdrs = ["src/pdr/src/neighbors.h"],
     includes = ["src/pdr/src"],
-    deps = ["//openroad/odb/src/db"],
+    deps = [
+        "//openroad/odb/src/db",
+        "@boost.container",
+    ],
 )
 
 cc_library(
