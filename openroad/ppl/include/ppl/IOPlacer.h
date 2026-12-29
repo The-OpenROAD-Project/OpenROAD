@@ -314,6 +314,8 @@ class IOPlacer
                           int pin_length);
   odb::Rect computePinKeepout(const BlockingShape& shape,
                               odb::dbTechLayer* tech_layer);
+  // Routing level of the bterm's first pin shape, -1 if it has none.
+  int getFirstPinLayer(odb::dbBTerm* bterm) const;
   void addFixedPinKeepouts(odb::dbBTerm* bterm);
   void forEachSpecialNetShape(
       const std::function<void(odb::dbTechLayer*, const odb::Rect&)>& callback);
