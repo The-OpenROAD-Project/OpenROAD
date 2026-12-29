@@ -10,8 +10,6 @@ cc_library(
     # Contracting a*b+c into an FMA changes the rounding of the
     # polynomial evaluation; .bazelrc sets this flag for C++ only.
     copts = ["-ffp-contract=off"],
-    # Exposes `erff.h` to dependents without the `third-party/core-math/`
-    # path prefix, so they write `#include "erff.h"`.
     includes = ["."],
     tags = ["no-lint"],
     visibility = ["//visibility:public"],

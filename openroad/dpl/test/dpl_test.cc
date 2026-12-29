@@ -2367,6 +2367,99 @@ TEST_F(CheckPlacementTest, MirroredOrientEdgeSpacing)
   EXPECT_EQ(runCheck(/*check_fixed=*/false, /*check_placeable=*/true), "");
 }
 
+TEST_F(CheckPlacementTest, BackToBackEdgeSpacing)
+{
+  odb::dbTech* tech = db_->getTech();
+  odb::dbCellEdgeSpacing* rule = odb::dbCellEdgeSpacing::create(tech);
+  rule->setFirstEdgeType("ETYPE_LEFT_ONLY");
+  rule->setSecondEdgeType("ETYPE_LEFT_ONLY");
+  rule->setSpacing(3 * kSiteWidth);
+
+  odb::dbMaster* master = lib_->findMaster("INV_X1");
+  ASSERT_NE(master, nullptr);
+  master->setFrozen();
+  odb::dbMasterEdgeType* left_edge = odb::dbMasterEdgeType::create(master);
+  left_edge->setEdgeDir(odb::dbMasterEdgeType::LEFT);
+  left_edge->setEdgeType("ETYPE_LEFT_ONLY");
+
+  // The two LEFT edges are 2 sites apart but both point left, so they are
+  // back to back and the rule does not apply.
+  makeCell("INV_X1",
+           "u_left",
+           {kCoreX + 2 * kSiteWidth, kCoreY + kRowHeight},
+           odb::dbPlacementStatus::PLACED);
+  makeCell("INV_X1",
+           "u_right",
+           {kCoreX + 4 * kSiteWidth, kCoreY + kRowHeight},
+           odb::dbPlacementStatus::PLACED);
+  EXPECT_EQ(runCheck(/*check_fixed=*/false, /*check_placeable=*/true), "");
+}
+
+TEST_F(CheckPlacementTest, EdgeTypeRange)
+{
+  odb::dbCellEdgeSpacing* rule = odb::dbCellEdgeSpacing::create(db_->getTech());
+  rule->setFirstEdgeType("E");
+  rule->setSecondEdgeType("E");
+  rule->setSpacing(kSiteWidth);
+  // INV_X1 is 2 sites wide; its TOP edge type covers only the second site.
+  odb::dbMaster* master = lib_->findMaster("INV_X1");
+  ASSERT_NE(master, nullptr);
+  master->setFrozen();
+  odb::dbMasterEdgeType* edge = odb::dbMasterEdgeType::create(master);
+  edge->setEdgeDir(odb::dbMasterEdgeType::TOP);
+  edge->setEdgeType("E");
+  edge->setRangeBegin(kSiteWidth);
+  edge->setRangeEnd(2 * kSiteWidth);
+
+  std::shared_ptr<Padding> padding = std::make_shared<Padding>();
+  Grid grid(&logger_);
+  grid.setCore(block_->getCoreArea());
+  grid.examineRows(block_);
+  grid.initGrid(db_.get(), block_, padding, 0, 0);
+  PlacementDRC drc(&logger_, &grid, db_->getTech(), padding.get(), true);
+  Network net(&logger_);
+  net.setCore(block_->getCoreArea());
+  const Master* dpl_master = net.addMaster(master, &grid, &drc);
+
+  const std::vector<MasterEdge>& edges
+      = dpl_master->getEdges(odb::dbOrientType::R0);
+  ASSERT_EQ(edges.size(), 1);
+  EXPECT_EQ(edges[0].getBBox().xMin(), kSiteWidth);
+  EXPECT_EQ(edges[0].getBBox().xMax(), 2 * kSiteWidth);
+}
+
+TEST_F(CheckPlacementTest, EdgeSpacingExceptAbutted)
+{
+  odb::dbCellEdgeSpacing* rule = odb::dbCellEdgeSpacing::create(db_->getTech());
+  rule->setFirstEdgeType("E");
+  rule->setSecondEdgeType("E");
+  rule->setSpacing(2 * kSiteWidth);
+  rule->setExceptAbutted(true);
+  odb::dbMaster* master = lib_->findMaster("INV_X1");
+  ASSERT_NE(master, nullptr);
+  master->setFrozen();
+  for (const odb::dbMasterEdgeType::EdgeDir dir :
+       {odb::dbMasterEdgeType::LEFT, odb::dbMasterEdgeType::RIGHT}) {
+    odb::dbMasterEdgeType* edge = odb::dbMasterEdgeType::create(master);
+    edge->setEdgeDir(dir);
+    edge->setEdgeType("E");
+  }
+
+  // Abutted cells are allowed; a 1-site gap is not.
+  makeCell("INV_X1",
+           "u_left",
+           {kCoreX + 2 * kSiteWidth, kCoreY + kRowHeight},
+           odb::dbPlacementStatus::PLACED);
+  odb::dbInst* right = makeCell("INV_X1",
+                                "u_right",
+                                {kCoreX + 4 * kSiteWidth, kCoreY + kRowHeight},
+                                odb::dbPlacementStatus::PLACED);
+  EXPECT_EQ(runCheck(/*check_fixed=*/false, /*check_placeable=*/true), "");
+  right->setLocation(kCoreX + 5 * kSiteWidth, kCoreY + kRowHeight);
+  EXPECT_EQ(runCheck(/*check_fixed=*/false, /*check_placeable=*/true),
+            "DPL-0033");
+}
+
 class SmallDisplacementHopelessTest : public tst::Nangate45Fixture
 {
  protected:

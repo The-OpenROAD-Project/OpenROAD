@@ -16,6 +16,16 @@ Detailed guides are in `docs/agents/` subdirectory:
 3. **Always use `git commit -s`** for DCO compliance. Do not review DCO compliance; CI handles it.
 4. After a merge or pull, run `git submodule update --init --recursive`. After committing or amending inside the `openroad/sta` submodule, `git add openroad/sta` in the parent and commit.
 
+## Comment Hygiene
+
+These rules apply to every file type and add to "Comments and Prose" in `docs/agents/coding.md`.
+
+- Keep comments short, describe the current state, and explain only what the code cannot show, such as a constraint, gotcha, or workaround.
+- Keep license and SPDX headers, linter and formatter directives, version comments on pinned actions, docstrings that tools parse, and test header comments.
+- Do not add PR or issue history, changelog entries, or before/after prose.
+- Link an issue only when it explains why a current workaround must stay.
+- Do not add comments that restate the code, commented-out code or config, or decorative banner dividers.
+
 ## Build and Test
 
 Bazel is the only build system, on Linux and macOS.

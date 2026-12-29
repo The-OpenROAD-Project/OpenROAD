@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2019-2026, The OpenROAD Authors
 
-# OpenROAD no longer builds with CMake. This file only stops a `cmake`
-# invocation with a pointer to the Bazel build.
-
 cmake_minimum_required(VERSION 3.16)
 project(OpenROAD NONE)
 

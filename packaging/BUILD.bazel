@@ -11,8 +11,6 @@ sh_binary(
         ":tarfile",
         "//docs:man_pages",
     ] + select({
-        # Ship the desktop entry + icon only for GUI builds so install.sh
-        # can register a menu launcher.
         "//:platform_gui": ["//openroad/gui:desktop_files"],
         "//conditions:default": [],
     }),

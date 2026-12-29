@@ -14,9 +14,6 @@ ALL_TESTS = COMPULSORY_TESTS
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "helpers.tcl",
     ],
@@ -51,7 +48,6 @@ filegroup(
     for test_name in ALL_TESTS
 ]
 
-# Binding tests: pass/fail checks, no golden log.
 regression_test(
     name = "check_antennas_cmd",
     check_log = False,
@@ -72,6 +68,7 @@ py_test(
         "ant_check.lef",
     ],
     main = "ant_api.py",
+    tags = ["py"],
     deps = ["//python/openroad:openroadpy"],
 )
 

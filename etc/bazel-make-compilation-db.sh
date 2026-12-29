@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
-# Environment variables
-#   BAZEL      : the bazel binary to invoke (default: baselisk)
-#   BAZEL_OPTS : the preferred bazel options used
+# Env: BAZEL (default: bazelisk), BAZEL_OPTS
 set -eu
 set -o pipefail
 
 TMP_COMPILEFLAGS=compile_flags.txt.$$
 trap "rm -f ${TMP_COMPILEFLAGS}" EXIT
 
-# Which bazel and bant to use. If unset, defaults are used.
 BAZEL=${BAZEL:-bazelisk}
 if ! command -v "${BAZEL}">/dev/null ; then
   BAZEL=bazel
@@ -16,26 +13,19 @@ fi
 
 BANT="$($(dirname "$0")/get-bant-path.sh)"
 
-# Important to run with --remote_download_outputs=all to make sure generated
-# files are actually visible locally in case a remote cache (that includes
-# --disk_cache) is used ( https://github.com/hzeller/bazel-gen-file-issue )
+# Materialize generated files locally when remote or disk caches are active.
 BAZEL_REMOTE_MATERIALIZE=--remote_download_outputs=all
 
 # Bazel options
 BAZEL_OPTS="${BAZEL_OPTS:--c opt ${BAZEL_REMOTE_MATERIALIZE}}"
 
-# Picking a simple target that does not really have any other dependencies just
-# to trigger toolchain resolution
+# Minimal target to resolve the C++ toolchain via aquery below.
 SIMPLE_CPP_TARGET=//bazel:embed
 
-# Tickle some build targets to fetch all dependencies and generate files,
-# so that they can be seen by the users of the compilation db.
-# (Note, we need to limit targets to everything below //openroad, otherwise
-# it requires docker)
+# Limit fetch to //openroad/... to avoid pulling docker-dependent targets.
 "${BAZEL}" fetch "${BAZEL_REMOTE_MATERIALIZE}" //openroad/...
 
-# Materialize hermetic LLVM C++ stdlib header directories (built via
-# copy_to_directory) so standalone clang-tidy/clangd can read them.
+# Materialize hermetic LLVM C++ stdlib headers for standalone clang-tidy/clangd.
 TOOLCHAIN_TARGETS=(
   "${SIMPLE_CPP_TARGET}"
   @llvm//runtimes/cxxstdlib:public_headers_directory
@@ -52,17 +42,11 @@ fi
   @openmp//:omp_header \
   $("${BANT}" list-targets ... -g "genrule|tcl_encode|tcl_wrap_cc" -g "//openroad" -c3)
 
-# Create compilation DB.
-# Command 'compilation-db' would create a huge *.json file,
-# but compile_flags.txt is perfectly sufficient and easier for tools to use as
-# these tools will require much less memory.
 # Drop external/git+ whose top-level `version` file shadows C++20's <version>.
 "${BANT}" compile-flags | grep -Ev '^-I.*/external/git\+/?$' > "${TMP_COMPILEFLAGS}"
 
-# Append the hermetic C++ toolchain's system include flags (--sysroot,
-# -nostdlibinc, -isysroot, -isystem, -stdlib++-isystem, and -Xclang
-# -internal-{externc-,}isystem) from aquery so standalone @llvm//tools:clang-tidy
-# and clangd find libc++/glibc/SDK headers without relying on host /usr/include.
+# Append hermetic toolchain system include flags from aquery so clang-tidy/clangd
+# resolve libc++/glibc/SDK headers without host /usr/include.
 "${BAZEL}" aquery ${BAZEL_OPTS} --include_artifacts=false \
   "mnemonic(\"CppCompile\", "${SIMPLE_CPP_TARGET}")" | awk -v sq="'" '
 function unquote(s) {
@@ -146,21 +130,19 @@ in_cmd {
 }
 ' >> "${TMP_COMPILEFLAGS}"
 
-# Qt include files check for this
+# Required by Qt headers.
 echo '-fPIC' >> "${TMP_COMPILEFLAGS}"
 
-# Python include bindings.
 for f in bazel-out/../../../external/*/include/python3.*/Python.h; do
   if [ -f "${f}" ]; then
     PY_INC="$(dirname "${f}")"
     echo "-I${PY_INC}"
-    echo "-I$(realpath "${PY_INC}")"  # work around clangd bug
+    echo "-I$(realpath "${PY_INC}")"  # work around clangd symlink resolution
     break
   fi
 done >> "${TMP_COMPILEFLAGS}"
 
-# Since we don't do per-file define extraction in compile_flag.txt,
-# to avoid polluting the global namespace, selectively add necessary ones here.
+# compile_flags.txt is global; include only the defines needed across targets.
 cat >> "${TMP_COMPILEFLAGS}" <<EOF
 -DABC_USE_STDINT_H=1
 -DABC_NAMESPACE=abc
@@ -171,10 +153,8 @@ cat >> "${TMP_COMPILEFLAGS}" <<EOF
 -DSLANG_MUX_LOWERING
 EOF
 
-# Looks like everything worked perfectly: rename.
 mv "${TMP_COMPILEFLAGS}" compile_flags.txt
 
-# If there are two styles of comp-dbs, tools might choose wrong one. Warn user.
 for f in compile_commands.json build/compile_commands.json ; do
   if [ -r "$f" ]; then
     printf "\n\033[1;31mSuggest to remove old %s to not interfere with compile_flags.txt\033[0m\n\n" "$f"
