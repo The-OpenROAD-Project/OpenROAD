@@ -853,6 +853,14 @@ uint32_t extMain::makeNetRCsegs(dbNet* net, bool skipStartWarning)
   bool netHeadMarked = false;
   dbWirePath path;
   for (pitr.begin(wire); pitr.getNextPath(path);) {
+    dbWirePathShape pshape;
+    bool more_shapes = pitr.getNextShape(pshape);
+    // A patch on a path of its own has no shape to make a segment of,
+    // and a node for it would join nothing.
+    if (!more_shapes && !path.iterm && !path.bterm && !path.is_branch
+        && !path.is_short) {
+      continue;
+    }
     if (netId == _debug_net_id) {
       debugPrint(logger_,
                  RCX,
@@ -880,8 +888,7 @@ uint32_t extMain::makeNetRCsegs(dbNet* net, bool skipStartWarning)
     Point prevPoint = path.point;
     Point sprevPoint = prevPoint;
     resetSumRCtable();
-    dbWirePathShape pshape;
-    while (pitr.getNextShape(pshape)) {
+    for (; more_shapes; more_shapes = pitr.getNextShape(pshape)) {
       dbShape s = pshape.shape;
 
       if (netId == _debug_net_id) {
