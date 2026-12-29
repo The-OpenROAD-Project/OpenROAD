@@ -90,7 +90,6 @@ cc_library(
         "src/wirelengthGradientBackend.h",
     ],
     additional_compiler_inputs = [
-        "//bazel/gpu:cuda_placement_new.h",
         "@cuda_local//:compiler_inputs",
     ],
     copts = CUDA_COPTS,
@@ -156,7 +155,6 @@ cc_library(
         "src/wirelengthGradientBackend.h",
     ],
     additional_compiler_inputs = [
-        "//bazel/gpu:cuda_placement_new.h",
         "@cuda_local//:compiler_inputs",
     ],
     copts = CUDA_COPTS + ["--cuda-host-only"],

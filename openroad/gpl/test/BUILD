@@ -186,7 +186,6 @@ cc_test(
     name = "wl_gpu_test",
     srcs = ["wl_gpu_test.cc"],
     additional_compiler_inputs = [
-        "//bazel/gpu:cuda_placement_new.h",
         "@cuda_local//:compiler_inputs",
     ],
     copts = CUDA_COPTS,
