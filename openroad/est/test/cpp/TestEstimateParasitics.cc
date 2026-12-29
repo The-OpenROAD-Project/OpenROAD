@@ -1130,6 +1130,198 @@ TEST_F(TestEstimateParasitics, HasValidWireParasiticMatchesEnsureNoOp)
   }
 }
 
+void setupSmallRoutedDesign(odb::dbBlock* block,
+                            sta::dbSta* sta,
+                            grt::GlobalRouter& grt,
+                            EstimateParasitics& ep,
+                            const bool set_wire_signal_rc)
+{
+  odb::dbTech* tech = block->getTech();
+  const int dbu = tech->getDbUnitsPerMicron();
+  const int die_w = 60 * dbu;
+  const int die_h = 60 * dbu;
+  block->setDieArea(odb::Rect(0, 0, die_w, die_h));
+
+  auto placeInst = [&](const char* name, int x_um, int y_um) {
+    odb::dbInst* inst = block->findInst(name);
+    ASSERT_NE(inst, nullptr);
+    inst->setLocation(x_um * dbu, y_um * dbu);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  };
+  placeInst("reg0", 5, 5);
+  placeInst("reg1", 45, 45);
+  placeInst("scan_reg", 45, 5);
+
+  odb::dbTechLayer* m1 = tech->findRoutingLayer(1);
+  ASSERT_NE(m1, nullptr);
+  auto placePort = [&](const char* name, int x_um, int y_um) {
+    odb::dbBTerm* bterm = block->findBTerm(name);
+    ASSERT_NE(bterm, nullptr);
+    odb::dbBPin* bpin = odb::dbBPin::create(bterm);
+    odb::dbBox::create(
+        bpin, m1, x_um * dbu, y_um * dbu, x_um * dbu + 200, y_um * dbu + 200);
+    bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  };
+  placePort("d", 5, 45);
+  placePort("q0", 50, 5);
+  placePort("q1", 50, 45);
+  placePort("qs", 50, 25);
+  placePort("clk", 25, 5);
+  placePort("scan_clk", 25, 45);
+
+  for (int l = 1; l <= 6; ++l) {
+    odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+    ASSERT_NE(layer, nullptr);
+    const int pitch = std::max(layer->getPitch(), 280);
+    odb::dbTrackGrid* grid = odb::dbTrackGrid::create(block, layer);
+    grid->addGridPatternX(pitch / 2, die_w / pitch, pitch);
+    grid->addGridPatternY(pitch / 2, die_h / pitch, pitch);
+  }
+
+  for (sta::Scene* scene : sta->scenes()) {
+    for (int l = 1; l <= 6; ++l) {
+      odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+      ASSERT_NE(layer, nullptr);
+      ep.setLayerRC(layer, scene, 1.0e7, 1.0e-10);
+      if (odb::dbTechLayer* cut = layer->getUpperLayer()) {
+        ep.setLayerRC(cut, scene, 1.0, 0.0);
+      }
+    }
+    if (set_wire_signal_rc) {
+      ep.setHWireSignalRC(nullptr, scene, 1.0e7, 1.0e-10);
+      ep.setVWireSignalRC(nullptr, scene, 1.0e7, 1.0e-10);
+    }
+  }
+
+  grt.setMinRoutingLayer(2);
+  grt.setMaxRoutingLayer(6);
+  grt.globalRoute(/*save_guides=*/true);
+  ep.estimateParasitics(ParasiticsSrc::kGlobalRouting);
+}
+
+TEST_F(TestEstimateParasitics, DeferredGrtGuardRequiresWireSignalRc)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  setupSmallRoutedDesign(
+      block_, sta_.get(), grt_, ep_, /*set_wire_signal_rc=*/false);
+
+  IncrementalParasiticsGuard guard(&ep_, GrtUpdateMode::kDeferred);
+  EXPECT_FALSE(ep_.isDeferringGrtUpdates());
+}
+
+TEST_F(TestEstimateParasitics, DeferredGrtGuardRequiresWireSignalRcOnAllScenes)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  sta_->makeScene("fast", "default", {}, {}, "", "");
+  sta_->makeScene("slow", "default", {}, {}, "", "");
+  ASSERT_EQ(sta_->scenes().size(), 2u);
+  setupSmallRoutedDesign(
+      block_, sta_.get(), grt_, ep_, /*set_wire_signal_rc=*/false);
+
+  // Setting wire signal RC only on cmdScene() must not enable deferral.
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e7, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e7, 1.0e-10);
+  EXPECT_FALSE(ep_.canDeferGrtUpdates());
+  {
+    IncrementalParasiticsGuard guard(&ep_, GrtUpdateMode::kDeferred);
+    EXPECT_FALSE(ep_.isDeferringGrtUpdates());
+  }
+
+  // Once every scene has wire signal RC, deferral activates.
+  for (sta::Scene* scene : sta_->scenes()) {
+    ep_.setHWireSignalRC(nullptr, scene, 1.0e7, 1.0e-10);
+    ep_.setVWireSignalRC(nullptr, scene, 1.0e7, 1.0e-10);
+  }
+  EXPECT_TRUE(ep_.canDeferGrtUpdates());
+}
+
+TEST_F(TestEstimateParasitics, DeferredGrtGuardTracksDeferredIdealClockNets)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  setupSmallRoutedDesign(
+      block_, sta_.get(), grt_, ep_, /*set_wire_signal_rc=*/true);
+
+  sta::Pin* clk_pin = findTopPin("clk");
+  ASSERT_NE(clk_pin, nullptr);
+  sta::Net* clk_net = flatNet(clk_pin);
+  ASSERT_NE(clk_net, nullptr);
+
+  IncrementalParasiticsGuard guard(&ep_, GrtUpdateMode::kDeferred);
+  ASSERT_TRUE(ep_.isDeferringGrtUpdates());
+  ep_.parasiticsInvalid(clk_net);
+  guard.update();
+  EXPECT_TRUE(ep_.hasDeferredGrtUpdate(clk_net));
+}
+
+TEST_F(TestEstimateParasitics, DeferredGrtGuardDefersRoutesUntilExit)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  setupSmallRoutedDesign(
+      block_, sta_.get(), grt_, ep_, /*set_wire_signal_rc=*/true);
+
+  const int dbu = block_->getTech()->getDbUnitsPerMicron();
+  sta::Scene* scene = sta_->scenes().front();
+  odb::dbNet* q0_db_net = block_->findNet("q0");
+  ASSERT_NE(q0_db_net, nullptr);
+  sta::Net* q0_sta_net = db_network_->dbToSta(q0_db_net);
+  sta::Pin* q0_drvr = db_network_->findPin("reg0/Q");
+  ASSERT_NE(q0_drvr, nullptr);
+  ASSERT_TRUE(hasPi(q0_sta_net));
+
+  odb::dbNet* split_db_net = nullptr;
+  sta::Net* split_sta_net = nullptr;
+  {
+    IncrementalParasiticsGuard guard(&ep_, GrtUpdateMode::kDeferred);
+    ASSERT_TRUE(ep_.isDeferringGrtUpdates());
+
+    odb::dbMaster* buf = db_->findMaster("BUF_X1");
+    ASSERT_NE(buf, nullptr);
+    odb::dbInst* buf_inst = odb::dbInst::create(block_, buf, "defer_buf");
+    buf_inst->setLocation(25 * dbu, 5 * dbu);
+    buf_inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    split_db_net = odb::dbNet::create(block_, "q0_split");
+    split_sta_net = db_network_->dbToSta(split_db_net);
+
+    odb::dbBTerm* q0_bterm = block_->findBTerm("q0");
+    ASSERT_NE(q0_bterm, nullptr);
+    q0_bterm->disconnect();
+    buf_inst->findITerm("A")->connect(q0_db_net);
+    buf_inst->findITerm("Z")->connect(split_db_net);
+    q0_bterm->connect(split_db_net);
+
+    EXPECT_TRUE(ep_.hasDeferredGrtUpdate(q0_sta_net));
+    EXPECT_TRUE(ep_.hasDeferredGrtUpdate(split_sta_net));
+
+    sta::Pin* buf_out = db_network_->findPin("defer_buf/Z");
+    ASSERT_NE(buf_out, nullptr);
+    EXPECT_TRUE(ep_.ensureWireParasitic(q0_drvr, q0_sta_net));
+    EXPECT_TRUE(ep_.ensureWireParasitic(buf_out, split_sta_net));
+    EXPECT_TRUE(hasPi(q0_sta_net));
+    EXPECT_TRUE(hasPi(split_sta_net));
+
+    // Incremental GRT stays deferred: the new net has no route yet.
+    const auto& routes_mid = grt_.getRoutes();
+    auto it_mid = routes_mid.find(split_db_net);
+    EXPECT_TRUE(it_mid == routes_mid.end() || it_mid->second.empty());
+
+    // BufferedNet falls back to Steiner for deferred nets.
+    resizer_.initBlock();
+    EXPECT_NE(resizer_.makeBufferedNet(buf_out, scene), nullptr);
+  }
+
+  // On guard exit, deferred nets are routed once and restored to GRT RC.
+  EXPECT_FALSE(ep_.isDeferringGrtUpdates());
+  EXPECT_FALSE(ep_.hasParasiticsInvalid());
+  EXPECT_FALSE(ep_.hasDeferredGrtUpdate(q0_sta_net));
+  EXPECT_FALSE(ep_.hasDeferredGrtUpdate(split_sta_net));
+  const auto& routes_post = grt_.getRoutes();
+  auto it_post = routes_post.find(split_db_net);
+  ASSERT_NE(it_post, routes_post.end());
+  EXPECT_FALSE(it_post->second.empty());
+  EXPECT_TRUE(hasPi(q0_sta_net));
+  EXPECT_TRUE(hasPi(split_sta_net));
+}
+
 TEST_F(TestEstimateParasitics,
        EnsureWireParasiticInvalidatesDelaysForNonSkipNet)
 {

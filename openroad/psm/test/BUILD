@@ -41,6 +41,7 @@ COMPULSORY_TESTS = [
     "check_power_grid_short_45",
     "check_power_grid_short_iterms",
     "check_power_grid_short_obstructions",
+    "corner_voltage",
     "corners",
     "corners_assign_power",
     "gcd_all_vss_source_res",
