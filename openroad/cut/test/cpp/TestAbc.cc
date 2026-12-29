@@ -594,6 +594,48 @@ TEST_F(AbcTest, EnsureThatConstCellsFromOtherModulesAreNotInHierarchicalCut)
   EXPECT_EQ(cut.cut_instances().size(), 0);
 }
 
+TEST_F(
+    AbcTest,
+    EnsureThatFlatNetOfUnusedModuleOutputWithConnectedInternalInputsIsPreserved)
+{
+  using namespace std::string_literals;
+  LoadVerilog(testPath("hierarchical_cut_unused_module_output.v"),
+              "top",
+              /*hierarchy=*/true);
+
+  sta::dbNetwork* network = sta_->getDbNetwork();
+  odb::dbBlock* block = network->block();
+  odb::dbInst* sink = block->findInst("u/sink");
+  odb::dbInst* flop = block->findInst("u/flop");
+  ASSERT_NE(sink, nullptr);
+  ASSERT_NE(flop, nullptr);
+  odb::dbITerm* input = sink->findITerm("A");
+  odb::dbNet* flat_net = input->getNet();
+  odb::dbModNet* mod_net = input->getModNet();
+  ASSERT_NE(flat_net, nullptr);
+  ASSERT_NE(mod_net, nullptr);
+  EXPECT_NO_THROW(network->checkAxioms());
+  ASSERT_EQ(mod_net->findRelatedNet(), flat_net);
+
+  AbcLibraryFactory factory(&logger_);
+  factory.AddDbSta(sta_.get());
+  AbcLibrary abc_library = factory.Build();
+  LogicExtractorFactory extractor(sta_.get(), &logger_);
+  extractor.AppendEndpoint(
+      sta_->graph()->pinLoadVertex(network->dbToSta(flop->findITerm("D"))));
+  LogicCut cut = extractor.BuildLogicCut(abc_library, flop->getModule());
+
+  auto mapped = cut.BuildMappedAbcNetwork(abc_library, network, &logger_);
+  utl::UniqueName unique_name;
+  cut.InsertMappedAbcNetwork(
+      mapped.get(), abc_library, network, unique_name, &logger_);
+
+  EXPECT_EQ(mod_net->findRelatedNet(), flat_net);
+  // Without associated flat net this will throw "[ERROR ORD-2066] SanityCheck:
+  // the hierarchy consistency rules are violated (1 warnings)."
+  EXPECT_NO_THROW(network->checkAxioms());
+}
+
 TEST_F(AbcTest, ExtractsEmptyCutSetCorrectly)
 {
   AbcLibraryFactory factory(&logger_);
