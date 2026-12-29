@@ -622,7 +622,10 @@ void StaNetlistInserter::ConnectInstancePortToNet(sta::Instance* instance,
   }
   if (auto it = mod_net_to_flat_net_.find(sta_net);
       it != mod_net_to_flat_net_.end()) {
-    network_->connectPin(pin, network_->dbToSta(it->second), sta_net);
+    network_->connectPin(pin,
+                         network_->dbToSta(it->second),
+                         sta_net,
+                         /*reassociate_hier_flat=*/false);
   } else {
     network_->connectPin(pin, sta_net);
   }
