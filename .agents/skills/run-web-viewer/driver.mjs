@@ -174,7 +174,7 @@ for (const command of commands) {
         // print the console text the command added
         const output = page.locator('.tcl-output');
         const before = (await output.innerText()).length;
-        const input = page.locator('input.tcl-input');
+        const input = page.locator('.tcl-input');
         await input.fill(arg);
         await input.press('Enter');
         await page.waitForTimeout(1000);
