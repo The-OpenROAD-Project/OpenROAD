@@ -640,6 +640,25 @@ void _dbModNet::adoptNet(_dbNet* net)
   }
 }
 
+void _dbModNet::leafPinLeft()
+{
+  if (!hasLeafPin()) {
+    dropNetIfDetached();
+    return;
+  }
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  uint32_t first_pin_net = 0;
+  if (iterms_ != 0) {
+    first_pin_net = block->iterm_tbl_->getPtr(iterms_)->net_;
+  }
+  if (first_pin_net == 0 && bterms_ != 0) {
+    first_pin_net = block->bterm_tbl_->getPtr(bterms_)->net_;
+  }
+  if (first_pin_net != 0 && first_pin_net != net_) {
+    adoptNet(block->net_tbl_->getPtr(first_pin_net));
+  }
+}
+
 void _dbModNet::dropNetIfDetached()
 {
   if (net_ == 0 || hasLeafPin()) {

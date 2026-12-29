@@ -971,7 +971,7 @@ void _dbBTerm::disconnectModNet(_dbBTerm* bterm, _dbBlock* block)
     next_modnet_bterm_ = 0;
     prev_modnet_bterm_ = 0;
     mnet_ = 0;
-    mod_net->dropNetIfDetached();
+    mod_net->leafPinLeft();
 
     for (auto callback : block->callbacks_) {
       callback->inDbBTermPostDisconnectModNet(

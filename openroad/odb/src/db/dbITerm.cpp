@@ -634,7 +634,7 @@ void dbITerm::disconnect()
     iterm->next_modnet_iterm_ = 0;
     iterm->prev_modnet_iterm_ = 0;
     iterm->mnet_ = 0;
-    mod_net_impl->dropNetIfDetached();
+    mod_net_impl->leafPinLeft();
     for (auto callback : block->callbacks_) {
       callback->inDbITermPostDisconnectModNet(this, mod_net);
     }
@@ -770,7 +770,7 @@ void dbITerm::disconnectDbModNet()
     iterm->next_modnet_iterm_ = 0;
     iterm->prev_modnet_iterm_ = 0;
     iterm->mnet_ = 0;
-    mod_net->dropNetIfDetached();
+    mod_net->leafPinLeft();
 
     for (auto callback : block->callbacks_) {
       callback->inDbITermPostDisconnectModNet(

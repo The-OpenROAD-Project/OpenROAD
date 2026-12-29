@@ -117,6 +117,23 @@ TEST_F(ModNetFlatNetFixture, FollowsThePinsToAnotherFlatNet)
   EXPECT_EQ(mod_net_->findRelatedNet(), other);
 }
 
+TEST_F(ModNetFlatNetFixture, ReturnsToTheRemainingPinsWhenAMovedPinLeaves)
+{
+  dbITerm* second_pin = makePin(top_, "second");
+  second_pin->connect(net_, mod_net_);
+  dbNet* other = dbNet::create(block_, "other");
+  // The pin goes to another flat net and then leaves the hierarchical net.
+  pin_->connect(other);
+  ASSERT_EQ(mod_net_->findRelatedNet(), other);
+
+  pin_->disconnectDbModNet();
+
+  EXPECT_EQ(mod_net_->findRelatedNet(), net_);
+  net_->checkSanityModNetConsistency();
+  other->checkSanityModNetConsistency();
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+}
+
 TEST_F(ModNetFlatNetFixture, NetTiedByAModulePinTakesIt)
 {
   dbModNet* child_mod_net = makeChildNetTiedToTopNet();
