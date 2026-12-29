@@ -7,8 +7,7 @@ load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
-# The openroad package. //:openroad_py, the public Python target, includes it,
-# so it cannot depend on //:openroad_py itself.
+# Included by //:openroad_py, so cannot depend on it.
 py_library(
     name = "package",
     srcs = [
@@ -47,9 +46,7 @@ py_wheel(
     platform = "linux_x86_64",
     python_requires = ">=3.10",
     python_tag = "cp310",
-    # Install the openroad package and the per-tool modules at the top
-    # level. The extension modules keep their openroad/<tool> paths, which the
-    # generated wrappers import from.
+    # Place openroad/ and per-tool shims at wheel root; keep extension openroad/<tool> paths.
     strip_path_prefixes = [
         "python/modules/",
         "python/",
@@ -60,7 +57,6 @@ py_wheel(
     ],
 )
 
-# Python binding unit tests run on the hermetic interpreter with unittest.
 py_test(
     name = "openroad_test",
     size = "small",
@@ -68,7 +64,6 @@ py_test(
     deps = [":openroadpy"],
 )
 
-# The wheel installs and imports on its own, without the Bazel runfiles.
 py_test(
     name = "wheel_test",
     size = "small",
@@ -76,7 +71,6 @@ py_test(
     data = [":openroad_wheel"],
 )
 
-# The per-tool modules: separate namespaces, one shared library.
 py_test(
     name = "modules_test",
     size = "small",

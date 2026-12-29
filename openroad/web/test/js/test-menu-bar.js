@@ -8,7 +8,7 @@ import {
     canonicalShortcut,
     createMenuBar,
     eventShortcut,
-} from '../../src/menu-bar.js';
+} from '../../out/menu-bar.js';
 
 const kDir = '/work/proj[0]';
 const kFile = 'chip $x;y.odb';
@@ -86,6 +86,16 @@ describe('MenuBar', () => {
         await waitForMicrotasks();
         assert.equal(requests.find(req => req.type === 'tcl_eval').cmd,
                      'read_db "./-final.odb"');
+    });
+
+    it('joins a file to the root without a double slash', async () => {
+        assert.equal(await fileDialogCommand('Open DB', '/', 'a.odb'),
+                     'read_db "/a.odb"');
+    });
+
+    it('starts Save DB at the root with a single slash', async () => {
+        await openFileDialog('Save DB', { path: '/', entries: [] });
+        assert.equal(document.querySelector('.fb-path-input').value, '/');
     });
 
     it('names the server in the file dialog title', async () => {

@@ -6,7 +6,7 @@ import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     GridLayoutManager, TabIcon, COMPONENT_CONFIG
-} from '../../src/grid-layout.js';
+} from '../../out/grid-layout.js';
 
 const PointerEvt = window.PointerEvent || window.MouseEvent;
 

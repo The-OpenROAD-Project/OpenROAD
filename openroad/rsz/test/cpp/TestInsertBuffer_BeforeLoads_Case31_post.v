@@ -3,19 +3,19 @@ module top (clk,
  input clk;
  input in1;
 
- wire net;
- wire net848;
+ wire net5869;
  wire net5868;
+ wire net848;
 
  BUF_X1 input920 (.A(net5868),
     .Z(net848));
- swerv swerv (.net(net),
+ swerv swerv (.net(net5869),
     .clk(clk),
     .ifu_axi_arready(net848));
- BUF_X1 wire5940 (.A(net),
+ BUF_X1 wire5940 (.A(net5869),
     .Z(net5868));
  BUF_X1 wire5941 (.A(in1),
-    .Z(net));
+    .Z(net5869));
 endmodule
 module ifu (net1,
     clk,

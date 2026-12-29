@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // Shared UI utilities.
 
@@ -647,6 +648,12 @@ export function tclQuote(text) {
 // A server-side file dialog's title, naming the machine its files are on.
 export function titleOnHost(title, host) {
     return host ? `${title} (on ${host})` : title;
+}
+
+// Joins a name to a directory from a server-side file dialog; the root `/`
+// already ends in the separator.
+export function joinServerPath(dir, name) {
+    return dir.endsWith('/') ? dir + name : `${dir}/${name}`;
 }
 
 // Run a Tcl script from a custom menu item / toolbar button: prefer the

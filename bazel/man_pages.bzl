@@ -19,21 +19,14 @@ TreeArtifacts.
 """
 
 def _man_pages_resource_set(_os, _num_inputs):
-    # manpages_impl.py renders pages on one thread per CPU, so this action
-    # uses the whole host. Reserve all local CPUs to keep Bazel from
-    # co-scheduling other heavy actions alongside it and oversubscribing the
-    # machine. Bazel clamps the request to the cores actually available, so
-    # this is safe on small CI hosts too.
+    # manpages_impl.py uses all CPUs; Bazel clamps this request to available cores.
     return {"cpu": 512.0}
 
 def _man_pages_impl(ctx):
     cat_dir = ctx.actions.declare_directory("cat")
     html_dir = ctx.actions.declare_directory("html")
 
-    # //bazel:pandoc is the pypandoc-binary wheel (pinned in
-    # bazel/requirements.in), or the upstream pandoc release on macOS arm64.
-    # The wheel's other files are Python bindings the driver does not use,
-    # so only the binary becomes an action input.
+    # Extract only the pandoc binary from //bazel:pandoc (skipping wheel bindings).
     pandoc = None
     for f in ctx.files._pandoc:
         if f.basename == "pandoc":
@@ -58,14 +51,12 @@ def _man_pages_impl(ctx):
             args.add("--script", f)
 
     for readme in ctx.files.readmes:
-        # Derive module name: openroad/ant/README.md  →  ant
         parts = readme.short_path.split("/")
         module = parts[-2] if len(parts) >= 2 else readme.basename
         args.add("--readme", "{}:{}".format(module, readme.path))
 
     for msg in ctx.files.messages:
-        # Derive module name: openroad/ant/messages.txt  →  ant.  The ORD
-        # messages at the repository root (messages.txt) get an empty name.
+        # Root messages.txt (ORD) gets an empty module name.
         parts = msg.short_path.split("/")
         module = parts[-2] if len(parts) >= 2 else ""
         args.add("--messages", "{}:{}".format(module, msg.path))
@@ -131,8 +122,6 @@ man_pages = rule(
         "_pandoc": attr.label(
             default = "//bazel:pandoc",
             allow_files = True,
-            # pandoc runs during the build, so take the pandoc for the
-            # execution platform, not the target platform.
             cfg = "exec",
         ),
     },

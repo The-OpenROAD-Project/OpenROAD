@@ -248,5 +248,40 @@ TEST_F(WellFormedCellTest, EditorEditsKeepOneFanPerPin)
   EXPECT_TRUE(checkWellFormed(design_, m).ok()) << checkWellFormed(design_, m);
 }
 
+TEST_F(WellFormedTest, RejectsOverlappingTriPinsAndMismatchedTriDriveWidths)
+{
+  ModuleBuilder child_b(design_.names().intern("tri_edit_child"));
+  child_b.addTriPort(design_.names().intern("io"), child_b.addTriNet(4));
+  const ModId child = addModuleOrFail(design_, std::move(child_b));
+  ASSERT_TRUE(child.isValid());
+
+  {
+    ModuleBuilder b(design_.names().intern("dup_pin_edit"));
+    const ObjId bus = b.addTriNet(4);
+    const ObjId u = b.add(Op::kInst, 0, {}, child.value());
+    b.addTriPin(u, 0, bus, 0, 0, 3);
+    absl::StatusOr<Module> m = std::move(b).finish();
+    ASSERT_TRUE(m.ok()) << m.status();
+    Editor e(design_, *m);
+    e.addTriPin(u, 0, bus, 2, 2, 2);
+    EXPECT_THAT(e.commit(design_).message(),
+                HasSubstr("bit 2 is attached more than once"));
+  }
+  {
+    ModuleBuilder b(design_.names().intern("bad_drive_width_edit"));
+    const ObjId en = b.addPi(pn(design_), 4);
+    const ObjId d = b.addPi(pn(design_), 4);
+    const ObjId narrow = b.addPi(pn(design_), 1);
+    const ObjId net = b.addTriNet(4);
+    const ObjId drv = b.addTriDrive(net, en, d);
+    absl::StatusOr<Module> m = std::move(b).finish();
+    ASSERT_TRUE(m.ok()) << m.status();
+    Editor e(design_, *m);
+    e.setFanin(drv, 0, narrow);
+    EXPECT_THAT(e.commit(design_).message(),
+                HasSubstr("fanin 0 has width 1, expected 4"));
+  }
+}
+
 }  // namespace
 }  // namespace syn::test

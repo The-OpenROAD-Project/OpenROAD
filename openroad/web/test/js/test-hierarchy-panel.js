@@ -5,8 +5,8 @@ import { waitForMicrotasks } from './setup-dom.js';
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { HierarchyPanel, resetHierarchyOverlay }
-    from '../../src/hierarchy-panel.js';
-import { deleteCookie, setCookie } from '../../src/theme.js';
+    from '../../out/hierarchy-panel.js';
+import { deleteCookie, setCookie } from '../../out/theme.js';
 
 const SOURCE_COOKIE = 'or_hierarchy_source';
 

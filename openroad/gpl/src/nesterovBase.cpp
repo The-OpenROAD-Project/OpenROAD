@@ -1243,15 +1243,13 @@ NesterovBaseCommon::NesterovBaseCommon(
   // gPinStor init
   gPinStor_.reserve(pbc_->getPins().size());
   for (auto& pin : pbc_->getPins()) {
-    GPin myGPin(pin);
-    gPinStor_.push_back(myGPin);
+    gPinStor_.emplace_back(pin);
   }
 
   // gNetStor init
   gNetStor_.reserve(pbc_->getNets().size());
   for (auto& net : pbc_->getNets()) {
-    GNet myGNet(net);
-    gNetStor_.push_back(myGNet);
+    gNetStor_.emplace_back(net);
   }
 
   // gCell ptr init
@@ -2675,12 +2673,10 @@ void NesterovBase::initFillerGCells()
 
     // place filler cells on random coordi and
     // set size as avgDx and avgDy
-    GCell filler_gcell(((randX % region_dx) + region_lx),
-                       ((randY % region_dy) + region_ly),
-                       fillerDx_,
-                       fillerDy_);
-
-    fillerStor_.push_back(filler_gcell);
+    fillerStor_.emplace_back(((randX % region_dx) + region_lx),
+                             ((randY % region_dy) + region_ly),
+                             fillerDx_,
+                             fillerDy_);
   }
 }
 
@@ -2811,6 +2807,10 @@ void NesterovBase::checkConsistency()
         block->dbuAreaToMicrons(getNesterovInstsArea()));
   }
 
+  // A region without placeable instances has no white space computed.
+  if (whiteSpaceArea_ == 0) {
+    return;
+  }
   float expected_density = movableArea_ * 1.0 / whiteSpaceArea_;
   float density_diff = std::abs(targetDensity_ - expected_density);
   if (density_diff > 1e-6) {
@@ -4469,11 +4469,8 @@ size_t NesterovBaseCommon::createCbkGCell(odb::dbInst* db_inst)
 {
   debugPrint(
       log_, GPL, "callbacks", 2, "NBC createCbkGCell {}", db_inst->getName());
-  Instance pb_inst(db_inst, pbc_.get(), log_);
-
-  pb_insts_stor_.push_back(pb_inst);
-  GCell gcell(&pb_insts_stor_.back());
-  gCellStor_.push_back(gcell);
+  pb_insts_stor_.emplace_back(db_inst, pbc_.get());
+  gCellStor_.emplace_back(&pb_insts_stor_.back());
   GCell* gcell_ptr = &gCellStor_.back();
   gCellMap_[gcell_ptr->insts()[0]] = gcell_ptr;
   db_inst_to_nbc_index_map_[db_inst] = gCellStor_.size() - 1;
@@ -4489,10 +4486,8 @@ size_t NesterovBaseCommon::createCbkGCell(odb::dbInst* db_inst)
 void NesterovBaseCommon::createCbkGNet(odb::dbNet* db_net, bool skip_io_mode)
 {
   debugPrint(log_, GPL, "callbacks", 3, "NBC createGNet");
-  Net gpl_net(db_net, skip_io_mode);
-  pb_nets_stor_.push_back(gpl_net);
-  GNet gnet(&pb_nets_stor_.back());
-  gNetStor_.push_back(gnet);
+  pb_nets_stor_.emplace_back(db_net, skip_io_mode);
+  gNetStor_.emplace_back(&pb_nets_stor_.back());
   GNet* gnet_ptr = &gNetStor_.back();
   gNetMap_[gnet_ptr->getPbNet()] = gnet_ptr;
   db_net_to_index_map_[db_net] = gNetStor_.size() - 1;
@@ -4501,10 +4496,8 @@ void NesterovBaseCommon::createCbkGNet(odb::dbNet* db_net, bool skip_io_mode)
 void NesterovBaseCommon::createCbkITerm(odb::dbITerm* iTerm)
 {
   debugPrint(log_, GPL, "callbacks", 3, "NBC createITerm");
-  Pin gpl_pin(iTerm);
-  pb_pins_stor_.push_back(gpl_pin);
-  GPin gpin(&pb_pins_stor_.back());
-  gPinStor_.push_back(gpin);
+  pb_pins_stor_.emplace_back(iTerm);
+  gPinStor_.emplace_back(&pb_pins_stor_.back());
   GPin* gpin_ptr = &gPinStor_.back();
   gPinMap_[gpin_ptr->getPbPin()] = gpin_ptr;
   db_iterm_to_index_map_[iTerm] = gPinStor_.size() - 1;

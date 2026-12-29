@@ -95,8 +95,8 @@ void FlexTAWorker::modMinSpacingCostPlanar(const odb::Rect& box,
     if (dy >= bloatDist) {
       continue;
     }
-    frCoord maxX = (frCoord) (sqrt(1.0 * bloatDistSquare
-                                   - 1.0 * (frSquaredDistance) dy * dy));
+    frCoord maxX = static_cast<frCoord>(sqrt(
+        1.0 * bloatDistSquare - 1.0 * static_cast<frSquaredDistance>(dy) * dy));
     if ((frSquaredDistance) maxX * maxX + (frSquaredDistance) dy * dy
         == bloatDistSquare) {
       maxX = std::max(0, maxX - 1);
@@ -270,7 +270,8 @@ void FlexTAWorker::modMinSpacingCostVia(const odb::Rect& box,
       if (dy >= reqDist) {
         continue;
       }
-      maxX = (frCoord) (sqrt(1.0 * reqDist * reqDist - 1.0 * dy * dy));
+      maxX
+          = static_cast<frCoord>(sqrt(1.0 * reqDist * reqDist - 1.0 * dy * dy));
       if (maxX * maxX + dy * dy == reqDist * reqDist) {
         maxX = std::max(0, maxX - 1);
       }
@@ -282,7 +283,8 @@ void FlexTAWorker::modMinSpacingCostVia(const odb::Rect& box,
       if (dx >= reqDist) {
         continue;
       }
-      maxX = (frCoord) (sqrt(1.0 * reqDist * reqDist - 1.0 * dx * dx));
+      maxX
+          = static_cast<frCoord>(sqrt(1.0 * reqDist * reqDist - 1.0 * dx * dx));
       if (maxX * maxX + dx * dx == reqDist * reqDist) {
         maxX = std::max(0, maxX - 1);
       }
@@ -408,10 +410,11 @@ void FlexTAWorker::modCutSpacingCost(const odb::Rect& box,
           }
         }
         if (isC2C) {
-          maxX = (frCoord) (sqrt(1.0 * reqDist * reqDist
-                                 - 1.0 * c2ctrackdist * c2ctrackdist));
+          maxX = static_cast<frCoord>(sqrt(
+              1.0 * reqDist * reqDist - 1.0 * c2ctrackdist * c2ctrackdist));
         } else {
-          maxX = (frCoord) (sqrt(1.0 * reqDist * reqDist - 1.0 * dy * dy));
+          maxX = static_cast<frCoord>(
+              sqrt(1.0 * reqDist * reqDist - 1.0 * dy * dy));
         }
         if (maxX * maxX + dy * dy == reqDist * reqDist) {
           maxX = std::max(0, maxX - 1);
@@ -435,10 +438,11 @@ void FlexTAWorker::modCutSpacingCost(const odb::Rect& box,
           }
         }
         if (isC2C) {
-          maxX = (frCoord) (sqrt(1.0 * reqDist * reqDist
-                                 - 1.0 * c2ctrackdist * c2ctrackdist));
+          maxX = static_cast<frCoord>(sqrt(
+              1.0 * reqDist * reqDist - 1.0 * c2ctrackdist * c2ctrackdist));
         } else {
-          maxX = (frCoord) (sqrt(1.0 * reqDist * reqDist - 1.0 * dx * dx));
+          maxX = static_cast<frCoord>(
+              sqrt(1.0 * reqDist * reqDist - 1.0 * dx * dx));
         }
         if (maxX * maxX + dx * dx == reqDist * reqDist) {
           maxX = std::max(0, maxX - 1);
@@ -924,8 +928,8 @@ frUInt4 FlexTAWorker::assignIroute_getCost(taPin* iroute,
   frCoord irouteLayerPitch
       = getTech()->getLayer(iroute->getGuide()->getLayerNum())->getPitch();
   outDrcCost = assignIroute_getDRCCost(iroute, trackLoc);
-  int drcCost = (isInitTA()) ? (0.05 * outDrcCost)
-                             : (router_cfg_->TADRCCOST * outDrcCost);
+  int drcCost = isInitTA() ? (0.05 * outDrcCost)
+                           : (router_cfg_->TADRCCOST * outDrcCost);
   int nextIrouteDirCost = assignIroute_getNextIrouteDirCost(iroute, trackLoc);
   // int pinCost    = TAPINCOST * assignIroute_getPinCost(iroute, trackLoc);
   int tmpPinCost = assignIroute_getPinCost(iroute, trackLoc);

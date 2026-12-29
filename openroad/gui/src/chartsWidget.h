@@ -65,7 +65,7 @@ class HistogramView : public QChartView
       sta::ClockSet* clocks);
   void save(const QString& path);
 
- public slots:
+ public slots:  // NOLINT(readability-redundant-access-specifiers)
   void saveImage();
 
  signals:
@@ -164,7 +164,7 @@ class ChartsWidget : public QDockWidget
   void updateFilters(QStandardItem* item);
   void updateFilters();
 
- private:
+ private:  // NOLINT(readability-redundant-access-specifiers)
   void setSlackHistogram();
   void setSlackHistogramLayout();
   void setModeMenu();

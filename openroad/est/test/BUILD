@@ -13,6 +13,7 @@ TESTS = [
     "make_parasitics5",
     "make_parasitics6",
     "make_parasitics7",
+    "make_parasitics8",
     "prima_net_recycle",
     "set_wire_rc_tech",
     "set_wire_rc_tech_errors",
@@ -23,9 +24,6 @@ TESTS = [
 
 filegroup(
     name = "test_resources",
-    # overly broad glob, could be refined later, but
-    # symlinks are cheap and OpenROAD binary changes, the common
-    # use case is that all tests have to be re-run.
     srcs = glob(
         ["**/*"],
         exclude = [

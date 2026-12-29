@@ -157,10 +157,14 @@ COMPULSORY_TESTS = [
     "abstract_polygon",
     "abstract_polygon_no_overlap",
     "abstract_lef_detailed",
+    "abstract_lef_symmetry_odd_center",
+    "abstract_lef_symmetry_single_track",
+    "abstract_lef_symmetry_unalignable_pins",
     "all_pins_placed1",
     "all_pins_placed2",
     "bterm_hier_create",
     "check_3dblox",
+    "check_modnet_pin_order",
     "check_routing_tracks",
     "create_blockage",
     "create_obstruction",
@@ -195,6 +199,7 @@ COMPULSORY_TESTS = [
     "read_3dbv",
     "read_3dbx",
     "read_db",
+    "read_db_modnet_pin_order",
     "read_def",
     "read_def_units_not_divisor",
     "read_def_virtual",
@@ -234,7 +239,6 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
-    # pass-fail
     "read_3dbv_fail",
     "read_3dbx_fail",
     "read_def_virtual_invalid",
@@ -254,9 +258,6 @@ ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "Nangate45/Nangate45.lef",
         "Nangate45/Nangate45.pdn.tcl",
@@ -324,11 +325,13 @@ filegroup(
         "data/lef58_macro_edgetype_numeric.lef",
         "data/lef58_minwidth_wrongdirection.lef",
         "data/lef58_mustjoinallports.lef",
+        "data/lef58_rectonly_exceptvia.lef",
         "data/lef58_spacingtable_prl_multi.lef",
         "data/lef58_voltagespacing_multi.lef",
         "data/lef58class_gscl45nm.lef",
         "data/lef_dup_macro.lef",
         "data/mask.lef",
+        "data/modnet_pin_order_old.odb",
         "data/ndr.def",
         "data/parser_test.def",
         "data/path_assertions.3dbx",
@@ -375,8 +378,7 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-# Hierarchical Verilog reused as corpus input by
-# //openroad/dbSta/test:dbsta_hier_conformance.
+# Reused as corpus input by //openroad/dbSta/test:dbsta_hier_conformance.
 filegroup(
     name = "hier_corpus_netlists",
     srcs = ["replace_hier_mod1.v"],
@@ -400,6 +402,15 @@ filegroup(
                 test_name + ".*",
             ],
         ) + {
+            "abstract_lef_symmetry_odd_center": [
+                "asap7/asap7_tech_1x_201209.lef",
+            ],
+            "abstract_lef_symmetry_single_track": [
+                "asap7/asap7_tech_1x_201209.lef",
+            ],
+            "abstract_lef_symmetry_unalignable_pins": [
+                "asap7/asap7_tech_1x_201209.lef",
+            ],
             "abstract_polygon": [
                 "abstract_polygon_bloat.lefok",
             ],
@@ -501,9 +512,6 @@ test_suite(
     ],
 )
 
-# Standalone odbtcl shell (//openroad/odb/src/swig:odbtcl). Runs the scripts from
-# the old test/regression-tcl.sh that still pass; the others use an old
-# read_def signature or data that is no longer in the tree.
 ODBTCL_SCRIPTS = [
     "tcl/01-import_package_test.tcl",
     "tcl/02-read_lef_test.tcl",

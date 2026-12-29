@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -72,7 +73,7 @@ class frLayer
     if (fakeCut_) {
       nameIn = "FR_VIA";
     } else {
-      nameIn = (fakeMasterslice_) ? "FR_MASTERSLICE" : db_layer_->getName();
+      nameIn = fakeMasterslice_ ? "FR_MASTERSLICE" : db_layer_->getName();
     }
   }
   frString getName() const
@@ -80,7 +81,7 @@ class frLayer
     if (fakeCut_) {
       return "Fr_VIA";
     }
-    return (fakeMasterslice_) ? "FR_MASTERSLICE" : db_layer_->getName();
+    return fakeMasterslice_ ? "FR_MASTERSLICE" : db_layer_->getName();
   }
   frUInt4 getPitch() const
   {
@@ -373,14 +374,14 @@ class frLayer
 
   void addCutSpacingConstraint(frCutSpacingConstraint* in)
   {
-    if (!(in->isLayer())) {
+    if (!in->isLayer()) {
       if (in->hasSameNet()) {
         cutSpacingSamenetConstraints_.push_back(in);
       } else {
         cutConstraints_.push_back(in);
       }
     } else {
-      if (!(in->hasSameNet())) {
+      if (!in->hasSameNet()) {
         if (interLayerCutSpacingConstraintsMap_.find(in->getSecondLayerName())
             != interLayerCutSpacingConstraintsMap_.end()) {
           std::cout << "Error: Up to one diff-net inter-layer cut spacing rule "
@@ -501,6 +502,18 @@ class frLayer
   }
   void setAreaConstraint(frAreaConstraint* in) { areaConstraint_ = in; }
   frAreaConstraint* getAreaConstraint() { return areaConstraint_; }
+  // Only unconditional minimum area rules apply here. Conditional LEF58_AREA
+  // rules like RECTWIDTH and EXCEPTRECTANGLE are deliberately ignored.
+  int64_t getMinArea() const
+  {
+    int64_t min_area = areaConstraint_ ? areaConstraint_->getMinArea() : 0;
+    for (const auto* con : lef58AreaConstraints_) {
+      if (con->isUnconditional()) {
+        min_area = std::max(min_area, con->getMinArea());
+      }
+    }
+    return min_area;
+  }
   void setMinStepConstraint(frMinStepConstraint* in)
   {
     minStepConstraint_ = in;

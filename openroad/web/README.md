@@ -197,9 +197,11 @@ pixels; larger requests are clamped automatically.
 
 With no Qt window open, `-web` draws what the `gui::set_display_controls`
 calls have chosen, with the same paths and defaults as the Qt display controls,
-and over it the DRC markers of `gui::select_marker_category` and the selection
-and highlight groups from `select`, as the Qt GUI does. That is how one script,
-such as ORFS's `save_images.tcl`, can save the same views with either renderer.
+and over it the heat map whose `Heat Maps/*` control is on (with its legend
+when `gui::set_heatmap <map> ShowLegend 1`), the DRC markers of
+`gui::select_marker_category`, and the selection and highlight groups from
+`select`, as the Qt GUI does. That is how one script, such as ORFS's
+`save_images.tcl`, can save the same views with either renderer.
 
 The image is opaque: it is painted on the `Misc/Background` color a script has
 set, else on the Background color of the browser that last synced its display
@@ -280,23 +282,17 @@ save_image -web -resolution 0.1 layout.png
 save_image -web -area {0 0 100 100} -width 2048 region.png
 
 # Hide routing and power nets
-save_image -web -display_option {routing false} \
-                -display_option {net_power false} \
-                layout.png
+save_image -web -display_option {routing false} -display_option {net_power false} layout.png
 
 # The same, by display-control paths
-save_image -web -display_option {{Shape Types/Routing/*} false} \
-                -display_option {Nets/Power false} \
-                layout.png
+save_image -web -display_option {{Shape Types/Routing/*} false} -display_option {Nets/Power false} layout.png
 
 # Save with RUDY congestion heatmap overlay
 save_image -web -display_option {rudy true} layout_rudy.png
 
 # Plot the instance groups, here MPL's clustering (one color per group)
 rtl_macro_placer -keep_clustering_data
-save_image -web -width 1200 \
-                -display_option {cluster_view true} \
-                clusters.png
+save_image -web -width 1200 -display_option {cluster_view true} clusters.png
 
 # Save with global routing congestion heatmap overlay
 save_image -web -display_option {routing_congestion true} layout_congestion.png
@@ -374,9 +370,7 @@ save_animated_gif -add -resolution 0.1
 save_animated_gif -end
 
 # Zoom in on a region and show only routing
-save_animated_gif -add -area {0 0 100 100} \
-                       -display_option {stdcells false} \
-                       -display_option {routing true}
+save_animated_gif -add -area {0 0 100 100} -display_option {stdcells false} -display_option {routing true}
 ```
 
 ### Save Report
@@ -646,22 +640,14 @@ remove_menu_item
 
 ```tcl
 # A button that reports the current worst slack
-create_toolbar_button -text "Worst slack" \
-                      -script {report_worst_slack} \
-                      -icon "⏱" \
-                      -tooltip "Report the worst setup slack" \
-                      -echo
+create_toolbar_button -text "Worst slack" -script {report_worst_slack} -icon "⏱" -tooltip "Report the worst setup slack" -echo
 
 # A two-state button, running one script when switched on and another off
-create_toolbar_button -name drt_debug -text "DRT maze" -toggle \
-                      -script {set_debug_level DRT maze 1} \
-                      -script_off {set_debug_level DRT maze 0}
+create_toolbar_button -name drt_debug -text "DRT maze" -toggle -script {set_debug_level DRT maze 1} -script_off {set_debug_level DRT maze 0}
 remove_toolbar_button drt_debug
 
 # A menu item under a submenu of its own
-create_menu_item -name checkpoint -path "Flow/Checkpoints" \
-                 -text "Write DB..." -shortcut "Ctrl+S" \
-                 -script {write_db checkpoint.odb}
+create_menu_item -name checkpoint -path "Flow/Checkpoints" -text "Write DB..." -shortcut "Ctrl+S" -script {write_db checkpoint.odb}
 remove_menu_item checkpoint
 ```
 
@@ -729,6 +715,14 @@ The viewer's JavaScript libraries come from npm, pinned in `package.json` and
 `bazelisk build //:openroad` bundles them with the viewer's sources using esbuild
 (`//openroad/web:app_bundle`), inlines the stylesheets into `index.html`, and embeds
 the result, so the browser only talks to the OpenROAD process.
+
+The sources go through `tsc` first (`//openroad/web:app_ts`, configured by
+`tsconfig.json`), which writes them to `out/` in the output tree: `.ts` modules
+are type-checked strictly and compiled, `.js` modules are copied, and esbuild
+bundles `out/`. The tests import the modules from there too. The `.js` modules
+are also type-checked loosely by `//openroad/web:checkjs`; a file that starts with
+`// @ts-nocheck` is skipped until it is converted
+([#11885](https://github.com/The-OpenROAD-Project/OpenROAD/issues/11885)).
 
 | Package | Used for |
 | --- | --- |

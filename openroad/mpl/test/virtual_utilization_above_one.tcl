@@ -7,4 +7,4 @@ read_lef "./testcases/macro_only.lef"
 
 read_def "./testcases/io_constraints4.def"
 
-catch { rtl_macro_placer -target_util 0.2 -report_directory [make_result_dir] }
+catch { check_macro_placement -target_util 0.2 }

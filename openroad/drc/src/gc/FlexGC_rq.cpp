@@ -9,13 +9,12 @@
 #include "boost/geometry/geometry.hpp"
 #include "boost/polygon/polygon.hpp"
 #include "db/gcObj/gcShape.h"
-#include "frBaseTypes.h"
-#include "frRTree.h"
+#include "drcBaseTypes.h"
 #include "gc/FlexGC.h"
 #include "gc/FlexGC_impl.h"
 #include "odb/geom.h"
 
-namespace drt {
+namespace drc {
 
 struct FlexGCWorkerRegionQuery::Impl
 {
@@ -257,4 +256,4 @@ void FlexGCWorkerRegionQuery::removeFromRegionQuery(gcNet* net)
   }
 }
 
-}  // namespace drt
+}  // namespace drc

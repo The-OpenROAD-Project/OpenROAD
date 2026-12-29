@@ -21,9 +21,6 @@ TESTS = [
 
 filegroup(
     name = "test_resources",
-    # overly broad glob, could be refined later, but
-    # symlinks are cheap and OpenROAD binary changes, the common
-    # use case is that all tests have to be re-run.
     srcs = glob(
         ["**/*"],
         exclude = [
@@ -39,14 +36,13 @@ filegroup(
 
 [regression_test(
     name = test_name,
-    # Passfail, like the CMake registration: the log carries absolute paths
-    # and image sizes, so there is no golden file to diff it against.
+    # Passfail: log contains absolute paths and image sizes.
     check_log = False,
     check_passfail = True,
     data = [":test_resources"],
 ) for test_name in TESTS]
 
-JS_FILES = ["//openroad/web:js_files"]
+JS_FILES = ["//openroad/web:app_ts"]
 
 DOM_TEST_DATA = [
     "js/setup-dom.js",
@@ -71,7 +67,8 @@ py_test(
 py_test(
     name = "bundle_test",
     srcs = ["bundle_test.py"],
-    data = JS_FILES + [
+    data = [
+        "//openroad/web:app_ts",
         "//openroad/web:bundle/THIRD_PARTY_LICENSES.txt",
         "//openroad/web:bundle/app.min.js",
         "//openroad/web:bundle/index.html",
@@ -79,8 +76,7 @@ py_test(
     ],
 )
 
-# The ESLint run by //tools/lint:linters.bzl%eslint.  Declared here, not in
-# //openroad/web, so the dev-only lint repos stay out of //:openroad's packages.
+# Declared here, not in //openroad/web, so dev-only ESLint repos stay out of //:openroad's packages.
 eslint_bin.eslint_binary(
     name = "eslint",
     visibility = ["//visibility:public"],
@@ -95,8 +91,15 @@ eslint_test(
     name = "eslint_test",
     srcs = [
         ":js_tests",
-        "//openroad/web:app_js",
+        "//openroad/web:app_ts",
+        "//openroad/web:esbuild_config",
     ],
+)
+
+# Re-exported here so //openroad/web/test/... runs it.
+test_suite(
+    name = "checkjs_test",
+    tests = ["//openroad/web:checkjs_typecheck_test"],
 )
 
 test_suite(
@@ -113,6 +116,7 @@ test_suite(
         ":save_display_controls_test",
         ":save_image_test",
         ":script_view_test",
+        ":search_test",
         ":session_lifetime_test",
         ":tile_generator_test",
         ":web_assets_test",
@@ -123,28 +127,24 @@ js_test(
     name = "coordinates_test",
     data = JS_FILES,
     entry_point = "js/test-coordinates.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "table_columns_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-table-columns.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "display_state_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-display-state.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "schematic_widget_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-schematic-widget.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
@@ -154,7 +154,7 @@ js_test(
         "//openroad/web:src/openroad_skin.svg",
     ],
     entry_point = "js/test-schematic-names.js",
-    no_copy_to_bin = JS_FILES + ["//openroad/web:src/openroad_skin.svg"],
+    no_copy_to_bin = ["//openroad/web:src/openroad_skin.svg"],
 )
 
 js_test(
@@ -175,280 +175,240 @@ js_test(
     name = "three_subset_test",
     data = JS_FILES + ["//openroad/web:node_modules/three"],
     entry_point = "js/test-three-subset.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "vis_tree_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-vis-tree.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "hierarchy_browser_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-hierarchy-browser.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "context_menu_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-context-menu.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "zoom_gesture_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-zoom-gesture.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "search_nav_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-search-nav.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "capture_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-capture.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "ide_layout_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-ide-layout.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "websocket_manager_test",
     data = JS_FILES,
     entry_point = "js/test-websocket-manager.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "websocket_tile_layer_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-websocket-tile-layer.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "color_tree_test",
     data = JS_FILES,
     entry_point = "js/test-color-tree.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "checkbox_tree_model_test",
     data = JS_FILES,
     entry_point = "js/test-checkbox-tree-model.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "display_controls_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-display-controls.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "clusters_widget_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-clusters-widget.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "hierarchy_panel_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-hierarchy-panel.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "ui_utils_test",
     data = JS_FILES,
     entry_point = "js/test-ui-utils.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "clock_tree_widget_test",
     data = JS_FILES,
     entry_point = "js/test-clock-tree-widget.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "charts_widget_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-charts-widget.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "timing_widget_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-timing-widget.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "timing_cone_widget_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-timing-cone.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "inspector_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-inspector.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "ruler_test",
     data = JS_FILES,
     entry_point = "js/test-ruler.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "label_manager_test",
     data = JS_FILES,
     entry_point = "js/test-label-manager.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "tcl_completer_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-tcl-completer.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "drc_widget_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-drc-widget.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "selection_browser_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-selection-browser.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "menu_bar_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-menu-bar.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "toolbar_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-toolbar.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "options_dialogs_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-options-dialogs.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "image_export_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-image-export.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "edit_dialogs_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-edit-dialogs.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "status_indicator_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-status-indicator.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "merged_tile_layer_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-merged-tile-layer.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "tile_merge_test",
     data = JS_FILES,
     entry_point = "js/test-tile-merge.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "layer_extents_test",
     data = JS_FILES,
     entry_point = "js/test-layer-extents.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "dpr_test",
     data = JS_FILES,
     entry_point = "js/test-dpr.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "device_pixels_test",
     data = JS_FILES,
     entry_point = "js/test-device-pixels.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "theme_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-theme.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "title_test",
     data = JS_FILES,
     entry_point = "js/test-title.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 js_test(
     name = "field_solver_widget_test",
     data = DOM_TEST_DATA,
     entry_point = "js/test-field-solver-widget.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 cc_test(
@@ -543,7 +503,6 @@ js_test(
     name = "interconnect3d_js_test",
     data = DOM_TEST_DATA + ["//openroad/web:node_modules/three"],
     entry_point = "js/test-interconnect3d.js",
-    no_copy_to_bin = JS_FILES,
 )
 
 cc_test(
@@ -593,9 +552,27 @@ cc_test(
     ],
 )
 
+# GoogleTest assertions multiply analyzer paths in these two tests. Bound
+# exploration so each lint action fits the remote worker's 600 s limit.
+config_setting(
+    name = "quick_clang_tidy",
+    define_values = {"quick_clang_tidy": "true"},
+)
+
+ANALYZER_COPTS = select({
+    ":quick_clang_tidy": [
+        "-Xclang",
+        "-analyzer-config",
+        "-Xclang",
+        "max-nodes=20000",
+    ],
+    "//conditions:default": [],
+})
+
 cc_test(
     name = "request_handler_test",
     srcs = ["cpp/TestRequestHandler.cpp"],
+    copts = ANALYZER_COPTS,
     data = [
         "//test:nangate45_data",
     ],
@@ -636,10 +613,12 @@ cc_test(
 cc_test(
     name = "tile_generator_test",
     srcs = ["cpp/TestTileGenerator.cpp"],
+    copts = ANALYZER_COPTS,
     data = [
         "//test:nangate45_data",
     ],
     deps = [
+        "//openroad/dbSta",
         "//openroad/odb/src/db",
         "//openroad/tst:nangate45_fixture",
         "//openroad/tst:physical_builder",
@@ -651,6 +630,24 @@ cc_test(
         "@boost.json",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@spdlog",
+    ],
+)
+
+cc_test(
+    name = "search_test",
+    srcs = ["cpp/TestSearch.cpp"],
+    data = [
+        "//test:nangate45_data",
+    ],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/tst:nangate45_fixture",
+        "//openroad/utl",
+        "//openroad/web",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@spdlog",
     ],
 )
 

@@ -25,9 +25,6 @@ ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "Nangate45/Nangate45.lef",
         "Nangate45/Nangate45.pdn.tcl",
@@ -94,9 +91,19 @@ filegroup(
 cc_test(
     name = "TestCutDelay",
     srcs = ["cpp/TestCutDelay.cpp"],
-    features = ["-layering_check"],
     deps = [
-        "//openroad/par",
+        "//openroad/par:par_impl",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestCutOverlay",
+    srcs = ["cpp/TestCutOverlay.cpp"],
+    deps = [
+        "//openroad/par:par_impl",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -106,9 +113,19 @@ cc_test(
 cc_test(
     name = "TestILPFixedVertices",
     srcs = ["cpp/TestILPFixedVertices.cpp"],
-    features = ["-layering_check"],
     deps = [
-        "//openroad/par",
+        "//openroad/par:par_impl",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestMultidimensionalBalance",
+    srcs = ["cpp/TestMultidimensionalBalance.cpp"],
+    deps = [
+        "//openroad/par:par_impl",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

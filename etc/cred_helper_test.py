@@ -84,9 +84,7 @@ class CredHelperTests(unittest.TestCase):
         result = subprocess.run(
             [self._exe], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
         )
-        # return code is supposed to be non-zero
         self.assertEqual(result.returncode, 1)
-        # messages go to stderr, not stdout
         self.assertEqual("", result.stdout)
         self.assertTrue(result.stderr.startswith("Usage: "))
 
@@ -101,9 +99,7 @@ class CredHelperTests(unittest.TestCase):
             stderr=subprocess.PIPE,
             text=True,
         )
-        # return code is supposed to be non-zero
         self.assertEqual(result.returncode, 1)
-        # messages go to stderr, not stdout
         self.assertEqual("", result.stdout)
         self.assertTrue(result.stderr.startswith("Usage: "))
 

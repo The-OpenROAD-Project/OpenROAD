@@ -191,6 +191,9 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   bool haveEstimatedParasitics() const;
   void parasiticsInvalid(const sta::Net* net);
   void parasiticsInvalid(const odb::dbNet* net);
+  bool canDeferGrtUpdates() const;
+  bool isDeferringGrtUpdates() const { return defer_grt_updates_; }
+  bool hasDeferredGrtUpdate(const sta::Net* net) const;
   void eraseParasitics(const sta::Net* net);
   bool parasiticsValid() const;
 
@@ -211,6 +214,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
     parasitics_invalid_.erase(net);
     observer_estimated_nets_.erase(net);
     deferred_ideal_clock_nets_.erase(net);
+    deferred_grt_nets_.erase(net);
   }
 
   bool hasParasiticsInvalid() const { return !parasitics_invalid_.empty(); }
@@ -222,12 +226,15 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   void estimateRoutesInParallel(
       const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work,
       int threads,
-      bool partial);
-  // Make the parasitic placeholders for every driver pin and its net, and
-  // the parasitic network of every net in work, driverless ones included,
-  // so threads only look up sta::Parasitics entries, which are not locked.
+      bool partial,
+      bool full_chip);
+  // Make parasitic placeholders so worker threads only look up existing
+  // sta::Parasitics entries (which are not locked). When full_chip is true,
+  // populate every driver pin (plus driverless nets in work); otherwise
+  // populate only the nets in work and all of their driver pins.
   void ensureParasiticsForThreads(
-      const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work = {});
+      const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work = {},
+      bool full_chip = true);
   void clearParasitics();
 
   ////////////////////////////////////////////////////////////////
@@ -313,11 +320,13 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   {
     defer_ideal_clock_parasitics_ = defer;
   }
+  void setDeferGrtUpdates(bool defer);
   bool isSkipPin(const sta::Pin* pin, bool skip_all_ideal_clocks = false) const;
   bool hasIdealClocks(const sta::Mode* mode) const;
   bool hasIdealClocks() const;
   bool isSkipNet(const sta::Net* net, bool skip_all_ideal_clocks = false) const;
   void updatePlacementParasitics();
+  void updateRoutedParasitics();
   void estimateWireParasiticSteiner(const sta::Pin* drvr_pin,
                                     const sta::Net* net,
                                     sta::SpefWriter* spef_writer,
@@ -381,12 +390,14 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   // past intermediate updateParasitics() calls and re-estimated once on guard
   // exit so mid-pass optimizations avoid redundant Steiner/RC rebuilds.
   std::unordered_set<const sta::Net*, NetHash> deferred_ideal_clock_nets_;
+  std::unordered_set<const sta::Net*, NetHash> deferred_grt_nets_;
 
   std::unique_ptr<AbstractSteinerRenderer> steiner_renderer_;
 
   int dbu_ = 0;
 
   bool incremental_parasitics_enabled_ = false;
+  bool defer_grt_updates_ = false;
   bool defer_ideal_clock_parasitics_ = false;
 
   // constants
@@ -394,10 +405,19 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   const sta::MinMax* max_ = sta::MinMax::max();
 };
 
+enum class GrtUpdateMode
+{
+  kImmediate,
+  kDeferred,
+};
+
 class IncrementalParasiticsGuard
 {
  public:
-  IncrementalParasiticsGuard(est::EstimateParasitics* estimate_parasitics);
+  explicit IncrementalParasiticsGuard(
+      est::EstimateParasitics* estimate_parasitics);
+  IncrementalParasiticsGuard(est::EstimateParasitics* estimate_parasitics,
+                             GrtUpdateMode grt_update_mode);
   ~IncrementalParasiticsGuard();
 
   // calls estimate_parasitics_->updateParasitics()

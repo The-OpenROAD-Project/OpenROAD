@@ -9,9 +9,7 @@ load("//test:regression.bzl", "messages_txt")
 
 package(
     default_visibility = ["//:__subpackages__"],
-    # ABC headers have duplicate declarations which cause warnings/compile errors.
-    # This was solved by including more specific individual headers, but those are private, so the layering check is disabled.
-    # features = ["layering_check"],
+    # layering_check disabled: private ABC headers are included to avoid duplicate declarations.
 )
 
 cc_library(
@@ -19,16 +17,12 @@ cc_library(
     srcs = [
         "src/ClockGating.cpp",
         "src/ClockGatingImpl.h",
-        "src/MakeClockGating.cpp",
         "src/NetworkBuilder.cpp",
         "src/NetworkBuilder.h",
         "src/RandomBits.h",
-        ":swig",
-        ":tcl",
     ],
     hdrs = [
         "include/cgt/ClockGating.h",
-        "include/cgt/MakeClockGating.h",
     ],
     defines = [
         "ABC_NAMESPACE=abc",
@@ -37,7 +31,6 @@ cc_library(
         "include",
     ],
     deps = [
-        "//:ord",
         "//openroad/cut",
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
@@ -45,6 +38,27 @@ cc_library(
         "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "@abc",
+    ],
+)
+
+cc_library(
+    name = "ui",
+    srcs = [
+        "src/MakeClockGating.cpp",
+        ":swig",
+        ":tcl",
+    ],
+    hdrs = [
+        "include/cgt/MakeClockGating.h",
+    ],
+    includes = [
+        "include",
+    ],
+    deps = [
+        ":cgt",
+        "//:ord",
+        "//openroad/sta:opensta_lib",
+        "//openroad/utl",
         "@tcl_lang//:tcl",
     ],
 )

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // Client-side tile merging: collapse many single-layer tile panes into N
 // composited panes, chosen from a decoded-image-memory budget.
