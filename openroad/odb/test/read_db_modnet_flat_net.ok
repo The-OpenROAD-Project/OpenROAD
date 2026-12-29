@@ -1,1 +1,7 @@
-dbModNet n has dbNet: n
+[WARNING ORD-0012] Hierarchical flow (-hier) is currently in development and may cause multiple issues. Do not use in production environments.
+dbModNet in has dbNet: in
+dbModNet vdd_in has dbNet: vdd_in
+dbModNet out has dbNet: out
+dbModNet u/a has dbNet: in
+dbModNet u/en has dbNet: vdd_in
+dbModNet u/z has dbNet: out

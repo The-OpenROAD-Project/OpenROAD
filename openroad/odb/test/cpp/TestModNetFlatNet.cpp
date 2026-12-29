@@ -51,6 +51,16 @@ class ModNetFlatNetFixture : public SimpleDbFixture
     return child_mod_net;
   }
 
+  // Ties the net of the child module to top_mod_net as well, through the
+  // port "q".
+  void tieChildNetTo(dbModNet* child_mod_net, dbModNet* top_mod_net)
+  {
+    dbModBTerm* port = dbModBTerm::create(child_, "q");
+    dbModITerm* inst_pin = dbModITerm::create(child_inst_, "q", port);
+    port->connect(child_mod_net);
+    inst_pin->connect(top_mod_net);
+  }
+
   dbBlock* block_;
   dbModule* top_;
   dbModule* child_;
@@ -270,17 +280,85 @@ TEST_F(ModNetFlatNetFixture, SurvivesWriteAndRead)
 
 // The check reports a hierarchical net that the pins of a flat net lead to
 // and that stores another flat net.
-TEST_F(ModNetFlatNetFixture, CheckReportsAStoredNetThatThePinsDoNotLeadTo)
+TEST_F(ModNetFlatNetFixture, NetWithNoPinFollowsTheLastPinToAnotherFlatNet)
 {
-  makeChildNetTiedToTopNet();
-  net_->checkSanityModNetConsistency();
-  ASSERT_EQ(logger_.getWarningCount(), 0);
-  // The net in the child has no pin to follow to the other flat net.
+  dbModNet* child_mod_net = makeChildNetTiedToTopNet();
   dbNet* other = dbNet::create(block_, "other");
+
   pin_->connect(other);
 
+  EXPECT_EQ(mod_net_->findRelatedNet(), other);
+  EXPECT_EQ(child_mod_net->findRelatedNet(), other);
   other->checkSanityModNetConsistency();
+  net_->checkSanityModNetConsistency();
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+}
 
+TEST_F(ModNetFlatNetFixture, NetWithNoPinStaysWhileAPinIsOnTheFlatNet)
+{
+  // The net in the child is a feed-through between two nets of the top
+  // module, each with a pin on the flat net.
+  dbModNet* child_mod_net = makeChildNetTiedToTopNet();
+  dbModNet* second_mod_net = dbModNet::create(top_, "second");
+  tieChildNetTo(child_mod_net, second_mod_net);
+  dbITerm* second_pin = makePin(top_, "second");
+  second_pin->connect(net_, second_mod_net);
+  dbNet* other = dbNet::create(block_, "other");
+
+  pin_->connect(other);
+
+  EXPECT_EQ(mod_net_->findRelatedNet(), other);
+  EXPECT_EQ(child_mod_net->findRelatedNet(), net_);
+  EXPECT_EQ(second_mod_net->findRelatedNet(), net_);
+
+  second_pin->connect(other);
+
+  EXPECT_EQ(child_mod_net->findRelatedNet(), other);
+  EXPECT_EQ(second_mod_net->findRelatedNet(), other);
+  other->checkSanityModNetConsistency();
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+}
+
+TEST_F(ModNetFlatNetFixture, UndoOfAMoveRestoresItOnANetWithNoPin)
+{
+  dbModNet* child_mod_net = makeChildNetTiedToTopNet();
+  dbNet* other = dbNet::create(block_, "other");
+
+  dbDatabase::beginEco(block_);
+  pin_->connect(other);
+  ASSERT_EQ(child_mod_net->findRelatedNet(), other);
+  dbDatabase::undoEco(block_);
+
+  EXPECT_EQ(mod_net_->findRelatedNet(), net_);
+  EXPECT_EQ(child_mod_net->findRelatedNet(), net_);
+}
+
+TEST_F(ModNetFlatNetFixture, CheckReportsHierNetsThatTieTwoFlatNets)
+{
+  dbModNet* child_mod_net = makeChildNetTiedToTopNet();
+  dbNet* other = dbNet::create(block_, "other");
+  dbModNet* other_mod_net = dbModNet::create(top_, "other");
+  makePin(top_, "i")->connect(other, other_mod_net);
+  net_->checkSanityModNetConsistency();
+  other->checkSanityModNetConsistency();
+  ASSERT_EQ(logger_.getWarningCount(), 0);
+
+  tieChildNetTo(child_mod_net, other_mod_net);
+
+  EXPECT_EQ(child_mod_net->findRelatedNet(), net_);
+  other->checkSanityModNetConsistency();
+  EXPECT_GT(logger_.getWarningCount(), 0);
+}
+
+TEST_F(ModNetFlatNetFixture, CheckReportsAStoredNetWithNoPinOnIt)
+{
+  net_->checkSanityModNetConsistency();
+  ASSERT_EQ(logger_.getWarningCount(), 0);
+
+  pin_->disconnectDbNet();
+
+  ASSERT_EQ(mod_net_->findRelatedNet(), net_);
+  net_->checkSanityModNetConsistency();
   EXPECT_GT(logger_.getWarningCount(), 0);
 }
 

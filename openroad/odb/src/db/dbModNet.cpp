@@ -605,10 +605,26 @@ void forEachTiedModNet(const _dbModNet* modnet, const Visit& visit)
 
 void _dbModNet::adoptNet(_dbNet* net)
 {
-  if (net_ == net->getOID()) {
+  const uint32_t old_net = net_;
+  if (old_net == net->getOID()) {
     return;
   }
   setNet(net);
+
+  // A tied net with no leaf pin may have had its flat net through this net
+  // only.  It then has none, and takes the new one below.
+  if (old_net != 0) {
+    boost::container::small_vector<_dbModNet*, 16> left_behind;
+    forEachTiedModNet(this, [&](_dbModNet* tied) {
+      if (tied->net_ == old_net && !tied->hasLeafPin()) {
+        left_behind.push_back(tied);
+      }
+      return false;
+    });
+    for (_dbModNet* tied : left_behind) {
+      tied->dropNetIfDetached();
+    }
+  }
 
   boost::container::small_vector<_dbModNet*, 16> modnets_to_visit{this};
   while (!modnets_to_visit.empty()) {

@@ -333,6 +333,7 @@ filegroup(
         "data/lef58class_gscl45nm.lef",
         "data/lef_dup_macro.lef",
         "data/mask.lef",
+        "data/modnet_flat_net_old.odb",
         "data/modnet_pin_order_old.odb",
         "data/ndr.def",
         "data/parser_test.def",

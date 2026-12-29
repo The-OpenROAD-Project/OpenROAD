@@ -84,6 +84,7 @@ _dbNet::_dbNet(_dbDatabase* db, const _dbNet& n)
       non_default_rule_(n.non_default_rule_),
       guides_(n.guides_),
       tracks_(n.tracks_),
+      modnets_(n.modnets_),
       groups_(n.groups_),
       weight_(n.weight_),
       xtalk_(n.xtalk_),
@@ -346,6 +347,10 @@ bool _dbNet::operator==(const _dbNet& rhs) const
   }
 
   if (tracks_ != rhs.tracks_) {
+    return false;
+  }
+
+  if (modnets_ != rhs.modnets_) {
     return false;
   }
 
@@ -2223,13 +2228,13 @@ void dbNet::mergeNet(dbNet* in_net)
     bterm->connect(this);
   }
 
-  for (auto callback : block->callbacks_) {
-    callback->inDbNetPostMerge(this, in_net);
-  }
-
   // 2. The hierarchical nets of in_net become those of this net.
   while (impl(in_net)->modnets_ != 0) {
     block->modnet_tbl_->getPtr(impl(in_net)->modnets_)->setNet(net);
+  }
+
+  for (auto callback : block->callbacks_) {
+    callback->inDbNetPostMerge(this, in_net);
   }
 
   // 3. Destroy in_net
@@ -2568,6 +2573,27 @@ void dbNet::checkSanityModNetConsistency() const
   // 1. Find all related dbModNets with this dbNet.
   odb::PtrSet<dbModNet> related_modnets;
   findRelatedModNets(related_modnets);
+
+  // Each dbModNet that stores this net is one of the related dbModNets.  The
+  // related dbModNets of a supply net are not looked for.
+  if (!getSigType().isSupply()) {
+    const _dbBlock* block
+        = static_cast<const _dbBlock*>(impl(this)->getOwner());
+    for (uint32_t id = impl(this)->modnets_; id != 0;) {
+      _dbModNet* modnet = block->modnet_tbl_->getPtr(id);
+      if (!related_modnets.contains(pub(modnet))) {
+        issued_warning = true;
+        logger->warn(utl::ODB,
+                     579,
+                     "SanityCheck: dbModNet '{}' stores dbNet '{}' as its "
+                     "flat net and is not related to it.",
+                     pub(modnet)->getHierarchicalName(),
+                     getName());
+      }
+      id = modnet->next_net_modnet_;
+    }
+  }
+
   if (related_modnets.empty()) {
     // 1.0. A net with no dbModNet has to keep its pins in one module.  The
     // hierarchical netlist has no port for it, so there a pin in another
