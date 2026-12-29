@@ -535,6 +535,7 @@ hier_case_test(
     ] + HIER_NETLISTS + HIER_INHERITED_NETLISTS + HIER_INHERITED_FIXTURES,
     gtest_filter = "-*MatchesInput*",
     runner = ":hier_conformance_runner",
+    tags = ["kepler"],
     top_overrides = render_top_overrides(HIER_TOP_OVERRIDES),
 )
 
@@ -545,6 +546,7 @@ test_suite(
         expected_fail = CONFORMANCE_XFAIL_ROWS,
         netlists = HIER_NETLISTS,
         runner = ":hier_conformance_runner",
+        tags = ["kepler"],
         top_overrides = HIER_TOP_OVERRIDES,
     ) + hier_case_tests(
         name = "dbsta_hier_conformance_case",
@@ -553,6 +555,7 @@ test_suite(
         netlists = HIER_INHERITED_NETLISTS,
         runner = ":hier_conformance_runner",
         subdir = "inherited/",
+        tags = ["kepler"],
         top_overrides = HIER_TOP_OVERRIDES,
     ),
 )

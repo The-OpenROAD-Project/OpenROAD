@@ -4,6 +4,7 @@
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("//test:regression.bzl", "messages_txt")
+load(":exec_binary.bzl", "exec_binary")
 
 package(
     default_visibility = ["//:__subpackages__"],
@@ -153,14 +154,18 @@ cc_library(
     ],
 )
 
-alias(
+# Build kepler-formal in the exec configuration so target sanitizers (ASan,
+# TSan, UBSan), coverage, and Mull do not instrument the external subprocess.
+exec_binary(
     name = "kepler_formal_bin",
     testonly = 1,
-    actual = "@kepler-formal//src/bin:kepler-formal",
+    src = "@kepler-formal//src/bin:kepler-formal",
     visibility = ["//visibility:public"],
 )
 
 # Invokes kepler-formal as a subprocess (never linked: GPL-3.0 vs BSD-3-Clause).
+# Test targets that depend on :lec should carry `tags = ["kepler"]` so
+# sanitizer sweeps can filter them cleanly.
 cc_library(
     name = "lec",
     testonly = 1,
@@ -195,6 +200,7 @@ cc_test(
         "test/cpp/TestLec.cpp",
         "test/cpp/TestNetlists.h",
     ],
+    tags = ["kepler"],
     deps = [
         ":db_fixture",
         ":lec",
