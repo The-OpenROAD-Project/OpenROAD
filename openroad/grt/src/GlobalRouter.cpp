@@ -4749,8 +4749,9 @@ void GlobalRouter::addGuidesForLocalNets(odb::dbNet* db_net,
 void GlobalRouter::connectTopLevelPins(odb::dbNet* db_net, GRoute& route)
 {
   Net* net = db_net_map_.at(db_net);
-  // FastRoute clamps clock pins to the clock ceiling (findFastRoutePins);
-  // CUGR clamps pins only to the signal ceiling (Design::clampPinLayerIdx).
+  // FastRoute clamps clock pins to the clock ceiling (findFastRoutePins).
+  // Keep getMaxRoutingLayer() for CUGR unchanged here; CUGR clamps pins to
+  // max(signal, clock) via getMinMaxLayer()/Design::readLayers().
   const int max_layer
       = use_cugr_ ? getMaxRoutingLayer() : getNetMaxRoutingLayer(net);
   for (Pin& pin : net->getPins()) {

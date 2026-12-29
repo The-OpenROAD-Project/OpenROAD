@@ -153,20 +153,31 @@ class GlobalRouterTest : public tst::IntegratedFixture
     return clk_root;
   }
 
-  void expectNoDuplicateVias(odb::dbNet* net)
+  using ViaKey = std::tuple<int, int, int, int>;
+
+  std::map<ViaKey, int> countVias(odb::dbNet* net)
   {
     const NetRouteMap& routes = grt_.getRoutes();
-    ASSERT_TRUE(routes.contains(net));
-    std::map<std::tuple<int, int, int, int>, int> via_counts;
+    EXPECT_TRUE(routes.contains(net));
+    std::map<ViaKey, int> via_counts;
+    if (!routes.contains(net)) {
+      return via_counts;
+    }
     for (const GSegment& seg : routes.at(net)) {
       if (seg.isVia() && seg.init_layer != seg.final_layer) {
         const auto [lo, hi] = std::minmax(seg.init_layer, seg.final_layer);
-        const std::tuple<int, int, int, int> key{
-            seg.init_x, seg.init_y, lo, hi};
-        EXPECT_EQ(++via_counts[key], 1)
-            << "duplicate via " << lo << "->" << hi << " at (" << seg.init_x
-            << ", " << seg.init_y << ")";
+        via_counts[{seg.init_x, seg.init_y, lo, hi}]++;
       }
+    }
+    return via_counts;
+  }
+
+  void expectNoDuplicateVias(odb::dbNet* net)
+  {
+    for (const auto& [key, count] : countVias(net)) {
+      const auto& [x, y, lo, hi] = key;
+      EXPECT_EQ(count, 1) << "duplicate via " << lo << "->" << hi << " at ("
+                          << x << ", " << y << ")";
     }
   }
 
@@ -175,15 +186,7 @@ class GlobalRouterTest : public tst::IntegratedFixture
                             const int low_layer,
                             const int high_layer)
   {
-    const NetRouteMap& routes = grt_.getRoutes();
-    ASSERT_TRUE(routes.contains(net));
-    std::map<std::tuple<int, int, int, int>, int> via_counts;
-    for (const GSegment& seg : routes.at(net)) {
-      if (seg.isVia() && seg.init_layer != seg.final_layer) {
-        const auto [lo, hi] = std::minmax(seg.init_layer, seg.final_layer);
-        via_counts[{seg.init_x, seg.init_y, lo, hi}]++;
-      }
-    }
+    const std::map<ViaKey, int> via_counts = countVias(net);
     odb::Point target_grid;
     bool found = false;
     for (const PinGridLocation& loc : grt_.getPinGridPositions(net)) {
@@ -195,9 +198,9 @@ class GlobalRouterTest : public tst::IntegratedFixture
     }
     ASSERT_TRUE(found);
     for (int l = low_layer; l < high_layer; ++l) {
-      const std::tuple<int, int, int, int> key{
-          target_grid.x(), target_grid.y(), l, l + 1};
-      EXPECT_EQ(via_counts[key], 1)
+      const ViaKey key{target_grid.x(), target_grid.y(), l, l + 1};
+      const auto it = via_counts.find(key);
+      EXPECT_EQ(it != via_counts.end() ? it->second : 0, 1)
           << "missing/duplicate via " << l << "->" << (l + 1);
     }
   }
