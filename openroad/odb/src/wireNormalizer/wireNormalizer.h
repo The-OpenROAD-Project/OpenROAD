@@ -263,9 +263,14 @@ class WireNormalizer
   // Writes the patches whose origin is the wire point `ipt`, which must be
   // the point the encoder is at.
   void writePatchesAt(int ipt);
-  // Writes each patch not written yet as a path of its own, for an origin
-  // the new encoding has no point at.
-  void writeRemainingPatches();
+  // Moves the origin of each patch that is not at an end of a wire section
+  // on its layer to the nearest such end, so that every patch follows a
+  // point of the new encoding.
+  void anchorPatches();
+  // Returns the index of the end of a wire section on `layer` nearest to
+  // `box`, or -1 where no section has an end on the layer.
+  int nearestSectionEnd(const Rect& box, const dbTechLayer* layer) const;
+  void checkPatchesWritten() const;
 
   utl::Logger* logger_{nullptr};
 

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -438,7 +439,8 @@ TEST_F(TestWireNormalizer, PatchesAtAViaAreKept)
   EXPECT_EQ(patchesInWire(wire_), expected);
 }
 
-// A patch whose origin is no point of the wire stays, on a path of its own.
+// A patch whose origin is no point of the wire stays where it is, written
+// from the nearest point of the wire on its layer.
 TEST_F(TestWireNormalizer, PatchAwayFromTheWireIsKept)
 {
   buildDriverReceiverNet();
@@ -456,10 +458,19 @@ TEST_F(TestWireNormalizer, PatchAwayFromTheWireIsKept)
                        origin.y() - 35,
                        origin.x() + 100,
                        origin.y() + 35),
-          .alone = true,
+          .alone = false,
       },
   };
   EXPECT_EQ(patchesInWire(wire_), expected);
+}
+
+TEST_F(TestWireNormalizer, PatchOnALayerWithoutWireIsAnError)
+{
+  buildDriverReceiverNet();
+  const Point via_at = createWireWithViaStub();
+  appendPatch("metal3", via_at, {-100, -35, 100, 35});
+
+  EXPECT_THROW(normalizeWireConnectivity(&logger_, block_), std::runtime_error);
 }
 
 // One short at each pin; together with the path edges they close one loop.

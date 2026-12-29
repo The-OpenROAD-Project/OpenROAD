@@ -5,10 +5,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <optional>
 #include <span>
+#include <tuple>
 #include <vector>
 
 #include "connectionGraph.h"
@@ -2101,6 +2103,9 @@ void WireNormalizer::writeNewEncoding(const bool no_convert)
   if (terminals_.empty()) {
     return;
   }
+  if (!no_convert) {
+    anchorPatches();
+  }
 
   net_rule_ = net_->getNonDefaultRule();
   path_rule_ = net_rule_;
@@ -2216,7 +2221,7 @@ void WireNormalizer::writeNewEncoding(const bool no_convert)
   }
 
   if (!no_convert) {
-    writeRemainingPatches();
+    checkPatchesWritten();
     encoder_.end();
   }
 }
@@ -2337,19 +2342,87 @@ void WireNormalizer::writePatchesAt(const int ipt)
   }
 }
 
-void WireNormalizer::writeRemainingPatches()
+void WireNormalizer::anchorPatches()
 {
+  if (patches_.empty()) {
+    return;
+  }
+  using Place = std::tuple<int, int, int>;  // x, y, and layer number
+  std::vector<Place> section_ends;
+  section_ends.reserve(2 * wire_sections_.size());
+  for (const WireSection& section : wire_sections_) {
+    for (const int end : {section.from_idx, section.to_idx}) {
+      const WirePoint& point = wire_points_[end];
+      section_ends.emplace_back(point.x, point.y, point.layer->getNumber());
+    }
+  }
+  std::ranges::sort(section_ends);
+
   for (WirePatch& patch : patches_) {
-    if (patch.written) {
+    const Place place(
+        patch.origin.x(), patch.origin.y(), patch.layer->getNumber());
+    if (std::ranges::binary_search(section_ends, place)) {
       continue;
     }
-    encoder_.newPath(patch.layer, dbWireType::ROUTED);
-    encoder_.addPoint(patch.origin.x(), patch.origin.y());
-    encoder_.addRect(patch.offsets.xMin(),
-                     patch.offsets.yMin(),
-                     patch.offsets.xMax(),
-                     patch.offsets.yMax());
-    patch.written = true;
+    Rect box = patch.offsets;
+    box.moveDelta(patch.origin.x(), patch.origin.y());
+    const int nearest = nearestSectionEnd(box, patch.layer);
+    if (nearest < 0) {
+      logger_->error(ODB,
+                     1115,
+                     "Net {} has a patch on layer {} from the point ({}, {}), "
+                     "and its wire has no point on that layer.",
+                     net_->getConstName(),
+                     patch.layer->getName(),
+                     patch.origin.x(),
+                     patch.origin.y());
+    }
+    const WirePoint& point = wire_points_[nearest];
+    patch.offsets = box;
+    patch.offsets.moveDelta(-point.x, -point.y);
+    patch.origin = {point.x, point.y};
+  }
+  std::ranges::stable_sort(patches_, {}, &WirePatch::origin);
+}
+
+int WireNormalizer::nearestSectionEnd(const Rect& box,
+                                      const dbTechLayer* layer) const
+{
+  int nearest = -1;
+  int64_t nearest_distance = 0;
+  for (const WireSection& section : wire_sections_) {
+    for (const int end : {section.from_idx, section.to_idx}) {
+      const WirePoint& point = wire_points_[end];
+      if (point.layer != layer) {
+        continue;
+      }
+      const int64_t gap_x
+          = std::max({box.xMin() - point.x, point.x - box.xMax(), 0});
+      const int64_t gap_y
+          = std::max({box.yMin() - point.y, point.y - box.yMax(), 0});
+      const int64_t distance = gap_x + gap_y;
+      if (nearest < 0 || distance < nearest_distance) {
+        nearest = end;
+        nearest_distance = distance;
+      }
+    }
+  }
+  return nearest;
+}
+
+void WireNormalizer::checkPatchesWritten() const
+{
+  for (const WirePatch& patch : patches_) {
+    if (!patch.written) {
+      logger_->error(ODB,
+                     1119,
+                     "Net {}: the patch on layer {} from the point ({}, {}) "
+                     "has no place in the normalized wire.",
+                     net_->getConstName(),
+                     patch.layer->getName(),
+                     patch.origin.x(),
+                     patch.origin.y());
+    }
   }
 }
 
