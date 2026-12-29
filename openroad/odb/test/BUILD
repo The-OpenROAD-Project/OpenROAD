@@ -236,7 +236,6 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
-    # pass-fail
     "read_3dbv_fail",
     "read_3dbx_fail",
     "read_def_virtual_invalid",
@@ -256,9 +255,6 @@ ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "Nangate45/Nangate45.lef",
         "Nangate45/Nangate45.pdn.tcl",
@@ -379,8 +375,7 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-# Hierarchical Verilog reused as corpus input by
-# //openroad/dbSta/test:dbsta_hier_conformance.
+# Reused as corpus input by //openroad/dbSta/test:dbsta_hier_conformance.
 filegroup(
     name = "hier_corpus_netlists",
     srcs = ["replace_hier_mod1.v"],
@@ -505,9 +500,6 @@ test_suite(
     ],
 )
 
-# Standalone odbtcl shell (//openroad/odb/src/swig:odbtcl). Runs the scripts from
-# the old test/regression-tcl.sh that still pass; the others use an old
-# read_def signature or data that is no longer in the tree.
 ODBTCL_SCRIPTS = [
     "tcl/01-import_package_test.tcl",
     "tcl/02-read_lef_test.tcl",

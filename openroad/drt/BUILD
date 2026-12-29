@@ -12,9 +12,7 @@ package(
     features = ["layering_check"],
 )
 
-# Abstract service interfaces published through utl::ServiceRegistry.
-# Consumers depend only on these targets, not on //openroad/drt, which keeps
-# them free of the full drt implementation surface.
+# Abstract service interfaces via utl::ServiceRegistry (avoid full //openroad/drt dep).
 cc_library(
     name = "pin_access_service",
     hdrs = ["include/drt/PinAccessService.h"],
@@ -44,7 +42,6 @@ cc_library(
     ],
 )
 
-# The fr* routing database, shared by drt and drc.
 cc_library(
     name = "db",
     srcs = [

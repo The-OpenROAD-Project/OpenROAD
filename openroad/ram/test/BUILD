@@ -50,7 +50,7 @@ PASSFAIL_TESTS = [
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
 
-# Local tests, too slow to run in CI (minutes each); run them by name.
+# Too slow for default CI; run by name.
 MANUAL_TESTS = [
     "banks_asap7",
     "bank_column_layout_asap7",
@@ -60,9 +60,6 @@ MANUAL_TESTS = [
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "helpers.tcl",
         "ram_sim.tcl",
