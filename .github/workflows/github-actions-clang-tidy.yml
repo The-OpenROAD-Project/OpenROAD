@@ -38,17 +38,15 @@ jobs:
 
       - name: Select targets to lint
         id: targets
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "${GITHUB_EVENT_NAME}" = schedule ]; then
             python3 tools/lint/clang_tidy_targets.py --all > lint-targets.txt
           else
             # Only findings on the PR's changed lines are reported, so lint
-            # only the targets that can produce them.
-            python3 tools/lint/clang_tidy_targets.py \
-              "${BASE_SHA}" "${HEAD_SHA}" > lint-targets.txt
+            # only the targets that can produce them. HEAD is the merge
+            # commit; the shallow checkout has no other merge base.
+            python3 tools/lint/clang_tidy_targets.py HEAD^1 HEAD \
+              > lint-targets.txt
           fi
           cat lint-targets.txt
           if [ -s lint-targets.txt ]; then
