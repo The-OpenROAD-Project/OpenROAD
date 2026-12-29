@@ -7,7 +7,7 @@
 // (openroad/gpl/src/gpu/gpuFftBackend.cpp, the Kokkos/KokkosFFT PoissonSolver)
 // through the gpl::FFT public API -- it is only built in the GPU build
 // (--config=gpu; see openroad/gpl/test/BUILD). With the default environment
-// gpl::gpuEnabled() is true, so gpl::FFT's makeFftBackend() selects
+// utl::gpuEnabled() is true, so gpl::FFT's makeFftBackend() selects
 // GpuFftBackend. It runs the GPU FFT on a fixed 16x16 Gaussian density input
 // and checks the resulting electroPhi / electroField against a baked-in
 // reference computed once from the CPU Ooura backend.

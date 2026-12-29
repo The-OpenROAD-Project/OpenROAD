@@ -50,7 +50,7 @@
 #include "gpu/nesterovDeviceContext.h"
 #include "gpu/regionDensityField.h"
 #ifdef ENABLE_GPU
-#include "gpu/gpuRuntime.h"
+#include "utl/GpuRuntime.h"
 #endif
 
 #define REPLACE_SQRT2 1.414213562373095048801L
@@ -1347,7 +1347,7 @@ NesterovBaseCommon::NesterovBaseCommon(
   // The HPWL backend factory then takes a pointer to it; the GPU backend
   // borrows the pool, the CPU backend ignores it.
 #ifdef ENABLE_GPU
-  if (gpuEnabled()) {
+  if (utl::gpuEnabled()) {
     device_state_
         = std::make_unique<DeviceState>(gCellStor_, gPinStor_, gNetStor_);
   }

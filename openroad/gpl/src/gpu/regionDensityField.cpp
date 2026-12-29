@@ -5,10 +5,9 @@
 
 #include <Kokkos_Core.hpp>
 
-#include "gpuRuntime.h"
-#include "kokkosRuntime.h"
 #include "nesterovBase.h"
 #include "regionDensityField_kokkos.h"
+#include "utl/KokkosRuntime.h"
 
 namespace gpl {
 
@@ -26,7 +25,7 @@ void deleteKokkosRegionDensityField(KokkosRegionDensityField* p)
 RegionDensityField::RegionDensityField(const BinGrid& binGrid)
     : kokkos_(new KokkosRegionDensityField(), &deleteKokkosRegionDensityField)
 {
-  ensureKokkosInitialized();
+  utl::ensureKokkosInitialized();
 
   // Identical casts to the former DeviceState::initBinViews so single-region
   // results stay bit-for-bit unchanged.

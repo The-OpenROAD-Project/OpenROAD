@@ -9,9 +9,8 @@
 #include <vector>
 
 #include "deviceState_kokkos.h"
-#include "gpuRuntime.h"
-#include "kokkosRuntime.h"
 #include "nesterovBase.h"
+#include "utl/KokkosRuntime.h"
 
 namespace gpl {
 
@@ -42,7 +41,7 @@ DeviceState::DeviceState(const std::vector<GCell>& gCellStor,
                          const std::vector<GNet>& gNetStor)
     : kokkos_(new KokkosDeviceState(), &deleteKokkosDeviceState)
 {
-  ensureKokkosInitialized();
+  utl::ensureKokkosInitialized();
   buildTopology(gCellStor, gPinStor, gNetStor);
   // Per-inst density views are sized num_insts_ (known now) and are shared
   // across regions (indexed by global gCellStor id). Allocate them here so

@@ -24,10 +24,9 @@
 #include "cellHandleHelpers.h"
 #include "deviceState.h"
 #include "deviceState_kokkos.h"
-#include "gpuRuntime.h"
-#include "kokkosRuntime.h"
 #include "nesterovBase.h"
 #include "point.h"
+#include "utl/KokkosRuntime.h"
 #include "wirelengthOp.h"
 
 namespace gpl {
@@ -55,7 +54,7 @@ GpuWirelengthGradientBackend::~GpuWirelengthGradientBackend() = default;
 
 void GpuWirelengthGradientBackend::updateForce(float wlCoefX, float wlCoefY)
 {
-  ensureKokkosInitialized();
+  utl::ensureKokkosInitialized();
   Impl& s = *impl_;
   // Caller (NesterovBaseCommon::updateWireLengthForceWA) is responsible for
   // refreshing d_pin_cx/cy via DeviceState::syncInstCoordsFromHost +

@@ -5,14 +5,10 @@
 
 #include <Kokkos_Core.hpp>  // NOLINT(misc-include-cleaner): umbrella header
 #include <atomic>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <memory>
 #include <mutex>
-#include <stdexcept>
-#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -20,6 +16,8 @@
 #include "KokkosNldmKernels.hh"
 #include "NldmTemplateTable.hh"
 #include "sta/Transition.hh"
+#include "utl/GpuRuntime.h"
+#include "utl/KokkosRuntime.h"
 
 namespace sta {
 
@@ -30,43 +28,6 @@ using CpuExecSpace
 #ifdef ENABLE_GPU
 using GpuExecSpace = Kokkos::DefaultExecutionSpace;
 #endif
-
-bool isGpuEnvEnabled()
-{
-  static const bool enabled = [] {
-    const char* env = std::getenv("ENABLE_GPU");
-    if (env == nullptr) {
-      return true;
-    }
-    std::string value(env);
-    for (char& c : value) {
-      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return !(value.empty() || value == "0" || value == "off" || value == "false"
-             || value == "no");
-  }();
-  return enabled;
-}
-
-void ensureKokkosInitialized()
-{
-  static std::once_flag once;
-  std::call_once(once, [] {
-    if (Kokkos::is_finalized()) {  // NOLINT(misc-include-cleaner)
-      throw std::runtime_error("Kokkos has already been finalized");
-    }
-    if (Kokkos::is_initialized()) {  // NOLINT(misc-include-cleaner)
-      return;
-    }
-    Kokkos::initialize();  // NOLINT(misc-include-cleaner)
-    std::atexit([] {
-      if (Kokkos::is_initialized()       // NOLINT(misc-include-cleaner)
-          && !Kokkos::is_finalized()) {  // NOLINT(misc-include-cleaner)
-        Kokkos::finalize();              // NOLINT(misc-include-cleaner)
-      }
-    });
-  });
-}
 
 }  // namespace
 
@@ -161,7 +122,7 @@ LevelizedNldmTimer::LevelizedNldmTimer(
   if (backend == TimerBackend::kGpu) {
     impl_->use_gpu = true;
   } else if (backend == TimerBackend::kAuto) {
-    impl_->use_gpu = isGpuEnvEnabled();
+    impl_->use_gpu = utl::gpuEnabled();
   } else {
     impl_->use_gpu = false;
   }
@@ -183,12 +144,12 @@ bool LevelizedNldmTimer::gpuCompiledIn()
 
 bool LevelizedNldmTimer::gpuRuntimeEnabled()
 {
-  return gpuCompiledIn() && isGpuEnvEnabled();
+  return gpuCompiledIn() && utl::gpuEnabled();
 }
 
 void LevelizedNldmTimer::build(const Scene* scene, const MinMax* min_max)
 {
-  ensureKokkosInitialized();
+  utl::ensureKokkosInitialized();
 
   LevelizedGraphHostData host
       = buildLevelizedNldmGraph(impl_->sta, scene, min_max);

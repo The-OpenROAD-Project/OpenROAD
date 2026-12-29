@@ -87,6 +87,7 @@
 #include "tclDecls.h"
 #include "upf/MakeUpf.h"
 #include "utl/ExceptionMaskGuard.h"
+#include "utl/GpuRuntime.h"
 #include "utl/Logger.h"
 #include "utl/MakeLogger.h"
 #include "utl/Progress.h"
@@ -709,6 +710,7 @@ void OpenRoad::setThreadCount(int threads, bool print_info)
   } else if (threads > max_threads) {
     threads = max_threads;
   }
+  const int prev_threads = threads_;
   threads_ = threads;
 
   if (print_info) {
@@ -716,6 +718,16 @@ void OpenRoad::setThreadCount(int threads, bool print_info)
   }
 
   // place limits on tools with threads
+  if (!utl::setKokkosNumThreads(threads_) && threads_ != prev_threads) {
+    logger_->warn(
+        ORD,
+        2070,
+        "Kokkos runtime is already initialized with {} thread(s); "
+        "changing thread count to {} will not resize the default Kokkos "
+        "host pool.",
+        utl::getKokkosPoolThreads(),
+        threads_);
+  }
   sta_->setThreadCount(threads_);
   if (global_router_ != nullptr) {
     global_router_->setNumThreads(threads_);
@@ -733,29 +745,28 @@ void OpenRoad::setThreadCount(int threads, bool print_info)
 
 void OpenRoad::setThreadCount(const char* threads, bool print_info)
 {
-  int max_threads = threads_;  // default, make no changes
+  std::optional<int> max_threads;
 
   if (strcmp(threads, "max") == 0) {
     max_threads = -1;  // -1 is max cores
   } else {
-    bool valid = false;
     try {
       size_t pos = 0;
       const int parsed = std::stoi(threads, &pos);
       // Reject trailing characters such as "4abc" or "8.5".
       if (threads[pos] == '\0') {
         max_threads = parsed;
-        valid = true;
       }
     } catch (const std::logic_error&) {  // invalid_argument or out_of_range
     }
-    if (!valid) {
-      logger_->warn(
-          ORD, 32, "Invalid thread number specification: {}.", threads);
-    }
   }
 
-  setThreadCount(max_threads, print_info);
+  if (!max_threads.has_value()) {
+    logger_->warn(ORD, 32, "Invalid thread number specification: {}.", threads);
+    return;
+  }
+
+  setThreadCount(*max_threads, print_info);
 }
 
 int OpenRoad::getThreadCount()

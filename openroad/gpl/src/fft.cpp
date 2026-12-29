@@ -21,7 +21,8 @@
 
 #ifdef ENABLE_GPU
 #include "gpu/gpuFftBackend.h"
-#include "gpu/gpuRuntime.h"
+#include "utl/GpuRuntime.h"
+#include "utl/KokkosRuntime.h"
 #endif
 
 namespace gpl {
@@ -196,8 +197,8 @@ void CpuFftBackend::solve(BinGridSpan density,
 std::unique_ptr<FftBackend> makeFftBackend(const BackendContext& ctx)
 {
 #ifdef ENABLE_GPU
-  if (gpuEnabled()) {
-    ensureKokkosInitialized();
+  if (utl::gpuEnabled()) {
+    utl::ensureKokkosInitialized();
     return std::make_unique<GpuFftBackend>(ctx.bin_cnt_x,
                                            ctx.bin_cnt_y,
                                            ctx.bin_size_x,

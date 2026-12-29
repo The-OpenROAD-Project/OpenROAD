@@ -1114,7 +1114,7 @@ class NesterovBaseCommon
   // Device-resident state for GPU backends (pin coords + per-net/per-pin
   // buffers; HPWL, WL grad, density gather all read from this).
   // Constructed in the ctor body after gCellStor_ / gPinStor_ / gNetStor_
-  // are populated; null when ENABLE_GPU is off or gpl::gpuEnabled() returns
+  // are populated; null when ENABLE_GPU is off or utl::gpuEnabled() returns
   // false. Must outlive hpwl_backend_ (backend borrows it), so it is
   // declared first and (since C++ destroys members in reverse declaration
   // order) destroyed last.

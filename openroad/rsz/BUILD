@@ -76,6 +76,8 @@ cc_library(
     visibility = ["//openroad/rsz:__subpackages__"],
     deps = [
         ":primal_dual_graph",
+        "//openroad/utl",
+        "//openroad/utl:kokkos_runtime",
         "@kokkos",
         "@openmp",
     ],
@@ -110,6 +112,8 @@ cc_library(
     visibility = ["//openroad/rsz:__subpackages__"],
     deps = [
         ":primal_dual_graph",
+        "//openroad/utl",
+        "//openroad/utl:kokkos_runtime",
         "@kokkos",
         "@openmp",
     ],

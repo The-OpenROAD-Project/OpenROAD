@@ -4,7 +4,7 @@
 // FftBackend — the Strategy interface for the FFT / Poisson density solve.
 // CpuFftBackend (the Ooura DCT) is always available; GpuFftBackend (a Kokkos
 // Poisson solver) is added on an ENABLE_GPU build. makeFftBackend() picks one
-// per process at run time (gpl::gpuEnabled()).
+// per process at run time (utl::gpuEnabled()).
 //
 // This header is plain C++ — no Kokkos, no preprocessor branches — so fft.h
 // can hold a std::unique_ptr<FftBackend> member without learning anything

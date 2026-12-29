@@ -20,7 +20,8 @@
 #ifdef ENABLE_GPU
 #include "gpu/deviceState.h"
 #include "gpu/gpuHpwlBackend.h"
-#include "gpu/gpuRuntime.h"
+#include "utl/GpuRuntime.h"
+#include "utl/KokkosRuntime.h"
 #endif
 
 namespace gpl {
@@ -66,8 +67,8 @@ std::unique_ptr<HpwlBackend> makeHpwlBackend(const BackendContext& ctx)
 #ifdef ENABLE_GPU
   // Concurrent IO placement: the device pipelines hold the IO pin positions
   // fixed, so use the CPU backends.
-  if (gpuEnabled() && !ctx.place_ios_mode) {
-    ensureKokkosInitialized();
+  if (utl::gpuEnabled() && !ctx.place_ios_mode) {
+    utl::ensureKokkosInitialized();
     return std::make_unique<GpuHpwlBackend>(ctx);
   }
 #endif
