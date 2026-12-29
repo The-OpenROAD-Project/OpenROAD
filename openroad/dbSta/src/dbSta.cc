@@ -1588,10 +1588,8 @@ void dbStaCbk::inDbITermPreDisconnect(odb::dbITerm* iterm)
 
 void dbStaCbk::inDbITermPostConnectModNet(odb::dbITerm* iterm)
 {
-  Pin* pin = network_->dbToSta(iterm);
-  network_->connectPinAfter(pin);
   if (iterm->getNet() != nullptr) {
-    sta_->connectModNetPinAfter(pin);
+    sta_->connectModNetPinAfter(network_->dbToSta(iterm));
   }
 }
 
@@ -1628,10 +1626,8 @@ void dbStaCbk::inDbBTermPreDisconnect(odb::dbBTerm* bterm)
 
 void dbStaCbk::inDbBTermPostConnectModNet(odb::dbBTerm* bterm)
 {
-  Pin* pin = network_->dbToSta(bterm);
-  network_->connectPinAfter(pin);
   if (bterm->getNet() != nullptr) {
-    sta_->connectModNetPinAfter(pin);
+    sta_->connectModNetPinAfter(network_->dbToSta(bterm));
   }
 }
 
