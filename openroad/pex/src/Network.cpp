@@ -163,18 +163,12 @@ void Builder::walk(odb::dbWire* wire)
   odb::dbWirePathItr paths;
   odb::dbWirePath path;
   for (paths.begin(wire); paths.getNextPath(path);) {
-    odb::dbWirePathShape shape;
-    bool more = paths.getNextShape(shape);
-    // A path of patches alone, with no terminal, has no node: nothing
-    // would join it to the rest of the network.
-    if (!more && path.iterm == nullptr && path.bterm == nullptr) {
-      continue;
-    }
     source_
         = node(path.iterm, path.bterm, resolve(path.junction_id), path.point);
     odb::Point previous = path.point;
     int last = -1;
-    for (; more; more = paths.getNextShape(shape)) {
+    odb::dbWirePathShape shape;
+    while (paths.getNextShape(shape)) {
       const double shape_resistance = shapeResistance(shape, previous);
       if (max_res_ > 0 && !pending_.empty()
           && sum_ + shape_resistance > max_res_) {

@@ -320,8 +320,7 @@ TEST_F(NetworkTest, Via)
 }
 
 // A patch lies where its wire point does: on the point's node, or on the
-// resistor the point is inside of. One on a path of its own has no place
-// and makes no node.
+// resistor the point is inside of.
 TEST_F(NetworkTest, Patches)
 {
   makeNet(1);
@@ -337,18 +336,13 @@ TEST_F(NetworkTest, Patches)
   encoder.addRect(-70, -200, 70, 200);
   encoder.addPoint(5000, 5000);
   encoder.addITerm(iterms_[0]);
-  encoder.newPath(met1_, odb::dbWireType::ROUTED);
-  encoder.addPoint(9000, 9000);
-  encoder.addRect(-50, -50, 50, 50);
   encoder.end();
   const int at_start = shapeId({-70, -70, 70, 70});
   const int below_via = shapeId({4900, -70, 5100, 70});
   const int above_via = shapeId({4930, -200, 5070, 200});
-  const int alone = shapeId({8950, 8950, 9050, 9050});
   ASSERT_GE(at_start, 0);
   ASSERT_GE(below_via, 0);
   ASSERT_GE(above_via, 0);
-  ASSERT_GE(alone, 0);
 
   const Network network = buildNetwork(net_, Resistance(stack_, tech_), 50);
   ASSERT_EQ(network.nodes.size(), 2);
@@ -364,7 +358,6 @@ TEST_F(NetworkTest, Patches)
   EXPECT_NEAR(network.place(above_via, {5000, 100}).fraction,
               (5 * kMet1PerUm + kViaCut) / resistance,
               1e-12);
-  EXPECT_THROW(network.place(alone, {9000, 9000}), std::out_of_range);
 }
 
 // A point repeated to change its extension makes no shape of its own; a

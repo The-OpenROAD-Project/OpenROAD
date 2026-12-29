@@ -87,9 +87,9 @@ struct Network
 // branch or a short leaves from, and where a path ends; shapes between
 // nodes join in series while their resistance stays within `max_res`
 // ohms (0: every shape is its own resistor). A patch is a shape too, lying
-// where the wire point it is on lies; one on a path of its own has no
-// place. An empty network for a net without a wire. Reads ODB only, so
-// nets may be built in parallel.
+// where the wire point it is on lies; the wire is a normalized one, where
+// no path holds a patch alone. An empty network for a net without a wire.
+// Reads ODB only, so nets may be built in parallel.
 Network buildNetwork(odb::dbNet* net,
                      const Resistance& resistance,
                      double max_res);
