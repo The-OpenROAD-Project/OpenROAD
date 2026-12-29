@@ -21,11 +21,9 @@ exec tclsh $0 ${1+"$@"}
 # Usage: regression [openroad | openroad_test | flow | tool]...
 # where tool is name of an openroad tool (see define_tool_scripts below).
 
-# Directory containing tests.
 set test_dir [file dirname [file normalize [info script]]]
 set openroad_dir [file dirname $test_dir]
 
-# Parse -threads if present
 if { [set idx [lsearch $argv "-threads"]] != -1 } {
   set threads [lindex $argv [expr $idx + 1]]
   set argv [lreplace $argv $idx [expr $idx + 1]]
@@ -55,24 +53,19 @@ proc run_flow_tests { } {
   }
 }
 
-################################################################
-
 set tool_errors 0
 
 if { $argv == {} } {
-  # Run all tool Unit tests
   puts "Nothing specified"
 } else {
   foreach arg $argv {
     set arg [string tolower $arg]
     set matched 0
-    # flow
     if { [string equal -nocase $arg "flow"] } {
       run_flow_tests
       set matched 1
     }
 
-    # <openroad_test>
     set ord_tests {}
     foreach test [group_tests "all"] {
       if { [string match -nocase $arg $test] } {

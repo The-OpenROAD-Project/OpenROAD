@@ -55,12 +55,8 @@ if [[ ${failures} -gt 0 ]]; then
   exit 1
 fi
 
-# Paths in .out files are sandbox-absolute; strip to workspace-relative
-# so reviewdog can match against the PR diff. Keep only
-# `path:line:col: warning|error:` lines, which drops source-context
-# carets, notes, and clang-tidy's header noise. Drop findings against
-# external and generated files (not in any PR diff). `sort -u` dedupes a
-# finding emitted under several cc_library consumers of a shared source.
+# Strip sandbox prefixes to workspace-relative paths for reviewdog, drop
+# external/generated diagnostics, and dedupe shared sources across cc_library consumers.
 printf '%s\0' "${outs[@]}" \
   | xargs -0 cat \
   | sed -E 's|^.*/execroot/_main/||' \

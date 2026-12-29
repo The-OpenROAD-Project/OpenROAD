@@ -132,6 +132,16 @@ void place_macros(const StringToStringMap& keys,
   macro_placer->run(threads, options);
 }
 
+void check_macro_placement(const StringToStringMap& keys,
+                           const StringToStringMap& flags)
+{
+  odb::dbDatabase* db = ord::OpenRoad::openRoad()->getDb();
+  odb::dbBlock* block = db->getChip()->getBlock();
+  const mpl::MacroPlacerOptions options = getOptions(block, keys, flags);
+
+  getMacroPlacer()->checkMacroPlacement(options);
+}
+
 void set_debug(const StringToStringMap& keys,
                const StringToStringMap& flags)
 {

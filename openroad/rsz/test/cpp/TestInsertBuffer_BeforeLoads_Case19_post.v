@@ -4,9 +4,9 @@ module top (in,
  output [6:0] rd_out;
 
  wire net1;
+ wire n1;
  wire tie;
  wire n2;
- wire n1;
 
  BUF_X1 buf (.A(n1),
     .Z(n2));

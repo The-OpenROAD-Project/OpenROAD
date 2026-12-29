@@ -10,8 +10,8 @@
 #include "boost/polygon/polygon.hpp"
 #include "db/gcObj/gcBlockObject.h"
 #include "db/gcObj/gcShape.h"
+#include "drcBaseTypes.h"
 #include "drt_compat.h"
-#include "frBaseTypes.h"
 
 namespace drc {
 class gcNet;
@@ -61,7 +61,7 @@ class gcPin : public gcBlockObject
 
   gcNet* getNet() { return net_; }
   // others
-  frBlockObjectEnum typeId() const override { return gccPin; }
+  gcBlockObjectEnum typeId() const override { return gccPin; }
 
  private:
   std::unique_ptr<gcPolygon> polygon_;

@@ -46,7 +46,6 @@ cc_library(
     ],
 )
 
-# The private rule and report helpers, for the unit tests in test/cpp.
 cc_library(
     name = "ant_internal",
     testonly = True,

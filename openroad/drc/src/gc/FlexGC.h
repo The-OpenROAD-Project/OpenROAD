@@ -11,10 +11,11 @@
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frMarker.h"
 #include "db/tech/frTechObject.h"
+#include "drcBaseTypes.h"
 #include "drt-global.h"
 #include "drt_compat.h"
-#include "frBaseTypes.h"
 #include "frDesign.h"
+#include "gc/GCOptions.h"
 #include "utl/Logger.h"
 
 namespace drc {
@@ -28,7 +29,7 @@ class FlexGCWorker
   // constructors
   FlexGCWorker(frTechObject* techIn,
                utl::Logger* logger,
-               RouterConfiguration* router_cfg,
+               GCOptions options,
                const GCRouteContext* route_ctx = nullptr);
   ~FlexGCWorker();
   // setters

@@ -5,7 +5,6 @@ set -euo pipefail
 DIR="$(dirname $(readlink -f $0))"
 cd "$DIR/../"
 
-# default values, can be overwritten by cmdline args
 buildDir="build"
 if [[ "$OSTYPE" == "linux-gnu"* ]]; then
   numThreads=$(nproc --all)
@@ -139,14 +138,11 @@ fi
 mkdir -p "${buildDir}"
 __logging
 
-# ==============================================================================
-# PRE-COMPILATION SYSTEM CHECKS
-# ==============================================================================
 if [[ -t 1 ]]; then
     RED=$(tput setaf 1)
     GREEN=$(tput setaf 2)
     YELLOW=$(tput setaf 3)
-    NC=$(tput sgr0) # No Color
+    NC=$(tput sgr0)
 else
     RED=''
     GREEN=''
@@ -156,8 +152,6 @@ fi
 
 echo -e "${YELLOW}Running pre-compilation system checks...${NC}"
 
-# Bazel drives its own toolchain and dependencies, so only the launcher
-# (bazelisk preferred, bazel as fallback) needs to be present.
 if command -v bazelisk &> /dev/null; then
     echo -e "${GREEN}[OK] Found bazelisk${NC}"
     bazel_cmd="bazelisk"
@@ -171,16 +165,10 @@ else
 fi
 
 echo -e "${GREEN}All pre-compilation checks passed! Proceeding...${NC}\n"
-# ==============================================================================
 
 echo "[INFO] Using ${numThreads} threads."
-# Build.sh is the install path (ORFS, Docker, packaging). Every build in
-# this repository writes the `git describe --dirty` string into openroad
-# (bazel/stamped_binary.bzl); --config=release adds --stamp for the OpenSTA
-# commit and the man page dates.
-# --config=release already includes --config=opt. Adding --config=opt
-# again repeats its flags (-O3 twice), which changes every compile
-# action key so no action hits the remote cache that CI fills.
+# --config=release includes --config=opt; repeating --config=opt duplicates -O3
+# and changes compile action keys, causing remote cache misses.
 bazelArgs=("--jobs=${numThreads}" "--config=release")
 if [[ "$bazelGpu" == "yes" ]]; then
     bazelArgs+=("--config=gpu")
@@ -191,10 +179,7 @@ else
     bazelArgs+=("--//:platform=gui")
 fi
 "${bazel_cmd}" build "${bazelArgs[@]}" //:openroad
-# Install with the same configuration the binary was built with so the
-# correct platform (gui/cli) artifacts are shipped. install.sh takes the
-# prefix as its first argument, falling back to its own default location
-# when -local/-prefix were not given.
+# Pass the same build flags so //:install ships the matching gui/cli artifacts.
 if [[ -n "${installPrefix}" ]]; then
     "${bazel_cmd}" run "${bazelArgs[@]}" //:install -- "${installPrefix}"
 else

@@ -70,7 +70,8 @@ locally, or keep `--config=opt` to hit CI's cached Linux results; keep
   `bazelisk test //openroad/web/test:npm_lock_test //openroad/web/test:bundle_test`
   for the web checks.
 - Flow tests are tagged `manual`, so `...` skips them; name them
-  explicitly. Each checks `test/<design>_<platform>.metrics_limits`.
+  explicitly. Each checks sign-off invariants against fixed bounds and QoR
+  against `test/<design>_<platform>.metrics_limits`.
 - Jenkins also builds the Docker image on seven Linux distros and
   smoke-tests the binary, which exercises `etc/DependencyInstaller.sh`.
   The `builder` stage accepts an optional `--secret id=bazelrc` holding a

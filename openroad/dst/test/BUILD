@@ -39,8 +39,7 @@ cc_test(
     }),
 )
 
-# TestDistributed is still race-prone, so it is a buildable binary rather than
-# a test and is not part of `bazelisk test //openroad/...`.
+# Race-prone, so a cc_binary: it builds but is not part of `bazelisk test //openroad/...`.
 cc_binary(
     name = "dst_distributed_test",
     testonly = True,
