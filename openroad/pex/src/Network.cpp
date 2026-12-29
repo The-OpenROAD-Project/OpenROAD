@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -206,21 +207,43 @@ void Builder::findPatches(odb::dbWire* wire)
   int junction = -1;
   // A branch's first point is the junction it leaves from.
   bool at_branch_start = false;
+  std::optional<odb::Point> last_point;
   while (true) {
-    switch (decoder.next()) {
+    const odb::dbWireDecoder::OpCode opcode = decoder.next();
+    switch (opcode) {
       case odb::dbWireDecoder::END_DECODE:
         return;
+      case odb::dbWireDecoder::PATH:
+      case odb::dbWireDecoder::SHORT:
+      case odb::dbWireDecoder::VWIRE:
+        last_point.reset();
+        break;
       case odb::dbWireDecoder::JUNCTION:
         junction = decoder.getJunctionValue();
         at_branch_start = true;
+        last_point.reset();
         break;
       case odb::dbWireDecoder::POINT:
-      case odb::dbWireDecoder::POINT_EXT:
-        if (!at_branch_start) {
+      case odb::dbWireDecoder::POINT_EXT: {
+        int x;
+        int y;
+        int extension;
+        if (opcode == odb::dbWireDecoder::POINT) {
+          decoder.getPoint(x, y);
+        } else {
+          decoder.getPoint(x, y, extension);
+        }
+        // A point repeated to change its extension makes no shape: the
+        // point's first op stays the one a patch after it is placed by.
+        const bool repeated = opcode == odb::dbWireDecoder::POINT_EXT
+                              && last_point == odb::Point(x, y);
+        if (!at_branch_start && !repeated) {
           junction = decoder.getJunctionId();
         }
         at_branch_start = false;
+        last_point = odb::Point(x, y);
         break;
+      }
       case odb::dbWireDecoder::VIA:
       case odb::dbWireDecoder::TECH_VIA:
         junction = decoder.getJunctionId();

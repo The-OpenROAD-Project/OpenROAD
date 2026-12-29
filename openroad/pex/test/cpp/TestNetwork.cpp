@@ -367,6 +367,31 @@ TEST_F(NetworkTest, Patches)
   EXPECT_THROW(network.place(alone, {9000, 9000}), std::out_of_range);
 }
 
+// A point repeated to change its extension makes no shape of its own; a
+// patch after it lies where the point is.
+TEST_F(NetworkTest, PatchAfterARepeatedPoint)
+{
+  makeNet(1);
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(met1_, odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addBTerm(bterm_);
+  encoder.addPoint(5000, 0);
+  encoder.addPoint(5000, 0, /*ext=*/100);
+  encoder.addRect(-100, -70, 100, 70);
+  encoder.addPoint(10000, 0);
+  encoder.addITerm(iterms_[0]);
+  encoder.end();
+  const int patch = shapeId({4900, -70, 5100, 70});
+  ASSERT_GE(patch, 0);
+
+  const Network network = buildNetwork(net_, Resistance(stack_, tech_), 50);
+  ASSERT_EQ(network.resistors.size(), 1);
+  EXPECT_EQ(network.place(patch, {5000, 0}).resistor, 0);
+  EXPECT_NEAR(network.place(patch, {5000, 0}).fraction, 0.5, 1e-12);
+}
+
 // A short starts a path at an earlier junction's node.
 TEST_F(NetworkTest, Short)
 {
