@@ -46,6 +46,8 @@ COMPULSORY_TESTS = [
     "orientation_improve1",
     "orientation_improve2",
     "orientation_improve3",
+    "partition_macros",
+    "partition_std_cells",
     "pin_aware_channels_fit",
     "place_macro_already_placed_overlap",
     "place_macro_right_angle_rotation",
@@ -256,6 +258,14 @@ filegroup(
                 "orientation_improve3": [
                     "testcases/orientation_improve1.def",
                     "testcases/orientation_improve1.lef",
+                ],
+                "partition_macros": [
+                    "testcases/macro_only.lef",
+                    "testcases/partition_macros.v",
+                ],
+                "partition_std_cells": [
+                    "testcases/macro_only.lef",
+                    "testcases/partition_std_cells.v",
                 ],
                 "pin_aware_channels_fit": [
                     "testcases/io_constraints1.def",

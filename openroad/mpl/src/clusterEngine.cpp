@@ -994,16 +994,23 @@ void ClusteringEngine::breakLargeFlatCluster(Cluster* parent)
   }
   const int num_other_cluster_vertices = vertex_id;
 
+  // Only the kind of instance that makes the cluster large has weight, so
+  // that the partitioner divides it between the two parts. The other kind
+  // goes where its connections are. Each macro weighs the same, because a
+  // macro much larger than the others cannot be balanced by area.
+  const bool std_cell_split = parent->getLeafStdCells().size() > max_std_cell_;
+
   std::vector<odb::dbInst*> insts;
   odb::PtrMap<odb::dbInst, int> inst_vertex_id_map;
   for (auto& macro : parent->getLeafMacros()) {
     inst_vertex_id_map[macro] = vertex_id++;
-    vertex_weight.push_back(block_->dbuAreaToMicrons(computeArea(macro)));
+    vertex_weight.push_back(std_cell_split ? 0.0f : 1.0f);
     insts.push_back(macro);
   }
   for (auto& std_cell : parent->getLeafStdCells()) {
     inst_vertex_id_map[std_cell] = vertex_id++;
-    vertex_weight.push_back(block_->dbuAreaToMicrons(computeArea(std_cell)));
+    const double area = block_->dbuAreaToMicrons(computeArea(std_cell));
+    vertex_weight.push_back(std_cell_split ? area : 0.0);
     insts.push_back(std_cell);
   }
 
@@ -1062,11 +1069,10 @@ void ClusteringEngine::breakLargeFlatCluster(Cluster* parent)
   const int num_vertices = static_cast<int>(vertex_weight.size());
   std::vector<float> hyperedge_weights(hyperedges.size(), 1.0f);
 
-  // Due to the discrepancy that may exist between the weight of vertices
-  // that represent macros/std cells, the partitioner may fail to meet the
-  // balance constraint. This may cause the output to be completely unbalanced
-  // and lead to infinite partitioning recursion. To handle that, we relax
-  // the constraint until we find a reasonable split.
+  // The partitioner may fail to meet the balance constraint, e.g., an odd
+  // number of macros cannot be divided in half. This may cause the output
+  // to be completely unbalanced and lead to infinite partitioning recursion.
+  // To handle that, we relax the constraint until we find a reasonable split.
   constexpr float balance_constraint_relaxation_factor = 10.0f;
   std::vector<int> solution;
   do {
