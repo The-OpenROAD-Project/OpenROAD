@@ -80,9 +80,6 @@ ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "3dic_external_power_source-em.rptok",
         "3dic_test_data/3dic_check_power_grid_aes_gcd_nangate45.3dbv",

@@ -11,10 +11,6 @@ _GEN_SRCS = [
     "schema_models.py",
 ]
 
-# Regenerate the ODB sources in the source tree:
-#   bazelisk run //openroad/odb/src/codeGenerator:gen
-# It reads the schema and templates from the source tree, and formats the
-# output with the clang-format that //:fmt_cc_test uses.
 py_binary(
     name = "gen",
     srcs = _GEN_SRCS,
