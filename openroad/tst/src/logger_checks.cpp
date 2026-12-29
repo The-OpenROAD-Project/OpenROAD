@@ -15,6 +15,7 @@
 
 #include "gtest/gtest.h"
 #include "utl/Logger.h"
+#include "utl/Metrics.h"
 
 namespace tst {
 
@@ -23,12 +24,12 @@ MetricsCapture::MetricsCapture(utl::Logger& logger) : logger_(logger)
   static std::atomic<int> next_id{0};
   path_ = ::testing::TempDir() + "tst_metrics_" + std::to_string(next_id++)
           + ".json";
-  logger_.addMetricsSink(path_.c_str());
+  logger_.getMetrics()->addSink(path_);
 }
 
 MetricsCapture::~MetricsCapture()
 {
-  logger_.removeMetricsSink(path_.c_str());
+  logger_.getMetrics()->removeSink(path_);
   std::error_code error;
   std::filesystem::remove(path_, error);
   if (error) {
@@ -40,8 +41,8 @@ MetricsCapture::~MetricsCapture()
 std::optional<std::string> MetricsCapture::value(std::string_view name)
 {
   // Removing the sink flushes the recorded metrics to it.
-  logger_.removeMetricsSink(path_.c_str());
-  logger_.addMetricsSink(path_.c_str());
+  logger_.getMetrics()->removeSink(path_);
+  logger_.getMetrics()->addSink(path_);
 
   std::ifstream file(path_);
   const std::string json((std::istreambuf_iterator<char>(file)),

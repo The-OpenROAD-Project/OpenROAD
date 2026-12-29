@@ -34,10 +34,8 @@ std::string readFile(const std::filesystem::path& path)
 boost::json::object parseJsonFile(const std::filesystem::path& path)
 {
   const std::string content = readFile(path);
-  boost::json::parse_options opts;
-  opts.allow_infinity_and_nan = true;
   boost::system::error_code ec;
-  const boost::json::value parsed = boost::json::parse(content, ec, {}, opts);
+  const boost::json::value parsed = boost::json::parse(content, ec);
   EXPECT_FALSE(ec) << "JSON parse error: " << ec.message() << "\n" << content;
   EXPECT_TRUE(parsed.is_object());
   return parsed.as_object();

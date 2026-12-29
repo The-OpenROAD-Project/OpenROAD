@@ -152,6 +152,7 @@ void Logger::finalizeMetrics()
   }
   metrics_finalized_ = true;
 
+  metrics_->clearStage();
   metrics_->flush();
 }
 

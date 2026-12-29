@@ -70,7 +70,7 @@ class Metrics
   template <typename T>
   T get(std::string_view key_name) const;
 
-  const std::list<MetricsEntry>& getMetrics() const { return entries_; };
+  const std::list<MetricsEntry>& getMetrics() const { return entries_; }
   std::list<MetricsEntry> getProcessedMetrics(const std::string& filter
                                               = "") const;
 

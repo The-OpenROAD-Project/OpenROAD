@@ -96,19 +96,19 @@ void metric(const char* metric, const char* value)
 void metric_integer(const char* metric, int64_t value)
 {
   Logger* logger = getLogger();
-  logger->metric(std::string(toStringView(metric)), value);
+  logger->metric(toStringView(metric), value);
 }
 
 void metric_float(const char* metric, const double value)
 {
   Logger* logger = getLogger();
-  logger->metric(std::string(toStringView(metric)), value);
+  logger->metric(toStringView(metric), value);
 }
 
 void metric_float(const char* metric, const char* value)
 {
   Logger* logger = getLogger();
-  const std::string metric_name(toStringView(metric));
+  const std::string_view metric_name = toStringView(metric);
   bool valid = false;
   double parsed = 0.0;
   if (value != nullptr) {

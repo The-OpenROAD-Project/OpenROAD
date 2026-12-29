@@ -36,10 +36,8 @@ std::string readFile(const std::filesystem::path& path)
 
 boost::json::object parseJson(const std::string& json_str)
 {
-  boost::json::parse_options opts;
-  opts.allow_infinity_and_nan = true;
   boost::system::error_code ec;
-  const boost::json::value parsed = boost::json::parse(json_str, ec, {}, opts);
+  const boost::json::value parsed = boost::json::parse(json_str, ec);
   EXPECT_FALSE(ec) << "JSON parse error: " << ec.message() << "\n" << json_str;
   EXPECT_TRUE(parsed.is_object());
   return parsed.as_object();
@@ -341,9 +339,15 @@ TEST(MetricsTest, ProcessedMetricsAndReportFilteringAndAlignment)
   metrics.report("nomatch*");
   EXPECT_EQ(logger.redirectStringEnd(), "");
 
-  // report() with empty filter includes flow__* metrics unprefixed even in a
-  // stage.
+  // report() with an active stage prefixes flow__* logger metrics.
   metrics.pushStage("stage__{}");
+  logger.redirectStringBegin();
+  metrics.report();
+  const std::string staged_report = logger.redirectStringEnd();
+  EXPECT_NE(staged_report.find("stage__flow__warnings__count"),
+            std::string::npos);
+
+  metrics.clearStage();
   logger.redirectStringBegin();
   metrics.report();
   const std::string full_report = logger.redirectStringEnd();
@@ -409,11 +413,9 @@ TEST(MetricsTest, AssembleJsonEscapesSpecialCharactersInKeysAndValues)
   EXPECT_EQ(obj.at(key_slash).as_int64(), 2);
   EXPECT_EQ(obj.at(key_newline).as_int64(), 3);
   EXPECT_EQ(std::string(obj.at(key_braces).as_string()), "ok");
-  EXPECT_TRUE(std::isnan(obj.at("f_nan").as_double()));
-  EXPECT_TRUE(std::isinf(obj.at("f_inf").as_double()));
-  EXPECT_GT(obj.at("f_inf").as_double(), 0.0);
-  EXPECT_TRUE(std::isinf(obj.at("f_ninf").as_double()));
-  EXPECT_LT(obj.at("f_ninf").as_double(), 0.0);
+  EXPECT_EQ(std::string(obj.at("f_nan").as_string()), "NaN");
+  EXPECT_EQ(std::string(obj.at("f_inf").as_string()), "Infinity");
+  EXPECT_EQ(std::string(obj.at("f_ninf").as_string()), "-Infinity");
 }
 
 TEST(MetricsPolicyTest, KeepFirstLiteralAndRegex)

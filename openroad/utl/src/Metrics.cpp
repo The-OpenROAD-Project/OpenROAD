@@ -6,6 +6,7 @@
 #include <fnmatch.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
@@ -172,11 +173,15 @@ void Metrics::flush() const
 std::list<MetricsEntry> Metrics::getProcessedMetrics(
     const std::string& filter) const
 {
-  Metrics copy = *this;
-  copy.clearStage();
+  Metrics copy(logger_);
+  if (!stages_.empty()) {
+    copy.setStage(stages_.top());
+  }
+  copy.entries_ = entries_;
+
   logger_->addLoggerMetrics(&copy);
 
-  auto metrics = copy.entries_;
+  auto metrics = std::move(copy.entries_);
 
   for (const MetricsPolicy& policy : policies_) {
     policy.applyPolicy(metrics);
@@ -207,19 +212,30 @@ void Metrics::report(const std::string& filter) const
 
 std::string Metrics::assembleJSON() const
 {
-  const boost::json::serialize_options serializer_opts{.allow_infinity_and_nan
-                                                       = true};
-
   boost::json::object metrics;
   for (const auto& [key, value] : getProcessedMetrics()) {
-    std::visit([&](const auto& v) { metrics.insert_or_assign(key, v); }, value);
+    std::visit(
+        [&](const auto& v) {
+          if constexpr (std::is_same_v<std::decay_t<decltype(v)>, double>) {
+            if (std::isnan(v)) {
+              metrics.insert_or_assign(key, "NaN");
+            } else if (std::isinf(v)) {
+              metrics.insert_or_assign(key, v < 0 ? "-Infinity" : "Infinity");
+            } else {
+              metrics.insert_or_assign(key, v);
+            }
+          } else {
+            metrics.insert_or_assign(key, v);
+          }
+        },
+        value);
   }
 
   std::ostringstream json;
   json << "{\n";
   for (auto iter = metrics.begin(); iter != metrics.end(); ++iter) {
-    json << '\t' << boost::json::serialize(iter->key(), serializer_opts) << ": "
-         << boost::json::serialize(iter->value(), serializer_opts);
+    json << '\t' << boost::json::serialize(iter->key()) << ": "
+         << boost::json::serialize(iter->value());
     if (std::next(iter) != metrics.end()) {
       json << ',';
     }

@@ -1,5 +1,4 @@
 import json
-import math
 
 import helpers
 import utl
@@ -80,14 +79,19 @@ utl.report_metrics()
 utl.close_metrics(metrics_file)
 helpers.diff_files("metrics.jsonok", metrics_file)
 
-# Verify the written JSON parses cleanly and round-trips escaped keys/values.
+# Verify the written JSON is strict RFC 8259 JSON and round-trips escaped keys/values.
 with open(metrics_file, encoding="utf-8") as f:
-    parsed = json.load(f)
+    parsed = json.load(
+        f,
+        parse_constant=lambda c: (_ for _ in ()).throw(
+            ValueError(f"Non-standard JSON constant: {c}")
+        ),
+    )
 assert parsed["string_escaped"] == escaped_val
 assert parsed[escaped_key] == 7
-assert math.isnan(parsed["float3"])
-assert math.isinf(parsed["float4"]) and parsed["float4"] > 0
-assert math.isinf(parsed["float5"]) and parsed["float5"] < 0
+assert parsed["float3"] == "NaN"
+assert parsed["float4"] == "Infinity"
+assert parsed["float5"] == "-Infinity"
 
 expect_error("UTL-0206", lambda: utl.get_metric_integer("string1"))
 expect_error("UTL-0206", lambda: utl.get_metric_float("integer0"))
