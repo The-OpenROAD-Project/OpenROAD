@@ -19,7 +19,7 @@ TEST(Utl, WarningMetrics)
   // metrics
   {
     utl::Logger logger;
-    logger.addMetricsSink(metrics_filename.c_str());
+    logger.getMetrics()->addSink(metrics_filename.c_str());
 
     // ACTION
     for (int i = 0; i < 10; i++) {

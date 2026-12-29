@@ -59,13 +59,13 @@ void critical(utl::ToolId tool, int id, const char* msg)
 void open_metrics(const char* metrics_filename)
 {
   Logger* logger = getLogger();
-  logger->addMetricsSink(metrics_filename);
+  logger->getMetrics()->addSink(metrics_filename);
 }
 
 void close_metrics(const char* metrics_filename)
 {
   Logger* logger = getLogger();
-  logger->removeMetricsSink(metrics_filename);
+  logger->getMetrics()->removeSink(metrics_filename);
 }
 
 void metric(const char* metric, const char* value)
@@ -95,25 +95,49 @@ void metric_float(const char* metric, const char* value)
 void set_metrics_stage(const char* fmt)
 {
   Logger* logger = getLogger();
-  logger->setMetricsStage(fmt);
+  logger->getMetrics()->setStage(fmt);
 }
 
 void clear_metrics_stage()
 {
   Logger* logger = getLogger();
-  logger->clearMetricsStage();
+  logger->getMetrics()->clearStage();
 }
 
 void push_metrics_stage(const char* fmt)
 {
   Logger* logger = getLogger();
-  logger->pushMetricsStage(fmt);
+  logger->getMetrics()->pushStage(fmt);
 }
 
 std::string pop_metrics_stage()
 {
   Logger* logger = getLogger();
-  return logger->popMetricsStage();
+  return logger->getMetrics()->popStage();
+}
+
+void report_metrics(const char* filter)
+{
+  Logger* logger = getLogger();
+  logger->getMetrics()->report(filter);
+}
+
+std::string get_metric_string(const char* metric)
+{
+  Logger* logger = getLogger();
+  return logger->getMetrics()->get<std::string>(metric);
+}
+
+int64_t get_metric_integer(const char* metric)
+{
+  Logger* logger = getLogger();
+  return logger->getMetrics()->get<int64_t>(metric);
+}
+
+double get_metric_float(const char* metric)
+{
+  Logger* logger = getLogger();
+  return logger->getMetrics()->get<double>(metric);
 }
 
 void suppress_message(utl::ToolId tool, int id)

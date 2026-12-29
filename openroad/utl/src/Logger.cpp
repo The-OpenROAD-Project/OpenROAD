@@ -32,6 +32,7 @@ namespace utl {
 
 Logger::Logger(const char* log_filename, const char* metrics_filename)
 {
+  metrics_ = std::make_unique<Metrics>(this);
   progress_ = std::make_unique<CommandLineProgress>(this);
 
   sinks_.push_back(std::make_shared<spdlog::sinks::stdout_color_sink_mt>());
@@ -46,10 +47,8 @@ Logger::Logger(const char* log_filename, const char* metrics_filename)
   logger_->set_level(spdlog::level::level_enum::debug);
 
   if (metrics_filename) {
-    addMetricsSink(metrics_filename);
+    metrics_->addSink(metrics_filename);
   }
-
-  metrics_policies_ = MetricsPolicy::makeDefaultPolicies();
 
   for (auto& counters : message_counters_) {
     for (auto& counter : counters) {
@@ -69,22 +68,6 @@ Logger::Logger(const char* log_filename, const char* metrics_filename)
 Logger::~Logger()
 {
   finalizeMetrics();
-}
-
-void Logger::addMetricsSink(const char* metrics_filename)
-{
-  metrics_sinks_.emplace_back(metrics_filename);
-}
-
-void Logger::removeMetricsSink(const char* metrics_filename)
-{
-  auto metrics_file = std::ranges::find(metrics_sinks_, metrics_filename);
-  if (metrics_file == metrics_sinks_.end()) {
-    this->error(UTL, 11, "{} is not a metrics file", metrics_filename);
-  }
-  flushMetrics();
-
-  metrics_sinks_.erase(metrics_file);
 }
 
 ToolId Logger::findToolId(const char* tool_name)
@@ -139,52 +122,11 @@ void Logger::removeSink(const spdlog::sink_ptr& sink)
   }
 }
 
-void Logger::setMetricsStage(std::string_view format)
+void Logger::addLoggerMetrics(Metrics* metrics) const
 {
-  if (metrics_stages_.empty()) {
-    metrics_stages_.emplace(format);
-  } else {
-    metrics_stages_.top() = format;
-  }
-}
+  metrics->record("flow__warnings__count", warning_count_.load());
+  metrics->record("flow__errors__count", error_count_.load());
 
-void Logger::clearMetricsStage()
-{
-  std::stack<std::string> new_stack;
-  metrics_stages_.swap(new_stack);
-}
-
-void Logger::pushMetricsStage(std::string_view format)
-{
-  metrics_stages_.emplace(format);
-}
-
-std::string Logger::popMetricsStage()
-{
-  if (!metrics_stages_.empty()) {
-    std::string stage = metrics_stages_.top();
-    metrics_stages_.pop();
-    return stage;
-  }
-  return "";
-}
-
-void Logger::flushMetrics()
-{
-  const std::string json = MetricsEntry::assembleJSON(metrics_entries_);
-
-  for (const std::string& sink_path : metrics_sinks_) {
-    std::ofstream sink_file(sink_path);
-    if (sink_file) {
-      sink_file << json;
-    } else {
-      this->warn(UTL, 10, "Unable to open {} to write metrics", sink_path);
-    }
-  }
-}
-
-void Logger::addWarningMetrics()
-{
   // Add metrics for non-zero warnings
   int warning_type_cnt = 0;
   for (int i = 0; i < ToolId::SIZE; ++i) {
@@ -192,16 +134,15 @@ void Logger::addWarningMetrics()
       if (message_counters_[i][j] > 0
           && message_levels_[i][j] == spdlog::level::warn) {
         warning_type_cnt++;
-        log_metric(
-            // NOLINTNEXTLINE(misc-include-cleaner)
+        metrics->record(
             fmt::format("flow__warnings__count:{}-{:04}", tool_names_[i], j),
-            std::to_string(message_counters_[i][j]));
+            message_counters_[i][j].load());
       }
     }
   }
 
   // Add a metric to report the number of unique warning types
-  log_metric("flow__warnings__type_count", std::to_string(warning_type_cnt));
+  metrics->record("flow__warnings__type_count", warning_type_cnt);
 }
 
 void Logger::finalizeMetrics()
@@ -211,16 +152,7 @@ void Logger::finalizeMetrics()
   }
   metrics_finalized_ = true;
 
-  log_metric("flow__warnings__count", std::to_string(warning_count_));
-  log_metric("flow__errors__count", std::to_string(error_count_));
-
-  addWarningMetrics();
-
-  for (MetricsPolicy policy : metrics_policies_) {
-    policy.applyPolicy(metrics_entries_);
-  }
-
-  flushMetrics();
+  metrics_->flush();
 }
 
 void Logger::suppressMessage(ToolId tool, int id)

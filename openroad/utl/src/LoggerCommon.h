@@ -23,6 +23,10 @@ void set_metrics_stage(const char* fmt);
 void clear_metrics_stage();
 void push_metrics_stage(const char* fmt);
 std::string pop_metrics_stage();
+void report_metrics(const char* filter = "\0");
+std::string get_metric_string(const char* metric);
+int64_t get_metric_integer(const char* metric);
+double get_metric_float(const char* metric);
 void suppress_message(utl::ToolId tool, int id);
 void unsuppress_message(utl::ToolId tool, int id);
 

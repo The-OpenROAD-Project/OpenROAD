@@ -39,6 +39,8 @@
 
 namespace utl {
 
+class Metrics;
+
 class PrometheusMetricsServer;
 class PrometheusRegistry;
 
@@ -189,32 +191,24 @@ class Logger
     exit(EXIT_FAILURE);
   }
 
-  // For logging to the metrics file.  This is a much more restricted
-  // API as we are writing JSON not user messages.
-  // Note: these methods do no escaping so avoid special characters.
+  // For logging to the metrics file.
   template <typename T, typename U = std::enable_if_t<std::is_arithmetic_v<T>>>
-  void metric(const std::string_view metric_name, T value)
+  void metric(const std::string& metric_name, T value)
   {
-    const std::string name = std::string(metric_name);
-    if (std::isinf(value)) {
-      if (value < 0) {
-        metric(name, "-Infinity");
-      } else {
-        metric(name, "Infinity");
-      }
-    } else if (std::isnan(value)) {
-      metric(name, "NaN");
+    using BaseType = std::decay_t<T>;
+    if constexpr (std::is_integral_v<BaseType>) {
+      metrics_->record(metric_name, static_cast<int64_t>(value));
     } else {
-      std::ostringstream oss;
-      oss << std::defaultfloat << std::setprecision(6) << value;
-      log_metric(name, oss.str());
+      metrics_->record(metric_name, static_cast<double>(value));
     }
   }
 
-  void metric(const std::string_view metric, const std::string& value)
+  void metric(const std::string_view metric_name, const std::string& value)
   {
-    log_metric(std::string(metric), '"' + value + '"');
+    metrics_->record(metric_name, value);
   }
+
+  Metrics* getMetrics() const { return metrics_.get(); }
 
   void setDebugLevel(ToolId tool, const char* group, int level);
 
@@ -241,13 +235,6 @@ class Logger
 
   void addSink(spdlog::sink_ptr sink);
   void removeSink(const spdlog::sink_ptr& sink);
-  void addMetricsSink(const char* metrics_filename);
-  void removeMetricsSink(const char* metrics_filename);
-
-  void setMetricsStage(std::string_view format);
-  void clearMetricsStage();
-  void pushMetricsStage(std::string_view format);
-  std::string popMetricsStage();
 
   // interface from sta::Report
   // Redirect output to filename until redirectFileEnd is called.
@@ -273,12 +260,11 @@ class Logger
   Progress* progress() const { return progress_.get(); }
   std::unique_ptr<Progress> swapProgress(Progress* progress);
 
+  void addLoggerMetrics(Metrics* metrics) const;
   void finalizeMetrics();
 
  private:
-  std::vector<std::string> metrics_sinks_;
-  std::list<MetricsEntry> metrics_entries_;
-  std::vector<MetricsPolicy> metrics_policies_;
+  std::unique_ptr<Metrics> metrics_;
 
   std::unique_ptr<Progress> progress_;
 
@@ -318,22 +304,6 @@ class Logger
     }
   }
 
-  void log_metric(const std::string& metric, const std::string& value)
-  {
-    std::string key;
-    if (metrics_stages_.empty()) {
-      key = metric;
-    } else {
-      key = fmt::format(FMT_RUNTIME(metrics_stages_.top()), metric);
-    }
-    metrics_entries_.push_back({std::move(key), value});
-  }
-
-  void flushMetrics();
-  // Add new metrics for non-zero warnings. It also counts the number of
-  // unique warning types.
-  void addWarningMetrics();
-
   void setRedirectSink(std::ostream& sink_stream, bool keep_sinks = false);
   void restoreFromRedirect();
   void assertNoRedirect();
@@ -359,7 +329,6 @@ class Logger
 
   std::vector<spdlog::sink_ptr> sinks_;
   std::shared_ptr<spdlog::logger> logger_;
-  std::stack<std::string> metrics_stages_;
 
   // interface to handle string and file redirections
   std::unique_ptr<std::ostringstream> string_redirect_;
