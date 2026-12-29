@@ -508,7 +508,9 @@ cc_test(
     deps = [
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
+        "//openroad/est",
         "//openroad/grt",
+        "//openroad/grt:groute",
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/sta:opensta_lib",
