@@ -33,9 +33,6 @@ ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS + EXCEPTION_TESTS
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "helpers.tcl",
         "logger_redirection_1.rptok",

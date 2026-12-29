@@ -3,8 +3,8 @@ module multi_sink (clk);
 
  wire clknet_1_1__leaf_clk_regs;
  wire clknet_1_0__leaf_clk_regs;
- wire gclk1;
  wire gclk3;
+ wire gclk1;
  wire gclk4;
  wire splitnet_gclk1_1;
  wire splitnet_gclk3_10;
@@ -173,8 +173,8 @@ module hier_block (clknet_1_1__leaf_clk_regs,
  input clknet_1_1__leaf_clk_regs;
  input clknet_1_0__leaf_clk_regs;
 
- wire gclk2;
  wire gclk5;
+ wire gclk2;
  wire splitnet_gclk2_2;
  wire splitnet_gclk5_3;
  wire splitnet_gclk5_4;

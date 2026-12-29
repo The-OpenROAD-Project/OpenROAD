@@ -6,13 +6,8 @@ load("//test:regression.bzl", "message_srcs")
 
 package(features = ["layering_check"])
 
-# syn IR backend for sv-elab — full library with implementations.
-#
-# The shared sv-elab frontend is pulled in as file lists (@sv-elab's
-# common_srcs/frontend_hdrs) and compiled into this target together with the
-# backend. The frontend's sources include this package's ir.h/backend_builder.h
-# and this backend includes slang_frontend.h, so the two sides must share one
-# compilation unit rather than being split across Bazel modules/targets.
+# Shared sv-elab frontend (@sv-elab//:common_srcs) and this backend mutually
+# include each other's headers, so they must compile in one target.
 cc_library(
     name = "elab",
     srcs = [

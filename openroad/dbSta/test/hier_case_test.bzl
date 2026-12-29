@@ -38,17 +38,14 @@ exec "{runner}" --gtest_filter='{filter}' "$@"
         is_executable = True,
     )
 
-    # A case's metadata travels in the environment, which is part of the test
-    # action's key: editing one case's top module or XFAIL rows invalidates that
-    # case and nothing else. It is not baked into the script above because an
-    # XFAIL symptom is prose, and prose does not survive shell quoting.
+    # Pass metadata via env (part of the test action key) for per-case caching
+    # and to avoid shell-quoting XFAIL prose in the wrapper script.
     env = {"HIER_TOP_OVERRIDES": ctx.attr.top_overrides}
     if ctx.attr.cases:
         env["HIER_CASES"] = ",".join(ctx.attr.cases)
 
-        # Set even when empty: a case with no known failures must not fall back
-        # to the shared manifest, which would put every case back in one cache
-        # bucket. The corpus-wide target leaves it unset and reads the manifest.
+        # Set even when empty so per-case targets do not fall back to the shared
+        # manifest (only the corpus-wide target leaves it unset).
         env["HIER_EXPECTED_FAIL"] = "\n".join(ctx.attr.expected_fail)
 
     return [
@@ -140,10 +137,7 @@ def hier_case_tests(
       The list of generated test target labels.
     """
 
-    # A group that came back empty is a broken data dependency, which is how
-    # these cases went unrun once already. With one target per netlist an empty
-    # group is silent -- there is no target left to report it -- so it has to be
-    # an error here, where the corpus-wide IsLoaded check can no longer see it.
+    # Fail on an empty glob because per-case targets would otherwise silently drop the group.
     if not netlists:
         fail("no netlists for '%s%s'; check the glob" % (name, subdir))
 
@@ -157,9 +151,7 @@ def hier_case_tests(
             name = target,
             cases = [case],
             data = [netlist] + data,
-            # Keyed the way each suite's manifest is: the structural manifest
-            # keeps a subdirectory case's prefix, the conformance manifest keys
-            # every case by its bare file name.
+            # Structural manifests key by subdir/file; conformance manifests key by bare file name.
             expected_fail = expected_fail.get(
                 case,
                 expected_fail.get(file_name, []),

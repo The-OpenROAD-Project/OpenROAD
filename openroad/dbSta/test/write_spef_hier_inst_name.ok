@@ -8,8 +8,8 @@ cell h1 name h1
 cell h1/core/dispatch/ff0 name core/dispatch/ff0
 cell h1/core/dispatch/gclk_inst name core/dispatch/gclk_inst
 net clk name clk
-net h1/childclk name childclk
 net h1/gclk name gclk
+net h1/childclk name childclk
 h1/gclk pin h1/core/dispatch/ff0/CK
 h1/gclk pin h1/core/dispatch/gclk_inst/GCK
 No differences found.

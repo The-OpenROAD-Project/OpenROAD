@@ -38,6 +38,7 @@
 #include "db/tech/frViaDef.h"
 #include "dr/FlexDR.h"
 #include "dr/FlexMazeTypes.h"
+#include "drcBaseTypes.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "frProfileTask.h"
@@ -1291,7 +1292,7 @@ void FlexDRWorker::modAdjCutSpacingCost_fixedObj(const frDesign* design,
         }
         if (!hasViol && lef58con != nullptr) {
           bool center2center = false;
-          if (prl > 0) {
+          if (prl > lef58con->getDefaultPrl()) {
             reqDistSquare = lef58conSpc.second;
           } else {
             reqDistSquare = lef58conSpc.first;
@@ -1455,7 +1456,7 @@ void FlexDRWorker::modInterLayerCutSpacingCost(const odb::Rect& box,
         }
         if (!hasViol && lef58con != nullptr) {
           bool center2center = false;
-          if (prl > 0) {
+          if (prl > lef58con->getDefaultPrl()) {
             reqDistSquare = lef58conSpc.second;
           } else {
             reqDistSquare = lef58conSpc.first;
@@ -1539,6 +1540,9 @@ void FlexDRWorker::modPathCost(drConnFig* connFig,
     }
   } else if (connFig->typeId() == drcPatchWire) {
     auto obj = static_cast<drPatchWire*>(connFig);
+    if (!gridGraph_.hasMazeZIdx(obj->getLayerNum())) {
+      return;
+    }
     frMIdx zIdx = gridGraph_.getMazeZIdx(obj->getLayerNum());
     odb::Rect box = obj->getBBox();
     ndr = connFig->getNet()->getFrNet()->getNondefaultRule();
@@ -1791,6 +1795,7 @@ void FlexDRWorker::writeGCPatchesToDRWorker(
     }
     tmp_pwire->addToNet(net);
     std::unique_ptr<drConnFig> tmp(std::move(tmp_pwire));
+    addPathCost(tmp.get());
     getWorkerRegionQuery().add(tmp.get());
     net->addRoute(std::move(tmp));
   }
@@ -2260,12 +2265,12 @@ void FlexDRWorker::modEolCosts_poly(drc::gcPin* shape,
         low = std::min(edge->low().y(), edge->high().y());
         high = std::max(edge->low().y(), edge->high().y());
         line = edge->low().x();
-        innerDirIsIncreasing = edge->getInnerDir() == frDirEnum::E;
+        innerDirIsIncreasing = edge->getInnerDir() == drc::frDirEnum::E;
       } else {
         low = std::min(edge->low().x(), edge->high().x());
         high = std::max(edge->low().x(), edge->high().x());
         line = edge->low().y();
-        innerDirIsIncreasing = edge->getInnerDir() == frDirEnum::N;
+        innerDirIsIncreasing = edge->getInnerDir() == drc::frDirEnum::N;
       }
       modEolCost(low,
                  high,

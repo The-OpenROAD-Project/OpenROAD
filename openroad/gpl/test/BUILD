@@ -21,16 +21,13 @@ PASSFAIL_TESTS = [
     "thread_count01",
 ]
 
-# GPU-only PASSFAIL regressions, pinned to the GPU code path (ENABLE_GPU=1).
 GPU_TESTS = [
     "region01_gpu",
     "region01_gpu_asym",
 ]
 
-# ENABLE_GPU=0 on a --config=gpu build with CUDA hidden. Each <name>-gpu-off.tcl
-# must stop with GPL-0339 (a GPU build needs a CUDA device even with
-# ENABLE_GPU=0) rather than a raw Kokkos/CUDA error. Maps each test to the
-# Tcl scripts it sources, which :test_resources excludes.
+# Verify ENABLE_GPU=0 without CUDA fails with GPL-0339 instead of a raw Kokkos/CUDA error.
+# Maps each test to extra sourced scripts excluded by :test_resources.
 GPU_OFF_TESTS = {
     "gcd": [],
     "mbff_clock_power_on": [],
@@ -57,9 +54,6 @@ filegroup(
 
 filegroup(
     name = "test_resources",
-    # overly broad glob, could be refined later, but
-    # symlinks are cheap and OpenROAD binary changes, the common
-    # use case is that all tests have to be re-run.
     srcs = glob(
         ["**/*"],
         exclude = [
@@ -94,8 +88,6 @@ filegroup(
     target_compatible_with = GPU_ONLY,
 ) for test_name, sourced_scripts in GPU_OFF_TESTS.items()]
 
-# OpenMP capped below the requested placement thread count: the script asks
-# for two threads, OMP_THREAD_LIMIT allows one. Keeps the GPU_ENV_OFF pin.
 regression_test(
     name = "omp_thread_limit01",
     check_log = False,
@@ -104,15 +96,8 @@ regression_test(
     env = GPU_ENV_OFF | {"OMP_THREAD_LIMIT": "1"},
 )
 
-# Re-run Kokkos-heavy regressions with the non-default host backends
-# (--//bazel/kokkos:backend=serial|threads). The default build only covers
-# openmp. Results must be bit-identical across backends, so the same golden
-# files are used. Covers Nesterov placement and its determinism across thread
-# counts (nesterov_place_test, place_result_test, timing_driven_test, and
-# thread_count01) and MBFF clustering (mbff_test and cluster_flops01). The
-# Threads pool size is fixed by the first placement in a process, so
-# nesterov_place_test's thread-count check runs single-threaded there;
-# thread_count01 starts a fresh process with eight.
+# Exercise non-default Kokkos host backends (serial, threads) against the same goldens;
+# thread_count01 runs in a fresh process because the Threads pool size is fixed per process.
 kokkos_backend_tests(
     tags = ["kokkos_backend"],
     tests = [
@@ -129,8 +114,6 @@ kokkos_backend_tests(
     ],
 )
 
-# ENABLE_GPU=1 overrides the GPU_ENV_OFF default that regression_test()
-# applies to every other test here.
 [regression_test(
     name = test_name,
     check_log = False,
@@ -185,8 +168,6 @@ cc_test(
     ],
 )
 
-# GPU FFT backend unit test (plain C++ TU; the GPU code arrives through
-# //openroad/gpl's :gpl_kokkos dependency under --config=gpu).
 cc_test(
     name = "fft_gpu_test",
     srcs = ["fft_gpu_test.cc"],
@@ -201,8 +182,6 @@ cc_test(
     ],
 )
 
-# GPU wirelength-kernel correctness test. Includes Kokkos-laden headers
-# directly, so the TU itself is compiled as CUDA.
 cc_test(
     name = "wl_gpu_test",
     srcs = ["wl_gpu_test.cc"],

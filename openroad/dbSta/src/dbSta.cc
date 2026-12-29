@@ -31,7 +31,6 @@
 
 #include "DmpCeffLambertWDelayCalc.hh"
 #include "boost/json.hpp"
-#include "boost/json/src.hpp"
 #include "dbSdcNetwork.hh"
 #include "db_sta/dbNetwork.hh"
 #include "odb/PtrSetMap.h"
@@ -60,6 +59,7 @@
 #include "sta/ParasiticsClass.hh"
 #include "sta/Path.hh"
 #include "sta/PortDirection.hh"
+#include "sta/PowerClass.hh"
 #include "sta/Property.hh"
 #include "sta/ReportTcl.hh"
 #include "sta/Sdc.hh"

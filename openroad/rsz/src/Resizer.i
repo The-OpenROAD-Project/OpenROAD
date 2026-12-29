@@ -154,11 +154,14 @@ unbuffer_net_cmd(Net *net)
 }
 
 void
-balance_row_usage_cmd()
+balance_row_usage_cmd(double target_utilization, bool verbose)
 {
   ensureLinked();
   Resizer *resizer = getResizer();
-  resizer->balanceRowUsage();
+  BalanceRowUsageOptions options;
+  options.target_utilization = target_utilization;
+  options.verbose = verbose;
+  resizer->balanceRowUsage(options);
 }
 
 void
