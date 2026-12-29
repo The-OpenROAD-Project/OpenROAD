@@ -570,8 +570,9 @@ TEST_F(MBFFTestFixture, RunParallelMultiChunkDeterministicAndRaceFree)
     void TestBody() override {}
   };
   const auto ref = Env().RunCase(1);
-  EXPECT_EQ(ref.first, (std::map<int, int>{{2, 8}}));
-  EXPECT_EQ(ref.second.size(), 8);
+  // Seven 2-bit trays and two flops left alone.
+  EXPECT_EQ(ref.first, (std::map<int, int>{{1, 2}, {2, 7}}));
+  EXPECT_EQ(ref.second.size(), 9);
   for (const int threads : {8, 16, 8}) {
     EXPECT_EQ(Env().RunCase(threads), ref) << "threads=" << threads;
   }
