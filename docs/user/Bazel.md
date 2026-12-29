@@ -348,11 +348,10 @@ Python extension modules" below for why.
 
 The hierarchy conformance suite (`//openroad/dbSta/test:dbsta_hier_conformance_*`)
 and `//openroad/tst:TestLec` shell out to `kepler-formal`.
-Because `kepler-formal` reports container-overflow errors under ASan, `tst::runLec`
-appends `detect_container_overflow=0` to `ASAN_OPTIONS` for the `kepler-formal`
-subprocess only.
-OpenROAD's own test binaries keep `detect_container_overflow=1` so real OpenROAD
-container-overflow errors are never masked.
+`//openroad/tst:kepler_formal_bin` builds `kepler-formal` in Bazel's `exec`
+configuration so target sanitizers (`--config=asan`, `--config=tsan`,
+`--config=ubsan`) do not instrument the external subprocess while OpenROAD's
+own test binaries keep full sanitizer checks active.
 All test targets that invoke `kepler-formal` carry the `kepler` tag and can be
 skipped for faster sanitizer sweeps with:
 

@@ -16,7 +16,6 @@
 #include <regex>
 #include <sstream>
 #include <string>
-#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -61,32 +60,12 @@ std::string readAll(const std::filesystem::path& path)
                      std::istreambuf_iterator<char>());
 }
 
-// Wraps `value` in single quotes for POSIX sh, escaping embedded single quotes.
-std::string shellSingleQuote(const std::string_view value)
-{
-  std::string quoted = "'";
-  for (const char c : value) {
-    if (c == '\'') {
-      quoted += "'\\''";
-    } else {
-      quoted += c;
-    }
-  }
-  quoted += '\'';
-  return quoted;
-}
-
 // kepler-formal links naja's shared libraries, which a --prefix install puts in
 // a lib/ directory alongside bin/ rather than anywhere the loader searches by
 // default. Point the loader at both so callers do not have to set
 // LD_LIBRARY_PATH by hand. An existing LD_LIBRARY_PATH is preserved, appended
 // after the derived entries.
-//
-// Disable detect_container_overflow for the kepler-formal subprocess only:
-// kepler-formal reports container-overflow errors under ASan, while OpenROAD's
-// own test binary must keep detect_container_overflow=1 so real OpenROAD errors
-// are never masked. Non-ASan kepler-formal binaries ignore ASAN_OPTIONS.
-std::string subprocessEnvPrefix(const std::filesystem::path& binary)
+std::string loaderEnvPrefix(const std::filesystem::path& binary)
 {
   const std::filesystem::path bin_dir
       = std::filesystem::absolute(binary).parent_path();
@@ -97,19 +76,7 @@ std::string subprocessEnvPrefix(const std::filesystem::path& binary)
     paths += ":";
     paths += existing;
   }
-  std::string prefix = "LD_LIBRARY_PATH=" + shellSingleQuote(paths) + " ";
-
-  std::string asan_options;
-  if (const char* existing_asan = std::getenv("ASAN_OPTIONS");
-      existing_asan != nullptr && *existing_asan != '\0') {
-    asan_options = existing_asan;
-    if (asan_options.back() != ':') {
-      asan_options += ':';
-    }
-  }
-  asan_options += "detect_container_overflow=0";
-  prefix += "ASAN_OPTIONS=" + shellSingleQuote(asan_options) + " ";
-  return prefix;
+  return "LD_LIBRARY_PATH='" + paths + "' ";
 }
 
 // Runs `command` capturing stdout and stderr together. Sets `exit_code` to the
@@ -332,11 +299,11 @@ LecOutcome runLec(const std::filesystem::path& gold_v,
   // bazel that would be the sandbox, but anyone running the test binary
   // directly would otherwise find them littering their working tree.
   int exit_code = 0;
-  const std::string stdout_text = capture(
-      "cd " + shellSingleQuote(work_dir.string()) + " && "
-          + subprocessEnvPrefix(binary) + shellSingleQuote(binary.string())
-          + " --config " + shellSingleQuote(outcome.config_path.string()),
-      &exit_code);
+  const std::string stdout_text
+      = capture("cd '" + work_dir.string() + "' && " + loaderEnvPrefix(binary)
+                    + "'" + binary.string() + "' --config '"
+                    + outcome.config_path.string() + "'",
+                &exit_code);
   const std::string log_text = readAll(outcome.log_path);
   const std::string all = stdout_text + log_text;
 

@@ -8,9 +8,6 @@
 
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -155,127 +152,6 @@ TEST(TestLec, ReportsToolErrorForUnparseableNetlist)
   EXPECT_EQ(outcome.result, LecResult::kToolError)
       << toString(outcome.result) << "\n"
       << outcome.detail;
-}
-
-class ScopedEnvVar
-{
- public:
-  explicit ScopedEnvVar(const char* name) : name_(name)
-  {
-    if (const char* current = std::getenv(name_.c_str()); current != nullptr) {
-      saved_ = current;
-    }
-  }
-
-  ~ScopedEnvVar()
-  {
-    if (saved_.has_value()) {
-      setenv(name_.c_str(), saved_->c_str(), /*overwrite=*/1);
-    } else {
-      unsetenv(name_.c_str());
-    }
-  }
-
-  ScopedEnvVar(const ScopedEnvVar&) = delete;
-  ScopedEnvVar& operator=(const ScopedEnvVar&) = delete;
-
- private:
-  std::string name_;
-  std::optional<std::string> saved_;
-};
-
-std::filesystem::path writeAsanProbeScript(const std::string& script_name,
-                                           const std::string& dump_name)
-{
-  const std::filesystem::path script = workDir() / script_name;
-  {
-    std::ofstream out(script);
-    out << "#!/bin/sh\n";
-    out << "if [ \"${ASAN_OPTIONS+x}\" = \"x\" ]; then\n";
-    out << "  printf 'SET:%s\\n' \"$ASAN_OPTIONS\" > '" << dump_name << "'\n";
-    out << "else\n";
-    out << "  printf 'UNSET\\n' > '" << dump_name << "'\n";
-    out << "fi\n";
-    out << "echo 'No difference was found'\n";
-    out << "echo 'checked-output coverage: 100.0%'\n";
-  }
-  std::filesystem::permissions(script,
-                               std::filesystem::perms::owner_all,
-                               std::filesystem::perm_options::replace);
-  return script;
-}
-
-std::string readFile(const std::filesystem::path& path)
-{
-  std::ifstream in(path);
-  return std::string((std::istreambuf_iterator<char>(in)),
-                     std::istreambuf_iterator<char>());
-}
-
-TEST(TestLec, SubprocessDisablesContainerOverflowAndPreservesAsanOptions)
-{
-  ScopedEnvVar saved_kepler("KEPLER_FORMAL");
-  ScopedEnvVar saved_asan("ASAN_OPTIONS");
-
-  const std::string dump_name = "asan_probe_preserved.txt";
-  const std::filesystem::path dump_path = workDir() / dump_name;
-  std::filesystem::remove(dump_path);
-  const std::filesystem::path script
-      = writeAsanProbeScript("fake_kepler_asan_preserved.sh", dump_name);
-
-  setenv("KEPLER_FORMAL", script.c_str(), /*overwrite=*/1);
-  const std::string parent_opts
-      = "detect_leaks=0:detect_container_overflow=1:log_path=/tmp/$HOME/a'b";
-  setenv("ASAN_OPTIONS", parent_opts.c_str(), /*overwrite=*/1);
-
-  const LecOutcome outcome = runLec(
-      "gold.v", "asan_preserved_gate.v", {}, LecMode::kSequential, workDir());
-  ASSERT_EQ(outcome.result, LecResult::kProved) << outcome.detail;
-  EXPECT_EQ(readFile(dump_path),
-            "SET:" + parent_opts + ":detect_container_overflow=0\n");
-
-  const char* parent_asan = std::getenv("ASAN_OPTIONS");
-  ASSERT_NE(parent_asan, nullptr);
-  EXPECT_EQ(std::string(parent_asan), parent_opts);
-}
-
-TEST(TestLec, SubprocessAsanOptionsEdgeCases)
-{
-  ScopedEnvVar saved_kepler("KEPLER_FORMAL");
-  ScopedEnvVar saved_asan("ASAN_OPTIONS");
-
-  const std::string dump_name = "asan_probe_edge.txt";
-  const std::filesystem::path dump_path = workDir() / dump_name;
-  const std::filesystem::path script
-      = writeAsanProbeScript("fake_kepler_asan_edge.sh", dump_name);
-  setenv("KEPLER_FORMAL", script.c_str(), /*overwrite=*/1);
-
-  // Parent unset -> subprocess gets detect_container_overflow=0, parent stays
-  // unset.
-  std::filesystem::remove(dump_path);
-  unsetenv("ASAN_OPTIONS");
-  LecOutcome outcome = runLec(
-      "gold.v", "asan_unset_gate.v", {}, LecMode::kSequential, workDir());
-  ASSERT_EQ(outcome.result, LecResult::kProved) << outcome.detail;
-  EXPECT_EQ(readFile(dump_path), "SET:detect_container_overflow=0\n");
-  EXPECT_EQ(std::getenv("ASAN_OPTIONS"), nullptr);
-
-  // Parent empty -> no leading colon.
-  std::filesystem::remove(dump_path);
-  setenv("ASAN_OPTIONS", "", /*overwrite=*/1);
-  outcome = runLec(
-      "gold.v", "asan_empty_gate.v", {}, LecMode::kSequential, workDir());
-  ASSERT_EQ(outcome.result, LecResult::kProved) << outcome.detail;
-  EXPECT_EQ(readFile(dump_path), "SET:detect_container_overflow=0\n");
-
-  // Parent trailing colon -> no duplicate colon.
-  std::filesystem::remove(dump_path);
-  setenv("ASAN_OPTIONS", "detect_leaks=0:", /*overwrite=*/1);
-  outcome = runLec(
-      "gold.v", "asan_colon_gate.v", {}, LecMode::kSequential, workDir());
-  ASSERT_EQ(outcome.result, LecResult::kProved) << outcome.detail;
-  EXPECT_EQ(readFile(dump_path),
-            "SET:detect_leaks=0:detect_container_overflow=0\n");
 }
 
 }  // namespace
