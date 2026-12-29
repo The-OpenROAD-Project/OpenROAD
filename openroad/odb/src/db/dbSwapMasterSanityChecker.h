@@ -23,11 +23,14 @@ class dbSwapMasterSanityChecker
                             dbModule* src_module,
                             utl::Logger* logger);
 
-  // Run all sanity checks. Returns total number of issues (warn + error).
+  // Run all sanity checks, on the new module and the child modules below
+  // it. Returns total number of issues (warn + error).
   // Calls logger_->error() (throws) if any error-level issue was found.
   int run();
 
  private:
+  // Run the checks below on new_master_ and its children, counting issues.
+  void checkModule();
   void checkStructuralIntegrity();
   void checkPortPinMatching();
   void checkHierNetConnectivity();
@@ -36,6 +39,7 @@ class dbSwapMasterSanityChecker
   void checkHashTableIntegrity();
   void checkNoDanglingObjects();
   void checkCombinationalLoops();
+  void checkChildren();
 
   // Log a warning-level issue (non-fatal)
   template <typename... Args>

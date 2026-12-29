@@ -651,6 +651,27 @@ cc_test(
 )
 
 cc_test(
+    name = "TestSwapArithNested",
+    srcs = ["cpp/TestSwapArithNested.cc"],
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "cpp/TestSwapArithNested.v",
+        "cpp/TestSwapArithNestedBase.v",
+    ],
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestPlacementDensityGrid",
     srcs = ["cpp/TestPlacementDensityGrid.cc"],
     deps = [

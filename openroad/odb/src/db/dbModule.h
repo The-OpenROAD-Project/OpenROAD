@@ -34,6 +34,7 @@ class dbITerm;
 class dbInst;
 class dbModBTerm;
 class dbModInst;
+class dbModITerm;
 class dbModule;
 // User Code End Classes
 
@@ -55,6 +56,7 @@ class _dbModule : public _dbObject
   // Copy and uniquify a given module based on current instance
   using modBTMap = odb::PtrMap<dbModBTerm, dbModBTerm*>;
   using ITMap = odb::PtrMap<dbITerm, dbITerm*>;
+  using MITMap = odb::PtrMap<dbModITerm, dbModITerm*>;
   // (old module, new module) pairs of a copied hierarchy, root first.
   using ModuleMap = std::vector<std::pair<dbModule*, dbModule*>>;
 
@@ -66,19 +68,36 @@ class _dbModule : public _dbObject
   static void copyModulePorts(dbModule* old_module,
                               dbModule* new_module,
                               modBTMap& mod_bt_map);
+  // Copy the child module instances of old_module into new_module, each
+  // with a uniquified copy of its module and that module's ports, and
+  // recurse into them.  The copied modules are appended to module_map and
+  // the copied mod iterms to mit_map.
+  static void copyModuleChildren(dbModule* old_module,
+                                 dbModule* new_module,
+                                 modBTMap& mod_bt_map,
+                                 MITMap& mit_map,
+                                 ModuleMap& module_map);
   static void copyModuleInsts(const ModuleMap& module_map,
                               dbModInst* new_mod_inst,
                               ITMap& it_map);
+  // Copy the mod nets of old_module and connect them to the copied ports,
+  // iterms, and mod iterms.  mit_map is null when child module instances
+  // are not copied; their mod iterms are then left out.
   static void copyModuleModNets(dbModule* old_module,
                                 dbModule* new_module,
                                 modBTMap& mod_bt_map,
-                                ITMap& it_map);
+                                ITMap& it_map,
+                                const MITMap* mit_map);
   static void copyModuleBoundaryIO(dbModule* old_module,
                                    dbModule* new_module,
                                    dbModInst* new_mod_inst);
 
-  // Copy module to child block for future use
+  // Copy module to child block for future use.  Its child module instances
+  // are not copied: a backup of a module that has them is marked with
+  // kChildrenDroppedProperty, and dbModInst::swapMaster refuses it.
   static bool copyToChildBlock(dbModule* module);
+  static constexpr const char* kChildrenDroppedProperty
+      = "replace_hier_children_dropped";
   // User Code End Methods
 
   char* name_;

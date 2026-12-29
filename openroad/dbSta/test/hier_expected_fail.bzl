@@ -1331,14 +1331,6 @@ STRUCTURAL_EXPECTED_FAIL = [
             "wb_sta_reader_attr_before_assign.v",
         ],
     ),
-    structural_xfail(
-        path = "flat",
-        check = "round_trip",
-        symptom = "read_verilog/link_design rejects the input netlist (STA-1390)",
-        netlists = [
-            "structural/wb_dbsta_link_attr_impl_oper_unused.v",
-        ],
-    ),
     # The three constant-width cases that used to live here now round-trip.
     # OpenSTA d2c508dd (parallaxsw/OpenSTA#489) rewrote the size parse in
     # VerilogNetConstant::parseConstant, so neither shape aborts the reader any
@@ -1421,14 +1413,6 @@ STRUCTURAL_EXPECTED_FAIL = [
             "wb_sta_reader_attr_before_assign.v",
         ],
     ),
-    structural_xfail(
-        path = "hier",
-        check = "round_trip",
-        symptom = "read_verilog/link_design rejects the input netlist (STA-1390)",
-        netlists = [
-            "structural/wb_dbsta_link_attr_impl_oper_unused.v",
-        ],
-    ),
     # Same as the flat entry above: the three constant-width cases round-trip
     # since OpenSTA d2c508dd, via STA-2724 for 'b0 / 'd1 and STA-2725 for
     # -1'b1. What is left still throws, from the attribute parser's stoi.
@@ -1484,6 +1468,7 @@ STRUCTURAL_EXPECTED_FAIL = [
         symptom = "a module definition is dropped",
         netlists = [
             "structural/bx_dangling_module_never_instantiated.v",
+            "structural/wb_dbsta_link_attr_impl_oper_unused.v",
             "wb_sta_reader_module_shadows_cell_after.v",
         ],
     ),

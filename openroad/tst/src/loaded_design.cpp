@@ -91,6 +91,9 @@ odb::dbBlock* readVerilogAndLink(const std::string& verilog_path,
 
   ord::dbVerilogNetwork verilog_network(sta);
   sta::VerilogReader verilog_reader(&verilog_network);
+  // As link_design does: keep the Verilog modules after linking, so modules
+  // instantiated nowhere (e.g., arithmetic alternatives) can be linked too.
+  ord::setDbNetworkLinkFunc(&verilog_network, &verilog_reader);
   verilog_reader.read(verilog_path.c_str());
 
   ord::dbLinkDesign(top, &verilog_network, db, logger, hierarchy);
