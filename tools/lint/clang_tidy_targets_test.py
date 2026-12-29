@@ -5,6 +5,7 @@
 
 import json
 import unittest
+from unittest import mock
 
 import clang_tidy_targets as ctt
 
@@ -155,6 +156,17 @@ class SelectTargetsTest(unittest.TestCase):
         self.assertEqual(
             ctt.reaching_sources("m/a.hh", ctt.build_includers(contents, {})), set()
         )
+
+
+class MainTest(unittest.TestCase):
+    def test_fails_without_lint_targets(self):
+        def run(*cmd):
+            return {"git": "openroad/odb/a.cc\0"}.get(cmd[0], "{}" * ("aquery" in cmd))
+
+        argv = ["clang_tidy_targets.py", "base", "head"]
+        with mock.patch.object(ctt, "run", run), mock.patch("sys.argv", argv):
+            with self.assertRaisesRegex(SystemExit, "No lint targets"):
+                ctt.main()
 
 
 class PathTest(unittest.TestCase):

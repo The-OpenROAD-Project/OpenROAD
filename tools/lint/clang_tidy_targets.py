@@ -288,6 +288,9 @@ def main():
         f'kind("({kinds}) rule", {scope})',
     )
     targets, aliases = parse_targets(query, parse_lint_actions(aquery))
+    if not targets:
+        # Without this, CI would skip clang-tidy and pass.
+        sys.exit("::error::No lint targets found in the Bazel output")
     selected, unlinted = select_targets(changed, targets, aliases, read_sources())
     for path in unlinted:
         print(f"::warning::No lint target covers {path}", file=sys.stderr)
