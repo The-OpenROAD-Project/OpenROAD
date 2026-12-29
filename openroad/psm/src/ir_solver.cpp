@@ -1986,6 +1986,7 @@ VoltageVector solve(ConductanceMatrix& g_matrix,
   Eigen::SparseLU<ConductanceMatrix> eigen_solver;
 
   debugPrint(logger, utl::PSM, "solve", 1, "Factorizing the G matrix");
+  g_matrix.makeCompressed();
   eigen_solver.compute(g_matrix);
   if (eigen_solver.info() != Eigen::ComputationInfo::Success) {
     // decomposition failed
@@ -2231,6 +2232,7 @@ void IRSolver::solve(sta::Scene* corner,
   Eigen::SparseLU<ConductanceMatrix> eigen_solver;
 
   debugPrint(logger_, utl::PSM, "solve", 1, "Factorizing the G matrix");
+  g_matrix.makeCompressed();
   eigen_solver.compute(g_matrix);
   if (eigen_solver.info() != Eigen::ComputationInfo::Success) {
     // decomposition failed
