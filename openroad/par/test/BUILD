@@ -100,6 +100,17 @@ cc_test(
 )
 
 cc_test(
+    name = "TestCutOverlay",
+    srcs = ["cpp/TestCutOverlay.cpp"],
+    deps = [
+        "//openroad/par:par_impl",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestILPFixedVertices",
     srcs = ["cpp/TestILPFixedVertices.cpp"],
     deps = [
