@@ -122,7 +122,6 @@ class AbcTest : public tst::Fixture
                    const bool hierarchy = false)
   {
     // Assumes module name is "top" and clock name is "clk"
-    sta::dbNetwork* network = sta_->getDbNetwork();
     ord::dbVerilogNetwork verilog_network(sta_.get());
 
     sta::VerilogReader verilog_reader(&verilog_network);
