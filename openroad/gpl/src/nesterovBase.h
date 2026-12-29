@@ -251,7 +251,7 @@ inline int GCell::dDy() const
 
 // Scale of the WA curvature term in the wirelength preconditioner:
 // sum(w) + kWireLengthCurvatureScale * sum(w_custom * h).
-inline constexpr float kWireLengthCurvatureScale = 2.0f;
+inline constexpr float kWireLengthCurvatureScale = 1.0f;
 
 class GNet
 {
