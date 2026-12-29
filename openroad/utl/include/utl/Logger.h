@@ -39,8 +39,6 @@
 
 namespace utl {
 
-class Metrics;
-
 class PrometheusMetricsServer;
 class PrometheusRegistry;
 
@@ -193,7 +191,7 @@ class Logger
 
   // For logging to the metrics file.
   template <typename T, typename U = std::enable_if_t<std::is_arithmetic_v<T>>>
-  void metric(const std::string& metric_name, T value)
+  void metric(const std::string_view metric_name, T value)
   {
     using BaseType = std::decay_t<T>;
     if constexpr (std::is_integral_v<BaseType>) {

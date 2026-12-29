@@ -330,21 +330,24 @@ T Metrics::get(std::string_view key_name) const
 {
   const auto metric = getStageKey(key_name);
   const auto processed = getProcessedMetrics();
-  for (const auto& [key, value] : std::views::reverse(processed)) {
-    if (metric == key) {
-      if (std::holds_alternative<T>(value)) {
-        return std::get<T>(value);
+  for (const std::string_view& check_name :
+       {std::string_view(metric), key_name}) {
+    for (const auto& [key, value] : std::views::reverse(processed)) {
+      if (check_name == key) {
+        if (std::holds_alternative<T>(value)) {
+          return std::get<T>(value);
+        }
+        logger_->error(UTL,
+                       206,
+                       "Metric {} holds {} not {}.",
+                       check_name,
+                       metricValueTypeName(value),
+                       metricTypeName<T>());
       }
-      logger_->error(UTL,
-                     206,
-                     "Metric {} holds {} not {}.",
-                     metric,
-                     metricValueTypeName(value),
-                     metricTypeName<T>());
     }
   }
 
-  logger_->error(UTL, 207, "Could not find metric {}.", metric);
+  logger_->error(UTL, 207, "Could not find metric {}.", key_name);
 }
 
 template int64_t Metrics::get<int64_t>(std::string_view) const;

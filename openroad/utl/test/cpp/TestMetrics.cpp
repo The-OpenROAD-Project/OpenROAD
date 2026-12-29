@@ -569,5 +569,50 @@ TEST(MetricsTest, AddPolicyAppliesDuringProcessingGetReportAndJson)
   EXPECT_FALSE(obj.contains("drop__x"));
 }
 
+TEST(MetricsTest, GetFallsBackToFullNameWhenStageActive)
+{
+  Logger logger;
+  Metrics metrics(&logger);
+
+  metrics.record("shared", int64_t{1});
+  metrics.record("unprefixed_only", 3.5);
+  metrics.record("type_conflict", int64_t{10});
+
+  metrics.pushStage("s1__{}");
+  metrics.record("from_s1", std::string("val1"));
+  metrics.popStage();
+
+  metrics.pushStage("s2__{}");
+  metrics.record("shared", int64_t{2});
+  metrics.record("type_conflict", std::string("staged_str"));
+
+  // Staged key takes priority over unprefixed key of the same name.
+  EXPECT_EQ(metrics.get<int64_t>("shared"), 2);
+
+  // Full-name fallback works when the staged key is not found.
+  EXPECT_EQ(metrics.get<int64_t>("s2__shared"), 2);
+  EXPECT_DOUBLE_EQ(metrics.get<double>("unprefixed_only"), 3.5);
+  EXPECT_EQ(metrics.get<std::string>("s1__from_s1"), "val1");
+  EXPECT_EQ(metrics.get<int64_t>("flow__warnings__count"), 0);
+
+  // Type mismatch on a staged key errors rather than falling back.
+  logger.redirectStringBegin();
+  EXPECT_THROW((void) metrics.get<int64_t>("type_conflict"),
+               std::runtime_error);
+  EXPECT_NE(logger.redirectStringEnd().find(
+                "Metric s2__type_conflict holds string not int64_t"),
+            std::string::npos);
+
+  // Type mismatch on a fallback full-name key reports the matched key name.
+  logger.redirectStringBegin();
+  EXPECT_THROW((void) metrics.get<int64_t>("s1__from_s1"), std::runtime_error);
+  EXPECT_NE(
+      logger.redirectStringEnd().find("Metric s1__from_s1 holds string not"),
+      std::string::npos);
+
+  // Neither staged nor full name present still fails with UTL-0207.
+  EXPECT_THROW((void) metrics.get<int64_t>("nonexistent"), std::runtime_error);
+}
+
 }  // namespace
 }  // namespace utl
