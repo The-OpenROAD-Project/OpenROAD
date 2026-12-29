@@ -551,17 +551,20 @@ class GlobalRouter
                              GRoute& route,
                              int min_routing_layer,
                              int max_routing_layer);
+  bool needsRemainingGuides(Net* net);
   void connectTopLevelPins(odb::dbNet* db_net, GRoute& route);
   void addRemainingGuides(NetRouteMap& routes,
                           std::vector<Net*>& nets,
                           int min_routing_layer,
                           int max_routing_layer);
-  void connectPadPins(NetRouteMap& routes);
+  void connectPadPins(odb::dbNet* db_net, const Net* net, GRoute& route);
   bool segmentsConnect(const GSegment& seg0,
                        const GSegment& seg1,
                        GSegment& new_seg,
                        const std::map<RoutePt, int>& segs_at_point);
-  void mergeSegments(const std::vector<Pin>& pins, GRoute& route);
+  void mergeSegments(const std::vector<Pin>& pins,
+                     GRoute& route,
+                     bool shrink_to_fit = true);
   bool pinOverlapsWithSingleTrack(const Pin& pin, odb::Point& track_position);
   odb::Point getRectMiddle(const odb::Rect& rect);
   NetRouteMap findRouting(std::vector<Net*>& nets,

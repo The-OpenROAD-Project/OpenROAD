@@ -509,6 +509,7 @@ cc_test(
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/grt",
+        "//openroad/grt:groute",
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/sta:opensta_lib",
