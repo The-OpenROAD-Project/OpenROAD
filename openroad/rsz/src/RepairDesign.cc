@@ -13,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <queue>
 #include <set>
 #include <string>
 #include <unordered_set>
@@ -558,7 +559,73 @@ void RepairDesign::repairDesign(
         markRepairDirtyDrivers(drvr, resize_count_ > prev_resizes, dirty_drvrs);
       }
     }
-    if (!estimate_parasitics_->isDeferringGrtUpdates()) {
+    std::vector<const sta::Net*> recheck_nets;
+    if (estimate_parasitics_->isDeferringGrtUpdates()) {
+      recheck_nets = guard.flushDeferredGrtUpdates();
+    } else {
+      estimate_parasitics_->updateParasitics();
+    }
+    annotations_to_clean_up.unsetAll();
+    if (!recheck_nets.empty()) {
+      // Recheck nets that were estimated under wire-RC Steiner during the
+      // deferred pass now that their batched global routes and GRT RC are live.
+      sta_->ensureLevelized();
+      sta_->findDelays();
+      using WorkItem
+          = std::pair<std::pair<sta::Level, sta::VertexId>, sta::Vertex*>;
+      std::priority_queue<WorkItem> worklist;
+      std::unordered_set<const sta::Vertex*> seen;
+      auto enqueue = [&](sta::Vertex* v) {
+        if (v != nullptr && seen.insert(v).second) {
+          worklist.push({{v->level(), graph_->id(v)}, v});
+        }
+      };
+      for (const sta::Net* net : recheck_nets) {
+        std::unique_ptr<sta::NetConnectedPinIterator> pin_iter(
+            network_->connectedPinIterator(net));
+        while (pin_iter->hasNext()) {
+          const sta::Pin* pin = pin_iter->next();
+          if (network_->isDriver(pin)) {
+            enqueue(graph_->pinDrvrVertex(pin));
+          }
+        }
+      }
+      while (!worklist.empty()) {
+        sta::Vertex* drvr = worklist.top().second;
+        worklist.pop();
+        const int prev_resizes = resize_count_;
+        // Accumulate recheck violations/repairs into the pass totals so nets
+        // caught only after GRT RC is restored are still reported.
+        repairDriver(drvr,
+                     true /* check_slew */,
+                     true /* check_cap */,
+                     true /* check_fanout */,
+                     max_length,
+                     true /* resize_driver */,
+                     nullptr,
+                     repaired_net_count,
+                     slew_violations,
+                     cap_violations,
+                     fanout_violations,
+                     length_violations,
+                     /*delays_valid=*/false);
+        if (resize_count_ > prev_resizes) {
+          if (const sta::Instance* inst = network_->instance(drvr->pin())) {
+            std::vector<const sta::Vertex*> net_drvrs;
+            std::unique_ptr<sta::InstancePinIterator> pin_iter(
+                network_->pinIterator(inst));
+            while (pin_iter->hasNext()) {
+              const sta::Pin* pin = pin_iter->next();
+              if (network_->direction(pin)->isAnyInput()) {
+                collectNetDrivers(pin, /*is_load=*/true, net_drvrs);
+                for (const sta::Vertex* v : net_drvrs) {
+                  enqueue(const_cast<sta::Vertex*>(v));
+                }
+              }
+            }
+          }
+        }
+      }
       estimate_parasitics_->updateParasitics();
     }
   }
@@ -569,8 +636,6 @@ void RepairDesign::repairDesign(
              "skipped delay calc on {} of {} drivers",
              skipped_delay_calc_count_,
              driver_vertices.size());
-
-  annotations_to_clean_up.unsetAll();
 
   printProgress(print_iteration,
                 true,

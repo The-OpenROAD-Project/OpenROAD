@@ -621,5 +621,171 @@ TEST_F(RepairHoldFlowTest, ClockUsedAsDataIsRepaired)
   EXPECT_GE(slack("r2/D", sta::MinMax::min()), 0.0);
 }
 
+class DeferredGrtRepairDesignTest : public RepairDesignFlowTest
+{
+ protected:
+  // Route with GRT layer cap scaled by `grt_cap_scale`, while keeping
+  // placement wire-RC optimistic (`wire_rc_scale`) so deferred Steiner
+  // under-estimates GRT wire load.
+  void routeWithOptimisticWireRc(const double grt_cap_scale,
+                                 const double wire_rc_scale)
+  {
+    odb::dbTech* tech = db_->getTech();
+    const odb::Rect die = block_->getDieArea();
+    odb::dbSite* site = *(*db_->getLibs().begin())->getSites().begin();
+    ASSERT_NE(site, nullptr);
+    const int site_w = site->getWidth();
+    const int site_h = site->getHeight();
+    const int num_sites = die.dx() / site_w;
+    for (int row_y = 0, r = 0; row_y + site_h <= die.dy();
+         row_y += site_h, ++r) {
+      odb::dbRow::create(block_,
+                         ("ROW_" + std::to_string(r)).c_str(),
+                         site,
+                         0,
+                         row_y,
+                         odb::dbOrientType::R0,
+                         odb::dbRowDir::HORIZONTAL,
+                         num_sites,
+                         site_w);
+    }
+    for (int l = 1; l <= 6; ++l) {
+      odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+      ASSERT_NE(layer, nullptr);
+      const int pitch = std::max(layer->getPitch(), 280);
+      odb::dbTrackGrid* grid = odb::dbTrackGrid::create(block_, layer);
+      grid->addGridPatternX(pitch / 2, die.dx() / pitch, pitch);
+      grid->addGridPatternY(pitch / 2, die.dy() / pitch, pitch);
+    }
+    const double base_cap = wire_cap_;
+    const double base_res = wire_res_;
+    wire_cap_ = base_cap * grt_cap_scale;
+    estimateGlobalRouting(/*min_layer=*/2, /*max_layer=*/6);
+    for (sta::Scene* scene : sta_->scenes()) {
+      ep_.setHWireSignalRC(
+          nullptr, scene, base_res * wire_rc_scale, base_cap * wire_rc_scale);
+      ep_.setVWireSignalRC(
+          nullptr, scene, base_res * wire_rc_scale, base_cap * wire_rc_scale);
+    }
+    ASSERT_TRUE(ep_.canDeferGrtUpdates());
+  }
+};
+
+// When a downstream cell upsizes during deferred GRT repair, its fanin net
+// must keep its valid global route and GRT RC rather than falling back to
+// optimistic wire-RC Steiner and hiding a driver violation.
+TEST_F(DeferredGrtRepairDesignTest, KeepsGrtRcOnResizedSinkDuringDeferredPass)
+{
+  loadNangate45();
+  makeEmptyDesign(600, 200);
+  makePort("in", odb::dbIoType::INPUT, 20, 100);
+  makePort("out", odb::dbIoType::OUTPUT, 405, 100);
+  makeCell("u1", "BUF_X4", 20, 100, {{"A", "in"}, {"Z", "n1"}});
+  makeCell("u2", "BUF_X8", 405, 100, {{"A", "n1"}, {"Z", "out"}});
+  wire_res_ *= 0.05;
+  sta_->setSlewLimit(network_->cell(network_->topInstance()),
+                     sta::MinMax::max(),
+                     userTime(0.135),
+                     sta_->cmdMode()->sdc());
+  sta_->setPortExtPinCap(
+      network_->findPort(network_->cell(network_->topInstance()), "out"),
+      sta::RiseFallBoth::riseFall(),
+      sta::MinMaxAll::all(),
+      userCap(700.0),
+      sta_->cmdMode()->sdc());
+  routeWithOptimisticWireRc(/*grt_cap_scale=*/8.0, /*wire_rc_scale=*/0.2);
+
+  ASSERT_EQ(electricalViolations(), 1);
+  const LogicSignature before = logicSignature();
+  repairDesign();
+  EXPECT_EQ(electricalViolations(), 0);
+  EXPECT_NE(block_->findInst("u1")->getMaster()->getName(), "BUF_X4");
+  EXPECT_EQ(logicSignature(), before);
+}
+
+// A fanout-split net whose child nets are buffered under optimistic wire-RC
+// Steiner can still violate once those new nets receive real GRT routes and RC.
+TEST_F(DeferredGrtRepairDesignTest, RechecksBufferedNetUnderGrtRc)
+{
+  loadNangate45();
+  makeEmptyDesign(1400, 200);
+  makePort("in", odb::dbIoType::INPUT, 20, 100);
+  makeCell("u1", "BUF_X1", 20, 100, {{"A", "in"}, {"Z", "n1"}});
+  const int sink_xs[] = {120, 320, 520, 720, 920, 1120};
+  for (int i = 0; i < 6; ++i) {
+    const std::string out_name = "out" + std::to_string(i);
+    const int sink_y = 100 + (i % 2) * 10;
+    makePort(out_name, odb::dbIoType::OUTPUT, sink_xs[i] + 10, sink_y);
+    makeCell("sink" + std::to_string(i),
+             "BUF_X1",
+             sink_xs[i],
+             sink_y,
+             {{"A", "n1"}, {"Z", out_name}});
+  }
+  setMaxFanout(3);
+  routeWithOptimisticWireRc(/*grt_cap_scale=*/12.0, /*wire_rc_scale=*/0.15);
+
+  ASSERT_GT(electricalViolations(), 0);
+  const LogicSignature before = logicSignature();
+  repairDesign();
+  EXPECT_EQ(electricalViolations(), 0);
+  EXPECT_GT(resizer_.repairDesignBufferCount(), 0);
+  EXPECT_EQ(logicSignature(), before);
+}
+
+// Upsizing a driver during the post-flush GRT recheck adds load to its
+// untouched fanin net; the worklist must propagate to that upstream driver.
+TEST_F(DeferredGrtRepairDesignTest, RecheckPropagatesResizeToFaninDriver)
+{
+  loadNangate45();
+  makeEmptyDesign(900, 200);
+  makePort("in", odb::dbIoType::INPUT, 20, 100);
+  makeCell("u0", "BUF_X2", 20, 100, {{"A", "in"}, {"Z", "n0"}});
+  makeCell("u1", "BUF_X4", 213, 100, {{"A", "n0"}, {"Z", "n1"}});
+  const int sink_xs[] = {225, 235, 245, 620, 630, 640};
+  for (int i = 0; i < 6; ++i) {
+    const std::string out_name = "out" + std::to_string(i);
+    const int sink_y = 100 + (i % 2) * 10;
+    makePort(out_name, odb::dbIoType::OUTPUT, sink_xs[i] + 5, sink_y);
+    makeCell("sink" + std::to_string(i),
+             "BUF_X1",
+             sink_xs[i],
+             sink_y,
+             {{"A", "n1"}, {"Z", out_name}});
+  }
+  setMaxFanout(3);
+  wire_res_ *= 0.05;
+  sta_->setSlewLimit(network_->cell(network_->topInstance()),
+                     sta::MinMax::max(),
+                     userTime(0.135),
+                     sta_->cmdMode()->sdc());
+  routeWithOptimisticWireRc(/*grt_cap_scale=*/8.0, /*wire_rc_scale=*/0.15);
+
+  // u0/Z must be clean before repairDesign so n0 is untouched in the main pass.
+  sta_->checkSlewsPreamble();
+  sta_->checkCapacitancesPreamble(sta_->scenes());
+  sta::Slew u0_slew;
+  float u0_lim, u0_slack;
+  const sta::RiseFall* rf = nullptr;
+  const sta::Scene* scene = nullptr;
+  sta_->checkSlew(pin("u0/Z"),
+                  sta_->scenes(),
+                  sta::MinMax::max(),
+                  true,
+                  u0_slew,
+                  u0_lim,
+                  u0_slack,
+                  rf,
+                  scene);
+  ASSERT_GE(u0_slack, 0.0f);
+
+  const LogicSignature before = logicSignature();
+  repairDesign();
+  EXPECT_EQ(electricalViolations(), 0);
+  EXPECT_NE(block_->findInst("u1")->getMaster()->getName(), "BUF_X4");
+  EXPECT_NE(block_->findInst("u0")->getMaster()->getName(), "BUF_X2");
+  EXPECT_EQ(logicSignature(), before);
+}
+
 }  // namespace
 }  // namespace rsz
