@@ -1406,10 +1406,10 @@ TEST_F(TestEstimateParasitics, ParallelUpdateParasiticsGlobalRouting)
   grt_.globalRoute(/*save_guides=*/true);
   ep_.estimateParasitics(ParasiticsSrc::kGlobalRouting);
 
-  auto collectCaps = [&] {
-    std::vector<float> caps;
-    caps.reserve(chain_nets.size());
-    sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+  sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+  auto collectPiModels = [&] {
+    std::vector<std::tuple<float, float, float>> pi_models;
+    pi_models.reserve(chain_nets.size());
     for (sta::Net* net : chain_nets) {
       const sta::Pin* drvr = *db_network_->drivers(net)->begin();
       sta::Parasitic* pi
@@ -1421,11 +1421,12 @@ TEST_F(TestEstimateParasitics, ParallelUpdateParasiticsGlobalRouting)
       if (pi != nullptr) {
         par->piModel(pi, c2, rpi, c1);
       }
-      caps.push_back(c1 + c2);
+      pi_models.emplace_back(c2, rpi, c1);
     }
-    return caps;
+    return pi_models;
   };
 
+  par->deleteParasitics();
   sta_->setThreadCount(1);
   {
     IncrementalParasiticsGuard guard(&ep_);
@@ -1434,8 +1435,10 @@ TEST_F(TestEstimateParasitics, ParallelUpdateParasiticsGlobalRouting)
     }
     guard.update();
   }
-  const std::vector<float> serial_caps = collectCaps();
+  const std::vector<std::tuple<float, float, float>> serial_pi
+      = collectPiModels();
 
+  par->deleteParasitics();
   sta_->setThreadCount(4);
   {
     IncrementalParasiticsGuard guard(&ep_);
@@ -1444,8 +1447,9 @@ TEST_F(TestEstimateParasitics, ParallelUpdateParasiticsGlobalRouting)
     }
     guard.update();
   }
-  const std::vector<float> parallel_caps = collectCaps();
-  EXPECT_EQ(parallel_caps, serial_caps);
+  const std::vector<std::tuple<float, float, float>> parallel_pi
+      = collectPiModels();
+  EXPECT_EQ(parallel_pi, serial_pi);
 }
 
 TEST_F(TestEstimateParasitics,
@@ -1633,10 +1637,10 @@ TEST_F(TestEstimateParasitics,
     guard.update();
   }
 
-  auto collectAllDrvrCaps = [&] {
-    std::vector<float> caps;
-    caps.reserve(all_drvrs.size());
-    sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+  sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+  auto collectAllDrvrPiModels = [&] {
+    std::vector<std::tuple<float, float, float>> pi_models;
+    pi_models.reserve(all_drvrs.size());
     for (const sta::Pin* drvr : all_drvrs) {
       sta::Parasitic* pi
           = par->findPiElmore(drvr, sta::RiseFall::rise(), sta::MinMax::max());
@@ -1647,13 +1651,15 @@ TEST_F(TestEstimateParasitics,
       if (pi != nullptr) {
         par->piModel(pi, c2, rpi, c1);
       }
-      caps.push_back(c1 + c2);
+      pi_models.emplace_back(c2, rpi, c1);
     }
-    return caps;
+    return pi_models;
   };
 
-  const std::vector<float> parallel_caps = collectAllDrvrCaps();
+  const std::vector<std::tuple<float, float, float>> parallel_pi
+      = collectAllDrvrPiModels();
 
+  par->deleteParasitics();
   sta_->setThreadCount(1);
   {
     IncrementalParasiticsGuard guard(&ep_);
@@ -1662,8 +1668,9 @@ TEST_F(TestEstimateParasitics,
     }
     guard.update();
   }
-  const std::vector<float> serial_caps = collectAllDrvrCaps();
-  EXPECT_EQ(parallel_caps, serial_caps);
+  const std::vector<std::tuple<float, float, float>> serial_pi
+      = collectAllDrvrPiModels();
+  EXPECT_EQ(parallel_pi, serial_pi);
 }
 
 }  // namespace
