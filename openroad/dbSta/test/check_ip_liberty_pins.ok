@@ -1,5 +1,7 @@
-[INFO ODB-0227] LEF file: check_ip_liberty_pins.lef, created 1 layers, 8 library cells
+[INFO ODB-0227] LEF file: check_ip_liberty_pins.lef, created 1 layers, 9 library cells
 check_ip lef_lib_cell_missing: PASS
+[INFO CHK-0126] Skipping supply checks for lef_lib_supply_mismatch in library supply_omitted: no pg_pin data.
+check_ip lef_lib_supply_mismatch: PASS
 [WARNING ORD-2002] Liberty cell lef_lib_pin_missing pin Z missing from LEF macro.
 check_ip lef_lib_pins_match: PASS
 check_ip lef_lib_clock_arcs: PASS
@@ -18,15 +20,21 @@ check_ip lef_lib_direction_mismatch: FAIL
 [WARNING CHK-0123] Pin lef_lib_area_mismatch/A has no timing arcs in Liberty cell lef_lib_area_mismatch
 [ERROR CHK-0003] IP Check failed with 2 warnings
 check_ip lef_lib_area_mismatch: FAIL
+[INFO CHK-0126] Skipping supply checks for lef_lib_no_timing in library check_ip_liberty_pins: no pg_pin data.
 [WARNING CHK-0123] Pin lef_lib_no_timing/A has no timing arcs in Liberty cell lef_lib_no_timing
 [WARNING CHK-0123] Pin lef_lib_no_timing/Z has no timing arcs in Liberty cell lef_lib_no_timing
 [WARNING CHK-0123] Pin lef_lib_no_timing/CK has no timing arcs in Liberty cell lef_lib_no_timing
 [ERROR CHK-0003] IP Check failed with 3 warnings
 check_ip lef_lib_no_timing: FAIL
+[WARNING CHK-0124] LEF POWER pin lef_lib_voltage_only/VDD: pg_pin missing pg_type in Liberty library check_ip_liberty_pins.
+[WARNING CHK-0124] LEF GROUND pin lef_lib_voltage_only/VSS: cannot determine pin type in Liberty library check_ip_liberty_pins.
+[ERROR CHK-0003] IP Check failed with 2 warnings
+check_ip lef_lib_voltage_only: FAIL
+[INFO CHK-0126] Skipping supply checks for lef_lib_supply_mismatch in library supply_omitted: no pg_pin data.
 [WARNING CHK-0125] Pin lef_lib_supply_mismatch/VDD supply mismatch (LEF POWER, Liberty primary_ground) in library check_ip_liberty_pins.
 [WARNING CHK-0125] Pin lef_lib_supply_mismatch/VSS[0] supply mismatch (LEF GROUND, Liberty backup_power) in library check_ip_liberty_pins.
-[WARNING CHK-0124] LEF POWER pin lef_lib_supply_mismatch/VDDIO requires a Liberty pg_pin with a pg_type in library check_ip_liberty_pins.
-[WARNING CHK-0124] LEF GROUND pin lef_lib_supply_mismatch/VSSIO requires a Liberty pg_pin with a pg_type in library check_ip_liberty_pins.
-[WARNING CHK-0124] LEF POWER pin lef_lib_supply_mismatch/VDDA requires a Liberty pg_pin with a pg_type in library check_ip_liberty_pins.
+[WARNING CHK-0124] LEF POWER pin lef_lib_supply_mismatch/VDDIO: missing pg_pin in Liberty library check_ip_liberty_pins.
+[WARNING CHK-0124] LEF GROUND pin lef_lib_supply_mismatch/VSSIO: signal pin instead of pg_pin in Liberty library check_ip_liberty_pins.
+[WARNING CHK-0124] LEF POWER pin lef_lib_supply_mismatch/VDDA: pg_pin missing pg_type in Liberty library check_ip_liberty_pins.
 [ERROR CHK-0003] IP Check failed with 5 warnings
 check_ip lef_lib_supply_mismatch: FAIL

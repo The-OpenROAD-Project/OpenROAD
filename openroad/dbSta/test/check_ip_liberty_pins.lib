@@ -89,10 +89,6 @@ library (check_ip_liberty_pins) {
       direction : input;
       clock : true;
     }
-    pg_pin (VDD) {
-      pg_type : primary_power;
-      voltage_name : VDD;
-    }
   }
 
   cell (lef_lib_clock_arcs) {
@@ -126,6 +122,15 @@ library (check_ip_liberty_pins) {
     pg_pin (VDD) {
       pg_type : primary_power;
       voltage_name : VDD;
+    }
+  }
+
+  cell (lef_lib_voltage_only) {
+    area : 1;
+    pg_pin (VDD) {
+      voltage_name : VDD;
+    }
+    pin (VSS) {
     }
   }
 

@@ -17,6 +17,9 @@ proc report_check_ip { master_name } {
 # Without any Liberty loaded, the Liberty checks are skipped.
 report_check_ip lef_lib_cell_missing
 
+read_liberty check_ip_liberty_pins.no_pg.lib
+report_check_ip lef_lib_supply_mismatch
+
 read_liberty check_ip_liberty_pins.lib
 
 report_check_ip lef_lib_pins_match
@@ -26,5 +29,6 @@ report_check_ip lef_lib_cell_missing
 report_check_ip lef_lib_direction_mismatch
 report_check_ip lef_lib_area_mismatch
 report_check_ip lef_lib_no_timing
+report_check_ip lef_lib_voltage_only
 read_liberty check_ip_liberty_pins.good.lib
 report_check_ip lef_lib_supply_mismatch

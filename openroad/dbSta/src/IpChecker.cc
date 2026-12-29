@@ -106,6 +106,27 @@ static std::vector<LibertyCell*> findMatchingLibertyCells(
   return cells;
 }
 
+static void removeCellsWithoutPgPins(std::vector<LibertyCell*>& cells,
+                                     utl::Logger* logger)
+{
+  std::erase_if(cells, [logger](const LibertyCell* cell) {
+    LibertyCellPortIterator ports(cell);
+    while (ports.hasNext()) {
+      const LibertyPort* port = ports.next();
+      // OpenSTA retains voltage_name even when a pg_pin lacks pg_type.
+      if (port->isPwrGnd() || !port->voltageName().empty()) {
+        return false;
+      }
+    }
+    logger->info(utl::CHK,
+                 126,
+                 "Skipping supply checks for {} in library {}: no pg_pin data.",
+                 cell->name(),
+                 cell->libertyLibrary()->name());
+    return true;
+  });
+}
+
 static const LibertyPort* findLibertySupplyPort(const LibertyCell* cell,
                                                 std::string_view pin_name)
 {
@@ -126,13 +147,20 @@ static bool checkLibertySupplyPin(const odb::dbMTerm* mterm,
   const auto& library = cell->libertyLibrary()->name();
   const odb::dbSigType sig_type = mterm->getSigType();
   if (port == nullptr || !port->isPwrGnd()) {
+    const char* reason = "missing pg_pin";
+    if (port != nullptr && !port->voltageName().empty()) {
+      reason = "pg_pin missing pg_type";
+    } else if (port != nullptr) {
+      reason = port->direction()->isUnknown() ? "cannot determine pin type"
+                                              : "signal pin instead of pg_pin";
+    }
     logger->warn(utl::CHK,
                  124,
-                 "LEF {} pin {}/{} requires a Liberty pg_pin with a pg_type in "
-                 "library {}.",
+                 "LEF {} pin {}/{}: {} in Liberty library {}.",
                  sig_type.getString(),
                  mterm->getMaster()->getName(),
                  pin_name,
+                 reason,
                  library);
     return false;
   }
@@ -897,7 +925,7 @@ void IpChecker::checkLibertyPins(odb::dbMaster* master)
   }
 
   const std::string master_name = master->getName();
-  const auto cells = findMatchingLibertyCells(*lib_iter, master_name);
+  auto cells = findMatchingLibertyCells(*lib_iter, master_name);
   if (cells.empty()) {
     logger_->warn(
         utl::CHK, 120, "LEF macro {} missing Liberty cell", master_name);
@@ -927,8 +955,13 @@ void IpChecker::checkLibertyPins(odb::dbMaster* master)
     }
   }
 
+  bool first_supply = true;
   for (odb::dbMTerm* mterm : master->getMTerms()) {
     if (mterm->getSigType().isSupply()) {
+      if (first_supply) {
+        removeCellsWithoutPgPins(cells, logger_);
+        first_supply = false;
+      }
       for (const LibertyCell* cell : cells) {
         if (!checkLibertySupplyPin(mterm, cell, logger_)) {
           warning_count_++;
