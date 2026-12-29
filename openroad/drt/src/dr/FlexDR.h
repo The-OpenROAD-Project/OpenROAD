@@ -1234,6 +1234,5 @@ class FlexDRWorker
   friend class boost::serialization::access;
   friend class EndBatchTest;
   friend class InterLayerCutSpacingTest;
-  friend class GCPatchCostTest;
 };
 }  // namespace drt

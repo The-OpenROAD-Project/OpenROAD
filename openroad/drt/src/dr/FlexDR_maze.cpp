@@ -1540,9 +1540,6 @@ void FlexDRWorker::modPathCost(drConnFig* connFig,
     }
   } else if (connFig->typeId() == drcPatchWire) {
     auto obj = static_cast<drPatchWire*>(connFig);
-    if (!gridGraph_.hasMazeZIdx(obj->getLayerNum())) {
-      return;
-    }
     frMIdx zIdx = gridGraph_.getMazeZIdx(obj->getLayerNum());
     odb::Rect box = obj->getBBox();
     ndr = connFig->getNet()->getFrNet()->getNondefaultRule();
@@ -1795,7 +1792,6 @@ void FlexDRWorker::writeGCPatchesToDRWorker(
     }
     tmp_pwire->addToNet(net);
     std::unique_ptr<drConnFig> tmp(std::move(tmp_pwire));
-    addPathCost(tmp.get());
     getWorkerRegionQuery().add(tmp.get());
     net->addRoute(std::move(tmp));
   }
