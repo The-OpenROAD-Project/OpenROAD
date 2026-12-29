@@ -389,6 +389,84 @@ TEST_F(WireReadTest, PathTurnsAtPointsWithExtensions)
   EXPECT_EQ(routerBoxes(net), wireBoxes());
 }
 
+// The extension at a corner applies to the segment that leaves it, whichever
+// way the segment that reaches it runs.
+TEST_F(WireReadTest, TurnsAfterSegmentsTowardLowerCoordinates)
+{
+  odb::dbTechLayer* m1 = db_tech->findLayer("m1");
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(1000, 0);
+  encoder.addPoint(0, 0, /*ext=*/0);
+  encoder.addPoint(0, 1000);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(5000, 0, /*ext=*/0);
+  encoder.addPoint(4000, 0);
+  encoder.addPoint(4000, 1000);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(8000, 1000);
+  encoder.addPoint(8000, 0, /*ext=*/0);
+  encoder.addPoint(9000, 0);
+  encoder.end();
+
+  const frNet* net = read();
+  EXPECT_EQ(net->getShapes().size(), 6);
+  EXPECT_EQ(routerBoxes(net), wireBoxes());
+}
+
+// A point repeated with an extension gives it to the segment that follows,
+// and one repeated without takes the extension away again.
+TEST_F(WireReadTest, RepeatedPointsChangeTheExtension)
+{
+  odb::dbTechLayer* m1 = db_tech->findLayer("m1");
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addTechVia(via12_);
+  encoder.addPoint(0, 0, /*ext=*/0);
+  encoder.addPoint(1000, 0);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(3000, 0);
+  encoder.addTechVia(via12_);
+  encoder.addPoint(3000, 0, /*ext=*/0);
+  encoder.addPoint(3000, 1000);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(6000, 0);
+  encoder.addPoint(7000, 0, /*ext=*/0);
+  encoder.addPoint(7000, 0);
+  encoder.addPoint(7000, 1000);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(9000, 0);
+  encoder.addPoint(9000, 1000, /*ext=*/0);
+  encoder.addPoint(9000, 1000);
+  encoder.addPoint(10000, 1000);
+  encoder.end();
+
+  const frNet* net = read();
+  EXPECT_EQ(net->getShapes().size(), 6);
+  EXPECT_EQ(net->getVias().size(), 2);
+  EXPECT_EQ(routerBoxes(net), wireBoxes());
+}
+
+// A point repeated where no extension is in force is a segment of no
+// length.
+TEST_F(WireReadTest, RepeatedPointWithoutAnExtensionIsASegment)
+{
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(db_tech->findLayer("m1"), odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addPoint(1000, 0);
+  encoder.addPoint(1000, 0);
+  encoder.end();
+
+  const frNet* net = read();
+  EXPECT_EQ(net->getShapes().size(), 2);
+  EXPECT_EQ(routerBoxes(net), wireBoxes());
+}
+
 // A patch is placed from the point it follows, on the layer the wire is
 // on there, and several patches may follow one point.
 TEST_F(WireReadTest, PatchesFollowTheirPoints)

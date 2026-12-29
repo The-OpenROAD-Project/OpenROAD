@@ -711,7 +711,7 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
   std::string shape;
   bool hasBeginPoint = false;
   bool hasEndPoint = false;
-  bool orthogonal_conn = false;
+  bool continues_from_end = false;
   bool beginInVia = false;
   frCoord beginX = -1;
   frCoord beginY = -1;
@@ -739,9 +739,10 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
     while (pathId != odb::dbWireDecoder::END_DECODE) {
       // for each path start
       // when previous connection has a different direction of the current
-      // connection, use the last end point as the new begin point. it avoids
-      // missing segments between the connections with different directions.
-      if (orthogonal_conn) {
+      // connection, or its end point is repeated, use the last end point as
+      // the new begin point. it avoids missing segments between the
+      // connections with different directions.
+      if (continues_from_end) {
         hasBeginPoint = true;
         beginX = endX;
         beginY = endY;
@@ -758,7 +759,7 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
       shape = "";
       hasEndPoint = false;
       beginInVia = false;
-      orthogonal_conn = false;
+      continues_from_end = false;
       endX = -1;
       endY = -1;
       endExt = -1;
@@ -777,24 +778,32 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
             }
             break;
           case odb::dbWireDecoder::POINT:
-            if (!hasBeginPoint) {
-              decoder.getPoint(beginX, beginY);
-              hasBeginPoint = true;
+          case odb::dbWireDecoder::POINT_EXT: {
+            frCoord x, y;
+            frCoord ext = -1;
+            if (pathId == odb::dbWireDecoder::POINT) {
+              decoder.getPoint(x, y);
             } else {
-              decoder.getPoint(endX, endY);
-              endExt = -1;
+              decoder.getPoint(x, y, ext);
+            }
+            if (!hasBeginPoint) {
+              beginX = x;
+              beginY = y;
+              beginExt = ext;
+              hasBeginPoint = true;
+            } else if (!hasEndPoint && x == beginX && y == beginY
+                       && (ext != -1 || beginExt != -1)) {
+              // The begin point repeated sets the extension of the segment
+              // that follows, or takes it away again.
+              beginExt = ext;
+            } else {
+              endX = x;
+              endY = y;
+              endExt = ext;
               hasEndPoint = true;
             }
             break;
-          case odb::dbWireDecoder::POINT_EXT:
-            if (!hasBeginPoint) {
-              decoder.getPoint(beginX, beginY, beginExt);
-              hasBeginPoint = true;
-            } else {
-              decoder.getPoint(endX, endY, endExt);
-              hasEndPoint = true;
-            }
-            break;
+          }
           case odb::dbWireDecoder::VIA:
             viaName = std::string(decoder.getVia()->getName());
             layerName = decoder.getLayer()->getName();
@@ -845,12 +854,14 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
           }
           bool curr_conn_vertical = beginX == endX;
           bool next_conn_vertical = endX == x;
-          orthogonal_conn = curr_conn_vertical != next_conn_vertical;
+          const bool end_repeated = x == endX && y == endY;
+          continues_from_end
+              = end_repeated || curr_conn_vertical != next_conn_vertical;
         }
 
         if ((int) pathId <= 3 || pathId == odb::dbWireDecoder::TECH_VIA
             || pathId == odb::dbWireDecoder::VIA
-            || pathId == odb::dbWireDecoder::END_DECODE || orthogonal_conn) {
+            || pathId == odb::dbWireDecoder::END_DECODE || continues_from_end) {
           if (hasEndPoint) {
             nextX = endX;
             nextY = endY;
@@ -871,9 +882,13 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
       if (hasEndPoint) {
         netIn->setHasInitialRouting(true);
         auto tmpP = std::make_unique<frPathSeg>();
+        // The extensions at the segment's low and high ends; endExt stays
+        // that of the end point, for a segment that continues from it.
+        frCoord ext_lo = beginExt;
+        frCoord ext_hi = endExt;
         if (beginX > endX || beginY > endY) {
           tmpP->setPoints(odb::Point(endX, endY), odb::Point(beginX, beginY));
-          std::swap(beginExt, endExt);
+          std::swap(ext_lo, ext_hi);
         } else {
           tmpP->setPoints(odb::Point(beginX, beginY), odb::Point(endX, endY));
         }
@@ -894,9 +909,9 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
         auto defaultEndExt = width / 2;
 
         frEndStyleEnum tmpBeginEnum;
-        if (beginExt == -1) {
+        if (ext_lo == -1) {
           tmpBeginEnum = frcExtendEndStyle;
-        } else if (beginExt == 0) {
+        } else if (ext_lo == 0) {
           tmpBeginEnum = frcTruncateEndStyle;
         } else {
           tmpBeginEnum = frcVariableEndStyle;
@@ -904,9 +919,9 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
         frEndStyle tmpBeginStyle(tmpBeginEnum);
 
         frEndStyleEnum tmpEndEnum;
-        if (endExt == -1) {
+        if (ext_hi == -1) {
           tmpEndEnum = frcExtendEndStyle;
-        } else if (endExt == 0) {
+        } else if (ext_hi == 0) {
           tmpEndEnum = frcTruncateEndStyle;
         } else {
           tmpEndEnum = frcVariableEndStyle;
@@ -917,10 +932,10 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
         tmpSegStyle.setWidth(styleWidth);
         tmpSegStyle.setBeginStyle(
             tmpBeginStyle,
-            tmpBeginEnum == frcExtendEndStyle ? defaultBeginExt : beginExt);
+            tmpBeginEnum == frcExtendEndStyle ? defaultBeginExt : ext_lo);
         tmpSegStyle.setEndStyle(
             tmpEndStyle,
-            tmpEndEnum == frcExtendEndStyle ? defaultEndExt : endExt);
+            tmpEndEnum == frcExtendEndStyle ? defaultEndExt : ext_hi);
         tmpP->setStyle(tmpSegStyle);
         netIn->addShape(std::move(tmpP));
       }
