@@ -414,8 +414,9 @@ Master* Network::addMaster(odb::dbMaster* db_master,
     if (dir == odb::dbMasterEdgeType::TOP
         || dir == odb::dbMasterEdgeType::BOTTOM) {
       if (edge->getRangeBegin() != -1) {
-        edge_rect.set_xlo(edge_rect.xMin() + edge->getRangeBegin());
-        edge_rect.set_xhi(edge_rect.xMin() + edge->getRangeEnd());
+        const int x_min = edge_rect.xMin();
+        edge_rect.set_xlo(x_min + edge->getRangeBegin());
+        edge_rect.set_xhi(x_min + edge->getRangeEnd());
       }
     } else {
       auto dy = edge_rect.dy();
@@ -437,7 +438,7 @@ Master* Network::addMaster(odb::dbMaster* db_master,
     const auto edge_type_idx = drc_engine->getEdgeTypeIdx(edge->getEdgeType());
     if (edge_type_idx != -1) {
       // consider only edge types defined in the spacing table
-      master->addEdge(dpl::MasterEdge(edge_type_idx, edge_rect));
+      master->addEdge(dpl::MasterEdge(edge_type_idx, edge_rect, dir));
     }
   }
   const auto default_edge_type_idx = drc_engine->getEdgeTypeIdx("DEFAULT");
@@ -450,7 +451,7 @@ Master* Network::addMaster(odb::dbMaster* db_master,
     const auto parent_seg = getBoundarySegment(bbox, dir);
     const auto default_segs = difference(parent_seg, typed_segs[dir]);
     for (const auto& seg : default_segs) {
-      master->addEdge(dpl::MasterEdge(default_edge_type_idx, seg));
+      master->addEdge(dpl::MasterEdge(default_edge_type_idx, seg, dir));
     }
   }
   return master;
