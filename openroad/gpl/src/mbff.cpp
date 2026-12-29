@@ -1046,7 +1046,7 @@ void MBFF::GetSlots(const Point& tray,
 
 Flop MBFF::GetNewFlop(const std::vector<Flop>& prob_dist, const float tot_dist)
 {
-  const float rand_num = (float) (std::rand() % 101);
+  const float rand_num = NextRandom() % 101;
   float cum_sum = 0;
   Flop new_flop;
   for (size_t i = 0; i < prob_dist.size(); i++) {
@@ -1067,7 +1067,7 @@ void MBFF::GetStartTrays(std::vector<Flop> flops,
   const int num_flops = flops.size();
 
   /* pick a random flop */
-  const int rand_idx = std::rand() % (num_flops);
+  const int rand_idx = NextRandom() % num_flops;
   Tray tray_zero;
   tray_zero.pt = flops[rand_idx].pt;
 
@@ -1663,6 +1663,12 @@ float MBFF::GetKSilh(const std::vector<std::vector<Flop>>& clusters,
   return tot / num_flops;
 }
 
+int MBFF::NextRandom()
+{
+  // Drop a bit so that the value fits in an int.
+  return static_cast<int>(rng_() >> 1);
+}
+
 void MBFF::KMeansDecomp(const std::vector<Flop>& flops,
                         const int max_sz,
                         std::vector<std::vector<Flop>>& pointsets)
@@ -1682,7 +1688,7 @@ void MBFF::KMeansDecomp(const std::vector<Flop>& flops,
   std::vector<std::vector<int>> rand_nums(multistart_ + 7);
   for (int i = 0; i < multistart_ + 7; i++) {
     for (int j = 0; j < 20; j++) {
-      rand_nums[i].push_back(std::rand());
+      rand_nums[i].push_back(NextRandom());
     }
   }
 
@@ -2270,7 +2276,7 @@ void MBFF::Run(const int mx_sz,
     log_->error(GPL, 115, "-clock_power_weight must be non-negative.");
   }
   clock_power_weight_ = clock_power_weight;
-  std::srand(1);
+  rng_.seed(kRandomSeed);
 
   ReadFFs();
   ReadPaths();
