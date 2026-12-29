@@ -14,8 +14,6 @@ package(
     features = ["layering_check"],
 )
 
-# Headers owned by :gpl but also consumed by :ui and GPL tests. Keep them
-# visible only to //openroad/gpl and its tests.
 cc_library(
     name = "gpl_private_hdrs",
     hdrs = [
@@ -34,8 +32,7 @@ cc_library(
     ],
     deps = [
         "//bazel/kokkos",
-        # TODO: we use headers provided by :gpl, but that reveals cyclic dep
-        #":gpl",
+        # TODO: Uses headers provided by :gpl, but depending on it is cyclic.
         "//openroad/odb/src/db",
         "//openroad/utl",
         "@boost.random",
@@ -43,10 +40,7 @@ cc_library(
     ],
 )
 
-# The Kokkos/CUDA device code plus fft.cpp and kokkosRuntime.cpp. Only TUs
-# that launch device kernels belong here: everything in this target goes
-# through the CUDA device pass. fft.cpp itself includes only Kokkos-free
-# PIMPL headers, but it is compiled as CUDA along with them.
+# Kokkos/CUDA device TUs (plus fft.cpp and kokkosRuntime.cpp compiled as CUDA).
 cc_library(
     name = "gpl_kokkos",
     srcs = [
@@ -106,24 +100,18 @@ cc_library(
         "-layering_check",
         "-parse_headers",
     ],
-    # "src" lets the GPU sources include the gpl src/ headers listed above
-    # by bare name (nesterovBase.h, fftBackend.h, ...). :gpl_impl also
-    # exports this path but cannot be a dep here (cycle).
+    # Needed for bare src/ includes; :gpl_impl cannot be a dep (cycle).
     includes = [
         "include",
         "src",
     ],
     local_defines = ["ENABLE_GPU"],
-    # Keep wildcard builds (bazel build //...) CPU-clean; this target is
-    # only reachable through :gpl under --//:gpu=cuda.
+    # Keeps `bazel build //...` CPU-clean; reachable only through :gpl under --//:gpu=cuda.
     tags = ["manual"],
     target_compatible_with = GPU_ONLY,
-    # Package-private except for the GPU unit tests, which link the
-    # kernel launchers directly.
     visibility = ["//openroad/gpl/test:__pkg__"],
     deps = [
         ":gpl_private_hdrs",
-        #":gpl_impl",  # Needed, but causes cyclic dependencies.
         "//openroad/odb/src/db",
         "//openroad/utl",
         "@boost.random",
@@ -136,13 +124,8 @@ cc_library(
     }),
 )
 
-# Placement TUs that use Kokkos only for host loops (HostRange) and reach
-# the device code through the Kokkos-free PIMPL headers above. They include
-# Kokkos_Core.hpp, so on the CUDA build they must be compiled as CUDA, but
-# host-only: this skips the device pass over large host-only TUs and their
-# dependencies (dbSta, grt, ppl, rsz, or-tools, lemon, ...), and keeps
-# MBFF's Boost.Math dependencies, whose long-double operations are
-# unsupported on the device, out of it.
+# Host-only Kokkos TUs compiled with --cuda-host-only on GPU builds to skip
+# the device pass over heavy deps and unsupported Boost.Math long-double ops.
 cc_library(
     name = "gpl_kokkos_host",
     srcs = [
@@ -245,18 +228,13 @@ cc_library(
         "src/wirelengthGradientBackend.h",
     ] + select({
         "//:gpu_cuda": [
-            # Kokkos-free GPU backend headers included by the factory TUs
-            # (densityGradient.cpp, hpwl.cpp, wirelengthGradient.cpp,
-            # nesterovBase.cpp) under #ifdef ENABLE_GPU.
             "src/gpu/gpuDensityGradientBackend.h",
             "src/gpu/gpuHpwlBackend.h",
             "src/gpu/gpuRuntime.h",
             "src/gpu/gpuWirelengthGradientBackend.h",
         ],
         "//conditions:default": [
-            # On the GPU build fft.cpp and kokkosRuntime.cpp move to
-            # :gpl_kokkos and the Kokkos host-loop TUs to :gpl_kokkos_host;
-            # on the CPU build they are plain C++ TUs here.
+            # Moved to :gpl_kokkos and :gpl_kokkos_host on GPU builds.
             "src/fft.cpp",
             "src/kokkosRuntime.cpp",
             "src/kokkosRuntime.h",

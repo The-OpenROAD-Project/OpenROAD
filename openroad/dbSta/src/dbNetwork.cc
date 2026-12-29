@@ -3324,20 +3324,18 @@ void dbNetwork::connectPin(Pin* pin,
     }
   }
 
-  // If replacing an existing flat net while also connecting a hier net,
-  // disconnect the old flat net first so callbacks never observe the old flat
-  // net paired with the new hier net.
-  if (flat_net_db && hier_net_db) {
-    if (iterm && iterm->getNet() && iterm->getNet() != flat_net_db) {
-      iterm->disconnectDbNet();
-    } else if (bterm && bterm->getNet() && bterm->getNet() != flat_net_db) {
-      bterm->disconnectDbNet();
+  if (flat_net_db && hier_net_db && (iterm || bterm)) {
+    // The pin takes exactly this pair of nets. odb drops a different flat net
+    // first, so callbacks never observe the old flat net paired with the new
+    // hier net, and connects the hierarchical net before the flat net, so
+    // inDb*PostConnect sees the complete (dbNet, dbModNet) state on the pin.
+    if (iterm) {
+      iterm->connect(flat_net_db, hier_net_db);
+    } else {
+      bterm->connect(flat_net_db, hier_net_db);
     }
-  }
-
-  // Connect the hierarchical net before the flat net so inDb*PostConnect
-  // sees the complete (dbNet, dbModNet) state on the pin.
-  if (hier_net_db) {
+  } else if (hier_net_db) {
+    // odb also puts the pin on the flat net of the hierarchical net.
     if (iterm) {
       iterm->connect(hier_net_db);
     } else if (bterm) {
@@ -3345,9 +3343,7 @@ void dbNetwork::connectPin(Pin* pin,
     } else if (moditerm) {
       moditerm->connect(hier_net_db);
     }
-  }
-
-  if (flat_net_db) {
+  } else if (flat_net_db) {
     if (iterm) {
       iterm->connect(flat_net_db);
     } else if (bterm) {
@@ -3405,14 +3401,16 @@ void dbNetwork::connectPin(Pin* pin, Net* net)
 Pin* dbNetwork::connect(Instance* inst, Port* port, Net* net)
 {
   Pin* pin = nullptr;
-  dbNet* dnet = flatNetForConnect(net);
+  dbNet* dnet = nullptr;
+  odb::dbModNet* mod_net = nullptr;
+  netsForConnect(net, dnet, mod_net);
   if (inst == top_instance_) {
     const std::string port_name = name(port);
     dbBTerm* bterm = block_->findBTerm(port_name.c_str());
     if (bterm) {
-      bterm->connect(dnet);
+      connectToNets(bterm, dnet, mod_net);
     } else {
-      bterm = dbBTerm::create(dnet, port_name.c_str());
+      bterm = makeBTermForConnect(port_name.c_str(), dnet, mod_net);
       const PortDirection* dir = direction(port);
       dbSigType sig_type;
       dbIoType io_type;
@@ -3428,23 +3426,62 @@ Pin* dbNetwork::connect(Instance* inst, Port* port, Net* net)
     if (db_inst) {
       dbMTerm* dterm = staToDb(port);
       dbITerm* iterm = db_inst->getITerm(dterm);
-      iterm->connect(dnet);
+      connectToNets(iterm, dnet, mod_net);
       pin = dbToSta(iterm);
     }
   }
   return pin;
 }
 
-dbNet* dbNetwork::flatNetForConnect(const Net* net) const
+void dbNetwork::netsForConnect(const Net* net,
+                               dbNet*& flat_net,
+                               odb::dbModNet*& mod_net) const
 {
-  dbNet* dnet = staToDb(net);
-  if (!dnet) {
+  flat_net = nullptr;
+  mod_net = nullptr;
+  if (net != nullptr) {
+    staToDb(net, flat_net, mod_net);
+  }
+  if (flat_net == nullptr && mod_net == nullptr) {
     logger_->error(ORD,
                    2064,
-                   "connect: net {} is not a flat net.",
+                   "connect: net {} is not a flat net or a hierarchical net.",
                    net ? pathName(net) : "(null)");
   }
-  return dnet;
+}
+
+template <typename Term>
+void dbNetwork::connectToNets(Term* term,
+                              dbNet* flat_net,
+                              odb::dbModNet* mod_net) const
+{
+  if (mod_net != nullptr) {
+    // odb also puts the pin on the flat net of the hierarchical net.
+    term->connect(mod_net);
+  } else {
+    term->connect(flat_net);
+  }
+}
+
+dbBTerm* dbNetwork::makeBTermForConnect(const char* port_name,
+                                        dbNet* flat_net,
+                                        odb::dbModNet* mod_net) const
+{
+  if (mod_net == nullptr) {
+    return dbBTerm::create(flat_net, port_name);
+  }
+  // A port is made on a flat net, so the hierarchical net must lead to one.
+  dbNet* related_net = mod_net->findRelatedNet();
+  if (related_net == nullptr) {
+    logger_->error(ORD,
+                   2070,
+                   "connect: hierarchical net {} has no flat net for port {}.",
+                   mod_net->getHierarchicalName(),
+                   port_name);
+  }
+  dbBTerm* bterm = dbBTerm::create(related_net, port_name);
+  bterm->connect(mod_net);
+  return bterm;
 }
 
 // Used by dbStaCbk
@@ -3514,15 +3551,17 @@ void dbNetwork::connectPinAfter(Pin* pin)
 
 Pin* dbNetwork::connect(Instance* inst, LibertyPort* port, Net* net)
 {
-  dbNet* dnet = flatNetForConnect(net);
+  dbNet* dnet = nullptr;
+  odb::dbModNet* mod_net = nullptr;
+  netsForConnect(net, dnet, mod_net);
   const char* port_name = port->name().c_str();
   Pin* pin = nullptr;
   if (inst == top_instance_) {
     dbBTerm* bterm = block_->findBTerm(port_name);
     if (bterm) {
-      bterm->connect(dnet);
+      connectToNets(bterm, dnet, mod_net);
     } else {
-      bterm = dbBTerm::create(dnet, port_name);
+      bterm = makeBTermForConnect(port_name, dnet, mod_net);
     }
     const PortDirection* dir = port->direction();
     dbSigType sig_type;
@@ -3546,7 +3585,7 @@ Pin* dbNetwork::connect(Instance* inst, LibertyPort* port, Net* net)
                        port_name);
       }
       dbITerm* iterm = db_inst->getITerm(dterm);
-      iterm->connect(dnet);
+      connectToNets(iterm, dnet, mod_net);
       pin = dbToSta(iterm);
     }
   }
@@ -3823,8 +3862,27 @@ Net* dbNetwork::makeNet(std::string_view base_name,
 
 void dbNetwork::deleteNet(Net* net)
 {
+  dbNet* dnet = nullptr;
+  odb::dbModNet* mod_net = nullptr;
+  staToDb(net, dnet, mod_net);
+  if (mod_net != nullptr) {
+    if (!mod_net->getModITerms().empty() || !mod_net->getModBTerms().empty()) {
+      logger_->error(ORD,
+                     2071,
+                     "deleteNet: hierarchical net {} is connected to a module "
+                     "port.",
+                     mod_net->getHierarchicalName());
+    }
+    // The pins lead to the flat net, so find it before they are disconnected.
+    dnet = mod_net->findRelatedNet();
+    deleteNetBefore(net);
+    odb::dbModNet::destroy(mod_net);
+    if (dnet == nullptr) {
+      return;
+    }
+    net = dbToSta(dnet);
+  }
   deleteNetBefore(net);
-  dbNet* dnet = staToDb(net);
   dbNet::destroy(dnet);
 }
 

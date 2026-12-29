@@ -15,8 +15,6 @@ native_binary(
     out = "clang-tidy",
 )
 
-# The runfiles path of clang-tidy is only known to Bazel, so substitute it
-# into the wrapper instead of hard-coding the repository name.
 genrule(
     name = "clang_tidy_sh",
     srcs = ["clang_tidy.sh.in"],
@@ -26,7 +24,6 @@ genrule(
     tools = [":clang_tidy_bin"],
 )
 
-# The clang-tidy executable run by the lint aspect. See clang_tidy.sh.in.
 sh_binary(
     name = "clang_tidy",
     srcs = [":clang_tidy_sh"],

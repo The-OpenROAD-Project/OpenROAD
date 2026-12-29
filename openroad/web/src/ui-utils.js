@@ -650,6 +650,12 @@ export function titleOnHost(title, host) {
     return host ? `${title} (on ${host})` : title;
 }
 
+// Joins a name to a directory from a server-side file dialog; the root `/`
+// already ends in the separator.
+export function joinServerPath(dir, name) {
+    return dir.endsWith('/') ? dir + name : `${dir}/${name}`;
+}
+
 // Run a Tcl script from a custom menu item / toolbar button: prefer the
 // console-aware app.runTclScript (echo + result in the console), falling back
 // to a bare tcl_eval request when it isn't wired (e.g. in unit tests).

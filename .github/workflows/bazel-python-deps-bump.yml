@@ -84,9 +84,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      # A PR opened with github.token does not trigger pull_request workflows,
-      # which include required OpenROAD checks. Require the org deps-bump App
-      # credentials so every bot PR runs full CI, and skip cleanly if unset.
+      # Use org App credentials instead of github.token so bot PRs trigger pull_request CI; skip if unset.
       - name: Check app credentials
         id: creds
         env:
@@ -162,9 +160,8 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
-      # Runs with or without changes on master when resolution was complete so a
-      # stale bot PR closes once master catches up, while an incomplete run
-      # (skipped due to a recent pin) preserves any open bot PR.
+      # Runs even with no changes when resolution completed so a stale bot PR closes;
+      # incomplete runs preserve any open bot PR.
       - name: Open or update pull request
         if: steps.creds.outputs.present == 'true' && (steps.apply.outputs.has_changes
           == 'true' || needs.bump.outputs.incomplete != 'true')

@@ -191,9 +191,6 @@ TESTS = [
 
 filegroup(
     name = "test_resources",
-    # overly broad glob, could be refined later, but
-    # symlinks are cheap and OpenROAD binary changes, the common
-    # use case is that all tests have to be re-run.
     srcs = glob(
         ["**/*"],
         exclude = [
@@ -431,6 +428,18 @@ cc_test(
         "//openroad/stt",
         "//openroad/tst",
         "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestMaze2DScratch",
+    size = "small",
+    srcs = ["cpp/TestMaze2DScratch.cpp"],
+    deps = [
+        "//openroad/grt",
+        "//openroad/grt:fastroute",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

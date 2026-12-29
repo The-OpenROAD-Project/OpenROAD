@@ -9,9 +9,6 @@ package(
     features = ["layering_check"],
 )
 
-# Public headers live physically in openroad/odb/include/odb/. They are exported
-# so each per-subdir Bazel package can reference the headers it owns via
-# cross-package labels.
 exports_files(
     glob(
         include = ["include/odb/*.h"],
@@ -21,21 +18,13 @@ exports_files(
     ],
 )
 
-# Filegroup for SWIG rules that need the full set of public headers as
-# input (they cannot glob across package boundaries).
 filegroup(
     name = "odb_public_headers",
     srcs = glob(["include/odb/*.h"]),
 )
 
-# ---- SWIG / Python bindings ----
-#
-# The Python targets (swig-py, py_wrap, odb_py) stay in this package
-# because the generated odb_py.py import path encodes the Bazel package
-# path (openroad.odb.odb_py), which other generated wrappers import; moving
-# them would break every downstream Python consumer. The TCL SWIG, tcl_encode, swig_common, and ui targets
-# live in //openroad/odb/src/swig.
-
+# Python targets stay in //openroad/odb so generated openroad.odb.odb_py imports stay stable;
+# Tcl SWIG targets live in //openroad/odb/src/swig.
 python_wrap_cc(
     name = "swig-py",
     srcs = glob([
@@ -57,14 +46,11 @@ python_wrap_cc(
     ],
 )
 
-# The odb module is part of //:openroad_py.
 alias(
     name = "odb_py",
     actual = "//:openroad_py",
     visibility = ["//visibility:public"],
 )
-
-# ---- Aliases for targets that moved to //openroad/odb/src/swig ----
 
 alias(
     name = "swig",
@@ -90,8 +76,6 @@ filegroup(
     visibility = ["//openroad/odb/test:__pkg__"],
 )
 
-# Every directory under src/ is its own package, so the sources come in through
-# extra_srcs and src_patterns only has to cover the public headers.
 messages_txt(
     extra_srcs = [
         "//openroad/odb/src/3dblox:message_srcs",

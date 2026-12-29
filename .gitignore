@@ -23,7 +23,6 @@ __pycache__
 venv/
 .abc_history
 
-# Old CMake build trees left in existing checkouts.
 build
 debug/
 
@@ -54,7 +53,7 @@ obj-x86_64-linux-gnu/
 
 user.bazelrc
 
-# Limit ignore to these files, so we see and clean out other cruft that pollutes grep
+# Ignore only root bazel-* symlinks so other cruft stays visible.
 /bazel-*
 
 tmp/
@@ -70,6 +69,5 @@ tmp/
 .gemini/
 gha-creds-*.json
 
-# Release packaging staging and outputs
 /pkg/
 /dist/

@@ -60,9 +60,7 @@ regression_test(
     ],
 )
 
-# No gtest_main on ir/graph/opt tests: ABC (via //openroad/syn/src/ir →
-# TritModel) ships its own main() that wins over gtest_main; each TU
-# defines its own.
+# Tests linking ABC omit @googletest//:gtest_main because ABC defines main(); each TU provides its own.
 cc_test(
     name = "ir_test",
     srcs = ["ir_test.cc"],
@@ -97,8 +95,6 @@ cc_test(
 cc_test(
     name = "liveness_test",
     srcs = ["liveness_test.cc"],
-    # No gtest_main: ABC ships its own main() that wins over gtest_main;
-    # the TU defines its own.
     deps = [
         "//openroad/syn",  # buildcleaner: keep: needs fixing syn layering first.
         "//openroad/syn/src/ir",
@@ -110,8 +106,6 @@ cc_test(
 cc_test(
     name = "npn_test",
     srcs = ["npn_test.cc"],
-    # No gtest_main: ABC ships its own main() that wins over gtest_main;
-    # the TU defines its own.
     deps = [
         "//openroad/syn",
         "@googletest//:gtest",
@@ -121,8 +115,6 @@ cc_test(
 cc_test(
     name = "parse_test",
     srcs = ["parse_test.cc"],
-    # No gtest_main: ABC (via //openroad/syn/src/ir → TritModel) ships its own
-    # main() that wins over gtest_main; parse_test.cc defines its own.
     deps = [
         "//openroad/syn/src/ir",
         "@googletest//:gtest",

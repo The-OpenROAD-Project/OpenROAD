@@ -82,69 +82,7 @@ void validateCoreSpacing(odb::dbBlock* block,
       "core_space_right (um) ", block->dbuToMicrons(core_space_right), 111);
 }
 
-struct MasterRails
-{
-  std::optional<odb::dbSigType> bot;
-  std::optional<odb::dbSigType> top;
-};
-
-// Returns the {bottom, top} power rail nets of a master from routing PG shapes
-// touching its placement boundary edges.
-MasterRails inferMasterRails(odb::dbMaster* master)
-{
-  odb::Rect bbox;
-  master->getPlacementBoundary(bbox);
-  const int y_bot = bbox.yMin();
-  const int y_top = bbox.yMax();
-
-  bool top_vdd = false;
-  bool top_vss = false;
-  bool bot_vdd = false;
-  bool bot_vss = false;
-
-  for (odb::dbMTerm* mterm : master->getMTerms()) {
-    const odb::dbSigType st = mterm->getSigType();
-    const bool is_pwr = (st == odb::dbSigType::POWER);
-    const bool is_gnd = (st == odb::dbSigType::GROUND);
-    if (!is_pwr && !is_gnd) {
-      continue;
-    }
-
-    for (odb::dbMPin* mpin : mterm->getMPins()) {
-      for (odb::dbBox* box : mpin->getGeometry()) {
-        auto* layer = box->getTechLayer();
-        if (layer == nullptr
-            || layer->getType() != odb::dbTechLayerType::ROUTING) {
-          continue;
-        }
-        const odb::Rect rect = box->getBox();
-        if (rect.yMin() <= y_top && rect.yMax() >= y_top) {
-          if (is_pwr) {
-            top_vdd = true;
-          } else {
-            top_vss = true;
-          }
-        }
-        if (rect.yMin() <= y_bot && rect.yMax() >= y_bot) {
-          if (is_pwr) {
-            bot_vdd = true;
-          } else {
-            bot_vss = true;
-          }
-        }
-      }
-    }
-  }
-
-  MasterRails rails;
-  if (bot_vdd != bot_vss) {
-    rails.bot = bot_vdd ? odb::dbSigType::POWER : odb::dbSigType::GROUND;
-  }
-  if (top_vdd != top_vss) {
-    rails.top = top_vdd ? odb::dbSigType::POWER : odb::dbSigType::GROUND;
-  }
-  return rails;
-}
+using MasterRails = odb::MasterPowerRails;
 
 struct RailConflict
 {
@@ -155,14 +93,14 @@ struct RailConflict
 std::optional<RailConflict> mergeMasterRails(MasterRails& merged,
                                              const MasterRails& rails)
 {
-  if (merged.bot && rails.bot && *merged.bot != *rails.bot) {
-    return RailConflict{.edge = "bottom", .kept = *merged.bot};
+  if (merged.bottom && rails.bottom && *merged.bottom != *rails.bottom) {
+    return RailConflict{.edge = "bottom", .kept = *merged.bottom};
   }
   if (merged.top && rails.top && *merged.top != *rails.top) {
     return RailConflict{.edge = "top", .kept = *merged.top};
   }
-  if (!merged.bot) {
-    merged.bot = rails.bot;
+  if (!merged.bottom) {
+    merged.bottom = rails.bottom;
   }
   if (!merged.top) {
     merged.top = rails.top;
@@ -851,8 +789,8 @@ odb::PtrSet<odb::dbSite> InitFloorplan::findPowerOffsetSites(
           || master->getHeight() != site->getHeight()) {
         continue;
       }
-      const MasterRails rails = inferMasterRails(master);
-      if (!rails.bot.has_value() && !rails.top.has_value()) {
+      const MasterRails rails = odb::getMasterPowerRails(master);
+      if (!rails.bottom.has_value() && !rails.top.has_value()) {
         continue;
       }
       auto [it, inserted] = site_rails.emplace(site, rails);
@@ -876,8 +814,8 @@ odb::PtrSet<odb::dbSite> InitFloorplan::findPowerOffsetSites(
   const auto base_it = site_rails.find(base_site);
   const MasterRails base_rails
       = (base_it != site_rails.end()) ? base_it->second : MasterRails{};
-  if (!base_rails.bot.has_value() || !base_rails.top.has_value()
-      || *base_rails.bot == *base_rails.top) {
+  if (!base_rails.bottom.has_value() || !base_rails.top.has_value()
+      || *base_rails.bottom == *base_rails.top) {
     for (const auto& [name, site] : sites_by_name) {
       if (isEvenMultipleSite(site, base_site) && site_rails.contains(site)) {
         logger_->warn(IFP,
@@ -893,8 +831,9 @@ odb::PtrSet<odb::dbSite> InitFloorplan::findPowerOffsetSites(
 
   // With -flip_sites, row 0 is FS and the master's top rail sits at
   // core.yMin().
-  const odb::dbSigType ref_row0_bot
-      = flipped_sites.contains(base_site) ? *base_rails.top : *base_rails.bot;
+  const odb::dbSigType ref_row0_bot = flipped_sites.contains(base_site)
+                                          ? *base_rails.top
+                                          : *base_rails.bottom;
   const uint32_t ref_height = base_site->getHeight();
 
   for (const auto& [name, site] : sites_by_name) {

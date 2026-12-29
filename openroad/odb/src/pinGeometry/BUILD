@@ -8,7 +8,6 @@ package(
     features = ["layering_check"],
 )
 
-# Pin edge rules shared by global and detailed routing.
 cc_library(
     name = "pinGeometry",
     srcs = ["pinGeometry.cpp"],
