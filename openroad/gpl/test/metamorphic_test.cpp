@@ -31,9 +31,10 @@
 namespace gpl {
 namespace {
 
-// The changed designs' HPWLs differ from the original's by 0.012-0.034%. A
-// density force 1.5x stronger to the right moves the mirrored HPWL by 0.7%.
-constexpr double kHpwlTolerance = 0.002;
+// The changed designs' HPWLs differ from the original's by up to 0.36%: small
+// step-size changes reorder gcd's cells. A density force 1.5x stronger to the
+// right moves the mirrored HPWL by 0.7%.
+constexpr double kHpwlTolerance = 0.005;
 
 class MetamorphicTest : public tst::Fixture
 {
