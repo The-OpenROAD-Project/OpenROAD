@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2025, The OpenROAD Authors
 
-# This file only currently supports the gui disabled.  More work
-# is needed to handle Qt and build a working gui.
-
 load("@bazel_skylib//rules:expand_template.bzl", "expand_template")
 load("@qt-bazel//:build_defs.bzl", "qt6_library", "qt6_resource_library")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
@@ -17,11 +14,7 @@ package(
     features = ["layering_check"],
 )
 
-# The gui as a binary with no Qt has it: the Qt-free core, the same gui::
-# Tcl commands as a Qt build, and the entry points answering that there is
-# no gui to open.  A Qt build links :gui_qt instead, which carries Qt's own
-# versions of those, so nothing reachable from :openroad-qt depends on this
-# target.
+# Qt-free stub GUI target; Qt builds link :gui_qt instead.
 cc_library(
     name = "gui",
     srcs = [
@@ -47,9 +40,7 @@ cc_library(
     ],
 )
 
-# A Qt 'headless' build is added for environments that require GUI features
-# but do not have an attached display. This requires setting 'qt_gui_platform'
-# to `headless`, and subsituting the dependency in the top-level BUILD.
+# For display-less environments, replace :gui_qt with :gui_qt_headless in the root BUILD.bazel.
 QT_GUI_PLATFORMS = {
     "headless": "_headless",
     "native": "",
@@ -62,8 +53,7 @@ QT_GUI_PLATFORMS = {
             include = [
                 "src/*.cpp",
             ],
-            # makeGui.cpp answers the entry points for a build with no Qt;
-            # this target has gui.cpp's versions of them.
+            # Replaced by gui.cpp in Qt builds.
             exclude = [
                 "src/makeGui.cpp",
             ],
@@ -108,8 +98,7 @@ QT_GUI_PLATFORMS = {
     for platform, suffix in QT_GUI_PLATFORMS.items()
 ]
 
-# This is used to work around the limitation of the `qt6_library` rule which
-# only supports use of one `qt6_library` rule using `uic_srcs` per package.
+# Workaround: qt6_library supports only one uic_srcs target per package.
 cc_library(
     name = "uic_lib",
     hdrs = [
@@ -178,9 +167,7 @@ messages_txt(
     ],
 )
 
-# Desktop entry for GUI builds. The install prefix is not known at build
-# time, so the icon path is left as a @OPENROAD_PREFIX@ placeholder that
-# //bazel:install.sh substitutes at install time.
+# @OPENROAD_PREFIX@ is substituted at install time by //bazel:install.sh.
 expand_template(
     name = "desktop_entry",
     out = "openroad.desktop",
@@ -190,9 +177,6 @@ expand_template(
     template = "resources/openroad.desktop.in",
 )
 
-# The desktop entry and its icon, laid out at the paths install.sh expects
-# inside the extracted tar. Pulled into //packaging:tarfile only when
-# --//:platform=gui is set.
 pkg_files(
     name = "desktop_files",
     srcs = [

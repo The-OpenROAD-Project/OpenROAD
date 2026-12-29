@@ -321,8 +321,7 @@ tcl_wrap_cc(
     ],
     deps = [
         "//openroad/odb:swig",
-        # The OpenSTA submodule declares its own swig options (the fork's
-        # STA_OPENROAD_FORK define; stock OpenSTA would declare none).
+        # OpenSTA submodule provides STA_OPENROAD_FORK swig options.
         "//openroad/sta:sta_swig_defs",
     ],
 )

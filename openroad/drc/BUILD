@@ -9,8 +9,7 @@ package(
     features = ["layering_check"],
 )
 
-# The DRC engine (FlexGC). It works on drt's fr* database and must not
-# depend on detailed routing, pin access, track assignment, or rule prep.
+# FlexGC engine on drt's fr* DB; must not depend on routing/PA/TA/RP.
 cc_library(
     name = "engine",
     srcs = [
@@ -33,6 +32,7 @@ cc_library(
         "src/drcBaseTypes.h",
         "src/drt_compat.h",
         "src/gc/FlexGC.h",
+        "src/gc/GCOptions.h",
         "src/gc/GCRouteContext.h",
     ],
     includes = ["src"],
@@ -47,8 +47,6 @@ cc_library(
     ],
 )
 
-# Full-design DRC built on the engine: tiles the design into GC workers,
-# collects their markers, and reports them to odb and to a file.
 cc_library(
     name = "check",
     srcs = ["src/gc/DRCCheck.cpp"],
@@ -67,6 +65,5 @@ cc_library(
     ],
 )
 
-# The engine logs under the DRT tool ID, so drt's messages.txt lists its
-# messages.
+# Logs under DRT tool ID; drt's messages.txt owns its messages.
 message_srcs(visibility = ["//openroad/drt:__pkg__"])

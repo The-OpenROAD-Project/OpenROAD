@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, The OpenROAD Authors
 
-# L-IR: a hierarchical, word-level synthesis IR.
-
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//test:regression.bzl", "message_srcs")
 
@@ -11,14 +9,12 @@ package(
     features = ["layering_check"],
 )
 
-# Object id width: 32 bits by default, 64 with --define=lir_obj_id_bits=64
-# (sets LIR_OBJ_ID_BITS=64). Run the tests with both widths.
+# Object ids are 32 bits unless --define=lir_obj_id_bits=64; run the tests with both widths.
 config_setting(
     name = "obj_id_64",
     define_values = {"lir_obj_id_bits": "64"},
 )
 
-# IR core. Depends on absl, OpenSTA's Liberty model and utl; not on ODB.
 cc_library(
     name = "lir",
     srcs = [

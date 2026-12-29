@@ -59,6 +59,7 @@
 #include "sta/ParasiticsClass.hh"
 #include "sta/Path.hh"
 #include "sta/PortDirection.hh"
+#include "sta/PowerClass.hh"
 #include "sta/Property.hh"
 #include "sta/ReportTcl.hh"
 #include "sta/Sdc.hh"

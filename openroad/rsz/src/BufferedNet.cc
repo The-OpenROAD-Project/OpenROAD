@@ -501,8 +501,14 @@ BufferedNetPtr Resizer::makeBufferedNet(const sta::Pin* drvr_pin,
     case est::ParasiticsSrc::kPlacement:
       return makeBufferedNetSteiner(drvr_pin, corner);
     case est::ParasiticsSrc::kGlobalRouting:
-    case est::ParasiticsSrc::kDetailedRouting:
+    case est::ParasiticsSrc::kDetailedRouting: {
+      const sta::Net* net
+          = db_network_->dbToSta(db_network_->findFlatDbNet(drvr_pin));
+      if (net && estimate_parasitics_->hasDeferredGrtUpdate(net)) {
+        return makeBufferedNetSteiner(drvr_pin, corner);
+      }
       return makeBufferedNetGroute(drvr_pin, corner);
+    }
     case est::ParasiticsSrc::kNone:
       return nullptr;
   }

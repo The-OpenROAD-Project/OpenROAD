@@ -26,12 +26,15 @@
 #include "db/tech/frLookupTbl.h"
 #include "db/tech/frViaDef.h"
 #include "dr/FlexDR.h"
+#include "drt-global.h"
 #include "fixture.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "gc/FlexGC.h"
+#include "gc/GCOptions.h"
 #include "gc/GCRouteContext.h"
 #include "gtest/gtest.h"
+#include "makeGCOptions.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -41,10 +44,44 @@ using odb::dbTechLayerType;
 namespace drt {
 namespace {
 
+// The engine only sees these copies, so a field that is not mapped would
+// silently fall back to its default.
+TEST(GCOptionsTest, matches_router_configuration)
+{
+  RouterConfiguration router_cfg;
+  router_cfg.MTSAFEDIST = 11;
+  router_cfg.DRCSAFEDIST = 12;
+  router_cfg.TOP_ROUTING_LAYER = 13;
+  router_cfg.AUTO_TAPER_NDR_NETS = false;
+  router_cfg.USEMINSPACING_OBS = false;
+  router_cfg.REPAIR_PDN_LAYER_NUM = 14;
+  router_cfg.GC_IGNORE_PDN_LAYER_NUM = 15;
+
+  const drc::GCOptions same_margins = makeGCOptions(router_cfg);
+  EXPECT_EQ(same_margins.getExtDist(1), 11);
+  EXPECT_EQ(same_margins.getDrcDist(1), 12);
+  EXPECT_EQ(same_margins.top_routing_layer, 13);
+  EXPECT_FALSE(same_margins.auto_taper_ndr_nets);
+  EXPECT_FALSE(same_margins.use_min_spacing_obs);
+  EXPECT_EQ(same_margins.repair_pdn_layer_num, 14);
+  EXPECT_EQ(same_margins.ignore_pdn_layer_num, 15);
+
+  router_cfg.LAYER_MTSAFEDIST = {21, 22};
+  router_cfg.LAYER_DRCSAFEDIST = {31, 32};
+  const drc::GCOptions layer_margins = makeGCOptions(router_cfg);
+  EXPECT_EQ(layer_margins.ext_dist, 11);
+  EXPECT_EQ(layer_margins.drc_dist, 12);
+  EXPECT_EQ(layer_margins.getExtDist(1), 22);
+  EXPECT_EQ(layer_margins.getDrcDist(0), 31);
+}
+
 // Fixture for GC tests
 struct GCFixture : public Fixture
 {
-  GCFixture() : worker(design->getTech(), logger.get(), router_cfg.get()) {}
+  GCFixture()
+      : worker(design->getTech(), logger.get(), makeGCOptions(*router_cfg))
+  {
+  }
 
   void testMarker(frMarker* marker,
                   frLayerNum layer_num,
@@ -2476,6 +2513,31 @@ TEST_F(Fixture, boundary_merge_resets_ap_pathseg)
   EXPECT_FALSE(seg->isApPathSeg());
 }
 
+TEST_F(GCFixture, fixed_only_layer_preserves_cross_net_and_mixed_checks)
+{
+  makeSpacingConstraint(2);
+  frNet* n1 = makeNet("n1");
+  frNet* n2 = makeNet("n2");
+
+  // Sub-min-width fixed-only macro pin on n1 (width 60 < 100): must not flag
+  // self min-width, but must still flag a spacing violation against routed n2.
+  auto [block, master] = makeMacro("PIN_ONLY");
+  makeMacroPin(block, "p", 0, 0, 60, 200, 2);
+  auto i1 = makeInst("i1", block, master);
+  auto* inst_term = i1->getInstTerms()[0].get();
+  inst_term->addToNet(n1);
+  n1->addInstTerm(inst_term);
+
+  makePathseg(n2, 2, {100, 100}, {300, 100});
+  runGC();
+
+  ASSERT_EQ(worker.getMarkers().size(), 1);
+  testMarker(worker.getMarkers()[0].get(),
+             2,
+             frConstraintTypeEnum::frcSpacingTablePrlConstraint,
+             odb::Rect(60, 50, 100, 150));
+}
+
 class FakeRouteContext : public drc::GCRouteContext
 {
  public:
@@ -2612,7 +2674,7 @@ TEST_P(FixedPinMinAreaFixture, fixed_pin_min_area_patching)
 
   // Untouched fixed pin must not be patched or marked.
   drc::FlexGCWorker gc_fixed(
-      design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
+      design->getTech(), logger.get(), makeGCOptions(*router_cfg), &route_ctx);
   gc_fixed.setExtBox(box);
   gc_fixed.setDrcBox(box);
   gc_fixed.setEnableSurgicalFix(true);
@@ -2625,7 +2687,7 @@ TEST_P(FixedPinMinAreaFixture, fixed_pin_min_area_patching)
   // Mixed fixed+routed polygon must be patched cleanly, clearing both min-area
   // and min-step.
   drc::FlexGCWorker gc_mixed(
-      design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
+      design->getTech(), logger.get(), makeGCOptions(*router_cfg), &route_ctx);
   gc_mixed.setExtBox(box);
   gc_mixed.setDrcBox(box);
   gc_mixed.setEnableSurgicalFix(true);
@@ -2689,7 +2751,7 @@ TEST_P(FixedPinMinAreaObsFixture, fixed_pin_min_area_patch_avoids_macro_obs)
   dnet->addRoute(std::move(seg));
 
   drc::FlexGCWorker gc(
-      design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
+      design->getTech(), logger.get(), makeGCOptions(*router_cfg), &route_ctx);
   gc.setExtBox(box);
   gc.setDrcBox(box);
   gc.setEnableSurgicalFix(true);
@@ -2783,7 +2845,7 @@ TEST_F(GCFixture, fixed_pin_min_area_odd_edge_patch)
 
   // West edge runs South (low.y > high.y).
   drc::FlexGCWorker gc_m1(
-      design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
+      design->getTech(), logger.get(), makeGCOptions(*router_cfg), &route_ctx);
   gc_m1.setExtBox(box);
   gc_m1.setDrcBox(box);
   gc_m1.setEnableSurgicalFix(true);
@@ -2797,7 +2859,7 @@ TEST_F(GCFixture, fixed_pin_min_area_odd_edge_patch)
 
   // South edge runs East (low.x < high.x).
   drc::FlexGCWorker gc_m2(
-      design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
+      design->getTech(), logger.get(), makeGCOptions(*router_cfg), &route_ctx);
   gc_m2.setExtBox(box);
   gc_m2.setDrcBox(box);
   gc_m2.setEnableSurgicalFix(true);
@@ -2811,7 +2873,7 @@ TEST_F(GCFixture, fixed_pin_min_area_odd_edge_patch)
 
   // North edge runs West (low.x > high.x).
   drc::FlexGCWorker gc_m2_n(
-      design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
+      design->getTech(), logger.get(), makeGCOptions(*router_cfg), &route_ctx);
   gc_m2_n.setExtBox(box);
   gc_m2_n.setDrcBox(box);
   gc_m2_n.setEnableSurgicalFix(true);
@@ -2870,7 +2932,7 @@ TEST_F(GCFixture, fixed_pin_min_area_die_edge_bterm_patch)
 
   // Inward patch fits inside DIEAREA (0..2000); must not patch West (< 0).
   drc::FlexGCWorker gc_in(
-      design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
+      design->getTech(), logger.get(), makeGCOptions(*router_cfg), &route_ctx);
   gc_in.setExtBox(box);
   gc_in.setDrcBox(box);
   gc_in.setEnableSurgicalFix(true);
@@ -2883,7 +2945,7 @@ TEST_F(GCFixture, fixed_pin_min_area_die_edge_bterm_patch)
   // Narrow die (0..300): neither side fits inside DIEAREA; emit no patch.
   set_die(300, 2000);
   drc::FlexGCWorker gc_none(
-      design->getTech(), logger.get(), router_cfg.get(), &route_ctx);
+      design->getTech(), logger.get(), makeGCOptions(*router_cfg), &route_ctx);
   gc_none.setExtBox(box);
   gc_none.setDrcBox(box);
   gc_none.setEnableSurgicalFix(true);

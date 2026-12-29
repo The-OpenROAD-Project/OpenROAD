@@ -353,8 +353,24 @@ bazelisk test --test_output=errors //openroad/<tool>/test:<name>-py_test
 The flow tests in the top-level `test` directory, such as
 `aes_sky130hd` and `gcd_nangate45`, run a whole flow inside OpenROAD.
 They are long-running and have no golden log.
-Each one compares its result metrics against the thresholds in
-`test/<name>.metrics_limits`, and fails when a metric violates its threshold.
+`test/flow_metrics.tcl` defines how each result metric is checked:
+
+- Sign-off invariants (final DRVs, antenna violations, hold slack, and max
+  slew, capacitance, and fanout) must meet a fixed bound for every design.
+  Saving new limits cannot accept a violation.
+- QoR metrics (final setup slack and TNS, area, instance count, and clock
+  period) are compared against the thresholds in `test/<name>.metrics_limits`.
+- Intermediate metrics (for example, slack before routing) are reported but
+  not checked.
+
+A design that is known to violate an invariant is listed in
+`metric_invariant_exceptions` in `test/flow_metrics.tcl`, with the reason.
+That metric is then held to its saved limit.
+If your change breaks an invariant, fix the cause, or give the flow more margin
+(for example, `hold_margin` in `test/<name>.tcl`).
+Add an exception only when the reviewers agree to it, and remove it once the
+design is clean.
+
 The file `test/<name>.metrics` holds the saved result metrics.
 These tests are tagged `manual`, so name the target to run one (or use
 `//test:flow_tests` to run all of them):
@@ -398,12 +414,11 @@ saved metrics, and update only the limits that the change justifies:
    Keep the regenerated file as it is.
 
    If a threshold in `<name>.metrics_limits` also needs to change, either edit
-   that threshold directly or run `./save_flow_metrics_limits aes_sky130hd`
-   (which also needs the Tcl `json` package from Tcllib).
-   `save_flow_metrics_limits` regenerates every limit in the file from the
-   current run.
-   Most limits get a margin, but the DRC, antenna, and clock period limits are
-   set to the current values.
+   that threshold directly or run `./save_flow_metrics_limits aes_sky130hd`.
+   `save_flow_metrics_limits` regenerates the file from the current run, with
+   only the QoR metrics and the design's invariant exceptions.
+   Most limits get a margin, but the clock period limit is set to the current
+   value.
    Check `git diff` and keep only the limit changes your change justifies.
 3. Rerun the named flow test to confirm it passes, review `git diff`, and
    commit the updated files.

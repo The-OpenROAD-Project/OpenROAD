@@ -65,8 +65,6 @@ cc_library(
     ],
 )
 
-# Builders for technology layers, antenna rules, masters with pin geometry,
-# routed wires and guides. odb-only, for use with DbFixture.
 cc_library(
     name = "physical_builder",
     testonly = 1,
@@ -100,9 +98,7 @@ cc_library(
     ],
 )
 
-# LoadedDesign: one netlist loaded through one link mode, owning its own
-# db/sta. Deliberately separate from integrated_fixture so consumers that only
-# need to read/link/write a netlist do not link the optimization tool chain.
+# Separate from integrated_fixture so netlist-only tests avoid linking optimization tools.
 cc_library(
     name = "loaded_design",
     testonly = 1,
@@ -157,17 +153,6 @@ cc_library(
     ],
 )
 
-# The kepler-formal binary, built from the pinned @kepler-formal module. Add it
-# to a test's `data` to get the LEC engine as a runfile; lec.cpp resolves it
-# from there, falling back to $KEPLER_FORMAL / $PATH for a locally installed
-# binary.
-#
-# A plain alias: nothing in this subgraph is built with rules_foreign_cc, so
-# the build needs no accommodation for OpenROAD's global `-xc++`. That flag is
-# inert for a normal Bazel C++ compile and only ever mattered because
-# rules_foreign_cc copies cxxopts into CMAKE_CXX_FLAGS, which CMake then reuses
-# at link time; with TBB coming from the BCR module instead of a cmake() target
-# there is no such build left.
 alias(
     name = "kepler_formal_bin",
     testonly = 1,
@@ -175,18 +160,14 @@ alias(
     visibility = ["//visibility:public"],
 )
 
-# LEC via kepler-formal, invoked as a subprocess and never linked (GPL-3.0 vs
-# BSD-3-Clause). The binary is resolved at run time -- from the runfiles of the
-# test that declares :kepler_formal_bin in data, or from $KEPLER_FORMAL / $PATH
-# -- so this library links nothing of it. Test targets that depend on :lec
-# should carry `tags = ["kepler"]` so sanitizer sweeps can filter them cleanly.
+# Invokes kepler-formal as a subprocess (never linked: GPL-3.0 vs BSD-3-Clause).
+# Test targets that depend on :lec should carry `tags = ["kepler"]` so
+# sanitizer sweeps can filter them cleanly.
 cc_library(
     name = "lec",
     testonly = 1,
     srcs = ["src/lec.cpp"],
     hdrs = ["include/tst/lec.h"],
-    # Every test that LECs gets the binary in its runfiles, so under bazel the
-    # tool is never missing and the tests can never quietly degrade.
     data = [":kepler_formal_bin"],
     includes = ["include"],
     visibility = ["//visibility:public"],
@@ -196,8 +177,6 @@ cc_library(
     ],
 )
 
-# Test Parity Note: registered in bazel only. See openroad/dbSta/test/BUILD for the
-# rationale behind bazel-only C++ test registration in this area.
 cc_test(
     name = "TestLoadedDesign",
     srcs = [
@@ -212,7 +191,6 @@ cc_test(
     ],
 )
 
-# Test Parity Note: bazel only, as above.
 cc_test(
     name = "TestLec",
     srcs = [

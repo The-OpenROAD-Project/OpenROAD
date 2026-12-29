@@ -81,6 +81,22 @@ function computeZOffsetSlots(chiplets) {
   return zOffsets;
 }
 
+// The boxes a DRC marker is drawn with: its shapes, or else its bbox.
+function drcRects(marker) {
+  return marker.rects && marker.rects.length > 0 ? marker.rects
+                                                 : [ marker.bbox ];
+}
+
+function sameDrcMarkers(markers, others) {
+  return markers.length === others.length && markers.every((marker, i) => {
+    const rects = drcRects(marker);
+    const otherRects = drcRects(others[i]);
+    return marker.key === others[i].key && rects.length === otherRects.length
+           && rects.every((rect, j) => rect.length === otherRects[j].length
+                                       && rect.every((v, k) => v === otherRects[j][k]));
+  });
+}
+
 export class ThreeDViewerWidget {
   constructor(container, app) {
     this._app = app;
@@ -277,9 +293,9 @@ export class ThreeDViewerWidget {
 
     canvas.addEventListener('dblclick', (e) => {
       e.preventDefault();
-      const markerId = this._pickDrcMarkerId(e);
-      if (markerId != null && this._app.drcWidget) {
-        this._app.drcWidget.highlightMarkerById(markerId, true);
+      const markerKey = this._pickDrcMarkerKey(e);
+      if (markerKey != null && this._app.drcWidget) {
+        this._app.drcWidget.highlightMarkerByKey(markerKey, true);
         return;
       }
       this.resetCamera();
@@ -434,14 +450,15 @@ export class ThreeDViewerWidget {
     }
   }
 
-  _pickDrcMarkerId(event) {
-    if (!this._drcHitboxMesh || !this._drcHitboxMarkerIds) return null;
+  // The picked marker's key: its id alone repeats across categories.
+  _pickDrcMarkerKey(event) {
+    if (!this._drcHitboxMesh || !this._drcHitboxMarkerKeys) return null;
     this._setRaycasterFromEvent(event);
     const hits = this._raycaster.intersectObject(this._drcHitboxMesh, false);
     if (hits.length === 0) return null;
     const instanceId = hits[0].instanceId;
     if (instanceId == null) return null;
-    return this._drcHitboxMarkerIds[instanceId] ?? null;
+    return this._drcHitboxMarkerKeys[instanceId] ?? null;
   }
 
   // Quaternion-based rotation: axis perpendicular to mouse movement in
@@ -746,6 +763,7 @@ export class ThreeDViewerWidget {
       return;
     this._lastSceneData = data;
     this._clearScene();
+    this._removeDrcMeshes();
 
     if (!data || !data.chiplets || data.chiplets.length === 0)
       return;
@@ -761,6 +779,9 @@ export class ThreeDViewerWidget {
     this._setSceneBoundsAndCenter(bounds);
     this._setInitialCameraState();
     this._updateCamera();
+    // DRC markers take their Z from the chiplets, so they are placed again.
+    if (this._drcViolations)
+      this._buildDrcMeshes(this._drcViolations);
   }
 
   _clearScene() {
@@ -905,6 +926,11 @@ export class ThreeDViewerWidget {
   }
 
   clearHighlightDRC() {
+    this._drcViolations = null;
+    this._removeDrcMeshes();
+  }
+
+  _removeDrcMeshes() {
     if (this._drcBlinkInterval) {
       clearInterval(this._drcBlinkInterval);
       this._drcBlinkInterval = null;
@@ -928,19 +954,34 @@ export class ThreeDViewerWidget {
       // entry).  Drop the references so a stale pick can't reach freed
       // data.
       this._drcHitboxMesh = null;
-      this._drcHitboxMarkerIds = null;
+      this._drcHitboxMarkerKeys = null;
       this._drcMeshGroup = null;
       this.render();
     }
   }
 
+  // The DRC widget calls this on every reload; the same markers keep their
+  // meshes, so a reload neither rebuilds nor blinks them.
   highlightDRC(violations) {
     if (this._destroyed)
       return;
-    this.clearHighlightDRC();
-    if (!violations || violations.length === 0)
+    if (!violations || violations.length === 0) {
+      this.clearHighlightDRC();
       return;
+    }
+    const unchanged = this._drcMeshGroup
+                      && sameDrcMarkers(violations, this._drcViolations);
+    this._drcViolations = violations;
+    // With no chiplets to sit on, as before the 3D data loads or in a 2D
+    // design, buildScene() draws them once there are.
+    if (unchanged || this._chipletMeshes.length === 0)
+      return;
+    this._buildDrcMeshes(violations);
+    this._startDrcBlink();
+  }
 
+  _buildDrcMeshes(violations) {
+    this._removeDrcMeshes();
     const dbu = this._app.getDbuPerMicron();
 
     let zMin = 0;
@@ -971,15 +1012,12 @@ export class ThreeDViewerWidget {
 
     // Two-pass: gather every rect first so we know how many InstancedMesh
     // slots to allocate.  Hitboxes go into one InstancedMesh (single draw
-    // call, single shared geometry) keyed by instanceId → markerId; edges
+    // call, single shared geometry) keyed by instanceId → markerKey; edges
     // stay as per-rect LineSegments because Three.js has no line-instancing
     // primitive that preserves edge crispness under non-uniform scaling.
     const entries = [];
     for (const violation of violations) {
-      const rects = (violation.rects && violation.rects.length > 0)
-                        ? violation.rects
-                        : [ violation.bbox ];
-      for (const rect of rects) {
+      for (const rect of drcRects(violation)) {
         const [x1, y1, x2, y2, z1, z2] = rect;
         const width = Math.max((x2 - x1) / dbu, 0.001);
         const height = Math.max((y2 - y1) / dbu, 0.001);
@@ -998,18 +1036,18 @@ export class ThreeDViewerWidget {
         const cz = currentZMin + currentDepth / 2 + czOffset;
         entries.push({
           cx, cy, cz, width, height, depth: currentDepth,
-          markerId: violation.id,
+          markerKey: violation.key,
         });
       }
     }
 
     if (entries.length > 0) {
       // Shared unit box; per-instance non-uniform scale + position encoded
-      // in matrix.  Disposed via the children.forEach() in clearHighlightDRC.
+      // in matrix.  Disposed via the children.forEach() in _removeDrcMeshes.
       const unitBox = new THREE.BoxGeometry(1, 1, 1);
       this._drcHitboxMesh = new THREE.InstancedMesh(
           unitBox, this._drcHitboxMaterial, entries.length);
-      this._drcHitboxMarkerIds = new Array(entries.length);
+      this._drcHitboxMarkerKeys = new Array(entries.length);
       const scratch = new THREE.Matrix4();
       const scale = new THREE.Vector3();
       const pos = new THREE.Vector3();
@@ -1019,7 +1057,7 @@ export class ThreeDViewerWidget {
         scale.set(e.width, e.height, e.depth);
         scratch.compose(pos, quat, scale);
         this._drcHitboxMesh.setMatrixAt(i, scratch);
-        this._drcHitboxMarkerIds[i] = e.markerId;
+        this._drcHitboxMarkerKeys[i] = e.markerKey;
 
         // Edges still rendered per-rect (see comment above).
         const boxGeometry
@@ -1039,7 +1077,9 @@ export class ThreeDViewerWidget {
     this._drcMeshGroup.renderOrder = 999;
     this._scene.add(this._drcMeshGroup);
     this.render();
+  }
 
+  _startDrcBlink() {
     let visible = true;
     let toggles = 0;
     this._drcBlinkInterval = setInterval(() => {
@@ -1063,7 +1103,6 @@ export class ThreeDViewerWidget {
     if (this._destroyed)
       return;
     if (this._lastSceneData) {
-      this.clearHighlightDRC();
       this.buildScene(this._lastSceneData);
     }
   }

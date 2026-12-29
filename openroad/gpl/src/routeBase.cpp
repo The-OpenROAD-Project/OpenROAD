@@ -510,23 +510,23 @@ static float getUsageCapacityRatio(Tile* tile,
   // RePlAce/RC metric need 'blockage' because
   // if blockage ratio is larger than certain ratio,
   // need to skip.
-  uint8_t curCap = gGrid->getCapacity(layer, tile->x(), tile->y());
-  uint8_t curUse = gGrid->getUsage(layer, tile->x(), tile->y());
+  const float curCap = gGrid->getCapacity(layer, tile->x(), tile->y());
+  const float curUse = gGrid->getUsage(layer, tile->x(), tile->y());
   uint8_t blockage = (isHorizontal) ? blockH : blockV;
 
   // escape tile ratio cals when capacity = 0
-  if (curCap == 0) {
+  if (curCap <= 0) {
     return std::numeric_limits<float>::lowest();
   }
 
   // ignore if blockage is too huge in current tile
-  float blockageRatio = static_cast<float>(blockage) / curCap;
+  float blockageRatio = blockage / curCap;
   if (blockageRatio >= ignoreEdgeRatio) {
     return std::numeric_limits<float>::lowest();
   }
 
   // return usage (used routing track + blockage) / total capacity
-  return static_cast<float>(curUse) / curCap;
+  return curUse / curCap;
 }
 
 // Tile congestion, as demand over the capacity that is actually available

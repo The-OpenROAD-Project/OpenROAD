@@ -1,6 +1,5 @@
 top_dir1=$(shell pwd)
 top_dir=$(top_dir1)
-#top_dir=/home/dimitris-ic/z/72424/RegressionTest/
 data_dir=$(top_dir)/data
 
 TOP_DIR=/home/dimitris-ic/z/v2_rcx/OpenROAD-OpenRCX-v2-fotakis/

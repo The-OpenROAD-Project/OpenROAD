@@ -12,9 +12,7 @@ package(
     features = ["layering_check"],
 )
 
-# Abstract service interfaces published through utl::ServiceRegistry.
-# Consumers depend only on these targets, not on //openroad/drt, which keeps
-# them free of the full drt implementation surface.
+# Abstract service interfaces via utl::ServiceRegistry (avoid full //openroad/drt dep).
 cc_library(
     name = "pin_access_service",
     hdrs = ["include/drt/PinAccessService.h"],
@@ -44,7 +42,6 @@ cc_library(
     ],
 )
 
-# The fr* routing database, shared by drt and drc.
 cc_library(
     name = "db",
     srcs = [
@@ -143,6 +140,7 @@ cc_library(
         "@boost.io",
         "@boost.polygon",
         "@boost.serialization",
+        "@boost.unordered",
     ],
 )
 
@@ -171,6 +169,7 @@ cc_library(
         "src/io/io.cpp",
         "src/io/io_parser_helper.cpp",
         "src/io/io_pin.cpp",
+        "src/makeGCOptions.cpp",
         "src/pa/FlexPA.cpp",
         "src/pa/FlexPA_acc_pattern.cpp",
         "src/pa/FlexPA_acc_point.cpp",
@@ -195,6 +194,7 @@ cc_library(
         "src/dr/FlexGridGraph.h",
         "src/dr/FlexWavefront.h",
         "src/io/io.h",
+        "src/makeGCOptions.h",
         "src/pa/AbstractPAGraphics.h",
         "src/pa/FlexPA.h",
         "src/pa/FlexPA_unique.h",
@@ -234,6 +234,7 @@ cc_library(
         "@boost.io",
         "@boost.polygon",
         "@boost.serialization",
+        "@boost.unordered",
         "@openmp",
     ],
 )

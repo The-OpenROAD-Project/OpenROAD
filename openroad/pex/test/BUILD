@@ -207,7 +207,6 @@ EXPERIMENT_DATA = [
     "//openroad/fsv/test:sky130.itf",
 ]
 
-# The modeling experiments; see README.md.
 cc_binary(
     name = "Experiments",
     testonly = True,
@@ -216,7 +215,6 @@ cc_binary(
     deps = EXPERIMENT_DEPS,
 )
 
-# A short run of every experiment, to keep them building and running.
 cc_test(
     name = "Experiments_smoke",
     size = "medium",
@@ -235,7 +233,6 @@ py_binary(
     srcs = ["make_patterns.py"],
 )
 
-# The experiments' patterns as a design, for pex_patterns.
 genrule(
     name = "patterns_def",
     outs = ["patterns.def"],

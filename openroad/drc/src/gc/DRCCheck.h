@@ -11,6 +11,7 @@
 #include "drt-global.h"
 #include "drt_compat.h"
 #include "frDesign.h"
+#include "gc/GCOptions.h"
 #include "odb/db.h"
 #include "odb/geom.h"
 #include "utl/Logger.h"
@@ -18,23 +19,27 @@
 namespace drc {
 
 // Runs GC over the design in tiles of GCells and appends to markers each
-// distinct violation that intersects requiredDrcBox.
+// distinct violation that intersects requiredDrcBox. batch_size is the number
+// of tiles whose workers are held in memory at once.
 void getDRCMarkers(frDesign* design,
                    utl::Logger* logger,
-                   RouterConfiguration* router_cfg,
+                   const GCOptions& gc_options,
+                   int batch_size,
+                   int max_threads,
                    frList<std::unique_ptr<frMarker>>& markers,
                    const odb::Rect& requiredDrcBox);
 
 // Records markers inside drcBox (all of them when drcBox is empty) as odb
 // markers under the category marker_name, and writes them to file_name in
-// the TritonRoute report format unless file_name is empty.
+// the TritonRoute report format. When file_name is empty no report is written,
+// with a warning if warn_no_file is set.
 void reportDRC(const frDesign* design,
                odb::dbDatabase* db,
                utl::Logger* logger,
-               const RouterConfiguration* router_cfg,
                const std::string& file_name,
                const frList<std::unique_ptr<frMarker>>& markers,
                const std::string& marker_name,
-               odb::Rect drcBox);
+               odb::Rect drcBox,
+               bool warn_no_file);
 
 }  // namespace drc
