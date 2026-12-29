@@ -21,7 +21,7 @@ import {
     minWidthForWire,
     hasSpacingViolation,
     MIN_WIRE_WIDTH,
-} from '../../src/field-solver-widget.js';
+} from '../../out/field-solver-widget.js';
 
 function makeContainer() {
     const element = document.createElement('div');

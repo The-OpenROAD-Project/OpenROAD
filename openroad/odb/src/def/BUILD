@@ -53,7 +53,6 @@ cc_library(
         ":def_bison",
     ],
     hdrs = DEF_HEADERS + ["def/def_parser.hpp"],
-    # Ignore warnings in generated code
     copts = [
         "-Wno-unused-but-set-variable",
         "-Wno-modules-import-nested-redundant",
@@ -61,10 +60,6 @@ cc_library(
     includes = ["def"],
 )
 
-# TODO: This can probably be broken into smaller, more specific parts.
-# TODO: once we establish openroad/odb as package, make aliases so that we
-#  don't need the awkward long path with double src
-#  //openroad/odb/src/def:def but can say //openroad/odb:def
 cc_library(
     name = "def",
     srcs = [

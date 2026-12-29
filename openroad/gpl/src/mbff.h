@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "boost/random/mersenne_twister.hpp"
 #include "odb/db.h"
 #include "sta/LibertyClass.hh"
 #include "sta/NetworkClass.hh"
@@ -135,6 +136,8 @@ class MBFF
     std::vector<float> slot_y;
   };
 
+  static constexpr unsigned int kRandomSeed = 1;
+
   // MBFF functions
   float GetDist(const Point& a, const Point& b);
   float GetDistAR(const Point& a, const Point& b, float AR);
@@ -184,6 +187,8 @@ class MBFF
               const std::vector<int>& rand_nums);
   float GetKSilh(const std::vector<std::vector<Flop>>& clusters,
                  const std::vector<Point>& centers);
+  // A non-negative random number from rng_.
+  int NextRandom();
   void KMeansDecomp(const std::vector<Flop>& flops,
                     int max_sz,
                     std::vector<std::vector<Flop>>& pointsets);
@@ -284,6 +289,8 @@ class MBFF
   std::unique_ptr<KokkosContext> kokkos_context_;
   int multistart_;
   int num_paths_;
+  // Owned by the instance so that runs neither affect nor depend on others.
+  boost::random::mt19937 rng_{kRandomSeed};
   float multiplier_;
 
   // single-bit FF vars

@@ -11,9 +11,7 @@ package(
     features = ["layering_check"],
 )
 
-# Abstract service interface published through utl::ServiceRegistry.
-# Consumers depend only on this target, not on //openroad/est, which keeps
-# them free of the full est implementation surface.
+# Abstract service interface via utl::ServiceRegistry (avoid full //openroad/est dep).
 cc_library(
     name = "parasitics_service",
     hdrs = ["include/est/ParasiticsService.h"],

@@ -19,6 +19,7 @@
 #include "tile_generator.h"
 #include "utl/Logger.h"
 #include "web/core.h"
+#include "web/heatMap.h"
 
 namespace web {
 
@@ -48,6 +49,12 @@ ScriptView::ScriptView(odb::dbDatabase* db, utl::Logger* logger)
   for (const char* path : kTimingPathRows) {
     tree_.addLeaf(path, {.visible = true, .selectable = std::nullopt});
   }
+}
+
+ScriptView::~ScriptView()
+{
+  const std::scoped_lock lock(mutex_);
+  showHeatMapLocked(nullptr);
 }
 
 void ScriptView::refreshLocked()
@@ -141,6 +148,7 @@ void ScriptView::set(const std::string& name,
       web::setRendererControl(renderer_controls_, match.path, value);
     }
   }
+  settleHeatMapLocked();
 }
 
 bool ScriptView::checkDisplayControlVisible(const std::string& name)
@@ -223,6 +231,7 @@ void ScriptView::restoreDisplayControls()
     }
   }
   renderer_controls_.restore(saved_->renderer_controls);
+  settleHeatMapLocked();
 }
 
 bool ScriptView::checkRendererControl(const std::string& path)
@@ -233,8 +242,10 @@ bool ScriptView::checkRendererControl(const std::string& path)
 
 void ScriptView::setRendererControl(const std::string& path, const bool value)
 {
+  const std::scoped_lock lock(mutex_);
   seedRendererControls(renderer_controls_);
   web::setRendererControl(renderer_controls_, path, value);
+  settleHeatMapLocked();
 }
 
 std::vector<std::string> ScriptView::displayControlPaths()
@@ -254,10 +265,12 @@ ScriptView::Frame ScriptView::frame(
 {
   const std::scoped_lock lock(mutex_);
   refreshLocked();
+  watchBlockLocked();
 
   // The patterns go on a copy, so an image's options do not stick.
   DisplayControlTree tree = tree_;
   std::map<std::string, bool> flags;
+  std::map<std::string, bool> renderer_overrides;
   for (const auto& [key, value] : overrides) {
     if (TileVisibility::isFlag(key)) {
       flags.emplace(key, value);
@@ -275,6 +288,9 @@ ScriptView::Frame ScriptView::frame(
     for (const Match& match : matches) {
       if (match.leaf != nullptr) {
         match.leaf->visible = value;
+      } else if (match.path.starts_with(std::string(kHeatMapGroup) + "/")) {
+        // The image draws its heat map itself, so it can pick its own.
+        renderer_overrides[match.path] = value;
       } else {
         renderer_matched = true;
       }
@@ -292,7 +308,16 @@ ScriptView::Frame ScriptView::frame(
   tree.apply(frame.vis);
   frame.vis.setFlags(flags);
   frame.background = background_;
-  watchBlockLocked();
+  frame.heat_map = activeHeatMapLocked(renderer_overrides);
+  // Drawn as the heat map, so not again by the tiles' own layer for it.
+  if (frame.heat_map != nullptr && frame.heat_map->getShortName() == "RUDY") {
+    frame.vis.rudy = false;
+  }
+  if (frame.heat_map != nullptr
+      && frame.heat_map->getShortName() == "Routing") {
+    frame.vis.routing_congestion = false;
+  }
+  showHeatMapLocked(frame.heat_map);
   const DisplayControlTree::Leaf* highlight_selected
       = tree.find("Misc/Highlight selected");
   if (highlight_selected != nullptr
@@ -316,6 +341,71 @@ void ScriptView::selectMarkers(odb::dbMarkerCategory* markers)
       = markers != nullptr ? markers->getTopCategory()->getName() : "";
 }
 
+HeatMapDataSource* ScriptView::activeHeatMapLocked(
+    const std::map<std::string, bool>& overrides)
+{
+  // By name, so the answer does not depend on the set's pointer order; the
+  // controls exclude each other, so normally one at most is on.
+  std::vector<HeatMapDataSource*> sources(Gui::get()->getHeatMaps().begin(),
+                                          Gui::get()->getHeatMaps().end());
+  std::ranges::sort(sources, {}, &HeatMapDataSource::getName);
+  auto path = [](const HeatMapDataSource* source) {
+    return std::string(kHeatMapGroup) + "/" + source->getName();
+  };
+  // A map an image's options turn on wins, as Qt's exclusive rows switch the
+  // others off.
+  for (HeatMapDataSource* source : sources) {
+    const auto it = overrides.find(path(source));
+    if (it != overrides.end() && it->second) {
+      return source;
+    }
+  }
+  for (HeatMapDataSource* source : sources) {
+    if (!overrides.contains(path(source))
+        && renderer_controls_.check(path(source), false)) {
+      return source;
+    }
+  }
+  return nullptr;
+}
+
+void ScriptView::showHeatMapLocked(HeatMapDataSource* heat_map)
+{
+  if (heat_map == shown_heat_map_) {
+    return;
+  }
+  if (shown_heat_map_ != nullptr) {
+    shown_heat_map_->hide();
+  }
+  if (heat_map != nullptr) {
+    heat_map->ensureMap();
+    heat_map->show();
+  }
+  shown_heat_map_ = heat_map;
+}
+
+void ScriptView::settleHeatMapLocked()
+{
+  if (shown_heat_map_ != nullptr
+      && shown_heat_map_ != activeHeatMapLocked(/*overrides=*/{})) {
+    showHeatMapLocked(nullptr);
+  }
+}
+
+void ScriptView::endImage()
+{
+  const std::scoped_lock lock(mutex_);
+  settleHeatMapLocked();
+}
+
+void ScriptView::unregisterHeatMap(HeatMapDataSource* heatmap)
+{
+  const std::scoped_lock lock(mutex_);
+  if (heatmap == shown_heat_map_) {
+    showHeatMapLocked(nullptr);
+  }
+}
+
 void ScriptView::watchBlockLocked()
 {
   // Every chip's block: in 3DBlox what is selected can sit in any chiplet.
@@ -337,6 +427,8 @@ void ScriptView::watchBlockLocked()
   }
   // Another design, or a watched one destroyed: nothing selected is left.
   forgetLocked();
+  // A map shown on the old design follows the new block once shown afresh.
+  showHeatMapLocked(nullptr);
   marker_watchers_.clear();
   watchers_.clear();
   watched_chips_ = chips;

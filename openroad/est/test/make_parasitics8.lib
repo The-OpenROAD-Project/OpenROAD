@@ -1,0 +1,30 @@
+library (pinvia) {
+  delay_model : table_lookup ;
+  time_unit : "1ns" ;
+  voltage_unit : "1V" ;
+  current_unit : "1mA" ;
+  capacitive_load_unit (1,ff) ;
+  pulling_resistance_unit : "1kohm" ;
+  nom_process : 1 ;
+  nom_voltage : 1.1 ;
+  nom_temperature : 25 ;
+  cell (PINVIA_INV) {
+    area : 0.532 ;
+    pin (A) {
+      direction : input ;
+      capacitance : 1.0 ;
+    }
+    pin (ZN) {
+      direction : output ;
+      function : "!A" ;
+      timing () {
+        related_pin : "A" ;
+        timing_sense : negative_unate ;
+        cell_rise (scalar) { values ("0.010") ; }
+        cell_fall (scalar) { values ("0.010") ; }
+        rise_transition (scalar) { values ("0.010") ; }
+        fall_transition (scalar) { values ("0.010") ; }
+      }
+    }
+  }
+}

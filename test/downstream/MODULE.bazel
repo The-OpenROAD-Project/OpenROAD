@@ -1,5 +1,5 @@
-# Mock downstream project to verify that OpenROAD's public API surface
-# and dev_dependency isolation work correctly for external consumers.
+# Mock downstream module verifying OpenROAD's public API and dev_dependency isolation.
+# Keep qt-bazel commit, llvm version, and osx.frameworks in sync with ../../MODULE.bazel.
 module(name = "downstream-test")
 
 bazel_dep(name = "openroad")
@@ -11,30 +11,23 @@ local_path_override(
     path = "../..",
 )
 
-# qt-bazel is not in BCR and uses git_override in OpenROAD's MODULE.bazel.
-# git_override is root-module-only, so downstream consumers must repeat it.
+# git_override is root-module-only; repeat OpenROAD's qt-bazel override here.
 bazel_dep(name = "qt-bazel")
 git_override(
     module_name = "qt-bazel",
-    commit = "df022f4ebaa4130713692fffd2f519d49e9d0b97",
+    commit = "c3319f9e7735c67d47c7dfcc4a135bb91080f1a3",
     remote = "https://github.com/The-OpenROAD-Project/qt_bazel_prebuilts",
 )
 
-# The C++ toolchain is a dev_dependency in OpenROAD, so the root module
-# must configure its own. hermetic-llvm provides a statically linked,
-# zero-sysroot LLVM toolchain.
-bazel_dep(name = "llvm", version = "0.8.14")
+# OpenROAD registers LLVM as a dev_dependency, so downstream modules configure their own.
+bazel_dep(name = "llvm", version = "0.8.28")
 
 register_toolchains(
     "@llvm//toolchain:all",
 )
 
-# hermetic-llvm ships a minimal macOS SDK subset (frameworks are opt-in).
-# The root MODULE.bazel selects the desktop frameworks Qt needs, but it does
-# so on a dev_dependency extension, which does not apply when OpenROAD is
-# consumed as a dependency -- so a downstream macOS consumer building the Qt
-# GUI must repeat the selection here, just like the qt-bazel git_override
-# above. Keep this list in sync with osx.frameworks(...) in ../../MODULE.bazel.
+# OpenROAD's osx.frameworks lives on a dev_dependency extension; repeat it for
+# downstream macOS GUI builds.
 osx = use_extension("@llvm//extensions:osx.bzl", "osx")
 osx.frameworks(names = [
     "CoreFoundation",

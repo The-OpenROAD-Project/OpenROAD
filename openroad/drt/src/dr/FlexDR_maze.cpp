@@ -38,6 +38,7 @@
 #include "db/tech/frViaDef.h"
 #include "dr/FlexDR.h"
 #include "dr/FlexMazeTypes.h"
+#include "drcBaseTypes.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "frProfileTask.h"
@@ -754,13 +755,12 @@ void FlexDRWorker::modMinSpacingCostViaHelper(const odb::Rect& box,
   // via prl should check min area patch metal if not fat via
   auto lNum = gridGraph_.getLayerNum(z);
   bool isH = getTech()->getLayer(lNum)->isHorizontal();
-  bool isFatVia = (isH) ? (viaBox.dy() > width) : (viaBox.dx() > width);
+  bool isFatVia = isH ? (viaBox.dy() > width) : (viaBox.dx() > width);
 
   frCoord length2_mar = length2;
   frCoord patchLength = 0;
   if (!isFatVia) {
-    auto minAreaConstraint = getTech()->getLayer(lNum)->getAreaConstraint();
-    auto minArea = minAreaConstraint ? minAreaConstraint->getMinArea() : 0;
+    auto minArea = getTech()->getLayer(lNum)->getMinArea();
     patchLength = frCoord(ceil(1.0 * minArea / width
                                / getTech()->getManufacturingGrid()))
                   * frCoord(getTech()->getManufacturingGrid());
@@ -770,7 +770,7 @@ void FlexDRWorker::modMinSpacingCostViaHelper(const odb::Rect& box,
   // spacing value needed
   frCoord width1 = box.minDXDY();
   frCoord length1 = box.maxDXDY();
-  frCoord prl = isCurrPs ? (length2_mar) : std::min(length1, length2_mar);
+  frCoord prl = isCurrPs ? length2_mar : std::min(length1, length2_mar);
   bool use_min_spacing
       = isBlockage && router_cfg_->USEMINSPACING_OBS && !isFatVia;
   frCoord bloatDist = getTech()->getLayer(lNum)->getMinSpacingValue(
@@ -1292,7 +1292,7 @@ void FlexDRWorker::modAdjCutSpacingCost_fixedObj(const frDesign* design,
         }
         if (!hasViol && lef58con != nullptr) {
           bool center2center = false;
-          if (prl > 0) {
+          if (prl > lef58con->getDefaultPrl()) {
             reqDistSquare = lef58conSpc.second;
           } else {
             reqDistSquare = lef58conSpc.first;
@@ -1456,7 +1456,7 @@ void FlexDRWorker::modInterLayerCutSpacingCost(const odb::Rect& box,
         }
         if (!hasViol && lef58con != nullptr) {
           bool center2center = false;
-          if (prl > 0) {
+          if (prl > lef58con->getDefaultPrl()) {
             reqDistSquare = lef58conSpc.second;
           } else {
             reqDistSquare = lef58conSpc.first;
@@ -1540,6 +1540,9 @@ void FlexDRWorker::modPathCost(drConnFig* connFig,
     }
   } else if (connFig->typeId() == drcPatchWire) {
     auto obj = static_cast<drPatchWire*>(connFig);
+    if (!gridGraph_.hasMazeZIdx(obj->getLayerNum())) {
+      return;
+    }
     frMIdx zIdx = gridGraph_.getMazeZIdx(obj->getLayerNum());
     odb::Rect box = obj->getBBox();
     ndr = connFig->getNet()->getFrNet()->getNondefaultRule();
@@ -1628,7 +1631,7 @@ bool FlexDRWorker::mazeIterInit_sortRerouteNets(
       std::uniform_int_distribution<int> distribution(0,
                                                       rerouteNets.size() - 1);
       std::mt19937 generator(router_cfg_->OR_SEED);
-      int numSwap = (double) (rerouteNets.size()) * router_cfg_->OR_K;
+      int numSwap = static_cast<double>(rerouteNets.size()) * router_cfg_->OR_K;
       for (int i = 0; i < numSwap; i++) {
         int idx = distribution(generator);
         std::swap(rerouteNets[idx],
@@ -1792,6 +1795,7 @@ void FlexDRWorker::writeGCPatchesToDRWorker(
     }
     tmp_pwire->addToNet(net);
     std::unique_ptr<drConnFig> tmp(std::move(tmp_pwire));
+    addPathCost(tmp.get());
     getWorkerRegionQuery().add(tmp.get());
     net->addRoute(std::move(tmp));
   }
@@ -2241,7 +2245,7 @@ void FlexDRWorker::route_queue_main(std::queue<RouteQueueEntry>& rerouteQueue)
   }
 }
 
-void FlexDRWorker::modEolCosts_poly(gcPin* shape,
+void FlexDRWorker::modEolCosts_poly(drc::gcPin* shape,
                                     frLayer* layer,
                                     ModCostType modType)
 {
@@ -2261,12 +2265,12 @@ void FlexDRWorker::modEolCosts_poly(gcPin* shape,
         low = std::min(edge->low().y(), edge->high().y());
         high = std::max(edge->low().y(), edge->high().y());
         line = edge->low().x();
-        innerDirIsIncreasing = edge->getInnerDir() == frDirEnum::E;
+        innerDirIsIncreasing = edge->getInnerDir() == drc::frDirEnum::E;
       } else {
         low = std::min(edge->low().x(), edge->high().x());
         high = std::max(edge->low().x(), edge->high().x());
         line = edge->low().y();
-        innerDirIsIncreasing = edge->getInnerDir() == frDirEnum::N;
+        innerDirIsIncreasing = edge->getInnerDir() == drc::frDirEnum::N;
       }
       modEolCost(low,
                  high,
@@ -2312,7 +2316,7 @@ void FlexDRWorker::modEolCost(frCoord low,
   modEolSpacingCost_helper(testBox, z, modType, 2);
 }
 
-void FlexDRWorker::cleanUnneededPatches_poly(gcNet* drcNet, drNet* net)
+void FlexDRWorker::cleanUnneededPatches_poly(drc::gcNet* drcNet, drNet* net)
 {
   std::vector<std::vector<float>> areaMap(getTech()->getTopLayerNum() + 1);
   std::vector<drPatchWire*> patchesToRemove;
@@ -2323,8 +2327,7 @@ void FlexDRWorker::cleanUnneededPatches_poly(gcNet* drcNet, drNet* net)
     drPatchWire* patch = static_cast<drPatchWire*>(shape.get());
     gtl::point_data<frCoord> pt(patch->getOrigin().x(), patch->getOrigin().y());
     frLayerNum lNum = patch->getLayerNum();
-    frCoord minArea
-        = getTech()->getLayer(lNum)->getAreaConstraint()->getMinArea();
+    const int64_t minArea = getTech()->getLayer(lNum)->getMinArea();
     if (areaMap[lNum].empty()) {
       areaMap[lNum].assign(drcNet->getPins(lNum).size(), -1);
     }
@@ -2350,7 +2353,7 @@ void FlexDRWorker::cleanUnneededPatches_poly(gcNet* drcNet, drNet* net)
   }
 }
 
-void FlexDRWorker::modEolCosts_poly(gcNet* net, ModCostType modType)
+void FlexDRWorker::modEolCosts_poly(drc::gcNet* net, ModCostType modType)
 {
   for (int lNum = getTech()->getBottomLayerNum();
        lNum <= getTech()->getTopLayerNum();
@@ -2556,7 +2559,7 @@ drPin* FlexDRWorker::routeNet_getNextDst(
                            0});
     if (dx + dy + dz < currDist) {
       currDist = dx + dy + dz;
-      nextDst = *(setS.begin());
+      nextDst = *setS.begin();
     }
     if (currDist == 0) {
       break;
@@ -2694,7 +2697,7 @@ void FlexDRWorker::routeNet_postAstarUpdate(
     if (isFirstConn && !router_cfg_->ALLOW_PIN_AS_FEEDTHROUGH) {
       connComps.push_back(mi);
     } else {
-      if (!(mi == *(path.cbegin()))) {
+      if (!(mi == *path.cbegin())) {
         connComps.push_back(mi);
       }
     }
@@ -3550,17 +3553,17 @@ void FlexDRWorker::routeNet_postAstarPatchMinAreaVio(
   points.push_back(path.back());
 
   auto layerNum = gridGraph_.getLayerNum(points.front().z());
-  auto minAreaConstraint = getTech()->getLayer(layerNum)->getAreaConstraint();
+  frArea reqArea = getTech()->getLayer(layerNum)->getMinArea();
 
   frArea currArea = 0;
   if (router_cfg_->ENABLE_BOUNDARY_MAR_FIX) {
     if (areaMap.find(points[0]) != areaMap.end()) {
       currArea = areaMap.find(points[0])->second;
     } else {
-      currArea = (minAreaConstraint) ? minAreaConstraint->getMinArea() : 0;
+      currArea = reqArea;
     }
   } else {
-    currArea = (minAreaConstraint) ? minAreaConstraint->getMinArea() : 0;
+    currArea = reqArea;
   }
   frCoord startViaHalfEncArea = 0, endViaHalfEncArea = 0;
   FlexMazeIdx currIdx = points[0], nextIdx;
@@ -3572,9 +3575,7 @@ void FlexDRWorker::routeNet_postAstarPatchMinAreaVio(
     // check minAreaViolation when change layer, or last segment
     if (nextIdx.z() != currIdx.z()) {
       layerNum = gridGraph_.getLayerNum(currIdx.z());
-      minAreaConstraint = getTech()->getLayer(layerNum)->getAreaConstraint();
-      frArea reqArea
-          = (minAreaConstraint) ? minAreaConstraint->getMinArea() : 0;
+      frArea reqArea = getTech()->getLayer(layerNum)->getMinArea();
       // add curr via enclosure
       frMIdx z = (nextIdx.z() < currIdx.z()) ? currIdx.z() - 1 : currIdx.z();
       bool isLayer1 = nextIdx.z() >= currIdx.z();
@@ -3628,9 +3629,7 @@ void FlexDRWorker::routeNet_postAstarPatchMinAreaVio(
     // add the wire area
     else {
       layerNum = gridGraph_.getLayerNum(currIdx.z());
-      minAreaConstraint = getTech()->getLayer(layerNum)->getAreaConstraint();
-      frArea reqArea
-          = (minAreaConstraint) ? minAreaConstraint->getMinArea() : 0;
+      frArea reqArea = getTech()->getLayer(layerNum)->getMinArea();
       auto pathWidth = getTech()->getLayer(layerNum)->getWidth();
       odb::Point begin_point, end_point;
       gridGraph_.getPoint(begin_point, currIdx.x(), currIdx.y());
@@ -3650,8 +3649,7 @@ void FlexDRWorker::routeNet_postAstarPatchMinAreaVio(
   // add boundary area for last segment
   if (router_cfg_->ENABLE_BOUNDARY_MAR_FIX) {
     layerNum = gridGraph_.getLayerNum(currIdx.z());
-    minAreaConstraint = getTech()->getLayer(layerNum)->getAreaConstraint();
-    frArea reqArea = (minAreaConstraint) ? minAreaConstraint->getMinArea() : 0;
+    frArea reqArea = getTech()->getLayer(layerNum)->getMinArea();
     if (currArea < reqArea && areaMap.find(currIdx) != areaMap.end()) {
       if (!prev_is_wire) {
         currArea /= 2;

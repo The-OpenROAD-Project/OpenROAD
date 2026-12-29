@@ -25,7 +25,7 @@ _BYTES_PER_LINE = 20
 
 def gzip_bytes(data):
     """gzip with mtime=0, so the same input and zlib give the same bytes."""
-    # gzip.compress() takes no mtime before Python 3.8 (Rocky Linux 8 has 3.6).
+    # Use GzipFile so mtime=0 works on older Python versions too.
     buffer = io.BytesIO()
     with gzip.GzipFile(fileobj=buffer, mode="wb", compresslevel=9, mtime=0) as f:
         f.write(data)

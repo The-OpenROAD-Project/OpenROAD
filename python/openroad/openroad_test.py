@@ -23,7 +23,6 @@ class OpenRoadApiTest(unittest.TestCase):
         self.assertEqual(thread_count(), 1)
 
     def test_thread_count_without_tech(self):
-        # Destroying the current Tech leaves no OpenRoad instance.
         tech = Tech()
         del tech
         gc.collect()

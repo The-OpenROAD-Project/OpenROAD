@@ -33,8 +33,7 @@ COMPULSORY_TESTS = [
     "gcd_genetic",
 ]
 
-# ABC resynthesis output is nondeterministic/threaded, so this test self-checks
-# invariants and prints "pass" instead of diffing a flaky golden log.
+# Nondeterministic ABC output; self-checks invariants instead of diffing a golden log.
 PASSFAIL_TESTS = [
     "gcd_restructure_delay",
 ]
@@ -43,9 +42,6 @@ ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "Nangate45/Nangate45.lef",
         "Nangate45/Nangate45.pdn.tcl",
@@ -125,8 +121,7 @@ filegroup(
     for test_name in ALL_TESTS
 ]
 
-# Genetic/annealing tests run significantly longer than the "small" 300s
-# default; bump their size under concurrent load.
+# Exceeds "small" (300s) timeout under load.
 LONG_RUNNING_TESTS = [
     "aes_genetic",
     "gcd_genetic",

@@ -24,7 +24,7 @@ class frBTerm : public frTerm
   frBTerm(const frBTerm& in) = delete;
   frBTerm& operator=(const frBTerm&) = delete;
   // getters
-  bool hasNet() const override { return (net_); }
+  bool hasNet() const override { return net_; }
   frNet* getNet() const override { return net_; }
   const std::vector<std::unique_ptr<frBPin>>& getPins() const { return pins_; }
   bool hasPinAccessUpdate() const { return has_pin_access_update_; }

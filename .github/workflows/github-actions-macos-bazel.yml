@@ -2,7 +2,7 @@ name: Build on macOS
 on:
   push:
     branches:
-      - master # Updated to strictly track master
+      - master
   pull_request:
   workflow_dispatch:
 
@@ -69,7 +69,6 @@ jobs:
             --experimental_disk_cache_gc_max_size=5G \
             --//:platform=gui //:openroad
 
-      # 2. SAVE: Only executes if this is a push/merge directly to the master branch
       - name: Save Bazel Disk Cache
         if: github.ref == 'refs/heads/master' && github.event_name == 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0

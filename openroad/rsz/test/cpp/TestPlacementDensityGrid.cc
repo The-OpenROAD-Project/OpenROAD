@@ -510,6 +510,16 @@ TEST_F(PlacementDensityGridTest, RegionQueries)
   EXPECT_DOUBLE_EQ(grid.getDensity(across).instance_area,
                    (0.25 + 0.5) * 0.5 * static_cast<double>(area(cell_)));
 
+  // The same holds for the rows: the macro fills bins (3..4, 5..7), and the
+  // region takes 3/4 of row 5, all of row 6 and half of row 7.
+  const Rect across_rows(siteX(30),
+                         rowY(5) + (kRowHeight / 4),
+                         siteX(50),
+                         rowY(7) + (kRowHeight / 2));
+  EXPECT_DOUBLE_EQ(
+      grid.getDensity(across_rows).instance_area,
+      (0.75 + 1.0 + 0.5) * 2 * static_cast<double>(kBinWidth) * kBinHeight);
+
   // A region reaching out of the core is clipped to it.
   const Rect hanging(0, 0, siteX(10), rowY(1));
   const PlacementDensity clipped = grid.getDensity(hanging);

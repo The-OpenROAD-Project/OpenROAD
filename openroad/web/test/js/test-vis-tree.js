@@ -10,7 +10,7 @@ const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>');
 globalThis.document = dom.window.document;
 
 const { VisTree, makeColumnHeader, makeNameSpan }
-    = await import('../../src/vis-tree.js');
+    = await import('../../out/vis-tree.js');
 
 describe('VisTree', () => {
     let visibility, selectability, changes, tree;

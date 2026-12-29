@@ -12,6 +12,8 @@ COMPULSORY_TESTS = [
     "boundary_push1",
     "centralization1",
     "clocked_macro",
+    "fence_too_small",
+    "fixed_cell_in_macro_placement_area",
     "fixed_covers",
     "fixed_ios1",
     "fixed_macros1",
@@ -37,12 +39,14 @@ COMPULSORY_TESTS = [
     "keep_clustering_data2",
     "macro_only",
     "macros_without_pins1",
+    "min_channel_too_large",
     "mixed_ios1",
     "no_unfixed_macros",
     "no_unfixed_macros_and_fixed_cells",
     "orientation_improve1",
     "orientation_improve2",
     "orientation_improve3",
+    "pin_aware_channels_fit",
     "place_macro_already_placed_overlap",
     "place_macro_right_angle_rotation",
     "place_macro_snap_to_site_grid",
@@ -58,16 +62,12 @@ COMPULSORY_TESTS = [
 
 ALL_TESTS = COMPULSORY_TESTS
 
-# Self-checking: the script reports pass/fail, no golden log.
 PASSFAIL_TESTS = [
     "rerun1",
 ]
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "Nangate45/Nangate45.lef",
         "Nangate45/Nangate45_tech.lef",
@@ -95,6 +95,14 @@ filegroup(
                     "testcases/clocked_macro.lef",
                     "testcases/clocked_macro.lib",
                     "testcases/clocked_macro.v",
+                ],
+                "fence_too_small": [
+                    "testcases/io_constraints1.def",
+                    "testcases/macro_only.lef",
+                ],
+                "fixed_cell_in_macro_placement_area": [
+                    "testcases/io_constraints1.def",
+                    "testcases/macro_only.lef",
                 ],
                 "fixed_covers": [
                     "Nangate45_io/dummy_pads.lef",
@@ -217,6 +225,10 @@ filegroup(
                     "testcases/macros_without_pins1.def",
                     "testcases/orientation_improve1.lef",
                 ],
+                "min_channel_too_large": [
+                    "testcases/io_constraints1.def",
+                    "testcases/macro_only.lef",
+                ],
                 "mixed_ios1": [
                     "Nangate45/Nangate45_fast.lib",
                     "testcases/macro_only.lef",
@@ -244,6 +256,10 @@ filegroup(
                 "orientation_improve3": [
                     "testcases/orientation_improve1.def",
                     "testcases/orientation_improve1.lef",
+                ],
+                "pin_aware_channels_fit": [
+                    "testcases/io_constraints1.def",
+                    "testcases/macro_only.lef",
                 ],
                 "place_macro_already_placed_overlap": [
                     "testcases/place_macro_already_placed_overlap.def",
@@ -331,6 +347,7 @@ cc_test(
     ],
     deps = [
         "//openroad/mpl",
+        "//openroad/mpl:model",
         "//openroad/odb/src/db",
         "//openroad/tst",
         "//openroad/utl",
@@ -344,6 +361,23 @@ cc_test(
     srcs = [
         "cpp/MplTest.h",
         "cpp/TestGlobalFence.cpp",
+    ],
+    deps = [
+        "//openroad/mpl",
+        "//openroad/odb/src/db",
+        "//openroad/tst",
+        "//openroad/tst:db_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "mpl_place_macro_unittest",
+    srcs = [
+        "cpp/MplTest.h",
+        "cpp/TestPlaceMacro.cpp",
     ],
     deps = [
         "//openroad/mpl",

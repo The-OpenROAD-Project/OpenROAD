@@ -35,19 +35,21 @@ versions of the other relevant repos in the project. Please look at the
 tool workflow in the developer guide [document](DeveloperGuide.md)
 to work with the app and its submodule repos in an efficient way.
 
-Please run clang-format 23.1.2 on all the C++ source files that you change before committing, so local formatting matches CI.
-The `.clang-format` file in the repository root defines the formatting rules.
-The existing Bazel LLVM tool provides this formatter version, independent of the system-installed formatter.
-From the repository root, check its version:
+Before committing C++ changes, run `bazelisk run //:tidy_cc` from the repository root.
+This formats all eligible C and C++ files in the repository using the rules in `.clang-format`.
+The target and CI use the same `clang-format` version pinned in `bazel/requirements.in`.
+You do not need a system installation of `clang-format`.
+
+Check the formatter version from the repository root.
 
 ```shell
-bazelisk run @llvm//tools:clang-format -- --version
+bazelisk run //bazel:clang-format -- --version
 ```
 
-Format a changed file with an absolute path so the command also works from Bazel's run directory:
+To format just one file, use an absolute path so Bazel can find it from its run directory.
 
 ```shell
-bazelisk run @llvm//tools:clang-format -- -i "$PWD/path/to/changed.cpp"
+bazelisk run //bazel:clang-format -- -i "$PWD/path/to/changed.cpp"
 ```
 
 Please pay attention to the

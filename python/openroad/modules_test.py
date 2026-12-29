@@ -58,7 +58,6 @@ class ModulesTest(unittest.TestCase):
         finder = next(f for f in sys.meta_path if type(f).__name__ == "_OpenRoadFinder")
         self.assertIsNotNone(finder.find_spec("openroad.ant._ant_py", None))
         self.assertIsNotNone(finder.find_spec("_ord_py", None))
-        # Same final name in another package, or at the top level.
         self.assertIsNone(finder.find_spec("other._ant_py", None))
         self.assertIsNone(finder.find_spec("_ant_py", None))
         self.assertIsNone(finder.find_spec("other._ord_py", None))
@@ -82,7 +81,6 @@ class ModulesTest(unittest.TestCase):
         tech.readLef(os.path.join(TEST_DIR, "ant_check.lef"))
         design = Design(tech)
         design.readDef(os.path.join(TEST_DIR, "ant_check.def"))
-        # ant's code checks the database that ord's code loaded.
         self.assertEqual(design.getAntennaChecker().checkAntennas(), 1)
         self.assertIsInstance(design.getBlock().findNet("net50"), odb.dbNet)
 
