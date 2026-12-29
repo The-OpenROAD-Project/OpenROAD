@@ -387,11 +387,19 @@ bool parse(
       = (lit("CENTERANDEDGE") >> -lit("NOPRL")[boost::bind(&setNoPrl, parser)]
          >> (+(_string >> lit("TO")
                >> _string))[boost::bind(&setCenterAndEdge, _1, parser)]);
+  qi::rule<std::string::const_iterator,
+           boost::fusion::vector<std::string, std::string, double>(),
+           space_type>
+      prl_override = _string >> lit("TO") >> _string >> double_;
   qi::rule<std::string::const_iterator, space_type> prl_rule
-      = (lit("PRL") >> double_ >> -(string("HORIZONTAL") | string("VERTICAL"))
-         >> -string("MAXXY")
-         >> *(_string >> lit("TO") >> _string
-              >> double_))[boost::bind(&setPRL, _1, parser, lefinReader)];
+      = lit("PRL")
+        >> ((double_ >> -(string("HORIZONTAL") | string("VERTICAL"))
+             >> -string("MAXXY")
+             >> *prl_override)[boost::bind(&setPRL, _1, parser, lefinReader)]
+            | (lit("USEDEFAULT") >> qi::attr(0.0)
+               >> -(string("HORIZONTAL") | string("VERTICAL"))
+               >> -string("MAXXY") >> +prl_override)[boost::bind(
+                &setPRL, _1, parser, lefinReader)]);
   qi::rule<std::string::const_iterator, space_type> extension_rule
       = ((lit("ENDEXTENSION") >> double_
           >> *(lit("TO") >> _string >> double_))[boost::bind(
