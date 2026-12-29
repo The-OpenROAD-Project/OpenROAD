@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "gui/gui.h"
+#include "web/core.h"
 
 namespace gui {
 class SelectedItemModel;
@@ -230,7 +231,7 @@ class Inspector : public QDockWidget
 
   void showCommandsMenu(const QPoint& pos);
 
- private:
+ private:  // NOLINT(readability-redundant-access-specifiers)
   void handleAction(QWidget* action);
 
   void adjustHeaders();

@@ -11,14 +11,14 @@
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frMarker.h"
 #include "db/tech/frTechObject.h"
+#include "drcBaseTypes.h"
 #include "drt-global.h"
-#include "frBaseTypes.h"
+#include "drt_compat.h"
 #include "frDesign.h"
+#include "gc/GCOptions.h"
 #include "utl/Logger.h"
 
-namespace drt {
-class drNet;
-class drPatchWire;
+namespace drc {
 class GCRouteContext;
 class gcNet;
 class gcPin;
@@ -29,7 +29,7 @@ class FlexGCWorker
   // constructors
   FlexGCWorker(frTechObject* techIn,
                utl::Logger* logger,
-               RouterConfiguration* router_cfg,
+               GCOptions options,
                const GCRouteContext* route_ctx = nullptr);
   ~FlexGCWorker();
   // setters
@@ -47,6 +47,7 @@ class FlexGCWorker
   void setTargetObjs(const std::set<frBlockObject*>& targetObjs);
   void setIgnoreDB();
   void setIgnoreMinArea();
+  void setIgnoreRectMinStep();
   void setIgnoreLongSideEOL();
   void setIgnoreCornerSpacing();
   void setEnableSurgicalFix(bool in);
@@ -85,4 +86,4 @@ struct MarkerId
            < std::tie(rhs.box, rhs.lNum, rhs.con, rhs.srcs);
   }
 };
-}  // namespace drt
+}  // namespace drc

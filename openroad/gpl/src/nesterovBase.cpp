@@ -1251,15 +1251,13 @@ NesterovBaseCommon::NesterovBaseCommon(
   // gPinStor init
   gPinStor_.reserve(pbc_->getPins().size());
   for (auto& pin : pbc_->getPins()) {
-    GPin myGPin(pin);
-    gPinStor_.push_back(myGPin);
+    gPinStor_.emplace_back(pin);
   }
 
   // gNetStor init
   gNetStor_.reserve(pbc_->getNets().size());
   for (auto& net : pbc_->getNets()) {
-    GNet myGNet(net);
-    gNetStor_.push_back(myGNet);
+    gNetStor_.emplace_back(net);
   }
 
   // gCell ptr init
@@ -2771,40 +2769,18 @@ void NesterovBase::initFillerGCells()
   fillerDx_ = static_cast<int>(dxSum / (maxIdx - minIdx));
   fillerDy_ = static_cast<int>(dySum / (maxIdx - minIdx));
 
-  int64_t region_area = pb_->getRegionArea();
-  whiteSpaceArea_ = region_area - pb_->nonPlaceInstsArea();
-
-  // if(pb_->group() == nullptr) {
-  //   // nonPlaceInstsArea should not have density downscaling!!!
-  //   whiteSpaceArea_ = coreArea - pb_->nonPlaceInstsArea();
-  // } else {
-  //   int64_t domainArea = 0;
-  //   for(auto boundary: pb_->group()->getRegion()->getBoundaries()) {
-  //     domainArea += boundary->getBox().area();
-  //   }
-  //   whiteSpaceArea_ = domainArea - pb_->nonPlaceInstsArea();
-  // }
-
-  float tmp_targetDensity
-      = static_cast<float>(std_insts_area_)
-            / static_cast<float>(whiteSpaceArea_ - macro_insts_area_)
-        + 0.01;
-  // targetDensity initialize
-  if (nbVars_.useUniformTargetDensity) {
-    targetDensity_ = tmp_targetDensity;
-  } else {
-    targetDensity_ = nbVars_.targetDensity;
-  }
-
-  const int64_t nesterovInstanceArea = getNesterovInstsArea();
+  const int64_t region_area = pb_->getRegionArea();
+  const auto density_init = pb_->computeUniformTargetDensity(
+      nbVars_.useUniformTargetDensity, nbVars_.targetDensity);
+  whiteSpaceArea_ = density_init.white_space_area;
+  targetDensity_ = density_init.target_density;
+  const int64_t nesterovInstanceArea = density_init.nesterov_insts_area;
 
   // TODO density screening
   movableArea_ = whiteSpaceArea_ * targetDensity_;
 
   totalFillerArea_ = movableArea_ - nesterovInstanceArea;
-  uniformTargetDensity_ = static_cast<float>(nesterovInstanceArea)
-                          / static_cast<float>(whiteSpaceArea_);
-  uniformTargetDensity_ = ceilf(uniformTargetDensity_ * 100) / 100;
+  uniformTargetDensity_ = density_init.uniform_target_density;
 
   if (totalFillerArea_ < 0) {
     log_->warn(GPL,
@@ -2926,15 +2902,11 @@ void NesterovBase::initFillerGCells()
 
     // place filler cells on random coordi and
     // set size as avgDx and avgDy
-    GCell filler_gcell(((randX % region_dx) + region_lx),
-                       ((randY % region_dy) + region_ly),
-                       fillerDx_,
-                       fillerDy_);
-
-    fillerStor_.push_back(filler_gcell);
+    fillerStor_.emplace_back(((randX % region_dx) + region_lx),
+                             ((randY % region_dy) + region_ly),
+                             fillerDx_,
+                             fillerDy_);
   }
-  // totalFillerArea_ = fillerStor_.size() * getFillerCellArea();
-  initial_filler_area_ = totalFillerArea_;
 }
 
 void NesterovBase::setIoPins(std::unique_ptr<IoPinBase> io_pins)
@@ -3063,6 +3035,10 @@ void NesterovBase::checkConsistency()
         block->dbuAreaToMicrons(getNesterovInstsArea()));
   }
 
+  // A region without placeable instances has no white space computed.
+  if (whiteSpaceArea_ == 0) {
+    return;
+  }
   float expected_density = movableArea_ * 1.0 / whiteSpaceArea_;
   float density_diff = std::abs(targetDensity_ - expected_density);
   if (density_diff > 1e-6) {
@@ -3593,13 +3569,10 @@ void NesterovBase::initDensity1()
   curCoordi_.resize(gCellSize, FloatPoint());
   nextCoordi_.resize(gCellSize, FloatPoint());
 
-  initCoordi_.resize(gCellSize, FloatPoint());
-
   snapshot_saved_ = false;
   snapshotCoordi_.clear();
   snapshotSLPCoordi_.clear();
   snapshotSLPSumGrads_.clear();
-  snapshotPrevSLPSumGrads_.clear();
 
   const auto& kokkos_ctx = nbc_->getKokkosContext();
   Kokkos::parallel_for(
@@ -3611,7 +3584,7 @@ void NesterovBase::initDensity1()
         updateDensityCoordiLayoutInside(gCell);
         int idx = it - nb_gcells_.begin();
         curSLPCoordi_[idx] = prevSLPCoordi_[idx] = curCoordi_[idx]
-            = initCoordi_[idx] = FloatPoint(gCell->dCx(), gCell->dCy());
+            = FloatPoint(gCell->dCx(), gCell->dCy());
       });
 
   // bin
@@ -4129,10 +4102,6 @@ void NesterovBase::updateInitialPrevSLPCoordi()
       });
 }
 
-void NesterovBase::updateDensityCenterCur()
-{
-  updateGCellDensityCenterLocation(curCoordi_);
-}
 void NesterovBase::updateDensityCenterCurSLP()
 {
   updateGCellDensityCenterLocation(curSLPCoordi_);
@@ -4140,10 +4109,6 @@ void NesterovBase::updateDensityCenterCurSLP()
 void NesterovBase::updateDensityCenterPrevSLP()
 {
   updateGCellDensityCenterLocation(prevSLPCoordi_);
-}
-void NesterovBase::updateDensityCenterNextSLP()
-{
-  updateGCellDensityCenterLocation(nextSLPCoordi_);
 }
 
 void NesterovBase::resetMinSumOverflow()
@@ -4454,7 +4419,6 @@ void NesterovBase::saveSnapshot()
   snapshotCoordi_ = curCoordi_;
   snapshotSLPCoordi_ = curSLPCoordi_;
   snapshotSLPSumGrads_ = curSLPSumGrads_;
-  snapshotPrevSLPSumGrads_ = prevSLPSumGrads_;
   snapshotDensityPenalty_ = densityPenalty_;
   snapshotStepLength_ = stepLength_;
   snapshot_io_homotopy_alpha_ = io_homotopy_alpha_;
@@ -4622,24 +4586,23 @@ bool NesterovBase::checkDivergence()
   return isDiverged_;
 }
 
-bool NesterovBase::revertToSnapshot()
+void NesterovBase::revertToSnapshot()
 {
   if (io_ && io_snapshot_saved_) {
     io_->revertToSnapshot();
     io_->placeGPins(IoPinBase::Iterate::kCur);
   }
   if (isConverged_ || !snapshot_saved_) {
-    return true;
+    return;
   }
-  // CPU semantics keep the pre-revert prevSLP coords (they are NOT part of
-  // the snapshot) and push them back to device below. With the
+  // CPU semantics keep the pre-revert prevSLP coords and grads (they are NOT
+  // part of the snapshot) and push them back to device below. With the
   // device-resident pipeline the host copies are stale — refresh first.
-  pullCoordsFromDevice();
+  pullSlpFromDevice();
   // revert back the current density penality
   curCoordi_ = snapshotCoordi_;
   curSLPCoordi_ = snapshotSLPCoordi_;
   curSLPSumGrads_ = snapshotSLPSumGrads_;
-  prevSLPSumGrads_ = snapshotPrevSLPSumGrads_;
   densityPenalty_ = snapshotDensityPenalty_;
   stepLength_ = snapshotStepLength_;
   io_homotopy_alpha_ = snapshot_io_homotopy_alpha_;
@@ -4669,8 +4632,6 @@ bool NesterovBase::revertToSnapshot()
   // landed.
   prev_reported_hpwl_ = 0;
   prev_reported_overflow_ = 0;
-
-  return true;
 }
 
 void NesterovBaseCommon::moveGCell(odb::dbInst* db_inst)
@@ -4807,7 +4768,7 @@ void NesterovBase::updateGCellState()
       updateDensityCoordiLayoutInside(gcell);
       const FloatPoint pt(gcell->dCx(), gcell->dCy());
       curSLPCoordi_[gcells_index] = prevSLPCoordi_[gcells_index]
-          = curCoordi_[gcells_index] = initCoordi_[gcells_index] = pt;
+          = curCoordi_[gcells_index] = pt;
       if (snapshot_saved_) {
         snapshotCoordi_[gcells_index] = snapshotSLPCoordi_[gcells_index] = pt;
       }
@@ -4869,11 +4830,8 @@ size_t NesterovBaseCommon::createCbkGCell(odb::dbInst* db_inst)
 {
   debugPrint(
       log_, GPL, "callbacks", 2, "NBC createCbkGCell {}", db_inst->getName());
-  Instance pb_inst(db_inst, pbc_.get(), log_);
-
-  pb_insts_stor_.push_back(pb_inst);
-  GCell gcell(&pb_insts_stor_.back());
-  gCellStor_.push_back(gcell);
+  pb_insts_stor_.emplace_back(db_inst, pbc_.get());
+  gCellStor_.emplace_back(&pb_insts_stor_.back());
   GCell* gcell_ptr = &gCellStor_.back();
   gCellMap_[gcell_ptr->insts()[0]] = gcell_ptr;
   db_inst_to_nbc_index_map_[db_inst] = gCellStor_.size() - 1;
@@ -4889,10 +4847,8 @@ size_t NesterovBaseCommon::createCbkGCell(odb::dbInst* db_inst)
 void NesterovBaseCommon::createCbkGNet(odb::dbNet* db_net, bool skip_io_mode)
 {
   debugPrint(log_, GPL, "callbacks", 3, "NBC createGNet");
-  Net gpl_net(db_net, skip_io_mode);
-  pb_nets_stor_.push_back(gpl_net);
-  GNet gnet(&pb_nets_stor_.back());
-  gNetStor_.push_back(gnet);
+  pb_nets_stor_.emplace_back(db_net, skip_io_mode);
+  gNetStor_.emplace_back(&pb_nets_stor_.back());
   GNet* gnet_ptr = &gNetStor_.back();
   gNetMap_[gnet_ptr->getPbNet()] = gnet_ptr;
   db_net_to_index_map_[db_net] = gNetStor_.size() - 1;
@@ -4901,10 +4857,8 @@ void NesterovBaseCommon::createCbkGNet(odb::dbNet* db_net, bool skip_io_mode)
 void NesterovBaseCommon::createCbkITerm(odb::dbITerm* iTerm)
 {
   debugPrint(log_, GPL, "callbacks", 3, "NBC createITerm");
-  Pin gpl_pin(iTerm);
-  pb_pins_stor_.push_back(gpl_pin);
-  GPin gpin(&pb_pins_stor_.back());
-  gPinStor_.push_back(gpin);
+  pb_pins_stor_.emplace_back(iTerm);
+  gPinStor_.emplace_back(&pb_pins_stor_.back());
   GPin* gpin_ptr = &gPinStor_.back();
   gPinMap_[gpin_ptr->getPbPin()] = gpin_ptr;
   db_iterm_to_index_map_[iTerm] = gPinStor_.size() - 1;
@@ -5326,7 +5280,6 @@ void NesterovBase::redistributeFillerCells()
     prevSLPCoordi_[i] = pos;
     nextCoordi_[i] = pos;
     nextSLPCoordi_[i] = pos;
-    initCoordi_[i] = pos;
     if (snapshot_saved_) {
       snapshotCoordi_[i] = pos;
       snapshotSLPCoordi_[i] = pos;
@@ -5480,7 +5433,6 @@ void NesterovBase::swapAndPopParallelVectors(size_t remove_index,
     swapAndPop(snapshotCoordi_, remove_index, last_index);
     swapAndPop(snapshotSLPCoordi_, remove_index, last_index);
     swapAndPop(snapshotSLPSumGrads_, remove_index, last_index);
-    swapAndPop(snapshotPrevSLPSumGrads_, remove_index, last_index);
   }
   swapAndPop(curSLPCoordi_, remove_index, last_index);
   swapAndPop(curSLPSumGrads_, remove_index, last_index);
@@ -5492,7 +5444,6 @@ void NesterovBase::swapAndPopParallelVectors(size_t remove_index,
   swapAndPop(densityGrads_, remove_index, last_index);
   swapAndPop(curCoordi_, remove_index, last_index);
   swapAndPop(nextCoordi_, remove_index, last_index);
-  swapAndPop(initCoordi_, remove_index, last_index);
 }
 
 void NesterovBase::rebindHandleIndex(size_t nb_index)
@@ -5543,7 +5494,6 @@ void NesterovBase::appendParallelVectors()
     snapshotCoordi_.emplace_back();
     snapshotSLPCoordi_.emplace_back();
     snapshotSLPSumGrads_.emplace_back();
-    snapshotPrevSLPSumGrads_.emplace_back();
   }
   curSLPCoordi_.emplace_back();
   curSLPSumGrads_.emplace_back();
@@ -5555,7 +5505,6 @@ void NesterovBase::appendParallelVectors()
   densityGrads_.emplace_back();
   curCoordi_.emplace_back();
   nextCoordi_.emplace_back();
-  initCoordi_.emplace_back();
 }
 
 void NesterovBaseCommon::printGCells()
@@ -5634,12 +5583,10 @@ void NesterovBase::writeGCellVectorsToCSV(const std::string& filename,
 
     add_header("curCoordi");
     add_header("nextCoordi");
-    add_header("initCoordi");
 
     add_header("snapshotCoordi");
     add_header("snapshotSLPCoordi");
     add_header("snapshotSLPSumGrads");
-    add_header("snapshotPrevSLPSumGrads");
 
     file << "\n";
   }
@@ -5670,17 +5617,15 @@ void NesterovBase::writeGCellVectorsToCSV(const std::string& filename,
 
     add_value(curCoordi_);
     add_value(nextCoordi_);
-    add_value(initCoordi_);
 
     if (snapshot_saved_) {
       add_value(snapshotCoordi_);
       add_value(snapshotSLPCoordi_);
       add_value(snapshotSLPSumGrads_);
-      add_value(snapshotPrevSLPSumGrads_);
     } else {
       // Snapshot vectors are allocated on the first snapshot; write zeros
       // until then so every row matches the header.
-      for (int k = 0; k < 4; ++k) {
+      for (int k = 0; k < 3; ++k) {
         file << ",0,0";
       }
     }

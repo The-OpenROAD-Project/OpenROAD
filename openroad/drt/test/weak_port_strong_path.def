@@ -1,0 +1,25 @@
+VERSION 5.8 ;
+DIVIDERCHAR "/" ;
+BUSBITCHARS "[]" ;
+DESIGN weak_port_strong_path ;
+UNITS DISTANCE MICRONS 2000 ;
+DIEAREA ( 0 0 ) ( 39900 16800 ) ;
+GCELLGRID X 0 DO 8 STEP 5700 ;
+GCELLGRID Y 0 DO 4 STEP 5600 ;
+COMPONENTS 1 ;
+    - u1 TWO_PORT_BLOCK + FIXED ( 5700 0 ) N ;
+END COMPONENTS
+PINS 2 ;
+    - a + NET n1 + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal3 ( -70 -70 ) ( 70 70 )
+        + FIXED ( 1330 2800 ) N ;
+    - b + NET n1 + DIRECTION OUTPUT + USE SIGNAL
+      + PORT
+        + LAYER metal3 ( -70 -70 ) ( 70 70 )
+        + FIXED ( 38570 14000 ) N ;
+END PINS
+NETS 1 ;
+    - n1 ( PIN a ) ( PIN b ) ( u1 A ) + USE SIGNAL ;
+END NETS
+END DESIGN

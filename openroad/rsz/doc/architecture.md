@@ -131,7 +131,7 @@ flowchart TD
     L --> M
     M --> N[MoveCandidate]
     N --> O[MoveCommitter]
-    S --> O
+    S --> P[Resizer::replaceCell]
 ```
 
 `Optimizer` is the top-level driver for one `repair_setup` call. `GlobalSizingPolicy` is not target driven, so it skips the generator and candidate pipeline.
@@ -534,11 +534,9 @@ Every kind (`FlipFlopKind`: the launch flip-flop of a path-driver target, the ca
 `DelayEstimatorReporter` is a diagnostic layer, not part of the MT contract. It compares an estimator prediction against a measured STA result:
 
 ```tcl
-report_delay_estimator_accuracy \
-  -inst u1 -lib_cell BUF_X4 -estimator stage_window -delay_levels 1
+report_delay_estimator_accuracy -inst u1 -lib_cell BUF_X4 -estimator stage_window -delay_levels 1
 
-report_delay_estimator_accuracy_for_rebuffering \
-  -inst u1 -delay_levels 1
+report_delay_estimator_accuracy_for_rebuffering -inst u1 -delay_levels 1
 ```
 
 The estimator names are `legacy` and `stage_window`. `-delay_levels` accepts `0`, `1`, or `2` for `stage_window`. The reporter runs on the main thread, finds the worst setup target for the instance, builds the requested estimator profile, applies the candidate inside an ECO journal, updates timing, records the STA "golden" result, and restores the original design. The rebuffering report plans and scores the trees as RebufferMt does in PARALLEL_EVAL, through `RebufferMtGenerator::prepareInputs()` and `generate()` and `RebufferMtCandidate::estimate()`, and reports the tree RebufferMt scores best.
@@ -835,7 +833,7 @@ The default member initializers are the base values. `OptimizationPolicyConfig::
 | Configuration | `OptimizationPolicyConfig.*` |
 | Policy base | `policy/OptimizationPolicy.*`, `policy/ProgressReporter.*` |
 | Legacy policies | `policy/SetupLegacyBase.*`, `policy/SetupLegacyPolicy.*`, `policy/SetupWnsPolicy.*`, `policy/SetupTnsPolicy.*`, `policy/SetupDirectionalPolicy.*`, `policy/SetupLastGaspPolicy.*`, `policy/SetupCritVtSwapPolicy.*`, `policy/SetupReroutePolicy.*` |
-| Global sizing | `policy/GlobalSizingPolicy.*`, `LRSubproblem.*` |
+| Global sizing | `policy/GlobalSizingPolicy.*`, `lr/*` |
 | PARALLEL_EVAL | `policy/SetupParallelEvalPolicy.*`, `policy/ParallelEvalState.*`, `policy/BatchSelector.*`, `policy/BottleneckAnalysis.*` |
 | Moves | `move/MoveGenerator.*`, `move/MoveCandidate.*`, `move/<Move>Generator.*`, `move/<Move>Candidate.*` |
 | Commit and tracking | `MoveCommitter.*`, `MoveTracker.*` |

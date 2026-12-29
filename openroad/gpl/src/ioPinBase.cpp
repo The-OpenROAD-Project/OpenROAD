@@ -22,6 +22,7 @@
 #include "kokkosRuntime.h"
 #include "nesterovBase.h"
 #include "odb/db.h"
+#include "odb/dbSet.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "placerBase.h"

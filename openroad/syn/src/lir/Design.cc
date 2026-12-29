@@ -19,6 +19,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/synchronization/mutex.h"
+#include "syn/lir/HierarchicalNames.h"
 #include "syn/lir/Ids.h"
 #include "syn/lir/Module.h"
 #include "syn/lir/Op.h"
@@ -31,7 +32,7 @@
 namespace syn::lir {
 
 Design::Design(const DesignOptions& options, utl::Logger* logger)
-    : options_(options)
+    : options_(options), reg_name_template_(kDefaultRegNameTemplate)
 {
   setLogger(logger);
 }
@@ -59,6 +60,9 @@ absl::StatusOr<ModId> Design::addModuleUnlocked(Module&& module)
 {
   assert(modules_.size()
          <= static_cast<size_t>(std::numeric_limits<int>::max()));
+  if (module.isRemoved()) {
+    return absl::InvalidArgumentError("cannot add a copy of a removed module");
+  }
   const ModId id(static_cast<uint32_t>(modules_.size()));
   const NameId name = module.name();
   if (name.isValid() && !by_name_.emplace(name, id).second) {
@@ -90,6 +94,10 @@ absl::Status Design::replaceModule(ModId id, Module&& module)
         absl::StrCat("replaceModule(): module ",
                      id.value(),
                      " is removed (its id stays reserved)"));
+  }
+  if (module.isRemoved()) {
+    return absl::InvalidArgumentError(
+        "replaceModule(): the new module is a copy of a removed one");
   }
   if (module.name() != target.name()) {
     return absl::InvalidArgumentError(
@@ -520,6 +528,51 @@ void Design::setLogger(utl::Logger* logger)
   consts_.setLogger(logger);
 }
 
+absl::Status Design::setRegNameTemplate(std::string_view tmpl)
+{
+  if (tmpl.empty()) {
+    return absl::InvalidArgumentError(
+        "Design::setRegNameTemplate(): template must not be empty");
+  }
+  int placeholders = 0;
+  for (size_t i = 0; i < tmpl.size(); ++i) {
+    const char c = tmpl[i];
+    const auto uc = static_cast<unsigned char>(c);
+    if (uc <= 0x20 || uc >= 0x7f) {
+      return absl::InvalidArgumentError(
+          "Design::setRegNameTemplate(): template must contain only printable "
+          "non-whitespace ASCII characters");
+    }
+    if (c == '/' || c == '\\' || c == '[' || c == ']' || c == '{' || c == '}') {
+      return absl::InvalidArgumentError(
+          absl::StrCat("Design::setRegNameTemplate(): template contains "
+                       "forbidden character '",
+                       std::string_view(&c, 1),
+                       "'"));
+    }
+    if (c == '%') {
+      if (i + 1 >= tmpl.size() || tmpl[i + 1] != 's') {
+        return absl::InvalidArgumentError(
+            "Design::setRegNameTemplate(): '%' must be part of a \"%s\" "
+            "placeholder");
+      }
+      if (++placeholders > 2) {
+        return absl::InvalidArgumentError(
+            "Design::setRegNameTemplate(): template may contain at most two "
+            "\"%s\" placeholders");
+      }
+      ++i;
+    }
+  }
+  if (placeholders == 2 && !tmpl.ends_with("%s")) {
+    return absl::InvalidArgumentError(
+        "Design::setRegNameTemplate(): template must end with its second "
+        "\"%s\" (bit indices are appended last)");
+  }
+  reg_name_template_ = std::string(tmpl);
+  return absl::OkStatus();
+}
+
 size_t Design::memoryBytes() const
 {
   size_t total = names_.memoryBytes() + consts_.memoryBytes()
@@ -548,6 +601,7 @@ uint64_t Design::checksum() const
   if (top.has_value()) {
     hash = checksumCombine(hash, top->value());
   }
+  hash = checksumBytes(hash, reg_name_template_);
   return hash;
 }
 

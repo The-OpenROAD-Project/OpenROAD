@@ -568,9 +568,9 @@ TEST_F(BufRemTest3, RemoveBufferCase3)
  input in1;
  output out1;
 
+ wire dff_q;
  wire buf1_out;
  wire buf0_out;
- wire dff_q;
 
  BUF_X1 buf0 (.A(dff_q),
     .Z(buf0_out));

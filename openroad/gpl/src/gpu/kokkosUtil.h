@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <cstddef>
+
 #include "Kokkos_Core.hpp"
 
 namespace gpl {

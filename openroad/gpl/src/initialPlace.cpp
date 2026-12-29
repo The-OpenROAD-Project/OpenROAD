@@ -13,6 +13,7 @@
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -20,6 +21,7 @@
 #include "kokkosRuntime.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "placerBase.h"
 #include "solver.h"
 #include "utl/Logger.h"
@@ -34,27 +36,6 @@ static bool isMovableIoPin(const Pin* pin, bool place_ios_mode)
 {
   return place_ios_mode && pin->isBTerm()
          && !pin->getDbBTerm()->getFirstPinPlacementStatus().isFixed();
-}
-
-static std::pair<int, int> getRegionCenter(odb::dbRegion* region,
-                                           const int fallback_cx,
-                                           const int fallback_cy)
-{
-  auto boundaries = region->getBoundaries();
-  if (boundaries.empty()) {
-    return {fallback_cx, fallback_cy};
-  }
-  int x_min = std::numeric_limits<int>::max();
-  int y_min = std::numeric_limits<int>::max();
-  int x_max = std::numeric_limits<int>::min();
-  int y_max = std::numeric_limits<int>::min();
-  for (auto boundary : boundaries) {
-    x_min = std::min(x_min, boundary->xMin());
-    y_min = std::min(y_min, boundary->yMin());
-    x_max = std::max(x_max, boundary->xMax());
-    y_max = std::max(y_max, boundary->yMax());
-  }
-  return {x_max - (x_max - x_min) / 2, y_max - (y_max - y_min) / 2};
 }
 
 InitialPlaceVars::InitialPlaceVars(const PlaceOptions& options,
@@ -223,6 +204,29 @@ void InitialPlace::markUnanchoredComponents()
   }
 }
 
+// The bounding box of the region that constrains an instance, if any. A region
+// without boundaries covers the whole core, as in PlacerBase, so it does not
+// constrain anything.
+static std::optional<odb::Rect> getRegionBox(odb::dbInst* inst)
+{
+  odb::dbGroup* group = inst->getGroup();
+  odb::dbRegion* region = group ? group->getRegion() : nullptr;
+  if (region == nullptr) {
+    return std::nullopt;
+  }
+
+  std::optional<odb::Rect> region_box;
+  for (odb::dbBox* boundary : region->getBoundaries()) {
+    if (region_box) {
+      region_box->merge(boundary->getBox());
+    } else {
+      region_box = boundary->getBox();
+    }
+  }
+  return region_box;
+}
+
+// starting point of initial place is center.
 void InitialPlace::placeInstsInitialPositions()
 {
   const int core_center_x = pbc_->getDie().coreCx();
@@ -238,12 +242,10 @@ void InitialPlace::placeInstsInitialPositions()
     }
 
     const auto db_inst = inst->dbInst();
-    const auto group = db_inst->getGroup();
 
-    if (group && group->getRegion()) {
-      const auto [rx, ry]
-          = getRegionCenter(group->getRegion(), core_center_x, core_center_y);
-      inst->setCenterLocation(rx, ry);
+    if (const auto region_box = getRegionBox(db_inst)) {
+      inst->setCenterLocation(region_box->xMax() - region_box->dx() / 2,
+                              region_box->yMax() - region_box->dy() / 2);
       ++count_region_center;
     } else if (!ipVars_.forceCenter && db_inst->isPlaced()) {
       const auto bbox = db_inst->getBBox()->getBox();
@@ -497,12 +499,9 @@ void InitialPlace::createSparseMatrix(const KokkosContext& kokkos_ctx)
     } else if (inst_needs_center_reg_[idx]) {
       int anchor_x = core_cx;
       int anchor_y = core_cy;
-      const auto group = inst->dbInst()->getGroup();
-      if (group && group->getRegion()) {
-        const auto [rx, ry]
-            = getRegionCenter(group->getRegion(), core_cx, core_cy);
-        anchor_x = rx;
-        anchor_y = ry;
+      if (const auto region_box = getRegionBox(inst->dbInst())) {
+        anchor_x = region_box->xMax() - region_box->dx() / 2;
+        anchor_y = region_box->yMax() - region_box->dy() / 2;
       }
       listX.emplace_back(idx, idx, kCenterAnchorWeight);
       listY.emplace_back(idx, idx, kCenterAnchorWeight);
@@ -562,28 +561,11 @@ void InitialPlace::updateCoordi()
           instLocVecY_(idx), die.coreLy(), die.coreUy(), inst->cy());
 
       // If instance has a region constraint, use that instead
-      const auto db_inst = inst->dbInst();
-      const auto group = db_inst->getGroup();
-      if (group && group->getRegion()) {
-        auto boundaries = group->getRegion()->getBoundaries();
-        if (!boundaries.empty()) {
-          int region_x_min = std::numeric_limits<int>::max();
-          int region_y_min = std::numeric_limits<int>::max();
-          int region_x_max = std::numeric_limits<int>::min();
-          int region_y_max = std::numeric_limits<int>::min();
-
-          for (auto boundary : boundaries) {
-            region_x_min = std::min(region_x_min, boundary->xMin());
-            region_y_min = std::min(region_y_min, boundary->yMin());
-            region_x_max = std::max(region_x_max, boundary->xMax());
-            region_y_max = std::max(region_y_max, boundary->yMax());
-          }
-
-          new_x = std::max(new_x, region_x_min);
-          new_x = std::min(new_x, region_x_max);
-          new_y = std::max(new_y, region_y_min);
-          new_y = std::min(new_y, region_y_max);
-        }
+      if (const auto region_box = getRegionBox(inst->dbInst())) {
+        new_x = std::max(new_x, region_box->xMin());
+        new_x = std::min(new_x, region_box->xMax());
+        new_y = std::max(new_y, region_box->yMin());
+        new_y = std::min(new_y, region_box->yMax());
       }
 
       inst->dbSetCenterLocation(new_x, new_y);

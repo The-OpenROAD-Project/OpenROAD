@@ -40,7 +40,8 @@ class BottleneckAnalysis
                float slack_margin,
                int max_endpoints,
                int max_startpoints);
-  // The rank of a target driven from vertex: local_score * (1 +
+  // The rank of a target at vertex (a path driver's output, or the violating
+  // D pin of a capture cell): local_score * (1 +
   // bottleneck_scale * severity_ratio^bottleneck_exponent).
   // The severity ratio is zero outside the violating cone.
   float bottleneckPriorityScore(float local_score,

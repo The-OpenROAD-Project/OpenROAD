@@ -7,6 +7,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -20,6 +21,7 @@
 #include "sta/Liberty.hh"
 #include "sta/Sta.hh"
 #include "sta/TableModel.hh"
+#include "sta/TimingArc.hh"
 #include "sta/Units.hh"
 #include "utl/Logger.h"
 #include "utl/deleter.h"

@@ -1268,6 +1268,7 @@ void NegotiationLegalizer::initDirtyLegality(std::vector<int>& illegal)
     }
   }
 
+  max_pad_ = std::max({kMinGapHalo, max_left_pad, max_right_pad});
   const int pad_halo = std::max(kMinGapHalo, max_left_pad + max_right_pad + 1);
   const int spc = drc_engine_ ? drc_engine_->getMaxSpacing() : 0;
   drc_halo_x_ = pad_halo + (spc > 0 ? spc / site_width_ + 3 : 0);

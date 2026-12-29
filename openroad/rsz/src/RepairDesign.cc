@@ -60,13 +60,54 @@
 #include "utl/mem_stats.h"
 #include "utl/scope.h"
 
+using ::utl::RSZ;
+
 namespace rsz {
 
-using std::abs;
-using std::max;
-using std::min;
+namespace {
 
-using utl::RSZ;
+// Load slew annotations made by the repairDesign forward pass. They are
+// removed when this goes out of scope, so an error thrown during the repair
+// does not leave them in the SDC.
+class LoadSlewAnnotations
+{
+ public:
+  explicit LoadSlewAnnotations(sta::dbSta* sta) : sta_(sta) {}
+  ~LoadSlewAnnotations() { unsetAll(); }
+  LoadSlewAnnotations(const LoadSlewAnnotations&) = delete;
+  LoadSlewAnnotations& operator=(const LoadSlewAnnotations&) = delete;
+
+  void add(sta::Vertex* vertex) { vertices_.insert(vertex); }
+  const std::set<sta::Vertex*>& vertices() const { return vertices_; }
+  size_t size() const { return vertices_.size(); }
+  void unsetAll();
+
+ private:
+  sta::dbSta* sta_;
+  std::set<sta::Vertex*> vertices_;
+};
+
+void LoadSlewAnnotations::unsetAll()
+{
+  for (sta::Vertex* vertex : vertices_) {
+    for (const sta::Mode* mode : sta_->modes()) {
+      for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+        sta_->unsetAnnotatedSlew(
+            vertex->pin(), mode, sta::MinMaxAll::max(), rf->asRiseFallBoth());
+      }
+    }
+  }
+  vertices_.clear();
+}
+
+// The scene with the least load slew slack over a driver's loads.
+struct WorstLoadSlew
+{
+  sta::Scene* scene;
+  float slack;
+};
+
+}  // namespace
 
 RepairDesign::RepairDesign(Resizer* resizer) : resizer_(resizer)
 {
@@ -87,17 +128,40 @@ void RepairDesign::init()
   // insertion, resize and removal; start it from the design as it is.
   resizer_->initDesignArea();
   initial_design_area_ = resizer_->design_area_;
-
-  r_strongest_buffer_ = std::numeric_limits<float>::max();
-  for (auto buffer : resizer_->buffer_cells_) {
-    r_strongest_buffer_ = std::min(r_strongest_buffer_,
-                                   resizer_->bufferDriveResistance(buffer));
-  }
 }
 
 bool RepairDesign::rerouteEnabled() const
 {
   return reroute_;
+}
+
+bool RepairDesign::hasFanoutViolation(const sta::Pin* drvr_pin)
+{
+  float fanout, max_fanout, fanout_slack;
+  resizer_->checkFanout(
+      drvr_pin, sta_->cmdMode(), max_, fanout, max_fanout, fanout_slack);
+  return max_fanout > 0.0 && fanout_slack < 0.0;
+}
+
+bool RepairDesign::isEarlySizingCandidate(const sta::Pin* drvr_pin)
+{
+  // On an unplaced netlist only nets over their fanout limit are repaired:
+  // gain buffering and sizing on top of synthesis's own buffer trees and
+  // sizes lengthen their paths.
+  return resizer_->okToBufferNet(drvr_pin)
+         && !sta_->isClock(drvr_pin, sta_->cmdMode())
+         // Exclude tie hi/low cells and supply nets.
+         && !sta_->isConstant(drvr_pin, sta_->cmdMode())
+         && (!fanout_violations_only_ || hasFanoutViolation(drvr_pin));
+}
+
+bool RepairDesign::hasEarlySizingCandidate()
+{
+  sta_->checkFanoutPreamble();
+  return std::ranges::any_of(sta_->levelizedDrvrVertices(),
+                             [this](sta::Vertex* drvr) {
+                               return isEarlySizingCandidate(drvr->pin());
+                             });
 }
 
 // Repair long wires, max slew, max capacitance, max fanout violations
@@ -197,12 +261,8 @@ void RepairDesign::performEarlySizingRound(int& repaired_net_count)
     odb::dbNet* net_db = nullptr;
     odb::dbModNet* mod_net_db = nullptr;
     db_network_->staToDb(net, net_db, mod_net_db);
-    search_->findRequireds(drvr->level() + 1);
-
-    if (resizer_->okToBufferNet(drvr_pin)
-        && !sta_->isClock(drvr_pin, sta_->cmdMode())
-        // Exclude tie hi/low cells and supply nets.
-        && !sta_->isConstant(drvr_pin, sta_->cmdMode())) {
+    if (isEarlySizingCandidate(drvr_pin)) {
+      search_->findRequireds(drvr->level() + 1);
       debugPrint(logger_,
                  RSZ,
                  "early_sizing",
@@ -210,12 +270,20 @@ void RepairDesign::performEarlySizingRound(int& repaired_net_count)
                  "  Net {} is eligible for repair.",
                  network_->pathName(net));
       float fanout, max_fanout, fanout_slack;
-      // Gain buffering takes max_fanout as the branching bound of the tree it
-      // builds, not as a violation limit, and relies on an unconstrained net
-      // reporting no limit so the gain criterion alone picks the branching.
-      // Feeding it the backstop would cap every net at that value instead.
-      sta_->checkFanout(
-          drvr_pin, sta_->cmdMode(), max_, fanout, max_fanout, fanout_slack);
+      if (fanout_violations_only_) {
+        // Only nets over their fanout limit get here, so the limit, the
+        // default backstop on an unconstrained net, bounds the branching.
+        resizer_->checkFanout(
+            drvr_pin, sta_->cmdMode(), max_, fanout, max_fanout, fanout_slack);
+      } else {
+        // Gain buffering takes max_fanout as the branching bound of the tree
+        // it builds, not as a violation limit, and relies on an unconstrained
+        // net reporting no limit so the gain criterion alone picks the
+        // branching. Feeding it the backstop would cap every net at that
+        // value instead.
+        sta_->checkFanout(
+            drvr_pin, sta_->cmdMode(), max_, fanout, max_fanout, fanout_slack);
+      }
 
       bool repaired_net = false;
       if (max_fanout <= 0 || max_fanout > 1e9) {
@@ -284,15 +352,25 @@ void RepairDesign::repairDesign(
   rerouted_nets_ = 0;
   resizer_->resized_multi_output_insts_.clear();
 
+  // On an unplaced netlist early sizing repairs only nets over their fanout
+  // limit; with none, skip it, its slew annotations, and its second search.
+  if (initial_sizing && fanout_violations_only_) {
+    initial_sizing = hasEarlySizingCandidate();
+  }
+
   // Skip dirty-driver tracking for initial_sizing (early sizing mutates the
   // netlist so VertexIds can be reused and dirties most loads anyway) and for
   // global/detailed routing parasitics (incr_groute_->updateRoutes() can
   // invalidate unrelated nets and tryRerouteNet() re-estimates parasitics
   // internally).
+  const bool defer_grt
+      = !rerouteEnabled()
+        && !estimate_parasitics_->isIncrementalParasiticsEnabled()
+        && estimate_parasitics_->canDeferGrtUpdates();
   const bool track_dirty_delays
       = !initial_sizing
         && (parasitics_src_ == est::ParasiticsSrc::kPlacement
-            || parasitics_src_ == est::ParasiticsSrc::kNone)
+            || parasitics_src_ == est::ParasiticsSrc::kNone || defer_grt)
         && estimate_parasitics_->parasiticsValid();
   if (track_dirty_delays) {
     // Incremental STA prunes slew changes below delayEqual (1e-6), so delays
@@ -319,8 +397,8 @@ void RepairDesign::repairDesign(
   std::vector<sta::Slew> pre_fwd_slews;
 
   // keep track of annotations which were added by us
-  std::set<sta::Vertex*> annotations_to_clean_up;
-  std::map<sta::Vertex*, sta::Scene*> drvr_with_load_slew_viol;
+  LoadSlewAnnotations annotations_to_clean_up(sta_);
+  std::map<sta::Vertex*, WorstLoadSlew> drvr_with_load_slew_viol;
 
   // Forward pass: override violating input slews, batching delays per level.
   sta::Level cur_level = -1;
@@ -349,24 +427,25 @@ void RepairDesign::repairDesign(
           if (!inserted) {
             it->second = std::min(it->second, limit);
           }
-          float actual;
-          bool slew_viol = false;
+          float actual = -sta::INF;
           for (const sta::RiseFall* rf : sta::RiseFall::range()) {
-            actual
+            const float rf_slew
                 = graph_->slew(vertex, rf, corner->dcalcAnalysisPtIndex(max_));
-            if (actual > limit) {
-              slew_viol = true;
-              break;
-            }
+            actual = std::max(actual, rf_slew);
           }
-          if (slew_viol) {
+          if (actual > limit) {
             violated_modes.insert(corner->mode());
-            annotations_to_clean_up.insert(vertex);
+            annotations_to_clean_up.add(vertex);
+            const float slack = limit - actual;
             sta::PinSet* drivers = network_->drivers(vertex->pin());
             if (drivers) {
               for (const sta::Pin* drvr_pin : *drivers) {
-                drvr_with_load_slew_viol[graph_->pinDrvrVertex(drvr_pin)]
-                    = corner;
+                // Repair each driver for the scene that violates most.
+                auto [worst, added] = drvr_with_load_slew_viol.try_emplace(
+                    graph_->pinDrvrVertex(drvr_pin), corner, slack);
+                if (!added && slack < worst->second.slack) {
+                  worst->second = {.scene = corner, .slack = slack};
+                }
                 debugPrint(logger_,
                            RSZ,
                            "repair_design",
@@ -416,7 +495,10 @@ void RepairDesign::repairDesign(
   const sta::VertexSeq driver_vertices = sta_->levelizedDrvrVertices();
   {
     // Fix violations from outputs to inputs
-    est::IncrementalParasiticsGuard guard(estimate_parasitics_);
+    est::IncrementalParasiticsGuard guard(estimate_parasitics_,
+                                          rerouteEnabled()
+                                              ? est::GrtUpdateMode::kImmediate
+                                              : est::GrtUpdateMode::kDeferred);
     if (driver_vertices.size() > size_t(5) * max_print_interval_) {
       print_interval_ = max_print_interval_;
     } else {
@@ -428,31 +510,16 @@ void RepairDesign::repairDesign(
                   repaired_net_count,
                   static_cast<int>(driver_vertices.size()));
     int max_length = resizer_->metersToDbu(max_wire_length);
-    // Delays are valid entering the reverse pass; only downstream repairs or
-    // forward-pass load slew changes can dirty a drvr.
+    // Delays are valid on entry to the reverse pass. Only downstream repairs
+    // or slew changes skipped by findDelays() in the forward pass dirty a
+    // driver.
     std::unordered_set<const sta::Vertex*> dirty_drvrs;
     if (track_dirty_delays && any_annotated) {
-      for (size_t i = 0; i < load_vertices.size(); ++i) {
-        sta::Vertex* load_vertex = load_vertices[i];
-        const size_t base = i * slew_count;
-        bool changed = false;
-        for (size_t s = 0; s < slew_count; ++s) {
-          const sta::Slew cur = graph_->slew(load_vertex, s);
-          const sta::Slew& prev = pre_fwd_slews[base + s];
-          if (cur.mean() != prev.mean() || cur.meanShift() != prev.meanShift()
-              || cur.stdDev2() != prev.stdDev2()
-              || cur.skewness() != prev.skewness()) {
-            changed = true;
-            break;
-          }
-        }
-        if (changed) {
-          sta::VertexOutEdgeIterator edge_iter(load_vertex, graph_);
-          while (edge_iter.hasNext()) {
-            dirty_drvrs.insert(edge_iter.next()->to(graph_));
-          }
-        }
-      }
+      collectForwardDirtyDrivers(load_vertices,
+                                 pre_fwd_slews,
+                                 slew_count,
+                                 annotations_to_clean_up.vertices(),
+                                 dirty_drvrs);
     }
     pre_fwd_slews = {};
     for (int i = driver_vertices.size() - 1; i >= 0; i--) {
@@ -476,7 +543,7 @@ void RepairDesign::repairDesign(
                    max_length,
                    true /* resize_driver */,
                    drvr_with_load_slew_viol.contains(drvr)
-                       ? drvr_with_load_slew_viol.at(drvr)
+                       ? drvr_with_load_slew_viol.at(drvr).scene
                        : nullptr,
                    repaired_net_count,
                    slew_violations,
@@ -491,7 +558,9 @@ void RepairDesign::repairDesign(
         markRepairDirtyDrivers(drvr, resize_count_ > prev_resizes, dirty_drvrs);
       }
     }
-    estimate_parasitics_->updateParasitics();
+    if (!estimate_parasitics_->isDeferringGrtUpdates()) {
+      estimate_parasitics_->updateParasitics();
+    }
   }
   debugPrint(logger_,
              RSZ,
@@ -501,16 +570,7 @@ void RepairDesign::repairDesign(
              skipped_delay_calc_count_,
              driver_vertices.size());
 
-  if (!annotations_to_clean_up.empty()) {
-    for (auto vertex : annotations_to_clean_up) {
-      for (const sta::Mode* mode : sta_->modes()) {
-        for (const sta::RiseFall* rf : sta::RiseFall::range()) {
-          sta_->unsetAnnotatedSlew(
-              vertex->pin(), mode, sta::MinMaxAll::max(), rf->asRiseFallBoth());
-        }
-      }
-    }
-  }
+  annotations_to_clean_up.unsetAll();
 
   printProgress(print_iteration,
                 true,
@@ -958,6 +1018,12 @@ bool RepairDesign::performGainBuffering(sta::Net* net,
     sta::Instance* inst = resizer_->insertBufferBeforeLoads(
         net, &group_set, *buf_cell, nullptr, "gain");
     if (inst) {
+      // Insertion places the buffer at its placed pins' centroid, such as a
+      // placed IO pin's; on an unplaced netlist the buffers stay unplaced.
+      if (fanout_violations_only_) {
+        db_network_->staToDb(inst)->setPlacementStatus(
+            odb::dbPlacementStatus::UNPLACED);
+      }
       repaired_net = true;
       inserted_buffer_count_++;
       sta::Pin* buffer_op_pin = nullptr;
@@ -1027,7 +1093,7 @@ void RepairDesign::checkDriverArcSlew(const sta::Scene* corner,
     model->gateDelay(pvt, in_slew, load_cap, arc_delay, arc_slew);
 
     if (arc_slew > limit) {
-      violation = max(arc_slew - limit, violation);
+      violation = std::max(arc_slew - limit, violation);
     }
   }
 }
@@ -1227,6 +1293,119 @@ void RepairDesign::repairDriver(sta::Vertex* drvr,
 
   if (debug) {
     logger_->setDebugLevel(RSZ, "repair_net", 0);
+  }
+}
+
+void RepairDesign::collectForwardDirtyDrivers(
+    const sta::VertexSeq& load_vertices,
+    const std::vector<sta::Slew>& pre_fwd_slews,
+    const size_t slew_count,
+    const std::set<sta::Vertex*>& annotations_to_clean_up,
+    std::unordered_set<const sta::Vertex*>& dirty_drvrs) const
+{
+  std::vector<const sta::Vertex*> net_drvrs;
+  for (size_t i = 0; i < load_vertices.size(); ++i) {
+    sta::Vertex* load_vertex = load_vertices[i];
+    const size_t base = i * slew_count;
+    bool bitwise_changed = false;
+    bool delay_changed = false;
+    for (size_t s = 0; s < slew_count; ++s) {
+      const sta::Slew cur = graph_->slew(load_vertex, s);
+      const sta::Slew& prev = pre_fwd_slews[base + s];
+      if (cur.mean() != prev.mean() || cur.meanShift() != prev.meanShift()
+          || cur.stdDev2() != prev.stdDev2()
+          || cur.skewness() != prev.skewness()) {
+        bitwise_changed = true;
+        if (!sta::delayEqual(cur, prev, sta_)) {
+          delay_changed = true;
+          break;
+        }
+      }
+    }
+    if (!bitwise_changed) {
+      continue;
+    }
+    // Because forward findDelays() runs by level, loads that are neither
+    // drivers nor bidirectional already updated their single-driver fanouts
+    // when annotated or past delayEqual. That does not hold if an incoming
+    // wire edge is loop-disabled or skipped by DcalcPred.
+    const bool annotated = annotations_to_clean_up.contains(load_vertex);
+    const sta::Pin* load_pin = load_vertex->pin();
+    const sta::Level load_level = load_vertex->level();
+    bool propagated = !load_vertex->isDriver(network_)
+                      && !network_->direction(load_pin)->isBidirect()
+                      && (delay_changed || annotated);
+    if (propagated) {
+      const sta::Net* load_net = network_->net(load_pin);
+      const bool load_pg
+          = load_net != nullptr
+            && (network_->isPower(load_net) || network_->isGround(load_net));
+      bool load_enabled = false;
+      if (!load_pg) {
+        for (const sta::Mode* mode : sta_->modes()) {
+          if (!mode->sdc()->isDisabledConstraint(load_pin)
+              && !sta_->isConstant(load_pin, mode)) {
+            load_enabled = true;
+            break;
+          }
+        }
+      }
+      propagated = load_enabled;
+    }
+    if (propagated) {
+      sta::VertexInEdgeIterator in_iter(load_vertex, graph_);
+      while (in_iter.hasNext()) {
+        const sta::Edge* in_edge = in_iter.next();
+        if (!in_edge->isWire()) {
+          continue;
+        }
+        const sta::Vertex* drvr_v = in_edge->from(graph_);
+        if (in_edge->isDisabledLoop() || drvr_v->level() >= load_level) {
+          propagated = false;
+          break;
+        }
+        if (!annotated) {
+          const sta::Pin* drvr_pin = drvr_v->pin();
+          const sta::Net* drvr_net = network_->net(drvr_pin);
+          const bool drvr_pg = drvr_net != nullptr
+                               && (network_->isPower(drvr_net)
+                                   || network_->isGround(drvr_net));
+          bool wire_enabled = false;
+          if (!drvr_pg) {
+            for (const sta::Mode* mode : sta_->modes()) {
+              const sta::Sdc* sdc = mode->sdc();
+              if (!sdc->isDisabledConstraint(drvr_pin)
+                  && !sta_->isConstant(drvr_pin, mode)
+                  && !sdc->isDisabledConstraint(in_edge)) {
+                wire_enabled = true;
+                break;
+              }
+            }
+          }
+          if (!wire_enabled) {
+            propagated = false;
+            break;
+          }
+        }
+      }
+    }
+    sta::VertexOutEdgeIterator edge_iter(load_vertex, graph_);
+    while (edge_iter.hasNext()) {
+      const sta::Edge* edge = edge_iter.next();
+      const sta::Vertex* to = edge->to(graph_);
+      if (!to->isDriver(network_)) {
+        continue;
+      }
+      collectNetDrivers(to->pin(), /*is_load=*/false, net_drvrs);
+      const bool multi_drvr = std::ranges::any_of(
+          net_drvrs, [&](const sta::Vertex* dv) { return dv != to; });
+      if (multi_drvr) {
+        dirty_drvrs.insert(net_drvrs.begin(), net_drvrs.end());
+      } else if (!propagated || edge->role()->isLatchDtoQ()
+                 || to->level() <= load_level || to->isBidirectDriver()) {
+        dirty_drvrs.insert(to);
+      }
+    }
   }
 }
 
@@ -1658,7 +1837,7 @@ double RepairDesign::findSlewLoadCap(sta::LibertyPort* drvr_port,
   double tol = .01;  // 1%
   double diff1 = gateSlewDiff(drvr_port, cap2, slew, corner, max_);
   // binary search for diff = 0.
-  while (abs(cap1 - cap2) > max(cap1, cap2) * tol) {
+  while (std::abs(cap1 - cap2) > std::max(cap1, cap2) * tol) {
     if (diff1 < 0.0) {
       cap1 = cap2;
       cap2 *= 2;
@@ -1687,8 +1866,8 @@ double RepairDesign::gateSlewDiff(sta::LibertyPort* drvr_port,
   sta::ArcDelay delays[sta::RiseFall::index_count];
   sta::Slew slews[sta::RiseFall::index_count];
   resizer_->gateDelays(drvr_port, load_cap, scene, min_max, delays, slews);
-  sta::Slew gate_slew = max(slews[sta::RiseFall::riseIndex()],
-                            slews[sta::RiseFall::fallIndex()]);
+  sta::Slew gate_slew = std::max(slews[sta::RiseFall::riseIndex()],
+                                 slews[sta::RiseFall::fallIndex()]);
   return gate_slew - slew;
 }
 
@@ -1704,6 +1883,11 @@ void RepairDesign::repairNet(const BufferedNetPtr& bnet,
   max_cap_ = max_cap;
   max_length_ = max_length;
   corner_ = corner;
+  r_strongest_buffer_ = std::numeric_limits<float>::max();
+  for (const sta::LibertyCell* buffer : resizer_->buffer_cells_) {
+    r_strongest_buffer_ = std::min(
+        r_strongest_buffer_, resizer_->bufferDriveResistance(buffer, corner));
+  }
   // Repeaters inserted on this net carry the driver's clock domains; their
   // new input pins have no arrivals yet, so take the limit from the driver.
   net_clk_slew_limit_ = resizer_->clockSlewLimit(drvr_pin, corner);
@@ -1827,7 +2011,7 @@ void RepairDesign::repairNetWire(
   double load_cap = length1 * wire_cap + ref_cap;
 
   // Calculate estimated slew based on Elmore
-  float r_drvr = resizer_->driveResistance(drvr_pin_);
+  float r_drvr = resizer_->driveResistance(drvr_pin_, corner_);
 
   // For top ports without a specified input drive, r_drvr is zero
   // which can make us miss the buffer insertion point. Clip r_drvr
@@ -1900,7 +2084,8 @@ void RepairDesign::repairNetWire(
                  level,
                  units_->distanceUnit()->asString(dbuToMeters(wire_length), 1),
                  units_->distanceUnit()->asString(dbuToMeters(max_length_), 1));
-      split_length = min(max(max_length_ - wire_length_ref, 0), length / 2);
+      split_length
+          = std::min(std::max(max_length_ - wire_length_ref, 0), length / 2);
       split_wire = true;
     }
     if (wire_cap > 0.0 && load_cap > max_cap_) {
@@ -1913,8 +2098,9 @@ void RepairDesign::repairNetWire(
                  level,
                  units_->capacitanceUnit()->asString(load_cap, 3),
                  units_->capacitanceUnit()->asString(max_cap_, 3));
-      split_length = min(split_length,
-                         max(metersToDbu((max_cap_ - ref_cap) / wire_cap), 0));
+      split_length
+          = std::min(split_length,
+                     std::max(metersToDbu((max_cap_ - ref_cap) / wire_cap), 0));
       split_wire = true;
     }
     if (load_slew > max_load_slew_margined) {
@@ -1949,7 +2135,7 @@ void RepairDesign::repairNetWire(
         }
       }
       if (l >= 0.0) {
-        split_length = min(split_length, metersToDbu(l));
+        split_length = std::min(split_length, metersToDbu(l));
       } else {
         split_length = 0;
       }
@@ -2140,7 +2326,7 @@ void RepairDesign::repairNetJunc(
 
   wire_length = std::max(wire_length_left, wire_length_right);
   float load_cap = cap_left + cap_right;
-  float max_load_slew = min(max_load_slew_left, max_load_slew_right);
+  float max_load_slew = std::min(max_load_slew_left, max_load_slew_right);
   float max_load_slew_margined = maxSlewMargined(max_load_slew);
   sta::LibertyCell* buffer_cell = resizer_->findTargetCell(
       resizer_->buffer_lowest_drive_, load_cap, false);
@@ -2152,7 +2338,7 @@ void RepairDesign::repairNetJunc(
   bool repeater_right = false;
 
   // Calculate estimated slew based on RC
-  float r_drvr = resizer_->driveResistance(drvr_pin_);
+  float r_drvr = resizer_->driveResistance(drvr_pin_, corner_);
   float load_slew = r_drvr * load_cap * resizer_->slew_shape_factor_;
   bool load_slew_violation = load_slew > max_load_slew_margined;
 
@@ -2244,7 +2430,7 @@ void RepairDesign::repairNetJunc(
 
   bnet->setCapacitance(cap_left + cap_right);
   bnet->setFanout(fanout_right + fanout_left);
-  bnet->setMaxLoadSlew(min(max_load_slew_left, max_load_slew_right));
+  bnet->setMaxLoadSlew(std::min(max_load_slew_left, max_load_slew_right));
 
   // Union left/right load pins.
   for (const sta::Pin* load_pin : loads_left) {
@@ -2285,9 +2471,22 @@ void RepairDesign::repairNetLoad(
   // Check that the slew limit specified is within the bounds of reason.
   // A top-level port's load is external: a limit no buffer meets there is
   // a violation to report, not a reason to stop repair_design.
+  // The repair targets the worst violating scene; an unachievable limit in
+  // any other scene is still an error.
   if (!network_->isTopLevelPort(load_pin)) {
     pre_checks_->checkSlewLimit(
         load_pin, bnet->cap(), bnet->maxLoadSlew(), bnet->corner());
+    if (sta::LibertyPort* load_port = network_->libertyPort(load_pin)) {
+      for (const sta::Scene* scene : sta_->scenes()) {
+        if (scene != bnet->corner()) {
+          pre_checks_->checkSlewLimit(
+              load_pin,
+              resizer_->portCapacitance(load_port, scene),
+              resizer_->maxInputSlew(load_pin, scene),
+              scene);
+        }
+      }
+    }
   }
 
   load_pins.push_back(load_pin);
@@ -2472,6 +2671,8 @@ void RepairDesign::makeFanoutRepeater(sta::PinSeq& repeater_loads,
                     repeater_out_pin)) {
     return;
   }
+  // Levelize the new repeater so findDelays() computes its gate delay.
+  sta_->ensureLevelized();
   sta::Vertex* repeater_out_vertex = graph_->pinDrvrVertex(repeater_out_pin);
   int repaired_net_count = 0, slew_violations = 0, cap_violations = 0;
   int fanout_violations = 0, length_violations = 0;

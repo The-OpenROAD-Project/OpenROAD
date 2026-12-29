@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numeric>
@@ -292,19 +293,35 @@ void cutRows(dbBlock* block,
   // fit endcaps and placed cells later.
   vector<Rect> narrow_regions;
   if (min_row_height > 0) {
-    // The narrow region detection is checked using the distance between
-    // blockages, and since a 2-height row stack can sit between blockages that
-    // are spaced from (2 * site_height) to (3 * site_height - 1), we add the
-    // height of a site minus 1 to the min_row_height.
-    const int min_region_height
-        = min_row_height + rows.begin()->getSite()->getHeight() - 1;
+    // A region is narrow if the rows lying entirely inside it stack up to
+    // less than min_row_height. Measuring the rows, not the distance between
+    // the blockages, keeps a stack of exactly min_row_height in a region
+    // aligned to the rows, and counts only the whole rows that fit in a
+    // region that is not.
+    vector<int> row_bottoms;
+    vector<int> row_tops;
+    for (dbRow* row : rows) {
+      const Rect row_bbox = row->getBBox();
+      row_bottoms.push_back(row_bbox.yMin());
+      row_tops.push_back(row_bbox.yMax());
+    }
+    std::ranges::sort(row_bottoms);
+    std::ranges::sort(row_tops);
+    auto stacked_rows_height = [&](const int y_min, const int y_max) {
+      const auto bottom = std::ranges::lower_bound(row_bottoms, y_min);
+      const auto top = std::ranges::upper_bound(row_tops, y_max);
+      if (bottom == row_bottoms.end() || top == row_tops.begin()) {
+        return 0;
+      }
+      return std::max(0, *std::prev(top) - *bottom);
+    };
     // Core top/bottom edges are added as
     // sentinel obstruction bands so slivers between a blockage and the
     // core boundary are captured by the same pair scan. A sentinel is only
     // ever paired with a real blockage: pairing the two sentinels with each
     // other measures the core height itself, which would mark the whole core
     // narrow - and so cut away every row - on a core shorter than
-    // min_region_height.
+    // min_row_height.
     const Rect core = block->getCoreArea();
     vector<Rect> bands = effective_blockages;
     const size_t blockage_count = bands.size();
@@ -321,7 +338,7 @@ void cutRows(dbBlock* block,
         if (below.yMax() >= above.yMin()) {
           continue;
         }
-        if (above.yMin() - below.yMax() >= min_region_height) {
+        if (stacked_rows_height(below.yMax(), above.yMin()) >= min_row_height) {
           continue;
         }
         const int xMin = std::max(below.xMin(), above.xMin());
@@ -472,6 +489,76 @@ bool hasOneSiteMaster(dbDatabase* db)
   }
 
   return false;
+}
+
+MasterPowerRails getMasterPowerRails(dbMaster* master)
+{
+  Rect bbox;
+  master->getPlacementBoundary(bbox);
+  const int y_bot = bbox.yMin();
+  const int y_top = bbox.yMax();
+
+  // Range of the shapes' y-centers per supply.
+  int max_pwr = std::numeric_limits<int>::min();
+  int min_pwr = std::numeric_limits<int>::max();
+  int max_gnd = std::numeric_limits<int>::min();
+  int min_gnd = std::numeric_limits<int>::max();
+
+  // Full y-extent of the shapes per supply.
+  int pwr_hi = std::numeric_limits<int>::min();
+  int pwr_lo = std::numeric_limits<int>::max();
+  int gnd_hi = std::numeric_limits<int>::min();
+  int gnd_lo = std::numeric_limits<int>::max();
+
+  for (dbMTerm* mterm : master->getMTerms()) {
+    const dbSigType st = mterm->getSigType();
+    const bool is_pwr = (st == dbSigType::POWER);
+    const bool is_gnd = (st == dbSigType::GROUND);
+    if (!is_pwr && !is_gnd) {
+      continue;
+    }
+
+    for (dbMPin* mpin : mterm->getMPins()) {
+      for (dbBox* box : mpin->getGeometry()) {
+        dbTechLayer* layer = box->getTechLayer();
+        // Skip wells, implants, cuts, and null layers
+        if (layer == nullptr || layer->getType() != dbTechLayerType::ROUTING) {
+          continue;
+        }
+        const Rect rect = box->getBox();
+        // A full-height strap touches both edges, so it identifies neither
+        // rail.
+        if (rect.yMin() <= y_bot && rect.yMax() >= y_top) {
+          continue;
+        }
+        const int y = rect.yCenter();
+        if (is_pwr) {
+          min_pwr = std::min(min_pwr, y);
+          max_pwr = std::max(max_pwr, y);
+          pwr_lo = std::min(pwr_lo, rect.yMin());
+          pwr_hi = std::max(pwr_hi, rect.yMax());
+        } else {
+          min_gnd = std::min(min_gnd, y);
+          max_gnd = std::max(max_gnd, y);
+          gnd_lo = std::min(gnd_lo, rect.yMin());
+          gnd_hi = std::max(gnd_hi, rect.yMax());
+        }
+      }
+    }
+  }
+
+  MasterPowerRails rails;
+  if (max_pwr > max_gnd && pwr_hi >= y_top) {
+    rails.top = dbSigType::POWER;
+  } else if (max_gnd > max_pwr && gnd_hi >= y_top) {
+    rails.top = dbSigType::GROUND;
+  }
+  if (min_pwr < min_gnd && pwr_lo <= y_bot) {
+    rails.bottom = dbSigType::POWER;
+  } else if (min_gnd < min_pwr && gnd_lo <= y_bot) {
+    rails.bottom = dbSigType::GROUND;
+  }
+  return rails;
 }
 
 void blockMetrics(dbBlock* block, utl::Logger* logger)

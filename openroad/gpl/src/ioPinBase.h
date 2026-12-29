@@ -44,7 +44,7 @@ class IoPinBase
   enum class Iterate : uint8_t
   {
     kPrev,
-    kCur
+    kCur,
   };
 
   IoPinBase(const std::vector<ppl::SlotPosition>& slots,

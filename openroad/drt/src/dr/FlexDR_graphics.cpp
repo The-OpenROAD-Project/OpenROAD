@@ -5,7 +5,6 @@
 
 #include <any>
 #include <cassert>
-#include <cstdio>
 #include <functional>
 #include <string>
 #include <tuple>
@@ -430,11 +429,13 @@ void FlexDRGraphics::drawLayer(odb::dbTechLayer* layer, web::Painter& painter)
       drawMarker(box.xMin(), box.yMin(), box.xMax(), box.yMax(), painter);
     }
   }
-  painter.setPen(web::Painter::kYellow, /* cosmetic */ true);
-  for (auto& marker : worker_->getGCWorker()->getMarkers()) {
-    if (marker->getLayerNum() == layerNum) {
-      odb::Rect box = marker->getBBox();
-      drawMarker(box.xMin(), box.yMin(), box.xMax(), box.yMax(), painter);
+  if (auto* gc_worker = worker_->getGCWorker()) {
+    painter.setPen(web::Painter::kYellow, /* cosmetic */ true);
+    for (auto& marker : gc_worker->getMarkers()) {
+      if (marker->getLayerNum() == layerNum) {
+        odb::Rect box = marker->getBBox();
+        drawMarker(box.xMin(), box.yMin(), box.xMax(), box.yMax(), painter);
+      }
     }
   }
 }

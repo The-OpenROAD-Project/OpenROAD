@@ -86,7 +86,7 @@ class frTechObject
   {
     in->setId(vias_.size());
     if (name2via_.find(in->getName()) != name2via_.end()) {
-      if (*(name2via_[in->getName()]) == *in) {
+      if (*name2via_[in->getName()] == *in) {
         return name2via_[in->getName()];
       }
       return nullptr;
@@ -180,6 +180,8 @@ class frTechObject
     int tableEntryIdx = getTableEntryIdx(!isDown, !isCurrDirX);
     return viaForbiddenThrough_[tableLayerIdx][tableEntryIdx];
   }
+
+  bool hasVia(const frString& name) const { return name2via_.contains(name); }
 
   frViaDef* getVia(const frString& name) const { return name2via_.at(name); }
 

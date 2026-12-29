@@ -137,8 +137,21 @@ regression_rule_test = rule(
             doc = "Test type: 'tcl', 'python' or 'standalone_python' (both run under python3). Auto-detected if not specified.",
             default = "",
         ),
+        # `bazel coverage` only writes a test's coverage when its rule declares
+        # these two tools. Without them the test passes and its report is empty.
+        "_collect_cc_coverage": attr.label(
+            default = "@bazel_tools//tools/test:collect_cc_coverage",
+            executable = True,
+            cfg = config.exec(exec_group = "test"),
+        ),
+        "_lcov_merger": attr.label(
+            default = configuration_field(fragment = "coverage", name = "output_generator"),
+            executable = True,
+            cfg = config.exec(exec_group = "test"),
+        ),
     },
     executable = True,
+    fragments = ["coverage"],
     test = True,
 )
 
