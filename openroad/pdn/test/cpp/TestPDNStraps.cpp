@@ -4243,5 +4243,329 @@ TEST_F(TestStrapsSuite, RepairChannelBisectionBothDirectionsAndTrimExactBounds)
   }
 }
 
+// Covers MacroEdgeConnectionStraps::connectUnreachedPins via-stack avoidance:
+// another net's stacked via whose intermediate layer matches the strap layer
+// blocks the strap (both on direct overlap and within spacing bloat), clears
+// its withdrawn obstruction, and allows opposite-end fallback; meanwhile a
+// strap passing between stacks, crossing a same-net stack, or crossing an
+// other-net non-intermediate via still connects.
+TEST_F(TestStrapsSuite, MacroEdgeConnectionCrossesOtherViaStackAndFallback)
+{
+  odb::dbMaster* mac = odb::dbMaster::create(lib(), "MAC_VIA_STACK");
+  mac->setType(odb::dbMasterType::BLOCK);
+  mac->setWidth(4000);
+  mac->setHeight(10000);
+
+  auto* vdd_mt = odb::dbMTerm::create(
+      mac, "VDD", odb::dbIoType::INOUT, odb::dbSigType::POWER);
+  // 1) East pin blocked by direct overlap with a VSS M1->M4 stacked via.
+  auto* mp_direct = odb::dbMPin::create(vdd_mt);
+  odb::dbBox::create(mp_direct, m(3), 3000, 500, 4000, 800);
+  // 2) East pin blocked only by M3 spacing bloat (obs, not raw rect) against a
+  //    VSS M1->M4 stacked via placed 50 DBU above yMax (M3 spacing = 100).
+  auto* mp_bloat = odb::dbMPin::create(vdd_mt);
+  odb::dbBox::create(mp_bloat, m(3), 3000, 2000, 4000, 2300);
+  // 3) East pin crossing the VSS M4 strap cleanly between stacks -> connects.
+  auto* mp_clear = odb::dbMPin::create(vdd_mt);
+  odb::dbBox::create(mp_clear, m(3), 3000, 3500, 4000, 3800);
+  // 4) East pin crossing a same-net (VDD) M1->M4 stacked via -> connects.
+  auto* mp_same_net = odb::dbMPin::create(vdd_mt);
+  odb::dbBox::create(mp_same_net, m(3), 3000, 5000, 4000, 5300);
+  // 5) East pin crossing a VSS M1->M2 via (M3 not intermediate) -> connects.
+  auto* mp_non_interm = odb::dbMPin::create(vdd_mt);
+  odb::dbBox::create(mp_non_interm, m(3), 3000, 6500, 4000, 6800);
+  // 6) Full-width pin exposed on both East (closer, blocked by VSS M1->M4 via)
+  //    and West (farther, clear) -> withdraws East and falls back to West.
+  auto* mp_fallback = odb::dbMPin::create(vdd_mt);
+  odb::dbBox::create(mp_fallback, m(3), 0, 8200, 4000, 8500);
+  mac->setFrozen();
+
+  // Placed bbox: [6000..10000, 4000..14000].
+  odb::dbInst* inst = odb::dbInst::create(block(), mac, "u_mac_via_stack");
+  inst->setLocation(6000, 4000);
+  inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  inst->findITerm("VDD")->connect(vdd_);
+
+  InstanceGrid ig(domain_.get(), "ig_via_stack", false, inst, {});
+  ig.addConnect(std::make_unique<Connect>(&ig, m(3), m(4)));
+
+  // Dummy core grid providing Connect rules for stacked M1->M4 (intermediate
+  // M2, M3) and non-stacked M1->M2 (no M3 intermediate) vias on global shapes.
+  CoreGrid cg(domain_.get(), "cg_via_stack", false, {});
+  Connect conn_m1_m4(&cg, m(1), m(4));
+  Connect conn_m1_m2(&cg, m(1), m(2));
+
+  Shape::ShapeTreeMap global_shapes;
+  // East VSS M4 strap between macro East (10000) and East VDD M4 (12200).
+  auto vss_m4 = std::make_shared<Shape>(m(4),
+                                        vss_,
+                                        odb::Rect(11200, 2000, 11600, 18000),
+                                        odb::dbWireShapeType::STRIPE);
+  auto vss_m1_dummy
+      = std::make_shared<Shape>(m(1),
+                                vss_,
+                                odb::Rect(11000, 2000, 11800, 18000),
+                                odb::dbWireShapeType::FOLLOWPIN);
+  // Direct-overlap VSS M1->M4 via for mp_direct (y=[4500..4800]).
+  vss_m4->addVia(std::make_shared<Via>(&conn_m1_m4,
+                                       vss_,
+                                       odb::Rect(11200, 4550, 11600, 4750),
+                                       vss_m1_dummy,
+                                       vss_m4));
+  // Spacing-bloat-only VSS M1->M4 via for mp_bloat (y=[6000..6300],
+  // obs=[5900..6400]): via y=[6350..6550] misses raw rect, hits obs.
+  vss_m4->addVia(std::make_shared<Via>(&conn_m1_m4,
+                                       vss_,
+                                       odb::Rect(11200, 6350, 11600, 6550),
+                                       vss_m1_dummy,
+                                       vss_m4));
+  // Direct-overlap VSS M1->M4 via blocking East candidate of mp_fallback
+  // (y=[12200..12500]).
+  vss_m4->addVia(std::make_shared<Via>(&conn_m1_m4,
+                                       vss_,
+                                       odb::Rect(11200, 12250, 11600, 12450),
+                                       vss_m1_dummy,
+                                       vss_m4));
+  global_shapes[m(4)].insert(vss_m4);
+
+  // East VDD M4 target (distance 2200 East of macro) and West VDD M4 target
+  // (distance 3600 West of macro, farther so East is attempted first).
+  global_shapes[m(4)].insert(
+      std::make_shared<Shape>(m(4),
+                              vdd_,
+                              odb::Rect(12200, 2000, 12600, 18000),
+                              odb::dbWireShapeType::STRIPE));
+  global_shapes[m(4)].insert(
+      std::make_shared<Shape>(m(4),
+                              vdd_,
+                              odb::Rect(2000, 2000, 2400, 18000),
+                              odb::dbWireShapeType::STRIPE));
+
+  // Same-net VDD M1->M4 stacked via directly across mp_same_net
+  // (y=[9000..9300]) on a global M1 rail -> must NOT block VDD strap.
+  auto vdd_m1 = std::make_shared<Shape>(m(1),
+                                        vdd_,
+                                        odb::Rect(10500, 9050, 11800, 9250),
+                                        odb::dbWireShapeType::FOLLOWPIN);
+  auto vdd_m4_dummy
+      = std::make_shared<Shape>(m(4),
+                                vdd_,
+                                odb::Rect(11200, 8800, 11600, 9500),
+                                odb::dbWireShapeType::STRIPE);
+  vdd_m1->addVia(std::make_shared<Via>(&conn_m1_m4,
+                                       vdd_,
+                                       odb::Rect(11200, 9050, 11600, 9250),
+                                       vdd_m1,
+                                       vdd_m4_dummy));
+  global_shapes[m(1)].insert(vdd_m1);
+
+  // Other-net VSS M1->M2 via directly under mp_non_interm (y=[10500..10800]):
+  // M3 is NOT an intermediate layer of M1->M2 -> must NOT block M3 strap.
+  auto vss_m2 = std::make_shared<Shape>(m(2),
+                                        vss_,
+                                        odb::Rect(11200, 10400, 11600, 10900),
+                                        odb::dbWireShapeType::STRIPE);
+  vss_m2->addVia(std::make_shared<Via>(&conn_m1_m2,
+                                       vss_,
+                                       odb::Rect(11200, 10550, 11600, 10750),
+                                       vss_m1_dummy,
+                                       vss_m2));
+  global_shapes[m(2)].insert(vss_m2);
+
+  Shape::ObstructionTreeMap obs;
+  MacroEdgeConnectionStraps::connectUnreachedPins(&ig, global_shapes, obs);
+
+  // Collect Y-intervals and X-ranges of all grown M3 edge straps.
+  std::map<int, odb::Rect> straps_by_ymin;
+  for (const auto& strap : ig.getStraps()) {
+    if (strap->type() == GridComponent::kMacroEdgeConnect) {
+      auto* me = static_cast<MacroEdgeConnectionStraps*>(strap.get());
+      ASSERT_TRUE(me->isConnected());
+      ASSERT_TRUE(me->hasVias());
+      ASSERT_TRUE(me->getShapes().contains(m(3)));
+      for (const auto& sh : me->getShapes().at(m(3))) {
+        straps_by_ymin[sh->getRect().yMin()] = sh->getRect();
+      }
+    }
+  }
+
+  // mp_direct (4500) and mp_bloat (6000) must be withdrawn.
+  EXPECT_FALSE(straps_by_ymin.contains(4500));
+  EXPECT_FALSE(straps_by_ymin.contains(6000));
+
+  // mp_clear (7500), mp_same_net (9000), and mp_non_interm (10500) grow East
+  // to the East VDD M4 strap [12200..12600].
+  ASSERT_TRUE(straps_by_ymin.contains(7500));
+  EXPECT_EQ(straps_by_ymin.at(7500).xMax(), 12600);
+  ASSERT_TRUE(straps_by_ymin.contains(9000));
+  EXPECT_EQ(straps_by_ymin.at(9000).xMax(), 12600);
+  ASSERT_TRUE(straps_by_ymin.contains(10500));
+  EXPECT_EQ(straps_by_ymin.at(10500).xMax(), 12600);
+
+  // mp_fallback (12200) must have withdrawn its closer East candidate and
+  // connected West to [2000..2400].
+  ASSERT_TRUE(straps_by_ymin.contains(12200));
+  EXPECT_EQ(straps_by_ymin.at(12200).xMin(), 2000);
+  EXPECT_LE(straps_by_ymin.at(12200).xMax(), 10000);
+  EXPECT_EQ(straps_by_ymin.size(), 4);
+
+  // Withdrawn East candidates must have removed their obstructions from obs.
+  for (const int ymin : {4500, 6000, 12200}) {
+    const odb::Rect abandoned_corridor(10100, ymin, 12100, ymin + 300);
+    for (const auto& sh : obs[m(3)]) {
+      EXPECT_FALSE(sh->getObstruction().overlaps(abandoned_corridor))
+          << "stale obstruction left in withdrawn corridor yMin=" << ymin;
+    }
+  }
+}
+
+// Covers per-dbMPin port reachability in MacroEdgeConnectionStraps:
+// - Reaching one rectangle of a multi-rect dbMPin (by via, by cross-layer
+//   same-net shape, or via a dbTechVia box in the same dbMPin) marks every
+//   other rectangle of that dbMPin as reached.
+// - A different-net shape on a sibling rectangle does NOT mark the port
+//   reached.
+// - Separate dbMPins (split ports) on the same dbMTerm are tracked
+//   independently: reaching one port does NOT suppress edge-growing another.
+TEST_F(TestStrapsSuite, MacroEdgeConnectionPerMPinReachability)
+{
+  odb::dbMaster* mac = odb::dbMaster::create(lib(), "MAC_SPLIT_PORT");
+  mac->setType(odb::dbMasterType::BLOCK);
+  mac->setWidth(4000);
+  mac->setHeight(12000);
+
+  auto* vdd_mt = odb::dbMTerm::create(
+      mac, "VDD", odb::dbIoType::INOUT, odb::dbSigType::POWER);
+
+  // 1) Single dbMPin with 2 M3 rects: rect1 crossed by VDD M4 strap (via
+  //    built by makeShapes), rect2 uncrossed at East wall -> no edge strap.
+  auto* mp_via = odb::dbMPin::create(vdd_mt);
+  odb::dbBox::create(mp_via, m(3), 0, 500, 1200, 800);
+  odb::dbBox::create(mp_via, m(3), 2500, 500, 4000, 800);
+
+  // 2) Single dbMPin spanning M2 + M3: M2 rect touched by same-net VDD M2
+  //    strap (no via), M3 rect uncrossed at East wall -> no edge strap.
+  auto* mp_shape_x_layer = odb::dbMPin::create(vdd_mt);
+  odb::dbBox::create(mp_shape_x_layer, m(2), 500, 2200, 900, 3200);
+  odb::dbBox::create(mp_shape_x_layer, m(3), 2500, 2500, 4000, 2800);
+
+  // 3) Single dbMPin spanning M2 + M3: M2 rect overlapped only by a wrong-net
+  //    (VSS) M2 strap -> NOT reached -> M3 rect grows East.
+  auto* mp_wrong_net = odb::dbMPin::create(vdd_mt);
+  odb::dbBox::create(mp_wrong_net, m(2), 500, 4200, 900, 5200);
+  odb::dbBox::create(mp_wrong_net, m(3), 2500, 4500, 4000, 4800);
+
+  // 4) Split ports (two distinct dbMPins on the same VDD dbMTerm): the first
+  //    is reached by a VDD M3->M4 via, the second is uncrossed at East wall ->
+  //    second port MUST still grow East.
+  auto* mp_split_reached = odb::dbMPin::create(vdd_mt);
+  odb::dbBox::create(mp_split_reached, m(3), 0, 6500, 1200, 6800);
+  auto* mp_split_unreached = odb::dbMPin::create(vdd_mt);
+  odb::dbBox::create(mp_split_unreached, m(3), 2500, 6500, 4000, 6800);
+
+  // 5) Single dbMPin combining a dbTechVia box (TV1 has M1/V1/M2 boxes) whose
+  //    M2 box is touched by a same-net VDD M2 strap AND an uncrossed M3 rect
+  //    at the East wall -> getPinRects tags the tech-via boxes with this mpin,
+  //    so the M3 rect is marked reached and no edge strap is grown.
+  auto* mp_techvia = odb::dbMPin::create(vdd_mt);
+  odb::dbBox::create(mp_techvia, vias_[0], 700, 8650);
+  odb::dbBox::create(mp_techvia, m(3), 2500, 8500, 4000, 8800);
+
+  // 6) Single dbMPin spanning M4 + M3: M4 rect is connected as the UPPER layer
+  //    of a VDD M3->M4 via (not the lower layer), while the sibling M3 rect at
+  //    the East wall is uncrossed -> upper-layer via match marks port reached.
+  auto* mp_upper_via = odb::dbMPin::create(vdd_mt);
+  odb::dbBox::create(mp_upper_via, m(4), 1400, 10200, 1800, 11200);
+  odb::dbBox::create(mp_upper_via, m(3), 2500, 10500, 4000, 10800);
+
+  mac->setFrozen();
+
+  // Placed bbox: [6000..10000, 4000..16000].
+  odb::dbInst* inst = odb::dbInst::create(block(), mac, "u_mac_split_port");
+  inst->setLocation(6000, 4000);
+  inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  inst->findITerm("VDD")->connect(vdd_);
+
+  InstanceGrid ig(domain_.get(), "ig_split_port", false, inst, {});
+  ig.addConnect(std::make_unique<Connect>(&ig, m(3), m(4)));
+
+  Shape::ShapeTreeMap global_shapes;
+  // VDD M4 strap crossing West portion of macro (x=[6400..6800]) -> builds
+  // real M3->M4 vias on mp_via's rect1 (y=[4500..4800]) and mp_split_reached
+  // (y=[10500..10800]).
+  global_shapes[m(4)].insert(
+      std::make_shared<Shape>(m(4),
+                              vdd_,
+                              odb::Rect(6400, 2000, 6800, 18000),
+                              odb::dbWireShapeType::STRIPE));
+  // Clear East VDD M4 target at x=[12200..12600] reachable from every East M3
+  // rect.
+  global_shapes[m(4)].insert(
+      std::make_shared<Shape>(m(4),
+                              vdd_,
+                              odb::Rect(12200, 2000, 12600, 18000),
+                              odb::dbWireShapeType::STRIPE));
+  // Same-net VDD M2 strap touching mp_shape_x_layer's M2 rect
+  // ([6500..6900, 6200..7200]).
+  global_shapes[m(2)].insert(
+      std::make_shared<Shape>(m(2),
+                              vdd_,
+                              odb::Rect(6400, 6000, 7000, 7400),
+                              odb::dbWireShapeType::STRIPE));
+  // Wrong-net VSS M2 strap overlapping mp_wrong_net's M2 rect
+  // ([6500..6900, 8200..9200]).
+  global_shapes[m(2)].insert(
+      std::make_shared<Shape>(m(2),
+                              vss_,
+                              odb::Rect(6400, 8000, 7000, 9400),
+                              odb::dbWireShapeType::STRIPE));
+  // Same-net VDD M2 strap touching mp_techvia's TV1 M2 box around
+  // (6700, 12650).
+  global_shapes[m(2)].insert(
+      std::make_shared<Shape>(m(2),
+                              vdd_,
+                              odb::Rect(6400, 12400, 7000, 12900),
+                              odb::dbWireShapeType::STRIPE));
+  // Horizontal VDD M3 strap crossing mp_upper_via's M4 rect
+  // ([7400..7800, 14200..15200]) to build an M3->M4 via whose upper layer is
+  // M4 (isolated from the East M3 rect at x=[8500..10000]).
+  global_shapes[m(3)].insert(
+      std::make_shared<Shape>(m(3),
+                              vdd_,
+                              odb::Rect(7200, 14500, 8000, 14800),
+                              odb::dbWireShapeType::STRIPE));
+
+  Shape::ObstructionTreeMap obs;
+  ig.makeShapes(global_shapes, obs);
+
+  std::map<int, odb::Rect> straps_by_ymin;
+  for (const auto& strap : ig.getStraps()) {
+    if (strap->type() == GridComponent::kMacroEdgeConnect) {
+      auto* me = static_cast<MacroEdgeConnectionStraps*>(strap.get());
+      ASSERT_TRUE(me->isConnected());
+      ASSERT_TRUE(me->hasVias());
+      ASSERT_TRUE(me->getShapes().contains(m(3)));
+      for (const auto& sh : me->getShapes().at(m(3))) {
+        straps_by_ymin[sh->getRect().yMin()] = sh->getRect();
+      }
+    }
+  }
+
+  // Ports reached via sibling rect (lower-layer via, upper-layer via,
+  // cross-layer same-net shape, or dbTechVia box) must NOT grow edge straps.
+  EXPECT_FALSE(straps_by_ymin.contains(4500));
+  EXPECT_FALSE(straps_by_ymin.contains(6500));
+  EXPECT_FALSE(straps_by_ymin.contains(12500));
+  EXPECT_FALSE(straps_by_ymin.contains(14500));
+
+  // Wrong-net sibling (8500) and unreached split port (10500) MUST grow East
+  // to the VDD M4 strap [12200..12600].
+  ASSERT_TRUE(straps_by_ymin.contains(8500));
+  EXPECT_EQ(straps_by_ymin.at(8500).xMax(), 12600);
+  ASSERT_TRUE(straps_by_ymin.contains(10500));
+  EXPECT_EQ(straps_by_ymin.at(10500).xMax(), 12600);
+  EXPECT_EQ(straps_by_ymin.size(), 2);
+}
+
 }  // namespace
 }  // namespace pdn
