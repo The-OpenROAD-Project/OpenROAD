@@ -3,14 +3,13 @@
 
 #pragma once
 
-#include <concepts>
 #include <cstdint>
 #include <list>
 #include <optional>
 #include <regex>
 #include <stack>
 #include <string>
-#include <type_traits>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -42,7 +41,7 @@ class MetricsPolicy
                 MetricsPolicyType policy,
                 bool repeating_use_regex);
 
-  void applyPolicy(std::list<MetricsEntry>& entries);
+  void applyPolicy(std::list<MetricsEntry>& entries) const;
 
   static std::vector<MetricsPolicy> makeDefaultPolicies();
 
@@ -51,7 +50,7 @@ class MetricsPolicy
   std::string pattern_;
   bool repeating_use_regex_;
   std::regex pattern_regex_;
-  bool matching(const std::string& key);
+  bool matching(const std::string& key) const;
 };
 
 class Metrics
@@ -65,7 +64,7 @@ class Metrics
   template <typename T>
   void record(std::string_view key, const T& value)
   {
-    entries_.push_back({getStageKey(key), value});
+    recordEntry(key, MetricValue(value));
   }
 
   template <typename T>
@@ -86,7 +85,12 @@ class Metrics
   void removeSink(std::string_view filename);
   std::string assembleJSON() const;
 
+  void addPolicy(const MetricsPolicy& policy);
+
  private:
+  void validateStageFormat(std::string_view format) const;
+  void recordEntry(std::string_view key, MetricValue value);
+
   Logger* logger_;
 
   std::vector<std::string> sinks_;

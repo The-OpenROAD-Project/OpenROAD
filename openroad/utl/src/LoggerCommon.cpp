@@ -3,8 +3,13 @@
 
 #include "LoggerCommon.h"
 
+#include <algorithm>
+#include <cctype>
+#include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 
 #include "utl/Logger.h"
 
@@ -56,46 +61,82 @@ void critical(utl::ToolId tool, int id, const char* msg)
   logger->critical(tool, id, "{}", msg);
 }
 
+namespace {
+
+std::string_view toStringView(const char* str)
+{
+  return str != nullptr ? std::string_view(str) : std::string_view{};
+}
+
+}  // namespace
+
 void open_metrics(const char* metrics_filename)
 {
   Logger* logger = getLogger();
-  logger->getMetrics()->addSink(metrics_filename);
+  logger->getMetrics()->addSink(toStringView(metrics_filename));
 }
 
 void close_metrics(const char* metrics_filename)
 {
   Logger* logger = getLogger();
-  logger->getMetrics()->removeSink(metrics_filename);
+  logger->getMetrics()->removeSink(toStringView(metrics_filename));
 }
 
 void metric(const char* metric, const char* value)
 {
   Logger* logger = getLogger();
-  logger->metric(metric, value);
+  if (value == nullptr) {
+    logger->error(UTL, 213, "Metric value cannot be null.");
+  }
+  logger->metric(toStringView(metric), std::string(value));
 }
 
 void metric_integer(const char* metric, int64_t value)
 {
   Logger* logger = getLogger();
-  logger->metric(metric, value);
+  logger->metric(std::string(toStringView(metric)), value);
 }
 
 void metric_float(const char* metric, const double value)
 {
   Logger* logger = getLogger();
-  logger->metric(metric, value);
+  logger->metric(std::string(toStringView(metric)), value);
 }
 
 void metric_float(const char* metric, const char* value)
 {
   Logger* logger = getLogger();
-  logger->metric(metric, std::stod(value));
+  const std::string metric_name(toStringView(metric));
+  bool valid = false;
+  double parsed = 0.0;
+  if (value != nullptr) {
+    const std::string str(value);
+    try {
+      size_t pos = 0;
+      parsed = std::stod(str, &pos);
+      valid = std::all_of(str.begin() + static_cast<std::ptrdiff_t>(pos),
+                          str.end(),
+                          [](unsigned char ch) { return std::isspace(ch); });
+    } catch (const std::invalid_argument&) {
+      valid = false;
+    } catch (const std::out_of_range&) {
+      valid = false;
+    }
+  }
+  if (!valid) {
+    logger->error(UTL,
+                  212,
+                  "Invalid float value '{}' for metric '{}'.",
+                  toStringView(value),
+                  metric_name);
+  }
+  logger->metric(metric_name, parsed);
 }
 
 void set_metrics_stage(const char* fmt)
 {
   Logger* logger = getLogger();
-  logger->getMetrics()->setStage(fmt);
+  logger->getMetrics()->setStage(toStringView(fmt));
 }
 
 void clear_metrics_stage()
@@ -107,7 +148,7 @@ void clear_metrics_stage()
 void push_metrics_stage(const char* fmt)
 {
   Logger* logger = getLogger();
-  logger->getMetrics()->pushStage(fmt);
+  logger->getMetrics()->pushStage(toStringView(fmt));
 }
 
 std::string pop_metrics_stage()
@@ -119,25 +160,25 @@ std::string pop_metrics_stage()
 void report_metrics(const char* filter)
 {
   Logger* logger = getLogger();
-  logger->getMetrics()->report(filter);
+  logger->getMetrics()->report(std::string(toStringView(filter)));
 }
 
 std::string get_metric_string(const char* metric)
 {
   Logger* logger = getLogger();
-  return logger->getMetrics()->get<std::string>(metric);
+  return logger->getMetrics()->get<std::string>(toStringView(metric));
 }
 
 int64_t get_metric_integer(const char* metric)
 {
   Logger* logger = getLogger();
-  return logger->getMetrics()->get<int64_t>(metric);
+  return logger->getMetrics()->get<int64_t>(toStringView(metric));
 }
 
 double get_metric_float(const char* metric)
 {
   Logger* logger = getLogger();
-  return logger->getMetrics()->get<double>(metric);
+  return logger->getMetrics()->get<double>(toStringView(metric));
 }
 
 void suppress_message(utl::ToolId tool, int id)

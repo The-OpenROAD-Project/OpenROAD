@@ -11,6 +11,12 @@
 	"float5": -Infinity,
 	"string0": "",
 	"string1": "one",
+	"string_escaped": "say \"hi\" \\ line1\n\tindented",
+	"key\"with\\quotes": 7,
+	"stage1__stage_int": 42,
+	"stage1__stage_float": 2.5E0,
+	"stage1__stage_str": "in_stage1",
+	"stage2__nested": 99,
 	"flow__warnings__count": 0,
 	"flow__errors__count": 0,
 	"flow__warnings__type_count": 0

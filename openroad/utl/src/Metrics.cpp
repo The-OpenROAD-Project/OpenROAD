@@ -5,63 +5,27 @@
 
 #include <fnmatch.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <fstream>
+#include <iterator>
 #include <list>
+#include <optional>
+#include <ranges>
 #include <regex>
+#include <sstream>
+#include <stack>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include "boost/json.hpp"
 #include "fmt/format.h"
 #include "utl/Logger.h"
-
-namespace {
-void json_format_val(std::ostream& out,
-                     boost::json::value const& val,
-                     boost::json::serialize_options const& opts = {},
-                     int depth = 0)
-{
-  if (val.is_object()) {
-    auto const& map = val.get_object();
-    if (map.empty()) {
-      out << "{}";
-      return;
-    }
-    out << "{\n";
-    for (auto iter = map.begin(); iter != map.end(); ++iter) {
-      out << std::string(depth + 1, '\t')
-          << boost::json::serialize(iter->key(), opts) << ": ";
-      json_format_val(out, iter->value(), opts, depth + 1);
-      if (std::next(iter) != map.end()) {
-        out << ",";
-      }
-      out << "\n";
-    }
-    out << std::string(depth, '\t') << "}";
-  } else if (val.is_array()) {
-    auto const& vec = val.get_array();
-    if (vec.empty()) {
-      out << "[]";
-      return;
-    }
-    out << "[\n";
-    for (std::size_t idx = 0; idx < vec.size(); ++idx) {
-      out << std::string(depth + 1, '\t');
-      json_format_val(out, vec[idx], opts, depth + 1);
-      if (idx + 1 < vec.size()) {
-        out << ",";
-      }
-      out << "\n";
-    }
-    out << std::string(depth, '\t') << "]";
-  } else {
-    out << boost::json::serialize(val, opts);
-  }
-}
-}  // namespace
 
 namespace utl {
 
@@ -111,10 +75,12 @@ MetricsPolicy::MetricsPolicy(const std::string& key_pattern,
       pattern_(key_pattern),
       repeating_use_regex_(repeating_use_regex)
 {
-  pattern_regex_ = std::regex(pattern_);
+  if (repeating_use_regex_) {
+    pattern_regex_ = std::regex(pattern_);
+  }
 }
 
-bool MetricsPolicy::matching(const std::string& key)
+bool MetricsPolicy::matching(const std::string& key) const
 {
   if (repeating_use_regex_) {
     return std::regex_match(key, pattern_regex_);
@@ -123,7 +89,7 @@ bool MetricsPolicy::matching(const std::string& key)
   return pattern_ == key;
 }
 
-void MetricsPolicy::applyPolicy(std::list<MetricsEntry>& entries)
+void MetricsPolicy::applyPolicy(std::list<MetricsEntry>& entries) const
 {
   switch (policy_) {
     case MetricsPolicyType::KeepFirst: {
@@ -207,11 +173,12 @@ std::list<MetricsEntry> Metrics::getProcessedMetrics(
     const std::string& filter) const
 {
   Metrics copy = *this;
+  copy.clearStage();
   logger_->addLoggerMetrics(&copy);
 
   auto metrics = copy.entries_;
 
-  for (MetricsPolicy policy : policies_) {
+  for (const MetricsPolicy& policy : policies_) {
     policy.applyPolicy(metrics);
   }
 
@@ -245,19 +212,50 @@ std::string Metrics::assembleJSON() const
 
   boost::json::object metrics;
   for (const auto& [key, value] : getProcessedMetrics()) {
-    if (std::holds_alternative<int64_t>(value)) {
-      metrics.insert_or_assign(key, std::get<int64_t>(value));
-    } else if (std::holds_alternative<double>(value)) {
-      metrics.insert_or_assign(key, std::get<double>(value));
-    } else if (std::holds_alternative<std::string>(value)) {
-      metrics.insert_or_assign(key, std::get<std::string>(value));
-    }
+    std::visit([&](const auto& v) { metrics.insert_or_assign(key, v); }, value);
   }
 
-  std::stringstream json;
-  json_format_val(json, metrics, serializer_opts);
+  std::ostringstream json;
+  json << "{\n";
+  for (auto iter = metrics.begin(); iter != metrics.end(); ++iter) {
+    json << '\t' << boost::json::serialize(iter->key(), serializer_opts) << ": "
+         << boost::json::serialize(iter->value(), serializer_opts);
+    if (std::next(iter) != metrics.end()) {
+      json << ',';
+    }
+    json << '\n';
+  }
+  json << '}';
 
   return json.str();
+}
+
+void Metrics::validateStageFormat(const std::string_view format) const
+{
+  std::string sample_a;
+  std::string sample_b;
+  try {
+    sample_a = fmt::format(FMT_RUNTIME(format), "a");
+    sample_b = fmt::format(FMT_RUNTIME(format), "b");
+  } catch (const fmt::format_error& e) {
+    logger_->error(
+        UTL, 208, "Invalid metrics stage format '{}': {}", format, e.what());
+  }
+  if (sample_a == sample_b) {
+    logger_->error(
+        UTL,
+        209,
+        "Metrics stage format '{}' must contain a '{{}}' placeholder.",
+        format);
+  }
+}
+
+void Metrics::recordEntry(const std::string_view key, MetricValue value)
+{
+  if (key.empty()) {
+    logger_->error(UTL, 210, "Metric key cannot be empty.");
+  }
+  entries_.push_back({getStageKey(key), std::move(value)});
 }
 
 std::string Metrics::getStageKey(std::string_view key) const
@@ -273,6 +271,7 @@ std::string Metrics::getStageKey(std::string_view key) const
 
 void Metrics::setStage(std::string_view format)
 {
+  validateStageFormat(format);
   if (stages_.empty()) {
     stages_.emplace(format);
   } else {
@@ -288,6 +287,7 @@ void Metrics::clearStage()
 
 void Metrics::pushStage(std::string_view format)
 {
+  validateStageFormat(format);
   stages_.emplace(format);
 }
 
@@ -303,6 +303,9 @@ std::string Metrics::popStage()
 
 void Metrics::addSink(std::string_view metrics_filename)
 {
+  if (metrics_filename.empty()) {
+    logger_->error(UTL, 211, "Metrics filename cannot be empty.");
+  }
   sinks_.emplace_back(metrics_filename);
 }
 
@@ -317,11 +320,17 @@ void Metrics::removeSink(std::string_view metrics_filename)
   sinks_.erase(metrics_file);
 }
 
+void Metrics::addPolicy(const MetricsPolicy& policy)
+{
+  policies_.push_back(policy);
+}
+
 template <typename T>
 T Metrics::get(std::string_view key_name) const
 {
   const auto metric = getStageKey(key_name);
-  for (const auto& [key, value] : getProcessedMetrics()) {
+  const auto processed = getProcessedMetrics();
+  for (const auto& [key, value] : std::views::reverse(processed)) {
     if (metric == key) {
       if (std::holds_alternative<T>(value)) {
         return std::get<T>(value);

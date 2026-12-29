@@ -1,1 +1,41 @@
+stage1__stage_int  : 42
+stage1__stage_float: 2.500000
+stage1__stage_str  : in_stage1
+integer0: -1
+integer1: 0
+integer2: 1
+integer3: 2307209767
+integer0                  : -1
+integer1                  : 0
+integer2                  : 1
+integer3                  : 2307209767
+float0                    : 0.000000
+float1                    : 1000.000000
+float2                    : 999999999999999939709166371603178586112.000000
+float3                    : nan
+float4                    : inf
+float5                    : -inf
+string0                   : 
+string1                   : one
+string_escaped            : say "hi" \ line1
+	indented
+key"with\quotes           : 7
+stage1__stage_int         : 42
+stage1__stage_float       : 2.500000
+stage1__stage_str         : in_stage1
+stage2__nested            : 99
+flow__warnings__count     : 0
+flow__errors__count       : 0
+flow__warnings__type_count: 0
 No differences found.
+[ERROR UTL-0206] Metric string1 holds string not int64_t.
+[ERROR UTL-0206] Metric integer0 holds int64_t not double.
+[ERROR UTL-0206] Metric float1 holds double not string.
+[ERROR UTL-0207] Could not find metric no_such_metric.
+[ERROR UTL-0208] Invalid metrics stage format 'bad_{': invalid format string
+[ERROR UTL-0209] Metrics stage format 'no_placeholder' must contain a '{}' placeholder.
+[ERROR UTL-0210] Metric key cannot be empty.
+[ERROR UTL-0211] Metrics filename cannot be empty.
+[ERROR UTL-0212] Invalid float value '1.5abc' for metric 'bad_float'.
+[ERROR UTL-0212] Invalid float value 'not_a_number' for metric 'bad_float'.
+[ERROR UTL-0011] not_open.json is not a metrics file

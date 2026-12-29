@@ -84,8 +84,10 @@ test_suite(
         ":TestCFileUtils",
         ":TestCpuTopology",
         ":TestCsvParser",
+        ":TestLogger",
         ":TestMetrics",
         ":TestRandomBytes",
+        ":TestServiceRegistry",
         ":TestStackTrace",
         ":TestSuppressStdout",
     ],
@@ -116,12 +118,26 @@ cc_test(
 )
 
 cc_test(
+    name = "TestLogger",
+    srcs = [
+        "cpp/TestLogger.cpp",
+    ],
+    deps = [
+        "//openroad/utl",
+        "@boost.json",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestMetrics",
     srcs = [
         "cpp/TestMetrics.cpp",
     ],
     deps = [
         "//openroad/utl",
+        "@boost.json",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
