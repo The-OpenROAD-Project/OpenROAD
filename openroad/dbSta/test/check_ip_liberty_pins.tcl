@@ -26,3 +26,7 @@ report_check_ip lef_lib_cell_missing
 report_check_ip lef_lib_direction_mismatch
 report_check_ip lef_lib_area_mismatch
 report_check_ip lef_lib_no_timing
+
+# The second model keeps the CK-to-Z arc but lacks the setup check on A.
+read_liberty check_ip_liberty_pins.partial.lib
+report_check_ip lef_lib_clock_arcs

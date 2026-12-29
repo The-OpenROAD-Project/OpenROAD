@@ -37,6 +37,7 @@ ALL_TESTS = [
     "check_axioms_strict",
     "check_ip_liberty_pins",
     "check_ip_multilayer_alignment",
+    "check_ip_timing_arcs_reversed",
     "clock_pin",
     "constant1",
     "dont_touch_attr",
@@ -185,6 +186,11 @@ _3DIC_CROSS_FIXTURES = [
                 "example1_typ.lib",
                 "example1.def",
                 "example1.lef",
+            ],
+            "check_ip_timing_arcs_reversed": [
+                "check_ip_liberty_pins.lef",
+                "check_ip_liberty_pins.lib",
+                "check_ip_liberty_pins.partial.lib",
             ],
             "find_clks1": [
                 "pad.lef",
