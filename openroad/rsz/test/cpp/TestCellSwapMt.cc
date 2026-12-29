@@ -4,20 +4,31 @@
 // VtSwapMt, SizeUpMt and SwapPinsMt moves.
 
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "DelayEstimator.hh"
 #include "MoveCommitter.hh"
+#include "MoveGenerator.hh"
 #include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
+#include "SizeDownFanoutMtCandidate.hh"
+#include "SizeDownFanoutMtGenerator.hh"
 #include "SizeUpMtCandidate.hh"
 #include "SizeUpMtGenerator.hh"
 #include "SwapPinsMtCandidate.hh"
+#include "SwapPinsMtGenerator.hh"
 #include "TestResizerMtFixture.hh"
 #include "VtSwapMtCandidate.hh"
 #include "gtest/gtest.h"
+#include "odb/db.h"
+#include "odb/dbTypes.h"
+#include "sta/Delay.hh"
+#include "sta/Graph.hh"
+#include "sta/GraphDelayCalc.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
@@ -419,6 +430,329 @@ TEST_F(TestResizerMtSequential, CellSwapImpactSkipsIdealRegisterClockNet)
   EXPECT_TRUE(contains_net(prop_impact, clk_net));
   EXPECT_TRUE(contains_net(prop_impact, data_net));
   EXPECT_TRUE(contains_net(prop_impact, q_net));
+}
+
+namespace {
+
+// The target buffer drives the BUF_X16_L cells load0 to load2, whose outputs
+// carry 50 fF each. The resizer sizes buffers within the LVT ones here.
+class TestSizeDownFanoutMt : public TestResizerMt
+{
+ protected:
+  static constexpr float kOutputCap = 50e-15f;
+
+  void SetUp() override
+  {
+    TestResizerMt::SetUp();
+    for (const char* load : {"load0", "load1", "load2"}) {
+      sta_->replaceCell(db_network_->findInstance(load),
+                        db_network_->findLibertyCell("BUF_X16_L"));
+    }
+    for (const char* port : {"out0", "out1", "out2"}) {
+      setPortCap(port, kOutputCap);
+    }
+    resizer_.runRepairSetupPreamble();
+  }
+
+  void setPortCap(const char* port, const float cap)
+  {
+    sta_->setPortExtPinCap(db_network_->port(db_network_->findPin(port)),
+                           sta::RiseFallBoth::riseFall(),
+                           sta::MinMaxAll::all(),
+                           cap,
+                           sta_->cmdMode()->sdc());
+  }
+
+  // The target with the loads that SizeDownFanoutMtGenerator measured.
+  Target prepareTarget()
+  {
+    sta_->updateTiming(true);
+    Target target = makeTarget("out0", "target", "Z");
+    target.estimator_context
+        = DelayEstimator::buildContext(resizer_, target, 0);
+    EXPECT_TRUE(target.estimator_context.has_value());
+    generator_.prepareInputs(target);
+    return target;
+  }
+
+  static const SizeDownFanoutMtLoad* findLoad(const Target& target,
+                                              const sta::Instance* inst)
+  {
+    for (const std::shared_ptr<const SizeDownFanoutMtLoad>& load :
+         target.size_down_fanout_loads) {
+      if (load->load_inst == inst) {
+        return load.get();
+      }
+    }
+    return nullptr;
+  }
+
+  float gateDelay(const sta::LibertyCell* cell, const char* port, float cap)
+  {
+    return sta::delayAsFloat(resizer_.gateDelay(cell->findLibertyPort(port),
+                                                cap,
+                                                sta_->cmdScene(),
+                                                sta::MinMax::max()));
+  }
+
+  float loadSlack(const char* pin) const
+  {
+    return sta::delayAsFloat(
+        sta_->slack(sta_->graph()->pinLoadVertex(db_network_->findPin(pin)),
+                    sta::MinMax::max()));
+  }
+
+  MoveCommitter committer_{resizer_};
+  OptimizerRunConfig run_config_;
+  OptimizationPolicyConfig policy_config_;
+  SizeDownFanoutMtGenerator generator_{
+      makeGeneratorContext(resizer_, committer_, run_config_, policy_config_)};
+};
+
+}  // namespace
+
+// Each load steps down to the next smaller input pin.  The step costs the
+// load its own delay and gives back what the lighter pin saves the driver.
+TEST_F(TestSizeDownFanoutMt, MeasuresOneStepDownPerLoad)
+{
+  const Target target = prepareTarget();
+  ASSERT_EQ(target.size_down_fanout_loads.size(), 3);
+  const SizeDownFanoutMtLoad* load
+      = findLoad(target, db_network_->findInstance("load1"));
+  ASSERT_NE(load, nullptr);
+
+  // The expected step: the largest input pin below the current one.
+  sta::LibertyCell* current = db_network_->findLibertyCell("BUF_X16_L");
+  const float current_cap = current->findLibertyPort("A")->capacitance();
+  const sta::LibertyCell* step = load->step_down.cell;
+  ASSERT_NE(step, nullptr);
+  const float step_cap = step->findLibertyPort("A")->capacitance();
+  EXPECT_LT(step_cap, current_cap);
+  for (const sta::LibertyCell* cell : resizer_.getFastBufferSizes(current)) {
+    const float cap = cell->findLibertyPort("A")->capacitance();
+    EXPECT_TRUE(cap <= step_cap || cap >= current_cap) << cell->name();
+  }
+  EXPECT_FLOAT_EQ(load->input_cap, current_cap);
+  EXPECT_FLOAT_EQ(load->step_down.input_cap, step_cap);
+  EXPECT_FLOAT_EQ(load->step_down.target_load_delta.value_or(0.0f),
+                  step_cap - current_cap);
+  EXPECT_FALSE(load->step_down.violates_output_limits);
+  EXPECT_FLOAT_EQ(load->delay_budget, loadSlack("load1/A"));
+
+  const float driver_res = db_network_->findLibertyCell("BUF_X1")
+                               ->findLibertyPort("Z")
+                               ->driveResistance();
+  const float expected = gateDelay(step, "Z", kOutputCap)
+                         - gateDelay(current, "Z", kOutputCap)
+                         - driver_res * (current_cap - step_cap);
+  EXPECT_NEAR(load->step_down.worst_delay_change, expected, 1e-15);
+}
+
+TEST_F(TestSizeDownFanoutMt, SkipsLoadsThatMustNotChange)
+{
+  resizer_.setDontTouch(db_network_->findInstance("load0"), true);
+  block_->findInst("load2")->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  const Target target = prepareTarget();
+  ASSERT_EQ(target.size_down_fanout_loads.size(), 1);
+  EXPECT_EQ(target.size_down_fanout_loads.front()->load_inst,
+            db_network_->findInstance("load1"));
+}
+
+// 700 fF is above the limit of the smaller buffer and below that of BUF_X16_L.
+TEST_F(TestSizeDownFanoutMt, OutputCapLimitDropsTheStep)
+{
+  setPortCap("out0", 700e-15f);
+  const Target target = prepareTarget();
+  const SizeDownFanoutMtLoad* heavy
+      = findLoad(target, db_network_->findInstance("load0"));
+  const SizeDownFanoutMtLoad* light
+      = findLoad(target, db_network_->findInstance("load1"));
+  ASSERT_TRUE(heavy != nullptr && light != nullptr);
+  EXPECT_TRUE(heavy->step_down.violates_output_limits);
+  EXPECT_FALSE(light->step_down.violates_output_limits);
+}
+
+// The output slew grows with the drive resistance.
+TEST_F(TestSizeDownFanoutMt, OutputSlewLimitDropsTheStep)
+{
+  const Target target = prepareTarget();
+  const SizeDownFanoutMtLoad* load
+      = findLoad(target, db_network_->findInstance("load1"));
+  ASSERT_NE(load, nullptr);
+  sta::LibertyCell* step = load->step_down.cell;
+  const float slew = sta::delayAsFloat(
+      sta_->slew(sta_->graph()->pinDrvrVertex(db_network_->findPin("load1/Z")),
+                 sta::RiseFallBoth::riseFall(),
+                 sta_->scenes(),
+                 sta::MinMax::max()));
+  const float step_slew = slew * step->findLibertyPort("Z")->driveResistance()
+                          / db_network_->findLibertyCell("BUF_X16_L")
+                                ->findLibertyPort("Z")
+                                ->driveResistance();
+  ASSERT_GT(step_slew, slew);
+  const auto violates_at = [&](const float limit) {
+    sta_->setSlewLimit(db_network_->cell(db_network_->topInstance()),
+                       sta::MinMax::max(),
+                       limit,
+                       sta_->cmdMode()->sdc());
+    const Target limited = prepareTarget();
+    return findLoad(limited, db_network_->findInstance("load1"))
+        ->step_down.violates_output_limits;
+  };
+  EXPECT_FALSE(violates_at(1.05f * step_slew));
+  EXPECT_TRUE(violates_at(0.95f * step_slew));
+}
+
+// generate() keeps a step that fits the budget, up to and including it.
+// Without a positive budget the delay must not grow at all.
+TEST_F(TestSizeDownFanoutMt, BudgetDecidesOnTheStep)
+{
+  const Target prepared = prepareTarget();
+  ASSERT_FALSE(prepared.size_down_fanout_loads.empty());
+  const auto accepts = [&](const float budget,
+                           const float delay_change,
+                           const bool violates_limits = false) {
+    SizeDownFanoutMtLoad load = *prepared.size_down_fanout_loads.front();
+    load.delay_budget = budget;
+    load.step_down.worst_delay_change = delay_change;
+    load.step_down.violates_output_limits = violates_limits;
+    Target target = prepared;
+    target.size_down_fanout_loads
+        = {std::make_shared<const SizeDownFanoutMtLoad>(load)};
+    return !generator_.generate(target).empty();
+  };
+  EXPECT_TRUE(accepts(10e-12f, 9e-12f));
+  EXPECT_TRUE(accepts(10e-12f, 10e-12f));
+  EXPECT_FALSE(accepts(10e-12f, 11e-12f));
+  EXPECT_FALSE(accepts(10e-12f, 9e-12f, /*violates_limits=*/true));
+  EXPECT_TRUE(accepts(-10e-12f, 0.0f));
+  EXPECT_FALSE(accepts(-10e-12f, 1e-12f));
+}
+
+// The pin of a flip-flop starts another path than its output, so the step
+// costs only the clock-to-output delay, within the output slack.
+TEST_F(TestResizerMtSequential, SizeDownFanoutMtMeasuresRegisterOutputs)
+{
+  prepareFlipFlop("DFF_X1_L");
+  ASSERT_FALSE(HasFatalFailure());
+  Target target = makeTarget("dq_seq/D", "target", "Z");
+  target.estimator_context = DelayEstimator::buildContext(resizer_, target, 0);
+  ASSERT_TRUE(target.estimator_context.has_value());
+  MoveCommitter committer(resizer_);
+  const OptimizerRunConfig run_config;
+  const OptimizationPolicyConfig policy_config;
+  SizeDownFanoutMtGenerator generator(
+      makeGeneratorContext(resizer_, committer, run_config, policy_config));
+  generator.prepareInputs(target);
+  ASSERT_EQ(target.size_down_fanout_loads.size(), 1);
+  const SizeDownFanoutMtLoad& load = *target.size_down_fanout_loads.front();
+  ASSERT_EQ(load.step_down.cell, db_network_->findLibertyCell("DFF_X1"));
+
+  float expected = -std::numeric_limits<float>::infinity();
+  for (const char* port : {"Q", "QN"}) {
+    const sta::Pin* pin = db_network_->findPin(std::string("dq_seq/") + port);
+    const float cap = sta_->graphDelayCalc()->loadCap(
+        pin, sta_->cmdScene(), sta::MinMax::max());
+    const auto delay = [&](const sta::LibertyCell* cell) {
+      return sta::delayAsFloat(resizer_.gateDelay(cell->findLibertyPort(port),
+                                                  cap,
+                                                  sta_->cmdScene(),
+                                                  sta::MinMax::max()));
+    };
+    expected = std::max(expected,
+                        delay(load.step_down.cell) - delay(load.current_cell));
+  }
+  EXPECT_NEAR(load.step_down.worst_delay_change, expected, 1e-15);
+  const float q_slack = sta::delayAsFloat(sta_->slack(
+      sta_->graph()->pinDrvrVertex(db_network_->findPin("dq_seq/Q")),
+      sta::MinMax::max()));
+  EXPECT_FLOAT_EQ(load.delay_budget, q_slack);
+}
+
+// Only a gate the path enters through an input, with a second input, that may
+// change can swap pins.
+TEST_F(TestResizerMt, SwapPinsMtIsApplicableToMultiInputGates)
+{
+  resizer_.runRepairSetupPreamble();
+  MoveCommitter committer(resizer_);
+  const OptimizerRunConfig run_config;
+  const OptimizationPolicyConfig policy_config;
+  const SwapPinsMtGenerator generator(
+      makeGeneratorContext(resizer_, committer, run_config, policy_config));
+  Target nand = makeTarget("path_out", "path_target", "ZN");
+  EXPECT_TRUE(generator.isApplicable(nand));
+  nand.path_index = 0;
+  EXPECT_FALSE(generator.isApplicable(nand));
+  EXPECT_FALSE(
+      generator.isApplicable(makeTarget("path_out", "path_pre1", "Z")));
+
+  sta::Instance* inst = db_network_->findInstance("path_target");
+  resizer_.setDontTouch(inst, true);
+  EXPECT_FALSE(
+      generator.isApplicable(makeTarget("path_out", "path_target", "ZN")));
+}
+
+// prepareInputs() finds the other NAND2 input with its delay and signal, and
+// generate() takes the fastest input that beats the current one.
+TEST_F(TestResizerMt, SwapPinsMtPicksTheFastestInput)
+{
+  resizer_.runRepairSetupPreamble();
+  MoveCommitter committer(resizer_);
+  const OptimizerRunConfig run_config;
+  Target target = makeTarget("path_out", "path_target", "ZN");
+  target.estimator_context = DelayEstimator::buildContext(resizer_, target, 0);
+  ASSERT_TRUE(target.estimator_context.has_value());
+  OptimizationPolicyConfig policy_config;
+  EquivPinCache equiv_pin_cache;
+  GeneratorContext context
+      = makeGeneratorContext(resizer_, committer, run_config, policy_config);
+  context.equiv_pin_cache = &equiv_pin_cache;
+  SwapPinsMtGenerator generator(context);
+
+  // The displaced signal matters only to the side model.
+  generator.prepareInputs(target);
+  ASSERT_NE(target.swap_pins_input, nullptr);
+  ASSERT_EQ(target.swap_pins_input->equivalents.size(), 1);
+  EXPECT_EQ(target.swap_pins_input->equivalents.front().pin, nullptr);
+  policy_config.fanin_side_loss = true;
+  generator.prepareInputs(target);
+  const SwapPinsMtInput prepared = *target.swap_pins_input;
+  ASSERT_EQ(prepared.equivalents.size(), 1);
+  const SwapPinsMtInput::Equivalent& other = prepared.equivalents.front();
+  EXPECT_NE(other.port, prepared.input_port);
+  EXPECT_GT(prepared.input_delay, 0.0f);
+  EXPECT_GT(other.delay, 0.0f);
+  EXPECT_NE(other.delay, prepared.input_delay);
+  const sta::Pin* other_pin = db_network_->findPin(
+      db_network_->findInstance("path_target"), other.port);
+  EXPECT_EQ(other.pin, other_pin);
+  EXPECT_FLOAT_EQ(
+      other.slack,
+      sta::delayAsFloat(sta_->slack(sta_->graph()->pinLoadVertex(other_pin),
+                                    sta::MinMax::max())));
+
+  // Scores of the candidates for the given delays of the other inputs.
+  const auto scores = [&](const std::vector<float>& delays) {
+    SwapPinsMtInput input{
+        .input_port = prepared.input_port,
+        .input_delay = 50e-12f,
+        .equivalents = {},
+    };
+    for (const float delay : delays) {
+      input.equivalents.push_back({.port = other.port, .delay = delay});
+    }
+    target.swap_pins_input = std::make_shared<const SwapPinsMtInput>(input);
+    std::vector<float> result;
+    for (const std::unique_ptr<MoveCandidate>& candidate :
+         generator.generate(target)) {
+      result.push_back(candidate->estimate().score);
+    }
+    return result;
+  };
+  EXPECT_TRUE(scores({60e-12f, 50e-12f}).empty());
+  const std::vector<float> best = scores({45e-12f, 30e-12f, 40e-12f});
+  ASSERT_EQ(best.size(), 1);
+  EXPECT_FLOAT_EQ(best.front(), 20e-12f);
 }
 
 }  // namespace rsz

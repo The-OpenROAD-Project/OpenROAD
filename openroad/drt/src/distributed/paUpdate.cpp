@@ -43,22 +43,22 @@ void paUpdate::serialize(Archive& ar, const unsigned int version)
   if (is_loading(ar)) {
     int sz = 0;
     // pin_access_;
-    (ar) & sz;
+    ar & sz;
     while (sz--) {
       frBlockObject* obj;
       serializeBlockObject(ar, obj);
       frPin* pin = (frPin*) obj;
       std::vector<std::unique_ptr<frPinAccess>> pa;
-      (ar) & pa;
+      ar & pa;
       pin_access_.emplace_back(pin, std::move(pa));
     }
 
     // inst_rows_
-    (ar) & sz;
+    ar & sz;
     while (sz--) {
       inst_rows_.emplace_back();
       int innerSz = 0;
-      (ar) & innerSz;
+      ar & innerSz;
       while (innerSz--) {
         frBlockObject* obj;
         serializeBlockObject(ar, obj);
@@ -66,13 +66,13 @@ void paUpdate::serialize(Archive& ar, const unsigned int version)
       }
     }
     // group_results_
-    (ar) & sz;
+    ar & sz;
     while (sz--) {
       frBlockObject* obj;
       serializeBlockObject(ar, obj);
       frInstTerm* term = (frInstTerm*) obj;
       int innerSz = 0;
-      (ar) & innerSz;
+      ar & innerSz;
       std::vector<frAccessPoint*> aps;
       while (innerSz--) {
         serializeBlockObject(ar, obj);
@@ -84,18 +84,18 @@ void paUpdate::serialize(Archive& ar, const unsigned int version)
   } else {
     // pin_access_
     int sz = pin_access_.size();
-    (ar) & sz;
+    ar & sz;
     for (auto& [pin, pa] : pin_access_) {
       frBlockObject* obj = pin;
       serializeBlockObject(ar, obj);
-      (ar) & pa;
+      ar & pa;
     }
     // inst_rows_
     sz = inst_rows_.size();
-    (ar) & sz;
+    ar & sz;
     for (const auto& row : inst_rows_) {
       sz = row.size();
-      (ar) & sz;
+      ar & sz;
       for (auto inst : row) {
         frBlockObject* obj = (frBlockObject*) inst;
         serializeBlockObject(ar, obj);
@@ -103,12 +103,12 @@ void paUpdate::serialize(Archive& ar, const unsigned int version)
     }
     // group_results_
     sz = group_results_.size();
-    (ar) & sz;
+    ar & sz;
     for (const auto& [term, aps] : group_results_) {
       frBlockObject* obj = term;
       serializeBlockObject(ar, obj);
       sz = aps.size();
-      (ar) & sz;
+      ar & sz;
       for (auto ap : aps) {
         obj = ap;
         serializeBlockObject(ar, obj);

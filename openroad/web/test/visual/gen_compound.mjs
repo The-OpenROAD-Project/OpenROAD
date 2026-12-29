@@ -40,30 +40,28 @@ function buildSymbol(type, terms, isAoi, originX, originY) {
   const ports = [];
   const pidLetters = ['A', 'B', 'C', 'D', 'E', 'F'];
   let pid = 0;
-  let row = 0;                       // current input row index
-  const connYs = [];                 // y where each term meets the final gate
+  let row = 0;
+  const connYs = [];
 
   for (const size of terms) {
     if (size === 1) {
       const y = n((row + 0.5) * ROW);
       ports.push(`<g s:x="0" s:y="${y}" s:pid="${pidLetters[pid]}"/>`);
-      draw.push(line(0, y, finalBackX, y));     // literal lead into final gate
+      draw.push(line(0, y, finalBackX, y));
       connYs.push(y);
       pid++; row++;
     } else {
       const yTop = n(row * ROW + 1);
       const yBot = n((row + size) * ROW - 1);
       const subH = yBot - yTop;
-      // sub-gate body; nose abuts the final gate back
-      const subW = finalBackX;       // stretch nose to the final back
+      const subW = finalBackX;
       draw.push(subBase === 'and'
         ? andBody(0, yTop, subW, subH)
         : orBody(0, yTop, subW, subH));
-      // input ports on the sub-gate, one per row it spans
       for (let k = 0; k < size; k++) {
         const y = n((row + k + 0.5) * ROW);
         ports.push(`<g s:x="0" s:y="${y}" s:pid="${pidLetters[pid]}"/>`);
-        if (subBase === 'or') draw.push(line(0, y, n(subW * 0.18), y)); // OR back leads
+        if (subBase === 'or') draw.push(line(0, y, n(subW * 0.18), y));
         pid++;
       }
       connYs.push(n((yTop + yBot) / 2));
@@ -71,7 +69,6 @@ function buildSymbol(type, terms, isAoi, originX, originY) {
     }
   }
 
-  // Final (second-level) gate spans the connection range, centred on its mid.
   const cTop = Math.min(...connYs);
   const cBot = Math.max(...connYs);
   const finMid = n((cTop + cBot) / 2);
@@ -79,11 +76,11 @@ function buildSymbol(type, terms, isAoi, originX, originY) {
   const finH = n((cBot - cTop) + ROW);
   const noseX = finalBackX + FINW;
   if (isAoi) {
-    draw.push(orBody(finalBackX, finTop, FINW, finH));   // NOR lobe
+    draw.push(orBody(finalBackX, finTop, FINW, finH));
   } else {
-    draw.push(andBody(finalBackX, finTop, FINW, finH));  // NAND body
+    draw.push(andBody(finalBackX, finTop, FINW, finH));
   }
-  draw.push(bubble(n(noseX + R), finMid));               // inversion bubble
+  draw.push(bubble(n(noseX + R), finMid));
   const outX = n(noseX + 2 * R);
   ports.push(`<g s:x="${outX}" s:y="${finMid}" s:pid="Y"/>`);
   const W = outX;

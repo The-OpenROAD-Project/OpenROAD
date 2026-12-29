@@ -44,7 +44,7 @@ class HeatMapSetup : public QDialog
 
   void destroyMap();
 
- private:
+ private:  // NOLINT(readability-redundant-access-specifiers)
   web::HeatMapDataSource& source_;
   bool use_dbu_;
   int dbu_;

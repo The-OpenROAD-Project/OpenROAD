@@ -18,7 +18,7 @@ cc_library(
     ],
     deps = [
         "//openroad/odb/src/db",
-        "//openroad/odb/src/gdsin",  # for gdsUtil.h
+        "//openroad/odb/src/gdsin",
         "//openroad/utl",
     ],
 )

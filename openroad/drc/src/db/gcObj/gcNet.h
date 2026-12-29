@@ -15,11 +15,11 @@
 #include "db/obj/frBlockage.h"
 #include "db/obj/frInstBlockage.h"
 #include "db/obj/frNet.h"
-#include "frBaseTypes.h"
+#include "drcBaseTypes.h"
+#include "drt_compat.h"
 #include "odb/geom.h"
 
-namespace drt {
-class frNet;
+namespace drc {
 class gcNet : public gcBlockObject
 {
  public:
@@ -203,7 +203,7 @@ class gcNet : public gcBlockObject
     }
   }
   // others
-  frBlockObjectEnum typeId() const override { return gccNet; }
+  gcBlockObjectEnum typeId() const override { return gccNet; }
 
   frNet* getFrNet() const
   {
@@ -296,4 +296,4 @@ class gcNet : public gcBlockObject
 
   void init();
 };
-}  // namespace drt
+}  // namespace drc

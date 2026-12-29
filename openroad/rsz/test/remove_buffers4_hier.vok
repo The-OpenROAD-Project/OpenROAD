@@ -31,15 +31,15 @@ module top (clk,
  output out5;
  output out1;
 
+ wire reg2_q;
+ wire reg1_q;
+ wire n5;
+ wire n4;
+ wire n3;
+ wire n2;
+ wire n1;
  wire sub1_out2;
  wire sub1_out1;
- wire n1;
- wire n2;
- wire n3;
- wire n4;
- wire n5;
- wire reg1_q;
- wire reg2_q;
 
  AND2_X1 and1 (.A1(in6),
     .A2(in7),

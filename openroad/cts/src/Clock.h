@@ -175,11 +175,21 @@ class Clock
                             int x,
                             int y)
   {
-    clockBuffers_.emplace_back(
-        name + "_" + getName(), master, CLOCK_BUFFER, x, y);
-    mapNameToInst_[name + "_" + getName()] = &clockBuffers_.back();
+    const std::string inst_name = instNamePrefix_ + name + "_" + getName();
+    clockBuffers_.emplace_back(inst_name, master, CLOCK_BUFFER, x, y);
+    mapNameToInst_[inst_name] = &clockBuffers_.back();
     return clockBuffers_.back();
   }
+
+  // The path of the module instance that the buffers of this clock are
+  // created in, ending with the hierarchy delimiter, or empty for the top
+  // module.  It starts the name of every buffer, as the name of an instance
+  // inside a module instance has to.
+  void setInstNamePrefix(const std::string& prefix)
+  {
+    instNamePrefix_ = prefix;
+  }
+  const std::string& getInstNamePrefix() const { return instNamePrefix_; }
 
   ClockInst* findClockByName(const std::string& name)
   {
@@ -266,6 +276,7 @@ class Clock
 
  private:
   std::string netName_;
+  std::string instNamePrefix_;
   std::string clockPin_;
   std::string sdcClockName_;
   int clockPinX_;

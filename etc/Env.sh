@@ -2,7 +2,6 @@
 
 set -euo pipefail
 
-# Make sure we are on the correct folder before beginning
 cd "$(dirname $(readlink -f $0))/../"
 
 mkdir -p build
@@ -29,8 +28,6 @@ else
     fi
     echo "Git commit: ${currentGitCommit}"
     echo "OpenSTA commit: $(git -C openroad/sta rev-parse HEAD 2>/dev/null || echo unknown)"
-    # The commit pins the toolchain and all dependencies (MODULE.bazel.lock),
-    # so local modifications are what remains to report.
     localChanges="$(git status --short --ignore-submodules=none)"
     if [[ -n "${localChanges}" ]]; then
         echo "Local changes:"
@@ -69,9 +66,7 @@ if ! command -v bazelisk > /dev/null; then
 fi
 bazelisk version | sed -n 's/^\(Bazelisk version\|Build label\):/\1:/p'
 
-# Report bazelrc options from every source except the checked-in .bazelrc,
-# which the commit already pins (e.g. user.bazelrc, ~/.bazelrc,
-# /etc/bazel.bazelrc).
+# Report options from external bazelrc files (excluding the commit-pinned repo .bazelrc).
 echo "bazelrc options outside the checked-in .bazelrc:"
 bazelisk build --announce_rc --nobuild //:openroad 2>&1 \
     | awk -v repoRc="$(pwd)/.bazelrc:" '

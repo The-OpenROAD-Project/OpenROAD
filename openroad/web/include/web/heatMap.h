@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <functional>
 #include <limits>
 #include <map>
@@ -170,6 +171,10 @@ class HeatMapDataSource
   odb::dbChip* getChip() const { return chip_; }
   odb::dbBlock* getBlock() const;
   double getDbuPerMicron() const;
+  // Held by callers that share this source between threads for as long as
+  // they read or change it.  ensureMap() also locks ensure_mutex_, for callers
+  // that don't hold this one.
+  std::mutex& useMutex() const { return use_mutex_; }
   // map controls
   void update() { destroyMap(); }
   void ensureMap();
@@ -192,6 +197,10 @@ class HeatMapDataSource
 
   virtual void onShow();
   virtual void onHide();
+  // For each viewer that draws the map: the first show runs onShow, and the
+  // hide of the last one onHide.
+  void show();
+  void hide();
 
   void redraw();
   void setRedrawCallback(std::function<void()> callback);
@@ -253,7 +262,8 @@ class HeatMapDataSource
   const std::string name_;
   const std::string short_name_;
   const std::string settings_group_;
-  bool destroy_map_;
+  // destroyMap() also runs on threads that don't hold useMutex().
+  std::atomic<bool> destroy_map_;
   bool use_dbu_;
 
   bool populated_;
@@ -290,6 +300,10 @@ class HeatMapDataSource
   std::function<void(HeatMapDataSource*)> unregister_callback_;
 
   absl::Mutex ensure_mutex_;
+  mutable std::mutex use_mutex_;
+
+  std::mutex viewers_mutex_;
+  int viewers_ = 0;
 };
 
 class RealValueHeatMapDataSource : public HeatMapDataSource
@@ -463,5 +477,10 @@ HeatMapSourceHandle findRegisteredHeatMapSource(const std::string& short_name);
 // The first registration of a short name wins for the process, so `sta` and
 // `logger` must outlive it.
 void registerBuiltinHeatMapSources(sta::dbSta* sta, utl::Logger* logger);
+
+// HeatMapRenderer's drawing of `source`: the bins (and values) over the
+// painter's bounds, and the legend apart, so a saved image can draw it last.
+void paintHeatMap(HeatMapDataSource& source, Painter& painter);
+void paintHeatMapLegend(HeatMapDataSource& source, Painter& painter);
 
 }  // namespace web

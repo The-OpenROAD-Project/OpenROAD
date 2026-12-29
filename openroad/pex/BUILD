@@ -12,7 +12,6 @@ package(
     features = ["layering_check"],
 )
 
-# Patterns built from a process stack by layer name.
 cc_library(
     name = "patterns",
     srcs = ["src/Patterns.cpp"],
@@ -24,7 +23,6 @@ cc_library(
     ],
 )
 
-# The capacitance tables and their lookup.
 cc_library(
     name = "model",
     srcs = ["src/Model.cpp"],
@@ -32,7 +30,6 @@ cc_library(
     includes = ["src"],
 )
 
-# How a piece's covers map onto the model's contexts.
 cc_library(
     name = "cover_map",
     srcs = ["src/CoverMap.cpp"],
@@ -45,7 +42,6 @@ cc_library(
     ],
 )
 
-# Builds the tables by solving patterns with fsv.
 cc_library(
     name = "model_builder",
     srcs = ["src/ModelBuilder.cpp"],
@@ -61,7 +57,6 @@ cc_library(
     ],
 )
 
-# The settings of an extraction, public for the commands.
 cc_library(
     name = "options",
     hdrs = ["include/pex/ExtractOptions.h"],
@@ -69,7 +64,6 @@ cc_library(
     visibility = ["//:__subpackages__"],
 )
 
-# The model applied to conductor boxes.
 cc_library(
     name = "evaluator",
     srcs = ["src/Evaluator.cpp"],
@@ -87,7 +81,6 @@ cc_library(
     ],
 )
 
-# The questions extraction asks about the boxes around one.
 cc_library(
     name = "surroundings",
     hdrs = ["src/Surroundings.h"],
@@ -97,7 +90,6 @@ cc_library(
     ],
 )
 
-# The block's boxes by track or in an rtree, per layer.
 cc_library(
     name = "index",
     srcs = [
@@ -118,7 +110,6 @@ cc_library(
     ],
 )
 
-# Resistance of wires and vias from the stack.
 cc_library(
     name = "resistance",
     srcs = ["src/Resistance.cpp"],
@@ -130,7 +121,6 @@ cc_library(
     ],
 )
 
-# A net's resistor network.
 cc_library(
     name = "network",
     srcs = ["src/Network.cpp"],
@@ -142,7 +132,6 @@ cc_library(
     ],
 )
 
-# Extraction of a block into ODB parasitics.
 cc_library(
     name = "extractor",
     srcs = ["src/Extractor.cpp"],
@@ -166,7 +155,6 @@ cc_library(
     ],
 )
 
-# SPEF from ODB parasitics.
 cc_library(
     name = "spef_writer",
     srcs = ["src/SpefWriter.cpp"],
@@ -175,7 +163,6 @@ cc_library(
     deps = ["//openroad/odb/src/db"],
 )
 
-# The model file.
 cc_library(
     name = "model_json",
     srcs = ["src/ModelJson.cpp"],
@@ -188,7 +175,6 @@ cc_library(
     ],
 )
 
-# Extraction checked against the field solver.
 cc_library(
     name = "compare",
     srcs = ["src/Compare.cpp"],
@@ -202,7 +188,6 @@ cc_library(
     ],
 )
 
-# The state behind the commands, the library the rest of OpenROAD uses.
 cc_library(
     name = "pex",
     srcs = ["src/Pex.cpp"],
@@ -272,8 +257,6 @@ python_wrap_cc(
     visibility = ["//:__subpackages__"],
 )
 
-# Compiled into //:_openroad.so with the other Python modules, so that it
-# shares the session the Tcl commands use.
 python_wrap_library(
     name = "py_wrap",
     deps = [":pex"],

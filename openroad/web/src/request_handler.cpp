@@ -1946,6 +1946,7 @@ static boost::json::object serializeHeatMapOption(
 static boost::json::object serializeHeatMap(web::HeatMapDataSource& source,
                                             const bool active)
 {
+  const std::scoped_lock lock(source.useMutex());
   if (active) {
     source.ensureMap();
   }
@@ -5496,6 +5497,13 @@ void TimingHandler::registerRequests(RequestDispatcher& d)
         });
 }
 
+static ClockMode requestedClockMode(const boost::json::object& json)
+{
+  return jsonOr<std::string>(json, "clock_mode", "capture") == "launch"
+             ? ClockMode::kLaunch
+             : ClockMode::kCapture;
+}
+
 // The report a request's options select.  A highlight reruns the report its
 // path came from, so both requests must read the options the same way.
 static std::vector<TimingPathSummary> requestedReport(
@@ -5512,7 +5520,8 @@ static std::vector<TimingPathSummary> requestedReport(
           jsonOr<double>(json, "slack_max", std::numeric_limits<float>::max())),
       jsonOr(json, "unconstrained", false),
       jsonOr<std::vector<std::string>>(json, "path_groups", {}),
-      jsonOr<std::string>(json, "clock_name", ""));
+      jsonOr<std::string>(json, "clock_name", ""),
+      requestedClockMode(json));
 }
 
 WebSocketResponse TimingHandler::handleTimingReport(const WebSocketRequest& req)
@@ -5823,7 +5832,8 @@ WebSocketResponse TimingHandler::handleSlackHistogram(
     auto histogram = timing_report_->getSlackHistogram(
         req.json.at("is_setup").as_bool(),
         jsonOr<std::string>(req.json, "clock_name", ""),
-        path_groups);
+        path_groups,
+        requestedClockMode(req.json));
     writePayload(resp, serializeSlackHistogram(histogram));
   } catch (const std::exception& e) {
     resp.type = WebSocketResponse::kError;
@@ -6247,6 +6257,8 @@ WebSocketResponse TileHandler::handleTile(const WebSocketRequest& req,
     }
   }
 
+  // Read before anything here reads the design; see tileCachePut().
+  const uint64_t rendered_at = gen_->searchRevision();
   TileVisibility vis;
   vis.parseFromJson(req.json);
 
@@ -6424,7 +6436,7 @@ WebSocketResponse TileHandler::handleTile(const WebSocketRequest& req,
       = resp.type == WebSocketResponse::kEmpty
         || (resp.type == WebSocketResponse::kPng && !resp.payload.empty());
   if (cacheable && worth_caching) {
-    gen_->tileCachePut(std::move(cache_key), resp.payload);
+    gen_->tileCachePut(std::move(cache_key), resp.payload, rendered_at);
   }
 
   debugPrint(gen_->getLogger(),
@@ -7042,6 +7054,7 @@ WebSocketResponse TileHandler::handleSetActiveHeatMap(
     if (!state.active_heatmap.empty()) {
       auto current = state.heatmaps.find(state.active_heatmap);
       if (current != state.heatmaps.end()) {
+        const std::scoped_lock source_lock(current->second->useMutex());
         current->second->onHide();
       }
     }
@@ -7059,6 +7072,7 @@ WebSocketResponse TileHandler::handleSetActiveHeatMap(
 
     const std::string json = buildHeatMapsPayloadLocked(state);
     if (shown != nullptr) {
+      const std::scoped_lock source_lock(shown->useMutex());
       shown->onShow();
     }
     resp.payload.assign(json.begin(), json.end());
@@ -7086,6 +7100,7 @@ WebSocketResponse TileHandler::handleSetHeatMap(const WebSocketRequest& req,
     }
 
     auto& source = *source_itr->second;
+    std::unique_lock<std::mutex> source_lock(source.useMutex());
     if (option == "rebuild") {
       source.destroyMap();
       source.ensureMap();
@@ -7116,6 +7131,8 @@ WebSocketResponse TileHandler::handleSetHeatMap(const WebSocketRequest& req,
       }
       source.setSettings(settings);
     }
+    // The payload takes each source's lock again.
+    source_lock.unlock();
 
     const std::string json = buildHeatMapsPayloadLocked(state);
     resp.payload.assign(json.begin(), json.end());
@@ -7385,28 +7402,25 @@ std::string joinCategoryPath(const std::vector<std::string>& path)
   return joined;
 }
 
-}  // namespace
-
-odb::dbMarker* DRCHandler::findMarkerById(SessionState& state,
-                                          odb::dbChip* chip,
-                                          int marker_id)
+// Marker ids restart in each category, so a marker is addressed by the path
+// of the category that holds it directly.
+odb::dbMarker* findMarker(odb::dbChip* chip,
+                          const std::vector<std::string>& path,
+                          const int marker_id)
 {
-  std::lock_guard<std::mutex> lock(state.drc_mutex);
-  if (state.active_drc_category.empty()) {
+  odb::dbMarkerCategory* category = findCategoryByPath(chip, path);
+  if (category == nullptr) {
     return nullptr;
   }
-  odb::dbMarkerCategory* category
-      = chip->findMarkerCategory(state.active_drc_category.c_str());
-  if (!category) {
-    return nullptr;
-  }
-  for (odb::dbMarker* marker : category->getAllMarkers()) {
+  for (odb::dbMarker* marker : category->getMarkers()) {
     if (static_cast<int>(marker->getId()) == marker_id) {
       return marker;
     }
   }
   return nullptr;
 }
+
+}  // namespace
 
 void DRCHandler::refreshDRCOverlay(SessionState& state)
 {
@@ -7682,20 +7696,20 @@ WebSocketResponse DRCHandler::handleDRCMarkers(const WebSocketRequest& req,
 
     const std::string cat_name
         = std::string(req.json.at("category").as_string());
+    const bool reset_visibility = jsonOr(req.json, "reset_visibility", false);
 
-    // Clear all markers' visibility so highlights start off.
-    // The user explicitly checks individual markers to see them.
+    // A category the user chooses starts with every marker hidden; the user
+    // checks the ones to see. A reload of the active category keeps them.
     odb::dbMarkerCategory* category = nullptr;
     if (!cat_name.empty()) {
       category = chip->findMarkerCategory(cat_name.c_str());
-      if (category) {
+      if (category && reset_visibility) {
         for (odb::dbMarker* marker : category->getAllMarkers()) {
           marker->setVisible(false);
         }
       }
     }
 
-    // Update active category and overlay (now empty since all invisible)
     {
       std::lock_guard<std::mutex> lock(state.drc_mutex);
       state.active_drc_category = cat_name;
@@ -7786,12 +7800,17 @@ WebSocketResponse DRCHandler::handleDRCUpdateMarker(const WebSocketRequest& req,
     const int marker_id = static_cast<int>(req.json.at("marker_id").as_int64());
     const std::string field = std::string(req.json.at("field").as_string());
     const bool field_value = req.json.at("value").as_bool();
+    const std::vector<std::string> path = categoryPathFromRequest(req.json);
+    if (path.empty()) {
+      throw std::runtime_error("No category given");
+    }
     auto [block, chip] = getBlockAndChip();
 
-    odb::dbMarker* target = findMarkerById(state, chip, marker_id);
+    odb::dbMarker* target = findMarker(chip, path, marker_id);
     if (!target) {
       throw std::runtime_error("Marker not found with id "
-                               + std::to_string(marker_id));
+                               + std::to_string(marker_id) + " in "
+                               + joinCategoryPath(path));
     }
 
     if (field == "visited") {
@@ -7832,6 +7851,7 @@ WebSocketResponse DRCHandler::handleDRCUpdateCategoryVisibility(
       throw std::runtime_error("No category given");
     }
     const bool visible = req.json.at("visible").as_bool();
+    const bool direct_only = jsonOr(req.json, "direct_only", false);
     auto [block, chip] = getBlockAndChip();
 
     std::lock_guard<std::mutex> lock(state.drc_mutex);
@@ -7842,6 +7862,9 @@ WebSocketResponse DRCHandler::handleDRCUpdateCategoryVisibility(
 
     int count = 0;
     for (odb::dbMarker* marker : category->getAllMarkers()) {
+      if (direct_only && marker->getCategory() != category) {
+        continue;
+      }
       marker->setVisible(visible);
       ++count;
     }
@@ -7883,7 +7906,8 @@ WebSocketResponse DRCHandler::handleDRCHighlight(const WebSocketRequest& req,
                                     : false;
     auto [block, chip] = getBlockAndChip();
 
-    odb::dbMarker* target = findMarkerById(state, chip, marker_id);
+    odb::dbMarker* target
+        = findMarker(chip, categoryPathFromRequest(req.json), marker_id);
 
     boost::json::object root;
     if (target) {

@@ -3,6 +3,6 @@
   "type": "module",
   "packageManager": "pnpm@12.8.2",
   "devDependencies": {
-    "jsdom": "^31.0.1"
+    "jsdom": "^31.3.0"
   }
 }

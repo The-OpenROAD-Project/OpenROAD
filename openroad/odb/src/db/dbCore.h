@@ -172,7 +172,7 @@ class _dbObject : public dbObject
   dbObjectPage* getObjectPage() const;
   dbObject* getOwner() const;
   dbObjectType getType() const;
-  uint32_t getOID() const;
+  ID getOID() const;
   utl::Logger* getLogger() const;
   bool isValid() const { return offset_in_bytes_ & kAllocBit; };
 
@@ -184,7 +184,7 @@ class _dbObject : public dbObject
  private:
   // Set by the owning dbTable after construction.
   uint32_t offset_in_bytes_ = 0;
-  uint32_t oid_ = 0;  // cached object id (non-persistent)
+  ID oid_ = 0;  // cached object id (non-persistent)
 
   template <class T, uint32_t page_size>
   friend class dbTable;
@@ -195,7 +195,7 @@ void _dbObject::reconstruct(T* obj, Args&&... args)
 {
   const _dbObject* old = obj;
   const uint32_t offset = old->offset_in_bytes_;
-  const uint32_t oid = old->oid_;
+  const ID oid = old->oid_;
   obj->~T();
   _dbObject* rebuilt = new (obj) T(std::forward<Args>(args)...);
   rebuilt->offset_in_bytes_ = offset;
@@ -339,7 +339,7 @@ inline const _dbObject* dbObject::getImpl() const
   return impl(this);
 }
 
-inline uint32_t _dbObject::getOID() const
+inline dbObject::ID _dbObject::getOID() const
 {
   return oid_;
 }

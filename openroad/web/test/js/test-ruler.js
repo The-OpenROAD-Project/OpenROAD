@@ -3,7 +3,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatDbu, formatDistance, parseDbu } from '../../src/ui-utils.js';
+import { formatDbu, formatDistance, parseDbu } from '../../out/ui-utils.js';
 
 // ─── Minimal Leaflet mock ────────────────────────────────────────────────────
 // RulerManager uses L.layerGroup, L.polyline, L.circleMarker, L.marker,
@@ -36,7 +36,7 @@ globalThis.L = {
 globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
 globalThis.document = { createElement() { return { className: '', innerHTML: '', addEventListener() {} }; } };
 
-const { RulerManager } = await import('../../src/ruler.js');
+const { RulerManager } = await import('../../out/ruler.js');
 
 // ─── Test helpers ────────────────────────────────────────────────────────────
 

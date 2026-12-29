@@ -19,43 +19,43 @@ template <class Archive>
 void frMarker::serialize(Archive& ar, const unsigned int version)
 {
   frDesign* design = ar.getDesign();
-  (ar) & boost::serialization::base_object<frFig>(*this);
-  (ar) & bbox_;
-  (ar) & layerNum_;
+  ar& boost::serialization::base_object<frFig>(*this);
+  ar & bbox_;
+  ar & layerNum_;
   // iter is handled by the owner
-  (ar) & vioHasDir_;
-  (ar) & vioIsH_;
-  (ar) & index_in_owner_;
+  ar & vioHasDir_;
+  ar & vioIsH_;
+  ar & index_in_owner_;
 
   if (is_loading(ar)) {
     int conId = -1;
-    (ar) & conId;
+    ar & conId;
     if (conId >= 0) {
       constraint_ = design->getTech()->getConstraint(conId);
     } else {
       constraint_ = nullptr;
     }
     int sz = 0;
-    (ar) & sz;
+    ar & sz;
     while (sz--) {
       frBlockObject* obj;
       serializeBlockObject(ar, obj);
       srcs_.insert(obj);
     }
-    (ar) & sz;
+    ar & sz;
     while (sz--) {
       frBlockObject* obj;
       serializeBlockObject(ar, obj);
       std::tuple<frLayerNum, odb::Rect, bool> tup;
-      (ar) & tup;
+      ar & tup;
       victims_.emplace_back(obj, tup);
     }
-    (ar) & sz;
+    ar & sz;
     while (sz--) {
       frBlockObject* obj;
       serializeBlockObject(ar, obj);
       std::tuple<frLayerNum, odb::Rect, bool> tup;
-      (ar) & tup;
+      ar & tup;
       aggressors_.emplace_back(obj, tup);
     }
 
@@ -66,23 +66,23 @@ void frMarker::serialize(Archive& ar, const unsigned int version)
     } else {
       conId = -1;
     }
-    (ar) & conId;
+    ar & conId;
     int sz = srcs_.size();
-    (ar) & sz;
+    ar & sz;
     for (auto obj : srcs_) {
       serializeBlockObject(ar, obj);
     }
     sz = victims_.size();
-    (ar) & sz;
+    ar & sz;
     for (auto [obj, tup] : victims_) {
       serializeBlockObject(ar, obj);
-      (ar) & tup;
+      ar & tup;
     }
     sz = aggressors_.size();
-    (ar) & sz;
+    ar & sz;
     for (auto [obj, tup] : aggressors_) {
       serializeBlockObject(ar, obj);
-      (ar) & tup;
+      ar & tup;
     }
   }
 }

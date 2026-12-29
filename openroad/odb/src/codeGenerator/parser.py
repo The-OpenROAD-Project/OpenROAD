@@ -88,8 +88,6 @@ class Parser:
 
     def write_in_file(self, file_name: str, keep_empty: bool) -> None:
         """Write the file with user and/or generated sections."""
-        # Replace the user sections inside the generate sections with
-        # their current contents.
         for section, db_lines in self.generator_code.items():
             j = 0
             while j < len(db_lines):
@@ -102,17 +100,15 @@ class Parser:
                         db_lines[j + 1 : j + 1] = user
                     else:
                         del db_lines[j : j + 2]
-                        j -= 1  # adjust index after deletion
+                        j -= 1
                 j += 1
             self.generator_code[section] = db_lines
 
-        # Ensure all non-empty user tags were used in the new generated
-        # code.  We don't want to lose any previous user code accidentally.
+        # Fail if any non-empty user tag would be dropped during regeneration.
         if any(self.user_code.values()):
             tags = [tag for tag, content in self.user_code.items() if content]
             raise Exception(f"User tags {tags} not used in {file_name}")
 
-        # Replace the generated sections with their updated content
         i = 0
         while i < len(self.lines):
             line = self.lines[i].strip().replace(" ", "")

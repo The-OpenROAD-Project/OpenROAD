@@ -47,7 +47,6 @@ class SnapshotTest(unittest.TestCase):
             line, lines, f"{line!r} not found in rendered {class_name}/{template}"
         )
 
-    # --- char* name_ -> getter returns const char*, freed in destructor ---
     def test_charptr_getter_and_destructor(self):
         for klass in ("dbTechLayerCutClassRule", "dbGDSStructure"):
             self.assertLine(
@@ -55,7 +54,6 @@ class SnapshotTest(unittest.TestCase):
             )
             self.assertLine(klass, "impl.cpp.jinja", "free(name_);")
 
-    # --- std::string -> setter takes const std::string& (set-by-ref) ---
     def test_string_setter_is_const_ref(self):
         self.assertLine(
             "dbGDSText",
@@ -63,7 +61,6 @@ class SnapshotTest(unittest.TestCase):
             "void dbGDSText::setText( const std::string& text )",
         )
 
-    # --- vector -> getter is an out-parameter by reference ---
     def test_vector_getter_is_out_param(self):
         self.assertLine(
             "dbGDSPath",
@@ -71,7 +68,6 @@ class SnapshotTest(unittest.TestCase):
             "void dbGDSPath::getXy(std::vector<Point>& tbl) const",
         )
 
-    # --- value-struct setter passes by const ref; enum setter passes by value ---
     def test_setter_by_ref_for_value_struct_by_value_for_enum(self):
         self.assertLine(
             "dbGDSBox",
@@ -84,7 +80,6 @@ class SnapshotTest(unittest.TestCase):
             "void dbGDSSRef::setTransform( dbGDSSTrans transform )",
         )
 
-    # --- dbId object ref -> getter resolves via owner table getPtr ---
     def test_ref_getter_uses_getptr(self):
         self.assertLine(
             "dbGlobalConnect",
@@ -97,7 +92,6 @@ class SnapshotTest(unittest.TestCase):
             "return reinterpret_cast<dbRegion*>(par->region_tbl_->getPtr(obj->region_));",
         )
 
-    # --- owned table -> dbSet<> getter; hashed child -> .find(name) ---
     def test_table_dbset_and_hash_find(self):
         self.assertLine(
             "dbTechLayer",
@@ -110,27 +104,22 @@ class SnapshotTest(unittest.TestCase):
             "return reinterpret_cast<dbTechLayerCutClassRule*>(obj->cut_class_rules_hash_.find(name));",
         )
 
-    # --- scoped enum ("Foo::Value") is a comparison leaf, not silently dropped ---
     def test_enum_field_is_compared(self):
-        # cmpgt enums appear in both operator== and operator< (dbAccessType::Value).
         self.assertLine(
             "dbAccessPoint", "impl.cpp.jinja", "if (low_type_ != rhs.low_type_) {"
         )
         self.assertLine(
             "dbAccessPoint", "impl.cpp.jinja", "if (low_type_ >= rhs.low_type_) {"
         )
-        # enum bitfields compare via the packed flags_ member.
         self.assertLine(
             "dbTechLayer", "impl.cpp.jinja", "if (flags_.type != rhs.flags_.type) {"
         )
 
-    # --- single-field comparisons return the comparison directly ---
     def test_single_field_comparison_returns_directly(self):
         self.assertLine(
             "dbUnfoldedChipNet", "impl.cpp.jinja", "return chip_net_ == rhs.chip_net_;"
         )
         self.assertLine("dbChip", "impl.cpp.jinja", "return top_ < rhs.top_;")
-        # std::variant is a comparison leaf.
         self.assertLine("dbScanPin", "impl.cpp.jinja", "return pin_ == rhs.pin_;")
         for klass in ("dbUnfoldedChipNet", "dbChip", "dbScanPin", "dbAccessPoint"):
             self.assertNotIn(
