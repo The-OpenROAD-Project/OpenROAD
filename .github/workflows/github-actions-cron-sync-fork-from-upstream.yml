@@ -18,15 +18,12 @@ jobs:
     name: Automatic sync 'master' from The-OpenROAD-Project/OpenROAD
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && 'self-hosted-ubuntu-26.04' || 'ubuntu-26.04' }}
 
-    # Only allow one action to run at a time.
     concurrency: sync-branch-from-upstream
 
-    # Action needs no permissions, as push is granted via adding a deploy key
-    # with write access to the $DEPLOY_KEY secret.
+    # Push uses DEPLOY_KEY rather than GITHUB_TOKEN.
     permissions:
       contents: read
 
-    # Don't run on the upstream repository and only run on the right branch.
     if: ${{ (github.repository != 'The-OpenROAD-Project/OpenROAD') && endsWith(github.ref, '/master') }}
 
     steps:
@@ -43,10 +40,6 @@ jobs:
         # You can also manually trigger a workflow dispatch with the force
         # value equal to 'true'.
         force: ${{ github.event.inputs.force || (secrets.UPSTREAM_SYNC == 'always overwrite master branch') }}
-        # Quarterly release tags are only created upstream (see
-        # github-actions-quarterly-tag.yml); mirror the exact tag object
-        # here instead of letting this repo mint its own, which is what
-        # caused tag drift (same commit, two different annotated tag
-        # objects, breaking plain `git fetch` between the two remotes).
+        # Mirror upstream quarterly tag objects directly instead of minting independent local tags.
         syncTags: true
         deployKey: ${{ secrets.DEPLOY_KEY }}

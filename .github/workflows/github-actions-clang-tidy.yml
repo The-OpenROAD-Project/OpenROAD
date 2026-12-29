@@ -7,11 +7,7 @@ on:
   schedule:
     - cron: '17 4 * * *'
 
-# Read-only by design: fork PRs get a read-only GITHUB_TOKEN regardless of
-# what this block requests, so this workflow only builds clang-tidy and
-# uploads the findings as an artifact. The companion workflow
-# `clang-tidy-post` runs on `workflow_run` in the base repo context
-# with a writable token and posts the reviewdog comments.
+# Read-only by design for fork PRs; clang-tidy-post posts review comments via workflow_run.
 permissions:
   contents: read
 
@@ -30,10 +26,7 @@ jobs:
           fetch-depth: 2
 
       - name: Set up bazel
-        # GitHub-hosted ubuntu-latest preinstalls bazelisk, but self-hosted
-        # runners do not. Install it explicitly so the workflow works on
-        # both runner types. bazel-contrib/setup-bazel's default uses a
-        # pre-installed bazelisk; passing bazelisk-version forces install.
+        # Self-hosted runners do not preinstall bazelisk; bazelisk-version forces install.
         uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab  # 0.19.2
         with:
           bazelisk-version: 1.x
@@ -43,7 +36,28 @@ jobs:
           # limiting eviction of Mac-Build entries from the 10 GB cache limit.
           cache-save: ${{ github.event_name == 'schedule' }}
 
+      - name: Select targets to lint
+        id: targets
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = schedule ]; then
+            python3 tools/lint/clang_tidy_targets.py --all > lint-targets.txt
+          else
+            # Only findings on the PR's changed lines are reported, so lint
+            # only the targets that can produce them. HEAD is the merge
+            # commit; the shallow checkout has no other merge base.
+            python3 tools/lint/clang_tidy_targets.py HEAD^1 HEAD \
+              > lint-targets.txt
+          fi
+          cat lint-targets.txt
+          if [ -s lint-targets.txt ]; then
+            echo "any=true" >> "$GITHUB_OUTPUT"
+          else
+            # The later steps and the post workflow still read this file.
+            : > clang-tidy.txt
+          fi
+
       - name: Run clang-tidy
+        if: steps.targets.outputs.any == 'true'
         shell: bash
         run: |
           # The anonymous, read-only Buildbarn cache comes from .bazelrc; this
@@ -67,9 +81,11 @@ jobs:
           fi
           set -x
           bazel build "${lint_flags[@]}" \
-            -- //openroad/... //third-party/... -//openroad/sta/...
+            --skip_incompatible_explicit_targets \
+            --target_pattern_file=lint-targets.txt
 
       - name: Collect clang-tidy diagnostics
+        if: steps.targets.outputs.any == 'true'
         run: |
           # Fails the step if clang-tidy itself failed (non-zero or missing
           # exit code, or no outputs), so a broken linter can't pass as
@@ -122,11 +138,8 @@ jobs:
 
       - name: Fail check on clang-tidy findings in PR diff
         if: github.event_name == 'pull_request'
-        # Runs after the artifact upload so the post workflow always has the
-        # findings to comment on, even when this step exits non-zero.
-        # Uses -reporter=local because the fork-PR token is read-only here;
-        # local mode just prints to stdout and exits with -fail-level=any if
-        # findings exist. The post workflow does the actual review posting.
+        # Run after upload so clang-tidy-post still comments on failure; the
+        # local reporter works with the read-only fork-PR token.
         run: |
           reviewdog \
             -efm="%E%f:%l:%c: error: %m" \

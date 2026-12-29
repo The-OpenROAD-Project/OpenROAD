@@ -29,7 +29,8 @@ git commit --allow-empty -s -m "retrigger CI"
 Exit code 8 means some checks are still pending -- not an error.
 
 ### Clang-Tidy CI
-On PRs, reviewdog posts findings on changed lines and fails the check.
+On PRs, reviewdog posts findings on changed lines and fails the check. Fix them and push; reproduce locally as below.
+PRs lint only the targets that `tools/lint/clang_tidy_targets.py` selects for the changed files, or everything when the lint setup changes.
 PRs and the Jenkins cache warmer use `--config=lint`, which limits analyzer work in two slow web tests.
 Nightly runs on public `master` use `--config=lint-full --remote_executor=` to run cache misses locally with the default analyzer budget.
 They upload `clang-tidy.txt` in the `clang-tidy` artifact and skip reviewdog.
@@ -93,7 +94,11 @@ Run clang-tidy hermetically using the toolchain Bazel already uses to compile:
 # Single module:
 bazelisk build --config=lint //openroad/utl/...
 
-# PR lint scope (excludes the upstream OpenSTA submodule):
+# The targets CI lints for this branch:
+python3 tools/lint/clang_tidy_targets.py origin/master HEAD > lint-targets.txt
+bazelisk build --config=lint --skip_incompatible_explicit_targets --target_pattern_file=lint-targets.txt
+
+# Full lint scope (excludes the upstream OpenSTA submodule):
 bazelisk build --config=lint -- //openroad/... //third-party/... -//openroad/sta/...
 ```
 - Uses `clang-tidy` from `@llvm//tools` (the same binary `etc/run-clang-tidy.sh` uses).

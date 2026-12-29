@@ -229,12 +229,15 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   void estimateRoutesInParallel(
       const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work,
       int threads,
-      bool partial);
-  // Make the parasitic placeholders for every driver pin and its net, and
-  // the parasitic network of every net in work, driverless ones included,
-  // so threads only look up sta::Parasitics entries, which are not locked.
+      bool partial,
+      bool full_chip);
+  // Make parasitic placeholders so worker threads only look up existing
+  // sta::Parasitics entries (which are not locked). When full_chip is true,
+  // populate every driver pin (plus driverless nets in work); otherwise
+  // populate only the nets in work and all of their driver pins.
   void ensureParasiticsForThreads(
-      const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work = {});
+      const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work = {},
+      bool full_chip = true);
   void clearParasitics();
 
   ////////////////////////////////////////////////////////////////
@@ -328,6 +331,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   bool hasIdealClocks() const;
   bool isSkipNet(const sta::Net* net, bool skip_all_ideal_clocks = false) const;
   void updatePlacementParasitics();
+  void updateRoutedParasitics();
   void estimateWireParasiticSteiner(const sta::Pin* drvr_pin,
                                     const sta::Net* net,
                                     sta::SpefWriter* spef_writer,

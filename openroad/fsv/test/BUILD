@@ -78,7 +78,6 @@ cc_test(
     ],
 )
 
-# The golden structures, for TestGolden and BenchSuite.
 cc_library(
     name = "structures",
     testonly = True,
@@ -147,7 +146,6 @@ cc_binary(
     ],
 )
 
-# The performance baseline; see README.md.
 cc_binary(
     name = "BenchSuite",
     testonly = True,
@@ -171,7 +169,6 @@ cc_binary(
     ],
 )
 
-# BenchSuite's cross sections on two threads, to keep it running.
 cc_test(
     name = "BenchSuite_smoke",
     size = "small",

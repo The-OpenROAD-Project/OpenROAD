@@ -20,7 +20,6 @@ def _correct_flex_env_for_action(env, flex):
     """
     flex_env = dict(env)
 
-    # Convert the environment variables to non-runfiles forms
     flex_runfiles_dir = "{}.runfiles/{}".format(
         flex.path,
         flex.owner.workspace_name,
@@ -38,13 +37,11 @@ def _genlex_impl(ctx):
 
     flex_toolchain = ctx.toolchains["@rules_flex//flex:toolchain_type"].flex_toolchain
 
-    # Compute the prefix, if not specified.
     if ctx.attr.prefix:
         prefix = ctx.attr.prefix
     else:
         prefix = ctx.file.src.basename.partition(".")[0]
 
-    # Construct the arguments.
     args = ctx.actions.args()
     args.add("-o", ctx.outputs.out)
     outputs = [ctx.outputs.out]

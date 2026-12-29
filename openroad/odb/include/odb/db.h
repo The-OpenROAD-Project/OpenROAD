@@ -3776,14 +3776,6 @@ class dbWire : public dbObject
   void getSegment(int segment_id, dbShape& shape) const;
 
   ///
-  /// Get the segment of this segment-id, where layer is the layer of the
-  /// segment
-  ///
-  /// PRECONDITION: segment_id is a segment
-  ///
-  void getSegment(int segment_id, dbTechLayer* layer, dbShape& shape) const;
-
-  ///
   /// Get the previous via of this shape-id.
   /// returns false if the previous shape is not a via.
   ///

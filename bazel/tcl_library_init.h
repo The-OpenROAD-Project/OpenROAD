@@ -6,6 +6,5 @@
 #include "tcl.h"
 
 namespace in_bazel {
-// Set up tcl enviromment and provide all the libraries.
 int SetupTclEnvironment(Tcl_Interp* interp);
 }  // namespace in_bazel

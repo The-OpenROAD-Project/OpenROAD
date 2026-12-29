@@ -7,12 +7,9 @@ load("//bazel:man_pages.bzl", "man_pages")
 
 man_pages(
     name = "man_pages",
-    # md/man1 holds the only checked-in markdown. md/man2 and md/man3 are
-    # generated, and a local `make preprocess` leaves them in the source tree,
-    # so globbing them would make the inputs depend on leftover files.
+    # Only md/man1 is checked in; md/man2 and md/man3 are generated outputs.
     docs_srcs = glob(["md/man1/**/*.md"]),
     messages = [
-        # The ORD messages, from openroad/ itself.
         "//:messages_txt",
         "//openroad/ant:messages_txt",
         "//openroad/cgt:messages_txt",
@@ -97,7 +94,6 @@ man_pages(
     visibility = ["//visibility:public"],
 )
 
-# The Bazel user docs, which //docs/src/test checks for coverage.
 exports_files(
     glob(["user/Bazel*.md"]),
     visibility = ["//docs/src/test:__pkg__"],
@@ -108,12 +104,6 @@ build_test(
     targets = [":man_pages"],
 )
 
-# Replicates the ReadTheDocs Sphinx build locally (hermetic Python deps).
-# See: https://github.com/The-OpenROAD-Project/OpenROAD/issues/9885
-#
-# Usage:
-#   bazelisk test //docs:sphinx_build_test
-#   bazelisk test --test_tag_filters=doc_check //docs/...
 py_test(
     name = "sphinx_build_test",
     srcs = ["sphinx_build_test.py"],
@@ -125,12 +115,7 @@ py_test(
             "_build/**",
             "_readthedocs/**",
             "main/**",
-            # Everything docs/.gitignore lists as intermediate output: a local
-            # man page build (make in docs/) writes these into the source
-            # tree, so globbing them would make this test's inputs -- and so
-            # its cache key and result -- depend on whether man pages happen
-            # to have been built here. conf.py excludes all four from the Sphinx
-            # build anyway.
+            # Exclude generated man/docs outputs to keep test inputs hermetic.
             "cat/**",
             "html/**",
             "man/**",
@@ -140,11 +125,8 @@ py_test(
             "src/test/results/**",
         ],
     ) + [
-        # docs/src/test is its own package, so the glob above skips it.
         "//docs/src/test:docs",
-        # Staged at the runfiles workspace root so conf.py's setup(app)
-        # can resolve ../README.md and main/README.md through the
-        # `main -> ..` symlink it creates.
+        # Needed by conf.py's main -> .. symlink to resolve ../README.md.
         "//:README.md",
     ],
     tags = [
