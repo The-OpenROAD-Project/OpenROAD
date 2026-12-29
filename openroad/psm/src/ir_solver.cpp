@@ -39,6 +39,7 @@
 #include "sta/MinMax.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/PowerClass.hh"
+#include "sta/Scene.hh"
 #include "sta/Sdc.hh"
 #include "utl/Logger.h"
 #include "utl/timer.h"
@@ -2347,6 +2348,14 @@ std::optional<IRSolver::Voltage> IRSolver::getPVTVoltage(
   const sta::dbNetwork* network = sta_->getDbNetwork();
 
   const sta::Pvt* pvt = corner->sdc()->operatingConditions(max);
+  if (pvt == nullptr) {
+    for (const sta::LibertyLibrary* library : corner->libertyLibraries(max)) {
+      pvt = library->defaultOperatingConditions();
+      if (pvt != nullptr) {
+        break;
+      }
+    }
+  }
   if (pvt == nullptr) {
     const sta::LibertyLibrary* default_library
         = network->defaultLibertyLibrary();

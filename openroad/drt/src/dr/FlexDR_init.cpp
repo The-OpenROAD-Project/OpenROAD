@@ -10,6 +10,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <queue>
 #include <set>
 #include <stack>
@@ -38,6 +39,7 @@
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "frRTree.h"
+#include "makeGCOptions.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -158,18 +160,14 @@ int FlexDRWorker::getBestNumMarkers() const
   return countFixableMarkers(bestMarkers_);
 }
 
-bool FlexDRWorker::isRoutePatchWire(const frPatchWire* pwire) const
+bool FlexDRWorker::isRouteObj(const frBlockObject* obj) const
 {
-  const auto& gridBBox = getRouteBox();
-  odb::Point origin = pwire->getOrigin();
-  return isInitDR() ? gridBBox.overlaps(origin) : gridBBox.intersects(origin);
-}
-
-bool FlexDRWorker::isRouteVia(const frVia* via) const
-{
-  const auto& gridBBox = getRouteBox();
-  odb::Point origin = via->getOrigin();
-  return isInitDR() ? gridBBox.overlaps(origin) : gridBBox.intersects(origin);
+  const auto anchor = getOwnershipAnchor(obj);
+  if (!anchor) {
+    return false;
+  }
+  return isInitDR() ? getRouteBox().overlaps(*anchor)
+                    : getRouteBox().intersects(*anchor);
 }
 
 void FlexDRWorker::initNetObjs_pathSeg(
@@ -201,7 +199,7 @@ void FlexDRWorker::initNetObjs_pathSeg(
 
   if (pathSeg->isApPathSeg()) {
     const odb::Rect seg_box(begin, end);
-    if (isRouteApPathSeg(pathSeg)
+    if (isRouteObj(pathSeg)
         || (isInitDR() ? gridBBox.overlaps(seg_box)
                        : gridBBox.intersects(seg_box))) {
       netRouteObjs[net].push_back(std::make_unique<drPathSeg>(*pathSeg));
@@ -305,7 +303,7 @@ void FlexDRWorker::initNetObjs_via(
 {
   auto net = via->getNet();
   nets.insert(net);
-  if (isRouteVia(via)) {
+  if (isRouteObj(via)) {
     auto uVia = std::make_unique<drVia>(*via);
     std::unique_ptr<drConnFig> uDRObj(std::move(uVia));
     netRouteObjs[net].push_back(std::move(uDRObj));
@@ -323,7 +321,7 @@ void FlexDRWorker::initNetObjs_patchWire(
 {
   auto net = pwire->getNet();
   nets.insert(net);
-  if (isRoutePatchWire(pwire)) {
+  if (isRouteObj(pwire)) {
     auto uPWire = std::make_unique<drPatchWire>(*pwire);
     std::unique_ptr<drConnFig> uDRObj(std::move(uPWire));
     netRouteObjs[net].push_back(std::move(uDRObj));
@@ -825,7 +823,7 @@ void FlexDRWorker::initNets_initDR(
         const auto& box = getRouteBox();
         const bool onBorder = segOnBorder(box, bp, ep);
         if (ps->isApPathSeg()) {
-          auto& objs = isRouteApPathSeg(ps) ? vRouteObjs : vExtObjs;
+          auto& objs = isRouteObj(ps) ? vRouteObjs : vExtObjs;
           objs.push_back(std::move(netRouteObjs[net][i]));
           continue;
         }
@@ -907,7 +905,7 @@ void FlexDRWorker::initNets_searchRepair_pin2epMap(
       const auto lNum = obj->getLayerNum();
       const frSegStyle style = obj->getStyle();
       const bool is_ap = obj->isApPathSeg();
-      if (is_ap && !isRouteApPathSeg(obj)) {
+      if (is_ap && !isRouteObj(obj)) {
         continue;
       }
       if ((is_ap || getRouteBox().intersects(bp))
@@ -1213,7 +1211,7 @@ void FlexDRWorker::initNets_searchRepair(
           auto ps = static_cast<drPathSeg*>(obj.get());
           auto [bp, ep] = ps->getPoints();
           auto& box = getRouteBox();
-          if (ps->isApPathSeg() ? isRouteApPathSeg(ps)
+          if (ps->isApPathSeg() ? isRouteObj(ps)
                                 : (box.intersects(bp) && box.intersects(ep))) {
             vRouteObjs[subNetIdx].push_back(std::move(netRouteObjs[net][i]));
           } else {
@@ -3378,7 +3376,7 @@ void FlexDRWorker::init(const frDesign* design)
   initMazeIdx();
   std::unique_ptr<drc::FlexGCWorker> gcWorker
       = std::make_unique<drc::FlexGCWorker>(
-          design->getTech(), logger_, router_cfg_, &gc_ctx_);
+          design->getTech(), logger_, makeGCOptions(*router_cfg_), &gc_ctx_);
   gcWorker->setRouteBox(getRouteBox());
   gcWorker->init(design);
   gcWorker->setEnableSurgicalFix(true);
