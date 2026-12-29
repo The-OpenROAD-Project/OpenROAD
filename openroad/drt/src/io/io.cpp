@@ -594,6 +594,27 @@ void io::Parser::getSBoxCoords(odb::dbSBox* box,
   width = w;
 }
 
+void io::Parser::addPatchWire(frNet* net,
+                              const odb::dbWireDecoder& decoder,
+                              const odb::Point& origin)
+{
+  // DRT has no frLayer for a backside layer (see setLayers).
+  const auto layer = getTech()->name2layer_.find(decoder.getLayer()->getName());
+  if (layer == getTech()->name2layer_.end()) {
+    return;
+  }
+  int xlo;
+  int ylo;
+  int xhi;
+  int yhi;
+  decoder.getRect(xlo, ylo, xhi, yhi);
+  auto patch = std::make_unique<frPatchWire>();
+  patch->setLayerNum(layer->second->getLayerNum());
+  patch->setOrigin(origin);
+  patch->setOffsetBox(odb::Rect(xlo, ylo, xhi, yhi));
+  net->addPatchWire(std::move(patch));
+}
+
 void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
 {
   // Mirror the watermark property for both imported and reused nets so the
@@ -700,14 +721,6 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
   frCoord endX = -1;
   frCoord endY = -1;
   frCoord endExt = -1;
-  odb::dbTechLayer* prevLayer = nullptr;
-  odb::dbTechLayer* lower_layer = nullptr;
-  odb::dbTechLayer* top_layer = nullptr;
-  bool hasRect = false;
-  frCoord left = -1;
-  frCoord bottom = -1;
-  frCoord right = -1;
-  frCoord top = -1;
   frCoord width = 0;
   odb::dbWireDecoder decoder;
 
@@ -732,26 +745,23 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
         hasBeginPoint = true;
         beginX = endX;
         beginY = endY;
+        // An extension at a corner applies to both of its segments.
+        beginExt = endExt;
       } else {
         layerName = "";
         hasBeginPoint = false;
         beginX = -1;
         beginY = -1;
+        beginExt = -1;
       }
       viaName = "";
       shape = "";
       hasEndPoint = false;
       beginInVia = false;
       orthogonal_conn = false;
-      beginExt = -1;
       endX = -1;
       endY = -1;
       endExt = -1;
-      hasRect = false;
-      left = -1;
-      bottom = -1;
-      right = -1;
-      top = -1;
       width = 0;
       bool endpath = false;
       do {
@@ -760,8 +770,7 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
           case odb::dbWireDecoder::JUNCTION:
           case odb::dbWireDecoder::SHORT:
           case odb::dbWireDecoder::VWIRE:
-            prevLayer = decoder.getLayer();
-            layerName = prevLayer->getName();
+            layerName = decoder.getLayer()->getName();
             if (getTech()->name2layer_.find(layerName)
                 == getTech()->name2layer_.end()) {
               logger_->error(DRT, 107, "Unsupported layer {}.", layerName);
@@ -773,6 +782,7 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
               hasBeginPoint = true;
             } else {
               decoder.getPoint(endX, endY);
+              endExt = -1;
               hasEndPoint = true;
             }
             break;
@@ -787,10 +797,7 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
             break;
           case odb::dbWireDecoder::VIA:
             viaName = std::string(decoder.getVia()->getName());
-            lower_layer = decoder.getVia()->getBottomLayer();
-            top_layer = decoder.getVia()->getTopLayer();
-            layerName = prevLayer == top_layer ? lower_layer->getName()
-                                               : top_layer->getName();
+            layerName = decoder.getLayer()->getName();
             if (!hasBeginPoint) {
               beginX = nextX;
               beginY = nextY;
@@ -800,10 +807,7 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
             break;
           case odb::dbWireDecoder::TECH_VIA:
             viaName = std::string(decoder.getTechVia()->getName());
-            lower_layer = decoder.getTechVia()->getBottomLayer();
-            top_layer = decoder.getTechVia()->getTopLayer();
-            layerName = prevLayer == top_layer ? lower_layer->getName()
-                                               : top_layer->getName();
+            layerName = decoder.getLayer()->getName();
             if (!hasBeginPoint) {
               beginX = nextX;
               beginY = nextY;
@@ -811,10 +815,14 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
               beginInVia = true;
             }
             break;
-          case odb::dbWireDecoder::RECT:
-            decoder.getRect(left, bottom, right, top);
-            hasRect = true;
+          case odb::dbWireDecoder::RECT: {
+            // A patch is placed from the wire point it follows, on the
+            // layer the wire is on there.
+            const odb::Point origin = hasEndPoint ? odb::Point(endX, endY)
+                                                  : odb::Point(beginX, beginY);
+            addPatchWire(netIn, decoder, origin);
             break;
+          }
           case odb::dbWireDecoder::ITERM:
           case odb::dbWireDecoder::BTERM:
           case odb::dbWireDecoder::RULE:
@@ -825,9 +833,16 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
         }
         pathId = decoder.next();
 
-        if (pathId == odb::dbWireDecoder::POINT && hasEndPoint) {
+        if ((pathId == odb::dbWireDecoder::POINT
+             || pathId == odb::dbWireDecoder::POINT_EXT)
+            && hasEndPoint) {
           frCoord x, y;
-          decoder.getPoint(x, y);
+          if (pathId == odb::dbWireDecoder::POINT) {
+            decoder.getPoint(x, y);
+          } else {
+            frCoord ext;
+            decoder.getPoint(x, y, ext);
+          }
           bool curr_conn_vertical = beginX == endX;
           bool next_conn_vertical = endX == x;
           orthogonal_conn = curr_conn_vertical != next_conn_vertical;
@@ -853,13 +868,6 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
         continue;
       }
       auto layerNum = layer_it->second->getLayerNum();
-      if (hasRect) {
-        auto tmpPWire = std::make_unique<frPatchWire>();
-        tmpPWire->setLayerNum(layerNum);
-        tmpPWire->setOrigin({beginX, beginY});
-        tmpPWire->setOffsetBox(odb::Rect(left, bottom, right, top));
-        netIn->addPatchWire(std::move(tmpPWire));
-      }
       if (hasEndPoint) {
         netIn->setHasInitialRouting(true);
         auto tmpP = std::make_unique<frPathSeg>();
