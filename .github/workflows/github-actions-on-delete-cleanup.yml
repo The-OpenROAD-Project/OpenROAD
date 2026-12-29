@@ -18,7 +18,6 @@ jobs:
       # Read-only access so we don't accidentally try to push to *this* repository.
       contents: read
 
-    # Only run on the private repository.
     if: github.event.repository.private
     steps:
     - name: Detect configuration.
