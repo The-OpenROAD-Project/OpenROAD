@@ -163,6 +163,7 @@ PASSFAIL_TESTS = [
 
 COMPULSORY_TESTS = [
     "error1",
+    "flow_metrics_check",
     "get_core_die_areas",
     "ord_tclsh_completion",
     "place_inst",
@@ -199,6 +200,7 @@ BIG_TESTS = [
     "gcd_asap7",
     "aes_asap7",
     "ibex_sky130hd",
+    "ibex_sky130hd_hier",
     "ibex_sky130hs",
     "jpeg_sky130hd",
     "jpeg_sky130hs",

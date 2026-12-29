@@ -89,10 +89,7 @@ margin between them.
 
 <!-- checker: skip -->
 ```tcl
-initialize_floorplan \
-  -die_area  {0 0   200 0   200 100   100 100   100 200   0 200} \
-  -core_area {20 20  180 20  180 80   80 80     80 180    20 180} \
-  -site FreePDK45_38x28_10R_NP_162NW_34O
+initialize_floorplan -die_area {0 0 200 0 200 100 100 100 100 200 0 200} -core_area {20 20 180 20 180 80 80 80 80 180 20 180} -site FreePDK45_38x28_10R_NP_162NW_34O
 ```
 
 Rows are generated only inside the polygonal core, respecting its rectilinear edges.

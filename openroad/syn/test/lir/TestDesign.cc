@@ -515,7 +515,7 @@ TEST(DesignTest, ParallelReadsInReadOnlyMode)
             const Module& module = design.module(mod_id);
             const std::string_view name = design.names().name(module.name());
             ASSERT_EQ(design.findModule(name), mod_id);
-            ASSERT_EQ(module.objName(module.inputs()[0]), a);
+            ASSERT_EQ(module.netName(module.inputs()[0]), a);
             ++local;
           }
         }
@@ -585,9 +585,9 @@ TEST(ObjectNamesTest, ObjectsAndPlaceholdersCarryNames)
   NameInterner& names = design.names();
   ModuleBuilder b(names.intern("counter"));
   const ObjId p_count = b.addPlaceholder(8);
-  b.setName(p_count, names.intern("count"));
+  b.setNetName(p_count, names.intern("count"));
   const ObjId p_out = b.addPlaceholder(8);
-  b.setName(p_out, names.intern("out"));
+  b.setNetName(p_out, names.intern("out"));
   const ObjId clk = b.addPi(names.intern("clk"), 1);
   const ObjId anonymous = b.add(Op::kAdd, 8, {p_count, p_count});
   const ObjId q = b.addRegisterOut(8, RegClassId(0));
@@ -597,11 +597,11 @@ TEST(ObjectNamesTest, ObjectsAndPlaceholdersCarryNames)
   const ObjId po = b.addPo(names.intern("result"), p_out);
   const Module m = *std::move(b).finish();
 
-  EXPECT_EQ(names.name(m.objName(clk)), "clk");
+  EXPECT_EQ(names.name(m.netName(clk)), "clk");
   // Both placeholders end at q; the first name given wins.
-  EXPECT_EQ(names.name(m.objName(q)), "count");
-  EXPECT_FALSE(m.objName(anonymous).isValid());
-  EXPECT_EQ(names.name(m.objName(po)), "result");
+  EXPECT_EQ(names.name(m.netName(q)), "count");
+  EXPECT_FALSE(m.netName(anonymous).isValid());
+  EXPECT_EQ(names.name(m.netName(po)), "result");
 }
 
 TEST(ObjectNamesTest, PortNamesAreStoredPerPort)
@@ -616,9 +616,9 @@ TEST(ObjectNamesTest, PortNamesAreStoredPerPort)
   const Module m = *std::move(b).finish();
   EXPECT_EQ(m.inputName(0), names.intern("a"));
   EXPECT_EQ(m.outputName(0), names.intern("y"));
-  EXPECT_EQ(m.objName(a), m.inputName(0));
-  EXPECT_EQ(m.objName(y), m.outputName(0));
-  EXPECT_FALSE(m.objName(n).isValid());
+  EXPECT_EQ(m.netName(a), m.inputName(0));
+  EXPECT_EQ(m.netName(y), m.outputName(0));
+  EXPECT_FALSE(m.netName(n).isValid());
 }
 
 TEST(DesignTest, RemoveModuleKeepsTheSlotAndReleasesTheName)
@@ -664,6 +664,21 @@ TEST(DesignTest, RemovedModulesCannotBeCopiedOrCleared)
   EXPECT_EQ(design.clearOperatorImpl(gone).code(),
             absl::StatusCode::kFailedPrecondition);
   EXPECT_TRUE(design.module(gone).isRemoved());
+}
+
+TEST(DesignTest, RejectsACopyOfARemovedModule)
+{
+  Design design;
+  Design::ExclusiveWriteScope write(design);
+  const absl::StatusOr<ModId> kept = design.addModule(Module());
+  const absl::StatusOr<ModId> gone = design.addModule(Module());
+  ASSERT_TRUE(kept.ok() && gone.ok());
+  ASSERT_TRUE(design.removeModule(*gone).ok());
+  const Module& removed = design.module(*gone);
+  EXPECT_EQ(design.addModule(removed.clone()).status().code(),
+            absl::StatusCode::kInvalidArgument);
+  EXPECT_EQ(design.replaceModule(*kept, removed.clone()).code(),
+            absl::StatusCode::kInvalidArgument);
 }
 
 TEST(DesignTest, WellFormedRejectsInstancesOfRemovedModules)
@@ -743,7 +758,7 @@ TEST(DesignTest, LoggerAccessorAndRegNameTemplate)
            std::string_view("\x80%s"),   std::string_view("u/%s_reg"),
            std::string_view("a\\%s"),    std::string_view("%s[0]"),
            std::string_view("%s]"),      std::string_view("%s{"),
-           std::string_view("%s}"),
+           std::string_view("%s}"),      std::string_view("%s_reg%s_x"),
        }) {
     const absl::Status status = design.setRegNameTemplate(invalid);
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument) << invalid;
@@ -817,7 +832,7 @@ TEST(DesignTest, ChecksumIsCanonicalOverUnorderedPools)
     const ConstId k_id = design.consts().internUint(48, 0x123456789abcULL);
     const ObjId k = b.addConst(design.consts().get(k_id), design.consts());
     const ObjId q = b.addRegisterOut(48, flop_rc);
-    b.setName(q, design.names().intern("net_q"));
+    b.setNetName(q, design.names().intern("net_q"));
     b.addObjAttributes(q, ObjAttributes().setKeepValue());
     b.setObjSourceLoc(q, SourceLoc(design.names().intern("file.v"), 42));
     const ObjId sum = b.add(Op::kAdd, 48, {a, k});

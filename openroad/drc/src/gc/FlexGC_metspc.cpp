@@ -10,13 +10,13 @@
 #include "db/gcObj/gcShape.h"
 #include "db/obj/frMarker.h"
 #include "db/tech/frConstraint.h"
-#include "frBaseTypes.h"
+#include "drcBaseTypes.h"
 #include "gc/FlexGC.h"
 #include "gc/FlexGC_impl.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 
-namespace drt {
+namespace drc {
 
 odb::Rect FlexGCWorker::Impl::checkForbiddenSpc_queryBox(gcRect* rect,
                                                          frCoord minSpc,
@@ -211,4 +211,4 @@ void FlexGCWorker::Impl::checkForbiddenSpc_main(
   }
 }
 
-}  // namespace drt
+}  // namespace drc

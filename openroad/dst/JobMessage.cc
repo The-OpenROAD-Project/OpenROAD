@@ -22,12 +22,12 @@ inline bool is_loading(const Archive& ar)
 template <class Archive>
 void JobMessage::serialize(Archive& ar, const unsigned int version)
 {
-  (ar) & msg_type_;
-  (ar) & job_type_;
-  (ar) & desc_;
+  ar & msg_type_;
+  ar & job_type_;
+  ar & desc_;
   if (!is_loading(ar)) {
     std::string eop = kEop;
-    (ar) & eop;
+    ar & eop;
   }
 }
 

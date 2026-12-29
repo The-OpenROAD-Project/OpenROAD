@@ -10,6 +10,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <queue>
 #include <set>
 #include <stack>
@@ -38,6 +39,7 @@
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "frRTree.h"
+#include "makeGCOptions.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -158,18 +160,14 @@ int FlexDRWorker::getBestNumMarkers() const
   return countFixableMarkers(bestMarkers_);
 }
 
-bool FlexDRWorker::isRoutePatchWire(const frPatchWire* pwire) const
+bool FlexDRWorker::isRouteObj(const frBlockObject* obj) const
 {
-  const auto& gridBBox = getRouteBox();
-  odb::Point origin = pwire->getOrigin();
-  return isInitDR() ? gridBBox.overlaps(origin) : gridBBox.intersects(origin);
-}
-
-bool FlexDRWorker::isRouteVia(const frVia* via) const
-{
-  const auto& gridBBox = getRouteBox();
-  odb::Point origin = via->getOrigin();
-  return isInitDR() ? gridBBox.overlaps(origin) : gridBBox.intersects(origin);
+  const auto anchor = getOwnershipAnchor(obj);
+  if (!anchor) {
+    return false;
+  }
+  return isInitDR() ? getRouteBox().overlaps(*anchor)
+                    : getRouteBox().intersects(*anchor);
 }
 
 void FlexDRWorker::initNetObjs_pathSeg(
@@ -201,7 +199,7 @@ void FlexDRWorker::initNetObjs_pathSeg(
 
   if (pathSeg->isApPathSeg()) {
     const odb::Rect seg_box(begin, end);
-    if (isRouteApPathSeg(pathSeg)
+    if (isRouteObj(pathSeg)
         || (isInitDR() ? gridBBox.overlaps(seg_box)
                        : gridBBox.intersects(seg_box))) {
       netRouteObjs[net].push_back(std::make_unique<drPathSeg>(*pathSeg));
@@ -305,7 +303,7 @@ void FlexDRWorker::initNetObjs_via(
 {
   auto net = via->getNet();
   nets.insert(net);
-  if (isRouteVia(via)) {
+  if (isRouteObj(via)) {
     auto uVia = std::make_unique<drVia>(*via);
     std::unique_ptr<drConnFig> uDRObj(std::move(uVia));
     netRouteObjs[net].push_back(std::move(uDRObj));
@@ -323,7 +321,7 @@ void FlexDRWorker::initNetObjs_patchWire(
 {
   auto net = pwire->getNet();
   nets.insert(net);
-  if (isRoutePatchWire(pwire)) {
+  if (isRouteObj(pwire)) {
     auto uPWire = std::make_unique<drPatchWire>(*pwire);
     std::unique_ptr<drConnFig> uDRObj(std::move(uPWire));
     netRouteObjs[net].push_back(std::move(uDRObj));
@@ -825,7 +823,7 @@ void FlexDRWorker::initNets_initDR(
         const auto& box = getRouteBox();
         const bool onBorder = segOnBorder(box, bp, ep);
         if (ps->isApPathSeg()) {
-          auto& objs = isRouteApPathSeg(ps) ? vRouteObjs : vExtObjs;
+          auto& objs = isRouteObj(ps) ? vRouteObjs : vExtObjs;
           objs.push_back(std::move(netRouteObjs[net][i]));
           continue;
         }
@@ -907,7 +905,7 @@ void FlexDRWorker::initNets_searchRepair_pin2epMap(
       const auto lNum = obj->getLayerNum();
       const frSegStyle style = obj->getStyle();
       const bool is_ap = obj->isApPathSeg();
-      if (is_ap && !isRouteApPathSeg(obj)) {
+      if (is_ap && !isRouteObj(obj)) {
         continue;
       }
       if ((is_ap || getRouteBox().intersects(bp))
@@ -1213,7 +1211,7 @@ void FlexDRWorker::initNets_searchRepair(
           auto ps = static_cast<drPathSeg*>(obj.get());
           auto [bp, ep] = ps->getPoints();
           auto& box = getRouteBox();
-          if (ps->isApPathSeg() ? isRouteApPathSeg(ps)
+          if (ps->isApPathSeg() ? isRouteObj(ps)
                                 : (box.intersects(bp) && box.intersects(ep))) {
             vRouteObjs[subNetIdx].push_back(std::move(netRouteObjs[net][i]));
           } else {
@@ -1345,7 +1343,7 @@ void FlexDRWorker::initNet_term_helper(const frDesign* design,
   dNet->addFrNetTerm(term);
   auto dPin = std::make_unique<drPin>();
   dPin->setFrTerm(term);
-  const int pinAccessIdx = (inst) ? inst->getPinAccessIdx() : 0;
+  const int pinAccessIdx = inst ? inst->getPinAccessIdx() : 0;
   bool hasApAboveTopLayer = false;
   bool hasApInRoutingLayers = false;
   const auto& pins = trueTerm->getPins();
@@ -1353,7 +1351,7 @@ void FlexDRWorker::initNet_term_helper(const frDesign* design,
     const auto& pin = pins[pinIdx];
     frAccessPoint* prefAp = nullptr;
     if (inst) {
-      prefAp = (static_cast<frInstTerm*>(term)->getAccessPoints())[pinIdx];
+      prefAp = static_cast<frInstTerm*>(term)->getAccessPoints()[pinIdx];
     }
     if (!pin->hasPinAccess()) {
       continue;
@@ -1391,12 +1389,12 @@ void FlexDRWorker::initNet_term_helper(const frDesign* design,
       dAp->setValidAccess(ap->getAccess());
       if (ap->hasAccess(frDirEnum::U)) {
         // prefer UP via access over DOWN via access
-        if (!(ap->getViaDefs().empty())) {
-          dAp->setAccessViaDef(frDirEnum::U, &(ap->getViaDefs()));
+        if (!ap->getViaDefs().empty()) {
+          dAp->setAccessViaDef(frDirEnum::U, &ap->getViaDefs());
         }
       } else if (ap->hasAccess(frDirEnum::D)) {
-        if (!(ap->getViaDefs().empty())) {
-          dAp->setAccessViaDef(frDirEnum::D, &(ap->getViaDefs()));
+        if (!ap->getViaDefs().empty()) {
+          dAp->setAccessViaDef(frDirEnum::D, &ap->getViaDefs());
         }
       }
       if (getRouteBox().intersects(bp)) {
@@ -2579,7 +2577,7 @@ void FlexDRWorker::route_queue_update_from_marker(
       if (!fNet->getType().isSupply()) {
         movableAggressorNets.insert(fNet);
         if (getDRNets(fNet)) {
-          for (auto dNet : *(getDRNets(fNet))) {
+          for (auto dNet : *getDRNets(fNet)) {
             if (!canRipup(dNet)) {
               continue;
             }
@@ -2596,7 +2594,7 @@ void FlexDRWorker::route_queue_update_from_marker(
     for (auto& fNet : movableAggressorNets) {
       if (getDRNets(fNet)) {
         // int subNetIdx = -1;
-        for (auto dNet : *(getDRNets(fNet))) {
+        for (auto dNet : *getDRNets(fNet)) {
           // subNetIdx++;
           if (!canRipup(dNet)) {
             continue;
@@ -2648,7 +2646,7 @@ void FlexDRWorker::route_queue_update_from_marker(
         if (!fNet->getType().isSupply()) {
           if (getDRNets(fNet)) {
             // int subNetIdx = -1;
-            for (auto dNet : *(getDRNets(fNet))) {
+            for (auto dNet : *getDRNets(fNet)) {
               if (!canRipup(dNet)) {
                 continue;
               }
@@ -2690,7 +2688,7 @@ void FlexDRWorker::route_queue_update_from_marker(
       auto fNet = static_cast<frNet*>(aggressorOwner);
       if (!fNet->getType().isSupply()) {
         if (getDRNets(fNet)) {
-          for (auto dNet : *(getDRNets(fNet))) {
+          for (auto dNet : *getDRNets(fNet)) {
             if (!canRipup(dNet)) {
               continue;
             }
@@ -3303,7 +3301,7 @@ void FlexDRWorker::initMazeCost_minCut_helper(drNet* net, bool isAddPathCost)
       const odb::dbTransform xform = via->getTransform();
 
       const auto l1Num = via->getViaDef()->getLayer1Num();
-      const auto l1Fig = (via->getViaDef()->getLayer1Figs()[0].get());
+      const auto l1Fig = via->getViaDef()->getLayer1Figs()[0].get();
       odb::Rect l1Box = l1Fig->getBBox();
       xform.apply(l1Box);
       // A via reaching outside the grid has cost only on its layers in it.
@@ -3314,7 +3312,7 @@ void FlexDRWorker::initMazeCost_minCut_helper(drNet* net, bool isAddPathCost)
       }
 
       const auto l2Num = via->getViaDef()->getLayer2Num();
-      const auto l2Fig = (via->getViaDef()->getLayer2Figs()[0].get());
+      const auto l2Fig = via->getViaDef()->getLayer2Figs()[0].get();
       odb::Rect l2Box = l2Fig->getBBox();
       xform.apply(l2Box);
       if (gridGraph_.hasMazeZIdx(l2Num)) {
@@ -3376,8 +3374,9 @@ void FlexDRWorker::init(const frDesign* design)
   }
   initGridGraph(design);
   initMazeIdx();
-  std::unique_ptr<FlexGCWorker> gcWorker = std::make_unique<FlexGCWorker>(
-      design->getTech(), logger_, router_cfg_, &gc_ctx_);
+  std::unique_ptr<drc::FlexGCWorker> gcWorker
+      = std::make_unique<drc::FlexGCWorker>(
+          design->getTech(), logger_, makeGCOptions(*router_cfg_), &gc_ctx_);
   gcWorker->setRouteBox(getRouteBox());
   gcWorker->init(design);
   gcWorker->setEnableSurgicalFix(true);

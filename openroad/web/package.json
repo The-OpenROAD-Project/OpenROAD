@@ -13,11 +13,11 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@types/leaflet": "1.9.22",
+    "@types/leaflet": "1.9.23",
     "@types/three": "0.187.0",
-    "eslint": "10.16.0",
+    "eslint": "10.17.0",
     "globals": "17.15.0",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.72.1"
+    "typescript-eslint": "8.76.0"
   }
 }

@@ -12,14 +12,14 @@
 set metrics_dir [file dirname [file normalize [info script]]]
 source [file join $metrics_dir "flow_metrics.tcl"]
 
-foreach var {METRICS_FILE METRICS_LIMITS_FILE} {
+foreach var {TEST_NAME METRICS_FILE METRICS_LIMITS_FILE} {
   if { ![info exists ::env($var)] || $::env($var) == "" } {
     puts "Error: $var is not set."
     exit 1
   }
 }
 
-set result [compare_metrics_files $::env(METRICS_FILE) \
+set result [compare_metrics_files $::env(TEST_NAME) $::env(METRICS_FILE) \
   $::env(METRICS_LIMITS_FILE)]
 if { $result != "pass" } {
   puts "Metrics do not satisfy limits: $result"
