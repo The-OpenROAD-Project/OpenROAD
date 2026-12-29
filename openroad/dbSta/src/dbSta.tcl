@@ -167,12 +167,14 @@ define_cmd_args "check_ip" {
   [-master master_name]
   [-all]
   [-max_polygons count]
+  [-max_transition time]
+  [-max_capacitance cap]
   [-verbose]
 }
 
 proc check_ip { args } {
   parse_key_args "check_ip" args \
-    keys {-master -max_polygons} \
+    keys {-master -max_polygons -max_transition -max_capacitance} \
     flags {-all -verbose}
 
   set master_name ""
@@ -192,9 +194,32 @@ proc check_ip { args } {
     sta::check_positive_integer "-max_polygons" $max_polygons
   }
 
+  # Zero means derive the limit from the loaded Liberty libraries.
+  set max_transition 0.0
+  if { [info exists keys(-max_transition)] } {
+    set max_transition $keys(-max_transition)
+    check_ip_limit "-max_transition" $max_transition
+    set max_transition [sta::time_ui_sta $max_transition]
+  }
+
+  set max_capacitance 0.0
+  if { [info exists keys(-max_capacitance)] } {
+    set max_capacitance $keys(-max_capacitance)
+    check_ip_limit "-max_capacitance" $max_capacitance
+    set max_capacitance [sta::capacitance_ui_sta $max_capacitance]
+  }
+
   set verbose [info exists flags(-verbose)]
 
-  return [sta::check_ip_cmd $master_name $check_all $max_polygons $verbose]
+  return [sta::check_ip_cmd $master_name $check_all $max_polygons \
+    $max_transition $max_capacitance $verbose]
+}
+
+proc check_ip_limit { key value } {
+  sta::check_positive_float $key $value
+  if { $value == 0.0 } {
+    utl::error CHK 9 "$key must be greater than 0."
+  }
 }
 
 # namespace
