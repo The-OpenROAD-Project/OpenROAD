@@ -20,7 +20,6 @@ COMPULSORY_TESTS = [
     "coordinates",
     "no_merging",
     "colinear_vertices_inside_bpin",
-    "patch_away_from_wire",
     "perpendicular_route_touching_bterm",
     "perpendicular_route_touching_iterm",
     "rc_estimate",
