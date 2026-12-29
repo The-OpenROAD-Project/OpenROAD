@@ -116,16 +116,16 @@ Cannot meet the target required times (1.00). Continue anyway.
 The number of nodes on the critical paths =     33  (29.20 %)
 The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
 Cannot meet the target required times (1.00). Continue anyway.
-[-379.203, -317.460): ******************************************** (16)
-[-317.460, -255.717):  (0)
-[-255.717, -193.974): *** (1)
-[-193.974, -132.231): ************************************************** (18)
-[-132.231,  -70.488): ************** (5)
-[ -70.488,   -8.746): ************** (5)
-[  -8.746,   52.997): *** (1)
-[  52.997,  114.740): ****** (2)
-[ 114.740,  176.483): *** (1)
-[ 176.483,  238.226]: ******** (3)
+[-379.055, -317.327): ******************************************** (16)
+[-317.327, -255.599):  (0)
+[-255.599, -193.871): *** (1)
+[-193.871, -132.143): ************************************************** (18)
+[-132.143,  -70.414): ************** (5)
+[ -70.414,   -8.686): ************** (5)
+[  -8.686,   53.042): *** (1)
+[  53.042,  114.770): ****** (2)
+[ 114.770,  176.498): *** (1)
+[ 176.498,  238.226]: ******** (3)
 Cell type report:                       Count       Area
   Buffer                                   21       1.44
   Inverter                                125       5.58
@@ -145,30 +145,30 @@ Corner: slow
    0.00    0.00   clock core_clock (rise edge)
    0.00    0.00   clock network delay (ideal)
    0.00    0.00 ^ dpath/b_reg/out[7]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_R)
-  71.10   71.10 v dpath/b_reg/out[7]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_R)
-  28.85   99.95 ^ dpath/b_reg/_061_/Y (INVx1_ASAP7_75t_R)
-  18.18  118.14 v dpath/a_lt_b/_069_/Y (INVx1_ASAP7_75t_R)
-  58.73  176.87 v dpath/a_lt_b/_105_/SN (HAxp5_ASAP7_75t_R)
-  53.54  230.41 v dpath/a_lt_b/cut_34/Y (OR2x4_ASAP7_75t_R)
-  18.63  249.04 ^ dpath/a_lt_b/cut_38/Y (NOR2xp33_ASAP7_75t_R)
-  18.81  267.86 v dpath/a_lt_b/cut_39/Y (NOR2xp33_ASAP7_75t_R)
-  22.67  290.53 ^ dpath/a_lt_b/cut_40/Y (NOR2xp33_ASAP7_75t_R)
-  38.49  329.02 ^ dpath/a_lt_b/cut_41/Y (OR2x4_ASAP7_75t_R)
-  13.85  342.87 v dpath/a_lt_b/cut_42/Y (NAND2xp33_ASAP7_75t_R)
-  62.07  404.94 v dpath/a_lt_b/_102_/Y (OA211x2_ASAP7_75t_R)
-  24.89  429.83 ^ ctrl/cut_0/Y (INVxp33_ASAP7_75t_R)
-  45.79  475.62 ^ ctrl/_14_/Y (AND3x1_ASAP7_75t_R)
-  17.37  492.99 v dpath/a_mux/_66_/Y (INVx1_ASAP7_75t_R)
- 121.20  614.19 v dpath/a_mux/_70_/SN (HAxp5_ASAP7_75t_R)
-  43.57  657.75 ^ dpath/a_mux/cut_92/Y (INVxp33_ASAP7_75t_R)
-  60.27  718.02 ^ dpath/a_mux/cut_93/Y (HB1xp67_ASAP7_75t_R)
-  27.77  745.79 v dpath/a_mux/cut_111/Y (NOR2xp33_ASAP7_75t_R)
-  27.93  773.72 ^ dpath/a_mux/cut_113/Y (NAND2xp33_ASAP7_75t_R)
-  34.62  808.34 ^ dpath/a_mux/_65_/Y (OA21x2_ASAP7_75t_R)
-  13.59  821.93 v dpath/a_reg/cut_293/Y (NAND2xp33_ASAP7_75t_R)
-  27.48  849.41 ^ dpath/a_reg/cut_295/Y (NAND2xp33_ASAP7_75t_R)
-   0.00  849.41 ^ dpath/a_reg/out[0]$_DFFE_PP_/D (DFFHQNx1_ASAP7_75t_R)
-         849.41   data arrival time
+  70.93   70.93 v dpath/b_reg/out[7]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_R)
+  28.85   99.78 ^ dpath/b_reg/_061_/Y (INVx1_ASAP7_75t_R)
+  18.20  117.98 v dpath/a_lt_b/_069_/Y (INVx1_ASAP7_75t_R)
+  58.74  176.72 v dpath/a_lt_b/_105_/SN (HAxp5_ASAP7_75t_R)
+  53.54  230.26 v dpath/a_lt_b/cut_34/Y (OR2x4_ASAP7_75t_R)
+  18.63  248.90 ^ dpath/a_lt_b/cut_38/Y (NOR2xp33_ASAP7_75t_R)
+  18.81  267.71 v dpath/a_lt_b/cut_39/Y (NOR2xp33_ASAP7_75t_R)
+  22.67  290.38 ^ dpath/a_lt_b/cut_40/Y (NOR2xp33_ASAP7_75t_R)
+  38.49  328.87 ^ dpath/a_lt_b/cut_41/Y (OR2x4_ASAP7_75t_R)
+  13.85  342.72 v dpath/a_lt_b/cut_42/Y (NAND2xp33_ASAP7_75t_R)
+  62.07  404.79 v dpath/a_lt_b/_102_/Y (OA211x2_ASAP7_75t_R)
+  24.89  429.68 ^ ctrl/cut_0/Y (INVxp33_ASAP7_75t_R)
+  45.79  475.47 ^ ctrl/_14_/Y (AND3x1_ASAP7_75t_R)
+  17.37  492.84 v dpath/a_mux/_66_/Y (INVx1_ASAP7_75t_R)
+ 121.20  614.04 v dpath/a_mux/_70_/SN (HAxp5_ASAP7_75t_R)
+  43.57  657.61 ^ dpath/a_mux/cut_92/Y (INVxp33_ASAP7_75t_R)
+  60.27  717.87 ^ dpath/a_mux/cut_93/Y (HB1xp67_ASAP7_75t_R)
+  27.77  745.65 v dpath/a_mux/cut_111/Y (NOR2xp33_ASAP7_75t_R)
+  27.93  773.57 ^ dpath/a_mux/cut_113/Y (NAND2xp33_ASAP7_75t_R)
+  34.62  808.19 ^ dpath/a_mux/_65_/Y (OA21x2_ASAP7_75t_R)
+  13.59  821.78 v dpath/a_reg/cut_293/Y (NAND2xp33_ASAP7_75t_R)
+  27.48  849.26 ^ dpath/a_reg/cut_295/Y (NAND2xp33_ASAP7_75t_R)
+   0.00  849.26 ^ dpath/a_reg/out[0]$_DFFE_PP_/D (DFFHQNx1_ASAP7_75t_R)
+         849.26   data arrival time
 
  500.00  500.00   clock core_clock (rise edge)
    0.00  500.00   clock network delay (ideal)
@@ -178,13 +178,13 @@ Corner: slow
          470.21   data required time
 ---------------------------------------------------------
          470.21   data required time
-        -849.41   data arrival time
+        -849.26   data arrival time
 ---------------------------------------------------------
-        -379.20   slack (VIOLATED)
+        -379.05   slack (VIOLATED)
 
 
-wns max -379.20
-tns max -9595.46
+wns max -379.05
+tns max -9649.22
 Derived GENLIB library "asap7sc7p5t_AO_RVT_SS_nldm_211120" with 169 gates.
 [WARNING RMP-1032] Logic cut is empty after extraction, nothing to do.
 The number of nodes on the critical paths =      0  ( -nan %)
@@ -210,16 +210,16 @@ Cannot meet the target required times (1.00). Continue anyway.
 The number of nodes on the critical paths =    101  (66.45 %)
 The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
 Cannot meet the target required times (1.00). Continue anyway.
-[-378.141, -316.504): ****************************************** (16)
-[-316.504, -254.868):  (0)
-[-254.868, -193.231):  (0)
-[-193.231, -131.594): ************************************************** (19)
-[-131.594,  -69.958): ******** (3)
-[ -69.958,   -8.321): ****************** (7)
-[  -8.321,   53.316): *** (1)
-[  53.316,  114.952): ***** (2)
-[ 114.952,  176.589): *** (1)
-[ 176.589,  238.226]: ******** (3)
+[-377.993, -316.371): ****************************************** (16)
+[-316.371, -254.749):  (0)
+[-254.749, -193.127):  (0)
+[-193.127, -131.505): ************************************************** (19)
+[-131.505,  -69.884): ******** (3)
+[ -69.884,   -8.262): ****************** (7)
+[  -8.262,   53.360): *** (1)
+[  53.360,  114.982): ***** (2)
+[ 114.982,  176.604): *** (1)
+[ 176.604,  238.226]: ******** (3)
 Cell type report:                       Count       Area
   Buffer                                   21       1.44
   Inverter                                128       5.72
@@ -239,30 +239,30 @@ Corner: slow
    0.00    0.00   clock core_clock (rise edge)
    0.00    0.00   clock network delay (ideal)
    0.00    0.00 ^ dpath/b_reg/out[7]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_R)
-  71.10   71.10 v dpath/b_reg/out[7]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_R)
-  28.85   99.95 ^ dpath/b_reg/_061_/Y (INVx1_ASAP7_75t_R)
-  18.18  118.14 v dpath/a_lt_b/_069_/Y (INVx1_ASAP7_75t_R)
-  58.73  176.87 v dpath/a_lt_b/_105_/SN (HAxp5_ASAP7_75t_R)
-  53.54  230.41 v dpath/a_lt_b/cut_726/Y (OR2x4_ASAP7_75t_R)
-  18.63  249.04 ^ dpath/a_lt_b/cut_730/Y (NOR2xp33_ASAP7_75t_R)
-  18.81  267.86 v dpath/a_lt_b/cut_731/Y (NOR2xp33_ASAP7_75t_R)
-  22.67  290.53 ^ dpath/a_lt_b/cut_732/Y (NOR2xp33_ASAP7_75t_R)
-  38.49  329.02 ^ dpath/a_lt_b/cut_733/Y (OR2x4_ASAP7_75t_R)
-  13.85  342.87 v dpath/a_lt_b/cut_734/Y (NAND2xp33_ASAP7_75t_R)
-  62.07  404.94 v dpath/a_lt_b/_102_/Y (OA211x2_ASAP7_75t_R)
-  24.89  429.83 ^ ctrl/cut_692/Y (INVxp33_ASAP7_75t_R)
-  45.79  475.62 ^ ctrl/_14_/Y (AND3x1_ASAP7_75t_R)
-  17.37  492.99 v dpath/a_mux/_66_/Y (INVx1_ASAP7_75t_R)
- 121.20  614.19 v dpath/a_mux/_70_/SN (HAxp5_ASAP7_75t_R)
-  43.57  657.75 ^ dpath/a_mux/cut_784/Y (INVxp33_ASAP7_75t_R)
-  60.27  718.02 ^ dpath/a_mux/cut_785/Y (HB1xp67_ASAP7_75t_R)
-  27.77  745.79 v dpath/a_mux/cut_803/Y (NOR2xp33_ASAP7_75t_R)
-  27.93  773.72 ^ dpath/a_mux/cut_805/Y (NAND2xp33_ASAP7_75t_R)
-  34.62  808.34 ^ dpath/a_mux/_65_/Y (OA21x2_ASAP7_75t_R)
-  13.82  822.17 v dpath/a_reg/cut_986/Y (NAND2xp33_ASAP7_75t_R)
-  26.16  848.32 ^ dpath/a_reg/cut_987/Y (NAND2xp33_ASAP7_75t_R)
-   0.00  848.32 ^ dpath/a_reg/out[0]$_DFFE_PP_/D (DFFHQNx1_ASAP7_75t_R)
-         848.32   data arrival time
+  70.93   70.93 v dpath/b_reg/out[7]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_R)
+  28.85   99.78 ^ dpath/b_reg/_061_/Y (INVx1_ASAP7_75t_R)
+  18.20  117.98 v dpath/a_lt_b/_069_/Y (INVx1_ASAP7_75t_R)
+  58.74  176.72 v dpath/a_lt_b/_105_/SN (HAxp5_ASAP7_75t_R)
+  53.54  230.26 v dpath/a_lt_b/cut_726/Y (OR2x4_ASAP7_75t_R)
+  18.63  248.90 ^ dpath/a_lt_b/cut_730/Y (NOR2xp33_ASAP7_75t_R)
+  18.81  267.71 v dpath/a_lt_b/cut_731/Y (NOR2xp33_ASAP7_75t_R)
+  22.67  290.38 ^ dpath/a_lt_b/cut_732/Y (NOR2xp33_ASAP7_75t_R)
+  38.49  328.87 ^ dpath/a_lt_b/cut_733/Y (OR2x4_ASAP7_75t_R)
+  13.85  342.72 v dpath/a_lt_b/cut_734/Y (NAND2xp33_ASAP7_75t_R)
+  62.07  404.79 v dpath/a_lt_b/_102_/Y (OA211x2_ASAP7_75t_R)
+  24.89  429.68 ^ ctrl/cut_692/Y (INVxp33_ASAP7_75t_R)
+  45.79  475.47 ^ ctrl/_14_/Y (AND3x1_ASAP7_75t_R)
+  17.37  492.84 v dpath/a_mux/_66_/Y (INVx1_ASAP7_75t_R)
+ 121.20  614.04 v dpath/a_mux/_70_/SN (HAxp5_ASAP7_75t_R)
+  43.57  657.61 ^ dpath/a_mux/cut_784/Y (INVxp33_ASAP7_75t_R)
+  60.27  717.87 ^ dpath/a_mux/cut_785/Y (HB1xp67_ASAP7_75t_R)
+  27.77  745.65 v dpath/a_mux/cut_803/Y (NOR2xp33_ASAP7_75t_R)
+  27.93  773.57 ^ dpath/a_mux/cut_805/Y (NAND2xp33_ASAP7_75t_R)
+  34.62  808.19 ^ dpath/a_mux/_65_/Y (OA21x2_ASAP7_75t_R)
+  13.82  822.02 v dpath/a_reg/cut_986/Y (NAND2xp33_ASAP7_75t_R)
+  26.16  848.18 ^ dpath/a_reg/cut_987/Y (NAND2xp33_ASAP7_75t_R)
+   0.00  848.18 ^ dpath/a_reg/out[0]$_DFFE_PP_/D (DFFHQNx1_ASAP7_75t_R)
+         848.18   data arrival time
 
  500.00  500.00   clock core_clock (rise edge)
    0.00  500.00   clock network delay (ideal)
@@ -272,10 +272,10 @@ Corner: slow
          470.18   data required time
 ---------------------------------------------------------
          470.18   data required time
-        -848.32   data arrival time
+        -848.18   data arrival time
 ---------------------------------------------------------
-        -378.14   slack (VIOLATED)
+        -377.99   slack (VIOLATED)
 
 
-wns max -378.14
-tns max -9455.43
+wns max -377.99
+tns max -9508.78
