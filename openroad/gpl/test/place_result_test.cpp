@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <iterator>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -271,6 +272,27 @@ TEST_F(PlaceResultTest, IncrementalRecoversFromAFirstPhaseDivergence)
   for (odb::dbInst* inst : block_->getInsts()) {
     EXPECT_TRUE(inst->isPlaced()) << inst->getName();
   }
+}
+
+// A region without boundaries covers the whole core, so it neither moves its
+// cells out of the core nor stacks them on one point.
+TEST_F(PlaceResultTest, InitialPlaceSpreadsCellsOfARegionWithoutBoundaries)
+{
+  odb::dbRegion* region = odb::dbRegion::create(block_, "no_boundary");
+  odb::dbGroup* group = odb::dbGroup::create(region, "no_boundary");
+  for (odb::dbInst* inst : block_->getInsts()) {
+    group->addInst(inst);
+  }
+  replace_.doInitialPlace(1, PlaceOptions());
+
+  const odb::Rect core = block_->getCoreArea();
+  std::set<odb::Point> centers;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    const odb::Rect box = inst->getBBox()->getBox();
+    EXPECT_TRUE(core.overlaps(box)) << inst->getName();
+    centers.emplace(box.xCenter(), box.yCenter());
+  }
+  EXPECT_GT(centers.size(), 1);
 }
 
 TEST_F(PlaceResultTest, NoPlaceableInstancesGivesAnEmptyResult)

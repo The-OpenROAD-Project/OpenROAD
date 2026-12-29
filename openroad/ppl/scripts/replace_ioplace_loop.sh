@@ -26,7 +26,6 @@ outputdir="$8"
 defName="$9"
 hasIoPlace="${10}"
 
-# Directory used to save the parcial DEFs of each iteration
 runDir="runLoop"
 replaceOutDir="${outputdir}/replace"
 ioplaceOutDir="${outputdir}/ioplace"
@@ -68,9 +67,7 @@ then
         mv out.def ${runDir}/${defName}.def
 fi
 
-# Main loop
 replaceExperimentDir="${replaceOutDir}/etc/${defName}/experiment"
-# do n iterations (user input)
 for j in $(seq 0 "${iterations}")
 do
         echo "----Iteration $j"
@@ -79,9 +76,7 @@ do
         replaceExperimentDEF=${j}/${defName}_final.def
 
         echo "--------Running RePlAce"
-        # Run RePlAce to generate a placed DEF
-              
-        #first iteration uses '-fast' flag for RePlAce and the input DEF
+        # First iteration uses -fast with the input DEF.
         if [[ "${j}" == 0 ]] 
         then
                 echo "------------Creating initial def with '-fast' flag"
@@ -127,7 +122,6 @@ do
         fi
 
         echo "--------Running ioPlacer"
-        # Run ioPlacer to place the IO pins for the placed DEF
         ioLogFile="${logsFolder}/ioPlacer_test${i}_it${j}.log"
               
         "$ioBin" \

@@ -62,16 +62,12 @@ COMPULSORY_TESTS = [
 
 ALL_TESTS = COMPULSORY_TESTS
 
-# Self-checking: the script reports pass/fail, no golden log.
 PASSFAIL_TESTS = [
     "rerun1",
 ]
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "Nangate45/Nangate45.lef",
         "Nangate45/Nangate45_tech.lef",

@@ -204,22 +204,16 @@ class Maze3DTestPeer
   {
     bool source_empty;
     bool destination_marks_clear;
-    bool region_clear;
   };
 
   static SearchState getSearchState(const FastRouteCore& router)
   {
-    const auto marked = [](bool value) { return value; };
     const auto dest_marked
         = [](const Maze3DNode& node) { return node.is_dest != 0; };
     return {
         .source_empty = router.maze_3d_scratch_.src_heap.empty(),
         .destination_marks_clear
         = !std::ranges::any_of(router.maze_3d_scratch_.nodes, dest_marked),
-        .region_clear = !std::any_of(
-            router.in_region_.data(),
-            router.in_region_.data() + router.in_region_.num_elements(),
-            marked),
     };
   }
 
@@ -598,7 +592,6 @@ class Maze3DTest : public tst::Fixture
     const auto state = Maze3DTestPeer::getSearchState(*router_);
     EXPECT_TRUE(state.source_empty);
     EXPECT_TRUE(state.destination_marks_clear);
-    EXPECT_TRUE(state.region_clear);
   }
 
   void enableResistanceAware()

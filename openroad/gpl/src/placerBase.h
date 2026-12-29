@@ -431,7 +431,7 @@ class PlacerBase
   utl::Logger* log_ = nullptr;
 
   Die die_;
-  int64_t region_area_;
+  int64_t region_area_ = 0;
   odb::Rect region_bbox_;
 
   std::vector<Instance> instStor_;

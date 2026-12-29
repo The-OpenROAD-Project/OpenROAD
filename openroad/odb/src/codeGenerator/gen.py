@@ -29,7 +29,6 @@ from field_types import ScalarType, make_field_type
 from parser import Parser
 from schema_models import Field, Enum, Struct, Class, Relation, Schema
 
-# map types to their header if it isn't equal to their name
 STD_TYPE_HDR = {
     "int16_t": "cstdint",
     "uint32_t": "cstdint",
@@ -120,22 +119,17 @@ def _normalize_bits(field: Field, klass: Class, flags_struct: Struct) -> int:
 
 def _add_type_includes(field: Field, klass: Class) -> None:
     """Add system headers required by the field's std/cstdint type."""
-    # The header is always needed in the .h (the field is declared there). The
-    # .cpp only references the type by name when a body is emitted for it (cmp,
-    # serial, or get); a fully-suppressed field (e.g. an alignment pad) does
-    # not, so adding the include to the .cpp would trip include-cleaner.
+    # Omit .cpp includes for fully-suppressed fields to satisfy include-cleaner.
     cpp_emits_type = not (
         "no-cmp" in field.flags
         and "no-serial" in field.flags
         and "no-get" in field.flags
     )
-    # Handle types from <cstdint> that are also in the global namespace (eg uint32_t)
     hdr = STD_TYPE_HDR.get(field.type)
     if hdr:
         klass.h_sys_includes.append(hdr)
-        # A scalar type is spelled in the .cpp only by a getter or setter;
-        # comparison and serializer bodies use the field without naming it.
-        # This runs before "private" expands to no-get and no-set.
+        # Scalar types are spelled in .cpp only by getters/setters; runs before
+        # "private" expands to no-get/no-set.
         private = "private" in field.flags
         spelled = not (
             (private or "no-get" in field.flags)
@@ -195,9 +189,7 @@ def _assign_name_and_components(field: Field, klass: Class) -> None:
         field.functional_name = get_functional_name(field.name)
         field.components = components(klass.structs, field.name, field.type)
 
-    # A field flagged for ordering must resolve to at least one comparison
-    # component; otherwise its operator< term is silently dropped (see the
-    # dbAccessType::Value regression that motivated treating enums as leaves).
+    # Guard against silently dropping an operator< term on cmpgt fields.
     if "cmpgt" in field.flags and not field.components:
         raise ValueError(
             f"{klass.name}.{field.name} ({field.type}) is flagged 'cmpgt' but "
@@ -222,8 +214,7 @@ def _finalize_hash_table(field: Field) -> None:
     if field.isHashTable:
         if "no-set" not in field.flags:
             field.flags.append("no-set")
-        # setterArgumentType is e.g. "dbTechLayerCutClassRule*"; [2:-1] drops the
-        # "db" prefix and the "*" suffix to form "findTechLayerCutClassRule".
+        # Strip leading "db" and trailing "*" from setterArgumentType.
         field.getterFunctionName = (
             f"find{field.setterArgumentType[2:-1]}" if field.setterArgumentType else ""
         )
@@ -231,7 +222,6 @@ def _finalize_hash_table(field: Field) -> None:
 
 def _mark_destructor_needs(field: Field, klass: Class) -> None:
     """Flag the class for a non-default destructor when a field needs freeing."""
-    # Char-pointer name_ fields are freed in the destructor (unless opted out).
     needs_free = (
         field.kind is not None
         and field.kind.needs_free(field.name)
@@ -254,9 +244,7 @@ def add_field_attributes(
     so the call order must be preserved.
     """
     flag_num_bits = _normalize_bits(field, klass, flags_struct)
-    # Classify the field into its typed kind; the storage-kind properties on Field
-    # (setterArgumentType, getterReturnType, ...) derive from it. Requires field.bits
-    # resolved by _normalize_bits and reads the table/parent inputs.
+    # Must run after _normalize_bits resolves field.bits.
     field.kind = make_field_type(field, schema)
     _add_type_includes(field, klass)
     _apply_argument_and_visibility(field)
@@ -284,7 +272,6 @@ def add_bitfield_flags(klass: Class, flag_num_bits: int, flags_struct: Struct) -
             bits=spare_bits,
             flags=["no-cmp", "no-set", "no-get", "no-serial"],
         )
-        # Padding-only member; never accessed or serialized individually.
         spare_bits_field.kind = ScalarType("uint32_t")
         total_num_bits += spare_bits
         flags_struct.fields.append(spare_bits_field)
@@ -300,8 +287,6 @@ def add_bitfield_flags(klass: Class, flag_num_bits: int, flags_struct: Struct) -
             numBits=total_num_bits,
             flags=["no-cmp", "no-set", "no-get", "no-serial"],
         )
-        # The aggregate flags struct is a plain stored member (no accessors); it is
-        # handled by the bitFields branches in the templates.
         flags_field.kind = ScalarType(flags_struct.name)
         klass.fields.insert(0, flags_field)
 
@@ -377,9 +362,6 @@ def preprocess_klass(klass: Class) -> None:
     add_include(klass, "dbObjectType", "odb/dbObject.h", cpp=True)
     add_include(klass, "tuple", "tuple", sys=True)
 
-    # Owned tables are constructed in the class constructor. The member type and
-    # table_base_type come from the field's TableType kind (field.member_decl /
-    # field.table_base_type); here we set the constructor initializer.
     for field in klass.fields:
         if field.table:
             field.default = field.kind.default_expr(klass.name)
@@ -421,8 +403,6 @@ class ODBGenerator:
         """Derive all generated attributes on the schema's classes and fields."""
         generate_relations(schema)
 
-        # All enum type names (schema-declared + external) used to keep enums
-        # passed by value in is_set_by_ref().
         schema.enum_type_names = set(schema.extern_enums) | {
             e.name for klass in schema.classes for e in klass.enums
         }
@@ -440,8 +420,6 @@ class ODBGenerator:
 
             add_bitfield_flags(klass, flag_num_bits, flags_struct)
 
-            # Struct members (e.g. JSON-defined public structs) also need a kind so
-            # the templates can query it uniformly; they are never tables.
             for struct in klass.structs:
                 for field in struct.fields:
                     if field.kind is None:
@@ -451,7 +429,6 @@ class ODBGenerator:
                 if "odb/db.h" not in klass.h_includes:
                     klass.h_includes.append("odb/db.h")
 
-            # Hash handling
             hash_value = int(klass.hash, 16) if klass.hash else fnv1a_32(klass.name)
             if hash_value in hash_dict:
                 raise ValueError(
@@ -471,7 +448,6 @@ class ODBGenerator:
 
         for field in klass.fields:
             if field.bitFields:
-                # Bitfields are in the first struct (flags_)
                 flags_struct = klass.structs[0]
                 for inner in flags_struct.fields:
                     if "no-cmp" not in inner.flags:
@@ -510,7 +486,6 @@ class ODBGenerator:
 
         to_be_merged = []
 
-        # Generate Class files
         for klass in schema.classes:
             for template_base in ["impl.h", "impl.cpp"]:
                 template_file = f"{template_base}.jinja"
@@ -520,7 +495,6 @@ class ODBGenerator:
                 )
                 to_be_merged.append(out_name)
 
-        # Generate General files
         general_templates = [
             "db.h",
             "dbObject.h",
@@ -532,7 +506,6 @@ class ODBGenerator:
             self._render_to_file(template_file, template_base, schema=schema)
             to_be_merged.append(template_base)
 
-        # Generate Iterator files
         for itr in schema.iterators:
             for template_base in ["itr.h", "itr.cpp"]:
                 template_file = f"{template_base}.jinja"
@@ -540,7 +513,6 @@ class ODBGenerator:
                 self._render_to_file(template_file, out_name, itr=itr, schema=schema)
                 to_be_merged.append(out_name)
 
-        # Merge and Format
         self._merge_files(to_be_merged)
 
         with open(self.generated_dir / "final.json", "w") as f:
