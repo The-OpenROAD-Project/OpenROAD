@@ -341,7 +341,7 @@ TEST_F(FanoutIndexTest, HandlesUnorderedLastObjectDeadDupAndInvalid)
   // Metadata-only edit bumps revision and marks the index stale.
   {
     Editor e(*m);
-    e.setName(dup_reader, design_.names().intern("renamed_dup"));
+    e.setNetName(dup_reader, design_.names().intern("renamed_dup"));
     ASSERT_TRUE(e.commit(design_).ok());
   }
   EXPECT_FALSE(index.isCurrent());

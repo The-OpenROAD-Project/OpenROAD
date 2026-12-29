@@ -1,0 +1,10 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0227] LEF file: nangate_edge_via_stack/edge_macros.lef, created 2 library cells
+[INFO ODB-0128] Design: single_port
+[INFO ODB-0131]     Created 1 components and 2 component-terminals.
+[INFO ODB-0303] The initial 25 rows (7350 sites) were cut with 1 shapes for a total of 25 rows (6710 sites).
+[INFO PDN-0001] Inserting grid: Core
+[INFO PDN-0001] Inserting grid: edge_pins - u_macro
+No differences found.
+[INFO PSM-0040] All shapes on net VDD are connected.
+[INFO PSM-0040] All shapes on net VSS are connected.

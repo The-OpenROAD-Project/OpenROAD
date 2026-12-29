@@ -27,7 +27,7 @@ class frFig : public frBlockObject
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & boost::serialization::base_object<frBlockObject>(*this);
+    ar& boost::serialization::base_object<frBlockObject>(*this);
   }
 
   friend class boost::serialization::access;
@@ -56,7 +56,7 @@ class frConnFig : public frFig
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & boost::serialization::base_object<frFig>(*this);
+    ar& boost::serialization::base_object<frFig>(*this);
   }
 
   friend class boost::serialization::access;
@@ -94,7 +94,7 @@ class frPinFig : public frConnFig
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & boost::serialization::base_object<frConnFig>(*this);
+    ar& boost::serialization::base_object<frConnFig>(*this);
   }
 
   friend class boost::serialization::access;

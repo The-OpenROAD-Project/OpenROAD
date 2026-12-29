@@ -18,12 +18,6 @@ default_args = argparse.Namespace(
 )
 
 
-# ---------------------------------------------------------------------------
-# Mock helpers – simulate the in-memory element lists that the real TCL
-# scripts would operate on.
-# ---------------------------------------------------------------------------
-
-
 def _make_mock_perform_step(debugger):
     """Return a perform_step replacement that operates on in-memory lists."""
 
@@ -33,13 +27,11 @@ def _make_mock_perform_step(debugger):
         if cut_index == -1:
             return mock_self.error_string, before_cuts
 
-        # Simulate cut_db: remove a slice of elements.
         num_elms = mock_self.get_num_elms()
         cuts = mock_self.get_cuts()
         start = num_elms * cut_index // cuts
         end = num_elms * (cut_index + 1) // cuts
 
-        # Save state so we can roll back if the error disappears.
         mock_self._saved_insts = list(mock_self._insts)
         mock_self._saved_nets = list(mock_self._nets)
 
@@ -55,7 +47,6 @@ def _make_mock_perform_step(debugger):
         if mock_self.check_error(mock_self._insts, mock_self._nets):
             return mock_self.error_string, after_cuts
 
-        # Roll back – error not reproduced with this cut.
         mock_self._insts = mock_self._saved_insts
         mock_self._nets = mock_self._saved_nets
         mock_self.num_insts = len(mock_self._insts)
@@ -111,10 +102,6 @@ class TestWhittle(TestCase):
 
         self.mock_perform_step.side_effect = _make_mock_perform_step(self.whittler)
         self.mock_prepare_new_step.side_effect = lambda self_: None
-
-    # ------------------------------------------------------------------
-    # Test cases
-    # ------------------------------------------------------------------
 
     def test_pruned_to_one(self):
         error_insts = [5]

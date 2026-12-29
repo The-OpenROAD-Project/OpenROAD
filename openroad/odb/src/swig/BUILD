@@ -102,9 +102,7 @@ cc_library(
     ],
 )
 
-# Standalone Tcl shell with only the odb module loaded.
-# stub.cpp supplies a null ord::OpenRoad::openRoad() so the full OpenROAD
-# application is not linked.
+# Standalone odb Tcl shell; stub.cpp supplies a null OpenRoad singleton.
 cc_binary(
     name = "odbtcl",
     srcs = [

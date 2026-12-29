@@ -5,9 +5,8 @@ exec tclsh $0 ${1+"$@"}
 ## SPDX-License-Identifier: BSD-3-Clause
 ## Copyright (c) 2019-2026, The OpenROAD Authors
 
-# Usage: save_flow_metrics | test1 [test2...]
+# Usage: save_flow_metrics_limits | test1 [test2...]
 
-# Directory containing tests.
 set test_dir [file dirname [file normalize [info script]]]
 set openroad_dir [file dirname $test_dir]
 

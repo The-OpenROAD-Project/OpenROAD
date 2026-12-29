@@ -4,9 +4,11 @@
 #pragma once
 
 #include <map>
+#include <optional>
 #include <set>
 
 #include "frBaseTypes.h"
+#include "odb/geom.h"
 
 namespace drt {
 class frBlockObject
@@ -27,11 +29,13 @@ class frBlockObject
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & id_;
+    ar & id_;
   }
 
   friend class boost::serialization::access;
 };
+
+std::optional<odb::Point> getOwnershipAnchor(const frBlockObject* obj);
 
 namespace internal {
 // Don't use directly, use the sets below

@@ -39,6 +39,7 @@
 #include "sta/MinMax.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/PowerClass.hh"
+#include "sta/Scene.hh"
 #include "sta/Sdc.hh"
 #include "utl/Logger.h"
 #include "utl/timer.h"
@@ -1688,29 +1689,6 @@ IRSolver::Power IRSolver::buildNodeCurrentMap(
     }
   }
 
-  for (const auto& [inst, powers] : user_powers_) {
-    auto find_inst = inst_nodes.find(inst);
-    if (find_inst == inst_nodes.end()) {
-      continue;
-    }
-
-    auto find_power = powers.find(corner);
-    if (find_power == powers.end()) {
-      find_power = powers.find(nullptr);
-    }
-
-    if (find_power == powers.end()) {
-      continue;
-    }
-
-    instance_powers[inst] = find_power->second;
-    const Current current = find_power->second / power_voltage;
-    const auto& nodes = find_inst->second;
-    for (auto* node : nodes) {
-      currents[node] += current / nodes.size();
-    }
-  }
-
   Power total_power = 0.0;
   for (const auto& [inst, power] : instance_powers) {
     total_power += power;
@@ -2328,6 +2306,16 @@ odb::PtrMap<odb::dbInst, IRSolver::Power> IRSolver::getInstancePower(
     }
   }
 
+  for (const auto& [inst, user_power] : user_powers_) {
+    auto power = user_power.find(corner);
+    if (power == user_power.end()) {
+      power = user_power.find(nullptr);
+    }
+    if (power != user_power.end()) {
+      inst_power[inst] = power->second;
+    }
+  }
+
   return inst_power;
 }
 
@@ -2360,6 +2348,14 @@ std::optional<IRSolver::Voltage> IRSolver::getPVTVoltage(
   const sta::dbNetwork* network = sta_->getDbNetwork();
 
   const sta::Pvt* pvt = corner->sdc()->operatingConditions(max);
+  if (pvt == nullptr) {
+    for (const sta::LibertyLibrary* library : corner->libertyLibraries(max)) {
+      pvt = library->defaultOperatingConditions();
+      if (pvt != nullptr) {
+        break;
+      }
+    }
+  }
   if (pvt == nullptr) {
     const sta::LibertyLibrary* default_library
         = network->defaultLibertyLibrary();
@@ -2526,16 +2522,7 @@ void IRSolver::solveAssembly(sta::Scene* corner, const std::string& source_file)
     addAssemblyVoltageSourcesFromFile(source_file);
   }
 
-  auto powers = getInstancePower(corner);
-  for (const auto& [inst, user_power] : user_powers_) {
-    auto power = user_power.find(corner);
-    if (power == user_power.end()) {
-      power = user_power.find(nullptr);
-    }
-    if (power != user_power.end()) {
-      powers[inst] = power->second;
-    }
-  }
+  const auto powers = getInstancePower(corner);
   for (auto* local_net : network_->getNets()) {
     const Voltage voltage = getNominalVoltage(corner, local_net);
     addAssemblyLoads(local_net, powers, voltage);

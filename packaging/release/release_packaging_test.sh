@@ -11,8 +11,7 @@ trap 'chmod -R u+w "${WORKDIR}" 2>/dev/null || true; rm -rf "${WORKDIR}"' EXIT
 # shellcheck source=packaging/release/common.sh
 . "${RUNFILES_ROOT}/packaging/release/common.sh"
 
-# Create a self-contained mini repo layout so stage-payload.sh and the package
-# scripts run hermetically without touching the source workspace.
+# Create a self-contained mini repo so staging/packaging scripts run without touching the workspace.
 REPO="${WORKDIR}/repo"
 mkdir -p \
   "${REPO}/packaging/release" \
@@ -91,7 +90,6 @@ printf 'openroad manual page\n' > "${REPO}/stub/man/cat/cat1/openroad.1"
 printf '<html>openroad</html>\n' > "${REPO}/stub/man/html/openroad.html"
 printf 'Web third-party licenses\n' > "${REPO}/stub/THIRD_PARTY_LICENSES.txt"
 
-# 1. Helper unit checks (version normalization/validation, quarterly tag, RPM split).
 [[ "$(normalize_release_version "v26Q4-42-gabcdef0")" == "26Q4-42-gabcdef0" ]]
 validate_release_version "26Q4"
 validate_release_version "26Q4-42-gabcdef0"
@@ -119,7 +117,6 @@ for tc in "26Q4:26Q4:1" "26Q4-1234-gabcdef0:26Q4:1234.gabcdef0"; do
   fi
 done
 
-# 2. Invalid version and binary version mismatch must fail stage-payload.sh.
 if RELEASE_VERSION="not-a-version" \
   OPENROAD_BIN="${REPO}/stub/openroad" \
   DESKTOP_SRC="${REPO}/stub/openroad.desktop" \
@@ -142,7 +139,6 @@ if RELEASE_VERSION="26Q4-99-g1234567" \
   exit 1
 fi
 
-# 3. Valid version with leading 'v' must stage shared payload and render templates.
 RELEASE_VERSION="v26Q4-42-gabcdef0" \
   OPENROAD_BIN="${REPO}/stub/openroad" \
   DESKTOP_SRC="${REPO}/stub/openroad.desktop" \
@@ -210,7 +206,6 @@ grep -q 'Michael Popoloski' "${REPO}/pkg/payload/usr/share/licenses/openroad/THI
 grep -q 'Philip Hazel' "${REPO}/pkg/payload/usr/share/licenses/openroad/THIRD-PARTY-NOTICES"
 grep -q 'GLPK' "${REPO}/pkg/payload/usr/share/licenses/openroad/copyright"
 
-# 4. Tarball packaging produces expected archive containing shared payload.
 bash "${REPO}/packaging/release/package-tarball.sh"
 TAR_FILE="${REPO}/dist/openroad-26Q4-42-gabcdef0-linux-x86_64.tar.gz"
 [[ -f "${TAR_FILE}" ]]
@@ -220,7 +215,6 @@ grep -q 'usr/share/licenses/openroad/LICENSE.GPL-3.0' <<< "${TAR_LISTING}"
 grep -q 'usr/share/licenses/openroad/LICENSE.Unicode-3.0' <<< "${TAR_LISTING}"
 grep -q 'usr/share/licenses/openroad/LICENSE.HarfBuzz' <<< "${TAR_LISTING}"
 
-# 5. Direct parse_xcb_runtime_deps check against deb-control.template.
 grep -q 'libc6 (>= 2.28)' "${REPO}/packaging/release/deb-control.template"
 XCB_PKGS="$(parse_xcb_runtime_deps "${REPO}/packaging/release/deb-control.template")"
 grep -qx 'libxcb-cursor0' <<< "${XCB_PKGS}"
@@ -229,7 +223,6 @@ if grep -qx 'libc6' <<< "${XCB_PKGS}"; then
   exit 1
 fi
 
-# 6. Relative STAGE_ROOT canonicalization and sed metacharacter escaping in render_rpm_spec.
 REL_PAYLOAD="$(cd "${REPO}" && resolve_rpm_payload_dir "pkg")"
 [[ "${REL_PAYLOAD}" == /* ]]
 [[ "${REL_PAYLOAD}" == "${REPO}/pkg/payload" ]]
@@ -262,7 +255,6 @@ render_rpm_spec \
   "Sun Dec 20 2026"
 grep -qF "cp -a \"${AMP_PAYLOAD}\"/usr %{buildroot}/usr" "${SPEC_AMP}"
 
-# 7. Exercise package-deb.sh with stub dpkg-deb (and portable md5sum fallback on macOS).
 STUB_BIN="${WORKDIR}/stub-bin"
 mkdir -p "${STUB_BIN}"
 if ! command -v md5sum >/dev/null 2>&1; then
@@ -314,7 +306,6 @@ chmod +x "${STUB_BIN}/dpkg-deb"
 )
 [[ -f "${REPO}/dist/openroad_26Q4-42-gabcdef0_amd64.deb" ]]
 
-# 8. Exercise package-rpm.sh with a relative STAGE_ROOT and stub rpmbuild/rpm/chown.
 cat > "${STUB_BIN}/rpmbuild" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -356,7 +347,6 @@ chmod +x "${STUB_BIN}/rpmbuild" "${STUB_BIN}/rpm" "${STUB_BIN}/chown"
 )
 [[ -f "${REPO}/dist/openroad-26Q4-42.gabcdef0.x86_64.rpm" ]]
 
-# 9. Exercise smoke.sh argument and mode validation.
 SMOKE_SH="${REPO}/packaging/release/smoke.sh"
 check_smoke_exit() {
   local want="$1"

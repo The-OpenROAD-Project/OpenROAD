@@ -19,9 +19,7 @@ updates:
         patterns:
           - "*"
 
-  # /bazel Python lockfiles are updated by workflows/bazel-python-deps-bump.yml
-  # using rules_python's //bazel:requirements*.update targets so transitive
-  # constraints and Bazel lock headers stay valid.
+  # /bazel Python lockfiles are managed by workflows/bazel-python-deps-bump.yml via rules_python.
   - package-ecosystem: "pip"
     directories:
       - "/docs"

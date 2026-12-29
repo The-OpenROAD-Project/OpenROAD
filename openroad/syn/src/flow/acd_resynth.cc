@@ -801,8 +801,9 @@ void Resynthesis::expandForward(
     int& ngates,
     int& nouterfans)
 {
-  while (takeInOneGate(leaves, drivers_in_cone, cut_users, ngates, nouterfans))
-    ;
+  while (
+      takeInOneGate(leaves, drivers_in_cone, cut_users, ngates, nouterfans)) {
+  }
 }
 
 bool Resynthesis::takeInOneGate(

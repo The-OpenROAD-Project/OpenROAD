@@ -5,9 +5,9 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -19,6 +19,7 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "odb/util.h"
 #include "utl/Logger.h"
 namespace dpl {
 
@@ -242,57 +243,15 @@ odb::Rect getBoundarySegment(const odb::Rect& bbox,
 
 std::pair<int, int> getMasterPwrs(odb::dbMaster* master)
 {
-  int max_pwr = std::numeric_limits<int>::min();
-  int min_pwr = std::numeric_limits<int>::max();
-  int max_gnd = std::numeric_limits<int>::min();
-  int min_gnd = std::numeric_limits<int>::max();
-
-  bool has_pwr = false;
-  bool has_gnd = false;
-
-  for (odb::dbMTerm* mterm : master->getMTerms()) {
-    const odb::dbSigType st = mterm->getSigType();
-    const bool is_pwr = (st == odb::dbSigType::POWER);
-    const bool is_gnd = (st == odb::dbSigType::GROUND);
-
-    if (!is_pwr && !is_gnd) {
-      continue;
+  const odb::MasterPowerRails rails = odb::getMasterPowerRails(master);
+  const auto row_power = [](const std::optional<odb::dbSigType>& rail) {
+    if (!rail.has_value()) {
+      return Architecture::Row::Power_UNK;
     }
-
-    for (odb::dbMPin* mpin : mterm->getMPins()) {
-      for (odb::dbBox* box : mpin->getGeometry()) {
-        auto* layer = box->getTechLayer();
-        // Skip wells, implants, cuts, and null layers
-        if (layer == nullptr
-            || layer->getType() != odb::dbTechLayerType::ROUTING) {
-          continue;
-        }
-
-        const int y = box->getBox().yCenter();
-
-        if (is_pwr) {
-          has_pwr = true;
-          min_pwr = std::min(min_pwr, y);
-          max_pwr = std::max(max_pwr, y);
-        } else {
-          has_gnd = true;
-          min_gnd = std::min(min_gnd, y);
-          max_gnd = std::max(max_gnd, y);
-        }
-      }
-    }
-  }
-
-  int top_pwr = Architecture::Row::Power_UNK;
-  int bot_pwr = Architecture::Row::Power_UNK;
-
-  if (has_pwr && has_gnd) {
-    top_pwr = (max_pwr > max_gnd) ? Architecture::Row::Power_VDD
-                                  : Architecture::Row::Power_VSS;
-    bot_pwr = (min_pwr < min_gnd) ? Architecture::Row::Power_VDD
-                                  : Architecture::Row::Power_VSS;
-  }
-  return {top_pwr, bot_pwr};
+    return *rail == odb::dbSigType::POWER ? Architecture::Row::Power_VDD
+                                          : Architecture::Row::Power_VSS;
+  };
+  return {row_power(rails.top), row_power(rails.bottom)};
 }
 
 }  // namespace

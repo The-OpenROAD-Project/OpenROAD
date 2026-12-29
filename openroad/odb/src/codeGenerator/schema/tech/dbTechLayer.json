@@ -129,6 +129,10 @@
       ]
     },
     {
+      "type": "bit",
+      "name": "rect_only_except_via"
+    },
+    {
       "type": "uint32_t",
       "default": "0",
       "name": "wrong_way_width_",

@@ -7,8 +7,7 @@ import re
 
 from schema_models import Field, Struct
 
-# Atomic leaf types: in components() these compare as a whole rather than being
-# decomposed into struct members. Includes scalars plus std::string and char*.
+# Atomic comparison leaves for components().
 _LEAF_TYPES = {
     "bool",
     "char *",
@@ -28,15 +27,11 @@ _LEAF_TYPES = {
     "int64_t",
 }
 
-# Value structs that are comparison leaves in components() but are not scalars.
 _VALUE_TYPES = {"Point", "Point3D", "Rect", "Polygon", "Line"}
 
-# Types treated as a single comparison leaf by components() (leaf types + value
-# structs); used in helper.py:components().
 _comparable = _LEAF_TYPES | _VALUE_TYPES
 
-# C++ fundamental / cstdint scalar types that are cheap to pass by value; used by
-# is_set_by_ref(). std::string is intentionally excluded (it is passed by ref).
+# Types passed by value in is_set_by_ref() (std::string is excluded).
 _BY_VALUE_SCALARS = {
     "bool",
     "char",
@@ -151,12 +146,8 @@ def get_table_name(name: str) -> str:
     return f"{name.lower()}_tbl_"
 
 
-# get_ref_type() turns "dbId<_dbModule>" into the public pointer type "dbModule*"
-# by dropping this 6-char prefix (note the trailing "_": the private storage class
-# is "_dbModule" but the public type is "dbModule") and the closing ">".
+# Leading prefix stripped from "dbId<_dbX>" to form public "dbX*".
 _DBID_PUBLIC_PREFIX = "dbId<_"
-
-# get_hash_table_type() strips this prefix off "dbHashTable<_dbX[, N]>".
 _DBHASHTABLE_PREFIX = "dbHashTable<"
 
 
@@ -205,9 +196,7 @@ def is_set_by_ref(type_name: str, enum_names) -> bool:
     return True
 
 
-# Heap std:: container prefixes whose value getter returns a const reference.
-# std::vector is excluded (it uses an out-parameter getter); std::array/pair are
-# trivially copyable when their elements are, so they are returned by value.
+# Heap std:: containers returned by const ref (std::vector uses an out-param).
 _GET_BY_REF_PREFIXES = (
     "std::map",
     "std::multimap",
@@ -233,10 +222,7 @@ def is_get_by_ref(type_name: str) -> bool:
     return type_name.startswith(_GET_BY_REF_PREFIXES)
 
 
-# Type prefixes for which MemInfo::add() has an overload that accounts the
-# member's heap allocation in collectMemInfo(). Scalars, dbId, std::pair,
-# std::array, std::tuple, and the value structs have no overload (no heap to
-# account) and are skipped.
+# Heap-backed prefixes accepted by MemInfo::add() overloads.
 _MEM_INFO_PREFIXES = (
     "dbVector",
     "std::vector",
@@ -291,7 +277,6 @@ def _split_top_level_commas(type_name: str) -> list[str]:
 
 def get_template_types(type_name: str) -> list[str]:
     """Flatten a type into its constituent template argument type names."""
-    # Check for top-level commas first (bracket-aware)
     parts = _split_top_level_commas(type_name)
     if len(parts) > 1:
         result = []
@@ -300,7 +285,6 @@ def get_template_types(type_name: str) -> list[str]:
                 continue
             result.extend(get_template_types(part))
         return result
-    # Single type — if it is a template, peel the outer layer
     if is_template_type(type_name):
         return get_template_types(get_template_type(type_name))
     return [type_name]

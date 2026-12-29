@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-#
-# Returns information about user's GCP entitlements
-#
-# Usage: cred_helper.py [get|test]
-#
-#     get prints the GCP auth token
-#     test prints the user's GCP entitlements
-#
-# Calling script without arguments prints out usage information and then exits with a non-zero code (per spec)
-#
+# Bazel credential helper for GCP. Usage: cred_helper.py [get|test]
 
 import subprocess
 import requests
@@ -45,7 +36,6 @@ def generate_credentials(test):
 
     bearer_token = get_gcloud_auth_token(test)
 
-    # Create the JSON object with the required format
     credentials = {"headers": {"Authorization": [f"Bearer {bearer_token}"]}}
     return credentials
 

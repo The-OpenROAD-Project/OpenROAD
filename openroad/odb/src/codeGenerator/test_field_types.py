@@ -30,8 +30,7 @@ def _all_fields():
     for klass in schema.classes:
         for field in klass.fields:
             yield klass, field
-        # The in-class (flags_) struct members get accessors generated too, so
-        # they must carry a kind as well.
+        # Include in-class (flags_) struct members, which also get accessors.
         for struct in klass.structs:
             if struct.in_class_name:
                 for field in struct.fields:
@@ -53,18 +52,14 @@ class FieldKindContractTest(unittest.TestCase):
             k = field.kind
             ctx = f"{klass.name}.{field.name} (type={field.type!r})"
 
-            # classification booleans
             self.assertEqual(k.is_hash_table, field.isHashTable, f"isHashTable {ctx}")
             self.assertEqual(k.is_table, bool(field.table), f"table {ctx}")
             self.assertEqual(
                 k.db_set_getter, bool(field.dbSetGetter), f"dbSetGetter {ctx}"
             )
 
-            # isSetByRef is determined solely by the kind.
             self.assertEqual(k.type_set_by_ref, field.isSetByRef, f"isSetByRef {ctx}")
 
-            # accessor signature types. The synthetic flags_ aggregate has no
-            # accessor types (no-get/no-set, handled by the bitFields branch).
             if field.setterArgumentType is not None:
                 self.assertEqual(
                     k.setter_arg_type, field.setterArgumentType, f"setterArgType {ctx}"
@@ -74,7 +69,6 @@ class FieldKindContractTest(unittest.TestCase):
                     k.getter_return_type, field.getterReturnType, f"getterRetType {ctx}"
                 )
 
-            # type-dependent details, checked where they apply
             if field.refType is not None:
                 self.assertEqual(k.ref_type, field.refType, f"refType {ctx}")
                 self.assertEqual(k.ref_table, field.refTable, f"refTable {ctx}")
@@ -98,7 +92,6 @@ class FieldKindContractTest(unittest.TestCase):
                     and decl.endswith(">*"),
                     f"member_decl {ctx} = {decl!r}",
                 )
-                # field.type holds the child class name; member_decl adds the wrapper.
                 self.assertEqual(field.type, field.table_base_type, f"type {ctx}")
 
 
@@ -155,14 +148,12 @@ class SetByRefRuleTest(unittest.TestCase):
             "char*",
             "dbId<_dbNet>",
             "dbHashTable<_dbInst>",
-            "dbGDSSTrans",  # registered external enum
-            "dbAccessType::Value",  # scoped enum
+            "dbGDSSTrans",
+            "dbAccessType::Value",
         ):
             self.assertFalse(is_set_by_ref(t, self.ENUMS), t)
 
     def test_nested_struct_is_const_ref_not_by_value(self):
-        # A scoped name that is not a "::Value" enum (e.g. a nested struct) must
-        # be passed by const ref, not by value -- guards the is_enum() precision.
         self.assertTrue(is_set_by_ref("dbPowerSwitch::UPFControlPort", self.ENUMS))
 
 
@@ -176,7 +167,6 @@ class ComponentsRuleTest(unittest.TestCase):
         )
 
     def test_non_value_scoped_name_is_not_an_enum(self):
-        # Nested structs share the "X::Y" shape but must not be treated as leaves.
         self.assertFalse(is_enum("dbPowerSwitch::UPFControlPort"))
         self.assertFalse(is_enum("std::string"))
 
@@ -188,8 +178,6 @@ class ComponentsRuleTest(unittest.TestCase):
         self.assertEqual(components([], "tbl_", "dbVector<int>"), [])
 
     def test_cmpgt_field_with_empty_components_raises(self):
-        # A field flagged for ordering must resolve to a component; an unhandled
-        # type would otherwise drop its operator< term silently.
         env = make_environment(HERE / "templates")
         gen = ODBGenerator(env, ".", ".", False)
         schema = gen.load_schema(HERE / "schema.json")
@@ -220,12 +208,9 @@ class FactoryGenerationTest(unittest.TestCase):
         self.assertEqual(child.factory_table, rel.tbl_name)
         self.assertEqual(child.gen_create, rel.create)
         self.assertEqual(child.gen_destroy, rel.destroy)
-        # The parent's internal header is pulled in for the owner cast.
         self.assertIn(f"{rel.parent}.h", child.cpp_includes)
 
     def test_non_factory_class_has_no_factory(self):
-        # dbCellEdgeSpacing has a hand-managed owner table (no relation), so it
-        # never opts into factory generation.
         klass = self.by_name["dbCellEdgeSpacing"]
         self.assertFalse(klass.gen_create)
         self.assertFalse(klass.gen_destroy)
@@ -248,7 +233,6 @@ class MemInfoAccountableTest(unittest.TestCase):
             self.assertTrue(mem_info_accountable(t), t)
 
     def test_not_accountable_inline_types(self):
-        # Scalars, refs, and small aggregates own no heap and have no overload.
         for t in (
             "int",
             "bool",

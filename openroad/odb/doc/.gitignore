@@ -1,4 +1,3 @@
-# Intermediate conversion files
 *.ebnf
 *.zip
 tools/*.war
