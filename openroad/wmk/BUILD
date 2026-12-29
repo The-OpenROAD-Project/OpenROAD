@@ -107,9 +107,7 @@ cc_library(
         ":claim_file",
         ":timing",
         ":clock_tree",
-        # Slack screens the placement candidates and skew screens the clock
-        # tree ones, and moving a cell needs its parasitics re-estimated before
-        # either means anything.
+        # Slack and skew screen candidates, and moved cells need parasitics re-estimated.
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/dpl",
@@ -219,10 +217,7 @@ messages_txt(
     ],
 )
 
-# Compiled into //:_openroad.so with the other Python modules rather than a
-# separate extension: that would link another copy of OpenSTA's singleton
-# state (such as port directions) and interpret the Design's Liberty objects
-# using that uninitialized copy.
+# Must link into //:_openroad.so: a separate extension would duplicate OpenSTA's singleton state.
 python_wrap_library(
     name = "py_wrap",
     includes = [

@@ -12,6 +12,9 @@
 #
 import os
 import subprocess
+from pathlib import Path
+
+from sphinx import addnodes
 
 # -- Project information -----------------------------------------------------
 
@@ -55,6 +58,9 @@ myst_enable_extensions = [
 
 external_toc_path = "toc.yml"
 
+# Newer sphinx-llm versions do not build llms-full.txt by default.
+llms_txt_full_build = True
+
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ["_templates"]
 
@@ -83,6 +89,10 @@ exclude_patterns = [
     # `docs/main/docs` *is* this directory. Without this entry Sphinx
     # discovers every page twice. Do not remove.
     "main/docs",
+    # Read the Docs writes its HTML to `_readthedocs` in the repo root before
+    # it builds the PDF. sphinx-llm puts Markdown copies of the pages there,
+    # and the PDF build would read them as source pages through `docs/main`.
+    "main/_readthedocs",
     "md",  # manpage dir
     "man",  # manpage dir
     "cat",  # manpage dir
@@ -163,8 +173,26 @@ def swap_prefix(file, old, new):
         f.write(lines)
 
 
+def map_repo_links(app, doctree):
+    """Point links to files outside docs/ at their pages under main/.
+
+    Sphinx resolves the docs/main symlink in a link target, so a link to
+    main/openroad/odb/README.md becomes an absolute path in the repo, which
+    is not a page name.
+    """
+    repo_root = Path(app.srcdir).resolve().parent
+    for node in doctree.findall(addnodes.pending_xref):
+        if node.get("refdomain") != "doc":
+            continue
+        target = Path(node["reftarget"])
+        if target.is_relative_to(repo_root):
+            node["reftarget"] = f"main/{target.relative_to(repo_root).as_posix()}"
+
+
 def setup(app):
     import os
+
+    app.connect("doctree-read", map_repo_links)
 
     if not os.path.exists("./main"):
         os.symlink("..", "./main")
@@ -175,9 +203,8 @@ def setup(app):
     if not os.path.exists("./main/README2.md"):
         shutil.copy("main/README.md", "main/README2.md")
 
-    # these prefix swaps will be reverted and is needed for sphinx compilation.
+    # this prefix swap will be reverted and is needed for sphinx compilation.
     for filename in ["../README.md", "../README2.md"]:
-        swap_prefix(filename, "(docs/", "(../")
         swap_prefix(filename, "```mermaid", "```{mermaid}\n:align: center\n")
 
     # for populating OR Messages page. The output of both commands is

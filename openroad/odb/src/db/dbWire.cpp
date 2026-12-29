@@ -463,7 +463,7 @@ void dbWire::getSegment(int segment_id, dbShape& shape) const
   const _dbWire* wire = impl(this);
   dbTechLayer* layer = nullptr;
 
-  int width = 0;
+  const dbTechLayerRule* rule = nullptr;
   bool found_width = false;
   bool default_width = false;
 
@@ -498,14 +498,10 @@ decode_loop:
 
           if (opcode & WOP_BLOCK_RULE) {
             dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
-            dbTechLayerRule* rule
-                = dbTechLayerRule::getTechLayerRule(block, wire->data_[idx]);
-            width = rule->getWidth();
+            rule = dbTechLayerRule::getTechLayerRule(block, wire->data_[idx]);
           } else {
             dbTech* tech = getDb()->getTech();
-            dbTechLayerRule* rule
-                = dbTechLayerRule::getTechLayerRule(tech, wire->data_[idx]);
-            width = rule->getWidth();
+            rule = dbTechLayerRule::getTechLayerRule(tech, wire->data_[idx]);
           }
         }
 
@@ -624,14 +620,10 @@ decode_loop:
         found_width = true;
         if (opcode & WOP_BLOCK_RULE) {
           dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
-          dbTechLayerRule* rule
-              = dbTechLayerRule::getTechLayerRule(block, wire->data_[idx]);
-          width = rule->getWidth();
+          rule = dbTechLayerRule::getTechLayerRule(block, wire->data_[idx]);
         } else {
           dbTech* tech = getDb()->getTech();
-          dbTechLayerRule* rule
-              = dbTechLayerRule::getTechLayerRule(tech, wire->data_[idx]);
-          width = rule->getWidth();
+          rule = dbTechLayerRule::getTechLayerRule(tech, wire->data_[idx]);
         }
         --idx;
         break;
@@ -673,6 +665,14 @@ decode_loop:
     }
   }
 
+  // The rule op names the rule of the path's first layer. The segment
+  // takes the same non-default rule's width for its own layer, or the
+  // layer's own where the rule has none.
+  if (!default_width) {
+    rule = rule->getNonDefaultRule()->getLayerRule(layer);
+    default_width = rule == nullptr;
+  }
+
   int dw;
   int default_ext;
 
@@ -690,7 +690,7 @@ decode_loop:
     }
 
   } else {
-    dw = width / 2;
+    dw = rule->getWidth() / 2;
     default_ext = dw;
   }
 

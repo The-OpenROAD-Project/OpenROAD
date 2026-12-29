@@ -27,6 +27,7 @@ COMPULSORY_TESTS = [
     "ispd18_sample_reroute",
     "ispd18_sample_reroute_unrouted",
     "layer_safe_dist",
+    "lef58_min_area",
     "min_area_tile_edge",
     "ndr_vias1",
     "ndr_vias2",
@@ -70,9 +71,6 @@ PY_TESTS = [
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "Nangate45/Nangate45_stdcell.lef",
         "Nangate45/Nangate45_tech.lef",
@@ -194,6 +192,7 @@ test_suite(
 cc_test(
     name = "gc_unittest",
     srcs = [
+        "drEndBatchTest.cpp",
         "fixture.cpp",
         "fixture.h",
         "gcTest.cpp",

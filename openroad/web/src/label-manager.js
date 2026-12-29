@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // User text labels (2.12).  Unlike rulers, labels are stored SERVER-SIDE (in
 // the shared TileGenerator) so they render into the overlay tiles and into

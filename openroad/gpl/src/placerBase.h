@@ -50,7 +50,7 @@ class Instance
 {
  public:
   Instance();
-  Instance(odb::dbInst* inst, PlacerBaseCommon* pbc, utl::Logger* logger);
+  Instance(odb::dbInst* inst, PlacerBaseCommon* pbc);
   Instance(int lx, int ly, int ux, int uy);  // dummy instance
   ~Instance();
 
@@ -431,7 +431,7 @@ class PlacerBase
   utl::Logger* log_ = nullptr;
 
   Die die_;
-  int64_t region_area_;
+  int64_t region_area_ = 0;
   odb::Rect region_bbox_;
 
   std::vector<Instance> instStor_;

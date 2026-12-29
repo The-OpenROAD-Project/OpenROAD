@@ -21,14 +21,14 @@
 #include "db/drObj/drVia.h"
 #include "db/gcObj/gcShape.h"
 #include "db/obj/frBTerm.h"
+#include "db/obj/frBlock.h"
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frInstTerm.h"
 #include "db/obj/frMarker.h"
 #include "db/obj/frShape.h"
 #include "db/tech/frConstraint.h"
 #include "db/tech/frViaDef.h"
-#include "frBaseTypes.h"
-#include "frProfileTask.h"
+#include "drcBaseTypes.h"
 #include "gc/FlexGC.h"
 #include "gc/FlexGC_impl.h"
 #include "odb/db.h"
@@ -38,7 +38,7 @@
 
 using odb::dbTechLayerType;
 
-namespace drt {
+namespace drc {
 
 using polygon_t = bg::model::polygon<point_t>;
 using mpolygon_t = bg::model::multi_polygon<polygon_t>;
@@ -312,7 +312,7 @@ frCoord FlexGCWorker::Impl::checkMetalSpacing_prl_getReqSpcVal(gcRect* rect1,
   // override width and spacing
   if (rect1->getNet()->isBlockage()) {
     isObs = true;
-    if (router_cfg_->USEMINSPACING_OBS) {
+    if (options_.use_min_spacing_obs) {
       width1 = currLayer->getWidth();
     }
     if (rect1->getNet()->getDesignRuleWidth() != -1) {
@@ -324,7 +324,7 @@ frCoord FlexGCWorker::Impl::checkMetalSpacing_prl_getReqSpcVal(gcRect* rect1,
   }
   if (rect2->getNet()->isBlockage()) {
     isObs = true;
-    if (router_cfg_->USEMINSPACING_OBS) {
+    if (options_.use_min_spacing_obs) {
       width2 = currLayer->getWidth();
     }
     if (rect2->getNet()->getDesignRuleWidth() != -1) {
@@ -972,7 +972,7 @@ void FlexGCWorker::Impl::checkMetalSpacing()
         for (auto& maxrect : pin->getMaxRectangles()) {
           checkMetalSpacing_main(
               maxrect.get(),
-              getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS);
+              getRouteContext() || !options_.auto_taper_ndr_nets);
           if (currLayer->hasTwoWiresForbiddenSpacingConstraints()) {
             for (auto con :
                  currLayer->getTwoWiresForbiddenSpacingConstraints()) {
@@ -988,9 +988,7 @@ void FlexGCWorker::Impl::checkMetalSpacing()
       }
       for (auto& sr : targetNet_->getSpecialSpcRects()) {
         checkMetalSpacing_main(
-            sr.get(),
-            getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS,
-            true);
+            sr.get(), getRouteContext() || !options_.auto_taper_ndr_nets, true);
       }
     }
   } else {
@@ -1011,7 +1009,7 @@ void FlexGCWorker::Impl::checkMetalSpacing()
             // Short, NSMetal, metSpc
             checkMetalSpacing_main(
                 maxrect.get(),
-                getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS);
+                getRouteContext() || !options_.auto_taper_ndr_nets);
             if (currLayer->hasTwoWiresForbiddenSpacingConstraints()) {
               for (auto con :
                    currLayer->getTwoWiresForbiddenSpacingConstraints()) {
@@ -1028,7 +1026,7 @@ void FlexGCWorker::Impl::checkMetalSpacing()
         for (auto& sr : net->getSpecialSpcRects()) {
           checkMetalSpacing_main(
               sr.get(),
-              getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS,
+              getRouteContext() || !options_.auto_taper_ndr_nets,
               true);
         }
       }
@@ -1684,6 +1682,20 @@ bool isConvex(gcSegment* s)
   return s->getLowCorner()->getType() == frCornerTypeEnum::CONVEX
          && s->getHighCorner()->getType() == frCornerTypeEnum::CONVEX;
 }
+namespace {
+bool allEdgesFixed(const gcPin* pin)
+{
+  for (const auto& edges : pin->getPolygonEdges()) {
+    for (const auto& edge : edges) {
+      if (!edge->isFixed()) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+}  // namespace
+
 void FlexGCWorker::Impl::checkMetalShape_minArea(gcPin* pin,
                                                  bool allow_patching)
 {
@@ -1714,12 +1726,11 @@ void FlexGCWorker::Impl::checkMetalShape_minArea(gcPin* pin,
   if (!getDrcBox(layerNum).contains(bbox2)) {
     return;
   }
-  for (auto& edges : pin->getPolygonEdges()) {
-    for (auto& edge : edges) {
-      if (edge->isFixed()) {
-        return;
-      }
-    }
+  // Do not patch or mark untouched fixed shapes (e.g. a library pin or macro
+  // metal with no protruding routed geometry). A merged polygon with non-fixed
+  // edges was altered by routed metal and must be checked/patched.
+  if (allEdgesFixed(pin)) {
+    return;
   }
 
   if (allow_patching) {
@@ -1855,19 +1866,36 @@ void FlexGCWorker::Impl::checkMetalShape_lef58MinStep_minAdjLength(
     bool violating = false;
     auto nextEdge = startEdge->getNextEdge();
     auto prevEdge = startEdge->getPrevEdge();
-    if (gtl::length(*(nextEdge)) < con->getMinAdjacentLength()
-        || gtl::length(*(prevEdge)) < con->getMinAdjacentLength()) {
-      violating = true;
-    }
+    const frCoord nextLen = gtl::length(*nextEdge);
+    const frCoord prevLen = gtl::length(*prevEdge);
     if (con->getNoAdjEol() > -1) {
-      if (nextEdge->getLowCorner()->getType() == frCornerTypeEnum::CONVEX
-          && nextEdge->getHighCorner()->getType() == frCornerTypeEnum::CONVEX
-          && gtl::length(*(nextEdge)) < con->getNoAdjEol()) {
+      auto isEolEdge = [&](gcSegment* edge) {
+        return edge->getLowCorner()->getType() == frCornerTypeEnum::CONVEX
+               && edge->getHighCorner()->getType() == frCornerTypeEnum::CONVEX
+               && gtl::length(*edge) < con->getNoAdjEol();
+      };
+      if (isEolEdge(nextEdge)
+          && startEdge->getLowCorner()->getType() == frCornerTypeEnum::CONCAVE
+          && prevLen > con->getMinAdjacentLength()) {
         violating = true;
       }
-      if (prevEdge->getLowCorner()->getType() == frCornerTypeEnum::CONVEX
-          && prevEdge->getHighCorner()->getType() == frCornerTypeEnum::CONVEX
-          && gtl::length(*(prevEdge)) < con->getNoAdjEol()) {
+      if (isEolEdge(prevEdge)
+          && startEdge->getHighCorner()->getType() == frCornerTypeEnum::CONCAVE
+          && nextLen > con->getMinAdjacentLength()) {
+        violating = true;
+      }
+    } else if (con->hasMinAdjacentLength2()) {
+      const frCoord reqMax
+          = std::max(con->getMinAdjacentLength(), con->getMinAdjacentLength2());
+      const frCoord reqMin
+          = std::min(con->getMinAdjacentLength(), con->getMinAdjacentLength2());
+      if (std::max(prevLen, nextLen) < reqMax
+          || std::min(prevLen, nextLen) < reqMin) {
+        violating = true;
+      }
+    } else {
+      if (nextLen < con->getMinAdjacentLength()
+          || prevLen < con->getMinAdjacentLength()) {
         violating = true;
       }
     }
@@ -2198,15 +2226,11 @@ void FlexGCWorker::Impl::checkMetalShape_lef58Area(gcPin* pin,
   if (!getDrcBox(layer_idx).contains(bbox2)) {
     return;
   }
-  // Do not patch or mark shapes containing fixed geometry (e.g. a library pin
-  // or macro metal); the router must not modify foundry-clean fixed shapes.
-  // Mirrors the fixed-edge bail-out in checkMetalShape_minArea.
-  for (auto& edges : pin->getPolygonEdges()) {
-    for (auto& edge : edges) {
-      if (edge->isFixed()) {
-        return;
-      }
-    }
+  // Do not patch or mark untouched fixed shapes (e.g. a library pin or macro
+  // metal with no protruding routed geometry). A merged polygon with non-fixed
+  // edges was altered by routed metal and must be checked/patched.
+  if (allEdgesFixed(pin)) {
+    return;
   }
   const bool is_rect = poly->size() == 4;
   const auto curr_area = gtl::area(*poly);
@@ -2357,6 +2381,18 @@ static bool isPatchValid(drPatchWire* pwire, const odb::Rect& boundary_box)
   return isPatchValid(pwire->getOrigin(), pwire->getOffsetBox(), boundary_box);
 }
 
+static bool isPatchInDie(const odb::Point& origin,
+                         const odb::Rect& offset_box,
+                         const odb::Rect& die_box)
+{
+  if (die_box.area() == 0) {
+    return true;
+  }
+  odb::Rect bbox = offset_box;
+  bbox.moveDelta(origin.x(), origin.y());
+  return die_box.contains(bbox);
+}
+
 static bool intersectsOnLayer(const drConnFig* fig,
                               const odb::Rect& box,
                               const frLayerNum layer_num)
@@ -2416,10 +2452,12 @@ FlexGCWorker::Impl::checkMetalShape_addPatch_getBox(gcSegment* edge,
   odb::Rect offset_box;
   odb::Point origin;  // the middle of edge
   if (!edge->isVertical()) {
-    offset_box.set_xlo(-edge->length() / 2);
-    offset_box.set_xhi(edge->length() / 2);
-    origin.setX((edge->low().x() + edge->high().x()) / 2);
+    const frCoord xlo = std::min(edge->low().x(), edge->high().x());
+    const frCoord xhi = std::max(edge->low().x(), edge->high().x());
+    origin.setX(xlo + edge->length() / 2);
     origin.setY(edge->low().y());
+    offset_box.set_xlo(xlo - origin.x());
+    offset_box.set_xhi(xhi - origin.x());
     if (edge->getOuterDir() == frDirEnum::N) {
       offset_box.set_yhi(length);
     } else if (edge->getOuterDir() == frDirEnum::S) {
@@ -2429,10 +2467,12 @@ FlexGCWorker::Impl::checkMetalShape_addPatch_getBox(gcSegment* edge,
           DRT, 4500, "Edge outer dir should be either North or South");
     }
   } else {
-    offset_box.set_ylo(-edge->length() / 2);
-    offset_box.set_yhi(edge->length() / 2);
+    const frCoord ylo = std::min(edge->low().y(), edge->high().y());
+    const frCoord yhi = std::max(edge->low().y(), edge->high().y());
     origin.setX(edge->low().x());
-    origin.setY((edge->low().y() + edge->high().y()) / 2);
+    origin.setY(ylo + edge->length() / 2);
+    offset_box.set_ylo(ylo - origin.y());
+    offset_box.set_yhi(yhi - origin.y());
     if (edge->getOuterDir() == frDirEnum::E) {
       offset_box.set_xhi(length);
     } else if (edge->getOuterDir() == frDirEnum::W) {
@@ -2546,6 +2586,8 @@ gcSegment* FlexGCWorker::Impl::checkMetalShape_addPatch_chooseEdge(
       = getRouteContext()->getDesign()->isVerticalLayer(layer_idx);
   const frCoord mfg_grid = getTech()->getManufacturingGrid();
   const odb::Rect& route_box = getRouteContext()->getRouteBox();
+  const odb::Rect& die_box
+      = getRouteContext()->getDesign()->getTopBlock()->getDieBox();
   gcSegment* chosen = nullptr;
   // convex, valid, clear of other shapes, and edge length, compared in order
   std::tuple<bool, bool, bool, frCoord> chosen_rank;
@@ -2559,7 +2601,8 @@ gcSegment* FlexGCWorker::Impl::checkMetalShape_addPatch_chooseEdge(
       const auto [origin, offset_box]
           = checkMetalShape_addPatch_getBox(e, length);
       const bool convex = isConvex(e);
-      const bool valid = gc_patch::isPatchValid(origin, offset_box, route_box);
+      const bool valid = gc_patch::isPatchValid(origin, offset_box, route_box)
+                         && gc_patch::isPatchInDie(origin, offset_box, die_box);
       // skip the blockage query when the edge cannot win even if clear
       if (chosen
           && std::make_tuple(convex, valid, true, e->length()) <= chosen_rank) {
@@ -2620,7 +2663,11 @@ void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
     return;
   }
 
-  if (!gc_patch::isPatchValid(patch.get(), getRouteContext()->getRouteBox())) {
+  if (!gc_patch::isPatchValid(patch.get(), getRouteContext()->getRouteBox())
+      || !gc_patch::isPatchInDie(
+          origin,
+          offset_box,
+          getRouteContext()->getDesign()->getTopBlock()->getDieBox())) {
     return;
   }
   pwires_.push_back(std::move(patch));
@@ -2732,6 +2779,9 @@ void FlexGCWorker::Impl::checkMetalShape(bool allow_patching)
       if (currLayer->getType() != dbTechLayerType::ROUTING) {
         continue;
       }
+      if (targetNet_->getPolygons(i, false).empty()) {
+        continue;
+      }
       for (auto& pin : targetNet_->getPins(i)) {
         checkMetalShape_main(pin.get(), allow_patching);
       }
@@ -2746,6 +2796,9 @@ void FlexGCWorker::Impl::checkMetalShape(bool allow_patching)
         continue;
       }
       for (auto& net : getNets()) {
+        if (net->getPolygons(i, false).empty()) {
+          continue;
+        }
         for (auto& pin : net->getPins(i)) {
           checkMetalShape_main(pin.get(), allow_patching);
         }
@@ -3778,7 +3831,7 @@ void FlexGCWorker::Impl::checkCutSpacing_main(gcRect* rect)
     checkLef58CutSpacingTbl(rect,
                             layer->getLef58DefaultInterCutSpcTblConstraint());
   }
-  if (layer->getLayerNum() + 2 < router_cfg_->TOP_ROUTING_LAYER
+  if (layer->getLayerNum() + 2 < options_.top_routing_layer
       && layer->getLayerNum() + 2 < getTech()->getLayers().size()) {
     auto aboveLayer = getTech()->getLayer(layer->getLayerNum() + 2);
     if (aboveLayer->hasLef58SameNetInterCutSpcTblConstraint()) {
@@ -4402,4 +4455,4 @@ int FlexGCWorker::Impl::main()
   return 0;
 }
 
-}  // namespace drt
+}  // namespace drc

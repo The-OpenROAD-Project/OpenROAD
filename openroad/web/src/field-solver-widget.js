@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 import { getThemeColors } from './theme.js';
 import { isStaticMode } from './ui-utils.js';

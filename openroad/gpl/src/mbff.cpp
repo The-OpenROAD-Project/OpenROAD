@@ -451,24 +451,37 @@ void MBFF::ModifyPinConnections(const std::vector<Flop>& flops,
       const bool is_qn_inv = is_q && network_->isInvertingQPin(iterm);
       const std::string orig_port_name = iterm->getMTerm()->getName();
 
+      // The tray pin that takes over a data or output pin.
+      const sta::LibertyPort* tray_port = nullptr;
+      if (is_d) {
+        tray_port = d_pin;
+      } else if (is_q) {
+        tray_port = is_qn_inv ? qn_pin : q_pin;
+      }
+      dbITerm* tray_iterm
+          = tray_port
+                ? tray_inst[tray_idx]->findITerm(tray_port->name().c_str())
+                : nullptr;
+
       // Capture both flat and hierarchical nets of the original iterm
       // before disconnecting, then rebind the matching tray iterm to
       // both. Preserves the hierarchical netlist after clustering.
       dbNet* net = iterm->getNet();
       odb::dbModNet* mod_net = iterm->getModNet();
-      auto reconnect = [&](dbITerm* tray_iterm) {
-        reconnectIterm(tray_iterm, net, mod_net);
+      auto reconnect = [&](dbITerm* target) {
+        if (target == nullptr) {
+          log_->error(GPL,
+                      340,
+                      "Tray {} has no pin matching {} of flop {}.",
+                      tray_inst[tray_idx]->getMaster()->getName(),
+                      orig_port_name,
+                      orig_inst_name);
+        }
+        reconnectIterm(target, net, mod_net);
       };
       if (net || mod_net) {
-        if (is_d) {
-          reconnect(tray_inst[tray_idx]->findITerm(d_pin->name().c_str()));
-        }
-        if (is_q) {
-          if (is_qn_inv) {
-            reconnect(tray_inst[tray_idx]->findITerm(qn_pin->name().c_str()));
-          } else {
-            reconnect(tray_inst[tray_idx]->findITerm(q_pin->name().c_str()));
-          }
+        if (is_d || is_q) {
+          reconnect(tray_iterm);
         }
         if (network_->isSupplyPin(iterm)) {
           if (iterm->getSigType() == odb::dbSigType::GROUND) {
@@ -503,16 +516,6 @@ void MBFF::ModifyPinConnections(const std::vector<Flop>& flops,
       // Store original FF→tray pin mapping as a property on the tray
       // pin (iterm) so the report_path "orig_name" field can display the
       // original pin name.
-      dbITerm* tray_iterm = nullptr;
-      if (is_d && d_pin) {
-        tray_iterm = tray_inst[tray_idx]->findITerm(d_pin->name().c_str());
-      } else if (is_q) {
-        const sta::LibertyPort* tray_port = is_qn_inv ? qn_pin : q_pin;
-        if (tray_port) {
-          tray_iterm
-              = tray_inst[tray_idx]->findITerm(tray_port->name().c_str());
-        }
-      }
       if (tray_iterm) {
         // Keep the activity annotation and SDC constraints of the flop
         // pin on the tray pin.
@@ -1043,7 +1046,7 @@ void MBFF::GetSlots(const Point& tray,
 
 Flop MBFF::GetNewFlop(const std::vector<Flop>& prob_dist, const float tot_dist)
 {
-  const float rand_num = (float) (std::rand() % 101);
+  const float rand_num = NextRandom() % 101;
   float cum_sum = 0;
   Flop new_flop;
   for (size_t i = 0; i < prob_dist.size(); i++) {
@@ -1064,7 +1067,7 @@ void MBFF::GetStartTrays(std::vector<Flop> flops,
   const int num_flops = flops.size();
 
   /* pick a random flop */
-  const int rand_idx = std::rand() % (num_flops);
+  const int rand_idx = NextRandom() % num_flops;
   Tray tray_zero;
   tray_zero.pt = flops[rand_idx].pt;
 
@@ -1578,8 +1581,9 @@ float MBFF::GetKSilh(const std::vector<std::vector<Flop>>& clusters,
       all_x[j + 1] = (clusters[i][j].pt.x);
       all_y[j + 1] = (clusters[i][j].pt.y);
     }
-    std::sort(all_x.begin(), all_x.end());
-    std::sort(all_y.begin(), all_y.end());
+    // Index 0 is the zero the prefix sums start from; sort only the flops.
+    std::sort(all_x.begin() + 1, all_x.end());
+    std::sort(all_y.begin() + 1, all_y.end());
 
     std::vector<float> pref_x(cur_sz + 1, 0);
     std::vector<float> pref_y(cur_sz + 1, 0);
@@ -1659,6 +1663,12 @@ float MBFF::GetKSilh(const std::vector<std::vector<Flop>>& clusters,
   return tot / num_flops;
 }
 
+int MBFF::NextRandom()
+{
+  // Drop a bit so that the value fits in an int.
+  return static_cast<int>(rng_() >> 1);
+}
+
 void MBFF::KMeansDecomp(const std::vector<Flop>& flops,
                         const int max_sz,
                         std::vector<std::vector<Flop>>& pointsets)
@@ -1678,7 +1688,7 @@ void MBFF::KMeansDecomp(const std::vector<Flop>& flops,
   std::vector<std::vector<int>> rand_nums(multistart_ + 7);
   for (int i = 0; i < multistart_ + 7; i++) {
     for (int j = 0; j < 20; j++) {
-      rand_nums[i].push_back(std::rand());
+      rand_nums[i].push_back(NextRandom());
     }
   }
 
@@ -2266,7 +2276,7 @@ void MBFF::Run(const int mx_sz,
     log_->error(GPL, 115, "-clock_power_weight must be non-negative.");
   }
   clock_power_weight_ = clock_power_weight;
-  std::srand(1);
+  rng_.seed(kRandomSeed);
 
   ReadFFs();
   ReadPaths();

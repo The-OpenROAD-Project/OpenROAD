@@ -36,8 +36,8 @@ async function loadDisplayState({ cookie, session, local } = {}) {
     // Same suffix for both so they share one theme.js instance, and read
     // cookies through the product's own getCookie rather than a look-alike.
     const suffix = '?t=' + Date.now() + Math.random();
-    const mod = await import('../../src/display-state.js' + suffix);
-    const { getCookie } = await import('../../src/theme.js' + suffix);
+    const mod = await import('../../out/display-state.js' + suffix);
+    const { getCookie } = await import('../../out/theme.js' + suffix);
     return { dom, mod, getCookie };
 }
 

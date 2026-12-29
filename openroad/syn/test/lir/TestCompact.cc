@@ -3,6 +3,7 @@
 
 // Editor::compact() and the ModuleBuilder rebuild path (copy + install).
 
+#include <algorithm>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -24,6 +25,7 @@
 #include "syn/lir/RegClassPool.h"
 #include "syn/lir/RegPinTypes.h"
 #include "syn/lir/Traversal.h"
+#include "syn/lir/TriTypes.h"
 #include "syn/lir/WellFormed.h"
 
 namespace syn::test {
@@ -144,9 +146,9 @@ TEST_F(CompactTest, DropsDeadObjectsAndCarriesNamesAndPorts)
   const ObjId x = b.add(Op::kAnd, 8, {a, c});  // 3
   const ObjId y = b.add(Op::kOr, 8, {x, a});   // 4
   const ObjId po = b.addPo(pn(design_), y);    // 5
-  b.setName(c, name("c"));
-  b.setName(x, name("x"));
-  b.setName(po, name("out"));
+  b.setNetName(c, name("c"));
+  b.setNetName(x, name("x"));
+  b.setNetName(po, name("out"));
   Module& m = design_.module(addModuleOrFail(design_, std::move(b)));
 
   Editor e(m);
@@ -167,10 +169,10 @@ TEST_F(CompactTest, DropsDeadObjectsAndCarriesNamesAndPorts)
   EXPECT_THAT(m.fanins(ObjId(3)), ElementsAre(ObjId(2), ObjId(0)));
   EXPECT_THAT(m.inputs(), ElementsAre(ObjId(0), ObjId(1)));
   EXPECT_THAT(m.outputs(), ElementsAre(ObjId(4)));
-  EXPECT_EQ(m.objName(ObjId(1)), name("c"));
-  EXPECT_EQ(m.objName(ObjId(2)), name("x"));
-  EXPECT_EQ(m.objName(ObjId(4)), name("out"));
-  EXPECT_FALSE(m.objName(ObjId(3)).isValid());
+  EXPECT_EQ(m.netName(ObjId(1)), name("c"));
+  EXPECT_EQ(m.netName(ObjId(2)), name("x"));
+  EXPECT_EQ(m.netName(ObjId(4)), name("out"));
+  EXPECT_FALSE(m.netName(ObjId(3)).isValid());
   EXPECT_TRUE(m.isOrdered());
   EXPECT_TRUE(e.commit(design_).ok()) << e.commit(design_);
 }
@@ -279,6 +281,50 @@ TEST_F(CompactTest, UsesAreRebuiltAfterCompaction)
   EXPECT_TRUE(e.commit(design_).ok()) << e.commit(design_);
 }
 
+TEST_F(CompactTest, CompactsAndRemapsTriTablesAndDrives)
+{
+  ModuleBuilder child_b(name("tri_leaf"));
+  child_b.addTriPort(name("io"), child_b.addTriNet(4));
+  const ModId child = addModuleOrFail(design_, std::move(child_b));
+  ASSERT_TRUE(child.isValid());
+
+  ModuleBuilder b(name("tri_compact"));
+  const ObjId en = b.addPi(pn(design_), 4);
+  const ObjId d = b.addPi(pn(design_), 4);
+  const ObjId dead_obj = b.add(Op::kNot, 4, {d});
+  const ObjId port_net = b.addTriNet(4, lir::TriNetKind::kTri1);
+  b.addTriPort(name("pad"), port_net);
+  const ObjId int_net = b.addTriNet(4);
+  const ObjId u0 = b.add(Op::kInst, 0, {}, child.value());
+  const ObjId u1 = b.add(Op::kInst, 0, {}, child.value());
+  b.addTriPin(u0, 0, port_net, /*net_lsb=*/0, /*pin_lsb=*/0, /*width=*/2);
+  b.addTriPin(u0, 0, int_net, /*net_lsb=*/2, /*pin_lsb=*/2, /*width=*/2);
+  b.addTriPin(u1, 0, port_net);
+  const ObjId drv = b.addTriDrive(int_net, en, d);
+  b.addPo(pn(design_), int_net);
+  Module& m = design_.module(addModuleOrFail(design_, std::move(b)));
+
+  Editor e(design_, m);
+  e.remove(dead_obj);
+  const ObjId late_data = e.add(Op::kNot, 4, {d});
+  e.setFanin(drv, 1, late_data);
+  ASSERT_FALSE(m.isOrdered());
+
+  const IdRemap remap = e.compact();
+  EXPECT_TRUE(m.isOrdered());
+  EXPECT_TRUE(e.commit(design_).ok());
+  ASSERT_EQ(m.numTriPorts(), 1);
+  EXPECT_EQ(m.triPort(0).net, remap(port_net));
+  EXPECT_EQ(m.triNetKind(remap(port_net)), lir::TriNetKind::kTri1);
+  EXPECT_EQ(m.triDriveNet(remap(drv)), remap(int_net));
+  EXPECT_THAT(m.fanins(remap(drv)), ElementsAre(remap(en), remap(late_data)));
+  ASSERT_EQ(m.numTriPins(), 3);
+  EXPECT_TRUE(std::ranges::is_sorted(m.triPins(), lir::triPinLess));
+  EXPECT_EQ(m.triPinsOf(remap(u0)).size(), 2u);
+  EXPECT_EQ(m.triPinsOf(remap(u1)).size(), 1u);
+  EXPECT_EQ(m.triPinsOf(remap(u1))[0].net, remap(port_net));
+}
+
 // Rebuild ---------------------------------------------------------------------
 
 TEST_F(CompactTest, RebuildReplacesTheModuleInPlace)
@@ -288,8 +334,8 @@ TEST_F(CompactTest, RebuildReplacesTheModuleInPlace)
   const ObjId c = b.addPi(pn(design_), 8);
   const ObjId x = b.add(Op::kAnd, 8, {a, c});
   const ObjId po = b.addPo(pn(design_), x);
-  b.setName(a, name("a"));
-  b.setName(po, name("out"));
+  b.setNetName(a, name("a"));
+  b.setNetName(po, name("out"));
   const ModId id = addModuleOrFail(design_, std::move(b));
   ASSERT_TRUE(id.isValid());
   const Module* address = &design_.module(id);
@@ -308,8 +354,8 @@ TEST_F(CompactTest, RebuildReplacesTheModuleInPlace)
   EXPECT_EQ((*remap)(a), m.inputs()[0]);
   EXPECT_EQ((*remap)(c), m.inputs()[1]);
   EXPECT_FALSE((*remap)(x).isValid());  // not copied
-  EXPECT_EQ(m.objName(m.inputs()[0]), name("a"));
-  EXPECT_EQ(m.objName(m.outputs()[0]), name("out"));
+  EXPECT_EQ(m.netName(m.inputs()[0]), name("a"));
+  EXPECT_EQ(m.netName(m.outputs()[0]), name("out"));
   EXPECT_EQ(m.op(m.fanin(m.outputs()[0], 0)), Op::kOr);
   EXPECT_TRUE(m.isOrdered());
 }
@@ -366,8 +412,8 @@ TEST_F(CompactTest, CopyingEveryObjectReproducesTheModule)
   b.addPo(pn(design_), sum);
   b.addPo(pn(design_), lt);
   b.addPo(pn(design_), b.addConst(big, pool));
-  b.setName(q, name("q"));
-  b.setName(sum, name("sum"));
+  b.setNetName(q, name("q"));
+  b.setNetName(sum, name("sum"));
   const ModId id = addModuleOrFail(design_, std::move(b));
   ASSERT_TRUE(id.isValid());
   const Module before = design_.module(id).clone();
@@ -390,7 +436,8 @@ TEST_F(CompactTest, CopyingEveryObjectReproducesTheModule)
     EXPECT_THAT(after.fanins(obj),
                 ::testing::ElementsAreArray(before.fanins(obj)))
         << obj.value();
-    EXPECT_EQ(after.objName(obj), before.objName(obj)) << obj.value();
+    EXPECT_EQ(after.netName(obj), before.netName(obj)) << obj.value();
+    EXPECT_EQ(after.instName(obj), before.instName(obj)) << obj.value();
   }
   EXPECT_EQ(after.revision(), before.revision() + 1);
 }

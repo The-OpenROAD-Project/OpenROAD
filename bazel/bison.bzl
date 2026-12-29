@@ -35,7 +35,6 @@ def _tool_files(target):
 def _genyacc_impl(ctx):
     """Implementation for genyacc rule."""
 
-    # Argument list
     args = ctx.actions.args()
     args.add(ctx.outputs.header_out.path, format = "--defines=%s")
     args.add(ctx.outputs.source_out.path, format = "--output-file=%s")
@@ -44,7 +43,6 @@ def _genyacc_impl(ctx):
     args.add_all([ctx.expand_location(opt) for opt in ctx.attr.extra_options])
     args.add(ctx.file.src.path)
 
-    # Output files
     outputs = ctx.outputs.extra_outs + [
         ctx.outputs.header_out,
         ctx.outputs.source_out,
