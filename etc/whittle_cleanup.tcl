@@ -1,12 +1,5 @@
-# Remove unused master cells from an ODB file.
-#
-# Environment variables:
-#   WHITTLE_DB_INPUT   - path to the input ODB file
-#   WHITTLE_DB_OUTPUT  - path to write the cleaned ODB file
-#   WHITTLE_DEF_OUTPUT - (optional) path to write DEF output
-#
-# Prints to stdout:
-#   REMOVED <count>
+# Remove unused masters from WHITTLE_DB_INPUT -> WHITTLE_DB_OUTPUT (optional WHITTLE_DEF_OUTPUT).
+# Prints "REMOVED <n>".
 
 read_db $env(WHITTLE_DB_INPUT)
 
