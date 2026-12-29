@@ -187,7 +187,10 @@ OPENROAD_LIBRARY_DEPS = [
     "//openroad/wmk",
     "//openroad/wmk:ui",
     ":ord",
-]
+] + select({
+    "//bazel:tsan": ["@openmp//:archer"],
+    "//conditions:default": [],
+})
 
 # Flags applied to top-level OpenROAD targets only. Flags that apply
 # globally to every cc_* target (-Wall, -Wextra, -Wno-sign-compare,

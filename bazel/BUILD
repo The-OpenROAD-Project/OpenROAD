@@ -223,3 +223,10 @@ build_test(
     name = "sta_tcl_encode_test",
     targets = ["//openroad/sta:StaTclInitVar"],
 )
+
+# True under --config=tsan.
+config_setting(
+    name = "tsan",
+    flag_values = {"@llvm//config:tsan": "true"},
+    visibility = ["//visibility:public"],
+)

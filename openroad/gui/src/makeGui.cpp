@@ -44,14 +44,17 @@ int startGui(int& argc,
 void initGui(Tcl_Interp* interp,
              odb::dbDatabase* db,
              sta::dbSta* sta,
-             utl::Logger* logger)
+             utl::Logger* logger,
+             const bool bind_gui)
 {
   // The same gui:: commands as a Qt build, so a script runs on either; with
   // no window they answer as a Qt build does before its window opens.
   Gui_Init(interp);
   utl::evalTclInit(interp, gui::gui_tcl_inits);
 
-  web::Gui::get()->initCommon(db, sta, logger);
+  if (bind_gui) {
+    web::Gui::get()->initCommon(db, sta, logger);
+  }
 }
 
 }  // namespace gui

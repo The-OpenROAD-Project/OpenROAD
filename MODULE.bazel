@@ -107,7 +107,7 @@ bazel_dep(name = "boost.thread", version = BOOST_VERSION)
 bazel_dep(name = "boost.tokenizer", version = BOOST_VERSION)
 bazel_dep(name = "boost.unordered", version = BOOST_VERSION)
 bazel_dep(name = "boost.utility", version = BOOST_VERSION)
-bazel_dep(name = "cudd", version = "3.0.0.bcr.2")
+bazel_dep(name = "cudd", version = "3.0.0.bcr.3")
 bazel_dep(name = "eigen", version = "3.4.0.bcr.3")
 bazel_dep(name = "fmt", version = "11.2.0.bcr.1")
 
@@ -153,6 +153,15 @@ bazel_dep(name = "libdeflate", version = "1.26")
 bazel_dep(name = "openmp", version = "21.1.5.bcr.4")
 bazel_dep(name = "kokkos", version = "5.2.2")
 bazel_dep(name = "kokkos_fft", version = "2.0.0")
+
+# Add an archer target, the OMPT tool that makes OpenMP's synchronization
+# visible to ThreadSanitizer (linked in under --config=tsan).
+single_version_override(
+    module_name = "openmp",
+    patch_strip = 1,
+    patches = ["//bazel/openmp-patches:0001-add-archer-target.patch"],
+)
+
 bazel_dep(name = "or-tools", version = "9.15")
 
 # scip reaches the build transitively (or-tools -> scip), which asks for
@@ -226,6 +235,10 @@ bazel_dep(name = "bant", version = "0.3.5", dev_dependency = True)
 bazel_dep(name = "buildifier_prebuilt", version = "8.5.1.2", dev_dependency = True)
 bazel_dep(name = "rules_rust", version = "0.75.0", dev_dependency = True)
 bazel_dep(name = "sqlite3", version = "3.53.4", dev_dependency = True)
+
+# with_cfg.bzl: applies --config=tsan settings to //test:parallel_pd_flow_test
+# through a transition, so it runs under TSan without the command-line flag.
+bazel_dep(name = "with_cfg.bzl", version = "1.1.0", dev_dependency = True)
 
 # kepler-formal: the LEC engine the hierarchy conformance tests shell out to.
 # Never linked (GPL-3.0 vs BSD-3-Clause); built here only so the tests get the

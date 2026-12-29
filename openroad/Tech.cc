@@ -5,9 +5,11 @@
 
 #include <string>
 
+#include "absl/synchronization/mutex.h"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "odb/db.h"
+#include "ord/Design.h"
 #include "ord/OpenRoad.hh"
 #include "sta/Liberty.hh"
 #include "sta/Units.hh"
@@ -15,17 +17,32 @@
 
 namespace ord {
 
+namespace {
+bool tcl_initialized = false;  // Guarded by Design::interp_mutex.
+}  // namespace
+
 Tech::Tech(Tcl_Interp* interp,
            const char* log_filename,
            const char* metrics_filename)
     : app_(new OpenRoad())
 {
   OpenRoad::setOpenRoad(app_, /* reinit_ok */ true);
-  if (!interp) {
-    interp = Tcl_CreateInterp();
-    Tcl_Init(interp);
-    app_->init(interp, log_filename, metrics_filename, false);
+  if (interp) {
+    return;
   }
+
+  // Building an instance writes process-wide state: Tcl's subsystems and
+  // encoding, and the SWIG method and constant tables every module's init
+  // fills again for each interpreter. Running Tcl commands read those
+  // tables, so this shares Design::evalTclString's lock.
+  const absl::MutexLock lock(&Design::interp_mutex);
+  if (!tcl_initialized) {
+    Tcl_FindExecutable(nullptr);
+    tcl_initialized = true;
+  }
+  interp = Tcl_CreateInterp();
+  Tcl_Init(interp);
+  app_->init(interp, log_filename, metrics_filename, false);
 }
 
 Tech::~Tech()

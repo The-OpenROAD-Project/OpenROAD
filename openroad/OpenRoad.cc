@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <ios>
 #include <iostream>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -115,7 +116,11 @@ using odb::dbTech;
 
 using utl::ORD;
 
-OpenRoad* OpenRoad::app_ = nullptr;
+thread_local OpenRoad* OpenRoad::app_ = nullptr;
+
+namespace {
+std::once_flag gui_owner_flag;
+}  // namespace
 
 OpenRoad::OpenRoad()
 {
@@ -231,11 +236,23 @@ void OpenRoad::init(Tcl_Interp* tcl_interp,
                                          sta_,
                                          antenna_checker_,
                                          opendp_);
-  grt::initGui(global_router_, db_, logger_);
+  // Only the first OpenRoad in the process drives the GUI singleton.
+  std::call_once(gui_owner_flag, [this] { owns_gui_ = true; });
+
+  if (owns_gui_) {
+    grt::initGui(global_router_, db_, logger_);
+  } else {
+    logger_->warn(utl::GUI,
+                  114,
+                  "Only one GUI instance can be spawned per process, more than "
+                  "1 thread tried to spawn");
+  }
 
   estimate_parasitics_ = new est::EstimateParasitics(
       logger_, service_registry_, db_, sta_, stt_builder_, global_router_);
-  est::initGui(estimate_parasitics_);
+  if (owns_gui_) {
+    est::initGui(estimate_parasitics_);
+  }
 
   resizer_ = new rsz::Resizer(logger_,
                               db_,
@@ -283,8 +300,10 @@ void OpenRoad::init(Tcl_Interp* tcl_interp,
   example_ = new exa::Example(db_, logger_);
   field_solver_ = new fsv::FieldSolver(db_, logger_);
   pex_ = new pex::Pex(db_, logger_);
-  web_server_
-      = new web::WebServer(db_, sta_, logger_, tcl_interp, field_solver_);
+  if (owns_gui_) {
+    web_server_
+        = new web::WebServer(db_, sta_, logger_, tcl_interp, field_solver_);
+  }
   watermark_
       = new wmk::Watermark(db_, sta_, opendp_, estimate_parasitics_, logger_);
 
@@ -296,7 +315,7 @@ void OpenRoad::init(Tcl_Interp* tcl_interp,
   utl::initLogger(tcl_interp);
 
   // GUI first so we can register our sink with the logger
-  gui::initGui(tcl_interp, db_, sta_, logger_);
+  gui::initGui(tcl_interp, db_, sta_, logger_, owns_gui_);
   odb::initOdb(tcl_interp);
   upf::initUpf(tcl_interp);
   ifp::initInitFloorplan(tcl_interp);

@@ -7,6 +7,11 @@ load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
+exports_files(
+    ["fill.json"],
+    visibility = ["//test:__pkg__"],
+)
+
 COMPULSORY_TESTS = [
     "gcd_fill",
 ]

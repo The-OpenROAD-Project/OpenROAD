@@ -1001,15 +1001,18 @@ extern int Gui_Init(Tcl_Interp* interp);
 void initGui(Tcl_Interp* interp,
              odb::dbDatabase* db,
              sta::dbSta* sta,
-             utl::Logger* logger)
+             utl::Logger* logger,
+             const bool bind_gui)
 {
   // Define swig TCL commands.
   Gui_Init(interp);
   utl::evalTclInit(interp, gui::gui_tcl_inits);
 
-  // ensure gui is made
-  auto* gui = web::Gui::get();
-  gui->init(db, sta, logger);
+  if (bind_gui) {
+    // ensure gui is made
+    auto* gui = web::Gui::get();
+    gui->init(db, sta, logger);
+  }
 }
 
 }  // namespace gui
