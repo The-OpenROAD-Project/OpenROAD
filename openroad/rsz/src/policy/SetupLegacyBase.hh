@@ -209,6 +209,7 @@ class SetupLegacyBase : public OptimizationPolicy
   // phase-local and controls the fix-rate checkpoints.
   bool terminateProgress(int iteration,
                          int progress_iteration,
+                         float initial_tns,
                          float& prev_tns,
                          float& fix_rate_threshold,
                          int endpt_index,

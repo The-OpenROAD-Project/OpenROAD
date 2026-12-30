@@ -90,7 +90,8 @@ bool SetupLegacyPolicy::initializeMainRepair(MainRepairState& main_state,
       static_cast<int>(violating_ends.size() * config_.repair_tns_end_percent),
       1);
   main_state.progress_iteration = 0;
-  main_state.prev_tns = setupDeficit(violating_ends);
+  main_state.initial_tns = setupDeficit(violating_ends);
+  main_state.prev_tns = main_state.initial_tns;
   main_state.num_viols = violating_ends.size();
   main_state.fix_rate_threshold = inc_fix_rate_threshold_;
 
@@ -170,6 +171,7 @@ void SetupLegacyPolicy::repairEndpoint(EndpointRepairState& endpoint_state,
 
     if (terminateProgress(main_state.opto_iteration,
                           main_state.progress_iteration,
+                          main_state.initial_tns,
                           main_state.prev_tns,
                           main_state.fix_rate_threshold,
                           main_state.end_index,

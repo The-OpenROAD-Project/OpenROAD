@@ -111,7 +111,8 @@ void SetupWnsPolicy::repairSetupWns(const float setup_slack_margin,
   }
 
   int progress_iteration = 0;
-  float prev_tns = setupDeficit();
+  const float initial_tns = setupDeficit();
+  float prev_tns = initial_tns;
 
   debugPrint(logger_,
              RSZ,
@@ -216,6 +217,7 @@ void SetupWnsPolicy::repairSetupWns(const float setup_slack_margin,
     }
     if (terminateProgress(opto_iteration,
                           progress_iteration,
+                          initial_tns,
                           prev_tns,
                           fix_rate_threshold,
                           0,

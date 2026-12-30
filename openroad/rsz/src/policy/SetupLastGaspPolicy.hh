@@ -29,6 +29,7 @@ class SetupLastGaspPolicy : public SetupLegacyBase
     int num_viols{0};
     int opto_iteration{0};
     int progress_iteration{0};
+    float initial_tns{0.0f};
     float prev_tns{0.0f};
     float progress_tns{0.0f};
     float fix_rate_threshold{0.0f};

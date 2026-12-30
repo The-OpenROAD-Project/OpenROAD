@@ -1010,6 +1010,7 @@ float SetupLegacyBase::setupDeficit(const ViolatingEnds& violating_ends) const
 
 bool SetupLegacyBase::terminateProgress(const int iteration,
                                         const int progress_iteration,
+                                        const float initial_tns,
                                         float& prev_tns,
                                         float& fix_rate_threshold,
                                         const int endpt_index,
@@ -1025,15 +1026,23 @@ bool SetupLegacyBase::terminateProgress(const int iteration,
   }
   if (progress_iteration % opto_small_interval_ == 0) {
     const float curr_tns = setupDeficit();
-    // With a margin, the deficit is measured against the margin. If the last
-    // checkpoint had no deficit, there is no base for a relative fix rate.
-    if (config_.setup_slack_margin > 0.0f && prev_tns >= 0.0f) {
+    float inc_fix_rate = 0.0f;
+    if (config_.setup_slack_margin > 0.0f) {
+      // With a margin, the deficit is measured against the margin and the
+      // required gain follows the remaining deficit. If the last checkpoint
+      // had no deficit, there is no base for a relative fix rate.
+      if (prev_tns >= 0.0f) {
+        prev_tns = curr_tns;
+        return false;
+      }
+      inc_fix_rate = (prev_tns - curr_tns) / prev_tns;
+    } else if (initial_tns < 0.0f) {
+      // Without a margin, retain the phase-start TNS denominator so the
+      // existing default setup flow keeps its fix-rate behavior.
+      inc_fix_rate = (prev_tns - curr_tns) / initial_tns;
+    } else {
       prev_tns = curr_tns;
       return false;
-    }
-    float inc_fix_rate = 0.0f;
-    if (prev_tns < 0.0f) {
-      inc_fix_rate = (prev_tns - curr_tns) / prev_tns;
     }
     prev_tns = curr_tns;
     if (progress_iteration > opto_large_interval_

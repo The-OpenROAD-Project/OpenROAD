@@ -1153,7 +1153,7 @@ TEST_F(TestResizer, TerminateProgressIgnoresFixRateWhenTnsIsZero)
   ASSERT_EQ(sta_->totalNegativeSlack(max), 0.0f);
   float prev_tns = 0.0f;
   EXPECT_FALSE(policy.terminateProgress(
-      kIteration, kIteration, prev_tns, threshold, 0, 1, "TEST", 'a'));
+      kIteration, kIteration, 0.0f, prev_tns, threshold, 0, 1, "TEST", 'a'));
 
   // Without a margin, TNS 0 leaves no work, so the fix rate still ends it.
   run_config.setup_slack_margin = 0.0;
@@ -1162,13 +1162,20 @@ TEST_F(TestResizer, TerminateProgressIgnoresFixRateWhenTnsIsZero)
   ASSERT_TRUE(no_margin_policy.start());
   prev_tns = 0.0f;
   EXPECT_TRUE(no_margin_policy.terminateProgress(
-      kIteration, kIteration, prev_tns, threshold, 0, 1, "TEST", 'a'));
+      kIteration, kIteration, -1.0f, prev_tns, threshold, 0, 1, "TEST", 'a'));
 
   // A true violation that stopped improving still ends the repair.
   set_out1_slack(-0.20f);
   prev_tns = sta_->totalNegativeSlack(max);
-  EXPECT_TRUE(policy.terminateProgress(
-      kIteration, kIteration, prev_tns, threshold, 0, 1, "TEST", 'a'));
+  EXPECT_TRUE(policy.terminateProgress(kIteration,
+                                       kIteration,
+                                       prev_tns,
+                                       prev_tns,
+                                       threshold,
+                                       0,
+                                       1,
+                                       "TEST",
+                                       'a'));
 }
 
 TEST_F(TestResizer, TerminateProgressUsesRemainingDeficitAsDenominator)
@@ -1223,6 +1230,7 @@ TEST_F(TestResizer, TerminateProgressUsesRemainingDeficitAsDenominator)
   float prev_tns = deficit * 1.1f;
   EXPECT_FALSE(policy.terminateProgress(kProgressIteration,
                                         kProgressIteration,
+                                        deficit * 2.0f,
                                         prev_tns,
                                         threshold,
                                         0,
@@ -1235,6 +1243,7 @@ TEST_F(TestResizer, TerminateProgressUsesRemainingDeficitAsDenominator)
   prev_tns = deficit * 1.1f;
   EXPECT_TRUE(policy.terminateProgress(kProgressIteration,
                                        kProgressIteration,
+                                       deficit * 2.0f,
                                        prev_tns,
                                        threshold,
                                        0,
@@ -1242,6 +1251,57 @@ TEST_F(TestResizer, TerminateProgressUsesRemainingDeficitAsDenominator)
                                        "TEST",
                                        'a'));
   EXPECT_FLOAT_EQ(prev_tns, deficit);
+}
+
+TEST_F(TestResizer, TerminateProgressUsesPhaseStartTnsWithoutMargin)
+{
+  readVerilogAndSetup("TestResizer_SwapPinsFeedthroughModNet_pre.v",
+                      /*init_default_sdc=*/true,
+                      /*hierarchy=*/false);
+  resizer_.initBlock();
+  sta_->updateTiming(true);
+
+  const sta::MinMax* max = sta::MinMax::max();
+  sta::Pin* out1_pin = findTopPin("out1");
+  ASSERT_NE(out1_pin, nullptr);
+  sta::Vertex* out1_vertex = sta_->graph()->pinLoadVertex(out1_pin);
+  ASSERT_NE(out1_vertex, nullptr);
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Clock* clk = sdc->findClock("clk");
+  ASSERT_NE(clk, nullptr);
+  const float out1_base_slack
+      = sta::delayAsFloat(sta_->slack(out1_vertex, max));
+  sta_->setOutputDelay(out1_pin,
+                       sta::RiseFallBoth::riseFall(),
+                       clk,
+                       sta::RiseFall::rise(),
+                       nullptr,
+                       false,
+                       false,
+                       sta::MinMaxAll::all(),
+                       /*add=*/false,
+                       out1_base_slack + staTime(0.20f),
+                       sdc);
+  sta_->updateTiming(true);
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig run_config;
+  run_config.setup_slack_margin = 0.0f;
+  TestSetupLegacyPolicy policy(resizer_, committer, setup_context, run_config);
+  ASSERT_TRUE(policy.start());
+
+  const float curr_tns = sta_->totalNegativeSlack(max);
+  ASSERT_LT(curr_tns, 0.0f);
+  // With the phase-start denominator, the 10% checkpoint improvement is
+  // 0.02 / 0.8 = 2.5%, below the 5% threshold. Measuring against the
+  // remaining deficit would give 0.02 / 0.22 = 9.09% and miss the termination.
+  const float initial_tns = curr_tns * 4.0f;
+  float prev_tns = curr_tns * 1.1f;
+  float threshold = 0.05f;
+  EXPECT_TRUE(policy.terminateProgress(
+      1500, 1500, initial_tns, prev_tns, threshold, 0, 1, "TEST", 'a'));
+  EXPECT_FLOAT_EQ(prev_tns, curr_tns);
 }
 
 TEST_F(TestResizer, SetupDeficitReusesCollectedEndpointSlacks)
@@ -1304,30 +1364,31 @@ TEST_F(TestResizer, TerminateProgressUsesPhaseLocalIteration)
   TestSetupLegacyPolicy policy(resizer_, committer, setup_context, run_config);
   ASSERT_TRUE(policy.start());
 
+  const float initial_tns = -1.0f;
   float prev_tns = 0.0f;
   float threshold = 0.0001f;
 
   // Progress iteration zero is not a checkpoint and never scales the fix-rate
   // threshold, regardless of the run-wide log iteration.
   EXPECT_FALSE(policy.terminateProgress(
-      1000, 0, prev_tns, threshold, 0, 1, "TEST", 'a'));
+      1000, 0, initial_tns, prev_tns, threshold, 0, 1, "TEST", 'a'));
   EXPECT_FLOAT_EQ(threshold, 0.0001f);
 
   // A low global iteration with a high phase-local progress iteration still
   // performs the threshold scaling and termination checks.
   prev_tns = 0.0f;
   EXPECT_FALSE(policy.terminateProgress(
-      1100, 100, prev_tns, threshold, 0, 1, "TEST", 'a'));
+      1100, 100, initial_tns, prev_tns, threshold, 0, 1, "TEST", 'a'));
   EXPECT_FLOAT_EQ(threshold, 0.0001f);
 
   prev_tns = 0.0f;
   EXPECT_FALSE(policy.terminateProgress(
-      50, 1000, prev_tns, threshold, 0, 1, "TEST", 'a'));
+      50, 1000, initial_tns, prev_tns, threshold, 0, 1, "TEST", 'a'));
   EXPECT_FLOAT_EQ(threshold, 0.0002f);
 
   prev_tns = 0.0f;
   EXPECT_TRUE(policy.terminateProgress(
-      50, 1100, prev_tns, threshold, 0, 1, "TEST", 'a'));
+      50, 1100, initial_tns, prev_tns, threshold, 0, 1, "TEST", 'a'));
 }
 
 TEST_F(TestResizer, SetupLegacyPolicySkipsSatisfiedEndpointWithoutIteration)

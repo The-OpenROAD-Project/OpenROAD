@@ -96,8 +96,9 @@ bool SetupLastGaspPolicy::initializeLastGaspRepair(
   last_gasp_state.max_end_count = violating_ends.size();
   last_gasp_state.opto_iteration = setup_context_.iteration;
   last_gasp_state.progress_iteration = 0;
-  last_gasp_state.prev_tns = setupDeficit(violating_ends);
-  last_gasp_state.progress_tns = last_gasp_state.prev_tns;
+  last_gasp_state.initial_tns = setupDeficit(violating_ends);
+  last_gasp_state.prev_tns = last_gasp_state.initial_tns;
+  last_gasp_state.progress_tns = last_gasp_state.initial_tns;
   last_gasp_state.prev_worst_slack = violating_ends.front().second;
   last_gasp_state.fix_rate_threshold = inc_fix_rate_threshold_;
 
@@ -237,6 +238,7 @@ void SetupLastGaspPolicy::repairLastGaspEndpoint(
 
     if (terminateProgress(last_gasp_state.opto_iteration,
                           last_gasp_state.progress_iteration,
+                          last_gasp_state.initial_tns,
                           last_gasp_state.progress_tns,
                           last_gasp_state.fix_rate_threshold,
                           last_gasp_state.end_index,
