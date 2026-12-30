@@ -376,6 +376,7 @@ cc_test(
         "//openroad/tst:nangate45_fixture",
         "//openroad/tst:sky130_fixture",
         "//openroad/utl",
+        "@boost.polygon",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
