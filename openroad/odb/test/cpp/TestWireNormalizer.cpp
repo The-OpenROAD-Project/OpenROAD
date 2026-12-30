@@ -355,6 +355,20 @@ class TestWireNormalizer : public tst::Fixture
     return difference;
   }
 
+  // The shape that the wire gives for a segment's id is the segment.
+  void testSegmentsById()
+  {
+    dbWireShapeItr shapes;
+    dbShape shape;
+    for (shapes.begin(wire_); shapes.next(shape);) {
+      if (!shape.isVia()) {
+        dbShape by_id;
+        wire_->getShape(shapes.getShapeId(), by_id);
+        EXPECT_EQ(by_id.getBox(), shape.getBox());
+      }
+    }
+  }
+
   void testNormalizedConnectivity()
   {
     EXPECT_TRUE(wire_->hasNormalizedConnectivity());
@@ -547,11 +561,59 @@ TEST_F(TestWireNormalizer, SegmentsKeepTheirExtensionsAtACorner)
   normalizeWireConnectivity(&logger_, block_);
   testNormalizedConnectivity();
   EXPECT_EQ(segmentMetalDifference(wire_, routed), std::vector<Rect>());
+  testSegmentsById();
 
   // Normalizing the normalized wire keeps the metal too.
   normalizeWireConnectivity(&logger_, block_);
   testNormalizedConnectivity();
   EXPECT_EQ(segmentMetalDifference(wire_, routed), std::vector<Rect>());
+  testSegmentsById();
+}
+
+// A path that holds only a zero-length segment cannot repeat its point with
+// an extension, so the segment that leaves it with one starts a branch there.
+TEST_F(TestWireNormalizer, ExtensionAfterAZeroLengthSegmentStartsABranch)
+{
+  buildDriverReceiverNet();
+  int driver_x, driver_y, receiver_x, receiver_y;
+  block_->findInst("driver")->findITerm("ZN")->getAvgXY(&driver_x, &driver_y);
+  block_->findInst("receiver")
+      ->findITerm("A")
+      ->getAvgXY(&receiver_x, &receiver_y);
+  const int top_y = driver_y + 8000;
+
+  dbTechLayer* metal1 = db_->getTech()->findLayer("metal1");
+  wire_ = dbWire::create(net_);
+  dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(driver_x, driver_y, /*ext=*/0);
+  encoder.addPoint(driver_x, top_y);
+  encoder.addPoint(receiver_x, top_y);
+  encoder.addPoint(receiver_x, receiver_y);
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(driver_x, driver_y);
+  encoder.addPoint(driver_x, driver_y);
+  encoder.end();
+  const boost::polygon::polygon_90_set_data<int> routed = segmentMetal(wire_);
+
+  normalizeWireConnectivity(&logger_, block_);
+  testNormalizedConnectivity();
+  EXPECT_EQ(segmentMetalDifference(wire_, routed), std::vector<Rect>());
+  testSegmentsById();
+
+  dbWireDecoder decoder;
+  decoder.begin(wire_);
+  EXPECT_EQ(decoder.next(), dbWireDecoder::PATH);
+  EXPECT_EQ(decoder.next(), dbWireDecoder::POINT);
+  EXPECT_EQ(decoder.next(), dbWireDecoder::ITERM);
+  EXPECT_EQ(decoder.next(), dbWireDecoder::POINT);
+  EXPECT_EQ(decoder.next(), dbWireDecoder::JUNCTION);
+  ASSERT_EQ(decoder.next(), dbWireDecoder::POINT_EXT);
+  int x, y, ext;
+  decoder.getPoint(x, y, ext);
+  EXPECT_EQ(Point(x, y), Point(driver_x, driver_y));
+  EXPECT_EQ(ext, 0);
 }
 
 // One short at each pin; together with the path edges they close one loop.

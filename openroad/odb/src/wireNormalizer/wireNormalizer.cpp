@@ -2282,9 +2282,20 @@ void WireNormalizer::addPointIfExtChanges(const int ipt,
                                           const WireSection* wire_section)
 {
   const int ext = getExtension(ipt, wire_section);
-  if (ext != path_ext_.value_or(wire_section->default_ext)) {
-    const WirePoint& point = wire_points_[ipt];
+  if (ext == path_ext_.value_or(wire_section->default_ext)) {
+    return;
+  }
+  const WirePoint& point = wire_points_[ipt];
+  if (encoder_.canAddExtendedColinearPoint()) {
     encoder_.addPoint(point.x, point.y, ext);
+    return;
+  }
+  dbTechNonDefaultRule* rule = wire_section->shape.getRule();
+  if (rule) {
+    encoder_.newPathExt(
+        point.id_on_new_encoding, ext, rule->getLayerRule(point.layer));
+  } else {
+    encoder_.newPathExt(point.id_on_new_encoding, ext);
   }
 }
 

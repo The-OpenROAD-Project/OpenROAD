@@ -259,7 +259,8 @@ class WireNormalizer
   int addPoint(int from_idx, int ipt, const WireSection* wire_section);
   // Writes the point again with the extension that the section has there,
   // where the encoding has another one in force for a segment that
-  // continues the path.
+  // continues the path. A path that cannot take the repeated point, having
+  // neither a segment nor a via yet, gets a branch from the point instead.
   void addPointIfExtChanges(int ipt, const WireSection* wire_section);
   int getDisconnectedStart();
   void copyWireIdToVisitedShorts(int j);
