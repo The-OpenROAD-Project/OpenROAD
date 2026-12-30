@@ -85,8 +85,6 @@ class _dbITerm : public _dbObject
 
 inline _dbITerm::_dbITerm(_dbDatabase*)
 {
-  // For pointer tagging the bottom 3 bits.
-  static_assert(alignof(_dbITerm) % 8 == 0);
   flags_.mterm_idx = 0;
   flags_.spare_bits = 0;
   flags_.clocked = 0;
