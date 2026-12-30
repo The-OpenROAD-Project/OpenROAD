@@ -6,7 +6,7 @@
 [INFO ODB-0133]     Created 581 nets and 1504 connections.
 [INFO PSM-0040] All shapes on net VDD are connected.
 [INFO PSM-0015] Reading location of sources from: Vsrc_gcd_vdd.loc.
-[WARNING PSM-0183] The source voltage for VDD in Vsrc_gcd_vdd.loc is 1.100 V, but the instance currents use 0.950 V. Use set_pdnsim_net_voltage to change the voltage used for the currents.
+[WARNING PSM-0183] Specified voltage (1.1 V) does not match the library voltage (0.95 V); results may be inaccurate.
 ########## IR report #################
 Net              : VDD
 Corner           : default
@@ -20,6 +20,7 @@ Percentage drop  : 0.02 %
 ######################################
 [INFO PSM-0040] All shapes on net VDD are connected.
 [INFO PSM-0015] Reading location of sources from: Vsrc_gcd_vdd.loc.
+[WARNING PSM-0183] Specified voltage (1.1 V) does not match the library voltage (0.95 V); results may be inaccurate.
 ########## IR report #################
 Net              : VDD
 Corner           : default
@@ -29,5 +30,32 @@ Worstcase voltage: 1.10e+00 V
 Average voltage  : 1.10e+00 V
 Average IR drop  : 1.29e-04 V
 Worstcase IR drop: 2.15e-04 V
+Percentage drop  : 0.02 %
+######################################
+[INFO PSM-0040] All shapes on net VSS are connected.
+[INFO PSM-0015] Reading location of sources from: Vsrc_gcd_vss.loc.
+[WARNING PSM-0183] Specified voltage (1.1 V) does not match the library voltage (0.95 V); results may be inaccurate.
+########## IR report #################
+Net              : VSS
+Corner           : default
+Total power      : 5.69e-05 W
+Supply voltage   : 0.00e+00 V
+Worstcase voltage: 4.28e-04 V
+Average voltage  : 2.76e-04 V
+Average IR drop  : 2.76e-04 V
+Worstcase IR drop: 4.28e-04 V
+Percentage drop  : 0.04 %
+######################################
+[INFO PSM-0040] All shapes on net VDD are connected.
+[INFO PSM-0073] Using bump pattern on metal7 with x-pitch 140.0000um, y-pitch 140.0000um, and size 70.0000um with a reduction factor of 3x.
+########## IR report #################
+Net              : VDD
+Corner           : default
+Total power      : 5.69e-05 W
+Supply voltage   : 9.50e-01 V
+Worstcase voltage: 9.50e-01 V
+Average voltage  : 9.50e-01 V
+Average IR drop  : 1.22e-04 V
+Worstcase IR drop: 2.22e-04 V
 Percentage drop  : 0.02 %
 ######################################

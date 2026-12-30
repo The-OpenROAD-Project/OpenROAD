@@ -18,9 +18,10 @@ the same on every line.
 
 Voltage_value does not change the instance currents. They are computed from the
 voltage given by `set_pdnsim_net_voltage`, the SDC or the Liberty file, in that
-order. For a power net, `analyze_power_grid` warns when that voltage differs
-from the one in this file. To use the same voltage for both, set it with
-`set_pdnsim_net_voltage`.
+order. To use the same voltage for both, set it with `set_pdnsim_net_voltage`.
+
+`analyze_power_grid` warns when either voltage differs from the voltage in the
+Liberty file, because the cell power was characterized at that voltage.
 
 ## Example file
 
