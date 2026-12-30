@@ -9,6 +9,7 @@
 #include <cstring>
 #include <memory>
 #include <stdexcept>
+#include <tuple>
 #include <type_traits>
 #include <vector>
 
@@ -118,10 +119,11 @@ bool _dbBox::operator==(const _dbBox& rhs) const
   if (flags_.octilinear != rhs.flags_.octilinear) {
     return false;
   }
-  if (isOct() && shape_.oct != rhs.shape_.oct) {
-    return false;
-  }
-  if (shape_.rect != rhs.shape_.rect) {
+  if (isOct()) {
+    if (shape_.oct != rhs.shape_.oct) {
+      return false;
+    }
+  } else if (shape_.rect != rhs.shape_.rect) {
     return false;
   }
 
@@ -193,10 +195,11 @@ int _dbBox::equal(const _dbBox& rhs) const
   if (min_spacing_ != rhs.min_spacing_) {
     return false;
   }
-  if (isOct() && shape_.oct != rhs.shape_.oct) {
-    return false;
-  }
-  if (shape_.rect != rhs.shape_.rect) {
+  if (isOct()) {
+    if (shape_.oct != rhs.shape_.oct) {
+      return false;
+    }
+  } else if (shape_.rect != rhs.shape_.rect) {
     return false;
   }
 
@@ -271,16 +274,24 @@ bool _dbBox::operator<(const _dbBox& rhs) const
       break;
     }
   }
-  if (!isOct() && !rhs.isOct()) {
+  if (isOct() != rhs.isOct()) {
+    return !isOct();
+  }
+  if (isOct()) {
+    if (shape_.oct != rhs.shape_.oct) {
+      return shape_.oct < rhs.shape_.oct;
+    }
+  } else if (shape_.rect != rhs.shape_.rect) {
     return shape_.rect < rhs.shape_.rect;
   }
-  if (design_rule_width_ >= rhs.design_rule_width_) {
-    return false;
-  }
-  if (flags_.layer_mask >= rhs.flags_.layer_mask) {
-    return false;
-  }
-  return false;
+  const auto lhs_attrs = std::tuple(design_rule_width_,
+                                    static_cast<uint32_t>(flags_.layer_mask),
+                                    min_spacing_);
+  const auto rhs_attrs
+      = std::tuple(rhs.design_rule_width_,
+                   static_cast<uint32_t>(rhs.flags_.layer_mask),
+                   rhs.min_spacing_);
+  return lhs_attrs < rhs_attrs;
 }
 
 _dbBox::Type _dbBox::getType() const

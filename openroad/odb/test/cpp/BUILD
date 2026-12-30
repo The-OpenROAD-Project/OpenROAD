@@ -588,3 +588,16 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "TestDbBox",
+    srcs = ["TestDbBox.cpp"],
+    # dbBox.h and dbSBox.h are internal headers; disable layering_check.
+    features = ["-layering_check"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)

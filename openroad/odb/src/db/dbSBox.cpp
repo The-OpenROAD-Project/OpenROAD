@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "dbBlock.h"
@@ -83,46 +84,21 @@ int _dbSBox::equal(const _dbSBox& rhs) const
 
 bool _dbSBox::operator<(const _dbSBox& rhs) const
 {
-  if (sflags_.wire_type < rhs.sflags_.wire_type) {
-    return true;
+  const auto lhs_sflags
+      = std::tuple(static_cast<uint32_t>(sflags_.wire_type),
+                   static_cast<uint32_t>(sflags_.direction),
+                   static_cast<uint32_t>(sflags_.via_bottom_mask),
+                   static_cast<uint32_t>(sflags_.via_cut_mask),
+                   static_cast<uint32_t>(sflags_.via_top_mask));
+  const auto rhs_sflags
+      = std::tuple(static_cast<uint32_t>(rhs.sflags_.wire_type),
+                   static_cast<uint32_t>(rhs.sflags_.direction),
+                   static_cast<uint32_t>(rhs.sflags_.via_bottom_mask),
+                   static_cast<uint32_t>(rhs.sflags_.via_cut_mask),
+                   static_cast<uint32_t>(rhs.sflags_.via_top_mask));
+  if (lhs_sflags != rhs_sflags) {
+    return lhs_sflags < rhs_sflags;
   }
-
-  if (sflags_.direction < rhs.sflags_.direction) {
-    return true;
-  }
-
-  if (sflags_.via_bottom_mask < rhs.sflags_.via_bottom_mask) {
-    return true;
-  }
-
-  if (sflags_.via_cut_mask < rhs.sflags_.via_cut_mask) {
-    return true;
-  }
-
-  if (sflags_.via_top_mask < rhs.sflags_.via_top_mask) {
-    return true;
-  }
-
-  if (sflags_.wire_type > rhs.sflags_.wire_type) {
-    return false;
-  }
-
-  if (sflags_.direction > rhs.sflags_.direction) {
-    return false;
-  }
-
-  if (sflags_.via_bottom_mask > rhs.sflags_.via_bottom_mask) {
-    return false;
-  }
-
-  if (sflags_.via_cut_mask > rhs.sflags_.via_cut_mask) {
-    return false;
-  }
-
-  if (sflags_.via_top_mask > rhs.sflags_.via_top_mask) {
-    return false;
-  }
-
   return _dbBox::operator<(rhs);
 }
 
