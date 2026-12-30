@@ -667,5 +667,50 @@ TEST_F(TestInstanceOutline, NonRectilinearOverlapPolygonFallsBackToBoundingBox)
               ElementsAre(odb::Rect(100, 200, 1100, 2200)));
 }
 
+// Covers the remaining isRectilinear() branches in getInstanceOutline():
+// - Exact 4-vertex rectilinear OVERLAP polygon stays rectilinear (not bbox).
+// - 5-vertex chamfered OVERLAP polygon whose ONLY diagonal edge is the closing
+//   wrap-around edge (last -> first) falls back to the instance bounding box.
+// - A non-rectilinear polygon on a non-OVERLAP routing layer is ignored and
+//   does not force a rectilinear OVERLAP outline to fall back.
+TEST_F(TestInstanceOutline, OverlapPolygonRectilinearBoundaryAndDiagonalEdge)
+{
+  // 1) 4-vertex rectilinear OVERLAP smaller than the 1000x2000 master bbox.
+  odb::dbMaster* rect_poly = makeMacro("rect_4v");
+  odb::dbPolygon::create(
+      rect_poly, overlap_, {{0, 0}, {500, 0}, {500, 1000}, {0, 1000}});
+  EXPECT_THAT(getInstanceOutline(place(rect_poly, 100, 200)).getRects(),
+              ElementsAre(odb::Rect(100, 200, 600, 1200)));
+
+  // 2) 5-vertex chamfered OVERLAP where edges 0..3 are axis-aligned and only
+  //    the wrap-around edge (0,500) -> (500,0) is diagonal -> falls back to
+  //    full 1000x2000 bbox.
+  odb::dbMaster* chamfer = makeMacro("chamfer_closing_diag");
+  odb::dbPolygon::create(
+      chamfer,
+      overlap_,
+      {{500, 0}, {1000, 0}, {1000, 2000}, {0, 2000}, {0, 500}});
+  odb::dbInst* chamfer_inst = odb::dbInst::create(block(), chamfer, "u_chamf");
+  chamfer_inst->setLocation(100, 200);
+  chamfer_inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  EXPECT_THAT(getInstanceOutline(chamfer_inst).getRects(),
+              ElementsAre(odb::Rect(100, 200, 1100, 2200)));
+
+  // 3) Diagonal polygon on a routing layer (not OVERLAP) alongside a
+  //    rectilinear L-shaped OVERLAP polygon -> keeps the L-shaped outline.
+  odb::dbMaster* non_ovl = makeMacro("diag_on_m1");
+  odb::dbPolygon::create(
+      non_ovl,
+      overlap_,
+      {{0, 0}, {1000, 0}, {1000, 1000}, {500, 1000}, {500, 2000}, {0, 2000}});
+  odb::dbPolygon::create(non_ovl, metal_, {{0, 0}, {1000, 0}, {0, 2000}});
+  odb::dbInst* non_ovl_inst = odb::dbInst::create(block(), non_ovl, "u_nonovl");
+  non_ovl_inst->setLocation(100, 200);
+  non_ovl_inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  const Region non_ovl_out = getInstanceOutline(non_ovl_inst);
+  EXPECT_FALSE(non_ovl_out.contains(Region(odb::Rect(650, 1250, 1050, 2150))));
+  EXPECT_TRUE(non_ovl_out.contains(Region(odb::Rect(150, 1250, 550, 2150))));
+}
+
 }  // namespace
 }  // namespace pdn
