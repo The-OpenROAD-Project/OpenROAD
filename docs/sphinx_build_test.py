@@ -34,7 +34,9 @@ def main() -> int:
     try:
         # Copy docs directory and root README.md into temporary root
         # so conf.py setup(app) mutations do not affect workspace files.
-        shutil.copytree(DOCS_DIR, temp_docs_dir, symlinks=True)
+        # Copy the file contents: Sphinx resolves symlinks in link targets,
+        # so links between symlinked pages would leave the temporary root.
+        shutil.copytree(DOCS_DIR, temp_docs_dir)
 
         readme_src = os.path.join(os.path.dirname(DOCS_DIR), "README.md")
         if os.path.exists(readme_src):
@@ -48,7 +50,8 @@ def main() -> int:
         # Calling sphinx via subprocess would fail because a child python3
         # doesn't inherit the Bazel runfiles PYTHONPATH used by this test.
 
-        args = ["-b", "html", "-T", "-q"]
+        warnings_file = os.path.join(temp_root, "warnings.txt")
+        args = ["-b", "html", "-T", "-q", "-w", warnings_file]
         if not shutil.which("mmdc"):
             args.extend(["-D", "mermaid_output_format=raw"])
         args.extend([temp_docs_dir, build_output])
@@ -61,6 +64,15 @@ def main() -> int:
                 f"FAILED: sphinx-build exited with status {returncode}",
                 file=sys.stderr,
             )
+            return 1
+
+        # An absolute path here means that conf.py did not map a link that
+        # left docs/ back to its page, so the link is lost in the output.
+        with open(warnings_file, encoding="utf-8") as f:
+            lost_links = [line for line in f if "Unknown source document '/" in line]
+        if lost_links:
+            print("FAILED: links lost their target page:", file=sys.stderr)
+            sys.stderr.writelines(lost_links)
             return 1
         print("PASSED: Sphinx documentation built successfully.")
         return 0

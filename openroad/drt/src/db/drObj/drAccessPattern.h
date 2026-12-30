@@ -42,7 +42,7 @@ class drAccessPattern : public drBlockObject
   }
   bool nextAccessViaDef(const frDirEnum& dir = frDirEnum::U);
   bool prevAccessViaDef(const frDirEnum& dir = frDirEnum::U);
-  bool isOnTrack(bool isX) const { return (isX) ? onTrackX_ : onTrackY_; }
+  bool isOnTrack(bool isX) const { return isX ? onTrackX_ : onTrackY_; }
   frUInt4 getPinCost() const { return pinCost_; }
   // Index of the LEF port (frMPin) of the term this access point is on, or -1
   // when it is not on an instance pin port.

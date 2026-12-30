@@ -13,26 +13,8 @@
 #
 # Usage: bazel_save.sh [--no-run] <dest_ext> <src_ext> <test_name>...
 #        bazel_save.sh [--no-run] <dest_ext>:<src_ext>... <test_name>...
-#   dest_ext   Extension to write next to the test (e.g. ok, defok, guideok).
-#   src_ext    Artifact extension under results/ (log, def, guide).
-#   test_name  One or more test stems. Targets are derived as
-#              //<package>:<name>-tcl_test then //<package>:<name>-py_test.
-#   --no-run   Harvest whatever is already in bazel-testlogs; skip `bazel test`.
-#              It cannot tell whether those outputs are current. When a test
-#              has both variants, the tcl output wins over the py one.
-#
-# Exits nonzero if any requested golden could not be saved.
-#
-# All tests are passed to ONE `bazel test` invocation, because bazel only
-# parallelizes within an invocation -- a loop of single-target runs is serial.
-#
-# The colon form saves several goldens from one run, e.g.
-#   bazel_save.sh ok:log defok:def array_max_wl twice
-# A .ok log embeds the test's own DEF comparison ("No differences found."
-# vs "Differences found at line N."), so when the .defok changes, the .ok
-# saved alongside it records a mismatch against the old one. Run the same
-# command a second time: the new .defok invalidates the cached result and
-# the re-run log reports a clean compare.
+# When saving both ok:log and defok:def after a DEF change, run twice so the
+# re-run .ok log records a clean compare against the updated .defok.
 
 set -e
 
@@ -48,8 +30,7 @@ usage() {
     exit 2
 }
 
-# Leading args carrying a colon are dest:src pairs; otherwise fall back to the
-# legacy two-positional form so existing callers keep working unchanged.
+# Accept leading dest:src pairs or the two-positional dest src form.
 pairs=()
 case "${1:-}" in
     *:*)
@@ -80,19 +61,14 @@ if [ -z "$testlogs" ]; then
     exit 1
 fi
 
-# Ask bazel for the enclosing package label rather than computing it
-# from a path; that's both portable (no GNU `realpath --relative-to`)
-# and authoritative if BUILD files ever move.
 pkg=$(bazel query --output=package ':all' 2>/dev/null | head -1)
 if [ -z "$pkg" ]; then
     echo "no bazel package found at $PWD" >&2
     exit 1
 fi
 
-# Resolve each stem to its language variant up front, with one query for the
-# whole package, so the run below can be a single batched invocation. A run
-# uses the first variant found; --no-run keeps both, since either may hold the
-# outputs.
+# Query once so all targets run in one parallel `bazel test` call.
+# --no-run keeps both tcl and py variants because either may hold outputs.
 existing=$(bazel query "kind('.*_test', //${pkg}:all)" 2>/dev/null || true)
 
 missing=0
@@ -119,13 +95,8 @@ if [ ${#targets[@]} -eq 0 ]; then
 fi
 
 if [ "$run_tests" -eq 1 ]; then
-    # One invocation so bazel runs them in parallel. Exit 3 (build ok, tests
-    # failed) is expected -- a mismatched golden is why we are here. Any other
-    # failure means some targets may not have run, leaving stale testlogs.
-    #
-    # cache_test_results=yes because bazel's `auto` default re-runs any test
-    # that failed last time, which is precisely every test being saved here;
-    # without it the harvest pays for a second full run.
+    # Exit 3 (build ok, test failed) is expected for stale goldens;
+    # cache_test_results=yes avoids re-running already-failed targets.
     rc=0
     bazel test "${targets[@]}" \
         --cache_test_results=yes \
@@ -142,11 +113,8 @@ for test_name in "$@"; do
         src_ext=${pair##*:}
         dst="${test_name}.${dest_ext}"
 
-        # A symlinked golden is shared by tests that must produce identical
-        # output, so write through the link rather than replacing it. `cat >`
-        # rather than `cp` because busybox cp replaces the link. Goldens are
-        # saved as plain writable files (644), not with the read-only,
-        # executable mode of bazel-testlogs outputs.
+        # Write through symlinked goldens (`cat >`, not `cp`) and save as 644
+        # instead of bazel-testlogs's read-only executable mode.
 
         saved=0
         for lang_ext in tcl py; do

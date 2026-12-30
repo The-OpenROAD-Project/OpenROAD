@@ -382,7 +382,7 @@ GainCell Refiner::CalculateVertexGain(int v,
   if (hgraph->GetNumTimingPaths() > 0) {
     for (const int path_id : hgraph->TimingPathsThrough(v)) {
       // A coarsened path can visit the same vertex more than once.
-      if (evaluator_->HasExtraCutDelay() && delta_path_cost.contains(path_id)) {
+      if (delta_path_cost.contains(path_id)) {
         continue;
       }
       // Get updated path costs if vertex is moved to a different partition
@@ -654,13 +654,13 @@ bool Refiner::CheckHyperedgeMoveLegality(
     }
   }
   // Violate the upper bound
-  if (upper_block_balance[to_pid] < update_block_balance[to_pid]) {
+  if (!(update_block_balance[to_pid] <= upper_block_balance[to_pid])) {
     return false;
   }
   // Violate the lower bound
   for (int pid = 0; pid < num_parts_; pid++) {
     if (pid != to_pid) {
-      if (update_block_balance[pid] < lower_block_balance[pid]) {
+      if (!(lower_block_balance[pid] <= update_block_balance[pid])) {
         return false;
       }
     }

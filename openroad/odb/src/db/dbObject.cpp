@@ -21,7 +21,7 @@
 
 namespace odb {
 
-uint32_t dbObject::getId() const
+dbObject::ID dbObject::getId() const
 {
   return getImpl()->getOID();
 }
@@ -536,7 +536,7 @@ std::string dbObject::getDebugName() const
 
 bool dbObject::isValid() const
 {
-  return getImpl()->isValid();
+  return getImpl()->isAllocated();
 }
 
 dbIStream& operator>>(dbIStream& stream, dbObjectType& type)

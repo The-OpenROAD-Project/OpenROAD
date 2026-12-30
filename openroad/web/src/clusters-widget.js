@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // Clusters widget — dbGroup tree with per-cluster coloring, mirroring
 // HierarchyBrowser.  A checkbox feeds the cluster's color to the `_clusters`
@@ -173,6 +174,10 @@ export class ClustersWidget {
         this._updateBtn.disabled = true;
         this._updateBtn.textContent = 'Loading...';
         this._statusLabel.textContent = '';
+        // An empty table says a load is under way, and stops when it ends.
+        if (this._rows.length === 0) {
+            this._render();
+        }
         try {
             const data = await this._app.websocketManager.request({
                 type: 'group_hierarchy',
@@ -191,6 +196,9 @@ export class ClustersWidget {
         }
         this._updateBtn.disabled = false;
         this._updateBtn.textContent = 'Update';
+        if (this._rows.length === 0) {
+            this._render();
+        }
     }
 
     _buildTree() {
@@ -335,10 +343,23 @@ export class ClustersWidget {
             const children = this._childrenMap.get(row.id) || [];
             const isCollapsed = this._collapsed.has(row.id);
 
-            // Column 0: name (tree indent, checkbox, swatch, arrow)
+            // Column 0: name (tree indent, arrow, checkbox, swatch, name)
             const tdName = document.createElement('td');
             tdName.style.paddingLeft = (8 + row.depth * 16) + 'px';
             tdName.style.whiteSpace = 'nowrap';
+            const cell = document.createElement('div');
+            cell.className = 'hierarchy-cell';
+            tdName.appendChild(cell);
+
+            const arrow = document.createElement('span');
+            arrow.className = 'hierarchy-arrow';
+            if (children.length > 0) {
+                arrow.textContent = isCollapsed ? '▶' : '▼';
+            } else {
+                arrow.style.visibility = 'hidden';
+                arrow.textContent = '▶';
+            }
+            cell.appendChild(arrow);
 
             const st = this._groupState.get(node.odb_id);
             const modelNode = this._checkModel
@@ -354,28 +375,19 @@ export class ClustersWidget {
                 // Kept on the model so _syncCheckboxes can update it in
                 // place; the change handler is delegated on the table.
                 modelNode.cb = cb;
-                tdName.appendChild(cb);
+                cell.appendChild(cb);
 
                 const swatch = document.createElement('span');
                 swatch.className = 'hierarchy-color-swatch';
                 const [r, g, b] = st.effectiveColor;
                 swatch.style.backgroundColor = `rgb(${r},${g},${b})`;
-                tdName.appendChild(swatch);
+                cell.appendChild(swatch);
             }
-
-            const arrow = document.createElement('span');
-            arrow.className = 'hierarchy-arrow';
-            if (children.length > 0) {
-                arrow.textContent = isCollapsed ? '▶' : '▼';
-            } else {
-                arrow.style.visibility = 'hidden';
-                arrow.textContent = '▶';
-            }
-            tdName.appendChild(arrow);
 
             const nameSpan = document.createElement('span');
+            nameSpan.className = 'hierarchy-name cell-text';
             nameSpan.textContent = node.name;
-            tdName.appendChild(nameSpan);
+            cell.appendChild(nameSpan);
             tr.appendChild(tdName);
 
             const vals = [
@@ -414,6 +426,8 @@ export class ClustersWidget {
                     + 'from commands that write dbGroups, such as '
                     + 'rtl_macro_placer -keep_clustering_data (before tapcells), '
                     + 'which stores MPL\'s clustering in the ODB.';
+            } else if (this._updateBtn.disabled) {
+                td.textContent = 'Loading instance groups...';
             } else {
                 td.textContent = 'Click "Update" to load instance groups';
             }

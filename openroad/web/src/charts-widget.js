@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // Canvas-based charts widget: slack (setup/hold), net fanout, net length (HPWL)
 // histograms plus engine-provided line charts (GPL/MPL/DPL/PAD), all selected
@@ -212,9 +213,16 @@ export function buildChartCsv(kind, data) {
 }
 
 export class ChartsWidget {
-    constructor(app, redrawAllLayers) {
+    // `container` is the layout's; its 'show' loads the selected chart the
+    // first time the tab is on screen.
+    constructor(app, redrawAllLayers, container = null) {
         this._app = app;
         this._redrawAllLayers = redrawAllLayers;
+        // A histogram has been drawn; ensureLoaded() has nothing left to do.
+        this._loaded = false;
+        this._loading = false;
+        // The latest update() owns the Update button until it ends.
+        this._updateGeneration = 0;
         // Histogram kind: 'setup'|'hold' (endpoint slack), 'fanout', 'netlength'.
         this._currentTab = 'setup';
         this._histogramData = null;
@@ -234,6 +242,21 @@ export class ChartsWidget {
         this._activeDebugChart = -1;  // -1 = show the selected histogram
 
         this._build();
+        container?.on('show', () => this.ensureLoaded());
+        // Static mode has the data cached already, so it loads up front.
+        if (isStaticMode(this._app)) {
+            this.ensureLoaded();
+        }
+    }
+
+    // Load the selected chart once, after the socket opens (the layout shows
+    // its first tab before that).  A failed load is retried on the next show.
+    ensureLoaded() {
+        if (this._loaded || this._loading) return;
+        this._loading = true;
+        this._app.websocketManager.readyPromise
+            .then(() => this.update())
+            .finally(() => { this._loading = false; });
     }
 
     // ---- DOM construction ----
@@ -299,12 +322,23 @@ export class ChartsWidget {
         this._clockSelect = document.createElement('select');
         this._clockSelect.className = 'charts-select';
         this._clockSelect.innerHTML = '<option value="">All</option>';
+        // Whether the clock filter matches the clock that captures or the one
+        // that launches each path.
+        this._clockModeSelect = document.createElement('select');
+        this._clockModeSelect.className = 'charts-select';
+        this._clockModeSelect.innerHTML =
+            '<option value="capture">capture</option>'
+            + '<option value="launch">launch</option>';
+        this._clockModeSelect.title =
+            'Filter by the clock that captures or launches the path';
 
         filterRow.appendChild(pgLabel);
         filterRow.appendChild(this._pathGroupSelect);
         filterRow.appendChild(clkLabel);
         filterRow.appendChild(this._clockSelect);
+        filterRow.appendChild(this._clockModeSelect);
         el.appendChild(filterRow);
+        this._syncClockMode();
 
         // Canvas
         this._canvas = document.createElement('canvas');
@@ -325,10 +359,6 @@ export class ChartsWidget {
         this._ctx = this._canvas.getContext('2d');
         this._rebuildSelect();
         this._bindEvents();
-
-        if (isStaticMode(this._app)) {
-            setTimeout(() => this.update(), 0);
-        }
     }
 
     _bindEvents() {
@@ -340,7 +370,11 @@ export class ChartsWidget {
 
         this._pathGroupSelect.addEventListener('change',
             () => this._fetchHistogram());
-        this._clockSelect.addEventListener('change',
+        this._clockSelect.addEventListener('change', () => {
+            this._syncClockMode();
+            this._fetchHistogram();
+        });
+        this._clockModeSelect.addEventListener('change',
             () => this._fetchHistogram());
 
         this._canvas.addEventListener('mousemove', (e) => this._handleHover(e));
@@ -400,9 +434,12 @@ export class ChartsWidget {
     }
 
     async update() {
+        const generation = ++this._updateGeneration;
+        const stale = () => generation !== this._updateGeneration;
         this._updateBtn.disabled = true;
         this._updateBtn.textContent = 'Loading...';
         this._statusLabel.textContent = '';
+        this._syncView();
         try {
             // Surface any engine-provided line charts on-demand (not only
             // during the placement debugger pause).  The generic charts are
@@ -411,6 +448,10 @@ export class ChartsWidget {
                 if (this._currentTab === 'setup'
                     || this._currentTab === 'hold') {
                     await this._fetchFilters();
+                    // A newer update has the chart picked meanwhile.
+                    if (stale()) {
+                        return;
+                    }
                 }
                 await Promise.all(
                     [this._fetchHistogram(), this._fetchGenericCharts()]);
@@ -418,10 +459,16 @@ export class ChartsWidget {
                 await this._fetchGenericCharts();
             }
         } catch (err) {
-            this._statusLabel.textContent = 'Error: ' + err.message;
+            if (!stale()) {
+                this._statusLabel.textContent = 'Error: ' + err.message;
+            }
+        }
+        if (stale()) {
+            return;
         }
         this._updateBtn.disabled = false;
         this._updateBtn.textContent = 'Update';
+        this._syncView();
     }
 
     async _fetchFilters() {
@@ -455,6 +502,12 @@ export class ChartsWidget {
             this._clockSelect.appendChild(opt);
         }
         if (items.includes(prev)) this._clockSelect.value = prev;
+        this._syncClockMode();
+    }
+
+    // The launch/capture choice only means something with a clock selected.
+    _syncClockMode() {
+        this._clockModeSelect.disabled = !this._clockSelect.value;
     }
 
     async _fetchGenericCharts() {
@@ -494,6 +547,7 @@ export class ChartsWidget {
             if (stale()) {
                 return;
             }
+            this._loaded = true;
             this._histogramData = data;
             this._drawnHistogram = { tab: requestedTab, filters };
             this._syncView();
@@ -525,6 +579,7 @@ export class ChartsWidget {
         if (groups.length > 0) filters.path_groups = groups;
         if (this._clockSelect.value) {
             filters.clock_name = this._clockSelect.value;
+            filters.clock_mode = this._clockModeSelect.value;
         }
         return filters;
     }
@@ -578,9 +633,15 @@ export class ChartsWidget {
             ctx.font = '14px ' + tc.fontSans;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            const msg = isStaticMode(this._app)
-                ? 'No histogram data available'
-                : 'Click "Update" to load histogram';
+            let msg = 'Click "Update" to load histogram';
+            if (isStaticMode(this._app)) {
+                msg = 'No histogram data available';
+            } else if (this._updateBtn.disabled) {
+                // A load is in flight, possibly the one started by a show.
+                msg = 'Loading histogram...';
+            } else if (this._loaded) {
+                msg = 'No histogram data available';
+            }
             ctx.fillText(msg, w / 2, h / 2);
             return;
         }
@@ -796,8 +857,19 @@ export class ChartsWidget {
             } else {
                 const unit = this._histogramData?.time_unit || '';
                 const prec = Math.max(0, -Math.floor(Math.log10(binWidth)));
-                this._tooltip.textContent =
-                    `Endpoints: ${bar.count}\n`
+                let text = `Endpoints: ${bar.count}\n`;
+                // Stacked: break the bar down by path group (Qt parity).
+                const series = this._stackedSeries();
+                if (series) {
+                    const i = this._bars.indexOf(bar);
+                    series.forEach((s, k) => {
+                        const c = (s.counts && s.counts[i]) || 0;
+                        const pct = bar.count ? (100 * c) / bar.count : 0;
+                        const name = s.name || `group ${k}`;
+                        text += `${name}: ${c} (${pct.toFixed(1)} %)\n`;
+                    });
+                }
+                this._tooltip.textContent = text
                     + `Slack: [${bar.lower.toFixed(prec)}, `
                     + `${bar.upper.toFixed(prec)}) ${unit}`;
             }

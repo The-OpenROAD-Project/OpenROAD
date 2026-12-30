@@ -1063,6 +1063,7 @@ WebSocketSession::~WebSocketSession()
   if (!state_.active_heatmap.empty()) {
     auto active = state_.heatmaps.find(state_.active_heatmap);
     if (active != state_.heatmaps.end()) {
+      const std::scoped_lock source_lock(active->second->useMutex());
       active->second->onHide();
     }
   }
@@ -2586,6 +2587,13 @@ ScriptImage scriptImage(ScriptView& view,
       .overlays = buildImageOverlays(std::move(frame)),
   };
 }
+
+// Ends the script view's image once it is drawn, even if drawing throws.
+struct EndImage
+{
+  ScriptView& view;
+  ~EndImage() { view.endImage(); }
+};
 }  // namespace
 
 void WebServer::saveImage(const std::string& filename,
@@ -2601,6 +2609,7 @@ void WebServer::saveImage(const std::string& filename,
   ensureGenerator().eagerInit();
 
   const odb::Rect region(x0, y0, x1, y1);
+  const EndImage end_image{.view = *script_view_};
   const ScriptImage image
       = scriptImage(*script_view_, viewer_hook_.get(), display_settings);
   generator_->saveImage(pngPath(filename, logger_),
@@ -2983,6 +2992,7 @@ void WebServer::gifAddFrame(std::optional<int> key,
     generator_->eagerInit();
   }
 
+  const EndImage end_image{.view = *script_view_};
   const ScriptImage image
       = scriptImage(*script_view_, viewer_hook_.get(), display_settings);
   int w = 0;

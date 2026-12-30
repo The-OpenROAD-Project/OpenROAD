@@ -3,11 +3,22 @@
 
 #pragma once
 
-#include "db/obj/frBlockObject.h"
-#include "frBaseTypes.h"
+#include "drcBaseTypes.h"
 
-namespace drt {
-class gcBlockObject : public frBlockObject
+namespace drc {
+
+class gcBlockObject
 {
+ public:
+  virtual ~gcBlockObject() = default;
+
+  virtual gcBlockObjectEnum typeId() const = 0;
+
+  int getId() const { return id_; }
+  void setId(int in) { id_ = in; }
+
+ private:
+  int id_{-1};
 };
-}  // namespace drt
+
+}  // namespace drc

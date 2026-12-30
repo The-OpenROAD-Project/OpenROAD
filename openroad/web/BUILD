@@ -3,6 +3,7 @@
 
 load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@npm_web//:defs.bzl", "npm_link_all_packages")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_python//python:defs.bzl", "py_binary")
@@ -33,13 +34,8 @@ py_binary(
     main = "src/collect_licenses.py",
 )
 
-# ── The browser bundle ──────────────────────────────────────────────────────
-# The viewer and its npm libraries, bundled and minified for web_assets below.
-
 npm_link_all_packages(name = "node_modules")
 
-# What the bundle carries, with their dependencies, and so whose licences ship
-# with it.
 _BUNDLED_PACKAGES = [":node_modules/" + p for p in [
     "golden-layout",
     "leaflet",
@@ -48,26 +44,66 @@ _BUNDLED_PACKAGES = [":node_modules/" + p for p in [
     "three",
 ]]
 
-js_library(
-    name = "app_js",
-    srcs = glob(["src/*.js"]) + [
-        "esbuild.config.mjs",
-        "src/openroad_skin.svg",
-    ],
-    deps = _BUNDLED_PACKAGES,
+_TS_DEPS = [":node_modules/" + p for p in [
+    "@types/leaflet",
+    "@types/three",
+    "lit",
+]]
+
+_APP_SRCS = glob([
+    "src/*.js",
+    "src/*.ts",
+])
+
+ts_project(
+    name = "app_ts",
+    srcs = _APP_SRCS,
+    allow_js = True,
+    assets = ["src/openroad_skin.svg"],
+    out_dir = "out",
+    root_dir = "src",
+    transpiler = "tsc",
+    tsconfig = "tsconfig.json",
+    deps = _TS_DEPS,
 )
 
-# The lint config and the packages it imports, for //openroad/web/test:eslint_test.
+# Loosely checks the .js files not yet converted; // @ts-nocheck skips a file.
+ts_project(
+    name = "checkjs",
+    srcs = _APP_SRCS,
+    allow_js = True,
+    extends = "tsconfig.json",
+    no_emit = True,
+    out_dir = "out",
+    root_dir = "src",
+    tsconfig = "tsconfig.checkjs.json",
+    deps = _TS_DEPS,
+)
+
+# On its own, so that linting it does not wait for tsc.
+js_library(
+    name = "esbuild_config",
+    srcs = ["esbuild.config.mjs"],
+)
+
+js_library(
+    name = "app_js",
+    deps = [
+        ":app_ts",
+        ":esbuild_config",
+    ] + _BUNDLED_PACKAGES,
+)
+
 js_library(
     name = "eslint_config",
     srcs = ["eslint.config.mjs"],
     deps = [
         ":node_modules/@eslint/js",
         ":node_modules/globals",
+        ":node_modules/typescript-eslint",
     ],
 )
 
-# The stylesheets import Golden Layout's and Leaflet's CSS.
 js_library(
     name = "css",
     srcs = glob(["src/*.css"]),
@@ -77,7 +113,6 @@ js_library(
     ],
 )
 
-# $(SRCS) expands to every package directory, dependencies included.
 genrule(
     name = "third_party_licenses",
     srcs = _BUNDLED_PACKAGES,
@@ -89,7 +124,7 @@ genrule(
 [esbuild(
     name = name,
     config = "esbuild.config.mjs",
-    entry_point = "src/%s" % entry,
+    entry_point = ("out/%s" if entry.endswith(".js") else "src/%s") % entry,
     # sax requires Node's stream inside a try, and falls back without it.
     external = ["stream"],
     minify = True,
@@ -99,7 +134,6 @@ genrule(
     deps = [":app_js" if entry.endswith(".js") else ":css"],
 ) for name, entry, output in [
     ("app_bundle", "entry-app.js", "bundle/app.min.js"),
-    # Without netlistsvg and three, whose panels need a live server.
     ("report_bundle", "entry-report.js", "bundle/report.min.js"),
     ("vendor_css", "vendor.css", "vendor.min.css"),
     ("app_css", "style.css", "app.min.css"),
@@ -124,7 +158,6 @@ genrule(
     tools = [":inline_styles"],
 )
 
-# Served by file name, and the saved report's script, kept out of the table.
 _WEB_ASSET_FILES = [
     "bundle/THIRD_PARTY_LICENSES.txt",
     "bundle/app.min.js",
@@ -141,14 +174,7 @@ genrule(
     tools = [":embed_web_assets"],
 )
 
-# The Qt-free half of what used to be the gui: the data model every other
-# module draws through -- Painter, Renderer, Descriptor/Selected,
-# HeatMapDataSource -- published through gui/core.h.  It lives here because
-# the web viewer is its main consumer and nothing in it needs Qt; the Qt gui
-# links it too, so a binary carries one copy either way.
-#
-# Still the gui:: namespace and the gui/ include prefix.  Renaming those is a
-# much wider change and is not part of moving the code.
+# Qt-free drawing/descriptor core shared by //openroad/web and //openroad/gui.
 cc_library(
     name = "core",
     srcs = [
@@ -172,10 +198,7 @@ cc_library(
         "include/web/core.h",
         "include/web/descriptor_registry.h",
         "include/web/heatMap.h",
-        # The Qt gui's widgets build on these: its windows and views name
-        # the descriptors, and its layout tabs take colours from the same
-        # palette.  Private while this code and the gui shared a package;
-        # part of the interface now that they do not.
+        # Shared with //openroad/gui widgets.
         "src/bufferTreeDescriptor.h",
         "src/colorGenerator.h",
         "src/dbDescriptors.h",
@@ -238,7 +261,6 @@ cc_library(
         "src/request_handler.cpp",
         "src/script_view.cpp",
         "src/search.cpp",
-        "src/search.h",
         "src/tile_generator.cpp",
         "src/timing_report.cpp",
         "src/web.cpp",
@@ -252,18 +274,14 @@ cc_library(
     ],
     hdrs = [
         "include/web/web.h",
-        # The following are used by tests, but they are not broken
-        # out as library. So TODO: make them visible for the tests
-        # to properly depend on this library and see the includes.
-        # If these are meant to be used in tests with specific dependencies,
-        # these should be put (together with their *.cpp files) into separate
-        # libraries, with visibility for the //openroad/web/test path (see :color).
+        # TODO: Internal headers exposed for //openroad/web/test until split into separate targets.
         "src/display_control_tree.h",
         "src/fsv_handler.h",
         "src/glyph_cache.h",
         "src/image_overlays.h",
         "src/renderer_controls.h",
         "src/script_view.h",
+        "src/search.h",
         "src/tile_generator.h",
         "src/timing_report.h",
         "src/web_chart.h",
@@ -343,11 +361,6 @@ tcl_encode(
     ],
     char_array_name = "web_tcl_inits",
     namespace = "web",
-)
-
-filegroup(
-    name = "js_files",
-    srcs = glob(["src/*.js"]),
 )
 
 tcl_wrap_cc(

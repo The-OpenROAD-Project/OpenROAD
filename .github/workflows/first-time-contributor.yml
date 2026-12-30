@@ -8,7 +8,6 @@ on:
 
 jobs:
   greet:
-    # Bots, org members, owners and collaborators are never greeted.
     if: |-
       ${{ github.event.sender.type == 'User' &&
           !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'),

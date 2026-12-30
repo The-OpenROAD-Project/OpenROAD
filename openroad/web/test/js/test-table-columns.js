@@ -8,7 +8,7 @@ import './setup-dom.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ColumnWidths, makeResizableHeaders, textColumnWidths,
-         kMaxAutoColumnPx } from '../../src/ui-utils.js';
+         kMaxAutoColumnPx } from '../../out/ui-utils.js';
 
 function addHeader(table, names) {
     const thead = document.createElement('thead');
@@ -125,6 +125,26 @@ describe('makeResizableHeaders', () => {
         Object.defineProperty(td, 'clientWidth', { value: 100 });
         td.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
         assert.equal(td.title, 'core/u_alu/add_reg/D');
+    });
+
+    // A tree cell's flex line shrinks the name, so the td never overflows.
+    it('shows an elided tree name in full, without the arrow', () => {
+        const table = document.createElement('table');
+        addHeader(table, ['Instance']);
+        table.insertAdjacentHTML('beforeend',
+            '<tbody><tr><td><div class="hierarchy-cell">'
+            + '<span class="hierarchy-arrow">▶</span>'
+            + '<span class="cell-text">u_core/u_alu</span>'
+            + '</div></td></tr></tbody>');
+        document.body.appendChild(table);
+        makeResizableHeaders(table);
+        const td = table.querySelector('td');
+        const name = td.querySelector('.cell-text');
+        Object.defineProperty(name, 'scrollWidth', { value: 200 });
+        Object.defineProperty(name, 'clientWidth', { value: 100 });
+        name.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+        assert.equal(name.title, 'u_core/u_alu');
+        assert.equal(td.hasAttribute('title'), false);
     });
 });
 

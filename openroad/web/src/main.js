@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 import { GridLayoutManager } from './grid-layout.js';
 import { latLngToDbu, dbuToLatLng, dbuRectToBounds } from './coordinates.js';
@@ -1008,6 +1009,14 @@ function createTclConsole(container) {
     const input = el.querySelector('.tcl-input');
     const completer = new TclCompleter(input, app.websocketManager);
 
+    // Put a command in the input for the user to edit and run, as Qt's
+    // ScriptWidget::setCommand does.
+    app.setTclCommand = (text) => {
+        input.value = text;
+        input.focus();
+        input.setSelectionRange(text.length, text.length);
+    };
+
     input.addEventListener('keydown', (e) => {
         // Let completer handle first (Tab, arrow keys, Enter-when-popup-visible)
         if (completer.handleKeyDown(e)) return;
@@ -1075,7 +1084,7 @@ function createClockWidget(container) {
 }
 
 function createChartsWidget(container) {
-    app.chartsWidget = new ChartsWidget(app, redrawAllLayers);
+    app.chartsWidget = new ChartsWidget(app, redrawAllLayers, container);
     container.element.appendChild(app.chartsWidget.element);
 }
 
@@ -1268,6 +1277,8 @@ if (staticCache) {
         // replaced: without this the overlay falls back to the default palette
         // and the rows the user unchecked come back.
         if (app.hierarchyPanel) app.hierarchyPanel.resendColors();
+        // So does the DRC category the overlay draws.
+        if (app.drcWidget) app.drcWidget.refresh();
     };
 }
 

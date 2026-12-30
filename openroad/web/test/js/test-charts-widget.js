@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-import './setup-dom.js';
+import { waitForMicrotasks } from './setup-dom.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { TimingWidget } from '../../src/timing-widget.js';
+import { EventEmitter } from '../../out/grid-layout.js';
+import { TimingWidget } from '../../out/timing-widget.js';
 import {
     ChartsWidget,
     computeHistogramLayout, hitTestColumn, buildChartCsv, slackAxisTitle,
     kLeftMargin, kRightMargin, kTopMargin, kBottomMargin,
-} from '../../src/charts-widget.js';
+} from '../../out/charts-widget.js';
 
 function installCanvasStubs() {
     window.HTMLCanvasElement.prototype.getContext = function () {
@@ -46,6 +47,7 @@ function createWidgetApp(responses = {}) {
     return {
         requests,
         websocketManager: {
+            readyPromise: Promise.resolve(),
             request(msg) {
                 requests.push(msg);
                 if (responses[msg.type]) {
@@ -444,6 +446,7 @@ describe('ChartsWidget slack bar drill-down', () => {
             assert.deepEqual(shown.query, {
                 max_paths: 50, slack_min: -20, slack_max: -10,
                 unconstrained: false, clock_name: 'clk_b',
+                clock_mode: 'capture',
             });
         });
 
@@ -467,11 +470,13 @@ describe('ChartsWidget slack bar drill-down', () => {
             opt.selected = opt.value !== 'reg2out';
         }
         widget._clockSelect.value = 'clk_b';
+        widget._clockModeSelect.value = 'launch';
         await showBar(widget);
         await widget._handleClick({ clientX: 50, clientY: 50 });
         const [req] = timingReports(app);
         assert.deepEqual(req.path_groups, ['in2reg', 'reg2reg']);
         assert.equal(req.clock_name, 'clk_b');
+        assert.equal(req.clock_mode, 'launch');
         assert.equal(req.slack_min, -20);
         assert.equal(req.slack_max, -10);
     });
@@ -485,12 +490,14 @@ describe('ChartsWidget slack bar drill-down', () => {
             widget._clockSelect.value = 'clk_b';
             await showBar(widget);
             widget._clockSelect.value = 'clk_a';
+            widget._clockModeSelect.value = 'launch';
             for (const opt of widget._pathGroupSelect.options) {
                 opt.selected = opt.value === 'reg2reg';
             }
             await widget._handleClick({ clientX: 50, clientY: 50 });
             const [req] = timingReports(app);
             assert.equal(req.clock_name, 'clk_b');
+            assert.equal(req.clock_mode, 'capture');
             assert.equal('path_groups' in req, false);
         });
 
@@ -539,7 +546,8 @@ describe('ChartsWidget slack bar drill-down', () => {
             await first;
             assert.equal(widget._histogramData, latest);
             assert.deepEqual(widget._drawnHistogram,
-                { tab: 'setup', filters: { clock_name: 'clk_b' } });
+                { tab: 'setup',
+                  filters: { clock_name: 'clk_b', clock_mode: 'capture' } });
         });
 });
 
@@ -717,6 +725,118 @@ describe('ChartsWidget fanout tab', () => {
     });
 });
 
+describe('ChartsWidget slack clock mode', () => {
+    const responses = {
+        chart_filters: { path_groups: ['a', 'b'], clocks: ['clk'] },
+        slack_histogram: {
+            bins: [{ lower: 0, upper: 1, count: 1, negative: false }],
+            total_endpoints: 1,
+            unconstrained_count: 0,
+            time_unit: 'ns',
+        },
+    };
+    const lastSlackRequest = (app) => app.requests
+        .filter((r) => r.type === 'slack_histogram').at(-1);
+
+    it('enables launch/capture only with a clock selected', async () => {
+        const { widget } = createWidget(responses);
+        await widget.update();
+        assert.equal(widget._clockModeSelect.disabled, true);
+
+        widget._clockSelect.value = 'clk';
+        widget._clockSelect.dispatchEvent(new Event('change'));
+        assert.equal(widget._clockModeSelect.disabled, false);
+    });
+
+    it('sends clock_mode with the selected clock', async () => {
+        const { app, widget } = createWidget(responses);
+        await widget.update();
+        widget._clockSelect.value = 'clk';
+        widget._clockModeSelect.value = 'launch';
+        await widget._fetchHistogram();
+        const req = lastSlackRequest(app);
+        assert.equal(req.clock_name, 'clk');
+        assert.equal(req.clock_mode, 'launch');
+    });
+
+    it('refetches with the mode the mode select changes to', async () => {
+        const { app, widget } = createWidget(responses);
+        await widget.update();
+        widget._clockSelect.value = 'clk';
+        widget._clockSelect.dispatchEvent(new Event('change'));
+        widget._clockModeSelect.value = 'launch';
+        widget._clockModeSelect.dispatchEvent(new Event('change'));
+        const req = lastSlackRequest(app);
+        assert.equal(req.clock_name, 'clk');
+        assert.equal(req.clock_mode, 'launch');
+    });
+
+    it('disables the mode when a refresh drops the selected clock',
+        async () => {
+            const { widget } = createWidget(responses);
+            await widget.update();
+            widget._clockSelect.value = 'clk';
+            widget._clockSelect.dispatchEvent(new Event('change'));
+
+            widget._populateClocks(['clk', 'other']);
+            assert.equal(widget._clockModeSelect.disabled, false);
+
+            widget._populateClocks(['other']);
+            assert.equal(widget._clockSelect.value, '');
+            assert.equal(widget._clockModeSelect.disabled, true);
+        });
+
+    it('sends no clock filter when no clock is selected', async () => {
+        const { app, widget } = createWidget(responses);
+        await widget.update();
+        const req = lastSlackRequest(app);
+        assert.equal('clock_name' in req, false);
+        assert.equal('clock_mode' in req, false);
+    });
+});
+
+describe('ChartsWidget slack tooltip', () => {
+    function hoverBar(histogramData) {
+        const { widget } = createWidget();
+        widget._histogramData = histogramData;
+        widget._bars = [{
+            x: 0, y: 0, width: 160, height: 120, count: 4, lower: 0, upper: 1,
+        }];
+        widget._chartArea = { left: 0, right: 200, top: 0, bottom: 200 };
+        widget._render = () => {};
+        widget._handleHover({ clientX: 10, clientY: 10 });
+        return widget._tooltip.textContent;
+    }
+
+    it('breaks a stacked bar down by path group', () => {
+        const text = hoverBar({
+            bins: [{ lower: 0, upper: 1, count: 4, negative: false }],
+            series: [{ name: 'a', counts: [3] }, { name: 'b', counts: [1] }],
+            time_unit: 'ns',
+        });
+        assert.match(text, /Endpoints: 4/);
+        assert.match(text, /a: 3 \(75\.0 %\)/);
+        assert.match(text, /b: 1 \(25\.0 %\)/);
+    });
+
+    it('names an unnamed group like the legend does', () => {
+        const text = hoverBar({
+            bins: [{ lower: 0, upper: 1, count: 4, negative: false }],
+            series: [{ name: '', counts: [3] }, { name: 'b', counts: [1] }],
+            time_unit: 'ns',
+        });
+        assert.match(text, /group 0: 3 \(75\.0 %\)/);
+    });
+
+    it('has no breakdown without stacked series', () => {
+        const text = hoverBar({
+            bins: [{ lower: 0, upper: 1, count: 4, negative: false }],
+            time_unit: 'ns',
+        });
+        assert.match(text, /Endpoints: 4\nSlack:/);
+    });
+});
+
 describe('slackAxisTitle', () => {
     it('is the unit alone without clocks', () => {
         assert.deepEqual(slackAxisTitle('ps', []), ['Slack [ps]']);
@@ -748,5 +868,177 @@ describe('slackAxisTitle', () => {
         assert.equal(lines.length, 2);
         assert.equal(lines[0], 'Slack [ps], Clocks: c0 1000, c1 1000');
         assert.equal(lines[1], '… and 7 more clocks');
+    });
+});
+
+// The tab loads the selected chart the first time it is on screen, the way
+// the Hierarchy tab and Qt's browser do, instead of waiting for Update.
+describe('ChartsWidget loads on first show', () => {
+    function createShownWidget(app) {
+        installCanvasStubs();
+        const container = Object.assign(new EventEmitter(), {
+            element: document.createElement('div'),
+        });
+        const widget = new ChartsWidget(app, () => {}, container);
+        return { container, widget };
+    }
+
+    const count = (app, type) =>
+        app.requests.filter(m => m.type === type).length;
+
+    it('loads the selected chart once', async () => {
+        const app = createWidgetApp({
+            slack_histogram: { bins: [], total_endpoints: 0 },
+        });
+        const { container } = createShownWidget(app);
+        assert.equal(count(app, 'slack_histogram'), 0, 'not before a show');
+
+        container.fire('show');
+        await waitForMicrotasks();
+        assert.equal(count(app, 'chart_filters'), 1);
+        assert.equal(count(app, 'slack_histogram'), 1);
+
+        // The layout fires 'show' again whenever the tab is re-activated.
+        container.fire('show');
+        await waitForMicrotasks();
+        assert.equal(count(app, 'slack_histogram'), 1);
+    });
+
+    // A busy server (a startup script still running) answers with an error;
+    // the next show tries again rather than leaving the chart empty.
+    it('retries on the next show after a failed load', async () => {
+        const app = createWidgetApp();
+        let fail = true;
+        const request = app.websocketManager.request;
+        app.websocketManager.request = (msg) => {
+            if (fail && msg.type === 'slack_histogram') {
+                app.requests.push(msg);
+                return Promise.reject(new Error('busy'));
+            }
+            return request(msg);
+        };
+        const { container } = createShownWidget(app);
+
+        container.fire('show');
+        await waitForMicrotasks();
+        assert.equal(count(app, 'slack_histogram'), 1);
+
+        fail = false;
+        container.fire('show');
+        await waitForMicrotasks();
+        assert.equal(count(app, 'slack_histogram'), 2);
+
+        container.fire('show');
+        await waitForMicrotasks();
+        assert.equal(count(app, 'slack_histogram'), 2, 'loaded now');
+    });
+
+    it('says it is loading, then that there is no data', async () => {
+        const app = createWidgetApp();
+        let reply;
+        const request = app.websocketManager.request;
+        app.websocketManager.request = (msg) => (msg.type === 'slack_histogram'
+            ? new Promise(r => { reply = r; })
+            : request(msg));
+        const { container, widget } = createShownWidget(app);
+        const drawn = [];
+        widget._ctx.fillText = (text) => drawn.push(text);
+
+        container.fire('show');
+        await waitForMicrotasks();
+        assert.equal(drawn.at(-1), 'Loading histogram...');
+
+        reply({ bins: [], total_endpoints: 0 });
+        await waitForMicrotasks();
+        assert.equal(drawn.at(-1), 'No histogram data available');
+    });
+
+    // A chart picked while the show's load is out starts a second load; the
+    // first one ending must not hand the button back, or ask for Update.
+    it('keeps loading until the last update ends', async () => {
+        const app = createWidgetApp();
+        const replies = {};
+        const request = app.websocketManager.request;
+        app.websocketManager.request = (msg) => (msg.type.endsWith('_histogram')
+            ? new Promise(r => { replies[msg.type] = r; })
+            : request(msg));
+        const { container, widget } = createShownWidget(app);
+        const drawn = [];
+        widget._ctx.fillText = (text) => drawn.push(text);
+
+        container.fire('show');
+        await waitForMicrotasks();
+        widget._chartSelect.value = 'fanout';
+        widget._chartSelect.dispatchEvent(new window.Event('change'));
+        await waitForMicrotasks();
+
+        replies.slack_histogram({ bins: [], total_endpoints: 0 });
+        await waitForMicrotasks();
+        assert.equal(widget._updateBtn.disabled, true);
+        assert.equal(drawn.at(-1), 'Loading histogram...');
+
+        replies.fanout_histogram({ bins: [], total_nets: 0 });
+        await waitForMicrotasks();
+        assert.equal(widget._updateBtn.disabled, false);
+        assert.equal(drawn.at(-1), 'No histogram data available');
+    });
+
+    // The show's load is still waiting for the slack filters when another
+    // chart is picked: it stops there rather than ask for that chart again.
+    it('asks once for a chart picked during the filters', async () => {
+        const app = createWidgetApp();
+        let filters;
+        const request = app.websocketManager.request;
+        app.websocketManager.request = (msg) => {
+            if (msg.type !== 'chart_filters') {
+                return request(msg);
+            }
+            return new Promise(r => { filters = r; });
+        };
+        const { container, widget } = createShownWidget(app);
+
+        container.fire('show');
+        await waitForMicrotasks();
+        widget._chartSelect.value = 'fanout';
+        widget._chartSelect.dispatchEvent(new window.Event('change'));
+        await waitForMicrotasks();
+        assert.equal(count(app, 'fanout_histogram'), 1);
+
+        filters({ path_groups: [], clocks: [] });
+        await waitForMicrotasks();
+        assert.equal(count(app, 'fanout_histogram'), 1);
+        assert.equal(count(app, 'slack_histogram'), 0);
+    });
+
+    // A report's Charts tab can be the one shown at start: the show and the
+    // up-front static load are one load.
+    it('loads once in static mode when shown at start', async () => {
+        const app = createWidgetApp();
+        app.websocketManager.isStaticMode = true;
+        const { container } = createShownWidget(app);
+        container.fire('show');
+        await waitForMicrotasks();
+        assert.equal(count(app, 'slack_histogram'), 1);
+    });
+
+    it('waits for the socket before loading', async () => {
+        const app = createWidgetApp();
+        let open;
+        app.websocketManager.readyPromise = new Promise(r => { open = r; });
+        const { container } = createShownWidget(app);
+
+        container.fire('show');
+        await waitForMicrotasks();
+        assert.equal(app.requests.length, 0, 'nothing before the socket');
+
+        open();
+        await waitForMicrotasks();
+        assert.equal(count(app, 'slack_histogram'), 1);
+    });
+
+    it('loads nothing without a container to show it', async () => {
+        const { app } = createWidget();
+        await waitForMicrotasks();
+        assert.equal(app.requests.length, 0);
     });
 });

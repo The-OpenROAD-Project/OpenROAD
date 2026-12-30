@@ -9,9 +9,7 @@ load("//test:regression.bzl", "messages_txt")
 
 package(
     default_visibility = ["//:__subpackages__"],
-    # ABC headers have duplicate declarations which cause warnings/compile errors.
-    # This was solved by including more specific individual headers, but those are private, so the layering check is disabled.
-    # features = ["layering_check"],
+    # layering_check disabled: private ABC headers are included to avoid duplicate declarations.
 )
 
 cc_library(

@@ -6,10 +6,20 @@ cd "$(dirname $(readlink -f $0))/../"
 
 _help() {
     cat <<EOF
-usage: $0 static <TOKEN>
+usage: $0 dynamic [BAZEL_ARGS...]
+       $0 static <TOKEN>
        $0 upload <TOKEN> [VERSION]
        $0 test
 
+  dynamic [BAZEL_ARGS...]   Run the tests with line coverage and write an HTML
+                            report to coverage-output/index.html. BAZEL_ARGS
+                            are flags and targets for bazelisk coverage
+                            (default: //openroad/...). The script skips the
+                            OpenSTA tests with a target pattern, so Bazel
+                            rejects --target_pattern_file. When tests fail, the
+                            report leaves out their data and the script exits
+                            with the exit code of Bazel. Needs lcov 2.0
+                            or later.
   static <TOKEN>            Capture a Coverity build of //:openroad with
                             Bazel and upload it. static-bazel is an alias.
                             COVERITY_CC selects the host clang that records
@@ -19,10 +29,99 @@ usage: $0 static <TOKEN>
   upload <TOKEN> [VERSION]  Upload an existing openroad.tgz capture.
   test                      Run the tests for this script.
 
-For line coverage, run: bazelisk coverage --config=coverage <targets>
-
 EOF
     exit "${1:-1}"
+}
+
+# Probe --ignore-errors category directly (some lcov packages misreport version).
+_genhtml_knows_category() {
+    local dir output
+    dir=$(mktemp -d)
+    echo "TN:" >"${dir}/empty.info"
+    output=$(genhtml "${dir}/empty.info" --output-directory "${dir}" \
+        --ignore-errors category 2>&1) || true
+    rm -rf "${dir}"
+    [[ "${output}" != *"unknown argument"* ]]
+}
+
+_render_line_coverage() {
+    local combined=$1
+    local info=coverage-output/main_coverage.info
+    if [[ ! -f "${combined}" ]]; then
+        echo "Bazel wrote no combined coverage data." >&2
+        return 1
+    fi
+    # Chain steps with && because callers inspect the return code (disabling errexit).
+    mkdir -p coverage-output &&
+        cp "${combined}" "${info}" &&
+        # Bazel outputs are read-only, and lcov rewrites the copy in place.
+        chmod u+w "${info}" &&
+        # Drop external deps; disable derive_function_end_line for LLVM data under lcov 2.
+        lcov --remove "${info}" 'external/*' '*/external/*' \
+            --output-file "${info}" \
+            --rc derive_function_end_line=0 --ignore-errors unused &&
+        # Ignore category errors from Qt Q_OBJECT tr() lines without line records in genhtml 2.4.
+        genhtml "${info}" \
+            --output-directory coverage-output \
+            --rc derive_function_end_line=0 --ignore-errors source,category
+}
+
+# Do not print the arguments: a caller can pass a credential in a Bazel flag.
+_line_coverage() {
+    local tool
+    for tool in lcov genhtml; do
+        if ! command -v "${tool}" >/dev/null 2>&1; then
+            echo "${tool} is not on PATH. Install the lcov package." >&2
+            return 1
+        fi
+    done
+    if ! _genhtml_knows_category; then
+        echo "genhtml is too old. Install lcov 2.0 or later." >&2
+        return 1
+    fi
+    if [[ $# -eq 0 ]]; then
+        set -- //openroad/...
+    fi
+
+    # .bazelrc filters OpenSTA out of the coverage data. Collection can fail for
+    # a test without coverage data, so skip the OpenSTA tests too. Bazel reads
+    # an argument that starts with "-" as a target only after "--".
+    local arg has_separator=false
+    for arg in "$@"; do
+        if [[ "${arg}" == "--" ]]; then
+            has_separator=true
+        fi
+    done
+    if [[ "${has_separator}" == false ]]; then
+        set -- "$@" --
+    fi
+    set -- "$@" -//openroad/sta/...
+
+    # Clear prior outputs so a run that produces no data cannot render stale results.
+    rm -rf coverage-output
+    local output_path
+    output_path=$(bazelisk info output_path) || return
+    local combined="${output_path}/_coverage/_coverage_report.dat"
+    rm -f "${combined}"
+
+    local bazel_status=0
+    bazelisk coverage --config=coverage --test_output=errors "$@" || bazel_status=$?
+    # Bazel exits with 3 when the build passes and tests fail.
+    if [[ ${bazel_status} -ne 0 && ${bazel_status} -ne 3 ]]; then
+        return "${bazel_status}"
+    fi
+
+    local render_status=0
+    _render_line_coverage "${combined}" || render_status=$?
+    if [[ ${render_status} -ne 0 ]]; then
+        echo "The coverage report failed." >&2
+    else
+        echo "Coverage report: coverage-output/index.html"
+    fi
+    if [[ ${bazel_status} -ne 0 ]]; then
+        return "${bazel_status}"
+    fi
+    return "${render_status}"
 }
 
 _coverity_bazel() {
@@ -72,11 +171,9 @@ _coverity_bazel() {
 _coverity_capture() {
     "$1"
     log_file=cov-int/build-log.txt
-    # get compilation coverage percentage
     percent=$(sed -nE \
         's/.*Emitted.*compilation units.*\(([0-9]+)%\).*/\1/p' \
         "${log_file}" | tail -n 1)
-    # An empty match means the capture summary is missing; treat it as 0%.
     percent="${percent:-0}"
     if [[ ${percent} -lt 85 ]]; then
         echo "Coverity requires more than 85% of compilation coverage. Only got ${percent}%."
@@ -121,9 +218,7 @@ _coverity_upload() {
         return 1
     fi
 
-    # Step 1: Initialize a build. Fetch a cloud upload url.
-    # Omit --fail so an HTTP error body reaches the jq check in Step 2 and is
-    # reported. --fail-with-body needs curl 7.76, which Ubuntu 20.04 lacks.
+    # Omit --fail so HTTP error bodies reach jq and get reported; avoid --fail-with-body (curl >= 7.76).
     local response_file
     response_file=$(mktemp)
     if ! curl --silent --show-error -X POST \
@@ -139,7 +234,6 @@ _coverity_upload() {
         return 1
     fi
 
-    # Step 2: Store response data to use in later stages.
     local response_fields
     if ! response_fields=$(jq -er '
         select(
@@ -159,7 +253,6 @@ _coverity_upload() {
     IFS=$'\t' read -r upload_url build_id <<< "${response_fields}"
     rm -f "${response_file}"
 
-    # Step 3: Upload the tarball to the Cloud.
     if ! curl --fail --silent --show-error -X PUT \
         --header 'Content-Type: application/json' \
         --upload-file openroad.tgz \
@@ -168,7 +261,6 @@ _coverity_upload() {
         return 1
     fi
 
-    # Step 4: Trigger the build on Scan.
     if ! curl --fail --silent --show-error -X PUT \
         -d "token=${token}" \
         "https://scan.coverity.com/projects/21946/builds/${build_id}/enqueue"; then
@@ -191,6 +283,10 @@ case "${target}" in
         ;;
     test )
         bazelisk test //etc:code_coverage_test //etc:coverity_bazel_rules_test
+        ;;
+    dynamic )
+        shift
+        _line_coverage "$@"
         ;;
     static | static-bazel )
         if [[ $# -ne 2 ]]; then

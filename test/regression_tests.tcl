@@ -8,6 +8,7 @@ record_flow_tests {
   gcd_asap7
 
   ibex_sky130hd
+  ibex_sky130hd_hier
   ibex_sky130hs
 
   aes_nangate45

@@ -24,7 +24,7 @@ globalThis.L = {
 };
 globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
 
-const { LabelManager } = await import('../../src/label-manager.js');
+const { LabelManager } = await import('../../out/label-manager.js');
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
