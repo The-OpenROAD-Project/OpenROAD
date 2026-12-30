@@ -398,10 +398,8 @@ bool FlexPA::genPatternsGC(
 
   drc::FlexGCWorker design_rule_checker(
       getTech(), logger_, makeGCOptions(*router_cfg_));
-  design_rule_checker.setIgnoreMinArea();
-  design_rule_checker.setIgnoreRectMinStep();
-  design_rule_checker.setIgnoreLongSideEOL();
-  design_rule_checker.setIgnoreCornerSpacing();
+  design_rule_checker.setCheckFilter(
+      makePACheckFilter(/*skip_long_side_eol=*/true));
 
   frCoord llx = std::numeric_limits<frCoord>::max();
   frCoord lly = std::numeric_limits<frCoord>::max();

@@ -204,6 +204,7 @@ cc_test(
         "../src",
     ],
     deps = [
+        "//openroad/drc:check_filter",
         "//openroad/drc:engine",
         "//openroad/drc:violation_type",
         "//openroad/drt:base_types",

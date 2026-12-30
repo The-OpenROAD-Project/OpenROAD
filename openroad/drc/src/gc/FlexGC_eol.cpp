@@ -1285,7 +1285,7 @@ void FlexGCWorker::Impl::checkMetalEndOfLine_main(gcPin* pin)
 
   for (auto& edges : pin->getPolygonEdges()) {
     for (auto& edge : edges) {
-      if (ignoreLongSideEOL_
+      if (check_filter_.isLongSideEolSkipped()
           && layer->getLayerNum() > 2 /* above the 1st metal layer */) {
         switch (edge->getDir()) {
           case frDirEnum::N:

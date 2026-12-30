@@ -11,6 +11,7 @@
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frMarker.h"
 #include "db/tech/frTechObject.h"
+#include "drc/CheckFilter.h"
 #include "drc/ViolationType.h"
 #include "drcBaseTypes.h"
 #include "drt-global.h"
@@ -47,10 +48,8 @@ class FlexGCWorker
   void addTargetObj(frBlockObject* in);
   void setTargetObjs(const std::set<frBlockObject*>& targetObjs);
   void setIgnoreDB();
-  void setIgnoreMinArea();
-  void setIgnoreRectMinStep();
-  void setIgnoreLongSideEOL();
-  void setIgnoreCornerSpacing();
+  // Sets which checks run; all of them by default.
+  void setCheckFilter(const CheckFilter& check_filter);
   void setEnableSurgicalFix(bool in);
   void addPAObj(frConnFig* obj, frBlockObject* owner);
   // getters

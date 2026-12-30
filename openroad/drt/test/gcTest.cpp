@@ -20,6 +20,7 @@
 #include "db/tech/frLookupTbl.h"
 #include "db/tech/frViaDef.h"
 #include "dr/FlexDR.h"
+#include "drc/CheckFilter.h"
 #include "drc/ViolationType.h"
 #include "drt-global.h"
 #include "fixture.h"
@@ -823,8 +824,9 @@ TEST_F(GCFixture, min_step58_minadjlength_rect_enforced_by_default)
   }
 }
 
-// Verify that setIgnoreRectMinStep() skips 4-edge rectangles for LEF58_MINSTEP
-// MINADJACENTLENGTH while still enforcing it on stepped (> 4-vertex) polygons.
+// Verify that CheckFilter::skipRectMinStep() skips 4-edge rectangles for
+// LEF58_MINSTEP MINADJACENTLENGTH while still enforcing it on stepped (>
+// 4-vertex) polygons.
 TEST_F(GCFixture, min_step58_minadjlength_ignore_rect)
 {
   auto con = makeMinStep58Constraint(2);
@@ -833,17 +835,19 @@ TEST_F(GCFixture, min_step58_minadjlength_ignore_rect)
   con->setMaxEdges(1);
 
   // Pure 4-edge rectangle (150 x 100): violates without ignore, skipped with
-  // setIgnoreRectMinStep().
+  // skipRectMinStep().
   frNet* n_rect = makeNet("n_rect");
   makePathseg(n_rect, 2, {100, 100}, {250, 100});
 
   // Stepped polygon (> 4 vertices): must still be flagged with
-  // setIgnoreRectMinStep().
+  // skipRectMinStep().
   frNet* n_step = makeNet("n_step");
   makePathseg(n_step, 2, {0, 500}, {500, 500});
   makePathseg(n_step, 2, {200, 470}, {200, 570});
 
-  worker.setIgnoreRectMinStep();
+  drc::CheckFilter filter;
+  filter.skipRectMinStep();
+  worker.setCheckFilter(filter);
   runGC();
 
   auto& markers = worker.getMarkers();
@@ -855,7 +859,8 @@ TEST_F(GCFixture, min_step58_minadjlength_ignore_rect)
   }
 }
 
-// Verify that setIgnoreRectMinStep() does not disable LEF 5.7 MINSTEP checks.
+// Verify that CheckFilter::skipRectMinStep() does not disable LEF 5.7 MINSTEP
+// checks.
 TEST_F(GCFixture, min_step_enforced_with_ignore_rect)
 {
   makeMinStepConstraint(2);
@@ -863,7 +868,9 @@ TEST_F(GCFixture, min_step_enforced_with_ignore_rect)
   makePathseg(n1, 2, {0, 0}, {200, 0});
   makePathseg(n1, 2, {100, 20}, {200, 20});
 
-  worker.setIgnoreRectMinStep();
+  drc::CheckFilter filter;
+  filter.skipRectMinStep();
+  worker.setCheckFilter(filter);
   runGC();
 
   EXPECT_EQ(worker.getMarkers().size(), 1);

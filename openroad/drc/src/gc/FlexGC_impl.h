@@ -24,6 +24,7 @@
 #include "db/tech/frConstraint.h"
 #include "db/tech/frLayer.h"
 #include "db/tech/frTechObject.h"
+#include "drc/CheckFilter.h"
 #include "drcBaseTypes.h"
 #include "drt-global.h"
 #include "drt_compat.h"
@@ -175,10 +176,7 @@ class FlexGCWorker::Impl
   // for pin prep
   std::set<frBlockObject*> targetObjs_;
   bool ignoreDB_;
-  bool ignoreMinArea_;
-  bool ignoreRectMinStep_;
-  bool ignoreLongSideEOL_;
-  bool ignoreCornerSpacing_;
+  CheckFilter check_filter_;
   bool surgicalFixEnabled_;
 
   // Scratch buffers reused across the DRC checks below.  A FlexGCWorker is

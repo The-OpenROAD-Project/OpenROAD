@@ -28,6 +28,7 @@
 #include "db/tech/frLayer.h"
 #include "db/tech/frTechObject.h"
 #include "db/tech/frViaDef.h"
+#include "drc/CheckFilter.h"
 #include "drt-global.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
@@ -94,6 +95,10 @@ class FlexDPNode;
 class AbstractPAGraphics;
 class frViaDef;
 class frInstTerm;
+
+// The checks that pin access skips: minimum area, corner spacing, rectangle
+// minimum step, and optionally long side end-of-line spacing.
+drc::CheckFilter makePACheckFilter(bool skip_long_side_eol);
 
 class FlexPA
 {

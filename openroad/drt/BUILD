@@ -219,6 +219,7 @@ cc_library(
         ":detailed_route_service",
         ":pin_access_service",
         "//openroad/drc:check",
+        "//openroad/drc:check_filter",
         "//openroad/drc:engine",
         "//openroad/drc:violation_type",
         "//openroad/dst",

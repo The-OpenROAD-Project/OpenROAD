@@ -20,6 +20,8 @@
 #include "db/obj/frVia.h"
 #include "db/tech/frLayer.h"
 #include "db/tech/frViaDef.h"
+#include "drc/CheckFilter.h"
+#include "drc/ViolationType.h"
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
 #include "gc/FlexGC.h"
@@ -38,6 +40,19 @@ using odb::dbTechLayerDir;
 using utl::ThreadException;
 
 namespace drt {
+
+drc::CheckFilter makePACheckFilter(const bool skip_long_side_eol)
+{
+  drc::CheckFilter filter;
+  filter.skip(drc::ViolationType::kArea);
+  filter.skip(drc::ViolationType::kLef58Area);
+  filter.skip(drc::ViolationType::kLef58CornerSpacing);
+  filter.skipRectMinStep();
+  if (skip_long_side_eol) {
+    filter.skipLongSideEol();
+  }
+  return filter;
+}
 
 /**
  * @details Some functions only use a subset of the vias to test if access
@@ -723,9 +738,8 @@ bool FlexPA::isPlanarViolationFree(frAccessPoint* ap,
   // Runs the DRC Engine to check for any violations
   drc::FlexGCWorker design_rule_checker(
       getTech(), logger_, makeGCOptions(*router_cfg_));
-  design_rule_checker.setIgnoreMinArea();
-  design_rule_checker.setIgnoreRectMinStep();
-  design_rule_checker.setIgnoreCornerSpacing();
+  design_rule_checker.setCheckFilter(
+      makePACheckFilter(/*skip_long_side_eol=*/false));
   const auto pitch = layer->getPitch();
   const auto extension = 5 * pitch;
   odb::Rect tmp_box(point, point);
@@ -1083,10 +1097,8 @@ bool FlexPA::isViaViolationFree(frAccessPoint* ap,
   // Runs the DRC Engine to check for any violations
   drc::FlexGCWorker design_rule_checker(
       getTech(), logger_, makeGCOptions(*router_cfg_));
-  design_rule_checker.setIgnoreMinArea();
-  design_rule_checker.setIgnoreRectMinStep();
-  design_rule_checker.setIgnoreLongSideEOL();
-  design_rule_checker.setIgnoreCornerSpacing();
+  design_rule_checker.setCheckFilter(
+      makePACheckFilter(/*skip_long_side_eol=*/true));
   const auto pitch = getTech()->getLayer(ap->getLayerNum())->getPitch();
   const auto extension = 5 * pitch;
   odb::Rect tmp_box(point, point);

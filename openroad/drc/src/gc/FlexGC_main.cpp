@@ -1454,7 +1454,7 @@ void FlexGCWorker::Impl::checkMetalCornerSpacing_main(gcCorner* corner)
 
 void FlexGCWorker::Impl::checkMetalCornerSpacing()
 {
-  if (ignoreCornerSpacing_) {
+  if (check_filter_.isSkipped(ViolationType::kLef58CornerSpacing)) {
     return;
   }
   if (targetNet_) {
@@ -1688,7 +1688,7 @@ bool isConvex(gcSegment* s)
 void FlexGCWorker::Impl::checkMetalShape_minArea(gcPin* pin,
                                                  bool allow_patching)
 {
-  if (ignoreMinArea_) {
+  if (check_filter_.isSkipped(ViolationType::kArea)) {
     return;
   }
   if (allow_patching && !targetNet_) {
@@ -1838,7 +1838,7 @@ void FlexGCWorker::Impl::checkMetalShape_lef58MinStep_minAdjLength(
   // 1D minimum-length rule; PA's short probes and bare pattern vias ignore it
   // like MINAREA, while stepped polygons (> 4 vertices) are still checked.
   if (poly->size() == 4 && poly->size_holes() == 0
-      && (con->isExceptRectangle() || ignoreRectMinStep_)) {
+      && (con->isExceptRectangle() || check_filter_.isRectMinStepSkipped())) {
     return;
   }
 
@@ -2192,7 +2192,7 @@ void FlexGCWorker::Impl::checkMetalShape_minEnclosedArea(gcPin* pin)
 void FlexGCWorker::Impl::checkMetalShape_lef58Area(gcPin* pin,
                                                    bool allow_patching)
 {
-  if (ignoreMinArea_) {
+  if (check_filter_.isSkipped(ViolationType::kLef58Area)) {
     return;
   }
   // Patching requires a target net (and an associated drWorker); marking does
