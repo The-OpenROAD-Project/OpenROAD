@@ -9,10 +9,6 @@ package(
     features = ["layering_check"],
 )
 
-# TODO: This can probably be broken into smaller, more specific parts.
-# TODO: once we establish openroad/odb as package, make aliases so that we
-#  don't need the awkward long path with double src
-#  //openroad/odb/src/lef:lef but can say //openroad/odb:lef
 cc_library(
     name = "lef",
     srcs = [

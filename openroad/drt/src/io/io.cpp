@@ -594,6 +594,27 @@ void io::Parser::getSBoxCoords(odb::dbSBox* box,
   width = w;
 }
 
+void io::Parser::addPatchWire(frNet* net,
+                              const odb::dbWireDecoder& decoder,
+                              const odb::Point& origin)
+{
+  // DRT has no frLayer for a backside layer (see setLayers).
+  const auto layer = getTech()->name2layer_.find(decoder.getLayer()->getName());
+  if (layer == getTech()->name2layer_.end()) {
+    return;
+  }
+  int xlo;
+  int ylo;
+  int xhi;
+  int yhi;
+  decoder.getRect(xlo, ylo, xhi, yhi);
+  auto patch = std::make_unique<frPatchWire>();
+  patch->setLayerNum(layer->second->getLayerNum());
+  patch->setOrigin(origin);
+  patch->setOffsetBox(odb::Rect(xlo, ylo, xhi, yhi));
+  net->addPatchWire(std::move(patch));
+}
+
 void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
 {
   // Mirror the watermark property for both imported and reused nets so the
@@ -690,7 +711,7 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
   std::string shape;
   bool hasBeginPoint = false;
   bool hasEndPoint = false;
-  bool orthogonal_conn = false;
+  bool continues_from_end = false;
   bool beginInVia = false;
   frCoord beginX = -1;
   frCoord beginY = -1;
@@ -700,14 +721,6 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
   frCoord endX = -1;
   frCoord endY = -1;
   frCoord endExt = -1;
-  odb::dbTechLayer* prevLayer = nullptr;
-  odb::dbTechLayer* lower_layer = nullptr;
-  odb::dbTechLayer* top_layer = nullptr;
-  bool hasRect = false;
-  frCoord left = -1;
-  frCoord bottom = -1;
-  frCoord right = -1;
-  frCoord top = -1;
   frCoord width = 0;
   odb::dbWireDecoder decoder;
 
@@ -726,32 +739,30 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
     while (pathId != odb::dbWireDecoder::END_DECODE) {
       // for each path start
       // when previous connection has a different direction of the current
-      // connection, use the last end point as the new begin point. it avoids
-      // missing segments between the connections with different directions.
-      if (orthogonal_conn) {
+      // connection, reverses along it, or its end point is repeated, use the
+      // last end point as the new begin point. it avoids missing segments
+      // between the connections with different directions.
+      if (continues_from_end) {
         hasBeginPoint = true;
         beginX = endX;
         beginY = endY;
+        // An extension at a corner applies to both of its segments.
+        beginExt = endExt;
       } else {
         layerName = "";
         hasBeginPoint = false;
         beginX = -1;
         beginY = -1;
+        beginExt = -1;
       }
       viaName = "";
       shape = "";
       hasEndPoint = false;
       beginInVia = false;
-      orthogonal_conn = false;
-      beginExt = -1;
+      continues_from_end = false;
       endX = -1;
       endY = -1;
       endExt = -1;
-      hasRect = false;
-      left = -1;
-      bottom = -1;
-      right = -1;
-      top = -1;
       width = 0;
       bool endpath = false;
       do {
@@ -760,37 +771,42 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
           case odb::dbWireDecoder::JUNCTION:
           case odb::dbWireDecoder::SHORT:
           case odb::dbWireDecoder::VWIRE:
-            prevLayer = decoder.getLayer();
-            layerName = prevLayer->getName();
+            layerName = decoder.getLayer()->getName();
             if (getTech()->name2layer_.find(layerName)
                 == getTech()->name2layer_.end()) {
               logger_->error(DRT, 107, "Unsupported layer {}.", layerName);
             }
             break;
           case odb::dbWireDecoder::POINT:
-            if (!hasBeginPoint) {
-              decoder.getPoint(beginX, beginY);
-              hasBeginPoint = true;
+          case odb::dbWireDecoder::POINT_EXT: {
+            frCoord x, y;
+            frCoord ext = -1;
+            if (pathId == odb::dbWireDecoder::POINT) {
+              decoder.getPoint(x, y);
             } else {
-              decoder.getPoint(endX, endY);
+              decoder.getPoint(x, y, ext);
+            }
+            if (!hasBeginPoint) {
+              beginX = x;
+              beginY = y;
+              beginExt = ext;
+              hasBeginPoint = true;
+            } else if (!hasEndPoint && x == beginX && y == beginY
+                       && (ext != -1 || beginExt != -1)) {
+              // The begin point repeated sets the extension of the segment
+              // that follows, or takes it away again.
+              beginExt = ext;
+            } else {
+              endX = x;
+              endY = y;
+              endExt = ext;
               hasEndPoint = true;
             }
             break;
-          case odb::dbWireDecoder::POINT_EXT:
-            if (!hasBeginPoint) {
-              decoder.getPoint(beginX, beginY, beginExt);
-              hasBeginPoint = true;
-            } else {
-              decoder.getPoint(endX, endY, endExt);
-              hasEndPoint = true;
-            }
-            break;
+          }
           case odb::dbWireDecoder::VIA:
             viaName = std::string(decoder.getVia()->getName());
-            lower_layer = decoder.getVia()->getBottomLayer();
-            top_layer = decoder.getVia()->getTopLayer();
-            layerName = prevLayer == top_layer ? lower_layer->getName()
-                                               : top_layer->getName();
+            layerName = decoder.getLayer()->getName();
             if (!hasBeginPoint) {
               beginX = nextX;
               beginY = nextY;
@@ -800,10 +816,7 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
             break;
           case odb::dbWireDecoder::TECH_VIA:
             viaName = std::string(decoder.getTechVia()->getName());
-            lower_layer = decoder.getTechVia()->getBottomLayer();
-            top_layer = decoder.getTechVia()->getTopLayer();
-            layerName = prevLayer == top_layer ? lower_layer->getName()
-                                               : top_layer->getName();
+            layerName = decoder.getLayer()->getName();
             if (!hasBeginPoint) {
               beginX = nextX;
               beginY = nextY;
@@ -811,10 +824,14 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
               beginInVia = true;
             }
             break;
-          case odb::dbWireDecoder::RECT:
-            decoder.getRect(left, bottom, right, top);
-            hasRect = true;
+          case odb::dbWireDecoder::RECT: {
+            // A patch is placed from the wire point it follows, on the
+            // layer the wire is on there.
+            const odb::Point origin = hasEndPoint ? odb::Point(endX, endY)
+                                                  : odb::Point(beginX, beginY);
+            addPatchWire(netIn, decoder, origin);
             break;
+          }
           case odb::dbWireDecoder::ITERM:
           case odb::dbWireDecoder::BTERM:
           case odb::dbWireDecoder::RULE:
@@ -825,17 +842,31 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
         }
         pathId = decoder.next();
 
-        if (pathId == odb::dbWireDecoder::POINT && hasEndPoint) {
+        if ((pathId == odb::dbWireDecoder::POINT
+             || pathId == odb::dbWireDecoder::POINT_EXT)
+            && hasEndPoint) {
           frCoord x, y;
-          decoder.getPoint(x, y);
+          if (pathId == odb::dbWireDecoder::POINT) {
+            decoder.getPoint(x, y);
+          } else {
+            frCoord ext;
+            decoder.getPoint(x, y, ext);
+          }
           bool curr_conn_vertical = beginX == endX;
           bool next_conn_vertical = endX == x;
-          orthogonal_conn = curr_conn_vertical != next_conn_vertical;
+          const bool end_repeated = x == endX && y == endY;
+          // A point back toward the begin point would move the end point
+          // off the metal that the segment has reached.
+          const bool reverses
+              = (endX > beginX && x < endX) || (endX < beginX && x > endX)
+                || (endY > beginY && y < endY) || (endY < beginY && y > endY);
+          continues_from_end = end_repeated || reverses
+                               || curr_conn_vertical != next_conn_vertical;
         }
 
         if ((int) pathId <= 3 || pathId == odb::dbWireDecoder::TECH_VIA
             || pathId == odb::dbWireDecoder::VIA
-            || pathId == odb::dbWireDecoder::END_DECODE || orthogonal_conn) {
+            || pathId == odb::dbWireDecoder::END_DECODE || continues_from_end) {
           if (hasEndPoint) {
             nextX = endX;
             nextY = endY;
@@ -853,19 +884,16 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
         continue;
       }
       auto layerNum = layer_it->second->getLayerNum();
-      if (hasRect) {
-        auto tmpPWire = std::make_unique<frPatchWire>();
-        tmpPWire->setLayerNum(layerNum);
-        tmpPWire->setOrigin({beginX, beginY});
-        tmpPWire->setOffsetBox(odb::Rect(left, bottom, right, top));
-        netIn->addPatchWire(std::move(tmpPWire));
-      }
       if (hasEndPoint) {
         netIn->setHasInitialRouting(true);
         auto tmpP = std::make_unique<frPathSeg>();
+        // The extensions at the segment's low and high ends; endExt stays
+        // that of the end point, for a segment that continues from it.
+        frCoord ext_lo = beginExt;
+        frCoord ext_hi = endExt;
         if (beginX > endX || beginY > endY) {
           tmpP->setPoints(odb::Point(endX, endY), odb::Point(beginX, beginY));
-          std::swap(beginExt, endExt);
+          std::swap(ext_lo, ext_hi);
         } else {
           tmpP->setPoints(odb::Point(beginX, beginY), odb::Point(endX, endY));
         }
@@ -886,9 +914,9 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
         auto defaultEndExt = width / 2;
 
         frEndStyleEnum tmpBeginEnum;
-        if (beginExt == -1) {
+        if (ext_lo == -1) {
           tmpBeginEnum = frcExtendEndStyle;
-        } else if (beginExt == 0) {
+        } else if (ext_lo == 0) {
           tmpBeginEnum = frcTruncateEndStyle;
         } else {
           tmpBeginEnum = frcVariableEndStyle;
@@ -896,9 +924,9 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
         frEndStyle tmpBeginStyle(tmpBeginEnum);
 
         frEndStyleEnum tmpEndEnum;
-        if (endExt == -1) {
+        if (ext_hi == -1) {
           tmpEndEnum = frcExtendEndStyle;
-        } else if (endExt == 0) {
+        } else if (ext_hi == 0) {
           tmpEndEnum = frcTruncateEndStyle;
         } else {
           tmpEndEnum = frcVariableEndStyle;
@@ -909,10 +937,10 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
         tmpSegStyle.setWidth(styleWidth);
         tmpSegStyle.setBeginStyle(
             tmpBeginStyle,
-            tmpBeginEnum == frcExtendEndStyle ? defaultBeginExt : beginExt);
+            tmpBeginEnum == frcExtendEndStyle ? defaultBeginExt : ext_lo);
         tmpSegStyle.setEndStyle(
             tmpEndStyle,
-            tmpEndEnum == frcExtendEndStyle ? defaultEndExt : endExt);
+            tmpEndEnum == frcExtendEndStyle ? defaultEndExt : ext_hi);
         tmpP->setStyle(tmpSegStyle);
         netIn->addShape(std::move(tmpP));
       }
@@ -2224,6 +2252,7 @@ void io::Parser::setCutLayerProperties(odb::dbTechLayer* layer,
     con->setDefaultSpacing(spc);
     con->setDefaultCenterToCenter(rule->isCenterToCenter(cutClass1, cutClass2));
     con->setDefaultCenterAndEdge(rule->isCenterAndEdge(cutClass1, cutClass2));
+    con->setDefaultPrl(rule->getPrlEntry(cutClass1, cutClass2));
     if (rule->isLayerValid()) {
       if (rule->isSameMetal()) {
         tmpLayer->setLef58SameMetalInterCutSpcTblConstraint(con.get());

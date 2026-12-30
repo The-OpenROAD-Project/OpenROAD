@@ -103,10 +103,8 @@ if [[ -n "${TEST_UNDECLARED_OUTPUTS_DIR:-}" ]]; then
   ARGS+=(--reporters=Elements "--report-dir=${TEST_UNDECLARED_OUTPUTS_DIR}")
 fi
 
-# Crashed mutant subprocesses (e.g. out-of-bounds segfaults that properly kill
-# a mutant) leave GoogleTest's TEST_PREMATURE_EXIT_FILE behind, and parallel
-# mutant workers race on Bazel's XML_OUTPUT_FILE (recording killed mutants as
-# XML failures). Unset both so Bazel reports mull-runner's own exit status.
+# Unset GoogleTest/Bazel exit/XML markers so killed mutants do not race or
+# report failures; let Bazel use mull-runner's exit status.
 unset TEST_PREMATURE_EXIT_FILE XML_OUTPUT_FILE
 
 exec "${MULL_RUNNER}" "${ARGS[@]}" "${TEST_BIN}" -- --gtest_fail_fast "$@"

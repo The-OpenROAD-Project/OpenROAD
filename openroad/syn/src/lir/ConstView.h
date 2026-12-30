@@ -2,10 +2,10 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 // The value of a 3-state constant (0, 1, x), pooled or inline. z is not a
-// constant: it comes from kTribuf and kTriJoin, and floating wires are
-// kUndriven. Encoding: bit planes (bits, x_mask) with 0 = (0, 0), 1 = (1, 0),
-// x = (0, 1); (1, 1) is normalized to x. Bit i is bit i % 64 of word i / 64;
-// bits above the width are 0.
+// constant: it is modeled structurally with kTriNet and kTriDrive, and
+// floating wires are kUndriven. Encoding: bit planes (bits, x_mask) with
+// 0 = (0, 0), 1 = (1, 0), x = (0, 1); (1, 1) is normalized to x. Bit i is bit
+// i % 64 of word i / 64; bits above the width are 0.
 
 #pragma once
 

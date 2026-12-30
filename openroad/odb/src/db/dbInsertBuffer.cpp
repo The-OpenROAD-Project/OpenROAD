@@ -18,7 +18,11 @@
 #include <utility>
 #include <vector>
 
+#include "dbBTerm.h"
+#include "dbCore.h"
+#include "dbITerm.h"
 #include "dbInst.h"
+#include "dbModNet.h"
 #include "dbModule.h"
 #include "dbNet.h"
 #include "odb/PtrSetMap.h"
@@ -30,6 +34,22 @@
 #include "utl/Logger.h"
 
 namespace odb {
+
+namespace {
+
+// Buffer insertion connects the flat net of a pin in a step of its own, so
+// these connect the hierarchical net alone.
+void connectModNetOnly(dbITerm* iterm, dbModNet* mod_net)
+{
+  impl(iterm)->connectModNetOnly(impl(mod_net));
+}
+
+void connectModNetOnly(dbBTerm* bterm, dbModNet* mod_net)
+{
+  impl(bterm)->connectModNetOnly(impl(mod_net));
+}
+
+}  // namespace
 
 dbInsertBuffer::dbInsertBuffer(dbNet* net)
     : net_(net),
@@ -211,6 +231,7 @@ dbInst* dbInsertBuffer::insertBufferBeforeLoads(
   // 4. Rewire load pin connections
   populateReusableModNets(load_pins);
   rewireBufferLoadPins(load_pins);
+  impl(new_flat_net_)->claimRelatedModNets();
 
   // 5. Place the Buffer
   if (loc) {
@@ -366,13 +387,13 @@ void dbInsertBuffer::rewireBufferSimple(bool insertBefore,
   // Connect buffer input
   buf_input_iterm_->connect(in_net);
   if (in_mod_net) {
-    buf_input_iterm_->connect(in_mod_net);
+    connectModNetOnly(buf_input_iterm_, in_mod_net);
   }
 
   // Connect buffer output
   buf_output_iterm_->connect(out_net);
   if (out_mod_net) {
-    buf_output_iterm_->connect(out_mod_net);
+    connectModNetOnly(buf_output_iterm_, out_mod_net);
   }
 
   // Connect the original terminal (load or driver) to the new net
@@ -930,7 +951,7 @@ void dbInsertBuffer::performFinalConnections(dbITerm* load_pin,
     } else {
       // Load is in the same module as buffer, connect to ModNet if it exists
       load_pin->disconnect();
-      load_pin->connect(drvr_mod_net);
+      connectModNetOnly(load_pin, drvr_mod_net);
     }
   }
 
@@ -1077,11 +1098,11 @@ void dbInsertBuffer::connect(dbObject* obj, dbNet* net)
 void dbInsertBuffer::connect(dbObject* obj, dbModNet* net)
 {
   if (obj->getObjectType() == dbITermObj) {
-    static_cast<dbITerm*>(obj)->connect(net);
+    connectModNetOnly(static_cast<dbITerm*>(obj), net);
   } else if (obj->getObjectType() == dbModITermObj) {
     static_cast<dbModITerm*>(obj)->connect(net);
   } else if (obj->getObjectType() == dbBTermObj) {
-    static_cast<dbBTerm*>(obj)->connect(net);
+    connectModNetOnly(static_cast<dbBTerm*>(obj), net);
   } else {
     assert(false);
   }
@@ -1219,7 +1240,7 @@ void dbInsertBuffer::connectPeerITerms(dbModule* mod,
                  3,
                  "connectPeerITerms: connecting peer_iterm '{}'",
                  peer_iterm->getName());
-      peer_iterm->connect(mod_net);
+      connectModNetOnly(peer_iterm, mod_net);
     }
   }
 
@@ -1227,7 +1248,7 @@ void dbInsertBuffer::connectPeerITerms(dbModule* mod,
   if (mod == block_->getTopModule()) {
     for (dbBTerm* peer_bterm : corresponding_flat_net->getBTerms()) {
       if (peer_bterm->getModNet() == nullptr) {
-        peer_bterm->connect(mod_net);
+        connectModNetOnly(peer_bterm, mod_net);
       }
     }
   }
@@ -1622,6 +1643,7 @@ void dbInsertBuffer::hierarchicalConnect(dbObject* driver,
   if (load_is_mod_pin) {
     connectModulePin(
         driver, static_cast<dbModITerm*>(load), driver_mod, load_mod);
+    impl(getNet(driver))->claimRelatedModNets();
     return;
   }
 
@@ -1827,7 +1849,7 @@ void dbInsertBuffer::rewireBufferLoadPins(
 
     if (orig_mod_net) {
       // 1.2.1. Connect to the existing modnet
-      buf_input_iterm_->connect(orig_mod_net);
+      connectModNetOnly(buf_input_iterm_, orig_mod_net);
       dlogConnectedBufferInputHier(orig_mod_net);
     } else {
       // 1.2.2. Connect to a new modnet if driver & buf hiers are different
@@ -1851,7 +1873,7 @@ void dbInsertBuffer::rewireBufferLoadPins(
   // 2. Connect Buffer Output to the New Net (Flat & Hier)
   buf_output_iterm_->connect(new_flat_net_);
   if (new_mod_net_) {
-    buf_output_iterm_->connect(new_mod_net_);
+    connectModNetOnly(buf_output_iterm_, new_mod_net_);
   }
   dlogConnectedBufferOutput();
 

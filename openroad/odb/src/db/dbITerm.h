@@ -65,6 +65,9 @@ class _dbITerm : public _dbObject
   ApsMap* aps();
   ApsMap& makeAps();
   void clearAps();
+  // Connects the pin to a hierarchical net, in place of the one it is on,
+  // and leaves its flat net as it is.
+  void connectModNetOnly(_dbModNet* mod_net);
 
   dbITermFlags flags_;
   uint32_t ext_id_;
@@ -82,8 +85,6 @@ class _dbITerm : public _dbObject
 
 inline _dbITerm::_dbITerm(_dbDatabase*)
 {
-  // For pointer tagging the bottom 3 bits.
-  static_assert(alignof(_dbITerm) % 8 == 0);
   flags_.mterm_idx = 0;
   flags_.spare_bits = 0;
   flags_.clocked = 0;

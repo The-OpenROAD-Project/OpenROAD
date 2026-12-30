@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <algorithm>
+#include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 #include "db/obj/frBlock.h"
 #include "db/obj/frShape.h"
@@ -18,7 +23,10 @@
 #include "gtest/gtest.h"
 #include "io/io.h"
 #include "odb/db.h"
+#include "odb/dbShape.h"
 #include "odb/dbTypes.h"
+#include "odb/dbWireCodec.h"
+#include "odb/geom.h"
 
 namespace drt {
 namespace {
@@ -559,6 +567,259 @@ TEST_F(NdrSafeDistTest, ViaOnANetSetsTheOverhang)
   EXPECT_GE(router_cfg->getDrcDist(kM3), 300);
 }
 
+// Reads a wire into the router and compares it with what odb gives for it.
+class WireReadTest : public Fixture
+{
+ protected:
+  using Boxes = std::vector<std::tuple<std::string, odb::Rect>>;
+
+  void SetUp() override
+  {
+    auto tech = design->getTech();
+    addLayer(tech, "v1", odb::dbTechLayerType::CUT);
+    addLayer(tech,
+             "m2",
+             odb::dbTechLayerType::ROUTING,
+             odb::dbTechLayerDir::VERTICAL);
+    addLayer(tech, "v2", odb::dbTechLayerType::CUT);
+    addLayer(tech,
+             "m3",
+             odb::dbTechLayerType::ROUTING,
+             odb::dbTechLayerDir::HORIZONTAL);
+    for (const char* name : {"m1", "m2", "m3"}) {
+      db_tech->findLayer(name)->setWidth(100);
+    }
+    via12_ = makeTechVia("via12", /*cut_layer_num=*/3, "m1", "v1", "m2");
+    via23_ = makeTechVia("via23", /*cut_layer_num=*/5, "m2", "v2", "m3");
+    odb::dbBlock* block = odb::dbBlock::create(
+        odb::dbChip::create(db_tech->getDb(), db_tech), "top");
+    net_ = odb::dbNet::create(block, "net");
+    net_->setWireType(odb::dbWireType::ROUTED);
+    wire_ = odb::dbWire::create(net_);
+  }
+
+  odb::dbTechVia* makeTechVia(const char* name,
+                              const frLayerNum cut_layer_num,
+                              const char* bottom,
+                              const char* cut,
+                              const char* top)
+  {
+    makeViaDef(name, cut_layer_num, {-50, -50}, {50, 50});
+    odb::dbTechVia* via = odb::dbTechVia::create(db_tech, name);
+    for (const char* layer : {bottom, cut, top}) {
+      odb::dbBox::create(via, db_tech->findLayer(layer), -50, -50, 50, 50);
+    }
+    return via;
+  }
+
+  frNet* read()
+  {
+    io::Parser parser(
+        db_tech->getDb(), design.get(), logger.get(), router_cfg.get());
+    return parser.addNet(net_);
+  }
+
+  // The wire's segments and patches in odb.
+  Boxes wireBoxes() const
+  {
+    Boxes boxes;
+    odb::dbWireShapeItr shapes;
+    odb::dbShape shape;
+    for (shapes.begin(wire_); shapes.next(shape);) {
+      if (!shape.isVia()) {
+        boxes.emplace_back(shape.getTechLayer()->getName(), shape.getBox());
+      }
+    }
+    std::ranges::sort(boxes);
+    return boxes;
+  }
+
+  // The segments and patches that the router read for the net.
+  Boxes routerBoxes(const frNet* net) const
+  {
+    Boxes boxes;
+    const frTechObject* tech = design->getTech();
+    for (const auto& shape : net->getShapes()) {
+      boxes.emplace_back(tech->getLayer(shape->getLayerNum())->getName(),
+                         shape->getBBox());
+    }
+    for (const auto& patch : net->getPatchWires()) {
+      boxes.emplace_back(tech->getLayer(patch->getLayerNum())->getName(),
+                         patch->getBBox());
+    }
+    std::ranges::sort(boxes);
+    return boxes;
+  }
+
+  odb::dbTechVia* via12_ = nullptr;
+  odb::dbTechVia* via23_ = nullptr;
+  odb::dbNet* net_ = nullptr;
+  odb::dbWire* wire_ = nullptr;
+};
+
+// Each segment of a path is on the layer that the vias before it lead to.
+TEST_F(WireReadTest, SegmentsFollowTheLayerPastSeveralVias)
+{
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(db_tech->findLayer("m3"), odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addPoint(1000, 0);
+  encoder.addTechVia(via23_);
+  encoder.addPoint(1000, 1000);
+  encoder.addTechVia(via12_);
+  encoder.addPoint(2000, 1000);
+  encoder.end();
+
+  const frNet* net = read();
+  EXPECT_EQ(net->getShapes().size(), 3);
+  EXPECT_EQ(net->getVias().size(), 2);
+  EXPECT_EQ(routerBoxes(net), wireBoxes());
+}
+
+// A point with an extension ends one segment and starts the next where the
+// path turns, and its extension applies to both.
+TEST_F(WireReadTest, PathTurnsAtPointsWithExtensions)
+{
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(db_tech->findLayer("m1"), odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addPoint(1000, 0, /*ext=*/0);
+  encoder.addPoint(1000, 1000);
+  encoder.addPoint(2000, 1000, /*ext=*/0);
+  encoder.addPoint(2000, 2000);
+  encoder.end();
+
+  const frNet* net = read();
+  EXPECT_EQ(net->getShapes().size(), 4);
+  EXPECT_EQ(routerBoxes(net), wireBoxes());
+}
+
+// The extension at a corner applies to the segment that leaves it, whichever
+// way the segment that reaches it runs.
+TEST_F(WireReadTest, TurnsAfterSegmentsTowardLowerCoordinates)
+{
+  odb::dbTechLayer* m1 = db_tech->findLayer("m1");
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(1000, 0);
+  encoder.addPoint(0, 0, /*ext=*/0);
+  encoder.addPoint(0, 1000);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(5000, 0, /*ext=*/0);
+  encoder.addPoint(4000, 0);
+  encoder.addPoint(4000, 1000);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(8000, 1000);
+  encoder.addPoint(8000, 0, /*ext=*/0);
+  encoder.addPoint(9000, 0);
+  encoder.end();
+
+  const frNet* net = read();
+  EXPECT_EQ(net->getShapes().size(), 6);
+  EXPECT_EQ(routerBoxes(net), wireBoxes());
+}
+
+// A point repeated with an extension gives it to the segment that follows,
+// and one repeated without takes the extension away again.
+TEST_F(WireReadTest, RepeatedPointsChangeTheExtension)
+{
+  odb::dbTechLayer* m1 = db_tech->findLayer("m1");
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addTechVia(via12_);
+  encoder.addPoint(0, 0, /*ext=*/0);
+  encoder.addPoint(1000, 0);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(3000, 0);
+  encoder.addTechVia(via12_);
+  encoder.addPoint(3000, 0, /*ext=*/0);
+  encoder.addPoint(3000, 1000);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(6000, 0);
+  encoder.addPoint(7000, 0, /*ext=*/0);
+  encoder.addPoint(7000, 0);
+  encoder.addPoint(7000, 1000);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(9000, 0);
+  encoder.addPoint(9000, 1000, /*ext=*/0);
+  encoder.addPoint(9000, 1000);
+  encoder.addPoint(10000, 1000);
+  encoder.end();
+
+  const frNet* net = read();
+  EXPECT_EQ(net->getShapes().size(), 6);
+  EXPECT_EQ(net->getVias().size(), 2);
+  EXPECT_EQ(routerBoxes(net), wireBoxes());
+}
+
+// A point repeated where no extension is in force is a segment of no
+// length.
+TEST_F(WireReadTest, RepeatedPointWithoutAnExtensionIsASegment)
+{
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(db_tech->findLayer("m1"), odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addPoint(1000, 0);
+  encoder.addPoint(1000, 0);
+  encoder.end();
+
+  const frNet* net = read();
+  EXPECT_EQ(net->getShapes().size(), 2);
+  EXPECT_EQ(routerBoxes(net), wireBoxes());
+}
+
+// A point back along the segment that reaches it starts a new segment, so
+// the metal past the turning point is kept.
+TEST_F(WireReadTest, PathReversesAlongItsSegment)
+{
+  odb::dbTechLayer* m1 = db_tech->findLayer("m1");
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0, /*ext=*/200);
+  encoder.addPoint(1000, 0);
+  encoder.addPoint(0, 0);
+  encoder.addPoint(1000, 0, /*ext=*/100);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(3000, 1000);
+  encoder.addPoint(3000, 0);
+  encoder.addPoint(3000, 500);
+  encoder.end();
+
+  const frNet* net = read();
+  EXPECT_EQ(net->getShapes().size(), 5);
+  EXPECT_EQ(routerBoxes(net), wireBoxes());
+}
+
+// A patch is placed from the point it follows, on the layer the wire is
+// on there, and several patches may follow one point.
+TEST_F(WireReadTest, PatchesFollowTheirPoints)
+{
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(db_tech->findLayer("m1"), odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addRect(-50, -80, 50, 80);
+  encoder.addPoint(1000, 0);
+  encoder.addRect(-80, -50, 80, 50);
+  encoder.addRect(-50, -120, 50, 0);
+  encoder.addTechVia(via12_);
+  encoder.addRect(-50, -50, 50, 150);
+  encoder.addPoint(1000, 1000);
+  encoder.end();
+
+  const frNet* net = read();
+  EXPECT_EQ(net->getShapes().size(), 2);
+  EXPECT_EQ(net->getPatchWires().size(), 4);
+  EXPECT_EQ(routerBoxes(net), wireBoxes());
+}
+
 TEST_F(Fixture, MinStep58CopiesSecondAdjacentLength)
 {
   odb::dbDatabase* db = db_tech->getDb();
@@ -748,6 +1009,30 @@ TEST_F(MaskedAreaFallbackTest, ExceptRectangleDoesNotSuppressMaskedFallback)
   ASSERT_NE(fr_m1, nullptr);
   ASSERT_EQ(fr_m1->getLef58AreaConstraints().size(), 2);
   EXPECT_EQ(fr_m1->getMinArea(), 5712);
+}
+
+TEST_F(MaskedAreaFallbackTest, CutSpacingTableDefaultPrlInitializedOnParse)
+{
+  odb::dbTechLayer* v0 = db_tech->findLayer("v0");
+  ASSERT_NE(v0, nullptr);
+  auto* rule = odb::dbTechLayerCutSpacingTableDefRule::create(v0);
+  rule->setDefault(50);
+  rule->setPrlValid(true);
+  rule->setPrl(-120);
+  std::map<std::string, uint32_t> row_map{{"VA/END", 0}, {"VA/SIDE", 1}};
+  std::map<std::string, uint32_t> col_map{{"VA/END", 0}, {"VA/SIDE", 1}};
+  std::vector<std::vector<std::pair<int, int>>> table{
+      {{50, 250}, {50, 250}},
+      {{50, 250}, {50, 250}},
+  };
+  rule->setSpacingTable(table, row_map, col_map);
+
+  ASSERT_NE(parseM1(), nullptr);
+  frLayer* fr_v0 = parsed_design_->getTech()->getLayer("v0");
+  ASSERT_NE(fr_v0, nullptr);
+  const auto* con = fr_v0->getLef58DiffNetCutSpcTblConstraint();
+  ASSERT_NE(con, nullptr);
+  EXPECT_EQ(con->getDefaultPrl(), -120);
 }
 
 }  // namespace

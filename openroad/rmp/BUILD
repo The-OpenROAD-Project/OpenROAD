@@ -121,7 +121,6 @@ cc_library(
     ],
 )
 
-# The rmp module is part of //:openroad_py.
 alias(
     name = "rmp_py",
     actual = "//:openroad_py",

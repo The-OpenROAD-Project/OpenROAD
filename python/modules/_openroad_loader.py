@@ -15,10 +15,7 @@ import importlib.util
 import os
 import sys
 
-# The tool modules in _openroad.so. Each SWIG wrapper openroad/<tool>/<tool>_py.py
-# imports its extension as openroad.<tool>._<tool>_py; ord_py.py, at the top
-# level, imports _ord_py. Only these exact names are loaded from the library,
-# so a module of the same name in another package is left alone.
+# Claim only exact extension names so similarly named modules in other packages are untouched.
 _TOOLS = """
     ant cgt cts dpl drt exa fin fsv gpl grt ifp odb
     par pdn pex ppl psm rcx rmp rsz stt tap utl wmk
@@ -27,8 +24,7 @@ EXTENSIONS = frozenset(["_ord_py"] + [f"openroad.{tool}._{tool}_py" for tool in 
 
 
 def _find_library():
-    # The library sits next to this file in an installed wheel and at the
-    # runfiles root under Bazel; both are on sys.path.
+    # Next to this file in wheels; at the runfiles root under Bazel.
     for entry in [os.path.dirname(__file__)] + sys.path:
         candidate = os.path.join(entry or os.curdir, "_openroad.so")
         if os.path.exists(candidate):

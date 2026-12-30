@@ -98,5 +98,20 @@ TEST_F(SimpleDbFixture, test_track_grid_patterns_by_direction)
   EXPECT_EQ(horizontal[0].step, 270);
 }
 
+// hasGridPatternX/Y() match origin, count and step of that direction only.
+TEST_F(SimpleDbFixture, test_track_grid_has_pattern)
+{
+  createSimpleDB();
+  dbTrackGrid* tracks = dbTrackGrid::create(db_->getChip()->getBlock(),
+                                            db_->getTech()->findLayer("L1"));
+  tracks->addGridPatternX(9, 4, 36);
+
+  EXPECT_TRUE(tracks->hasGridPatternX(9, 4, 36));
+  EXPECT_FALSE(tracks->hasGridPatternY(9, 4, 36));
+  EXPECT_FALSE(tracks->hasGridPatternX(10, 4, 36));
+  EXPECT_FALSE(tracks->hasGridPatternX(9, 5, 36));
+  EXPECT_FALSE(tracks->hasGridPatternX(9, 4, 37));
+}
+
 }  // namespace
 }  // namespace odb

@@ -50,7 +50,7 @@ dbModNet: s2/a (id=6)
   BTerms (0):
 --------------------------------------------------
 --------------------------------------------------
-dbModNet: w_split (id=8)
+dbModNet: w_split (id=9)
   Parent Module: top (id=1)
   Related dbNet: w (id=4)
   ModITerms (1):

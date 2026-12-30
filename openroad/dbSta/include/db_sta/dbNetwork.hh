@@ -373,7 +373,6 @@ class dbNetwork : public ConcreteNetwork
   void connectPinAfter(Pin* pin);
   void disconnectPin(Pin* pin) override;
   void disconnectPinBefore(const Pin* pin);
-  void disconnectModNetPinBefore(const Pin* pin);
   void deletePin(Pin* pin) override;
   Net* makeNet(Instance* parent = nullptr);
   Net* makeNet(std::string_view name, Instance* parent) override;
@@ -471,8 +470,22 @@ class dbNetwork : public ConcreteNetwork
   void findConstantNets();
   bool portMsbFirst(std::string_view port_name, std::string_view cell_name);
   ObjectId getDbNwkObjectId(const odb::dbObject* object) const;
-  // The flat net of net for connect(); errors if net is not a flat net.
-  odb::dbNet* flatNetForConnect(const Net* net) const;
+  // The flat net or the hierarchical net that net is, for connect(); errors
+  // if it is neither.
+  void netsForConnect(const Net* net,
+                      odb::dbNet*& flat_net,
+                      odb::dbModNet*& mod_net) const;
+  // Connects term to mod_net, which also puts it on the flat net of mod_net,
+  // or to flat_net when mod_net is null.
+  template <typename Term>
+  void connectToNets(Term* term,
+                     odb::dbNet* flat_net,
+                     odb::dbModNet* mod_net) const;
+  // A new top-level port on flat_net, or on mod_net and its flat net when
+  // mod_net is not null.
+  odb::dbBTerm* makeBTermForConnect(const char* port_name,
+                                    odb::dbNet* flat_net,
+                                    odb::dbModNet* mod_net) const;
   // A new flat net for a connection from pin, named in its parent instance.
   odb::dbNet* makeFlatNetOf(odb::dbITerm* pin, const char* base_name);
   double dbuToMeters(int dist) const;
@@ -562,7 +575,6 @@ class dbNetwork : public ConcreteNetwork
   ObjectId blockDiscBits(const odb::dbObject* obj, odb::dbObjectType typ) const;
 
   void addDriverToCacheIfPresent(const Net* net, const Pin* drvr);
-  void removeDriverFromCache(const Net* net);
   void removeDriverFromCache(const Net* net, const Pin* drvr);
 
   // Strip the parent-instance prefix from a hierarchical name, treating
@@ -610,8 +622,7 @@ class dbNetwork : public ConcreteNetwork
 
   std::set<const Cell*> hier_modules_;
   std::set<const Port*> concrete_ports_;
-  // Returned by drivers() for a dbModNet with no flat dbNet. It is not
-  // cached, so a load that links such a net to a dbNet needs no eviction.
+  // Returned by drivers() for a dbModNet with no flat dbNet.
   std::unique_ptr<PinSet> no_drivers_;
 
   // ---- 3DIC (3DBlox) state ----
