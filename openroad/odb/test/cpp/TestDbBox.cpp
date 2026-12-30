@@ -137,14 +137,16 @@ TEST_F(DbBoxTest, RectAndOctOrderingIsStrictWeak)
   EXPECT_TRUE(asBox(oct_narrow) < asBox(oct_spc));
   EXPECT_FALSE(asBox(oct_spc) < asBox(oct_narrow));
 
-  expectStrictWeakOrdering<_dbBox>({&asBox(rect1),
-                                    &asBox(rect2),
-                                    &asBox(oct_narrow),
-                                    &asBox(oct_wide),
-                                    &asBox(oct_shifted),
-                                    &asBox(oct_drw),
-                                    &asBox(oct_mask),
-                                    &asBox(oct_spc)});
+  expectStrictWeakOrdering<_dbBox>({
+      &asBox(rect1),
+      &asBox(rect2),
+      &asBox(oct_narrow),
+      &asBox(oct_wide),
+      &asBox(oct_shifted),
+      &asBox(oct_drw),
+      &asBox(oct_mask),
+      &asBox(oct_spc),
+  });
 }
 
 TEST_F(DbBoxTest, SBoxOrderingIsStrictWeakAcrossFlags)
@@ -158,11 +160,13 @@ TEST_F(DbBoxTest, SBoxOrderingIsStrictWeakAcrossFlags)
   dbSBox* v_rect_none = makeRect(0, 0, 10, 100, dbWireShapeType::NONE);
   dbSBox* h_rect_ring = makeRect(0, 0, 100, 10, dbWireShapeType::RING);
 
-  expectStrictWeakOrdering<_dbSBox>({&asSBox(rect_stripe),
-                                     &asSBox(oct_ring),
-                                     &asSBox(oct_stripe),
-                                     &asSBox(v_rect_none),
-                                     &asSBox(h_rect_ring)});
+  expectStrictWeakOrdering<_dbSBox>({
+      &asSBox(rect_stripe),
+      &asSBox(oct_ring),
+      &asSBox(oct_stripe),
+      &asSBox(v_rect_none),
+      &asSBox(h_rect_ring),
+  });
 }
 
 }  // namespace
