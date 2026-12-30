@@ -25,19 +25,19 @@ std::vector<sta::Instance*> keptInstances(
     const std::vector<InstanceRecord>& records)
 {
   std::vector<sta::Instance*> kept;
-  const auto keep_if_live = [&](sta::Instance* inst, const std::string& name) {
+  const auto keep_if_live = [&](const std::string& name) {
     if (name.empty()) {
       return;
     }
-    odb::dbInst* db_inst = network->block()->findInst(name.c_str());
-    if (db_inst != nullptr && network->dbToSta(db_inst) == inst) {
-      kept.push_back(inst);
+    if (odb::dbInst* db_inst = network->block()->findInst(name.c_str());
+        db_inst != nullptr) {
+      kept.push_back(network->dbToSta(db_inst));
     }
   };
   for (const InstanceRecord& record : records) {
-    keep_if_live(record.inst, record.name);
-    for (const auto& [extra_inst, extra_name] : record.extra_victims) {
-      keep_if_live(extra_inst, extra_name);
+    keep_if_live(record.name);
+    for (const std::string& extra_name : record.extra_victims) {
+      keep_if_live(extra_name);
     }
   }
   return kept;

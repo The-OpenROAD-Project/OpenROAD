@@ -1169,6 +1169,46 @@ TEST_F(TestResizerMt, ParallelEvalKeptInstancesSkipDeletedOnes)
             std::vector<sta::Instance*>{records[0].inst});
 }
 
+// A victim deleted and recreated by rollback may land at a new dbInst* address
+// when another instance occupies its old slot; keptInstances() must still
+// resolve both the primary victim and extra_victims by name.
+TEST_F(TestResizerMt,
+       ParallelEvalKeptInstancesResolvesRestoredInstanceAtNewAddress)
+{
+  odb::dbMaster* buffer = db_->findMaster("BUF_X1");
+  ASSERT_NE(buffer, nullptr);
+  odb::dbInst* orig_db_inst
+      = odb::dbInst::create(block_, buffer, "victim_orig");
+  odb::dbInst* extra_db_inst
+      = odb::dbInst::create(block_, buffer, "victim_extra");
+  ASSERT_NE(orig_db_inst, nullptr);
+  ASSERT_NE(extra_db_inst, nullptr);
+
+  const std::vector<InstanceRecord> records{
+      {
+          .inst = db_network_->dbToSta(orig_db_inst),
+          .name = "victim_orig",
+          .extra_victims = {"victim_extra"},
+      },
+  };
+
+  // Occupy the deleted victim's OpenDB slot before recreating it by name so
+  // the restored dbInst* has a distinct address.
+  odb::dbInst::destroy(orig_db_inst);
+  odb::dbInst* spacer = odb::dbInst::create(block_, buffer, "slot_spacer");
+  ASSERT_NE(spacer, nullptr);
+  odb::dbInst* restored_db_inst
+      = odb::dbInst::create(block_, buffer, "victim_orig");
+  ASSERT_NE(restored_db_inst, nullptr);
+  ASSERT_NE(restored_db_inst, orig_db_inst);
+
+  EXPECT_EQ(keptInstances(db_network_, records),
+            (std::vector<sta::Instance*>{
+                db_network_->dbToSta(restored_db_inst),
+                db_network_->dbToSta(extra_db_inst),
+            }));
+}
+
 // A new instance at the address of a deleted one does not inherit its tabu,
 // undo count or exclusion.
 TEST_F(TestResizerMt, ParallelEvalTabuSkipsReusedAddress)

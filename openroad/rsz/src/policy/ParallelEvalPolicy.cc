@@ -76,16 +76,8 @@ void addRecordTabu(const sta::dbNetwork* db_network,
                    const InstanceRecord& record,
                    const int batch_index)
 {
-  const auto add_by_name = [&](const std::string& name) {
-    if (odb::dbInst* db_inst = db_network->block()->findInst(name.c_str());
-        db_inst != nullptr) {
-      tabu.addTabu(db_network->dbToSta(db_inst), batch_index);
-    }
-  };
-  add_by_name(record.name);
-  for (const auto& [extra_inst, extra_name] : record.extra_victims) {
-    static_cast<void>(extra_inst);
-    add_by_name(extra_name);
+  for (sta::Instance* inst : keptInstances(db_network, {record})) {
+    tabu.addTabu(inst, batch_index);
   }
 }
 
@@ -642,7 +634,7 @@ int ParallelEvalPolicy::commitBatch(
     };
     for (size_t v = 1; v < victims.size(); ++v) {
       record.extra_victims.emplace_back(
-          victims[v], resizer_.dbNetwork()->staToDb(victims[v])->getName());
+          resizer_.dbNetwork()->staToDb(victims[v])->getName());
     }
 
     std::optional<SwapRecord> swap = recordSwap(candidate, inst);
