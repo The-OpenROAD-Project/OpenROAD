@@ -1206,6 +1206,8 @@ class GCPatchCostTest : public Fixture
     for (frLayerNum l = 0; l <= tech->getTopLayerNum(); ++l) {
       tech->getLayer(l)->getInterLayerCutSpacingConstraintRef(false).assign(
           tech->getTopLayerNum() + 1, nullptr);
+      tech->getLayer(l)->getInterLayerCutSpacingConstraintRef(true).assign(
+          tech->getTopLayerNum() + 1, nullptr);
     }
     frBoundary boundary;
     boundary.setPoints({{0, 0}, {2000, 0}, {2000, 2000}, {0, 2000}});
@@ -1260,6 +1262,12 @@ class GCPatchCostTest : public Fixture
   const std::vector<std::unique_ptr<drNet>>& getNets(const FlexDRWorker& worker)
   {
     return worker.getNets();
+  }
+  void routeQueueMain(FlexDRWorker& worker, drNet* net)
+  {
+    std::queue<FlexDRWorker::RouteQueueEntry> queue;
+    queue.emplace(net, net->getNumReroutes(), true, nullptr);
+    worker.route_queue_main(queue);
   }
 
   frViaDef* via1_{nullptr};
@@ -1562,6 +1570,80 @@ TEST_F(GCPatchCostTest, WriteGCPatchesKeepsMiddleLayerViaStackPatch)
       EXPECT_EQ(pw->getOrigin(), odb::Point(400, 400));
     }
   }
+}
+
+TEST_F(GCPatchCostTest, RouteQueueMainSkipsPatchWithoutLeakingEolCost)
+{
+  auto* tech = design->getTech();
+  auto min_area = std::make_unique<frAreaConstraint>(50000);
+  tech->getLayer(2)->setAreaConstraint(min_area.get());
+  tech->addUConstraint(std::move(min_area));
+  FlexRP rp(design.get(), logger.get(), router_cfg.get());
+  rp.main();
+  tech->getLayer(2)->setDrEolSpacingConstraint(200, 200, 50);
+
+  // Pure external via grazing x=200 triggers a min-area patch that gets
+  // skipped, while a 2-pin routed subnet on the far right (area 60,000 >=
+  // 50,000) routes with non-empty `paths`.
+  frNet* n1 = makeNet("n1");
+  makeVia(via1_, n1, {180, 400});
+  makePathseg(n1, 2, {1400, 1600}, {1400, 2000});
+  makePathseg(n1, 2, {1600, 1600}, {1600, 2000});
+  makePathseg(n1, 2, {1400, 1600}, {1600, 1600});
+  initRegionQuery();
+
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  worker.setRouteBox({200, 0, 2000, 1800});
+  worker.setExtBox({0, 0, 2000, 2000});
+  worker.setDrcBox({0, 0, 2000, 2000});
+  worker.setDRIter(1);
+  worker.setRipupMode(RipUpMode::ALL);
+  worker.setMazeEndIter(1);
+  initWorker(worker);
+
+  ASSERT_EQ(getNets(worker).size(), 1);
+  drNet* dn1 = getNets(worker).front().get();
+
+  const FlexGridGraph& graph = worker.getGridGraph();
+  frMIdx x_dim = 0;
+  frMIdx y_dim = 0;
+  frMIdx z_dim = 0;
+  graph.getDim(x_dim, y_dim, z_dim);
+  const frMIdx z0 = graph.getMazeZIdx(2);
+  auto sample_left_costs = [&] {
+    std::vector<std::tuple<frMIdx, frMIdx, frUInt4, frUInt4>> out;
+    for (frMIdx x = 0; x + 1 < x_dim; ++x) {
+      odb::Point pt;
+      graph.getPoint(pt, x, 0);
+      if (pt.x() > 1000) {
+        continue;
+      }
+      for (frMIdx y = 0; y + 1 < y_dim; ++y) {
+        out.emplace_back(
+            x,
+            y,
+            graph.getRouteShapeCostAdj(x, y, z0, frDirEnum::E, false),
+            graph.getRouteShapeCostAdj(x, y, z0, frDirEnum::N, false));
+      }
+    }
+    return out;
+  };
+
+  const auto before = sample_left_costs();
+  ASSERT_FALSE(before.empty());
+  bool has_nonzero = false;
+  for (const auto& [x, y, ce, cn] : before) {
+    if (ce > 0 || cn > 0) {
+      has_nonzero = true;
+      break;
+    }
+  }
+  ASSERT_TRUE(has_nonzero);
+
+  routeQueueMain(worker, dn1);
+  EXPECT_EQ(countPatchWires(dn1), 0);
+  EXPECT_EQ(sample_left_costs(), before);
 }
 
 }  // namespace drt

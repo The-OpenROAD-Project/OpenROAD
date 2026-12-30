@@ -2157,11 +2157,13 @@ void FlexDRWorker::route_queue_main(std::queue<RouteQueueEntry>& rerouteQueue)
         gcWorker_->updateDRNet(net);
         gcWorker_->setEnableSurgicalFix(true);
         gcWorker_->main();
-        modEolCosts_poly(gcWorker_->getTargetNet(), ModCostType::addRouteShape);
         // write back GC patches
         drNet* currNet = net;
         writeGCPatchesToDRWorker(currNet, paths);
         gcWorker_->clearPWires();
+        // Rebuild any net whose patch was skipped before adding EOL cost.
+        gcWorker_->updateGCWorker();
+        modEolCosts_poly(gcWorker_->getTargetNet(), ModCostType::addRouteShape);
         if (getDRIter() >= beginDebugIter
             && !getGCWorker()->getMarkers().empty()) {
           logger_->info(DRT,
