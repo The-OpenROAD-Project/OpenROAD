@@ -42,16 +42,17 @@ def parse_args():
     return args
 
 
+cpp_string = r'"(?:[^"\\]|\\.)*"'
 warn_regexp_c = re.compile(
-    r"""
+    rf"""
       (?:->|\.)                                        # deref
       (?P<type>info|warn|fileWarn|error|fileError|critical)  # type
       \s*\(\s*                                         # (
-      (?:utl::)?(?P<tool>[A-Z]{3})                     # tool
+      (?:utl::)?(?P<tool>[A-Z]{{3}})                   # tool
       \s*,\s*                                          # ,
       (?P<id>\d+)                                      # id
       \s*,\s*                                          # ,
-      (?P<message>("((?:[^"\\]|\\.)+?\s*)+" ))          # message
+      (?P<message>{cpp_string}(?:\s*{cpp_string})*)    # adjacent literals
     """,
     re.VERBOSE | re.MULTILINE,
 )
@@ -99,9 +100,11 @@ def scan_file(path, file_name, msgs):
         key = "{} {:04d}".format(tool, msg_id)
 
         message = match.group("message")
+        if warn_regexp is warn_regexp_c:
+            message = "".join(part[1:-1] for part in re.findall(cpp_string, message))
+        else:
+            message = message[1:-1]
         message = message.replace("\n", "")
-        message = message.rstrip()[1:-1]
-        message = re.sub(r'"\s*"', "", message)
         message_type = match.group("type").upper()
 
         line_num = lines[0 : match.start()].count("\n") + 1
