@@ -40,48 +40,50 @@ bool isAxisAlignedRect(const Polygon& pol, const GtlRect& bbox)
 }
 
 // Positive-area intersection between a regularized orthogonal polygon and the
-// open-interior rectangle (rx0, rx1) x (ry0, ry1): true iff an edge enters the
-// rectangle interior or the rectangle midpoint lies inside the polygon.
+// open-interior rectangle (rect_xlo, rect_xhi) x (rect_ylo, rect_yhi): true iff
+// an edge enters the rectangle interior or the rectangle midpoint lies inside
+// the polygon.
 bool polygonIntersectsRect(const Polygon& pol,
-                           const int64_t rx0,
-                           const int64_t ry0,
-                           const int64_t rx1,
-                           const int64_t ry1)
+                           const int64_t rect_xlo,
+                           const int64_t rect_ylo,
+                           const int64_t rect_xhi,
+                           const int64_t rect_yhi)
 {
   auto it = pol.begin();
   const auto end = pol.end();
   if (it == end) {
     return false;
   }
-  const int64_t tx = rx0 + rx1;
-  const int64_t ty = ry0 + ry1;
+  const int64_t twice_mid_x = rect_xlo + rect_xhi;
+  const int64_t twice_mid_y = rect_ylo + rect_yhi;
   bool inside = false;
 
   const Point first = *it;
   Point prev = first;
   ++it;
 
-  auto check_edge = [&](const Point& a, const Point& b) -> bool {
-    const int64_t x0 = gtl::x(a);
-    const int64_t y0 = gtl::y(a);
-    const int64_t x1 = gtl::x(b);
-    const int64_t y1 = gtl::y(b);
-    if (x0 == x1) {
-      const int64_t ylo = std::min(y0, y1);
-      const int64_t yhi = std::max(y0, y1);
+  const auto check_edge = [&](const Point& a, const Point& b) -> bool {
+    const int64_t ax = gtl::x(a);
+    const int64_t ay = gtl::y(a);
+    const int64_t bx = gtl::x(b);
+    const int64_t by = gtl::y(b);
+    if (ax == bx) {
+      const int64_t ylo = std::min(ay, by);
+      const int64_t yhi = std::max(ay, by);
       if (ylo == yhi) {
         return false;
       }
-      if (x0 > rx0 && x0 < rx1 && ylo < ry1 && yhi > ry0) {
+      if (ax > rect_xlo && ax < rect_xhi && ylo < rect_yhi && yhi > rect_ylo) {
         return true;
       }
-      if (2 * x0 > tx && 2 * ylo <= ty && ty < 2 * yhi) {
+      if (2 * ax > twice_mid_x && 2 * ylo <= twice_mid_y
+          && twice_mid_y < 2 * yhi) {
         inside = !inside;
       }
     } else {
-      const int64_t xlo = std::min(x0, x1);
-      const int64_t xhi = std::max(x0, x1);
-      if (y0 > ry0 && y0 < ry1 && xlo < rx1 && xhi > rx0) {
+      const int64_t xlo = std::min(ax, bx);
+      const int64_t xhi = std::max(ax, bx);
+      if (ay > rect_ylo && ay < rect_yhi && xlo < rect_xhi && xhi > rect_xlo) {
         return true;
       }
     }
@@ -119,10 +121,10 @@ std::vector<int> findNodesWithIntersection(const GraphNodes& graph_nodes,
   const int pyl = gtl::yl(pol_bbox);
   const int pyh = gtl::yh(pol_bbox);
   const bool pol_is_rect = isAxisAlignedRect(pol, pol_bbox);
-  const int64_t rx0 = static_cast<int64_t>(pxl) - 1;
-  const int64_t ry0 = static_cast<int64_t>(pyl) - 1;
-  const int64_t rx1 = static_cast<int64_t>(pxh) + 1;
-  const int64_t ry1 = static_cast<int64_t>(pyh) + 1;
+  const int64_t rect_xlo = static_cast<int64_t>(pxl) - 1;
+  const int64_t rect_ylo = static_cast<int64_t>(pyl) - 1;
+  const int64_t rect_xhi = static_cast<int64_t>(pxh) + 1;
+  const int64_t rect_yhi = static_cast<int64_t>(pyh) + 1;
 
   PolygonSet obj;
   bool scaled_ready = false;
@@ -139,7 +141,8 @@ std::vector<int> findNodesWithIntersection(const GraphNodes& graph_nodes,
     if (pol_is_rect && gtl::xl(node->bbox) < gtl::xh(node->bbox)
         && gtl::yl(node->bbox) < gtl::yh(node->bbox)) {
       if (isAxisAlignedRect(node->pol, node->bbox)
-          || polygonIntersectsRect(node->pol, rx0, ry0, rx1, ry1)) {
+          || polygonIntersectsRect(
+              node->pol, rect_xlo, rect_ylo, rect_xhi, rect_yhi)) {
         ids.push_back(index);
       }
       index++;
