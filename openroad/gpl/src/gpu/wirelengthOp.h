@@ -48,22 +48,26 @@ void launchComputeAPosNeg(KokkosDeviceState& ds,
 // Writes: ds.d_net_b_*, ds.d_net_c_*
 void launchComputeBC(KokkosDeviceState& ds, int n_nets);
 
-// K4: per-pin WA gradient (eq. 4.13 of JingWei thesis). Net weight folded
-// into the result, so K5 is a plain sum.
+// K4: per-pin WA gradient (eq. 4.13 of JingWei thesis) and wirelength
+// preconditioner term w + w_curv * h, h the pin's WA curvature over the WA
+// coefficient (same formula as CPU getWireLengthCurvaturePinWA) and w_curv
+// the net's curvature weight. Net weights folded into both, so K5 is a plain
+// sum.
 //
 // Reads:  ds.d_pin_a_*, ds.d_net_b_*, ds.d_net_c_*, ds.d_pin_net_id,
-//         ds.d_pin_cx/cy, ds.d_net_weight
-// Writes: ds.d_pin_grad_x, ds.d_pin_grad_y
+//         ds.d_pin_cx/cy, ds.d_net_weight, ds.d_net_curv_weight
+// Writes: ds.d_pin_grad_x, ds.d_pin_grad_y, ds.d_pin_wl_precond_x/y
 void launchComputePinWAGrad(KokkosDeviceState& ds,
                             int n_pins,
                             float wlCoefX,
                             float wlCoefY);
 
-// K5: per-inst gather of pin gradients via inst→pin CSR. I/O pins (not in
-// the CSR) are skipped naturally.
+// K5: per-inst gather of pin gradients and preconditioner terms via
+// inst→pin CSR. I/O pins (not in the CSR) are skipped naturally.
 //
-// Reads:  ds.d_inst_pin_off, ds.d_inst_pin_idx, ds.d_pin_grad_*
-// Writes: ds.d_inst_wl_grad_x, ds.d_inst_wl_grad_y
+// Reads:  ds.d_inst_pin_off, ds.d_inst_pin_idx, ds.d_pin_grad_*,
+//         ds.d_pin_wl_precond_*
+// Writes: ds.d_inst_wl_grad_x/y, ds.d_inst_wl_precond_x/y
 void launchGatherInstGrad(KokkosDeviceState& ds, int n_insts);
 
 }  // namespace wlop

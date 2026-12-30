@@ -7,8 +7,9 @@
 //   K1 updateNetBBox    — per-net bbox over CSR-listed pins
 //   K2 computeAPosNeg   — per-pin shift-invariant exponentials
 //   K3 computeBC        — per-net Σ A, Σ pin·A (no atomics — serial inner)
-//   K4 computePinWAGrad — per-pin gradient (eq. 4.13), folds in net weight
-//   K5 gatherInstGrad   — per-inst Σ pin-grad via inst→pin CSR
+//   K4 computePinWAGrad — per-pin gradient (eq. 4.13) and preconditioner
+//                         term w + w_curv * h
+//   K5 gatherInstGrad   — per-inst Σ pin-grad and Σ pin-precond via CSR
 //
 // Determinism: no atomics. Nets at or below kHighFanoutThreshold use one
 // thread per net with a serial CSR inner loop that matches the CPU summation
@@ -50,6 +51,17 @@ KOKKOS_INLINE_FUNCTION float fastExp(float exp)
     exp *= exp;
   }
   return exp;
+}
+
+// One side's WA curvature over the WA coefficient, as in CPU
+// getWireLengthCurvaturePinWA: share + grad * (1 - 2 share), with share the
+// pin's part of the side's exp sum and grad that side's gradient term.
+KOKKOS_INLINE_FUNCTION float sideCurvature(const float a,
+                                           const float b,
+                                           const float grad)
+{
+  const float share = a / b;
+  return share + grad * (1.0f - 2.0f * share);
 }
 
 using ExecSpace = Kokkos::DefaultExecutionSpace;
@@ -392,8 +404,11 @@ void launchComputePinWAGrad(KokkosDeviceState& ds,
   auto d_net_c_pos_y = ds.d_net_c_pos_y;
   auto d_net_c_neg_y = ds.d_net_c_neg_y;
   auto d_net_weight = ds.d_net_weight;
+  auto d_net_curv_weight = ds.d_net_curv_weight;
   auto d_pin_grad_x = ds.d_pin_grad_x;
   auto d_pin_grad_y = ds.d_pin_grad_y;
+  auto d_pin_wl_precond_x = ds.d_pin_wl_precond_x;
+  auto d_pin_wl_precond_y = ds.d_pin_wl_precond_y;
 
   Kokkos::parallel_for(
       "wlop_K4_pin_wa_grad",
@@ -403,6 +418,8 @@ void launchComputePinWAGrad(KokkosDeviceState& ds,
         if (n < 0) {
           d_pin_grad_x(p) = 0.0f;
           d_pin_grad_y(p) = 0.0f;
+          d_pin_wl_precond_x(p) = 0.0f;
+          d_pin_wl_precond_y(p) = 0.0f;
           return;
         }
         const float px = static_cast<float>(d_pin_cx(p));
@@ -420,6 +437,7 @@ void launchComputePinWAGrad(KokkosDeviceState& ds,
         const float cny = d_net_c_neg_y(n);
         const float cpy = d_net_c_pos_y(n);
         const float w = d_net_weight(n);
+        const float w_curv = d_net_curv_weight(n);
 
         // Eq 4.13 from JingWei's thesis, same as CPU
         // getWireLengthGradientPinWA. Min-X branch uses A_neg / B_neg / C_neg;
@@ -428,32 +446,40 @@ void launchComputePinWAGrad(KokkosDeviceState& ds,
         // was never set, so it's still 0). We mirror with `anx > 0` / `apx > 0`
         // guards — same effect.
         float grad_min_x = 0;
+        float h_x = 0;
         if (anx > 0.0f && bnx > 0.0f) {
           grad_min_x
               = (bnx * (anx * (1.0f - wlCoefX * px)) + wlCoefX * anx * cnx)
                 / (bnx * bnx);
+          h_x += sideCurvature(anx, bnx, grad_min_x);
         }
         float grad_max_x = 0;
         if (apx > 0.0f && bpx > 0.0f) {
           grad_max_x
               = (bpx * (apx * (1.0f + wlCoefX * px)) - wlCoefX * apx * cpx)
                 / (bpx * bpx);
+          h_x += sideCurvature(apx, bpx, grad_max_x);
         }
         float grad_min_y = 0;
+        float h_y = 0;
         if (any > 0.0f && bny > 0.0f) {
           grad_min_y
               = (bny * (any * (1.0f - wlCoefY * py)) + wlCoefY * any * cny)
                 / (bny * bny);
+          h_y += sideCurvature(any, bny, grad_min_y);
         }
         float grad_max_y = 0;
         if (apy > 0.0f && bpy > 0.0f) {
           grad_max_y
               = (bpy * (apy * (1.0f + wlCoefY * py)) - wlCoefY * apy * cpy)
                 / (bpy * bpy);
+          h_y += sideCurvature(apy, bpy, grad_max_y);
         }
         // Net weight folded in here so K5 is a plain sum.
         d_pin_grad_x(p) = (grad_min_x - grad_max_x) * w;
         d_pin_grad_y(p) = (grad_min_y - grad_max_y) * w;
+        d_pin_wl_precond_x(p) = w + w_curv * h_x;
+        d_pin_wl_precond_y(p) = w + w_curv * h_y;
       });
 }
 
@@ -468,6 +494,10 @@ void launchGatherInstGrad(KokkosDeviceState& ds, int n_insts)
   auto d_pin_grad_y = ds.d_pin_grad_y;
   auto d_inst_wl_grad_x = ds.d_inst_wl_grad_x;
   auto d_inst_wl_grad_y = ds.d_inst_wl_grad_y;
+  auto d_pin_wl_precond_x = ds.d_pin_wl_precond_x;
+  auto d_pin_wl_precond_y = ds.d_pin_wl_precond_y;
+  auto d_inst_wl_precond_x = ds.d_inst_wl_precond_x;
+  auto d_inst_wl_precond_y = ds.d_inst_wl_precond_y;
 
   Kokkos::parallel_for(
       "wlop_K5_gather_inst",
@@ -475,6 +505,8 @@ void launchGatherInstGrad(KokkosDeviceState& ds, int n_insts)
       KOKKOS_LAMBDA(const int i) {
         float gx = 0.0f;
         float gy = 0.0f;
+        float hx = 0.0f;
+        float hy = 0.0f;
         const int begin = d_inst_pin_off(i);
         const int end = d_inst_pin_off(i + 1);
         // Serial — matches CPU getWireLengthGradientWA(gCell) loop order.
@@ -482,9 +514,13 @@ void launchGatherInstGrad(KokkosDeviceState& ds, int n_insts)
           const int p = d_inst_pin_idx(j);
           gx += d_pin_grad_x(p);
           gy += d_pin_grad_y(p);
+          hx += d_pin_wl_precond_x(p);
+          hy += d_pin_wl_precond_y(p);
         }
         d_inst_wl_grad_x(i) = gx;
         d_inst_wl_grad_y(i) = gy;
+        d_inst_wl_precond_x(i) = hx;
+        d_inst_wl_precond_y(i) = hy;
       });
 }
 

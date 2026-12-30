@@ -200,6 +200,34 @@ class WirelengthGradientTest : public ::testing::Test
     return (up - down) / (2 * h);
   }
 
+  // Central second difference d2W/d(coord of cell c)^2.
+  double numericSecondDerivative(std::vector<double> coords,
+                                 int c,
+                                 double gamma) const
+  {
+    const double h = 20;
+    const double x = coords[c];
+    const double mid = waWirelength(coords, gamma);
+    coords[c] = x + h;
+    const double up = waWirelength(coords, gamma);
+    coords[c] = x - h;
+    const double down = waWirelength(coords, gamma);
+    return (up - 2 * mid + down) / (h * h);
+  }
+
+  // Number of nets on each cell, indexed like centers_.  Every net has unit
+  // weight, so this is the plain wirelength preconditioner.
+  std::vector<int> netsPerCell() const
+  {
+    std::vector<int> count(kCellCount, 0);
+    for (const Net& net : nets_) {
+      for (int c : net.cells) {
+        ++count[c];
+      }
+    }
+    return count;
+  }
+
   std::vector<double> xs() const
   {
     std::vector<double> v;
@@ -299,6 +327,77 @@ TEST_F(WirelengthGradientTest, GradientSumsToZeroForFreeNets)
     ASSERT_GT(magnitude, 1.0) << "gamma " << gamma;
     EXPECT_NEAR(sum_x, 0.0, 1e-3) << "gamma " << gamma;
     EXPECT_NEAR(sum_y, 0.0, 1e-3) << "gamma " << gamma;
+  }
+}
+
+// The wirelength preconditioner is sum over a cell's pins of
+// w + k * w_custom * h, where h is the pin's WA curvature divided by wlCoeff
+// and k is kWireLengthCurvatureScale.  Each cell has at
+// most one pin per net and all its pins sit at its center, so the cell's
+// curvature sum is gamma * d2W/dx2 for the cell, which the test gets by a
+// second difference of its own WA model.  Pins are spread over a few gammas,
+// so h covers the stiff crossover zone as well as the flat tails; the
+// tolerance covers fastExp and float rounding.
+TEST_F(WirelengthGradientTest, PreconditionerCurvatureMatchesFiniteDifference)
+{
+  constexpr double kGamma = 1000;
+  const float wl_coeff = 1.0f / kGamma;
+  nbc_->updateWireLengthForceWA(wl_coeff, wl_coeff);
+  const std::vector<double> x = xs();
+  const std::vector<double> y = ys();
+  const std::vector<int> nets = netsPerCell();
+
+  double curvature_magnitude = 0;
+  for (const GCell* gcell : nbc_->getGCells()) {
+    const int c = cell_index_.at(gcell->insts()[0]->dbInst()->getName());
+    const FloatPoint precond
+        = nbc_->getWireLengthPreconditioner(gcell, wl_coeff, wl_coeff);
+    const double hx = kGamma * numericSecondDerivative(x, c, kGamma);
+    const double hy = kGamma * numericSecondDerivative(y, c, kGamma);
+    curvature_magnitude += std::abs(hx) + std::abs(hy);
+    EXPECT_NEAR(precond.x, nets[c] + kWireLengthCurvatureScale * hx, 0.04)
+        << "cell " << c;
+    EXPECT_NEAR(precond.y, nets[c] + kWireLengthCurvatureScale * hy, 0.04)
+        << "cell " << c;
+  }
+  // Guards against a fixture where every pin is far from its net's extremes,
+  // which would make the comparison trivial.
+  EXPECT_GT(curvature_magnitude, 1.0);
+}
+
+// Timing and power weights scale the net-weight sum but not the curvature
+// term, which only the custom weight scales: with every net at timing weight
+// 3, power weight 0.5, and custom weight 2, the preconditioner is
+// 2 * 3.5 * nets + k * 2 * h.
+TEST_F(WirelengthGradientTest, PreconditionerCurvatureIgnoresTimingWeight)
+{
+  constexpr double kGamma = 1000;
+  constexpr float kTimingWeight = 3.0f;
+  constexpr float kPowerWeight = 0.5f;
+  constexpr float kCustomWeight = 2.0f;
+  const float wl_coeff = 1.0f / kGamma;
+  for (GNet* gnet : nbc_->getGNets()) {
+    gnet->setTimingWeight(kTimingWeight);
+    gnet->setPowerWeight(kPowerWeight);
+    gnet->setCustomWeight(kCustomWeight);
+  }
+  nbc_->updateWireLengthForceWA(wl_coeff, wl_coeff);
+  const std::vector<double> x = xs();
+  const std::vector<double> y = ys();
+  const std::vector<int> nets = netsPerCell();
+
+  const double total_weight = (kTimingWeight + kPowerWeight) * kCustomWeight;
+  const double curvature_weight = kWireLengthCurvatureScale * kCustomWeight;
+  for (const GCell* gcell : nbc_->getGCells()) {
+    const int c = cell_index_.at(gcell->insts()[0]->dbInst()->getName());
+    const FloatPoint precond
+        = nbc_->getWireLengthPreconditioner(gcell, wl_coeff, wl_coeff);
+    const double hx = kGamma * numericSecondDerivative(x, c, kGamma);
+    const double hy = kGamma * numericSecondDerivative(y, c, kGamma);
+    EXPECT_NEAR(precond.x, total_weight * nets[c] + curvature_weight * hx, 0.1)
+        << "cell " << c;
+    EXPECT_NEAR(precond.y, total_weight * nets[c] + curvature_weight * hy, 0.1)
+        << "cell " << c;
   }
 }
 

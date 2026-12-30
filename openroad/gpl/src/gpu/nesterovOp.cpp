@@ -76,7 +76,8 @@ void launchGradCombine(KokkosNesterovState& ns,
   auto d_wl_y = ns.d_wl_grad_y;
   auto d_dens_x = ns.d_density_grad_x;
   auto d_dens_y = ns.d_density_grad_y;
-  auto d_wl_precond = ns.d_wl_precond;
+  auto d_wl_precond_x = ns.d_wl_precond_x;
+  auto d_wl_precond_y = ns.d_wl_precond_y;
   auto d_area = ns.d_area;
   auto d_locked = ns.d_locked;
 
@@ -105,14 +106,13 @@ void launchGradCombine(KokkosNesterovState& ns,
         float sx = wx + penalty * dx;
         float sy = wy + penalty * dy;
 
-        const float wl_pre = d_wl_precond(i);
-        const float a = d_area(i);
-        float pre = wl_pre + penalty * a;
-        if (pre < min_pre) {
-          pre = min_pre;
-        }
-        d_out_x(i) = sx / pre;
-        d_out_y(i) = sy / pre;
+        const float density_pre = penalty * d_area(i);
+        const float pre_x
+            = Kokkos::fmax(d_wl_precond_x(i) + density_pre, min_pre);
+        const float pre_y
+            = Kokkos::fmax(d_wl_precond_y(i) + density_pre, min_pre);
+        d_out_x(i) = sx / pre_x;
+        d_out_y(i) = sy / pre_y;
       });
 
   float wl_sum = 0;
@@ -310,6 +310,10 @@ void launchScatterGradsToNB(KokkosNesterovState& ns,
   auto d_nb_wl_y = ns.d_wl_grad_y;
   auto d_inst_wl_x = ds.d_inst_wl_grad_x;
   auto d_inst_wl_y = ds.d_inst_wl_grad_y;
+  auto d_nb_pre_x = ns.d_wl_precond_x;
+  auto d_nb_pre_y = ns.d_wl_precond_y;
+  auto d_inst_pre_x = ds.d_inst_wl_precond_x;
+  auto d_inst_pre_y = ds.d_inst_wl_precond_y;
 
   Kokkos::parallel_for(
       "nestop_scatter_grads_nb",
@@ -319,9 +323,13 @@ void launchScatterGradsToNB(KokkosNesterovState& ns,
         if (nbc_idx >= 0) {
           d_nb_wl_x(i) = d_inst_wl_x(nbc_idx);
           d_nb_wl_y(i) = d_inst_wl_y(nbc_idx);
+          d_nb_pre_x(i) = d_inst_pre_x(nbc_idx);
+          d_nb_pre_y(i) = d_inst_pre_y(nbc_idx);
         } else {
           d_nb_wl_x(i) = 0.0f;
           d_nb_wl_y(i) = 0.0f;
+          d_nb_pre_x(i) = 0.0f;
+          d_nb_pre_y(i) = 0.0f;
         }
       });
 }

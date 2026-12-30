@@ -69,6 +69,12 @@ struct KokkosDeviceState
   Kokkos::View<float*> d_pin_grad_x;
   Kokkos::View<float*> d_pin_grad_y;
 
+  // Per-pin wirelength preconditioner term w + k * w_custom * h (K4 output, K5
+  // input), h the pin's WA curvature over the WA coefficient. 0 for pins
+  // without a net.
+  Kokkos::View<float*> d_pin_wl_precond_x;
+  Kokkos::View<float*> d_pin_wl_precond_y;
+
   // Per-net WA bounding box (K1 output, K2 input).
   Kokkos::View<int*> d_net_lx;
   Kokkos::View<int*> d_net_ly;
@@ -91,6 +97,10 @@ struct KokkosDeviceState
   // rsz/grt-driven caller wiring.
   Kokkos::View<float*> d_net_weight;
 
+  // Per-net weight of the WA curvature term of the wirelength preconditioner:
+  // kWireLengthCurvatureScale * custom weight. Refreshed with d_net_weight.
+  Kokkos::View<float*> d_net_curv_weight;
+
   // Inst→pin CSR (offsets size = num_insts + 1). I/O pins (inst_id == -1)
   // are not in this CSR.
   Kokkos::View<int*> d_inst_pin_off;
@@ -101,6 +111,13 @@ struct KokkosDeviceState
   Kokkos::View<float*> d_inst_wl_grad_y;
   Kokkos::View<float*>::host_mirror_type h_inst_wl_grad_x;
   Kokkos::View<float*>::host_mirror_type h_inst_wl_grad_y;
+
+  // Per-inst wirelength preconditioner, sum of the pins' w + k * w_custom * h
+  // (K5 output, host-readable mirror).
+  Kokkos::View<float*> d_inst_wl_precond_x;
+  Kokkos::View<float*> d_inst_wl_precond_y;
+  Kokkos::View<float*>::host_mirror_type h_inst_wl_precond_x;
+  Kokkos::View<float*>::host_mirror_type h_inst_wl_precond_y;
 
   // ---- Density gradient: per-inst params + gather output ----
   // Shared (not per-region): indexed by the global gCellStor instance id, so

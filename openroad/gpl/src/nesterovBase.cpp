@@ -1338,8 +1338,6 @@ NesterovBaseCommon::NesterovBaseCommon(
                          }
                        });
 
-  refreshWireLengthPreconditioners();
-
   // Construct the device-side coordinate pool (instance coords, per-pin
   // offsets, net→pin CSR) only when the GPU path is selected at run time.
   // The HPWL backend factory then takes a pointer to it; the GPU backend
@@ -1835,25 +1833,107 @@ void NesterovBaseCommon::getWireLengthGradientsWA(
   }
 }
 
-FloatPoint NesterovBaseCommon::getWireLengthPreconditioner(
-    const GCell* gCell) const
+void NesterovBaseCommon::getWireLengthPreconditioners(
+    const std::vector<GCellHandle>& gCells,
+    std::vector<FloatPoint>& out,
+    const float wlCoeffX,
+    const float wlCoeffY) const
 {
-  const float precond = gCell->wireLengthPreconditioner();
-  return FloatPoint(precond, precond);
+  assert(out.size() == gCells.size());
+  const auto& kokkos_ctx = getKokkosContext();
+  Kokkos::parallel_for("gpl::wirelengthPreconditioners",
+                       HostRange(kokkos_ctx.space, 0, gCells.size()),
+                       [&](const std::size_t i) {
+                         out[i] = getWireLengthPreconditioner(
+                             gCells[i], wlCoeffX, wlCoeffY);
+                       });
 }
 
-void NesterovBaseCommon::refreshWireLengthPreconditioners()
+FloatPoint NesterovBaseCommon::getWireLengthPreconditioner(
+    const GCell* gCell,
+    const float wlCoeffX,
+    const float wlCoeffY) const
 {
-  Kokkos::parallel_for("gpl::refreshWireLengthPreconditioners",
-                       HostRange(kokkos_context_->space, 0, gCellStor_.size()),
-                       [&](std::size_t i) {
-                         GCell& gCell = gCellStor_[i];
-                         float precond = 0.0f;
-                         for (const GPin* gPin : gCell.gPins()) {
-                           precond += gPin->getGNet()->getTotalWeight();
-                         }
-                         gCell.setWireLengthPreconditioner(precond);
-                       });
+  // sum(w) + k * sum(w_custom * h): h is the pin's WA curvature over the WA
+  // coefficient. It is near 1 when the pin sets its net's soft min/max at
+  // close range, where WA is stiffest, so the step there shrinks to stop the
+  // cell from overshooting. It is slightly negative for pins inside the net,
+  // but never below about -0.11. The curvature term uses the custom net
+  // weight, without the timing and power reweighting, so that critical nets
+  // are not damped more than the others; as w >= w_custom, each pin still
+  // adds at least (1 - 0.11 * k) * w_custom > 0. Fillers have no pins and get
+  // 0. Net weights are read here, so a reweighting takes effect at the next
+  // call.
+  float px = 0.0f;
+  float py = 0.0f;
+  for (const GPin* gPin : gCell->gPins()) {
+    const GNet* gNet = gPin->getGNet();
+    if (gNet == nullptr) {
+      continue;
+    }
+    const float weight = gNet->getTotalWeight();
+    const float curvature_weight
+        = kWireLengthCurvatureScale * gNet->getCustomWeight();
+    const FloatPoint h = getWireLengthCurvaturePinWA(gPin, wlCoeffX, wlCoeffY);
+    px += weight + curvature_weight * h.x;
+    py += weight + curvature_weight * h.y;
+  }
+  return FloatPoint(px, py);
+}
+
+// d2(WA)/dx_i^2 for one side of a net is k * (p + g * (1 - 2p)), with
+// k = +c on the max side and -c on the min side, p = e_i / sum(e) the pin's
+// share of the side's exp sum, and g = d(WA)/dx_i the side's gradient term
+// (see getWireLengthGradientPinWA). The wirelength is WA_max - WA_min, so
+// both sides add with a positive sign once divided by c.
+FloatPoint NesterovBaseCommon::getWireLengthCurvaturePinWA(
+    const GPin* gPin,
+    const float wlCoeffX,
+    const float wlCoeffY) const
+{
+  const GNet* gNet = gPin->getGNet();
+  auto side = [](const float pin_exp,
+                 const float exp_sum,
+                 const float x_exp_sum,
+                 const float coord,
+                 const float k) {
+    const float share = pin_exp / exp_sum;
+    const float grad
+        = (exp_sum * (pin_exp * (1.0f + k * coord)) - k * pin_exp * x_exp_sum)
+          / (exp_sum * exp_sum);
+    return share + grad * (1.0f - 2.0f * share);
+  };
+  float hx = 0.0f;
+  float hy = 0.0f;
+  if (gPin->hasMaxExpSumX()) {
+    hx += side(gPin->maxExpSumX(),
+               gNet->waExpMaxSumX(),
+               gNet->waXExpMaxSumX(),
+               gPin->cx(),
+               wlCoeffX);
+  }
+  if (gPin->hasMinExpSumX()) {
+    hx += side(gPin->minExpSumX(),
+               gNet->waExpMinSumX(),
+               gNet->waXExpMinSumX(),
+               gPin->cx(),
+               -wlCoeffX);
+  }
+  if (gPin->hasMaxExpSumY()) {
+    hy += side(gPin->maxExpSumY(),
+               gNet->waExpMaxSumY(),
+               gNet->waYExpMaxSumY(),
+               gPin->cy(),
+               wlCoeffY);
+  }
+  if (gPin->hasMinExpSumY()) {
+    hy += side(gPin->minExpSumY(),
+               gNet->waExpMinSumY(),
+               gNet->waYExpMinSumY(),
+               gPin->cy(),
+               -wlCoeffY);
+  }
+  return FloatPoint(hx, hy);
 }
 
 void NesterovBaseCommon::updateDbGCells()
@@ -2056,8 +2136,6 @@ void NesterovBaseCommon::fixPointers()
       }
     }
   }
-
-  refreshWireLengthPreconditioners();
 
 #ifdef ENABLE_GPU
   // gCellStor_ contents were rebuilt — any device coord copy is stale.
@@ -3642,6 +3720,10 @@ void NesterovBase::updateGradients(std::vector<FloatPoint>& sumGrads,
   // expected to have already run.
   nbc_->getAllWireLengthGradientsWA(nb_gcells_, wireLengthGrads);
   density_grad_backend_->getCellGradients(nb_gcells_, densityGrads);
+  // From the WL backend, not the host pins: with the GPU backend the host
+  // exp sums are stale.
+  wireLengthPreconds_.resize(nb_gcells_.size());
+  nbc_->getAllWireLengthPreconditioners(nb_gcells_, wireLengthPreconds_);
 
   // Two-phase: parallel per-cell compute, then deterministic serial reduce.
 
@@ -3658,8 +3740,7 @@ void NesterovBase::updateGradients(std::vector<FloatPoint>& sumGrads,
         sumGrads[i].y
             = wireLengthGrads[i].y + densityPenalty_ * densityGrads[i].y;
 
-        FloatPoint wireLengthPreCondi
-            = nbc_->getWireLengthPreconditioner(gCell);
+        const FloatPoint& wireLengthPreCondi = wireLengthPreconds_[i];
         FloatPoint densityPrecondi = getDensityPreconditioner(gCell);
 
         FloatPoint sumPrecondi(
