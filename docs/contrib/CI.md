@@ -42,7 +42,7 @@ navigate Jenkins to access these features are available
 -   OpenROAD-Private
     -   Description: `openroad` unit tests and docker builds.
     -   Target: all branches. Note that PRs will be run on public side after
-        "Ready to Sync Public" workflow.
+        "Ready To Sync Public" workflow.
 
 
 ## OpenROAD Flow

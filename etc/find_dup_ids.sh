@@ -5,8 +5,6 @@
 # Check for duplicate logger message IDs across all source files.
 set -e
 
-# --- Resolve runfiles (Bazel-idiomatic) ---
-# Bazel sets RUNFILES_DIR or we derive it from $0.
 if [[ -z "${RUNFILES_DIR:-}" ]]; then
     if [[ -d "$0.runfiles" ]]; then
         RUNFILES_DIR="$0.runfiles"
@@ -23,12 +21,7 @@ fi
 # Absolute: the scan below runs from a different directory.
 FIND_MESSAGES="$(realpath "${FIND_MESSAGES}")"
 
-# The interpreter the Bazel Python toolchain resolved, so this test does not
-# depend on the host's python3. A hermetic toolchain names it relative to the
-# runfiles root -- which is what a test starts in, so resolve it here, before
-# the cd below leaves that tree. A platform toolchain names an absolute host
-# path instead, which realpath passes through unchanged. Outside Bazel the
-# variable is unset and PATH decides.
+# Resolve PYTHON3_ROOTPATH before cd below leaves the runfiles root.
 if [[ -n "${PYTHON3_ROOTPATH:-}" ]]; then
     PYTHON3="$(realpath "${PYTHON3_ROOTPATH}")"
 else
@@ -44,9 +37,5 @@ fi
 [ -L MODULE.bazel ] || { echo "MODULE.bazel missing from runfiles" >&2; exit 1; }
 cd "$(dirname "$(readlink MODULE.bazel)")"
 
-# One walk over all of openroad, so an ID reused across two modules is caught along
-# with one reused inside a single module. This is wider than the per-module
-# //openroad/<module>:messages_txt targets, which each scan their own module only.
-# find_messages.py exits non-zero naming both sites; its listing of every
-# message goes to stdout and is not interesting here.
+# Scan all of openroad/ to catch duplicate IDs across modules (not just within one).
 "${PYTHON3}" "${FIND_MESSAGES}" -d openroad > /dev/null

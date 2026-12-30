@@ -273,6 +273,50 @@ cc_test(
 )
 
 cc_test(
+    name = "TestMasterPowerRails",
+    srcs = ["TestMasterPowerRails.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestModNetConnect",
+    srcs = ["TestModNetConnect.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/test/cpp/helper",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestModNetFlatNet",
+    srcs = ["TestModNetFlatNet.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/test/cpp/helper",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestModNetPinOrder",
+    srcs = ["TestModNetPinOrder.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/test/cpp/helper",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestModule",
     srcs = ["TestModule.cpp"],
     deps = [
@@ -332,6 +376,7 @@ cc_test(
         "//openroad/tst:nangate45_fixture",
         "//openroad/tst:sky130_fixture",
         "//openroad/utl",
+        "@boost.polygon",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

@@ -33,6 +33,7 @@ class dbBlock;
 class dbTech;
 class dbSBox;
 class dbTechLayer;
+class dbWireDecoder;
 }  // namespace odb
 namespace utl {
 class Logger;
@@ -106,6 +107,10 @@ class Parser
                                   frLayerNum finalLayerNum);
   void setVias(odb::dbBlock*);
   void updateNetRouting(frNet*, odb::dbNet*);
+  // Adds the patch at the decoder's RECT, which is placed from origin.
+  void addPatchWire(frNet* net,
+                    const odb::dbWireDecoder& decoder,
+                    const odb::Point& origin);
   void setNets(odb::dbBlock*);
   void setMarkers(odb::dbBlock*);
   void setAccessPoints(odb::dbDatabase*);

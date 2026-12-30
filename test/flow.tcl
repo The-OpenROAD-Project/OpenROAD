@@ -139,7 +139,7 @@ set_propagated_clock [all_clocks]
 
 estimate_parasitics -placement
 
-repair_timing -skip_gate_cloning
+repair_timing -skip_gate_cloning -hold_margin $hold_margin
 check_hier_rules "repair_timing"
 
 # Post timing repair.
@@ -189,7 +189,7 @@ detailed_placement
 global_route -end_incremental -congestion_iterations 100
 
 estimate_parasitics -global_routing
-repair_timing -skip_gate_cloning
+repair_timing -skip_gate_cloning -hold_margin $hold_margin
 global_route -start_incremental
 detailed_placement
 global_route -end_incremental -congestion_iterations 100 \
@@ -223,8 +223,6 @@ detailed_route -output_drc [make_result_file "${design}_${platform}_route_drc.rp
   -verbose 0
 
 write_guides [make_result_file "${design}_${platform}_output_guide.mod"]
-set drv_count [detailed_route_num_drvs]
-utl::metric "DRT::drv" $drv_count
 
 set routed_db [make_result_file ${design}_${platform}_route.db]
 write_db $routed_db
@@ -253,6 +251,8 @@ check_antennas
 
 utl::clear_metrics_stage
 utl::metric "DRT::ANT::errors" [ant::antenna_violation_count]
+# Antenna repair reruns detailed routing, so count the DRVs of the final route.
+utl::metric "DRT::drv" [detailed_route_num_drvs]
 
 if { ![design_is_routed] } {
   error "Design has unrouted nets."

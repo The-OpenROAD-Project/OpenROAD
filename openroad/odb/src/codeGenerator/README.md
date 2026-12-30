@@ -45,8 +45,8 @@ and the `clang-format` that `//:fmt_cc_test` uses (run on every generated C++
 file). It works from any directory in the workspace.
 
 > **CI invariant:** running `./generate` on a clean checkout must produce **no
-> git diff**. The workflow `.github/workflows/github-actions-are-odb-files-generated.yml`
-> fails the build otherwise. After editing any schema file, template, or the
+> git diff**. The Bazel test `//openroad/odb/src/codeGenerator:odb_generated_test`
+> fails Jenkins CI otherwise. After editing any schema file, template, or the
 > generator itself, re-run `./generate` and commit the regenerated C++ alongside
 > your change.
 
@@ -115,8 +115,7 @@ _merge_files()     splice generated sections into the real source files,
   "cpp_includes": ["odb/dbTypes.h"],// extra headers for the generated .cpp
   "do_not_generate_compare": false, // skip operator==/< (also drops the std::less<> in dbCompare.inc)
   "hash": "0x1234ABCD",             // optional explicit object-type hash (default: FNV-1a of name)
-  "ostream_scope": false,           // wrap operator<< in a named dbOStreamScope
-  "assert_alignment_is_multiple_of": null  // emit a static_assert on alignof (pointer tagging)
+  "ostream_scope": false            // wrap operator<< in a named dbOStreamScope
 }
 ```
 

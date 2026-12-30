@@ -540,7 +540,7 @@ frCost FlexGridGraph::getNextPathCostImpl(const FlexWavefrontGrid& currGrid,
     if (currVLengthX == 0 && currVLengthY > 0) {
       isForbiddenVia2Via
           = getTech()->isVia2ViaForbiddenLen(gridZ,
-                                             !(currGrid.isPrevViaUp()),
+                                             !currGrid.isPrevViaUp(),
                                              !isCurrViaUp,
                                              false,
                                              currVLengthY,
@@ -549,32 +549,29 @@ frCost FlexGridGraph::getNextPathCostImpl(const FlexWavefrontGrid& currGrid,
     } else if (currVLengthX > 0 && currVLengthY == 0) {
       isForbiddenVia2Via
           = getTech()->isVia2ViaForbiddenLen(gridZ,
-                                             !(currGrid.isPrevViaUp()),
+                                             !currGrid.isPrevViaUp(),
                                              !isCurrViaUp,
                                              true,
                                              currVLengthX,
                                              ndr_);
       // check both x and y
     } else {
-      if (getTech()->isVia2ViaPRL(gridZ,
-                                  !(currGrid.isPrevViaUp()),
-                                  !isCurrViaUp,
-                                  false,
-                                  currVLengthY)
+      if (getTech()->isVia2ViaPRL(
+              gridZ, !currGrid.isPrevViaUp(), !isCurrViaUp, false, currVLengthY)
           || getTech()->isVia2ViaPRL(gridZ,
-                                     !(currGrid.isPrevViaUp()),
+                                     !currGrid.isPrevViaUp(),
                                      !isCurrViaUp,
                                      true,
                                      currVLengthX)) {
         isForbiddenVia2Via
             = getTech()->isVia2ViaForbiddenLen(gridZ,
-                                               !(currGrid.isPrevViaUp()),
+                                               !currGrid.isPrevViaUp(),
                                                !isCurrViaUp,
                                                false,
                                                currVLengthY,
                                                ndr_)
               || getTech()->isVia2ViaForbiddenLen(gridZ,
-                                                  !(currGrid.isPrevViaUp()),
+                                                  !currGrid.isPrevViaUp(),
                                                   !isCurrViaUp,
                                                   true,
                                                   currVLengthX,
@@ -582,13 +579,13 @@ frCost FlexGridGraph::getNextPathCostImpl(const FlexWavefrontGrid& currGrid,
       } else {
         isForbiddenVia2Via
             = getTech()->isVia2ViaForbiddenLen(gridZ,
-                                               !(currGrid.isPrevViaUp()),
+                                               !currGrid.isPrevViaUp(),
                                                !isCurrViaUp,
                                                false,
                                                currVLengthY,
                                                ndr_)
               && getTech()->isVia2ViaForbiddenLen(gridZ,
-                                                  !(currGrid.isPrevViaUp()),
+                                                  !currGrid.isPrevViaUp(),
                                                   !isCurrViaUp,
                                                   true,
                                                   currVLengthX,

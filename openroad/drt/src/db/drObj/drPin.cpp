@@ -37,9 +37,9 @@ std::pair<FlexMazeIdx, FlexMazeIdx> drPin::getAPBbox()
 template <class Archive>
 void drPin::serialize(Archive& ar, const unsigned int version)
 {
-  (ar) & boost::serialization::base_object<drBlockObject>(*this);
-  (ar) & accessPatterns_;
-  (ar) & net_;
+  ar& boost::serialization::base_object<drBlockObject>(*this);
+  ar & accessPatterns_;
+  ar & net_;
   serializeBlockObject(ar, term_);
 }
 

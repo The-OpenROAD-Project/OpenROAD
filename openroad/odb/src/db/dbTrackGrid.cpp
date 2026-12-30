@@ -150,6 +150,49 @@ void dbTrackGrid::addGridPatternY(int origin_y,
   addGridLines(origin_y, line_count, step, grid->grid_y_);
 }
 
+// True if (origins[i], counts[i], steps[i]) is (origin, line_count, step)
+// for some i.
+static bool hasPattern(const dbVector<int>& origins,
+                       const dbVector<int>& counts,
+                       const dbVector<int>& steps,
+                       const int origin,
+                       const int line_count,
+                       const int step)
+{
+  for (size_t i = 0; i < origins.size(); i++) {
+    if (origins[i] == origin && counts[i] == line_count && steps[i] == step) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool dbTrackGrid::hasGridPatternX(const int origin_x,
+                                  const int line_count,
+                                  const int step) const
+{
+  const _dbTrackGrid* grid = impl(this);
+  return hasPattern(grid->x_origin_,
+                    grid->x_count_,
+                    grid->x_step_,
+                    origin_x,
+                    line_count,
+                    step);
+}
+
+bool dbTrackGrid::hasGridPatternY(const int origin_y,
+                                  const int line_count,
+                                  const int step) const
+{
+  const _dbTrackGrid* grid = impl(this);
+  return hasPattern(grid->y_origin_,
+                    grid->y_count_,
+                    grid->y_step_,
+                    origin_y,
+                    line_count,
+                    step);
+}
+
 int dbTrackGrid::getNumGridPatternsX() const
 {
   const _dbTrackGrid* grid = impl(this);

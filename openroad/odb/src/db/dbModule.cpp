@@ -30,6 +30,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "dbITerm.h"
 #include "dbModNet.h"
 #include "dbModuleInstItr.h"
 #include "dbModuleModBTermItr.h"  // IWYU pragma: keep
@@ -1073,7 +1074,7 @@ void _dbModule::copyModuleModNets(dbModule* old_module,
         new_iterm = it_map[old_iterm];
       }
       if (new_iterm) {
-        new_iterm->connect(new_net);
+        impl(new_iterm)->connectModNetOnly(impl(new_net));
         debugPrint(logger,
                    utl::ODB,
                    "replace_design",

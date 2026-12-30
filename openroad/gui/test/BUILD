@@ -18,7 +18,6 @@ ALL_TESTS = [
     "select_name_patterns",
 ]
 
-# Exercise the Qt gui, so they need it built in.
 QT_TESTS = [
     "clocktree_virtual_clock",
     "display_controls_parity",
@@ -39,9 +38,6 @@ PASSFAIL_TESTS = [
 
 filegroup(
     name = "test_resources",
-    # overly broad glob, could be refined later, but
-    # symlinks are cheap and OpenROAD binary changes, the common
-    # use case is that all tests have to be re-run.
     srcs = glob(
         ["**/*"],
         exclude = [
