@@ -7,9 +7,7 @@ load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
-# These run a placer, a clock tree synthesizer or a router.  Pinning those
-# tools' logs inside a watermarking golden would break this module whenever
-# they change their output, so they assert their own numbers instead.
+# Passfail: invokes placer/CTS/router whose logs vary, so tests self-check.
 PASSFAIL_TESTS = [
     "verify_evidence",
     "verify_carriers",
@@ -65,7 +63,6 @@ filegroup(
     name = "test_resources",
     srcs = glob(
         ["**/*"],
-        # Local test outputs must not become Bazel inputs.
         exclude = [
             "**/__pycache__/**",
             "results/**",

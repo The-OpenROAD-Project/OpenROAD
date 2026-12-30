@@ -36,6 +36,7 @@ ALL_TESTS = [
     "check_axioms_split",
     "check_axioms_strict",
     "check_ip_liberty_pins",
+    "check_ip_liberty_pins_reversed",
     "check_ip_multilayer_alignment",
     "check_ip_timing_arcs_reversed",
     "clock_pin",
@@ -144,9 +145,7 @@ filegroup(
     ],
 )
 
-# The two-chiplet 3DIC fixture, shared by every test that reads 3dic_cross.3dbx.
-# 3dic_cross itself omits the .3dbx because its own test_name + ".*" glob
-# already picks it up.
+# Shared 3dic_cross fixtures (3dic_cross omits .3dbx since its own glob matches it).
 _3DIC_CROSS_FIXTURES = [
     "//openroad/odb/test:regression_resources",
     "3dic_cross.3dbx",
@@ -186,6 +185,11 @@ _3DIC_CROSS_FIXTURES = [
                 "example1_typ.lib",
                 "example1.def",
                 "example1.lef",
+            ],
+            "check_ip_liberty_pins_reversed": [
+                "check_ip_liberty_pins.lef",
+                "check_ip_liberty_pins.lib",
+                "check_ip_liberty_pins.good.lib",
             ],
             "check_ip_timing_arcs_reversed": [
                 "check_ip_liberty_pins.lef",
@@ -446,16 +450,7 @@ cc_test(
     ],
 )
 
-# Both hierarchy suites below take their whole corpus from a directory scan:
-# every netlist in cpp/hier_cases/ (and its inherited/ and structural/
-# subdirectories) is a case, so adding one means adding a file and nothing else.
-# What a folder listing cannot carry -- a case's top module, and which defects
-# it is known to hit -- lives here in the build rules instead, so none of it
-# sits in a text file that a contributor has to find and hand-edit.
-#
-# Top-level module of each netlist. Nearly every case uses "top"; the exceptions
-# are cases where the top module's odd name IS the hazard under test (a keyword,
-# a digit-leading name, a name that collides with a uniquified clone).
+# Top module overrides for hierarchy corpus cases whose top is not "top".
 HIER_TOP_OVERRIDES = {
     "bx_collisions_uniq_clone_steals_top.v": "sub_i2",
     "bx_naming_escaped_top_kw.v": "module",
@@ -468,17 +463,12 @@ HIER_TOP_OVERRIDES = {
     "wb_writer_digit_topmodule.v": "1top",
 }
 
-# The corpus, as three groups of netlists. Both suites below turn these into one
-# test target per netlist: bazel caches per target, so a case that shares a
-# target with 1200 others cannot be cached, rerun or read in isolation.
 HIER_NETLISTS = glob(
     ["cpp/hier_cases/*.v"],
     allow_empty = True,
 )
 
-# Symlinks to fixtures owned by other suites. The symlink is what the corpus
-# scan sees; the filegroups below are where the bytes come from, so a case here
-# depends on both.
+# Symlinks to fixtures in other suites; cases also depend on HIER_INHERITED_FIXTURES.
 HIER_INHERITED_NETLISTS = glob(
     ["cpp/hier_cases/inherited/*.v"],
     allow_empty = True,
@@ -489,20 +479,15 @@ HIER_INHERITED_FIXTURES = [
     "//openroad/rsz/test:hier_corpus_netlists",
 ]
 
-# Cases only the structural suite runs: a LEC cannot adjudicate them (several
-# are refused by the reader outright), while a structural diff can.
+# Structural-only cases (refused by reader or unsuitable for LEC).
 HIER_STRUCTURAL_NETLISTS = glob(
     ["cpp/hier_cases/structural/*.v"],
     allow_empty = True,
 )
 
-# cpp/hier_cases/crash/*.v is a data dependency of no target here -- those
-# netlists kill the process.
+# cpp/hier_cases/crash/*.v is excluded because those netlists crash the process.
 
-# The corpus by name, keyed the way each suite's manifest keys it: the structural
-# manifest keeps a subdirectory case's prefix (its gtest name and manifest key
-# stay unambiguous that way), the conformance manifest keys every case by its
-# bare file name.
+# Conformance uses bare filenames; structural keeps subdir prefixes.
 CONFORMANCE_CORPUS = [f.rpartition("/")[2] for f in HIER_NETLISTS] + [
     f.rpartition("/")[2]
     for f in HIER_INHERITED_NETLISTS
@@ -516,16 +501,8 @@ STRUCTURAL_CORPUS = [f.rpartition("/")[2] for f in HIER_NETLISTS] + [
     for f in HIER_STRUCTURAL_NETLISTS
 ]
 
-# Each suite's known failures, grouped by the case they name. A per-case target
-# carries its own rows in its environment, so editing one defect's entry
-# invalidates the cases it names and nothing else; rendering the same rows into a
-# manifest file gives the corpus-wide target the whole list, which is what its
-# staleness check needs. Generating both from hier_expected_fail.bzl rather than
-# checking a manifest in keeps every piece of a case's metadata -- its top
-# module, and which defects it is known to hit -- in the build rules, and lets
-# Starlark reject a malformed entry, an unknown check, or an entry naming no
-# corpus case when the package loads, instead of the C++ parser dropping it
-# silently at run time.
+# Per-case xfail rows keep cache invalidation scoped to changed defects;
+# Starlark validates entries against the corpus at package load time.
 CONFORMANCE_XFAIL_ROWS = conformance_manifest_by_netlist(
     CONFORMANCE_EXPECTED_FAIL,
 )
@@ -547,12 +524,7 @@ write_file(
     content = manifest_lines(STRUCTURAL_XFAIL_ROWS, STRUCTURAL_CORPUS),
 )
 
-# Hierarchy conformance: both link modes LEC'd against the input netlist.
-#
-# Needs the external kepler-formal binary at run time (resolved from
-# $KEPLER_FORMAL or the test's runfiles -- see openroad/tst/include/tst/lec.h);
-# without it the tests fail with an actionable message rather than skipping. The
-# binary rides along in the runner's runfiles, so every case target gets it.
+# Requires kepler-formal via $KEPLER_FORMAL or runfiles (see openroad/tst/include/tst/lec.h).
 cc_binary(
     name = "hier_conformance_runner",
     testonly = 1,
@@ -566,10 +538,7 @@ cc_binary(
     ],
 )
 
-# The corpus-wide checks: is the corpus loaded, are its TARGETS tags unique, is
-# the manifest well formed. They need the whole corpus, which is why they are one
-# target and not 1200; the inverted filter is what keeps them from also running
-# the per-case tests below.
+# Corpus-wide checks; inverted filter excludes per-case tests.
 hier_case_test(
     name = "dbsta_hier_conformance_corpus",
     size = "small",
@@ -578,6 +547,7 @@ hier_case_test(
     ] + HIER_NETLISTS + HIER_INHERITED_NETLISTS + HIER_INHERITED_FIXTURES,
     gtest_filter = "-*MatchesInput*",
     runner = ":hier_conformance_runner",
+    tags = ["kepler"],
     top_overrides = render_top_overrides(HIER_TOP_OVERRIDES),
 )
 
@@ -588,6 +558,7 @@ test_suite(
         expected_fail = CONFORMANCE_XFAIL_ROWS,
         netlists = HIER_NETLISTS,
         runner = ":hier_conformance_runner",
+        tags = ["kepler"],
         top_overrides = HIER_TOP_OVERRIDES,
     ) + hier_case_tests(
         name = "dbsta_hier_conformance_case",
@@ -596,13 +567,11 @@ test_suite(
         netlists = HIER_INHERITED_NETLISTS,
         runner = ":hier_conformance_runner",
         subdir = "inherited/",
+        tags = ["kepler"],
         top_overrides = HIER_TOP_OVERRIDES,
     ),
 )
 
-# Structural conformance: both link modes' emitted netlists diffed against the
-# input netlist for names, port order, module set, declared objects and instance
-# bindings -- the fidelity aspects a LEC is blind to. Needs no external tool.
 cc_binary(
     name = "hier_structural_runner",
     testonly = 1,
@@ -615,8 +584,6 @@ cc_binary(
     ],
 )
 
-# The corpus-wide checks, plus this suite's scanner and detector unit tests: they
-# own no netlist, so they belong with the corpus rather than with a case.
 hier_case_test(
     name = "dbsta_hier_structural_corpus",
     size = "small",

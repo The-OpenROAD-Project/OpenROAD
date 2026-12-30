@@ -46,8 +46,6 @@ template class dbTable<_dbBTerm>;
 
 _dbBTerm::_dbBTerm(_dbDatabase*)
 {
-  // For pointer tagging the bottom 3 bits.
-  static_assert(alignof(_dbBTerm) % 8 == 0);
   flags_.io_type = dbIoType::INPUT;
   flags_.sig_type = dbSigType::SIGNAL;
   flags_.orient = 0;

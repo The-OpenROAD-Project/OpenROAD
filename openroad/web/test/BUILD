@@ -21,9 +21,6 @@ TESTS = [
 
 filegroup(
     name = "test_resources",
-    # overly broad glob, could be refined later, but
-    # symlinks are cheap and OpenROAD binary changes, the common
-    # use case is that all tests have to be re-run.
     srcs = glob(
         ["**/*"],
         exclude = [
@@ -39,14 +36,12 @@ filegroup(
 
 [regression_test(
     name = test_name,
-    # Passfail, like the CMake registration: the log carries absolute paths
-    # and image sizes, so there is no golden file to diff it against.
+    # Passfail: log contains absolute paths and image sizes.
     check_log = False,
     check_passfail = True,
     data = [":test_resources"],
 ) for test_name in TESTS]
 
-# The viewer's modules as the bundle sees them: tsc's output in openroad/web/out/.
 JS_FILES = ["//openroad/web:app_ts"]
 
 DOM_TEST_DATA = [
@@ -73,7 +68,6 @@ py_test(
     name = "bundle_test",
     srcs = ["bundle_test.py"],
     data = [
-        # The entries, from tsc's out/ as esbuild bundles them.
         "//openroad/web:app_ts",
         "//openroad/web:bundle/THIRD_PARTY_LICENSES.txt",
         "//openroad/web:bundle/app.min.js",
@@ -82,8 +76,7 @@ py_test(
     ],
 )
 
-# The ESLint run by //tools/lint:linters.bzl%eslint.  Declared here, not in
-# //openroad/web, so the dev-only lint repos stay out of //:openroad's packages.
+# Declared here, not in //openroad/web, so dev-only ESLint repos stay out of //:openroad's packages.
 eslint_bin.eslint_binary(
     name = "eslint",
     visibility = ["//visibility:public"],
@@ -103,8 +96,7 @@ eslint_test(
     ],
 )
 
-# Generated next to the sources it checks; listed here so that
-# //openroad/web/test/... runs it too.
+# Re-exported here so //openroad/web/test/... runs it.
 test_suite(
     name = "checkjs_test",
     tests = ["//openroad/web:checkjs_typecheck_test"],

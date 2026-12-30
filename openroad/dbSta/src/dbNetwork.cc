@@ -235,22 +235,6 @@ ObjectId dbNetwork::getDbNwkObjectId(const dbObject* object) const
   return 0;
 }
 
-// We have exactly 8 values available in the lower 3 bits of the
-// pointer due to these classes all having 8 byte alignment. Used
-// to avoid having to call into the database to figure out the
-// type information, which requires a lot of pointer indirection.
-
-// Used to get the value of the pointer tag.
-static constexpr std::uintptr_t kPointerTagMask = std::uintptr_t(0b111U);
-
-enum class PinPointerTags : std::uintptr_t
-{
-  kNone = 0U,
-  kDbIterm = 1U,
-  kDbBterm = 2U,
-  kDbModIterm = 3U,
-};
-
 //
 // check the leaves accessible from the network
 // match those accessible from block.
@@ -1989,16 +1973,8 @@ ObjectId dbNetwork::id(const Pin* pin) const
   staToDb(pin, iterm, bterm, moditerm);
 
   if (hasHierarchy() || has3DicChip()) {
-    // get the id for hierarchical/chip objects using dbid (strip the
-    // pointer tag first).
-    std::uintptr_t tag_value
-        = reinterpret_cast<std::uintptr_t>(pin) & kPointerTagMask;
-    // Need to cast to char pin to avoid compiler error for pointer
-    // arithmetic on incomplete types
-    const char* char_pin = reinterpret_cast<const char*>(pin);
-    const dbObject* obj
-        = reinterpret_cast<const dbObject*>(char_pin - tag_value);
-    return getDbNwkObjectId(obj);
+    // get the id for hierarchical/chip objects using dbid
+    return getDbNwkObjectId(reinterpret_cast<const dbObject*>(pin));
   }
   if (iterm != nullptr) {
     return iterm->getId() << 1;
@@ -4038,32 +4014,23 @@ void dbNetwork::staToDb(const Pin* pin,
   bterm = nullptr;
   moditerm = nullptr;
 
-  // Get the value of the tag
-  std::uintptr_t pointer_with_tag = reinterpret_cast<std::uintptr_t>(pin);
-  PinPointerTags tag_value
-      = static_cast<PinPointerTags>(pointer_with_tag & kPointerTagMask);
-
-  // Cast to char* and avoid casting an integral type to pointer type
-  // by doing pointer arithmetic. Compiler apparently prefer this sytle.
-  const char* char_pointer_pin = reinterpret_cast<const char*>(pin);
-  char* pointer_without_tag = const_cast<char*>(
-      char_pointer_pin - static_cast<std::uintptr_t>(tag_value));
-
-  if (pointer_without_tag) {
-    switch (tag_value) {
-      case PinPointerTags::kDbIterm:
-        iterm = reinterpret_cast<dbITerm*>(pointer_without_tag);
-        break;
-      case PinPointerTags::kDbBterm:
-        bterm = reinterpret_cast<dbBTerm*>(pointer_without_tag);
-        break;
-      case PinPointerTags::kDbModIterm:
-        moditerm = reinterpret_cast<dbModITerm*>(pointer_without_tag);
-        break;
-      case PinPointerTags::kNone:
-        logger_->error(ORD, 2018, "Pin is not ITerm or BTerm or modITerm.");
-        break;
-    }
+  if (pin == nullptr) {
+    return;
+  }
+  dbObject* obj = reinterpret_cast<dbObject*>(const_cast<Pin*>(pin));
+  switch (obj->getObjectType()) {
+    case dbITermObj:
+      iterm = static_cast<dbITerm*>(obj);
+      break;
+    case dbBTermObj:
+      bterm = static_cast<dbBTerm*>(obj);
+      break;
+    case dbModITermObj:
+      moditerm = static_cast<dbModITerm*>(obj);
+      break;
+    default:
+      logger_->error(ORD, 2018, "Pin is not ITerm or BTerm or modITerm.");
+      break;
   }
 }
 
@@ -4232,13 +4199,7 @@ Instance* dbNetwork::dbToSta(odb::dbModInst* inst) const
 
 Pin* dbNetwork::dbToSta(dbModITerm* mod_iterm) const
 {
-  if (mod_iterm == nullptr) {
-    return nullptr;
-  }
-  char* unaligned_pointer = reinterpret_cast<char*>(mod_iterm);
-  return reinterpret_cast<Pin*>(
-      unaligned_pointer
-      + static_cast<std::uintptr_t>(PinPointerTags::kDbModIterm));
+  return reinterpret_cast<Pin*>(mod_iterm);
 }
 
 Net* dbNetwork::dbToSta(odb::dbModNet* net) const
@@ -4283,24 +4244,12 @@ const Net* dbNetwork::dbToSta(const odb::dbModNet* net) const
 
 Pin* dbNetwork::dbToSta(dbBTerm* bterm) const
 {
-  if (bterm == nullptr) {
-    return nullptr;
-  }
-  char* unaligned_pointer = reinterpret_cast<char*>(bterm);
-  return reinterpret_cast<Pin*>(
-      unaligned_pointer
-      + static_cast<std::uintptr_t>(PinPointerTags::kDbBterm));
+  return reinterpret_cast<Pin*>(bterm);
 }
 
 Pin* dbNetwork::dbToSta(dbITerm* iterm) const
 {
-  if (iterm == nullptr) {
-    return nullptr;
-  }
-  char* unaligned_pointer = reinterpret_cast<char*>(iterm);
-  return reinterpret_cast<Pin*>(
-      unaligned_pointer
-      + static_cast<std::uintptr_t>(PinPointerTags::kDbIterm));
+  return reinterpret_cast<Pin*>(iterm);
 }
 
 Pin* dbNetwork::dbToSta(dbObject* term_obj) const

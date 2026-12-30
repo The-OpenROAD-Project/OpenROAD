@@ -3776,14 +3776,6 @@ class dbWire : public dbObject
   void getSegment(int segment_id, dbShape& shape) const;
 
   ///
-  /// Get the segment of this segment-id, where layer is the layer of the
-  /// segment
-  ///
-  /// PRECONDITION: segment_id is a segment
-  ///
-  void getSegment(int segment_id, dbTechLayer* layer, dbShape& shape) const;
-
-  ///
   /// Get the previous via of this shape-id.
   /// returns false if the previous shape is not a via.
   ///
@@ -4029,6 +4021,16 @@ class dbTrackGrid : public dbObject
                        int step,
                        int first_mask = 0,
                        bool samemask = false);
+
+  ///
+  /// Returns true if the grid already has this "X" grid pattern.
+  ///
+  bool hasGridPatternX(int origin_x, int line_count, int step) const;
+
+  ///
+  /// Returns true if the grid already has this "Y" grid pattern.
+  ///
+  bool hasGridPatternY(int origin_y, int line_count, int step) const;
 
   ///
   /// Get the number of "X" grid patterns.
