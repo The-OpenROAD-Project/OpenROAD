@@ -87,6 +87,7 @@ class Rebuffer;
 class ResizerObserver;
 class ConcreteSwapArithModules;
 class RegisterOdbCallbackGuard;
+class ShannonCellIndex;
 
 class NetHash
 {
@@ -115,6 +116,7 @@ enum class MoveType : uint8_t
   kSplitLoad,
   kReroute,
   kBufferToInverters,
+  kShannonMux,
   kCount
 };
 
@@ -455,6 +457,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                    bool skip_buffering,
                    bool skip_buffer_removal,
                    bool skip_buffer_to_inverters,
+                   bool skip_shannon_mux,
                    bool skip_last_gasp,
                    bool skip_vt_swap,
                    bool skip_crit_vt_swap,
@@ -1049,6 +1052,8 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                               const odb::Point& loc,
                               const odb::dbNameUniquifyType& uniquify
                               = odb::dbNameUniquifyType::ALWAYS);
+  // Deletes an instance and decrements design_area_ accordingly.
+  void deleteInstance(sta::Instance* inst);
   void deleteTieCellAndNet(const sta::Instance* tie_inst,
                            sta::LibertyPort* tie_port);
   const sta::Pin* findArithBoundaryPin(const sta::Pin* load_pin);
@@ -1187,6 +1192,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   bool isLogicStdCell(const sta::Instance* inst);
   // True when an instance is a mutable std-cell with a DB-backed Liberty cell.
   bool isEditableLogicStdCell(const sta::Instance* inst);
+  // Lazily builds the immutable Shannon cell index if not already built.
+  void ensureShannonCellIndex();
+  // Returns the Shannon cell index (call ensureShannonCellIndex() first).
+  const ShannonCellIndex& shannonCellIndex() const;
 
   bool okToBufferNet(const sta::Pin* driver_pin) const;
   // False for a net outside the placer's nets during findResizeSlacks.
@@ -1254,6 +1263,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   std::unique_ptr<RepairHold> repair_hold_;
   std::unique_ptr<ConcreteSwapArithModules> swap_arith_modules_;
   std::unique_ptr<Rebuffer> rebuffer_;
+  std::unique_ptr<ShannonCellIndex> shannon_cell_index_;
 
   // Layer RC per wire length indexed by layer->getNumber(), corner->index
   sta::LibertyCellSet dont_use_;

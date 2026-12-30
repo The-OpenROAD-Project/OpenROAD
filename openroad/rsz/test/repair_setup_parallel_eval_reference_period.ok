@@ -15,10 +15,11 @@
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |  -34.849 |     -241.8 |     46 | resp_msg[13]
 [DEBUG RSZ-repair_setup] PARALLEL_EVAL WNS tail after no_committed_moves at batch 20 (WNS 2.583e-11)
-    final |       0 |     243 |       45 |      0 |    16 |   +10.4% |   40.111 |        0.0 |      0 | resp_msg[13]
+    final |       0 |     211 |       42 |      0 |     9 |   +11.1% |   40.108 |        0.0 |      0 | resp_msg[15]
 ------------------------------------------------------------------------------------------------------------------------------
-[INFO RSZ-0040] Inserted 45 buffers.
-[INFO RSZ-0051] Resized 243 instances: 35 up, 0 up match, 31 down, 177 VT
-[INFO RSZ-0043] Swapped pins on 16 instances.
-worst slack max 40.111
+[INFO RSZ-0040] Inserted 42 buffers.
+[INFO RSZ-0111] Applied 2 Shannon MUX expansions.
+[INFO RSZ-0051] Resized 211 instances: 33 up, 0 up match, 16 down, 162 VT
+[INFO RSZ-0043] Swapped pins on 9 instances.
+worst slack max 40.108
 tns max 0.000

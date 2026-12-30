@@ -39,11 +39,8 @@
       24* |       0 |     145 |       29 |      0 |     0 |    +6.8% |   -5.979 |       -6.0 |      1 | resp_msg[13]
       25* |       0 |     146 |       29 |      0 |     0 |    +6.8% |   -5.001 |       -5.0 |      1 | resp_msg[13]
       26* |       0 |     146 |       29 |      0 |     0 |    +6.8% |   -5.001 |       -5.0 |      1 | resp_msg[13]
-      27* |       0 |     146 |       29 |      0 |     1 |    +6.8% |   -4.189 |       -4.2 |      1 | resp_msg[13]
-      28* |       0 |     146 |       31 |      0 |     1 |    +7.2% |   -1.513 |       -1.5 |      1 | resp_msg[13]
-      29* |       0 |     148 |       31 |      0 |     2 |    +7.2% |   -0.603 |       -0.6 |      1 | resp_msg[13]
-    final |       0 |     149 |       31 |      0 |     3 |    +7.2% |    0.697 |        0.0 |      0 | resp_msg[13]
+    final |       0 |     146 |       29 |      0 |     0 |    +7.9% |    1.072 |        0.0 |      0 | resp_msg[14]
 ------------------------------------------------------------------------------------------------------------------------------
-[INFO RSZ-0045] Inserted 31 buffers, 1 to split loads.
-[INFO RSZ-0051] Resized 149 instances: 24 up, 0 up match, 1 down, 124 VT
-[INFO RSZ-0043] Swapped pins on 3 instances.
+[INFO RSZ-0045] Inserted 29 buffers, 1 to split loads.
+[INFO RSZ-0111] Applied 1 Shannon MUX expansions.
+[INFO RSZ-0051] Resized 146 instances: 24 up, 0 up match, 0 down, 122 VT

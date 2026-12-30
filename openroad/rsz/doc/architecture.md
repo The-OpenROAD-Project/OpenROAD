@@ -31,7 +31,7 @@
 | Prewarm stage | The main thread fills lazy Liberty caches before worker threads read them. |
 | Prepare stage | The main thread captures per-target STA data (`EstimatorContext`, generation inputs) so that workers do not query STA. The RebufferMt planner is the one exception (see Threading Model). |
 | Delay estimator | Estimates the delay change of a move over a short path window from Liberty tables, without an STA update. |
-| Mt moves | Thread-safe forms of seven moves: `VtSwapMt`, `SizeUpMt`, `RebufferMt`, `SplitLoadMt`, `SizeDownFanoutMt`, `SwapPinsMt` and `UnbufferMt`. |
+| Mt moves | Thread-safe forms of eight moves: `VtSwapMt`, `SizeUpMt`, `RebufferMt`, `SplitLoadMt`, `SizeDownFanoutMt`, `SwapPinsMt`, `UnbufferMt`, and `ShannonMuxMt` (shares `ShannonMuxCandidate` with serial `ShannonMuxGenerator`). |
 | PARALLEL_EVAL | Experimental policy. It estimates many targets in parallel, commits a conflict-free batch and runs one STA update per batch. |
 | Configuration | The policy and move tunables are fields of `OptimizationPolicyConfig`. The calibration constants of the estimators and the buffer-tree planner stay file-local. There are no environment variables. |
 | Profiler | `-profile_mode 1..3` writes CSV traces of a run and, at mode 3, a report for every move. |
@@ -227,6 +227,7 @@ enum class MoveType : uint8_t
   kSplitLoad,
   kReroute,
   kBufferToInverters,
+  kShannonMux,
   kCount
 };
 ```
@@ -265,6 +266,7 @@ struct Target
   std::shared_ptr<const SwapPinsMtInput> swap_pins_input;
   std::optional<float> unbuffer_gain;
   std::vector<std::shared_ptr<const SizeDownFanoutMtLoad>> size_down_fanout_loads;
+  std::vector<std::shared_ptr<const ShannonConeSnapshot>> shannon_mux_inputs;
 
   bool canBePathDriver() const;
   bool canBeInstance() const;
@@ -448,8 +450,9 @@ generator->generate(target);       // a worker thread in PARALLEL_EVAL
 | `SwapPinsMt` | `Target::swap_pins_input` | The measured arc delays through the equivalent inputs; `generate()` picks the fastest. |
 | `UnbufferMt` | `Target::unbuffer_gain` | The delay that removing the target's buffer is estimated to save. |
 | `SizeDownFanoutMt` | `Target::size_down_fanout_loads` | Each fanout load and its one-step-down cell, measured; `generate()` keeps the steps that fit. |
+| `ShannonMuxMt` | `Target::shannon_mux_inputs` | Extracted sub-cone timing snapshots for worker-safe cofactor planning. |
 
-`SetupParallelEvalPolicy::planGeneration()` calls it per generator, and the rebuffering accuracy report calls it for `RebufferMt`. The Mt moves do not share code with the serial moves: each `prepareInputs()` has its own copy of the selection logic, so a change to a serial move cannot change an Mt move.
+`SetupParallelEvalPolicy::planGeneration()` calls it per generator, and the rebuffering accuracy report calls it for `RebufferMt`. Except for `ShannonMuxMt` (which shares extraction, planning, and `ShannonMuxCandidate` with serial `ShannonMux`), the Mt moves do not share code with the serial moves: each `prepareInputs()` has its own copy of the selection logic, so a change to a serial move cannot change an Mt move.
 
 ### Why prepare stage is needed
 
@@ -616,8 +619,9 @@ Current generator/candidate families:
 | SplitLoad | `SplitLoadGenerator` | `SplitLoadMtGenerator` | Less critical half of the loads and the buffer |
 | Reroute | `RerouteGenerator` | - | - |
 | BufferToInverters | `BufferToInvertersGenerator` | - | - |
+| ShannonMux | `ShannonMuxGenerator` | `ShannonMuxMtGenerator` | Extracted sub-cone timing snapshots |
 
-Each generator `XGenerator` has a matching candidate `XCandidate`. The Mt generators read only prepared data in `generate()`, and their candidates score themselves from the prepared `EstimatorContext`, so both run on worker threads.
+Each generator `XGenerator` has a matching candidate `XCandidate` (except `ShannonMuxMtGenerator`, which reuses `ShannonMuxCandidate` and scores plans during `generate()` from `Target::shannon_mux_inputs` without `EstimatorContext`). The other Mt generators read only prepared data in `generate()`, and their candidates score themselves from the prepared `EstimatorContext`, so both run on worker threads.
 
 A generator that keeps state per worker thread sets it up in `startPhase()`, which learns the worker count, and releases it in `finishPhase()`. `PARALLEL_EVAL` calls both on the main thread from its `start()` and `finish()`; the default keeps no state.
 
@@ -704,9 +708,9 @@ The policy owns the journal, the STA queries, the generators and the batch outco
 
 ### Move Set
 
-`-sequence` is the move set. `vt_swap`, `sizeup`, `buffer`, `split`, `size_down`, `unbuffer` and `swap` map to `VtSwapMt`, `SizeUpMt`, `RebufferMt`, `SplitLoadMt`, `SizeDownFanoutMt`, `UnbufferMt` and `SwapPinsMt`. `clone`, `sizeup_match`, `reroute` and `buffer_to_inverters` have no `PARALLEL_EVAL` form and are skipped with a warning.
+`-sequence` is the move set. `vt_swap`, `sizeup`, `buffer`, `split`, `size_down`, `unbuffer`, `swap` and `shannon_mux` (alias `shannon`) map to `VtSwapMt`, `SizeUpMt`, `RebufferMt`, `SplitLoadMt`, `SizeDownFanoutMt`, `UnbufferMt`, `SwapPinsMt` and `ShannonMuxMt`. `clone`, `sizeup_match`, `reroute` and `buffer_to_inverters` have no `PARALLEL_EVAL` form and are skipped with a warning.
 
-An omitted sequence runs `unbuffer vt_swap sizeup buffer split`. `VtSwapMt` runs before `SizeUpMt` because it keeps the cell footprint, so it takes the slack it can before `SizeUpMt` spends area on the same path. The default goes through the same filter as an explicit sequence: `-skip_buffer_removal` drops `UnbufferMt`, `-skip_vt_swap` or a single-VT library drops `VtSwapMt`, and `-skip_buffering` drops `RebufferMt` and `SplitLoadMt`.
+An omitted sequence runs `unbuffer vt_swap sizeup buffer split`. `VtSwapMt` runs before `SizeUpMt` because it keeps the cell footprint, so it takes the slack it can before `SizeUpMt` spends area on the same path. The default goes through the same filter as an explicit sequence: `-skip_buffer_removal` drops `UnbufferMt`, `-skip_vt_swap` or a single-VT library drops `VtSwapMt`, and `-skip_buffering` drops `RebufferMt` and `SplitLoadMt`. Similarly, `-skip_shannon_mux` drops `ShannonMuxMt` from an explicit `-sequence` or the WNS tail.
 
 ### Evaluation Funnel
 
@@ -747,7 +751,7 @@ The slack deficit of a vertex is `slack_margin - slack`. `BottleneckAnalysis` wa
 The batch commits inside a journal that stays open after the latest checkpoint. After the timing update (under `-path_group`, WNS and TNS are the group's, and an endpoint's slack is its group slack, as in `LEGACY`):
 
 - **Save.** WNS improved, or TNS improved while WNS stayed within `checkpoint_wns_tolerance_period_pct` percent of the reference clock period below the best checkpoint WNS. With `-max_utilization`, the design area must also stay below that limit; the first batch over it prints warning RSZ-2033.
-- **Salvage.** A missed batch finds its culprits: moves whose guarded side pins fell below the pre-batch design WNS, or whose own endpoint got worse. A cell swap is a culprit only if its own stage delays grew. Culprit swaps go back to their old cells in place; a batch with a buffer culprit rolls back and re-commits the rest.
+- **Salvage.** A missed batch finds its culprits: moves whose guarded side pins fell below the pre-batch design WNS, or whose own endpoint got worse. A cell swap is a culprit only if its own stage delays grew. Culprit swaps go back to their old cells in place; a batch with a buffer culprit rolls back and re-commits the rest. Batches containing `UnbufferMt` or `ShannonMuxMt` skip partial salvage and roll back as a whole.
 - **Speculate.** In the WNS tail, a missed batch may stay for up to `wns_tail_speculate` batches. A later save keeps all of them; otherwise they all roll back.
 - **Undo.** Otherwise the batch rolls back. Its instances are skipped for `miss_tabu_batches` batches, and an instance in `max_undos_per_instance` or more undone batches is excluded for the rest of the run.
 
@@ -766,7 +770,7 @@ The stall window and the tail budget count **work**, not wall time. Work is a we
 When the batches stall, the WNS tail works on the worst `wns_tail_endpoints` endpoints with small batches (one move, doubling after every saved batch up to `wns_tail_batch`). The tail:
 
 - may also try candidates that the estimator rejected but whose own gain is positive, because the batch STA judges them;
-- adds `SwapPinsMt`, `UnbufferMt` (single-move batches only) and `SizeDownFanoutMt` when the run has no `-sequence`;
+- adds `SwapPinsMt`, `UnbufferMt` (single-move batches only), `SizeDownFanoutMt`, and `ShannonMuxMt` when the run has no `-sequence`;
 - rejects a batch that costs more TNS than `wns_tail_tns_ratio` times its WNS gain, except a batch of only `kBank` swaps that improves WNS while no speculative batch is pending; the salvage keeps the bank swaps of such a mixed batch alone;
 - widens by `wns_tail_grow` up to `wns_tail_max_endpoints` endpoints when it stalls, and ends after `wns_tail_stall` batches that do not raise the best WNS by `wns_tail_min_gain_period_pct` percent of the reference clock period.
 
@@ -784,7 +788,7 @@ The tail may spend `wns_tail_work_pct` percent of the work of the batch stage, a
 
 ### Rebuffer Controls
 
-`RebufferMt` is the only buffering move of `PARALLEL_EVAL`, and planning trees is the most expensive generation step. At most `rebuffer_max_targets` targets per batch plan buffer trees, worst slack first.
+`RebufferMt` is the only buffering move of `PARALLEL_EVAL`, and planning trees is the most expensive generation step. At most `rebuffer_max_targets` targets per batch plan buffer trees, worst slack first. Similarly, `ShannonMuxMt` caps cone extraction at `shannon_max_targets` targets per batch.
 
 ## Profiler And Analysis
 
@@ -821,7 +825,7 @@ Workers never write files or touch the profiler. They count into task-local reco
 | `dual_rf_drive_guard`, `size_up_mt_*` | `VtSwapMt` and `SizeUpMt` |
 | `rebuffer_mt_*`, `allow_rebuffer_mt_single_buffer` | `RebufferMt` |
 | `parallel_eval` (`ParallelEvalPolicyConfig`) | `SetupParallelEvalPolicy` only |
-| `split_load_mt_*`, `size_down_fanout_mt_*` | The topology moves |
+| `split_load_mt_*`, `size_down_fanout_mt_*`, `shannon_mux_mt_*` | The topology moves |
 
 The default member initializers are the base values. `OptimizationPolicyConfig::forParallelEval(effort)` returns the `PARALLEL_EVAL` variant: it turns on the side models (`fanin_side_loss`, `dual_rf_eval`), bounds the size-up drive jump (`size_up_mt_max_drive_ratio`), sets the RebufferMt gates and applies the `-effort` preset. The knobs are not user options. A new experiment adds a field with a default that keeps the current behavior.
 
@@ -835,7 +839,7 @@ The default member initializers are the base values. `OptimizationPolicyConfig::
 | Legacy policies | `policy/SetupLegacyBase.*`, `policy/SetupLegacyPolicy.*`, `policy/SetupWnsPolicy.*`, `policy/SetupTnsPolicy.*`, `policy/SetupDirectionalPolicy.*`, `policy/SetupLastGaspPolicy.*`, `policy/SetupCritVtSwapPolicy.*`, `policy/SetupReroutePolicy.*` |
 | Global sizing | `policy/GlobalSizingPolicy.*`, `lr/*` |
 | PARALLEL_EVAL | `policy/SetupParallelEvalPolicy.*`, `policy/ParallelEvalState.*`, `policy/BatchSelector.*`, `policy/BottleneckAnalysis.*` |
-| Moves | `move/MoveGenerator.*`, `move/MoveCandidate.*`, `move/<Move>Generator.*`, `move/<Move>Candidate.*` |
+| Moves | `move/MoveGenerator.*`, `move/MoveCandidate.*`, `move/<Move>Generator.*`, `move/<Move>Candidate.*`, `ShannonCellIndex.*`, `ShannonConePlanner.*`, `ShannonConeExtractor.cc`, `ShannonConeApplier.cc` |
 | Commit and tracking | `MoveCommitter.*`, `MoveTracker.*` |
 | Target collection | `RepairTargetCollector.*` |
 | Estimation | `DelayEstimator.*`, `DelayEstimatorBufferTree.cc`, `DelayEstimatorInternal.hh`, `SequentialTimingEstimator.*`, `Rebuffer.*`, `BufferedNet.*` |

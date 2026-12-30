@@ -32,6 +32,7 @@
 #include "RepairSetupContext.hh"
 #include "RepairSetupProfiler.hh"
 #include "RepairTargetCollector.hh"
+#include "ShannonMuxMtGenerator.hh"
 #include "SizeDownFanoutMtGenerator.hh"
 #include "SizeUpMtGenerator.hh"
 #include "SplitLoadMtGenerator.hh"
@@ -78,6 +79,8 @@ std::unique_ptr<MoveGenerator> makeParallelEvalGenerator(
       return std::make_unique<SizeDownFanoutMtGenerator>(context);
     case MoveType::kUnbuffer:
       return std::make_unique<UnbufferMtGenerator>(context);
+    case MoveType::kShannonMux:
+      return std::make_unique<ShannonMuxMtGenerator>(context);
     case MoveType::kClone:
     case MoveType::kSizeUpMatch:
     case MoveType::kReroute:
@@ -217,6 +220,7 @@ void SetupParallelEvalPolicy::resetRunState()
   small_batch_retry_started_ = false;
   max_utilization_warned_ = false;
   rebuffer_targets_in_batch_ = 0;
+  shannon_targets_in_batch_ = 0;
   tail_.reset();
 }
 
@@ -465,6 +469,7 @@ void SetupParallelEvalPolicy::analyzeBottlenecks(const BatchScope& scope)
 ParallelEvalPolicy::BatchScope SetupParallelEvalPolicy::collectTargetEndpoints()
 {
   rebuffer_targets_in_batch_ = 0;
+  shannon_targets_in_batch_ = 0;
 
   {
     const ProfileScope profile("init_per_iter");
@@ -596,6 +601,13 @@ bool SetupParallelEvalPolicy::generatorAllowed(
         return false;
       }
       return true;
+    case MoveType::kShannonMux:
+      if (shannon_targets_in_batch_
+          >= policy_config_.parallel_eval.shannon_max_targets) {
+        RepairSetupProfiler::event("skip_shannon_target_budget");
+        return false;
+      }
+      return true;
     case MoveType::kClone:
     case MoveType::kSizeUp:
     case MoveType::kSizeUpMatch:
@@ -615,6 +627,8 @@ void SetupParallelEvalPolicy::onGeneratorPlanned(const MoveGenerator& generator)
 {
   if (generator.type() == MoveType::kBuffer) {
     ++rebuffer_targets_in_batch_;
+  } else if (generator.type() == MoveType::kShannonMux) {
+    ++shannon_targets_in_batch_;
   }
 }
 
@@ -1186,10 +1200,15 @@ bool SetupParallelEvalPolicy::startWnsTail(const char* reason)
 
 void SetupParallelEvalPolicy::addTailGenerators()
 {
-  // Pin swaps, buffer removal and size down join the tail when the default
-  // sequence left them out.  Buffer removal runs only in single-move batches.
-  for (const MoveType type :
-       {MoveType::kSwapPins, MoveType::kUnbuffer, MoveType::kSizeDownFanout}) {
+  // Pin swaps, buffer removal, size down, and Shannon MUX join the tail when
+  // the default sequence left them out.  Buffer removal runs only in
+  // single-move batches.
+  for (const MoveType type : {
+           MoveType::kSwapPins,
+           MoveType::kUnbuffer,
+           MoveType::kSizeDownFanout,
+           MoveType::kShannonMux,
+       }) {
     if (tailMayAddMove(type)) {
       move_generators_.push_back(
           makeParallelEvalGenerator(type, makeGeneratorContext()));
@@ -1224,6 +1243,8 @@ bool SetupParallelEvalPolicy::moveEnabled(const MoveType type) const
       return !config_.skip_size_down_fanout;
     case MoveType::kBufferToInverters:
       return !config_.skip_buffer_to_inverters;
+    case MoveType::kShannonMux:
+      return !config_.skip_shannon_mux;
     // parseMoveSequence() never yields kCount.
     case MoveType::kCount:
       break;
