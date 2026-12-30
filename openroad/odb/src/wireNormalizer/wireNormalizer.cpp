@@ -256,7 +256,7 @@ void WireNormalizer::clear()
   net_rule_ = nullptr;
   path_rule_ = nullptr;
   need_short_wire_id_ = false;
-  first_segment_after_via_ = false;
+  path_ext_.reset();
   new_wire_ = nullptr;
 }
 
@@ -2278,18 +2278,14 @@ int WireNormalizer::addPoint(const int from_idx,
   return wire_id;
 }
 
-int WireNormalizer::addPointIfExt(const int ipt,
-                                  const WireSection* wire_section)
+void WireNormalizer::addPointIfExtChanges(const int ipt,
+                                          const WireSection* wire_section)
 {
-  // for first wire after a via, need to add a point
-  // only if the extension is not the default ext
-  int wire_id = 0;
-  const WirePoint* p = &wire_points_[ipt];
   const int ext = getExtension(ipt, wire_section);
-  if (ext != wire_section->default_ext) {
-    wire_id = encoder_.addPoint(p->x, p->y, ext);
+  if (ext != path_ext_.value_or(wire_section->default_ext)) {
+    const WirePoint& point = wire_points_[ipt];
+    encoder_.addPoint(point.x, point.y, ext);
   }
-  return wire_id;
 }
 
 int WireNormalizer::getDisconnectedStart()
@@ -2466,9 +2462,10 @@ void WireNormalizer::addToWire(const int fr,
     lyr_rule
         = wire_section->shape.getRule()->getLayerRule(wire_points_[fr].layer);
   }
+  const bool continues_path = fr_id >= 0 && fr_id == last_id_
+                              && path_rule_ == wire_section->shape.getRule();
   if (fr_id < 0) {
     path_rule_ = wire_section->shape.getRule();
-    first_segment_after_via_ = false;
     if (last_id_ >= 0) {
       // term feedthru
       if (path_rule_) {
@@ -2512,7 +2509,6 @@ void WireNormalizer::addToWire(const int fr,
         encoder_.newPath(fr_id);
       }
     } else {
-      first_segment_after_via_ = false;
       const int ext = getExtension(fr, wire_section);
       if (ext != wire_section->default_ext) {
         if (path_rule_) {
@@ -2550,7 +2546,6 @@ void WireNormalizer::addToWire(const int fr,
         encoder_.newPath(fr_id);
       }
     } else {
-      first_segment_after_via_ = false;
       const int ext = getExtension(fr, wire_section);
       if (ext != wire_section->default_ext) {
         if (path_rule_) {
@@ -2588,11 +2583,16 @@ void WireNormalizer::addToWire(const int fr,
 
   int to_id = -1;
   if (!wire_section->shape.isVia()) {
-    if (first_segment_after_via_) {
-      first_segment_after_via_ = false;
-      addPointIfExt(fr, wire_section);
+    if (continues_path) {
+      addPointIfExtChanges(fr, wire_section);
     }
     to_id = addPoint(fr, to, wire_section);
+    const int to_ext = getExtension(to, wire_section);
+    if (to_ext != wire_section->default_ext) {
+      path_ext_ = to_ext;
+    } else {
+      path_ext_.reset();
+    }
   } else if (wire_section->shape.getTechVia()) {
     to_id = encoder_.addTechVia(wire_section->shape.getTechVia());
   } else if (wire_section->shape.getVia()) {
@@ -2630,7 +2630,9 @@ void WireNormalizer::addToWire(const int fr,
   wire_points_[to].id_on_new_encoding = to_id;
   last_id_ = to_id;
 
-  first_segment_after_via_ = wire_section->shape.isVia();
+  if (wire_section->shape.isVia()) {
+    path_ext_.reset();
+  }
 }
 
 }  // namespace odb
