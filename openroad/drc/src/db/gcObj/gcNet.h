@@ -12,9 +12,8 @@
 #include "db/gcObj/gcPin.h"
 #include "db/gcObj/gcShape.h"
 #include "db/obj/frBlockObject.h"
-#include "db/obj/frBlockage.h"
-#include "db/obj/frInstBlockage.h"
 #include "db/obj/frNet.h"
+#include "drc/OwnerInfo.h"
 #include "drcBaseTypes.h"
 #include "drt_compat.h"
 #include "odb/geom.h"
@@ -160,51 +159,22 @@ class gcNet : public gcBlockObject
     return pins_[layerNum];
   }
   bool hasOwner() const { return owner_; }
+  // The owner is only passed on to markers and used as a map key; the checks
+  // read what they need from the owner info.
   frBlockObject* getOwner() const { return owner_; }
-  bool isBlockage() const
-  {
-    return hasOwner()
-           && (owner_->typeId() == frcInstBlockage
-               || owner_->typeId() == frcInst
-               || owner_->typeId() == frcBlockage);
-  }
-  frCoord getDesignRuleWidth() const
-  {
-    if (hasOwner()) {
-      switch (owner_->typeId()) {
-        case frcInstBlockage:
-          return static_cast<frInstBlockage*>(owner_)
-              ->getBlockage()
-              ->getDesignRuleWidth();
-        case frcBlockage:
-          return static_cast<frBlockage*>(owner_)->getDesignRuleWidth();
-        default:
-          return -1;
-      }
-    } else {
-      return -1;
-    }
-  }
-  frCoord getMinSpacing() const
-  {
-    if (hasOwner()) {
-      switch (owner_->typeId()) {
-        case frcInstBlockage:
-          return static_cast<frInstBlockage*>(owner_)
-              ->getBlockage()
-              ->getMinSpacing();
-        case frcBlockage:
-          return static_cast<frBlockage*>(owner_)->getMinSpacing();
-        default:
-          return -1;
-      }
-    } else {
-      return -1;
-    }
-  }
+  void setOwnerInfo(const OwnerInfo& info) { owner_info_ = info; }
+  bool isBlockage() const { return owner_info_.is_blockage; }
+  frCoord getDesignRuleWidth() const { return owner_info_.design_rule_width; }
+  frCoord getMinSpacing() const { return owner_info_.min_spacing; }
+  bool isSupply() const { return owner_info_.is_supply; }
+  bool isSupplyNet() const { return owner_info_.is_supply_net; }
+  bool isSpecialNet() const { return owner_info_.is_special_net; }
+  const frNonDefaultRule* getNondefaultRule() const { return owner_info_.ndr; }
   // others
   gcBlockObjectEnum typeId() const override { return gccNet; }
 
+  // TODO: temporary. Only the patch code still in GC reads the owner as an
+  // frNet; it leaves with that code in PR 7 of the DRC separation.
   frNet* getFrNet() const
   {
     if (owner_->typeId() == frcNet) {
@@ -212,10 +182,7 @@ class gcNet : public gcBlockObject
     }
     return nullptr;
   }
-  bool isNondefault() const
-  {
-    return getFrNet() && getFrNet()->getNondefaultRule();
-  }
+  bool isNondefault() const { return owner_info_.ndr != nullptr; }
   void addTaperedRect(const odb::Rect& bx, int zIdx)
   {
     taperedRects_[zIdx].push_back(bx);
@@ -288,6 +255,7 @@ class gcNet : public gcBlockObject
       routeRectangles_;  // only cut layer
   std::vector<std::vector<std::unique_ptr<gcPin>>> pins_;
   frBlockObject* owner_{nullptr};
+  OwnerInfo owner_info_;
   std::vector<std::vector<odb::Rect>> taperedRects_;     //(only routing layer)
   std::vector<std::vector<odb::Rect>> nonTaperedRects_;  //(only routing layer)
   // A non-tapered rect within a tapered max rectangle still require nondefault
