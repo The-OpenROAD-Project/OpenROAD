@@ -704,11 +704,8 @@ cc_test(
     name = "TestSkewBudget",
     size = "small",
     srcs = ["cpp/TestSkewBudget.cc"],
-    copts = ["-Iopenroad/rsz/src"],
-    features = ["-layering_check"],  # includes private SkewBudget.hh
     deps = [
-        "//openroad/rsz",
-        "//openroad/utl",
+        "//openroad/rsz:rsz_impl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
