@@ -739,9 +739,9 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
     while (pathId != odb::dbWireDecoder::END_DECODE) {
       // for each path start
       // when previous connection has a different direction of the current
-      // connection, or its end point is repeated, use the last end point as
-      // the new begin point. it avoids missing segments between the
-      // connections with different directions.
+      // connection, reverses along it, or its end point is repeated, use the
+      // last end point as the new begin point. it avoids missing segments
+      // between the connections with different directions.
       if (continues_from_end) {
         hasBeginPoint = true;
         beginX = endX;
@@ -855,8 +855,13 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
           bool curr_conn_vertical = beginX == endX;
           bool next_conn_vertical = endX == x;
           const bool end_repeated = x == endX && y == endY;
-          continues_from_end
-              = end_repeated || curr_conn_vertical != next_conn_vertical;
+          // A point back toward the begin point would move the end point
+          // off the metal that the segment has reached.
+          const bool reverses
+              = (endX > beginX && x < endX) || (endX < beginX && x > endX)
+                || (endY > beginY && y < endY) || (endY < beginY && y > endY);
+          continues_from_end = end_repeated || reverses
+                               || curr_conn_vertical != next_conn_vertical;
         }
 
         if ((int) pathId <= 3 || pathId == odb::dbWireDecoder::TECH_VIA

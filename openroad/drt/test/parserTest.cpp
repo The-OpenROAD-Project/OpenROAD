@@ -467,6 +467,29 @@ TEST_F(WireReadTest, RepeatedPointWithoutAnExtensionIsASegment)
   EXPECT_EQ(routerBoxes(net), wireBoxes());
 }
 
+// A point back along the segment that reaches it starts a new segment, so
+// the metal past the turning point is kept.
+TEST_F(WireReadTest, PathReversesAlongItsSegment)
+{
+  odb::dbTechLayer* m1 = db_tech->findLayer("m1");
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0, /*ext=*/200);
+  encoder.addPoint(1000, 0);
+  encoder.addPoint(0, 0);
+  encoder.addPoint(1000, 0, /*ext=*/100);
+  encoder.newPath(m1, odb::dbWireType::ROUTED);
+  encoder.addPoint(3000, 1000);
+  encoder.addPoint(3000, 0);
+  encoder.addPoint(3000, 500);
+  encoder.end();
+
+  const frNet* net = read();
+  EXPECT_EQ(net->getShapes().size(), 5);
+  EXPECT_EQ(routerBoxes(net), wireBoxes());
+}
+
 // A patch is placed from the point it follows, on the layer the wire is
 // on there, and several patches may follow one point.
 TEST_F(WireReadTest, PatchesFollowTheirPoints)
