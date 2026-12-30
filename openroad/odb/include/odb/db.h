@@ -4023,6 +4023,16 @@ class dbTrackGrid : public dbObject
                        bool samemask = false);
 
   ///
+  /// Returns true if the grid already has this "X" grid pattern.
+  ///
+  bool hasGridPatternX(int origin_x, int line_count, int step) const;
+
+  ///
+  /// Returns true if the grid already has this "Y" grid pattern.
+  ///
+  bool hasGridPatternY(int origin_y, int line_count, int step) const;
+
+  ///
   /// Get the number of "X" grid patterns.
   ///
   int getNumGridPatternsX() const;
@@ -8964,10 +8974,10 @@ class dbModNet : public dbObject
   void disconnectAllTerms();
   void dump() const;
 
-  // Find the flat net (dbNet) associated with this hierarchical net (dbModNet).
-  // A dbModNet should be associated with a single dbNet.
-  // This function traverses the terminals connected to this dbModNet
-  // and returns the first dbNet it finds.
+  // The flat net (dbNet) of this hierarchical net, which the dbModNet stores.
+  // It is the flat net of the leaf pins (dbITerm, dbBTerm) on this net, or on
+  // the hierarchical nets that module pins tie to this one.  A hierarchical
+  // net that leads to no leaf pin has none.
   dbNet* findRelatedNet() const;
 
   ///

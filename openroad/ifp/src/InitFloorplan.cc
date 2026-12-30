@@ -23,11 +23,11 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/util.h"
+#include "openroad/upf/upf.h"
 #include "sta/FuncExpr.hh"
 #include "sta/Liberty.hh"
 #include "sta/PortDirection.hh"
 #include "sta/StringUtil.hh"
-#include "upf/upf.h"
 #include "utl/Logger.h"
 #include "utl/timer.h"
 #include "utl/validation.h"
@@ -1263,7 +1263,9 @@ void InitFloorplan::makeTracks(odb::dbTechLayer* layer,
     x_track_count--;
   }
 
-  grid->addGridPatternX(origin_x, x_track_count, x_pitch);
+  if (!grid->hasGridPatternX(origin_x, x_track_count, x_pitch)) {
+    grid->addGridPatternX(origin_x, x_track_count, x_pitch);
+  }
 
   int y_track_count = (die_area.dy() - y_offset) / y_pitch + 1;
   int origin_y = die_area.yMin() + y_offset;
@@ -1279,7 +1281,9 @@ void InitFloorplan::makeTracks(odb::dbTechLayer* layer,
     y_track_count--;
   }
 
-  grid->addGridPatternY(origin_y, y_track_count, y_pitch);
+  if (!grid->hasGridPatternY(origin_y, y_track_count, y_pitch)) {
+    grid->addGridPatternY(origin_y, y_track_count, y_pitch);
+  }
 }
 
 void InitFloorplan::makeTracksNonUniform(odb::dbTechLayer* layer,

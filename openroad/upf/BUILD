@@ -14,15 +14,12 @@ package(
 cc_library(
     name = "upf",
     srcs = [
-        "src/upf.cpp",
-        "src/writer.cpp",
-        "src/writer.h",
+        "upf.cpp",
+        "writer.cpp",
+        "writer.h",
     ],
     hdrs = [
-        "include/upf/upf.h",
-    ],
-    includes = [
-        "include",
+        "upf.h",
     ],
     deps = [
         "//openroad/dbSta",
@@ -36,15 +33,12 @@ cc_library(
 cc_library(
     name = "ui",
     srcs = [
-        "src/MakeUpf.cpp",
+        "MakeUpf.cpp",
         ":swig",
         ":tcl",
     ],
     hdrs = [
-        "include/upf/MakeUpf.h",
-    ],
-    includes = [
-        "include",
+        "MakeUpf.h",
     ],
     deps = [
         ":upf",
@@ -58,7 +52,7 @@ cc_library(
 tcl_encode(
     name = "tcl",
     srcs = [
-        "src/upf.tcl",
+        "upf.tcl",
     ],
     char_array_name = "upf_tcl_inits",
     namespace = "upf",
@@ -67,15 +61,12 @@ tcl_encode(
 tcl_wrap_cc(
     name = "swig",
     srcs = [
-        "src/upf.i",
+        "upf.i",
         "//:error_swig",
     ],
     module = "upf",
     namespace_prefix = "upf",
-    root_swig_src = "src/upf.i",
-    swig_includes = [
-        "src",
-    ],
+    root_swig_src = "upf.i",
     deps = [
         "//openroad/odb:swig",
     ],
@@ -85,12 +76,13 @@ filegroup(
     name = "doc_files",
     srcs = [
         "README.md",
-        "src/upf.tcl",
+        "upf.tcl",
     ],
     visibility = ["//openroad/upf/test:__pkg__"],
 )
 
 messages_txt(
+    src_dir = ".",
     visibility = [
         "//docs:__pkg__",
         "//openroad/upf/test:__pkg__",

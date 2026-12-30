@@ -145,6 +145,9 @@ uint32_t extMain::getExtStats(odb::dbNet* net,
       }
       continue;
     }
+    if (shapes.isPatch()) {
+      continue;
+    }
     cnt++;
     uint32_t met = s.getTechLayer()->getRoutingLevel();
     int width = s.getTechLayer()->getWidth();

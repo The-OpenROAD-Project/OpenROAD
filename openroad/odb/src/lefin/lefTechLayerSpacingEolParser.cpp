@@ -184,9 +184,8 @@ void endtoendspacingParser(
   sc->setEndToEndValid(true);
   sc->setEndToEndSpace(l->dbdist(at_c<1>(params)));
   if (twoCutSpaces.is_initialized()) {
+    sc->setCutSpacesValid(true);
     sc->setOneCutSpace(l->dbdist(at_c<0>(twoCutSpaces.value())));
-  }
-  if (twoCutSpaces.is_initialized()) {
     sc->setTwoCutSpace(l->dbdist(at_c<1>(twoCutSpaces.value())));
   }
 
@@ -312,6 +311,7 @@ void concaveCornerParser(
     const boost::fusion::vector<double, double>& twoAdjLengths
         = boost::get<boost::fusion::vector<double, double>>(
             at_c<1>(minAdjlength.value()));
+    sc->setTwoMinAdjLengthValid(true);
     sc->setMinAdjLength1(l->dbdist(at_c<0>(twoAdjLengths)));
     sc->setMinAdjLength2(l->dbdist(at_c<1>(twoAdjLengths)));
   }
@@ -328,6 +328,7 @@ void wrongDirWithinParser(double value,
                           odb::dbTechLayerSpacingEolRule* sc,
                           odb::lefinReader* l)
 {
+  sc->setWrongDirWithinValid(true);
   sc->setWrongDirWithin(l->dbdist(value));
 }
 
