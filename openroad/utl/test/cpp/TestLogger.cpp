@@ -52,10 +52,12 @@ TEST(Utl, WarningMetrics)
     Logger logger;
     logger.getMetrics()->addSink(metrics_path.string());
 
+    constexpr int kWarnIdA = 20;
+    constexpr int kWarnIdB = 21;
     for (int i = 0; i < 10; i++) {
-      logger.warn(UTL, 20, "Test warning UTL-20.");
+      logger.warn(UTL, kWarnIdA, "Test warning UTL-20.");
     }
-    logger.warn(UTL, 21, "Another test warning UTL-21.");
+    logger.warn(UTL, kWarnIdB, "Another test warning UTL-21.");
   }
 
   const boost::json::object obj = parseJsonFile(metrics_path);
@@ -130,16 +132,27 @@ TEST(LoggerMetrics, MetricOverloadsStoreTypedValues)
 TEST(LoggerMetrics, AddLoggerMetricsTracksWarningsAndErrorsOnly)
 {
   Logger logger;
-  logger.info(UTL, 30, "Info message should not be counted as warning.");
-  logger.warn(UTL, 0, "Min message ID warning.");
-  logger.warn(UTL, 20, "First UTL warning.");
-  logger.warn(UTL, 20, "Second UTL warning.");
-  logger.warn(UTL, 9999, "Max message ID warning.");
-  logger.warn(ORD, 5, "ORD warning.");
-  logger.warn(UTL, 25, "Warning later reset by unsuppress.");
-  logger.unsuppressMessage(UTL, 25);
-  EXPECT_THROW(logger.error(UTL, 40, "First error."), std::runtime_error);
-  EXPECT_THROW(logger.error(ORD, 6, "Second error."), std::runtime_error);
+  constexpr int kInfoId = 30;
+  constexpr int kMinWarnId = 0;
+  constexpr int kUtlWarnId = 20;
+  constexpr int kMaxWarnId = 9999;
+  constexpr int kOrdWarnId = 5;
+  constexpr int kResetWarnId = 25;
+  constexpr int kUtlErrId = 40;
+  constexpr int kOrdErrId = 6;
+
+  logger.info(UTL, kInfoId, "Info message should not be counted as warning.");
+  logger.warn(UTL, kMinWarnId, "Min message ID warning.");
+  logger.warn(UTL, kUtlWarnId, "First UTL warning.");
+  logger.warn(UTL, kUtlWarnId, "Second UTL warning.");
+  logger.warn(UTL, kMaxWarnId, "Max message ID warning.");
+  logger.warn(ORD, kOrdWarnId, "ORD warning.");
+  logger.warn(UTL, kResetWarnId, "Warning later reset by unsuppress.");
+  logger.unsuppressMessage(UTL, kResetWarnId);
+  EXPECT_THROW(logger.error(UTL, kUtlErrId, "First error."),
+               std::runtime_error);
+  EXPECT_THROW(logger.error(ORD, kOrdErrId, "Second error."),
+               std::runtime_error);
 
   EXPECT_EQ(logger.getWarningCount(), 6);
 
@@ -194,7 +207,8 @@ TEST(LoggerMetrics, ActiveStageDoesNotPrefixLoggerMetrics)
     Logger logger(nullptr, metrics_path.c_str());
     logger.getMetrics()->pushStage("stage__{}");
     logger.metric("value", 7);
-    logger.warn(UTL, 22, "Warning while stage is active.");
+    constexpr int kStageWarnId = 22;
+    logger.warn(UTL, kStageWarnId, "Warning while stage is active.");
   }
 
   const boost::json::object obj = parseJsonFile(metrics_path);
