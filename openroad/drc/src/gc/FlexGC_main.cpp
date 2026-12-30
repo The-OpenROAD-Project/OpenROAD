@@ -3676,7 +3676,7 @@ bool FlexGCWorker::Impl::checkCutSpacing_main_hasAdjCuts(
 void FlexGCWorker::Impl::checkLef58CutSpacing_main(
     gcRect* rect,
     frLef58CutSpacingConstraint* con,
-    bool skipDiffNet)
+    bool skipSameNet)
 {
   auto layerNum = rect->getLayerNum();
   auto maxSpcVal = checkLef58CutSpacing_getMaxSpcVal(con);
@@ -3693,7 +3693,7 @@ void FlexGCWorker::Impl::checkLef58CutSpacing_main(
   }
 
   for (auto& [objBox, ptr] : result) {
-    if (skipDiffNet && rect->getNet() != ptr->getNet()) {
+    if (skipSameNet && rect->getNet() == ptr->getNet()) {
       continue;
     }
     checkLef58CutSpacing_main(rect, ptr, con);
@@ -3759,16 +3759,18 @@ void FlexGCWorker::Impl::checkCutSpacing_main(gcRect* rect)
   }
 
   // LEF58_SPACING for cut layer
-  bool skipDiffNet = false;
   // samenet rule
-  for (auto con : layer->getLef58CutSpacingConstraints(true)) {
-    // skipSameNet if same-net rule exists
-    skipDiffNet = true;
-    checkLef58CutSpacing_main(rect, con, false);
+  const auto& sameNetCons = layer->getLef58CutSpacingConstraints(true);
+  for (auto con : sameNetCons) {
+    checkLef58CutSpacing_main(rect, con);
   }
   // diffnet rule
   for (auto con : layer->getLef58CutSpacingConstraints(false)) {
-    checkLef58CutSpacing_main(rect, con, skipDiffNet);
+    // skipSameNet if a same-net rule of the same kind exists
+    const bool skipSameNet = std::ranges::any_of(
+        sameNetCons,
+        [con](const auto* sameNetCon) { return sameNetCon->isSameKind(con); });
+    checkLef58CutSpacing_main(rect, con, skipSameNet);
   }
 
   for (auto con : layer->getKeepOutZoneConstraints()) {

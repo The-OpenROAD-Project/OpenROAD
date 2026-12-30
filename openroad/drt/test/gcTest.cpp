@@ -2025,6 +2025,64 @@ INSTANTIATE_TEST_SUITE_P(CutSpcAdjacentCutsSuite,
                          CutSpcAdjacentCutsFixture,
                          testing::Bool());
 
+// A LEF58 SAMENET rule replaces a non-SAMENET rule of the same kind for cuts on
+// one net. Cuts on different nets are still checked against the latter.
+struct CutSpcSameNetParam
+{
+  bool adjacent_cuts_same_net_rule;
+  bool same_net;
+  int num_markers;
+};
+using CutSpcSameNetFixture = FixtureWithParam<CutSpcSameNetParam>;
+TEST_P(CutSpcSameNetFixture, cut_spc_adjacent_cuts_same_net_rule)
+{
+  const auto& param = GetParam();
+  // Setup
+  addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
+  addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
+  makeCutClass(3, "VA", 110, 110);
+  makeLef58CutSpacingConstraint_adjacentCut(3, 190, 3, 1, 200);
+
+  // The cuts below satisfy both of the SAMENET rules.
+  auto uCon = std::make_unique<frLef58CutSpacingConstraint>();
+  auto con = uCon.get();
+  con->setSameNet(true);
+  con->setCutSpacing(50);
+  if (param.adjacent_cuts_same_net_rule) {
+    con->setCutClassIdx(0);
+    con->setAdjacentCuts(3);
+    con->setCutWithin(200);
+    con->setCenterToCenter(true);
+  } else {
+    con->setParallelOverlap(true);
+  }
+  design->getTech()->getLayer(3)->addLef58CutSpacingConstraint(con);
+  design->getTech()->addUConstraint(std::move(uCon));
+
+  frNet* n1 = makeNet("n1");
+  frNet* n2 = param.same_net ? n1 : makeNet("n2");
+  frNet* n3 = param.same_net ? n1 : makeNet("n3");
+  frNet* n4 = param.same_net ? n1 : makeNet("n4");
+  frViaDef* vd = makeViaDef("v", 3, {0, 0}, {110, 110});
+
+  makeVia(vd, n1, {1000, 1000});
+  makeVia(vd, n2, {1000, 820});
+  makeVia(vd, n3, {820, 1000});
+  makeVia(vd, n4, {1000, 1180});
+
+  runGC();
+
+  // Test the results
+  EXPECT_EQ(worker.getMarkers().size(), param.num_markers);
+}
+
+INSTANTIATE_TEST_SUITE_P(CutSpcSameNetSuite,
+                         CutSpcSameNetFixture,
+                         testing::Values(CutSpcSameNetParam{true, false, 3},
+                                         CutSpcSameNetParam{true, true, 0},
+                                         CutSpcSameNetParam{false, false, 3},
+                                         CutSpcSameNetParam{false, true, 3}));
+
 TEST_F(GCFixture, cut_spc_adjacent_cuts_two_within_no_viol)
 {
   // Setup
