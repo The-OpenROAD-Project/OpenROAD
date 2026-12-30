@@ -1,0 +1,41 @@
+[INFO ODB-0227] LEF file: sky130hs/sky130hs.tlef, created 13 layers, 25 vias
+[INFO ODB-0227] LEF file: sky130hs/sky130hs_std_cell.lef, created 390 library cells
+[INFO ODB-0127] Reading DEF file: gcd.def
+[INFO ODB-0128] Design: gcd
+[INFO ODB-0130]     Created 54 pins.
+[INFO ODB-0131]     Created 8171 components and 33894 component-terminals.
+[INFO ODB-0132]     Created 2 special nets and 0 connections.
+[INFO ODB-0133]     Created 411 nets and 1210 connections.
+[INFO ODB-0134] Finished DEF file: gcd.def
+[INFO RCX-0435] Reading extraction model file ext_pattern.rules ...
+[INFO RCX-0434] Defined process_corner MinMax0 with ext_model_index 0 (using extRulesFile defaults)
+[INFO RCX-0436] RC segment generation gcd (max_merge_res 50.0) ...
+[INFO RCX-0040] Final 1575 rc segments
+[INFO RCX-0439] Coupling Cap extraction gcd ...
+[INFO RCX-0440] Coupling threshhold is 0.1000 fF, coupling capacitance less than 0.1000 fF will be grounded.
+[INFO RCX-0442] 50% of 2368 wires extracted
+[INFO RCX-0442] 100% of 2368 wires extracted
+[INFO RCX-0045] Extract 411 nets, 1986 rsegs, 1986 caps, 2072 ccs
+[INFO RCX-0443] 411 nets finished
+[INFO RCX-0019] diffing spef escaped_names.spef
+[INFO RCX-0463] Have read 411 D_NET nets, 1575 resistors, 1986 gnd caps 4144 coupling caps
+[WARNING RCX-0447] Db inst 12 PHY_10 not read from spef file!
+[WARNING RCX-0447] Db inst 13 PHY_9 not read from spef file!
+[WARNING RCX-0447] Db inst 184 PHY_8 not read from spef file!
+[WARNING RCX-0447] Db inst 187 PHY_7 not read from spef file!
+[WARNING RCX-0447] Db inst 188 PHY_6 not read from spef file!
+[WARNING RCX-0447] Db inst 194 PHY_5 not read from spef file!
+[WARNING RCX-0447] Db inst 205 PHY_4 not read from spef file!
+[WARNING RCX-0447] Db inst 271 PHY_3 not read from spef file!
+[WARNING RCX-0447] Db inst 274 PHY_2 not read from spef file!
+[WARNING RCX-0447] Db inst 275 PHY_1 not read from spef file!
+[WARNING RCX-0447] Db inst 277 PHY_0 not read from spef file!
+[WARNING RCX-0447] Db inst 378 PHY_11 not read from spef file!
+[WARNING RCX-0447] Db inst 379 PHY_12 not read from spef file!
+[WARNING RCX-0447] Db inst 380 PHY_13 not read from spef file!
+[WARNING RCX-0447] Db inst 381 PHY_14 not read from spef file!
+[WARNING RCX-0447] Db inst 382 PHY_15 not read from spef file!
+[WARNING RCX-0447] Db inst 383 PHY_16 not read from spef file!
+[WARNING RCX-0447] Db inst 384 PHY_17 not read from spef file!
+[WARNING RCX-0447] Db inst 385 PHY_18 not read from spef file!
+[WARNING RCX-0049] 7796 db insts not read from spef.

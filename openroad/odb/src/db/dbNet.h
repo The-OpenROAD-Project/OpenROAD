@@ -15,6 +15,7 @@
 namespace odb {
 
 class _dbITerm;
+class _dbModNet;
 class _dbBTerm;
 class _dbWire;
 class _dbSWire;
@@ -98,6 +99,12 @@ class _dbNet : public _dbObject
                                      std::set<const dbObject*>& visited,
                                      utl::Logger* logger);
 
+  // Makes this net the flat net of every hierarchical net that its pins lead
+  // to.  An edit that moves leaf pins to this net calls it when the
+  // hierarchical nets are in place, for those among them that have no leaf
+  // pin.
+  void claimRelatedModNets();
+
   // PERSISTANT-MEMBERS
   _dbNetFlags flags_;
   char* name_;
@@ -123,6 +130,8 @@ class _dbNet : public _dbObject
   dbId<_dbTechNonDefaultRule> non_default_rule_;
   dbId<_dbGuide> guides_;
   dbId<_dbNetTrack> tracks_;
+  // The dbModNets that have this net as their flat net.
+  dbId<_dbModNet> modnets_;
   dbVector<dbId<_dbGroup>> groups_;
   int weight_;
   int xtalk_;

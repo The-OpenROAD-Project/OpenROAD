@@ -216,6 +216,7 @@ void dbModBTerm::setParentModITerm(dbModITerm* parent_pin)
 {
   _dbModBTerm* obj = impl(this);
   obj->parent_moditerm_ = parent_pin->getImpl()->getOID();
+  _dbModNet::joinAcross(impl(parent_pin), obj);
 }
 
 dbModITerm* dbModBTerm::getParentModITerm() const
@@ -374,6 +375,9 @@ void dbModBTerm::connect(dbModNet* net)
     _block->journal_->record(
         dbJournal::kConnectObject, dbModBTermObj, getId(), net->getId());
   }
+  if (dbModITerm* parent_pin = getParentModITerm()) {
+    _dbModNet::joinAcross(impl(parent_pin), _modbterm);
+  }
   for (auto callback : _block->callbacks_) {
     callback->inDbModBTermPostConnect(this);
   }
@@ -430,6 +434,12 @@ void dbModBTerm::disconnect()
   _modbterm->next_net_modbterm_ = 0;
   _modbterm->prev_net_modbterm_ = 0;
   _modbterm->modnet_ = 0;
+  mod_net->dropNetIfDetached();
+  if (const dbModITerm* parent_pin = getParentModITerm()) {
+    if (dbModNet* outer_net = parent_pin->getModNet()) {
+      impl(outer_net)->dropNetIfDetached();
+    }
+  }
 
   for (auto callback : block->callbacks_) {
     callback->inDbModBTermPostDisConnect(this, pub(mod_net));
