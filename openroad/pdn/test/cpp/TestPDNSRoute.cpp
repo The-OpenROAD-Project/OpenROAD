@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include <algorithm>
 #include <memory>
 #include <set>
 #include <vector>
@@ -14,7 +13,6 @@
 #include "pdn/PdnGen.hh"
 #include "sroute.h"
 #include "tst/logger_checks.h"
-#include "tst/physical_builder.h"
 
 namespace pdn {
 namespace {

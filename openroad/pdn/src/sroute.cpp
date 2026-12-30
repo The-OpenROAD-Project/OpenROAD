@@ -253,13 +253,11 @@ void SRoute::createSrouteWires(
           odb::dbTechLayer* stripe_metal_layer = wire->getTechLayer();
           const odb::Orientation2D direction = wire->getDir();
           if ((direction == odb::horizontal)
-              && (stripe_metal_layer == metal_layer)
-              && (wire->getDY() != h_dy)) {
-            if (pdn_wire == nullptr
-                || std::abs(wire->yMin() - avg_iterm_y)
-                       < std::abs(pdn_wire->yMin() - avg_iterm_y)) {
-              pdn_wire = wire;
-            }
+              && (stripe_metal_layer == metal_layer) && (wire->getDY() != h_dy)
+              && (pdn_wire == nullptr
+                  || std::abs(wire->yMin() - avg_iterm_y)
+                         < std::abs(pdn_wire->yMin() - avg_iterm_y))) {
+            pdn_wire = wire;
           }
         }
       }
@@ -278,11 +276,10 @@ void SRoute::createSrouteWires(
         for (auto* swire : outer_net->getSWires()) {
           for (auto* wire : swire->getWires()) {
             const odb::Orientation2D direction = wire->getDir();
-            if ((direction == odb::vertical) && (wire->xMax() > avg_iterm_x)) {
-              if (right_pdn_wire == nullptr
-                  || wire->xMax() < right_pdn_wire->xMax()) {
-                right_pdn_wire = wire;
-              }
+            if ((direction == odb::vertical) && (wire->xMax() > avg_iterm_x)
+                && (right_pdn_wire == nullptr
+                    || wire->xMax() < right_pdn_wire->xMax())) {
+              right_pdn_wire = wire;
             }
           }
         }
@@ -291,11 +288,10 @@ void SRoute::createSrouteWires(
         for (auto* swire : outer_net->getSWires()) {
           for (auto* wire : swire->getWires()) {
             const odb::Orientation2D direction = wire->getDir();
-            if ((direction == odb::vertical) && (wire->xMin() < avg_iterm_x)) {
-              if (left_pdn_wire == nullptr
-                  || wire->xMin() > left_pdn_wire->xMin()) {
-                left_pdn_wire = wire;
-              }
+            if ((direction == odb::vertical) && (wire->xMin() < avg_iterm_x)
+                && (left_pdn_wire == nullptr
+                    || wire->xMin() > left_pdn_wire->xMin())) {
+              left_pdn_wire = wire;
             }
           }
         }
