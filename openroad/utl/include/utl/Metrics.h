@@ -10,6 +10,7 @@
 #include <stack>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -29,6 +30,13 @@ struct MetricsEntry
   template <typename T>
   std::optional<T> as() const;
 };
+
+template <>
+std::optional<std::string> MetricsEntry::as<std::string>() const;
+template <>
+std::optional<double> MetricsEntry::as<double>() const;
+template <>
+std::optional<int64_t> MetricsEntry::as<int64_t>() const;
 
 enum class MetricsPolicyType
 {
@@ -67,7 +75,13 @@ class Metrics
   template <typename T>
   void record(std::string_view key, const T& value)
   {
-    recordEntry(key, MetricValue(value));
+    if constexpr (std::is_integral_v<T>) {
+      recordEntry(key, MetricValue(static_cast<int64_t>(value)));
+    } else if constexpr (std::is_floating_point_v<T>) {
+      recordEntry(key, MetricValue(static_cast<double>(value)));
+    } else {
+      recordEntry(key, MetricValue(std::string(value)));
+    }
   }
 
   template <typename T>
@@ -90,6 +104,7 @@ class Metrics
 
   void addSink(std::string_view filename);
   void removeSink(std::string_view filename);
+  std::vector<std::string> removeAllSinks();
   std::string assembleJSON() const;
 
   void addPolicy(const MetricsPolicy& policy);

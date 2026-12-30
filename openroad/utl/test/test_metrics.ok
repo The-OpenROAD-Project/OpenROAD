@@ -1,5 +1,5 @@
 stage1__stage_int  : 42
-stage1__stage_float: 2.500000
+stage1__stage_float: 2.5
 stage1__stage_str  : in_stage1
 integer0: -1
 integer1: 0
@@ -9,9 +9,9 @@ integer0                  : -1
 integer1                  : 0
 integer2                  : 1
 integer3                  : 2307209767
-float0                    : 0.000000
-float1                    : 1000.000000
-float2                    : 999999999999999939709166371603178586112.000000
+float0                    : 0
+float1                    : 1000
+float2                    : 1e+39
 float3                    : nan
 float4                    : inf
 float5                    : -inf
@@ -21,7 +21,7 @@ string_escaped            : say "hi" \ line1
 	indented
 key"with\quotes           : 7
 stage1__stage_int         : 42
-stage1__stage_float       : 2.500000
+stage1__stage_float       : 2.5
 stage1__stage_str         : in_stage1
 stage2__nested            : 99
 policy_first              : 10

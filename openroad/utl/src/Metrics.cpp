@@ -65,7 +65,7 @@ std::optional<std::string> MetricsEntry::as() const
     return std::to_string(std::get<int64_t>(value));
   }
 
-  return fmt::format("{:.6f}", std::get<double>(value));
+  return fmt::format("{:.6g}", std::get<double>(value));
 }
 
 template <>
@@ -370,6 +370,18 @@ void Metrics::removeSink(std::string_view metrics_filename)
   flush();
 
   sinks_.erase(metrics_file);
+}
+
+std::vector<std::string> Metrics::removeAllSinks()
+{
+  if (sinks_.empty()) {
+    return {};
+  }
+  flush();
+
+  std::vector<std::string> removed;
+  sinks_.swap(removed);
+  return removed;
 }
 
 void Metrics::addPolicy(const MetricsPolicy& policy)

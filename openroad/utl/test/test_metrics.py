@@ -100,7 +100,7 @@ assert parsed["float5"] == "-Infinity"
 
 assert utl.get_metric_float("integer0") == -1.0
 assert utl.get_metric_string("integer2") == "1"
-assert utl.get_metric_string("float1") == "1000.000000"
+assert utl.get_metric_string("float1") == "1000"
 
 expect_error("UTL-0206", lambda: utl.get_metric_integer("string1"))
 expect_error("UTL-0206", lambda: utl.get_metric_integer("float1"))

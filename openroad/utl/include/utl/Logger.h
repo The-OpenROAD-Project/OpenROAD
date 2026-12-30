@@ -193,12 +193,7 @@ class Logger
   template <typename T, typename U = std::enable_if_t<std::is_arithmetic_v<T>>>
   void metric(const std::string_view metric_name, T value)
   {
-    using BaseType = std::decay_t<T>;
-    if constexpr (std::is_integral_v<BaseType>) {
-      metrics_->record(metric_name, static_cast<int64_t>(value));
-    } else {
-      metrics_->record(metric_name, static_cast<double>(value));
-    }
+    metrics_->record(metric_name, value);
   }
 
   void metric(const std::string_view metric_name, const std::string& value)

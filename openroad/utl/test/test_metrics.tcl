@@ -123,8 +123,8 @@ if { [utl::get_metric_float "integer0"] != -1.0 } {
 if { [utl::get_metric_string "integer2"] ne "1" } {
   error "Expected integer2 to convert to \"1\""
 }
-if { [utl::get_metric_string "float1"] ne "1000.000000" } {
-  error "Expected float1 to convert to \"1000.000000\""
+if { [utl::get_metric_string "float1"] ne "1000" } {
+  error "Expected float1 to convert to \"1000\""
 }
 
 expect_error "UTL-0206" { utl::get_metric_integer "string1" }

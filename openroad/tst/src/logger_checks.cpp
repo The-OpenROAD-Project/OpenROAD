@@ -25,15 +25,13 @@ MetricsCapture::MetricsCapture(utl::Logger& logger) : logger_(logger)
 
 MetricsCapture::~MetricsCapture()
 {
-  if (!path_) {
-    return;
-  }
-  logger_.getMetrics()->removeSink(*path_);
-  std::error_code error;
-  std::filesystem::remove(*path_, error);
-  if (error) {
-    ADD_FAILURE() << "failed to remove metrics file " << *path_ << ": "
-                  << error.message();
+  for (const auto& path : logger_.getMetrics()->removeAllSinks()) {
+    std::error_code error;
+    std::filesystem::remove(path, error);
+    if (error) {
+      ADD_FAILURE() << "failed to remove metrics file " << path << ": "
+                    << error.message();
+    }
   }
 }
 

@@ -59,7 +59,7 @@ TEST(MetricsEntryTest, ReportFormatsAllTypesWithAndWithoutWidth)
   dbl_entry.report(&logger);
   str_entry.report(&logger);
   const std::string unaligned = logger.redirectStringEnd();
-  EXPECT_EQ(unaligned, "cnt: -42\nratio: 1.234568\nmsg: a {braced} value\n");
+  EXPECT_EQ(unaligned, "cnt: -42\nratio: 1.23457\nmsg: a {braced} value\n");
 
   logger.redirectStringBegin();
   int_entry.report(&logger, 8);
@@ -67,7 +67,7 @@ TEST(MetricsEntryTest, ReportFormatsAllTypesWithAndWithoutWidth)
   str_entry.report(&logger, 8);
   const std::string aligned = logger.redirectStringEnd();
   EXPECT_EQ(aligned,
-            "cnt     : -42\nratio   : 1.234568\nmsg     : a {braced} value\n");
+            "cnt     : -42\nratio   : 1.23457\nmsg     : a {braced} value\n");
 }
 
 TEST(MetricsEntryTest, AsConversions)
@@ -86,7 +86,7 @@ TEST(MetricsEntryTest, AsConversions)
   const auto dbl_as_dbl = dbl_entry.as<double>();
   ASSERT_TRUE(dbl_as_dbl.has_value());
   EXPECT_DOUBLE_EQ(*dbl_as_dbl, 2.5);
-  EXPECT_EQ(dbl_entry.as<std::string>(), "2.500000");
+  EXPECT_EQ(dbl_entry.as<std::string>(), "2.5");
 
   EXPECT_FALSE(str_entry.as<int64_t>().has_value());
   EXPECT_FALSE(str_entry.as<double>().has_value());
@@ -148,7 +148,7 @@ TEST(MetricsTest, GetConversionsTypeMismatchAndMissingKey)
   // Compatible conversions succeed.
   EXPECT_DOUBLE_EQ(metrics.get<double>("i"), 5.0);
   EXPECT_EQ(metrics.get<std::string>("i"), "5");
-  EXPECT_EQ(metrics.get<std::string>("d"), "2.500000");
+  EXPECT_EQ(metrics.get<std::string>("d"), "2.5");
 
   auto expectErrorContains = [&](auto&& fn,
                                  const std::string& expected_code,
@@ -324,6 +324,14 @@ TEST(MetricsTest, SinksFlushRemoveAndUnwritableSinkWarns)
   EXPECT_EQ(logger.getWarningCount(), warnings_before + 1);
   EXPECT_EQ(parseJson(readFile(sink_b)).at("k4").as_int64(), 40);
 
+  // removeAllSinks flushes remaining sinks, clears them, and returns their
+  // paths.
+  metrics.record("k5", int64_t{50});
+  const auto removed = metrics.removeAllSinks();
+  EXPECT_EQ(removed.size(), 2);
+  EXPECT_EQ(parseJson(readFile(sink_b)).at("k5").as_int64(), 50);
+  EXPECT_TRUE(metrics.removeAllSinks().empty());
+
   std::filesystem::remove(sink_a);
   std::filesystem::remove(sink_b);
 }
@@ -355,7 +363,7 @@ TEST(MetricsTest, ProcessedMetricsAndReportFilteringAndAlignment)
   logger.redirectStringBegin();
   metrics.report("a*");
   const std::string filtered_report = logger.redirectStringEnd();
-  EXPECT_EQ(filtered_report, "a          : 1\nalpha__long: 2.500000\n");
+  EXPECT_EQ(filtered_report, "a          : 1\nalpha__long: 2.5\n");
 
   logger.redirectStringBegin();
   metrics.report("nomatch*");
