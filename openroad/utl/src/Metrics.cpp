@@ -270,8 +270,12 @@ std::string Metrics::assembleJSON() const
   std::ostringstream json;
   json << "{\n";
   for (auto iter = metrics.begin(); iter != metrics.end(); ++iter) {
-    json << '\t' << boost::json::serialize(iter->key()) << ": "
-         << boost::json::serialize(iter->value());
+    json << '\t' << boost::json::serialize(iter->key()) << ": ";
+    if (iter->value().kind() == boost::json::kind::double_) {
+      json << fmt::format("{:.6g}", iter->value().as_double());
+    } else {
+      json << boost::json::serialize(iter->value());
+    }
     if (std::next(iter) != metrics.end()) {
       json << ',';
     }
