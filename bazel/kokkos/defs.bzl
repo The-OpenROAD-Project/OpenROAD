@@ -9,8 +9,7 @@ applies a configuration transition to the wrapped test, rebuilding it and
 its OpenROAD binary with the requested backend, and runs it unchanged.
 """
 
-# Go through the //bazel/kokkos alias rather than naming the Kokkos
-# repository, so the wrapper does not depend on where Kokkos comes from.
+# Use //bazel/kokkos alias to decouple from the Kokkos repo name.
 _BACKEND_SETTING = "//bazel/kokkos:backend"
 
 def _backend_transition_impl(_settings, attr):
@@ -28,9 +27,7 @@ def _kokkos_backend_test_impl(ctx):
         test = test[0]
     test_exe = ctx.executable.test
 
-    # Tests must own their executable, so forward the wrapped one via a
-    # symlink. Runfiles paths are configuration-independent (short_path),
-    # so the wrapped script finds its inputs under our runfiles tree.
+    # Tests must own their executable; symlink keeps runfiles short_paths intact.
     out = ctx.actions.declare_file(ctx.label.name)
     ctx.actions.symlink(
         output = out,

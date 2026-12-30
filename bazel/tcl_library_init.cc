@@ -14,8 +14,6 @@ namespace in_bazel {
 
 static std::optional<std::string> TclLibraryMountPoint(Tcl_Interp* interp)
 {
-  // In tcl9, we can mount an encoded zipfile as //zipfs:/ and read
-  // libraries from there.
   if (TclZipfs_MountBuffer(
           interp, kTclResourceZip, sizeof(kTclResourceZip), "/app", 0)
       != TCL_OK) {
@@ -32,7 +30,6 @@ int SetupTclEnvironment(Tcl_Interp* interp)
     return TCL_ERROR;
   }
 
-  // Main tcl library, init.tcl and friends.
   const std::string tcl_lib = *mount_point + "/library";
   if (!Tcl_SetVar(interp, "::tcl_library", tcl_lib.c_str(), TCL_GLOBAL_ONLY)) {
     std::cerr << "[Warning] could not set ::tcl_library\n";

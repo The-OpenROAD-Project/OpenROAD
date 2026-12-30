@@ -6,9 +6,9 @@
 #include <memory>
 
 #include "db/gcObj/gcBlockObject.h"
-#include "db/infra/frBox.h"
+#include "drt_compat.h"
 
-namespace drt {
+namespace drc {
 class gcFig : public gcBlockObject
 {
 };
@@ -58,4 +58,4 @@ class gcPinFig : public gcConnFig
    */
 };
 
-}  // namespace drt
+}  // namespace drc

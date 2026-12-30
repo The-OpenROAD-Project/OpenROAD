@@ -104,7 +104,7 @@ class TimingPathsModel : public QAbstractTableModel
                      const std::string& path_group_name,
                      const sta::ClockSet* clks);
 
- public slots:
+ public slots:  // NOLINT(readability-redundant-access-specifiers)
   void sort(int col_index, Qt::SortOrder sort_order) override;
 
  private:
@@ -360,7 +360,7 @@ class PinSetWidget : public QWidget
   void findPin();
   void showMenu(const QPoint& point);
 
- private:
+ private:  // NOLINT(readability-redundant-access-specifiers)
   sta::dbSta* sta_;
   std::vector<const sta::Pin*> pins_;
 
@@ -427,7 +427,7 @@ class TimingControlsDialog : public QDialog
  private slots:
   void addRemoveThru(PinSetWidget* row);
 
- private:
+ private:  // NOLINT(readability-redundant-access-specifiers)
   std::unique_ptr<STAGuiInterface> sta_;
 
   QFormLayout* layout_;

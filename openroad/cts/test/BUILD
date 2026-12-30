@@ -11,6 +11,10 @@ package(features = ["layering_check"])
 COMPULSORY_TESTS = [
     "buffer_no_max_cap",
     "buffer_ports",
+    "buffering_model",
+    "buffering_model_clock_rc",
+    "buffering_model_interior",
+    "buffering_model_relaxed",
     "check_buffers",
     "check_buffers_blockages",
     "check_buffers_blockages_merge",
@@ -34,7 +38,10 @@ COMPULSORY_TESTS = [
     "gated_clock5",
     "gated_clock_ndr_full",
     "gated_clock_ndr_root",
+    "hier_clone_sinks",
     "hier_insertion_delay",
+    "hier_inst_names",
+    "hier_macro_regs",
     "insertion_delay",
     "inverter_sinks",
     "inverters",
@@ -82,9 +89,6 @@ ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "Nangate45/Nangate45.lef",
         "Nangate45/Nangate45.rc",
@@ -141,6 +145,18 @@ filegroup(
             "buffer_no_max_cap": [
                 "16sinks.def",
                 "Nangate45/Nangate45_typ_no_max_cap.lib",
+            ],
+            "buffering_model": [
+                "cts-helpers.tcl",
+            ],
+            "buffering_model_clock_rc": [
+                "cts-helpers.tcl",
+            ],
+            "buffering_model_interior": [
+                "cts-helpers.tcl",
+            ],
+            "buffering_model_relaxed": [
+                "cts-helpers.tcl",
             ],
             "check_buffer_inference1": [
                 "ModNangate45/ModNangate45_typ.lib",
@@ -223,6 +239,10 @@ filegroup(
                 "simple_test_hier.v",
             ],
             "hier_insertion_delay": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
+            ],
+            "hier_macro_regs": [
                 "array_tile_ins_delay.lef",
                 "array_tile_ins_delay.lib",
             ],

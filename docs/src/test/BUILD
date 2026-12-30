@@ -26,7 +26,6 @@ regression_test(
     ],
 )
 
-# The files the Sphinx build in //docs reads.
 filegroup(
     name = "docs",
     srcs = ["README.md"],

@@ -52,15 +52,17 @@ class CutDelayTest : public ::testing::Test
 
   EvaluatorPtr MakeEvaluator(float delay,
                              float exponent = 2,
-                             bool extra_delay_specified = true)
+                             bool extra_delay_specified = true,
+                             float path_timing_factor = 1,
+                             float path_snaking_factor = 0)
   {
     auto evaluator = std::make_shared<GoldenEvaluator>(2,
                                                        std::vector<float>{1},
                                                        std::vector<float>{1},
                                                        std::vector<float>{},
                                                        0,
-                                                       1,
-                                                       0,
+                                                       path_timing_factor,
+                                                       path_snaking_factor,
                                                        exponent,
                                                        delay,
                                                        hgraph_,
@@ -147,22 +149,37 @@ TEST_F(CutDelayTest, RefreshesDistantPathNeighbors)
 TEST_F(CutDelayTest, CountsCoarsenedPathOncePerMove)
 {
   hgraph_ = MakeGraph({0, 1, 2, 1, 3});
-  auto evaluator = MakeEvaluator(0.5f);
-  CutDelayRefiner refiner(2, 2, 1, 0, 4, 25, evaluator, &logger_);
   const Partitions solution{0, 1, 0, 1};
   const Partitions moved{0, 0, 0, 1};
-  const auto gain = refiner.CalculateVertexGain(
-      1,
-      1,
-      0,
-      hgraph_,
-      solution,
-      evaluator->GetPathsCost(hgraph_, solution),
-      evaluator->GetNetDegrees(hgraph_, solution));
-  EXPECT_NEAR(gain->GetGain(),
-              evaluator->CutEvaluator(hgraph_, solution, false).cost
-                  - evaluator->CutEvaluator(hgraph_, moved, false).cost,
-              1e-5);
+
+  struct CostCase
+  {
+    const char* name;
+    bool extra_delay_specified = true;
+    float timing = 1;
+    float snaking = 0;
+  };
+  const CostCase cases[] = {
+      {.name = "omitted delay", .extra_delay_specified = false},
+      {.name = "explicit delay"},
+      {.name = "return penalty only", .timing = 0, .snaking = 1},
+  };
+  for (const auto& [name, specified, timing, snaking] : cases) {
+    SCOPED_TRACE(name);
+    auto evaluator = MakeEvaluator(0.5f, 2, specified, timing, snaking);
+    CutDelayRefiner refiner(2, 2, timing, snaking, 4, 25, evaluator, &logger_);
+    const auto gain = refiner.CalculateVertexGain(
+        1,
+        1,
+        0,
+        hgraph_,
+        solution,
+        evaluator->GetPathsCost(hgraph_, solution),
+        evaluator->GetNetDegrees(hgraph_, solution));
+    const float before = evaluator->CutEvaluator(hgraph_, solution, false).cost;
+    const float after = evaluator->CutEvaluator(hgraph_, moved, false).cost;
+    EXPECT_NEAR(gain->GetGain(), before - after, 1e-5);
+  }
 }
 
 TEST_F(CutDelayTest, RefinementRespondsToCutDelay)

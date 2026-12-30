@@ -55,7 +55,6 @@ cc_library(
     ],
 )
 
-# The private network headers, for the unit tests in test/cpp.
 cc_library(
     name = "psm_internal",
     testonly = True,

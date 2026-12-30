@@ -92,7 +92,7 @@ Open `coverage-output/index.html` to see the report.
 The script passes its arguments to `bazelisk coverage --config=coverage`, and it covers `//openroad/...` when you give none.
 
 C++ unit tests (`cc_test`) and Tcl or Python regression tests (`regression_test`) both add data to the report.
-The coverage config in `.bazelrc` leaves out OpenSTA.
+The coverage config in `.bazelrc` leaves out OpenSTA, so the script skips the OpenSTA tests.
 
 When tests fail, the script still makes the report without their data, and it exits with the exit code of Bazel.
 On macOS, the `utl` tests `TestCFileUtils` and `utl_cfile_unittest` fail with or without coverage.
@@ -346,24 +346,19 @@ Python extension modules" below for why.
 
 ### Known findings
 
-A `--config=asan --test_tag_filters=-py openroad/...` sweep reports 1053 of 3997
-tests failing, but all but 19 come from one external binary.
+The hierarchy conformance suite (`//openroad/dbSta/test:dbsta_hier_conformance_*`)
+and `//openroad/tst:TestLec` shell out to `kepler-formal`.
+`//openroad/tst:kepler_formal_bin` builds `kepler-formal` in Bazel's `exec`
+configuration so target sanitizers (`--config=asan`, `--config=tsan`,
+`--config=ubsan`) do not instrument the external subprocess while OpenROAD's
+own test binaries keep full sanitizer checks active.
+All test targets that invoke `kepler-formal` carry the `kepler` tag and can be
+skipped for faster sanitizer sweeps with:
 
-The hierarchy conformance suite and `TestLec` shell out to `kepler-formal`,
-which is a prebuilt, uninstrumented binary. It trips a container-overflow
-report and exits 1, failing 1034 tests that have nothing wrong with them:
+    bazelisk test --config=asan --test_tag_filters=-py,-kepler openroad/...
 
-| Origin | Tests |
-| --- | --- |
-| `//openroad/dbSta/test:dbsta_hier_conformance_case_*` | 1033 |
-| `//openroad/tst:TestLec` | 1 |
-
-Both pass under
-`--test_env=ASAN_OPTIONS=detect_leaks=0:detect_container_overflow=0`. The
-config does not set that globally, because the container-overflow asan reports
-in OpenROAD's own code are real -- see `ScanStitch.cpp` below.
-
-That leaves 18 tests on a genuine finding, to be fixed separately:
+In an earlier sweep, 18 OpenROAD tests reported genuine findings, to be fixed
+separately:
 
 | Site | Check | Tests |
 | --- | --- | --- |

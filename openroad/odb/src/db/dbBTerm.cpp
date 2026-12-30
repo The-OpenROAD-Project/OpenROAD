@@ -28,6 +28,7 @@
 #include "dbMTerm.h"
 #include "dbMaster.h"
 #include "dbModNet.h"
+#include "dbModNetPinOrder.h"
 #include "dbNet.h"
 #include "dbTable.h"
 #include "odb/db.h"
@@ -45,8 +46,6 @@ template class dbTable<_dbBTerm>;
 
 _dbBTerm::_dbBTerm(_dbDatabase*)
 {
-  // For pointer tagging the bottom 3 bits.
-  static_assert(alignof(_dbBTerm) % 8 == 0);
   flags_.io_type = dbIoType::INPUT;
   flags_.sig_type = dbSigType::SIGNAL;
   flags_.orient = 0;
@@ -408,7 +407,9 @@ void dbBTerm::connect(dbNet* db_net, dbModNet* modnet)
       disconnectDbNet();
     }
   }
-  connect(modnet);
+  if (modnet != nullptr) {
+    impl(this)->connectModNetOnly(impl(modnet));
+  }
   connect(db_net);
 }
 
@@ -418,17 +419,27 @@ void dbBTerm::connect(dbModNet* mod_net)
     return;
   }
 
-  dbModule* parent_module = mod_net->getParent();
-  _dbBlock* block = impl(parent_module->getOwner());
-  _dbModNet* _mod_net = impl(mod_net);
-  _dbBTerm* bterm = impl(this);
-  if (bterm->mnet_ == _mod_net->getId()) {
+  // A hierarchical net that no pin has given a flat net yet has none, and
+  // the port keeps its own.
+  if (dbNet* flat_net = mod_net->findRelatedNet()) {
+    // The two-net form connects the hierarchical net first, so a callback on
+    // the flat connect sees the two nets that belong together.
+    connect(flat_net, mod_net);
+  } else {
+    impl(this)->connectModNetOnly(impl(mod_net));
+  }
+}
+
+void _dbBTerm::connectModNetOnly(_dbModNet* mod_net)
+{
+  if (mnet_ == mod_net->getId()) {
     return;
   }
-  if (bterm->mnet_) {
-    bterm->disconnectModNet(bterm, block);
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  if (mnet_ != 0) {
+    disconnectModNet(this, block);
   }
-  bterm->connectModNet(_mod_net, block);
+  connectModNet(mod_net, block);
 }
 
 void dbBTerm::connect(dbNet* net)
@@ -752,15 +763,10 @@ void _dbBTerm::connectModNet(_dbModNet* mod_net, _dbBlock* block)
                             mod_net->getId());
   }
 
-  if (mod_net->bterms_ != 0) {
-    _dbBTerm* head = block->bterm_tbl_->getPtr(mod_net->bterms_);
-    next_modnet_bterm_ = mod_net->bterms_;
-    head->prev_modnet_bterm_ = getOID();
-  } else {
-    next_modnet_bterm_ = 0;
+  linkToModNetInFlatOrder<BTermPinLinks>(*this, *mod_net, *block);
+  if (net_ != 0) {
+    mod_net->adoptNet(block->net_tbl_->getPtr(net_));
   }
-  prev_modnet_bterm_ = 0;
-  mod_net->bterms_ = getOID();
 
   for (auto callback : block->callbacks_) {
     callback->inDbBTermPostConnectModNet(reinterpret_cast<dbBTerm*>(this));
@@ -801,6 +807,13 @@ void _dbBTerm::connectNet(_dbNet* net, _dbBlock* block)
   }
   prev_bterm_ = 0;
   net->bterms_ = getOID();
+  // The port is now first in the flat list, so it is first in the list of its
+  // hierarchical net too.
+  if (mnet_ != 0) {
+    _dbModNet* mod_net = block->modnet_tbl_->getPtr(mnet_);
+    moveToModNetHead<BTermPinLinks>(*this, *mod_net, *block);
+    mod_net->adoptNet(net);
+  }
   for (auto callback : block->callbacks_) {
     callback->inDbBTermPostConnect(pub(this));
   }
@@ -956,6 +969,7 @@ void _dbBTerm::disconnectModNet(_dbBTerm* bterm, _dbBlock* block)
     next_modnet_bterm_ = 0;
     prev_modnet_bterm_ = 0;
     mnet_ = 0;
+    mod_net->leafPinLeft();
 
     for (auto callback : block->callbacks_) {
       callback->inDbBTermPostDisconnectModNet(

@@ -3,10 +3,6 @@
 ## SPDX-License-Identifier: BSD-3-Clause
 ## Copyright (c) 2021-2026, The OpenROAD Authors
 
-# Usage:
-# cd openroad/<tool>
-# ../../etc/FindMessages.py > messages.txt
-
 import argparse
 import glob
 import io
@@ -46,7 +42,6 @@ def parse_args():
     return args
 
 
-# The three capture groups are tool, id, and message.
 warn_regexp_c = re.compile(
     r"""
       (?:->|\.)                                        # deref
@@ -70,16 +65,13 @@ warn_regexp_tcl = re.compile(
       \s+                              # white-space
       (?P<id>\d+)                      # id
       \s+                              # white-space
-      (?P<message>"(?:[^"]|\\.)+?")  # message
+      (?P<message>"(?:[^"\\]|\\[\s\S])+")  # message
     """,
     re.VERBOSE | re.MULTILINE,
 )
 
 
-# Files scanned for logger calls. .inc files are C++ textually included into
-# a translation unit, e.g. odb's dbTable.inc. test/regression.bzl's
-# _MESSAGE_SRC_EXTENSIONS lists the same extensions for the Bazel
-# messages_txt targets.
+# Keep in sync with _MESSAGE_SRC_EXTENSIONS in test/regression.bzl (.inc files are textually included).
 source_file_extensions = (
     ".c",
     ".cc",
@@ -96,7 +88,6 @@ source_file_extensions = (
 
 
 def scan_file(path, file_name, msgs):
-    # Grab the file contents as a single string
     with open(os.path.join(path, file_name), encoding="utf-8") as file_handle:
         lines = file_handle.read()
 
@@ -107,14 +98,12 @@ def scan_file(path, file_name, msgs):
         msg_id = int(match.group("id"))
         key = "{} {:04d}".format(tool, msg_id)
 
-        # remove quotes and join strings
         message = match.group("message")
         message = message.replace("\n", "")
         message = message.rstrip()[1:-1]
         message = re.sub(r'"\s*"', "", message)
         message_type = match.group("type").upper()
 
-        # Count the newlines before the match starts
         line_num = lines[0 : match.start()].count("\n") + 1
         position = "{}:{}".format(file_name, line_num)
         file_link = os.path.join(path, file_name).strip("../").replace("\\", "/")
@@ -132,13 +121,8 @@ def scan_dir(path, files, msgs):
             scan_file(path, file_name, msgs)
 
 
-# Messages are read as UTF-8, so write them back out as UTF-8 rather than in
-# whatever encoding the ambient locale selects. TextIOWrapper.reconfigure()
-# needs Python 3.7 and Rocky 8 ships 3.6, so rewrap the underlying binary
-# buffer there instead. sys.__stdout__ keeps the replaced wrapper alive, so it
-# is not collected out from under the buffer the two share. A stream with
-# neither -- an io.StringIO a caller substituted, say -- encodes nothing and so
-# needs nothing done to it.
+# Force UTF-8 output regardless of ambient locale; fall back to rewrapping
+# stream.buffer on Python < 3.7 (Rocky 8 ships 3.6) which lacks reconfigure().
 def write_output_as_utf8():
     for name in ("stdout", "stderr"):
         stream = getattr(sys, name)
@@ -159,18 +143,15 @@ def main():
 
     args = parse_args()
 
-    # "tool id" -> "file:line message"
     msgs = defaultdict(set)
 
     if args.files:
-        # Scan explicitly listed files (used by Bazel where sandbox
-        # visibility is determined by the declared srcs).
         for f in args.files:
             path = os.path.dirname(f) or "."
             name = os.path.basename(f)
             if name.endswith(source_file_extensions):
                 scan_file(path, name, msgs)
-    elif args.local:  # no recursion
+    elif args.local:
         files = [
             os.path.basename(file) for file in glob.glob(os.path.join(args.dir, "*"))
         ]
@@ -179,7 +160,6 @@ def main():
         for path, _, files in os.walk(args.dir):
             scan_dir(path, files, msgs)
 
-    # Group numbers by set name
     set_numbers = defaultdict(set)
     for key in msgs:
         set_name, number = key.split()

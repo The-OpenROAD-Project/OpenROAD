@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -319,6 +320,67 @@ TEST_F(TestDbSta, FindFlatDbNet)
 
   // 6. findFlatDbNet(Net*) on null returns null.
   EXPECT_EQ(db_network_->findFlatDbNet(static_cast<Net*>(nullptr)), nullptr);
+}
+
+// connect() given a hierarchical net puts the pin on that net and on its flat
+// net.
+TEST_F(TestDbSta, ConnectToHierarchicalNetJoinsItsFlatNet)
+{
+  readVerilogAndSetup("TestDbSta_0.v");
+
+  odb::dbNet* flat_net = block_->findNet("net1");
+  odb::dbModNet* mod_net = block_->getTopModule()->getModNet("net1");
+  ASSERT_NE(flat_net, nullptr);
+  ASSERT_NE(mod_net, nullptr);
+
+  // load/A is on net2.
+  odb::dbInst* load = block_->findInst("load");
+  odb::dbITerm* load_input = load->findITerm("A");
+  ASSERT_NE(load_input->getNet(), flat_net);
+
+  Pin* pin = db_network_->connect(db_network_->dbToSta(load),
+                                  db_network_->dbToSta(load_input->getMTerm()),
+                                  db_network_->dbToSta(mod_net));
+
+  EXPECT_EQ(pin, db_network_->dbToSta(load_input));
+  EXPECT_EQ(load_input->getModNet(), mod_net);
+  EXPECT_EQ(load_input->getNet(), flat_net);
+  EXPECT_NO_THROW(db_network_->checkAxioms());
+}
+
+// deleteNet() given a hierarchical net that stays inside its module deletes
+// that net and its flat net.
+TEST_F(TestDbSta, DeleteHierarchicalNetDeletesItsFlatNet)
+{
+  readVerilogAndSetup("TestDbSta_0.v");
+
+  odb::dbModNet* mod_net = block_->getTopModule()->getModNet("net1");
+  ASSERT_NE(mod_net, nullptr);
+  ASSERT_NE(block_->findNet("net1"), nullptr);
+  odb::dbITerm* driver = block_->findInst("drvr")->findITerm("Z");
+
+  db_network_->deleteNet(db_network_->dbToSta(mod_net));
+
+  EXPECT_EQ(block_->getTopModule()->getModNet("net1"), nullptr);
+  EXPECT_EQ(block_->findNet("net1"), nullptr);
+  EXPECT_EQ(driver->getNet(), nullptr);
+  EXPECT_EQ(driver->getModNet(), nullptr);
+}
+
+// A hierarchical net on a module port is one part of a net that goes on in
+// another module, so deleteNet() refuses it.
+TEST_F(TestDbSta, DeleteHierarchicalNetOnAModulePortIsAnError)
+{
+  readVerilogAndSetup("TestDbSta_0.v");
+
+  odb::dbModNet* mod_net = block_->getTopModule()->getModNet("net2");
+  ASSERT_NE(mod_net, nullptr);
+  ASSERT_FALSE(mod_net->getModITerms().empty());
+
+  EXPECT_THROW(db_network_->deleteNet(db_network_->dbToSta(mod_net)),
+               std::runtime_error);
+  EXPECT_NE(block_->getTopModule()->getModNet("net2"), nullptr);
+  EXPECT_NE(block_->findNet("net2"), nullptr);
 }
 
 // Characterization tests for dbNetwork::flatNet in the presence of
@@ -715,10 +777,67 @@ TEST_F(TestDbSta, GroupPathThruModNetSurvivesPinReconnect)
   EXPECT_EQ(sta_->checkSanity(), 0);
 }
 
+// A dbModNet has the drivers of its flat dbNet, and follows its pins to
+// another dbNet.
+TEST_F(TestDbSta, DriversOfHierarchicalNetFollowItsFlatNet)
+{
+  block_ = tst::readVerilogAndLink(
+      getFilePath(test_root_path_ + "hier_thru_pin_swap.v"),
+      "top",
+      true,
+      db_.get(),
+      sta_.get(),
+      &logger_,
+      lib_);
+
+  odb::dbITerm* a = block_->findITerm("u/g/A");
+  odb::dbITerm* other_drvr = block_->findITerm("r3/Q");
+  odb::dbITerm* thru_drvr = block_->findITerm("d2/Z");
+  odb::dbModInst* u_inst = block_->findModInst("u");
+  ASSERT_NE(a, nullptr);
+  ASSERT_NE(other_drvr, nullptr);
+  ASSERT_NE(thru_drvr, nullptr);
+  ASSERT_NE(u_inst, nullptr);
+  odb::dbModITerm* u_a_moditerm = u_inst->findModITerm("a");
+  ASSERT_NE(u_a_moditerm, nullptr);
+  odb::dbModNet* a_mod = a->getModNet();
+  odb::dbNet* other_net = other_drvr->getNet();
+  odb::dbNet* thru_net = thru_drvr->getNet();
+  odb::dbModNet* thru_mod = thru_drvr->getModNet();
+  ASSERT_NE(a_mod, nullptr);
+  ASSERT_NE(other_net, nullptr);
+  ASSERT_NE(thru_net, nullptr);
+  ASSERT_NE(thru_mod, nullptr);
+  ASSERT_EQ(a->getNet(), other_net);
+
+  const Net* a_mod_net = db_network_->dbToSta(a_mod);
+  PinSet* drvrs = db_network_->drivers(a_mod_net);
+  EXPECT_EQ(drvrs, db_network_->drivers(db_network_->dbToSta(other_net)));
+  ASSERT_EQ(drvrs->size(), 1);
+  EXPECT_TRUE(drvrs->contains(db_network_->dbToSta(other_drvr)));
+  // Both flat nets have an entry before the edit.
+  ASSERT_EQ(db_network_->drivers(db_network_->dbToSta(thru_net))->size(), 1);
+
+  // Move the module pin u/a and the load below it from n_other to n_thru.
+  u_a_moditerm->disconnect();
+  a->disconnectDbNet();
+  a->connect(thru_net);
+  u_a_moditerm->connect(thru_mod);
+  ASSERT_EQ(a_mod->findRelatedNet(), thru_net);
+
+  drvrs = db_network_->drivers(a_mod_net);
+  EXPECT_EQ(drvrs, db_network_->drivers(db_network_->dbToSta(thru_net)));
+  ASSERT_EQ(drvrs->size(), 1);
+  EXPECT_TRUE(drvrs->contains(db_network_->dbToSta(thru_drvr)));
+  EXPECT_EQ(db_network_->drivers(db_network_->dbToSta(other_net))->size(), 1);
+  EXPECT_EQ(db_network_->checkAxioms(), 0);
+  EXPECT_EQ(sta_->checkSanity(), 0);
+}
+
 // Regression for hierarchical CTS (TritonCTS::destroyClockModNet) and partial
 // ModNet disconnects: detaching or destroying a dbModNet while a pin's flat
-// dbNet stays connected must keep net_drvr_pin_map_[dbNet] intact for new
-// loads while evicting stale dbModNet driver cache entries.
+// dbNet stays connected must keep the driver set of the dbNet intact for new
+// loads, and the detached dbModNet must report no drivers.
 TEST_F(TestDbSta, DisconnectModNetPreservesFlatDriverCacheAndEvictsModNetCache)
 {
   block_ = tst::readVerilogAndLink(

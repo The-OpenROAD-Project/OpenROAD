@@ -50,7 +50,13 @@ namespace odb {
 inline constexpr uint32_t kSchemaMajor = 0;  // Not used...
 inline constexpr uint32_t kSchemaInitial = 57;
 
-inline constexpr uint32_t kSchemaMinor = 144;  // Current revision number
+inline constexpr uint32_t kSchemaMinor = 146;  // Current revision number
+
+// Revision from which a dbModNet stores its dbNet
+inline constexpr uint32_t kSchemaModNetFlatNet = 146;
+
+// Revision from which a dbModNet lists its pins in the order of the dbNet
+inline constexpr uint32_t kSchemaModNetPinOrder = 145;
 
 // Revision where is_from_detailed_route_ flag was added to dbGuide
 inline constexpr uint32_t kSchemaGuideFromDetailedRoute = 144;
