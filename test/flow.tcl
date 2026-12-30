@@ -317,6 +317,20 @@ utl::metric "DRT::max_capacitance_slack" [expr [sta::max_capacitance_check_slack
 # report clock period as a metric for updating limits
 utl::metric "DRT::clock_period" [get_property [lindex [all_clocks] 0] period]
 
-# not really useful without pad locations
-#set_pdnsim_net_voltage -net $vdd_net_name -voltage $vdd_voltage
-#analyze_power_grid -net $vdd_net_name
+# Check power grid connectivity (opens and shorts) on all supply nets.
+global_connect
+set power_nets_checked 0
+set ground_nets_checked 0
+foreach net [[ord::get_db_block] getNets] {
+  set type [$net getSigType]
+  if { $type eq "POWER" } {
+    check_power_grid -net [$net getName] -dont_require_terminals
+    incr power_nets_checked
+  } elseif { $type eq "GROUND" } {
+    check_power_grid -net [$net getName] -dont_require_terminals
+    incr ground_nets_checked
+  }
+}
+if { $power_nets_checked == 0 || $ground_nets_checked == 0 } {
+  error "Expected at least one POWER and one GROUND net in design."
+}
