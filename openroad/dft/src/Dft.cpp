@@ -31,6 +31,7 @@
 #include "ScanStitch.hh"
 #include "ScanValidate.hh"
 #include "ScanValidateTypes.hh"
+#include "Utils.hh"
 #include "boost/property_tree/json_parser.hpp"
 #include "boost/property_tree/ptree.hpp"
 #include "db_sta/dbSta.hh"
@@ -633,6 +634,7 @@ void Dft::executeDftPlan()
 
   ScanStitch stitch(db_, logger_, dft_config_->getScanStitchConfig());
   stitch.Stitch(scan_chains_);
+  utils::RemoveUnusedTieNets(db_->getChip()->getBlock());
 
   writeToOdb();
 }
