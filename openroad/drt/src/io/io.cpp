@@ -2138,6 +2138,18 @@ void io::Parser::setCutLayerProperties(odb::dbTechLayer* layer,
             continue;
           }
         }
+        // GC only checks the corner forms, and only for a cut class.
+        if (rule->getCutClass() == nullptr
+            || (!rule->isConcaveCorner() && !rule->isNonEolConvexCorner())) {
+          logger_->warn(
+              DRT,
+              50,
+              "LEF58_SPACING LAYER without both CUTCLASS and CONCAVECORNER or "
+              "NONEOLCONVEXCORNER is not supported for layer {}, skipping "
+              "rule.",
+              layer->getName());
+          continue;
+        }
         auto con = std::make_unique<frLef58CutSpacingConstraint>();
         con->setCutSpacing(rule->getCutSpacing());
         con->setCenterToCenter(rule->isCenterToCenter());

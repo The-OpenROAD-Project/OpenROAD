@@ -728,5 +728,43 @@ TEST_F(MaskedAreaFallbackTest, CutSpacingTableDefaultPrlInitializedOnParse)
   EXPECT_EQ(con->getDefaultPrl(), -120);
 }
 
+// GC only checks the corner forms of the LAYER rule for a cut class. The other
+// forms are skipped with a warning.
+TEST_F(MaskedAreaFallbackTest, SkipsCutSpacingLayerRulesWithoutCorner)
+{
+  odb::dbTechLayer* v0 = db_tech->findLayer("v0");
+  ASSERT_NE(v0, nullptr);
+  auto* cut_class = odb::dbTechLayerCutClassRule::create(v0, "VA");
+  cut_class->setWidth(100);
+
+  auto add_rule = [&](const int spacing) {
+    auto* rule = odb::dbTechLayerCutSpacingRule::create(v0);
+    rule->setType(odb::dbTechLayerCutSpacingRule::CutSpacingType::LAYER);
+    rule->setCutSpacing(spacing);
+    rule->setSecondLayer(m1_);
+    return rule;
+  };
+  add_rule(10);
+  add_rule(20)->setCutClass(cut_class);
+  auto* concave = add_rule(30);
+  concave->setCutClass(cut_class);
+  concave->setConcaveCorner(true);
+  auto* convex = add_rule(40);
+  convex->setCutClass(cut_class);
+  convex->setNonEolConvexCorner(true);
+  convex->setEolWidth(100);
+
+  const int warnings = logger->getWarningCount();
+  ASSERT_NE(parseM1(), nullptr);
+  EXPECT_EQ(logger->getWarningCount() - warnings, 2);
+
+  const frLayer* fr_v0 = parsed_design_->getTech()->getLayer("v0");
+  ASSERT_NE(fr_v0, nullptr);
+  const auto& cons = fr_v0->getLef58CutSpacingConstraints();
+  ASSERT_EQ(cons.size(), 2);
+  EXPECT_EQ(cons[0]->getCutSpacing(), 30);
+  EXPECT_EQ(cons[1]->getCutSpacing(), 40);
+}
+
 }  // namespace
 }  // namespace drt
