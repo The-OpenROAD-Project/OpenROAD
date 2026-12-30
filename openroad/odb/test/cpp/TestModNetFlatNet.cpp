@@ -94,6 +94,116 @@ TEST_F(ModNetFlatNetFixture, FlatConnectOfAPinOnTheHierNetSetsIt)
   EXPECT_EQ(other_mod_net->findRelatedNet(), other);
 }
 
+TEST_F(ModNetFlatNetFixture, FlatConnectJoinsTheHierNetOfTheModule)
+{
+  dbITerm* pin = makePin(top_, "i");
+
+  pin->connect(net_);
+
+  EXPECT_EQ(pin->getNet(), net_);
+  EXPECT_EQ(pin->getModNet(), mod_net_);
+}
+
+TEST_F(ModNetFlatNetFixture, FlatConnectOfAPortJoinsTheHierNetOfTheTopModule)
+{
+  dbBTerm* port = dbBTerm::create(dbNet::create(block_, "other"), "port");
+
+  port->connect(net_);
+
+  EXPECT_EQ(port->getNet(), net_);
+  EXPECT_EQ(port->getModNet(), mod_net_);
+}
+
+TEST_F(ModNetFlatNetFixture, FlatConnectJoinsNoHierNetOfAnotherModule)
+{
+  dbITerm* pin = makePin(child_, "u/i");
+
+  pin->connect(net_);
+
+  EXPECT_EQ(pin->getNet(), net_);
+  EXPECT_EQ(pin->getModNet(), nullptr);
+}
+
+TEST_F(ModNetFlatNetFixture, FlatConnectJoinsTheOldestHierNetOfTheModule)
+{
+  // A feed-through of the child ties a second net of the top module to the
+  // flat net.
+  dbModNet* second_mod_net = dbModNet::create(top_, "second");
+  tieChildNetTo(makeChildNetTiedToTopNet(), second_mod_net);
+  ASSERT_EQ(second_mod_net->findRelatedNet(), net_);
+  dbITerm* pin = makePin(top_, "i");
+
+  pin->connect(net_);
+
+  EXPECT_EQ(pin->getModNet(), mod_net_);
+}
+
+TEST_F(ModNetFlatNetFixture, FlatConnectKeepsAHierNetOfTheFlatNet)
+{
+  dbModNet* second_mod_net = dbModNet::create(top_, "second");
+  tieChildNetTo(makeChildNetTiedToTopNet(), second_mod_net);
+  dbITerm* pin = makePin(top_, "i");
+  pin->connect(second_mod_net);
+  pin->disconnectDbNet();
+
+  pin->connect(net_);
+
+  EXPECT_EQ(pin->getNet(), net_);
+  EXPECT_EQ(pin->getModNet(), second_mod_net);
+}
+
+TEST_F(ModNetFlatNetFixture, FlatConnectToAnotherNetTakesItsHierNet)
+{
+  dbNet* other = dbNet::create(block_, "other");
+  dbModNet* other_mod_net = dbModNet::create(top_, "other");
+  makePin(top_, "i")->connect(other, other_mod_net);
+  dbITerm* second_pin = makePin(top_, "second");
+  second_pin->connect(net_, mod_net_);
+
+  pin_->connect(other);
+
+  EXPECT_EQ(pin_->getNet(), other);
+  EXPECT_EQ(pin_->getModNet(), other_mod_net);
+  EXPECT_EQ(mod_net_->findRelatedNet(), net_);
+  EXPECT_EQ(other_mod_net->findRelatedNet(), other);
+  net_->checkSanityModNetConsistency();
+  other->checkSanityModNetConsistency();
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+}
+
+TEST_F(ModNetFlatNetFixture, FlatConnectToANetWithNoHierNetLeavesTheHierNet)
+{
+  dbITerm* second_pin = makePin(top_, "second");
+  second_pin->connect(net_, mod_net_);
+  dbNet* other = dbNet::create(block_, "other");
+
+  pin_->connect(other);
+
+  EXPECT_EQ(pin_->getNet(), other);
+  EXPECT_EQ(pin_->getModNet(), nullptr);
+  EXPECT_EQ(mod_net_->findRelatedNet(), net_);
+  net_->checkSanityModNetConsistency();
+  other->checkSanityModNetConsistency();
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+}
+
+TEST_F(ModNetFlatNetFixture, UndoOfAFlatConnectRestoresTheHierNet)
+{
+  dbNet* other = dbNet::create(block_, "other");
+  dbModNet* other_mod_net = dbModNet::create(top_, "other");
+  makePin(top_, "i")->connect(other, other_mod_net);
+
+  dbDatabase::beginEco(block_);
+  pin_->connect(other);
+  dbDatabase::endEco(block_);
+  ASSERT_EQ(pin_->getModNet(), other_mod_net);
+  dbDatabase::undoEco(block_);
+
+  EXPECT_EQ(pin_->getNet(), net_);
+  EXPECT_EQ(pin_->getModNet(), mod_net_);
+  EXPECT_EQ(mod_net_->findRelatedNet(), net_);
+}
+
 TEST_F(ModNetFlatNetFixture, KeptWhileAPinIsOnTheHierNet)
 {
   pin_->disconnectDbNet();
@@ -112,7 +222,7 @@ TEST_F(ModNetFlatNetFixture, FollowsThePinsToAnotherFlatNet)
 {
   dbNet* other = dbNet::create(block_, "other");
 
-  pin_->connect(other);
+  pin_->connect(other, mod_net_);
 
   EXPECT_EQ(mod_net_->findRelatedNet(), other);
 }
@@ -123,7 +233,7 @@ TEST_F(ModNetFlatNetFixture, ReturnsToTheRemainingPinsWhenAMovedPinLeaves)
   second_pin->connect(net_, mod_net_);
   dbNet* other = dbNet::create(block_, "other");
   // The pin goes to another flat net and then leaves the hierarchical net.
-  pin_->connect(other);
+  pin_->connect(other, mod_net_);
   ASSERT_EQ(mod_net_->findRelatedNet(), other);
 
   pin_->disconnectDbModNet();
@@ -227,7 +337,7 @@ TEST_F(ModNetFlatNetFixture, UndoOfAMoveRestoresIt)
   dbNet* other = dbNet::create(block_, "other");
 
   dbDatabase::beginEco(block_);
-  pin_->connect(other);
+  pin_->connect(other, mod_net_);
   dbDatabase::endEco(block_);
   ASSERT_EQ(mod_net_->findRelatedNet(), other);
   dbDatabase::undoEco(block_);
@@ -268,7 +378,7 @@ TEST_F(ModNetFlatNetFixture, RedoOfAMoveSetsIt)
   dbNet* other = dbNet::create(block_, "other");
   const std::string eco_file = testing::TempDir() + "/modnet_flat_net.eco";
   dbDatabase::beginEco(block_);
-  pin_->connect(other);
+  pin_->connect(other, mod_net_);
   dbDatabase::writeEco(block_, eco_file.c_str());
   dbDatabase::undoEco(block_);
   ASSERT_EQ(mod_net_->findRelatedNet(), net_);
@@ -302,7 +412,7 @@ TEST_F(ModNetFlatNetFixture, NetWithNoPinFollowsTheLastPinToAnotherFlatNet)
   dbModNet* child_mod_net = makeChildNetTiedToTopNet();
   dbNet* other = dbNet::create(block_, "other");
 
-  pin_->connect(other);
+  pin_->connect(other, mod_net_);
 
   EXPECT_EQ(mod_net_->findRelatedNet(), other);
   EXPECT_EQ(child_mod_net->findRelatedNet(), other);
@@ -322,13 +432,13 @@ TEST_F(ModNetFlatNetFixture, NetWithNoPinStaysWhileAPinIsOnTheFlatNet)
   second_pin->connect(net_, second_mod_net);
   dbNet* other = dbNet::create(block_, "other");
 
-  pin_->connect(other);
+  pin_->connect(other, mod_net_);
 
   EXPECT_EQ(mod_net_->findRelatedNet(), other);
   EXPECT_EQ(child_mod_net->findRelatedNet(), net_);
   EXPECT_EQ(second_mod_net->findRelatedNet(), net_);
 
-  second_pin->connect(other);
+  second_pin->connect(other, second_mod_net);
 
   EXPECT_EQ(child_mod_net->findRelatedNet(), other);
   EXPECT_EQ(second_mod_net->findRelatedNet(), other);
@@ -342,7 +452,7 @@ TEST_F(ModNetFlatNetFixture, UndoOfAMoveRestoresItOnANetWithNoPin)
   dbNet* other = dbNet::create(block_, "other");
 
   dbDatabase::beginEco(block_);
-  pin_->connect(other);
+  pin_->connect(other, mod_net_);
   ASSERT_EQ(child_mod_net->findRelatedNet(), other);
   dbDatabase::undoEco(block_);
 

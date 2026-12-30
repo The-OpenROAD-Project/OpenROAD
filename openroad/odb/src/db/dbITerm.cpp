@@ -337,22 +337,45 @@ void dbITerm::connect(dbNet* db_net, dbModNet* db_mod_net)
       disconnectDbNet();
     }
   }
-  if (db_mod_net != nullptr) {
-    impl(this)->connectModNetOnly(impl(db_mod_net));
+  if (db_mod_net == nullptr) {
+    connect(db_net);
+    return;
   }
-  connect(db_net);
+  impl(this)->connectModNetOnly(impl(db_mod_net));
+  impl(this)->connectNetOnly(impl(db_net));
 }
 
 void dbITerm::connect(dbNet* net)
 {
   _dbITerm* iterm = impl(this);
-  _dbNet* net_impl = impl(net);
+  if (net == nullptr || iterm->net_ == net->getId()) {
+    iterm->connectNetOnly(impl(net));
+    return;
+  }
+  _dbModNet* mod_net
+      = impl(net)->modNetForPin(iterm->getInst()->module_, iterm->mnet_);
+  if (mod_net == nullptr) {
+    if (iterm->mnet_ != 0) {
+      disconnectDbModNet();
+    }
+    iterm->connectNetOnly(impl(net));
+  } else {
+    connect(net, pub(mod_net));
+  }
+}
+
+void _dbITerm::connectNetOnly(_dbNet* net_impl)
+{
+  _dbITerm* iterm = this;
+  dbNet* net = pub(net_impl);
   _dbBlock* block = static_cast<_dbBlock*>(iterm->getOwner());
   _dbInst* inst = iterm->getInst();
 
   if (!net) {
-    inst->getLogger()->error(
-        utl::ODB, 440, "Attempt to connect iterm {} to a null net", getName());
+    inst->getLogger()->error(utl::ODB,
+                             440,
+                             "Attempt to connect iterm {} to a null net",
+                             pub(this)->getName());
   }
 
   // Do Nothing if already connected
@@ -375,7 +398,7 @@ void dbITerm::connect(dbNet* net)
                              net_impl->name_);
   }
 
-  if (net->getBlock() != getInst()->getBlock()) {
+  if (net->getBlock() != pub(this)->getInst()->getBlock()) {
     inst->getLogger()->error(utl::ODB,
                              433,
                              "Connecting instances on different dies into "
@@ -389,11 +412,11 @@ void dbITerm::connect(dbNet* net)
   // use disconnect() ).
   //
   if (iterm->net_ != 0) {
-    disconnectDbNet();
+    pub(this)->disconnectDbNet();
   }
 
   for (auto callback : block->callbacks_) {
-    callback->inDbITermPreConnect(this, net);
+    callback->inDbITermPreConnect(pub(this), net);
   }
 
   debugPrint(getImpl()->getLogger(),
@@ -407,7 +430,7 @@ void dbITerm::connect(dbNet* net)
   if (block->journal_) {
     block->journal_->record(dbJournal::kConnectObject,
                             dbITermObj,
-                            getId(),
+                            getOID(),
                             net->getId(),
                             // put in a fake modnet here
                             0U);
@@ -436,7 +459,7 @@ void dbITerm::connect(dbNet* net)
   }
 
   for (auto callback : block->callbacks_) {
-    callback->inDbITermPostConnect(this);
+    callback->inDbITermPostConnect(pub(this));
   }
 }
 

@@ -68,6 +68,9 @@ class _dbITerm : public _dbObject
   // Connects the pin to a hierarchical net, in place of the one it is on,
   // and leaves its flat net as it is.
   void connectModNetOnly(_dbModNet* mod_net);
+  // Connects the pin to a flat net, in place of the one it is on.  The pin
+  // stays on its hierarchical net, which takes `net` as its flat net.
+  void connectNetOnly(_dbNet* net);
 
   dbITermFlags flags_;
   uint32_t ext_id_;

@@ -407,10 +407,14 @@ void dbBTerm::connect(dbNet* db_net, dbModNet* modnet)
       disconnectDbNet();
     }
   }
-  if (modnet != nullptr) {
-    impl(this)->connectModNetOnly(impl(modnet));
+  if (modnet == nullptr) {
+    connect(db_net);
+    return;
   }
-  connect(db_net);
+  impl(this)->connectModNetOnly(impl(modnet));
+  if (db_net != nullptr) {
+    impl(this)->connectNetOnly(impl(db_net));
+  }
 }
 
 void dbBTerm::connect(dbModNet* mod_net)
@@ -449,11 +453,31 @@ void dbBTerm::connect(dbNet* net)
   }
 
   _dbBTerm* bterm = impl(this);
-  _dbNet* net_impl = impl(net);
+  // Same net. Nothing to connect.
+  if (bterm->net_ == net->getId()) {
+    return;
+  }
+
+  const _dbBlock* block = static_cast<_dbBlock*>(bterm->getOwner());
+  _dbModNet* mod_net
+      = impl(net)->modNetForPin(block->top_module_, bterm->mnet_);
+  if (mod_net == nullptr) {
+    if (bterm->mnet_ != 0) {
+      disconnectDbModNet();
+    }
+    bterm->connectNetOnly(impl(net));
+  } else {
+    connect(net, pub(mod_net));
+  }
+}
+
+void _dbBTerm::connectNetOnly(_dbNet* net_impl)
+{
+  _dbBTerm* bterm = this;
   _dbBlock* block = static_cast<_dbBlock*>(net_impl->getOwner());
 
   // Same net. Nothing to connect.
-  if (bterm->net_ == net->getId()) {
+  if (bterm->net_ == net_impl->getOID()) {
     return;
   }
 
@@ -466,7 +490,7 @@ void dbBTerm::connect(dbNet* net)
   }
 
   if (bterm->net_) {
-    disconnectDbNet();
+    pub(this)->disconnectDbNet();
   }
   bterm->connectNet(net_impl, block);
 }
@@ -730,6 +754,9 @@ dbBTerm* dbBTerm::create(dbNet* net, const char* name)
   }
 
   bterm->connectNet(net_impl, block);
+  if (_dbModNet* mod_net = net_impl->modNetForPin(block->top_module_, 0)) {
+    bterm->connectModNet(mod_net, block);
+  }
 
   return pub(bterm);
 }
