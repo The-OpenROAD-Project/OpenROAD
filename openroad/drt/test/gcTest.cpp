@@ -2030,6 +2030,7 @@ INSTANTIATE_TEST_SUITE_P(CutSpcAdjacentCutsSuite,
 struct CutSpcSameNetParam
 {
   bool adjacent_cuts_same_net_rule;
+  bool no_prl;
   bool same_net;
   int num_markers;
 };
@@ -2043,7 +2044,7 @@ TEST_P(CutSpcSameNetFixture, cut_spc_adjacent_cuts_same_net_rule)
   makeCutClass(3, "VA", 110, 110);
   makeLef58CutSpacingConstraint_adjacentCut(3, 190, 3, 1, 200);
 
-  // The cuts below satisfy both of the SAMENET rules.
+  // The cuts below satisfy all of the SAMENET rules.
   auto uCon = std::make_unique<frLef58CutSpacingConstraint>();
   auto con = uCon.get();
   con->setSameNet(true);
@@ -2053,6 +2054,7 @@ TEST_P(CutSpcSameNetFixture, cut_spc_adjacent_cuts_same_net_rule)
     con->setAdjacentCuts(3);
     con->setCutWithin(200);
     con->setCenterToCenter(true);
+    con->setNoPrl(param.no_prl);
   } else {
     con->setParallelOverlap(true);
   }
@@ -2076,12 +2078,80 @@ TEST_P(CutSpcSameNetFixture, cut_spc_adjacent_cuts_same_net_rule)
   EXPECT_EQ(worker.getMarkers().size(), param.num_markers);
 }
 
-INSTANTIATE_TEST_SUITE_P(CutSpcSameNetSuite,
-                         CutSpcSameNetFixture,
-                         testing::Values(CutSpcSameNetParam{true, false, 3},
-                                         CutSpcSameNetParam{true, true, 0},
-                                         CutSpcSameNetParam{false, false, 3},
-                                         CutSpcSameNetParam{false, true, 3}));
+INSTANTIATE_TEST_SUITE_P(
+    CutSpcSameNetSuite,
+    CutSpcSameNetFixture,
+    testing::Values(CutSpcSameNetParam{true, false, false, 3},
+                    CutSpcSameNetParam{true, false, true, 0},
+                    CutSpcSameNetParam{true, true, false, 3},
+                    CutSpcSameNetParam{true, true, true, 3},
+                    CutSpcSameNetParam{false, false, false, 3},
+                    CutSpcSameNetParam{false, false, true, 3}));
+
+// Only a SAMENET CONCAVECORNER rule replaces a non-SAMENET CONCAVECORNER rule.
+// Other SAMENET rules for the same second layer leave it active.
+enum class SameNetLayerRule
+{
+  kConcaveCorner,
+  kNonEolConvexCorner,
+  kPlain
+};
+using CutSpcSameNetLayerFixture
+    = FixtureWithParam<std::pair<SameNetLayerRule, int>>;
+TEST_P(CutSpcSameNetLayerFixture, cut_spc_concave_corner_same_net_rule)
+{
+  const auto [same_net_rule, num_markers] = GetParam();
+  // Setup
+  addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
+  addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
+  makeCutClass(3, "VA", 110, 110);
+
+  auto add_rule = [this](frCoord spacing) {
+    auto uCon = std::make_unique<frLef58CutSpacingConstraint>();
+    auto con = uCon.get();
+    con->setCutSpacing(spacing);
+    con->setSecondLayerNum(2);
+    con->setCutClassIdx(0);
+    design->getTech()->addUConstraint(std::move(uCon));
+    return con;
+  };
+  auto con = add_rule(50);
+  con->setConcaveCorner(true);
+  design->getTech()->getLayer(3)->addLef58CutSpacingConstraint(con);
+
+  // The cut below satisfies all of the SAMENET rules.
+  auto same_net_con = add_rule(10);
+  same_net_con->setSameNet(true);
+  if (same_net_rule == SameNetLayerRule::kConcaveCorner) {
+    same_net_con->setConcaveCorner(true);
+  } else if (same_net_rule == SameNetLayerRule::kNonEolConvexCorner) {
+    same_net_con->setEolWidth(100);
+  }
+  design->getTech()->getLayer(3)->addLef58CutSpacingConstraint(same_net_con);
+
+  // The cut is 20 away in x and y from the concave corner at (400, 100).
+  frNet* n1 = makeNet("n1");
+  makePathseg(n1, 2, {0, 0}, {1000, 0}, 200);
+  makePathseg(n1, 2, {500, 0}, {500, 1000}, 200);
+  frViaDef* vd = makeViaDef("v", 3, {0, 0}, {110, 110});
+  makeVia(vd, n1, {420, -30});
+
+  runGC();
+
+  // Test the results
+  int count = 0;
+  for (const auto& marker : worker.getMarkers()) {
+    count += marker->getConstraint() == con;
+  }
+  EXPECT_EQ(count, num_markers);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    CutSpcSameNetLayerSuite,
+    CutSpcSameNetLayerFixture,
+    testing::Values(std::pair{SameNetLayerRule::kConcaveCorner, 0},
+                    std::pair{SameNetLayerRule::kNonEolConvexCorner, 1},
+                    std::pair{SameNetLayerRule::kPlain, 1}));
 
 TEST_F(GCFixture, cut_spc_adjacent_cuts_two_within_no_viol)
 {
