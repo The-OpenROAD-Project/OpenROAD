@@ -209,6 +209,14 @@ TEST(LoggerMetrics, ActiveStageDoesNotPrefixLoggerMetrics)
     logger.metric("value", 7);
     constexpr int kStageWarnId = 22;
     logger.warn(UTL, kStageWarnId, "Warning while stage is active.");
+
+    // Mid-stage queries and JSON also keep flow__* logger metrics unprefixed.
+    const auto warn_entry
+        = logger.getMetrics()->getMetric("flow__warnings__count");
+    ASSERT_TRUE(warn_entry.has_value());
+    EXPECT_EQ(warn_entry->key, "flow__warnings__count");
+    EXPECT_EQ(warn_entry->as<int64_t>(), 1);
+    EXPECT_FALSE(logger.getMetrics()->has("stage__flow__warnings__count"));
   }
 
   const boost::json::object obj = parseJsonFile(metrics_path);

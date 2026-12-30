@@ -209,9 +209,6 @@ std::list<MetricsEntry> Metrics::getProcessedMetrics(
     const std::string& filter) const
 {
   Metrics copy(logger_);
-  if (!stages_.empty()) {
-    copy.setStage(stages_.top());
-  }
   copy.entries_ = entries_;
 
   logger_->addLoggerMetrics(&copy);

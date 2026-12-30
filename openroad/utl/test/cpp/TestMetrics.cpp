@@ -369,21 +369,19 @@ TEST(MetricsTest, ProcessedMetricsAndReportFilteringAndAlignment)
   metrics.report("nomatch*");
   EXPECT_EQ(logger.redirectStringEnd(), "");
 
-  // report() with an active stage prefixes flow__* logger metrics.
+  // Logger flow__* metrics stay unprefixed even while a stage is active.
   metrics.pushStage("stage__{}");
   logger.redirectStringBegin();
   metrics.report();
   const std::string staged_report = logger.redirectStringEnd();
-  EXPECT_NE(staged_report.find("stage__flow__warnings__count"),
+  EXPECT_NE(staged_report.find("flow__warnings__count"), std::string::npos);
+  EXPECT_EQ(staged_report.find("stage__flow__warnings__count"),
             std::string::npos);
 
-  metrics.clearStage();
-  logger.redirectStringBegin();
-  metrics.report();
-  const std::string full_report = logger.redirectStringEnd();
-  EXPECT_NE(full_report.find("flow__warnings__count"), std::string::npos);
-  EXPECT_EQ(full_report.find("stage__flow__warnings__count"),
-            std::string::npos);
+  const boost::json::object staged_json = parseJson(metrics.assembleJSON());
+  EXPECT_TRUE(staged_json.contains("flow__warnings__count"));
+  EXPECT_FALSE(staged_json.contains("stage__flow__warnings__count"));
+  EXPECT_TRUE(metrics.getProcessedMetrics("stage__flow__*").empty());
 }
 
 TEST(MetricsTest, AssembleJsonEscapesSpecialCharactersInKeysAndValues)
@@ -626,6 +624,10 @@ TEST(MetricsTest, GetFallsBackToFullNameWhenStageActive)
   EXPECT_DOUBLE_EQ(metrics.get<double>("unprefixed_only"), 3.5);
   EXPECT_EQ(metrics.get<std::string>("s1__from_s1"), "val1");
   EXPECT_EQ(metrics.get<int64_t>("flow__warnings__count"), 0);
+  const auto flow_warn = metrics.getMetric("flow__warnings__count");
+  ASSERT_TRUE(flow_warn.has_value());
+  EXPECT_EQ(flow_warn->key, "flow__warnings__count");
+  EXPECT_FALSE(metrics.has("s2__flow__warnings__count"));
 
   // Type mismatch on a staged key errors rather than falling back.
   const auto staged_conflict = metrics.getMetric("type_conflict");
