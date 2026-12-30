@@ -307,7 +307,7 @@ void Metrics::recordEntry(const std::string_view key, MetricValue value)
   if (key.empty()) {
     logger_->error(UTL, 210, "Metric key cannot be empty.");
   }
-  entries_.push_back({getStageKey(key), std::move(value)});
+  entries_.push_back({.key = getStageKey(key), .value = std::move(value)});
 }
 
 std::string Metrics::getStageKey(std::string_view key) const

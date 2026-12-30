@@ -47,16 +47,19 @@ TEST(MetricsEntryTest, ReportFormatsAllTypesWithAndWithoutWidth)
 {
   Logger logger;
 
-  const MetricsEntry int_entry{"cnt", int64_t{-42}};
-  const MetricsEntry dbl_entry{"ratio", 3.1415926};
-  const MetricsEntry str_entry{"msg", std::string("a {braced} value")};
+  const MetricsEntry int_entry{.key = "cnt", .value = int64_t{-42}};
+  const MetricsEntry dbl_entry{.key = "ratio", .value = 1.2345678};
+  const MetricsEntry str_entry{
+      .key = "msg",
+      .value = std::string("a {braced} value"),
+  };
 
   logger.redirectStringBegin();
   int_entry.report(&logger);
   dbl_entry.report(&logger);
   str_entry.report(&logger);
   const std::string unaligned = logger.redirectStringEnd();
-  EXPECT_EQ(unaligned, "cnt: -42\nratio: 3.141593\nmsg: a {braced} value\n");
+  EXPECT_EQ(unaligned, "cnt: -42\nratio: 1.234568\nmsg: a {braced} value\n");
 
   logger.redirectStringBegin();
   int_entry.report(&logger, 8);
@@ -64,23 +67,25 @@ TEST(MetricsEntryTest, ReportFormatsAllTypesWithAndWithoutWidth)
   str_entry.report(&logger, 8);
   const std::string aligned = logger.redirectStringEnd();
   EXPECT_EQ(aligned,
-            "cnt     : -42\nratio   : 3.141593\nmsg     : a {braced} value\n");
+            "cnt     : -42\nratio   : 1.234568\nmsg     : a {braced} value\n");
 }
 
 TEST(MetricsEntryTest, AsConversions)
 {
-  const MetricsEntry int_entry{"i", int64_t{-42}};
-  const MetricsEntry dbl_entry{"d", 2.5};
-  const MetricsEntry str_entry{"s", std::string("hello")};
+  const MetricsEntry int_entry{.key = "i", .value = int64_t{-42}};
+  const MetricsEntry dbl_entry{.key = "d", .value = 2.5};
+  const MetricsEntry str_entry{.key = "s", .value = std::string("hello")};
 
   EXPECT_EQ(int_entry.as<int64_t>(), -42);
-  ASSERT_TRUE(int_entry.as<double>().has_value());
-  EXPECT_DOUBLE_EQ(*int_entry.as<double>(), -42.0);
+  const auto int_as_dbl = int_entry.as<double>();
+  ASSERT_TRUE(int_as_dbl.has_value());
+  EXPECT_DOUBLE_EQ(*int_as_dbl, -42.0);
   EXPECT_EQ(int_entry.as<std::string>(), "-42");
 
   EXPECT_FALSE(dbl_entry.as<int64_t>().has_value());
-  ASSERT_TRUE(dbl_entry.as<double>().has_value());
-  EXPECT_DOUBLE_EQ(*dbl_entry.as<double>(), 2.5);
+  const auto dbl_as_dbl = dbl_entry.as<double>();
+  ASSERT_TRUE(dbl_as_dbl.has_value());
+  EXPECT_DOUBLE_EQ(*dbl_as_dbl, 2.5);
   EXPECT_EQ(dbl_entry.as<std::string>(), "2.500000");
 
   EXPECT_FALSE(str_entry.as<int64_t>().has_value());
@@ -438,11 +443,11 @@ TEST(MetricsTest, AssembleJsonEscapesSpecialCharactersInKeysAndValues)
 TEST(MetricsPolicyTest, KeepFirstLiteralAndRegex)
 {
   std::list<MetricsEntry> entries = {
-      {"other", int64_t{0}},
-      {"dup", int64_t{1}},
-      {"mid", int64_t{2}},
-      {"dup", int64_t{3}},
-      {"dup", int64_t{4}},
+      {.key = "other", .value = int64_t{0}},
+      {.key = "dup", .value = int64_t{1}},
+      {.key = "mid", .value = int64_t{2}},
+      {.key = "dup", .value = int64_t{3}},
+      {.key = "dup", .value = int64_t{4}},
   };
   MetricsPolicy literal_policy("dup", MetricsPolicyType::KeepFirst, false);
   literal_policy.applyPolicy(entries);
@@ -459,10 +464,10 @@ TEST(MetricsPolicyTest, KeepFirstLiteralAndRegex)
   EXPECT_EQ(std::get<int64_t>(it->value), 2);
 
   std::list<MetricsEntry> regex_entries = {
-      {"pre__a", int64_t{1}},
-      {"keep", int64_t{2}},
-      {"pre__b", int64_t{3}},
-      {"pre__c", int64_t{4}},
+      {.key = "pre__a", .value = int64_t{1}},
+      {.key = "keep", .value = int64_t{2}},
+      {.key = "pre__b", .value = int64_t{3}},
+      {.key = "pre__c", .value = int64_t{4}},
   };
   MetricsPolicy regex_policy("pre__.*", MetricsPolicyType::KeepFirst, true);
   regex_policy.applyPolicy(regex_entries);
@@ -475,10 +480,10 @@ TEST(MetricsPolicyTest, KeepFirstLiteralAndRegex)
 TEST(MetricsPolicyTest, KeepLastLiteralAndRegex)
 {
   std::list<MetricsEntry> entries = {
-      {"dup", int64_t{1}},
-      {"other", int64_t{2}},
-      {"dup", int64_t{3}},
-      {"dup", int64_t{4}},
+      {.key = "dup", .value = int64_t{1}},
+      {.key = "other", .value = int64_t{2}},
+      {.key = "dup", .value = int64_t{3}},
+      {.key = "dup", .value = int64_t{4}},
   };
   MetricsPolicy literal_policy("dup", MetricsPolicyType::KeepLast, false);
   literal_policy.applyPolicy(entries);
@@ -489,10 +494,10 @@ TEST(MetricsPolicyTest, KeepLastLiteralAndRegex)
   EXPECT_EQ(std::get<int64_t>(entries.back().value), 4);
 
   std::list<MetricsEntry> regex_entries = {
-      {"stage__1", int64_t{10}},
-      {"stage__2", int64_t{20}},
-      {"other", int64_t{30}},
-      {"stage__3", int64_t{40}},
+      {.key = "stage__1", .value = int64_t{10}},
+      {.key = "stage__2", .value = int64_t{20}},
+      {.key = "other", .value = int64_t{30}},
+      {.key = "stage__3", .value = int64_t{40}},
   };
   MetricsPolicy regex_policy("stage__.*", MetricsPolicyType::KeepLast, true);
   regex_policy.applyPolicy(regex_entries);
@@ -506,10 +511,10 @@ TEST(MetricsPolicyTest, KeepLastLiteralAndRegex)
 TEST(MetricsPolicyTest, RemoveLiteralRegexAndMetacharacters)
 {
   std::list<MetricsEntry> entries = {
-      {"keep", int64_t{1}},
-      {"drop", int64_t{2}},
-      {"drop", int64_t{3}},
-      {"keep2", int64_t{4}},
+      {.key = "keep", .value = int64_t{1}},
+      {.key = "drop", .value = int64_t{2}},
+      {.key = "drop", .value = int64_t{3}},
+      {.key = "keep2", .value = int64_t{4}},
   };
   MetricsPolicy remove_literal("drop", MetricsPolicyType::Remove, false);
   remove_literal.applyPolicy(entries);
@@ -519,8 +524,8 @@ TEST(MetricsPolicyTest, RemoveLiteralRegexAndMetacharacters)
 
   // Literal mode must not compile pattern as regex (handles unclosed '[').
   std::list<MetricsEntry> meta_entries = {
-      {"cell[0", int64_t{1}},
-      {"cell0", int64_t{2}},
+      {.key = "cell[0", .value = int64_t{1}},
+      {.key = "cell0", .value = int64_t{2}},
   };
   MetricsPolicy meta_literal("cell[0", MetricsPolicyType::Remove, false);
   meta_literal.applyPolicy(meta_entries);
@@ -529,9 +534,9 @@ TEST(MetricsPolicyTest, RemoveLiteralRegexAndMetacharacters)
 
   // Regex mode removes all matching entries and rejects invalid regexes.
   std::list<MetricsEntry> regex_entries = {
-      {"tmp::1", int64_t{1}},
-      {"keep", int64_t{2}},
-      {"tmp::2", int64_t{3}},
+      {.key = "tmp::1", .value = int64_t{1}},
+      {.key = "keep", .value = int64_t{2}},
+      {.key = "tmp::2", .value = int64_t{3}},
   };
   MetricsPolicy remove_regex(".*::.*", MetricsPolicyType::Remove, true);
   remove_regex.applyPolicy(regex_entries);
@@ -657,23 +662,26 @@ TEST(MetricsTest, GetMetricAndHasRespectStagesFallbackAndPolicies)
   metrics.pushStage("s1__{}");
   metrics.record("m", int64_t{10});
   EXPECT_TRUE(metrics.has("m"));
-  ASSERT_TRUE(metrics.getMetric("m").has_value());
-  EXPECT_EQ(metrics.getMetric("m")->key, "s1__m");
+  const auto s1_entry = metrics.getMetric("m");
+  ASSERT_TRUE(s1_entry.has_value());
+  EXPECT_EQ(s1_entry->key, "s1__m");
   metrics.popStage();
 
   metrics.pushStage("s2__{}");
   EXPECT_FALSE(metrics.has("m"));
   EXPECT_FALSE(metrics.getMetric("m").has_value());
   EXPECT_TRUE(metrics.has("s1__m"));
-  ASSERT_TRUE(metrics.getMetric("s1__m").has_value());
-  EXPECT_EQ(metrics.getMetric("s1__m")->key, "s1__m");
-  EXPECT_EQ(metrics.getMetric("s1__m")->as<int64_t>(), 10);
+  const auto fallback_entry = metrics.getMetric("s1__m");
+  ASSERT_TRUE(fallback_entry.has_value());
+  EXPECT_EQ(fallback_entry->key, "s1__m");
+  EXPECT_EQ(fallback_entry->as<int64_t>(), 10);
 
   metrics.record("m", int64_t{20});
   EXPECT_TRUE(metrics.has("m"));
-  ASSERT_TRUE(metrics.getMetric("m").has_value());
-  EXPECT_EQ(metrics.getMetric("m")->key, "s2__m");
-  EXPECT_EQ(metrics.getMetric("m")->as<int64_t>(), 20);
+  const auto s2_entry = metrics.getMetric("m");
+  ASSERT_TRUE(s2_entry.has_value());
+  EXPECT_EQ(s2_entry->key, "s2__m");
+  EXPECT_EQ(s2_entry->as<int64_t>(), 20);
   metrics.popStage();
 
   // Policies removing metrics are reflected by has() and getMetric().

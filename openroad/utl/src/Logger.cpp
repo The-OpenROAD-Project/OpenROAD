@@ -11,12 +11,12 @@
 #include <memory>
 #include <ostream>
 #include <sstream>
-#include <stack>
 #include <string>
 #include <string_view>
 #include <utility>
 
 #include "CommandLineProgress.h"
+#include "fmt/format.h"
 #include "spdlog/common.h"
 #include "spdlog/logger.h"
 #include "spdlog/pattern_formatter.h"
