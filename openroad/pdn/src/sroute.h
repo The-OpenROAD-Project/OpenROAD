@@ -4,7 +4,6 @@
 #pragma once
 
 #include <cstdint>
-#include <iostream>
 #include <vector>
 
 #include "odb/db.h"
@@ -39,6 +38,16 @@ class SRoute
                      odb::dbInst* inst,
                      const char* iterm_name,
                      const std::vector<odb::dbSBox*>& ring);
+  void addViaArray(odb::dbSWire* swire,
+                   const std::vector<odb::dbTechVia*>& techvias,
+                   int max_rows,
+                   int max_columns,
+                   int cut_pitch_x,
+                   int cut_pitch_y,
+                   int64_t x_span,
+                   int64_t y_span,
+                   int64_t x_center,
+                   int64_t y_center);
   std::vector<odb::dbSBox*> findRingShapes(odb::dbNet* net, uint32_t& h_dy);
   std::vector<VoltageDomain*> getDomains() const;
 

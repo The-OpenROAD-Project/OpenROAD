@@ -623,3 +623,25 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "pdn_sroute_unittest",
+    srcs = [
+        "cpp/PdnTest.h",
+        "cpp/TestPDNSRoute.cpp",
+        "cpp/stubs.cpp",
+    ],
+    # sroute.h is an internal header.
+    features = ["-layering_check"],
+    deps = [
+        "//:ord",
+        "//openroad/odb/src/db",
+        "//openroad/pdn",
+        "//openroad/tst",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
