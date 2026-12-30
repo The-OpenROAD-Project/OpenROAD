@@ -222,6 +222,12 @@ double get_metric_float(const char* metric)
   return logger->getMetrics()->get<double>(toStringView(metric));
 }
 
+bool has_metric(const char* metric)
+{
+  Logger* logger = getLogger();
+  return logger->getMetrics()->has(toStringView(metric));
+}
+
 void suppress_message(utl::ToolId tool, int id)
 {
   Logger* logger = getLogger();

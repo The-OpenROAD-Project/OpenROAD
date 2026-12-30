@@ -67,6 +67,27 @@ TEST(MetricsEntryTest, ReportFormatsAllTypesWithAndWithoutWidth)
             "cnt     : -42\nratio   : 3.141593\nmsg     : a {braced} value\n");
 }
 
+TEST(MetricsEntryTest, AsConversions)
+{
+  const MetricsEntry int_entry{"i", int64_t{-42}};
+  const MetricsEntry dbl_entry{"d", 2.5};
+  const MetricsEntry str_entry{"s", std::string("hello")};
+
+  EXPECT_EQ(int_entry.as<int64_t>(), -42);
+  ASSERT_TRUE(int_entry.as<double>().has_value());
+  EXPECT_DOUBLE_EQ(*int_entry.as<double>(), -42.0);
+  EXPECT_EQ(int_entry.as<std::string>(), "-42");
+
+  EXPECT_FALSE(dbl_entry.as<int64_t>().has_value());
+  ASSERT_TRUE(dbl_entry.as<double>().has_value());
+  EXPECT_DOUBLE_EQ(*dbl_entry.as<double>(), 2.5);
+  EXPECT_EQ(dbl_entry.as<std::string>(), "2.500000");
+
+  EXPECT_FALSE(str_entry.as<int64_t>().has_value());
+  EXPECT_FALSE(str_entry.as<double>().has_value());
+  EXPECT_EQ(str_entry.as<std::string>(), "hello");
+}
+
 TEST(MetricsTest, RecordAndGetAllTypesAndDuplicateKeys)
 {
   Logger logger;
@@ -110,7 +131,7 @@ TEST(MetricsTest, RecordAndGetAllTypesAndDuplicateKeys)
   EXPECT_EQ(parseJson(metrics.assembleJSON()).at("dup").as_string(), "latest");
 }
 
-TEST(MetricsTest, GetErrorsOnTypeMismatchAndMissingKey)
+TEST(MetricsTest, GetConversionsTypeMismatchAndMissingKey)
 {
   Logger logger;
   Metrics metrics(&logger);
@@ -118,6 +139,11 @@ TEST(MetricsTest, GetErrorsOnTypeMismatchAndMissingKey)
   metrics.record("i", int64_t{5});
   metrics.record("d", 2.5);
   metrics.record("s", std::string("abc"));
+
+  // Compatible conversions succeed.
+  EXPECT_DOUBLE_EQ(metrics.get<double>("i"), 5.0);
+  EXPECT_EQ(metrics.get<std::string>("i"), "5");
+  EXPECT_EQ(metrics.get<std::string>("d"), "2.500000");
 
   auto expectErrorContains = [&](auto&& fn,
                                  const std::string& expected_code,
@@ -139,18 +165,9 @@ TEST(MetricsTest, GetErrorsOnTypeMismatchAndMissingKey)
   expectErrorContains([&] { (void) metrics.get<int64_t>("s"); },
                       "UTL-0206",
                       "holds string not int64_t");
-  expectErrorContains([&] { (void) metrics.get<double>("i"); },
-                      "UTL-0206",
-                      "holds int64_t not double");
   expectErrorContains([&] { (void) metrics.get<double>("s"); },
                       "UTL-0206",
                       "holds string not double");
-  expectErrorContains([&] { (void) metrics.get<std::string>("i"); },
-                      "UTL-0206",
-                      "holds int64_t not string");
-  expectErrorContains([&] { (void) metrics.get<std::string>("d"); },
-                      "UTL-0206",
-                      "holds double not string");
 
   expectErrorContains([&] { (void) metrics.get<int64_t>("missing"); },
                       "UTL-0207",
@@ -598,14 +615,17 @@ TEST(MetricsTest, GetFallsBackToFullNameWhenStageActive)
   EXPECT_EQ(metrics.get<int64_t>("flow__warnings__count"), 0);
 
   // Type mismatch on a staged key errors rather than falling back.
+  const auto staged_conflict = metrics.getMetric("type_conflict");
+  ASSERT_TRUE(staged_conflict.has_value());
+  EXPECT_EQ(staged_conflict->key, "s2__type_conflict");
   logger.redirectStringBegin();
   EXPECT_THROW((void) metrics.get<int64_t>("type_conflict"),
                std::runtime_error);
   EXPECT_NE(logger.redirectStringEnd().find(
-                "Metric s2__type_conflict holds string not int64_t"),
+                "Metric type_conflict holds string not int64_t"),
             std::string::npos);
 
-  // Type mismatch on a fallback full-name key reports the matched key name.
+  // Type mismatch on a fallback full-name key errors cleanly.
   logger.redirectStringBegin();
   EXPECT_THROW((void) metrics.get<int64_t>("s1__from_s1"), std::runtime_error);
   EXPECT_NE(
@@ -614,6 +634,53 @@ TEST(MetricsTest, GetFallsBackToFullNameWhenStageActive)
 
   // Neither staged nor full name present still fails with UTL-0207.
   EXPECT_THROW((void) metrics.get<int64_t>("nonexistent"), std::runtime_error);
+}
+
+TEST(MetricsTest, GetMetricAndHasRespectStagesFallbackAndPolicies)
+{
+  Logger logger;
+  Metrics metrics(&logger);
+
+  EXPECT_FALSE(metrics.has("missing"));
+  EXPECT_FALSE(metrics.getMetric("missing").has_value());
+  EXPECT_TRUE(metrics.has("flow__warnings__count"));
+
+  metrics.record("dup", int64_t{1});
+  metrics.record("dup", int64_t{2});
+  EXPECT_TRUE(metrics.has("dup"));
+  const auto latest = metrics.getMetric("dup");
+  ASSERT_TRUE(latest.has_value());
+  EXPECT_EQ(latest->key, "dup");
+  EXPECT_EQ(latest->as<int64_t>(), 2);
+
+  // Active stage priority and full-name fallback.
+  metrics.pushStage("s1__{}");
+  metrics.record("m", int64_t{10});
+  EXPECT_TRUE(metrics.has("m"));
+  ASSERT_TRUE(metrics.getMetric("m").has_value());
+  EXPECT_EQ(metrics.getMetric("m")->key, "s1__m");
+  metrics.popStage();
+
+  metrics.pushStage("s2__{}");
+  EXPECT_FALSE(metrics.has("m"));
+  EXPECT_FALSE(metrics.getMetric("m").has_value());
+  EXPECT_TRUE(metrics.has("s1__m"));
+  ASSERT_TRUE(metrics.getMetric("s1__m").has_value());
+  EXPECT_EQ(metrics.getMetric("s1__m")->key, "s1__m");
+  EXPECT_EQ(metrics.getMetric("s1__m")->as<int64_t>(), 10);
+
+  metrics.record("m", int64_t{20});
+  EXPECT_TRUE(metrics.has("m"));
+  ASSERT_TRUE(metrics.getMetric("m").has_value());
+  EXPECT_EQ(metrics.getMetric("m")->key, "s2__m");
+  EXPECT_EQ(metrics.getMetric("m")->as<int64_t>(), 20);
+  metrics.popStage();
+
+  // Policies removing metrics are reflected by has() and getMetric().
+  metrics.addPolicy(MetricsPolicy("drop__.*", MetricsPolicyType::Remove, true));
+  metrics.record("drop__a", int64_t{99});
+  EXPECT_FALSE(metrics.has("drop__a"));
+  EXPECT_FALSE(metrics.getMetric("drop__a").has_value());
 }
 
 }  // namespace

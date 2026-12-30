@@ -54,20 +54,55 @@ std::string_view metricValueTypeName(const MetricValue& value)
 
 }  // namespace
 
+template <>
+std::optional<std::string> MetricsEntry::as() const
+{
+  if (std::holds_alternative<std::string>(value)) {
+    return std::get<std::string>(value);
+  }
+
+  if (std::holds_alternative<int64_t>(value)) {
+    return std::to_string(std::get<int64_t>(value));
+  }
+
+  return fmt::format("{:.6f}", std::get<double>(value));
+}
+
+template <>
+std::optional<double> MetricsEntry::as() const
+{
+  if (std::holds_alternative<double>(value)) {
+    return std::get<double>(value);
+  }
+
+  if (std::holds_alternative<int64_t>(value)) {
+    return static_cast<double>(std::get<int64_t>(value));
+  }
+
+  return {};
+}
+
+template <>
+std::optional<int64_t> MetricsEntry::as() const
+{
+  if (std::holds_alternative<int64_t>(value)) {
+    return std::get<int64_t>(value);
+  }
+
+  return {};
+}
+
 void MetricsEntry::report(utl::Logger* logger,
                           std::optional<size_t> key_width) const
 {
-  const std::string key_print
-      = fmt::format("{:<{}}", key, key_width.value_or(0));
-
-  if (std::holds_alternative<int64_t>(value)) {
-    logger->report("{}: {}", key_print, std::get<int64_t>(value));
-  } else if (std::holds_alternative<double>(value)) {
-    logger->report("{}: {:.6f}", key_print, std::get<double>(value));
-  } else if (std::holds_alternative<std::string>(value)) {
-    logger->report("{}: {}", key_print, std::get<std::string>(value));
+  const auto string_value = as<std::string>();
+  if (!string_value) {
+    return;
   }
+  logger->report("{:<{}}: {}", key, key_width.value_or(0), *string_value);
 }
+
+////////////////////////////////////////////////////////////////////
 
 MetricsPolicy::MetricsPolicy(const std::string& key_pattern,
                              MetricsPolicyType policy,
@@ -220,7 +255,8 @@ std::string Metrics::assembleJSON() const
             if (std::isnan(v)) {
               metrics.insert_or_assign(key, "NaN");
             } else if (std::isinf(v)) {
-              metrics.insert_or_assign(key, v < 0 ? "-Infinity" : "Infinity");
+              metrics.insert_or_assign(
+                  key, std::signbit(v) ? "-Infinity" : "Infinity");
             } else {
               metrics.insert_or_assign(key, v);
             }
@@ -341,29 +377,46 @@ void Metrics::addPolicy(const MetricsPolicy& policy)
   policies_.push_back(policy);
 }
 
-template <typename T>
-T Metrics::get(std::string_view key_name) const
+std::optional<MetricsEntry> Metrics::getMetric(std::string_view key_name) const
 {
   const auto metric = getStageKey(key_name);
   const auto processed = getProcessedMetrics();
   for (const std::string_view& check_name :
        {std::string_view(metric), key_name}) {
-    for (const auto& [key, value] : std::views::reverse(processed)) {
-      if (check_name == key) {
-        if (std::holds_alternative<T>(value)) {
-          return std::get<T>(value);
-        }
-        logger_->error(UTL,
-                       206,
-                       "Metric {} holds {} not {}.",
-                       check_name,
-                       metricValueTypeName(value),
-                       metricTypeName<T>());
+    for (const auto& entry : std::views::reverse(processed)) {
+      if (check_name == entry.key) {
+        return entry;
       }
     }
   }
 
-  logger_->error(UTL, 207, "Could not find metric {}.", key_name);
+  return {};
+}
+
+template <typename T>
+T Metrics::get(std::string_view key_name) const
+{
+  const auto value = getMetric(key_name);
+  if (!value.has_value()) {
+    logger_->error(UTL, 207, "Could not find metric {}.", key_name);
+  }
+
+  const auto convert = value->as<T>();
+  if (convert) {
+    return *convert;
+  }
+
+  logger_->error(UTL,
+                 206,
+                 "Metric {} holds {} not {}.",
+                 key_name,
+                 metricValueTypeName(value->value),
+                 metricTypeName<T>());
+}
+
+bool Metrics::has(std::string_view key_name) const
+{
+  return getMetric(key_name).has_value();
 }
 
 template int64_t Metrics::get<int64_t>(std::string_view) const;

@@ -24,6 +24,8 @@ class MetricsCapture
   explicit MetricsCapture(utl::Logger& logger);
   ~MetricsCapture();
 
+  void addSink();
+
   MetricsCapture(const MetricsCapture&) = delete;
   MetricsCapture& operator=(const MetricsCapture&) = delete;
 
@@ -33,7 +35,7 @@ class MetricsCapture
 
  private:
   utl::Logger& logger_;
-  std::string path_;
+  std::optional<std::string> path_;
 };
 
 }  // namespace tst

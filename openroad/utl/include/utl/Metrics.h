@@ -25,6 +25,9 @@ struct MetricsEntry
   MetricValue value;
 
   void report(Logger* logger, std::optional<size_t> key_width = {}) const;
+
+  template <typename T>
+  std::optional<T> as() const;
 };
 
 enum class MetricsPolicyType
@@ -69,6 +72,10 @@ class Metrics
 
   template <typename T>
   T get(std::string_view key_name) const;
+
+  std::optional<MetricsEntry> getMetric(std::string_view key_name) const;
+
+  bool has(std::string_view key_name) const;
 
   const std::list<MetricsEntry>& getMetrics() const { return entries_; }
   std::list<MetricsEntry> getProcessedMetrics(const std::string& filter

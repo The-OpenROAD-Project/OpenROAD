@@ -31,8 +31,8 @@ flow__errors__count       : 0
 flow__warnings__type_count: 0
 No differences found.
 [ERROR UTL-0206] Metric string1 holds string not int64_t.
-[ERROR UTL-0206] Metric integer0 holds int64_t not double.
-[ERROR UTL-0206] Metric float1 holds double not string.
+[ERROR UTL-0206] Metric float1 holds double not int64_t.
+[ERROR UTL-0206] Metric string1 holds string not double.
 [ERROR UTL-0207] Could not find metric no_such_metric.
 [ERROR UTL-0208] Invalid metrics stage format 'bad_{': invalid format string
 [ERROR UTL-0209] Metrics stage format 'no_placeholder' must contain a '{}' placeholder.

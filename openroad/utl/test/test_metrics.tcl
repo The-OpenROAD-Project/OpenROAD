@@ -35,6 +35,15 @@ utl::metric_integer "stage_int" 42
 utl::metric_float "stage_float" 2.5
 utl::metric "stage_str" "in_stage1"
 
+if { ![utl::has_metric "stage_int"] } {
+  error "Expected has_metric stage_int to be true"
+}
+if { ![utl::has_metric "integer0"] } {
+  error "Expected has_metric integer0 fallback to be true in stage1"
+}
+if { [utl::has_metric "no_such_metric"] } {
+  error "Expected has_metric no_such_metric to be false"
+}
 if { [utl::get_metric_integer "stage_int"] != 42 } {
   error "Unexpected stage_int value"
 }
@@ -94,6 +103,12 @@ if { [utl::get_metric_integer "policy_first"] != 10 } {
 if { [utl::get_metric_integer "policy_last__b"] != 2 } {
   error "Expected KeepLast policy to keep policy_last__b"
 }
+if { [utl::has_metric "policy_last__a"] } {
+  error "Expected policy_last__a to be removed by KeepLast"
+}
+if { [utl::has_metric "policy_drop__x"] } {
+  error "Expected policy_drop__x to be removed by Remove"
+}
 
 utl::report_metrics "stage1__*"
 utl::report_metrics "integer*"
@@ -102,9 +117,19 @@ utl::report_metrics
 utl::close_metrics $metrics_file
 diff_files "metrics.jsonok" $metrics_file
 
+if { [utl::get_metric_float "integer0"] != -1.0 } {
+  error "Expected integer0 to convert to -1.0"
+}
+if { [utl::get_metric_string "integer2"] ne "1" } {
+  error "Expected integer2 to convert to \"1\""
+}
+if { [utl::get_metric_string "float1"] ne "1000.000000" } {
+  error "Expected float1 to convert to \"1000.000000\""
+}
+
 expect_error "UTL-0206" { utl::get_metric_integer "string1" }
-expect_error "UTL-0206" { utl::get_metric_float "integer0" }
-expect_error "UTL-0206" { utl::get_metric_string "float1" }
+expect_error "UTL-0206" { utl::get_metric_integer "float1" }
+expect_error "UTL-0206" { utl::get_metric_float "string1" }
 expect_error "UTL-0207" { utl::get_metric_integer "no_such_metric" }
 expect_error "UTL-0208" [list utl::set_metrics_stage "bad_{"]
 expect_error "UTL-0209" { utl::push_metrics_stage "no_placeholder" }

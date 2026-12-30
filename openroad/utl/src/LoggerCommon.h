@@ -30,6 +30,7 @@ void add_metrics_policy(const char* key_pattern,
 std::string get_metric_string(const char* metric);
 int64_t get_metric_integer(const char* metric);
 double get_metric_float(const char* metric);
+bool has_metric(const char* metric);
 void suppress_message(utl::ToolId tool, int id);
 void unsuppress_message(utl::ToolId tool, int id);
 
