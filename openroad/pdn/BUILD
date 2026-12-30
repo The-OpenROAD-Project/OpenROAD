@@ -74,6 +74,8 @@ cc_library(
     ],
     deps = [
         ":pdn_impl",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
     ],
 )
 
