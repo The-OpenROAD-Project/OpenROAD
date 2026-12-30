@@ -221,6 +221,18 @@ extRCModel* extMain::getRCmodel(uint32_t n)
   return _modelTable->get(n);
 }
 
+void extMain::checkRoutingLevel(const uint32_t level) const
+{
+  if (level >= kMaxLevel) {
+    logger_->error(RCX,
+                   547,
+                   "Routing level {} is above the {} levels that parasitic "
+                   "extraction supports.",
+                   level,
+                   kMaxLevel - 1);
+  }
+}
+
 uint32_t extMain::getResCapTable()
 {
   _currentModel = getRCmodel(0);
@@ -235,6 +247,7 @@ uint32_t extMain::getResCapTable()
       continue;
     }
     const uint32_t n = layer->getRoutingLevel();
+    checkRoutingLevel(n);
 
     const uint32_t w = layer->getWidth();  // nm
     _minWidthTable[n] = w;

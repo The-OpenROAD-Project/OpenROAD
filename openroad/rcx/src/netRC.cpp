@@ -207,7 +207,6 @@ void extMain::getViaCapacitance(dbShape svia, dbNet* net)
   std::vector<dbShape> shapes;
   dbShape::getViaBoxes(svia, shapes);
 
-  constexpr uint32_t kMaxLevel = 32;
   int Width[kMaxLevel] = {};
   int Len[kMaxLevel] = {};
   int Level[kMaxLevel] = {};

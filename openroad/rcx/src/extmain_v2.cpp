@@ -1004,6 +1004,7 @@ uint32_t extMain::getResCapTable_lefRC_v2()
       continue;
     }
     const uint32_t n = layer->getRoutingLevel();
+    checkRoutingLevel(n);
     const uint32_t w = layer->getWidth();  // nm
     _minWidthTable[n] = w;
 
