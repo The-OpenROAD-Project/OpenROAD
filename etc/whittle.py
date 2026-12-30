@@ -321,6 +321,9 @@ class Whittler:
                 else:
                     output = process.stdout.readline()
 
+                # The process can exit with several lines still in the pipe.
+                if not output and process.poll() is not None:
+                    break
                 if output:
                     log_tail.append(output.rstrip())
 
@@ -344,9 +347,6 @@ class Whittler:
                 )
                 for line in log_tail:
                     print(f"  | {line}", flush=True)
-
-            if process.poll() is not None:
-                break
 
         return error_string
 

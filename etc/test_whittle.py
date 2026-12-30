@@ -221,6 +221,21 @@ class TestWhittleTclInterface(TestCase):
     def setUp(self):
         self.whittler = whittle.Whittler(default_args)
 
+    def test_error_in_output_buffered_after_exit(self):
+        w = self.whittler
+        for use_stdout in (True, False):
+            with self.subTest(use_stdout=use_stdout):
+                w.use_stdout = use_stdout
+                process = MagicMock()
+                process.poll.return_value = 1
+                stream = io.StringIO("starting\nIter: 100\n")
+                setattr(process, "stdout" if use_stdout else "stderr", stream)
+                poller = MagicMock()
+                poller.poll.return_value = [(1, whittle.select.POLLHUP)]
+                self.assertEqual(
+                    w._poll(process, poller, whittle.time.time()), w.error_string
+                )
+
     def test_parse_counts(self):
         w = self.whittler
         w._parse_counts("INSTS 42\nNETS 17\n")
