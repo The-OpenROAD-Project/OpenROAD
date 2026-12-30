@@ -626,12 +626,10 @@ cc_test(
         "cpp/PdnTest.h",
         "cpp/TestPDNViaRepair.cpp",
     ],
-    # via_repair.h and PdnTest.h's includes are internal headers.
-    features = ["-layering_check"],
     deps = [
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
-        "//openroad/pdn",
+        "//openroad/pdn:pdn_impl",
         "//openroad/tst",
         "//openroad/tst:db_fixture",
         "//openroad/tst:physical_builder",
@@ -648,12 +646,10 @@ cc_test(
         "cpp/PdnTest.h",
         "cpp/TestPDNRings.cpp",
     ],
-    # rings.h and PdnTest.h's includes are internal headers.
-    features = ["-layering_check"],
     deps = [
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
-        "//openroad/pdn",
+        "//openroad/pdn:pdn_impl",
         "//openroad/tst",
         "//openroad/tst:db_fixture",
         "//openroad/tst:physical_builder",
@@ -670,12 +666,10 @@ cc_test(
         "cpp/PdnTest.h",
         "cpp/TestPDNPowerCells.cpp",
     ],
-    # power_cells.h and PdnTest.h's includes are internal headers.
-    features = ["-layering_check"],
     deps = [
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
-        "//openroad/pdn",
+        "//openroad/pdn:pdn_impl",
         "//openroad/tst",
         "//openroad/tst:db_fixture",
         "//openroad/tst:physical_builder",
@@ -692,12 +686,10 @@ cc_test(
         "cpp/PdnTest.h",
         "cpp/TestPDNSRoute.cpp",
     ],
-    # sroute.h and PdnTest.h's includes are internal headers.
-    features = ["-layering_check"],
     deps = [
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
-        "//openroad/pdn",
+        "//openroad/pdn:pdn_impl",
         "//openroad/tst",
         "//openroad/tst:db_fixture",
         "//openroad/tst:physical_builder",
@@ -713,12 +705,10 @@ cc_test(
         "cpp/PdnTest.h",
         "cpp/TestPDNGrid.cpp",
     ],
-    # grid.h and PdnTest.h's includes are internal headers.
-    features = ["-layering_check"],
     deps = [
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
-        "//openroad/pdn",
+        "//openroad/pdn:pdn_impl",
         "//openroad/tst",
         "//openroad/tst:db_fixture",
         "//openroad/tst:physical_builder",
@@ -735,12 +725,10 @@ cc_test(
         "cpp/PdnTest.h",
         "cpp/TestPDNStraps.cpp",
     ],
-    # straps.h and PdnTest.h's includes are internal headers.
-    features = ["-layering_check"],
     deps = [
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
-        "//openroad/pdn",
+        "//openroad/pdn:pdn_impl",
         "//openroad/tst",
         "//openroad/tst:db_fixture",
         "//openroad/tst:physical_builder",
@@ -757,12 +745,10 @@ cc_test(
         "cpp/PdnTest.h",
         "cpp/TestPDNPdnGen.cpp",
     ],
-    # domain.h, grid.h, power_cells.h, and PdnTest.h's includes are internal headers.
-    features = ["-layering_check"],
     deps = [
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
-        "//openroad/pdn",
+        "//openroad/pdn:pdn_impl",
         "//openroad/tst",
         "//openroad/tst:db_fixture",
         "//openroad/tst:physical_builder",
