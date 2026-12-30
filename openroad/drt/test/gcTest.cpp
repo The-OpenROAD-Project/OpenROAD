@@ -20,6 +20,7 @@
 #include "db/tech/frLookupTbl.h"
 #include "db/tech/frViaDef.h"
 #include "dr/FlexDR.h"
+#include "drc/ViolationType.h"
 #include "drt-global.h"
 #include "fixture.h"
 #include "frBaseTypes.h"
@@ -78,14 +79,13 @@ struct GCFixture : public Fixture
 
   void testMarker(frMarker* marker,
                   frLayerNum layer_num,
-                  frConstraintTypeEnum type,
+                  drc::ViolationType type,
                   const odb::Rect& expected_bbox)
   {
     odb::Rect bbox = marker->getBBox();
 
     EXPECT_EQ(marker->getLayerNum(), layer_num);
-    EXPECT_TRUE(marker->getConstraint());
-    EXPECT_EQ(marker->getConstraint()->typeId(), type);
+    EXPECT_EQ(marker->getType(), type);
 
     EXPECT_EQ(bbox, expected_bbox);
   }
@@ -207,7 +207,7 @@ TEST_P(GCWorkerBoundaryFixture, real_gap)
   ASSERT_EQ(markers.size(), 1);
   testMarker(markers.front().get(),
              metalLayer(),
-             frConstraintTypeEnum::frcSpacingTablePrlConstraint,
+             drc::ViolationType::kSpacingTablePrl,
              box(27220, 3160, 27360, 3230));
 }
 
@@ -317,7 +317,7 @@ TEST_F(GCFixture, metal_short)
   EXPECT_EQ(markers.size(), 1);
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcShortConstraint,
+             drc::ViolationType::kShort,
              odb::Rect(499, -50, 501, 50));
 }
 
@@ -362,7 +362,7 @@ TEST_F(GCFixture, metal_short_obs)
   // with obs 450,-50), (750,200)
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcShortConstraint,
+             drc::ViolationType::kShort,
              odb::Rect(450, -50, 550, 40));
 
   // shorts of net (0,-50), (600,50)
@@ -370,11 +370,11 @@ TEST_F(GCFixture, metal_short_obs)
   // 2 max rectangles generated
   testMarker(markers[1].get(),
              2,
-             frConstraintTypeEnum::frcShortConstraint,
+             drc::ViolationType::kShort,
              odb::Rect(550, -50, 600, 50));
   testMarker(markers[2].get(),
              2,
-             frConstraintTypeEnum::frcShortConstraint,
+             drc::ViolationType::kShort,
              odb::Rect(450, -50, 600, 40));
 }
 
@@ -396,7 +396,7 @@ TEST_F(GCFixture, metal_non_sufficient)
   EXPECT_EQ(markers.size(), 1);
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcNonSufficientMetalConstraint,
+             drc::ViolationType::kNonSufficientMetal,
              odb::Rect(0, 0, 50, 50));
 }
 
@@ -427,7 +427,7 @@ TEST_P(MinCutFixture, min_cut)
     EXPECT_EQ(markers.size(), 1);
     testMarker(markers[0].get(),
                2,
-               frConstraintTypeEnum::frcMinimumcutConstraint,
+               drc::ViolationType::kMinimumcut,
                odb::Rect(200, 50, 400, 150));
   }
 }
@@ -453,7 +453,7 @@ TEST_F(GCFixture, min_width)
   EXPECT_EQ(markers.size(), 1);
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcMinWidthConstraint,
+             drc::ViolationType::kMinWidth,
              odb::Rect(0, -30, 500, 30));
 }
 
@@ -489,7 +489,7 @@ TEST_F(GCFixture, off_grid)
   EXPECT_EQ(worker.getMarkers().size(), 1);
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcOffGridConstraint,
+             drc::ViolationType::kOffGrid,
              odb::Rect(1, -49, 501, 51));
 }
 
@@ -512,7 +512,7 @@ TEST_F(GCFixture, corner_basic)
   EXPECT_EQ(worker.getMarkers().size(), 1);
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcLef58CornerSpacingConstraint,
+             drc::ViolationType::kLef58CornerSpacing,
              odb::Rect(500, 50, 500, 150));
 }
 
@@ -608,7 +608,7 @@ TEST_P(ConcaveCornerFixture, corner_concave)
   ASSERT_EQ(markers.size(), 1);
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcLef58CornerSpacingConstraint,
+             drc::ViolationType::kLef58CornerSpacing,
              odb::Rect(std::min(base + x_sign * 50, base + x_sign * 200),
                        std::min(base + y_sign * 50, base + y_sign * 150),
                        std::max(base + x_sign * 50, base + x_sign * 200),
@@ -655,7 +655,7 @@ TEST_P(SpacingPrlFixture, spacing_prl)
     EXPECT_EQ(worker.getMarkers().size(), 1);
     testMarker(markers[0].get(),
                2,
-               frConstraintTypeEnum::frcSpacingTablePrlConstraint,
+               drc::ViolationType::kSpacingTablePrl,
                odb::Rect(0, 50, prl, y - width / 2));
   }
 }
@@ -719,7 +719,7 @@ TEST_P(DesignRuleWidthFixture, design_rule_width)
     EXPECT_EQ(markers.size(), 1);
     testMarker(markers[0].get(),
                2,
-               frConstraintTypeEnum::frcSpacingTableTwConstraint,
+               drc::ViolationType::kSpacingTableTw,
                odb::Rect(0, 100, 500, 140));
   }
 }
@@ -767,7 +767,7 @@ TEST_F(GCFixture, min_step58_nobetweeneol)
   EXPECT_EQ(markers.size(), 1);
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcLef58MinStepConstraint,
+             drc::ViolationType::kLef58MinStep,
              odb::Rect(200, 50, 300, 70));
 }
 
@@ -793,11 +793,11 @@ TEST_F(GCFixture, min_step58_minadjlength)
   EXPECT_EQ(markers.size(), 2);
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcLef58MinStepConstraint,
+             drc::ViolationType::kLef58MinStep,
              odb::Rect(150, 50, 500, 70));
   testMarker(markers[1].get(),
              2,
-             frConstraintTypeEnum::frcLef58MinStepConstraint,
+             drc::ViolationType::kLef58MinStep,
              odb::Rect(0, 50, 250, 70));
 }
 
@@ -818,8 +818,7 @@ TEST_F(GCFixture, min_step58_minadjlength_rect_enforced_by_default)
   auto& markers = worker.getMarkers();
   ASSERT_FALSE(markers.empty());
   for (const auto& marker : markers) {
-    EXPECT_EQ(marker->getConstraint()->typeId(),
-              frConstraintTypeEnum::frcLef58MinStepConstraint);
+    EXPECT_EQ(marker->getType(), drc::ViolationType::kLef58MinStep);
     EXPECT_EQ(marker->getSrcs().count(n_rect), 1);
   }
 }
@@ -850,8 +849,7 @@ TEST_F(GCFixture, min_step58_minadjlength_ignore_rect)
   auto& markers = worker.getMarkers();
   ASSERT_FALSE(markers.empty());
   for (const auto& marker : markers) {
-    EXPECT_EQ(marker->getConstraint()->typeId(),
-              frConstraintTypeEnum::frcLef58MinStepConstraint);
+    EXPECT_EQ(marker->getType(), drc::ViolationType::kLef58MinStep);
     EXPECT_EQ(marker->getSrcs().count(n_step), 1);
     EXPECT_EQ(marker->getSrcs().count(n_rect), 0);
   }
@@ -910,8 +908,8 @@ TEST_F(GCFixture, min_step58_noadj_eol_concave_boundary)
   makePathseg(n1, 2, {220, 0}, {230, 0}, 200);
   runGC();
   ASSERT_EQ(worker.getMarkers().size(), 1);
-  EXPECT_EQ(worker.getMarkers()[0]->getConstraint()->typeId(),
-            frConstraintTypeEnum::frcLef58MinStepConstraint);
+  EXPECT_EQ(worker.getMarkers()[0]->getType(),
+            drc::ViolationType::kLef58MinStep);
 }
 
 // Verify NOADJACENTEOL with MINADJACENTLENGTH when the previous edge is EOL.
@@ -935,8 +933,8 @@ TEST_F(GCFixture, min_step58_noadj_eol_prev_concave_boundary)
   makePathseg(n1, 2, {-10, 0}, {0, 0}, 200);
   runGC();
   ASSERT_EQ(worker.getMarkers().size(), 1);
-  EXPECT_EQ(worker.getMarkers()[0]->getConstraint()->typeId(),
-            frConstraintTypeEnum::frcLef58MinStepConstraint);
+  EXPECT_EQ(worker.getMarkers()[0]->getType(),
+            drc::ViolationType::kLef58MinStep);
 }
 
 // Single-value MINADJACENTLENGTH without NOADJACENTEOL still flags short
@@ -952,8 +950,8 @@ TEST_F(GCFixture, min_step58_minadjlength_single_flags)
   makePathseg(n1, 2, {0, 0}, {150, 0}, 100);
   runGC();
   ASSERT_FALSE(worker.getMarkers().empty());
-  EXPECT_EQ(worker.getMarkers()[0]->getConstraint()->typeId(),
-            frConstraintTypeEnum::frcLef58MinStepConstraint);
+  EXPECT_EQ(worker.getMarkers()[0]->getType(),
+            drc::ViolationType::kLef58MinStep);
 }
 
 // Two-value MINADJACENTLENGTH requires one neighbor >= max(d1, d2) and the
@@ -996,8 +994,8 @@ TEST_F(GCFixture, min_step58_minadjlength2_violation_min)
 
   runGC();
   ASSERT_FALSE(worker.getMarkers().empty());
-  EXPECT_EQ(worker.getMarkers()[0]->getConstraint()->typeId(),
-            frConstraintTypeEnum::frcLef58MinStepConstraint);
+  EXPECT_EQ(worker.getMarkers()[0]->getType(),
+            drc::ViolationType::kLef58MinStep);
 }
 
 TEST_F(GCFixture, min_step58_minadjlength2_violation_max)
@@ -1015,8 +1013,8 @@ TEST_F(GCFixture, min_step58_minadjlength2_violation_max)
 
   runGC();
   ASSERT_FALSE(worker.getMarkers().empty());
-  EXPECT_EQ(worker.getMarkers()[0]->getConstraint()->typeId(),
-            frConstraintTypeEnum::frcLef58MinStepConstraint);
+  EXPECT_EQ(worker.getMarkers()[0]->getType(),
+            drc::ViolationType::kLef58MinStep);
 }
 
 // Check for a lef58 rect only violation.  The markers are
@@ -1039,15 +1037,15 @@ TEST_F(GCFixture, rect_only)
   EXPECT_EQ(markers.size(), 3);
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcLef58RectOnlyConstraint,
+             drc::ViolationType::kLef58RectOnly,
              odb::Rect(150, -50, 250, 100));
   testMarker(markers[1].get(),
              2,
-             frConstraintTypeEnum::frcLef58RectOnlyConstraint,
+             drc::ViolationType::kLef58RectOnly,
              odb::Rect(150, -50, 350, 50));
   testMarker(markers[2].get(),
              2,
-             frConstraintTypeEnum::frcLef58RectOnlyConstraint,
+             drc::ViolationType::kLef58RectOnly,
              odb::Rect(50, -50, 250, 50));
 }
 
@@ -1071,7 +1069,7 @@ TEST_F(GCFixture, min_enclosed_area)
   EXPECT_EQ(markers.size(), 1);
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcMinEnclosedAreaConstraint,
+             drc::ViolationType::kMinEnclosedArea,
              odb::Rect(50, 50, 150, 150));
 }
 
@@ -1098,7 +1096,7 @@ TEST_P(Lef58AreaFixture, lef58_area)
     EXPECT_EQ(markers.size(), 1);
     testMarker(markers[0].get(),
                2,
-               frConstraintTypeEnum::frcLef58AreaConstraint,
+               drc::ViolationType::kLef58Area,
                odb::Rect(0, 50, 200, 150));
   }
 }
@@ -1135,7 +1133,7 @@ TEST_P(Lef58AreaExceptRectFixture, lef58_area_except_rectangle)
     EXPECT_EQ(markers.size(), 1);
     testMarker(markers[0].get(),
                2,
-               frConstraintTypeEnum::frcLef58AreaConstraint,
+               drc::ViolationType::kLef58Area,
                odb::Rect(0, 50, 200, 300));
   }
 }
@@ -1168,7 +1166,7 @@ TEST_P(Lef58AreaExceptRectRectFixture, lef58_area_except_rectangle_rect)
     EXPECT_EQ(markers.size(), 1);
     testMarker(markers[0].get(),
                2,
-               frConstraintTypeEnum::frcLef58AreaConstraint,
+               drc::ViolationType::kLef58Area,
                odb::Rect(0, 50, 200, 150));
   }
 }
@@ -1238,7 +1236,7 @@ TEST_F(GCFixture, spacing_table_infl_vertical)
   EXPECT_EQ(markers.size(), 1);
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcSpacingTableInfluenceConstraint,
+             drc::ViolationType::kSpacingTableInfluence,
              odb::Rect(100, 150, 300, 200));
 }
 // Check for a spacing table influence violation.
@@ -1260,7 +1258,7 @@ TEST_F(GCFixture, spacing_table_infl_horizontal)
   EXPECT_EQ(markers.size(), 1);
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcSpacingTableInfluenceConstraint,
+             drc::ViolationType::kSpacingTableInfluence,
              odb::Rect(150, 250, 250, 450));
 }
 
@@ -1291,7 +1289,7 @@ TEST_F(GCFixture, spacing_table_twowidth)
   EXPECT_EQ(markers.size(), 1);
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcSpacingTableTwConstraint,
+             drc::ViolationType::kSpacingTableTw,
              odb::Rect(0, 100, 500, 140));
 }
 
@@ -1319,12 +1317,11 @@ TEST_P(SpacingRangeFixture, spacing_range)
   } else {
     EXPECT_EQ(markers.size(), 1);
     if (y == 100) {
-      EXPECT_EQ(markers[0]->getConstraint()->typeId(),
-                frConstraintTypeEnum::frcShortConstraint);
+      EXPECT_EQ(markers[0]->getType(), drc::ViolationType::kShort);
     } else {
       testMarker(markers[0].get(),
                  2,
-                 frConstraintTypeEnum::frcSpacingRangeConstraint,
+                 drc::ViolationType::kSpacingRange,
                  odb::Rect(0, 100, 1000, y - 50));
     }
   }
@@ -1365,7 +1362,7 @@ TEST_P(SpacingRangeSameDiffNetFixture, spacing_range_same_diff_net)
     EXPECT_EQ(markers.size(), 1);
     testMarker(markers[0].get(),
                2,
-               frConstraintTypeEnum::frcSpacingRangeConstraint,
+               drc::ViolationType::kSpacingRange,
                odb::Rect(0, 100, 1000, 150));
   }
 }
@@ -1400,8 +1397,8 @@ TEST_P(EolBasicFixture, eol_basic)
   EXPECT_EQ(markers.size(), 1);
   testMarker(markers[0].get(),
              2,
-             lef58 ? frConstraintTypeEnum::frcLef58SpacingEndOfLineConstraint
-                   : frConstraintTypeEnum::frcSpacingEndOfLineConstraint,
+             lef58 ? drc::ViolationType::kLef58SpacingEndOfLine
+                   : drc::ViolationType::kSpacingEndOfLine,
              odb::Rect(450, 500, 550, 650));
 }
 
@@ -1430,7 +1427,7 @@ TEST_F(GCFixture, eol_endtoend)
   EXPECT_EQ(markers.size(), 1);
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcLef58SpacingEndOfLineConstraint,
+             drc::ViolationType::kLef58SpacingEndOfLine,
              odb::Rect(100, 0, 350, 100));
 }
 // Check for a basic end-of-line (EOL) spacing violation with extension.
@@ -1456,7 +1453,7 @@ TEST_F(GCFixture, eol_endtoend_ext)
   EXPECT_EQ(markers.size(), 1);
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcLef58SpacingEndOfLineConstraint,
+             drc::ViolationType::kLef58SpacingEndOfLine,
              odb::Rect(100, 100, 350, 150));
 }
 
@@ -1502,7 +1499,7 @@ TEST_P(EolExtBasicFixture, eol_ext_basic)
     if (markers.size() == 1) {
       testMarker(markers[0].get(),
                  2,
-                 frConstraintTypeEnum::frcLef58EolExtensionConstraint,
+                 drc::ViolationType::kLef58EolExtension,
                  odb::Rect(500, 50, 690, 150));
     }
   }
@@ -1545,11 +1542,11 @@ TEST_F(GCFixture, eol_prlend)
   EXPECT_EQ(markers.size(), 2);
   testMarker(markers[0].get(),
              2,
-             frConstraintTypeEnum::frcLef58SpacingEndOfLineConstraint,
+             drc::ViolationType::kLef58SpacingEndOfLine,
              odb::Rect(100, 50, 320, 100));
   testMarker(markers[1].get(),
              2,
-             frConstraintTypeEnum::frcLef58SpacingEndOfLineConstraint,
+             drc::ViolationType::kLef58SpacingEndOfLine,
              odb::Rect(100, 950, 220, 1050));
 }
 
@@ -1575,7 +1572,7 @@ TEST_P(EolExtParOnlyFixture, eol_ext_paronly)
     EXPECT_EQ(markers.size(), 1);
     testMarker(markers[0].get(),
                2,
-               frConstraintTypeEnum::frcLef58EolExtensionConstraint,
+               drc::ViolationType::kLef58EolExtension,
                odb::Rect(500, 150, 520, 240));
   }
 }
@@ -1612,7 +1609,7 @@ TEST_P(EolKeepoutFixture, eol_keepout)
     EXPECT_EQ(markers.size(), 1);
     testMarker(markers[0].get(),
                2,
-               frConstraintTypeEnum::frcLef58EolKeepOutConstraint,
+               drc::ViolationType::kLef58EolKeepOut,
                odb::Rect(450, 500, 550, 650));
   }
 }
@@ -1666,7 +1663,7 @@ TEST_P(EolKeepoutCornerFixture, eol_keepout_corner)
     EXPECT_EQ(markers.size(), 1);
     testMarker(markers[0].get(),
                2,
-               frConstraintTypeEnum::frcLef58EolKeepOutConstraint,
+               drc::ViolationType::kLef58EolKeepOut,
                odb::Rect(410, 500, 450, 650));
   }
 }
@@ -1703,8 +1700,8 @@ TEST_P(EolParallelEdgeFixture, eol_parallel_edge)
   EXPECT_EQ(markers.size(), 1);
   testMarker(markers[0].get(),
              2,
-             lef58 ? frConstraintTypeEnum::frcLef58SpacingEndOfLineConstraint
-                   : frConstraintTypeEnum::frcSpacingEndOfLineConstraint,
+             lef58 ? drc::ViolationType::kLef58SpacingEndOfLine
+                   : drc::ViolationType::kSpacingEndOfLine,
              odb::Rect(450, 500, 550, 650));
 }
 
@@ -1743,8 +1740,8 @@ TEST_P(EolParallelTwoEdgeFixture, eol_parallel_two_edge)
   EXPECT_EQ(markers.size(), 1);
   testMarker(markers[0].get(),
              2,
-             lef58 ? frConstraintTypeEnum::frcLef58SpacingEndOfLineConstraint
-                   : frConstraintTypeEnum::frcSpacingEndOfLineConstraint,
+             lef58 ? drc::ViolationType::kLef58SpacingEndOfLine
+                   : drc::ViolationType::kSpacingEndOfLine,
              odb::Rect(450, 500, 550, 650));
 }
 
@@ -1795,7 +1792,7 @@ TEST_P(EolMinMaxFixture, eol_min_max)
     if (markers.size() == 1) {
       testMarker(markers[0].get(),
                  2,
-                 frConstraintTypeEnum::frcLef58SpacingEndOfLineConstraint,
+                 drc::ViolationType::kLef58SpacingEndOfLine,
                  odb::Rect(450, y, 550, 650));
     }
   }
@@ -1829,7 +1826,7 @@ TEST_P(EolEncloseCutFixture, eol_enclose_cut)
     if (markers.size() == 1) {
       testMarker(markers[0].get(),
                  4,
-                 frConstraintTypeEnum::frcLef58SpacingEndOfLineConstraint,
+                 drc::ViolationType::kLef58SpacingEndOfLine,
                  odb::Rect(450, 500, 550, 650));
     }
   }
@@ -1950,7 +1947,7 @@ TEST_F(GCFixture, metal_width_via_map)
   EXPECT_EQ(markers.size(), 1);
   testMarker(markers[0].get(),
              3,
-             frConstraintTypeEnum::frcMetalWidthViaConstraint,
+             drc::ViolationType::kMetalWidthVia,
              odb::Rect(100, 0, 200, 100));
 }
 
@@ -1981,7 +1978,7 @@ TEST_P(CutSpcParallelOverlapFixture, cut_spc_parallel_overlap)
   if (!markers.empty()) {
     testMarker(markers[0].get(),
                3,
-               frConstraintTypeEnum::frcLef58CutSpacingConstraint,
+               drc::ViolationType::kLef58CutSpacing,
                odb::Rect(100, 0, 150, 100));
   }
 }
@@ -2114,7 +2111,7 @@ TEST_F(GCFixture, cut_keepoutzone)
   EXPECT_EQ(markers.size(), 1);
   testMarker(markers[0].get(),
              3,
-             frConstraintTypeEnum::frcLef58KeepOutZoneConstraint,
+             drc::ViolationType::kLef58KeepOutZone,
              odb::Rect(150, 150, 200, 200));
 }
 
@@ -2159,7 +2156,7 @@ TEST_P(RouteWrongDirectionSpcFixture, route_wrong_direction_spc)
   if (!markers.empty()) {
     testMarker(markers[0].get(),
                2,
-               frConstraintTypeEnum::frcLef58SpacingWrongDirConstraint,
+               drc::ViolationType::kLef58SpacingWrongDir,
                odb::Rect(0, 100, 100, 150));
   }
 }
@@ -2239,7 +2236,7 @@ TEST_F(GCFixture, lef58_enclosure)
   if (!markers.empty()) {
     testMarker(markers[0].get(),
                4,
-               frConstraintTypeEnum::frcLef58EnclosureConstraint,
+               drc::ViolationType::kLef58Enclosure,
                odb::Rect(0, 0, 200, 100));
   }
 }
@@ -2348,10 +2345,10 @@ TEST_P(EnclosureCandidateFixture, lef58_enclosure_widest_width_bucket)
 
   const auto& markers = worker.getMarkers();
   ASSERT_EQ(markers.size(), 1);
-  EXPECT_EQ(markers[0]->getConstraint(), strict);
+  EXPECT_EQ(markers[0]->getConstraintId(), strict->getId());
   testMarker(markers[0].get(),
              std::get<0>(GetParam()) ? 4 : 2,
-             frConstraintTypeEnum::frcLef58EnclosureConstraint,
+             drc::ViolationType::kLef58Enclosure,
              cut);
 }
 
@@ -2527,7 +2524,7 @@ TEST_F(GCFixture, fixed_only_layer_preserves_cross_net_and_mixed_checks)
   ASSERT_EQ(worker.getMarkers().size(), 1);
   testMarker(worker.getMarkers()[0].get(),
              2,
-             frConstraintTypeEnum::frcSpacingTablePrlConstraint,
+             drc::ViolationType::kSpacingTablePrl,
              odb::Rect(60, 50, 100, 150));
 }
 

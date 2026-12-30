@@ -544,7 +544,7 @@ void FlexGCWorker::Impl::checkMetalEndOfLine_eol_hasEol_helper(
                 gtl::yh(markerRect));
   marker->setBBox(box);
   marker->setLayerNum(layerNum);
-  marker->setConstraint(constraint);
+  setConstraint(*marker, constraint);
   marker->addSrc(net1->getOwner());
   frCoord llx
       = std::min(edge1->getLowCorner()->x(), edge1->getHighCorner()->x());
@@ -1011,7 +1011,7 @@ void FlexGCWorker::Impl::checkMetalEOLkeepout_helper(
                 gtl::yh(markerRect));
   marker->setBBox(box);
   marker->setLayerNum(edge->getLayerNum());
-  marker->setConstraint(constraint);
+  setConstraint(*marker, constraint);
   marker->addSrc(net1->getOwner());
 
   marker->addVictim(
@@ -1208,7 +1208,7 @@ void FlexGCWorker::Impl::checkMetalEndOfLine_ext_helper(
                 gtl::yh(markerRect));
   marker->setBBox(box);
   marker->setLayerNum(edge1->getLayerNum());
-  marker->setConstraint(constraint);
+  setConstraint(*marker, constraint);
   marker->addSrc(edge1->getNet()->getOwner());
   frCoord llx
       = std::min(edge1->getLowCorner()->x(), edge1->getHighCorner()->x());

@@ -1175,7 +1175,11 @@ void FlexDRConnectivityChecker::addMarker(frNet* net,
   auto marker = std::make_unique<frMarker>();
   marker->setBBox(bbox);
   marker->setLayerNum(lNum);
-  marker->setConstraint(getTech()->getLayer(lNum)->getRecheckConstraint());
+  if (const frConstraint* recheck
+      = getTech()->getLayer(lNum)->getRecheckConstraint()) {
+    marker->setRecheck(true);
+    marker->setConstraintId(recheck->getId());
+  }
   marker->addSrc(net);
   marker->addVictim(net, std::make_tuple(lNum, bbox, false));
   marker->addAggressor(net, std::make_tuple(lNum, bbox, false));

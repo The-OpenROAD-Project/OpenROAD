@@ -35,6 +35,7 @@
 #include "db/tech/frLookupTbl.h"
 #include "db/tech/frViaDef.h"
 #include "db/tech/frViaRuleGenerate.h"
+#include "drc/ViolationType.h"
 #include "drt-global.h"
 #include "drt/TritonRoute.h"
 #include "frBaseTypes.h"
@@ -1393,17 +1394,21 @@ void io::Parser::setMarkers(odb::dbBlock* block)
     // DRC engine over the marked region and reroutes it, instead of trusting
     // the imported violation geometry directly. Cut layers have no recheck
     // constraint, so fall back to their short constraint.
-    frConstraint* constraint = layer->getRecheckConstraint();
-    if (constraint == nullptr) {
-      constraint = layer->getShortConstraint();
-    }
-    if (constraint == nullptr) {
+    const frConstraint* recheck = layer->getRecheckConstraint();
+    const frConstraint* short_rule = layer->getShortConstraint();
+    if (recheck == nullptr && short_rule == nullptr) {
       continue;
     }
     auto marker = std::make_unique<frMarker>();
     marker->setBBox(db_marker->getBBox());
     marker->setLayerNum(layer->getLayerNum());
-    marker->setConstraint(constraint);
+    if (recheck != nullptr) {
+      marker->setRecheck(true);
+      marker->setConstraintId(recheck->getId());
+    } else {
+      marker->setType(drc::ViolationType::kShort);
+      marker->setConstraintId(short_rule->getId());
+    }
     for (auto src : db_marker->getSources()) {
       if (src->getObjectType() != odb::dbNetObj) {
         continue;

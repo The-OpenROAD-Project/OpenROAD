@@ -7,7 +7,6 @@
 
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frFig.h"
-#include "db/tech/frConstraint.h"
 #include "distributed/frArchive.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
@@ -18,7 +17,6 @@ namespace drt {
 template <class Archive>
 void frMarker::serialize(Archive& ar, const unsigned int version)
 {
-  frDesign* design = ar.getDesign();
   ar& boost::serialization::base_object<frFig>(*this);
   ar & bbox_;
   ar & layerNum_;
@@ -28,13 +26,9 @@ void frMarker::serialize(Archive& ar, const unsigned int version)
   ar & index_in_owner_;
 
   if (is_loading(ar)) {
-    int conId = -1;
-    ar & conId;
-    if (conId >= 0) {
-      constraint_ = design->getTech()->getConstraint(conId);
-    } else {
-      constraint_ = nullptr;
-    }
+    ar & type_;
+    ar & constraint_id_;
+    ar & is_recheck_;
     int sz = 0;
     ar & sz;
     while (sz--) {
@@ -60,13 +54,9 @@ void frMarker::serialize(Archive& ar, const unsigned int version)
     }
 
   } else {
-    int conId;
-    if (constraint_ != nullptr) {
-      conId = constraint_->getId();
-    } else {
-      conId = -1;
-    }
-    ar & conId;
+    ar & type_;
+    ar & constraint_id_;
+    ar & is_recheck_;
     int sz = srcs_.size();
     ar & sz;
     for (auto obj : srcs_) {

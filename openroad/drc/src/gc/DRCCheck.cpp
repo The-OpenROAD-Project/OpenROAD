@@ -22,6 +22,7 @@
 #include "db/obj/frNet.h"
 #include "db/tech/frConstraint.h"
 #include "db/tech/frLayer.h"
+#include "drc/ViolationType.h"
 #include "drcBaseTypes.h"
 #include "drt-global.h"
 #include "frDesign.h"
@@ -100,11 +101,11 @@ void getDRCMarkers(frDesign* design,
           continue;
         }
         auto layerNum = marker->getLayerNum();
-        auto con = marker->getConstraint();
         const MarkerId marker_id{
             .box = bbox,
             .lNum = layerNum,
-            .con = con,
+            .type = marker->getType(),
+            .constraint_id = marker->getConstraintId(),
             .srcs = marker->getSrcs(),
         };
         if (mapMarkers.contains(marker_id)) {
@@ -150,14 +151,13 @@ void reportDRC(const frDesign* design,
     const odb::Rect bbox = marker->getBBox();
     auto tech = design->getTech();
     auto layer = tech->getLayer(marker->getLayerNum());
-    auto con = marker->getConstraint();
     std::string viol_name = "unknown";
-    if (con) {
-      if (con->typeId() == frConstraintTypeEnum::frcShortConstraint
+    if (marker->hasRule()) {
+      if (marker->getType() == ViolationType::kShort
           && layer->getType() == dbTechLayerType::CUT) {
         viol_name = "Cut Short";
       } else {
-        viol_name = con->getViolName();
+        viol_name = marker->getViolationName();
       }
     }
     std::vector<std::string> sources;
@@ -208,14 +208,13 @@ void reportDRC(const frDesign* design,
     auto layer = tech->getLayer(marker->getLayerNum());
     auto layerType = layer->getType();
 
-    auto con = marker->getConstraint();
     std::string violName;
-    if (con) {
-      if (con->typeId() == frConstraintTypeEnum::frcShortConstraint
+    if (marker->hasRule()) {
+      if (marker->getType() == ViolationType::kShort
           && layerType == dbTechLayerType::CUT) {
         violName = "Cut Short";
       } else {
-        violName = con->getViolName();
+        violName = marker->getViolationName();
       }
     } else {
       violName = "unknown";

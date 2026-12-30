@@ -134,6 +134,7 @@ cc_library(
     ],
     deps = [
         ":base_types",
+        "//openroad/drc:violation_type",
         "//openroad/odb/src/db",
         "//openroad/utl",
         "@boost.geometry",
@@ -219,6 +220,7 @@ cc_library(
         ":pin_access_service",
         "//openroad/drc:check",
         "//openroad/drc:engine",
+        "//openroad/drc:violation_type",
         "//openroad/dst",
         "//openroad/odb/src/db",
         "//openroad/odb/src/pinGeometry",
@@ -288,6 +290,7 @@ cc_library(
         ":drt_impl",
         "//:ord",
         "//openroad/drc:engine",
+        "//openroad/drc:violation_type",
         "//openroad/odb/src/db",
         "//openroad/utl",
         "//openroad/web:core",

@@ -25,6 +25,7 @@ class dbTechLayer;
 namespace drt {
 
 class frDesign;
+class frTechObject;
 class frPin;
 class frBPin;
 class frInstTerm;
@@ -92,6 +93,7 @@ class FlexPAGraphics : public web::Renderer, public AbstractPAGraphics
   frPin* pin_;
   frInstTerm* inst_term_;
   frBlock* top_block_;
+  frTechObject* tech_;
   std::vector<frAccessPoint> aps_;
   // maps odb layerIdx -> tr layerIdx, with -1 for no equivalent
   std::vector<std::pair<frLayerNum, std::string>> layer_map_;
