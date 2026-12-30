@@ -77,8 +77,8 @@ build --cxxopt "-Wno-deprecated-copy-with-user-provided-copy"
 build --per_file_copt=.*external/.*@-w
 build --host_per_file_copt=.*external/.*@-w
 
-# Target-only: regular builds compile no //openroad/... C++ targets in exec,
-# and external exec tools already get -w via --host_per_file_copt above.
+# Target-only: OpenROAD exec tools (embed) include no external headers, and
+# external exec sources already get -w via --host_per_file_copt above.
 build --features=external_include_paths
 
 # Match libc++ in abc to avoid libstdc++/libc++ link errors under -c dbg.
