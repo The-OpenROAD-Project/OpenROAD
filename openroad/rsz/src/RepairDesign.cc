@@ -16,6 +16,8 @@
 #include <queue>
 #include <set>
 #include <string>
+#include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -572,12 +574,17 @@ void RepairDesign::repairDesign(
       sta_->ensureLevelized();
       sta_->findDelays();
       using WorkItem
-          = std::pair<std::pair<sta::Level, sta::VertexId>, sta::Vertex*>;
+          = std::pair<std::tuple<int, sta::Level, sta::VertexId>, sta::Vertex*>;
       std::priority_queue<WorkItem> worklist;
-      std::unordered_set<const sta::Vertex*> seen;
+      std::unordered_set<const sta::Vertex*> queued;
+      // Cap per-vertex visits to bound cycles; sorting by -visits defers
+      // revisits until all first visits finish.
+      std::unordered_map<const sta::Vertex*, int> visits;
+      constexpr int kMaxRecheckVisits = 4;
       auto enqueue = [&](sta::Vertex* v) {
-        if (v != nullptr && seen.insert(v).second) {
-          worklist.push({{v->level(), graph_->id(v)}, v});
+        if (v != nullptr && visits[v] < kMaxRecheckVisits
+            && queued.insert(v).second) {
+          worklist.push({{-visits[v], v->level(), graph_->id(v)}, v});
         }
       };
       for (const sta::Net* net : recheck_nets) {
@@ -593,7 +600,13 @@ void RepairDesign::repairDesign(
       while (!worklist.empty()) {
         sta::Vertex* drvr = worklist.top().second;
         worklist.pop();
-        const int prev_resizes = resize_count_;
+        queued.erase(drvr);
+        ++visits[drvr];
+        const sta::Pin* drvr_pin = drvr->pin();
+        const sta::Instance* inst = network_->isTopLevelPort(drvr_pin)
+                                        ? nullptr
+                                        : network_->instance(drvr_pin);
+        const sta::Cell* prev_cell = inst ? network_->cell(inst) : nullptr;
         // Accumulate recheck violations/repairs into the pass totals so nets
         // caught only after GRT RC is restored are still reported.
         repairDriver(drvr,
@@ -609,18 +622,16 @@ void RepairDesign::repairDesign(
                      fanout_violations,
                      length_violations,
                      /*delays_valid=*/false);
-        if (resize_count_ > prev_resizes) {
-          if (const sta::Instance* inst = network_->instance(drvr->pin())) {
-            std::vector<const sta::Vertex*> net_drvrs;
-            std::unique_ptr<sta::InstancePinIterator> pin_iter(
-                network_->pinIterator(inst));
-            while (pin_iter->hasNext()) {
-              const sta::Pin* pin = pin_iter->next();
-              if (network_->direction(pin)->isAnyInput()) {
-                collectNetDrivers(pin, /*is_load=*/true, net_drvrs);
-                for (const sta::Vertex* v : net_drvrs) {
-                  enqueue(const_cast<sta::Vertex*>(v));
-                }
+        if (inst != nullptr && network_->cell(inst) != prev_cell) {
+          std::vector<const sta::Vertex*> net_drvrs;
+          std::unique_ptr<sta::InstancePinIterator> pin_iter(
+              network_->pinIterator(inst));
+          while (pin_iter->hasNext()) {
+            const sta::Pin* pin = pin_iter->next();
+            if (network_->direction(pin)->isAnyInput()) {
+              collectNetDrivers(pin, /*is_load=*/true, net_drvrs);
+              for (const sta::Vertex* v : net_drvrs) {
+                enqueue(const_cast<sta::Vertex*>(v));
               }
             }
           }
