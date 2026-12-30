@@ -144,7 +144,9 @@ TEST_F(TestResizerMt, CollectorTotalSetupDeficitCountsMarginBand)
     sta::Vertex* vertex = sta_->graph()->pinLoadVertex(pin);
     ASSERT_NE(vertex, nullptr) << name;
     outputs.push_back(
-        {pin, vertex, sta::delayAsFloat(sta_->slack(vertex, max))});
+        {.pin = pin,
+         .vertex = vertex,
+         .base_slack = sta::delayAsFloat(sta_->slack(vertex, max))});
   }
   auto set_slack = [&](OutputEndpoint& out, const float slack) {
     sta_->setOutputDelay(out.pin,

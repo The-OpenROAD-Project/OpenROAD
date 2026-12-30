@@ -75,7 +75,7 @@ class SetupLegacyBase : public OptimizationPolicy
   {
     kStarted,
     kAlreadySatisfied,
-    kLimitReached
+    kLimitReached,
   };
 
   // Per-endpoint pass state managed under an ECO journal.
