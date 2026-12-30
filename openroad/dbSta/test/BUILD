@@ -36,6 +36,7 @@ ALL_TESTS = [
     "check_axioms_split",
     "check_axioms_strict",
     "check_ip_liberty_pins",
+    "check_ip_liberty_pins_reversed",
     "check_ip_multilayer_alignment",
     "clock_pin",
     "constant1",
@@ -183,6 +184,11 @@ _3DIC_CROSS_FIXTURES = [
                 "example1_typ.lib",
                 "example1.def",
                 "example1.lef",
+            ],
+            "check_ip_liberty_pins_reversed": [
+                "check_ip_liberty_pins.lef",
+                "check_ip_liberty_pins.lib",
+                "check_ip_liberty_pins.good.lib",
             ],
             "find_clks1": [
                 "pad.lef",
@@ -535,6 +541,7 @@ hier_case_test(
     ] + HIER_NETLISTS + HIER_INHERITED_NETLISTS + HIER_INHERITED_FIXTURES,
     gtest_filter = "-*MatchesInput*",
     runner = ":hier_conformance_runner",
+    tags = ["kepler"],
     top_overrides = render_top_overrides(HIER_TOP_OVERRIDES),
 )
 
@@ -545,6 +552,7 @@ test_suite(
         expected_fail = CONFORMANCE_XFAIL_ROWS,
         netlists = HIER_NETLISTS,
         runner = ":hier_conformance_runner",
+        tags = ["kepler"],
         top_overrides = HIER_TOP_OVERRIDES,
     ) + hier_case_tests(
         name = "dbsta_hier_conformance_case",
@@ -553,6 +561,7 @@ test_suite(
         netlists = HIER_INHERITED_NETLISTS,
         runner = ":hier_conformance_runner",
         subdir = "inherited/",
+        tags = ["kepler"],
         top_overrides = HIER_TOP_OVERRIDES,
     ),
 )

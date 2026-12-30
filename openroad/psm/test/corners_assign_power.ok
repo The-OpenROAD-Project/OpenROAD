@@ -6,6 +6,7 @@
 [INFO ODB-0133]     Created 581 nets and 1504 connections.
 [INFO PSM-0040] All shapes on net VDD are connected.
 [INFO PSM-0015] Reading location of sources from: Vsrc_gcd_vdd.loc.
+[WARNING PSM-0183] Specified voltage (1.1 V) does not match the library voltage (1.25 V); results may be inaccurate.
 ########## IR report #################
 Net              : VDD
 Corner           : min
@@ -19,6 +20,7 @@ Percentage drop  : 10.42 %
 ######################################
 [INFO PSM-0040] All shapes on net VDD are connected.
 [INFO PSM-0015] Reading location of sources from: Vsrc_gcd_vdd.loc.
+[WARNING PSM-0183] Specified voltage (1.1 V) does not match the library voltage (0.95 V); results may be inaccurate.
 ########## IR report #################
 Net              : VDD
 Corner           : max

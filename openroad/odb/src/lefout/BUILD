@@ -11,7 +11,10 @@ package(
 
 cc_library(
     name = "lefout",
-    srcs = glob(["*.cpp"]),
+    srcs = glob([
+        "*.cpp",
+        "*.h",
+    ]),
     hdrs = ["//openroad/odb:include/odb/lefout.h"],
     includes = [
         "../../include",
@@ -20,6 +23,7 @@ cc_library(
         "//openroad/odb/src/db",
         "//openroad/utl",
         "@boost.polygon",
+        "@fmt",
         "@spdlog",
     ],
 )

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -15,6 +16,7 @@
 #include "Resistance.h"
 #include "odb/db.h"
 #include "odb/dbShape.h"
+#include "odb/dbWireCodec.h"
 #include "odb/geom.h"
 
 namespace pex {
@@ -70,10 +72,21 @@ class Builder
     odb::Point end;
   };
 
+  struct Patch
+  {
+    int shape;     // the patch's dbWire shape id
+    int junction;  // the junction id of the point it is on
+  };
+
   // The junctions a branch or a short leaves from, which must be nodes,
   // and the shorts' forwarding to the junction they join.
   void findJunctions(odb::dbWire* wire);
   void walk(odb::dbWire* wire);
+  // The wire's patches, each with the junction id of the point it is on.
+  void findPatches(odb::dbWire* wire);
+  // Places each patch where its point is: on the point's node, else at
+  // the end of the shape that ends there.
+  void placePatches();
   double shapeResistance(const odb::dbWirePathShape& shape,
                          odb::Point previous) const;
 
@@ -110,6 +123,7 @@ class Builder
   std::unordered_map<int, int> forward_;    // a short's junction to its own
   std::unordered_map<int, int> junctions_;  // node by junction id
   std::vector<Pending> pending_;
+  std::vector<Patch> patches_;
   double sum_ = 0;
   int source_ = -1;
 };
@@ -122,6 +136,8 @@ Network Builder::build()
   }
   findJunctions(wire);
   walk(wire);
+  findPatches(wire);
+  placePatches();
   return std::move(network_);
 }
 
@@ -174,6 +190,84 @@ void Builder::walk(odb::dbWire* wire)
     }
     if (!pending_.empty()) {
       close(node(nullptr, nullptr, last, previous));
+    }
+  }
+}
+
+void Builder::findPatches(odb::dbWire* wire)
+{
+  odb::dbWireDecoder decoder;
+  decoder.begin(wire);
+  int junction = -1;
+  // A branch's first point is the junction it leaves from.
+  bool at_branch_start = false;
+  std::optional<odb::Point> last_point;
+  while (true) {
+    const odb::dbWireDecoder::OpCode opcode = decoder.next();
+    switch (opcode) {
+      case odb::dbWireDecoder::END_DECODE:
+        return;
+      case odb::dbWireDecoder::PATH:
+      case odb::dbWireDecoder::SHORT:
+      case odb::dbWireDecoder::VWIRE:
+        last_point.reset();
+        break;
+      case odb::dbWireDecoder::JUNCTION:
+        junction = decoder.getJunctionValue();
+        at_branch_start = true;
+        last_point.reset();
+        break;
+      case odb::dbWireDecoder::POINT:
+      case odb::dbWireDecoder::POINT_EXT: {
+        int x;
+        int y;
+        int extension;
+        if (opcode == odb::dbWireDecoder::POINT) {
+          decoder.getPoint(x, y);
+        } else {
+          decoder.getPoint(x, y, extension);
+        }
+        // A point repeated to change its extension makes no shape: the
+        // point's first op stays the one a patch after it is placed by.
+        const bool repeated = opcode == odb::dbWireDecoder::POINT_EXT
+                              && last_point == odb::Point(x, y);
+        if (!at_branch_start && !repeated) {
+          junction = decoder.getJunctionId();
+        }
+        at_branch_start = false;
+        last_point = odb::Point(x, y);
+        break;
+      }
+      case odb::dbWireDecoder::VIA:
+      case odb::dbWireDecoder::TECH_VIA:
+        junction = decoder.getJunctionId();
+        break;
+      case odb::dbWireDecoder::RECT:
+        patches_.push_back(
+            {.shape = decoder.getJunctionId(), .junction = junction});
+        break;
+      default:
+        break;
+    }
+  }
+}
+
+void Builder::placePatches()
+{
+  for (const Patch& patch : patches_) {
+    const auto node = junctions_.find(resolve(patch.junction));
+    if (node != junctions_.end()) {
+      ShapePlace place;
+      place.node = node->second;
+      network_.shapes[patch.shape] = place;
+      continue;
+    }
+    const auto shape = network_.shapes.find(patch.junction);
+    if (shape != network_.shapes.end()) {
+      ShapePlace place = shape->second;
+      place.start = place.end;
+      place.start_fraction = place.end_fraction;
+      network_.shapes[patch.shape] = place;
     }
   }
 }
