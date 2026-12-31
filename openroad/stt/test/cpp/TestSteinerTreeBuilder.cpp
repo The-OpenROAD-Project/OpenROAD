@@ -217,11 +217,11 @@ class SteinerTreeBuilderDbTest : public tst::DbFixture
                               });
   }
 
-  odb::dbBTerm* addBTerm(
-      odb::dbNet* net,
-      const char* name,
-      std::optional<odb::Rect> pin_rect = std::nullopt,
-      odb::dbPlacementStatus status = odb::dbPlacementStatus::PLACED)
+  odb::dbBTerm* addBTerm(odb::dbNet* net,
+                         const char* name,
+                         std::optional<odb::Rect> pin_rect = std::nullopt,
+                         odb::dbPlacementStatus status
+                         = odb::dbPlacementStatus::PLACED)
   {
     odb::dbBTerm* bterm = odb::dbBTerm::create(net, name);
     EXPECT_NE(bterm, nullptr);
