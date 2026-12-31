@@ -225,6 +225,30 @@ class ResizerTestPeer
     int batch_moves = static_cast<int>(policy.batch_candidates_.size());
     return policy.revertInPlace(moves, batch_moves);
   }
+  static bool canSalvageBatch(const SetupParallelEvalPolicy& policy)
+  {
+    return policy.canSalvageBatch();
+  }
+  static std::vector<MoveCandidate*> findBatchCulprits(
+      SetupParallelEvalPolicy& policy,
+      const sta::Slack pre_batch_wns,
+      std::vector<MoveCandidate*>& spared)
+  {
+    return policy.findBatchCulprits(pre_batch_wns, spared);
+  }
+  static bool salvageMissedBatch(SetupParallelEvalPolicy& policy,
+                                 std::vector<TargetEvaluation>& evaluations,
+                                 const BatchSelection& selection,
+                                 std::vector<MoveCandidate*> reverts,
+                                 int& batch_moves,
+                                 std::vector<MoveCandidate*> second_pass = {})
+  {
+    ParallelEvalPolicy::SalvagePlan plan;
+    plan.reverts = std::move(reverts);
+    plan.second_pass = std::move(second_pass);
+    return policy.salvageMissedBatch(
+        evaluations, selection, std::move(plan), batch_moves);
+  }
   // The instances of the batch's moves, which an undo of the batch counts.
   static std::vector<sta::Instance*> batchInstances(
       const SetupParallelEvalPolicy& policy)

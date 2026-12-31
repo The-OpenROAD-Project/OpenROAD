@@ -973,9 +973,16 @@ std::vector<MoveCandidate*> SetupParallelEvalPolicy::findBatchCulprits(
     }
 
     // A guarded side pin below the pre-batch WNS created a new worst path.
+    // Skip pins of buffers deleted earlier in this batch so we never
+    // dereference a destroyed dbITerm.
     if (!culprit) {
+      const std::unordered_set<const sta::Pin*>& removed_pins
+          = batchRemovedPins();
       culprit = std::ranges::any_of(
           candidate->guardedSidePins(), [&](const sta::Pin* pin) {
+            if (removed_pins.contains(pin)) {
+              return false;
+            }
             sta::Vertex* vertex = graph->pinLoadVertex(pin);
             return vertex != nullptr
                    && sta::fuzzyLess(sta_->slack(vertex, max_), pre_batch_wns);
@@ -1044,7 +1051,8 @@ std::optional<float> SetupParallelEvalPolicy::graphStageDelay(
     const DelayStageState& stage) const
 {
   const sta::TimingArc* reference = stage.arc.ref_arc;
-  if (stage.driver_pin == nullptr || reference == nullptr) {
+  if (stage.driver_pin == nullptr || reference == nullptr
+      || batchRemovedPins().contains(stage.driver_pin)) {
     return std::nullopt;
   }
 

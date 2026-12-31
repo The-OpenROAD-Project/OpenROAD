@@ -167,6 +167,10 @@ class ParallelEvalPolicy : public OptimizationPolicy
     return batch_candidates_;
   }
   const std::vector<SwapRecord>& batchSwaps() const { return batch_swaps_; }
+  const std::unordered_set<const sta::Pin*>& batchRemovedPins() const
+  {
+    return batch_removed_pins_;
+  }
 
   // === Evaluation ===========================================================
   // Evaluates the scope in chunks, worst slack first, until the batch is full.
@@ -198,10 +202,9 @@ class ParallelEvalPolicy : public OptimizationPolicy
   void restoreBatchCheckpoint();
 
   // === Salvage ==============================================================
-  // True when the current batch has an open journal, committed moves, and no
-  // buffer removal that would invalidate partial re-commit after rollback.
-  // Callers may pre-check this to skip building a SalvagePlan;
-  // salvageMissedBatch() also checks it defensively.
+  // True when the current batch has an open journal and more than one
+  // committed move.  Callers may pre-check this to skip building a
+  // SalvagePlan; salvageMissedBatch() also checks it defensively.
   bool canSalvageBatch() const;
   // Reverts only the planned moves of a missed batch: cell swaps in place,
   // else a rollback and re-commit.  Subclasses that call this must override
@@ -309,6 +312,9 @@ class ParallelEvalPolicy : public OptimizationPolicy
   std::vector<InstanceRecord> batch_instances_;
   std::vector<MoveCandidate*> batch_candidates_;
   std::vector<SwapRecord> batch_swaps_;
+  // Pins of buffers deleted in this batch; pre-batch pin pointers cached by
+  // other candidates must not be dereferenced if present here.
+  std::unordered_set<const sta::Pin*> batch_removed_pins_;
 
   WorkMeter work_;
   MissTabu tabu_;

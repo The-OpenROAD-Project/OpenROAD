@@ -2962,4 +2962,270 @@ TEST_F(TestResizerMtSequential,
   ep_.setIncrementalParasiticsEnabled(false);
 }
 
+namespace {
+
+class TestSalvageWithRemoval : public TestResizerMt
+{
+ protected:
+  void SetUp() override
+  {
+    TestResizerMt::SetUp();
+    int x = 1000;
+    for (odb::dbInst* inst : block_->getInsts()) {
+      inst->setLocation(x, 1000);
+      inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+      x += 2000;
+    }
+    ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+    ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+    ep_.estimateWireParasitics();
+
+    setOutputDelay("path_out", 900e-12);
+    resizer_.runRepairSetupPreamble();
+    resizer_.updateParasiticsAndTiming();
+  }
+
+  void setOutputDelay(const char* pin, const float delay)
+  {
+    sta::Sdc* sdc = sta_->cmdMode()->sdc();
+    sta_->setOutputDelay(db_network_->findPin(pin),
+                         sta::RiseFallBoth::riseFall(),
+                         sdc->findClock("clk"),
+                         sta::RiseFall::rise(),
+                         nullptr,
+                         false,
+                         false,
+                         sta::MinMaxAll::all(),
+                         false,
+                         delay,
+                         sdc);
+  }
+
+  void setPortCap(const char* port, const float cap)
+  {
+    sta_->setPortExtPinCap(
+        db_network_->findPort(db_network_->cell(db_network_->topInstance()),
+                              port),
+        sta::RiseFallBoth::riseFall(),
+        sta::MinMaxAll::all(),
+        cap,
+        sta_->cmdMode()->sdc());
+  }
+
+  static TargetEvaluation makeEval(std::unique_ptr<MoveCandidate> cand)
+  {
+    TargetEvaluation eval;
+    eval.best_candidate = cand.get();
+    eval.candidates.push_back(std::move(cand));
+    return eval;
+  }
+
+  TargetEvaluation makeUnbufferEval(const Target& target)
+  {
+    return makeEval(std::make_unique<UnbufferMtCandidate>(resizer_, target));
+  }
+
+  TargetEvaluation makeSizeUpEval(const Target& target,
+                                  const char* inst_name,
+                                  const char* cell_name)
+  {
+    sta::LibertyCell* cell = db_network_->findLibertyCell(cell_name);
+    EXPECT_NE(cell, nullptr);
+    return makeEval(std::make_unique<SizeUpMtCandidate>(
+        resizer_, target, db_network_->findInstance(inst_name), cell, 1.0f));
+  }
+
+  static int commitEvals(SetupParallelEvalPolicy& policy,
+                         std::vector<TargetEvaluation>& evals,
+                         BatchSelection& sel)
+  {
+    sel.evaluation_indices.clear();
+    for (size_t i = 0; i < evals.size(); ++i) {
+      sel.evaluation_indices.push_back(i);
+    }
+    ResizerTestPeer::openBatchJournal(policy);
+    return ResizerTestPeer::commitBatch(policy, evals, sel);
+  }
+
+  void commitMixedBatch(SetupParallelEvalPolicy& policy,
+                        std::vector<TargetEvaluation>& evals,
+                        BatchSelection& sel,
+                        int& batch_moves)
+  {
+    ASSERT_TRUE(policy.start());
+    targets_ = {
+        makeTarget("path_out", "path_pre1", "Z"),
+        makeTarget("out0", "target", "Z"),
+    };
+    evals.clear();
+    evals.push_back(makeUnbufferEval(targets_[0]));
+    evals.push_back(makeSizeUpEval(targets_[1], "target", "BUF_X2"));
+    batch_moves = commitEvals(policy, evals, sel);
+    ASSERT_EQ(batch_moves, 2);
+  }
+
+  const OptimizerRunConfig config_;
+  std::vector<Target> targets_;
+};
+
+}  // namespace
+
+TEST_F(TestSalvageWithRemoval, RevertsCellSwapInPlaceWithBufferRemoval)
+{
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config_);
+  std::vector<TargetEvaluation> evals;
+  BatchSelection sel;
+  int batch_moves = 0;
+  ASSERT_NO_FATAL_FAILURE(commitMixedBatch(policy, evals, sel, batch_moves));
+  EXPECT_TRUE(ResizerTestPeer::canSalvageBatch(policy));
+
+  // Reverting only the cell-swap culprit in place succeeds without rolling
+  // back the buffer removal.
+  EXPECT_TRUE(ResizerTestPeer::salvageMissedBatch(
+      policy, evals, sel, {evals[1].best_candidate}, batch_moves));
+  EXPECT_EQ(batch_moves, 1);
+  EXPECT_FALSE(ResizerTestPeer::batchJournalOpen(policy));
+  EXPECT_EQ(ResizerTestPeer::committedMoves(policy), 1);
+  EXPECT_EQ(committer.committedMoves(MoveType::kUnbuffer), 1);
+  EXPECT_EQ(committer.committedMoves(MoveType::kSizeUp), 0);
+  EXPECT_TRUE(ResizerTestPeer::tabu(policy).isTabu(
+      db_network_->findInstance("target")));
+  EXPECT_EQ(block_->findInst("path_pre1"), nullptr);
+  EXPECT_EQ(block_->findInst("target")->getMaster(), db_->findMaster("BUF_X1"));
+}
+
+TEST_F(TestSalvageWithRemoval, SkipsWhenCulpritIsUnbufferMove)
+{
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config_);
+  std::vector<TargetEvaluation> evals;
+  BatchSelection sel;
+  int batch_moves = 0;
+  ASSERT_NO_FATAL_FAILURE(commitMixedBatch(policy, evals, sel, batch_moves));
+
+  // A non-swap culprit (kUnbuffer) must skip salvage rather than rolling back
+  // and partially re-committing a batch with a removal.
+  EXPECT_FALSE(ResizerTestPeer::salvageMissedBatch(
+      policy, evals, sel, {evals[0].best_candidate}, batch_moves));
+  EXPECT_EQ(batch_moves, 2);
+  EXPECT_EQ(block_->findInst("path_pre1"), nullptr);
+  EXPECT_EQ(block_->findInst("target")->getMaster(), db_->findMaster("BUF_X2"));
+
+  ResizerTestPeer::undoBatch(policy);
+  EXPECT_FALSE(ResizerTestPeer::batchJournalOpen(policy));
+  EXPECT_EQ(ResizerTestPeer::committedMoves(policy), 0);
+  EXPECT_NE(block_->findInst("path_pre1"), nullptr);
+  EXPECT_EQ(block_->findInst("target")->getMaster(), db_->findMaster("BUF_X1"));
+}
+
+TEST_F(TestSalvageWithRemoval, SecondPassNonSwapBailsAndUndoRestoresBatch)
+{
+  // Force out1 to dominate WNS so downsizing load1 (BUF_X16 -> BUF_X1) makes
+  // pass 0 (reverting only target) still miss and enter second_pass.
+  setPortCap("out1", 2.0e-12);
+  setOutputDelay("out1", 1500e-12);
+  resizer_.updateParasiticsAndTiming();
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config_);
+  ASSERT_TRUE(policy.start());
+
+  targets_ = {
+      makeTarget("path_out", "path_pre1", "Z"),
+      makeTarget("out0", "target", "Z"),
+      makeTarget("out1", "load1", "Z"),
+  };
+  std::vector<TargetEvaluation> evals;
+  evals.push_back(makeUnbufferEval(targets_[0]));
+  evals.push_back(makeSizeUpEval(targets_[1], "target", "BUF_X2"));
+  evals.push_back(makeSizeUpEval(targets_[2], "load1", "BUF_X1"));
+
+  BatchSelection sel;
+  int batch_moves = commitEvals(policy, evals, sel);
+  ASSERT_EQ(batch_moves, 3);
+
+  // Pass 0 reverts target in place, still misses, and pass 1 bails out because
+  // second_pass contains the kUnbuffer move; undoBatch then restores all three.
+  EXPECT_FALSE(ResizerTestPeer::salvageMissedBatch(policy,
+                                                   evals,
+                                                   sel,
+                                                   {evals[1].best_candidate},
+                                                   batch_moves,
+                                                   {evals[0].best_candidate}));
+  EXPECT_EQ(batch_moves, 2);
+  EXPECT_EQ(block_->findInst("target")->getMaster(), db_->findMaster("BUF_X1"));
+  EXPECT_EQ(block_->findInst("path_pre1"), nullptr);
+
+  ResizerTestPeer::undoBatch(policy);
+  EXPECT_FALSE(ResizerTestPeer::batchJournalOpen(policy));
+  EXPECT_EQ(ResizerTestPeer::committedMoves(policy), 0);
+  EXPECT_NE(block_->findInst("path_pre1"), nullptr);
+  EXPECT_EQ(block_->findInst("target")->getMaster(), db_->findMaster("BUF_X1"));
+  EXPECT_EQ(block_->findInst("load1")->getMaster(), db_->findMaster("BUF_X16"));
+}
+
+TEST_F(TestSalvageWithRemoval, FindBatchCulpritsSkipsDeletedBufferPins)
+{
+  // Attach load2 onto path_n0 so load2's fanin side net includes path_pre1/A,
+  // and load out2 so sizing load2 up improves out2 slack and forces
+  // findBatchCulprits() to inspect guardedSidePins().
+  odb::dbInst* load2 = block_->findInst("load2");
+  ASSERT_NE(load2, nullptr);
+  load2->findITerm("A")->disconnect();
+  load2->findITerm("A")->connect(block_->findNet("path_n0"));
+  setPortCap("out2", 1.0e-12);
+  ep_.estimateWireParasitics();
+  resizer_.updateParasiticsAndTiming();
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config_);
+  ASSERT_TRUE(policy.start());
+
+  targets_ = {
+      makeTarget("path_out", "path_pre1", "Z"),
+      makeTarget("out2", "load2", "Z"),
+  };
+  FailReason fail_reason = FailReason::kNone;
+  const FaninSideLoadOptions side_loads;
+  targets_[1].estimator_context
+      = DelayEstimator::buildContext(resizer_,
+                                     targets_[1],
+                                     1,
+                                     &fail_reason,
+                                     /*use_sta_slew_bias=*/false,
+                                     /*include_latch_fanin=*/false,
+                                     /*cache=*/nullptr,
+                                     &side_loads);
+  ASSERT_TRUE(targets_[1].estimator_context.has_value());
+
+  const sta::Pin* deleted_pin = db_network_->findPin("path_pre1/A");
+  ASSERT_NE(deleted_pin, nullptr);
+
+  std::vector<TargetEvaluation> evals;
+  evals.push_back(makeUnbufferEval(targets_[0]));
+  evals.push_back(makeSizeUpEval(targets_[1], "load2", "BUF_X32"));
+  const std::vector<const sta::Pin*> guarded
+      = evals[1].best_candidate->guardedSidePins();
+  ASSERT_NE(std::ranges::find(guarded, deleted_pin), guarded.end());
+
+  BatchSelection sel;
+  ASSERT_EQ(commitEvals(policy, evals, sel), 2);
+  ASSERT_EQ(block_->findInst("path_pre1"), nullptr);
+  resizer_.updateParasiticsAndTiming();
+
+  // Floor of -1.0f guarantees findBatchCulprits() visits every guardedSidePin
+  // and skips deleted_pin without dereferencing its freed dbITerm.
+  std::vector<MoveCandidate*> spared;
+  const std::vector<MoveCandidate*> culprits
+      = ResizerTestPeer::findBatchCulprits(policy, -1.0f, spared);
+  EXPECT_EQ(std::ranges::find(culprits, evals[1].best_candidate),
+            culprits.end());
+  ResizerTestPeer::undoBatch(policy);
+}
+
 }  // namespace rsz

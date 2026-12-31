@@ -120,6 +120,7 @@ void ParallelEvalPolicy::resetBatchState()
   batch_instances_.clear();
   batch_candidates_.clear();
   batch_swaps_.clear();
+  batch_removed_pins_.clear();
   deferred_pending_nets_ = 0;
   work_.reset(graph_->vertexCount());
   tabu_.reset(resizer_.dbNetwork());
@@ -519,6 +520,7 @@ int ParallelEvalPolicy::commitBatch(
   batch_instances_.clear();
   batch_candidates_.clear();
   batch_swaps_.clear();
+  batch_removed_pins_.clear();
   for (const size_t evaluation_index : selection.evaluation_indices) {
     TargetEvaluation& evaluation = evaluations[evaluation_index];
     MoveCandidate& candidate = evaluation.bestCandidate();
@@ -548,12 +550,24 @@ int ParallelEvalPolicy::commitBatch(
     if (defer_limits) {
       candidate.setDeferLimitCheck(true);
     }
+    // Record pins of a buffer before removal deletes the instance and its
+    // dbITerms, so salvage culprit checks never dereference freed pins.
+    std::vector<const sta::Pin*> removed_pins;
+    if (candidate.type() == MoveType::kUnbuffer) {
+      std::unique_ptr<sta::InstancePinIterator> pin_iter(
+          network_->pinIterator(inst));
+      while (pin_iter->hasNext()) {
+        removed_pins.push_back(pin_iter->next());
+      }
+    }
+
     const DeferGuard defer_guard{candidate};
     const MoveResult result = committer_.commit(candidate);
     if (!result.accepted) {
       continue;
     }
 
+    batch_removed_pins_.insert(removed_pins.begin(), removed_pins.end());
     batch_instances_.push_back(std::move(record));
     batch_candidates_.push_back(&candidate);
     if (swap.has_value() && result.move_count == 1
@@ -759,22 +773,12 @@ void ParallelEvalPolicy::clearBatchTransientState()
 {
   batch_candidates_.clear();
   batch_swaps_.clear();
+  batch_removed_pins_.clear();
 }
 
 bool ParallelEvalPolicy::canSalvageBatch() const
 {
-  if (!batch_journal_open_ || batch_candidates_.empty()) {
-    return false;
-  }
-  // A removed buffer comes back as a new instance when the journal rolls
-  // back, so a batch with a removal is not re-committed in part.
-  if (std::ranges::any_of(batch_candidates_, [](const MoveCandidate* move) {
-        return move->type() == MoveType::kUnbuffer;
-      })) {
-    RepairSetupProfiler::event("batch_salvage_skipped_removal");
-    return false;
-  }
-  return true;
+  return batch_journal_open_ && batch_candidates_.size() > 1;
 }
 
 bool ParallelEvalPolicy::salvageMissedBatch(
@@ -787,8 +791,26 @@ bool ParallelEvalPolicy::salvageMissedBatch(
     return false;
   }
 
+  // A removed buffer comes back as a new instance when the journal rolls
+  // back, so a batch with a removal cannot be rolled back and re-committed in
+  // part, but cell-swap culprits can still be reverted in place without
+  // rolling back the journal.
+  const bool has_removal
+      = std::ranges::any_of(batch_candidates_, [](const MoveCandidate* move) {
+          return move->type() == MoveType::kUnbuffer;
+        });
+
   const size_t batch_size = batch_candidates_.size();
   if (plan.reverts.empty() || plan.reverts.size() >= batch_size) {
+    return false;
+  }
+
+  const auto is_recorded_swap = [&](const MoveCandidate* move) {
+    return std::ranges::find(batch_swaps_, move, &SwapRecord::candidate)
+           != batch_swaps_.end();
+  };
+  if (has_removal && !std::ranges::all_of(plan.reverts, is_recorded_swap)) {
+    RepairSetupProfiler::event("batch_salvage_skipped_removal");
     return false;
   }
 
@@ -843,6 +865,11 @@ bool ParallelEvalPolicy::salvageMissedBatch(
 
     if (plan.second_pass.empty()
         || skip.size() + plan.second_pass.size() >= batch_size) {
+      break;
+    }
+    if (has_removal
+        && !std::ranges::all_of(plan.second_pass, is_recorded_swap)) {
+      RepairSetupProfiler::event("batch_salvage_skipped_removal");
       break;
     }
 
