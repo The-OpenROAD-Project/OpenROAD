@@ -557,10 +557,11 @@ void RepairHold::warnInputLatencyHold(const sta::VertexSeq& hold_failures) const
   constexpr int kMinInputEndpoints = 10;
   constexpr int kMinInputPercent = 25;
 
+  const PathGroupFilter path_group_filter(resizer_);
   int input_count = 0;
   sta::Required clk_arrival = 0.0;
   for (sta::Vertex* end : hold_failures) {
-    const sta::Path* path = sta_->vertexWorstSlackPath(end, min_);
+    const sta::Path* path = path_group_filter.findWorstSlackPath(end, min_);
     if (path == nullptr || network_->isTopLevelPort(end->pin())) {
       continue;
     }
