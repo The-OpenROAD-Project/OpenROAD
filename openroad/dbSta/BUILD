@@ -88,13 +88,16 @@ cc_library(
 )
 
 cc_library(
+    name = "levelized_nldm_timer_hdrs",
+    hdrs = ["include/db_sta/LevelizedNldmTimer.hh"],
+    includes = ["include"],
+)
+
+cc_library(
     name = "levelized_nldm_timer_cpu",
     srcs = [
         "src/levelized_timer/KokkosNldmKernels.hh",
         "src/levelized_timer/LevelizedNldmTimer.cc",
-    ],
-    hdrs = [
-        "include/db_sta/LevelizedNldmTimer.hh",
     ],
     copts = [
         "-fopenmp",
@@ -115,6 +118,7 @@ cc_library(
     }),
     visibility = ["//openroad/dbSta:__subpackages__"],
     deps = [
+        ":levelized_nldm_timer_hdrs",
         ":nldm_graph_builder",
         "//openroad/sta:opensta_lib",
         "@kokkos",
@@ -127,9 +131,6 @@ cc_library(
     srcs = [
         "src/levelized_timer/KokkosNldmKernels.hh",
         "src/levelized_timer/LevelizedNldmTimer.cc",
-    ],
-    hdrs = [
-        "include/db_sta/LevelizedNldmTimer.hh",
     ],
     additional_compiler_inputs = [
         "//bazel/gpu:cuda_placement_new.h",
@@ -151,6 +152,7 @@ cc_library(
     target_compatible_with = GPU_ONLY,
     visibility = ["//openroad/dbSta:__subpackages__"],
     deps = [
+        ":levelized_nldm_timer_hdrs",
         ":nldm_graph_builder",
         "//openroad/sta:opensta_lib",
         "@kokkos",
