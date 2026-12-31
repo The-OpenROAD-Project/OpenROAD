@@ -202,14 +202,18 @@ class SteinerTreeBuilderDbTest : public tst::DbFixture
                               1000,
                               1000,
                               {
-                                  {.name = "A",
-                                   .io_type = odb::dbIoType::INPUT,
-                                   .layer = m1_,
-                                   .rect = {0, 0, 100, 100}},
-                                  {.name = "Y",
-                                   .io_type = odb::dbIoType::OUTPUT,
-                                   .layer = m1_,
-                                   .rect = {900, 0, 1000, 100}},
+                                  {
+                                      .name = "A",
+                                      .io_type = odb::dbIoType::INPUT,
+                                      .layer = m1_,
+                                      .rect = {0, 0, 100, 100},
+                                  },
+                                  {
+                                      .name = "Y",
+                                      .io_type = odb::dbIoType::OUTPUT,
+                                      .layer = m1_,
+                                      .rect = {900, 0, 1000, 100},
+                                  },
                               });
   }
 
@@ -265,9 +269,11 @@ TEST_F(SteinerTreeBuilderDbTest, MinHpwlAlphaErrorsOnUnplacedITerm)
   makeInst(block_,
            master_,
            "u1",
-           {.location = {0, 0},
-            .status = odb::dbPlacementStatus::UNPLACED,
-            .iterms = {{"n1", "A"}}});
+           {
+               .location = {0, 0},
+               .status = odb::dbPlacementStatus::UNPLACED,
+               .iterms = {{.net_name = "n1", .term_name = "A"}},
+           });
   odb::dbNet* net = block_->findNet("n1");
   ASSERT_NE(net, nullptr);
   builder_.setMinHPWLAlpha(1, 0.3f);
