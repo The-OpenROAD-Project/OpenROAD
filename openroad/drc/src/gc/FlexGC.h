@@ -11,7 +11,7 @@
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frMarker.h"
 #include "db/tech/frTechObject.h"
-#include "drc/ViolationType.h"
+#include "drc/RuleType.h"
 #include "drcBaseTypes.h"
 #include "drt-global.h"
 #include "drt_compat.h"
@@ -79,7 +79,7 @@ struct MarkerId
 {
   odb::Rect box;
   frLayerNum lNum;
-  ViolationType type;
+  RuleType type;
   int constraint_id;
   frOrderedIdSet<frBlockObject*> srcs;
   bool operator<(const MarkerId& rhs) const

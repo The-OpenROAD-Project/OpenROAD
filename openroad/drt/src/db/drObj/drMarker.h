@@ -6,7 +6,7 @@
 #include <map>
 
 #include "db/drObj/drBlockObject.h"
-#include "drc/ViolationType.h"
+#include "drc/RuleType.h"
 #include "frBaseTypes.h"
 
 namespace drt {
@@ -17,7 +17,7 @@ class drMazeMarker : public drBlockObject
   // constructors
   drMazeMarker() = default;
   // setters
-  void setType(const drc::ViolationType type) { type_ = type; }
+  void setType(const drc::RuleType type) { type_ = type; }
   // The violated constraint's id in the tech (frConstraint::getId()).
   void setConstraintId(const int constraint_id)
   {
@@ -47,7 +47,7 @@ class drMazeMarker : public drBlockObject
     return cnt_ != 0;
   }
   // getters
-  drc::ViolationType getType() const { return type_; }
+  drc::RuleType getType() const { return type_; }
   int getConstraintId() const { return constraint_id_; }
   drNet* getTrigNet() const { return trigNets_.cbegin()->first; }
   const std::map<drNet*, int>& getTrigNets() const { return trigNets_; }
@@ -60,7 +60,7 @@ class drMazeMarker : public drBlockObject
   }
 
  private:
-  drc::ViolationType type_{drc::ViolationType::kNone};
+  drc::RuleType type_{drc::RuleType::kNone};
   int constraint_id_{-1};
   std::map<drNet*, int> trigNets_;
   int cnt_{0};

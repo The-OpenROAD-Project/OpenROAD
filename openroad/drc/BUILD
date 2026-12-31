@@ -9,12 +9,12 @@ package(
     features = ["layering_check"],
 )
 
-# The kinds of rule a DRC violation breaks. drt's markers store them, so this
-# target depends on nothing else in drc or drt.
+# The kinds of design rule. drt's markers store them, so this target depends
+# on nothing else in drc or drt.
 cc_library(
-    name = "violation_type",
-    srcs = ["src/ViolationType.cpp"],
-    hdrs = ["include/drc/ViolationType.h"],
+    name = "rule_type",
+    srcs = ["src/RuleType.cpp"],
+    hdrs = ["include/drc/RuleType.h"],
     includes = ["include"],
     visibility = ["//openroad/drt:__subpackages__"],
 )
@@ -48,7 +48,7 @@ cc_library(
     includes = ["src"],
     visibility = ["//openroad/drt:__subpackages__"],
     deps = [
-        ":violation_type",
+        ":rule_type",
         "//openroad/drt:base_types",
         "//openroad/drt:db",
         "//openroad/odb/src/db",
@@ -67,7 +67,7 @@ cc_library(
     visibility = ["//openroad/drt:__subpackages__"],
     deps = [
         ":engine",
-        ":violation_type",
+        ":rule_type",
         "//openroad/drt:base_types",
         "//openroad/drt:db",
         "//openroad/odb/src/db",

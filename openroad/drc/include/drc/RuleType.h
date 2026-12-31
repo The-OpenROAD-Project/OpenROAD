@@ -8,9 +8,9 @@
 
 namespace drc {
 
-// The kind of design rule a violation breaks. Each value is one kind of
-// rule the DRC engine checks.
-enum class ViolationType : std::uint8_t
+// A kind of design rule the DRC engine checks. Rules, the violations and
+// markers that name a broken rule, and check filters all use it.
+enum class RuleType : std::uint8_t
 {
   kNone,  // no rule
   kShort,
@@ -71,7 +71,7 @@ enum class ViolationType : std::uint8_t
   kLef58WidthTableOrth,
 };
 
-// The name reports use for a violation of this type; empty for kNone.
-std::string_view getViolationName(ViolationType type);
+// The name reports use for a violation of a rule of type; empty for kNone.
+std::string_view getRuleTypeName(RuleType type);
 
 }  // namespace drc
