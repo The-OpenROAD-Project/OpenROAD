@@ -41,6 +41,7 @@
 #include "sta/SearchPred.hh"
 #include "sta/TimingArc.hh"
 #include "sta/Transition.hh"
+#include "sta/Units.hh"
 #include "utl/Logger.h"
 #include "utl/mem_stats.h"
 
@@ -422,6 +423,7 @@ bool RepairHold::repairHold(sta::VertexSeq& ends,
                   46,
                   "Found {} endpoints with hold violations.",
                   hold_failures.size());
+    warnInputLatencyHold(hold_failures);
     bool progress = true;
     printProgress(0, true, false);
     int pass = 1;
@@ -541,6 +543,57 @@ void RepairHold::findHoldViolations(sta::VertexSeq& ends,
       worst_slack = std::min(slack, worst_slack);
       hold_violations.push_back(end);
     }
+  }
+}
+
+void RepairHold::warnInputLatencyHold(const sta::VertexSeq& hold_failures) const
+{
+  // An input path counts when its hold violation is at least this fraction
+  // of the clock's arrival at the capturing register.
+  constexpr float kMinViolationFraction = 0.25;
+  // Below this fraction of the clock period the latency is too small to
+  // matter.
+  constexpr float kMinLatencyPeriodFraction = 0.05;
+  constexpr int kMinInputEndpoints = 10;
+  constexpr int kMinInputPercent = 25;
+
+  int input_count = 0;
+  sta::Required clk_arrival = 0.0;
+  for (sta::Vertex* end : hold_failures) {
+    const sta::Path* path = sta_->vertexWorstSlackPath(end, min_);
+    if (path == nullptr || network_->isTopLevelPort(end->pin())) {
+      continue;
+    }
+    const sta::PathExpanded expanded(path, sta_);
+    const sta::Path* start = expanded.startPath();
+    if (start == nullptr || !network_->isTopLevelPort(start->pin(sta_))) {
+      continue;
+    }
+    const sta::ClockEdge* clk_edge = path->clkEdge(sta_);
+    if (clk_edge == nullptr) {
+      continue;
+    }
+    const float period = clk_edge->clock()->period();
+    const sta::Arrival data_arrival = path->arrival() - clk_edge->time();
+    const sta::Required required = path->required() - clk_edge->time();
+    if (required >= period * kMinLatencyPeriodFraction
+        && required - data_arrival >= required * kMinViolationFraction) {
+      input_count++;
+      clk_arrival = std::max(clk_arrival, required);
+    }
+  }
+  const int failure_count = hold_failures.size();
+  if (input_count >= kMinInputEndpoints
+      && input_count * 100 >= failure_count * kMinInputPercent) {
+    logger_->warn(RSZ,
+                  3285,
+                  "{} of {} hold violations are on input paths whose clock "
+                  "arrives up to {}{} late at the register, hold buffers are "
+                  "not the fix. See the RSZ-3285 documentation.",
+                  input_count,
+                  failure_count,
+                  units_->timeUnit()->asString(clk_arrival),
+                  units_->timeUnit()->scaleAbbrevSuffix());
   }
 }
 
