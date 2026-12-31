@@ -21,8 +21,8 @@ Instance ff1
  Input pins:
   D input port1
   RESET_B input reset_b
-  SCD input (unconnected)
-  SCE input (unconnected)
+  SCD input dft_scan_tie_lo
+  SCE input dft_scan_tie_lo
   CLK input clock
  Output pins:
   Q output output1

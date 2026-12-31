@@ -199,6 +199,7 @@ COMPULSORY_TESTS = [
     "read_3dbv",
     "read_3dbx",
     "read_db",
+    "read_db_modnet_flat_net",
     "read_db_modnet_pin_order",
     "read_def",
     "read_def_units_not_divisor",
@@ -239,6 +240,7 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
+    "lef_obs45_triangle",
     "read_3dbv_fail",
     "read_3dbx_fail",
     "read_def_virtual_invalid",
@@ -331,6 +333,7 @@ filegroup(
         "data/lef58class_gscl45nm.lef",
         "data/lef_dup_macro.lef",
         "data/mask.lef",
+        "data/modnet_flat_net_old.odb",
         "data/modnet_pin_order_old.odb",
         "data/ndr.def",
         "data/parser_test.def",

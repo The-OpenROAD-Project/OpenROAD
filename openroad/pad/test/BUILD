@@ -17,6 +17,7 @@ COMPULSORY_TESTS = [
     "bump_array_remove_single",
     "connect_by_abutment",
     "connect_by_abutment_with_single_pinnet",
+    "hier_net_connect",
     "make_bterm_pins_from_bumps",
     "make_bterm_pins_from_bumps_multiple_bumps",
     "make_bterm_pins_from_bumps_no_bump",

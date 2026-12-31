@@ -52,6 +52,24 @@
 	      "type": "dbId<_dbBTerm>",
 	      "flags":["no-set","no-get"],
 	      "schema":"kSchemaUpdateHierarchy"
+	  },
+	  {
+	      "name": "net_",
+	      "type": "dbId<_dbNet>",
+	      "flags":["no-set","no-get"],
+	      "schema":"kSchemaModNetFlatNet"
+	  },
+	  {
+	      "name": "next_net_modnet_",
+	      "type": "dbId<_dbModNet>",
+	      "flags":["no-set","no-get"],
+	      "schema":"kSchemaModNetFlatNet"
+	  },
+	  {
+	      "name": "prev_net_modnet_",
+	      "type": "dbId<_dbModNet>",
+	      "flags":["no-set","no-get"],
+	      "schema":"kSchemaModNetFlatNet"
 	  }
 
 	  ],

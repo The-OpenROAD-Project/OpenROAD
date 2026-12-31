@@ -36,6 +36,7 @@ ALL_TESTS = [
     "check_axioms_split",
     "check_axioms_strict",
     "check_ip_liberty_pins",
+    "check_ip_liberty_pins_reversed",
     "check_ip_multilayer_alignment",
     "clock_pin",
     "constant1",
@@ -183,6 +184,11 @@ _3DIC_CROSS_FIXTURES = [
                 "example1_typ.lib",
                 "example1.def",
                 "example1.lef",
+            ],
+            "check_ip_liberty_pins_reversed": [
+                "check_ip_liberty_pins.lef",
+                "check_ip_liberty_pins.lib",
+                "check_ip_liberty_pins.good.lib",
             ],
             "find_clks1": [
                 "pad.lef",
@@ -616,6 +622,7 @@ cc_test(
     data = [
         "Nangate45/Nangate45.lef",
         "Nangate45/Nangate45_typ.lib",
+        "bus1.lib",
         "cpp/TestDbSta_0.v",
         "cpp/TestDbSta_DriverInputPortAcrossNetlistEdits.v",
         "cpp/TestDbSta_LevelsOfLogic.v",

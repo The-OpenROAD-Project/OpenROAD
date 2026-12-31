@@ -248,14 +248,17 @@ class TimingConeGraphTest : public tst::Nangate45Fixture
     odb::dbMaster* buf = lib_->findMaster("BUF_X1");
     ASSERT_NE(buf, nullptr);
     for (int i = 0; i < kChainLength; ++i) {
+      const std::string in_net = netName(i);
+      const std::string out_net = netName(i + 1);
+      const std::string inst = instName(i);
       tst::InstOptions opts;
       opts.location = odb::Point(1000 * (i + 1), 1000);
       opts.status = odb::dbPlacementStatus::PLACED;
       opts.iterms = {
-          {.net_name = netName(i).c_str(), .term_name = "A"},
-          {.net_name = netName(i + 1).c_str(), .term_name = "Z"},
+          {.net_name = in_net.c_str(), .term_name = "A"},
+          {.net_name = out_net.c_str(), .term_name = "Z"},
       };
-      makeInst(block_, buf, instName(i).c_str(), opts);
+      makeInst(block_, buf, inst.c_str(), opts);
     }
 
     sta_->postReadDef(block_);

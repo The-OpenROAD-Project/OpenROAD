@@ -15,6 +15,7 @@
 namespace odb {
 
 class _dbITerm;
+class _dbModNet;
 class _dbBTerm;
 class _dbWire;
 class _dbSWire;
@@ -98,6 +99,21 @@ class _dbNet : public _dbObject
                                      std::set<const dbObject*>& visited,
                                      utl::Logger* logger);
 
+  // Makes this net the flat net of every hierarchical net that its pins lead
+  // to.  An edit that moves leaf pins to this net calls it when the
+  // hierarchical nets are in place, for those among them that have no leaf
+  // pin.
+  void claimRelatedModNets();
+
+  // Returns the hierarchical net of a pin that is connected to this net, or
+  // null when the pin has none.  `module` is the id of the module of the
+  // pin, and `pin_modnet` the id of the hierarchical net the pin is on, or
+  // zero.  The pin keeps that net when it has no flat net or has this one.
+  // Any other pin takes the hierarchical net that this net has in the
+  // module.  A net can have several in one module, such as when two ports of
+  // the module are tied together outside it; the oldest is returned.
+  _dbModNet* modNetForPin(uint32_t module, uint32_t pin_modnet) const;
+
   // PERSISTANT-MEMBERS
   _dbNetFlags flags_;
   char* name_;
@@ -123,6 +139,8 @@ class _dbNet : public _dbObject
   dbId<_dbTechNonDefaultRule> non_default_rule_;
   dbId<_dbGuide> guides_;
   dbId<_dbNetTrack> tracks_;
+  // The dbModNets that have this net as their flat net.
+  dbId<_dbModNet> modnets_;
   dbVector<dbId<_dbGroup>> groups_;
   int weight_;
   int xtalk_;

@@ -1144,6 +1144,24 @@ dbIStream& operator>>(dbIStream& stream, _dbBlock& block)
     }
   }
 
+  // An older database does not store the flat net of a dbModNet.  Each pin
+  // gives its flat net to its dbModNet, as a connect does.
+  if (!db->isSchema(kSchemaModNetFlatNet)
+      && !pub(&block)->getModNets().empty()) {
+    for (dbNet* net : pub(&block)->getNets()) {
+      for (dbITerm* iterm : net->getITerms()) {
+        if (dbModNet* modnet = iterm->getModNet()) {
+          impl(modnet)->adoptNet(impl(net));
+        }
+      }
+      for (dbBTerm* bterm : net->getBTerms()) {
+        if (dbModNet* modnet = bterm->getModNet()) {
+          impl(modnet)->adoptNet(impl(net));
+        }
+      }
+    }
+  }
+
   return stream;
 }
 
