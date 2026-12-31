@@ -49,6 +49,17 @@ void connectModNetOnly(dbBTerm* bterm, dbModNet* mod_net)
   impl(bterm)->connectModNetOnly(impl(mod_net));
 }
 
+// Moves a pin to a flat net.  The pin stays on its hierarchical net, which
+// takes `net` as its flat net.
+void connectNetOnly(dbObject* pin, dbNet* net)
+{
+  if (pin->getObjectType() == dbITermObj) {
+    impl(static_cast<dbITerm*>(pin))->connectNetOnly(impl(net));
+  } else {
+    impl(static_cast<dbBTerm*>(pin))->connectNetOnly(impl(net));
+  }
+}
+
 }  // namespace
 
 dbInsertBuffer::dbInsertBuffer(dbNet* net)
@@ -956,7 +967,7 @@ void dbInsertBuffer::performFinalConnections(dbITerm* load_pin,
   }
 
   // 4.3. Connect load to the new flat net
-  load_pin->connect(drvr_term->getNet());
+  connectNetOnly(load_pin, drvr_term->getNet());
 }
 
 bool dbInsertBuffer::stitchLoadToDriver(dbITerm* load_pin,
@@ -1519,7 +1530,7 @@ void dbInsertBuffer::connectModulePin(dbObject* driver,
   dbNet* flat_net = driver_net != nullptr ? driver_net : net_;
   auto move_to_flat_net = [&](dbObject* leaf) {
     if (leaf != driver && getNet(leaf) != flat_net) {
-      connect(leaf, flat_net);
+      connectNetOnly(leaf, flat_net);
     }
   };
 

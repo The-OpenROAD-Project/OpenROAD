@@ -72,7 +72,6 @@ cc_library(
         "src/db/drObj/drAccessPattern.h",
         "src/db/drObj/drBlockObject.h",
         "src/db/drObj/drFig.h",
-        "src/db/drObj/drMarker.h",
         "src/db/drObj/drNet.h",
         "src/db/drObj/drPin.h",
         "src/db/drObj/drRef.h",

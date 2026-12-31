@@ -28,12 +28,12 @@ $nodrv_pin connect $nodrv
 puts "--- after connecting it again: nothing fails"
 check_axioms
 
-# Tie a pin inside s1 to the flat net only, the way a tool that is not
-# hierarchy-aware would.  The hierarchical net of that flat net in s1 does
-# not get the pin, so the two views disagree.
+# Leave a pin inside s1 on the flat net only.  The hierarchical net of that
+# flat net in s1 does not have the pin, so the two views disagree.
 set iterm [$block findITerm "s1/b1/A"]
 $iterm disconnect
 $iterm connect [$block findNet "w"]
+$iterm disconnectDbModNet
 
 puts "--- after a flat-only connection: error"
 set status [catch { check_axioms } msg]
