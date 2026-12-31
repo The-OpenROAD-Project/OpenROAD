@@ -13,4 +13,7 @@ set core_area {30 30 1770 1770}
 set slew_margin 15
 set cap_margin 20
 
+# Hold slack shifts between global route estimates and extraction.
+set hold_margin 0.05
+
 include -echo "flow.tcl"
