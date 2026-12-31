@@ -25,7 +25,7 @@ class frMarker : public frFig
   frMarker& operator=(const frMarker&) = default;
   frMarker(const frMarker& in)
       : type_(in.type_),
-        constraint_id_(in.constraint_id_),
+        rule_id_(in.rule_id_),
         is_recheck_(in.is_recheck_),
         bbox_(in.bbox_),
         layerNum_(in.layerNum_),
@@ -38,12 +38,9 @@ class frMarker : public frFig
   }
   // setters
   void setType(const drc::RuleType type) { type_ = type; }
-  // The violated constraint's id in the tech (frConstraint::getId()), -1 if
+  // The violated rule's id in the tech (frConstraint::getId()), -1 if
   // none.
-  void setConstraintId(const int constraint_id)
-  {
-    constraint_id_ = constraint_id;
-  }
+  void setRuleId(const int rule_id) { rule_id_ = rule_id; }
   // Marks a request for DR to check the region again.
   void setRecheck(const bool is_recheck) { is_recheck_ = is_recheck; }
 
@@ -108,7 +105,7 @@ class frMarker : public frFig
   }
 
   drc::RuleType getType() const { return type_; }
-  int getConstraintId() const { return constraint_id_; }
+  int getRuleId() const { return rule_id_; }
   bool isRecheck() const { return is_recheck_; }
   // Whether the marker names a violated rule or is a recheck request.
   bool hasRule() const { return type_ != drc::RuleType::kNone || is_recheck_; }
@@ -136,7 +133,7 @@ class frMarker : public frFig
 
  private:
   drc::RuleType type_{drc::RuleType::kNone};
-  int constraint_id_{-1};
+  int rule_id_{-1};
   bool is_recheck_{false};
   odb::Rect bbox_;
   frLayerNum layerNum_{0};

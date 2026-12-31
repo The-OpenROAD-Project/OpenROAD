@@ -2330,7 +2330,7 @@ TEST_P(EnclosureCandidateFixture, lef58_enclosure_widest_width_bucket)
 
   const auto& markers = worker.getMarkers();
   ASSERT_EQ(markers.size(), 1);
-  EXPECT_EQ(markers[0]->getConstraintId(), strict->getId());
+  EXPECT_EQ(markers[0]->getRuleId(), strict->getId());
   testMarker(markers[0].get(),
              std::get<0>(GetParam()) ? 4 : 2,
              drc::RuleType::kLef58Enclosure,

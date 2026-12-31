@@ -105,7 +105,7 @@ void getDRCMarkers(frDesign* design,
             .box = bbox,
             .lNum = layerNum,
             .type = marker->getType(),
-            .constraint_id = marker->getConstraintId(),
+            .rule_id = marker->getRuleId(),
             .srcs = marker->getSrcs(),
         };
         if (mapMarkers.contains(marker_id)) {

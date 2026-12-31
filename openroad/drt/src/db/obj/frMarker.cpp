@@ -27,7 +27,7 @@ void frMarker::serialize(Archive& ar, const unsigned int version)
 
   if (is_loading(ar)) {
     ar & type_;
-    ar & constraint_id_;
+    ar & rule_id_;
     ar & is_recheck_;
     int sz = 0;
     ar & sz;
@@ -55,7 +55,7 @@ void frMarker::serialize(Archive& ar, const unsigned int version)
 
   } else {
     ar & type_;
-    ar & constraint_id_;
+    ar & rule_id_;
     ar & is_recheck_;
     int sz = srcs_.size();
     ar & sz;

@@ -2009,8 +2009,7 @@ void FlexDR::fixMaxSpacing()
     auto layer = getTech()->getLayer(via->getViaDef()->getCutLayerNum());
     marker->setLayerNum(layer->getLayerNum());
     marker->setType(drc::RuleType::kLef58MaxSpacing);
-    marker->setConstraintId(
-        layer->getLef58MaxSpacingConstraints().at(0)->getId());
+    marker->setRuleId(layer->getLef58MaxSpacingConstraints().at(0)->getId());
     marker->addSrc(via->getNet());
     marker->addVictim(
         via->getNet(),

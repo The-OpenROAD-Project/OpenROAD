@@ -515,7 +515,7 @@ TEST_F(Fixture, MainCleanupReleasesGCWorker)
   marker->setBBox(odb::Rect(0, 0, 100, 100));
   marker->setLayerNum(2);
   marker->setType(drc::RuleType::kShort);
-  marker->setConstraintId(
+  marker->setRuleId(
       design->getTech()->getLayer(2)->getShortConstraint()->getId());
   design->getRegionQuery()->addMarker(marker.get());
   design->getTopBlock()->addMarker(std::move(marker));

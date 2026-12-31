@@ -258,11 +258,11 @@ void FlexGCWorker::Impl::setConstraint(frMarker& marker,
 {
   if (con == nullptr) {
     marker.setType(RuleType::kNone);
-    marker.setConstraintId(-1);
+    marker.setRuleId(-1);
     return;
   }
   marker.setType(toRuleType(con->typeId()));
-  marker.setConstraintId(con->getId());
+  marker.setRuleId(con->getId());
 }
 
 void FlexGCWorker::Impl::addMarker(std::unique_ptr<frMarker> in)
@@ -273,7 +273,7 @@ void FlexGCWorker::Impl::addMarker(std::unique_ptr<frMarker> in)
       .box = bbox,
       .lNum = layerNum,
       .type = in->getType(),
-      .constraint_id = in->getConstraintId(),
+      .rule_id = in->getRuleId(),
       .srcs = in->getSrcs(),
   };
   if (mapMarkers_.contains(marker_id)) {
@@ -289,7 +289,7 @@ void FlexGCWorker::Impl::normalizeMarkerOrder()
     const auto lhs_bbox = lhs->getBBox();
     const auto rhs_bbox = rhs->getBBox();
     return lhs->getLayerNum() == rhs->getLayerNum()
-           && lhs->getConstraintId() == rhs->getConstraintId()
+           && lhs->getRuleId() == rhs->getRuleId()
            && lhs_bbox.xMin() == rhs_bbox.xMin()
            && lhs_bbox.xMax() == rhs_bbox.xMax()
            && getMarkerSourceKey(lhs) == getMarkerSourceKey(rhs);
