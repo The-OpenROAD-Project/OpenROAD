@@ -423,5 +423,62 @@ TEST_F(RoutingCongestionHeatmapTest,
   EXPECT_EQ(ep_.getParasiticsSrc(), est::ParasiticsSrc::kPlacement);
 }
 
+TEST_F(RoutingCongestionHeatmapTest, ClearsStaleGuidesFromPriorGlobalRoute)
+{
+  block_ = readDef(getFilePath("_main/openroad/gpl/test/gcd.def"), {lib_});
+  ASSERT_NE(block_, nullptr);
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+  odb::dbTech* tech = db_->getTech();
+  const sta::Scene* scene = sta_->cmdScene();
+  double res = 0;
+  double cap = 0;
+  ep_.layerRC(tech->findLayer("metal3"), res, cap);
+  ep_.setHWireSignalRC(tech, scene, res, cap);
+  ep_.setVWireSignalRC(tech, scene, res, cap);
+  ep_.layerRC(tech->findLayer("metal5"), res, cap);
+  ep_.setHWireClkRC(tech, scene, res, cap);
+  ep_.setVWireClkRC(tech, scene, res, cap);
+
+  Replace replace(
+      db_.get(), sta_.get(), &resizer_, &grt_, nullptr, nullptr, &logger_);
+  PlaceOptions options;
+  options.density = 0.72F;
+  logger_.redirectStringBegin();
+  replace.doPlace(1, options);
+  replace.reset();
+  grt_.setAllowCongestion(true);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(6);
+  grt_.globalRoute(/*save_guides=*/true);
+  ASSERT_TRUE(grt_.haveRoutes());
+
+  // Path B: -enable_routing_congestion must not leave stale pre-placement
+  // guides for designParasiticsSrc() to reload after detailed placement.
+  options.density = 0.74F;
+  options.enable_routing_congestion = true;
+  replace.doPlace(1, options);
+  replace.reset();
+  dp_.detailedPlacement(0, 0);
+  EXPECT_FALSE(grt_.haveRoutes());
+  EXPECT_EQ(ep_.designParasiticsSrc(), est::ParasiticsSrc::kPlacement);
+
+  // Path A: timing-driven reweight after a GRT routability step must not
+  // reload stale pre-placement guides inside doNesterovPlace().
+  grt_.globalRoute(/*save_guides=*/true);
+  ep_.estimateParasitics(est::ParasiticsSrc::kGlobalRouting);
+  PlaceOptions td_rd_options;
+  td_rd_options.density = 0.74F;
+  td_rd_options.timingDrivenMode = true;
+  td_rd_options.timingNetWeightOverflows = {12};
+  td_rd_options.routabilityDrivenMode = true;
+  td_rd_options.routabilityUseRudy = false;
+  const PlaceResult td_result = replace.doPlace(1, td_rd_options);
+  logger_.redirectStringEnd();
+  EXPECT_EQ(td_result.stop, PlaceStop::kConverged);
+  EXPECT_FALSE(grt_.haveRoutes());
+  EXPECT_EQ(ep_.designParasiticsSrc(), est::ParasiticsSrc::kPlacement);
+}
+
 }  // namespace
 }  // namespace gpl

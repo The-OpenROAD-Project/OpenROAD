@@ -962,6 +962,9 @@ int64_t RouteBase::inflateInDescent(const float step_fraction,
     getGrtResult();
     rc = getGrtRC();
     grouter_->clear();
+    for (odb::dbNet* net : db_->getChip()->getBlock()->getNets()) {
+      net->clearGuides();
+    }
   }
   log_->info(GPL,
              41,

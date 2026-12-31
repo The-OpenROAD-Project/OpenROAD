@@ -571,6 +571,9 @@ PlaceResult Replace::doNesterovPlace(const int threads,
     fr_->setCriticalNetsPercentage(0);
     fr_->globalRoute();
     fr_->clear();
+    for (odb::dbNet* net : db_->getChip()->getBlock()->getNets()) {
+      net->clearGuides();
+    }
   }
   const bool cleared_grt_routes
       = options.enable_routing_congestion
