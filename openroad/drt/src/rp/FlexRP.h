@@ -100,7 +100,8 @@ class FlexRP
                                         const frViaDef* viaDef1,
                                         const frViaDef* viaDef2,
                                         bool isVertical,
-                                        ForbiddenRanges& forbiddenRanges);
+                                        ForbiddenRanges& forbiddenRanges,
+                                        frNonDefaultRule* ndr = nullptr);
   void prep_via2viaForbiddenLen_minimumCut(const frLayerNum& lNum,
                                            const frViaDef* viaDef1,
                                            const frViaDef* viaDef2,

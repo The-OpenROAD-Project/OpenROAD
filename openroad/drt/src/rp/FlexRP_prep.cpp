@@ -5,7 +5,11 @@
 #include <cassert>
 #include <climits>
 #include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
@@ -716,7 +720,7 @@ void FlexRP::prep_via2viaForbiddenLen_helper(const frLayerNum& lNum,
   prep_via2viaForbiddenLen_lef58CutSpcTbl(
       lNum, viaDef1, viaDef2, isHorizontal, forbiddenRanges);
   prep_via2viaForbiddenLen_minStep(
-      lNum, viaDef1, viaDef2, !isHorizontal, forbiddenRanges);
+      lNum, viaDef1, viaDef2, !isHorizontal, forbiddenRanges, ndr);
 
   // merge forbidden ranges
   boost::icl::interval_set<frCoord> forbiddenIntvSet;
@@ -746,19 +750,17 @@ void FlexRP::prep_via2viaForbiddenLen_helper(const frLayerNum& lNum,
   }
 }
 
-std::set<const frConstraint*> FlexRP::getMinStepViolConstraints(
+namespace {
+
+std::optional<gtl::polygon_90_with_holes_data<frCoord>> mergeMinStepRects(
     const odb::Rect& r1,
     const odb::Rect& r2,
-    const frLayerNum lNum,
-    const bool checkLef58,
     const odb::Rect* bridge)
 {
   const gtl::rectangle_data<frCoord> rect1(
       r1.xMin(), r1.yMin(), r1.xMax(), r1.yMax());
   const gtl::rectangle_data<frCoord> rect2(
       r2.xMin(), r2.yMin(), r2.xMax(), r2.yMax());
-
-  // joining the two via rects in one polygon
   gtl::polygon_90_set_data<frCoord> set;
   using boost::polygon::operators::operator+=;
   set += rect1;
@@ -770,10 +772,116 @@ std::set<const frConstraint*> FlexRP::getMinStepViolConstraints(
   std::vector<gtl::polygon_90_with_holes_data<frCoord>> polys;
   set.get_polygons(polys);
   if (polys.size() != 1) {
+    return std::nullopt;
+  }
+  return polys.front();
+}
+
+// Within an interval [lo, hi] (lo < hi) free of edge-alignment and single-edge
+// minStepLength crossings, polygon topology and short-edge classification stay
+// constant, so each short-edge run length is affine in d. Record splits where
+// a run crosses legacy MAXLENGTH.
+void addLegacyMaxLengthSplits(const odb::Rect& shifting,
+                              const odb::Rect& other,
+                              const bool isVertical,
+                              const frCoord oLow,
+                              const frCoord oHigh,
+                              const frCoord minStepLen,
+                              const frCoord maxLen,
+                              const std::int64_t lo,
+                              const std::int64_t hi,
+                              std::vector<std::int64_t>& out)
+{
+  odb::Rect shifted = shifting;
+  shifted.moveDelta(isVertical ? 0 : static_cast<frCoord>(lo),
+                    isVertical ? static_cast<frCoord>(lo) : 0);
+  if (other.contains(shifted)) {
+    return;
+  }
+  const auto poly = mergeMinStepRects(shifted, other, nullptr);
+  if (!poly) {
+    return;
+  }
+  const std::vector<gtl::point_data<frCoord>> pts(poly->begin(), poly->end());
+  const std::size_t n = pts.size();
+  if (n < 4) {
+    return;
+  }
+  struct EdgeInfo
+  {
+    std::int64_t len;
+    int slope;
+    bool isShort;
+  };
+  std::vector<EdgeInfo> edges;
+  edges.reserve(n);
+  std::size_t firstLong = n;
+  for (std::size_t i = 0; i < n; ++i) {
+    const auto& p0 = pts[i];
+    const auto& p1 = pts[(i + 1) % n];
+    const std::int64_t dx
+        = std::abs(static_cast<std::int64_t>(p1.x()) - p0.x());
+    const std::int64_t dy
+        = std::abs(static_cast<std::int64_t>(p1.y()) - p0.y());
+    const std::int64_t len = dx + dy;
+    int slope = 0;
+    if (isVertical ? (dx == 0) : (dy == 0)) {
+      const frCoord c0 = isVertical ? p0.y() : p0.x();
+      const frCoord c1 = isVertical ? p1.y() : p1.x();
+      const frCoord a = std::min(c0, c1);
+      const frCoord b = std::max(c0, c1);
+      const int da = (a == oLow || a == oHigh) ? 0 : 1;
+      const int db = (b == oLow || b == oHigh) ? 0 : 1;
+      slope = db - da;
+    }
+    const bool isShort = len < minStepLen;
+    if (!isShort && firstLong == n) {
+      firstLong = i;
+    }
+    edges.push_back({.len = len, .slope = slope, .isShort = isShort});
+  }
+  if (firstLong == n) {
+    return;
+  }
+  std::int64_t runLen = 0;
+  int runSlope = 0;
+  for (std::size_t step = 1; step <= n; ++step) {
+    const EdgeInfo& e = edges[(firstLong + step) % n];
+    if (e.isShort) {
+      runLen += e.len;
+      runSlope += e.slope;
+      continue;
+    }
+    if (runSlope != 0) {
+      const std::int64_t q
+          = (static_cast<std::int64_t>(maxLen) - runLen) / runSlope;
+      for (int off = -1; off <= 2; ++off) {
+        const std::int64_t cand = lo + q + off;
+        if (cand > lo && cand <= hi) {
+          out.push_back(cand);
+        }
+      }
+    }
+    runLen = 0;
+    runSlope = 0;
+  }
+}
+
+}  // namespace
+
+std::set<const frConstraint*> FlexRP::getMinStepViolConstraints(
+    const odb::Rect& r1,
+    const odb::Rect& r2,
+    const frLayerNum lNum,
+    const bool checkLef58,
+    const odb::Rect* bridge)
+{
+  const auto merged = mergeMinStepRects(r1, r2, bridge);
+  if (!merged) {
     return {};
   }
 
-  gtl::polygon_90_with_holes_data<frCoord> poly = *polys.begin();
+  gtl::polygon_90_with_holes_data<frCoord> poly = *merged;
   std::unique_ptr<drc::gcNet> uTestNet = std::make_unique<drc::gcNet>(
       static_cast<int>(tech_->getLayers().size()));
   drc::gcNet* testNet = uTestNet.get();
@@ -835,7 +943,8 @@ void FlexRP::prep_via2viaForbiddenLen_minStep(const frLayerNum& lNum,
                                               const frViaDef* viaDef1,
                                               const frViaDef* viaDef2,
                                               const bool isVertical,
-                                              ForbiddenRanges& forbiddenRanges)
+                                              ForbiddenRanges& forbiddenRanges,
+                                              frNonDefaultRule* ndr)
 {
   if (!viaDef1 || !viaDef2) {
     return;
@@ -883,60 +992,169 @@ void FlexRP::prep_via2viaForbiddenLen_minStep(const frLayerNum& lNum,
       return;
     }
   }
+  const frCoord oLow = isVertical ? other->yMin() : other->xMin();
   const frCoord oHigh = isVertical ? other->yMax() : other->xMax();
   const frCoord sLow = isVertical ? shifting->yMin() : shifting->xMin();
   const frCoord sHigh = isVertical ? shifting->yMax() : shifting->xMax();
+  frCoord wireWidth = layer->getWidth();
+  if (ndr) {
+    wireWidth = std::max(wireWidth, ndr->getWidth(lNum / 2 - 1));
+  }
+  const frCoord halfWidth = wireWidth / 2;
+  const std::int64_t maxReach = std::max<std::int64_t>({
+      std::abs(static_cast<std::int64_t>(sLow)),
+      std::abs(static_cast<std::int64_t>(sHigh)),
+      static_cast<std::int64_t>(halfWidth),
+  });
+  const std::int64_t maxSafeD = std::max<std::int64_t>(
+      0, std::numeric_limits<frCoord>::max() - 2 - maxReach);
+
   auto eval = [&](const frCoord d, const bool checkLef58) {
     odb::Rect shifted = *shifting;
     shifted.moveDelta(isVertical ? 0 : d, isVertical ? d : 0);
+    if (!checkLef58 && other->contains(shifted)) {
+      return std::set<const frConstraint*>{};
+    }
     const odb::Rect bridge
-        = isVertical ? odb::Rect(shifting->xMin(), 0, shifting->xMax(), d)
-                     : odb::Rect(0, shifting->yMin(), d, shifting->yMax());
-    return getMinStepViolConstraints(shifted,
-                                     *other,
-                                     lNum,
-                                     checkLef58,
-                                     (checkLef58 && d > 0) ? &bridge : nullptr);
+        = isVertical
+              ? odb::Rect(-halfWidth, -halfWidth, halfWidth, d + halfWidth)
+              : odb::Rect(-halfWidth, -halfWidth, d + halfWidth, halfWidth);
+    const bool hasBridge = checkLef58 && d > 0 && halfWidth > 0;
+    return getMinStepViolConstraints(
+        shifted, *other, lNum, checkLef58, hasBridge ? &bridge : nullptr);
   };
+
   for (const bool checkLef58 : {false, true}) {
     if (checkLef58 ? lef58Cons.empty() : !con) {
       continue;
     }
-    frCoord maxD = std::max<frCoord>(0, oHigh - sLow);
+    std::vector<std::int64_t> fixedCoords = {oLow, oHigh};
+    std::vector<std::int64_t> movingOffsets = {sLow, sHigh};
+    if (checkLef58 && halfWidth > 0) {
+      fixedCoords.push_back(-halfWidth);
+      movingOffsets.push_back(halfWidth);
+    }
+    std::vector<std::int64_t> thresholds = {0};
     if (checkLef58) {
       for (const frLef58MinStepConstraint* lcon : lef58Cons) {
-        for (const frCoord t : {
-                 lcon->getMinStepLength(),
-                 lcon->getMinAdjacentLength(),
-                 lcon->getMinAdjacentLength2(),
-             }) {
-          maxD = std::max(maxD, t + oHigh - sHigh);
+        if (lcon->getMinStepLength() > 0) {
+          thresholds.push_back(lcon->getMinStepLength());
+        }
+        if (lcon->hasMinAdjacentLength() && lcon->getMinAdjacentLength() > 0) {
+          thresholds.push_back(lcon->getMinAdjacentLength());
+        }
+        if (lcon->hasMinAdjacentLength2()
+            && lcon->getMinAdjacentLength2() > 0) {
+          thresholds.push_back(lcon->getMinAdjacentLength2());
+        }
+        if (lcon->hasEolWidth() && lcon->getEolWidth() > 0) {
+          thresholds.push_back(lcon->getEolWidth());
+        }
+        if (lcon->getNoAdjEol() > 0) {
+          thresholds.push_back(lcon->getNoAdjEol());
+        }
+      }
+    } else if (con->getMinStepLength() > 0) {
+      thresholds.push_back(con->getMinStepLength());
+    }
+    auto sortUnique = [](std::vector<std::int64_t>& vec) {
+      std::ranges::sort(vec);
+      const auto tail = std::ranges::unique(vec);
+      vec.erase(tail.begin(), tail.end());
+    };
+    sortUnique(thresholds);
+
+    std::int64_t maxDiff = 0;
+    for (const std::int64_t f : fixedCoords) {
+      for (const std::int64_t m : movingOffsets) {
+        maxDiff = std::max(maxDiff, f - m);
+      }
+    }
+    std::int64_t maxD = maxDiff;
+    if (checkLef58) {
+      maxD = std::max<std::int64_t>(0, maxDiff + thresholds.back());
+    }
+    maxD = std::min(maxD, maxSafeD);
+
+    const std::set<const frConstraint*> intrinsic
+        = checkLef58 ? eval(static_cast<frCoord>(maxD + 1), true)
+                     : std::set<const frConstraint*>{};
+    if (checkLef58 && intrinsic.size() >= lef58Cons.size()) {
+      continue;
+    }
+
+    // Collect every offset where polygon topology or an edge-length threshold
+    // can flip. The violation predicate is constant on each [splits[k],
+    // splits[k + 1]).
+    std::vector<std::int64_t> splits = {0, maxD + 1};
+    auto addSplit = [&](const std::int64_t v) {
+      if (v > 0 && v <= maxD) {
+        splits.push_back(v);
+      }
+    };
+    addSplit(1);
+    for (const std::int64_t f : fixedCoords) {
+      for (const std::int64_t m : movingOffsets) {
+        const std::int64_t base = f - m;
+        for (const std::int64_t t : thresholds) {
+          addSplit(base + t);
+          addSplit(base + t + 1);
+          addSplit(base - t);
+          addSplit(base - t + 1);
         }
       }
     }
-    const std::set<const frConstraint*> intrinsic = eval(maxD + 1, checkLef58);
-    const std::size_t totalCons = checkLef58 ? lef58Cons.size() : 1;
-    if (intrinsic.size() >= totalCons) {
-      continue;
+    sortUnique(splits);
+
+    if (!checkLef58 && con->hasMinstepType() && con->hasMaxLength()) {
+      std::vector<std::int64_t> extra;
+      for (std::size_t idx = 0; idx + 1 < splits.size(); ++idx) {
+        const std::int64_t lo = splits[idx];
+        const std::int64_t hi = splits[idx + 1] - 1;
+        if (hi > lo) {
+          addLegacyMaxLengthSplits(*shifting,
+                                   *other,
+                                   isVertical,
+                                   oLow,
+                                   oHigh,
+                                   con->getMinStepLength(),
+                                   con->getMaxLength(),
+                                   lo,
+                                   hi,
+                                   extra);
+        }
+      }
+      if (!extra.empty()) {
+        splits.insert(splits.end(), extra.begin(), extra.end());
+        sortUnique(splits);
+      }
     }
+
     // Preserve the legacy path's 1-DBU boundary padding.
     const frCoord pad = checkLef58 ? 0 : 1;
-    frCoord runLo = -1;
-    for (frCoord d = 0; d <= maxD; ++d) {
-      const std::set<const frConstraint*> viols = eval(d, checkLef58);
+    std::int64_t runLo = -1;
+    std::int64_t runHi = -1;
+    for (std::size_t idx = 0; idx + 1 < splits.size(); ++idx) {
+      const std::int64_t lo = splits[idx];
+      const std::int64_t hi = splits[idx + 1] - 1;
+      const std::set<const frConstraint*> viols
+          = eval(static_cast<frCoord>(lo), checkLef58);
       const bool hasViol = std::ranges::any_of(
           viols, [&](const frConstraint* c) { return !intrinsic.contains(c); });
       if (hasViol) {
         if (runLo < 0) {
-          runLo = d;
+          runLo = lo;
         }
+        runHi = hi;
       } else if (runLo >= 0) {
-        forbiddenRanges.emplace_back(runLo - pad, d - 1 + pad);
+        forbiddenRanges.emplace_back(static_cast<frCoord>(runLo - pad),
+                                     static_cast<frCoord>(runHi + pad));
         runLo = -1;
       }
     }
     if (runLo >= 0) {
-      forbiddenRanges.emplace_back(runLo - pad, maxD + pad);
+      forbiddenRanges.emplace_back(static_cast<frCoord>(runLo - pad),
+                                   static_cast<frCoord>(runHi + pad));
     }
   }
 }
