@@ -1689,7 +1689,7 @@ class frLef58CutSpacingConstraint : public frConstraint
   {
     return cutClassIdx_ == other->cutClassIdx_
            && secondLayerNum_ == other->secondLayerNum_
-           && hasAdjacentCuts() == other->hasAdjacentCuts()
+           && adjacentCuts_ == other->adjacentCuts_
            && isNoPrl() == other->isNoPrl()
            && isParallelOverlap() == other->isParallelOverlap()
            && isConcaveCorner() == other->isConcaveCorner()

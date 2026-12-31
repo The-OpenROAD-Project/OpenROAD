@@ -2029,7 +2029,7 @@ INSTANTIATE_TEST_SUITE_P(CutSpcAdjacentCutsSuite,
 // one net. Cuts on different nets are still checked against the latter.
 struct CutSpcSameNetParam
 {
-  bool adjacent_cuts_same_net_rule;
+  int adjacent_cuts;  // 0 makes it a PARALLELOVERLAP rule instead
   bool no_prl;
   bool same_net;
   int num_markers;
@@ -2049,9 +2049,9 @@ TEST_P(CutSpcSameNetFixture, cut_spc_adjacent_cuts_same_net_rule)
   auto con = uCon.get();
   con->setSameNet(true);
   con->setCutSpacing(50);
-  if (param.adjacent_cuts_same_net_rule) {
+  if (param.adjacent_cuts > 0) {
     con->setCutClassIdx(0);
-    con->setAdjacentCuts(3);
+    con->setAdjacentCuts(param.adjacent_cuts);
     con->setCutWithin(200);
     con->setCenterToCenter(true);
     con->setNoPrl(param.no_prl);
@@ -2081,12 +2081,14 @@ TEST_P(CutSpcSameNetFixture, cut_spc_adjacent_cuts_same_net_rule)
 INSTANTIATE_TEST_SUITE_P(
     CutSpcSameNetSuite,
     CutSpcSameNetFixture,
-    testing::Values(CutSpcSameNetParam{true, false, false, 3},
-                    CutSpcSameNetParam{true, false, true, 0},
-                    CutSpcSameNetParam{true, true, false, 3},
-                    CutSpcSameNetParam{true, true, true, 3},
-                    CutSpcSameNetParam{false, false, false, 3},
-                    CutSpcSameNetParam{false, false, true, 3}));
+    testing::Values(CutSpcSameNetParam{3, false, false, 3},
+                    CutSpcSameNetParam{3, false, true, 0},
+                    CutSpcSameNetParam{3, true, false, 3},
+                    CutSpcSameNetParam{3, true, true, 3},
+                    CutSpcSameNetParam{4, false, false, 3},
+                    CutSpcSameNetParam{4, false, true, 3},
+                    CutSpcSameNetParam{0, false, false, 3},
+                    CutSpcSameNetParam{0, false, true, 3}));
 
 // Only a SAMENET CONCAVECORNER rule replaces a non-SAMENET CONCAVECORNER rule.
 // Other SAMENET rules for the same second layer leave it active.
