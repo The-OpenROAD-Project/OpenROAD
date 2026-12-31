@@ -7,6 +7,7 @@
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbShape.h"
+#include "odb/dbTypes.h"
 #include "odb/dbWireCodec.h"
 #include "odb/dbWireGraph.h"
 #include "odb/lefin.h"
@@ -31,10 +32,56 @@ class OdbMultiPatternedTest : public tst::Fixture
     block_->setDieArea(odb::Rect(0, 0, 1000, 1000));
   }
 
+  // The width of each of the wire's segments, in order. Reading a
+  // segment back by its shape id must give the same box.
+  std::vector<int> segmentWidths(dbWire* wire) const;
+
+  // Routes a met2 stub under the rule, a via, and a met3 staircase with
+  // enough points that the encoder repeats the rule op along it.
+  void encodeStaircase(dbWire* wire, dbTechLayerRule* met2_rule) const;
+
+  static constexpr int kStairSteps = 20;
+  static constexpr int kStairSegments = 2 * kStairSteps;
+
   odb::dbLib* lib_;
   odb::dbChip* chip_;
   odb::dbBlock* block_;
 };
+
+std::vector<int> OdbMultiPatternedTest::segmentWidths(dbWire* wire) const
+{
+  std::vector<int> widths;
+  dbWireShapeItr it;
+  dbShape shape;
+  for (it.begin(wire); it.next(shape);) {
+    if (shape.isVia()) {
+      continue;
+    }
+    dbShape by_id;
+    wire->getShape(it.getShapeId(), by_id);
+    EXPECT_EQ(by_id.getBox(), shape.getBox());
+    widths.push_back(shape.getBox().minDXDY());
+  }
+  return widths;
+}
+
+void OdbMultiPatternedTest::encodeStaircase(dbWire* wire,
+                                            dbTechLayerRule* met2_rule) const
+{
+  dbTech* tech = lib_->getTech();
+  const int step = 10000;
+  dbWireEncoder encoder;
+  encoder.begin(wire);
+  encoder.newPath(tech->findLayer("met2"), dbWireType::ROUTED, met2_rule);
+  encoder.addPoint(0, 0);
+  encoder.addPoint(0, step);
+  encoder.addTechVia(tech->findVia("M2M3_PR"));
+  for (int i = 1; i <= kStairSteps; ++i) {
+    encoder.addPoint(i * step, i * step);
+    encoder.addPoint(i * step, (i + 1) * step);
+  }
+  encoder.end();
+}
 
 TEST_F(OdbMultiPatternedTest, NdrWidth)
 {
@@ -68,6 +115,92 @@ TEST_F(OdbMultiPatternedTest, NdrWidth)
     ++shape_cnt;
   }
   EXPECT_EQ(shape_cnt, 2);
+}
+
+// A path's non-default rule gives each layer the path runs on its own
+// width, and ends with the path.
+TEST_F(OdbMultiPatternedTest, ShapeWidthsFollowThePathRule)
+{
+  dbTech* tech = lib_->getTech();
+  dbTechLayer* met2 = tech->findLayer("met2");
+  dbTechLayer* met3 = tech->findLayer("met3");
+  dbTechVia* via = tech->findVia("M2M3_PR");
+  ASSERT_NE(via, nullptr);
+  ASSERT_NE(met2->getWidth(), met3->getWidth());
+
+  dbTechNonDefaultRule* ndr = dbTechNonDefaultRule::create(block_, "ndr");
+  dbTechLayerRule* met2_rule = dbTechLayerRule::create(ndr, met2);
+  met2_rule->setWidth(400);
+  dbTechLayerRule::create(ndr, met3)->setWidth(800);
+
+  dbNet* net = dbNet::create(block_, "net");
+  dbWire* wire = dbWire::create(net);
+  dbWireEncoder encoder;
+  encoder.begin(wire);
+  encoder.newPath(met2, dbWireType::ROUTED, met2_rule);
+  encoder.addPoint(0, 0);
+  encoder.addPoint(0, 10000);
+  encoder.addTechVia(via);
+  encoder.addPoint(10000, 10000);
+  encoder.newPath(met2, dbWireType::ROUTED);
+  encoder.addPoint(0, 50000);
+  encoder.addPoint(0, 60000);
+  encoder.addTechVia(via);
+  encoder.addPoint(10000, 60000);
+  encoder.end();
+
+  const std::vector<int> expected = {
+      400,
+      800,
+      static_cast<int>(met2->getWidth()),
+      static_cast<int>(met3->getWidth()),
+  };
+  EXPECT_EQ(segmentWidths(wire), expected);
+}
+
+// The rule op that the encoder repeats along a long path names the
+// path's first layer; the layer the path is on keeps its own rule.
+TEST_F(OdbMultiPatternedTest, ShapeWidthsKeepTheLayerRuleOnALongPath)
+{
+  dbTech* tech = lib_->getTech();
+  dbTechNonDefaultRule* ndr = dbTechNonDefaultRule::create(block_, "ndr");
+  dbTechLayerRule* met2_rule
+      = dbTechLayerRule::create(ndr, tech->findLayer("met2"));
+  met2_rule->setWidth(400);
+  dbTechLayerRule::create(ndr, tech->findLayer("met3"))->setWidth(800);
+
+  dbWire* wire = dbWire::create(dbNet::create(block_, "net"));
+  encodeStaircase(wire, met2_rule);
+
+  std::vector<int> expected = {400};
+  expected.insert(expected.end(), kStairSegments, 800);
+  EXPECT_EQ(segmentWidths(wire), expected);
+}
+
+// Past a via, a layer that the path's rule doesn't cover takes its own
+// widths, the wrong-way one included.
+TEST_F(OdbMultiPatternedTest, ShapeWidthsWhereTheRuleHasNoLayer)
+{
+  dbTech* tech = lib_->getTech();
+  dbTechLayer* met3 = tech->findLayer("met3");
+  ASSERT_EQ(met3->getDirection(), dbTechLayerDir::HORIZONTAL);
+  const int wrong_way_width = 2 * met3->getWidth();
+  met3->setWrongWayWidth(wrong_way_width);
+
+  dbTechNonDefaultRule* ndr = dbTechNonDefaultRule::create(block_, "ndr");
+  dbTechLayerRule* met2_rule
+      = dbTechLayerRule::create(ndr, tech->findLayer("met2"));
+  met2_rule->setWidth(400);
+
+  dbWire* wire = dbWire::create(dbNet::create(block_, "net"));
+  encodeStaircase(wire, met2_rule);
+
+  std::vector<int> expected = {400};
+  for (int i = 0; i < kStairSteps; ++i) {
+    expected.push_back(met3->getWidth());
+    expected.push_back(wrong_way_width);
+  }
+  EXPECT_EQ(segmentWidths(wire), expected);
 }
 
 TEST_F(OdbMultiPatternedTest, CanColorColoredLayer)
@@ -266,6 +399,31 @@ TEST_F(OdbMultiPatternedTest, WireGraphKeepsVariableExtensionChange)
   graph.encode(wire);
 
   EXPECT_EQ(get_boxes(), before);
+}
+
+// The shape iterator gives a patch as a shape and says which one it is.
+TEST_F(OdbMultiPatternedTest, ShapeIteratorMarksPatches)
+{
+  dbTechLayer* met1 = lib_->getTech()->findLayer("met1");
+  dbNet* net = dbNet::create(block_, "net");
+  dbWire* wire = dbWire::create(net);
+  dbWireEncoder encoder;
+  encoder.begin(wire);
+  encoder.newPath(met1, dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addRect(-100, -200, 300, 400);
+  encoder.addPoint(10000, 0);
+  encoder.end();
+
+  dbWireShapeItr it;
+  dbShape shape;
+  it.begin(wire);
+  ASSERT_TRUE(it.next(shape));
+  EXPECT_TRUE(it.isPatch());
+  EXPECT_EQ(shape.getBox(), Rect(-100, -200, 300, 400));
+  ASSERT_TRUE(it.next(shape));
+  EXPECT_FALSE(it.isPatch());
+  EXPECT_FALSE(it.next(shape));
 }
 
 }  // namespace

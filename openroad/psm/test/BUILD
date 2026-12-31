@@ -1,3 +1,4 @@
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 
 # SPDX-License-Identifier: BSD-3-Clause
@@ -40,6 +41,7 @@ COMPULSORY_TESTS = [
     "check_power_grid_short_45",
     "check_power_grid_short_iterms",
     "check_power_grid_short_obstructions",
+    "corner_voltage",
     "corners",
     "corners_assign_power",
     "gcd_all_vss_source_res",
@@ -65,18 +67,20 @@ COMPULSORY_TESTS = [
     "report_writers_require_solution",
     "switch_top_grid",
     "top_grid_settings",
+    "vsrc_voltage_mismatch",
     "zerosoc_pads",
     "zerosoc_pads_check_only",
     "zerosoc_pads_check_only_disconnected",
 ]
 
-ALL_TESTS = COMPULSORY_TESTS
+PASSFAIL_TESTS = [
+    "inst_power_override",
+]
+
+ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "3dic_external_power_source-em.rptok",
         "3dic_test_data/3dic_check_power_grid_aes_gcd_nangate45.3dbv",
@@ -231,8 +235,9 @@ filegroup(
 [
     regression_test(
         name = test_name,
+        check_log = test_name not in PASSFAIL_TESTS,
+        check_passfail = test_name in PASSFAIL_TESTS,
         data = [":" + test_name + "_resources"],
-        tags = [] if test_name in COMPULSORY_TESTS else ["manual"],
         visibility = ["//visibility:public"],
     )
     for test_name in ALL_TESTS
@@ -250,4 +255,18 @@ readme_msgs_check_test(
         "//openroad/psm:messages_txt",
     ],
     visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "TestIRNetwork",
+    size = "small",
+    srcs = ["cpp/TestIRNetwork.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/psm:psm_internal",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )

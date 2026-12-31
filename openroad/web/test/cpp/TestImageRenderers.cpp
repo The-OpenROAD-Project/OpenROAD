@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-// What save_image -web draws of the registered renderers and heat maps.
+// What save_image -web draws of the registered renderers.
 
 #include <unistd.h>
 
@@ -16,7 +16,6 @@
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/geom.h"
-#include "shape_collector.h"
 #include "tcl.h"
 #include "third-party/lodepng/lodepng.h"
 #include "tst/nangate45_fixture.h"
@@ -77,43 +76,27 @@ class SquaresRenderer : public Renderer
   }
 };
 
-// One value everywhere, counting what the renderer and the image ask of it.
+// Counts when its first viewer shows it and its last one hides it.
 class CountingHeatMap : public HeatMapDataSource
 {
  public:
-  CountingHeatMap(utl::Logger* logger, const std::string& name)
-      : HeatMapDataSource(logger, name, name)
+  explicit CountingHeatMap(utl::Logger* logger)
+      : HeatMapDataSource(logger, "Counting", "Counting")
   {
   }
 
-  void onShow() override
-  {
-    ++shows;
-    HeatMapDataSource::onShow();
-  }
-  void onHide() override
-  {
-    ++hides;
-    HeatMapDataSource::onHide();
-  }
+  void onShow() override { ++shows; }
+  void onHide() override { ++hides; }
 
-  int populates = 0;
   int shows = 0;
   int hides = 0;
-  // False: populating fails, as RUDY's does with an unplaced instance.
-  bool populate_ok = true;
 
  protected:
   bool populateMap() override
   {
-    ++populates;
-    if (!populate_ok) {
-      return false;
-    }
     addToMap(getBounds(), 50.0);
     return true;
   }
-
   void combineMapData(bool /* base_has_value */,
                       double& base,
                       const double new_data,
@@ -123,9 +106,6 @@ class CountingHeatMap : public HeatMapDataSource
   {
     base = new_data;
   }
-
-  // As Placement and Pin Density: hiding it releases the map.
-  bool destroyMapOnNotVisible() const override { return true; }
 };
 
 class ImageRenderersTest : public tst::Nangate45Fixture
@@ -245,140 +225,23 @@ TEST_F(ImageRenderersTest, AnOptionHoldsWithDebugRenderersOn)
       << "the shared control is left as it was";
 }
 
-// A heat map only the image turns on is built for that image, from its data,
-// without showing it: no onShow/onHide, the shared control stays off.
-TEST_F(ImageRenderersTest, AnImagesHeatMapLeavesTheSharedStateAlone)
+// The image draws its heat map itself, so the heat map's renderer is not drawn
+// with the others: it would draw the map a second time and still show it once
+// its control is off.
+TEST_F(ImageRenderersTest, AHeatMapIsNotDrawnAmongTheRenderers)
 {
-  CountingHeatMap heat_map(getLogger(), "Counting");
+  CountingHeatMap heat_map(getLogger());
   heat_map.setChip(chip_);
   Gui::get()->registerHeatMap(&heat_map);
   const std::vector<unsigned char> plain = image();
-  const std::vector<unsigned char> first
-      = image({{"Heat Maps/Counting", true}});
-  const std::vector<unsigned char> second
-      = image({{"Heat Maps/Counting", true}});
-  const std::vector<unsigned char> after = image();
+  Gui::get()->setRendererControl("Heat Maps/Counting", true);
+  const std::vector<unsigned char> drawn = image();
+  Gui::get()->setRendererControl("Heat Maps/Counting", false);
+  const int hides = heat_map.hides;
   Gui::get()->unregisterHeatMap(&heat_map);
-  EXPECT_NE(pixel(first, objectsRect()), pixel(plain, objectsRect()));
-  EXPECT_EQ(pixel(second, objectsRect()), pixel(first, objectsRect()));
-  EXPECT_EQ(after, plain);
-  EXPECT_EQ(heat_map.shows, 0);
-  EXPECT_EQ(heat_map.hides, 0);
-  EXPECT_EQ(heat_map.populates, 2) << "built for each image that shows it";
-  EXPECT_FALSE(Gui::get()->checkRendererControl("Heat Maps/Counting"));
-}
-
-// The shared controls' heat map is shown, kept and reused from image to
-// image; an image of another heat map, which turns it off in the image's
-// copy, neither hides it nor releases its map, and an image that turns it off
-// does not draw it.
-TEST_F(ImageRenderersTest, AnotherHeatMapsImageLeavesTheSharedOneShown)
-{
-  CountingHeatMap shared(getLogger(), "Shared");
-  CountingHeatMap other(getLogger(), "Other");
-  shared.setChip(chip_);
-  other.setChip(chip_);
-  Gui::get()->registerHeatMap(&shared);
-  Gui::get()->registerHeatMap(&other);
-  const std::vector<unsigned char> plain = image();
-  Gui::get()->setRendererControl("Heat Maps/Shared", true);
-  const std::vector<unsigned char> first = image();
-  image({{"Heat Maps/Other", true}});
-  const std::vector<unsigned char> off = image({{"Heat Maps/Shared", false}});
-  const std::vector<unsigned char> again = image();
-  Gui::get()->setRendererControl("Heat Maps/Shared", false);
-  Gui::get()->unregisterHeatMap(&other);
-  Gui::get()->unregisterHeatMap(&shared);
-  EXPECT_EQ(again, first);
-  EXPECT_NE(first, plain);
-  EXPECT_EQ(off, plain) << "drawn in an image that turns it off";
-  EXPECT_EQ(shared.shows, 1);
-  EXPECT_EQ(shared.hides, 0);
-  EXPECT_EQ(shared.populates, 1) << "the shown map is reused";
-  EXPECT_EQ(other.shows, 0);
-  EXPECT_EQ(other.hides, 0);
-}
-
-// The shared controls' heat map moved to another chip, as a new design read
-// moves it, is shown again there, so its callbacks follow the new block.
-TEST_F(ImageRenderersTest, ASharedHeatMapIsShownAgainOnANewChip)
-{
-  CountingHeatMap heat_map(getLogger(), "Moving");
-  heat_map.setChip(chip_);
-  Gui::get()->registerHeatMap(&heat_map);
-  Gui::get()->setRendererControl("Heat Maps/Moving", true);
-  image();
-  odb::dbChip* other
-      = odb::dbChip::create(getDb(), getDb()->getTech(), "other");
-  odb::dbBlock* block = odb::dbBlock::create(other, "other");
-  block->setDieArea(odb::Rect(0, 0, kSide, kSide));
-  // What Gui::getHeatMaps does when the design changes.
-  heat_map.setChip(other);
-  heat_map.destroyMap();
-  image();
-  Gui::get()->setRendererControl("Heat Maps/Moving", false);
-  Gui::get()->unregisterHeatMap(&heat_map);
-  EXPECT_EQ(heat_map.shows, 2);
-  EXPECT_EQ(heat_map.hides, 1) << "hidden from the old chip first";
-}
-
-// A block destroyed and created again on the same chip, as a new design read
-// can do at the old addresses, is shown again and its map built anew.
-TEST_F(ImageRenderersTest, ASharedHeatMapIsShownAgainOnANewBlock)
-{
-  CountingHeatMap heat_map(getLogger(), "Reborn");
-  heat_map.setChip(chip_);
-  Gui::get()->registerHeatMap(&heat_map);
-  Gui::get()->setRendererControl("Heat Maps/Reborn", true);
-  image();
-  odb::dbBlock::destroy(block_);
-  block_ = odb::dbBlock::create(chip_, "reborn");
-  block_->setDieArea(odb::Rect(0, 0, kSide, kSide));
-  image();
-  Gui::get()->setRendererControl("Heat Maps/Reborn", false);
-  Gui::get()->unregisterHeatMap(&heat_map);
-  EXPECT_EQ(heat_map.shows, 2);
-  EXPECT_EQ(heat_map.hides, 1);
-  EXPECT_EQ(heat_map.populates, 2) << "the old block's map is not reused";
-}
-
-// A heat map shown before it has a chip, as Qt paints a 3DBlox design before
-// MainWindow::setBlock, is shown again once it is given one.
-TEST_F(ImageRenderersTest, AHeatMapShownWithoutAChipIsShownAgainOnOne)
-{
-  CountingHeatMap heat_map(getLogger(), "Late");
-  Gui* gui = Gui::get();
-  gui->registerHeatMap(&heat_map);
-  gui->setRendererControl("Heat Maps/Late", true);
-  Renderer* renderer = nullptr;
-  for (Renderer* candidate : gui->renderers()) {
-    if (gui->isHeatMapRenderer(candidate)
-        && candidate->getDisplayControls().contains("Late")) {
-      renderer = candidate;
-    }
-  }
-  ASSERT_NE(renderer, nullptr);
-  ShapeCollector painter;
-  renderer->drawObjects(painter);
-  heat_map.setChip(chip_);
-  renderer->drawObjects(painter);
-  gui->setRendererControl("Heat Maps/Late", false);
-  gui->unregisterHeatMap(&heat_map);
-  EXPECT_EQ(heat_map.shows, 2) << "not shown again on the chip";
-  EXPECT_EQ(heat_map.hides, 1);
-}
-
-// A map that fails to populate is tried once per image, so its warning (such
-// as RUDY's GRT-0120) is printed once.
-TEST_F(ImageRenderersTest, AFailingMapIsPopulatedOncePerImage)
-{
-  CountingHeatMap heat_map(getLogger(), "Failing");
-  heat_map.setChip(chip_);
-  heat_map.populate_ok = false;
-  Gui::get()->registerHeatMap(&heat_map);
-  image({{"Heat Maps/Failing", true}});
-  Gui::get()->unregisterHeatMap(&heat_map);
-  EXPECT_EQ(heat_map.populates, 1);
+  EXPECT_NE(pixel(drawn, objectsRect()), pixel(plain, objectsRect()));
+  EXPECT_EQ(heat_map.shows, 1);
+  EXPECT_EQ(hides, 1) << "a renderer still shows the map";
 }
 
 }  // namespace

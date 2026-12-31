@@ -55,23 +55,22 @@ MacroPlacer::MacroPlacer(odb::dbDatabase* db,
 
 MacroPlacer::~MacroPlacer() = default;
 
-bool MacroPlacer::run(int threads, const MacroPlacerOptions& options)
+void MacroPlacer::run(int threads, const MacroPlacerOptions& options)
 {
   utl::Timer timer;
 
   odb::dbBlock* block = db_->getChip()->getBlock();
   const odb::Rect floorplan_shape
       = computeFloorplanShape(block, options.global_fence, logger_);
-
   HardMacroFactory factory(block,
                            logger_,
                            floorplan_shape,
-                           min_channel_,
+                           options.min_channel,
                            options.pin_aware_channels);
   InstToHardMap hard_macros = factory.create();
-
   FeasibilityChecker checker(
       block, logger_, hard_macros, floorplan_shape, options.target_util);
+
   checker.run();
 
   if (checker.foundMacrosToPlace()) {
@@ -83,16 +82,37 @@ bool MacroPlacer::run(int threads, const MacroPlacerOptions& options)
     hier_rtlmp.run(threads,
                    options,
                    floorplan_shape,
-                   min_channel_,
                    guidance_regions_,
                    std::move(hard_macros));
   } else {
     logger_->info(
-        MPL, 13, "No unfixed macros found. Skipping macro placement.");
+        MPL, 13, "Could not find macros to place. Skipping macro placement.");
   }
 
   logger_->info(MPL, 500, "Runtime: {:.2f}s", timer.elapsed());
-  return true;
+}
+
+void MacroPlacer::checkMacroPlacement(const MacroPlacerOptions& options) const
+{
+  odb::dbBlock* block = db_->getChip()->getBlock();
+  const odb::Rect floorplan_shape
+      = computeFloorplanShape(block, options.global_fence, logger_);
+  const HardMacroFactory factory(block,
+                                 logger_,
+                                 floorplan_shape,
+                                 options.min_channel,
+                                 options.pin_aware_channels);
+  const InstToHardMap hard_macros = factory.create();
+  FeasibilityChecker checker(
+      block, logger_, hard_macros, floorplan_shape, options.target_util);
+
+  checker.run();
+
+  if (checker.foundMacrosToPlace()) {
+    logger_->info(MPL, 88, "Macro placement should be feasible.");
+  } else {
+    logger_->info(MPL, 89, "Could not find macros to place.");
+  }
 }
 
 void MacroPlacer::placeMacro(odb::dbInst* inst,
@@ -230,12 +250,7 @@ void MacroPlacer::addGuidanceRegion(odb::dbInst* macro, odb::Rect region)
   guidance_regions_[macro] = region;
 }
 
-void MacroPlacer::setMinChannelSize(int width, int height)
-{
-  min_channel_ = Channel(width, height);
-}
-
-void MacroPlacer::blockMacroChannels()
+void MacroPlacer::blockMacroChannels(const Channel& min_channel)
 {
   odb::dbBlock* block = db_->getChip()->getBlock();
 
@@ -255,9 +270,9 @@ void MacroPlacer::blockMacroChannels()
 
     if (inst->getHalo() != nullptr) {
       const HardMacro::Halo inst_halo(inst->getHalo());
-      halo = inst_halo.flooredToChannel(min_channel_);
+      halo = inst_halo.flooredToChannel(min_channel);
     } else {
-      halo = halo.flooredToChannel(min_channel_);
+      halo = halo.flooredToChannel(min_channel);
     }
 
     HardMacro hard_macro(inst, halo);

@@ -34,6 +34,8 @@ class ScriptView : public GuiBackend
 {
  public:
   ScriptView(odb::dbDatabase* db, utl::Logger* logger);
+  // Hides the heat map it shows, as one of the map's viewers.
+  ~ScriptView() override;
 
   void redraw() override {}
   void pause(int /* timeout_ms */) override {}
@@ -55,8 +57,6 @@ class ScriptView : public GuiBackend
   // RendererControls, under its own lock.
   bool checkRendererControl(const std::string& path) override;
   void setRendererControl(const std::string& path, bool value) override;
-  bool isDrawingImage() override;
-  bool checkSharedRendererControl(const std::string& path) override;
 
   // The selection and highlight groups, by MainWindow's rules.
   void setSelected(const Selected& selection) override;
@@ -68,6 +68,8 @@ class ScriptView : public GuiBackend
   void clearHighlighted(int highlight_group) override;
   // The DRC viewer's category, kept by name as DRCWidget does.
   void selectMarkers(odb::dbMarkerCategory* markers) override;
+  // A map Gui drops is no longer shown, so no pointer to it is kept.
+  void unregisterHeatMap(HeatMapDataSource* heatmap) override;
 
   // Shared with the web viewer, so the browser's renderer toggles and Tcl's
   // agree.
@@ -96,10 +98,14 @@ class ScriptView : public GuiBackend
     std::vector<odb::dbTechLayer*> renderer_layers;
     // The markers the DRC viewer would show, if any.
     odb::dbMarkerCategory* markers = nullptr;
+    // The heat map whose control is on, if any.
+    HeatMapDataSource* heat_map = nullptr;
   };
   // The current controls with `overrides` (TileVisibility JSON keys or
   // display-control patterns) on top, leaving the controls as they were.
   Frame frame(const std::map<std::string, bool>& overrides = {});
+  // Once a frame's image is drawn: hides a heat map only its options showed.
+  void endImage();
 
   // While one lives, checkRendererControl answers from `controls` on this
   // thread only, so the renderers drawn into a saved image see its options
@@ -238,6 +244,13 @@ class ScriptView : public GuiBackend
   void watchBlockLocked();
   void forget();
   void forgetLocked();
+  HeatMapDataSource* activeHeatMapLocked(
+      const std::map<std::string, bool>& overrides);
+  // Gives the heat map that is shown the onShow/onHide Qt's renderer gives it.
+  void showHeatMapLocked(HeatMapDataSource* heat_map);
+  // Hides the shown heat map once the controls no longer pick it; never shows
+  // one before an image needs it.
+  void settleHeatMapLocked();
   void set(const std::string& name, bool selectable, bool value);
 
   odb::dbDatabase* db_;
@@ -250,6 +263,7 @@ class ScriptView : public GuiBackend
   SelectionSet selection_;
   HighlightSet highlights_;
   std::string marker_category_;
+  HeatMapDataSource* shown_heat_map_ = nullptr;
   std::vector<odb::dbChip*> watched_chips_;
   std::vector<odb::dbBlock*> watched_;
   std::vector<std::unique_ptr<MarkerWatcher>> marker_watchers_;

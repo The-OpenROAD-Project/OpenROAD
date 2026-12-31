@@ -18,10 +18,49 @@
 #include "odb/geom.h"
 
 namespace dpl {
+
+namespace {
+
+// Moves an edge direction the way the orientation moves the edge, by
+// transforming its outward normal.
+odb::dbMasterEdgeType::EdgeDir transformEdgeDir(
+    const odb::dbMasterEdgeType::EdgeDir dir,
+    const odb::dbOrientType orient)
+{
+  odb::Point normal;
+  switch (dir) {
+    case odb::dbMasterEdgeType::TOP:
+      normal = {0, 1};
+      break;
+    case odb::dbMasterEdgeType::RIGHT:
+      normal = {1, 0};
+      break;
+    case odb::dbMasterEdgeType::LEFT:
+      normal = {-1, 0};
+      break;
+    case odb::dbMasterEdgeType::BOTTOM:
+      normal = {0, -1};
+      break;
+  }
+  odb::dbTransform(orient).apply(normal);
+  if (normal.x() > 0) {
+    return odb::dbMasterEdgeType::RIGHT;
+  }
+  if (normal.x() < 0) {
+    return odb::dbMasterEdgeType::LEFT;
+  }
+  return normal.y() > 0 ? odb::dbMasterEdgeType::TOP
+                        : odb::dbMasterEdgeType::BOTTOM;
+}
+
+}  // namespace
+
 ////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////
-MasterEdge::MasterEdge(unsigned int type, const odb::Rect& box)
-    : edge_type_idx_(type), bbox_(box)
+MasterEdge::MasterEdge(unsigned int type,
+                       const odb::Rect& box,
+                       odb::dbMasterEdgeType::EdgeDir dir)
+    : edge_type_idx_(type), bbox_(box), dir_(dir)
 {
 }
 
@@ -32,6 +71,10 @@ unsigned int MasterEdge::getEdgeType() const
 const odb::Rect& MasterEdge::getBBox() const
 {
   return bbox_;
+}
+odb::dbMasterEdgeType::EdgeDir MasterEdge::getEdgeDir() const
+{
+  return dir_;
 }
 ////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////
@@ -71,7 +114,8 @@ void Master::addEdge(const MasterEdge& edge)
     transform.setOffset({-bbox.xMin(), -bbox.yMin()});
     odb::Rect rect = edge.getBBox();
     transform.apply(rect);
-    oriented_edges_[i].emplace_back(edge.getEdgeType(), rect);
+    oriented_edges_[i].emplace_back(
+        edge.getEdgeType(), rect, transformEdgeDir(edge.getEdgeDir(), orient));
   }
 }
 void Master::clearEdges()

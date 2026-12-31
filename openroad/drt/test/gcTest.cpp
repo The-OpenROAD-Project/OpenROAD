@@ -20,11 +20,14 @@
 #include "db/tech/frLookupTbl.h"
 #include "db/tech/frViaDef.h"
 #include "dr/FlexDR.h"
+#include "drt-global.h"
 #include "fixture.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "gc/FlexGC.h"
+#include "gc/GCOptions.h"
 #include "gtest/gtest.h"
+#include "makeGCOptions.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -34,10 +37,44 @@ using odb::dbTechLayerType;
 namespace drt {
 namespace {
 
+// The engine only sees these copies, so a field that is not mapped would
+// silently fall back to its default.
+TEST(GCOptionsTest, matches_router_configuration)
+{
+  RouterConfiguration router_cfg;
+  router_cfg.MTSAFEDIST = 11;
+  router_cfg.DRCSAFEDIST = 12;
+  router_cfg.TOP_ROUTING_LAYER = 13;
+  router_cfg.AUTO_TAPER_NDR_NETS = false;
+  router_cfg.USEMINSPACING_OBS = false;
+  router_cfg.REPAIR_PDN_LAYER_NUM = 14;
+  router_cfg.GC_IGNORE_PDN_LAYER_NUM = 15;
+
+  const drc::GCOptions same_margins = makeGCOptions(router_cfg);
+  EXPECT_EQ(same_margins.getExtDist(1), 11);
+  EXPECT_EQ(same_margins.getDrcDist(1), 12);
+  EXPECT_EQ(same_margins.top_routing_layer, 13);
+  EXPECT_FALSE(same_margins.auto_taper_ndr_nets);
+  EXPECT_FALSE(same_margins.use_min_spacing_obs);
+  EXPECT_EQ(same_margins.repair_pdn_layer_num, 14);
+  EXPECT_EQ(same_margins.ignore_pdn_layer_num, 15);
+
+  router_cfg.LAYER_MTSAFEDIST = {21, 22};
+  router_cfg.LAYER_DRCSAFEDIST = {31, 32};
+  const drc::GCOptions layer_margins = makeGCOptions(router_cfg);
+  EXPECT_EQ(layer_margins.ext_dist, 11);
+  EXPECT_EQ(layer_margins.drc_dist, 12);
+  EXPECT_EQ(layer_margins.getExtDist(1), 22);
+  EXPECT_EQ(layer_margins.getDrcDist(0), 31);
+}
+
 // Fixture for GC tests
 struct GCFixture : public Fixture
 {
-  GCFixture() : worker(design->getTech(), logger.get(), router_cfg.get()) {}
+  GCFixture()
+      : worker(design->getTech(), logger.get(), makeGCOptions(*router_cfg))
+  {
+  }
 
   void testMarker(frMarker* marker,
                   frLayerNum layer_num,
@@ -67,7 +104,7 @@ struct GCFixture : public Fixture
     worker.main();
   }
 
-  FlexGCWorker worker;
+  drc::FlexGCWorker worker;
 };
 
 template <typename T>
@@ -2467,6 +2504,31 @@ TEST_F(Fixture, boundary_merge_resets_ap_pathseg)
   w.end(design.get());
   seg = static_cast<frPathSeg*>(n1->getShapes().front().get());
   EXPECT_FALSE(seg->isApPathSeg());
+}
+
+TEST_F(GCFixture, fixed_only_layer_preserves_cross_net_and_mixed_checks)
+{
+  makeSpacingConstraint(2);
+  frNet* n1 = makeNet("n1");
+  frNet* n2 = makeNet("n2");
+
+  // Sub-min-width fixed-only macro pin on n1 (width 60 < 100): must not flag
+  // self min-width, but must still flag a spacing violation against routed n2.
+  auto [block, master] = makeMacro("PIN_ONLY");
+  makeMacroPin(block, "p", 0, 0, 60, 200, 2);
+  auto i1 = makeInst("i1", block, master);
+  auto* inst_term = i1->getInstTerms()[0].get();
+  inst_term->addToNet(n1);
+  n1->addInstTerm(inst_term);
+
+  makePathseg(n2, 2, {100, 100}, {300, 100});
+  runGC();
+
+  ASSERT_EQ(worker.getMarkers().size(), 1);
+  testMarker(worker.getMarkers()[0].get(),
+             2,
+             frConstraintTypeEnum::frcSpacingTablePrlConstraint,
+             odb::Rect(60, 50, 100, 150));
 }
 
 }  // namespace

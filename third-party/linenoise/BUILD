@@ -7,9 +7,7 @@ cc_library(
     name = "linenoise",
     srcs = ["linenoise.c"],
     hdrs = ["linenoise.h"],
-    # Exposes `linenoise.h` to dependents without the
-    # `third-party/linenoise/` path prefix, so they write
-    # `#include "linenoise.h"`.
     includes = ["."],
+    tags = ["no-lint"],
     visibility = ["//visibility:public"],
 )

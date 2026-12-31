@@ -193,28 +193,28 @@ Options coming soon.
 
 ```tcl
 set_level_shifter
-    [-domain domain] \
-    [-elements elements] \
-    [-exclude_elements exclude_elements] \
-    [-source source] \
-    [-sink sink] \
-    [-use_functional_equivalence use_functional_equivalence] \
-    [-applies_to applies_to] \
-    [-applies_to_boundary applies_to_boundary] \
-    [-rule rule] \
-    [-threshold threshold] \
-    [-no_shift] \
-    [-force_shift] \
-    [-location location] \
-    [-input_supply input_supply] \
-    [-output_supply output_supply] \
-    [-internal_supply internal_supply] \
-    [-name_prefix name_prefix] \
-    [-name_suffix name_suffix] \
-    [-instance instance] \
-    [-update] \
-    [-use_equivalence use_equivalence] \
-    name 
+    [-domain domain]
+    [-elements elements]
+    [-exclude_elements exclude_elements]
+    [-source source]
+    [-sink sink]
+    [-use_functional_equivalence use_functional_equivalence]
+    [-applies_to applies_to]
+    [-applies_to_boundary applies_to_boundary]
+    [-rule rule]
+    [-threshold threshold]
+    [-no_shift]
+    [-force_shift]
+    [-location location]
+    [-input_supply input_supply]
+    [-output_supply output_supply]
+    [-internal_supply internal_supply]
+    [-name_prefix name_prefix]
+    [-name_suffix name_suffix]
+    [-instance instance]
+    [-update]
+    [-use_equivalence use_equivalence]
+    name
 ```
 
 #### Options
@@ -250,8 +250,8 @@ This command sets the voltage of a power domain.
 
 ```tcl
 set_domain_voltage
-    [-domain domain] \
-    [-voltage voltage] 
+    [-domain domain]
+    [-voltage voltage]
 ```
 
 #### Options
@@ -267,10 +267,10 @@ This command sets the library cell used for level shifter.
 
 ```tcl
 set_level_shifter_cell
-    [-level_shifter level_shifter] \
-    [-cell_name cell_name] \
-    [-input_port input_port] \
-    [-output_port output_port] 
+    [-level_shifter level_shifter]
+    [-cell_name cell_name]
+    [-input_port input_port]
+    [-output_port output_port]
 ```
 
 #### Options

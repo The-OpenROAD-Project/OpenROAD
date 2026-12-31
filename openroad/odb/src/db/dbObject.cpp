@@ -536,7 +536,7 @@ std::string dbObject::getDebugName() const
 
 bool dbObject::isValid() const
 {
-  return getImpl()->isValid();
+  return getImpl()->isAllocated();
 }
 
 dbIStream& operator>>(dbIStream& stream, dbObjectType& type)

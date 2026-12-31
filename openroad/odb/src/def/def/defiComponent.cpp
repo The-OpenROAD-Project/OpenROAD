@@ -585,8 +585,13 @@ void defiComponent::clear()
   if (maxLayer_) {
     *(maxLayer_) = '\0';
   }
+  Fx_ = 0;
+  Fy_ = 0;
   Fori_ = 0;
   status_ = 0;
+  orient_ = 0;
+  x_ = 0;
+  y_ = 0;
   hasRegionName_ = 0;
   hasForeignName_ = 0;
   hasFori_ = 0;

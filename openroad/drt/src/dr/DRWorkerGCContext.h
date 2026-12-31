@@ -15,7 +15,7 @@ class FlexDRWorker;
 
 // Gives the checker access to a FlexDRWorker. A separate adapter keeps the
 // boost-serialized FlexDRWorker free of virtual functions.
-class DRWorkerGCContext : public GCRouteContext
+class DRWorkerGCContext : public drc::GCRouteContext
 {
  public:
   explicit DRWorkerGCContext(FlexDRWorker* worker) : worker_(worker) {}

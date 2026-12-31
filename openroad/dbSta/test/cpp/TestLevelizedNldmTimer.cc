@@ -51,6 +51,15 @@ class TestLevelizedNldmTimer : public tst::IntegratedFixture
   // Append a multi-level combinational chain with repeated cells and a
   // non-unate XOR2 gate between q1 and r2/D so template deduplication,
   // multi-input reconvergence, and non-unate arcs are all tested.
+  // Links without hierarchy.  The tests that call this edit the netlist
+  // through the flat nets alone, which a hierarchical design does not allow.
+  void readFlatDesign()
+  {
+    readVerilogAndSetup("TestDbSta_LevelsOfLogic.v",
+                        /* init_default_sdc */ true,
+                        /* hierarchy */ false);
+  }
+
   void appendMultiLevelChain()
   {
     odb::dbMaster* buf_m = db_->findMaster("BUF_X1");
@@ -201,7 +210,7 @@ class TestLevelizedNldmTimer : public tst::IntegratedFixture
 
 TEST_F(TestLevelizedNldmTimer, TemplateDeduplicationAndLumpedCapOpenStaParity)
 {
-  readVerilogAndSetup("TestDbSta_LevelsOfLogic.v");
+  readFlatDesign();
   appendMultiLevelChain();
   setTightClockPeriod(0.10e-9f);  // 100 ps -> forces negative WNS/TNS.
 
@@ -307,7 +316,7 @@ TEST_F(TestLevelizedNldmTimer, TemplateBilinearLookupMatchesGateTableModel)
 
 TEST_F(TestLevelizedNldmTimer, ConditionalTimingArcsAoi21Parity)
 {
-  readVerilogAndSetup("TestDbSta_LevelsOfLogic.v");
+  readFlatDesign();
 
   // AOI21_X1 in Nangate45 has multiple conditional ("when") timing arc sets
   // for A -> ZN with distinct NLDM LUTs; keying templates by TimingArc* must
@@ -346,7 +355,7 @@ TEST_F(TestLevelizedNldmTimer, ConditionalTimingArcsAoi21Parity)
 
 TEST_F(TestLevelizedNldmTimer, DisableTimingCaseAnalysisAndAnnotatedDelayParity)
 {
-  readVerilogAndSetup("TestDbSta_LevelsOfLogic.v");
+  readFlatDesign();
   appendMultiLevelChain();
   setTightClockPeriod(0.50e-9f);
 
@@ -409,7 +418,7 @@ TEST_F(TestLevelizedNldmTimer, DisableTimingCaseAnalysisAndAnnotatedDelayParity)
 
 TEST_F(TestLevelizedNldmTimer, PropagatedClockParity)
 {
-  readVerilogAndSetup("TestDbSta_LevelsOfLogic.v");
+  readFlatDesign();
   appendMultiLevelChain();
   Clock* clk = sta_->cmdMode()->sdc()->findClock("clk");
   ASSERT_NE(clk, nullptr);
@@ -425,7 +434,7 @@ TEST_F(TestLevelizedNldmTimer, PropagatedClockParity)
 
 TEST_F(TestLevelizedNldmTimer, MatchesOpenStaWithPiParasiticsCpu)
 {
-  readVerilogAndSetup("TestDbSta_LevelsOfLogic.v");
+  readFlatDesign();
   appendMultiLevelChain();
 
   const Scene* scene = sta_->cmdScene();
@@ -510,7 +519,7 @@ TEST_F(TestLevelizedNldmTimer, EdgeCasesAndErrorHandling)
 
 TEST_F(TestLevelizedNldmTimer, ConcurrentConstQueriesThreadSafety)
 {
-  readVerilogAndSetup("TestDbSta_LevelsOfLogic.v");
+  readFlatDesign();
   appendMultiLevelChain();
   setTightClockPeriod(0.10e-9f);
 
@@ -591,7 +600,7 @@ TEST_F(TestLevelizedNldmTimer, CpuGpuParity)
                     "levelized_nldm_timer_gpu_test for CUDA parity.";
   }
 
-  readVerilogAndSetup("TestDbSta_LevelsOfLogic.v");
+  readFlatDesign();
   appendMultiLevelChain();
   setTightClockPeriod(0.10e-9f);
 

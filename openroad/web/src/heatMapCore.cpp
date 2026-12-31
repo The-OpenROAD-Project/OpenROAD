@@ -30,7 +30,6 @@
 #include "heatMapRenderer.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
-#include "odb/dbBlockCallBackObj.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
@@ -931,6 +930,27 @@ void HeatMapDataSource::onShow()
   }
 }
 
+void HeatMapDataSource::show()
+{
+  const std::scoped_lock lock(viewers_mutex_);
+  ++viewers_;
+  if (viewers_ == 1) {
+    onShow();
+  }
+}
+
+void HeatMapDataSource::hide()
+{
+  const std::scoped_lock lock(viewers_mutex_);
+  if (viewers_ == 0) {
+    return;
+  }
+  --viewers_;
+  if (viewers_ == 0) {
+    onHide();
+  }
+}
+
 void HeatMapDataSource::onHide()
 {
   if (destroyMapOnNotVisible()) {
@@ -1440,49 +1460,6 @@ void registerBuiltinHeatMapSources(sta::dbSta* sta, utl::Logger* logger)
   }
 }
 
-void HeatMapDataSource::drawMap(Painter& painter)
-{
-  for (const auto& map_point :
-       getVisibleMap(painter.getBounds(), painter.getPixelsPerDBU())) {
-    painter.setPen(map_point.color, true);
-    painter.setBrush(map_point.color);
-    painter.drawRect(map_point.rect);
-
-    if (getShowNumbers()) {
-      const int x = map_point.rect.xCenter();
-      const int y = map_point.rect.yCenter();
-      const Painter::Anchor text_anchor = Painter::Anchor::kCenter;
-      const double text_rect_margin = 0.8;
-
-      const std::string text = formatValue(map_point.value, false);
-      const odb::Rect text_bound
-          = painter.stringBoundaries(x, y, text_anchor, text);
-      if (text_bound.dx() < text_rect_margin * map_point.rect.dx()
-          && text_bound.dy() < text_rect_margin * map_point.rect.dy()) {
-        painter.setPen(Painter::kWhite, true);
-        painter.drawString(x, y, text_anchor, text);
-      }
-    }
-  }
-
-  if (getShowLegend()) {
-    std::vector<std::pair<int, std::string>> legend;
-    for (const auto& [color_index, color_value] : getLegendValues()) {
-      legend.emplace_back(color_index, formatValue(color_value, true));
-    }
-    getColorGenerator().drawLegend(painter, legend);
-  }
-}
-
-void HeatMapDataSource::drawMapForImage(Painter& painter)
-{
-  setIssueRedraw(false);
-  destroyMap();
-  drawMap(painter);
-  destroyMap();
-  setIssueRedraw(true);
-}
-
 // Internal: reachable only through makeHeatMapRenderer below.
 namespace {
 
@@ -1498,33 +1475,35 @@ class HeatMapRenderer : public Renderer
                       {""});
   }
 
+  // Also runs from ~HeatMapDataSource, through its unregister callback, where
+  // hide() reaches only the base's onHide.
+  ~HeatMapRenderer() override
+  {
+    if (!first_paint_) {
+      datasource_.hide();
+    }
+  }
+
   const char* getDisplayControlGroupName() override { return kHeatMapGroup; }
 
-  // In a saved image, the map the shared controls show is painted as a
-  // browser's paint would, so its show/hide state and the callbacks that keep
-  // it current follow those controls, and it is reused from image to image.
-  // One only the image turns on is built for the image alone
-  // (drawMapForImage), leaving that state as it was.
   void drawObjects(Painter& painter) override
   {
-    Gui* gui = Gui::get();
-    if (!gui->isDrawingImage()) {
-      drawShared(painter);
-      return;
-    }
-    const std::string path = displayControlPath(datasource_.getName());
-    const bool in_image = gui->checkRendererControl(path);
-    if (gui->checkSharedRendererControl(path)) {
-      if (in_image) {
-        drawShared(painter);
+    if (!checkDisplayControl(datasource_.getName())) {
+      if (!first_paint_) {
+        first_paint_ = true;
+        datasource_.hide();
       }
       return;
     }
-    // Off in the shared controls: hides it if it was shown, draws nothing.
-    drawShared(painter);
-    if (in_image) {
-      datasource_.drawMapForImage(painter);
+
+    if (first_paint_) {
+      first_paint_ = false;
+      datasource_.ensureMap();
+      datasource_.show();
     }
+
+    paintHeatMap(datasource_, painter);
+    paintHeatMapLegend(datasource_, painter);
   }
 
   std::string getSettingsGroupName() override
@@ -1554,69 +1533,52 @@ class HeatMapRenderer : public Renderer
   }
 
  private:
-  // As the shared controls say: shows or hides the map, and paints it if
-  // shown.
-  void drawShared(Painter& painter)
-  {
-    if (!Gui::get()->checkSharedRendererControl(
-            displayControlPath(datasource_.getName()))) {
-      if (!first_paint_) {
-        first_paint_ = true;
-        datasource_.onHide();
-      }
-      return;
-    }
-
-    // A design read since it was last shown is shown again, so the map's
-    // callbacks move to the new block.  The new chip or block can sit at the
-    // old one's address, so a destroyed block is told by its watcher.
-    odb::dbChip* chip = datasource_.getChip();
-    odb::dbBlock* block = datasource_.getBlock();
-    const bool new_design
-        = shown_
-          && (shown_chip_ != chip || shown_block_ != block
-              || (shown_block_ != nullptr && !shown_block_watcher_.hasOwner()));
-    if (first_paint_ || new_design) {
-      if (!first_paint_) {
-        datasource_.onHide();
-      }
-      first_paint_ = false;
-      watchShown(chip, block);
-      if (new_design) {
-        datasource_.markMapStale();
-      }
-      datasource_.ensureMap();
-      datasource_.onShow();
-    }
-
-    datasource_.drawMap(painter);
-  }
-
-  void watchShown(odb::dbChip* chip, odb::dbBlock* block)
-  {
-    shown_ = true;
-    shown_chip_ = chip;
-    shown_block_ = block;
-    shown_block_watcher_.removeOwner();
-    if (block != nullptr) {
-      shown_block_watcher_.addOwner(block);
-    }
-  }
-
   HeatMapDataSource& datasource_;
   bool first_paint_;
-  // The chip and block the map was last shown on, a null chip included; the
-  // watcher loses its owner when the block is destroyed.
-  bool shown_ = false;
-  odb::dbChip* shown_chip_ = nullptr;
-  odb::dbBlock* shown_block_ = nullptr;
-  odb::dbBlockCallBackObj shown_block_watcher_;
 
   static constexpr char kDatasourcePrefix[] = "data#";
   static constexpr char kGroupnamePrefix[] = "HeatMap#";
 };
 
 }  // namespace
+
+void paintHeatMap(HeatMapDataSource& source, Painter& painter)
+{
+  for (const auto& map_point :
+       source.getVisibleMap(painter.getBounds(), painter.getPixelsPerDBU())) {
+    painter.setPen(map_point.color, true);
+    painter.setBrush(map_point.color);
+    painter.drawRect(map_point.rect);
+
+    if (source.getShowNumbers()) {
+      const int x = map_point.rect.xCenter();
+      const int y = map_point.rect.yCenter();
+      const Painter::Anchor text_anchor = Painter::Anchor::kCenter;
+      const double text_rect_margin = 0.8;
+
+      const std::string text = source.formatValue(map_point.value, false);
+      const odb::Rect text_bound
+          = painter.stringBoundaries(x, y, text_anchor, text);
+      if (text_bound.dx() < text_rect_margin * map_point.rect.dx()
+          && text_bound.dy() < text_rect_margin * map_point.rect.dy()) {
+        painter.setPen(Painter::kWhite, true);
+        painter.drawString(x, y, text_anchor, text);
+      }
+    }
+  }
+}
+
+void paintHeatMapLegend(HeatMapDataSource& source, Painter& painter)
+{
+  if (!source.getShowLegend()) {
+    return;
+  }
+  std::vector<std::pair<int, std::string>> legend;
+  for (const auto& [color_index, color_value] : source.getLegendValues()) {
+    legend.emplace_back(color_index, source.formatValue(color_value, true));
+  }
+  source.getColorGenerator().drawLegend(painter, legend);
+}
 
 std::unique_ptr<Renderer> makeHeatMapRenderer(HeatMapDataSource& datasource)
 {

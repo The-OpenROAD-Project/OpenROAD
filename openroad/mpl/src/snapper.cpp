@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <iterator>
 #include <numeric>
 #include <set>
@@ -158,15 +159,12 @@ int Snapper::computeSiteSearchWindow(const odb::dbTechLayerDir& direction) const
 
   int sites_per_period = 1;
   if (!layers_data_list.empty()) {
-    odb::dbTrackGrid* track_grid = layers_data_list[0].track_grid;
-    const int pattern_count = direction == odb::dbTechLayerDir::VERTICAL
-                                  ? track_grid->getNumGridPatternsX()
-                                  : track_grid->getNumGridPatternsY();
+    const std::vector<odb::dbTrackGrid::Pattern> patterns
+        = layers_data_list[0].track_grid->getGridPatterns(direction);
 
     // A grid without patterns in this direction keeps the one-site period.
-    for (int i = 0; i < pattern_count; i++) {
-      const int step = getTrackGridPattern(track_grid, i, direction).step;
-      const int period = std::lcm(pitch, step) / pitch;
+    for (size_t i = 0; i < patterns.size(); i++) {
+      const int period = std::lcm(pitch, patterns[i].step) / pitch;
       sites_per_period = i == 0 ? period : std::min(sites_per_period, period);
     }
   }
@@ -500,22 +498,6 @@ int Snapper::getPinOffset(odb::dbITerm* pin,
   }
 
   return pin_offset;
-}
-
-Snapper::GridPattern Snapper::getTrackGridPattern(
-    odb::dbTrackGrid* track_grid,
-    const int pattern_idx,
-    const odb::dbTechLayerDir& target_direction)
-{
-  GridPattern pattern;
-  if (target_direction == odb::dbTechLayerDir::VERTICAL) {
-    track_grid->getGridPatternX(
-        pattern_idx, pattern.origin, pattern.count, pattern.step);
-  } else {
-    track_grid->getGridPatternY(
-        pattern_idx, pattern.origin, pattern.count, pattern.step);
-  }
-  return pattern;
 }
 
 void Snapper::attemptSnapToExtraPatterns(

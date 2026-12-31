@@ -4,7 +4,6 @@
 #include "image_overlays.h"
 
 #include <algorithm>
-#include <set>
 #include <utility>
 #include <vector>
 
@@ -13,6 +12,7 @@
 #include "script_view.h"
 #include "tile_generator.h"
 #include "web/core.h"
+#include "web/heatMap.h"
 
 namespace web {
 
@@ -20,20 +20,35 @@ ImageOverlays buildImageOverlays(ScriptView::Frame frame)
 {
   ImageOverlays overlays;
 
+  // HeatMapRenderer::drawObjects, the bins first, under everything else.
+  if (frame.heat_map != nullptr) {
+    overlays.passes.emplace_back([heat_map = frame.heat_map](Painter& painter) {
+      heat_map->ensureMap();
+      paintHeatMap(*heat_map, painter);
+    });
+    overlays.legends.emplace_back(
+        [heat_map = frame.heat_map](Painter& painter) {
+          paintHeatMapLegend(*heat_map, painter);
+        });
+  }
+
   // RenderThread::draw: the renderers' drawLayer for each visible layer, then
   // their drawObjects, under the selection, each judging its own controls by
   // the image's options.  Unlike Qt, every drawLayer lands above all the
-  // layers' shapes.  With a Qt window open, Qt draws them instead.
+  // layers' shapes.  The heat maps' renderers are left out: the image's heat
+  // map is drawn above.  With a Qt window open, Qt draws the renderers.
   if (frame.draw_renderers) {
     overlays.passes.emplace_back(
         [controls = std::move(frame.renderer_controls),
          layers = std::move(frame.renderer_layers)](Painter& painter) {
           const ScriptView::ImageRendererControls scope(controls.get());
           Gui* gui = Gui::get();
-          // A console session gets no MainWindow::setBlock: bring the heat maps
-          // onto the design loaded since.
-          gui->getHeatMaps();
-          const std::set<Renderer*>& renderers = gui->renderers();
+          std::vector<Renderer*> renderers;
+          for (Renderer* renderer : gui->renderers()) {
+            if (!gui->isHeatMapRenderer(renderer)) {
+              renderers.push_back(renderer);
+            }
+          }
           for (odb::dbTechLayer* layer : layers) {
             for (Renderer* renderer : renderers) {
               painter.saveState();

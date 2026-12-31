@@ -1,0 +1,32 @@
+VERSION 5.8 ;
+BUSBITCHARS "[]" ;
+DIVIDERCHAR "/" ;
+UNITS
+    DATABASE MICRONS 4000 ;
+END UNITS
+
+MACRO block
+  FOREIGN block 0 0 ;
+  CLASS BLOCK ;
+  SIZE 10 BY 10 ;
+  SYMMETRY X ;
+  PIN a
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    PORT
+      LAYER M3 ;
+        RECT  1.98 0 1.998 0.037 ;
+    END
+  END a
+  PIN b
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    PORT
+      LAYER M5 ;
+        RECT  6 0 6.024 0.084 ;
+    END
+  END b
+  OBS
+  END
+END block
+END LIBRARY

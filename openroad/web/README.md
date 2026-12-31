@@ -197,16 +197,17 @@ pixels; larger requests are clamped automatically.
 
 With no Qt window open, `-web` draws what the `gui::set_display_controls`
 calls have chosen, with the same paths and defaults as the Qt display controls,
-and over it the registered renderers (the heat maps among them: each
-renderer's `drawLayer` for every visible layer, then its `drawObjects`), the
-DRC markers of `gui::select_marker_category`, then the selection and highlight
+and over it the heat map whose `Heat Maps/*` control is on (with its legend
+when `gui::set_heatmap <map> ShowLegend 1`), the other registered renderers
+(each one's `drawLayer` for every visible layer, then its `drawObjects`), the
+DRC markers of `gui::select_marker_category`, and the selection and highlight
 groups from `select`, as the Qt GUI does. That is how one script, such as
 ORFS's `save_images.tcl`, can save the same views with either renderer.
 Unlike the Qt GUI, which draws a renderer's `drawLayer` with its layer, `-web`
 draws every `drawLayer` over all the layers' shapes, and it calls `drawLayer`
 only for the layers of the top block and its child blocks, not for those of
-3DBlox chiplets. With a Qt window open, Qt draws the renderers, and `-web`
-draws none of them.
+3DBlox chiplets. With a Qt window open, Qt draws those renderers, and `-web`
+draws only the heat map.
 
 The image is opaque: it is painted on the `Misc/Background` color a script has
 set, else on the Background color of the browser that last synced its display
@@ -221,12 +222,11 @@ boolean (`true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off`); any other value is
 an error. The key is either one of the visibility fields below or a display
 control path such as `Nets/Power` or `Instances/*`, matched the way
 `gui::set_display_controls` matches it. Any other key is an error.
-A path may name a renderer's control, such as
-`{{Heat Maps/Placement Density} true}`; as with
-`gui::set_display_controls`, turning one heat map on turns the others off,
-and the shared controls are left as they were. A heat map that only the
-image turns on is built for that image from the current design. With a Qt
-window open, renderer controls are ignored with a warning (WEB-0135).
+A path may also name a renderer's control, such as
+`{{Heat Maps/Placement Density} true}`. It holds for this image only, by the
+rules of `gui::set_display_controls`, and leaves the shared controls as they
+were. With a Qt window open, the controls of renderers other than heat maps
+are ignored with a warning (WEB-0135).
 
 | Key | Default | Description |
 | --- | ------- | ----------- |
@@ -267,10 +267,12 @@ off. One "Hierarchy view" checkbox in Display Controls turns on whichever
 overlay goes with the source the tab is showing; the two flags above are how the
 headless `save_image` path asks for either one directly.
 
-Turning that checkbox on loads the tree of the source the tab is showing, so it
-paints without anyone pressing Update. It is the one control a new session does
-not inherit: it always starts off, since a restored "on" would tick a box over a
-layout with nothing painted on it.
+The tab loads the tree of the source it is showing the first time it is on
+screen, as the Qt browser does; turning that checkbox on loads it as well while
+the tab is hidden, so the coloring paints without anyone pressing Update. The
+checkbox is the one control a new session does not inherit: it always starts
+off, since a restored "on" would tick a box over a layout with nothing painted
+on it.
 
 #### Examples
 
@@ -291,23 +293,17 @@ save_image -web -resolution 0.1 layout.png
 save_image -web -area {0 0 100 100} -width 2048 region.png
 
 # Hide routing and power nets
-save_image -web -display_option {routing false} \
-                -display_option {net_power false} \
-                layout.png
+save_image -web -display_option {routing false} -display_option {net_power false} layout.png
 
 # The same, by display-control paths
-save_image -web -display_option {{Shape Types/Routing/*} false} \
-                -display_option {Nets/Power false} \
-                layout.png
+save_image -web -display_option {{Shape Types/Routing/*} false} -display_option {Nets/Power false} layout.png
 
 # Save with RUDY congestion heatmap overlay
 save_image -web -display_option {rudy true} layout_rudy.png
 
 # Plot the instance groups, here MPL's clustering (one color per group)
 rtl_macro_placer -keep_clustering_data
-save_image -web -width 1200 \
-                -display_option {cluster_view true} \
-                clusters.png
+save_image -web -width 1200 -display_option {cluster_view true} clusters.png
 
 # Save with global routing congestion heatmap overlay
 save_image -web -display_option {routing_congestion true} layout_congestion.png
@@ -385,9 +381,7 @@ save_animated_gif -add -resolution 0.1
 save_animated_gif -end
 
 # Zoom in on a region and show only routing
-save_animated_gif -add -area {0 0 100 100} \
-                       -display_option {stdcells false} \
-                       -display_option {routing true}
+save_animated_gif -add -area {0 0 100 100} -display_option {stdcells false} -display_option {routing true}
 ```
 
 ### Save Report
@@ -657,22 +651,14 @@ remove_menu_item
 
 ```tcl
 # A button that reports the current worst slack
-create_toolbar_button -text "Worst slack" \
-                      -script {report_worst_slack} \
-                      -icon "⏱" \
-                      -tooltip "Report the worst setup slack" \
-                      -echo
+create_toolbar_button -text "Worst slack" -script {report_worst_slack} -icon "⏱" -tooltip "Report the worst setup slack" -echo
 
 # A two-state button, running one script when switched on and another off
-create_toolbar_button -name drt_debug -text "DRT maze" -toggle \
-                      -script {set_debug_level DRT maze 1} \
-                      -script_off {set_debug_level DRT maze 0}
+create_toolbar_button -name drt_debug -text "DRT maze" -toggle -script {set_debug_level DRT maze 1} -script_off {set_debug_level DRT maze 0}
 remove_toolbar_button drt_debug
 
 # A menu item under a submenu of its own
-create_menu_item -name checkpoint -path "Flow/Checkpoints" \
-                 -text "Write DB..." -shortcut "Ctrl+S" \
-                 -script {write_db checkpoint.odb}
+create_menu_item -name checkpoint -path "Flow/Checkpoints" -text "Write DB..." -shortcut "Ctrl+S" -script {write_db checkpoint.odb}
 remove_menu_item checkpoint
 ```
 

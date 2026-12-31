@@ -222,6 +222,19 @@ bool operator<(const std::vector<float>& a, const std::vector<float>& b)
   return true;
 }
 
+bool operator<=(const std::vector<float>& a, const std::vector<float>& b)
+{
+  assert(a.size() == b.size());
+  auto a_iter = a.begin();
+  auto b_iter = b.begin();
+  while (a_iter != a.end()) {
+    if ((*a_iter++) > (*b_iter++)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool operator==(const std::vector<float>& a, const std::vector<float>& b)
 {
   return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin());
@@ -232,7 +245,7 @@ bool operator<=(const Matrix<float>& a, const Matrix<float>& b)
   const int num_dim
       = std::min(static_cast<int>(a.size()), static_cast<int>(b.size()));
   for (int dim = 0; dim < num_dim; dim++) {
-    if ((a[dim] < b[dim]) || (a[dim] == b[dim])) {
+    if (a[dim] <= b[dim]) {
       continue;
     }
     return false;
