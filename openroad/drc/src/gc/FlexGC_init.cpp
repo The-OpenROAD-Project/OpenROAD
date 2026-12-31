@@ -55,16 +55,17 @@ OwnerInfo makeOwnerInfo(frBlockObject* owner)
     case frcNet: {
       const auto net = static_cast<frNet*>(owner);
       info.is_supply = net->getType().isSupply();
-      info.is_supply_net = info.is_supply;
       info.is_special_net = net->isSpecial();
       info.ndr = net->getNondefaultRule();
       break;
     }
     case frcInstTerm:
+      info.is_pin = true;
       info.is_supply
           = static_cast<frInstTerm*>(owner)->getTerm()->getType().isSupply();
       break;
     case frcBTerm:
+      info.is_pin = true;
       info.is_supply = static_cast<frBTerm*>(owner)->getType().isSupply();
       break;
     case frcInstBlockage: {

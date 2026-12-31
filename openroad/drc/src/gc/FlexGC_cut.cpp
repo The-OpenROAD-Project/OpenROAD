@@ -367,7 +367,8 @@ namespace {
 
 inline bool isSupplyVia(gcRect* rect)
 {
-  return rect->isFixed() && rect->hasNet() && rect->getNet()->isSupplyNet();
+  return rect->isFixed() && rect->hasNet() && rect->getNet()->isSupply()
+         && !rect->getNet()->isPin();
 }
 
 inline bool isSkipVia(gcRect* rect, const GCOptions& options)
@@ -673,7 +674,7 @@ void FlexGCWorker::Impl::checkMetalWidthViaTable()
       }
       for (auto& net : getNets()) {
         // There is no need to check vias in nets we don't route
-        if (net->isSpecialNet() || net->isSupplyNet()) {
+        if (net->isSpecialNet() || (net->isSupply() && !net->isPin())) {
           continue;
         }
         for (auto& pin : net->getPins(i)) {

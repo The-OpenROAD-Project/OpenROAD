@@ -20,10 +20,11 @@ struct OwnerInfo
   // every other owner.
   int design_rule_width = -1;
   int min_spacing = -1;
-  // A supply net, or a supply instance or block terminal.
+  // An instance or block terminal.
+  bool is_pin = false;
+  // A supply net or pin.
   bool is_supply = false;
-  // A net that is a supply net, or a special net.
-  bool is_supply_net = false;
+  // A special net.
   bool is_special_net = false;
   // The net's nondefault rule, or null.
   // TODO: temporary. PR 12 of the DRC separation replaces it with drc's own

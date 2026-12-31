@@ -167,7 +167,7 @@ class gcNet : public gcBlockObject
   frCoord getDesignRuleWidth() const { return owner_info_.design_rule_width; }
   frCoord getMinSpacing() const { return owner_info_.min_spacing; }
   bool isSupply() const { return owner_info_.is_supply; }
-  bool isSupplyNet() const { return owner_info_.is_supply_net; }
+  bool isPin() const { return owner_info_.is_pin; }
   bool isSpecialNet() const { return owner_info_.is_special_net; }
   const frNonDefaultRule* getNondefaultRule() const { return owner_info_.ndr; }
   // others
