@@ -326,11 +326,17 @@ proc make_die_helper { key_array } {
     } else {
       set aspect_ratio 1.0
     }
+    set site "NULL"
+    set row_parity "NONE"
+    if { [info exists keys(-site)] } {
+      lassign [ifp::parse_row_params keys] site _ _ row_parity
+    }
     ifp::make_die_util $util $aspect_ratio \
       [ord::microns_to_dbu $core_sp_bottom] \
       [ord::microns_to_dbu $core_sp_top] \
       [ord::microns_to_dbu $core_sp_left] \
-      [ord::microns_to_dbu $core_sp_right]
+      [ord::microns_to_dbu $core_sp_right] \
+      $site $row_parity
     return
   }
 

@@ -39,7 +39,6 @@ cc_library(
     includes = ["include"],
 )
 
-# Internals, exposed to the unit tests.
 cc_library(
     name = "core",
     srcs = [
@@ -77,7 +76,6 @@ cc_library(
     ],
 )
 
-# Process stack and its ITF reader.
 cc_library(
     name = "stack",
     srcs = [
@@ -91,7 +89,6 @@ cc_library(
     includes = ["include"],
 )
 
-# The state behind the Tcl commands.
 cc_library(
     name = "net_window",
     srcs = [
@@ -174,8 +171,6 @@ python_wrap_cc(
     swig_includes = ["src"],
 )
 
-# Compiled into //:_openroad.so with the other Python modules, so that it
-# shares the session the Tcl commands use.
 python_wrap_library(
     name = "py_wrap",
     deps = [

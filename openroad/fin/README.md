@@ -35,7 +35,7 @@ The rules `json` file controls fill and you can see an example
 
 The schema for the `json` is:
 
-```json
+```json5
 {
   "layers": {
     "<group_name>": {
@@ -56,7 +56,8 @@ The schema for the `json` is:
         "space_to_fill": "<real: spacing between fills in microns>",
         "space_to_non_fill": "<real: spacing to non-fill shapes in microns>"
       }
-    }, ...
+    },
+    // ...
   }
 }
 ```

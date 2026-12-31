@@ -23,20 +23,20 @@ void frAccessPoint::addViaDef(const frViaDef* in)
 template <class Archive>
 void frAccessPoint::serialize(Archive& ar, const unsigned int version)
 {
-  (ar) & boost::serialization::base_object<frBlockObject>(*this);
-  (ar) & point_;
-  (ar) & layerNum_;
-  (ar) & accesses_;
-  (ar) & typeL_;
-  (ar) & typeH_;
-  (ar) & pathSegs_;
+  ar& boost::serialization::base_object<frBlockObject>(*this);
+  ar & point_;
+  ar & layerNum_;
+  ar & accesses_;
+  ar & typeL_;
+  ar & typeH_;
+  ar & pathSegs_;
   if (is_loading(ar)) {
     int outSz = 0;
-    (ar) & outSz;
+    ar & outSz;
     for (int i = 0; i < outSz; i++) {
       viaDefs_.emplace_back();
       int inSz = 0;
-      (ar) & inSz;
+      ar & inSz;
       while (inSz--) {
         const frViaDef* vd;
         serializeViaDef(ar, vd);
@@ -45,10 +45,10 @@ void frAccessPoint::serialize(Archive& ar, const unsigned int version)
     }
   } else {
     int sz = viaDefs_.size();
-    (ar) & sz;
+    ar & sz;
     for (const auto& col : viaDefs_) {
       sz = col.size();
-      (ar) & sz;
+      ar & sz;
       for (auto vd : col) {
         serializeViaDef(ar, vd);
       }
@@ -58,8 +58,8 @@ void frAccessPoint::serialize(Archive& ar, const unsigned int version)
 template <class Archive>
 void frPinAccess::serialize(Archive& ar, const unsigned int version)
 {
-  (ar) & boost::serialization::base_object<frBlockObject>(*this);
-  (ar) & aps_;
+  ar& boost::serialization::base_object<frBlockObject>(*this);
+  ar & aps_;
   for (const auto& ap : aps_) {
     ap->addToPinAccess(this);
   }

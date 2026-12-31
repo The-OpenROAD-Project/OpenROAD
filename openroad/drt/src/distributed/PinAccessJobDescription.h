@@ -35,9 +35,9 @@ class PinAccessJobDescription : public dst::JobDescription
   template <class Archive>
   void serialize(Archive& ar, const unsigned int version)
   {
-    (ar) & boost::serialization::base_object<dst::JobDescription>(*this);
-    (ar) & path_;
-    (ar) & type_;
+    ar& boost::serialization::base_object<dst::JobDescription>(*this);
+    ar & path_;
+    ar & type_;
   }
   friend class boost::serialization::access;
 };

@@ -126,9 +126,12 @@ Rect dbMPin::getBBox() const
 {
   Rect bbox;
   bbox.mergeInit();
-  for (dbBox* box : getGeometry()) {
-    Rect rect = box->getBox();
+  for (dbBox* box : getGeometry(false)) {
+    const Rect rect = box->getBox();
     bbox.merge(rect);
+  }
+  for (dbPolygon* poly : getPolygonGeometry()) {
+    bbox.merge(poly->getPolygon().getEnclosingRect());
   }
   return bbox;
 }

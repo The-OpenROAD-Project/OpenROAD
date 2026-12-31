@@ -463,7 +463,7 @@ void dbWire::getSegment(int segment_id, dbShape& shape) const
   const _dbWire* wire = impl(this);
   dbTechLayer* layer = nullptr;
 
-  int width = 0;
+  const dbTechLayerRule* rule = nullptr;
   bool found_width = false;
   bool default_width = false;
 
@@ -498,14 +498,10 @@ decode_loop:
 
           if (opcode & WOP_BLOCK_RULE) {
             dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
-            dbTechLayerRule* rule
-                = dbTechLayerRule::getTechLayerRule(block, wire->data_[idx]);
-            width = rule->getWidth();
+            rule = dbTechLayerRule::getTechLayerRule(block, wire->data_[idx]);
           } else {
             dbTech* tech = getDb()->getTech();
-            dbTechLayerRule* rule
-                = dbTechLayerRule::getTechLayerRule(tech, wire->data_[idx]);
-            width = rule->getWidth();
+            rule = dbTechLayerRule::getTechLayerRule(tech, wire->data_[idx]);
           }
         }
 
@@ -624,14 +620,10 @@ decode_loop:
         found_width = true;
         if (opcode & WOP_BLOCK_RULE) {
           dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
-          dbTechLayerRule* rule
-              = dbTechLayerRule::getTechLayerRule(block, wire->data_[idx]);
-          width = rule->getWidth();
+          rule = dbTechLayerRule::getTechLayerRule(block, wire->data_[idx]);
         } else {
           dbTech* tech = getDb()->getTech();
-          dbTechLayerRule* rule
-              = dbTechLayerRule::getTechLayerRule(tech, wire->data_[idx]);
-          width = rule->getWidth();
+          rule = dbTechLayerRule::getTechLayerRule(tech, wire->data_[idx]);
         }
         --idx;
         break;
@@ -673,6 +665,14 @@ decode_loop:
     }
   }
 
+  // The rule op names the rule of the path's first layer. The segment
+  // takes the same non-default rule's width for its own layer, or the
+  // layer's own where the rule has none.
+  if (!default_width) {
+    rule = rule->getNonDefaultRule()->getLayerRule(layer);
+    default_width = rule == nullptr;
+  }
+
   int dw;
   int default_ext;
 
@@ -690,197 +690,7 @@ decode_loop:
     }
 
   } else {
-    dw = width / 2;
-    default_ext = dw;
-  }
-
-  shape.setSegment(prev[0],
-                   prev[1],
-                   prev_ext,
-                   has_prev_ext,
-                   cur[0],
-                   cur[1],
-                   cur_ext,
-                   has_cur_ext,
-                   dw,
-                   default_ext,
-                   layer);
-}
-
-//
-// This version is optimized for the extraction code, where the layer is already
-// known
-//
-void dbWire::getSegment(int segment_id,
-                        dbTechLayer* layer,
-                        dbShape& shape) const
-{
-  const _dbWire* wire = impl(this);
-  assert(layer);
-
-  int width = 0;
-  bool found_width = false;
-  bool default_width = false;
-
-  int idx = segment_id;
-  int state = 0;
-  unsigned char opcode;
-  int input;
-
-  int cur[3];
-  int prev[3];
-  int cur_ext = 0;
-  int prev_ext = 0;
-  bool has_prev_ext = false;
-  bool has_cur_ext = false;
-  bool ignore_ext = false;
-
-decode_loop:
-  {
-    assert(idx >= 0);
-    opcode = wire->opcodes_[idx];
-
-    const WireOp wire_op = static_cast<WireOp>(opcode & WOP_OPCODE_MASK);
-    switch (wire_op) {
-      case kJunction:
-        idx = wire->data_[idx];
-        ignore_ext = true;
-        goto decode_loop;
-
-      case kRule:
-        if (!found_width) {
-          found_width = true;
-
-          if (opcode & WOP_BLOCK_RULE) {
-            dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
-            dbTechLayerRule* rule
-                = dbTechLayerRule::getTechLayerRule(block, wire->data_[idx]);
-            width = rule->getWidth();
-          } else {
-            dbTech* tech = getDb()->getTech();
-            dbTechLayerRule* rule
-                = dbTechLayerRule::getTechLayerRule(tech, wire->data_[idx]);
-            width = rule->getWidth();
-          }
-        }
-
-        break;
-
-      case kX:
-        input = XInput;
-        goto state_machine_update;
-
-      case kY:
-        input = YInput;
-        goto state_machine_update;
-
-      case kColinear:
-        input = CInput;
-        goto state_machine_update;
-
-      case kPath:
-      case kShort:
-      case kVia:
-      case kTechVia:
-      case kIterm:
-      case kBterm:
-      case kOperand:
-      case kProperty:
-      case kVwire:
-      case kRect:
-      case kNop:
-      case kColor:
-      case kViaColor: {
-        utl::Logger* logger = getImpl()->getLogger();
-        logger->error(
-            utl::ODB, 1114, "Unexpected {} in dbWire::getSegment", wire_op);
-        break;
-      }
-    }
-
-    --idx;
-    goto decode_loop;
-
-  state_machine_update:
-    {
-      if (state == 0) {
-        if (opcode & WOP_DEFAULT_WIDTH) {
-          found_width = true;
-          default_width = true;
-        }
-
-        if (opcode & WOP_EXTENSION) {
-          prev_ext = wire->data_[idx + 1];
-          has_prev_ext = true;
-        }
-      } else if ((state <= 3) && ((opcode & WOP_EXTENSION) && !ignore_ext)) {
-        const WireOp wire_op = static_cast<WireOp>(opcode & WOP_OPCODE_MASK);
-        cur_ext
-            = wire_op == kColinear ? wire->data_[idx] : wire->data_[idx + 1];
-        has_cur_ext = true;
-      }
-
-      int value = wire->data_[idx];
-      cur[curCoord[state][input]] = value;
-      prev[prevCoord[state][input]] = value;
-      state = nextState[state][input];
-      --idx;
-
-      if (state < 13) {
-        goto decode_loop;
-      }
-    }
-  }
-
-  while (!found_width) {
-    assert(idx >= 0);
-    opcode = wire->opcodes_[idx];
-
-    switch (opcode & WOP_OPCODE_MASK) {
-      case kJunction: {
-        idx = wire->data_[idx];
-        break;
-      }
-
-      case kRule: {
-        found_width = true;
-        if (opcode & WOP_BLOCK_RULE) {
-          dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
-          dbTechLayerRule* rule
-              = dbTechLayerRule::getTechLayerRule(block, wire->data_[idx]);
-          width = rule->getWidth();
-        } else {
-          dbTech* tech = getDb()->getTech();
-          dbTechLayerRule* rule
-              = dbTechLayerRule::getTechLayerRule(tech, wire->data_[idx]);
-          width = rule->getWidth();
-        }
-        --idx;
-        break;
-      }
-      default:
-        --idx;
-        break;
-    }
-  }
-
-  int dw;
-  int default_ext;
-  if (default_width) {
-    dw = layer->getWidth() >> 1;
-    default_ext = dw;
-    if (prev[0] != cur[0] || prev[1] != cur[1]) {
-      if (prev[0] != cur[0]
-          && layer->getDirection() == dbTechLayerDir::VERTICAL) {
-        dw = layer->getWrongWayWidth() >> 1;
-      } else if (prev[1] != cur[1]
-                 && layer->getDirection() == dbTechLayerDir::HORIZONTAL) {
-        dw = layer->getWrongWayWidth() >> 1;
-      }
-    }
-
-  } else {
-    dw = width / 2;
+    dw = rule->getWidth() / 2;
     default_ext = dw;
   }
 

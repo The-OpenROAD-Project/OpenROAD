@@ -704,7 +704,7 @@ void FastRouteCore::updateRouteType23D(int netID,
         }
       } else {
         for (int16_t i = grids_n1A1[cnt_n1A1 - 1].layer - 1;
-             i >= grids_n1A2[1].layer;
+             i >= grids_n1A2[0].layer;
              i--) {
           treeedges[edge_A1A2].route.grids[cnt]
               = {grids_n1A2[0].x, grids_n1A2[0].y, i};

@@ -169,6 +169,12 @@ class Verilog2db
 
   void makeModNetsForSubmodule(const Instance* inst, dbModInst* mod_inst);
   void makeModNetsForSubmodules(InstPairs& inst_pairs);
+  // Gives each net of each module a dbModNet in that module, which leaves no
+  // signal net with pins and no dbModNet.
+  void makeModNetsForLocalNets(const InstPairs& inst_pairs);
+  void makeModNetsForLocalNets(const Instance* inst, dbModule* module);
+  // True if a pin or port of net has an object in module's netlist.
+  bool hasDbPins(const Net* net, dbModule* module);
   dbModNet* constructModNet(Net* inst_pin_net, dbModule* module);
 
   bool hasTerminals(Net* net) const;
@@ -222,6 +228,10 @@ bool dbLinkDesign(const char* top_cell_name,
     // Link unused modules in case if we want to swap to such modules later
     v2db.processUnusedCells(
         top_cell_name, verilog_network, link_make_black_boxes);
+    // The database now holds the netlist. Delete the Verilog instances before
+    // the caller triggers postReadDb: they point to dbNetwork LEF cells, which
+    // dbNetwork::readDbAfter deletes and rebuilds.
+    verilog_network->deleteTopInstance();
   }
 
   return success;
@@ -237,7 +247,10 @@ bool dbLinkModule(const char* module_name,
   // Verilog source of the new module's instances is not recorded.
   Verilog2db v2db(
       verilog_network, db, logger, true, /*omit_filename_prop=*/true);
-  return v2db.linkModule(module_name, verilog_network);
+  const bool success = v2db.linkModule(module_name, verilog_network);
+  // As in dbLinkDesign, do not keep instances of dbNetwork cells.
+  verilog_network->deleteTopInstance();
+  return success;
 }
 
 Verilog2db::Verilog2db(Network* network,
@@ -274,9 +287,24 @@ void Verilog2db::makeBlock()
     for (auto iter = bterms.begin(); iter != bterms.end();) {
       iter = dbBTerm::destroy(iter);
     }
-    auto mod_insts = block_->getTopModule()->getChildren();
+    // A module instance goes before the module it is an instance of.
+    auto mod_insts = block_->getModInsts();
     for (auto iter = mod_insts.begin(); iter != mod_insts.end();) {
       iter = dbModInst::destroy(iter);
+    }
+    dbModule* top_module = block_->getTopModule();
+    std::vector<dbModule*> modules;
+    for (dbModule* module : block_->getModules()) {
+      if (module != top_module) {
+        modules.push_back(module);
+      }
+    }
+    for (dbModule* module : modules) {
+      dbModule::destroy(module);
+    }
+    auto mod_nets = top_module->getModNets();
+    for (auto iter = mod_nets.begin(); iter != mod_nets.end();) {
+      iter = dbModNet::destroy(iter);
     }
   } else {
     std::string design
@@ -298,6 +326,7 @@ void Verilog2db::makeDbNetlist()
   makeDbNets(network_->topInstance(), visited_pins);
   if (hierarchy_) {
     makeModNetsForSubmodules(inst_pairs);
+    makeModNetsForLocalNets(inst_pairs);
   }
   for (auto inst : dont_touch_insts_) {
     inst->setDoNotTouch(true);
@@ -670,7 +699,11 @@ bool Verilog2db::staToDb(dbModule* module,
   // 4. A port on a module (modbterm).
   //
 
-  if (cur_inst) {
+  // A pin of the top instance is a port of the block.  It is not looked up as
+  // a pin of a module instance, because a child instance can have the name of
+  // the top instance and a port with the name of this one.
+  const bool is_top_pin = cur_inst == network_->topInstance();
+  if (cur_inst && !is_top_pin) {
     const std::string local_name = network_->name(cur_inst);
     dbModInst* mod_inst = module->findModInst(local_name.c_str());
     if (mod_inst) {
@@ -680,7 +713,7 @@ bool Verilog2db::staToDb(dbModule* module,
 
   if (!mod_iterm) {
     // a pin on the top level. Use the port name
-    if (cur_inst == network_->topInstance()) {
+    if (is_top_pin) {
       bterm = block_->findBTerm(port_name.c_str());
     } else {
       // a pin on an instance
@@ -847,6 +880,48 @@ void Verilog2db::makeModNetsForSubmodules(InstPairs& inst_pairs)
   }
 }
 
+void Verilog2db::makeModNetsForLocalNets(const InstPairs& inst_pairs)
+{
+  makeModNetsForLocalNets(network_->topInstance(), block_->getTopModule());
+  for (const auto& [inst, mod_inst] : inst_pairs) {
+    makeModNetsForLocalNets(inst, mod_inst->getMaster());
+  }
+}
+
+void Verilog2db::makeModNetsForLocalNets(const Instance* inst, dbModule* module)
+{
+  std::unique_ptr<NetIterator> net_iter{network_->netIterator(inst)};
+  while (net_iter->hasNext()) {
+    Net* net = net_iter->next();
+    // Supply nets are connected globally and have no hierarchical net.
+    if (network_->isPower(net) || network_->isGround(net)) {
+      continue;
+    }
+    if (hasDbPins(net, module)) {
+      constructModNet(net, module);
+    }
+  }
+}
+
+bool Verilog2db::hasDbPins(const Net* net, dbModule* module)
+{
+  std::unique_ptr<NetTermIterator> term_iter{network_->termIterator(net)};
+  if (term_iter->hasNext()) {
+    return true;
+  }
+  std::unique_ptr<sta::NetPinIterator> pin_iter{network_->pinIterator(net)};
+  while (pin_iter->hasNext()) {
+    dbBTerm* bterm = nullptr;
+    dbITerm* iterm = nullptr;
+    dbModBTerm* mod_bterm = nullptr;
+    dbModITerm* mod_iterm = nullptr;
+    if (staToDb(module, pin_iter->next(), bterm, iterm, mod_bterm, mod_iterm)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void Verilog2db::makeModNetsForSubmodule(const Instance* inst,
                                          dbModInst* mod_inst)
 {
@@ -895,31 +970,6 @@ void Verilog2db::makeModNetsForSubmodule(const Instance* inst,
                    mod_iterm->getId(),
                    upper_mod_net->getName(),
                    upper_mod_net->getId());
-      }
-    }
-
-    // make sure any top level bterms are connected to this net too...
-    if (parent_module == block_->getTopModule()) {
-      // Only terminals on this local net belong to the top module.
-      // Traversing through child feedthroughs would reconnect unrelated ports.
-      std::unique_ptr<NetTermIterator> term_iter{
-          network_->termIterator(inst_pin_net)};
-      while (term_iter->hasNext()) {
-        const Pin* pin = network_->pin(term_iter->next());
-        staToDb(parent_module, pin, bterm, iterm, mod_bterm, mod_iterm);
-        if (bterm) {
-          bterm->connect(upper_mod_net);
-          debugPrint(logger_,
-                     utl::ODB,
-                     "dbReadVerilog",
-                     2,
-                     "makeVModNets connected bterm '{}' (id={}) to "
-                     "upper_mod_net '{}' (id={})",
-                     bterm->getName(),
-                     bterm->getId(),
-                     upper_mod_net->getName(),
-                     upper_mod_net->getId());
-        }
       }
     }
   }
@@ -1035,8 +1085,29 @@ dbModNet* Verilog2db::constructModNet(Net* inst_pin_net, dbModule* module)
 
   std::unique_ptr<sta::NetTermIterator> nti{
       network_->termIterator(inst_pin_net)};
+  const bool is_top_module = module == block_->getTopModule();
   while (nti->hasNext()) {
     const sta::Term* term = nti->next();
+    // A port of the top module is a port of the block.
+    if (is_top_module) {
+      dbITerm* iterm = nullptr;
+      dbBTerm* bterm = nullptr;
+      dbModITerm* mod_iterm = nullptr;
+      dbModBTerm* mod_bterm = nullptr;
+      staToDb(module, network_->pin(term), bterm, iterm, mod_bterm, mod_iterm);
+      if (bterm) {
+        bterm->connect(db_mod_net);
+        debugPrint(logger_,
+                   utl::ODB,
+                   "dbReadVerilog",
+                   2,
+                   "connected bterm '{}' (id={}) to mod net '{}' (id={})",
+                   bterm->getName(),
+                   bterm->getId(),
+                   db_mod_net->getName(),
+                   db_mod_net->getId());
+      }
+    }
     dbModBTerm* mod_bterm = module->findModBTerm(network_->name(term).c_str());
     if (mod_bterm) {
       mod_bterm->connect(db_mod_net);
@@ -1292,6 +1363,7 @@ void Verilog2db::makeUnusedDbNetlist()
   makeModNets(inst);
   if (hierarchy_) {
     makeModNetsForSubmodules(inst_pairs);
+    makeModNetsForLocalNets(inst_pairs);
   }
   for (auto inst : dont_touch_insts_) {
     inst->setDoNotTouch(true);

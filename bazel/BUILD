@@ -9,16 +9,12 @@ load("@rules_python//python/entry_points:py_console_script_binary.bzl", "py_cons
 
 package(features = ["layering_check"])
 
-# True under --stamp (e.g. --config=release), for rules that read the
-# workspace status only when stamping.
 config_setting(
     name = "stamp",
     values = {"stamp": "1"},
     visibility = ["//visibility:public"],
 )
 
-# ord/Version.hh. The version is written into the linked binary by
-# stamped_binary.bzl.
 cc_library(
     name = "openroad_version",
     srcs = ["version/version.cc"],
@@ -27,7 +23,6 @@ cc_library(
     visibility = ["//:__pkg__"],
 )
 
-# Writes the version into a linked binary for stamped_binary.bzl.
 py_binary(
     name = "stamp_version",
     srcs = ["stamp_version.py"],
@@ -44,8 +39,7 @@ py_test(
     imports = ["."],
 )
 
-# Stamps the real linked binary, so the slot layout in version/version.cc and
-# stamp_version.py stay in sync. Runs without --stamp.
+# Verifies VersionSlot layout in version.cc matches stamp_version.py.
 py_test(
     name = "stamp_version_binary_test",
     size = "small",
@@ -71,9 +65,7 @@ config_setting(
     ],
 )
 
-# pandoc for //docs:man_pages. man_pages.bzl takes it with cfg = "exec", so
-# this select() matches the platform that runs pandoc. The wheel's macOS
-# arm64 pandoc is an x86_64 binary; see pandoc_macos_arm64 in MODULE.bazel.
+# Execution-platform pandoc (macOS arm64 wheel ships x86_64; see MODULE.bazel).
 filegroup(
     name = "pandoc",
     srcs = select({
@@ -83,7 +75,6 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-# Driver script that orchestrates man page generation inside Bazel's sandbox.
 py_binary(
     name = "manpages_impl",
     srcs = ["manpages_impl.py"],
@@ -101,6 +92,7 @@ exports_files(
         "fix_lint.sh",
         "git_ls_files.sh",
         "install.sh",
+        "ok_files_test.sh",
         "py_fmt_test.sh",
         "python_extension.lds",
         "py_tidy.sh",
@@ -113,8 +105,6 @@ exports_files(
     visibility = ["//visibility:public"],
 )
 
-# tclint / tclfmt / yamlfix / black / clang-format binaries from pip — versions pinned in
-# requirements.in
 py_console_script_binary(
     name = "tclint",
     pkg = "@openroad-pip//tclint",
@@ -175,15 +165,13 @@ py_test(
     imports = ["."],
 )
 
-# Various tcl libraries that we want to embed into the binary.
 pkg_files(
     name = "tcl_core_files",
     srcs = ["@tcl_lang//:tcl_core"],
     strip_prefix = strip_prefix.from_root(),
 )
 
-# Packaging up all tcl resources to one complete zip file. It can be
-# directly embedded in Tcl9 in a //zipfs:/ vfs.
+# Embedded in Tcl 9 via //zipfs:/.
 pkg_zip(
     name = "tcl_resources_zip",
     srcs = [
@@ -215,9 +203,6 @@ cc_library(
     deps = ["@tcl_lang//:tcl"],
 )
 
-# small build test to check if "bazel build //openroad/sta:StaTclInitVar" works
-# Run with "bazel test //bazel:sta_tcl_encode_test"
-# Tests the tcl_encode_sta.bzl rule
 build_test(
     name = "sta_tcl_encode_test",
     targets = ["//openroad/sta:StaTclInitVar"],

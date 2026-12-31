@@ -19,7 +19,6 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 
 KOKKOSFFT_VERSION = (2, 0, 0)
 
-# FFTW for the host plus cuFFT for Kokkos's CUDA device backend.
 KOKKOSFFT_TPLS = ["FFTW", "CUFFT"]
 
 def _defines(names):
