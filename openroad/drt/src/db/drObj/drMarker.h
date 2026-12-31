@@ -18,7 +18,7 @@ class drMazeMarker : public drBlockObject
   drMazeMarker() = default;
   // setters
   void setType(const drc::RuleType type) { type_ = type; }
-  // The violated rule's id in the tech (frConstraint::getId()).
+  // An id of the violated rule that only drc sets and interprets.
   void setRuleId(const int rule_id) { rule_id_ = rule_id; }
   void addTrigNet(drNet* in)
   {

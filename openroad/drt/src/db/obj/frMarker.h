@@ -38,8 +38,8 @@ class frMarker : public frFig
   }
   // setters
   void setType(const drc::RuleType type) { type_ = type; }
-  // The violated rule's id in the tech (frConstraint::getId()), -1 if
-  // none.
+  // An id of the violated rule that only drc sets and interprets; drt
+  // copies it but never reads it. -1 if none, as on markers drt makes.
   void setRuleId(const int rule_id) { rule_id_ = rule_id; }
   // Marks a request for DR to check the region again.
   void setRecheck(const bool is_recheck) { is_recheck_ = is_recheck; }

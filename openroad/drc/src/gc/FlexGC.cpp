@@ -123,6 +123,10 @@ int GCOptions::getDrcDist(const int layer_num) const
 
 namespace {
 
+// TODO: temporary. The checks still read drt's frConstraint rules, so a
+// marker's rule type is mapped from the rule's drt type. PR 12 of the DRC
+// separation gives drc its own rules, which carry their rule type, and
+// removes this mapping.
 RuleType toRuleType(const frConstraintTypeEnum type)
 {
   switch (type) {
@@ -167,7 +171,7 @@ RuleType toRuleType(const frConstraintTypeEnum type)
     case frConstraintTypeEnum::frcLef58MinStepConstraint:
       return RuleType::kLef58MinStep;
     case frConstraintTypeEnum::frcMinimumcutConstraint:
-      return RuleType::kMinimumcut;
+      return RuleType::kMinimumCut;
     case frConstraintTypeEnum::frcOffGridConstraint:
       return RuleType::kOffGrid;
     case frConstraintTypeEnum::frcMinEnclosedAreaConstraint:
@@ -206,7 +210,7 @@ RuleType toRuleType(const frConstraintTypeEnum type)
     case frConstraintTypeEnum::frcNonSufficientMetalConstraint:
       return RuleType::kNonSufficientMetal;
     case frConstraintTypeEnum::frcSpacingSamenetConstraint:
-      return RuleType::kSpacingSamenet;
+      return RuleType::kSpacingSameNet;
     case frConstraintTypeEnum::frcLef58RightWayOnGridOnlyConstraint:
       return RuleType::kLef58RightWayOnGridOnly;
     case frConstraintTypeEnum::frcLef58RectOnlyConstraint:
