@@ -374,6 +374,10 @@ class dbNetwork : public ConcreteNetwork
   void disconnectPin(Pin* pin) override;
   void disconnectPinBefore(const Pin* pin);
   void deletePin(Pin* pin) override;
+  // Each makeNet() returns a new flat net named in parent.  In a design with
+  // hierarchy the net also gets its hierarchical net in the module of
+  // parent, which a pin of that module joins when it is connected to the
+  // flat net.
   Net* makeNet(Instance* parent = nullptr);
   Net* makeNet(std::string_view name, Instance* parent) override;
   Net* makeNet(std::string_view base_name,
