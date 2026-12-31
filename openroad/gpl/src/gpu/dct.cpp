@@ -12,6 +12,8 @@
 
 #include <KokkosFFT.hpp>
 #include <Kokkos_Core.hpp>
+#include <cstddef>
+#include <memory>
 #include <stdexcept>
 #include <string>
 
@@ -21,18 +23,37 @@ namespace gpl {
 
 namespace {
 
-// The host-side FFTs below run on Kokkos::Serial, not on
-// DefaultHostExecutionSpace. With the OpenMP (or Threads) backend enabled the
-// default host space is parallel, and KokkosFFT then switches FFTW to its
-// threaded planner: that needs the FFTW threads library, which the Bazel
-// @fftw does not build, and may pick plans that round differently from the
-// single-threaded ones. Serial keeps the transform single-threaded, so the
-// result does not depend on which host backends Kokkos was built with.
+using ExecSpace = Kokkos::DefaultExecutionSpace;
+
+// Execute FFTs directly on the default execution space (cuFFT when built with
+// CUDA). Keep a Kokkos::Serial host fallback when CUDA is unavailable so @fftw
+// stays single-threaded (matching Bazel's non-threaded @fftw build).
+#if defined(KOKKOS_ENABLE_CUDA)
+using FftExecSpace = ExecSpace;
+#else
 #if !defined(KOKKOS_ENABLE_SERIAL)
 #error \
     "gpl's GPU FFT needs Kokkos built with the Serial backend to keep host FFTs single-threaded; the @kokkos registry module always enables it."
 #endif
-using HostFftSpace = Kokkos::Serial;
+using FftExecSpace = Kokkos::Serial;
+#endif
+
+constexpr bool kDirectDeviceFft
+    = Kokkos::SpaceAccessibility<FftExecSpace,
+                                 ExecSpace::memory_space>::accessible;
+
+using FftRealView2D = Kokkos::View<float**,
+                                   Kokkos::LayoutRight,
+                                   FftExecSpace,
+                                   Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+using FftComplexView2D = Kokkos::View<Kokkos::complex<float>**,
+                                      Kokkos::LayoutRight,
+                                      FftExecSpace,
+                                      Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+using FwdPlan
+    = KokkosFFT::Plan<FftExecSpace, FftRealView2D, FftComplexView2D, 2>;
+using BwdPlan
+    = KokkosFFT::Plan<FftExecSpace, FftComplexView2D, FftRealView2D, 2>;
 
 // Defensive guard: PoissonSolver's ctor validates power-of-2 dimensions at
 // construction, so callers going through GpuFftBackend can't reach here
@@ -48,6 +69,210 @@ void requirePowerOf2Dims(int M, int N, const char* fn_name)
 
 }  // namespace
 
+struct DctPlanCache::Impl
+{
+  Impl(int m,
+       int n,
+       const Kokkos::View<float*>& work_real,
+       const Kokkos::View<Kokkos::complex<float>*>& work_complex)
+      : M(m), N(n)
+  {
+    requirePowerOf2Dims(M, N, "DctPlanCache");
+    const std::size_t real_elems = static_cast<std::size_t>(M) * N;
+    const std::size_t complex_elems
+        = static_cast<std::size_t>(M) * ((N / 2) + 1);
+    if (work_real.size() < real_elems || work_complex.size() < complex_elems) {
+      throw std::runtime_error(
+          "DctPlanCache: workspace views are smaller than M x N grid");
+    }
+
+    if constexpr (kDirectDeviceFft) {
+      FftRealView2D real2d(work_real.data(), M, N);
+      FftComplexView2D complex2d(work_complex.data(), M, (N / 2) + 1);
+      fwd_plan = std::make_unique<FwdPlan>(fft_exec,
+                                           real2d,
+                                           complex2d,
+                                           KokkosFFT::Direction::forward,
+                                           KokkosFFT::axis_type<2>{-2, -1});
+      bwd_plan = std::make_unique<BwdPlan>(fft_exec,
+                                           complex2d,
+                                           real2d,
+                                           KokkosFFT::Direction::backward,
+                                           KokkosFFT::axis_type<2>{-2, -1});
+    } else {
+      h_real_buf = Kokkos::View<float**, Kokkos::LayoutRight, FftExecSpace>(
+          "dct_h_real", M, N);
+      h_complex_buf
+          = Kokkos::View<Kokkos::complex<float>**,
+                         Kokkos::LayoutRight,
+                         FftExecSpace>("dct_h_complex", M, (N / 2) + 1);
+      FftRealView2D real2d(h_real_buf.data(), M, N);
+      FftComplexView2D complex2d(h_complex_buf.data(), M, (N / 2) + 1);
+      fwd_plan = std::make_unique<FwdPlan>(fft_exec,
+                                           real2d,
+                                           complex2d,
+                                           KokkosFFT::Direction::forward,
+                                           KokkosFFT::axis_type<2>{-2, -1});
+      bwd_plan = std::make_unique<BwdPlan>(fft_exec,
+                                           complex2d,
+                                           real2d,
+                                           KokkosFFT::Direction::backward,
+                                           KokkosFFT::axis_type<2>{-2, -1});
+    }
+  }
+
+  int M;
+  int N;
+  ExecSpace exec;
+  FftExecSpace fft_exec;
+  std::unique_ptr<FwdPlan> fwd_plan;
+  std::unique_ptr<BwdPlan> bwd_plan;
+  Kokkos::View<float**, Kokkos::LayoutRight, FftExecSpace> h_real_buf;
+  Kokkos::View<Kokkos::complex<float>**, Kokkos::LayoutRight, FftExecSpace>
+      h_complex_buf;
+};
+
+DctPlanCache::DctPlanCache(
+    int M,
+    int N,
+    const Kokkos::View<float*>& work_real,
+    const Kokkos::View<Kokkos::complex<float>*>& work_complex)
+    : impl_(std::make_unique<Impl>(M, N, work_real, work_complex))
+{
+}
+
+DctPlanCache::~DctPlanCache() = default;
+DctPlanCache::DctPlanCache(DctPlanCache&&) noexcept = default;
+DctPlanCache& DctPlanCache::operator=(DctPlanCache&&) noexcept = default;
+
+namespace {
+
+const DctPlanCache::Impl* matchPlanCache(const DctPlanCache* plans,
+                                         int M,
+                                         int N)
+{
+  if (plans != nullptr && plans->impl() != nullptr && plans->impl()->M == M
+      && plans->impl()->N == N) {
+    return plans->impl();
+  }
+  return nullptr;
+}
+
+void executeForwardFft(int M,
+                       int N,
+                       const ExecSpace& exec,
+                       const Kokkos::View<float*>& pre,
+                       const Kokkos::View<Kokkos::complex<float>*>& fft,
+                       const DctPlanCache::Impl* cache)
+{
+  if constexpr (kDirectDeviceFft) {
+    FftRealView2D pre2d(pre.data(), M, N);
+    FftComplexView2D fft2d(fft.data(), M, (N / 2) + 1);
+    if (cache != nullptr) {
+      KokkosFFT::execute(
+          *cache->fwd_plan, pre2d, fft2d, KokkosFFT::Normalization::none);
+    } else {
+      FwdPlan fftplan(exec,
+                      pre2d,
+                      fft2d,
+                      KokkosFFT::Direction::forward,
+                      KokkosFFT::axis_type<2>{-2, -1});
+      KokkosFFT::execute(fftplan, pre2d, fft2d, KokkosFFT::Normalization::none);
+    }
+  } else {
+    Kokkos::View<float**,
+                 Kokkos::LayoutRight,
+                 ExecSpace,
+                 Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+        pre2d(pre.data(), M, N);
+    Kokkos::View<Kokkos::complex<float>**,
+                 Kokkos::LayoutRight,
+                 ExecSpace,
+                 Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+        fft2d(fft.data(), M, (N / 2) + 1);
+    if (cache != nullptr) {
+      Kokkos::deep_copy(exec, cache->h_real_buf, pre2d);
+      exec.fence();
+      FftRealView2D h_pre(cache->h_real_buf.data(), M, N);
+      FftComplexView2D h_fft(cache->h_complex_buf.data(), M, (N / 2) + 1);
+      KokkosFFT::execute(
+          *cache->fwd_plan, h_pre, h_fft, KokkosFFT::Normalization::none);
+      Kokkos::deep_copy(exec, fft2d, cache->h_complex_buf);
+    } else {
+      FftExecSpace host_space;
+      auto h_pre2d = Kokkos::create_mirror_view_and_copy(host_space, pre2d);
+      auto h_fft2d = Kokkos::create_mirror_view(host_space, fft2d);
+      KokkosFFT::Plan fftplan(host_space,
+                              h_pre2d,
+                              h_fft2d,
+                              KokkosFFT::Direction::forward,
+                              KokkosFFT::axis_type<2>{-2, -1});
+      KokkosFFT::execute(
+          fftplan, h_pre2d, h_fft2d, KokkosFFT::Normalization::none);
+      Kokkos::deep_copy(fft2d, h_fft2d);
+    }
+  }
+}
+
+void executeBackwardFft(int M,
+                        int N,
+                        const ExecSpace& exec,
+                        const Kokkos::View<Kokkos::complex<float>*>& pre,
+                        const Kokkos::View<float*>& ifft,
+                        const DctPlanCache::Impl* cache)
+{
+  if constexpr (kDirectDeviceFft) {
+    FftComplexView2D pre2d(pre.data(), M, (N / 2) + 1);
+    FftRealView2D ifft2d(ifft.data(), M, N);
+    if (cache != nullptr) {
+      KokkosFFT::execute(
+          *cache->bwd_plan, pre2d, ifft2d, KokkosFFT::Normalization::none);
+    } else {
+      BwdPlan fftplan(exec,
+                      pre2d,
+                      ifft2d,
+                      KokkosFFT::Direction::backward,
+                      KokkosFFT::axis_type<2>{-2, -1});
+      KokkosFFT::execute(
+          fftplan, pre2d, ifft2d, KokkosFFT::Normalization::none);
+    }
+  } else {
+    Kokkos::View<Kokkos::complex<float>**,
+                 Kokkos::LayoutRight,
+                 ExecSpace,
+                 Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+        pre2d(pre.data(), M, (N / 2) + 1);
+    Kokkos::View<float**,
+                 Kokkos::LayoutRight,
+                 ExecSpace,
+                 Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+        ifft2d(ifft.data(), M, N);
+    if (cache != nullptr) {
+      Kokkos::deep_copy(exec, cache->h_complex_buf, pre2d);
+      exec.fence();
+      FftComplexView2D h_pre(cache->h_complex_buf.data(), M, (N / 2) + 1);
+      FftRealView2D h_ifft(cache->h_real_buf.data(), M, N);
+      KokkosFFT::execute(
+          *cache->bwd_plan, h_pre, h_ifft, KokkosFFT::Normalization::none);
+      Kokkos::deep_copy(exec, ifft2d, cache->h_real_buf);
+    } else {
+      FftExecSpace host_space;
+      auto h_pre2d = Kokkos::create_mirror_view_and_copy(host_space, pre2d);
+      auto h_ifft2d = Kokkos::create_mirror_view(host_space, ifft2d);
+      KokkosFFT::Plan fftplan(host_space,
+                              h_pre2d,
+                              h_ifft2d,
+                              KokkosFFT::Direction::backward,
+                              KokkosFFT::axis_type<2>{-2, -1});
+      KokkosFFT::execute(
+          fftplan, h_pre2d, h_ifft2d, KokkosFFT::Normalization::none);
+      Kokkos::deep_copy(ifft2d, h_ifft2d);
+    }
+  }
+}
+
+}  // namespace
+
 void dct_2d_fft(const int M,
                 const int N,
                 const Kokkos::View<const Kokkos::complex<float>*>& expkM,
@@ -55,13 +280,17 @@ void dct_2d_fft(const int M,
                 const Kokkos::View<const float*>& input,
                 const Kokkos::View<float*>& pre,
                 const Kokkos::View<Kokkos::complex<float>*>& fft,
-                const Kokkos::View<float*>& post)
+                const Kokkos::View<float*>& post,
+                const DctPlanCache* plans)
 {
   requirePowerOf2Dims(M, N, "dct_2d_fft");
+  const DctPlanCache::Impl* cache = matchPlanCache(plans, M, N);
+  const ExecSpace default_exec;
+  const ExecSpace& exec = cache != nullptr ? cache->exec : default_exec;
 
   auto halfN = N / 2;
   Kokkos::parallel_for(
-      Kokkos::MDRangePolicy<Kokkos::Rank<2>>({0, 0}, {N, M}),
+      Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<2>>(exec, {0, 0}, {N, M}),
       KOKKOS_LAMBDA(const int wid, const int hid) {
         int index;
         int cond = (((hid & 1) == 0) << 1) | ((wid & 1) == 0);
@@ -85,37 +314,13 @@ void dct_2d_fft(const int M,
         pre[index] = input[INDEX(hid, wid, N)];
       });
 
-  Kokkos::DefaultExecutionSpace exec;
-  Kokkos::View<float**,
-               Kokkos::LayoutRight,
-               Kokkos::DefaultExecutionSpace,
-               Kokkos::MemoryTraits<Kokkos::Unmanaged>>
-      pre2d(pre.data(), M, N);
-  Kokkos::View<Kokkos::complex<float>**,
-               Kokkos::LayoutRight,
-               Kokkos::DefaultExecutionSpace,
-               Kokkos::MemoryTraits<Kokkos::Unmanaged>>
-      fft2d(fft.data(), M, (N / 2) + 1);
-
-  // For consistency we always calculate FFT on CPU (as Kokkos uses a different
-  // implementation for GPU)
-  HostFftSpace hostSpace;
-  auto hPre2d = Kokkos::create_mirror_view_and_copy(hostSpace, pre2d);
-  auto hFft2d = Kokkos::create_mirror_view(hostSpace, fft2d);
-
-  KokkosFFT::Plan fftplan(hostSpace,
-                          hPre2d,
-                          hFft2d,
-                          KokkosFFT::Direction::forward,
-                          KokkosFFT::axis_type<2>{-2, -1});
-  KokkosFFT::execute(fftplan, hPre2d, hFft2d, KokkosFFT::Normalization::none);
-
-  Kokkos::deep_copy(fft2d, hFft2d);
+  executeForwardFft(M, N, exec, pre, fft, cache);
 
   auto halfM = M / 2;
   auto two_over_MN = 2.0 / (M * N), four_over_MN = 4.0 / (M * N);
   Kokkos::parallel_for(
-      Kokkos::MDRangePolicy<Kokkos::Rank<2>>({0, 0}, {N / 2, M / 2}),
+      Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<2>>(
+          exec, {0, 0}, {N / 2, M / 2}),
       KOKKOS_LAMBDA(const int wid, const int hid) {
         int cond = ((hid != 0) << 1) | (wid != 0);
         switch (cond) {
@@ -225,15 +430,25 @@ void idct_2d_fft(
     const Kokkos::View<const float*>& input,
     const Kokkos::View<Kokkos::complex<float>*>& pre,
     const Kokkos::View<float*>& ifft,
-    const Kokkos::View<float*>& post)
+    const Kokkos::View<float*>& post,
+    const DctPlanCache* plans)
 {
   requirePowerOf2Dims(M, N, "idct_2d_fft");
+  const DctPlanCache::Impl* cache = matchPlanCache(plans, M, N);
+  const ExecSpace default_exec;
+  const ExecSpace& exec = cache != nullptr ? cache->exec : default_exec;
 
-  Kokkos::deep_copy(pre, 0);
+  // For M >= 2 and N >= 2, the pre-processing kernel overwrites every entry
+  // in the M x (N/2 + 1) complex buffer; avoid a blocking deep_copy(pre, 0).
+  if (M < 2 || N < 2
+      || pre.size() > static_cast<std::size_t>(M) * ((N / 2) + 1)) {
+    Kokkos::deep_copy(exec, pre, 0);
+  }
 
   auto halfM = M / 2, halfN = N / 2;
   Kokkos::parallel_for(
-      Kokkos::MDRangePolicy<Kokkos::Rank<2>>({0, 0}, {N / 2, M / 2}),
+      Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<2>>(
+          exec, {0, 0}, {N / 2, M / 2}),
       KOKKOS_LAMBDA(const int wid, const int hid) {
         int cond = ((hid != 0) << 1) | (wid != 0);
         switch (cond) {
@@ -330,34 +545,10 @@ void idct_2d_fft(
         }
       });
 
-  Kokkos::View<Kokkos::complex<float>**,
-               Kokkos::LayoutRight,
-               Kokkos::DefaultExecutionSpace,
-               Kokkos::MemoryTraits<Kokkos::Unmanaged>>
-      pre2d(pre.data(), M, (N / 2) + 1);
-  Kokkos::View<float**,
-               Kokkos::LayoutRight,
-               Kokkos::DefaultExecutionSpace,
-               Kokkos::MemoryTraits<Kokkos::Unmanaged>>
-      ifft2d(ifft.data(), M, N);
-
-  // For consistency we always calculate iFFT on CPU (as Kokkos uses a different
-  // implementation for GPU)
-  HostFftSpace hostSpace;
-  auto hPre2d = Kokkos::create_mirror_view_and_copy(hostSpace, pre2d);
-  auto hIfft2d = Kokkos::create_mirror_view(hostSpace, ifft2d);
-
-  KokkosFFT::Plan fftplan(hostSpace,
-                          hPre2d,
-                          hIfft2d,
-                          KokkosFFT::Direction::backward,
-                          KokkosFFT::axis_type<2>{-2, -1});
-  KokkosFFT::execute(fftplan, hPre2d, hIfft2d, KokkosFFT::Normalization::none);
-
-  Kokkos::deep_copy(ifft2d, hIfft2d);
+  executeBackwardFft(M, N, exec, pre, ifft, cache);
 
   Kokkos::parallel_for(
-      Kokkos::MDRangePolicy<Kokkos::Rank<2>>({0, 0}, {N, M}),
+      Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<2>>(exec, {0, 0}, {N, M}),
       KOKKOS_LAMBDA(const int wid, const int hid) {
         int cond = ((hid < M / 2) << 1) | (wid < N / 2);
         int index;
@@ -394,12 +585,16 @@ void idct_idxst(
     const Kokkos::View<Kokkos::complex<float>*>& workSpaceComplex,
     const Kokkos::View<float*>& workSpaceReal2,
     const Kokkos::View<float*>& workSpaceReal3,
-    const Kokkos::View<float*>& output)
+    const Kokkos::View<float*>& output,
+    const DctPlanCache* plans)
 {
   requirePowerOf2Dims(M, N, "idct_idxst");
+  const DctPlanCache::Impl* cache = matchPlanCache(plans, M, N);
+  const ExecSpace default_exec;
+  const ExecSpace& exec = cache != nullptr ? cache->exec : default_exec;
 
   Kokkos::parallel_for(
-      Kokkos::MDRangePolicy<Kokkos::Rank<2>>({0, 0}, {N, M}),
+      Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<2>>(exec, {0, 0}, {N, M}),
       KOKKOS_LAMBDA(const int wid, const int hid) {
         int idx_in = INDEX(M - hid, wid, N);
         int idx_out = INDEX(hid, wid, N);
@@ -420,10 +615,11 @@ void idct_idxst(
               workSpaceReal1,
               workSpaceComplex,
               workSpaceReal2,
-              workSpaceReal3);
+              workSpaceReal3,
+              plans);
 
   Kokkos::parallel_for(
-      Kokkos::MDRangePolicy<Kokkos::Rank<2>>({0, 0}, {N, M}),
+      Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<2>>(exec, {0, 0}, {N, M}),
       KOKKOS_LAMBDA(const int wid, const int hid) {
         int idx = INDEX(hid, wid, N);
 
@@ -447,12 +643,16 @@ void idxst_idct(
     const Kokkos::View<Kokkos::complex<float>*>& workSpaceComplex,
     const Kokkos::View<float*>& workSpaceReal2,
     const Kokkos::View<float*>& workSpaceReal3,
-    const Kokkos::View<float*>& output)
+    const Kokkos::View<float*>& output,
+    const DctPlanCache* plans)
 {
   requirePowerOf2Dims(M, N, "idxst_idct");
+  const DctPlanCache::Impl* cache = matchPlanCache(plans, M, N);
+  const ExecSpace default_exec;
+  const ExecSpace& exec = cache != nullptr ? cache->exec : default_exec;
 
   Kokkos::parallel_for(
-      Kokkos::MDRangePolicy<Kokkos::Rank<2>>({0, 0}, {N, M}),
+      Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<2>>(exec, {0, 0}, {N, M}),
       KOKKOS_LAMBDA(const int wid, const int hid) {
         int idx_in = INDEX(hid, N - wid, N);
         int idx_out = INDEX(hid, wid, N);
@@ -473,10 +673,11 @@ void idxst_idct(
               workSpaceReal1,
               workSpaceComplex,
               workSpaceReal2,
-              workSpaceReal3);
+              workSpaceReal3,
+              plans);
 
   Kokkos::parallel_for(
-      Kokkos::MDRangePolicy<Kokkos::Rank<2>>({0, 0}, {N, M}),
+      Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<2>>(exec, {0, 0}, {N, M}),
       KOKKOS_LAMBDA(const int wid, const int hid) {
         int idx = INDEX(hid, wid, N);
 

@@ -116,7 +116,8 @@ void PoissonSolver::solvePoissonPotential(Kokkos::View<float*> binDensity,
              binDensity,
              d_workSpaceReal1_,
              d_workSpaceComplex_,
-             d_auv_);
+             d_auv_,
+             plans_.get());
 
   // Step #2. Divide by (wx^2 + wy^2)
   launchDivideByWSquare();
@@ -131,7 +132,8 @@ void PoissonSolver::solvePoissonPotential(Kokkos::View<float*> binDensity,
               d_auv_,
               d_workSpaceComplex_,
               d_workSpaceReal1_,
-              potential);
+              potential,
+              plans_.get());
 }
 
 void PoissonSolver::solvePoisson(Kokkos::View<float*> binDensity,
@@ -147,7 +149,8 @@ void PoissonSolver::solvePoisson(Kokkos::View<float*> binDensity,
              binDensity,
              d_workSpaceReal1_,
              d_workSpaceComplex_,
-             d_auv_);
+             d_auv_,
+             plans_.get());
 
   // Step #2. Divide by (wx^2 + wy^2)
   launchDivideByWSquare();
@@ -162,7 +165,8 @@ void PoissonSolver::solvePoisson(Kokkos::View<float*> binDensity,
               d_auv_,
               d_workSpaceComplex_,
               d_workSpaceReal1_,
-              potential);
+              potential,
+              plans_.get());
 
   solveFieldFromAuv(electroForceX, electroForceY);
 }
@@ -179,7 +183,8 @@ void PoissonSolver::solvePoissonField(Kokkos::View<float*> binDensity,
              binDensity,
              d_workSpaceReal1_,
              d_workSpaceComplex_,
-             d_auv_);
+             d_auv_,
+             plans_.get());
 
   launchDivideByWSquare();
 
@@ -225,7 +230,8 @@ void PoissonSolver::solveFieldFromAuv(Kokkos::View<float*> electroForceX,
              d_workSpaceComplex_,
              d_workSpaceReal2_,
              d_workSpaceReal3_,
-             electroForceX);
+             electroForceX,
+             plans_.get());
 
   // Step #6. Compute ElectroForceY
   idxst_idct(binCntX_,
@@ -239,7 +245,8 @@ void PoissonSolver::solveFieldFromAuv(Kokkos::View<float*> electroForceX,
              d_workSpaceComplex_,
              d_workSpaceReal2_,
              d_workSpaceReal3_,
-             electroForceY);
+             electroForceY,
+             plans_.get());
 }
 
 void PoissonSolver::initBackend()
@@ -279,6 +286,9 @@ void PoissonSolver::initBackend()
   // For Input For IDXST_IDCT & IDCT_IDXST
   d_inputForX_ = Kokkos::View<float*>("d_inputForX", binCntX_ * binCntY_);
   d_inputForY_ = Kokkos::View<float*>("d_inputForY", binCntX_ * binCntY_);
+
+  plans_ = std::make_unique<DctPlanCache>(
+      M, N, d_workSpaceReal1_, d_workSpaceComplex_);
 
   auto expkM = d_expkM_, expkN = d_expkN_;
   Kokkos::parallel_for(
