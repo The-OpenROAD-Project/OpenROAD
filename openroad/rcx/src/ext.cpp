@@ -257,7 +257,7 @@ void Ext::extract(ExtractOptions options)
   _ext->setBlockFromChip(_db->getChip());
   odb::dbBlock* block = _ext->getBlock();
 
-  odb::normalizeWireConnectivity(logger_, block);
+  odb::normalizeWireConnectivity(logger_, block, options.num_threads);
 
   if (options.ext_model_file != nullptr && options.ext_model_file[0] != '\0') {
     logger_->warn(RCX,

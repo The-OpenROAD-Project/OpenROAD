@@ -32,6 +32,7 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
+    "gcd_parallel",
     "read_gzip",
     "test_dielectric_epsilon",
 ]
@@ -106,6 +107,11 @@ filegroup(
             ],
             "ext_pattern": ["generate_pattern.defok"],
             "gcd": ["ext_pattern.rules"],
+            "gcd_parallel": [
+                "ext_pattern.rules",
+                "gcd.def",
+                "gcd.spefok",
+            ],
             "no_merging": [
                 "ext_pattern.rules",
                 "gcd.def",

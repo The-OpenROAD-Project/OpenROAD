@@ -50,7 +50,8 @@ class gs
                   int* ur,
                   uint32_t order,
                   uint32_t plane,
-                  Array1D<SEQ*>* array);
+                  Array1D<SEQ*>* array,
+                  AthPool<SEQ>* seqPool = nullptr);
 
   // Allocate a SEQ
   SEQ* salloc();

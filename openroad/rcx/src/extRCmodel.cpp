@@ -685,7 +685,9 @@ extDistRC* extDistRCTable::getComputeRC(uint32_t dist)
       if (dist <= 2 * lastDist) {  // send Inf dist
 
         uint32_t cnt = measureTable_->getCnt();
-        extDistRC* rc31 = measureTable_->geti(31);
+        thread_local extDistRC tls_rc31[4];
+        thread_local uint32_t tls_rc31_idx = 0;
+        extDistRC* rc31 = &tls_rc31[tls_rc31_idx++ & 3];
         extDistRC* rc2 = measureTable_->get(cnt - 2);
         extDistRC* rc3 = measureTable_->get(cnt - 3);
 
@@ -1814,13 +1816,16 @@ extDistRC* extDistWidthRCTable::getRC_99(uint32_t mou,
     return rc2;
   }
 
-  _rc31->sep_ = ds;
+  thread_local extDistRC tls_rc31[4];
+  thread_local uint32_t tls_rc31_idx = 0;
+  extDistRC* rc31 = &tls_rc31[tls_rc31_idx++ & 3];
+  rc31->sep_ = ds;
 
   uint32_t lastDist = _lastDiagDist->geti(mou);
   if (ds > lastDist) {  // extrapolate
-    _rc31->fringe_ = (rc2->fringe_ / ds) * lastDist;
+    rc31->fringe_ = (rc2->fringe_ / ds) * lastDist;
 
-    return _rc31;
+    return rc31;
   }
   // interpolate;
   uint32_t s1 = _diagDistTable[mou]->get(dsIndex - 1);
@@ -1832,9 +1837,9 @@ extDistRC* extDistWidthRCTable::getRC_99(uint32_t mou,
   extDistRC* rc1
       = _rcDiagDistTable[mou][wIndex][dwIndex][dsIndex - 1]->getRC_99();
 
-  _rc31->fringe_ = lineSegment(ds, s1, s2, rc1->fringe_, rc2->fringe_);
+  rc31->fringe_ = lineSegment(ds, s1, s2, rc1->fringe_, rc2->fringe_);
 
-  return _rc31;
+  return rc31;
 }
 
 double extRCModel::getFringeOver(uint32_t met,
@@ -2321,7 +2326,7 @@ void extRCModel::createModelTable(uint32_t n, uint32_t layerCnt)
   _layerCnt = layerCnt;
 
   _dataRateTable = new Array1D<double>(n);
-  _modelTable = new extMetRCTable* [n] {};
+  _modelTable = new extMetRCTable*[n]{};
   _modelCnt = n;
   for (uint32_t jj = 0; jj < _modelCnt; jj++) {
     _modelTable[jj]
@@ -2477,6 +2482,44 @@ void extMeasure::allocOUpool()
 {
   _lenOUPool = new AthPool<extLenOU>(128);
   _lenOUtable = new Array1D<extLenOU*>(128);
+}
+
+void extMeasure::initFromTemplate(const extMeasure& src)
+{
+  _extMain = src._extMain;
+  _block = src._block;
+  _tech = src._tech;
+  _diagFlow = src._diagFlow;
+  _resFactor = src._resFactor;
+  _resModify = src._resModify;
+  _ccFactor = src._ccFactor;
+  _ccModify = src._ccModify;
+  _gndcFactor = src._gndcFactor;
+  _gndcModify = src._gndcModify;
+  _pixelTable = src._pixelTable;
+  _rotatedGs = src._rotatedGs;
+  _minModelIndex = src._minModelIndex;
+  _maxModelIndex = src._maxModelIndex;
+  _currentModel = src._currentModel;
+  _diagModel = src._diagModel;
+  _metRCTable.resetCnt();
+  for (uint32_t ii = 0; ii < src._metRCTable.getCnt(); ii++) {
+    _metRCTable.add(src._metRCTable.get(ii));
+  }
+  _layerCnt = src._layerCnt;
+  for (uint32_t ii = 0; ii < 32; ii++) {
+    _minSpaceTable[ii] = src._minSpaceTable[ii];
+  }
+  _dbunit = src._dbunit;
+  _netId = src._netId;
+  _debugFP = nullptr;
+  _dgContextFile = nullptr;
+  _dgContextCnt = 0;
+  _skip_delims = src._skip_delims;
+  _no_debug = src._no_debug;
+  if (_lenOUPool == nullptr) {
+    allocOUpool();
+  }
 }
 
 extMeasure::~extMeasure()

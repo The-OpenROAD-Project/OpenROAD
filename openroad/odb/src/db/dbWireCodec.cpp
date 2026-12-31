@@ -611,6 +611,47 @@ void dbWireEncoder::end()
   }
 }
 
+void dbWireEncoder::extractEncoded(std::vector<int>& data,
+                                   std::vector<unsigned char>& opcodes)
+{
+  data.swap(data_);
+  opcodes.swap(opcodes_);
+  data_.clear();
+  opcodes_.clear();
+  idx_ = 0;
+  point_cnt_ = 0;
+}
+
+void dbWireEncoder::commitEncoded(dbWire* wire,
+                                  const std::vector<int>& data,
+                                  const std::vector<unsigned char>& opcodes)
+{
+  if (opcodes.empty()) {
+    return;
+  }
+
+  _dbWire* w = impl(wire);
+  dbBlock* block = wire->getBlock();
+  const uint32_t n = opcodes.size();
+
+  w->data_.~dbVector<int>();
+  new (&w->data_) dbVector<int>();
+  w->data_.reserve(n);
+  w->data_ = data;
+
+  w->opcodes_.~dbVector<unsigned char>();
+  new (&w->opcodes_) dbVector<unsigned char>();
+  w->opcodes_.reserve(n);
+  w->opcodes_ = opcodes;
+
+  w->flags_.normalized_connectivity = 0;
+  impl(block)->invalidate_bbox();
+
+  for (auto callback : impl(block)->callbacks_) {
+    callback->inDbWirePostModify(wire);
+  }
+}
+
 void dbWireEncoder::setColor(uint8_t mask_color)
 {
   // LEF/DEF says 3 is the max number of supported masks per layer.

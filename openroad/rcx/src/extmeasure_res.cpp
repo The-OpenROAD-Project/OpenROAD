@@ -226,22 +226,33 @@ extDistRC* extDistRCTable::getComputeRC_res(uint32_t dist1, uint32_t dist2)
     return nullptr;
   }
 
+  // Thread-local scratch ring avoids mutating shared table entries under
+  // OpenMP.
+  thread_local extDistRC tls_res[4];
+  thread_local uint32_t tls_res_idx = 0;
+  auto make_tls_copy
+      = [&](const extDistRC* src, double diag_val) -> extDistRC* {
+    extDistRC* dst = &tls_res[tls_res_idx++ & 3];
+    *dst = *src;
+    dst->diag_ = diag_val;
+    return dst;
+  };
+
   // This represents the first RESOVER table row i.e., the entry
   // in which there is no neighboring context effect.
   extDistRC* rc1 = measureTableR_[0]->geti(0);
   if (rc1 == nullptr) {
     return nullptr;
   }
-  rc1->diag_ = 0.0;
 
   if (dist1 + dist2 == 0) {  // ASSUMPTION: 0 dist exists as first
-    return rc1;
+    return make_tls_copy(rc1, 0.0);
   }
 
   if (dist1 > maxDist_ && dist2 > maxDist_) {
     // Anything beyond the bounds of the RESOVER
     // table is not considered neighborhood.
-    return rc1;
+    return make_tls_copy(rc1, 0.0);
   }
 
   if (dist2 > maxDist_) {
@@ -253,7 +264,7 @@ extDistRC* extDistRCTable::getComputeRC_res(uint32_t dist1, uint32_t dist2)
   bool found = false;
   extDistRC* rc2 = measureTableR_[1]->geti(0);
   if (rc2 == nullptr) {
-    return rc1;
+    return make_tls_copy(rc1, 0.0);
   }
 
   if (dist1 <= rc1->sep_) {
@@ -292,23 +303,29 @@ extDistRC* extDistRCTable::getComputeRC_res(uint32_t dist1, uint32_t dist2)
     }
   }
   if (found) {
-    if (!measureInR_) {
-      delete measureTable_;
-    }
-    measureInR_ = true;
-    measureTable_ = measureTableR_[index_dist];
-    computeTable_ = computeTableR_[index_dist];
-    extDistRC* res = findIndexed_res(dist1, dist2);
-    res->diag_ = 0;
+    auto find_indexed = [&](uint32_t table_idx) -> extDistRC* {
+      Array1D<extDistRC*>* mTable = measureTableR_[table_idx];
+      Array1D<extDistRC*>* cTable = computeTableR_[table_idx];
+      extDistRC* firstRC = mTable->get(0);
+      uint32_t firstDist = firstRC->sep_;
+      if (dist2 <= firstDist || mTable->getCnt() == 1) {
+        return firstRC;
+      }
+      extDistRC* resLast = mTable->getLast();
+      if (dist2 >= resLast->sep_) {
+        return resLast;
+      }
+      uint32_t n = dist2 / unit_;
+      return cTable->geti(n);
+    };
+
+    extDistRC* res = find_indexed(index_dist);
     if (rc != nullptr && dist1 < rc->sep_) {
-      measureTable_ = measureTableR_[index_dist - 1];
-      computeTable_ = computeTableR_[index_dist - 1];
-      extDistRC* res1 = findIndexed_res(dist1, dist2);
+      extDistRC* res1 = find_indexed(index_dist - 1);
       double R1 = res->interpolate_res(dist1, res1);
-      res1->diag_ = R1;
-      return res1;
+      return make_tls_copy(res1, R1);
     }
-    return res;
+    return make_tls_copy(res, 0.0);
   }
   return nullptr;
 }

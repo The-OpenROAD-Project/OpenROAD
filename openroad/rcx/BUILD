@@ -98,6 +98,7 @@ cc_library(
         "include/rcx/rcx.h",
         "include/rcx/util.h",
     ],
+    copts = ["-fopenmp"],
     includes = [
         "include",
     ],
@@ -106,6 +107,7 @@ cc_library(
         "//openroad/odb/src/wireNormalizer",
         "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "@openmp",
         "@zlib",
     ],
 )

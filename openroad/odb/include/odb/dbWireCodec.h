@@ -407,6 +407,19 @@ class dbWireEncoder
   void end();
 
   ///
+  /// Extract the encoded data/opcodes without mutating the dbWire.
+  ///
+  void extractEncoded(std::vector<int>& data,
+                      std::vector<unsigned char>& opcodes);
+
+  ///
+  /// Apply previously extracted encoded data/opcodes to a dbWire.
+  ///
+  static void commitEncoded(dbWire* wire,
+                            const std::vector<int>& data,
+                            const std::vector<unsigned char>& opcodes);
+
+  ///
   /// Clear the encoder, no changes are applied to current wire. You can call
   /// this to abort an encoding run.
   ///
