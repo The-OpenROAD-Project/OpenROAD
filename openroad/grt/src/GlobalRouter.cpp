@@ -6144,7 +6144,7 @@ void GlobalRouter::findTrackPitches(int max_layer)
 
 static bool nameLess(const Net* a, const Net* b)
 {
-  return a->getName() < b->getName();
+  return std::strcmp(a->getConstName(), b->getConstName()) < 0;
 }
 
 std::vector<Net*> GlobalRouter::findNets(bool init_clock_nets)
