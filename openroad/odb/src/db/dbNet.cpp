@@ -2599,13 +2599,18 @@ void dbNet::checkSanityModNetConsistency() const
   findRelatedModNets(related_modnets);
 
   // Each dbModNet that stores this net is one of the related dbModNets.  The
-  // related dbModNets of a supply net are not looked for.
+  // related dbModNets of a supply net are not looked for.  A net with no pin
+  // has none, and keeps the dbModNet it was created with until its first pin
+  // is connected.
   if (!getSigType().isSupply()) {
     const _dbBlock* block
         = static_cast<const _dbBlock*>(impl(this)->getOwner());
+    const bool has_pin = !getITerms().empty() || !getBTerms().empty();
     for (uint32_t id = impl(this)->modnets_; id != 0;) {
       _dbModNet* modnet = block->modnet_tbl_->getPtr(id);
-      if (!related_modnets.contains(pub(modnet))) {
+      const bool created_with_net
+          = !has_pin && pub(modnet)->connectionCount() == 0;
+      if (!created_with_net && !related_modnets.contains(pub(modnet))) {
         issued_warning = true;
         logger->warn(utl::ODB,
                      579,

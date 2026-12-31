@@ -413,6 +413,22 @@ dbModNet* dbModNet::create(dbModule* parent_module,
   return create(parent_module, block->getBaseName(net_name.c_str()));
 }
 
+dbModNet* dbModNet::create(dbModule* parent_module, dbNet* flat_net)
+{
+  dbBlock* block = parent_module->getOwner();
+  if (!flat_net->getITerms().empty() || !flat_net->getBTerms().empty()) {
+    block->getImpl()->getLogger()->error(
+        utl::ODB,
+        581,
+        "dbModNet::create(): flat net {} already has pins.",
+        flat_net->getName());
+  }
+  dbModNet* mod_net
+      = create(parent_module, block->getBaseName(flat_net->getConstName()));
+  impl(mod_net)->setNet(impl(flat_net));
+  return mod_net;
+}
+
 void dbModNet::destroy(dbModNet* mod_net)
 {
   _dbModNet* _modnet = impl(mod_net);

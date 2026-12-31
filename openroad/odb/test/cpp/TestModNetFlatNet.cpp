@@ -95,6 +95,70 @@ TEST_F(ModNetFlatNetFixture, FlatConnectOfAPinOnTheHierNetSetsIt)
   EXPECT_EQ(other_mod_net->findRelatedNet(), other);
 }
 
+TEST_F(ModNetFlatNetFixture, HierNetCreatedForAFlatNetStoresIt)
+{
+  dbNet* other = dbNet::create(block_, "other");
+
+  dbModNet* other_mod_net = dbModNet::create(top_, other);
+
+  EXPECT_EQ(other_mod_net->getParent(), top_);
+  EXPECT_EQ(other_mod_net->getName(), "other");
+  EXPECT_EQ(other_mod_net->findRelatedNet(), other);
+  other->checkSanityModNetConsistency();
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+}
+
+TEST_F(ModNetFlatNetFixture, HierNetCreatedForAFlatNetHasItsBaseName)
+{
+  dbNet* other = dbNet::create(block_, "u/other");
+
+  dbModNet* other_mod_net = dbModNet::create(child_, other);
+
+  EXPECT_EQ(other_mod_net->getName(), "other");
+}
+
+TEST_F(ModNetFlatNetFixture, FlatConnectJoinsTheHierNetCreatedForTheFlatNet)
+{
+  dbNet* other = dbNet::create(block_, "other");
+  dbModNet* other_mod_net = dbModNet::create(top_, other);
+  dbITerm* pin = makePin(top_, "i");
+
+  pin->connect(other);
+
+  EXPECT_EQ(pin->getNet(), other);
+  EXPECT_EQ(pin->getModNet(), other_mod_net);
+  other->checkSanityModNetConsistency();
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+}
+
+TEST_F(ModNetFlatNetFixture, HierNetIsNotCreatedForAFlatNetWithAPin)
+{
+  dbNet* other = dbNet::create(block_, "other");
+  makePin(top_, "i")->connect(other);
+
+  EXPECT_THROW(dbModNet::create(top_, other), std::runtime_error);
+
+  EXPECT_EQ(top_->getModNet("other"), nullptr);
+}
+
+TEST_F(ModNetFlatNetFixture, UndoRemovesAHierNetCreatedForAFlatNet)
+{
+  dbITerm* pin = makePin(top_, "i");
+
+  dbDatabase::beginEco(block_);
+  dbNet* other = dbNet::create(block_, "other");
+  dbModNet::create(top_, other);
+  pin->connect(other);
+  dbDatabase::endEco(block_);
+  ASSERT_NE(pin->getModNet(), nullptr);
+  dbDatabase::undoEco(block_);
+
+  EXPECT_EQ(block_->findNet("other"), nullptr);
+  EXPECT_EQ(top_->getModNet("other"), nullptr);
+  EXPECT_EQ(pin->getNet(), nullptr);
+  EXPECT_EQ(pin->getModNet(), nullptr);
+}
+
 TEST_F(ModNetFlatNetFixture, FlatConnectJoinsTheHierNetOfTheModule)
 {
   dbITerm* pin = makePin(top_, "i");
