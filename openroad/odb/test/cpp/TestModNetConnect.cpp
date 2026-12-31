@@ -215,6 +215,17 @@ TEST_F(ModNetConnectFixture, FlatConnectCallbackSeesPortOnBothNewNets)
   EXPECT_THAT(recorder.pairs, testing::ElementsAre("n n"));
 }
 
+TEST_F(ModNetConnectFixture, FlatConnectCallbackSeesNewPortOnBothNets)
+{
+  FlatConnectRecorder recorder;
+  recorder.addOwner(block_);
+
+  dbBTerm::create(net_, "port");
+
+  recorder.removeOwner();
+  EXPECT_THAT(recorder.pairs, testing::ElementsAre("n n"));
+}
+
 TEST_F(ModNetConnectFixture, TwoNetConnectTakesThePairAsGiven)
 {
   dbNet* other = dbNet::create(block_, "other");

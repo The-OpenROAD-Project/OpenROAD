@@ -1595,6 +1595,10 @@ class dbBTerm : public dbObject
   /// The two nets are taken as given, with no check that they belong
   /// together.
   void connect(dbNet* db_net, dbModNet* modnet);
+  /// Connect the block-terminal to a flat net, and to the hierarchical net
+  /// that the flat net has in the top module. The block-terminal leaves any
+  /// other hierarchical net it is on, except one with no flat net yet, which
+  /// it keeps and which takes this flat net.
   void connect(dbNet* net);
   /// Connect the block-terminal to a hierarchical net, and to the flat net
   /// of that hierarchical net (dbModNet::findRelatedNet) when it is not on
@@ -1690,7 +1694,8 @@ class dbBTerm : public dbObject
   void setSupplyPin(dbBTerm* pin);
 
   ///
-  /// Create a new block-terminal.
+  /// Create a new block-terminal on a flat net, and on the hierarchical net
+  /// that the flat net has in the top module.
   /// Returns nullptr if a bterm with this name already exists
   ///
   static dbBTerm* create(dbNet* net, const char* name);
@@ -3505,7 +3510,11 @@ class dbITerm : public dbObject
   dbBTerm* getBTerm() const;
 
   ///
-  /// Connect this iterm to a single "flat" net.
+  /// Connect this iterm to a flat net, and to the hierarchical net that the
+  /// flat net has in the module of the iterm. The iterm leaves any other
+  /// hierarchical net it is on, except one with no flat net yet, which it
+  /// keeps and which takes this flat net. A flat net with no hierarchical
+  /// net in that module leaves the iterm on the flat net alone.
   ///
   void connect(dbNet* net);
 

@@ -2216,8 +2216,9 @@ void dbNet::mergeNet(dbNet* in_net)
   dbSet<dbITerm> iterms_set = in_net->getITerms();
   boost::container::small_vector<dbITerm*, 16> iterms(iterms_set.begin(),
                                                       iterms_set.end());
+  // The pins stay on their hierarchical nets, which step 2 moves.
   for (dbITerm* iterm : iterms) {
-    iterm->connect(this);
+    impl(iterm)->connectNetOnly(net);
   }
 
   // Create vector for safe iteration.
@@ -2225,7 +2226,7 @@ void dbNet::mergeNet(dbNet* in_net)
   boost::container::small_vector<dbBTerm*, 16> bterms(bterms_set.begin(),
                                                       bterms_set.end());
   for (dbBTerm* bterm : bterms) {
-    bterm->connect(this);
+    impl(bterm)->connectNetOnly(net);
   }
 
   // 2. The hierarchical nets of in_net become those of this net.
@@ -2407,6 +2408,29 @@ bool dbNet::findRelatedModNets(odb::PtrSet<dbModNet>& modnet_set) const
   }
 
   return !modnet_set.empty();
+}
+
+_dbModNet* _dbNet::modNetForPin(const uint32_t module,
+                                const uint32_t pin_modnet) const
+{
+  const _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  if (pin_modnet != 0) {
+    _dbModNet* current = block->modnet_tbl_->getPtr(pin_modnet);
+    if (current->net_ == 0 || current->net_ == getOID()) {
+      return current;
+    }
+  }
+  // The list is newest first.  The oldest is taken so that the choice does
+  // not depend on which hierarchical net was edited last.
+  _dbModNet* found = nullptr;
+  for (uint32_t id = modnets_; id != 0;) {
+    _dbModNet* modnet = block->modnet_tbl_->getPtr(id);
+    if (modnet->parent_ == module) {
+      found = modnet;
+    }
+    id = modnet->next_net_modnet_;
+  }
+  return found;
 }
 
 void _dbNet::claimRelatedModNets()
