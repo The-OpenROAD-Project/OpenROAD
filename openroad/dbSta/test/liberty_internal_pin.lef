@@ -1,0 +1,53 @@
+VERSION 5.8 ;
+UNITS
+  DATABASE MICRONS 1000 ;
+END UNITS
+LAYER M1
+  TYPE ROUTING ;
+  DIRECTION HORIZONTAL ;
+  PITCH 0.2 ;
+  WIDTH 0.1 ;
+END M1
+SITE core
+  CLASS CORE ;
+  SIZE 0.2 BY 1.0 ;
+END core
+MACRO BLK
+  CLASS CORE ;
+  SIZE 1.0 BY 1.0 ;
+  SITE core ;
+  PIN A
+    DIRECTION INPUT ;
+    PORT
+      LAYER M1 ;
+        RECT 0.0 0.1 0.1 0.2 ;
+    END
+  END A
+  PIN Z
+    DIRECTION OUTPUT ;
+    PORT
+      LAYER M1 ;
+        RECT 0.9 0.1 1.0 0.2 ;
+    END
+  END Z
+END BLK
+MACRO PLAIN
+  CLASS CORE ;
+  SIZE 1.0 BY 1.0 ;
+  SITE core ;
+  PIN A
+    DIRECTION INPUT ;
+    PORT
+      LAYER M1 ;
+        RECT 0.0 0.1 0.1 0.2 ;
+    END
+  END A
+  PIN Z
+    DIRECTION OUTPUT ;
+    PORT
+      LAYER M1 ;
+        RECT 0.9 0.1 1.0 0.2 ;
+    END
+  END Z
+END PLAIN
+END LIBRARY

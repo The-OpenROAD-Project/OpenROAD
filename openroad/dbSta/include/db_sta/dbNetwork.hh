@@ -11,6 +11,8 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <vector>
 
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
@@ -71,6 +73,17 @@ class dbNetwork : public ConcreteNetwork
   void readDefAfter(odb::dbBlock* block);
   void readDbAfter(odb::dbDatabase* db);
   void readLibertyAfter(LibertyLibrary* lib) override;
+
+  // Pins synthesized for Liberty internal ports that have no LEF MTERM.
+  // Such ports have a concrete Port but no ODB term/pin.
+  bool hasInternalLibertyPins(const LibertyCell* cell) const;
+  // Lazily create and return the internal pins of an instance.
+  PinSeq internalPins(const Instance* instance) const;
+  // Return already-created internal pins without creating any.
+  PinSeq cachedInternalPins(const Instance* instance) const;
+  // Drop an instance's active internal pins. Objects stay alive until clear()
+  // so graph/query pointers into them cannot dangle.
+  void invalidateInternalPins(const Instance* instance);
 
   void addObserver(dbNetworkObserver* observer);
   void removeObserver(dbNetworkObserver* observer);
@@ -598,6 +611,25 @@ class dbNetwork : public ConcreteNetwork
   size_t modulePrefixLength(std::string_view db_name,
                             const odb::dbModule* module) const;
 
+  struct InternalPin
+  {
+    odb::dbInst* db_inst{nullptr};
+    odb::dbMaster* master{nullptr};
+    ConcretePort* port{nullptr};
+    LibertyPort* liberty_port{nullptr};
+    ObjectId id{0};
+    VertexId vertex_id{0};
+  };
+  struct InternalPinCache
+  {
+    odb::dbMaster* master{nullptr};
+    std::vector<InternalPin*> pins;
+  };
+  void addInternalLibertyPorts(Cell* cell, LibertyCell* liberty_cell);
+  std::vector<InternalPin*> internalPinsForInst(odb::dbInst* db_inst) const;
+  InternalPin* internalPin(const Pin* pin) const;
+  Pin* internalPinToSta(InternalPin* pin) const;
+
   odb::dbDatabase* db_ = nullptr;
   utl::Logger* logger_ = nullptr;
   odb::dbBlock* block_ = nullptr;
@@ -618,6 +650,7 @@ class dbNetwork : public ConcreteNetwork
   static constexpr unsigned DBCHIPINST_ID = 0x9;
   static constexpr unsigned DBCHIPBUMP_INST_ID = 0xA;
   static constexpr unsigned DBCHIPNET_ID = 0xB;
+  static constexpr unsigned DBINTERNALPIN_ID = 0xC;
   static constexpr unsigned CONCRETE_OBJECT_ID = 0xF;
   // Number of lower bits used
   static constexpr unsigned DBIDTAG_WIDTH = 0x4;
@@ -674,6 +707,18 @@ class dbNetwork : public ConcreteNetwork
   // the lookup maps above. const so the chip-aware accessors can call it.
   void ensureUnfoldedMapsFresh() const;
   void buildUnfoldedMaps() const;
+
+  // Synthesized internal pin state. Objects in all_internal_pins_ are kept
+  // until clear() so Pin* references held by the timing graph stay valid.
+  mutable ObjectId next_internal_pin_id_{1};
+  mutable std::mutex internal_pins_mutex_;
+  // Per concrete cell: Liberty internal ports synthesized as ConcretePorts
+  // (missing from the LEF macro). Usually empty; avoids scanning all liberty
+  // ports per instance when building the timing graph.
+  std::unordered_map<const Cell*, std::vector<LibertyPort*>>
+      internal_ports_by_cell_;
+  mutable std::unordered_map<odb::dbInst*, InternalPinCache> internal_pins_;
+  mutable std::vector<std::unique_ptr<InternalPin>> all_internal_pins_;
 };
 
 }  // namespace sta
