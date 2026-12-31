@@ -165,6 +165,12 @@ class Const
   Const udiv(const Const& other) const;
   Const umod(const Const& other) const;
 
+  // Signed division and modulo. Returns same width as inputs.
+  Const sdiv_trunc(const Const& other) const;
+  Const sdiv_floor(const Const& other) const;
+  Const smod_trunc(const Const& other) const;
+  Const smod_floor(const Const& other) const;
+
   const std::vector<Trit>& bits() const { return bits_; }
 
  private:

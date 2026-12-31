@@ -20,6 +20,7 @@
 #include "flow/constant_fold.h"
 #include "flow/export.h"
 #include "flow/import.h"
+#include "flow/lowering.h"
 #include "flow/opt_gatefusion.h"
 #include "odb/db.h"
 #include "rsz/Resizer.hh"
@@ -316,6 +317,11 @@ void Synthesis::bitblast(bool blast_arith)
     return;
   }
   syn::bitblast(*graph_, blast_arith);
+  if (blast_arith) {
+    // Drop replaced/dead abstract ops before checking for leftovers.
+    graph_->normalize();
+    checkFullyLowered(*graph_, logger_);
+  }
 }
 
 void Synthesis::mapCombinationals()

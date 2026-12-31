@@ -106,6 +106,17 @@ All operations provide accessors returning `BundleView` (or `Net` for single-bit
 | Dff       | `data()`, `clock()`, `clear()`, `reset()`, `enable()` (ControlNets, see [ControlNet](#controlnet)), `initValue()`, `resetValue()`, `clearValue()` | data width |
 | LoopBreaker | `a()` | input width |
 
+Division and modulo operations are lowered to combinational logic by
+`bitblast` (with `blast_arith = true`). `UDiv`/`UMod` use unsigned restoring
+division; `SDivTrunc`/`SModTrunc` truncate toward zero, while
+`SDivFloor`/`SModFloor` round toward negative infinity. Inputs are normalized
+to `max(outputWidth, a.width(), b.width())` before the operation and the
+result is truncated to the output width. Division by zero is undefined in the
+IR (`Const` produces `undef` and `TritModel` leaves the result undefined); the
+gate-level lowering produces a deterministic refinement value. If any of
+these operations remain before mapping or export, synthesis reports an error
+instead of silently dropping them.
+
 #### LoopBreaker
 
 `LoopBreaker` is semantically the identity function — its output equals its input — but it carries the meaning "this edge was a combinational back-edge". Frontends do not emit it directly; `Graph::normalize()` inserts a `LoopBreaker` whenever its topological DFS would otherwise revisit a net already on the stack, severing the cycle at a single, identifiable point. Topological-order checks (`checkNormalization()`) then treat `LoopBreaker` — alongside `Input`, `hasEffects()` instances, and stateful instances — as a place where inputs are allowed to follow outputs in the table.

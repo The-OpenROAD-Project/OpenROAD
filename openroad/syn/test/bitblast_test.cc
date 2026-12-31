@@ -4,6 +4,10 @@
 // Tests for the bitblast pass: AIG rewriting rules (Brummayer-Biere)
 // and structural hashing.
 
+#include <memory>
+
+#include "equivalence_check.h"
+#include "flow/lowering.h"
 #include "gtest/gtest.h"
 #include "syn/ir/Bundle.h"
 #include "syn/ir/Graph.h"
@@ -190,6 +194,89 @@ TEST(BitblastTest, SignedMul9x9)
   int gates = g.count<And>() + g.count<Or>() + g.count<Andnot>();
   EXPECT_GT(gates, 100) << "Expected substantial AIG for 7x8 multiply, got "
                         << gates;
+}
+
+static std::unique_ptr<Graph> makeDivModGraph(int kind,
+                                              uint32_t a_width = 4,
+                                              uint32_t b_width = 4)
+{
+  auto g = std::make_unique<Graph>();
+  Bundle a = g->add<Input>("a", a_width);
+  Bundle b = g->add<Input>("b", b_width);
+  Bundle y;
+  switch (kind) {
+    case 0:
+      y = g->add<UDiv>(a, b);
+      break;
+    case 1:
+      y = g->add<UMod>(a, b);
+      break;
+    case 2:
+      y = g->add<SDivTrunc>(a, b);
+      break;
+    case 3:
+      y = g->add<SDivFloor>(a, b);
+      break;
+    case 4:
+      y = g->add<SModTrunc>(a, b);
+      break;
+    case 5:
+      y = g->add<SModFloor>(a, b);
+      break;
+  }
+  g->add<Output>("y", y);
+  return g;
+}
+
+TEST(BitblastTest, DivModLowering)
+{
+  for (int kind = 0; kind < 6; kind++) {
+    SCOPED_TRACE(kind);
+    auto gold = makeDivModGraph(kind);
+    auto gate = makeDivModGraph(kind);
+    bitblast(*gate);
+    gate->normalize();
+
+    EXPECT_TRUE(findUnlowered(*gate).empty());
+    EXPECT_EQ(gate->count<UDiv>() + gate->count<UMod>()
+                  + gate->count<SDivTrunc>() + gate->count<SDivFloor>()
+                  + gate->count<SModTrunc>() + gate->count<SModFloor>(),
+              0);
+    int gates = gate->count<And>() + gate->count<Andnot>() + gate->count<Or>();
+    EXPECT_GT(gates, 0);
+    EXPECT_TRUE(equivalenceCheck(
+        *gold, *gate, /*inputsDefined=*/true, /*allowRefinement=*/true));
+  }
+}
+
+TEST(BitblastTest, DivModWidthMismatch)
+{
+  for (int kind = 0; kind < 6; kind++) {
+    SCOPED_TRACE(kind);
+    auto gold = makeDivModGraph(kind, 4, 2);
+    auto gate = makeDivModGraph(kind, 4, 2);
+    bitblast(*gate);
+    gate->normalize();
+
+    EXPECT_TRUE(findUnlowered(*gate).empty());
+    EXPECT_TRUE(equivalenceCheck(
+        *gold, *gate, /*inputsDefined=*/true, /*allowRefinement=*/true));
+  }
+}
+
+TEST(BitblastTest, FindUnloweredAndExportPreflight)
+{
+  auto g = makeDivModGraph(0);
+  EXPECT_EQ(findUnlowered(*g).size(), 1u);
+  EXPECT_FALSE(isExportable(g->findOne<UDiv>()));
+  EXPECT_FALSE(findUnexportable(*g).empty());
+
+  auto lowerable = std::make_unique<Graph>();
+  Bundle a = lowerable->add<Input>("a", 1);
+  Bundle y = lowerable->add<Not>(a);
+  lowerable->add<Output>("y", y);
+  EXPECT_TRUE(findUnlowered(*lowerable).empty());
+  EXPECT_TRUE(findUnexportable(*lowerable).empty());
 }
 
 }  // namespace syn

@@ -220,6 +220,16 @@ void abcRoundtrip(Graph& g,
                nCis2,
                nCos);
 
+  // With no AIG primary outputs there is nothing for ABC to optimize; running
+  // commands such as `&ps; &st` on an output-less GIA only triggers internal
+  // ABC errors (e.g. Cec_ManSimSimulateRound).  Leave the graph untouched.
+  if (nCos == 0) {
+    logger->info(
+        utl::SYN, 115, "abc_roundtrip: no AIG primary outputs; skipping ABC");
+    abc::Gia_ManStop(pGia);
+    return;
+  }
+
   // === Phase 2: Run ABC commands ===
 
   abc::Abc_Frame_t* pFrame = abc::Abc_FrameGetGlobalFrame();

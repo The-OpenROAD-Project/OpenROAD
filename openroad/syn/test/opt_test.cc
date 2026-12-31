@@ -251,4 +251,75 @@ TEST(OptTest, AdcCarryInEqualsSummand)
       *gold, *gate, /*inputsDefined=*/true, /*allowRefinement=*/false));
 }
 
+static Const constFromUint(uint32_t value, uint32_t width)
+{
+  std::vector<Trit> bits;
+  bits.reserve(width);
+  for (uint32_t i = 0; i < width; i++) {
+    bits.push_back(((value >> i) & 1u) ? Trit::One : Trit::Zero);
+  }
+  return Const::from(std::move(bits));
+}
+
+TEST(OptTest, UnsignedDivModConstantFold)
+{
+  Graph g;
+  Bundle a = Bundle::fromConst(constFromUint(13, 4));
+  Bundle b = Bundle::fromConst(constFromUint(3, 4));
+  Bundle q = g.add<UDiv>(a, b);
+  Bundle r = g.add<UMod>(a, b);
+  g.add<Output>("q", q);
+  g.add<Output>("r", r);
+
+  constantFold(g);
+  g.normalize();
+
+  g.assertNone<UDiv>();
+  g.assertNone<UMod>();
+  EXPECT_EQ(g.count<Output>(), 2);
+}
+
+TEST(OptTest, SignedDivModConstantFold)
+{
+  Graph g;
+  Bundle a = Bundle::fromConst(constFromUint(0b1101, 4));  // -3
+  Bundle b = Bundle::fromConst(constFromUint(0b0010, 4));  // 2
+  Bundle q = g.add<SDivTrunc>(a, b);
+  Bundle r = g.add<SModTrunc>(a, b);
+  Bundle qf = g.add<SDivFloor>(a, b);
+  Bundle rf = g.add<SModFloor>(a, b);
+  g.add<Output>("q", q);
+  g.add<Output>("r", r);
+  g.add<Output>("qf", qf);
+  g.add<Output>("rf", rf);
+
+  constantFold(g);
+  g.normalize();
+
+  g.assertNone<SDivTrunc>();
+  g.assertNone<SModTrunc>();
+  g.assertNone<SDivFloor>();
+  g.assertNone<SModFloor>();
+}
+
+TEST(OptTest, UndefDivisorIsNotPowerOfTwo)
+{
+  Graph g;
+  Bundle a = g.add<Input>("a", 4);
+  // 4'b1xxx contains undef bits and must not be folded as a power of two.
+  Const divisor
+      = Const::from({Trit::Undef, Trit::Undef, Trit::Undef, Trit::One});
+  Bundle b = Bundle::fromConst(divisor);
+  Bundle q = g.add<UDiv>(a, b);
+  Bundle r = g.add<UMod>(a, b);
+  g.add<Output>("q", q);
+  g.add<Output>("r", r);
+
+  constantFold(g);
+  g.normalize();
+
+  g.findOne<UDiv>();
+  g.findOne<UMod>();
+}
+
 }  // namespace syn

@@ -28,6 +28,7 @@ cc_library(
         "src/flow/export.h",
         "src/flow/import.cc",
         "src/flow/liveness.cc",
+        "src/flow/lowering.cc",
         "src/flow/loop_check.cc",
         "src/flow/opt_gatefusion.cc",
         "src/flow/opt_gatefusion.h",
@@ -41,6 +42,7 @@ cc_library(
         "src/flow/combinational_mapper_npn.h",
         "src/flow/constant_fold.h",
         "src/flow/import.h",
+        "src/flow/lowering.h",
         "src/flow/target_index.h",
     ],
     includes = [

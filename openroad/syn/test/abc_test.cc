@@ -228,6 +228,19 @@ TEST_F(AbcTest, NamingThreshold)
   EXPECT_NE(g.findOne<Name>(), nullptr);
 }
 
+TEST_F(AbcTest, NoPrimaryOutputsSkips)
+{
+  Graph g;
+  Bundle a = g.add<Input>("a", 4);
+  Bundle b = g.add<Input>("b", 4);
+  Bundle q = g.add<UDiv>(a, b);
+  g.add<Output>("q", q);
+
+  roundtrip(g);
+  EXPECT_EQ(g.count<UDiv>(), 1);
+  EXPECT_EQ(g.count<Output>(), 1);
+}
+
 }  // namespace
 
 }  // namespace syn

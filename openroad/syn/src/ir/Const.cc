@@ -362,4 +362,77 @@ Const Const::umod(const Const& other) const
   return remainder;
 }
 
+static bool isNegativeConst(const Const& c)
+{
+  return c.width() > 0 && c[c.width() - 1] == Trit::One;
+}
+
+static Const negateConst(const Const& c)
+{
+  return c.not_().adc(Const::zero(c.width()), Trit::One).slice(0, c.width());
+}
+
+Const Const::sdiv_trunc(const Const& other) const
+{
+  assert(width() == other.width());
+  if (hasUndef() || other.hasUndef() || other.isZero()) {
+    return Const::undef(width());
+  }
+
+  const bool a_negative = isNegativeConst(*this);
+  const bool b_negative = isNegativeConst(other);
+  const Const a_mag = a_negative ? negateConst(*this) : *this;
+  const Const b_mag = b_negative ? negateConst(other) : other;
+  const Const quotient = a_mag.udiv(b_mag);
+  return (a_negative != b_negative) ? negateConst(quotient) : quotient;
+}
+
+Const Const::smod_trunc(const Const& other) const
+{
+  assert(width() == other.width());
+  if (hasUndef() || other.hasUndef() || other.isZero()) {
+    return Const::undef(width());
+  }
+
+  const bool a_negative = isNegativeConst(*this);
+  const bool b_negative = isNegativeConst(other);
+  const Const a_mag = a_negative ? negateConst(*this) : *this;
+  const Const b_mag = b_negative ? negateConst(other) : other;
+  const Const remainder = a_mag.umod(b_mag);
+  return a_negative ? negateConst(remainder) : remainder;
+}
+
+Const Const::sdiv_floor(const Const& other) const
+{
+  assert(width() == other.width());
+  if (hasUndef() || other.hasUndef() || other.isZero()) {
+    return Const::undef(width());
+  }
+
+  Const quotient = sdiv_trunc(other);
+  const Const remainder = smod_trunc(other);
+  const bool signs_differ = isNegativeConst(*this) != isNegativeConst(other);
+  if (signs_differ && !remainder.isZero()) {
+    // Floor division rounds toward negative infinity: q = q_trunc - 1.
+    quotient = quotient.adc(Const::ones(width()), Trit::Zero).slice(0, width());
+  }
+  return quotient;
+}
+
+Const Const::smod_floor(const Const& other) const
+{
+  assert(width() == other.width());
+  if (hasUndef() || other.hasUndef() || other.isZero()) {
+    return Const::undef(width());
+  }
+
+  const Const remainder = smod_trunc(other);
+  const bool signs_differ = isNegativeConst(*this) != isNegativeConst(other);
+  if (signs_differ && !remainder.isZero()) {
+    // Floor modulo follows the divisor's sign: r = r_trunc + b.
+    return remainder.adc(other, Trit::Zero).slice(0, width());
+  }
+  return remainder;
+}
+
 }  // namespace syn

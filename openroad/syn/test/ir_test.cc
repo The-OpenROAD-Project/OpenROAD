@@ -12,6 +12,7 @@
 #include "syn/ir/Instance.h"
 #include "syn/ir/Net.h"
 #include "syn/ir/NetTableEntry.h"
+#include "syn/ir/TritModel.h"
 
 // ABC (pulled in transitively via //openroad/syn/src/ir → TritModel) ships its
 // own main() that wins over gtest_main. Provide our own to force the gtest
@@ -239,6 +240,166 @@ TEST(ConstTest, UnsignedDivisionAndModulo)
     const Const by_zero = constFromUint(0, kWidth);
     EXPECT_EQ(dividend.udiv(by_zero).bits(), Const::undef(kWidth).bits());
     EXPECT_EQ(dividend.umod(by_zero).bits(), Const::undef(kWidth).bits());
+  }
+}
+
+TEST(ConstTest, SignedDivisionAndModulo)
+{
+  constexpr uint32_t kWidth = 4;
+  constexpr uint32_t kMask = (1 << kWidth) - 1;
+  auto toSigned = [](uint32_t bits) -> int {
+    return (bits & (1u << (kWidth - 1))) ? (int) bits - (1 << kWidth)
+                                         : (int) bits;
+  };
+  for (uint32_t a_bits = 0; a_bits < (1 << kWidth); a_bits++) {
+    for (uint32_t b_bits = 1; b_bits < (1 << kWidth); b_bits++) {
+      const int a = toSigned(a_bits);
+      const int b = toSigned(b_bits);
+      const int q_trunc = a / b;
+      const int r_trunc = a % b;
+      int q_floor = q_trunc;
+      int r_floor = r_trunc;
+      if (r_trunc != 0 && ((r_trunc > 0) != (b > 0))) {
+        q_floor--;
+        r_floor += b;
+      }
+      const Const dividend = constFromUint(a_bits, kWidth);
+      const Const divisor = constFromUint(b_bits, kWidth);
+      EXPECT_EQ(
+          dividend.sdiv_trunc(divisor).bits(),
+          constFromUint(static_cast<uint32_t>(q_trunc) & kMask, kWidth).bits())
+          << a << " /trunc " << b;
+      EXPECT_EQ(
+          dividend.smod_trunc(divisor).bits(),
+          constFromUint(static_cast<uint32_t>(r_trunc) & kMask, kWidth).bits())
+          << a << " %trunc " << b;
+      EXPECT_EQ(
+          dividend.sdiv_floor(divisor).bits(),
+          constFromUint(static_cast<uint32_t>(q_floor) & kMask, kWidth).bits())
+          << a << " /floor " << b;
+      EXPECT_EQ(
+          dividend.smod_floor(divisor).bits(),
+          constFromUint(static_cast<uint32_t>(r_floor) & kMask, kWidth).bits())
+          << a << " %floor " << b;
+    }
+    const Const by_zero = constFromUint(0, kWidth);
+    const Const dividend = constFromUint(a_bits, kWidth);
+    EXPECT_EQ(dividend.sdiv_trunc(by_zero).bits(), Const::undef(kWidth).bits());
+    EXPECT_EQ(dividend.smod_trunc(by_zero).bits(), Const::undef(kWidth).bits());
+    EXPECT_EQ(dividend.sdiv_floor(by_zero).bits(), Const::undef(kWidth).bits());
+    EXPECT_EQ(dividend.smod_floor(by_zero).bits(), Const::undef(kWidth).bits());
+  }
+}
+
+static void constrainBundle(Solver& solver,
+                            TritModel& model,
+                            BundleView bundle,
+                            uint32_t value)
+{
+  for (uint32_t i = 0; i < bundle.width(); i++) {
+    int lit = ((value >> i) & 1u) ? model.valVar(bundle[i])
+                                  : -model.valVar(bundle[i]);
+    solver.addClause({lit});
+    solver.addClause({model.defVar(bundle[i])});
+  }
+}
+
+TEST(TritModelTest, DivisionAndModuloConcrete)
+{
+  constexpr uint32_t kWidth = 4;
+  constexpr uint32_t kMask = (1 << kWidth) - 1;
+  auto toSigned = [](uint32_t bits) -> int {
+    return (bits & (1u << (kWidth - 1))) ? (int) bits - (1 << kWidth)
+                                         : (int) bits;
+  };
+  auto checkUnsigned = [&](uint32_t a_val, uint32_t b_val) {
+    Graph g;
+    Bundle a = g.add<Input>("a", kWidth);
+    Bundle b = g.add<Input>("b", kWidth);
+    Bundle q = g.add<UDiv>(a, b);
+    Bundle r = g.add<UMod>(a, b);
+    Bundle inputs = a.concat(b);
+    Bundle roots = q.concat(r);
+
+    Solver solver;
+    TritModel model(solver, g);
+    model.encodeCone(BundleView(inputs), BundleView(roots));
+    constrainBundle(solver, model, BundleView(a), a_val);
+    constrainBundle(solver, model, BundleView(b), b_val);
+    ASSERT_EQ(solver.solve(), Solver::Sat);
+    const Const got_q = model.value(BundleView(q));
+    const Const got_r = model.value(BundleView(r));
+    if (b_val == 0) {
+      EXPECT_EQ(got_q.bits(), Const::undef(kWidth).bits());
+      EXPECT_EQ(got_r.bits(), Const::undef(kWidth).bits());
+    } else {
+      EXPECT_EQ(got_q.bits(), constFromUint(a_val / b_val, kWidth).bits())
+          << a_val << " / " << b_val;
+      EXPECT_EQ(got_r.bits(), constFromUint(a_val % b_val, kWidth).bits())
+          << a_val << " % " << b_val;
+    }
+  };
+  for (uint32_t a : {0u, 1u, 3u, 7u, 8u, 13u, 15u}) {
+    for (uint32_t b : {0u, 1u, 2u, 3u, 7u, 8u, 15u}) {
+      checkUnsigned(a, b);
+    }
+  }
+
+  auto checkSigned = [&](uint32_t a_bits, uint32_t b_bits) {
+    Graph g;
+    Bundle a = g.add<Input>("a", kWidth);
+    Bundle b = g.add<Input>("b", kWidth);
+    Bundle q_trunc = g.add<SDivTrunc>(a, b);
+    Bundle r_trunc = g.add<SModTrunc>(a, b);
+    Bundle q_floor = g.add<SDivFloor>(a, b);
+    Bundle r_floor = g.add<SModFloor>(a, b);
+    Bundle inputs = a.concat(b);
+    Bundle roots = q_trunc.concat(r_trunc).concat(q_floor).concat(r_floor);
+
+    Solver solver;
+    TritModel model(solver, g);
+    model.encodeCone(BundleView(inputs), BundleView(roots));
+    constrainBundle(solver, model, BundleView(a), a_bits);
+    constrainBundle(solver, model, BundleView(b), b_bits);
+    ASSERT_EQ(solver.solve(), Solver::Sat);
+    const Const got_qt = model.value(BundleView(q_trunc));
+    const Const got_rt = model.value(BundleView(r_trunc));
+    const Const got_qf = model.value(BundleView(q_floor));
+    const Const got_rf = model.value(BundleView(r_floor));
+    if (b_bits == 0) {
+      EXPECT_EQ(got_qt.bits(), Const::undef(kWidth).bits());
+      EXPECT_EQ(got_rt.bits(), Const::undef(kWidth).bits());
+      EXPECT_EQ(got_qf.bits(), Const::undef(kWidth).bits());
+      EXPECT_EQ(got_rf.bits(), Const::undef(kWidth).bits());
+      return;
+    }
+    const int a_val = toSigned(a_bits);
+    const int b_val = toSigned(b_bits);
+    const int qt = a_val / b_val;
+    const int rt = a_val % b_val;
+    int qf = qt;
+    int rf = rt;
+    if (rt != 0 && ((rt > 0) != (b_val > 0))) {
+      qf--;
+      rf += b_val;
+    }
+    EXPECT_EQ(got_qt.bits(),
+              constFromUint(static_cast<uint32_t>(qt) & kMask, kWidth).bits())
+        << a_val << " /trunc " << b_val;
+    EXPECT_EQ(got_rt.bits(),
+              constFromUint(static_cast<uint32_t>(rt) & kMask, kWidth).bits())
+        << a_val << " %trunc " << b_val;
+    EXPECT_EQ(got_qf.bits(),
+              constFromUint(static_cast<uint32_t>(qf) & kMask, kWidth).bits())
+        << a_val << " /floor " << b_val;
+    EXPECT_EQ(got_rf.bits(),
+              constFromUint(static_cast<uint32_t>(rf) & kMask, kWidth).bits())
+        << a_val << " %floor " << b_val;
+  };
+  for (uint32_t a : {0u, 1u, 2u, 7u, 8u, 13u, 15u}) {
+    for (uint32_t b : {0u, 1u, 2u, 3u, 7u, 8u, 15u}) {
+      checkSigned(a, b);
+    }
   }
 }
 

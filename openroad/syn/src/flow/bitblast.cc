@@ -37,6 +37,7 @@ struct BitblastedOperation
   // Shared across all BitblastedOperations for global dedup.
   using LitPair = std::pair<Literal, Literal>;
   std::map<LitPair, Literal>& and_cache;
+  bool supported_ = true;
 
   // Decompose a literal into its AND children, if it is the output
   // of an And/Andnot/Or gate.  `neg` is set to true when the literal
@@ -371,6 +372,155 @@ struct BitblastedOperation
     replacement.mutableNet(i) = lit.emitNet(g);
   }
 
+  bool supported() const { return supported_; }
+
+  std::vector<Literal> importN(BundleView bv, uint32_t n, bool sign_extend)
+  {
+    std::vector<Literal> bits(n, Literal::zero());
+    const uint32_t width = bv.width();
+    for (uint32_t i = 0; i < n && i < width; i++) {
+      bits[i] = import(bv[i]);
+    }
+    if (sign_extend && width > 0 && width < n) {
+      Literal sign = bits[width - 1];
+      for (uint32_t i = width; i < n; i++) {
+        bits[i] = sign;
+      }
+    }
+    return bits;
+  }
+
+  std::vector<Literal> NEGATE(const std::vector<Literal>& x)
+  {
+    uint32_t n = x.size();
+    std::vector<Literal> inv(n);
+    for (uint32_t i = 0; i < n; i++) {
+      Literal bit = x[i];
+      inv[i] = !bit;
+    }
+    std::vector<Literal> zeros(n, Literal::zero());
+    auto sum = ADDER(inv, zeros, Literal::one());
+    sum.resize(n);
+    return sum;
+  }
+
+  struct DivModBits
+  {
+    std::vector<Literal> quotient;
+    std::vector<Literal> remainder;
+  };
+
+  DivModBits UNSIGNED_DIVMOD(const std::vector<Literal>& a,
+                             const std::vector<Literal>& b)
+  {
+    const uint32_t n = a.size();
+    DivModBits result;
+    result.quotient.assign(n, Literal::zero());
+    result.remainder.assign(n, Literal::zero());
+    if (n == 0) {
+      return result;
+    }
+
+    std::vector<Literal> neg_b(n);
+    for (uint32_t i = 0; i < n; i++) {
+      Literal bit = b[i];
+      neg_b[i] = !bit;
+    }
+
+    std::vector<Literal> rem(n, Literal::zero());
+    for (int k = (int) n - 1; k >= 0; k--) {
+      // Shift the partial remainder left and bring down the next a bit.
+      for (int i = (int) n - 1; i > 0; i--) {
+        rem[i] = rem[i - 1];
+      }
+      rem[0] = a[k];
+
+      // trial = rem - b.  Carry out is 1 exactly when rem >= b.
+      auto trial = ADDER(rem, neg_b, Literal::one());
+      Literal carry = trial[n];
+      Literal borrow = !carry;
+      result.quotient[k] = carry;
+      for (uint32_t i = 0; i < n; i++) {
+        rem[i] = MUX(borrow, rem[i], trial[i]);
+      }
+    }
+    result.remainder = std::move(rem);
+    return result;
+  }
+
+  DivModBits SIGNED_DIVMOD(const std::vector<Literal>& a,
+                           const std::vector<Literal>& b,
+                           bool floor_mode)
+  {
+    const uint32_t n = a.size();
+    if (n == 0) {
+      return DivModBits{};
+    }
+
+    Literal sign_a = a[n - 1];
+    Literal sign_b = b[n - 1];
+    std::vector<Literal> neg_a = NEGATE(a);
+    std::vector<Literal> neg_b = NEGATE(b);
+
+    std::vector<Literal> a_mag(n);
+    std::vector<Literal> b_mag(n);
+    for (uint32_t i = 0; i < n; i++) {
+      a_mag[i] = MUX(sign_a, neg_a[i], a[i]);
+      b_mag[i] = MUX(sign_b, neg_b[i], b[i]);
+    }
+
+    DivModBits mag = UNSIGNED_DIVMOD(a_mag, b_mag);
+    std::vector<Literal> neg_q = NEGATE(mag.quotient);
+    std::vector<Literal> neg_r = NEGATE(mag.remainder);
+
+    Literal q_negative = XOR(sign_a, sign_b);
+    std::vector<Literal> q(n);
+    std::vector<Literal> r(n);
+    for (uint32_t i = 0; i < n; i++) {
+      q[i] = MUX(q_negative, neg_q[i], mag.quotient[i]);
+      r[i] = MUX(sign_a, neg_r[i], mag.remainder[i]);
+    }
+
+    if (floor_mode) {
+      Literal nonzero = Literal::zero();
+      for (uint32_t i = 0; i < n; i++) {
+        nonzero = OR(nonzero, mag.remainder[i]);
+      }
+      Literal adjust = AND(q_negative, nonzero);
+      std::vector<Literal> ones(n, Literal::one());
+      auto q_minus_one = ADDER(q, ones, Literal::zero());
+      auto r_plus_b = ADDER(r, b, Literal::zero());
+      for (uint32_t i = 0; i < n; i++) {
+        q[i] = MUX(adjust, q_minus_one[i], q[i]);
+        r[i] = MUX(adjust, r_plus_b[i], r[i]);
+      }
+    }
+
+    return DivModBits{std::move(q), std::move(r)};
+  }
+
+  void DIVMOD_IMPL(BundleView a,
+                   BundleView b,
+                   uint32_t out_width,
+                   bool is_signed,
+                   bool want_quotient,
+                   bool floor_mode)
+  {
+    const uint32_t n = std::max({out_width, a.width(), b.width()});
+    if (n == 0) {
+      return;
+    }
+    std::vector<Literal> a_bits = importN(a, n, is_signed);
+    std::vector<Literal> b_bits = importN(b, n, is_signed);
+    DivModBits result = is_signed ? SIGNED_DIVMOD(a_bits, b_bits, floor_mode)
+                                  : UNSIGNED_DIVMOD(a_bits, b_bits);
+    const std::vector<Literal>& bits
+        = want_quotient ? result.quotient : result.remainder;
+    for (uint32_t i = 0; i < out_width && i < bits.size(); i++) {
+      produce(i, bits[i]);
+    }
+  }
+
   BitblastedOperation(Graph& graph,
                       const Instance* inst,
                       std::map<LitPair, Literal>& cache)
@@ -674,6 +824,18 @@ struct BitblastedOperation
         produce(i, result[i]);
       }
 
+    } else if (auto* op = inst->try_as<UDiv>()) {
+      DIVMOD_IMPL(op->a(), op->b(), inst->outputWidth(), false, true, false);
+    } else if (auto* op = inst->try_as<UMod>()) {
+      DIVMOD_IMPL(op->a(), op->b(), inst->outputWidth(), false, false, false);
+    } else if (auto* op = inst->try_as<SDivTrunc>()) {
+      DIVMOD_IMPL(op->a(), op->b(), inst->outputWidth(), true, true, false);
+    } else if (auto* op = inst->try_as<SDivFloor>()) {
+      DIVMOD_IMPL(op->a(), op->b(), inst->outputWidth(), true, true, true);
+    } else if (auto* op = inst->try_as<SModTrunc>()) {
+      DIVMOD_IMPL(op->a(), op->b(), inst->outputWidth(), true, false, false);
+    } else if (auto* op = inst->try_as<SModFloor>()) {
+      DIVMOD_IMPL(op->a(), op->b(), inst->outputWidth(), true, false, true);
     } else if (auto* and_ = inst->try_as<And>()) {
       for (uint32_t i = 0; i < and_->a().width(); i++) {
         Literal a = import(and_->a()[i]);
@@ -693,7 +855,7 @@ struct BitblastedOperation
         produce(i, AND(a, !b));
       }
     } else {
-      std::abort();
+      supported_ = false;
     }
   }
 
@@ -733,8 +895,15 @@ void bitblast(Graph& g, bool blast_arith)
         || inst->is<ULt>() || inst->is<SLt>() || inst->is<Xor>()
         || inst->is<Shl>() || inst->is<UShr>() || inst->is<SShr>()
         || inst->is<XShr>() || (inst->is<Mul>() && blast_arith)
+        || (blast_arith
+            && (inst->is<UDiv>() || inst->is<UMod>() || inst->is<SDivTrunc>()
+                || inst->is<SDivFloor>() || inst->is<SModTrunc>()
+                || inst->is<SModFloor>()))
         || inst->is<And>() || inst->is<Or>() || inst->is<Andnot>()) {
-      BitblastedOperation(g, inst, cache).commit(inst);
+      BitblastedOperation op(g, inst, cache);
+      if (op.supported()) {
+        op.commit(inst);
+      }
     }
   });
 }

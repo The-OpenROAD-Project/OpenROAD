@@ -60,6 +60,16 @@ regression_test(
     ],
 )
 
+regression_test(
+    name = "div_mod",
+    check_log = False,
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "div_mod.v",
+    ],
+)
+
 # No gtest_main on ir/graph/opt tests: ABC (via //openroad/syn/src/ir →
 # TritModel) ships its own main() that wins over gtest_main; each TU
 # defines its own.
@@ -182,7 +192,10 @@ cc_test(
 
 cc_test(
     name = "bitblast_test",
-    srcs = ["bitblast_test.cc"],
+    srcs = [
+        "bitblast_test.cc",
+        "equivalence_check.h",
+    ],
     deps = [
         "//openroad/syn",
         "//openroad/syn/src/ir",

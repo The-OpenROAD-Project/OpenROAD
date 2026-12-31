@@ -3,6 +3,7 @@
 
 #include "syn/ir/TritModel.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -795,9 +796,9 @@ void TritModel::encodeInstance(const Instance* inst)
     BundleView a_bv = is_div ? inst->as<UDiv>()->a() : inst->as<UMod>()->a();
     BundleView b_bv = is_div ? inst->as<UDiv>()->b() : inst->as<UMod>()->b();
     BundleView out = graph_.output(inst);
-    uint32_t n = a_bv.width();
+    uint32_t n = std::max({out.width(), a_bv.width(), b_bv.width()});
 
-    // Helper: zero constant variable.
+    // Helper: zero/one constant variable.
     auto makeZero = [&]() {
       int v = s_.newVar();
       s_.addClause({-v});
@@ -809,9 +810,11 @@ void TritModel::encodeInstance(const Instance* inst)
       return v;
     };
 
-    // b as SAT variables (zero-extended to n bits).
-    std::vector<int> b_v(n), b_d(n);
+    // a and b as SAT variables, zero-extended to n bits.
+    std::vector<int> a_v(n), a_d(n), b_v(n), b_d(n);
     for (uint32_t i = 0; i < n; i++) {
+      a_v[i] = (i < a_bv.width()) ? valVar(a_bv[i]) : makeZero();
+      a_d[i] = (i < a_bv.width()) ? defVar(a_bv[i]) : makeOne();
       b_v[i] = (i < b_bv.width()) ? valVar(b_bv[i]) : makeZero();
       b_d[i] = (i < b_bv.width()) ? defVar(b_bv[i]) : makeOne();
     }
@@ -832,8 +835,8 @@ void TritModel::encodeInstance(const Instance* inst)
         r_v[i] = r_v[i - 1];
         r_d[i] = r_d[i - 1];
       }
-      r_v[0] = valVar(a_bv[k]);
-      r_d[0] = defVar(a_bv[k]);
+      r_v[0] = a_v[k];
+      r_d[0] = a_d[k];
 
       // Subtractor: trial = R - b, borrow = (R < b).
       // Negated literals (-x) represent NOT(x) in Tseitin encoding.
@@ -859,19 +862,216 @@ void TritModel::encodeInstance(const Instance* inst)
       }
     }
 
+    // Division by zero is undefined.  Keep the computed values free but make
+    // the output undefined whenever b is a definite zero.
+    int b_zero = makeOne();
+    for (uint32_t i = 0; i < n; i++) {
+      b_zero = s_.encodeAnd(b_zero, s_.encodeAnd(b_d[i], -b_v[i]));
+    }
+
     // Assign outputs.
-    std::vector<int>& res_v = is_div ? q_v : r_v;
-    std::vector<int>& res_d = is_div ? q_d : r_d;
+    const std::vector<int>& res_v = is_div ? q_v : r_v;
+    const std::vector<int>& res_d = is_div ? q_d : r_d;
     for (uint32_t i = 0; i < out.width(); i++) {
       int o_v = valVar(out[i]), o_d = defVar(out[i]);
       s_.addClause({-o_v, res_v[i]});
       s_.addClause({o_v, -res_v[i]});
-      s_.addClause({-o_d, res_d[i]});
-      s_.addClause({o_d, -res_d[i]});
+      int out_def = s_.encodeAnd(res_d[i], -b_zero);
+      s_.addClause({-o_d, out_def});
+      s_.addClause({o_d, -out_def});
+    }
+  } else if (inst->is<SDivTrunc>() || inst->is<SDivFloor>()
+             || inst->is<SModTrunc>() || inst->is<SModFloor>()) {
+    // Signed division/modulo: divide magnitudes with the unsigned restoring
+    // algorithm, then restore the signs and floor correction if needed.
+    const bool is_div = inst->is<SDivTrunc>() || inst->is<SDivFloor>();
+    const bool floor_mode = inst->is<SDivFloor>() || inst->is<SModFloor>();
+    BundleView a_bv
+        = inst->is<SDivTrunc>()
+              ? inst->as<SDivTrunc>()->a()
+              : (inst->is<SDivFloor>()
+                     ? inst->as<SDivFloor>()->a()
+                     : (inst->is<SModTrunc>() ? inst->as<SModTrunc>()->a()
+                                              : inst->as<SModFloor>()->a()));
+    BundleView b_bv
+        = inst->is<SDivTrunc>()
+              ? inst->as<SDivTrunc>()->b()
+              : (inst->is<SDivFloor>()
+                     ? inst->as<SDivFloor>()->b()
+                     : (inst->is<SModTrunc>() ? inst->as<SModTrunc>()->b()
+                                              : inst->as<SModFloor>()->b()));
+    BundleView out = graph_.output(inst);
+    uint32_t n = std::max({out.width(), a_bv.width(), b_bv.width()});
+    if (n == 0) {
+      return;
+    }
+
+    auto makeZero = [&]() {
+      int v = s_.newVar();
+      s_.addClause({-v});
+      return v;
+    };
+    auto makeOne = [&]() {
+      int v = s_.newVar();
+      s_.addClause({v});
+      return v;
+    };
+
+    // Sign-extended operands.
+    std::vector<int> a_v(n), a_d(n), b_v(n), b_d(n);
+    int a_sign_v = makeZero();
+    int a_sign_d = makeOne();
+    int b_sign_v = makeZero();
+    int b_sign_d = makeOne();
+    if (a_bv.width() > 0) {
+      a_sign_v = valVar(a_bv[a_bv.width() - 1]);
+      a_sign_d = defVar(a_bv[a_bv.width() - 1]);
+    }
+    if (b_bv.width() > 0) {
+      b_sign_v = valVar(b_bv[b_bv.width() - 1]);
+      b_sign_d = defVar(b_bv[b_bv.width() - 1]);
+    }
+    for (uint32_t i = 0; i < n; i++) {
+      a_v[i] = (i < a_bv.width()) ? valVar(a_bv[i]) : a_sign_v;
+      a_d[i] = (i < a_bv.width()) ? defVar(a_bv[i]) : a_sign_d;
+      b_v[i] = (i < b_bv.width()) ? valVar(b_bv[i]) : b_sign_v;
+      b_d[i] = (i < b_bv.width()) ? defVar(b_bv[i]) : b_sign_d;
+    }
+
+    auto negateBits = [&](const std::vector<int>& v,
+                          const std::vector<int>& d,
+                          std::vector<int>& out_v,
+                          std::vector<int>& out_d) {
+      out_v.resize(n);
+      out_d.resize(n);
+      int carry = makeOne();
+      int carry_d = makeOne();
+      for (uint32_t i = 0; i < n; i++) {
+        int nv = -v[i];
+        out_v[i] = s_.encodeXor(nv, carry);
+        out_d[i] = s_.encodeAnd(d[i], carry_d);
+        carry = s_.encodeAnd(nv, carry);
+        carry_d = s_.encodeAnd(d[i], carry_d);
+      }
+    };
+
+    std::vector<int> a_neg_v, a_neg_d, b_neg_v, b_neg_d;
+    negateBits(a_v, a_d, a_neg_v, a_neg_d);
+    negateBits(b_v, b_d, b_neg_v, b_neg_d);
+
+    std::vector<int> a_mag_v(n), a_mag_d(n), b_mag_v(n), b_mag_d(n);
+    for (uint32_t i = 0; i < n; i++) {
+      a_mag_v[i] = s_.encodeMux(a_sign_v, a_neg_v[i], a_v[i]);
+      a_mag_d[i]
+          = s_.encodeAnd(a_sign_d, s_.encodeMux(a_sign_v, a_neg_d[i], a_d[i]));
+      b_mag_v[i] = s_.encodeMux(b_sign_v, b_neg_v[i], b_v[i]);
+      b_mag_d[i]
+          = s_.encodeAnd(b_sign_d, s_.encodeMux(b_sign_v, b_neg_d[i], b_d[i]));
+    }
+
+    // Unsigned restoring division on the magnitudes.
+    std::vector<int> r_v(n), r_d(n);
+    for (uint32_t i = 0; i < n; i++) {
+      r_v[i] = makeZero();
+      r_d[i] = makeOne();
+    }
+    std::vector<int> q_mag_v(n), q_mag_d(n);
+    for (int k = (int) n - 1; k >= 0; k--) {
+      for (int i = (int) n - 1; i > 0; i--) {
+        r_v[i] = r_v[i - 1];
+        r_d[i] = r_d[i - 1];
+      }
+      r_v[0] = a_mag_v[k];
+      r_d[0] = a_mag_d[k];
+
+      std::vector<int> trial_v(n), trial_d(n);
+      int borrow_v = makeZero();
+      int borrow_d = makeOne();
+      for (uint32_t i = 0; i < n; i++) {
+        trial_v[i] = s_.encodeXor(s_.encodeXor(r_v[i], b_mag_v[i]), borrow_v);
+        trial_d[i] = s_.encodeAnd(r_d[i], s_.encodeAnd(b_mag_d[i], borrow_d));
+        borrow_v = s_.encodeOr(s_.encodeAnd(-r_v[i], b_mag_v[i]),
+                               s_.encodeOr(s_.encodeAnd(-r_v[i], borrow_v),
+                                           s_.encodeAnd(b_mag_v[i], borrow_v)));
+        borrow_d = s_.encodeAnd(r_d[i], s_.encodeAnd(b_mag_d[i], borrow_d));
+      }
+      q_mag_v[k] = -borrow_v;
+      q_mag_d[k] = borrow_d;
+      for (uint32_t i = 0; i < n; i++) {
+        r_v[i] = s_.encodeMux(borrow_v, r_v[i], trial_v[i]);
+        r_d[i] = s_.encodeAnd(r_d[i], trial_d[i]);
+      }
+    }
+
+    std::vector<int> q_neg_v, q_neg_d, r_neg_v, r_neg_d;
+    negateBits(q_mag_v, q_mag_d, q_neg_v, q_neg_d);
+    negateBits(r_v, r_d, r_neg_v, r_neg_d);
+
+    int q_negative = s_.encodeXor(a_sign_v, b_sign_v);
+    std::vector<int> q_v(n), q_d(n), r_out_v(n), r_out_d(n);
+    for (uint32_t i = 0; i < n; i++) {
+      q_v[i] = s_.encodeMux(q_negative, q_neg_v[i], q_mag_v[i]);
+      q_d[i] = s_.encodeAnd(q_mag_d[i], q_neg_d[i]);
+      r_out_v[i] = s_.encodeMux(a_sign_v, r_neg_v[i], r_v[i]);
+      r_out_d[i] = s_.encodeAnd(r_d[i], r_neg_d[i]);
+    }
+
+    if (floor_mode) {
+      int nonzero = makeZero();
+      for (uint32_t i = 0; i < n; i++) {
+        nonzero = s_.encodeOr(nonzero, r_v[i]);
+      }
+      int adjust = s_.encodeAnd(q_negative, nonzero);
+
+      // q_floor = q_trunc - 1.
+      std::vector<int> q_minus_v(n), q_minus_d(n);
+      int borrow = makeOne();
+      int borrow_d = makeOne();
+      for (uint32_t i = 0; i < n; i++) {
+        q_minus_v[i] = s_.encodeXor(q_v[i], borrow);
+        q_minus_d[i] = s_.encodeAnd(q_d[i], borrow_d);
+        borrow = s_.encodeAnd(-q_v[i], borrow);
+        borrow_d = s_.encodeAnd(q_d[i], borrow_d);
+      }
+
+      // r_floor = r_trunc + b.
+      std::vector<int> r_plus_v(n), r_plus_d(n);
+      int carry = makeZero();
+      int carry_d = makeOne();
+      for (uint32_t i = 0; i < n; i++) {
+        r_plus_v[i] = s_.encodeXor(s_.encodeXor(r_out_v[i], b_v[i]), carry);
+        r_plus_d[i] = s_.encodeAnd(r_out_d[i], s_.encodeAnd(b_d[i], carry_d));
+        int ab = s_.encodeAnd(r_out_v[i], b_v[i]);
+        int ac = s_.encodeAnd(r_out_v[i], carry);
+        int bc = s_.encodeAnd(b_v[i], carry);
+        carry = s_.encodeOr(ab, s_.encodeOr(ac, bc));
+        carry_d = s_.encodeAnd(r_out_d[i], s_.encodeAnd(b_d[i], carry_d));
+      }
+
+      for (uint32_t i = 0; i < n; i++) {
+        q_v[i] = s_.encodeMux(adjust, q_minus_v[i], q_v[i]);
+        q_d[i] = s_.encodeAnd(q_d[i], q_minus_d[i]);
+        r_out_v[i] = s_.encodeMux(adjust, r_plus_v[i], r_out_v[i]);
+        r_out_d[i] = s_.encodeAnd(r_out_d[i], r_plus_d[i]);
+      }
+    }
+
+    int b_zero = makeOne();
+    for (uint32_t i = 0; i < n; i++) {
+      b_zero = s_.encodeAnd(b_zero, s_.encodeAnd(b_d[i], -b_v[i]));
+    }
+
+    const std::vector<int>& res_v = is_div ? q_v : r_out_v;
+    const std::vector<int>& res_d = is_div ? q_d : r_out_d;
+    for (uint32_t i = 0; i < out.width(); i++) {
+      int o_v = valVar(out[i]), o_d = defVar(out[i]);
+      s_.addClause({-o_v, res_v[i]});
+      s_.addClause({o_v, -res_v[i]});
+      int out_def = s_.encodeAnd(res_d[i], -b_zero);
+      s_.addClause({-o_d, out_def});
+      s_.addClause({o_d, -out_def});
     }
   }
-  // SDivTrunc, SDivFloor, SModTrunc, SModFloor are not modeled —
-  // their outputs are left unconstrained.
 }
 
 }  // namespace syn

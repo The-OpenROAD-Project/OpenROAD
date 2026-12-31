@@ -13,6 +13,7 @@
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "flow/lowering.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "sta/Liberty.hh"
@@ -40,6 +41,13 @@ void exportToOdb(Graph& g,
                   " read LEF files first");
     return;
   }
+
+  // Validate before tearing down any existing block so a failed export does
+  // not leave the database half-updated.
+  if (!preflightExport(g, logger)) {
+    return;
+  }
+
   auto* chip = db->getChip();
   if (!chip) {
     chip = odb::dbChip::create(db, tech);
@@ -266,11 +274,12 @@ void exportToOdb(Graph& g,
       return;
     }
 
-    // Anything else is unexpected at this point
-    logger->warn(utl::SYN,
-                 30,
-                 "Export to ODB: skipping unexpected instance type '{}'",
-                 cellKeyword(inst->entryType()));
+    // Anything else is unexpected at this point.  Refuse to silently produce
+    // a netlist with missing logic.
+    logger->error(utl::SYN,
+                  114,
+                  "Export to ODB: unexpected instance type '{}'",
+                  cellKeyword(inst->entryType()));
   });
 
   logger->info(utl::SYN,

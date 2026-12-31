@@ -3,6 +3,7 @@
 
 #include "constant_fold.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <optional>
@@ -82,6 +83,41 @@ static int log2exact(uint64_t val)
     return -1;
   }
   return __builtin_ctzll(val);
+}
+
+// If c is a definitely-defined power of two, return its exponent.
+// Otherwise return -1.  A partially-undefined constant must not be treated
+// as a power of two.
+static int log2Const(const Const& c)
+{
+  if (c.hasUndef()) {
+    return -1;
+  }
+  int shift = -1;
+  for (uint32_t i = 0; i < c.width(); i++) {
+    if (c[i] == Trit::One) {
+      if (shift != -1) {
+        return -1;
+      }
+      shift = static_cast<int>(i);
+    }
+  }
+  return shift;
+}
+
+// Extend or truncate a constant to the requested width.
+static Const resizeConst(const Const& c, uint32_t width, bool sign_extend)
+{
+  if (c.width() == width) {
+    return c;
+  }
+  if (c.width() > width) {
+    return c.slice(0, width);
+  }
+  std::vector<Trit> bits = c.bits();
+  Trit fill = (sign_extend && !bits.empty()) ? bits.back() : Trit::Zero;
+  bits.resize(width, fill);
+  return Const::from(std::move(bits));
 }
 
 static void foldCombinationals(Graph& g)
@@ -424,19 +460,18 @@ static void foldCombinationals(Graph& g)
       auto ac = lookupConst(g, op->a());
       auto bc = lookupConst(g, op->b());
       if (ac && bc) {
-        Bundle repl = Bundle::fromConst(ac->udiv(*bc));
+        uint32_t n = std::max({width, ac->width(), bc->width()});
+        Const ae = resizeConst(*ac, n, false);
+        Const be = resizeConst(*bc, n, false);
+        Bundle repl = Bundle::fromConst(ae.udiv(be));
         for (uint32_t i = 0; i < width; i++) {
           new_output[i] = repl[i];
         }
         do_replace = true;
       } else if (bc) {
         // Division by power of 2: right shift.
-        int shift = -1;
-        for (uint32_t i = 0; i < bc->width(); i++) {
-          if ((*bc)[i] == Trit::One) {
-            shift = (shift == -1) ? (int) i : -2;
-          }
-        }
+        uint32_t n = std::max({width, op->a().width(), bc->width()});
+        int shift = log2Const(resizeConst(*bc, n, false));
         if (shift >= 0) {
           for (uint32_t i = 0; i < width; i++) {
             if (i + shift < op->a().width()) {
@@ -453,22 +488,21 @@ static void foldCombinationals(Graph& g)
       auto ac = lookupConst(g, op->a());
       auto bc = lookupConst(g, op->b());
       if (ac && bc) {
-        Bundle repl = Bundle::fromConst(ac->umod(*bc));
+        uint32_t n = std::max({width, ac->width(), bc->width()});
+        Const ae = resizeConst(*ac, n, false);
+        Const be = resizeConst(*bc, n, false);
+        Bundle repl = Bundle::fromConst(ae.umod(be));
         for (uint32_t i = 0; i < width; i++) {
           new_output[i] = repl[i];
         }
         do_replace = true;
       } else if (bc) {
         // Modulo by power of 2: mask lower bits.
-        int shift = -1;
-        for (uint32_t i = 0; i < bc->width(); i++) {
-          if ((*bc)[i] == Trit::One) {
-            shift = (shift == -1) ? (int) i : -2;
-          }
-        }
+        uint32_t n = std::max({width, op->a().width(), bc->width()});
+        int shift = log2Const(resizeConst(*bc, n, false));
         if (shift >= 0) {
           for (uint32_t i = 0; i < width; i++) {
-            if (i < shift) {
+            if (i < shift && i < op->a().width()) {
               new_output[i] = stripBuffers(g, op->a()[i]);
             } else {
               new_output[i] = Net::zero();
@@ -476,6 +510,58 @@ static void foldCombinationals(Graph& g)
           }
           do_replace = true;
         }
+      }
+
+    } else if (auto* op = inst->try_as<SDivTrunc>()) {
+      auto ac = lookupConst(g, op->a());
+      auto bc = lookupConst(g, op->b());
+      if (ac && bc) {
+        uint32_t n = std::max({width, ac->width(), bc->width()});
+        Bundle repl = Bundle::fromConst(
+            resizeConst(*ac, n, true).sdiv_trunc(resizeConst(*bc, n, true)));
+        for (uint32_t i = 0; i < width; i++) {
+          new_output[i] = repl[i];
+        }
+        do_replace = true;
+      }
+
+    } else if (auto* op = inst->try_as<SDivFloor>()) {
+      auto ac = lookupConst(g, op->a());
+      auto bc = lookupConst(g, op->b());
+      if (ac && bc) {
+        uint32_t n = std::max({width, ac->width(), bc->width()});
+        Bundle repl = Bundle::fromConst(
+            resizeConst(*ac, n, true).sdiv_floor(resizeConst(*bc, n, true)));
+        for (uint32_t i = 0; i < width; i++) {
+          new_output[i] = repl[i];
+        }
+        do_replace = true;
+      }
+
+    } else if (auto* op = inst->try_as<SModTrunc>()) {
+      auto ac = lookupConst(g, op->a());
+      auto bc = lookupConst(g, op->b());
+      if (ac && bc) {
+        uint32_t n = std::max({width, ac->width(), bc->width()});
+        Bundle repl = Bundle::fromConst(
+            resizeConst(*ac, n, true).smod_trunc(resizeConst(*bc, n, true)));
+        for (uint32_t i = 0; i < width; i++) {
+          new_output[i] = repl[i];
+        }
+        do_replace = true;
+      }
+
+    } else if (auto* op = inst->try_as<SModFloor>()) {
+      auto ac = lookupConst(g, op->a());
+      auto bc = lookupConst(g, op->b());
+      if (ac && bc) {
+        uint32_t n = std::max({width, ac->width(), bc->width()});
+        Bundle repl = Bundle::fromConst(
+            resizeConst(*ac, n, true).smod_floor(resizeConst(*bc, n, true)));
+        for (uint32_t i = 0; i < width; i++) {
+          new_output[i] = repl[i];
+        }
+        do_replace = true;
       }
     }
 
