@@ -16,6 +16,7 @@
 #include "LrState.hh"
 #include "ObjectivePower.hh"
 #include "SequentialTimingEstimator.hh"
+#include "boost/container/small_vector.hpp"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "odb/db.h"
@@ -53,15 +54,6 @@ float vertexSlack(const sta::Graph* graph,
 {
   const sta::VertexId vid = graph->id(v);
   return std::cmp_less(vid, in.vertex_slack_size) ? in.vertex_slack[vid] : 0.0f;
-}
-
-float snapshotPower(const LrSubproblem::GateSnapshot& snap,
-                    sta::LibertyCell* cell,
-                    const float leakage)
-{
-  return snap.objective_power == nullptr
-             ? leakage
-             : snap.objective_power->power(cell, leakage, snap.power_inputs);
 }
 
 }  // namespace
@@ -336,8 +328,9 @@ bool LrSubproblem::snapshot(sta::Instance* inst,
   }
 
   const float cur_leakage = leakageOrArea(cur_cell);
+  const bool is_fixed = resizer_->isFixed(inst);
   const std::vector<Candidate>& cands
-      = cachedNeighbors(cur_cell, cur_leakage, resizer_->isFixed(inst));
+      = cachedNeighbors(cur_cell, cur_leakage, is_fixed);
   if (cands.empty()) {
     return false;
   }
@@ -352,8 +345,7 @@ bool LrSubproblem::snapshot(sta::Instance* inst,
   snap.upstream.clear();
   snap.inputs.clear();
   snap.candidates = &cands;
-  snap.objective_power = in.objective_power;
-  snap.power_inputs.pins.clear();
+  snap.power_snap = {};
   snap.power_phase_filter = in.power_phase_filter;
 
   std::vector<const sta::Pin*> seen_drivers;
@@ -384,9 +376,19 @@ bool LrSubproblem::snapshot(sta::Instance* inst,
   }
   snap.local_slack_orig = orig;
 
-  if (in.objective_power != nullptr) {
-    snap.power_inputs
-        = sizingPowerInputs(*in.objective_power, *resizer_, inst, max_);
+  if (in.objective_power != nullptr && in.objective_power->totalPower()) {
+    boost::container::small_vector<sta::LibertyCell*, 16> cand_cells;
+    cand_cells.reserve(cands.size());
+    for (const Candidate& cand : cands) {
+      cand_cells.push_back(cand.cell);
+    }
+    boost::container::small_vector<ObjectivePower::PortLoad, 4> known_loads;
+    known_loads.reserve(snap.outputs.size());
+    for (const OutputCtx& output : snap.outputs) {
+      known_loads.push_back({.port = output.port, .load_cap = output.load_cap});
+    }
+    snap.power_snap = in.objective_power->prepareSnapshot(
+        *resizer_, inst, cur_cell, cand_cells, known_loads, max_);
   }
   return true;
 }
@@ -558,7 +560,8 @@ LrSubproblem::GateDecision LrSubproblem::evaluateSnapshot(
   GateDecision result;
   result.inst = snap.inst;
 
-  const float cur_power = snapshotPower(snap, snap.cur_cell, snap.cur_leakage);
+  const float cur_power
+      = snap.power_snap.evaluateCurrent(snap.cur_cell, snap.cur_leakage);
   result.baseline_cost = evaluateCell(snap,
                                       snap.cur_cell,
                                       cur_power,
@@ -569,13 +572,25 @@ LrSubproblem::GateDecision LrSubproblem::evaluateSnapshot(
   float best_leak = snap.cur_leakage;
 
   if (snap.candidates != nullptr) {
-    for (const Candidate& cand : *snap.candidates) {
-      const float cand_power = snapshotPower(snap, cand.cell, cand.leakage);
-      if (snap.power_phase_filter && cand_power > cur_power) {
-        continue;
-      }
-      if (!candidateDrcOkSnapshot(snap, cand.cell)) {
-        continue;
+    const auto& cands = *snap.candidates;
+    for (size_t i = 0; i < cands.size(); ++i) {
+      const Candidate& cand = cands[i];
+      float cand_power = 0.0f;
+      if (snap.power_phase_filter) {
+        cand_power
+            = snap.power_snap.evaluateCandidate(i, cand.cell, cand.leakage);
+        if (cand_power > cur_power) {
+          continue;
+        }
+        if (!candidateDrcOkSnapshot(snap, cand.cell)) {
+          continue;
+        }
+      } else {
+        if (!candidateDrcOkSnapshot(snap, cand.cell)) {
+          continue;
+        }
+        cand_power
+            = snap.power_snap.evaluateCandidate(i, cand.cell, cand.leakage);
       }
       const float cost = evaluateCell(snap,
                                       cand.cell,

@@ -2,7 +2,10 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <map>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,6 +17,7 @@
 #include "lr/LrState.hh"
 #include "lr/LrSubproblem.hh"
 #include "lr/ObjectivePower.hh"
+#include "lr/SizingPowerCache.hh"
 #include "lr/SweepEngine.hh"
 #include "lr/Termination.hh"
 #include "odb/db.h"
@@ -27,6 +31,7 @@
 #include "sta/GraphClass.hh"
 #include "sta/GraphDelayCalc.hh"
 #include "sta/Liberty.hh"
+#include "sta/LibertyClass.hh"
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
@@ -87,6 +92,108 @@ class GlobalSizingStaTest : public tst::IntegratedFixture
   sta::Instance* inst(const char* name)
   {
     return db_network_->dbToSta(block_->findInst(name));
+  }
+
+  sta::Instance* addWiredInst(
+      const char* master_name,
+      const char* inst_name,
+      const std::vector<std::pair<const char*, odb::dbNet*>>& conns)
+  {
+    odb::dbMaster* master = db_->findMaster(master_name);
+    EXPECT_NE(master, nullptr) << master_name;
+    odb::dbInst* db_inst = odb::dbInst::create(block_, master, inst_name);
+    for (const auto& [term_name, net] : conns) {
+      db_inst->findITerm(term_name)->connect(net);
+    }
+    return db_network_->dbToSta(db_inst);
+  }
+
+  // Adds multi-output (FA_X1 with distinct output loads), 6-input/7-port
+  // combinational (AOI222_X1), and 8-port sequential fallback (SDFFRS_X1)
+  // instances wired to active non-0.5-duty internal nets.
+  void addSizingTestCells()
+  {
+    odb::dbNet* net_n1 = block_->findNet("n1");
+    odb::dbNet* net_n2 = block_->findNet("n2");
+    odb::dbNet* net_n3 = block_->findNet("n3");
+    odb::dbNet* net_n5 = block_->findNet("n5");
+    odb::dbNet* net_q = block_->findNet("q");
+    odb::dbNet* net_qn = block_->findNet("qn");
+    odb::dbNet* net_clk = block_->findNet("clk");
+    ASSERT_NE(net_n1, nullptr);
+    ASSERT_NE(net_n2, nullptr);
+    ASSERT_NE(net_n3, nullptr);
+    ASSERT_NE(net_n5, nullptr);
+    ASSERT_NE(net_q, nullptr);
+    ASSERT_NE(net_qn, nullptr);
+    ASSERT_NE(net_clk, nullptr);
+
+    odb::dbNet* fa_co = odb::dbNet::create(block_, "fa_co");
+    odb::dbNet* fa_s = odb::dbNet::create(block_, "fa_s");
+    addWiredInst("FA_X1",
+                 "u_fa",
+                 {
+                     {"A", net_n1},
+                     {"B", net_n2},
+                     {"CI", net_n3},
+                     {"CO", fa_co},
+                     {"S", fa_s},
+                 });
+    // Give CO and S distinct fanout capacitances so swapping outputs fails.
+    odb::dbNet* fa_co_sink = odb::dbNet::create(block_, "fa_co_sink");
+    odb::dbNet* fa_s_sink = odb::dbNet::create(block_, "fa_s_sink");
+    addWiredInst("INV_X1", "u_fa_load_co", {{"A", fa_co}, {"ZN", fa_co_sink}});
+    addWiredInst("INV_X8", "u_fa_load_s", {{"A", fa_s}, {"ZN", fa_s_sink}});
+
+    odb::dbNet* aoi6_zn = odb::dbNet::create(block_, "aoi6_zn");
+    addWiredInst("AOI222_X1",
+                 "u_aoi6",
+                 {
+                     {"A1", net_n1},
+                     {"A2", net_n2},
+                     {"B1", net_n3},
+                     {"B2", net_n5},
+                     {"C1", net_q},
+                     {"C2", net_qn},
+                     {"ZN", aoi6_zn},
+                 });
+
+    odb::dbNet* sdff_q = odb::dbNet::create(block_, "sdff_q");
+    odb::dbNet* sdff_qn = odb::dbNet::create(block_, "sdff_qn");
+    addWiredInst("SDFFRS_X1",
+                 "u_sdff",
+                 {
+                     {"D", net_n1},
+                     {"SE", net_n2},
+                     {"SI", net_n3},
+                     {"SN", net_n5},
+                     {"RN", net_q},
+                     {"CK", net_clk},
+                     {"Q", sdff_q},
+                     {"QN", sdff_qn},
+                 });
+  }
+
+  void initLrState(LrState& state,
+                   const GlobalSizingConfig& cfg,
+                   const bool total_power,
+                   const bool prepare_cache)
+  {
+    state.resizer = &resizer_;
+    state.sta = sta_.get();
+    state.network = db_network_;
+    state.graph = sta_->graph();
+    state.logger = &logger_;
+    state.config = &cfg;
+    state.max = sta::MinMax::max();
+    state.T = 1e-9f;
+    state.allocate();
+    std::ranges::fill(state.lambda, 1e3f);
+    state.objective_power.setTotalPower(total_power);
+    state.objective_power.cacheActivities(sta_.get(), sta_->cmdScene());
+    if (prepare_cache) {
+      state.objective_power.prepareForSizing(resizer_);
+    }
   }
 
   void setActualSlewsAndLoads(const sta::Instance* instance,
@@ -718,6 +825,389 @@ TEST_F(GlobalSizingStaTest, PositiveSetupMarginShiftsSlacksAndTns)
       {.wns = raw_wns - 10e-12f, .tns = eff_tns_pre - 10e-12f, .power = 1.0f});
   EXPECT_TRUE(tracker.restore(state));
   EXPECT_EQ(db_network_->libertyCell(inst("u_nand")), x2);
+}
+
+TEST_F(GlobalSizingStaTest, CompiledSizingPowerMatchesGeneralPower)
+{
+  addSizingTestCells();
+  resizer_.resizePreamble();
+  sta_->updateTiming(false);
+  const sta::Scene* scene = sta_->cmdScene();
+  const sta::MinMax* max = sta::MinMax::max();
+
+  ObjectivePower model;
+  model.setTotalPower(true);
+  model.cacheActivities(sta_.get(), scene);
+  EXPECT_FALSE(model.sizingCacheReady());
+
+  model.prepareForSizing(resizer_);
+  ASSERT_TRUE(model.sizingCacheReady());
+  SizingPowerCache* cache = model.sizingCache();
+  ASSERT_NE(cache, nullptr);
+
+  // Confirm asymmetric non-0.5 propagated duties on the added cells' inputs.
+  const PinActivity* n1_act
+      = model.activity(db_network_->findPin(inst("u_nand"), "ZN"));
+  const PinActivity* n2_act
+      = model.activity(db_network_->findPin(inst("u_aoi"), "ZN"));
+  ASSERT_NE(n1_act, nullptr);
+  ASSERT_NE(n2_act, nullptr);
+  EXPECT_NE(n1_act->duty, 0.5f);
+  EXPECT_NE(n2_act->duty, 0.5f);
+
+  // Multi-output FA_X1 and 6-input AOI222_X1 compile cleanly to the fast path;
+  // 8-port SDFFRS_X1 references internal state through output ports outside
+  // the 6-bit mask and falls back cleanly.
+  sta::Instance* u_fa = inst("u_fa");
+  sta::Instance* u_aoi6 = inst("u_aoi6");
+  sta::Instance* u_sdff = inst("u_sdff");
+  EXPECT_TRUE(cache->canFastEvaluate(u_fa, db_network_->libertyCell(u_fa)));
+  EXPECT_EQ(cache->outputCount(u_fa), 2);
+  EXPECT_TRUE(cache->canFastEvaluate(u_aoi6, db_network_->libertyCell(u_aoi6)));
+  EXPECT_FALSE(
+      cache->canFastEvaluate(u_sdff, db_network_->libertyCell(u_sdff)));
+  EXPECT_FALSE(cache->canFastEvaluate(inst("u_nand"),
+                                      db_network_->findLibertyCell("INV_X1")));
+
+  constexpr std::array<float, 5> kTestLoads
+      = {0.0f, 1e-16f, kGridLoad, 1.5e-14f, 1e-12f};
+
+  for (odb::dbInst* db_inst : block_->getInsts()) {
+    sta::Instance* instance = db_network_->dbToSta(db_inst);
+    sta::LibertyCell* cell = db_network_->libertyCell(instance);
+    const float leakage = resizer_.cellLeakage(cell).value_or(0.0f);
+    const float general_live = model.power(
+        cell, leakage, sizingPowerInputs(model, resizer_, instance, max));
+    const float eval_live = model.evaluateInstanceForSizing(
+        resizer_, instance, cell, leakage, max);
+    EXPECT_NEAR(
+        eval_live, general_live, std::max(general_live * kRelTol, 1e-12f))
+        << db_inst->getName();
+
+    sta::LibertyCellSeq cands = resizer_.getSwappableCells(cell);
+    cands.push_back(cell);
+    for (const float base_load : kTestLoads) {
+      GatePowerInputs gate = sizingPowerInputs(model, resizer_, instance, max);
+      std::vector<ObjectivePower::PortLoad> port_loads;
+      size_t out_idx = 0;
+      for (PowerPin& pin : gate.pins) {
+        if (pin.port->direction()->isAnyOutput()) {
+          // Assign distinct per-output loads so multi-output indexing
+          // mismatches fail.
+          const float distinct_load = base_load * (1.0f + 5.0f * out_idx)
+                                      + static_cast<float>(out_idx) * 2e-15f;
+          pin.load_cap = distinct_load;
+          port_loads.push_back({.port = pin.port, .load_cap = distinct_load});
+          ++out_idx;
+        }
+      }
+      const ObjectivePower::EvalSnapshot snap = model.prepareSnapshot(
+          resizer_, instance, cell, cands, port_loads, max);
+      const float expected_cur = model.power(cell, leakage, gate);
+      const float actual_cur = snap.evaluateCurrent(cell, leakage);
+      EXPECT_NEAR(
+          actual_cur, expected_cur, std::max(expected_cur * kRelTol, 1e-12f))
+          << db_inst->getName();
+      for (size_t i = 0; i < cands.size(); ++i) {
+        const float cand_leak = resizer_.cellLeakage(cands[i]).value_or(0.0f);
+        const float expected = model.power(cands[i], cand_leak, gate);
+        const float actual = snap.evaluateCandidate(i, cands[i], cand_leak);
+        EXPECT_NEAR(actual, expected, std::max(expected * kRelTol, 1e-12f))
+            << db_inst->getName() << " -> " << cands[i]->name()
+            << " load=" << base_load;
+      }
+    }
+  }
+}
+
+TEST_F(GlobalSizingStaTest, SizingPowerCacheInvalidationAndLeakageMode)
+{
+  resizer_.resizePreamble();
+  sta_->updateTiming(false);
+  const sta::Scene* scene = sta_->cmdScene();
+  const sta::MinMax* max = sta::MinMax::max();
+
+  sta::Instance* u_nand = inst("u_nand");
+  sta::LibertyCell* nand_cell = db_network_->libertyCell(u_nand);
+  const float leakage = resizer_.cellLeakage(nand_cell).value_or(0.0f);
+
+  ObjectivePower model;
+  model.setTotalPower(false);
+  model.cacheActivities(sta_.get(), scene);
+  model.prepareForSizing(resizer_);
+  EXPECT_FALSE(model.sizingCacheReady());
+  EXPECT_FLOAT_EQ(
+      model.evaluateInstanceForSizing(resizer_, u_nand, nand_cell, 42.0f, max),
+      42.0f);
+  const ObjectivePower::EvalSnapshot leak_snap
+      = model.prepareSnapshot(resizer_, u_nand, nand_cell, {}, {}, max);
+  EXPECT_FLOAT_EQ(leak_snap.evaluateCurrent(nand_cell, 42.0f), 42.0f);
+
+  model.setTotalPower(true);
+  model.prepareForSizing(resizer_);
+  EXPECT_TRUE(model.sizingCacheReady());
+  const float expected = model.power(
+      nand_cell, leakage, sizingPowerInputs(model, resizer_, u_nand, max));
+  EXPECT_NEAR(model.evaluateInstanceForSizing(
+                  resizer_, u_nand, nand_cell, leakage, max),
+              expected,
+              expected * kRelTol);
+
+  // cacheActivities() invalidates the sizing cache and still evaluates cleanly
+  // via the fallback path.
+  model.cacheActivities(sta_.get(), scene);
+  EXPECT_FALSE(model.sizingCacheReady());
+  EXPECT_NEAR(model.evaluateInstanceForSizing(
+                  resizer_, u_nand, nand_cell, leakage, max),
+              expected,
+              expected * kRelTol);
+}
+
+TEST_F(GlobalSizingStaTest, SubproblemFastPowerMatchesFallbackAndFixedCells)
+{
+  addSizingTestCells();
+  // Add a FIXED NAND2_X1 alongside movable u_nand so both is_fixed=false and
+  // is_fixed=true (VT-only) candidate groups are exercised.
+  odb::dbNet* fixed_out = odb::dbNet::create(block_, "fixed_nand_out");
+  sta::Instance* u_nand_fixed = addWiredInst("NAND2_X1",
+                                             "u_nand_fixed",
+                                             {
+                                                 {"A1", block_->findNet("n1")},
+                                                 {"A2", block_->findNet("n2")},
+                                                 {"ZN", fixed_out},
+                                             });
+  block_->findInst("u_nand_fixed")
+      ->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+
+  resizer_.resizePreamble();
+  sta_->findRequireds();
+  sta_->checkCapacitancesPreamble(sta_->scenes());
+  sta_->checkSlewsPreamble();
+
+  const sta::Scene* scene = sta_->cmdScene();
+  std::vector<float> lambda(2048, 1.0f);
+  std::vector<float> vertex_slack(sta_->graph()->vertexCount() + 1, 1.0f);
+
+  ObjectivePower uncached;
+  uncached.setTotalPower(true);
+  uncached.cacheActivities(sta_.get(), scene);
+
+  auto cached = std::make_unique<ObjectivePower>();
+  cached->setTotalPower(true);
+  cached->cacheActivities(sta_.get(), scene);
+  cached->prepareForSizing(resizer_);
+
+  LrSubproblem subproblem(&resizer_);
+  auto evalWith = [&](ObjectivePower* power,
+                      sta::Instance* target,
+                      const bool power_phase_filter,
+                      const float timing_weight) {
+    const LrSubproblem::SnapshotInputs in{
+        .lambda = lambda.data(),
+        .lambda_size = static_cast<int>(lambda.size()),
+        .size_registers = true,
+        .objective_power = power,
+        .power_phase_filter = power_phase_filter,
+        .gamma = 1.0f,
+        .vertex_slack = vertex_slack.data(),
+        .vertex_slack_size = static_cast<int>(vertex_slack.size()),
+    };
+    LrSubproblem::GateSnapshot snap;
+    EXPECT_TRUE(subproblem.snapshot(target, in, snap));
+    return subproblem.evaluateSnapshot(
+        snap, timing_weight, sta_->arcDelayCalc());
+  };
+
+  for (const char* name :
+       {"u_nand", "u_aoi", "u_inv", "u_buf", "u_ff", "u_aoi6", "u_sdff"}) {
+    sta::Instance* target = inst(name);
+    for (const bool power_phase : {false, true}) {
+      const auto ref = evalWith(&uncached, target, power_phase, 1e3f);
+      const auto fast = evalWith(cached.get(), target, power_phase, 1e3f);
+      EXPECT_EQ(fast.best_cell, ref.best_cell) << name;
+      EXPECT_NEAR(fast.baseline_cost,
+                  ref.baseline_cost,
+                  std::max(ref.baseline_cost * kRelTol, 1e-12f))
+          << name;
+      EXPECT_NEAR(fast.best_cost,
+                  ref.best_cost,
+                  std::max(ref.best_cost * kRelTol, 1e-12f))
+          << name;
+    }
+  }
+
+  // Exercise distinct candidate sets on the same cell (and verify FIXED
+  // placement status in LrSubproblem::snapshot).
+  {
+    sta::Instance* u_nand = inst("u_nand");
+    sta::LibertyCell* x1 = db_network_->findLibertyCell("NAND2_X1");
+    sta::LibertyCell* x2 = db_network_->findLibertyCell("NAND2_X2");
+    sta::LibertyCell* x4 = db_network_->findLibertyCell("NAND2_X4");
+    const std::array<sta::LibertyCell*, 2> movable_cands = {x2, x4};
+    const std::array<sta::LibertyCell*, 1> vt_cands = {x4};
+    const auto movable_snap = cached->prepareSnapshot(
+        resizer_, u_nand, x1, movable_cands, {}, sta::MinMax::max());
+    const auto fixed_snap = cached->prepareSnapshot(
+        resizer_, u_nand, x1, vt_cands, {}, sta::MinMax::max());
+    const float leak_x4 = resizer_.cellLeakage(x4).value_or(0.0f);
+    EXPECT_FLOAT_EQ(fixed_snap.evaluateCandidate(0, x4, leak_x4),
+                    movable_snap.evaluateCandidate(1, x4, leak_x4));
+
+    const LrSubproblem::SnapshotInputs ref_in{
+        .lambda = lambda.data(),
+        .lambda_size = static_cast<int>(lambda.size()),
+        .objective_power = &uncached,
+        .gamma = 1.0f,
+        .vertex_slack = vertex_slack.data(),
+        .vertex_slack_size = static_cast<int>(vertex_slack.size()),
+    };
+    LrSubproblem::SnapshotInputs fast_in = ref_in;
+    fast_in.objective_power = cached.get();
+    LrSubproblem::GateSnapshot ref_snap;
+    LrSubproblem::GateSnapshot fast_snap;
+    EXPECT_EQ(subproblem.snapshot(u_nand_fixed, fast_in, fast_snap),
+              subproblem.snapshot(u_nand_fixed, ref_in, ref_snap));
+  }
+
+  // Re-preparing, re-caching activities, and heap destroy+recreate cycles on
+  // ObjectivePower must remain valid across repeated LrSubproblem calls.
+  const auto ref_nand = evalWith(&uncached, inst("u_nand"), false, 1e3f);
+  cached->prepareForSizing(resizer_);
+  const auto re_prepared = evalWith(cached.get(), inst("u_nand"), false, 1e3f);
+  EXPECT_EQ(re_prepared.best_cell, ref_nand.best_cell);
+  EXPECT_NEAR(
+      re_prepared.best_cost, ref_nand.best_cost, ref_nand.best_cost * kRelTol);
+
+  cached->cacheActivities(sta_.get(), scene);
+  const auto after_recache
+      = evalWith(cached.get(), inst("u_nand"), false, 1e3f);
+  EXPECT_EQ(after_recache.best_cell, ref_nand.best_cell);
+  EXPECT_NEAR(after_recache.best_cost,
+              ref_nand.best_cost,
+              ref_nand.best_cost * kRelTol);
+
+  for (int i = 0; i < 4; ++i) {
+    cached.reset();
+    cached = std::make_unique<ObjectivePower>();
+    cached->setTotalPower(true);
+    cached->cacheActivities(sta_.get(), scene);
+    cached->prepareForSizing(resizer_);
+    const auto rebound = evalWith(cached.get(), inst("u_nand"), false, 1e3f);
+    EXPECT_EQ(rebound.best_cell, ref_nand.best_cell);
+    EXPECT_NEAR(
+        rebound.best_cost, ref_nand.best_cost, ref_nand.best_cost * kRelTol);
+  }
+}
+
+TEST_F(GlobalSizingStaTest, MultiVoltageRefreshUpdatesFaninSwitchingPower)
+{
+  resizer_.initBlock();
+  sta_->findRequireds();
+  sta_->checkCapacitancesPreamble(sta_->scenes());
+  sta_->checkSlewsPreamble();
+  const sta::Scene* scene = sta_->cmdScene();
+  const sta::MinMax* max = sta::MinMax::max();
+
+  // Assign an alternate supply voltage to an uninstantiated cell (NAND2_X2)
+  // before prepareForSizing() so upfront multi-voltage detection triggers even
+  // though every currently instantiated cell uses 1.10V.
+  sta::LibertyCell* nand2_x2 = db_network_->findLibertyCell("NAND2_X2");
+  ASSERT_NE(nand2_x2, nullptr);
+  sta::LibertyPort* zn_x2 = nand2_x2->findLibertyPort("ZN");
+  ASSERT_NE(zn_x2, nullptr);
+  sta::LibertyPort* pg_x2 = zn_x2->relatedPowerPort();
+  ASSERT_NE(pg_x2, nullptr);
+  nand2_x2->libertyLibrary()->addSupplyVoltage("VDD_HIGH", 1.25f);
+  pg_x2->setVoltageName("VDD_HIGH");
+
+  ObjectivePower model;
+  model.setTotalPower(true);
+  model.cacheActivities(sta_.get(), scene);
+  model.prepareForSizing(resizer_);
+
+  sta::Instance* u_nand = inst("u_nand");
+  sta::Instance* u_aoi = inst("u_aoi");
+  sta::LibertyCell* aoi_cell = db_network_->libertyCell(u_aoi);
+  const float aoi_leak = resizer_.cellLeakage(aoi_cell).value_or(0.0f);
+  const float power_before = model.evaluateInstanceForSizing(
+      resizer_, u_aoi, aoi_cell, aoi_leak, max);
+
+  // Swap driver u_nand to NAND2_X2, refresh fanin voltages, and check u_aoi's
+  // switching power updates to 1.25V.
+  ASSERT_TRUE(resizer_.replaceCell(u_nand, nand2_x2));
+  model.refreshFaninVoltages();
+
+  const float expected_after = model.power(
+      aoi_cell, aoi_leak, sizingPowerInputs(model, resizer_, u_aoi, max));
+  const float actual_after = model.evaluateInstanceForSizing(
+      resizer_, u_aoi, aoi_cell, aoi_leak, max);
+  EXPECT_GT(expected_after, power_before);
+  EXPECT_NEAR(
+      actual_after, expected_after, std::max(expected_after * kRelTol, 1e-12f));
+
+  // Also verify SweepEngine::sweep() refreshes fanin voltages automatically
+  // when a sweep moves u_nand from NAND2_X1 to NAND2_X2.
+  ASSERT_TRUE(
+      resizer_.replaceCell(u_nand, db_network_->findLibertyCell("NAND2_X1")));
+  sta_->findRequireds();
+  GlobalSizingConfig cfg;
+  cfg.power_objective = GlobalSizingConfig::PowerObjective::kTotal;
+  LrState state;
+  initLrState(state, cfg, /*total_power=*/true, /*prepare_cache=*/true);
+  utl::ThreadPool pool(1);
+  SweepEngine engine(&resizer_, &pool);
+  {
+    est::IncrementalParasiticsGuard guard(&ep_);
+    const SweepEngine::Stats stats
+        = engine.sweep(state, /*timing_weight=*/1e6f, /*power_phase=*/false);
+    ASSERT_GT(stats.moves, 0);
+  }
+  const float expected_post_sweep = state.objective_power.power(
+      aoi_cell,
+      aoi_leak,
+      sizingPowerInputs(state.objective_power, resizer_, u_aoi, max));
+  const float actual_post_sweep
+      = state.objective_power.evaluateInstanceForSizing(
+          resizer_, u_aoi, aoi_cell, aoi_leak, max);
+  EXPECT_NEAR(actual_post_sweep,
+              expected_post_sweep,
+              std::max(expected_post_sweep * kRelTol, 1e-12f));
+}
+
+TEST_F(GlobalSizingStaTest, ParallelSweepWithCompiledPowerMatchesUncached)
+{
+  resizer_.initBlock();
+  sta_->findRequireds();
+  sta_->checkCapacitancesPreamble(sta_->scenes());
+  sta_->checkSlewsPreamble();
+
+  auto runSweep = [&](const bool use_cache, const int threads) {
+    GlobalSizingConfig cfg;
+    cfg.power_objective = GlobalSizingConfig::PowerObjective::kTotal;
+    LrState state;
+    initLrState(state, cfg, /*total_power=*/true, use_cache);
+
+    utl::ThreadPool pool(threads);
+    SweepEngine engine(&resizer_, &pool);
+    const float tw = engine.computeTimingWeightBase(state);
+    est::IncrementalParasiticsGuard guard(&ep_);
+    const SweepEngine::Stats stats
+        = engine.sweep(state, tw, /*power_phase=*/false);
+    std::map<std::string, std::string> cells;
+    for (odb::dbInst* db_inst : block_->getInsts()) {
+      cells[db_inst->getName()] = db_inst->getMaster()->getName();
+    }
+    return std::pair{stats.moves, cells};
+  };
+
+  odb::dbDatabase::beginEco(block_);
+  const auto uncached_1t = runSweep(/*use_cache=*/false, /*threads=*/1);
+  odb::dbDatabase::undoEco(block_);
+  sta_->findRequireds();
+
+  const auto cached_4t = runSweep(/*use_cache=*/true, /*threads=*/4);
+  EXPECT_EQ(cached_4t.first, uncached_1t.first);
+  EXPECT_EQ(cached_4t.second, uncached_1t.second);
 }
 
 }  // namespace

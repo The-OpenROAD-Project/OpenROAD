@@ -11,6 +11,7 @@
 #include "lr/DualMultipliers.hh"
 #include "lr/LrState.hh"
 #include "lr/LrSubproblem.hh"
+#include "lr/SizingPowerCache.hh"
 #include "lr/SweepEngine.hh"
 #include "lr/Termination.hh"
 #include "utl/Logger.h"
@@ -417,6 +418,41 @@ TEST(GlobalSizing, ProjectFlowBalanceStaysFiniteUnderOverflowInputs)
     EXPECT_TRUE(std::isfinite(v));
     EXPECT_GE(v, 1e-6f);
   }
+}
+
+TEST(GlobalSizing, CapCurve1DEvalInterpolatesAndExtrapolates)
+{
+  const CapCurve1D constant = CapCurve1D::constant(2.5f);
+  EXPECT_FALSE(constant.useFallback());
+  EXPECT_FLOAT_EQ(constant.eval(0.0f), 2.5f);
+  EXPECT_FLOAT_EQ(constant.eval(100.0f), 2.5f);
+  EXPECT_TRUE(CapCurve1D::fallback().useFallback());
+
+  // Two-point curve (single segment).
+  const std::vector<float> caps2 = {2.0f, 6.0f};
+  const std::vector<double> vals2 = {4.0, 12.0};
+  const CapCurve1D curve2 = CapCurve1D::fromSamples(caps2, vals2);
+  EXPECT_FLOAT_EQ(curve2.eval(0.0f), 0.0f);
+  EXPECT_FLOAT_EQ(curve2.eval(4.0f), 8.0f);
+  EXPECT_FLOAT_EQ(curve2.eval(8.0f), 16.0f);
+
+  // Five-point curve with distinct slopes per segment (2, 1, 4, 0.5) so binary
+  // search exercises multiple segments, exact knots, and both extrapolations.
+  const std::vector<float> caps5 = {1.0f, 3.0f, 7.0f, 9.0f, 13.0f};
+  const std::vector<double> vals5 = {2.0, 6.0, 10.0, 18.0, 20.0};
+  const CapCurve1D curve5 = CapCurve1D::fromSamples(caps5, vals5);
+
+  EXPECT_FLOAT_EQ(curve5.eval(0.0f), 0.0f);
+  EXPECT_FLOAT_EQ(curve5.eval(1.0f), 2.0f);
+  EXPECT_FLOAT_EQ(curve5.eval(2.0f), 4.0f);
+  EXPECT_FLOAT_EQ(curve5.eval(3.0f), 6.0f);
+  EXPECT_FLOAT_EQ(curve5.eval(5.0f), 8.0f);
+  EXPECT_FLOAT_EQ(curve5.eval(7.0f), 10.0f);
+  EXPECT_FLOAT_EQ(curve5.eval(8.0f), 14.0f);
+  EXPECT_FLOAT_EQ(curve5.eval(9.0f), 18.0f);
+  EXPECT_FLOAT_EQ(curve5.eval(11.0f), 19.0f);
+  EXPECT_FLOAT_EQ(curve5.eval(13.0f), 20.0f);
+  EXPECT_FLOAT_EQ(curve5.eval(17.0f), 22.0f);
 }
 
 }  // namespace

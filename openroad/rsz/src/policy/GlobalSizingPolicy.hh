@@ -41,7 +41,7 @@ class GlobalSizingPolicy : public OptimizationPolicy
     int with_leakage = 0;
   };
 
-  DesignSnap computeDesignSnap(const LrState& state,
+  DesignSnap computeDesignSnap(LrState& state,
                                const SweepEngine& sweep_engine,
                                bool include_power);
   void reportSummary(const LrState& state,

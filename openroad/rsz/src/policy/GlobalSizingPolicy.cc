@@ -32,12 +32,13 @@ namespace rsz {
 using utl::RSZ;
 
 GlobalSizingPolicy::DesignSnap GlobalSizingPolicy::computeDesignSnap(
-    const LrState& state,
+    LrState& state,
     const SweepEngine& sweep_engine,
     const bool include_power)
 {
   DesignSnap s;
-  const ObjectivePower& power = state.objective_power;
+  ObjectivePower& power = state.objective_power;
+
   std::unique_ptr<sta::LeafInstanceIterator> iit(
       network_->leafInstanceIterator());
   while (iit->hasNext()) {
@@ -53,10 +54,8 @@ GlobalSizingPolicy::DesignSnap GlobalSizingPolicy::computeDesignSnap(
       ++s.with_leakage;
     }
     if (include_power) {
-      s.total_power
-          += power.power(cell,
-                         sweep_engine.leakageOrArea(cell),
-                         sizingPowerInputs(power, resizer_, inst, max_));
+      s.total_power += power.evaluateInstanceForSizing(
+          resizer_, inst, cell, sweep_engine.leakageOrArea(cell), max_);
     }
     s.total_area += resizer_.area(network_->cell(inst));
   }
@@ -184,6 +183,7 @@ void GlobalSizingPolicy::iterate()
   // activity cache.
   if (state.objective_power.totalPower()) {
     state.objective_power.cacheActivities(sta_, sta_->cmdScene());
+    state.objective_power.prepareForSizing(resizer_);
   }
 
   SweepEngine sweep_engine(&resizer_, thread_pool_.get());
@@ -313,6 +313,7 @@ void GlobalSizingPolicy::iterate()
 
   const bool restored = best_tracker.restore(state);
   if (restored) {
+    state.objective_power.refreshFaninVoltages();
     estimate_parasitics_->updateParasitics();
     sta_->findRequireds();
   }
