@@ -285,6 +285,7 @@ cc_library(
         "//openroad/cts",
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
+        "//openroad/est",
         "//openroad/grt",
         "//openroad/odb/src/db",
         "//openroad/ppl",

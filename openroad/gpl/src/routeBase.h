@@ -222,6 +222,7 @@ class RouteBase
   std::vector<int64_t> inflatedAreaDelta() const;
   int64_t getTotalInflation() const;
   int getStepCount() const { return step_count_; }
+  bool usesGrt() const { return !rbVars_.useRudy; }
 
   void printGCellInflation() const;
 

@@ -382,5 +382,46 @@ TEST_F(RoutingCongestionHeatmapTest, CugrIncrementalSurvivesCongestionClear)
   EXPECT_FALSE(grt_.getRoutes().empty());
 }
 
+TEST_F(RoutingCongestionHeatmapTest,
+       ResetsGlobalRoutingParasiticsSourceAfterClear)
+{
+  block_ = readDef(getFilePath("_main/openroad/gpl/test/gcd.def"), {lib_});
+  ASSERT_NE(block_, nullptr);
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+
+  Replace replace(
+      db_.get(), sta_.get(), &resizer_, &grt_, nullptr, nullptr, &logger_);
+  PlaceOptions options;
+  options.density = 0.72F;
+  logger_.redirectStringBegin();
+  replace.doPlace(1, options);
+  replace.reset();
+  grt_.setAllowCongestion(true);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(6);
+  grt_.globalRoute(/*save_guides=*/true);
+  ep_.estimateParasitics(est::ParasiticsSrc::kGlobalRouting);
+  ASSERT_EQ(ep_.getParasiticsSrc(), est::ParasiticsSrc::kGlobalRouting);
+
+  options.density = 0.74F;
+  options.enable_routing_congestion = true;
+  replace.doPlace(1, options);
+  replace.reset();
+  EXPECT_EQ(ep_.getParasiticsSrc(), est::ParasiticsSrc::kPlacement);
+
+  grt_.globalRoute(/*save_guides=*/true);
+  ep_.estimateParasitics(est::ParasiticsSrc::kGlobalRouting);
+  ASSERT_EQ(ep_.getParasiticsSrc(), est::ParasiticsSrc::kGlobalRouting);
+
+  PlaceOptions rd_options;
+  rd_options.density = 0.74F;
+  rd_options.routabilityDrivenMode = true;
+  rd_options.routabilityUseRudy = false;
+  replace.doPlace(1, rd_options);
+  logger_.redirectStringEnd();
+  EXPECT_EQ(ep_.getParasiticsSrc(), est::ParasiticsSrc::kPlacement);
+}
+
 }  // namespace
 }  // namespace gpl

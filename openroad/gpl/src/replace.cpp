@@ -17,6 +17,7 @@
 #include "clockBase.h"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "est/EstimateParasitics.h"
 #include "graphicsNone.h"
 #include "initialPlace.h"
 #include "ioPinBase.h"
@@ -545,6 +546,7 @@ PlaceResult Replace::doNesterovPlace(const int threads,
 
   auto start = std::chrono::high_resolution_clock::now();
 
+  const int prev_routability_steps = rb_ != nullptr ? rb_->getStepCount() : 0;
   PlaceResult result = np_->doNesterovPlace(start_iter);
 
   // Legalize the solved pins, moving each as little as possible.
@@ -569,6 +571,17 @@ PlaceResult Replace::doNesterovPlace(const int threads,
     fr_->setCriticalNetsPercentage(0);
     fr_->globalRoute();
     fr_->clear();
+  }
+  const bool cleared_grt_routes
+      = options.enable_routing_congestion
+        || (rb_ != nullptr && rb_->usesGrt()
+            && rb_->getStepCount() > prev_routability_steps);
+  if (cleared_grt_routes && rs_ != nullptr) {
+    est::EstimateParasitics* ep = rs_->getEstimateParasitics();
+    if (ep != nullptr && !ep->isIncrementalParasiticsEnabled()
+        && ep->getParasiticsSrc() == est::ParasiticsSrc::kGlobalRouting) {
+      ep->setParasiticsSrc(est::ParasiticsSrc::kPlacement);
+    }
   }
   return result;
 }
