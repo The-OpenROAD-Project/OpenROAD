@@ -341,7 +341,6 @@ void Ext::write_spef(const SpefOptions& options)
                   options.term_junction_xy,
                   options.cap_units,
                   options.res_units,
-                  options.gz,
                   options.stop_after_map,
                   options.w_clock,
                   options.w_conn,
