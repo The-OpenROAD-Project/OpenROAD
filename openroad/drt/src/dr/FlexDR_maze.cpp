@@ -1637,9 +1637,10 @@ bool FlexDRWorker::mazeIterInit_sortRerouteNets(
         std::swap(rerouteNets[idx],
                   rerouteNets[(idx + 1) % rerouteNets.size()]);
       }
+      return numSwap > 0;
     }
   }
-  return true;
+  return false;
 }
 
 bool FlexDRWorker::mazeIterInit_sortRerouteQueue(
