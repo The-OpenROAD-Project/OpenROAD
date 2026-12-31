@@ -674,7 +674,7 @@ void FlexGCWorker::Impl::checkMetalWidthViaTable()
       }
       for (auto& net : getNets()) {
         // There is no need to check vias in nets we don't route
-        if (net->isSpecialNet() || (net->isSupply() && !net->isPin())) {
+        if (net->isSpecial() || (net->isSupply() && !net->isPin())) {
           continue;
         }
         for (auto& pin : net->getPins(i)) {

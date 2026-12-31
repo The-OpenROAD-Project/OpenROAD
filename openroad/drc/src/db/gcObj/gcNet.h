@@ -168,7 +168,7 @@ class gcNet : public gcBlockObject
   frCoord getMinSpacing() const { return owner_info_.min_spacing; }
   bool isSupply() const { return owner_info_.is_supply; }
   bool isPin() const { return owner_info_.is_pin; }
-  bool isSpecialNet() const { return owner_info_.is_special_net; }
+  bool isSpecial() const { return owner_info_.is_special; }
   const frNonDefaultRule* getNondefaultRule() const { return owner_info_.ndr; }
   // others
   gcBlockObjectEnum typeId() const override { return gccNet; }

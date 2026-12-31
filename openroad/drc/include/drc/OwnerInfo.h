@@ -15,17 +15,17 @@ struct OwnerInfo
 {
   // An instance, an instance blockage, or a blockage.
   bool is_blockage = false;
-  // The LEF OBS DESIGNRULEWIDTH and SPACING of an obstruction box. Only a box
-  // with one of them gets a net of its own, so the values are exact; -1 for
-  // every other owner.
-  int design_rule_width = -1;
-  int min_spacing = -1;
   // An instance or block terminal.
   bool is_pin = false;
   // A supply net or pin.
   bool is_supply = false;
   // A special net.
-  bool is_special_net = false;
+  bool is_special = false;
+  // The LEF OBS DESIGNRULEWIDTH and SPACING of an obstruction box. Only a box
+  // with one of them gets a net of its own, so the values are exact; -1 for
+  // every other owner.
+  int design_rule_width = -1;
+  int min_spacing = -1;
   // The net's nondefault rule, or null.
   // TODO: temporary. PR 12 of the DRC separation replaces it with drc's own
   // rule data.

@@ -55,7 +55,7 @@ OwnerInfo makeOwnerInfo(frBlockObject* owner)
     case frcNet: {
       const auto net = static_cast<frNet*>(owner);
       info.is_supply = net->getType().isSupply();
-      info.is_special_net = net->isSpecial();
+      info.is_special = net->isSpecial();
       info.ndr = net->getNondefaultRule();
       break;
     }
