@@ -317,6 +317,33 @@ Or "nuke it from orbit":
     sudo pkill -9 java
     sudo rm -rf ~/.cache/bazel
 
+## Why is my Bazel output base so large?
+
+The disk cache at `~/.cache/bazel-disk-cache` is separate from the output base.
+The repository sets age and size limits for the disk cache, but the output base
+under `~/.cache/bazel/_bazel_$USER/` can still grow. Common causes are ThinLTO
+outputs from `--config=opt`, local builds that miss the remote cache, stale
+configurations, and retained sandbox directories.
+
+Find the directory with `bazelisk info output_base`, stop the server, and then
+inspect it:
+
+    OB=$(bazelisk info output_base)
+    bazelisk shutdown
+    du -sh "$OB"/{execroot,external,sandbox,action_cache}
+
+`bazelisk clean` removes build outputs from the output base without clearing
+the disk cache or the remote cache. `bazelisk clean --expunge` removes the
+output base completely, but the external disk cache needs the configured GC
+limits or manual removal.
+
+If sandbox directories grow because the workspace is on a slow or network
+filesystem, consider keeping the output base on local disk by setting only
+`--output_user_root` in `~/.bazelrc`, or use `--sandbox_base` to move sandboxes
+to local temporary storage. To avoid retaining sandbox directories across
+server shutdowns, try `--experimental_sandbox_async_tree_delete_idle_threads=0`
+or `--noreuse_sandbox_directories`.
+
 ## Run tests with the [address sanitizer](https://github.com/google/sanitizers/wiki/addresssanitizer):
 
     bazelisk test --config=asan --test_tag_filters=-py openroad/...
