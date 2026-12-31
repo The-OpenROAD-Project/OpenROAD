@@ -11,7 +11,6 @@
 
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frMPin.h"
-#include "db/tech/frConstraint.h"
 #include "drt-global.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
@@ -34,7 +33,6 @@ FlexPAGraphics::FlexPAGraphics(frDebugSettings* settings,
       pin_(nullptr),
       inst_term_(nullptr),
       top_block_(design->getTopBlock()),
-      tech_(design->getTech()),
       pa_ap_(nullptr),
       pa_markers_(nullptr)
 {
@@ -270,16 +268,13 @@ void FlexPAGraphics::setViaAP(
     }
     logger_->info(DRT,
                   119,
-                  "Marker ({}, {}) ({}, {}) on {}:",
+                  "Marker {} at ({}, {}) ({}, {}) on {}.",
+                  marker->getViolationName(),
                   bbox.xMin(),
                   bbox.yMin(),
                   bbox.xMax(),
                   bbox.yMax(),
                   layer_name);
-    if (const frConstraint* rule
-        = tech_->getConstraint(marker->getConstraintId())) {
-      rule->report(logger_);
-    }
   }
 
   gui_->redraw();
