@@ -10,14 +10,14 @@
 #include <string>
 #include <vector>
 
-#include "Extractor.h"
-#include "Model.h"
-#include "SpefWriter.h"
 #include "fsv/Itf.h"
 #include "fsv/Stack.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
-#include "pex/ExtractOptions.h"
+#include "openroad/pex/ExtractOptions.h"
+#include "openroad/pex/Extractor.h"
+#include "openroad/pex/Model.h"
+#include "openroad/pex/SpefWriter.h"
 #include "tst/db_fixture.h"
 
 namespace pex {

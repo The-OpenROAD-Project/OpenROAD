@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "Index.h"
+#include "openroad/pex/Index.h"
 
 #include <algorithm>
 #include <array>
@@ -15,12 +15,12 @@
 #include <utility>
 #include <vector>
 
-#include "Surroundings.h"
-#include "Tracks.h"
 #include "boost/geometry/index/predicates.hpp"
 #include "boost/iterator/function_output_iterator.hpp"
 #include "odb/geom.h"
 #include "odb/isotropy.h"
+#include "openroad/pex/Surroundings.h"
+#include "openroad/pex/Tracks.h"
 #include "utl/ThreadPool.h"
 
 namespace pex {

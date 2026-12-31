@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "pex/MakePex.h"
+#include "openroad/pex/MakePex.h"
 
 #include "tcl.h"
 #include "utl/decode.h"

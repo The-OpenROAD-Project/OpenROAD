@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "Extractor.h"
+#include "openroad/pex/Extractor.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,13 +15,6 @@
 #include <utility>
 #include <vector>
 
-#include "Evaluator.h"
-#include "Index.h"
-#include "Model.h"
-#include "Network.h"
-#include "Patterns.h"
-#include "Resistance.h"
-#include "Surroundings.h"
 #include "fsv/BlockShapes.h"
 #include "fsv/Geometry.h"
 #include "fsv/Stack.h"
@@ -30,7 +23,14 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/normalizeWireConnectivity.h"
-#include "pex/ExtractOptions.h"
+#include "openroad/pex/Evaluator.h"
+#include "openroad/pex/ExtractOptions.h"
+#include "openroad/pex/Index.h"
+#include "openroad/pex/Model.h"
+#include "openroad/pex/Network.h"
+#include "openroad/pex/Patterns.h"
+#include "openroad/pex/Resistance.h"
+#include "openroad/pex/Surroundings.h"
 #include "utl/ThreadPool.h"
 
 namespace pex {

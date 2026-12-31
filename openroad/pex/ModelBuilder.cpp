@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "ModelBuilder.h"
+#include "openroad/pex/ModelBuilder.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,11 +19,11 @@
 #include <utility>
 #include <vector>
 
-#include "Model.h"
-#include "Patterns.h"
 #include "fsv/Scene.h"
 #include "fsv/Solver.h"
 #include "fsv/Stack.h"
+#include "openroad/pex/Model.h"
+#include "openroad/pex/Patterns.h"
 #include "utl/ThreadPool.h"
 
 namespace pex {

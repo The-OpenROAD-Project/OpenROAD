@@ -15,12 +15,12 @@
 #include <vector>
 
 #include "ord/OpenRoad.hh"
-#include "pex/Pex.h"
+#include "openroad/pex/Pex.h"
 %}
 
 %include <std_string.i>
 %include <std_vector.i>
-%include "../../Exception-py.i"
+%include "../Exception-py.i"
 
 %template(PexNames) std::vector<std::string>;
 
