@@ -8028,6 +8028,9 @@ void GlobalRouter::updateDbCongestionTiles()
 
 std::vector<Net*> GlobalRouter::updateDirtyRoutesCugr(bool save_guides)
 {
+  if (!initialized_) {
+    initEngineWithExistingRouting();
+  }
   cugr_->setVerbose(false);
   std::vector<Net*> dirty_nets;
   dirty_nets.reserve(dirty_nets_.size());

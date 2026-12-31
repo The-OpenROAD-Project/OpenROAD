@@ -354,5 +354,33 @@ TEST_F(RoutingCongestionHeatmapTest, ClearsCongestedStateAfterOverflow)
   EXPECT_FALSE(grt_.haveCongestedRoutes());
 }
 
+TEST_F(RoutingCongestionHeatmapTest, CugrIncrementalSurvivesCongestionClear)
+{
+  block_ = readDef(getFilePath("_main/openroad/gpl/test/gcd.def"), {lib_});
+  ASSERT_NE(block_, nullptr);
+
+  Replace replace(
+      db_.get(), sta_.get(), &resizer_, &grt_, nullptr, nullptr, &logger_);
+  PlaceOptions options;
+  options.density = 0.72F;
+  logger_.redirectStringBegin();
+  replace.doPlace(1, options);
+  replace.reset();
+  grt_.setUseCUGR(true);
+  grt_.setAllowCongestion(true);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(6);
+  grt_.globalRoute(/*save_guides=*/true);
+  grt_.startIncremental();
+  options.density = 0.74F;
+  options.enable_routing_congestion = true;
+  replace.doPlace(1, options);
+  grt_.endIncremental(/*save_guides=*/true);
+  logger_.redirectStringEnd();
+
+  EXPECT_TRUE(grt_.haveRoutes());
+  EXPECT_FALSE(grt_.getRoutes().empty());
+}
+
 }  // namespace
 }  // namespace gpl
