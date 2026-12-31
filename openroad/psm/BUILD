@@ -52,6 +52,7 @@ cc_library(
         "@boost.geometry",
         "@boost.polygon",
         "@eigen",
+        "@fmt",
     ],
 )
 

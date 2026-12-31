@@ -23,6 +23,7 @@
 #include "db_sta/dbNetwork.hh"
 #include "debug_gui.h"
 #include "est/EstimateParasitics.h"
+#include "fmt/format.h"
 #include "ir_network.h"
 #include "ir_short.h"
 #include "node.h"
