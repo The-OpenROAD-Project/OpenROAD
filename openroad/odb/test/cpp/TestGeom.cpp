@@ -634,5 +634,35 @@ TEST(geom, test_decompose_three_vertex_polygon_is_empty)
   }
 }
 
+TEST(geom, test_decompose_non_rectilinear_polygon_is_empty)
+{
+  const std::vector<Point> octagon{
+      Point(0, 2),
+      Point(2, 0),
+      Point(8, 0),
+      Point(10, 2),
+      Point(10, 8),
+      Point(8, 10),
+      Point(2, 10),
+      Point(0, 8),
+  };
+  std::vector<Rect> rects;
+  decompose_polygon(octagon, rects);
+  EXPECT_TRUE(rects.empty());
+
+  const std::vector<Point> l_shape{
+      Point(0, 0),
+      Point(100, 0),
+      Point(100, 50),
+      Point(50, 50),
+      Point(50, 100),
+      Point(0, 100),
+  };
+  decompose_polygon(l_shape, rects);
+  std::ranges::sort(rects);
+  EXPECT_EQ(rects,
+            (std::vector<Rect>{Rect(0, 0, 100, 50), Rect(0, 50, 50, 100)}));
+}
+
 }  // namespace
 }  // namespace odb
