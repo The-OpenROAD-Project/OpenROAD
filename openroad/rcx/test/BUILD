@@ -32,6 +32,7 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
+    "read_gzip",
     "test_dielectric_epsilon",
 ]
 
@@ -113,6 +114,10 @@ filegroup(
                 "rc_estimate_40corners.rcx.model",
                 "rc_estimate_no_layers.rcx.model",
                 "rcx_v2/data/3corners.rcx.model",
+            ],
+            "read_gzip": [
+                "ext_pattern.rules",
+                "gcd.def",
             ],
             "rules_without_layer_data": ["gcd.def"],
             "rules_without_layer_resistance": ["gcd.def"],
