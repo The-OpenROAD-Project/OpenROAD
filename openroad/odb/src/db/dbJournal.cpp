@@ -708,7 +708,7 @@ void dbJournal::redo_connectObject()
                    "REDO ECO: connect {} to {}",
                    iterm->getDebugName(),
                    net->getDebugName());
-        iterm->connect(net);
+        impl(iterm)->connectNetOnly(impl(net));
       }
       uint32_t mod_net_id;
       log_.pop(mod_net_id);
@@ -741,7 +741,7 @@ void dbJournal::redo_connectObject()
                    "REDO ECO: connect {} to {}",
                    bterm->getDebugName(),
                    net->getDebugName());
-        bterm->connect(net);
+        impl(bterm)->connectNetOnly(impl(net));
       }
       uint32_t mod_net_id;
       log_.pop(mod_net_id);
@@ -2414,7 +2414,7 @@ void dbJournal::undo_disconnectObject()
       dbNet* net = nullptr;
       if (net_id != 0) {
         net = dbNet::getNet(block_, net_id);
-        iterm->connect(net);
+        impl(iterm)->connectNetOnly(impl(net));
       }
       uint32_t mnet_id = 0U;
       log_.pop(mnet_id);
@@ -2442,7 +2442,7 @@ void dbJournal::undo_disconnectObject()
       log_.pop(net_id);
       if (net_id != 0) {
         dbNet* net = dbNet::getNet(block_, net_id);
-        bterm->connect(net);
+        impl(bterm)->connectNetOnly(impl(net));
       }
       uint32_t mnet_id;
       log_.pop(mnet_id);

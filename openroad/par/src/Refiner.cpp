@@ -160,46 +160,43 @@ float Refiner::CalculatePathCost(int path_id,
                                  int to_pid  // to_pid = -1 by default
 ) const
 {
-  float cost = 0.0;  // cost for current path
   if (hgraph->GetNumTimingPaths() == 0
       || path_id >= hgraph->GetNumTimingPaths()) {
-    return cost;  // no timing paths
+    return 0.0f;  // no timing paths
   }
-  // we must use vector here.  Becuase we need to calculate the snaking factor
-  std::vector<int> path;             // represent the path in terms of block_id
-  std::map<int, int> block_counter;  // block_id counter
-  for (const int u : hgraph->PathVertices(path_id)) {
-    int block_id = solution[u];
-    if ((to_pid != -1) && (u == v)) {
-      block_id = to_pid;
-    }
-    if (path.empty() || path.back() != block_id) {
-      path.push_back(block_id);
-      if (block_counter.find(block_id) != block_counter.end()) {
-        block_counter[block_id] += 1;
-      } else {
-        block_counter[block_id] = 1;
+  const auto path = hgraph->PathVertices(path_id);
+  int num_visits = 0;
+  int max_visits = 0;
+  const auto count_visits = [&](auto visits) {
+    int previous_block = -1;
+    for (const int u : path) {
+      const int block = u == v && to_pid != -1 ? to_pid : solution[u];
+      if (block != previous_block) {
+        ++num_visits;
+        int& count = visits[block];
+        ++count;
+        max_visits = std::max(max_visits, count);
+        previous_block = block;
       }
     }
+  };
+  // Avoid clearing a counter for every partition on short paths.
+  if (std::cmp_less_equal(num_parts_, path.size())) {
+    count_visits(std::vector<int>(num_parts_, 0));
+  } else {
+    count_visits(std::map<int, int>{});
   }
-  // check if the entire path is within the block
-  if (path.size() <= 1) {
-    return cost;
+  if (num_visits <= 1) {
+    return 0.0f;
   }
-  // timing-related cost (basic path_cost * number of cut on the path)
-  const int num_cuts = path.size() - 1;
+  const int num_cuts = num_visits - 1;
   const float timing_cost
       = evaluator_->HasExtraCutDelay()
             ? evaluator_->GetPathTimingScore(path_id, hgraph, num_cuts)
             : hgraph->PathTimingCost(path_id);
-  cost = path_wt_factor_ * num_cuts * timing_cost;
-  // get the snaking factor of the path (maximum repetition of block_id - 1)
-  int snaking_factor = 0;
-  for (auto [block_id, count] : block_counter) {
-    snaking_factor = std::max(count, snaking_factor);
-  }
-  cost += snaking_wt_factor_ * static_cast<float>(snaking_factor - 1);
-  return cost;
+  const float timing_penalty = path_wt_factor_ * num_cuts * timing_cost;
+  return timing_penalty
+         + snaking_wt_factor_ * static_cast<float>(max_visits - 1);
 }
 
 // Find all the boundary vertices.

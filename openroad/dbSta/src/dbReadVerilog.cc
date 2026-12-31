@@ -228,6 +228,10 @@ bool dbLinkDesign(const char* top_cell_name,
     // Link unused modules in case if we want to swap to such modules later
     v2db.processUnusedCells(
         top_cell_name, verilog_network, link_make_black_boxes);
+    // The database now holds the netlist. Delete the Verilog instances before
+    // the caller triggers postReadDb: they point to dbNetwork LEF cells, which
+    // dbNetwork::readDbAfter deletes and rebuilds.
+    verilog_network->deleteTopInstance();
   }
 
   return success;
@@ -243,7 +247,10 @@ bool dbLinkModule(const char* module_name,
   // Verilog source of the new module's instances is not recorded.
   Verilog2db v2db(
       verilog_network, db, logger, true, /*omit_filename_prop=*/true);
-  return v2db.linkModule(module_name, verilog_network);
+  const bool success = v2db.linkModule(module_name, verilog_network);
+  // As in dbLinkDesign, do not keep instances of dbNetwork cells.
+  verilog_network->deleteTopInstance();
+  return success;
 }
 
 Verilog2db::Verilog2db(Network* network,

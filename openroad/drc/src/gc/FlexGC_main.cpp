@@ -277,26 +277,6 @@ box_t FlexGCWorker::Impl::checkMetalCornerSpacing_getQueryBox(
   return queryBox;
 }
 
-bool isPG(frBlockObject* obj)
-{
-  switch (obj->typeId()) {
-    case frcNet: {
-      auto type = static_cast<frNet*>(obj)->getType();
-      return type.isSupply();
-    }
-    case frcInstTerm: {
-      auto type = static_cast<frInstTerm*>(obj)->getTerm()->getType();
-      return type.isSupply();
-    }
-    case frcBTerm: {
-      auto type = static_cast<frTerm*>(obj)->getType();
-      return type.isSupply();
-    }
-    default:
-      return false;
-  }
-}
-
 frCoord FlexGCWorker::Impl::checkMetalSpacing_prl_getReqSpcVal(gcRect* rect1,
                                                                gcRect* rect2,
                                                                frCoord prl,
@@ -362,7 +342,7 @@ frCoord FlexGCWorker::Impl::checkMetalSpacing_prl_getReqSpcVal(gcRect* rect1,
           auto conSamenet = currLayer->getSpacingSamenet();
           if (!conSamenet->hasPGonly()) {
             reqSpcVal = std::max(conSamenet->getMinSpacing(), minSpcVal);
-          } else if (isPG(rect1->getNet()->getOwner())) {
+          } else if (rect1->getNet()->isSupply()) {
             reqSpcVal = std::max(conSamenet->getMinSpacing(), minSpcVal);
           }
         }
@@ -505,12 +485,10 @@ void FlexGCWorker::Impl::checkMetalSpacing_prl(
   if (checkNDRs) {
     frCoord ndrSpc1 = 0, ndrSpc2 = 0;
     if (!rect1->isFixed() && net1->isNondefault() && !rect1->isTapered()) {
-      ndrSpc1
-          = net1->getFrNet()->getNondefaultRule()->getSpacing(layerNum / 2 - 1);
+      ndrSpc1 = net1->getNondefaultRule()->getSpacing(layerNum / 2 - 1);
     }
     if (!rect2->isFixed() && net2->isNondefault() && !rect2->isTapered()) {
-      ndrSpc2
-          = net2->getFrNet()->getNondefaultRule()->getSpacing(layerNum / 2 - 1);
+      ndrSpc2 = net2->getNondefaultRule()->getSpacing(layerNum / 2 - 1);
     }
     reqSpcVal = std::max({reqSpcVal, ndrSpc1, ndrSpc2});
   }
@@ -2617,6 +2595,8 @@ void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
   patch->setOffsetBox(offset_box);
 
   // get drNet for patch
+  // TODO: temporary. The patch code reads the owner's frNet until it leaves GC
+  // in PR 7 of the DRC separation.
   gcNet* gc_net = pin->getNet();
   frNet* fr_net = gc_net->getFrNet();
   if (fr_net == nullptr) {
@@ -2862,30 +2842,8 @@ void FlexGCWorker::Impl::checkCutSpacing_spc(
   // skip if adjcut && except samepgnet, note that adj cut handled given only
   // rect1 outside this function
   if (con->isAdjacentCuts() && con->hasExceptSamePGNet() && net1 == net2
-      && net1->getOwner()) {
-    auto owner = net1->getOwner();
-    switch (owner->typeId()) {
-      case frcNet: {
-        if (static_cast<frNet*>(owner)->getType().isSupply()) {
-          return;
-        }
-        break;
-      }
-      case frcBTerm: {
-        if (static_cast<frBTerm*>(owner)->getType().isSupply()) {
-          return;
-        }
-        break;
-      }
-      case frcInstTerm: {
-        if (static_cast<frInstTerm*>(owner)->getTerm()->getType().isSupply()) {
-          return;
-        }
-        break;
-      }
-      default:
-        break;
-    }
+      && net1->isSupply()) {
+    return;
   }
   if (con->isParallelOverlap()) {
     // skip if no parallel overlap
@@ -3862,6 +3820,8 @@ void FlexGCWorker::Impl::checkCutSpacing()
   }
 }
 
+// TODO: temporary. The patch code compares owners as frNets until it leaves
+// GC in PR 7 of the DRC separation.
 void FlexGCWorker::Impl::patchMetalShape()
 {
   patchMetalShape_minStep();

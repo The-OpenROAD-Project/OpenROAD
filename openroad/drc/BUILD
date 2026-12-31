@@ -9,6 +9,13 @@ package(
     features = ["layering_check"],
 )
 
+cc_library(
+    name = "owner_info",
+    hdrs = ["include/drc/OwnerInfo.h"],
+    includes = ["include"],
+    visibility = ["//openroad/drt:__subpackages__"],
+)
+
 # The kinds of design rule. drt's markers store them, so this target depends
 # on nothing else in drc or drt.
 cc_library(
@@ -48,6 +55,7 @@ cc_library(
     includes = ["src"],
     visibility = ["//openroad/drt:__subpackages__"],
     deps = [
+        ":owner_info",
         ":rule_type",
         "//openroad/drt:base_types",
         "//openroad/drt:db",
