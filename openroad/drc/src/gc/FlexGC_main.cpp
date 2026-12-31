@@ -27,7 +27,7 @@
 #include "db/obj/frShape.h"
 #include "db/tech/frConstraint.h"
 #include "db/tech/frViaDef.h"
-#include "drc/ViolationType.h"
+#include "drc/RuleType.h"
 #include "drcBaseTypes.h"
 #include "gc/FlexGC.h"
 #include "gc/FlexGC_impl.h"
@@ -1454,7 +1454,7 @@ void FlexGCWorker::Impl::checkMetalCornerSpacing_main(gcCorner* corner)
 
 void FlexGCWorker::Impl::checkMetalCornerSpacing()
 {
-  if (check_filter_.isSkipped(ViolationType::kLef58CornerSpacing)) {
+  if (check_filter_.isSkipped(RuleType::kLef58CornerSpacing)) {
     return;
   }
   if (targetNet_) {
@@ -1688,7 +1688,7 @@ bool isConvex(gcSegment* s)
 void FlexGCWorker::Impl::checkMetalShape_minArea(gcPin* pin,
                                                  bool allow_patching)
 {
-  if (check_filter_.isSkipped(ViolationType::kArea)) {
+  if (check_filter_.isSkipped(RuleType::kArea)) {
     return;
   }
   if (allow_patching && !targetNet_) {
@@ -2192,7 +2192,7 @@ void FlexGCWorker::Impl::checkMetalShape_minEnclosedArea(gcPin* pin)
 void FlexGCWorker::Impl::checkMetalShape_lef58Area(gcPin* pin,
                                                    bool allow_patching)
 {
-  if (check_filter_.isSkipped(ViolationType::kLef58Area)) {
+  if (check_filter_.isSkipped(RuleType::kLef58Area)) {
     return;
   }
   // Patching requires a target net (and an associated drWorker); marking does
@@ -3879,7 +3879,7 @@ void FlexGCWorker::Impl::patchMetalShape_cornerSpacing()
     results.clear();
     // TODO: temporary. The patch code reads GC's markers until it leaves GC
     // in PR 7 of the DRC separation.
-    if (marker->getType() != ViolationType::kLef58CornerSpacing) {
+    if (marker->getType() != RuleType::kLef58CornerSpacing) {
       continue;
     }
     const auto lNum = marker->getLayerNum();
@@ -3986,8 +3986,8 @@ void FlexGCWorker::Impl::patchMetalShape_minStep()
     results.clear();
     // TODO: temporary. The patch code reads GC's markers until it leaves GC
     // in PR 7 of the DRC separation.
-    if (marker->getType() != ViolationType::kMinStep
-        && marker->getType() != ViolationType::kLef58MinStep) {
+    if (marker->getType() != RuleType::kMinStep
+        && marker->getType() != RuleType::kLef58MinStep) {
       continue;
     }
     auto lNum = marker->getLayerNum();

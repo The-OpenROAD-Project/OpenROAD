@@ -111,7 +111,7 @@ class FlexGCWorker::Impl
     return net;
   }
   void addMarker(std::unique_ptr<frMarker> in);
-  // Records con as the rule marker violates: its violation type and id.
+  // Records con as the rule marker violates: its rule type and id.
   // TODO: temporary. GC returns drc::Violation instead of frMarker from PR 9b
   // of the DRC separation.
   static void setConstraint(frMarker& marker, const frConstraint* con);

@@ -6,7 +6,7 @@
 #include <map>
 
 #include "db/drObj/drBlockObject.h"
-#include "drc/ViolationType.h"
+#include "drc/RuleType.h"
 #include "frBaseTypes.h"
 
 namespace drt {
@@ -17,12 +17,9 @@ class drMazeMarker : public drBlockObject
   // constructors
   drMazeMarker() = default;
   // setters
-  void setType(const drc::ViolationType type) { type_ = type; }
-  // The violated constraint's id in the tech (frConstraint::getId()).
-  void setConstraintId(const int constraint_id)
-  {
-    constraint_id_ = constraint_id;
-  }
+  void setType(const drc::RuleType type) { type_ = type; }
+  // The violated rule's id in the tech (frConstraint::getId()).
+  void setRuleId(const int rule_id) { rule_id_ = rule_id; }
   void addTrigNet(drNet* in)
   {
     auto it = trigNets_.find(in);
@@ -47,21 +44,18 @@ class drMazeMarker : public drBlockObject
     return cnt_ != 0;
   }
   // getters
-  drc::ViolationType getType() const { return type_; }
-  int getConstraintId() const { return constraint_id_; }
+  drc::RuleType getType() const { return type_; }
+  int getRuleId() const { return rule_id_; }
   drNet* getTrigNet() const { return trigNets_.cbegin()->first; }
   const std::map<drNet*, int>& getTrigNets() const { return trigNets_; }
   int getCnt() const { return cnt_; }
   // others
   frBlockObjectEnum typeId() const override { return drcMazeMarker; }
-  bool operator<(const drMazeMarker& b) const
-  {
-    return constraint_id_ < b.constraint_id_;
-  }
+  bool operator<(const drMazeMarker& b) const { return rule_id_ < b.rule_id_; }
 
  private:
-  drc::ViolationType type_{drc::ViolationType::kNone};
-  int constraint_id_{-1};
+  drc::RuleType type_{drc::RuleType::kNone};
+  int rule_id_{-1};
   std::map<drNet*, int> trigNets_;
   int cnt_{0};
 
@@ -70,7 +64,7 @@ class drMazeMarker : public drBlockObject
   {
     ar& boost::serialization::base_object<drBlockObject>(*this);
     ar & type_;
-    ar & constraint_id_;
+    ar & rule_id_;
     ar & trigNets_;
     ar & cnt_;
   }

@@ -20,7 +20,7 @@
 #include "db/obj/frMarker.h"
 #include "db/tech/frTechObject.h"
 #include "drc/CheckFilter.h"
-#include "drc/ViolationType.h"
+#include "drc/RuleType.h"
 #include "drcBaseTypes.h"
 #include "drt-global.h"
 #include "drt_compat.h"
@@ -123,129 +123,129 @@ int GCOptions::getDrcDist(const int layer_num) const
 
 namespace {
 
-ViolationType toViolationType(const frConstraintTypeEnum type)
+RuleType toRuleType(const frConstraintTypeEnum type)
 {
   switch (type) {
     case frConstraintTypeEnum::frcShortConstraint:
-      return ViolationType::kShort;
+      return RuleType::kShort;
     case frConstraintTypeEnum::frcAreaConstraint:
-      return ViolationType::kArea;
+      return RuleType::kArea;
     case frConstraintTypeEnum::frcMinWidthConstraint:
-      return ViolationType::kMinWidth;
+      return RuleType::kMinWidth;
     case frConstraintTypeEnum::frcSpacingConstraint:
-      return ViolationType::kSpacing;
+      return RuleType::kSpacing;
     case frConstraintTypeEnum::frcSpacingEndOfLineConstraint:
-      return ViolationType::kSpacingEndOfLine;
+      return RuleType::kSpacingEndOfLine;
     case frConstraintTypeEnum::frcSpacingEndOfLineParallelEdgeConstraint:
-      return ViolationType::kSpacingEndOfLineParallelEdge;
+      return RuleType::kSpacingEndOfLineParallelEdge;
     case frConstraintTypeEnum::frcSpacingTableConstraint:
-      return ViolationType::kSpacingTable;
+      return RuleType::kSpacingTable;
     case frConstraintTypeEnum::frcSpacingTablePrlConstraint:
-      return ViolationType::kSpacingTablePrl;
+      return RuleType::kSpacingTablePrl;
     case frConstraintTypeEnum::frcSpacingTableTwConstraint:
-      return ViolationType::kSpacingTableTw;
+      return RuleType::kSpacingTableTw;
     case frConstraintTypeEnum::frcLef58SpacingTableConstraint:
-      return ViolationType::kLef58SpacingTable;
+      return RuleType::kLef58SpacingTable;
     case frConstraintTypeEnum::frcLef58CutSpacingTableConstraint:
-      return ViolationType::kLef58CutSpacingTable;
+      return RuleType::kLef58CutSpacingTable;
     case frConstraintTypeEnum::frcLef58CutSpacingTablePrlConstraint:
-      return ViolationType::kLef58CutSpacingTablePrl;
+      return RuleType::kLef58CutSpacingTablePrl;
     case frConstraintTypeEnum::frcLef58CutSpacingTableLayerConstraint:
-      return ViolationType::kLef58CutSpacingTableLayer;
+      return RuleType::kLef58CutSpacingTableLayer;
     case frConstraintTypeEnum::frcLef58CutSpacingConstraint:
-      return ViolationType::kLef58CutSpacing;
+      return RuleType::kLef58CutSpacing;
     case frConstraintTypeEnum::frcLef58CutSpacingParallelWithinConstraint:
-      return ViolationType::kLef58CutSpacingParallelWithin;
+      return RuleType::kLef58CutSpacingParallelWithin;
     case frConstraintTypeEnum::frcLef58CutSpacingAdjacentCutsConstraint:
-      return ViolationType::kLef58CutSpacingAdjacentCuts;
+      return RuleType::kLef58CutSpacingAdjacentCuts;
     case frConstraintTypeEnum::frcLef58CutSpacingLayerConstraint:
-      return ViolationType::kLef58CutSpacingLayer;
+      return RuleType::kLef58CutSpacingLayer;
     case frConstraintTypeEnum::frcCutSpacingConstraint:
-      return ViolationType::kCutSpacing;
+      return RuleType::kCutSpacing;
     case frConstraintTypeEnum::frcMinStepConstraint:
-      return ViolationType::kMinStep;
+      return RuleType::kMinStep;
     case frConstraintTypeEnum::frcLef58MinStepConstraint:
-      return ViolationType::kLef58MinStep;
+      return RuleType::kLef58MinStep;
     case frConstraintTypeEnum::frcMinimumcutConstraint:
-      return ViolationType::kMinimumcut;
+      return RuleType::kMinimumcut;
     case frConstraintTypeEnum::frcOffGridConstraint:
-      return ViolationType::kOffGrid;
+      return RuleType::kOffGrid;
     case frConstraintTypeEnum::frcMinEnclosedAreaConstraint:
-      return ViolationType::kMinEnclosedArea;
+      return RuleType::kMinEnclosedArea;
     case frConstraintTypeEnum::frcLef58CornerSpacingConstraint:
-      return ViolationType::kLef58CornerSpacing;
+      return RuleType::kLef58CornerSpacing;
     case frConstraintTypeEnum::frcLef58CornerSpacingConcaveCornerConstraint:
-      return ViolationType::kLef58CornerSpacingConcaveCorner;
+      return RuleType::kLef58CornerSpacingConcaveCorner;
     case frConstraintTypeEnum::frcLef58CornerSpacingConvexCornerConstraint:
-      return ViolationType::kLef58CornerSpacingConvexCorner;
+      return RuleType::kLef58CornerSpacingConvexCorner;
     case frConstraintTypeEnum::frcLef58CornerSpacingSpacingConstraint:
-      return ViolationType::kLef58CornerSpacingSpacing;
+      return RuleType::kLef58CornerSpacingSpacing;
     case frConstraintTypeEnum::frcLef58CornerSpacingSpacing1DConstraint:
-      return ViolationType::kLef58CornerSpacingSpacing1D;
+      return RuleType::kLef58CornerSpacingSpacing1D;
     case frConstraintTypeEnum::frcLef58CornerSpacingSpacing2DConstraint:
-      return ViolationType::kLef58CornerSpacingSpacing2D;
+      return RuleType::kLef58CornerSpacingSpacing2D;
     case frConstraintTypeEnum::frcLef58SpacingEndOfLineConstraint:
-      return ViolationType::kLef58SpacingEndOfLine;
+      return RuleType::kLef58SpacingEndOfLine;
     case frConstraintTypeEnum::frcLef58SpacingEndOfLineWithinConstraint:
-      return ViolationType::kLef58SpacingEndOfLineWithin;
+      return RuleType::kLef58SpacingEndOfLineWithin;
     case frConstraintTypeEnum::frcLef58SpacingEndOfLineWithinEndToEndConstraint:
-      return ViolationType::kLef58SpacingEndOfLineWithinEndToEnd;
+      return RuleType::kLef58SpacingEndOfLineWithinEndToEnd;
     case frConstraintTypeEnum::
         frcLef58SpacingEndOfLineWithinEncloseCutConstraint:
-      return ViolationType::kLef58SpacingEndOfLineWithinEncloseCut;
+      return RuleType::kLef58SpacingEndOfLineWithinEncloseCut;
     case frConstraintTypeEnum::
         frcLef58SpacingEndOfLineWithinParallelEdgeConstraint:
-      return ViolationType::kLef58SpacingEndOfLineWithinParallelEdge;
+      return RuleType::kLef58SpacingEndOfLineWithinParallelEdge;
     case frConstraintTypeEnum::
         frcLef58SpacingEndOfLineWithinMaxMinLengthConstraint:
-      return ViolationType::kLef58SpacingEndOfLineWithinMaxMinLength;
+      return RuleType::kLef58SpacingEndOfLineWithinMaxMinLength;
     case frConstraintTypeEnum::frcLef58SpacingWrongDirConstraint:
-      return ViolationType::kLef58SpacingWrongDir;
+      return RuleType::kLef58SpacingWrongDir;
     case frConstraintTypeEnum::frcLef58CutClassConstraint:
-      return ViolationType::kLef58CutClass;
+      return RuleType::kLef58CutClass;
     case frConstraintTypeEnum::frcNonSufficientMetalConstraint:
-      return ViolationType::kNonSufficientMetal;
+      return RuleType::kNonSufficientMetal;
     case frConstraintTypeEnum::frcSpacingSamenetConstraint:
-      return ViolationType::kSpacingSamenet;
+      return RuleType::kSpacingSamenet;
     case frConstraintTypeEnum::frcLef58RightWayOnGridOnlyConstraint:
-      return ViolationType::kLef58RightWayOnGridOnly;
+      return RuleType::kLef58RightWayOnGridOnly;
     case frConstraintTypeEnum::frcLef58RectOnlyConstraint:
-      return ViolationType::kLef58RectOnly;
+      return RuleType::kLef58RectOnly;
     case frConstraintTypeEnum::frcSpacingTableInfluenceConstraint:
-      return ViolationType::kSpacingTableInfluence;
+      return RuleType::kSpacingTableInfluence;
     case frConstraintTypeEnum::frcLef58EolExtensionConstraint:
-      return ViolationType::kLef58EolExtension;
+      return RuleType::kLef58EolExtension;
     case frConstraintTypeEnum::frcLef58EolKeepOutConstraint:
-      return ViolationType::kLef58EolKeepOut;
+      return RuleType::kLef58EolKeepOut;
     case frConstraintTypeEnum::frcLef58MinimumCutConstraint:
-      return ViolationType::kLef58MinimumCut;
+      return RuleType::kLef58MinimumCut;
     case frConstraintTypeEnum::frcMetalWidthViaConstraint:
-      return ViolationType::kMetalWidthVia;
+      return RuleType::kMetalWidthVia;
     case frConstraintTypeEnum::frcLef58AreaConstraint:
-      return ViolationType::kLef58Area;
+      return RuleType::kLef58Area;
     case frConstraintTypeEnum::frcLef58KeepOutZoneConstraint:
-      return ViolationType::kLef58KeepOutZone;
+      return RuleType::kLef58KeepOutZone;
     case frConstraintTypeEnum::frcLef58TwoWiresForbiddenSpcConstraint:
-      return ViolationType::kLef58TwoWiresForbiddenSpc;
+      return RuleType::kLef58TwoWiresForbiddenSpc;
     case frConstraintTypeEnum::frcLef58ForbiddenSpcConstraint:
-      return ViolationType::kLef58ForbiddenSpc;
+      return RuleType::kLef58ForbiddenSpc;
     case frConstraintTypeEnum::frcLef58EnclosureConstraint:
-      return ViolationType::kLef58Enclosure;
+      return RuleType::kLef58Enclosure;
     case frConstraintTypeEnum::frcLef58EnclosureTableConstraint:
-      return ViolationType::kLef58EnclosureTable;
+      return RuleType::kLef58EnclosureTable;
     case frConstraintTypeEnum::frcSpacingRangeConstraint:
-      return ViolationType::kSpacingRange;
+      return RuleType::kSpacingRange;
     case frConstraintTypeEnum::frcLef58MaxSpacingConstraint:
-      return ViolationType::kLef58MaxSpacing;
+      return RuleType::kLef58MaxSpacing;
     case frConstraintTypeEnum::frcSpacingTableOrth:
-      return ViolationType::kSpacingTableOrth;
+      return RuleType::kSpacingTableOrth;
     case frConstraintTypeEnum::frcLef58WidthTableOrth:
-      return ViolationType::kLef58WidthTableOrth;
+      return RuleType::kLef58WidthTableOrth;
     // Only drt makes recheck markers, and they carry no rule type.
     case frConstraintTypeEnum::frcRecheckConstraint:
-      return ViolationType::kNone;
+      return RuleType::kNone;
   }
-  return ViolationType::kNone;
+  return RuleType::kNone;
 }
 
 }  // namespace
@@ -254,12 +254,12 @@ void FlexGCWorker::Impl::setConstraint(frMarker& marker,
                                        const frConstraint* con)
 {
   if (con == nullptr) {
-    marker.setType(ViolationType::kNone);
-    marker.setConstraintId(-1);
+    marker.setType(RuleType::kNone);
+    marker.setRuleId(-1);
     return;
   }
-  marker.setType(toViolationType(con->typeId()));
-  marker.setConstraintId(con->getId());
+  marker.setType(toRuleType(con->typeId()));
+  marker.setRuleId(con->getId());
 }
 
 void FlexGCWorker::Impl::addMarker(std::unique_ptr<frMarker> in)
@@ -270,7 +270,7 @@ void FlexGCWorker::Impl::addMarker(std::unique_ptr<frMarker> in)
       .box = bbox,
       .lNum = layerNum,
       .type = in->getType(),
-      .constraint_id = in->getConstraintId(),
+      .rule_id = in->getRuleId(),
       .srcs = in->getSrcs(),
   };
   if (mapMarkers_.contains(marker_id)) {
@@ -286,7 +286,7 @@ void FlexGCWorker::Impl::normalizeMarkerOrder()
     const auto lhs_bbox = lhs->getBBox();
     const auto rhs_bbox = rhs->getBBox();
     return lhs->getLayerNum() == rhs->getLayerNum()
-           && lhs->getConstraintId() == rhs->getConstraintId()
+           && lhs->getRuleId() == rhs->getRuleId()
            && lhs_bbox.xMin() == rhs_bbox.xMin()
            && lhs_bbox.xMax() == rhs_bbox.xMax()
            && getMarkerSourceKey(lhs) == getMarkerSourceKey(rhs);

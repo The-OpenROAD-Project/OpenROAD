@@ -12,7 +12,7 @@
 #include "db/obj/frMarker.h"
 #include "db/tech/frTechObject.h"
 #include "drc/CheckFilter.h"
-#include "drc/ViolationType.h"
+#include "drc/RuleType.h"
 #include "drcBaseTypes.h"
 #include "drt-global.h"
 #include "drt_compat.h"
@@ -78,13 +78,13 @@ struct MarkerId
 {
   odb::Rect box;
   frLayerNum lNum;
-  ViolationType type;
-  int constraint_id;
+  RuleType type;
+  int rule_id;
   frOrderedIdSet<frBlockObject*> srcs;
   bool operator<(const MarkerId& rhs) const
   {
-    return std::tie(box, lNum, type, constraint_id, srcs)
-           < std::tie(rhs.box, rhs.lNum, rhs.type, rhs.constraint_id, rhs.srcs);
+    return std::tie(box, lNum, type, rule_id, srcs)
+           < std::tie(rhs.box, rhs.lNum, rhs.type, rhs.rule_id, rhs.srcs);
   }
 };
 }  // namespace drc

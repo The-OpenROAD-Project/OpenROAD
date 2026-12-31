@@ -5,7 +5,7 @@
 
 #include <set>
 
-#include "drc/ViolationType.h"
+#include "drc/RuleType.h"
 
 namespace drc {
 
@@ -13,9 +13,9 @@ namespace drc {
 class CheckFilter
 {
  public:
-  // Skips the checks for violations of type.
-  void skip(const ViolationType type) { skipped_types_.insert(type); }
-  bool isSkipped(const ViolationType type) const
+  // Skips the checks for rules of type.
+  void skip(const RuleType type) { skipped_types_.insert(type); }
+  bool isSkipped(const RuleType type) const
   {
     return skipped_types_.contains(type);
   }
@@ -29,7 +29,7 @@ class CheckFilter
   bool isLongSideEolSkipped() const { return skip_long_side_eol_; }
 
  private:
-  std::set<ViolationType> skipped_types_;
+  std::set<RuleType> skipped_types_;
   bool skip_rect_min_step_ = false;
   bool skip_long_side_eol_ = false;
 };

@@ -43,7 +43,7 @@
 #include "distributed/frArchive.h"
 #include "dr/AbstractDRGraphics.h"
 #include "dr/FlexDR_conn.h"
-#include "drc/ViolationType.h"
+#include "drc/RuleType.h"
 #include "drt/TritonRoute.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
@@ -2008,9 +2008,8 @@ void FlexDR::fixMaxSpacing()
     marker->setBBox(via->getBBox());
     auto layer = getTech()->getLayer(via->getViaDef()->getCutLayerNum());
     marker->setLayerNum(layer->getLayerNum());
-    marker->setType(drc::ViolationType::kLef58MaxSpacing);
-    marker->setConstraintId(
-        layer->getLef58MaxSpacingConstraints().at(0)->getId());
+    marker->setType(drc::RuleType::kLef58MaxSpacing);
+    marker->setRuleId(layer->getLef58MaxSpacingConstraints().at(0)->getId());
     marker->addSrc(via->getNet());
     marker->addVictim(
         via->getNet(),

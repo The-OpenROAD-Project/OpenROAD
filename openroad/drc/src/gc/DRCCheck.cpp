@@ -22,7 +22,7 @@
 #include "db/obj/frNet.h"
 #include "db/tech/frConstraint.h"
 #include "db/tech/frLayer.h"
-#include "drc/ViolationType.h"
+#include "drc/RuleType.h"
 #include "drcBaseTypes.h"
 #include "drt-global.h"
 #include "frDesign.h"
@@ -105,7 +105,7 @@ void getDRCMarkers(frDesign* design,
             .box = bbox,
             .lNum = layerNum,
             .type = marker->getType(),
-            .constraint_id = marker->getConstraintId(),
+            .rule_id = marker->getRuleId(),
             .srcs = marker->getSrcs(),
         };
         if (mapMarkers.contains(marker_id)) {
@@ -153,7 +153,7 @@ void reportDRC(const frDesign* design,
     auto layer = tech->getLayer(marker->getLayerNum());
     std::string viol_name = "unknown";
     if (marker->hasRule()) {
-      if (marker->getType() == ViolationType::kShort
+      if (marker->getType() == RuleType::kShort
           && layer->getType() == dbTechLayerType::CUT) {
         viol_name = "Cut Short";
       } else {
@@ -210,7 +210,7 @@ void reportDRC(const frDesign* design,
 
     std::string violName;
     if (marker->hasRule()) {
-      if (marker->getType() == ViolationType::kShort
+      if (marker->getType() == RuleType::kShort
           && layerType == dbTechLayerType::CUT) {
         violName = "Cut Short";
       } else {

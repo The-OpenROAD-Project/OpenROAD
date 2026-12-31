@@ -21,7 +21,7 @@
 #include "db/tech/frLayer.h"
 #include "db/tech/frViaDef.h"
 #include "drc/CheckFilter.h"
-#include "drc/ViolationType.h"
+#include "drc/RuleType.h"
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
 #include "gc/FlexGC.h"
@@ -44,9 +44,9 @@ namespace drt {
 drc::CheckFilter makePACheckFilter(const bool skip_long_side_eol)
 {
   drc::CheckFilter filter;
-  filter.skip(drc::ViolationType::kArea);
-  filter.skip(drc::ViolationType::kLef58Area);
-  filter.skip(drc::ViolationType::kLef58CornerSpacing);
+  filter.skip(drc::RuleType::kArea);
+  filter.skip(drc::RuleType::kLef58Area);
+  filter.skip(drc::RuleType::kLef58CornerSpacing);
   filter.skipRectMinStep();
   if (skip_long_side_eol) {
     filter.skipLongSideEol();

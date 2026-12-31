@@ -35,7 +35,7 @@
 #include "db/tech/frLookupTbl.h"
 #include "db/tech/frViaDef.h"
 #include "db/tech/frViaRuleGenerate.h"
-#include "drc/ViolationType.h"
+#include "drc/RuleType.h"
 #include "drt-global.h"
 #include "drt/TritonRoute.h"
 #include "frBaseTypes.h"
@@ -1404,10 +1404,10 @@ void io::Parser::setMarkers(odb::dbBlock* block)
     marker->setLayerNum(layer->getLayerNum());
     if (recheck != nullptr) {
       marker->setRecheck(true);
-      marker->setConstraintId(recheck->getId());
+      marker->setRuleId(recheck->getId());
     } else {
-      marker->setType(drc::ViolationType::kShort);
-      marker->setConstraintId(short_rule->getId());
+      marker->setType(drc::RuleType::kShort);
+      marker->setRuleId(short_rule->getId());
     }
     for (auto src : db_marker->getSources()) {
       if (src->getObjectType() != odb::dbNetObj) {
