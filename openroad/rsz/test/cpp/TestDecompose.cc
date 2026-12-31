@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -60,6 +61,7 @@
 #include "sta/StringUtil.hh"
 #include "sta/TimingArc.hh"
 #include "sta/Transition.hh"
+#include "sta/VerilogWriter.hh"
 #include "tst/IntegratedFixture.h"
 #include "utl/Logger.h"
 #include "utl/ThreadPool.h"
@@ -2271,16 +2273,190 @@ TEST_F(DecomposeTest, PreservesHierarchicalModNetsUnderDecomposition)
   odb::dbInst* aoi_db = block_->findInst("u_aoi");
   ASSERT_NE(aoi_db, nullptr);
   sub_mod->addInst(aoi_db);
+  ASSERT_TRUE(aoi_db->rename("u_sub_dg0/u_aoi"));
 
-  odb::dbModNet* mod_c5 = odb::dbModNet::create(sub_mod, "mod_c5");
-  odb::dbModNet* mod_out = odb::dbModNet::create(sub_mod, "mod_n_aoi");
+  // Wire every signal pin of u_aoi cleanly across the SubMod boundary so the
+  // netlist satisfies checkAxioms() before and after decomposition.
+  struct PortSpec
+  {
+    const char* pin_name;
+    const char* port_name;
+    odb::dbIoType io_type;
+  };
+  const std::array<PortSpec, 7> port_specs{
+      PortSpec{
+          .pin_name = "A1",
+          .port_name = "mod_c5",
+          .io_type = odb::dbIoType::INPUT,
+      },
+      PortSpec{
+          .pin_name = "A2",
+          .port_name = "mod_e1",
+          .io_type = odb::dbIoType::INPUT,
+      },
+      PortSpec{
+          .pin_name = "B1",
+          .port_name = "mod_e2",
+          .io_type = odb::dbIoType::INPUT,
+      },
+      PortSpec{
+          .pin_name = "B2",
+          .port_name = "mod_e3",
+          .io_type = odb::dbIoType::INPUT,
+      },
+      PortSpec{
+          .pin_name = "C1",
+          .port_name = "mod_e4",
+          .io_type = odb::dbIoType::INPUT,
+      },
+      PortSpec{
+          .pin_name = "C2",
+          .port_name = "mod_e5",
+          .io_type = odb::dbIoType::INPUT,
+      },
+      PortSpec{
+          .pin_name = "ZN",
+          .port_name = "mod_n_aoi",
+          .io_type = odb::dbIoType::OUTPUT,
+      },
+  };
+
+  std::unordered_map<std::string, odb::dbModNet*> sub_mod_nets;
+  for (const PortSpec& spec : port_specs) {
+    odb::dbITerm* iterm = aoi_db->findITerm(spec.pin_name);
+    ASSERT_NE(iterm, nullptr);
+    odb::dbModNet* top_mn = iterm->getModNet();
+    ASSERT_NE(top_mn, nullptr);
+
+    odb::dbModBTerm* bterm = odb::dbModBTerm::create(sub_mod, spec.port_name);
+    ASSERT_NE(bterm, nullptr);
+    bterm->setIoType(spec.io_type);
+    odb::dbModNet* sub_mn = odb::dbModNet::create(sub_mod, spec.port_name);
+    ASSERT_NE(sub_mn, nullptr);
+    bterm->connect(sub_mn);
+
+    odb::dbModITerm* miterm
+        = odb::dbModITerm::create(sub_inst, spec.port_name, bterm);
+    ASSERT_NE(miterm, nullptr);
+    miterm->connect(top_mn);
+
+    iterm->disconnectDbModNet();
+    iterm->connect(sub_mn);
+    sub_mod_nets.emplace(spec.port_name, sub_mn);
+  }
+  db_network_->registerHierModule(db_network_->dbToSta(sub_mod));
+  ASSERT_EQ(db_network_->checkAxioms(), 0);
+
+  const std::vector<uint64_t> orig_tt = evaluateNetTruthTable();
+  LogicDecomposer decomposer(resizer_);
+  decomposer.prepareForPhase();
+  const DecompPlan plan
+      = decomposer.planInstance(db_network_->dbToSta(aoi_db), 0.5e-12f);
+  ASSERT_TRUE(plan.valid());
+  ASSERT_GT(plan.nodes.size(), 1U);
+
+  std::vector<sta::Instance*> created;
+  ASSERT_TRUE(decomposer.applyPlan(plan, created));
+  ASSERT_EQ(created.size(), plan.nodes.size());
+
+  std::unordered_set<odb::dbModNet*> seen_boundary_mod_nets;
+  std::unordered_set<std::string> created_local_names;
+  std::unordered_set<std::string> internal_local_net_names;
+  for (sta::Instance* c_inst : created) {
+    odb::dbInst* c_db = db_network_->staToDb(c_inst);
+    ASSERT_NE(c_db, nullptr);
+    EXPECT_EQ(c_db->getModule(), sub_mod);
+    created_local_names.insert(db_network_->name(c_inst));
+    for (odb::dbITerm* it : c_db->getITerms()) {
+      if (it->getSigType().isSupply()) {
+        continue;
+      }
+      if (odb::dbModNet* mn = it->getModNet()) {
+        seen_boundary_mod_nets.insert(mn);
+      } else if (odb::dbNet* fn = it->getNet()) {
+        internal_local_net_names.insert(
+            db_network_->name(db_network_->dbToSta(fn)));
+      }
+    }
+  }
+  for (const auto& [port_name, mn] : sub_mod_nets) {
+    EXPECT_TRUE(seen_boundary_mod_nets.contains(mn)) << port_name;
+  }
+  EXPECT_EQ(internal_local_net_names.size(), plan.nodes.size() - 1U);
+  EXPECT_EQ(evaluateNetTruthTable(), orig_tt);
+  expectNoDuplicateFaninNets();
+
+  // Flat-only intra-module internal nets satisfy checkAxioms() with zero
+  // violations and zero lint warnings.
+  EXPECT_EQ(db_network_->checkAxioms(), 0);
+
+  // Hierarchical write_verilog emits every created gate and flat-only internal
+  // net inside SubMod without leaking them into top.
+  const std::filesystem::path vlog_path
+      = std::filesystem::path(testing::TempDir())
+        / "decompose_preserves_hier_modnets.v";
+  sta::writeVerilog(vlog_path.c_str(), false, {}, sta_->network());
+  std::ifstream vlog_in(vlog_path);
+  ASSERT_TRUE(vlog_in.is_open());
+  const std::string verilog((std::istreambuf_iterator<char>(vlog_in)),
+                            std::istreambuf_iterator<char>());
+  vlog_in.close();
+  std::filesystem::remove(vlog_path);
+
+  const size_t sub_start = verilog.find("module SubMod (");
+  ASSERT_NE(sub_start, std::string::npos);
+  const size_t sub_end = verilog.find("endmodule", sub_start);
+  ASSERT_NE(sub_end, std::string::npos);
+  const std::string sub_verilog
+      = verilog.substr(sub_start, sub_end - sub_start);
+
+  const size_t top_start = verilog.find("module top (");
+  ASSERT_NE(top_start, std::string::npos);
+  const size_t top_end = verilog.find("endmodule", top_start);
+  ASSERT_NE(top_end, std::string::npos);
+  const std::string top_verilog
+      = verilog.substr(top_start, top_end - top_start);
+
+  EXPECT_EQ(sub_verilog.find(" u_aoi ("), std::string::npos);
+  for (const PortSpec& spec : port_specs) {
+    EXPECT_NE(sub_verilog.find(spec.port_name), std::string::npos)
+        << spec.port_name;
+    EXPECT_NE(top_verilog.find(std::string(".") + spec.port_name + "("),
+              std::string::npos)
+        << spec.port_name;
+  }
+  for (const std::string& inst_name : created_local_names) {
+    EXPECT_NE(sub_verilog.find(" " + inst_name + " ("), std::string::npos)
+        << inst_name;
+    EXPECT_EQ(top_verilog.find(inst_name), std::string::npos) << inst_name;
+  }
+  for (const std::string& net_name : internal_local_net_names) {
+    EXPECT_NE(sub_verilog.find("wire " + net_name + ";"), std::string::npos)
+        << net_name;
+    EXPECT_NE(sub_verilog.find("(" + net_name + ")"), std::string::npos)
+        << net_name;
+    EXPECT_EQ(top_verilog.find(net_name), std::string::npos) << net_name;
+  }
+  EXPECT_NE(top_verilog.find("SubMod u_sub_dg0 ("), std::string::npos);
+}
+
+TEST_F(DecomposeTest, DecomposesInstanceWithModuleSupplyModNets)
+{
+  odb::dbModule* sub_mod = odb::dbModule::create(block_, "SupplySubMod");
+  odb::dbModInst* sub_inst
+      = odb::dbModInst::create(block_->getTopModule(), sub_mod, "u_supply_sub");
+  ASSERT_NE(sub_mod, nullptr);
+  ASSERT_NE(sub_inst, nullptr);
+
+  odb::dbInst* aoi_db = block_->findInst("u_aoi");
+  ASSERT_NE(aoi_db, nullptr);
+  sub_mod->addInst(aoi_db);
+
   odb::dbModNet* mod_vpwr = odb::dbModNet::create(sub_mod, "VPWR");
   odb::dbModNet* mod_vgnd = odb::dbModNet::create(sub_mod, "VGND");
   odb::dbNet* vdd_flat = odb::dbNet::create(block_, "VDD_HIER_FLAT");
   vdd_flat->setSigType(odb::dbSigType::POWER);
   vdd_flat->setSpecial();
-  aoi_db->findITerm("A1")->connect(mod_c5);
-  aoi_db->findITerm("ZN")->connect(mod_out);
   aoi_db->findITerm("VDD")->connect(vdd_flat);
   aoi_db->findITerm("VDD")->connect(mod_vpwr);
   // Connect VSS only to a hierarchical dbModNet (no flat dbNet) to verify
@@ -2300,9 +2476,6 @@ TEST_F(DecomposeTest, PreservesHierarchicalModNetsUnderDecomposition)
   std::vector<sta::Instance*> created;
   ASSERT_TRUE(decomposer.applyPlan(plan, created));
   ASSERT_FALSE(created.empty());
-
-  bool saw_mod_c5 = false;
-  bool saw_mod_out = false;
   for (sta::Instance* c_inst : created) {
     odb::dbInst* c_db = db_network_->staToDb(c_inst);
     ASSERT_NE(c_db, nullptr);
@@ -2314,17 +2487,7 @@ TEST_F(DecomposeTest, PreservesHierarchicalModNetsUnderDecomposition)
       EXPECT_EQ(supply_it->getNet(), nullptr);
       EXPECT_EQ(supply_it->getModNet(), nullptr);
     }
-    for (odb::dbITerm* it : c_db->getITerms()) {
-      if (it->getModNet() == mod_c5) {
-        saw_mod_c5 = true;
-      }
-      if (it->getModNet() == mod_out) {
-        saw_mod_out = true;
-      }
-    }
   }
-  EXPECT_TRUE(saw_mod_c5);
-  EXPECT_TRUE(saw_mod_out);
   EXPECT_EQ(evaluateNetTruthTable(), orig_tt);
   expectNoDuplicateFaninNets();
 }
