@@ -11,6 +11,7 @@ std::string_view getRuleTypeName(const RuleType type)
 {
   switch (type) {
     case RuleType::kNone:
+    case RuleType::kCount:
       return "";
     case RuleType::kShort:
       return "Short";

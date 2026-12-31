@@ -69,9 +69,12 @@ enum class RuleType : std::uint8_t
   kLef58MaxSpacing,
   kSpacingTableOrth,
   kLef58WidthTableOrth,
+  // The number of rule types, not a rule type; it must stay last.
+  kCount,
 };
 
-// The name reports use for a violation of a rule of type; empty for kNone.
+// The name reports use for a violation of a rule of type; empty for kNone
+// and kCount.
 std::string_view getRuleTypeName(RuleType type);
 
 }  // namespace drc
