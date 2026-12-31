@@ -982,7 +982,9 @@ frCoord maxSpacing(frLayer* layer)
 // The distance at which the metal rules of the layer, other than its spacing
 // table, can relate two shapes. Where a check depends on a third shape, the
 // distances along the chain are added.
-Reach metalRuleReach(frLayer* layer)
+Reach metalRuleReach(frLayer* layer,
+                     frTechObject* tech,
+                     const std::vector<frCoord>& via_overhang)
 {
   Reach reach;
   for (const auto con : layer->getSpacingRangeConstraints()) {
@@ -1067,13 +1069,40 @@ Reach metalRuleReach(frLayer* layer)
       reach.add(std::max(within, spacing), "spacing table influence");
     }
   }
+  const auto cut_size = [&](const frLayerNum cut_num) -> frCoord {
+    if (cut_num < 0
+        || cut_num >= static_cast<frLayerNum>(via_overhang.size())) {
+      return 0;
+    }
+    const frLayer* cut_layer = tech->getLayer(cut_num);
+    if (cut_layer == nullptr || cut_layer->getType() != dbTechLayerType::CUT) {
+      return 0;
+    }
+    return std::max(2 * via_overhang[cut_num],
+                    static_cast<frCoord>(cut_layer->getWidth()));
+  };
+  const frLayerNum layer_num = layer->getLayerNum();
   for (const auto con : layer->getMinimumcutConstraints()) {
     frCoord dist = 0;
     if (con->hasLength()) {
       dist += con->getDistance();
     }
     if (con->hasWithin()) {
-      dist += con->getCutDistance();
+      frCoord adjacent_cut_size = 0;
+      if (con->getConnection() != frMinimumcutConnectionEnum::FROMABOVE
+          && layer_num > tech->getBottomLayerNum()) {
+        adjacent_cut_size
+            = std::max(adjacent_cut_size, cut_size(layer_num - 1));
+      }
+      if (con->getConnection() != frMinimumcutConnectionEnum::FROMBELOW
+          && layer_num < tech->getTopLayerNum()) {
+        adjacent_cut_size
+            = std::max(adjacent_cut_size, cut_size(layer_num + 1));
+      }
+      // A WITHIN cluster can chain numCuts - 1 gaps, and each intermediate
+      // cut adds its own size to the distance from the first cut.
+      const frCoord hops = std::max(1, con->getNumCuts() - 1);
+      dist += hops * (con->getCutDistance() + adjacent_cut_size);
     }
     if (dist > 0) {
       reach.add(dist, "minimum cut");
@@ -1316,7 +1345,7 @@ void io::Parser::initSafeDists()
     Reach reach;
     if (layer->getType() == dbTechLayerType::ROUTING) {
       const int z = lnum / 2 - 1;
-      reach = metalRuleReach(layer.get());
+      reach = metalRuleReach(layer.get(), tech, via_overhang);
       reach.add(maxSpacing(layer.get()), "spacing");
       // Non-default rules apply to the shapes the workers route, which stop
       // at TOP_ROUTING_LAYER. The via stack to a pin above it uses the default

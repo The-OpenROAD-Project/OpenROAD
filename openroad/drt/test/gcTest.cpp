@@ -511,6 +511,24 @@ INSTANTIATE_TEST_SUITE_P(MinCutWithinSuite,
                                          std::make_pair(340, 2),
                                          std::make_pair(800, 0)));
 
+TEST_F(GCFixture, min_cut_within_marker_order)
+{
+  addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
+  addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
+  makeMinimumCutWithin(2, 2, 200, 200);
+  frNet* n1 = makeNet("n1");
+  frViaDef* vd = makeViaDef("v1", 3, {-50, -50}, {50, 50});
+  makeVia(vd, n1, {640, 0});
+  makeVia(vd, n1, {200, 0});
+  makePathseg(n1, 2, {0, 0}, {1000, 0}, 300);
+  runGC();
+
+  auto& markers = worker.getMarkers();
+  ASSERT_EQ(markers.size(), 2);
+  EXPECT_EQ(markers[0]->getBBox(), odb::Rect(150, -50, 250, 50));
+  EXPECT_EQ(markers[1]->getBBox(), odb::Rect(590, -50, 690, 50));
+}
+
 TEST_F(GCFixture, min_cut_within_separates_clusters)
 {
   addLayer(design->getTech(), "v2", dbTechLayerType::CUT);

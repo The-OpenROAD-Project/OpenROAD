@@ -260,6 +260,17 @@ TEST_F(NdrSafeDistTest, ViaOnANetSetsTheOverhang)
   EXPECT_GE(router_cfg->getDrcDist(kM3), 300);
 }
 
+TEST_F(NdrSafeDistTest, MinCutWithinReachCoversChainedCuts)
+{
+  constexpr frLayerNum kV1 = kM1 + 1;
+  frViaDef* via = makeViaDef("v1", kV1, {-50, -50}, {50, 50});
+  makeVia(via, makeNet("n1"), {0, 0});
+  makeMinimumCutWithin(kM1, 3, 100, 300);
+  initSafeDists();
+  // Three cuts chained by gaps below 300, with 100-wide cuts between them.
+  EXPECT_EQ(reach(kM1), 2 * (300 + 100));
+}
+
 // Reads a wire into the router and compares it with what odb gives for it.
 class WireReadTest : public Fixture
 {

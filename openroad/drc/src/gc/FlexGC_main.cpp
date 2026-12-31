@@ -4325,7 +4325,7 @@ void FlexGCWorker::Impl::checkMinimumCut_within(gcPin* pin,
       std::vector<rq_box_value_t<gcRect*>> results;
       getWorkerRegionQuery().queryMaxRectangle(*wide, cut_layer, results);
       for (auto& [box, cut] : results) {
-        if (cut->getNet() != pin->getNet()) {
+        if (cut->getNet() != pin->getNet() || rectOverlapArea(wide, cut) == 0) {
           continue;
         }
         auto it = cut_to_wide.find(cut);
@@ -4345,26 +4345,32 @@ void FlexGCWorker::Impl::checkMinimumCut_within(gcPin* pin,
     for (const auto& [cut, wide] : cut_to_wide) {
       cuts.emplace_back(cut, wide);
     }
+    std::sort(cuts.begin(), cuts.end(), [](const auto& a, const auto& b) {
+      const gcRect* lhs = a.first;
+      const gcRect* rhs = b.first;
+      if (gtl::xl(*lhs) != gtl::xl(*rhs)) {
+        return gtl::xl(*lhs) < gtl::xl(*rhs);
+      }
+      if (gtl::yl(*lhs) != gtl::yl(*rhs)) {
+        return gtl::yl(*lhs) < gtl::yl(*rhs);
+      }
+      if (gtl::xh(*lhs) != gtl::xh(*rhs)) {
+        return gtl::xh(*lhs) < gtl::xh(*rhs);
+      }
+      return gtl::yh(*lhs) < gtl::yh(*rhs);
+    });
     const int n = static_cast<int>(cuts.size());
 
     // Cuts connected by gaps strictly less than WITHIN form one via array.
     // Use connected components so a chain of adjacent cuts counts together,
     // like the cuts of a multi-row via array.
     CutDSU dsu(n);
-    std::vector<int> order(n);
-    std::iota(order.begin(), order.end(), 0);
-    std::sort(order.begin(), order.end(), [&](int a, int b) {
-      return gtl::xl(*cuts[a].first) < gtl::xl(*cuts[b].first);
-    });
-
     const frSquaredDistance within_sq
         = static_cast<frSquaredDistance>(within)
           * static_cast<frSquaredDistance>(within);
-    for (int oi = 0; oi < n; ++oi) {
-      const int i = order[oi];
+    for (int i = 0; i < n; ++i) {
       gcRect* cut_i = cuts[i].first;
-      for (int oj = oi + 1; oj < n; ++oj) {
-        const int j = order[oj];
+      for (int j = i + 1; j < n; ++j) {
         gcRect* cut_j = cuts[j].first;
         if (static_cast<frCoord>(gtl::xl(*cut_j) - gtl::xh(*cut_i)) >= within) {
           break;
