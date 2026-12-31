@@ -115,6 +115,46 @@ bool isEvenMultipleSite(const odb::dbSite* site, const odb::dbSite* base_site)
   return site != base_site && site_h > ref_h && site_h % ref_h == 0
          && (site_h / ref_h) % 2 == 0;
 }
+
+int divCeil(int dividend, int divisor)
+{
+  return ceil(static_cast<double>(dividend) / divisor);
+}
+
+int applyRowParity(int rows_y, const RowParity row_parity)
+{
+  switch (row_parity) {
+    case RowParity::kNone:
+      break;
+    case RowParity::kEven:
+      rows_y = (rows_y / 2) * 2;
+      break;
+    case RowParity::kOdd:
+      if (rows_y > 0 && rows_y % 2 == 0) {
+        rows_y--;
+      }
+      break;
+  }
+  return rows_y;
+}
+
+// Returns how many rows of site fit in core_dy above y_offset. Parity sets
+// the base row count, which decides the rail on the core's top edge. A 2kH
+// row starts and ends on the same rail, so even-multiple sites fill the
+// parity-rounded base rows; other sites round their own count.
+int siteRowCount(const int core_dy,
+                 const int y_offset,
+                 const odb::dbSite* site,
+                 const odb::dbSite* base_site,
+                 const RowParity row_parity)
+{
+  const int parity_dy = isEvenMultipleSite(site, base_site)
+                            ? base_site->getHeight()
+                            : site->getHeight();
+  const int rows_dy
+      = applyRowParity(core_dy / parity_dy, row_parity) * parity_dy;
+  return std::max(0, rows_dy - y_offset) / site->getHeight();
+}
 }  // namespace
 
 InitFloorplan::InitFloorplan(dbBlock* block,
@@ -152,7 +192,9 @@ void InitFloorplan::initFloorplan(
                      core_space_bottom,
                      core_space_top,
                      core_space_left,
-                     core_space_right);
+                     core_space_right,
+                     base_site,
+                     row_parity);
   makeRowsWithSpacing(core_space_bottom,
                       core_space_top,
                       core_space_left,
@@ -189,7 +231,9 @@ void InitFloorplan::makeDieUtilization(double utilization,
                                        int core_space_bottom,
                                        int core_space_top,
                                        int core_space_left,
-                                       int core_space_right)
+                                       int core_space_right,
+                                       odb::dbSite* base_site,
+                                       const RowParity row_parity)
 {
   utl::Validator v(logger_, IFP);
   v.check_non_negative("utilization", utilization, 12);
@@ -209,8 +253,39 @@ void InitFloorplan::makeDieUtilization(double utilization,
       aspect_ratio);
   const double design_area = designArea();
   const double core_area = design_area / utilization;
-  const int core_width = std::sqrt(core_area / aspect_ratio);
-  const int core_height = round(core_width * aspect_ratio);
+  int core_width = std::sqrt(core_area / aspect_ratio);
+  int core_height = round(core_width * aspect_ratio);
+
+  // makeRows() snaps the core's lower left up to the site grid and fills it
+  // with whole sites and rows. Trim the core to exactly those rows and round
+  // the core space up to whole sites, so the die also ends on the site grid.
+  if (base_site != nullptr && !base_site->hasRowPattern()) {
+    const int site_dx = base_site->getWidth();
+    const int site_dy = base_site->getHeight();
+    const int left = divCeil(core_space_left, site_dx) * site_dx;
+    const int bottom = divCeil(core_space_bottom, site_dy) * site_dy;
+    // Count the whole sites and rows makeRows() fills between the snapped
+    // lower left and the core end of the untrimmed die (snapped to the
+    // manufacturing grid) minus the raw core space.
+    const int core_ux
+        = snapToMfgGrid(core_space_left + core_width + core_space_right)
+          - core_space_right;
+    const int core_uy
+        = snapToMfgGrid(core_space_bottom + core_height + core_space_top)
+          - core_space_top;
+    const int sites_x = (core_ux - left) / site_dx;
+    const int rows_y
+        = siteRowCount(core_uy - bottom, 0, base_site, base_site, row_parity);
+    // A core with no room for a row is left as is for makeRows() to report.
+    if (sites_x > 0 && rows_y > 0) {
+      core_width = sites_x * site_dx;
+      core_height = rows_y * site_dy;
+      core_space_left = left;
+      core_space_bottom = bottom;
+      core_space_right = divCeil(core_space_right, site_dx) * site_dx;
+      core_space_top = divCeil(core_space_top, site_dy) * site_dy;
+    }
+  }
 
   const int core_lx = core_space_left;
   const int core_ly = core_space_bottom;
@@ -414,46 +489,6 @@ void InitFloorplan::checkInstanceDimensions(const odb::Rect& core) const
                      block_->dbuToMicrons(core.yMax()));
     }
   }
-}
-
-static int divCeil(int dividend, int divisor)
-{
-  return ceil(static_cast<double>(dividend) / divisor);
-}
-
-static int applyRowParity(int rows_y, const RowParity row_parity)
-{
-  switch (row_parity) {
-    case RowParity::kNone:
-      break;
-    case RowParity::kEven:
-      rows_y = (rows_y / 2) * 2;
-      break;
-    case RowParity::kOdd:
-      if (rows_y > 0 && rows_y % 2 == 0) {
-        rows_y--;
-      }
-      break;
-  }
-  return rows_y;
-}
-
-// Returns how many rows of site fit in core_dy above y_offset. Parity sets
-// the base row count, which decides the rail on the core's top edge. A 2kH
-// row starts and ends on the same rail, so even-multiple sites fill the
-// parity-rounded base rows; other sites round their own count.
-static int siteRowCount(const int core_dy,
-                        const int y_offset,
-                        const odb::dbSite* site,
-                        const odb::dbSite* base_site,
-                        const RowParity row_parity)
-{
-  const int parity_dy = isEvenMultipleSite(site, base_site)
-                            ? base_site->getHeight()
-                            : site->getHeight();
-  const int rows_dy
-      = applyRowParity(core_dy / parity_dy, row_parity) * parity_dy;
-  return std::max(0, rows_dy - y_offset) / site->getHeight();
 }
 
 void InitFloorplan::makeRowsWithSpacing(
