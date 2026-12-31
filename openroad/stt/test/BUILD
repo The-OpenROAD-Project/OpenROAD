@@ -50,7 +50,10 @@ cc_test(
     name = "TestSteinerTreeBuilder",
     srcs = ["cpp/TestSteinerTreeBuilder.cpp"],
     deps = [
+        "//openroad/odb/src/db",
         "//openroad/stt",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

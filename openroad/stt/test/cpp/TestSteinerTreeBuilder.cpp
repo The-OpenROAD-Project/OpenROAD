@@ -2,11 +2,18 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <cstdlib>
+#include <optional>
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "odb/db.h"
+#include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "stt/SteinerTreeBuilder.h"
 #include "stt/pd.h"
+#include "tst/db_fixture.h"
+#include "tst/logger_checks.h"
+#include "tst/physical_builder.h"
 #include "utl/Logger.h"
 
 namespace stt {
@@ -179,6 +186,139 @@ TEST_F(SteinerTreeBuilderTest, CheckTreeSkipsHighFanout)
       {.x = 5, .y = 10, .n = 3},
   };
   EXPECT_TRUE(builder_.checkTree(tree));
+}
+
+class SteinerTreeBuilderDbTest : public tst::DbFixture
+{
+ protected:
+  void SetUp() override
+  {
+    tech_ = tst::makeTech(getDb());
+    m1_ = tst::addRoutingLayer(tech_, "M1");
+    lib_ = tst::makeLib(getDb(), tech_);
+    block_ = tst::makeBlock(getDb(), tech_);
+    master_ = tst::makeMaster(lib_,
+                              "BUF",
+                              1000,
+                              1000,
+                              {
+                                  {.name = "A",
+                                   .io_type = odb::dbIoType::INPUT,
+                                   .layer = m1_,
+                                   .rect = {0, 0, 100, 100}},
+                                  {.name = "Y",
+                                   .io_type = odb::dbIoType::OUTPUT,
+                                   .layer = m1_,
+                                   .rect = {900, 0, 1000, 100}},
+                              });
+  }
+
+  odb::dbBTerm* addBTerm(
+      odb::dbNet* net,
+      const char* name,
+      std::optional<odb::Rect> pin_rect = std::nullopt,
+      odb::dbPlacementStatus status = odb::dbPlacementStatus::PLACED)
+  {
+    odb::dbBTerm* bterm = odb::dbBTerm::create(net, name);
+    EXPECT_NE(bterm, nullptr);
+    if (pin_rect.has_value()) {
+      odb::dbBPin* pin = odb::dbBPin::create(bterm);
+      odb::dbBox::create(pin, m1_, *pin_rect);
+      pin->setPlacementStatus(status);
+    }
+    return bterm;
+  }
+
+  odb::dbTech* tech_{nullptr};
+  odb::dbTechLayer* m1_{nullptr};
+  odb::dbLib* lib_{nullptr};
+  odb::dbBlock* block_{nullptr};
+  odb::dbMaster* master_{nullptr};
+  SteinerTreeBuilder builder_{&logger_};
+};
+
+TEST_F(SteinerTreeBuilderDbTest, MinHpwlAlphaErrorsOnBTermWithoutBPin)
+{
+  auto [net] = makeNets(block_, "n1");
+  addBTerm(net, "p1");
+  builder_.setMinHPWLAlpha(1, 0.3f);
+
+  const Net pins = primDijkstraLongerThanFlute();
+  EXPECT_LOGGER_ERROR(builder_.makeSteinerTree(net, pins.x, pins.y, 0),
+                      "STT-0005");
+}
+
+TEST_F(SteinerTreeBuilderDbTest, MinHpwlAlphaErrorsOnUnplacedBTerm)
+{
+  auto [net] = makeNets(block_, "n1");
+  addBTerm(
+      net, "p1", odb::Rect{0, 0, 100, 100}, odb::dbPlacementStatus::UNPLACED);
+  builder_.setMinHPWLAlpha(1, 0.3f);
+
+  const Net pins = primDijkstraLongerThanFlute();
+  EXPECT_LOGGER_ERROR(builder_.makeSteinerTree(net, pins.x, pins.y, 0),
+                      "STT-0005");
+}
+
+TEST_F(SteinerTreeBuilderDbTest, MinHpwlAlphaErrorsOnUnplacedITerm)
+{
+  makeInst(block_,
+           master_,
+           "u1",
+           {.location = {0, 0},
+            .status = odb::dbPlacementStatus::UNPLACED,
+            .iterms = {{"n1", "A"}}});
+  odb::dbNet* net = block_->findNet("n1");
+  ASSERT_NE(net, nullptr);
+  builder_.setMinHPWLAlpha(1, 0.3f);
+
+  const Net pins = primDijkstraLongerThanFlute();
+  EXPECT_LOGGER_ERROR(builder_.makeSteinerTree(net, pins.x, pins.y, 0),
+                      "STT-0004");
+}
+
+TEST_F(SteinerTreeBuilderDbTest, MinHpwlAlphaSelectsAlgorithmByPlacedBTermHpwl)
+{
+  auto [net] = makeNets(block_, "n1");
+  // Pin centers at (50, 50) and (1050, 2050) -> HPWL = 1000 + 2000 = 3000.
+  addBTerm(net, "p1", odb::Rect{0, 0, 100, 100});
+  addBTerm(net, "p2", odb::Rect{1000, 2000, 1100, 2100});
+
+  const Net pins = primDijkstraLongerThanFlute();
+  builder_.setAlpha(0.0f);
+
+  builder_.setMinHPWLAlpha(3001, 0.3f);
+  expectSameTree(builder_.makeSteinerTree(net, pins.x, pins.y, 0),
+                 builder_.flute(pins.x, pins.y, 3));
+
+  builder_.setMinHPWLAlpha(3000, 0.3f);
+  expectSameTree(builder_.makeSteinerTree(net, pins.x, pins.y, 0),
+                 pdr::primDijkstra(pins.x, pins.y, 0, 0.3f, &logger_));
+}
+
+TEST_F(SteinerTreeBuilderDbTest, NetAlphaAndMinFanoutAlphaPrecedence)
+{
+  auto [net] = makeNets(block_, "n1");
+  addBTerm(net, "p1", odb::Rect{0, 0, 100, 100});
+  addBTerm(net, "p2", odb::Rect{200, 0, 300, 100});
+  addBTerm(net, "p3", odb::Rect{400, 0, 500, 100});
+
+  const Net pins = primDijkstraLongerThanFlute();
+  builder_.setAlpha(0.0f);
+
+  // 3 terminals -> fanout (termCount - 1) == 2.
+  builder_.setMinFanoutAlpha(3, 0.3f);
+  expectSameTree(builder_.makeSteinerTree(net, pins.x, pins.y, 0),
+                 builder_.flute(pins.x, pins.y, 3));
+
+  builder_.setMinFanoutAlpha(2, 0.3f);
+  expectSameTree(builder_.makeSteinerTree(net, pins.x, pins.y, 0),
+                 pdr::primDijkstra(pins.x, pins.y, 0, 0.3f, &logger_));
+
+  // Per-net alpha overrides min_fanout_alpha.
+  builder_.setNetAlpha(net, 0.0f);
+  expectSameTree(builder_.makeSteinerTree(net, pins.x, pins.y, 0),
+                 builder_.flute(pins.x, pins.y, 3));
 }
 
 }  // namespace
