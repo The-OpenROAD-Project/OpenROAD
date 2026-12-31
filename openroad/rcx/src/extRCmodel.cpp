@@ -652,7 +652,7 @@ extDistRC* extDistRCTable::getRC_99()
   return nullptr;
 }
 
-extDistRC* extDistRCTable::getComputeRC(uint32_t dist)
+extDistRC* extDistRCTable::getComputeRC(uint32_t dist, extDistRC* scratch)
 {
   if (measureTable_ == nullptr) {
     return nullptr;
@@ -685,9 +685,8 @@ extDistRC* extDistRCTable::getComputeRC(uint32_t dist)
       if (dist <= 2 * lastDist) {  // send Inf dist
 
         uint32_t cnt = measureTable_->getCnt();
-        thread_local extDistRC tls_rc31[4];
-        thread_local uint32_t tls_rc31_idx = 0;
-        extDistRC* rc31 = &tls_rc31[tls_rc31_idx++ & 3];
+        extDistRC* rc31
+            = scratch != nullptr ? scratch : measureTable_->geti(31);
         extDistRC* rc2 = measureTable_->get(cnt - 2);
         extDistRC* rc3 = measureTable_->get(cnt - 3);
 
@@ -1709,10 +1708,10 @@ extDistRC* extDistRCTable::getLastRC()
   return getRC_index(cnt - 1);
 }
 
-extDistRC* extDistRCTable::getRC(uint32_t s, bool compute)
+extDistRC* extDistRCTable::getRC(uint32_t s, bool compute, extDistRC* scratch)
 {
   if (compute) {
-    return getComputeRC(s);
+    return getComputeRC(s, scratch);
   }
   return nullptr;
 }
@@ -1755,21 +1754,25 @@ extDistRC* extDistWidthRCTable::getLastWidthFringeRC(uint32_t mou)
   return _rcDistTable[mou][wIndex]->getLastRC();
 }
 
-extDistRC* extDistWidthRCTable::getRC(uint32_t mou, uint32_t w, uint32_t s)
+extDistRC* extDistWidthRCTable::getRC(uint32_t mou,
+                                      uint32_t w,
+                                      uint32_t s,
+                                      extDistRC* scratch)
 {
   int wIndex = getWidthIndex(w);
   if (wIndex < 0) {
     return nullptr;
   }
 
-  return _rcDistTable[mou][wIndex]->getRC(s, true);
+  return _rcDistTable[mou][wIndex]->getRC(s, true, scratch);
 }
 
 extDistRC* extDistWidthRCTable::getRC(uint32_t mou,
                                       uint32_t w,
                                       uint32_t dw,
                                       uint32_t ds,
-                                      uint32_t s)
+                                      uint32_t s,
+                                      extDistRC* scratch)
 {
   int wIndex = getWidthIndex(w);
   if (wIndex < 0) {
@@ -1783,13 +1786,15 @@ extDistRC* extDistWidthRCTable::getRC(uint32_t mou,
   if (dsIndex < 0) {
     return nullptr;
   }
-  return _rcDiagDistTable[mou][wIndex][dwIndex][dsIndex]->getRC(s, true);
+  return _rcDiagDistTable[mou][wIndex][dwIndex][dsIndex]->getRC(
+      s, true, scratch);
 }
 
 extDistRC* extDistWidthRCTable::getRC_99(uint32_t mou,
                                          uint32_t w,
                                          uint32_t dw,
-                                         uint32_t ds)
+                                         uint32_t ds,
+                                         extDistRC* scratch)
 {
   int wIndex = getWidthIndex(w);
   if (wIndex < 0) {
@@ -1816,9 +1821,7 @@ extDistRC* extDistWidthRCTable::getRC_99(uint32_t mou,
     return rc2;
   }
 
-  thread_local extDistRC tls_rc31[4];
-  thread_local uint32_t tls_rc31_idx = 0;
-  extDistRC* rc31 = &tls_rc31[tls_rc31_idx++ & 3];
+  extDistRC* rc31 = scratch != nullptr ? scratch : _rc31;
   rc31->sep_ = ds;
 
   uint32_t lastDist = _lastDiagDist->geti(mou);
@@ -2036,7 +2039,7 @@ extDistRC* extMeasure::getOverUnderRC(extMetRCTable* rcModel)
   if (_dist < 0) {
     rc = rcModel->_capOverUnder[_met]->getFringeRC(n, _width);
   } else {
-    rc = rcModel->_capOverUnder[_met]->getRC(n, _width, _dist);
+    rc = rcModel->_capOverUnder[_met]->getRC(n, _width, _dist, &_lookupRC);
   }
 
   return rc;
@@ -2052,7 +2055,7 @@ extDistRC* extMeasure::getOverRC(extMetRCTable* rcModel)
   if (_dist < 0) {
     rc = rcModel->_capOver[_met]->getFringeRC(_underMet, _width);
   } else {
-    rc = rcModel->_capOver[_met]->getRC(_underMet, _width, _dist);
+    rc = rcModel->_capOver[_met]->getRC(_underMet, _width, _dist, &_lookupRC);
   }
 
   return rc;
@@ -2092,7 +2095,7 @@ extDistRC* extMeasure::getUnderRC(extMetRCTable* rcModel)
   if (_dist < 0) {
     rc = rcModel->_capUnder[_met]->getFringeRC(n, _width);
   } else {
-    rc = rcModel->_capUnder[_met]->getRC(n, _width, _dist);
+    rc = rcModel->_capUnder[_met]->getRC(n, _width, _dist, &_lookupRC);
   }
 
   return rc;
@@ -2110,8 +2113,8 @@ extDistRC* extMeasure::getVerticalUnderRC(extMetRCTable* rcModel,
 
   uint32_t n = getUnderIndex(overMet);
 
-  extDistRC* rc
-      = rcModel->_capDiagUnder[_met]->getRC_99(n, _width, tgtWidth, diagDist);
+  extDistRC* rc = rcModel->_capDiagUnder[_met]->getRC_99(
+      n, _width, tgtWidth, diagDist, &_lookupRC);
 
   return rc;
 }
@@ -2126,7 +2129,9 @@ double extMeasure::getDiagUnderCC(extMetRCTable* rcModel,
 
   uint32_t n = getUnderIndex(overMet);
 
-  extDistRC* rc = rcModel->_capDiagUnder[_met]->getRC(n, _width, dist);
+  extDistRC scratch;
+  extDistRC* rc
+      = rcModel->_capDiagUnder[_met]->getRC(n, _width, dist, &scratch);
 
   if (rc != nullptr) {
     if (IsDebugNet()) {
@@ -2149,8 +2154,9 @@ double extMeasure::getDiagUnderCC(extMetRCTable* rcModel,
 
   uint32_t n = getUnderIndex(overMet);
 
+  extDistRC scratch;
   extDistRC* rc = rcModel->_capDiagUnder[_met]->getRC(
-      n, _width, diagWidth, diagDist, _dist);
+      n, _width, diagWidth, diagDist, _dist, &scratch);
 
   if (rc != nullptr) {
     return rc->fringe_;
@@ -2170,7 +2176,7 @@ extDistRC* extMeasure::getDiagUnderCC2(extMetRCTable* rcModel,
   uint32_t n = getUnderIndex(overMet);
 
   extDistRC* rc = rcModel->_capDiagUnder[_met]->getRC(
-      n, _width, diagWidth, diagDist, _dist);
+      n, _width, diagWidth, diagDist, _dist, &_lookupRC);
 
   if (rc == nullptr) {
     return nullptr;
@@ -2326,7 +2332,7 @@ void extRCModel::createModelTable(uint32_t n, uint32_t layerCnt)
   _layerCnt = layerCnt;
 
   _dataRateTable = new Array1D<double>(n);
-  _modelTable = new extMetRCTable*[n]{};
+  _modelTable = new extMetRCTable* [n] {};
   _modelCnt = n;
   for (uint32_t jj = 0; jj < _modelCnt; jj++) {
     _modelTable[jj]

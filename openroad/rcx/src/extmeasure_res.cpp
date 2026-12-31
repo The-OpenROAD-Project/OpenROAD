@@ -160,7 +160,9 @@ void extMeasure::calcRes(int rsegId1,
       continue;
     }
 
-    extDistRC* rc = rcModel->_resOver[tgtMet]->getRes(0, _width, dist1, dist2);
+    extDistRC scratch;
+    extDistRC* rc
+        = rcModel->_resOver[tgtMet]->getRes(0, _width, dist1, dist2, &scratch);
     double R1 = rc->diag_ > 0 ? rc->diag_ : rc->res_;
     double R = len * R1;
     _rc[ii]->res_ += R;
@@ -180,7 +182,9 @@ void extMeasure::calcRes0(double* deltaRes,
       continue;
     }
 
-    extDistRC* rc = rcModel->_resOver[tgtMet]->getRes(0, _width, dist1, dist2);
+    extDistRC scratch;
+    extDistRC* rc
+        = rcModel->_resOver[tgtMet]->getRes(0, _width, dist1, dist2, &scratch);
     double R = len * rc->res_;
     deltaRes[ii] = R;
   }
@@ -201,7 +205,9 @@ void extMain::calcRes0(double* deltaRes,
       continue;
     }
 
-    extDistRC* rc = rcModel->_resOver[tgtMet]->getRes(0, width, dist1, dist2);
+    extDistRC scratch;
+    extDistRC* rc
+        = rcModel->_resOver[tgtMet]->getRes(0, width, dist1, dist2, &scratch);
     if (rc == nullptr) {
       continue;
     }
@@ -210,7 +216,9 @@ void extMain::calcRes0(double* deltaRes,
   }
 }
 
-extDistRC* extDistRCTable::getComputeRC_res(uint32_t dist1, uint32_t dist2)
+extDistRC* extDistRCTable::getComputeRC_res(uint32_t dist1,
+                                            uint32_t dist2,
+                                            extDistRC* scratch)
 {
   int min_dist = 0;
   if (dist1 > dist2) {
@@ -226,16 +234,14 @@ extDistRC* extDistRCTable::getComputeRC_res(uint32_t dist1, uint32_t dist2)
     return nullptr;
   }
 
-  // Thread-local scratch ring avoids mutating shared table entries under
-  // OpenMP.
-  thread_local extDistRC tls_res[4];
-  thread_local uint32_t tls_res_idx = 0;
-  auto make_tls_copy
-      = [&](const extDistRC* src, double diag_val) -> extDistRC* {
-    extDistRC* dst = &tls_res[tls_res_idx++ & 3];
-    *dst = *src;
-    dst->diag_ = diag_val;
-    return dst;
+  auto make_copy = [&](extDistRC* src, double diag_val) -> extDistRC* {
+    if (scratch != nullptr) {
+      *scratch = *src;
+      scratch->diag_ = diag_val;
+      return scratch;
+    }
+    src->diag_ = diag_val;
+    return src;
   };
 
   // This represents the first RESOVER table row i.e., the entry
@@ -246,13 +252,13 @@ extDistRC* extDistRCTable::getComputeRC_res(uint32_t dist1, uint32_t dist2)
   }
 
   if (dist1 + dist2 == 0) {  // ASSUMPTION: 0 dist exists as first
-    return make_tls_copy(rc1, 0.0);
+    return make_copy(rc1, 0.0);
   }
 
   if (dist1 > maxDist_ && dist2 > maxDist_) {
     // Anything beyond the bounds of the RESOVER
     // table is not considered neighborhood.
-    return make_tls_copy(rc1, 0.0);
+    return make_copy(rc1, 0.0);
   }
 
   if (dist2 > maxDist_) {
@@ -264,7 +270,7 @@ extDistRC* extDistRCTable::getComputeRC_res(uint32_t dist1, uint32_t dist2)
   bool found = false;
   extDistRC* rc2 = measureTableR_[1]->geti(0);
   if (rc2 == nullptr) {
-    return make_tls_copy(rc1, 0.0);
+    return make_copy(rc1, 0.0);
   }
 
   if (dist1 <= rc1->sep_) {
@@ -323,9 +329,9 @@ extDistRC* extDistRCTable::getComputeRC_res(uint32_t dist1, uint32_t dist2)
     if (rc != nullptr && dist1 < rc->sep_) {
       extDistRC* res1 = find_indexed(index_dist - 1);
       double R1 = res->interpolate_res(dist1, res1);
-      return make_tls_copy(res1, R1);
+      return make_copy(res1, R1);
     }
-    return make_tls_copy(res, 0.0);
+    return make_copy(res, 0.0);
   }
   return nullptr;
 }
@@ -353,14 +359,16 @@ extDistRC* extDistRCTable::findIndexed_res(uint32_t dist1, uint32_t dist2)
 extDistRC* extDistWidthRCTable::getRes(uint32_t mou,
                                        uint32_t w,
                                        int dist1,
-                                       int dist2)
+                                       int dist2,
+                                       extDistRC* scratch)
 {
   int wIndex = getWidthIndex(w);
   if (wIndex < 0) {
     return nullptr;
   }
 
-  extDistRC* rc = _rcDistTable[mou][wIndex]->getComputeRC_res(dist1, dist2);
+  extDistRC* rc
+      = _rcDistTable[mou][wIndex]->getComputeRC_res(dist1, dist2, scratch);
 
   return rc;
 }

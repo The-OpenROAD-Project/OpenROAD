@@ -666,7 +666,8 @@ extDistRC* extMeasure::computeOverFringe(uint32_t overMet,
   for (uint32_t ii = 0; ii < _metRCTable.getCnt(); ii++) {
     extMetRCTable* rcModel = _metRCTable.get(ii);
 
-    rcUnit = rcModel->_capOver[overMet]->getRC(_met, overWidth, dist);
+    rcUnit
+        = rcModel->_capOver[overMet]->getRC(_met, overWidth, dist, &_lookupRC);
 
     if (IsDebugNet()) {
       rcUnit->printDebugRC(_met, overMet, 0, _width, dist, len, logger_);
@@ -695,7 +696,8 @@ extDistRC* extMeasure::computeUnderFringe(uint32_t underMet,
       continue;
     }
 
-    rcUnit = rcModel->_capUnder[underMet]->getRC(n, underWidth, dist);
+    rcUnit
+        = rcModel->_capUnder[underMet]->getRC(n, underWidth, dist, &_lookupRC);
     if (IsDebugNet()) {
       rcUnit->printDebugRC(_met, 0, underMet, _width, dist, len, logger_);
     }
@@ -1835,7 +1837,8 @@ void extMeasure::calcDiagRC(int rsegId1,
         ccTable[ii] = len * rc->coupling_;
       }
 
-      rc = rcModel->_capOver[_met]->getRC(0, _width, _dist);
+      extDistRC scratch;
+      rc = rcModel->_capOver[_met]->getRC(0, _width, _dist, &scratch);
       if (rc) {
         ccTable[ii] -= len * rc->coupling_;
         _rc[ii]->coupling_ += ccTable[ii];

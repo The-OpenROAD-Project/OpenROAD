@@ -144,9 +144,11 @@ class extDistRCTable
   extDistRC* getLastRC();
   extDistRC* getRC_index(int n);
   extDistRC* getComputeRC(double dist);
-  extDistRC* getComputeRC(uint32_t dist);
-  extDistRC* getRC(uint32_t s, bool compute);
-  extDistRC* getComputeRC_res(uint32_t dist1, uint32_t dist2);
+  extDistRC* getComputeRC(uint32_t dist, extDistRC* scratch = nullptr);
+  extDistRC* getRC(uint32_t s, bool compute, extDistRC* scratch = nullptr);
+  extDistRC* getComputeRC_res(uint32_t dist1,
+                              uint32_t dist2,
+                              extDistRC* scratch = nullptr);
   extDistRC* findIndexed_res(uint32_t dist1, uint32_t dist2);
   int getComputeRC_maxDist();
   uint32_t writeRules(FILE* fp, Array1D<extDistRC*>* table, double w, bool bin);
@@ -317,17 +319,29 @@ class extDistWidthRCTable
                            bool bin,
                            bool ignore);
 
-  extDistRC* getRes(uint32_t mou, uint32_t w, int dist1, int dist2);
-  extDistRC* getRC(uint32_t mou, uint32_t w, uint32_t s);
+  extDistRC* getRes(uint32_t mou,
+                    uint32_t w,
+                    int dist1,
+                    int dist2,
+                    extDistRC* scratch = nullptr);
+  extDistRC* getRC(uint32_t mou,
+                   uint32_t w,
+                   uint32_t s,
+                   extDistRC* scratch = nullptr);
   extDistRC* getRC(uint32_t mou,
                    uint32_t w,
                    uint32_t dw,
                    uint32_t ds,
-                   uint32_t s);
+                   uint32_t s,
+                   extDistRC* scratch = nullptr);
   extDistRC* getFringeRC(uint32_t mou, uint32_t w, int index_dist = -1);
 
   extDistRC* getLastWidthFringeRC(uint32_t mou);
-  extDistRC* getRC_99(uint32_t mou, uint32_t w, uint32_t dw, uint32_t ds);
+  extDistRC* getRC_99(uint32_t mou,
+                      uint32_t w,
+                      uint32_t dw,
+                      uint32_t ds,
+                      extDistRC* scratch = nullptr);
   extDistRCTable* getRuleTable(uint32_t mou, uint32_t w);
 
   bool _ouReadReverse = false;
@@ -1471,6 +1485,7 @@ class extMeasure
 
   extDistRC* _rc[20];
   extDistRC* _tmpRC;
+  extDistRC _lookupRC;
   extRCTable* _capTable;
   Array1D<double> _widthTable;
   Array1D<double> _spaceTable;
