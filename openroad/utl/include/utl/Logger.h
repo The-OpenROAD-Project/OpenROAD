@@ -10,7 +10,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
-#include <iomanip>
 #include <ios>
 #include <list>
 #include <map>
@@ -204,9 +203,12 @@ class Logger
       }
     } else if (std::isnan(value)) {
       metric(name, "NaN");
+    } else if constexpr (std::is_floating_point_v<T>) {
+      // Use the shortest representation that round-trips to the same value.
+      log_metric(name, fmt::format("{}", value));
     } else {
       std::ostringstream oss;
-      oss << std::defaultfloat << std::setprecision(6) << value;
+      oss << value;
       log_metric(name, oss.str());
     }
   }
