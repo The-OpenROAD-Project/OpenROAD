@@ -60,6 +60,9 @@ class _dbBTerm : public _dbObject
   // Connects the port to a flat net, in place of the one it is on.  The port
   // stays on its hierarchical net, which takes `net` as its flat net.
   void connectNetOnly(_dbNet* net);
+  // Reports an error when the port may not be connected to `net`: the net
+  // is dont_touch or is in another block.
+  void checkConnect(const _dbNet* net) const;
   void disconnectNet(_dbBTerm* bterm, _dbBlock* block);
   void disconnectModNet(_dbBTerm* bterm, _dbBlock* block);
   void setMirroredConstraintRegion(const Rect& region, _dbBlock* block);

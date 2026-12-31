@@ -332,17 +332,19 @@ with it. To assure that, use dbNetwork::connectPin
 
 void dbITerm::connect(dbNet* db_net, dbModNet* db_mod_net)
 {
-  if (db_net && db_mod_net) {
-    if (dbNet* old_net = getNet(); old_net && old_net != db_net) {
-      disconnectDbNet();
-    }
-  }
   if (db_mod_net == nullptr) {
     connect(db_net);
     return;
   }
-  impl(this)->connectModNetOnly(impl(db_mod_net));
-  impl(this)->connectNetOnly(impl(db_net));
+  _dbITerm* iterm = impl(this);
+  if (db_net != nullptr && iterm->net_ != db_net->getId()) {
+    // A refused connect must leave the pin on its hierarchical net, so the
+    // flat net is checked and left first.
+    iterm->checkConnect(impl(db_net));
+    disconnectDbNet();
+  }
+  iterm->connectModNetOnly(impl(db_mod_net));
+  iterm->connectNetOnly(impl(db_net));
 }
 
 void dbITerm::connect(dbNet* net)
@@ -352,15 +354,45 @@ void dbITerm::connect(dbNet* net)
     iterm->connectNetOnly(impl(net));
     return;
   }
+  // A refused connect must leave the pin on its hierarchical net, so the
+  // flat net is checked and left first.
+  iterm->checkConnect(impl(net));
   _dbModNet* mod_net
       = impl(net)->modNetForPin(iterm->getInst()->module_, iterm->mnet_);
   if (mod_net == nullptr) {
+    disconnectDbNet();
     if (iterm->mnet_ != 0) {
       disconnectDbModNet();
     }
     iterm->connectNetOnly(impl(net));
   } else {
     connect(net, pub(mod_net));
+  }
+}
+
+void _dbITerm::checkConnect(const _dbNet* net) const
+{
+  const _dbInst* inst = getInst();
+  if (inst->flags_.dont_touch) {
+    inst->getLogger()->error(
+        utl::ODB,
+        369,
+        "Attempt to connect iterm of dont_touch instance {}",
+        inst->name_);
+  }
+
+  if (net->flags_.dont_touch) {
+    inst->getLogger()->error(utl::ODB,
+                             373,
+                             "Attempt to connect iterm to dont_touch net {}",
+                             net->name_);
+  }
+
+  if (net->getOwner() != getOwner()) {
+    inst->getLogger()->error(utl::ODB,
+                             433,
+                             "Connecting instances on different dies into "
+                             "one net is currently not supported");
   }
 }
 
@@ -383,27 +415,7 @@ void _dbITerm::connectNetOnly(_dbNet* net_impl)
     return;
   }
 
-  if (inst->flags_.dont_touch) {
-    inst->getLogger()->error(
-        utl::ODB,
-        369,
-        "Attempt to connect iterm of dont_touch instance {}",
-        inst->name_);
-  }
-
-  if (net_impl->flags_.dont_touch) {
-    inst->getLogger()->error(utl::ODB,
-                             373,
-                             "Attempt to connect iterm to dont_touch net {}",
-                             net_impl->name_);
-  }
-
-  if (net->getBlock() != pub(this)->getInst()->getBlock()) {
-    inst->getLogger()->error(utl::ODB,
-                             433,
-                             "Connecting instances on different dies into "
-                             "one net is currently not supported");
-  }
+  checkConnect(net_impl);
 
   //
   // Note we only disconnect the dbnet part.

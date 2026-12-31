@@ -2,6 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
 #include "gtest/gtest.h"
@@ -202,6 +203,106 @@ TEST_F(ModNetFlatNetFixture, UndoOfAFlatConnectRestoresTheHierNet)
   EXPECT_EQ(pin_->getNet(), net_);
   EXPECT_EQ(pin_->getModNet(), mod_net_);
   EXPECT_EQ(mod_net_->findRelatedNet(), net_);
+}
+
+// A flat connect that is refused leaves the pin on both of its nets.
+TEST_F(ModNetFlatNetFixture, RefusedFlatConnectLeavesBothNets)
+{
+  dbNet* other = dbNet::create(block_, "other");
+  other->setDoNotTouch(true);
+
+  EXPECT_THROW(pin_->connect(other), std::runtime_error);
+
+  EXPECT_EQ(pin_->getNet(), net_);
+  EXPECT_EQ(pin_->getModNet(), mod_net_);
+}
+
+TEST_F(ModNetFlatNetFixture, RefusedFlatConnectToANetWithAHierNetLeavesBothNets)
+{
+  dbNet* other = dbNet::create(block_, "other");
+  dbModNet* other_mod_net = dbModNet::create(top_, "other");
+  makePin(top_, "i")->connect(other, other_mod_net);
+  other->setDoNotTouch(true);
+
+  EXPECT_THROW(pin_->connect(other), std::runtime_error);
+
+  EXPECT_EQ(pin_->getNet(), net_);
+  EXPECT_EQ(pin_->getModNet(), mod_net_);
+}
+
+TEST_F(ModNetFlatNetFixture, RefusedFlatConnectFromADontTouchNetLeavesBothNets)
+{
+  dbNet* other = dbNet::create(block_, "other");
+  net_->setDoNotTouch(true);
+
+  EXPECT_THROW(pin_->connect(other), std::runtime_error);
+
+  EXPECT_EQ(pin_->getNet(), net_);
+  EXPECT_EQ(pin_->getModNet(), mod_net_);
+}
+
+TEST_F(ModNetFlatNetFixture, FlatConnectToANetOfAnotherBlockIsRefused)
+{
+  dbBlock* other_block = dbBlock::create(block_, "other_block");
+  // Ids are per block.  The second net has an id that differs from that of
+  // the net the pin is on.
+  dbNet::create(other_block, "first");
+  dbNet* other = dbNet::create(other_block, "other");
+  ASSERT_NE(other->getId(), net_->getId());
+
+  EXPECT_THROW(pin_->connect(other), std::runtime_error);
+
+  EXPECT_EQ(pin_->getNet(), net_);
+  EXPECT_EQ(pin_->getModNet(), mod_net_);
+}
+
+TEST_F(ModNetFlatNetFixture, RefusedFlatConnectOfAPortLeavesBothNets)
+{
+  dbBTerm* port = dbBTerm::create(net_, "port");
+  ASSERT_EQ(port->getModNet(), mod_net_);
+  dbNet* other = dbNet::create(block_, "other");
+  net_->setDoNotTouch(true);
+
+  EXPECT_THROW(port->connect(other), std::runtime_error);
+
+  EXPECT_EQ(port->getNet(), net_);
+  EXPECT_EQ(port->getModNet(), mod_net_);
+}
+
+TEST_F(ModNetFlatNetFixture, FlatConnectOfAPortToANetOfAnotherBlockIsRefused)
+{
+  dbBTerm* port = dbBTerm::create(net_, "port");
+  dbBlock* other_block = dbBlock::create(block_, "other_block");
+  // Ids are per block.  The second net has an id that differs from that of
+  // the net the pin is on.
+  dbNet::create(other_block, "first");
+  dbNet* other = dbNet::create(other_block, "other");
+  ASSERT_NE(other->getId(), net_->getId());
+
+  EXPECT_THROW(port->connect(other), std::runtime_error);
+
+  EXPECT_EQ(port->getNet(), net_);
+  EXPECT_EQ(port->getModNet(), mod_net_);
+}
+
+TEST_F(ModNetFlatNetFixture, DestroyedPortLeavesTheHierNet)
+{
+  dbBTerm* port = dbBTerm::create(net_, "port");
+  ASSERT_EQ(port->getModNet(), mod_net_);
+
+  dbBTerm::destroy(port);
+
+  EXPECT_TRUE(mod_net_->getBTerms().empty());
+}
+
+TEST_F(ModNetFlatNetFixture, PortOfADestroyedFlatNetLeavesTheHierNet)
+{
+  dbBTerm::create(net_, "port");
+  ASSERT_EQ(mod_net_->getBTerms().size(), 1);
+
+  dbNet::destroy(net_);
+
+  EXPECT_TRUE(mod_net_->getBTerms().empty());
 }
 
 TEST_F(ModNetFlatNetFixture, KeptWhileAPinIsOnTheHierNet)

@@ -402,18 +402,20 @@ dbModNet* dbBTerm::getModNet() const
 
 void dbBTerm::connect(dbNet* db_net, dbModNet* modnet)
 {
-  if (db_net && modnet) {
-    if (dbNet* old_net = getNet(); old_net && old_net != db_net) {
-      disconnectDbNet();
-    }
-  }
   if (modnet == nullptr) {
     connect(db_net);
     return;
   }
-  impl(this)->connectModNetOnly(impl(modnet));
+  _dbBTerm* bterm = impl(this);
+  if (db_net != nullptr && bterm->net_ != db_net->getId()) {
+    // A refused connect must leave the port on its hierarchical net, so the
+    // flat net is checked and left first.
+    bterm->checkConnect(impl(db_net));
+    disconnectDbNet();
+  }
+  bterm->connectModNetOnly(impl(modnet));
   if (db_net != nullptr) {
-    impl(this)->connectNetOnly(impl(db_net));
+    bterm->connectNetOnly(impl(db_net));
   }
 }
 
@@ -458,16 +460,39 @@ void dbBTerm::connect(dbNet* net)
     return;
   }
 
+  // A refused connect must leave the port on its hierarchical net, so the
+  // flat net is checked and left first.
+  bterm->checkConnect(impl(net));
   const _dbBlock* block = static_cast<_dbBlock*>(bterm->getOwner());
   _dbModNet* mod_net
       = impl(net)->modNetForPin(block->top_module_, bterm->mnet_);
   if (mod_net == nullptr) {
+    disconnectDbNet();
     if (bterm->mnet_ != 0) {
       disconnectDbModNet();
     }
     bterm->connectNetOnly(impl(net));
   } else {
     connect(net, pub(mod_net));
+  }
+}
+
+void _dbBTerm::checkConnect(const _dbNet* net) const
+{
+  if (net->flags_.dont_touch) {
+    net->getLogger()->error(utl::ODB,
+                            377,
+                            "Attempt to connect bterm to dont_touch net {}",
+                            net->name_);
+  }
+
+  if (net->getOwner() != getOwner()) {
+    net->getLogger()->error(utl::ODB,
+                            580,
+                            "Attempt to connect bterm {} to net {} of another "
+                            "block",
+                            name_,
+                            net->name_);
   }
 }
 
@@ -481,13 +506,7 @@ void _dbBTerm::connectNetOnly(_dbNet* net_impl)
     return;
   }
 
-  if (net_impl->flags_.dont_touch) {
-    net_impl->getLogger()->error(
-        utl::ODB,
-        377,
-        "Attempt to connect bterm to dont_touch net {}",
-        net_impl->name_);
-  }
+  checkConnect(net_impl);
 
   if (bterm->net_) {
     pub(this)->disconnectDbNet();
@@ -753,10 +772,12 @@ dbBTerm* dbBTerm::create(dbNet* net, const char* name)
     callback->inDbBTermCreate(pub(bterm));
   }
 
-  bterm->connectNet(net_impl, block);
+  // The hierarchical net is connected first, so a callback on the flat
+  // connect sees the port on both nets.
   if (_dbModNet* mod_net = net_impl->modNetForPin(block->top_module_, 0)) {
     bterm->connectModNet(mod_net, block);
   }
+  bterm->connectNet(net_impl, block);
 
   return pub(bterm);
 }
@@ -870,6 +891,9 @@ void dbBTerm::destroy(dbBTerm* bterm)
   }
   if (bterm_impl->net_) {
     bterm_impl->disconnectNet(bterm_impl, block);
+  }
+  if (bterm_impl->mnet_) {
+    bterm_impl->disconnectModNet(bterm_impl, block);
   }
   if (auto bump = impl(bterm->getChipBump())) {
     bump->bterm_ = 0;
