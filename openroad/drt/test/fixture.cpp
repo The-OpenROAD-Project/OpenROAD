@@ -750,12 +750,11 @@ void Fixture::makeMinimumCut(frLayerNum layerNum,
   layer->addMinimumcutConstraint(rptr);
 }
 
-void Fixture::makeMinimumCutWithin(
-    frLayerNum layerNum,
-    int numCuts,
-    frCoord width,
-    frCoord cutDistance,
-    frMinimumcutConnectionEnum connection)
+void Fixture::makeMinimumCutWithin(frLayerNum layerNum,
+                                   int numCuts,
+                                   frCoord width,
+                                   frCoord cutDistance,
+                                   frMinimumcutConnectionEnum connection)
 {
   auto con = std::make_unique<frMinimumcutConstraint>();
   auto layer = design->getTech()->getLayer(layerNum);

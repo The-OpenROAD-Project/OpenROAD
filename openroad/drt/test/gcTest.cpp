@@ -479,8 +479,7 @@ TEST_P(MinCutWithinFixture, single_cut_vias)
   if (expected == 0) {
     expectMarkers({});
   } else {
-    expectMarkers({odb::Rect(150, -50, 250, 50),
-                   odb::Rect(590, -50, 690, 50)});
+    expectMarkers({odb::Rect(150, -50, 250, 50), odb::Rect(590, -50, 690, 50)});
   }
 }
 
@@ -502,8 +501,7 @@ TEST_P(MinCutWithinFixture, two_cut_via)
   if (expected == 0) {
     expectMarkers({});
   } else {
-    expectMarkers({odb::Rect(230, -50, 330, 50),
-                   odb::Rect(670, -50, 770, 50)});
+    expectMarkers({odb::Rect(230, -50, 330, 50), odb::Rect(670, -50, 770, 50)});
   }
 }
 
@@ -556,11 +554,7 @@ TEST_F(GCFixture, min_cut_within_frombelow_ignores_above)
 {
   addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
   addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
-  makeMinimumCutWithin(2,
-                       2,
-                       200,
-                       200,
-                       frMinimumcutConnectionEnum::FROMBELOW);
+  makeMinimumCutWithin(2, 2, 200, 200, frMinimumcutConnectionEnum::FROMBELOW);
   frNet* n1 = makeNet("n1");
   frViaDef* vd = makeViaDef("v1", 3, {-50, -50}, {50, 50});
   makeVia(vd, n1, {200, 0});
@@ -575,11 +569,7 @@ TEST_F(GCFixture, min_cut_within_fromabove_checks_above)
 {
   addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
   addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
-  makeMinimumCutWithin(2,
-                       2,
-                       200,
-                       200,
-                       frMinimumcutConnectionEnum::FROMABOVE);
+  makeMinimumCutWithin(2, 2, 200, 200, frMinimumcutConnectionEnum::FROMABOVE);
   frNet* n1 = makeNet("n1");
   frViaDef* vd = makeViaDef("v1", 3, {-50, -50}, {50, 50});
   makeVia(vd, n1, {200, 0});

@@ -7,9 +7,10 @@ close $input
 
 # The two cuts of array and pair are 0.17 um apart, so WITHIN 0.4 counts them
 # together.  single has only one cut on a wide wire and must still violate.
+set mincut "  PROPERTY LEF58_MINIMUMCUT \"MINIMUMCUT 2 WIDTH 0.1 WITHIN 0.4 ;\" ;\n"
 set tech [string map [list \
   "VERSION 5.6" "VERSION 5.8" \
-  "END metal4\n" "  PROPERTY LEF58_MINIMUMCUT \"MINIMUMCUT 2 WIDTH 0.1 WITHIN 0.4 ;\" ;\nEND metal4\n"] $tech]
+  "END metal4\n" "${mincut}END metal4\n"] $tech]
 
 set lef [make_result_file minimumcut_within.lef]
 set output [open $lef w]

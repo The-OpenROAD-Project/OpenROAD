@@ -173,13 +173,12 @@ class Fixture : public ::testing::Test
                       frCoord distance,
                       frMinimumcutConnectionEnum connection
                       = frMinimumcutConnectionEnum::UNKNOWN);
-  void makeMinimumCutWithin(
-      frLayerNum layerNum,
-      int numCuts,
-      frCoord width,
-      frCoord cutDistance,
-      frMinimumcutConnectionEnum connection
-      = frMinimumcutConnectionEnum::UNKNOWN);
+  void makeMinimumCutWithin(frLayerNum layerNum,
+                            int numCuts,
+                            frCoord width,
+                            frCoord cutDistance,
+                            frMinimumcutConnectionEnum connection
+                            = frMinimumcutConnectionEnum::UNKNOWN);
 
   frNet* makeNet(const char* name);
 

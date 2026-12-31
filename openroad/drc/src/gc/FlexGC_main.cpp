@@ -79,10 +79,10 @@ struct CutDSU
 
 int64_t rectOverlapArea(const gcRect* a, const gcRect* b)
 {
-  const frCoord dx = std::min(gtl::xh(*a), gtl::xh(*b))
-                     - std::max(gtl::xl(*a), gtl::xl(*b));
-  const frCoord dy = std::min(gtl::yh(*a), gtl::yh(*b))
-                     - std::max(gtl::yl(*a), gtl::yl(*b));
+  const frCoord dx
+      = std::min(gtl::xh(*a), gtl::xh(*b)) - std::max(gtl::xl(*a), gtl::xl(*b));
+  const frCoord dy
+      = std::min(gtl::yh(*a), gtl::yh(*b)) - std::max(gtl::yl(*a), gtl::yl(*b));
   if (dx <= 0 || dy <= 0) {
     return 0;
   }
@@ -4272,8 +4272,7 @@ void FlexGCWorker::Impl::checkMinimumCut_main(gcRect* rect)
   }
 }
 
-void FlexGCWorker::Impl::checkMinimumCut_pin(gcPin* pin,
-                                             frLayerNum layer_num)
+void FlexGCWorker::Impl::checkMinimumCut_pin(gcPin* pin, frLayerNum layer_num)
 {
   auto* layer = getTech()->getLayer(layer_num);
   for (auto con : layer->getMinimumcutConstraints()) {
@@ -4286,10 +4285,9 @@ void FlexGCWorker::Impl::checkMinimumCut_pin(gcPin* pin,
   }
 }
 
-void FlexGCWorker::Impl::checkMinimumCut_within(
-    gcPin* pin,
-    frLayerNum layerNum,
-    frMinimumcutConstraint* con)
+void FlexGCWorker::Impl::checkMinimumCut_within(gcPin* pin,
+                                                frLayerNum layerNum,
+                                                frMinimumcutConstraint* con)
 {
   const int num_cuts = con->getNumCuts();
   const frCoord within = con->getCutDistance();
@@ -4359,8 +4357,9 @@ void FlexGCWorker::Impl::checkMinimumCut_within(
       return gtl::xl(*cuts[a].first) < gtl::xl(*cuts[b].first);
     });
 
-    const frSquaredDistance within_sq = static_cast<frSquaredDistance>(within)
-                                        * static_cast<frSquaredDistance>(within);
+    const frSquaredDistance within_sq
+        = static_cast<frSquaredDistance>(within)
+          * static_cast<frSquaredDistance>(within);
     for (int oi = 0; oi < n; ++oi) {
       const int i = order[oi];
       gcRect* cut_i = cuts[i].first;
