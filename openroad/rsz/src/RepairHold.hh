@@ -84,8 +84,8 @@ class RepairHold : public sta::dbStaState
                           sta::Slack& worst_slack,
                           sta::VertexSeq& hold_violations);
   // Warns when many hold violations are on paths from input ports and are a
-  // sizable fraction of the clock's arrival at the capturing register: the
-  // I/O constraints leave out the clock insertion latency.
+  // sizable fraction of the capture clock latency that the I/O constraints
+  // leave out.
   void warnInputLatencyHold(const sta::VertexSeq& hold_failures) const;
   bool repairHold(sta::VertexSeq& ends,
                   sta::LibertyCell* buffer_cell,

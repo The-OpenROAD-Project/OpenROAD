@@ -1,6 +1,7 @@
 # repair_timing -hold warns (RSZ-3285) when input hold violations track the
-# clock insertion latency, still repairs them, and stays silent when the same
-# inputs are constrained with set_max_delay instead.
+# clock latency the constraints leave out, still repairs them, and stays
+# silent when the inputs are constrained with set_max_delay or when the
+# constraints model the latency.
 source helpers.tcl
 read_liberty Nangate45/Nangate45_typ.lib
 read_lef Nangate45/Nangate45.lef
@@ -34,6 +35,21 @@ if { ![string match "*RSZ-3285*" [repair_hold_log]] } {
 }
 if { [rsz::hold_buffer_count] == 0 } {
   error "hold repair did not continue after RSZ-3285"
+}
+
+# A virtual clock that models more latency than the tree has, with a negative
+# minimum input delay: real hold violations, but no latency left out.
+unset_input_delay -clock core_clock $inputs
+create_clock -name virtual_clock -period 2
+set_clock_latency 0.3 [get_clocks virtual_clock]
+set_input_delay -clock virtual_clock 0 $inputs
+set_input_delay -clock virtual_clock -min -0.35 $inputs
+set log [repair_hold_log]
+if { ![string match "*RSZ-0046*" $log] } {
+  error "the virtual clock constraints made no hold violations to check"
+}
+if { [string match "*RSZ-3285*" $log] } {
+  error "RSZ-3285 reported for latency the constraints model"
 }
 
 puts "pass"

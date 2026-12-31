@@ -420,10 +420,10 @@ then works on the worst endpoints one batch at a time. The policy differs from
 #### Hold Violations on Input Paths
 
 When many hold violations are on paths from input ports and are a sizable
-fraction of the clock's arrival at the capturing register, `repair_timing` reports
-RSZ-3285 and repairs as usual. Such violations usually come from I/O
-constraints that leave out the clock tree's insertion latency, which hold
-buffers cannot account for. See the message documentation for details.
+fraction of the capture clock latency that the I/O constraints leave out,
+`repair_timing` reports RSZ-3285 and repairs as usual. Hold buffers cannot
+account for clock latency the constraints leave out. See the message
+documentation for details.
 
 ### Repair Power
 
