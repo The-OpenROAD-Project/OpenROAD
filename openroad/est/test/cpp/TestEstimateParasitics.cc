@@ -1235,6 +1235,61 @@ TEST_F(TestEstimateParasitics, DeferredGrtGuardRequiresWireSignalRcOnAllScenes)
   EXPECT_TRUE(ep_.canDeferGrtUpdates());
 }
 
+TEST_F(TestEstimateParasitics, WireRcGettersBoundsCheckSceneAddedAfterSet)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  sta_->makeScene("fast", "default", {}, {}, "", "");
+  ASSERT_EQ(sta_->scenes().size(), 1u);
+  setupSmallRoutedDesign(
+      block_, sta_.get(), grt_, ep_, /*set_wire_signal_rc=*/true);
+
+  sta::Scene* fast = sta_->scenes().front();
+  ep_.setHWireClkRC(nullptr, fast, 2.0e7, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, fast, 3.0e7, 3.0e-10);
+
+  // Adding a scene after set_wire_rc leaves its index past the RC vectors.
+  sta_->makeScene("slow", "default", {}, {}, "", "");
+  ASSERT_EQ(sta_->scenes().size(), 2u);
+  sta::Scene* slow = sta_->scenes().back();
+  ASSERT_EQ(slow->index(), 1u);
+
+  EXPECT_DOUBLE_EQ(ep_.wireSignalResistance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireSignalHResistance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireSignalVResistance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireSignalCapacitance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireSignalHCapacitance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireSignalVCapacitance(slow), 0.0);
+  double res = -1.0;
+  double cap = -1.0;
+  ep_.wireSignalRC(slow, res, cap);
+  EXPECT_DOUBLE_EQ(res, 0.0);
+  EXPECT_DOUBLE_EQ(cap, 0.0);
+
+  EXPECT_DOUBLE_EQ(ep_.wireClkResistance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireClkHResistance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireClkVResistance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireClkCapacitance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireClkHCapacitance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireClkVCapacitance(slow), 0.0);
+
+  // Existing scene values stay intact, and deferred GRT stays disabled until
+  // the added scene also has wire signal capacitance configured.
+  EXPECT_GT(ep_.wireSignalCapacitance(fast), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireClkHResistance(fast), 2.0e7);
+  EXPECT_DOUBLE_EQ(ep_.wireClkVResistance(fast), 3.0e7);
+  EXPECT_DOUBLE_EQ(ep_.wireClkHCapacitance(fast), 2.0e-10);
+  EXPECT_DOUBLE_EQ(ep_.wireClkVCapacitance(fast), 3.0e-10);
+  EXPECT_FALSE(ep_.canDeferGrtUpdates());
+  {
+    IncrementalParasiticsGuard guard(&ep_, GrtUpdateMode::kDeferred);
+    EXPECT_FALSE(ep_.isDeferringGrtUpdates());
+  }
+
+  ep_.setHWireSignalRC(nullptr, slow, 1.0e7, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, slow, 1.0e7, 1.0e-10);
+  EXPECT_TRUE(ep_.canDeferGrtUpdates());
+}
+
 TEST_F(TestEstimateParasitics, DeferredGrtGuardTracksDeferredIdealClockNets)
 {
   readVerilogAndSetup("TestEstimateParasitics.v");
