@@ -17,7 +17,7 @@ class _dbDatabase;
 
 struct dbTechLayerMinCutRuleFlags
 {
-  bool per_cut_class : 1;
+  bool unused_per_cut_class : 1;
   bool within_cut_dist_valid : 1;
   bool from_above : 1;
   bool from_below : 1;

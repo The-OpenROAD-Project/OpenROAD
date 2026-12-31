@@ -15,6 +15,7 @@
 #include "odb/defout.h"
 #include "odb/lefin.h"
 #include "odb/lefout.h"
+#include "openroad/odb/src/db/dbTechLayerMinCutRule.h"
 #include "tst/fixture.h"
 
 namespace odb {
@@ -24,6 +25,19 @@ using tst::Fixture;
 using std::string_literals::operator""s;
 
 constexpr char kPrefix[] = "_main/openroad/odb/test/";
+
+TEST(MinCutRule, CutClassEquality)
+{
+  _dbTechLayerMinCutRule lhs(nullptr);
+  _dbTechLayerMinCutRule rhs(nullptr);
+
+  lhs.cut_class_cuts_map_["VA"] = 2;
+  EXPECT_NE(lhs, rhs);
+  rhs.cut_class_cuts_map_["VA"] = 2;
+  EXPECT_EQ(lhs, rhs);
+  rhs.cut_class_cuts_map_["VA"] = 3;
+  EXPECT_NE(lhs, rhs);
+}
 
 TEST_F(Fixture, lef58_class)
 {
@@ -227,6 +241,12 @@ TEST_F(Fixture, test_default)
   EXPECT_EQ(minCutRule->getWithinCutDist(), 0.05 * distFactor);
   EXPECT_EQ(minCutRule->getWidth(), 0.09 * distFactor);
   EXPECT_EQ(minCutRule->getArea(), 2.0 * areaFactor);
+
+  auto* classRule = odb::dbTechLayerMinCutRule::create(layer);
+  EXPECT_FALSE(classRule->isPerCutClass());
+  classRule->setCutsPerCutClass("VA", 2);
+  EXPECT_TRUE(classRule->isPerCutClass());
+  EXPECT_EQ(classRule->getCutClassCutsMap().at("VA"), 2);
 
   auto cutLayer = dbTech->findLayer("via1");
 

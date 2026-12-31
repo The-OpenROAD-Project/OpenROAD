@@ -140,7 +140,10 @@ void FlexGCWorker::Impl::initObj(const odb::Rect& box,
 {
   auto currNet = getNet(obj);
   if (getTech()->getLayer(layerNum)->getType() == dbTechLayerType::CUT) {
-    currNet->addRectangle(box, layerNum, isFixed);
+    const auto* viaDef = obj->typeId() == frcVia
+                             ? static_cast<frVia*>(obj)->getViaDef()
+                             : nullptr;
+    currNet->addRectangle(box, layerNum, viaDef, isFixed);
   } else {
     currNet->addPolygon(box, layerNum, isFixed);
   }
@@ -245,7 +248,7 @@ void FlexGCWorker::Impl::addPAObj(frConnFig* obj, frBlockObject* owner)
     for (auto& fig : via->getViaDef()->getCutFigs()) {
       odb::Rect box = fig->getBBox();
       xform.apply(box);
-      currNet->addRectangle(box, layerNum, false);
+      currNet->addRectangle(box, layerNum, via->getViaDef());
     }
     // push layer2 rect
     layerNum = via->getViaDef()->getLayer2Num();
@@ -319,7 +322,8 @@ gcNet* FlexGCWorker::Impl::initDRObj(drConnFig* obj, gcNet* currNet)
     for (auto& fig : via->getViaDef()->getCutFigs()) {
       odb::Rect box = fig->getBBox();
       xform.apply(box);
-      currNet->addRectangle(box, layerNum, via->getNet()->isFixed());
+      currNet->addRectangle(
+          box, layerNum, via->getViaDef(), via->getNet()->isFixed());
     }
     // push layer2 rect
     layerNum = via->getViaDef()->getLayer2Num();
@@ -386,7 +390,7 @@ gcNet* FlexGCWorker::Impl::initRouteObj(frBlockObject* obj, gcNet* currNet)
       if (!box.intersects(via_ext_box)) {
         continue;
       }
-      currNet->addRectangle(box, layerNum);
+      currNet->addRectangle(box, layerNum, via->getViaDef());
     }
     // push layer2 rect
     layerNum = via->getViaDef()->getLayer2Num();
@@ -502,11 +506,11 @@ void FlexGCWorker::Impl::initNet_pins_polygon(gcNet* net)
   }
   // init pin from rectangles
   for (int i = 0; i < numLayers; i++) {
-    for (auto& rect : net->getRectangles(i, false)) {
-      net->addPin(rect, i);
+    for (const auto& cut : net->getRectangles(i, false)) {
+      net->addPin(cut, i);
     }
-    for (auto& rect : net->getRectangles(i, true)) {
-      net->addPin(rect, i);
+    for (const auto& cut : net->getRectangles(i, true)) {
+      net->addPin(cut, i);
     }
   }
 }
@@ -553,7 +557,7 @@ void FlexGCWorker::Impl::initNet_pins_polygonEdges_getFixedPolygonEdges(
     }
   }
   // for rectangles input --> non-merge scenario
-  for (auto& rect : net->getRectangles(i, true)) {
+  for (const auto& [rect, viaDef] : net->getRectangles(i, true)) {
     const auto xl = gtl::xl(rect);
     const auto yl = gtl::yl(rect);
     const auto xh = gtl::xh(rect);
@@ -816,7 +820,8 @@ void FlexGCWorker::Impl::initNet_pins_polygonCorners_helper(
           currCorner->setFixed(true);
         } else if (currCorner->getType() == frCornerTypeEnum::CONVEX) {
           currCorner->setFixed(false);
-          for (auto& rect : net->getRectangles(true)[layerNum]) {
+          for (const auto& [rect, viaDef] :
+               net->getRectangles(true)[layerNum]) {
             if (isCornerOverlap(currCorner, rect)) {
               currCorner->setFixed(true);
               break;
@@ -825,7 +830,8 @@ void FlexGCWorker::Impl::initNet_pins_polygonCorners_helper(
         } else if (currCorner->getType() == frCornerTypeEnum::CONCAVE) {
           currCorner->setFixed(true);
           auto cornerPt = currCorner->getNextEdge()->low();
-          for (auto& rect : net->getRectangles(false)[layerNum]) {
+          for (const auto& [rect, viaDef] :
+               net->getRectangles(false)[layerNum]) {
             if (gtl::contains(rect, cornerPt, true)
                 && !gtl::contains(rect, cornerPt, false)) {
               currCorner->setFixed(false);
@@ -893,7 +899,7 @@ void FlexGCWorker::Impl::initNet_pins_maxRectangles_getFixedMaxRectangles(
                        odb::Point(gtl::xh(rect), gtl::yh(rect))));
   }
   // for rectangles input --> non-merge scenario
-  for (auto& rect : net->getRectangles(i, true)) {
+  for (const auto& [rect, viaDef] : net->getRectangles(i, true)) {
     fixedMaxRectangles.insert(
         std::make_pair(odb::Point(gtl::xl(rect), gtl::yl(rect)),
                        odb::Point(gtl::xh(rect), gtl::yh(rect))));
