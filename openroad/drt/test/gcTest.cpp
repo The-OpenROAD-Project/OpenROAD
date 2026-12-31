@@ -437,6 +437,159 @@ INSTANTIATE_TEST_SUITE_P(MinCutSuite,
                          testing::Values(std::make_pair(1000, false),
                                          std::make_pair(199, true)));
 
+class MinCutWithinFixture
+    : public GCFixture,
+      public ::testing::WithParamInterface<std::pair<int, int>>
+{
+ protected:
+  void setupDesign(frCoord within)
+  {
+    addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
+    addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
+    makeMinimumCutWithin(2, 2, 200, within);
+  }
+
+  void expectMarkers(const std::vector<odb::Rect>& expected)
+  {
+    auto& markers = worker.getMarkers();
+    ASSERT_EQ(markers.size(), expected.size());
+    for (const auto& marker : markers) {
+      EXPECT_EQ(marker->getLayerNum(), 2);
+      ASSERT_TRUE(marker->getConstraint());
+      EXPECT_EQ(marker->getConstraint()->typeId(),
+                frConstraintTypeEnum::frcMinimumcutConstraint);
+      EXPECT_TRUE(std::ranges::find(expected, marker->getBBox())
+                  != expected.end());
+    }
+  }
+};
+
+TEST_P(MinCutWithinFixture, single_cut_vias)
+{
+  const auto [within, expected] = GetParam();
+  setupDesign(within);
+  frNet* n1 = makeNet("n1");
+  frViaDef* vd = makeViaDef("v1", 3, {-50, -50}, {50, 50});
+  makeVia(vd, n1, {200, 0});
+  makeVia(vd, n1, {640, 0});
+  makePathseg(n1, 2, {0, 0}, {1000, 0}, 300);
+  runGC();
+
+  // Gap between the cuts is 340.
+  if (expected == 0) {
+    expectMarkers({});
+  } else {
+    expectMarkers({odb::Rect(150, -50, 250, 50),
+                   odb::Rect(590, -50, 690, 50)});
+  }
+}
+
+TEST_P(MinCutWithinFixture, two_cut_via)
+{
+  const auto [within, expected] = GetParam();
+  setupDesign(within);
+  frNet* n1 = makeNet("n1");
+  frViaDef* vd = makeMultiCutViaDef(
+      "vdouble",
+      3,
+      odb::Rect(-320, -100, 320, 100),
+      {odb::Rect(-270, -50, -170, 50), odb::Rect(170, -50, 270, 50)});
+  makeVia(vd, n1, {500, 0});
+  makePathseg(n1, 2, {0, 0}, {1000, 0}, 300);
+  runGC();
+
+  // Gap between the cuts is 340.
+  if (expected == 0) {
+    expectMarkers({});
+  } else {
+    expectMarkers({odb::Rect(230, -50, 330, 50),
+                   odb::Rect(670, -50, 770, 50)});
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(MinCutWithinSuite,
+                         MinCutWithinFixture,
+                         testing::Values(std::make_pair(200, 2),
+                                         std::make_pair(340, 2),
+                                         std::make_pair(800, 0)));
+
+TEST_F(GCFixture, min_cut_within_separates_clusters)
+{
+  addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
+  addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
+  makeMinimumCutWithin(2, 2, 200, 400);
+  frNet* n1 = makeNet("n1");
+  frViaDef* vd = makeViaDef("v1", 3, {-50, -50}, {50, 50});
+  makeVia(vd, n1, {150, 0});
+  makeVia(vd, n1, {450, 0});
+  makeVia(vd, n1, {1000, 0});
+  makePathseg(n1, 2, {0, 0}, {1200, 0}, 300);
+  runGC();
+
+  auto& markers = worker.getMarkers();
+  ASSERT_EQ(markers.size(), 1);
+  testMarker(markers[0].get(),
+             2,
+             frConstraintTypeEnum::frcMinimumcutConstraint,
+             odb::Rect(950, -50, 1050, 50));
+}
+
+TEST_F(GCFixture, min_cut_within_chains_cuts)
+{
+  addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
+  addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
+  makeMinimumCutWithin(2, 3, 200, 300);
+  frNet* n1 = makeNet("n1");
+  frViaDef* vd = makeViaDef("v1", 3, {-50, -50}, {50, 50});
+  makeVia(vd, n1, {150, 0});
+  makeVia(vd, n1, {450, 0});
+  makeVia(vd, n1, {750, 0});
+  makePathseg(n1, 2, {0, 0}, {1000, 0}, 300);
+  runGC();
+
+  // Adjacent gaps are 200 < 300 while the first-to-third gap is 500 > 300.
+  // The connected component has 3 cuts and satisfies numCuts = 3.
+  EXPECT_TRUE(worker.getMarkers().empty());
+}
+
+TEST_F(GCFixture, min_cut_within_frombelow_ignores_above)
+{
+  addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
+  addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
+  makeMinimumCutWithin(2,
+                       2,
+                       200,
+                       200,
+                       frMinimumcutConnectionEnum::FROMBELOW);
+  frNet* n1 = makeNet("n1");
+  frViaDef* vd = makeViaDef("v1", 3, {-50, -50}, {50, 50});
+  makeVia(vd, n1, {200, 0});
+  makeVia(vd, n1, {640, 0});
+  makePathseg(n1, 2, {0, 0}, {1000, 0}, 300);
+  runGC();
+
+  EXPECT_TRUE(worker.getMarkers().empty());
+}
+
+TEST_F(GCFixture, min_cut_within_fromabove_checks_above)
+{
+  addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
+  addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
+  makeMinimumCutWithin(2,
+                       2,
+                       200,
+                       200,
+                       frMinimumcutConnectionEnum::FROMABOVE);
+  frNet* n1 = makeNet("n1");
+  frViaDef* vd = makeViaDef("v1", 3, {-50, -50}, {50, 50});
+  makeVia(vd, n1, {200, 0});
+  makeVia(vd, n1, {640, 0});
+  makePathseg(n1, 2, {0, 0}, {1000, 0}, 300);
+  runGC();
+
+  EXPECT_EQ(worker.getMarkers().size(), 2);
+}
+
 // Path seg less than min width flags a violation
 TEST_F(GCFixture, min_width)
 {

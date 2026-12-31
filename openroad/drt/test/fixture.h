@@ -173,6 +173,13 @@ class Fixture : public ::testing::Test
                       frCoord distance,
                       frMinimumcutConnectionEnum connection
                       = frMinimumcutConnectionEnum::UNKNOWN);
+  void makeMinimumCutWithin(
+      frLayerNum layerNum,
+      int numCuts,
+      frCoord width,
+      frCoord cutDistance,
+      frMinimumcutConnectionEnum connection
+      = frMinimumcutConnectionEnum::UNKNOWN);
 
   frNet* makeNet(const char* name);
 
@@ -180,6 +187,10 @@ class Fixture : public ::testing::Test
                        frLayerNum layer_num,
                        const odb::Point& ll,
                        const odb::Point& ur);
+  frViaDef* makeMultiCutViaDef(const char* name,
+                               frLayerNum layer_num,
+                               const odb::Rect& box,
+                               const std::vector<odb::Rect>& cut_boxes);
 
   frVia* makeVia(frViaDef* via, frNet* net, const odb::Point& origin);
 

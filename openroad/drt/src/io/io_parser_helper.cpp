@@ -1068,8 +1068,15 @@ Reach metalRuleReach(frLayer* layer)
     }
   }
   for (const auto con : layer->getMinimumcutConstraints()) {
+    frCoord dist = 0;
     if (con->hasLength()) {
-      reach.add(con->getDistance(), "minimum cut");
+      dist += con->getDistance();
+    }
+    if (con->hasWithin()) {
+      dist += con->getCutDistance();
+    }
+    if (dist > 0) {
+      reach.add(dist, "minimum cut");
     }
   }
   return reach;
