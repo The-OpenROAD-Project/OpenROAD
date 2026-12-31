@@ -2094,7 +2094,7 @@ enum class SameNetLayerRule
 {
   kConcaveCorner,
   kNonEolConvexCorner,
-  kPlain
+  kPlain,
 };
 using CutSpcSameNetLayerFixture
     = FixtureWithParam<std::pair<SameNetLayerRule, int>>;
