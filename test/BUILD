@@ -18,10 +18,6 @@ cc_test(
     ],
 )
 
-# --- Downstream API surface tests ---
-# Verify visibility labels and dev_dependency markers by inspecting
-# BUILD.bazel and MODULE.bazel directly. Instant, no downstream workspace.
-
 py_test(
     name = "openroad_public_test",
     srcs = ["check_visibility.py"],
@@ -132,9 +128,7 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-# CCS (current source model) liberty. Required by delay calculators that need
-# output current waveforms, e.g. prima; the asap7 libs above are NLDM only.
-# Holds four cells: AND2x2, BUFx2, DFFHQx4, INVx2.
+# CCS liberty (4 cells) for delay calculators that need output waveforms (e.g. prima).
 filegroup(
     name = "asap7_ccs_data",
     srcs = ["asap7/asap7_small_ccs.lib.gz"],
@@ -163,6 +157,7 @@ PASSFAIL_TESTS = [
 
 COMPULSORY_TESTS = [
     "error1",
+    "flow_metrics_check",
     "get_core_die_areas",
     "ord_tclsh_completion",
     "place_inst",
@@ -208,11 +203,7 @@ BIG_TESTS = [
     "tinyRocket_nangate45",
 ]
 
-# BIG_TESTS produce no golden log, so their QoR is what there is to check, and
-# every one of them is metric checked. A new design has to save a
-# <design>.metrics_limits file; without one the check fails with "missing metrics
-# limits file" rather than quietly running the flow and asserting nothing.
-#
+# BIG_TESTS have no golden log; each must define a <design>.metrics_limits file.
 [
     regression_test(
         name = test_name,
@@ -235,7 +226,6 @@ py_test(
     deps = ["//python/openroad:openroadpy"],
 )
 
-# These tests take a long time, make them easy to explicitly invoke
 test_suite(
     name = "flow_tests",
     tags = ["manual"],

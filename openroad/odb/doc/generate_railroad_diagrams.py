@@ -25,7 +25,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 SCRIPT_DIR = Path(__file__).parent.resolve()
-REPO_ROOT = SCRIPT_DIR.parent.parent.parent  # doc/ -> odb/ -> openroad/ -> repo root
+REPO_ROOT = SCRIPT_DIR.parent.parent.parent
 
 TOOLS_DIR = SCRIPT_DIR / "tools"
 
@@ -171,7 +171,6 @@ def generate(name: str) -> None:
     zip_file = os.path.join(tmp_dir, f"{name}_diagrams.zip")
 
     try:
-        # Step 1 — Bison (.y) → W3C EBNF
         print(f"[{name}] Step 1: Converting {y_file.name} to EBNF…")
         with open(ebnf_file, "w", encoding="utf-8") as f:
             subprocess.run(
@@ -180,7 +179,6 @@ def generate(name: str) -> None:
                 check=True,
             )
 
-        # Step 2 — EBNF → ZIP of individual SVG files
         # rr.war has no Main-Class; Saxon (bundled in ebnf-convert.war) is required.
         print(f"[{name}] Step 2: Generating railroad SVGs…")
         dep_jars = _extract_rr_deps(tmp_dir)
@@ -199,7 +197,6 @@ def generate(name: str) -> None:
             check=True,
         )
 
-        # Step 3 — Extract diagram/*.svg from the ZIP and apply background fix
         print(f"[{name}] Step 3: Extracting SVGs to {out_dir}…")
         if out_dir.exists():
             shutil.rmtree(out_dir)

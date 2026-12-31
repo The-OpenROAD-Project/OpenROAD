@@ -373,7 +373,6 @@ class dbNetwork : public ConcreteNetwork
   void connectPinAfter(Pin* pin);
   void disconnectPin(Pin* pin) override;
   void disconnectPinBefore(const Pin* pin);
-  void disconnectModNetPinBefore(const Pin* pin);
   void deletePin(Pin* pin) override;
   Net* makeNet(Instance* parent = nullptr);
   Net* makeNet(std::string_view name, Instance* parent) override;
@@ -585,7 +584,6 @@ class dbNetwork : public ConcreteNetwork
   ObjectId blockDiscBits(const odb::dbObject* obj, odb::dbObjectType typ) const;
 
   void addDriverToCacheIfPresent(const Net* net, const Pin* drvr);
-  void removeDriverFromCache(const Net* net);
   void removeDriverFromCache(const Net* net, const Pin* drvr);
 
   // Strip the parent-instance prefix from a hierarchical name, treating
@@ -633,8 +631,7 @@ class dbNetwork : public ConcreteNetwork
 
   std::set<const Cell*> hier_modules_;
   std::set<const Port*> concrete_ports_;
-  // Returned by drivers() for a dbModNet with no flat dbNet. It is not
-  // cached, so a load that links such a net to a dbNet needs no eviction.
+  // Returned by drivers() for a dbModNet with no flat dbNet.
   std::unique_ptr<PinSet> no_drivers_;
 
   // ---- 3DIC (3DBlox) state ----

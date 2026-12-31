@@ -141,6 +141,17 @@ struct Terminal
   std::optional<Rect> sliced_bpin_box;
 };
 
+// A patch of metal the router added at a point of the wire. It takes no
+// part in connectivity, so it is carried from the wire as loaded to the
+// new encoding as it is.
+struct WirePatch
+{
+  Point origin;
+  dbTechLayer* layer;
+  Rect offsets;  // of the patch's corners from the origin
+  bool written{false};
+};
+
 // This is how we keep the information that two sections from different paths
 // are touching each other: two points, one from each section. Each point is
 // the end of the section that is closest to where the two touch.
@@ -193,6 +204,8 @@ class WireNormalizer
   void setManufacturingGrid();
   void loadTerminals();
   void loadWire();
+  // Collects the patches of the wire, ordered by origin.
+  void loadPatches(dbWire* wire);
   void loadSWire(dbNet* net);
 
   WirePoint& wirePoint(int point_index);
@@ -244,9 +257,24 @@ class WireNormalizer
   int getExtension(int ipt, const WireSection* wire_section);
   int addPoint(int ipt, const WireSection* wire_section);
   int addPoint(int from_idx, int ipt, const WireSection* wire_section);
-  int addPointIfExt(int ipt, const WireSection* wire_section);
+  // Writes the point again with the extension that the section has there,
+  // where the encoding has another one in force for a segment that
+  // continues the path. A path that cannot take the repeated point, having
+  // neither a segment nor a via yet, gets a branch from the point instead.
+  void addPointIfExtChanges(int ipt, const WireSection* wire_section);
   int getDisconnectedStart();
   void copyWireIdToVisitedShorts(int j);
+  // Writes the patches whose origin is the wire point `ipt`, which must be
+  // the point the encoder is at.
+  void writePatchesAt(int ipt);
+  // Moves the origin of each patch that is not at an end of a wire section
+  // on its layer to the nearest such end, so that every patch follows a
+  // point of the new encoding.
+  void anchorPatches();
+  // Returns the index of the end of a wire section on `layer` nearest to
+  // `box`, or -1 where no section has an end on the layer.
+  int nearestSectionEnd(const Rect& box, const dbTechLayer* layer) const;
+  void checkPatchesWritten() const;
 
   utl::Logger* logger_{nullptr};
 
@@ -262,6 +290,7 @@ class WireNormalizer
   std::vector<WirePoint> wire_points_;
   std::vector<Terminal> terminals_;
   std::vector<Short> shorts_;
+  std::vector<WirePatch> patches_;  // ordered by origin
 
   // Used for determining the wire points that represent the connection
   // with terminals.
@@ -277,7 +306,10 @@ class WireNormalizer
   dbTechNonDefaultRule* net_rule_{nullptr};
   dbTechNonDefaultRule* path_rule_{nullptr};
   bool need_short_wire_id_{false};
-  bool first_segment_after_via_{false};
+  // The extension written at the last point of the path, which the segment
+  // that continues from it also gets; none where the point has the default
+  // extension, and none after a via.
+  std::optional<int> path_ext_;
   dbWireEncoder encoder_;
   dbWire* new_wire_{nullptr};
 };

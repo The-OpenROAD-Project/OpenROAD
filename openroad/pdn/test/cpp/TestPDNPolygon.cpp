@@ -386,5 +386,28 @@ TEST_F(TestInstanceOutline, OverlapRectsAreTheOutlineInPlacedOrientation)
   EXPECT_FALSE(outline.contains(Region(odb::Rect(0, 1000, 500, 2000))));
 }
 
+// A non-rectilinear OVERLAP polygon (such as a 3-vertex triangle) cannot be
+// represented in Manhattan-only Region, so getInstanceOutline falls back to
+// the instance bounding box.
+TEST_F(TestInstanceOutline, NonRectilinearOverlapPolygonFallsBackToBoundingBox)
+{
+  odb::dbMaster* master = makeMacro("triangle");
+  odb::dbPolygon::create(master, overlap_, {{0, 0}, {1000, 0}, {0, 2000}});
+
+  EXPECT_THAT(getInstanceOutline(place(master, 100, 200)).getRects(),
+              ElementsAre(odb::Rect(100, 200, 1100, 2200)));
+
+  odb::dbMaster* mixed = makeMacro("mixed");
+  odb::dbPolygon::create(
+      mixed, overlap_, {{0, 0}, {500, 0}, {500, 1000}, {0, 1000}});
+  odb::dbPolygon::create(mixed, overlap_, {{500, 0}, {1000, 0}, {500, 1000}});
+  odb::dbInst* inst2 = odb::dbInst::create(block(), mixed, "inst2");
+  inst2->setLocation(100, 200);
+  inst2->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+
+  EXPECT_THAT(getInstanceOutline(inst2).getRects(),
+              ElementsAre(odb::Rect(100, 200, 1100, 2200)));
+}
+
 }  // namespace
 }  // namespace pdn

@@ -1,0 +1,20 @@
+VERSION 5.8 ;
+DIVIDERCHAR "/" ;
+BUSBITCHARS "[]" ;
+DESIGN block ;
+UNITS DISTANCE MICRONS 4000 ;
+DIEAREA ( 0 0 ) ( 2000 2000 ) ;
+TRACKS X 10 DO 100 STEP 20 LAYER M3 ;
+PINS 2 ;
+    - a + NET a + DIRECTION INPUT + USE SIGNAL
+      + LAYER M3 ( -5 0 ) ( 6 100 )
+      + PLACED ( 10 0 ) N ;
+    - b + NET b + DIRECTION INPUT + USE SIGNAL
+      + LAYER M3 ( -5 0 ) ( 5 100 )
+      + PLACED ( 30 0 ) N ;
+END PINS
+NETS 2 ;
+    - a ( PIN a ) ;
+    - b ( PIN b ) ;
+END NETS
+END DESIGN

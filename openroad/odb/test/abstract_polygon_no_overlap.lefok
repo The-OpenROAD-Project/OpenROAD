@@ -9,6 +9,7 @@ MACRO polygon_block
   FOREIGN polygon_block 0 0 ;
   CLASS BLOCK ;
   SIZE 100 BY 100 ;
+  SYMMETRY X Y ;
   PIN VDD
     USE POWER ;
     DIRECTION INOUT ;

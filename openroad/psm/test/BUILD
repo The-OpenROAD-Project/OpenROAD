@@ -41,6 +41,7 @@ COMPULSORY_TESTS = [
     "check_power_grid_short_45",
     "check_power_grid_short_iterms",
     "check_power_grid_short_obstructions",
+    "corner_voltage",
     "corners",
     "corners_assign_power",
     "gcd_all_vss_source_res",
@@ -66,6 +67,7 @@ COMPULSORY_TESTS = [
     "report_writers_require_solution",
     "switch_top_grid",
     "top_grid_settings",
+    "vsrc_voltage_mismatch",
     "zerosoc_pads",
     "zerosoc_pads_check_only",
     "zerosoc_pads_check_only_disconnected",
@@ -79,9 +81,6 @@ ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "3dic_external_power_source-em.rptok",
         "3dic_test_data/3dic_check_power_grid_aes_gcd_nangate45.3dbv",

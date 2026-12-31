@@ -25,6 +25,7 @@
 #include "rsz/Resizer.hh"
 #include "sta/FuncExpr.hh"
 #include "sta/Liberty.hh"
+#include "sta/LibertyClass.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/PortDirection.hh"
 #include "sta/Sequential.hh"
@@ -770,6 +771,7 @@ void ScanReplace::rollbackScanReplace()
 {
   odb::dbChip* chip = db_->getChip();
   rollbackScanReplace(chip->getBlock());
+  utils::RemoveUnusedTieNets(chip->getBlock());
 }
 
 void ScanReplace::rollbackScanReplace(odb::dbBlock* block)

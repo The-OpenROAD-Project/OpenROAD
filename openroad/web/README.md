@@ -197,9 +197,11 @@ pixels; larger requests are clamped automatically.
 
 With no Qt window open, `-web` draws what the `gui::set_display_controls`
 calls have chosen, with the same paths and defaults as the Qt display controls,
-and over it the DRC markers of `gui::select_marker_category` and the selection
-and highlight groups from `select`, as the Qt GUI does. That is how one script,
-such as ORFS's `save_images.tcl`, can save the same views with either renderer.
+and over it the heat map whose `Heat Maps/*` control is on (with its legend
+when `gui::set_heatmap <map> ShowLegend 1`), the DRC markers of
+`gui::select_marker_category`, and the selection and highlight groups from
+`select`, as the Qt GUI does. That is how one script, such as ORFS's
+`save_images.tcl`, can save the same views with either renderer.
 
 The image is opaque: it is painted on the `Misc/Background` color a script has
 set, else on the Background color of the browser that last synced its display
@@ -254,10 +256,12 @@ off. One "Hierarchy view" checkbox in Display Controls turns on whichever
 overlay goes with the source the tab is showing; the two flags above are how the
 headless `save_image` path asks for either one directly.
 
-Turning that checkbox on loads the tree of the source the tab is showing, so it
-paints without anyone pressing Update. It is the one control a new session does
-not inherit: it always starts off, since a restored "on" would tick a box over a
-layout with nothing painted on it.
+The tab loads the tree of the source it is showing the first time it is on
+screen, as the Qt browser does; turning that checkbox on loads it as well while
+the tab is hidden, so the coloring paints without anyone pressing Update. The
+checkbox is the one control a new session does not inherit: it always starts
+off, since a restored "on" would tick a box over a layout with nothing painted
+on it.
 
 #### Examples
 

@@ -32,7 +32,7 @@ inline _dbFreeObject* dbTable<T, page_size>::getFreeObj(dbId<T> id)
 
   assert(((uint32_t) id != 0) && (page < page_cnt_));
   T* p = (T*) &(pages_[page]->objects_[offset * sizeof(T)]);
-  assert((p->offset_in_bytes_ & kAllocBit) == 0);
+  assert(!p->header_.allocated);
   return (_dbFreeObject*) p;
 }
 
@@ -44,7 +44,7 @@ inline T* dbTable<T, page_size>::getPtr(dbId<T> id) const
 
   assert(((uint32_t) id != 0) && (page < page_cnt_));
   T* p = (T*) &(pages_[page]->objects_[offset * sizeof(T)]);
-  assert(p->offset_in_bytes_ & kAllocBit);
+  assert(p->header_.allocated);
   return p;
 }
 
@@ -56,7 +56,7 @@ inline bool dbTable<T, page_size>::validId(dbId<T> id) const
 
   if (((uint32_t) id != 0) && (page < page_cnt_)) {
     T* p = (T*) &(pages_[page]->objects_[offset * sizeof(T)]);
-    return (p->offset_in_bytes_ & kAllocBit) == kAllocBit;
+    return p->header_.allocated;
   }
 
   return false;
@@ -97,7 +97,7 @@ void dbTable<T, page_size>::clear()
     const T* e = &t[pageSize()];
 
     for (; t < e; t++) {
-      if (t->offset_in_bytes_ & kAllocBit) {
+      if (t->header_.allocated) {
         t->~T();
       }
     }
@@ -198,6 +198,9 @@ void dbTable<T, page_size>::newPage()
   page->alloc_cnt_ = 0;
   pages_[page_id] = page;
 
+  static_assert(uint64_t{page_size} * sizeof(T) <= uint64_t{1} << kOffsetBits,
+                "a page must fit in the offset field of the header");
+
   // The objects are put on the list in reverse order, so they can be removed
   // in low-to-high order.
   if (page_id == 0) {
@@ -206,7 +209,7 @@ void dbTable<T, page_size>::newPage()
 
     for (; t >= b; --t) {
       _dbFreeObject* o = (_dbFreeObject*) t;
-      o->offset_in_bytes_ = (uint32_t) ((char*) t - (char*) b);
+      o->initHeader(static_cast<uint32_t>((t - b) * sizeof(T)), type_, false);
       o->oid_ = page->page_addr_ | (uint32_t) (t - b);
 
       if (t != b) {  // don't link zero-object
@@ -219,7 +222,7 @@ void dbTable<T, page_size>::newPage()
 
     for (; t >= b; --t) {
       _dbFreeObject* o = (_dbFreeObject*) t;
-      o->offset_in_bytes_ = (uint32_t) ((char*) t - (char*) b);
+      o->initHeader(static_cast<uint32_t>((t - b) * sizeof(T)), type_, false);
       o->oid_ = page->page_addr_ | (uint32_t) (t - b);
       pushQ(free_list_, o);
     }
@@ -236,11 +239,12 @@ T* dbTable<T, page_size>::create()
   }
 
   _dbFreeObject* o = popQ(free_list_);
-  const uint32_t offset = o->offset_in_bytes_;
+  _dbObject::Header header = o->header_;
   const uint32_t saved_oid = o->oid_;
   new (o) T(db_);
   T* t = (T*) o;
-  t->offset_in_bytes_ = offset | kAllocBit;
+  header.allocated = true;
+  t->header_ = header;
   t->oid_ = saved_oid;
 
   dbTablePage* page = (dbTablePage*) t->getObjectPage();
@@ -279,7 +283,7 @@ inline void dbTable<T, page_size>::findBottom()
     T* s = &b[offset + 1];
     T* e = &b[pageSize()];
     for (; s < e; s++) {
-      if (s->offset_in_bytes_ & kAllocBit) {
+      if (s->header_.allocated) {
         offset = s - b;
         bottom_idx_ = (page_id << kPageShift) + offset;
         return;
@@ -304,7 +308,7 @@ inline void dbTable<T, page_size>::findBottom()
   T* e = &s[pageSize()];
 
   for (; s < e; s++) {
-    if (s->offset_in_bytes_ & kAllocBit) {
+    if (s->header_.allocated) {
       const uint32_t offset = s - b;
       bottom_idx_ = (page_id << kPageShift) + offset;
       return;
@@ -334,7 +338,7 @@ inline void dbTable<T, page_size>::findTop()
     T* s = &b[offset - 1];
 
     for (; s >= b; s--) {
-      if (s->offset_in_bytes_ & kAllocBit) {
+      if (s->header_.allocated) {
         offset = s - b;
         top_idx_ = (page_id << kPageShift) + offset;
         return;
@@ -358,7 +362,7 @@ inline void dbTable<T, page_size>::findTop()
   T* s = &b[kPageMask];
 
   for (; s >= b; s--) {
-    if (s->offset_in_bytes_ & kAllocBit) {
+    if (s->header_.allocated) {
       const uint32_t offset = s - b;
       top_idx_ = (page_id << kPageShift) + offset;
       return;
@@ -376,18 +380,19 @@ void dbTable<T, page_size>::destroy(T* t)
 
   assert(t->getOID() != 0);
   assert(t->getTable() == this);
-  assert(t->offset_in_bytes_ & kAllocBit);
+  assert(t->header_.allocated);
 
   dbTablePage* page = (dbTablePage*) t->getObjectPage();
   _dbFreeObject* o = (_dbFreeObject*) t;
 
   page->alloc_cnt_--;
-  const uint32_t offset = t->offset_in_bytes_;
+  _dbObject::Header header = t->header_;
   const uint32_t oid = t->oid_;
   const uint32_t id_in_page = t - (T*) page->objects_;
   const uint32_t id = page->page_addr_ + id_in_page;
   t->~T();  // call destructor
-  o->offset_in_bytes_ = offset & ~kAllocBit;
+  header.allocated = false;
+  o->header_ = header;
   o->oid_ = oid;
 
   // Add to freelist
@@ -462,7 +467,7 @@ next_obj:
   T* e = (T*) &(page->objects_[pageSize() * sizeof(T)]);
 
   for (; p < e; ++p) {
-    if (p->offset_in_bytes_ & kAllocBit) {
+    if (p->header_.allocated) {
       offset = p - (T*) page->objects_;
       const uint32_t n = (page_id << kPageShift) + offset;
       assert(n <= top_idx_);
@@ -497,7 +502,7 @@ void dbTable<T, page_size>::writePage(dbOStream& stream,
   const T* e = &t[pageSize()];
 
   for (; t < e; t++) {
-    if (t->offset_in_bytes_ & kAllocBit) {
+    if (t->header_.allocated) {
       const char allocated = 1;
       stream << allocated;
       stream << *t;
@@ -524,23 +529,24 @@ void dbTable<T, page_size>::readPage(dbIStream& stream, dbTablePage* page)
 
     const uint32_t obj_oid
         = page->page_addr_ | (uint32_t) (t - (T*) page->objects_);
+    const uint32_t offset
+        = static_cast<uint32_t>(reinterpret_cast<char*>(t) - page->objects_);
 
     if (!allocated) {
-      t->offset_in_bytes_ = (uint32_t) ((char*) t - page->objects_);
+      t->initHeader(offset, type_, false);
       t->oid_ = obj_oid;
       _dbFreeObject* o = (_dbFreeObject*) t;
       stream >> o->next_;
       stream >> o->prev_;
     } else {
       new (t) T(db_);
-      uint32_t offset = uint32_t((char*) t - page->objects_) | kAllocBit;
-      t->offset_in_bytes_ = offset;  // Set so the stream code can call the
-                                     // dbObject methods.
+      // Set so the stream code can call the dbObject methods.
+      t->initHeader(offset, type_, true);
       t->oid_ = obj_oid;
       page->alloc_cnt_++;
       stream >> *t;
       // Check that the streaming code did not overwrite the offset
-      assert(t->offset_in_bytes_ == offset);
+      assert(t->header_.offset_in_bytes == offset);
     }
   }
 }

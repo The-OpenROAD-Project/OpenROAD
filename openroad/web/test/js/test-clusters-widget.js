@@ -231,6 +231,41 @@ describe('ClustersWidget', () => {
                   'collapsed child cluster hides its subtree');
     });
 
+    // Same cell as the Verilog Modules view: the arrow first, then the
+    // checkbox, the swatch and the name in one centered flex line.
+    it('puts the arrow before the checkbox, swatch and name', async () => {
+        const app = createMockApp();
+        const widget = new ClustersWidget(makeContainer(), app, () => {});
+        await widget.update();
+
+        for (const tr of widget._table.querySelectorAll('tbody tr')) {
+            const classes = [...tr.querySelector('td .hierarchy-cell').children]
+                .map(el => el.className);
+            assert.deepEqual(classes, [
+                'hierarchy-arrow', 'hierarchy-module-cb',
+                'hierarchy-color-swatch', 'hierarchy-name cell-text',
+            ]);
+        }
+    });
+
+    // A load the tab started on its own must not ask for Update meanwhile.
+    it('says a load is under way, and asks for Update after a failure',
+       async () => {
+        let fail;
+        const app = createMockApp();
+        app.websocketManager.request =
+            () => new Promise((_, reject) => { fail = reject; });
+        const widget = new ClustersWidget(makeContainer(), app, () => {});
+        const emptyText = () => rowNames(widget)[0];
+        assert.equal(emptyText(), 'Click "Update" to load instance groups');
+
+        const loading = widget.update();
+        assert.equal(emptyText(), 'Loading instance groups...');
+        fail(new Error('busy'));
+        await loading;
+        assert.equal(emptyText(), 'Click "Update" to load instance groups');
+    });
+
     it('makes a collapsed cluster lend its color to its subtree', async () => {
         const app = createMockApp();
         const widget = new ClustersWidget(makeContainer(), app, () => {});

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2025-2025, The OpenROAD Authors
 
-#include "upf/MakeUpf.h"
+#include "openroad/upf/MakeUpf.h"
 
 #include "tcl.h"
 #include "utl/decode.h"

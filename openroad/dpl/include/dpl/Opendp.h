@@ -266,7 +266,8 @@ class Opendp
   void checkWindowSupply(bool fatal);
   void reportWindowShortfalls(std::vector<WindowShortfall>& shortfalls,
                               int64_t total_boxes,
-                              bool fatal);
+                              bool fatal,
+                              const odb::dbSite* site = nullptr);
   DbuPt nearestPt(const Node* cell, const DbuRect& rect) const;
   int distToRect(const Node* cell, const odb::Rect& rect) const;
   static bool checkOverlap(const odb::Rect& cell, const odb::Rect& box);

@@ -18,11 +18,7 @@ _get_tool_name()
     tool=${module_path%%/*}
 }
 
-#
 # Usage: ./regression [-R <regex>] [bazel test args...]
-# Selects the test targets below //openroad/<tool>/ whose label matches <regex>
-# and runs them in one bazel test call. Other arguments go to bazel test.
-#
 _bazel_regression()
 {
     local regex="."
@@ -56,11 +52,7 @@ _bazel_regression()
         exit 2
     fi
 
-    # The query regex is matched against the full label, for example
-    # //openroad/rsz/test:repair_tie12_hier-tcl_test.
-    # Tests tagged "manual" are left out, as in "bazel test //openroad/<tool>/...".
-    # Bazel query matches a list attribute as the string "[a, b]", so the
-    # tags regex matches only a whole "manual" element.
+    # Exclude "manual" targets; Bazel formats list attrs as "[a, b]".
     local pkg="//openroad/${tool}/..."
     local query="filter(${q}${regex}${q}, kind(\".*_test rule\", ${pkg}))"
     query+=' except attr("tags", "[\[ ]manual[,\]]", '"${pkg})"
@@ -76,8 +68,7 @@ _bazel_regression()
         target_list+=("$target")
     done <<< "$targets"
     echo "regression: running ${#target_list[@]} test(s) that match '${regex}'"
-    # Targets named on the command line fail when incompatible with the
-    # platform (for example GPU-only tests), so skip them instead.
+    # Skip platform-incompatible explicit targets (such as GPU-only tests).
     "$bazel" test --skip_incompatible_explicit_targets "$@" "${target_list[@]}"
 }
 

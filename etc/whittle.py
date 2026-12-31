@@ -155,19 +155,13 @@ class Whittler:
 
         self.cut_level = CutLevel.Insts
 
-        # Current element counts, refreshed after each TCL invocation.
         self.num_insts = 0
         self.num_nets = 0
 
-        # Progress tracking.
         self._start_time = None
         self._original_insts = 0
         self._original_nets = 0
         self._original_odb_size = 0
-
-    # -----------------------------------------------------------------
-    # Progress helpers
-    # -----------------------------------------------------------------
 
     @staticmethod
     def format_duration(seconds):
@@ -208,10 +202,6 @@ class Whittler:
             f"Elapsed: {self.format_duration(elapsed)}",
         ]
         print(", ".join(parts), flush=True)
-
-    # -----------------------------------------------------------------
-    # TCL helpers – these shell out to ``openroad -exit``
-    # -----------------------------------------------------------------
 
     def _run_openroad_tcl(self, tcl_script, extra_env):
         """Run a TCL script through openroad and return its stdout."""
@@ -283,10 +273,6 @@ class Whittler:
         tcl = os.path.join(self.tcl_dir, "whittle_cut.tcl")
         stdout = self._run_openroad_tcl(tcl, extra_env)
         self._parse_counts(stdout)
-
-    # -----------------------------------------------------------------
-    # Step execution (runs the user-supplied command)
-    # -----------------------------------------------------------------
 
     def run_command(self, command):
         """Run *command* in a shell, watching for *error_string*.
@@ -364,10 +350,6 @@ class Whittler:
 
         return error_string
 
-    # -----------------------------------------------------------------
-    # Core delta-debugging loop
-    # -----------------------------------------------------------------
-
     def get_num_elms(self):
         if self.cut_level == CutLevel.Insts:
             return self.num_insts
@@ -409,7 +391,6 @@ class Whittler:
                 end,
             )
         else:
-            # No cut – just copy temp to base so the step command can read it.
             shutil.copy(self.temp_base_db_file, self.base_db_file)
 
         cuts = self.get_cuts() if cut_index != -1 else None
@@ -430,7 +411,6 @@ class Whittler:
             os.remove(self.temp_base_db_file)
         if os.path.exists(self.base_db_file):
             os.rename(self.base_db_file, self.temp_base_db_file)
-        # Refresh element counts from the new temp file.
         self.read_counts(self.temp_base_db_file)
 
     def debug(self):
@@ -439,7 +419,6 @@ class Whittler:
         shutil.copy(self.base_db_file, self.original_base_db_file)
         os.rename(self.base_db_file, self.temp_base_db_file)
 
-        # Read initial element counts and record starting state.
         self.read_counts(self.temp_base_db_file)
         self._record_original_counts()
 
@@ -485,7 +464,6 @@ class Whittler:
                 if err is None or cuts == 0:
                     break
 
-        # Clean up unused masters.
         self.cleanup_db(self.temp_base_db_file, self.temp_base_db_file)
 
         if os.path.exists(self.temp_base_db_file):

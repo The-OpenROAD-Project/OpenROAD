@@ -3776,14 +3776,6 @@ class dbWire : public dbObject
   void getSegment(int segment_id, dbShape& shape) const;
 
   ///
-  /// Get the segment of this segment-id, where layer is the layer of the
-  /// segment
-  ///
-  /// PRECONDITION: segment_id is a segment
-  ///
-  void getSegment(int segment_id, dbTechLayer* layer, dbShape& shape) const;
-
-  ///
   /// Get the previous via of this shape-id.
   /// returns false if the previous shape is not a via.
   ///
@@ -4029,6 +4021,16 @@ class dbTrackGrid : public dbObject
                        int step,
                        int first_mask = 0,
                        bool samemask = false);
+
+  ///
+  /// Returns true if the grid already has this "X" grid pattern.
+  ///
+  bool hasGridPatternX(int origin_x, int line_count, int step) const;
+
+  ///
+  /// Returns true if the grid already has this "Y" grid pattern.
+  ///
+  bool hasGridPatternY(int origin_y, int line_count, int step) const;
 
   ///
   /// Get the number of "X" grid patterns.
@@ -8972,10 +8974,10 @@ class dbModNet : public dbObject
   void disconnectAllTerms();
   void dump() const;
 
-  // Find the flat net (dbNet) associated with this hierarchical net (dbModNet).
-  // A dbModNet should be associated with a single dbNet.
-  // This function traverses the terminals connected to this dbModNet
-  // and returns the first dbNet it finds.
+  // The flat net (dbNet) of this hierarchical net, which the dbModNet stores.
+  // It is the flat net of the leaf pins (dbITerm, dbBTerm) on this net, or on
+  // the hierarchical nets that module pins tie to this one.  A hierarchical
+  // net that leads to no leaf pin has none.
   dbNet* findRelatedNet() const;
 
   ///
@@ -9596,6 +9598,10 @@ class dbTechLayer : public dbObject
   void setRectOnlyExceptNonCorePins(bool rect_only_except_non_core_pins);
 
   bool isRectOnlyExceptNonCorePins() const;
+
+  void setRectOnlyExceptVia(bool rect_only_except_via);
+
+  bool isRectOnlyExceptVia() const;
 
   // User Code Begin dbTechLayer
   int findV55Spacing(int width, int prl) const;

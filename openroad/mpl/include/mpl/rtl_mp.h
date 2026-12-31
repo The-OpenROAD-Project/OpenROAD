@@ -99,6 +99,7 @@ class MacroPlacer
   ~MacroPlacer();
 
   void run(int threads, const MacroPlacerOptions& options = {});
+  void checkMacroPlacement(const MacroPlacerOptions& options = {}) const;
 
   void blockMacroChannels(const Channel& min_channel = {});
 

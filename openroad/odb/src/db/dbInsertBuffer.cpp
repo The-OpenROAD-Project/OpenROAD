@@ -231,6 +231,7 @@ dbInst* dbInsertBuffer::insertBufferBeforeLoads(
   // 4. Rewire load pin connections
   populateReusableModNets(load_pins);
   rewireBufferLoadPins(load_pins);
+  impl(new_flat_net_)->claimRelatedModNets();
 
   // 5. Place the Buffer
   if (loc) {
@@ -1642,6 +1643,7 @@ void dbInsertBuffer::hierarchicalConnect(dbObject* driver,
   if (load_is_mod_pin) {
     connectModulePin(
         driver, static_cast<dbModITerm*>(load), driver_mod, load_mod);
+    impl(getNet(driver))->claimRelatedModNets();
     return;
   }
 

@@ -1,17 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-// Assigns a triaged issue to the person Gemini selected.
-//
-// The selection is untrusted model output, so it is only applied when:
-//  - primary_label is one of the labels applied to the issue,
-//  - the login is a member of some CODEOWNERS team (allowed list), and
-//  - the issue has no assignee yet.
-//
-// Used from actions/github-script:
-//   const assign = require('./.github/scripts/triage-assign.js');
-//   await assign({github, context, core, issueNumber, labels,
-//                 primaryLabel, assignee, allowed});
+// Assigns a triaged issue only when untrusted model output passes label,
+// CODEOWNERS, and unassigned checks.
 
 function cleanLogin(login) {
   return String(login || '').replace(/[`@\s]/g, '');
