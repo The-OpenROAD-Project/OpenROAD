@@ -29,6 +29,16 @@ jobs:
       auto_review: ${{ github.repository == 'The-OpenROAD-Project/OpenROAD' }}
       app_id: ${{ vars.OPENROAD_REVIEW_APP_ID }}
       runs_on: ubuntu-26.04
+      labels: |
+        bug: Fixes incorrect behavior, a crash, or a regression
+        enhancement: Adds a new feature or user-facing capability
+        Memory: Reduces memory usage or fixes a memory leak
+        Runtime: Improves runtime performance
+        documentation: Updates or adds documentation
+        bazel: Changes Bazel build infrastructure or configuration
+        docker: Updates Dockerfiles or container build scripts
+        github_actions: Updates GitHub Actions workflows or scripts
+        py: Changes the OpenROAD Python API or SWIG Python bindings
     secrets:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       OPENROAD_REVIEW_APP_PRIVATE_KEY: ${{ secrets.OPENROAD_REVIEW_APP_PRIVATE_KEY }}

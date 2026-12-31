@@ -277,6 +277,12 @@ class dbWireEncoder
   int addPoint(int x, int y, int ext, uint32_t property = 0);
 
   ///
+  /// True if the current path can take an extended-colinear-point, by
+  /// COLINEAR-EXT-RULE-1 and COLINEAR-EXT-RULE-2.
+  ///
+  bool canAddExtendedColinearPoint() const;
+
+  ///
   /// Add a via at the previous point
   ///
   int addVia(dbVia* via);
