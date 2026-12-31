@@ -419,7 +419,7 @@ TEST_P(MinCutFixture, min_cut)
     EXPECT_EQ(markers.size(), 1);
     testMarker(markers[0].get(),
                2,
-               drc::RuleType::kMinimumcut,
+               drc::RuleType::kMinimumCut,
                odb::Rect(200, 50, 400, 150));
   }
 }

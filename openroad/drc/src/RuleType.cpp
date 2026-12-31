@@ -53,7 +53,7 @@ std::string_view getRuleTypeName(const RuleType type)
       return "Min Step";
     case RuleType::kLef58MinStep:
       return "Min Step";
-    case RuleType::kMinimumcut:
+    case RuleType::kMinimumCut:
       return "Minimum Cut";
     case RuleType::kOffGrid:
       return "Off Grid";
@@ -89,7 +89,7 @@ std::string_view getRuleTypeName(const RuleType type)
       return "Lef58CutClass";
     case RuleType::kNonSufficientMetal:
       return "NS Metal";
-    case RuleType::kSpacingSamenet:
+    case RuleType::kSpacingSameNet:
       return "Metal Spacing";
     case RuleType::kLef58RightWayOnGridOnly:
       return "RightWayOnGridOnly";

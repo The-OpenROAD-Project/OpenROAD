@@ -24,11 +24,11 @@ void frMarker::serialize(Archive& ar, const unsigned int version)
   ar & vioHasDir_;
   ar & vioIsH_;
   ar & index_in_owner_;
+  ar & type_;
+  ar & rule_id_;
+  ar & is_recheck_;
 
   if (is_loading(ar)) {
-    ar & type_;
-    ar & rule_id_;
-    ar & is_recheck_;
     int sz = 0;
     ar & sz;
     while (sz--) {
@@ -54,9 +54,6 @@ void frMarker::serialize(Archive& ar, const unsigned int version)
     }
 
   } else {
-    ar & type_;
-    ar & rule_id_;
-    ar & is_recheck_;
     int sz = srcs_.size();
     ar & sz;
     for (auto obj : srcs_) {

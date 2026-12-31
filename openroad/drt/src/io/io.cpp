@@ -1404,10 +1404,8 @@ void io::Parser::setMarkers(odb::dbBlock* block)
     marker->setLayerNum(layer->getLayerNum());
     if (recheck != nullptr) {
       marker->setRecheck(true);
-      marker->setRuleId(recheck->getId());
     } else {
       marker->setType(drc::RuleType::kShort);
-      marker->setRuleId(short_rule->getId());
     }
     for (auto src : db_marker->getSources()) {
       if (src->getObjectType() != odb::dbNetObj) {
