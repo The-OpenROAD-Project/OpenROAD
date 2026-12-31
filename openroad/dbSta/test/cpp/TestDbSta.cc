@@ -5,7 +5,9 @@
 #include <cassert>
 #include <cstdio>
 #include <fstream>
+#include <memory>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -964,6 +966,216 @@ TEST_F(TestDbSta, DisconnectModNetPreservesFlatDriverCacheAndEvictsModNetCache)
   EXPECT_EQ(db_network_->drivers(db_network_->dbToSta(clk_net))->size(), 1);
   EXPECT_EQ(incoming_wire_edges(buf_in), 1);
   EXPECT_EQ(sta_->checkSanity(), 0);
+}
+
+TEST_F(TestDbSta, ReadDbClearsStaleLefAndLibertyLinks)
+{
+  const std::string initial_lef_lib_name = lib_->getName();
+  LibertyLibrary* bus_lib = readLiberty(test_root_path_ + "bus1.lib");
+  ASSERT_NE(bus_lib, nullptr);
+
+  LibertyCell* buf1_cell = db_network_->findLibertyCell("BUF_X1");
+  LibertyCell* buf2_cell = db_network_->findLibertyCell("BUF_X2");
+  LibertyCell* inv_cell = db_network_->findLibertyCell("INV_X1");
+  LibertyCell* bus4_cell = db_network_->findLibertyCell("bus4");
+  ASSERT_NE(buf1_cell, nullptr);
+  ASSERT_NE(buf2_cell, nullptr);
+  ASSERT_NE(inv_cell, nullptr);
+  ASSERT_NE(bus4_cell, nullptr);
+
+  LibertyLibrary* ng45_liberty = buf1_cell->libertyLibrary();
+  ASSERT_NE(ng45_liberty, nullptr);
+  const std::string ng45_liberty_name = ng45_liberty->name();
+
+  // Add a LEF library sharing the Liberty library's name and containing a
+  // bus-port macro so read_db must clean up both bus-bit extPort links and
+  // restore library_map_ for the colliding Liberty library.
+  odb::dbLib* colliding_lib = odb::dbLib::create(
+      db_.get(), ng45_liberty_name.c_str(), db_->getTech());
+  ASSERT_NE(colliding_lib, nullptr);
+  odb::dbMaster* bus4_master = odb::dbMaster::create(colliding_lib, "bus4");
+  ASSERT_NE(bus4_master, nullptr);
+  odb::dbMTerm::create(
+      bus4_master, "clk", odb::dbIoType::INPUT, odb::dbSigType::SIGNAL);
+  for (int i = 0; i < 4; ++i) {
+    const std::string in_name = "in[" + std::to_string(i) + "]";
+    const std::string out_name = "out[" + std::to_string(i) + "]";
+    odb::dbMTerm::create(bus4_master,
+                         in_name.c_str(),
+                         odb::dbIoType::INPUT,
+                         odb::dbSigType::SIGNAL);
+    odb::dbMTerm::create(bus4_master,
+                         out_name.c_str(),
+                         odb::dbIoType::OUTPUT,
+                         odb::dbSigType::SIGNAL);
+  }
+  bus4_master->setFrozen();
+  db_network_->readLefAfter(colliding_lib);
+
+  // Preconditions before read_db: all four Liberty cells and their ports are
+  // linked to the pre-loaded LEF masters/mterms.
+  ASSERT_NE(db_network_->staToDb(buf1_cell), nullptr);
+  ASSERT_NE(db_network_->staToDb(buf2_cell), nullptr);
+  ASSERT_NE(db_network_->staToDb(inv_cell), nullptr);
+  ASSERT_NE(db_network_->staToDb(bus4_cell), nullptr);
+  ASSERT_NE(db_network_->staToDb(inv_cell->findLibertyPort("A")), nullptr);
+  ASSERT_NE(db_network_->staToDb(bus4_cell->findLibertyPort("in[0]")), nullptr);
+  ASSERT_FALSE(buf1_cell->dontUse());
+  ASSERT_FALSE(inv_cell->dontUse());
+  ASSERT_FALSE(bus4_cell->dontUse());
+
+  // User-configured dont_use on a cell present in the reloaded DB must survive.
+  buf2_cell->setDontUse(true);
+  ASSERT_TRUE(buf2_cell->dontUse());
+
+  // Build and serialize a database containing only a subset of masters
+  // (BUF_X1 and BUF_X2, omitting INV_X1 and bus4).
+  auto make_buf_master = [](odb::dbLib* target_lib, const char* name) {
+    odb::dbMaster* master = odb::dbMaster::create(target_lib, name);
+    master->setWidth(1000);
+    master->setHeight(1000);
+    master->setType(odb::dbMasterType::CORE);
+    odb::dbMTerm::create(
+        master, "A", odb::dbIoType::INPUT, odb::dbSigType::SIGNAL);
+    odb::dbMTerm::create(
+        master, "Z", odb::dbIoType::OUTPUT, odb::dbSigType::SIGNAL);
+    master->setFrozen();
+    return master;
+  };
+
+  std::stringstream stream;
+  {
+    std::unique_ptr<odb::dbDatabase, decltype(&odb::dbDatabase::destroy)>
+        subset_db(odb::dbDatabase::create(), &odb::dbDatabase::destroy);
+    odb::dbTech* subset_tech = odb::dbTech::create(subset_db.get(), "subset");
+    odb::dbLib* subset_lib
+        = odb::dbLib::create(subset_db.get(), "subset_lib", subset_tech);
+    odb::dbMaster* subset_buf1 = make_buf_master(subset_lib, "BUF_X1");
+    make_buf_master(subset_lib, "BUF_X2");
+
+    odb::dbChip* subset_chip
+        = odb::dbChip::create(subset_db.get(), subset_tech);
+    odb::dbBlock* subset_block = odb::dbBlock::create(subset_chip, "top");
+    odb::dbNet* in_net = odb::dbNet::create(subset_block, "in");
+    odb::dbNet* out_net = odb::dbNet::create(subset_block, "out");
+    odb::dbBTerm* in_bterm = odb::dbBTerm::create(in_net, "in");
+    in_bterm->setIoType(odb::dbIoType::INPUT);
+    odb::dbBTerm* out_bterm = odb::dbBTerm::create(out_net, "out");
+    out_bterm->setIoType(odb::dbIoType::OUTPUT);
+    odb::dbInst* u1 = odb::dbInst::create(subset_block, subset_buf1, "u1");
+    u1->findITerm("A")->connect(in_net);
+    u1->findITerm("Z")->connect(out_net);
+
+    subset_db->write(stream);
+  }
+
+  // Reloading the database replaces dbLib/dbMaster/dbMTerm tables and must
+  // clear all stale concrete libraries and Liberty external pointers.
+  db_->read(stream);
+
+  auto expect_all_ports_unlinked = [&](LibertyCell* cell) {
+    EXPECT_EQ(db_network_->staToDb(cell), nullptr);
+    LibertyCellPortIterator port_iter(cell);
+    while (port_iter.hasNext()) {
+      EXPECT_EQ(db_network_->staToDb(port_iter.next()), nullptr);
+    }
+    LibertyCellPortBitIterator bit_iter(cell);
+    while (bit_iter.hasNext()) {
+      EXPECT_EQ(db_network_->staToDb(bit_iter.next()), nullptr);
+    }
+  };
+
+  // Liberty cells missing from the loaded DB must have no dangling pointers
+  // and must be flagged dont-use by checkLibertyCellsWithoutLef().
+  expect_all_ports_unlinked(inv_cell);
+  EXPECT_TRUE(inv_cell->dontUse());
+  expect_all_ports_unlinked(bus4_cell);
+  EXPECT_TRUE(bus4_cell->dontUse());
+
+  // Liberty cells present in the loaded DB must point to the newly loaded
+  // masters/mterms, with user dont_use preserved.
+  odb::dbMaster* new_buf1 = db_->findMaster("BUF_X1");
+  odb::dbMaster* new_buf2 = db_->findMaster("BUF_X2");
+  ASSERT_NE(new_buf1, nullptr);
+  ASSERT_NE(new_buf2, nullptr);
+  EXPECT_EQ(db_network_->staToDb(buf1_cell), new_buf1);
+  EXPECT_EQ(db_network_->staToDb(buf1_cell->findLibertyPort("A")),
+            new_buf1->findMTerm("A"));
+  EXPECT_EQ(db_network_->staToDb(buf1_cell->findLibertyPort("Z")),
+            new_buf1->findMTerm("Z"));
+  EXPECT_FALSE(buf1_cell->dontUse());
+  EXPECT_EQ(db_network_->staToDb(buf2_cell), new_buf2);
+  EXPECT_TRUE(buf2_cell->dontUse());
+
+  // Stale non-liberty concrete libraries must be gone, the new DB library
+  // registered, and Liberty lookup by name must still succeed after removing
+  // the colliding non-liberty library.
+  EXPECT_EQ(db_network_->findLibrary(initial_lef_lib_name), nullptr);
+  EXPECT_NE(db_network_->findLibrary("subset_lib"), nullptr);
+  EXPECT_EQ(db_network_->findLiberty(ng45_liberty_name), ng45_liberty);
+
+  // Restored netlist is linked and consistent.
+  ASSERT_NE(db_->getChip(), nullptr);
+  EXPECT_EQ(db_network_->block(), db_->getChip()->getBlock());
+  EXPECT_NE(db_network_->findInstance("u1"), nullptr);
+  EXPECT_EQ(db_network_->checkAxioms(), 0);
+}
+
+TEST_F(TestDbSta, ReadDbWithoutChipRebuildsLibLinks)
+{
+  const std::string initial_lef_lib_name = lib_->getName();
+  LibertyCell* buf1_cell = db_network_->findLibertyCell("BUF_X1");
+  LibertyCell* inv_cell = db_network_->findLibertyCell("INV_X1");
+  ASSERT_NE(buf1_cell, nullptr);
+  ASSERT_NE(inv_cell, nullptr);
+  ASSERT_NE(db_network_->staToDb(inv_cell), nullptr);
+
+  std::stringstream stream;
+  {
+    std::unique_ptr<odb::dbDatabase, decltype(&odb::dbDatabase::destroy)>
+        lef_only_db(odb::dbDatabase::create(), &odb::dbDatabase::destroy);
+    odb::dbTech* tech = odb::dbTech::create(lef_only_db.get(), "lef_only");
+    odb::dbLib* lib
+        = odb::dbLib::create(lef_only_db.get(), "lef_only_lib", tech);
+    odb::dbMaster* master = odb::dbMaster::create(lib, "BUF_X1");
+    odb::dbMTerm::create(
+        master, "A", odb::dbIoType::INPUT, odb::dbSigType::SIGNAL);
+    odb::dbMTerm::create(
+        master, "Z", odb::dbIoType::OUTPUT, odb::dbSigType::SIGNAL);
+    master->setFrozen();
+    lef_only_db->write(stream);
+  }
+
+  db_->read(stream);
+
+  EXPECT_EQ(db_network_->block(), nullptr);
+  EXPECT_EQ(db_network_->staToDb(inv_cell), nullptr);
+  EXPECT_EQ(db_network_->staToDb(inv_cell->findLibertyPort("A")), nullptr);
+
+  odb::dbMaster* new_buf1 = db_->findMaster("BUF_X1");
+  ASSERT_NE(new_buf1, nullptr);
+  EXPECT_EQ(db_network_->staToDb(buf1_cell), new_buf1);
+  EXPECT_EQ(db_network_->staToDb(buf1_cell->findLibertyPort("A")),
+            new_buf1->findMTerm("A"));
+  EXPECT_EQ(db_network_->staToDb(buf1_cell->findLibertyPort("Z")),
+            new_buf1->findMTerm("Z"));
+  EXPECT_EQ(db_network_->findLibrary(initial_lef_lib_name), nullptr);
+  EXPECT_NE(db_network_->findLibrary("lef_only_lib"), nullptr);
+}
+
+// clear() deletes the concrete libraries, so it must also drop the handles
+// into them and the block they were built from.
+TEST_F(TestDbSta, ClearResetsDbState)
+{
+  readVerilogAndSetup("TestDbSta_0.v");
+  ASSERT_NE(db_network_->block(), nullptr);
+  ASSERT_TRUE(db_network_->isLinked());
+
+  sta_->clear();
+  db_network_->clear();
+
+  EXPECT_EQ(db_network_->block(), nullptr);
+  EXPECT_FALSE(db_network_->isLinked());
 }
 
 TEST_F(TestDbSta, ActivityHelpers)
