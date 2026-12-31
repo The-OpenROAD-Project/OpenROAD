@@ -10,7 +10,6 @@
 #include <numeric>
 #include <string>
 #include <tuple>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -4320,7 +4319,7 @@ void FlexGCWorker::Impl::checkMinimumCut_within(gcPin* pin,
 
   for (const frLayerNum cut_layer : cut_layers) {
     // Deduplicate cuts found through more than one maxrect.
-    std::unordered_map<gcRect*, gcRect*> cut_to_wide;
+    std::vector<std::pair<gcRect*, gcRect*>> cuts;
     for (gcRect* wide : wide_rects) {
       std::vector<rq_box_value_t<gcRect*>> results;
       getWorkerRegionQuery().queryMaxRectangle(*wide, cut_layer, results);
@@ -4328,24 +4327,22 @@ void FlexGCWorker::Impl::checkMinimumCut_within(gcPin* pin,
         if (cut->getNet() != pin->getNet() || rectOverlapArea(wide, cut) == 0) {
           continue;
         }
-        auto it = cut_to_wide.find(cut);
-        if (it == cut_to_wide.end()) {
-          cut_to_wide.emplace(cut, wide);
+        auto it
+            = std::find_if(cuts.begin(), cuts.end(), [cut](const auto& entry) {
+                return entry.first == cut;
+              });
+        if (it == cuts.end()) {
+          cuts.emplace_back(cut, wide);
         } else if (preferWideRect(wide, it->second, cut)) {
           it->second = wide;
         }
       }
     }
-    if (cut_to_wide.empty()) {
+    if (cuts.empty()) {
       continue;
     }
 
-    std::vector<std::pair<gcRect*, gcRect*>> cuts;
-    cuts.reserve(cut_to_wide.size());
-    for (const auto& [cut, wide] : cut_to_wide) {
-      cuts.emplace_back(cut, wide);
-    }
-    std::sort(cuts.begin(), cuts.end(), [](const auto& a, const auto& b) {
+    std::ranges::sort(cuts, [](const auto& a, const auto& b) {
       const gcRect* lhs = a.first;
       const gcRect* rhs = b.first;
       if (gtl::xl(*lhs) != gtl::xl(*rhs)) {
@@ -4375,7 +4372,9 @@ void FlexGCWorker::Impl::checkMinimumCut_within(gcPin* pin,
         if (static_cast<frCoord>(gtl::xl(*cut_j) - gtl::xh(*cut_i)) >= within) {
           break;
         }
-        if (gtl::square_euclidean_distance(*cut_i, *cut_j) < within_sq) {
+        const frSquaredDistance cut_dist_sq
+            = gtl::square_euclidean_distance(*cut_i, *cut_j);
+        if (cut_dist_sq < within_sq) {
           dsu.unite(i, j);
         }
       }

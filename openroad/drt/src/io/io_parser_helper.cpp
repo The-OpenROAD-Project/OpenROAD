@@ -2,6 +2,7 @@
 // Copyright (c) 2019-2025, The OpenROAD Authors
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -1071,7 +1072,7 @@ Reach metalRuleReach(frLayer* layer,
   }
   const auto cut_size = [&](const frLayerNum cut_num) -> frCoord {
     if (cut_num < 0
-        || cut_num >= static_cast<frLayerNum>(via_overhang.size())) {
+        || static_cast<std::size_t>(cut_num) >= via_overhang.size()) {
       return 0;
     }
     const frLayer* cut_layer = tech->getLayer(cut_num);

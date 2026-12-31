@@ -575,7 +575,7 @@ class FlexGCWorker::Impl
   void checkMinimumCut_main(gcRect* rect);
   void checkMinimumCut_pin(gcPin* pin, frLayerNum layer_num);
   void checkMinimumCut_within(gcPin* pin,
-                              frLayerNum layer_num,
+                              frLayerNum layerNum,
                               frMinimumcutConstraint* con);
   void checkMinimumCut();
   void checkMetalShape_lef58Area(gcPin* pin, bool allow_patching);
