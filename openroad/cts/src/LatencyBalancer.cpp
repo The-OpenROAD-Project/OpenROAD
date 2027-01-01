@@ -251,11 +251,19 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
         if (!sink && !propagateClock(sinkIterm)) {
           continue;
         }
+        bool nestedClockSource = false;
         if (!sink) {
-          // Only propagating instances are traversed through their output net
+          // Only propagating instances are traversed through their output net.
+          // Stop at a nested SDC clock source (e.g. create_clock or
+          // create_generated_clock on a buffer/mux/ICG output), which has its
+          // own top-level builder and LatencyBalancer.
           odb::dbITerm* outTerm = sinkInst->getFirstOutput();
           if (!outTerm || !outTerm->getNet()
               || activeNets.contains(outTerm->getNet())) {
+            continue;
+          }
+          nestedClockSource = isClockSource(outTerm);
+          if (nestedClockSource && !useful_skew_) {
             continue;
           }
         }
@@ -264,6 +272,14 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
         GraphNode sinkNode = GraphNode(sinkId, sinkName, sinkIterm);
         graph_.push_back(std::move(sinkNode));
         graph_[driverId].childrenIds.push_back(sinkId);
+
+        if (nestedClockSource) {
+          // Anchor nested SDC clock sources at 0 ps in useful-skew mode so
+          // sibling useful-skew delays are not hoisted upstream onto the
+          // generated clock domain.
+          graph_[sinkId].arrival = 0.0f;
+          continue;
+        }
 
         if (!useful_skew_
             && inst2builder_.find(sinkName) != inst2builder_.end()) {
@@ -470,7 +486,7 @@ void LatencyBalancer::computeSinkArrivalRecur(
       } else {
         // not a sink, but a clock gater
         odb::dbITerm* outTerm = inst->getFirstOutput();
-        if (outTerm) {
+        if (outTerm && !isClockSource(outTerm)) {
           odb::dbNet* outNet = outTerm->getNet();
           bool propagate = propagateClock(iterm);
           if (outNet && propagate && activeNets.insert(outNet).second) {
@@ -654,7 +670,7 @@ int LatencyBalancer::backtrackCount(const std::vector<int>& dp_elements,
   return n;
 }
 
-std::vector<std::string> LatencyBalancer::computeNumberOfDelayBuffers(
+DPResult LatencyBalancer::computeNumberOfDelayBuffers(
     int64_t delayNeeded,
     int srcX,
     int srcY,
@@ -761,7 +777,7 @@ std::vector<std::string> LatencyBalancer::computeNumberOfDelayBuffers(
 
   debugPrint(
       logger_, CTS, "insertion delay", 2, "  using buffers {}", tmp.str());
-  return dpResult.buffers;
+  return dpResult;
 }
 
 std::optional<double> LatencyBalancer::usefulSkewTarget(odb::dbInst* inst) const
@@ -808,9 +824,13 @@ void LatencyBalancer::balanceLatencies(int nodeId)
   }
 
   // If it is not a leaf node compute the amount of buffers needed for its
-  // children
+  // children. Track the [minResidual, maxResidual] interval of the merged
+  // sinksInput group and target its midpoint so DP overshoot on one step
+  // cancels cleanly instead of compounding across siblings or biasing toward
+  // under-delivery.
   std::vector<odb::dbITerm*> sinksInput;
-  std::optional<int64_t> previousDlyNeeded;
+  std::optional<int64_t> minResidual;
+  std::optional<int64_t> maxResidual;
   int srcX, srcY;
   if (node->inputTerm == nullptr) {
     odb::Rect clkInputBBox = clkInput->getBBox();
@@ -846,34 +866,49 @@ void LatencyBalancer::balanceLatencies(int nodeId)
                    c->getInst()->getName());
       }
       debugPrint(logger_, CTS, "insertion delay", 2, "]");
-      ;
       debugPrint(
           logger_, CTS, "insertion delay", 2, " need {} delay", dlyNeeded);
     }
-    if (!previousDlyNeeded.has_value()) {
-      previousDlyNeeded = dlyNeeded;
+    if (!minResidual.has_value()) {
+      minResidual = dlyNeeded;
+      maxResidual = dlyNeeded;
       sinksInput.clear();
       sinksInput = std::move(children);
       continue;
     }
 
-    int64_t dlyDiff = *previousDlyNeeded - dlyNeeded;
+    const int64_t targetResidual = (*minResidual + *maxResidual) / 2;
+    const int64_t dlyDiff = targetResidual - dlyNeeded;
     debugPrint(logger_,
                CTS,
                "insertion delay",
                3,
-               " previous delay = {}",
-               *previousDlyNeeded);
+               " previous residual = [{}, {}] (target {})",
+               *minResidual,
+               *maxResidual,
+               targetResidual);
     debugPrint(logger_,
                CTS,
                "insertion delay",
                3,
                " Has a {} dly diff with previous",
                dlyDiff);
-    std::vector<std::string> buffersMaster
-        = computeNumberOfDelayBuffers(dlyDiff, srcX, srcY, sinksInput);
-    if (!buffersMaster.size()) {
+    if (dlyDiff <= 0) {
       sinksInput.insert(sinksInput.end(), children.begin(), children.end());
+      if (useful_skew_) {
+        minResidual = std::min(*minResidual, dlyNeeded);
+        maxResidual = std::max(*maxResidual, dlyNeeded);
+      }
+      continue;
+    }
+    DPResult dpResult
+        = computeNumberOfDelayBuffers(dlyDiff, srcX, srcY, sinksInput);
+    if (dpResult.buffers.empty()) {
+      sinksInput.insert(sinksInput.end(), children.begin(), children.end());
+      if (useful_skew_) {
+        minResidual = std::min(*minResidual, dlyNeeded);
+        maxResidual = std::max(*maxResidual, dlyNeeded);
+      }
       debugPrint(logger_,
                  CTS,
                  "insertion delay",
@@ -886,18 +921,26 @@ void LatencyBalancer::balanceLatencies(int nodeId)
                "insertion delay",
                2,
                " dly buffers needed: {}",
-               buffersMaster.size());
+               dpResult.buffers.size());
     odb::dbITerm* delauBuffInput
-        = insertDelayBuffers(srcX, srcY, buffersMaster, sinksInput);
+        = insertDelayBuffers(srcX, srcY, dpResult.buffers, sinksInput);
 
     sinksInput.clear();
     sinksInput = std::move(children);
     sinksInput.push_back(delauBuffInput);
 
-    previousDlyNeeded = dlyNeeded;
+    if (useful_skew_) {
+      minResidual = std::min(*minResidual - dpResult.achievedDelay, dlyNeeded);
+      maxResidual = std::max(*maxResidual - dpResult.achievedDelay, dlyNeeded);
+    } else {
+      minResidual = dlyNeeded;
+      maxResidual = dlyNeeded;
+    }
   }
 
-  node->dlyNeeded = previousDlyNeeded;
+  if (minResidual.has_value()) {
+    node->dlyNeeded = std::max<int64_t>(0, (*minResidual + *maxResidual) / 2);
+  }
 }
 
 odb::dbITerm* LatencyBalancer::insertDelayBuffers(
@@ -1019,6 +1062,17 @@ bool LatencyBalancer::propagateClock(odb::dbITerm* input)
     return inputPort->isClockGateClock() || inputPort->isLatchData();
   }
 
+  return false;
+}
+
+bool LatencyBalancer::isClockSource(odb::dbITerm* pin) const
+{
+  const sta::Pin* staPin = network_->dbToSta(pin);
+  for (sta::Mode* mode : openSta_->modes()) {
+    if (mode->sdc()->isLeafPinClock(staPin)) {
+      return true;
+    }
+  }
   return false;
 }
 

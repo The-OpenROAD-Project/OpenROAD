@@ -99,5 +99,6 @@
 [INFO CTS-0101]  Average sink wire length 34.76 um
 [INFO CTS-0102]  Path depth 2 - 2
 [INFO CTS-0207]  Dummy loads inserted 0
+[INFO CTS-0234] Repairing 1 clock gate enable net(s).
 Summary 12 / 12 (100% pass)
 pass

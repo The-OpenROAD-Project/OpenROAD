@@ -281,5 +281,111 @@ TEST(SkewLPSolver, NearClosureDoesNotConsumeHoldMargin)
   EXPECT_GE(r.t[0] - r.t[9] + 63e-12f, 50e-12f - kTol);
 }
 
+// 14. One-sided mode: a deeply violating pinned-capture (ground) edge cannot
+// improve under t ≥ 0 and must be auto-frozen so it does not pin phase-1 ε.
+// Discriminating topology: X captures two −100 ps paths and launches X→C at
+// −10 ps (with C pinned). If the unrelated −500 ps ground edge pinned ε,
+// phase-2 TNS minimization would push t_X = +100 ps and degrade X→C to −110 ps.
+TEST(SkewLPSolver, OneSidedDeepPinnedCaptureFrozenProtectsReg2Reg)
+{
+  auto opts = DefaultOptions();
+  opts.one_sided = true;
+  opts.max_skew = 200e-12f;
+  // 0,1 = pinned launches, 2 = X, 3 = pinned C, 4 = r_bad, 5 = kGround.
+  SkewLPSolver solver(6, opts);
+  solver.pinRegister(0);
+  solver.pinRegister(1);
+  solver.pinRegister(3);
+  solver.pinRegister(5);
+  solver.addSetupEdge({.i = 0, .j = 2, .slack = -100e-12f});
+  solver.addSetupEdge({.i = 1, .j = 2, .slack = -100e-12f});
+  solver.addSetupEdge({.i = 2, .j = 3, .slack = -10e-12f});
+  solver.addSetupEdge({.i = 4, .j = 5, .slack = -500e-12f});
+  auto r = solver.solve();
+  ASSERT_EQ(r.status, SkewLPSolver::Status::kSetupInfeasible);
+  ASSERT_EQ(r.t.size(), 6u);
+  // Phase 1 balances (-100, -10) to ε* = -55 ps with t_X = +45 ps, protecting
+  // X→C instead of letting TNS drive X→C to -110 ps.
+  EXPECT_NEAR(r.wns, -55e-12f, kEpsTol);
+  EXPECT_NEAR(r.t[2], 45e-12f, 2 * kEpsTol);
+  EXPECT_NEAR(r.t[4], 0.0f, kEpsTol);
+}
+
+// 15. Multi-tier pinned-capture violations: only the deeper edge (-180 ps)
+// that actually pins ε is frozen; the milder edge (-13 ps) stays unfrozen and
+// balances smoothly with the -227.5 ps reg2reg path (no cliff at slack = 0).
+TEST(SkewLPSolver, OneSidedMultiTierPinnedCaptureFreezesOnlyPinning)
+{
+  auto opts = DefaultOptions();
+  opts.one_sided = true;
+  opts.max_skew = 200e-12f;
+  // 0 = r1 (pinned), 1 = r2, 2 = r3, 3 = kGround (pinned).
+  SkewLPSolver solver(4, opts);
+  solver.pinRegister(0);
+  solver.pinRegister(3);
+  solver.addSetupEdge({.i = 0, .j = 1, .slack = -227.5e-12f});
+  solver.addSetupEdge({.i = 1, .j = 3, .slack = -13e-12f});
+  solver.addSetupEdge({.i = 2, .j = 3, .slack = -180e-12f});
+  auto r = solver.solve();
+  ASSERT_EQ(r.status, SkewLPSolver::Status::kSetupInfeasible);
+  ASSERT_EQ(r.t.size(), 4u);
+  EXPECT_NEAR(r.wns, -120.25e-12f, kEpsTol);
+  EXPECT_NEAR(r.t[1], 107.25e-12f, 2 * kEpsTol);
+  EXPECT_NEAR(r.t[2], 0.0f, kEpsTol);
+}
+
+// 16. An explicitly frozen edge with positive slack may spend its positive
+// headroom (t_i - t_j ≤ max(0, slack)) without pinning the launch register at
+// zero or driving the frozen edge negative.
+TEST(SkewLPSolver, FrozenPositiveSlackAllowsSpendingHeadroom)
+{
+  auto opts = DefaultOptions();
+  opts.one_sided = true;
+  opts.max_skew = 200e-12f;
+  SkewLPSolver solver(3, opts);
+  solver.pinRegister(0);
+  solver.pinRegister(2);
+  solver.addSetupEdge({.i = 0, .j = 1, .slack = -100e-12f});
+  solver.addSetupEdge({.i = 1, .j = 2, .slack = 150e-12f, .frozen = true});
+  auto r = solver.solve();
+  ASSERT_EQ(r.status, SkewLPSolver::Status::kOptimal);
+  ASSERT_EQ(r.t.size(), 3u);
+  EXPECT_NEAR(r.wns, 0.0f, kEpsTol);
+  EXPECT_NEAR(r.t[1], 100e-12f, 2 * kEpsTol);
+}
+
+// 17. Many distinct pinned-capture slack tiers (> 8) between the initial
+// pinned floor and the true achievable WNS must all be frozen via binary
+// search so they do not pin WNS or let Phase 2 degrade mildly negative paths.
+TEST(SkewLPSolver, OneSidedManyPinnedCaptureTiersDoNotPinWns)
+{
+  auto opts = DefaultOptions();
+  opts.one_sided = true;
+  opts.max_skew = 200e-12f;
+  // 0, 1 = pinned launchers; 2 = X (captures -100 ps, launches -10 ps to
+  // kGround); 3 = kGround (pinned); 4..15 = 12 unrelated pinned-capture
+  // launchers at -98, -96, ..., -76 ps.
+  constexpr int kNumDeepTiers = 12;
+  SkewLPSolver solver(4 + kNumDeepTiers, opts);
+  solver.pinRegister(0);
+  solver.pinRegister(1);
+  solver.pinRegister(3);
+  solver.addSetupEdge({.i = 0, .j = 2, .slack = -100e-12f});
+  solver.addSetupEdge({.i = 1, .j = 2, .slack = -100e-12f});
+  solver.addSetupEdge({.i = 2, .j = 3, .slack = -10e-12f});
+  for (int k = 0; k < kNumDeepTiers; ++k) {
+    const float slack = (-98.0f + 2.0f * k) * 1e-12f;
+    solver.addSetupEdge({.i = 4 + k, .j = 3, .slack = slack});
+  }
+  auto r = solver.solve();
+  ASSERT_EQ(r.status, SkewLPSolver::Status::kSetupInfeasible);
+  ASSERT_EQ(r.t.size(), 4u + kNumDeepTiers);
+  EXPECT_NEAR(r.wns, -55e-12f, kEpsTol);
+  EXPECT_NEAR(r.t[2], 45e-12f, 2 * kEpsTol);
+  for (int k = 0; k < kNumDeepTiers; ++k) {
+    EXPECT_NEAR(r.t[4 + k], 0.0f, kEpsTol);
+  }
+}
+
 }  // namespace
 }  // namespace rsz

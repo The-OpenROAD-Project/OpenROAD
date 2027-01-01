@@ -12,12 +12,16 @@ namespace rsz {
 // initial setup slack from STA before any latency annotation).
 // Constraint emitted: t_i - t_j + ε ≤ slack.
 //
-// `frozen` edges sit so far below the design's reported WNS that no
-// schedule can help them (e.g. clock-gating checks, which report through
-// a path group worstSlack doesn't cover). They get a pure don't-worsen
-// row (t_i − t_j ≤ 0) and are excluded from both the phase-1 ε objective
-// and the phase-2 TNS objective — otherwise one such edge drags ε
-// hundreds of ps below the real WNS and every setup row goes vacuous.
+// `frozen` edges are excluded from both the phase-1 ε objective and the
+// phase-2 TNS objective so unhelpable checks cannot drag ε hundreds of ps
+// below the real WNS and make every setup row vacuous. They get a row
+// t_i − t_j ≤ max(0, slack) so negative-slack edges are never worsened and
+// positive-slack edges are never driven negative.
+//
+// In one-sided mode (t ≥ 0), negative-slack setup edges ending at a pinned
+// capture (e.g. kGround: output port or clock-gate enable) cannot improve
+// past their initial slack; SkewLPSolver::solve() automatically freezes only
+// those lying below the achievable WNS ε*.
 struct SkewSetupEdge
 {
   int i;
@@ -93,6 +97,9 @@ class SkewLPSolver
   struct Result
   {
     Status status = Status::kSolverFailure;
+    // Achieved WNS/TNS (and kOptimal vs. kSetupInfeasible) over active
+    // non-frozen edges; in one_sided mode, auto-frozen unimprovable
+    // pinned-capture edges are excluded.
     float wns = 0.0f;      // ε* (achieved WNS slack).
     float tns = 0.0f;      // − Σ max(0, −slack_new) (achieved setup TNS).
     std::vector<float> t;  // Per-register clock-arrival schedule.
