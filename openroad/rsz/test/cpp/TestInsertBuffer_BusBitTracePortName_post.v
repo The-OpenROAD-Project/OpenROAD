@@ -34,8 +34,8 @@ module H1 (net3,
  input net3;
  input h1_in;
 
- wire n3;
  wire net1;
+ wire n3;
 
  BUF_X1 buf1 (.A(h1_in),
     .Z(n3));

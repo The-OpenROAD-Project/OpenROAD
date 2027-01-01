@@ -1,8 +1,8 @@
 module top (in);
  input in;
 
- wire net;
  wire net1;
+ wire net;
 
  BUF_X4 buf1 (.A(net1),
     .Z(net));

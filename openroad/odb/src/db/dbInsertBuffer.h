@@ -246,7 +246,9 @@ class dbInsertBuffer
                                     const dbMaster* buffer_master) const;
   dbModule* validateLoadPinsAndFindLCA(const odb::PtrSet<dbObject>& load_pins,
                                        bool loads_on_diff_nets) const;
-  void createNewFlatAndHierNets(const odb::PtrSet<dbObject>& load_pins);
+  // Creates the net of the pins that move to the other side of the buffer,
+  // with its hierarchical net in a design with hierarchy.
+  void createNewFlatAndHierNets(const odb::PtrSet<dbObject>& connected_terms);
   void rewireBufferLoadPins(const odb::PtrSet<dbObject>& load_pins);
   void setBufferAttributes(dbInst* buffer_inst);
   void validateBufferMaster() const;

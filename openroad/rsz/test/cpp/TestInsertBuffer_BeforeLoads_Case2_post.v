@@ -3,8 +3,8 @@ module top (in,
  input in;
  output out;
 
- wire net2;
  wire net1;
+ wire net2;
 
  BUF_X1 buf0 (.A(net1),
     .Z(net2));

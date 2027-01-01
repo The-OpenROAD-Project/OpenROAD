@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <tuple>
@@ -145,6 +146,273 @@ TEST(TestInsertBufferNullName, HandlesNullBaseNamesWithoutCrash)
       load_pin, buffer_master, &location, nullptr, nullptr);
   ASSERT_NE(single_buffer, nullptr);
   EXPECT_FALSE(single_buffer->getName().empty());
+}
+
+// Buffer insertion in a design with hierarchy: the net it creates gets a
+// hierarchical net in the module of the buffer.
+class InsertBufferHierNetTest : public testing::Test
+{
+ protected:
+  explicit InsertBufferHierNetTest(const bool hierarchy = true)
+      : design_(tst::Technology::kNangate45,
+                tst::getRunfilePath(
+                    "_main/openroad/odb/test/cpp/insert_buffer_hier.v"),
+                "top",
+                hierarchy),
+        block_(design_.getBlock()),
+        buffer_master_(design_.getDb()->findMaster("BUF_X1"))
+  {
+  }
+
+  dbITerm* pin(const char* inst_name, const char* pin_name) const
+  {
+    return block_->findInst(inst_name)->findITerm(pin_name);
+  }
+
+  // Every pin of a signal net is on a hierarchical net of its own module,
+  // and that net has the signal net as its flat net.
+  void expectHierNetOnEveryPin() const
+  {
+    for (dbNet* net : block_->getNets()) {
+      if (net->getSigType().isSupply()) {
+        continue;
+      }
+      for (dbITerm* iterm : net->getITerms()) {
+        const dbModNet* mod_net = iterm->getModNet();
+        ASSERT_NE(mod_net, nullptr) << iterm->getName();
+        EXPECT_EQ(mod_net->getParent(), iterm->getInst()->getModule())
+            << iterm->getName();
+        EXPECT_EQ(mod_net->findRelatedNet(), net) << iterm->getName();
+      }
+      for (dbBTerm* bterm : net->getBTerms()) {
+        const dbModNet* mod_net = bterm->getModNet();
+        ASSERT_NE(mod_net, nullptr) << bterm->getName();
+        EXPECT_EQ(mod_net->getParent(), block_->getTopModule())
+            << bterm->getName();
+        EXPECT_EQ(mod_net->findRelatedNet(), net) << bterm->getName();
+      }
+      net->checkSanityModNetConsistency();
+    }
+  }
+
+  // The net of `moved` is new, and `moved` and `buffer_pin` are on its
+  // hierarchical net in `module`.
+  void expectNewNetWithHierNet(const dbNet* original_net,
+                               const dbITerm* buffer_pin,
+                               dbNet* new_net,
+                               dbModNet* moved_mod_net,
+                               const dbModule* module) const
+  {
+    ASSERT_NE(new_net, nullptr);
+    EXPECT_NE(new_net, original_net);
+    ASSERT_NE(moved_mod_net, nullptr);
+    EXPECT_EQ(moved_mod_net->getParent(), module);
+    EXPECT_EQ(moved_mod_net->findRelatedNet(), new_net);
+    EXPECT_EQ(buffer_pin->getNet(), new_net);
+    EXPECT_EQ(buffer_pin->getModNet(), moved_mod_net);
+    EXPECT_EQ(moved_mod_net->getName(),
+              block_->getBaseName(new_net->getConstName()));
+  }
+
+  tst::LoadedDesign design_;
+  dbBlock* block_;
+  dbMaster* buffer_master_;
+};
+
+TEST_F(InsertBufferHierNetTest, DesignStartsWithAHierNetOnEveryPin)
+{
+  expectHierNetOnEveryPin();
+}
+
+TEST_F(InsertBufferHierNetTest, BeforeLoadInAChildModule)
+{
+  dbITerm* load = pin("u/c2", "A");
+  dbNet* original_net = load->getNet();
+  dbModNet* original_mod_net = load->getModNet();
+  const dbModule* child = load->getInst()->getModule();
+  ASSERT_NE(child, block_->getTopModule());
+
+  dbInst* buffer = original_net->insertBufferBeforeLoad(load, buffer_master_);
+  ASSERT_NE(buffer, nullptr);
+
+  EXPECT_EQ(buffer->getModule(), child);
+  expectNewNetWithHierNet(original_net,
+                          buffer->findITerm("Z"),
+                          load->getNet(),
+                          load->getModNet(),
+                          child);
+  EXPECT_EQ(buffer->findITerm("A")->getNet(), original_net);
+  EXPECT_EQ(buffer->findITerm("A")->getModNet(), original_mod_net);
+  EXPECT_EQ(pin("u/c3", "A")->getModNet(), original_mod_net);
+  expectHierNetOnEveryPin();
+}
+
+TEST_F(InsertBufferHierNetTest, AfterDriverInTheTopModule)
+{
+  dbITerm* driver = pin("drv", "ZN");
+  dbNet* original_net = driver->getNet();
+  dbModNet* original_mod_net = driver->getModNet();
+
+  dbInst* buffer
+      = original_net->insertBufferAfterDriver(driver, buffer_master_);
+  ASSERT_NE(buffer, nullptr);
+
+  expectNewNetWithHierNet(original_net,
+                          buffer->findITerm("A"),
+                          driver->getNet(),
+                          driver->getModNet(),
+                          block_->getTopModule());
+  EXPECT_EQ(buffer->findITerm("Z")->getNet(), original_net);
+  EXPECT_EQ(buffer->findITerm("Z")->getModNet(), original_mod_net);
+  EXPECT_EQ(pin("ld", "A")->getModNet(), original_mod_net);
+  expectHierNetOnEveryPin();
+}
+
+TEST_F(InsertBufferHierNetTest, BeforeLoadsInTheModuleOfTheBuffer)
+{
+  dbITerm* load = pin("ld", "A");
+  dbNet* original_net = load->getNet();
+
+  const PtrSet<dbObject> loads{load};
+  dbInst* buffer = original_net->insertBufferBeforeLoads(loads, buffer_master_);
+  ASSERT_NE(buffer, nullptr);
+
+  expectNewNetWithHierNet(original_net,
+                          buffer->findITerm("Z"),
+                          load->getNet(),
+                          load->getModNet(),
+                          block_->getTopModule());
+  expectHierNetOnEveryPin();
+}
+
+TEST_F(InsertBufferHierNetTest, BeforeLoadsInAChildModule)
+{
+  dbITerm* load_c2 = pin("u/c2", "A");
+  dbITerm* load_c3 = pin("u/c3", "A");
+  dbNet* original_net = load_c2->getNet();
+  const dbModule* child = load_c2->getInst()->getModule();
+
+  const PtrSet<dbObject> loads{load_c2, load_c3};
+  dbInst* buffer = original_net->insertBufferBeforeLoads(loads, buffer_master_);
+  ASSERT_NE(buffer, nullptr);
+
+  EXPECT_EQ(buffer->getModule(), child);
+  expectNewNetWithHierNet(original_net,
+                          buffer->findITerm("Z"),
+                          load_c2->getNet(),
+                          load_c2->getModNet(),
+                          child);
+  EXPECT_EQ(load_c3->getModNet(), load_c2->getModNet());
+  expectHierNetOnEveryPin();
+}
+
+TEST_F(InsertBufferHierNetTest, BeforeLoadThatIsAnOutputPort)
+{
+  dbBTerm* port = block_->findBTerm("y");
+  dbNet* original_net = port->getNet();
+
+  dbInst* buffer = original_net->insertBufferBeforeLoad(port, buffer_master_);
+  ASSERT_NE(buffer, nullptr);
+
+  dbNet* port_net = port->getNet();
+  ASSERT_NE(port_net, nullptr);
+  EXPECT_NE(port_net, original_net);
+  EXPECT_EQ(port_net->getName(), "y");
+  dbModNet* port_mod_net = port->getModNet();
+  ASSERT_NE(port_mod_net, nullptr);
+  EXPECT_EQ(port_mod_net->getName(), "y");
+  EXPECT_EQ(port_mod_net->findRelatedNet(), port_net);
+  EXPECT_EQ(buffer->findITerm("Z")->getModNet(), port_mod_net);
+  EXPECT_EQ(buffer->findITerm("A")->getNet(), original_net);
+  expectHierNetOnEveryPin();
+}
+
+TEST_F(InsertBufferHierNetTest, AfterDriverThatIsAnInputPort)
+{
+  dbBTerm* port = block_->findBTerm("a");
+  dbNet* original_net = port->getNet();
+
+  dbInst* buffer = original_net->insertBufferAfterDriver(port, buffer_master_);
+  ASSERT_NE(buffer, nullptr);
+
+  dbNet* port_net = port->getNet();
+  ASSERT_NE(port_net, nullptr);
+  EXPECT_NE(port_net, original_net);
+  EXPECT_EQ(port_net->getName(), "a");
+  dbModNet* port_mod_net = port->getModNet();
+  ASSERT_NE(port_mod_net, nullptr);
+  EXPECT_EQ(port_mod_net->findRelatedNet(), port_net);
+  EXPECT_EQ(buffer->findITerm("A")->getModNet(), port_mod_net);
+  EXPECT_EQ(buffer->findITerm("Z")->getNet(), original_net);
+  expectHierNetOnEveryPin();
+}
+
+TEST_F(InsertBufferHierNetTest, UndoRemovesTheHierNet)
+{
+  dbITerm* load = pin("u/c2", "A");
+  dbNet* original_net = load->getNet();
+  dbModNet* original_mod_net = load->getModNet();
+  const uint32_t net_count = block_->getNets().size();
+  const uint32_t mod_net_count = block_->getModNets().size();
+
+  dbDatabase::beginEco(block_);
+  ASSERT_NE(original_net->insertBufferBeforeLoad(load, buffer_master_),
+            nullptr);
+  EXPECT_EQ(block_->getModNets().size(), mod_net_count + 1);
+  dbDatabase::undoEco(block_);
+
+  EXPECT_EQ(block_->getNets().size(), net_count);
+  EXPECT_EQ(block_->getModNets().size(), mod_net_count);
+  EXPECT_EQ(load->getNet(), original_net);
+  EXPECT_EQ(load->getModNet(), original_mod_net);
+  expectHierNetOnEveryPin();
+}
+
+TEST_F(InsertBufferHierNetTest, HierarchicalConnectOfTwoUnconnectedPins)
+{
+  dbITerm* driver = pin("u/c3", "ZN");
+  dbITerm* load = pin("u/c2", "A");
+  const dbModule* child = load->getInst()->getModule();
+  load->disconnect();
+  ASSERT_EQ(driver->getNet(), nullptr);
+  ASSERT_EQ(load->getNet(), nullptr);
+
+  block_->findNet("n")->hierarchicalConnect(driver, load);
+
+  dbNet* net = driver->getNet();
+  ASSERT_NE(net, nullptr);
+  EXPECT_EQ(load->getNet(), net);
+  EXPECT_TRUE(net->isInternalTo(child));
+  dbModNet* mod_net = driver->getModNet();
+  ASSERT_NE(mod_net, nullptr);
+  EXPECT_EQ(mod_net->getParent(), child);
+  EXPECT_EQ(mod_net->findRelatedNet(), net);
+  EXPECT_EQ(load->getModNet(), mod_net);
+  expectHierNetOnEveryPin();
+}
+
+class InsertBufferFlatDesignTest : public InsertBufferHierNetTest
+{
+ protected:
+  InsertBufferFlatDesignTest() : InsertBufferHierNetTest(false) {}
+};
+
+TEST_F(InsertBufferFlatDesignTest, GetsNoHierNet)
+{
+  ASSERT_TRUE(block_->getModNets().empty());
+  dbITerm* load = pin("u/c2", "A");
+  dbITerm* driver = pin("drv", "ZN");
+  dbITerm* top_load = pin("ld", "A");
+
+  ASSERT_NE(load->getNet()->insertBufferBeforeLoad(load, buffer_master_),
+            nullptr);
+  ASSERT_NE(driver->getNet()->insertBufferAfterDriver(driver, buffer_master_),
+            nullptr);
+  const PtrSet<dbObject> loads{top_load};
+  ASSERT_NE(top_load->getNet()->insertBufferBeforeLoads(loads, buffer_master_),
+            nullptr);
+
+  EXPECT_TRUE(block_->getModNets().empty());
 }
 
 }  // namespace

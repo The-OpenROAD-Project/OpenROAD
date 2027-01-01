@@ -7,6 +7,8 @@ module top (clk,
  input in2;
  output out;
 
+ wire net2;
+ wire net1;
  wire u2z;
  wire u1z;
  wire r2q;
@@ -19,8 +21,6 @@ module top (clk,
  wire i2z;
  wire r1q;
  wire i1z;
- wire net1;
- wire net2;
 
  hier1 h1 (.in1(in1),
     .i1z(i1z),

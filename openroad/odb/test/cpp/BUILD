@@ -187,7 +187,10 @@ cc_test(
 cc_test(
     name = "TestInsertBuffer",
     srcs = ["TestInsertBuffer.cpp"],
-    data = ["insert_buffer_port_alias.v"],
+    data = [
+        "insert_buffer_hier.v",
+        "insert_buffer_port_alias.v",
+    ],
     deps = [
         "//openroad/odb/src/db",
         "//openroad/tst:db_fixture",
