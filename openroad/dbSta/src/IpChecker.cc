@@ -286,6 +286,7 @@ void IpChecker::checkLefMaster(odb::dbMaster* master)
   checkPinMinDimensions(master);
   checkPinMinArea(master);
   checkLibertyPins(master);
+  checkLibertyPinDirections(master);
   checkLibertyTimingArcs(master);
 }
 
@@ -995,6 +996,47 @@ void IpChecker::checkLibertyPins(odb::dbMaster* master)
                     mterm->getName(),
                     directionName(lef_direction),
                     directionName(liberty_direction));
+      warning_count_++;
+    }
+  }
+}
+
+// Every LEF signal pin has a valid direction in each matching library. Missing
+// cells and pins are reported by checkLibertyPins.
+void IpChecker::checkLibertyPinDirections(odb::dbMaster* master)
+{
+  if (sta_ == nullptr) {
+    return;
+  }
+
+  dbNetwork* network = sta_->getDbNetwork();
+  if (network == nullptr) {
+    return;
+  }
+
+  const std::string master_name = master->getName();
+  std::unique_ptr<LibertyLibraryIterator> libraries{
+      network->libertyLibraryIterator()};
+  const auto cells = findMatchingLibertyCells(*libraries, master_name);
+  for (const LibertyCell* cell : cells) {
+    for (odb::dbMTerm* mterm : master->getMTerms()) {
+      if (mterm->getSigType().isSupply()) {
+        continue;
+      }
+
+      const char* pin_name = mterm->getConstName();
+      const LibertyPort* port = cell->findLibertyPort(pin_name);
+      // OpenSTA leaves the direction unknown when it is missing or invalid.
+      if (port == nullptr || !port->direction()->isUnknown()) {
+        continue;
+      }
+
+      logger_->warn(utl::CHK,
+                    170,
+                    "Pin {}/{} has no valid direction in Liberty library {}",
+                    master_name,
+                    pin_name,
+                    cell->libertyLibrary()->name());
       warning_count_++;
     }
   }

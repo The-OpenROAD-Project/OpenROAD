@@ -2,7 +2,8 @@
 # Copyright (c) 2026, The OpenROAD Authors
 
 # LEF/Liberty consistency checks in check_ip: missing Liberty cells and pins,
-# pin direction and cell area mismatches, missing timing arcs, and supply pins.
+# missing pin directions, pin direction and cell area mismatches, missing
+# timing arcs, and supply pins.
 source "helpers.tcl"
 
 read_lef check_ip_liberty_pins.lef
@@ -27,6 +28,7 @@ report_check_ip lef_lib_clock_arcs
 report_check_ip lef_lib_pin_missing
 report_check_ip lef_lib_cell_missing
 report_check_ip lef_lib_direction_mismatch
+report_check_ip lef_lib_direction_missing
 report_check_ip lef_lib_area_mismatch
 report_check_ip lef_lib_no_timing
 report_check_ip lef_lib_voltage_only

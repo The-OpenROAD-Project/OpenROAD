@@ -9,3 +9,6 @@ read_liberty check_ip_liberty_pins.lib
 if { ![catch { check_ip -master lef_lib_supply_mismatch }] } {
   error "Expected supply mismatches in the second library"
 }
+if { ![catch { check_ip -master lef_lib_direction_missing }] } {
+  error "Expected a missing direction in the second library"
+}
