@@ -164,44 +164,39 @@ std::vector<int> findNodesWithIntersection(const GraphNodes& graph_nodes,
 
 void wiresToPolygonSetMap(
     odb::dbWire* wires,
-    odb::PtrMap<odb::dbTechLayer, PolygonSet>& set_by_layer)
+    odb::PtrMap<odb::dbTechLayer, PolygonSetData>& set_by_layer)
 {
-  using gtl::operators::operator+=;
-
   odb::dbShape shape;
   odb::dbWireShapeItr shapes_it;
   std::vector<odb::dbShape> via_boxes;
 
-  // Add information on polygon sets
+  // Collect rectangles per layer and defer polygon merging until extraction.
   for (shapes_it.begin(wires); shapes_it.next(shape);) {
-    odb::dbTechLayer* layer;
-
-    // Get rect of the wire
-    odb::Rect wire_rect = shape.getBox();
-
     if (shape.isVia()) {
-      // Get three polygon upper_cut - via - lower_cut
+      // Get three rectangles: upper_cut - via - lower_cut
       odb::dbShape::getViaBoxes(shape, via_boxes);
       for (const odb::dbShape& box : via_boxes) {
-        layer = box.getTechLayer();
-        odb::Rect via_rect = box.getBox();
-        Polygon via_pol = rectToPolygon(via_rect);
-        set_by_layer[layer] += via_pol;
+        odb::dbTechLayer* layer = box.getTechLayer();
+        const odb::Rect via_rect = box.getBox();
+        set_by_layer[layer].insert(gtl::construct<GtlRect>(via_rect.xMin(),
+                                                           via_rect.yMin(),
+                                                           via_rect.xMax(),
+                                                           via_rect.yMax()));
       }
     } else {
-      layer = shape.getTechLayer();
-      // polygon set is used to join polygon on same layer with intersection
-      Polygon wire_pol = rectToPolygon(wire_rect);
-      set_by_layer[layer] += wire_pol;
+      odb::dbTechLayer* layer = shape.getTechLayer();
+      const odb::Rect wire_rect = shape.getBox();
+      set_by_layer[layer].insert(gtl::construct<GtlRect>(wire_rect.xMin(),
+                                                         wire_rect.yMin(),
+                                                         wire_rect.xMax(),
+                                                         wire_rect.yMax()));
     }
   }
 }
 
 void addPinShapes(odb::dbNet* db_net,
-                  odb::PtrMap<odb::dbTechLayer, PolygonSet>& set_by_layer)
+                  odb::PtrMap<odb::dbTechLayer, PolygonSetData>& set_by_layer)
 {
-  using gtl::operators::operator+=;
-
   for (odb::dbITerm* iterm : db_net->getITerms()) {
     odb::dbMTerm* mterm = iterm->getMTerm();
     const bool is_block = mterm->getMaster()->getType().isBlock();
@@ -227,7 +222,11 @@ void addPinShapes(odb::dbNet* db_net,
         }
         odb::Rect pin_rect = box->getBox();
         transform.apply(pin_rect);
-        set_by_layer[tech_layer] += rectToPolygon(pin_rect);
+        set_by_layer[tech_layer].insert(
+            gtl::construct<GtlRect>(pin_rect.xMin(),
+                                    pin_rect.yMin(),
+                                    pin_rect.xMax(),
+                                    pin_rect.yMax()));
       }
     }
   }
