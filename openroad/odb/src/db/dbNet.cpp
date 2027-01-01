@@ -2637,50 +2637,26 @@ void dbNet::checkSanityModNetConsistency() const
   }
 
   if (related_modnets.empty()) {
-    // 1.0. A net with no dbModNet has to keep its pins in one module.  The
-    // hierarchical netlist has no port for it, so there a pin in another
-    // module is not connected to the rest.  Supply nets are connected
-    // globally and are exempt.
-    if (getSigType().isSupply()) {
+    // 1.0. In a design with hierarchy a net with pins has a dbModNet.  The
+    // hierarchical netlist does not have the net otherwise.  Supply nets are
+    // connected globally and are exempt.
+    if (getSigType().isSupply() || !getDb()->hasHierarchy()) {
       return;
     }
-    dbModule* top_module = getBlock()->getTopModule();
-    dbModule* first_module = nullptr;
     std::string first_pin;
-    auto sameModule = [&](dbModule* module, const std::string& pin) {
-      if (module == nullptr) {
-        module = top_module;
-      }
-      if (first_module == nullptr) {
-        first_module = module;
-        first_pin = pin;
-        return true;
-      }
-      if (module == first_module) {
-        return true;
-      }
-      logger->warn(utl::ODB,
-                   576,
-                   "SanityCheck: dbNet '{}' has no dbModNet and connects pins "
-                   "in different modules: '{}' in module '{}' and '{}' in "
-                   "module '{}'.",
-                   getName(),
-                   first_pin,
-                   first_module->getName(),
-                   pin,
-                   module->getName());
-      return false;
-    };
-    for (dbBTerm* bterm : getBTerms()) {
-      if (!sameModule(top_module, bterm->getName())) {
-        return;
-      }
+    if (!getITerms().empty()) {
+      first_pin = (*getITerms().begin())->getName();
+    } else if (!getBTerms().empty()) {
+      first_pin = (*getBTerms().begin())->getName();
+    } else {
+      return;
     }
-    for (dbITerm* iterm : getITerms()) {
-      if (!sameModule(iterm->getInst()->getModule(), iterm->getName())) {
-        return;
-      }
-    }
+    logger->warn(utl::ODB,
+                 583,
+                 "SanityCheck: dbNet '{}' has pins and no dbModNet.  Its "
+                 "first pin is '{}'.",
+                 getName(),
+                 first_pin);
     return;
   }
 
