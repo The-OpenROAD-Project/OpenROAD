@@ -437,7 +437,7 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
     // Unbuffered, the load deviation passes through to the parent.
     option.in_cap_sigma = load_sigma;
     option.skew = sensitivity(unbuffered, nullptr, 0, unbuffered_slew);
-    options.push_back(option);
+    options.push_back(std::move(option));
   }
 
   for (sta::LibertyCell* master : buffers_) {
@@ -482,7 +482,7 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
       // With tail placement the parent also drives the lead wire.
       option.span_dbu = span;
       option.skew = sensitivity(plan, master, count, slew);
-      options.push_back(option);
+      options.push_back(std::move(option));
     }
   }
 
