@@ -4,6 +4,9 @@
 	"timing__fmax__clock:vclk_core_clock": 8.41216e+09,
 	"timing__fmax": 3.33565e+09,
 	"vclk_only__timing__fmax__clock:vclk_core_clock": 8.41216e+09,
-	"vclk_only__timing__fmax": 8.41216e+09
+	"vclk_only__timing__fmax": 8.41216e+09,
+	"flow__warnings__count": 0,
+	"flow__errors__count": 0,
+	"flow__warnings__type_count": 0
 }
 

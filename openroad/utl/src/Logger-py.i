@@ -45,6 +45,7 @@ using namespace utl;
 
 %include "../../Exception-py.i"
 %include "stdint.i"
+%include <std_string.i>
 
 %ignore utl::Logger::progress;
 %ignore utl::Logger::swapProgress;

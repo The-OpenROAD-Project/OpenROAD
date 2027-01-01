@@ -99,6 +99,7 @@ cc_library(
         "@boost.geometry",
         "@boost.iostreams",
         "@boost.iterator",
+        "@boost.json",
         "@boost.random",
         "@boost.tokenizer",
         "@fmt",
