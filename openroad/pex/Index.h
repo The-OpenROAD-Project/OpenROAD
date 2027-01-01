@@ -11,11 +11,11 @@
 #include <utility>
 #include <vector>
 
-#include "Surroundings.h"
-#include "Tracks.h"
 #include "boost/geometry/index/rtree.hpp"
 #include "odb/geom.h"
 #include "odb/geom_boost.h"  // IWYU pragma: keep
+#include "openroad/pex/Surroundings.h"
+#include "openroad/pex/Tracks.h"
 
 namespace pex {
 

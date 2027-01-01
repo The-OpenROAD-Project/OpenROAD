@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "CoverMap.h"
+#include "openroad/pex/CoverMap.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 
-#include "Model.h"
-#include "Patterns.h"
 #include "fsv/Stack.h"
+#include "openroad/pex/Model.h"
+#include "openroad/pex/Patterns.h"
 
 namespace pex {
 

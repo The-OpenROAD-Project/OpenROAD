@@ -8,7 +8,7 @@
 #include <iosfwd>
 #include <string>
 
-#include "Model.h"
+#include "openroad/pex/Model.h"
 
 namespace pex {
 

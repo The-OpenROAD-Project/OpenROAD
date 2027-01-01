@@ -106,6 +106,7 @@ cc_library(
         "//openroad/odb/src/wireNormalizer",
         "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "@zlib",
     ],
 )
 

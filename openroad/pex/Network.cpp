@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "Network.h"
+#include "openroad/pex/Network.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -13,11 +13,11 @@
 #include <utility>
 #include <vector>
 
-#include "Resistance.h"
 #include "odb/db.h"
 #include "odb/dbShape.h"
 #include "odb/dbWireCodec.h"
 #include "odb/geom.h"
+#include "openroad/pex/Resistance.h"
 
 namespace pex {
 

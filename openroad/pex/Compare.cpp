@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "Compare.h"
+#include "openroad/pex/Compare.h"
 
 #include <algorithm>
 #include <cassert>

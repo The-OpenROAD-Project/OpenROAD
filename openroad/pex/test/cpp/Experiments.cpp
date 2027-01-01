@@ -91,11 +91,6 @@
 #include <utility>
 #include <vector>
 
-#include "CoverMap.h"
-#include "Model.h"
-#include "ModelBuilder.h"
-#include "ModelJson.h"
-#include "Patterns.h"
 #include "fsv/Geometry.h"
 #include "fsv/Itf.h"
 #include "fsv/NetWindow.h"
@@ -106,8 +101,13 @@
 #include "odb/dbTypes.h"
 #include "odb/defin.h"
 #include "odb/lefin.h"
-#include "openroad/pex/src/Evaluator.h"
-#include "pex/ExtractOptions.h"
+#include "openroad/pex/CoverMap.h"
+#include "openroad/pex/Evaluator.h"
+#include "openroad/pex/ExtractOptions.h"
+#include "openroad/pex/Model.h"
+#include "openroad/pex/ModelBuilder.h"
+#include "openroad/pex/ModelJson.h"
+#include "openroad/pex/Patterns.h"
 #include "utl/Logger.h"
 
 namespace {

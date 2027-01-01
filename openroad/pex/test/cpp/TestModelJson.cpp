@@ -10,9 +10,9 @@
 #include <utility>
 #include <vector>
 
-#include "Model.h"
-#include "ModelJson.h"
 #include "gtest/gtest.h"
+#include "openroad/pex/Model.h"
+#include "openroad/pex/ModelJson.h"
 
 namespace pex {
 namespace {
