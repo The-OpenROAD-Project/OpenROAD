@@ -137,6 +137,7 @@ class LatencyBalancer
       const std::vector<odb::dbITerm*>& sinksInput);
   bool propagateClock(odb::dbITerm* input);
   bool isSink(odb::dbITerm* iterm);
+  bool isFrozenClockNet(odb::dbNet* net) const;
 
   void showGraph();
 

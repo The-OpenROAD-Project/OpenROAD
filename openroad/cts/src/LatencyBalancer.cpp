@@ -821,14 +821,46 @@ void LatencyBalancer::balanceLatencies(int nodeId)
   }
 
   std::map<int64_t, std::vector<odb::dbITerm*>> delayNeeded2Childern;
+  std::optional<int64_t> minChildDly;
+  std::optional<int64_t> minDontTouchDly;
   for (int child : node->childrenIds) {
     balanceLatencies(child);
     if (!graph_[child].dlyNeeded.has_value()) {
       continue;
     }
 
-    delayNeeded2Childern[*graph_[child].dlyNeeded].push_back(
-        graph_[child].inputTerm);
+    const int64_t childDly = *graph_[child].dlyNeeded;
+    minChildDly
+        = minChildDly.has_value() ? std::min(*minChildDly, childDly) : childDly;
+
+    odb::dbITerm* childTerm = graph_[child].inputTerm;
+    if (childTerm != nullptr && !childTerm->getInst()->isDoNotTouch()) {
+      delayNeeded2Childern[childDly].push_back(childTerm);
+    } else {
+      minDontTouchDly = minDontTouchDly.has_value()
+                            ? std::min(*minDontTouchDly, childDly)
+                            : childDly;
+    }
+  }
+
+  odb::dbNet* driverNet = nullptr;
+  if (nodeId == 0 || node->inputTerm == nullptr) {
+    driverNet = root_->getTopInputNet();
+  } else if (odb::dbITerm* outTerm
+             = node->inputTerm->getInst()->getFirstOutput()) {
+    driverNet = outTerm->getNet();
+  }
+  if (isFrozenClockNet(driverNet)) {
+    node->dlyNeeded = minChildDly;
+    return;
+  }
+
+  // Keep a dont_touch child at the lowest delay as a fixed timing anchor so
+  // movable siblings still balance against it without splitting higher chains.
+  if (minDontTouchDly.has_value()
+      && (delayNeeded2Childern.empty()
+          || *minDontTouchDly < delayNeeded2Childern.begin()->first)) {
+    delayNeeded2Childern[*minDontTouchDly];
   }
 
   // If the children need a different amount of buffers insert this difference
@@ -850,7 +882,7 @@ void LatencyBalancer::balanceLatencies(int nodeId)
       debugPrint(
           logger_, CTS, "insertion delay", 2, " need {} delay", dlyNeeded);
     }
-    if (!previousDlyNeeded.has_value()) {
+    if (!previousDlyNeeded.has_value() || sinksInput.empty()) {
       previousDlyNeeded = dlyNeeded;
       sinksInput.clear();
       sinksInput = std::move(children);
@@ -1042,6 +1074,16 @@ bool LatencyBalancer::isSink(odb::dbITerm* iterm)
   }
 
   return false;
+}
+
+bool LatencyBalancer::isFrozenClockNet(odb::dbNet* net) const
+{
+  if (net == nullptr) {
+    return true;
+  }
+  const std::vector<odb::dbNet*> skipNets = options_->getSkipNets();
+  return net->isDoNotTouch() || net->isSpecial()
+         || std::ranges::find(skipNets, net) != skipNets.end();
 }
 
 void LatencyBalancer::showGraph()

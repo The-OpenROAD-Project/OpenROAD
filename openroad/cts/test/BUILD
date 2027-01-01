@@ -84,6 +84,8 @@ PASSFAIL_TESTS = [
     "multi_output_clock_root",
     "multi_scene_char",
     "undriven_clock_root",
+    "useful_skew_dont_touch",
+    "useful_skew_skip_nets",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -308,6 +310,12 @@ filegroup(
             "useful_skew": [
                 "array_tile_ins_delay.lef",
                 "array_tile_ins_delay.lib",
+            ],
+            "useful_skew_dont_touch": [
+                "useful_skew_clock_gate.def",
+            ],
+            "useful_skew_skip_nets": [
+                "useful_skew_clock_gate.def",
             ],
             "virtual_clock_latency": [
                 "16sinks.def",
