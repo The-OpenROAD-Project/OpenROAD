@@ -1214,7 +1214,9 @@ void EstimateParasitics::resetParasitics(const int threads)
       auto& missing = missing_drvrs[omp_get_thread_num()];
       for (odb::dbITerm* iterm : inst->getITerms()) {
         const sta::Pin* pin = db_network_->dbToSta(iterm);
-        if (iterm->getNet() && network_->isDriver(pin) && is_missing(pin)) {
+        // Empty the entry of a disconnected driver too: STA does so only for
+        // the first driver of its net.
+        if (network_->isDriver(pin) && is_missing(pin) && iterm->getNet()) {
           missing.push_back(pin);
         }
       }

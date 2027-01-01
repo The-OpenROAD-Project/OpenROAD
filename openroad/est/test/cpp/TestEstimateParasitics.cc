@@ -767,19 +767,23 @@ TEST_F(TestEstimateParasitics, RepeatedEstimateMatchesNewParasitics)
 {
   setupPlacedBufferChain();
 
-  // The pi model and load delays of every driver pin. A driver without a pi
-  // model is left out.
+  // A second driver on a net.
+  odb::dbInst* second_drvr
+      = odb::dbInst::create(block_, db_->findMaster("BUF_X1"), "second_drvr");
+  second_drvr->setLocation(5000, 20000);
+  second_drvr->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  second_drvr->findITerm("A")->connect(block_->findNet("par_net_5"));
+  second_drvr->findITerm("Z")->connect(block_->findNet("par_net_10"));
+
+  // The pi model and load delays of every driver pin, connected or not. A
+  // driver without a pi model is left out.
   auto estimate = [&](const int threads) {
     sta_->setThreadCount(threads);
     ep_.estimateParasitics(ParasiticsSrc::kPlacement);
     sta::Parasitics* par
         = sta_->scenes().front()->parasitics(sta::MinMax::max());
     std::map<std::string, std::vector<float>> models;
-    for (odb::dbNet* net : block_->getNets()) {
-      const sta::Pin* drvr = db_network_->dbToSta(net->getFirstDriverTerm());
-      if (drvr == nullptr) {
-        continue;
-      }
+    auto add_model = [&](const sta::Pin* drvr, odb::dbNet* net) {
       for (const sta::MinMax* min_max : sta::MinMax::range()) {
         for (const sta::RiseFall* rf : sta::RiseFall::range()) {
           sta::Parasitic* pi = par->findPiElmore(drvr, rf, min_max);
@@ -790,6 +794,9 @@ TEST_F(TestEstimateParasitics, RepeatedEstimateMatchesNewParasitics)
           par->piModel(pi, c2, rpi, c1);
           auto& model = models[db_network_->pathName(drvr)];
           model.insert(model.end(), {c2, rpi, c1});
+          if (net == nullptr) {
+            continue;
+          }
           for (odb::dbITerm* load : net->getITerms()) {
             float elmore = -1.0;
             bool exists = false;
@@ -798,6 +805,14 @@ TEST_F(TestEstimateParasitics, RepeatedEstimateMatchesNewParasitics)
           }
         }
       }
+    };
+    for (odb::dbInst* inst : block_->getInsts()) {
+      for (odb::dbITerm* iterm : inst->getITerms()) {
+        add_model(db_network_->dbToSta(iterm), iterm->getNet());
+      }
+    }
+    for (odb::dbBTerm* bterm : block_->getBTerms()) {
+      add_model(db_network_->dbToSta(bterm), bterm->getNet());
     }
     return models;
   };
@@ -824,6 +839,10 @@ TEST_F(TestEstimateParasitics, RepeatedEstimateMatchesNewParasitics)
   new_drvr->findITerm("Z")->connect(old_net);
   // A net without loads.
   odb::dbInst::destroy(block_->findInst("par_buf_47"));
+  // A driver without a net, which was not the first one of its net.
+  odb::dbITerm* loose_drvr = block_->findInst("par_buf_10")->findITerm("Z");
+  ASSERT_NE(loose_drvr->getNet()->getFirstDriverTerm(), loose_drvr);
+  loose_drvr->disconnect();
 
   const auto repeated = estimate(4);
   EXPECT_EQ(sta_->scenes().front()->parasitics(sta::MinMax::max()), store)
@@ -834,6 +853,8 @@ TEST_F(TestEstimateParasitics, RepeatedEstimateMatchesNewParasitics)
   const auto fresh = estimate(4);
   EXPECT_NE(before, fresh) << "the edits changed nothing";
   EXPECT_TRUE(before.contains("d"));
+  EXPECT_TRUE(before.contains("par_buf_10/Z"));
+  EXPECT_FALSE(fresh.contains("par_buf_10/Z"));
   EXPECT_FALSE(fresh.contains("d"));
   EXPECT_TRUE(fresh.contains("new_drvr/Z"));
   EXPECT_EQ(repeated, fresh);
