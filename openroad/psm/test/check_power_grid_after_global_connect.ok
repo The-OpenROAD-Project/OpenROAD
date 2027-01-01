@@ -1,0 +1,26 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0227] LEF file: Nangate45_data/fakeram45_64x32.lef, created 1 library cells
+[INFO ODB-0128] Design: RocketTile
+[INFO ODB-0130]     Created 269 pins.
+[INFO ODB-0131]     Created 547 components and 1304 component-terminals.
+[INFO ODB-0132]     Created 2 special nets and 547 connections.
+[INFO ODB-0133]     Created 269 nets and 0 connections.
+[INFO PSM-0040] All shapes on net VDD are connected.
+[WARNING PSM-0038] Unconnected shape on net VDD at (43.540um, 51.400um) - (43.820um, 104.600um), layer: metal4.
+[WARNING PSM-0038] Unconnected shape on net VDD at (45.780um, 51.400um) - (46.060um, 104.600um), layer: metal4.
+[WARNING PSM-0038] Unconnected shape on net VDD at (48.020um, 51.400um) - (48.300um, 104.600um), layer: metal4.
+[WARNING PSM-0038] Unconnected shape on net VDD at (50.260um, 51.400um) - (50.540um, 104.600um), layer: metal4.
+[WARNING PSM-0038] Unconnected shape on net VDD at (52.500um, 51.400um) - (52.780um, 104.600um), layer: metal4.
+[WARNING PSM-0038] Unconnected shape on net VDD at (54.740um, 51.400um) - (55.020um, 104.600um), layer: metal4.
+[WARNING PSM-0038] Unconnected shape on net VDD at (56.980um, 51.400um) - (57.260um, 104.600um), layer: metal4.
+[WARNING PSM-0038] Unconnected shape on net VDD at (145.180um, 51.400um) - (145.460um, 104.600um), layer: metal4.
+[WARNING PSM-0038] Unconnected shape on net VDD at (147.420um, 51.400um) - (147.700um, 104.600um), layer: metal4.
+[WARNING PSM-0038] Unconnected shape on net VDD at (149.660um, 51.400um) - (149.940um, 104.600um), layer: metal4.
+[WARNING PSM-0038] Unconnected shape on net VDD at (151.900um, 51.400um) - (152.180um, 104.600um), layer: metal4.
+[WARNING PSM-0038] Unconnected shape on net VDD at (154.140um, 51.400um) - (154.420um, 104.600um), layer: metal4.
+[WARNING PSM-0038] Unconnected shape on net VDD at (156.380um, 51.400um) - (156.660um, 104.600um), layer: metal4.
+[WARNING PSM-0038] Unconnected shape on net VDD at (158.620um, 51.400um) - (158.900um, 104.600um), layer: metal4.
+[WARNING PSM-0039] Unconnected instance frontend.icache.data_arrays_0.data_arrays_0_0_ext.mem/VDD at location (50.400um, 78.000um).
+[WARNING PSM-0039] Unconnected instance dcache.data.data_arrays_0.data_arrays_0_ext.mem/VDD at location (152.040um, 78.000um).
+[ERROR PSM-0069] Check connectivity failed on VDD.
+PSM-0069

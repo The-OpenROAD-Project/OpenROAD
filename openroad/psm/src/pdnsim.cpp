@@ -429,13 +429,86 @@ void PDNSim::clearSolutions(sta::Scene* corner)
   }
 }
 
+void PDNSim::invalidateITerm(odb::dbITerm* iterm, odb::dbNet* net)
+{
+  const odb::dbBlock* block = iterm->getInst()->getBlock();
+  const odb::dbSigType sig_type = iterm->getSigType();
+  auto affects_net = [block, net, sig_type](odb::dbNet* solved_net) {
+    // A solved net is affected when the pin connects to/from it, or when a
+    // same-block pin of the same supply type connects to/from another net
+    // (changing the abutment exemption in IRSolver::checkShorts).
+    return solved_net == net
+           || (solved_net->getBlock() == block
+               && sig_type == solved_net->getSigType());
+  };
+
+  for (auto it = solvers_.begin(); it != solvers_.end();) {
+    if (affects_net(it->first)) {
+      it = solvers_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+
+  for (auto it = assembly_solvers_.begin(); it != assembly_solvers_.end();) {
+    bool affected = false;
+    for (const auto& [scene, solver] : it->second) {
+      for (odb::dbNet* local_net : solver->getNetwork()->getNets()) {
+        if (affects_net(local_net)) {
+          affected = true;
+          break;
+        }
+      }
+      if (affected) {
+        break;
+      }
+    }
+    if (affected) {
+      it = assembly_solvers_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
+void PDNSim::inDbInstDestroy(odb::dbInst* inst)
+{
+  user_powers_.erase(inst);
+  clearSolvers();
+}
+
+void PDNSim::inDbInstPlacementStatusBefore(odb::dbInst*,
+                                           const odb::dbPlacementStatus&)
+{
+  clearSolvers();
+}
+
+void PDNSim::inDbInstSwapMasterAfter(odb::dbInst*)
+{
+  clearSolvers();
+}
+
 void PDNSim::inDbPostMoveInst(odb::dbInst*)
 {
   clearSolvers();
 }
 
-void PDNSim::inDbNetDestroy(odb::dbNet*)
+void PDNSim::inDbITermPostConnect(odb::dbITerm* iterm)
 {
+  invalidateITerm(iterm, iterm->getNet());
+}
+
+void PDNSim::inDbITermPostDisconnect(odb::dbITerm* iterm, odb::dbNet* net)
+{
+  invalidateITerm(iterm, net);
+}
+
+void PDNSim::inDbNetDestroy(odb::dbNet* net)
+{
+  user_voltages_.erase(net);
+  if (last_net_ == net) {
+    last_net_ = nullptr;
+  }
   clearSolvers();
 }
 
@@ -469,6 +542,12 @@ void PDNSim::inDbBPinDestroy(odb::dbBPin*)
   clearSolvers();
 }
 
+void PDNSim::inDbBPinPlacementStatusBefore(odb::dbBPin*,
+                                           const odb::dbPlacementStatus&)
+{
+  clearSolvers();
+}
+
 void PDNSim::inDbSWireAddSBox(odb::dbSBox*)
 {
   clearSolvers();
@@ -485,6 +564,41 @@ void PDNSim::inDbSWirePostDestroySBoxes(odb::dbSWire*)
 }
 
 void PDNSim::inDbFillCreate(odb::dbFill*)
+{
+  clearSolvers();
+}
+
+void PDNSim::inDbObstructionCreate(odb::dbObstruction*)
+{
+  clearSolvers();
+}
+
+void PDNSim::inDbObstructionDestroy(odb::dbObstruction*)
+{
+  clearSolvers();
+}
+
+void PDNSim::inDbWireDestroy(odb::dbWire*)
+{
+  clearSolvers();
+}
+
+void PDNSim::inDbWirePostModify(odb::dbWire*)
+{
+  clearSolvers();
+}
+
+void PDNSim::inDbWirePostAttach(odb::dbWire*)
+{
+  clearSolvers();
+}
+
+void PDNSim::inDbWirePostDetach(odb::dbWire*, odb::dbNet*)
+{
+  clearSolvers();
+}
+
+void PDNSim::inDbWirePostAppend(odb::dbWire*, odb::dbWire*)
 {
   clearSolvers();
 }
