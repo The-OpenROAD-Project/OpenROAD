@@ -13,20 +13,26 @@ module scan_hier (clock,
  input scan_in_0;
  output scan_out_0;
 
- wire mid;
- wire last_1;
+ wire last_5;
+ wire Q_4;
  wire last;
+ wire mid_2;
+ wire Q;
+ wire mid;
  wire top_q;
 
- bank_a u_a (.last_3(last),
-    .mid(mid),
-    .last(last_1),
+ bank_a u_a (.mid_8(mid),
+    .last_6(last),
+    .last(last_5),
+    .Q_3(Q_4),
+    .mid(mid_2),
     .scan_enable_0(scan_enable_0),
     .clock(clock),
     .d(top_q),
     .q(out1));
- bank_b u_b (.mid_2(mid),
+ bank_b u_b (.Q_7(Q),
     .last(last),
+    .mid(mid),
     .scan_enable_0(scan_enable_0),
     .clock(clock),
     .d(top_q),
@@ -36,18 +42,27 @@ module scan_hier (clock,
     .SCD(scan_in_0),
     .SCE(scan_enable_0),
     .CLK(clock));
- assign scan_out_0 = last_1;
+ sky130_fd_sc_hd__sdfxtp_1 w_open (.D(in1),
+    .Q(Q),
+    .SCD(Q_4),
+    .SCE(scan_enable_0),
+    .CLK(clock));
+ assign scan_out_0 = last_5;
 endmodule
-module bank_a (last_3,
-    mid,
+module bank_a (mid_8,
+    last_6,
     last,
+    Q_3,
+    mid,
     scan_enable_0,
     clock,
     d,
     q);
- input last_3;
- output mid;
+ input mid_8;
+ input last_6;
  output last;
+ output Q_3;
+ output mid;
  input scan_enable_0;
  input clock;
  input d;
@@ -56,40 +71,46 @@ module bank_a (last_3,
 
  sky130_fd_sc_hd__sdfxtp_1 ff_a1 (.D(d),
     .Q(mid),
-    .SCD(d),
+    .SCD(mid_8),
     .SCE(scan_enable_0),
     .CLK(clock));
  sky130_fd_sc_hd__sdfxtp_1 ff_a2 (.D(mid),
     .Q(last),
-    .SCD(last_3),
+    .SCD(mid),
+    .SCE(scan_enable_0),
+    .CLK(clock));
+ sky130_fd_sc_hd__sdfxtp_1 ff_a3 (.D(mid),
+    .Q(Q_3),
+    .SCD(last_6),
     .SCE(scan_enable_0),
     .CLK(clock));
  sky130_fd_sc_hd__inv_1 inv_a (.A(last),
     .Y(q));
 endmodule
-module bank_b (mid_2,
+module bank_b (Q_7,
     last,
+    mid,
     scan_enable_0,
     clock,
     d,
     q);
- input mid_2;
+ input Q_7;
  output last;
+ output mid;
  input scan_enable_0;
  input clock;
  input d;
  output q;
 
- wire mid;
 
  sky130_fd_sc_hd__sdfxtp_1 ff_b1 (.D(d),
     .Q(mid),
-    .SCD(mid_2),
+    .SCD(Q_7),
     .SCE(scan_enable_0),
     .CLK(clock));
  sky130_fd_sc_hd__sdfxtp_1 ff_b2 (.D(mid),
     .Q(last),
-    .SCD(mid),
+    .SCD(d),
     .SCE(scan_enable_0),
     .CLK(clock));
  sky130_fd_sc_hd__inv_1 inv_b (.A(last),

@@ -14,6 +14,7 @@ module scan_hier (clock,
  output scan_out_0;
 
  wire mid_2;
+ wire Q;
  wire mid;
  wire top_q;
 
@@ -30,6 +31,11 @@ module scan_hier (clock,
     .q(out2));
  sky130_fd_sc_hd__sdfxtp_1 w_ff (.D(in1),
     .Q(top_q),
+    .SCD(Q),
+    .SCE(scan_enable_0),
+    .CLK(clock));
+ sky130_fd_sc_hd__sdfxtp_1 w_open (.D(in1),
+    .Q(Q),
     .SCD(scan_in_0),
     .SCE(scan_enable_0),
     .CLK(clock));
@@ -48,6 +54,7 @@ module bank_a (mid,
  input d;
  output q;
 
+ wire Q;
  wire last;
 
  sky130_fd_sc_hd__sdfxtp_1 ff_a1 (.D(d),
@@ -57,6 +64,11 @@ module bank_a (mid,
     .CLK(clock));
  sky130_fd_sc_hd__sdfxtp_1 ff_a2 (.D(mid),
     .Q(last),
+    .SCD(Q),
+    .SCE(scan_enable_0),
+    .CLK(clock));
+ sky130_fd_sc_hd__sdfxtp_1 ff_a3 (.D(mid),
+    .Q(Q),
     .SCD(mid_1),
     .SCE(scan_enable_0),
     .CLK(clock));

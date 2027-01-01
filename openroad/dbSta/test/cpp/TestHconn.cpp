@@ -1367,6 +1367,35 @@ TEST_F(TestHconn, OdbConnectInOneModuleMakesTheHierNetOfAFlatOnlyNet)
   EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
 }
 
+TEST_F(TestHconn, OdbConnectInOneModuleNamesTheFlatNetAfterItsNewHierNet)
+{
+  // The net of the driver has no hierarchical net, and a name that is not
+  // the hierarchical name of a net of the module.  The flat net takes the
+  // name of the hierarchical net that it gets.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbInst* source = dbInst::create(
+      block_, inv, "inv1_mod_inst/pin_source", false, inv1_mod_master_);
+  dbInst* load = dbInst::create(
+      block_, inv, "inv1_mod_inst/pin_load", false, inv1_mod_master_);
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbITerm* load_pin = load->findITerm("A");
+  dbNet* flat_net = dbNet::create(block_, "inv1_mod_inst/pin_source/ZN");
+  source_pin->connect(flat_net);
+  load_pin->connect(flat_net);
+  ASSERT_EQ(source_pin->getModNet(), nullptr);
+
+  flat_net->hierarchicalConnect(source_pin, load_pin, flat_net->getConstName());
+
+  dbModNet* hier_net = source_pin->getModNet();
+  ASSERT_NE(hier_net, nullptr);
+  EXPECT_EQ(load_pin->getModNet(), hier_net);
+  EXPECT_EQ(flat_net->getName(), hier_net->getHierarchicalName());
+  EXPECT_FALSE(flat_net->hasNameCollision());
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
 TEST_F(TestHconn, OdbConnectPortToTopPinMakesTheHierNetOfAFlatOnlyNet)
 {
   // A new design port drives a pin in the top module.  The net of the port

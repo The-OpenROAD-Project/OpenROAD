@@ -148,6 +148,10 @@ class dbInsertBuffer
   void connect(dbObject* obj, dbNet* net);
   void connect(dbObject* obj, dbModNet* net);
   void ensureFlatNetConnection(dbObject* driver, dbObject* load);
+  // Gives the flat net of the driver the name of the hierarchical net of
+  // the driver, or of the load, unless it has the name of a hierarchical
+  // net that one of its pins is on.
+  void matchFlatNetName(dbObject* driver, dbObject* load);
   void connectSameModule(dbObject* driver, dbObject* load);
   // The leaf pins that the net inside the module of mod_pin leads to.
   void leafTermsBelow(const dbModITerm* mod_pin,

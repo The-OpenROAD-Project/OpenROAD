@@ -1160,40 +1160,35 @@ void dbInsertBuffer::ensureFlatNetConnection(dbObject* driver, dbObject* load)
       connect(load, new_net);
     }
   }
+}
 
-  // Check if flat net name matches any of hierarchical net names
+void dbInsertBuffer::matchFlatNetName(dbObject* driver, dbObject* load)
+{
   dbNet* flat_net = getNet(driver);
-  if (flat_net) {
-    bool name_match = false;
-    const char* flat_name = flat_net->getConstName();
+  if (flat_net == nullptr) {
+    return;
+  }
 
-    // Efficient check
-    if (dbModNet* mod_net = block_->findModNet(flat_name)) {
-      for (dbITerm* iterm : flat_net->getITerms()) {
-        if (iterm->getModNet() == mod_net) {
-          name_match = true;
-          break;
-        }
-      }
-      if (!name_match) {
-        for (dbBTerm* bterm : flat_net->getBTerms()) {
-          if (bterm->getModNet() == mod_net) {
-            name_match = true;
-            break;
-          }
-        }
+  // The name is already that of a hierarchical net with a pin of the flat
+  // net on it.
+  if (const dbModNet* mod_net = block_->findModNet(flat_net->getConstName())) {
+    for (const dbITerm* iterm : mod_net->getITerms()) {
+      if (iterm->getNet() == flat_net) {
+        return;
       }
     }
-
-    if (!name_match) {
-      // Rename to the modnet name connected to the driver
-      dbModNet* driver_mod_net = getModNet(driver);
-      if (driver_mod_net) {
-        flat_net->rename(driver_mod_net->getHierarchicalName().c_str());
-      } else if (dbModNet* load_mod_net = getModNet(load)) {
-        flat_net->rename(load_mod_net->getHierarchicalName().c_str());
+    for (const dbBTerm* bterm : mod_net->getBTerms()) {
+      if (bterm->getNet() == flat_net) {
+        return;
       }
     }
+  }
+
+  // Rename to the modnet name connected to the driver
+  if (const dbModNet* driver_mod_net = getModNet(driver)) {
+    flat_net->rename(driver_mod_net->getHierarchicalName().c_str());
+  } else if (const dbModNet* load_mod_net = getModNet(load)) {
+    flat_net->rename(load_mod_net->getHierarchicalName().c_str());
   }
 }
 
@@ -1688,6 +1683,8 @@ void dbInsertBuffer::hierarchicalConnect(dbObject* driver,
   if (driver_mod == load_mod && getModNet(driver) == nullptr) {
     ensureModNet(driver, driver_mod, getNet(driver));
   }
+
+  matchFlatNetName(driver, load);
 }
 
 dbModule* dbInsertBuffer::validateLoadPinsAndFindLCA(

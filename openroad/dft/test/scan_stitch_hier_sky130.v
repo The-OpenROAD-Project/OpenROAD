@@ -12,6 +12,8 @@ module scan_hier (clock,
  sky130_fd_sc_hd__dfxtp_1 w_ff (.D(in1),
     .Q(top_q),
     .CLK(clock));
+ sky130_fd_sc_hd__dfxtp_1 w_open (.D(in1),
+    .CLK(clock));
  bank_a u_a (.clock(clock),
     .d(top_q),
     .q(out1));
@@ -34,6 +36,8 @@ module bank_a (clock,
     .CLK(clock));
  sky130_fd_sc_hd__dfxtp_1 ff_a2 (.D(mid),
     .Q(last),
+    .CLK(clock));
+ sky130_fd_sc_hd__dfxtp_1 ff_a3 (.D(mid),
     .CLK(clock));
  sky130_fd_sc_hd__inv_1 inv_a (.A(last),
     .Y(q));
