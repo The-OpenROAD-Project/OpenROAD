@@ -2,7 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 // The repair_timing diagnostics: MoveTracker, whose reports the RSZ
-// move_tracker debug group turns on, and DelayEstimatorReporter, behind
+// move_tracker debug group turns on, and TimingEstimatorReporter, behind
 // report_delay_estimator_accuracy and its rebuffering variant.
 
 #include <algorithm>
@@ -16,15 +16,15 @@
 #include <utility>
 #include <vector>
 
-#include "MoveCandidate.hh"
-#include "MoveCommitter.hh"
-#include "MoveTracker.hh"
-#include "OptimizerTypes.hh"
-#include "ProgressReporter.hh"
-#include "RepairSetupContext.hh"
 #include "RszDesignFixture.hh"
+#include "engine/MoveCommitter.hh"
+#include "engine/MoveTracker.hh"
+#include "engine/OptimizationContext.hh"
+#include "engine/OptimizerTypes.hh"
+#include "engine/ProgressReporter.hh"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "move/MoveCandidate.hh"
 #include "odb/db.h"
 #include "rsz/Resizer.hh"
 #include "sta/Clock.hh"
@@ -312,9 +312,9 @@ TEST_F(RepairReportsTest, TrackerReportsEveryPhaseOfLargerDesign)
   EXPECT_THAT(report, HasSubstr("Unsuccessful Optimizations Report"));
 }
 
-// === DelayEstimatorReporter ================================================
+// === TimingEstimatorReporter ================================================
 
-class DelayEstimatorReporterTest : public RepairReportsTest
+class TimingEstimatorReporterTest : public RepairReportsTest
 {
  protected:
   // The report tries its edits on the design and must undo all of them.
@@ -352,7 +352,7 @@ class DelayEstimatorReporterTest : public RepairReportsTest
   }
 };
 
-class RebufferReportTest : public DelayEstimatorReporterTest,
+class RebufferReportTest : public TimingEstimatorReporterTest,
                            public testing::WithParamInterface<const char*>
 {
 };
@@ -376,7 +376,7 @@ INSTANTIATE_TEST_SUITE_P(Trees,
                                          "side_paths",
                                          "steiner"));
 
-TEST_F(DelayEstimatorReporterTest, RebufferReportsCoverMultiFanoutGates)
+TEST_F(TimingEstimatorReporterTest, RebufferReportsCoverMultiFanoutGates)
 {
   loadDesign("gcd_nangate45_placed.def", 0.4);
   int reports = 0;
@@ -400,7 +400,7 @@ TEST_F(DelayEstimatorReporterTest, RebufferReportsCoverMultiFanoutGates)
   EXPECT_EQ(reports, 8);
 }
 
-TEST_F(DelayEstimatorReporterTest, RebufferReportRejectsForeignDriverPin)
+TEST_F(TimingEstimatorReporterTest, RebufferReportRejectsForeignDriverPin)
 {
   loadDesign("report_delay_estimator_rebuffer_minimal.def", 0.3);
   EXPECT_LOGGER_ERROR(resizer_.reportDelayEstimatorAccuracyForRebufferTree(
@@ -411,7 +411,7 @@ TEST_F(DelayEstimatorReporterTest, RebufferReportRejectsForeignDriverPin)
                       "RSZ-3211");
 }
 
-TEST_F(DelayEstimatorReporterTest, SizingReportCoversTheStageWindow)
+TEST_F(TimingEstimatorReporterTest, SizingReportCoversTheStageWindow)
 {
   loadDesign("repair_setup1.def", 0.3);
   const std::string window = sizingReport("u2", "BUF_X4", "stage_window", 1);
@@ -425,7 +425,7 @@ TEST_F(DelayEstimatorReporterTest, SizingReportCoversTheStageWindow)
 }
 
 // Complex gates have several inputs and arcs per stage to choose from.
-TEST_F(DelayEstimatorReporterTest, ReportsCoverComplexGates)
+TEST_F(TimingEstimatorReporterTest, ReportsCoverComplexGates)
 {
   loadDesign("gcd_nangate45_placed.def", 0.4);
   int reports = 0;
@@ -454,7 +454,7 @@ TEST_F(DelayEstimatorReporterTest, ReportsCoverComplexGates)
   EXPECT_EQ(reports, 12);
 }
 
-TEST_F(DelayEstimatorReporterTest, SizingReportSupportsLegacyEstimator)
+TEST_F(TimingEstimatorReporterTest, SizingReportSupportsLegacyEstimator)
 {
   loadDesign("repair_setup1.def", 0.3);
   const std::string report = sizingReport("u2", "BUF_X4", "legacy", 1);
@@ -462,7 +462,7 @@ TEST_F(DelayEstimatorReporterTest, SizingReportSupportsLegacyEstimator)
   EXPECT_THAT(report, HasSubstr("BUF_X4"));
 }
 
-TEST_F(DelayEstimatorReporterTest, SizingReportRejectsBadArguments)
+TEST_F(TimingEstimatorReporterTest, SizingReportRejectsBadArguments)
 {
   loadDesign("repair_setup1.def", 0.3);
   EXPECT_TRUE(Resizer::isValidDelayEstimatorName("stage_window"));
@@ -520,7 +520,7 @@ class ProgressReporterTest : public RepairReportsTest
   void SetUp() override
   {
     loadDesign("repair_setup1.def", 0.3);
-    context_ = std::make_unique<RepairSetupContext>(resizer_);
+    context_ = std::make_unique<OptimizationContext>(resizer_);
     context_->target_collector.init(0.0f);
     context_->target_collector.collectViolatingEndpoints();
     reporter_
@@ -557,7 +557,7 @@ class ProgressReporterTest : public RepairReportsTest
   }
 
   MoveCommitter committer_{resizer_};
-  std::unique_ptr<RepairSetupContext> context_;
+  std::unique_ptr<OptimizationContext> context_;
   std::unique_ptr<ProgressReporter> reporter_;
 };
 

@@ -10,15 +10,15 @@
 #include <string>
 #include <vector>
 
-#include "DelayEstimator.hh"
-#include "MoveCandidate.hh"
-#include "MoveCommitter.hh"
-#include "OptimizationPolicyConfig.hh"
-#include "OptimizerTypes.hh"
-#include "SplitLoadMtCandidate.hh"
-#include "SplitLoadMtGenerator.hh"
 #include "TestResizerMtFixture.hh"
+#include "engine/MoveCommitter.hh"
+#include "engine/OptimizationPolicyConfig.hh"
+#include "engine/OptimizerTypes.hh"
+#include "estimator/TimingEstimator.hh"
 #include "gtest/gtest.h"
+#include "move/MoveCandidate.hh"
+#include "move/SplitLoadCandidate.hh"
+#include "move/SplitLoadGenerator.hh"
 #include "odb/db.h"
 #include "odb/geom.h"
 #include "sta/Liberty.hh"
@@ -79,7 +79,7 @@ class TestSplitLoadMt : public TestResizerMt
     target.fanout = kFanoutCount;
     FailReason fail_reason = FailReason::kNone;
     target.estimator_context
-        = DelayEstimator::buildContext(resizer_, target, 0, &fail_reason);
+        = TimingEstimator::buildContext(resizer_, target, 0, &fail_reason);
     EXPECT_TRUE(target.estimator_context.has_value())
         << failReasonName(fail_reason);
     return target;
@@ -103,7 +103,7 @@ TEST_F(TestSplitLoadMt, PrepareInputsSplitsOffTheLessCriticalHalf)
   MoveCommitter committer(resizer_);
   const OptimizerRunConfig run_config;
   const OptimizationPolicyConfig policy_config;
-  SplitLoadMtGenerator generator(
+  SplitLoadGenerator generator(
       makeGeneratorContext(resizer_, committer, run_config, policy_config));
   ASSERT_TRUE(generator.isApplicable(target));
   generator.prepareInputs(target);
@@ -111,7 +111,7 @@ TEST_F(TestSplitLoadMt, PrepareInputsSplitsOffTheLessCriticalHalf)
 
   // The port is the least critical of the 13 fanout pins and the cut takes
   // the first 6, but a top-level port never moves: load0 to load4 move.
-  const SplitLoadMtInput& input = *target.split_load_input;
+  const SplitLoadInput& input = *target.split_load_input;
   ASSERT_EQ(input.load_pins.size(), 5u);
   for (size_t i = 0; i < input.load_pins.size(); ++i) {
     EXPECT_EQ(pathName(input.load_pins[i]), "load" + std::to_string(i) + "/A");
@@ -132,7 +132,7 @@ TEST_F(TestSplitLoadMt, IsApplicableNeedsALargeFanout)
   MoveCommitter committer(resizer_);
   const OptimizerRunConfig run_config;
   const OptimizationPolicyConfig policy_config;
-  SplitLoadMtGenerator generator(
+  SplitLoadGenerator generator(
       makeGeneratorContext(resizer_, committer, run_config, policy_config));
 
   // A driver with 8 or fewer loads is not split.
@@ -148,7 +148,7 @@ TEST_F(TestSplitLoadMt, GenerateWrapsThePreparedSplit)
   MoveCommitter committer(resizer_);
   const OptimizerRunConfig run_config;
   const OptimizationPolicyConfig policy_config;
-  SplitLoadMtGenerator generator(
+  SplitLoadGenerator generator(
       makeGeneratorContext(resizer_, committer, run_config, policy_config));
   generator.prepareInputs(target);
   ASSERT_NE(target.split_load_input, nullptr);
@@ -178,7 +178,7 @@ TEST_F(TestSplitLoadMt, ApplyMovesTheLoadsOfTheSplit)
   MoveCommitter committer(resizer_);
   const OptimizerRunConfig run_config;
   const OptimizationPolicyConfig policy_config;
-  SplitLoadMtGenerator generator(
+  SplitLoadGenerator generator(
       makeGeneratorContext(resizer_, committer, run_config, policy_config));
   generator.prepareInputs(target);
   ASSERT_NE(target.split_load_input, nullptr);
@@ -238,11 +238,11 @@ TEST_F(TestSplitLoadMt, PrepareInputsMeasuresWiresInBothDirections)
   MoveCommitter committer(resizer_);
   const OptimizerRunConfig run_config;
   const OptimizationPolicyConfig policy_config;
-  SplitLoadMtGenerator generator(
+  SplitLoadGenerator generator(
       makeGeneratorContext(resizer_, committer, run_config, policy_config));
   generator.prepareInputs(target);
   ASSERT_NE(target.split_load_input, nullptr);
-  const SplitLoadMtInput& input = *target.split_load_input;
+  const SplitLoadInput& input = *target.split_load_input;
   ASSERT_EQ(input.load_pins.size(), 5u);
 
   // The box of the driver and the pins of net fan that `use_moved` selects.

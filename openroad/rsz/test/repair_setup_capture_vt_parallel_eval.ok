@@ -8,7 +8,7 @@
 [INFO ODB-0130]     Created 2 pins.
 [INFO ODB-0131]     Created 1 components and 5 component-terminals.
 [INFO ODB-0133]     Created 2 nets and 2 connections.
-[WARNING RSZ-2024] Experimental repair setup policy 'SetupParallelEvalPolicy' selected. Do not use this for production.
+[WARNING RSZ-2024] Experimental repair setup policy 'SetupPolicy' selected. Do not use this for production.
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
@@ -17,7 +17,7 @@
 ------------------------------------------------------------------------------------------------------------------------------
 [WARNING RSZ-0062] Unable to repair all setup violations.
 cap after PARALLEL_EVAL without VT swaps: DFFHQNx1_ASAP7_75t_R
-[WARNING RSZ-2024] Experimental repair setup policy 'SetupParallelEvalPolicy' selected. Do not use this for production.
+[WARNING RSZ-2024] Experimental repair setup policy 'SetupPolicy' selected. Do not use this for production.
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------

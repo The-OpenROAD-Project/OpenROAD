@@ -18,12 +18,12 @@
 #include <utility>
 #include <vector>
 
-#include "OptimizerTypes.hh"
 #include "boost/container_hash/hash.hpp"
 #include "boost/polygon/polygon.hpp"  // NOLINT(misc-include-cleaner) Boost polygon headers require a specific include order.
 #include "boost/polygon/polygon_90_set_data.hpp"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "engine/OptimizerTypes.hh"
 #include "est/EstimateParasitics.h"
 #include "odb/db.h"
 #include "odb/dbTransform.h"

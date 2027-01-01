@@ -10,22 +10,23 @@
 #include <string>
 #include <vector>
 
-#include "DelayEstimator.hh"
-#include "MoveCommitter.hh"
-#include "MoveGenerator.hh"
-#include "OptimizationPolicyConfig.hh"
-#include "OptimizerTypes.hh"
-#include "SizeDownFanoutMtCandidate.hh"
-#include "SizeDownFanoutMtGenerator.hh"
-#include "SizeUpMtCandidate.hh"
-#include "SizeUpMtGenerator.hh"
-#include "SwapPinsMtCandidate.hh"
-#include "SwapPinsMtGenerator.hh"
 #include "TestResizerMtFixture.hh"
-#include "VtSwapMtCandidate.hh"
+#include "engine/MoveCommitter.hh"
+#include "engine/OptimizationPolicyConfig.hh"
+#include "engine/OptimizerTypes.hh"
+#include "estimator/TimingEstimator.hh"
 #include "gtest/gtest.h"
+#include "move/CellSwap.hh"
+#include "move/MoveGenerator.hh"
+#include "move/SizeDownFanoutCandidate.hh"
+#include "move/SizeDownFanoutGenerator.hh"
+#include "move/SwapPinsCandidate.hh"
+#include "move/SwapPinsGenerator.hh"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "policy/setup/SetupPolicy.hh"
+#include "policy/setup/SetupScorer.hh"
+#include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
 #include "sta/GraphDelayCalc.hh"
@@ -50,17 +51,19 @@ TEST_F(TestResizerMt, SwapPinsMtCandidateChargesDisplacedSignal)
   sta::LibertyPort* a2 = cell->findLibertyPort("A2");
   sta::LibertyPort* zn = cell->findLibertyPort("ZN");
   ASSERT_TRUE(a1 != nullptr && a2 != nullptr && zn != nullptr);
-  const std::shared_ptr<const SwapPinsMtInput> input
-      = std::make_shared<const SwapPinsMtInput>(SwapPinsMtInput{
+  const std::shared_ptr<const SwapPinsInput> input
+      = std::make_shared<const SwapPinsInput>(SwapPinsInput{
           .input_port = a1,
           .input_delay = 50e-12f,
           .equivalents = {},
       });
 
+  const OptimizationPolicyConfig policy_config;
+  const SetupScorer scorer(policy_config);
   // Without a displaced signal the score is the plain arc delay difference.
-  SwapPinsMtCandidate plain(
+  SwapPinsCandidate plain(
       resizer_, target, input, {.port = a2, .delay = 40e-12f});
-  const Estimate plain_estimate = plain.estimate();
+  const Estimate plain_estimate = plain.accept(scorer);
   EXPECT_TRUE(plain_estimate.legal);
   EXPECT_FLOAT_EQ(plain_estimate.score, 10e-12f);
   EXPECT_FALSE(plain_estimate.side_loss.has_value());
@@ -74,24 +77,24 @@ TEST_F(TestResizerMt, SwapPinsMtCandidateChargesDisplacedSignal)
   ASSERT_NE(victim, nullptr);
 
   // A positive-slack victim keeps the whole gain.
-  SwapPinsMtCandidate safe(
+  SwapPinsCandidate safe(
       resizer_,
       target,
       input,
       {.port = a2, .delay = 40e-12f, .pin = victim, .slack = 20e-12f});
-  const Estimate safe_estimate = safe.estimate();
+  const Estimate safe_estimate = safe.accept(scorer);
   EXPECT_TRUE(safe_estimate.legal);
   EXPECT_FLOAT_EQ(safe_estimate.score, 10e-12f);
   ASSERT_TRUE(safe_estimate.side_loss.has_value());
   EXPECT_FLOAT_EQ(*safe_estimate.side_loss, 0.0f);
 
   // A negative-slack victim pays the full gain back, so the swap is rejected.
-  SwapPinsMtCandidate wash(
+  SwapPinsCandidate wash(
       resizer_,
       target,
       input,
       {.port = a2, .delay = 40e-12f, .pin = victim, .slack = -5e-12f});
-  const Estimate wash_estimate = wash.estimate();
+  const Estimate wash_estimate = wash.accept(scorer);
   EXPECT_FALSE(wash_estimate.legal);
   ASSERT_TRUE(wash_estimate.side_loss.has_value());
   EXPECT_FLOAT_EQ(*wash_estimate.side_loss, 10e-12f);
@@ -100,14 +103,14 @@ TEST_F(TestResizerMt, SwapPinsMtCandidateChargesDisplacedSignal)
   // A victim dropping below the worst-slack floor is rejected even with gain.
   target.estimator_context->side_slack_floor = 0.0f;
   target.estimator_context->side_floor_margin = 0.0f;
-  SwapPinsMtCandidate floored(
+  SwapPinsCandidate floored(
       resizer_,
       target,
       input,
       {.port = a2, .delay = 40e-12f, .pin = victim, .slack = 5e-12f});
-  EXPECT_FALSE(floored.estimate().legal);
+  EXPECT_FALSE(floored.accept(scorer).legal);
   target.estimator_context->side_floor_margin = 1.0f;
-  EXPECT_TRUE(floored.estimate().legal);
+  EXPECT_TRUE(floored.accept(scorer).legal);
 
   // Batch impact names the instance and both input pins for conflict checks.
   const MoveImpact impact = plain.impact();
@@ -126,7 +129,7 @@ TEST_F(TestResizerMt, SizeUpMtCandidateAppliesCellCost)
 
   FailReason fail_reason = FailReason::kNone;
   const std::optional<EstimatorContext> estimator_context
-      = DelayEstimator::buildContext(resizer, target, 0, &fail_reason);
+      = TimingEstimator::buildContext(resizer, target, 0, &fail_reason);
   ASSERT_TRUE(estimator_context.has_value()) << failReasonName(fail_reason);
   if (!estimator_context.has_value()) {
     return;
@@ -141,38 +144,43 @@ TEST_F(TestResizerMt, SizeUpMtCandidateAppliesCellCost)
   ASSERT_NE(replacement_cell, nullptr);
 
   const DelayEstimate raw_estimate
-      = DelayEstimator::estimate(estimator_context.value(), replacement_cell);
+      = TimingEstimator::estimate(estimator_context.value(), replacement_cell);
   ASSERT_TRUE(raw_estimate.legal);
 
-  // The policy applies the move weight; the candidate scores its own gain.
-  SizeUpMtCandidate cheapest_candidate(resizer,
+  const OptimizationPolicyConfig policy_config;
+  const SetupScorer scorer(policy_config);
+  // The policy applies the move weight; the scorer computes the gain and cost.
+  CellSwapCandidate cheapest_candidate(resizer,
                                        target,
                                        target_inst,
                                        replacement_cell,
+                                       MoveType::kSizeUp,
                                        /*cost_divisor=*/1.0f);
-  const Estimate cheapest = cheapest_candidate.estimate();
+  const Estimate cheapest = cheapest_candidate.accept(scorer);
   EXPECT_EQ(cheapest.legal, raw_estimate.legal);
   EXPECT_FLOAT_EQ(cheapest.score, raw_estimate.arrival_impr);
 
   // The score is the gain per unit of relative cell cost.  raw_gain stays the
   // estimated gain.
-  SizeUpMtCandidate costly_candidate(resizer,
+  CellSwapCandidate costly_candidate(resizer,
                                      target,
                                      target_inst,
                                      replacement_cell,
+                                     MoveType::kSizeUp,
                                      /*cost_divisor=*/2.0f);
-  const Estimate costly = costly_candidate.estimate();
+  const Estimate costly = costly_candidate.accept(scorer);
   EXPECT_FLOAT_EQ(costly.score, raw_estimate.arrival_impr / 2.0f);
   ASSERT_TRUE(costly.raw_gain.has_value());
   EXPECT_FLOAT_EQ(*costly.raw_gain, raw_estimate.arrival_impr);
 
-  // VtSwapMt applies its relative cell cost the same way.
-  VtSwapMtCandidate vt_candidate(resizer,
+  // VT-swap mode applies its relative cell cost the same way.
+  CellSwapCandidate vt_candidate(resizer,
                                  target,
                                  target_inst,
                                  replacement_cell,
+                                 MoveType::kVtSwap,
                                  /*cost_divisor=*/2.0f);
-  const Estimate vt = vt_candidate.estimate();
+  const Estimate vt = vt_candidate.accept(scorer);
   EXPECT_FLOAT_EQ(vt.score, raw_estimate.arrival_impr / 2.0f);
   ASSERT_TRUE(vt.raw_gain.has_value());
   EXPECT_FLOAT_EQ(*vt.raw_gain, raw_estimate.arrival_impr);
@@ -218,26 +226,29 @@ TEST_F(TestResizerMt, SizeUpMtGeneratorCachesLibraryOptionsPerDriverPort)
   MoveCommitter committer(resizer_);
   OptimizerRunConfig run_config;
   OptimizationPolicyConfig policy_config;
-  SizeUpMtGenerator generator(
-      makeGeneratorContext(resizer_, committer, run_config, policy_config));
+  CellSwapGenerator generator(
+      makeGeneratorContext(resizer_, committer, run_config, policy_config),
+      std::make_unique<SetupSizeUpStrategy>());
+  const auto& strategy
+      = static_cast<const SetupSizeUpStrategy&>(generator.strategy());
 
   Target target = makeTarget("out0", "target", "Z");
-  target.estimator_context = DelayEstimator::buildContext(resizer_, target, 0);
+  target.estimator_context = TimingEstimator::buildContext(resizer_, target, 0);
   ASSERT_TRUE(target.estimator_context.has_value());
   const SelectedArc& arc = target.estimator_context->target().arc;
 
   const ResizerTestPeer::SizeUpOptions& first
       = ResizerTestPeer::findSizeUpOptions(
-          generator, arc.outputPort(), arc.scene, arc.min_max);
+          strategy, generator, arc.outputPort(), arc.scene, arc.min_max);
   const ResizerTestPeer::SizeUpOptions& second
       = ResizerTestPeer::findSizeUpOptions(
-          generator, arc.outputPort(), arc.scene, arc.min_max);
+          strategy, generator, arc.outputPort(), arc.scene, arc.min_max);
   EXPECT_EQ(&first, &second);
-  EXPECT_EQ(ResizerTestPeer::sizeUpOptionCount(generator), 1u);
+  EXPECT_EQ(ResizerTestPeer::sizeUpOptionCount(strategy), 1u);
   EXPECT_FALSE(first.cells.empty());
   EXPECT_EQ(first.cells,
             ResizerTestPeer::buildSizeUpOptions(
-                generator, arc.outputPort(), arc.scene, arc.min_max)
+                strategy, generator, arc.outputPort(), arc.scene, arc.min_max)
                 .cells);
 
   // Generation consumes the cached options without changing the candidates;
@@ -245,7 +256,7 @@ TEST_F(TestResizerMt, SizeUpMtGeneratorCachesLibraryOptionsPerDriverPort)
   generator.prepareInputs(target);
   const CandidateVector candidates = generator.generate(target);
   EXPECT_EQ(candidates.size(), first.cells.size());
-  EXPECT_EQ(ResizerTestPeer::sizeUpOptionCount(generator), 1u);
+  EXPECT_EQ(ResizerTestPeer::sizeUpOptionCount(strategy), 1u);
 }
 
 // The input cap budgets that SizeUpMt and VtSwapMt read on workers accept the
@@ -375,8 +386,8 @@ TEST_F(TestResizerMtSequential, CellSwapImpactSkipsIdealRegisterClockNet)
   // independent register swaps sharing an ideal clock net can commit in the
   // same batch.
   Target ideal_target = makeTarget("out0", "dq_seq", "Q");
-  SizeUpMtCandidate ideal_candidate(
-      resizer_, ideal_target, seq_inst, dff_x2, 1.0f);
+  CellSwapCandidate ideal_candidate(
+      resizer_, ideal_target, seq_inst, dff_x2, MoveType::kSizeUp, 1.0f);
   const MoveImpact ideal_impact = ideal_candidate.impact();
   EXPECT_TRUE(ideal_impact.complete);
   EXPECT_FALSE(contains_net(ideal_impact, clk_net));
@@ -397,8 +408,8 @@ TEST_F(TestResizerMtSequential, CellSwapImpactSkipsIdealRegisterClockNet)
                   "",
                   alt_mode);
   sta_->ensureClkNetwork(alt_mode);
-  SizeUpMtCandidate both_ideal_candidate(
-      resizer_, ideal_target, seq_inst, dff_x2, 1.0f);
+  CellSwapCandidate both_ideal_candidate(
+      resizer_, ideal_target, seq_inst, dff_x2, MoveType::kSizeUp, 1.0f);
   const MoveImpact both_ideal_impact = both_ideal_candidate.impact();
   EXPECT_TRUE(both_ideal_impact.complete);
   EXPECT_FALSE(contains_net(both_ideal_impact, clk_net));
@@ -410,8 +421,8 @@ TEST_F(TestResizerMtSequential, CellSwapImpactSkipsIdealRegisterClockNet)
   // changes clock-pin capacitance globally across all modes.
   sta_->setPropagatedClock(alt_mode->sdc()->findClock("clk"), alt_mode);
   sta_->ensureClkNetwork(alt_mode);
-  SizeUpMtCandidate mixed_candidate(
-      resizer_, ideal_target, seq_inst, dff_x2, 1.0f);
+  CellSwapCandidate mixed_candidate(
+      resizer_, ideal_target, seq_inst, dff_x2, MoveType::kSizeUp, 1.0f);
   const MoveImpact mixed_impact = mixed_candidate.impact();
   EXPECT_TRUE(mixed_impact.complete);
   EXPECT_TRUE(contains_net(mixed_impact, clk_net));
@@ -423,8 +434,8 @@ TEST_F(TestResizerMtSequential, CellSwapImpactSkipsIdealRegisterClockNet)
   sta_->setPropagatedClock(sdc->findClock("clk"), sta_->cmdMode());
   sta_->updateTiming(true);
   Target prop_target = makeTarget("out0", "dq_seq", "Q");
-  SizeUpMtCandidate prop_candidate(
-      resizer_, prop_target, seq_inst, dff_x2, 1.0f);
+  CellSwapCandidate prop_candidate(
+      resizer_, prop_target, seq_inst, dff_x2, MoveType::kSizeUp, 1.0f);
   const MoveImpact prop_impact = prop_candidate.impact();
   EXPECT_TRUE(prop_impact.complete);
   EXPECT_TRUE(contains_net(prop_impact, clk_net));
@@ -463,22 +474,22 @@ class TestSizeDownFanoutMt : public TestResizerMt
                            sta_->cmdMode()->sdc());
   }
 
-  // The target with the loads that SizeDownFanoutMtGenerator measured.
+  // The target with the loads that SizeDownFanoutGenerator measured.
   Target prepareTarget()
   {
     sta_->updateTiming(true);
     Target target = makeTarget("out0", "target", "Z");
     target.estimator_context
-        = DelayEstimator::buildContext(resizer_, target, 0);
+        = TimingEstimator::buildContext(resizer_, target, 0);
     EXPECT_TRUE(target.estimator_context.has_value());
     generator_.prepareInputs(target);
     return target;
   }
 
-  static const SizeDownFanoutMtLoad* findLoad(const Target& target,
-                                              const sta::Instance* inst)
+  static const SizeDownFanoutLoad* findLoad(const Target& target,
+                                            const sta::Instance* inst)
   {
-    for (const std::shared_ptr<const SizeDownFanoutMtLoad>& load :
+    for (const std::shared_ptr<const SizeDownFanoutLoad>& load :
          target.size_down_fanout_loads) {
       if (load->load_inst == inst) {
         return load.get();
@@ -505,7 +516,7 @@ class TestSizeDownFanoutMt : public TestResizerMt
   MoveCommitter committer_{resizer_};
   OptimizerRunConfig run_config_;
   OptimizationPolicyConfig policy_config_;
-  SizeDownFanoutMtGenerator generator_{
+  SizeDownFanoutGenerator generator_{
       makeGeneratorContext(resizer_, committer_, run_config_, policy_config_)};
 };
 
@@ -517,7 +528,7 @@ TEST_F(TestSizeDownFanoutMt, MeasuresOneStepDownPerLoad)
 {
   const Target target = prepareTarget();
   ASSERT_EQ(target.size_down_fanout_loads.size(), 3);
-  const SizeDownFanoutMtLoad* load
+  const SizeDownFanoutLoad* load
       = findLoad(target, db_network_->findInstance("load1"));
   ASSERT_NE(load, nullptr);
 
@@ -563,9 +574,9 @@ TEST_F(TestSizeDownFanoutMt, OutputCapLimitDropsTheStep)
 {
   setPortCap("out0", 700e-15f);
   const Target target = prepareTarget();
-  const SizeDownFanoutMtLoad* heavy
+  const SizeDownFanoutLoad* heavy
       = findLoad(target, db_network_->findInstance("load0"));
-  const SizeDownFanoutMtLoad* light
+  const SizeDownFanoutLoad* light
       = findLoad(target, db_network_->findInstance("load1"));
   ASSERT_TRUE(heavy != nullptr && light != nullptr);
   EXPECT_TRUE(heavy->step_down.violates_output_limits);
@@ -576,7 +587,7 @@ TEST_F(TestSizeDownFanoutMt, OutputCapLimitDropsTheStep)
 TEST_F(TestSizeDownFanoutMt, OutputSlewLimitDropsTheStep)
 {
   const Target target = prepareTarget();
-  const SizeDownFanoutMtLoad* load
+  const SizeDownFanoutLoad* load
       = findLoad(target, db_network_->findInstance("load1"));
   ASSERT_NE(load, nullptr);
   sta::LibertyCell* step = load->step_down.cell;
@@ -612,13 +623,13 @@ TEST_F(TestSizeDownFanoutMt, BudgetDecidesOnTheStep)
   const auto accepts = [&](const float budget,
                            const float delay_change,
                            const bool violates_limits = false) {
-    SizeDownFanoutMtLoad load = *prepared.size_down_fanout_loads.front();
+    SizeDownFanoutLoad load = *prepared.size_down_fanout_loads.front();
     load.delay_budget = budget;
     load.step_down.worst_delay_change = delay_change;
     load.step_down.violates_output_limits = violates_limits;
     Target target = prepared;
     target.size_down_fanout_loads
-        = {std::make_shared<const SizeDownFanoutMtLoad>(load)};
+        = {std::make_shared<const SizeDownFanoutLoad>(load)};
     return !generator_.generate(target).empty();
   };
   EXPECT_TRUE(accepts(10e-12f, 9e-12f));
@@ -636,16 +647,16 @@ TEST_F(TestResizerMtSequential, SizeDownFanoutMtMeasuresRegisterOutputs)
   prepareFlipFlop("DFF_X1_L");
   ASSERT_FALSE(HasFatalFailure());
   Target target = makeTarget("dq_seq/D", "target", "Z");
-  target.estimator_context = DelayEstimator::buildContext(resizer_, target, 0);
+  target.estimator_context = TimingEstimator::buildContext(resizer_, target, 0);
   ASSERT_TRUE(target.estimator_context.has_value());
   MoveCommitter committer(resizer_);
   const OptimizerRunConfig run_config;
   const OptimizationPolicyConfig policy_config;
-  SizeDownFanoutMtGenerator generator(
+  SizeDownFanoutGenerator generator(
       makeGeneratorContext(resizer_, committer, run_config, policy_config));
   generator.prepareInputs(target);
   ASSERT_EQ(target.size_down_fanout_loads.size(), 1);
-  const SizeDownFanoutMtLoad& load = *target.size_down_fanout_loads.front();
+  const SizeDownFanoutLoad& load = *target.size_down_fanout_loads.front();
   ASSERT_EQ(load.step_down.cell, db_network_->findLibertyCell("DFF_X1"));
 
   float expected = -std::numeric_limits<float>::infinity();
@@ -677,7 +688,7 @@ TEST_F(TestResizerMt, SwapPinsMtIsApplicableToMultiInputGates)
   MoveCommitter committer(resizer_);
   const OptimizerRunConfig run_config;
   const OptimizationPolicyConfig policy_config;
-  const SwapPinsMtGenerator generator(
+  const SwapPinsGenerator generator(
       makeGeneratorContext(resizer_, committer, run_config, policy_config));
   Target nand = makeTarget("path_out", "path_target", "ZN");
   EXPECT_TRUE(generator.isApplicable(nand));
@@ -700,14 +711,15 @@ TEST_F(TestResizerMt, SwapPinsMtPicksTheFastestInput)
   MoveCommitter committer(resizer_);
   const OptimizerRunConfig run_config;
   Target target = makeTarget("path_out", "path_target", "ZN");
-  target.estimator_context = DelayEstimator::buildContext(resizer_, target, 0);
+  target.estimator_context = TimingEstimator::buildContext(resizer_, target, 0);
   ASSERT_TRUE(target.estimator_context.has_value());
   OptimizationPolicyConfig policy_config;
   EquivPinCache equiv_pin_cache;
   GeneratorContext context
       = makeGeneratorContext(resizer_, committer, run_config, policy_config);
   context.equiv_pin_cache = &equiv_pin_cache;
-  SwapPinsMtGenerator generator(context);
+  SwapPinsGenerator generator(context);
+  const SetupScorer scorer(policy_config);
 
   // The displaced signal matters only to the side model.
   generator.prepareInputs(target);
@@ -716,9 +728,9 @@ TEST_F(TestResizerMt, SwapPinsMtPicksTheFastestInput)
   EXPECT_EQ(target.swap_pins_input->equivalents.front().pin, nullptr);
   policy_config.fanin_side_loss = true;
   generator.prepareInputs(target);
-  const SwapPinsMtInput prepared = *target.swap_pins_input;
+  const SwapPinsInput prepared = *target.swap_pins_input;
   ASSERT_EQ(prepared.equivalents.size(), 1);
-  const SwapPinsMtInput::Equivalent& other = prepared.equivalents.front();
+  const SwapPinsInput::Equivalent& other = prepared.equivalents.front();
   EXPECT_NE(other.port, prepared.input_port);
   EXPECT_GT(prepared.input_delay, 0.0f);
   EXPECT_GT(other.delay, 0.0f);
@@ -733,7 +745,7 @@ TEST_F(TestResizerMt, SwapPinsMtPicksTheFastestInput)
 
   // Scores of the candidates for the given delays of the other inputs.
   const auto scores = [&](const std::vector<float>& delays) {
-    SwapPinsMtInput input{
+    SwapPinsInput input{
         .input_port = prepared.input_port,
         .input_delay = 50e-12f,
         .equivalents = {},
@@ -741,11 +753,11 @@ TEST_F(TestResizerMt, SwapPinsMtPicksTheFastestInput)
     for (const float delay : delays) {
       input.equivalents.push_back({.port = other.port, .delay = delay});
     }
-    target.swap_pins_input = std::make_shared<const SwapPinsMtInput>(input);
+    target.swap_pins_input = std::make_shared<const SwapPinsInput>(input);
     std::vector<float> result;
     for (const std::unique_ptr<MoveCandidate>& candidate :
          generator.generate(target)) {
-      result.push_back(candidate->estimate().score);
+      result.push_back(candidate->accept(scorer).score);
     }
     return result;
   };

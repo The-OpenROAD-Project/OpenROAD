@@ -6,21 +6,15 @@
 #include <memory>
 #include <vector>
 
-#include "MoveCandidate.hh"
-#include "MoveGenerator.hh"
-#include "OptimizerTypes.hh"
-#include "rsz/Resizer.hh"
+#include "engine/OptimizerTypes.hh"
+#include "move/MoveCandidate.hh"
+#include "move/MoveGenerator.hh"
 
 namespace rsz {
 
-// Builds buffer-removal candidates for buffer stages on the current repair
-// path.
-//
-// Identifies single-output buffers on the target path, runs the legacy
-// estimatedUnbufferSlackOK legality check, and produces one UnbufferCandidate
-// if removal is legal.  The committer also blocks removal when the buffer was
-// inserted by an earlier move in the same endpoint pass
-// (hasBlockingBufferRemovalMove guard).  Single-threaded only.
+// MT form of Unbuffer.  On the main thread, prepareInputs() checks that a
+// buffer on the target path may go and estimates the delay its removal saves.
+// generate() offers the removal when the estimate is a gain.
 class UnbufferGenerator : public MoveGenerator
 {
  public:
@@ -29,8 +23,14 @@ class UnbufferGenerator : public MoveGenerator
 
   // === MoveGenerator API ====================================================
   MoveType type() const override { return MoveType::kUnbuffer; }
+  const char* name() const override { return "UnbufferMove"; }
+  bool isApplicable(const Target& target) const override;
   std::vector<std::unique_ptr<MoveCandidate>> generate(
       const Target& target) override;
+
+  // The live STA reads behind one removal.  Leaves target.unbuffer_gain
+  // unset when the buffer stays.
+  void prepareInputs(Target& target) const override;
 };
 
 }  // namespace rsz
