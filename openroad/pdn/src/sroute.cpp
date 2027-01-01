@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <limits>
@@ -103,10 +104,7 @@ void SRoute::addSrouteInst(odb::dbNet* net,
   }
 
   if (sroute_itermss_.empty()) {
-    sroute_itermss_.emplace_back();
-    sroute_itermss_.emplace_back();
-    sroute_itermss_.emplace_back();
-    sroute_itermss_.emplace_back();
+    sroute_itermss_.resize(std::max<size_t>(4, ring.size()));
   }
   sroute_itermss_[best_i].push_back(iterm);
 }
@@ -136,6 +134,9 @@ void SRoute::createSrouteWires(
 
   uint32_t h_dy = 0;
   auto ring = findRingShapes(net, h_dy);
+  if (ring.empty()) {
+    return;
+  }
 
   sroute_itermss_.clear();
   for (auto* inst : insts) {
@@ -171,8 +172,8 @@ void SRoute::createSrouteWires(
     odb::dbTechLayer* metal_layer = layer0;
     odb::dbTechLayer* stripe_metal_layer;
 
-    odb::dbSBox* pdn_wire = new odb::dbSBox();
-    odb::dbSWire* nwsw = odb::dbSWire::create(net, odb::dbWireType::ROUTED);
+    odb::dbSBox* pdn_wire = nullptr;
+    odb::dbSWire* nwsw = nullptr;
 
     bool first = true;
     // find closest metal stripe vertical (horizontal)
@@ -200,50 +201,62 @@ void SRoute::createSrouteWires(
           }
         }
       }
-      odb::dbSBox* right_pdn_wire = new odb::dbSBox();
+      if (pdn_wire == nullptr) {
+        ++index;
+        continue;
+      }
+      nwsw = odb::dbSWire::create(net, odb::dbWireType::ROUTED);
+      odb::dbSBox* right_pdn_wire = nullptr;
       first = true;
       // find closest wire to right of the center point
-      for (auto* swire : outer_net->getSWires()) {
-        for (auto* wire : swire->getWires()) {
-          const odb::Orientation2D direction = wire->getDir();
-          if (first) {
-            if ((direction == odb::vertical) && (wire->xMax() > avg_iterm_x)) {
-              first = false;
-              right_pdn_wire = wire;
-            }
-          } else {
-            if ((direction == odb::vertical)
-                && (wire->xMax() < pdn_wire->xMax())
-                && (wire->xMax() > avg_iterm_x)) {
-              right_pdn_wire = wire;
+      if (outer_net != nullptr) {
+        for (auto* swire : outer_net->getSWires()) {
+          for (auto* wire : swire->getWires()) {
+            const odb::Orientation2D direction = wire->getDir();
+            if (first) {
+              if ((direction == odb::vertical)
+                  && (wire->xMax() > avg_iterm_x)) {
+                first = false;
+                right_pdn_wire = wire;
+              }
+            } else {
+              if ((direction == odb::vertical)
+                  && (wire->xMax() < pdn_wire->xMax())
+                  && (wire->xMax() > avg_iterm_x)) {
+                right_pdn_wire = wire;
+              }
             }
           }
         }
       }
 
       // find closest wire to left of the center point
-      odb::dbSBox* left_pdn_wire = new odb::dbSBox();
+      odb::dbSBox* left_pdn_wire = nullptr;
       first = true;
-      for (auto* swire : outer_net->getSWires()) {
-        for (auto* wire : swire->getWires()) {
-          const odb::Orientation2D direction = wire->getDir();
-          if (first) {
-            if ((direction == odb::vertical) && (wire->xMin() < avg_iterm_x)) {
-              first = false;
-              left_pdn_wire = wire;
-            }
-          } else {
-            if ((direction == odb::vertical)
-                && (wire->xMin() > pdn_wire->xMin())
-                && (wire->xMin() < avg_iterm_x)) {
-              left_pdn_wire = wire;
+      if (outer_net != nullptr) {
+        for (auto* swire : outer_net->getSWires()) {
+          for (auto* wire : swire->getWires()) {
+            const odb::Orientation2D direction = wire->getDir();
+            if (first) {
+              if ((direction == odb::vertical)
+                  && (wire->xMin() < avg_iterm_x)) {
+                first = false;
+                left_pdn_wire = wire;
+              }
+            } else {
+              if ((direction == odb::vertical)
+                  && (wire->xMin() > pdn_wire->xMin())
+                  && (wire->xMin() < avg_iterm_x)) {
+                left_pdn_wire = wire;
+              }
             }
           }
         }
       }
 
       // if center point is in the middle of two wire
-      if ((left_pdn_wire->xMax() < avg_iterm_x)
+      if (left_pdn_wire != nullptr && right_pdn_wire != nullptr
+          && (left_pdn_wire->xMax() < avg_iterm_x)
           && (right_pdn_wire->xMin() > avg_iterm_x)) {
         if ((left_pdn_wire->xMax() + metalspaces[0] + metalwidths[0] / 2)
             > avg_iterm_x) {
@@ -257,12 +270,14 @@ void SRoute::createSrouteWires(
         }
       }
       // if center point is on the rightwire
-      else if (right_pdn_wire->xMin() < avg_iterm_x) {
+      else if (right_pdn_wire != nullptr
+               && right_pdn_wire->xMin() < avg_iterm_x) {
         avg_iterm_x
             = right_pdn_wire->xMin() - metalspaces[0] - metalwidths[0] / 2;
       }
       // if center point is on the leftwire
-      else if (left_pdn_wire->xMax() > avg_iterm_x) {
+      else if (left_pdn_wire != nullptr
+               && left_pdn_wire->xMax() > avg_iterm_x) {
         avg_iterm_x
             = left_pdn_wire->xMax() + metalspaces[0] + metalwidths[0] / 2;
       }
@@ -483,11 +498,11 @@ void SRoute::createSrouteWires(
       }
 
     } else {
+      nwsw = odb::dbSWire::create(net, odb::dbWireType::ROUTED);
       pdn_wire = ring[index];
 
       // check to see if center point is too far
       if ((pdn_wire->xMax() - 1000) < avg_iterm_x) {
-        std::cout << "xmax is " << pdn_wire->xMax() << '\n';
         odb::dbSBox::create(nwsw,
                             ongrid[ongrid.size() - 1],
                             pdn_wire->xMax() - metalwidths[0],

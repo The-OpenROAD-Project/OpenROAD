@@ -190,9 +190,15 @@ void Rings::setPadOffset(const EdgeSpec& offset)
 void Rings::getTotalWidth(int& hor, int& ver) const
 {
   const int rings = getNetCount();
+  if (rings == 0) {
+    hor = 0;
+    ver = 0;
+    return;
+  }
   hor = layer0_.width * rings + layer0_.spacing * (rings - 1);
   ver = layer1_.width * rings + layer1_.spacing * (rings - 1);
-  if (layer0_.layer->getDirection() != odb::dbTechLayerDir::HORIZONTAL) {
+  if (layer0_.layer != layer1_.layer
+      && layer0_.layer->getDirection() != odb::dbTechLayerDir::HORIZONTAL) {
     std::swap(hor, ver);
   }
 }
@@ -206,11 +212,6 @@ Region Rings::getInnerRingOutline() const
 {
   return getGrid()->getDomainRegion().bloat(
       {offset_.left, offset_.bottom, offset_.right, offset_.top});
-}
-
-odb::Rect Rings::getInnerRingRect() const
-{
-  return getInnerRingOutline().getEnclosingRect();
 }
 
 void Rings::makeShapes(const Shape::ShapeTreeMap& other_shapes)

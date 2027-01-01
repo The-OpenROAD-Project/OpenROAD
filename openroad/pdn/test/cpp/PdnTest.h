@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,6 +21,18 @@
 #include "tst/physical_builder.h"
 
 namespace pdn {
+
+using UniqueDb
+    = std::unique_ptr<odb::dbDatabase, decltype(&odb::dbDatabase::destroy)>;
+
+inline UniqueDb makeUniqueDb(utl::Logger* logger = nullptr)
+{
+  UniqueDb db(odb::dbDatabase::create(), &odb::dbDatabase::destroy);
+  if (logger != nullptr) {
+    db->setLogger(logger);
+  }
+  return db;
+}
 
 // Minimal concrete Grid subclass used by Shape/GridComponent tests; we
 // only need an instantiable `Grid` so a `GridComponent` can be built.

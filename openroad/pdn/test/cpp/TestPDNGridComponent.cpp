@@ -22,6 +22,7 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "shape.h"
+#include "tst/logger_checks.h"
 #include "tst/physical_builder.h"
 #include "via.h"
 
@@ -221,12 +222,12 @@ TEST_F(TestPDNGridComponent, NetsDefaultToTheGridsInLayoutOrder)
   EXPECT_EQ(component.getNetCount(), 1);
 }
 
-// A component can only be given nets its grid has.
+// A component can only be given nets its grid has (PDN-0224).
 TEST_F(TestPDNGridComponent, SetNetsRejectsANetOutsideTheGrid)
 {
   QueuedComponent component(grid_.get());
   odb::dbNet* other = odb::dbNet::create(block(), "OTHER");
-  EXPECT_THROW(component.setNets({power_, other}), std::runtime_error);
+  EXPECT_LOGGER_ERROR(component.setNets({power_, other}), "PDN-0224");
 }
 
 // -------- addShape --------
@@ -389,6 +390,65 @@ TEST_F(TestPDNGridComponent, AddShapeAddsAPinAtTheWallOfANotch)
   EXPECT_FALSE(short_of_wall->hasBTermConnections());
 }
 
+// 3-way bridging merge, post-merge die-edge pin, thin-shape pin clamping,
+// (-1,0)/(0,-1) notch walls, and different-net short rejection even when
+// allow_intersections is true.
+TEST_F(
+    TestPDNGridComponent,
+    AddShapeThreeWayMergeThinDiePinNotchWallsAndShortWithIntersectionsAllowed)
+{
+  QueuedComponent component(grid_.get());
+  // Two disjoint segments bridged by a third -> single merged rect [0..7000]
+  // that reaches the left die edge x=0 after merging!
+  component.addShape(power(m1_, odb::Rect(0, 1000, 2000, 1100)));
+  component.addShape(power(m1_, odb::Rect(5000, 1000, 7000, 1100)));
+  const ShapePtr merged
+      = component.addShape(power(m1_, odb::Rect(1500, 1000, 5500, 1100)));
+  ASSERT_NE(merged, nullptr);
+  EXPECT_EQ(component.getShapeCount(), 1);
+  EXPECT_EQ(merged->getRect(), odb::Rect(0, 1000, 7000, 1100));
+  EXPECT_THAT(merged->getBtermConnections(),
+              ElementsAre(odb::Rect(0, 1000, 100, 1100)));
+
+  // Thin shape at die edge (dx=40 < min_width=100) clamps pin to shape width!
+  const ShapePtr thin
+      = component.addShape(power(m1_, odb::Rect(0, 3000, 40, 3100)));
+  ASSERT_NE(thin, nullptr);
+  EXPECT_THAT(thin->getBtermConnections(),
+              ElementsAre(odb::Rect(0, 3000, 40, 3100)));
+
+  // Bottom-left notch die: interior walls facing (-1, 0) at x=5000 and
+  // (0, -1) at y=5000!
+  block()->setDieArea(odb::Polygon(std::vector<odb::Point>{
+      {5000, 0},
+      {10000, 0},
+      {10000, 10000},
+      {0, 10000},
+      {0, 5000},
+      {5000, 5000},
+  }));
+  QueuedComponent notch_comp(grid_.get());
+  const ShapePtr west_wall
+      = notch_comp.addShape(power(m1_, odb::Rect(5000, 2000, 8000, 2100)));
+  EXPECT_THAT(west_wall->getBtermConnections(),
+              ElementsAre(odb::Rect(5000, 2000, 5100, 2100)));
+  const ShapePtr south_wall
+      = notch_comp.addShape(power(m2_, odb::Rect(2000, 5000, 2100, 8000)));
+  EXPECT_THAT(south_wall->getBtermConnections(),
+              ElementsAre(odb::Rect(2000, 5000, 2100, 5100)));
+
+  // allow_intersections=true permits misaligned same-net overlaps, but MUST
+  // still reject a different-net short!
+  QueuedComponent inter(grid_.get());
+  inter.allow_intersections = true;
+  ASSERT_NE(inter.addShape(power(m1_, odb::Rect(1000, 6000, 5000, 6100))),
+            nullptr);
+  EXPECT_EQ(
+      inter.addShape(shape(m1_, odb::Rect(2000, 6050, 4000, 6150), ground_)),
+      nullptr);
+  EXPECT_EQ(inter.getShapeCount(), 1);
+}
+
 // -------- removeShape / replaceShape --------
 
 // Removing a shape takes it out of the component and out of the vias that
@@ -476,6 +536,18 @@ TEST_F(TestPDNGridComponent, ReplaceShapeWithASingleShape)
   EXPECT_THAT(component.getShapeRects(),
               ElementsAre(odb::Rect(2000, 1500, 2100, 5000)));
   EXPECT_EQ(via->getUpperShape()->getRect(), odb::Rect(2000, 1500, 2100, 5000));
+
+  // Replacing with a shape that does NOT intersect the via leaves the via
+  // detached (nullptr); empty replacements removes the shape cleanly.
+  const ShapePtr cur = via->getUpperShape();
+  cur->addVia(via);
+  component.replaceShape(cur.get(),
+                         power(m2_, odb::Rect(2000, 6000, 2100, 8000)));
+  EXPECT_EQ(via->getUpperShape(), nullptr);
+  ASSERT_EQ(component.getShapeCount(), 1);
+  std::vector<std::unique_ptr<Shape>> empty;
+  component.replaceShape(component.getShapes().at(m2_).begin()->get(), empty);
+  EXPECT_EQ(component.getShapeCount(), 0);
 }
 
 // -------- Sharing shapes and obstructions --------
@@ -531,6 +603,20 @@ TEST_F(TestPDNGridComponent, CutShapesCutsAroundObstructionsOnTheSameLayer)
                                    odb::Rect(5000, 1000, 9000, 1100),
                                    odb::Rect(1000, 3000, 9000, 3100),
                                    odb::Rect(5000, 1000, 5100, 9000)));
+
+  // GridObsShape belonging to our own grid is ignored, while another grid's
+  // GridObsShape cuts (including total obliteration of a shape).
+  auto other_grid = makeGrid("other_cut");
+  Shape::ObstructionTreeMap grid_obs;
+  grid_obs[m1_].insert(std::make_shared<GridObsShape>(
+      m1_, odb::Rect(2000, 900, 3000, 1200), grid_.get()));
+  grid_obs[m1_].insert(std::make_shared<GridObsShape>(
+      m1_, odb::Rect(500, 2900, 9500, 3200), other_grid.get()));
+  component.cutShapes(grid_obs);
+  EXPECT_THAT(component.getShapeRects(),
+              UnorderedElementsAre(odb::Rect(1000, 1000, 4000, 1100),
+                                   odb::Rect(5000, 1000, 9000, 1100),
+                                   odb::Rect(5000, 1000, 5100, 9000)));
 }
 
 // make() builds the component's shapes, cuts them around what is already
@@ -572,8 +658,13 @@ TEST_F(TestPDNGridComponent, WriteToDbWritesEachNetsShapesToItsWire)
   };
   const ShapePtr m2_power = component.addShape(
       locked(power(m2_, odb::Rect(2000, 1000, 2100, 9000))));
+  const ShapePtr m1_high = component.addShape(
+      locked(power(m1_, odb::Rect(1000, 5000, 9000, 5100))));
   const ShapePtr m1_power = component.addShape(
       locked(power(m1_, odb::Rect(1000, 1000, 9000, 1100))));
+  // Floating unlocked shape produces an empty dbBox entry.
+  const ShapePtr m1_float
+      = component.addShape(power(m1_, odb::Rect(1000, 7000, 9000, 7100)));
   component.addShape(
       locked(shape(m1_, odb::Rect(1000, 3000, 9000, 3100), ground_)));
 
@@ -583,18 +674,36 @@ TEST_F(TestPDNGridComponent, WriteToDbWritesEachNetsShapesToItsWire)
   const odb::PtrMap<odb::dbNet, odb::dbSWire*> wires{{power_, wire}};
   const odb::PtrMap<odb::dbNet, odb::dbBTerm*> bterms{{power_, bterm}};
 
+  // Net present in wires but absent from bterms writes SBoxes without BPins.
+  const odb::PtrMap<odb::dbNet, odb::dbBTerm*> empty_bterms;
+  EXPECT_EQ(component.writeToDb(wires, empty_bterms, {m2_}).size(), 4u);
+  EXPECT_TRUE(bterm->getBPins().empty());
+
   component.allow_db_pins = false;
-  EXPECT_EQ(component.writeToDb(wires, bterms, {m2_}).size(), 2u);
+  EXPECT_EQ(component.writeToDb(wires, bterms, {m2_}).size(), 4u);
   EXPECT_TRUE(bterm->getBPins().empty());
 
   component.allow_db_pins = true;
   const auto written = component.writeToDb(wires, bterms, {m2_});
-  ASSERT_EQ(written.size(), 2u);
+  ASSERT_EQ(written.size(), 4u);
   ASSERT_EQ(written.at(m1_power.get()).size(), 1u);
+  ASSERT_EQ(written.at(m1_high.get()).size(), 1u);
+  EXPECT_TRUE(written.at(m1_float.get()).empty());
   ASSERT_EQ(written.at(m2_power.get()).size(), 2u);
-  EXPECT_EQ(bterm->getBPins().size(), 1u);
-  // The M1 shape was added second but, on the lower layer, is written first.
+  EXPECT_EQ(written.at(m1_power.get())[0]->getBox(),
+            odb::Rect(1000, 1000, 9000, 1100));
+  EXPECT_EQ(written.at(m1_power.get())[0]->getTechLayer(), m1_);
+  EXPECT_EQ(written.at(m2_power.get())[0]->getBox(),
+            odb::Rect(2000, 1000, 2100, 9000));
+  ASSERT_EQ(bterm->getBPins().size(), 1u);
+  auto* bpin_box = *(*bterm->getBPins().begin())->getBoxes().begin();
+  EXPECT_EQ(bpin_box->getTechLayer(), m2_);
+  EXPECT_EQ(bpin_box->getBox(), odb::Rect(2000, 1000, 2100, 9000));
+  // Deterministic ordering: lower rect on M1 written before higher rect on M1,
+  // and both M1 shapes written before M2!
   EXPECT_LT(written.at(m1_power.get())[0]->getId(),
+            written.at(m1_high.get())[0]->getId());
+  EXPECT_LT(written.at(m1_high.get())[0]->getId(),
             written.at(m2_power.get())[0]->getId());
 }
 
@@ -608,14 +717,14 @@ TEST_F(TestPDNGridComponent, CheckLayerWidthEnforcesTheLayerLimits)
   const auto dir = odb::dbTechLayerDir::HORIZONTAL;
 
   EXPECT_NO_THROW(component.checkLayerWidth(m1_, 200, dir));
-  EXPECT_THROW(component.checkLayerWidth(m1_, 50, dir), std::runtime_error);
-  EXPECT_THROW(component.checkLayerWidth(m1_, 3000, dir), std::runtime_error);
+  EXPECT_LOGGER_ERROR(component.checkLayerWidth(m1_, 50, dir), "PDN-0106");
+  EXPECT_LOGGER_ERROR(component.checkLayerWidth(m1_, 3000, dir), "PDN-0107");
   // both limits are inclusive
   EXPECT_NO_THROW(component.checkLayerWidth(m1_, 100, dir));
   EXPECT_NO_THROW(component.checkLayerWidth(m1_, 2000, dir));
-  EXPECT_THROW(component.checkLayerWidth(m1_, 90, dir), std::runtime_error);
-  EXPECT_THROW(component.checkLayerWidth(m1_, 2010, dir), std::runtime_error);
-  EXPECT_THROW(component.checkLayerWidth(m1_, 205, dir), std::runtime_error);
+  EXPECT_LOGGER_ERROR(component.checkLayerWidth(m1_, 90, dir), "PDN-0106");
+  EXPECT_LOGGER_ERROR(component.checkLayerWidth(m1_, 2010, dir), "PDN-0107");
+  EXPECT_LOGGER_ERROR(component.checkLayerWidth(m1_, 205, dir), "PDN-0117");
 
   tech()->setManufacturingGrid(0);
   EXPECT_NO_THROW(component.checkLayerWidth(m1_, 205, dir));
@@ -636,22 +745,33 @@ TEST_F(TestPDNGridComponent, CheckLayerWidthHonorsTheWidthTables)
   table->addWidth(200);
   table->addWidth(400);
   EXPECT_NO_THROW(component.checkLayerWidth(m1_, 200, horizontal));
-  EXPECT_THROW(component.checkLayerWidth(m1_, 300, horizontal),
-               std::runtime_error);
+  EXPECT_LOGGER_ERROR(component.checkLayerWidth(m1_, 300, horizontal),
+                      "PDN-0114");
   EXPECT_NO_THROW(component.checkLayerWidth(m1_, 400, horizontal));
-  EXPECT_THROW(component.checkLayerWidth(m1_, 390, horizontal),
-               std::runtime_error);
+  EXPECT_LOGGER_ERROR(component.checkLayerWidth(m1_, 390, horizontal),
+                      "PDN-0114");
   EXPECT_NO_THROW(component.checkLayerWidth(m1_, 600, horizontal));
   EXPECT_NO_THROW(component.checkLayerWidth(m1_, 300, vertical));
 
-  // M2 is vertical, so its wrong-direction table limits horizontal straps.
+  // M2 is vertical, with BOTH a preferred-direction table {150, 250} and a
+  // wrong-direction table {200, 400}: each enforces its own direction!
+  odb::dbTechLayerWidthTableRule* pref_v
+      = odb::dbTechLayerWidthTableRule::create(m2_);
+  pref_v->addWidth(150);
+  pref_v->addWidth(250);
   odb::dbTechLayerWidthTableRule* wrong_dir
       = odb::dbTechLayerWidthTableRule::create(m2_);
   wrong_dir->setWrongDirection(true);
   wrong_dir->addWidth(200);
   wrong_dir->addWidth(400);
-  EXPECT_THROW(component.checkLayerWidth(m2_, 300, horizontal),
-               std::runtime_error);
+  EXPECT_NO_THROW(component.checkLayerWidth(m2_, 200, horizontal));
+  EXPECT_NO_THROW(component.checkLayerWidth(m2_, 400, horizontal));
+  EXPECT_NO_THROW(component.checkLayerWidth(m2_, 600, horizontal));
+  EXPECT_LOGGER_ERROR(component.checkLayerWidth(m2_, 300, horizontal),
+                      "PDN-0114");
+  EXPECT_NO_THROW(component.checkLayerWidth(m2_, 150, vertical));
+  EXPECT_LOGGER_ERROR(component.checkLayerWidth(m2_, 200, vertical),
+                      "PDN-0114");
   EXPECT_NO_THROW(component.checkLayerWidth(m2_, 300, vertical));
 
   // A table with no widths limits nothing.
@@ -659,19 +779,35 @@ TEST_F(TestPDNGridComponent, CheckLayerWidthHonorsTheWidthTables)
   EXPECT_NO_THROW(component.checkLayerWidth(m3_, 300, horizontal));
 }
 
-// A spacing must be at least the layer's minimum and on the manufacturing
-// grid.
+// A spacing must be at least the layer's width-dependent minimum and on the
+// manufacturing grid.
 TEST_F(TestPDNGridComponent, CheckLayerSpacingEnforcesTheLayerLimits)
 {
   m1_->setSpacing(100);
+  // Add a two-widths table requiring spacing 250 for widths >= 400.
+  m1_->initTwoWidths(2);
+  m1_->addTwoWidthsIndexEntry(0);
+  m1_->addTwoWidthsIndexEntry(400);
+  m1_->addTwoWidthsSpacingTableEntry(0, 0, 100);
+  m1_->addTwoWidthsSpacingTableEntry(0, 1, 200);
+  m1_->addTwoWidthsSpacingTableEntry(1, 0, 200);
+  m1_->addTwoWidthsSpacingTableEntry(1, 1, 250);
+
   QueuedComponent component(grid_.get());
   const auto dir = odb::dbTechLayerDir::HORIZONTAL;
 
   EXPECT_NO_THROW(component.checkLayerSpacing(m1_, 200, 100, dir));
-  EXPECT_THROW(component.checkLayerSpacing(m1_, 200, 50, dir),
-               std::runtime_error);
-  EXPECT_THROW(component.checkLayerSpacing(m1_, 200, 102, dir),
-               std::runtime_error);
+  EXPECT_LOGGER_ERROR(component.checkLayerSpacing(m1_, 200, 95, dir),
+                      "PDN-0108");
+  EXPECT_LOGGER_ERROR(component.checkLayerSpacing(m1_, 200, 50, dir),
+                      "PDN-0108");
+  EXPECT_LOGGER_ERROR(component.checkLayerSpacing(m1_, 200, 102, dir),
+                      "PDN-0118");
+
+  // Width-dependent spacing: width 500 requires spacing >= 250!
+  EXPECT_LOGGER_ERROR(component.checkLayerSpacing(m1_, 500, 200, dir),
+                      "PDN-0108");
+  EXPECT_NO_THROW(component.checkLayerSpacing(m1_, 500, 250, dir));
 
   tech()->setManufacturingGrid(0);
   EXPECT_NO_THROW(component.checkLayerSpacing(m1_, 200, 102, dir));

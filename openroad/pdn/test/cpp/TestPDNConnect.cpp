@@ -11,6 +11,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -31,6 +34,7 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "odb/lefin.h"
 #include "pdn/PdnGen.hh"
 #include "shape.h"
 #include "spdlog/sinks/ostream_sink.h"
@@ -878,24 +882,28 @@ TEST_F(TestConnect, OverlapsAndStartsBelowCompareLayerRanges)
 
 // -------- Construction errors --------
 
-// A connect rule needs two different layers.
+// A connect rule needs two different layers (PDN-0003).
 TEST_F(TestConnect, ConstructorRejectsTheSameLayerTwice)
 {
-  EXPECT_THROW(Connect(grid_, m(1), m(1)), std::runtime_error);
+  EXPECT_LOGGER_ERROR(Connect(grid_, m(1), m(1)), "PDN-0003");
 }
 
-// Both ends of a connect rule must be routing layers.
+// Both ends of a connect rule must be routing layers (PDN-0004 / PDN-0005).
 TEST_F(TestConnect, ConstructorRejectsNonRoutingLayers)
 {
-  EXPECT_THROW(Connect(grid_, stack_.cuts[0], m(2)), std::runtime_error);
-  EXPECT_THROW(Connect(grid_, m(1), stack_.cuts[0]), std::runtime_error);
+  EXPECT_LOGGER_ERROR(Connect(grid_, stack_.cuts[0], m(2)), "PDN-0004");
+  EXPECT_LOGGER_ERROR(Connect(grid_, m(1), stack_.cuts[0]), "PDN-0005");
 }
 
-// No via can cross between the front side and the backside of the die.
+// No via can cross between the front side and the backside of the die
+// (PDN-1200 in either order), while backside -> backside IS allowed.
 TEST_F(TestConnect, ConstructorRejectsCrossingToTheBackside)
 {
   m(4)->setBackside(true);
-  EXPECT_THROW(Connect(grid_, m(1), m(4)), std::runtime_error);
+  EXPECT_LOGGER_ERROR(Connect(grid_, m(1), m(4)), "PDN-1200");
+  EXPECT_LOGGER_ERROR(Connect(grid_, m(4), m(1)), "PDN-1200");
+  m(3)->setBackside(true);
+  EXPECT_NO_THROW(Connect(grid_, m(3), m(4)));
 }
 
 // -------- Accessors --------
@@ -2291,6 +2299,488 @@ TEST_F(TestConnect, ParallelOffsetEndStrapsRecheckMergedSharedLayerMinCut)
       EXPECT_TRUE(wire->getWires().empty());
       EXPECT_THAT(log, ::testing::HasSubstr("PDN-0227"));
     }
+  }
+}
+
+// Concentric orthogonal pads on shared layer M2 (70x170 on V1, 170x70 on V2)
+// have individual minDXDY = 70 < 120, but their merged union is 170x170
+// (minDXDY = 170 >= 120), which triggers updateSharedLayerWidths' rebuild loop
+// across a width-120 2-cut minimum-cut rule!
+TEST_F(TestConnect, UpdateSharedLayerWidthsRebuildsStackAcrossMinCutTier)
+{
+  auto* r12 = addGenerateRule(1, "RULE12");
+  auto* r23 = addGenerateRule(2, "RULE23");
+  // V1 cut 50x150 (+10 enc -> 70x170 M2 pad); V2 cut 150x50 (+10 enc -> 170x70)
+  r12->getViaLayerRule(1)->setRect(odb::Rect(-25, -75, 25, 75));
+  r12->getViaLayerRule(1)->setSpacing(100, 200);
+  r23->getViaLayerRule(1)->setRect(odb::Rect(-75, -25, 75, 25));
+  r23->getViaLayerRule(1)->setSpacing(200, 100);
+
+  auto* min_cut = odb::dbTechLayerMinCutRule::create(m(2));
+  min_cut->setWidth(120);
+  min_cut->setNumCuts(2);
+
+  ShapePtr lower = makeShape(1, odb::Rect(0, 1000, 5000, 1600));
+  ShapePtr upper = makeShape(3, odb::Rect(0, 1000, 5000, 1600));
+  const odb::Rect area(1000, 1000, 1600, 1600);
+
+  // 1) When 1x1 is capped, the rebuild fails because 2 cuts are required once
+  //    updateSharedLayerWidths widens shared_widths[1] to 170!
+  {
+    Connect capped(grid_, m(1), m(3));
+    capped.setMaxRows(1);
+    capped.setMaxColumns(1);
+    Via via(&capped, power_, area, lower, upper);
+    odb::dbSWire* wire = makeWire();
+    via.writeToDb(wire, block(), {});
+    EXPECT_TRUE(via.isFailed());
+    EXPECT_TRUE(wire->getWires().empty());
+  }
+
+  // 2) Uncapped: rebuild succeeds and places >= 2 cuts on BOTH V1 and V2!
+  {
+    Connect uncapped(grid_, m(1), m(3));
+    Via via(&uncapped, power_, area, lower, upper);
+    odb::dbSWire* wire = makeWire();
+    via.writeToDb(wire, block(), {});
+    EXPECT_FALSE(via.isFailed());
+    const auto vias = placedVias(wire);
+    ASSERT_EQ(vias.size(), 2u);
+    for (odb::dbSBox* box : vias) {
+      int cuts = 0;
+      if (auto* bv = box->getBlockVia()) {
+        for (auto* vb : bv->getBoxes()) {
+          if (vb->getTechLayer()->getType() == odb::dbTechLayerType::CUT) {
+            ++cuts;
+          }
+        }
+      }
+      EXPECT_GE(cuts, 2);
+    }
+  }
+}
+
+// Partial ripup where stack continuity is NOT broken (broken == false),
+// middle DRCFILL patch ripup when a stacked via is obstructed, and same
+// dbWireShapeType (FOLLOWPIN) preservation in Via::writeToDb.
+TEST_F(TestConnect,
+       WriteToDbPartialRipupPreservesContinuityMiddlePatchRipupAndSameWireType)
+{
+  auto* r12 = addGenerateRule(1, "RULE12");
+  // Wide X enclosure (200) on M1 so edge split-cut vias protrude past lower's
+  // X ends while interior split-cut vias remain completely inside lower.
+  r12->getViaLayerRule(0)->setEnclosure(200, 10);
+  addGenerateRule(2, "RULE23");
+
+  // 1) Partial ripup (broken == false): split-cut M1->M3 on intermediate layer
+  //    M2 places multiple separate via columns; obstructing the protruding edge
+  //    via on M1 rips up only the protruding via(s) while keeping the interior
+  //    columns so stack continuity holds (broken == false) and emitting
+  //    PDN-0195!
+  {
+    Connect connect(grid_, m(1), m(3));
+    connect.setSplitCuts({{m(2), {.pitch = 300, .stagger = false}}});
+    const odb::Rect rect(1000, 1000, 2600, 1400);
+    ShapePtr probe_lower
+        = makeShape(1, rect, power_, odb::dbWireShapeType::FOLLOWPIN);
+    ShapePtr probe_upper
+        = makeShape(3, rect, power_, odb::dbWireShapeType::FOLLOWPIN);
+
+    // Unobstructed: lower is modifiable so check_shapes extends lower in X and
+    // keeps every generated via.
+    odb::dbSWire* probe_wire = makeWire();
+    Via probe(&connect, power_, rect, probe_lower, probe_upper);
+    probe.writeToDb(probe_wire, block(), {});
+    const auto probe_vias = placedVias(probe_wire);
+    ASSERT_GE(probe_vias.size(), 6u);
+    EXPECT_FALSE(probe.isFailed());
+    // Same wire shape type (FOLLOWPIN) preserved on written via!
+    EXPECT_EQ(probe_vias[0]->getWireShapeType(),
+              odb::dbWireShapeType::FOLLOWPIN);
+    // Confirm the edge via actually protruded and extended probe_lower in X.
+    EXPECT_LT(probe_lower->getRect().xMin(), rect.xMin());
+
+    // Now block M1 extension just outside rect's left edge: only the protruding
+    // edge via(s) are ripped up, while interior columns survive (broken=false).
+    ShapePtr lower
+        = makeShape(1, rect, power_, odb::dbWireShapeType::FOLLOWPIN);
+    ShapePtr upper
+        = makeShape(3, rect, power_, odb::dbWireShapeType::FOLLOWPIN);
+    Shape::ObstructionTreeMap obs;
+    const odb::Rect left_block(rect.xMin() - 300, 900, rect.xMin(), 1500);
+    auto block_left = std::make_shared<Shape>(m(1), left_block, Shape::kFixed);
+    block_left->setObstruction(left_block);
+    obs[m(1)].insert(block_left);
+
+    odb::dbSWire* wire = makeWire();
+    Via via(&connect, power_, rect, lower, upper);
+    const std::string log
+        = captureLog([&] { via.writeToDb(wire, block(), obs); });
+    EXPECT_THAT(log, ::testing::HasSubstr("PDN-0195"));
+    EXPECT_TRUE(via.isFailed());
+    EXPECT_EQ(lower->getRect(), rect);
+    const auto surviving = placedVias(wire);
+    EXPECT_GT(surviving.size(), 0u);
+    EXPECT_LT(surviving.size(), probe_vias.size());
+  }
+
+  // 2) Middle DRCFILL patch ripup (broken == true): stacked M1->M3 where M2
+  //    has a min-area rule creating a DRCFILL patch on M2; obstructing the
+  //    protruding M1 pad rips up the entire stack INCLUDING the DRCFILL patch!
+  {
+    m(2)->setArea(200000);  // requires DRCFILL patch on intermediate M2
+    Connect connect(grid_, m(1), m(3));
+    connect.setMaxRows(1);
+    connect.setMaxColumns(1);
+    // dx=300 > dy=200 -> horizontal; single M1 pad width=460 protrudes in X.
+    const odb::Rect rect(2000, 3000, 2300, 3200);
+    ShapePtr ok_lower = makeShape(1, rect);
+    ShapePtr ok_upper = makeShape(3, rect);
+
+    // Confirm DRCFILL box is created when unobstructed.
+    odb::dbSWire* ok_wire = makeWire();
+    Via ok_via(&connect, power_, rect, ok_lower, ok_upper);
+    ok_via.writeToDb(ok_wire, block(), {});
+    EXPECT_FALSE(ok_via.isFailed());
+    int drcfill_cnt = 0;
+    for (auto* box : ok_wire->getWires()) {
+      if (!box->isVia()
+          && box->getWireShapeType() == odb::dbWireShapeType::DRCFILL) {
+        ++drcfill_cnt;
+      }
+    }
+    EXPECT_GT(drcfill_cnt, 0);
+
+    // Obstruct M1 around rect -> bottom via ripped up -> broken == true ->
+    // entire stack INCLUDING the M2 DRCFILL patch is ripped up!
+    ShapePtr fail_lower = makeShape(1, rect);
+    ShapePtr fail_upper = makeShape(3, rect);
+    Shape::ObstructionTreeMap obs;
+    const odb::Rect block_rect(
+        rect.xMin() - 300, 2900, rect.xMax() + 300, 3300);
+    auto m1_obs = std::make_shared<Shape>(m(1), block_rect, Shape::kFixed);
+    m1_obs->setObstruction(block_rect);
+    obs[m(1)].insert(m1_obs);
+
+    odb::dbSWire* fail_wire = makeWire();
+    Via fail_via(&connect, power_, rect, fail_lower, fail_upper);
+    const std::string log
+        = captureLog([&] { fail_via.writeToDb(fail_wire, block(), obs); });
+    EXPECT_THAT(log, ::testing::HasSubstr("PDN-0195"));
+    EXPECT_TRUE(fail_via.isFailed());
+    EXPECT_TRUE(fail_wire->getWires().empty());
+    m(2)->setArea(0);
+  }
+}
+
+// Tiny overlap snapped to inverted rect, square shapes (must_fit_x && y),
+// cache sharing/isolation/clearShapes, filterVias(".*"), horizontal split-cut
+// Y-stagger, and getMaxEnclosureFromCutLayer via generate_via_rules_.
+TEST_F(TestConnect,
+       TinyOverlapSquareShapesCacheFilterHorizontalSplitAndGenRuleMaxEnc)
+{
+  auto* r12 = addGenerateRule(1, "RULE12");
+  r12->getViaLayerRule(0)->setEnclosure(60, 60);
+  addGenerateRule(2, "RULE23");
+  addGenerateRule(3, "RULE34");
+
+  // 1) Tiny overlap [1001..1009] on mfg_grid=5 snaps to inverted [1010..1000]
+  //    -> makeVia handles cleanly without placing any via.
+  {
+    Connect connect(grid_, m(1), m(2));
+    ShapePtr lo = makeShape(1, odb::Rect(0, 1001, 2000, 1009));
+    ShapePtr hi = makeShape(2, odb::Rect(1001, 0, 1009, 2000));
+    DbVia::ViaLayerShape shapes;
+    odb::dbSWire* wire = makeWire();
+    connect.makeVia(wire, lo, hi, odb::dbWireShapeType::STRIPE, shapes);
+    EXPECT_TRUE(placedVias(wire).empty());
+  }
+
+  // 2) Square shapes (both !isHorizontal && !isVertical -> must_fit_x && y) +
+  //    filterVias(".*") clears cache and prevents any via creation.
+  {
+    Connect connect(grid_, m(1), m(2));
+    ShapePtr sq1 = makeShape(1, odb::Rect(2000, 2000, 2300, 2300));
+    ShapePtr sq2 = makeShape(2, odb::Rect(2000, 2000, 2300, 2300));
+    DbVia::ViaLayerShape shapes;
+    odb::dbSWire* wire = makeWire();
+    connect.makeVia(wire, sq1, sq2, odb::dbWireShapeType::STRIPE, shapes);
+    EXPECT_EQ(placedVias(wire).size(), 1u);
+
+    // clearShapes clears via cache; filterVias(".*") rejects all rules.
+    connect.clearShapes();
+    connect.filterVias(".*");
+    odb::dbSWire* wire2 = makeWire();
+    DbVia::ViaLayerShape shapes2;
+    connect.makeVia(wire2, sq1, sq2, odb::dbWireShapeType::STRIPE, shapes2);
+    EXPECT_TRUE(placedVias(wire2).empty());
+  }
+
+  // 3) Horizontal split-cut Y-stagger on M3 (M2->M4) isolates VDD vs VSS cache
+  //    entries so ground is staggered along Y relative to power!
+  {
+    Connect connect(grid_, m(2), m(4));
+    connect.setSplitCuts({{m(3), {.pitch = 400, .stagger = true}}});
+    ShapePtr lo_p = makeShape(2, odb::Rect(1000, 0, 1400, 5000), power_);
+    ShapePtr hi_p = makeShape(4, odb::Rect(1000, 0, 1400, 5000), power_);
+    ShapePtr lo_g = makeShape(2, odb::Rect(1000, 0, 1400, 5000), ground_);
+    ShapePtr hi_g = makeShape(4, odb::Rect(1000, 0, 1400, 5000), ground_);
+    odb::dbSWire* wp = makeWire(power_);
+    odb::dbSWire* wg = makeWire(ground_);
+    DbVia::ViaLayerShape sp;
+    DbVia::ViaLayerShape sg;
+    connect.makeVia(wp, lo_p, hi_p, odb::dbWireShapeType::STRIPE, sp);
+    connect.makeVia(wg, lo_g, hi_g, odb::dbWireShapeType::STRIPE, sg);
+    std::set<int> yp;
+    std::set<int> yg;
+    for (auto* v : placedVias(wp)) {
+      yp.insert(v->getViaXY().y());
+    }
+    for (auto* v : placedVias(wg)) {
+      yg.insert(v->getViaXY().y());
+    }
+    ASSERT_FALSE(yp.empty());
+    ASSERT_FALSE(yg.empty());
+    EXPECT_NE(yp, yg);
+    // Ground split-cut vias are staggered by exactly pitch_y / 2 = 200 DBU.
+    EXPECT_EQ(std::abs(*yg.begin() - *yp.begin()), 200);
+  }
+
+  // 4) getMaxEnclosureFromCutLayer generate_via_rules_ loop: r12 has 60
+  //    enclosure on M1/V1 -> stackRects expands candidate rects using r12!
+  {
+    TestableConnect tc(grid_, m(1), m(3));
+    const auto rects = stackRects(
+        tc, odb::Rect(0, 1000, 5000, 1200), odb::Rect(0, 1000, 5000, 1200));
+    ASSERT_EQ(rects.size(), 3u);
+    EXPECT_FALSE(rects[1].empty());
+  }
+}
+
+// End-to-end odb::lefin round-trip parsing VIARULE GENERATE + LEF58_CUTCLASS +
+// LEF58_MINIMUMCUT + LEF58_ENCLOSURE and placing a multi-cut via via Connect.
+TEST_F(TestConnect, ConnectFromLefRoundTrip)
+{
+  const std::string lef = R"(
+VERSION 5.8 ;
+BUSBITCHARS "[]" ;
+DIVIDERCHAR "/" ;
+UNITS
+  DATABASE MICRONS 1000 ;
+END UNITS
+MANUFACTURINGGRID 0.005 ;
+
+PROPERTYDEFINITIONS
+  LAYER LEF58_CUTCLASS STRING ;
+  LAYER LEF58_ENCLOSURE STRING ;
+  LAYER LEF58_MINIMUMCUT STRING ;
+END PROPERTYDEFINITIONS
+
+LAYER M1
+  TYPE ROUTING ;
+  DIRECTION HORIZONTAL ;
+  PITCH 0.4 ;
+  WIDTH 0.1 ;
+  SPACING 0.1 ;
+END M1
+LAYER V1
+  TYPE CUT ;
+  SPACING 0.05 ;
+  PROPERTY LEF58_CUTCLASS "CUTCLASS VA WIDTH 0.05 LENGTH 0.05 ;" ;
+  PROPERTY LEF58_ENCLOSURE "ENCLOSURE CUTCLASS VA 0.02 0.02 ;" ;
+END V1
+LAYER M2
+  TYPE ROUTING ;
+  DIRECTION VERTICAL ;
+  PITCH 0.4 ;
+  WIDTH 0.1 ;
+  SPACING 0.1 ;
+  PROPERTY LEF58_MINIMUMCUT "MINIMUMCUT CUTCLASS VA 2 WIDTH 0.2 FROMBELOW ;" ;
+END M2
+
+VIARULE VR1 GENERATE
+  LAYER M1 ; ENCLOSURE 0.02 0.02 ;
+  LAYER M2 ; ENCLOSURE 0.02 0.02 ;
+  LAYER V1 ; RECT -0.025 -0.025 0.025 0.025 ; SPACING 0.1 BY 0.1 ;
+END VR1
+
+END LIBRARY
+)";
+
+  const auto lef_path
+      = std::filesystem::path(::testing::TempDir()) / "pdn_connect_test.lef";
+  {
+    std::ofstream ofs(lef_path);
+    ofs << lef;
+  }
+  auto ldb = makeUniqueDb(getLogger());
+  odb::lefin reader(
+      ldb.get(), getLogger(), /*ignore_non_routing_layers=*/false);
+  odb::dbTech* ltech = reader.createTech("t", lef_path.c_str());
+  ASSERT_NE(ltech, nullptr);
+  auto* lchip = odb::dbChip::create(ldb.get(), ltech);
+  auto* lblock = odb::dbBlock::create(lchip, "top");
+  lblock->setDefUnits(1000);
+  lblock->setDieArea(odb::Rect(0, 0, 10000, 10000));
+  lblock->setCoreArea(odb::Rect(1000, 1000, 9000, 9000));
+
+  auto* lvdd = odb::dbNet::create(lblock, "VDD");
+  lvdd->setSigType(odb::dbSigType::POWER);
+  lvdd->setSpecial();
+  auto* lvss = odb::dbNet::create(lblock, "VSS");
+  lvss->setSigType(odb::dbSigType::GROUND);
+  lvss->setSpecial();
+
+  PdnGen lpdn(ldb.get(), getLogger());
+  VoltageDomain ldom(&lpdn, lblock, lvdd, lvss, {}, getLogger());
+  TestGrid lgrid(&ldom, "lg", true, {});
+  auto* lm1 = ltech->findLayer("M1");
+  auto* lm2 = ltech->findLayer("M2");
+  Connect lconn(&lgrid, lm1, lm2);
+
+  auto lo = std::make_shared<Shape>(
+      lm1, lvdd, odb::Rect(0, 1000, 5000, 1400), odb::dbWireShapeType::STRIPE);
+  auto hi = std::make_shared<Shape>(
+      lm2, lvdd, odb::Rect(1000, 0, 1400, 5000), odb::dbWireShapeType::STRIPE);
+  odb::dbSWire* lwire = odb::dbSWire::create(lvdd, odb::dbWireType::ROUTED);
+  DbVia::ViaLayerShape lshapes;
+  lconn.makeVia(lwire, lo, hi, odb::dbWireShapeType::STRIPE, lshapes);
+
+  const auto vias = placedVias(lwire);
+  ASSERT_EQ(vias.size(), 1u);
+  int cut_count = 0;
+  ASSERT_NE(vias[0]->getBlockVia(), nullptr);
+  for (auto* vb : vias[0]->getBlockVia()->getBoxes()) {
+    if (vb->getTechLayer()->getType() == odb::dbTechLayerType::CUT) {
+      ++cut_count;
+    }
+  }
+  EXPECT_GE(cut_count, 2);
+}
+
+// Non-square fixed bar vias (horizontal 120x40 vs vertical 40x120 vs square
+// 40x40): Connect picks the orientation that fits the intersection's strap
+// aspect ratio and maximizes cut area, falls back to the square via when
+// neither bar fits, and honors LEF58 ENDSIDE enclosure on generated bar vias.
+TEST_F(TestConnect,
+       SelectsMatchingOrientationNonSquareBarViaAndHonorsEndsideEnclosure)
+{
+  // Create three fixed tech vias between M1(H) and M2(V):
+  // - TV_SQ:    40x40 cut (area 1600), metal 60x60
+  // - TV_BAR_H: 120x40 cut (area 4800), metal 160x60
+  // - TV_BAR_V: 40x120 cut (area 4800), metal 60x160
+  auto make_fixed = [&](const char* name,
+                        int cut_half_x,
+                        int cut_half_y,
+                        int enc_x,
+                        int enc_y) -> odb::dbTechVia* {
+    odb::dbTechVia* tv = odb::dbTechVia::create(tech(), name);
+    odb::dbBox::create(tv,
+                       m(1),
+                       -(cut_half_x + enc_x),
+                       -(cut_half_y + enc_y),
+                       cut_half_x + enc_x,
+                       cut_half_y + enc_y);
+    odb::dbBox::create(
+        tv, stack_.cuts[0], -cut_half_x, -cut_half_y, cut_half_x, cut_half_y);
+    odb::dbBox::create(tv,
+                       m(2),
+                       -(cut_half_x + enc_x),
+                       -(cut_half_y + enc_y),
+                       cut_half_x + enc_x,
+                       cut_half_y + enc_y);
+    return tv;
+  };
+  odb::dbTechVia* tv_sq = make_fixed("TV_SQ", 20, 20, 10, 10);
+  odb::dbTechVia* tv_bar_h = make_fixed("TV_BAR_H", 60, 20, 20, 10);
+  odb::dbTechVia* tv_bar_v = make_fixed("TV_BAR_V", 20, 60, 10, 20);
+
+  Connect connect(grid_, m(1), m(2));
+  connect.setMaxRows(1);
+  connect.setMaxColumns(1);
+
+  // Case A: Narrow horizontal M1 (dy=80) x wide vertical M2 (dx=200) ->
+  // TV_BAR_V (160 tall) spills across M1's width and is rejected; TV_BAR_H
+  // (160x60) fits and beats TV_SQ (area 4800 > 1600)!
+  {
+    ShapePtr lo = makeShape(1, odb::Rect(0, 1000, 5000, 1080));
+    ShapePtr hi = makeShape(2, odb::Rect(1000, 0, 1200, 5000));
+    odb::dbSWire* wire = makeWire();
+    DbVia::ViaLayerShape shapes;
+    connect.makeVia(wire, lo, hi, odb::dbWireShapeType::STRIPE, shapes);
+    const auto vias = placedVias(wire);
+    ASSERT_EQ(vias.size(), 1u);
+    EXPECT_EQ(vias[0]->getTechVia(), tv_bar_h);
+  }
+
+  // Case B: Wide horizontal M1 (dy=200) x narrow vertical M2 (dx=80) ->
+  // TV_BAR_H (160 wide) spills across M2's width and is rejected; TV_BAR_V
+  // (60x160) fits and beats TV_SQ (area 4800 > 1600)!
+  {
+    ShapePtr lo = makeShape(1, odb::Rect(0, 2000, 5000, 2200));
+    ShapePtr hi = makeShape(2, odb::Rect(2000, 0, 2080, 5000));
+    odb::dbSWire* wire = makeWire();
+    DbVia::ViaLayerShape shapes;
+    connect.makeVia(wire, lo, hi, odb::dbWireShapeType::STRIPE, shapes);
+    const auto vias = placedVias(wire);
+    ASSERT_EQ(vias.size(), 1u);
+    EXPECT_EQ(vias[0]->getTechVia(), tv_bar_v);
+  }
+
+  // Case C: Tight 80x80 intersection -> neither 160-long bar via fits across
+  // the perpendicular strap width, so Connect falls back to TV_SQ!
+  {
+    ShapePtr lo = makeShape(1, odb::Rect(0, 3000, 5000, 3080));
+    ShapePtr hi = makeShape(2, odb::Rect(3000, 0, 3080, 5000));
+    odb::dbSWire* wire = makeWire();
+    DbVia::ViaLayerShape shapes;
+    connect.makeVia(wire, lo, hi, odb::dbWireShapeType::STRIPE, shapes);
+    const auto vias = placedVias(wire);
+    ASSERT_EQ(vias.size(), 1u);
+    EXPECT_EQ(vias[0]->getTechVia(), tv_sq);
+  }
+
+  // Case D: Generated horizontal rectangular bar via (120x40) with LEF58
+  // ENDSIDE enclosure (END=30, SIDE=10) -> Connect places a generated dbVia
+  // satisfying XCutSize=120, YCutSize=40, XEnc>=30, YEnc>=10!
+  {
+    auto* cc
+        = odb::dbTechLayerCutClassRule::create(stack_.cuts[0], "VBAR_CONN");
+    cc->setWidth(40);
+    cc->setLength(120);
+    cc->setLengthValid(true);
+    auto* enc = odb::dbTechLayerCutEnclosureRule::create(stack_.cuts[0]);
+    enc->setType(odb::dbTechLayerCutEnclosureRule::ENDSIDE);
+    enc->setCutClass(cc);
+    enc->setFirstOverhang(30);   // END (along X for dx > dy)
+    enc->setSecondOverhang(10);  // SIDE (along Y for dx > dy)
+
+    auto* rule = addGenerateRule(1, "VR_BAR_H");
+    rule->getViaLayerRule(0)->setEnclosure(10, 10);
+    rule->getViaLayerRule(1)->setRect(odb::Rect(-60, -20, 60, 20));
+    rule->getViaLayerRule(1)->setSpacing(180, 100);
+    rule->getViaLayerRule(2)->setEnclosure(10, 10);
+
+    Connect gen_conn(grid_, m(1), m(2));
+    gen_conn.filterVias("^TV_.*");
+    gen_conn.setMaxRows(1);
+    gen_conn.setMaxColumns(1);
+
+    ShapePtr lo = makeShape(1, odb::Rect(0, 4000, 5000, 4100));
+    ShapePtr hi = makeShape(2, odb::Rect(4000, 0, 4220, 5000));
+    odb::dbSWire* wire = makeWire();
+    DbVia::ViaLayerShape shapes;
+    gen_conn.makeVia(wire, lo, hi, odb::dbWireShapeType::STRIPE, shapes);
+    const auto vias = placedVias(wire);
+    ASSERT_EQ(vias.size(), 1u);
+    ASSERT_NE(vias[0]->getBlockVia(), nullptr);
+    const odb::dbViaParams params = vias[0]->getBlockVia()->getViaParams();
+    EXPECT_EQ(params.getXCutSize(), 120);
+    EXPECT_EQ(params.getYCutSize(), 40);
+    EXPECT_GE(params.getXBottomEnclosure(), 30);
+    EXPECT_GE(params.getYBottomEnclosure(), 10);
+    EXPECT_GE(params.getXTopEnclosure(), 30);
+    EXPECT_GE(params.getYTopEnclosure(), 10);
   }
 }
 

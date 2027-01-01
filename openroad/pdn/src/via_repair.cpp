@@ -3,6 +3,7 @@
 
 #include "via_repair.h"
 
+#include <algorithm>
 #include <map>
 #include <set>
 #include <string>
@@ -28,25 +29,28 @@ ViaRepair::ViaRepair(utl::Logger* logger, const odb::PtrSet<odb::dbNet>& nets)
 
 void ViaRepair::repair()
 {
-  LayerViaTree vias = collectVias();
   removal_count_.clear();
+  if (nets_.empty()) {
+    via_count_.clear();
+    return;
+  }
+
+  LayerViaTree vias = collectVias();
 
   ObsRect combined_obs;
+  odb::dbBlock* block = (*nets_.begin())->getBlock();
   if (use_obs_) {
-    for (const auto& [layer, obs] :
-         collectBlockObstructions((*nets_.begin())->getBlock())) {
-      combined_obs[layer].insert(obs.begin(), obs.end());
-    }
-  }
-  if (use_nets_) {
-    for (const auto& [layer, obs] :
-         collectInstanceObstructions((*nets_.begin())->getBlock())) {
+    for (const auto& [layer, obs] : collectBlockObstructions(block)) {
       combined_obs[layer].insert(obs.begin(), obs.end());
     }
   }
   if (use_inst_) {
-    for (const auto& [layer, obs] :
-         collectNetObstructions((*nets_.begin())->getBlock())) {
+    for (const auto& [layer, obs] : collectInstanceObstructions(block)) {
+      combined_obs[layer].insert(obs.begin(), obs.end());
+    }
+  }
+  if (use_nets_) {
+    for (const auto& [layer, obs] : collectNetObstructions(block)) {
       combined_obs[layer].insert(obs.begin(), obs.end());
     }
   }
@@ -92,8 +96,8 @@ void ViaRepair::repair()
       logger_->warn(
           utl::PDN,
           226,
-          "{} contains block vias to be removed, which is not supported."),
-          layer->getName();
+          "{} contains block vias to be removed, which is not supported.",
+          layer->getName());
     }
   }
 }
@@ -112,14 +116,18 @@ ViaRepair::LayerViaTree ViaRepair::collectVias()
         }
 
         odb::dbTechLayer* cut_layer = nullptr;
+        odb::PtrSet<odb::dbTechLayer> cut_layers;
         std::vector<odb::dbShape> via_boxes;
         wire->getViaBoxes(via_boxes);
         for (const auto& via_box : via_boxes) {
           auto* layer = via_box.getTechLayer();
           if (layer->getType() == odb::dbTechLayerType::CUT) {
             cut_layer = layer;
-            via_count_[layer]++;
+            cut_layers.insert(layer);
           }
+        }
+        for (auto* layer : cut_layers) {
+          via_count_[layer]++;
         }
 
         auto* tech_via = wire->getTechVia();
@@ -130,7 +138,17 @@ ViaRepair::LayerViaTree ViaRepair::collectVias()
             vias[cut_layer].insert({obs, wire});
           }
         } else {
-          // TODO: implement generate via
+          // TODO: implement full generated via obstruction and removal support
+          for (const auto& via_box : via_boxes) {
+            auto* layer = via_box.getTechLayer();
+            if (layer->getType() != odb::dbTechLayerType::CUT) {
+              continue;
+            }
+            odb::Rect obs_rect;
+            const int bloat = std::max(0, layer->getSpacing() - 1);
+            via_box.getBox().bloat(bloat, obs_rect);
+            vias[layer].insert({obs_rect, wire});
+          }
         }
       }
     }

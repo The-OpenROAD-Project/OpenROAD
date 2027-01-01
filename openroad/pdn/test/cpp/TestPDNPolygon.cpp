@@ -5,6 +5,9 @@
 // not be rectangles (a polygon die, a core cut around macros), and for
 // getInstanceOutline.
 
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -13,8 +16,10 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "odb/lefin.h"
 #include "polygon.h"
 #include "tst/physical_builder.h"
 
@@ -62,11 +67,16 @@ std::vector<EdgeTuple> edgeTuples(const Region& region)
 // comes back empty.
 TEST_F(TestRegion, AnEmptyRegionHasNothingInIt)
 {
+  odb::Rect inverted;
+  inverted.mergeInit();
   for (const Region& empty : {
            Region(),
+           Region(inverted),
            Region(odb::Rect(0, 0, 0, 100)),
            Region(odb::Rect(0, 0, 100, 0)),
            Region(odb::Polygon()),
+           Region(std::vector<odb::Rect>{}),
+           Region(std::vector<odb::Polygon>{}),
        }) {
     EXPECT_TRUE(empty.isEmpty());
     EXPECT_EQ(empty.getEnclosingRect(), odb::Rect());
@@ -79,6 +89,8 @@ TEST_F(TestRegion, AnEmptyRegionHasNothingInIt)
               0);
     EXPECT_FALSE(
         empty.isOnInteriorWall(odb::Rect(0, 0, 10, 10), odb::Point(1, 0)));
+    EXPECT_TRUE(empty.contains(Region()));
+    EXPECT_FALSE(empty.contains(Region(odb::Rect(0, 0, 10, 10))));
   }
 }
 
@@ -142,21 +154,51 @@ TEST_F(TestRegion, BloatMovesEachSideByItsOwnMargin)
       region.bloat({.left = 100, .bottom = -200, .right = -300, .top = 400})
           .getEnclosingRect(),
       odb::Rect(900, 1200, 2700, 2400));
+
+  // Over-shrinking collapses a region to empty.
+  EXPECT_TRUE(
+      region.bloat({.left = -2000, .bottom = 0, .right = -2000, .top = 0})
+          .isEmpty());
+
+  // Bloating an L-shape moves its concave corner inward (shrinking the notch),
+  // rather than expanding into the full bounding box.
+  const Region l(lShape());
+  const Region bloated_l
+      = l.bloat({.left = 100, .bottom = 200, .right = 300, .top = 400});
+  const Region expected_l(std::vector<odb::Rect>{
+      odb::Rect(-100, -200, 4300, 2400),
+      odb::Rect(-100, -200, 2300, 4400),
+  });
+  EXPECT_TRUE(bloated_l.contains(expected_l));
+  EXPECT_TRUE(expected_l.contains(bloated_l));
+  // Concave notch beyond bloat [2300..4300, 2400..4400] remains excluded.
+  EXPECT_FALSE(bloated_l.contains(Region(odb::Rect(2400, 2500, 4000, 4000))));
 }
 
-// fillHoles closes the hole in a ring and keeps separate pieces separate.
+// fillHoles closes holes (including multiple holes and an island inside a
+// hole), keeps separate pieces separate, and is a no-op on hole-free shapes.
 TEST_F(TestRegion, FillHolesKeepsOnlyTheOuterBoundaries)
 {
-  const odb::Rect hole(1000, 1000, 2000, 2000);
-  const Region ring
-      = Region(odb::Rect(0, 0, 3000, 3000)).subtract(Region(hole));
+  const odb::Rect hole1(500, 500, 1200, 1200);
+  const odb::Rect hole2(1800, 1800, 2500, 2500);
+  const odb::Rect island(700, 700, 1000, 1000);
+  const Region holed = Region(odb::Rect(0, 0, 3000, 3000))
+                           .subtract(Region(hole1))
+                           .subtract(Region(hole2))
+                           .unite(Region(island));
   const Region other(odb::Rect(5000, 0, 6000, 1000));
-  ASSERT_FALSE(ring.contains(Region(hole)));
+  ASSERT_FALSE(holed.contains(Region(hole1)));
+  ASSERT_FALSE(holed.contains(Region(hole2)));
 
-  const Region filled = ring.unite(other).fillHoles();
+  const Region filled = holed.unite(other).fillHoles();
   EXPECT_EQ(filled.getPolygons().size(), 2u);
-  EXPECT_TRUE(filled.contains(Region(odb::Rect(0, 0, 3000, 3000))));
-  EXPECT_TRUE(filled.contains(other));
+  EXPECT_THAT(filled.getRects(),
+              ::testing::UnorderedElementsAre(odb::Rect(0, 0, 3000, 3000),
+                                              odb::Rect(5000, 0, 6000, 1000)));
+  // No-op on hole-free L-shape.
+  const Region l(lShape());
+  EXPECT_TRUE(l.fillHoles().contains(l));
+  EXPECT_TRUE(l.contains(l.fillHoles()));
 }
 
 // -------- getEdges --------
@@ -220,6 +262,41 @@ TEST_F(TestRegion, GetEdgesMergesCollinearVertices)
   EXPECT_THAT(edgeTuples(rows), UnorderedElementsAreArray(edgeTuples(rect)));
 }
 
+// A U-shape has two adjacent concave corners, so the bottom of its notch has
+// convex_at_start == false && convex_at_end == false. Also check getEdges on
+// disjoint multi-polygon and holed regions.
+TEST_F(TestRegion, GetEdgesHandlesUShapeAdjacentConcaveCornersHolesAndDisjoint)
+{
+  const Region u_shape(std::vector<odb::Rect>{
+      odb::Rect(0, 0, 6000, 2000),
+      odb::Rect(0, 2000, 2000, 6000),
+      odb::Rect(4000, 2000, 6000, 6000),
+  });
+  bool found_double_concave = false;
+  for (const Region::Edge& e : u_shape.getEdges()) {
+    if (e.start == odb::Point(4000, 2000) && e.end == odb::Point(2000, 2000)) {
+      EXPECT_EQ(e.normal, odb::Point(0, 1));
+      EXPECT_FALSE(e.convex_at_start);
+      EXPECT_FALSE(e.convex_at_end);
+      found_double_concave = true;
+    }
+  }
+  EXPECT_TRUE(found_double_concave);
+
+  // Disjoint two-rect region produces 8 edges (4 per polygon).
+  const Region two_rects(std::vector<odb::Rect>{
+      odb::Rect(0, 0, 1000, 1000),
+      odb::Rect(3000, 0, 4000, 1000),
+  });
+  EXPECT_EQ(two_rects.getEdges().size(), 8u);
+
+  // Holed square is represented as a single keyholed polygon: 4 outer + 4 hole
+  // + 2 opposing keyhole-bridge edges = 10 edges.
+  const Region holed = Region(odb::Rect(0, 0, 4000, 4000))
+                           .subtract(Region(odb::Rect(1000, 1000, 3000, 3000)));
+  EXPECT_EQ(holed.getEdges().size(), 10u);
+}
+
 // -------- getMarginBeyond --------
 
 // The margin is how far the whole face can move outward before any of it
@@ -243,6 +320,31 @@ TEST_F(TestRegion, GetMarginBeyondMeasuresHowFarTheFaceCanMove)
   EXPECT_EQ(region.getMarginBeyond(odb::Rect(1500, 500, 2500, 1000),
                                    odb::Point(0, 1)),
             1000);
+
+  // Face already on the boundary has margin 0; face strictly outside also 0.
+  EXPECT_EQ(
+      region.getMarginBeyond(odb::Rect(0, 500, 500, 1000), odb::Point(-1, 0)),
+      0);
+  EXPECT_EQ(region.getMarginBeyond(odb::Rect(3000, 3000, 3500, 3500),
+                                   odb::Point(1, 0)),
+            0);
+
+  // Bottom-left notch tests (-1, 0) and (0, -1) directions against a notch.
+  const Region bl_notch = Region(odb::Rect(0, 0, 4000, 4000))
+                              .subtract(Region(odb::Rect(0, 0, 2000, 2000)));
+  EXPECT_EQ(bl_notch.getMarginBeyond(odb::Rect(2500, 500, 3500, 1500),
+                                     odb::Point(-1, 0)),
+            500);
+  EXPECT_EQ(bl_notch.getMarginBeyond(odb::Rect(500, 2500, 1500, 3500),
+                                     odb::Point(0, -1)),
+            500);
+
+  // Face approaching an interior hole stops at the hole wall.
+  const Region holed = Region(odb::Rect(0, 0, 4000, 4000))
+                           .subtract(Region(odb::Rect(1500, 1500, 2500, 2500)));
+  EXPECT_EQ(
+      holed.getMarginBeyond(odb::Rect(500, 1600, 1000, 2400), odb::Point(1, 0)),
+      500);
 }
 
 // A face with no extent across its normal has nothing to move.
@@ -252,10 +354,13 @@ TEST_F(TestRegion, GetMarginBeyondADegenerateFaceIsZero)
   EXPECT_EQ(
       region.getMarginBeyond(odb::Rect(500, 500, 500, 1000), odb::Point(0, 1)),
       0);
+  EXPECT_EQ(
+      region.getMarginBeyond(odb::Rect(500, 500, 1000, 500), odb::Point(1, 0)),
+      0);
 }
 
 // The edge form measures from the edge's span along its own normal,
-// whichever way round the edge runs.
+// whichever way round the edge runs (both horizontal and vertical edges).
 TEST_F(TestRegion, GetMarginBeyondAnEdgeUsesItsSpanAndNormal)
 {
   const Region region(lShape());
@@ -268,11 +373,21 @@ TEST_F(TestRegion, GetMarginBeyondAnEdgeUsesItsSpanAndNormal)
 
   std::swap(edge.start, edge.end);
   EXPECT_EQ(region.getMarginBeyond(edge), 3000);
+
+  // Vertical edge facing (+1, 0).
+  Region::Edge v_edge;
+  v_edge.start = odb::Point(1000, 500);
+  v_edge.end = odb::Point(1000, 1500);
+  v_edge.normal = odb::Point(1, 0);
+  EXPECT_EQ(region.getMarginBeyond(v_edge), 3000);
+  std::swap(v_edge.start, v_edge.end);
+  EXPECT_EQ(region.getMarginBeyond(v_edge), 3000);
 }
 
 // -------- isOnInteriorWall --------
 
-// The walls of the notch are interior walls: a face on one has nowhere to go.
+// The walls of the notch are interior walls on all 4 normal directions,
+// including rails overhanging an outer edge whose clipped face sits on a wall.
 TEST_F(TestRegion, AFaceOnTheNotchIsOnAnInteriorWall)
 {
   const Region region(lShape());
@@ -281,6 +396,34 @@ TEST_F(TestRegion, AFaceOnTheNotchIsOnAnInteriorWall)
                                       odb::Point(1, 0)));
   EXPECT_TRUE(region.isOnInteriorWall(odb::Rect(2500, 1500, 3500, 2000),
                                       odb::Point(0, 1)));
+
+  // Overhanging rail clipping (polygon.cpp:354-366):
+  // Rail overhangs outer left edge (x=-200..2000) with right face on notch
+  // wall x=2000 -> clipped to [0..2000], face still 2000 -> true!
+  EXPECT_TRUE(region.isOnInteriorWall(odb::Rect(-200, 3000, 2000, 3500),
+                                      odb::Point(1, 0)));
+  // Rail overhangs outer left edge (x=-200..500) with right face strictly
+  // inside at x=500 -> clipped to [0..500], has room to grow -> false!
+  EXPECT_FALSE(region.isOnInteriorWall(odb::Rect(-200, 1000, 500, 1500),
+                                       odb::Point(1, 0)));
+
+  // Bottom-left notch tests (-1, 0) and (0, -1) interior walls!
+  const Region bl_notch = Region(odb::Rect(0, 0, 4000, 4000))
+                              .subtract(Region(odb::Rect(0, 0, 2000, 2000)));
+  EXPECT_TRUE(bl_notch.isOnInteriorWall(odb::Rect(2000, 500, 2500, 1500),
+                                        odb::Point(-1, 0)));
+  EXPECT_TRUE(bl_notch.isOnInteriorWall(odb::Rect(500, 2000, 1500, 2500),
+                                        odb::Point(0, -1)));
+  // Plain rectangle has no interior walls on any side.
+  const Region rect(odb::Rect(0, 0, 4000, 4000));
+  EXPECT_FALSE(
+      rect.isOnInteriorWall(odb::Rect(0, 1000, 1000, 2000), odb::Point(-1, 0)));
+  EXPECT_FALSE(rect.isOnInteriorWall(odb::Rect(3000, 1000, 4000, 2000),
+                                     odb::Point(1, 0)));
+  EXPECT_FALSE(
+      rect.isOnInteriorWall(odb::Rect(1000, 0, 2000, 1000), odb::Point(0, -1)));
+  EXPECT_FALSE(rect.isOnInteriorWall(odb::Rect(1000, 3000, 2000, 4000),
+                                     odb::Point(0, 1)));
 }
 
 // Only faces on the notch count: not one on the bounding box, not one with
@@ -386,6 +529,121 @@ TEST_F(TestInstanceOutline, OverlapRectsAreTheOutlineInPlacedOrientation)
   EXPECT_FALSE(outline.contains(Region(odb::Rect(0, 1000, 500, 2000))));
 }
 
+// Verify getInstanceOutline across all 8 orientations on a dbPolygon OVERLAP
+// macro, and verify combining a dbPolygon OVERLAP + standalone dbBox OVERLAP
+// on one master keeps both without losing the standalone rect.
+TEST_F(TestInstanceOutline, OverlapPolygonAllOrientsAndCombinedPolygonPlusRect)
+{
+  // L-shaped master 1000x2000: bottom [0..1000, 0..1000], left [0..500,
+  // 1000..2000]; notch [500..1000, 1000..2000].
+  odb::dbMaster* poly_m = makeMacro("poly_all_orients");
+  odb::dbPolygon::create(
+      poly_m,
+      overlap_,
+      {{0, 0}, {1000, 0}, {1000, 1000}, {500, 1000}, {500, 2000}, {0, 2000}});
+
+  // Check every orientation against exact transformed L-region!
+  for (odb::dbOrientType orient : {
+           odb::dbOrientType::R0,
+           odb::dbOrientType::R90,
+           odb::dbOrientType::R180,
+           odb::dbOrientType::R270,
+           odb::dbOrientType::MX,
+           odb::dbOrientType::MY,
+           odb::dbOrientType::MXR90,
+           odb::dbOrientType::MYR90,
+       }) {
+    odb::dbInst* inst = odb::dbInst::create(
+        block(), poly_m, (std::string("p_") + orient.getString()).c_str());
+    inst->setOrient(orient);
+    inst->setLocation(1000, 2000);
+    inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+
+    const odb::dbTransform xf = inst->getTransform();
+    odb::Rect r1(0, 0, 1000, 1000);
+    odb::Rect r2(0, 1000, 500, 2000);
+    xf.apply(r1);
+    xf.apply(r2);
+    const Region expected(std::vector<odb::Rect>{r1, r2});
+    const Region actual = getInstanceOutline(inst);
+    EXPECT_THAT(edgeTuples(actual),
+                UnorderedElementsAreArray(edgeTuples(expected)))
+        << "orient=" << orient.getString();
+    odb::dbInst::destroy(inst);
+  }
+
+  // Master with BOTH a dbPolygon OVERLAP and an independent dbBox OVERLAP:
+  // polygon covers [0..1000, 0..1000] U [0..500, 1000..2000], standalone rect
+  // adds [700..1000, 1500..2000].
+  odb::dbMaster* combo = makeMacro("poly_plus_rect");
+  odb::dbPolygon::create(
+      combo,
+      overlap_,
+      {{0, 0}, {1000, 0}, {1000, 1000}, {500, 1000}, {500, 2000}, {0, 2000}});
+  odb::dbBox::create(combo, overlap_, 700, 1500, 1000, 2000);
+  const Region combo_out = getInstanceOutline(place(combo, 0, 0));
+  EXPECT_TRUE(combo_out.contains(Region(odb::Rect(700, 1500, 1000, 2000))));
+  EXPECT_TRUE(combo_out.contains(Region(odb::Rect(0, 1000, 500, 2000))));
+  EXPECT_FALSE(combo_out.contains(Region(odb::Rect(550, 1050, 650, 1450))));
+}
+
+// End-to-end odb::lefin round-trip parsing LEF OBS LAYER OVERLAP POLYGON.
+TEST_F(TestInstanceOutline, OverlapPolygonFromLefRoundTrip)
+{
+  const std::string lef = R"(
+VERSION 5.8 ;
+BUSBITCHARS "[]" ;
+DIVIDERCHAR "/" ;
+UNITS
+  DATABASE MICRONS 1000 ;
+END UNITS
+
+LAYER OVERLAP
+  TYPE OVERLAP ;
+END OVERLAP
+
+MACRO L_POLY_LEF
+  CLASS BLOCK ;
+  ORIGIN 0 0 ;
+  SIZE 4.0 BY 4.0 ;
+  OBS
+    LAYER OVERLAP ;
+      POLYGON 0.0 0.0 4.0 0.0 4.0 2.0 2.0 2.0 2.0 4.0 0.0 4.0 ;
+  END
+END L_POLY_LEF
+
+END LIBRARY
+)";
+
+  const auto lef_path
+      = std::filesystem::path(::testing::TempDir()) / "pdn_polygon_test.lef";
+  {
+    std::ofstream ofs(lef_path);
+    ofs << lef;
+  }
+  auto ldb = makeUniqueDb(getLogger());
+  odb::lefin reader(
+      ldb.get(), getLogger(), /*ignore_non_routing_layers=*/false);
+  odb::dbLib* llib = reader.createTechAndLib("t", "l", lef_path.c_str());
+  ASSERT_NE(llib, nullptr);
+  auto* lchip = odb::dbChip::create(ldb.get(), ldb->getTech());
+  auto* lblock = odb::dbBlock::create(lchip, "top");
+  lblock->setDefUnits(1000);
+
+  auto* inst
+      = odb::dbInst::create(lblock, llib->findMaster("L_POLY_LEF"), "u_l");
+  inst->setOrient(odb::dbOrientType::R90);
+  inst->setLocation(1000, 1000);
+  inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+
+  const Region out = getInstanceOutline(inst);
+  // Under R90 at (1000,1000), notch [2..4, 2..4] rotates to [1000..3000,
+  // 3000..5000] (top-left)!
+  EXPECT_EQ(out.getEnclosingRect(), odb::Rect(1000, 1000, 5000, 5000));
+  EXPECT_FALSE(out.contains(Region(odb::Rect(1100, 3100, 2900, 4900))));
+  EXPECT_TRUE(out.contains(Region(odb::Rect(3100, 3100, 4900, 4900))));
+}
+
 // A non-rectilinear OVERLAP polygon (such as a 3-vertex triangle) cannot be
 // represented in Manhattan-only Region, so getInstanceOutline falls back to
 // the instance bounding box.
@@ -407,6 +665,51 @@ TEST_F(TestInstanceOutline, NonRectilinearOverlapPolygonFallsBackToBoundingBox)
 
   EXPECT_THAT(getInstanceOutline(inst2).getRects(),
               ElementsAre(odb::Rect(100, 200, 1100, 2200)));
+}
+
+// Covers the remaining isRectilinear() branches in getInstanceOutline():
+// - Exact 4-vertex rectilinear OVERLAP polygon stays rectilinear (not bbox).
+// - 5-vertex chamfered OVERLAP polygon whose ONLY diagonal edge is the closing
+//   wrap-around edge (last -> first) falls back to the instance bounding box.
+// - A non-rectilinear polygon on a non-OVERLAP routing layer is ignored and
+//   does not force a rectilinear OVERLAP outline to fall back.
+TEST_F(TestInstanceOutline, OverlapPolygonRectilinearBoundaryAndDiagonalEdge)
+{
+  // 1) 4-vertex rectilinear OVERLAP smaller than the 1000x2000 master bbox.
+  odb::dbMaster* rect_poly = makeMacro("rect_4v");
+  odb::dbPolygon::create(
+      rect_poly, overlap_, {{0, 0}, {500, 0}, {500, 1000}, {0, 1000}});
+  EXPECT_THAT(getInstanceOutline(place(rect_poly, 100, 200)).getRects(),
+              ElementsAre(odb::Rect(100, 200, 600, 1200)));
+
+  // 2) 5-vertex chamfered OVERLAP where edges 0..3 are axis-aligned and only
+  //    the wrap-around edge (0,500) -> (500,0) is diagonal -> falls back to
+  //    full 1000x2000 bbox.
+  odb::dbMaster* chamfer = makeMacro("chamfer_closing_diag");
+  odb::dbPolygon::create(
+      chamfer,
+      overlap_,
+      {{500, 0}, {1000, 0}, {1000, 2000}, {0, 2000}, {0, 500}});
+  odb::dbInst* chamfer_inst = odb::dbInst::create(block(), chamfer, "u_chamf");
+  chamfer_inst->setLocation(100, 200);
+  chamfer_inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  EXPECT_THAT(getInstanceOutline(chamfer_inst).getRects(),
+              ElementsAre(odb::Rect(100, 200, 1100, 2200)));
+
+  // 3) Diagonal polygon on a routing layer (not OVERLAP) alongside a
+  //    rectilinear L-shaped OVERLAP polygon -> keeps the L-shaped outline.
+  odb::dbMaster* non_ovl = makeMacro("diag_on_m1");
+  odb::dbPolygon::create(
+      non_ovl,
+      overlap_,
+      {{0, 0}, {1000, 0}, {1000, 1000}, {500, 1000}, {500, 2000}, {0, 2000}});
+  odb::dbPolygon::create(non_ovl, metal_, {{0, 0}, {1000, 0}, {0, 2000}});
+  odb::dbInst* non_ovl_inst = odb::dbInst::create(block(), non_ovl, "u_nonovl");
+  non_ovl_inst->setLocation(100, 200);
+  non_ovl_inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  const Region non_ovl_out = getInstanceOutline(non_ovl_inst);
+  EXPECT_FALSE(non_ovl_out.contains(Region(odb::Rect(650, 1250, 1050, 2150))));
+  EXPECT_TRUE(non_ovl_out.contains(Region(odb::Rect(150, 1250, 550, 2150))));
 }
 
 }  // namespace

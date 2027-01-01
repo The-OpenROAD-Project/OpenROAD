@@ -73,10 +73,8 @@ class Rings : public GridComponent
                                         const Region& ring_outline) const;
 
   // The inner boundary of the ring: the domain outline pushed out by the
-  // offsets.  getInnerRingRect() is its bounding box, which is what the
-  // rectangular shape builder works from.
+  // offsets.
   Region getInnerRingOutline() const;
-  odb::Rect getInnerRingRect() const;
 };
 
 }  // namespace pdn

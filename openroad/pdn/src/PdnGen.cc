@@ -1194,10 +1194,16 @@ bool PdnGen::importUPF(VoltageDomain* domain)
         }
       }
 
-      control = port_map[control_port[0].port_name];
-      alwayson_power = port_map[input_supply[0].port_name];
+      if (!control_port.empty()) {
+        control = port_map[control_port[0].port_name];
+      }
+      if (!input_supply.empty()) {
+        alwayson_power = port_map[input_supply[0].port_name];
+      }
       switched_power = port_map[output_supply.port_name];
-      acknowledge = port_map[ack_port[0].port_name];
+      if (!ack_port.empty()) {
+        acknowledge = port_map[ack_port[0].port_name];
+      }
 
       if (control == nullptr) {
         logger_->error(utl::PDN,
@@ -1289,7 +1295,8 @@ bool PdnGen::importUPF(Grid* grid, PowerSwitchNetworkType type) const
           = findSwitchedPowerCell(pswitch->getLibCell()->getName());
 
       const auto& control_ports = pswitch->getControlPorts();
-      const auto& control_net = control_ports[0].net_name;
+      const std::string control_net
+          = control_ports.empty() ? "" : control_ports[0].net_name;
       if (control_net.empty()) {
         logger_->error(
             utl::PDN,

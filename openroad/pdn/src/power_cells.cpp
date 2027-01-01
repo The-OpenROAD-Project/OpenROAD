@@ -89,6 +89,9 @@ std::set<int> PowerCell::getRectAsSiteWidths(const odb::Rect& rect,
 
 bool PowerCell::appliesToRow(odb::dbRow* row) const
 {
+  if (master_->getSite() == nullptr || row->getSite() == nullptr) {
+    return false;
+  }
   // needs to be string compare because site pointers can come from different
   // libraries
   return master_->getSite()->getName() == row->getSite()->getName();
@@ -165,7 +168,11 @@ Shape::ShapeTree GridSwitchedPower::buildStrapTargetList(Straps* target) const
   const auto& target_shapes = target->getShapes();
 
   Shape::ShapeTree targets;
-  for (auto& shape : target_shapes.at(target->getLayer())) {
+  auto it = target_shapes.find(target->getLayer());
+  if (it == target_shapes.end()) {
+    return targets;
+  }
+  for (auto& shape : it->second) {
     if (shape->getNet() != alwayson) {
       continue;
     }
@@ -298,6 +305,10 @@ void GridSwitchedPower::build()
                  new_name);
 
       const auto locations = computeLocations(strap, site_width, core_area);
+      if (locations.empty()) {
+        odb::dbInst::destroy(inst);
+        continue;
+      }
       inst->setLocation(*locations.begin(), bbox.yMin());
       inst->setLocationOrient(row->getOrient());
 
@@ -343,6 +354,10 @@ void GridSwitchedPower::build()
 
 void GridSwitchedPower::updateControlNetwork()
 {
+  if (control_ == nullptr) {
+    return;
+  }
+
   switch (network_) {
     case kStar:
       updateControlNetworkSTAR();
@@ -618,6 +633,9 @@ std::set<int> GridSwitchedPower::computeLocations(
     const odb::Rect& corearea) const
 {
   const auto& pin_pos = cell_->getAlwaysOnPowerPinPositions();
+  if (pin_pos.empty()) {
+    return {};
+  }
   const int min_pin = *pin_pos.begin();
   const int max_pin = *pin_pos.rbegin();
 

@@ -484,6 +484,7 @@ cc_test(
     deps = [
         "//:ord",
         "//openroad/odb/src/db",
+        "//openroad/odb/src/lefin",
         "//openroad/pdn:pdn_impl",
         "//openroad/tst",
         "//openroad/tst:physical_builder",
@@ -503,6 +504,7 @@ cc_test(
     deps = [
         "//:ord",
         "//openroad/odb/src/db",
+        "//openroad/odb/src/lefin",
         "//openroad/pdn:pdn_impl",
         "//openroad/tst",
         "//openroad/tst:db_fixture",
@@ -524,8 +526,10 @@ cc_test(
     deps = [
         "//:ord",
         "//openroad/odb/src/db",
+        "//openroad/odb/src/lefin",
         "//openroad/pdn:pdn_impl",
         "//openroad/tst",
+        "//openroad/tst:db_fixture",
         "//openroad/tst:physical_builder",
         "//openroad/utl",
         "@googletest//:gtest",
@@ -567,10 +571,12 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/pdn:pdn_impl",
         "//openroad/tst",
+        "//openroad/tst:db_fixture",
         "//openroad/tst:physical_builder",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@spdlog",
     ],
 )
 
@@ -584,6 +590,7 @@ cc_test(
     deps = [
         "//:ord",
         "//openroad/odb/src/db",
+        "//openroad/odb/src/lefin",
         "//openroad/pdn:pdn_impl",
         "//openroad/tst",
         "//openroad/tst:physical_builder",
@@ -605,9 +612,149 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/pdn:pdn_impl",
         "//openroad/tst",
+        "//openroad/tst:db_fixture",
         "//openroad/tst:physical_builder",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "pdn_via_repair_unittest",
+    srcs = [
+        "cpp/PdnTest.h",
+        "cpp/TestPDNViaRepair.cpp",
+    ],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/lefin",
+        "//openroad/pdn:pdn_impl",
+        "//openroad/tst",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@spdlog",
+    ],
+)
+
+cc_test(
+    name = "pdn_rings_unittest",
+    srcs = [
+        "cpp/PdnTest.h",
+        "cpp/TestPDNRings.cpp",
+    ],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/lefin",
+        "//openroad/pdn:pdn_impl",
+        "//openroad/tst",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@spdlog",
+    ],
+)
+
+cc_test(
+    name = "pdn_power_cells_unittest",
+    srcs = [
+        "cpp/PdnTest.h",
+        "cpp/TestPDNPowerCells.cpp",
+    ],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/lefin",
+        "//openroad/pdn:pdn_impl",
+        "//openroad/tst",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@spdlog",
+    ],
+)
+
+cc_test(
+    name = "pdn_sroute_unittest",
+    srcs = [
+        "cpp/PdnTest.h",
+        "cpp/TestPDNSRoute.cpp",
+    ],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/lefin",
+        "//openroad/pdn:pdn_impl",
+        "//openroad/tst",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "pdn_grid_unittest",
+    srcs = [
+        "cpp/PdnTest.h",
+        "cpp/TestPDNGrid.cpp",
+    ],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/lefin",
+        "//openroad/pdn:pdn_impl",
+        "//openroad/tst",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@spdlog",
+    ],
+)
+
+cc_test(
+    name = "pdn_straps_unittest",
+    srcs = [
+        "cpp/PdnTest.h",
+        "cpp/TestPDNStraps.cpp",
+    ],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/lefin",
+        "//openroad/pdn:pdn_impl",
+        "//openroad/tst",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@spdlog",
+    ],
+)
+
+cc_test(
+    name = "pdn_pdngen_unittest",
+    srcs = [
+        "cpp/PdnTest.h",
+        "cpp/TestPDNPdnGen.cpp",
+    ],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/lefin",
+        "//openroad/pdn:pdn_impl",
+        "//openroad/tst",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@spdlog",
     ],
 )

@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -14,6 +15,7 @@
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "odb/isotropy.h"
 #include "odb/lefin.h"
 #include "shape.h"
@@ -899,9 +901,13 @@ TEST_F(TestShape, PopulateMapFromDbReadsBlockViaSWire)
 
   ShapeVectorMap map;
   Shape::populateMapFromDb(net, map);
-  EXPECT_EQ(map[metal1_].size(), 1u);
-  EXPECT_EQ(map[cut].size(), 1u);
-  EXPECT_EQ(map[metal2_].size(), 1u);
+  ASSERT_EQ(map[metal1_].size(), 1u);
+  ASSERT_EQ(map[cut].size(), 1u);
+  ASSERT_EQ(map[metal2_].size(), 1u);
+  EXPECT_EQ(map[metal1_].front()->getRect(), odb::Rect(165, 165, 235, 235));
+  EXPECT_EQ(map[cut].front()->getRect(), odb::Rect(175, 175, 225, 225));
+  EXPECT_EQ(map[metal2_].front()->getRect(), odb::Rect(165, 165, 235, 235));
+  EXPECT_EQ(map[metal1_].front()->shapeType(), Shape::kFixed);
 }
 
 // SWire VIA boxes contribute one Shape per via sub-box, drawn from the
@@ -921,10 +927,14 @@ TEST_F(TestShape, PopulateMapFromDbReadsViaSWire)
 
   ShapeVectorMap map;
   Shape::populateMapFromDb(net, map);
-  // Three layers should each end up with a single fixed shape.
-  EXPECT_EQ(map[metal1_].size(), 1u);
-  EXPECT_EQ(map[cut].size(), 1u);
-  EXPECT_EQ(map[metal2_].size(), 1u);
+  // Three layers should each end up with a single translated fixed shape.
+  ASSERT_EQ(map[metal1_].size(), 1u);
+  ASSERT_EQ(map[cut].size(), 1u);
+  ASSERT_EQ(map[metal2_].size(), 1u);
+  EXPECT_EQ(map[metal1_].front()->getRect(), odb::Rect(165, 165, 235, 235));
+  EXPECT_EQ(map[cut].front()->getRect(), odb::Rect(175, 175, 225, 225));
+  EXPECT_EQ(map[metal2_].front()->getRect(), odb::Rect(165, 165, 235, 235));
+  EXPECT_EQ(map[metal1_].front()->shapeType(), Shape::kFixed);
 }
 
 // -------- FollowPinShape --------
@@ -1115,22 +1125,42 @@ TEST_F(TestShape, WriteToDbFollowPinTypeEmitsBox)
   EXPECT_EQ(boxes.size(), 1u);
 }
 
+// A failed via does NOT provide internal or DB connectivity, so writeToDb
+// treats the shape as floating and returns no boxes.
+TEST_F(TestShape, FailedViaDoesNotProvideConnectivity)
+{
+  Shape s(metal1_, power_, odb::Rect(0, 0, 100, 50));
+  auto v = makeVia(metal1_, metal2_);
+  v->markFailed(FailedViaReason::kBuild);
+  s.addVia(v);
+  EXPECT_FALSE(s.hasInternalConnections());
+  EXPECT_TRUE(s.isFloating());
+  s.setGridComponent(makeGridComponent());
+  odb::dbSWire* swire = odb::dbSWire::create(power_, odb::dbWireType::ROUTED);
+  EXPECT_TRUE(s.writeToDb(swire, nullptr, false).empty());
+}
+
 // writeToDb with a BTerm + make_rect_as_pin promotes the rect to a
-// b-pin: returns the SBox + the pin box.
+// FIRM b-pin: returns the SBox + the exact pin box.
 TEST_F(TestShape, WriteToDbMakeRectAsPinAddsBPinBox)
 {
   Shape s(metal1_, power_, odb::Rect(0, 0, 100, 50));
   s.setLocked();
   s.setGridComponent(makeGridComponent());
   odb::dbSWire* swire = odb::dbSWire::create(power_, odb::dbWireType::ROUTED);
+  odb::dbBTerm* bt = makePinBTerm(power_);
   const auto boxes = s.writeToDb(swire,
-                                 makePinBTerm(power_),
+                                 bt,
                                  /*make_rect_as_pin=*/true);
-  EXPECT_GE(boxes.size(), 2u);  // SBox + at least one pin box
+  ASSERT_EQ(boxes.size(), 2u);
+  ASSERT_EQ(bt->getBPins().size(), 1u);
+  odb::dbBPin* bp = *bt->getBPins().begin();
+  EXPECT_EQ(bp->getPlacementStatus(), odb::dbPlacementStatus::FIRM);
+  EXPECT_EQ((*bp->getBoxes().begin())->getBox(), odb::Rect(0, 0, 100, 50));
 }
 
 // writeToDb with add_pins + a BTerm connection on an X-axis die edge
-// promotes that bterm to a pin and stretches it along Y.
+// promotes that bterm to a FIRM pin and stretches it along Y to [0, 50].
 TEST_F(TestShape, WriteToDbBTermOnXEdgeStretchesAlongY)
 {
   Shape s(metal1_, power_, odb::Rect(0, 0, 100, 50));
@@ -1138,14 +1168,19 @@ TEST_F(TestShape, WriteToDbBTermOnXEdgeStretchesAlongY)
   s.addBTermConnection(odb::Rect(0, 10, 5, 20));  // touches block left edge
   s.setGridComponent(makeGridComponent());
   odb::dbSWire* swire = odb::dbSWire::create(power_, odb::dbWireType::ROUTED);
+  odb::dbBTerm* bt = makePinBTerm(power_);
   const auto boxes = s.writeToDb(swire,
-                                 makePinBTerm(power_),
+                                 bt,
                                  /*make_rect_as_pin=*/false);
-  EXPECT_GE(boxes.size(), 1u);  // at least the SBox; bterm box added too
+  ASSERT_EQ(boxes.size(), 2u);
+  ASSERT_EQ(bt->getBPins().size(), 1u);
+  odb::dbBPin* bp = *bt->getBPins().begin();
+  EXPECT_EQ(bp->getPlacementStatus(), odb::dbPlacementStatus::FIRM);
+  EXPECT_EQ((*bp->getBoxes().begin())->getBox(), odb::Rect(0, 0, 5, 50));
 }
 
 // And the symmetric right-edge case: bterm whose xMax touches the die area
-// right edge.
+// right edge stretches along Y to [0, 50].
 TEST_F(TestShape, WriteToDbBTermOnRightEdgeStretchesAlongY)
 {
   Shape s(metal1_, power_, odb::Rect(9900, 0, 10000, 50));
@@ -1154,8 +1189,12 @@ TEST_F(TestShape, WriteToDbBTermOnRightEdgeStretchesAlongY)
   s.addBTermConnection(odb::Rect(9995, 10, 10000, 20));
   s.setGridComponent(makeGridComponent());
   odb::dbSWire* swire = odb::dbSWire::create(power_, odb::dbWireType::ROUTED);
-  const auto boxes = s.writeToDb(swire, makePinBTerm(power_), false);
-  EXPECT_GE(boxes.size(), 1u);
+  odb::dbBTerm* bt = makePinBTerm(power_);
+  const auto boxes = s.writeToDb(swire, bt, false);
+  ASSERT_EQ(boxes.size(), 2u);
+  ASSERT_EQ(bt->getBPins().size(), 1u);
+  odb::dbBPin* bp = *bt->getBPins().begin();
+  EXPECT_EQ((*bp->getBoxes().begin())->getBox(), odb::Rect(9995, 0, 10000, 50));
 }
 
 // writeToDb on a non-locked shape connected only through a non-failed via
@@ -1170,17 +1209,87 @@ TEST_F(TestShape, WriteToDbConnectedThroughViaEmitsBox)
   EXPECT_EQ(boxes.size(), 1u);
 }
 
-// writeToDb with a BTerm + a bterm connection on a Y-axis die edge stretches
-// along X.
-TEST_F(TestShape, WriteToDbBTermOnYEdgeStretchesAlongX)
+// writeToDb with a BTerm + a bterm connection on Y-axis die edges (bottom and
+// top) stretches along X, and on polygon-die interior walls stretches along
+// the wall axis on all 4 notch-wall normals!
+TEST_F(TestShape, WriteToDbBTermOnYEdgesAndPolygonNotchInteriorWalls)
 {
-  Shape s(metal1_, power_, odb::Rect(0, 0, 100, 50));
-  s.setLocked();
-  s.addBTermConnection(odb::Rect(10, 0, 20, 5));  // touches block bottom edge
-  s.setGridComponent(makeGridComponent());
-  odb::dbSWire* swire = odb::dbSWire::create(power_, odb::dbWireType::ROUTED);
-  const auto boxes = s.writeToDb(swire, makePinBTerm(power_), false);
-  EXPECT_GE(boxes.size(), 1u);
+  auto make_named_bterm = [&](const char* name) {
+    odb::dbBTerm* bt = odb::dbBTerm::create(power_, name);
+    bt->setSigType(odb::dbSigType::POWER);
+    return bt;
+  };
+  // Bottom edge (yMin == 0) stretches along X to [0, 100].
+  {
+    Shape s(metal1_, power_, odb::Rect(0, 0, 100, 50));
+    s.setLocked();
+    s.addBTermConnection(odb::Rect(10, 0, 20, 5));
+    s.setGridComponent(makeGridComponent());
+    odb::dbSWire* swire = odb::dbSWire::create(power_, odb::dbWireType::ROUTED);
+    odb::dbBTerm* bt = make_named_bterm("VDD_BOT");
+    const auto boxes = s.writeToDb(swire, bt, false);
+    ASSERT_EQ(boxes.size(), 2u);
+    EXPECT_EQ((*(*bt->getBPins().begin())->getBoxes().begin())->getBox(),
+              odb::Rect(0, 0, 100, 5));
+  }
+  // Top edge (yMax == 10000) stretches along X to [0, 100].
+  {
+    Shape s(metal1_, power_, odb::Rect(0, 9950, 100, 10000));
+    s.setLocked();
+    s.addBTermConnection(odb::Rect(10, 9995, 20, 10000));
+    s.setGridComponent(makeGridComponent());
+    odb::dbSWire* swire = odb::dbSWire::create(power_, odb::dbWireType::ROUTED);
+    odb::dbBTerm* bt = make_named_bterm("VDD_TOP");
+    const auto boxes = s.writeToDb(swire, bt, false);
+    ASSERT_EQ(boxes.size(), 2u);
+    EXPECT_EQ((*(*bt->getBPins().begin())->getBoxes().begin())->getBox(),
+              odb::Rect(0, 9995, 100, 10000));
+  }
+  // Polygon die with top-right notch [5000..10000, 5000..10000] and
+  // bottom-left notch [0..2000, 0..2000]: test interior-wall stretching on
+  // all 4 normals (+1,0), (0,+1), (-1,0), (0,-1).
+  block()->setDieArea(odb::Polygon({
+      {2000, 0},
+      {10000, 0},
+      {10000, 5000},
+      {5000, 5000},
+      {5000, 10000},
+      {0, 10000},
+      {0, 2000},
+      {2000, 2000},
+  }));
+  int wall_idx = 0;
+  auto check_wall = [&](const odb::Rect& shape_rect,
+                        const odb::Rect& bterm_rect,
+                        const odb::Rect& expected_pin) {
+    Shape s(metal1_, power_, shape_rect);
+    s.setLocked();
+    s.addBTermConnection(bterm_rect);
+    s.setGridComponent(makeGridComponent());
+    odb::dbSWire* swire = odb::dbSWire::create(power_, odb::dbWireType::ROUTED);
+    odb::dbBTerm* bt
+        = make_named_bterm(("VDD_W" + std::to_string(wall_idx++)).c_str());
+    const auto boxes = s.writeToDb(swire, bt, false);
+    ASSERT_EQ(boxes.size(), 2u);
+    EXPECT_EQ((*(*bt->getBPins().begin())->getBoxes().begin())->getBox(),
+              expected_pin);
+  };
+  // (+1, 0) notch wall at x=5000 -> stretches along Y to [7000, 7050].
+  check_wall(odb::Rect(4000, 7000, 5000, 7050),
+             odb::Rect(4990, 7010, 5000, 7030),
+             odb::Rect(4990, 7000, 5000, 7050));
+  // (0, +1) notch floor at y=5000 -> stretches along X to [7000, 7050].
+  check_wall(odb::Rect(7000, 4000, 7050, 5000),
+             odb::Rect(7010, 4990, 7030, 5000),
+             odb::Rect(7000, 4990, 7050, 5000));
+  // (-1, 0) notch wall at x=2000 -> stretches along Y to [500, 550].
+  check_wall(odb::Rect(2000, 500, 3000, 550),
+             odb::Rect(2000, 510, 2010, 530),
+             odb::Rect(2000, 500, 2010, 550));
+  // (0, -1) notch ceiling at y=2000 -> stretches along X to [500, 550].
+  check_wall(odb::Rect(500, 2000, 550, 3000),
+             odb::Rect(510, 2000, 530, 2010),
+             odb::Rect(500, 2000, 550, 2010));
 }
 
 // addBPinToDb attaches the pin to exactly the BTerm it was handed, rather
@@ -1348,10 +1457,8 @@ TEST_F(TestShape, GenerateObstructionHonorsEolRule)
   eol->setEolSpace(30);
   Shape s(metal1_, power_, odb::Rect(0, 0, 200, 50));  // width=50
   s.generateObstruction();
-  // EOL extends in X for a horizontal shape: -30, +30 on x.
-  const odb::Rect obs = s.getObstruction();
-  EXPECT_LE(obs.xMin(), -30);
-  EXPECT_GE(obs.xMax(), 230);
+  // EOL extends in X ONLY for a horizontal shape: -30, +30 on X, 0 on Y!
+  EXPECT_EQ(s.getObstruction(), odb::Rect(-30, 0, 230, 50));
 }
 
 // EOL rule with eolWidth narrower than the shape doesn't apply.
@@ -1367,7 +1474,7 @@ TEST_F(TestShape, GenerateObstructionSkipsEolForWideShapes)
   EXPECT_EQ(s.getObstruction(), s.getRect());
 }
 
-// Vertical shape with an applicable EOL rule extends in Y instead of X.
+// Vertical shape with an applicable EOL rule extends in Y ONLY.
 TEST_F(TestShape, GenerateObstructionHonorsEolForVerticalShape)
 {
   odb::dbTechLayerSpacingEolRule* eol
@@ -1376,9 +1483,56 @@ TEST_F(TestShape, GenerateObstructionHonorsEolForVerticalShape)
   eol->setEolSpace(30);
   Shape s(metal2_, power_, odb::Rect(0, 0, 50, 200));
   s.generateObstruction();
-  const odb::Rect obs = s.getObstruction();
-  EXPECT_LE(obs.yMin(), -30);
-  EXPECT_GE(obs.yMax(), 230);
+  EXPECT_EQ(s.getObstruction(), odb::Rect(0, -30, 50, 230));
+}
+
+// Combined dbspacing + multi-tier LEF58 PRL + EOL + two-widths spacing produce
+// exact asymmetric halos in generateObstruction().
+TEST_F(TestShape, GenerateObstructionTwoWidthsMultiTierPrlAndEolBoundary)
+{
+  // 1) Two-widths spacing on M1 (width 300 -> spacing 80 > default 20).
+  metal1_->setSpacing(20);
+  metal1_->initTwoWidths(2);
+  metal1_->addTwoWidthsIndexEntry(0);
+  metal1_->addTwoWidthsIndexEntry(250);
+  metal1_->addTwoWidthsSpacingTableEntry(0, 0, 20);
+  metal1_->addTwoWidthsSpacingTableEntry(0, 1, 50);
+  metal1_->addTwoWidthsSpacingTableEntry(1, 0, 50);
+  metal1_->addTwoWidthsSpacingTableEntry(1, 1, 80);
+
+  // EOL rule: eolWidth=100 (inclusive: width <= 100 matches, width=101 does
+  // NOT!), eolSpace=60 > dbspacing=20 -> asymmetric halo!
+  auto* eol = odb::dbTechLayerSpacingEolRule::create(metal1_);
+  eol->setEolWidth(100);
+  eol->setEolSpace(60);
+
+  Shape wide_h(metal1_, power_, odb::Rect(0, 0, 1000, 300));
+  wide_h.generateObstruction();
+  EXPECT_EQ(wide_h.getObstruction(), odb::Rect(-80, -80, 1080, 380));
+
+  Shape exact_eol(metal1_, power_, odb::Rect(0, 0, 1000, 100));
+  exact_eol.generateObstruction();
+  // width == eolWidth (100): inclusive -> X bloats by 60 (EOL), Y by 20!
+  EXPECT_EQ(exact_eol.getObstruction(), odb::Rect(-60, -20, 1060, 120));
+
+  Shape above_eol(metal1_, power_, odb::Rect(0, 0, 1000, 101));
+  above_eol.generateObstruction();
+  // width=101 > eolWidth=100 -> symmetric dbspacing 20!
+  EXPECT_EQ(above_eol.getObstruction(), odb::Rect(-20, -20, 1020, 121));
+
+  // 2) Multi-tier LEF58 SpacingTablePrlRule on M2.
+  auto* prl = odb::dbTechLayerSpacingTablePrlRule::create(metal2_);
+  prl->setEolWidth(0);
+  prl->setTable(/*width_tbl=*/{0, 200},
+                /*length_tbl=*/{0, 500},
+                /*spacing_tbl=*/{{15, 25}, {35, 75}},
+                /*excluded_map=*/{});
+  Shape narrow_v(metal2_, power_, odb::Rect(0, 0, 100, 300));
+  narrow_v.generateObstruction();
+  EXPECT_EQ(narrow_v.getObstruction(), odb::Rect(-15, -15, 115, 315));
+  Shape wide_v(metal2_, power_, odb::Rect(0, 0, 250, 800));
+  wide_v.generateObstruction();
+  EXPECT_EQ(wide_v.getObstruction(), odb::Rect(-75, -75, 325, 875));
 }
 
 // A LEF58 SPACING TABLE PRL rule on the layer drives the spacing-table
@@ -1395,8 +1549,7 @@ TEST_F(TestShape, GenerateObstructionHonorsSpacingTablePrlRule)
                  /*excluded_map=*/{});
   Shape s(metal1_, power_, odb::Rect(0, 0, 100, 50));
   s.generateObstruction();
-  // The PRL spacing of 40 should bloat the obstruction.
-  EXPECT_LE(s.getObstruction().xMin(), -40);
+  EXPECT_EQ(s.getObstruction(), odb::Rect(-40, -40, 140, 90));
 }
 
 // SpacingTablePrl rules marked WrongDirection are skipped when the shape
@@ -1655,6 +1808,110 @@ TEST_F(TestShape, CutDropsPiecesOutsideTheShape)
   EXPECT_TRUE(replacements.empty());
 }
 
+// Cutting against a die-absence obstruction leaves 0 spacing (abutting the
+// wall), multiple obstructions split into 3+ pieces, partial-width notches are
+// rejected, same-net kShape is NOT skipped, and updateTermConnections drops
+// cut-away terms.
+TEST_F(TestShape,
+       CutDieAbsenceMultiObsPartialWidthSameNetKShapeAndTermConnections)
+{
+  metal1_->setSpacing(20);
+  Shape s(metal1_, power_, odb::Rect(0, 0, 1000, 50));
+  s.generateObstruction();
+  s.addITermConnection(odb::Rect(50, 10, 80, 40));    // survives in piece 1
+  s.addITermConnection(odb::Rect(450, 10, 480, 40));  // cut away!
+
+  // 1) Die-absence obstruction at x=[800..1000] cuts with ZERO spacing ->
+  //    piece stops right at x=800 (not 780!).
+  {
+    Shape::ObstructionTree obs;
+    auto die_abs = std::make_shared<Shape>(
+        metal1_, odb::Rect(800, -100, 1000, 200), Shape::kBlockObs);
+    die_abs->setIsDieAbsence();
+    obs.insert(die_abs);
+    std::vector<std::unique_ptr<Shape>> reps;
+    ASSERT_TRUE(s.cut(obs, nullptr, reps));
+    ASSERT_EQ(reps.size(), 1u);
+    EXPECT_EQ(reps[0]->getRect(), odb::Rect(0, 0, 800, 50));
+  }
+
+  // 2) Two obstructions + same-net kShape + different-layer obs (ignored) ->
+  //    3 surviving pieces, with cut-away ITerm dropped!
+  {
+    Shape::ObstructionTree obs;
+    obs.insert(std::make_shared<Shape>(
+        metal1_, odb::Rect(200, 0, 300, 50), Shape::kObs));
+    auto same_kshape
+        = std::make_shared<Shape>(metal1_, power_, odb::Rect(420, 0, 520, 50));
+    ASSERT_EQ(same_kshape->shapeType(), Shape::kShape);
+    obs.insert(same_kshape);
+    // Different layer -> ignored.
+    obs.insert(std::make_shared<Shape>(
+        metal2_, odb::Rect(0, 0, 1000, 50), Shape::kObs));
+    std::vector<std::unique_ptr<Shape>> reps;
+    ASSERT_TRUE(s.cut(obs, nullptr, reps));
+    std::set<odb::Rect> rects;
+    for (const auto& r : reps) {
+      rects.insert(r->getRect());
+      if (r->getRect() == odb::Rect(0, 0, 180, 50)) {
+        EXPECT_EQ(r->getItermConnections().size(), 1u);
+      } else {
+        EXPECT_TRUE(r->getItermConnections().empty());
+      }
+    }
+    EXPECT_EQ(rects,
+              (std::set<odb::Rect>{odb::Rect(0, 0, 180, 50),
+                                   odb::Rect(320, 0, 400, 50),
+                                   odb::Rect(540, 0, 1000, 50)}));
+  }
+
+  // 3) Partial-width notch at y=[30..50] narrows piece height to 10 != 50 ->
+  //    narrowed sliver is dropped (only full-height ends survive).
+  {
+    Shape::ObstructionTree obs;
+    obs.insert(std::make_shared<Shape>(
+        metal1_, odb::Rect(400, 40, 600, 80), Shape::kObs));
+    std::vector<std::unique_ptr<Shape>> reps;
+    ASSERT_TRUE(s.cut(obs, nullptr, reps));
+    std::set<odb::Rect> rects;
+    for (const auto& r : reps) {
+      rects.insert(r->getRect());
+    }
+    EXPECT_EQ(rects,
+              (std::set<odb::Rect>{odb::Rect(0, 0, 380, 50),
+                                   odb::Rect(620, 0, 1000, 50)}));
+  }
+}
+
+// extendTo self-excludes orig_shape when present in shapes/obstructions, and
+// honors custom obs_filter predicates.
+TEST_F(TestShape, ExtendToSelfExcludesOrigShapeAndHonorsCustomObsFilter)
+{
+  auto self
+      = std::make_shared<Shape>(metal1_, power_, odb::Rect(100, 0, 200, 50));
+  Shape::ShapeTree shapes;
+  Shape::ObstructionTree obs;
+  shapes.insert(self);
+  obs.insert(self);
+  // Add a different-net obstruction that can be filtered out by obs_filter.
+  auto other
+      = std::make_shared<Shape>(metal1_, ground_, odb::Rect(250, 0, 280, 50));
+  obs.insert(other);
+
+  const odb::Rect target(0, 0, 400, 50);
+  // Passing nullptr orig_shape collides with `self` -> returns nullptr.
+  EXPECT_EQ(self->extendTo(target, shapes, obs, nullptr), nullptr);
+  // Passing orig_shape=self.get() skips self, but `other` still blocks!
+  EXPECT_EQ(self->extendTo(target, shapes, obs, self.get()), nullptr);
+  // Passing obs_filter that skips `other` allows the extension!
+  auto ext
+      = self->extendTo(target, shapes, obs, self.get(), [&](const ShapePtr& o) {
+          return o.get() != other.get();
+        });
+  ASSERT_NE(ext, nullptr);
+  EXPECT_EQ(ext->getRect(), target);
+}
+
 // -------- FollowPinShape with rows --------
 
 // FollowPinShape::getMinimumRect merges in the rows' bounding boxes.
@@ -1751,6 +2008,53 @@ TEST_F(TestShape, FollowPinUpdateTermConnectionsDropsNonOverlappingRows)
   // remains; getMinimumRect should still cover at least the rect.
   const odb::Rect r = fp.getMinimumRect();
   EXPECT_EQ(r.dx(), 100);
+
+  // FollowPinShape::copy() preserves rows, merge() combines rows, vertical
+  // dbRow updateTermConnections checks Y axis, and FollowPinShape::cut() cuts
+  // around real kObs while ignoring kGridObs!
+  odb::dbRow* v_in = odb::dbRow::create(block(),
+                                        "v_in",
+                                        site,
+                                        0,
+                                        0,
+                                        odb::dbOrientType::R0,
+                                        odb::dbRowDir::VERTICAL,
+                                        2,
+                                        50);
+  odb::dbRow* v_out = odb::dbRow::create(block(),
+                                         "v_out",
+                                         site,
+                                         0,
+                                         500,
+                                         odb::dbOrientType::R0,
+                                         odb::dbRowDir::VERTICAL,
+                                         2,
+                                         50);
+  FollowPinShape vfp(metal2_, power_, odb::Rect(0, 0, 50, 200));
+  vfp.addRow(v_in);
+  vfp.addRow(v_out);
+  vfp.updateTermConnections();
+  EXPECT_EQ(vfp.getMinimumRect(), odb::Rect(0, 0, 50, 100));
+
+  auto vcopy = vfp.copy();
+  EXPECT_EQ(vcopy->getMinimumRect(), odb::Rect(0, 0, 50, 100));
+
+  // Cut FollowPinShape around real kObs (cuts) while ignoring kGridObs.
+  FollowPinShape hfp(metal1_, power_, odb::Rect(0, 0, 500, 50));
+  Shape::ObstructionTree obs;
+  obs.insert(std::make_shared<GridObsShape>(
+      metal1_, odb::Rect(50, 0, 100, 50), nullptr));
+  obs.insert(std::make_shared<Shape>(
+      metal1_, odb::Rect(200, 0, 300, 50), Shape::kObs));
+  std::vector<std::unique_ptr<Shape>> reps;
+  ASSERT_TRUE(hfp.cut(obs, nullptr, reps));
+  std::set<odb::Rect> rects;
+  for (const auto& rep : reps) {
+    rects.insert(rep->getRect());
+  }
+  EXPECT_EQ(rects,
+            (std::set<odb::Rect>{odb::Rect(0, 0, 200, 50),
+                                 odb::Rect(300, 0, 500, 50)}));
 }
 
 // -------- LEF58 WRONGDIRECTION spacing, read from a tech LEF --------

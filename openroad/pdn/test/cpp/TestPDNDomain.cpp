@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2025, The OpenROAD Authors
 
+#include <functional>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -10,16 +12,30 @@
 #include "PdnTest.h"
 #include "domain.h"
 #include "gmock/gmock.h"
+#include "grid.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "pdn/PdnGen.hh"
 #include "polygon.h"
+#include "rings.h"
+#include "spdlog/sinks/ostream_sink.h"
+#include "tst/logger_checks.h"
 #include "tst/physical_builder.h"
 
 namespace pdn {
 namespace {
+
+using ::testing::HasSubstr;
+
+class RecordingGrid : public TestGrid
+{
+ public:
+  using TestGrid::TestGrid;
+  void checkSetup() const override { ++check_setup_calls; }
+  mutable int check_setup_calls = 0;
+};
 
 // Fixture for VoltageDomain tests. Creates power/ground nets and a
 // floorplan area so getDomainArea/getRows have something to work with.
@@ -76,6 +92,16 @@ class TestDomain : public PdnTest
     return inst;
   }
 
+  std::string captureLog(const std::function<void()>& fn)
+  {
+    std::ostringstream oss;
+    auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(oss);
+    getLogger()->addSink(sink);
+    fn();
+    getLogger()->removeSink(sink);
+    return oss.str();
+  }
+
   std::unique_ptr<PdnGen> pdngen_;
   odb::dbNet* power_ = nullptr;
   odb::dbNet* ground_ = nullptr;
@@ -127,38 +153,37 @@ TEST_F(TestDomain, NamedConstructorStoresRegion)
   EXPECT_EQ(d.getRegion(), region);
 }
 
-// A region with zero boundary rectangles makes the constructor log an
-// error (which throws).
+// A region with zero boundary rectangles makes the constructor log PDN-0103.
 TEST_F(TestDomain, NamedConstructorThrowsOnEmptyRegion)
 {
   odb::dbRegion* region = odb::dbRegion::create(block(), "emptyDom");
   // No dbBox::create() call -> region has 0 rects.
-  EXPECT_THROW(VoltageDomain(pdngen_.get(),
-                             "emptyDom",
-                             block(),
-                             power_,
-                             ground_,
-                             /*secondary_nets=*/{},
-                             region,
-                             getLogger()),
-               std::runtime_error);
+  EXPECT_LOGGER_ERROR(VoltageDomain(pdngen_.get(),
+                                    "emptyDom",
+                                    block(),
+                                    power_,
+                                    ground_,
+                                    /*secondary_nets=*/{},
+                                    region,
+                                    getLogger()),
+                      "PDN-0103");
 }
 
-// A region with multiple boundary rectangles is rejected with an error.
+// A region with multiple boundary rectangles is rejected with PDN-0104.
 TEST_F(TestDomain, NamedConstructorThrowsOnMultiRectRegion)
 {
   odb::dbRegion* region = odb::dbRegion::create(block(), "multiDom");
   odb::dbBox::create(region, 0, 0, 100, 100);
   odb::dbBox::create(region, 200, 200, 300, 300);
-  EXPECT_THROW(VoltageDomain(pdngen_.get(),
-                             "multiDom",
-                             block(),
-                             power_,
-                             ground_,
-                             /*secondary_nets=*/{},
-                             region,
-                             getLogger()),
-               std::runtime_error);
+  EXPECT_LOGGER_ERROR(VoltageDomain(pdngen_.get(),
+                                    "multiDom",
+                                    block(),
+                                    power_,
+                                    ground_,
+                                    /*secondary_nets=*/{},
+                                    region,
+                                    getLogger()),
+                      "PDN-0104");
 }
 
 // -------- determinePowerGroundNets --------
@@ -180,28 +205,38 @@ TEST_F(TestDomain, CoreConstructorFindsPowerFromTypeWhenNull)
   EXPECT_EQ(d.getAlwaysOnPower(), power_);
 }
 
-// When the lookup finds zero matching nets, the constructor errors.
-// We force this by retyping the fixture's POWER net to SIGNAL so the
-// block contains no power-typed nets at all.
-TEST_F(TestDomain, CoreConstructorThrowsWhenNoPowerNet)
+// When the lookup finds zero matching nets, the constructor errors PDN-0100.
+TEST_F(TestDomain, CoreConstructorThrowsWhenNoPowerOrGroundNet)
 {
   power_->setSigType(odb::dbSigType::SIGNAL);  // no POWER nets remain
-  EXPECT_THROW(
+  EXPECT_LOGGER_ERROR(
       VoltageDomain(
           pdngen_.get(), block(), /*power=*/nullptr, ground_, {}, getLogger()),
-      std::runtime_error);
+      "PDN-0100");
+  power_->setSigType(odb::dbSigType::POWER);
+  ground_->setSigType(odb::dbSigType::SIGNAL);  // no GROUND nets remain
+  EXPECT_LOGGER_ERROR(
+      VoltageDomain(
+          pdngen_.get(), block(), power_, /*ground=*/nullptr, {}, getLogger()),
+      "PDN-0100");
 }
 
-// When the lookup finds multiple matching nets, the constructor errors.
-// Add a second POWER-typed net so findDomainNet returns more than one.
-TEST_F(TestDomain, CoreConstructorThrowsWhenMultiplePowerNets)
+// When the lookup finds multiple matching nets, the constructor errors
+// PDN-0181.
+TEST_F(TestDomain, CoreConstructorThrowsWhenMultiplePowerOrGroundNets)
 {
   odb::dbNet* p2 = odb::dbNet::create(block(), "VDD2");
   p2->setSigType(odb::dbSigType::POWER);
-  EXPECT_THROW(
+  EXPECT_LOGGER_ERROR(
       VoltageDomain(
           pdngen_.get(), block(), /*power=*/nullptr, ground_, {}, getLogger()),
-      std::runtime_error);
+      "PDN-0181");
+  odb::dbNet* g2 = odb::dbNet::create(block(), "VSS2");
+  g2->setSigType(odb::dbSigType::GROUND);
+  EXPECT_LOGGER_ERROR(
+      VoltageDomain(
+          pdngen_.get(), block(), power_, /*ground=*/nullptr, {}, getLogger()),
+      "PDN-0181");
 }
 
 // -------- getNets ordering --------
@@ -462,6 +497,62 @@ TEST_F(TestDomain, GetDomainRegionFallsBackWhenRowsDoNotDescribeTheCore)
   EXPECT_THAT(d.getDomainRegion().getRects(), ::testing::ElementsAre(core));
 }
 
+// Polygon die clipping, OVERLAP macro outline, interior hole closing
+// (fillHoles), out-of-core macro clipping, and core domain including rows
+// owned by a region domain.
+TEST_F(TestDomain, GetDomainRegionPolygonDieOverlapMacroFillHolesAndRegionRows)
+{
+  // 1) Interior hole closing (rows surround a 1000x1000 center cutout) +
+  //    fixed macro sticking outside core clipped to core + core includes rows
+  //    claimed by a region domain.
+  const odb::Rect core(0, 0, 4000, 4000);
+  block()->setCoreArea(core);
+  addCoreRow(0, 0, 40);        // bottom [0..4000, 0..1000]
+  addCoreRow(0, 1000, 15);     // left of hole [0..1500, 1000..2000]
+  addCoreRow(2500, 1000, 15);  // right of hole [2500..4000, 1000..2000]
+  addCoreRow(0, 2000, 40);     // above hole [0..4000, 2000..3000]
+  addCoreRow(0, 3000, 20);     // top-left [0..2000, 3000..4000]
+
+  // Register a region domain claiming the bottom row; core's getDomainRegion
+  // still includes those rows so the core outline doesn't lose its bottom!
+  odb::dbRegion* reg = odb::dbRegion::create(block(), "sub_reg");
+  odb::dbBox::create(reg, 0, 0, 4000, 1000);
+  pdngen_->makeRegionVoltageDomain(
+      "sub_reg", power_, nullptr, ground_, {}, reg);
+
+  // Place a fixed OVERLAP L-shaped macro at (2000, 3000) extending outside
+  // core (to x=4500) with a notch at [3000..4000, 3500..4000].
+  odb::dbTechLayer* overlap_l = odb::dbTechLayer::create(
+      tech(), "OVERLAP", odb::dbTechLayerType::OVERLAP);
+  odb::dbMaster* lmac = tst::makeMaster(
+      db_->findLib("lib"), "LMAC", 2500, 1000, {}, odb::dbMasterType::BLOCK);
+  odb::dbBox::create(lmac, overlap_l, 0, 0, 2500, 500);
+  odb::dbBox::create(lmac, overlap_l, 0, 500, 1000, 1000);
+  placeInst(lmac, "u_lmac", 2000, 3000, odb::dbPlacementStatus::FIRM);
+
+  VoltageDomain d(pdngen_.get(), block(), power_, ground_, {}, getLogger());
+  const Region dr = d.getDomainRegion();
+  // Interior hole [1500..2500, 1000..2000] was filled!
+  EXPECT_TRUE(dr.contains(Region(odb::Rect(1500, 1000, 2500, 2000))));
+  // Out-of-core overhang of u_lmac [4000..4500, 3000..3500] was clipped!
+  EXPECT_EQ(dr.getEnclosingRect(), core);
+  // L-macro notch [3000..4000, 3500..4000] remains excluded!
+  EXPECT_FALSE(dr.contains(Region(odb::Rect(3000, 3500, 4000, 4000))));
+
+  // 2) Polygon die clipping: L-shaped die cuts [2000..4000, 2000..4000].
+  block()->setDieArea(odb::Polygon({
+      {0, 0},
+      {4000, 0},
+      {4000, 2000},
+      {2000, 2000},
+      {2000, 4000},
+      {0, 4000},
+  }));
+  const Region clipped = d.getDomainRegion();
+  EXPECT_FALSE(clipped.contains(Region(odb::Rect(2100, 2100, 3900, 3900))));
+  EXPECT_TRUE(clipped.contains(Region(odb::Rect(0, 0, 4000, 2000))));
+}
+
 // -------- pad ring inner area --------
 
 // The pads on each side of the core bound the pad ring from the inside.
@@ -500,6 +591,34 @@ TEST_F(TestDomain, PadRingInnerAreaIsUnsetWithoutSidePads)
 
   VoltageDomain d(pdngen_.get(), block(), power_, ground_, {}, getLogger());
   EXPECT_FALSE(d.getPadRingInnerArea().has_value());
+}
+
+// Multi-pad depth tightening on each side, partial pad ring (only N/S pads ->
+// E/W stay at die edges), and named/region ctor leaving pad ring unset.
+TEST_F(TestDomain, PadRingInnerAreaMultiDepthPartialAndRegionCtor)
+{
+  block()->setCoreArea(odb::Rect(2000, 2000, 8000, 8000));
+  odb::dbMaster* pad = tst::makeMaster(
+      db_->findLib("lib"), "pad2", 1000, 1000, {}, odb::dbMasterType::PAD);
+
+  // Two north pads at y=9000 and y=8600 (innermost = 8600);
+  // two south pads at y=0 (top 1000) and y=300 (top 1300 -> innermost = 1300).
+  // No east/west pads -> E/W stay at die edges [0, 10000].
+  placeInst(pad, "n_outer", 3000, 9000);
+  placeInst(pad, "n_inner", 5000, 8600);
+  placeInst(pad, "s_outer", 3000, 0);
+  placeInst(pad, "s_inner", 5000, 300);
+
+  VoltageDomain core_dom(
+      pdngen_.get(), block(), power_, ground_, {}, getLogger());
+  EXPECT_EQ(core_dom.getPadRingInnerArea(), odb::Rect(0, 1300, 10000, 8600));
+
+  // Named/region constructor does not populate pad_ring_inner_area_.
+  odb::dbRegion* reg = odb::dbRegion::create(block(), "r_nopad");
+  odb::dbBox::create(reg, 2000, 2000, 5000, 5000);
+  VoltageDomain reg_dom(
+      pdngen_.get(), "r_nopad", block(), power_, ground_, {}, reg, getLogger());
+  EXPECT_FALSE(reg_dom.getPadRingInnerArea().has_value());
 }
 
 // -------- getRows --------
@@ -576,6 +695,27 @@ TEST_F(TestDomain, GetRowsWithRegionFiltersByOverlap)
                      5,
                      200);
 
+  // Row merely edge-touching the region at x=2000 (!overlaps -> excluded).
+  odb::dbRow::create(block(),
+                     "edge_touch",
+                     core_site,
+                     2000,
+                     100,
+                     odb::dbOrientType::R0,
+                     odb::dbRowDir::HORIZONTAL,
+                     5,
+                     200);
+  // Vertical row inside the region -> included.
+  odb::dbRow::create(block(),
+                     "vert_in",
+                     core_site,
+                     1200,
+                     100,
+                     odb::dbOrientType::R0,
+                     odb::dbRowDir::VERTICAL,
+                     5,
+                     100);
+
   odb::dbRegion* region = odb::dbRegion::create(block(), "regdom");
   odb::dbBox::create(region, 0, 0, 2000, 2000);
   VoltageDomain d(pdngen_.get(),
@@ -587,8 +727,12 @@ TEST_F(TestDomain, GetRowsWithRegionFiltersByOverlap)
                   region,
                   getLogger());
   const auto rows = d.getRows();
-  ASSERT_EQ(rows.size(), 1u);
-  EXPECT_EQ(rows.front()->getName(), "in");
+  std::vector<std::string> names;
+  names.reserve(rows.size());
+  for (auto* r : rows) {
+    names.push_back(r->getName());
+  }
+  EXPECT_THAT(names, ::testing::UnorderedElementsAre("in", "vert_in"));
 }
 
 // getRegionRows skips PAD-class rows the same way the core-domain path
@@ -688,7 +832,9 @@ TEST_F(TestDomain, GetRowsHandlesBlockRegionWithoutBoundaries)
                      2,
                      200);
   VoltageDomain d(pdngen_.get(), block(), power_, ground_, {}, getLogger());
-  EXPECT_NO_THROW(d.getRows());
+  const auto rows = d.getRows();
+  ASSERT_EQ(rows.size(), 1u);
+  EXPECT_EQ(rows.front()->getName(), "drow");
 }
 
 // A core-domain (no region) excludes rows already claimed by another
@@ -741,17 +887,20 @@ TEST_F(TestDomain, GetRowsCoreDomainExcludesClaimedRows)
 // -- additional coverage via the empty-region constructor error path
 // already exercised by NamedConstructorThrowsOnEmptyRegion above.
 
-// -------- report / checkSetup (no-throw smoke tests) --------
+// -------- report / checkSetup / resetGrids --------
 
-// report on a bare domain logs without error.
+// report on a bare domain logs domain name, power, and ground nets.
 TEST_F(TestDomain, ReportEmitsLines)
 {
   VoltageDomain d(pdngen_.get(), block(), power_, ground_, {}, getLogger());
-  EXPECT_NO_THROW(d.report());
+  const std::string out = captureLog([&] { d.report(); });
+  EXPECT_THAT(out, HasSubstr("Voltage domain: Core"));
+  EXPECT_THAT(out, HasSubstr("Power net: VDD"));
+  EXPECT_THAT(out, HasSubstr("Ground net: VSS"));
 }
 
-// report with switched power + secondary + region exercises every
-// branch of the reporting code.
+// report with switched power + secondary + region + grid logs all optional
+// fields.
 TEST_F(TestDomain, ReportEmitsAllOptionalFields)
 {
   odb::dbNet* sw = odb::dbNet::create(block(), "VDDSW");
@@ -769,11 +918,14 @@ TEST_F(TestDomain, ReportEmitsAllOptionalFields)
                   region,
                   getLogger());
   d.setSwitchedPower(sw);
-  EXPECT_NO_THROW(d.report());
-  // Also include at least one grid so report() walks the grids loop.
   d.addGrid(std::make_unique<TestGrid>(
-      &d, "g", true, std::vector<odb::dbTechLayer*>{}));
-  EXPECT_NO_THROW(d.report());
+      &d, "g_rep", true, std::vector<odb::dbTechLayer*>{}));
+  const std::string out = captureLog([&] { d.report(); });
+  EXPECT_THAT(out, HasSubstr("Voltage domain: fullDom"));
+  EXPECT_THAT(out, HasSubstr("Floorplan region: fullDom"));
+  EXPECT_THAT(out, HasSubstr("Switched power net: VDDSW"));
+  EXPECT_THAT(out, HasSubstr("Secondary nets: SEC2"));
+  EXPECT_THAT(out, HasSubstr("Grid name: g_rep"));
 }
 
 // checkSetup on a bare domain (no grids) is a no-op.
@@ -787,21 +939,48 @@ TEST_F(TestDomain, CheckSetupOnEmptyDomainIsNoOp)
 TEST_F(TestDomain, CheckSetupDelegatesToGrids)
 {
   VoltageDomain d(pdngen_.get(), block(), power_, ground_, {}, getLogger());
-  d.addGrid(std::make_unique<TestGrid>(
-      &d, "g", true, std::vector<odb::dbTechLayer*>{}));
-  EXPECT_NO_THROW(d.checkSetup());
+  auto g1 = std::make_unique<RecordingGrid>(
+      &d, "g1", true, std::vector<odb::dbTechLayer*>{});
+  auto g2 = std::make_unique<RecordingGrid>(
+      &d, "g2", true, std::vector<odb::dbTechLayer*>{});
+  RecordingGrid* p1 = g1.get();
+  RecordingGrid* p2 = g2.get();
+  d.addGrid(std::move(g1));
+  d.addGrid(std::move(g2));
+
+  d.checkSetup();
+  EXPECT_EQ(p1->check_setup_calls, 1);
+  EXPECT_EQ(p2->check_setup_calls, 1);
 }
 
 // -------- resetGrids --------
 
-// resetGrids forwards to each grid's resetShapes (no-op for a fresh
-// TestGrid).
+// resetGrids clears shapes on every grid owned by the domain.
 TEST_F(TestDomain, ResetGridsForwardsToEachGrid)
 {
+  block()->setCoreArea(odb::Rect(2000, 2000, 8000, 8000));
+  odb::dbTechLayer* m1 = tst::addRoutingLayer(
+      tech(),
+      "M1",
+      {.direction = odb::dbTechLayerDir::HORIZONTAL, .width = 100});
+  odb::dbTechLayer* m2 = tst::addRoutingLayer(
+      tech(), "M2", {.direction = odb::dbTechLayerDir::VERTICAL, .width = 100});
   VoltageDomain d(pdngen_.get(), block(), power_, ground_, {}, getLogger());
-  d.addGrid(std::make_unique<TestGrid>(
-      &d, "g", true, std::vector<odb::dbTechLayer*>{}));
-  EXPECT_NO_THROW(d.resetGrids());
+  auto g1 = std::make_unique<TestGrid>(
+      &d, "g1", true, std::vector<odb::dbTechLayer*>{});
+  auto r1 = std::make_unique<Rings>(
+      g1.get(),
+      Rings::Layer{.layer = m1, .width = 200, .spacing = 100},
+      Rings::Layer{.layer = m2, .width = 200, .spacing = 100});
+  r1->setOffset({.left = 200, .bottom = 200, .right = 200, .top = 200});
+  r1->makeShapes({});
+  g1->addRing(std::move(r1));
+  Grid* p1 = g1.get();
+  d.addGrid(std::move(g1));
+
+  ASSERT_TRUE(p1->hasShapes());
+  d.resetGrids();
+  EXPECT_FALSE(p1->hasShapes());
 }
 
 // -------- PdnGen::writeToDb BTerm resolution --------
@@ -864,7 +1043,7 @@ TEST_F(TestDomain, WriteToDbErrorsOnBTermNameCollision)
   odb::dbBTerm::create(foreign, "VDD");
   pdngen_->setCoreDomain(power_, /*switched_power=*/nullptr, ground_, {});
 
-  EXPECT_THROW(pdngen_->writeToDb(/*add_pins=*/true), std::runtime_error);
+  EXPECT_LOGGER_ERROR(pdngen_->writeToDb(/*add_pins=*/true), "PDN-0214");
 }
 
 // Without add_pins the whole BTerm resolution is skipped.
@@ -876,6 +1055,55 @@ TEST_F(TestDomain, WriteToDbWithoutPinsCreatesNoBTerms)
 
   EXPECT_EQ(power_->getBTermCount(), 0u);
   EXPECT_EQ(ground_->getBTermCount(), 0u);
+}
+
+// Mutation-audit boundary test: pads flush-abutting the core boundary (==)
+// vs 1 DBU outside core pin all 8 inequalities in getPadRingInnerArea.
+TEST_F(TestDomain, PadRingInnerAreaExactCoreTouchingBoundaries)
+{
+  block()->setDieArea(odb::Rect(0, 0, 10000, 10000));
+  block()->setCoreArea(odb::Rect(2000, 2000, 8000, 8000));
+
+  odb::dbLib* lib = *db_->getLibs().begin();
+  auto make_pad = [&](const char* name, int x, int y, int w, int h) {
+    odb::dbMaster* m = odb::dbMaster::create(lib, name);
+    m->setType(odb::dbMasterType::PAD);
+    m->setWidth(w);
+    m->setHeight(h);
+    m->setFrozen();
+    odb::dbInst* inst = odb::dbInst::create(block(), m, name);
+    inst->setLocation(x, y);
+    inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+    return inst;
+  };
+
+  // Pads flush with core edges (yMin == core.yMax, yMax == core.yMin,
+  // xMax == core.xMin, xMin == core.xMax) are NOT strictly outside core ->
+  // ignored, so pad ring inner area stays at die area [0..10000, 0..10000].
+  auto* p_n = make_pad("PAD_FLUSH_N", 2000, 8000, 6000, 1000);
+  auto* p_s = make_pad("PAD_FLUSH_S", 2000, 1000, 6000, 1000);
+  auto* p_w = make_pad("PAD_FLUSH_W", 1000, 2000, 1000, 6000);
+  auto* p_e = make_pad("PAD_FLUSH_E", 8000, 2000, 1000, 6000);
+
+  VoltageDomain d(pdngen_.get(), block(), power_, ground_, {}, getLogger());
+  EXPECT_FALSE(d.getPadRingInnerArea().has_value());
+
+  // Shift each pad 1 DBU outward while keeping its span flush with core
+  // [2000..8000] (pins >= and <= on is_ns_with_core / is_ew_with_core AND
+  // > and < on is_north / is_south / is_west / is_east).
+  for (auto* p : {p_n, p_s, p_w, p_e}) {
+    p->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  }
+  p_n->setLocation(2000, 8001);
+  p_s->setLocation(2000, 999);
+  p_w->setLocation(999, 2000);
+  p_e->setLocation(8001, 2000);
+  for (auto* p : {p_n, p_s, p_w, p_e}) {
+    p->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  }
+  VoltageDomain d2(pdngen_.get(), block(), power_, ground_, {}, getLogger());
+  ASSERT_TRUE(d2.getPadRingInnerArea().has_value());
+  EXPECT_EQ(*d2.getPadRingInnerArea(), odb::Rect(1999, 1999, 8001, 8001));
 }
 
 }  // namespace

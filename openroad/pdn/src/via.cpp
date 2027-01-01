@@ -381,19 +381,29 @@ DbTechVia::DbTechVia(odb::dbTechVia* via,
 
     // determine if pitch matches
     bool pitch_match = true;
-    const int x0 = *xs.begin();
-    for (const int x1 : xs) {
-      if ((via_cols * std::abs(x1 - x0)) % col_pitch_ != 0) {
+    if (via_cols > 1) {
+      if (col_pitch_ <= 0) {
         pitch_match = false;
-        break;
+      } else {
+        const int x0 = *xs.begin();
+        for (const int x1 : xs) {
+          if ((via_cols * std::abs(x1 - x0)) % col_pitch_ != 0) {
+            pitch_match = false;
+            break;
+          }
+        }
       }
     }
-    if (pitch_match) {
-      const int y0 = *ys.begin();
-      for (const int y1 : ys) {
-        if ((via_rows * std::abs(y1 - y0)) % row_pitch_ != 0) {
-          pitch_match = false;
-          break;
+    if (pitch_match && via_rows > 1) {
+      if (row_pitch_ <= 0) {
+        pitch_match = false;
+      } else {
+        const int y0 = *ys.begin();
+        for (const int y1 : ys) {
+          if ((via_rows * std::abs(y1 - y0)) % row_pitch_ != 0) {
+            pitch_match = false;
+            break;
+          }
         }
       }
     }
