@@ -7,11 +7,11 @@
 
 %{
 #include "ord/OpenRoad.hh"
-#include "exa/example.h"
-#include "graphics.h"
+#include "openroad/exa/example.h"
+#include "openroad/exa/graphics.h"
 %}
 
-%include "../../Exception.i"
+%include "../Exception.i"
 
 %inline %{
 

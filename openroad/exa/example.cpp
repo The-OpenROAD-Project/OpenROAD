@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2025-2025, The OpenROAD Authors
 
-#include "exa/example.h"
+#include "openroad/exa/example.h"
 
 #include <memory>
 #include <utility>
 
-#include "observer.h"
 #include "odb/db.h"
+#include "openroad/exa/observer.h"
 #include "utl/Logger.h"
 
 namespace exa {

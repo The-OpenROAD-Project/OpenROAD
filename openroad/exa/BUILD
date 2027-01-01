@@ -15,15 +15,11 @@ package(
 cc_library(
     name = "exa_impl",
     srcs = [
-        "src/example.cpp",
+        "example.cpp",
     ],
     hdrs = [
-        "include/exa/example.h",
-        "src/observer.h",
-    ],
-    includes = [
-        "include",
-        "src",
+        "example.h",
+        "observer.h",
     ],
     visibility = [
         "//openroad/exa:__subpackages__",
@@ -37,10 +33,7 @@ cc_library(
 cc_library(
     name = "exa",
     hdrs = [
-        "include/exa/example.h",
-    ],
-    includes = [
-        "include",
+        "example.h",
     ],
     deps = [
         ":exa_impl",
@@ -52,18 +45,14 @@ cc_library(
 cc_library(
     name = "ui",
     srcs = [
-        "src/MakeExample.cpp",
-        "src/graphics.cpp",
-        "src/graphics.h",
+        "MakeExample.cpp",
+        "graphics.cpp",
+        "graphics.h",
         ":swig",
         ":tcl",
     ],
     hdrs = [
-        "include/exa/MakeExample.h",
-    ],
-    includes = [
-        "include",
-        "src",
+        "MakeExample.h",
     ],
     deps = [
         ":exa_impl",
@@ -78,7 +67,7 @@ cc_library(
 tcl_encode(
     name = "tcl",
     srcs = [
-        "src/example.tcl",
+        "example.tcl",
     ],
     char_array_name = "exa_tcl_inits",
     namespace = "exa",
@@ -87,15 +76,12 @@ tcl_encode(
 tcl_wrap_cc(
     name = "swig",
     srcs = [
-        "src/example.i",
+        "example.i",
         "//:error_swig",
     ],
     module = "exa",
     namespace_prefix = "exa",
-    root_swig_src = "src/example.i",
-    swig_includes = [
-        "src",
-    ],
+    root_swig_src = "example.i",
     deps = [
         "//openroad/odb:swig",
     ],
@@ -104,26 +90,22 @@ tcl_wrap_cc(
 python_wrap_cc(
     name = "swig-py",
     srcs = [
-        "include/exa/example.h",
-        "src/example-py.i",
+        "example.h",
+        "example-py.i",
         "//:error_swig-py",
     ],
     module = "exa_py",
-    root_swig_src = "src/example-py.i",
-    swig_includes = [
-        "include",
-        "src",
-    ],
+    root_swig_src = "example-py.i",
 )
 
 exports_files(["README.md"])
 
 messages_txt(
+    src_dir = ".",
     visibility = ["//docs:__pkg__"],
 )
 
 python_wrap_library(
     name = "py_wrap",
-    includes = ["src"],
     deps = [":exa"],
 )
