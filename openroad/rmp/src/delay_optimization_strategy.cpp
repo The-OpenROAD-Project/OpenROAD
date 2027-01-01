@@ -89,6 +89,14 @@ utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> DelayOptimizationStrategy::Optimize(
     cut::AbcLibrary& abc_library,
     utl::Logger* logger)
 {
+  // Lock the tech mapping and buffer since they rely on static variables.
+  const absl::MutexLock lock(abc_library_mutex);
+
+  auto library = static_cast<abc::Mio_Library_t*>(ntk->pManFunc);
+
+  // Install library for NtkMap
+  abc::Abc_FrameSetLibGen(library);
+
   utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> current_network(
       abc::Abc_NtkToLogic(const_cast<abc::Abc_Ntk_t*>(ntk)),
       &abc::Abc_NtkDelete);
@@ -102,13 +110,6 @@ utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> DelayOptimizationStrategy::Optimize(
                                               /*fSelective=*/true,
                                               /*fUpdateLevel=*/true));
   {
-    // Lock the tech mapping and buffer since they rely on static variables.
-    const absl::MutexLock lock(&abc_library_mutex);
-
-    auto library = static_cast<abc::Mio_Library_t*>(ntk->pManFunc);
-
-    // Install library for NtkMap
-    abc::Abc_FrameSetLibGen(library);
     abc::Mio_Gate_t* buffer_cell = abc::Mio_LibraryReadBuf(library);
     if (!buffer_cell) {
       logger->error(

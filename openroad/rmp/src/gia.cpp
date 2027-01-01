@@ -256,16 +256,16 @@ void RunGia(sta::dbSta* sta,
   utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> mapped_abc_network
       = cut.BuildMappedAbcNetwork(abc_library, network, logger);
 
-  utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> current_network(
-      abc::Abc_NtkToLogic(
-          const_cast<abc::Abc_Ntk_t*>(mapped_abc_network.get())),
-      &abc::Abc_NtkDelete);
-
   auto* library
       = static_cast<abc::Mio_Library_t*>(mapped_abc_network->pManFunc);
 
   // Install library for NtkMap
   abc::Abc_FrameSetLibGen(library);
+
+  utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> current_network(
+      abc::Abc_NtkToLogic(
+          const_cast<abc::Abc_Ntk_t*>(mapped_abc_network.get())),
+      &abc::Abc_NtkDelete);
 
   debugPrint(logger,
              RMP,
