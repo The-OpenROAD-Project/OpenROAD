@@ -350,7 +350,8 @@ void PDNSim::writeSpiceNetwork(odb::dbNet* net,
 psm::IRSolver* PDNSim::getIRSolver(odb::dbNet* net, bool floorplanning)
 {
   auto& solver = solvers_[net];
-  if (solver == nullptr) {
+  if (solver == nullptr
+      || solver->getNetwork()->isFloorplanningOnly() != floorplanning) {
     solver = std::make_unique<IRSolver>(net,
                                         floorplanning,
                                         sta_,
