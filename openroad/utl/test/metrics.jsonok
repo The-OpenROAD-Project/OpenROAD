@@ -9,6 +9,9 @@
 	"float3": "NaN",
 	"float4": "Infinity",
 	"float5": "-Infinity",
+	"float6": 3382067.81,
+	"float7": 9.91616e-06,
+	"float8": 0.1234567890123456,
 	"string0": "",
 	"string1": "one"
 }

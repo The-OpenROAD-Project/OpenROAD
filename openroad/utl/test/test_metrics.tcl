@@ -15,6 +15,9 @@ utl::metric_float "float2" 1e39
 utl::metric_float "float3" nan
 utl::metric_float "float4" INF
 utl::metric_float "float5" -INF
+utl::metric_float "float6" 3382067.81
+utl::metric_float "float7" 9.91616e-06
+utl::metric_float "float8" 0.1234567890123456
 
 utl::metric "string0" ""
 utl::metric "string1" "one"
