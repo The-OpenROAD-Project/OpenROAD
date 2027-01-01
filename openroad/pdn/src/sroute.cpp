@@ -262,6 +262,7 @@ void SRoute::createSrouteWires(
         }
       }
       if (pdn_wire == nullptr) {
+        odb::dbSWire::destroy(nwsw);
         logger_->error(PDN,
                        121,
                        "Can't find horizontal stripe on layer {} for net {}",
@@ -298,17 +299,20 @@ void SRoute::createSrouteWires(
       }
 
       if (!metalspaces.empty()) {
-        // if center point is in the middle of two wire
-        if ((left_pdn_wire != nullptr) && (right_pdn_wire != nullptr)
-            && (left_pdn_wire->xMax() < avg_iterm_x)
-            && (right_pdn_wire->xMin() > avg_iterm_x)) {
-          if ((left_pdn_wire->xMax() + metalspaces[0] + metalwidths[0] / 2)
-              > avg_iterm_x) {
+        // if center point is not inside either outer wire
+        if (((left_pdn_wire == nullptr)
+             || (left_pdn_wire->xMax() <= avg_iterm_x))
+            && ((right_pdn_wire == nullptr)
+                || (right_pdn_wire->xMin() >= avg_iterm_x))) {
+          if ((left_pdn_wire != nullptr)
+              && (left_pdn_wire->xMax() + metalspaces[0] + metalwidths[0] / 2)
+                     > avg_iterm_x) {
             avg_iterm_x
                 = left_pdn_wire->xMax() + metalspaces[0] + metalwidths[0] / 2;
-          } else if ((right_pdn_wire->xMin() - metalspaces[0]
-                      - metalwidths[0] / 2)
-                     < avg_iterm_x) {
+          } else if ((right_pdn_wire != nullptr)
+                     && (right_pdn_wire->xMin() - metalspaces[0]
+                         - metalwidths[0] / 2)
+                            < avg_iterm_x) {
             avg_iterm_x
                 = right_pdn_wire->xMin() - metalspaces[0] - metalwidths[0] / 2;
           }

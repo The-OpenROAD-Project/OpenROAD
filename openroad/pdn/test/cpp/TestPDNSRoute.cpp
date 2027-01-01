@@ -41,7 +41,7 @@ class TestSRoute : public PdnTest
     sroute_ = std::make_unique<SRoute>(pdngen_.get(), db_.get(), getLogger());
   }
 
-  void addNetRingAndStripe(int stripe_x_max = 19000)
+  odb::dbSWire* addNetRing()
   {
     auto* swire = odb::dbSWire::create(net_, odb::dbWireType::ROUTED);
     // Ring strips: horizontal height h_dy = 1000, vertical width v_dx = 1000.
@@ -58,6 +58,12 @@ class TestSRoute : public PdnTest
         swire, stack1_.top, 0, 0, 1000, 20000, odb::dbWireShapeType::RING);
     odb::dbSBox::create(
         swire, stack1_.top, 19000, 0, 20000, 20000, odb::dbWireShapeType::RING);
+    return swire;
+  }
+
+  void addNetRingAndStripe(int stripe_x_max = 19000)
+  {
+    auto* swire = addNetRing();
     // Internal horizontal stripe with DY = 500 (!= h_dy).
     odb::dbSBox::create(swire,
                         stack1_.bottom,
@@ -107,6 +113,16 @@ class TestSRoute : public PdnTest
       result.push_back(box);
     }
     return result;
+  }
+
+  bool hasBoxOnLayerWithXMax(odb::dbTechLayer* layer, int x_max)
+  {
+    for (odb::dbSBox* box : getAddedSWireBoxes()) {
+      if (box->getTechLayer() == layer && box->xMax() == x_max) {
+        return true;
+      }
+    }
+    return false;
   }
 
   ViaStack stack1_;
@@ -313,6 +329,104 @@ TEST_F(TestSRoute, NonSquareViaUsesHeightForYSpacingAndRespectsRoutingLevel)
   EXPECT_EQ(ys[1] - ys[0], 600);
   EXPECT_EQ(ys[2] - ys[1], 600);
   EXPECT_EQ(ys[1], 10000);
+}
+
+TEST_F(TestSRoute, SingleSidedRightOuterStripeEnforcesSpacing)
+{
+  addNetRingAndStripe();
+  auto* inst = addHeaderInst("h0", 15000, 9000);  // avg_iterm_x = 15200
+
+  auto* outer_sw = odb::dbSWire::create(outer_net_, odb::dbWireType::ROUTED);
+  // Only a right vertical stripe, its clearance zone containing avg_iterm_x.
+  odb::dbSBox::create(outer_sw,
+                      stack2_.top,
+                      15300,
+                      0,
+                      15800,
+                      20000,
+                      odb::dbWireShapeType::STRIPE);
+
+  sroute_->createSrouteWires("VIN",
+                             "VDD",
+                             stack1_.bottom,
+                             stack2_.top,
+                             200,
+                             200,
+                             {},
+                             {},
+                             10,
+                             10,
+                             {stack1_.bottom, stack2_.top},
+                             {1000, 1000},
+                             {500},
+                             {inst});
+
+  // avg_iterm_x shifts to 15300 - 500 - 1000/2 = 14300.
+  EXPECT_TRUE(hasBoxOnLayerWithXMax(stack2_.top, 14300));
+  EXPECT_FALSE(hasBoxOnLayerWithXMax(stack2_.top, 15200));
+}
+
+TEST_F(TestSRoute, SingleSidedLeftOuterStripeEnforcesSpacing)
+{
+  addNetRingAndStripe();
+  auto* inst = addHeaderInst("h0", 15000, 9000);  // avg_iterm_x = 15200
+
+  auto* outer_sw = odb::dbSWire::create(outer_net_, odb::dbWireType::ROUTED);
+  // Only a left vertical stripe, its clearance zone containing avg_iterm_x.
+  odb::dbSBox::create(outer_sw,
+                      stack2_.top,
+                      14000,
+                      0,
+                      14500,
+                      20000,
+                      odb::dbWireShapeType::STRIPE);
+
+  sroute_->createSrouteWires("VIN",
+                             "VDD",
+                             stack1_.bottom,
+                             stack2_.top,
+                             200,
+                             200,
+                             {},
+                             {},
+                             10,
+                             10,
+                             {stack1_.bottom, stack2_.top},
+                             {1000, 1000},
+                             {500},
+                             {inst});
+
+  // avg_iterm_x shifts to 14500 + 500 + 1000/2 = 15500.
+  EXPECT_TRUE(hasBoxOnLayerWithXMax(stack2_.top, 15500));
+  EXPECT_FALSE(hasBoxOnLayerWithXMax(stack2_.top, 15200));
+}
+
+TEST_F(TestSRoute, MissingHorizontalStripeDestroysEmptySWire)
+{
+  addNetRing();
+  auto* inst = addHeaderInst("h0", 15000, 9000);
+  const size_t swire_count = net_->getSWires().size();
+
+  EXPECT_LOGGER_ERROR(sroute_->createSrouteWires("VIN",
+                                                 "",
+                                                 stack1_.bottom,
+                                                 stack2_.top,
+                                                 200,
+                                                 200,
+                                                 {},
+                                                 {stack1_.via},
+                                                 10,
+                                                 10,
+                                                 {stack1_.bottom, stack2_.top},
+                                                 {1000, 1000},
+                                                 {500},
+                                                 {inst}),
+                      "PDN-0121");
+
+  EXPECT_EQ(net_->getSWires().size(), swire_count);
+  for (odb::dbSWire* swire : net_->getSWires()) {
+    EXPECT_FALSE(swire->getWires().empty());
+  }
 }
 
 }  // namespace
