@@ -25,6 +25,7 @@ test_suite(
     tests = [
         ":bazel_cache_cred_helper_test",
         ":bazel_cache_summary_test",
+        ":build_sh_test",
         ":code_coverage_test",
         ":coverity_bazel_rules_test",
         ":file_to_string_test",
@@ -48,6 +49,13 @@ py_test(
     size = "small",
     srcs = ["bazel_cache_summary_test.py"],
     data = ["bazel-cache-summary.py"],
+)
+
+py_test(
+    name = "build_sh_test",
+    size = "small",
+    srcs = ["build_sh_test.py"],
+    data = ["Build.sh"],
 )
 
 py_test(

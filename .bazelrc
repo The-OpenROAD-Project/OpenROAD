@@ -30,8 +30,9 @@ build --cxxopt "-D_LIBCPP_ASSERTION_SEMANTIC=_LIBCPP_ASSERTION_SEMANTIC_ENFORCE"
 
 build -c opt
 
-# Link executables as PIE so --config=ci and etc/Build.sh (--config=release)
-# share //:openroad_unstamped link and ThinLTO actions in the remote cache.
+# Link executables as PIE so same-flavor builds share remote-cached link actions.
+# Non-LTO (default, --config=ci) and ThinLTO (--config=opt, --config=release)
+# remain separate; --stamp splits actions in a git checkout via StaConfig.hh.
 build --force_pic
 
 # --config=opt: -O3 + per-object ThinLTO (do not add raw -flto flags).
@@ -185,7 +186,6 @@ build:ci --remote_download_minimal
 # CI uploads require credentials or internal Buildbarn endpoints.
 build:ci --remote_upload_local_results=true
 build:ci --disk_cache=
-build:ci --config=opt
 
 # Use shell stub for py_binary so startup does not require a host python3 on PATH.
 common --@rules_python//python/config_settings:bootstrap_impl=script

@@ -20,6 +20,7 @@ fi
 cleanBefore=no
 bazelGpu=no
 noGui=no
+noLto=no
 installPrefix=""
 
 _help() {
@@ -31,6 +32,8 @@ bazel-bin/openroad/openroad.
 
 OPTIONS:
   -no-gui                   Disable GUI support
+  -no-lto                   Build without --config=opt (-O3 and ThinLTO); uses
+                             --stamp instead of --config=release.
   -gpu                      Build the opt-in GPU (Kokkos/CUDA) placement
                              backends (--config=gpu).
   -threads=NUM_THREADS      Number of threads to use during compile.
@@ -90,6 +93,9 @@ while [ "$#" -gt 0 ]; do
             ;;
         -no-gui)
             noGui=yes
+            ;;
+        -no-lto)
+            noLto=yes
             ;;
         -cpp20)
             echo "[WARNING] -cpp20 is deprecated and ignored: C++20 is already the default." >&2
@@ -168,8 +174,13 @@ echo -e "${GREEN}All pre-compilation checks passed! Proceeding...${NC}\n"
 
 echo "[INFO] Using ${numThreads} threads."
 # --config=release includes --config=opt; repeating --config=opt duplicates -O3
-# and changes compile action keys, causing remote cache misses.
-bazelArgs=("--jobs=${numThreads}" "--config=release")
+# and changes compile action keys, causing remote cache misses. -no-lto passes
+# --stamp alone to skip -O3 and ThinLTO while still stamping OpenSTA/man pages.
+if [[ "$noLto" == "yes" ]]; then
+    bazelArgs=("--jobs=${numThreads}" "--stamp")
+else
+    bazelArgs=("--jobs=${numThreads}" "--config=release")
+fi
 if [[ "$bazelGpu" == "yes" ]]; then
     bazelArgs+=("--config=gpu")
 fi

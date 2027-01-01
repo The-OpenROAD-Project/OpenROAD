@@ -115,13 +115,15 @@ The installed `openroad` reports the `git describe --dirty` version:
 ### Using `etc/Build.sh`
 
 `./etc/Build.sh` is a wrapper that builds and installs with Bazel.
-It always builds with `--config=release`.
+By default it builds with `--config=release` (`-O3`, ThinLTO, and OpenSTA/man-page stamping).
+Pass `-no-lto` to build with `--stamp` without `--config=opt` (`-O3` and ThinLTO).
 Run `./etc/Build.sh -help` for all options.
 
 | `Build.sh` flag              | Bazel option                              |
 |------------------------------|-------------------------------------------|
-| (default)                    | `--//:platform=gui`                       |
+| (default)                    | `--config=release --//:platform=gui`      |
 | `-no-gui`                    | `--//:platform=cli`                       |
+| `-no-lto`                    | `--stamp` (no `--config=opt`: `-O3`/LTO)  |
 | `-gpu`                       | `--config=gpu`                            |
 | `-threads=<N>`               | `--jobs=<N>`                              |
 | `-prefix=<DIR>`              | `//:install -- <DIR>`                     |
@@ -150,7 +152,8 @@ Build the man pages with:
 ### Link time optimization (LTO)
 
 The default build is `-c opt`, which enables optimization without LTO.
-`--config=opt` adds ThinLTO, and `--config=release` includes `--config=opt`.
+`--config=opt` adds `-O3` and ThinLTO, and `--config=release` includes `--config=opt`.
+Pass `-no-lto` to `./etc/Build.sh` to skip `--config=opt` (`-O3` and ThinLTO) while keeping `--stamp`.
 See [Bazel](Bazel.md#lto) for details.
 
 ### Build with Address Sanitizer
