@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2025-2025, The OpenROAD Authors
 
-#include "graphics.h"
+#include "openroad/exa/graphics.h"
 
 #include "odb/db.h"
 #include "web/core.h"

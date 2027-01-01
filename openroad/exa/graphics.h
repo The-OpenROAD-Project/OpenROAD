@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include "observer.h"
 #include "odb/db.h"
+#include "openroad/exa/observer.h"
 #include "web/core.h"
 
 // This implements the Observer interface and renders to the GUI

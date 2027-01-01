@@ -8,10 +8,10 @@
 %module exa_py
 
 %{
-#include "exa/example.h"
+#include "openroad/exa/example.h"
 #include "ord/OpenRoad.hh"
 %}
 
-%include "../../Exception-py.i"
+%include "../Exception-py.i"
 
-%include "exa/example.h"
+%include "openroad/exa/example.h"
