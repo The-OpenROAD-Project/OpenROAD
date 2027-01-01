@@ -68,6 +68,7 @@ extern Abc_Ntk_t* Abc_NtkMulti(Abc_Ntk_t* pNtk,
                                int fMulti,
                                int fSimple,
                                int fFactor);
+extern void* Abc_FrameReadLibGen();
 extern void Abc_FrameSetLibGen(void* pLib);
 // NOLINTEND(readability-identifier-naming)
 }  // namespace abc
@@ -1341,14 +1342,25 @@ UniquePtrWithDeleter<abc::Abc_Ntk_t> ClockGating::Impl::exportToAbc(
   }
   cut::LogicCut cut = logic_extractor.BuildLogicCut(*abc_library_);
 
-  UniquePtrWithDeleter<abc::Abc_Ntk_t> abc_network
+  UniquePtrWithDeleter<abc::Abc_Ntk_t> mapped_network
       = cut.BuildMappedAbcNetwork(*abc_library_, network, logger_);
+  auto library = static_cast<abc::Mio_Library_t*>(mapped_network->pManFunc);
+
+  // ABC takes over the network's library only when it maps a network, which
+  // clock gating never does, so the library is freed with the network.
+  UniquePtrWithDeleter<abc::Abc_Ntk_t> abc_network(
+      mapped_network.release(), [library](abc::Abc_Ntk_t* const ntk) {
+        abc::Abc_NtkDelete(ntk);
+        if (abc::Abc_FrameReadLibGen() == library) {
+          abc::Abc_FrameSetLibGen(nullptr);
+        }
+        abc::Mio_LibraryDelete(library);
+      });
 
   auto top = network->topInstance();
   abc::Abc_NtkSetName(abc_network.get(), strdup(network->name(top).c_str()));
 
-  auto library = static_cast<abc::Mio_Library_t*>(abc_network->pManFunc);
-  // Install library for NtkMap
+  // Install the library for Abc_NtkMapToSop
   abc::Abc_FrameSetLibGen(library);
 
   if (logger_->debugCheck(CGT, "clock_gating", 5)) {

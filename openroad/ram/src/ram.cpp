@@ -425,8 +425,9 @@ void RamGen::makeSlice(const int slice_idx,
                     : write_mux_ ? clock
                                  : makeNet(prefix, "gclock");
   auto we_net = shared ? word_write.we : makeNet(prefix, "we");
-  auto sel_cell = std::make_unique<Cell>();
-  periphery_cell_ = sel_cell.get();  // each word's select cell
+  // each word's select cell; a fold sharing its word's logic has none
+  auto sel_cell = shared ? nullptr : std::make_unique<Cell>();
+  periphery_cell_ = sel_cell.get();
   // -write_style mux: the word's write enable and its complement, the
   // hold, select every bit's hold mux. They are made per group of
   // kDriveGroup bits in the bit loop, a buffer and an inverter a group, so
@@ -842,8 +843,7 @@ void RamGen::makeSlice(const int slice_idx,
   }
 
   int sel_col = selColumn(slice_idx, word_idx, mask_size);
-  // a fold sharing its word's logic has an empty select cell
-  ram_grid_.addCell(shared ? nullptr : std::move(sel_cell), sel_col);
+  ram_grid_.addCell(std::move(sel_cell), sel_col);
 }
 
 // Note: For column_mux_ratio > 1, creates one shared select_b net per row and

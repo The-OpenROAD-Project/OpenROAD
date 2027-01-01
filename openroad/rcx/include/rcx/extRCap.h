@@ -2677,10 +2677,14 @@ class extMain
   bool delete_model_at_extraction_{true};
   Array1D<uint32_t> _modelMap;  // TO_TEST
   Array1D<extMetRCTable*> _metRCTable;
-  double _resistanceTable[20][20]{};
-  double _capacitanceTable[20][20]{};  // 20 layers by 20 rc models
-  double _minWidthTable[20]{};
-  uint32_t _minDistTable[20]{};
+  // Size of the tables indexed by routing level, which starts at 1.
+  static constexpr uint32_t kMaxLevel = 32;
+  // Errors out if a routing level does not fit in those tables.
+  void checkRoutingLevel(uint32_t level) const;
+  double _resistanceTable[20][kMaxLevel]{};  // 20 rc models by routing level
+  double _capacitanceTable[20][kMaxLevel]{};
+  double _minWidthTable[kMaxLevel]{};
+  uint32_t _minDistTable[kMaxLevel]{};
   double _tmpCapTable[20]{};
   double _tmpSumCapTable[20]{};
   double* _tmpResTable = new double[10];

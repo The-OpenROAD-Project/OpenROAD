@@ -171,75 +171,74 @@ void SRoute::createSrouteWires(
     odb::dbTechLayer* metal_layer = layer0;
     odb::dbTechLayer* stripe_metal_layer;
 
-    odb::dbSBox* pdn_wire = new odb::dbSBox();
+    odb::dbSBox* pdn_wire = nullptr;
     odb::dbSWire* nwsw = odb::dbSWire::create(net, odb::dbWireType::ROUTED);
 
-    bool first = true;
     // find closest metal stripe vertical (horizontal)
     // for vertical power ring connection
     if (ring[index]->getDir() == odb::vertical) {
+      if (!outer_net) {
+        logger_->error(
+            PDN,
+            119,
+            "Can't find outer net \"{}\", which is needed to connect "
+            "net {} to a vertical ring.",
+            outer_net_name,
+            net_name);
+      }
       for (auto* swire : net->getSWires()) {
         for (auto* wire : swire->getWires()) {
           stripe_metal_layer = wire->getTechLayer();
           const odb::Orientation2D direction = wire->getDir();
-          if (first) {
-            if ((direction == odb::horizontal)
-                && (stripe_metal_layer == metal_layer)
-                && (wire->getDY() != h_dy)) {
-              first = false;
-              pdn_wire = wire;
-            }
-          } else {
-            if ((direction == odb::horizontal)
-                && (stripe_metal_layer == metal_layer)
-                && (wire->getDY() != h_dy)
-                && (std::abs(wire->yMin() - avg_iterm_y)
-                    < std::abs(pdn_wire->yMin() - avg_iterm_y))) {
-              pdn_wire = wire;
-            }
+          if ((direction == odb::horizontal)
+              && (stripe_metal_layer == metal_layer) && (wire->getDY() != h_dy)
+              && (!pdn_wire
+                  || std::abs(wire->yMin() - avg_iterm_y)
+                         < std::abs(pdn_wire->yMin() - avg_iterm_y))) {
+            pdn_wire = wire;
           }
         }
       }
-      odb::dbSBox* right_pdn_wire = new odb::dbSBox();
-      first = true;
+      if (!pdn_wire) {
+        logger_->error(PDN,
+                       120,
+                       "Can't find a horizontal stripe of net {} on layer {}.",
+                       net_name,
+                       metal_layer->getName());
+      }
+
       // find closest wire to right of the center point
+      odb::dbSBox* right_pdn_wire = nullptr;
       for (auto* swire : outer_net->getSWires()) {
         for (auto* wire : swire->getWires()) {
           const odb::Orientation2D direction = wire->getDir();
-          if (first) {
-            if ((direction == odb::vertical) && (wire->xMax() > avg_iterm_x)) {
-              first = false;
-              right_pdn_wire = wire;
-            }
-          } else {
-            if ((direction == odb::vertical)
-                && (wire->xMax() < pdn_wire->xMax())
-                && (wire->xMax() > avg_iterm_x)) {
-              right_pdn_wire = wire;
-            }
+          if ((direction == odb::vertical) && (wire->xMax() > avg_iterm_x)
+              && (!right_pdn_wire || wire->xMax() < pdn_wire->xMax())) {
+            right_pdn_wire = wire;
           }
         }
       }
 
       // find closest wire to left of the center point
-      odb::dbSBox* left_pdn_wire = new odb::dbSBox();
-      first = true;
+      odb::dbSBox* left_pdn_wire = nullptr;
       for (auto* swire : outer_net->getSWires()) {
         for (auto* wire : swire->getWires()) {
           const odb::Orientation2D direction = wire->getDir();
-          if (first) {
-            if ((direction == odb::vertical) && (wire->xMin() < avg_iterm_x)) {
-              first = false;
-              left_pdn_wire = wire;
-            }
-          } else {
-            if ((direction == odb::vertical)
-                && (wire->xMin() > pdn_wire->xMin())
-                && (wire->xMin() < avg_iterm_x)) {
-              left_pdn_wire = wire;
-            }
+          if ((direction == odb::vertical) && (wire->xMin() < avg_iterm_x)
+              && (!left_pdn_wire || wire->xMin() > pdn_wire->xMin())) {
+            left_pdn_wire = wire;
           }
         }
+      }
+
+      if (!left_pdn_wire || !right_pdn_wire) {
+        logger_->error(
+            PDN,
+            121,
+            "Can't find vertical wires of outer net {} on both sides "
+            "of the pins of net {}.",
+            outer_net_name,
+            net_name);
       }
 
       // if center point is in the middle of two wire

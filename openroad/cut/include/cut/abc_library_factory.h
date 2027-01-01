@@ -36,6 +36,8 @@ class AbcLibrary
   AbcLibrary(AbcLibrary&&) = default;
   ~AbcLibrary() = default;
   abc::SC_Lib* abc_library() { return abc_library_.get(); }
+  // Returns a library that the caller owns. Mapping a network with it
+  // installed in ABC's frame passes ownership to ABC.
   abc::Mio_Library_t* mio_library();
   bool IsSupportedCell(const std::string& cell_name);
   bool IsConst0Port(const std::string& cell_name, const std::string& port_name);

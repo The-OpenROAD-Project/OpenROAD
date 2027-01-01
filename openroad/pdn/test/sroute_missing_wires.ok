@@ -1,0 +1,17 @@
+[INFO ODB-0227] LEF file: sky130hd/sky130hd.tlef, created 13 layers, 25 vias
+[INFO ODB-0227] LEF file: sky130hd/sky130_fd_sc_hd_merged.lef, created 437 library cells
+[INFO ODB-0227] LEF file: sky130_temp_sensor/srouteHEADER.lef, created 1 library cells
+[INFO ODB-0227] LEF file: sky130_temp_sensor/srouteSLC.lef, created 1 library cells
+[INFO ODB-0128] Design: tempsenseInst_error
+[INFO ODB-0130]     Created 38 pins.
+[INFO ODB-0131]     Created 1491 components and 3475 component-terminals.
+[INFO ODB-0132]     Created 3 special nets and 1890 connections.
+[INFO ODB-0133]     Created 155 nets and 487 connections.
+[ERROR PDN-0119] Can't find outer net "", which is needed to connect net VIN to a vertical ring.
+PDN-0119
+[ERROR PDN-0119] Can't find outer net "NO_SUCH_NET", which is needed to connect net VIN to a vertical ring.
+PDN-0119
+[ERROR PDN-0120] Can't find a horizontal stripe of net VIN on layer li1.
+PDN-0120
+[ERROR PDN-0121] Can't find vertical wires of outer net CLK_REF on both sides of the pins of net VIN.
+PDN-0121
