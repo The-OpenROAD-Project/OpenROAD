@@ -12,6 +12,7 @@ COMPULSORY_TESTS = [
     "levelshifter",
     "write",
     "isolation",
+    "isolation_location",
     "isolation_select",
 ]
 
@@ -22,6 +23,7 @@ filegroup(
     srcs = [
         "data/isolation/mpd_top.upf",
         "data/isolation/mpd_top.v",
+        "data/isolation/mpd_top_location.upf",
         "data/isolation/mpd_top_select_iso.upf",
         "data/mpd_top/mpd_top.upf",
         "data/mpd_top/mpd_top.v",

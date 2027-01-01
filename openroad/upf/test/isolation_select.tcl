@@ -17,6 +17,8 @@ initialize_floorplan -die_area { 0 0 500 500 } \
   -core_area { 100 100 400 400 } \
   -site unithd
 
+check_axioms
+
 set v_file [make_result_file isolation_select.v]
 write_verilog -include_pwr_gnd $v_file
 diff_files $v_file isolation_select.vok

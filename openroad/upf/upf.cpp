@@ -715,7 +715,7 @@ static bool find_smallest_isolation(sta::dbNetwork* network,
 }
 
 static bool insert_isolation_cell(odb::dbBlock* block,
-                                  odb::dbInst* inst,
+                                  const std::string& inst_name,
                                   odb::dbNet* input_net,
                                   odb::dbNet* control_net,
                                   odb::dbNet* output_net,
@@ -730,9 +730,6 @@ static bool insert_isolation_cell(odb::dbBlock* block,
                                   odb::dbMTerm* output_m,
                                   odb::dbGroup* target_group)
 {
-  std::string inst_name = inst->getName() + "_" + input_net->getName() + "_"
-                          + output_net->getName() + "_isolation";
-
   auto isolation_inst = block->findInst(inst_name.c_str());
   if (isolation_inst) {
     return true;
@@ -830,88 +827,79 @@ static bool isolate_port(utl::Logger* logger,
 
     return false;
   }
-  if (iso->getLocation() == "fanout") {
-    odb::dbGroup* target_group = target_iterm->getInst()->getGroup();
-    std::string net_out_name
-        = net->getName() + "_" + target_iterm->getMTerm()->getName() + "_o";
-    auto net_out = block->findNet(net_out_name.c_str());
+  // The cell of an output of the domain drives the pins outside it.  The
+  // cell of an input is fed from outside and drives the pins of the domain:
+  // one cell for the domain and the net.
+  const bool is_input = iterm->getIoType() == odb::dbIoType::INPUT;
+  const std::string& location = iso->getLocation();
 
-    if (!net_out) {
-      net_out = odb::dbNet::create(block, net_out_name.c_str());
+  odb::dbGroup* target_group = nullptr;
+  if (location == "fanout") {
+    target_group
+        = is_input ? pd->getGroup() : target_iterm->getInst()->getGroup();
+  } else if (location == "parent") {
+    auto ppd = pd->getParent();
+    // if the parent domain is the top
+    // domain, don't add to any group
+    if (ppd && ppd->getGroup()) {
+      target_group = ppd->getGroup();
     }
-
-    insert_isolation_cell(block,
-                          inst,
-                          net,
-                          control_net,
-                          net_out,
-                          enable_term,
-                          data_term,
-                          output_term,
-                          smallest_iso_m,
-                          invert_output,
-                          invert_control,
-                          inverter_m,
-                          input_m,
-                          output_m,
-                          target_group);
-
-    target_iterm->disconnect();
-    target_iterm->connect(net_out);
-
   } else {
-    odb::dbGroup* target_group = nullptr;
-
-    if (iso->getLocation() == "parent") {
-      auto ppd = pd->getParent();
-      // if the parent domain is the top
-      // domain, don't add to any group
-      if (ppd && ppd->getGroup()) {
-        target_group = ppd->getGroup();
-      }
-    } else if (iso->getLocation() == "self") {
-      target_group = pd->getGroup();
-    } else {
+    if (location != "self") {
       logger->warn(utl::UPF,
                    28,
                    "Isolation {} has location {}, but only self|parent|fanout"
                    "supported, defaulting to self.",
                    iso->getName(),
-                   iso->getLocation());
-      target_group = pd->getGroup();
+                   location);
     }
-
-    std::string net_out_name = net->getName() + "_o";
-    auto net_out = block->findNet(net_out_name.c_str());
-
-    if (!net_out) {
-      net_out = odb::dbNet::create(block, net_out_name.c_str());
-    }
-
-    insert_isolation_cell(block,
-                          inst,
-                          net,
-                          control_net,
-                          net_out,
-                          enable_term,
-                          data_term,
-                          output_term,
-                          smallest_iso_m,
-                          invert_output,
-                          invert_control,
-                          inverter_m,
-                          input_m,
-                          output_m,
-                          target_group);
-
-    target_iterm->disconnect();
-    target_iterm->connect(net_out);
+    target_group = pd->getGroup();
   }
+
+  std::string net_out_name = net->getName();
+  std::string inst_name;
+  if (is_input) {
+    net_out_name += "_" + std::string(pd->getName()) + "_o";
+    inst_name = net_out_name + "_isolation";
+  } else {
+    if (location == "fanout") {
+      net_out_name += "_" + target_iterm->getMTerm()->getName();
+    }
+    net_out_name += "_o";
+    inst_name = inst->getName() + "_" + net->getName() + "_" + net_out_name
+                + "_isolation";
+  }
+  auto net_out = block->findNet(net_out_name.c_str());
+  if (!net_out) {
+    net_out = odb::dbNet::create(block, net_out_name.c_str());
+  }
+
+  insert_isolation_cell(block,
+                        inst_name,
+                        net,
+                        control_net,
+                        net_out,
+                        enable_term,
+                        data_term,
+                        output_term,
+                        smallest_iso_m,
+                        invert_output,
+                        invert_control,
+                        inverter_m,
+                        input_m,
+                        output_m,
+                        target_group);
+
+  odb::dbITerm* moved_iterm = is_input ? iterm : target_iterm;
+  moved_iterm->disconnect();
+  moved_iterm->connect(net_out);
 
   return true;
 }
 
-// Returns all connected iterms that are not in the same power domain
+// Returns the pins on the net of iterm, outside its power domain, that a
+// strategy of the domain applies between: for an output of the domain the
+// loads of the net, for an input the driver of the net.
 static std::vector<std::pair<odb::dbITerm*, odb::dbPowerDomain*>>
 get_connected_terms(odb::dbBlock* block, odb::dbITerm* iterm)
 {
@@ -933,10 +921,12 @@ get_connected_terms(odb::dbBlock* block, odb::dbITerm* iterm)
       continue;
     }
 
-    auto connected_inst = connected_iterm->getInst();
-    // TODO: if connected_inst is isolation cell or level shifting cell
-    // then ignore it
+    if (iterm->getIoType() == odb::dbIoType::INPUT
+        && connected_iterm->getIoType() == odb::dbIoType::INPUT) {
+      continue;
+    }
 
+    auto connected_inst = connected_iterm->getInst();
     if (connected_inst->getGroup() != iterm->getInst()->getGroup()) {
       odb::dbPowerDomain* connected_domain = nullptr;
       if (connected_inst->getGroup()) {
@@ -948,6 +938,22 @@ get_connected_terms(odb::dbBlock* block, odb::dbITerm* iterm)
   }
 
   return external_iterms;
+}
+
+// True for an input pin on a signal net that a design port drives.
+static bool is_driven_by_port(odb::dbITerm* iterm)
+{
+  odb::dbNet* net = iterm->getNet();
+  if (net == nullptr || net->getSigType().isSupply()
+      || iterm->getIoType() != odb::dbIoType::INPUT) {
+    return false;
+  }
+  for (odb::dbBTerm* bterm : net->getBTerms()) {
+    if (bterm->getIoType() == odb::dbIoType::INPUT) {
+      return true;
+    }
+  }
+  return false;
 }
 
 static bool isolate_connection(odb::dbITerm* src_term,
@@ -1286,20 +1292,33 @@ bool eval_upf(sta::dbNetwork* network, utl::Logger* logger, odb::dbBlock* block)
     level_shifter_cells[shifter->getCellName()] = true;
   }
 
+  // The instances of each domain before any cell is inserted.  An inserted
+  // cell joins a group, and is not itself isolated or level shifted.
+  std::vector<std::pair<odb::dbPowerDomain*, std::vector<odb::dbInst*>>>
+      domain_insts;
   for (auto&& domain : pds) {
     if (domain == top_domain) {
       continue;
     }
+    auto insts = domain->getGroup()->getInsts();
+    domain_insts.emplace_back(
+        domain, std::vector<odb::dbInst*>(insts.begin(), insts.end()));
+  }
 
-    odb::dbGroup* curr_group = domain->getGroup();
-    auto insts = curr_group->getInsts();
-
+  for (const auto& [domain, insts] : domain_insts) {
     for (auto&& inst : insts) {
       if (level_shifter_cells[inst->getMaster()->getName()]) {
         continue;
       }
       auto iterms = inst->getITerms();
       for (auto&& iterm : iterms) {
+        // An input of the domain that a design port drives is isolated
+        // from the port.
+        if (is_driven_by_port(iterm)) {
+          isolate_connection(iterm, nullptr, domain, block, logger, network);
+          continue;
+        }
+
         // get all connected iterms as well
         auto connected_iterms = get_connected_terms(block, iterm);
         for (auto&& connected_iterm : connected_iterms) {
