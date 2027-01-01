@@ -64,8 +64,12 @@ jobs:
   release-packages:
     needs: create-tag
     if: github.repository == 'The-OpenROAD-Project/OpenROAD' && needs.create-tag.outputs.created == 'true'
+    # The called workflow gets no more than these permissions. Keep them equal to
+    # the permissions of its publish job, or GitHub rejects this run.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/github-actions-release-packages.yml
     with:
       tag: ${{ needs.create-tag.outputs.tag }}
