@@ -4,16 +4,20 @@
 #include "neighbors.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <limits>
 #include <numeric>
-#include <tuple>
+#include <span>
+#include <utility>
 #include <vector>
 
+#include "boost/container/small_vector.hpp"
 #include "odb/geom.h"
 
 namespace pdr {
 
+using boost::container::small_vector;
 using odb::Point;
 using std::vector;
 
@@ -31,13 +35,54 @@ using std::vector;
 //  - Nodes are swept a column (equal x) at a time.  Nodes in a column
 //    are linked to their adjacent column mates and bound the rows in
 //    which their left neighbors can lie.
-//  - Only the rightmost swept node in each row is a candidate.  A
-//    segment tree over the rows of these nodes finds each staircase
-//    step in O(log n) instead of following the paper's chain pointers.
-//    With ties, a column of k nodes can force O(k) chain pointer
-//    updates per inserted node.
+//  - Only the rightmost swept node in each row is a candidate.  For small
+//    row counts a direct stack array is scanned; for larger counts a
+//    segment tree over the rows finds each staircase step in O(log n)
+//    instead of following the paper's chain pointers.  With ties, a
+//    column of k nodes can force O(k) chain pointer updates per inserted
+//    node.
 
 namespace {
+
+constexpr int kLinearRowLimit = 32;
+
+// Stack-resident row tracker for small row counts (the common signal-net case).
+class LinearRowMax
+{
+ public:
+  explicit LinearRowMax(const int num_rows)
+  {
+    std::fill_n(row_x_.begin(), num_rows, std::numeric_limits<int>::min());
+  }
+
+  int x(const int row) const { return row_x_[row]; }
+  void set(const int row, const int x_val) { row_x_[row] = x_val; }
+
+  template <typename Fn>
+  void walkUpper(const int lo, const int hi, int& min_x, const Fn& fn) const
+  {
+    for (int row = lo; row < hi; ++row) {
+      if (row_x_[row] > min_x) {
+        fn(row);
+        min_x = row_x_[row];
+      }
+    }
+  }
+
+  template <typename Fn>
+  void walkLower(const int lo, const int hi, int& min_x, const Fn& fn) const
+  {
+    for (int row = hi - 1; row >= lo; --row) {
+      if (row_x_[row] > min_x) {
+        fn(row);
+        min_x = row_x_[row];
+      }
+    }
+  }
+
+ private:
+  std::array<int, kLinearRowLimit> row_x_;
+};
 
 // Max segment tree over y rows holding the x of the rightmost pin swept
 // so far in each row.
@@ -56,125 +101,144 @@ class RowMaxTree
   int x(const int row) const { return max_x_[size_ + row]; }
 
   // Row x values only increase as the sweep moves right.
-  void set(const int row, const int x)
+  void set(const int row, const int x_val)
   {
-    std::size_t node = size_ + row;
-    max_x_[node] = x;
-    for (node /= 2; node > 0; node /= 2) {
-      max_x_[node] = std::max(max_x_[2 * node], max_x_[2 * node + 1]);
+    std::size_t node = static_cast<std::size_t>(size_) + row;
+    max_x_[node] = x_val;
+    for (node >>= 1; node > 0; node >>= 1) {
+      const int merged = std::max(max_x_[2 * node], max_x_[2 * node + 1]);
+      if (max_x_[node] == merged) {
+        break;
+      }
+      max_x_[node] = merged;
     }
   }
 
-  // Lowest row in [lo, hi) whose x is > min_x, or -1.
-  int first(const int lo, const int hi, const int min_x) const
+  // Visit every row r in [lo, hi) in increasing order with x[r] > min_x,
+  // updating min_x = x[r] on each hit (single-pass upper staircase).
+  template <typename Fn>
+  void walkUpper(const int lo, const int hi, int& min_x, const Fn& fn) const
   {
-    if (lo >= hi) {
-      return -1;
-    }
-    return first(1, 0, size_, lo, hi, min_x);
+    walk<true>(lo, hi, min_x, fn);
   }
 
-  // Highest row in [lo, hi) whose x is > min_x, or -1.
-  int last(const int lo, const int hi, const int min_x) const
+  // Visit every row r in [lo, hi) in decreasing order with x[r] > min_x,
+  // updating min_x = x[r] on each hit (single-pass lower staircase).
+  template <typename Fn>
+  void walkLower(const int lo, const int hi, int& min_x, const Fn& fn) const
   {
-    if (lo >= hi) {
-      return -1;
-    }
-    return last(1, 0, size_, lo, hi, min_x);
+    walk<false>(lo, hi, min_x, fn);
   }
 
  private:
-  int first(const int node,
-            const int node_lo,
-            const int node_hi,
-            const int lo,
-            const int hi,
-            const int min_x) const
+  template <bool kUpper, typename Fn>
+  void walk(const int lo, const int hi, int& min_x, const Fn& fn) const
   {
-    if (node_hi <= lo || hi <= node_lo || max_x_[node] <= min_x) {
-      return -1;
+    if (lo >= hi || max_x_[1] <= min_x) {
+      return;
     }
-    if (node_hi - node_lo == 1) {
-      return node_lo;
+    struct Frame
+    {
+      int node;
+      int node_lo;
+      int node_hi;
+    };
+    std::array<Frame, 64> stack;
+    int top = 0;
+    stack[top++] = {.node = 1, .node_lo = 0, .node_hi = size_};
+    const int* const max_x = max_x_.data();
+    while (top > 0) {
+      const Frame frame = stack[--top];
+      const int node_x = max_x[frame.node];
+      if (node_x <= min_x) {
+        continue;
+      }
+      if (frame.node_hi - frame.node_lo == 1) {
+        fn(frame.node_lo);
+        min_x = node_x;
+        continue;
+      }
+      const int mid = (frame.node_lo + frame.node_hi) / 2;
+      const int left_node = 2 * frame.node;
+      const int right_node = left_node + 1;
+      if constexpr (kUpper) {
+        if (mid < hi && max_x[right_node] > min_x) {
+          stack[top++]
+              = {.node = right_node, .node_lo = mid, .node_hi = frame.node_hi};
+        }
+        if (lo < mid && max_x[left_node] > min_x) {
+          stack[top++]
+              = {.node = left_node, .node_lo = frame.node_lo, .node_hi = mid};
+        }
+      } else {
+        if (lo < mid && max_x[left_node] > min_x) {
+          stack[top++]
+              = {.node = left_node, .node_lo = frame.node_lo, .node_hi = mid};
+        }
+        if (mid < hi && max_x[right_node] > min_x) {
+          stack[top++]
+              = {.node = right_node, .node_lo = mid, .node_hi = frame.node_hi};
+        }
+      }
     }
-    const int mid = (node_lo + node_hi) / 2;
-    const int row = first(2 * node, node_lo, mid, lo, hi, min_x);
-    return row >= 0 ? row : first(2 * node + 1, mid, node_hi, lo, hi, min_x);
-  }
-
-  int last(const int node,
-           const int node_lo,
-           const int node_hi,
-           const int lo,
-           const int hi,
-           const int min_x) const
-  {
-    if (node_hi <= lo || hi <= node_lo || max_x_[node] <= min_x) {
-      return -1;
-    }
-    if (node_hi - node_lo == 1) {
-      return node_lo;
-    }
-    const int mid = (node_lo + node_hi) / 2;
-    const int row = last(2 * node + 1, mid, node_hi, lo, hi, min_x);
-    return row >= 0 ? row : last(2 * node, node_lo, mid, lo, hi, min_x);
   }
 
   int size_ = 1;
   vector<int> max_x_;
 };
 
-}  // namespace
-
-vector<Neighbors> getNearestNeighbors(const vector<Point>& pts)
+// Sweep order: columns left to right, each column bottom to top.
+// Coincident points are adjacent with the lowest index first.
+small_vector<int, kInlineNodes> sortPointIndices(
+    const std::span<const Point> pts)
 {
-  const int pt_count = pts.size();
-  vector<Neighbors> neighbors(pt_count);
-  auto link = [&neighbors](const int a, const int b) {
-    neighbors[a].push_back(b);
-    neighbors[b].push_back(a);
-  };
-
-  // Sweep order: columns left to right, each column bottom to top.
-  // Coincident points are adjacent with the lowest index first.
-  vector<int> sorted(pt_count);
+  small_vector<int, kInlineNodes> sorted(pts.size());
   std::iota(sorted.begin(), sorted.end(), 0);
-  std::sort(sorted.begin(), sorted.end(), [&pts](const int i, const int j) {
-    return std::make_tuple(pts[i].getX(), pts[i].getY(), i)
-           < std::make_tuple(pts[j].getX(), pts[j].getY(), j);
-  });
-
-  // A coincident point only needs a zero length edge to the first point
-  // at its location, which stands in for it in the sweep.
-  vector<int> unique_pts;
-  unique_pts.reserve(pt_count);
-  for (const int pt : sorted) {
-    if (!unique_pts.empty() && pts[unique_pts.back()] == pts[pt]) {
-      link(unique_pts.back(), pt);
-    } else {
-      unique_pts.push_back(pt);
+  std::ranges::sort(sorted, [pts](const int i, const int j) {
+    const Point& a = pts[i];
+    const Point& b = pts[j];
+    if (a.getX() != b.getX()) {
+      return a.getX() < b.getX();
     }
-  }
+    if (a.getY() != b.getY()) {
+      return a.getY() < b.getY();
+    }
+    return i < j;
+  });
+  return sorted;
+}
 
-  vector<int> row_ys;
-  row_ys.reserve(unique_pts.size());
-  for (const int pt : unique_pts) {
-    row_ys.push_back(pts[pt].getY());
+small_vector<int, kInlineNodes> collectUniqueRowYs(
+    const std::span<const Point> pts,
+    const small_vector<int, kInlineNodes>& unique_pts)
+{
+  small_vector<int, kInlineNodes> row_ys(unique_pts.size());
+  for (std::size_t i = 0; i < unique_pts.size(); ++i) {
+    row_ys[i] = pts[unique_pts[i]].getY();
   }
-  std::sort(row_ys.begin(), row_ys.end());
-  row_ys.erase(std::unique(row_ys.begin(), row_ys.end()), row_ys.end());
-  const int num_rows = row_ys.size();
-  auto row_of = [&row_ys](const int y) {
-    return std::lower_bound(row_ys.begin(), row_ys.end(), y) - row_ys.begin();
+  std::ranges::sort(row_ys);
+  const auto [first_dup, end_it] = std::ranges::unique(row_ys);
+  row_ys.erase(first_dup, end_it);
+  return row_ys;
+}
+
+template <typename RowTracker, typename LinkFn>
+void sweepColumns(const std::span<const Point> pts,
+                  const small_vector<int, kInlineNodes>& unique_pts,
+                  const small_vector<int, kInlineNodes>& row_ys,
+                  RowTracker& swept,
+                  const LinkFn& link)
+{
+  const int unique_count = static_cast<int>(unique_pts.size());
+  const int num_rows = static_cast<int>(row_ys.size());
+  const auto row_of = [&row_ys](const int y) -> int {
+    return static_cast<int>(std::ranges::lower_bound(row_ys, y)
+                            - row_ys.begin());
   };
 
-  // Only the rightmost swept point in a row can neighbor a later point
-  // as any other point in that row lies on the bbox boundary.
-  RowMaxTree swept(num_rows);
-  vector<int> row_pt(num_rows, -1);
+  small_vector<int, kInlineNodes> row_pt(num_rows, -1);
+  small_vector<int, kInlineNodes> col_rows;
 
-  const int unique_count = unique_pts.size();
-  vector<int> col_rows;
   for (int col_begin = 0; col_begin < unique_count;) {
     const int col_x = pts[unique_pts[col_begin]].getX();
     int col_end = col_begin;
@@ -187,7 +251,7 @@ vector<Neighbors> getNearestNeighbors(const vector<Point>& pts)
     for (int k = col_begin; k < col_end; ++k) {
       const int pt = unique_pts[k];
       const int row = col_rows[k - col_begin];
-      // Points in the same column bound the rows that can hold a neighbor
+      // Points in the same column bound the rows that can hold a neighbor.
       const bool has_below = k > col_begin;
       const bool has_above = k + 1 < col_end;
       const int lo_row = has_below ? col_rows[k - col_begin - 1] + 1 : 0;
@@ -200,19 +264,15 @@ vector<Neighbors> getNearestNeighbors(const vector<Point>& pts)
       // Each step must be strictly closer in x than the last or the last
       // lies in its bbox.
       int min_x = std::numeric_limits<int>::min();
-      for (int r = swept.first(row, hi_row, min_x); r >= 0;
-           r = swept.first(r + 1, hi_row, min_x)) {
-        link(pt, row_pt[r]);
-        min_x = swept.x(r);
-      }
+      swept.walkUpper(row, hi_row, min_x, [&](const int target_row) {
+        link(pt, row_pt[target_row]);
+      });
 
       // Lower left staircase.  A point in the same row bounds it too.
       min_x = swept.x(row);
-      for (int r = swept.last(lo_row, row, min_x); r >= 0;
-           r = swept.last(lo_row, r, min_x)) {
-        link(pt, row_pt[r]);
-        min_x = swept.x(r);
-      }
+      swept.walkLower(lo_row, row, min_x, [&](const int target_row) {
+        link(pt, row_pt[target_row]);
+      });
     }
 
     for (int k = col_begin; k < col_end; ++k) {
@@ -222,13 +282,81 @@ vector<Neighbors> getNearestNeighbors(const vector<Point>& pts)
     }
     col_begin = col_end;
   }
+}
 
-  // Make the search order independent of the sweep order
-  for (Neighbors& pt_neighbors : neighbors) {
-    std::sort(pt_neighbors.begin(), pt_neighbors.end());
+template <typename LinkFn>
+void computeNearestNeighborEdges(const std::span<const Point> pts,
+                                 const LinkFn& link)
+{
+  const small_vector<int, kInlineNodes> sorted = sortPointIndices(pts);
+
+  // A coincident point only needs a zero-length edge to the first point
+  // at its location, which stands in for it in the sweep.
+  small_vector<int, kInlineNodes> unique_pts;
+  for (const int pt : sorted) {
+    if (!unique_pts.empty() && pts[unique_pts.back()] == pts[pt]) {
+      link(unique_pts.back(), pt);
+    } else {
+      unique_pts.push_back(pt);
+    }
   }
 
-  return neighbors;
+  const small_vector<int, kInlineNodes> row_ys
+      = collectUniqueRowYs(pts, unique_pts);
+  const int num_rows = static_cast<int>(row_ys.size());
+  if (num_rows <= kLinearRowLimit) {
+    LinearRowMax swept(num_rows);
+    sweepColumns(pts, unique_pts, row_ys, swept, link);
+  } else {
+    // Only the rightmost swept point in a row can neighbor a later point
+    // as any other point in that row lies on the bbox boundary.
+    RowMaxTree swept(num_rows);
+    sweepColumns(pts, unique_pts, row_ys, swept, link);
+  }
+}
+
+}  // namespace
+
+void getNearestNeighborsFlat(const std::span<const Point> pts,
+                             FlatNeighbors& out)
+{
+  const int pt_count = static_cast<int>(pts.size());
+  out.offsets.resize(static_cast<std::size_t>(pt_count) + 1);
+  if (pt_count == 0) {
+    out.offsets[0] = 0;
+    out.adj.clear();
+    return;
+  }
+
+  small_vector<int, kInlineNodes> deg(pt_count, 0);
+  small_vector<std::pair<int, int>, kInlineNodes * 3> edges;
+  const auto link = [&deg, &edges](const int a, const int b) {
+    ++deg[a];
+    ++deg[b];
+    edges.emplace_back(a, b);
+  };
+  computeNearestNeighborEdges(pts, link);
+
+  int total = 0;
+  for (int i = 0; i < pt_count; ++i) {
+    out.offsets[i] = total;
+    total += deg[i];
+  }
+  out.offsets[pt_count] = total;
+  out.adj.resize(static_cast<std::size_t>(total));
+
+  small_vector<int, kInlineNodes> cursor(out.offsets.begin(),
+                                         out.offsets.begin() + pt_count);
+  for (const auto [u, v] : edges) {
+    out.adj[cursor[u]++] = v;
+    out.adj[cursor[v]++] = u;
+  }
+
+  // Make the search order independent of the sweep order.
+  int* const adj = out.adj.data();
+  for (int i = 0; i < pt_count; ++i) {
+    std::sort(adj + out.offsets[i], adj + out.offsets[i + 1]);
+  }
 }
 
 }  // namespace pdr

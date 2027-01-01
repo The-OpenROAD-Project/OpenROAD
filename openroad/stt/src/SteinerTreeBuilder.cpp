@@ -8,12 +8,13 @@
 #include <limits>
 #include <map>
 #include <set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
+#include "boost/container/small_vector.hpp"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
-#include "odb/geom.h"
 #include "stt/flute.h"
 #include "stt/pd.h"
 #include "utl/Logger.h"
@@ -94,27 +95,6 @@ Tree SteinerTreeBuilder::makeSteinerTree(const std::vector<int>& x,
   return flute_->flutes(x, y, s, accuracy);
 }
 
-static bool rectAreaZero(const odb::Rect& rect)
-{
-  return rect.xMin() == rect.xMax() && rect.yMin() == rect.yMax();
-}
-
-static bool isCorner(const odb::Rect& rect, int x, int y)
-{
-  return (rect.xMin() == x && rect.yMin() == y)
-         || (rect.xMin() == x && rect.yMax() == y)
-         || (rect.xMax() == x && rect.yMin() == y)
-         || (rect.xMax() == x && rect.yMax() == y);
-}
-
-static bool shareCorner(const odb::Rect& rect1, const odb::Rect& rect2)
-{
-  return isCorner(rect1, rect2.xMin(), rect2.yMin())
-         || isCorner(rect1, rect2.xMin(), rect2.yMax())
-         || isCorner(rect1, rect2.xMax(), rect2.yMin())
-         || isCorner(rect1, rect2.xMax(), rect2.yMax());
-}
-
 // This checks whether the tree has the property that no two
 // non-adjacent edges have intersecting bounding boxes.  If
 // they do it is a failure as embedding those egdes may cause
@@ -127,47 +107,83 @@ bool SteinerTreeBuilder::checkTree(const Tree& tree) const
     return true;
   }
 
-  std::vector<odb::Rect> rects;
-  // Ignore zero length branches by picking one end as the representative.
-  int branch_count = tree.branchCount();
+  struct RectEntry
+  {
+    int xlo;
+    int ylo;
+    int xhi;
+    int yhi;
+    int index;
+  };
+
+  const int branch_count = tree.branchCount();
+  boost::container::small_vector<RectEntry, 64> entries;
   for (int i = 0; i < branch_count; ++i) {
     const Branch& branch = tree.branch[i];
-    const int x1 = branch.x;
-    const int y1 = branch.y;
     const Branch& neighbor = tree.branch[branch.n];
-    const int x2 = neighbor.x;
-    const int y2 = neighbor.y;
-    rects.emplace_back(x1, y1, x2, y2);
+    if (branch.x == neighbor.x && branch.y == neighbor.y) {
+      continue;
+    }
+    const auto [xlo, xhi] = std::minmax(branch.x, neighbor.x);
+    const auto [ylo, yhi] = std::minmax(branch.y, neighbor.y);
+    entries.push_back({
+        .xlo = xlo,
+        .ylo = ylo,
+        .xhi = xhi,
+        .yhi = yhi,
+        .index = i,
+    });
   }
-  for (auto i = 0; i < rects.size(); ++i) {
-    for (auto j = i + 1; j < rects.size(); ++j) {
-      const Branch& b1 = tree.branch[i];
-      const Branch& b2 = tree.branch[j];
-      const odb::Rect& r1 = rects[i];
-      const odb::Rect& r2 = rects[j];
-      if (!rectAreaZero(r1) && !rectAreaZero(r2) && r1.intersects(r2)
-          && !shareCorner(r1, r2)) {
-        debugPrint(logger_,
-                   utl::STT,
-                   "check",
-                   1,
-                   "check failed ({}, {}) ({}, {}) [{}, {}] vs ({}, {}) ({}, "
-                   "{}) [{}, {}] degree={}",
-                   r1.xMin(),
-                   r1.yMin(),
-                   r1.xMax(),
-                   r1.yMax(),
-                   i,
-                   b1.n,
-                   r2.xMin(),
-                   r2.yMin(),
-                   r2.xMax(),
-                   r2.yMax(),
-                   j,
-                   b2.n,
-                   tree.deg);
-        return false;
+  const int count = static_cast<int>(entries.size());
+  if (count <= 1) {
+    return true;
+  }
+
+  std::ranges::sort(entries, [](const RectEntry& a, const RectEntry& b) {
+    return std::tie(a.xlo, a.index) < std::tie(b.xlo, b.index);
+  });
+
+  for (int i = 0; i < count; ++i) {
+    const RectEntry& a = entries[i];
+    for (int j = i + 1; j < count; ++j) {
+      const RectEntry& b = entries[j];
+      if (b.xlo > a.xhi) {
+        break;
       }
+      if (b.ylo > a.yhi || a.ylo > b.yhi) {
+        continue;
+      }
+      // Two axis-aligned rects share a corner iff their X-endpoint sets
+      // intersect AND their Y-endpoint sets intersect.
+      const bool share_x = (b.xlo == a.xlo || b.xlo == a.xhi || b.xhi == a.xlo
+                            || b.xhi == a.xhi);
+      const bool share_y = (b.ylo == a.ylo || b.ylo == a.yhi || b.yhi == a.ylo
+                            || b.yhi == a.yhi);
+      if (share_x && share_y) {
+        continue;
+      }
+      const Branch& branch_a = tree.branch[a.index];
+      const Branch& branch_b = tree.branch[b.index];
+      debugPrint(logger_,
+                 utl::STT,
+                 "check",
+                 1,
+                 "check failed ({}, {}) ({}, {}) [{}, {}] vs ({}, {}) ({}, "
+                 "{}) [{}, {}] degree={}",
+                 a.xlo,
+                 a.ylo,
+                 a.xhi,
+                 a.yhi,
+                 a.index,
+                 branch_a.n,
+                 b.xlo,
+                 b.ylo,
+                 b.xhi,
+                 b.yhi,
+                 b.index,
+                 branch_b.n,
+                 tree.deg);
+      return false;
     }
   }
 
