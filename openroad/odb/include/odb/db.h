@@ -2638,7 +2638,8 @@ class dbNet : public dbObject
   /// the terminals connected to all related dbModNets. This ensures that
   /// the flat and hierarchical representations of the net's connectivity
   /// are consistent.  Also check that the related dbModNets are connected
-  /// to each other, so that each of them leads to the driver.
+  /// to each other, so that each of them leads to the driver, and that in a
+  /// design with hierarchy a signal net with pins has a dbModNet.
   //
   void checkSanityModNetConsistency() const;
 

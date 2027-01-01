@@ -139,6 +139,14 @@ class BufRemTest2 : public tst::Nangate45Fixture
     mem_iterm_Z1->connect(top_modnet_out2);
     block_->findBTerm("out2")->connect(top_modnet_out2);
 
+    odb::dbModNet* top_modnet_in1 = odb::dbModNet::create(top_module, "in1");
+    block_->findBTerm("in1")->connect(top_modnet_in1);
+    drvr->findITerm("A")->connect(top_modnet_in1);
+
+    odb::dbModNet* top_modnet_out1 = odb::dbModNet::create(top_module, "out1");
+    load->findITerm("Z")->connect(top_modnet_out1);
+    block_->findBTerm("out1")->connect(top_modnet_out1);
+
     sta_->postReadDef(block_);
   }
 

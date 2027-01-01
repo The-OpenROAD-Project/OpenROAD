@@ -766,5 +766,41 @@ TEST_F(ModNetFlatNetFixture, CheckReportsAStoredNetWithNoPinOnIt)
   EXPECT_GT(logger_.getWarningCount(), 0);
 }
 
+// In a design with hierarchy a signal net with a pin has a hierarchical net.
+TEST_F(ModNetFlatNetFixture, CheckReportsANetWithAPinAndNoHierNet)
+{
+  db_->setHierarchy(true);
+  dbNet* flat_only = dbNet::create(block_, "flat_only");
+
+  flat_only->checkSanityModNetConsistency();
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+
+  makePin(top_, "second")->connect(flat_only);
+
+  flat_only->checkSanityModNetConsistency();
+  EXPECT_EQ(logger_.getWarningCount(), 1);
+}
+
+TEST_F(ModNetFlatNetFixture, CheckAcceptsASupplyNetWithNoHierNet)
+{
+  db_->setHierarchy(true);
+  dbNet* supply = dbNet::create(block_, "supply");
+  supply->setSigType(dbSigType::POWER);
+  makePin(top_, "second")->connect(supply);
+
+  supply->checkSanityModNetConsistency();
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+}
+
+TEST_F(ModNetFlatNetFixture, CheckAcceptsANetWithNoHierNetWithoutHierarchy)
+{
+  ASSERT_FALSE(db_->hasHierarchy());
+  dbNet* flat_only = dbNet::create(block_, "flat_only");
+  makePin(top_, "second")->connect(flat_only);
+
+  flat_only->checkSanityModNetConsistency();
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+}
+
 }  // namespace
 }  // namespace odb

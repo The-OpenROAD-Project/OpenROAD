@@ -1,6 +1,6 @@
-# check_axioms raises an error when a net with no hierarchical net has pins in
-# different modules.  The hierarchical netlist has no port for such a net, so
-# the pin in the other module is not connected there.
+# check_axioms raises an error when, in a design with hierarchy, a net with
+# pins has no hierarchical net.  The hierarchical netlist does not have such a
+# net, so its pins are not connected there.
 source "helpers.tcl"
 
 read_liberty Nangate45/Nangate45_typ.lib
@@ -11,21 +11,28 @@ link_design top -hier
 puts "--- consistent design"
 check_axioms
 
-# A tool that is not hierarchy-aware makes a net with no hierarchical net and
-# moves a load of n1 in the top module to it.  All its pins are in one module,
-# so the hierarchical netlist needs no port for it.
+# A net with no pin needs no hierarchical net.
 set block [ord::get_db_block]
 set flat_net [odb::dbNet_create $block "flat_only"]
+
+puts "--- with a net that has no pin and no hierarchical net: nothing fails"
+check_axioms
+
+# A tool that is not hierarchy-aware moves a load of n1 in the top module to
+# that net.
 set top_load [$block findITerm "u2/A"]
 set n1 [$top_load getNet]
 set n1_hier [$top_load getModNet]
 $top_load disconnect
 $top_load connect $flat_net
 
-puts "--- with a net that has no hierarchical net: nothing fails"
-check_axioms
+puts "--- with a pin on the net: error"
+set status [catch { check_axioms } msg]
+puts "status $status"
+puts $msg
 
-# Move the load inside s1 to that net with a flat connection only.
+# Move the load inside s1 to that net with a flat connection only.  The net is
+# reported once.
 set load [$block findITerm "s1/b1/A"]
 set w [$load getNet]
 set a [$load getModNet]
