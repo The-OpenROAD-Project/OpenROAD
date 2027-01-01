@@ -3743,6 +3743,10 @@ Net* dbNetwork::makeNet(std::string_view base_name,
 
   // Create a new net
   dbNet* dnet = dbNet::create(block_, full_name.c_str(), false);
+  if (hasHierarchy()) {
+    odb::dbModNet::create(
+        parent_module ? parent_module : block_->getTopModule(), dnet);
+  }
   return dbToSta(dnet);
 }
 

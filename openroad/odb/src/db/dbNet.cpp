@@ -2090,6 +2090,14 @@ void dbNet::destroy(dbNet* net)
         utl::ODB, 364, "Attempt to destroy dont_touch net {}", net_impl->name_);
   }
 
+  // The hierarchical nets of this net, found before its pins leave them.
+  boost::container::small_vector<_dbModNet*, 16> modnets;
+  for (uint32_t id = net_impl->modnets_; id != 0;) {
+    _dbModNet* modnet = block->modnet_tbl_->getPtr(id);
+    modnets.push_back(modnet);
+    id = modnet->next_net_modnet_;
+  }
+
   dbSet<dbITerm> iterms = net->getITerms();
   dbSet<dbITerm>::iterator iitr = iterms.begin();
 
@@ -2104,7 +2112,13 @@ void dbNet::destroy(dbNet* net)
     bitr = dbBTerm::destroy(bitr);
   }
 
-  // The hierarchical nets of this net are left with no flat net.
+  // A hierarchical net that is left with no pin of any kind goes with this
+  // net.  The others are left with no flat net.
+  for (_dbModNet* modnet : modnets) {
+    if (pub(modnet)->connectionCount() == 0) {
+      dbModNet::destroy(pub(modnet));
+    }
+  }
   while (net_impl->modnets_ != 0) {
     block->modnet_tbl_->getPtr(net_impl->modnets_)->setNet(nullptr);
   }
@@ -2599,13 +2613,17 @@ void dbNet::checkSanityModNetConsistency() const
   findRelatedModNets(related_modnets);
 
   // Each dbModNet that stores this net is one of the related dbModNets.  The
-  // related dbModNets of a supply net are not looked for.
+  // related dbModNets of a supply net are not looked for.  A net with no pin
+  // has none, and keeps a dbModNet with no pin of any kind until a pin is
+  // connected.
   if (!getSigType().isSupply()) {
     const _dbBlock* block
         = static_cast<const _dbBlock*>(impl(this)->getOwner());
+    const bool has_pin = !getITerms().empty() || !getBTerms().empty();
     for (uint32_t id = impl(this)->modnets_; id != 0;) {
       _dbModNet* modnet = block->modnet_tbl_->getPtr(id);
-      if (!related_modnets.contains(pub(modnet))) {
+      const bool both_pinless = !has_pin && pub(modnet)->connectionCount() == 0;
+      if (!both_pinless && !related_modnets.contains(pub(modnet))) {
         issued_warning = true;
         logger->warn(utl::ODB,
                      579,
