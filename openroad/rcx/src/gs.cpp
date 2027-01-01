@@ -291,11 +291,14 @@ uint32_t gs::getSeq(int* ll,
                     int* ur,
                     const uint32_t order,
                     const uint32_t plane,
-                    Array1D<SEQ*>* array)
+                    Array1D<SEQ*>* array,
+                    AthPool<SEQ>* seqPool)
 {
   if (!checkPlane(plane)) {
     return 0;
   }
+
+  AthPool<SEQ>* pool = seqPool != nullptr ? seqPool : seqPool_;
 
   const plconfig& plc = pldata_[plane];
 
@@ -323,7 +326,7 @@ uint32_t gs::getSeq(int* ll,
   ur[1] = std::min(ur[1], plc.y1);
   // End Sanity Checks
 
-  SEQ* s = salloc();
+  SEQ* s = pool->alloc();
 
   // convert into internal coordinates
   const int cx0 = int((ll[0] - plc.x0) / plc.x_resolution);
@@ -369,10 +372,10 @@ uint32_t gs::getSeq(int* ll,
 
         if (array != nullptr) {
           array->add(s);
-          s = salloc();
+          s = pool->alloc();
         }
         if (flag) {
-          seqPool_->free(s);
+          pool->free(s);
           return blacksum;
         }
         start = end + 1;
@@ -416,10 +419,10 @@ uint32_t gs::getSeq(int* ll,
 
         if (array != nullptr) {
           array->add(s);
-          s = salloc();
+          s = pool->alloc();
         }
         if (flag) {
-          seqPool_->free(s);
+          pool->free(s);
           return blacksum;
         }
         start = end + 1;
@@ -431,7 +434,7 @@ uint32_t gs::getSeq(int* ll,
       ce += plc.x_resolution;
     }
   }
-  seqPool_->free(s);
+  pool->free(s);
   return blacksum;
 }
 

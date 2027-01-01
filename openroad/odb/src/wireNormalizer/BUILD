@@ -16,12 +16,14 @@ cc_library(
         "*.h",
     ]),
     hdrs = ["//openroad/odb:include/odb/normalizeWireConnectivity.h"],
+    copts = ["-fopenmp"],
     includes = [
         "../../include",
     ],
     deps = [
         "//openroad/odb/src/db",
         "//openroad/utl",
+        "@openmp",
     ],
 )
 

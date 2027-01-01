@@ -89,7 +89,25 @@ WireNormalizer::~WireNormalizer() = default;
 
 void WireNormalizer::normalizeWireConnectivity()
 {
+  dbNet* net = net_;
+  EncodedWireResult result;
+  prepareWireConnectivity(result);
+  commitWireConnectivity(net, result);
+}
+
+void WireNormalizer::prepareWireConnectivity(EncodedWireResult& out)
+{
+  struct ClearGuard
+  {
+    WireNormalizer* self;
+    ~ClearGuard() { self->clear(); }
+  } guard{this};
+
   loadWire();
+
+  out.has_wire_points = !wire_points_.empty();
+  out.has_special_wires = false;
+  out.has_terminals = false;
 
   if (!wire_points_.empty()) {
     setManufacturingGrid();
@@ -109,18 +127,34 @@ void WireNormalizer::normalizeWireConnectivity()
     removeWireLoops();
     identifyTerminalWirePoints();
 
-    if (has_special_wires_) {
-      net_->destroySWires();
-    }
+    out.has_special_wires = has_special_wires_;
+    out.has_terminals = !terminals_.empty();
 
     connection_graph_->relocateShorts(this);
-    writeNewEncoding(false);
-
-    dbWire* wire = net_->getWire();
-    wire->setNormalizedConnectivity(true);
+    writeNewEncoding(false, /*defer_commit=*/true);
+    if (!terminals_.empty()) {
+      encoder_.extractEncoded(out.data, out.opcodes);
+    }
   }
+}
 
-  clear();
+void WireNormalizer::commitWireConnectivity(dbNet* net,
+                                            const EncodedWireResult& in)
+{
+  if (!in.has_wire_points) {
+    return;
+  }
+  if (in.has_special_wires) {
+    net->destroySWires();
+  }
+  dbWire* wire = net->getWire();
+  if (!wire) {
+    wire = dbWire::create(net);
+  }
+  if (in.has_terminals) {
+    dbWireEncoder::commitEncoded(wire, in.data, in.opcodes);
+  }
+  wire->setNormalizedConnectivity(true);
 }
 
 void WireNormalizer::setNet(dbNet* net)
@@ -257,6 +291,7 @@ void WireNormalizer::clear()
   path_rule_ = nullptr;
   need_short_wire_id_ = false;
   path_ext_.reset();
+  encoder_.clear();
   new_wire_ = nullptr;
 }
 
@@ -2081,7 +2116,8 @@ bool WireNormalizer::checkConnected()
 // 1) The driver.
 // 2) A terminal that owns more than one wire point
 // 3) A terminal that the walk never reached, if the net is disconnected.
-void WireNormalizer::writeNewEncoding(const bool no_convert)
+void WireNormalizer::writeNewEncoding(const bool no_convert,
+                                      const bool defer_commit)
 {
   if (wire_points_.empty()) {
     return;
@@ -2222,7 +2258,9 @@ void WireNormalizer::writeNewEncoding(const bool no_convert)
 
   if (!no_convert) {
     checkPatchesWritten();
-    encoder_.end();
+    if (!defer_commit) {
+      encoder_.end();
+    }
   }
 }
 

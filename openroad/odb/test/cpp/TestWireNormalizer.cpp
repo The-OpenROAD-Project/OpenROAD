@@ -653,5 +653,153 @@ TEST_F(TestWireNormalizer, ReencodedWireIsNotNormalized)
   EXPECT_FALSE(wire_->hasNormalizedConnectivity());
 }
 
+TEST_F(TestWireNormalizer, ParallelMatchesSerialAboveThreshold)
+{
+  constexpr int kNumNets = 600;
+  dbMaster* inv_master = db_->findMaster("INV_X1");
+  ASSERT_NE(inv_master, nullptr);
+  dbTechLayer* metal1 = db_->getTech()->findLayer("metal1");
+  ASSERT_NE(metal1, nullptr);
+
+  auto populate_nets = [&](std::vector<dbNet*>& nets) {
+    nets.reserve(kNumNets);
+    for (int i = 0; i < kNumNets; ++i) {
+      const int y = i * 4000;
+      dbInst* drv = dbInst::create(
+          block_, inv_master, ("p_drv_" + std::to_string(i)).c_str());
+      drv->setOrigin(0, y);
+      drv->setPlacementStatus(dbPlacementStatus::PLACED);
+
+      dbInst* rcv = dbInst::create(
+          block_, inv_master, ("p_rcv_" + std::to_string(i)).c_str());
+      rcv->setOrigin(10000, y);
+      rcv->setPlacementStatus(dbPlacementStatus::PLACED);
+
+      dbNet* net
+          = dbNet::create(block_, ("p_net_" + std::to_string(i)).c_str());
+      drv->findITerm("ZN")->connect(net);
+      rcv->findITerm("A")->connect(net);
+
+      int x1, y1, x2, y2;
+      drv->findITerm("ZN")->getAvgXY(&x1, &y1);
+      rcv->findITerm("A")->getAvgXY(&x2, &y2);
+
+      dbWire* wire = dbWire::create(net);
+      dbWireEncoder encoder;
+      encoder.begin(wire);
+      encoder.newPath(metal1, dbWireType::ROUTED);
+      encoder.addPoint(x1, y1);
+      encoder.addPoint(x2, y1);
+      encoder.addPoint(x2, y2);
+      encoder.end();
+      nets.push_back(net);
+    }
+  };
+
+  std::vector<dbNet*> nets;
+  populate_nets(nets);
+
+  // Run parallel normalization (>= 512 nets threshold).
+  normalizeWireConnectivity(&logger_, block_, /*num_threads=*/4);
+
+  std::vector<boost::polygon::polygon_90_set_data<int>> parallel_shapes;
+  parallel_shapes.reserve(kNumNets);
+  for (dbNet* net : nets) {
+    dbWire* wire = net->getWire();
+    ASSERT_NE(wire, nullptr);
+    ASSERT_TRUE(wire->hasNormalizedConnectivity());
+    parallel_shapes.push_back(segmentMetal(wire));
+  }
+
+  // Re-encode the exact same input wires and run serial 1-thread normalization.
+  for (int i = 0; i < kNumNets; ++i) {
+    dbNet* net = nets[i];
+    dbInst* drv = block_->findInst(("p_drv_" + std::to_string(i)).c_str());
+    dbInst* rcv = block_->findInst(("p_rcv_" + std::to_string(i)).c_str());
+    int x1, y1, x2, y2;
+    drv->findITerm("ZN")->getAvgXY(&x1, &y1);
+    rcv->findITerm("A")->getAvgXY(&x2, &y2);
+    dbWire* wire = net->getWire();
+    dbWireEncoder encoder;
+    encoder.begin(wire);
+    encoder.newPath(metal1, dbWireType::ROUTED);
+    encoder.addPoint(x1, y1);
+    encoder.addPoint(x2, y1);
+    encoder.addPoint(x2, y2);
+    encoder.end();
+    ASSERT_FALSE(wire->hasNormalizedConnectivity());
+  }
+
+  normalizeWireConnectivity(&logger_, block_, /*num_threads=*/1);
+  for (int i = 0; i < kNumNets; ++i) {
+    dbWire* wire = nets[i]->getWire();
+    ASSERT_TRUE(wire->hasNormalizedConnectivity());
+    EXPECT_EQ(segmentMetalDifference(wire, parallel_shapes[i]),
+              std::vector<Rect>());
+  }
+}
+
+TEST_F(TestWireNormalizer, ParallelExceptionLeavesWorkersCleanAndRethrows)
+{
+  constexpr int kNumNets = 600;
+  constexpr int kBadIndex = 123;
+  dbMaster* inv_master = db_->findMaster("INV_X1");
+  ASSERT_NE(inv_master, nullptr);
+  dbTechLayer* metal1 = db_->getTech()->findLayer("metal1");
+  dbTechLayer* metal3 = db_->getTech()->findLayer("metal3");
+  ASSERT_NE(metal1, nullptr);
+  ASSERT_NE(metal3, nullptr);
+
+  dbNet* bad_net = nullptr;
+  for (int i = 0; i < kNumNets; ++i) {
+    const int y = i * 4000;
+    dbInst* drv = dbInst::create(
+        block_, inv_master, ("e_drv_" + std::to_string(i)).c_str());
+    drv->setOrigin(0, y);
+    drv->setPlacementStatus(dbPlacementStatus::PLACED);
+
+    dbInst* rcv = dbInst::create(
+        block_, inv_master, ("e_rcv_" + std::to_string(i)).c_str());
+    rcv->setOrigin(10000, y);
+    rcv->setPlacementStatus(dbPlacementStatus::PLACED);
+
+    dbNet* net = dbNet::create(block_, ("e_net_" + std::to_string(i)).c_str());
+    drv->findITerm("ZN")->connect(net);
+    rcv->findITerm("A")->connect(net);
+
+    int x1, y1, x2, y2;
+    drv->findITerm("ZN")->getAvgXY(&x1, &y1);
+    rcv->findITerm("A")->getAvgXY(&x2, &y2);
+
+    dbWire* wire = dbWire::create(net);
+    dbWireEncoder encoder;
+    encoder.begin(wire);
+    encoder.newPath(metal1, dbWireType::ROUTED);
+    encoder.addPoint(x1, y1);
+    encoder.addPoint(x2, y1);
+    encoder.addPoint(x2, y2);
+    if (i == kBadIndex) {
+      // Patch on a layer with no wire triggers logger_->error() inside worker.
+      encoder.newPath(metal3, dbWireType::ROUTED);
+      encoder.addPoint(x1, y1);
+      encoder.addRect(-100, -35, 100, 35);
+      bad_net = net;
+    }
+    encoder.end();
+  }
+
+  EXPECT_THROW(normalizeWireConnectivity(&logger_, block_, /*num_threads=*/4),
+               std::runtime_error);
+
+  // Remove the invalid net and confirm parallel normalization succeeds cleanly.
+  dbNet::destroy(bad_net);
+  normalizeWireConnectivity(&logger_, block_, /*num_threads=*/4);
+  for (dbNet* net : block_->getNets()) {
+    if (net->getWire()) {
+      EXPECT_TRUE(net->getWire()->hasNormalizedConnectivity());
+    }
+  }
+}
+
 }  // namespace
 }  // namespace odb

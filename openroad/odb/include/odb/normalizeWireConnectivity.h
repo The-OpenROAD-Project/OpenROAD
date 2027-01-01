@@ -11,6 +11,8 @@ namespace odb {
 
 class dbBlock;
 
-void normalizeWireConnectivity(utl::Logger* logger, dbBlock* block);
+void normalizeWireConnectivity(utl::Logger* logger,
+                               dbBlock* block,
+                               int num_threads = 1);
 
 }  // namespace odb

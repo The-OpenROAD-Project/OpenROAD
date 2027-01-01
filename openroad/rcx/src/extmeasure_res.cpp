@@ -3,6 +3,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <utility>
 
 #include "gseq.h"
 #include "rcx/array1.h"
@@ -160,7 +161,9 @@ void extMeasure::calcRes(int rsegId1,
       continue;
     }
 
-    extDistRC* rc = rcModel->_resOver[tgtMet]->getRes(0, _width, dist1, dist2);
+    extDistRC scratch;
+    extDistRC* rc
+        = rcModel->_resOver[tgtMet]->getRes(0, _width, dist1, dist2, &scratch);
     double R1 = rc->diag_ > 0 ? rc->diag_ : rc->res_;
     double R = len * R1;
     _rc[ii]->res_ += R;
@@ -180,7 +183,9 @@ void extMeasure::calcRes0(double* deltaRes,
       continue;
     }
 
-    extDistRC* rc = rcModel->_resOver[tgtMet]->getRes(0, _width, dist1, dist2);
+    extDistRC scratch;
+    extDistRC* rc
+        = rcModel->_resOver[tgtMet]->getRes(0, _width, dist1, dist2, &scratch);
     double R = len * rc->res_;
     deltaRes[ii] = R;
   }
@@ -201,7 +206,9 @@ void extMain::calcRes0(double* deltaRes,
       continue;
     }
 
-    extDistRC* rc = rcModel->_resOver[tgtMet]->getRes(0, width, dist1, dist2);
+    extDistRC scratch;
+    extDistRC* rc
+        = rcModel->_resOver[tgtMet]->getRes(0, width, dist1, dist2, &scratch);
     if (rc == nullptr) {
       continue;
     }
@@ -210,7 +217,9 @@ void extMain::calcRes0(double* deltaRes,
   }
 }
 
-extDistRC* extDistRCTable::getComputeRC_res(uint32_t dist1, uint32_t dist2)
+extDistRC* extDistRCTable::getComputeRC_res(uint32_t dist1,
+                                            uint32_t dist2,
+                                            extDistRC* scratch)
 {
   int min_dist = 0;
   if (dist1 > dist2) {
@@ -226,22 +235,31 @@ extDistRC* extDistRCTable::getComputeRC_res(uint32_t dist1, uint32_t dist2)
     return nullptr;
   }
 
+  auto make_copy = [&](extDistRC* src, double diag_val) -> extDistRC* {
+    if (scratch != nullptr) {
+      *scratch = *src;
+      scratch->diag_ = diag_val;
+      return scratch;
+    }
+    src->diag_ = diag_val;
+    return src;
+  };
+
   // This represents the first RESOVER table row i.e., the entry
   // in which there is no neighboring context effect.
   extDistRC* rc1 = measureTableR_[0]->geti(0);
   if (rc1 == nullptr) {
     return nullptr;
   }
-  rc1->diag_ = 0.0;
 
   if (dist1 + dist2 == 0) {  // ASSUMPTION: 0 dist exists as first
-    return rc1;
+    return make_copy(rc1, 0.0);
   }
 
   if (dist1 > maxDist_ && dist2 > maxDist_) {
     // Anything beyond the bounds of the RESOVER
     // table is not considered neighborhood.
-    return rc1;
+    return make_copy(rc1, 0.0);
   }
 
   if (dist2 > maxDist_) {
@@ -253,7 +271,7 @@ extDistRC* extDistRCTable::getComputeRC_res(uint32_t dist1, uint32_t dist2)
   bool found = false;
   extDistRC* rc2 = measureTableR_[1]->geti(0);
   if (rc2 == nullptr) {
-    return rc1;
+    return make_copy(rc1, 0.0);
   }
 
   if (dist1 <= rc1->sep_) {
@@ -292,23 +310,29 @@ extDistRC* extDistRCTable::getComputeRC_res(uint32_t dist1, uint32_t dist2)
     }
   }
   if (found) {
-    if (!measureInR_) {
-      delete measureTable_;
-    }
-    measureInR_ = true;
-    measureTable_ = measureTableR_[index_dist];
-    computeTable_ = computeTableR_[index_dist];
-    extDistRC* res = findIndexed_res(dist1, dist2);
-    res->diag_ = 0;
+    auto find_indexed = [&](uint32_t table_idx) -> extDistRC* {
+      Array1D<extDistRC*>* mTable = measureTableR_[table_idx];
+      Array1D<extDistRC*>* cTable = computeTableR_[table_idx];
+      extDistRC* firstRC = mTable->get(0);
+      uint32_t firstDist = firstRC->sep_;
+      if (dist2 <= firstDist || mTable->getCnt() == 1) {
+        return firstRC;
+      }
+      extDistRC* resLast = mTable->getLast();
+      if (std::cmp_greater_equal(dist2, resLast->sep_)) {
+        return resLast;
+      }
+      uint32_t n = dist2 / unit_;
+      return cTable->geti(n);
+    };
+
+    extDistRC* res = find_indexed(index_dist);
     if (rc != nullptr && dist1 < rc->sep_) {
-      measureTable_ = measureTableR_[index_dist - 1];
-      computeTable_ = computeTableR_[index_dist - 1];
-      extDistRC* res1 = findIndexed_res(dist1, dist2);
+      extDistRC* res1 = find_indexed(index_dist - 1);
       double R1 = res->interpolate_res(dist1, res1);
-      res1->diag_ = R1;
-      return res1;
+      return make_copy(res1, R1);
     }
-    return res;
+    return make_copy(res, 0.0);
   }
   return nullptr;
 }
@@ -336,14 +360,16 @@ extDistRC* extDistRCTable::findIndexed_res(uint32_t dist1, uint32_t dist2)
 extDistRC* extDistWidthRCTable::getRes(uint32_t mou,
                                        uint32_t w,
                                        int dist1,
-                                       int dist2)
+                                       int dist2,
+                                       extDistRC* scratch)
 {
   int wIndex = getWidthIndex(w);
   if (wIndex < 0) {
     return nullptr;
   }
 
-  extDistRC* rc = _rcDistTable[mou][wIndex]->getComputeRC_res(dist1, dist2);
+  extDistRC* rc
+      = _rcDistTable[mou][wIndex]->getComputeRC_res(dist1, dist2, scratch);
 
   return rc;
 }

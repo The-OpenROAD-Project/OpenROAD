@@ -43,6 +43,7 @@ void extMain::setExtractionOptions(const ExtractOptions& options)
   _lef_res = options.lef_res;
   _lefRC = options.lef_rc;
   _dbgOption = options._dbg;
+  _numThreads = options.num_threads;
   target_nets_names_ = options.net;
 }
 
@@ -532,6 +533,33 @@ void extMain::printNet(dbNet* net, uint32_t netId)
 }
 
 const CoupleOptions coupleOptionsNull{};
+
+void extMain::replayRcUpdates(const RcUpdateBuffer& buffer)
+{
+  for (const RcUpdateOp& op : buffer) {
+    switch (op.kind) {
+      case RcUpdateOp::Kind::kTotalCap:
+        updateTotalCap(op.rseg1, op.val, op.model);
+        break;
+      case RcUpdateOp::Kind::kTotalCap4:
+        updateTotalCap(op.rseg1, 0.0, 0.0, op.val, op.model);
+        break;
+      case RcUpdateOp::Kind::kRes:
+        updateRes(op.rseg1, op.val, op.model);
+        break;
+      case RcUpdateOp::Kind::kCoupCap:
+        updateCoupCap(op.rseg1, op.rseg2, static_cast<int>(op.model), op.val);
+        break;
+      case RcUpdateOp::Kind::kCCSegAdd: {
+        odb::dbCapNode* node1 = op.rseg1->getTargetCapNode();
+        odb::dbCapNode* node2 = op.rseg2->getTargetCapNode();
+        odb::dbCCSeg* ccap = odb::dbCCSeg::create(node1, node2, true);
+        ccap->addCapacitance(op.val, op.model);
+        break;
+      }
+    }
+  }
+}
 
 void extCompute1(CoupleOptions& options, void* computePtr)
 {

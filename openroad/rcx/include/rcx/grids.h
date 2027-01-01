@@ -28,7 +28,11 @@ enum OverlapAdjust
 class Track;
 class Grid;
 class GridTable;
+class extMeasure;
 struct SEQ;
+struct TrackCursor;
+struct CouplingWorkerState;
+struct WirePtrSet;
 
 class SearchBox
 {
@@ -245,6 +249,41 @@ class Track
   void initTargetWire(int noPowerWire);
   Wire* nextTargetWire(int noPowerWire);
   Wire* getTargetWire();
+  TrackCursor initTargetCursor(int noPowerWire) const;
+  Wire* nextTargetCursor(TrackCursor& cursor, int noPowerWire) const;
+  void getTrackWiresConst(std::vector<Wire*>& ctxwire, WirePtrSet& seen) const;
+  void buildDgContextParallel(Array1D<SEQ*>* dgContext,
+                              WirePtrSet& seen,
+                              AthPool<SEQ>* seqPool) const;
+  uint32_t trackContextOnConst(int orig,
+                               int end,
+                               int base,
+                               int width,
+                               uint32_t firstContextTrack,
+                               Array1D<int>* context) const;
+  uint32_t findOverlapParallel(Wire* origWire,
+                               uint32_t ccThreshold,
+                               Array1D<Wire*>* wTable,
+                               Array1D<Wire*>* nwTable,
+                               uint32_t met,
+                               CoupleAndCompute coupleAndCompute,
+                               void* compPtr,
+                               TrackCursor& targetCursor,
+                               bool targetHiTrack,
+                               bool targetReversed,
+                               bool handleEmptyOnly,
+                               CouplingWorkerState& worker) const;
+  uint32_t couplingCapsParallel(uint32_t srcTrack,
+                                uint32_t trackDist,
+                                uint32_t ccThreshold,
+                                uint32_t met,
+                                CoupleAndCompute coupleAndCompute,
+                                void* compPtr,
+                                bool ttttGetDgOverlap,
+                                bool tohi,
+                                bool handleEmptyOnly,
+                                bool targetReversed,
+                                CouplingWorkerState& worker) const;
   void adjustOverlapMakerEnd(uint32_t markerCnt, int start, uint32_t markerLen);
   uint32_t trackContextOn(int orig,
                           int end,
@@ -410,6 +449,26 @@ class Grid
 
   // EXTRACTION
   void buildDgContext(int gridn, int base);
+  void buildDgContextParallel(int gridn,
+                              int base,
+                              CouplingWorkerState& worker) const;
+  void gridContextOnParallel(int orig,
+                             int len,
+                             int base,
+                             int width,
+                             bool tohi,
+                             Array1D<int>* context) const;
+  void contextsOnParallel(int orig,
+                          int len,
+                          int base,
+                          int width,
+                          bool tohi,
+                          Array1D<int>** ccContextArray) const;
+  int prepareCouplingCapsRange(int hiXY,
+                               uint32_t couplingDist,
+                               int* limitArray,
+                               uint32_t& startTrack,
+                               uint32_t& endTrack);
   int getBandWires(int hiXY,
                    uint32_t couplingDist,
                    uint32_t& wireCnt,
@@ -575,6 +634,13 @@ class GridTable
   void setDefaultWireType(uint32_t v);
   void buildDgContext(int base, uint32_t level, uint32_t dir);
   Array1D<SEQ*>* renewDgContext(uint32_t gridn, uint32_t trackn);
+  Array1D<SEQ*>* renewDgContextParallel(uint32_t gridn,
+                                        uint32_t trackn,
+                                        CouplingWorkerState& worker) const;
+  void buildDgContextParallel(int base,
+                              uint32_t level,
+                              uint32_t dir,
+                              CouplingWorkerState& worker) const;
   void getBox(uint32_t wid,
               int* x1,
               int* y1,
@@ -656,6 +722,14 @@ class GridTable
                    void* compPtr,
                    bool getBandWire,
                    int** limitArray);
+  int couplingCapsParallel(int hiXY,
+                           uint32_t couplingDist,
+                           uint32_t dir,
+                           uint32_t& wireCnt,
+                           CoupleAndCompute coupleAndCompute,
+                           extMeasure* m,
+                           int** limitArray,
+                           int numThreads);
   void initCouplingCapLoops(uint32_t dir,
                             uint32_t couplingDist,
                             CoupleAndCompute coupleAndCompute,

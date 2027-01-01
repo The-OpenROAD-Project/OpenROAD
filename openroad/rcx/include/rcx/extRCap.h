@@ -144,9 +144,11 @@ class extDistRCTable
   extDistRC* getLastRC();
   extDistRC* getRC_index(int n);
   extDistRC* getComputeRC(double dist);
-  extDistRC* getComputeRC(uint32_t dist);
-  extDistRC* getRC(uint32_t s, bool compute);
-  extDistRC* getComputeRC_res(uint32_t dist1, uint32_t dist2);
+  extDistRC* getComputeRC(uint32_t dist, extDistRC* scratch = nullptr);
+  extDistRC* getRC(uint32_t s, bool compute, extDistRC* scratch = nullptr);
+  extDistRC* getComputeRC_res(uint32_t dist1,
+                              uint32_t dist2,
+                              extDistRC* scratch = nullptr);
   extDistRC* findIndexed_res(uint32_t dist1, uint32_t dist2);
   int getComputeRC_maxDist();
   uint32_t writeRules(FILE* fp, Array1D<extDistRC*>* table, double w, bool bin);
@@ -317,17 +319,29 @@ class extDistWidthRCTable
                            bool bin,
                            bool ignore);
 
-  extDistRC* getRes(uint32_t mou, uint32_t w, int dist1, int dist2);
-  extDistRC* getRC(uint32_t mou, uint32_t w, uint32_t s);
+  extDistRC* getRes(uint32_t mou,
+                    uint32_t w,
+                    int dist1,
+                    int dist2,
+                    extDistRC* scratch = nullptr);
+  extDistRC* getRC(uint32_t mou,
+                   uint32_t w,
+                   uint32_t s,
+                   extDistRC* scratch = nullptr);
   extDistRC* getRC(uint32_t mou,
                    uint32_t w,
                    uint32_t dw,
                    uint32_t ds,
-                   uint32_t s);
+                   uint32_t s,
+                   extDistRC* scratch = nullptr);
   extDistRC* getFringeRC(uint32_t mou, uint32_t w, int index_dist = -1);
 
   extDistRC* getLastWidthFringeRC(uint32_t mou);
-  extDistRC* getRC_99(uint32_t mou, uint32_t w, uint32_t dw, uint32_t ds);
+  extDistRC* getRC_99(uint32_t mou,
+                      uint32_t w,
+                      uint32_t dw,
+                      uint32_t ds,
+                      extDistRC* scratch = nullptr);
   extDistRCTable* getRuleTable(uint32_t mou, uint32_t w);
 
   bool _ouReadReverse = false;
@@ -489,6 +503,26 @@ class extRCTable
 };
 
 class extMain;
+
+struct RcUpdateOp
+{
+  enum class Kind : uint8_t
+  {
+    kTotalCap,
+    kTotalCap4,
+    kRes,
+    kCoupCap,
+    kCCSegAdd,
+  };
+
+  odb::dbRSeg* rseg1 = nullptr;
+  odb::dbRSeg* rseg2 = nullptr;
+  double val = 0.0;
+  uint32_t model = 0;
+  Kind kind = Kind::kTotalCap;
+};
+
+using RcUpdateBuffer = std::vector<RcUpdateOp>;
 class extMeasure;
 class extMainOptions;
 class gs;
@@ -1392,6 +1426,8 @@ class extMeasure
   uint32_t getRSeg(odb::dbNet* net, uint32_t shapeId);
 
   void allocOUpool();
+  void initFromTemplate(const extMeasure& src);
+  utl::Logger* getLogger() const { return logger_; }
   int get_nm(double n) { return 1000 * (n / _dbunit); };
 
   bool _skip_delims;
@@ -1449,6 +1485,7 @@ class extMeasure
 
   extDistRC* _rc[20];
   extDistRC* _tmpRC;
+  extDistRC _lookupRC;
   extRCTable* _capTable;
   Array1D<double> _widthTable;
   Array1D<double> _spaceTable;
@@ -1541,6 +1578,7 @@ class extMeasure
   bool _sameNetFlag;
 
   bool _rotatedGs;
+  RcUpdateBuffer* _rcBuffer = nullptr;
 
   dbCreateNetUtil _create_net_util;
   int _dbunit;
@@ -2801,6 +2839,7 @@ class extMain
   std::unique_ptr<GridTable> _search;
 
   int _noVariationIndex = 0;
+  int _numThreads = 1;
 
   friend class extMeasure;
 
@@ -2817,6 +2856,9 @@ class extMain
   int _last_node_xy[2]{};
   bool _wireInfra = false;
   odb::Rect _extMaxRect;
+
+  void replayRcUpdates(const RcUpdateBuffer& buffer);
+  int getNumThreads() const { return _numThreads; }
 
   // ----------------------------------------- 060623
   uint32_t benchPatternsGen(const PatternOptions& opt);

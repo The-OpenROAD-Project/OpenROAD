@@ -177,6 +177,15 @@ struct CandidateSection
   Rect terminal_box;
 };
 
+struct EncodedWireResult
+{
+  std::vector<int> data;
+  std::vector<unsigned char> opcodes;
+  bool has_wire_points{false};
+  bool has_special_wires{false};
+  bool has_terminals{false};
+};
+
 class WireNormalizer
 {
  public:
@@ -184,6 +193,8 @@ class WireNormalizer
   ~WireNormalizer();
 
   void normalizeWireConnectivity();
+  void prepareWireConnectivity(EncodedWireResult& out);
+  static void commitWireConnectivity(dbNet* net, const EncodedWireResult& in);
   void setNet(dbNet* net);
 
   const WirePoint& wirePoint(int point_index) const;
@@ -226,7 +237,7 @@ class WireNormalizer
   void identifyCandidateSections();
   void identifyCandidateSections(int terminal_index);
   void identifyTerminalWirePoints();
-  void writeNewEncoding(bool no_convert);
+  void writeNewEncoding(bool no_convert, bool defer_commit = false);
   bool checkConnected();
   WirePoint* addWirePoint(int x, int y, dbTechLayer* layer);
   void addWireSection(const dbShape& s,

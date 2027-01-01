@@ -1202,14 +1202,26 @@ uint32_t extMain::couplingFlow(Rect& extRect,
 
       uint32_t extractedWireCnt = 0;
       int extractLimit = hiXY - ccDist * maxPitch;
-      const int minExtracted = _search->couplingCaps(extractLimit,
-                                                     ccFlag,
-                                                     dir,
-                                                     extractedWireCnt,
-                                                     coupleAndCompute,
-                                                     m,
-                                                     _getBandWire,
-                                                     limitArray);
+      const int minExtracted
+          = (_numThreads > 1 && !_getBandWire && coupleAndCompute != nullptr
+             && m != nullptr && m->_debugFP == nullptr
+             && m->_dgContextFile == nullptr)
+                ? _search->couplingCapsParallel(extractLimit,
+                                                ccFlag,
+                                                dir,
+                                                extractedWireCnt,
+                                                coupleAndCompute,
+                                                m,
+                                                limitArray,
+                                                _numThreads)
+                : _search->couplingCaps(extractLimit,
+                                        ccFlag,
+                                        dir,
+                                        extractedWireCnt,
+                                        coupleAndCompute,
+                                        m,
+                                        _getBandWire,
+                                        limitArray);
 
       int deallocLimit = minExtracted - (ccDist + 1) * maxPitch;
       if (_printBandInfo) {
