@@ -2747,6 +2747,17 @@ int GlobalRouter::getGridTileSize()
 void GlobalRouter::getCapacityReductionData(CapacityReductionData& cap_red_data)
 {
   initForEstimate(block_);
+  if (fastroute_->getHorizontalCapacities().empty()) {
+    int min_layer = 0;
+    int max_layer = 0;
+    getMinMaxLayer(min_layer, max_layer);
+    const int num_layers = grid_->getNumLayers();
+    min_layer = std::min(min_layer, num_layers);
+    max_layer = std::min(max_layer, num_layers);
+    mirrorGridToFastRoute(num_layers);
+    setCapacities(min_layer, max_layer);
+    applyAdjustments(min_layer, max_layer);
+  }
   fastroute_->getCapacityReductionData(cap_red_data);
 }
 
