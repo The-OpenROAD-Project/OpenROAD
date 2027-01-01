@@ -191,6 +191,19 @@ class dbInsertBuffer
                     dbIoType io_type,
                     const char* suffix,
                     dbNet* corresponding_flat_net = nullptr);
+  // The hierarchical nets in ancestor that mod_net of mod leads up to,
+  // through the ports of the modules between them.  Empty when it does not
+  // reach ancestor.
+  static odb::PtrSet<dbModNet> hierNetsAbove(dbModNet* mod_net,
+                                             const dbModule* mod,
+                                             const dbModule* ancestor);
+  // True when the hierarchical nets of the driver and the load lead up to
+  // one hierarchical net in lca.
+  bool meetInHierarchy(const dbObject* driver,
+                       const dbModule* driver_mod,
+                       const dbObject* load,
+                       const dbModule* load_mod,
+                       const dbModule* lca) const;
   // Connects the load to the hierarchical net that the driver already
   // reaches in the module of the load, or in the nearest module above it
   // below lca.  Only a net reached from the driver through the pins of the

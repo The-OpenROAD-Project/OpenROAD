@@ -1374,6 +1374,13 @@ void dbInsertBuffer::connectDifferentModule(dbObject* driver,
     return;
   }
 
+  // A load on the flat net of the driver may already be on the hierarchical
+  // net that the driver reaches in its module: a flat connect puts it there.
+  if (driver_net != nullptr && load_net == driver_net
+      && meetInHierarchy(driver, driver_mod, load, load_mod, lca)) {
+    return;
+  }
+
   // Trace UP from driver to LCA
   dbObject* driver_lca_obj = traceUp(
       driver, driver_mod, lca, dbIoType::OUTPUT, "out", corresponding_flat_net);
@@ -1406,6 +1413,47 @@ void dbInsertBuffer::connectDifferentModule(dbObject* driver,
   connectPeerITerms(lca, lca_modnet, corresponding_flat_net);
 }
 
+odb::PtrSet<dbModNet> dbInsertBuffer::hierNetsAbove(dbModNet* mod_net,
+                                                    const dbModule* mod,
+                                                    const dbModule* ancestor)
+{
+  odb::PtrSet<dbModNet> nets{mod_net};
+  for (; mod != ancestor && !nets.empty();
+       mod = mod->getModInst()->getParent()) {
+    odb::PtrSet<dbModNet> nets_above;
+    for (const dbModNet* net : nets) {
+      for (const dbModBTerm* port : net->getModBTerms()) {
+        const dbModITerm* pin = port->getParentModITerm();
+        if (pin != nullptr && pin->getModNet() != nullptr) {
+          nets_above.insert(pin->getModNet());
+        }
+      }
+    }
+    nets = std::move(nets_above);
+  }
+  return nets;
+}
+
+bool dbInsertBuffer::meetInHierarchy(const dbObject* driver,
+                                     const dbModule* driver_mod,
+                                     const dbObject* load,
+                                     const dbModule* load_mod,
+                                     const dbModule* lca) const
+{
+  dbModNet* driver_mod_net = getModNet(driver);
+  dbModNet* load_mod_net = getModNet(load);
+  if (driver_mod_net == nullptr || load_mod_net == nullptr) {
+    return false;
+  }
+  const odb::PtrSet<dbModNet> driver_nets
+      = hierNetsAbove(driver_mod_net, driver_mod, lca);
+  const odb::PtrSet<dbModNet> load_nets
+      = hierNetsAbove(load_mod_net, load_mod, lca);
+  return std::ranges::any_of(load_nets, [&](dbModNet* mod_net) {
+    return driver_nets.contains(mod_net);
+  });
+}
+
 bool dbInsertBuffer::joinExistingHierNet(dbObject* driver,
                                          dbModule* driver_mod,
                                          dbObject* load,
@@ -1421,23 +1469,9 @@ bool dbInsertBuffer::joinExistingHierNet(dbObject* driver,
     return false;
   }
 
-  // Up from the module of the driver to the LCA.
-  odb::PtrSet<dbModNet> nets{driver_mod_net};
-  for (dbModule* mod = driver_mod; mod != lca;
-       mod = mod->getModInst()->getParent()) {
-    odb::PtrSet<dbModNet> nets_above;
-    for (dbModNet* mod_net : nets) {
-      for (dbModBTerm* port : mod_net->getModBTerms()) {
-        dbModITerm* pin = port->getParentModITerm();
-        if (pin != nullptr && pin->getModNet() != nullptr) {
-          nets_above.insert(pin->getModNet());
-        }
-      }
-    }
-    if (nets_above.empty()) {
-      return false;
-    }
-    nets = std::move(nets_above);
+  odb::PtrSet<dbModNet> nets = hierNetsAbove(driver_mod_net, driver_mod, lca);
+  if (nets.empty()) {
+    return false;
   }
 
   // Down from the LCA toward the module of the load, as far as the net goes.

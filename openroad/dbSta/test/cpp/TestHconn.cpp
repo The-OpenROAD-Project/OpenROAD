@@ -1396,6 +1396,48 @@ TEST_F(TestHconn, OdbConnectInOneModuleNamesTheFlatNetAfterItsNewHierNet)
   EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
 }
 
+TEST_F(TestHconn, OdbConnectOfALoadAlreadyOnTheHierNetChangesNothing)
+{
+  // The flat connect of a second load in a module that the net has entered
+  // puts the load on the hierarchical net there.  The hierarchical connect
+  // that follows finds the connection made.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbInst* source = dbInst::create(
+      block_, inv, "inv1_mod_inst/made_source", false, inv1_mod_master_);
+  dbInst* first = dbInst::create(block_,
+                                 inv,
+                                 "inv4_mod_level0_inst/made_first",
+                                 false,
+                                 inv4_mod_level0_master_);
+  dbInst* second = dbInst::create(block_,
+                                  inv,
+                                  "inv4_mod_level0_inst/made_second",
+                                  false,
+                                  inv4_mod_level0_master_);
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbITerm* first_pin = first->findITerm("A");
+  dbITerm* second_pin = second->findITerm("A");
+  db_network_->hierarchicalConnect(source_pin, first_pin, "made_net");
+  dbNet* flat_net = source_pin->getNet();
+  ASSERT_NE(flat_net, nullptr);
+  dbModNet* hier_net = first_pin->getModNet();
+  ASSERT_NE(hier_net, nullptr);
+
+  second_pin->connect(flat_net);
+  ASSERT_EQ(second_pin->getModNet(), hier_net);
+  const int ports_before = inv4_mod_level0_master_->getModBTerms().size();
+  const int mod_nets_before = block_->getModNets().size();
+  flat_net->hierarchicalConnect(source_pin, second_pin, "made_net");
+
+  EXPECT_EQ(second_pin->getNet(), flat_net);
+  EXPECT_EQ(second_pin->getModNet(), hier_net);
+  EXPECT_EQ(inv4_mod_level0_master_->getModBTerms().size(), ports_before);
+  EXPECT_EQ(block_->getModNets().size(), mod_nets_before);
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
 TEST_F(TestHconn, OdbConnectPortToTopPinMakesTheHierNetOfAFlatOnlyNet)
 {
   // A new design port drives a pin in the top module.  The net of the port
