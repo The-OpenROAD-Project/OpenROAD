@@ -322,16 +322,18 @@ class Whittler:
                     output = process.stdout.readline()
 
                 # The process can exit with several lines still in the pipe.
-                if not output and process.poll() is not None:
+                if not output:
                     break
-                if output:
-                    log_tail.append(output.rstrip())
+                log_tail.append(output.rstrip())
 
                 if output.find(self.error_string) != -1:
                     error_string = self.error_string
                     break
                 elif self.exit_early_on_error and output.find("ERROR") != -1:
                     break
+            elif process.poll() is not None and not poll_obj.poll(0):
+                # A descendant may still hold the pipe open after the step exits.
+                break
 
             elapsed = time.time() - start_time
             if elapsed > self.timeout:

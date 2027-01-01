@@ -236,6 +236,33 @@ class TestWhittleTclInterface(TestCase):
                     w._poll(process, poller, whittle.time.time()), w.error_string
                 )
 
+    def test_exit_with_silent_pipe(self):
+        process = MagicMock()
+        process.poll.return_value = 0
+        poller = MagicMock()
+        poller.poll.side_effect = [[], []]
+        self.assertIsNone(self.whittler._poll(process, poller, whittle.time.time()))
+        process.stdout.readline.assert_not_called()
+
+    def test_eof_before_exit(self):
+        process = MagicMock()
+        process.poll.return_value = None
+        process.stdout = io.StringIO("no match\n")
+        poller = MagicMock()
+        poller.poll.side_effect = [[(1, whittle.select.POLLHUP)]] * 2
+        self.assertIsNone(self.whittler._poll(process, poller, whittle.time.time()))
+
+    def test_output_arriving_during_exit_check(self):
+        process = MagicMock()
+        process.poll.return_value = 1
+        process.stdout = io.StringIO("Iter: 100\n")
+        poller = MagicMock()
+        ready = [(1, whittle.select.POLLIN)]
+        poller.poll.side_effect = [[], ready, ready]
+        self.assertEqual(
+            self.whittler._poll(process, poller, whittle.time.time()), "Iter: 100"
+        )
+
     def test_parse_counts(self):
         w = self.whittler
         w._parse_counts("INSTS 42\nNETS 17\n")
