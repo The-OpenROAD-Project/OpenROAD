@@ -14,6 +14,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <ranges>
 #include <set>
 #include <sstream>
@@ -2123,6 +2124,7 @@ bool IOPlacer::assignPinToSection(IOPin& io_pin,
     std::vector<int> dst(sections.size());
     std::vector<int> larger_cost(sections.size());
     std::vector<int> used_slots(sections.size());
+    std::vector<int> layer_mismatch(sections.size());
 
     for (int i = 0; i < sections.size(); i++) {
       const odb::Point pos
@@ -2137,8 +2139,22 @@ bool IOPlacer::assignPinToSection(IOPin& io_pin,
         larger_cost[i] = std::max(io_net_hpwl, mirrored_pin_cost);
         used_slots[i] = sections[i].used_slots;
       }
+      // Sections of several layers tie at the same position; keep the pin on
+      // its own layer so the pins sharing its position stay where they are.
+      if (netlist_->getMinimizeDisplacement() && io_pin.getInitialLayer() >= 0
+          && sections[i].edge != Edge::invalid) {
+        layer_mismatch[i]
+            = slots_[sections[i].begin_slot].layer != io_pin.getInitialLayer();
+      }
     }
-    for (auto i : sortIndexes(dst, larger_cost, used_slots)) {
+    std::vector<size_t> order(sections.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::ranges::stable_sort(order, [&](const size_t a, const size_t b) {
+      return std::tie(dst[a], layer_mismatch[a], larger_cost[a], used_slots[a])
+             < std::tie(
+                 dst[b], layer_mismatch[b], larger_cost[b], used_slots[b]);
+    });
+    for (const size_t i : order) {
       if (sections[i].used_slots < sections[i].num_slots) {
         sections[i].pin_indices.push_back(idx);
         sections[i].used_slots++;
@@ -4028,6 +4044,19 @@ std::vector<Section> IOPlacer::findSectionsForTopLayer(const odb::Rect& region)
   return sections;
 }
 
+int IOPlacer::getFirstPinLayer(odb::dbBTerm* bterm) const
+{
+  for (odb::dbBPin* bterm_pin : bterm->getBPins()) {
+    for (odb::dbBox* bpin_box : bterm_pin->getBoxes()) {
+      const odb::dbTechLayer* tech_layer = bpin_box->getTechLayer();
+      if (tech_layer != nullptr && tech_layer->getRoutingLevel() > 0) {
+        return tech_layer->getRoutingLevel();
+      }
+    }
+  }
+  return -1;
+}
+
 void IOPlacer::addFixedPinKeepouts(odb::dbBTerm* bterm)
 {
   for (odb::dbBPin* bterm_pin : bterm->getBPins()) {
@@ -4099,6 +4128,7 @@ void IOPlacer::initNetlist()
                  bounds,
                  bounds,
                  odb::dbPlacementStatus::PLACED);
+    io_pin.setInitialLayer(getFirstPinLayer(bterm));
 
     std::vector<InstancePin> inst_pins;
     odb::dbSet<odb::dbITerm> iterms = net->getITerms();

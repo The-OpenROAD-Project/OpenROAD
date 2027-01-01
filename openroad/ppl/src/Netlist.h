@@ -70,6 +70,9 @@ class IOPin
   odb::Point getPosition() const { return pos_; }
   // Where the pin was before the placer moved it.
   const odb::Point& getInitialPosition() const { return initial_pos_; }
+  // Routing level the pin was on before the placer moved it, -1 if none.
+  int getInitialLayer() const { return initial_layer_; }
+  void setInitialLayer(const int layer) { initial_layer_ = layer; }
   void setX(const int x) { pos_.setX(x); }
   void setY(const int y) { pos_.setY(y); }
   void setPosition(const odb::Point& pos) { pos_ = pos; }
@@ -137,6 +140,7 @@ class IOPin
   odb::dbPlacementStatus placement_status_;
   odb::Line line_;
   int layer_{-1};
+  int initial_layer_{-1};
   int group_idx_{-1};
   int constraint_idx_{-1};
   int mirror_pin_idx_{-1};
