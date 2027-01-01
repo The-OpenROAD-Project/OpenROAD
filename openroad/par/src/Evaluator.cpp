@@ -76,14 +76,7 @@ Matrix<int> GoldenEvaluator::GetNetDegrees(const HGraphPtr& hgraph,
 Matrix<float> GoldenEvaluator::GetBlockBalance(const HGraphPtr& hgraph,
                                                const Partitions& solution) const
 {
-  Matrix<float> block_balance(
-      num_parts_, std::vector<float>(hgraph->GetVertexDimensions(), 0.0));
-  // update the block_balance
-  for (int v = 0; v < hgraph->GetNumVertices(); v++) {
-    block_balance[solution[v]]
-        = block_balance[solution[v]] + hgraph->GetVertexWeights(v);
-  }
-  return block_balance;
+  return hgraph->GetBlockBalance(num_parts_, solution);
 }
 
 // calculate timing cost of a path
@@ -588,15 +581,20 @@ bool GoldenEvaluator::ConstraintAndCutEvaluator(
   auto solution_token = CutEvaluator(hgraph, solution, print_flag);
   // check block balance
   bool balance_satisfied_flag = true;
-  const Matrix<float> upper_block_balance
-      = hgraph->GetUpperVertexBalance(num_parts_, ub_factor, base_balance);
-  const Matrix<float> lower_block_balance
-      = hgraph->GetLowerVertexBalance(num_parts_, ub_factor, base_balance);
-  for (int i = 0; i < num_parts_; i++) {
-    if (!(solution_token.block_balance[i] <= upper_block_balance[i])
-        || !(lower_block_balance[i] <= solution_token.block_balance[i])) {
-      balance_satisfied_flag = false;
-      break;
+  if (hgraph->HasUniformBalance(base_balance) && std::isfinite(ub_factor)) {
+    balance_satisfied_flag
+        = hgraph->IsUniformlyBalanced(num_parts_, solution, ub_factor);
+  } else {
+    const Matrix<float> upper_block_balance
+        = hgraph->GetUpperVertexBalance(num_parts_, ub_factor, base_balance);
+    const Matrix<float> lower_block_balance
+        = hgraph->GetLowerVertexBalance(num_parts_, ub_factor, base_balance);
+    for (int i = 0; i < num_parts_; i++) {
+      if (!(solution_token.block_balance[i] <= upper_block_balance[i])
+          || !(lower_block_balance[i] <= solution_token.block_balance[i])) {
+        balance_satisfied_flag = false;
+        break;
+      }
     }
   }
 

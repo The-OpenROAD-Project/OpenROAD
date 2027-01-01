@@ -153,12 +153,15 @@ class Hypergraph
     hyperedge_timing_cost_ = std::move(costs);
   }
 
-  void ResetVertexCAttr();
-
-  void AddVertexCAttr(int vertex_id, int v)
-  {
-    vertex_c_attr_[vertex_id].push_back(v);
-  }
+  void SetClusters(const Hypergraph& parent, const std::vector<int>& ids);
+  void SetBalanceMode(const std::vector<float>& base,
+                      const std::vector<float>& scale);
+  bool HasUniformBalance(const std::vector<float>& base) const;
+  Matrix<float> GetBlockBalance(int num_parts,
+                                const std::vector<int>& solution) const;
+  bool IsUniformlyBalanced(int num_parts,
+                           const std::vector<int>& solution,
+                           float ub_factor) const;
 
   const std::vector<int>& GetVertexCAttr(int vertex_id) const
   {
@@ -288,13 +291,28 @@ class Hypergraph
       std::vector<float> base_balance) const;
 
  private:
+  struct WeightSum
+  {
+    void Add(double value);
+    void AddScaled(const WeightSum& other, double factor);
+    double ToDouble() const;
+    double high = 0;
+    std::vector<double> residuals;
+  };
+
+  std::vector<WeightSum> GetWeightSums(int count,
+                                       const std::vector<int>& ids) const;
+  Matrix<float> UniformLimits(int num_parts, double factor) const;
+
   // basic hypergraph
   const int num_vertices_ = 0;
   const int num_hyperedges_ = 0;
   const int vertex_dimensions_ = 1;
   const int hyperedge_dimensions_ = 1;
 
-  const Matrix<float> vertex_weights_;
+  bool uniform_balance_ = true;
+  Matrix<float> vertex_weights_;
+  std::vector<WeightSum> cluster_weights_;
   const Matrix<float> hyperedge_weights_;  // weights can be negative
 
   // slack for hyperedge

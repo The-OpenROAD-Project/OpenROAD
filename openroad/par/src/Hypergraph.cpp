@@ -4,8 +4,11 @@
 #include "Hypergraph.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <limits>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "Utilities.h"
@@ -155,6 +158,13 @@ Hypergraph::Hypergraph(
 std::vector<float> Hypergraph::GetTotalVertexWeights() const
 {
   std::vector<float> total_weight(vertex_dimensions_, 0.0);
+  if (uniform_balance_) {
+    const auto totals = GetWeightSums(1, {});
+    for (int d = 0; d < vertex_dimensions_; ++d) {
+      total_weight[d] = totals[d].ToDouble();
+    }
+    return total_weight;
+  }
   for (auto& weight : vertex_weights_) {
     total_weight = total_weight + weight;
   }
@@ -166,7 +176,11 @@ std::vector<std::vector<float>> Hypergraph::GetUpperVertexBalance(
     float ub_factor,
     std::vector<float> base_balance) const
 {
-  std::vector<float> vertex_balance = GetTotalVertexWeights();
+  if (HasUniformBalance(base_balance)) {
+    return UniformLimits(num_parts,
+                         100.0 + static_cast<double>(ub_factor) * num_parts);
+  }
+  const auto vertex_balance = GetTotalVertexWeights();
   for (auto& value : base_balance) {
     value += ub_factor * 0.01;
   }
@@ -184,7 +198,12 @@ std::vector<std::vector<float>> Hypergraph::GetLowerVertexBalance(
     float ub_factor,
     std::vector<float> base_balance) const
 {
-  std::vector<float> vertex_balance = GetTotalVertexWeights();
+  if (HasUniformBalance(base_balance)) {
+    return UniformLimits(
+        num_parts,
+        std::max(0.0, 100.0 - static_cast<double>(ub_factor) * num_parts));
+  }
+  const auto vertex_balance = GetTotalVertexWeights();
   for (auto& value : base_balance) {
     value -= ub_factor * 0.01;
     value = std::max<double>(value, 0.0);
@@ -198,10 +217,204 @@ std::vector<std::vector<float>> Hypergraph::GetLowerVertexBalance(
   return lower_block_balance;
 }
 
-void Hypergraph::ResetVertexCAttr()
+static bool isUniform(const std::vector<float>& base)
 {
-  vertex_c_attr_.clear();
-  vertex_c_attr_.resize(GetNumVertices());
+  if (base.empty()) {
+    return false;
+  }
+  const float share = 1.0 / base.size();
+  return std::ranges::all_of(base, [share](float x) { return x == share; });
+}
+
+void Hypergraph::SetBalanceMode(const std::vector<float>& base,
+                                const std::vector<float>& scale)
+{
+  // A non-unit scale can produce equal shares after division.
+  uniform_balance_ = isUniform(base) && std::ranges::all_of(scale, [](float x) {
+                       return x == 1.0f;
+                     });
+}
+
+bool Hypergraph::HasUniformBalance(const std::vector<float>& base) const
+{
+  return uniform_balance_ && isUniform(base);
+}
+
+// Grow a nonoverlapping expansion from smallest to largest. FastTwoSum
+// recovers the exact rounding error when the larger operand is added first.
+void Hypergraph::WeightSum::Add(double value)
+{
+  auto combine = [&value](double term) {
+    if (std::abs(value) < std::abs(term)) {
+      std::swap(value, term);
+    }
+    const double sum = value + term;
+    const double error = term - (sum - value);
+    value = sum;
+    return error;
+  };
+
+  std::size_t kept = 0;
+  for (double term : residuals) {
+    const double error = combine(term);
+    if (error != 0) {
+      residuals[kept++] = error;
+    }
+  }
+  residuals.resize(kept);
+  const double error = combine(high);
+  if (error != 0) {
+    residuals.push_back(error);
+  }
+  high = value;
+  if (high == 0 && !residuals.empty()) {
+    high = residuals.back();
+    residuals.pop_back();
+  }
+}
+
+void Hypergraph::WeightSum::AddScaled(const WeightSum& other, double factor)
+{
+  auto add_product = [&](double term) {
+    const double product = term * factor;
+    Add(product);
+    const double error = std::fma(term, factor, -product);
+    if (error != 0) {
+      Add(error);
+    }
+  };
+  for (double term : other.residuals) {
+    add_product(term);
+  }
+  add_product(other.high);
+}
+
+// Round the nonoverlapping expansion to the nearest double so float views
+// do not depend on summation order or cluster grouping.
+double Hypergraph::WeightSum::ToDouble() const
+{
+  double hi = high;
+  double lo = 0;
+  std::size_t i = residuals.size();
+  while (i > 0) {
+    const double term = residuals[--i];
+    const double sum = hi + term;
+    lo = term - (sum - hi);
+    hi = sum;
+    if (lo != 0) {
+      break;
+    }
+  }
+  if (i > 0
+      && ((lo < 0 && residuals[i - 1] < 0)
+          || (lo > 0 && residuals[i - 1] > 0))) {
+    const double step = 2.0 * lo;
+    const double next = hi + step;
+    if (next - hi == step) {
+      hi = next;
+    }
+  }
+  return hi;
+}
+
+std::vector<Hypergraph::WeightSum> Hypergraph::GetWeightSums(
+    int count,
+    const std::vector<int>& ids) const
+{
+  std::vector<WeightSum> sums(static_cast<std::size_t>(count)
+                              * vertex_dimensions_);
+  std::size_t index = 0;
+  for (int v = 0; v < num_vertices_; ++v) {
+    const std::size_t block = ids.empty() ? 0 : ids[v];
+    for (int d = 0; d < vertex_dimensions_; ++d) {
+      auto& sum = sums[block * vertex_dimensions_ + d];
+      if (cluster_weights_.empty()) {
+        sum.Add(vertex_weights_[v][d]);
+      } else {
+        const auto& cluster = cluster_weights_[index++];
+        for (double term : cluster.residuals) {
+          sum.Add(term);
+        }
+        sum.Add(cluster.high);
+      }
+    }
+  }
+  return sums;
+}
+
+void Hypergraph::SetClusters(const Hypergraph& parent,
+                             const std::vector<int>& ids)
+{
+  vertex_c_attr_.resize(num_vertices_);
+  for (int v = 0; v < parent.GetNumVertices(); ++v) {
+    vertex_c_attr_[ids[v]].push_back(v);
+  }
+  uniform_balance_ = parent.uniform_balance_;
+  if (uniform_balance_) {
+    cluster_weights_ = parent.GetWeightSums(num_vertices_, ids);
+    std::size_t index = 0;
+    for (auto& vertex : vertex_weights_) {
+      for (int d = 0; d < vertex_dimensions_; ++d) {
+        vertex[d] = cluster_weights_[index++].ToDouble();
+      }
+    }
+  }
+}
+
+Matrix<float> Hypergraph::GetBlockBalance(
+    int num_parts,
+    const std::vector<int>& solution) const
+{
+  Matrix<float> blocks(num_parts, std::vector<float>(vertex_dimensions_));
+  if (!uniform_balance_) {
+    for (int v = 0; v < num_vertices_; ++v) {
+      blocks[solution[v]] = blocks[solution[v]] + vertex_weights_[v];
+    }
+    return blocks;
+  }
+  const auto sums = GetWeightSums(num_parts, solution);
+  std::size_t index = 0;
+  for (auto& block : blocks) {
+    for (float& weight : block) {
+      weight = sums[index++].ToDouble();
+    }
+  }
+  return blocks;
+}
+
+Matrix<float> Hypergraph::UniformLimits(int num_parts, double factor) const
+{
+  const auto totals = GetWeightSums(1, {});
+  std::vector<float> limits(vertex_dimensions_);
+  for (int d = 0; d < vertex_dimensions_; ++d) {
+    limits[d] = totals[d].ToDouble() * factor / (100.0 * num_parts);
+  }
+  return Matrix<float>(num_parts, limits);
+}
+
+bool Hypergraph::IsUniformlyBalanced(int num_parts,
+                                     const std::vector<int>& solution,
+                                     float ub_factor) const
+{
+  const auto totals = GetWeightSums(1, {});
+  const auto blocks = GetWeightSums(num_parts, solution);
+  const double margin = static_cast<double>(ub_factor) * num_parts;
+  std::size_t index = 0;
+  for (int i = 0; i < num_parts; ++i) {
+    for (const auto& total : totals) {
+      // Compare 100 * (k * block - total) to +/- k * ub_factor * total
+      // without rounding a quotient or folding a small margin into 100.
+      WeightSum delta;
+      delta.AddScaled(blocks[index++], 100.0 * num_parts);
+      delta.AddScaled(total, -100);
+      const bool below = delta.high < 0;
+      delta.AddScaled(total, below ? std::min(margin, 100.0) : -margin);
+      if (below ? delta.high < 0 : delta.high > 0) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 void Hypergraph::ResetHyperedgeTimingAttr()
