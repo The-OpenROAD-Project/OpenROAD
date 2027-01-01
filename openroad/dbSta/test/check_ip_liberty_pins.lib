@@ -62,6 +62,29 @@ library (check_ip_liberty_pins) {
     }
   }
 
+  cell (lef_lib_direction_missing) {
+    area : 1;
+    pin (A) {
+      capacitance : 0.001;
+    }
+    pin (Z) {
+      direction : output;
+      function : "A";
+      timing () {
+        related_pin : "A";
+        timing_sense : positive_unate;
+        cell_rise (scalar) { values ("0.1"); }
+        cell_fall (scalar) { values ("0.1"); }
+        rise_transition (scalar) { values ("0.05"); }
+        fall_transition (scalar) { values ("0.05"); }
+      }
+    }
+    pg_pin (VDD) {
+      pg_type : primary_power;
+      voltage_name : VDD;
+    }
+  }
+
   cell (lef_lib_area_mismatch) {
     area : 2;
     pin (A) {

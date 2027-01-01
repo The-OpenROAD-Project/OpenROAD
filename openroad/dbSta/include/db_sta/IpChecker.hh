@@ -36,6 +36,7 @@ namespace sta {
 // 13. LEF and Liberty cell areas match
 // 14. Every LEF signal pin has Liberty timing arcs
 // 15. LEF supply pins match Liberty pg_pins by name and role
+// 16. LEF signal pins have a valid Liberty direction
 
 class IpChecker
 {
@@ -107,6 +108,9 @@ class IpChecker
 
   // Check Liberty pin presence, direction, and area
   void checkLibertyPins(odb::dbMaster* master);
+
+  // Check every signal pin has a valid Liberty direction
+  void checkLibertyPinDirections(odb::dbMaster* master);
 
   // Check every signal pin has Liberty timing arcs
   void checkLibertyTimingArcs(odb::dbMaster* master);
