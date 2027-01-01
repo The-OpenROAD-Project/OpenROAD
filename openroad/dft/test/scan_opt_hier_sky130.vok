@@ -1,0 +1,97 @@
+module scan_hier (clock,
+    in1,
+    out1,
+    out2,
+    scan_enable_0,
+    scan_in_0,
+    scan_out_0);
+ input clock;
+ input in1;
+ output out1;
+ output out2;
+ input scan_enable_0;
+ input scan_in_0;
+ output scan_out_0;
+
+ wire mid;
+ wire last_1;
+ wire last;
+ wire top_q;
+
+ bank_a u_a (.last_3(last),
+    .mid(mid),
+    .last(last_1),
+    .scan_enable_0(scan_enable_0),
+    .clock(clock),
+    .d(top_q),
+    .q(out1));
+ bank_b u_b (.mid_2(mid),
+    .last(last),
+    .scan_enable_0(scan_enable_0),
+    .clock(clock),
+    .d(top_q),
+    .q(out2));
+ sky130_fd_sc_hd__sdfxtp_1 w_ff (.D(in1),
+    .Q(top_q),
+    .SCD(scan_in_0),
+    .SCE(scan_enable_0),
+    .CLK(clock));
+ assign scan_out_0 = last_1;
+endmodule
+module bank_a (last_3,
+    mid,
+    last,
+    scan_enable_0,
+    clock,
+    d,
+    q);
+ input last_3;
+ output mid;
+ output last;
+ input scan_enable_0;
+ input clock;
+ input d;
+ output q;
+
+
+ sky130_fd_sc_hd__sdfxtp_1 ff_a1 (.D(d),
+    .Q(mid),
+    .SCD(d),
+    .SCE(scan_enable_0),
+    .CLK(clock));
+ sky130_fd_sc_hd__sdfxtp_1 ff_a2 (.D(mid),
+    .Q(last),
+    .SCD(last_3),
+    .SCE(scan_enable_0),
+    .CLK(clock));
+ sky130_fd_sc_hd__inv_1 inv_a (.A(last),
+    .Y(q));
+endmodule
+module bank_b (mid_2,
+    last,
+    scan_enable_0,
+    clock,
+    d,
+    q);
+ input mid_2;
+ output last;
+ input scan_enable_0;
+ input clock;
+ input d;
+ output q;
+
+ wire mid;
+
+ sky130_fd_sc_hd__sdfxtp_1 ff_b1 (.D(d),
+    .Q(mid),
+    .SCD(mid_2),
+    .SCE(scan_enable_0),
+    .CLK(clock));
+ sky130_fd_sc_hd__sdfxtp_1 ff_b2 (.D(mid),
+    .Q(last),
+    .SCD(mid),
+    .SCE(scan_enable_0),
+    .CLK(clock));
+ sky130_fd_sc_hd__inv_1 inv_b (.A(last),
+    .Y(q));
+endmodule

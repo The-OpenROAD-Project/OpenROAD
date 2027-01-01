@@ -16,6 +16,7 @@ COMPULSORY_TESTS = [
     "scan_architect_no_mix_sky130",
     "scan_architect_register_bank_no_clock_mix_sky130",
     "scan_opt_edges_sky130",
+    "scan_opt_hier_sky130",
     "scan_opt_rebalance_cap_sky130",
     "scan_opt_rebalance_sky130",
     "scan_opt_skip_sky130",
@@ -27,6 +28,7 @@ COMPULSORY_TESTS = [
     "scan_replace_renamed_port_sky130",
     "scan_replace_sdc_sky130",
     "scan_replace_state_binding_sky130",
+    "scan_stitch_hier_sky130",
     "scandef_core_sky130",
     "scandef_sky130",
     "sub_modules_sky130",
@@ -66,6 +68,10 @@ filegroup(
             "scan_opt_edges_sky130": [
                 "scan_architect_sky130.v",
                 "scan_opt_helpers.tcl",
+            ],
+            "scan_opt_hier_sky130": [
+                "scan_opt_helpers.tcl",
+                "scan_stitch_hier_sky130.v",
             ],
             "scan_opt_rebalance_cap_sky130": [
                 "scan_architect_sky130.v",
