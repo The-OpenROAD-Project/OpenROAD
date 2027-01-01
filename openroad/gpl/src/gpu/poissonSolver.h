@@ -11,6 +11,7 @@
 #pragma once
 
 #include <Kokkos_Core.hpp>
+#include <memory>
 
 #include "dct.h"
 
@@ -107,6 +108,8 @@ class PoissonSolver
 
   Kokkos::View<float*> d_inputForX_;
   Kokkos::View<float*> d_inputForY_;
+
+  std::unique_ptr<DctPlanCache> plans_;
 };
 
 }  // namespace gpl

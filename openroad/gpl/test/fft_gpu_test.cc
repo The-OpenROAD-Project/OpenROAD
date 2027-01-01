@@ -594,6 +594,71 @@ TEST(GpuFFTTest, RectangularBins)
   }
 }
 
+// Exercises DctPlanCache reuse and the skipped idct_2d_fft zero-fill across
+// consecutive solves with distinct inputs and rectangular bin aspect ratios.
+TEST(GpuFFTTest, ConsecutiveSolves)
+{
+  struct GridSpec
+  {
+    int nx;
+    int ny;
+    float dx;
+    float dy;
+  };
+  struct Mode
+  {
+    int i;
+    int j;
+  };
+
+  constexpr double pi = std::numbers::pi;
+  const Mode modes[] = {{2, 3}, {5, 1}, {1, 7}};
+
+  for (const GridSpec grid :
+       {GridSpec{16, 16, 1.0f, 2.0f}, GridSpec{32, 32, 1.5f, 1.0f}}) {
+    SCOPED_TRACE(::testing::Message()
+                 << "nx=" << grid.nx << ", ny=" << grid.ny << ", dx=" << grid.dx
+                 << ", dy=" << grid.dy);
+    gpl::FFT fft(grid.nx, grid.ny, grid.dx, grid.dy);
+    ASSERT_STREQ(fft.getBackendName(), "GPU (Kokkos Poisson)");
+
+    for (const Mode m : modes) {
+      SCOPED_TRACE(::testing::Message()
+                   << "mode=(" << m.i << ", " << m.j << ")");
+      const double ax = pi * m.i / grid.nx;
+      const double ay = pi * m.j / grid.ny;
+      const double kx = ax;
+      const double ky = ay * grid.dx / grid.dy;
+      const double amplitude = 1.0 / (kx * kx + ky * ky);
+      const double tol = 1e-3 * amplitude;
+
+      for (int x = 0; x < grid.nx; ++x) {
+        for (int y = 0; y < grid.ny; ++y) {
+          fft.updateDensity(
+              x, y, std::cos(ax * (x + 0.5)) * std::cos(ay * (y + 0.5)));
+        }
+      }
+      fft.doFFT();
+
+      for (int x = 0; x < grid.nx; ++x) {
+        for (int y = 0; y < grid.ny; ++y) {
+          const double cx = std::cos(ax * (x + 0.5));
+          const double sx = std::sin(ax * (x + 0.5));
+          const double cy = std::cos(ay * (y + 0.5));
+          const double sy = std::sin(ay * (y + 0.5));
+          const auto [ex, ey] = fft.getElectroField(x, y);
+          EXPECT_NEAR(fft.getElectroPhi(x, y), amplitude * cx * cy, tol)
+              << "bin " << x << "," << y;
+          EXPECT_NEAR(ex, amplitude * kx * sx * cy, tol)
+              << "bin " << x << "," << y;
+          EXPECT_NEAR(ey, amplitude * ky * cx * sy, tol)
+              << "bin " << x << "," << y;
+        }
+      }
+    }
+  }
+}
+
 // Canonical regen path for the baked references above. DISABLED by default so
 // the test suite never runs it; enable to regenerate after changing a density
 // formula:
