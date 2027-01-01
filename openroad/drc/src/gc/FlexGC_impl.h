@@ -102,6 +102,10 @@ class FlexGCWorker::Impl
   // Adds a net for owner, with what the checks need to know about the owner.
   gcNet* addNet(frBlockObject* owner = nullptr);
   void addMarker(std::unique_ptr<frMarker> in);
+  // Records con as the rule marker violates: its rule type and id.
+  // TODO: temporary. GC returns drc::Violation instead of frMarker from PR 9b
+  // of the DRC separation.
+  static void setConstraint(frMarker& marker, const frConstraint* con);
   void clearMarkers()
   {
     mapMarkers_.clear();

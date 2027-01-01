@@ -16,6 +16,16 @@ cc_library(
     visibility = ["//openroad/drt:__subpackages__"],
 )
 
+# The kinds of design rule. drt's markers store them, so this target depends
+# on nothing else in drc or drt.
+cc_library(
+    name = "rule_type",
+    srcs = ["src/RuleType.cpp"],
+    hdrs = ["include/drc/RuleType.h"],
+    includes = ["include"],
+    visibility = ["//openroad/drt:__subpackages__"],
+)
+
 # FlexGC engine on drt's fr* DB; must not depend on routing/PA/TA/RP.
 cc_library(
     name = "engine",
@@ -46,6 +56,7 @@ cc_library(
     visibility = ["//openroad/drt:__subpackages__"],
     deps = [
         ":owner_info",
+        ":rule_type",
         "//openroad/drt:base_types",
         "//openroad/drt:db",
         "//openroad/odb/src/db",
@@ -64,6 +75,7 @@ cc_library(
     visibility = ["//openroad/drt:__subpackages__"],
     deps = [
         ":engine",
+        ":rule_type",
         "//openroad/drt:base_types",
         "//openroad/drt:db",
         "//openroad/odb/src/db",
