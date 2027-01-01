@@ -1,0 +1,24 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0227] LEF file: Nangate45_io/dummy_pads.lef, created 30 library cells
+[WARNING ORD-0011] Hierarchical flow (-hier) is currently in development and may cause multiple issues. Do not use in production environments.
+[WARNING IFP-0028] Core area lower left (200.000, 200.000) snapped to (200.070, 200.200).
+[INFO IFP-0001] Added 428 rows of 3157 site FreePDK45_38x28_10R_NP_162NW_34O.
+[INFO IFP-0100] Die BBox:  (  0.000  0.000 ) ( 1000.000 1000.000 ) um
+[INFO IFP-0101] Core BBox: ( 200.070 200.200 ) ( 799.900 799.400 ) um
+[INFO IFP-0102] Core area:                       359418.136 um^2
+[INFO IFP-0103] Total instances area:             10501.596 um^2
+[INFO IFP-0104] Effective utilization:                0.029
+[INFO IFP-0105] Number of instances:                      6
+[INFO PAD-0116] Creating terminal for p_in on metal10 at (300.000um, 15.000um) - (345.000um, 99.000um)
+[WARNING PAD-0033] Could not find a block terminal associated with net: "no_port", creating now.
+[INFO PAD-0116] Creating terminal for no_port on metal10 at (500.000um, 15.000um) - (545.000um, 99.000um)
+[INFO PAD-0116] Creating terminal for p_out on metal10 at (400.000um, 15.000um) - (445.000um, 99.000um)
+IO_BOND_u_in/PAD: flat p_in hier p_in
+IO_BOND_u_out/PAD: flat p_out hier p_out
+IO_BOND_u_np/PAD: flat no_port hier no_port
+no_port: flat no_port hier no_port
+[INFO PAD-0116] Creating terminal for p_in on metal10 at (300.000um, 400.000um) - (345.000um, 445.000um)
+BUMP_0_0/PAD: flat p_in hier p_in
+[INFO PAD-0116] Creating terminal for p_out on metal10 at (300.000um, 400.000um) - (345.000um, 445.000um)
+BUMP_0_0/PAD: flat p_out hier p_out
+worst slack max -2.52

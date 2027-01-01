@@ -11,6 +11,7 @@ package(features = ["layering_check"])
 COMPULSORY_TESTS = [
     "45_gcd",
     "diff_spef",
+    "diff_spef_escaped_names",
     "dup_pattern_names",
     "ext_pattern",
     "gcd",
@@ -38,9 +39,6 @@ ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "45_patterns.rules",
         "45_via_resistance.tcl",
@@ -100,6 +98,10 @@ filegroup(
             "diff_spef": [
                 "net_name_consistency.def",
                 "net_name_consistency.v",
+            ],
+            "diff_spef_escaped_names": [
+                "ext_pattern.rules",
+                "gcd.def",
             ],
             "ext_pattern": ["generate_pattern.defok"],
             "gcd": ["ext_pattern.rules"],

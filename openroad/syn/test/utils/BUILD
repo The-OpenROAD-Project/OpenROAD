@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, The OpenROAD Authors
 
-# Unit tests for general-purpose syn data structures.
-
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 package(

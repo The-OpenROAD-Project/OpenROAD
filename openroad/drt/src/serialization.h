@@ -22,7 +22,6 @@
 #include "boost/serialization/unique_ptr.hpp"
 #include "boost/serialization/vector.hpp"
 #include "boost/serialization/weak_ptr.hpp"
-#include "db/drObj/drMarker.h"
 #include "db/drObj/drNet.h"
 #include "db/drObj/drPin.h"
 #include "db/infra/frBox.h"
@@ -444,7 +443,6 @@ void registerTypes(Archive& ar)
   ar.template register_type<drVia>();
   ar.template register_type<drPatchWire>();
 
-  ar.template register_type<drMazeMarker>();
   ar.template register_type<drNet>();
   ar.template register_type<drPin>();
 

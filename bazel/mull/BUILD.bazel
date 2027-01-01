@@ -111,8 +111,6 @@ mull_cc_toolchains(
     plugin_build_setting = ":mull_plugin_build",
 )
 
-# Plain C++ smoke test (zero Mull flags in BUILD; instrumented automatically
-# by //bazel/mull:mull_cc_toolchain under --config=mull).
 cc_library(
     name = "mull_smoke_lib",
     srcs = ["smoke_math.cc"],

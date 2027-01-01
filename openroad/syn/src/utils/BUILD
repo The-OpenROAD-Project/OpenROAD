@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, The OpenROAD Authors
 
-# General-purpose utilities and data structures shared across syn packages.
-
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//test:regression.bzl", "message_srcs")
 

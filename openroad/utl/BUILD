@@ -12,9 +12,7 @@ package(
     features = ["layering_check"],
 )
 
-# TODO: the prometheus target should be broken out, and possibly logger.
-# However, there are cyclic dependencies currently between all these, which
-# need to be taken care of first
+# TODO: Split out prometheus (and possibly logger) once their cyclic deps are resolved.
 cc_library(
     name = "utl",
     srcs = [
@@ -109,7 +107,6 @@ cc_library(
     ],
 )
 
-# The utl module is part of //:openroad_py.
 alias(
     name = "utl_py",
     actual = "//:openroad_py",

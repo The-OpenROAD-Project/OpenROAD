@@ -22,6 +22,7 @@ class frInstBlockage;
 class frInstTerm;
 class frMarker;
 class frNet;
+class frNonDefaultRule;
 class frPatchWire;
 class frPathSeg;
 class frPinFig;
@@ -62,7 +63,6 @@ class frSpacingTablePrlConstraint;
 class frSpacingTableTwConstraint;
 class frTechObject;
 class frViaDef;
-struct RouterConfiguration;
 }  // namespace drt
 
 namespace drc {
@@ -79,6 +79,7 @@ using drt::frInstBlockage;
 using drt::frInstTerm;
 using drt::frMarker;
 using drt::frNet;
+using drt::frNonDefaultRule;
 using drt::frPatchWire;
 using drt::frPathSeg;
 using drt::frPinFig;
@@ -123,9 +124,6 @@ using drt::frSpacingTablePrlConstraint;
 using drt::frSpacingTableTwConstraint;
 using drt::frTechObject;
 using drt::frViaDef;
-
-// Router
-using drt::RouterConfiguration;
 
 // Base types
 using drt::frOrderedIdSet;

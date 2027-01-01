@@ -115,8 +115,7 @@ _merge_files()     splice generated sections into the real source files,
   "cpp_includes": ["odb/dbTypes.h"],// extra headers for the generated .cpp
   "do_not_generate_compare": false, // skip operator==/< (also drops the std::less<> in dbCompare.inc)
   "hash": "0x1234ABCD",             // optional explicit object-type hash (default: FNV-1a of name)
-  "ostream_scope": false,           // wrap operator<< in a named dbOStreamScope
-  "assert_alignment_is_multiple_of": null  // emit a static_assert on alignof (pointer tagging)
+  "ostream_scope": false            // wrap operator<< in a named dbOStreamScope
 }
 ```
 

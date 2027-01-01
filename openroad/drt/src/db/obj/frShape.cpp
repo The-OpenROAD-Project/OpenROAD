@@ -3,15 +3,51 @@
 
 #include "db/obj/frShape.h"
 
+#include <optional>
 #include <tuple>
 
 #include "db/drObj/drShape.h"
+#include "db/drObj/drVia.h"
+#include "db/obj/frBlockObject.h"
 #include "db/obj/frFig.h"
+#include "db/obj/frVia.h"
 #include "db/taObj/taShape.h"
 #include "distributed/frArchive.h"
+#include "frBaseTypes.h"
+#include "odb/geom.h"
 #include "serialization.h"
 
 namespace drt {
+
+std::optional<odb::Point> getOwnershipAnchor(const frBlockObject* obj)
+{
+  switch (obj->typeId()) {
+    case frcVia:
+      return static_cast<const frVia*>(obj)->getOrigin();
+    case frcPatchWire:
+      return static_cast<const frPatchWire*>(obj)->getOrigin();
+    case frcPathSeg: {
+      const auto* ps = static_cast<const frPathSeg*>(obj);
+      if (ps->isApPathSeg()) {
+        return ps->getApLoc();
+      }
+      return std::nullopt;
+    }
+    case drcVia:
+      return static_cast<const drVia*>(obj)->getOrigin();
+    case drcPatchWire:
+      return static_cast<const drPatchWire*>(obj)->getOrigin();
+    case drcPathSeg: {
+      const auto* ps = static_cast<const drPathSeg*>(obj);
+      if (ps->isApPathSeg()) {
+        return ps->getApLoc();
+      }
+      return std::nullopt;
+    }
+    default:
+      return std::nullopt;
+  }
+}
 
 frPathSeg::frPathSeg(const drPathSeg& in)
 {

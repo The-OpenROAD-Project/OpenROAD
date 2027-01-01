@@ -202,6 +202,8 @@ class IRSolver
 
   odb::PtrMap<odb::dbInst, Power> getInstancePower(sta::Scene* corner) const;
   Voltage getPowerNetVoltage(sta::Scene* corner) const;
+  // Warn when a voltage used in the analysis is not the library's
+  void checkLibraryVoltage(sta::Scene* corner, Voltage voltage) const;
 
   std::vector<std::pair<Connection*, Current>> generateCurrentMap(
       sta::Scene* corner) const;

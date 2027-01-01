@@ -5,7 +5,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyArrowStep, boundsEqual, computeBoundsTransforms, computeScaleBar,
          cssColorToHex, escapeMarkup, fittedTileSizeCss, installWheelPanning,
-         isValidHexColor, kArrowStepDefault, kZoomMargin, maxUsefulZoom,
+         isValidHexColor, joinServerPath, kArrowStepDefault, kZoomMargin,
+         maxUsefulZoom,
          MAX_TILE_ZOOM, niceRoundParts, websocketUrlFrom, withBusyCursor }
     from '../../out/ui-utils.js';
 import { isDeviceExactTileSize, TILE_SIZE_CSS, TILE_SIZE_QUANTUM }
@@ -204,6 +205,18 @@ describe('fittedTileSizeCss', () => {
         for (const input of bad) {
             assert.equal(fittedTileSizeCss(input), TILE_SIZE_CSS);
         }
+    });
+});
+
+describe('joinServerPath', () => {
+    it('adds one separator after a directory', () => {
+        assert.equal(joinServerPath('/work', 'a.odb'), '/work/a.odb');
+        assert.equal(joinServerPath('/work', ''), '/work/');
+    });
+
+    it('adds none after the root', () => {
+        assert.equal(joinServerPath('/', 'a.odb'), '/a.odb');
+        assert.equal(joinServerPath('/', ''), '/');
     });
 });
 
