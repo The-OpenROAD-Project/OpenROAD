@@ -19,6 +19,7 @@ import puppeteer from 'puppeteer-core';
 import { writeFileSync, readFileSync, mkdtempSync, mkdirSync } from 'node:fs';
 import { dirname, join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
 import http from 'node:http';
 
@@ -94,23 +95,43 @@ const HARNESS = `<!doctype html><html><head><meta charset="utf-8">
   window.__ready = true;
 </script></body></html>`;
 
-const MIME = {
-  '.js': 'application/javascript',
-  '.html': 'text/html',
-  '.svg': 'image/svg+xml',
-};
+// Keep this allowlist in sync with HARNESS and schematic-widget.js imports.
+const ASSETS = new Map([
+  ['/openroad_skin.svg', { file: join(srcDir, 'openroad_skin.svg'), type: 'image/svg+xml' }],
+  ['/image-export.js', { file: join(srcDir, 'image-export.ts'), type: 'application/javascript', ts: true }],
+  ...[
+    'schematic-widget.js',
+    'timing-widget.js',
+    'ui-utils.js',
+    'coordinates.js',
+    'tile-request.js',
+  ].map((name) => [`/${name}`, { file: join(srcDir, name), type: 'application/javascript' }]),
+]);
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/preview.html' || url === '/') {
-    res.setHeader('Content-Type', 'text/html'); res.end(HARNESS); return;
+    res.setHeader('Content-Type', 'text/html');
+    res.end(HARNESS);
+    return;
+  }
+  const asset = ASSETS.get(url);
+  if (!asset) {
+    res.statusCode = 404;
+    res.end('not found');
+    return;
   }
   try {
-    const ext = url.slice(url.lastIndexOf('.'));
-    res.setHeader('Content-Type', MIME[ext] || 'text/plain');
-    res.end(readFileSync(join(srcDir, url)));
-  } catch (e) { res.statusCode = 404; res.end('not found'); }
+    const body = asset.ts
+      ? stripTypeScriptTypes(readFileSync(asset.file, 'utf8'))
+      : readFileSync(asset.file);
+    res.setHeader('Content-Type', asset.type);
+    res.end(body);
+  } catch {
+    res.statusCode = 404;
+    res.end('not found');
+  }
 });
-await new Promise((r) => server.listen(0, r));
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const port = server.address().port;
 
 const browser = await puppeteer.launch({
@@ -123,7 +144,7 @@ try {
     await page.setViewport({ width: 760, height: 460, deviceScaleFactor: 2 });
     const errs = [];
     page.on('pageerror', (e) => errs.push(e.message));
-    await page.goto(`http://localhost:${port}/preview.html`, { waitUntil: 'load' });
+    await page.goto(`http://127.0.0.1:${port}/preview.html`, { waitUntil: 'load' });
     await page.waitForFunction('window.__ready === true', { timeout: 20000 });
     const svg = await page.evaluate((j) => window.__render(j), sample);
     await new Promise((r) => setTimeout(r, 250));
