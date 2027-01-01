@@ -9,15 +9,15 @@
     "leaflet": "1.9.4",
     "lit": "^3.3.3",
     "netlistsvg": "1.0.2",
-    "three": "0.187.0"
+    "three": "0.188.0"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/leaflet": "1.9.23",
-    "@types/three": "0.187.0",
+    "@types/three": "0.188.0",
     "eslint": "10.17.0",
-    "globals": "17.15.0",
+    "globals": "17.15.1",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.76.0"
+    "typescript-eslint": "8.77.0"
   }
 }
