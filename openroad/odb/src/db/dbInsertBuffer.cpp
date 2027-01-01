@@ -1160,40 +1160,35 @@ void dbInsertBuffer::ensureFlatNetConnection(dbObject* driver, dbObject* load)
       connect(load, new_net);
     }
   }
+}
 
-  // Check if flat net name matches any of hierarchical net names
+void dbInsertBuffer::matchFlatNetName(dbObject* driver, dbObject* load)
+{
   dbNet* flat_net = getNet(driver);
-  if (flat_net) {
-    bool name_match = false;
-    const char* flat_name = flat_net->getConstName();
+  if (flat_net == nullptr) {
+    return;
+  }
 
-    // Efficient check
-    if (dbModNet* mod_net = block_->findModNet(flat_name)) {
-      for (dbITerm* iterm : flat_net->getITerms()) {
-        if (iterm->getModNet() == mod_net) {
-          name_match = true;
-          break;
-        }
-      }
-      if (!name_match) {
-        for (dbBTerm* bterm : flat_net->getBTerms()) {
-          if (bterm->getModNet() == mod_net) {
-            name_match = true;
-            break;
-          }
-        }
+  // The name is already that of a hierarchical net with a pin of the flat
+  // net on it.
+  if (const dbModNet* mod_net = block_->findModNet(flat_net->getConstName())) {
+    for (const dbITerm* iterm : mod_net->getITerms()) {
+      if (iterm->getNet() == flat_net) {
+        return;
       }
     }
-
-    if (!name_match) {
-      // Rename to the modnet name connected to the driver
-      dbModNet* driver_mod_net = getModNet(driver);
-      if (driver_mod_net) {
-        flat_net->rename(driver_mod_net->getHierarchicalName().c_str());
-      } else if (dbModNet* load_mod_net = getModNet(load)) {
-        flat_net->rename(load_mod_net->getHierarchicalName().c_str());
+    for (const dbBTerm* bterm : mod_net->getBTerms()) {
+      if (bterm->getNet() == flat_net) {
+        return;
       }
     }
+  }
+
+  // Rename to the modnet name connected to the driver
+  if (const dbModNet* driver_mod_net = getModNet(driver)) {
+    flat_net->rename(driver_mod_net->getHierarchicalName().c_str());
+  } else if (const dbModNet* load_mod_net = getModNet(load)) {
+    flat_net->rename(load_mod_net->getHierarchicalName().c_str());
   }
 }
 
@@ -1212,7 +1207,8 @@ void dbInsertBuffer::connectSameModule(dbObject* driver, dbObject* load)
     connect(driver, load_net);
   }
   // With no hierarchical net on either pin, the flat net connects them.
-  // ensureFlatNetConnection() makes the hierarchical net of a new flat net.
+  // ensureFlatNetConnection() makes the hierarchical net of a new flat net,
+  // and hierarchicalConnect() that of a flat net that has none.
 }
 
 dbModNet* dbInsertBuffer::ensureModNet(dbObject* obj,
@@ -1378,6 +1374,13 @@ void dbInsertBuffer::connectDifferentModule(dbObject* driver,
     return;
   }
 
+  // A load on the flat net of the driver may already be on the hierarchical
+  // net that the driver reaches in its module: a flat connect puts it there.
+  if (driver_net != nullptr && load_net == driver_net
+      && meetInHierarchy(driver, driver_mod, load, load_mod, lca)) {
+    return;
+  }
+
   // Trace UP from driver to LCA
   dbObject* driver_lca_obj = traceUp(
       driver, driver_mod, lca, dbIoType::OUTPUT, "out", corresponding_flat_net);
@@ -1410,6 +1413,47 @@ void dbInsertBuffer::connectDifferentModule(dbObject* driver,
   connectPeerITerms(lca, lca_modnet, corresponding_flat_net);
 }
 
+odb::PtrSet<dbModNet> dbInsertBuffer::hierNetsAbove(dbModNet* mod_net,
+                                                    const dbModule* mod,
+                                                    const dbModule* ancestor)
+{
+  odb::PtrSet<dbModNet> nets{mod_net};
+  for (; mod != ancestor && !nets.empty();
+       mod = mod->getModInst()->getParent()) {
+    odb::PtrSet<dbModNet> nets_above;
+    for (const dbModNet* net : nets) {
+      for (const dbModBTerm* port : net->getModBTerms()) {
+        const dbModITerm* pin = port->getParentModITerm();
+        if (pin != nullptr && pin->getModNet() != nullptr) {
+          nets_above.insert(pin->getModNet());
+        }
+      }
+    }
+    nets = std::move(nets_above);
+  }
+  return nets;
+}
+
+bool dbInsertBuffer::meetInHierarchy(const dbObject* driver,
+                                     const dbModule* driver_mod,
+                                     const dbObject* load,
+                                     const dbModule* load_mod,
+                                     const dbModule* lca) const
+{
+  dbModNet* driver_mod_net = getModNet(driver);
+  dbModNet* load_mod_net = getModNet(load);
+  if (driver_mod_net == nullptr || load_mod_net == nullptr) {
+    return false;
+  }
+  const odb::PtrSet<dbModNet> driver_nets
+      = hierNetsAbove(driver_mod_net, driver_mod, lca);
+  const odb::PtrSet<dbModNet> load_nets
+      = hierNetsAbove(load_mod_net, load_mod, lca);
+  return std::ranges::any_of(load_nets, [&](dbModNet* mod_net) {
+    return driver_nets.contains(mod_net);
+  });
+}
+
 bool dbInsertBuffer::joinExistingHierNet(dbObject* driver,
                                          dbModule* driver_mod,
                                          dbObject* load,
@@ -1425,23 +1469,9 @@ bool dbInsertBuffer::joinExistingHierNet(dbObject* driver,
     return false;
   }
 
-  // Up from the module of the driver to the LCA.
-  odb::PtrSet<dbModNet> nets{driver_mod_net};
-  for (dbModule* mod = driver_mod; mod != lca;
-       mod = mod->getModInst()->getParent()) {
-    odb::PtrSet<dbModNet> nets_above;
-    for (dbModNet* mod_net : nets) {
-      for (dbModBTerm* port : mod_net->getModBTerms()) {
-        dbModITerm* pin = port->getParentModITerm();
-        if (pin != nullptr && pin->getModNet() != nullptr) {
-          nets_above.insert(pin->getModNet());
-        }
-      }
-    }
-    if (nets_above.empty()) {
-      return false;
-    }
-    nets = std::move(nets_above);
+  odb::PtrSet<dbModNet> nets = hierNetsAbove(driver_mod_net, driver_mod, lca);
+  if (nets.empty()) {
+    return false;
   }
 
   // Down from the LCA toward the module of the load, as far as the net goes.
@@ -1681,6 +1711,14 @@ void dbInsertBuffer::hierarchicalConnect(dbObject* driver,
   }
 
   ensureFlatNetConnection(driver, load);
+
+  // Two pins of one module on a flat net with no hierarchical net there: the
+  // flat net gets one, and its pins in the module join it.
+  if (driver_mod == load_mod && getModNet(driver) == nullptr) {
+    ensureModNet(driver, driver_mod, getNet(driver));
+  }
+
+  matchFlatNetName(driver, load);
 }
 
 dbModule* dbInsertBuffer::validateLoadPinsAndFindLCA(
