@@ -15,6 +15,7 @@
 #include <map>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -33,18 +34,22 @@ namespace gpl {
 
 using utl::GPL;
 
+odb::dbBlock* IoPinBase::block() const
+{
+  return pb_->db()->getChip()->getBlock();
+}
+
 IoPinBase::IoPinBase(const std::vector<ppl::SlotPosition>& slots,
                      PlacerBase* pb,
                      NesterovBaseCommon* nbc,
                      utl::Logger* log)
     : pb_(pb), nbc_(nbc), log_(log)
 {
-  odb::dbBlock* block = pb_->db()->getChip()->getBlock();
-  const int dbu_per_micron = block->getDbUnitsPerMicron();
+  odb::dbBlock* blk = block();
 
   // Keep fixed ports as anchors, as in the sequential flow.
   int already_placed = 0;
-  for (odb::dbBTerm* bterm : block->getBTerms()) {
+  for (odb::dbBTerm* bterm : blk->getBTerms()) {
     const odb::dbPlacementStatus status = bterm->getFirstPinPlacementStatus();
     if (status.isFixed() || bterm->getNet() == nullptr) {
       continue;
@@ -66,9 +71,10 @@ IoPinBase::IoPinBase(const std::vector<ppl::SlotPosition>& slots,
   pin_size_.reserve(bterms_size);
   for (odb::dbBTerm* bterm : bterms_) {
     const odb::Rect bbox = bterm->getBBox();
-    pin_size_.emplace_back(
-        bbox.isInverted() ? dbu_per_micron : std::max<int>(bbox.dx(), 1),
-        bbox.isInverted() ? dbu_per_micron : std::max<int>(bbox.dy(), 1));
+    // Unplaced pins get {0, 0} so updateDb() falls back to the pin layer's
+    // minimum width rather than an oversized 1um placeholder box.
+    pin_size_.emplace_back(bbox.isInverted() ? 0 : std::max<int>(bbox.dx(), 1),
+                           bbox.isInverted() ? 0 : std::max<int>(bbox.dy(), 1));
   }
   refreshGPins();
 
@@ -93,6 +99,7 @@ IoPinBase::IoPinBase(const std::vector<ppl::SlotPosition>& slots,
     pickTopLayerGrid();
   }
 
+  initDieEdges();
   initMirrorPairs();
 
   initSlots(slots);
@@ -127,9 +134,16 @@ IoPinBase::IoPinBase(const std::vector<ppl::SlotPosition>& slots,
 void IoPinBase::refreshGPins()
 {
   gpins_.resize(bterms_.size());
+  std::unordered_set<const GNet*> seen;
+  std::vector<const GNet*> io_nets;
   for (size_t i = 0; i < bterms_.size(); ++i) {
     gpins_[i] = nbc_->dbToNb(bterms_[i]);
+    if (gpins_[i] != nullptr && gpins_[i]->getGNet() != nullptr
+        && seen.insert(gpins_[i]->getGNet()).second) {
+      io_nets.push_back(gpins_[i]->getGNet());
+    }
   }
+  nbc_->setIoHomotopyNets(std::move(io_nets));
 }
 
 void IoPinBase::computeNext()
@@ -146,7 +160,6 @@ void IoPinBase::computeNext()
   if (log_->debugCheck(GPL, "placeIos", 1)) {
     optimum_ = next_;
   }
-
   if (!mirror_pairs_.empty()) {
     separateMirrored(next_);
     applyMirrorConstraints(next_);
@@ -163,10 +176,22 @@ void IoPinBase::commitNext(const int iter)
   std::swap(cur_, next_);
 }
 
+float IoPinBase::boundaryAlphaForOverflow(const float overflow,
+                                          const float target_overflow)
+{
+  const float full_ov = std::max(0.50f, target_overflow);
+  if (full_ov >= 1.0f || overflow <= full_ov) {
+    return 1.0f;
+  }
+  const float spread
+      = std::clamp((1.0f - overflow) / (1.0f - full_ov), 0.0f, 1.0f);
+  return std::max(1e-4f, spread * spread);
+}
+
 void IoPinBase::reportMoves(const int iter) const
 {
-  odb::dbBlock* block = pb_->db()->getChip()->getBlock();
-  auto um = [block](const double dbu) { return block->dbuToMicrons(dbu); };
+  odb::dbBlock* blk = block();
+  auto um = [blk](const double dbu) { return blk->dbuToMicrons(dbu); };
   auto dist = [](const FloatPoint& a, const FloatPoint& b) {
     return std::abs(a.x - b.x) + std::abs(a.y - b.y);
   };
@@ -205,17 +230,33 @@ void IoPinBase::reportMoves(const int iter) const
              um(spacing_max));
 }
 
-void IoPinBase::placeGPins(const Iterate iterate)
+bool IoPinBase::placeGPins(const Iterate iterate,
+                           std::vector<const GNet*>* moved_nets)
 {
-  const std::vector<FloatPoint>& at = iterate == Iterate::kPrev   ? prev_
-                                      : iterate == Iterate::kNext ? next_
-                                                                  : cur_;
+  bool changed = false;
+  if (moved_nets != nullptr) {
+    moved_nets->clear();
+  }
+  const std::vector<FloatPoint>& at = iterate == Iterate::kPrev ? prev_ : cur_;
   for (size_t i = 0; i < gpins_.size(); ++i) {
     if (gpins_[i] != nullptr) {
-      gpins_[i]->setCenterLocation(static_cast<int>(at[i].x),
-                                   static_cast<int>(at[i].y));
+      const int nx = static_cast<int>(at[i].x);
+      const int ny = static_cast<int>(at[i].y);
+      if (gpins_[i]->cx() != nx || gpins_[i]->cy() != ny) {
+        gpins_[i]->setCenterLocation(nx, ny);
+        changed = true;
+        if (moved_nets != nullptr && gpins_[i]->getGNet() != nullptr) {
+          moved_nets->push_back(gpins_[i]->getGNet());
+        }
+      }
     }
   }
+  if (moved_nets != nullptr && moved_nets->size() > 1) {
+    std::ranges::sort(*moved_nets);
+    moved_nets->erase(std::ranges::unique(*moved_nets).begin(),
+                      moved_nets->end());
+  }
+  return changed;
 }
 
 void IoPinBase::saveSnapshot()
@@ -226,15 +267,16 @@ void IoPinBase::saveSnapshot()
 void IoPinBase::revertToSnapshot()
 {
   cur_ = snapshot_;
+  prev_ = snapshot_;
+  next_ = snapshot_;
 }
 
 // A 2D up: region names a position on the define_pin_shape_pattern grid, so
 // the pin must be written on that grid's layer with that grid's pin size.
 void IoPinBase::pickTopLayerGrid()
 {
-  odb::dbBlock* block = pb_->db()->getChip()->getBlock();
   const std::optional<odb::dbBlock::dbBTermTopLayerGrid> grid
-      = block->getBTermTopLayerGrid();
+      = block()->getBTermTopLayerGrid();
   if (!grid.has_value() || grid->layer == nullptr) {
     log_->error(GPL,
                 183,
@@ -295,12 +337,17 @@ FloatPoint IoPinBase::seed(const size_t io_index) const
   int64_t cnt = 0;
   if (gnet != nullptr) {
     for (GPin* gpin : gnet->getGPins()) {
-      const GCell* gc = gpin->getGCell();
-      if (gc != nullptr && gc->isInstance()) {
-        sum_x += gc->cx();
-        sum_y += gc->cy();
-        ++cnt;
+      if (gpin == own) {
+        continue;
       }
+      // Include stdcell, fixed macro (gCell == nullptr), and FIXED IO pins,
+      // skipping only other movable IO pins whose seeds are not finalized yet.
+      if (gpin->isMovableIo()) {
+        continue;
+      }
+      sum_x += gpin->cx();
+      sum_y += gpin->cy();
+      ++cnt;
     }
   }
   const Die& die = pb_->getDie();
@@ -310,54 +357,157 @@ FloatPoint IoPinBase::seed(const size_t io_index) const
   return project(io_index, cx, cy);
 }
 
-bool IoPinBase::rectToPerimSegment(const odb::Rect& r, PerimSegment& seg) const
+void IoPinBase::initDieEdges()
 {
-  const Die& die = pb_->getDie();
-  const float lx = die.dieLx();
-  const float ux = die.dieUx();
-  const float ly = die.dieLy();
-  const float uy = die.dieUy();
+  std::vector<odb::Point> raw = block()->getDieAreaPolygon().getPoints();
+  if (raw.size() >= 2 && raw.front() == raw.back()) {
+    raw.pop_back();
+  }
+  // Drop consecutive duplicates and collinear intermediate vertices.
+  std::vector<odb::Point> pts;
+  for (const odb::Point& p : raw) {
+    if (pts.empty() || pts.back() != p) {
+      pts.push_back(p);
+    }
+  }
+  bool changed = true;
+  while (changed && pts.size() >= 3) {
+    changed = false;
+    std::vector<odb::Point> simplified;
+    const size_t n = pts.size();
+    for (size_t i = 0; i < n; ++i) {
+      const odb::Point& prev = pts[(i + n - 1) % n];
+      const odb::Point& cur = pts[i];
+      const odb::Point& next = pts[(i + 1) % n];
+      const bool collinear = (prev.x() == cur.x() && cur.x() == next.x())
+                             || (prev.y() == cur.y() && cur.y() == next.y());
+      if (collinear) {
+        changed = true;
+      } else {
+        simplified.push_back(cur);
+      }
+    }
+    pts = std::move(simplified);
+  }
 
-  // Pick the edge by proximity, not equality, so rounding cannot flip
-  // left<->right or bottom<->top.
-  if (r.xMin() == r.xMax()) {
-    const float x = r.xMin();
-    seg.edge = (std::abs(x - lx) <= std::abs(x - ux)) ? DieEdge::kLeft
-                                                      : DieEdge::kRight;
-    seg.lo = std::min<float>(r.yMin(), r.yMax());
-    seg.hi = std::max<float>(r.yMin(), r.yMax());
-    return true;
+  // Ensure counter-clockwise traversal around the perimeter.
+  int64_t area2 = 0;
+  for (size_t i = 0; i < pts.size(); ++i) {
+    const odb::Point& a = pts[i];
+    const odb::Point& b = pts[(i + 1) % pts.size()];
+    area2 += static_cast<int64_t>(a.x()) * b.y()
+             - static_cast<int64_t>(b.x()) * a.y();
   }
-  if (r.yMin() == r.yMax()) {
-    const float y = r.yMin();
-    seg.edge = (std::abs(y - ly) <= std::abs(y - uy)) ? DieEdge::kBottom
-                                                      : DieEdge::kTop;
-    seg.lo = std::min<float>(r.xMin(), r.xMax());
-    seg.hi = std::max<float>(r.xMin(), r.xMax());
-    return true;
+  if (area2 < 0) {
+    std::ranges::reverse(pts);
   }
-  return false;
+
+  // For a rectangular die, start at (dieLx, dieLy) so the 4 edges are always
+  // in canonical {bottom, right, top, left} order.
+  is_rect_die_ = (pts.size() == 4);
+  if (is_rect_die_) {
+    const Die& die = pb_->getDie();
+    const odb::Point ll(die.dieLx(), die.dieLy());
+    const auto it = std::ranges::find(pts, ll);
+    if (it != pts.end()) {
+      std::ranges::rotate(pts, it);
+    }
+  }
+
+  edges_.clear();
+  edges_.reserve(pts.size());
+  for (size_t i = 0; i < pts.size(); ++i) {
+    const odb::Point& a = pts[i];
+    const odb::Point& b = pts[(i + 1) % pts.size()];
+    const bool horizontal = (a.y() == b.y());
+    const float fixed
+        = horizontal ? static_cast<float>(a.y()) : static_cast<float>(a.x());
+    const float c0
+        = horizontal ? static_cast<float>(a.x()) : static_cast<float>(a.y());
+    const float c1
+        = horizontal ? static_cast<float>(b.x()) : static_cast<float>(b.y());
+    edges_.push_back({
+        .horizontal = horizontal,
+        .fixed_coord = fixed,
+        .lo = std::min(c0, c1),
+        .hi = std::max(c0, c1),
+        .ring_ascends = (c1 > c0),
+    });
+  }
+  edge_slots_.resize(edges_.size());
+  edge_slot_layers_.resize(edges_.size());
+  ring_begin_.resize(edges_.size(), 0);
+}
+
+std::vector<IoPinBase::PerimSegment> IoPinBase::rectToPerimSegments(
+    const odb::Rect& r) const
+{
+  std::vector<PerimSegment> out;
+  if (r.xMin() != r.xMax() && r.yMin() != r.yMax()) {
+    return out;
+  }
+  const bool is_point = (r.xMin() == r.xMax() && r.yMin() == r.yMax());
+  const bool horizontal = (r.yMin() == r.yMax());
+
+  for (size_t e = 0; e < edges_.size(); ++e) {
+    const PolyEdge& pe = edges_[e];
+    if (!is_point && pe.horizontal != horizontal) {
+      continue;
+    }
+    const float coord = static_cast<float>(pe.horizontal ? r.yMin() : r.xMin());
+    if (std::abs(coord - pe.fixed_coord) > 1.0f) {
+      continue;
+    }
+    const float lo
+        = static_cast<float>(pe.horizontal ? std::min(r.xMin(), r.xMax())
+                                           : std::min(r.yMin(), r.yMax()));
+    const float hi
+        = static_cast<float>(pe.horizontal ? std::max(r.xMin(), r.xMax())
+                                           : std::max(r.yMin(), r.yMax()));
+    const float seg_lo = std::max(lo, pe.lo);
+    const float seg_hi = std::min(hi, pe.hi);
+    if (seg_lo <= seg_hi) {
+      out.push_back({.edge = e, .lo = seg_lo, .hi = seg_hi});
+    }
+  }
+  return out;
 }
 
 std::vector<IoPinBase::PerimSegment> IoPinBase::mirrorSegments(
-    const std::vector<PerimSegment>& segs)
+    const std::vector<PerimSegment>& segs) const
 {
+  const Die& die = pb_->getDie();
   std::vector<PerimSegment> out;
   out.reserve(segs.size());
   for (const PerimSegment& s : segs) {
-    switch (s.edge) {
-      case DieEdge::kLeft:
-        out.push_back({DieEdge::kRight, s.lo, s.hi});
-        break;
-      case DieEdge::kRight:
-        out.push_back({DieEdge::kLeft, s.lo, s.hi});
-        break;
-      case DieEdge::kBottom:
-        out.push_back({DieEdge::kTop, s.lo, s.hi});
-        break;
-      case DieEdge::kTop:
-        out.push_back({DieEdge::kBottom, s.lo, s.hi});
-        break;
+    if (is_rect_die_) {
+      // Canonical order {bottom=0, right=1, top=2, left=3}: opposite is +2
+      // mod 4.
+      out.push_back({.edge = (s.edge + 2) % 4, .lo = s.lo, .hi = s.hi});
+      continue;
+    }
+    const PolyEdge& pe = edges_[s.edge];
+    const float lo_bound = pe.horizontal ? die.dieLy() : die.dieLx();
+    const float hi_bound = pe.horizontal ? die.dieUy() : die.dieUx();
+    float target_coord = 0.0f;
+    if (std::abs(pe.fixed_coord - lo_bound) <= 1.0f) {
+      target_coord = hi_bound;
+    } else if (std::abs(pe.fixed_coord - hi_bound) <= 1.0f) {
+      target_coord = lo_bound;
+    } else {
+      continue;
+    }
+    for (size_t e = 0; e < edges_.size(); ++e) {
+      const PolyEdge& opp = edges_[e];
+      if (opp.horizontal != pe.horizontal
+          || std::abs(opp.fixed_coord - target_coord) > 1.0f) {
+        continue;
+      }
+      const float seg_lo = std::max(s.lo, opp.lo);
+      const float seg_hi = std::min(s.hi, opp.hi);
+      if (seg_lo <= seg_hi) {
+        out.push_back({.edge = e, .lo = seg_lo, .hi = seg_hi});
+      }
     }
   }
   return out;
@@ -394,24 +544,22 @@ void IoPinBase::initConstraints()
     return;
   }
 
-  odb::dbBlock* block = pb_->db()->getChip()->getBlock();
-  const Die& die = pb_->getDie();
+  odb::dbBlock* blk = block();
 
-  const bool has_blocked = !block->getBlockedRegionsForPins().empty();
-  std::vector<std::vector<std::pair<float, float>>> blocked(4);
-  for (const odb::Rect& r : block->getBlockedRegionsForPins()) {
-    PerimSegment seg;
-    if (rectToPerimSegment(r, seg)) {
-      blocked[static_cast<int>(seg.edge)].emplace_back(seg.lo, seg.hi);
+  const bool has_blocked = !blk->getBlockedRegionsForPins().empty();
+  std::vector<std::vector<std::pair<float, float>>> blocked(edges_.size());
+  for (const odb::Rect& r : blk->getBlockedRegionsForPins()) {
+    for (const PerimSegment& seg : rectToPerimSegments(r)) {
+      blocked[seg.edge].emplace_back(seg.lo, seg.hi);
     }
   }
 
-  auto addFreeEdge = [&](DieEdge edge, float span_lo, float span_hi) {
-    if (edge_slots_[static_cast<size_t>(edge)].empty()) {
+  auto addFreeEdge = [&](const size_t edge, float span_lo, float span_hi) {
+    if (edge_slots_[edge].empty()) {
       return;
     }
-    auto& blk = blocked[static_cast<int>(edge)];
-    std::sort(blk.begin(), blk.end());
+    auto& blk = blocked[edge];
+    std::ranges::sort(blk);
     float cursor = span_lo;
     for (const auto& [b_lo, b_hi] : blk) {
       const float lo = std::max(span_lo, b_lo);
@@ -420,18 +568,17 @@ void IoPinBase::initConstraints()
         continue;
       }
       if (lo > cursor) {
-        free_segments_.push_back({edge, cursor, lo});
+        free_segments_.push_back({.edge = edge, .lo = cursor, .hi = lo});
       }
       cursor = std::max(cursor, hi);
     }
     if (cursor < span_hi) {
-      free_segments_.push_back({edge, cursor, span_hi});
+      free_segments_.push_back({.edge = edge, .lo = cursor, .hi = span_hi});
     }
   };
-  addFreeEdge(DieEdge::kLeft, die.dieLy(), die.dieUy());
-  addFreeEdge(DieEdge::kRight, die.dieLy(), die.dieUy());
-  addFreeEdge(DieEdge::kBottom, die.dieLx(), die.dieUx());
-  addFreeEdge(DieEdge::kTop, die.dieLx(), die.dieUx());
+  for (size_t e = 0; e < edges_.size(); ++e) {
+    addFreeEdge(e, edges_[e].lo, edges_[e].hi);
+  }
 
   bool any_perimeter_pin = false;
   for (size_t i = 0; i < bterms_.size(); ++i) {
@@ -456,19 +603,18 @@ void IoPinBase::initConstraints()
     if (!constraint_region.has_value() || bterms_[i]->isMirrored()) {
       continue;
     }
-    PerimSegment seg;
-    if (rectToPerimSegment(constraint_region.value(), seg)) {
-      constraint_segments_[i] = intersectSegments({seg}, free_segments_);
-      if (constraint_segments_[i].empty()) {
-        log_->error(GPL,
-                    175,
-                    "Concurrent IO placement: the constraint region of pin {} "
-                    "is entirely excluded from IO pin placement, so the pin "
-                    "has no legal position.",
-                    bterms_[i]->getConstName());
-      }
-      ++constrained;
+    const std::vector<PerimSegment> segs
+        = rectToPerimSegments(constraint_region.value());
+    constraint_segments_[i] = intersectSegments(segs, free_segments_);
+    if (constraint_segments_[i].empty()) {
+      log_->error(GPL,
+                  175,
+                  "Concurrent IO placement: the constraint region of pin {} "
+                  "is entirely excluded from IO pin placement, so the pin "
+                  "has no legal position.",
+                  bterms_[i]->getConstName());
     }
+    ++constrained;
   }
 
   // ppl treats mirroring as a hard constraint, so restrict the master locus
@@ -506,18 +652,11 @@ FloatPoint IoPinBase::projectOntoSegment(const PerimSegment& seg,
                                          float x,
                                          float y) const
 {
-  const Die& die = pb_->getDie();
-  switch (seg.edge) {
-    case DieEdge::kLeft:
-      return FloatPoint(die.dieLx(), std::min(std::max(y, seg.lo), seg.hi));
-    case DieEdge::kRight:
-      return FloatPoint(die.dieUx(), std::min(std::max(y, seg.lo), seg.hi));
-    case DieEdge::kBottom:
-      return FloatPoint(std::min(std::max(x, seg.lo), seg.hi), die.dieLy());
-    case DieEdge::kTop:
-      return FloatPoint(std::min(std::max(x, seg.lo), seg.hi), die.dieUy());
+  const PolyEdge& pe = edges_[seg.edge];
+  if (pe.horizontal) {
+    return FloatPoint(std::clamp(x, seg.lo, seg.hi), pe.fixed_coord);
   }
-  return FloatPoint(x, y);
+  return FloatPoint(pe.fixed_coord, std::clamp(y, seg.lo, seg.hi));
 }
 
 const IoPinBase::PerimSegment* IoPinBase::nearestSegment(
@@ -673,9 +812,7 @@ FloatPoint IoPinBase::optimum(size_t io_index, const FloatPoint& cur) const
   return best;
 }
 
-IoPinBase::DieEdge IoPinBase::edgeOnLocus(size_t io_index,
-                                          float x,
-                                          float y) const
+size_t IoPinBase::edgeOnLocus(size_t io_index, float x, float y) const
 {
   return nearestSegment(locus(io_index), x, y, nullptr)->edge;
 }
@@ -685,20 +822,18 @@ IoPinBase::DieEdge IoPinBase::edgeOnLocus(size_t io_index,
 FloatPoint IoPinBase::mirrorOf(size_t master_io, const FloatPoint& p) const
 {
   const Die& die = pb_->getDie();
+  const PolyEdge& pe = edges_[edgeOnLocus(master_io, p.x, p.y)];
   FloatPoint r = p;
-  switch (edgeOnLocus(master_io, p.x, p.y)) {
-    case DieEdge::kLeft:
-      r.x = die.dieUx();
-      break;
-    case DieEdge::kRight:
-      r.x = die.dieLx();
-      break;
-    case DieEdge::kBottom:
-      r.y = die.dieUy();
-      break;
-    case DieEdge::kTop:
-      r.y = die.dieLy();
-      break;
+  if (pe.horizontal) {
+    r.y = (std::abs(pe.fixed_coord - die.dieLy())
+           <= std::abs(pe.fixed_coord - die.dieUy()))
+              ? die.dieUy()
+              : die.dieLy();
+  } else {
+    r.x = (std::abs(pe.fixed_coord - die.dieLx())
+           <= std::abs(pe.fixed_coord - die.dieUx()))
+              ? die.dieUx()
+              : die.dieLx();
   }
   return r;
 }
@@ -811,29 +946,66 @@ std::vector<float> fitSpacing(const std::vector<std::pair<float, size_t>>& pins,
   return z;
 }
 
+std::optional<size_t> IoPinBase::matchPolygonEdge(
+    const odb::Point& pos,
+    const odb::dbTechLayer* layer) const
+{
+  const bool preferred_hor
+      = layer->getDirection() == odb::dbTechLayerDir::VERTICAL;
+  for (const bool check_dir : {true, false}) {
+    for (size_t e = 0; e < edges_.size(); ++e) {
+      const PolyEdge& pe = edges_[e];
+      if (check_dir && pe.horizontal != preferred_hor) {
+        continue;
+      }
+      const float fixed_pos = pe.horizontal ? static_cast<float>(pos.y())
+                                            : static_cast<float>(pos.x());
+      const float along_pos = pe.horizontal ? static_cast<float>(pos.x())
+                                            : static_cast<float>(pos.y());
+      if (std::abs(fixed_pos - pe.fixed_coord) <= 1.0f
+          && along_pos >= pe.lo - 1.0f && along_pos <= pe.hi + 1.0f) {
+        return e;
+      }
+    }
+  }
+  return std::nullopt;
+}
+
 void IoPinBase::initSlots(const std::vector<ppl::SlotPosition>& slots)
 {
   odb::dbTech* tech = pb_->db()->getTech();
-  std::array<std::vector<std::pair<float, odb::dbTechLayer*>>, 4> edge_slots;
-  // Maps ppl::Edge, in its order top, bottom, left, right, to DieEdge.
-  constexpr std::array<DieEdge, 4> kFromPpl
-      = {DieEdge::kTop, DieEdge::kBottom, DieEdge::kLeft, DieEdge::kRight};
+  std::vector<std::vector<std::pair<float, odb::dbTechLayer*>>> edge_slots(
+      edges_.size());
+  // Maps ppl::Edge (top, bottom, left, right) to canonical rectangle indices
+  // {bottom=0, right=1, top=2, left=3}.
+  constexpr std::array<size_t, 4> kFromPpl = {2, 0, 3, 1};
+
   for (const ppl::SlotPosition& slot : slots) {
-    // Skip blocked slots, and top-layer and polygon slots, which are not on a
-    // die edge.
-    if (slot.blocked || slot.edge == ppl::Edge::invalid
-        || slot.edge == ppl::Edge::polygonEdge) {
+    // Skip blocked slots and top-layer slots (Edge::invalid), which are not on
+    // a die perimeter edge.
+    if (slot.blocked || slot.edge == ppl::Edge::invalid) {
       continue;
     }
-    const DieEdge edge = kFromPpl[static_cast<size_t>(slot.edge)];
-    edge_slots[static_cast<size_t>(edge)].emplace_back(
-        isHorizontalEdge(edge) ? slot.pos.x() : slot.pos.y(),
-        tech->findRoutingLayer(slot.layer));
+    odb::dbTechLayer* layer = tech->findRoutingLayer(slot.layer);
+    if (layer == nullptr) {
+      continue;
+    }
+    std::optional<size_t> edge;
+    if (is_rect_die_ && slot.edge != ppl::Edge::polygonEdge) {
+      edge = kFromPpl[static_cast<size_t>(slot.edge)];
+    } else {
+      edge = matchPolygonEdge(slot.pos, layer);
+    }
+    if (!edge.has_value()) {
+      continue;
+    }
+    const size_t e = *edge;
+    edge_slots[e].emplace_back(
+        isHorizontalEdge(e) ? slot.pos.x() : slot.pos.y(), layer);
   }
 
   slot_ring_.clear();
-  for (const DieEdge edge : kRingOrder) {
-    const size_t e = static_cast<size_t>(edge);
+  for (size_t e = 0; e < edges_.size(); ++e) {
     std::ranges::sort(edge_slots[e]);
     std::vector<float>& edge_slot_pos = edge_slots_[e];
     edge_slot_pos.clear();
@@ -844,43 +1016,67 @@ void IoPinBase::initSlots(const std::vector<ppl::SlotPosition>& slots)
     }
     ring_begin_[e] = slot_ring_.size();
     for (size_t k = 0; k < edge_slot_pos.size(); ++k) {
-      slot_ring_.push_back(
-          {edge,
-           edge_slot_pos[ringAscends(edge) ? k
-                                           : edge_slot_pos.size() - 1 - k]});
+      slot_ring_.push_back({
+          .edge = e,
+          .pos
+          = edge_slot_pos[ringAscends(e) ? k : edge_slot_pos.size() - 1 - k],
+      });
     }
   }
 
   // Slots free on both opposite edges, the only ones a mirrored pair can use.
-  for (const bool horizontal : {false, true}) {
-    const auto& a = edge_slots_[static_cast<size_t>(
-        horizontal ? DieEdge::kBottom : DieEdge::kLeft)];
-    const auto& b = edge_slots_[static_cast<size_t>(
-        horizontal ? DieEdge::kTop : DieEdge::kRight)];
-    axis_slots_[horizontal].clear();
-    std::ranges::set_intersection(
-        a, b, std::back_inserter(axis_slots_[horizontal]));
+  axis_slots_[0].clear();
+  axis_slots_[1].clear();
+  if (is_rect_die_) {
+    for (const bool horizontal : {false, true}) {
+      const auto& a = edge_slots_[horizontal ? 0 : 3];
+      const auto& b = edge_slots_[horizontal ? 2 : 1];
+      std::ranges::set_intersection(
+          a, b, std::back_inserter(axis_slots_[horizontal]));
+    }
+  } else {
+    const Die& die = pb_->getDie();
+    for (const bool horizontal : {false, true}) {
+      const float lo_bound = horizontal ? die.dieLy() : die.dieLx();
+      const float hi_bound = horizontal ? die.dieUy() : die.dieUx();
+      std::vector<float> lo_slots;
+      std::vector<float> hi_slots;
+      for (size_t e = 0; e < edges_.size(); ++e) {
+        if (edges_[e].horizontal != horizontal) {
+          continue;
+        }
+        if (std::abs(edges_[e].fixed_coord - lo_bound) <= 1.0f) {
+          lo_slots.insert(
+              lo_slots.end(), edge_slots_[e].begin(), edge_slots_[e].end());
+        } else if (std::abs(edges_[e].fixed_coord - hi_bound) <= 1.0f) {
+          hi_slots.insert(
+              hi_slots.end(), edge_slots_[e].begin(), edge_slots_[e].end());
+        }
+      }
+      std::ranges::sort(lo_slots);
+      std::ranges::sort(hi_slots);
+      std::ranges::set_intersection(
+          lo_slots, hi_slots, std::back_inserter(axis_slots_[horizontal]));
+    }
   }
 }
 
-odb::dbTechLayer* IoPinBase::pinLayer(const DieEdge edge,
+odb::dbTechLayer* IoPinBase::pinLayer(const size_t edge,
                                       const float pos,
                                       const int nth) const
 {
-  const size_t e = static_cast<size_t>(edge);
-  const std::vector<float>& slots = edge_slots_[e];
+  const std::vector<float>& slots = edge_slots_[edge];
   const float slot = slots[std::lround(slotIndexAt(slots, pos))];
   const auto first = std::ranges::lower_bound(slots, slot) - slots.begin();
   const auto last = std::ranges::upper_bound(slots, slot) - slots.begin() - 1;
-  return edge_slot_layers_[e][std::min<ptrdiff_t>(first + nth, last)];
+  return edge_slot_layers_[edge][std::min<ptrdiff_t>(first + nth, last)];
 }
 
-float IoPinBase::ringIndexAt(const DieEdge edge, const float pos) const
+float IoPinBase::ringIndexAt(const size_t edge, const float pos) const
 {
-  const size_t e = static_cast<size_t>(edge);
-  const std::vector<float>& slots = edge_slots_[e];
+  const std::vector<float>& slots = edge_slots_[edge];
   const float k = slotIndexAt(slots, pos);
-  return ring_begin_[e] + (ringAscends(edge) ? k : slots.size() - 1 - k);
+  return ring_begin_[edge] + (ringAscends(edge) ? k : slots.size() - 1 - k);
 }
 
 FloatPoint IoPinBase::ringPointAt(const std::vector<RingSlot>& ring,
@@ -917,8 +1113,8 @@ void IoPinBase::separate(std::vector<FloatPoint>& coordi) const
       continue;
     }
     const FloatPoint& p = coordi[i];
-    const DieEdge edge = edgeOnLocus(i, p.x, p.y);
-    if (!edge_slots_[static_cast<size_t>(edge)].empty()) {
+    const size_t edge = edgeOnLocus(i, p.x, p.y);
+    if (!edge_slots_[edge].empty()) {
       ring_index[i] = ringIndexAt(edge, isHorizontalEdge(edge) ? p.x : p.y);
     }
   }
@@ -926,7 +1122,40 @@ void IoPinBase::separate(std::vector<FloatPoint>& coordi) const
   std::vector<bool> taken(slot_ring_.size(), false);
   for (size_t i = 0; i < bterms_.size(); ++i) {
     if ((isMirrorMaster(i) || isMirrorFollower(i)) && ring_index[i] >= 0) {
-      taken[std::lround(ring_index[i])] = true;
+      size_t idx
+          = std::clamp<size_t>(static_cast<size_t>(std::lround(ring_index[i])),
+                               0,
+                               slot_ring_.size() - 1);
+      // Multiple layers can share a coordinate in slot_ring_; scan both
+      // directions within the equal-(edge, pos) run to claim an untaken slot.
+      if (taken[idx]) {
+        const RingSlot& target = slot_ring_[idx];
+        bool found = false;
+        for (size_t k = idx; k > 0; --k) {
+          if (slot_ring_[k - 1].edge != target.edge
+              || slot_ring_[k - 1].pos != target.pos) {
+            break;
+          }
+          if (!taken[k - 1]) {
+            idx = k - 1;
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
+          for (size_t k = idx + 1; k < slot_ring_.size(); ++k) {
+            if (slot_ring_[k].edge != target.edge
+                || slot_ring_[k].pos != target.pos) {
+              break;
+            }
+            if (!taken[k]) {
+              idx = k;
+              break;
+            }
+          }
+        }
+      }
+      taken[idx] = true;
     }
   }
   std::vector<float> free_index;
@@ -1016,7 +1245,19 @@ odb::Rect IoPinBase::pinRect(const size_t io_index) const
 {
   const int cx = static_cast<int>(std::lround(cur_[io_index].x));
   const int cy = static_cast<int>(std::lround(cur_[io_index].y));
-  const auto [half_w, half_h] = halfSize(io_index);
+  auto [half_w, half_h] = halfSize(io_index);
+  if (half_w == 0 && half_h == 0 && !isBoxConstrained(io_index)) {
+    const size_t edge = edgeOnLocus(io_index, cx, cy);
+    if (!edge_slots_[edge].empty()) {
+      const odb::dbTechLayer* layer = pinLayer(
+          edge,
+          isHorizontalEdge(edge) ? cur_[io_index].x : cur_[io_index].y,
+          0);
+      const int min_half = static_cast<int>(layer->getWidth()) / 2;
+      half_w = min_half;
+      half_h = min_half;
+    }
+  }
   return {cx - half_w, cy - half_h, cx + half_w, cy + half_h};
 }
 
@@ -1031,21 +1272,8 @@ FloatPoint IoPinBase::target(const size_t io_index) const
 
 void IoPinBase::report(const size_t io_index) const
 {
-  odb::dbBlock* block = pb_->db()->getChip()->getBlock();
-  auto um = [block](const double dbu) { return block->dbuToMicrons(dbu); };
-  auto edgeName = [](const DieEdge edge) {
-    switch (edge) {
-      case DieEdge::kLeft:
-        return "left";
-      case DieEdge::kRight:
-        return "right";
-      case DieEdge::kBottom:
-        return "bottom";
-      case DieEdge::kTop:
-        return "top";
-    }
-    return "";
-  };
+  odb::dbBlock* blk = block();
+  auto um = [blk](const double dbu) { return blk->dbuToMicrons(dbu); };
 
   log_->report("Pin: {}", bterms_[io_index]->getName());
   if (isBoxConstrained(io_index)) {
@@ -1061,11 +1289,23 @@ void IoPinBase::report(const size_t io_index) const
         "  locus   {} perimeter segments{}",
         segs.size(),
         constraint_segments_[io_index].empty() ? "" : " (constrained)");
+    constexpr std::array<const char*, 4> kRectEdgeNames
+        = {"bottom", "right", "top", "left"};
     for (const PerimSegment& seg : segs) {
-      log_->report("          {} {:.4f} - {:.4f} um",
-                   edgeName(seg.edge),
-                   um(seg.lo),
-                   um(seg.hi));
+      if (is_rect_die_) {
+        log_->report("          {} {:.4f} - {:.4f} um",
+                     kRectEdgeNames[seg.edge],
+                     um(seg.lo),
+                     um(seg.hi));
+      } else {
+        const PolyEdge& pe = edges_[seg.edge];
+        log_->report("          edge {} ({}={:.4f} um) {:.4f} - {:.4f} um",
+                     seg.edge,
+                     pe.horizontal ? "y" : "x",
+                     um(pe.fixed_coord),
+                     um(seg.lo),
+                     um(seg.hi));
+      }
     }
   }
   if (isMirrorMaster(io_index)) {
@@ -1104,7 +1344,7 @@ void IoPinBase::report(const size_t io_index) const
 
 void IoPinBase::updateDb()
 {
-  std::map<std::pair<DieEdge, int>, int> pins_at;
+  std::map<std::pair<size_t, int>, int> pins_at;
   for (size_t i = 0; i < bterms_.size(); ++i) {
     odb::dbBTerm* bterm = bterms_[i];
     // Round, not truncate, so a pin a hair below its slot stays on the track.
@@ -1114,7 +1354,7 @@ void IoPinBase::updateDb()
 
     odb::dbTechLayer* layer = top_layer_;
     if (!isBoxConstrained(i)) {
-      const DieEdge edge = edgeOnLocus(i, cx, cy);
+      const size_t edge = edgeOnLocus(i, cx, cy);
       const bool horizontal = isHorizontalEdge(edge);
       // Multiple pins can share same slot coordinate with different layers.
       const int nth = pins_at[{edge, horizontal ? cx : cy}]++;

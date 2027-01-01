@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -28,6 +29,14 @@
 namespace gpl {
 
 using T = Eigen::Triplet<float>;
+
+// Only movable IO port pins are excluded from the initial B2B solve;
+// fixed ports (LOCKED/FIRM/COVER) keep anchoring cells here.
+static bool isMovableIoPin(const Pin* pin, bool place_ios_mode)
+{
+  return place_ios_mode && pin->isBTerm()
+         && !pin->getDbBTerm()->getFirstPinPlacementStatus().isFixed();
+}
 
 InitialPlaceVars::InitialPlaceVars(const PlaceOptions& options,
                                    const bool debug)
@@ -72,6 +81,11 @@ void InitialPlace::doConjugateGradientPlace(int threads)
 
   // set ExtId for idx reference // easy recovery
   setPlaceInstExtId();
+
+  // Regularize any connected component that has no fixed anchor on solved nets
+  // (e.g. under -place_ios on unanchored logic/clock islands), so its B2B
+  // Laplacian is SPD instead of drifting along the constant nullspace.
+  markUnanchoredComponents();
 
   if (graphics_enabled) {
     gif_key_ = graphics_->gifStart("initPlacement.gif");
@@ -129,6 +143,64 @@ void InitialPlace::doConjugateGradientPlace(int threads)
     graphics_->gifEnd(gif_key_);
     graphics_->setDebugOn(false);
     graphics_->cellPlot(false);
+  }
+}
+
+void InitialPlace::markUnanchoredComponents()
+{
+  const size_t place_cnt = pbc_->placeInsts().size();
+  inst_needs_center_reg_.assign(place_cnt, false);
+  if (!ipVars_.placeIosMode || place_cnt == 0) {
+    return;
+  }
+
+  std::vector<int> parent(place_cnt);
+  std::iota(parent.begin(), parent.end(), 0);
+  auto find_root = [&parent](int x) {
+    while (parent[x] != x) {
+      parent[x] = parent[parent[x]];
+      x = parent[x];
+    }
+    return x;
+  };
+
+  std::vector<bool> anchored(place_cnt, false);
+  for (const auto& net : pbc_->getNets()) {
+    const auto& pins = net->getPins();
+    if (pins.size() <= 1 || pins.size() >= ipVars_.maxFanout) {
+      continue;
+    }
+    bool has_fixed = false;
+    int first_mov = -1;
+    for (const Pin* pin : pins) {
+      if (isMovableIoPin(pin, ipVars_.placeIosMode)) {
+        continue;
+      }
+      if (pin->isPlaceInstConnected() && !pin->getInstance()->isLocked()) {
+        const int idx = pin->getInstance()->getExtId();
+        if (first_mov < 0) {
+          first_mov = idx;
+        } else {
+          const int ra = find_root(first_mov);
+          const int rb = find_root(idx);
+          if (ra != rb) {
+            parent[rb] = ra;
+            if (anchored[rb]) {
+              anchored[ra] = true;
+            }
+          }
+        }
+      } else {
+        has_fixed = true;
+      }
+    }
+    if (has_fixed && first_mov >= 0) {
+      anchored[find_root(first_mov)] = true;
+    }
+  }
+
+  for (size_t i = 0; i < place_cnt; ++i) {
+    inst_needs_center_reg_[i] = !anchored[find_root(static_cast<int>(i))];
   }
 }
 
@@ -206,14 +278,6 @@ void InitialPlace::setPlaceInstExtId()
   for (auto& inst : pbc_->placeInsts()) {
     inst->setExtId(&inst - pbc_->placeInsts().data());
   }
-}
-
-// Only movable IO port pins are excluded from the initial B2B solve;
-// fixed ports (LOCKED/FIRM/COVER) keep anchoring cells here.
-static bool isMovableIoPin(const Pin* pin, bool place_ios_mode)
-{
-  return place_ios_mode && pin->isBTerm()
-         && !pin->getDbBTerm()->getFirstPinPlacementStatus().isFixed();
 }
 
 namespace {
@@ -417,7 +481,11 @@ void InitialPlace::createSparseMatrix(const KokkosContext& kokkos_ctx)
 
   // listX/listY hold Eigen triplets (row, col, val) for SparseMatrix assembly.
   std::vector<T> listX, listY;
-  // Initialize coordinate/RHS vectors and pin locked instances.
+  const int core_cx = pbc_->getDie().coreCx();
+  const int core_cy = pbc_->getDie().coreCy();
+  constexpr float kCenterAnchorWeight = 1e-4f;
+
+  // Initialize coordinate/RHS vectors and pin locked/unanchored instances.
   for (auto& inst : pbc_->placeInsts()) {
     int idx = inst->getExtId();
     instLocVecX_(idx) = inst->cx();
@@ -428,6 +496,17 @@ void InitialPlace::createSparseMatrix(const KokkosContext& kokkos_ctx)
       listY.emplace_back(idx, idx, 1.0f);
       fixedInstForceVecX_(idx) = inst->cx();
       fixedInstForceVecY_(idx) = inst->cy();
+    } else if (inst_needs_center_reg_[idx]) {
+      int anchor_x = core_cx;
+      int anchor_y = core_cy;
+      if (const auto region_box = getRegionBox(inst->dbInst())) {
+        anchor_x = region_box->xMax() - region_box->dx() / 2;
+        anchor_y = region_box->yMax() - region_box->dy() / 2;
+      }
+      listX.emplace_back(idx, idx, kCenterAnchorWeight);
+      listY.emplace_back(idx, idx, kCenterAnchorWeight);
+      fixedInstForceVecX_(idx) = kCenterAnchorWeight * anchor_x;
+      fixedInstForceVecY_(idx) = kCenterAnchorWeight * anchor_y;
     }
   }
 
