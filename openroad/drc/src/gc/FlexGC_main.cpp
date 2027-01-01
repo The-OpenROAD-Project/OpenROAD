@@ -1411,6 +1411,9 @@ void FlexGCWorker::Impl::checkMetalCornerSpacing_main(
 
 void FlexGCWorker::Impl::checkMetalCornerSpacing_main(gcCorner* corner)
 {
+  if (options_.isSkipped(RuleType::kLef58CornerSpacing)) {
+    return;
+  }
   auto layerNum = corner->getPrevEdge()->getLayerNum();
   frCoord maxSpcValX, maxSpcValY;
   checkMetalCornerSpacing_getMaxSpcVal(layerNum, maxSpcValX, maxSpcValY);
@@ -1432,37 +1435,25 @@ void FlexGCWorker::Impl::checkMetalCornerSpacing_main(gcCorner* corner)
 
 void FlexGCWorker::Impl::checkMetalCornerSpacing()
 {
-  const bool check_corner_spacing
-      = !options_.isSkipped(RuleType::kLef58CornerSpacing);
-  const bool check_width_table_orth
-      = !options_.isSkipped(RuleType::kLef58WidthTableOrth);
-  if (!check_corner_spacing && !check_width_table_orth) {
-    return;
-  }
   if (targetNet_) {
     // layer --> net --> polygon --> corner
     for (int i = std::max(getTech()->getBottomLayerNum(), minLayerNum_);
          i <= std::min(getTech()->getTopLayerNum(), maxLayerNum_);
          i++) {
       auto currLayer = getTech()->getLayer(i);
-      const bool has_corner_spacing
-          = check_corner_spacing
-            && currLayer->hasLef58CornerSpacingConstraint();
-      const bool has_width_table_orth
-          = check_width_table_orth
-            && currLayer->getWidthTblOrthCon() != nullptr;
       if (currLayer->getType() != dbTechLayerType::ROUTING
-          || (!has_corner_spacing && !has_width_table_orth)) {
+          || (!currLayer->hasLef58CornerSpacingConstraint()
+              && currLayer->getWidthTblOrthCon() == nullptr)) {
         continue;
       }
       for (auto& pin : targetNet_->getPins(i)) {
         for (auto& corners : pin->getPolygonCorners()) {
           for (auto& corner : corners) {
             // LEF58 corner spacing
-            if (has_corner_spacing) {
+            if (currLayer->hasLef58CornerSpacingConstraint()) {
               checkMetalCornerSpacing_main(corner.get());
             }
-            if (has_width_table_orth) {
+            if (currLayer->getWidthTblOrthCon()) {
               checkWidthTableOrth(corner.get());
             }
           }
@@ -1475,14 +1466,9 @@ void FlexGCWorker::Impl::checkMetalCornerSpacing()
          i <= std::min(getTech()->getTopLayerNum(), maxLayerNum_);
          i++) {
       auto currLayer = getTech()->getLayer(i);
-      const bool has_corner_spacing
-          = check_corner_spacing
-            && currLayer->hasLef58CornerSpacingConstraint();
-      const bool has_width_table_orth
-          = check_width_table_orth
-            && currLayer->getWidthTblOrthCon() != nullptr;
       if (currLayer->getType() != dbTechLayerType::ROUTING
-          || (!has_corner_spacing && !has_width_table_orth)) {
+          || (!currLayer->hasLef58CornerSpacingConstraint()
+              && currLayer->getWidthTblOrthCon() == nullptr)) {
         continue;
       }
       for (auto& net : getNets()) {
@@ -1490,10 +1476,10 @@ void FlexGCWorker::Impl::checkMetalCornerSpacing()
           for (auto& corners : pin->getPolygonCorners()) {
             for (auto& corner : corners) {
               // LEF58 corner spacing
-              if (has_corner_spacing) {
+              if (currLayer->hasLef58CornerSpacingConstraint()) {
                 checkMetalCornerSpacing_main(corner.get());
               }
-              if (has_width_table_orth) {
+              if (currLayer->getWidthTblOrthCon()) {
                 checkWidthTableOrth(corner.get());
               }
             }
@@ -1552,6 +1538,9 @@ void FlexGCWorker::Impl::checkWidthTableOrth_main(gcCorner* corner1,
 
 void FlexGCWorker::Impl::checkWidthTableOrth(gcCorner* corner)
 {
+  if (options_.isSkipped(RuleType::kLef58WidthTableOrth)) {
+    return;
+  }
   // applied only to inside corners (CONCAVE)
   if (corner->getType() != frCornerTypeEnum::CONCAVE) {
     return;

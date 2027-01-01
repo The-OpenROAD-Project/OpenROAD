@@ -396,9 +396,7 @@ bool FlexPA::genPatternsGC(
   }
 
   drc::FlexGCWorker design_rule_checker(
-      getTech(),
-      logger_,
-      makePAGCOptions(*router_cfg_, /*skip_long_side_eol=*/true));
+      getTech(), logger_, makePAGCOptions(/*skip_long_side_eol=*/true));
 
   frCoord llx = std::numeric_limits<frCoord>::max();
   frCoord lly = std::numeric_limits<frCoord>::max();

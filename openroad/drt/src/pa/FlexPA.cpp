@@ -30,10 +30,13 @@
 #include "distributed/PinAccessJobDescription.h"
 #include "distributed/frArchive.h"
 #include "distributed/paUpdate.h"
+#include "drc/RuleType.h"
 #include "drt-global.h"
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
 #include "gc/FlexGC.h"
+#include "gc/GCOptions.h"
+#include "makeGCOptions.h"
 #include "odb/db.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
@@ -86,6 +89,18 @@ FlexPA::FlexPA(frDesign* in,
 
 // must be out-of-line due to the unique_ptr
 FlexPA::~FlexPA() = default;
+
+drc::GCOptions FlexPA::makePAGCOptions(const bool skip_long_side_eol) const
+{
+  drc::GCOptions options = makeGCOptions(*router_cfg_);
+  options.skip(drc::RuleType::kArea);
+  options.skip(drc::RuleType::kLef58Area);
+  options.skip(drc::RuleType::kLef58CornerSpacing);
+  options.skip(drc::RuleType::kLef58WidthTableOrth);
+  options.skip_rect_min_step = true;
+  options.skip_long_side_eol = skip_long_side_eol;
+  return options;
+}
 
 void FlexPA::setDebug(std::unique_ptr<AbstractPAGraphics> pa_graphics)
 {

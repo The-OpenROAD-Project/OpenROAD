@@ -96,12 +96,6 @@ class AbstractPAGraphics;
 class frViaDef;
 class frInstTerm;
 
-// The DRC engine options for pin access, which skips minimum area, corner
-// spacing, width table orthogonal spacing, rectangle minimum step, and
-// optionally long side end-of-line spacing.
-drc::GCOptions makePAGCOptions(const RouterConfiguration& router_cfg,
-                               bool skip_long_side_eol);
-
 class FlexPA
 {
  public:
@@ -228,6 +222,10 @@ class FlexPA
   // returns false to fall back to row pattern generation.
   bool restoreSwappedInst(frInst* inst);
   frTechObject* getTech() const { return design_->getTech(); }
+  // The DRC engine options for pin access, which skips minimum area, corner
+  // spacing, width table orthogonal spacing, rectangle minimum step, and
+  // optionally long side end-of-line spacing.
+  drc::GCOptions makePAGCOptions(bool skip_long_side_eol) const;
   void setDesign(frDesign* in)
   {
     design_ = in;
