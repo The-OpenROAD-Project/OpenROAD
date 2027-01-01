@@ -25,10 +25,7 @@ from collections import Counter
 DEFAULT_LOG = "bazel-cachelog.json"
 DEFAULT_EXPLAIN = "bazel-cachelog-explain.txt"
 
-# Runner names Bazel reports for a spawn whose outputs were fetched rather
-# than produced.  Every other runner ran the action for real, locally
-# (processwrapper-sandbox, linux-sandbox, local, worker) or on a remote
-# executor (remote).
+# Bazel runner names that indicate cache hits rather than local/remote execution.
 CACHE_RUNNERS = ("disk cache hit", "remote cache hit")
 
 EXPLAIN_LINE = re.compile(r"^Executing action '(?P<action>.*)': (?P<reason>.*)$")
@@ -156,9 +153,9 @@ def summarize_log(path, top):
         "  execution log; the build's 'INFO: N processes:' line counts those too."
     )
 
-    if executed and top != 0:
+    if executed:
         executed.sort(reverse=True)
-        shown = executed if top < 0 else executed[:top]
+        shown = executed[:top] if top > 0 else executed
         print(f"\nSlowest of the {len(executed):,} spawns that ran for real:")
         for wall, mnemonic, name in shown:
             print(f"  {wall:>8.1f}s  {mnemonic:<14} {name}")

@@ -13,18 +13,18 @@
 #include "db/obj/frMarker.h"
 #include "db/obj/frVia.h"
 #include "db/tech/frConstraint.h"
+#include "drcBaseTypes.h"
 #include "drt-global.h"
-#include "frBaseTypes.h"
-#include "frProfileTask.h"
 #include "gc/FlexGC.h"
 #include "gc/FlexGC_impl.h"
+#include "gc/GCOptions.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 
 using odb::dbTechLayerType;
 
-namespace drt {
+namespace drc {
 using LOOKUP_STRATEGY = odb::dbTechLayerCutSpacingTableDefRule::LOOKUP_STRATEGY;
 
 inline frSquaredDistance getC2CDistSquare(
@@ -339,7 +339,7 @@ void FlexGCWorker::Impl::checkLef58CutSpacingTbl_main(
                   gtl::yh(markerRect));
     marker->setBBox(box);
     marker->setLayerNum(layerNum1);
-    marker->setConstraint(con);
+    setConstraint(*marker, con);
     marker->addSrc(net1->getOwner());
     frCoord llx = gtl::xl(*viaRect1);
     frCoord lly = gtl::yl(*viaRect1);
@@ -363,26 +363,30 @@ void FlexGCWorker::Impl::checkLef58CutSpacingTbl_main(
   }
 }
 
+namespace {
+
 inline bool isSupplyVia(gcRect* rect)
 {
-  return rect->isFixed() && rect->hasNet() && rect->getNet()->getFrNet()
-         && rect->getNet()->getFrNet()->getType().isSupply();
+  return rect->isFixed() && rect->hasNet() && rect->getNet()->isSupply()
+         && !rect->getNet()->isPin();
 }
 
-inline bool isSkipVia(gcRect* rect, RouterConfiguration* router_cfg)
+inline bool isSkipVia(gcRect* rect, const GCOptions& options)
 {
-  return rect->getLayerNum() == router_cfg->GC_IGNORE_PDN_LAYER_NUM
+  return rect->getLayerNum() == options.ignore_pdn_layer_num
          && isSupplyVia(rect);
 }
 
-inline bool isFixedVia(gcRect* rect, RouterConfiguration* router_cfg)
+inline bool isFixedVia(gcRect* rect, const GCOptions& options)
 {
-  if (rect->getLayerNum() == router_cfg->REPAIR_PDN_LAYER_NUM
+  if (rect->getLayerNum() == options.repair_pdn_layer_num
       && isSupplyVia(rect)) {
     return false;
   }
   return rect->isFixed();
 }
+
+}  // namespace
 
 void FlexGCWorker::Impl::checkLef58CutSpacingTbl(
     gcRect* viaRect,
@@ -399,7 +403,7 @@ void FlexGCWorker::Impl::checkLef58CutSpacingTbl(
   }
 
   auto dbRule = con->getODBRule();
-  if (isSkipVia(viaRect, router_cfg_)) {
+  if (isSkipVia(viaRect, options_)) {
     return;
   }
 
@@ -436,13 +440,13 @@ void FlexGCWorker::Impl::checkLef58CutSpacingTbl(
   auto& workerRegionQuery = getWorkerRegionQuery();
   workerRegionQuery.queryMaxRectangle(queryBox, queryLayerNum, results);
   for (auto& [box, ptr] : results) {
-    if (isFixedVia(ptr, router_cfg_) && isFixedVia(viaRect, router_cfg_)) {
+    if (isFixedVia(ptr, options_) && isFixedVia(viaRect, options_)) {
       continue;
     }
     if (ptr->getPin() == viaRect->getPin()) {
       continue;
     }
-    if (isSkipVia(ptr, router_cfg_)) {
+    if (isSkipVia(ptr, options_)) {
       continue;
     }
     if (isUpperVia) {
@@ -456,7 +460,7 @@ void FlexGCWorker::Impl::checKeepOutZone_main(gcRect* rect,
                                               frLef58KeepOutZoneConstraint* con)
 {
   auto layer = getTech()->getLayer(rect->getLayerNum());
-  if (isSkipVia(rect, router_cfg_)) {
+  if (isSkipVia(rect, options_)) {
     return;
   }
   auto dbRule = con->getODBRule();
@@ -506,13 +510,13 @@ void FlexGCWorker::Impl::checKeepOutZone_main(gcRect* rect,
     allResults.insert(allResults.end(), results.begin(), results.end());
   }
   for (auto& [box, ptr] : allResults) {
-    if (isFixedVia(ptr, router_cfg_) && isFixedVia(rect, router_cfg_)) {
+    if (isFixedVia(ptr, options_) && isFixedVia(rect, options_)) {
       continue;
     }
     if (ptr->getPin() == rect->getPin()) {
       continue;
     }
-    if (isSkipVia(ptr, router_cfg_)) {
+    if (isSkipVia(ptr, options_)) {
       continue;
     }
     auto via2CutClass = layer->getCutClass(ptr->width(), ptr->length());
@@ -535,7 +539,7 @@ void FlexGCWorker::Impl::checKeepOutZone_main(gcRect* rect,
     auto marker = std::make_unique<frMarker>();
     marker->setBBox(markerBox);
     marker->setLayerNum(layer->getLayerNum());
-    marker->setConstraint(con);
+    setConstraint(*marker, con);
     marker->addSrc(ptr->getNet()->getOwner());
     marker->addAggressor(
         ptr->getNet()->getOwner(),
@@ -550,7 +554,7 @@ void FlexGCWorker::Impl::checKeepOutZone_main(gcRect* rect,
 
 void FlexGCWorker::Impl::checkMetalWidthViaTable_main(gcRect* rect)
 {
-  if (rect->getLayerNum() > router_cfg_->TOP_ROUTING_LAYER) {
+  if (rect->getLayerNum() > options_.top_routing_layer) {
     return;
   }
   for (auto con : getTech()
@@ -613,7 +617,7 @@ void FlexGCWorker::Impl::checkMetalWidthViaTable_main(gcRect* rect)
     auto marker = std::make_unique<frMarker>();
     marker->setBBox(markerBox);
     marker->setLayerNum(rect->getLayerNum());
-    marker->setConstraint(con);
+    setConstraint(*marker, con);
     marker->addSrc(net1->getOwner());
     frCoord llx = gtl::xl(*above_rect);
     frCoord lly = gtl::yl(*above_rect);
@@ -670,8 +674,7 @@ void FlexGCWorker::Impl::checkMetalWidthViaTable()
       }
       for (auto& net : getNets()) {
         // There is no need to check vias in nets we don't route
-        auto fr_net = net->getFrNet();
-        if (fr_net && (fr_net->isSpecial() || fr_net->getType().isSupply())) {
+        if (net->isSpecial() || (net->isSupply() && !net->isPin())) {
           continue;
         }
         for (auto& pin : net->getPins(i)) {
@@ -722,7 +725,7 @@ void FlexGCWorker::Impl::checkLef58Enclosure_main(
   auto marker = std::make_unique<frMarker>();
   marker->setBBox(markerBox);
   marker->setLayerNum(encRect->getLayerNum());
-  marker->setConstraint(lastCon);
+  setConstraint(*marker, lastCon);
   marker->addSrc(net->getOwner());
   frCoord llx = gtl::xl(*encRect);
   frCoord lly = gtl::yl(*encRect);
@@ -878,7 +881,7 @@ void FlexGCWorker::Impl::checkCutSpacingTableOrthogonal_helper(
     auto marker = std::make_unique<frMarker>();
     marker->setBBox(marker_box);
     marker->setLayerNum(rect3->getLayerNum());
-    marker->setConstraint(con);
+    setConstraint(*marker, con);
     marker->addAggressor(
         net->getOwner(),
         std::make_tuple(rect3->getLayerNum(), box, rect3->isFixed()));
@@ -928,4 +931,4 @@ void FlexGCWorker::Impl::checkCutSpacingTableOrthogonal(gcRect* rect)
     }
   }
 }
-}  // namespace drt
+}  // namespace drc

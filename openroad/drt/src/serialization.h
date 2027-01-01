@@ -22,7 +22,6 @@
 #include "boost/serialization/unique_ptr.hpp"
 #include "boost/serialization/vector.hpp"
 #include "boost/serialization/weak_ptr.hpp"
-#include "db/drObj/drMarker.h"
 #include "db/drObj/drNet.h"
 #include "db/drObj/drPin.h"
 #include "db/infra/frBox.h"
@@ -54,7 +53,7 @@ struct TupleSerializer
                         std::tuple<Types...>& t,
                         const unsigned int version)
   {
-    (ar) & std::get<N - 1>(t);
+    ar& std::get<N - 1>(t);
     TupleSerializer<N - 1>::serialize(ar, t, version);
   }
 };
@@ -85,15 +84,15 @@ void serialize(Archive& ar,
   if (drt::is_loading(ar)) {
     drt::frCoord x = 0;
     drt::frCoord y = 0;
-    (ar) & x;
-    (ar) & y;
+    ar & x;
+    ar & y;
     point.x(x);
     point.y(y);
   } else {
     drt::frCoord x = point.x();
     drt::frCoord y = point.y();
-    (ar) & x;
-    (ar) & y;
+    ar & x;
+    ar & y;
   }
 }
 
@@ -105,15 +104,15 @@ void serialize(Archive& ar,
   if (drt::is_loading(ar)) {
     drt::frCoord low = 0;
     drt::frCoord high = 0;
-    (ar) & low;
-    (ar) & high;
+    ar & low;
+    ar & high;
     interval.low(low);
     interval.high(high);
   } else {
     auto low = interval.low();
     auto high = interval.high();
-    (ar) & low;
-    (ar) & high;
+    ar & low;
+    ar & high;
   }
 }
 
@@ -125,15 +124,15 @@ void serialize(Archive& ar,
   if (drt::is_loading(ar)) {
     gtl::point_data<drt::frCoord> low;
     gtl::point_data<drt::frCoord> high;
-    (ar) & low;
-    (ar) & high;
+    ar & low;
+    ar & high;
     segment.low(low);
     segment.high(high);
   } else {
     gtl::point_data<drt::frCoord> low = segment.low();
     gtl::point_data<drt::frCoord> high = segment.high();
-    (ar) & low;
-    (ar) & high;
+    ar & low;
+    ar & high;
   }
 }
 
@@ -145,15 +144,15 @@ void serialize(Archive& ar,
   if (drt::is_loading(ar)) {
     gtl::interval_data<drt::frCoord> h;
     gtl::interval_data<drt::frCoord> v;
-    (ar) & h;
-    (ar) & v;
+    ar & h;
+    ar & v;
     rect.set(gtl::HORIZONTAL, h);
     rect.set(gtl::VERTICAL, v);
   } else {
     auto h = rect.get(gtl::HORIZONTAL);
     auto v = rect.get(gtl::VERTICAL);
-    (ar) & h;
-    (ar) & v;
+    ar & h;
+    ar & v;
   }
 }
 
@@ -164,12 +163,12 @@ void serialize(Archive& ar,
 {
   if (drt::is_loading(ar)) {
     std::vector<drt::frCoord> coordinates;
-    (ar) & coordinates;
+    ar & coordinates;
     polygon.set_compact(coordinates.begin(), coordinates.end());
   } else {
     std::vector<drt::frCoord> coordinates(polygon.begin_compact(),
                                           polygon.end_compact());
-    (ar) & coordinates;
+    ar & coordinates;
   }
 }
 
@@ -180,19 +179,19 @@ void serialize(Archive& ar,
 {
   if (drt::is_loading(ar)) {
     gtl::polygon_90_data<drt::frCoord> outside;
-    (ar) & outside;
+    ar & outside;
     polygon.set(outside.begin(), outside.end());
 
     std::list<gtl::polygon_90_data<drt::frCoord>> holes;
-    (ar) & holes;
+    ar & holes;
     polygon.set_holes(holes.begin(), holes.end());
   } else {
     gtl::polygon_90_data<drt::frCoord> outside;
     outside.set(polygon.begin(), polygon.end());
-    (ar) & outside;
+    ar & outside;
     std::list<gtl::polygon_90_data<drt::frCoord>> holes(polygon.begin_holes(),
                                                         polygon.end_holes());
-    (ar) & holes;
+    ar & holes;
   }
 }
 
@@ -203,11 +202,11 @@ void serialize(Archive& ar,
 {
   std::vector<gtl::polygon_90_with_holes_data<drt::frCoord>> polygons;
   if (drt::is_loading(ar)) {
-    (ar) & polygons;
+    ar & polygons;
     polygon_set.insert(polygons.begin(), polygons.end());
   } else {
     polygon_set.get_polygons(polygons);
-    (ar) & polygons;
+    ar & polygons;
   }
 }
 
@@ -218,15 +217,15 @@ void serialize(Archive& ar, drt::point_t& point, const unsigned int version)
   if (drt::is_loading(ar)) {
     drt::frCoord x = 0;
     drt::frCoord y = 0;
-    (ar) & x;
-    (ar) & y;
+    ar & x;
+    ar & y;
     point.x(x);
     point.y(y);
   } else {
     drt::frCoord x = point.x();
     drt::frCoord y = point.y();
-    (ar) & x;
-    (ar) & y;
+    ar & x;
+    ar & y;
   }
 }
 
@@ -238,10 +237,10 @@ void serialize(Archive& ar, drt::segment_t& segment, const unsigned int version)
     drt::frCoord xh = 0;
     drt::frCoord yl = 0;
     drt::frCoord yh = 0;
-    (ar) & xl;
-    (ar) & xh;
-    (ar) & yl;
-    (ar) & yh;
+    ar & xl;
+    ar & xh;
+    ar & yl;
+    ar & yh;
     bg::set<0, 0>(segment, xl);
     bg::set<0, 1>(segment, xh);
     bg::set<1, 0>(segment, yl);
@@ -251,10 +250,10 @@ void serialize(Archive& ar, drt::segment_t& segment, const unsigned int version)
     drt::frCoord xh = bg::get<0, 1>(segment);
     drt::frCoord yl = bg::get<1, 0>(segment);
     drt::frCoord yh = bg::get<1, 1>(segment);
-    (ar) & xl;
-    (ar) & xh;
-    (ar) & yl;
-    (ar) & yh;
+    ar & xl;
+    ar & xh;
+    ar & yl;
+    ar & yh;
   }
 }
 
@@ -264,10 +263,10 @@ void serialize(Archive& ar, odb::Rect& r, const unsigned int version)
 {
   if (drt::is_loading(ar)) {
     drt::frCoord xlo = 0, ylo = 0, xhi = 0, yhi = 0;
-    (ar) & xlo;
-    (ar) & ylo;
-    (ar) & xhi;
-    (ar) & yhi;
+    ar & xlo;
+    ar & ylo;
+    ar & xhi;
+    ar & yhi;
     r.reset(xlo, ylo, xhi, yhi);
   } else {
     drt::frCoord xlo, ylo, xhi, yhi;
@@ -275,10 +274,10 @@ void serialize(Archive& ar, odb::Rect& r, const unsigned int version)
     ylo = r.yMin();
     xhi = r.xMax();
     yhi = r.yMax();
-    (ar) & xlo;
-    (ar) & ylo;
-    (ar) & xhi;
-    (ar) & yhi;
+    ar & xlo;
+    ar & ylo;
+    ar & xhi;
+    ar & yhi;
   }
 }
 
@@ -287,15 +286,15 @@ void serialize(Archive& ar, odb::Point& p, const unsigned int version)
 {
   if (drt::is_loading(ar)) {
     drt::frCoord x = 0, y = 0;
-    (ar) & x;
-    (ar) & y;
+    ar & x;
+    ar & y;
     p = {x, y};
   } else {
     drt::frCoord x, y;
     x = p.x();
     y = p.y();
-    (ar) & x;
-    (ar) & y;
+    ar & x;
+    ar & y;
   }
 }
 
@@ -304,18 +303,18 @@ void serialize(Archive& ar, odb::Point3D& p, const unsigned int version)
 {
   if (drt::is_loading(ar)) {
     drt::frCoord x = 0, y = 0, z = 0;
-    (ar) & x;
-    (ar) & y;
-    (ar) & z;
+    ar & x;
+    ar & y;
+    ar & z;
     p = {x, y, z};
   } else {
     drt::frCoord x, y, z;
     x = p.x();
     y = p.y();
     z = p.z();
-    (ar) & x;
-    (ar) & y;
-    (ar) & z;
+    ar & x;
+    ar & y;
+    ar & z;
   }
 }
 
@@ -324,11 +323,11 @@ void serialize(Archive& ar, odb::dbSigType& type, const unsigned int version)
 {
   odb::dbSigType::Value v = odb::dbSigType::SIGNAL;
   if (drt::is_loading(ar)) {
-    (ar) & v;
+    ar & v;
     type = odb::dbSigType(v);
   } else {
     v = type.getValue();
-    (ar) & v;
+    ar & v;
   }
 }
 
@@ -337,11 +336,11 @@ void serialize(Archive& ar, odb::dbIoType& type, const unsigned int version)
 {
   odb::dbIoType::Value v = odb::dbIoType::INOUT;
   if (drt::is_loading(ar)) {
-    (ar) & v;
+    ar & v;
     type = odb::dbIoType(v);
   } else {
     v = type.getValue();
-    (ar) & v;
+    ar & v;
   }
 }
 
@@ -352,11 +351,11 @@ void serialize(Archive& ar,
 {
   odb::dbTechLayerType::Value v = odb::dbTechLayerType::NONE;
   if (drt::is_loading(ar)) {
-    (ar) & v;
+    ar & v;
     type = odb::dbTechLayerType(v);
   } else {
     v = type.getValue();
-    (ar) & v;
+    ar & v;
   }
 }
 
@@ -365,11 +364,11 @@ void serialize(Archive& ar, odb::dbMasterType& type, const unsigned int version)
 {
   odb::dbMasterType::Value v = odb::dbMasterType::CORE;
   if (drt::is_loading(ar)) {
-    (ar) & v;
+    ar & v;
     type = odb::dbMasterType(v);
   } else {
     v = type.getValue();
-    (ar) & v;
+    ar & v;
   }
 }
 
@@ -380,11 +379,11 @@ void serialize(Archive& ar,
 {
   odb::dbTechLayerDir::Value v = odb::dbTechLayerDir::NONE;
   if (drt::is_loading(ar)) {
-    (ar) & v;
+    ar & v;
     type = odb::dbTechLayerDir(v);
   } else {
     v = type.getValue();
-    (ar) & v;
+    ar & v;
   }
 }
 
@@ -393,11 +392,11 @@ void serialize(Archive& ar, odb::dbOrientType& type, const unsigned int version)
 {
   odb::dbOrientType::Value v = odb::dbOrientType::R0;
   if (drt::is_loading(ar)) {
-    (ar) & v;
+    ar & v;
     type = odb::dbOrientType(v);
   } else {
     v = type.getValue();
-    (ar) & v;
+    ar & v;
   }
 }
 
@@ -409,15 +408,15 @@ void serialize(Archive& ar,
   odb::dbOrientType type = odb::dbOrientType::R0;
   odb::Point offset;
   if (drt::is_loading(ar)) {
-    (ar) & type;
-    (ar) & offset;
+    ar & type;
+    ar & offset;
     transform.setOrient(type);
     transform.setOffset(offset);
   } else {
     type = transform.getOrient();
     offset = transform.getOffset();
-    (ar) & type;
-    (ar) & offset;
+    ar & type;
+    ar & offset;
   }
 }
 
@@ -444,7 +443,6 @@ void registerTypes(Archive& ar)
   ar.template register_type<drVia>();
   ar.template register_type<drPatchWire>();
 
-  ar.template register_type<drMazeMarker>();
   ar.template register_type<drNet>();
   ar.template register_type<drPin>();
 
@@ -467,17 +465,17 @@ void serializeBlockObject(Archive& ar, frBlockObject*& obj)
   if (is_loading(ar)) {
     obj = nullptr;
     frBlockObjectEnum type = frcBlock;
-    (ar) & type;
+    ar & type;
     switch (type) {
       case frcNet: {
         bool fake = false;
         bool special = false;
         int id = -1;
         bool modified = false;
-        (ar) & fake;
-        (ar) & special;
-        (ar) & id;
-        (ar) & modified;
+        ar & fake;
+        ar & special;
+        ar & id;
+        ar & modified;
         if (fake) {
           if (id == 0) {
             obj = design->getTopBlock()->getFakeVSSNet();
@@ -498,7 +496,7 @@ void serializeBlockObject(Archive& ar, frBlockObject*& obj)
       }
       case frcBTerm: {
         int id = -1;
-        (ar) & id;
+        ar & id;
         if (!inBounds(id, design->getTopBlock()->getTerms().size())) {
           exit(1);  // should throw error
         }
@@ -507,7 +505,7 @@ void serializeBlockObject(Archive& ar, frBlockObject*& obj)
       }
       case frcBlockage: {
         int id = -1;
-        (ar) & id;
+        ar & id;
         if (!inBounds(id, design->getTopBlock()->getBlockages().size())) {
           exit(1);
         }
@@ -516,7 +514,7 @@ void serializeBlockObject(Archive& ar, frBlockObject*& obj)
       }
       case frcInst: {
         int inst_id = -1;
-        (ar) & inst_id;
+        ar & inst_id;
         if (!inBounds(inst_id, design->getTopBlock()->getInsts().size())) {
           exit(1);
         }
@@ -526,8 +524,8 @@ void serializeBlockObject(Archive& ar, frBlockObject*& obj)
       case frcInstTerm: {
         int inst_id = 0;
         int id = 0;
-        (ar) & inst_id;
-        (ar) & id;
+        ar & inst_id;
+        ar & id;
         if (!inBounds(inst_id, design->getTopBlock()->getInsts().size())) {
           exit(1);
         }
@@ -541,8 +539,8 @@ void serializeBlockObject(Archive& ar, frBlockObject*& obj)
       case frcInstBlockage: {
         int inst_id = 0;
         int id = 0;
-        (ar) & inst_id;
-        (ar) & id;
+        ar & inst_id;
+        ar & id;
         if (!inBounds(inst_id, design->getTopBlock()->getInsts().size())) {
           exit(1);
         }
@@ -555,7 +553,7 @@ void serializeBlockObject(Archive& ar, frBlockObject*& obj)
       }
       case frcMaster: {
         int id = 0;
-        (ar) & id;
+        ar & id;
         id--;
         if (!inBounds(id, design->getMasters().size())) {
           exit(1);
@@ -568,7 +566,7 @@ void serializeBlockObject(Archive& ar, frBlockObject*& obj)
         serializeBlockObject(ar, blockObj);
         frMaster* master = (frMaster*) blockObj;
         int id = 0;
-        (ar) & id;
+        ar & id;
         if (!inBounds(id, master->getTerms().size())) {
           std::cout << "frcMTerm\n";
           exit(1);
@@ -581,7 +579,7 @@ void serializeBlockObject(Archive& ar, frBlockObject*& obj)
         serializeBlockObject(ar, blockObj);
         frMTerm* term = (frMTerm*) blockObj;
         int id = 0;
-        (ar) & id;
+        ar & id;
         if (!inBounds(id, term->getPins().size())) {
           std::cout << "frcMPin\n";
           exit(1);
@@ -594,7 +592,7 @@ void serializeBlockObject(Archive& ar, frBlockObject*& obj)
         serializeBlockObject(ar, blockObj);
         frBTerm* term = (frBTerm*) blockObj;
         int id = 0;
-        (ar) & id;
+        ar & id;
         if (!inBounds(id, term->getPins().size())) {
           std::cout << "frcBPin\n";
           exit(1);
@@ -607,7 +605,7 @@ void serializeBlockObject(Archive& ar, frBlockObject*& obj)
         serializeBlockObject(ar, blockObj);
         frPin* pin = (frPin*) blockObj;
         int id = 0;
-        (ar) & id;
+        ar & id;
         if (!inBounds(id, pin->getNumPinAccess())) {
           std::cout << "frcPinAccess\n";
           exit(1);
@@ -620,7 +618,7 @@ void serializeBlockObject(Archive& ar, frBlockObject*& obj)
         serializeBlockObject(ar, blockObj);
         frPinAccess* pa = (frPinAccess*) blockObj;
         int id = 0;
-        (ar) & id;
+        ar & id;
         if (!inBounds(id, pa->getAccessPoints().size())) {
           std::cout << "frcAccessPoint " << id << '\n';
           exit(1);
@@ -641,15 +639,15 @@ void serializeBlockObject(Archive& ar, frBlockObject*& obj)
     } else {
       type = frcBlock;
     }
-    (ar) & type;
+    ar & type;
     switch (type) {
       case frcNet: {
         bool fake = ((frNet*) obj)->isFake();
         bool special = ((frNet*) obj)->isSpecial();
         int id = ((frNet*) obj)->getId();
         bool modified = ((frNet*) obj)->isModified();
-        (ar) & fake;
-        (ar) & special;
+        ar & fake;
+        ar & special;
         if (fake) {
           if (((frNet*) obj)->getType() == odb::dbSigType::GROUND) {
             id = 0;
@@ -657,77 +655,77 @@ void serializeBlockObject(Archive& ar, frBlockObject*& obj)
             id = 1;
           }
         }
-        (ar) & id;
-        (ar) & modified;
+        ar & id;
+        ar & modified;
         break;
       }
       case frcBTerm: {
         int id = ((frBTerm*) obj)->getIndexInOwner();
-        (ar) & id;
+        ar & id;
         break;
       }
       case frcBlockage: {
         int id = ((frBlockage*) obj)->getIndexInOwner();
-        (ar) & id;
+        ar & id;
         break;
       }
       case frcInst: {
         int inst_id = ((frInst*) obj)->getId();
-        (ar) & inst_id;
+        ar & inst_id;
         break;
       }
       case frcInstTerm: {
         int inst_id = ((frInstTerm*) obj)->getInst()->getId();
         int id = ((frInstTerm*) obj)->getIndexInOwner();
-        (ar) & inst_id;
-        (ar) & id;
+        ar & inst_id;
+        ar & id;
         break;
       }
       case frcInstBlockage: {
         int inst_id = ((frInstBlockage*) obj)->getInst()->getId();
         int id = ((frInstBlockage*) obj)->getIndexInOwner();
-        (ar) & inst_id;
-        (ar) & id;
+        ar & inst_id;
+        ar & id;
         break;
       }
       case frcMaster: {
         int id = ((frMaster*) obj)->getId();
-        (ar) & id;
+        ar & id;
         break;
       }
       case frcMTerm: {
         frBlockObject* master = ((frMTerm*) obj)->getMaster();
         serializeBlockObject(ar, master);
         int id = ((frMTerm*) obj)->getIndexInOwner();
-        (ar) & id;
+        ar & id;
         break;
       }
       case frcMPin: {
         frBlockObject* mterm = ((frMPin*) obj)->getTerm();
         serializeBlockObject(ar, mterm);
         int id = ((frMPin*) obj)->getId();
-        (ar) & id;
+        ar & id;
         break;
       }
       case frcBPin: {
         frBlockObject* bterm = ((frBPin*) obj)->getTerm();
         serializeBlockObject(ar, bterm);
         int id = ((frBPin*) obj)->getId();
-        (ar) & id;
+        ar & id;
         break;
       }
       case frcPinAccess: {
         frBlockObject* pin = ((frPinAccess*) obj)->getPin();
         serializeBlockObject(ar, pin);
         int id = ((frPinAccess*) obj)->getId();
-        (ar) & id;
+        ar & id;
         break;
       }
       case frcAccessPoint: {
         frBlockObject* pa = ((frAccessPoint*) obj)->getPinAccess();
         serializeBlockObject(ar, pa);
         int id = ((frAccessPoint*) obj)->getId();
-        (ar) & id;
+        ar & id;
         break;
       }
       case frcBlock:
@@ -745,7 +743,7 @@ void serializeViaDef(Archive& ar, const frViaDef*& viadef)
   frDesign* design = ar.getDesign();
   if (is_loading(ar)) {
     int via_id = -1;
-    (ar) & via_id;
+    ar & via_id;
     if (via_id >= 0) {
       viadef = design->getTech()->getVias().at(via_id).get();
     } else {
@@ -758,7 +756,7 @@ void serializeViaDef(Archive& ar, const frViaDef*& viadef)
     } else {
       via_id = -1;
     }
-    (ar) & via_id;
+    ar & via_id;
   }
 }
 
@@ -771,82 +769,82 @@ void serializeGlobals(Archive& ar, RouterConfiguration* router_cfg)
 template <class Archive>
 void RouterConfiguration::serialize(Archive& ar, const unsigned int /*version*/)
 {
-  (ar) & DBPROCESSNODE;
-  (ar) & OUT_MAZE_FILE;
-  (ar) & DRC_RPT_FILE;
-  (ar) & DRC_RPT_ITER_STEP;
-  (ar) & GUIDE_REPORT_FILE;
+  ar & DBPROCESSNODE;
+  ar & OUT_MAZE_FILE;
+  ar & DRC_RPT_FILE;
+  ar & DRC_RPT_ITER_STEP;
+  ar & GUIDE_REPORT_FILE;
 
   // to be removed
-  (ar) & OR_SEED;
-  (ar) & OR_K;
+  ar & OR_SEED;
+  ar & OR_K;
 
-  (ar) & MAX_THREADS;
-  (ar) & BATCHSIZE;
-  (ar) & BATCHSIZETA;
-  (ar) & MTSAFEDIST;
-  (ar) & DRCSAFEDIST;
-  (ar) & LAYER_MTSAFEDIST;
-  (ar) & LAYER_DRCSAFEDIST;
-  (ar) & VERBOSE;
-  (ar) & BOTTOM_ROUTING_LAYER;
-  (ar) & TOP_ROUTING_LAYER;
-  (ar) & ALLOW_PIN_AS_FEEDTHROUGH;
-  (ar) & USENONPREFTRACKS;
-  (ar) & USEMINSPACING_OBS;
-  (ar) & ENABLE_BOUNDARY_MAR_FIX;
-  (ar) & ENABLE_VIA_GEN;
-  (ar) & CLEAN_PATCHES;
-  (ar) & DO_PA;
-  (ar) & SINGLE_STEP_DR;
-  (ar) & SAVE_GUIDE_UPDATES;
+  ar & MAX_THREADS;
+  ar & BATCHSIZE;
+  ar & BATCHSIZETA;
+  ar & MTSAFEDIST;
+  ar & DRCSAFEDIST;
+  ar & LAYER_MTSAFEDIST;
+  ar & LAYER_DRCSAFEDIST;
+  ar & VERBOSE;
+  ar & BOTTOM_ROUTING_LAYER;
+  ar & TOP_ROUTING_LAYER;
+  ar & ALLOW_PIN_AS_FEEDTHROUGH;
+  ar & USENONPREFTRACKS;
+  ar & USEMINSPACING_OBS;
+  ar & ENABLE_BOUNDARY_MAR_FIX;
+  ar & ENABLE_VIA_GEN;
+  ar & CLEAN_PATCHES;
+  ar & DO_PA;
+  ar & SINGLE_STEP_DR;
+  ar & SAVE_GUIDE_UPDATES;
 
-  (ar) & VIAINPIN_BOTTOMLAYER_NAME;
-  (ar) & VIAINPIN_TOPLAYER_NAME;
-  (ar) & VIAINPIN_BOTTOMLAYERNUM;
-  (ar) & VIAINPIN_TOPLAYERNUM;
+  ar & VIAINPIN_BOTTOMLAYER_NAME;
+  ar & VIAINPIN_TOPLAYER_NAME;
+  ar & VIAINPIN_BOTTOMLAYERNUM;
+  ar & VIAINPIN_TOPLAYERNUM;
 
-  (ar) & VIA_ACCESS_LAYER_NAME;
-  (ar) & VIA_ACCESS_LAYERNUM;
+  ar & VIA_ACCESS_LAYER_NAME;
+  ar & VIA_ACCESS_LAYERNUM;
 
-  (ar) & MINNUMACCESSPOINT_MACROCELLPIN;
-  (ar) & MINNUMACCESSPOINT_STDCELLPIN;
-  (ar) & ACCESS_PATTERN_END_ITERATION_NUM;
-  (ar) & CONGESTION_THRESHOLD;
-  (ar) & MAX_CLIPSIZE_INCREASE;
+  ar & MINNUMACCESSPOINT_MACROCELLPIN;
+  ar & MINNUMACCESSPOINT_STDCELLPIN;
+  ar & ACCESS_PATTERN_END_ITERATION_NUM;
+  ar & CONGESTION_THRESHOLD;
+  ar & MAX_CLIPSIZE_INCREASE;
 
-  (ar) & END_ITERATION;
-  (ar) & REROUTE_VIOLATIONS_START_ITER;
+  ar & END_ITERATION;
+  ar & REROUTE_VIOLATIONS_START_ITER;
 
-  (ar) & NDR_NETS_RIPUP_HARDINESS;
-  (ar) & CLOCK_NETS_TRUNK_RIPUP_HARDINESS;
-  (ar) & CLOCK_NETS_LEAF_RIPUP_HARDINESS;
-  (ar) & AUTO_TAPER_NDR_NETS;
-  (ar) & TAPERBOX_RADIUS;
-  (ar) & NDR_NETS_ABS_PRIORITY;
-  (ar) & CLOCK_NETS_ABS_PRIORITY;
+  ar & NDR_NETS_RIPUP_HARDINESS;
+  ar & CLOCK_NETS_TRUNK_RIPUP_HARDINESS;
+  ar & CLOCK_NETS_LEAF_RIPUP_HARDINESS;
+  ar & AUTO_TAPER_NDR_NETS;
+  ar & TAPERBOX_RADIUS;
+  ar & NDR_NETS_ABS_PRIORITY;
+  ar & CLOCK_NETS_ABS_PRIORITY;
 
-  (ar) & TAPINCOST;
-  (ar) & TAALIGNCOST;
-  (ar) & TADRCCOST;
-  (ar) & TASHAPEBLOATWIDTH;
+  ar & TAPINCOST;
+  ar & TAALIGNCOST;
+  ar & TADRCCOST;
+  ar & TASHAPEBLOATWIDTH;
 
-  (ar) & VIACOST;
-  (ar) & GRIDCOST;
-  (ar) & ROUTESHAPECOST;
-  (ar) & MARKERCOST;
-  (ar) & MARKERBLOATWIDTH;
-  (ar) & BLOCKCOST;
-  (ar) & GUIDECOST;
-  (ar) & SHAPEBLOATWIDTH;
+  ar & VIACOST;
+  ar & GRIDCOST;
+  ar & ROUTESHAPECOST;
+  ar & MARKERCOST;
+  ar & MARKERBLOATWIDTH;
+  ar & BLOCKCOST;
+  ar & GUIDECOST;
+  ar & SHAPEBLOATWIDTH;
 
-  (ar) & REPAIR_PDN_LAYER_NAME;
-  (ar) & REPAIR_PDN_LAYER_NUM;
-  (ar) & GC_IGNORE_PDN_LAYER_NUM;
+  ar & REPAIR_PDN_LAYER_NAME;
+  ar & REPAIR_PDN_LAYER_NUM;
+  ar & GC_IGNORE_PDN_LAYER_NUM;
 
-  (ar) & unidirectional_layer_names_;
+  ar & unidirectional_layer_names_;
   // Appended last so the archive layout of existing members is unchanged.
-  (ar) & WATERMARK_WRONGWAY_MULT;
+  ar & WATERMARK_WRONGWAY_MULT;
 }
 
 }  // namespace drt

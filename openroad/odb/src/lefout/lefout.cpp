@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "boost/polygon/polygon.hpp"
+#include "fmt/ostream.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbObject.h"
@@ -25,7 +26,9 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
+#include "pinAlignment.h"
 #include "spdlog/fmt/ostr.h"
+#include "utl/Logger.h"
 #include "utl/scope.h"
 
 namespace odb {
@@ -613,6 +616,19 @@ void lefout::writeBlock(std::ostream& out, dbBlock* db_block)
   fmt::print(macro_stream, "  FOREIGN {} 0 0 ;\n", db_block->getName().c_str());
   fmt::print(macro_stream, "  CLASS BLOCK ;\n");
   fmt::print(macro_stream, "  SIZE {:.11g} BY {:.11g} ;\n", size_x, size_y);
+
+  const bool symmetry_x
+      = rightWayOnGridPinsAreAlignable(db_block, dbOrientType::MX);
+  const bool symmetry_y
+      = rightWayOnGridPinsAreAlignable(db_block, dbOrientType::MY);
+
+  if (symmetry_x || symmetry_y) {
+    fmt::print(macro_stream,
+               "  SYMMETRY{}{} ;\n",
+               symmetry_x ? " X" : "",
+               symmetry_y ? " Y" : "");
+  }
+
   const odb::PtrSet<dbVia> vias = writePins(macro_stream, db_block);
 
   writeObstructions(macro_stream, db_block);

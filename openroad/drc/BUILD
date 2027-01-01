@@ -9,8 +9,24 @@ package(
     features = ["layering_check"],
 )
 
-# The DRC engine (FlexGC). It works on drt's fr* database and must not
-# depend on detailed routing, pin access, track assignment, or rule prep.
+cc_library(
+    name = "owner_info",
+    hdrs = ["include/drc/OwnerInfo.h"],
+    includes = ["include"],
+    visibility = ["//openroad/drt:__subpackages__"],
+)
+
+# The kinds of design rule. drt's markers store them, so this target depends
+# on nothing else in drc or drt.
+cc_library(
+    name = "rule_type",
+    srcs = ["src/RuleType.cpp"],
+    hdrs = ["include/drc/RuleType.h"],
+    includes = ["include"],
+    visibility = ["//openroad/drt:__subpackages__"],
+)
+
+# FlexGC engine on drt's fr* DB; must not depend on routing/PA/TA/RP.
 cc_library(
     name = "engine",
     srcs = [
@@ -30,12 +46,17 @@ cc_library(
         "src/db/gcObj/gcNet.h",
         "src/db/gcObj/gcPin.h",
         "src/db/gcObj/gcShape.h",
+        "src/drcBaseTypes.h",
+        "src/drt_compat.h",
         "src/gc/FlexGC.h",
+        "src/gc/GCOptions.h",
         "src/gc/GCRouteContext.h",
     ],
     includes = ["src"],
     visibility = ["//openroad/drt:__subpackages__"],
     deps = [
+        ":owner_info",
+        ":rule_type",
         "//openroad/drt:base_types",
         "//openroad/drt:db",
         "//openroad/odb/src/db",
@@ -45,6 +66,24 @@ cc_library(
     ],
 )
 
-# The engine logs under the DRT tool ID, so drt's messages.txt lists its
-# messages.
+cc_library(
+    name = "check",
+    srcs = ["src/gc/DRCCheck.cpp"],
+    hdrs = ["src/gc/DRCCheck.h"],
+    copts = ["-fopenmp"],
+    includes = ["src"],
+    visibility = ["//openroad/drt:__subpackages__"],
+    deps = [
+        ":engine",
+        ":rule_type",
+        "//openroad/drt:base_types",
+        "//openroad/drt:db",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "@boost.geometry",
+        "@openmp",
+    ],
+)
+
+# Logs under DRT tool ID; drt's messages.txt owns its messages.
 message_srcs(visibility = ["//openroad/drt:__pkg__"])

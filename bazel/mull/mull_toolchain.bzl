@@ -13,7 +13,7 @@ def _disable_mull_transition_impl(_settings, _attr):
     return {
         "//bazel/mull:enable": False,
         "//bazel/mull:plugin_build": True,
-        "@llvm//config:profile": False,
+        "//command_line_option:fdo_instrument": None,
     }
 
 _disable_mull_transition = transition(
@@ -22,7 +22,7 @@ _disable_mull_transition = transition(
     outputs = [
         "//bazel/mull:enable",
         "//bazel/mull:plugin_build",
-        "@llvm//config:profile",
+        "//command_line_option:fdo_instrument",
     ],
 )
 
@@ -67,7 +67,6 @@ def mull_cc_toolchains(name, plugin, config, enable_setting, plugin_build_settin
         tags = ["manual"],
     )
 
-    # --- Shared @llvm tools ---------------------------------------------------
     cc_tool(name = name + "_ar", src = "@llvm//tools:llvm-ar", tags = ["manual"])
     cc_tool(name = name + "_dwp", src = "@llvm//tools:llvm-dwp", tags = ["manual"])
     cc_tool(name = name + "_objcopy", src = "@llvm//tools:llvm-objcopy", tags = ["manual"])
@@ -75,7 +74,6 @@ def mull_cc_toolchains(name, plugin, config, enable_setting, plugin_build_settin
     cc_tool(name = name + "_cov", src = "@llvm//tools:llvm-cov", tags = ["manual"])
     cc_tool(name = name + "_profdata", src = "@llvm//tools:llvm-profdata", tags = ["manual"])
 
-    # --- Target toolchain: hermetic-llvm libc++/glibc + Mull cc_wrapper.sh ----
     builtin_res = platform_resource_dir("linux", "x86_64")
 
     merged_resource_directory(
@@ -234,7 +232,6 @@ def mull_cc_toolchains(name, plugin, config, enable_setting, plugin_build_settin
         toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
     )
 
-    # --- Plugin-build toolchain: libstdc++ ABI matching @mull_llvm clang++ ----
     cc_tool(
         name = name + "_clang",
         src = "@mull_llvm//:bin/clang",

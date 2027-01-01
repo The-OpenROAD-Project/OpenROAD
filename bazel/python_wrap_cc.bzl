@@ -12,6 +12,7 @@ python_wrap_cc(name = "python_foo", srcs=["exception.i"],...)
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load(
     "//bazel:swig_common.bzl",
+    "get_local_includes",
     "get_transitive_includes",
     "get_transitive_options",
     "get_transitive_srcs",
@@ -28,11 +29,8 @@ PythonSwigInfo = provider(
 
 PYTHON_STABLE_API_DEFINE = "Py_LIMITED_API=0x030A0000"
 
-# On Linux the extension exports PyInit_* only. The interpreter's own
-# libraries are loaded first (python3 links the system libz), and a
-# library symbol the extension exported, such as its bundled zlib's
-# gzread, would be interposed by theirs: with zlib 1.4 bundled, every
-# liberty read failed at line 1 (STA-0164).
+# Export only PyInit_* on Linux so bundled libs (e.g. zlib) are not
+# interposed by the host python3 interpreter's libraries.
 PYTHON_EXTENSION_LINKOPTS = select({
     "@platforms//os:linux": [
         "-Wl,--version-script=$(location //bazel:python_extension.lds)",
@@ -44,8 +42,7 @@ PYTHON_EXTENSION_LINKOPTS = select({
     "//conditions:default": [],
 })
 
-# $(location) in PYTHON_EXTENSION_LINKOPTS resolves only for a target that
-# lists these as additional_linker_inputs.
+# Required in additional_linker_inputs for $(location) in PYTHON_EXTENSION_LINKOPTS.
 PYTHON_EXTENSION_LINKER_INPUTS = select({
     "@platforms//os:linux": ["//bazel:python_extension.lds"],
     "//conditions:default": [],
@@ -65,12 +62,6 @@ def _python_wrap_cc_impl(ctx):
     py_outfile_name = ctx.attr.module + ".py"
     py_output_file = ctx.actions.declare_file(py_outfile_name)
 
-    include_root_directory = ""
-    if ctx.label.workspace_root:
-        include_root_directory = ctx.label.workspace_root + "/"
-    if ctx.label.package:
-        include_root_directory += ctx.label.package + "/"
-
     src_inputs = get_transitive_srcs(
         PythonSwigInfo,
         ctx.files.srcs + ctx.files.root_swig_src,
@@ -78,7 +69,7 @@ def _python_wrap_cc_impl(ctx):
     )
     includes_paths = get_transitive_includes(
         PythonSwigInfo,
-        ["{}{}".format(include_root_directory, include) for include in ctx.attr.swig_includes],
+        get_local_includes(ctx),
         ctx.attr.deps,
     )
     swig_options = get_transitive_options(PythonSwigInfo, ctx.attr.swig_options, ctx.attr.deps)
@@ -164,7 +155,6 @@ python_wrap_cc = rule(
     },
 )
 
-# Dependencies every SWIG Python wrapper needs, beyond its own tool.
 _PYTHON_WRAP_COMMON_DEPS = [
     "//:ord",
     "//openroad/odb/src/db",

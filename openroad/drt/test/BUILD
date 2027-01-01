@@ -27,6 +27,7 @@ COMPULSORY_TESTS = [
     "ispd18_sample_reroute",
     "ispd18_sample_reroute_unrouted",
     "layer_safe_dist",
+    "lef58_min_area",
     "min_area_tile_edge",
     "ndr_vias1",
     "ndr_vias2",
@@ -45,6 +46,8 @@ COMPULSORY_TESTS = [
     "top_level_term_no_tech_via",
     "via_above_grid",
     "via_access_layer",
+    "weak_port_feedthrough",
+    "weak_port_strong_path",
 ]
 
 PASSFAIL_TESTS = [
@@ -68,9 +71,6 @@ PY_TESTS = [
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "Nangate45/Nangate45_stdcell.lef",
         "Nangate45/Nangate45_tech.lef",
@@ -192,6 +192,7 @@ test_suite(
 cc_test(
     name = "gc_unittest",
     srcs = [
+        "drEndBatchTest.cpp",
         "fixture.cpp",
         "fixture.h",
         "gcTest.cpp",
@@ -204,6 +205,33 @@ cc_test(
     ],
     deps = [
         "//openroad/drc:engine",
+        "//openroad/drc:rule_type",
+        "//openroad/drt:base_types",
+        "//openroad/drt:db",
+        "//openroad/drt:drt_impl",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+test_suite(
+    name = "io_test",
+    tests = [":io_unittest"],
+)
+
+cc_test(
+    name = "io_unittest",
+    srcs = [
+        "fixture.cpp",
+        "fixture.h",
+        "ioWriterTest.cpp",
+    ],
+    includes = [
+        "../src",
+    ],
+    deps = [
         "//openroad/drt:base_types",
         "//openroad/drt:db",
         "//openroad/drt:drt_impl",

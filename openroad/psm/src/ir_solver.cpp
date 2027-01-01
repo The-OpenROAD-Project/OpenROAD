@@ -35,10 +35,12 @@
 #include "odb/geom_boost.h"
 #include "psm/pdnsim.h"
 #include "shape.h"
+#include "sta/Fuzzy.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/PowerClass.hh"
+#include "sta/Scene.hh"
 #include "sta/Sdc.hh"
 #include "utl/Logger.h"
 #include "utl/timer.h"
@@ -343,7 +345,13 @@ bool IRSolver::checkOpen()
 
     node->setVisited(true);
 
-    for (const auto* conn : connections_map.at(node)) {
+    // a shape with nothing else on it has a node without connections
+    const auto find_connections = connections_map.find(node);
+    if (find_connections == connections_map.end()) {
+      continue;
+    }
+
+    for (const auto* conn : find_connections->second) {
       Node* next = conn->getOtherNode(node);
       if (next->isVisited()) {
         // already been here, so we do not need to add it to the queue
@@ -1682,29 +1690,6 @@ IRSolver::Power IRSolver::buildNodeCurrentMap(
     }
   }
 
-  for (const auto& [inst, powers] : user_powers_) {
-    auto find_inst = inst_nodes.find(inst);
-    if (find_inst == inst_nodes.end()) {
-      continue;
-    }
-
-    auto find_power = powers.find(corner);
-    if (find_power == powers.end()) {
-      find_power = powers.find(nullptr);
-    }
-
-    if (find_power == powers.end()) {
-      continue;
-    }
-
-    instance_powers[inst] = find_power->second;
-    const Current current = find_power->second / power_voltage;
-    const auto& nodes = find_inst->second;
-    for (auto* node : nodes) {
-      currents[node] += current / nodes.size();
-    }
-  }
-
   Power total_power = 0.0;
   for (const auto& [inst, power] : instance_powers) {
     total_power += power;
@@ -2002,6 +1987,7 @@ VoltageVector solve(ConductanceMatrix& g_matrix,
   Eigen::SparseLU<ConductanceMatrix> eigen_solver;
 
   debugPrint(logger, utl::PSM, "solve", 1, "Factorizing the G matrix");
+  g_matrix.makeCompressed();
   eigen_solver.compute(g_matrix);
   if (eigen_solver.info() != Eigen::ComputationInfo::Success) {
     // decomposition failed
@@ -2146,6 +2132,15 @@ void IRSolver::solve(sta::Scene* corner,
   Voltage src_voltage
       = generateSourceNodes(source_type, source_file, corner, real_src_nodes);
 
+  // The instance currents use the supply voltage, which can differ from the
+  // source voltage when that comes from a file
+  const Voltage supply_voltage = getPowerNetVoltage(corner);
+  checkLibraryVoltage(corner, supply_voltage);
+  if (net_->getSigType() == odb::dbSigType::POWER
+      && !sta::fuzzyEqual(src_voltage, supply_voltage)) {
+    checkLibraryVoltage(corner, src_voltage);
+  }
+
   SourceNodes src_nodes;
   Connections src_conns;
   // If resistance is set, add connection from source nodes to new source and
@@ -2181,6 +2176,13 @@ void IRSolver::solve(sta::Scene* corner,
 
   std::map<Node*, Connection::ConnectionSet> node_connections
       = getNodeConnectionMap(conductance);
+  // a shape with nothing else on it has a node without connections, which
+  // still needs a voltage
+  for (const auto& [layer, layer_nodes] : network_->getNodes()) {
+    for (const auto& node : layer_nodes) {
+      node_connections.try_emplace(node.get());
+    }
+  }
   Node::NodeSet all_nodes;
   for (const auto& [node, conns] : node_connections) {
     all_nodes.insert(node);
@@ -2240,6 +2242,7 @@ void IRSolver::solve(sta::Scene* corner,
   Eigen::SparseLU<ConductanceMatrix> eigen_solver;
 
   debugPrint(logger_, utl::PSM, "solve", 1, "Factorizing the G matrix");
+  g_matrix.makeCompressed();
   eigen_solver.compute(g_matrix);
   if (eigen_solver.info() != Eigen::ComputationInfo::Success) {
     // decomposition failed
@@ -2315,6 +2318,16 @@ odb::PtrMap<odb::dbInst, IRSolver::Power> IRSolver::getInstancePower(
     }
   }
 
+  for (const auto& [inst, user_power] : user_powers_) {
+    auto power = user_power.find(corner);
+    if (power == user_power.end()) {
+      power = user_power.find(nullptr);
+    }
+    if (power != user_power.end()) {
+      inst_power[inst] = power->second;
+    }
+  }
+
   return inst_power;
 }
 
@@ -2347,6 +2360,14 @@ std::optional<IRSolver::Voltage> IRSolver::getPVTVoltage(
   const sta::dbNetwork* network = sta_->getDbNetwork();
 
   const sta::Pvt* pvt = corner->sdc()->operatingConditions(max);
+  if (pvt == nullptr) {
+    for (const sta::LibertyLibrary* library : corner->libertyLibraries(max)) {
+      pvt = library->defaultOperatingConditions();
+      if (pvt != nullptr) {
+        break;
+      }
+    }
+  }
   if (pvt == nullptr) {
     const sta::LibertyLibrary* default_library
         = network->defaultLibertyLibrary();
@@ -2468,6 +2489,22 @@ IRSolver::Voltage IRSolver::getPowerNetVoltage(sta::Scene* corner) const
   return 0.0;
 }
 
+void IRSolver::checkLibraryVoltage(sta::Scene* corner, Voltage voltage) const
+{
+  const auto library_voltage = getPVTVoltage(corner);
+  if (!library_voltage.has_value()
+      || sta::fuzzyEqual(voltage, library_voltage.value())) {
+    return;
+  }
+
+  logger_->warn(utl::PSM,
+                183,
+                "Specified voltage ({:g} V) does not match the library voltage "
+                "({:g} V); results may be inaccurate.",
+                voltage,
+                library_voltage.value());
+}
+
 IRSolver::Voltage IRSolver::getNominalVoltage(sta::Scene* corner,
                                               odb::dbNet* query_net) const
 {
@@ -2513,16 +2550,7 @@ void IRSolver::solveAssembly(sta::Scene* corner, const std::string& source_file)
     addAssemblyVoltageSourcesFromFile(source_file);
   }
 
-  auto powers = getInstancePower(corner);
-  for (const auto& [inst, user_power] : user_powers_) {
-    auto power = user_power.find(corner);
-    if (power == user_power.end()) {
-      power = user_power.find(nullptr);
-    }
-    if (power != user_power.end()) {
-      powers[inst] = power->second;
-    }
-  }
+  const auto powers = getInstancePower(corner);
   for (auto* local_net : network_->getNets()) {
     const Voltage voltage = getNominalVoltage(corner, local_net);
     addAssemblyLoads(local_net, powers, voltage);

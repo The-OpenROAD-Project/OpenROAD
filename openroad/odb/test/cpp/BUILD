@@ -65,6 +65,17 @@ cc_test(
 )
 
 cc_test(
+    name = "TestCutRows",
+    srcs = ["TestCutRows.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestDbSet",
     srcs = ["TestDbSet.cpp"],
     deps = [
@@ -176,11 +187,15 @@ cc_test(
 cc_test(
     name = "TestInsertBuffer",
     srcs = ["TestInsertBuffer.cpp"],
-    data = ["insert_buffer_port_alias.v"],
+    data = [
+        "insert_buffer_hier.v",
+        "insert_buffer_port_alias.v",
+    ],
     deps = [
         "//openroad/odb/src/db",
         "//openroad/tst:db_fixture",
         "//openroad/tst:loaded_design",
+        "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -262,6 +277,50 @@ cc_test(
 )
 
 cc_test(
+    name = "TestMasterPowerRails",
+    srcs = ["TestMasterPowerRails.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestModNetConnect",
+    srcs = ["TestModNetConnect.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/test/cpp/helper",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestModNetFlatNet",
+    srcs = ["TestModNetFlatNet.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/test/cpp/helper",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestModNetPinOrder",
+    srcs = ["TestModNetPinOrder.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/test/cpp/helper",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestModule",
     srcs = ["TestModule.cpp"],
     deps = [
@@ -321,6 +380,7 @@ cc_test(
         "//openroad/tst:nangate45_fixture",
         "//openroad/tst:sky130_fixture",
         "//openroad/utl",
+        "@boost.polygon",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -344,6 +404,7 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/pinGeometry",
         "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

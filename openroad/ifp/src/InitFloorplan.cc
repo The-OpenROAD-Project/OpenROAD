@@ -23,11 +23,11 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/util.h"
+#include "openroad/upf/upf.h"
 #include "sta/FuncExpr.hh"
 #include "sta/Liberty.hh"
 #include "sta/PortDirection.hh"
 #include "sta/StringUtil.hh"
-#include "upf/upf.h"
 #include "utl/Logger.h"
 #include "utl/timer.h"
 #include "utl/validation.h"
@@ -73,54 +73,87 @@ void validateCoreSpacing(odb::dbBlock* block,
 {
   utl::Validator v(logger, IFP);
   v.check_non_negative(
-      "core_space_bottom (um) ", block->dbuToMicrons(core_space_bottom), 32);
+      "core_space_bottom (um) ", block->dbuToMicrons(core_space_bottom), 108);
   v.check_non_negative(
-      "core_space_top (um) ", block->dbuToMicrons(core_space_top), 33);
+      "core_space_top (um) ", block->dbuToMicrons(core_space_top), 109);
   v.check_non_negative(
-      "core_space_left (um) ", block->dbuToMicrons(core_space_left), 34);
+      "core_space_left (um) ", block->dbuToMicrons(core_space_left), 110);
   v.check_non_negative(
-      "core_space_right (um) ", block->dbuToMicrons(core_space_right), 35);
+      "core_space_right (um) ", block->dbuToMicrons(core_space_right), 111);
 }
 
-// Returns the {bottom, top} power rail nets of a master, if it has any.
-std::optional<std::pair<odb::dbSigType, odb::dbSigType>> inferMasterRails(
-    odb::dbMaster* master)
+using MasterRails = odb::MasterPowerRails;
+
+struct RailConflict
 {
-  int min_y = std::numeric_limits<int>::max();
-  int max_y = std::numeric_limits<int>::min();
-  std::optional<odb::dbSigType> bot;
-  std::optional<odb::dbSigType> top;
+  const char* edge;
+  odb::dbSigType kept;
+};
 
-  for (odb::dbMTerm* mterm : master->getMTerms()) {
-    const odb::dbSigType st = mterm->getSigType();
-    if (st != odb::dbSigType::POWER && st != odb::dbSigType::GROUND) {
-      continue;
-    }
+std::optional<RailConflict> mergeMasterRails(MasterRails& merged,
+                                             const MasterRails& rails)
+{
+  if (merged.bottom && rails.bottom && *merged.bottom != *rails.bottom) {
+    return RailConflict{.edge = "bottom", .kept = *merged.bottom};
+  }
+  if (merged.top && rails.top && *merged.top != *rails.top) {
+    return RailConflict{.edge = "top", .kept = *merged.top};
+  }
+  if (!merged.bottom) {
+    merged.bottom = rails.bottom;
+  }
+  if (!merged.top) {
+    merged.top = rails.top;
+  }
+  return std::nullopt;
+}
 
-    for (odb::dbMPin* mpin : mterm->getMPins()) {
-      for (odb::dbBox* box : mpin->getGeometry()) {
-        auto* layer = box->getTechLayer();
-        if (layer == nullptr
-            || layer->getType() != odb::dbTechLayerType::ROUTING) {
-          continue;
-        }
-        const int y = box->getBox().yCenter();
-        if (y < min_y) {
-          min_y = y;
-          bot = st;
-        }
-        if (y > max_y) {
-          max_y = y;
-          top = st;
-        }
+bool isEvenMultipleSite(const odb::dbSite* site, const odb::dbSite* base_site)
+{
+  const uint32_t ref_h = base_site->getHeight();
+  const uint32_t site_h = site->getHeight();
+  return site != base_site && site_h > ref_h && site_h % ref_h == 0
+         && (site_h / ref_h) % 2 == 0;
+}
+
+int divCeil(int dividend, int divisor)
+{
+  return ceil(static_cast<double>(dividend) / divisor);
+}
+
+int applyRowParity(int rows_y, const RowParity row_parity)
+{
+  switch (row_parity) {
+    case RowParity::kNone:
+      break;
+    case RowParity::kEven:
+      rows_y = (rows_y / 2) * 2;
+      break;
+    case RowParity::kOdd:
+      if (rows_y > 0 && rows_y % 2 == 0) {
+        rows_y--;
       }
-    }
+      break;
   }
+  return rows_y;
+}
 
-  if (!bot.has_value() || !top.has_value()) {
-    return std::nullopt;
-  }
-  return std::pair{*bot, *top};
+// Returns how many rows of site fit in core_dy above y_offset. Parity sets
+// the base row count, which decides the rail on the core's top edge. A 2kH
+// row starts and ends on the same rail, so even-multiple sites fill the
+// parity-rounded base rows; other sites round their own count.
+int siteRowCount(const int core_dy,
+                 const int y_offset,
+                 const odb::dbSite* site,
+                 const odb::dbSite* base_site,
+                 const RowParity row_parity)
+{
+  const int parity_dy = isEvenMultipleSite(site, base_site)
+                            ? base_site->getHeight()
+                            : site->getHeight();
+  const int rows_dy
+      = applyRowParity(core_dy / parity_dy, row_parity) * parity_dy;
+  return std::max(0, rows_dy - y_offset) / site->getHeight();
 }
 }  // namespace
 
@@ -159,7 +192,9 @@ void InitFloorplan::initFloorplan(
                      core_space_bottom,
                      core_space_top,
                      core_space_left,
-                     core_space_right);
+                     core_space_right,
+                     base_site,
+                     row_parity);
   makeRowsWithSpacing(core_space_bottom,
                       core_space_top,
                       core_space_left,
@@ -196,11 +231,13 @@ void InitFloorplan::makeDieUtilization(double utilization,
                                        int core_space_bottom,
                                        int core_space_top,
                                        int core_space_left,
-                                       int core_space_right)
+                                       int core_space_right,
+                                       odb::dbSite* base_site,
+                                       const RowParity row_parity)
 {
   utl::Validator v(logger_, IFP);
   v.check_non_negative("utilization", utilization, 12);
-  v.check_positive("aspect_ratio", aspect_ratio, 36);
+  v.check_positive("aspect_ratio", aspect_ratio, 112);
   validateCoreSpacing(block_,
                       logger_,
                       core_space_bottom,
@@ -216,8 +253,39 @@ void InitFloorplan::makeDieUtilization(double utilization,
       aspect_ratio);
   const double design_area = designArea();
   const double core_area = design_area / utilization;
-  const int core_width = std::sqrt(core_area / aspect_ratio);
-  const int core_height = round(core_width * aspect_ratio);
+  int core_width = std::sqrt(core_area / aspect_ratio);
+  int core_height = round(core_width * aspect_ratio);
+
+  // makeRows() snaps the core's lower left up to the site grid and fills it
+  // with whole sites and rows. Trim the core to exactly those rows and round
+  // the core space up to whole sites, so the die also ends on the site grid.
+  if (base_site != nullptr && !base_site->hasRowPattern()) {
+    const int site_dx = base_site->getWidth();
+    const int site_dy = base_site->getHeight();
+    const int left = divCeil(core_space_left, site_dx) * site_dx;
+    const int bottom = divCeil(core_space_bottom, site_dy) * site_dy;
+    // Count the whole sites and rows makeRows() fills between the snapped
+    // lower left and the core end of the untrimmed die (snapped to the
+    // manufacturing grid) minus the raw core space.
+    const int core_ux
+        = snapToMfgGrid(core_space_left + core_width + core_space_right)
+          - core_space_right;
+    const int core_uy
+        = snapToMfgGrid(core_space_bottom + core_height + core_space_top)
+          - core_space_top;
+    const int sites_x = (core_ux - left) / site_dx;
+    const int rows_y
+        = siteRowCount(core_uy - bottom, 0, base_site, base_site, row_parity);
+    // A core with no room for a row is left as is for makeRows() to report.
+    if (sites_x > 0 && rows_y > 0) {
+      core_width = sites_x * site_dx;
+      core_height = rows_y * site_dy;
+      core_space_left = left;
+      core_space_bottom = bottom;
+      core_space_right = divCeil(core_space_right, site_dx) * site_dx;
+      core_space_top = divCeil(core_space_top, site_dy) * site_dy;
+    }
+  }
 
   const int core_lx = core_space_left;
   const int core_ly = core_space_bottom;
@@ -421,28 +489,6 @@ void InitFloorplan::checkInstanceDimensions(const odb::Rect& core) const
                      block_->dbuToMicrons(core.yMax()));
     }
   }
-}
-
-static int divCeil(int dividend, int divisor)
-{
-  return ceil(static_cast<double>(dividend) / divisor);
-}
-
-static int applyRowParity(int rows_y, const RowParity row_parity)
-{
-  switch (row_parity) {
-    case RowParity::kNone:
-      break;
-    case RowParity::kEven:
-      rows_y = (rows_y / 2) * 2;
-      break;
-    case RowParity::kOdd:
-      if (rows_y > 0 && rows_y % 2 == 0) {
-        rows_y--;
-      }
-      break;
-  }
-  return rows_y;
 }
 
 void InitFloorplan::makeRowsWithSpacing(
@@ -764,11 +810,11 @@ odb::PtrSet<odb::dbSite> InitFloorplan::findPowerOffsetSites(
     const SitesByName& sites_by_name,
     const odb::PtrSet<odb::dbSite>& flipped_sites) const
 {
-  odb::PtrMap<dbSite, std::pair<odb::dbSigType, odb::dbSigType>> site_rails;
+  odb::PtrMap<dbSite, MasterRails> site_rails;
   odb::PtrSet<dbSite> warned_sites;
   for (dbLib* lib : block_->getDb()->getLibs()) {
     for (dbMaster* master : lib->getMasters()) {
-      if (master->getType() != odb::dbMasterType::CORE) {
+      if (!master->getType().isCore()) {
         continue;
       }
       // Only single-row masters define a site's rail phase; taller masters
@@ -778,51 +824,63 @@ odb::PtrSet<odb::dbSite> InitFloorplan::findPowerOffsetSites(
           || master->getHeight() != site->getHeight()) {
         continue;
       }
-      const auto rails = inferMasterRails(master);
-      if (!rails.has_value()) {
+      const MasterRails rails = odb::getMasterPowerRails(master);
+      if (!rails.bottom.has_value() && !rails.top.has_value()) {
         continue;
       }
-      auto [it, inserted] = site_rails.emplace(site, *rails);
-      if (!inserted && it->second != *rails && !warned_sites.contains(site)) {
-        warned_sites.insert(site);
-        logger_->warn(IFP,
-                      67,
-                      "CORE masters on site {} disagree on power rails "
-                      "(using bottom {}).",
-                      site->getName(),
-                      it->second.first.getString());
+      auto [it, inserted] = site_rails.emplace(site, rails);
+      if (!inserted) {
+        if (const auto conflict = mergeMasterRails(it->second, rails)) {
+          if (warned_sites.insert(site).second) {
+            logger_->warn(IFP,
+                          67,
+                          "CORE masters on site {} disagree on power rails "
+                          "(using {} {}).",
+                          site->getName(),
+                          conflict->edge,
+                          conflict->kept.getString());
+          }
+        }
       }
     }
   }
 
   odb::PtrSet<dbSite> offset_sites;
   const auto base_it = site_rails.find(base_site);
-  if (base_it == site_rails.end()) {
+  const MasterRails base_rails
+      = (base_it != site_rails.end()) ? base_it->second : MasterRails{};
+  if (!base_rails.bottom.has_value() || !base_rails.top.has_value()
+      || *base_rails.bottom == *base_rails.top) {
+    for (const auto& [name, site] : sites_by_name) {
+      if (isEvenMultipleSite(site, base_site) && site_rails.contains(site)) {
+        logger_->warn(IFP,
+                      69,
+                      "Cannot determine power rails for base site {}; "
+                      "skipping multi-height row power-rail offset.",
+                      base_site->getName());
+        break;
+      }
+    }
     return offset_sites;
   }
 
   // With -flip_sites, row 0 is FS and the master's top rail sits at
-  // core.yMin(), i.e. the opposite net of its bottom rail.
-  odb::dbSigType ref_row0_bot = base_it->second.first;
-  if (flipped_sites.contains(base_site)) {
-    ref_row0_bot = (ref_row0_bot == odb::dbSigType::POWER)
-                       ? odb::dbSigType::GROUND
-                       : odb::dbSigType::POWER;
-  }
+  // core.yMin().
+  const odb::dbSigType ref_row0_bot = flipped_sites.contains(base_site)
+                                          ? *base_rails.top
+                                          : *base_rails.bottom;
   const uint32_t ref_height = base_site->getHeight();
 
   for (const auto& [name, site] : sites_by_name) {
-    const uint32_t site_h = site->getHeight();
-    if (site == base_site || site_h <= ref_height || site_h % ref_height != 0
-        || (site_h / ref_height) % 2 != 0) {
+    if (!isEvenMultipleSite(site, base_site)) {
       continue;
     }
     const auto it = site_rails.find(site);
     if (it == site_rails.end()) {
       continue;
     }
-    const auto [bot, top] = it->second;
-    if (bot != top) {
+    const auto& [bot, top] = it->second;
+    if (bot.has_value() && top.has_value() && *bot != *top) {
       // Edges 2k rows apart must carry the same net on an alternating grid;
       // such a site cannot be aligned by an offset.
       logger_->warn(IFP,
@@ -833,7 +891,8 @@ odb::PtrSet<odb::dbSite> InitFloorplan::findPowerOffsetSites(
                     base_site->getName());
       continue;
     }
-    if (bot != ref_row0_bot) {
+    const std::optional<odb::dbSigType> site_rail = bot ? bot : top;
+    if (site_rail.has_value() && *site_rail != ref_row0_bot) {
       offset_sites.insert(site);
       logger_->info(IFP,
                     66,
@@ -867,9 +926,8 @@ void InitFloorplan::makeUniformRows(
   auto make_rows = [&](dbSite* site) -> int {
     const uint32_t site_dy = site->getHeight();
     const int y_offset = offset_sites.contains(site) ? ref_height : 0;
-    const int available_dy = std::max(0, core_dy - y_offset);
     const int rows_y
-        = applyRowParity(available_dy / static_cast<int>(site_dy), row_parity);
+        = siteRowCount(core_dy, y_offset, site, base_site, row_parity);
     const bool flip = flipped_sites.contains(site);
 
     int y = core.yMin() + y_offset;
@@ -1240,7 +1298,9 @@ void InitFloorplan::makeTracks(odb::dbTechLayer* layer,
     x_track_count--;
   }
 
-  grid->addGridPatternX(origin_x, x_track_count, x_pitch);
+  if (!grid->hasGridPatternX(origin_x, x_track_count, x_pitch)) {
+    grid->addGridPatternX(origin_x, x_track_count, x_pitch);
+  }
 
   int y_track_count = (die_area.dy() - y_offset) / y_pitch + 1;
   int origin_y = die_area.yMin() + y_offset;
@@ -1256,7 +1316,9 @@ void InitFloorplan::makeTracks(odb::dbTechLayer* layer,
     y_track_count--;
   }
 
-  grid->addGridPatternY(origin_y, y_track_count, y_pitch);
+  if (!grid->hasGridPatternY(origin_y, y_track_count, y_pitch)) {
+    grid->addGridPatternY(origin_y, y_track_count, y_pitch);
+  }
 }
 
 void InitFloorplan::makeTracksNonUniform(odb::dbTechLayer* layer,
@@ -1358,6 +1420,7 @@ void InitFloorplan::makePolygonRowsScanline(
       }
       const int y_offset = offset_sites.contains(site) ? ref_height : 0;
       makeUniformRowsPolygon(site,
+                             base_site,
                              core_polygon,
                              snapped_bbox,
                              row_parity,
@@ -1445,6 +1508,7 @@ std::vector<odb::Rect> InitFloorplan::intersectRowWithPolygon(
 
 void InitFloorplan::makeUniformRowsPolygon(
     odb::dbSite* site,
+    odb::dbSite* base_site,
     const odb::Polygon& core_polygon,
     const odb::Rect& core_bbox,
     RowParity row_parity,
@@ -1455,9 +1519,8 @@ void InitFloorplan::makeUniformRowsPolygon(
   const uint32_t site_dy = site->getHeight();
   const int core_dy = core_bbox.dy();
 
-  const int available_dy = std::max(0, core_dy - y_offset);
   const int total_rows_y
-      = applyRowParity(available_dy / static_cast<int>(site_dy), row_parity);
+      = siteRowCount(core_dy, y_offset, site, base_site, row_parity);
   const bool flip = flipped_sites.contains(site);
 
   int rows_created = 0;

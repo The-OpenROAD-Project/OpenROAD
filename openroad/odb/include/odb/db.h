@@ -1435,7 +1435,6 @@ class dbBlock : public dbObject
   ///
   void destroyRoutes();
 
- public:
   ///
   /// Create a chip's top-block. Returns nullptr of a top-block already
   /// exists.
@@ -1593,8 +1592,17 @@ class dbBTerm : public dbObject
 
   /// Connect the block-terminal to net.
   ///
+  /// The two nets are taken as given, with no check that they belong
+  /// together.
   void connect(dbNet* db_net, dbModNet* modnet);
+  /// Connect the block-terminal to a flat net, and to the hierarchical net
+  /// that the flat net has in the top module. The block-terminal leaves any
+  /// other hierarchical net it is on, except one with no flat net yet, which
+  /// it keeps and which takes this flat net.
   void connect(dbNet* net);
+  /// Connect the block-terminal to a hierarchical net, and to the flat net
+  /// of that hierarchical net (dbModNet::findRelatedNet) when it is not on
+  /// it already.
   void connect(dbModNet* mod_net);
 
   ///
@@ -1686,7 +1694,8 @@ class dbBTerm : public dbObject
   void setSupplyPin(dbBTerm* pin);
 
   ///
-  /// Create a new block-terminal.
+  /// Create a new block-terminal on a flat net, and on the hierarchical net
+  /// that the flat net has in the top module.
   /// Returns nullptr if a bterm with this name already exists
   ///
   static dbBTerm* create(dbNet* net, const char* name);
@@ -2498,7 +2507,8 @@ class dbNet : public dbObject
                        dbModule* parent_module = nullptr);
 
   ///
-  /// Delete this net from this block.
+  /// Delete this net from this block.  A hierarchical net of this net that
+  /// is left with no pin of any kind is deleted with it.
   ///
   static void destroy(dbNet* net);
 
@@ -2607,9 +2617,16 @@ class dbNet : public dbObject
   bool isInternalTo(const dbModule* module) const;
 
   ///
-  /// Check issues such as multiple drivers, no driver, or dangling net
+  /// Run every sanity check of this net: checkSanityDrivers(),
+  /// checkSanityModNetConsistency() and checkSanityNameCollision().
   ///
   void checkSanity() const;
+
+  ///
+  /// Check issues such as multiple drivers, no driver, or dangling net.
+  /// A legal netlist can have these.
+  ///
+  void checkSanityDrivers() const;
 
   ///
   /// Dump dbNet info for debugging
@@ -2620,15 +2637,22 @@ class dbNet : public dbObject
   /// Check consistency between the terminals connected to this dbNet and
   /// the terminals connected to all related dbModNets. This ensures that
   /// the flat and hierarchical representations of the net's connectivity
-  /// are consistent
+  /// are consistent.  Also check that the related dbModNets are connected
+  /// to each other, so that each of them leads to the driver.
   //
   void checkSanityModNetConsistency() const;
 
   ///
   /// Check if this flat net's base name collides with a ModNet or ModBTerm
   /// in its parent module scope without being associated with it.
+  /// Raises an error if it does.
   ///
   void checkSanityNameCollision() const;
+
+  ///
+  /// The test of checkSanityNameCollision(), without the error.
+  ///
+  bool hasNameCollision() const;
 
   ///
   /// Dump dbNet connectivity for debugging
@@ -2699,8 +2723,26 @@ class dbNet : public dbObject
   ///
   /// Connect a driver iterm to a load iterm, punching ports through hierarchy
   /// as needed.
+  /// - A load in another module joins the net where it already enters that
+  ///   module or a module above it, and gets a port only where the net has
+  ///   none.
+  /// - connection_name, when given, names the hierarchical nets and ports
+  ///   that are created.  They are named "net" otherwise.
+  /// - A design without hierarchy gets the flat connection only.
+  /// - Ports left without a use inside their module are removed from the
+  ///   module instances above the two pins.
+  /// - A load that is on another net is not moved off it: the two nets are
+  ///   joined, the flat ones and the hierarchical ones.  Disconnect the load
+  ///   first to move it.
+  /// - The load may be a pin of a module instance (dbModITerm).  This kind
+  ///   of load is moved: the pin leaves the hierarchical net it is on, and
+  ///   the leaf pins that it leads to move to the flat net of the driver.
+  ///   The driver cannot be one, and neither can the load in a design
+  ///   without hierarchy: both are errors.
   ///
-  void hierarchicalConnect(dbObject* driver, dbObject* load);
+  void hierarchicalConnect(dbObject* driver,
+                           dbObject* load,
+                           const char* connection_name = nullptr);
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -3469,16 +3511,23 @@ class dbITerm : public dbObject
   dbBTerm* getBTerm() const;
 
   ///
-  /// Connect this iterm to a single "flat" net.
+  /// Connect this iterm to a flat net, and to the hierarchical net that the
+  /// flat net has in the module of the iterm. The iterm leaves any other
+  /// hierarchical net it is on, except one with no flat net yet, which it
+  /// keeps and which takes this flat net. A flat net with no hierarchical
+  /// net in that module leaves the iterm on the flat net alone.
   ///
   void connect(dbNet* net);
 
-  // connect this iterm to a single dbmodNet
-
+  // Connect this iterm to a hierarchical net, and to the flat net of that
+  // hierarchical net (dbModNet::findRelatedNet) when the iterm is not on it
+  // already. A hierarchical net that no pin has given a flat net yet has
+  // none; the iterm then keeps the flat net it has.
   void connect(dbModNet* net);
 
   // simultaneously connect this iterm to both a dbnet and a mod net.
-  // but do not do a reassociate (that is done by higher level api
+  // The two nets are taken as given, with no check that they belong
+  // together, and no reassociate is done (that is done by higher level api
   // call in dbNetwork::connectPin)
   //
   void connect(dbNet* db_net, dbModNet* db_mod_net);
@@ -3737,14 +3786,6 @@ class dbWire : public dbObject
   void getSegment(int segment_id, dbShape& shape) const;
 
   ///
-  /// Get the segment of this segment-id, where layer is the layer of the
-  /// segment
-  ///
-  /// PRECONDITION: segment_id is a segment
-  ///
-  void getSegment(int segment_id, dbTechLayer* layer, dbShape& shape) const;
-
-  ///
   /// Get the previous via of this shape-id.
   /// returns false if the previous shape is not a via.
   ///
@@ -3944,6 +3985,13 @@ class dbSWire : public dbObject
 class dbTrackGrid : public dbObject
 {
  public:
+  struct Pattern
+  {
+    int origin{0};
+    int line_count{0};
+    int step{0};
+  };
+
   ///
   /// Get the layer for this track-grid.
   ///
@@ -3985,6 +4033,16 @@ class dbTrackGrid : public dbObject
                        bool samemask = false);
 
   ///
+  /// Returns true if the grid already has this "X" grid pattern.
+  ///
+  bool hasGridPatternX(int origin_x, int line_count, int step) const;
+
+  ///
+  /// Returns true if the grid already has this "Y" grid pattern.
+  ///
+  bool hasGridPatternY(int origin_y, int line_count, int step) const;
+
+  ///
   /// Get the number of "X" grid patterns.
   ///
   int getNumGridPatternsX() const;
@@ -4015,6 +4073,13 @@ class dbTrackGrid : public dbObject
                        int& step,
                        int& first_mask,
                        bool& samemask) const;
+
+  ///
+  /// Get the grid patterns of the tracks in a direction: the "X" grid
+  /// patterns for VERTICAL and the "Y" grid patterns for HORIZONTAL.
+  ///
+  std::vector<Pattern> getGridPatterns(const dbTechLayerDir& direction) const;
+
   ///
   /// Create an empty Track grid.
   /// Returns nullptr if a the grid for this layer already exists.
@@ -8919,18 +8984,37 @@ class dbModNet : public dbObject
   void disconnectAllTerms();
   void dump() const;
 
-  // Find the flat net (dbNet) associated with this hierarchical net (dbModNet).
-  // A dbModNet should be associated with a single dbNet.
-  // This function traverses the terminals connected to this dbModNet
-  // and returns the first dbNet it finds.
+  // The flat net (dbNet) of this hierarchical net, which the dbModNet stores.
+  // It is the flat net of the leaf pins (dbITerm, dbBTerm) on this net, or on
+  // the hierarchical nets that module pins tie to this one.  A hierarchical
+  // net that leads to no leaf pin has none, except one with no pin of any
+  // kind whose flat net has no pin either.
   dbNet* findRelatedNet() const;
+
+  ///
+  /// Run every sanity check of this net: checkSanityDrivers() and
+  /// checkSanityNameCollision().
+  ///
   void checkSanity() const;
+
+  ///
+  /// Check issues such as multiple drivers, no driver, or dangling net.
+  /// A legal netlist can have these.
+  ///
+  void checkSanityDrivers() const;
 
   ///
   /// Check if any flat net in this module scope has a base name matching
   /// this ModNet's name without being associated with it.
+  /// Raises an error if one does.
   ///
   void checkSanityNameCollision() const;
+
+  ///
+  /// The test of checkSanityNameCollision(), without the error.  Returns the
+  /// first flat net found that collides, or nullptr.
+  ///
+  dbNet* findNameCollision() const;
 
   ///
   /// Merge the terminals of the in_modnet with this modnet
@@ -8994,6 +9078,11 @@ class dbModNet : public dbObject
                           const char* base_name,
                           const dbNameUniquifyType& uniquify,
                           dbNet* corresponding_flat_net = nullptr);
+  // Creates the hierarchical net of flat_net in parent_module, for a flat
+  // net with no pins and no hierarchical net yet.  It has the base name of
+  // flat_net and stores flat_net as its flat net, so a pin of parent_module
+  // that is then connected to flat_net joins it.
+  static dbModNet* create(dbModule* parent_module, dbNet* flat_net);
   static dbSet<dbModNet>::iterator destroy(dbSet<dbModNet>::iterator& itr);
   static void destroy(dbModNet*);
   // User Code End dbModNet
@@ -9525,6 +9614,10 @@ class dbTechLayer : public dbObject
   void setRectOnlyExceptNonCorePins(bool rect_only_except_non_core_pins);
 
   bool isRectOnlyExceptNonCorePins() const;
+
+  void setRectOnlyExceptVia(bool rect_only_except_via);
+
+  bool isRectOnlyExceptVia() const;
 
   // User Code Begin dbTechLayer
   int findV55Spacing(int width, int prl) const;

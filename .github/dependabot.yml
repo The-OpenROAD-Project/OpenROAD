@@ -19,9 +19,9 @@ updates:
         patterns:
           - "*"
 
+  # /bazel Python lockfiles are managed by workflows/bazel-python-deps-bump.yml via rules_python.
   - package-ecosystem: "pip"
     directories:
-      - "/bazel"
       - "/docs"
     schedule:
       interval: "daily"
@@ -42,7 +42,14 @@ updates:
     open-pull-requests-limit: 5
     cooldown:
       default-days: 7
+    # typescript-eslint does not accept TypeScript 7 yet (its peer range is
+    # typescript <6.1.0). A dependency joins the first group it matches, so
+    # "npm-blocked" gives typescript a PR of its own that cannot block "npm".
+    # Move it back to "npm" when typescript-eslint accepts TypeScript 7.
     groups:
+      npm-blocked:
+        patterns:
+          - "typescript"
       npm:
         patterns:
           - "*"

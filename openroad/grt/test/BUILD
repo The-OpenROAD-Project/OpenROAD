@@ -86,6 +86,7 @@ TESTS = [
     "pin_access2",
     "pin_access2_cugr",
     "pin_access_fallback_cugr",
+    "pin_access_failed_incremental",
     "pin_edge",
     "pin_track_not_aligned",
     "pre_routed1",
@@ -99,6 +100,9 @@ TESTS = [
     "read_segments_error4",
     "read_segments_error5",
     "read_segments_error6",
+    "rectilinear_die_pin_edge",
+    "rectilinear_macro_pin_edge",
+    "rectilinear_macro_pin_edge_cugr",
     "region_adjustment",
     "remove_buffers1",
     "remove_buffers2",
@@ -126,14 +130,18 @@ TESTS = [
     "repair_antennas_only_diodes_cugr",
     "repair_antennas_only_jumpers",
     "repair_antennas_only_jumpers_cugr",
+    "repair_antennas_post_drt",
     "repair_antennas_post_drt_above_max_layer_cugr",
     "repair_antennas_post_drt_below_min_cugr",
     "repair_antennas_post_drt_cugr",
     "repair_antennas_post_drt_relief_cugr",
     "repair_antennas_post_drt_relief_ndr_cugr",
+    "repair_antennas_post_drt_reroute_cugr",
     "repair_antennas_allow_congestion",
     "repair_antennas_cugr",
     "repair_antennas_from_odb",
+    "repair_antennas_hier",
+    "repair_antennas_hier_names",
     "repair_antennas_from_odb_cugr",
     "repair_antennas_odb_roundtrip",
     "report_wire_length1",
@@ -183,9 +191,6 @@ TESTS = [
 
 filegroup(
     name = "test_resources",
-    # overly broad glob, could be refined later, but
-    # symlinks are cheap and OpenROAD binary changes, the common
-    # use case is that all tests have to be re-run.
     srcs = glob(
         ["**/*"],
         exclude = [
@@ -429,6 +434,18 @@ cc_test(
 )
 
 cc_test(
+    name = "TestMaze2DScratch",
+    size = "small",
+    srcs = ["cpp/TestMaze2DScratch.cpp"],
+    deps = [
+        "//openroad/grt",
+        "//openroad/grt:fastroute",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestMaze3D",
     size = "small",
     srcs = ["cpp/TestMaze3D.cpp"],
@@ -489,10 +506,18 @@ cc_test(
     srcs = ["cpp/TestGlobalRouter.cpp"],
     data = [":test_resources"],
     deps = [
+        "//openroad/ant",
         "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/dpl",
+        "//openroad/est",
         "//openroad/grt",
+        "//openroad/grt:groute",
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
+        "//openroad/sta:opensta_lib",
+        "//openroad/stt",
+        "//openroad/tst",
         "//openroad/tst:integrated_fixture",
         "//openroad/utl",
         "@googletest//:gtest",

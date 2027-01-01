@@ -10,13 +10,13 @@
 #include "db/gcObj/gcShape.h"
 #include "db/obj/frMarker.h"
 #include "db/tech/frConstraint.h"
-#include "frBaseTypes.h"
+#include "drcBaseTypes.h"
 #include "gc/FlexGC.h"
 #include "gc/FlexGC_impl.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 
-namespace drt {
+namespace drc {
 
 odb::Rect FlexGCWorker::Impl::checkForbiddenSpc_queryBox(gcRect* rect,
                                                          frCoord minSpc,
@@ -108,7 +108,7 @@ void FlexGCWorker::Impl::checkForbiddenSpc_main(
                   gtl::yh(markerRect));
     marker->setBBox(box);
     marker->setLayerNum(rect1->getLayerNum());
-    marker->setConstraint(con);
+    setConstraint(*marker, con);
     marker->addSrc(rect1->getNet()->getOwner());
     marker->addVictim(rect1->getNet()->getOwner(),
                       std::make_tuple(rect1->getLayerNum(),
@@ -211,4 +211,4 @@ void FlexGCWorker::Impl::checkForbiddenSpc_main(
   }
 }
 
-}  // namespace drt
+}  // namespace drc

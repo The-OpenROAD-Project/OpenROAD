@@ -5,29 +5,29 @@ module top (clk,
  input load;
  output [7:0] y;
 
+ wire net3;
+ wire net2;
+ wire net1;
+ wire _28_;
+ wire _27_;
+ wire _26_;
+ wire _25_;
+ wire _24_;
+ wire _23_;
+ wire _22_;
+ wire _21_;
+ wire _20_;
+ wire _19_;
+ wire _18_;
+ wire _17_;
+ wire _15_;
+ wire _14_;
+ wire _09_;
+ wire _08_;
  wire _13_;
  wire _12_;
  wire _11_;
  wire _10_;
- wire _08_;
- wire _09_;
- wire _14_;
- wire _15_;
- wire _17_;
- wire _18_;
- wire _19_;
- wire _20_;
- wire _21_;
- wire _22_;
- wire _23_;
- wire _24_;
- wire _25_;
- wire _26_;
- wire _27_;
- wire _28_;
- wire net1;
- wire net2;
- wire net3;
 
  hier_flop U1 (.CLK(clk),
     .D(_10_),

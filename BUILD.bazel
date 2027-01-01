@@ -25,8 +25,10 @@ package(
 )
 
 exports_files([
+    ".clang-format",
     ".clang-tidy",
     "BUILD.bazel",
+    "Dockerfile",
     "LICENSE",
     "MODULE.bazel",
     "README.md",
@@ -58,7 +60,6 @@ config_setting(
     },
 )
 
-# Set by --config=profile (see .bazelrc).
 bool_flag(
     name = "profile",
     build_setting_default = False,
@@ -79,17 +80,12 @@ selects.config_setting_group(
     ],
 )
 
-# LLD gives rodata and code different vaddr-offset deltas; profilers that
-# assume a single load bias (e.g. VTune) then misresolve every symbol.
-# --no-rosegment merges the two into one segment. ELF-only, so Linux only.
+# ELF-only: merge rodata/code into one load bias for profilers (e.g. VTune).
 OPENROAD_LINKOPTS = select({
     ":profile_linux": ["-Wl,--no-rosegment"],
     "//conditions:default": [],
 })
 
-# Opt-in GPU build (see build:gpu in .bazelrc and bazel/gpu/system_gpu.bzl).
-# A string flag rather than a bool leaves room for other backends such as
-# "hip".
 string_flag(
     name = "gpu",
     build_setting_default = "none",
@@ -113,6 +109,7 @@ OPENROAD_LIBRARY_DEPS = [
     "//openroad/ant",
     "//openroad/ant:ui",
     "//openroad/cgt",
+    "//openroad/cgt:ui",
     "//openroad/cts",
     "//openroad/cts:ui",
     "//openroad/dbSta",
@@ -132,6 +129,7 @@ OPENROAD_LIBRARY_DEPS = [
     "//openroad/exa",
     "//openroad/exa:ui",
     "//openroad/fin",
+    "//openroad/fin:ui",
     "//openroad/fsv:field_solver",
     "//openroad/fsv:ui",
     "//openroad/gpl",
@@ -151,14 +149,19 @@ OPENROAD_LIBRARY_DEPS = [
     "//openroad/odb/src/lefout",
     "//openroad/odb:ui",
     "//openroad/pad",
+    "//openroad/pad:ui",
     "//openroad/par",
     "//openroad/par:ui",
     "//openroad/pdn",
+    "//openroad/pdn:ui",
     "//openroad/pex",
     "//openroad/pex:ui",
     "//openroad/ppl",
+    "//openroad/ppl:ui",
     "//openroad/psm",
+    "//openroad/psm:ui",
     "//openroad/ram",
+    "//openroad/ram:ui",
     "//openroad/rcx",
     "//openroad/rcx:ui",
     "//openroad/rmp",
@@ -180,14 +183,12 @@ OPENROAD_LIBRARY_DEPS = [
     ":ord",
 ]
 
-# Flags applied to top-level OpenROAD targets only. Flags that apply
-# globally to every cc_* target (-Wall, -Wextra, -Wno-sign-compare,
-# -Wno-unused-parameter, etc.) live in .bazelrc — do not repeat them here.
+# Target-specific flags; global cc_* flags live in .bazelrc.
 OPENROAD_COPTS = [
     "-Wno-error",
     "-pedantic",
-    "-Wno-cast-qual",  # typically from TCL swigging
-    "-Wno-missing-braces",  # typically from TCL swigging
+    "-Wno-cast-qual",  # from TCL swigging
+    "-Wno-missing-braces",  # from TCL swigging
     "-Wredundant-decls",
     "-Wformat-security",
     "-Wmismatched-tags",
@@ -198,7 +199,6 @@ OPENROAD_DEFINES = [
     "BUILD_TYPE=\\\"$(COMPILATION_MODE)\\\"",
     "ABC_NAMESPACE=abc",
 ] + select({
-    # Reported by the startup banner (+GPU/-GPU).
     ":gpu_cuda": ["GPU=true"],
     "//conditions:default": ["GPU=false"],
 })
@@ -227,11 +227,7 @@ cc_library(
     ],
 )
 
-# Deps shared by :openroad and :openroad-qt. Kept as a Starlark list
-# rather than a cc_library wrapper because layering_check is enabled
-# package-wide: a deps-only cc_library does not re-export its deps'
-# headers to consumers, so direct binary deps are what each Main.cc
-# include needs to see.
+# Starlark list (not a wrapper cc_library) so layering_check sees direct binary deps.
 OPENROAD_MAIN_DEPS = [
     ":libcxx_abort",
     ":ord",
@@ -241,6 +237,7 @@ OPENROAD_MAIN_DEPS = [
     "//openroad/sta:opensta_lib",
     "//openroad/utl",
     "//openroad/web",
+    "//openroad/web:core",
     "@abseil-cpp//absl/base:no_destructor",
     "@tcl_lang//:tcl",
 ] + select({
@@ -248,7 +245,6 @@ OPENROAD_MAIN_DEPS = [
     "//conditions:default": [],
 })
 
-# Gives the executable the _init() that VTune needs; see the source file.
 cc_library(
     name = "profile_init",
     srcs = ["openroad/ProfileInit.cc"],
@@ -269,9 +265,7 @@ cc_library(
     alwayslink = True,
 )
 
-# Linked with a placeholder version; :openroad writes the version in after
-# the link (see bazel/stamped_binary.bzl). Tests run this binary, whose
-# output does not change with the commit.
+# Unstamped binary for tests so version changes do not invalidate test cache.
 cc_binary(
     name = "openroad_unstamped",
     srcs = [
@@ -306,11 +300,7 @@ stamped_binary(
     visibility = ["//visibility:public"],
 )
 
-# Qt GUI variant. Build explicitly when the interactive GUI is wanted:
-#   bazelisk build //:openroad-qt
-# Additive to the existing `--//:platform=gui //:openroad` flag path —
-# this target is preferable for ad-hoc GUI builds because it does not
-# invalidate `:openroad`'s cache the way flipping the flag does.
+# Explicit GUI binary; avoids invalidating :openroad cache when toggling --//:platform=gui.
 cc_binary(
     name = "openroad-qt_unstamped",
     srcs = [
@@ -337,8 +327,6 @@ stamped_binary(
     visibility = ["//visibility:public"],
 )
 
-# CLI variant: the default. What downstream rule libraries pull as a
-# build-time tool, and what `bazelisk build //:openroad` produces.
 cc_library(
     name = "openroad_lib",
     srcs = [
@@ -365,9 +353,6 @@ cc_library(
     ] + OPENROAD_LIBRARY_DEPS,
 )
 
-# Qt variant: same sources, linked against the Qt GUI implementation.
-# Used by :openroad-qt, and by :openroad when --//:platform=gui is set.
-# Compiled separately (different `BUILD_GUI` define + different gui dep).
 cc_library(
     name = "openroad_lib_qt",
     srcs = [
@@ -438,11 +423,7 @@ tcl_wrap_cc(
     ],
 )
 
-# The Python bindings: every module (ord_py, odb, utl, ant_py, cts_py, ...)
-# keeps its own namespace, and all of them are linked
-# into one library, _openroad.so, so they share a single copy of the C++
-# state. python/modules/_openroad_loader.py loads each module's init
-# function from that library.
+# All Python SWIG modules link into //:_openroad.so to share one C++ state.
 python_wrap_cc(
     name = "swig-py",
     srcs = [
@@ -576,13 +557,7 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
-# ---------------------------------------------------------------------------
-# Packaging aliases
-#
-# The implementation lives in //packaging/ to isolate @rules_pkg loads from
-# downstream consumers, but the user-facing targets stay at the top level.
-# ---------------------------------------------------------------------------
-
+# Isolated in //packaging to keep @rules_pkg loads out of root BUILD.bazel.
 alias(
     name = "install",
     actual = "//packaging:install",
@@ -595,37 +570,25 @@ alias(
     visibility = ["//visibility:public"],
 )
 
-# The ORD messages, which live in openroad/ itself rather than in a module
-# subdirectory.
 messages_txt(
     recursive = False,
     src_dir = "openroad",
     visibility = ["//visibility:public"],
 )
 
-# Lightweight test suites that run without building OpenROAD.
-# Usage:
-#   bazelisk test --test_tag_filters=doc_check //openroad/... # all documentation checks
-#   bazelisk test //:dup_id_test                         # duplicate message ID check
-
 # buildifier: disable=native-sh-test
 sh_test(
     name = "dup_id_test",
     srcs = ["//etc:find_dup_ids.sh"],
     data = [
-        # The handle the script uses to find the source tree it scans.
         "MODULE.bazel",
         "//etc:find_messages.py",
-        # The interpreter itself, so the script runs on the one the toolchain
-        # resolved rather than whatever python3 the host has on PATH.
         "@rules_python//python:current_py_toolchain",
     ],
     env = {
         "PYTHON3_ROOTPATH": "$(PYTHON3_ROOTPATH)",
     },
-    # external: the sources being scanned are not declared inputs, so nothing
-    # invalidates a cached result when one of them gains a duplicate ID. Without
-    # this the check reports "(cached) PASSED" over a tree it never looked at.
+    # Uncached ("external"): scans repo sources outside declared inputs.
     tags = [
         "external",
         "local",
@@ -633,10 +596,7 @@ sh_test(
     toolchains = ["@rules_python//python:current_py_toolchain"],
 )
 
-# Make sure the Qt GUI variant keeps building. :openroad is exercised by
-# downstream rule libraries that pull it as a tool; :openroad-qt has no
-# such consumer in CI, so a build_test pins its compilability. The
-# unstamped binary keeps the test cached across commits.
+# Ensures :openroad-qt_unstamped stays buildable without cache churn from stamping.
 build_test(
     name = "openroad_qt_build_test",
     targets = [":openroad-qt_unstamped"],
@@ -656,22 +616,8 @@ sh_test(
     ],
 )
 
-# ---------------------------------------------------------------------------
-# Lint & tidy targets
-#
-# bazelisk test //:lint_test               — run all lint checks
-# bazelisk run  //:fix_lint                — auto-fix then lint in OpenROAD
-# bazelisk run  //tools/OpenROAD:fix_lint  — auto-fix then lint in ORFS / downstream repos
-#
-# Every check below enumerates the git worktree (git_ls_files.sh) rather than
-# taking the files it inspects as declared inputs -- that is what lets one
-# target cover the whole repo, including files no Bazel target references. The
-# cost is that editing a file cannot invalidate a cached result, so each test is
-# tagged "external" to force it to re-run. Without that they report
-# "(cached) PASSED" over a worktree they never read.
-# ---------------------------------------------------------------------------
-
-# --- TCL linting (tclint) -------------------------------------------------
+# Lint tests enumerate the git worktree (not declared inputs), so each is tagged
+# "external" to prevent stale cached passes.
 
 # buildifier: disable=native-sh-test
 sh_test(
@@ -694,8 +640,6 @@ sh_test(
     visibility = ["//visibility:public"],
 )
 
-# --- TCL formatting check (tclfmt --check) --------------------------------
-
 # buildifier: disable=native-sh-test
 sh_test(
     name = "fmt_tcl_test",
@@ -717,8 +661,6 @@ sh_test(
     visibility = ["//visibility:public"],
 )
 
-# --- TCL auto-format only (tclfmt --in-place) -----------------------------
-
 # buildifier: disable=native-sh-binary
 sh_binary(
     name = "tidy_tcl",
@@ -735,8 +677,6 @@ sh_binary(
     ],
     visibility = ["//visibility:public"],
 )
-
-# --- Bazel linting (buildifier -lint=warn) --------------------------------
 
 # buildifier: disable=native-sh-test
 sh_test(
@@ -759,8 +699,6 @@ sh_test(
     visibility = ["//visibility:public"],
 )
 
-# --- Bazel formatting check (buildifier -mode=check -lint=off) ------------
-
 # buildifier: disable=native-sh-test
 sh_test(
     name = "fmt_bzl_test",
@@ -782,8 +720,6 @@ sh_test(
     visibility = ["//visibility:public"],
 )
 
-# --- Bazel auto-format only (buildifier -mode=fix) ------------------------
-
 # buildifier: disable=native-sh-binary
 sh_binary(
     name = "tidy_bzl",
@@ -799,8 +735,6 @@ sh_binary(
     ],
     visibility = ["//visibility:public"],
 )
-
-# --- YAML formatting check (yamlfix) ---------------------------------------
 
 # buildifier: disable=native-sh-test
 sh_test(
@@ -824,8 +758,6 @@ sh_test(
     visibility = ["//visibility:public"],
 )
 
-# --- YAML auto-format only (yamlfix) ---------------------------------------
-
 # buildifier: disable=native-sh-binary
 sh_binary(
     name = "tidy_yaml",
@@ -842,8 +774,6 @@ sh_binary(
     ],
     visibility = ["//visibility:public"],
 )
-
-# --- Python formatting check (black --check) ------------------------------
 
 # buildifier: disable=native-sh-test
 sh_test(
@@ -866,8 +796,6 @@ sh_test(
     visibility = ["//visibility:public"],
 )
 
-# --- Python auto-format only (black) --------------------------------------
-
 # buildifier: disable=native-sh-binary
 sh_binary(
     name = "tidy_py",
@@ -883,8 +811,6 @@ sh_binary(
     ],
     visibility = ["//visibility:public"],
 )
-
-# --- C/C++ formatting check (clang-format --dry-run) ----------------------
 
 # buildifier: disable=native-sh-test
 sh_test(
@@ -908,8 +834,6 @@ sh_test(
     visibility = ["//visibility:public"],
 )
 
-# --- C/C++ auto-format only (clang-format -i) -----------------------------
-
 # buildifier: disable=native-sh-binary
 sh_binary(
     name = "tidy_cc",
@@ -927,7 +851,25 @@ sh_binary(
     visibility = ["//visibility:public"],
 )
 
-# --- Umbrella targets ------------------------------------------------------
+# buildifier: disable=native-sh-test
+sh_test(
+    name = "ok_files_test",
+    size = "small",
+    srcs = ["//bazel:ok_files_test.sh"],
+    args = [
+        "$(rootpath @git)",
+    ],
+    data = [
+        "MODULE.bazel",
+        "//bazel:git_ls_files.sh",
+        "@git",
+    ],
+    tags = [
+        "external",
+        "local",
+    ],
+    visibility = ["//visibility:public"],
+)
 
 test_suite(
     name = "lint_test",
@@ -939,15 +881,12 @@ test_suite(
         ":fmt_yaml_test",
         ":lint_bzl_test",
         ":lint_tcl_test",
+        ":ok_files_test",
         "//openroad/web/test:eslint_test",
     ],
     visibility = ["//visibility:public"],
 )
 
-# Linting is done here (not just formatting) because not all lint violations
-# are auto-fixable — fix_lint fixes what it can, then reports the rest.
-# Downstream workspaces (such as OpenROAD-flow-scripts) can run this directly
-# from their repo root via `bazelisk run //tools/OpenROAD:fix_lint`.
 # buildifier: disable=native-sh-binary
 sh_binary(
     name = "fix_lint",

@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, The OpenROAD Authors
 
-# L-IR core tests; helpers/ holds the helpers all L-IR tests share.
-
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
@@ -84,7 +82,7 @@ cc_test(
     ],
 )
 
-# The pools' multi-threaded tests; run them with --config=tsan.
+# Multi-threaded pool tests; run with --config=tsan.
 cc_test(
     name = "pool_concurrency_test",
     srcs = ["TestPoolConcurrency.cc"],
@@ -111,8 +109,6 @@ cc_test(
     ],
 )
 
-# Core L-IR test utilities: kCheckWellFormed, addModuleOrFail, and
-# ModuleCapacity.
 cc_library(
     name = "lir_test_utils",
     testonly = True,
@@ -126,7 +122,6 @@ cc_library(
     ],
 )
 
-# A small Liberty library whose cells the tests build by hand.
 cc_library(
     name = "test_liberty",
     testonly = True,
@@ -137,6 +132,17 @@ cc_library(
 )
 
 cc_test(
+    name = "net_name_priority_test",
+    srcs = ["TestNetNamePriority.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "module_builder_test",
     srcs = ["TestModuleBuilder.cc"],
     deps = [
@@ -144,6 +150,7 @@ cc_test(
         "//openroad/syn/src/lir",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -276,7 +283,19 @@ cc_test(
     ],
 )
 
-# Fixtures shared by well_formed_test and well_formed_edits_test.
+cc_test(
+    name = "tri_state_edits_test",
+    srcs = ["TestTriStateEdits.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "well_formed_fixtures",
     testonly = True,
@@ -311,7 +330,6 @@ cc_test(
     ],
 )
 
-# checkWellFormed on modules broken by Editor edits.
 cc_test(
     name = "well_formed_edits_test",
     srcs = ["TestWellFormedEdits.cc"],
@@ -357,6 +375,19 @@ cc_test(
 cc_test(
     name = "operator_pool_test",
     srcs = ["TestOperatorPool.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "wiring_test",
+    srcs = ["TestWiring.cc"],
     deps = [
         ":lir_test_utils",
         "//openroad/syn/src/lir",

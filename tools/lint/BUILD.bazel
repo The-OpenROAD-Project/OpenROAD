@@ -2,13 +2,44 @@
 # Copyright (c) 2025, Precision Innovations Inc.
 
 load("@bazel_skylib//rules:native_binary.bzl", "native_binary")
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
 package(default_visibility = ["//visibility:public"])
 
 native_binary(
-    name = "clang_tidy",
+    name = "clang_tidy_bin",
     src = "@llvm//tools:clang-tidy",
     # The multicall llvm binary picks its tool from argv[0], so out must
     # be exactly "clang-tidy"; any other name runs it as plain clang.
     out = "clang-tidy",
+)
+
+genrule(
+    name = "clang_tidy_sh",
+    srcs = ["clang_tidy.sh.in"],
+    outs = ["clang_tidy.sh"],
+    cmd = "sed 's|@CLANG_TIDY_RLOCATION@|$(rlocationpath :clang_tidy_bin)|' $< > $@",
+    executable = True,
+    tools = [":clang_tidy_bin"],
+)
+
+sh_binary(
+    name = "clang_tidy",
+    srcs = [":clang_tidy_sh"],
+    data = [":clang_tidy_bin"],
+)
+
+# Picks the targets that the Clang-Tidy workflow lints. The workflow runs the
+# script directly, since it calls Bazel itself.
+py_library(
+    name = "clang_tidy_targets",
+    srcs = ["clang_tidy_targets.py"],
+    imports = ["."],
+)
+
+py_test(
+    name = "clang_tidy_targets_test",
+    srcs = ["clang_tidy_targets_test.py"],
+    deps = [":clang_tidy_targets"],
 )

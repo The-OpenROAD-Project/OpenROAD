@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
 #include "sta/Delay.hh"
 

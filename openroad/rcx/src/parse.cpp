@@ -3,8 +3,6 @@
 
 #include "parse.h"
 
-#include <stdio.h>  // NOLINT(modernize-deprecated-headers): for popen()
-
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -13,6 +11,7 @@
 
 #include "rcx/array1.h"
 #include "utl/Logger.h"
+#include "zlib.h"
 
 namespace rcx {
 
@@ -56,18 +55,7 @@ Parser::Parser(utl::Logger* logger)
 
 Parser::~Parser()
 {
-  if (_inFP && strlen(_inputFile) > 4
-      && !strcmp(_inputFile + strlen(_inputFile) - 3, ".gz")) {
-    char buff[1024];
-    while (!feof(_inFP)) {
-      if (fread(buff, 1, 1023, _inFP) != 1) {
-        break;
-      }
-    }
-    pclose(_inFP);
-    _inFP = nullptr;
-  }
-  delete[] _inputFile;
+  closeGzip();
   delete[] _line;
   delete[] _wordSeparators;
 
@@ -100,7 +88,6 @@ void Parser::init()
   _currentWordCnt = -1;
 
   _inFP = nullptr;
-  _inputFile = ath_allocCharWord(512, _logger);
 }
 
 int Parser::getLineNum()
@@ -132,33 +119,44 @@ void Parser::addSeparator(const char* s)
 
 void Parser::openFile(const char* name)
 {
-  if (name != nullptr && strlen(name) > 4
-      && !strcmp(name + strlen(name) - 3, ".gz")) {
-    char cmd[256];
-    sprintf(cmd, "gzip -cd %s", name);
-    _inFP = popen(cmd, "r");
-    strcpy(_inputFile, name);
-  } else if (name == nullptr && strlen(_inputFile) > 4
-             && !strcmp(_inputFile + strlen(_inputFile) - 3, ".gz")) {
-    char cmd[256];
-    if (_inFP) {
-      char buff[1024];
-      while (!feof(_inFP)) {
-        if (fread(buff, 1, 1023, _inFP) != 1) {
-          break;
-        }
-      }
-      pclose(_inFP);
-      _inFP = nullptr;
-    }
-    sprintf(cmd, "gzip -cd %s", _inputFile);
-    _inFP = popen(cmd, "r");
-  } else if (name != nullptr) {
-    _inFP = ath_openFile(name, "r", _logger);
-    strcpy(_inputFile, name);
-  } else {  //
-    _inFP = ath_openFile(_inputFile, "r", _logger);
+  if (name != nullptr) {
+    _inputFile = name;
   }
+  closeGzip();
+  if (_inputFile.ends_with(".gz")) {
+    _inGzip = gzopen(_inputFile.c_str(), "rb");
+    if (_inGzip == nullptr) {
+      _logger->error(
+          utl::RCX, 547, "Cannot open file {} for \"r\"", _inputFile);
+    }
+  } else {
+    _inFP = ath_openFile(_inputFile.c_str(), "r", _logger);
+  }
+}
+
+void Parser::closeGzip()
+{
+  if (_inGzip != nullptr) {
+    gzclose(_inGzip);
+    _inGzip = nullptr;
+  }
+}
+
+bool Parser::readLine()
+{
+  if (_inGzip == nullptr) {
+    return fgets(_line, _lineSize, _inFP) != nullptr;
+  }
+  if (gzgets(_inGzip, _line, _lineSize) != nullptr) {
+    return true;
+  }
+  // The end of a file cut short or corrupted is an error, not its end.
+  int status = Z_OK;
+  const char* message = gzerror(_inGzip, &status);
+  if (status != Z_OK && status != Z_STREAM_END) {
+    _logger->error(utl::RCX, 548, "Cannot read file {}", message);
+  }
+  return false;
 }
 
 void Parser::setInputFP(FILE* fp)
@@ -348,7 +346,7 @@ void Parser::reportProgress()
 
 int Parser::readLineAndBreak(int prevWordCnt)
 {
-  if (fgets(_line, _lineSize, _inFP) == nullptr) {
+  if (!readLine()) {
     _currentWordCnt = prevWordCnt;
     return prevWordCnt;
   }

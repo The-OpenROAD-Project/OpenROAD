@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <memory>
@@ -127,7 +128,11 @@ class TritonCTS
   // db functions
   bool masterExists(const std::string& master) const;
   void populateTritonCTS();
-  void destroyClockModNet(sta::Pin* pin_driver);
+  std::string driverModulePath(odb::dbNet* net) const;
+  // Creates a clock net.  In a design with hierarchy it is named in module,
+  // or in the top module when module is null, and has its hierarchical net
+  // there.
+  odb::dbNet* makeClockNet(const std::string& name, odb::dbModule* module);
   void writeClockNetsToDb(TreeBuilder* builder,
                           odb::PtrSet<odb::dbNet>& clkLeafNets);
   void writeClockNDRsToDb();

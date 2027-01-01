@@ -122,6 +122,7 @@ bool SetupParallelEvalPolicy::start()
 {
   OptimizationPolicy::start();
   target_collector_->setRecordCritPathLoadPins(policy_config_.fanin_side_loss);
+  target_collector_->setCacheGroupWorstPaths(true);
 
   selectMoveSequence();
   buildMoveGenerators(move_sequence_, makeGeneratorContext());
@@ -318,6 +319,7 @@ void SetupParallelEvalPolicy::iterate()
   // lie on any group's paths.
   const sta::Slack pre_batch_wns = sta_->worstSlack(max_);
   BatchPool pool = evaluateTargets(scope);
+  target_collector_->clearGroupWorstPaths();
   if (pool.targets.empty()) {
     finishWithoutTargets();
     return;
@@ -673,8 +675,9 @@ SetupParallelEvalPolicy::BatchQor SetupParallelEvalPolicy::measureQor() const
   const ProfileScope profile("qor_collection");
   sta::Slack wns = 0.0;
   sta::Vertex* worst_vertex = nullptr;
-  target_collector_->worstSlack(wns, worst_vertex);
-  return {.wns = wns, .tns = target_collector_->totalNegativeSlack()};
+  sta::Slack tns = 0.0;
+  target_collector_->worstAndTotalNegativeSlack(wns, worst_vertex, tns);
+  return {.wns = wns, .tns = tns};
 }
 
 bool SetupParallelEvalPolicy::batchImprovesCheckpoint(
@@ -928,8 +931,12 @@ std::vector<MoveCandidate*> SetupParallelEvalPolicy::findBatchCulprits(
     for (const MoveCandidate* candidate : batchCandidates()) {
       slack_max = std::max(slack_max, candidate->target().slack);
     }
-    const PathGroupFilter::GroupSlacks slacks
-        = path_group.groupEndpointSlacks(max_, slack_max);
+    const PathGroupFilter::GroupSlacks slacks = path_group.groupEndpointSlacks(
+        max_,
+        slack_max,
+        /*max_endpoints=*/0,
+        thread_pool_.get(),
+        RepairTargetCollector::kMinParallelScanEndpoints);
     group_slacks.insert(slacks.begin(), slacks.end());
   }
   const auto endpoint_slack = [&](const sta::Pin* pin, sta::Vertex* vertex) {
@@ -1280,6 +1287,7 @@ void SetupParallelEvalPolicy::printTrackerBatchSummary() const
 
 void SetupParallelEvalPolicy::finish()
 {
+  target_collector_->setCacheGroupWorstPaths(false);
   // Only this policy reads the crit-path load pins of every endpoint.
   target_collector_->setRecordCritPathLoadPins(false);
   // The worker threads and the generators' state for them end with the phase.

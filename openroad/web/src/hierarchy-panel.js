@@ -108,10 +108,18 @@ export class HierarchyPanel {
                 view.build(container, app, redrawAllLayers, view.gate));
         }
 
+        // Whether the tab is on screen; a shown tab loads the view it shows.
+        this._visible = false;
+
         app.hierarchyPanel = this;
         this.selectView(savedSource());
 
         container.on('destroy', () => this._onDestroy());
+        container.on('show', () => {
+            this._visible = true;
+            this.ensureActiveLoaded();
+        });
+        container.on('hide', () => { this._visible = false; });
     }
 
     // Closing the tab leaves the coloring up: the Hierarchy view checkbox in
@@ -148,10 +156,11 @@ export class HierarchyPanel {
         this.ensureActiveLoaded();
     }
 
-    // With the coloring on, the view on screen has to show the tree the layout
-    // is painting.  Idempotent: each widget loads only once.
+    // Load the active view when the tab is on screen (Qt's showEvent) or the
+    // coloring is on, which must show the tree it paints.  Each loads once.
     ensureActiveLoaded() {
-        if (!this._app.visibility || !this._app.visibility.ui_hierarchy_view) {
+        const overlayOn = !!this._app.visibility?.ui_hierarchy_view;
+        if (!this._visible && !overlayOn) {
             return;
         }
         const widget = this.activeWidget();

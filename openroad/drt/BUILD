@@ -12,12 +12,16 @@ package(
     features = ["layering_check"],
 )
 
-# Abstract service interface published through utl::ServiceRegistry.
-# Consumers depend only on this target, not on //openroad/drt, which keeps
-# them free of the full drt implementation surface.
+# Abstract service interfaces via utl::ServiceRegistry (avoid full //openroad/drt dep).
 cc_library(
     name = "pin_access_service",
     hdrs = ["include/drt/PinAccessService.h"],
+    includes = ["include"],
+)
+
+cc_library(
+    name = "detailed_route_service",
+    hdrs = ["include/drt/DetailedRouteService.h"],
     includes = ["include"],
 )
 
@@ -38,7 +42,6 @@ cc_library(
     ],
 )
 
-# The fr* routing database, shared by drt and drc.
 cc_library(
     name = "db",
     srcs = [
@@ -69,7 +72,6 @@ cc_library(
         "src/db/drObj/drAccessPattern.h",
         "src/db/drObj/drBlockObject.h",
         "src/db/drObj/drFig.h",
-        "src/db/drObj/drMarker.h",
         "src/db/drObj/drNet.h",
         "src/db/drObj/drPin.h",
         "src/db/drObj/drRef.h",
@@ -131,12 +133,14 @@ cc_library(
     ],
     deps = [
         ":base_types",
+        "//openroad/drc:rule_type",
         "//openroad/odb/src/db",
         "//openroad/utl",
         "@boost.geometry",
         "@boost.io",
         "@boost.polygon",
         "@boost.serialization",
+        "@boost.unordered",
     ],
 )
 
@@ -165,6 +169,7 @@ cc_library(
         "src/io/io.cpp",
         "src/io/io_parser_helper.cpp",
         "src/io/io_pin.cpp",
+        "src/makeGCOptions.cpp",
         "src/pa/FlexPA.cpp",
         "src/pa/FlexPA_acc_pattern.cpp",
         "src/pa/FlexPA_acc_point.cpp",
@@ -172,7 +177,6 @@ cc_library(
         "src/pa/FlexPA_row_pattern.cpp",
         "src/pa/FlexPA_unique.cpp",
         "src/rp/FlexRP.cpp",
-        "src/rp/FlexRP.h",
         "src/rp/FlexRP_init.cpp",
         "src/rp/FlexRP_prep.cpp",
         "src/ta/FlexTA.cpp",
@@ -190,9 +194,11 @@ cc_library(
         "src/dr/FlexGridGraph.h",
         "src/dr/FlexWavefront.h",
         "src/io/io.h",
+        "src/makeGCOptions.h",
         "src/pa/AbstractPAGraphics.h",
         "src/pa/FlexPA.h",
         "src/pa/FlexPA_unique.h",
+        "src/rp/FlexRP.h",
         "src/ta/AbstractTAGraphics.h",
         "src/ta/FlexTA.h",
     ],
@@ -209,8 +215,11 @@ cc_library(
     deps = [
         ":base_types",
         ":db",
+        ":detailed_route_service",
         ":pin_access_service",
+        "//openroad/drc:check",
         "//openroad/drc:engine",
+        "//openroad/drc:rule_type",
         "//openroad/dst",
         "//openroad/odb/src/db",
         "//openroad/odb/src/pinGeometry",
@@ -226,6 +235,7 @@ cc_library(
         "@boost.io",
         "@boost.polygon",
         "@boost.serialization",
+        "@boost.unordered",
         "@openmp",
     ],
 )
@@ -239,6 +249,7 @@ cc_library(
         "include",
     ],
     deps = [
+        ":detailed_route_service",
         ":drt_impl",
         ":pin_access_service",
         "//openroad/odb/src/db",
@@ -278,6 +289,7 @@ cc_library(
         ":drt_impl",
         "//:ord",
         "//openroad/drc:engine",
+        "//openroad/drc:rule_type",
         "//openroad/odb/src/db",
         "//openroad/utl",
         "//openroad/web:core",

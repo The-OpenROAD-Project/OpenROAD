@@ -80,40 +80,40 @@ frVia drUpdate::getVia() const
 template <class Archive>
 void drUpdate::serialize(Archive& ar, const unsigned int version)
 {
-  (ar) & type_;
-  (ar) & index_in_owner_;
-  (ar) & begin_;
-  (ar) & end_;
-  (ar) & style_;
-  (ar) & offsetBox_;
-  (ar) & layer_;
-  (ar) & obj_type_;
+  ar & type_;
+  ar & index_in_owner_;
+  ar & begin_;
+  ar & end_;
+  ar & style_;
+  ar & offsetBox_;
+  ar & layer_;
+  ar & obj_type_;
   bool tmp = false;
   if (is_loading(ar)) {
     frBlockObject* obj;
     serializeBlockObject(ar, obj);
     net_ = (frNet*) obj;
-    (ar) & tmp;
+    ar & tmp;
     tapered_ = tmp;
-    (ar) & tmp;
+    ar & tmp;
     bottomConnected_ = tmp;
-    (ar) & tmp;
+    ar & tmp;
     topConnected_ = tmp;
   } else {
     frBlockObject* obj = (frBlockObject*) net_;
     serializeBlockObject(ar, obj);
     tmp = tapered_;
-    (ar) & tmp;
+    ar & tmp;
     tmp = bottomConnected_;
-    (ar) & tmp;
+    ar & tmp;
     tmp = topConnected_;
-    (ar) & tmp;
+    ar & tmp;
   }
   if (obj_type_ == frcVia) {
     serializeViaDef(ar, viaDef_);
   }
   if (obj_type_ == frcMarker) {
-    (ar) & marker_;
+    ar & marker_;
   }
 }
 

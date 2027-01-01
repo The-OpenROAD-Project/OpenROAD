@@ -479,7 +479,12 @@ void dbModInst::removeUnusedPortsAndPins()
       }
     }
   }
-  // 3. Remove unused ports in kill_set
+  // 3. Remove unused ports in kill_set.  A net that a removed port leaves
+  // with no connection goes too; a net with pins left stays.
+  auto has_no_connection = [](dbModNet* net) {
+    return net->getITerms().empty() && net->getBTerms().empty()
+           && net->getModITerms().empty() && net->getModBTerms().empty();
+  };
   for (auto mod_iterm : kill_set) {
     dbModNet* moditerm_m_net = mod_iterm->getModNet();
     dbModBTerm* mod_bterm = module->findModBTerm(mod_iterm->getName());
@@ -494,16 +499,14 @@ void dbModInst::removeUnusedPortsAndPins()
     mod_bterm->disconnect();
 
     // First destroy the net
-    if (moditerm_m_net && moditerm_m_net->getModITerms().empty()
-        && moditerm_m_net->getModBTerms().empty()) {
+    if (moditerm_m_net && has_no_connection(moditerm_m_net)) {
       dbModNet::destroy(moditerm_m_net);
     }
 
     // Now destroy the iterm
     dbModITerm::destroy(mod_iterm);
 
-    if (modbterm_m_net && modbterm_m_net->getModITerms().empty()
-        && modbterm_m_net->getModBTerms().empty()) {
+    if (modbterm_m_net && has_no_connection(modbterm_m_net)) {
       dbModNet::destroy(modbterm_m_net);
     }
 
@@ -527,6 +530,19 @@ void dbModInst::removeUnusedPortsAndPins()
 // debugPrint for replace_design level 2
 #define debugRDPrint2(format_str, ...) \
   debugPrint(logger, utl::ODB, "replace_design", 2, format_str, ##__VA_ARGS__)
+
+// Returns true if module is ancestor or is instantiated, directly or not,
+// inside it.
+static bool isWithin(const dbModule* module, const dbModule* ancestor)
+{
+  for (const dbModule* scope = module; scope != nullptr;
+       scope = scope->getParentModule()) {
+    if (scope == ancestor) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // Swap one hierarchical module with another one.
 // New module is not allowed to have multiple levels of hierarchy for now.
@@ -559,6 +575,24 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
   // 1. Check if swap is allowed
   if (!old_module->canSwapWith(module)) {
     return nullptr;
+  }
+  // The new module would have to contain a copy of itself.
+  if (isWithin(getParent(), module)) {
+    logger->error(utl::ODB,
+                  571,
+                  "Instance {} cannot be replaced with module {} because the "
+                  "instance is inside that module.",
+                  getHierarchicalName(),
+                  module->getName());
+  }
+  // The new module is destroyed with the old one before it is copied.
+  if (isWithin(module, old_module)) {
+    logger->error(utl::ODB,
+                  572,
+                  "Instance {} cannot be replaced with module {} because that "
+                  "module is inside the instance.",
+                  getHierarchicalName(),
+                  module->getName());
   }
 
   // Write out the design before replacement for debugging

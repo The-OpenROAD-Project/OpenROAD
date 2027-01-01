@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "odb/db.h"
+#include "odb/dbSet.h"
 #include "rcx/extRCap.h"
 #include "utl/Logger.h"
 
@@ -128,7 +129,6 @@ void MultiChipSpefWriter::writeChipSpef(odb::dbChip* chip,
                              options.term_junction_xy,
                              options.cap_units,
                              options.res_units,
-                             options.gz,
                              options.stop_after_map,
                              options.w_clock,
                              options.w_conn,

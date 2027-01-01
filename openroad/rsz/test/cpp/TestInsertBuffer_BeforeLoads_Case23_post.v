@@ -16,9 +16,9 @@ module m1 (p1,
  input p1;
  output out;
 
- wire n1;
- wire n2;
  wire net1;
+ wire n2;
+ wire n1;
 
  BUF_X1 load_inst (.A(net1),
     .Z(n2));

@@ -27,8 +27,8 @@
 #include "db/obj/frShape.h"
 #include "db/tech/frConstraint.h"
 #include "db/tech/frViaDef.h"
-#include "frBaseTypes.h"
-#include "frProfileTask.h"
+#include "drc/RuleType.h"
+#include "drcBaseTypes.h"
 #include "gc/FlexGC.h"
 #include "gc/FlexGC_impl.h"
 #include "odb/db.h"
@@ -38,7 +38,7 @@
 
 using odb::dbTechLayerType;
 
-namespace drt {
+namespace drc {
 
 using polygon_t = bg::model::polygon<point_t>;
 using mpolygon_t = bg::model::multi_polygon<polygon_t>;
@@ -277,26 +277,6 @@ box_t FlexGCWorker::Impl::checkMetalCornerSpacing_getQueryBox(
   return queryBox;
 }
 
-bool isPG(frBlockObject* obj)
-{
-  switch (obj->typeId()) {
-    case frcNet: {
-      auto type = static_cast<frNet*>(obj)->getType();
-      return type.isSupply();
-    }
-    case frcInstTerm: {
-      auto type = static_cast<frInstTerm*>(obj)->getTerm()->getType();
-      return type.isSupply();
-    }
-    case frcBTerm: {
-      auto type = static_cast<frTerm*>(obj)->getType();
-      return type.isSupply();
-    }
-    default:
-      return false;
-  }
-}
-
 frCoord FlexGCWorker::Impl::checkMetalSpacing_prl_getReqSpcVal(gcRect* rect1,
                                                                gcRect* rect2,
                                                                frCoord prl,
@@ -312,7 +292,7 @@ frCoord FlexGCWorker::Impl::checkMetalSpacing_prl_getReqSpcVal(gcRect* rect1,
   // override width and spacing
   if (rect1->getNet()->isBlockage()) {
     isObs = true;
-    if (router_cfg_->USEMINSPACING_OBS) {
+    if (options_.use_min_spacing_obs) {
       width1 = currLayer->getWidth();
     }
     if (rect1->getNet()->getDesignRuleWidth() != -1) {
@@ -324,7 +304,7 @@ frCoord FlexGCWorker::Impl::checkMetalSpacing_prl_getReqSpcVal(gcRect* rect1,
   }
   if (rect2->getNet()->isBlockage()) {
     isObs = true;
-    if (router_cfg_->USEMINSPACING_OBS) {
+    if (options_.use_min_spacing_obs) {
       width2 = currLayer->getWidth();
     }
     if (rect2->getNet()->getDesignRuleWidth() != -1) {
@@ -362,7 +342,7 @@ frCoord FlexGCWorker::Impl::checkMetalSpacing_prl_getReqSpcVal(gcRect* rect1,
           auto conSamenet = currLayer->getSpacingSamenet();
           if (!conSamenet->hasPGonly()) {
             reqSpcVal = std::max(conSamenet->getMinSpacing(), minSpcVal);
-          } else if (isPG(rect1->getNet()->getOwner())) {
+          } else if (rect1->getNet()->isSupply()) {
             reqSpcVal = std::max(conSamenet->getMinSpacing(), minSpcVal);
           }
         }
@@ -505,12 +485,10 @@ void FlexGCWorker::Impl::checkMetalSpacing_prl(
   if (checkNDRs) {
     frCoord ndrSpc1 = 0, ndrSpc2 = 0;
     if (!rect1->isFixed() && net1->isNondefault() && !rect1->isTapered()) {
-      ndrSpc1
-          = net1->getFrNet()->getNondefaultRule()->getSpacing(layerNum / 2 - 1);
+      ndrSpc1 = net1->getNondefaultRule()->getSpacing(layerNum / 2 - 1);
     }
     if (!rect2->isFixed() && net2->isNondefault() && !rect2->isTapered()) {
-      ndrSpc2
-          = net2->getFrNet()->getNondefaultRule()->getSpacing(layerNum / 2 - 1);
+      ndrSpc2 = net2->getNondefaultRule()->getSpacing(layerNum / 2 - 1);
     }
     reqSpcVal = std::max({reqSpcVal, ndrSpc1, ndrSpc2});
   }
@@ -598,10 +576,11 @@ void FlexGCWorker::Impl::checkMetalSpacing_prl(
   marker->setBBox(box);
   marker->setLayerNum(layerNum);
   if (isSpcRange) {
-    marker->setConstraint(
+    setConstraint(
+        *marker,
         getTech()->getLayer(layerNum)->getSpacingRangeConstraints().at(0));
   } else {
-    marker->setConstraint(getTech()->getLayer(layerNum)->getMinSpacing());
+    setConstraint(*marker, getTech()->getLayer(layerNum)->getMinSpacing());
   }
   marker->addSrc(net1->getOwner());
   marker->addVictim(net1->getOwner(),
@@ -832,10 +811,11 @@ void FlexGCWorker::Impl::checkMetalSpacing_short(
   marker->setBBox(box);
   marker->setLayerNum(layerNum);
   if (net1 == net2) {
-    marker->setConstraint(
+    setConstraint(
+        *marker,
         getTech()->getLayer(layerNum)->getNonSufficientMetalConstraint());
   } else {
-    marker->setConstraint(getTech()->getLayer(layerNum)->getShortConstraint());
+    setConstraint(*marker, getTech()->getLayer(layerNum)->getShortConstraint());
   }
   marker->addSrc(net1->getOwner());
   marker->addVictim(net1->getOwner(),
@@ -972,7 +952,7 @@ void FlexGCWorker::Impl::checkMetalSpacing()
         for (auto& maxrect : pin->getMaxRectangles()) {
           checkMetalSpacing_main(
               maxrect.get(),
-              getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS);
+              getRouteContext() || !options_.auto_taper_ndr_nets);
           if (currLayer->hasTwoWiresForbiddenSpacingConstraints()) {
             for (auto con :
                  currLayer->getTwoWiresForbiddenSpacingConstraints()) {
@@ -988,9 +968,7 @@ void FlexGCWorker::Impl::checkMetalSpacing()
       }
       for (auto& sr : targetNet_->getSpecialSpcRects()) {
         checkMetalSpacing_main(
-            sr.get(),
-            getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS,
-            true);
+            sr.get(), getRouteContext() || !options_.auto_taper_ndr_nets, true);
       }
     }
   } else {
@@ -1011,7 +989,7 @@ void FlexGCWorker::Impl::checkMetalSpacing()
             // Short, NSMetal, metSpc
             checkMetalSpacing_main(
                 maxrect.get(),
-                getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS);
+                getRouteContext() || !options_.auto_taper_ndr_nets);
             if (currLayer->hasTwoWiresForbiddenSpacingConstraints()) {
               for (auto con :
                    currLayer->getTwoWiresForbiddenSpacingConstraints()) {
@@ -1028,7 +1006,7 @@ void FlexGCWorker::Impl::checkMetalSpacing()
         for (auto& sr : net->getSpecialSpcRects()) {
           checkMetalSpacing_main(
               sr.get(),
-              getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS,
+              getRouteContext() || !options_.auto_taper_ndr_nets,
               true);
         }
       }
@@ -1188,7 +1166,7 @@ void FlexGCWorker::Impl::checkMetalSpacing_wrongDir(gcPin* pin, frLayer* layer)
                             gtl::yh(markerRect));
               marker->setBBox(box);
               marker->setLayerNum(layerNum);
-              marker->setConstraint(con);
+              setConstraint(*marker, con);
               marker->addSrc(net1->getOwner());
               frCoord llx = std::min(edge->getLowCorner()->x(),
                                      edge->getHighCorner()->x());
@@ -1409,7 +1387,7 @@ void FlexGCWorker::Impl::checkMetalCornerSpacing_main(
                     gtl::yh(markerRect));
       marker->setBBox(box);
       marker->setLayerNum(layerNum);
-      marker->setConstraint(con);
+      setConstraint(*marker, con);
       marker->addSrc(net->getOwner());
       marker->addVictim(
           net->getOwner(),
@@ -1541,7 +1519,7 @@ void FlexGCWorker::Impl::checkWidthTableOrth_main(gcCorner* corner1,
   auto marker = std::make_unique<frMarker>();
   marker->setBBox(marker_rect);
   marker->setLayerNum(layer_num);
-  marker->setConstraint(con);
+  setConstraint(*marker, con);
   marker->addSrc(owner);
   marker->addVictim(
       owner,
@@ -1614,7 +1592,8 @@ void FlexGCWorker::Impl::checkMetalShape_minWidth(
   odb::Rect box(gtl::xl(rect), gtl::yl(rect), gtl::xh(rect), gtl::yh(rect));
   marker->setBBox(box);
   marker->setLayerNum(layerNum);
-  marker->setConstraint(getTech()->getLayer(layerNum)->getMinWidthConstraint());
+  setConstraint(*marker,
+                getTech()->getLayer(layerNum)->getMinWidthConstraint());
   marker->addSrc(net->getOwner());
   marker->addVictim(net->getOwner(), std::make_tuple(layerNum, box, false));
   marker->addAggressor(net->getOwner(), std::make_tuple(layerNum, box, false));
@@ -1671,7 +1650,7 @@ void FlexGCWorker::Impl::checkMetalShape_minStep_helper(
   auto marker = std::make_unique<frMarker>();
   marker->setBBox(markerBox);
   marker->setLayerNum(layerNum);
-  marker->setConstraint(con);
+  setConstraint(*marker, con);
   marker->addSrc(net->getOwner());
   marker->addVictim(net->getOwner(),
                     std::make_tuple(layerNum, markerBox, false));
@@ -1800,7 +1779,7 @@ void FlexGCWorker::Impl::checkMetalShape_lef58MinStep_noBetweenEol(
     odb::Rect box(llx, lly, urx, ury);
     marker->setBBox(box);
     marker->setLayerNum(layerNum);
-    marker->setConstraint(con);
+    setConstraint(*marker, con);
     marker->addSrc(net->getOwner());
     marker->addVictim(net->getOwner(), std::make_tuple(layerNum, box, false));
     marker->addAggressor(net->getOwner(),
@@ -1855,19 +1834,36 @@ void FlexGCWorker::Impl::checkMetalShape_lef58MinStep_minAdjLength(
     bool violating = false;
     auto nextEdge = startEdge->getNextEdge();
     auto prevEdge = startEdge->getPrevEdge();
-    if (gtl::length(*(nextEdge)) < con->getMinAdjacentLength()
-        || gtl::length(*(prevEdge)) < con->getMinAdjacentLength()) {
-      violating = true;
-    }
+    const frCoord nextLen = gtl::length(*nextEdge);
+    const frCoord prevLen = gtl::length(*prevEdge);
     if (con->getNoAdjEol() > -1) {
-      if (nextEdge->getLowCorner()->getType() == frCornerTypeEnum::CONVEX
-          && nextEdge->getHighCorner()->getType() == frCornerTypeEnum::CONVEX
-          && gtl::length(*(nextEdge)) < con->getNoAdjEol()) {
+      auto isEolEdge = [&](gcSegment* edge) {
+        return edge->getLowCorner()->getType() == frCornerTypeEnum::CONVEX
+               && edge->getHighCorner()->getType() == frCornerTypeEnum::CONVEX
+               && gtl::length(*edge) < con->getNoAdjEol();
+      };
+      if (isEolEdge(nextEdge)
+          && startEdge->getLowCorner()->getType() == frCornerTypeEnum::CONCAVE
+          && prevLen > con->getMinAdjacentLength()) {
         violating = true;
       }
-      if (prevEdge->getLowCorner()->getType() == frCornerTypeEnum::CONVEX
-          && prevEdge->getHighCorner()->getType() == frCornerTypeEnum::CONVEX
-          && gtl::length(*(prevEdge)) < con->getNoAdjEol()) {
+      if (isEolEdge(prevEdge)
+          && startEdge->getHighCorner()->getType() == frCornerTypeEnum::CONCAVE
+          && nextLen > con->getMinAdjacentLength()) {
+        violating = true;
+      }
+    } else if (con->hasMinAdjacentLength2()) {
+      const frCoord reqMax
+          = std::max(con->getMinAdjacentLength(), con->getMinAdjacentLength2());
+      const frCoord reqMin
+          = std::min(con->getMinAdjacentLength(), con->getMinAdjacentLength2());
+      if (std::max(prevLen, nextLen) < reqMax
+          || std::min(prevLen, nextLen) < reqMin) {
+        violating = true;
+      }
+    } else {
+      if (nextLen < con->getMinAdjacentLength()
+          || prevLen < con->getMinAdjacentLength()) {
         violating = true;
       }
     }
@@ -1893,7 +1889,7 @@ void FlexGCWorker::Impl::checkMetalShape_lef58MinStep_minAdjLength(
     odb::Rect box(llx, lly, urx, ury);
     marker->setBBox(box);
     marker->setLayerNum(layerNum);
-    marker->setConstraint(con);
+    setConstraint(*marker, con);
     marker->addSrc(net->getOwner());
     marker->addVictim(net->getOwner(), std::make_tuple(layerNum, box, false));
     marker->addAggressor(net->getOwner(),
@@ -2078,7 +2074,7 @@ void FlexGCWorker::Impl::checkMetalShape_rectOnly(gcPin* pin)
                       gtl::yh(markerRect));
         marker->setBBox(box);
         marker->setLayerNum(layerNum);
-        marker->setConstraint(con);
+        setConstraint(*marker, con);
         marker->addSrc(net->getOwner());
         marker->addVictim(net->getOwner(),
                           std::make_tuple(layerNum, box, false));
@@ -2117,8 +2113,8 @@ void FlexGCWorker::Impl::checkMetalShape_offGrid(gcPin* pin)
                     gtl::yh(markerRect));
       marker->setBBox(box);
       marker->setLayerNum(layerNum);
-      marker->setConstraint(
-          getTech()->getLayer(layerNum)->getOffGridConstraint());
+      setConstraint(*marker,
+                    getTech()->getLayer(layerNum)->getOffGridConstraint());
       marker->addSrc(net->getOwner());
       marker->addVictim(net->getOwner(), std::make_tuple(layerNum, box, false));
       marker->addAggressor(net->getOwner(),
@@ -2158,7 +2154,7 @@ void FlexGCWorker::Impl::checkMetalShape_minEnclosedArea(gcPin* pin)
                         gtl::yh(markerRect));
           marker->setBBox(box);
           marker->setLayerNum(layerNum);
-          marker->setConstraint(con);
+          setConstraint(*marker, con);
           marker->addSrc(net->getOwner());
           marker->addVictim(net->getOwner(),
                             std::make_tuple(layerNum, box, false));
@@ -2599,6 +2595,8 @@ void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
   patch->setOffsetBox(offset_box);
 
   // get drNet for patch
+  // TODO: temporary. The patch code reads the owner's frNet until it leaves GC
+  // in PR 7 of the DRC separation.
   gcNet* gc_net = pin->getNet();
   frNet* fr_net = gc_net->getFrNet();
   if (fr_net == nullptr) {
@@ -2636,7 +2634,7 @@ void FlexGCWorker::Impl::checkMetalShape_addMarker(gcPin* pin,
   auto marker = std::make_unique<frMarker>();
   marker->setBBox(bbox);
   marker->setLayerNum(layer_num);
-  marker->setConstraint(con);
+  setConstraint(*marker, con);
   marker->addSrc(net->getOwner());
   marker->addVictim(net->getOwner(), std::make_tuple(layer_num, bbox, false));
   marker->addAggressor(net->getOwner(),
@@ -2732,6 +2730,9 @@ void FlexGCWorker::Impl::checkMetalShape(bool allow_patching)
       if (currLayer->getType() != dbTechLayerType::ROUTING) {
         continue;
       }
+      if (targetNet_->getPolygons(i, false).empty()) {
+        continue;
+      }
       for (auto& pin : targetNet_->getPins(i)) {
         checkMetalShape_main(pin.get(), allow_patching);
       }
@@ -2746,6 +2747,9 @@ void FlexGCWorker::Impl::checkMetalShape(bool allow_patching)
         continue;
       }
       for (auto& net : getNets()) {
+        if (net->getPolygons(i, false).empty()) {
+          continue;
+        }
         for (auto& pin : net->getPins(i)) {
           checkMetalShape_main(pin.get(), allow_patching);
         }
@@ -2804,7 +2808,7 @@ void FlexGCWorker::Impl::checkCutSpacing_short(
                 gtl::yh(markerRect));
   marker->setBBox(box);
   marker->setLayerNum(layerNum);
-  marker->setConstraint(getTech()->getLayer(layerNum)->getShortConstraint());
+  setConstraint(*marker, getTech()->getLayer(layerNum)->getShortConstraint());
   marker->addSrc(net1->getOwner());
   marker->addVictim(net1->getOwner(),
                     std::make_tuple(rect1->getLayerNum(),
@@ -2838,30 +2842,8 @@ void FlexGCWorker::Impl::checkCutSpacing_spc(
   // skip if adjcut && except samepgnet, note that adj cut handled given only
   // rect1 outside this function
   if (con->isAdjacentCuts() && con->hasExceptSamePGNet() && net1 == net2
-      && net1->getOwner()) {
-    auto owner = net1->getOwner();
-    switch (owner->typeId()) {
-      case frcNet: {
-        if (static_cast<frNet*>(owner)->getType().isSupply()) {
-          return;
-        }
-        break;
-      }
-      case frcBTerm: {
-        if (static_cast<frBTerm*>(owner)->getType().isSupply()) {
-          return;
-        }
-        break;
-      }
-      case frcInstTerm: {
-        if (static_cast<frInstTerm*>(owner)->getTerm()->getType().isSupply()) {
-          return;
-        }
-        break;
-      }
-      default:
-        break;
-    }
+      && net1->isSupply()) {
+    return;
   }
   if (con->isParallelOverlap()) {
     // skip if no parallel overlap
@@ -2929,7 +2911,7 @@ void FlexGCWorker::Impl::checkCutSpacing_spc(
                 gtl::yh(markerRect));
   marker->setBBox(box);
   marker->setLayerNum(layerNum);
-  marker->setConstraint(con);
+  setConstraint(*marker, con);
   marker->addSrc(net1->getOwner());
   marker->addVictim(net1->getOwner(),
                     std::make_tuple(rect1->getLayerNum(),
@@ -2999,7 +2981,7 @@ void FlexGCWorker::Impl::checkCutSpacing_spc_diff_layer(
                 gtl::yh(markerRect));
   marker->setBBox(box);
   marker->setLayerNum(layerNum);
-  marker->setConstraint(con);
+  setConstraint(*marker, con);
   marker->addSrc(net1->getOwner());
   marker->addVictim(net1->getOwner(),
                     std::make_tuple(rect1->getLayerNum(),
@@ -3094,7 +3076,7 @@ void FlexGCWorker::Impl::checkLef58CutSpacing_spc_parallelOverlap(
                 gtl::yh(markerRect));
   marker->setBBox(box);
   marker->setLayerNum(layerNum);
-  marker->setConstraint(con);
+  setConstraint(*marker, con);
   marker->addSrc(net1->getOwner());
   marker->addVictim(net1->getOwner(),
                     std::make_tuple(rect1->getLayerNum(),
@@ -3318,7 +3300,7 @@ void FlexGCWorker::Impl::checkLef58CutSpacing_spc_adjCut(
                 gtl::yh(markerRect));
   marker->setBBox(box);
   marker->setLayerNum(layerNum);
-  marker->setConstraint(con);
+  setConstraint(*marker, con);
   marker->addSrc(net1->getOwner());
   marker->addVictim(net1->getOwner(),
                     std::make_tuple(rect1->getLayerNum(),
@@ -3412,7 +3394,7 @@ void FlexGCWorker::Impl::checkLef58CutSpacing_spc_layer(
                       gtl::yh(markerRect));
         marker->setBBox(box);
         marker->setLayerNum(layerNum);
-        marker->setConstraint(con);
+        setConstraint(*marker, con);
         marker->addSrc(net1->getOwner());
         marker->addVictim(net1->getOwner(),
                           std::make_tuple(layerNum,
@@ -3524,7 +3506,7 @@ void FlexGCWorker::Impl::checkLef58CutSpacing_spc_layer(
                       gtl::yh(markerRect));
         marker->setBBox(box);
         marker->setLayerNum(layerNum);
-        marker->setConstraint(con);
+        setConstraint(*marker, con);
         marker->addSrc(net1->getOwner());
         marker->addVictim(net1->getOwner(),
                           std::make_tuple(layerNum,
@@ -3778,7 +3760,7 @@ void FlexGCWorker::Impl::checkCutSpacing_main(gcRect* rect)
     checkLef58CutSpacingTbl(rect,
                             layer->getLef58DefaultInterCutSpcTblConstraint());
   }
-  if (layer->getLayerNum() + 2 < router_cfg_->TOP_ROUTING_LAYER
+  if (layer->getLayerNum() + 2 < options_.top_routing_layer
       && layer->getLayerNum() + 2 < getTech()->getLayers().size()) {
     auto aboveLayer = getTech()->getLayer(layer->getLayerNum() + 2);
     if (aboveLayer->hasLef58SameNetInterCutSpcTblConstraint()) {
@@ -3838,6 +3820,8 @@ void FlexGCWorker::Impl::checkCutSpacing()
   }
 }
 
+// TODO: temporary. The patch code compares owners as frNets until it leaves
+// GC in PR 7 of the DRC separation.
 void FlexGCWorker::Impl::patchMetalShape()
 {
   patchMetalShape_minStep();
@@ -3853,9 +3837,9 @@ void FlexGCWorker::Impl::patchMetalShape_cornerSpacing()
   std::vector<drConnFig*> results;
   for (auto& marker : markers_) {
     results.clear();
-    if (!marker->getConstraint()
-        || marker->getConstraint()->typeId()
-               != frConstraintTypeEnum::frcLef58CornerSpacingConstraint) {
+    // TODO: temporary. The patch code reads GC's markers until it leaves GC
+    // in PR 7 of the DRC separation.
+    if (marker->getType() != RuleType::kLef58CornerSpacing) {
       continue;
     }
     const auto lNum = marker->getLayerNum();
@@ -3960,11 +3944,10 @@ void FlexGCWorker::Impl::patchMetalShape_minStep()
   std::vector<drConnFig*> results;
   for (auto& marker : markers_) {
     results.clear();
-    if (!marker->getConstraint()
-        || (marker->getConstraint()->typeId()
-                != frConstraintTypeEnum::frcMinStepConstraint
-            && marker->getConstraint()->typeId()
-                   != frConstraintTypeEnum::frcLef58MinStepConstraint)) {
+    // TODO: temporary. The patch code reads GC's markers until it leaves GC
+    // in PR 7 of the DRC separation.
+    if (marker->getType() != RuleType::kMinStep
+        && marker->getType() != RuleType::kLef58MinStep) {
       continue;
     }
     auto lNum = marker->getLayerNum();
@@ -4096,7 +4079,7 @@ void FlexGCWorker::Impl::checkMinimumCut_marker(gcRect* wideRect,
                 gtl::yh(markerRect));
   marker->setBBox(box);
   marker->setLayerNum(wideRect->getLayerNum());
-  marker->setConstraint(con);
+  setConstraint(*marker, con);
   marker->addSrc(net->getOwner());
   marker->addVictim(net->getOwner(),
                     std::make_tuple(wideRect->getLayerNum(),
@@ -4308,7 +4291,7 @@ void FlexGCWorker::Impl::checkTwoWiresForbiddenSpc_main(
                   gtl::yh(markerRect));
     marker->setBBox(box);
     marker->setLayerNum(rect->getLayerNum());
-    marker->setConstraint(con);
+    setConstraint(*marker, con);
     marker->addSrc(rect->getNet()->getOwner());
     marker->addVictim(
         rect->getNet()->getOwner(),
@@ -4402,4 +4385,4 @@ int FlexGCWorker::Impl::main()
   return 0;
 }
 
-}  // namespace drt
+}  // namespace drc

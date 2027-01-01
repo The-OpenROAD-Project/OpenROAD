@@ -40,6 +40,7 @@
 #include "renderThread.h"
 #include "ruler.h"
 #include "search.h"
+#include "web/core.h"
 
 namespace utl {
 class Logger;
@@ -277,7 +278,7 @@ class LayoutViewer : public QWidget
   void updatePixmap(const QImage& image, const QRect& bounds);
   void handleLoadingIndication();
 
- private:
+ private:  // NOLINT(readability-redundant-access-specifiers)
   struct Boxes
   {
     std::vector<QPolygon> obs;

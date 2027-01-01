@@ -265,13 +265,8 @@ void NesterovPlace::reset()
 {
   log_ = nullptr;
 
-  densityPenaltyStor_.clear();
-
-  densityPenaltyStor_.shrink_to_fit();
-
   baseWireLengthCoef_ = 0;
   wireLengthCoefX_ = wireLengthCoefY_ = 0;
-  prevHpwl_ = 0;
   num_region_diverged_ = 0;
   diverge_revert_count_ = 0;
   is_diverge_snapshot_saved_ = false;
@@ -1087,6 +1082,9 @@ void NesterovPlace::reportResults(int nesterov_iter,
                                   int64_t td_accumulated_delta_area)
 {
   auto block = pbc_->db()->getChip()->getBlock();
+  const auto percent_of_original = [original_area](const int64_t area) {
+    return original_area == 0 ? 0.0 : 100.0 * area / original_area;
+  };
 
   if (graphics_ && graphics_->enabled()) {
     // Final plot point
@@ -1123,7 +1121,7 @@ void NesterovPlace::reportResults(int nesterov_iter,
   if (npVars_.routability_driven_mode) {
     const int64_t routability_inflation_area = rb_->getTotalInflation();
     const float routability_diff
-        = 100.0 * routability_inflation_area / original_area;
+        = percent_of_original(routability_inflation_area);
     log_->info(GPL,
                1012,
                "Total routability artificial inflation: {:.2f} ({:+.2f}%)",
@@ -1135,7 +1133,7 @@ void NesterovPlace::reportResults(int nesterov_iter,
   }
 
   if (npVars_.timingDrivenMode) {
-    const float td_diff = 100.0 * td_accumulated_delta_area / original_area;
+    const float td_diff = percent_of_original(td_accumulated_delta_area);
     log_->info(GPL,
                1013,
                "Total timing-driven delta area: {:.2f} ({:+.2f}%)",
@@ -1150,8 +1148,7 @@ void NesterovPlace::reportResults(int nesterov_iter,
   for (auto& nb : nbVec_) {
     new_area += nb->getNesterovInstsArea();
   }
-  const float placement_diff
-      = 100.0 * (new_area - original_area) / original_area;
+  const float placement_diff = percent_of_original(new_area - original_area);
   log_->info(GPL,
              1014,
              "Final placement area: {:.2f} ({:+.2f}%)",
@@ -1253,7 +1250,6 @@ PlaceResult NesterovPlace::doNesterovPlace(int start_iter)
   }
 
   for (auto& nb : nbVec_) {
-    nb->setIter(start_iter);
     nb->setMaxPhiCoefChanged(false);
     nb->resetMinSumOverflow();
     nb->resetConverged();

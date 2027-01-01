@@ -67,7 +67,7 @@ class GridComponent
   void replaceShape(Shape* shape, std::unique_ptr<Shape> replacement);
   void replaceShape(Shape* shape,
                     std::vector<std::unique_ptr<Shape>>& replacements);
-  void clearShapes() { shapes_.clear(); }
+  virtual void clearShapes() { shapes_.clear(); }
   int getShapeCount() const;
   std::set<odb::Rect> getShapeRects() const;
 

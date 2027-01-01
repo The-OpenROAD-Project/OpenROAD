@@ -29,6 +29,7 @@
 #include "est/EstimateParasitics.h"
 #include "odb/db.h"
 #include "rsz/Resizer.hh"
+#include "sta/Delay.hh"
 #include "sta/Graph.hh"
 #include "sta/Liberty.hh"
 #include "utl/Logger.h"
@@ -140,6 +141,9 @@ class TechChar
            utl::Logger* logger);
 
   void create();
+
+  // Sets up the length unit and clock wire RC without characterizing the LUT.
+  void createGeometryOnly();
 
   void report() const;
   void reportSegment(unsigned key) const;
@@ -263,6 +267,7 @@ class TechChar
   // Characterization attributes
 
   void initCharacterization();
+  sta::LibertyCell* sceneLibertyCell(sta::LibertyCell* lib_cell) const;
   bool isClkDlyCell(const std::string& cellName);
   void createDelayBufList();
   void finalizeRootSinkBuffers();
@@ -342,6 +347,7 @@ class TechChar
   double capPerDBU_;  // farads/dbu
   float charSlewStepSize_ = 0.0;
   float charCapStepSize_ = 0.0;
+  float charMaxSlew_ = 0.0;
   std::vector<std::string> masterNames_;
   std::vector<float> wirelengthsToTest_;
   std::vector<float> loadsToTest_;

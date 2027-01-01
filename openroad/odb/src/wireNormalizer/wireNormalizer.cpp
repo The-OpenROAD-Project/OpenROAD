@@ -5,10 +5,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <optional>
 #include <span>
+#include <tuple>
+#include <vector>
 
 #include "connectionGraph.h"
 #include "odb/db.h"
@@ -16,7 +19,9 @@
 #include "odb/dbShape.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
+#include "odb/dbWireCodec.h"
 #include "odb/geom.h"
+#include "odb/isotropy.h"
 #include "shapeSearch.h"
 #include "utl/Logger.h"
 
@@ -240,6 +245,7 @@ void WireNormalizer::clear()
   wire_points_.clear();
   terminals_.clear();
   shorts_.clear();
+  patches_.clear();
 
   candidate_sections_.clear();
   candidate_section_count_.clear();
@@ -250,7 +256,7 @@ void WireNormalizer::clear()
   net_rule_ = nullptr;
   path_rule_ = nullptr;
   need_short_wire_id_ = false;
-  first_segment_after_via_ = false;
+  path_ext_.reset();
   new_wire_ = nullptr;
 }
 
@@ -358,7 +364,45 @@ void WireNormalizer::loadWire()
     }
   }
 
+  loadPatches(wire);
   loadSWire(wire->getNet());
+}
+
+void WireNormalizer::loadPatches(dbWire* wire)
+{
+  dbWireDecoder decoder;
+  decoder.begin(wire);
+  Point origin;
+  while (true) {
+    const dbWireDecoder::OpCode opcode = decoder.next();
+    if (opcode == dbWireDecoder::END_DECODE) {
+      break;
+    }
+    if (opcode == dbWireDecoder::POINT) {
+      int x;
+      int y;
+      decoder.getPoint(x, y);
+      origin = {x, y};
+    } else if (opcode == dbWireDecoder::POINT_EXT) {
+      int x;
+      int y;
+      int ext;
+      decoder.getPoint(x, y, ext);
+      origin = {x, y};
+    } else if (opcode == dbWireDecoder::RECT) {
+      int xlo;
+      int ylo;
+      int xhi;
+      int yhi;
+      decoder.getRect(xlo, ylo, xhi, yhi);
+      patches_.push_back({
+          .origin = origin,
+          .layer = decoder.getLayer(),
+          .offsets = Rect(xlo, ylo, xhi, yhi),
+      });
+    }
+  }
+  std::ranges::stable_sort(patches_, {}, &WirePatch::origin);
 }
 
 void WireNormalizer::splitBySj(const int j,
@@ -2059,6 +2103,9 @@ void WireNormalizer::writeNewEncoding(const bool no_convert)
   if (terminals_.empty()) {
     return;
   }
+  if (!no_convert) {
+    anchorPatches();
+  }
 
   net_rule_ = net_->getNonDefaultRule();
   path_rule_ = net_rule_;
@@ -2174,6 +2221,7 @@ void WireNormalizer::writeNewEncoding(const bool no_convert)
   }
 
   if (!no_convert) {
+    checkPatchesWritten();
     encoder_.end();
   }
 }
@@ -2230,18 +2278,25 @@ int WireNormalizer::addPoint(const int from_idx,
   return wire_id;
 }
 
-int WireNormalizer::addPointIfExt(const int ipt,
-                                  const WireSection* wire_section)
+void WireNormalizer::addPointIfExtChanges(const int ipt,
+                                          const WireSection* wire_section)
 {
-  // for first wire after a via, need to add a point
-  // only if the extension is not the default ext
-  int wire_id = 0;
-  const WirePoint* p = &wire_points_[ipt];
   const int ext = getExtension(ipt, wire_section);
-  if (ext != wire_section->default_ext) {
-    wire_id = encoder_.addPoint(p->x, p->y, ext);
+  if (ext == path_ext_.value_or(wire_section->default_ext)) {
+    return;
   }
-  return wire_id;
+  const WirePoint& point = wire_points_[ipt];
+  if (encoder_.canAddExtendedColinearPoint()) {
+    encoder_.addPoint(point.x, point.y, ext);
+    return;
+  }
+  dbTechNonDefaultRule* rule = wire_section->shape.getRule();
+  if (rule) {
+    encoder_.newPathExt(
+        point.id_on_new_encoding, ext, rule->getLayerRule(point.layer));
+  } else {
+    encoder_.newPathExt(point.id_on_new_encoding, ext);
+  }
 }
 
 int WireNormalizer::getDisconnectedStart()
@@ -2274,6 +2329,106 @@ void WireNormalizer::copyWireIdToVisitedShorts(const int j)
     if (x->id_on_new_encoding < 0
         && connection_graph_->pt(x - wire_points_.data()).visited) {
       x->id_on_new_encoding = wire_id;
+    }
+  }
+}
+
+void WireNormalizer::writePatchesAt(const int ipt)
+{
+  const WirePoint& point = wire_points_[ipt];
+  const auto at_point = std::ranges::equal_range(
+      patches_, Point(point.x, point.y), {}, &WirePatch::origin);
+  for (WirePatch& patch : at_point) {
+    if (!patch.written && patch.layer == point.layer) {
+      encoder_.addRect(patch.offsets.xMin(),
+                       patch.offsets.yMin(),
+                       patch.offsets.xMax(),
+                       patch.offsets.yMax());
+      patch.written = true;
+    }
+  }
+}
+
+void WireNormalizer::anchorPatches()
+{
+  if (patches_.empty()) {
+    return;
+  }
+  using Place = std::tuple<int, int, int>;  // x, y, and layer number
+  std::vector<Place> section_ends;
+  section_ends.reserve(2 * wire_sections_.size());
+  for (const WireSection& section : wire_sections_) {
+    for (const int end : {section.from_idx, section.to_idx}) {
+      const WirePoint& point = wire_points_[end];
+      section_ends.emplace_back(point.x, point.y, point.layer->getNumber());
+    }
+  }
+  std::ranges::sort(section_ends);
+
+  for (WirePatch& patch : patches_) {
+    const Place place(
+        patch.origin.x(), patch.origin.y(), patch.layer->getNumber());
+    if (std::ranges::binary_search(section_ends, place)) {
+      continue;
+    }
+    Rect box = patch.offsets;
+    box.moveDelta(patch.origin.x(), patch.origin.y());
+    const int nearest = nearestSectionEnd(box, patch.layer);
+    if (nearest < 0) {
+      logger_->error(ODB,
+                     1115,
+                     "Net {} has a patch on layer {} from the point ({}, {}), "
+                     "and its wire has no point on that layer.",
+                     net_->getConstName(),
+                     patch.layer->getName(),
+                     patch.origin.x(),
+                     patch.origin.y());
+    }
+    const WirePoint& point = wire_points_[nearest];
+    patch.offsets = box;
+    patch.offsets.moveDelta(-point.x, -point.y);
+    patch.origin = {point.x, point.y};
+  }
+  std::ranges::stable_sort(patches_, {}, &WirePatch::origin);
+}
+
+int WireNormalizer::nearestSectionEnd(const Rect& box,
+                                      const dbTechLayer* layer) const
+{
+  int nearest = -1;
+  int64_t nearest_distance = 0;
+  for (const WireSection& section : wire_sections_) {
+    for (const int end : {section.from_idx, section.to_idx}) {
+      const WirePoint& point = wire_points_[end];
+      if (point.layer != layer) {
+        continue;
+      }
+      const int64_t gap_x
+          = std::max({box.xMin() - point.x, point.x - box.xMax(), 0});
+      const int64_t gap_y
+          = std::max({box.yMin() - point.y, point.y - box.yMax(), 0});
+      const int64_t distance = gap_x + gap_y;
+      if (nearest < 0 || distance < nearest_distance) {
+        nearest = end;
+        nearest_distance = distance;
+      }
+    }
+  }
+  return nearest;
+}
+
+void WireNormalizer::checkPatchesWritten() const
+{
+  for (const WirePatch& patch : patches_) {
+    if (!patch.written) {
+      logger_->error(ODB,
+                     1119,
+                     "Net {}: the patch on layer {} from the point ({}, {}) "
+                     "has no place in the normalized wire.",
+                     net_->getConstName(),
+                     patch.layer->getName(),
+                     patch.origin.x(),
+                     patch.origin.y());
     }
   }
 }
@@ -2318,9 +2473,10 @@ void WireNormalizer::addToWire(const int fr,
     lyr_rule
         = wire_section->shape.getRule()->getLayerRule(wire_points_[fr].layer);
   }
+  const bool continues_path = fr_id >= 0 && fr_id == last_id_
+                              && path_rule_ == wire_section->shape.getRule();
   if (fr_id < 0) {
     path_rule_ = wire_section->shape.getRule();
-    first_segment_after_via_ = false;
     if (last_id_ >= 0) {
       // term feedthru
       if (path_rule_) {
@@ -2354,6 +2510,7 @@ void WireNormalizer::addToWire(const int fr,
         encoder_.addBTerm(x->bterm);
       }
     }
+    writePatchesAt(fr);
   } else if (fr_id != last_id_) {
     path_rule_ = wire_section->shape.getRule();
     if (wire_section->shape.isVia()) {
@@ -2363,7 +2520,6 @@ void WireNormalizer::addToWire(const int fr,
         encoder_.newPath(fr_id);
       }
     } else {
-      first_segment_after_via_ = false;
       const int ext = getExtension(fr, wire_section);
       if (ext != wire_section->default_ext) {
         if (path_rule_) {
@@ -2401,7 +2557,6 @@ void WireNormalizer::addToWire(const int fr,
         encoder_.newPath(fr_id);
       }
     } else {
-      first_segment_after_via_ = false;
       const int ext = getExtension(fr, wire_section);
       if (ext != wire_section->default_ext) {
         if (path_rule_) {
@@ -2439,11 +2594,16 @@ void WireNormalizer::addToWire(const int fr,
 
   int to_id = -1;
   if (!wire_section->shape.isVia()) {
-    if (first_segment_after_via_) {
-      first_segment_after_via_ = false;
-      addPointIfExt(fr, wire_section);
+    if (continues_path) {
+      addPointIfExtChanges(fr, wire_section);
     }
     to_id = addPoint(fr, to, wire_section);
+    const int to_ext = getExtension(to, wire_section);
+    if (to_ext != wire_section->default_ext) {
+      path_ext_ = to_ext;
+    } else {
+      path_ext_.reset();
+    }
   } else if (wire_section->shape.getTechVia()) {
     to_id = encoder_.addTechVia(wire_section->shape.getTechVia());
   } else if (wire_section->shape.getVia()) {
@@ -2476,11 +2636,14 @@ void WireNormalizer::addToWire(const int fr,
       encoder_.addBTerm(x->bterm);
     }
   }
+  writePatchesAt(to);
 
   wire_points_[to].id_on_new_encoding = to_id;
   last_id_ = to_id;
 
-  first_segment_after_via_ = wire_section->shape.isVia();
+  if (wire_section->shape.isVia()) {
+    path_ext_.reset();
+  }
 }
 
 }  // namespace odb

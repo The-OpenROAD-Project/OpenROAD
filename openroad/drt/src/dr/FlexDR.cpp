@@ -43,6 +43,7 @@
 #include "distributed/frArchive.h"
 #include "dr/AbstractDRGraphics.h"
 #include "dr/FlexDR_conn.h"
+#include "drc/RuleType.h"
 #include "drt/TritonRoute.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
@@ -674,10 +675,10 @@ void FlexDR::reportIterationViolations() const
              {"Lef58CutSpacingTable", "CutSpcTbl"},
              {"Lef58EolKeepOut", "eolKeepOut"}};
       for (const auto& marker : getDesign()->getTopBlock()->getMarkers()) {
-        if (!marker->getConstraint()) {
+        if (!marker->hasRule()) {
           continue;
         }
-        auto type = marker->getConstraint()->getViolName();
+        std::string type(marker->getViolationName());
         if (relabel.find(type) != relabel.end()) {
           type = relabel.at(type);
         }
@@ -809,14 +810,35 @@ void FlexDR::endWorkersBatch(
     std::vector<std::unique_ptr<FlexDRWorker>>& workers_batch)
 {
   ProfileTask profile("DR:end_batch");
-  // single thread
-  for (auto& worker : workers_batch) {
-    if (worker->end(getDesign())) {
-      numWorkUnits_ += 1;
-    }
-    if (worker->isCongested()) {
+  frDesign* design = getDesign();
+  const int n = static_cast<int>(workers_batch.size());
+  std::vector<FlexDRWorker::EndPrepData> prep(n);
+  const bool parallel = router_cfg_->MAX_THREADS > 1 && n > 1;
+  if (parallel) {
+    omp_set_num_threads(router_cfg_->MAX_THREADS);
+  }
+#pragma omp parallel for schedule(dynamic) if (parallel)
+  for (int i = 0; i < n; i++) {
+    workers_batch[i]->prepareEnd(prep[i]);
+  }
+
+  FlexDRWorker::EndBatchState state;
+  for (int i = 0; i < n; i++) {
+    if (workers_batch[i]->isCongested()) {
       increaseClipsize_ = true;
     }
+    if (prep[i].active) {
+      workers_batch[i]->endCommitSerial(design, prep[i], state);
+      numWorkUnits_ += 1;
+    }
+  }
+
+  if (parallel) {
+    omp_set_num_threads(router_cfg_->MAX_THREADS);
+  }
+#pragma omp parallel for schedule(dynamic) if (parallel)
+  for (int i = 0; i < n; i++) {
+    workers_batch[i].reset();
   }
   workers_batch.clear();
 }
@@ -1181,6 +1203,7 @@ void FlexDR::stubbornTilesFlow(const SearchRepairArgs& args,
             workers_batches[batch_id].emplace_back(
                 createWorker(0, 0, worker_args, route_box));
             workers_batches[batch_id].back()->setWorkerId(worker_id);
+            workers_batches[batch_id].back()->setStopOnMarkerGrowth(true);
             iter_prog.total_num_workers++;
           }
         }
@@ -1985,7 +2008,7 @@ void FlexDR::fixMaxSpacing()
     marker->setBBox(via->getBBox());
     auto layer = getTech()->getLayer(via->getViaDef()->getCutLayerNum());
     marker->setLayerNum(layer->getLayerNum());
-    marker->setConstraint(layer->getLef58MaxSpacingConstraints().at(0));
+    marker->setType(drc::RuleType::kLef58MaxSpacing);
     marker->addSrc(via->getNet());
     marker->addVictim(
         via->getNet(),
@@ -2347,33 +2370,34 @@ void FlexDRWorker::serialize(Archive& ar, const unsigned int version)
     frDesign* design = ar.getDesign();
     design_ = design;
   }
-  (ar) & routeBox_;
-  (ar) & extBox_;
-  (ar) & drcBox_;
-  (ar) & drIter_;
-  (ar) & mazeEndIter_;
-  (ar) & followGuide_;
-  (ar) & needRecheck_;
-  (ar) & skipRouting_;
-  (ar) & ripupMode_;
-  (ar) & workerDRCCost_;
-  (ar) & workerMarkerCost_;
-  (ar) & workerFixedShapeCost_;
-  (ar) & workerMarkerDecay_;
-  (ar) & initNumMarkers_;
-  (ar) & nets_;
-  (ar) & markers_;
-  (ar) & bestMarkers_;
-  (ar) & isCongested_;
+  ar & routeBox_;
+  ar & extBox_;
+  ar & drcBox_;
+  ar & drIter_;
+  ar & mazeEndIter_;
+  ar & followGuide_;
+  ar & needRecheck_;
+  ar & skipRouting_;
+  ar & ripupMode_;
+  ar & workerDRCCost_;
+  ar & workerMarkerCost_;
+  ar & workerFixedShapeCost_;
+  ar & workerMarkerDecay_;
+  ar & initNumMarkers_;
+  ar & nets_;
+  ar & markers_;
+  ar & bestMarkers_;
+  ar & isCongested_;
+  ar & stopOnMarkerGrowth_;
   if (is_loading(ar)) {
     // boundaryPin_
     int sz = 0;
-    (ar) & sz;
+    ar & sz;
     while (sz--) {
       frBlockObject* obj;
       serializeBlockObject(ar, obj);
       std::set<std::pair<odb::Point, frLayerNum>> val;
-      (ar) & val;
+      ar & val;
       boundaryPin_[(frNet*) obj] = std::move(val);
     }
     // owner2nets_
@@ -2384,11 +2408,11 @@ void FlexDRWorker::serialize(Archive& ar, const unsigned int version)
   } else {
     // boundaryPin_
     int sz = boundaryPin_.size();
-    (ar) & sz;
+    ar & sz;
     for (auto& [net, value] : boundaryPin_) {
       frBlockObject* obj = (frBlockObject*) net;
       serializeBlockObject(ar, obj);
-      (ar) & value;
+      ar & value;
     }
   }
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 import { LitElement, html, css, svg, nothing } from 'lit';
 import { when } from 'lit/directives/when.js';

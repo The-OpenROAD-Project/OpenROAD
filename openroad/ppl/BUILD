@@ -13,44 +13,78 @@ package(
 )
 
 cc_library(
-    name = "ppl",
+    name = "ppl_impl",
     srcs = [
-        "src/AbstractIOPlacerRenderer.h",
         "src/Core.cpp",
         "src/Core.h",
         "src/HungarianMatching.cpp",
         "src/HungarianMatching.h",
         "src/IOPlacer.cpp",
-        "src/IOPlacerRenderer.cpp",
-        "src/IOPlacerRenderer.h",
-        "src/MakeIoplacer.cpp",
         "src/Netlist.cpp",
-        "src/Netlist.h",
         "src/SimulatedAnnealing.cpp",
         "src/SimulatedAnnealing.h",
         "src/Slots.cpp",
         "src/Slots.h",
+    ],
+    hdrs = [
+        "include/ppl/IOPlacer.h",
+        "include/ppl/Parameters.h",
+        "src/AbstractIOPlacerRenderer.h",
+        "src/Netlist.h",
+    ],
+    includes = [
+        "include",
+        "src",
+    ],
+    visibility = ["//openroad/ppl:__subpackages__"],
+    deps = [
+        ":munkres",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "@boost.container_hash",
+        "@boost.random",
+        "@boost.scope_exit",
+    ],
+)
+
+cc_library(
+    name = "ppl",
+    hdrs = [
+        "include/ppl/IOPlacer.h",
+        "include/ppl/Parameters.h",
+    ],
+    includes = [
+        "include",
+    ],
+    deps = [
+        ":ppl_impl",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+    ],
+)
+
+cc_library(
+    name = "ui",
+    srcs = [
+        "src/IOPlacerRenderer.cpp",
+        "src/IOPlacerRenderer.h",
+        "src/MakeIoplacer.cpp",
         ":swig",
         ":tcl",
     ],
     hdrs = [
-        "include/ppl/IOPlacer.h",
         "include/ppl/MakeIoplacer.h",
-        "include/ppl/Parameters.h",
     ],
     includes = [
         "include",
         "src",
     ],
     deps = [
-        ":munkres",
+        ":ppl_impl",
         "//:ord",
         "//openroad/odb/src/db",
         "//openroad/utl",
         "//openroad/web:core",
-        "@boost.container_hash",
-        "@boost.random",
-        "@boost.scope_exit",
         "@tcl_lang//:tcl",
     ],
 )

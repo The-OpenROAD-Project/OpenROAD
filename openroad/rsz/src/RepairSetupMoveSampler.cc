@@ -5,8 +5,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
+#include <map>
 #include <memory>
+#include <optional>
+#include <set>
 
 #include "OptimizerTypes.hh"
 #include "db_sta/dbSta.hh"
@@ -14,6 +18,7 @@
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
 #include "sta/Network.hh"
+#include "sta/NetworkClass.hh"
 #include "sta/Path.hh"
 #include "sta/PathExpanded.hh"
 #include "sta/Scene.hh"

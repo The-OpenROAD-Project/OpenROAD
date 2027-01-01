@@ -12,14 +12,13 @@
 #include "db/gcObj/gcPin.h"
 #include "db/gcObj/gcShape.h"
 #include "db/obj/frBlockObject.h"
-#include "db/obj/frBlockage.h"
-#include "db/obj/frInstBlockage.h"
 #include "db/obj/frNet.h"
-#include "frBaseTypes.h"
+#include "drc/OwnerInfo.h"
+#include "drcBaseTypes.h"
+#include "drt_compat.h"
 #include "odb/geom.h"
 
-namespace drt {
-class frNet;
+namespace drc {
 class gcNet : public gcBlockObject
 {
  public:
@@ -27,6 +26,7 @@ class gcNet : public gcBlockObject
   gcNet(const int numLayers)
       : fixedPolygons_(numLayers),
         routePolygons_(numLayers),
+        routePolygonBoxes_(numLayers),
         fixedRectangles_(numLayers),
         routeRectangles_(numLayers),
         pins_(numLayers),
@@ -46,6 +46,9 @@ class gcNet : public gcBlockObject
       fixedPolygons_[layerNum] += rect;
     } else {
       routePolygons_[layerNum] += rect;
+      if (box.dx() > 0 && box.dy() > 0) {
+        routePolygonBoxes_[layerNum].push_back(box);
+      }
     }
   }
   void addRectangle(const odb::Rect& box,
@@ -83,6 +86,8 @@ class gcNet : public gcBlockObject
     auto size = routePolygons_.size();
     routePolygons_.clear();
     routePolygons_.resize(size);
+    routePolygonBoxes_.clear();
+    routePolygonBoxes_.resize(size);
     routeRectangles_.clear();
     routeRectangles_.resize(size);
     taperedRects_.clear();
@@ -112,6 +117,22 @@ class gcNet : public gcBlockObject
     }
     return routePolygons_[layerNum];
   }
+  // True when the route polygons on the layer overlap the rect with positive
+  // area, the same as a non-empty intersection with getPolygons(layerNum).
+  bool hasRouteOverlap(frLayerNum layerNum,
+                       const gtl::rectangle_data<frCoord>& rect) const
+  {
+    if (gtl::xl(rect) >= gtl::xh(rect) || gtl::yl(rect) >= gtl::yh(rect)) {
+      return false;
+    }
+    for (const odb::Rect& box : routePolygonBoxes_[layerNum]) {
+      if (box.xMin() < gtl::xh(rect) && gtl::xl(rect) < box.xMax()
+          && box.yMin() < gtl::yh(rect) && gtl::yl(rect) < box.yMax()) {
+        return true;
+      }
+    }
+    return false;
+  }
   const std::vector<std::vector<gtl::rectangle_data<frCoord>>>& getRectangles(
       bool isFixed = false) const
   {
@@ -138,51 +159,22 @@ class gcNet : public gcBlockObject
     return pins_[layerNum];
   }
   bool hasOwner() const { return owner_; }
+  // The owner is only passed on to markers and used as a map key; the checks
+  // read what they need from the owner info.
   frBlockObject* getOwner() const { return owner_; }
-  bool isBlockage() const
-  {
-    return hasOwner()
-           && (owner_->typeId() == frcInstBlockage
-               || owner_->typeId() == frcInst
-               || owner_->typeId() == frcBlockage);
-  }
-  frCoord getDesignRuleWidth() const
-  {
-    if (hasOwner()) {
-      switch (owner_->typeId()) {
-        case frcInstBlockage:
-          return static_cast<frInstBlockage*>(owner_)
-              ->getBlockage()
-              ->getDesignRuleWidth();
-        case frcBlockage:
-          return static_cast<frBlockage*>(owner_)->getDesignRuleWidth();
-        default:
-          return -1;
-      }
-    } else {
-      return -1;
-    }
-  }
-  frCoord getMinSpacing() const
-  {
-    if (hasOwner()) {
-      switch (owner_->typeId()) {
-        case frcInstBlockage:
-          return static_cast<frInstBlockage*>(owner_)
-              ->getBlockage()
-              ->getMinSpacing();
-        case frcBlockage:
-          return static_cast<frBlockage*>(owner_)->getMinSpacing();
-        default:
-          return -1;
-      }
-    } else {
-      return -1;
-    }
-  }
+  void setOwnerInfo(const OwnerInfo& info) { owner_info_ = info; }
+  bool isBlockage() const { return owner_info_.is_blockage; }
+  frCoord getDesignRuleWidth() const { return owner_info_.design_rule_width; }
+  frCoord getMinSpacing() const { return owner_info_.min_spacing; }
+  bool isSupply() const { return owner_info_.is_supply; }
+  bool isPin() const { return owner_info_.is_pin; }
+  bool isSpecial() const { return owner_info_.is_special; }
+  const frNonDefaultRule* getNondefaultRule() const { return owner_info_.ndr; }
   // others
-  frBlockObjectEnum typeId() const override { return gccNet; }
+  gcBlockObjectEnum typeId() const override { return gccNet; }
 
+  // TODO: temporary. Only the patch code still in GC reads the owner as an
+  // frNet; it leaves with that code in PR 7 of the DRC separation.
   frNet* getFrNet() const
   {
     if (owner_->typeId() == frcNet) {
@@ -190,10 +182,7 @@ class gcNet : public gcBlockObject
     }
     return nullptr;
   }
-  bool isNondefault() const
-  {
-    return getFrNet() && getFrNet()->getNondefaultRule();
-  }
+  bool isNondefault() const { return owner_info_.ndr != nullptr; }
   void addTaperedRect(const odb::Rect& bx, int zIdx)
   {
     taperedRects_[zIdx].push_back(bx);
@@ -258,12 +247,15 @@ class gcNet : public gcBlockObject
       fixedPolygons_;  // only routing layer
   std::vector<gtl::polygon_90_set_data<frCoord>>
       routePolygons_;  // only routing layer
+  // The boxes added to routePolygons_, kept for fast overlap tests.
+  std::vector<std::vector<odb::Rect>> routePolygonBoxes_;
   std::vector<std::vector<gtl::rectangle_data<frCoord>>>
       fixedRectangles_;  // only cut layer
   std::vector<std::vector<gtl::rectangle_data<frCoord>>>
       routeRectangles_;  // only cut layer
   std::vector<std::vector<std::unique_ptr<gcPin>>> pins_;
   frBlockObject* owner_{nullptr};
+  OwnerInfo owner_info_;
   std::vector<std::vector<odb::Rect>> taperedRects_;     //(only routing layer)
   std::vector<std::vector<odb::Rect>> nonTaperedRects_;  //(only routing layer)
   // A non-tapered rect within a tapered max rectangle still require nondefault
@@ -272,4 +264,4 @@ class gcNet : public gcBlockObject
 
   void init();
 };
-}  // namespace drt
+}  // namespace drc

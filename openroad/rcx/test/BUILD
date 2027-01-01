@@ -11,6 +11,7 @@ package(features = ["layering_check"])
 COMPULSORY_TESTS = [
     "45_gcd",
     "diff_spef",
+    "diff_spef_escaped_names",
     "dup_pattern_names",
     "ext_pattern",
     "gcd",
@@ -22,6 +23,7 @@ COMPULSORY_TESTS = [
     "colinear_vertices_inside_bpin",
     "perpendicular_route_touching_bterm",
     "perpendicular_route_touching_iterm",
+    "rc_estimate",
     "rules_without_layer_data",
     "rules_without_layer_resistance",
     "rules_without_layer_resistance_lef_res",
@@ -30,6 +32,7 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
+    "read_gzip",
     "test_dielectric_epsilon",
 ]
 
@@ -37,9 +40,6 @@ ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "45_patterns.rules",
         "45_via_resistance.tcl",
@@ -100,9 +100,22 @@ filegroup(
                 "net_name_consistency.def",
                 "net_name_consistency.v",
             ],
+            "diff_spef_escaped_names": [
+                "ext_pattern.rules",
+                "gcd.def",
+            ],
             "ext_pattern": ["generate_pattern.defok"],
             "gcd": ["ext_pattern.rules"],
             "no_merging": [
+                "ext_pattern.rules",
+                "gcd.def",
+            ],
+            "rc_estimate": [
+                "rc_estimate_40corners.rcx.model",
+                "rc_estimate_no_layers.rcx.model",
+                "rcx_v2/data/3corners.rcx.model",
+            ],
+            "read_gzip": [
                 "ext_pattern.rules",
                 "gcd.def",
             ],

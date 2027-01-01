@@ -708,7 +708,7 @@ void dbJournal::redo_connectObject()
                    "REDO ECO: connect {} to {}",
                    iterm->getDebugName(),
                    net->getDebugName());
-        iterm->connect(net);
+        impl(iterm)->connectNetOnly(impl(net));
       }
       uint32_t mod_net_id;
       log_.pop(mod_net_id);
@@ -721,7 +721,7 @@ void dbJournal::redo_connectObject()
                    "REDO ECO: connect {} to {}",
                    iterm->getDebugName(),
                    mod_net->getDebugName());
-        iterm->connect(mod_net);
+        impl(iterm)->connectModNetOnly(impl(mod_net));
       }
       break;
     }
@@ -732,15 +732,30 @@ void dbJournal::redo_connectObject()
       dbBTerm* bterm = dbBTerm::getBTerm(block_, bterm_id);
       uint32_t net_id;
       log_.pop(net_id);
-      dbNet* net = dbNet::getNet(block_, net_id);
-      debugPrint(logger_,
-                 utl::ODB,
-                 "DB_ECO",
-                 2,
-                 "REDO ECO: connect {} to {}",
-                 bterm->getDebugName(),
-                 net->getDebugName());
-      bterm->connect(net);
+      if (net_id != 0) {
+        dbNet* net = dbNet::getNet(block_, net_id);
+        debugPrint(logger_,
+                   utl::ODB,
+                   "DB_ECO",
+                   2,
+                   "REDO ECO: connect {} to {}",
+                   bterm->getDebugName(),
+                   net->getDebugName());
+        impl(bterm)->connectNetOnly(impl(net));
+      }
+      uint32_t mod_net_id;
+      log_.pop(mod_net_id);
+      if (mod_net_id != 0) {
+        dbModNet* mod_net = dbModNet::getModNet(block_, mod_net_id);
+        debugPrint(logger_,
+                   utl::ODB,
+                   "DB_ECO",
+                   2,
+                   "REDO ECO: connect {} to {}",
+                   bterm->getDebugName(),
+                   mod_net->getDebugName());
+        impl(bterm)->connectModNetOnly(impl(mod_net));
+      }
       break;
     }
 
@@ -1152,6 +1167,21 @@ void dbJournal::redo_updateModNetField()
                prev_name,
                new_name);
     pub(modnet)->rename(new_name.c_str());
+  } else if (static_cast<_dbModNet::Field>(field) == _dbModNet::kNet) {
+    uint32_t prev_net_id;
+    log_.pop(prev_net_id);
+    uint32_t new_net_id;
+    log_.pop(new_net_id);
+    debugPrint(logger_,
+               utl::ODB,
+               "DB_ECO",
+               2,
+               "REDO ECO: dbModNetObj {}, update net from {} to {}",
+               modnet_id,
+               prev_net_id,
+               new_net_id);
+    modnet->setNet(new_net_id == 0 ? nullptr
+                                   : impl(dbNet::getNet(block_, new_net_id)));
   }
 }
 
@@ -2384,14 +2414,14 @@ void dbJournal::undo_disconnectObject()
       dbNet* net = nullptr;
       if (net_id != 0) {
         net = dbNet::getNet(block_, net_id);
-        iterm->connect(net);
+        impl(iterm)->connectNetOnly(impl(net));
       }
       uint32_t mnet_id = 0U;
       log_.pop(mnet_id);
       dbModNet* mod_net = nullptr;
       if (mnet_id != 0) {
         mod_net = dbModNet::getModNet(block_, mnet_id);
-        iterm->connect(mod_net);
+        impl(iterm)->connectModNetOnly(impl(mod_net));
       }
       debugPrint(logger_,
                  utl::ODB,
@@ -2412,7 +2442,7 @@ void dbJournal::undo_disconnectObject()
       log_.pop(net_id);
       if (net_id != 0) {
         dbNet* net = dbNet::getNet(block_, net_id);
-        bterm->connect(net);
+        impl(bterm)->connectNetOnly(impl(net));
       }
       uint32_t mnet_id;
       log_.pop(mnet_id);
@@ -2424,7 +2454,7 @@ void dbJournal::undo_disconnectObject()
                  bterm->getDebugName());
       if (mnet_id != 0) {
         dbModNet* mnet = dbModNet::getModNet(block_, mnet_id);
-        bterm->connect(mnet);
+        impl(bterm)->connectModNetOnly(impl(mnet));
       }
       break;
     }
@@ -2859,6 +2889,21 @@ void dbJournal::undo_updateModNetField()
                new_name,
                prev_name);
     pub(modnet)->rename(prev_name.c_str());
+  } else if (static_cast<_dbModNet::Field>(field) == _dbModNet::kNet) {
+    uint32_t prev_net_id;
+    log_.pop(prev_net_id);
+    uint32_t new_net_id;
+    log_.pop(new_net_id);
+    debugPrint(logger_,
+               utl::ODB,
+               "DB_ECO",
+               3,
+               "UNDO ECO: dbModNet({}), update net from {} to {}",
+               modnet_id,
+               new_net_id,
+               prev_net_id);
+    modnet->setNet(prev_net_id == 0 ? nullptr
+                                    : impl(dbNet::getNet(block_, prev_net_id)));
   } else {
     logger_->critical(
         utl::ODB, 424, "No undo_updateModNetField support for field {}", field);

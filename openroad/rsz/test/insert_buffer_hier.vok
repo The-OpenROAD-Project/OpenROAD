@@ -13,11 +13,11 @@ module top (clk,
  output out1;
  output out2;
 
+ wire n2;
+ wire n1;
  wire m2_out1;
  wire m1_out2;
  wire m1_out1;
- wire n1;
- wire n2;
 
  BUF_X1 buf1 (.A(m1_out1),
     .Z(n1));
@@ -46,11 +46,11 @@ module leaf1 (clk,
  input in1;
  output out1;
 
- wire n1;
- wire n2;
- wire n3;
- wire n_after_drvr1;
  wire n_before_load2;
+ wire n_after_drvr1;
+ wire n3;
+ wire n2;
+ wire n1;
 
  BUF_X1 b_after_drvr1 (.A(n_after_drvr1),
     .Z(n1));
@@ -76,9 +76,9 @@ module leaf2 (clk,
  output out1;
  output out2;
 
- wire n1;
- wire n2;
  wire n3;
+ wire n2;
+ wire n1;
 
  BUF_X1 buf1 (.A(n1),
     .Z(n2));
@@ -101,11 +101,11 @@ module leaf3 (clk,
  input in1;
  output out1;
 
- wire n1;
- wire n2;
- wire n3;
- wire n4;
  wire n5;
+ wire n4;
+ wire n3;
+ wire n2;
+ wire n1;
 
  BUF_X1 buf1 (.A(n1),
     .Z(n2));
@@ -145,11 +145,11 @@ module mid1 (clk,
  output out1;
  output out2;
 
+ wire n_inferred4;
+ wire n_before_loads3;
  wire l2_out2;
  wire l2_out1;
  wire l1_out;
- wire n_before_loads3;
- wire n_inferred4;
 
  BUF_X1 b_before_loads3 (.A(l2_out1),
     .Z(n_before_loads3));
@@ -198,9 +198,9 @@ module mid2 (clk,
  input in2;
  output out1;
 
+ wire n1;
  wire l4_out;
  wire l3_out;
- wire n1;
 
  BUF_X1 buf1 (.A(l3_out),
     .Z(n1));

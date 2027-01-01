@@ -10,7 +10,7 @@ load("@aspect_rules_lint//lint:lint_test.bzl", "lint_test")
 clang_tidy = lint_clang_tidy_aspect(
     binary = Label("//tools/lint:clang_tidy"),
     global_config = [Label("//:.clang-tidy")],
-    # Defer header filtering to HeaderFilterRegex in //:.clang-tidy.
+    # Defer header filtering to ExcludeHeaderFilterRegex in //:.clang-tidy.
     lint_target_headers = False,
     angle_includes_are_system = False,
     # The default kinds leave out tests.

@@ -69,8 +69,6 @@ bool _dbModITerm::operator<(const _dbModITerm& rhs) const
 
 _dbModITerm::_dbModITerm(_dbDatabase* db)
 {
-  // For pointer tagging the bottom log_2(8) bits.
-  static_assert(alignof(_dbModITerm) % 8 == 0);
   name_ = nullptr;
 }
 
@@ -102,8 +100,7 @@ dbIStream& operator>>(dbIStream& stream, _dbModITerm& obj)
   }
   // User Code Begin >>
   if (obj.getDatabase()->isSchema(kSchemaDbRemoveHash)) {
-    dbDatabase* db = reinterpret_cast<dbDatabase*>(obj.getDatabase());
-    _dbBlock* block = reinterpret_cast<_dbBlock*>(db->getChip()->getBlock());
+    _dbBlock* block = static_cast<_dbBlock*>(obj.getOwner());
     _dbModInst* mod_inst = block->modinst_tbl_->getPtr(obj.parent_);
     if (obj.name_) {
       mod_inst->moditerm_hash_[obj.name_] = dbId<_dbModITerm>(obj.getId());
@@ -210,6 +207,7 @@ void dbModITerm::setChildModBTerm(dbModBTerm* child_port)
 {
   _dbModITerm* obj = reinterpret_cast<_dbModITerm*>(this);
   obj->child_modbterm_ = child_port->getImpl()->getOID();
+  _dbModNet::joinAcross(obj, impl(child_port));
 }
 
 dbModBTerm* dbModITerm::getChildModBTerm() const
@@ -322,6 +320,9 @@ void dbModITerm::connect(dbModNet* modnet)
     _block->journal_->record(
         dbJournal::kConnectObject, dbModITermObj, getId(), _modnet->getId());
   }
+  if (dbModBTerm* child_port = getChildModBTerm()) {
+    _dbModNet::joinAcross(_moditerm, impl(child_port));
+  }
   for (auto callback : _block->callbacks_) {
     callback->inDbModITermPostConnect(this);
   }
@@ -374,6 +375,12 @@ void dbModITerm::disconnect()
   _moditerm->next_net_moditerm_ = 0;
   _moditerm->prev_net_moditerm_ = 0;
   _moditerm->mod_net_ = 0;
+  _modnet->dropNetIfDetached();
+  if (const dbModBTerm* child_port = getChildModBTerm()) {
+    if (dbModNet* inner_net = child_port->getModNet()) {
+      impl(inner_net)->dropNetIfDetached();
+    }
+  }
 
   for (auto callback : _block->callbacks_) {
     callback->inDbModITermPostDisconnect(this,
@@ -418,6 +425,10 @@ void dbModITerm::destroy(dbModITerm* val)
     if (_dbModBTerm* child_modbterm
         = block->modbterm_tbl_->getPtr(_moditerm->child_modbterm_)) {
       child_modbterm->parent_moditerm_ = 0;
+      if (child_modbterm->modnet_ != 0) {
+        block->modnet_tbl_->getPtr(child_modbterm->modnet_)
+            ->dropNetIfDetached();
+      }
     }
   }
 

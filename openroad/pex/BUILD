@@ -12,32 +12,26 @@ package(
     features = ["layering_check"],
 )
 
-# Patterns built from a process stack by layer name.
 cc_library(
     name = "patterns",
-    srcs = ["src/Patterns.cpp"],
-    hdrs = ["src/Patterns.h"],
-    includes = ["src"],
+    srcs = ["Patterns.cpp"],
+    hdrs = ["Patterns.h"],
     deps = [
         "//openroad/fsv:geometry",
         "//openroad/fsv:stack",
     ],
 )
 
-# The capacitance tables and their lookup.
 cc_library(
     name = "model",
-    srcs = ["src/Model.cpp"],
-    hdrs = ["src/Model.h"],
-    includes = ["src"],
+    srcs = ["Model.cpp"],
+    hdrs = ["Model.h"],
 )
 
-# How a piece's covers map onto the model's contexts.
 cc_library(
     name = "cover_map",
-    srcs = ["src/CoverMap.cpp"],
-    hdrs = ["src/CoverMap.h"],
-    includes = ["src"],
+    srcs = ["CoverMap.cpp"],
+    hdrs = ["CoverMap.h"],
     deps = [
         ":model",
         ":patterns",
@@ -45,12 +39,10 @@ cc_library(
     ],
 )
 
-# Builds the tables by solving patterns with fsv.
 cc_library(
     name = "model_builder",
-    srcs = ["src/ModelBuilder.cpp"],
-    hdrs = ["src/ModelBuilder.h"],
-    includes = ["src"],
+    srcs = ["ModelBuilder.cpp"],
+    hdrs = ["ModelBuilder.h"],
     deps = [
         ":model",
         ":patterns",
@@ -61,20 +53,16 @@ cc_library(
     ],
 )
 
-# The settings of an extraction, public for the commands.
 cc_library(
     name = "options",
-    hdrs = ["include/pex/ExtractOptions.h"],
-    includes = ["include"],
+    hdrs = ["ExtractOptions.h"],
     visibility = ["//:__subpackages__"],
 )
 
-# The model applied to conductor boxes.
 cc_library(
     name = "evaluator",
-    srcs = ["src/Evaluator.cpp"],
-    hdrs = ["src/Evaluator.h"],
-    includes = ["src"],
+    srcs = ["Evaluator.cpp"],
+    hdrs = ["Evaluator.h"],
     deps = [
         ":cover_map",
         ":model",
@@ -87,28 +75,24 @@ cc_library(
     ],
 )
 
-# The questions extraction asks about the boxes around one.
 cc_library(
     name = "surroundings",
-    hdrs = ["src/Surroundings.h"],
-    includes = ["src"],
+    hdrs = ["Surroundings.h"],
     deps = [
         "//openroad/odb/src/db",
     ],
 )
 
-# The block's boxes by track or in an rtree, per layer.
 cc_library(
     name = "index",
     srcs = [
-        "src/Index.cpp",
-        "src/Tracks.cpp",
+        "Index.cpp",
+        "Tracks.cpp",
     ],
     hdrs = [
-        "src/Index.h",
-        "src/Tracks.h",
+        "Index.h",
+        "Tracks.h",
     ],
-    includes = ["src"],
     deps = [
         ":surroundings",
         "//openroad/odb/src/db",
@@ -118,36 +102,30 @@ cc_library(
     ],
 )
 
-# Resistance of wires and vias from the stack.
 cc_library(
     name = "resistance",
-    srcs = ["src/Resistance.cpp"],
-    hdrs = ["src/Resistance.h"],
-    includes = ["src"],
+    srcs = ["Resistance.cpp"],
+    hdrs = ["Resistance.h"],
     deps = [
         "//openroad/fsv:stack",
         "//openroad/odb/src/db",
     ],
 )
 
-# A net's resistor network.
 cc_library(
     name = "network",
-    srcs = ["src/Network.cpp"],
-    hdrs = ["src/Network.h"],
-    includes = ["src"],
+    srcs = ["Network.cpp"],
+    hdrs = ["Network.h"],
     deps = [
         ":resistance",
         "//openroad/odb/src/db",
     ],
 )
 
-# Extraction of a block into ODB parasitics.
 cc_library(
     name = "extractor",
-    srcs = ["src/Extractor.cpp"],
-    hdrs = ["src/Extractor.h"],
-    includes = ["src"],
+    srcs = ["Extractor.cpp"],
+    hdrs = ["Extractor.h"],
     deps = [
         ":evaluator",
         ":index",
@@ -166,34 +144,28 @@ cc_library(
     ],
 )
 
-# SPEF from ODB parasitics.
 cc_library(
     name = "spef_writer",
-    srcs = ["src/SpefWriter.cpp"],
-    hdrs = ["src/SpefWriter.h"],
-    includes = ["src"],
+    srcs = ["SpefWriter.cpp"],
+    hdrs = ["SpefWriter.h"],
     deps = ["//openroad/odb/src/db"],
 )
 
-# The model file.
 cc_library(
     name = "model_json",
-    srcs = ["src/ModelJson.cpp"],
-    hdrs = ["src/ModelJson.h"],
+    srcs = ["ModelJson.cpp"],
+    hdrs = ["ModelJson.h"],
     copts = ["-DBOOST_JSON_HEADER_ONLY"],
-    includes = ["src"],
     deps = [
         ":model",
         "@boost.json",
     ],
 )
 
-# Extraction checked against the field solver.
 cc_library(
     name = "compare",
-    srcs = ["src/Compare.cpp"],
-    hdrs = ["src/Compare.h"],
-    includes = ["src"],
+    srcs = ["Compare.cpp"],
+    hdrs = ["Compare.h"],
     deps = [
         "//openroad/fsv",
         "//openroad/fsv:net_window",
@@ -202,11 +174,10 @@ cc_library(
     ],
 )
 
-# The state behind the commands, the library the rest of OpenROAD uses.
 cc_library(
     name = "pex",
-    srcs = ["src/Pex.cpp"],
-    hdrs = ["include/pex/Pex.h"],
+    srcs = ["Pex.cpp"],
+    hdrs = ["Pex.h"],
     implementation_deps = [
         ":compare",
         ":extractor",
@@ -218,7 +189,6 @@ cc_library(
         "//openroad/odb/src/db",
         "//openroad/utl",
     ],
-    includes = ["include"],
     visibility = ["//:__subpackages__"],
     deps = [":options"],
 )
@@ -226,12 +196,11 @@ cc_library(
 cc_library(
     name = "ui",
     srcs = [
-        "src/MakePex.cpp",
+        "MakePex.cpp",
         ":swig",
         ":tcl",
     ],
-    hdrs = ["include/pex/MakePex.h"],
-    includes = ["include"],
+    hdrs = ["MakePex.h"],
     visibility = ["//:__subpackages__"],
     deps = [
         ":pex",
@@ -243,7 +212,7 @@ cc_library(
 
 tcl_encode(
     name = "tcl",
-    srcs = ["src/Pex.tcl"],
+    srcs = ["Pex.tcl"],
     char_array_name = "pex_tcl_inits",
     namespace = "pex",
 )
@@ -251,29 +220,25 @@ tcl_encode(
 tcl_wrap_cc(
     name = "swig",
     srcs = [
-        "src/Pex.i",
+        "Pex.i",
         "//:error_swig",
     ],
     module = "pex",
     namespace_prefix = "pex",
-    root_swig_src = "src/Pex.i",
-    swig_includes = ["src"],
+    root_swig_src = "Pex.i",
 )
 
 python_wrap_cc(
     name = "swig-py",
     srcs = [
-        "src/Pex-py.i",
+        "Pex-py.i",
         "//:error_swig-py",
     ],
     module = "pex_py",
-    root_swig_src = "src/Pex-py.i",
-    swig_includes = ["src"],
+    root_swig_src = "Pex-py.i",
     visibility = ["//:__subpackages__"],
 )
 
-# Compiled into //:_openroad.so with the other Python modules, so that it
-# shares the session the Tcl commands use.
 python_wrap_library(
     name = "py_wrap",
     deps = [":pex"],
@@ -282,8 +247,8 @@ python_wrap_library(
 filegroup(
     name = "doc_files",
     srcs = [
+        "Pex.tcl",
         "README.md",
-        "src/Pex.tcl",
     ],
     visibility = ["//openroad/pex/test:__pkg__"],
 )
@@ -294,6 +259,7 @@ exports_files(
 )
 
 messages_txt(
+    src_dir = ".",
     visibility = [
         "//docs:__pkg__",
         "//openroad/pex/test:__pkg__",

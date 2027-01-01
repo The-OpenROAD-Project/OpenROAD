@@ -1,0 +1,34 @@
+module top (in,
+    out);
+ input in;
+ output out;
+
+ wire n_loads1;
+ wire n;
+
+ BUF_X1 b_loads1 (.A(n),
+    .Z(n_loads1));
+ BUF_X1 drv (.A(in),
+    .Z(n));
+ LEAF leaf (.a(n_loads1));
+ SUB sub (.n(n_loads1),
+    .a(n),
+    .y(out));
+endmodule
+module LEAF (a);
+ input a;
+
+
+ BUF_X1 load0 (.A(a));
+endmodule
+module SUB (n,
+    a,
+    y);
+ input n;
+ input a;
+ output y;
+
+
+ BUF_X1 load0 (.A(n));
+ assign y = a;
+endmodule

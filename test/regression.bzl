@@ -11,16 +11,13 @@ and messages_txt for generating messages.txt from source files."""
 load("//bazel/gpu:defs.bzl", "GPU_ENV_OFF")
 
 def _regression_test_impl(ctx):
-    # Declare the test script output
     test_script = ctx.actions.declare_file(ctx.label.name + "_test.sh")
 
-    # Determine test type: use explicit type if provided, otherwise infer from extension
     if ctx.attr.test_type:
         test_type = ctx.attr.test_type
     else:
         test_type = "python" if ctx.file.test_file.path.endswith(".py") else "tcl"
 
-    # Generate the test script
     ctx.actions.write(
         output = test_script,
         content = """#!/usr/bin/env bash
@@ -52,7 +49,6 @@ exec "{bazel_test_sh}" "$@"
         is_executable = True,
     )
 
-    # Return the test script as the executable
     data_runfiles = [
         dep[DefaultInfo].default_runfiles
         for dep in ctx.attr.data
@@ -137,8 +133,20 @@ regression_rule_test = rule(
             doc = "Test type: 'tcl', 'python' or 'standalone_python' (both run under python3). Auto-detected if not specified.",
             default = "",
         ),
+        # Required for `bazel coverage`; without these tools tests pass with empty reports.
+        "_collect_cc_coverage": attr.label(
+            default = "@bazel_tools//tools/test:collect_cc_coverage",
+            executable = True,
+            cfg = config.exec(exec_group = "test"),
+        ),
+        "_lcov_merger": attr.label(
+            default = configuration_field(fragment = "coverage", name = "output_generator"),
+            executable = True,
+            cfg = config.exec(exec_group = "test"),
+        ),
     },
     executable = True,
+    fragments = ["coverage"],
     test = True,
 )
 
@@ -146,9 +154,7 @@ def _doc_check_test_impl(ctx):
     """Lightweight test rule for pure-Python doc checks (no OpenROAD binary)."""
     test_script = ctx.actions.declare_file(ctx.label.name + "_test.sh")
 
-    # Shared scripts are linked into the test's package in the runfiles tree,
-    # because the regression harness runs the test from the test file's
-    # directory and derives the test name from the test file's basename.
+    # Link shared scripts into the test package so the harness resolves relative imports and basename.
     package_path = (ctx.label.repo_name or ctx.workspace_name) + "/" + ctx.label.package
     root_symlinks = {
         package_path + "/" + script.basename: script
@@ -295,10 +301,7 @@ def doc_check_test(name, **kwargs):
         **kwargs
     )
 
-# Extensions find_messages.py scans for logger calls. Keep in sync with
-# source_file_extensions in etc/find_messages.py: an extension missing here
-# means every message in those files is missing from messages.txt, and so from
-# its man3 page.
+# Keep in sync with source_file_extensions in etc/find_messages.py.
 _MESSAGE_SRC_EXTENSIONS = [
     "c",
     "cc",
@@ -368,9 +371,6 @@ def messages_txt(name = "messages_txt", src_patterns = None, src_dir = "src", re
     if extra_srcs:
         srcs = srcs + extra_srcs
 
-    # Scan exactly the declared srcs. find_messages.py can also walk a
-    # directory, but the sources span several directories and the walk root
-    # would have to be guessed from them.
     cmd = "$(PYTHON3) $(location //etc:find_messages.py) $(SRCS) > $@"
 
     native.genrule(
@@ -413,15 +413,11 @@ def regression_test(
     test_type = _pop(kwargs, "test_type", "")
     tags = _pop(kwargs, "tags", [])
 
-    # Keep the version stamp out of regression test inputs so a new commit
-    # does not invalidate the test cache.
+    # Avoid stamping test inputs so new commits do not invalidate the test cache.
     openroad = _pop(kwargs, "openroad", "//:openroad_unstamped")
 
-    # Default every regression test to the GPU_ENV_OFF pin: on a GPU build
-    # (--config=gpu) the runtime gate defaults on, and any test that runs
-    # the placer against CPU golden logs would otherwise diverge. On the
-    # default CPU build the select is empty, so nothing changes. GPU-only
-    # tests override with env = {"ENABLE_GPU": "1"}.
+    # Pin GPU off by default so --config=gpu runs match CPU golden logs;
+    # GPU tests override with env = {"ENABLE_GPU": "1"}.
     env = _pop(kwargs, "env", None)
     if env == None:
         env = GPU_ENV_OFF
@@ -446,15 +442,8 @@ def regression_test(
             bazel_test_sh = "//test:bazel_test.sh",
             openroad = openroad,
             regression_test = "//test:regression_test.sh",
-            # top showed me 50-400mByte of usage, so "enormous" for
-            # long running tests, but the OpenROAD tests are generally
-            # "small" by design.
-            #
-            # https://bazel.build/reference/be/common-definitions#test.size
             size = size,
-            # Tag with the test language so a run can select or skip one of
-            # them, e.g. --test_tag_filters=-py for the sanitizer configs,
-            # which cannot load the instrumented Python extension modules.
+            # Tag by language so sanitizer configs can skip Python extensions (--test_tag_filters=-py).
             tags = tags + [ext],
             env = env,
             **kwargs

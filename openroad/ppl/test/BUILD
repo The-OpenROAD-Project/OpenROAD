@@ -107,6 +107,9 @@ COMPULSORY_TESTS = [
     "pdn_boundary_mirrored_pins",
     "pdn_boundary_pg_pins",
     "pdn_boundary_place_pin",
+    "pdn_boundary_place_pin_cache",
+    "pdn_boundary_place_pin_invalidate",
+    "pdn_boundary_place_pin_new_block",
     "pdn_boundary_place_pin_rules",
     "pdn_boundary_stripes",
     "pdn_boundary_stripes_length",
@@ -131,6 +134,7 @@ COMPULSORY_TESTS = [
     "place_pin_error2",
     "place_pin_error3",
     "place_pin_polygon_blocked",
+    "place_pin_polygon_cache",
     "place_pin_polygon_l",
     "place_pin_polygon_overlap",
     "place_pin_polygon_t",
@@ -160,9 +164,6 @@ ALL_TESTS = COMPULSORY_TESTS
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = glob(
         ["**/*"],
         exclude = [test_name + ".*" for test_name in ALL_TESTS],

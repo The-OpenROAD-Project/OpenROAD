@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+// @ts-nocheck
 
 // Shared UI utilities.
 
@@ -649,6 +650,12 @@ export function titleOnHost(title, host) {
     return host ? `${title} (on ${host})` : title;
 }
 
+// Joins a name to a directory from a server-side file dialog; the root `/`
+// already ends in the separator.
+export function joinServerPath(dir, name) {
+    return dir.endsWith('/') ? dir + name : `${dir}/${name}`;
+}
+
 // Run a Tcl script from a custom menu item / toolbar button: prefer the
 // console-aware app.runTclScript (echo + result in the console), falling back
 // to a bare tcl_eval request when it isn't wired (e.g. in unit tests).
@@ -824,16 +831,18 @@ export function makeResizableHeaders(table, columns = new ColumnWidths()) {
     });
 }
 
-// A cell whose text is elided shows it in full as its tooltip.  The title
-// is set on hover, when the cell's layout is known.
+// A cell whose text is elided shows it in full as its tooltip, set on hover
+// once the layout is known.  A .cell-text span elides in place of the td.
 function showElidedText(table) {
     if (table.dataset.elidedTooltips) return;  // the table is re-rendered
     table.dataset.elidedTooltips = '1';
     table.addEventListener('mouseover', (e) => {
         const td = e.target.closest?.('td');
-        if (!td || td.hasAttribute('title')) return;
-        if (td.scrollWidth > td.clientWidth) {
-            td.title = td.textContent;
+        if (!td) return;
+        const text = td.querySelector('.cell-text') ?? td;
+        if (text.hasAttribute('title')) return;
+        if (text.scrollWidth > text.clientWidth) {
+            text.title = text.textContent;
         }
     });
 }

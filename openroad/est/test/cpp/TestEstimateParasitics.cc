@@ -4,10 +4,12 @@
 #include <algorithm>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "drt/PinAccessService.h"
 #include "est/EstimateParasitics.h"
 #include "grt/GlobalRouter.h"
 #include "gtest/gtest.h"
@@ -27,6 +29,7 @@
 #include "sta/Transition.hh"
 #include "sta/Units.hh"
 #include "tst/IntegratedFixture.h"
+#include "utl/ServiceRegistry.h"
 
 namespace est {
 namespace {
@@ -760,10 +763,10 @@ TEST_F(TestEstimateParasitics, ParallelUpdateParasiticsMatchesSingleThreaded)
 TEST_F(TestEstimateParasitics, DriverOnlyNetSerialMatchesParallelPrima)
 {
   const auto nets = setupPlacedBufferChain();
-  sta::Parasitics* par = sta_->scenes().front()->parasitics(sta::MinMax::max());
   sta_->setArcDelayCalc("prima");
   sta_->setThreadCount(1);
   ep_.estimateWireParasitics();
+  sta::Parasitics* par = sta_->scenes().front()->parasitics(sta::MinMax::max());
   ep_.setIncrementalParasiticsEnabled(true);
   const sta::Pin* drvr
       = db_network_->dbToSta(block_->findInst("par_buf_10")->findITerm("Z"));
@@ -775,6 +778,968 @@ TEST_F(TestEstimateParasitics, DriverOnlyNetSerialMatchesParallelPrima)
   const bool parallel = par->findParasiticNetwork(drvr) != nullptr;
   EXPECT_EQ(serial, parallel);
   ep_.setIncrementalParasiticsEnabled(false);
+}
+
+// Verifies spefRead() resets stale parasitics_src_ and clears any nets marked
+// invalid by netlist edits after an earlier estimate_parasitics call, so the
+// next IncrementalParasiticsGuard does not fail with EST-0104.
+TEST_F(TestEstimateParasitics, SpefReadClearsSourceAndInvalidNets)
+{
+  setupPlacedBufferChain();
+  ep_.estimateParasitics(ParasiticsSrc::kPlacement);
+  ASSERT_EQ(ep_.getParasiticsSrc(), ParasiticsSrc::kPlacement);
+
+  // Trigger OdbCallBack::inDbITermPostDisconnect/Connect while db_cbk_ is
+  // attached after estimateParasitics().
+  odb::dbITerm* load_iterm = block_->findInst("par_buf_11")->findITerm("A");
+  odb::dbNet* net = load_iterm->getNet();
+  ASSERT_NE(net, nullptr);
+  load_iterm->disconnect();
+  load_iterm->connect(net);
+  ASSERT_TRUE(ep_.hasParasiticsInvalid());
+
+  // Also defer an ideal clock net via IncrementalParasiticsGuard so spefRead()
+  // must clear deferred_ideal_clock_nets_ as well.
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+  sta::Pin* clk_pin = findTopPin("clk");
+  sta::Net* clk_net = flatNet(clk_pin);
+  ASSERT_NE(clk_net, nullptr);
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    ep_.parasiticsInvalid(clk_net);
+    guard.update();
+    ASSERT_FALSE(ep_.hasValidWireParasitic(clk_pin, clk_net));
+    ep_.spefRead();
+    EXPECT_TRUE(ep_.hasValidWireParasitic(clk_pin, clk_net));
+  }
+  EXPECT_EQ(ep_.getParasiticsSrc(), ParasiticsSrc::kNone);
+  EXPECT_FALSE(ep_.hasParasiticsInvalid());
+  EXPECT_EQ(ep_.pendingNetCount(), 0);
+  EXPECT_TRUE(ep_.hasValidWireParasitic(clk_pin, clk_net));
+  EXPECT_STREQ(ep_.parasiticsSource(), "spef");
+
+  // IncrementalParasiticsGuard after spefRead() (no IncrementalGRoute) must
+  // still flush dirty pin access on exit so post-DRT swaps do not leave
+  // pin_access_idx_ == -1.
+  struct StubPinAccessService : public drt::PinAccessService
+  {
+    int updates = 0;
+    void updateDirtyPinAccess() override { ++updates; }
+  } stub_pa;
+  service_registry_.provide<drt::PinAccessService>(&stub_pa);
+  EXPECT_NO_THROW({ IncrementalParasiticsGuard guard(&ep_); });
+  EXPECT_EQ(stub_pa.updates, 1);
+
+  // If spefRead() resets parasitics_src_ while an IncrementalParasiticsGuard
+  // owns an IncrementalGRoute, the guard destructor must still free it.
+  ep_.setParasiticsSrc(ParasiticsSrc::kDetailedRouting);
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    ASSERT_NE(ep_.getIncrementalGRT(), nullptr);
+    ep_.spefRead();
+  }
+  EXPECT_EQ(ep_.getIncrementalGRT(), nullptr);
+  EXPECT_EQ(stub_pa.updates, 2);
+  service_registry_.withdraw<drt::PinAccessService>(&stub_pa);
+}
+
+TEST_F(TestEstimateParasitics, ClearLayersReplacesAndPreservesFallback)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  placeDesign();
+  sta_->setArcDelayCalc("prima");
+  ep_.setParasiticsSrc(ParasiticsSrc::kPlacement);
+
+  odb::dbTech* tech = block_->getTech();
+  odb::dbTechLayer* m1 = tech->findLayer("metal1");
+  odb::dbTechLayer* m2 = tech->findLayer("metal2");
+  odb::dbTechLayer* m3 = tech->findLayer("metal3");
+  odb::dbTechLayer* m4 = tech->findLayer("metal4");
+  ASSERT_NE(m1, nullptr);
+  ASSERT_NE(m2, nullptr);
+  ASSERT_NE(m3, nullptr);
+  ASSERT_NE(m4, nullptr);
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setLayerRC(m1, scene, 1.0e3, 1.0e-10);
+  ep_.setLayerRC(tech->findLayer("via1"), scene, 10.0, 0.0);
+  ep_.setLayerRC(tech->findLayer("via2"), scene, 100.0, 0.0);
+  ep_.setLayerRC(tech->findLayer("via3"), scene, 1000.0, 0.0);
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setHWireClkRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 1.0e3, 1.0e-10);
+
+  odb::dbNet* sig_db_net = block_->findNet("q0");
+  odb::dbNet* clk_db_net = block_->findNet("q1");
+  ASSERT_NE(sig_db_net, nullptr);
+  ASSERT_NE(clk_db_net, nullptr);
+  clk_db_net->setSigType(odb::dbSigType::CLOCK);
+  sta::Net* sig_net = db_network_->dbToSta(sig_db_net);
+  sta::Net* clk_net = db_network_->dbToSta(clk_db_net);
+  sta::Pin* sig_pin = findTopPin("q0");
+  sta::Pin* clk_pin = findTopPin("q1");
+
+  auto pin_via_res = [&](sta::Net* net, const sta::Pin* pin) {
+    ep_.estimateWireParasitics();
+    sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+    const sta::Parasitic* network = par->findParasiticNetwork(net);
+    EXPECT_NE(network, nullptr);
+    const sta::ParasiticNode* pin_node = par->findParasiticNode(network, pin);
+    EXPECT_NE(pin_node, nullptr);
+    for (const sta::ParasiticResistor* res : par->resistors(network)) {
+      if (par->node1(res) == pin_node || par->node2(res) == pin_node) {
+        return static_cast<double>(par->value(res));
+      }
+    }
+    return -1.0;
+  };
+
+  ep_.clearSignalLayers(nullptr);
+  ep_.clearClkLayers(nullptr);
+  ep_.clearSignalLayers(tech);
+  ep_.clearClkLayers(tech);
+
+  ep_.addSignalLayer(nullptr, m2);
+  ep_.addClkLayer(nullptr, m2);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 10.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 10.0);
+
+  ep_.clearSignalLayers(nullptr);
+  ep_.addSignalLayer(nullptr, m4);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 1110.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 10.0);
+
+  ep_.clearClkLayers(nullptr);
+  ep_.addClkLayer(nullptr, m3);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 1110.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 110.0);
+
+  ep_.addSignalLayer(tech, m2);
+  ep_.addClkLayer(tech, m2);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 10.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 10.0);
+  ep_.clearSignalLayers(tech);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 1110.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 10.0);
+  ep_.clearClkLayers(tech);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 1110.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 110.0);
+}
+
+// Verifies that estimateWireParasitics() estimates Steiner wire RC on ideal
+// clock nets (up to the high-fanout term cap) using the same isNonLeafClock()
+// RC selection as post-CTS (signal RC on leaf clock nets, clock RC on non-leaf
+// USE CLOCK nets), while preserving identical ideal-clock timing.
+TEST_F(TestEstimateParasitics, IdealClocksEstimateWireCapAndPreserveTiming)
+{
+  // Linked without hierarchy, because the clock buffer is added through the
+  // flat nets alone.
+  readVerilogAndSetup("TestEstimateParasitics.v",
+                      /* init_default_sdc */ true,
+                      /* hierarchy */ false);
+
+  // Insert a clock buffer so clk (USE CLOCK, non-leaf) and clk_leaf (leaf) can
+  // both be exercised as ideal clocks.
+  odb::dbNet* clk_db_net = block_->findNet("clk");
+  ASSERT_NE(clk_db_net, nullptr);
+  clk_db_net->setSigType(odb::dbSigType::CLOCK);
+  odb::dbNet* clk_leaf_db_net = odb::dbNet::create(block_, "clk_leaf");
+  clk_leaf_db_net->setSigType(odb::dbSigType::CLOCK);
+  for (const char* reg_name : {"reg0", "reg1"}) {
+    odb::dbITerm* ck = block_->findInst(reg_name)->findITerm("CK");
+    ck->disconnect();
+    ck->connect(clk_leaf_db_net);
+  }
+  odb::dbMaster* buf_master = db_->findMaster("BUF_X1");
+  ASSERT_NE(buf_master, nullptr);
+  odb::dbInst* clk_buf = odb::dbInst::create(block_, buf_master, "clk_buf");
+  clk_buf->findITerm("A")->connect(clk_db_net);
+  clk_buf->findITerm("Z")->connect(clk_leaf_db_net);
+
+  placeDesign();
+
+  sta::Scene* scene = sta_->scenes().front();
+  sta::Pin* clk_pin = findTopPin("clk");
+  sta::Pin* d_pin = findTopPin("d");
+  ASSERT_NE(clk_pin, nullptr);
+  ASSERT_NE(d_pin, nullptr);
+  sta::Net* clk_net = flatNet(clk_pin);
+  sta::Net* clk_leaf_net = db_network_->dbToSta(clk_leaf_db_net);
+  sta::Net* d_net = flatNet(d_pin);
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_NE(clk_leaf_net, nullptr);
+  ASSERT_NE(d_net, nullptr);
+
+  // Set distinct signal and clock wire capacitances so we can verify leaf ideal
+  // clock nets use signal RC and non-leaf USE CLOCK nets use clock RC.
+  const double sig_cap_per_m = 1.0e-10;
+  const double clk_cap_per_m = 3.0e-10;
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, sig_cap_per_m);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, sig_cap_per_m);
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, clk_cap_per_m);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, clk_cap_per_m);
+
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+  const float wns_initial = sta_->worstSlack(sta::MinMax::max());
+  EXPECT_TRUE(hasPi(clk_net));
+  EXPECT_TRUE(hasPi(clk_leaf_net));
+  EXPECT_TRUE(hasPi(d_net));
+
+  float trunk_pin_cap = 0.0f;
+  float trunk_wire_cap = 0.0f;
+  sta_->connectedCap(
+      clk_net, scene, sta::MinMax::max(), trunk_pin_cap, trunk_wire_cap);
+  EXPECT_GT(trunk_wire_cap, 0.0f);
+
+  float leaf_pin_cap = 0.0f;
+  float leaf_wire_cap = 0.0f;
+  sta_->connectedCap(
+      clk_leaf_net, scene, sta::MinMax::max(), leaf_pin_cap, leaf_wire_cap);
+  EXPECT_GT(leaf_wire_cap, 0.0f);
+
+  // Double clock wire cap: only the non-leaf USE CLOCK net's wire cap doubles;
+  // the leaf clock net keeps its signal RC wire cap, and ideal-clock timing is
+  // unchanged.
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0 * clk_cap_per_m);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0 * clk_cap_per_m);
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+  EXPECT_FLOAT_EQ(sta_->worstSlack(sta::MinMax::max()), wns_initial);
+
+  float trunk_wire_cap_2x = 0.0f;
+  sta_->connectedCap(
+      clk_net, scene, sta::MinMax::max(), trunk_pin_cap, trunk_wire_cap_2x);
+  EXPECT_NEAR(trunk_wire_cap_2x, 2.0 * trunk_wire_cap, trunk_wire_cap * 1e-6);
+
+  float leaf_wire_cap_after = 0.0f;
+  sta_->connectedCap(clk_leaf_net,
+                     scene,
+                     sta::MinMax::max(),
+                     leaf_pin_cap,
+                     leaf_wire_cap_after);
+  EXPECT_FLOAT_EQ(leaf_wire_cap_after, leaf_wire_cap);
+}
+
+// Verifies that incremental updateParasitics() re-estimates ideal clock wire RC
+// after a clock sink edit (so report_power after repair_design/repair_timing
+// still sees clock wire cap) while still skipping ideal clock STA delay
+// invalidation.
+TEST_F(TestEstimateParasitics,
+       IdealClocksUpdateParasiticsReestimatesAndSkipsStaInvalidation)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  placeDesign();
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+
+  sta::Pin* clk_pin = findTopPin("clk");
+  ASSERT_NE(clk_pin, nullptr);
+  sta::Net* clk_net = flatNet(clk_pin);
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_TRUE(hasPi(clk_net));
+
+  ep_.setIncrementalParasiticsEnabled(true);
+  resizeDff("reg0");
+  // Resizing a clock sink invalidates clk_net; updateParasitics() restores its
+  // reduced parasitics so subsequent report_power still counts clock wire cap.
+  ep_.updateParasitics();
+  EXPECT_TRUE(hasPi(clk_net));
+  sta_->updateTiming(true);
+  ASSERT_TRUE(sta_->search()->arrivalsValid());
+
+  ep_.parasiticsInvalid(clk_net);
+  ASSERT_TRUE(ep_.hasParasiticsInvalid());
+
+  ep_.updateParasitics();
+  EXPECT_TRUE(hasPi(clk_net));
+  EXPECT_TRUE(sta_->search()->arrivalsValid());
+  ep_.setIncrementalParasiticsEnabled(false);
+}
+
+// Verifies that inside IncrementalParasiticsGuard, intermediate
+// updateParasitics() calls defer ideal clock re-estimation (avoiding repeated
+// Steiner/RC rebuilds on every DFF resize) while flushing deferred ideal clock
+// nets once when the guard exits so subsequent report_power still counts clock
+// wire cap.
+TEST_F(TestEstimateParasitics, IdealClocksDeferInGuardAndFlushOnGuardExit)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  placeDesign();
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+
+  sta::Net* clk_net = flatNet(findTopPin("clk"));
+  sta::Net* d_net = flatNet(findTopPin("d"));
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_NE(d_net, nullptr);
+  ASSERT_TRUE(hasPi(clk_net));
+
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    resizeDff("reg0");
+    // Mid-pass update rebuilds signal nets immediately but defers clk_net.
+    guard.update();
+    EXPECT_TRUE(hasPi(d_net));
+    EXPECT_FALSE(hasPi(clk_net));
+  }
+  // Guard exit flushes deferred ideal clock nets once.
+  EXPECT_TRUE(hasPi(clk_net));
+}
+
+// Verifies that very high-fanout ideal clock nets (e.g., ungated pre-CTS clock
+// trunks) are skipped by estimateWireParasitics() to avoid Steiner/reduction
+// runtime blowups, while ordinary nets are still estimated.
+TEST_F(TestEstimateParasitics, IdealClocksSkipHighFanout)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+
+  odb::dbMaster* dff_master = db_->findMaster("DFF_X1");
+  ASSERT_NE(dff_master, nullptr);
+  odb::dbNet* clk_db_net = block_->findNet("clk");
+  ASSERT_NE(clk_db_net, nullptr);
+  for (int i = 0; i < 2001; ++i) {
+    odb::dbInst* inst = odb::dbInst::create(
+        block_, dff_master, ("hf_ff_" + std::to_string(i)).c_str());
+    inst->findITerm("CK")->connect(clk_db_net);
+  }
+  placeDesign();
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+
+  ep_.estimateWireParasitics();
+
+  sta::Net* clk_net = flatNet(findTopPin("clk"));
+  sta::Net* d_net = flatNet(findTopPin("d"));
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_NE(d_net, nullptr);
+  EXPECT_FALSE(hasPi(clk_net));
+  EXPECT_TRUE(hasPi(d_net));
+}
+
+TEST_F(TestEstimateParasitics, HasValidWireParasiticMatchesEnsureNoOp)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  placeDesign();
+  sta::Net* net = flatNet(findTopPin("q0"));
+  ASSERT_NE(net, nullptr);
+  const sta::Pin* drvr = *db_network_->drivers(net)->begin();
+
+  // Before estimation, parasitics are absent.
+  EXPECT_FALSE(ep_.hasValidWireParasitic(drvr, net));
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 2.0e3, 1.5e-10);
+  ep_.estimateParasitics(ParasiticsSrc::kPlacement);
+  ep_.setIncrementalParasiticsEnabled(true);
+  EXPECT_TRUE(ep_.hasValidWireParasitic(drvr, net));
+  EXPECT_FALSE(ep_.ensureWireParasitic(drvr, net));
+
+  // Clearing reduced parasitics keeps the container non-null without pi-Elmore.
+  sta_->scenes().front()->parasitics(sta::MinMax::max())->deleteParasitics();
+  EXPECT_FALSE(ep_.hasValidWireParasitic(drvr, net));
+  EXPECT_TRUE(ep_.ensureWireParasitic(drvr, net));
+  EXPECT_TRUE(ep_.hasValidWireParasitic(drvr, net));
+
+  // Observer-estimated nets still need ensureWireParasitic() to clear tracking.
+  ep_.parasiticsInvalid(net);
+  ep_.updateParasiticsForObserver();
+  EXPECT_FALSE(ep_.hasValidWireParasitic(drvr, net));
+  EXPECT_FALSE(ep_.ensureWireParasitic(drvr, net));
+  EXPECT_TRUE(ep_.hasValidWireParasitic(drvr, net));
+
+  // Invalidated nets are re-estimated by ensureWireParasitic().
+  ep_.parasiticsInvalid(net);
+  EXPECT_FALSE(ep_.hasValidWireParasitic(drvr, net));
+  EXPECT_TRUE(ep_.ensureWireParasitic(drvr, net));
+  EXPECT_TRUE(ep_.hasValidWireParasitic(drvr, net));
+  ep_.setIncrementalParasiticsEnabled(false);
+
+  // Deferred ideal clock nets keep their old pi-Elmore until flushed.
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+  sta::Pin* clk_pin = findTopPin("clk");
+  sta::Net* clk_net = flatNet(clk_pin);
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_TRUE(hasPi(clk_net));
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    ep_.parasiticsInvalid(clk_net);
+    guard.update();
+    ASSERT_TRUE(hasPi(clk_net));
+    EXPECT_FALSE(ep_.hasValidWireParasitic(clk_pin, clk_net));
+    EXPECT_TRUE(ep_.ensureWireParasitic(clk_pin, clk_net));
+    EXPECT_TRUE(ep_.hasValidWireParasitic(clk_pin, clk_net));
+  }
+}
+
+void setupSmallRoutedDesign(odb::dbBlock* block,
+                            sta::dbSta* sta,
+                            grt::GlobalRouter& grt,
+                            EstimateParasitics& ep,
+                            const bool set_wire_signal_rc)
+{
+  odb::dbTech* tech = block->getTech();
+  const int dbu = tech->getDbUnitsPerMicron();
+  const int die_w = 60 * dbu;
+  const int die_h = 60 * dbu;
+  block->setDieArea(odb::Rect(0, 0, die_w, die_h));
+
+  auto placeInst = [&](const char* name, int x_um, int y_um) {
+    odb::dbInst* inst = block->findInst(name);
+    ASSERT_NE(inst, nullptr);
+    inst->setLocation(x_um * dbu, y_um * dbu);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  };
+  placeInst("reg0", 5, 5);
+  placeInst("reg1", 45, 45);
+  placeInst("scan_reg", 45, 5);
+
+  odb::dbTechLayer* m1 = tech->findRoutingLayer(1);
+  ASSERT_NE(m1, nullptr);
+  auto placePort = [&](const char* name, int x_um, int y_um) {
+    odb::dbBTerm* bterm = block->findBTerm(name);
+    ASSERT_NE(bterm, nullptr);
+    odb::dbBPin* bpin = odb::dbBPin::create(bterm);
+    odb::dbBox::create(
+        bpin, m1, x_um * dbu, y_um * dbu, x_um * dbu + 200, y_um * dbu + 200);
+    bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  };
+  placePort("d", 5, 45);
+  placePort("q0", 50, 5);
+  placePort("q1", 50, 45);
+  placePort("qs", 50, 25);
+  placePort("clk", 25, 5);
+  placePort("scan_clk", 25, 45);
+
+  for (int l = 1; l <= 6; ++l) {
+    odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+    ASSERT_NE(layer, nullptr);
+    const int pitch = std::max(layer->getPitch(), 280);
+    odb::dbTrackGrid* grid = odb::dbTrackGrid::create(block, layer);
+    grid->addGridPatternX(pitch / 2, die_w / pitch, pitch);
+    grid->addGridPatternY(pitch / 2, die_h / pitch, pitch);
+  }
+
+  for (sta::Scene* scene : sta->scenes()) {
+    for (int l = 1; l <= 6; ++l) {
+      odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+      ASSERT_NE(layer, nullptr);
+      ep.setLayerRC(layer, scene, 1.0e7, 1.0e-10);
+      if (odb::dbTechLayer* cut = layer->getUpperLayer()) {
+        ep.setLayerRC(cut, scene, 1.0, 0.0);
+      }
+    }
+    if (set_wire_signal_rc) {
+      ep.setHWireSignalRC(nullptr, scene, 1.0e7, 1.0e-10);
+      ep.setVWireSignalRC(nullptr, scene, 1.0e7, 1.0e-10);
+    }
+  }
+
+  grt.setMinRoutingLayer(2);
+  grt.setMaxRoutingLayer(6);
+  grt.globalRoute(/*save_guides=*/true);
+  ep.estimateParasitics(ParasiticsSrc::kGlobalRouting);
+}
+
+TEST_F(TestEstimateParasitics, DeferredGrtGuardRequiresWireSignalRc)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  setupSmallRoutedDesign(
+      block_, sta_.get(), grt_, ep_, /*set_wire_signal_rc=*/false);
+
+  IncrementalParasiticsGuard guard(&ep_, GrtUpdateMode::kDeferred);
+  EXPECT_FALSE(ep_.isDeferringGrtUpdates());
+}
+
+TEST_F(TestEstimateParasitics, DeferredGrtGuardRequiresWireSignalRcOnAllScenes)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  sta_->makeScene("fast", "default", {}, {}, "", "");
+  sta_->makeScene("slow", "default", {}, {}, "", "");
+  ASSERT_EQ(sta_->scenes().size(), 2u);
+  setupSmallRoutedDesign(
+      block_, sta_.get(), grt_, ep_, /*set_wire_signal_rc=*/false);
+
+  // Setting wire signal RC only on cmdScene() must not enable deferral.
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e7, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e7, 1.0e-10);
+  EXPECT_FALSE(ep_.canDeferGrtUpdates());
+  {
+    IncrementalParasiticsGuard guard(&ep_, GrtUpdateMode::kDeferred);
+    EXPECT_FALSE(ep_.isDeferringGrtUpdates());
+  }
+
+  // Once every scene has wire signal RC, deferral activates.
+  for (sta::Scene* scene : sta_->scenes()) {
+    ep_.setHWireSignalRC(nullptr, scene, 1.0e7, 1.0e-10);
+    ep_.setVWireSignalRC(nullptr, scene, 1.0e7, 1.0e-10);
+  }
+  EXPECT_TRUE(ep_.canDeferGrtUpdates());
+}
+
+TEST_F(TestEstimateParasitics, DeferredGrtGuardTracksDeferredIdealClockNets)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  setupSmallRoutedDesign(
+      block_, sta_.get(), grt_, ep_, /*set_wire_signal_rc=*/true);
+
+  sta::Pin* clk_pin = findTopPin("clk");
+  ASSERT_NE(clk_pin, nullptr);
+  sta::Net* clk_net = flatNet(clk_pin);
+  ASSERT_NE(clk_net, nullptr);
+
+  IncrementalParasiticsGuard guard(&ep_, GrtUpdateMode::kDeferred);
+  ASSERT_TRUE(ep_.isDeferringGrtUpdates());
+  ep_.parasiticsInvalid(clk_net);
+  guard.update();
+  EXPECT_TRUE(ep_.hasDeferredGrtUpdate(clk_net));
+}
+
+TEST_F(TestEstimateParasitics, DeferredGrtGuardDefersRoutesUntilExit)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  setupSmallRoutedDesign(
+      block_, sta_.get(), grt_, ep_, /*set_wire_signal_rc=*/true);
+
+  const int dbu = block_->getTech()->getDbUnitsPerMicron();
+  sta::Scene* scene = sta_->scenes().front();
+  odb::dbNet* q0_db_net = block_->findNet("q0");
+  ASSERT_NE(q0_db_net, nullptr);
+  sta::Net* q0_sta_net = db_network_->dbToSta(q0_db_net);
+  sta::Pin* q0_drvr = db_network_->findPin("reg0/Q");
+  ASSERT_NE(q0_drvr, nullptr);
+  ASSERT_TRUE(hasPi(q0_sta_net));
+
+  odb::dbNet* split_db_net = nullptr;
+  sta::Net* split_sta_net = nullptr;
+  {
+    IncrementalParasiticsGuard guard(&ep_, GrtUpdateMode::kDeferred);
+    ASSERT_TRUE(ep_.isDeferringGrtUpdates());
+
+    odb::dbMaster* buf = db_->findMaster("BUF_X1");
+    ASSERT_NE(buf, nullptr);
+    odb::dbInst* buf_inst = odb::dbInst::create(block_, buf, "defer_buf");
+    buf_inst->setLocation(25 * dbu, 5 * dbu);
+    buf_inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    split_db_net = odb::dbNet::create(block_, "q0_split");
+    split_sta_net = db_network_->dbToSta(split_db_net);
+
+    odb::dbBTerm* q0_bterm = block_->findBTerm("q0");
+    ASSERT_NE(q0_bterm, nullptr);
+    q0_bterm->disconnect();
+    buf_inst->findITerm("A")->connect(q0_db_net);
+    buf_inst->findITerm("Z")->connect(split_db_net);
+    q0_bterm->connect(split_db_net);
+
+    EXPECT_TRUE(ep_.hasDeferredGrtUpdate(q0_sta_net));
+    EXPECT_TRUE(ep_.hasDeferredGrtUpdate(split_sta_net));
+
+    sta::Pin* buf_out = db_network_->findPin("defer_buf/Z");
+    ASSERT_NE(buf_out, nullptr);
+    EXPECT_TRUE(ep_.ensureWireParasitic(q0_drvr, q0_sta_net));
+    EXPECT_TRUE(ep_.ensureWireParasitic(buf_out, split_sta_net));
+    EXPECT_TRUE(hasPi(q0_sta_net));
+    EXPECT_TRUE(hasPi(split_sta_net));
+
+    // Incremental GRT stays deferred: the new net has no route yet.
+    const auto& routes_mid = grt_.getRoutes();
+    auto it_mid = routes_mid.find(split_db_net);
+    EXPECT_TRUE(it_mid == routes_mid.end() || it_mid->second.empty());
+
+    // BufferedNet falls back to Steiner for deferred nets.
+    resizer_.initBlock();
+    EXPECT_NE(resizer_.makeBufferedNet(buf_out, scene), nullptr);
+  }
+
+  // On guard exit, deferred nets are routed once and restored to GRT RC.
+  EXPECT_FALSE(ep_.isDeferringGrtUpdates());
+  EXPECT_FALSE(ep_.hasParasiticsInvalid());
+  EXPECT_FALSE(ep_.hasDeferredGrtUpdate(q0_sta_net));
+  EXPECT_FALSE(ep_.hasDeferredGrtUpdate(split_sta_net));
+  const auto& routes_post = grt_.getRoutes();
+  auto it_post = routes_post.find(split_db_net);
+  ASSERT_NE(it_post, routes_post.end());
+  EXPECT_FALSE(it_post->second.empty());
+  EXPECT_TRUE(hasPi(q0_sta_net));
+  EXPECT_TRUE(hasPi(split_sta_net));
+}
+
+TEST_F(TestEstimateParasitics, ParallelUpdateParasiticsGlobalRouting)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+
+  odb::dbTech* tech = block_->getTech();
+  const int dbu = tech->getDbUnitsPerMicron();
+  const int die_w = 120 * dbu;
+  const int die_h = 120 * dbu;
+  block_->setDieArea(odb::Rect(0, 0, die_w, die_h));
+
+  odb::dbMaster* buf = db_->findMaster("BUF_X1");
+  ASSERT_NE(buf, nullptr);
+  odb::dbNet* prev = block_->findNet("d");
+  ASSERT_NE(prev, nullptr);
+  std::vector<sta::Net*> chain_nets;
+  constexpr int kChainLen = 40;
+  for (int i = 0; i < kChainLen; ++i) {
+    const std::string idx = std::to_string(i);
+    odb::dbInst* inst
+        = odb::dbInst::create(block_, buf, ("grt_buf_" + idx).c_str());
+    odb::dbNet* out = odb::dbNet::create(block_, ("grt_net_" + idx).c_str());
+    inst->findITerm("A")->connect(prev);
+    inst->findITerm("Z")->connect(out);
+    const int x_um = 10 + (i % 10) * 10;
+    const int y_um = 15 + (i / 10) * 20;
+    inst->setLocation(x_um * dbu, y_um * dbu);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    if (i > 0) {
+      chain_nets.push_back(db_network_->dbToSta(prev));
+    }
+    prev = out;
+  }
+
+  auto placeInst = [&](const char* name, int x_um, int y_um) {
+    odb::dbInst* inst = block_->findInst(name);
+    ASSERT_NE(inst, nullptr);
+    inst->setLocation(x_um * dbu, y_um * dbu);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  };
+  placeInst("reg0", 5, 5);
+  placeInst("reg1", 105, 105);
+  placeInst("scan_reg", 105, 5);
+
+  odb::dbTechLayer* m1 = tech->findRoutingLayer(1);
+  ASSERT_NE(m1, nullptr);
+  auto placePort = [&](const char* name, int x_um, int y_um) {
+    odb::dbBTerm* bterm = block_->findBTerm(name);
+    ASSERT_NE(bterm, nullptr);
+    odb::dbBPin* bpin = odb::dbBPin::create(bterm);
+    odb::dbBox::create(
+        bpin, m1, x_um * dbu, y_um * dbu, x_um * dbu + 200, y_um * dbu + 200);
+    bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  };
+  placePort("d", 5, 105);
+  placePort("q0", 110, 5);
+  placePort("q1", 110, 105);
+  placePort("qs", 110, 55);
+  placePort("clk", 55, 5);
+  placePort("scan_clk", 55, 105);
+
+  for (int l = 1; l <= 6; ++l) {
+    odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+    ASSERT_NE(layer, nullptr);
+    const int pitch = std::max(layer->getPitch(), 280);
+    odb::dbTrackGrid* grid = odb::dbTrackGrid::create(block_, layer);
+    grid->addGridPatternX(pitch / 2, die_w / pitch, pitch);
+    grid->addGridPatternY(pitch / 2, die_h / pitch, pitch);
+  }
+
+  sta::Scene* scene = sta_->scenes().front();
+  for (int l = 1; l <= 6; ++l) {
+    odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+    ASSERT_NE(layer, nullptr);
+    ep_.setLayerRC(layer, scene, 1.0e7, 1.0e-10);
+    if (odb::dbTechLayer* cut = layer->getUpperLayer()) {
+      ep_.setLayerRC(cut, scene, 1.0, 0.0);
+    }
+  }
+
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(6);
+  grt_.globalRoute(/*save_guides=*/true);
+  ep_.estimateParasitics(ParasiticsSrc::kGlobalRouting);
+
+  sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+  auto collectPiModels = [&] {
+    std::vector<std::tuple<float, float, float>> pi_models;
+    pi_models.reserve(chain_nets.size());
+    for (sta::Net* net : chain_nets) {
+      const sta::Pin* drvr = *db_network_->drivers(net)->begin();
+      sta::Parasitic* pi
+          = par->findPiElmore(drvr, sta::RiseFall::rise(), sta::MinMax::max());
+      EXPECT_NE(pi, nullptr);
+      float c2 = 0.0f;
+      float rpi = 0.0f;
+      float c1 = 0.0f;
+      if (pi != nullptr) {
+        par->piModel(pi, c2, rpi, c1);
+      }
+      pi_models.emplace_back(c2, rpi, c1);
+    }
+    return pi_models;
+  };
+
+  par->deleteParasitics();
+  sta_->setThreadCount(1);
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    for (sta::Net* net : chain_nets) {
+      ep_.parasiticsInvalid(net);
+    }
+    guard.update();
+  }
+  const std::vector<std::tuple<float, float, float>> serial_pi
+      = collectPiModels();
+
+  par->deleteParasitics();
+  sta_->setThreadCount(4);
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    for (sta::Net* net : chain_nets) {
+      ep_.parasiticsInvalid(net);
+    }
+    guard.update();
+  }
+  const std::vector<std::tuple<float, float, float>> parallel_pi
+      = collectPiModels();
+  EXPECT_EQ(parallel_pi, serial_pi);
+}
+
+TEST_F(TestEstimateParasitics,
+       ParallelUpdateParasiticsHierarchicalAndMultiDriver)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  db_network_->setHierarchy();
+
+  odb::dbTech* tech = block_->getTech();
+  const int dbu = tech->getDbUnitsPerMicron();
+  const int die_w = 160 * dbu;
+  const int die_h = 160 * dbu;
+  block_->setDieArea(odb::Rect(0, 0, die_w, die_h));
+
+  odb::dbMaster* buf = db_->findMaster("BUF_X1");
+  odb::dbMaster* tbuf = db_->findMaster("TBUF_X1");
+  ASSERT_NE(buf, nullptr);
+  ASSERT_NE(tbuf, nullptr);
+
+  odb::dbModule* top_mod = block_->getTopModule();
+  odb::dbModule* sub_mod = odb::dbModule::create(block_, "SUB_MOD");
+  odb::dbModInst* sub_inst = odb::dbModInst::create(top_mod, sub_mod, "u_sub");
+  odb::dbNet* en_net = block_->findNet("d");
+  ASSERT_NE(en_net, nullptr);
+
+  constexpr int kNumNets = 40;
+  std::vector<odb::dbNet*> bus_nets;
+  std::vector<sta::Net*> bus_sta_nets;
+  std::vector<sta::Pin*> all_drvrs;
+  std::vector<std::pair<odb::dbInst*, odb::dbInst*>> spare_drvrs;
+  bus_nets.reserve(kNumNets);
+  bus_sta_nets.reserve(kNumNets);
+  spare_drvrs.reserve(kNumNets);
+
+  for (int i = 0; i < kNumNets; ++i) {
+    const std::string idx = std::to_string(i);
+    odb::dbNet* flat_net
+        = odb::dbNet::create(block_, ("hier_bus_" + idx).c_str());
+    odb::dbNet* sink_out
+        = odb::dbNet::create(block_, ("hier_out_" + idx).c_str());
+
+    // Create a hierarchical port crossing into SUB_MOD backed by flat_net.
+    odb::dbModBTerm* mb
+        = odb::dbModBTerm::create(sub_mod, ("p_" + idx).c_str());
+    mb->setIoType(odb::dbIoType::INPUT);
+    odb::dbModNet* sub_mnet
+        = odb::dbModNet::create(sub_mod, ("p_" + idx).c_str());
+    mb->connect(sub_mnet);
+    odb::dbModITerm* mi
+        = odb::dbModITerm::create(sub_inst, ("p_" + idx).c_str(), mb);
+    odb::dbModNet* top_mnet
+        = odb::dbModNet::create(top_mod, ("hier_bus_" + idx).c_str());
+    mi->connect(top_mnet);
+
+    // Primary tristate driver at top level.
+    odb::dbInst* drv1
+        = odb::dbInst::create(block_, tbuf, ("tbuf_a_" + idx).c_str());
+    drv1->findITerm("A")->connect(en_net);
+    drv1->findITerm("EN")->connect(en_net);
+    drv1->findITerm("Z")->connect(flat_net, top_mnet);
+
+    // Pre-existing spare tristate drivers whose Z pins stay unconnected during
+    // the initial estimateParasitics(kGlobalRouting) so drvr_parasitic_map_
+    // does not contain them yet when they are later connected to flat_net.
+    odb::dbInst* drv2
+        = odb::dbInst::create(block_, tbuf, ("tbuf_b_" + idx).c_str());
+    drv2->findITerm("A")->connect(en_net);
+    drv2->findITerm("EN")->connect(en_net);
+    odb::dbInst* drv3
+        = odb::dbInst::create(block_, tbuf, ("tbuf_c_" + idx).c_str());
+    drv3->findITerm("A")->connect(en_net);
+    drv3->findITerm("EN")->connect(en_net);
+
+    // Hierarchical load inside SUB_MOD.
+    odb::dbInst* load = odb::dbInst::create(
+        block_, buf, ("sub_load_" + idx).c_str(), false, sub_mod);
+    load->findITerm("A")->connect(flat_net, sub_mnet);
+    load->findITerm("Z")->connect(sink_out);
+
+    const int x_um = 12 + (i % 10) * 14;
+    const int y_um = 15 + (i / 10) * 32;
+    drv1->setLocation(x_um * dbu, y_um * dbu);
+    drv1->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    drv2->setLocation((x_um + 6) * dbu, y_um * dbu);
+    drv2->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    drv3->setLocation((x_um + 8) * dbu, y_um * dbu);
+    drv3->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    load->setLocation((x_um + 4) * dbu, (y_um + 10) * dbu);
+    load->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+
+    bus_nets.push_back(flat_net);
+    bus_sta_nets.push_back(db_network_->dbToSta(flat_net));
+    all_drvrs.push_back(db_network_->dbToSta(drv1->findITerm("Z")));
+    spare_drvrs.emplace_back(drv2, drv3);
+  }
+
+  auto placeInst = [&](const char* name, int x_um, int y_um) {
+    odb::dbInst* inst = block_->findInst(name);
+    ASSERT_NE(inst, nullptr);
+    inst->setLocation(x_um * dbu, y_um * dbu);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  };
+  placeInst("reg0", 5, 5);
+  placeInst("reg1", 145, 145);
+  placeInst("scan_reg", 145, 5);
+
+  odb::dbTechLayer* m1 = tech->findRoutingLayer(1);
+  ASSERT_NE(m1, nullptr);
+  auto placePort = [&](const char* name, int x_um, int y_um) {
+    odb::dbBTerm* bterm = block_->findBTerm(name);
+    ASSERT_NE(bterm, nullptr);
+    odb::dbBPin* bpin = odb::dbBPin::create(bterm);
+    odb::dbBox::create(
+        bpin, m1, x_um * dbu, y_um * dbu, x_um * dbu + 200, y_um * dbu + 200);
+    bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  };
+  placePort("d", 5, 145);
+  placePort("q0", 150, 5);
+  placePort("q1", 150, 145);
+  placePort("qs", 150, 75);
+  placePort("clk", 75, 5);
+  placePort("scan_clk", 75, 145);
+
+  for (int l = 1; l <= 6; ++l) {
+    odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+    ASSERT_NE(layer, nullptr);
+    const int pitch = std::max(layer->getPitch(), 280);
+    odb::dbTrackGrid* grid = odb::dbTrackGrid::create(block_, layer);
+    grid->addGridPatternX(pitch / 2, die_w / pitch, pitch);
+    grid->addGridPatternY(pitch / 2, die_h / pitch, pitch);
+  }
+
+  sta::Scene* scene = sta_->scenes().front();
+  for (int l = 1; l <= 6; ++l) {
+    odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+    ASSERT_NE(layer, nullptr);
+    ep_.setLayerRC(layer, scene, 1.0e7, 1.0e-10);
+    if (odb::dbTechLayer* cut = layer->getUpperLayer()) {
+      ep_.setLayerRC(cut, scene, 1.0, 0.0);
+    }
+  }
+
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(6);
+  grt_.globalRoute(/*save_guides=*/true);
+  ep_.estimateParasitics(ParasiticsSrc::kGlobalRouting);
+
+  // Connect the pre-existing spare tristate drivers onto each already-estimated
+  // hierarchical net inside a 4T incremental update, exercising the existing-
+  // parasitic-network branch of ensureParasiticsForThreads() with multiple
+  // driver pins absent from drvr_parasitic_map_. Also create brand-new nets to
+  // exercise the missing-parasitic-network branch in the same parallel pass.
+  sta_->setThreadCount(4);
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    for (int i = 0; i < kNumNets; ++i) {
+      auto [drv2, drv3] = spare_drvrs[i];
+      drv2->findITerm("Z")->connect(bus_nets[i]);
+      drv3->findITerm("Z")->connect(bus_nets[i]);
+      all_drvrs.push_back(db_network_->dbToSta(drv2->findITerm("Z")));
+      all_drvrs.push_back(db_network_->dbToSta(drv3->findITerm("Z")));
+    }
+    for (int i = 0; i < 8; ++i) {
+      const std::string idx = std::to_string(i);
+      odb::dbNet* new_net
+          = odb::dbNet::create(block_, ("hier_new_" + idx).c_str());
+      odb::dbNet* new_out
+          = odb::dbNet::create(block_, ("hier_new_out_" + idx).c_str());
+      odb::dbInst* ndrv
+          = odb::dbInst::create(block_, buf, ("new_drv_" + idx).c_str());
+      odb::dbInst* nload
+          = odb::dbInst::create(block_, buf, ("new_load_" + idx).c_str());
+      ndrv->findITerm("A")->connect(en_net);
+      ndrv->findITerm("Z")->connect(new_net);
+      nload->findITerm("A")->connect(new_net);
+      nload->findITerm("Z")->connect(new_out);
+      const int x_um = 15 + i * 16;
+      ndrv->setLocation(x_um * dbu, 140 * dbu);
+      ndrv->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+      nload->setLocation((x_um + 4) * dbu, 146 * dbu);
+      nload->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+      bus_sta_nets.push_back(db_network_->dbToSta(new_net));
+      all_drvrs.push_back(db_network_->dbToSta(ndrv->findITerm("Z")));
+    }
+    guard.update();
+  }
+
+  sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+  auto collectAllDrvrPiModels = [&] {
+    std::vector<std::tuple<float, float, float>> pi_models;
+    pi_models.reserve(all_drvrs.size());
+    for (const sta::Pin* drvr : all_drvrs) {
+      sta::Parasitic* pi
+          = par->findPiElmore(drvr, sta::RiseFall::rise(), sta::MinMax::max());
+      EXPECT_NE(pi, nullptr);
+      float c2 = 0.0f;
+      float rpi = 0.0f;
+      float c1 = 0.0f;
+      if (pi != nullptr) {
+        par->piModel(pi, c2, rpi, c1);
+      }
+      pi_models.emplace_back(c2, rpi, c1);
+    }
+    return pi_models;
+  };
+
+  const std::vector<std::tuple<float, float, float>> parallel_pi
+      = collectAllDrvrPiModels();
+
+  par->deleteParasitics();
+  sta_->setThreadCount(1);
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    for (sta::Net* net : bus_sta_nets) {
+      ep_.parasiticsInvalid(net);
+    }
+    guard.update();
+  }
+  const std::vector<std::tuple<float, float, float>> serial_pi
+      = collectAllDrvrPiModels();
+  EXPECT_EQ(parallel_pi, serial_pi);
 }
 
 }  // namespace

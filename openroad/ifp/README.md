@@ -42,6 +42,11 @@ Example computation:
 core_area = design_area / (utilization / 100)
 core_width = sqrt(core_area / aspect_ratio)
 core_height = core_width * aspect_ratio
+# For a -site without a row pattern, snap to the site grid:
+#   core_space_left, core_space_right: rounded up to whole site widths
+#   core_space_bottom, core_space_top: rounded up to whole site heights
+#   core_width = whole sites that fit * site_width
+#   core_height = whole rows that fit (after -row_parity) * site_height
 core = ( core_space_left, core_space_bottom )
       ( core_space_left + core_width, core_space_bottom + core_height )
 die =  ( 0, 0 )
@@ -65,7 +70,7 @@ initialize_floorplan
 | Switch Name | Description |
 | ----- | ----- |
 | `-core_area` | Core area coordinates in microns. Either a rectangle as `{llx lly urx ury}`, or a rectilinear polygon as a list of vertex coordinates `{x1 y1 x2 y2 ...}`. See [Rectilinear Floorplans](#rectilinear-floorplans). |
-| `-core_space` | Space around the core in microns. Allowed values are either one value for all margins or a set of four values, one for each margin. The order of the four values are: `{bottom top left right}`. |
+| `-core_space` | Space around the core in microns. Allowed values are either one value for all margins or a set of four values, one for each margin. The order of the four values are: `{bottom top left right}`. With `-utilization` and a `-site` without a row pattern, the margins are rounded up to whole sites (left, right) and rows (bottom, top). |
 | `-die_area` | Die area coordinates in microns. Either a rectangle as `{llx lly urx ury}`, or a rectilinear polygon as a list of vertex coordinates `{x1 y1 x2 y2 ...}`. See [Rectilinear Floorplans](#rectilinear-floorplans). |
 | `-site` | Site name. |
 | `-utilization` | Percentage utilization. Allowed values are `double` in the range `(0-100]`. |
@@ -73,7 +78,7 @@ initialize_floorplan
 | `[-aspect_ratio]` | Ratio $\frac{height}{width}$. The default value is `1.0` and the allowed values are floats `[0, 1.0]`. |
 | `[-flip_sites]` | Flip the orientations of rows matching these sites. Sites listed under this option will create `FS`-oriented rows at even indices and `N`-oriented rows at odd ones, and vice versa for sites not listed under this option. (e.g. `{SITEXX, SITEYY}`) |
 | `[-gap]` | Space between power domains in microns. The default value is 6 times the minimum site height. |
-| `[-row_parity]` | Snap to either an odd (`ODD`) or even (`EVEN`) number of rows. Defaults to `NONE` (no constraint on parity). |
+| `[-row_parity]` | Snap to either an odd (`ODD`) or even (`EVEN`) number of base site rows. Sites that are an even multiple of the base site height fill those rows without their own parity constraint. Defaults to `NONE` (no constraint on parity). |
 
 ### Rectilinear Floorplans
 
@@ -89,10 +94,7 @@ margin between them.
 
 <!-- checker: skip -->
 ```tcl
-initialize_floorplan \
-  -die_area  {0 0   200 0   200 100   100 100   100 200   0 200} \
-  -core_area {20 20  180 20  180 80   80 80     80 180    20 180} \
-  -site FreePDK45_38x28_10R_NP_162NW_34O
+initialize_floorplan -die_area {0 0 200 0 200 100 100 100 100 200 0 200} -core_area {20 20 180 20 180 80 80 80 80 180 20 180} -site FreePDK45_38x28_10R_NP_162NW_34O
 ```
 
 Rows are generated only inside the polygonal core, respecting its rectilinear edges.
@@ -156,7 +158,7 @@ make_rows
 | `[-additional_sites]` | Tcl list of sites to make rows for (e.g. `{SITEXX, SITEYY}`). Even-multiple multi-height sites whose bottom power rail opposes Row 0 of `-site` are automatically shifted up by one `-site` row. |
 | `[-flip_sites]` | Flip the orientations of rows matching these sites. Sites listed under this option will create `FS`-oriented rows at even indices and `N`-oriented rows at odd ones, and vice versa for sites not listed under this option. (e.g. `{SITEXX, SITEYY}`) |
 | `[-gap]` | Space between power domains in microns. The default value is 6 times the minimum site height. |
-| `[-row_parity]` | Snap to either an odd (`ODD`) or even (`EVEN`) number of rows. Defaults to `NONE` (no constraint on parity). |
+| `[-row_parity]` | Snap to either an odd (`ODD`) or even (`EVEN`) number of base site rows. Sites that are an even multiple of the base site height fill those rows without their own parity constraint. Defaults to `NONE` (no constraint on parity). |
 
 ### Insert tieoff cells
 
