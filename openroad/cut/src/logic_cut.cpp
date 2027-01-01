@@ -21,6 +21,7 @@
 #include "map/mio/mio.h"
 #include "map/scl/sclLib.h"
 #include "misc/vec/vecPtr.h"
+#include "odb/db.h"
 #include "sta/Liberty.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/PortDirection.hh"
@@ -441,6 +442,10 @@ class StaNetlistInserter
       const std::unordered_map<abc::Mio_Gate_t*, std::vector<std::string>>&
           gate_to_port_order);
 
+  void ConnectInstancePortToNet(sta::Instance* instance,
+                                sta::LibertyPort* port,
+                                sta::Net* sta_net);
+
   abc::Abc_Ntk_t* abc_network_;
   sta::dbNetwork* network_;
   sta::Instance* parent_instance_;
@@ -451,6 +456,7 @@ class StaNetlistInserter
   utl::Logger* logger_;
   std::unordered_map<abc::Abc_Obj_t*, sta::Instance*> instances_;
   std::unordered_map<abc::Abc_Obj_t*, sta::Net*> nets_;
+  std::unordered_map<sta::Net*, odb::dbNet*> mod_net_to_flat_net_;
 };
 
 StaNetlistInserter::StaNetlistInserter(
@@ -559,6 +565,26 @@ void StaNetlistInserter::CreateNets()
                                           parent_instance_);
     nets_[node_obj] = sta_net;
   }
+
+  // Preserve mod net to flat net mapping at the cut boundary before removal
+  // of the cut, to be able to assocciate them later while connecting
+  // resynthesized cut, because deleting cut might break this association
+  for (const auto& [_, sta_net] : nets_) {
+    odb::dbNet* flat_net = nullptr;
+    odb::dbModNet* mod_net = nullptr;
+    network_->staToDb(sta_net, flat_net, mod_net);
+    if (mod_net != nullptr) {
+      if (odb::dbNet* related_net = mod_net->findRelatedNet();
+          related_net != nullptr) {
+        mod_net_to_flat_net_[sta_net] = related_net;
+      } else {
+        logger_->error(utl::CUT,
+                       57,
+                       "Mod net {} has no related flat net",
+                       mod_net->getName());
+      }
+    }
+  }
 }
 
 void StaNetlistInserter::ConnectInstances()
@@ -579,6 +605,29 @@ void StaNetlistInserter::ConnectInstances()
 
   for (const auto& [abc_obj, sta_instance] : sorted_new_instances) {
     ConnectInstance(abc_obj, sta_instance, gate_to_port_order);
+  }
+}
+
+void StaNetlistInserter::ConnectInstancePortToNet(sta::Instance* instance,
+                                                  sta::LibertyPort* port,
+                                                  sta::Net* sta_net)
+{
+  sta::Pin* pin = network_->findPin(instance, port->name());
+  if (pin == nullptr) {
+    logger_->error(utl::CUT,
+                   56,
+                   "Cannot find pin {}/{}.",
+                   network_->pathName(instance),
+                   port->name());
+  }
+  if (auto it = mod_net_to_flat_net_.find(sta_net);
+      it != mod_net_to_flat_net_.end()) {
+    network_->connectPin(pin,
+                         network_->dbToSta(it->second),
+                         sta_net,
+                         /*reassociate_hier_flat=*/false);
+  } else {
+    network_->connectPin(pin, sta_net);
   }
 }
 
@@ -631,7 +680,7 @@ void StaNetlistInserter::ConnectInstance(
                      abc::Abc_ObjName(net));
     }
 
-    network_->connect(sta_instance, port, nets_.at(net));
+    ConnectInstancePortToNet(sta_instance, port, nets_.at(net));
     i++;
   }
 
@@ -659,7 +708,7 @@ void StaNetlistInserter::ConnectInstance(
                    abc::Abc_ObjName(net));
   }
 
-  network_->connect(sta_instance, output_port, nets_.at(net));
+  ConnectInstancePortToNet(sta_instance, output_port, nets_.at(net));
 }
 
 void DeleteExistingLogicCut(sta::dbNetwork* network,

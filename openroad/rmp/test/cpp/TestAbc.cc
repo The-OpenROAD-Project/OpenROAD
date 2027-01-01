@@ -3,10 +3,13 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
+#include <vector>
 
 #include "base/abc/abc.h"
 #include "base/main/abcapis.h"
@@ -18,6 +21,7 @@
 #include "delay_optimization_strategy.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbSet.h"
 #include "odb/lefin.h"
 #include "sta/Graph.hh"
 #include "sta/Liberty.hh"
@@ -26,9 +30,17 @@
 #include "sta/Sta.hh"
 #include "sta/VerilogReader.hh"
 #include "tst/fixture.h"
+#include "utils.h"
 #include "utl/deleter.h"
 #include "utl/unique_name.h"
 #include "zero_slack_strategy.h"
+
+// Without explicit main the main from ABC is picked over gtest's one
+int main(int argc, char** argv)
+{
+  testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}
 
 // Headers have duplicate declarations so we include
 // a forward one to get at this function without angering
@@ -66,20 +78,22 @@ class AbcTest : public tst::Fixture
         tech, "nangate45", kPrefix + "Nangate45/Nangate45_stdcell.lef"s);
   }
 
-  void LoadVerilog(const std::string& file_name, const std::string& top = "top")
+  void LoadVerilog(const std::string& file_name,
+                   const std::string& top = "top",
+                   bool hierarchy = false)
   {
     // Assumes module name is "top" and clock name is "clk"
     sta::dbNetwork* network = sta_->getDbNetwork();
+    if (hierarchy) {
+      network->setHierarchy();
+    }
     ord::dbVerilogNetwork verilog_network(sta_.get());
 
     sta::VerilogReader verilog_reader(&verilog_network);
     verilog_reader.read(getFilePath(file_name));
 
-    ord::dbLinkDesign(top.c_str(),
-                      &verilog_network,
-                      db_.get(),
-                      &logger_,
-                      /*hierarchy = */ false);
+    ord::dbLinkDesign(
+        top.c_str(), &verilog_network, db_.get(), &logger_, hierarchy);
 
     sta_->postReadDb(db_.get());
 
@@ -170,6 +184,105 @@ TEST_F(AbcTest, ResynthesisStrategyDoesNotThrow)
   ZeroSlackStrategy zero_slack;
   EXPECT_NO_THROW(
       zero_slack.OptimizeDesign(sta_.get(), name_generator, nullptr, &logger_));
+}
+
+TEST_F(AbcTest,
+       InsertingMappedLogicAfterHierarchicalOptimizationCutDoesNotThrow)
+{
+  AbcLibraryFactory factory(&logger_);
+  factory.AddDbSta(sta_.get());
+  AbcLibrary abc_library = factory.Build();
+
+  using namespace std::string_literals;
+  LoadVerilog(kPrefix + "aes_nangate45_hier.v"s,
+              /*top=*/"aes_cipher_top",
+              /*hierarchy=*/true);
+
+  sta::dbNetwork* network = sta_->getDbNetwork();
+  odb::dbSet<odb::dbModule> modules = network->block()->getModules();
+  std::vector<sta::Vertex*> endpoints;
+  for (sta::Vertex* vertex : sta_->endpoints()) {
+    endpoints.push_back(vertex);
+  }
+  auto module_endpoints = AssignVerticesToModules(network, endpoints);
+
+  utl::UniqueName unique_name;
+  for (odb::dbModule* module : modules) {
+    auto it = module_endpoints.find(module);
+    if (it == module_endpoints.end()) {
+      continue;
+    }
+
+    LogicExtractorFactory logic_extractor(sta_.get(), &logger_);
+    for (sta::Vertex* endpoint : it->second) {
+      logic_extractor.AppendEndpoint(endpoint);
+    }
+    LogicCut cut = logic_extractor.BuildLogicCut(abc_library, module);
+
+    utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> mapped_abc_network
+        = cut.BuildMappedAbcNetwork(abc_library, network, &logger_);
+
+    DelayOptimizationStrategy strat;
+    utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> remapped
+        = strat.Optimize(mapped_abc_network.get(), abc_library, &logger_);
+    EXPECT_NO_THROW(cut.InsertMappedAbcNetwork(
+        remapped.get(), abc_library, network, unique_name, &logger_));
+  }
+}
+
+TEST_F(AbcTest, HierarchicalResynthesisStrategyDoesNotThrow)
+{
+  using namespace std::string_literals;
+  LoadVerilog(kPrefix + "aes_nangate45_hier.v"s,
+              /*top=*/"aes_cipher_top",
+              /*hierarchy=*/true);
+
+  utl::UniqueName name_generator;
+  ZeroSlackStrategy zero_slack;
+  EXPECT_NO_THROW(
+      zero_slack.OptimizeDesign(sta_.get(), name_generator, nullptr, &logger_));
+}
+
+/* In hierarchical mode module ports are not listed as endpoints by sta (and
+  they have no vertices). To compensate for that inputs of cells driving module
+  outputs are added to endpoint list in GetEndpoints(). Ensure that those are
+  added correctly */
+TEST_F(AbcTest, HierarchicalEndpointSelection)
+{
+  using namespace std::string_literals;
+  LoadVerilog(kPrefix + "hierarchical_endpoints.v"s,
+              "top",
+              /*hierarchy=*/true);
+
+  const auto endpoints = GetEndpoints(
+      sta_.get(), nullptr, std::numeric_limits<float>::infinity());
+  sta::dbNetwork* network = sta_->getDbNetwork();
+
+  // clock pins must not be included
+  std::set<std::string> endpoint_names;
+  for (const sta::Vertex* endpoint : endpoints) {
+    EXPECT_FALSE(endpoint->isRegClk());
+    endpoint_names.insert(endpoint->name(network));
+  }
+
+  std::set<std::string> sta_endpoint_names;
+  for (const sta::Vertex* endpoint : sta_->endpoints()) {
+    sta_endpoint_names.insert(endpoint->name(network));
+  }
+  for (const char* pin_name :
+       {"child/gate/A1", "child/gate/A2", "child/buf/A"}) {
+    EXPECT_FALSE(sta_endpoint_names.contains(pin_name));
+    EXPECT_TRUE(endpoint_names.contains(pin_name));
+  }
+
+  const std::set<std::string> expected_endpoints{
+      "child/gate/A1",
+      "child/gate/A2",
+      "child/buf/A",
+      "child/flop/D",
+  };
+  EXPECT_EQ(endpoint_names, expected_endpoints);
+  EXPECT_EQ(endpoints.size(), expected_endpoints.size());
 }
 
 }  // namespace rmp

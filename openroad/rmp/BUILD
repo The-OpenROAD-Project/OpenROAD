@@ -18,11 +18,12 @@ cc_library(
     hdrs = ["src/utils.h"],
     defines = ["ABC_NAMESPACE=abc"],
     includes = ["src"],
-    visibility = ["//visibility:private"],
+    visibility = ["//openroad/rmp/test:__pkg__"],
     deps = [
         "//openroad/cut",
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
         "//openroad/rsz",
         "//openroad/sta:opensta_lib",
         "//openroad/utl",

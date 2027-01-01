@@ -32,4 +32,8 @@ std::vector<sta::Vertex*> GetEndpoints(sta::dbSta* sta,
                                        rsz::Resizer* resizer,
                                        sta::Slack slack_threshold);
 
+std::map<odb::dbModule*, std::vector<sta::Vertex*>, odb::ODBPtrLess>
+AssignVerticesToModules(sta::dbNetwork* network,
+                        const std::vector<sta::Vertex*>& vertices);
+
 }  // namespace rmp
