@@ -479,7 +479,12 @@ void dbModInst::removeUnusedPortsAndPins()
       }
     }
   }
-  // 3. Remove unused ports in kill_set
+  // 3. Remove unused ports in kill_set.  A net that a removed port leaves
+  // with no connection goes too; a net with pins left stays.
+  auto has_no_connection = [](dbModNet* net) {
+    return net->getITerms().empty() && net->getBTerms().empty()
+           && net->getModITerms().empty() && net->getModBTerms().empty();
+  };
   for (auto mod_iterm : kill_set) {
     dbModNet* moditerm_m_net = mod_iterm->getModNet();
     dbModBTerm* mod_bterm = module->findModBTerm(mod_iterm->getName());
@@ -494,16 +499,14 @@ void dbModInst::removeUnusedPortsAndPins()
     mod_bterm->disconnect();
 
     // First destroy the net
-    if (moditerm_m_net && moditerm_m_net->getModITerms().empty()
-        && moditerm_m_net->getModBTerms().empty()) {
+    if (moditerm_m_net && has_no_connection(moditerm_m_net)) {
       dbModNet::destroy(moditerm_m_net);
     }
 
     // Now destroy the iterm
     dbModITerm::destroy(mod_iterm);
 
-    if (modbterm_m_net && modbterm_m_net->getModITerms().empty()
-        && modbterm_m_net->getModBTerms().empty()) {
+    if (modbterm_m_net && has_no_connection(modbterm_m_net)) {
       dbModNet::destroy(modbterm_m_net);
     }
 
