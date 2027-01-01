@@ -49,13 +49,18 @@ cc_library(
 )
 
 cc_library(
+    name = "primal_dual_solver_hdrs",
+    hdrs = ["src/policy/PrimalDualSolver.hh"],
+    includes = ["src/policy"],
+    visibility = ["//openroad/rsz:__subpackages__"],
+    deps = [":primal_dual_graph"],
+)
+
+cc_library(
     name = "primal_dual_solver_cpu",
     srcs = [
         "src/policy/KokkosPrimalDualKernels.hh",
         "src/policy/PrimalDualSolver.cc",
-    ],
-    hdrs = [
-        "src/policy/PrimalDualSolver.hh",
     ],
     copts = [
         "-fopenmp",
@@ -76,6 +81,7 @@ cc_library(
     visibility = ["//openroad/rsz:__subpackages__"],
     deps = [
         ":primal_dual_graph",
+        ":primal_dual_solver_hdrs",
         "@kokkos",
         "@openmp",
     ],
@@ -86,9 +92,6 @@ cc_library(
     srcs = [
         "src/policy/KokkosPrimalDualKernels.hh",
         "src/policy/PrimalDualSolver.cc",
-    ],
-    hdrs = [
-        "src/policy/PrimalDualSolver.hh",
     ],
     additional_compiler_inputs = [
         "//bazel/gpu:cuda_placement_new.h",
@@ -110,6 +113,7 @@ cc_library(
     visibility = ["//openroad/rsz:__subpackages__"],
     deps = [
         ":primal_dual_graph",
+        ":primal_dual_solver_hdrs",
         "@kokkos",
         "@openmp",
     ],
