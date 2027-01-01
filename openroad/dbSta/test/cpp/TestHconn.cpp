@@ -1330,6 +1330,70 @@ TEST_F(TestHconn, OdbConnectInOneModuleJoinsTheHierNet)
   EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
 }
 
+TEST_F(TestHconn, OdbConnectInOneModuleMakesTheHierNetOfAFlatOnlyNet)
+{
+  // A driver and a load in one module.  The net of the driver has no
+  // hierarchical net.  It gets one in that module, and every pin that the
+  // net has there joins it.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbInst* source = dbInst::create(
+      block_, inv, "inv1_mod_inst/local_source", false, inv1_mod_master_);
+  dbInst* load = dbInst::create(
+      block_, inv, "inv1_mod_inst/local_load", false, inv1_mod_master_);
+  dbInst* other = dbInst::create(
+      block_, inv, "inv1_mod_inst/other_load", false, inv1_mod_master_);
+  dbITerm* source_pin = source->findITerm("ZN");
+  dbITerm* load_pin = load->findITerm("A");
+  dbITerm* other_pin = other->findITerm("A");
+  dbNet* flat_net = dbNet::create(block_, "inv1_mod_inst/local_net");
+  source_pin->connect(flat_net);
+  other_pin->connect(flat_net);
+  ASSERT_EQ(source_pin->getModNet(), nullptr);
+
+  const int mod_nets_before = inv1_mod_master_->getModNets().size();
+  flat_net->hierarchicalConnect(source_pin, load_pin, "local_net");
+
+  EXPECT_EQ(load_pin->getNet(), flat_net);
+  dbModNet* hier_net = source_pin->getModNet();
+  ASSERT_NE(hier_net, nullptr);
+  EXPECT_EQ(hier_net->getParent(), inv1_mod_master_);
+  EXPECT_STREQ(hier_net->getConstName(), "local_net");
+  EXPECT_EQ(hier_net->findRelatedNet(), flat_net);
+  EXPECT_EQ(load_pin->getModNet(), hier_net);
+  EXPECT_EQ(other_pin->getModNet(), hier_net);
+  EXPECT_EQ(inv1_mod_master_->getModNets().size(), mod_nets_before + 1);
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
+TEST_F(TestHconn, OdbConnectPortToTopPinMakesTheHierNetOfAFlatOnlyNet)
+{
+  // A new design port drives a pin in the top module.  The net of the port
+  // has no hierarchical net, and gets one in the top module.
+  dbMaster* inv = lib_->findMaster("INV_X1");
+  dbInst* load = dbInst::create(block_, inv, "top_load");
+  dbITerm* load_pin = load->findITerm("A");
+  dbNet* flat_net = dbNet::create(block_, "new_port");
+  dbBTerm* port = dbBTerm::create(flat_net, "new_port");
+  port->setIoType(dbIoType::INPUT);
+  ASSERT_EQ(port->getModNet(), nullptr);
+  load_pin->connect(flat_net);
+  ASSERT_EQ(load_pin->getModNet(), nullptr);
+
+  flat_net->hierarchicalConnect(port, load_pin, "new_port");
+
+  dbModNet* hier_net = port->getModNet();
+  ASSERT_NE(hier_net, nullptr);
+  EXPECT_EQ(hier_net->getParent(), block_->getTopModule());
+  EXPECT_STREQ(hier_net->getConstName(), "new_port");
+  EXPECT_EQ(load_pin->getModNet(), hier_net);
+  EXPECT_EQ(load_pin->getNet(), flat_net);
+  const int warning_count = getLogger()->getWarningCount();
+  flat_net->checkSanityModNetConsistency();
+  EXPECT_EQ(getLogger()->getWarningCount(), warning_count);
+}
+
 TEST_F(TestHconn, LoadOnAnotherNetLeavesItsHierNetSameModule)
 {
   // The load is on another net, with a hierarchical net, when it is

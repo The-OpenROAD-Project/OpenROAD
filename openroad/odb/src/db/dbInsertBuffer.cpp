@@ -1212,7 +1212,8 @@ void dbInsertBuffer::connectSameModule(dbObject* driver, dbObject* load)
     connect(driver, load_net);
   }
   // With no hierarchical net on either pin, the flat net connects them.
-  // ensureFlatNetConnection() makes the hierarchical net of a new flat net.
+  // ensureFlatNetConnection() makes the hierarchical net of a new flat net,
+  // and hierarchicalConnect() that of a flat net that has none.
 }
 
 dbModNet* dbInsertBuffer::ensureModNet(dbObject* obj,
@@ -1681,6 +1682,12 @@ void dbInsertBuffer::hierarchicalConnect(dbObject* driver,
   }
 
   ensureFlatNetConnection(driver, load);
+
+  // Two pins of one module on a flat net with no hierarchical net there: the
+  // flat net gets one, and its pins in the module join it.
+  if (driver_mod == load_mod && getModNet(driver) == nullptr) {
+    ensureModNet(driver, driver_mod, getNet(driver));
+  }
 }
 
 dbModule* dbInsertBuffer::validateLoadPinsAndFindLCA(
