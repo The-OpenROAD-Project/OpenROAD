@@ -177,6 +177,9 @@ build --modify_execution_info=CopyToDirectory=+no-cache
 # repository_cache on CI, and query/aquery share the same cache.
 build --disk_cache=~/.cache/bazel-disk-cache
 common --repository_cache=~/.cache/bazel-repository-cache
+# Keep the local disk cache from growing without bound.
+build --experimental_disk_cache_gc_max_age=30d
+build --experimental_disk_cache_gc_max_size=100G
 
 # Mirror and fallback order for downloads; see bazel/downloader.cfg.
 common --downloader_config=bazel/downloader.cfg
