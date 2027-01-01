@@ -423,6 +423,13 @@ dbModNet* dbModNet::create(dbModule* parent_module, dbNet* flat_net)
         "dbModNet::create(): flat net {} already has pins.",
         flat_net->getName());
   }
+  if (impl(flat_net)->modnets_ != 0) {
+    block->getImpl()->getLogger()->error(
+        utl::ODB,
+        582,
+        "dbModNet::create(): flat net {} already has a hierarchical net.",
+        flat_net->getName());
+  }
   dbModNet* mod_net
       = create(parent_module, block->getBaseName(flat_net->getConstName()));
   impl(mod_net)->setNet(impl(flat_net));
@@ -679,6 +686,14 @@ void _dbModNet::dropNetIfDetached()
 {
   if (net_ == 0 || hasLeafPin()) {
     return;
+  }
+  // The two nets are as dbModNet::create() makes them for a new flat net.
+  if (moditerms_ == 0 && modbterms_ == 0) {
+    const _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+    const _dbNet* net = block->net_tbl_->getPtr(net_);
+    if (net->iterms_ == 0 && net->bterms_ == 0) {
+      return;
+    }
   }
   // This net and the nets with no leaf pin that it is tied to, straight or
   // through each other.  The search goes up the hierarchy first, where the
