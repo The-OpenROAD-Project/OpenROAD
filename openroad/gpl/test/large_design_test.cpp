@@ -58,15 +58,15 @@ std::vector<LargeCase> largeCases()
           .name = "Macro02",
           .design = nangate45("macro02.def", "bp_fe_top_macro.lef"),
           .density = 0.7f,
-          .hpwl = 4293477284,
-          .iterations = 382,
+          .hpwl = 4238069066,
+          .iterations = 384,
       },
       {
           .name = "Macro03",
           .design = nangate45("macro03.def", "swerv_wrapper_macro.lef"),
           .density = 0.7f,
-          .hpwl = 7694417981,
-          .iterations = 456,
+          .hpwl = 7426599829,
+          .iterations = 461,
       },
       // Standard cells among fixed cells.
       {
@@ -84,8 +84,8 @@ std::vector<LargeCase> largeCases()
       {
           .name = "Medium03",
           .design = nangate45("medium03.def"),
-          .hpwl = 2331673132,
-          .iterations = 509,
+          .hpwl = 2286078449,
+          .iterations = 511,
       },
       {
           .name = "Medium04",

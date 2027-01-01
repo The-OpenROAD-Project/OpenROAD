@@ -1172,7 +1172,17 @@ class NesterovBase
   }
 
   float getSumOverflowBinormal() const { return sum_overflow_binormal_; }
-  float getSumOverflow() const { return sum_overflow_; }
+  // The overflow convergence is judged on: the iterate's once
+  // settleOnIterate() measured it, else the look-ahead's.
+  float getSumOverflow() const
+  {
+    return iterate_overflow_.value_or(sum_overflow_);
+  }
+  // The look-ahead's overflow, measured every iteration: the overflow of the
+  // placement the bins hold, and the series the iteration trace, the
+  // divergence checks and everything but convergence read. Once the region
+  // settles on its iterate, the look-ahead is the iterate.
+  float getLookAheadOverflow() const { return sum_overflow_; }
   // Overflow of the placement the bins hold now, normalized as
   // updateNextIter(iter) normalizes it.  Unlike getSumOverflow(),
   // this reflects a revert to the snapshot or a change in cell sizes since
@@ -1330,6 +1340,20 @@ class NesterovBase
   float getStoredGradDistance() const { return gradDistance_; }
 
   bool checkConvergence(int gpl_iter_count, RouteBase* rb);
+  // The loop measures the placement at the look-ahead point (curSLPCoordi_),
+  // where the gradient is evaluated, one momentum step past Nesterov's
+  // iterate (curCoordi_). Once the look-ahead reaches the target overflow,
+  // convergence is judged by the iterate's overflow: at the target, the
+  // region moves onto its iterate, with the HPWL measured there; above it,
+  // the descent goes on from the look-ahead.
+  void settleOnIterate(int iter);
+  // The region settled on its iterate, but its gradients are still those of
+  // the look-ahead it left, and it is not converged: a step from here must
+  // evaluate them at the iterate first.
+  bool hasStaleCurGradients() const
+  {
+    return cur_gradients_stale_ && !isConverged_;
+  }
   void resetConverged() { isConverged_ = false; }
 
   bool checkDivergence();
@@ -1419,6 +1443,7 @@ class NesterovBase
 
  private:
   friend class TimingRepairIntegrationTest;
+  friend class EndOfDescentTest;
 
   NesterovBaseVars nbVars_;
   std::shared_ptr<PlacerBase> pb_;
@@ -1551,6 +1576,13 @@ class NesterovBase
   // phi is described in ePlace paper.
   float sum_overflow_binormal_ = 0;
   float sum_overflow_ = 0;
+  // Overflow at Nesterov's iterate (curCoordi_), measured by settleOnIterate()
+  // once the look-ahead reaches the target overflow; cleared when the
+  // look-ahead's overflow is measured again.
+  std::optional<float> iterate_overflow_;
+  // Set by settleOnIterate() when the look-ahead moves onto the iterate,
+  // cleared when curSLPSumGrads_ is evaluated again.
+  bool cur_gradients_stale_ = false;
   float prev_reported_overflow_ = 0;
 
   // half-parameter-wire-length

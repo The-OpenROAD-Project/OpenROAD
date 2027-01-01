@@ -11,8 +11,8 @@ set sdc_file "jpeg_sky130hd.sdc"
 set die_area {0 0 1500 1500}
 set core_area {10 10 1490 1490}
 
-set slew_margin 20
-set cap_margin 20
+set slew_margin 30
+set cap_margin 30
 
 set global_place_density 0.5
 
