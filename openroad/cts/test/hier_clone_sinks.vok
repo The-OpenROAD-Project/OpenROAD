@@ -7,6 +7,9 @@ module top (clk,
  input en;
  output q;
 
+ wire clknet_1_1__leaf_clk;
+ wire clknet_1_0__leaf_clk;
+ wire clknet_0_clk;
  wire splitnet_gate_27;
  wire splitnet_gate_26;
  wire splitnet_gate_25;
@@ -84,9 +87,6 @@ module top (clk,
  wire t0;
  wire mid;
  wire gclk;
- wire clknet_0_clk;
- wire clknet_1_0__leaf_clk;
- wire clknet_1_1__leaf_clk;
 
  CLKBUF_X3 clkbuf_0_clk (.A(clk),
     .Z(clknet_0_clk));
