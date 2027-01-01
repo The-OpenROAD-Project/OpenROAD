@@ -1,6 +1,8 @@
 module multi_sink (clk);
  input clk;
 
+ wire delaynet_1_core;
+ wire delaynet_0_core;
  wire clknet_leaf_15_clk_regs;
  wire clknet_leaf_12_clk_regs;
  wire clknet_leaf_10_clk_regs;
@@ -35,8 +37,6 @@ module multi_sink (clk);
  wire clknet_0_clk_regs;
  wire clknet_1_0__leaf_clk_regs;
  wire clknet_1_1__leaf_clk_regs;
- wire delaynet_0_core;
- wire delaynet_1_core;
 
  CLKBUF_X3 clkbuf_0_clk (.A(delaynet_1_core),
     .Z(clknet_0_clk));

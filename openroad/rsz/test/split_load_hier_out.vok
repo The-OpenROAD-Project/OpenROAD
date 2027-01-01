@@ -16,6 +16,8 @@ module submodule (r1q,
  input r1q;
  input clk;
 
+ wire net1;
+ wire net;
  wire u9z;
  wire u8z;
  wire u7z;
@@ -36,8 +38,6 @@ module submodule (r1q,
  wire u12z;
  wire u11z;
  wire u10z;
- wire net;
- wire net1;
 
  DFF_X1 r1 (.D(u6z),
     .CK(clk));

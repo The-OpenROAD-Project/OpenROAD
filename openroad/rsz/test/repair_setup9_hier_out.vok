@@ -139,10 +139,10 @@ module mid1 (clk,
  output out1;
  output out2;
 
+ wire net1;
  wire l2_out2;
  wire l2_out1;
  wire l1_out;
- wire net1;
 
  DFF_X1 dff_load1 (.D(net1),
     .CK(clk));
