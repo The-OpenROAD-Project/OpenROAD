@@ -1,0 +1,138 @@
+module top (clk,
+    d,
+    en,
+    gclk_o,
+    q);
+ input clk;
+ input d;
+ input en;
+ output gclk_o;
+ output q;
+
+ wire clknet_1_1__leaf_gclk_o;
+ wire clknet_1_0__leaf_gclk_o;
+ wire t9;
+ wire t8;
+ wire t7;
+ wire t6;
+ wire t5;
+ wire t4;
+ wire t3;
+ wire t22;
+ wire t21;
+ wire t20;
+ wire t2;
+ wire t19;
+ wire t18;
+ wire t17;
+ wire t16;
+ wire t15;
+ wire t14;
+ wire t13;
+ wire t12;
+ wire t11;
+ wire t10;
+ wire t1;
+ wire t0;
+
+ DFF_X1 f0 (.D(d),
+    .CK(clknet_1_0__leaf_gclk_o),
+    .Q(t0));
+ DFF_X1 f1 (.D(t0),
+    .CK(clknet_1_0__leaf_gclk_o),
+    .Q(t1));
+ DFF_X1 f10 (.D(t9),
+    .CK(clknet_1_0__leaf_gclk_o),
+    .Q(t10));
+ DFF_X1 f11 (.D(t10),
+    .CK(clknet_1_1__leaf_gclk_o),
+    .Q(t11));
+ DFF_X1 f12 (.D(t11),
+    .CK(clknet_1_1__leaf_gclk_o),
+    .Q(t12));
+ DFF_X1 f13 (.D(t12),
+    .CK(clknet_1_1__leaf_gclk_o),
+    .Q(t13));
+ DFF_X1 f14 (.D(t13),
+    .CK(clknet_1_0__leaf_gclk_o),
+    .Q(t14));
+ DFF_X1 f15 (.D(t14),
+    .CK(clknet_1_0__leaf_gclk_o),
+    .Q(t15));
+ DFF_X1 f16 (.D(t15),
+    .CK(clknet_1_0__leaf_gclk_o),
+    .Q(t16));
+ DFF_X1 f17 (.D(t16),
+    .CK(clknet_1_1__leaf_gclk_o),
+    .Q(t17));
+ DFF_X1 f18 (.D(t17),
+    .CK(clknet_1_1__leaf_gclk_o),
+    .Q(t18));
+ DFF_X1 f19 (.D(t18),
+    .CK(clknet_1_1__leaf_gclk_o),
+    .Q(t19));
+ DFF_X1 f2 (.D(t1),
+    .CK(clknet_1_0__leaf_gclk_o),
+    .Q(t2));
+ DFF_X1 f20 (.D(t19),
+    .CK(clknet_1_0__leaf_gclk_o),
+    .Q(t20));
+ DFF_X1 f21 (.D(t20),
+    .CK(clknet_1_0__leaf_gclk_o),
+    .Q(t21));
+ DFF_X1 f22 (.D(t21),
+    .CK(clknet_1_1__leaf_gclk_o),
+    .Q(t22));
+ DFF_X1 f23 (.D(t22),
+    .CK(clknet_1_1__leaf_gclk_o),
+    .Q(q));
+ DFF_X1 f3 (.D(t2),
+    .CK(clknet_1_1__leaf_gclk_o),
+    .Q(t3));
+ DFF_X1 f4 (.D(t3),
+    .CK(clknet_1_0__leaf_gclk_o),
+    .Q(t4));
+ DFF_X1 f5 (.D(t4),
+    .CK(clknet_1_0__leaf_gclk_o),
+    .Q(t5));
+ DFF_X1 f6 (.D(t5),
+    .CK(clknet_1_0__leaf_gclk_o),
+    .Q(t6));
+ DFF_X1 f7 (.D(t6),
+    .CK(clknet_1_1__leaf_gclk_o),
+    .Q(t7));
+ DFF_X1 f8 (.D(t7),
+    .CK(clknet_1_1__leaf_gclk_o),
+    .Q(t8));
+ DFF_X1 f9 (.D(t8),
+    .CK(clknet_1_1__leaf_gclk_o),
+    .Q(t9));
+ gate_mod u_gate (.clknet_1_1__leaf_gclk_o(clknet_1_1__leaf_gclk_o),
+    .clknet_1_0__leaf_gclk_o(clknet_1_0__leaf_gclk_o),
+    .clk_i(clk),
+    .en_i(en),
+    .clk_o(gclk_o));
+endmodule
+module gate_mod (clknet_1_1__leaf_gclk_o,
+    clknet_1_0__leaf_gclk_o,
+    clk_i,
+    en_i,
+    clk_o);
+ output clknet_1_1__leaf_gclk_o;
+ output clknet_1_0__leaf_gclk_o;
+ input clk_i;
+ input en_i;
+ output clk_o;
+
+ wire clknet_0_gclk_o;
+
+ CLKBUF_X3 clkbuf_0_gclk_o (.A(clk_o),
+    .Z(clknet_0_gclk_o));
+ CLKBUF_X3 clkbuf_1_0__f_gclk_o (.A(clknet_0_gclk_o),
+    .Z(clknet_1_0__leaf_gclk_o));
+ CLKBUF_X3 clkbuf_1_1__f_gclk_o (.A(clknet_0_gclk_o),
+    .Z(clknet_1_1__leaf_gclk_o));
+ CLKGATE_X1 gate (.CK(clk_i),
+    .E(en_i),
+    .GCK(clk_o));
+endmodule
