@@ -1304,6 +1304,61 @@ TEST_F(TestEstimateParasitics, DeferredGrtGuardRequiresWireSignalRcOnAllScenes)
   EXPECT_TRUE(ep_.canDeferGrtUpdates());
 }
 
+TEST_F(TestEstimateParasitics, WireRcGettersBoundsCheckSceneAddedAfterSet)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  sta_->makeScene("fast", "default", {}, {}, "", "");
+  ASSERT_EQ(sta_->scenes().size(), 1u);
+  setupSmallRoutedDesign(
+      block_, sta_.get(), grt_, ep_, /*set_wire_signal_rc=*/true);
+
+  sta::Scene* fast = sta_->scenes().front();
+  ep_.setHWireClkRC(nullptr, fast, 2.0e7, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, fast, 3.0e7, 3.0e-10);
+
+  // Adding a scene after set_wire_rc leaves its index past the RC vectors.
+  sta_->makeScene("slow", "default", {}, {}, "", "");
+  ASSERT_EQ(sta_->scenes().size(), 2u);
+  sta::Scene* slow = sta_->scenes().back();
+  ASSERT_EQ(slow->index(), 1u);
+
+  EXPECT_DOUBLE_EQ(ep_.wireSignalResistance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireSignalHResistance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireSignalVResistance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireSignalCapacitance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireSignalHCapacitance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireSignalVCapacitance(slow), 0.0);
+  double res = -1.0;
+  double cap = -1.0;
+  ep_.wireSignalRC(slow, res, cap);
+  EXPECT_DOUBLE_EQ(res, 0.0);
+  EXPECT_DOUBLE_EQ(cap, 0.0);
+
+  EXPECT_DOUBLE_EQ(ep_.wireClkResistance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireClkHResistance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireClkVResistance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireClkCapacitance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireClkHCapacitance(slow), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireClkVCapacitance(slow), 0.0);
+
+  // Existing scene values stay intact, and deferred GRT stays disabled until
+  // the added scene also has wire signal capacitance configured.
+  EXPECT_GT(ep_.wireSignalCapacitance(fast), 0.0);
+  EXPECT_DOUBLE_EQ(ep_.wireClkHResistance(fast), 2.0e7);
+  EXPECT_DOUBLE_EQ(ep_.wireClkVResistance(fast), 3.0e7);
+  EXPECT_DOUBLE_EQ(ep_.wireClkHCapacitance(fast), 2.0e-10);
+  EXPECT_DOUBLE_EQ(ep_.wireClkVCapacitance(fast), 3.0e-10);
+  EXPECT_FALSE(ep_.canDeferGrtUpdates());
+  {
+    IncrementalParasiticsGuard guard(&ep_, GrtUpdateMode::kDeferred);
+    EXPECT_FALSE(ep_.isDeferringGrtUpdates());
+  }
+
+  ep_.setHWireSignalRC(nullptr, slow, 1.0e7, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, slow, 1.0e7, 1.0e-10);
+  EXPECT_TRUE(ep_.canDeferGrtUpdates());
+}
+
 TEST_F(TestEstimateParasitics, DeferredGrtGuardTracksDeferredIdealClockNets)
 {
   readVerilogAndSetup("TestEstimateParasitics.v");
@@ -1740,6 +1795,143 @@ TEST_F(TestEstimateParasitics,
   const std::vector<std::tuple<float, float, float>> serial_pi
       = collectAllDrvrPiModels();
   EXPECT_EQ(parallel_pi, serial_pi);
+}
+
+TEST_F(TestEstimateParasitics, FlushDeferredGrtUpdatesRoutesAndReturnsNets)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  setupSmallRoutedDesign(
+      block_, sta_.get(), grt_, ep_, /*set_wire_signal_rc=*/true);
+
+  const int dbu = block_->getTech()->getDbUnitsPerMicron();
+  odb::dbNet* q0_db_net = block_->findNet("q0");
+  ASSERT_NE(q0_db_net, nullptr);
+  sta::Net* q0_sta_net = db_network_->dbToSta(q0_db_net);
+  sta::Pin* q0_drvr = db_network_->findPin("reg0/Q");
+  ASSERT_NE(q0_drvr, nullptr);
+
+  sta::Pin* clk_pin = findTopPin("clk");
+  ASSERT_NE(clk_pin, nullptr);
+  sta::Net* clk_net = flatNet(clk_pin);
+  ASSERT_NE(clk_net, nullptr);
+
+  IncrementalParasiticsGuard guard(&ep_, GrtUpdateMode::kDeferred);
+  ASSERT_TRUE(ep_.isDeferringGrtUpdates());
+
+  odb::dbMaster* buf = db_->findMaster("BUF_X1");
+  ASSERT_NE(buf, nullptr);
+  odb::dbInst* buf_inst = odb::dbInst::create(block_, buf, "flush_buf");
+  buf_inst->setLocation(25 * dbu, 5 * dbu);
+  buf_inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  odb::dbNet* split_db_net = odb::dbNet::create(block_, "q0_flush_split");
+  sta::Net* split_sta_net = db_network_->dbToSta(split_db_net);
+
+  odb::dbBTerm* q0_bterm = block_->findBTerm("q0");
+  ASSERT_NE(q0_bterm, nullptr);
+  q0_bterm->disconnect();
+  buf_inst->findITerm("A")->connect(q0_db_net);
+  buf_inst->findITerm("Z")->connect(split_db_net);
+  q0_bterm->connect(split_db_net);
+
+  // Move q0 into deferred_grt_nets_, leave split_sta_net in
+  // parasitics_invalid_, and dirty the ideal clock net (which must be skipped).
+  EXPECT_TRUE(ep_.ensureWireParasitic(q0_drvr, q0_sta_net));
+  ep_.parasiticsInvalid(clk_net);
+
+  const std::vector<const sta::Net*> flushed = guard.flushDeferredGrtUpdates();
+  EXPECT_FALSE(ep_.isDeferringGrtUpdates());
+  EXPECT_FALSE(ep_.hasParasiticsInvalid());
+  EXPECT_NE(std::ranges::find(flushed, q0_sta_net), flushed.end());
+  EXPECT_NE(std::ranges::find(flushed, split_sta_net), flushed.end());
+  EXPECT_EQ(std::ranges::find(flushed, clk_net), flushed.end());
+
+  const auto& routes = grt_.getRoutes();
+  auto it = routes.find(split_db_net);
+  ASSERT_NE(it, routes.end());
+  EXPECT_FALSE(it->second.empty());
+  EXPECT_TRUE(hasPi(q0_sta_net));
+  EXPECT_TRUE(hasPi(split_sta_net));
+
+  // Flushing again after leaving deferred mode is a no-op.
+  EXPECT_TRUE(guard.flushDeferredGrtUpdates().empty());
+}
+
+TEST_F(TestEstimateParasitics, MasterSwapKeepsDeferredGrtRoute)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  setupSmallRoutedDesign(
+      block_, sta_.get(), grt_, ep_, /*set_wire_signal_rc=*/true);
+
+  sta::Scene* scene = sta_->scenes().front();
+  // Make placement wire-RC 10x smaller than GRT layer cap so Steiner fallback
+  // is unmistakably distinct from reusing the existing GRT route.
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e6, 1.0e-11);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e6, 1.0e-11);
+
+  odb::dbNet* q0_db_net = block_->findNet("q0");
+  ASSERT_NE(q0_db_net, nullptr);
+  sta::Net* q0_sta_net = db_network_->dbToSta(q0_db_net);
+  sta::Pin* q0_drvr = db_network_->findPin("reg0/Q");
+  ASSERT_NE(q0_drvr, nullptr);
+
+  auto piTotalCap = [&] {
+    sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+    sta::Parasitic* pi
+        = par->findPiElmore(q0_drvr, sta::RiseFall::rise(), sta::MinMax::max());
+    EXPECT_NE(pi, nullptr);
+    float c2 = 0.0f;
+    float rpi = 0.0f;
+    float c1 = 0.0f;
+    if (pi != nullptr) {
+      par->piModel(pi, c2, rpi, c1);
+    }
+    return c1 + c2;
+  };
+
+  const float grt_cap = piTotalCap();
+  ASSERT_GT(grt_cap, 0.0f);
+
+  odb::dbInst* reg0 = block_->findInst("reg0");
+  odb::dbMaster* dff_x2 = db_->findMaster("DFF_X2");
+  ASSERT_NE(reg0, nullptr);
+  ASSERT_NE(dff_x2, nullptr);
+
+  {
+    IncrementalParasiticsGuard guard(&ep_, GrtUpdateMode::kDeferred);
+    ASSERT_TRUE(ep_.isDeferringGrtUpdates());
+
+    reg0->swapMaster(dff_x2);
+    EXPECT_FALSE(ep_.hasDeferredGrtUpdate(q0_sta_net));
+    EXPECT_TRUE(ep_.ensureWireParasitic(q0_drvr, q0_sta_net));
+    EXPECT_FALSE(ep_.hasDeferredGrtUpdate(q0_sta_net));
+    EXPECT_NEAR(piTotalCap(), grt_cap, grt_cap * 0.05f);
+
+    // updateParasitics() in deferred mode must also reuse the valid GRT route.
+    odb::dbMaster* dff_x1 = db_->findMaster("DFF_X1");
+    ASSERT_NE(dff_x1, nullptr);
+    reg0->swapMaster(dff_x1);
+    reg0->swapMaster(dff_x2);
+    guard.update();
+    EXPECT_FALSE(ep_.hasDeferredGrtUpdate(q0_sta_net));
+    EXPECT_NEAR(piTotalCap(), grt_cap, grt_cap * 0.05f);
+
+    // Flushing must refresh the swapped net so its post-flush RC matches a
+    // fresh global-route estimate with the updated pin geometry.
+    const std::vector<const sta::Net*> flushed
+        = guard.flushDeferredGrtUpdates();
+    EXPECT_NE(std::ranges::find(flushed, q0_sta_net), flushed.end());
+  }
+  const float flushed_cap = piTotalCap();
+  ep_.estimateGlobalRouteRC();
+  EXPECT_FLOAT_EQ(flushed_cap, piTotalCap());
+
+  // A topology edit marks the route stale and falls back to wire-RC Steiner.
+  IncrementalParasiticsGuard guard(&ep_, GrtUpdateMode::kDeferred);
+  ASSERT_TRUE(ep_.isDeferringGrtUpdates());
+  ep_.parasiticsInvalid(q0_sta_net);
+  EXPECT_TRUE(ep_.hasDeferredGrtUpdate(q0_sta_net));
+  EXPECT_TRUE(ep_.ensureWireParasitic(q0_drvr, q0_sta_net));
+  EXPECT_LT(piTotalCap(), grt_cap * 0.5f);
 }
 
 }  // namespace

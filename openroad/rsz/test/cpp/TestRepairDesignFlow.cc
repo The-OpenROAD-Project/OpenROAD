@@ -6,6 +6,7 @@
 // the repair removes it without changing the logic function.
 
 #include <algorithm>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
@@ -619,6 +620,322 @@ TEST_F(RepairHoldFlowTest, ClockUsedAsDataIsRepaired)
   ASSERT_LT(slack("r2/D", sta::MinMax::min()), 0.0);
   repairHold();
   EXPECT_GE(slack("r2/D", sta::MinMax::min()), 0.0);
+}
+
+class DeferredGrtRepairDesignTest : public RepairDesignFlowTest
+{
+ protected:
+  // Route with GRT layer cap scaled by `grt_cap_scale`, while keeping
+  // placement wire-RC optimistic (`wire_rc_scale`) so deferred Steiner
+  // under-estimates GRT wire load.
+  void routeWithOptimisticWireRc(const double grt_cap_scale,
+                                 const double wire_rc_scale)
+  {
+    odb::dbTech* tech = db_->getTech();
+    const odb::Rect die = block_->getDieArea();
+    odb::dbSite* site = *(*db_->getLibs().begin())->getSites().begin();
+    ASSERT_NE(site, nullptr);
+    const int site_w = site->getWidth();
+    const int site_h = site->getHeight();
+    const int num_sites = die.dx() / site_w;
+    for (int row_y = 0, r = 0; row_y + site_h <= die.dy();
+         row_y += site_h, ++r) {
+      odb::dbRow::create(block_,
+                         ("ROW_" + std::to_string(r)).c_str(),
+                         site,
+                         0,
+                         row_y,
+                         odb::dbOrientType::R0,
+                         odb::dbRowDir::HORIZONTAL,
+                         num_sites,
+                         site_w);
+    }
+    for (int l = 1; l <= 6; ++l) {
+      odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+      ASSERT_NE(layer, nullptr);
+      const int pitch = std::max(layer->getPitch(), 280);
+      odb::dbTrackGrid* grid = odb::dbTrackGrid::create(block_, layer);
+      grid->addGridPatternX(pitch / 2, die.dx() / pitch, pitch);
+      grid->addGridPatternY(pitch / 2, die.dy() / pitch, pitch);
+    }
+    const double base_cap = wire_cap_;
+    const double base_res = wire_res_;
+    wire_cap_ = base_cap * grt_cap_scale;
+    estimateGlobalRouting(/*min_layer=*/2, /*max_layer=*/6);
+    for (sta::Scene* scene : sta_->scenes()) {
+      ep_.setHWireSignalRC(
+          nullptr, scene, base_res * wire_rc_scale, base_cap * wire_rc_scale);
+      ep_.setVWireSignalRC(
+          nullptr, scene, base_res * wire_rc_scale, base_cap * wire_rc_scale);
+    }
+    ASSERT_TRUE(ep_.canDeferGrtUpdates());
+  }
+};
+
+// When a downstream cell upsizes during deferred GRT repair, its fanin net
+// must keep its valid global route and GRT RC rather than falling back to
+// optimistic wire-RC Steiner and hiding a driver violation.
+TEST_F(DeferredGrtRepairDesignTest, KeepsGrtRcOnResizedSinkDuringDeferredPass)
+{
+  loadNangate45();
+  makeEmptyDesign(600, 200);
+  makePort("in", odb::dbIoType::INPUT, 20, 100);
+  makePort("out", odb::dbIoType::OUTPUT, 405, 100);
+  makeCell("u1", "BUF_X4", 20, 100, {{"A", "in"}, {"Z", "n1"}});
+  makeCell("u2", "BUF_X8", 405, 100, {{"A", "n1"}, {"Z", "out"}});
+  wire_res_ *= 0.05;
+  sta_->setSlewLimit(network_->cell(network_->topInstance()),
+                     sta::MinMax::max(),
+                     userTime(0.135),
+                     sta_->cmdMode()->sdc());
+  sta_->setPortExtPinCap(
+      network_->findPort(network_->cell(network_->topInstance()), "out"),
+      sta::RiseFallBoth::riseFall(),
+      sta::MinMaxAll::all(),
+      userCap(700.0),
+      sta_->cmdMode()->sdc());
+  routeWithOptimisticWireRc(/*grt_cap_scale=*/8.0, /*wire_rc_scale=*/0.2);
+
+  ASSERT_EQ(electricalViolations(), 1);
+  const LogicSignature before = logicSignature();
+  repairDesign();
+  EXPECT_EQ(electricalViolations(), 0);
+  EXPECT_NE(block_->findInst("u1")->getMaster()->getName(), "BUF_X4");
+  EXPECT_EQ(logicSignature(), before);
+}
+
+// A fanout-split net whose child nets are buffered under optimistic wire-RC
+// Steiner can still violate once those new nets receive real GRT routes and RC.
+TEST_F(DeferredGrtRepairDesignTest, RechecksBufferedNetUnderGrtRc)
+{
+  loadNangate45();
+  makeEmptyDesign(1400, 200);
+  makePort("in", odb::dbIoType::INPUT, 20, 100);
+  makeCell("u1", "BUF_X1", 20, 100, {{"A", "in"}, {"Z", "n1"}});
+  const int sink_xs[] = {120, 320, 520, 720, 920, 1120};
+  for (int i = 0; i < 6; ++i) {
+    const std::string out_name = "out" + std::to_string(i);
+    const int sink_y = 100 + (i % 2) * 10;
+    makePort(out_name, odb::dbIoType::OUTPUT, sink_xs[i] + 10, sink_y);
+    makeCell("sink" + std::to_string(i),
+             "BUF_X1",
+             sink_xs[i],
+             sink_y,
+             {{"A", "n1"}, {"Z", out_name}});
+  }
+  setMaxFanout(3);
+  routeWithOptimisticWireRc(/*grt_cap_scale=*/12.0, /*wire_rc_scale=*/0.15);
+
+  ASSERT_GT(electricalViolations(), 0);
+  const LogicSignature before = logicSignature();
+  repairDesign();
+  EXPECT_EQ(electricalViolations(), 0);
+  EXPECT_GT(resizer_.repairDesignBufferCount(), 0);
+  EXPECT_EQ(logicSignature(), before);
+}
+
+// Upsizing a driver during the post-flush GRT recheck adds load to its
+// untouched fanin net; the worklist must propagate to that upstream driver.
+TEST_F(DeferredGrtRepairDesignTest, RecheckPropagatesResizeToFaninDriver)
+{
+  loadNangate45();
+  makeEmptyDesign(900, 200);
+  makePort("in", odb::dbIoType::INPUT, 20, 100);
+  makeCell("u0", "BUF_X2", 20, 100, {{"A", "in"}, {"Z", "n0"}});
+  makeCell("u1", "BUF_X4", 213, 100, {{"A", "n0"}, {"Z", "n1"}});
+  const int sink_xs[] = {225, 235, 245, 620, 630, 640};
+  for (int i = 0; i < 6; ++i) {
+    const std::string out_name = "out" + std::to_string(i);
+    const int sink_y = 100 + (i % 2) * 10;
+    makePort(out_name, odb::dbIoType::OUTPUT, sink_xs[i] + 5, sink_y);
+    makeCell("sink" + std::to_string(i),
+             "BUF_X1",
+             sink_xs[i],
+             sink_y,
+             {{"A", "n1"}, {"Z", out_name}});
+  }
+  setMaxFanout(3);
+  wire_res_ *= 0.05;
+  sta_->setSlewLimit(network_->cell(network_->topInstance()),
+                     sta::MinMax::max(),
+                     userTime(0.135),
+                     sta_->cmdMode()->sdc());
+  routeWithOptimisticWireRc(/*grt_cap_scale=*/8.0, /*wire_rc_scale=*/0.15);
+
+  // u0/Z must be clean before repairDesign so n0 is untouched in the main pass.
+  sta_->checkSlewsPreamble();
+  sta_->checkCapacitancesPreamble(sta_->scenes());
+  sta::Slew u0_slew;
+  float u0_lim, u0_slack;
+  const sta::RiseFall* rf = nullptr;
+  const sta::Scene* scene = nullptr;
+  sta_->checkSlew(pin("u0/Z"),
+                  sta_->scenes(),
+                  sta::MinMax::max(),
+                  true,
+                  u0_slew,
+                  u0_lim,
+                  u0_slack,
+                  rf,
+                  scene);
+  ASSERT_GE(u0_slack, 0.0f);
+
+  const LogicSignature before = logicSignature();
+  repairDesign();
+  EXPECT_EQ(electricalViolations(), 0);
+  EXPECT_NE(block_->findInst("u1")->getMaster()->getName(), "BUF_X4");
+  EXPECT_NE(block_->findInst("u0")->getMaster()->getName(), "BUF_X2");
+  EXPECT_EQ(logicSignature(), before);
+}
+
+// When multiple sequential cells sharing a higher-level D-pin driver upsize
+// during the post-flush GRT recheck after that driver was already popped, the
+// worklist must defer revisits until first visits finish so all loads upsize
+// before the shared driver is rechecked once (without hitting the visit cap).
+TEST_F(DeferredGrtRepairDesignTest,
+       RecheckReenqueuesPoppedFaninDriverOfSequential)
+{
+  loadNangate45();
+  makeEmptyDesign(900, 300);
+  makePort("clk", odb::dbIoType::INPUT, 20, 40);
+  makePort("rn", odb::dbIoType::INPUT, 20, 60);
+  makePort("in", odb::dbIoType::INPUT, 20, 100);
+  makePort("out_help", odb::dbIoType::OUTPUT, 260, 40);
+  makeCell("pre1", "BUF_X4", 20, 100, {{"A", "in"}, {"Z", "p1"}});
+  makeCell("pre2", "BUF_X4", 100, 100, {{"A", "p1"}, {"Z", "p2"}});
+  makeCell("u0", "BUF_X4", 180, 100, {{"A", "p2"}, {"Z", "n0"}});
+  makeCell("reg_help",
+           "DFFR_X1",
+           180,
+           80,
+           {{"CK", "clk"}, {"RN", "rn"}, {"D", "n0"}, {"Q", "out_help"}});
+  const int sink_xs[] = {225, 235, 245, 610, 620, 630};
+  for (int r = 0; r < 4; ++r) {
+    const int reg_y = 100 + r * 30;
+    const std::string q_net = "n_reg" + std::to_string(r);
+    makeCell("reg" + std::to_string(r),
+             "DFF_X1",
+             213,
+             reg_y,
+             {{"CK", "clk"}, {"D", "n0"}, {"Q", q_net}});
+    for (int i = 0; i < 6; ++i) {
+      const std::string tag = std::to_string(r) + "_" + std::to_string(i);
+      const int sink_y = reg_y + (i % 2) * 10;
+      makePort("out_" + tag, odb::dbIoType::OUTPUT, sink_xs[i] + 5, sink_y);
+      makeCell("sink_" + tag,
+               "BUF_X1",
+               sink_xs[i],
+               sink_y,
+               {{"A", q_net}, {"Z", "out_" + tag}});
+    }
+  }
+  // Size DFF_X2/D so 3 upsized flops stay clean for BUF_X4 while all 4 push
+  // u0/Z over the slew limit, catching both permanent-seen and eager re-pop.
+  network_->findLibertyCell("DFF_X2")->findLibertyPort("D")->setCapacitance(
+      userCap(45.0));
+  makeClock("clk", 10.0);
+  setMaxFanout(5);
+  wire_res_ *= 0.05;
+  sta_->setSlewLimit(network_->cell(network_->topInstance()),
+                     sta::MinMax::max(),
+                     userTime(0.135),
+                     sta_->cmdMode()->sdc());
+  // Force reg_help to upsize during the main pass (after u0/Z was visited),
+  // invalidating n0 so n0 and reg0..3 enter the post-flush recheck worklist.
+  sta_->setPortExtPinCap(
+      network_->findPort(network_->cell(network_->topInstance()), "out_help"),
+      sta::RiseFallBoth::riseFall(),
+      sta::MinMaxAll::all(),
+      userCap(100.0),
+      sta_->cmdMode()->sdc());
+  routeWithOptimisticWireRc(/*grt_cap_scale=*/8.0, /*wire_rc_scale=*/0.15);
+
+  sta_->ensureLevelized();
+  sta::Graph* graph = sta_->ensureGraph();
+  ASSERT_GT(graph->pinDrvrVertex(pin("u0/Z"))->level(),
+            graph->pinDrvrVertex(pin("reg0/Q"))->level());
+
+  const LogicSignature before = logicSignature();
+  repairDesign();
+  EXPECT_EQ(block_->findInst("reg_help")->getMaster()->getName(), "DFFR_X2");
+  for (int r = 0; r < 4; ++r) {
+    EXPECT_EQ(block_->findInst(("reg" + std::to_string(r)).c_str())
+                  ->getMaster()
+                  ->getName(),
+              "DFF_X2");
+  }
+  EXPECT_NE(block_->findInst("u0")->getMaster()->getName(), "BUF_X4");
+  EXPECT_EQ(electricalViolations(), 0);
+  EXPECT_EQ(logicSignature(), before);
+}
+
+// When fanout splitting during the post-flush recheck inserts and resizes a
+// child repeater without changing the driver's own master, fanin propagation
+// must not spuriously re-enqueue upstream drivers.
+TEST_F(DeferredGrtRepairDesignTest,
+       RecheckChildRepeaterResizeSkipsUnchangedDriverFanin)
+{
+  loadNangate45();
+  makeEmptyDesign(900, 200);
+  makePort("in", odb::dbIoType::INPUT, 20, 100);
+  makePort("out_a", odb::dbIoType::OUTPUT, 330, 120);
+  makePort("out_b", odb::dbIoType::OUTPUT, 430, 120);
+  makePort("out_c", odb::dbIoType::OUTPUT, 530, 120);
+  makeCell("u0", "BUF_X4", 20, 100, {{"A", "in"}, {"Z", "n0"}});
+  makeCell("u_mid", "BUF_X8", 40, 100, {{"A", "n0"}, {"Z", "n_mid"}});
+  makeCell("u1", "BUF_X4", 213, 100, {{"A", "n_mid"}, {"Z", "n1"}});
+  makeCell("u1_a", "BUF_X1", 320, 120, {{"A", "n_mid"}, {"Z", "out_a"}});
+  makeCell("u1_b", "BUF_X1", 420, 120, {{"A", "n_mid"}, {"Z", "out_b"}});
+  makeCell("u1_c", "BUF_X1", 520, 120, {{"A", "n_mid"}, {"Z", "out_c"}});
+  const int sink_xs[] = {225, 235, 245, 610, 620, 630, 640};
+  for (int i = 0; i < 7; ++i) {
+    const std::string out_name = "out" + std::to_string(i);
+    const int sink_y = 100 + (i % 2) * 10;
+    makePort(out_name, odb::dbIoType::OUTPUT, sink_xs[i] + 5, sink_y);
+    makeCell("sink" + std::to_string(i),
+             "BUF_X1",
+             sink_xs[i],
+             sink_y,
+             {{"A", "n1"}, {"Z", out_name}});
+  }
+  for (const char* name : {"BUF_X1", "BUF_X4"}) {
+    network_->findLibertyCell(name)->findLibertyPort("A")->setFanoutLoad(0.5f);
+  }
+  for (const char* name : {"BUF_X8", "BUF_X16", "BUF_X32"}) {
+    network_->findLibertyCell(name)->findLibertyPort("A")->setFanoutLoad(2.0f);
+  }
+  setMaxFanout(3);
+  wire_res_ *= 0.05;
+  sta_->setSlewLimit(network_->cell(network_->topInstance()),
+                     sta::MinMax::max(),
+                     userTime(0.135),
+                     sta_->cmdMode()->sdc());
+  routeWithOptimisticWireRc(/*grt_cap_scale=*/8.0, /*wire_rc_scale=*/0.15);
+
+  const LogicSignature before = logicSignature();
+  logger_.setDebugLevel(utl::RSZ, "repair_net", 1);
+  logger_.redirectStringBegin();
+  repairDesign();
+  const std::string log = logger_.redirectStringEnd();
+  logger_.setDebugLevel(utl::RSZ, "repair_net", 0);
+
+  EXPECT_NE(block_->findInst("u1")->getMaster()->getName(), "BUF_X4");
+  EXPECT_EQ(block_->findInst("u_mid")->getMaster()->getName(), "BUF_X8");
+  EXPECT_EQ(logicSignature(), before);
+  auto count_visits = [&](const std::string& net_name) {
+    const std::string needle = "repair net " + net_name + "\n";
+    int count = 0;
+    for (size_t pos = 0; (pos = log.find(needle, pos)) != std::string::npos;
+         pos += needle.size()) {
+      ++count;
+    }
+    return count;
+  };
+  // u_mid is rechecked and splits fanout (resizing a child repeater) without
+  // changing its own master, so u0/Z must not be re-enqueued during recheck.
+  EXPECT_EQ(count_visits("u_mid/Z"), 2) << log;
+  EXPECT_NE(log.find("Resized 2 instances."), std::string::npos) << log;
+  EXPECT_EQ(count_visits("u0/Z"), 1) << log;
 }
 
 }  // namespace

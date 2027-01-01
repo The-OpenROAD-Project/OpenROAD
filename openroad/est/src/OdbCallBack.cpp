@@ -127,7 +127,7 @@ void OdbCallBack::inDbInstSwapMasterAfter(odb::dbInst* inst)
     if (!port || !port->direction()->isAnyTristate()) {
       // we can only update parasitics for flat net
       odb::dbNet* db_net = db_network_->findFlatDbNet(net);
-      estimate_parasitics_->parasiticsInvalid(db_network_->dbToSta(db_net));
+      estimate_parasitics_->parasiticsInvalidForMasterSwap(db_net);
     }
   }
 }

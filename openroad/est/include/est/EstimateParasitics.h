@@ -199,6 +199,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   bool haveEstimatedParasitics() const;
   void parasiticsInvalid(const sta::Net* net);
   void parasiticsInvalid(const odb::dbNet* net);
+  void parasiticsInvalidForMasterSwap(const odb::dbNet* net);
   bool canDeferGrtUpdates() const;
   bool isDeferringGrtUpdates() const { return defer_grt_updates_; }
   bool hasDeferredGrtUpdate(const sta::Net* net) const;
@@ -223,6 +224,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
     observer_estimated_nets_.erase(net);
     deferred_ideal_clock_nets_.erase(net);
     deferred_grt_nets_.erase(net);
+    deferred_grt_stale_routes_.erase(net);
   }
 
   bool hasParasiticsInvalid() const { return !parasitics_invalid_.empty(); }
@@ -329,6 +331,9 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
     defer_ideal_clock_parasitics_ = defer;
   }
   void setDeferGrtUpdates(bool defer);
+  std::vector<const sta::Net*> flushDeferredGrtUpdates();
+  bool hasValidDeferredGrtRoute(const sta::Net* net) const;
+  void updateParasiticsImpl(std::vector<const sta::Net*>* updated_nets);
   bool isSkipPin(const sta::Pin* pin, bool skip_all_ideal_clocks = false) const;
   bool hasIdealClocks(const sta::Mode* mode) const;
   bool hasIdealClocks() const;
@@ -399,6 +404,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   // exit so mid-pass optimizations avoid redundant Steiner/RC rebuilds.
   std::unordered_set<const sta::Net*, NetHash> deferred_ideal_clock_nets_;
   std::unordered_set<const sta::Net*, NetHash> deferred_grt_nets_;
+  std::unordered_set<const sta::Net*, NetHash> deferred_grt_stale_routes_;
 
   std::unique_ptr<AbstractSteinerRenderer> steiner_renderer_;
 
@@ -430,6 +436,9 @@ class IncrementalParasiticsGuard
 
   // calls estimate_parasitics_->updateParasitics()
   void update();
+  // End deferred GRT mode, run one batched incremental route + RC refresh,
+  // and return the refreshed nets so callers can recheck them under GRT RC.
+  std::vector<const sta::Net*> flushDeferredGrtUpdates();
 
  private:
   est::EstimateParasitics* estimate_parasitics_;

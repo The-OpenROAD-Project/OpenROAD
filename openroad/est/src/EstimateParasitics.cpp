@@ -445,7 +445,7 @@ const std::vector<T>& EstimateParasitics::resolveWireRC(
 double EstimateParasitics::wireSignalResistance(const sta::Scene* scene) const
 {
   const auto& signal_res = resolveWireRC(&WireRC::signal_res);
-  if (signal_res.empty()) {
+  if (scene->index() >= signal_res.size()) {
     return 0.0;
   }
   return (signal_res[scene->index()].h_res + signal_res[scene->index()].v_res)
@@ -455,7 +455,7 @@ double EstimateParasitics::wireSignalResistance(const sta::Scene* scene) const
 double EstimateParasitics::wireSignalHResistance(const sta::Scene* scene) const
 {
   const auto& signal_res = resolveWireRC(&WireRC::signal_res);
-  if (signal_res.empty()) {
+  if (scene->index() >= signal_res.size()) {
     return 0.0;
   }
   return signal_res[scene->index()].h_res;
@@ -464,7 +464,7 @@ double EstimateParasitics::wireSignalHResistance(const sta::Scene* scene) const
 double EstimateParasitics::wireSignalVResistance(const sta::Scene* scene) const
 {
   const auto& signal_res = resolveWireRC(&WireRC::signal_res);
-  if (signal_res.empty()) {
+  if (scene->index() >= signal_res.size()) {
     return 0.0;
   }
   return signal_res[scene->index()].v_res;
@@ -473,7 +473,7 @@ double EstimateParasitics::wireSignalVResistance(const sta::Scene* scene) const
 double EstimateParasitics::wireSignalCapacitance(const sta::Scene* scene) const
 {
   const auto& signal_cap = resolveWireRC(&WireRC::signal_cap);
-  if (signal_cap.empty()) {
+  if (scene->index() >= signal_cap.size()) {
     return 0.0;
   }
   return (signal_cap[scene->index()].h_cap + signal_cap[scene->index()].v_cap)
@@ -483,7 +483,7 @@ double EstimateParasitics::wireSignalCapacitance(const sta::Scene* scene) const
 double EstimateParasitics::wireSignalHCapacitance(const sta::Scene* scene) const
 {
   const auto& signal_cap = resolveWireRC(&WireRC::signal_cap);
-  if (signal_cap.empty()) {
+  if (scene->index() >= signal_cap.size()) {
     return 0.0;
   }
   return signal_cap[scene->index()].h_cap;
@@ -492,7 +492,7 @@ double EstimateParasitics::wireSignalHCapacitance(const sta::Scene* scene) const
 double EstimateParasitics::wireSignalVCapacitance(const sta::Scene* scene) const
 {
   const auto& signal_cap = resolveWireRC(&WireRC::signal_cap);
-  if (signal_cap.empty()) {
+  if (scene->index() >= signal_cap.size()) {
     return 0.0;
   }
   return signal_cap[scene->index()].v_cap;
@@ -505,14 +505,13 @@ void EstimateParasitics::wireSignalRC(const sta::Scene* scene,
 {
   const auto& resistance = resolveWireRC(&WireRC::signal_res);
   const auto& capacitance = resolveWireRC(&WireRC::signal_cap);
-  res = resistance.empty() ? 0.0
-                           : (resistance[scene->index()].h_res
-                              + resistance[scene->index()].v_res)
-                                 / 2;
-  cap = capacitance.empty() ? 0.0
-                            : (capacitance[scene->index()].h_cap
-                               + capacitance[scene->index()].v_cap)
-                                  / 2;
+  const size_t idx = scene->index();
+  res = idx >= resistance.size()
+            ? 0.0
+            : (resistance[idx].h_res + resistance[idx].v_res) / 2;
+  cap = idx >= capacitance.size()
+            ? 0.0
+            : (capacitance[idx].h_cap + capacitance[idx].v_cap) / 2;
 }
 
 void EstimateParasitics::setHWireClkRC(odb::dbTech* tech,
@@ -542,7 +541,7 @@ void EstimateParasitics::setVWireClkRC(odb::dbTech* tech,
 double EstimateParasitics::wireClkResistance(const sta::Scene* scene) const
 {
   const auto& clk_res = resolveWireRC(&WireRC::clk_res);
-  if (clk_res.empty()) {
+  if (scene->index() >= clk_res.size()) {
     return 0.0;
   }
   return (clk_res[scene->index()].h_res + clk_res[scene->index()].v_res) / 2;
@@ -551,7 +550,7 @@ double EstimateParasitics::wireClkResistance(const sta::Scene* scene) const
 double EstimateParasitics::wireClkHResistance(const sta::Scene* scene) const
 {
   const auto& clk_res = resolveWireRC(&WireRC::clk_res);
-  if (clk_res.empty()) {
+  if (scene->index() >= clk_res.size()) {
     return 0.0;
   }
   return clk_res[scene->index()].h_res;
@@ -560,7 +559,7 @@ double EstimateParasitics::wireClkHResistance(const sta::Scene* scene) const
 double EstimateParasitics::wireClkVResistance(const sta::Scene* scene) const
 {
   const auto& clk_res = resolveWireRC(&WireRC::clk_res);
-  if (clk_res.empty()) {
+  if (scene->index() >= clk_res.size()) {
     return 0.0;
   }
   return clk_res[scene->index()].v_res;
@@ -569,7 +568,7 @@ double EstimateParasitics::wireClkVResistance(const sta::Scene* scene) const
 double EstimateParasitics::wireClkCapacitance(const sta::Scene* scene) const
 {
   const auto& clk_cap = resolveWireRC(&WireRC::clk_cap);
-  if (clk_cap.empty()) {
+  if (scene->index() >= clk_cap.size()) {
     return 0.0;
   }
   return (clk_cap[scene->index()].h_cap + clk_cap[scene->index()].v_cap) / 2;
@@ -578,7 +577,7 @@ double EstimateParasitics::wireClkCapacitance(const sta::Scene* scene) const
 double EstimateParasitics::wireClkHCapacitance(const sta::Scene* scene) const
 {
   const auto& clk_cap = resolveWireRC(&WireRC::clk_cap);
-  if (clk_cap.empty()) {
+  if (scene->index() >= clk_cap.size()) {
     return 0.0;
   }
   return clk_cap[scene->index()].h_cap;
@@ -587,7 +586,7 @@ double EstimateParasitics::wireClkHCapacitance(const sta::Scene* scene) const
 double EstimateParasitics::wireClkVCapacitance(const sta::Scene* scene) const
 {
   const auto& clk_cap = resolveWireRC(&WireRC::clk_cap);
-  if (clk_cap.empty()) {
+  if (scene->index() >= clk_cap.size()) {
     return 0.0;
   }
   return clk_cap[scene->index()].v_cap;
@@ -879,7 +878,12 @@ void EstimateParasitics::updateRoutedParasitics()
       continue;
     }
     if (defer_grt) {
-      estimateWireParasitic(net);
+      if (hasValidDeferredGrtRoute(net)) {
+        odb::dbNet* db_net = db_network_->staToDb(net);
+        work.emplace_back(db_net, &routes.at(db_net));
+      } else {
+        estimateWireParasitic(net);
+      }
       deferred_grt_nets_.insert(net);
     } else {
       odb::dbNet* db_net = db_network_->staToDb(net);
@@ -917,6 +921,12 @@ void EstimateParasitics::updateRoutedParasitics()
 }
 
 void EstimateParasitics::updateParasitics()
+{
+  updateParasiticsImpl(nullptr);
+}
+
+void EstimateParasitics::updateParasiticsImpl(
+    std::vector<const sta::Net*>* updated_nets)
 {
   if (!incremental_parasitics_enabled_) {
     logger_->error(
@@ -968,6 +978,9 @@ void EstimateParasitics::updateParasitics()
                  "net {} delays from fanin invalidated",
                  sdc_network_->pathName(net));
       sta_->delaysInvalidFromFanin(net);
+      if (updated_nets != nullptr) {
+        updated_nets->push_back(net);
+      }
     }
   }
   parasitics_invalid_.clear();
@@ -1063,7 +1076,11 @@ bool EstimateParasitics::ensureWireParasitic(const sta::Pin* drvr_pin,
               && parasitics != nullptr) {
             return false;
           }
-          estimateWireParasitic(drvr_pin, net);
+          if (hasValidDeferredGrtRoute(net)) {
+            estimateGlobalRouteRC(db_network_->staToDb(net));
+          } else {
+            estimateWireParasitic(drvr_pin, net);
+          }
           deferred_grt_nets_.insert(net);
         } else {
           // Other rerouted nets stay invalid until the next updateParasitics.
@@ -1090,6 +1107,7 @@ void EstimateParasitics::estimateGlobalRouteRC(sta::SpefWriter* spef_writer)
 {
   deferred_ideal_clock_nets_.clear();
   deferred_grt_nets_.clear();
+  deferred_grt_stale_routes_.clear();
   sta_->deleteParasitics();
   for (Scene* scene : scenes_) {
     Parasitics* parasitics = sta_->makeConcreteParasitics(scene->name(), "");
@@ -1159,6 +1177,7 @@ void EstimateParasitics::clearParasitics()
 {
   deferred_ideal_clock_nets_.clear();
   deferred_grt_nets_.clear();
+  deferred_grt_stale_routes_.clear();
   initBlock();
   MakeWireParasitics builder(
       logger_, this, sta_, block_->getTech(), block_, global_router_);
@@ -1236,6 +1255,7 @@ void EstimateParasitics::estimateWireParasitics(sta::SpefWriter* spef_writer)
     observer_estimated_nets_.clear();
     deferred_ideal_clock_nets_.clear();
     deferred_grt_nets_.clear();
+    deferred_grt_stale_routes_.clear();
   }
 }
 
@@ -1847,13 +1867,41 @@ void EstimateParasitics::parasiticsInvalid(const sta::Net* net)
                2,
                "parasitics invalid {}",
                network_->pathName(net));
-    parasitics_invalid_.insert(db_network_->dbToSta(db_net));
+    const sta::Net* flat_net = db_network_->dbToSta(db_net);
+    parasitics_invalid_.insert(flat_net);
+    if (defer_grt_updates_) {
+      deferred_grt_stale_routes_.insert(flat_net);
+    }
   }
 }
 
 void EstimateParasitics::parasiticsInvalid(const odb::dbNet* net)
 {
   parasiticsInvalid(db_network_->dbToSta(net));
+}
+
+void EstimateParasitics::parasiticsInvalidForMasterSwap(const odb::dbNet* net)
+{
+  if (haveEstimatedParasitics() && net && !net->getSigType().isSupply()) {
+    debugPrint(logger_,
+               EST,
+               "estimate_parasitics",
+               2,
+               "parasitics invalid (master swap) {}",
+               net->getName());
+    parasitics_invalid_.insert(db_network_->dbToSta(net));
+  }
+}
+
+bool EstimateParasitics::hasValidDeferredGrtRoute(const sta::Net* net) const
+{
+  if (deferred_grt_stale_routes_.contains(net)) {
+    return false;
+  }
+  odb::dbNet* db_net = db_network_->staToDb(net);
+  const auto& routes = global_router_->getRoutes();
+  auto iter = routes.find(db_net);
+  return iter != routes.end() && !iter->second.empty();
 }
 
 bool EstimateParasitics::canDeferGrtUpdates() const
@@ -1870,9 +1918,11 @@ bool EstimateParasitics::canDeferGrtUpdates() const
 bool EstimateParasitics::hasDeferredGrtUpdate(const sta::Net* net) const
 {
   return defer_grt_updates_
-         && (parasitics_invalid_.contains(net)
-             || deferred_grt_nets_.contains(net)
-             || deferred_ideal_clock_nets_.contains(net));
+         && (deferred_grt_stale_routes_.contains(net)
+             || deferred_ideal_clock_nets_.contains(net)
+             || ((parasitics_invalid_.contains(net)
+                  || deferred_grt_nets_.contains(net))
+                 && !hasValidDeferredGrtRoute(net)));
 }
 
 void EstimateParasitics::setDeferGrtUpdates(bool defer)
@@ -1889,8 +1939,20 @@ void EstimateParasitics::setDeferGrtUpdates(bool defer)
     parasitics_invalid_.insert(deferred_grt_nets_.begin(),
                                deferred_grt_nets_.end());
     deferred_grt_nets_.clear();
+    deferred_grt_stale_routes_.clear();
   }
   defer_grt_updates_ = defer;
+}
+
+std::vector<const sta::Net*> EstimateParasitics::flushDeferredGrtUpdates()
+{
+  if (!defer_grt_updates_) {
+    return {};
+  }
+  setDeferGrtUpdates(false);
+  std::vector<const sta::Net*> flushed;
+  updateParasiticsImpl(&flushed);
+  return flushed;
 }
 
 void EstimateParasitics::setParasiticsSrc(ParasiticsSrc src)
@@ -1927,6 +1989,7 @@ void EstimateParasitics::eraseParasitics(const sta::Net* net)
   observer_estimated_nets_.erase(net);
   deferred_ideal_clock_nets_.erase(net);
   deferred_grt_nets_.erase(net);
+  deferred_grt_stale_routes_.erase(net);
 }
 
 static void connectedPins(const sta::Net* net,
@@ -2151,6 +2214,15 @@ void EstimateParasitics::finishIncrementalRoutes()
 void IncrementalParasiticsGuard::update()
 {
   estimate_parasitics_->updateParasitics();
+}
+
+std::vector<const sta::Net*>
+IncrementalParasiticsGuard::flushDeferredGrtUpdates()
+{
+  if (!need_unregister_) {
+    return {};
+  }
+  return estimate_parasitics_->flushDeferredGrtUpdates();
 }
 
 IncrementalParasiticsGuard::~IncrementalParasiticsGuard()
