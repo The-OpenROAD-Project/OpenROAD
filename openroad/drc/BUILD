@@ -9,6 +9,13 @@ package(
     features = ["layering_check"],
 )
 
+cc_library(
+    name = "owner_info",
+    hdrs = ["include/drc/OwnerInfo.h"],
+    includes = ["include"],
+    visibility = ["//openroad/drt:__subpackages__"],
+)
+
 # FlexGC engine on drt's fr* DB; must not depend on routing/PA/TA/RP.
 cc_library(
     name = "engine",
@@ -38,6 +45,7 @@ cc_library(
     includes = ["src"],
     visibility = ["//openroad/drt:__subpackages__"],
     deps = [
+        ":owner_info",
         "//openroad/drt:base_types",
         "//openroad/drt:db",
         "//openroad/odb/src/db",
