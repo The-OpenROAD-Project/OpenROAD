@@ -58,6 +58,7 @@ Recommended conclusion: use map for concrete cells. They are invariant.
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -235,6 +236,10 @@ ObjectId dbNetwork::getDbNwkObjectId(const dbObject* object) const
   return 0;
 }
 
+// Synthesized internal pins use a low-bit pointer tag; ODB objects are
+// 8-byte aligned and untagged.
+static constexpr std::uintptr_t kPointerTagMask = std::uintptr_t(0b111U);
+static constexpr std::uintptr_t kInternalPinTag = std::uintptr_t(0b100U);
 //
 // check the leaves accessible from the network
 // match those accessible from block.
@@ -566,6 +571,8 @@ class dbNetwork::DbInstancePinIterator : public InstancePinIterator
   Pin* next_ = nullptr;
   dbInst* db_inst_;
   odb::dbModInst* mod_inst_;
+  PinSeq internal_pins_;
+  size_t internal_pin_idx_ = 0;
   // 3DIC: true for the pin-less top chip / chip-inst walks. The
   // ITerm/BTerm/ModITerm iterators are then default-constructed and unsafe
   // to compare, so hasNext must short-circuit on chip_inst_ first.
@@ -614,6 +621,7 @@ dbNetwork::DbInstancePinIterator::DbInstancePinIterator(
   if (db_inst) {
     iitr_ = db_inst->getITerms().begin();
     iitr_end_ = db_inst->getITerms().end();
+    internal_pins_ = network_->internalPins(inst);
   } else if (mod_inst) {
     if (network_->hasHierarchy()) {
       mi_itr_ = mod_inst->getModITerms().begin();
@@ -659,6 +667,11 @@ bool dbNetwork::DbInstancePinIterator::hasNext()
     dbModITerm* mod_iterm = *mi_itr_;
     next_ = network_->dbToSta(mod_iterm);
     mi_itr_++;
+    return true;
+  }
+
+  while (internal_pin_idx_ < internal_pins_.size()) {
+    next_ = const_cast<Pin*>(internal_pins_[internal_pin_idx_++]);
     return true;
   }
   return false;
@@ -877,6 +890,13 @@ void dbNetwork::resetDbState()
   concrete_ports_.clear();
   clearConstantNets();
   clearNetDrvrPinMap();
+  {
+    std::lock_guard lock(internal_pins_mutex_);
+    internal_ports_by_cell_.clear();
+    internal_pins_.clear();
+    all_internal_pins_.clear();
+    next_internal_pin_id_ = 1;
+  }
 
   // 3DIC state, including the maps derived from the unfolded model.
   top_chip_ = nullptr;
@@ -1683,6 +1703,9 @@ Port* dbNetwork::findPort(const Cell* cell, std::string_view name) const
 
 bool dbNetwork::isLeaf(const Pin* pin) const
 {
+  if (internalPin(pin) != nullptr) {
+    return true;
+  }
   dbITerm* iterm;
   dbBTerm* bterm;
   dbModITerm* moditerm;
@@ -1859,8 +1882,15 @@ Pin* dbNetwork::findPin(const Instance* instance,
   odb::dbModInst* mod_inst;
   staToDb(instance, db_inst, mod_inst);
   if (db_inst) {
-    dbITerm* iterm = db_inst->findITerm(port_name_cstr);
-    return dbToSta(iterm);
+    if (dbITerm* iterm = db_inst->findITerm(port_name_cstr)) {
+      return dbToSta(iterm);
+    }
+    for (InternalPin* internal_pin : internalPinsForInst(db_inst)) {
+      if (std::string_view(internal_pin->liberty_port->name()) == port_name) {
+        return internalPinToSta(internal_pin);
+      }
+    }
+    return nullptr;
   }
   if (mod_inst) {
     dbModule* module = mod_inst->getMaster();
@@ -1983,27 +2013,33 @@ InstanceNetIterator* dbNetwork::netIterator(const Instance* instance) const
 
 ObjectId dbNetwork::id(const Pin* pin) const
 {
+  if (InternalPin* internal_pin = this->internalPin(pin)) {
+    return internal_pin->id;
+  }
+
   dbITerm* iterm = nullptr;
   dbBTerm* bterm = nullptr;
   dbModITerm* moditerm = nullptr;
 
   staToDb(pin, iterm, bterm, moditerm);
 
-  if (hasHierarchy() || has3DicChip()) {
-    // get the id for hierarchical/chip objects using dbid
-    return getDbNwkObjectId(reinterpret_cast<const dbObject*>(pin));
-  }
   if (iterm != nullptr) {
-    return iterm->getId() << 1;
+    return getDbNwkObjectId(iterm);
   }
   if (bterm != nullptr) {
-    return (bterm->getId() << 1) | 1U;
+    return getDbNwkObjectId(bterm);
+  }
+  if (moditerm != nullptr) {
+    return getDbNwkObjectId(moditerm);
   }
   return 0;
 }
 
 Instance* dbNetwork::instance(const Pin* pin) const
 {
+  if (InternalPin* internal_pin = this->internalPin(pin)) {
+    return dbToSta(internal_pin->db_inst);
+  }
   dbITerm* iterm = nullptr;
   dbBTerm* bterm = nullptr;
   dbModITerm* moditerm = nullptr;
@@ -2160,6 +2196,9 @@ Term* dbNetwork::term(const Pin* pin) const
 
 Port* dbNetwork::port(const Pin* pin) const
 {
+  if (InternalPin* internal_pin = this->internalPin(pin)) {
+    return reinterpret_cast<Port*>(internal_pin->port);
+  }
   dbITerm* iterm;
   dbBTerm* bterm;
   dbModITerm* moditerm;
@@ -2263,6 +2302,9 @@ const PortDirection* dbNetwork::direction(const Pin* pin) const
 
 VertexId dbNetwork::vertexId(const Pin* pin) const
 {
+  if (InternalPin* internal_pin = this->internalPin(pin)) {
+    return internal_pin->vertex_id;
+  }
   dbITerm* iterm = nullptr;
   dbBTerm* bterm = nullptr;
   dbModITerm* miterm = nullptr;
@@ -2278,6 +2320,10 @@ VertexId dbNetwork::vertexId(const Pin* pin) const
 
 void dbNetwork::setVertexId(Pin* pin, VertexId id)
 {
+  if (InternalPin* internal_pin = this->internalPin(pin)) {
+    internal_pin->vertex_id = id;
+    return;
+  }
   dbITerm* iterm = nullptr;
   dbBTerm* bterm = nullptr;
   dbModITerm* moditerm = nullptr;
@@ -2991,6 +3037,9 @@ void dbNetwork::makeCell(Library* library, dbMaster* master)
       }
     }
   }
+  if (lib_cell) {
+    addInternalLibertyPorts(cell, lib_cell);
+  }
   // Assume msb first busses because LEF has no clue about busses.
   // This generates the top level ports
   // TODO: MSB first assumption looks risky because there can be LSB first
@@ -3032,6 +3081,10 @@ void dbNetwork::makeCell(Library* library, dbMaster* master)
 
 void dbNetwork::readDbNetlistAfter()
 {
+  {
+    std::lock_guard lock(internal_pins_mutex_);
+    internal_pins_.clear();
+  }
   makeTopCell();
   findConstantNets();
   checkLibertyScenes();
@@ -3218,6 +3271,7 @@ void dbNetwork::readLibertyAfter(LibertyLibrary* lib)
                 }
               }
             }
+            addInternalLibertyPorts(reinterpret_cast<Cell*>(ccell), lcell);
           }
         }
       }
@@ -3227,6 +3281,177 @@ void dbNetwork::readLibertyAfter(LibertyLibrary* lib)
   for (dbNetworkObserver* observer : observers_) {
     observer->postReadLiberty();
   }
+}
+
+void dbNetwork::addInternalLibertyPorts(Cell* cell, LibertyCell* liberty_cell)
+{
+  if (cell == nullptr || liberty_cell == nullptr) {
+    return;
+  }
+  ConcreteCell* ccell = reinterpret_cast<ConcreteCell*>(cell);
+  std::vector<LibertyPort*> internal_ports;
+  LibertyCellPortBitIterator port_iter(liberty_cell);
+  while (port_iter.hasNext()) {
+    LibertyPort* lport = port_iter.next();
+    if (!lport->direction()->isInternal()) {
+      continue;
+    }
+    if (Port* existing = findPort(cell, lport->name())) {
+      // A LEF MTERM wins; otherwise this is a previously synthesized port.
+      ConcretePort* cport = reinterpret_cast<ConcretePort*>(existing);
+      if (cport->extPort() == nullptr) {
+        internal_ports.push_back(lport);
+        cport->setLibertyPort(lport);
+        cport->setDirection(lport->direction());
+      }
+      continue;
+    }
+    Port* port = makePort(cell, lport->name());
+    ConcretePort* cport = reinterpret_cast<ConcretePort*>(port);
+    cport->setDirection(lport->direction());
+    cport->setLibertyPort(lport);
+    internal_ports.push_back(lport);
+    debugPrint(logger_,
+               ORD,
+               "dbNetwork",
+               1,
+               "Synthesized internal port {}/{} (no LEF MTERM)",
+               ccell->name(),
+               lport->name());
+  }
+  std::lock_guard lock(internal_pins_mutex_);
+  internal_ports_by_cell_[cell] = std::move(internal_ports);
+  // Drop lazily-built instance caches so new internal ports are picked up.
+  internal_pins_.clear();
+}
+
+bool dbNetwork::hasInternalLibertyPins(const LibertyCell* cell) const
+{
+  if (cell == nullptr) {
+    return false;
+  }
+  LibertyCellPortBitIterator port_iter(cell);
+  while (port_iter.hasNext()) {
+    if (port_iter.next()->direction()->isInternal()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+dbNetwork::InternalPin* dbNetwork::internalPin(const Pin* pin) const
+{
+  if (pin == nullptr) {
+    return nullptr;
+  }
+  const std::uintptr_t raw = reinterpret_cast<std::uintptr_t>(pin);
+  if ((raw & kPointerTagMask) != kInternalPinTag) {
+    return nullptr;
+  }
+  const char* base
+      = reinterpret_cast<const char*>(pin) - kInternalPinTag;
+  return reinterpret_cast<InternalPin*>(const_cast<char*>(base));
+}
+
+Pin* dbNetwork::internalPinToSta(InternalPin* pin) const
+{
+  if (pin == nullptr) {
+    return nullptr;
+  }
+  char* base = reinterpret_cast<char*>(pin);
+  return reinterpret_cast<Pin*>(base + kInternalPinTag);
+}
+
+std::vector<dbNetwork::InternalPin*> dbNetwork::internalPinsForInst(
+    odb::dbInst* db_inst) const
+{
+  std::lock_guard lock(internal_pins_mutex_);
+  auto it = internal_pins_.find(db_inst);
+  if (it != internal_pins_.end() && it->second.master == db_inst->getMaster()) {
+    return it->second.pins;
+  }
+  if (it != internal_pins_.end()) {
+    internal_pins_.erase(it);
+  }
+
+  InternalPinCache cache;
+  cache.master = db_inst->getMaster();
+  Cell* cell = dbToSta(cache.master);
+  auto ports_it = internal_ports_by_cell_.find(cell);
+  if (ports_it == internal_ports_by_cell_.end() || ports_it->second.empty()) {
+    return cache.pins;
+  }
+  for (LibertyPort* lport : ports_it->second) {
+    Port* port = findPort(cell, lport->name());
+    if (port == nullptr) {
+      continue;
+    }
+    ConcretePort* cport = reinterpret_cast<ConcretePort*>(port);
+    if (cport->extPort() != nullptr) {
+      // The LEF macro has a matching MTERM; use that concrete pin.
+      continue;
+    }
+    auto internal_pin = std::make_unique<InternalPin>();
+    internal_pin->db_inst = db_inst;
+    internal_pin->master = cache.master;
+    internal_pin->port = cport;
+    internal_pin->liberty_port = lport;
+    internal_pin->id = (next_internal_pin_id_++ << DBIDTAG_WIDTH)
+                       | DBINTERNALPIN_ID;
+    internal_pin->vertex_id = vertex_id_null;
+    InternalPin* raw = internal_pin.get();
+    all_internal_pins_.push_back(std::move(internal_pin));
+    cache.pins.push_back(raw);
+  }
+  auto result = internal_pins_.emplace(db_inst, std::move(cache));
+  return result.first->second.pins;
+}
+
+PinSeq dbNetwork::internalPins(const Instance* instance) const
+{
+  PinSeq pins;
+  if (instance == nullptr || instance == top_instance_) {
+    return pins;
+  }
+  dbInst* db_inst = nullptr;
+  odb::dbModInst* mod_inst = nullptr;
+  staToDb(instance, db_inst, mod_inst);
+  if (db_inst == nullptr) {
+    return pins;
+  }
+  for (InternalPin* internal_pin : internalPinsForInst(db_inst)) {
+    pins.push_back(internalPinToSta(internal_pin));
+  }
+  return pins;
+}
+
+PinSeq dbNetwork::cachedInternalPins(const Instance* instance) const
+{
+  PinSeq pins;
+  if (instance == nullptr || instance == top_instance_) {
+    return pins;
+  }
+  // Map lookup does not dereference the instance, so this also works when a
+  // destroy callback runs after the instance's iterms are gone.
+  dbInst* db_inst = reinterpret_cast<dbInst*>(const_cast<Instance*>(instance));
+  std::lock_guard lock(internal_pins_mutex_);
+  auto it = internal_pins_.find(db_inst);
+  if (it != internal_pins_.end()) {
+    for (InternalPin* internal_pin : it->second.pins) {
+      pins.push_back(internalPinToSta(internal_pin));
+    }
+  }
+  return pins;
+}
+
+void dbNetwork::invalidateInternalPins(const Instance* instance)
+{
+  if (instance == nullptr || instance == top_instance_) {
+    return;
+  }
+  dbInst* db_inst = reinterpret_cast<dbInst*>(const_cast<Instance*>(instance));
+  std::lock_guard lock(internal_pins_mutex_);
+  internal_pins_.erase(db_inst);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -3309,6 +3534,8 @@ void dbNetwork::deleteInstance(Instance* inst)
   staToDb(inst, db_inst, mod_inst);
   if (db_inst) {
     dbInst::destroy(db_inst);
+    std::lock_guard lock(internal_pins_mutex_);
+    internal_pins_.erase(db_inst);
   } else {
     odb::dbModInst::destroy(mod_inst);
   }
@@ -3331,6 +3558,10 @@ void dbNetwork::connectPin(Pin* pin,
                            Net* hier_net,
                            bool reassociate_hier_flat)
 {
+  if (internalPin(pin) != nullptr) {
+    debugPrint(logger_, ORD, "dbNetwork", 1, "ignoring internal pin connect");
+    return;
+  }
   // get the type of the pin
   odb::dbITerm* iterm = nullptr;
   odb::dbBTerm* bterm = nullptr;
@@ -3417,6 +3648,10 @@ not null then reassociate the hierarhical net.
 */
 void dbNetwork::connectPin(Pin* pin, Net* net)
 {
+  if (internalPin(pin) != nullptr) {
+    debugPrint(logger_, ORD, "dbNetwork", 1, "ignoring internal pin connect");
+    return;
+  }
   // get the type of the pin
   odb::dbITerm* iterm = nullptr;
   odb::dbBTerm* bterm = nullptr;
@@ -3477,6 +3712,15 @@ Pin* dbNetwork::connect(Instance* inst, Port* port, Net* net)
     staToDb(inst, db_inst, mod_inst);
     if (db_inst) {
       dbMTerm* dterm = staToDb(port);
+      if (dterm == nullptr) {
+        debugPrint(logger_,
+                   ORD,
+                   "dbNetwork",
+                   1,
+                   "ignoring connect for port {} without LEF MTERM",
+                   name(port));
+        return nullptr;
+      }
       dbITerm* iterm = db_inst->getITerm(dterm);
       connectToNets(iterm, dnet, mod_net);
       pin = dbToSta(iterm);
@@ -3588,6 +3832,16 @@ Pin* dbNetwork::connect(Instance* inst, LibertyPort* port, Net* net)
       dbMaster* master = db_inst->getMaster();
       dbMTerm* dterm = master->findMTerm(port_name);
       if (!dterm) {
+        if (port->direction()->isInternal()) {
+          debugPrint(logger_,
+                     ORD,
+                     "dbNetwork",
+                     1,
+                     "ignoring connect for internal pin {}/{}",
+                     master->getName(),
+                     port_name);
+          return nullptr;
+        }
         logger_->error(ORD,
                        2065,
                        "connect: master {} has no pin {}.",
@@ -3932,7 +4186,7 @@ void dbNetwork::staToDb(const Pin* pin,
   bterm = nullptr;
   moditerm = nullptr;
 
-  if (pin == nullptr) {
+  if (pin == nullptr || internalPin(pin) != nullptr) {
     return;
   }
   dbObject* obj = reinterpret_cast<dbObject*>(const_cast<Pin*>(pin));
@@ -4281,6 +4535,9 @@ LibertyPort* dbNetwork::libertyPort(const Port* port) const
 
 LibertyPort* dbNetwork::libertyPort(const Pin* pin) const
 {
+  if (InternalPin* internal_pin = this->internalPin(pin)) {
+    return internal_pin->liberty_port;
+  }
   dbITerm* iterm = nullptr;
   dbBTerm* bterm = nullptr;
   dbModITerm* moditerm = nullptr;

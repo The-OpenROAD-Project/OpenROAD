@@ -202,6 +202,9 @@ class dbStaCbk : public odb::dbBlockCallBackObj
   bool swap_master_arcs_equiv_ = false;
   // Neither the old nor the new master has a liberty cell.
   bool swap_master_sta_oblivious_ = false;
+  // The old or new cell has Liberty internal pins; replaceCellBefore/After
+  // do not clean up or create vertices for those, so handle them explicitly.
+  bool swap_master_internal_pins_ = false;
 
   dbSta* sta_;
   dbNetwork* network_ = nullptr;
@@ -1344,6 +1347,11 @@ void dbSta::checkSanityDrvrVertexEdges() const
   sta::VertexIterator vertex_iter(this->graph());
   while (vertex_iter.hasNext()) {
     sta::Vertex* vertex = vertex_iter.next();
+    // Synthesized internal pins have no ODB term and are both driver and
+    // load in the graph; they are not ODB driver endpoints.
+    if (db_network_->direction(vertex->pin())->isInternal()) {
+      continue;
+    }
     if (vertex->isDriver(this->network())) {
       checkSanityDrvrVertexEdges(db_network_->staToDb(vertex->pin()));
     }
@@ -1658,9 +1666,18 @@ void dbStaCbk::inDbInstDestroy(odb::dbInst* inst)
   if (sdc_network_) {
     sdc_network_->onInstDestroyed(network_->dbToSta(inst));
   }
+  Instance* sta_inst = network_->dbToSta(inst);
+  // Synthesized internal pins have no ODB ITerm, so no inDbITermDestroy
+  // callback removes their graph vertices. Remove them explicitly, then drop
+  // the instance's active internal pin mapping (objects stay alive until
+  // network clear so any remaining Pin* references stay valid).
+  for (const Pin* pin : network_->cachedInternalPins(sta_inst)) {
+    sta_->deletePinBefore(pin);
+  }
+  network_->invalidateInternalPins(sta_inst);
   // This is called after the iterms have been destroyed
   // so it side-steps Sta::deleteInstanceAfter.
-  sta_->deleteLeafInstanceBefore(network_->dbToSta(inst));
+  sta_->deleteLeafInstanceBefore(sta_inst);
   // Sta::deleteLeafInstanceBefore calls Levelize::deleteVertexBefore
   // directly (bypassing the LevelizeObserver), so the dbSta cache must be
   // invalidated explicitly here to avoid a dangling Vertex* on next query.
@@ -1706,6 +1723,26 @@ void dbStaCbk::inDbInstSwapMasterBefore(odb::dbInst* inst,
   LibertyCell* from_lib_cell = network_->libertyCell(inst);
   Instance* sta_inst = network_->dbToSta(inst);
 
+  swap_master_arcs_equiv_ = false;
+  swap_master_sta_oblivious_ = false;
+  swap_master_internal_pins_
+      = (from_lib_cell && network_->hasInternalLibertyPins(from_lib_cell))
+        || (to_lib_cell && network_->hasInternalLibertyPins(to_lib_cell));
+  if (swap_master_internal_pins_) {
+    // replaceCellBefore() does not remove vertices/edges of internal pins.
+    // Delete them explicitly, then let replaceCellBefore handle ordinary pins.
+    std::unique_ptr<InstancePinIterator> pin_iter{
+        network_->pinIterator(sta_inst)};
+    while (pin_iter->hasNext()) {
+      Pin* pin = pin_iter->next();
+      if (network_->direction(pin)->isInternal()) {
+        sta_->deletePinBefore(pin);
+      }
+    }
+    sta_->replaceCellBefore(sta_inst, to_lib_cell);
+    return;
+  }
+
   swap_master_sta_oblivious_ = !to_lib_cell && !from_lib_cell;
   if (swap_master_sta_oblivious_) {
     return;
@@ -1723,11 +1760,18 @@ void dbStaCbk::inDbInstSwapMasterBefore(odb::dbInst* inst,
 
 void dbStaCbk::inDbInstSwapMasterAfter(odb::dbInst* inst)
 {
+  Instance* sta_inst = network_->dbToSta(inst);
+  if (swap_master_internal_pins_) {
+    network_->invalidateInternalPins(sta_inst);
+    // dbSta::replaceCellAfter creates any missing pin vertices (including new
+    // synthesized internal pins), builds the instance edges and invalidates.
+    sta_->replaceCellAfter(sta_inst);
+    return;
+  }
   if (swap_master_sta_oblivious_) {
     return;
   }
 
-  Instance* sta_inst = network_->dbToSta(inst);
   if (swap_master_arcs_equiv_) {
     sta_->replaceEquivCellAfter(sta_inst);
   } else {

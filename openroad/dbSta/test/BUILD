@@ -121,6 +121,10 @@ ALL_TESTS = [
 
 PASSFAIL_TESTS = [
     "hier_thru_pin_swap",
+    "liberty_internal_pin",
+    "liberty_internal_pin_multi",
+    "liberty_internal_pin_order",
+    "liberty_internal_pin_swap",
     "write_verilog_def_alias",
     "write_verilog_def_shared_inputs",
 ]
@@ -392,6 +396,21 @@ _3DIC_CROSS_FIXTURES = [
                 "//openroad/drt/test:sky130hs/sky130hs.tlef",
                 "//openroad/drt/test:sky130hs/sky130hs_std_cell.lef",
                 "//openroad/drt/test:top_level_term2.def",
+            ],
+            "liberty_internal_pin_multi": [
+                "liberty_internal_pin.lef",
+                "liberty_internal_pin.lib",
+                "liberty_internal_pin_multi.v",
+            ],
+            "liberty_internal_pin_order": [
+                "liberty_internal_pin.lef",
+                "liberty_internal_pin.lib",
+                "liberty_internal_pin.v",
+            ],
+            "liberty_internal_pin_swap": [
+                "liberty_internal_pin.lef",
+                "liberty_internal_pin.lib",
+                "liberty_internal_pin.v",
             ],
         }.get(test_name, []),
     )
