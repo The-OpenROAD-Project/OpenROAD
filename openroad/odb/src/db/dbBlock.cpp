@@ -2384,6 +2384,13 @@ void dbBlock::setDieArea(const Polygon& new_area)
   const std::vector<Polygon> results = geom::extractPolygons(
       geom::toPolygonSet(bounding_rect) - geom::toPolygonSet(block->die_area_));
   for (const odb::Polygon& blockage_area : results) {
+    if (!polygon_is_rectilinear(blockage_area.getPoints())) {
+      block->getLogger()->warn(
+          utl::ODB,
+          1226,
+          "Non-rectilinear die area cutout approximated by rectangles; "
+          "geometry may be inexact.");
+    }
     std::vector<Rect> blockages;
     decompose_polygon(blockage_area.getPoints(), blockages);
     for (odb::Rect& blockage_rect : blockages) {

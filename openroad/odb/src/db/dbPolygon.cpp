@@ -25,6 +25,7 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/poly_decomp.h"
+#include "utl/Logger.h"
 // User Code End Includes
 namespace odb {
 template class dbTable<_dbPolygon>;
@@ -234,6 +235,14 @@ Polygon _dbPolygon::checkPolygon(const std::vector<Point>& polygon)
 
 void _dbPolygon::decompose()
 {
+  if (!polygon_is_rectilinear(polygon_.getPoints())) {
+    getLogger()->warn(
+        utl::ODB,
+        1225,
+        "Non-rectilinear polygon approximated by rectangles; geometry may be "
+        "inexact.");
+  }
+
   std::vector<Rect> rects;
   decompose_polygon(polygon_.getPoints(), rects);
 
