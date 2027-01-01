@@ -12,12 +12,15 @@
 #include <cstdlib>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include "AbstractGraphics.h"
 #include "kokkosRuntime.h"
+#include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "placerBase.h"
 #include "solver.h"
 #include "utl/Logger.h"
@@ -129,6 +132,28 @@ void InitialPlace::doConjugateGradientPlace(int threads)
   }
 }
 
+// The bounding box of the region that constrains an instance, if any. A region
+// without boundaries covers the whole core, as in PlacerBase, so it does not
+// constrain anything.
+static std::optional<odb::Rect> getRegionBox(odb::dbInst* inst)
+{
+  odb::dbGroup* group = inst->getGroup();
+  odb::dbRegion* region = group ? group->getRegion() : nullptr;
+  if (region == nullptr) {
+    return std::nullopt;
+  }
+
+  std::optional<odb::Rect> region_box;
+  for (odb::dbBox* boundary : region->getBoundaries()) {
+    if (region_box) {
+      region_box->merge(boundary->getBox());
+    } else {
+      region_box = boundary->getBox();
+    }
+  }
+  return region_box;
+}
+
 // starting point of initial place is center.
 void InitialPlace::placeInstsInitialPositions()
 {
@@ -145,24 +170,10 @@ void InitialPlace::placeInstsInitialPositions()
     }
 
     const auto db_inst = inst->dbInst();
-    const auto group = db_inst->getGroup();
 
-    if (group && group->getRegion()) {
-      auto region = group->getRegion();
-      int region_x_min = std::numeric_limits<int>::max();
-      int region_y_min = std::numeric_limits<int>::max();
-      int region_x_max = std::numeric_limits<int>::min();
-      int region_y_max = std::numeric_limits<int>::min();
-
-      for (auto boundary : region->getBoundaries()) {
-        region_x_min = std::min(region_x_min, boundary->xMin());
-        region_y_min = std::min(region_y_min, boundary->yMin());
-        region_x_max = std::max(region_x_max, boundary->xMax());
-        region_y_max = std::max(region_y_max, boundary->yMax());
-      }
-
-      inst->setCenterLocation(region_x_max - (region_x_max - region_x_min) / 2,
-                              region_y_max - (region_y_max - region_y_min) / 2);
+    if (const auto region_box = getRegionBox(db_inst)) {
+      inst->setCenterLocation(region_box->xMax() - region_box->dx() / 2,
+                              region_box->yMax() - region_box->dy() / 2);
       ++count_region_center;
     } else if (!ipVars_.forceCenter && db_inst->isPlaced()) {
       const auto bbox = db_inst->getBBox()->getBox();
@@ -471,26 +482,11 @@ void InitialPlace::updateCoordi()
           instLocVecY_(idx), die.coreLy(), die.coreUy(), inst->cy());
 
       // If instance has a region constraint, use that instead
-      const auto db_inst = inst->dbInst();
-      const auto group = db_inst->getGroup();
-      if (group && group->getRegion()) {
-        auto region = group->getRegion();
-        int region_x_min = std::numeric_limits<int>::max();
-        int region_y_min = std::numeric_limits<int>::max();
-        int region_x_max = std::numeric_limits<int>::min();
-        int region_y_max = std::numeric_limits<int>::min();
-
-        for (auto boundary : region->getBoundaries()) {
-          region_x_min = std::min(region_x_min, boundary->xMin());
-          region_y_min = std::min(region_y_min, boundary->yMin());
-          region_x_max = std::max(region_x_max, boundary->xMax());
-          region_y_max = std::max(region_y_max, boundary->yMax());
-        }
-
-        new_x = std::max(new_x, region_x_min);
-        new_x = std::min(new_x, region_x_max);
-        new_y = std::max(new_y, region_y_min);
-        new_y = std::min(new_y, region_y_max);
+      if (const auto region_box = getRegionBox(inst->dbInst())) {
+        new_x = std::max(new_x, region_box->xMin());
+        new_x = std::min(new_x, region_box->xMax());
+        new_y = std::max(new_y, region_box->yMin());
+        new_y = std::min(new_y, region_box->yMax());
       }
 
       inst->dbSetCenterLocation(new_x, new_y);

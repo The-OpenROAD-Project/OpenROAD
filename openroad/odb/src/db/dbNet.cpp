@@ -84,6 +84,7 @@ _dbNet::_dbNet(_dbDatabase* db, const _dbNet& n)
       non_default_rule_(n.non_default_rule_),
       guides_(n.guides_),
       tracks_(n.tracks_),
+      modnets_(n.modnets_),
       groups_(n.groups_),
       weight_(n.weight_),
       xtalk_(n.xtalk_),
@@ -162,6 +163,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbNet& net)
   stream << net.groups_;
   stream << net.guides_;
   stream << net.tracks_;
+  stream << net.modnets_;
   return stream;
 }
 
@@ -190,6 +192,9 @@ dbIStream& operator>>(dbIStream& stream, _dbNet& net)
   _dbDatabase* db = net.getImpl()->getDatabase();
   if (db->isSchema(kSchemaNetTracks)) {
     stream >> net.tracks_;
+  }
+  if (db->isSchema(kSchemaModNetFlatNet)) {
+    stream >> net.modnets_;
   }
 
   return stream;
@@ -342,6 +347,10 @@ bool _dbNet::operator==(const _dbNet& rhs) const
   }
 
   if (tracks_ != rhs.tracks_) {
+    return false;
+  }
+
+  if (modnets_ != rhs.modnets_) {
     return false;
   }
 
@@ -2081,6 +2090,14 @@ void dbNet::destroy(dbNet* net)
         utl::ODB, 364, "Attempt to destroy dont_touch net {}", net_impl->name_);
   }
 
+  // The hierarchical nets of this net, found before its pins leave them.
+  boost::container::small_vector<_dbModNet*, 16> modnets;
+  for (uint32_t id = net_impl->modnets_; id != 0;) {
+    _dbModNet* modnet = block->modnet_tbl_->getPtr(id);
+    modnets.push_back(modnet);
+    id = modnet->next_net_modnet_;
+  }
+
   dbSet<dbITerm> iterms = net->getITerms();
   dbSet<dbITerm>::iterator iitr = iterms.begin();
 
@@ -2093,6 +2110,17 @@ void dbNet::destroy(dbNet* net)
   dbSet<dbBTerm> bterms = net->getBTerms();
   for (auto bitr = bterms.begin(); bitr != bterms.end();) {
     bitr = dbBTerm::destroy(bitr);
+  }
+
+  // A hierarchical net that is left with no pin of any kind goes with this
+  // net.  The others are left with no flat net.
+  for (_dbModNet* modnet : modnets) {
+    if (pub(modnet)->connectionCount() == 0) {
+      dbModNet::destroy(pub(modnet));
+    }
+  }
+  while (net_impl->modnets_ != 0) {
+    block->modnet_tbl_->getPtr(net_impl->modnets_)->setNet(nullptr);
   }
 
   dbSet<dbSWire> swires = net->getSWires();
@@ -2202,8 +2230,9 @@ void dbNet::mergeNet(dbNet* in_net)
   dbSet<dbITerm> iterms_set = in_net->getITerms();
   boost::container::small_vector<dbITerm*, 16> iterms(iterms_set.begin(),
                                                       iterms_set.end());
+  // The pins stay on their hierarchical nets, which step 2 moves.
   for (dbITerm* iterm : iterms) {
-    iterm->connect(this);
+    impl(iterm)->connectNetOnly(net);
   }
 
   // Create vector for safe iteration.
@@ -2211,14 +2240,19 @@ void dbNet::mergeNet(dbNet* in_net)
   boost::container::small_vector<dbBTerm*, 16> bterms(bterms_set.begin(),
                                                       bterms_set.end());
   for (dbBTerm* bterm : bterms) {
-    bterm->connect(this);
+    impl(bterm)->connectNetOnly(net);
+  }
+
+  // 2. The hierarchical nets of in_net become those of this net.
+  while (impl(in_net)->modnets_ != 0) {
+    block->modnet_tbl_->getPtr(impl(in_net)->modnets_)->setNet(net);
   }
 
   for (auto callback : block->callbacks_) {
     callback->inDbNetPostMerge(this, in_net);
   }
 
-  // 2. Destroy in_net
+  // 3. Destroy in_net
   destroy(in_net);
 }
 
@@ -2390,6 +2424,38 @@ bool dbNet::findRelatedModNets(odb::PtrSet<dbModNet>& modnet_set) const
   return !modnet_set.empty();
 }
 
+_dbModNet* _dbNet::modNetForPin(const uint32_t module,
+                                const uint32_t pin_modnet) const
+{
+  const _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  if (pin_modnet != 0) {
+    _dbModNet* current = block->modnet_tbl_->getPtr(pin_modnet);
+    if (current->net_ == 0 || current->net_ == getOID()) {
+      return current;
+    }
+  }
+  // The list is newest first.  The oldest is taken so that the choice does
+  // not depend on which hierarchical net was edited last.
+  _dbModNet* found = nullptr;
+  for (uint32_t id = modnets_; id != 0;) {
+    _dbModNet* modnet = block->modnet_tbl_->getPtr(id);
+    if (modnet->parent_ == module) {
+      found = modnet;
+    }
+    id = modnet->next_net_modnet_;
+  }
+  return found;
+}
+
+void _dbNet::claimRelatedModNets()
+{
+  odb::PtrSet<dbModNet> modnets;
+  pub(this)->findRelatedModNets(modnets);
+  for (dbModNet* modnet : modnets) {
+    impl(modnet)->setNet(this);
+  }
+}
+
 void dbNet::dump(bool show_modnets) const
 {
   utl::Logger* logger = getImpl()->getLogger();
@@ -2545,6 +2611,31 @@ void dbNet::checkSanityModNetConsistency() const
   // 1. Find all related dbModNets with this dbNet.
   odb::PtrSet<dbModNet> related_modnets;
   findRelatedModNets(related_modnets);
+
+  // Each dbModNet that stores this net is one of the related dbModNets.  The
+  // related dbModNets of a supply net are not looked for.  A net with no pin
+  // has none, and keeps a dbModNet with no pin of any kind until a pin is
+  // connected.
+  if (!getSigType().isSupply()) {
+    const _dbBlock* block
+        = static_cast<const _dbBlock*>(impl(this)->getOwner());
+    const bool has_pin = !getITerms().empty() || !getBTerms().empty();
+    for (uint32_t id = impl(this)->modnets_; id != 0;) {
+      _dbModNet* modnet = block->modnet_tbl_->getPtr(id);
+      const bool both_pinless = !has_pin && pub(modnet)->connectionCount() == 0;
+      if (!both_pinless && !related_modnets.contains(pub(modnet))) {
+        issued_warning = true;
+        logger->warn(utl::ODB,
+                     579,
+                     "SanityCheck: dbModNet '{}' stores dbNet '{}' as its "
+                     "flat net and is not related to it.",
+                     pub(modnet)->getHierarchicalName(),
+                     getName());
+      }
+      id = modnet->next_net_modnet_;
+    }
+  }
+
   if (related_modnets.empty()) {
     // 1.0. A net with no dbModNet has to keep its pins in one module.  The
     // hierarchical netlist has no port for it, so there a pin in another
@@ -2641,6 +2732,26 @@ void dbNet::checkSanityModNetConsistency() const
                    "  - group of {} with dbModNet: {}",
                    group_size,
                    modnet->getHierarchicalName());
+    }
+  }
+
+  // 1.2. Each related dbModNet stores this net as its flat net.
+  for (dbModNet* modnet : related_modnets) {
+    const uint32_t stored_net_id = impl(modnet)->net_;
+    if (stored_net_id != getId()) {
+      issued_warning = true;
+      logger->warn(
+          utl::ODB,
+          578,
+          "SanityCheck: dbModNet '{}' is related to dbNet '{}' and "
+          "stores {} as its flat net.",
+          modnet->getHierarchicalName(),
+          getName(),
+          stored_net_id == 0
+              ? "none"
+              : fmt::format(
+                    "dbNet '{}'",
+                    dbNet::getNet(getBlock(), stored_net_id)->getName()));
     }
   }
 

@@ -1595,6 +1595,10 @@ class dbBTerm : public dbObject
   /// The two nets are taken as given, with no check that they belong
   /// together.
   void connect(dbNet* db_net, dbModNet* modnet);
+  /// Connect the block-terminal to a flat net, and to the hierarchical net
+  /// that the flat net has in the top module. The block-terminal leaves any
+  /// other hierarchical net it is on, except one with no flat net yet, which
+  /// it keeps and which takes this flat net.
   void connect(dbNet* net);
   /// Connect the block-terminal to a hierarchical net, and to the flat net
   /// of that hierarchical net (dbModNet::findRelatedNet) when it is not on
@@ -1690,7 +1694,8 @@ class dbBTerm : public dbObject
   void setSupplyPin(dbBTerm* pin);
 
   ///
-  /// Create a new block-terminal.
+  /// Create a new block-terminal on a flat net, and on the hierarchical net
+  /// that the flat net has in the top module.
   /// Returns nullptr if a bterm with this name already exists
   ///
   static dbBTerm* create(dbNet* net, const char* name);
@@ -2502,7 +2507,8 @@ class dbNet : public dbObject
                        dbModule* parent_module = nullptr);
 
   ///
-  /// Delete this net from this block.
+  /// Delete this net from this block.  A hierarchical net of this net that
+  /// is left with no pin of any kind is deleted with it.
   ///
   static void destroy(dbNet* net);
 
@@ -3505,7 +3511,11 @@ class dbITerm : public dbObject
   dbBTerm* getBTerm() const;
 
   ///
-  /// Connect this iterm to a single "flat" net.
+  /// Connect this iterm to a flat net, and to the hierarchical net that the
+  /// flat net has in the module of the iterm. The iterm leaves any other
+  /// hierarchical net it is on, except one with no flat net yet, which it
+  /// keeps and which takes this flat net. A flat net with no hierarchical
+  /// net in that module leaves the iterm on the flat net alone.
   ///
   void connect(dbNet* net);
 
@@ -3776,14 +3786,6 @@ class dbWire : public dbObject
   void getSegment(int segment_id, dbShape& shape) const;
 
   ///
-  /// Get the segment of this segment-id, where layer is the layer of the
-  /// segment
-  ///
-  /// PRECONDITION: segment_id is a segment
-  ///
-  void getSegment(int segment_id, dbTechLayer* layer, dbShape& shape) const;
-
-  ///
   /// Get the previous via of this shape-id.
   /// returns false if the previous shape is not a via.
   ///
@@ -4029,6 +4031,16 @@ class dbTrackGrid : public dbObject
                        int step,
                        int first_mask = 0,
                        bool samemask = false);
+
+  ///
+  /// Returns true if the grid already has this "X" grid pattern.
+  ///
+  bool hasGridPatternX(int origin_x, int line_count, int step) const;
+
+  ///
+  /// Returns true if the grid already has this "Y" grid pattern.
+  ///
+  bool hasGridPatternY(int origin_y, int line_count, int step) const;
 
   ///
   /// Get the number of "X" grid patterns.
@@ -8972,10 +8984,11 @@ class dbModNet : public dbObject
   void disconnectAllTerms();
   void dump() const;
 
-  // Find the flat net (dbNet) associated with this hierarchical net (dbModNet).
-  // A dbModNet should be associated with a single dbNet.
-  // This function traverses the terminals connected to this dbModNet
-  // and returns the first dbNet it finds.
+  // The flat net (dbNet) of this hierarchical net, which the dbModNet stores.
+  // It is the flat net of the leaf pins (dbITerm, dbBTerm) on this net, or on
+  // the hierarchical nets that module pins tie to this one.  A hierarchical
+  // net that leads to no leaf pin has none, except one with no pin of any
+  // kind whose flat net has no pin either.
   dbNet* findRelatedNet() const;
 
   ///
@@ -9065,6 +9078,11 @@ class dbModNet : public dbObject
                           const char* base_name,
                           const dbNameUniquifyType& uniquify,
                           dbNet* corresponding_flat_net = nullptr);
+  // Creates the hierarchical net of flat_net in parent_module, for a flat
+  // net with no pins and no hierarchical net yet.  It has the base name of
+  // flat_net and stores flat_net as its flat net, so a pin of parent_module
+  // that is then connected to flat_net joins it.
+  static dbModNet* create(dbModule* parent_module, dbNet* flat_net);
   static dbSet<dbModNet>::iterator destroy(dbSet<dbModNet>::iterator& itr);
   static void destroy(dbModNet*);
   // User Code End dbModNet

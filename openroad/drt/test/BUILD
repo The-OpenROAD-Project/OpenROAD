@@ -71,9 +71,6 @@ PY_TESTS = [
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "Nangate45/Nangate45_stdcell.lef",
         "Nangate45/Nangate45_tech.lef",
@@ -208,6 +205,7 @@ cc_test(
     ],
     deps = [
         "//openroad/drc:engine",
+        "//openroad/drc:rule_type",
         "//openroad/drt:base_types",
         "//openroad/drt:db",
         "//openroad/drt:drt_impl",

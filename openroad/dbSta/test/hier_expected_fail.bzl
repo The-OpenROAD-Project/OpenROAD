@@ -28,34 +28,22 @@ openroad/dbSta/test/BUILD renders these into the manifests the two suites read.
 
 _PATHS = ["hier", "flat"]
 
-# How a conformance case fails. TestHierConformance.cpp derives the same tokens
-# from what it observes, and compares. Recording the mode is what keeps an XFAIL
-# from degrading into "this case is allowed to be broken in any way at all":
-# with it, a case that starts failing differently is a finding.
+# Conformance failure modes matched against TestHierConformance.cpp.
 _MODES = [
-    # read_verilog or link_design rejected the netlist (an OpenROAD error).
     "or-error",
-    # write_verilog threw.
     "write-error",
-    # The emitted netlist is not equivalent to the input.
     "counterexample",
-    # The two designs' boundary sets differ, so the check never ran -- usually a
-    # dropped or renamed port.
+    # Boundary port sets differ, so equivalence check did not run.
     "boundary-mismatch",
-    # Proved, but not over every output: a dropped connection leaves outputs in
-    # a cone with no driver, and those are skipped rather than compared.
+    # Proved only on driven outputs; undriven cones skipped.
     "partial",
-    # The checker produced no verdict we can read.
+    # Checker returned no readable verdict.
     "inconclusive",
-    # The checker could not run on the pair at all, most often because the
-    # emitted netlist does not parse.
+    # Checker failed to run (usually unparseable emitted netlist).
     "tool-error",
 ]
 
-# The aspects TestHierStructural compares. A key includes the check, unlike the
-# conformance manifest: with one key per (netlist, path) the top-port-order
-# defect -- which hits almost every netlist -- would XFAIL every case and mask
-# the other nine aspects entirely.
+# Aspects compared by TestHierStructural (keyed per check so one systemic failure does not mask others).
 _CHECKS = [
     "round_trip",
     "module_set",
@@ -69,9 +57,7 @@ _CHECKS = [
     "namespace",
 ]
 
-# Values that mean "no issue" while looking like one. Rejected so that the field
-# is either a real reference or visibly absent, never a placeholder that outlives
-# whoever wrote it.
+# Placeholder strings rejected in the optional issue field.
 _NON_ISSUES = ["tbd", "todo", "n/a", "na", "none", "?", "-", "xxx", "fixme"]
 
 def _validate(path, issue, symptom, netlists, check = None, mode = None):
@@ -87,21 +73,12 @@ def _validate(path, issue, symptom, netlists, check = None, mode = None):
         fail("'%s' is a placeholder, not an issue reference; omit `issue` " %
              issue + "until one is filed for '%s'" % symptom)
 
-    # The rendered manifest is colon-separated, so a colon anywhere in a field
-    # would silently truncate the entry when the test parses it back.
     for field in [path, symptom, issue or "", mode or ""] + netlists:
         if ":" in field:
             fail("':' is the manifest field separator, so it cannot appear " +
                  "in '%s'" % field)
 
-# '*' matches any run of characters; nothing else is special. Matching lives here
-# rather than in the suite because the rows a case needs are selected when the
-# package loads: a per-case test target carries its own rows and never reads the
-# whole manifest, so nothing downstream has a pattern left to match.
-#
-# Split on '*' rather than walking the string: Starlark has no while loop, and
-# "a*b*c" matches exactly when the text starts with "a", ends with "c", and the
-# middle pieces occur in order.
+# '*' wildcard match evaluated at load time because per-case targets carry only their own rows.
 def _glob_match(pattern, text):
     pieces = pattern.split("*")
     if len(pieces) == 1:
@@ -121,11 +98,7 @@ def _glob_match(pattern, text):
         return True
     return text.endswith(last) and len(text) - len(last) >= pos
 
-# The corpus netlists a pattern names. A pattern that names none is an error: it
-# is dead text that still reads as coverage of a known defect, which is how an
-# entry outlives the case it was written for. The conformance suite reports the
-# same thing at run time (ManifestIsWellFormed); the structural suite cannot,
-# because a pattern makes "is this row used?" unanswerable there.
+# Fail on unmatched patterns at load time so stale entries cannot linger silently.
 def _expand(pattern, corpus, symptom):
     if "*" not in pattern:
         if pattern not in corpus:
@@ -139,8 +112,6 @@ def _expand(pattern, corpus, symptom):
               "corpus. Remove the entry, or widen it.") % (pattern, symptom))
     return matched
 
-# A netlist can only have one recorded symptom per key: the test reads the first
-# matching row, so a second one would be dead text that still reads as coverage.
 def _reject_duplicate(seen, key, symptom):
     if key in seen:
         fail("'%s' is listed twice, as '%s' and as '%s'; one entry wins and " %
@@ -217,8 +188,7 @@ def conformance_manifest_by_netlist(entries):
             key = netlist + " : " + e.path
             _reject_duplicate(seen, key, e.symptom)
 
-            # Every field is emitted even when empty, so the row keeps a fixed
-            # arity and the reader never has to guess which field is missing.
+            # Emit empty fields to keep fixed colon-separated arity.
             rows.setdefault(netlist, []).append(
                 " : ".join([netlist, e.path, e.mode, e.issue or "", e.symptom]),
             )
@@ -270,18 +240,13 @@ def manifest_lines(rows_by_netlist, corpus):
     for netlist in corpus:
         lines.extend(rows_by_netlist.get(netlist, []))
 
-    # A row naming no corpus netlist is emitted too, at the end: dropping it
-    # here would hide it from the corpus-wide check that exists to report it
-    # (ManifestIsWellFormed). The structural manifest cannot contain one, since
-    # _expand rejects it when the package loads.
+    # Emit non-corpus rows at the end so ManifestIsWellFormed catches them at run time.
     for netlist, rows in rows_by_netlist.items():
         if netlist not in corpus:
             lines.extend(rows)
     return lines
 
-# Failures of the LEC round trip: read_verilog -> link_design [-hier] ->
-# write_verilog, proved against the input netlist. Grouped by symptom, and
-# within a group sorted by name.
+# LEC round-trip failures (grouped by symptom, sorted by netlist).
 CONFORMANCE_EXPECTED_FAIL = [
     xfail(
         path = "flat",
@@ -310,13 +275,6 @@ CONFORMANCE_EXPECTED_FAIL = [
             "wb_sta_reader_module_shadows_cell_after.v",
         ],
     ),
-    # The flat writer builds an instance name by joining the hierarchy path with
-    # '/' and escapes the result, so the path instance `x` -> instance `y` is
-    # emitted as `\x/y ` -- colliding with an instance whose name is literally
-    # `\x/y `. The emitted module then declares two instances with the same
-    # name, which is illegal Verilog: kepler-formal's reader rejects it outright
-    # ("SNLDesign top contains already a SNLInstance named: x/y"). The hier path
-    # keeps them distinct.
     xfail(
         path = "flat",
         mode = "tool-error",
@@ -325,13 +283,7 @@ CONFORMANCE_EXPECTED_FAIL = [
             "escaped_name_path_collision.v",
         ],
     ),
-    # Not an OpenROAD defect. Under dual_rail_steady the oracle refuses any pair
-    # containing an integrated clock gate: "SNLLogicCloud arity mismatch for
-    # model CLKGATE_X1 -- TT arity=0, model non-output term count=2". The
-    # netlists round-trip, and the same files were previously "proved" only
-    # because the older binary abstracted the CLKGATE latch away as an
-    # uncomputable sequential, so clock-gate semantics were never actually
-    # checked. Delete this entry once kepler models CLKGATE_X1.
+    # Kepler limitation (not an OpenROAD defect): remove once kepler models CLKGATE_X1.
     xfail(
         path = "flat",
         mode = "tool-error",
@@ -348,19 +300,7 @@ CONFORMANCE_EXPECTED_FAIL = [
             "bx_sequential_probe_clkgate.v",
         ],
     ),
-    # OpenSTA d2c508dd (parallaxsw/OpenSTA#489) replaced the std::stol in
-    # VerilogNetConstant::parseConstant with stringLong plus a 1-bit default, so
-    # an unsized constant is now STA-2724 and read_verilog keeps going instead
-    # of failing. The connection is still emitted, but it names a net the
-    # written module never declares or drives:
-    #
-    #   OR2_X1 g1 (.A1(a), .A2(zero_), .ZN(y));
-    #
-    # `zero_` is an implicit, undriven 1-bit wire, so the emitted netlist is not
-    # equivalent to the input and kepler-formal reports a load error. Accepting
-    # input that used to stop the reader and turning it into a floating pin is a
-    # behaviour change worth raising upstream; recording the observed mode here
-    # does not endorse it.
+    # Since OpenSTA d2c508dd (parallaxsw/OpenSTA#489); same cause for the hier entry below.
     xfail(
         path = "flat",
         mode = "tool-error",
@@ -378,9 +318,6 @@ CONFORMANCE_EXPECTED_FAIL = [
             "wb_sta_reader_attr_src_line_overflow.v",
         ],
     ),
-    # Same as the flat entry above: since OpenSTA d2c508dd the unsized constant
-    # is only STA-2724, and the emitted netlist ties the pin to an undeclared,
-    # undriven zero_/one_ net that kepler-formal cannot load.
     xfail(
         path = "hier",
         mode = "tool-error",
@@ -895,10 +832,7 @@ CONFORMANCE_EXPECTED_FAIL = [
             "wb_dbsta_link_supply_net_sigtype.v",
         ],
     ),
-    # The escaped bus `\x/y [1:0]` yields bit names that tail-match the plain
-    # bus `y[1:0]` created before it, and dbBusPort::create re-parents y's
-    # aggregate sentinel to the new port -- one bus port swallows the other and
-    # the two inputs come back crossed.
+    # dbBusPort::create re-parents the plain bus because the escaped bus's bit names tail-match it.
     xfail(
         path = "hier",
         mode = "counterexample",
@@ -1242,10 +1176,7 @@ CONFORMANCE_EXPECTED_FAIL = [
             "s2_collisions_synth_net_split4.v",
         ],
     ),
-    # One defect, two ways out: when the hijacked _NC name still leaves an
-    # output reachable the checker proves what it can and skips the rest, and
-    # when it does not the checker cannot run at all. Split because the mode is
-    # part of what each case pins down.
+    # Split across two xfail() entries because each mode pins down a distinct checker outcome.
     xfail(
         path = "hier",
         mode = "partial",
@@ -1281,19 +1212,8 @@ CONFORMANCE_EXPECTED_FAIL = [
     ),
 ]
 
-# Failures of the structural diff: the same round trip compared against the
-# input for names, port order, module set, declared objects and instance
-# bindings -- the fidelity aspects a LEC is blind to. Grouped by check, then by
-# symptom.
+# Structural diff failures (grouped by check, then symptom).
 STRUCTURAL_EXPECTED_FAIL = [
-    # ----------------------------------------------------------------------
-    # round_trip
-    #
-    # read_verilog/link_design refuses the input netlist, or refuses the netlist
-    # it just emitted. The second form is the more serious: whatever OpenROAD
-    # wrote, it cannot read back. A refused input is a finding in its own right
-    # and is most of what the structural/ subdirectory holds -- those cases are
-    # in no LEC suite because there is nothing for a LEC to compare.
     structural_xfail(
         path = "flat",
         check = "round_trip",
@@ -1339,13 +1259,6 @@ STRUCTURAL_EXPECTED_FAIL = [
             "structural/wb_dbsta_link_attr_impl_oper_unused.v",
         ],
     ),
-    # The three constant-width cases that used to live here now round-trip.
-    # OpenSTA d2c508dd (parallaxsw/OpenSTA#489) rewrote the size parse in
-    # VerilogNetConstant::parseConstant, so neither shape aborts the reader any
-    # more: 'b0 and 'd1 take the empty-size path and warn STA-2724, and -1'b1
-    # parses as -1, fails the size_value > 0 check and warns STA-2725. Both then
-    # fall back to one bit. The entries below still throw, from the stoi in the
-    # attribute parser, which that commit did not touch.
     structural_xfail(
         path = "flat",
         check = "round_trip",
@@ -1354,11 +1267,7 @@ STRUCTURAL_EXPECTED_FAIL = [
             "wb_sta_reader_attr_src_line_overflow.v",
         ],
     ),
-    # Moved here from the LEC corpus 2026-08-12: 1'bx has no binary value, so a
-    # LEC cannot adjudicate it by construction (the oracle refuses with "no
-    # aligned observed outputs"). The structural checker sees what write_verilog
-    # actually emitted for the x connection, which is what the case was written
-    # to record.
+    # 1'bx has no binary value, so a LEC cannot adjudicate it; x-constant cases are structural-only.
     structural_xfail(
         path = "flat",
         check = "round_trip",
@@ -1429,9 +1338,6 @@ STRUCTURAL_EXPECTED_FAIL = [
             "structural/wb_dbsta_link_attr_impl_oper_unused.v",
         ],
     ),
-    # Same as the flat entry above: the three constant-width cases round-trip
-    # since OpenSTA d2c508dd, via STA-2724 for 'b0 / 'd1 and STA-2725 for
-    # -1'b1. What is left still throws, from the attribute parser's stoi.
     structural_xfail(
         path = "hier",
         check = "round_trip",
@@ -1469,15 +1375,6 @@ STRUCTURAL_EXPECTED_FAIL = [
             "structural/wb_writer_wire_index_overflow.v",
         ],
     ),
-
-    # ----------------------------------------------------------------------
-    # module_set
-    #
-    # The set of module definitions is not preserved. Almost all of these are
-    # dbModule::makeUniqueDbModule cloning a shared module once per instance
-    # (`sub` becomes `sub`, `sub_u2`), which no LEC can see because every
-    # reference is rewritten consistently. This check fires on any cloning,
-    # benign or not; name_identity below is what separates the two.
     structural_xfail(
         path = "hier",
         check = "module_set",
@@ -1594,14 +1491,6 @@ STRUCTURAL_EXPECTED_FAIL = [
             "wb_writer_nc_same_module_two.v",
         ],
     ),
-
-    # ----------------------------------------------------------------------
-    # top_ports
-    #
-    # write_verilog rewrites the top module's port list order (scalars roughly
-    # alphabetical, bus ports appended). Any parent that instantiates the block
-    # positionally is silently miswired. The order of a hier submodule's ports,
-    # by contrast, is preserved -- hence the separate check.
     structural_xfail(
         path = "flat",
         check = "top_ports",
@@ -2066,11 +1955,7 @@ STRUCTURAL_EXPECTED_FAIL = [
             "bx_naming_escaped_port_kw_input.v",
         ],
     ),
-
-    # ----------------------------------------------------------------------
-    # submodule_ports
-    #
-    # A submodule's port list changed. These are port LOSSES, not reorderings.
+    # The submodule_ports failures are port losses, not reorderings.
     structural_xfail(
         path = "hier",
         check = "submodule_ports",
@@ -2096,14 +1981,6 @@ STRUCTURAL_EXPECTED_FAIL = [
             "structural/bx_port_rewiring_header_concat_port_second.v",
         ],
     ),
-
-    # ----------------------------------------------------------------------
-    # declared_nets
-    #
-    # The set of declared nets and ports in a module changed: dangling nets and
-    # dead assign targets are erased, `_NC<n>` filler wires are invented, an
-    # undeclared constant net is referenced, or a module-local net comes back
-    # named after an instance path.
     structural_xfail(
         path = "flat",
         check = "declared_nets",
@@ -2217,11 +2094,6 @@ STRUCTURAL_EXPECTED_FAIL = [
             "structural/wb_sta_reader_hier_ref_dotted_id.v",
         ],
     ),
-    # Moved here from the LEC corpus 2026-08-12: 1'bx has no binary value, so a
-    # LEC cannot adjudicate it by construction (the oracle refuses with "no
-    # aligned observed outputs"). The structural checker sees what write_verilog
-    # actually emitted for the x connection, which is what the case was written
-    # to record.
     structural_xfail(
         path = "flat",
         check = "declared_nets",
@@ -2390,13 +2262,6 @@ STRUCTURAL_EXPECTED_FAIL = [
             "structural/bx_constants_assign_x_wire.v",
         ],
     ),
-
-    # ----------------------------------------------------------------------
-    # instances
-    #
-    # A module's (instance name, master) bindings changed. Mostly instances
-    # rebound to uniquification clones; where the master changes to an unrelated
-    # cell, the netlist's module identity has been stolen.
     structural_xfail(
         path = "hier",
         check = "instances",
@@ -2507,17 +2372,7 @@ STRUCTURAL_EXPECTED_FAIL = [
             "wb_writer_nc_same_module_two.v",
         ],
     ),
-
-    # ----------------------------------------------------------------------
-    # name_identity
-    #
-    # An emitted module name no longer maps back to exactly one input module.
-    # This is the assertion module_set and instances cannot make: those two fire
-    # on every uniquification, benign or not, so a row keyed on them proves
-    # nothing about the cases below, where the name-to-module mapping is
-    # actually destroyed -- a clone name that is the uniquification name of two
-    # different modules at once, or a clone that takes a real module's name and
-    # leaves the name pointing at the wrong module.
+    # Clone name collisions that corrupt the module-name mapping (unlike module_set/instances, which also fire on benign cloning).
     structural_xfail(
         path = "hier",
         check = "name_identity",
@@ -2543,12 +2398,6 @@ STRUCTURAL_EXPECTED_FAIL = [
             "wb_dbsta_link_uniq_clone_base_ambiguity.v",
         ],
     ),
-
-    # ----------------------------------------------------------------------
-    # cell_census
-    #
-    # The number of elaborated leaf instances changed -- gates were gained or
-    # lost outright.
     structural_xfail(
         path = "flat",
         check = "cell_census",
@@ -2566,13 +2415,6 @@ STRUCTURAL_EXPECTED_FAIL = [
             "wb_sta_reader_module_shadows_cell_after.v",
         ],
     ),
-
-    # ----------------------------------------------------------------------
-    # assigns
-    #
-    # Continuous assigns are dropped (a dead assign, or an alias chain collapsed
-    # by flattening), or one is added next to a connection that already drives
-    # the same net.
     structural_xfail(
         path = "flat",
         check = "assigns",
@@ -2612,11 +2454,6 @@ STRUCTURAL_EXPECTED_FAIL = [
             "structural/wb_sta_reader_scalar_dcl_initializer.v",
         ],
     ),
-    # Moved here from the LEC corpus 2026-08-12: 1'bx has no binary value, so a
-    # LEC cannot adjudicate it by construction (the oracle refuses with "no
-    # aligned observed outputs"). The structural checker sees what write_verilog
-    # actually emitted for the x connection, which is what the case was written
-    # to record.
     structural_xfail(
         path = "flat",
         check = "assigns",
@@ -2682,14 +2519,6 @@ STRUCTURAL_EXPECTED_FAIL = [
             "structural/bx_constants_assign_x_wire.v",
         ],
     ),
-
-    # ----------------------------------------------------------------------
-    # namespace
-    #
-    # The emitted netlist breaks Verilog's one-namespace-per-module rule, or
-    # emits an identifier that needed an escape without it. These netlists are
-    # not readable by a conforming tool, and OpenROAD itself silently merges the
-    # duplicate on re-read.
     structural_xfail(
         path = "flat",
         check = "namespace",

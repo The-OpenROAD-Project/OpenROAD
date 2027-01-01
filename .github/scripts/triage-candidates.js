@@ -1,33 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-// Builds the assignee candidate table for Gemini issue triage.
-//
-// Each repository label resolves to the CODEOWNERS team(s) that own a
-// representative path for it.  The table lists, per label, the members of
-// those teams with:
-//  - area_assigned: how many of the last 100 issues and pull requests with
-//    that label (issues only counted) are assigned to them, which reflects
-//    how maintainers triage the area;
-//  - open_assigned: their open assigned issues across the repository;
-//  - recent_commits: their commits among the module's last 100 commits in
-//    the past year.
-// and `suggested`, the member the assignment rule picks (suggestAssignee).
-//
-// Used from actions/github-script in the job that runs Gemini:
-//   const run = require('./.github/scripts/triage-candidates.js');
-//   await run({github, context, core});
-//
-// Exports the masked table as the environment variable ASSIGNEE_CANDIDATES
-// (empty on failure) and sets the step output `built` to 'true' or 'false'.
-// A masked value cannot be passed between jobs, so the job that applies the
-// assignment calls allowedAssignees() itself, and assigns only when `built`
-// is 'true'.
+// Builds the masked ASSIGNEE_CANDIDATES table from CODEOWNERS and GitHub activity.
 
 const fs = require('fs');
 
-// Labels without a /openroad/<module>/ directory, mapped to a path whose
-// CODEOWNERS entry owns that area.
+// Non-module labels mapped to a representative CODEOWNERS path.
 const kLabelPaths = {
   'bazel': '/MODULE.bazel',
   'bazel-conversion-must': '/bazel/x',
@@ -54,16 +32,12 @@ function patternToRegExp(pattern) {
   let body = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
     .replace(/\*/g, '[^/]*');
   if (!body.startsWith('/')) {
-    // Unanchored patterns match at any depth.
     body = '(?:.*/)?' + body;
   }
-  // A directory pattern matches everything below it; a file pattern also
-  // matches a directory of that name.
   body = body.endsWith('/') ? body + '.*' : body + '(?:/.*)?';
   return new RegExp('^' + body + '$', 'i');
 }
 
-// Returns [{regexp, teams: ['org/team', ...]}] in file order.
 function parseCodeowners(text) {
   const rules = [];
   for (const rawLine of text.split('\n')) {
@@ -91,11 +65,9 @@ function ownersForPath(rules, path) {
   return match ? match.teams : [];
 }
 
-// Returns {label: {path, module}} where module is the openroad/ directory name
-// (with the CODEOWNERS spelling) or null.
 function resolveLabels(rules, labels) {
   const modules = new Map();
-  // The trailing slash is optional: a submodule entry (openroad/sta) has none.
+  // Optional trailing slash: submodule entries (openroad/sta) have none.
   for (const rule of rules) {
     const m = rule.pattern.match(/^\/openroad\/([^/*]+)\/?$/);
     if (m) {
@@ -114,7 +86,6 @@ function resolveLabels(rules, labels) {
   return resolved;
 }
 
-// Runs fn over items with at most `limit` calls in flight, keeping order.
 async function mapLimit(items, limit, fn) {
   const results = new Array(items.length);
   let next = 0;
@@ -128,9 +99,7 @@ async function mapLimit(items, limit, fn) {
   return results;
 }
 
-// Returns {team: [login, ...]}.  A team that cannot be read (renamed,
-// deleted, or not visible to the token) is skipped with a warning so the
-// other teams still produce candidates.
+// Skip unreadable teams so remaining teams still produce candidates.
 async function teamMembers(github, core, teams) {
   const lists = await mapLimit(teams, kConcurrency, async (team) => {
     const [org, slug] = team.split('/');
@@ -173,8 +142,6 @@ async function openAssignedCounts(github, context) {
   return counts;
 }
 
-// Counts who maintainers assigned recent issues with this label to.
-// Returns {login: count}.
 async function areaAssignedCounts(github, context, label) {
   const {data: issues} = await github.rest.issues.listForRepo({
     owner: context.repo.owner,
@@ -199,7 +166,7 @@ async function areaAssignedCounts(github, context, label) {
 
 async function recentCommitCounts(github, context, module, candidates) {
   const since = new Date(Date.now() - kCommitHistoryDays * 86400 * 1000);
-  // One page is enough to show who is active, and keeps the run short.
+  // Cap at one page to keep triage runs short.
   const {data: commits} = await github.rest.repos.listCommits({
     owner: context.repo.owner,
     repo: context.repo.repo,
@@ -209,7 +176,7 @@ async function recentCommitCounts(github, context, module, candidates) {
   });
   const counts = {};
   for (const commit of commits) {
-    // Merge commits are authored by whoever merged, not the code author.
+    // Skip merge commits; their author is the merger, not the code author.
     if ((commit.parents || []).length > 1) {
       continue;
     }
@@ -319,16 +286,15 @@ module.exports = async ({github, context, core}) => {
     core.info(`Assignee candidates for ${Object.keys(table).length} labels ` +
       `(${json.length} bytes), ${allowed.length} allowed assignees.`);
   } catch (err) {
-    // Assignment is best effort: labeling continues without candidates.
+    // Best effort: labeling continues without assignee candidates.
     core.warning(`Could not build assignee candidates: ${err.message}`);
   }
-  // The table shows who is on each team, which teams keep visible only to
-  // org members, so mask it before it can appear in a public log.
+  // Mask team membership table before it can appear in public logs.
   if (json) {
     core.setSecret(json);
   }
   core.exportVariable('ASSIGNEE_CANDIDATES', json);
-  // Unlike the table, a plain flag can pass to the job that assigns.
+  // Plain flag passes between jobs (masked env vars do not).
   core.setOutput('built', json ? 'true' : 'false');
 };
 

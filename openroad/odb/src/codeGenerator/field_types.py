@@ -58,7 +58,6 @@ class FieldType:
         """The C++ type as declared for the stored member."""
         return self.raw
 
-    # ---- accessor signatures (setter argument type / getter return type) ----
     @property
     def setter_arg_type(self) -> str:
         """C++ type the setter accepts (the raw type by default)."""
@@ -72,7 +71,6 @@ class FieldType:
             return f"const {self.raw}&"
         return self.raw
 
-    # ---- behavior ----
     def getter_kind(self) -> str:
         """One of: value | out_param | ref_lookup | hash_find | dbset."""
         return "value"
@@ -225,8 +223,6 @@ class TableType(FieldType):
 
     def __init__(self, base_type: str, page_size: int | None):
         """Owned table of `base_type` children with an optional page size."""
-        # base_type is the child class name (e.g. "dbInst"); the stored member
-        # type is the dbTable<_Child>* form returned by member_decl().
         super().__init__(base_type)
         self.table_base_type = base_type
         self.page_size = page_size
@@ -239,7 +235,6 @@ class TableType(FieldType):
     def default_expr(self, klass_name: str) -> str:
         """The constructor initializer that allocates the owned table."""
         this_or_db = "this" if klass_name == "dbDatabase" else "db"
-        # member_decl() without the trailing '*' is the dbTable<...> type.
         return (
             f"new {self.member_decl()[:-1]}({this_or_db}, this, "
             f"&_{klass_name}::getObjectTable, {self.table_base_type}Obj)"

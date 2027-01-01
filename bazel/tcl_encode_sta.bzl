@@ -18,11 +18,9 @@ def _tcl_encode_sta_impl(ctx):
     args.add(ctx.attr.char_array_name)
     args.add_all(ctx.files.srcs)
 
-    # Get the Tcl library files (init.tcl...) from tcl_core
     tcl_libfiles = ctx.attr._tcl_library_files[DefaultInfo]
 
-    # All tcl_core files live under library/, so split any file's path on
-    # "/library/" to obtain the library directory for TCL_LIBRARY.
+    # Derive TCL_LIBRARY from the shared /library/ dir of tcl_core files.
     tcl_lib_dir = ctx.files._tcl_library_files[0].path.split("/library/", 1)[0] + "/library"
 
     ctx.actions.run(

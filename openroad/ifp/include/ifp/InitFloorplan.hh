@@ -74,13 +74,19 @@ class InitFloorplan
   // utilization is in [0, 100]%. This routine will calculate the required
   // core area for all the standard cells and macros based on the desired
   // utilization. It will then add core space to each side, and will set
-  // the die area of the top level block to that calculated value.
+  // the die area of the top level block to that calculated value. When
+  // base_site is given (and has no row pattern), the core is trimmed to the
+  // whole sites and rows that makeRows() will fill (honoring row_parity) and
+  // the core space is rounded up to whole sites, so the die ends on the site
+  // grid.
   void makeDieUtilization(double utilization,
                           double aspect_ratio,
                           int core_space_bottom,
                           int core_space_top,
                           int core_space_left,
-                          int core_space_right);
+                          int core_space_right,
+                          odb::dbSite* base_site = nullptr,
+                          RowParity row_parity = RowParity::kNone);
 
   // The base_site determines the single-height rows.  For hybrid rows it is
   // a site containing a row pattern. core space is the padding on each side

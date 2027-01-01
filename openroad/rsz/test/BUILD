@@ -405,12 +405,12 @@ PASSFAIL_TESTS = [
     "repair_slew_input_drive_mode",
     "gain_buffering_top_port_hier",
     "repair_setup_crit_vt_clock_gate",
+    "repair_timing_post_route_vt_swap",
     "report_vt_usage",
 ]
 
 ALL_TESTS = TESTS + PASSFAIL_TESTS
 
-# PASSFAIL tests that assert their own results and have no .ok to diff.
 SELF_CHECKING_TESTS = [
     "repair_design_fixed_driver",
     "repair_design_polygon_core",
@@ -421,12 +421,11 @@ SELF_CHECKING_TESTS = [
     "repair_slew_input_drive_mode",
     "gain_buffering_top_port_hier",
     "repair_setup_crit_vt_clock_gate",
+    "repair_timing_post_route_vt_swap",
     "report_vt_usage",
 ]
 
-# Hierarchical Verilog netlists reused as corpus input by
-# //openroad/dbSta/test:dbsta_hier_conformance. They stay owned by the tests here;
-# the conformance suite references them by relative path from its manifest.
+# Reused as corpus input by //openroad/dbSta/test:dbsta_hier_conformance.
 filegroup(
     name = "hier_corpus_netlists",
     srcs = glob(["cpp/*.v"]),
@@ -435,9 +434,6 @@ filegroup(
 
 filegroup(
     name = "test_resources",
-    # overly broad glob, could be refined later, but
-    # symlinks are cheap and OpenROAD binary changes, the common
-    # use case is that all tests have to be re-run.
     srcs = glob(
         ["**/*"],
         exclude = [
@@ -451,7 +447,6 @@ filegroup(
     ),
 )
 
-# Tests that reference other tests
 extra_deps = {
     "buffer_varying_lengths_asap7": ["buffer_varying_lengths.tcl"],
     "buffer_varying_lengths_asap7_size_driver": ["buffer_varying_lengths.tcl"],
@@ -707,8 +702,6 @@ cc_test(
     ],
 )
 
-# Standalone unit tests for the LP-based useful-skew solver
-# (SkewLPSolver). No STA / dbSta deps; pure synthetic LP cases.
 cc_test(
     name = "TestSkewBudget",
     size = "small",
