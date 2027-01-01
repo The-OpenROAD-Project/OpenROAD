@@ -5,16 +5,19 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <set>
 #include <tuple>
 #include <utility>
 #include <vector>
 
 #include "db/drObj/drNet.h"
 #include "db/drObj/drShape.h"
+#include "db/drObj/drVia.h"
 #include "db/gcObj/gcNet.h"
 #include "db/obj/frMarker.h"
 #include "db/obj/frNet.h"
 #include "db/obj/frShape.h"
+#include "db/obj/frVia.h"
 #include "db/tech/frConstraint.h"
 #include "db/tech/frLayer.h"
 #include "db/tech/frLookupTbl.h"
@@ -1032,6 +1035,140 @@ TEST_F(GCFixture, rect_only)
              2,
              drc::RuleType::kLef58RectOnly,
              odb::Rect(50, -50, 250, 50));
+}
+
+using MarkerBoxes = std::set<std::tuple<int, int, int, int>>;
+
+// m1 net with a wire-only T at x=200 and a wire that ends at x=500 in a wider
+// via pad, which forms a second T.
+struct RectOnlyViaPadFixture : public GCFixture
+{
+  // Adds v1 and m2, puts the rect-only rule on m1, and returns the via whose
+  // pads are wider than a wire.
+  frViaDef* makeTech(const bool except_via)
+  {
+    auto* tech = design->getTech();
+    addLayer(tech, "v1", dbTechLayerType::CUT);
+    addLayer(tech, "m2", dbTechLayerType::ROUTING);
+    makeRectOnlyConstraint(2, except_via);
+    return makeViaDef("v1", 3, {-100, -100}, {100, 100});
+  }
+
+  void makeLayout(const bool except_via)
+  {
+    frViaDef* via = makeTech(except_via);
+    frNet* n1 = makeNet("n1");
+    makePathseg(n1, 2, {0, 0}, {500, 0});
+    makePathseg(n1, 2, {200, 0}, {200, 100});
+    makeVia(via, n1, {500, 0});
+  }
+
+  // Checks the layout as pin access does: the long wire is a fixed pin, and
+  // the T wire and the via are the candidate access shapes.
+  void runPinAccess(const bool except_via)
+  {
+    frViaDef* via_def = makeTech(except_via);
+    auto [macro, db_master] = makeMacro("M_PIN");
+    makeMacroPin(macro, "p", 0, -50, 500, 50, 2);
+    auto* inst = makeInst("i1", macro, db_master);
+    frNet* n1 = makeNet("n1");
+    inst->getInstTerms()[0]->addToNet(n1);
+    initRegionQuery();
+
+    frSegStyle style;
+    style.setWidth(100);
+    style.setBeginStyle(frcTruncateEndStyle, 0);
+    style.setEndStyle(frcTruncateEndStyle, 0);
+    frPathSeg tee_wire;
+    tee_wire.setLayerNum(2);
+    tee_wire.setPoints({200, 0}, {200, 100});
+    tee_wire.setStyle(style);
+    frVia via(via_def, odb::Point(500, 0));
+
+    const odb::Rect work(0, 0, 2000, 2000);
+    worker.setExtBox(work);
+    worker.setDrcBox(work);
+    worker.addTargetObj(inst);
+    worker.initPA0(design.get());
+    worker.addPAObj(&tee_wire, n1);
+    worker.addPAObj(&via, n1);
+    worker.initPA1();
+    worker.main();
+  }
+
+  static MarkerBoxes rectOnlyMarkerBoxes(const drc::FlexGCWorker& gc_worker)
+  {
+    MarkerBoxes boxes;
+    for (const auto& marker : gc_worker.getMarkers()) {
+      if (marker->getConstraint()
+          && marker->getConstraint()->typeId()
+                 == frConstraintTypeEnum::frcLef58RectOnlyConstraint) {
+        const odb::Rect box = marker->getBBox();
+        boxes.emplace(box.xMin(), box.yMin(), box.xMax(), box.yMax());
+      }
+    }
+    return boxes;
+  }
+
+  MarkerBoxes rectOnlyMarkerBoxes() const
+  {
+    return rectOnlyMarkerBoxes(worker);
+  }
+
+  // The rect-only markers the layout should give: with EXCEPTVIA the T on
+  // the via pad is exempt.
+  MarkerBoxes expectedBoxes(const bool except_via) const
+  {
+    MarkerBoxes boxes = wire_tee_boxes;
+    if (!except_via) {
+      boxes.insert(via_pad_boxes.begin(), via_pad_boxes.end());
+    }
+    return boxes;
+  }
+
+  const MarkerBoxes wire_tee_boxes{
+      {50, -50, 250, 50},
+      {150, -50, 250, 100},
+      {150, -50, 350, 50},
+  };
+  const MarkerBoxes via_pad_boxes{
+      {300, -50, 500, 50},
+      {400, -100, 500, 50},
+      {400, -50, 500, 100},
+  };
+};
+
+// Without EXCEPTVIA both Ts are violations.
+TEST_F(RectOnlyViaPadFixture, via_pad_is_checked)
+{
+  makeLayout(false);
+  runGC();
+
+  EXPECT_EQ(rectOnlyMarkerBoxes(), expectedBoxes(false));
+}
+
+// EXCEPTVIA skips the corners on the via pad but still flags the wire-only T.
+TEST_F(RectOnlyViaPadFixture, except_via_skips_via_pad)
+{
+  makeLayout(true);
+  runGC();
+
+  EXPECT_EQ(rectOnlyMarkerBoxes(), expectedBoxes(true));
+}
+
+// Pin access gets the same result for its candidate shapes.
+TEST_F(RectOnlyViaPadFixture, pin_access_via_pad_is_checked)
+{
+  runPinAccess(false);
+
+  EXPECT_EQ(rectOnlyMarkerBoxes(), expectedBoxes(false));
+}
+
+TEST_F(RectOnlyViaPadFixture, pin_access_except_via_skips_via_pad)
+{
+  runPinAccess(true);
+
+  EXPECT_EQ(rectOnlyMarkerBoxes(), expectedBoxes(true));
 }
 
 // Check for a min enclosed area violation.
@@ -2511,6 +2648,84 @@ TEST_F(GCFixture, fixed_only_layer_preserves_cross_net_and_mixed_checks)
              2,
              drc::RuleType::kSpacingTablePrl,
              odb::Rect(60, 50, 100, 150));
+}
+
+// The RectOnlyViaPadFixture layout as the routed shapes of a detailed-routing
+// worker.
+struct RectOnlyViaPadRouteFixture : public RectOnlyViaPadFixture
+{
+  void makeRoute(const bool except_via)
+  {
+    frViaDef* via_def = makeTech(except_via);
+    frNet* n1 = makeNet("n1");
+    initRegionQuery();
+
+    const odb::Rect box(0, 0, 2000, 2000);
+    route_ctx = std::make_unique<FakeRouteContext>(design.get(), box);
+    dnet = route_ctx->addNet(std::make_unique<drNet>(n1, router_cfg.get()));
+    addWire({0, 0}, {500, 0});
+    addWire({200, 0}, {200, 100});
+    auto via = std::make_unique<drVia>(via_def);
+    via->setOrigin({500, 0});
+    dnet->addRoute(std::move(via));
+
+    gc = std::make_unique<drc::FlexGCWorker>(
+        design->getTech(), logger.get(), router_cfg.get(), route_ctx.get());
+    gc->setExtBox(box);
+    gc->setDrcBox(box);
+    gc->init(design.get());
+    gc->main();
+  }
+
+  void addWire(const odb::Point& begin, const odb::Point& end)
+  {
+    auto seg = std::make_unique<drPathSeg>();
+    seg->setLayerNum(2);
+    seg->setPoints(begin, end);
+    frSegStyle style;
+    style.setWidth(100);
+    style.setBeginStyle(frcTruncateEndStyle, 0);
+    style.setEndStyle(frcTruncateEndStyle, 0);
+    seg->setStyle(style);
+    dnet->addRoute(std::move(seg));
+  }
+
+  std::unique_ptr<FakeRouteContext> route_ctx;
+  drNet* dnet{nullptr};
+  std::unique_ptr<drc::FlexGCWorker> gc;
+};
+
+TEST_F(RectOnlyViaPadRouteFixture, via_pad_is_checked)
+{
+  makeRoute(false);
+
+  EXPECT_EQ(rectOnlyMarkerBoxes(*gc), expectedBoxes(false));
+}
+
+TEST_F(RectOnlyViaPadRouteFixture, except_via_skips_via_pad)
+{
+  makeRoute(true);
+
+  EXPECT_EQ(rectOnlyMarkerBoxes(*gc), expectedBoxes(true));
+}
+
+// A rerouted net must not keep its old via pads: a wire corner where a pad
+// used to be is a violation.
+TEST_F(RectOnlyViaPadRouteFixture, except_via_forgets_rerouted_via)
+{
+  makeRoute(true);
+  ASSERT_EQ(rectOnlyMarkerBoxes(*gc), expectedBoxes(true));
+
+  // Without the via, the new wire's corner at (400, 50) is on the edge of
+  // where the pad was.
+  dnet->clear();
+  addWire({0, 0}, {500, 0});
+  addWire({450, 0}, {450, 100});
+  gc->updateDRNet(dnet);
+  gc->main();
+
+  const MarkerBoxes expected{{300, -50, 500, 50}, {400, -50, 500, 100}};
+  EXPECT_EQ(rectOnlyMarkerBoxes(*gc), expected);
 }
 
 }  // namespace

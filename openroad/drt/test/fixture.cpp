@@ -325,9 +325,10 @@ frLef58MinStepConstraint* Fixture::makeMinStep58Constraint(frLayerNum layer_num)
   return rptr;
 }
 
-void Fixture::makeRectOnlyConstraint(frLayerNum layer_num)
+void Fixture::makeRectOnlyConstraint(frLayerNum layer_num,
+                                     const bool except_via)
 {
-  auto con = std::make_unique<frLef58RectOnlyConstraint>();
+  auto con = std::make_unique<frLef58RectOnlyConstraint>(false, except_via);
 
   frTechObject* tech = design->getTech();
   frLayer* layer = tech->getLayer(layer_num);

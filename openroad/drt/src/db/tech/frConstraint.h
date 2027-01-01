@@ -2097,17 +2097,21 @@ class frLef58RectOnlyConstraint : public frConstraint
 {
  public:
   // constructor
-  frLef58RectOnlyConstraint(bool exceptNonCorePinsIn = false)
-      : exceptNonCorePins_(exceptNonCorePinsIn)
+  frLef58RectOnlyConstraint(bool exceptNonCorePinsIn = false,
+                            bool exceptViaIn = false)
+      : exceptNonCorePins_(exceptNonCorePinsIn), exceptVia_(exceptViaIn)
   {
   }
   // getter
   bool isExceptNonCorePinsIn() { return exceptNonCorePins_; }
+  // Concave corners on a via's metal shape are not violations.
+  bool isExceptVia() const { return exceptVia_; }
   // setter
   void setExceptNonCorePins(bool exceptNonCorePinsIn)
   {
     exceptNonCorePins_ = exceptNonCorePinsIn;
   }
+  void setExceptVia(bool exceptViaIn) { exceptVia_ = exceptViaIn; }
 
   frConstraintTypeEnum typeId() const override
   {
@@ -2115,11 +2119,14 @@ class frLef58RectOnlyConstraint : public frConstraint
   }
   void report(utl::Logger* logger) const override
   {
-    logger->report("RECTONLY exceptNonCorePins {}", exceptNonCorePins_);
+    logger->report("RECTONLY exceptNonCorePins {} exceptVia {}",
+                   exceptNonCorePins_,
+                   exceptVia_);
   }
 
  protected:
   bool exceptNonCorePins_;
+  bool exceptVia_;
 };
 
 class frLef58RightWayOnGridOnlyConstraint : public frConstraint

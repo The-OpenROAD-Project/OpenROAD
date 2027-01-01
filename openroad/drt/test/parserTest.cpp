@@ -728,5 +728,20 @@ TEST_F(MaskedAreaFallbackTest, CutSpacingTableDefaultPrlInitializedOnParse)
   EXPECT_EQ(con->getDefaultPrl(), -120);
 }
 
+TEST_F(MaskedAreaFallbackTest, RectOnlyExceptViaCopiedOnParse)
+{
+  m1_->setRectOnly(true);
+  for (const bool except_via : {false, true}) {
+    m1_->setRectOnlyExceptVia(except_via);
+
+    frLayer* fr_m1 = parseM1();
+    ASSERT_NE(fr_m1, nullptr);
+    frLef58RectOnlyConstraint* con = fr_m1->getLef58RectOnlyConstraint();
+    ASSERT_NE(con, nullptr);
+    EXPECT_EQ(con->isExceptVia(), except_via);
+    EXPECT_FALSE(con->isExceptNonCorePinsIn());
+  }
+}
+
 }  // namespace
 }  // namespace drt

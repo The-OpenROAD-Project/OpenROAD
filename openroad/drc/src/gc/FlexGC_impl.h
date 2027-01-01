@@ -196,6 +196,11 @@ class FlexGCWorker::Impl
                bool isFixed);
   gcNet* initDRObj(drConnFig* obj, gcNet* currNet = nullptr);
   gcNet* initRouteObj(frBlockObject* obj, gcNet* currNet = nullptr);
+  // Records a via metal shape for RECTONLY EXCEPTVIA checks.
+  void initViaRect(gcNet* net,
+                   const odb::Rect& box,
+                   frLayerNum layerNum,
+                   bool isFixed);
   void initDesign(const frDesign* design, bool skipDR = false);
   bool initDesign_skipObj(frBlockObject* obj);
   void initDRWorker();
