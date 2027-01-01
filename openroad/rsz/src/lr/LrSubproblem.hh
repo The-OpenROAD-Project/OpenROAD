@@ -65,7 +65,7 @@ class LrSubproblem : public sta::dbStaState
     int lambda_size = 0;
     bool include_clock_network = false;
     bool size_registers = false;
-    const ObjectivePower* objective_power = nullptr;
+    ObjectivePower* objective_power = nullptr;
     bool power_phase_filter = false;
     float gamma = 1.0f;
     const float* vertex_slack = nullptr;
@@ -114,8 +114,7 @@ class LrSubproblem : public sta::dbStaState
     // Non-owning pointer into neighbor_cache_/vt_neighbor_cache_ (+-1 size-step
     // neighbors, excludes cur); stable across unordered_map::emplace.
     const std::vector<Candidate>* candidates = nullptr;
-    const ObjectivePower* objective_power = nullptr;
-    GatePowerInputs power_inputs;
+    ObjectivePower::EvalSnapshot power_snap;
     bool power_phase_filter = false;
   };
 

@@ -3,15 +3,20 @@
 
 #include "ObjectivePower.hh"
 
+#include <algorithm>
 #include <array>
-#include <boost/container/small_vector.hpp>
+#include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "LrState.hh"
+#include "SizingPowerCache.hh"
+#include "boost/container/small_vector.hpp"
 #include "db_sta/dbSta.hh"
 #include "rsz/Resizer.hh"
 #include "sta/FuncExpr.hh"
@@ -37,25 +42,54 @@ namespace {
 
 using Op = sta::FuncExpr::Op;
 
-constexpr float kUnknownDuty = 0.5f;
-constexpr int kMaxExprPorts = 16;
-
-struct ExprPorts
+const PowerPin* findPin(const GatePowerInputs& gate, const std::string& name)
 {
-  std::array<const sta::LibertyPort*, kMaxExprPorts> ports{};
-  int count = 0;
-  bool overflow = false;
-
-  int indexOf(const sta::LibertyPort* port) const
-  {
-    for (int i = 0; i < count; ++i) {
-      if (ports[i] == port) {
-        return i;
-      }
+  for (const PowerPin& pin : gate.pins) {
+    if (pin.port->name() == name) {
+      return &pin;
     }
-    return -1;
   }
-};
+  return nullptr;
+}
+
+float stateDuty(const sta::LibertyPort* state,
+                const GatePowerInputs& gate,
+                const float unknown_duty)
+{
+  for (const PowerPin& pin : gate.pins) {
+    const sta::FuncExpr* func = pin.port->function();
+    if (func != nullptr && func->op() == Op::port
+        && func->port()->name() == state->name()) {
+      return pin.activity.duty;
+    }
+  }
+  return unknown_duty;
+}
+
+float portDuty(const sta::LibertyPort* port,
+               const GatePowerInputs& gate,
+               const float unknown_duty)
+{
+  if (port->direction()->isInternal()) {
+    return stateDuty(port, gate, unknown_duty);
+  }
+  const PowerPin* pin = findPin(gate, port->name());
+  return pin != nullptr ? pin->activity.duty : 0.0f;
+}
+
+}  // namespace
+
+namespace detail {
+
+int ExprPorts::indexOf(const sta::LibertyPort* port) const
+{
+  for (int i = 0; i < count; ++i) {
+    if (ports[i] == port) {
+      return i;
+    }
+  }
+  return -1;
+}
 
 void collectPorts(const sta::FuncExpr* expr, ExprPorts& ports)
 {
@@ -112,46 +146,39 @@ bool evalExpr(const sta::FuncExpr* expr,
   return false;
 }
 
-const PowerPin* findPin(const GatePowerInputs& gate, const std::string& name)
+bool isSignalPort(const sta::LibertyPort* port)
 {
-  for (const PowerPin& pin : gate.pins) {
-    if (pin.port->name() == name) {
-      return &pin;
-    }
-  }
-  return nullptr;
+  return port != nullptr
+         && (port->direction()->isAnyInput()
+             || port->direction()->isAnyOutput());
 }
 
-float stateDuty(const sta::LibertyPort* state, const GatePowerInputs& gate)
+bool keepsTransition(const sta::LibertyCell* cell,
+                     const sta::LibertyPort* from,
+                     const sta::LibertyPort* to)
 {
-  for (const PowerPin& pin : gate.pins) {
-    const sta::FuncExpr* func = pin.port->function();
-    if (func != nullptr && func->op() == Op::port
-        && func->port()->name() == state->name()) {
-      return pin.activity.duty;
-    }
+  const sta::TimingArcSetSeq& arc_sets = cell->timingArcSets(from, to);
+  if (arc_sets.empty()) {
+    return true;
   }
-  return kUnknownDuty;
+  const sta::TimingSense sense = arc_sets[0]->sense();
+  return sense == sta::TimingSense::positive_unate
+         || sense == sta::TimingSense::non_unate;
 }
 
-float portDuty(const sta::LibertyPort* port, const GatePowerInputs& gate)
-{
-  if (port->direction()->isInternal()) {
-    return stateDuty(port, gate);
-  }
-  const PowerPin* pin = findPin(gate, port->name());
-  return pin != nullptr ? pin->activity.duty : 0.0f;
-}
+}  // namespace detail
+
+namespace {
 
 template <typename Pred>
-float sumDuty(const ExprPorts& ports,
+float sumDuty(const detail::ExprPorts& ports,
               const GatePowerInputs& gate,
               const int skip,
               Pred&& pred)
 {
-  std::array<float, kMaxExprPorts> duties{};
+  std::array<float, detail::kMaxExprPorts> duties{};
   for (int i = 0; i < ports.count; ++i) {
-    duties[i] = portDuty(ports.ports[i], gate);
+    duties[i] = portDuty(ports.ports[i], gate, detail::kUnknownDuty);
   }
   double duty = 0.0;
   const uint32_t assignments = 1u << static_cast<unsigned>(ports.count);
@@ -172,13 +199,6 @@ float sumDuty(const ExprPorts& ports,
   return static_cast<float>(duty);
 }
 
-bool isSignalPort(const sta::LibertyPort* port)
-{
-  return port != nullptr
-         && (port->direction()->isAnyInput()
-             || port->direction()->isAnyOutput());
-}
-
 // P(BooleanDiff(expr, port) AND when), matching OpenSTA's Power::evalDiffDuty.
 // When `when` is null, skips `port` in the product (matching exprDiffDuty).
 float exprDiffWhenDuty(const sta::FuncExpr* expr,
@@ -186,13 +206,13 @@ float exprDiffWhenDuty(const sta::FuncExpr* expr,
                        const sta::FuncExpr* when,
                        const GatePowerInputs& gate)
 {
-  ExprPorts ports;
-  collectPorts(expr, ports);
+  detail::ExprPorts ports;
+  detail::collectPorts(expr, ports);
   if (when != nullptr) {
-    collectPorts(when, ports);
+    detail::collectPorts(when, ports);
   }
   if (ports.overflow) {
-    return kUnknownDuty;
+    return detail::kUnknownDuty;
   }
   const int index = ports.indexOf(port);
   if (index < 0) {
@@ -200,16 +220,16 @@ float exprDiffWhenDuty(const sta::FuncExpr* expr,
   }
   const uint32_t bit = 1u << static_cast<unsigned>(index);
   if (when == nullptr) {
-    return sumDuty(ports, gate, index, [&](const uint32_t values) {
-      return (values & bit) == 0
-             && evalExpr(expr, ports, values)
-                    != evalExpr(expr, ports, values | bit);
+    return sumDuty(ports, gate, index, [&](const uint32_t vals) {
+      return (vals & bit) == 0
+             && detail::evalExpr(expr, ports, vals)
+                    != detail::evalExpr(expr, ports, vals | bit);
     });
   }
-  return sumDuty(ports, gate, /*skip=*/-1, [&](const uint32_t values) {
-    return evalExpr(when, ports, values)
-           && evalExpr(expr, ports, values & ~bit)
-                  != evalExpr(expr, ports, values | bit);
+  return sumDuty(ports, gate, /*skip=*/-1, [&](const uint32_t vals) {
+    return detail::evalExpr(when, ports, vals)
+           && detail::evalExpr(expr, ports, vals & ~bit)
+                  != detail::evalExpr(expr, ports, vals | bit);
   });
 }
 
@@ -224,33 +244,66 @@ float relatedInputDuty(const sta::FuncExpr* func,
   if (pwr->when() != nullptr) {
     return exprDuty(pwr->when(), gate);
   }
-  return kUnknownDuty;
-}
-
-bool keepsTransition(const sta::LibertyCell* cell,
-                     const sta::LibertyPort* from,
-                     const sta::LibertyPort* to)
-{
-  const sta::TimingArcSetSeq& arc_sets = cell->timingArcSets(from, to);
-  if (arc_sets.empty()) {
-    return true;
-  }
-  const sta::TimingSense sense = arc_sets[0]->sense();
-  return sense == sta::TimingSense::positive_unate
-         || sense == sta::TimingSense::non_unate;
+  return detail::kUnknownDuty;
 }
 
 }  // namespace
 
+CellDriver findCellDriver(sta::Network* network, const sta::Pin* pin)
+{
+  const sta::PinSet* drivers = network->drivers(pin);
+  if (drivers == nullptr) {
+    return {};
+  }
+  for (const sta::Pin* driver : *drivers) {
+    const sta::LibertyPort* driver_port = network->libertyPort(driver);
+    if (!network->isTopLevelPort(driver) && driver_port != nullptr) {
+      return {.pin = driver, .port = driver_port};
+    }
+  }
+  return {};
+}
+
+float ObjectivePower::EvalSnapshot::evaluateCurrent(sta::LibertyCell* cell,
+                                                    const float leakage) const
+{
+  if (sizing_cache_ != nullptr) {
+    return sizing_cache_->evaluateFast(
+        *cur_power_, leakage, *inst_power_, output_loads_);
+  }
+  if (objective_power_ != nullptr) {
+    return objective_power_->power(cell, leakage, power_inputs_);
+  }
+  return leakage;
+}
+
+float ObjectivePower::EvalSnapshot::evaluateCandidate(const size_t index,
+                                                      sta::LibertyCell* cell,
+                                                      const float leakage) const
+{
+  if (sizing_cache_ != nullptr) {
+    assert(index < cand_powers_.size());
+    return sizing_cache_->evaluateFast(
+        *cand_powers_[index], leakage, *inst_power_, output_loads_);
+  }
+  if (objective_power_ != nullptr) {
+    return objective_power_->power(cell, leakage, power_inputs_);
+  }
+  return leakage;
+}
+
+ObjectivePower::ObjectivePower() = default;
+ObjectivePower::~ObjectivePower() = default;
+
 float exprDuty(const sta::FuncExpr* expr, const GatePowerInputs& gate)
 {
-  ExprPorts ports;
-  collectPorts(expr, ports);
+  detail::ExprPorts ports;
+  detail::collectPorts(expr, ports);
   if (ports.overflow) {
-    return kUnknownDuty;
+    return detail::kUnknownDuty;
   }
-  return sumDuty(ports, gate, /*skip=*/-1, [&](const uint32_t values) {
-    return evalExpr(expr, ports, values);
+  return sumDuty(ports, gate, /*skip=*/-1, [&](const uint32_t vals) {
+    return detail::evalExpr(expr, ports, vals);
   });
 }
 
@@ -263,6 +316,7 @@ float exprDiffDuty(const sta::FuncExpr* expr,
 
 void ObjectivePower::cacheActivities(sta::dbSta* sta, const sta::Scene* scene)
 {
+  sizing_cache_.reset();
   network_ = sta->network();
   scene_ = scene;
   pvt_ = scene->sdc()->operatingConditions(sta::MinMax::max());
@@ -275,7 +329,7 @@ void ObjectivePower::cacheActivities(sta::dbSta* sta, const sta::Scene* scene)
         network_->pinIterator(inst));
     while (pin_iter->hasNext()) {
       const sta::Pin* pin = pin_iter->next();
-      if (isSignalPort(network_->libertyPort(pin))) {
+      if (detail::isSignalPort(network_->libertyPort(pin))) {
         const sta::PwrActivity activity = sta->activity(pin, scene);
         activities_[pin]
             = {.density = activity.density(), .duty = activity.duty()};
@@ -284,9 +338,79 @@ void ObjectivePower::cacheActivities(sta::dbSta* sta, const sta::Scene* scene)
   }
 }
 
+void ObjectivePower::prepareForSizing(Resizer& resizer)
+{
+  sizing_cache_.reset();
+  if (!total_power_ || network_ == nullptr) {
+    return;
+  }
+  sizing_cache_ = std::make_unique<SizingPowerCache>(*this, resizer);
+}
+
+void ObjectivePower::refreshFaninVoltages()
+{
+  if (sizing_cache_ != nullptr) {
+    sizing_cache_->refreshFaninVoltages();
+  }
+}
+
+float ObjectivePower::evaluateInstanceForSizing(Resizer& resizer,
+                                                const sta::Instance* inst,
+                                                sta::LibertyCell* cell,
+                                                const float leakage,
+                                                const sta::MinMax* min_max)
+{
+  if (!total_power_) {
+    return leakage;
+  }
+  if (sizing_cache_ != nullptr) {
+    return sizing_cache_->evaluateInstance(
+        resizer, inst, cell, leakage, min_max);
+  }
+  return power(cell, leakage, sizingPowerInputs(*this, resizer, inst, min_max));
+}
+
+ObjectivePower::EvalSnapshot ObjectivePower::fallbackSnapshot(
+    Resizer& resizer,
+    const sta::Instance* inst,
+    const std::span<const PortLoad> known_output_loads,
+    const sta::MinMax* min_max) const
+{
+  EvalSnapshot snap;
+  snap.objective_power_ = this;
+  snap.power_inputs_ = sizingPowerInputs(*this, resizer, inst, min_max);
+  for (PowerPin& pin : snap.power_inputs_.pins) {
+    for (const PortLoad& known : known_output_loads) {
+      if (known.port == pin.port) {
+        pin.load_cap = known.load_cap;
+        break;
+      }
+    }
+  }
+  return snap;
+}
+
+ObjectivePower::EvalSnapshot ObjectivePower::prepareSnapshot(
+    Resizer& resizer,
+    const sta::Instance* inst,
+    sta::LibertyCell* cur_cell,
+    const std::span<sta::LibertyCell* const> candidates,
+    const std::span<const PortLoad> known_output_loads,
+    const sta::MinMax* min_max)
+{
+  if (!total_power_) {
+    return {};
+  }
+  if (sizing_cache_ != nullptr) {
+    return sizing_cache_->prepareSnapshot(
+        resizer, inst, cur_cell, candidates, known_output_loads, min_max);
+  }
+  return fallbackSnapshot(resizer, inst, known_output_loads, min_max);
+}
+
 const PinActivity* ObjectivePower::activity(const sta::Pin* pin) const
 {
-  auto it = activities_.find(pin);
+  const auto it = activities_.find(pin);
   return it != activities_.end() ? &it->second : nullptr;
 }
 
@@ -298,7 +422,7 @@ GatePowerInputs ObjectivePower::gateInputs(const sta::Instance* inst) const
   while (pin_iter->hasNext()) {
     const sta::Pin* pin = pin_iter->next();
     const sta::LibertyPort* port = network_->libertyPort(pin);
-    if (!isSignalPort(port)) {
+    if (!detail::isSignalPort(port)) {
       continue;
     }
     PowerPin power_pin;
@@ -316,21 +440,14 @@ GatePowerInputs ObjectivePower::gateInputs(const sta::Instance* inst) const
 
 void ObjectivePower::readFanin(const sta::Pin* pin, PowerPin& power_pin) const
 {
-  const sta::PinSet* drivers = network_->drivers(pin);
-  if (drivers == nullptr) {
+  const CellDriver driver = findCellDriver(network_, pin);
+  if (driver.pin == nullptr) {
     return;
   }
-  for (const sta::Pin* driver : *drivers) {
-    const sta::LibertyPort* driver_port = network_->libertyPort(driver);
-    if (network_->isTopLevelPort(driver) || driver_port == nullptr) {
-      continue;
-    }
-    if (const PinActivity* driver_activity = activity(driver)) {
-      power_pin.fanin_density = driver_activity->density;
-    }
-    power_pin.fanin_voltage = portVoltage(driver_port);
-    return;
+  if (const PinActivity* driver_activity = activity(driver.pin)) {
+    power_pin.fanin_density = driver_activity->density;
   }
+  power_pin.fanin_voltage = portVoltage(driver.port);
 }
 
 float ObjectivePower::power(sta::LibertyCell* cell,
@@ -420,7 +537,7 @@ float ObjectivePower::outputInternalPower(const sta::LibertyCell* scene_cell,
   boost::container::small_vector<Entry, 32> entries;
   boost::container::small_vector<std::pair<const sta::LibertyPort*, float>, 4>
       pg_sums;
-  auto pgSum = [&pg_sums](const sta::LibertyPort* pg_pin) -> float& {
+  const auto pgSum = [&pg_sums](const sta::LibertyPort* pg_pin) -> float& {
     for (auto& [pg, sum] : pg_sums) {
       if (pg == pg_pin) {
         return sum;
@@ -454,8 +571,8 @@ float ObjectivePower::outputInternalPower(const sta::LibertyCell* scene_cell,
     if (sum == 0.0f) {
       continue;
     }
-    const bool keep
-        = keepsTransition(scene_cell, entry.pwr->relatedPort(), scene_port);
+    const bool keep = detail::keepsTransition(
+        scene_cell, entry.pwr->relatedPort(), scene_port);
     const float energy
         = tableEnergy(entry.pwr, entry.from_pin->slew, !keep, pin.load_cap);
     internal
@@ -526,8 +643,11 @@ GatePowerInputs sizingPowerInputs(const ObjectivePower& power,
       pin.slew = target_slews;
     }
     if (pin.port->direction()->isAnyOutput()) {
-      const sta::Pin* sta_pin = sta->network()->findPin(inst, pin.port);
-      pin.load_cap = sta->graphDelayCalc()->loadCap(sta_pin, scene, min_max);
+      const sta::Pin* sta_pin
+          = resizer.network()->findPin(inst, pin.port->name());
+      if (sta_pin != nullptr) {
+        pin.load_cap = sta->graphDelayCalc()->loadCap(sta_pin, scene, min_max);
+      }
     }
   }
   return gate;

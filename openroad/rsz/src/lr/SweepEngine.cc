@@ -252,7 +252,7 @@ std::vector<float> captureVertexSlacks(const LrState& state)
   return slacks;
 }
 
-TimingScaleInput collectTimingScaleInput(const LrState& state,
+TimingScaleInput collectTimingScaleInput(LrState& state,
                                          const LrSubproblem& subproblem)
 {
   Resizer* resizer = state.resizer;
@@ -274,11 +274,8 @@ TimingScaleInput collectTimingScaleInput(const LrState& state,
     }
 
     TimingScaleInput::Gate gate;
-    const float leakage = subproblem.leakageOrArea(cell);
-    gate.power = state.objective_power.power(
-        cell,
-        leakage,
-        sizingPowerInputs(state.objective_power, *resizer, inst, state.max));
+    gate.power = state.objective_power.evaluateInstanceForSizing(
+        *resizer, inst, cell, subproblem.leakageOrArea(cell), state.max);
 
     std::unique_ptr<sta::InstancePinIterator> pit(network->pinIterator(inst));
     while (pit->hasNext()) {
@@ -523,10 +520,13 @@ SweepEngine::Stats SweepEngine::sweep(LrState& state,
       recheckMaxCapAfterSweep(state, surviving, stats);
     }
   }
+  if (stats.moves > 0) {
+    state.objective_power.refreshFaninVoltages();
+  }
   return stats;
 }
 
-float SweepEngine::computeTimingWeightBase(const LrState& state)
+float SweepEngine::computeTimingWeightBase(LrState& state)
 {
   const GlobalSizingConfig& params = *state.config;
   const TimingScaleInput in = collectTimingScaleInput(state, subproblem_);
