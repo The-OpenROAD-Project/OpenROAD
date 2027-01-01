@@ -3,8 +3,6 @@
 
 #include "rcx/extSpef.h"
 
-#include <stdio.h>  // NOLINT(modernize-deprecated-headers): for popen()
-
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -240,11 +238,6 @@ void extSpef::preserveFlag(const bool v)
 void extSpef::setCornerCnt(const uint32_t n)
 {
   _cornerCnt = n;
-}
-
-void extSpef::setGzipFlag(const bool gzFlag)
-{
-  _gzipFlag = gzFlag;
 }
 
 void extSpef::resetTermTables()
@@ -1299,14 +1292,7 @@ bool extSpef::setOutSpef(const char* filename)
 
   snprintf(_outFile, sizeof(_outFile), "%s", filename);
 
-  if (_gzipFlag) {
-    char cmd[2048];
-    sprintf(cmd, "gzip -1 > %s.gz", filename);
-    _outFP = popen(cmd, "w");
-  } else {
-    _outFP = fopen(filename, "w");
-  }
-
+  _outFP = fopen(filename, "w");
   if (_outFP == nullptr) {
     fprintf(stderr, "Cannot open file %s with permissions \"w\"", filename);
     return false;
@@ -1320,12 +1306,7 @@ bool extSpef::closeOutFile()
     return false;
   }
 
-  if (_gzipFlag) {
-    pclose(_outFP);
-  } else {
-    fclose(_outFP);
-  }
-
+  fclose(_outFP);
   return true;
 }
 

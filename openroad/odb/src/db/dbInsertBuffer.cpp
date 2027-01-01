@@ -9,7 +9,6 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <functional>
 #include <optional>
 #include <ranges>
@@ -167,7 +166,7 @@ dbInst* dbInsertBuffer::insertBufferSimple(dbObject* term_obj,
   // 3. Create new net for one side of the buffer
   odb::PtrSet<dbObject> terms;
   terms.insert(term_obj);
-  new_flat_net_ = createNewFlatNet(terms);
+  createNewFlatAndHierNets(terms);
 
   // 4. Rewire
   rewireBufferSimple(insertBefore, orig_mod_net, term_obj);
@@ -1143,7 +1142,19 @@ void dbInsertBuffer::ensureFlatNetConnection(dbObject* driver, dbObject* load)
       base_name = load_modnet->getConstName();
     }
 
-    dbNet* new_net = dbNet::create(block_, base_name, hier_uniquify_);
+    dbNet* new_net = nullptr;
+    if (driver_modnet == nullptr && load_modnet == nullptr
+        && block_->getDb()->hasHierarchy()) {
+      // The two pins are in one module.  The new net is a net of that
+      // module, with its hierarchical net.
+      dbModule* mod = getModule(driver);
+      new_net = dbNet::create(block_, base_name, hier_uniquify_, mod);
+      if (new_net) {
+        dbModNet::create(mod, new_net);
+      }
+    } else {
+      new_net = dbNet::create(block_, base_name, hier_uniquify_);
+    }
     if (new_net) {
       connect(driver, new_net);
       connect(load, new_net);
@@ -1200,8 +1211,8 @@ void dbInsertBuffer::connectSameModule(dbObject* driver, dbObject* load)
   } else if (load_net) {
     connect(driver, load_net);
   }
-  // With no hierarchical net on either pin, the flat net alone connects
-  // them.  A net that stays inside one module needs no hierarchical net.
+  // With no hierarchical net on either pin, the flat net connects them.
+  // ensureFlatNetConnection() makes the hierarchical net of a new flat net.
 }
 
 dbModNet* dbInsertBuffer::ensureModNet(dbObject* obj,
@@ -1775,60 +1786,19 @@ dbModule* dbInsertBuffer::validateLoadPinsAndFindLCA(
 }
 
 void dbInsertBuffer::createNewFlatAndHierNets(
-    const odb::PtrSet<dbObject>& load_pins)
+    const odb::PtrSet<dbObject>& connected_terms)
 {
-  // Create a new flat net
-  odb::PtrSet<dbObject> connected_terms;
-  connected_terms.insert(load_pins.begin(), load_pins.end());
   new_flat_net_ = createNewFlatNet(connected_terms);
 
-  // Check if we need to create a mod net
-  // - If the new buffer module and the terminal module are different, new mod
-  //   net is needed.
-  bool needs_mod_net = false;
-  if (net_->getDb()->hasHierarchy()) {
-    for (dbObject* load_obj : load_pins) {
-      if (load_obj->getObjectType() == dbBTermObj
-          && target_module_ != block_->getTopModule()) {
-        needs_mod_net = true;
-        break;
-      }
-
-      if (load_obj->getObjectType() == dbITermObj) {
-        dbITerm* load = static_cast<dbITerm*>(load_obj);
-        if (load->getInst()->getModule() != target_module_) {
-          needs_mod_net = true;
-          break;
-        }
-      }
-    }
-  }
-
-  // Create a new mod net if needed
+  // In a design with hierarchy the new net has a hierarchical net in the
+  // module of the buffer.  A pin of that module that is connected to the flat
+  // net joins it.
   new_mod_net_ = nullptr;
-  if (needs_mod_net) {
-    const char* base_name = block_->getBaseName(new_flat_net_->getConstName());
-    dlogCreatingNewHierNet(base_name);
-
-    // Reuse only the exact BTerm that will move to the new flat net.
-    dbBTerm* associated_bterm = nullptr;
-    for (dbObject* load_obj : load_pins) {
-      if (load_obj->getObjectType() == dbBTermObj) {
-        dbBTerm* load_bterm = static_cast<dbBTerm*>(load_obj);
-        if (strcmp(load_bterm->getConstName(), base_name) == 0) {
-          associated_bterm = load_bterm;
-          break;
-        }
-      }
-    }
-    const std::string full_mod_net_name
-        = block_->makeNewNetName(target_module_,
-                                 base_name,
-                                 dbNameUniquifyType::IF_NEEDED,
-                                 new_flat_net_,
-                                 associated_bterm);
-    new_mod_net_ = dbModNet::create(
-        target_module_, block_->getBaseName(full_mod_net_name.c_str()));
+  if (block_->getDb()->hasHierarchy()) {
+    dbModule* module
+        = target_module_ != nullptr ? target_module_ : block_->getTopModule();
+    dlogCreatingNewHierNet(module, new_flat_net_);
+    new_mod_net_ = dbModNet::create(module, new_flat_net_);
   }
 }
 
@@ -1883,9 +1853,6 @@ void dbInsertBuffer::rewireBufferLoadPins(
 
   // 2. Connect Buffer Output to the New Net (Flat & Hier)
   buf_output_iterm_->connect(new_flat_net_);
-  if (new_mod_net_) {
-    connectModNetOnly(buf_output_iterm_, new_mod_net_);
-  }
   dlogConnectedBufferOutput();
 
   // 3. Move Target Loads to the New Net
@@ -2071,16 +2038,17 @@ void dbInsertBuffer::dlogDumpNets(const odb::PtrSet<dbNet>& other_dbnets) const
   }
 }
 
-void dbInsertBuffer::dlogCreatingNewHierNet(const char* base_name) const
+void dbInsertBuffer::dlogCreatingNewHierNet(const dbModule* module,
+                                            const dbNet* flat_net) const
 {
   debugPrint(logger_,
              utl::ODB,
              "insert_buffer",
              1,
-             "BeforeLoads: Creating new hierarchical net "
-             "(dbModNet) with base name '{}' in module '{}'",
-             base_name,
-             target_module_->getName());
+             "Creating new hierarchical net (dbModNet) with base name '{}' "
+             "in module '{}'",
+             block_->getBaseName(flat_net->getConstName()),
+             module->getName());
 }
 
 void dbInsertBuffer::dlogConnectedBufferInputFlat() const

@@ -12,11 +12,11 @@ module hi_fanout_child (clk1,
  input clk1;
  input in;
 
- wire net0;
- wire net1;
- wire net2;
- wire net3;
  wire net4;
+ wire net3;
+ wire net2;
+ wire net1;
+ wire net0;
 
  DFF_X1 drvr (.D(in),
     .CK(clk1),

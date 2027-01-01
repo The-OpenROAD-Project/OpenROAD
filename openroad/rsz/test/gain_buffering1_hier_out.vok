@@ -5,6 +5,9 @@ module top (clk,
  input load;
  output [7:0] y;
 
+ wire net3;
+ wire net2;
+ wire net1;
  wire _28_;
  wire _27_;
  wire _26_;
@@ -25,9 +28,6 @@ module top (clk,
  wire _12_;
  wire _11_;
  wire _10_;
- wire net1;
- wire net2;
- wire net3;
 
  hier_flop U1 (.CLK(clk),
     .D(_10_),

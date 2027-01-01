@@ -17,7 +17,7 @@
 #include "odb/db.h"
 #include "odb/dbBlockCallBackObj.h"
 #include "odb/dbTypes.h"
-#include "search.h"
+#include "openroad/web/src/search.h"
 #include "spdlog/details/log_msg.h"
 #include "spdlog/details/os.h"
 #include "spdlog/sinks/callback_sink.h"

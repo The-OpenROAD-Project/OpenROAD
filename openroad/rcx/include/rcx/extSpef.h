@@ -67,7 +67,6 @@ class extSpef
   void preserveFlag(bool v);
   int getWriteCorner(int corner, const char* name);
   void setUseIdsFlag(bool diff = false, bool calib = false);
-  void setGzipFlag(bool gzFlag);
   void setDesign(const char* name);
   void writeBlock(const char* nodeCoord,
                   const char* capUnit,
@@ -430,7 +429,6 @@ class extSpef
   uint32_t _maxNetNode = 0;
   uint32_t _minNetNode = 0;
 
-  bool _gzipFlag = false;
   bool _stopAfterNameMap = false;
   float _upperCalibLimit = 0;
   float _lowerCalibLimit = 0;

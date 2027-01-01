@@ -64,6 +64,7 @@ module top (clk,
  wire t1;
  wire t0;
  wire mid;
+ wire gclk;
 
  DFF_X1 f0 (.D(mid),
     .CK(clknet_3_0__leaf_gclk),
@@ -218,7 +219,8 @@ module top (clk,
     .clknet_3_1__leaf_gclk(clknet_3_1__leaf_gclk),
     .clknet_3_0__leaf_gclk(clknet_3_0__leaf_gclk),
     .clk_i(clk),
-    .en_i(en));
+    .en_i(en),
+    .clk_o(gclk));
  regs_mod u_regs (.clknet_3_7__leaf_gclk(clknet_3_7__leaf_gclk),
     .clknet_3_6__leaf_gclk(clknet_3_6__leaf_gclk),
     .clknet_3_5__leaf_gclk(clknet_3_5__leaf_gclk),
@@ -237,7 +239,8 @@ module gate_mod (clknet_3_7__leaf_gclk,
     clknet_3_1__leaf_gclk,
     clknet_3_0__leaf_gclk,
     clk_i,
-    en_i);
+    en_i,
+    clk_o);
  output clknet_3_7__leaf_gclk;
  output clknet_3_6__leaf_gclk;
  output clknet_3_5__leaf_gclk;
@@ -248,11 +251,11 @@ module gate_mod (clknet_3_7__leaf_gclk,
  output clknet_3_0__leaf_gclk;
  input clk_i;
  input en_i;
+ output clk_o;
 
- wire gclk;
  wire clknet_0_gclk;
 
- CLKBUF_X3 clkbuf_0_gclk (.A(gclk),
+ CLKBUF_X3 clkbuf_0_gclk (.A(clk_o),
     .Z(clknet_0_gclk));
  CLKBUF_X3 clkbuf_3_0__f_gclk (.A(clknet_0_gclk),
     .Z(clknet_3_0__leaf_gclk));
@@ -277,7 +280,7 @@ module gate_mod (clknet_3_7__leaf_gclk,
  INV_X2 clkload4 (.A(clknet_3_7__leaf_gclk));
  CLKGATE_X1 gate (.CK(clk_i),
     .E(en_i),
-    .GCK(gclk));
+    .GCK(clk_o));
 endmodule
 module regs_mod (clknet_3_7__leaf_gclk,
     clknet_3_6__leaf_gclk,

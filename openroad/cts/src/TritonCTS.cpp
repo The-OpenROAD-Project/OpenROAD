@@ -2028,27 +2028,14 @@ std::string TritonCTS::driverModulePath(odb::dbNet* net) const
 odb::dbNet* TritonCTS::makeClockNet(const std::string& name,
                                     odb::dbModule* module)
 {
-  if (module == nullptr || module->getModInst() == nullptr) {
+  if (!network_->hasHierarchy()) {
     return odb::dbNet::create(block_, name.c_str());
   }
-  // The net is driven inside a module instance, so its name starts with the
-  // path of that module instance.
-  const odb::dbNameUniquifyType uniquify = odb::dbNameUniquifyType::IF_NEEDED;
-  const std::string full_name
-      = block_->makeNewNetName(module, name.c_str(), uniquify);
-  return odb::dbNet::create(block_, full_name.c_str());
-}
-
-void TritonCTS::destroyClockModNet(sta::Pin* pin_driver)
-{
-  if (pin_driver == nullptr || !network_->hasHierarchy()) {
-    return;
-  }
-
-  odb::dbModNet* mod_net = network_->hierNet(pin_driver);
-  if (mod_net) {
-    odb::dbModNet::destroy(mod_net);
-  }
+  odb::dbModInst* mod_inst = module != nullptr ? module->getModInst() : nullptr;
+  sta::Instance* parent = mod_inst != nullptr ? network_->dbToSta(mod_inst)
+                                              : network_->topInstance();
+  return network_->staToDb(
+      network_->makeNet(name, parent, odb::dbNameUniquifyType::IF_NEEDED));
 }
 
 void TritonCTS::writeClockNetsToDb(TreeBuilder* builder,
@@ -2063,12 +2050,6 @@ void TritonCTS::writeClockNetsToDb(TreeBuilder* builder,
   (void) pin_driver;
 
   disconnectAllSinksFromNet(topClockNet);
-
-  // If exists, remove the dangling dbModNet related to the topClockNet because
-  // topClockNet has no load pin now.
-  // After CTS, the driver pin will drive only a few of root clock buffers.
-  // So the hierarchical net (dbModNet) is not needed any more.
-  destroyClockModNet(pin_driver);
 
   // re-connect top buffer that separates macros from registers
   if (builder->getTreeType() == TreeType::RegisterTree) {

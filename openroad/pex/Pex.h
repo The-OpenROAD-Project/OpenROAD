@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "pex/ExtractOptions.h"
+#include "openroad/pex/ExtractOptions.h"
 
 namespace fsv {
 class Stack;

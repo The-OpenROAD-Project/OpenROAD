@@ -2507,7 +2507,8 @@ class dbNet : public dbObject
                        dbModule* parent_module = nullptr);
 
   ///
-  /// Delete this net from this block.
+  /// Delete this net from this block.  A hierarchical net of this net that
+  /// is left with no pin of any kind is deleted with it.
   ///
   static void destroy(dbNet* net);
 
@@ -8986,7 +8987,8 @@ class dbModNet : public dbObject
   // The flat net (dbNet) of this hierarchical net, which the dbModNet stores.
   // It is the flat net of the leaf pins (dbITerm, dbBTerm) on this net, or on
   // the hierarchical nets that module pins tie to this one.  A hierarchical
-  // net that leads to no leaf pin has none.
+  // net that leads to no leaf pin has none, except one with no pin of any
+  // kind whose flat net has no pin either.
   dbNet* findRelatedNet() const;
 
   ///
@@ -9076,6 +9078,11 @@ class dbModNet : public dbObject
                           const char* base_name,
                           const dbNameUniquifyType& uniquify,
                           dbNet* corresponding_flat_net = nullptr);
+  // Creates the hierarchical net of flat_net in parent_module, for a flat
+  // net with no pins and no hierarchical net yet.  It has the base name of
+  // flat_net and stores flat_net as its flat net, so a pin of parent_module
+  // that is then connected to flat_net joins it.
+  static dbModNet* create(dbModule* parent_module, dbNet* flat_net);
   static dbSet<dbModNet>::iterator destroy(dbSet<dbModNet>::iterator& itr);
   static void destroy(dbModNet*);
   // User Code End dbModNet

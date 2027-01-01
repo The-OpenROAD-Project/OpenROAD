@@ -65,6 +65,7 @@ module top (clk,
  wire t1;
  wire t0;
  wire mid;
+ wire gclk;
 
  DFF_X1 f0 (.D(mid),
     .CK(clknet_3_0__leaf_gclk_regs),
@@ -223,7 +224,8 @@ module top (clk,
     .clknet_3_0__leaf_gclk_regs(clknet_3_0__leaf_gclk_regs),
     .clknet_1_0__leaf_gclk(clknet_1_0__leaf_gclk),
     .clk_i(clk),
-    .en_i(en));
+    .en_i(en),
+    .clk_o(gclk));
  regs_mod u_regs (.clknet_3_7__leaf_gclk_regs(clknet_3_7__leaf_gclk_regs),
     .clknet_3_6__leaf_gclk_regs(clknet_3_6__leaf_gclk_regs),
     .clknet_3_5__leaf_gclk_regs(clknet_3_5__leaf_gclk_regs),
@@ -243,7 +245,8 @@ module gate_mod (clknet_3_7__leaf_gclk_regs,
     clknet_3_0__leaf_gclk_regs,
     clknet_1_0__leaf_gclk,
     clk_i,
-    en_i);
+    en_i,
+    clk_o);
  output clknet_3_7__leaf_gclk_regs;
  output clknet_3_6__leaf_gclk_regs;
  output clknet_3_5__leaf_gclk_regs;
@@ -255,13 +258,13 @@ module gate_mod (clknet_3_7__leaf_gclk_regs,
  output clknet_1_0__leaf_gclk;
  input clk_i;
  input en_i;
+ output clk_o;
 
- wire gclk;
- wire gclk_regs;
- wire clknet_0_gclk;
- wire clknet_0_gclk_regs;
- wire delaynet_0_core;
  wire delaynet_1_core;
+ wire delaynet_0_core;
+ wire clknet_0_gclk_regs;
+ wire clknet_0_gclk;
+ wire gclk_regs;
 
  CLKBUF_X3 clkbuf_0_gclk (.A(delaynet_1_core),
     .Z(clknet_0_gclk));
@@ -285,20 +288,20 @@ module gate_mod (clknet_3_7__leaf_gclk_regs,
     .Z(clknet_3_6__leaf_gclk_regs));
  CLKBUF_X3 clkbuf_3_7__f_gclk_regs (.A(clknet_0_gclk_regs),
     .Z(clknet_3_7__leaf_gclk_regs));
- CLKBUF_X3 clkbuf_regs_0_core (.A(gclk),
+ CLKBUF_X3 clkbuf_regs_0_core (.A(clk_o),
     .Z(gclk_regs));
  INV_X2 clkload0 (.A(clknet_3_0__leaf_gclk_regs));
  INV_X2 clkload1 (.A(clknet_3_2__leaf_gclk_regs));
  INV_X2 clkload2 (.A(clknet_3_4__leaf_gclk_regs));
  INV_X4 clkload3 (.A(clknet_3_6__leaf_gclk_regs));
  INV_X2 clkload4 (.A(clknet_3_7__leaf_gclk_regs));
- CLKBUF_X3 delaybuf_0_core (.A(gclk),
+ CLKBUF_X3 delaybuf_0_core (.A(clk_o),
     .Z(delaynet_0_core));
  CLKBUF_X3 delaybuf_1_core (.A(delaynet_0_core),
     .Z(delaynet_1_core));
  CLKGATE_X1 gate (.CK(clk_i),
     .E(en_i),
-    .GCK(gclk));
+    .GCK(clk_o));
 endmodule
 module regs_mod (clknet_3_7__leaf_gclk_regs,
     clknet_3_6__leaf_gclk_regs,

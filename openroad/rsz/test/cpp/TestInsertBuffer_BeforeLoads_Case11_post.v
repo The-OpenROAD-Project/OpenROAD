@@ -1,8 +1,8 @@
 module top (in);
  input in;
 
- wire n1;
  wire net1;
+ wire n1;
 
  BUF_X1 load1 (.A(net1));
  BUF_X1 load2 (.A(n1));

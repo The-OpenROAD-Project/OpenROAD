@@ -349,6 +349,107 @@ TEST_F(TestDbSta, DeletedConstantNetIsForgotten)
   EXPECT_FALSE(db_network_->ConcreteNetwork::isGround(fresh_net));
 }
 
+// makeNet() in a design with hierarchy also makes the hierarchical net of the
+// new net, which a pin joins when it is connected to the flat net.
+TEST_F(TestDbSta, MakeNetMakesItsHierarchicalNet)
+{
+  readVerilogAndSetup("TestDbSta_0.v");
+
+  Net* net = db_network_->makeNet("new_net",
+                                  db_network_->topInstance(),
+                                  odb::dbNameUniquifyType::IF_NEEDED);
+
+  odb::dbNet* flat_net = db_network_->staToDb(net);
+  ASSERT_NE(flat_net, nullptr);
+  EXPECT_EQ(flat_net->getName(), "new_net");
+  odb::dbModNet* mod_net = block_->getTopModule()->getModNet("new_net");
+  ASSERT_NE(mod_net, nullptr);
+  EXPECT_EQ(mod_net->findRelatedNet(), flat_net);
+
+  odb::dbInst* load = block_->findInst("load");
+  odb::dbITerm* load_input = load->findITerm("A");
+  load_input->disconnect();
+  db_network_->connect(db_network_->dbToSta(load),
+                       db_network_->dbToSta(load_input->getMTerm()),
+                       net);
+
+  EXPECT_EQ(load_input->getNet(), flat_net);
+  EXPECT_EQ(load_input->getModNet(), mod_net);
+  EXPECT_NO_THROW(db_network_->checkAxioms());
+}
+
+// The hierarchical net is in the module of the parent instance, under the
+// base name of the flat net.
+TEST_F(TestDbSta, MakeNetInAModuleMakesItsHierarchicalNetThere)
+{
+  readVerilogAndSetup("TestDbSta_0.v");
+  odb::dbModInst* sub_inst = block_->findModInst("sub_inst");
+  ASSERT_NE(sub_inst, nullptr);
+
+  Net* net = db_network_->makeNet("new_net",
+                                  db_network_->dbToSta(sub_inst),
+                                  odb::dbNameUniquifyType::IF_NEEDED);
+
+  odb::dbNet* flat_net = db_network_->staToDb(net);
+  ASSERT_NE(flat_net, nullptr);
+  EXPECT_EQ(flat_net->getName(), "sub_inst/new_net");
+  odb::dbModNet* mod_net = sub_inst->getMaster()->getModNet("new_net");
+  ASSERT_NE(mod_net, nullptr);
+  EXPECT_EQ(mod_net->findRelatedNet(), flat_net);
+  EXPECT_EQ(block_->getTopModule()->getModNet("new_net"), nullptr);
+
+  odb::dbITerm* load_input = block_->findInst("sub_inst/load0")->findITerm("A");
+  load_input->disconnect();
+  load_input->connect(flat_net);
+
+  EXPECT_EQ(load_input->getModNet(), mod_net);
+}
+
+// A design without hierarchy has no hierarchical nets.
+TEST_F(TestDbSta, MakeNetWithoutHierarchyMakesNoHierarchicalNet)
+{
+  readVerilogAndSetup("TestDbSta_0.v",
+                      /* init_default_sdc = */ true,
+                      /* hierarchy = */ false);
+
+  Net* net = db_network_->makeNet("new_net",
+                                  db_network_->topInstance(),
+                                  odb::dbNameUniquifyType::IF_NEEDED);
+
+  EXPECT_NE(db_network_->staToDb(net), nullptr);
+  EXPECT_EQ(block_->getTopModule()->getModNet("new_net"), nullptr);
+}
+
+// deleteNet() of the flat net also removes the hierarchical net that makeNet()
+// made, so the same name can be made again.
+TEST_F(TestDbSta, DeleteNetRemovesTheHierarchicalNetOfMakeNet)
+{
+  readVerilogAndSetup("TestDbSta_0.v");
+  odb::dbModule* top_module = block_->getTopModule();
+  odb::dbInst* load = block_->findInst("load");
+  odb::dbITerm* load_input = load->findITerm("A");
+  load_input->disconnect();
+
+  for (int i = 0; i < 2; i++) {
+    Net* net = db_network_->makeNet("scratch",
+                                    db_network_->topInstance(),
+                                    odb::dbNameUniquifyType::IF_NEEDED);
+    EXPECT_EQ(db_network_->staToDb(net)->getName(), "scratch");
+    ASSERT_NE(top_module->getModNet("scratch"), nullptr);
+    db_network_->connect(db_network_->dbToSta(load),
+                         db_network_->dbToSta(load_input->getMTerm()),
+                         net);
+    ASSERT_EQ(load_input->getModNet(), top_module->getModNet("scratch"));
+
+    // The pin leaves before the net is deleted.
+    load_input->disconnect();
+    db_network_->deleteNet(net);
+
+    EXPECT_EQ(block_->findNet("scratch"), nullptr);
+    EXPECT_EQ(top_module->getModNet("scratch"), nullptr);
+  }
+}
+
 // connect() given a hierarchical net puts the pin on that net and on its flat
 // net.
 TEST_F(TestDbSta, ConnectToHierarchicalNetJoinsItsFlatNet)

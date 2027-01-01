@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "pex/Pex.h"
+#include "openroad/pex/Pex.h"
 
 #include <chrono>
 #include <exception>
@@ -13,17 +13,17 @@
 #include <utility>
 #include <vector>
 
-#include "Compare.h"
-#include "Extractor.h"
-#include "Model.h"
-#include "ModelBuilder.h"
-#include "ModelJson.h"
-#include "SpefWriter.h"
 #include "fsv/Itf.h"
 #include "fsv/Stack.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
-#include "pex/ExtractOptions.h"
+#include "openroad/pex/Compare.h"
+#include "openroad/pex/ExtractOptions.h"
+#include "openroad/pex/Extractor.h"
+#include "openroad/pex/Model.h"
+#include "openroad/pex/ModelBuilder.h"
+#include "openroad/pex/ModelJson.h"
+#include "openroad/pex/SpefWriter.h"
 #include "utl/Logger.h"
 
 namespace pex {

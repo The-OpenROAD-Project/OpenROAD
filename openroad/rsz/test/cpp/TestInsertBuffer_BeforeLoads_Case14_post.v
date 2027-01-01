@@ -1,7 +1,7 @@
 module top ();
 
- wire drvr_net;
  wire net;
+ wire drvr_net;
 
  BUF_X1 buf (.A(drvr_net),
     .Z(net));
