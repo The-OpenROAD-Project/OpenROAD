@@ -12,12 +12,18 @@
 #include <vector>
 
 #include "AbstractGraphicsFactory.h"
+#include "db/infra/frSegStyle.h"
 #include "db/obj/frAccess.h"
 #include "db/obj/frInst.h"
 #include "db/obj/frInstTerm.h"
+#include "db/obj/frNet.h"
+#include "db/obj/frShape.h"
+#include "db/obj/frVia.h"
 #include "dr/AbstractDRGraphics.h"
+#include "dr/FlexDR_conn.h"
 #include "drt/TritonRoute.h"
 #include "frDesign.h"
+#include "frRegionQuery.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbBlockCallBackObj.h"
@@ -979,6 +985,42 @@ TEST_F(MasterSwapPinAccessTest, MultiPortTermNeedsAccessOnOnePortOnly)
       EXPECT_NE(aps[0], nullptr);
     }
   }
+}
+
+TEST_F(MasterSwapPinAccessTest, ShrinkResetsApPathSeg)
+{
+  auto router = makeRouter();
+  frDesign* design = router->getDesign();
+  frRegionQuery* rq = design->getRegionQuery();
+  frNet* net = design->getTopBlock()->findNet("mid");
+  const frViaDef* via_def = design->getTech()->getLayer(3)->getDefaultViaDef();
+  for (const int x : {4750, 5670}) {
+    auto via = std::make_unique<frVia>(via_def, odb::Point(x, 3500));
+    via->setBottomConnected(true);
+    via->addToNet(net);
+    rq->addDRObj(via.get());
+    net->addVia(std::move(via));
+  }
+  auto seg = std::make_unique<frPathSeg>();
+  seg->setPoints({4750, 3500}, {6500, 3500});
+  seg->setLayerNum(4);
+  frSegStyle style;
+  style.setWidth(140);
+  seg->setStyle(style);
+  seg->setApPathSeg({6500, 3500});
+  seg->addToNet(net);
+  rq->addDRObj(seg.get());
+  net->addShape(std::move(seg));
+  net->setModified(true);
+
+  FlexDRConnectivityChecker(
+      router.get(), &logger_, router->getRouterConfiguration(), nullptr)
+      .check(0);
+
+  ASSERT_EQ(net->getShapes().size(), 1);
+  auto* out = static_cast<frPathSeg*>(net->getShapes().front().get());
+  EXPECT_EQ(out->getEndPoint(), odb::Point(5670, 3500));
+  EXPECT_FALSE(out->isApPathSeg());
 }
 
 TEST(RelaxDPNodeTest, MatchesBruteForcePreservesTieBreakAndPrunes)

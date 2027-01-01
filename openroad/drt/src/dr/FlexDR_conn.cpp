@@ -674,6 +674,7 @@ void FlexDRConnectivityChecker::finish(
       }
       regionQuery->removeDRObj(ps);
       ps->setPoints(minPt, maxPt);
+      ps->resetApPathSeg();
       if (save_updates_) {
         drUpdate update(drUpdate::UPDATE_SHAPE);
         update.setNet(ps->getNet());
