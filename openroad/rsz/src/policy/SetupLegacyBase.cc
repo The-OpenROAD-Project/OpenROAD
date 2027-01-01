@@ -331,8 +331,6 @@ bool SetupLegacyBase::reachedIterationLimit(const int iteration,
 
 bool SetupLegacyBase::prepareForPhasePipeline()
 {
-  initializeSetupServices();
-
   const float setup_slack_margin = config_.setup_slack_margin;
   const double repair_tns_end_percent = config_.repair_tns_end_percent;
   const int max_repairs_per_pass = config_.max_repairs_per_pass;
@@ -340,12 +338,18 @@ bool SetupLegacyBase::prepareForPhasePipeline()
   setup_context_.max_repairs_per_pass = max_repairs_per_pass;
 
   target_collector_->init(setup_slack_margin);
+  const int total_violations = target_collector_->getTotalViolations();
+  if (total_violations == 0 && committer_.hasCommittedMoves()) {
+    RepairSetupProfiler::stop("no_setup_violations");
+    return false;
+  }
+
+  initializeSetupServices();
 
   // Move sequence is logged before the violation summary so the move-sequence
   // line precedes "Found/Repairing" in the output.
   buildMainMoveSequence(/*log_sequence=*/true);
 
-  const int total_violations = target_collector_->getTotalViolations();
   const sta::VertexSet& endpoints = sta_->endpoints();
   if (total_violations > 0) {
     debugPrint(logger_,

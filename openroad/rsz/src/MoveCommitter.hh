@@ -127,6 +127,9 @@ class MoveCommitter
   // applied.
   void acceptPendingMoves();
   void rejectPendingMoves();
+  // Record aggregate counts for policies that commit bulk cell replacements
+  // through the Resizer ECO journal rather than per-move MoveCandidates.
+  void recordCommittedMoves(MoveType type, int count);
   // True for single-instance cell-swap moves whose pending record can be
   // dropped via rejectPendingCellMove() after an in-place replaceCell() revert.
   static bool isRevertibleCellMove(MoveType type);
@@ -139,6 +142,7 @@ class MoveCommitter
 
   int pendingMoves(MoveType type) const;
   int committedMoves(MoveType type) const;
+  bool hasCommittedMoves() const;
   int summaryCommittedMoves(MoveType type) const;
   int totalMoves(MoveType type) const;
   // Count of netlist edits through this committer: every accepted move

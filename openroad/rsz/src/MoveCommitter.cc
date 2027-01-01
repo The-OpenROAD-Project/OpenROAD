@@ -68,6 +68,7 @@ void MoveCommitter::init()
 {
   pending_move_results_ = std::stack<std::vector<MoveResult>>{};
   std::ranges::fill(pending_by_type_, 0);
+  netlist_edits_ = 0;
   std::ranges::fill(committed_by_type_, 0);
   for (size_t index = 0; index < pending_instances_by_type_.size(); ++index) {
     pending_instances_by_type_[index].clear();
@@ -655,6 +656,16 @@ bool MoveCommitter::rejectPendingCellMove(const MoveResult& result,
   return true;
 }
 
+void MoveCommitter::recordCommittedMoves(const MoveType type, const int count)
+{
+  if (count <= 0 || type == MoveType::kCount) {
+    return;
+  }
+  committed_by_type_[typeIndex(type)] += count;
+  netlist_edits_ += count;
+  resizer_.addAcceptedLegacyMoveCount(count);
+}
+
 int MoveCommitter::pendingMoves(const MoveType type) const
 {
   return pending_by_type_[typeIndex(type)];
@@ -663,6 +674,12 @@ int MoveCommitter::pendingMoves(const MoveType type) const
 int MoveCommitter::committedMoves(const MoveType type) const
 {
   return committed_by_type_[typeIndex(type)];
+}
+
+bool MoveCommitter::hasCommittedMoves() const
+{
+  return std::ranges::any_of(committed_by_type_,
+                             [](const int count) { return count > 0; });
 }
 
 int MoveCommitter::summaryCommittedMoves(const MoveType type) const
