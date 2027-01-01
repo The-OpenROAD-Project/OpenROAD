@@ -1,0 +1,4 @@
+[INFO ODB-0227] LEF file: check_ip_liberty_pins.lef, created 1 layers, 9 library cells
+[WARNING ORD-2002] Liberty cell lef_lib_pin_missing pin Z missing from LEF macro.
+[WARNING CHK-0123] Pin lef_lib_clock_arcs/A has no timing arcs in Liberty library partial_timing
+[ERROR CHK-0003] IP Check failed with 1 warnings

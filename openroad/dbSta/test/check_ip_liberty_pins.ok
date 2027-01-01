@@ -6,24 +6,24 @@ check_ip lef_lib_supply_mismatch: PASS
 check_ip lef_lib_pins_match: PASS
 check_ip lef_lib_clock_arcs: PASS
 [WARNING CHK-0121] Pin lef_lib_pin_missing/Z missing from Liberty cell lef_lib_pin_missing
-[WARNING CHK-0123] Pin lef_lib_pin_missing/A has no timing arcs in Liberty cell lef_lib_pin_missing
+[WARNING CHK-0123] Pin lef_lib_pin_missing/A has no timing arcs in Liberty library check_ip_liberty_pins
 [ERROR CHK-0003] IP Check failed with 2 warnings
 check_ip lef_lib_pin_missing: FAIL
 [WARNING CHK-0120] LEF macro lef_lib_cell_missing missing Liberty cell
 [ERROR CHK-0003] IP Check failed with 1 warnings
 check_ip lef_lib_cell_missing: FAIL
 [WARNING CHK-0111] Pin lef_lib_direction_mismatch/A direction mismatch between LEF (input) and Liberty (output)
-[WARNING CHK-0123] Pin lef_lib_direction_mismatch/A has no timing arcs in Liberty cell lef_lib_direction_mismatch
+[WARNING CHK-0123] Pin lef_lib_direction_mismatch/A has no timing arcs in Liberty library check_ip_liberty_pins
 [ERROR CHK-0003] IP Check failed with 2 warnings
 check_ip lef_lib_direction_mismatch: FAIL
 [WARNING CHK-0122] Master lef_lib_area_mismatch area mismatch between LEF (1.000000) and Liberty (2.000000)
-[WARNING CHK-0123] Pin lef_lib_area_mismatch/A has no timing arcs in Liberty cell lef_lib_area_mismatch
+[WARNING CHK-0123] Pin lef_lib_area_mismatch/A has no timing arcs in Liberty library check_ip_liberty_pins
 [ERROR CHK-0003] IP Check failed with 2 warnings
 check_ip lef_lib_area_mismatch: FAIL
 [INFO CHK-0126] Skipping supply checks for lef_lib_no_timing in library check_ip_liberty_pins: no pg_pin data.
-[WARNING CHK-0123] Pin lef_lib_no_timing/A has no timing arcs in Liberty cell lef_lib_no_timing
-[WARNING CHK-0123] Pin lef_lib_no_timing/Z has no timing arcs in Liberty cell lef_lib_no_timing
-[WARNING CHK-0123] Pin lef_lib_no_timing/CK has no timing arcs in Liberty cell lef_lib_no_timing
+[WARNING CHK-0123] Pin lef_lib_no_timing/A has no timing arcs in Liberty library check_ip_liberty_pins
+[WARNING CHK-0123] Pin lef_lib_no_timing/Z has no timing arcs in Liberty library check_ip_liberty_pins
+[WARNING CHK-0123] Pin lef_lib_no_timing/CK has no timing arcs in Liberty library check_ip_liberty_pins
 [ERROR CHK-0003] IP Check failed with 3 warnings
 check_ip lef_lib_no_timing: FAIL
 [WARNING CHK-0124] LEF POWER pin lef_lib_voltage_only/VDD: pg_pin missing pg_type in Liberty library check_ip_liberty_pins.
@@ -38,3 +38,7 @@ check_ip lef_lib_voltage_only: FAIL
 [WARNING CHK-0124] LEF POWER pin lef_lib_supply_mismatch/VDDA: pg_pin missing pg_type in Liberty library check_ip_liberty_pins.
 [ERROR CHK-0003] IP Check failed with 5 warnings
 check_ip lef_lib_supply_mismatch: FAIL
+[WARNING STA-1111] cell check_ip_liberty_pins/lef_lib_clock_arcs CK -> A timing group setup not found in cell partial_timing/lef_lib_clock_arcs.
+[WARNING CHK-0123] Pin lef_lib_clock_arcs/A has no timing arcs in Liberty library partial_timing
+[ERROR CHK-0003] IP Check failed with 1 warnings
+check_ip lef_lib_clock_arcs: FAIL

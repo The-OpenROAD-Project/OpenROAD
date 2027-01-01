@@ -1000,8 +1000,8 @@ void IpChecker::checkLibertyPins(odb::dbMaster* master)
   }
 }
 
-// Every LEF signal pin has Liberty timing arcs. Missing cells and pins
-// are reported by checkLibertyPins.
+// Check timing arcs in each matching library. Leave missing cells and
+// pins to checkLibertyPins.
 void IpChecker::checkLibertyTimingArcs(odb::dbMaster* master)
 {
   if (sta_ == nullptr) {
@@ -1014,28 +1014,27 @@ void IpChecker::checkLibertyTimingArcs(odb::dbMaster* master)
   }
 
   const std::string master_name = master->getName();
-  const LibertyCell* liberty_cell = network->findLibertyCell(master_name);
-  if (liberty_cell == nullptr) {
-    return;
-  }
+  std::unique_ptr<LibertyLibraryIterator> libraries{
+      network->libertyLibraryIterator()};
+  const auto cells = findMatchingLibertyCells(*libraries, master_name);
+  for (const LibertyCell* cell : cells) {
+    for (odb::dbMTerm* mterm : master->getMTerms()) {
+      if (mterm->getSigType().isSupply()) {
+        continue;
+      }
 
-  for (odb::dbMTerm* mterm : master->getMTerms()) {
-    if (mterm->getSigType().isSupply()) {
-      continue;
-    }
+      const char* pin_name = mterm->getConstName();
+      LibertyPort* port = cell->findLibertyPort(pin_name);
+      if (port == nullptr || cell->hasTimingArcs(port)) {
+        continue;
+      }
 
-    LibertyPort* liberty_port = liberty_cell->findLibertyPort(mterm->getName());
-    if (liberty_port == nullptr) {
-      continue;
-    }
-
-    if (!liberty_cell->hasTimingArcs(liberty_port)) {
       logger_->warn(utl::CHK,
                     123,
-                    "Pin {}/{} has no timing arcs in Liberty cell {}",
+                    "Pin {}/{} has no timing arcs in Liberty library {}",
                     master_name,
-                    mterm->getName(),
-                    liberty_cell->name());
+                    pin_name,
+                    cell->libertyLibrary()->name());
       warning_count_++;
     }
   }

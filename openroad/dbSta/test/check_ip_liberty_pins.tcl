@@ -32,3 +32,7 @@ report_check_ip lef_lib_no_timing
 report_check_ip lef_lib_voltage_only
 read_liberty check_ip_liberty_pins.good.lib
 report_check_ip lef_lib_supply_mismatch
+
+# The second model keeps the CK-to-Z arc but lacks the setup check on A.
+read_liberty check_ip_liberty_pins.partial.lib
+report_check_ip lef_lib_clock_arcs
