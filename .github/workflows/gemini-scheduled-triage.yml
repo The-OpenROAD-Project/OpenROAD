@@ -1,7 +1,7 @@
 name: 📋 Gemini Scheduled Issue Triage
 on:
   schedule:
-    - cron: 0 * * * *  # Runs every hour
+    - cron: 0 * * * *
   push:
     branches:
       - master
@@ -24,7 +24,6 @@ defaults:
     shell: bash
 jobs:
   triage:
-    # Gemini triage runs only in the public repository.
     if: github.repository == 'The-OpenROAD-Project/OpenROAD'
     runs-on: ubuntu-latest
     timeout-minutes: 7
@@ -94,8 +93,7 @@ jobs:
           echo "issue_numbers=${ISSUE_NUMBERS}" >> "${GITHUB_OUTPUT}"
           ISSUE_COUNT="$(echo "${ISSUES}" | jq 'length')"
           echo "✅ Found ${ISSUE_COUNT} issue(s) to triage! 🎯"
-      # The Gemini action installs its own gemini-*.toml commands, so ours
-      # use distinct names to avoid being overwritten.
+      # Use openroad-* names so the Gemini action's gemini-*.toml commands do not overwrite them.
       - name: Checkout triage commands and scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -109,11 +107,7 @@ jobs:
         run: |-
           mkdir -p .gemini/commands
           cp .github/commands/openroad-*.toml .gemini/commands/
-      # Assignee candidates are best effort: these steps may fail without
-      # failing the job, and labeling then runs without assignments.
-      # Reading CODEOWNERS team membership needs the App's org-level
-      # "Members: read" permission. The token is read-only and never reaches
-      # the Gemini step.
+      # Best-effort assignee candidates; requires org "Members: read". Read-only token never reaches Gemini.
       - name: Mint candidates token
         id: candidates_token
         continue-on-error: true
@@ -126,7 +120,6 @@ jobs:
           permission-contents: read
           permission-issues: read
           permission-members: read
-      # Exports the masked table as ASSIGNEE_CANDIDATES.
       - name: Build assignee candidates
         id: build_candidates
         continue-on-error: true
@@ -141,15 +134,13 @@ jobs:
         id: gemini_issue_analysis
         if: |-
           ${{ steps.find_issues.outputs.issues_to_triage != '[]' }}
-        # A Gemini API call can stall without any output; failing here leaves
-        # the issues unlabeled, so the next hourly run retries them.
+        # Fail fast on stalled Gemini calls so the next hourly run retries.
         timeout-minutes: 5
         uses: google-github-actions/run-gemini-cli@v0  # ratchet:exclude
         env:
-          # The workspace holds only the checked-out commands and the
-          # action's settings; issue text arrives through env vars.
+          # Workspace holds only checked-out commands/settings; issue text stays in env vars.
           GEMINI_CLI_TRUST_WORKSPACE: 'true'
-          GITHUB_TOKEN: '' # Do not pass any auth token here since this runs on untrusted inputs
+          GITHUB_TOKEN: ''  # No auth token on untrusted inputs.
           ISSUES_TO_TRIAGE: ${{ steps.find_issues.outputs.issues_to_triage }}
           REPOSITORY: ${{ github.repository }}
           AVAILABLE_LABELS: ${{ steps.get_labels.outputs.available_labels }}
@@ -167,13 +158,9 @@ jobs:
           use_vertex_ai: ${{ vars.GOOGLE_GENAI_USE_VERTEXAI }}
           upload_artifacts: ${{ vars.UPLOAD_ARTIFACTS }}
           workflow_name: gemini-scheduled-triage
-          # Overriding default telemetry inputs because scheduled workflows lack an event payload
-          # We pass the dynamically generated list of batch issues to the issue number field
+          # Scheduled runs lack an event payload; pass batch issue numbers for telemetry.
           github_issue_number: ${{ steps.find_issues.outputs.issue_numbers }}
-          # In GitHub Actions the CLI passes shell commands only its own list
-          # of environment variables, so the prompt's `!{echo $VAR}` reads
-          # any other variable, such as ASSIGNEE_CANDIDATES, as empty unless
-          # it is allowed here.
+          # Allowlist ASSIGNEE_CANDIDATES so prompt !{echo $VAR} can read it.
           settings: |-
             {
               "model": {
@@ -214,8 +201,7 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      # Without the App token, labels are applied with GITHUB_TOKEN and
-      # assignment is skipped.
+      # Without the App token, fall back to GITHUB_TOKEN for labeling only.
       - name: Mint identity token
         id: mint_identity_token
         continue-on-error: true
@@ -243,15 +229,13 @@ jobs:
         env:
           AVAILABLE_LABELS: ${{ needs.triage.outputs.available_labels }}
           HAS_APP_TOKEN: ${{ steps.mint_identity_token.outputs.token != '' }}
-          # Gemini picks from the candidate table; without one, its assignee
-          # is not trusted and only labels are applied.
+          # Skip untrusted model assignee when candidate table was not built.
           CANDIDATES_BUILT: ${{ needs.triage.outputs.candidates_built }}
           ISSUE_NUMBERS: ${{ needs.triage.outputs.issue_numbers }}
           TRIAGED_ISSUES: ${{ needs.triage.outputs.triaged_issues }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # ratchet:actions/github-script@v9.0.0
         with:
-          # Use the provided token so that the "gemini-cli" is the actor in the
-          # log for what changed the labels.
+          # Prefer App token so gemini-cli is recorded as the actor.
           github-token: ${{ steps.mint_identity_token.outputs.token || secrets.GITHUB_TOKEN || github.token }}
           script: |-
             // Parse the available labels

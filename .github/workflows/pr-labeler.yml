@@ -1,8 +1,8 @@
-name: PR Size Labeler
+name: PR Labeler
 
 on:
   pull_request_target:
-    types: [opened, synchronize]
+    types: [opened, reopened, synchronize]
 
 jobs:
   label:
@@ -25,3 +25,21 @@ jobs:
           xl_label: 'size/XL'
           fail_if_xl: 'false'
           files_to_ignore: '*ok *.rules *.lock *pnpm-lock.yaml bazel/requirements*_lock*.txt docs/requirements.txt'
+  label-modules:
+    runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && 'self-hosted-ubuntu-26.04' || 'ubuntu-26.04' }}
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout module labeler script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+      - name: Label PR Modules
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # ratchet:actions/github-script@v9.0.0
+        with:
+          script: |-
+            const run = require('./.github/scripts/pr-module-labeler.js');
+            await run({github, context, core});

@@ -1,16 +1,10 @@
 #!/usr/bin/env bash
-# Outputs key-value pairs consumed by Bazel workspace stamping.
-# Keys prefixed with STABLE_ cause downstream rebuilds when their value changes.
-# Bazel runs this on every build, with or without --stamp.
+# Bazel workspace status script (STABLE_* keys invalidate downstream targets when changed).
 
-# OPENROAD_VERSION sets the version explicitly. Use it when the tree has no
-# git metadata, for example in a Docker build, because .dockerignore keeps
-# .git out of the build context.
+# OPENROAD_VERSION overrides git describe when .git is absent (e.g. Docker builds via .dockerignore).
 if [[ -n "${OPENROAD_VERSION:-}" ]]; then
   GIT_VERSION="${OPENROAD_VERSION}"
 elif git_prefix=$(git rev-parse --show-prefix 2>/dev/null) && [[ -z "$git_prefix" ]]; then
-  # --dirty marks a build of uncommitted changes, including a changed
-  # submodule such as openroad/sta.
   GIT_VERSION=$(git describe --tags --match '[0-9][0-9]Q[0-9]' --always --dirty \
     2>/dev/null || echo "unknown")
 else
@@ -18,8 +12,7 @@ else
 fi
 echo "STABLE_GIT_VERSION ${GIT_VERSION}"
 
-# Committer time of HEAD as a Unix timestamp, the SOURCE_DATE_EPOCH format.
-# //docs:man_pages stamps it into each page's footer date.
+# Unix timestamp (SOURCE_DATE_EPOCH format) used by //docs:man_pages footer dates.
 GIT_COMMIT_TIME=$(git log -1 --format=%ct 2>/dev/null || echo "")
 echo "STABLE_GIT_COMMIT_TIME ${GIT_COMMIT_TIME}"
 

@@ -8,8 +8,8 @@
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "openroad/upf/upf.h"
 #include "tst/db_fixture.h"
-#include "upf/upf.h"
 
 namespace upf {
 namespace {

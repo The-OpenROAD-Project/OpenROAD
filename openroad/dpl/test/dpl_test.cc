@@ -2367,6 +2367,99 @@ TEST_F(CheckPlacementTest, MirroredOrientEdgeSpacing)
   EXPECT_EQ(runCheck(/*check_fixed=*/false, /*check_placeable=*/true), "");
 }
 
+TEST_F(CheckPlacementTest, BackToBackEdgeSpacing)
+{
+  odb::dbTech* tech = db_->getTech();
+  odb::dbCellEdgeSpacing* rule = odb::dbCellEdgeSpacing::create(tech);
+  rule->setFirstEdgeType("ETYPE_LEFT_ONLY");
+  rule->setSecondEdgeType("ETYPE_LEFT_ONLY");
+  rule->setSpacing(3 * kSiteWidth);
+
+  odb::dbMaster* master = lib_->findMaster("INV_X1");
+  ASSERT_NE(master, nullptr);
+  master->setFrozen();
+  odb::dbMasterEdgeType* left_edge = odb::dbMasterEdgeType::create(master);
+  left_edge->setEdgeDir(odb::dbMasterEdgeType::LEFT);
+  left_edge->setEdgeType("ETYPE_LEFT_ONLY");
+
+  // The two LEFT edges are 2 sites apart but both point left, so they are
+  // back to back and the rule does not apply.
+  makeCell("INV_X1",
+           "u_left",
+           {kCoreX + 2 * kSiteWidth, kCoreY + kRowHeight},
+           odb::dbPlacementStatus::PLACED);
+  makeCell("INV_X1",
+           "u_right",
+           {kCoreX + 4 * kSiteWidth, kCoreY + kRowHeight},
+           odb::dbPlacementStatus::PLACED);
+  EXPECT_EQ(runCheck(/*check_fixed=*/false, /*check_placeable=*/true), "");
+}
+
+TEST_F(CheckPlacementTest, EdgeTypeRange)
+{
+  odb::dbCellEdgeSpacing* rule = odb::dbCellEdgeSpacing::create(db_->getTech());
+  rule->setFirstEdgeType("E");
+  rule->setSecondEdgeType("E");
+  rule->setSpacing(kSiteWidth);
+  // INV_X1 is 2 sites wide; its TOP edge type covers only the second site.
+  odb::dbMaster* master = lib_->findMaster("INV_X1");
+  ASSERT_NE(master, nullptr);
+  master->setFrozen();
+  odb::dbMasterEdgeType* edge = odb::dbMasterEdgeType::create(master);
+  edge->setEdgeDir(odb::dbMasterEdgeType::TOP);
+  edge->setEdgeType("E");
+  edge->setRangeBegin(kSiteWidth);
+  edge->setRangeEnd(2 * kSiteWidth);
+
+  std::shared_ptr<Padding> padding = std::make_shared<Padding>();
+  Grid grid(&logger_);
+  grid.setCore(block_->getCoreArea());
+  grid.examineRows(block_);
+  grid.initGrid(db_.get(), block_, padding, 0, 0);
+  PlacementDRC drc(&logger_, &grid, db_->getTech(), padding.get(), true);
+  Network net(&logger_);
+  net.setCore(block_->getCoreArea());
+  const Master* dpl_master = net.addMaster(master, &grid, &drc);
+
+  const std::vector<MasterEdge>& edges
+      = dpl_master->getEdges(odb::dbOrientType::R0);
+  ASSERT_EQ(edges.size(), 1);
+  EXPECT_EQ(edges[0].getBBox().xMin(), kSiteWidth);
+  EXPECT_EQ(edges[0].getBBox().xMax(), 2 * kSiteWidth);
+}
+
+TEST_F(CheckPlacementTest, EdgeSpacingExceptAbutted)
+{
+  odb::dbCellEdgeSpacing* rule = odb::dbCellEdgeSpacing::create(db_->getTech());
+  rule->setFirstEdgeType("E");
+  rule->setSecondEdgeType("E");
+  rule->setSpacing(2 * kSiteWidth);
+  rule->setExceptAbutted(true);
+  odb::dbMaster* master = lib_->findMaster("INV_X1");
+  ASSERT_NE(master, nullptr);
+  master->setFrozen();
+  for (const odb::dbMasterEdgeType::EdgeDir dir :
+       {odb::dbMasterEdgeType::LEFT, odb::dbMasterEdgeType::RIGHT}) {
+    odb::dbMasterEdgeType* edge = odb::dbMasterEdgeType::create(master);
+    edge->setEdgeDir(dir);
+    edge->setEdgeType("E");
+  }
+
+  // Abutted cells are allowed; a 1-site gap is not.
+  makeCell("INV_X1",
+           "u_left",
+           {kCoreX + 2 * kSiteWidth, kCoreY + kRowHeight},
+           odb::dbPlacementStatus::PLACED);
+  odb::dbInst* right = makeCell("INV_X1",
+                                "u_right",
+                                {kCoreX + 4 * kSiteWidth, kCoreY + kRowHeight},
+                                odb::dbPlacementStatus::PLACED);
+  EXPECT_EQ(runCheck(/*check_fixed=*/false, /*check_placeable=*/true), "");
+  right->setLocation(kCoreX + 5 * kSiteWidth, kCoreY + kRowHeight);
+  EXPECT_EQ(runCheck(/*check_fixed=*/false, /*check_placeable=*/true),
+            "DPL-0033");
+}
+
 class SmallDisplacementHopelessTest : public tst::Nangate45Fixture
 {
  protected:
@@ -3581,6 +3674,103 @@ TEST_F(HybridMultiRowTest, NonPatternMultiRowCellOnBandedHybridFloorplan)
     EXPECT_EQ((pt.y() / kShortHeight) % 2, 0)
         << "dbl landed on wrong-parity row y=" << pt.y();
   }
+}
+
+TEST_F(HybridMultiRowTest, PerSiteWindowSupplyCatchesHybridImbalance)
+{
+  // With max_displacement=(4, 2) and short_m_ width=4, box (4, 4) reaches
+  // 4 x-boxes (16 sites) x 3 y-boxes (6 rows = 3 short + 3 tall).
+  // Reachable short supply = 48 sites (48*2000 = 96000), while reachable
+  // aggregate supply = 48*5000 = 240000. Placing 16 short cells (64 sites =
+  // 128000) in box (4, 4) passes the aggregate check (53% util) yet exceeds
+  // reachable HYB_SHORT_SITE supply -> must throw DPL-1107.
+  for (int i = 0; i < 16; ++i) {
+    makeInst(block_,
+             short_m_,
+             ("over_s_" + std::to_string(i)).c_str(),
+             {
+                 .location = {16 * kSiteWidth, 4 * kPairHeight},
+                 .status = odb::dbPlacementStatus::PLACED,
+             });
+  }
+
+  Opendp dp(db_.get(), &logger_);
+  EXPECT_THROW(dp.detailedPlacement(/*max_displacement_x=*/4,
+                                    /*max_displacement_y=*/2,
+                                    /*report_file_name=*/"",
+                                    /*incremental=*/false,
+                                    /*use_diamond_legalizer=*/true),
+               std::runtime_error);
+}
+
+TEST_F(HybridMultiRowTest, PerSiteWindowSupplyAccountsForMultiRowPatternCells)
+{
+  // With max_displacement=(4, 2) and row4_m_ (width=8, height=2*kPairHeight),
+  // box (4, 4) reaches 5 x-boxes (20 sites) x 5 y-boxes (10 rows = 5 short +
+  // 5 tall): reachable short supply = 100 sites (200000), reachable aggregate
+  // supply = 500000.
+  // Placing 5 row4_m_ trays (80 short + 80 tall sites = 400000) plus 7 short
+  // cells (28 short sites = 56000) gives aggregate demand 456000 <= 500000
+  // and 1-row short demand 28 <= 100, yet combined short demand is 108 > 100
+  // -> must throw DPL-1107.
+  for (int i = 0; i < 5; ++i) {
+    makeInst(
+        block_,
+        row4_m_,
+        ("tray_" + std::to_string(i)).c_str(),
+        {
+            .location = {16 * kSiteWidth, (4 * kPairHeight) + kShortHeight},
+            .status = odb::dbPlacementStatus::PLACED,
+        });
+  }
+  for (int i = 0; i < 7; ++i) {
+    makeInst(block_,
+             short_m_,
+             ("s_" + std::to_string(i)).c_str(),
+             {
+                 .location = {16 * kSiteWidth, 4 * kPairHeight},
+                 .status = odb::dbPlacementStatus::PLACED,
+             });
+  }
+
+  Opendp dp(db_.get(), &logger_);
+  EXPECT_THROW(dp.detailedPlacement(/*max_displacement_x=*/4,
+                                    /*max_displacement_y=*/2,
+                                    /*report_file_name=*/"",
+                                    /*incremental=*/false,
+                                    /*use_diamond_legalizer=*/true),
+               std::runtime_error);
+}
+
+TEST_F(HybridMultiRowTest, PerSiteWindowSupplyCountsOnlyBottomRowWithoutPattern)
+{
+  // A four-row cell on the short site without a ROWPATTERN only needs the
+  // short site under its bottom row. 30 of them, legally placed in one window
+  // covering the core, use 120 of the 480 short sites; charging their whole
+  // height to the short site (1200000 > 960000) would throw DPL-1107.
+  odb::dbMaster* master = makePowerMaster("HYB_NO_PATTERN_4ROW",
+                                          short_site_,
+                                          4 * kSiteWidth,
+                                          2 * kPairHeight,
+                                          /*bot_vdd=*/false,
+                                          /*top_vdd=*/false);
+  for (int i = 0; i < 30; ++i) {
+    makeInst(
+        block_,
+        master,
+        ("no_pattern_" + std::to_string(i)).c_str(),
+        {
+            .location = {(i % 10) * 4 * kSiteWidth, (i / 10) * 2 * kPairHeight},
+            .status = odb::dbPlacementStatus::PLACED,
+        });
+  }
+
+  Opendp dp(db_.get(), &logger_);
+  EXPECT_NO_THROW(dp.detailedPlacement(/*max_displacement_x=*/kSites,
+                                       /*max_displacement_y=*/2 * kRowPairs,
+                                       /*report_file_name=*/"",
+                                       /*incremental=*/false,
+                                       /*use_diamond_legalizer=*/true));
 }
 
 TEST_F(CheckPlacementTest, CheckOneSiteGapIgnoresSelfOnGrid)

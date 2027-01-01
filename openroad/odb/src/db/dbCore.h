@@ -52,8 +52,12 @@ class dbMatrix;
 template <class T, const uint32_t P, const uint32_t S>
 class dbPagedVector;
 
-constexpr uint32_t kAllocBit = 0x80000000;
-constexpr uint32_t kOffsetMask = ~kAllocBit;
+// Widths of the offset and type fields of an object's header.
+constexpr uint32_t kOffsetBits = 23;
+constexpr uint32_t kTypeBits = 8;
+// dbNameObj is the last dbObjectType.
+static_assert(static_cast<uint32_t>(dbNameObj) < (1U << kTypeBits),
+              "dbObjectType must fit in the type field of the header");
 
 using GetObjTbl_t = dbObjectTable* (dbObject::*)(dbObjectType);
 
@@ -174,7 +178,7 @@ class _dbObject : public dbObject
   dbObjectType getType() const;
   ID getOID() const;
   utl::Logger* getLogger() const;
-  bool isValid() const { return offset_in_bytes_ & kAllocBit; };
+  bool isAllocated() const { return header_.allocated; }
 
   // Destroys obj and constructs a new T(args...) in its place, keeping the
   // allocation state and object id that its table assigned.
@@ -182,8 +186,19 @@ class _dbObject : public dbObject
   static void reconstruct(T* obj, Args&&... args);
 
  private:
-  // Set by the owning dbTable after construction.
-  uint32_t offset_in_bytes_ = 0;
+  // Set by the owning dbTable.  It is not persistent.
+  struct Header
+  {
+    // The object's distance from the start of its page.
+    uint32_t offset_in_bytes : kOffsetBits = 0;
+    // The dbObjectType of the object's table.
+    uint32_t type : kTypeBits = 0;
+    uint32_t allocated : 1 = 0;
+  };
+
+  void initHeader(uint32_t offset_in_bytes, dbObjectType type, bool allocated);
+
+  Header header_;
   ID oid_ = 0;  // cached object id (non-persistent)
 
   template <class T, uint32_t page_size>
@@ -194,11 +209,11 @@ template <class T, class... Args>
 void _dbObject::reconstruct(T* obj, Args&&... args)
 {
   const _dbObject* old = obj;
-  const uint32_t offset = old->offset_in_bytes_;
+  const Header header = old->header_;
   const ID oid = old->oid_;
   obj->~T();
   _dbObject* rebuilt = new (obj) T(std::forward<Args>(args)...);
-  rebuilt->offset_in_bytes_ = offset;
+  rebuilt->header_ = header;
   rebuilt->oid_ = oid;
 }
 
@@ -362,15 +377,23 @@ inline dbObject* _dbObject::getOwner() const
   return page->table_->owner_;
 }
 
+inline void _dbObject::initHeader(const uint32_t offset_in_bytes,
+                                  const dbObjectType type,
+                                  const bool allocated)
+{
+  header_.offset_in_bytes = offset_in_bytes;
+  header_.type = type;
+  header_.allocated = allocated;
+}
+
 inline dbObjectType _dbObject::getType() const
 {
-  dbObjectPage* page = getObjectPage();
-  return page->table_->type_;
+  return static_cast<dbObjectType>(header_.type);
 }
 
 inline dbObjectPage* _dbObject::getObjectPage() const
 {
-  uint32_t offset = (offset_in_bytes_ & kOffsetMask);
+  const uint32_t offset = header_.offset_in_bytes;
   char* base = (char*) this - offset;
   dbObjectPage* page = (dbObjectPage*) (base - sizeof(dbObjectPage));
   return page;

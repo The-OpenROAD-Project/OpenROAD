@@ -25,7 +25,7 @@
 
 set -eu
 
-# Runfiles path of clang-tidy, substituted by the genrule in BUILD.bazel.
+# Substituted by the genrule in BUILD.bazel.
 clang_tidy_rlocation='@CLANG_TIDY_RLOCATION@'
 
 runfiles="$0.runfiles"
@@ -34,8 +34,6 @@ if [ ! -d "${runfiles}" ]; then
 fi
 clang_tidy="${runfiles}/${clang_tidy_rlocation}"
 
-# Print the -resource-dir value from the params file of the first
-# --config <file> or --config=<file> after the "--" separator.
 find_resource_dir() {
   after_separator=false
   expect_file=false
@@ -62,7 +60,6 @@ find_resource_dir() {
     return 0
   fi
 
-  # The params file has one shell-quoted argument per line.
   expect_value=false
   while IFS= read -r line; do
     line=${line#\'}

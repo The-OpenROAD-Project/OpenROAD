@@ -78,6 +78,7 @@ fi
 
 if [ "$TEST_CHECK_METRICS" == "True" ]; then
     echo "Metrics:   $METRICS_FILE vs $TEST_NAME.metrics_limits"
+    TEST_NAME="$TEST_NAME" \
     METRICS_FILE="$METRICS_FILE" \
     METRICS_LIMITS_FILE="$TEST_NAME.metrics_limits" \
         "$OPENROAD_EXE" -no_splash -no_init -exit "$SCRIPT_DIR/check_metrics.tcl"

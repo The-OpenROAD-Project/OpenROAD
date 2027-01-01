@@ -316,7 +316,7 @@ std::ostream& operator<<(std::ostream& os, const drNet& n)
 std::ostream& operator<<(std::ostream& os, const frMarker& m)
 {
   return os << "MARKER: box " << m.getBBox() << " lNum " << m.getLayerNum()
-            << " constraint: " << m.getConstraint()->typeId();
+            << " violation: " << m.getViolationName();
 }
 
 }  // end namespace drt

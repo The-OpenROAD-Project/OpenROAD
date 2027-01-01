@@ -3,7 +3,7 @@
 
 %{
 #include "odb/db.h"
-#include "upf/upf.h"
+#include "openroad/upf/upf.h"
 #include "ord/OpenRoad.hh"
 
   namespace ord {
@@ -14,7 +14,7 @@
   using namespace upf;
 %}
 
-%include "../../Exception.i"
+%include "../Exception.i"
 
 
 %inline %{

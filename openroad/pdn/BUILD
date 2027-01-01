@@ -13,44 +13,47 @@ package(
 )
 
 cc_library(
-    name = "pdn",
+    name = "pdn_impl",
     srcs = [
         "src/PdnGen.cc",
         "src/connect.cpp",
-        "src/connect.h",
         "src/domain.cpp",
-        "src/domain.h",
         "src/grid.cpp",
-        "src/grid.h",
         "src/grid_component.cpp",
-        "src/grid_component.h",
         "src/polygon.cpp",
-        "src/polygon.h",
         "src/power_cells.cpp",
-        "src/power_cells.h",
         "src/renderer.cpp",
-        "src/renderer.h",
         "src/rings.cpp",
-        "src/rings.h",
         "src/shape.cpp",
-        "src/shape.h",
         "src/sroute.cpp",
-        "src/sroute.h",
         "src/straps.cpp",
-        "src/straps.h",
         "src/techlayer.cpp",
-        "src/techlayer.h",
         "src/via.cpp",
-        "src/via.h",
         "src/via_repair.cpp",
-        "src/via_repair.h",
     ],
     hdrs = [
         "include/pdn/PdnGen.hh",
+        "src/connect.h",
+        "src/domain.h",
+        "src/grid.h",
+        "src/grid_component.h",
+        "src/polygon.h",
+        "src/power_cells.h",
+        "src/renderer.h",
+        "src/rings.h",
+        "src/shape.h",
+        "src/sroute.h",
+        "src/straps.h",
+        "src/techlayer.h",
+        "src/via.h",
+        "src/via_repair.h",
     ],
     includes = [
         "include",
         "src",
+    ],
+    visibility = [
+        "//openroad/pdn:__subpackages__",
     ],
     deps = [
         "//openroad/odb/src/db",
@@ -58,6 +61,21 @@ cc_library(
         "//openroad/web:core",
         "@boost.geometry",
         "@boost.polygon",
+    ],
+)
+
+cc_library(
+    name = "pdn",
+    hdrs = [
+        "include/pdn/PdnGen.hh",
+    ],
+    includes = [
+        "include",
+    ],
+    deps = [
+        ":pdn_impl",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
     ],
 )
 

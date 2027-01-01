@@ -17,6 +17,7 @@ COMPULSORY_TESTS = [
     "bump_array_remove_single",
     "connect_by_abutment",
     "connect_by_abutment_with_single_pinnet",
+    "hier_net_connect",
     "make_bterm_pins_from_bumps",
     "make_bterm_pins_from_bumps_multiple_bumps",
     "make_bterm_pins_from_bumps_no_bump",
@@ -79,9 +80,6 @@ ALL_TESTS = COMPULSORY_TESTS
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "Nangate45/Nangate45.lef",
         "Nangate45/Nangate45.pdn.tcl",

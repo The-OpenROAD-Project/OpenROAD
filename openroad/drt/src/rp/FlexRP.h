@@ -36,12 +36,12 @@ class FlexRP
   // functions
   void prep_viaForbiddenThrough();
   void prep_minStepViasCheck();
-  std::set<const frConstraint*> getMinStepViolConstraints(
-      const odb::Rect& r1,
-      const odb::Rect& r2,
-      frLayerNum lNum,
-      bool checkLef58,
-      const odb::Rect* bridge);
+  bool hasMinStepViol(const odb::Rect& r1,
+                      const odb::Rect& r2,
+                      frLayerNum lNum,
+                      bool checkLef58,
+                      const odb::Rect* bridge,
+                      std::set<int>* violRuleIds = nullptr);
   void prep_viaForbiddenThrough_helper(const frLayerNum& lNum,
                                        const int& tableLayerIdx,
                                        const int& tableEntryIdx,

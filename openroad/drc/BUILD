@@ -9,8 +9,24 @@ package(
     features = ["layering_check"],
 )
 
-# The DRC engine (FlexGC). It works on drt's fr* database and must not
-# depend on detailed routing, pin access, track assignment, or rule prep.
+cc_library(
+    name = "owner_info",
+    hdrs = ["include/drc/OwnerInfo.h"],
+    includes = ["include"],
+    visibility = ["//openroad/drt:__subpackages__"],
+)
+
+# The kinds of design rule. drt's markers store them, so this target depends
+# on nothing else in drc or drt.
+cc_library(
+    name = "rule_type",
+    srcs = ["src/RuleType.cpp"],
+    hdrs = ["include/drc/RuleType.h"],
+    includes = ["include"],
+    visibility = ["//openroad/drt:__subpackages__"],
+)
+
+# FlexGC engine on drt's fr* DB; must not depend on routing/PA/TA/RP.
 cc_library(
     name = "engine",
     srcs = [
@@ -39,6 +55,8 @@ cc_library(
     includes = ["src"],
     visibility = ["//openroad/drt:__subpackages__"],
     deps = [
+        ":owner_info",
+        ":rule_type",
         "//openroad/drt:base_types",
         "//openroad/drt:db",
         "//openroad/odb/src/db",
@@ -48,8 +66,6 @@ cc_library(
     ],
 )
 
-# Full-design DRC built on the engine: tiles the design into GC workers,
-# collects their markers, and reports them to odb and to a file.
 cc_library(
     name = "check",
     srcs = ["src/gc/DRCCheck.cpp"],
@@ -59,6 +75,7 @@ cc_library(
     visibility = ["//openroad/drt:__subpackages__"],
     deps = [
         ":engine",
+        ":rule_type",
         "//openroad/drt:base_types",
         "//openroad/drt:db",
         "//openroad/odb/src/db",
@@ -68,6 +85,5 @@ cc_library(
     ],
 )
 
-# The engine logs under the DRT tool ID, so drt's messages.txt lists its
-# messages.
+# Logs under DRT tool ID; drt's messages.txt owns its messages.
 message_srcs(visibility = ["//openroad/drt:__pkg__"])

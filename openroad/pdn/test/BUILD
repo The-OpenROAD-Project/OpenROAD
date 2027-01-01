@@ -104,6 +104,8 @@ COMPULSORY_TESTS = [
     "macro_edge_connect_blocked",
     "macro_edge_connect_m5_m6",
     "macro_edge_connect_no_via",
+    "macro_edge_connect_split_port",
+    "macro_edge_connect_via_stack",
     "macros",
     "macros_add_twice",
     "macros_backside_pin_blocked",
@@ -215,9 +217,6 @@ ALL_TESTS = COMPULSORY_TESTS
 
 filegroup(
     name = "regression_resources",
-    # Dependencies could be specified more narrowly per test case,
-    # but at least it is not a glob of everything and there are
-    # per test glob patterns below.
     srcs = [
         "Nangate45/Nangate45.lef",
         "Nangate45/Nangate45.pdn.tcl",
@@ -284,6 +283,9 @@ filegroup(
         "nangate_bsg_black_parrot/floorplan_flipchip_nogrid.def",
         "nangate_bsg_black_parrot/floorplan_flipchip_short.def",
         "nangate_data/Nangate45.lef",
+        "nangate_edge_via_stack/edge_macros.lef",
+        "nangate_edge_via_stack/floorplan_single_port.def",
+        "nangate_edge_via_stack/floorplan_split_port.def",
         "nangate_existing/floorplan.def",
         "nangate_gcd/floorplan.def",
         "nangate_gcd/floorplan_obstructions.def",
@@ -479,12 +481,10 @@ cc_test(
         "cpp/TestPDNVia.cpp",
         "cpp/stubs.cpp",
     ],
-    # via.h is an internal header; disable layering_check for this test.
-    features = ["-layering_check"],
     deps = [
         "//:ord",
         "//openroad/odb/src/db",
-        "//openroad/pdn",
+        "//openroad/pdn:pdn_impl",
         "//openroad/tst",
         "//openroad/tst:physical_builder",
         "//openroad/utl",
@@ -500,12 +500,10 @@ cc_test(
         "cpp/TestPDNConnect.cpp",
         "cpp/stubs.cpp",
     ],
-    # connect.h is an internal header; disable layering_check for this test.
-    features = ["-layering_check"],
     deps = [
         "//:ord",
         "//openroad/odb/src/db",
-        "//openroad/pdn",
+        "//openroad/pdn:pdn_impl",
         "//openroad/tst",
         "//openroad/tst:db_fixture",
         "//openroad/tst:physical_builder",
@@ -523,12 +521,10 @@ cc_test(
         "cpp/TestPDNTechLayer.cpp",
         "cpp/stubs.cpp",
     ],
-    # techlayer.h is an internal header.
-    features = ["-layering_check"],
     deps = [
         "//:ord",
         "//openroad/odb/src/db",
-        "//openroad/pdn",
+        "//openroad/pdn:pdn_impl",
         "//openroad/tst",
         "//openroad/tst:physical_builder",
         "//openroad/utl",
@@ -545,13 +541,13 @@ cc_test(
         "cpp/stubs.cpp",
     ],
     data = ["cpp/wrong_direction_spacing.lef"],
-    # shape.h, grid.h, domain.h, grid_component.h are internal headers.
-    features = ["-layering_check"],
     deps = [
         "//:ord",
         "//openroad/odb/src/db",
-        "//openroad/pdn",
+        "//openroad/odb/src/lefin",
+        "//openroad/pdn:pdn_impl",
         "//openroad/tst",
+        "//openroad/tst:db_fixture",
         "//openroad/tst:physical_builder",
         "//openroad/utl",
         "@googletest//:gtest",
@@ -566,12 +562,10 @@ cc_test(
         "cpp/TestPDNDomain.cpp",
         "cpp/stubs.cpp",
     ],
-    # domain.h is an internal header.
-    features = ["-layering_check"],
     deps = [
         "//:ord",
         "//openroad/odb/src/db",
-        "//openroad/pdn",
+        "//openroad/pdn:pdn_impl",
         "//openroad/tst",
         "//openroad/tst:physical_builder",
         "//openroad/utl",
@@ -587,12 +581,10 @@ cc_test(
         "cpp/TestPDNPolygon.cpp",
         "cpp/stubs.cpp",
     ],
-    # polygon.h is an internal header.
-    features = ["-layering_check"],
     deps = [
         "//:ord",
         "//openroad/odb/src/db",
-        "//openroad/pdn",
+        "//openroad/pdn:pdn_impl",
         "//openroad/tst",
         "//openroad/tst:physical_builder",
         "//openroad/utl",
@@ -608,12 +600,10 @@ cc_test(
         "cpp/TestPDNGridComponent.cpp",
         "cpp/stubs.cpp",
     ],
-    # grid_component.h is an internal header.
-    features = ["-layering_check"],
     deps = [
         "//:ord",
         "//openroad/odb/src/db",
-        "//openroad/pdn",
+        "//openroad/pdn:pdn_impl",
         "//openroad/tst",
         "//openroad/tst:physical_builder",
         "//openroad/utl",

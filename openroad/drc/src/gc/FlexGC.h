@@ -11,6 +11,7 @@
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frMarker.h"
 #include "db/tech/frTechObject.h"
+#include "drc/RuleType.h"
 #include "drcBaseTypes.h"
 #include "drt-global.h"
 #include "drt_compat.h"
@@ -68,7 +69,7 @@ class FlexGCWorker
   void updateDRNet(drNet* net);
   // used in rp_prep
   void checkMinStep(gcPin* pin);
-  void checkLef58MinStep(gcPin* pin);
+  std::set<int> checkLef58MinStep(gcPin* pin);
   void updateGCWorker();
 
  private:
@@ -79,12 +80,13 @@ struct MarkerId
 {
   odb::Rect box;
   frLayerNum lNum;
-  frConstraint* con;
+  RuleType type;
+  int rule_id;
   frOrderedIdSet<frBlockObject*> srcs;
   bool operator<(const MarkerId& rhs) const
   {
-    return std::tie(box, lNum, con, srcs)
-           < std::tie(rhs.box, rhs.lNum, rhs.con, rhs.srcs);
+    return std::tie(box, lNum, type, rule_id, srcs)
+           < std::tie(rhs.box, rhs.lNum, rhs.type, rhs.rule_id, rhs.srcs);
   }
 };
 }  // namespace drc

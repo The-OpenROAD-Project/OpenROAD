@@ -5,17 +5,18 @@
 
 #include <memory>
 #include <set>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
 
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frFig.h"
+#include "drc/RuleType.h"
 #include "frBaseTypes.h"
 #include "odb/dbTransform.h"
 
 namespace drt {
-class frConstraint;
 class frMarker : public frFig
 {
  public:
@@ -23,7 +24,9 @@ class frMarker : public frFig
   frMarker() = default;
   frMarker& operator=(const frMarker&) = default;
   frMarker(const frMarker& in)
-      : constraint_(in.constraint_),
+      : type_(in.type_),
+        rule_id_(in.rule_id_),
+        is_recheck_(in.is_recheck_),
         bbox_(in.bbox_),
         layerNum_(in.layerNum_),
         srcs_(in.srcs_),
@@ -34,7 +37,12 @@ class frMarker : public frFig
   {
   }
   // setters
-  void setConstraint(frConstraint* constraintIn) { constraint_ = constraintIn; }
+  void setType(const drc::RuleType type) { type_ = type; }
+  // An id of the violated rule that only drc sets and interprets; drt
+  // copies it but never reads it. -1 if none, as on markers drt makes.
+  void setRuleId(const int rule_id) { rule_id_ = rule_id; }
+  // Marks a request for DR to check the region again.
+  void setRecheck(const bool is_recheck) { is_recheck_ = is_recheck; }
 
   void setBBox(const odb::Rect& bboxIn) { bbox_ = bboxIn; }
 
@@ -96,7 +104,16 @@ class frMarker : public frFig
     return victims_;
   }
 
-  frConstraint* getConstraint() const { return constraint_; }
+  drc::RuleType getType() const { return type_; }
+  int getRuleId() const { return rule_id_; }
+  bool isRecheck() const { return is_recheck_; }
+  // Whether the marker names a violated rule or is a recheck request.
+  bool hasRule() const { return type_ != drc::RuleType::kNone || is_recheck_; }
+  // The name reports use for the marker.
+  std::string_view getViolationName() const
+  {
+    return is_recheck_ ? "Recheck" : drc::getRuleTypeName(type_);
+  }
 
   bool hasDir() const { return vioHasDir_; }
 
@@ -115,7 +132,9 @@ class frMarker : public frFig
   int getIndexInOwner() const { return index_in_owner_; }
 
  private:
-  frConstraint* constraint_{nullptr};
+  drc::RuleType type_{drc::RuleType::kNone};
+  int rule_id_{-1};
+  bool is_recheck_{false};
   odb::Rect bbox_;
   frLayerNum layerNum_{0};
   frOrderedIdSet<frBlockObject*> srcs_;

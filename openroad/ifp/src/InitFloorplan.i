@@ -103,14 +103,18 @@ void make_die_util(ord::Design* design,
                   int core_space_bottom,
                   int core_space_top,
                   int core_space_left,
-                  int core_space_right)
+                  int core_space_right,
+                  odb::dbSite* base_site,
+                  ifp::RowParity row_parity)
 {
   design->getFloorplan().makeDieUtilization(util, 
                                             aspect_ratio, 
                                             core_space_bottom,
                                             core_space_top,
                                             core_space_left,
-                                            core_space_right);
+                                            core_space_right,
+                                            base_site,
+                                            row_parity);
 }
 
 void
