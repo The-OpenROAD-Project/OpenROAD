@@ -171,9 +171,11 @@ class InsertBufferHierNetTest : public testing::Test
   }
 
   // Every pin of a signal net is on a hierarchical net of its own module,
-  // and that net has the signal net as its flat net.
-  void expectHierNetOnEveryPin() const
+  // and that net has the signal net as its flat net.  The consistency check
+  // of each net reports a violation as a warning.
+  void expectHierNetOnEveryPin()
   {
+    const int warnings_before = design_.getLogger()->getWarningCount();
     for (dbNet* net : block_->getNets()) {
       if (net->getSigType().isSupply()) {
         continue;
@@ -194,6 +196,7 @@ class InsertBufferHierNetTest : public testing::Test
       }
       net->checkSanityModNetConsistency();
     }
+    EXPECT_EQ(design_.getLogger()->getWarningCount(), warnings_before);
   }
 
   // The net of `moved` is new, and `moved` and `buffer_pin` are on its
