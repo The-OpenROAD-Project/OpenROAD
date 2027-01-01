@@ -1795,10 +1795,10 @@ void dbInsertBuffer::createNewFlatAndHierNets(
   // net joins it.
   new_mod_net_ = nullptr;
   if (block_->getDb()->hasHierarchy()) {
-    dlogCreatingNewHierNet(block_->getBaseName(new_flat_net_->getConstName()));
-    new_mod_net_ = dbModNet::create(
-        target_module_ != nullptr ? target_module_ : block_->getTopModule(),
-        new_flat_net_);
+    dbModule* module
+        = target_module_ != nullptr ? target_module_ : block_->getTopModule();
+    dlogCreatingNewHierNet(module, new_flat_net_);
+    new_mod_net_ = dbModNet::create(module, new_flat_net_);
   }
 }
 
@@ -2038,16 +2038,17 @@ void dbInsertBuffer::dlogDumpNets(const odb::PtrSet<dbNet>& other_dbnets) const
   }
 }
 
-void dbInsertBuffer::dlogCreatingNewHierNet(const char* base_name) const
+void dbInsertBuffer::dlogCreatingNewHierNet(const dbModule* module,
+                                            const dbNet* flat_net) const
 {
   debugPrint(logger_,
              utl::ODB,
              "insert_buffer",
              1,
-             "BeforeLoads: Creating new hierarchical net "
-             "(dbModNet) with base name '{}' in module '{}'",
-             base_name,
-             target_module_->getName());
+             "Creating new hierarchical net (dbModNet) with base name '{}' "
+             "in module '{}'",
+             block_->getBaseName(flat_net->getConstName()),
+             module->getName());
 }
 
 void dbInsertBuffer::dlogConnectedBufferInputFlat() const

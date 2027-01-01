@@ -263,7 +263,8 @@ class dbInsertBuffer
   void dlogDifferentDbNet(const dbNet* net) const;
   void dlogLCAModule(const dbModule* target_module) const;
   void dlogDumpNets(const odb::PtrSet<dbNet>& other_dbnets) const;
-  void dlogCreatingNewHierNet(const char* base_name) const;
+  void dlogCreatingNewHierNet(const dbModule* module,
+                              const dbNet* flat_net) const;
   void dlogConnectedBufferInputFlat() const;
   void dlogConnectedBufferInputHier(const dbModNet* orig_mod_net) const;
   void dlogConnectedBufferInputViaHierConnect(const dbObject* drvr_term) const;

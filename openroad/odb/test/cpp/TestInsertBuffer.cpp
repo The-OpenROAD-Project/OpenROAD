@@ -12,6 +12,7 @@
 #include "odb/geom.h"
 #include "tst/db_fixture.h"
 #include "tst/loaded_design.h"
+#include "utl/Logger.h"
 
 namespace odb {
 namespace {
@@ -344,6 +345,20 @@ TEST_F(InsertBufferHierNetTest, AfterDriverThatIsAnInputPort)
   EXPECT_EQ(port_mod_net->findRelatedNet(), port_net);
   EXPECT_EQ(buffer->findITerm("A")->getModNet(), port_mod_net);
   EXPECT_EQ(buffer->findITerm("Z")->getNet(), original_net);
+  expectHierNetOnEveryPin();
+}
+
+TEST_F(InsertBufferHierNetTest, PortsWithDebugLoggingOn)
+{
+  design_.getLogger()->setDebugLevel(utl::ODB, "insert_buffer", 1);
+  dbBTerm* input = block_->findBTerm("a");
+  dbBTerm* output = block_->findBTerm("y");
+
+  ASSERT_NE(input->getNet()->insertBufferAfterDriver(input, buffer_master_),
+            nullptr);
+  ASSERT_NE(output->getNet()->insertBufferBeforeLoad(output, buffer_master_),
+            nullptr);
+
   expectHierNetOnEveryPin();
 }
 

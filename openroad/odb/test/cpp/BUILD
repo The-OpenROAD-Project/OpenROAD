@@ -195,6 +195,7 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/tst:db_fixture",
         "//openroad/tst:loaded_design",
+        "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
