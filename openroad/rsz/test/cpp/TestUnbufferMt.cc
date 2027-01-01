@@ -5,8 +5,10 @@
 // prepareInputs() estimates, the candidate generate() offers, and the buffer
 // apply() removes.
 
+#include <array>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "DelayEstimator.hh"
@@ -21,8 +23,13 @@
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "rsz/Resizer.hh"
+#include "sta/Delay.hh"
+#include "sta/Graph.hh"
+#include "sta/MinMax.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
+#include "sta/Sdc.hh"
+#include "sta/Transition.hh"
 
 namespace rsz {
 namespace {
@@ -55,6 +62,23 @@ class TestUnbufferMt : public TestResizerMt
   {
     return UnbufferMtGenerator(
         makeGeneratorContext(resizer_, committer, run_config_, policy_config_));
+  }
+
+  void connectInputA(const char* inst_name, odb::dbNet* net)
+  {
+    odb::dbITerm* iterm = block_->findInst(inst_name)->findITerm("A");
+    iterm->disconnect();
+    iterm->connect(net);
+  }
+
+  std::optional<float> estimatePathPre1Gain()
+  {
+    MoveCommitter committer(resizer_);
+    UnbufferMtGenerator generator = makeGenerator(committer);
+    Target target = makeTarget("path_out", "path_pre1", "Z");
+    EXPECT_TRUE(generator.isApplicable(target));
+    generator.prepareInputs(target);
+    return target.unbuffer_gain;
   }
 
   const OptimizerRunConfig run_config_;
@@ -182,6 +206,119 @@ TEST_F(TestUnbufferMt, RebufferMtCandidateReportsInsertedBuffersAsTouched)
         result.touched_instances[i], reason));
     EXPECT_EQ(reason, "it was from rebuffering");
   }
+}
+
+TEST_F(TestUnbufferMt, PrepareInputsAllowsUnbufferingWithViolatingSibling)
+{
+  // Attach sibling load2 onto path_n0 and make both path_out and out2 violate.
+  // Removing BUF_X16 (path_pre1) shrinks path_n0 load cap so load2 does not
+  // degrade and removal must be allowed.
+  connectInputA("load2", block_->findNet("path_n0"));
+  ep_.estimateWireParasitics();
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  for (const char* port : {"path_out", "out2"}) {
+    sta_->setOutputDelay(db_network_->findPin(port),
+                         sta::RiseFallBoth::riseFall(),
+                         sdc->findClock("clk"),
+                         sta::RiseFall::rise(),
+                         nullptr,
+                         false,
+                         false,
+                         sta::MinMaxAll::all(),
+                         false,
+                         900e-12,
+                         sdc);
+  }
+  resizer_.updateParasiticsAndTiming();
+
+  ASSERT_LT(sta::delayAsFloat(sta_->slack(findEndpointVertex("path_out"),
+                                          resizer_.maxAnalysisMode())),
+            0.0f);
+  ASSERT_LT(sta::delayAsFloat(sta_->slack(findEndpointVertex("out2"),
+                                          resizer_.maxAnalysisMode())),
+            0.0f);
+
+  const std::optional<float> gain = estimatePathPre1Gain();
+  ASSERT_TRUE(gain.has_value());
+  EXPECT_GT(*gain, 0.0f);
+
+  // The same violating sibling must be rejected when degradation is positive.
+  const std::array<sta::Slew, sta::RiseFall::index_count> slew{
+      10e-12f,
+      10e-12f,
+  };
+  const UnbufferSlackParams params{
+      .buffer_output_pin = nullptr,
+      .upstream_driver_pin = nullptr,
+      .buffer_input_pin = nullptr,
+      .buffer_instance = db_network_->findInstance("path_pre1"),
+      .buffer_path = nullptr,
+      .upstream_path = nullptr,
+      .buffer_cell = nullptr,
+      .setup_slack_margin = 0.0f,
+      .scene = sta_->cmdScene(),
+  };
+  EXPECT_FALSE(
+      resizer_.estimateInputSlewImpact(db_network_->findInstance("load2"),
+                                       sta_->cmdScene(),
+                                       sta::MinMax::max(),
+                                       slew,
+                                       slew,
+                                       /*delay_adjust=*/1e-12f,
+                                       params,
+                                       /*accept_if_slack_improves=*/false));
+}
+
+TEST_F(TestUnbufferMt, PrepareInputsRejectsDegradingViolatingSidePin)
+{
+  // Downsize path_pre1 to BUF_X1 and place BUF_X16 load1 on path_n1 so removing
+  // path_pre1 increases path_n0 load cap (upstream_delay_delta > 0).
+  block_->findInst("path_pre1")->swapMaster(db_->findMaster("BUF_X1"));
+  connectInputA("load1", block_->findNet("path_n1"));
+
+  odb::dbInst* side_ff
+      = odb::dbInst::create(block_, db_->findMaster("DFF_X1"), "side_ff");
+  side_ff->setLocation(3000, 3000);
+  side_ff->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  odb::dbNet* ff_q_net = odb::dbNet::create(block_, "side_ff_q");
+  connectInputA("load2", ff_q_net);
+  side_ff->findITerm("CK")->connect(block_->findNet("clk"));
+  side_ff->findITerm("D")->connect(block_->findNet("path_n0"));
+  side_ff->findITerm("Q")->connect(ff_q_net);
+  ep_.estimateWireParasitics();
+  resizer_.updateParasiticsAndTiming();
+
+  // Baseline: when side_ff/D has positive slack, removing path_pre1 is allowed.
+  const sta::Pin* side_d = db_network_->findPin("side_ff/D");
+  ASSERT_GT(sta::delayAsFloat(sta_->slack(sta_->graph()->pinLoadVertex(side_d),
+                                          resizer_.maxAnalysisMode())),
+            0.0f);
+  ASSERT_TRUE(estimatePathPre1Gain().has_value());
+
+  // Make side_ff/D deeply violating (< -0.5ns, so a small upstream_delay_delta
+  // is well within the old 10% ratio tolerance) while side_ff/Q stays positive.
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta_->setInputDelay(db_network_->findPin("path_in"),
+                      sta::RiseFallBoth::riseFall(),
+                      sdc->findClock("clk"),
+                      sta::RiseFall::rise(),
+                      nullptr,
+                      false,
+                      false,
+                      sta::MinMaxAll::all(),
+                      false,
+                      2.0e-9,
+                      sdc);
+  resizer_.updateParasiticsAndTiming();
+
+  ASSERT_LT(sta::delayAsFloat(sta_->slack(sta_->graph()->pinLoadVertex(side_d),
+                                          resizer_.maxAnalysisMode())),
+            -0.5e-9f);
+  ASSERT_GT(sta::delayAsFloat(sta_->slack(
+                sta_->graph()->pinDrvrVertex(db_network_->findPin("side_ff/Q")),
+                resizer_.maxAnalysisMode())),
+            0.0f);
+  EXPECT_FALSE(estimatePathPre1Gain().has_value());
 }
 
 }  // namespace rsz
