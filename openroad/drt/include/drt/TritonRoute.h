@@ -212,6 +212,8 @@ class TritonRoute : public PinAccessService, public DetailedRouteService
   bool detailed_route_distributed_{false};
   stt::SteinerTreeBuilder* stt_builder_{nullptr};
   int num_drvs_{-1};
+  // detailed_route calls so far in this session.
+  int num_dr_runs_{0};
   dst::Distributed* dist_{nullptr};
   bool distributed_{false};
   std::string dist_ip_;
