@@ -1302,10 +1302,10 @@ TEST_F(TestHconn, OdbConnectWithoutHierarchyIsFlat)
   EXPECT_EQ(block_->getTopModule()->getModNets().size(), mod_nets_before);
 }
 
-TEST_F(TestHconn, OdbConnectInOneModuleMakesNoHierNet)
+TEST_F(TestHconn, OdbConnectInOneModuleJoinsTheHierNet)
 {
-  // A driver and a load in one module, neither on a hierarchical net: the
-  // flat net connects them and no hierarchical net is made.
+  // A driver and a load in one module.  The net of the driver has its
+  // hierarchical net in that module, and the load joins both.
   dbMaster* inv = lib_->findMaster("INV_X1");
   dbInst* source = dbInst::create(
       block_, inv, "inv1_mod_inst/local_source", false, inv1_mod_master_);
@@ -1314,14 +1314,16 @@ TEST_F(TestHconn, OdbConnectInOneModuleMakesNoHierNet)
   dbITerm* source_pin = source->findITerm("ZN");
   dbITerm* load_pin = load->findITerm("A");
   dbNet* flat_net = dbNet::create(block_, "inv1_mod_inst/local_net");
+  dbModNet* hier_net = dbModNet::create(inv1_mod_master_, flat_net);
   source_pin->connect(flat_net);
+  ASSERT_EQ(source_pin->getModNet(), hier_net);
 
   const int mod_nets_before = inv1_mod_master_->getModNets().size();
   flat_net->hierarchicalConnect(source_pin, load_pin, "local_net");
 
   EXPECT_EQ(load_pin->getNet(), flat_net);
-  EXPECT_EQ(source_pin->getModNet(), nullptr);
-  EXPECT_EQ(load_pin->getModNet(), nullptr);
+  EXPECT_EQ(source_pin->getModNet(), hier_net);
+  EXPECT_EQ(load_pin->getModNet(), hier_net);
   EXPECT_EQ(inv1_mod_master_->getModNets().size(), mod_nets_before);
   const int warning_count = getLogger()->getWarningCount();
   flat_net->checkSanityModNetConsistency();

@@ -102,6 +102,10 @@ TEST_F(TestInsertBuffer, AfterDriver_Case1)
   dbITerm* drvr_a = drvr_inst->findITerm("A");
   ASSERT_TRUE(drvr_a);
   drvr_a->connect(in_net);
+  dbModNet* top_in_net = dbModNet::create(block_->getTopModule(), "in");
+  ASSERT_TRUE(top_in_net);
+  in_bterm->connect(top_in_net);
+  drvr_a->connect(top_in_net);
 
   dbITerm* drvr_z = drvr_inst->findITerm("Z");
   ASSERT_TRUE(drvr_z);

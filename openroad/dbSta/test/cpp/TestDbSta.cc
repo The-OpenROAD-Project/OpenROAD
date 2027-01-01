@@ -717,6 +717,14 @@ TEST_F(TestDbSta, DriverInputPortAcrossNetlistEdits)
       = odb::dbInst::create(block_, db_->findMaster("BUF_X1"), "bnew");
   bnew->findITerm("A")->connect(in3_net);
   bnew->findITerm("Z")->connect(nfan_net);
+  // Each new net has its hierarchical net in the top module.
+  odb::dbModNet* in3_hier_net
+      = odb::dbModNet::create(block_->getTopModule(), "in3");
+  new_bt->connect(in3_hier_net);
+  bnew->findITerm("A")->connect(in3_hier_net);
+  odb::dbModNet* nfan_hier_net
+      = odb::dbModNet::create(block_->getTopModule(), "nfan");
+  bnew->findITerm("Z")->connect(nfan_hier_net);
 
   PinSet clk2_pins(db_network_);
   clk2_pins.insert(db_network_->dbToSta(new_bt));
