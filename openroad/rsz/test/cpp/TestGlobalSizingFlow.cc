@@ -4,16 +4,27 @@
 // repair_timing -setup -phases GLOBAL_SIZING on placed designs, with the
 // set_global_sizing_config options.
 
+#include <algorithm>
 #include <cstddef>
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "RszDesignFixture.hh"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "lr/DualMultipliers.hh"
+#include "lr/LrState.hh"
 #include "odb/db.h"
+#include "sta/Delay.hh"
+#include "sta/Fuzzy.hh"
+#include "sta/Graph.hh"
+#include "sta/GraphClass.hh"
+#include "sta/Scene.hh"
+#include "sta/Transition.hh"
 #include "utl/Logger.h"
+#include "utl/ThreadPool.h"
 
 namespace rsz {
 namespace {
@@ -151,6 +162,92 @@ TEST_F(GlobalSizingFlowTest, InvalidIterationCountIsAnError)
   loadGcd(0.3);
   odb::dbIntProperty::create(block_, "gs_max_iterations", 0);
   EXPECT_THROW(repairSetup({.phases = "GLOBAL_SIZING"}), std::runtime_error);
+}
+
+TEST_F(GlobalSizingFlowTest, MultiThreadedMatchesSingleThreaded)
+{
+  loadGcd(0.3);
+  ASSERT_GE(sta_->graph()->vertexCount(),
+            static_cast<int>(LrState::kMinParallelVertices));
+
+  odb::dbDatabase::beginEco(block_);
+  sta_->setThreadCount(1);
+  repairSetup({.phases = "GLOBAL_SIZING"});
+  const CellUsage single_cells = cellUsage();
+  const float single_tns = tns();
+  odb::dbDatabase::undoEco(block_);
+
+  sta_->setThreadCount(4);
+  estimatePlacement();
+  repairSetup({.phases = "GLOBAL_SIZING"});
+  EXPECT_EQ(cellUsage(), single_cells);
+  EXPECT_FLOAT_EQ(tns(), single_tns);
+}
+
+TEST_F(GlobalSizingFlowTest, MultiSceneTimingCacheMatchesOpenSta)
+{
+  loadNangate45FastSlow();
+  readDefDesign("gcd_nangate45_placed.def");
+  makeClock("clk", 0.3);
+  estimatePlacement();
+  sta_->findRequireds();
+
+  LrState state;
+  state.sta = sta_.get();
+  state.network = network_;
+  state.graph = sta_->graph();
+  state.setup_slack_margin = 20e-12f;
+  state.allocate();
+  ASSERT_EQ(state.scene_queries.size(), 2);
+  ASSERT_GE(sta_->graph()->vertexCount(),
+            static_cast<int>(LrState::kMinParallelVertices));
+  state.refreshTimingCache();
+  ASSERT_TRUE(state.hasTimingCache());
+
+  // Parallel refreshTimingCache and updateLambdaSharmaArcSlack match serial.
+  utl::ThreadPool pool(4);
+  const std::vector<float> serial_arrivals = state.cached_arrivals;
+  const std::vector<float> serial_requireds = state.cached_requireds;
+  const std::vector<float> serial_slacks = state.cached_vertex_slacks;
+  state.refreshTimingCache(&pool);
+  EXPECT_EQ(state.cached_arrivals, serial_arrivals);
+  EXPECT_EQ(state.cached_requireds, serial_requireds);
+  EXPECT_EQ(state.cached_vertex_slacks, serial_slacks);
+
+  std::ranges::fill(state.lambda, 1.0f);
+  updateLambdaSharmaArcSlack(state, /*power_phase=*/false, nullptr);
+  const std::vector<float> serial_lambda = state.lambda;
+  std::ranges::fill(state.lambda, 1.0f);
+  updateLambdaSharmaArcSlack(state, /*power_phase=*/false, &pool);
+  EXPECT_EQ(state.lambda, serial_lambda);
+
+  sta::VertexIterator vit(state.graph);
+  while (vit.hasNext()) {
+    sta::Vertex* v = vit.next();
+    const sta::VertexId vid = state.graph->id(v);
+    for (size_t scene_idx = 0; scene_idx < state.scene_queries.size();
+         ++scene_idx) {
+      const sta::SceneSeq& scenes = state.scene_queries[scene_idx].scenes;
+      for (const sta::RiseFall* rf : {
+               sta::RiseFall::rise(),
+               sta::RiseFall::fall(),
+               static_cast<const sta::RiseFall*>(nullptr),
+           }) {
+        const sta::RiseFallBoth* rfb = rf != nullptr
+                                           ? rf->asRiseFallBoth()
+                                           : sta::RiseFallBoth::riseFall();
+        EXPECT_EQ(state.cachedArrival(vid, scene_idx, rf),
+                  sta::delayAsFloat(sta_->arrival(v, rfb, scenes, state.max)));
+        EXPECT_EQ(state.cachedRequired(vid, scene_idx, rf),
+                  sta::delayAsFloat(sta_->required(v, rfb, scenes, state.max)));
+      }
+    }
+    const float raw_slack = sta::delayAsFloat(sta_->slack(v, state.max));
+    const float expected_slack = sta::fuzzyInf(raw_slack)
+                                     ? raw_slack
+                                     : raw_slack - state.setup_slack_margin;
+    EXPECT_EQ(state.cached_vertex_slacks[vid], expected_slack);
+  }
 }
 
 }  // namespace

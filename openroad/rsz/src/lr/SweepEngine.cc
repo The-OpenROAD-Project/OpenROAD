@@ -414,7 +414,11 @@ SweepEngine::Stats SweepEngine::sweep(LrState& state,
                                       const float timing_weight,
                                       const bool power_phase)
 {
-  const std::vector<float> vertex_slack = captureVertexSlacks(state);
+  std::vector<float> fallback_vertex_slack;
+  const std::vector<float>& vertex_slack
+      = state.hasTimingCache()
+            ? state.cached_vertex_slacks
+            : (fallback_vertex_slack = captureVertexSlacks(state));
   const float eff_wns = sta::delayAsFloat(state.sta->worstSlack(state.max))
                         - state.setup_slack_margin;
   // Local-negative-slack veto tolerance (Flach et al., TCAD 2014, Eq. 14).
@@ -446,29 +450,27 @@ SweepEngine::Stats SweepEngine::sweep(LrState& state,
 
   sta::ArcDelayCalc* const src = state.sta->arcDelayCalc();
   std::vector<LrSubproblem::GateDecision> decisions(snapshots.size());
-  const size_t n = snapshots.size();
-  const size_t threads = thread_pool_->threadCount();
-  if (threads == 0 || n == 0) {
-    for (size_t i = 0; i < n; ++i) {
-      decisions[i]
-          = subproblem_.evaluateSnapshot(snapshots[i], timing_weight, src);
-    }
-  } else {
-    const size_t chunks = std::min(n, threads * 4);
-    std::vector<std::pair<size_t, size_t>> ranges;
-    ranges.reserve(chunks);
-    for (size_t c = 0; c < chunks; ++c) {
-      ranges.emplace_back((c * n) / chunks, ((c + 1) * n) / chunks);
-    }
-    thread_pool_->parallelFor(
-        ranges, [&](const std::pair<size_t, size_t>& range) {
-          std::unique_ptr<sta::ArcDelayCalc> adc(src->copy());
-          for (size_t i = range.first; i < range.second; ++i) {
-            decisions[i] = subproblem_.evaluateSnapshot(
-                snapshots[i], timing_weight, adc.get());
-          }
-        });
-  }
+  const bool parallel = thread_pool_ != nullptr
+                        && thread_pool_->threadCount() > 0
+                        && !snapshots.empty();
+  parallelForRange(thread_pool_,
+                   snapshots.size(),
+                   /*min_parallel=*/1,
+                   [&](const size_t begin, const size_t end) {
+                     std::unique_ptr<sta::ArcDelayCalc> owned_adc;
+                     sta::ArcDelayCalc* adc = src;
+                     if (parallel) {
+                       owned_adc.reset(src->copy());
+                       adc = owned_adc.get();
+                     }
+                     for (size_t i = begin; i < end; ++i) {
+                       decisions[i] = subproblem_.evaluateSnapshot(
+                           snapshots[i], timing_weight, adc);
+                     }
+                   });
+
+  // Invalidate cached timing before replaceCell() mutates the netlist.
+  state.invalidateTimingCache();
 
   SweepEngine::Stats stats;
   std::vector<MovedGate> movers;

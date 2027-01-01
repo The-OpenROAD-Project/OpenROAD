@@ -927,6 +927,8 @@ cc_test(
     srcs = ["cpp/TestGlobalSizingFlow.cc"],
     data = [
         "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_fast.lib",
+        "Nangate45/Nangate45_slow.lib",
         "Nangate45/Nangate45_typ.lib",
         "gcd_nangate45_placed.def",
         "repair_setup_dont_touch_sizeup.def",

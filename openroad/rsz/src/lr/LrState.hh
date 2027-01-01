@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <cassert>
+#include <cstddef>
+#include <functional>
 #include <vector>
 
 #include "ObjectivePower.hh"
@@ -12,6 +15,7 @@
 #include "sta/NetworkClass.hh"
 #include "sta/ObjectId.hh"
 #include "sta/Scene.hh"
+#include "sta/Transition.hh"
 
 namespace odb {
 class dbBlock;
@@ -29,6 +33,7 @@ class Vertex;
 
 namespace utl {
 class Logger;
+class ThreadPool;
 }  // namespace utl
 
 namespace rsz {
@@ -142,9 +147,65 @@ struct LrState
   // Cached per-scene (SceneSeq, dcalc_ap) pairs populated in allocate() to
   // avoid per-edge vector allocations in consistentArcRead / arcSlack / seed.
   std::vector<SceneQuery> scene_queries;
+  // Maps sta::Scene::index() -> index in scene_queries (or -1 if absent).
+  std::vector<int> scene_to_query_idx;
+  bool has_generated_clocks = false;
+
+  // Flat per-vertex timing snapshot populated by refreshTimingCache().
+  // Indexed by (vertex_id * num_scenes + scene_idx) * kRfSlots + rf_slot,
+  // where rf_slot is riseIndex(), fallIndex(), or kRfBothSlot.
+  static constexpr size_t kRfSlots = 3;
+  static constexpr size_t kRfBothSlot = 2;
+  static constexpr size_t kMinParallelVertices = 1024;
+  bool timing_cache_valid = false;
+  size_t timing_cache_vertices = 0;
+  std::vector<sta::Vertex*> cached_vertices;
+  std::vector<float> cached_arrivals;
+  std::vector<float> cached_requireds;
+  // Margin-adjusted worst slack across all scenes, indexed by sta::VertexId.
+  std::vector<float> cached_vertex_slacks;
 
   void allocate();
   void refreshLiveEdges();
+  // Snapshots per-vertex arrivals, requireds, and slacks into flat arrays.
+  // Ensures requireds are up to date before reading paths; runs in parallel
+  // when thread_pool has workers and the vertex count meets
+  // kMinParallelVertices.
+  void refreshTimingCache(utl::ThreadPool* thread_pool = nullptr);
+  // Marks the flat timing snapshot stale (must be called before mutating).
+  void invalidateTimingCache() { timing_cache_valid = false; }
+  // True when cached_arrivals/requireds/vertex_slacks are valid for reads.
+  bool hasTimingCache() const { return timing_cache_valid; }
+
+  // Inline for the per-arc hot loop in arcSlack and consistentArcRead.
+  size_t cacheIndex(sta::VertexId vertex_id,
+                    size_t scene_idx,
+                    const sta::RiseFall* rf) const
+  {
+    assert(timing_cache_valid);
+    assert(static_cast<size_t>(vertex_id) < timing_cache_vertices);
+    assert(scene_idx < scene_queries.size());
+    const size_t slot = rf != nullptr ? rf->index() : kRfBothSlot;
+    return (static_cast<size_t>(vertex_id) * scene_queries.size() + scene_idx)
+               * kRfSlots
+           + slot;
+  }
+
+  // Cached max arrival for (vertex_id, scene_idx, rf or riseFall if null).
+  float cachedArrival(sta::VertexId vertex_id,
+                      size_t scene_idx,
+                      const sta::RiseFall* rf) const
+  {
+    return cached_arrivals[cacheIndex(vertex_id, scene_idx, rf)];
+  }
+
+  // Cached required time for (vertex_id, scene_idx, rf or riseFall if null).
+  float cachedRequired(sta::VertexId vertex_id,
+                       size_t scene_idx,
+                       const sta::RiseFall* rf) const
+  {
+    return cached_requireds[cacheIndex(vertex_id, scene_idx, rf)];
+  }
 
   // Self-consistent (a_from, d, a_to) read of a data edge realizing its worst
   // propagated arrival so a_from + d <= a_to holds by construction.
@@ -167,7 +228,18 @@ struct LrState
   // Total negative slack relative to setup_slack_margin (worst across scenes).
   // Matches sta->totalNegativeSlack(max) when setup_slack_margin == 0.
   float effectiveTns() const;
+
+ private:
+  void scanVertexTimingRange(size_t begin, size_t end);
+  void populateGenClkArrivals();
 };
+
+// Runs fn(begin, end) over [0, total), splitting into parallel chunks on
+// thread_pool when it has workers and total >= min_parallel.
+void parallelForRange(utl::ThreadPool* thread_pool,
+                      size_t total,
+                      size_t min_parallel,
+                      const std::function<void(size_t, size_t)>& fn);
 
 EdgeCarryStats carryMultipliers(std::vector<EdgeEnds> live_ends,
                                 std::vector<EdgeEnds>& slot_ends,

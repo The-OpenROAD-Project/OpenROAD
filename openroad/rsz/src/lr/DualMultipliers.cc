@@ -255,11 +255,24 @@ void seedStateAdaptive(LrState& state)
         float worst_a = sta::INF;
         float worst_r = sta::INF;
         float worst_slack = sta::INF;
-        for (const LrState::SceneQuery& q : state.scene_queries) {
-          const float a_k = sta::delayAsFloat(state.sta->arrival(
-              to_v, sta::RiseFallBoth::riseFall(), q.scenes, state.max));
-          const float r_k = sta::delayAsFloat(state.sta->required(
-              to_v, sta::RiseFallBoth::riseFall(), q.scenes, state.max));
+        const sta::VertexId to_id = graph->id(to_v);
+        const bool use_cache = state.hasTimingCache();
+        for (size_t scene_idx = 0; scene_idx < state.scene_queries.size();
+             ++scene_idx) {
+          const float a_k = use_cache
+                                ? state.cachedArrival(to_id, scene_idx, nullptr)
+                                : sta::delayAsFloat(state.sta->arrival(
+                                      to_v,
+                                      sta::RiseFallBoth::riseFall(),
+                                      state.scene_queries[scene_idx].scenes,
+                                      state.max));
+          const float r_k
+              = use_cache ? state.cachedRequired(to_id, scene_idx, nullptr)
+                          : sta::delayAsFloat(state.sta->required(
+                                to_v,
+                                sta::RiseFallBoth::riseFall(),
+                                state.scene_queries[scene_idx].scenes,
+                                state.max));
           if (sta::fuzzyInf(a_k) || sta::fuzzyInf(r_k)) {
             continue;
           }
@@ -321,14 +334,15 @@ float sharmaArcSlackFactor(const float arc_slack,
   return std::pow(base, exp);
 }
 
-void updateLambdaSharmaArcSlack(LrState& state, const bool power_phase)
+void updateLambdaSharmaArcSlack(LrState& state,
+                                const bool power_phase,
+                                utl::ThreadPool* thread_pool)
 {
   const float T = state.T;
   sta::Graph* graph = state.graph;
+  const size_t lambda_size = state.lambda.size();
 
-  sta::VertexIterator vit(graph);
-  while (vit.hasNext()) {
-    sta::Vertex* v = vit.next();
+  const auto updateVertex = [&](sta::Vertex* v) {
     sta::VertexOutEdgeIterator eit(v, graph);
     while (eit.hasNext()) {
       sta::Edge* e = eit.next();
@@ -336,10 +350,10 @@ void updateLambdaSharmaArcSlack(LrState& state, const bool power_phase)
         continue;
       }
       const sta::EdgeId id = graph->id(e);
-      if (static_cast<size_t>(id) >= state.lambda.size()) {
+      if (static_cast<size_t>(id) >= lambda_size) {
         continue;
       }
-      const float arc_slack = state.arcSlack(e, e->from(graph), e->to(graph));
+      const float arc_slack = state.arcSlack(e, v, e->to(graph));
       if (sta::fuzzyInf(arc_slack)) {
         continue;
       }
@@ -351,6 +365,23 @@ void updateLambdaSharmaArcSlack(LrState& state, const bool power_phase)
                                           kLambdaMax)
                              : kLambdaMax;
     }
+  };
+
+  if (state.hasTimingCache()) {
+    parallelForRange(thread_pool,
+                     state.cached_vertices.size(),
+                     LrState::kMinParallelVertices,
+                     [&](const size_t begin, const size_t end) {
+                       for (size_t i = begin; i < end; ++i) {
+                         updateVertex(state.cached_vertices[i]);
+                       }
+                     });
+    return;
+  }
+
+  sta::VertexIterator vit(graph);
+  while (vit.hasNext()) {
+    updateVertex(vit.next());
   }
 }
 
