@@ -561,6 +561,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                           const sta::Scene* scene,
                           const sta::MinMax* min_max);
   void resetInputSlews();
+  bool hasAnnotatedInputSlews() const { return !input_slew_map_.empty(); }
 
   ////////////////////////////////////////////////////////////////
 
