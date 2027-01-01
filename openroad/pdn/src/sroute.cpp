@@ -178,36 +178,33 @@ void SRoute::createSrouteWires(
     int avg_iterm_y = sum_iterm_y / sroute_iterms.size();
 
     odb::dbTechLayer* metal_layer = layer0;
-    odb::dbTechLayer* stripe_metal_layer;
 
-    odb::dbSBox* pdn_wire = new odb::dbSBox();
+    odb::dbSBox* pdn_wire = nullptr;
     odb::dbSWire* nwsw = odb::dbSWire::create(net, odb::dbWireType::ROUTED);
 
-    bool first = true;
     // find closest metal stripe vertical (horizontal)
     // for vertical power ring connection
     if (ring[index]->getDir() == odb::vertical) {
       for (auto* swire : net->getSWires()) {
         for (auto* wire : swire->getWires()) {
-          stripe_metal_layer = wire->getTechLayer();
+          odb::dbTechLayer* stripe_metal_layer = wire->getTechLayer();
           const odb::Orientation2D direction = wire->getDir();
-          if (first) {
-            if ((direction == odb::horizontal)
-                && (stripe_metal_layer == metal_layer)
-                && (wire->getDY() != h_dy)) {
-              first = false;
-              pdn_wire = wire;
-            }
-          } else {
-            if ((direction == odb::horizontal)
-                && (stripe_metal_layer == metal_layer)
-                && (wire->getDY() != h_dy)
-                && (std::abs(wire->yMin() - avg_iterm_y)
-                    < std::abs(pdn_wire->yMin() - avg_iterm_y))) {
-              pdn_wire = wire;
-            }
+          if ((direction == odb::horizontal)
+              && (stripe_metal_layer == metal_layer) && (wire->getDY() != h_dy)
+              && (pdn_wire == nullptr
+                  || std::abs(wire->yMin() - avg_iterm_y)
+                         < std::abs(pdn_wire->yMin() - avg_iterm_y))) {
+            pdn_wire = wire;
           }
         }
+      }
+      if (pdn_wire == nullptr) {
+        odb::dbSWire::destroy(nwsw);
+        logger_->error(PDN,
+                       121,
+                       "Can't find horizontal stripe on layer {} for net {}",
+                       metal_layer->getName(),
+                       net_name);
       }
       odb::dbSBox* right_pdn_wire = nullptr;
       odb::dbSBox* left_pdn_wire = nullptr;

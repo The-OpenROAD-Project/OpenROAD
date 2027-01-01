@@ -40,7 +40,7 @@ class TestSRoute : public PdnTest
     sroute_ = std::make_unique<SRoute>(pdngen_.get(), db_.get(), getLogger());
   }
 
-  void addNetRingAndStripe(int stripe_x_max = 19000)
+  odb::dbSWire* addNetRing()
   {
     auto* swire = odb::dbSWire::create(net_, odb::dbWireType::ROUTED);
     // Ring strips: horizontal height h_dy = 1000, vertical width v_dx = 1000.
@@ -57,6 +57,12 @@ class TestSRoute : public PdnTest
         swire, stack1_.top, 0, 0, 1000, 20000, odb::dbWireShapeType::RING);
     odb::dbSBox::create(
         swire, stack1_.top, 19000, 0, 20000, 20000, odb::dbWireShapeType::RING);
+    return swire;
+  }
+
+  void addNetRingAndStripe(int stripe_x_max = 19000)
+  {
+    auto* swire = addNetRing();
     // Internal horizontal stripe with DY = 500 (!= h_dy).
     odb::dbSBox::create(swire,
                         stack1_.bottom,
@@ -183,6 +189,34 @@ TEST_F(TestSRoute, EmptyRingIsRejected)
                                                  {500},
                                                  {}),
                       "PDN-0123");
+}
+
+TEST_F(TestSRoute, MissingHorizontalStripeDestroysEmptySWire)
+{
+  addNetRing();
+  auto* inst = addHeaderInst("h0", 15000, 9000);
+  const auto swire_count = net_->getSWires().size();
+
+  EXPECT_LOGGER_ERROR(sroute_->createSrouteWires("VIN",
+                                                 "",
+                                                 stack1_.bottom,
+                                                 stack2_.top,
+                                                 200,
+                                                 200,
+                                                 {},
+                                                 {stack1_.via},
+                                                 10,
+                                                 10,
+                                                 {stack1_.bottom, stack2_.top},
+                                                 {1000, 1000},
+                                                 {500},
+                                                 {inst}),
+                      "PDN-0121");
+
+  EXPECT_EQ(net_->getSWires().size(), swire_count);
+  for (odb::dbSWire* swire : net_->getSWires()) {
+    EXPECT_FALSE(swire->getWires().empty());
+  }
 }
 
 TEST_F(TestSRoute, SelectsClosestOuterVerticalStripe)
