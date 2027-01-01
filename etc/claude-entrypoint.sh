@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
-# Entrypoint for the Claude Code container.
-# Creates a user matching the host UID/GID so that files created
-# inside the container have the correct ownership on the host volume.
+# Map container user to HOST_UID/HOST_GID so mounted-volume files match host ownership.
 set -e
 
 if [ -n "${HOST_UID}" ] && [ -n "${HOST_GID}" ]; then
     USER_NAME="claude-user"
     USER_HOME="/home/${USER_NAME}"
 
-    # Create group (reuse existing if GID is taken)
     if ! getent group "${HOST_GID}" > /dev/null 2>&1; then
         groupadd --gid "${HOST_GID}" "${USER_NAME}"
     fi
     GROUP_NAME=$(getent group "${HOST_GID}" | cut -d: -f1)
 
-    # Create user (reuse existing if UID is taken)
     if ! getent passwd "${HOST_UID}" > /dev/null 2>&1; then
         mkdir -p "${USER_HOME}"
         useradd \
@@ -30,7 +26,6 @@ if [ -n "${HOST_UID}" ] && [ -n "${HOST_GID}" ]; then
         USER_HOME=$(getent passwd "${HOST_UID}" | cut -d: -f6)
     fi
 
-    # Passwordless sudo
     echo "${USER_NAME} ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/claude-user
     chmod 0440 /etc/sudoers.d/claude-user
 
@@ -44,6 +39,5 @@ if [ -n "${HOST_UID}" ] && [ -n "${HOST_GID}" ]; then
         --init-groups \
         -- "$@"
 else
-    # No UID/GID mapping requested; run as root
     exec "$@"
 fi

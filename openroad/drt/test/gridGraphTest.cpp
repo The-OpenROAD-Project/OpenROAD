@@ -29,6 +29,7 @@
 #include "dr/FlexGridGraph.h"
 #include "dr/FlexMazeTypes.h"
 #include "dr/FlexWavefront.h"
+#include "drc/RuleType.h"
 #include "drt/TritonRoute.h"
 #include "fixture.h"
 #include "frBaseTypes.h"
@@ -517,7 +518,7 @@ TEST_F(Fixture, MainCleanupReleasesGCWorker)
   auto marker = std::make_unique<frMarker>();
   marker->setBBox(odb::Rect(0, 0, 100, 100));
   marker->setLayerNum(2);
-  marker->setConstraint(design->getTech()->getLayer(2)->getShortConstraint());
+  marker->setType(drc::RuleType::kShort);
   design->getRegionQuery()->addMarker(marker.get());
   design->getTopBlock()->addMarker(std::move(marker));
   frDebugSettings debug;

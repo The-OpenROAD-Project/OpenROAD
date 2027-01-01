@@ -19,10 +19,13 @@
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frMarker.h"
 #include "db/tech/frTechObject.h"
+#include "drc/RuleType.h"
+#include "drcBaseTypes.h"
 #include "drt-global.h"
-#include "frBaseTypes.h"
+#include "drt_compat.h"
 #include "frDesign.h"
 #include "gc/FlexGC_impl.h"
+#include "gc/GCOptions.h"
 #include "utl/Logger.h"
 
 namespace drc {
@@ -70,26 +73,31 @@ std::vector<std::string> getMarkerSourceKey(const frMarker* marker)
 
 FlexGCWorker::FlexGCWorker(frTechObject* techIn,
                            utl::Logger* logger,
-                           RouterConfiguration* router_cfg,
+                           GCOptions options,
                            const GCRouteContext* route_ctx)
-    : impl_(std::make_unique<Impl>(techIn, logger, router_cfg, route_ctx, this))
+    : impl_(std::make_unique<Impl>(techIn,
+                                   logger,
+                                   std::move(options),
+                                   route_ctx,
+                                   this))
 {
 }
 
 FlexGCWorker::~FlexGCWorker() = default;
 
-FlexGCWorker::Impl::Impl() : Impl(nullptr, nullptr, nullptr, nullptr, nullptr)
+FlexGCWorker::Impl::Impl()
+    : Impl(nullptr, nullptr, GCOptions(), nullptr, nullptr)
 {
 }
 
 FlexGCWorker::Impl::Impl(frTechObject* techIn,
                          utl::Logger* logger,
-                         RouterConfiguration* router_cfg,
+                         GCOptions options,
                          const GCRouteContext* route_ctx,
                          FlexGCWorker* gcWorkerIn)
     : tech_(techIn),
       logger_(logger),
-      router_cfg_(router_cfg),
+      options_(std::move(options)),
       route_ctx_(route_ctx),
       rq_(gcWorkerIn),
       printMarker_(false),
@@ -106,16 +114,176 @@ FlexGCWorker::Impl::Impl(frTechObject* techIn,
 {
 }
 
+int GCOptions::getExtDist(const int layer_num) const
+{
+  return layer_ext_dists.empty() ? ext_dist : layer_ext_dists.at(layer_num);
+}
+
+int GCOptions::getDrcDist(const int layer_num) const
+{
+  return layer_drc_dists.empty() ? drc_dist : layer_drc_dists.at(layer_num);
+}
+
+namespace {
+
+// TODO: temporary. The checks still read drt's frConstraint rules, so a
+// marker's rule type is mapped from the rule's drt type. PR 12 of the DRC
+// separation gives drc its own rules, which carry their rule type, and
+// removes this mapping.
+RuleType toRuleType(const frConstraintTypeEnum type)
+{
+  switch (type) {
+    case frConstraintTypeEnum::frcShortConstraint:
+      return RuleType::kShort;
+    case frConstraintTypeEnum::frcAreaConstraint:
+      return RuleType::kArea;
+    case frConstraintTypeEnum::frcMinWidthConstraint:
+      return RuleType::kMinWidth;
+    case frConstraintTypeEnum::frcSpacingConstraint:
+      return RuleType::kSpacing;
+    case frConstraintTypeEnum::frcSpacingEndOfLineConstraint:
+      return RuleType::kSpacingEndOfLine;
+    case frConstraintTypeEnum::frcSpacingEndOfLineParallelEdgeConstraint:
+      return RuleType::kSpacingEndOfLineParallelEdge;
+    case frConstraintTypeEnum::frcSpacingTableConstraint:
+      return RuleType::kSpacingTable;
+    case frConstraintTypeEnum::frcSpacingTablePrlConstraint:
+      return RuleType::kSpacingTablePrl;
+    case frConstraintTypeEnum::frcSpacingTableTwConstraint:
+      return RuleType::kSpacingTableTw;
+    case frConstraintTypeEnum::frcLef58SpacingTableConstraint:
+      return RuleType::kLef58SpacingTable;
+    case frConstraintTypeEnum::frcLef58CutSpacingTableConstraint:
+      return RuleType::kLef58CutSpacingTable;
+    case frConstraintTypeEnum::frcLef58CutSpacingTablePrlConstraint:
+      return RuleType::kLef58CutSpacingTablePrl;
+    case frConstraintTypeEnum::frcLef58CutSpacingTableLayerConstraint:
+      return RuleType::kLef58CutSpacingTableLayer;
+    case frConstraintTypeEnum::frcLef58CutSpacingConstraint:
+      return RuleType::kLef58CutSpacing;
+    case frConstraintTypeEnum::frcLef58CutSpacingParallelWithinConstraint:
+      return RuleType::kLef58CutSpacingParallelWithin;
+    case frConstraintTypeEnum::frcLef58CutSpacingAdjacentCutsConstraint:
+      return RuleType::kLef58CutSpacingAdjacentCuts;
+    case frConstraintTypeEnum::frcLef58CutSpacingLayerConstraint:
+      return RuleType::kLef58CutSpacingLayer;
+    case frConstraintTypeEnum::frcCutSpacingConstraint:
+      return RuleType::kCutSpacing;
+    case frConstraintTypeEnum::frcMinStepConstraint:
+      return RuleType::kMinStep;
+    case frConstraintTypeEnum::frcLef58MinStepConstraint:
+      return RuleType::kLef58MinStep;
+    case frConstraintTypeEnum::frcMinimumcutConstraint:
+      return RuleType::kMinimumCut;
+    case frConstraintTypeEnum::frcOffGridConstraint:
+      return RuleType::kOffGrid;
+    case frConstraintTypeEnum::frcMinEnclosedAreaConstraint:
+      return RuleType::kMinEnclosedArea;
+    case frConstraintTypeEnum::frcLef58CornerSpacingConstraint:
+      return RuleType::kLef58CornerSpacing;
+    case frConstraintTypeEnum::frcLef58CornerSpacingConcaveCornerConstraint:
+      return RuleType::kLef58CornerSpacingConcaveCorner;
+    case frConstraintTypeEnum::frcLef58CornerSpacingConvexCornerConstraint:
+      return RuleType::kLef58CornerSpacingConvexCorner;
+    case frConstraintTypeEnum::frcLef58CornerSpacingSpacingConstraint:
+      return RuleType::kLef58CornerSpacingSpacing;
+    case frConstraintTypeEnum::frcLef58CornerSpacingSpacing1DConstraint:
+      return RuleType::kLef58CornerSpacingSpacing1D;
+    case frConstraintTypeEnum::frcLef58CornerSpacingSpacing2DConstraint:
+      return RuleType::kLef58CornerSpacingSpacing2D;
+    case frConstraintTypeEnum::frcLef58SpacingEndOfLineConstraint:
+      return RuleType::kLef58SpacingEndOfLine;
+    case frConstraintTypeEnum::frcLef58SpacingEndOfLineWithinConstraint:
+      return RuleType::kLef58SpacingEndOfLineWithin;
+    case frConstraintTypeEnum::frcLef58SpacingEndOfLineWithinEndToEndConstraint:
+      return RuleType::kLef58SpacingEndOfLineWithinEndToEnd;
+    case frConstraintTypeEnum::
+        frcLef58SpacingEndOfLineWithinEncloseCutConstraint:
+      return RuleType::kLef58SpacingEndOfLineWithinEncloseCut;
+    case frConstraintTypeEnum::
+        frcLef58SpacingEndOfLineWithinParallelEdgeConstraint:
+      return RuleType::kLef58SpacingEndOfLineWithinParallelEdge;
+    case frConstraintTypeEnum::
+        frcLef58SpacingEndOfLineWithinMaxMinLengthConstraint:
+      return RuleType::kLef58SpacingEndOfLineWithinMaxMinLength;
+    case frConstraintTypeEnum::frcLef58SpacingWrongDirConstraint:
+      return RuleType::kLef58SpacingWrongDir;
+    case frConstraintTypeEnum::frcLef58CutClassConstraint:
+      return RuleType::kLef58CutClass;
+    case frConstraintTypeEnum::frcNonSufficientMetalConstraint:
+      return RuleType::kNonSufficientMetal;
+    case frConstraintTypeEnum::frcSpacingSamenetConstraint:
+      return RuleType::kSpacingSameNet;
+    case frConstraintTypeEnum::frcLef58RightWayOnGridOnlyConstraint:
+      return RuleType::kLef58RightWayOnGridOnly;
+    case frConstraintTypeEnum::frcLef58RectOnlyConstraint:
+      return RuleType::kLef58RectOnly;
+    case frConstraintTypeEnum::frcSpacingTableInfluenceConstraint:
+      return RuleType::kSpacingTableInfluence;
+    case frConstraintTypeEnum::frcLef58EolExtensionConstraint:
+      return RuleType::kLef58EolExtension;
+    case frConstraintTypeEnum::frcLef58EolKeepOutConstraint:
+      return RuleType::kLef58EolKeepOut;
+    case frConstraintTypeEnum::frcLef58MinimumCutConstraint:
+      return RuleType::kLef58MinimumCut;
+    case frConstraintTypeEnum::frcMetalWidthViaConstraint:
+      return RuleType::kMetalWidthVia;
+    case frConstraintTypeEnum::frcLef58AreaConstraint:
+      return RuleType::kLef58Area;
+    case frConstraintTypeEnum::frcLef58KeepOutZoneConstraint:
+      return RuleType::kLef58KeepOutZone;
+    case frConstraintTypeEnum::frcLef58TwoWiresForbiddenSpcConstraint:
+      return RuleType::kLef58TwoWiresForbiddenSpc;
+    case frConstraintTypeEnum::frcLef58ForbiddenSpcConstraint:
+      return RuleType::kLef58ForbiddenSpc;
+    case frConstraintTypeEnum::frcLef58EnclosureConstraint:
+      return RuleType::kLef58Enclosure;
+    case frConstraintTypeEnum::frcLef58EnclosureTableConstraint:
+      return RuleType::kLef58EnclosureTable;
+    case frConstraintTypeEnum::frcSpacingRangeConstraint:
+      return RuleType::kSpacingRange;
+    case frConstraintTypeEnum::frcLef58MaxSpacingConstraint:
+      return RuleType::kLef58MaxSpacing;
+    case frConstraintTypeEnum::frcSpacingTableOrth:
+      return RuleType::kSpacingTableOrth;
+    case frConstraintTypeEnum::frcLef58WidthTableOrth:
+      return RuleType::kLef58WidthTableOrth;
+    // Only drt makes recheck markers, and they carry no rule type.
+    case frConstraintTypeEnum::frcRecheckConstraint:
+      return RuleType::kNone;
+  }
+  return RuleType::kNone;
+}
+
+}  // namespace
+
+void FlexGCWorker::Impl::setConstraint(frMarker& marker,
+                                       const frConstraint* con)
+{
+  if (con == nullptr) {
+    marker.setType(RuleType::kNone);
+    marker.setRuleId(-1);
+    return;
+  }
+  marker.setType(toRuleType(con->typeId()));
+  marker.setRuleId(con->getId());
+}
+
 void FlexGCWorker::Impl::addMarker(std::unique_ptr<frMarker> in)
 {
   odb::Rect bbox = in->getBBox();
   auto layerNum = in->getLayerNum();
-  auto con = in->getConstraint();
-  if (mapMarkers_.find({bbox, layerNum, con, in->getSrcs()})
-      != mapMarkers_.end()) {
+  const MarkerId marker_id{
+      .box = bbox,
+      .lNum = layerNum,
+      .type = in->getType(),
+      .rule_id = in->getRuleId(),
+      .srcs = in->getSrcs(),
+  };
+  if (mapMarkers_.contains(marker_id)) {
     return;
   }
-  mapMarkers_[{bbox, layerNum, con, in->getSrcs()}] = in.get();
+  mapMarkers_[marker_id] = in.get();
   markers_.push_back(std::move(in));
 }
 
@@ -124,12 +292,8 @@ void FlexGCWorker::Impl::normalizeMarkerOrder()
   auto same_run = [](const frMarker* lhs, const frMarker* rhs) {
     const auto lhs_bbox = lhs->getBBox();
     const auto rhs_bbox = rhs->getBBox();
-    const auto lhs_constraint_id
-        = lhs->getConstraint() == nullptr ? -1 : lhs->getConstraint()->getId();
-    const auto rhs_constraint_id
-        = rhs->getConstraint() == nullptr ? -1 : rhs->getConstraint()->getId();
     return lhs->getLayerNum() == rhs->getLayerNum()
-           && lhs_constraint_id == rhs_constraint_id
+           && lhs->getRuleId() == rhs->getRuleId()
            && lhs_bbox.xMin() == rhs_bbox.xMin()
            && lhs_bbox.xMax() == rhs_bbox.xMax()
            && getMarkerSourceKey(lhs) == getMarkerSourceKey(rhs);
@@ -209,8 +373,8 @@ void FlexGCWorker::setDrcBox(const odb::Rect& in)
 void FlexGCWorker::setRouteBox(const odb::Rect& in)
 {
   impl_->route_box_ = in;
-  in.bloat(impl_->router_cfg_->MTSAFEDIST, impl_->extBox_);
-  in.bloat(impl_->router_cfg_->DRCSAFEDIST, impl_->drcBox_);
+  in.bloat(impl_->options_.ext_dist, impl_->extBox_);
+  in.bloat(impl_->options_.drc_dist, impl_->drcBox_);
 }
 
 odb::Rect FlexGCWorker::getDrcBox(const frLayerNum layer_num) const
@@ -224,7 +388,7 @@ odb::Rect FlexGCWorker::Impl::getExtBox(const frLayerNum layer_num) const
     return extBox_;
   }
   odb::Rect box;
-  route_box_->bloat(router_cfg_->getExtDist(layer_num), box);
+  route_box_->bloat(options_.getExtDist(layer_num), box);
   return box;
 }
 
@@ -234,7 +398,7 @@ odb::Rect FlexGCWorker::Impl::getDrcBox(const frLayerNum layer_num) const
     return drcBox_;
   }
   odb::Rect box;
-  route_box_->bloat(router_cfg_->getDrcDist(layer_num), box);
+  route_box_->bloat(options_.getDrcDist(layer_num), box);
   return box;
 }
 
@@ -244,9 +408,9 @@ odb::Rect FlexGCWorker::Impl::getExtBox(const frViaDef* via_def) const
     return extBox_;
   }
   const int dist = std::max({
-      router_cfg_->getExtDist(via_def->getLayer1Num()),
-      router_cfg_->getExtDist(via_def->getCutLayerNum()),
-      router_cfg_->getExtDist(via_def->getLayer2Num()),
+      options_.getExtDist(via_def->getLayer1Num()),
+      options_.getExtDist(via_def->getCutLayerNum()),
+      options_.getExtDist(via_def->getLayer2Num()),
   });
   odb::Rect box;
   route_box_->bloat(dist, box);

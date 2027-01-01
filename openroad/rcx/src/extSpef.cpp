@@ -346,13 +346,13 @@ void extSpef::writeITermNode(const uint32_t node)
               "*%d%s%s ",
               getInstMapId(inst->getId()),
               spef_header_.delimiter.c_str(),
-              addEscChar(iterm->getMTerm()->getName(inst, &ttname[0]), false));
+              addEscChar(iterm->getMTerm()->getName(inst, &ttname[0])));
     } else {
       sprintf(_msgBuf1,
               "%s%s%s ",
-              addEscChar(tinkerSpefName((char*) inst->getConstName()), true),
+              addEscChar(tinkerSpefName(inst->getConstName())),
               spef_header_.delimiter.c_str(),
-              addEscChar(iterm->getMTerm()->getName(inst, &ttname[0]), false));
+              addEscChar(iterm->getMTerm()->getName(inst, &ttname[0])));
     }
     strcat(_bufString, _msgBuf1);
   } else {
@@ -361,13 +361,13 @@ void extSpef::writeITermNode(const uint32_t node)
               "*%d%s%s ",
               getInstMapId(inst->getId()),
               spef_header_.delimiter.c_str(),
-              addEscChar(iterm->getMTerm()->getName(inst, &ttname[0]), false));
+              addEscChar(iterm->getMTerm()->getName(inst, &ttname[0])));
     } else {
       fprintf(_outFP,
               "%s%s%s ",
-              addEscChar(tinkerSpefName((char*) inst->getConstName()), true),
+              addEscChar(tinkerSpefName(inst->getConstName())),
               spef_header_.delimiter.c_str(),
-              addEscChar(iterm->getMTerm()->getName(inst, &ttname[0]), false));
+              addEscChar(iterm->getMTerm()->getName(inst, &ttname[0])));
     }
   }
 }
@@ -405,17 +405,17 @@ void extSpef::writeITerm(const uint32_t node)
   }
   fprintf(_outFP,
           "*D %s\n",
-          addEscChar(iterm->getMTerm()->getMaster()->getName().c_str(), false));
+          addEscChar(iterm->getMTerm()->getMaster()->getName().c_str()));
 }
 
 void extSpef::writeBTerm(const uint32_t node)
 {
   odb::dbBTerm* bterm = odb::dbBTerm::getBTerm(_block, node);
   if (_bufString) {
-    sprintf(_msgBuf1, "%s ", addEscChar(bterm->getName().c_str(), false));
+    sprintf(_msgBuf1, "%s ", addEscChar(bterm->getName().c_str()));
     strcat(_bufString, _msgBuf1);
   } else {
-    fprintf(_outFP, "%s ", addEscChar(bterm->getName().c_str(), false));
+    fprintf(_outFP, "%s ", addEscChar(bterm->getName().c_str()));
   }
 }
 
@@ -429,7 +429,7 @@ void extSpef::writeNode(const uint32_t netId, const uint32_t node)
     } else {
       sprintf(_msgBuf1,
               "%s%s%d ",
-              addEscChar(tinkerSpefName((char*) tnet->getConstName()), false),
+              addEscChar(tinkerSpefName(tnet->getConstName())),
               spef_header_.delimiter.c_str(),
               node);
     }
@@ -440,7 +440,7 @@ void extSpef::writeNode(const uint32_t netId, const uint32_t node)
     } else {
       fprintf(_outFP,
               "%s%s%d ",
-              addEscChar(tinkerSpefName((char*) tnet->getConstName()), false),
+              addEscChar(tinkerSpefName(tnet->getConstName())),
               spef_header_.delimiter.c_str(),
               node);
     }
@@ -515,7 +515,7 @@ void extSpef::writePort(const uint32_t node)
   odb::dbBTerm* bterm = odb::dbBTerm::getBTerm(_block, node);
   fprintf(_outFP,
           "*P %s %c",
-          addEscChar(bterm->getName().c_str(), false),
+          addEscChar(bterm->getName().c_str()),
           bterm->getIoType().getString()[0]);
   if (_writingNodeCoords != C_ON) {
     fprintf(_outFP, "\n");
@@ -572,7 +572,7 @@ void extSpef::writeDnet(uint32_t netId, const double* totCap)
   } else {
     fprintf(_outFP,
             "\n*D_NET %s ",
-            addEscChar(tinkerSpefName((char*) _d_net->getConstName()), false));
+            addEscChar(tinkerSpefName(_d_net->getConstName())));
   }
   writeRCvalue(totCap, scale_factors_.capacitance);
   fprintf(_outFP, "\n");
@@ -1350,7 +1350,7 @@ void extSpef::writeBlockPorts()
 
     fprintf(_outFP,
             "%s %c\n",
-            addEscChar(bterm->getName().c_str(), false),
+            addEscChar(bterm->getName().c_str()),
             bterm->getIoType().getString()[0]);
   }
 }
@@ -1367,12 +1367,12 @@ uint32_t extSpef::getNetMapId(const uint32_t netId)
 //   bus brackets at the end of the name should NOT be escaped.
 // Instance names
 //   For block spef hierarchy dividers SHOULD be escaped.
-//   bus brackets SHOULD be escaped.
+//   bus brackets should NOT be escaped.
 // Net names
 //   For block spef hierarchy dividers SHOULD be escaped
 //   bus brackets should NOT be escaped.
 // -cherry 04/30/2021
-const char* extSpef::addEscChar(const char* iname, const bool esc_bus_brkts)
+const char* extSpef::addEscChar(const char* iname)
 {
   uint32_t ii = 0;
   uint32_t jj = 0;
@@ -1380,7 +1380,8 @@ const char* extSpef::addEscChar(const char* iname, const bool esc_bus_brkts)
     char ch = iname[ii];
     if (!std::isalnum(ch) && ch != '_' && ch != '\\' && ch != '/'
         &&  // hier delimiters are already escaped if needed
-        (esc_bus_brkts || (ch != '[' && ch != ']'))
+        ch != '['
+        && ch != ']'
         // Check if there is an escape char before
         // the non-alphanumeric character
         && (ii == 0 || iname[ii - 1] != '\\')) {
@@ -1462,7 +1463,7 @@ void extSpef::writeNetMap(dbSet<dbNet>& nets)
 
     const char* nname = net->getConstName();
     const char* nname1 = tinkerSpefName(nname);
-    nname1 = addEscChar(nname1, false);
+    nname1 = addEscChar(nname1);
     fprintf(_outFP, "*%d %s\n", netMapId, nname1);
   }
 }
@@ -1495,7 +1496,7 @@ void extSpef::writeInstMap()
 
     const char* nname = inst->getConstName();
     const char* nname1 = tinkerSpefName(nname);
-    nname1 = addEscChar(nname1, true);
+    nname1 = addEscChar(nname1);
     fprintf(_outFP, "*%d %s\n", instMapId, nname1);
   }
 }
@@ -1685,7 +1686,12 @@ uint32_t extSpef::getMappedBTermId(const uint32_t spefId)
     return 0;
   }
   const char* name = _nameMapTable->geti(spefId);
-  odb::dbBTerm* bterm = _block->findBTerm(name);
+  odb::dbBTerm* bterm = _block->findBTerm(computeDbName(name).c_str());
+
+  if (!bterm) {
+    logger_->error(RCX, 454, "Can't find bterm {} in db.", name);
+  }
+
   return bterm->getId();
 }
 

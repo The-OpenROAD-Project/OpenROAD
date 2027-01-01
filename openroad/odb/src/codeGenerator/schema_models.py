@@ -43,12 +43,9 @@ class Field:
     schema: str | None = None
     components: list[str] = dataclass_field(default_factory=list)
     numBits: int | None = None
-    # Set during processing to a FieldType; not read from JSON. It is the single
-    # source of truth for the storage-kind properties below.
+    # Derived during processing; drives the template-facing properties below.
     kind: FieldType | None = None
 
-    # The following are derived from `kind`, which is the only place that classifies
-    # a C++ type. They are properties so the templates can read them by name.
     @property
     def refType(self) -> str | None:
         """Referenced object's pointer type, for a dbId<> field."""
@@ -155,13 +152,10 @@ class Class:
     hasTables: bool = False
     hasBitFields: bool = False
     needs_non_default_destructor: bool = False
-    assert_alignment_is_multiple_of: int | None = None
     ostream_scope: bool = False
     equal_fields: list[dict[str, str]] = dataclass_field(default_factory=list)
     less_fields: list[dict[str, str]] = dataclass_field(default_factory=list)
-    # Generated factory methods, populated from an opted-in relation (see
-    # generate_relations): the owning parent class and its table member, plus
-    # whether to emit create()/destroy().
+    # Populated from opted-in relations (see generate_relations).
     factory_parent: str | None = None
     factory_table: str | None = None
     gen_create: bool = False
@@ -213,7 +207,6 @@ class Iterator:
         """Build an Iterator from JSON, coercing the 'true'/'false' string
         flags to bool."""
         data = dict(data)
-        # The schema spells these as the JSON strings "true"/"false".
         for key in ("reversible", "orderReversed", "customEnd"):
             if isinstance(data.get(key), str):
                 data[key] = data[key].lower() == "true"
@@ -231,10 +224,7 @@ class Relation:
     page_size: int | None = None
     schema: str | None = None
     flags: list[str] = dataclass_field(default_factory=list)
-    # Opt in to generating the child's trivial factory methods. 'create' emits
-    # Child::create(Parent*) and 'destroy' emits Child::destroy(Child*) using the
-    # canonical owned-table pattern; set only when the hand-written versions do
-    # nothing more than allocate/free the table entry (see generate_relations).
+    # Opt in to generated Child::create()/destroy() via the owned table.
     create: bool = False
     destroy: bool = False
 
@@ -251,10 +241,8 @@ class Schema:
     classes: list[Class] = dataclass_field(default_factory=list)
     iterators: list[Iterator] = dataclass_field(default_factory=list)
     relations: list[Relation] = dataclass_field(default_factory=list)
-    # Names of enum types defined outside the generator (e.g. dbGDSSTrans). They
-    # are passed by value like other enums; see is_set_by_ref().
+    # Enum types defined outside the generator (passed by value in is_set_by_ref).
     extern_enums: list[str] = dataclass_field(default_factory=list)
-    # Derived during processing: all enum type names (declared + external).
     enum_type_names: set = dataclass_field(default_factory=set)
 
     @classmethod

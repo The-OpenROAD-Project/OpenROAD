@@ -57,14 +57,17 @@ function createMockApp() {
     };
 }
 
-// Stands in for GoldenLayout's container, whose 'destroy' the panel listens
-// for.  `close()` fires it the way closing the tab would.
+// The layout's container: `close()`, `show()` and `hide()` fire the events the
+// layout fires when the tab is closed, activated, or covered.
 function makeContainer() {
     const handlers = {};
+    const fire = (event) => handlers[event] && handlers[event]();
     return {
         element: document.createElement('div'),
         on: (event, fn) => { handlers[event] = fn; },
-        close: () => handlers.destroy && handlers.destroy(),
+        close: () => fire('destroy'),
+        show: () => fire('show'),
+        hide: () => fire('hide'),
     };
 }
 
@@ -155,9 +158,9 @@ describe('HierarchyPanel', () => {
         assert.equal(panel.activeView(), 'clusters');
     });
 
-    // The Hierarchy view checkbox is what asks for a tree.  With it off,
-    // nothing is fetched and nothing is painted, however the panel is used.
-    it('loads nothing while the overlay is off', async () => {
+    // A tab nobody has looked at, with the Hierarchy view checkbox off, has
+    // no reason to fetch a tree: nothing is on screen and nothing paints.
+    it('loads nothing while hidden with the overlay off', async () => {
         const app = createMockApp();
         app.visibility = { ui_hierarchy_view: false };
         const panel = new HierarchyPanel(makeContainer(), app, () => {});
@@ -175,6 +178,46 @@ describe('HierarchyPanel', () => {
         panel.ensureActiveLoaded();
         await waitForMicrotasks();
         assert.equal(count('group_hierarchy'), 1);
+    });
+
+    // Qt's browser fills itself on its showEvent; the tab does the same,
+    // with or without the coloring.
+    it('loads the active view when the tab is shown', async () => {
+        const app = createMockApp();
+        app.visibility = { ui_hierarchy_view: false };
+        const container = makeContainer();
+        const panel = new HierarchyPanel(container, app, () => {});
+        const count = (type) => app.sent.filter(m => m.type === type).length;
+
+        container.show();
+        await waitForMicrotasks();
+        assert.equal(count('module_hierarchy'), 1);
+        assert.equal(count('group_hierarchy'), 0, 'not the hidden view');
+
+        // The layout fires 'show' again when the tab is re-activated.
+        container.show();
+        await waitForMicrotasks();
+        assert.equal(count('module_hierarchy'), 1, 'loaded only once');
+
+        // A source switch on screen loads the view switched to.
+        panel.selectView('clusters');
+        await waitForMicrotasks();
+        assert.equal(count('group_hierarchy'), 1);
+    });
+
+    // Another tab over this one: a source switch is no reason to load.
+    it('does not load on a source switch once hidden', async () => {
+        const app = createMockApp();
+        app.visibility = { ui_hierarchy_view: false };
+        const container = makeContainer();
+        const panel = new HierarchyPanel(container, app, () => {});
+        container.show();
+        container.hide();
+
+        panel.selectView('clusters');
+        await waitForMicrotasks();
+        assert.equal(
+            app.sent.filter(m => m.type === 'group_hierarchy').length, 0);
     });
 
     // With it on, whatever is on screen has to have something to paint: the

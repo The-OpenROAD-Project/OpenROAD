@@ -333,6 +333,12 @@ int dbWireEncoder::addPoint(int x, int y, int ext, uint32_t property)
   return jct_id;
 }
 
+bool dbWireEncoder::canAddExtendedColinearPoint() const
+{
+  return DB_WIRE_ENCODER_COLINEAR_EXT_RULE_1()
+         && DB_WIRE_ENCODER_COLINEAR_EXT_RULE_2();
+}
+
 int dbWireEncoder::addVia(dbVia* via)
 {
   int jct_id = idx_;

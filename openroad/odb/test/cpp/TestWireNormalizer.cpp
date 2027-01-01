@@ -1,11 +1,21 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <algorithm>
+#include <cstddef>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "boost/polygon/polygon.hpp"
 #include "gtest/gtest.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
+#include "odb/dbShape.h"
 #include "odb/dbTypes.h"
 #include "odb/dbWireCodec.h"
+#include "odb/geom.h"
+#include "odb/geom_boost.h"  // IWYU pragma: keep
 #include "odb/normalizeWireConnectivity.h"
 #include "tst/fixture.h"
 
@@ -194,6 +204,107 @@ class TestWireNormalizer : public tst::Fixture
     encoder.end();
   }
 
+  // A metal1 route from the driver to the receiver with a via up to a
+  // metal2 stub at its middle, where the route has no point of its own.
+  // Returns the via's location.
+  Point createWireWithViaStub()
+  {
+    dbITerm* driver = block_->findInst("driver")->findITerm("ZN");
+    dbITerm* receiver = block_->findInst("receiver")->findITerm("A");
+
+    int driver_x, driver_y, receiver_x, receiver_y;
+    driver->getAvgXY(&driver_x, &driver_y);
+    receiver->getAvgXY(&receiver_x, &receiver_y);
+
+    const Point via_at((driver_x + receiver_x) / 2, driver_y + 4000);
+
+    dbTech* tech = db_->getTech();
+    dbTechLayer* metal1 = tech->findLayer("metal1");
+    wire_ = dbWire::create(net_);
+    dbWireEncoder encoder;
+    encoder.begin(wire_);
+
+    encoder.newPath(metal1, dbWireType::ROUTED);
+    encoder.addPoint(driver_x, driver_y);
+    encoder.addPoint(driver_x, via_at.y());
+    encoder.addPoint(receiver_x, via_at.y());
+    encoder.addPoint(receiver_x, receiver_y);
+
+    encoder.newPath(metal1, dbWireType::ROUTED);
+    encoder.addPoint(via_at.x(), via_at.y());
+    encoder.addTechVia(tech->findVia("via1_4"));
+    encoder.addPoint(via_at.x(), via_at.y() + 4000);
+    encoder.end();
+    return via_at;
+  }
+
+  // Adds a patch to the wire the way the detailed router writes one: a
+  // path of its own, of one point and the patch.
+  void appendPatch(const char* layer, const Point origin, const Rect& offsets)
+  {
+    dbWireEncoder encoder;
+    encoder.append(wire_);
+    encoder.newPath(db_->getTech()->findLayer(layer), dbWireType::ROUTED);
+    encoder.addPoint(origin.x(), origin.y());
+    encoder.addRect(
+        offsets.xMin(), offsets.yMin(), offsets.xMax(), offsets.yMax());
+    encoder.end();
+  }
+
+  struct Patch
+  {
+    std::string layer;
+    Rect rect;
+    // Whether the patch is all there is on its path.
+    bool alone;
+
+    auto operator<=>(const Patch&) const = default;
+  };
+
+  // The patches of the wire, in order.
+  std::vector<Patch> patchesInWire(dbWire* wire)
+  {
+    std::vector<Patch> patches;
+    dbWireDecoder decoder;
+    decoder.begin(wire);
+    Point origin;
+    int path_points = 0;
+    size_t path_first = 0;
+    for (dbWireDecoder::OpCode opcode = decoder.next();
+         opcode != dbWireDecoder::END_DECODE;
+         opcode = decoder.next()) {
+      if (opcode == dbWireDecoder::PATH || opcode == dbWireDecoder::JUNCTION
+          || opcode == dbWireDecoder::SHORT) {
+        path_points = 0;
+        path_first = patches.size();
+      } else if (opcode == dbWireDecoder::POINT
+                 || opcode == dbWireDecoder::TECH_VIA) {
+        if (opcode == dbWireDecoder::POINT) {
+          int x, y;
+          decoder.getPoint(x, y);
+          origin = {x, y};
+        }
+        if (++path_points > 1) {
+          for (size_t i = path_first; i < patches.size(); i++) {
+            patches[i].alone = false;
+          }
+        }
+      } else if (opcode == dbWireDecoder::RECT) {
+        int xlo, ylo, xhi, yhi;
+        decoder.getRect(xlo, ylo, xhi, yhi);
+        Rect rect(xlo, ylo, xhi, yhi);
+        rect.moveDelta(origin.x(), origin.y());
+        patches.push_back({
+            .layer = decoder.getLayer()->getName(),
+            .rect = rect,
+            .alone = path_points == 1,
+        });
+      }
+    }
+    std::ranges::sort(patches);
+    return patches;
+  }
+
   PtrMap<dbITerm, int> itermMarkersInWire(dbWire* wire)
   {
     // Start every terminal at zero, so one that the wire never marks shows
@@ -214,6 +325,48 @@ class TestWireNormalizer : public tst::Fixture
     }
 
     return markers;
+  }
+
+  // The metal of the wire's segments, which are all on one layer.
+  boost::polygon::polygon_90_set_data<int> segmentMetal(dbWire* wire)
+  {
+    boost::polygon::polygon_90_set_data<int> metal;
+    dbWireShapeItr shapes;
+    dbShape shape;
+    for (shapes.begin(wire); shapes.next(shape);) {
+      if (!shape.isVia()) {
+        metal.insert(shape.getBox());
+      }
+    }
+    return metal;
+  }
+
+  // The parts that the wire's segments cover and the given metal does not,
+  // or the other way around.
+  std::vector<Rect> segmentMetalDifference(
+      dbWire* wire,
+      const boost::polygon::polygon_90_set_data<int>& metal)
+  {
+    using boost::polygon::operators::operator^=;
+    boost::polygon::polygon_90_set_data<int> changed = segmentMetal(wire);
+    changed ^= metal;
+    std::vector<Rect> difference;
+    changed.get_rectangles(difference);
+    return difference;
+  }
+
+  // The shape that the wire gives for a segment's id is the segment.
+  void testSegmentsById()
+  {
+    dbWireShapeItr shapes;
+    dbShape shape;
+    for (shapes.begin(wire_); shapes.next(shape);) {
+      if (!shape.isVia()) {
+        dbShape by_id;
+        wire_->getShape(shapes.getShapeId(), by_id);
+        EXPECT_EQ(by_id.getBox(), shape.getBox());
+      }
+    }
   }
 
   void testNormalizedConnectivity()
@@ -267,6 +420,12 @@ TEST_F(TestWireNormalizer, InputBumpNetWithPatchAtTheBeginning)
   EXPECT_EQ(decoder.next(), dbWireDecoder::ITERM);
   EXPECT_EQ(decoder.getITerm(), bump_net.bump_iterm);
 
+  // The patch, kept at the point it was on.
+  EXPECT_EQ(decoder.next(), dbWireDecoder::RECT);
+  int xlo, ylo, xhi, yhi;
+  decoder.getRect(xlo, ylo, xhi, yhi);
+  EXPECT_EQ(Rect(xlo, ylo, xhi, yhi), Rect(-70, -70, 70, 70));
+
   // Operation codes of the receiver.
   EXPECT_EQ(decoder.next(), dbWireDecoder::POINT);
   decoder.getPoint(x, y);
@@ -276,6 +435,185 @@ TEST_F(TestWireNormalizer, InputBumpNetWithPatchAtTheBeginning)
   EXPECT_EQ(decoder.getITerm(), bump_net.receiver_iterm);
 
   EXPECT_EQ(decoder.next(), dbWireDecoder::END_DECODE);
+}
+
+// Patches at the two ends of a via, which the route crosses mid-segment:
+// each stays on its own layer, on a path with the wire.
+TEST_F(TestWireNormalizer, PatchesAtAViaAreKept)
+{
+  buildDriverReceiverNet();
+  const Point via_at = createWireWithViaStub();
+  appendPatch("metal1", via_at, {-300, -35, 300, 35});
+  appendPatch("metal2", via_at, {-35, -200, 35, 200});
+  appendPatch("metal2", via_at, {-35, -400, 35, -200});
+
+  normalizeWireConnectivity(&logger_, block_);
+  testNormalizedConnectivity();
+
+  const std::vector<Patch> expected = {
+      {
+          .layer = "metal1",
+          .rect = Rect(via_at.x() - 300,
+                       via_at.y() - 35,
+                       via_at.x() + 300,
+                       via_at.y() + 35),
+          .alone = false,
+      },
+      {
+          .layer = "metal2",
+          .rect = Rect(via_at.x() - 35,
+                       via_at.y() - 400,
+                       via_at.x() + 35,
+                       via_at.y() - 200),
+          .alone = false,
+      },
+      {
+          .layer = "metal2",
+          .rect = Rect(via_at.x() - 35,
+                       via_at.y() - 200,
+                       via_at.x() + 35,
+                       via_at.y() + 200),
+          .alone = false,
+      },
+  };
+  EXPECT_EQ(patchesInWire(wire_), expected);
+
+  // Normalizing the normalized wire keeps them too.
+  normalizeWireConnectivity(&logger_, block_);
+  testNormalizedConnectivity();
+  EXPECT_EQ(patchesInWire(wire_), expected);
+}
+
+// A patch whose origin is no point of the wire stays where it is, written
+// from the nearest point of the wire on its layer.
+TEST_F(TestWireNormalizer, PatchAwayFromTheWireIsKept)
+{
+  buildDriverReceiverNet();
+  const Point via_at = createWireWithViaStub();
+  const Point origin(via_at.x() + 3000, via_at.y() + 3000);
+  appendPatch("metal1", origin, {-100, -35, 100, 35});
+
+  normalizeWireConnectivity(&logger_, block_);
+  testNormalizedConnectivity();
+
+  const std::vector<Patch> expected = {
+      {
+          .layer = "metal1",
+          .rect = Rect(origin.x() - 100,
+                       origin.y() - 35,
+                       origin.x() + 100,
+                       origin.y() + 35),
+          .alone = false,
+      },
+  };
+  EXPECT_EQ(patchesInWire(wire_), expected);
+}
+
+TEST_F(TestWireNormalizer, PatchOnALayerWithoutWireIsAnError)
+{
+  buildDriverReceiverNet();
+  const Point via_at = createWireWithViaStub();
+  appendPatch("metal3", via_at, {-100, -35, 100, 35});
+
+  EXPECT_THROW(normalizeWireConnectivity(&logger_, block_), std::runtime_error);
+}
+
+// The detailed router writes the two segments of a corner on two paths,
+// each with its own extension there. Joined into one path, each segment
+// keeps its own.
+TEST_F(TestWireNormalizer, SegmentsKeepTheirExtensionsAtACorner)
+{
+  buildDriverReceiverNet();
+  int driver_x, driver_y, receiver_x, receiver_y;
+  block_->findInst("driver")->findITerm("ZN")->getAvgXY(&driver_x, &driver_y);
+  block_->findInst("receiver")
+      ->findITerm("A")
+      ->getAvgXY(&receiver_x, &receiver_y);
+  const int turn_x = (driver_x + receiver_x) / 2;
+  const int top_y = driver_y + 8000;
+  const int mid_y = driver_y + 4000;
+
+  dbTechLayer* metal1 = db_->getTech()->findLayer("metal1");
+  wire_ = dbWire::create(net_);
+  dbWireEncoder encoder;
+  encoder.begin(wire_);
+  // No extension where the segment arrives, the default where one leaves.
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(driver_x, driver_y);
+  encoder.addPoint(driver_x, top_y, /*ext=*/0);
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(driver_x, top_y);
+  encoder.addPoint(turn_x, top_y);
+  // The default where the segment arrives, none where one leaves.
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(turn_x, top_y, /*ext=*/0);
+  encoder.addPoint(turn_x, mid_y, /*ext=*/200);
+  // One extension where the segment arrives, another where one leaves.
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(turn_x, mid_y, /*ext=*/10);
+  encoder.addPoint(receiver_x, mid_y);
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(receiver_x, mid_y);
+  encoder.addPoint(receiver_x, receiver_y);
+  encoder.end();
+  const boost::polygon::polygon_90_set_data<int> routed = segmentMetal(wire_);
+
+  normalizeWireConnectivity(&logger_, block_);
+  testNormalizedConnectivity();
+  EXPECT_EQ(segmentMetalDifference(wire_, routed), std::vector<Rect>());
+  testSegmentsById();
+
+  // Normalizing the normalized wire keeps the metal too.
+  normalizeWireConnectivity(&logger_, block_);
+  testNormalizedConnectivity();
+  EXPECT_EQ(segmentMetalDifference(wire_, routed), std::vector<Rect>());
+  testSegmentsById();
+}
+
+// A path that holds only a zero-length segment cannot repeat its point with
+// an extension, so the segment that leaves it with one starts a branch there.
+TEST_F(TestWireNormalizer, ExtensionAfterAZeroLengthSegmentStartsABranch)
+{
+  buildDriverReceiverNet();
+  int driver_x, driver_y, receiver_x, receiver_y;
+  block_->findInst("driver")->findITerm("ZN")->getAvgXY(&driver_x, &driver_y);
+  block_->findInst("receiver")
+      ->findITerm("A")
+      ->getAvgXY(&receiver_x, &receiver_y);
+  const int top_y = driver_y + 8000;
+
+  dbTechLayer* metal1 = db_->getTech()->findLayer("metal1");
+  wire_ = dbWire::create(net_);
+  dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(driver_x, driver_y, /*ext=*/0);
+  encoder.addPoint(driver_x, top_y);
+  encoder.addPoint(receiver_x, top_y);
+  encoder.addPoint(receiver_x, receiver_y);
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(driver_x, driver_y);
+  encoder.addPoint(driver_x, driver_y);
+  encoder.end();
+  const boost::polygon::polygon_90_set_data<int> routed = segmentMetal(wire_);
+
+  normalizeWireConnectivity(&logger_, block_);
+  testNormalizedConnectivity();
+  EXPECT_EQ(segmentMetalDifference(wire_, routed), std::vector<Rect>());
+  testSegmentsById();
+
+  dbWireDecoder decoder;
+  decoder.begin(wire_);
+  EXPECT_EQ(decoder.next(), dbWireDecoder::PATH);
+  EXPECT_EQ(decoder.next(), dbWireDecoder::POINT);
+  EXPECT_EQ(decoder.next(), dbWireDecoder::ITERM);
+  EXPECT_EQ(decoder.next(), dbWireDecoder::POINT);
+  EXPECT_EQ(decoder.next(), dbWireDecoder::JUNCTION);
+  ASSERT_EQ(decoder.next(), dbWireDecoder::POINT_EXT);
+  int x, y, ext;
+  decoder.getPoint(x, y, ext);
+  EXPECT_EQ(Point(x, y), Point(driver_x, driver_y));
+  EXPECT_EQ(ext, 0);
 }
 
 // One short at each pin; together with the path edges they close one loop.

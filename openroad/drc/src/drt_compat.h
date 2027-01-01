@@ -9,8 +9,6 @@
 // file is deleted once it is empty. Do not add other drt names to drc code.
 
 #include "db/obj/frBlockObject.h"
-#include "frBaseTypes.h"
-#include "frRTree.h"
 
 namespace drt {
 class frBTerm;
@@ -24,6 +22,7 @@ class frInstBlockage;
 class frInstTerm;
 class frMarker;
 class frNet;
+class frNonDefaultRule;
 class frPatchWire;
 class frPathSeg;
 class frPinFig;
@@ -64,7 +63,6 @@ class frSpacingTablePrlConstraint;
 class frSpacingTableTwConstraint;
 class frTechObject;
 class frViaDef;
-struct RouterConfiguration;
 }  // namespace drt
 
 namespace drc {
@@ -81,6 +79,7 @@ using drt::frInstBlockage;
 using drt::frInstTerm;
 using drt::frMarker;
 using drt::frNet;
+using drt::frNonDefaultRule;
 using drt::frPatchWire;
 using drt::frPathSeg;
 using drt::frPinFig;
@@ -126,28 +125,12 @@ using drt::frSpacingTableTwConstraint;
 using drt::frTechObject;
 using drt::frViaDef;
 
-// Router
-using drt::RouterConfiguration;
-
 // Base types
-using drt::box_t;
-using drt::frCoord;
-using drt::frLayerNum;
-using drt::frList;
 using drt::frOrderedIdSet;
-using drt::frSquaredDistance;
-using drt::frString;
-using drt::point_t;
-using drt::rq_box_value_t;
-using drt::RTree;
-using drt::segment_t;
 
 // Enums
-using drt::frBlockObjectEnum;
 using drt::frConstraintTypeEnum;
-using drt::frCornerDirEnum;
 using drt::frCornerTypeEnum;
-using drt::frDirEnum;
 using drt::frMinimumcutConnectionEnum;
 using drt::frMinstepTypeEnum;
 using drt::RipUpMode;
@@ -165,18 +148,8 @@ using drt::frcNet;
 using drt::frcPatchWire;
 using drt::frcPathSeg;
 using drt::frcVia;
-using drt::gccEdge;
-using drt::gccNet;
-using drt::gccPin;
-using drt::gccPolygon;
-using drt::gccRect;
-
-// Constants
-using drt::OPPOSITEDIR;
 
 // drc logs under drt's tool ID until it has its own.
 using drt::DRT;
-
-namespace bg = drt::bg;
 
 }  // namespace drc

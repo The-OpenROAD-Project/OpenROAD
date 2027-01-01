@@ -23,7 +23,6 @@ class UnknownKeyRejectionTest(unittest.TestCase):
         self.assertIn("bogus", str(ctx.exception))
 
     def test_class_type_alias_is_accepted(self):
-        # "type" is remapped to base_class and must not be flagged as unknown.
         klass = Class.from_dict({"name": "dbFoo", "type": "dbObject"})
         self.assertEqual(klass.base_class, "dbObject")
 
@@ -48,7 +47,7 @@ class IteratorTypingTest(unittest.TestCase):
         )
         self.assertIs(it.reversible, True)
         self.assertIs(it.orderReversed, True)
-        self.assertIs(it.customEnd, False)  # absent -> default
+        self.assertIs(it.customEnd, False)
 
     def test_rejects_unknown_key(self):
         with self.assertRaises(ValueError):

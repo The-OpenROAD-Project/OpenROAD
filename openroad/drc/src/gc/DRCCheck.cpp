@@ -22,11 +22,12 @@
 #include "db/obj/frNet.h"
 #include "db/tech/frConstraint.h"
 #include "db/tech/frLayer.h"
+#include "drc/RuleType.h"
+#include "drcBaseTypes.h"
 #include "drt-global.h"
-#include "frBaseTypes.h"
 #include "frDesign.h"
-#include "frRTree.h"  // IWYU pragma: keep (boost.geometry traits for odb::Rect)
 #include "gc/FlexGC.h"
+#include "gc/GCOptions.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -39,7 +40,9 @@ namespace drc {
 
 void getDRCMarkers(frDesign* design,
                    utl::Logger* logger,
-                   RouterConfiguration* router_cfg,
+                   const GCOptions& gc_options,
+                   const int batch_size,
+                   const int max_threads,
                    frList<std::unique_ptr<frMarker>>& markers,
                    const odb::Rect& requiredDrcBox)
 {
@@ -64,21 +67,21 @@ void getDRCMarkers(frDesign* design,
                          routeBox2.xMax(),
                          routeBox2.yMax());
       odb::Rect drcBox;
-      routeBox.bloat(router_cfg->DRCSAFEDIST, drcBox);
+      routeBox.bloat(gc_options.drc_dist, drcBox);
       if (!drcBox.intersects(requiredDrcBox)) {
         continue;
       }
       auto gcWorker = std::make_unique<FlexGCWorker>(
-          design->getTech(), logger, router_cfg);
+          design->getTech(), logger, gc_options);
       gcWorker->setRouteBox(routeBox);
-      if (workersBatches.back().size() >= router_cfg->BATCHSIZE) {
+      if (workersBatches.back().size() >= batch_size) {
         workersBatches.emplace_back();
       }
       workersBatches.back().push_back(std::move(gcWorker));
     }
   }
   std::map<MarkerId, frMarker*> mapMarkers;
-  omp_set_num_threads(router_cfg->MAX_THREADS);
+  omp_set_num_threads(max_threads);
   for (auto& workers : workersBatches) {
 #pragma omp parallel for schedule(dynamic)
     for (int i = 0; i < workers.size(); i++) {  // NOLINT
@@ -98,11 +101,11 @@ void getDRCMarkers(frDesign* design,
           continue;
         }
         auto layerNum = marker->getLayerNum();
-        auto con = marker->getConstraint();
         const MarkerId marker_id{
             .box = bbox,
             .lNum = layerNum,
-            .con = con,
+            .type = marker->getType(),
+            .rule_id = marker->getRuleId(),
             .srcs = marker->getSrcs(),
         };
         if (mapMarkers.contains(marker_id)) {
@@ -119,11 +122,11 @@ void getDRCMarkers(frDesign* design,
 void reportDRC(const frDesign* design,
                odb::dbDatabase* db,
                utl::Logger* logger,
-               const RouterConfiguration* router_cfg,
                const std::string& file_name,
                const frList<std::unique_ptr<frMarker>>& markers,
                const std::string& marker_name,
-               odb::Rect drcBox)
+               odb::Rect drcBox,
+               const bool warn_no_file)
 {
   odb::dbBlock* block = db->getChip()->getBlock();
   odb::dbMarkerCategory* tool_category
@@ -148,14 +151,13 @@ void reportDRC(const frDesign* design,
     const odb::Rect bbox = marker->getBBox();
     auto tech = design->getTech();
     auto layer = tech->getLayer(marker->getLayerNum());
-    auto con = marker->getConstraint();
     std::string viol_name = "unknown";
-    if (con) {
-      if (con->typeId() == frConstraintTypeEnum::frcShortConstraint
+    if (marker->hasRule()) {
+      if (marker->getType() == RuleType::kShort
           && layer->getType() == dbTechLayerType::CUT) {
         viol_name = "Cut Short";
       } else {
-        viol_name = con->getViolName();
+        viol_name = marker->getViolationName();
       }
     }
     std::vector<std::string> sources;
@@ -206,14 +208,13 @@ void reportDRC(const frDesign* design,
     auto layer = tech->getLayer(marker->getLayerNum());
     auto layerType = layer->getType();
 
-    auto con = marker->getConstraint();
     std::string violName;
-    if (con) {
-      if (con->typeId() == frConstraintTypeEnum::frcShortConstraint
+    if (marker->hasRule()) {
+      if (marker->getType() == RuleType::kShort
           && layerType == dbTechLayerType::CUT) {
         violName = "Cut Short";
       } else {
-        violName = con->getViolName();
+        violName = marker->getViolationName();
       }
     } else {
       violName = "unknown";
@@ -282,7 +283,7 @@ void reportDRC(const frDesign* design,
   }
 
   if (file_name.empty()) {
-    if (router_cfg->VERBOSE > 0) {
+    if (warn_no_file) {
       logger->warn(
           DRT,
           290,

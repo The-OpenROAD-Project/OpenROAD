@@ -4,7 +4,7 @@ build
 .gdb_history
 nbproject/
 test/src/*/*.log
-# painful because golden.guide is NOT ignored -cherry
+# List generated guides explicitly so golden.guide stays tracked.
 test/src/*/log.txt
 test/src/*/out.def
 test/src/*/out.guide

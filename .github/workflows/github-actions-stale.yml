@@ -10,11 +10,9 @@ jobs:
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && 'self-hosted-ubuntu-26.04' || 'ubuntu-26.04' }}
 
     permissions:
-      # Required to label and close stale issues.
       issues: write
-      # Required to label and close stale pull requests.
       pull-requests: write
-      # Required to save state between runs
+      # Required to save state between runs.
       actions: write
 
     steps:

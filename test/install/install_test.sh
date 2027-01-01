@@ -6,12 +6,9 @@
 # binary can start with cleared runfiles env vars.
 set -euo pipefail
 
-# Locate the real runfiles.bash within this test's own runfiles (it is a data
-# dep via @bazel_tools//tools/bash/runfiles). The install.sh cleanup test below
-# seeds a copy into a fake runfiles tree so the script under test can perform
-# its own runfiles initialization. rlocation is unreliable here because of
-# bzlmod repo-mapping, so resolve the path directly from the runfiles dir or
-# manifest, matching the canonical runfiles.bash lookup.
+# Locate runfiles.bash directly from RUNFILES_DIR or the manifest rather than
+# rlocation (bzlmod repo-mapping), so the install.sh test below can seed a fake
+# runfiles tree.
 RUNFILES_BASH_PATH=bazel_tools/tools/bash/runfiles/runfiles.bash
 RUNFILES_BASH_SRC="${RUNFILES_DIR:-/dev/null}/$RUNFILES_BASH_PATH"
 if [ ! -f "$RUNFILES_BASH_SRC" ]; then
@@ -23,8 +20,7 @@ if [ ! -f "$RUNFILES_BASH_SRC" ]; then
     exit 1
 fi
 
-# Resolve to absolute paths now: the script cd's into a temp dir below, after
-# which these runfiles-relative args would no longer resolve.
+# Resolve before cd'ing into a temp dir.
 TARFILE="$(realpath "$1")"
 INSTALL_SH="$(realpath "$2")"
 
@@ -37,13 +33,11 @@ cd "$DEST_DIR"
 tar -xf openroad.tar
 rm -f openroad.tar
 
-# Remove repo_mapping (same as install.sh)
 if [ -e openroad.repo_mapping ]; then
     chmod u+w openroad.repo_mapping
     rm -rf openroad.repo_mapping
 fi
 
-# Verify CLI startup and trivial Tcl evaluation works.
 echo 'puts "install_test_ok"' > test_script.tcl
 if OUTPUT=$(./openroad -no_init -no_splash -exit test_script.tcl 2>&1) && echo "$OUTPUT" | grep -q "install_test_ok"; then
     echo "PASS: installed binary CLI startup works"
@@ -53,46 +47,25 @@ else
     exit 1
 fi
 
-# ---------------------------------------------------------------------------
-# install.sh artifact cleanup test.
-#
-# Runs the real, unmodified bazel/install.sh against a self-contained fake
-# runfiles tree (a minimal tarball + synthetic desktop entry, with the icon as
-# a source) so no live bazel is needed. Verifies that install.sh:
-#   1. removes stale binary runfiles before re-extracting (existing cleanup);
-#   2. installs the GUI launcher + icon for a GUI build, with the
-#      @OPENROAD_PREFIX@/Exec placeholders substituted;
-#   3. refreshes (updates) those files on a subsequent GUI re-install;
-#   4. removes the stale launcher + icon when a later install is NOT a GUI
-#      build (the unconditional GUI cleanup).
-# ---------------------------------------------------------------------------
-RF=$(mktemp -d)           # fake runfiles tree install.sh resolves artifacts from
-WS=$(mktemp -d)           # BUILD_WORKSPACE_DIRECTORY (icon source lives here)
-PREFIX=$(mktemp -d)       # install destination (DEST_DIR)
-FAKE_HOME=$(mktemp -d)    # controls APPS_DIR (~/.local/share/applications)
+# Test bazel/install.sh artifact install, refresh, and non-GUI cleanup using a
+# fake runfiles tree (artifacts under _main/ + _repo_mapping for "openroad").
+RF=$(mktemp -d)
+WS=$(mktemp -d)
+PREFIX=$(mktemp -d)
+FAKE_HOME=$(mktemp -d)
 trap 'rm -rf "$DEST_DIR" "$WORK_DIR" "$RF" "$WS" "$PREFIX" "$FAKE_HOME"' EXIT
 
-# install.sh resolves its data deps from runfiles via rlocation, so stage a
-# self-contained fake runfiles tree mirroring the real layout: artifacts under
-# _main/ (the main repo's canonical name) and a _repo_mapping translating the
-# apparent module name "openroad" to it. A copy of the real runfiles.bash lets
-# install.sh's own runfiles initialization succeed.
 mkdir -p "$RF/bazel_tools/tools/bash/runfiles" \
          "$RF/_main/packaging" "$RF/_main/openroad/gui" \
          "$WS/openroad/gui/resources"
 cp "$RUNFILES_BASH_SRC" "$RF/bazel_tools/tools/bash/runfiles/runfiles.bash"
 printf ',openroad,_main\n' > "$RF/_repo_mapping"
 
-# Minimal tarball: install.sh just extracts it into PREFIX/bin; the binary
-# itself is irrelevant to the cleanup logic, so a dummy file keeps this fast.
 TAR_SRC=$(mktemp -d)
 echo "dummy" > "$TAR_SRC/openroad"
 tar -cf "$RF/_main/packaging/openroad.tar" -C "$TAR_SRC" .
 rm -rf "$TAR_SRC"
 
-# Synthetic icon + desktop template mirroring //openroad/gui:desktop_entry: the
-# template carries the @OPENROAD_PREFIX@ placeholder and an "Exec=openroad ..."
-# line, both rewritten by install.sh at install time.
 echo "icon-v1" > "$WS/openroad/gui/resources/icon.png"
 cat > "$RF/_main/openroad/gui/openroad.desktop" <<'EOF'
 [Desktop Entry]
@@ -103,9 +76,7 @@ Icon=@OPENROAD_PREFIX@/share/openroad/gui/icon.png
 Categories=Development;Electronics
 EOF
 
-# Run the real install.sh; arg $1 controls OPENROAD_INSTALL_GUI. RUNFILES_DIR
-# points at the fake tree; RUNFILES_MANIFEST_FILE is cleared so the runfiles
-# library uses directory-based resolution against it.
+# Unset RUNFILES_MANIFEST_FILE so runfiles.bash resolves from RUNFILES_DIR.
 run_install() {
     env -u RUNFILES_MANIFEST_FILE \
         HOME="$FAKE_HOME" \
@@ -119,7 +90,6 @@ APPS_DIR="$FAKE_HOME/.local/share/applications"
 INSTALLED_DESKTOP="$APPS_DIR/openroad.desktop"
 INSTALLED_ICON="$PREFIX/share/openroad/gui/icon.png"
 
-# 1. GUI install: launcher + icon present, placeholders substituted.
 run_install 1
 if [ ! -f "$INSTALLED_DESKTOP" ] || [ ! -f "$INSTALLED_ICON" ]; then
     echo "FAIL: GUI install did not create desktop entry and/or icon"
@@ -136,7 +106,6 @@ if ! grep -q "^Exec=$ABS_PREFIX/bin/openroad " "$INSTALLED_DESKTOP"; then
 fi
 echo "PASS: GUI install created launcher + icon with substituted paths"
 
-# 2. Binary cleanup: a stale runfiles tree must be removed on re-install.
 mkdir -p "$PREFIX/bin/openroad.runfiles/stale"
 touch "$PREFIX/bin/openroad.runfiles/stale/old_file"
 run_install 1
@@ -146,7 +115,6 @@ if [ -e "$PREFIX/bin/openroad.runfiles/stale/old_file" ]; then
 fi
 echo "PASS: re-install removes stale binary runfiles"
 
-# 3. GUI re-install with changed sources: files are refreshed in place.
 echo "icon-v2" > "$WS/openroad/gui/resources/icon.png"
 run_install 1
 if ! grep -q "icon-v2" "$INSTALLED_ICON"; then
@@ -155,8 +123,6 @@ if ! grep -q "icon-v2" "$INSTALLED_ICON"; then
 fi
 echo "PASS: GUI re-install updates previously installed artifacts"
 
-# 4. Non-GUI install: stale launcher + icon from the prior GUI install must be
-#    removed even though this install ships no desktop files.
 run_install 0
 if [ -f "$INSTALLED_DESKTOP" ]; then
     echo "FAIL: stale desktop entry not removed on non-GUI re-install"
