@@ -16,6 +16,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #include "kokkosUtil.h"
 
@@ -38,6 +39,7 @@ using FftExecSpace = ExecSpace;
 using FftExecSpace = Kokkos::Serial;
 #endif
 
+constexpr bool kSameFftExecSpace = std::is_same_v<ExecSpace, FftExecSpace>;
 constexpr bool kDirectDeviceFft
     = Kokkos::SpaceAccessibility<FftExecSpace,
                                  ExecSpace::memory_space>::accessible;
@@ -67,6 +69,14 @@ void requirePowerOf2Dims(int M, int N, const char* fn_name)
   }
 }
 
+template <typename ExecT, typename FftT>
+void syncFftExec(const ExecT& exec, FftT& fft_exec)
+{
+  if constexpr (std::is_same_v<ExecT, FftT>) {
+    fft_exec = exec;
+  }
+}
+
 }  // namespace
 
 struct DctPlanCache::Impl
@@ -85,6 +95,8 @@ struct DctPlanCache::Impl
       throw std::runtime_error(
           "DctPlanCache: workspace views are smaller than M x N grid");
     }
+
+    syncFftExec(exec, fft_exec);
 
     if constexpr (kDirectDeviceFft) {
       FftRealView2D real2d(work_real.data(), M, N);
@@ -118,6 +130,17 @@ struct DctPlanCache::Impl
                                            real2d,
                                            KokkosFFT::Direction::backward,
                                            KokkosFFT::axis_type<2>{-2, -1});
+    }
+  }
+
+  ~Impl()
+  {
+    // KokkosFFT::Plan::~Plan() calls cufftDestroy without fencing its
+    // execution space, and async host-mirror deep_copies run on exec. Fence
+    // before member destructors release plans and mirror buffers.
+    exec.fence();
+    if constexpr (!kSameFftExecSpace) {
+      fft_exec.fence();
     }
   }
 
@@ -158,6 +181,87 @@ const DctPlanCache::Impl* matchPlanCache(const DctPlanCache* plans,
   return nullptr;
 }
 
+template <typename PlanType, typename InView, typename OutView>
+void executeDirectFft(const ExecSpace& exec,
+                      const DctPlanCache::Impl* cache,
+                      const PlanType* cached_plan,
+                      const InView& in,
+                      const OutView& out,
+                      KokkosFFT::Direction direction)
+{
+  if constexpr (!kSameFftExecSpace) {
+    // Pre/post kernels run on exec (e.g., OpenMP or Threads) while FFT runs
+    // on FftExecSpace (Serial); fence exec before reading `in`.
+    exec.fence();
+  }
+  if (cached_plan != nullptr) {
+    KokkosFFT::execute(*cached_plan, in, out, KokkosFFT::Normalization::none);
+    if constexpr (!kSameFftExecSpace) {
+      cache->fft_exec.fence();
+    }
+    return;
+  }
+  auto run_uncached = [&](const FftExecSpace& fft_space) {
+    PlanType fftplan(
+        fft_space, in, out, direction, KokkosFFT::axis_type<2>{-2, -1});
+    KokkosFFT::execute(fftplan, in, out, KokkosFFT::Normalization::none);
+    // KokkosFFT::Plan::~Plan() destroys the backend plan (e.g., cufftDestroy)
+    // without fencing, so synchronize before fftplan goes out of scope.
+    fft_space.fence();
+  };
+  if constexpr (kSameFftExecSpace) {
+    run_uncached(exec);
+  } else {
+    run_uncached(FftExecSpace{});
+  }
+}
+
+template <typename PlanType,
+          typename ExecInView,
+          typename ExecOutView,
+          typename HostInBuf,
+          typename HostOutBuf>
+void executeHostMirroredFft(const ExecSpace& exec,
+                            const DctPlanCache::Impl* cache,
+                            const PlanType* cached_plan,
+                            const ExecInView& in,
+                            const ExecOutView& out,
+                            const HostInBuf* h_in_buf,
+                            const HostOutBuf* h_out_buf,
+                            KokkosFFT::Direction direction)
+{
+  using HostInView = Kokkos::View<typename HostInBuf::non_const_value_type**,
+                                  Kokkos::LayoutRight,
+                                  FftExecSpace,
+                                  Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+  using HostOutView = Kokkos::View<typename HostOutBuf::non_const_value_type**,
+                                   Kokkos::LayoutRight,
+                                   FftExecSpace,
+                                   Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+  if (cached_plan != nullptr) {
+    Kokkos::deep_copy(exec, *h_in_buf, in);
+    exec.fence();
+    HostInView h_in(h_in_buf->data(), in.extent(0), in.extent(1));
+    HostOutView h_out(h_out_buf->data(), out.extent(0), out.extent(1));
+    KokkosFFT::execute(
+        *cached_plan, h_in, h_out, KokkosFFT::Normalization::none);
+    if constexpr (!kSameFftExecSpace) {
+      cache->fft_exec.fence();
+    }
+    Kokkos::deep_copy(exec, out, *h_out_buf);
+  } else {
+    exec.fence();
+    FftExecSpace host_space;
+    auto h_in = Kokkos::create_mirror_view_and_copy(host_space, in);
+    auto h_out = Kokkos::create_mirror_view(host_space, out);
+    KokkosFFT::Plan fftplan(
+        host_space, h_in, h_out, direction, KokkosFFT::axis_type<2>{-2, -1});
+    KokkosFFT::execute(fftplan, h_in, h_out, KokkosFFT::Normalization::none);
+    host_space.fence();
+    Kokkos::deep_copy(out, h_out);
+  }
+}
+
 void executeForwardFft(int M,
                        int N,
                        const ExecSpace& exec,
@@ -168,17 +272,12 @@ void executeForwardFft(int M,
   if constexpr (kDirectDeviceFft) {
     FftRealView2D pre2d(pre.data(), M, N);
     FftComplexView2D fft2d(fft.data(), M, (N / 2) + 1);
-    if (cache != nullptr) {
-      KokkosFFT::execute(
-          *cache->fwd_plan, pre2d, fft2d, KokkosFFT::Normalization::none);
-    } else {
-      FwdPlan fftplan(exec,
-                      pre2d,
-                      fft2d,
-                      KokkosFFT::Direction::forward,
-                      KokkosFFT::axis_type<2>{-2, -1});
-      KokkosFFT::execute(fftplan, pre2d, fft2d, KokkosFFT::Normalization::none);
-    }
+    executeDirectFft(exec,
+                     cache,
+                     cache != nullptr ? cache->fwd_plan.get() : nullptr,
+                     pre2d,
+                     fft2d,
+                     KokkosFFT::Direction::forward);
   } else {
     Kokkos::View<float**,
                  Kokkos::LayoutRight,
@@ -190,27 +289,14 @@ void executeForwardFft(int M,
                  ExecSpace,
                  Kokkos::MemoryTraits<Kokkos::Unmanaged>>
         fft2d(fft.data(), M, (N / 2) + 1);
-    if (cache != nullptr) {
-      Kokkos::deep_copy(exec, cache->h_real_buf, pre2d);
-      exec.fence();
-      FftRealView2D h_pre(cache->h_real_buf.data(), M, N);
-      FftComplexView2D h_fft(cache->h_complex_buf.data(), M, (N / 2) + 1);
-      KokkosFFT::execute(
-          *cache->fwd_plan, h_pre, h_fft, KokkosFFT::Normalization::none);
-      Kokkos::deep_copy(exec, fft2d, cache->h_complex_buf);
-    } else {
-      FftExecSpace host_space;
-      auto h_pre2d = Kokkos::create_mirror_view_and_copy(host_space, pre2d);
-      auto h_fft2d = Kokkos::create_mirror_view(host_space, fft2d);
-      KokkosFFT::Plan fftplan(host_space,
-                              h_pre2d,
-                              h_fft2d,
-                              KokkosFFT::Direction::forward,
-                              KokkosFFT::axis_type<2>{-2, -1});
-      KokkosFFT::execute(
-          fftplan, h_pre2d, h_fft2d, KokkosFFT::Normalization::none);
-      Kokkos::deep_copy(fft2d, h_fft2d);
-    }
+    executeHostMirroredFft(exec,
+                           cache,
+                           cache != nullptr ? cache->fwd_plan.get() : nullptr,
+                           pre2d,
+                           fft2d,
+                           cache != nullptr ? &cache->h_real_buf : nullptr,
+                           cache != nullptr ? &cache->h_complex_buf : nullptr,
+                           KokkosFFT::Direction::forward);
   }
 }
 
@@ -224,18 +310,12 @@ void executeBackwardFft(int M,
   if constexpr (kDirectDeviceFft) {
     FftComplexView2D pre2d(pre.data(), M, (N / 2) + 1);
     FftRealView2D ifft2d(ifft.data(), M, N);
-    if (cache != nullptr) {
-      KokkosFFT::execute(
-          *cache->bwd_plan, pre2d, ifft2d, KokkosFFT::Normalization::none);
-    } else {
-      BwdPlan fftplan(exec,
-                      pre2d,
-                      ifft2d,
-                      KokkosFFT::Direction::backward,
-                      KokkosFFT::axis_type<2>{-2, -1});
-      KokkosFFT::execute(
-          fftplan, pre2d, ifft2d, KokkosFFT::Normalization::none);
-    }
+    executeDirectFft(exec,
+                     cache,
+                     cache != nullptr ? cache->bwd_plan.get() : nullptr,
+                     pre2d,
+                     ifft2d,
+                     KokkosFFT::Direction::backward);
   } else {
     Kokkos::View<Kokkos::complex<float>**,
                  Kokkos::LayoutRight,
@@ -247,27 +327,14 @@ void executeBackwardFft(int M,
                  ExecSpace,
                  Kokkos::MemoryTraits<Kokkos::Unmanaged>>
         ifft2d(ifft.data(), M, N);
-    if (cache != nullptr) {
-      Kokkos::deep_copy(exec, cache->h_complex_buf, pre2d);
-      exec.fence();
-      FftComplexView2D h_pre(cache->h_complex_buf.data(), M, (N / 2) + 1);
-      FftRealView2D h_ifft(cache->h_real_buf.data(), M, N);
-      KokkosFFT::execute(
-          *cache->bwd_plan, h_pre, h_ifft, KokkosFFT::Normalization::none);
-      Kokkos::deep_copy(exec, ifft2d, cache->h_real_buf);
-    } else {
-      FftExecSpace host_space;
-      auto h_pre2d = Kokkos::create_mirror_view_and_copy(host_space, pre2d);
-      auto h_ifft2d = Kokkos::create_mirror_view(host_space, ifft2d);
-      KokkosFFT::Plan fftplan(host_space,
-                              h_pre2d,
-                              h_ifft2d,
-                              KokkosFFT::Direction::backward,
-                              KokkosFFT::axis_type<2>{-2, -1});
-      KokkosFFT::execute(
-          fftplan, h_pre2d, h_ifft2d, KokkosFFT::Normalization::none);
-      Kokkos::deep_copy(ifft2d, h_ifft2d);
-    }
+    executeHostMirroredFft(exec,
+                           cache,
+                           cache != nullptr ? cache->bwd_plan.get() : nullptr,
+                           pre2d,
+                           ifft2d,
+                           cache != nullptr ? &cache->h_complex_buf : nullptr,
+                           cache != nullptr ? &cache->h_real_buf : nullptr,
+                           KokkosFFT::Direction::backward);
   }
 }
 
