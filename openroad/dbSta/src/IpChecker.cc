@@ -650,7 +650,8 @@ bool IpChecker::hasAccessibleEdge(odb::dbMaster* master,
       break;
     }
   }
-  if (!above_blocked && pin_routing_level > 0) {
+  if (!above_blocked && pin_routing_level > 0
+      && pin_routing_level < layer->getTech()->getRoutingLayerCount()) {
     return true;  // Can drop a via from above
   }
 

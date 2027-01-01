@@ -642,6 +642,19 @@ cc_test(
 )
 
 cc_test(
+    name = "ip_checker_test",
+    srcs = ["cpp/TestIpChecker.cpp"],
+    deps = [
+        "//openroad/dbSta:IpChecker",
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "test_read_verilog",
     srcs = ["cpp/TestReadVerilog.cpp"],
     data = glob(["cpp/TestReadVerilog*.v"]),
