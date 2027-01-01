@@ -11,8 +11,6 @@
 #include <string>
 #include <vector>
 
-#include "Network.h"
-#include "Resistance.h"
 #include "fsv/Itf.h"
 #include "fsv/Stack.h"
 #include "gtest/gtest.h"
@@ -21,6 +19,8 @@
 #include "odb/dbTypes.h"
 #include "odb/dbWireCodec.h"
 #include "odb/geom.h"
+#include "openroad/pex/Network.h"
+#include "openroad/pex/Resistance.h"
 #include "tst/db_fixture.h"
 
 namespace pex {

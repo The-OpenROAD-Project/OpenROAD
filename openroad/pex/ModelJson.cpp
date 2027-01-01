@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "ModelJson.h"
+#include "openroad/pex/ModelJson.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -17,8 +17,8 @@
 #include <utility>
 #include <vector>
 
-#include "Model.h"
 #include "boost/json.hpp"
+#include "openroad/pex/Model.h"
 
 namespace pex {
 

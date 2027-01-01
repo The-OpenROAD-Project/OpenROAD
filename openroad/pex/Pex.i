@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "ord/OpenRoad.hh"
-#include "pex/Pex.h"
+#include "openroad/pex/Pex.h"
 
 namespace {
 
@@ -18,7 +18,7 @@ pex::Pex* getPex()
 }  // namespace
 %}
 
-%include "../../Exception.i"
+%include "../Exception.i"
 
 // A Tcl list of strings in, as a vector held for the call.
 %typemap(in) const std::vector<std::string>& (std::vector<std::string> list) {

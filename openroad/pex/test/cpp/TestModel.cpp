@@ -8,8 +8,8 @@
 #include <utility>
 #include <vector>
 
-#include "Model.h"
 #include "gtest/gtest.h"
+#include "openroad/pex/Model.h"
 
 namespace pex {
 namespace {
