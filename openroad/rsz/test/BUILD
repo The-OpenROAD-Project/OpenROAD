@@ -388,6 +388,7 @@ TESTS = [
 
 PASSFAIL_TESTS = [
     "remove_buffers_nomatch",
+    "repair_hold_input_latency",
     "repair_setup_capture_vt_parallel_eval",
     "repair_setup_crit_vt_capture",
     "repair_slew_clk_data_path_vt",
@@ -412,6 +413,7 @@ PASSFAIL_TESTS = [
 ALL_TESTS = TESTS + PASSFAIL_TESTS
 
 SELF_CHECKING_TESTS = [
+    "repair_hold_input_latency",
     "repair_design_fixed_driver",
     "repair_design_polygon_core",
     "repair_design_polygon_core_narrow",

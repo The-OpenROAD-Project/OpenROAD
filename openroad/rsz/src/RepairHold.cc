@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -34,6 +35,7 @@
 #include "sta/NetworkClass.hh"
 #include "sta/Parasitics.hh"
 #include "sta/Path.hh"
+#include "sta/PathEnd.hh"
 #include "sta/PathExpanded.hh"
 #include "sta/PortDirection.hh"
 #include "sta/Sdc.hh"
@@ -41,6 +43,8 @@
 #include "sta/SearchPred.hh"
 #include "sta/TimingArc.hh"
 #include "sta/Transition.hh"
+#include "sta/Units.hh"
+#include "sta/VisitPathEnds.hh"
 #include "utl/Logger.h"
 #include "utl/mem_stats.h"
 
@@ -422,6 +426,7 @@ bool RepairHold::repairHold(sta::VertexSeq& ends,
                   46,
                   "Found {} endpoints with hold violations.",
                   hold_failures.size());
+    warnInputLatencyHold(hold_failures);
     bool progress = true;
     printProgress(0, true, false);
     int pass = 1;
@@ -541,6 +546,99 @@ void RepairHold::findHoldViolations(sta::VertexSeq& ends,
       worst_slack = std::min(slack, worst_slack);
       hold_violations.push_back(end);
     }
+  }
+}
+
+namespace {
+
+// The worst-slack path end of one path at its endpoint.
+class PathEndOfPath final : public sta::PathEndVisitor
+{
+ public:
+  PathEndOfPath(const sta::Path* path, const sta::StaState* sta)
+      : path_(path), sta_(sta)
+  {
+  }
+  sta::PathEndVisitor* copy() const override
+  {
+    return new PathEndOfPath(path_, sta_);
+  }
+  void visit(sta::PathEnd* path_end) override
+  {
+    if (path_end->path() == path_) {
+      const sta::Slack slack = path_end->slack(sta_);
+      if (path_end_ == nullptr || slack < slack_) {
+        path_end_.reset(path_end->copy());
+        slack_ = slack;
+      }
+    }
+  }
+  const sta::PathEnd* pathEnd() const { return path_end_.get(); }
+
+ private:
+  const sta::Path* path_;
+  const sta::StaState* sta_;
+  std::unique_ptr<sta::PathEnd> path_end_;
+  sta::Slack slack_ = 0.0;
+};
+
+}  // namespace
+
+void RepairHold::warnInputLatencyHold(const sta::VertexSeq& hold_failures) const
+{
+  // An input path counts when its hold violation is at least this fraction
+  // of the capture clock latency the I/O constraints leave out.
+  constexpr float kMinViolationFraction = 0.25;
+  // Below this fraction of the clock period the latency is too small to
+  // matter.
+  constexpr float kMinLatencyPeriodFraction = 0.05;
+  constexpr int kMinInputEndpoints = 10;
+  constexpr int kMinInputPercent = 25;
+
+  const PathGroupFilter path_group_filter(resizer_);
+  int input_count = 0;
+  sta::Delay worst_latency = 0.0;
+  for (sta::Vertex* end : hold_failures) {
+    const sta::Path* path = path_group_filter.findWorstSlackPath(end, min_);
+    if (path == nullptr || network_->isTopLevelPort(end->pin())) {
+      continue;
+    }
+    const sta::PathExpanded expanded(path, sta_);
+    const sta::Path* start = expanded.startPath();
+    if (start == nullptr || !network_->isTopLevelPort(start->pin(sta_))) {
+      continue;
+    }
+    PathEndOfPath visitor(path, sta_);
+    search_->visitPathEnds()->visitPathEnds(end, &visitor);
+    const sta::PathEnd* path_end = visitor.pathEnd();
+    if (path_end == nullptr || !path_end->isCheck()
+        || path_end->targetClk(sta_) == nullptr) {
+      continue;
+    }
+    // Capture clock latency at the register that the launch side, as the
+    // constraints model it, does not have.
+    const sta::Delay latency = path_end->targetClkDelay(sta_)
+                               - path_end->sourceClkInsertionDelay(sta_)
+                               - path_end->sourceClkLatency(sta_);
+    const float period = path_end->targetClk(sta_)->period();
+    if (latency >= period * kMinLatencyPeriodFraction
+        && -path_end->slack(sta_) >= latency * kMinViolationFraction) {
+      input_count++;
+      worst_latency = std::max(worst_latency, latency);
+    }
+  }
+  const int failure_count = hold_failures.size();
+  if (input_count >= kMinInputEndpoints
+      && input_count * 100 >= failure_count * kMinInputPercent) {
+    logger_->warn(RSZ,
+                  3285,
+                  "{} of {} hold violations are on input paths whose clock "
+                  "arrives up to {}{} later than the constraints assume, hold "
+                  "buffers are not the fix. See the RSZ-3285 documentation.",
+                  input_count,
+                  failure_count,
+                  units_->timeUnit()->asString(worst_latency),
+                  units_->timeUnit()->scaleAbbrevSuffix());
   }
 }
 

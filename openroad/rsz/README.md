@@ -417,6 +417,14 @@ then works on the worst endpoints one batch at a time. The policy differs from
 | rebuffer | Buffering for setup fixing |
 | split | Split off non-critical loads behind a buffer to reduce load |
 
+#### Hold Violations on Input Paths
+
+When many hold violations are on paths from input ports and are a sizable
+fraction of the capture clock latency that the I/O constraints leave out,
+`repair_timing` reports RSZ-3285 and repairs as usual. Hold buffers cannot
+account for clock latency the constraints leave out. See the message
+documentation for details.
+
 ### Repair Power
 
 The `repair_power` command (also available as `repair_timing -repair_power`)
