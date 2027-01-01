@@ -235,11 +235,8 @@ int SteinerTreeBuilder::computeHPWL(odb::dbNet* net)
   }
 
   for (odb::dbBTerm* bterm : net->getBTerms()) {
-    if (bterm->getFirstPinPlacementStatus() != odb::dbPlacementStatus::NONE
-        || bterm->getFirstPinPlacementStatus()
-               != odb::dbPlacementStatus::UNPLACED) {
-      int x, y;
-      bterm->getFirstPinLocation(x, y);
+    int x, y;
+    if (bterm->getFirstPinLocation(x, y)) {
       min_x = std::min(min_x, x);
       max_x = std::max(max_x, x);
       min_y = std::min(min_y, y);
