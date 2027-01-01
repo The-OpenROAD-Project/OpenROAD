@@ -154,7 +154,8 @@ class LatencyBalancer
   // A tree one of whose sinks, directly or behind clock gaters, inverters
   // or buffers, carries a cts_latency_offset.
   bool hasLatencyOffsetSink(TreeBuilder* builder);
-  bool reachesLatencyOffsetSink(odb::dbITerm* iterm);
+  bool reachesLatencyOffsetSink(odb::dbITerm* iterm,
+                                std::unordered_set<odb::dbNet*>& visitedNets);
 
   void showGraph();
 

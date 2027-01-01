@@ -968,16 +968,26 @@ odb::dbITerm* LatencyBalancer::insertDelayBuffers(
 
 bool LatencyBalancer::hasLatencyOffsetSink(TreeBuilder* builder)
 {
+  // A combinational loop may lead back to this tree's net or an ancestor's:
+  // the sinks there are not behind this tree's sinks.
+  std::unordered_set<odb::dbNet*> visitedNets;
+  for (TreeBuilder* tree = builder; tree; tree = tree->getParent()) {
+    visitedNets.insert(tree->getTopInputNet());
+  }
   bool found = false;
   builder->getClock().forEachSink([&](const ClockInst& sink) {
-    found = found || reachesLatencyOffsetSink(sink.getDbInputPin());
+    found
+        = found || reachesLatencyOffsetSink(sink.getDbInputPin(), visitedNets);
   });
   return found;
 }
 
 // Walks the clock as computeSinkArrivalRecur does: through clock gaters,
-// inverters and buffers to the sinks behind them.
-bool LatencyBalancer::reachesLatencyOffsetSink(odb::dbITerm* iterm)
+// inverters and buffers to the sinks behind them. Each net is walked once, so
+// a combinational loop ends the walk.
+bool LatencyBalancer::reachesLatencyOffsetSink(
+    odb::dbITerm* iterm,
+    std::unordered_set<odb::dbNet*>& visitedNets)
 {
   if (!iterm) {
     return false;
@@ -987,12 +997,13 @@ bool LatencyBalancer::reachesLatencyOffsetSink(odb::dbITerm* iterm)
     return odb::dbDoubleProperty::find(inst, "cts_latency_offset") != nullptr;
   }
   odb::dbITerm* outTerm = inst->getFirstOutput();
-  if (!outTerm || !outTerm->getNet() || !propagateClock(iterm)) {
+  if (!outTerm || !outTerm->getNet() || !propagateClock(iterm)
+      || !visitedNets.insert(outTerm->getNet()).second) {
     return false;
   }
   for (odb::dbITerm* inTerm : outTerm->getNet()->getITerms()) {
     if (inTerm->getIoType() == odb::dbIoType::INPUT
-        && reachesLatencyOffsetSink(inTerm)) {
+        && reachesLatencyOffsetSink(inTerm, visitedNets)) {
       return true;
     }
   }
