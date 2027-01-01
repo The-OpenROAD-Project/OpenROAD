@@ -3,9 +3,12 @@
 
 #pragma once
 
+#include <bitset>
+#include <cstddef>
 #include <limits>
 #include <vector>
 
+#include "drc/RuleType.h"
 #include "drcBaseTypes.h"
 
 namespace drc {
@@ -34,6 +37,25 @@ struct GCOptions
   // skip fixed supply vias.
   frLayerNum ignore_pdn_layer_num = -1;
 
+  // Checks to skip; by default every check runs.
+  // One bit per rule type, set when the checks of rules of that type are
+  // skipped.
+  std::bitset<static_cast<std::size_t>(RuleType::kCount)> skipped_types;
+  // Skips the LEF58 minimum step check with MINADJACENTLENGTH on polygons that
+  // are plain rectangles.
+  bool skip_rect_min_step = false;
+  // Skips the end-of-line checks of edges along the preferred direction above
+  // the first metal layer.
+  bool skip_long_side_eol = false;
+
+  void skip(const RuleType type)
+  {
+    skipped_types.set(static_cast<std::size_t>(type));
+  }
+  bool isSkipped(const RuleType type) const
+  {
+    return skipped_types.test(static_cast<std::size_t>(type));
+  }
   int getExtDist(int layer_num) const;
   int getDrcDist(int layer_num) const;
 };

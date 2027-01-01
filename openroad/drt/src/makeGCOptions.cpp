@@ -20,6 +20,9 @@ drc::GCOptions makeGCOptions(const RouterConfiguration& router_cfg)
       .use_min_spacing_obs = router_cfg.USEMINSPACING_OBS,
       .repair_pdn_layer_num = router_cfg.REPAIR_PDN_LAYER_NUM,
       .ignore_pdn_layer_num = router_cfg.GC_IGNORE_PDN_LAYER_NUM,
+      .skipped_types = {},
+      .skip_rect_min_step = false,
+      .skip_long_side_eol = false,
   };
 }
 

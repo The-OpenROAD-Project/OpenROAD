@@ -26,15 +26,6 @@ cc_library(
     visibility = ["//openroad/drt:__subpackages__"],
 )
 
-# Which checks the DRC engine runs.
-cc_library(
-    name = "check_filter",
-    hdrs = ["include/drc/CheckFilter.h"],
-    includes = ["include"],
-    visibility = ["//openroad/drt:__subpackages__"],
-    deps = [":rule_type"],
-)
-
 # FlexGC engine on drt's fr* DB; must not depend on routing/PA/TA/RP.
 cc_library(
     name = "engine",
@@ -64,7 +55,6 @@ cc_library(
     includes = ["src"],
     visibility = ["//openroad/drt:__subpackages__"],
     deps = [
-        ":check_filter",
         ":owner_info",
         ":rule_type",
         "//openroad/drt:base_types",

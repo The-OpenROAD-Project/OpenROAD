@@ -19,7 +19,6 @@
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frMarker.h"
 #include "db/tech/frTechObject.h"
-#include "drc/CheckFilter.h"
 #include "drc/RuleType.h"
 #include "drcBaseTypes.h"
 #include "drt-global.h"
@@ -476,11 +475,6 @@ void FlexGCWorker::setTargetObjs(const std::set<frBlockObject*>& targetObjs)
 void FlexGCWorker::setIgnoreDB()
 {
   impl_->ignoreDB_ = true;
-}
-
-void FlexGCWorker::setCheckFilter(const CheckFilter& check_filter)
-{
-  impl_->check_filter_ = check_filter;
 }
 
 std::vector<std::unique_ptr<gcNet>>& FlexGCWorker::getNets()

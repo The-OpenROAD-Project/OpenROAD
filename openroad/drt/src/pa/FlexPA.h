@@ -28,10 +28,10 @@
 #include "db/tech/frLayer.h"
 #include "db/tech/frTechObject.h"
 #include "db/tech/frViaDef.h"
-#include "drc/CheckFilter.h"
 #include "drt-global.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
+#include "gc/GCOptions.h"
 #include "odb/db.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
@@ -96,9 +96,11 @@ class AbstractPAGraphics;
 class frViaDef;
 class frInstTerm;
 
-// The checks that pin access skips: minimum area, corner spacing, rectangle
-// minimum step, and optionally long side end-of-line spacing.
-drc::CheckFilter makePACheckFilter(bool skip_long_side_eol);
+// The DRC engine options for pin access, which skips minimum area, corner
+// spacing, width table orthogonal spacing, rectangle minimum step, and
+// optionally long side end-of-line spacing.
+drc::GCOptions makePAGCOptions(const RouterConfiguration& router_cfg,
+                               bool skip_long_side_eol);
 
 class FlexPA
 {

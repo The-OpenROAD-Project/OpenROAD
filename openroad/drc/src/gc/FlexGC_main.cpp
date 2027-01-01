@@ -1432,7 +1432,11 @@ void FlexGCWorker::Impl::checkMetalCornerSpacing_main(gcCorner* corner)
 
 void FlexGCWorker::Impl::checkMetalCornerSpacing()
 {
-  if (check_filter_.isSkipped(RuleType::kLef58CornerSpacing)) {
+  const bool check_corner_spacing
+      = !options_.isSkipped(RuleType::kLef58CornerSpacing);
+  const bool check_width_table_orth
+      = !options_.isSkipped(RuleType::kLef58WidthTableOrth);
+  if (!check_corner_spacing && !check_width_table_orth) {
     return;
   }
   if (targetNet_) {
@@ -1441,19 +1445,24 @@ void FlexGCWorker::Impl::checkMetalCornerSpacing()
          i <= std::min(getTech()->getTopLayerNum(), maxLayerNum_);
          i++) {
       auto currLayer = getTech()->getLayer(i);
+      const bool has_corner_spacing
+          = check_corner_spacing
+            && currLayer->hasLef58CornerSpacingConstraint();
+      const bool has_width_table_orth
+          = check_width_table_orth
+            && currLayer->getWidthTblOrthCon() != nullptr;
       if (currLayer->getType() != dbTechLayerType::ROUTING
-          || (!currLayer->hasLef58CornerSpacingConstraint()
-              && currLayer->getWidthTblOrthCon() == nullptr)) {
+          || (!has_corner_spacing && !has_width_table_orth)) {
         continue;
       }
       for (auto& pin : targetNet_->getPins(i)) {
         for (auto& corners : pin->getPolygonCorners()) {
           for (auto& corner : corners) {
             // LEF58 corner spacing
-            if (currLayer->hasLef58CornerSpacingConstraint()) {
+            if (has_corner_spacing) {
               checkMetalCornerSpacing_main(corner.get());
             }
-            if (currLayer->getWidthTblOrthCon()) {
+            if (has_width_table_orth) {
               checkWidthTableOrth(corner.get());
             }
           }
@@ -1466,9 +1475,14 @@ void FlexGCWorker::Impl::checkMetalCornerSpacing()
          i <= std::min(getTech()->getTopLayerNum(), maxLayerNum_);
          i++) {
       auto currLayer = getTech()->getLayer(i);
+      const bool has_corner_spacing
+          = check_corner_spacing
+            && currLayer->hasLef58CornerSpacingConstraint();
+      const bool has_width_table_orth
+          = check_width_table_orth
+            && currLayer->getWidthTblOrthCon() != nullptr;
       if (currLayer->getType() != dbTechLayerType::ROUTING
-          || (!currLayer->hasLef58CornerSpacingConstraint()
-              && currLayer->getWidthTblOrthCon() == nullptr)) {
+          || (!has_corner_spacing && !has_width_table_orth)) {
         continue;
       }
       for (auto& net : getNets()) {
@@ -1476,10 +1490,10 @@ void FlexGCWorker::Impl::checkMetalCornerSpacing()
           for (auto& corners : pin->getPolygonCorners()) {
             for (auto& corner : corners) {
               // LEF58 corner spacing
-              if (currLayer->hasLef58CornerSpacingConstraint()) {
+              if (has_corner_spacing) {
                 checkMetalCornerSpacing_main(corner.get());
               }
-              if (currLayer->getWidthTblOrthCon()) {
+              if (has_width_table_orth) {
                 checkWidthTableOrth(corner.get());
               }
             }
@@ -1666,7 +1680,7 @@ bool isConvex(gcSegment* s)
 void FlexGCWorker::Impl::checkMetalShape_minArea(gcPin* pin,
                                                  bool allow_patching)
 {
-  if (check_filter_.isSkipped(RuleType::kArea)) {
+  if (options_.isSkipped(RuleType::kArea)) {
     return;
   }
   if (allow_patching && !targetNet_) {
@@ -1816,7 +1830,7 @@ void FlexGCWorker::Impl::checkMetalShape_lef58MinStep_minAdjLength(
   // 1D minimum-length rule; PA's short probes and bare pattern vias ignore it
   // like MINAREA, while stepped polygons (> 4 vertices) are still checked.
   if (poly->size() == 4 && poly->size_holes() == 0
-      && (con->isExceptRectangle() || check_filter_.isRectMinStepSkipped())) {
+      && (con->isExceptRectangle() || options_.skip_rect_min_step)) {
     return;
   }
 
@@ -2170,7 +2184,7 @@ void FlexGCWorker::Impl::checkMetalShape_minEnclosedArea(gcPin* pin)
 void FlexGCWorker::Impl::checkMetalShape_lef58Area(gcPin* pin,
                                                    bool allow_patching)
 {
-  if (check_filter_.isSkipped(RuleType::kLef58Area)) {
+  if (options_.isSkipped(RuleType::kLef58Area)) {
     return;
   }
   // Patching requires a target net (and an associated drWorker); marking does

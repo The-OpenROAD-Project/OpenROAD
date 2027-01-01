@@ -20,11 +20,12 @@
 #include "db/obj/frVia.h"
 #include "db/tech/frLayer.h"
 #include "db/tech/frViaDef.h"
-#include "drc/CheckFilter.h"
 #include "drc/RuleType.h"
+#include "drt-global.h"
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
 #include "gc/FlexGC.h"
+#include "gc/GCOptions.h"
 #include "makeGCOptions.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
@@ -41,17 +42,17 @@ using utl::ThreadException;
 
 namespace drt {
 
-drc::CheckFilter makePACheckFilter(const bool skip_long_side_eol)
+drc::GCOptions makePAGCOptions(const RouterConfiguration& router_cfg,
+                               const bool skip_long_side_eol)
 {
-  drc::CheckFilter filter;
-  filter.skip(drc::RuleType::kArea);
-  filter.skip(drc::RuleType::kLef58Area);
-  filter.skip(drc::RuleType::kLef58CornerSpacing);
-  filter.skipRectMinStep();
-  if (skip_long_side_eol) {
-    filter.skipLongSideEol();
-  }
-  return filter;
+  drc::GCOptions options = makeGCOptions(router_cfg);
+  options.skip(drc::RuleType::kArea);
+  options.skip(drc::RuleType::kLef58Area);
+  options.skip(drc::RuleType::kLef58CornerSpacing);
+  options.skip(drc::RuleType::kLef58WidthTableOrth);
+  options.skip_rect_min_step = true;
+  options.skip_long_side_eol = skip_long_side_eol;
+  return options;
 }
 
 /**
@@ -737,9 +738,9 @@ bool FlexPA::isPlanarViolationFree(frAccessPoint* ap,
 {
   // Runs the DRC Engine to check for any violations
   drc::FlexGCWorker design_rule_checker(
-      getTech(), logger_, makeGCOptions(*router_cfg_));
-  design_rule_checker.setCheckFilter(
-      makePACheckFilter(/*skip_long_side_eol=*/false));
+      getTech(),
+      logger_,
+      makePAGCOptions(*router_cfg_, /*skip_long_side_eol=*/false));
   const auto pitch = layer->getPitch();
   const auto extension = 5 * pitch;
   odb::Rect tmp_box(point, point);
@@ -1096,9 +1097,9 @@ bool FlexPA::isViaViolationFree(frAccessPoint* ap,
 {
   // Runs the DRC Engine to check for any violations
   drc::FlexGCWorker design_rule_checker(
-      getTech(), logger_, makeGCOptions(*router_cfg_));
-  design_rule_checker.setCheckFilter(
-      makePACheckFilter(/*skip_long_side_eol=*/true));
+      getTech(),
+      logger_,
+      makePAGCOptions(*router_cfg_, /*skip_long_side_eol=*/true));
   const auto pitch = getTech()->getLayer(ap->getLayerNum())->getPitch();
   const auto extension = 5 * pitch;
   odb::Rect tmp_box(point, point);
