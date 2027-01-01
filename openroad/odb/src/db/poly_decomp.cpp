@@ -15,11 +15,11 @@ namespace gtl = boost::polygon;
 
 namespace odb {
 
-namespace {
-
-bool is_rectilinear(const std::vector<Point>& points,
-                    const std::size_t num_vertices)
+bool polygon_is_rectilinear(const std::vector<Point>& points)
 {
+  const std::size_t num_vertices
+      = (!points.empty() && points.front() == points.back()) ? points.size() - 1
+                                                             : points.size();
   for (std::size_t i = 0; i < num_vertices; ++i) {
     const Point& p = points[i];
     const Point& q = points[(i + 1) % num_vertices];
@@ -30,16 +30,14 @@ bool is_rectilinear(const std::vector<Point>& points,
   return true;
 }
 
-}  // namespace
-
 void decompose_polygon(const std::vector<Point>& points,
                        std::vector<Rect>& rects)
 {
-  // A rectilinear polygon requires at least 4 distinct vertices.
+  // A polygon requires at least 4 distinct vertices.
   const std::size_t num_vertices
       = (!points.empty() && points.front() == points.back()) ? points.size() - 1
                                                              : points.size();
-  if (num_vertices < 4 || !is_rectilinear(points, num_vertices)) {
+  if (num_vertices < 4) {
     return;
   }
 

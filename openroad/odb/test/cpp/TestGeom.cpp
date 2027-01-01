@@ -634,7 +634,7 @@ TEST(geom, test_decompose_three_vertex_polygon_is_empty)
   }
 }
 
-TEST(geom, test_decompose_non_rectilinear_polygon_is_empty)
+TEST(geom, test_decompose_non_rectilinear_polygon_is_approximated)
 {
   const std::vector<Point> octagon{
       Point(0, 2),
@@ -646,9 +646,15 @@ TEST(geom, test_decompose_non_rectilinear_polygon_is_empty)
       Point(2, 10),
       Point(0, 8),
   };
+  EXPECT_FALSE(polygon_is_rectilinear(octagon));
+
   std::vector<Rect> rects;
   decompose_polygon(octagon, rects);
-  EXPECT_TRUE(rects.empty());
+  std::ranges::sort(rects);
+  EXPECT_EQ(rects,
+            (std::vector<Rect>{Rect(0, 0, 8, 2),
+                               Rect(0, 2, 10, 8),
+                               Rect(2, 8, 10, 10)}));
 
   const std::vector<Point> l_shape{
       Point(0, 0),
@@ -658,6 +664,7 @@ TEST(geom, test_decompose_non_rectilinear_polygon_is_empty)
       Point(50, 100),
       Point(0, 100),
   };
+  EXPECT_TRUE(polygon_is_rectilinear(l_shape));
   decompose_polygon(l_shape, rects);
   std::ranges::sort(rects);
   EXPECT_EQ(rects,
