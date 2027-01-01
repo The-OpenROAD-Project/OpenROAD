@@ -193,6 +193,7 @@ COMPULSORY_TESTS = [
     "power_switch_regions",
     "power_switch_star",
     "power_switch_upf_daisy",
+    "power_switch_upf_daisy_hier",
     "power_switch_upf_error",
     "power_switch_upf_regions",
     "power_switch_upf_star",
@@ -445,6 +446,7 @@ filegroup(
                 "ihp_tensorcore/sg13g2_io.lef",
                 "ihp_tensorcore/floorplan.def",
             ],
+            "power_switch_upf_daisy_hier": ["power_switch_upf_daisy.defok"],
         }.get(test_name, []),
     )
     for test_name in ALL_TESTS
