@@ -52,6 +52,7 @@ COMPULSORY_TESTS = [
 
 PASSFAIL_TESTS = [
     "eol_two_sides",
+    "seeded_net_order",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
