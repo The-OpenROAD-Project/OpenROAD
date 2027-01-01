@@ -167,8 +167,11 @@ class ClusteringEngine
   void updateSubTree(Cluster* parent);
   bool isLargeFlatCluster(const Cluster* cluster) const;
   void breakLargeFlatCluster(Cluster* parent);
+  // Whether the vertices in [begin_vertex_id, end_vertex_id) are all in
+  // the same partition.
   bool partitionerSolutionIsFullyUnbalanced(const std::vector<int>& solution,
-                                            int num_other_cluster_vertices);
+                                            int begin_vertex_id,
+                                            int end_vertex_id);
   void mergeChildrenBelowThresholds(std::vector<Cluster*>& small_children);
   bool mergeHonorsMaxThresholds(const Cluster* a, const Cluster* b) const;
   bool sameConnectionSignature(Cluster* a, Cluster* b) const;

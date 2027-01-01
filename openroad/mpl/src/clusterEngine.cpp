@@ -994,16 +994,25 @@ void ClusteringEngine::breakLargeFlatCluster(Cluster* parent)
   }
   const int num_other_cluster_vertices = vertex_id;
 
+  // Only the kind of instance that makes the cluster large has weight, so
+  // that the partitioner divides it between the two parts. The other kind
+  // goes where its connections are. Each macro weighs the same, because a
+  // macro much larger than the others cannot be balanced by area.
+  const bool std_cell_split = parent->getLeafStdCells().size() > max_std_cell_;
+
   std::vector<odb::dbInst*> insts;
   odb::PtrMap<odb::dbInst, int> inst_vertex_id_map;
   for (auto& macro : parent->getLeafMacros()) {
     inst_vertex_id_map[macro] = vertex_id++;
-    vertex_weight.push_back(block_->dbuAreaToMicrons(computeArea(macro)));
+    vertex_weight.push_back(std_cell_split ? 0.0f : 1.0f);
     insts.push_back(macro);
   }
+
+  const int first_std_cell_vertex = vertex_id;
   for (auto& std_cell : parent->getLeafStdCells()) {
     inst_vertex_id_map[std_cell] = vertex_id++;
-    vertex_weight.push_back(block_->dbuAreaToMicrons(computeArea(std_cell)));
+    const float area = block_->dbuAreaToMicrons(computeArea(std_cell));
+    vertex_weight.push_back(std_cell_split ? area : 0.0f);
     insts.push_back(std_cell);
   }
 
@@ -1062,11 +1071,19 @@ void ClusteringEngine::breakLargeFlatCluster(Cluster* parent)
   const int num_vertices = static_cast<int>(vertex_weight.size());
   std::vector<float> hyperedge_weights(hyperedges.size(), 1.0f);
 
-  // Due to the discrepancy that may exist between the weight of vertices
-  // that represent macros/std cells, the partitioner may fail to meet the
-  // balance constraint. This may cause the output to be completely unbalanced
-  // and lead to infinite partitioning recursion. To handle that, we relax
-  // the constraint until we find a reasonable split.
+  // Only the kind of instance being split tells whether the output is
+  // unbalanced, because the other kind has no weight.
+  int split_begin = num_other_cluster_vertices;
+  int split_end = first_std_cell_vertex;
+  if (std_cell_split) {
+    split_begin = first_std_cell_vertex;
+    split_end = num_vertices;
+  }
+
+  // The partitioner may fail to meet the balance constraint. This may cause
+  // the output to be completely unbalanced and lead to infinite partitioning
+  // recursion. To handle that, we relax the constraint until we find a
+  // reasonable split.
   constexpr float balance_constraint_relaxation_factor = 10.0f;
   std::vector<int> solution;
   do {
@@ -1092,8 +1109,8 @@ void ClusteringEngine::breakLargeFlatCluster(Cluster* parent)
                                                      hyperedge_weights);
 
     balance_constraint += balance_constraint_relaxation_factor;
-  } while (partitionerSolutionIsFullyUnbalanced(solution,
-                                                num_other_cluster_vertices));
+  } while (
+      partitionerSolutionIsFullyUnbalanced(solution, split_begin, split_end));
 
   parent->clearLeafStdCells();
   parent->clearLeafMacros();
@@ -1131,16 +1148,12 @@ void ClusteringEngine::breakLargeFlatCluster(Cluster* parent)
 
 bool ClusteringEngine::partitionerSolutionIsFullyUnbalanced(
     const std::vector<int>& solution,
-    const int num_other_cluster_vertices)
+    const int begin_vertex_id,
+    const int end_vertex_id)
 {
-  // The partition of the first vertex which represents
-  // an actual macro or std cell.
-  const int first_vertex_partition = solution[num_other_cluster_vertices];
-  const int number_of_vertices = static_cast<int>(solution.size());
+  const int first_vertex_partition = solution[begin_vertex_id];
 
-  // Skip all the vertices that represent other clusters.
-  for (int vertex_id = num_other_cluster_vertices;
-       vertex_id < number_of_vertices;
+  for (int vertex_id = begin_vertex_id; vertex_id < end_vertex_id;
        ++vertex_id) {
     if (solution[vertex_id] != first_vertex_partition) {
       return false;
