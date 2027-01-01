@@ -97,6 +97,8 @@ class SweepEngine
   Resizer* resizer_ = nullptr;
   utl::ThreadPool* thread_pool_ = nullptr;  // Owned by GlobalSizingPolicy.
   LrSubproblem subproblem_;
+  std::vector<LrSubproblem::GateSnapshot> snapshots_;
+  std::vector<LrSubproblem::GateDecision> decisions_;
 };
 
 bool acceptGateMove(const LrSubproblem::GateDecision& decision,

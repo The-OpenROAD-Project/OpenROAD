@@ -419,5 +419,51 @@ TEST(GlobalSizing, ProjectFlowBalanceStaysFiniteUnderOverflowInputs)
   }
 }
 
+TEST(GlobalSizing, PortDelayModelEvalInterpolatesExtrapolatesAndTakesMax)
+{
+  // Group 0 ({1, 3, 7}): arc0 = {2, 6, 10}, arc1 = {5, 5, 13}.
+  // Group 1 ({2, 4, 6}): arc0 = {1, 9, 13}.
+  LrSubproblem::PortDelayModel model{
+      .valid = true,
+      .const_max = 3.0f,
+      .groups = {
+          {
+              .cap_axis = {1.0f, 3.0f, 7.0f},
+              .num_arcs = 2,
+              .delays = {2.0f, 5.0f, 6.0f, 5.0f, 10.0f, 13.0f},
+          },
+          {
+              .cap_axis = {2.0f, 4.0f, 6.0f},
+              .num_arcs = 1,
+              .delays = {1.0f, 9.0f, 13.0f},
+          },
+      },
+  };
+
+  struct EvalCase
+  {
+    float load;
+    float expected;
+  };
+  for (const EvalCase tc : std::vector<EvalCase>{
+           {.load = 0.0f, .expected = 5.0f},   // below lower bound
+           {.load = 2.5f, .expected = 5.0f},   // interior segment 0
+           {.load = 3.0f, .expected = 6.0f},   // knot boundary
+           {.load = 5.0f, .expected = 11.0f},  // 2nd segment of group 1
+           {.load = 9.0f, .expected = 19.0f},  // above both axes
+       }) {
+    EXPECT_FLOAT_EQ(model.eval(tc.load), tc.expected) << "load=" << tc.load;
+  }
+
+  model.const_max = 25.0f;
+  EXPECT_FLOAT_EQ(model.eval(0.0f), 25.0f);
+  const LrSubproblem::PortDelayModel const_only{
+      .valid = true,
+      .const_max = 7.5f,
+      .groups = {},
+  };
+  EXPECT_FLOAT_EQ(const_only.eval(4.0f), 7.5f);
+}
+
 }  // namespace
 }  // namespace rsz

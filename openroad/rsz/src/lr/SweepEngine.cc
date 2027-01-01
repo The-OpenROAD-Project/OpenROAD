@@ -253,7 +253,7 @@ std::vector<float> captureVertexSlacks(const LrState& state)
 }
 
 TimingScaleInput collectTimingScaleInput(const LrState& state,
-                                         const LrSubproblem& subproblem)
+                                         LrSubproblem& subproblem)
 {
   Resizer* resizer = state.resizer;
   sta::Network* network = state.network;
@@ -306,8 +306,7 @@ TimingScaleInput collectTimingScaleInput(const LrState& state,
       }
       const float load
           = state.sta->graphDelayCalc()->loadCap(pin, scene, state.max);
-      const float d
-          = sta::delayAsFloat(resizer->gateDelay(port, load, scene, state.max));
+      const float d = subproblem.fastGateDelay(port, load, scene);
       gate.lambda_delay += lam_sum * d;
       gate.has_pressure = true;
     }
@@ -423,6 +422,7 @@ SweepEngine::Stats SweepEngine::sweep(LrState& state,
             ? 1.0f + kGammaLocalSlack * (-std::min(0.0f, eff_wns) / state.T)
             : 1.0f;
   const GlobalSizingConfig& cfg = *state.config;
+  subproblem_.beginSweep();
   const LrSubproblem::SnapshotInputs in{
       .lambda = state.lambda.data(),
       .lambda_size = static_cast<int>(state.lambda.size()),
@@ -433,25 +433,29 @@ SweepEngine::Stats SweepEngine::sweep(LrState& state,
       .gamma = gamma,
       .vertex_slack = vertex_slack.data(),
       .vertex_slack_size = static_cast<int>(vertex_slack.size()),
+      .use_sweep_cache = true,
   };
-  std::vector<LrSubproblem::GateSnapshot> snapshots;
+  size_t n = 0;
   std::unique_ptr<sta::LeafInstanceIterator> iit(
       state.network->leafInstanceIterator());
   while (iit->hasNext()) {
-    LrSubproblem::GateSnapshot snap;
-    if (subproblem_.snapshot(iit->next(), in, snap)) {
-      snapshots.push_back(std::move(snap));
+    if (n == snapshots_.size()) {
+      snapshots_.emplace_back();
+    }
+    if (subproblem_.snapshot(iit->next(), in, snapshots_[n])) {
+      ++n;
     }
   }
 
   sta::ArcDelayCalc* const src = state.sta->arcDelayCalc();
-  std::vector<LrSubproblem::GateDecision> decisions(snapshots.size());
-  const size_t n = snapshots.size();
+  if (decisions_.size() < n) {
+    decisions_.resize(n);
+  }
   const size_t threads = thread_pool_->threadCount();
   if (threads == 0 || n == 0) {
     for (size_t i = 0; i < n; ++i) {
-      decisions[i]
-          = subproblem_.evaluateSnapshot(snapshots[i], timing_weight, src);
+      decisions_[i]
+          = subproblem_.evaluateSnapshot(snapshots_[i], timing_weight, src);
     }
   } else {
     const size_t chunks = std::min(n, threads * 4);
@@ -464,14 +468,15 @@ SweepEngine::Stats SweepEngine::sweep(LrState& state,
         ranges, [&](const std::pair<size_t, size_t>& range) {
           std::unique_ptr<sta::ArcDelayCalc> adc(src->copy());
           for (size_t i = range.first; i < range.second; ++i) {
-            decisions[i] = subproblem_.evaluateSnapshot(
-                snapshots[i], timing_weight, adc.get());
+            decisions_[i] = subproblem_.evaluateSnapshot(
+                snapshots_[i], timing_weight, adc.get());
           }
         });
   }
 
   SweepEngine::Stats stats;
   std::vector<MovedGate> movers;
+  std::vector<sta::Instance*> all_moved_insts;
   sta::Network* network = state.network;
   const sta::dbNetwork* db_net = state.sta->getDbNetwork();
   const auto cellArea = [&](const sta::LibertyCell* cell) {
@@ -480,7 +485,8 @@ SweepEngine::Stats SweepEngine::sweep(LrState& state,
   };
   const double max_area = resizer_->maxArea();
   double cur_area = max_area > 0.0 ? resizer_->designArea() : 0.0;
-  for (const LrSubproblem::GateDecision& r : decisions) {
+  for (size_t i = 0; i < n; ++i) {
+    const LrSubproblem::GateDecision& r = decisions_[i];
     if (r.best_cell == nullptr || !acceptGateMove(r, kUpsizeHysteresis)) {
       continue;
     }
@@ -495,6 +501,7 @@ SweepEngine::Stats SweepEngine::sweep(LrState& state,
       cur_area += area_delta;
       ++stats.moves;
       movers.push_back({.inst = r.inst, .prev_cell = prev});
+      all_moved_insts.push_back(r.inst);
       if (r.best_is_downsize) {
         ++stats.downsizes;
       } else {
@@ -523,6 +530,7 @@ SweepEngine::Stats SweepEngine::sweep(LrState& state,
       recheckMaxCapAfterSweep(state, surviving, stats);
     }
   }
+  subproblem_.invalidateMovedInstances(all_moved_insts);
   return stats;
 }
 

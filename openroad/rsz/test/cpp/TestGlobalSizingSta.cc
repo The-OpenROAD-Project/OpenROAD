@@ -2,6 +2,9 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
 #include <map>
 #include <string>
 #include <utility>
@@ -19,6 +22,7 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "rsz/Resizer.hh"
+#include "sta/ArcDelayCalc.hh"
 #include "sta/ClkNetwork.hh"
 #include "sta/Delay.hh"
 #include "sta/FuncExpr.hh"
@@ -45,6 +49,11 @@ constexpr float kRelTol = 1e-5f;
 constexpr float kVdd = 1.10f;
 constexpr float kGridSlew = 0.0171859e-9f;
 constexpr float kGridLoad = 3.709790e-15f;
+
+float relTol(const float ref, const float floor = 1e-15f)
+{
+  return std::max(std::abs(ref) * kRelTol, floor);
+}
 
 PowerPin inputPin(const sta::LibertyCell* cell,
                   const char* name,
@@ -87,6 +96,75 @@ class GlobalSizingStaTest : public tst::IntegratedFixture
   sta::Instance* inst(const char* name)
   {
     return db_network_->dbToSta(block_->findInst(name));
+  }
+
+  void prepareTiming()
+  {
+    resizer_.resizePreamble();
+    sta_->checkCapacitancesPreamble(sta_->scenes());
+    sta_->updateTiming(false);
+  }
+
+  struct SweepEnv
+  {
+    std::vector<float> lambda;
+    std::vector<float> slacks;
+
+    LrSubproblem::SnapshotInputs inputs(const bool use_sweep_cache = true) const
+    {
+      return {
+          .lambda = lambda.data(),
+          .lambda_size = static_cast<int>(lambda.size()),
+          .gamma = 1.0f,
+          .vertex_slack = slacks.data(),
+          .vertex_slack_size = static_cast<int>(slacks.size()),
+          .use_sweep_cache = use_sweep_cache,
+      };
+    }
+  };
+
+  SweepEnv makeSweepEnv(const float lam, const float slack)
+  {
+    const size_t vcount = static_cast<size_t>(sta_->graph()->vertexCount());
+    return {
+        .lambda = std::vector<float>(vcount * 8 + 1, lam),
+        .slacks = std::vector<float>(vcount + 1, slack),
+    };
+  }
+
+  LrSubproblem::GateSnapshot snapshotGate(
+      LrSubproblem& sub,
+      sta::Instance* target,
+      const LrSubproblem::SnapshotInputs& in)
+  {
+    LrSubproblem::GateSnapshot snap;
+    EXPECT_TRUE(sub.snapshot(target, in, snap));
+    return snap;
+  }
+
+  void swapAndRefresh(LrSubproblem& sub,
+                      sta::Instance* target,
+                      const char* cell_name,
+                      const bool update_parasitics = false)
+  {
+    sta::LibertyCell* cell = db_network_->findLibertyCell(cell_name);
+    ASSERT_NE(cell, nullptr) << cell_name;
+    ASSERT_TRUE(resizer_.replaceCell(target, cell));
+    if (update_parasitics) {
+      resizer_.estimateParasitics()->updateParasitics();
+    }
+    sub.invalidateMovedInstances({target});
+    sub.beginSweep();
+  }
+
+  std::map<sta::Instance*, sta::LibertyCell*> captureCells() const
+  {
+    std::map<sta::Instance*, sta::LibertyCell*> cells;
+    for (odb::dbInst* db_inst : block_->getInsts()) {
+      sta::Instance* inst_ptr = db_network_->dbToSta(db_inst);
+      cells[inst_ptr] = db_network_->libertyCell(inst_ptr);
+    }
+    return cells;
   }
 
   void setActualSlewsAndLoads(const sta::Instance* instance,
@@ -718,6 +796,292 @@ TEST_F(GlobalSizingStaTest, PositiveSetupMarginShiftsSlacksAndTns)
       {.wns = raw_wns - 10e-12f, .tns = eff_tns_pre - 10e-12f, .power = 1.0f});
   EXPECT_TRUE(tracker.restore(state));
   EXPECT_EQ(db_network_->libertyCell(inst("u_nand")), x2);
+}
+
+TEST_F(GlobalSizingStaTest,
+       PortDelayModelMatchesResizerGateDelayAndRespectsUnitDelayCalc)
+{
+  prepareTiming();
+  const sta::Scene* scene = sta_->cmdScene();
+  const sta::MinMax* max = sta::MinMax::max();
+  const auto refDelay = [&](const sta::LibertyPort* port, const float load) {
+    return sta::delayAsFloat(resizer_.gateDelay(port, load, scene, max));
+  };
+
+  LrSubproblem sub(&resizer_);
+  const std::array<float, 6> loads
+      = {0.0f, 1e-16f, 2e-15f, 1e-14f, 5e-14f, 5e-13f};
+  for (const char* cell_name :
+       {"NAND2_X1", "NAND2_X2", "NAND2_X4", "INV_X1", "INV_X2"}) {
+    const sta::LibertyPort* port
+        = db_network_->findLibertyCell(cell_name)->findLibertyPort("ZN");
+    ASSERT_NE(port, nullptr) << cell_name;
+    const LrSubproblem::PortDelayModel* model
+        = sub.getPortDelayModel(port, scene);
+    ASSERT_NE(model, nullptr);
+    EXPECT_TRUE(model->valid) << cell_name;
+    for (const float load : loads) {
+      const float expected = refDelay(port, load);
+      EXPECT_NEAR(
+          sub.fastGateDelay(port, load, scene), expected, relTol(expected))
+          << cell_name << " load=" << load;
+    }
+  }
+
+  // Warm caches before switching delay calculators to verify atomic clearing.
+  const SweepEnv env = makeSweepEnv(1.0f, -10e-12f);
+  sub.beginSweep();
+  sta::Instance* u_nand = inst("u_nand");
+  const auto snap_before = snapshotGate(sub, u_nand, env.inputs());
+  static_cast<void>(
+      sub.evaluateSnapshot(snap_before, 1e6f, sta_->arcDelayCalc()));
+
+  const sta::LibertyPort* zn
+      = db_network_->findLibertyCell("NAND2_X1")->findLibertyPort("ZN");
+  const std::string orig_dcalc(sta_->arcDelayCalc()->name());
+  sta_->setArcDelayCalc("unit");
+  const LrSubproblem::PortDelayModel* unit_model
+      = sub.getPortDelayModel(zn, scene);
+  ASSERT_NE(unit_model, nullptr);
+  EXPECT_FALSE(unit_model->valid);
+  EXPECT_FLOAT_EQ(sub.fastGateDelay(zn, 1e-14f, scene), refDelay(zn, 1e-14f));
+  sub.beginSweep();
+  const auto snap_unit = snapshotGate(sub, u_nand, env.inputs());
+  EXPECT_FLOAT_EQ(snap_unit.outputs[0].d_cur,
+                  refDelay(zn, snap_unit.outputs[0].load_cap));
+  sta_->setArcDelayCalc(orig_dcalc);
+
+  // Annotated input slews must bypass both the 1D slice and sweep driver cache.
+  sub.beginSweep();
+  const auto snap_unannotated = snapshotGate(sub, u_nand, env.inputs());
+  const float target_slew_delay = sub.fastGateDelay(zn, 1e-14f, scene);
+  resizer_.annotateInputSlews(u_nand, scene, max);
+  ASSERT_TRUE(resizer_.hasAnnotatedInputSlews());
+  const float annotated_delay = refDelay(zn, 1e-14f);
+  EXPECT_NE(annotated_delay, target_slew_delay);
+  EXPECT_FLOAT_EQ(sub.fastGateDelay(zn, 1e-14f, scene), annotated_delay);
+  const auto snap_annotated = snapshotGate(sub, u_nand, env.inputs());
+  EXPECT_FLOAT_EQ(snap_annotated.outputs[0].d_cur,
+                  refDelay(zn, snap_annotated.outputs[0].load_cap));
+  resizer_.resetInputSlews();
+  const auto snap_restored = snapshotGate(sub, u_nand, env.inputs());
+  EXPECT_FLOAT_EQ(snap_restored.outputs[0].d_cur,
+                  snap_unannotated.outputs[0].d_cur);
+}
+
+TEST_F(GlobalSizingStaTest,
+       SweepCacheInvalidatesFaninDriversMaxCapAndLambdaEpoch)
+{
+  prepareTiming();
+  est::IncrementalParasiticsGuard guard(&ep_);
+
+  SweepEnv env = makeSweepEnv(1.0f, -50e-12f);
+  LrSubproblem sub(&resizer_);
+  sub.beginSweep();
+
+  const auto assertSnapParity = [&](sta::Instance* target) {
+    const auto a = snapshotGate(sub, target, env.inputs(true));
+    const auto b = snapshotGate(sub, target, env.inputs(false));
+    EXPECT_EQ(a.outputs.size(), b.outputs.size());
+    for (size_t i = 0; i < std::min(a.outputs.size(), b.outputs.size()); ++i) {
+      EXPECT_FLOAT_EQ(a.outputs[i].load_cap, b.outputs[i].load_cap);
+      EXPECT_FLOAT_EQ(a.outputs[i].d_cur, b.outputs[i].d_cur);
+      EXPECT_FLOAT_EQ(a.outputs[i].lambda_sum, b.outputs[i].lambda_sum);
+      EXPECT_NEAR(a.outputs[i].slew_factor,
+                  b.outputs[i].slew_factor,
+                  relTol(b.outputs[i].slew_factor, 1e-6f));
+    }
+    EXPECT_EQ(a.upstream.size(), b.upstream.size());
+    for (size_t i = 0; i < std::min(a.upstream.size(), b.upstream.size());
+         ++i) {
+      EXPECT_FLOAT_EQ(a.upstream[i].load_U_cur, b.upstream[i].load_U_cur);
+      EXPECT_FLOAT_EQ(a.upstream[i].d_drv_cur, b.upstream[i].d_drv_cur);
+      EXPECT_FLOAT_EQ(a.upstream[i].lambda_U_drv, b.upstream[i].lambda_U_drv);
+    }
+    EXPECT_EQ(a.inputs.size(), b.inputs.size());
+    for (size_t i = 0; i < std::min(a.inputs.size(), b.inputs.size()); ++i) {
+      EXPECT_FLOAT_EQ(a.inputs[i].current_cap, b.inputs[i].current_cap);
+      EXPECT_FLOAT_EQ(a.inputs[i].max_cap_increase,
+                      b.inputs[i].max_cap_increase);
+    }
+    return a;
+  };
+
+  sta::Instance* u_nand = inst("u_nand");  // Drives n1 -> u_aoi, u_xor, u_oai.
+  sta::Instance* u_aoi = inst("u_aoi");
+  sta::Instance* u_xor = inst("u_xor");
+  const auto nand_before = assertSnapParity(u_nand);
+  assertSnapParity(u_aoi);
+  assertSnapParity(u_xor);
+
+  // Swap sink u_aoi and double lambda: driver u_nand and sibling u_xor refresh.
+  for (float& l : env.lambda) {
+    l *= 2.0f;
+  }
+  swapAndRefresh(sub, u_aoi, "AOI21_X4", /*update_parasitics=*/true);
+  const auto nand_after = assertSnapParity(u_nand);
+  EXPECT_GT(nand_after.outputs[0].load_cap, nand_before.outputs[0].load_cap);
+  EXPECT_FLOAT_EQ(nand_after.outputs[0].lambda_sum,
+                  nand_before.outputs[0].lambda_sum * 2.0f);
+  assertSnapParity(u_xor);
+
+  // Swap driver u_nand: sink u_xor refreshes fanin max_cap and driver delay.
+  swapAndRefresh(sub, u_nand, "NAND2_X4", /*update_parasitics=*/true);
+  assertSnapParity(u_nand);
+  assertSnapParity(u_xor);
+}
+
+TEST_F(GlobalSizingStaTest, CandidateDrcOkAndEvaluateCellFastMatchFallback)
+{
+  prepareTiming();
+
+  SweepEnv env = makeSweepEnv(1e3f, 0.0f);
+  LrSubproblem sub(&resizer_);
+  sub.beginSweep();
+
+  const auto assertEvalParity = [&](const LrSubproblem::GateSnapshot& snap_fast,
+                                    const float timing_weight) {
+    LrSubproblem::GateSnapshot snap_slow = snap_fast;
+    snap_slow.neighbor_pack = nullptr;
+    const auto d_fast
+        = sub.evaluateSnapshot(snap_fast, timing_weight, sta_->arcDelayCalc());
+    const auto d_slow
+        = sub.evaluateSnapshot(snap_slow, timing_weight, sta_->arcDelayCalc());
+    EXPECT_EQ(d_fast.best_cell, d_slow.best_cell);
+    EXPECT_NEAR(d_fast.baseline_cost,
+                d_slow.baseline_cost,
+                relTol(d_slow.baseline_cost, 1e-12f));
+    EXPECT_NEAR(
+        d_fast.best_cost, d_slow.best_cost, relTol(d_slow.best_cost, 1e-12f));
+    return d_fast;
+  };
+
+  // (1) Upstream load cost + input-cap DRC blocks upsizing on u_aoi.
+  sta::Instance* u_aoi = inst("u_aoi");
+  auto snap_aoi = snapshotGate(sub, u_aoi, env.inputs());
+  ASSERT_FALSE(snap_aoi.upstream.empty());
+  ASSERT_FALSE(snap_aoi.inputs.empty());
+  assertEvalParity(snap_aoi, 1e6f);
+  assertEvalParity(snap_aoi, 0.0f);
+  for (Resizer::InputCapBudget& budget : snap_aoi.inputs) {
+    budget.max_cap_increase = 1e-18f;
+  }
+  EXPECT_EQ(assertEvalParity(snap_aoi, 1e6f).best_cell, nullptr);
+
+  // (2) Negative input-cap budget still permits downsizing (cap_delta <= 0).
+  std::ranges::fill(env.slacks, 1e-9f);
+  sta::LibertyCell* aoi_x1 = db_network_->findLibertyCell("AOI21_X1");
+  swapAndRefresh(sub, u_aoi, "AOI21_X2");
+  auto snap_aoi_x2 = snapshotGate(sub, u_aoi, env.inputs());
+  for (Resizer::InputCapBudget& budget : snap_aoi_x2.inputs) {
+    budget.max_cap_increase = -1e-15f;
+  }
+  EXPECT_EQ(assertEvalParity(snap_aoi_x2, 0.0f).best_cell, aoi_x1);
+
+  // (3) Flach local-slack veto blocks downsizing when slack is negative.
+  std::ranges::fill(env.slacks, -100e-12f);
+  auto snap_veto = snapshotGate(sub, u_aoi, env.inputs());
+  EXPECT_EQ(assertEvalParity(snap_veto, 0.0f).best_cell, nullptr);
+  snap_veto.gamma = 100.0f;
+  EXPECT_EQ(assertEvalParity(snap_veto, 0.0f).best_cell, aoi_x1);
+  std::ranges::fill(env.slacks, 1e-9f);
+
+  // (4) Isolated output max_cap and max_slew each block NAND2_X2 -> NAND2_X1.
+  sta::Instance* u_nand = inst("u_nand");
+  sta::LibertyCell* nand_x1 = db_network_->findLibertyCell("NAND2_X1");
+  sta::LibertyCell* nand_x2 = db_network_->findLibertyCell("NAND2_X2");
+  swapAndRefresh(sub, u_nand, "NAND2_X2");
+  const auto snap_nand_x2 = snapshotGate(sub, u_nand, env.inputs());
+  const sta::LibertyPort* x1_zn = nand_x1->findLibertyPort("ZN");
+  const sta::LibertyPort* x2_zn = nand_x2->findLibertyPort("ZN");
+
+  const auto capLimit = [](const sta::LibertyPort* port) {
+    float limit = 0.0f;
+    bool exists = false;
+    port->capacitanceLimit(sta::MinMax::max(), limit, exists);
+    EXPECT_TRUE(exists);
+    return limit;
+  };
+  const auto snapWithOutput = [&](const float load, const float slew_factor) {
+    auto snap = snap_nand_x2;
+    snap.outputs[0].load_cap = load;
+    snap.outputs[0].d_cur
+        = sub.fastGateDelay(snap.outputs[0].port, load, snap.scene);
+    snap.outputs[0].slew_factor = slew_factor;
+    return snap;
+  };
+
+  const float x1_max_cap = capLimit(x1_zn);
+  const float x2_max_cap = capLimit(x2_zn);
+  EXPECT_NE(assertEvalParity(
+                snapWithOutput(0.5f * (x1_max_cap + x2_max_cap), 0.0f), 0.0f)
+                .best_cell,
+            nand_x1);
+
+  float x1_max_slew = 0.0f;
+  bool slew_ok = false;
+  sta_->findSlewLimit(
+      x1_zn, snap_nand_x2.scene, sta::MinMax::max(), x1_max_slew, slew_ok);
+  ASSERT_TRUE(slew_ok);
+  const float tiny_load = 0.25f * x1_max_cap;
+  const auto slewThresh = [&](const sta::LibertyPort* port) {
+    return x1_max_slew / (port->driveResistance() * tiny_load);
+  };
+  EXPECT_NE(assertEvalParity(
+                snapWithOutput(tiny_load,
+                               0.5f * (slewThresh(x1_zn) + slewThresh(x2_zn))),
+                0.0f)
+                .best_cell,
+            nand_x1);
+}
+
+TEST_F(GlobalSizingStaTest, SweepEngineMultiSweepMatchesFreshCache)
+{
+  prepareTiming();
+  est::IncrementalParasiticsGuard guard(&ep_);
+
+  GlobalSizingConfig cfg;
+  LrState state;
+  state.resizer = &resizer_;
+  state.sta = sta_.get();
+  state.network = db_network_;
+  state.graph = sta_->graph();
+  state.logger = &logger_;
+  state.max = sta::MinMax::max();
+  state.config = &cfg;
+  state.allocate();
+  std::ranges::fill(state.lambda, 1e3f);
+
+  utl::ThreadPool pool(2);
+  SweepEngine warm(&resizer_, &pool);
+  ASSERT_GT(warm.sweep(state, 1e6f, /*power_phase=*/false).moves, 0);
+  const auto post_sweep1 = captureCells();
+
+  for (size_t i = 0; i < state.lambda.size(); ++i) {
+    state.lambda[i] = (i % 2 == 0) ? 10.0f : 5e2f;
+  }
+  const auto runSweep2 = [&](SweepEngine& engine) {
+    resizer_.estimateParasitics()->updateParasitics();
+    sta_->updateTiming(false);
+    return engine.sweep(state, 1e4f, /*power_phase=*/false);
+  };
+
+  const auto warm_s2 = runSweep2(warm);
+  const auto warm_cells = captureCells();
+
+  for (const auto& [inst_ptr, cell] : post_sweep1) {
+    if (db_network_->libertyCell(inst_ptr) != cell) {
+      ASSERT_TRUE(resizer_.replaceCell(inst_ptr, cell));
+    }
+  }
+  SweepEngine cold(&resizer_, &pool);
+  const auto cold_s2 = runSweep2(cold);
+
+  EXPECT_EQ(warm_s2.moves, cold_s2.moves);
+  EXPECT_EQ(warm_s2.upsizes, cold_s2.upsizes);
+  EXPECT_EQ(warm_s2.downsizes, cold_s2.downsizes);
+  EXPECT_EQ(warm_s2.cap_reverts, cold_s2.cap_reverts);
+  EXPECT_EQ(warm_cells, captureCells());
 }
 
 }  // namespace
