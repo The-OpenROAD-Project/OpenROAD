@@ -167,7 +167,7 @@
 	"flow__warnings__count:RSZ-0062": 2,
 	"flow__warnings__count:RSZ-0104": 236,
 	"flow__warnings__count:STA-0441": 1,
-	"flow__warnings__count:STA-1212": 1001,
+	"flow__warnings__count:STA-1212": 10,
 	"flow__warnings__count:STA-2403": 4,
 	"flow__warnings__type_count": 8
 }

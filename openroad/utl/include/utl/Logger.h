@@ -163,7 +163,6 @@ class Logger
             const std::string& message,
             const Args&... args)
   {
-    warning_count_++;
     log(tool, spdlog::level::level_enum::warn, id, message, args...);
   }
 
@@ -173,7 +172,6 @@ class Logger
                           const std::string& message,
                           const Args&... args)
   {
-    error_count_++;
     log(tool, spdlog::level::err, id, message, args...);
     // Exception should be caught by swig error handler.
     throw std::runtime_error(fmt::format("{}-{:04}", tool_names_[tool], id));
@@ -236,6 +234,8 @@ class Logger
   bool hasPrometheusServerStartupFailed();
   uint16_t getPrometheusPort();
 
+  // A suppressed message is not printed but still counts in the metrics.
+  // Suppressed occurrences count toward the print limit too.
   void suppressMessage(ToolId tool, int id);
   void unsuppressMessage(ToolId tool, int id);
 
@@ -290,9 +290,20 @@ class Logger
            const Args&... args)
   {
     assert(id >= 0 && id <= max_message_id);
-    message_levels_[tool][id].store(level, std::memory_order_relaxed);
-    auto& counter = message_counters_[tool][id];
-    auto count = counter++;
+    if (level == spdlog::level::warn) {
+      warning_count_++;
+    } else if (level == spdlog::level::err) {
+      error_count_++;
+    }
+    message_tables_->levels[tool][id].store(level, std::memory_order_relaxed);
+    const int count = message_tables_->counters[tool][id].fetch_add(
+        1, std::memory_order_relaxed);
+    // A critical message ends the run, so suppression does not hide it.
+    if (level != spdlog::level::critical
+        && message_tables_->suppressed[tool][id].load(
+            std::memory_order_relaxed)) {
+      return;
+    }
     if (count < max_message_print) {
       logger_->log(level,
                    FMT_RUNTIME("[{} {}-{:04d}] " + message
@@ -313,8 +324,6 @@ class Logger
                    id,
                    max_message_print,
                    spdlog::details::os::default_eol);
-    } else {
-      counter--;  // to avoid counter overflow
     }
   }
 
@@ -333,6 +342,8 @@ class Logger
   // Add new metrics for non-zero warnings. It also counts the number of
   // unique warning types.
   void addWarningMetrics();
+  // Errors if id is outside the range the message tables hold.
+  void checkMessageId(int id);
 
   void setRedirectSink(std::ostream& sink_stream, bool keep_sinks = false);
   void restoreFromRedirect();
@@ -369,13 +380,18 @@ class Logger
   std::shared_ptr<PrometheusRegistry> prometheus_registry_;
   std::unique_ptr<PrometheusMetricsServer> prometheus_metrics_;
 
-  // This matrix is pre-allocated so it can be safely updated
-  // from multiple threads without locks.
-  using MessageCounter = std::array<std::atomic_int16_t, max_message_id + 1>;
-  std::array<MessageCounter, ToolId::SIZE> message_counters_;
-  using MessageLevel
-      = std::array<std::atomic<spdlog::level::level_enum>, max_message_id + 1>;
-  std::array<MessageLevel, ToolId::SIZE> message_levels_;
+  // Pre-allocated so they can be safely updated from multiple threads
+  // without locks. Kept on the heap as they take several MB.
+  struct MessageTables
+  {
+    template <typename T>
+    using Table = std::array<std::array<T, max_message_id + 1>, ToolId::SIZE>;
+
+    Table<std::atomic_int> counters;
+    Table<std::atomic<spdlog::level::level_enum>> levels;
+    Table<std::atomic_bool> suppressed;
+  };
+  std::unique_ptr<MessageTables> message_tables_;
   std::array<DebugGroups, ToolId::SIZE> debug_group_level_;
   bool debug_on_{false};
   bool metrics_finalized_{false};
