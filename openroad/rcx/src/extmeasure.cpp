@@ -1797,12 +1797,22 @@ void extMeasure::addFringe(dbRSeg* rseg1,
 
   if (_rcBuffer != nullptr) {
     if (rseg1 != nullptr) {
-      _rcBuffer->push_back(
-          {rseg1, nullptr, frCap, model, RcUpdateOp::Kind::kTotalCap});
+      _rcBuffer->push_back({
+          .rseg1 = rseg1,
+          .rseg2 = nullptr,
+          .val = frCap,
+          .model = model,
+          .kind = RcUpdateOp::Kind::kTotalCap,
+      });
     }
     if (rseg2 != nullptr) {
-      _rcBuffer->push_back(
-          {rseg2, nullptr, frCap, model, RcUpdateOp::Kind::kTotalCap});
+      _rcBuffer->push_back({
+          .rseg1 = rseg2,
+          .rseg2 = nullptr,
+          .val = frCap,
+          .model = model,
+          .kind = RcUpdateOp::Kind::kTotalCap,
+      });
     }
     return;
   }
@@ -1823,7 +1833,7 @@ void extMeasure::calcDiagRC(int rsegId1,
                             uint32_t diagDist,
                             uint32_t tgtMet)
 {
-  double capTable[10];
+  double capTable[10] = {};
   uint32_t modelCnt = _metRCTable.getCnt();
   for (uint32_t ii = 0; ii < modelCnt; ii++) {
     extMetRCTable* rcModel = _metRCTable.get(ii);
@@ -1870,8 +1880,13 @@ void extMeasure::calcDiagRC(int rsegId1,
       if (create_cc) {
         double coupling
             = _ccModify ? capTable[model] * _ccFactor : capTable[model];
-        _rcBuffer->push_back(
-            {rseg1, rseg2, coupling, model, RcUpdateOp::Kind::kCCSegAdd});
+        _rcBuffer->push_back({
+            .rseg1 = rseg1,
+            .rseg2 = rseg2,
+            .val = coupling,
+            .model = model,
+            .kind = RcUpdateOp::Kind::kCCSegAdd,
+        });
       } else {
         addFringe(nullptr, rseg2, capTable[model], model);
       }
@@ -1912,8 +1927,13 @@ void extMeasure::createCap(int rsegId1, uint32_t rsegId2, double* capTable)
       if (create_cc) {
         double coupling
             = _ccModify ? capTable[model] * _ccFactor : capTable[model];
-        _rcBuffer->push_back(
-            {rseg1, rseg2, coupling, model, RcUpdateOp::Kind::kCCSegAdd});
+        _rcBuffer->push_back({
+            .rseg1 = rseg1,
+            .rseg2 = rseg2,
+            .val = coupling,
+            .model = model,
+            .kind = RcUpdateOp::Kind::kCCSegAdd,
+        });
       } else {
         _rc[model]->diag_ += capTable[model];
         addFringe(nullptr, rseg2, capTable[model], model);
@@ -1962,8 +1982,13 @@ void extMeasure::areaCap(int rsegId1,
       _met = met;
       double areaCapOverSub = 2 * area * area_rc->fringe_;
       if (_rcBuffer != nullptr) {
-        _rcBuffer->push_back(
-            {rseg2, nullptr, areaCapOverSub, ii, RcUpdateOp::Kind::kTotalCap4});
+        _rcBuffer->push_back({
+            .rseg1 = rseg2,
+            .rseg2 = nullptr,
+            .val = areaCapOverSub,
+            .model = ii,
+            .kind = RcUpdateOp::Kind::kTotalCap4,
+        });
       } else {
         _extMain->updateTotalCap(rseg2, 0.0, 0.0, areaCapOverSub, ii);
       }
@@ -1999,7 +2024,7 @@ bool extMeasure::verticalCap(int rsegId1,
     rseg1 = dbRSeg::getRSeg(_block, rsegId1);
   }
 
-  double capTable[10];
+  double capTable[10] = {};
   uint32_t modelCnt = _metRCTable.getCnt();
   for (uint32_t ii = 0; ii < modelCnt; ii++) {
     extMetRCTable* rcModel = _metRCTable.get(ii);
@@ -2030,16 +2055,26 @@ bool extMeasure::verticalCap(int rsegId1,
     }
     if (rseg2 != nullptr) {
       if (_rcBuffer != nullptr) {
-        _rcBuffer->push_back(
-            {rseg2, nullptr, frCap, ii, RcUpdateOp::Kind::kTotalCap4});
+        _rcBuffer->push_back({
+            .rseg1 = rseg2,
+            .rseg2 = nullptr,
+            .val = frCap,
+            .model = ii,
+            .kind = RcUpdateOp::Kind::kTotalCap4,
+        });
       } else {
         _extMain->updateTotalCap(rseg2, 0.0, 0.0, frCap, ii);
       }
     }
     if (rseg1 != nullptr) {
       if (_rcBuffer != nullptr) {
-        _rcBuffer->push_back(
-            {rseg1, nullptr, 0.5 * frCap, ii, RcUpdateOp::Kind::kTotalCap4});
+        _rcBuffer->push_back({
+            .rseg1 = rseg1,
+            .rseg2 = nullptr,
+            .val = 0.5 * frCap,
+            .model = ii,
+            .kind = RcUpdateOp::Kind::kTotalCap4,
+        });
       } else {
         _extMain->updateTotalCap(rseg1, 0.0, 0.0, 0.5 * frCap, ii);
       }
@@ -2130,8 +2165,13 @@ void extMeasure::calcRC(dbRSeg* rseg1, dbRSeg* rseg2, uint32_t totLenCovered)
 
       if (rseg1 != nullptr) {
         if (_rcBuffer != nullptr) {
-          _rcBuffer->push_back(
-              {rseg1, nullptr, res, model, RcUpdateOp::Kind::kRes});
+          _rcBuffer->push_back({
+              .rseg1 = rseg1,
+              .rseg2 = nullptr,
+              .val = res,
+              .model = model,
+              .kind = RcUpdateOp::Kind::kRes,
+          });
         } else {
           _extMain->updateRes(rseg1, res, model);
         }
@@ -2139,8 +2179,13 @@ void extMeasure::calcRC(dbRSeg* rseg1, dbRSeg* rseg2, uint32_t totLenCovered)
 
       if (rseg2 != nullptr) {
         if (_rcBuffer != nullptr) {
-          _rcBuffer->push_back(
-              {rseg2, nullptr, res, model, RcUpdateOp::Kind::kRes});
+          _rcBuffer->push_back({
+              .rseg1 = rseg2,
+              .rseg2 = nullptr,
+              .val = res,
+              .model = model,
+              .kind = RcUpdateOp::Kind::kRes,
+          });
         } else {
           _extMain->updateRes(rseg2, res, model);
         }
@@ -2173,8 +2218,13 @@ void extMeasure::calcRC(dbRSeg* rseg1, dbRSeg* rseg2, uint32_t totLenCovered)
       if (create_cc) {
         double coupling
             = _ccModify ? finalRC->coupling_ * _ccFactor : finalRC->coupling_;
-        _rcBuffer->push_back(
-            {rseg1, rseg2, coupling, model, RcUpdateOp::Kind::kCCSegAdd});
+        _rcBuffer->push_back({
+            .rseg1 = rseg1,
+            .rseg2 = rseg2,
+            .val = coupling,
+            .model = model,
+            .kind = RcUpdateOp::Kind::kCCSegAdd,
+        });
       } else if (ccap != nullptr) {
         double coupling
             = _ccModify ? finalRC->coupling_ * _ccFactor : finalRC->coupling_;
@@ -2185,8 +2235,13 @@ void extMeasure::calcRC(dbRSeg* rseg1, dbRSeg* rseg2, uint32_t totLenCovered)
 
       if (rseg1 != nullptr) {
         if (_rcBuffer != nullptr) {
-          _rcBuffer->push_back(
-              {rseg1, nullptr, frCap, model, RcUpdateOp::Kind::kTotalCap});
+          _rcBuffer->push_back({
+              .rseg1 = rseg1,
+              .rseg2 = nullptr,
+              .val = frCap,
+              .model = model,
+              .kind = RcUpdateOp::Kind::kTotalCap,
+          });
         } else {
           _extMain->updateTotalCap(rseg1, frCap, model);
         }
@@ -2194,8 +2249,13 @@ void extMeasure::calcRC(dbRSeg* rseg1, dbRSeg* rseg2, uint32_t totLenCovered)
 
       if (rseg2 != nullptr) {
         if (_rcBuffer != nullptr) {
-          _rcBuffer->push_back(
-              {rseg2, nullptr, frCap, model, RcUpdateOp::Kind::kTotalCap});
+          _rcBuffer->push_back({
+              .rseg1 = rseg2,
+              .rseg2 = nullptr,
+              .val = frCap,
+              .model = model,
+              .kind = RcUpdateOp::Kind::kTotalCap,
+          });
         } else {
           _extMain->updateTotalCap(rseg2, frCap, model);
         }
@@ -2229,8 +2289,13 @@ void extMeasure::OverSubRC(dbRSeg* rseg1,
     const double cap = rc->getFringe() * lenOverSub;
     if (_rcBuffer != nullptr) {
       if (rseg1 != nullptr) {
-        _rcBuffer->push_back(
-            {rseg1, nullptr, cap, jj, RcUpdateOp::Kind::kTotalCap});
+        _rcBuffer->push_back({
+            .rseg1 = rseg1,
+            .rseg2 = nullptr,
+            .val = cap,
+            .model = jj,
+            .kind = RcUpdateOp::Kind::kTotalCap,
+        });
       }
     } else {
       _extMain->updateTotalCap(rseg1, cap, jj);
@@ -2312,8 +2377,13 @@ void extMeasure::OverSubRC_dist(dbRSeg* rseg1,
       if (!rvia1) {
         if (_rcBuffer != nullptr) {
           if (rseg1 != nullptr) {
-            _rcBuffer->push_back(
-                {rseg1, nullptr, res, jj, RcUpdateOp::Kind::kRes});
+            _rcBuffer->push_back({
+                .rseg1 = rseg1,
+                .rseg2 = nullptr,
+                .val = res,
+                .model = jj,
+                .kind = RcUpdateOp::Kind::kRes,
+            });
           }
         } else {
           _extMain->updateRes(rseg1, res, jj);
@@ -2322,8 +2392,13 @@ void extMeasure::OverSubRC_dist(dbRSeg* rseg1,
       if (!rvia2) {
         if (_rcBuffer != nullptr) {
           if (rseg2 != nullptr) {
-            _rcBuffer->push_back(
-                {rseg2, nullptr, res, jj, RcUpdateOp::Kind::kRes});
+            _rcBuffer->push_back({
+                .rseg1 = rseg2,
+                .rseg2 = nullptr,
+                .val = res,
+                .model = jj,
+                .kind = RcUpdateOp::Kind::kRes,
+            });
           }
         } else {
           _extMain->updateRes(rseg2, res, jj);
@@ -2338,8 +2413,13 @@ void extMeasure::OverSubRC_dist(dbRSeg* rseg1,
         fr = SUB_MULT * rc->getFringe() * lenOverSub;
         if (_rcBuffer != nullptr) {
           if (rseg1 != nullptr) {
-            _rcBuffer->push_back(
-                {rseg1, nullptr, fr, jj, RcUpdateOp::Kind::kTotalCap});
+            _rcBuffer->push_back({
+                .rseg1 = rseg1,
+                .rseg2 = nullptr,
+                .val = fr,
+                .model = jj,
+                .kind = RcUpdateOp::Kind::kTotalCap,
+            });
           }
         } else {
           _extMain->updateTotalCap(rseg1, fr, jj);
@@ -2348,12 +2428,22 @@ void extMeasure::OverSubRC_dist(dbRSeg* rseg1,
         double fr = SUB_MULT * rc->getFringe() * lenOverSub;
         if (_rcBuffer != nullptr) {
           if (rseg1 != nullptr) {
-            _rcBuffer->push_back(
-                {rseg1, nullptr, fr, jj, RcUpdateOp::Kind::kTotalCap});
+            _rcBuffer->push_back({
+                .rseg1 = rseg1,
+                .rseg2 = nullptr,
+                .val = fr,
+                .model = jj,
+                .kind = RcUpdateOp::Kind::kTotalCap,
+            });
           }
           if (rseg2 != nullptr) {
-            _rcBuffer->push_back(
-                {rseg2, nullptr, fr, jj, RcUpdateOp::Kind::kTotalCap});
+            _rcBuffer->push_back({
+                .rseg1 = rseg2,
+                .rseg2 = nullptr,
+                .val = fr,
+                .model = jj,
+                .kind = RcUpdateOp::Kind::kTotalCap,
+            });
           }
         } else {
           _extMain->updateTotalCap(rseg1, fr, jj);
@@ -2363,8 +2453,13 @@ void extMeasure::OverSubRC_dist(dbRSeg* rseg1,
         if (_dist > 0) {  // dist based
           cc = SUB_MULT * rc->getCoupling() * lenOverSub;
           if (_rcBuffer != nullptr) {
-            _rcBuffer->push_back(
-                {rseg1, rseg2, cc, jj, RcUpdateOp::Kind::kCoupCap});
+            _rcBuffer->push_back({
+                .rseg1 = rseg1,
+                .rseg2 = rseg2,
+                .val = cc,
+                .model = jj,
+                .kind = RcUpdateOp::Kind::kCoupCap,
+            });
           } else {
             _extMain->updateCoupCap(rseg1, rseg2, jj, cc);
           }
@@ -2424,11 +2519,13 @@ int extMeasure::computeAndStoreRC(dbRSeg* rseg1, dbRSeg* rseg2, int srcCovered)
         ou = true;
         if (_rcBuffer != nullptr) {
           if (rseg1 != nullptr) {
-            _rcBuffer->push_back({rseg1,
-                                  nullptr,
-                                  _rc[jj]->fringe_,
-                                  jj,
-                                  RcUpdateOp::Kind::kTotalCap});
+            _rcBuffer->push_back({
+                .rseg1 = rseg1,
+                .rseg2 = nullptr,
+                .val = _rc[jj]->fringe_,
+                .model = jj,
+                .kind = RcUpdateOp::Kind::kTotalCap,
+            });
           }
         } else {
           _extMain->updateTotalCap(rseg1, _rc[jj]->fringe_, jj);
@@ -2461,18 +2558,22 @@ int extMeasure::computeAndStoreRC(dbRSeg* rseg1, dbRSeg* rseg2, int srcCovered)
       ou = true;
       if (_rcBuffer != nullptr) {
         if (rseg1 != nullptr) {
-          _rcBuffer->push_back({rseg1,
-                                nullptr,
-                                _rc[jj]->fringe_,
-                                jj,
-                                RcUpdateOp::Kind::kTotalCap});
+          _rcBuffer->push_back({
+              .rseg1 = rseg1,
+              .rseg2 = nullptr,
+              .val = _rc[jj]->fringe_,
+              .model = jj,
+              .kind = RcUpdateOp::Kind::kTotalCap,
+          });
         }
         if (rseg2 != nullptr) {
-          _rcBuffer->push_back({rseg2,
-                                nullptr,
-                                _rc[jj]->fringe_,
-                                jj,
-                                RcUpdateOp::Kind::kTotalCap});
+          _rcBuffer->push_back({
+              .rseg1 = rseg2,
+              .rseg2 = nullptr,
+              .val = _rc[jj]->fringe_,
+              .model = jj,
+              .kind = RcUpdateOp::Kind::kTotalCap,
+          });
         }
       } else {
         _extMain->updateTotalCap(rseg1, _rc[jj]->fringe_, jj);
@@ -2482,8 +2583,13 @@ int extMeasure::computeAndStoreRC(dbRSeg* rseg1, dbRSeg* rseg2, int srcCovered)
     if (_rc[jj]->coupling_ > 0) {
       ou = true;
       if (_rcBuffer != nullptr) {
-        _rcBuffer->push_back(
-            {rseg1, rseg2, _rc[jj]->coupling_, jj, RcUpdateOp::Kind::kCoupCap});
+        _rcBuffer->push_back({
+            .rseg1 = rseg1,
+            .rseg2 = rseg2,
+            .val = _rc[jj]->coupling_,
+            .model = jj,
+            .kind = RcUpdateOp::Kind::kCoupCap,
+        });
       } else {
         _extMain->updateCoupCap(rseg1, rseg2, jj, _rc[jj]->coupling_);
       }
@@ -2587,7 +2693,7 @@ void extMeasure::measureRC(CoupleOptions& options)
               "------------------\n");
     }
 
-    double base_resistances[10];
+    double base_resistances[10] = {};
     for (uint32_t jj = 0; jj < _metRCTable.getCnt(); jj++) {
       base_resistances[jj] = 0.0;
     }
@@ -2614,11 +2720,13 @@ void extMeasure::measureRC(CoupleOptions& options)
 
         if (neighboring_adjustment != 0.0) {
           if (_rcBuffer != nullptr) {
-            _rcBuffer->push_back({rseg1,
-                                  nullptr,
-                                  neighboring_adjustment,
-                                  jj,
-                                  RcUpdateOp::Kind::kRes});
+            _rcBuffer->push_back({
+                .rseg1 = rseg1,
+                .rseg2 = nullptr,
+                .val = neighboring_adjustment,
+                .model = jj,
+                .kind = RcUpdateOp::Kind::kRes,
+            });
           } else {
             _extMain->updateRes(rseg1, neighboring_adjustment, jj);
           }

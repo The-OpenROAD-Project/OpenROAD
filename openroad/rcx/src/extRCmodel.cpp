@@ -2509,7 +2509,7 @@ void extMeasure::initFromTemplate(const extMeasure& src)
   _currentModel = src._currentModel;
   _diagModel = src._diagModel;
   _metRCTable.resetCnt();
-  for (uint32_t ii = 0; ii < src._metRCTable.getCnt(); ii++) {
+  for (int ii = 0; ii < src._metRCTable.getCnt(); ii++) {
     _metRCTable.add(src._metRCTable.get(ii));
   }
   _layerCnt = src._layerCnt;

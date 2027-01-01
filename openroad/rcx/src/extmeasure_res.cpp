@@ -3,6 +3,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <utility>
 
 #include "gseq.h"
 #include "rcx/array1.h"
@@ -318,7 +319,7 @@ extDistRC* extDistRCTable::getComputeRC_res(uint32_t dist1,
         return firstRC;
       }
       extDistRC* resLast = mTable->getLast();
-      if (dist2 >= resLast->sep_) {
+      if (std::cmp_greater_equal(dist2, resLast->sep_)) {
         return resLast;
       }
       uint32_t n = dist2 / unit_;

@@ -2,6 +2,7 @@
 // Copyright (c) 2019-2025, The OpenROAD Authors
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <vector>
@@ -56,7 +57,7 @@ struct WirePtrSet
 
   bool insert(const Wire* ptr)
   {
-    if ((count + 1) * 2 > table.size()) {
+    if ((static_cast<size_t>(count) + 1) * 2 > table.size()) {
       grow();
     }
     uintptr_t h = reinterpret_cast<uintptr_t>(ptr) >> 4;
@@ -134,7 +135,7 @@ struct CouplingWorkerState
       for (uint32_t p = 0; p < dgContextPlanes; ++p) {
         for (uint32_t t = 0; t < dgContextTracks; ++t) {
           Array1D<SEQ*>* arr = dgContextArray[p][t];
-          for (uint32_t ii = 0; ii < arr->getCnt(); ++ii) {
+          for (int ii = 0; ii < arr->getCnt(); ++ii) {
             dgSeqPool.free(arr->get(ii));
           }
           delete arr;
@@ -272,20 +273,23 @@ uint32_t Track::findOverlap(Wire* origWire,
     }
 
     while (true) {
-      notExtractedW2
-          = useDbSdb && !w2->isPower() && !w2->isVia()
-            && w2->getNet()->getWire()
-            && (!w2->getNet()->getWire()->getProperty((int) w2->_otherId, exid)
-                || exid == 0);
+      notExtractedW2 = useDbSdb && !w2->isPower() && !w2->isVia()
+                       && w2->getNet()->getWire()
+                       && (!w2->getNet()->getWire()->getProperty(
+                               static_cast<int>(w2->_otherId), exid)
+                           || exid == 0);
       len1 = 0;
       len2 = 0;
       len3 = 0;
 
       inThreshold = true;
       if ((targetHiTrack
-           && w2->_base >= w1->_base + (int) (w1->_width + ccThreshold))
+           && w2->_base
+                  >= w1->_base + static_cast<int>(w1->_width + ccThreshold))
           || (!targetHiTrack
-              && w1->_base >= w2->_base + (int) (w2->_width + ccThreshold))) {
+              && w1->_base
+                     >= w2->_base
+                            + static_cast<int>(w2->_width + ccThreshold))) {
         inThreshold = false;
       }
 
@@ -523,7 +527,8 @@ uint32_t Track::couplingCaps(Grid* ccGrid,
       continue;
     }
     if (tohi
-        && _grid->getMinMaxTrackNum(wire->_base + wire->_width) != srcTrack) {
+        && _grid->getMinMaxTrackNum(wire->_base + wire->_width)
+               != static_cast<int>(srcTrack)) {
       continue;
     }
     if (!tohi && wire->_srcId > 0) {
@@ -531,7 +536,8 @@ uint32_t Track::couplingCaps(Grid* ccGrid,
     }
     if (useDbSdb && !wire->isPower() && !wire->isVia()
         && wire->getNet()->getWire()
-        && (!wire->getNet()->getWire()->getProperty((int) wire->_otherId, exid)
+        && (!wire->getNet()->getWire()->getProperty(
+                static_cast<int>(wire->_otherId), exid)
             || exid == 0)) {
       continue;
     }
@@ -1277,7 +1283,8 @@ void Track::buildDgContextParallel(Array1D<SEQ*>* dgContext,
     if (nwire->isPower() || nwire->isVia()) {
       seq->type = 0;
     } else {
-      nwire->getNet()->getWire()->getProperty((int) nwire->_otherId, rsegid);
+      nwire->getNet()->getWire()->getProperty(static_cast<int>(nwire->_otherId),
+                                              rsegid);
       seq->type = rsegid;
     }
     dgContext->add(seq);
@@ -1289,8 +1296,11 @@ Array1D<SEQ*>* GridTable::renewDgContextParallel(
     uint32_t trackn,
     CouplingWorkerState& worker) const
 {
+  if (worker.dgContextArray == nullptr) {
+    return nullptr;
+  }
   Array1D<SEQ*>* dgContext = worker.dgContextArray[gridn][trackn];
-  for (uint32_t ii = 0; ii < dgContext->getCnt(); ii++) {
+  for (int ii = 0; ii < dgContext->getCnt(); ii++) {
     worker.dgSeqPool.free(dgContext->get(ii));
   }
   dgContext->resetCnt(0);
@@ -1308,6 +1318,9 @@ void Grid::buildDgContextParallel(int gridn,
                                   CouplingWorkerState& worker) const
 {
   worker.seenWires.clear();
+  if (worker.dgContextArray == nullptr) {
+    return;
+  }
 
   uint32_t btrackN = const_cast<Grid*>(this)->getMinMaxTrackNum(base);
   uint32_t dgContextTrackRange = _gridtable->getCcFlag();
@@ -1322,6 +1335,9 @@ void Grid::buildDgContextParallel(int gridn,
   for (int tt = lowtrack; tt <= hitrack; tt++) {
     Array1D<SEQ*>* dgContext = _gridtable->renewDgContextParallel(
         gridn, dgContextTrackRange + tt, worker);
+    if (dgContext == nullptr) {
+      continue;
+    }
     Track* ttrack = _trackTable[btrackN + tt];
     if (!ttrack) {
       continue;
@@ -1338,31 +1354,28 @@ void GridTable::buildDgContextParallel(int base,
                                        uint32_t dir,
                                        CouplingWorkerState& worker) const
 {
+  if (worker.dgContextArray == nullptr) {
+    return;
+  }
+  const int depth = static_cast<int>(worker.dgContextDepth);
+  const int lvl = static_cast<int>(level);
+  const int col_cnt = static_cast<int>(_colCnt);
   worker.dgContextBaseLvl = level;
-  worker.dgContextLowLvl = (int) level - (int) worker.dgContextDepth >= 1
-                               ? -(int) worker.dgContextDepth
-                               : 1 - (int) level;
-  worker.dgContextHiLvl
-      = (int) level + (int) worker.dgContextDepth < (int) _colCnt
-            ? (int) worker.dgContextDepth
-            : (int) _colCnt - 1 - (int) level;
+  worker.dgContextLowLvl = lvl - depth >= 1 ? -depth : 1 - lvl;
+  worker.dgContextHiLvl = lvl + depth < col_cnt ? depth : col_cnt - 1 - lvl;
   for (int jj = worker.dgContextLowLvl; jj <= worker.dgContextHiLvl; jj++) {
     _gridTable[dir][level + jj]->buildDgContextParallel(
-        worker.dgContextDepth + jj, base, worker);
+        depth + jj, base, worker);
   }
-  int dgContextTrackRange = _ccFlag;
-  for (int jj = -(int) worker.dgContextDepth; jj < worker.dgContextLowLvl;
-       jj++) {
+  const int dgContextTrackRange = static_cast<int>(_ccFlag);
+  for (int jj = -depth; jj < worker.dgContextLowLvl; jj++) {
     for (int tt = -dgContextTrackRange; tt <= dgContextTrackRange; tt++) {
-      renewDgContextParallel(
-          worker.dgContextDepth + jj, dgContextTrackRange + tt, worker);
+      renewDgContextParallel(depth + jj, dgContextTrackRange + tt, worker);
     }
   }
-  for (int jj = worker.dgContextHiLvl + 1; jj < (int) worker.dgContextDepth;
-       jj++) {
+  for (int jj = worker.dgContextHiLvl + 1; jj < depth; jj++) {
     for (int tt = -dgContextTrackRange; tt <= dgContextTrackRange; tt++) {
-      renewDgContextParallel(
-          worker.dgContextDepth + jj, dgContextTrackRange + tt, worker);
+      renewDgContextParallel(depth + jj, dgContextTrackRange + tt, worker);
     }
   }
 }
@@ -1407,20 +1420,23 @@ uint32_t Track::findOverlapParallel(Wire* origWire,
     }
 
     while (true) {
-      notExtractedW2
-          = useDbSdb && !w2->isPower() && !w2->isVia()
-            && w2->getNet()->getWire()
-            && (!w2->getNet()->getWire()->getProperty((int) w2->_otherId, exid)
-                || exid == 0);
+      notExtractedW2 = useDbSdb && !w2->isPower() && !w2->isVia()
+                       && w2->getNet()->getWire()
+                       && (!w2->getNet()->getWire()->getProperty(
+                               static_cast<int>(w2->_otherId), exid)
+                           || exid == 0);
       len1 = 0;
       len2 = 0;
       len3 = 0;
 
       inThreshold = true;
       if ((targetHiTrack
-           && w2->_base >= w1->_base + (int) (w1->_width + ccThreshold))
+           && w2->_base
+                  >= w1->_base + static_cast<int>(w1->_width + ccThreshold))
           || (!targetHiTrack
-              && w1->_base >= w2->_base + (int) (w2->_width + ccThreshold))) {
+              && w1->_base
+                     >= w2->_base
+                            + static_cast<int>(w2->_width + ccThreshold))) {
         inThreshold = false;
       }
 
@@ -1452,7 +1468,7 @@ uint32_t Track::findOverlapParallel(Wire* origWire,
                                       worker.ccContextArray);
             coupleOptions[0] = met;
 
-            int bBoxId = (int) botwire->_boxId;
+            int bBoxId = static_cast<int>(botwire->_boxId);
             if (useDbSdb) {
               bBoxId = botwire->getRsegId();
             }
@@ -1462,7 +1478,7 @@ uint32_t Track::findOverlapParallel(Wire* origWire,
               coupleOptions[1] = -bBoxId;
             }
 
-            int tBoxId = (int) topwire->_boxId;
+            int tBoxId = static_cast<int>(topwire->_boxId);
             if (useDbSdb) {
               tBoxId = topwire->getRsegId();
             }
@@ -1594,7 +1610,8 @@ uint32_t Track::couplingCapsParallel(uint32_t srcTrack,
       continue;
     }
     if (tohi
-        && _grid->getMinMaxTrackNum(wire->_base + wire->_width) != srcTrack) {
+        && _grid->getMinMaxTrackNum(wire->_base + wire->_width)
+               != static_cast<int>(srcTrack)) {
       continue;
     }
     if (!tohi && wire->_srcId > 0) {
@@ -1602,7 +1619,8 @@ uint32_t Track::couplingCapsParallel(uint32_t srcTrack,
     }
     if (useDbSdb && !wire->isPower() && !wire->isVia()
         && wire->getNet()->getWire()
-        && (!wire->getNet()->getWire()->getProperty((int) wire->_otherId, exid)
+        && (!wire->getNet()->getWire()->getProperty(
+                static_cast<int>(wire->_otherId), exid)
             || exid == 0)) {
       continue;
     }
@@ -1662,12 +1680,12 @@ uint32_t Track::couplingCapsParallel(uint32_t srcTrack,
       }
     }
 
-    for (uint32_t kk = 0; kk < wTable->getCnt(); kk++) {
+    for (int kk = 0; kk < wTable->getCnt(); kk++) {
       Wire* empty = wTable->get(kk);
 
       coupleOptions[0] = met;
 
-      int wBoxId = (int) wire->_boxId;
+      int wBoxId = static_cast<int>(wire->_boxId);
       if (useDbSdb) {
         wBoxId = wire->getRsegId();
       }
@@ -1777,7 +1795,7 @@ int GridTable::couplingCapsParallel(int hiXY,
 
     for (uint32_t ii = startTrack; ii < endTrack; ii++) {
       if (netGrid->getTrackPtr(ii) != nullptr) {
-        tasks.push_back({netGrid, jj, ii});
+        tasks.push_back({.grid = netGrid, .level = jj, .trackIdx = ii});
       }
     }
   }
