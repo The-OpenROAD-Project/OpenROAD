@@ -212,6 +212,27 @@ class GlobalRouterTest : public tst::IntegratedFixture
   }
 };
 
+TEST_F(GlobalRouterTest, SortsLongNetNamesLexicographicallyAfterClocks)
+{
+  grt_.setDbBlock(block_);
+  const std::string prefix = "hierarchical_signal_name";
+  auto* two = makeTwoPinNet(prefix + "_2", {20000, 20000}, {80000, 20000});
+  auto* ten = makeTwoPinNet(prefix + "_10", {20000, 30000}, {80000, 30000});
+  auto* base = makeTwoPinNet(prefix, {20000, 40000}, {80000, 40000});
+  auto* clk = makeTwoPinNet("z_clk", {20000, 50000}, {80000, 50000});
+  clk->setSigType(odb::dbSigType::CLOCK);
+  for (auto* net : {two, ten, base, clk}) {
+    grt_.addNetToRoute(net);
+  }
+
+  const auto nets = grt_.initFastRoute(2, 10);
+  ASSERT_EQ(nets.size(), 4u);
+  EXPECT_EQ(nets[0], grt_.getNet(clk));
+  EXPECT_EQ(nets[1], grt_.getNet(base));
+  EXPECT_EQ(nets[2], grt_.getNet(ten));
+  EXPECT_EQ(nets[3], grt_.getNet(two));
+}
+
 TEST_F(GlobalRouterTest, DesignIsPlacedChecksSignalNetPins)
 {
   EXPECT_TRUE(grt_.designIsPlaced());
