@@ -56,8 +56,6 @@ class MakeWireParasitics
                           sta::SpefWriter* spef_writer);
   void estimateParasitics(odb::dbNet* net, grt::GRoute& route);
 
-  void clearParasitics();
-
   // Return the Slack of a given net
   float getNetSlack(odb::dbNet* net);
 

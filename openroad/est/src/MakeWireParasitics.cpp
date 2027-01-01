@@ -150,15 +150,6 @@ void MakeWireParasitics::estimateParasitics(odb::dbNet* net, grt::GRoute& route)
   }
 }
 
-void MakeWireParasitics::clearParasitics()
-{
-  sta_->deleteParasitics();
-  for (Scene* scene : sta_->scenes()) {
-    Parasitics* parasitics = sta_->makeConcreteParasitics(scene->name(), "");
-    scene->setParasitics(parasitics, sta::MinMaxAll::minMax());
-  }
-}
-
 sta::Pin* MakeWireParasitics::staPin(odb::dbBTerm* bterm) const
 {
   return network_->dbToSta(bterm);

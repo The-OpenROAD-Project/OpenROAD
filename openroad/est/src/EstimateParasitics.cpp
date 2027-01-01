@@ -95,7 +95,7 @@ EstimateParasitics::~EstimateParasitics()
 
 void EstimateParasitics::estimateAllGlobalRouteParasitics(const int threads)
 {
-  clearParasitics();
+  clearParasitics(threads);
   auto routes = global_router_->getPartialRoutes();
   // The est_rc debug report prints per net: keep it in net order.
   if (threads <= 1 || logger_->debugCheck(EST, "est_rc", 1)) {
@@ -105,7 +105,6 @@ void EstimateParasitics::estimateAllGlobalRouteParasitics(const int threads)
     return;
   }
 
-  initBlock();
   std::vector<std::pair<odb::dbNet*, grt::GRoute*>> work;
   work.reserve(routes.size());
   for (auto& [db_net, route] : routes) {
@@ -140,7 +139,10 @@ void EstimateParasitics::estimateRoutesInParallel(
   for (int i = 0; i < threads; ++i) {
     calcs.emplace_back(sta_->arcDelayCalc()->copy());
   }
-  ensureParasiticsForThreads(work, full_chip);
+  // resetParasitics() has made the entries of a full chip.
+  if (!full_chip) {
+    ensureParasiticsForThreads(work);
+  }
   odb::dbTech* tech = block_->getTech();
   const int count = static_cast<int>(work.size());
 #pragma omp parallel for num_threads(threads) \
@@ -192,29 +194,16 @@ void ensureNetParasitics(sta::Parasitics* parasitics,
 }  // namespace
 
 void EstimateParasitics::ensureParasiticsForThreads(
-    const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work,
-    const bool full_chip)
+    const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work)
 {
   std::set<sta::Parasitics*> done;
   for (Scene* scene : sta_->scenes()) {
     for (const sta::MinMax* min_max : sta::MinMax::range()) {
       sta::Parasitics* parasitics = scene->parasitics(min_max);
       if (parasitics && done.insert(parasitics).second) {
-        if (full_chip) {
-          parasitics->ensureParasitics();
-          // ensureParasitics starts from driver pins, so it skips a driverless
-          // net.
-          for (const auto& [db_net, route] : work) {
-            const sta::Net* net = db_network_->dbToSta(db_net);
-            if (parasitics->findParasiticNetwork(net) == nullptr) {
-              parasitics->makeParasiticNetwork(net, false);
-            }
-          }
-        } else {
-          for (const auto& [db_net, route] : work) {
-            ensureNetParasitics(
-                parasitics, network_, db_network_->dbToSta(db_net));
-          }
+        for (const auto& [db_net, route] : work) {
+          ensureNetParasitics(
+              parasitics, network_, db_network_->dbToSta(db_net));
         }
       }
     }
@@ -637,6 +626,8 @@ void EstimateParasitics::initChip(odb::dbChip* chip)
       db_cbk_->removeOwner();
     }
     block_ = block;
+    // The stores hold the parasitics of the other block.
+    estimated_stores_.clear();
   }
   initBlock();
 }
@@ -1090,14 +1081,10 @@ void EstimateParasitics::estimateGlobalRouteRC(sta::SpefWriter* spef_writer)
 {
   deferred_ideal_clock_nets_.clear();
   deferred_grt_nets_.clear();
-  sta_->deleteParasitics();
-  for (Scene* scene : scenes_) {
-    Parasitics* parasitics = sta_->makeConcreteParasitics(scene->name(), "");
-    scene->setParasitics(parasitics, sta::MinMaxAll::minMax());
-  }
+  const int threads = sta_->threadCount();
+  resetParasitics(threads);
 
   auto& routes = global_router_->getRoutes();
-  const int threads = sta_->threadCount();
   // A SPEF file and the est_rc debug report are written per net: keep
   // them in net order.
   if (spef_writer || threads <= 1 || logger_->debugCheck(EST, "est_rc", 1)) {
@@ -1155,14 +1142,113 @@ void EstimateParasitics::estimateGlobalRouteParasitics(odb::dbNet* net,
   }
 }
 
-void EstimateParasitics::clearParasitics()
+void EstimateParasitics::clearParasitics(const int threads)
 {
   deferred_ideal_clock_nets_.clear();
   deferred_grt_nets_.clear();
   initBlock();
-  MakeWireParasitics builder(
-      logger_, this, sta_, block_->getTech(), block_, global_router_);
-  builder.clearParasitics();
+  resetParasitics(std::max(threads, 1));
+}
+
+bool EstimateParasitics::haveEstimatedStores() const
+{
+  const auto& scenes = sta_->scenes();
+  return std::ranges::equal(
+      scenes,
+      estimated_stores_,
+      [this](const sta::Scene* scene, const sta::Parasitics* store) {
+        return store != nullptr && scene->parasitics(min_) == store
+               && scene->parasitics(max_) == store
+               && sta_->findParasitics(scene->name()) == store;
+      });
+}
+
+void EstimateParasitics::resetParasitics(const int threads)
+{
+  // Emptying the stores of an earlier estimate in place is much cheaper than
+  // freeing and making an entry per net and driver pin again.
+  const bool reuse = haveEstimatedStores();
+  if (reuse) {
+    sta_->delaysInvalid();
+  } else {
+    // One store per scene.
+    estimated_stores_.clear();
+    sta_->deleteParasitics();
+    for (sta::Scene* scene : sta_->scenes()) {
+      sta::Parasitics* parasitics
+          = sta_->makeConcreteParasitics(scene->name(), "");
+      scene->setParasitics(parasitics, sta::MinMaxAll::minMax());
+      estimated_stores_.push_back(parasitics);
+    }
+  }
+
+  std::vector<odb::dbInst*> insts;
+  insts.reserve(block_->getInsts().size());
+  for (odb::dbInst* inst : block_->getInsts()) {
+    insts.push_back(inst);
+  }
+  std::vector<odb::dbNet*> nets;
+  nets.reserve(block_->getNets().size());
+  for (odb::dbNet* net : block_->getNets()) {
+    nets.push_back(net);
+  }
+
+  for (sta::Parasitics* parasitics : estimated_stores_) {
+    // The stores are maps without a lock: the threads find entries and empty
+    // them, and the missing entries are made serially.
+    auto is_missing = [&](const sta::Pin* drvr_pin) {
+      if (!reuse) {
+        return true;
+      }
+      // Only an entry holds a reduced parasitic.
+      const bool has_entry
+          = parasitics->findPiElmore(
+                drvr_pin, sta::RiseFall::rise(), sta::MinMax::max())
+            != nullptr;
+      parasitics->deleteParasitics(drvr_pin);
+      return !has_entry;
+    };
+    std::vector<std::vector<const sta::Pin*>> missing_drvrs(threads);
+#pragma omp parallel for num_threads(threads) schedule(static)
+    for (odb::dbInst* inst : insts) {
+      auto& missing = missing_drvrs[omp_get_thread_num()];
+      for (odb::dbITerm* iterm : inst->getITerms()) {
+        const sta::Pin* pin = db_network_->dbToSta(iterm);
+        if (iterm->getNet() && network_->isDriver(pin) && is_missing(pin)) {
+          missing.push_back(pin);
+        }
+      }
+    }
+    for (odb::dbBTerm* bterm : block_->getBTerms()) {
+      const sta::Pin* pin = db_network_->dbToSta(bterm);
+      if (network_->isDriver(pin) && is_missing(pin)) {
+        missing_drvrs.back().push_back(pin);
+      }
+    }
+    for (const auto& drvrs : missing_drvrs) {
+      for (const sta::Pin* pin : drvrs) {
+        parasitics->ensureParasitics(pin);
+      }
+    }
+
+    std::vector<std::vector<const sta::Net*>> missing_nets(threads);
+#pragma omp parallel for num_threads(threads) schedule(static)
+    for (odb::dbNet* db_net : nets) {
+      const sta::Net* net = db_network_->dbToSta(db_net);
+      if (parasitics->findParasiticNetwork(net)) {
+        parasitics->deleteParasiticNetwork(net);
+      } else if (!db_net->isSpecial()) {
+        // A special net has no estimated parasitics, and making an entry
+        // visits its pins: a supply net has one on every instance.
+        missing_nets[omp_get_thread_num()].push_back(net);
+      }
+    }
+    for (const auto& thread_nets : missing_nets) {
+      for (const sta::Net* net : thread_nets) {
+        parasitics->makeParasiticNetwork(net, false);
+      }
+    }
+  }
 }
 
 ////////////////////////////////////////////////////////////////
@@ -1174,12 +1260,13 @@ void EstimateParasitics::estimateWireParasitics(sta::SpefWriter* spef_writer)
     for (auto mode : sta_->modes()) {
       sta_->ensureClkNetwork(mode);
     }
-    // Make separate parasitics for each corner
-    sta_->deleteParasitics();
-    for (Scene* scene : scenes_) {
-      Parasitics* parasitics = sta_->makeConcreteParasitics(scene->name(), "");
-      scene->setParasitics(parasitics, sta::MinMaxAll::minMax());
-    }
+    // SPEF and the debug reports are written per net, in net order.
+    const int threads
+        = spef_writer || logger_->debugCheck(EST, "estimate_parasitics", 1)
+                  || logger_->debugCheck(EST, "steiner", 1)
+              ? 1
+              : sta_->threadCount();
+    resetParasitics(threads);
 
     sta::LibertyLibrary* default_lib = network_->defaultLibertyLibrary();
     // Call clearNetDrvrPinMap only without full blown ConcreteNetwork::clear()
@@ -1187,49 +1274,39 @@ void EstimateParasitics::estimateWireParasitics(sta::SpefWriter* spef_writer)
     network_->sta::Network::clear();
     network_->setDefaultLibertyLibrary(default_lib);
 
-    // Hierarchy flow change
-    // go through all nets, not just the ones in the instance
-    // Get the net set from the block
-    // old code:
-    // NetIterator* net_iter = network_->netIterator(network_->topInstance());
-    // Note that in hierarchy mode, this will not present all the nets,
-    // which is intent here. So get all flat nets from block
-    //
-
     sortClkAndSignalLayers();
 
-    // Network::drivers fills a cache and the first isSkipPin propagates
-    // constants and clock networks: do both before the threads.
-    std::vector<std::pair<const sta::Pin*, const sta::Net*>> work;
+    // All flat nets of the block, not only those of the top instance.
+    std::vector<odb::dbNet*> nets;
+    nets.reserve(block_->getNets().size());
     for (odb::dbNet* db_net : block_->getNets()) {
-      const sta::Net* net = db_network_->dbToSta(db_net);
-      PinSet* drivers = network_->drivers(net);
-      if (drivers && !drivers->empty()) {
-        work.emplace_back(*drivers->begin(), net);
-      }
+      nets.push_back(db_net);
     }
-    if (!work.empty()) {
-      (void) isSkipPin(work.front().first);
+    auto drvr_pin = [this](odb::dbNet* db_net) -> const sta::Pin* {
+      return db_network_->dbToSta(db_net->getFirstDriverTerm());
+    };
+
+    // The first isSkipPin propagates constants and clock networks: do it
+    // before the threads.
+    const auto driven_net = std::ranges::find_if(nets, drvr_pin);
+    if (driven_net != nets.end()) {
+      (void) isSkipPin(drvr_pin(*driven_net));
     }
-    // SPEF and the debug reports are written per net, in net order.
-    const int threads
-        = spef_writer || logger_->debugCheck(EST, "estimate_parasitics", 1)
-                  || logger_->debugCheck(EST, "steiner", 1)
-              ? 1
-              : sta_->threadCount();
     stt_builder_->prepareForThreads();
     std::vector<std::unique_ptr<sta::ArcDelayCalc>> calcs;
     calcs.reserve(threads);
     for (int i = 0; i < threads; ++i) {
       calcs.emplace_back(arc_delay_calc_->copy());
     }
-    ensureParasiticsForThreads();
 #pragma omp parallel for num_threads(threads) \
     schedule(dynamic, 64) if (threads > 1)
-    for (int i = 0; i < static_cast<int>(work.size()); ++i) {
-      auto [drvr_pin, net] = work[i];
-      estimateWireParasitic(
-          drvr_pin, net, spef_writer, calcs[omp_get_thread_num()].get());
+    for (odb::dbNet* db_net : nets) {
+      if (const sta::Pin* pin = drvr_pin(db_net)) {
+        estimateWireParasitic(pin,
+                              db_network_->dbToSta(db_net),
+                              spef_writer,
+                              calcs[omp_get_thread_num()].get());
+      }
     }
     parasitics_src_ = ParasiticsSrc::kPlacement;
     parasitics_invalid_.clear();

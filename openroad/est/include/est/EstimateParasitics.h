@@ -174,6 +174,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   void spefRead()
   {
     spef_read_ = true;
+    estimated_stores_.clear();
     parasitics_src_ = ParasiticsSrc::kNone;
     parasitics_invalid_.clear();
     observer_estimated_nets_.clear();
@@ -236,14 +237,17 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
       int threads,
       bool partial,
       bool full_chip);
-  // Make parasitic placeholders so worker threads only look up existing
-  // sta::Parasitics entries (which are not locked). When full_chip is true,
-  // populate every driver pin (plus driverless nets in work); otherwise
-  // populate only the nets in work and all of their driver pins.
+  // Make parasitic placeholders for the nets in work and all of their driver
+  // pins, so worker threads only look up existing sta::Parasitics entries
+  // (which are not locked).
   void ensureParasiticsForThreads(
-      const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work = {},
-      bool full_chip = true);
-  void clearParasitics();
+      const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work);
+  void clearParasitics(int threads);
+  // Empty the parasitics of every scene and make an entry for each signal net
+  // and driver pin, so worker threads only look up existing entries.
+  void resetParasitics(int threads);
+  // Whether the scenes still use the stores resetParasitics() made.
+  bool haveEstimatedStores() const;
 
   ////////////////////////////////////////////////////////////////
   // Returns nullptr if net has less than 2 pins or any pin is not placed.
@@ -392,6 +396,9 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
 
   ParasiticsSrc parasitics_src_ = ParasiticsSrc::kNone;
   bool spef_read_ = false;
+  // The store resetParasitics() made for each scene, in scene order. Compared
+  // against the scenes' stores before use: STA may have deleted them.
+  std::vector<sta::Parasitics*> estimated_stores_;
 
   std::unordered_set<const sta::Net*, NetHash> parasitics_invalid_;
   // Ideal clock nets invalidated during an IncrementalParasiticsGuard; deferred
