@@ -9,6 +9,7 @@ MACRO gcd
   FOREIGN gcd 0 0 ;
   CLASS BLOCK ;
   SIZE 100.13 BY 100.8 ;
+  SYMMETRY X Y ;
   PIN clk
     DIRECTION INPUT ;
     USE SIGNAL ;

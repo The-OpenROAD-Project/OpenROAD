@@ -26,6 +26,7 @@
 #include "db_sta/SpefWriter.hh"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "drt/PinAccessService.h"
 #include "est/ParasiticsService.h"
 #include "est/SteinerTree.h"
 #include "grt/GRoute.h"
@@ -112,19 +113,23 @@ void EstimateParasitics::estimateAllGlobalRouteParasitics(const int threads)
       work.emplace_back(db_net, &route);
     }
   }
-  estimateRoutesInParallel(work, threads, true);
+  estimateRoutesInParallel(work, threads, /*partial=*/true, /*full_chip=*/true);
 }
 
 void EstimateParasitics::estimateRoutesInParallel(
     const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work,
     int threads,
-    const bool partial)
+    const bool partial,
+    const bool full_chip)
 {
   if (work.empty()) {
     return;
   }
-  // No more threads, and arc delay calculator copies, than nets.
-  threads = std::min(threads, static_cast<int>(work.size()));
+  // Cap thread count (and arc delay calculator copies) so each worker gets at
+  // least kMinNetsPerThread nets, matching updatePlacementParasitics().
+  constexpr size_t kMinNetsPerThread = 4;
+  threads = std::min(
+      threads, std::max(1, static_cast<int>(work.size() / kMinNetsPerThread)));
   // Each net is estimated and reduced on its own and stored by net and
   // driver pin, so the result does not depend on the thread count or the
   // order the threads run in. The parasitics store is not locked, so its
@@ -135,10 +140,12 @@ void EstimateParasitics::estimateRoutesInParallel(
   for (int i = 0; i < threads; ++i) {
     calcs.emplace_back(sta_->arcDelayCalc()->copy());
   }
-  ensureParasiticsForThreads(work);
+  ensureParasiticsForThreads(work, full_chip);
   odb::dbTech* tech = block_->getTech();
-#pragma omp parallel for num_threads(threads) schedule(dynamic, 64)
-  for (int i = 0; i < static_cast<int>(work.size()); ++i) {
+  const int count = static_cast<int>(work.size());
+#pragma omp parallel for num_threads(threads) \
+    schedule(dynamic, std::clamp(count / (threads * 4), 1, 64))
+  for (int i = 0; i < count; ++i) {
     auto [db_net, route] = work[i];
     MakeWireParasitics builder(logger_,
                                this,
@@ -157,21 +164,56 @@ void EstimateParasitics::estimateRoutesInParallel(
   }
 }
 
+namespace {
+
+// Pre-create per-net and per-driver entries in ConcreteParasitics serially so
+// OpenMP workers only look up existing std::map nodes.
+void ensureNetParasitics(sta::Parasitics* parasitics,
+                         const sta::Network* network,
+                         const sta::Net* net)
+{
+  if (parasitics->findParasiticNetwork(net) == nullptr) {
+    parasitics->makeParasiticNetwork(net, false);
+  } else {
+    // Match ConcreteParasitics::ensureReducedParasitics() and
+    // DelayCalcBase::reduceParasitic() so newly connected or multi-driver pins
+    // already have drvr_parasitic_map_ entries.
+    std::unique_ptr<sta::NetConnectedPinIterator> pin_iter(
+        network->connectedPinIterator(net));
+    while (pin_iter->hasNext()) {
+      const sta::Pin* pin = pin_iter->next();
+      if (network->isDriver(pin)) {
+        parasitics->ensureParasitics(pin);
+      }
+    }
+  }
+}
+
+}  // namespace
+
 void EstimateParasitics::ensureParasiticsForThreads(
-    const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work)
+    const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work,
+    const bool full_chip)
 {
   std::set<sta::Parasitics*> done;
   for (Scene* scene : sta_->scenes()) {
     for (const sta::MinMax* min_max : sta::MinMax::range()) {
       sta::Parasitics* parasitics = scene->parasitics(min_max);
       if (parasitics && done.insert(parasitics).second) {
-        parasitics->ensureParasitics();
-        // ensureParasitics starts from driver pins, so it skips a driverless
-        // net.
-        for (const auto& [db_net, route] : work) {
-          const sta::Net* net = db_network_->dbToSta(db_net);
-          if (parasitics->findParasiticNetwork(net) == nullptr) {
-            parasitics->makeParasiticNetwork(net, false);
+        if (full_chip) {
+          parasitics->ensureParasitics();
+          // ensureParasitics starts from driver pins, so it skips a driverless
+          // net.
+          for (const auto& [db_net, route] : work) {
+            const sta::Net* net = db_network_->dbToSta(db_net);
+            if (parasitics->findParasiticNetwork(net) == nullptr) {
+              parasitics->makeParasiticNetwork(net, false);
+            }
+          }
+        } else {
+          for (const auto& [db_net, route] : work) {
+            ensureNetParasitics(
+                parasitics, network_, db_network_->dbToSta(db_net));
           }
         }
       }
@@ -197,7 +239,8 @@ void EstimateParasitics::updateGlobalRouteParasitics(
     }
   } else {
     initBlock();
-    estimateRoutesInParallel(work, threads, true);
+    estimateRoutesInParallel(
+        work, threads, /*partial=*/true, /*full_chip=*/false);
   }
   // Annotating parasitics alone leaves stale cached delays in the timer.
   for (const auto& [db_net, route] : work) {
@@ -793,14 +836,7 @@ void EstimateParasitics::updatePlacementParasitics()
       sta::Parasitics* parasitics = scene->parasitics(min_max);
       if (parasitics && done.insert(parasitics).second) {
         for (const auto& entry : work) {
-          const sta::Net* net = entry.second;
-          if (parasitics->findParasiticNetwork(net) == nullptr) {
-            parasitics->makeParasiticNetwork(net, false);
-          } else {
-            for (const sta::Pin* pin : *network_->drivers(net)) {
-              parasitics->ensureParasitics(pin);
-            }
-          }
+          ensureNetParasitics(parasitics, network_, entry.second);
         }
       }
     }
@@ -812,6 +848,71 @@ void EstimateParasitics::updatePlacementParasitics()
     const auto& [drvr_pin, net] = work[i];
     estimateWireParasitic(
         drvr_pin, net, nullptr, calcs[omp_get_thread_num()].get());
+  }
+}
+
+void EstimateParasitics::updateRoutedParasitics()
+{
+  const bool defer_grt
+      = defer_grt_updates_ && parasitics_src_ == ParasiticsSrc::kGlobalRouting;
+  if (!defer_grt) {
+    // TODO: update detailed route for modified nets
+    // Also re-estimate the nets the router moved beyond the edited ones.
+    for (odb::dbNet* db_net : incr_groute_->updateRoutes()) {
+      parasiticsInvalid(db_net);
+    }
+  }
+  auto& routes = global_router_->getRoutes();
+  std::vector<std::pair<odb::dbNet*, grt::GRoute*>> work;
+  if (!defer_grt) {
+    work.reserve(parasitics_invalid_.size());
+  }
+  for (const sta::Net* net : parasitics_invalid_) {
+    if (defer_ideal_clock_parasitics_) {
+      if (isSkipNet(net, /*skip_all_ideal_clocks=*/true)) {
+        if (!isSkipNet(net, /*skip_all_ideal_clocks=*/false)) {
+          deferred_ideal_clock_nets_.insert(net);
+        }
+        continue;
+      }
+    } else if (isSkipNet(net)) {
+      continue;
+    }
+    if (defer_grt) {
+      estimateWireParasitic(net);
+      deferred_grt_nets_.insert(net);
+    } else {
+      odb::dbNet* db_net = db_network_->staToDb(net);
+      auto iter = routes.find(db_net);
+      if (iter != routes.end() && !iter->second.empty()) {
+        work.emplace_back(db_net, &iter->second);
+      }
+    }
+  }
+  if (work.empty()) {
+    return;
+  }
+  constexpr size_t kMinParallelNets = 32;
+  const int threads
+      = logger_->debugCheck(EST, "est_rc", 1)
+                || logger_->debugCheck(EST, "estimate_parasitics", 1)
+            ? 1
+            : sta_->threadCount();
+  if (threads > 1 && work.size() >= kMinParallelNets) {
+    estimateRoutesInParallel(
+        work, threads, /*partial=*/false, /*full_chip=*/false);
+  } else {
+    for (const auto& [db_net, route] : work) {
+      debugPrint(logger_,
+                 EST,
+                 "estimate_parasitics",
+                 1,
+                 "net {} para is estimated for GR or DR",
+                 sdc_network_->pathName(db_network_->dbToSta(db_net)));
+      MakeWireParasitics builder(
+          logger_, this, sta_, block_->getTech(), block_, global_router_);
+      builder.estimateParasitics(db_net, *route, nullptr);
+    }
   }
 }
 
@@ -841,33 +942,9 @@ void EstimateParasitics::updateParasitics()
       updatePlacementParasitics();
       break;
     case ParasiticsSrc::kGlobalRouting:
-    case ParasiticsSrc::kDetailedRouting: {
-      // TODO: update detailed route for modified nets
-      // Also re-estimate the nets the router moved beyond the edited ones.
-      for (odb::dbNet* db_net : incr_groute_->updateRoutes()) {
-        parasiticsInvalid(db_net);
-      }
-      for (const sta::Net* net : parasitics_invalid_) {
-        if (defer_ideal_clock_parasitics_) {
-          if (isSkipNet(net, /*skip_all_ideal_clocks=*/true)) {
-            if (!isSkipNet(net, /*skip_all_ideal_clocks=*/false)) {
-              deferred_ideal_clock_nets_.insert(net);
-            }
-            continue;
-          }
-        } else if (isSkipNet(net)) {
-          continue;
-        }
-        debugPrint(logger_,
-                   EST,
-                   "estimate_parasitics",
-                   1,
-                   "net {} para is estimated for GR or DR",
-                   sdc_network_->pathName(net));
-        estimateGlobalRouteRC(db_network_->staToDb(net));
-      }
+    case ParasiticsSrc::kDetailedRouting:
+      updateRoutedParasitics();
       break;
-    }
     case ParasiticsSrc::kNone:
       break;
   }
@@ -979,11 +1056,22 @@ bool EstimateParasitics::ensureWireParasitic(const sta::Pin* drvr_pin,
         deferred_ideal_clock_nets_.erase(net);
         return true;
       case ParasiticsSrc::kGlobalRouting: {
-        // Other rerouted nets stay invalid until the next updateParasitics.
-        for (odb::dbNet* db_net : incr_groute_->updateRoutes()) {
-          parasiticsInvalid(db_net);
+        if (defer_grt_updates_) {
+          // Skip untouched nets without pi-elmore (e.g. single-pin/dangling).
+          if (!parasitics_invalid_.contains(net)
+              && !deferred_ideal_clock_nets_.contains(net)
+              && parasitics != nullptr) {
+            return false;
+          }
+          estimateWireParasitic(drvr_pin, net);
+          deferred_grt_nets_.insert(net);
+        } else {
+          // Other rerouted nets stay invalid until the next updateParasitics.
+          for (odb::dbNet* db_net : incr_groute_->updateRoutes()) {
+            parasiticsInvalid(db_net);
+          }
+          estimateGlobalRouteRC(db_network_->staToDb(net));
         }
-        estimateGlobalRouteRC(db_network_->staToDb(net));
         parasitics_invalid_.erase(net);
         deferred_ideal_clock_nets_.erase(net);
         return true;
@@ -1001,6 +1089,7 @@ bool EstimateParasitics::ensureWireParasitic(const sta::Pin* drvr_pin,
 void EstimateParasitics::estimateGlobalRouteRC(sta::SpefWriter* spef_writer)
 {
   deferred_ideal_clock_nets_.clear();
+  deferred_grt_nets_.clear();
   sta_->deleteParasitics();
   for (Scene* scene : scenes_) {
     Parasitics* parasitics = sta_->makeConcreteParasitics(scene->name(), "");
@@ -1029,7 +1118,8 @@ void EstimateParasitics::estimateGlobalRouteRC(sta::SpefWriter* spef_writer)
       work.emplace_back(db_net, &route);
     }
   }
-  estimateRoutesInParallel(work, threads, false);
+  estimateRoutesInParallel(
+      work, threads, /*partial=*/false, /*full_chip=*/true);
 }
 
 void EstimateParasitics::estimateGlobalRouteRC(odb::dbNet* db_net)
@@ -1068,6 +1158,7 @@ void EstimateParasitics::estimateGlobalRouteParasitics(odb::dbNet* net,
 void EstimateParasitics::clearParasitics()
 {
   deferred_ideal_clock_nets_.clear();
+  deferred_grt_nets_.clear();
   initBlock();
   MakeWireParasitics builder(
       logger_, this, sta_, block_->getTech(), block_, global_router_);
@@ -1144,6 +1235,7 @@ void EstimateParasitics::estimateWireParasitics(sta::SpefWriter* spef_writer)
     parasitics_invalid_.clear();
     observer_estimated_nets_.clear();
     deferred_ideal_clock_nets_.clear();
+    deferred_grt_nets_.clear();
   }
 }
 
@@ -1764,6 +1856,43 @@ void EstimateParasitics::parasiticsInvalid(const odb::dbNet* net)
   parasiticsInvalid(db_network_->dbToSta(net));
 }
 
+bool EstimateParasitics::canDeferGrtUpdates() const
+{
+  if (parasitics_src_ != ParasiticsSrc::kGlobalRouting
+      || sta_->scenes().empty()) {
+    return false;
+  }
+  return std::ranges::all_of(sta_->scenes(), [this](const sta::Scene* scene) {
+    return wireSignalCapacitance(scene) > 0.0;
+  });
+}
+
+bool EstimateParasitics::hasDeferredGrtUpdate(const sta::Net* net) const
+{
+  return defer_grt_updates_
+         && (parasitics_invalid_.contains(net)
+             || deferred_grt_nets_.contains(net)
+             || deferred_ideal_clock_nets_.contains(net));
+}
+
+void EstimateParasitics::setDeferGrtUpdates(bool defer)
+{
+  if (defer == defer_grt_updates_) {
+    return;
+  }
+  if (defer) {
+    if (!canDeferGrtUpdates()) {
+      return;
+    }
+    sortClkAndSignalLayers();
+  } else {
+    parasitics_invalid_.insert(deferred_grt_nets_.begin(),
+                               deferred_grt_nets_.end());
+    deferred_grt_nets_.clear();
+  }
+  defer_grt_updates_ = defer;
+}
+
 void EstimateParasitics::setParasiticsSrc(ParasiticsSrc src)
 {
   if (incremental_parasitics_enabled_) {
@@ -1797,6 +1926,7 @@ void EstimateParasitics::eraseParasitics(const sta::Net* net)
   parasitics_invalid_.erase(net);
   observer_estimated_nets_.erase(net);
   deferred_ideal_clock_nets_.erase(net);
+  deferred_grt_nets_.erase(net);
 }
 
 static void connectedPins(const sta::Net* net,
@@ -1958,6 +2088,13 @@ void EstimateParasitics::highlightSteiner(const sta::Pin* drvr)
 
 IncrementalParasiticsGuard::IncrementalParasiticsGuard(
     est::EstimateParasitics* estimate_parasitics)
+    : IncrementalParasiticsGuard(estimate_parasitics, GrtUpdateMode::kImmediate)
+{
+}
+
+IncrementalParasiticsGuard::IncrementalParasiticsGuard(
+    est::EstimateParasitics* estimate_parasitics,
+    GrtUpdateMode grt_update_mode)
     : estimate_parasitics_(estimate_parasitics), need_unregister_(false)
 {
   // check to allow reentrancy
@@ -1990,6 +2127,9 @@ IncrementalParasiticsGuard::IncrementalParasiticsGuard(
     estimate_parasitics_->setIncrementalParasiticsEnabled(true);
     estimate_parasitics_->setDeferIdealClockParasitics(true);
     estimate_parasitics_->setDbCbkOwner(estimate_parasitics_->getBlock());
+    if (grt_update_mode == GrtUpdateMode::kDeferred) {
+      estimate_parasitics_->setDeferGrtUpdates(true);
+    }
     need_unregister_ = true;
   }
 }
@@ -1997,6 +2137,9 @@ IncrementalParasiticsGuard::IncrementalParasiticsGuard(
 void EstimateParasitics::finishIncrementalRoutes()
 {
   if (incr_groute_ == nullptr) {
+    if (auto* pa = service_registry_->find<drt::PinAccessService>()) {
+      pa->updateDirtyPinAccess();
+    }
     return;
   }
   for (odb::dbNet* db_net : incr_groute_->updateRoutes(
@@ -2013,6 +2156,7 @@ void IncrementalParasiticsGuard::update()
 IncrementalParasiticsGuard::~IncrementalParasiticsGuard()
 {
   if (need_unregister_) {
+    estimate_parasitics_->setDeferGrtUpdates(false);
     estimate_parasitics_->setDeferIdealClockParasitics(false);
     try {
       estimate_parasitics_->removeDbCbkOwner();
@@ -2028,18 +2172,8 @@ IncrementalParasiticsGuard::~IncrementalParasiticsGuard()
           EST, 166, "Unknown exception during parasitic update.");
     }
 
-    switch (estimate_parasitics_->getParasiticsSrc()) {
-      case ParasiticsSrc::kPlacement:
-        break;
-      case ParasiticsSrc::kGlobalRouting:
-      case ParasiticsSrc::kDetailedRouting:
-        // TODO: add IncrementalDRoute
-        delete estimate_parasitics_->getIncrementalGRT();
-        estimate_parasitics_->setIncrementalGRT(nullptr);
-        break;
-      case ParasiticsSrc::kNone:
-        break;
-    }
+    delete estimate_parasitics_->getIncrementalGRT();
+    estimate_parasitics_->setIncrementalGRT(nullptr);
 
     estimate_parasitics_->setIncrementalParasiticsEnabled(false);
   }

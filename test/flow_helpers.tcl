@@ -1,6 +1,7 @@
 # defaults
 set slew_margin 0
 set cap_margin 0
+set hold_margin 0
 set power_corner "default"
 # Scene names; each needs a liberty file in $liberty_files.
 set corners {}

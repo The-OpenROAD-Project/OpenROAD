@@ -611,12 +611,9 @@ std::vector<int> MultilevelPartitioner::CutOverlayILPPart(
   // detect the connected components and mask each connected component as a
   // cluster
   int cluster_id = -1;
-  // map the initial optimal solution to the solution of clustered hgraph
-  std::vector<int> init_solution;
   for (int v = 0; v < hgraph->GetNumVertices(); v++) {
     if (vertex_cluster_vec[v] == -1) {
       vertex_cluster_vec[v] = ++cluster_id;
-      init_solution.push_back(top_solutions[best_solution_id][v]);
       lambda_detect_connected_components(v, cluster_id);
     }
   }
@@ -636,6 +633,16 @@ std::vector<int> MultilevelPartitioner::CutOverlayILPPart(
              "num_vertices = {}, num_hyperedges = {}",
              clustered_hgraph->GetNumVertices(),
              clustered_hgraph->GetNumHyperedges());
+
+  // map the initial optimal solution to the solution of clustered hgraph
+  // GroupVertices numbers the fixed vertices of each block first, so its vertex
+  // ids can differ from cluster_id
+  std::vector<int> init_solution(clustered_hgraph->GetNumVertices(), 0);
+  for (int c_id = 0; c_id < clustered_hgraph->GetNumVertices(); c_id++) {
+    for (const int v : clustered_hgraph->GetVertexCAttr(c_id)) {
+      init_solution[c_id] = top_solutions[best_solution_id][v];
+    }
+  }
 
   if (num_clusters <= num_vertices_threshold_ilp_) {
     partitioner_->Partition(clustered_hgraph,

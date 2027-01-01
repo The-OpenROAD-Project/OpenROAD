@@ -113,7 +113,7 @@ class CodeCoverageTest(unittest.TestCase):
         self.assertIn("version=fedcba9876543210", commands)
         self.assertIn("--upload-file openroad.tgz", commands)
         self.assertIn("builds/825340/enqueue", commands)
-        # curl 7.68 (Ubuntu 20.04) does not support --fail-with-body.
+        # Keep curl < 7.76 compatibility (no --fail-with-body).
         self.assertNotIn("--fail-with-body", commands)
 
     @requires_jq

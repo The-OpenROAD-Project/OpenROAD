@@ -17,14 +17,11 @@ jobs:
     permissions:
       # Read-only access so we don't accidentally try to push to *this* repository.
       contents: read
-      # Pull-requests write so we can remove the label (label endpoints on a
-      # PR require pull-requests scope, even though they live under the
-      # issues API).
+      # PR label endpoints require pull-requests: write even under the issues API.
       pull-requests: write
       # Deployment write so link_pr can record the upstream PR.
       deployments: write
 
-    # Only run on the private repository.
     if: github.event.repository.private && github.event.label.name == 'Ready To Sync Public'
     steps:
     - name: Detect configuration

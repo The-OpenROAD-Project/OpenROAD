@@ -4,6 +4,10 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <fstream>
+#include <memory>
+#include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -15,6 +19,7 @@
 #include "odb/db.h"
 #include "odb/dbBlockCallBackObj.h"
 #include "odb/dbTypes.h"
+#include "sta/ConcreteNetwork.hh"
 #include "sta/ExceptionPath.hh"
 #include "sta/Graph.hh"
 #include "sta/Liberty.hh"
@@ -24,6 +29,7 @@
 #include "sta/Path.hh"
 #include "sta/PathEnd.hh"
 #include "sta/PatternMatch.hh"
+#include "sta/PowerClass.hh"
 #include "sta/Sdc.hh"
 #include "sta/SdcClass.hh"
 #include "sta/SearchClass.hh"
@@ -320,6 +326,27 @@ TEST_F(TestDbSta, FindFlatDbNet)
 
   // 6. findFlatDbNet(Net*) on null returns null.
   EXPECT_EQ(db_network_->findFlatDbNet(static_cast<Net*>(nullptr)), nullptr);
+}
+
+// A deleted constant net must leave the constant net set, or a new net that
+// reuses its slot is treated as constant.
+TEST_F(TestDbSta, DeletedConstantNetIsForgotten)
+{
+  readVerilogAndSetup("TestDbSta_0.v");
+
+  odb::dbNet* tie = odb::dbNet::create(block_, "tie_lo");
+  ASSERT_NE(tie, nullptr);
+  tie->setSigType(odb::dbSigType::GROUND);
+  Net* tie_net = db_network_->dbToSta(tie);
+  db_network_->addConstantNet(tie_net, LogicValue::zero);
+  ASSERT_TRUE(db_network_->ConcreteNetwork::isGround(tie_net));
+
+  odb::dbNet::destroy(tie);
+  odb::dbNet* fresh = odb::dbNet::create(block_, "fresh");
+  ASSERT_NE(fresh, nullptr);
+  Net* fresh_net = db_network_->dbToSta(fresh);
+  ASSERT_EQ(fresh_net, tie_net);  // odb reused the freed slot
+  EXPECT_FALSE(db_network_->ConcreteNetwork::isGround(fresh_net));
 }
 
 // connect() given a hierarchical net puts the pin on that net and on its flat
@@ -777,10 +804,67 @@ TEST_F(TestDbSta, GroupPathThruModNetSurvivesPinReconnect)
   EXPECT_EQ(sta_->checkSanity(), 0);
 }
 
+// A dbModNet has the drivers of its flat dbNet, and follows its pins to
+// another dbNet.
+TEST_F(TestDbSta, DriversOfHierarchicalNetFollowItsFlatNet)
+{
+  block_ = tst::readVerilogAndLink(
+      getFilePath(test_root_path_ + "hier_thru_pin_swap.v"),
+      "top",
+      true,
+      db_.get(),
+      sta_.get(),
+      &logger_,
+      lib_);
+
+  odb::dbITerm* a = block_->findITerm("u/g/A");
+  odb::dbITerm* other_drvr = block_->findITerm("r3/Q");
+  odb::dbITerm* thru_drvr = block_->findITerm("d2/Z");
+  odb::dbModInst* u_inst = block_->findModInst("u");
+  ASSERT_NE(a, nullptr);
+  ASSERT_NE(other_drvr, nullptr);
+  ASSERT_NE(thru_drvr, nullptr);
+  ASSERT_NE(u_inst, nullptr);
+  odb::dbModITerm* u_a_moditerm = u_inst->findModITerm("a");
+  ASSERT_NE(u_a_moditerm, nullptr);
+  odb::dbModNet* a_mod = a->getModNet();
+  odb::dbNet* other_net = other_drvr->getNet();
+  odb::dbNet* thru_net = thru_drvr->getNet();
+  odb::dbModNet* thru_mod = thru_drvr->getModNet();
+  ASSERT_NE(a_mod, nullptr);
+  ASSERT_NE(other_net, nullptr);
+  ASSERT_NE(thru_net, nullptr);
+  ASSERT_NE(thru_mod, nullptr);
+  ASSERT_EQ(a->getNet(), other_net);
+
+  const Net* a_mod_net = db_network_->dbToSta(a_mod);
+  PinSet* drvrs = db_network_->drivers(a_mod_net);
+  EXPECT_EQ(drvrs, db_network_->drivers(db_network_->dbToSta(other_net)));
+  ASSERT_EQ(drvrs->size(), 1);
+  EXPECT_TRUE(drvrs->contains(db_network_->dbToSta(other_drvr)));
+  // Both flat nets have an entry before the edit.
+  ASSERT_EQ(db_network_->drivers(db_network_->dbToSta(thru_net))->size(), 1);
+
+  // Move the module pin u/a and the load below it from n_other to n_thru.
+  u_a_moditerm->disconnect();
+  a->disconnectDbNet();
+  a->connect(thru_net);
+  u_a_moditerm->connect(thru_mod);
+  ASSERT_EQ(a_mod->findRelatedNet(), thru_net);
+
+  drvrs = db_network_->drivers(a_mod_net);
+  EXPECT_EQ(drvrs, db_network_->drivers(db_network_->dbToSta(thru_net)));
+  ASSERT_EQ(drvrs->size(), 1);
+  EXPECT_TRUE(drvrs->contains(db_network_->dbToSta(thru_drvr)));
+  EXPECT_EQ(db_network_->drivers(db_network_->dbToSta(other_net))->size(), 1);
+  EXPECT_EQ(db_network_->checkAxioms(), 0);
+  EXPECT_EQ(sta_->checkSanity(), 0);
+}
+
 // Regression for hierarchical CTS (TritonCTS::destroyClockModNet) and partial
 // ModNet disconnects: detaching or destroying a dbModNet while a pin's flat
-// dbNet stays connected must keep net_drvr_pin_map_[dbNet] intact for new
-// loads while evicting stale dbModNet driver cache entries.
+// dbNet stays connected must keep the driver set of the dbNet intact for new
+// loads, and the detached dbModNet must report no drivers.
 TEST_F(TestDbSta, DisconnectModNetPreservesFlatDriverCacheAndEvictsModNetCache)
 {
   block_ = tst::readVerilogAndLink(
@@ -882,6 +966,493 @@ TEST_F(TestDbSta, DisconnectModNetPreservesFlatDriverCacheAndEvictsModNetCache)
   EXPECT_EQ(db_network_->drivers(db_network_->dbToSta(clk_net))->size(), 1);
   EXPECT_EQ(incoming_wire_edges(buf_in), 1);
   EXPECT_EQ(sta_->checkSanity(), 0);
+}
+
+TEST_F(TestDbSta, ReadDbClearsStaleLefAndLibertyLinks)
+{
+  const std::string initial_lef_lib_name = lib_->getName();
+  LibertyLibrary* bus_lib = readLiberty(test_root_path_ + "bus1.lib");
+  ASSERT_NE(bus_lib, nullptr);
+
+  LibertyCell* buf1_cell = db_network_->findLibertyCell("BUF_X1");
+  LibertyCell* buf2_cell = db_network_->findLibertyCell("BUF_X2");
+  LibertyCell* inv_cell = db_network_->findLibertyCell("INV_X1");
+  LibertyCell* bus4_cell = db_network_->findLibertyCell("bus4");
+  ASSERT_NE(buf1_cell, nullptr);
+  ASSERT_NE(buf2_cell, nullptr);
+  ASSERT_NE(inv_cell, nullptr);
+  ASSERT_NE(bus4_cell, nullptr);
+
+  LibertyLibrary* ng45_liberty = buf1_cell->libertyLibrary();
+  ASSERT_NE(ng45_liberty, nullptr);
+  const std::string ng45_liberty_name = ng45_liberty->name();
+
+  // Add a LEF library sharing the Liberty library's name and containing a
+  // bus-port macro so read_db must clean up both bus-bit extPort links and
+  // restore library_map_ for the colliding Liberty library.
+  odb::dbLib* colliding_lib = odb::dbLib::create(
+      db_.get(), ng45_liberty_name.c_str(), db_->getTech());
+  ASSERT_NE(colliding_lib, nullptr);
+  odb::dbMaster* bus4_master = odb::dbMaster::create(colliding_lib, "bus4");
+  ASSERT_NE(bus4_master, nullptr);
+  odb::dbMTerm::create(
+      bus4_master, "clk", odb::dbIoType::INPUT, odb::dbSigType::SIGNAL);
+  for (int i = 0; i < 4; ++i) {
+    const std::string in_name = "in[" + std::to_string(i) + "]";
+    const std::string out_name = "out[" + std::to_string(i) + "]";
+    odb::dbMTerm::create(bus4_master,
+                         in_name.c_str(),
+                         odb::dbIoType::INPUT,
+                         odb::dbSigType::SIGNAL);
+    odb::dbMTerm::create(bus4_master,
+                         out_name.c_str(),
+                         odb::dbIoType::OUTPUT,
+                         odb::dbSigType::SIGNAL);
+  }
+  bus4_master->setFrozen();
+  db_network_->readLefAfter(colliding_lib);
+
+  // Preconditions before read_db: all four Liberty cells and their ports are
+  // linked to the pre-loaded LEF masters/mterms.
+  ASSERT_NE(db_network_->staToDb(buf1_cell), nullptr);
+  ASSERT_NE(db_network_->staToDb(buf2_cell), nullptr);
+  ASSERT_NE(db_network_->staToDb(inv_cell), nullptr);
+  ASSERT_NE(db_network_->staToDb(bus4_cell), nullptr);
+  ASSERT_NE(db_network_->staToDb(inv_cell->findLibertyPort("A")), nullptr);
+  ASSERT_NE(db_network_->staToDb(bus4_cell->findLibertyPort("in[0]")), nullptr);
+  ASSERT_FALSE(buf1_cell->dontUse());
+  ASSERT_FALSE(inv_cell->dontUse());
+  ASSERT_FALSE(bus4_cell->dontUse());
+
+  // User-configured dont_use on a cell present in the reloaded DB must survive.
+  buf2_cell->setDontUse(true);
+  ASSERT_TRUE(buf2_cell->dontUse());
+
+  // Build and serialize a database containing only a subset of masters
+  // (BUF_X1 and BUF_X2, omitting INV_X1 and bus4).
+  auto make_buf_master = [](odb::dbLib* target_lib, const char* name) {
+    odb::dbMaster* master = odb::dbMaster::create(target_lib, name);
+    master->setWidth(1000);
+    master->setHeight(1000);
+    master->setType(odb::dbMasterType::CORE);
+    odb::dbMTerm::create(
+        master, "A", odb::dbIoType::INPUT, odb::dbSigType::SIGNAL);
+    odb::dbMTerm::create(
+        master, "Z", odb::dbIoType::OUTPUT, odb::dbSigType::SIGNAL);
+    master->setFrozen();
+    return master;
+  };
+
+  std::stringstream stream;
+  {
+    std::unique_ptr<odb::dbDatabase, decltype(&odb::dbDatabase::destroy)>
+        subset_db(odb::dbDatabase::create(), &odb::dbDatabase::destroy);
+    odb::dbTech* subset_tech = odb::dbTech::create(subset_db.get(), "subset");
+    odb::dbLib* subset_lib
+        = odb::dbLib::create(subset_db.get(), "subset_lib", subset_tech);
+    odb::dbMaster* subset_buf1 = make_buf_master(subset_lib, "BUF_X1");
+    make_buf_master(subset_lib, "BUF_X2");
+
+    odb::dbChip* subset_chip
+        = odb::dbChip::create(subset_db.get(), subset_tech);
+    odb::dbBlock* subset_block = odb::dbBlock::create(subset_chip, "top");
+    odb::dbNet* in_net = odb::dbNet::create(subset_block, "in");
+    odb::dbNet* out_net = odb::dbNet::create(subset_block, "out");
+    odb::dbBTerm* in_bterm = odb::dbBTerm::create(in_net, "in");
+    in_bterm->setIoType(odb::dbIoType::INPUT);
+    odb::dbBTerm* out_bterm = odb::dbBTerm::create(out_net, "out");
+    out_bterm->setIoType(odb::dbIoType::OUTPUT);
+    odb::dbInst* u1 = odb::dbInst::create(subset_block, subset_buf1, "u1");
+    u1->findITerm("A")->connect(in_net);
+    u1->findITerm("Z")->connect(out_net);
+
+    subset_db->write(stream);
+  }
+
+  // Reloading the database replaces dbLib/dbMaster/dbMTerm tables and must
+  // clear all stale concrete libraries and Liberty external pointers.
+  db_->read(stream);
+
+  auto expect_all_ports_unlinked = [&](LibertyCell* cell) {
+    EXPECT_EQ(db_network_->staToDb(cell), nullptr);
+    LibertyCellPortIterator port_iter(cell);
+    while (port_iter.hasNext()) {
+      EXPECT_EQ(db_network_->staToDb(port_iter.next()), nullptr);
+    }
+    LibertyCellPortBitIterator bit_iter(cell);
+    while (bit_iter.hasNext()) {
+      EXPECT_EQ(db_network_->staToDb(bit_iter.next()), nullptr);
+    }
+  };
+
+  // Liberty cells missing from the loaded DB must have no dangling pointers
+  // and must be flagged dont-use by checkLibertyCellsWithoutLef().
+  expect_all_ports_unlinked(inv_cell);
+  EXPECT_TRUE(inv_cell->dontUse());
+  expect_all_ports_unlinked(bus4_cell);
+  EXPECT_TRUE(bus4_cell->dontUse());
+
+  // Liberty cells present in the loaded DB must point to the newly loaded
+  // masters/mterms, with user dont_use preserved.
+  odb::dbMaster* new_buf1 = db_->findMaster("BUF_X1");
+  odb::dbMaster* new_buf2 = db_->findMaster("BUF_X2");
+  ASSERT_NE(new_buf1, nullptr);
+  ASSERT_NE(new_buf2, nullptr);
+  EXPECT_EQ(db_network_->staToDb(buf1_cell), new_buf1);
+  EXPECT_EQ(db_network_->staToDb(buf1_cell->findLibertyPort("A")),
+            new_buf1->findMTerm("A"));
+  EXPECT_EQ(db_network_->staToDb(buf1_cell->findLibertyPort("Z")),
+            new_buf1->findMTerm("Z"));
+  EXPECT_FALSE(buf1_cell->dontUse());
+  EXPECT_EQ(db_network_->staToDb(buf2_cell), new_buf2);
+  EXPECT_TRUE(buf2_cell->dontUse());
+
+  // Stale non-liberty concrete libraries must be gone, the new DB library
+  // registered, and Liberty lookup by name must still succeed after removing
+  // the colliding non-liberty library.
+  EXPECT_EQ(db_network_->findLibrary(initial_lef_lib_name), nullptr);
+  EXPECT_NE(db_network_->findLibrary("subset_lib"), nullptr);
+  EXPECT_EQ(db_network_->findLiberty(ng45_liberty_name), ng45_liberty);
+
+  // Restored netlist is linked and consistent.
+  ASSERT_NE(db_->getChip(), nullptr);
+  EXPECT_EQ(db_network_->block(), db_->getChip()->getBlock());
+  EXPECT_NE(db_network_->findInstance("u1"), nullptr);
+  EXPECT_EQ(db_network_->checkAxioms(), 0);
+}
+
+TEST_F(TestDbSta, ReadDbWithoutChipRebuildsLibLinks)
+{
+  const std::string initial_lef_lib_name = lib_->getName();
+  LibertyCell* buf1_cell = db_network_->findLibertyCell("BUF_X1");
+  LibertyCell* inv_cell = db_network_->findLibertyCell("INV_X1");
+  ASSERT_NE(buf1_cell, nullptr);
+  ASSERT_NE(inv_cell, nullptr);
+  ASSERT_NE(db_network_->staToDb(inv_cell), nullptr);
+
+  std::stringstream stream;
+  {
+    std::unique_ptr<odb::dbDatabase, decltype(&odb::dbDatabase::destroy)>
+        lef_only_db(odb::dbDatabase::create(), &odb::dbDatabase::destroy);
+    odb::dbTech* tech = odb::dbTech::create(lef_only_db.get(), "lef_only");
+    odb::dbLib* lib
+        = odb::dbLib::create(lef_only_db.get(), "lef_only_lib", tech);
+    odb::dbMaster* master = odb::dbMaster::create(lib, "BUF_X1");
+    odb::dbMTerm::create(
+        master, "A", odb::dbIoType::INPUT, odb::dbSigType::SIGNAL);
+    odb::dbMTerm::create(
+        master, "Z", odb::dbIoType::OUTPUT, odb::dbSigType::SIGNAL);
+    master->setFrozen();
+    lef_only_db->write(stream);
+  }
+
+  db_->read(stream);
+
+  EXPECT_EQ(db_network_->block(), nullptr);
+  EXPECT_EQ(db_network_->staToDb(inv_cell), nullptr);
+  EXPECT_EQ(db_network_->staToDb(inv_cell->findLibertyPort("A")), nullptr);
+
+  odb::dbMaster* new_buf1 = db_->findMaster("BUF_X1");
+  ASSERT_NE(new_buf1, nullptr);
+  EXPECT_EQ(db_network_->staToDb(buf1_cell), new_buf1);
+  EXPECT_EQ(db_network_->staToDb(buf1_cell->findLibertyPort("A")),
+            new_buf1->findMTerm("A"));
+  EXPECT_EQ(db_network_->staToDb(buf1_cell->findLibertyPort("Z")),
+            new_buf1->findMTerm("Z"));
+  EXPECT_EQ(db_network_->findLibrary(initial_lef_lib_name), nullptr);
+  EXPECT_NE(db_network_->findLibrary("lef_only_lib"), nullptr);
+}
+
+// clear() deletes the concrete libraries, so it must also drop the handles
+// into them and the block they were built from.
+TEST_F(TestDbSta, ClearResetsDbState)
+{
+  readVerilogAndSetup("TestDbSta_0.v");
+  ASSERT_NE(db_network_->block(), nullptr);
+  ASSERT_TRUE(db_network_->isLinked());
+
+  sta_->clear();
+  db_network_->clear();
+
+  EXPECT_EQ(db_network_->block(), nullptr);
+  EXPECT_FALSE(db_network_->isLinked());
+}
+
+TEST_F(TestDbSta, ActivityHelpers)
+{
+  const std::string verilog_path = testing::TempDir() + "/activity_dbsta.v";
+  {
+    std::ofstream v(verilog_path);
+    v << R"(
+module top (
+  input [1:0] bus_in,
+  input scalar_in,
+  output [2:0] out
+);
+  BUF_X1 u0 (.A(bus_in[0]), .Z(out[0]));
+  BUF_X1 u1 (.A(bus_in[1]), .Z(out[1]));
+  BUF_X1 u2 (.A(scalar_in), .Z(out[2]));
+endmodule
+)";
+  }
+
+  block_ = tst::readVerilogAndLink(
+      verilog_path, "top", false, db_.get(), sta_.get(), &logger_, lib_);
+  ASSERT_NE(block_, nullptr);
+
+  Pin* bus0 = db_network_->dbToSta(block_->findBTerm("bus_in[0]"));
+  Pin* bus1 = db_network_->dbToSta(block_->findBTerm("bus_in[1]"));
+  Pin* u0_out = db_network_->dbToSta(block_->findITerm("u0/Z"));
+  Pin* u1_out = db_network_->dbToSta(block_->findITerm("u1/Z"));
+  Pin* u2_out = db_network_->dbToSta(block_->findITerm("u2/Z"));
+  ASSERT_NE(bus0, nullptr);
+  ASSERT_NE(bus1, nullptr);
+  ASSERT_NE(u0_out, nullptr);
+  ASSERT_NE(u1_out, nullptr);
+  ASSERT_NE(u2_out, nullptr);
+  auto activity
+      = [this](const Pin* pin) { return sta_->userActivity(pin).value(); };
+
+  sta_->setUserActivity(bus0,
+                        PwrActivity(1.0e8f, 0.75f, PwrActivityOrigin::saif));
+  sta_->setUserActivity(u1_out,
+                        PwrActivity(1.5e8f, 0.35f, PwrActivityOrigin::user));
+
+  // copyUserActivity(overwrite=false) fills a pin without activity and
+  // keeps the explicit activity a pin already has.
+  sta_->copyUserActivity(u1_out, u0_out, /*overwrite=*/false);
+  ASSERT_TRUE(sta_->userActivity(u0_out).has_value());
+  EXPECT_EQ(activity(u0_out).origin(), PwrActivityOrigin::user);
+  EXPECT_NEAR(activity(u0_out).duty(), 0.35f, 1e-4f);
+  sta_->copyUserActivity(bus0, u0_out, /*overwrite=*/false);
+  EXPECT_EQ(activity(u0_out).origin(), PwrActivityOrigin::user);
+  EXPECT_NEAR(activity(u0_out).duty(), 0.35f, 1e-4f);
+
+  // The default copy overwrites explicit activity.
+  sta_->copyUserActivity(bus0, u1_out);
+  EXPECT_EQ(activity(u1_out).origin(), PwrActivityOrigin::saif);
+  EXPECT_NEAR(activity(u1_out).duty(), 0.75f, 1e-4f);
+
+  // The dbITerm copy used by mbff and scan_replace.
+  sta_->copyUserActivity(block_->findITerm("u0/Z"), block_->findITerm("u2/Z"));
+  ASSERT_TRUE(sta_->userActivity(u2_out).has_value());
+  EXPECT_EQ(activity(u2_out).origin(), PwrActivityOrigin::user);
+  EXPECT_NEAR(activity(u2_out).duty(), 0.35f, 1e-4f);
+
+  // Two explicit annotations trade places.
+  sta_->swapUserActivity(u1_out, u2_out);
+  EXPECT_EQ(activity(u1_out).origin(), PwrActivityOrigin::user);
+  EXPECT_NEAR(activity(u1_out).duty(), 0.35f, 1e-4f);
+  EXPECT_EQ(activity(u2_out).origin(), PwrActivityOrigin::saif);
+  EXPECT_NEAR(activity(u2_out).duty(), 0.75f, 1e-4f);
+
+  // Null pins are ignored: a swap keeps the other pin's activity, and a copy
+  // adds no null entry.
+  sta_->swapUserActivity(u1_out, nullptr);
+  ASSERT_TRUE(sta_->userActivity(u1_out).has_value());
+  EXPECT_EQ(activity(u1_out).origin(), PwrActivityOrigin::user);
+  sta_->copyUserActivity(u1_out, nullptr);
+  EXPECT_FALSE(sta_->userActivity(nullptr).has_value());
+
+  // Swapping with a pin without activity moves the annotation.
+  sta_->swapUserActivity(u0_out, bus1);
+  EXPECT_FALSE(sta_->userActivity(u0_out).has_value());
+  ASSERT_TRUE(sta_->userActivity(bus1).has_value());
+  EXPECT_EQ(activity(bus1).origin(), PwrActivityOrigin::user);
+
+#ifdef STA_OPENROAD_FORK
+  // Only the OpenROAD fork caches ActivitySim results.
+  Pin* scalar = db_network_->dbToSta(block_->findBTerm("scalar_in"));
+  ASSERT_NE(scalar, nullptr);
+  sta_->setUserActivity(
+      u0_out, PwrActivity(2.0e7f, 0.10f, PwrActivityOrigin::simulation));
+  sta_->setUserActivity(
+      u1_out, PwrActivity(9.0e7f, 0.90f, PwrActivityOrigin::simulation));
+
+  // copyUserActivity(overwrite=false) never copies a simulation entry, not
+  // even onto a port, and lets explicit activity replace one.
+  sta_->copyUserActivity(u1_out, scalar, /*overwrite=*/false);
+  EXPECT_FALSE(sta_->userActivity(scalar).has_value());
+  sta_->copyUserActivity(u1_out, u0_out, /*overwrite=*/false);
+  EXPECT_EQ(activity(u0_out).origin(), PwrActivityOrigin::simulation);
+  EXPECT_NEAR(activity(u0_out).duty(), 0.10f, 1e-4f);
+  sta_->copyUserActivity(u2_out, u0_out, /*overwrite=*/false);
+  EXPECT_EQ(activity(u0_out).origin(), PwrActivityOrigin::saif);
+  EXPECT_NEAR(activity(u0_out).duty(), 0.75f, 1e-4f);
+
+  // swapUserActivity moves the explicit annotation and does not move the
+  // simulation entry onto the other pin.
+  sta_->swapUserActivity(u0_out, u1_out);
+  EXPECT_FALSE(sta_->userActivity(u0_out).has_value());
+  EXPECT_EQ(activity(u1_out).origin(), PwrActivityOrigin::saif);
+  EXPECT_NEAR(activity(u1_out).duty(), 0.75f, 1e-4f);
+#endif
+}
+
+TEST_F(TestDbSta, BTermDestroyClearsUserActivity)
+{
+  const std::string verilog_path = testing::TempDir() + "/activity_bterm.v";
+  {
+    std::ofstream v(verilog_path);
+    v << R"(
+module top (
+  input a,
+  output y
+);
+  BUF_X1 u0 (.A(a), .Z(y));
+endmodule
+)";
+  }
+
+  block_ = tst::readVerilogAndLink(
+      verilog_path, "top", false, db_.get(), sta_.get(), &logger_, lib_);
+  ASSERT_NE(block_, nullptr);
+
+  // Destroying a dbBTerm deletes its OpenSTA pin, which drops its activity
+  // and its driver vertex from the cached driver list.
+  odb::dbBTerm* bterm = block_->findBTerm("a");
+  ASSERT_NE(bterm, nullptr);
+  Pin* pin = db_network_->dbToSta(bterm);
+  sta_->setUserActivity(pin,
+                        PwrActivity(2.0e8f, 0.50f, PwrActivityOrigin::saif));
+  ASSERT_TRUE(sta_->userActivity(pin).has_value());
+  sta_->ensureGraph();
+  const size_t drvr_count = sta_->levelizedDrvrVertices().size();
+  odb::dbBTerm::destroy(bterm);
+  EXPECT_FALSE(sta_->userActivity(pin).has_value());
+  EXPECT_EQ(sta_->levelizedDrvrVertices().size(), drvr_count - 1);
+}
+
+TEST_F(TestDbSta, ActivityJournalRestoresChangedAndDeletedPins)
+{
+  const std::string verilog_path = testing::TempDir() + "/activity_journal.v";
+  {
+    std::ofstream v(verilog_path);
+    v << R"(
+module top (
+  input a,
+  input b,
+  output y,
+  output z
+);
+  BUF_X1 u0 (.A(a), .Z(y));
+  BUF_X1 u1 (.A(b), .Z(z));
+endmodule
+)";
+  }
+
+  block_ = tst::readVerilogAndLink(
+      verilog_path, "top", false, db_.get(), sta_.get(), &logger_, lib_);
+  ASSERT_NE(block_, nullptr);
+  auto pin = [this](const char* name) -> Pin* {
+    odb::dbITerm* iterm = block_->findITerm(name);
+    return iterm ? db_network_->dbToSta(iterm) : nullptr;
+  };
+  const PwrActivity saif(1.0e8f, 0.75f, PwrActivityOrigin::saif);
+  const PwrActivity user(2.0e8f, 0.25f, PwrActivityOrigin::user);
+  const PwrActivity changed(3.0e8f, 0.50f, PwrActivityOrigin::user);
+  sta_->setUserActivity(pin("u0/Z"), saif);
+  sta_->setUserActivity(pin("u1/Z"), user);
+
+  // Change u1/Z in the outer journal, delete u0 in a nested journal that
+  // commits into the outer one, then undo the outer journal.
+  odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
+  sta_->setUserActivity(pin("u1/Z"), changed);
+  odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
+  odb::dbInst* u0 = block_->findInst("u0");
+  ASSERT_NE(u0, nullptr);
+  for (odb::dbITerm* iterm : u0->getITerms()) {
+    iterm->disconnect();
+  }
+  odb::dbInst::destroy(u0);
+  odb::dbDatabase::commitEco(block_);
+  sta_->commitActivityJournal();
+  odb::dbDatabase::undoEco(block_);
+  sta_->restoreActivityJournal();
+
+  // undoEco recreates u0 with new pins; the journal puts its activity back.
+  ASSERT_NE(pin("u0/Z"), nullptr);
+  const std::optional<PwrActivity> u0_act = sta_->userActivity(pin("u0/Z"));
+  ASSERT_TRUE(u0_act.has_value());
+  EXPECT_EQ(u0_act->origin(), PwrActivityOrigin::saif);
+  EXPECT_FLOAT_EQ(u0_act->density(), 1.0e8f);
+  EXPECT_FLOAT_EQ(u0_act->duty(), 0.75f);
+  const std::optional<PwrActivity> u1_act = sta_->userActivity(pin("u1/Z"));
+  ASSERT_TRUE(u1_act.has_value());
+  EXPECT_EQ(u1_act->origin(), PwrActivityOrigin::user);
+  EXPECT_FLOAT_EQ(u1_act->density(), 2.0e8f);
+  EXPECT_FLOAT_EQ(u1_act->duty(), 0.25f);
+
+  // Activity set on an unannotated pin inside the journal is removed on undo.
+  odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
+  sta_->setUserActivity(pin("u1/A"), changed);
+  odb::dbDatabase::undoEco(block_);
+  sta_->restoreActivityJournal();
+  EXPECT_FALSE(sta_->userActivity(pin("u1/A")).has_value());
+#ifdef STA_OPENROAD_FORK
+  // A simulation entry copied onto an unannotated pin inside the journal is
+  // removed on undo.
+  sta_->setUserActivity(
+      pin("u0/A"), PwrActivity(5.0e7f, 0.50f, PwrActivityOrigin::simulation));
+  odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
+  sta_->copyUserActivity(pin("u0/A"), pin("u1/A"));
+  ASSERT_TRUE(sta_->userActivity(pin("u1/A")).has_value());
+  odb::dbDatabase::undoEco(block_);
+  sta_->restoreActivityJournal();
+  EXPECT_FALSE(sta_->userActivity(pin("u1/A")).has_value());
+#endif
+}
+
+TEST_F(TestDbSta, ActivityJournalRestoresHierarchicalLeafPins)
+{
+  const std::string verilog_path
+      = testing::TempDir() + "/activity_journal_hier.v";
+  {
+    std::ofstream v(verilog_path);
+    v << R"(
+module child (
+  input a,
+  output y
+);
+  BUF_X1 u0 (.A(a), .Z(y));
+endmodule
+
+module top (
+  input a,
+  output y
+);
+  child c0 (.a(a), .y(y));
+endmodule
+)";
+  }
+
+  block_ = tst::readVerilogAndLink(
+      verilog_path, "top", true, db_.get(), sta_.get(), &logger_, lib_);
+  ASSERT_NE(block_, nullptr);
+  odb::dbModInst* c0 = block_->getTopModule()->findModInst("c0");
+  ASSERT_NE(c0, nullptr);
+  Pin* leaf_out = db_network_->dbToSta(block_->findITerm("c0/u0/Z"));
+  ASSERT_NE(leaf_out, nullptr);
+  sta_->setUserActivity(leaf_out,
+                        PwrActivity(1.0e8f, 0.75f, PwrActivityOrigin::saif));
+
+  // Destroying a hierarchical instance deletes the OpenSTA pins of its leaf
+  // instances; undoing it must bring their activity back.
+  odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
+  odb::dbModInst::destroy(c0);
+  odb::dbDatabase::undoEco(block_);
+  sta_->restoreActivityJournal();
+
+  const std::optional<PwrActivity> act
+      = sta_->userActivity(db_network_->dbToSta(block_->findITerm("c0/u0/Z")));
+  ASSERT_TRUE(act.has_value());
+  EXPECT_EQ(act->origin(), PwrActivityOrigin::saif);
+  EXPECT_FLOAT_EQ(act->duty(), 0.75f);
 }
 
 }  // namespace sta

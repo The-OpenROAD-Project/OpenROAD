@@ -268,13 +268,13 @@ void FlexPAGraphics::setViaAP(
     }
     logger_->info(DRT,
                   119,
-                  "Marker ({}, {}) ({}, {}) on {}:",
+                  "Marker {} at ({}, {}) ({}, {}) on {}.",
+                  marker->getViolationName(),
                   bbox.xMin(),
                   bbox.yMin(),
                   bbox.xMax(),
                   bbox.yMax(),
                   layer_name);
-    marker->getConstraint()->report(logger_);
   }
 
   gui_->redraw();
@@ -304,7 +304,7 @@ void FlexPAGraphics::setPlanarAP(
     logger_->info(DRT,
                   292,
                   "Marker {} at ({}, {}) ({}, {}).",
-                  marker->getConstraint()->typeId(),
+                  marker->getViolationName(),
                   bbox.xMin(),
                   bbox.yMin(),
                   bbox.xMax(),
@@ -348,7 +348,7 @@ void FlexPAGraphics::setObjsAndMakers(
     logger_->info(DRT,
                   281,
                   "Marker {} at ({}, {}) ({}, {}).",
-                  marker->getConstraint()->typeId(),
+                  marker->getViolationName(),
                   bbox.xMin(),
                   bbox.yMin(),
                   bbox.xMax(),

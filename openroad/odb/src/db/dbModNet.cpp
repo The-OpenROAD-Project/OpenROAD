@@ -27,6 +27,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 #include "boost/container/small_vector.hpp"
@@ -36,6 +37,7 @@
 #include "dbModuleModNetITermItr.h"     // IWYU pragma: keep
 #include "dbModuleModNetModBTermItr.h"  // IWYU pragma: keep
 #include "dbModuleModNetModITermItr.h"  // IWYU pragma: keep
+#include "dbNet.h"
 #include "odb/PtrSetMap.h"
 #include "odb/dbBlockCallBackObj.h"
 #include "odb/dbObject.h"
@@ -71,6 +73,15 @@ bool _dbModNet::operator==(const _dbModNet& rhs) const
     return false;
   }
   if (bterms_ != rhs.bterms_) {
+    return false;
+  }
+  if (net_ != rhs.net_) {
+    return false;
+  }
+  if (next_net_modnet_ != rhs.next_net_modnet_) {
+    return false;
+  }
+  if (prev_net_modnet_ != rhs.prev_net_modnet_) {
     return false;
   }
 
@@ -113,6 +124,15 @@ dbIStream& operator>>(dbIStream& stream, _dbModNet& obj)
   if (obj.getDatabase()->isSchema(kSchemaUpdateHierarchy)) {
     stream >> obj.bterms_;
   }
+  if (obj.getDatabase()->isSchema(kSchemaModNetFlatNet)) {
+    stream >> obj.net_;
+  }
+  if (obj.getDatabase()->isSchema(kSchemaModNetFlatNet)) {
+    stream >> obj.next_net_modnet_;
+  }
+  if (obj.getDatabase()->isSchema(kSchemaModNetFlatNet)) {
+    stream >> obj.prev_net_modnet_;
+  }
   return stream;
 }
 
@@ -126,6 +146,9 @@ dbOStream& operator<<(dbOStream& stream, const _dbModNet& obj)
   stream << obj.modbterms_;
   stream << obj.iterms_;
   stream << obj.bterms_;
+  stream << obj.net_;
+  stream << obj.next_net_modnet_;
+  stream << obj.prev_net_modnet_;
   return stream;
 }
 
@@ -397,6 +420,7 @@ void dbModNet::destroy(dbModNet* mod_net)
   _dbModule* module = block->module_tbl_->getPtr(_modnet->parent_);
 
   mod_net->disconnectAllTerms();
+  _modnet->setNet(nullptr);
 
   debugPrint(block->getImpl()->getLogger(),
              utl::ODB,
@@ -512,76 +536,194 @@ unsigned dbModNet::connectionCount() const
           + getModBTerms().size());
 }
 
+void _dbModNet::setNet(_dbNet* net)
+{
+  const uint32_t net_id = net == nullptr ? 0 : net->getOID();
+  if (net_ == net_id) {
+    return;
+  }
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  if (block->journal_) {
+    block->journal_->updateField(
+        pub(this), kNet, static_cast<uint32_t>(net_), net_id);
+  }
+
+  if (net_ != 0) {
+    if (prev_net_modnet_ == 0) {
+      block->net_tbl_->getPtr(net_)->modnets_ = next_net_modnet_;
+    } else {
+      block->modnet_tbl_->getPtr(prev_net_modnet_)->next_net_modnet_
+          = next_net_modnet_;
+    }
+    if (next_net_modnet_ != 0) {
+      block->modnet_tbl_->getPtr(next_net_modnet_)->prev_net_modnet_
+          = prev_net_modnet_;
+    }
+  }
+
+  net_ = net_id;
+  prev_net_modnet_ = 0;
+  next_net_modnet_ = 0;
+  if (net != nullptr) {
+    next_net_modnet_ = net->modnets_;
+    if (next_net_modnet_ != 0) {
+      block->modnet_tbl_->getPtr(next_net_modnet_)->prev_net_modnet_ = getOID();
+    }
+    net->modnets_ = getOID();
+  }
+}
+
+namespace {
+
+// Calls visit with each hierarchical net that a module pin or port ties to
+// modnet: the net outside the module of a port, then the net inside the
+// module of a pin.  Stops when visit returns true.
+template <typename Visit>
+void forEachTiedModNet(const _dbModNet* modnet, const Visit& visit)
+{
+  for (dbModBTerm* mod_bterm : pub(modnet)->getModBTerms()) {
+    if (const dbModITerm* parent_iterm = mod_bterm->getParentModITerm()) {
+      if (dbModNet* tied = parent_iterm->getModNet()) {
+        if (visit(impl(tied))) {
+          return;
+        }
+      }
+    }
+  }
+  for (dbModITerm* mod_iterm : pub(modnet)->getModITerms()) {
+    if (const dbModBTerm* child_bterm = mod_iterm->getChildModBTerm()) {
+      if (dbModNet* tied = child_bterm->getModNet()) {
+        if (visit(impl(tied))) {
+          return;
+        }
+      }
+    }
+  }
+}
+
+}  // namespace
+
+void _dbModNet::adoptNet(_dbNet* net)
+{
+  const uint32_t old_net = net_;
+  if (old_net == net->getOID()) {
+    return;
+  }
+  setNet(net);
+
+  // A tied net with no leaf pin may have had its flat net through this net
+  // only.  It then has none, and takes the new one below.
+  if (old_net != 0) {
+    boost::container::small_vector<_dbModNet*, 16> left_behind;
+    forEachTiedModNet(this, [&](_dbModNet* tied) {
+      if (tied->net_ == old_net && !tied->hasLeafPin()) {
+        left_behind.push_back(tied);
+      }
+      return false;
+    });
+    for (_dbModNet* tied : left_behind) {
+      tied->dropNetIfDetached();
+    }
+  }
+
+  boost::container::small_vector<_dbModNet*, 16> modnets_to_visit{this};
+  while (!modnets_to_visit.empty()) {
+    const _dbModNet* modnet = modnets_to_visit.back();
+    modnets_to_visit.pop_back();
+    forEachTiedModNet(modnet, [&](_dbModNet* tied) {
+      if (tied->net_ == 0) {
+        tied->setNet(net);
+        modnets_to_visit.push_back(tied);
+      }
+      return false;
+    });
+  }
+}
+
+void _dbModNet::leafPinLeft()
+{
+  if (!hasLeafPin()) {
+    dropNetIfDetached();
+    return;
+  }
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  uint32_t first_pin_net = 0;
+  if (iterms_ != 0) {
+    first_pin_net = block->iterm_tbl_->getPtr(iterms_)->net_;
+  }
+  if (first_pin_net == 0 && bterms_ != 0) {
+    first_pin_net = block->bterm_tbl_->getPtr(bterms_)->net_;
+  }
+  if (first_pin_net != 0 && first_pin_net != net_) {
+    adoptNet(block->net_tbl_->getPtr(first_pin_net));
+  }
+}
+
+void _dbModNet::dropNetIfDetached()
+{
+  if (net_ == 0 || hasLeafPin()) {
+    return;
+  }
+  // This net and the nets with no leaf pin that it is tied to, straight or
+  // through each other.  The search goes up the hierarchy first, where the
+  // driver of a net with many module pins usually is.
+  boost::container::small_vector<_dbModNet*, 16> group{this};
+  std::unordered_set<const _dbModNet*> in_group{this};
+  bool attached = false;
+  for (size_t i = 0; i < group.size() && !attached; i++) {
+    forEachTiedModNet(group[i], [&](_dbModNet* tied) {
+      if (tied->net_ != net_) {
+        return false;
+      }
+      if (tied->hasLeafPin()) {
+        attached = true;
+        return true;
+      }
+      if (in_group.insert(tied).second) {
+        group.push_back(tied);
+      }
+      return false;
+    });
+  }
+  if (!attached) {
+    for (_dbModNet* modnet : group) {
+      modnet->setNet(nullptr);
+    }
+  }
+}
+
+void _dbModNet::join(_dbModNet* modnet, _dbModNet* other)
+{
+  if (modnet->net_ == other->net_) {
+    return;
+  }
+  _dbBlock* block = static_cast<_dbBlock*>(modnet->getOwner());
+  if (modnet->net_ == 0) {
+    modnet->adoptNet(block->net_tbl_->getPtr(other->net_));
+  } else if (other->net_ == 0) {
+    other->adoptNet(block->net_tbl_->getPtr(modnet->net_));
+  }
+}
+
+void _dbModNet::joinAcross(const _dbModITerm* mod_iterm,
+                           const _dbModBTerm* mod_bterm)
+{
+  if (mod_iterm->mod_net_ == 0 || mod_bterm->modnet_ == 0) {
+    return;
+  }
+  _dbBlock* block = static_cast<_dbBlock*>(mod_iterm->getOwner());
+  join(block->modnet_tbl_->getPtr(mod_iterm->mod_net_),
+       block->modnet_tbl_->getPtr(mod_bterm->modnet_));
+}
+
 dbNet* dbModNet::findRelatedNet() const
 {
-  // Helper to find a flat net with ITerms or BTerms connected to this modnet.
-  auto findNetOfTerms = [](const dbModNet* modnet) -> dbNet* {
-    for (dbITerm* iterm : modnet->getITerms()) {
-      if (dbNet* net = iterm->getNet()) {
-        return net;
-      }
-    }
-    for (dbBTerm* bterm : modnet->getBTerms()) {
-      if (dbNet* net = bterm->getNet()) {
-        return net;
-      }
-    }
+  const _dbModNet* obj = impl(this);
+  if (obj->net_ == 0) {
     return nullptr;
-  };
-
-  // Fast path: check this modnet's iterms and bterms first.
-  if (dbNet* net = findNetOfTerms(this)) {
-    return net;
   }
-
-  //
-  // Slow path: traverse hierarchy
-  //
-  odb::PtrSet<const dbModNet> visited_modnets;
-  boost::container::small_vector<const dbModNet*, 16> modnets_to_visit;
-
-  // Helper to add a modnet to the visit queue if it's new.
-  auto visitIfNew = [&](const dbModNet* modnet) {
-    if (modnet && visited_modnets.insert(modnet).second) {
-      modnets_to_visit.push_back(modnet);
-    }
-  };
-
-  const dbModNet* current_modnet = this;
-  while (current_modnet != nullptr) {
-    visited_modnets.insert(current_modnet);
-
-    // Expand search to connected hierarchical nets (dbModNet).
-
-    // Traverse down the hierarchy.
-    for (dbModITerm* mod_iterm : current_modnet->getModITerms()) {
-      if (dbModBTerm* child_bterm = mod_iterm->getChildModBTerm()) {
-        visitIfNew(child_bterm->getModNet());
-      }
-    }
-    // Traverse up the hierarchy.
-    for (dbModBTerm* mod_bterm : current_modnet->getModBTerms()) {
-      if (dbModITerm* parent_iterm = mod_bterm->getParentModITerm()) {
-        visitIfNew(parent_iterm->getModNet());
-      }
-    }
-
-    // Move to the next modnet to visit.
-    if (modnets_to_visit.empty()) {
-      break;  // No more modnets to visit.
-    }
-
-    current_modnet = modnets_to_visit.back();
-    modnets_to_visit.pop_back();
-
-    // Check for a direct connection to a dbNet (flat net).
-    if (dbNet* net = findNetOfTerms(current_modnet)) {
-      return net;
-    }
-  }
-
-  // No related dbNet found
-  return nullptr;
+  const _dbBlock* block = static_cast<const _dbBlock*>(obj->getOwner());
+  return pub(block->net_tbl_->getPtr(obj->net_));
 }
 
 void dbModNet::checkSanityDrivers() const

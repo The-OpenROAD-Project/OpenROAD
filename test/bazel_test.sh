@@ -9,15 +9,11 @@ export RESULTS_DIR="${TEST_UNDECLARED_OUTPUTS_DIR}/results"
 export REGRESSION_TEST=$(realpath $REGRESSION_TEST)
 if [ -n "${TEST_SRCDIR:-}" ]; then
 	export BAZEL_TEST=1
-	# Tests cd into their source directory, so importing a shared helper
-	# (helpers.py, ppl_aux.py, ...) makes CPython write __pycache__ .pyc
-	# files back into the source tree mid-action. Bazel then sees a
-	# concurrent modification and skips caching the result
-	# (--guard_against_concurrent_changes). Suppress bytecode writing.
+	# Suppress .pyc writes in the source tree after cd, which trip Bazel's
+	# --guard_against_concurrent_changes.
 	export PYTHONDONTWRITEBYTECODE=1
 	workspace_root="${TEST_SRCDIR}/${TEST_WORKSPACE:-_main}"
-	# python/modules provides the per-tool modules (import odb, import ant,
-	# ...) that the wheel installs at the top level.
+	# Expose per-tool Python modules (odb, ant, ...) as top-level imports.
 	python_paths="${workspace_root}/python/modules:${workspace_root}"
 	if [ -d "${workspace_root}/python" ]; then
 		python_paths="${python_paths}:${workspace_root}/python"

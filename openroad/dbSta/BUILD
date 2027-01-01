@@ -321,8 +321,7 @@ tcl_wrap_cc(
     ],
     deps = [
         "//openroad/odb:swig",
-        # The OpenSTA submodule declares its own swig options (the fork's
-        # STA_OPENROAD_FORK define; stock OpenSTA would declare none).
+        # OpenSTA submodule provides STA_OPENROAD_FORK swig options.
         "//openroad/sta:sta_swig_defs",
     ],
 )
@@ -347,6 +346,7 @@ cc_binary(
 py_binary(
     name = "fit_pade",
     srcs = ["src/fit_pade.py"],
+    tags = ["manual"],
     deps = [
         "@openroad-pip//numpy",
         "@openroad-pip//pandas",
@@ -354,12 +354,18 @@ py_binary(
     ],
 )
 
+# Build the generator in target config (srcs, not tools) so manual offline
+# regeneration reuses target opensta_lib with target flags instead of compiling
+# OpenSTA in exec.
 genrule(
     name = "generate_training_data",
-    srcs = ["//openroad/dbSta/test:synthetic_linear.lib"],
+    srcs = [
+        ":ceff_training_data_generator",
+        "//openroad/dbSta/test:synthetic_linear.lib",
+    ],
     outs = ["dmp_training_data.csv"],
     cmd = "$(location :ceff_training_data_generator) $(location //openroad/dbSta/test:synthetic_linear.lib) > $@",
-    tools = [":ceff_training_data_generator"],
+    tags = ["manual"],
 )
 
 genrule(
@@ -367,5 +373,6 @@ genrule(
     srcs = [":dmp_training_data.csv"],
     outs = ["PadeCoefficients.h"],
     cmd = "$(location :fit_pade) --csv_path=$< --output=$@",
+    tags = ["manual"],
     tools = [":fit_pade"],
 )

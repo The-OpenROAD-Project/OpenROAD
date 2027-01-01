@@ -35,10 +35,12 @@
 #include "odb/geom_boost.h"
 #include "psm/pdnsim.h"
 #include "shape.h"
+#include "sta/Fuzzy.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/PowerClass.hh"
+#include "sta/Scene.hh"
 #include "sta/Sdc.hh"
 #include "utl/Logger.h"
 #include "utl/timer.h"
@@ -1985,6 +1987,7 @@ VoltageVector solve(ConductanceMatrix& g_matrix,
   Eigen::SparseLU<ConductanceMatrix> eigen_solver;
 
   debugPrint(logger, utl::PSM, "solve", 1, "Factorizing the G matrix");
+  g_matrix.makeCompressed();
   eigen_solver.compute(g_matrix);
   if (eigen_solver.info() != Eigen::ComputationInfo::Success) {
     // decomposition failed
@@ -2129,6 +2132,15 @@ void IRSolver::solve(sta::Scene* corner,
   Voltage src_voltage
       = generateSourceNodes(source_type, source_file, corner, real_src_nodes);
 
+  // The instance currents use the supply voltage, which can differ from the
+  // source voltage when that comes from a file
+  const Voltage supply_voltage = getPowerNetVoltage(corner);
+  checkLibraryVoltage(corner, supply_voltage);
+  if (net_->getSigType() == odb::dbSigType::POWER
+      && !sta::fuzzyEqual(src_voltage, supply_voltage)) {
+    checkLibraryVoltage(corner, src_voltage);
+  }
+
   SourceNodes src_nodes;
   Connections src_conns;
   // If resistance is set, add connection from source nodes to new source and
@@ -2230,6 +2242,7 @@ void IRSolver::solve(sta::Scene* corner,
   Eigen::SparseLU<ConductanceMatrix> eigen_solver;
 
   debugPrint(logger_, utl::PSM, "solve", 1, "Factorizing the G matrix");
+  g_matrix.makeCompressed();
   eigen_solver.compute(g_matrix);
   if (eigen_solver.info() != Eigen::ComputationInfo::Success) {
     // decomposition failed
@@ -2347,6 +2360,14 @@ std::optional<IRSolver::Voltage> IRSolver::getPVTVoltage(
   const sta::dbNetwork* network = sta_->getDbNetwork();
 
   const sta::Pvt* pvt = corner->sdc()->operatingConditions(max);
+  if (pvt == nullptr) {
+    for (const sta::LibertyLibrary* library : corner->libertyLibraries(max)) {
+      pvt = library->defaultOperatingConditions();
+      if (pvt != nullptr) {
+        break;
+      }
+    }
+  }
   if (pvt == nullptr) {
     const sta::LibertyLibrary* default_library
         = network->defaultLibertyLibrary();
@@ -2466,6 +2487,22 @@ IRSolver::Voltage IRSolver::getPowerNetVoltage(sta::Scene* corner) const
                  net_->getName());
 
   return 0.0;
+}
+
+void IRSolver::checkLibraryVoltage(sta::Scene* corner, Voltage voltage) const
+{
+  const auto library_voltage = getPVTVoltage(corner);
+  if (!library_voltage.has_value()
+      || sta::fuzzyEqual(voltage, library_voltage.value())) {
+    return;
+  }
+
+  logger_->warn(utl::PSM,
+                183,
+                "Specified voltage ({:g} V) does not match the library voltage "
+                "({:g} V); results may be inaccurate.",
+                voltage,
+                library_voltage.value());
 }
 
 IRSolver::Voltage IRSolver::getNominalVoltage(sta::Scene* corner,

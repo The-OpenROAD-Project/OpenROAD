@@ -248,3 +248,85 @@ it('resize preserves the user rotation, pan, and zoom relative to a fitted view'
   assert.equal(value._distance, distance);
   assert.equal(value._camera.aspect, aspect);
 });
+
+// One chiplet 5 um up and 1 um thick; with a Z scale of 2 its box spans
+// z = 10 to 12 in the scene.
+const drcScene = {
+  chiplets: [{name: 'die', x: 0, y: 0, z: 5000, width: 20000, height: 20000,
+              thickness: 1000}],
+};
+
+function drcWidget(t) {
+  const value = cameraWidget(fitBounds[0], 1);
+  value._app.getDbuPerMicron = () => 1000;
+  value._scene = new THREE.Scene();
+  // Stops the blink timer.
+  t.after(() => value.clearHighlightDRC());
+  return value;
+}
+
+function drcMarker(key, bbox) {
+  return {key, bbox};
+}
+
+function hitboxZ(value) {
+  const matrix = new THREE.Matrix4();
+  value._drcHitboxMesh.getMatrixAt(0, matrix);
+  return new THREE.Vector3().setFromMatrixPosition(matrix).z;
+}
+
+it('keeps the DRC meshes when the same markers come back', (t) => {
+  const value = drcWidget(t);
+  value.buildScene(drcScene);
+  value.highlightDRC([drcMarker('["DRC","A",1]', [0, 0, 1000, 1000])]);
+  const group = value._drcMeshGroup;
+  assert.ok(group);
+
+  value.highlightDRC([drcMarker('["DRC","A",1]', [0, 0, 1000, 1000])]);
+  assert.equal(value._drcMeshGroup, group);
+
+  // A replaced category reuses keys with other shapes.
+  value.highlightDRC([drcMarker('["DRC","A",1]', [2000, 0, 3000, 1000])]);
+  assert.notEqual(value._drcMeshGroup, group);
+});
+
+it('places DRC markers given before the scene on it once it loads', (t) => {
+  const value = drcWidget(t);
+  value.highlightDRC([drcMarker('["DRC",1]', [0, 0, 1000, 1000])]);
+  assert.ok(!value._drcMeshGroup);
+
+  value.buildScene(drcScene);
+
+  assert.ok(value._scene.children.includes(value._drcMeshGroup));
+  assert.equal(hitboxZ(value), 11);
+});
+
+it('keeps the DRC markers when the scene is rebuilt for new options', (t) => {
+  const value = drcWidget(t);
+  value.buildScene(drcScene);
+  value.highlightDRC([drcMarker('["DRC",1]', [0, 0, 1000, 1000])]);
+
+  value.refreshSceneForOptions();
+
+  assert.ok(value._scene.children.includes(value._drcMeshGroup));
+  assert.equal(hitboxZ(value), 11);
+});
+
+// A 2D design has no chiplets, so its 3D view is empty.
+it('draws no DRC markers in a scene without chiplets', (t) => {
+  const value = drcWidget(t);
+  value.buildScene({chiplets: []});
+  value.highlightDRC([drcMarker('["DRC",1]', [0, 0, 1000, 1000])]);
+
+  assert.ok(!value._drcMeshGroup);
+});
+
+it('forgets the DRC markers it was told to clear', (t) => {
+  const value = drcWidget(t);
+  value.highlightDRC([drcMarker('["DRC",1]', [0, 0, 1000, 1000])]);
+  value.clearHighlightDRC();
+
+  value.buildScene(drcScene);
+
+  assert.ok(!value._drcMeshGroup);
+});
