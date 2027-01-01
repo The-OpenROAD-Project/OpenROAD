@@ -102,6 +102,8 @@ def scan_file(path, file_name, msgs):
         message = match.group("message")
         if warn_regexp is warn_regexp_c:
             message = "".join(part[1:-1] for part in re.findall(cpp_string, message))
+            if not message:
+                continue
         else:
             message = message[1:-1]
         message = message.replace("\n", "")
