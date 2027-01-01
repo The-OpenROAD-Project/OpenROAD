@@ -78,7 +78,6 @@ struct SpefOptions
   const bool term_junction_xy = false;
   const bool single_pi = false;
   const char* file = nullptr;
-  const bool gz = false;
   const bool stop_after_map = false;
   const bool w_clock = false;
   const bool w_conn = false;
