@@ -76,7 +76,7 @@ set_isolation iso_d_2 \
 set_isolation iso_d_3 \
   -domain PD_D3 \
   -update \
-  -location parent
+  -location fanout
 
 set_isolation iso_d_4 \
   -domain PD_D4 \

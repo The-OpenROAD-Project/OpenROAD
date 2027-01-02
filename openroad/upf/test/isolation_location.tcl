@@ -1,5 +1,7 @@
 # Where the isolation cells of a domain go, by the location of its strategy:
-# PD_D1 and PD_D3 parent, PD_D2 self, and PD_D4 fanout.
+# PD_D1 parent, PD_D2 self, and PD_D3 and PD_D4 fanout.  An output cell of
+# PD_D3 that goes into PD_D4 does not take the place of the input cell of
+# PD_D4.
 source "helpers.tcl"
 
 read_liberty data/sky130hd/sky130_fd_sc_hd__tt_025C_1v80.lib

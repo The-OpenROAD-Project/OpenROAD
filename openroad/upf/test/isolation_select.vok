@@ -34,15 +34,15 @@ module mpd_top (in1,
  wire d1_out2_o;
  wire in1_PD_D1_o;
  wire d1_out1_o;
- wire d1_out3_o;
  wire d1_out1_o_PD_D2_o;
+ wire d1_out3_o;
+ wire d2_out2_PD_D4_o;
  wire in1_PD_D2_o;
  wire d3_out2_o;
  wire d3_out1_o;
- wire d3_out3_o;
- wire d2_out2_PD_D4_o;
- wire d4_out2_o;
  wire d3_out1_o_PD_D4_o;
+ wire d3_out3_o;
+ wire d4_out2_o;
  wire d4_out1_o;
  wire d4_out3_o;
 

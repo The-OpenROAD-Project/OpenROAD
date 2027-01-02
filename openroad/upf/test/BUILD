@@ -13,6 +13,7 @@ COMPULSORY_TESTS = [
     "write",
     "isolation",
     "isolation_location",
+    "isolation_nested",
     "isolation_select",
 ]
 
@@ -25,6 +26,8 @@ filegroup(
         "data/isolation/mpd_top.v",
         "data/isolation/mpd_top_location.upf",
         "data/isolation/mpd_top_select_iso.upf",
+        "data/isolation/nested.upf",
+        "data/isolation/nested.v",
         "data/mpd_top/mpd_top.upf",
         "data/mpd_top/mpd_top.v",
         "data/mpd_top/mpd_top_combined.upf",

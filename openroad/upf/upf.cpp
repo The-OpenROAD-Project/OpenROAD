@@ -8,7 +8,7 @@
 #include <limits>
 #include <map>
 #include <string>
-#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -793,30 +793,231 @@ static bool insert_isolation_cell(odb::dbBlock* block,
   return true;
 }
 
-static bool isolate_port(utl::Logger* logger,
-                         odb::dbBlock* block,
-                         odb::dbInst* inst,
-                         odb::dbITerm* iterm,
-                         odb::dbITerm* target_iterm,
-                         odb::dbPowerDomain* pd,
-                         odb::dbIsolation* iso,
-                         odb::dbMTerm* enable_term,
-                         odb::dbMTerm* data_term,
-                         odb::dbMTerm* output_term,
-                         odb::dbMaster* smallest_iso_m,
-                         bool invert_output,
-                         bool invert_control,
-                         odb::dbMaster* inverter_m,
-                         odb::dbMTerm* input_m,
-                         odb::dbMTerm* output_m)
-{
-  auto net = iterm->getNet();
-  if (!net) {
-    logger->warn(
-        utl::UPF, 71, "Isolation {} has no net connected", iso->getName());
+namespace {
 
-    return false;
+// A driver and a load of one net that are in different power domains, in the
+// netlist as it is before any isolation cell is inserted.
+struct DomainConnection
+{
+  odb::dbNet* net;
+  // Null when a design port drives the net.
+  odb::dbITerm* driver;
+  odb::dbITerm* load;
+  // Null for the top domain.
+  odb::dbPowerDomain* driver_domain;
+  odb::dbPowerDomain* load_domain;
+};
+
+// A boundary of a power domain that a connection goes through.
+struct DomainCrossing
+{
+  odb::dbPowerDomain* domain;
+  // The signal enters the domain.
+  bool is_input;
+};
+
+}  // namespace
+
+// The power domain that inst is in, or null for the top domain.
+static odb::dbPowerDomain* domain_of(odb::dbBlock* block, odb::dbInst* inst)
+{
+  odb::dbGroup* group = inst->getGroup();
+  return group ? block->findPowerDomain(group->getName()) : nullptr;
+}
+
+// The domain around domain, or null when that is the top domain.
+static odb::dbPowerDomain* enclosing_domain(const odb::dbPowerDomain* domain)
+{
+  odb::dbPowerDomain* parent = domain->getParent();
+  // A domain whose modules hold other modules is recorded as its own parent.
+  if (parent == nullptr || parent == domain || parent->isTop()) {
+    return nullptr;
   }
+  return parent;
+}
+
+// True when domain is ancestor, or is inside it.
+static bool is_within(const odb::dbPowerDomain* domain,
+                      const odb::dbPowerDomain* ancestor)
+{
+  for (; domain != nullptr; domain = enclosing_domain(domain)) {
+    if (domain == ancestor) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The domain boundaries that the connection goes through, in order from the
+// driver to the load.  The signal leaves the domain of the driver, and each
+// domain around it that does not hold the load.  It then enters each domain
+// around the load that does not hold the driver, and the domain of the load.
+static std::vector<DomainCrossing> domain_crossings(
+    const DomainConnection& connection)
+{
+  std::vector<DomainCrossing> crossings;
+  for (odb::dbPowerDomain* domain = connection.driver_domain; domain != nullptr;
+       domain = enclosing_domain(domain)) {
+    if (domain != connection.driver_domain
+        && is_within(connection.load_domain, domain)) {
+      break;
+    }
+    crossings.push_back({.domain = domain, .is_input = false});
+  }
+
+  std::vector<DomainCrossing> entries;
+  for (odb::dbPowerDomain* domain = connection.load_domain; domain != nullptr;
+       domain = enclosing_domain(domain)) {
+    if (domain != connection.load_domain
+        && is_within(connection.driver_domain, domain)) {
+      break;
+    }
+    entries.push_back({.domain = domain, .is_input = true});
+  }
+  crossings.insert(crossings.end(), entries.rbegin(), entries.rend());
+  return crossings;
+}
+
+// The pin that drives net, or null.  A net with several takes the first.
+// port_driven is set when there is none and a design port drives the net.
+static odb::dbITerm* find_driver(odb::dbNet* net, bool& port_driven)
+{
+  port_driven = false;
+  for (odb::dbITerm* iterm : net->getITerms()) {
+    if (iterm->getIoType() == odb::dbIoType::OUTPUT) {
+      return iterm;
+    }
+  }
+  for (const odb::dbBTerm* bterm : net->getBTerms()) {
+    if (bterm->getIoType() == odb::dbIoType::INPUT) {
+      port_driven = true;
+      break;
+    }
+  }
+  return nullptr;
+}
+
+// The connections between power domains in the netlist as it is now: the
+// driver of a signal net with each of its loads in another domain.  They
+// are in the order of the domains, and of the instances and pins in each.
+static std::vector<DomainConnection> find_domain_connections(
+    odb::dbBlock* block,
+    const std::unordered_set<std::string>& level_shifter_cells)
+{
+  const auto is_level_shifter = [&](odb::dbITerm* iterm) {
+    return level_shifter_cells.contains(
+        iterm->getInst()->getMaster()->getName());
+  };
+
+  std::vector<DomainConnection> connections;
+  std::unordered_set<odb::dbITerm*> seen_loads;
+  const auto add_connection
+      = [&](odb::dbNet* net, odb::dbITerm* driver, odb::dbITerm* load) {
+          if (load->getIoType() != odb::dbIoType::INPUT
+              || is_level_shifter(load)) {
+            return;
+          }
+          odb::dbPowerDomain* driver_domain
+              = driver ? domain_of(block, driver->getInst()) : nullptr;
+          odb::dbPowerDomain* load_domain = domain_of(block, load->getInst());
+          if (driver_domain != load_domain && seen_loads.insert(load).second) {
+            connections.push_back({
+                .net = net,
+                .driver = driver,
+                .load = load,
+                .driver_domain = driver_domain,
+                .load_domain = load_domain,
+            });
+          }
+        };
+
+  for (odb::dbPowerDomain* domain : block->getPowerDomains()) {
+    if (domain->getGroup() == nullptr) {
+      continue;
+    }
+    for (odb::dbInst* inst : domain->getGroup()->getInsts()) {
+      for (odb::dbITerm* iterm : inst->getITerms()) {
+        odb::dbNet* net = iterm->getNet();
+        if (net == nullptr || net->getSigType().isSupply()) {
+          continue;
+        }
+        bool port_driven = false;
+        odb::dbITerm* driver = find_driver(net, port_driven);
+        if ((driver == nullptr && !port_driven)
+            || (driver != nullptr && is_level_shifter(driver))) {
+          continue;
+        }
+        if (iterm == driver) {
+          for (odb::dbITerm* load : net->getITerms()) {
+            add_connection(net, driver, load);
+          }
+        } else {
+          add_connection(net, driver, iterm);
+        }
+      }
+    }
+  }
+  return connections;
+}
+
+// Inserts the isolation cell of the crossing on net, or finds the one that
+// an earlier connection put there, and returns its output net.  Returns net
+// when the domain has no isolation for the crossing.
+static odb::dbNet* isolate_crossing(const DomainCrossing& crossing,
+                                    const DomainConnection& connection,
+                                    odb::dbNet* net,
+                                    odb::dbBlock* block,
+                                    utl::Logger* logger,
+                                    sta::dbNetwork* network)
+{
+  odb::dbPowerDomain* pd = crossing.domain;
+  auto isos = pd->getIsolations();
+  if (isos.empty()) {
+    return net;
+  }
+  if (isos.size() > 1) {
+    logger->warn(
+        utl::UPF,
+        30,
+        "Multiple isolation strategies defined for the same power domain {}.",
+        pd->getName());
+  }
+
+  odb::dbIsolation* iso = isos[0];
+  if (!iso->appliesTo(crossing.is_input ? odb::dbIoType::INPUT
+                                        : odb::dbIoType::OUTPUT)) {
+    return net;
+  }
+
+  // find the smallest possible inverter in advance
+  odb::dbMaster* inverter_m = nullptr;
+  odb::dbMTerm *input_m = nullptr, *output_m = nullptr;
+  bool inverter_found
+      = find_smallest_inverter(network, block, inverter_m, input_m, output_m);
+
+  if (!inverter_found) {
+    logger->warn(utl::UPF, 31, "can't find any inverters");
+  }
+
+  odb::dbMTerm* enable_term = nullptr;
+  odb::dbMTerm* data_term = nullptr;
+  odb::dbMTerm* output_term = nullptr;
+  odb::dbMaster* smallest_iso_m = nullptr;
+  bool invert_output, invert_control;
+
+  if (!find_smallest_isolation(network,
+                               logger,
+                               iso,
+                               inverter_m,
+                               smallest_iso_m,
+                               enable_term,
+                               data_term,
+                               output_term,
+                               invert_output,
+                               invert_control)) {
+    return net;
+  }
+
   auto control_net = block->findNet(iso->getIsolationSignal().c_str());
   if (!control_net) {
     logger->warn(utl::UPF,
@@ -825,18 +1026,14 @@ static bool isolate_port(utl::Logger* logger,
                  iso->getName(),
                  iso->getIsolationSignal());
 
-    return false;
+    return net;
   }
-  // The cell of an output of the domain drives the pins outside it.  The
-  // cell of an input is fed from outside and drives the pins of the domain:
-  // one cell for the domain and the net.
-  const bool is_input = iterm->getIoType() == odb::dbIoType::INPUT;
-  const std::string& location = iso->getLocation();
 
+  const std::string& location = iso->getLocation();
   odb::dbGroup* target_group = nullptr;
   if (location == "fanout") {
-    target_group
-        = is_input ? pd->getGroup() : target_iterm->getInst()->getGroup();
+    target_group = crossing.is_input ? pd->getGroup()
+                                     : connection.load->getInst()->getGroup();
   } else if (location == "parent") {
     auto ppd = pd->getParent();
     // if the parent domain is the top
@@ -856,18 +1053,20 @@ static bool isolate_port(utl::Logger* logger,
     target_group = pd->getGroup();
   }
 
+  // One cell for the domain and the net.  At the fanout location, an output
+  // has one for each name of the pins that it drives.
   std::string net_out_name = net->getName();
   std::string inst_name;
-  if (is_input) {
+  if (crossing.is_input) {
     net_out_name += "_" + std::string(pd->getName()) + "_o";
     inst_name = net_out_name + "_isolation";
   } else {
     if (location == "fanout") {
-      net_out_name += "_" + target_iterm->getMTerm()->getName();
+      net_out_name += "_" + connection.load->getMTerm()->getName();
     }
     net_out_name += "_o";
-    inst_name = inst->getName() + "_" + net->getName() + "_" + net_out_name
-                + "_isolation";
+    inst_name = connection.driver->getInst()->getName() + "_" + net->getName()
+                + "_" + net_out_name + "_isolation";
   }
   auto net_out = block->findNet(net_out_name.c_str());
   if (!net_out) {
@@ -889,16 +1088,43 @@ static bool isolate_port(utl::Logger* logger,
                         input_m,
                         output_m,
                         target_group);
+  return net_out;
+}
 
-  odb::dbITerm* moved_iterm = is_input ? iterm : target_iterm;
-  moved_iterm->disconnect();
-  moved_iterm->connect(net_out);
-
-  return true;
+// Isolates the connections between power domains.  The connections are
+// taken from the netlist before any cell is inserted, so the result does
+// not depend on the order of the domains or on where the cells are put.
+// Each load gets the cells of the boundaries between its driver and itself,
+// in that order, and shares them with the other loads of the net.
+static void insert_isolation(
+    odb::dbBlock* block,
+    utl::Logger* logger,
+    sta::dbNetwork* network,
+    const std::unordered_set<std::string>& level_shifter_cells)
+{
+  for (const DomainConnection& connection :
+       find_domain_connections(block, level_shifter_cells)) {
+    odb::dbNet* net = connection.net;
+    for (const DomainCrossing& crossing : domain_crossings(connection)) {
+      // Domains at different voltages get a level shifter, not isolation.
+      const odb::dbPowerDomain* other = crossing.is_input
+                                            ? connection.driver_domain
+                                            : connection.load_domain;
+      if (other != nullptr
+          && crossing.domain->getVoltage() != other->getVoltage()) {
+        continue;
+      }
+      net = isolate_crossing(crossing, connection, net, block, logger, network);
+    }
+    if (net != connection.net) {
+      connection.load->disconnect();
+      connection.load->connect(net);
+    }
+  }
 }
 
 // Returns the pins on the net of iterm, outside its power domain, that a
-// strategy of the domain applies between: for an output of the domain the
+// level shifter of the domain goes between: for an output of the domain the
 // loads of the net, for an input the driver of the net.
 static std::vector<std::pair<odb::dbITerm*, odb::dbPowerDomain*>>
 get_connected_terms(odb::dbBlock* block, odb::dbITerm* iterm)
@@ -928,105 +1154,12 @@ get_connected_terms(odb::dbBlock* block, odb::dbITerm* iterm)
 
     auto connected_inst = connected_iterm->getInst();
     if (connected_inst->getGroup() != iterm->getInst()->getGroup()) {
-      odb::dbPowerDomain* connected_domain = nullptr;
-      if (connected_inst->getGroup()) {
-        connected_domain
-            = block->findPowerDomain(connected_inst->getGroup()->getName());
-      }
-      external_iterms.emplace_back(connected_iterm, connected_domain);
+      external_iterms.emplace_back(connected_iterm,
+                                   domain_of(block, connected_inst));
     }
   }
 
   return external_iterms;
-}
-
-// True for an input pin on a signal net that a design port drives.
-static bool is_driven_by_port(odb::dbITerm* iterm)
-{
-  odb::dbNet* net = iterm->getNet();
-  if (net == nullptr || net->getSigType().isSupply()
-      || iterm->getIoType() != odb::dbIoType::INPUT) {
-    return false;
-  }
-  for (odb::dbBTerm* bterm : net->getBTerms()) {
-    if (bterm->getIoType() == odb::dbIoType::INPUT) {
-      return true;
-    }
-  }
-  return false;
-}
-
-static bool isolate_connection(odb::dbITerm* src_term,
-                               odb::dbITerm* target_term,
-                               odb::dbPowerDomain* domain,
-                               odb::dbBlock* block,
-                               utl::Logger* logger,
-                               sta::dbNetwork* network)
-{
-  odb::dbInst* src_inst = src_term->getInst();
-
-  auto isos = domain->getIsolations();
-  if (isos.empty()) {
-    return false;
-  }
-  if (isos.size() > 1) {
-    logger->warn(
-        utl::UPF,
-        30,
-        "Multiple isolation strategies defined for the same power domain {}.",
-        domain->getName());
-  }
-
-  odb::dbIsolation* iso = isos[0];
-  if (!iso->appliesTo(src_term->getIoType())) {
-    return false;
-  }
-
-  // find the smallest possible inverter in advance
-  odb::dbMaster* inverter_m = nullptr;
-  odb::dbMTerm *input_m = nullptr, *output_m = nullptr;
-  bool inverter_found
-      = find_smallest_inverter(network, block, inverter_m, input_m, output_m);
-
-  if (!inverter_found) {
-    logger->warn(utl::UPF, 31, "can't find any inverters");
-  }
-
-  odb::dbMTerm* enable_term = nullptr;
-  odb::dbMTerm* data_term = nullptr;
-  odb::dbMTerm* output_term = nullptr;
-  odb::dbMaster* smallest_iso_m = nullptr;
-  bool invert_output, invert_control;
-
-  if (!find_smallest_isolation(network,
-                               logger,
-                               iso,
-                               inverter_m,
-                               smallest_iso_m,
-                               enable_term,
-                               data_term,
-                               output_term,
-                               invert_output,
-                               invert_control)) {
-    return false;
-  }
-
-  return isolate_port(logger,
-                      block,
-                      src_inst,
-                      src_term,
-                      target_term,
-                      domain,
-                      iso,
-                      enable_term,
-                      data_term,
-                      output_term,
-                      smallest_iso_m,
-                      invert_output,
-                      invert_control,
-                      inverter_m,
-                      input_m,
-                      output_m);
 }
 
 static odb::dbLevelShifter* find_shift_strategy(odb::dbBlock* block,
@@ -1286,14 +1419,14 @@ bool eval_upf(sta::dbNetwork* network, utl::Logger* logger, odb::dbBlock* block)
   // get all cell names for level shifter
   // TODO: should be replaced later by querying lib to find if inst is level
   // shifter
-  std::unordered_map<std::string, bool> level_shifter_cells;
+  std::unordered_set<std::string> level_shifter_cells;
   auto shifters = block->getLevelShifters();
   for (auto&& shifter : shifters) {
-    level_shifter_cells[shifter->getCellName()] = true;
+    level_shifter_cells.insert(shifter->getCellName());
   }
 
   // The instances of each domain before any cell is inserted.  An inserted
-  // cell joins a group, and is not itself isolated or level shifted.
+  // cell joins a group, and is not itself level shifted.
   std::vector<std::pair<odb::dbPowerDomain*, std::vector<odb::dbInst*>>>
       domain_insts;
   for (auto&& domain : pds) {
@@ -1305,20 +1438,14 @@ bool eval_upf(sta::dbNetwork* network, utl::Logger* logger, odb::dbBlock* block)
         domain, std::vector<odb::dbInst*>(insts.begin(), insts.end()));
   }
 
+  // Level shifters, between domains at different voltages.
   for (const auto& [domain, insts] : domain_insts) {
     for (auto&& inst : insts) {
-      if (level_shifter_cells[inst->getMaster()->getName()]) {
+      if (level_shifter_cells.contains(inst->getMaster()->getName())) {
         continue;
       }
       auto iterms = inst->getITerms();
       for (auto&& iterm : iterms) {
-        // An input of the domain that a design port drives is isolated
-        // from the port.
-        if (is_driven_by_port(iterm)) {
-          isolate_connection(iterm, nullptr, domain, block, logger, network);
-          continue;
-        }
-
         // get all connected iterms as well
         auto connected_iterms = get_connected_terms(block, iterm);
         for (auto&& connected_iterm : connected_iterms) {
@@ -1326,16 +1453,14 @@ bool eval_upf(sta::dbNetwork* network, utl::Logger* logger, odb::dbBlock* block)
           odb::dbPowerDomain* target_domain = connected_iterm.second;
 
           // if target instance is a level shifter then skip
-          if (level_shifter_cells
-                  [target_iterm->getInst()->getMaster()->getName()]) {
+          if (level_shifter_cells.contains(
+                  target_iterm->getInst()->getMaster()->getName())) {
             continue;
           }
 
-          // if both domains have same voltage then isolate
+          // Domains at the same voltage are isolated, not level shifted.
           if (!target_domain
               || domain->getVoltage() == target_domain->getVoltage()) {
-            isolate_connection(
-                iterm, target_iterm, domain, block, logger, network);
             continue;
           }
 
@@ -1360,18 +1485,24 @@ bool eval_upf(sta::dbNetwork* network, utl::Logger* logger, odb::dbBlock* block)
           }
 
           // insert level shifter between the two ports
-          insert_level_shifter(logger,
-                               block,
-                               inst,
-                               iterm,
-                               target_iterm,
-                               domain,
-                               target_domain,
-                               strategy);
+          const bool inserted = insert_level_shifter(logger,
+                                                     block,
+                                                     inst,
+                                                     iterm,
+                                                     target_iterm,
+                                                     domain,
+                                                     target_domain,
+                                                     strategy);
+          // An input is now on the output net of its level shifter.
+          if (inserted && iterm->getIoType() == odb::dbIoType::INPUT) {
+            break;
+          }
         }
       }
     }
   }
+
+  insert_isolation(block, logger, network, level_shifter_cells);
 
   return true;
 }
