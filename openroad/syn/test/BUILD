@@ -60,6 +60,21 @@ regression_test(
     ],
 )
 
+regression_test(
+    name = "macro_bus_order",
+    check_log = False,
+    check_passfail = True,
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "Nangate45/fakeram45_64x7.lef",
+        "Nangate45/fakeram45_64x7.lib",
+        "macro_bus_order.v",
+        "macro_bus_order_cells.lef",
+        "macro_bus_order_cells.lib",
+    ],
+)
+
 # Tests linking ABC omit @googletest//:gtest_main because ABC defines main(); each TU provides its own.
 cc_test(
     name = "ir_test",

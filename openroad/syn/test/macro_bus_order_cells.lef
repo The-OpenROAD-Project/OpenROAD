@@ -1,0 +1,69 @@
+VERSION 5.8 ;
+BUSBITCHARS "[]" ;
+DIVIDERCHAR "/" ;
+
+MACRO asc_bus
+  CLASS BLOCK ;
+  ORIGIN 0 0 ;
+  FOREIGN asc_bus 0 0 ;
+  SIZE 2.0 BY 2.0 ;
+  SYMMETRY X Y ;
+  PIN clk
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    PORT
+      LAYER metal1 ;
+        RECT 0.10 0.10 0.17 0.30 ;
+    END
+  END clk
+  PIN a[0]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    PORT
+      LAYER metal1 ;
+        RECT 0.30 0.10 0.37 0.30 ;
+    END
+  END a[0]
+  PIN a[1]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    PORT
+      LAYER metal1 ;
+        RECT 0.50 0.10 0.57 0.30 ;
+    END
+  END a[1]
+  PIN a[2]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    PORT
+      LAYER metal1 ;
+        RECT 0.70 0.10 0.77 0.30 ;
+    END
+  END a[2]
+  PIN y[0]
+    DIRECTION OUTPUT ;
+    USE SIGNAL ;
+    PORT
+      LAYER metal1 ;
+        RECT 0.90 0.10 0.97 0.30 ;
+    END
+  END y[0]
+  PIN y[1]
+    DIRECTION OUTPUT ;
+    USE SIGNAL ;
+    PORT
+      LAYER metal1 ;
+        RECT 1.10 0.10 1.17 0.30 ;
+    END
+  END y[1]
+  PIN y[2]
+    DIRECTION OUTPUT ;
+    USE SIGNAL ;
+    PORT
+      LAYER metal1 ;
+        RECT 1.30 0.10 1.37 0.30 ;
+    END
+  END y[2]
+END asc_bus
+
+END LIBRARY
