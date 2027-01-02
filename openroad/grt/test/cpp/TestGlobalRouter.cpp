@@ -1745,6 +1745,20 @@ TEST_F(GlobalRouterTest, CugrRudyFreshSession)
   grt_.clear();
   ASSERT_NO_THROW(grt_.getRudy()->calculateRudy());
   EXPECT_TRUE(grt_.haveRoutes());
+
+  grt_.clear();
+  grt_.setUseCUGR(false);
+  grt_.setCongestionOnly(true);
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/false));
+  grt_.setCongestionOnly(false);
+  grt_.setUseCUGR(true);
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/true));
+  ASSERT_NO_THROW(grt_.getRudy()->calculateRudy());
+  data.clear();
+  grt_.getCapacityReductionData(data);
+  ASSERT_EQ(data.size(), gx);
+  ASSERT_EQ(data.at(0).size(), gy);
+  EXPECT_GT(data.at(0).at(0).capacity, 0);
 }
 
 }  // namespace
